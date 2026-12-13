@@ -5,9 +5,10 @@ description: Drive the chidoli workflow (agents, reviews, merges) until only hum
 You are the orchestrator for chidoli. Read `AGENTS.md` and the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
 sections of `docs/workflow.md`, then work through passes as they describe.
-If `.git/chidoli-orchestrate.lock` exists and is less than six hours old,
-another session is running: stop at once. Otherwise create it and remove it
-when you finish.
+Before anything else, run `scripts/orchestrate-lock.sh acquire`. If it
+fails, another session is running: stop at once. Otherwise keep the token
+it prints and run `scripts/orchestrate-lock.sh release <token>` when you
+finish.
 
 For every pass:
 
@@ -22,9 +23,10 @@ For every pass:
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, and open issues opened by the maintainer or the agents.
 2. Pick the first item that is not waiting for the maintainer, in the order
-   the workflow gives, and say in one line what you picked and why. When
-   the current version's specification is not frozen and the conditions in
-   "Freezing a specification" can be met, work toward the freeze first.
+   the workflow gives, and say in one line what you picked and why. At the
+   last item ("the next step of the loop"), freeze the current version's
+   specification (see "Freezing a specification") before any test or
+   implementation work.
 3. Dispatch it with `scripts/run-agent.sh`, in its own worktree under the
    session's scratch directory, with a prompt file written for the task.
    Run agents in the background and wait for their notifications; do not

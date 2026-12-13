@@ -19,9 +19,7 @@ if [ -z "$changed" ]; then
 fi
 
 # Paths no agent may change.
-# scripts/run-agent.sh is a process file the spec/ role may change.
-protected='^(docs/decisions\.md|AGENTS\.md|CLAUDE\.md|LICENSE|\.github/|scripts/)'
-process='^(docs/workflow\.md|\.claude/commands/[^/]+\.md|scripts/run-agent\.sh)$'
+protected='^(docs/decisions\.md$|AGENTS\.md$|CLAUDE\.md$|LICENSE$|\.github/|\.claude/|scripts/)'
 
 case "$branch" in
   human/*)
@@ -29,7 +27,7 @@ case "$branch" in
     exit 0
     ;;
   spec/*)
-    allowed='^(spec/|docs/design/|inbox/|docs/workflow\.md$|\.claude/commands/[^/]+\.md$|scripts/run-agent\.sh$)'
+    allowed='^(spec/|docs/design/|inbox/)'
     ;;
   test/*)
     allowed='^(tests/|interp/|bench/|inbox/)'
@@ -45,20 +43,23 @@ esac
 
 status=0
 while IFS= read -r path; do
-  if { [[ "$path" =~ $protected ]] && ! [[ "$path" =~ $process ]]; } || ! [[ "$path" =~ $allowed ]]; then
+  if [[ "$path" =~ $protected ]] || ! [[ "$path" =~ $allowed ]]; then
     echo "Not allowed for '$branch': $path"
     status=1
   fi
 done <<< "$changed"
 
-# Only spec/ may edit existing inbox files (to answer them); others may only add.
-if [[ "$branch" != spec/* ]]; then
-  modified=$(git diff --name-only --no-renames --diff-filter=MD "$merge_base" -- inbox/)
-  if [ -n "$modified" ]; then
-    echo "Only adding new inbox files is allowed for '$branch':"
-    echo "$modified"
-    status=1
-  fi
+# Only spec/ may edit existing inbox files (to answer them); others may only
+# add. No role may delete one.
+filter=MD
+if [[ "$branch" == spec/* ]]; then
+  filter=D
+fi
+modified=$(git diff --name-only --no-renames --diff-filter=$filter "$merge_base" -- inbox/)
+if [ -n "$modified" ]; then
+  echo "Inbox files changed in a way '$branch' may not:"
+  echo "$modified"
+  status=1
 fi
 
 exit $status
