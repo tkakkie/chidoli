@@ -166,3 +166,28 @@ type Hash = wrapping u32
   slowdown fails the build.
 - Warm-up and measured frame counts are fixed. Lines of code are kept for
   reference; compile time has its own targets (D26).
+
+### Compile time
+
+How the D26 targets are measured:
+
+- Workloads come from a fixed generator: valid programs in canonical
+  layout, functions of 20 to 50 lines mixing loops, structs, arrays and
+  integer arithmetic. Sizes are 1,000 and 10,000 lines and the largest size
+  within the limits of rule 12.6 (about 50,000 lines), plus one
+  3,000-line function to catch work that grows faster than the source.
+  Lines are non-blank, non-comment lines; byte and token counts are
+  recorded, and each run checks that the program compiles.
+- A target applies once the phase it measures exists. Target (1) is
+  measured in-process with Go benchmarks for each phase from the lexer on;
+  start-up is measured separately; (2) and (3) apply once C output exists.
+- Every pull request runs the phase benchmarks and builds the 1,000- and
+  10,000-line programs once, in under a minute, and fails above twice a
+  target (CI runners are slower than the reference machine).
+- Nightly, and on pull requests labeled `bench`: all sizes, the median of
+  five runs after a warm-up, `main` and the change alternated on the same
+  runner. A 5% slowdown triggers a re-run; a reproduced 10% slowdown that is
+  also above the measured noise fails.
+- Linear means that for ten times the input, front-end time, peak memory
+  and generated C each grow at most twelve times. A clean `go build` is
+  recorded nightly, without a target.
