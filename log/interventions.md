@@ -19,3 +19,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-13 | — | judgment | Asked Claude Code to orchestrate the agents until a human check is needed |
 | 2026-12-13 | — | judgment | Chose draft pull requests with one Copilot review when ready, and required resolved review threads before merging |
 | 2026-12-13 | — | judgment | Required up-to-date branches and squash merges, deleted merged branches, and added the `human-gate` check for `needs-human` |
+| 2026-12-13 | v0.0.1 | judgment | Confirmed the four open points of the v0.0.1 specification (final `,` in multi-line lists, `Option`/`Result` reserved, `chidoli fmt` first in v0.0.2, `a[1.0]` is E4001) and asked for tests that check error locations (D25) |
