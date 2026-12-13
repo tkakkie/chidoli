@@ -176,7 +176,10 @@ a third round. Its instructions are in
 - **Rules on `main`**: pull requests only, squash merges only, required
   checks (`paths`, `go`, `human-gate`) passing on a branch that is up to
   date with `main`, all review threads resolved, no force pushes; admins
-  included. Merged branches are deleted. When a pull request falls behind
+  included. A pull request that changes a protected path also needs the
+  maintainer's approval as code owner (`.github/CODEOWNERS`); the
+  maintainer's own `human/` pull requests may bypass it. Merged branches are
+  deleted. When a pull request falls behind
   `main`, the orchestrator updates it (`gh pr update-branch`). A specification pull request
   that needs syntax confirmation, and anything that needs a decision, is
   labeled `needs-human`.
@@ -242,6 +245,31 @@ the board, and carries on with any work that does not depend on it, when:
 When nothing is left but items waiting for the maintainer, the session ends
 with a short report: what merged, what each `needs-human` item needs, and the
 order in which to look at them.
+
+### GitHub identity
+
+The orchestrator acts on GitHub as the GitHub App **chidoli-agents**, not as
+the maintainer. It mints a token at the start of each pass (a token lasts one
+hour) with [`scripts/app-token.sh`](../scripts/app-token.sh), which reads the
+App's private key from outside the repository
+(`~/.config/chidoli/app.pem` by default). It mints a fresh token for each
+command that pushes, opens or updates a pull request, comments, resolves
+threads or enables auto-merge, so a token never expires in the middle of a
+pass, and it never exports the token: the agents must not inherit it, and
+`run-agent.sh` also removes GitHub tokens from their environment.
+Because the App opens the pull requests, the maintainer can approve them as
+code owner.
+
+The App cannot change the project board (a board owned by a user account
+accepts only that user), so board commands run with the maintainer's login.
+Copilot does not review a pull request on its own when the author has no
+Copilot access, as with the App, so when the orchestrator marks a pull
+request ready it requests Copilot's review with the maintainer's login.
+Nothing else that writes uses that login. Commits keep the project's author identity.
+
+The App has no permission to change workflow files; a change to
+`.github/workflows/` is made only on a `human/` branch the maintainer asked
+for, pushed with the maintainer's login, and is labeled `needs-human`.
 
 ### Limits
 

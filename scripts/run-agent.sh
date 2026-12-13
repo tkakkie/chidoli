@@ -14,6 +14,9 @@
 # Exits with the agent's status, or 3 if a review changed files or commits.
 set -euo pipefail
 
+# The agents must not act on GitHub; never pass them a token.
+unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+
 if [ $# -ne 6 ]; then
   sed -n '2,15p' "$0" >&2
   exit 2
