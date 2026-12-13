@@ -170,7 +170,14 @@ a third round. Its instructions are in
 - **Auto-merge** (squash) is enabled on a pull request once its Copilot
   review has been answered and its threads resolved, so it merges as soon as
   CI passes — except pull requests labeled `needs-human`, which wait for the
-  maintainer. A specification pull request
+  maintainer. The required check `human-gate` fails while that label is
+  present; the maintainer approves by removing it, then merges or enables
+  auto-merge.
+- **Rules on `main`**: pull requests only, squash merges only, required
+  checks (`paths`, `go`, `human-gate`) passing on a branch that is up to
+  date with `main`, all review threads resolved, no force pushes; admins
+  included. Merged branches are deleted. When a pull request falls behind
+  `main`, the orchestrator updates it (`gh pr update-branch`). A specification pull request
   that needs syntax confirmation, and anything that needs a decision, is
   labeled `needs-human`.
 - The **project board** ([chidoli](https://github.com/users/tkakkie/projects/1))

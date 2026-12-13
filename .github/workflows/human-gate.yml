@@ -1,0 +1,25 @@
+name: human-gate
+
+# A required check: fails while the pull request is labeled needs-human, so
+# no agent can merge it. The maintainer removes the label to approve; that
+# reruns this check.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  human-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail while labeled needs-human
+        env:
+          NEEDS_HUMAN: ${{ contains(github.event.pull_request.labels.*.name, 'needs-human') }}
+        run: |
+          if [ "$NEEDS_HUMAN" = "true" ]; then
+            echo "Labeled needs-human: waiting for the maintainer to remove the label."
+            exit 1
+          fi
+          echo "Not labeled needs-human."
