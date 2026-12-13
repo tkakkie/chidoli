@@ -21,11 +21,12 @@
 # session is suspended. run ignores the budget, so the closing digest can
 # still be written.
 # hold checks the lock and starts a wait (an agent run, gh event listen; at
-# most 4000 seconds) under the guard, in its own process group with stdin
-# closed. It refreshes the lock every minute, kills the whole group if the
+# most 4000 seconds) under the guard, with stdin closed, under
+# scripts/supervise.pl. It refreshes the lock every minute and stops the
+# wait, with everything it started (even in other process groups), if the
 # lock is lost or cannot be refreshed for ten minutes (125) or the time is
-# up (124), kills anything the command left behind, and otherwise exits
-# with the command's status. If hold itself dies, the wait dies with it.
+# up (124); otherwise it exits with the command's status (128 + the signal
+# if a signal ended it). If hold itself dies, the wait dies with it.
 # The lock is a directory in the repository's common git directory, so
 # every worktree sees the same one. A lock not refreshed for an hour is
 # left over from a session that died. Every change to it happens under an
@@ -40,9 +41,10 @@ guard="$lock.guard"
 stale_min="${CHIDOLI_LOCK_STALE_MIN:-60}"     # overridden only by tests
 beat_sec="${CHIDOLI_LOCK_BEAT_SEC:-60}"       # overridden only by tests
 guard_sec="${CHIDOLI_LOCK_GUARD_SEC:-30}"     # overridden only by tests
+grace_sec="${CHIDOLI_HOLD_GRACE_SEC:-10}"     # overridden only by tests
 budget_sec=$((10 * 3600))
 
-usage() { sed -n '2,33p' "$0" >&2; exit 2; }
+usage() { sed -n '2,35p' "$0" >&2; exit 2; }
 
 # Takes the guard on descriptor 9, waiting up to $1 seconds.
 # Returns 122 if it stays busy, 2 on any other failure.
@@ -145,13 +147,17 @@ case "${1:-}" in
     [[ "$limit" =~ ^[1-9][0-9]{0,3}$ ]] && [ "$limit" -le 4000 ] || { echo "The time limit must be 1 to 4000 seconds." >&2; exit 2; }
     shift 4
     pid=""
+    # Stops the supervisor, which stops the wait and everything it started;
+    # waits for it for up to 20 seconds.
     cleanup() {
-      trap '' HUP INT TERM    # a second signal must not cut the cleanup short
+      trap '' HUP INT TERM    # a second signal must not cut this short
+      exec 9>&-               # never keep the guard while stopping
       [ -n "$pid" ] || return 0
-      kill -TERM -- "-$pid" 2>/dev/null || return 0
-      kill -CONT -- "-$pid" 2>/dev/null || true
-      sleep 1
-      kill -KILL -- "-$pid" 2>/dev/null || true
+      kill -TERM "$pid" 2>/dev/null || return 0
+      ( sleep 20; kill -KILL "$pid" 2>/dev/null ) &
+      local killer=$!
+      wait "$pid" 2>/dev/null || true
+      kill "$killer" 2>/dev/null || true
     }
     trap 'cleanup' EXIT
     trap 'exit 129' HUP INT TERM
@@ -162,22 +168,11 @@ case "${1:-}" in
       echo "Past the ten-hour budget: starting nothing." >&2
       exit 123
     fi
-    # A watcher in the wait's process group kills the whole group within a
-    # second if this script dies (even by SIGKILL), so no wait outlives it.
-    # A signal to the group does not stop the watcher: it gives the wait a
-    # second, then kills the whole group. The command starts with default
-    # signal handling.
-    set -m
-    bash -c 'w=$1; shift
-      trap "trap \"\" HUP INT TERM; sleep 1; kill -KILL 0" HUP INT TERM
-      (trap - HUP INT TERM; exec "$@") & c=$!
-      while kill -0 "$c" 2>/dev/null; do
-        kill -0 "$w" 2>/dev/null || kill -KILL 0
-        sleep 1
-      done
-      wait "$c"' hold-watch "$$" "$@" < /dev/null 9>&- &
+    # The wait runs under scripts/supervise.pl, which stops it and
+    # everything it started when told to, or right after this script dies,
+    # even by SIGKILL.
+    "$(dirname "$0")/supervise.pl" 0 "$grace_sec" -- "$@" < /dev/null 9>&- &
     pid=$!
-    set +m
     drop
     start=$(date +%s)
     deadline=$(( start + limit ))
