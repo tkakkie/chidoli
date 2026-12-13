@@ -252,14 +252,20 @@ The orchestrator acts on GitHub as the GitHub App **chidoli-agents**, not as
 the maintainer. It mints a token at the start of each pass (a token lasts one
 hour) with [`scripts/app-token.sh`](../scripts/app-token.sh), which reads the
 App's private key from outside the repository
-(`~/.config/chidoli/app.pem` by default), and uses that token to push, open
-and update pull requests, comment, resolve threads and enable auto-merge.
+(`~/.config/chidoli/app.pem` by default). It mints a fresh token for each
+command that pushes, opens or updates a pull request, comments, resolves
+threads or enables auto-merge, so a token never expires in the middle of a
+pass, and it never exports the token: the agents must not inherit it, and
+`run-agent.sh` also removes GitHub tokens from their environment.
 Because the App opens the pull requests, the maintainer can approve them as
 code owner.
 
 The App cannot change the project board (a board owned by a user account
 accepts only that user), so board commands run with the maintainer's login.
-Nothing else does. Commits keep the project's author identity.
+Copilot does not review a pull request on its own when the author has no
+Copilot access, as with the App, so when the orchestrator marks a pull
+request ready it requests Copilot's review with the maintainer's login.
+Nothing else that writes uses that login. Commits keep the project's author identity.
 
 The App has no permission to change workflow files; a change to
 `.github/workflows/` is made only on a `human/` branch the maintainer asked
