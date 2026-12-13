@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  paths:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check role paths
+        run: scripts/check-paths.sh "${{ github.head_ref }}" "origin/${{ github.base_ref }}"
+
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet and test
+        run: |
+          if [ -z "$(git ls-files '*.go')" ]; then
+            echo "No Go code yet."
+            exit 0
+          fi
+          go vet ./...
+          go test ./...
