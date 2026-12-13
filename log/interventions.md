@@ -14,3 +14,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-13 | — | judgment | Required a review by two other AIs before any human review |
 | 2026-12-13 | — | judgment | Adopted the review limits, Copilot as an advisor, labels, milestones, a project board and auto-merge |
 | 2026-12-13 | — | judgment | Updated the Codex CLI so GPT-6.3 Astra can run |
+| 2026-12-13 | v0.0.1 | judgment | Approved the decision records (D23, D24) with fixes: D23 matches rule 12.5, D24 states empty blocks, `copy` and `return` |
