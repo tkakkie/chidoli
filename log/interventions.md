@@ -26,3 +26,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-14 | — | judgment | Approved the budgets for documents and CI with two fixes: skip Go checks only for files known to be pure documents, and separate the five-minute target from the ten-minute timeout |
 | 2026-12-14 | — | judgment | Asked for compile and build time targets (D26) |
 | 2026-12-14 | — | judgment | Asked for fewer human checks: specifications freeze on fixed conditions, one digest issue, and a daily scheduled orchestration; approved it with two fixes (a lock that survives long waits and lost ownership, and freeze checks limited to well-formed inbox files) |
+| 2026-12-14 | v0.0.1 | judgment | Approved D26 with three clarifications: absolute targets checked on the reference machine and at version acceptance, measurements start only with the compiler part they need, and each measurement names its CI tier, pass rule and first baseline |

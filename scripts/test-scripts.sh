@@ -31,6 +31,12 @@ ago() { date -v-"$1"M +%Y%m%d%H%M.%S 2>/dev/null || date -d "-$1 min" +%Y%m%d%H%
 age() { touch -t "$(ago "$1")" "$lock"; }
 waitfile() { local i; for i in $(seq 1 100); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }
 alive() { kill -0 "$1" 2>/dev/null; }
+# gone <pid-file> <name>: the recorded process exists no more.
+gone() {
+  local p; p=$(cat "$1" 2>/dev/null || true)
+  if ! [[ "$p" =~ ^[0-9]+$ ]]; then bad "$2 (no PID recorded)"
+  elif alive "$p"; then bad "$2"; else ok "$2"; fi
+}
 # A command that starts a child, records both PIDs, and waits.
 spawner() { echo "sleep $1 & echo \$! > $tmp/child; echo \$\$ > $tmp/parent; wait"; }
 
@@ -48,6 +54,14 @@ rm -f "$tmp/ran"
 expect 7 "run passes the action's status" $L run "$t1" -- sh -c 'exit 7'
 expect 2 "hold refuses a bad time limit" $L hold "$t1" 9999 -- true
 expect 2 "hold refuses a non-number" $L hold "$t1" 1x -- true
+expect 2 "an empty token is refused by run" $L run "" -- touch "$tmp/ran"
+expect 2 "an empty token is refused by hold" $L hold "" 10 -- touch "$tmp/ran"
+expect 2 "an empty token is refused by check" $L check ""
+[ -e "$tmp/ran" ] && bad "nothing ran for an empty token" || ok "nothing ran for an empty token"
+for n in 122 123 124 125; do
+  expect 1 "run reports a command's $n as 1" $L run "$t1" -- sh -c "exit $n"
+  expect 1 "hold reports a command's $n as 1" $L hold "$t1" 10 -- sh -c "exit $n"
+done
 
 # Long wait: hold keeps the lock fresh past the stale age.
 CHIDOLI_LOCK_STALE_MIN=1 $L hold "$t1" 100 -- sleep 4 >/dev/null 2>&1 &
@@ -57,18 +71,19 @@ expect 1 "a held lock is not stale during a long wait" env CHIDOLI_LOCK_STALE_MI
 st=0; wait $hp || st=$?
 [ "$st" -eq 0 ] && ok "hold returns the command's status" || bad "hold returns the command's status ($st)"
 expect 7 "hold passes on a failing status" $L hold "$t1" 100 -- sh -c 'exit 7'
-expect 0 "hold closes stdin" $L hold "$t1" 5 -- sh -c 'read x || true; [ -z "$x" ]'
+st=0; echo data | $L hold "$t1" 5 -- sh -c 'read x || true; [ -z "$x" ]' >/dev/null 2>&1 || st=$?
+[ "$st" -eq 0 ] && ok "hold closes stdin" || bad "hold closes stdin"
 
 # Time limit: the command and its child are killed.
 rm -f "$tmp/child" "$tmp/parent"
 expect 124 "hold stops a wait at its time limit" $L hold "$t1" 2 -- sh -c "$(spawner 300)"
-alive "$(cat "$tmp/parent")" && bad "the timed-out command was killed" || ok "the timed-out command was killed"
-alive "$(cat "$tmp/child")" && bad "its child was killed" || ok "its child was killed"
+gone "$tmp/parent" "the timed-out command was killed"
+gone "$tmp/child" "its child was killed"
 
 # A command that exits leaving a child behind: the child is killed.
 rm -f "$tmp/child"
 expect 0 "hold returns when the command exits" $L hold "$t1" 20 -- sh -c "sleep 300 > /dev/null 2>&1 & echo \$! > $tmp/child"
-alive "$(cat "$tmp/child")" && bad "a left-behind child is killed" || ok "a left-behind child is killed"
+gone "$tmp/child" "a left-behind child is killed"
 
 # Losing the lock during a wait kills the wait and its child.
 rm -f "$tmp/child" "$tmp/parent"
@@ -78,7 +93,7 @@ waitfile "$tmp/child" || bad "the wait started"
 echo other > "$lock/token"
 st=0; wait $hp || st=$?
 [ "$st" -eq 125 ] && ok "a wait stops with 125 when the lock is lost" || bad "a wait stops with 125 when the lock is lost (exit $st)"
-alive "$(cat "$tmp/child")" && bad "its child was killed" || ok "its child was killed"
+gone "$tmp/child" "its child was killed with the lost wait"
 echo "$t1" > "$lock/token"
 
 # A guard held by another process: commands wait, then say busy (122).
@@ -101,6 +116,16 @@ age 61
 expect 122 "no takeover while an action runs" $L acquire
 wait $rp
 [ -e "$tmp/acted" ] && ok "the action finished" || bad "the action finished"
+
+# The run script dies while its action goes on: still no takeover.
+rm -f "$tmp/started" "$tmp/acted"
+$L run "$t1" -- sh -c "echo x > $tmp/started; sleep 4; touch $tmp/acted" >/dev/null 2>&1 &
+rp=$!
+waitfile "$tmp/started" || bad "the action started"
+kill -9 $rp; wait $rp 2>/dev/null || true
+age 61
+expect 122 "no takeover while an orphaned action runs" $L acquire
+while [ ! -e "$tmp/acted" ]; do sleep 0.2; done; sleep 0.3
 
 # Crash: a session died without releasing; the lock goes stale.
 age 61
@@ -181,6 +206,14 @@ file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\nstatus: open'
 expect 1 "a bare second status fails" $I
 file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n* Version : v0.0.0'
 expect 1 "a second version in another form fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n- **Status**: open'
+expect 1 "a bold second status fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n- _Version:_ v0.0.0'
+expect 1 "an emphasized second version fails" $I
+file $q/0002-c.md $'- Version: v0.0.99999999999999999999\n- Status: open'
+expect 1 "a huge version still blocks its own freeze" $I --freeze v0.0.99999999999999999999
+expect 0 "and not an earlier one" $I --freeze v0.0.9999999999999999999
+expect 1 "but blocks a later one" $I --freeze v0.1.0
 file $q/0002-c.md $'- Version: v0.0.1\r\n- Status: answered\r'
 expect 1 "CR line ends fail" $I
 printf '\xef\xbb\xbf- Version: v0.0.1\n- Status: answered\n' > $q/0002-c.md; git add -A

@@ -29,14 +29,22 @@ fi
 status=0
 fail() { echo "$1: $2"; status=1; }
 
+# Compares two canonical decimal numbers of any length: prints <, = or >.
+cmpnum() {
+  if [ "${#1}" -ne "${#2}" ]; then
+    if [ "${#1}" -lt "${#2}" ]; then echo '<'; else echo '>'; fi
+  elif [[ "$1" < "$2" ]]; then echo '<'
+  elif [[ "$1" > "$2" ]]; then echo '>'
+  else echo '='; fi
+}
 # $1 is not later than $2 (both valid versions).
 not_later() {
-  local a1 a2 a3 b1 b2 b3
+  local a1 a2 a3 b1 b2 b3 c
   IFS=. read -r a1 a2 a3 <<< "${1#v}"
   IFS=. read -r b1 b2 b3 <<< "${2#v}"
-  if [ "$a1" -ne "$b1" ]; then [ "$a1" -lt "$b1" ]
-  elif [ "$a2" -ne "$b2" ]; then [ "$a2" -lt "$b2" ]
-  else [ "$a3" -le "$b3" ]; fi
+  c=$(cmpnum "$a1" "$b1"); [ "$c" = '=' ] || { [ "$c" = '<' ]; return; }
+  c=$(cmpnum "$a2" "$b2"); [ "$c" = '=' ] || { [ "$c" = '<' ]; return; }
+  c=$(cmpnum "$a3" "$b3"); [ "$c" != '>' ]
 }
 
 files=$(mktemp)
@@ -61,7 +69,7 @@ while IFS= read -r -d '' path; do
     fail "$path" "contains CR or non-ASCII bytes"; continue
   fi
   # Every line that could be read as a version or status field.
-  loose=$(grep -icE '^[[:space:]>*+-]*(version|status)[[:space:]]*:' "$path" || true)
+  loose=$(grep -icE '^[[:space:]>*+_`-]*(version|status)[[:space:]*_`]*:' "$path" || true)
   versions=$(grep -E '^- Version: ' "$path" || true)
   statuses=$(grep -E '^- Status: ' "$path" || true)
   nv=$(printf '%s' "$versions" | grep -c '^' || true)
