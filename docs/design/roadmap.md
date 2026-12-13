@@ -164,5 +164,9 @@ type Hash = wrapping u32
   and peak memory.
 - CI measures every run. A 5% slowdown triggers a re-run; a reproduced 10%
   slowdown fails the build.
-- Warm-up and measured frame counts are fixed. Compile time and lines of code
-  are kept for reference.
+- Warm-up and measured frame counts are fixed. Lines of code are kept for
+  reference; compile time has its own targets (D26).
+
+### Compile time
+
+The D26 targets and how they are measured: [compile-time.md](compile-time.md).
