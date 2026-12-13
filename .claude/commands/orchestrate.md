@@ -8,6 +8,11 @@ sections of `docs/workflow.md`, then work through passes as they describe.
 
 For every pass:
 
+0. Act as the App (see "GitHub identity" in `docs/workflow.md`):
+   `export GH_TOKEN=$(scripts/app-token.sh)`, and push with
+   `git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' push origin <branch>`.
+   Run `gh project` commands and the board's GraphQL mutations with
+   `env -u GH_TOKEN gh ...`. Never print the token.
 1. Read the state: `gh pr list`, the CI and labels of each open pull request,
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, and open issues opened by the maintainer or the agents.

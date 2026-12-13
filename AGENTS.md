@@ -42,6 +42,8 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
   as drafts; mark them ready for review only when the review rounds are done.
   After answering Copilot's review and resolving its threads, enable
   auto-merge (squash) unless the pull request is labeled `needs-human`.
+  The orchestrator does all of this as the GitHub App `chidoli-agents`, not
+  as the maintainer (see "GitHub identity" in `docs/workflow.md`).
 
 ## Role-specific rules
 
