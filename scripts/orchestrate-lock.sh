@@ -213,6 +213,7 @@ case "${1:-}" in
       sleep 1
     done
     st=0; wait "$pid" || st=$?
+    pid=""
     status_of "$st"
     ;;
   *)

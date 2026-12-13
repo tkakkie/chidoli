@@ -50,6 +50,9 @@ esac
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+worktree=$(cd "$worktree" && pwd)
+run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
+case "$run_log" in /*) ;; *) run_log="$PWD/$run_log" ;; esac
 prompt=$(cat "$prompt_file")
 state() {
   git -C "$worktree" rev-parse HEAD
@@ -67,10 +70,9 @@ started=$(date +%s)
 # repository. Codex prints "tokens used" and the number on the next line.
 # A failure to write it never changes the exit status.
 record() {
-  local seconds tokens run_log
+  local seconds tokens
   seconds=$(( $(date +%s) - started ))
   tokens=$(grep -A1 -i '^tokens used' "$out/log.txt" | tail -1 | tr -dc '0-9' || true)
-  run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
   mkdir -p "$(dirname "$run_log")" &&
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:--}" >> "$run_log"

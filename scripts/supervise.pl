@@ -57,6 +57,7 @@ if ($pid == 0) {
 setpgid($pid, $pid);    # also in the parent, so there is no race
 
 my %known;              # pid => start time of every process seen as ours
+my ($warned, $scan_ok);
 my $end = $limit ? time + $limit : 0;
 my $next_scan = 0;
 my ($status, $why);
@@ -72,7 +73,7 @@ while (1) {
   sleep 0.2;
 }
 stop_all();
-waitpid($pid, WNOHANG) unless defined $status;
+waitpid($pid, 0) unless defined $status;
 exit $why if defined $why;
 exit(WIFEXITED($status) ? WEXITSTATUS($status) : 128 + WTERMSIG($status));
 
@@ -82,6 +83,7 @@ exit(WIFEXITED($status) ? WEXITSTATUS($status) : 128 + WTERMSIG($status));
 sub members {
   my (%kids, %start, %found);
   my $ps_pid = open(my $ps, '-|', 'ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=');
+  $scan_ok = 0;
   unless ($ps_pid) { scan_failed(); return () }
   my $lines = 0;
   while (<$ps>) {
@@ -94,14 +96,7 @@ sub members {
     $found{$p} = 1 if defined $known{$p} && $known{$p} eq $start{$p};
   }
   unless (close($ps) && $lines) { scan_failed(); return () }
-  my @queue = ($$);
-  while (@queue) {
-    for my $c (@{ $kids{ shift @queue } || [] }) {
-      next if $found{$c} && $found{$c} == 2;
-      $found{$c} = 2;
-      push @queue, $c;
-    }
-  }
+  $scan_ok = 1;
   if ($proc) {
     for my $dir (glob '/proc/[0-9]*') {
       my ($p) = $dir =~ m{(\d+)$};
@@ -112,13 +107,23 @@ sub members {
       $found{$p} = 1 if index("\0$env", "\0$mark=1\0") >= 0;
     }
   }
+  # Descendants of the supervisor and of every process already found
+  # (one that was orphaned keeps its children).
+  delete @found{ $$, $ps_pid };
+  my @queue = ($$, keys %found);
+  while (@queue) {
+    for my $c (@{ $kids{ shift @queue } || [] }) {
+      next if $c == $ps_pid || ($found{$c} && $found{$c} == 2);
+      $found{$c} = 2;
+      push @queue, $c;
+    }
+  }
   delete @found{ $$, $ps_pid };
   my @live = grep { $start{$_} } keys %found;
   $known{$_} = $start{$_} for @live;
   return @live;
 }
 
-my $warned;
 sub scan_failed {
   print STDERR "supervise.pl: could not list processes; stopping the process group only.\n"
     unless $warned++;
@@ -139,17 +144,17 @@ sub stop_all {
   kill 'TERM', -$pid, @all;
   kill 'CONT', -$pid, @all;
   my $until = time + $grace;
+  # The command is not reaped before the end, so its PID and process group
+  # cannot be reused meanwhile. Zombies do not count as left.
   while (time < $until) {
-    waitpid($pid, WNOHANG) unless defined $status;
-    last unless members() || kill 0, -$pid;
+    last unless members() || (!$scan_ok && kill 0, -$pid);
     sleep 0.1;
   }
   for (1 .. 5) {
     my @m = members();
-    my $group = kill 0, -$pid;
-    last unless @m || $group;
+    last unless @m || (!$scan_ok && kill 0, -$pid);
     kill 'KILL', @m;
-    kill 'KILL', -$pid if $group;
+    kill 'KILL', -$pid;
     sleep 0.05;
   }
 }

@@ -208,15 +208,22 @@ cat > "$aux/bin/agy" <<EOF
 #!/bin/sh
 # Dummy agent: records its PID and its child's, then waits for the child.
 # DUMMY_SETSID: the child gets a process group of its own.
+# DUMMY_DOUBLE: an orphaned helper starts the child, in its own group.
 # DUMMY_EXIT_AFTER: exit after that many seconds, leaving the child.
 [ -n "\${DUMMY_TRAP:-}" ] && trap '' TERM
 echo \$\$ > "$aux/agent"
-if [ -n "\${DUMMY_SETSID:-}" ]; then
-  perl -e 'setpgrp(0, 0); exec @ARGV' sleep "\${DUMMY_SLEEP:-0}" &
+if [ -n "\${DUMMY_DOUBLE:-}" ]; then
+  # An orphaned helper (double fork) later starts a child in its own group.
+  ( ( sleep 1; perl -e 'setpgrp(0, 0); open(my \$f, ">", shift) or die; print \$f "\$\$\\n"; close \$f; exec @ARGV' "$aux/child" sleep 300 & wait ) & )
+  while [ ! -s "$aux/child" ]; do sleep 0.05; done
+elif [ -n "\${DUMMY_SETSID:-}" ]; then
+  # The PID is written only once the child has its own process group.
+  perl -e 'setpgrp(0, 0); open(my \$f, ">", shift) or die; print \$f "\$\$\\n"; close \$f; exec @ARGV' "$aux/child" sleep "\${DUMMY_SLEEP:-0}" &
+  while [ ! -s "$aux/child" ]; do sleep 0.05; done
 else
   sleep "\${DUMMY_SLEEP:-0}" &
+  echo \$! > "$aux/child"
 fi
-echo \$! > "$aux/child"
 echo "dummy report"
 if [ -n "\${DUMMY_EXIT_AFTER:-}" ]; then sleep "\$DUMMY_EXIT_AFTER"; else wait; fi
 exit "\${DUMMY_STATUS:-0}"
@@ -291,7 +298,7 @@ wait $ap 2>/dev/null || true
 # A child in a process group of its own, left behind as an orphan.
 fresh
 expect 0 "an agent leaving a child in its own group ends normally" env DUMMY_SLEEP=300 DUMMY_SETSID=1 DUMMY_EXIT_AFTER=1 "${RA[@]}"
-gone "$aux/child" "the orphaned child in its own group is gone"
+gone_now "$aux/child" "the orphaned child in its own group is gone when run-agent.sh returns"
 fresh
 $L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_SETSID=1 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
 hp=$!
@@ -302,6 +309,16 @@ echo "$t3" > "$lock/token"
 [ "$st" -eq 125 ] && ok "a lost lock stops an agent with a child in its own group" || bad "a lost lock stops an agent with a child in its own group (exit $st)"
 gone_now "$aux/agent" "that agent is gone when hold returns"
 gone_now "$aux/child" "and so is its child in its own group"
+
+fresh
+expect 0 "an agent whose orphaned helper starts a child in its own group ends" env DUMMY_DOUBLE=1 DUMMY_EXIT_AFTER=2 "${RA[@]}"
+gone_now "$aux/child" "that child is gone when run-agent.sh returns"
+
+# Relative paths, taken from the current directory.
+rows=$(wc -l < "$aux/runs.tsv")
+expect 0 "relative paths work" env PATH="$aux/bin:$PATH" CHIDOLI_RUN_LOG=.git/aux/runs.tsv scripts/run-agent.sh agy dummy review .git/aux/wt .git/aux/prompt .git/aux/out-rel
+[ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && ok "and the cost record is written where given" || bad "and the cost record is written where given"
+[ -z "$(git -C "$aux/wt" status --porcelain)" ] && ok "and the worktree stays clean" || bad "and the worktree stays clean"
 
 # The agent's own failure is kept, even close to the time limit.
 fresh
