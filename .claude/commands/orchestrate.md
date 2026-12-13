@@ -22,8 +22,11 @@ For every pass:
    review finding is checked against the specification. Open pull requests
    as drafts with the milestone, labels and board item the workflow asks
    for. After the review rounds, mark the pull request ready, wait for
-   Copilot's review (`gh pr view --json reviews`), answer every comment,
-   resolve the threads, and only then enable auto-merge.
+   Copilot's review (`gh event listen` on the pull request), read its
+   inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/comments`),
+   answer every one, resolve the threads (GraphQL `reviewThreads` and
+   `resolveReviewThread`), check none is left unresolved, and only then
+   enable auto-merge.
 5. Move the board item, then start the next pass.
 
 Stop work on an item only at the stop points in the workflow: label it

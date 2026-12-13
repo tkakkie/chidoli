@@ -50,7 +50,7 @@ case "$agent" in
       -o "$out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
     ;;
   agy)
-    timeout 3700 agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
+    timeout 3600 agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
       --add-dir "$out" --print-timeout 3600s --output-format text \
       < /dev/null > "$out/report.md" 2> "$out/log.txt" || status=$?
     ;;
