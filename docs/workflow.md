@@ -33,13 +33,11 @@ Model choices (subject to change):
 
 - Claude Code: Opus 5.5, medium effort; one step higher for the v0.0.2 check
   design.
-- Codex: GPT-6.2 Sol (`gpt-6.2-sol`). After three failures on the same
-  test, hand over to GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177 or
-  later). The initialization checker and the exclusivity/escape
+- Codex: GPT-6.2 Sol. After three failures on the same test, hand over to
+  GPT-6.3 Astra. The initialization checker and the exclusivity/escape
   checkers start with Astra.
-- Antigravity: Gemini 4 Neon (`gemini-4-neon-medium`), with Hydrogen as the
-  executor. Medium effort or lower. Reviews before a human review use
-  Gemini 4 Carbon (`gemini-4-carbon-medium`).
+- Antigravity: Gemini 4 Neon, with Hydrogen as the executor. Medium effort or
+  lower.
 
 Very expensive models and high effort levels are avoided as a rule.
 
@@ -120,82 +118,15 @@ the results are compared.
 - From v0.0.2 the interpreter watches for invalid memory access at run time,
   catching programs that slipped past the static checks.
 
-## Reviews
-
-Reviews look for problems; tests and CI still decide pass or fail. To keep
-reviews from going on forever:
-
-- **At most two rounds per pull request or issue.** Round 1 reviews the
-  change. Round 2 checks only the fixes made for round 1. The labels
-  `review: round 1` and `review: round 2` record where a pull request is.
-- **Only the change is reviewed.** A problem outside the diff is not fixed in
-  the same pull request: it becomes a new issue labeled `found-in-review`,
-  with the milestone of the version it belongs to.
-- **Every finding gets one answer** from the author: *fixed* (with the
-  commit), *issue* (with the issue number), or *won't fix* (with the reason).
-- **Nits stop at Claude Code.** Wording, naming and style that neither the
-  specification nor the canonical layout settle are decided once by Claude
-  Code, without another round.
-- **After round 2**, a remaining disagreement gets the `needs-human` label and
-  waits for the maintainer.
-
-Before anything reaches the maintainer for one of the three human
-responsibilities, round 1 is a review by Codex (GPT-6.3 Astra) and by
-Antigravity (Gemini 4 Carbon), as described at the top.
-
-**GitHub Copilot** reviews every pull request once, automatically (a
-repository ruleset requests it when the pull request is opened; it does not
-review again on each push). It is an advisor with a different angle: English,
-typos, broken links, and obvious slips inside the diff. Its comments never
-block a merge and do not count as a review round. The author answers them
-like any other finding, and a design question goes to the next round
-instead. Its instructions are in
-[`.github/copilot-instructions.md`](../.github/copilot-instructions.md).
-
-## Status on GitHub
-
-- **Milestones** are versions (`v0.0.1` … `v0.1.0`). Every issue and pull
-  request gets the milestone of the version it belongs to.
-- **Labels** say who and what: `role: spec`, `role: test`, `role: impl` and
-  `role: human` are added automatically from the branch prefix;
-  `needs-human`, `escalated`, `safety-hole`, `found-in-review`,
-  `change-request`, `question`, and the review-round labels are added by
-  whoever finds the situation.
-- **Auto-merge** (squash) is enabled on every pull request when it is
-  opened, so it merges as soon as CI passes — except pull requests labeled
-  `needs-human`, which wait for the maintainer. A specification pull request
-  that needs syntax confirmation, and anything that needs a decision, is
-  labeled `needs-human`.
-- A **project board** shows every open issue and pull request by status
-  (to do, in progress, in review, needs human, done).
-
-## Running the agents
-
-Claude Code starts the other agents from the command line, in a separate
-worktree, with the prompt in a file:
-
-```text
-codex exec -m <gpt-6.2-sol|gpt-6.3-astra> -c 'approval_policy="never"' \
-  -s <read-only|workspace-write> -o <scratch>/report.md \
-  "$(cat <scratch>/prompt.md)" < /dev/null > <scratch>/log.txt 2>&1
-
-agy -p "$(cat <scratch>/prompt.md)" --model <model-id> \
-  --dangerously-skip-permissions --print-timeout 3600s \
-  --output-format text < /dev/null > <scratch>/report.md 2>&1
-```
-
-Reviews use `-s read-only` for Codex. `agy` has no read-only mode (its
-`--mode plan` stops after making a plan), so review prompts forbid edits and
-reviews run in a throwaway worktree.
-
 ## Who starts the agents
 
-Claude Code starts Codex and Antigravity runs with the commands above. The
-maintainer may also start runs. Interventions are logged in two kinds:
+Antigravity runs as a desktop agent and cannot be triggered from GitHub
+events, so at first the maintainer starts each agent run. Interventions are
+therefore logged in two kinds:
 
 - **dispatch**: starting an agent run with no judgment involved.
 - **judgment**: one of the three human responsibilities above, or anything
   else that required a decision.
 
-A run that Claude Code starts on its own is not a human intervention. The
-number of judgment interventions is the main result of the experiment.
+Dispatch may be automated later. The number of judgment interventions is the
+main result of the experiment.
