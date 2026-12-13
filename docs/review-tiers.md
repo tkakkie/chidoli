@@ -13,7 +13,7 @@ Never the author. By branch:
 | --- | --- |
 | `spec/`, `human/` | Codex and Antigravity (in tier D, one of them: Codex on an even pull request number, Antigravity on an odd one) |
 | `test/` | Codex |
-| `impl/` | Claude Code. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
+| `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
 ## Tiers
 
@@ -35,7 +35,9 @@ rules of [`workflow.md`](workflow.md) keep their own models.
 so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
 line, and every reviewer or model the new tier adds reviews the whole
 change as part of round 1. Fixes for its findings get a round 2 like any
-other. A move down is never made during review.
+other. If the move comes after round 2 has started, the pull request gets
+`needs-human` instead, since no round is left. A move down is never made
+during review.
 
 ## Blocking or not
 
@@ -59,12 +61,15 @@ Each `found-in-review` issue names where it came from on its first line:
 
 ## Records
 
-Each comment that answers a review round or Copilot ends with one line per
+Each comment that answers a review round ends with one line per
 reviewer:
 
 ```text
 Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
 ```
+
+After answering Copilot and resolving its threads, the App adds one comment
+with `Tally: tier M, copilot: <n> comments; fixed <n>, issue <n>, won't fix <n>`.
 
 ## Reviewing the workflow
 
@@ -72,7 +77,8 @@ The workflow is reviewed regularly, so that its cost and its human checks
 keep shrinking.
 
 **When.** At the end of an orchestration session, before the digest, if no
-issue (open or closed) has a title starting with "Workflow review ", or the
+issue (open or closed) opened by the App has a title starting with
+"Workflow review ", or the
 newest is more than 30 days old, or a version was frozen or accepted after
 it.
 
@@ -80,19 +86,21 @@ it.
 
 - Agent runs from `~/.local/state/chidoli/runs.tsv` (time, agent, model,
   mode, seconds, exit status, tokens when reported): count, time and tokens
-  by agent, model, mode and tier.
+  by agent, model and mode (per tier only from the `Tally:` lines).
 - Findings per tier, round and reviewer, from the `Tally:` lines; Copilot
   comments fixed; `found-in-review` issues by `Source:` and how many were
   blocking.
 - Items that reached *Needs human*, from the `ready-for-human` label events,
-  with the reason in the digest.
+  with the reason from the App's comment on the item. The App adds that
+  comment, naming the decision needed, whenever it adds
+  `ready-for-human`.
 - CI time of completed, not skipped `go` jobs, against
   [Keeping CI fast](workflow.md#keeping-ci-fast).
 
 Only the App's own comments and Copilot's are read, never other people's.
 Missing data is reported as missing, not estimated.
 
-**Output.** One issue, "Workflow review <date>", with no milestone, labeled
+**Output.** One issue, "Workflow review <date>", with no milestone (like the digest), labeled
 `needs-human` and `ready-for-human`, in *Needs human* and in the digest. It
 gives the figures, what they show (a reviewer that finds nothing several
 times in a row, a round 2 that never changes anything, a stop point that

@@ -256,6 +256,7 @@ remaining item waits for the maintainer.
    5. An open `found-in-review` issue of the current milestone that is not
       `non-blocking`.
    6. The next step of the loop for the current version.
+   7. A `non-blocking` issue of the current milestone, before acceptance.
 3. **Dispatch** the item to its role (see [Running the agents](#running-the-agents)).
    Each agent works in its own worktree on a branch with its prefix and
    commits nothing; Claude Code checks the diff stays inside the role's paths
