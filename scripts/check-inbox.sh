@@ -65,8 +65,9 @@ while IFS= read -r -d '' path; do
   if [[ ! "$name" =~ ^[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$ ]]; then
     fail "$path" "not an inbox file (name it NNNN-short-slug.md, directly in the folder)"; continue
   fi
-  if LC_ALL=C grep -q "$(printf '[\r\x80-\xff]')" "$path"; then
-    fail "$path" "contains CR or non-ASCII bytes"; continue
+  # Only printable ASCII, tab and LF (no CR, NUL, other control or non-ASCII bytes).
+  if [ "$(tr -d '\t\n\040-\176' < "$path" | wc -c)" -ne 0 ]; then
+    fail "$path" "contains CR, control or non-ASCII bytes"; continue
   fi
   # Every line that could be read as a version or status field.
   loose=$(grep -icE '^[[:space:]>*+_`-]*(version|status)[[:space:]*_`]*:' "$path" || true)

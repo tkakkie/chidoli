@@ -6,18 +6,20 @@ You are the orchestrator for chidoli. Read `AGENTS.md` and the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
 sections of `docs/workflow.md`, then work through passes as they describe.
 Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
-first; if it fails, stop at once. Keep the token. Run `check <token>` at
-each step, every commit, push and GitHub write as `run <token> -- <cmd>`,
-and every agent run or other wait as `hold <token> <seconds> -- <cmd>`.
-125 from any: stop at once and do nothing more. 123: start nothing new;
-update the digest (through `run`), release, report. 122: try again.
-`release <token>` when you finish.
+first; if it exits non-zero (122 included), stop at once. Keep the token.
+Run `check <token>` at each step, every commit, push and GitHub write as
+`run <token> -- <cmd>`, and every agent run or other wait as
+`hold <token> <seconds> -- <cmd>`. 125 from any: stop at once and do
+nothing more. 123: start nothing new; update the digest (through `run`),
+release, report. 122: try again, at most three times, then stop as for 125.
+2: stop and report. `release <token>` when you finish.
 
 For every pass:
 
 0. Act as the App (see "GitHub identity" in `docs/workflow.md`). Never
    export the token or print it; mint a fresh one for each command that
-   writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) gh ...`, and push with
+   writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) scripts/orchestrate-lock.sh run <token> -- gh ...`
+   (the assignment goes first), and push with
    `git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
    from the repository root. Reads, `gh project` commands, the board's
    GraphQL mutations and Copilot review requests

@@ -107,6 +107,26 @@ expect 122 "a busy guard: hold starts nothing" $L hold "$t1" 10 -- touch "$tmp/r
 # Crash: the holder dies; the system frees the guard at once.
 kill -9 $gp; wait $gp 2>/dev/null || true
 expect 0 "a crashed guard holder blocks nothing" $L check "$t1"
+# A guard that cannot be opened is an error (2), not "try again".
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 000 "$lock.guard"
+  expect 2 "an unopenable guard: check says error" $L check "$t1"
+  expect 2 "an unopenable guard: run says error" $L run "$t1" -- touch "$tmp/ran"
+  chmod 644 "$lock.guard"
+  [ -e "$tmp/ran" ] && bad "nothing ran with an unopenable guard" || ok "nothing ran with an unopenable guard"
+fi
+
+# A second signal during the cleanup still kills a wait that ignores TERM.
+rm -f "$tmp/child" "$tmp/parent"
+$L hold "$t1" 100 -- sh -c "trap '' TERM; $(spawner 300)" >/dev/null 2>&1 &
+hp=$!
+waitfile "$tmp/child" || bad "the wait started"
+kill -TERM $hp
+for i in $(seq 1 15); do sleep 0.2; kill -HUP $hp 2>/dev/null || break; done
+wait $hp 2>/dev/null || true
+sleep 0.3
+gone "$tmp/parent" "a TERM-proof wait is killed despite a second signal"
+gone "$tmp/child" "and so is its child"
 
 # Suspended during an action: no takeover while it runs.
 $L run "$t1" -- sh -c "echo x > $tmp/started; sleep 4; touch $tmp/acted" >/dev/null 2>&1 &
@@ -218,6 +238,12 @@ file $q/0002-c.md $'- Version: v0.0.1\r\n- Status: answered\r'
 expect 1 "CR line ends fail" $I
 printf '\xef\xbb\xbf- Version: v0.0.1\n- Status: answered\n' > $q/0002-c.md; git add -A
 expect 1 "a byte order mark fails" $I
+{ printf -- '- Version: v0.0.1\n- Status: answered\n'; head -c 70000 /dev/zero | tr '\0' x; printf '\n\0- Status: open\n'; } > $q/0002-c.md; git add -A
+expect 1 "a NUL byte fails" $I --freeze v0.0.1
+printf -- '- Version: v0.0.1\n- Status: answered\n\033[0m\n' > $q/0002-c.md; git add -A
+expect 1 "a control byte fails" $I
+printf -- '- Version: v0.0.1\n- Status: answered\n\tindented ~text~\n' > $q/0002-c.md; git add -A
+expect 0 "tabs and printable ASCII pass" $I
 file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered'
 expect 0 "fixed again" $I --freeze v0.0.1
 file $c/0002-d.md $'- Version: v0.0.1\n- Status: answered'

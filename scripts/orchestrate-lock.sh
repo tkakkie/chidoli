@@ -14,6 +14,7 @@
 #   124  hold: the wait reached its time limit and was killed
 #   122  the lock is busy for a moment; nothing was done; try again
 #   1    acquire: another session holds the lock
+#   2    usage error, or the guard file could not be opened or locked
 # run checks the lock and runs a short action (commit, push, a GitHub
 # write) holding the guard; the action inherits it, so no session can take
 # the lock over until the action ends, even if this script dies or the
@@ -61,6 +62,15 @@ drop() {
   exec 9>&-
 }
 busy() { echo "The lock is busy; nothing was done. Try again." >&2; exit 122; }
+# Takes the guard or exits: 122 if busy, its own status on any other failure.
+take_guard() {
+  local st=0
+  take "$guard_sec" || st=$?
+  [ "$st" -eq 0 ] && return 0
+  [ "$st" -eq 122 ] && busy
+  echo "Could not open or lock the guard ($guard)." >&2
+  exit "$st"
+}
 lost() { echo "The lock is not ours any more; stop at once." >&2; exit 125; }
 
 # Under the guard: is the lock ours? Refreshes it if so.
@@ -87,7 +97,7 @@ need_token() { [ -n "${1:-}" ] || { echo "No token given." >&2; exit 2; }; }
 
 case "${1:-}" in
   acquire)
-    take "$guard_sec" || busy
+    take_guard
     if [ -d "$lock" ]; then
       if [ -n "$(find "$lock" -maxdepth 0 -mmin +"$stale_min" 2>/dev/null)" ]; then
         echo "Removing a lock not refreshed for $stale_min minutes." >&2
@@ -106,7 +116,7 @@ case "${1:-}" in
     ;;
   check | refresh)
     need_token "${2:-}"
-    take "$guard_sec" || busy
+    take_guard
     ours "$2" || lost
     if over_budget; then
       echo "Past the ten-hour budget: update the digest, release and stop." >&2
@@ -115,7 +125,7 @@ case "${1:-}" in
     ;;
   release)
     need_token "${2:-}"
-    take "$guard_sec" || busy
+    take_guard
     ours "$2" || lost
     rm -rf "$lock"
     ;;
@@ -123,7 +133,7 @@ case "${1:-}" in
     [ $# -ge 4 ] && [ "$3" = "--" ] || usage
     need_token "$2"
     token="$2"; shift 3
-    take "$guard_sec" || busy
+    take_guard
     ours "$token" || lost
     st=0; "$@" || st=$?     # inherits descriptor 9, so the guard outlives us
     status_of "$st"
@@ -136,6 +146,7 @@ case "${1:-}" in
     shift 4
     pid=""
     cleanup() {
+      trap '' HUP INT TERM    # a second signal must not cut the cleanup short
       [ -n "$pid" ] || return 0
       kill -TERM -- "-$pid" 2>/dev/null || return 0
       kill -CONT -- "-$pid" 2>/dev/null || true
@@ -145,7 +156,7 @@ case "${1:-}" in
     trap 'cleanup' EXIT
     trap 'exit 129' HUP INT TERM
     # Check and start under the guard, so no takeover can come between.
-    take "$guard_sec" || busy
+    take_guard
     ours "$token" || lost
     if over_budget; then
       echo "Past the ten-hour budget: starting nothing." >&2
