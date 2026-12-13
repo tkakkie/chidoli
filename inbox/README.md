@@ -15,7 +15,7 @@ File name: `NNNN-short-slug.md`, numbered in order. Template:
 
 - From: <agent and role>
 - Version: <v0.0.x>
-- Status: open | answered | accepted | rejected
+- Status: open
 
 ## Context
 What you were doing and which rule or test is involved.
@@ -25,5 +25,11 @@ What you were doing and which rule or test is involved.
 ## Answer
 (filled in by the arbiter or the maintainer)
 ```
+
+The status is `open`, then `answered` for a question, or `accepted` or
+`rejected` for a change request. Each file has exactly one `- Version:` line
+(`vX.Y.Z`) and one `- Status:` line. Only `.gitkeep` may sit beside these
+files. CI checks all of this (`scripts/check-inbox.sh`), and a malformed
+file blocks freezing the specification.
 
 After writing a file, continue with other work. Do not wait.

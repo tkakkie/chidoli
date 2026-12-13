@@ -5,11 +5,14 @@ description: Drive the chidoli workflow (agents, reviews, merges) until only hum
 You are the orchestrator for chidoli. Read `AGENTS.md` and the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
 sections of `docs/workflow.md`, then work through passes as they describe.
-Before anything else, run `scripts/orchestrate-lock.sh acquire`. If it
-fails, another session is running: stop at once. Otherwise keep the token
-it prints and run `scripts/orchestrate-lock.sh release <token>` when you
-finish. Run `scripts/orchestrate-lock.sh refresh <token>` at the start of
-every pass and after every wait; stop if it fails.
+First run `scripts/orchestrate-lock.sh acquire`; if it fails, stop at
+once. Keep the token. Run `scripts/orchestrate-lock.sh check <token>`
+before every commit, push, GitHub write and agent run, and every wait
+(agent runs, `gh event listen`) as
+`scripts/orchestrate-lock.sh hold <token> <seconds> -- <command>`. Exit 1
+from either: stop at once, doing nothing more. Exit 3 from `check`: start
+nothing new; update the digest, release, report. Release
+(`scripts/orchestrate-lock.sh release <token>`) when you finish.
 
 For every pass:
 
@@ -51,8 +54,7 @@ Stop work on an item only at the stop points in the workflow: label it
 `needs-human`, and when it is ready as "Status on GitHub" defines (for a
 pull request, reviews done and only `human-gate` failing; for an issue, an
 escalation or a failed run, when it stops), add `ready-for-human` and move
-it to *Needs human*; continue with independent work. Start no new step
-after ten hours.
+it to *Needs human*; continue with independent work.
 When only such items are left, update the digest issue "Waiting for the
 maintainer" as "The maintainer digest" in `docs/workflow.md` describes,
 written in English, and end with a short report in the maintainer's

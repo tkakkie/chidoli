@@ -10,7 +10,6 @@ pass or fail, not an AI.** A human is involved in only three things:
 Before anything reaches the human for one of these, it is reviewed once by
 Codex (GPT-6.3 Astra) and once by Antigravity (Gemini 4 Carbon), and the
 findings are fixed or answered. The human sees the result only after that.
-Human reviews are few, so the stronger models are used here.
 
 Every human intervention is recorded in
 [`log/interventions.md`](../log/interventions.md).
@@ -38,8 +37,6 @@ Model choices (subject to change):
 - Antigravity: Gemini 4 Neon (`gemini-4-neon-medium`), with Hydrogen as the
   executor. Medium effort or lower. Reviews before a human review use
   Gemini 4 Carbon (`gemini-4-carbon-medium`).
-
-Very expensive models and high effort levels are avoided as a rule.
 
 ## The loop for one version
 
@@ -75,8 +72,11 @@ no further human check:
    that needs no decision, never to a `needs-human`, `question` or
    `safety-hole` issue. Moving an issue to a later milestone needs the
    maintainer (`needs-human`).
-3. Every file in `inbox/questions/` and `inbox/change-requests/` that does
-   not name a later version has a status other than `open`.
+3. `scripts/check-inbox.sh --freeze <version>` passes: every file in
+   `inbox/questions/` and `inbox/change-requests/` except `.gitkeep` is in
+   the format of `inbox/README.md`, with one valid version and one status
+   allowed for its folder, and none of this version or an earlier one is
+   `open`. Any malformed file blocks the freeze.
 4. Every rule that names an error code or a run-time stop has an accepted
    and a rejected example. Rules that only say how errors are reported or
    tested are exempt.
@@ -145,8 +145,6 @@ implementers. A specification:
 - Fixes the points where the interpreter and compiler tend to disagree:
   floating-point print precision, printing of NaN, infinity and negative
   zero, argument evaluation order, and how `select` evaluates.
-- Includes example error messages for common mistakes such as method syntax
-  and `&mut`.
 
 ## Reference interpreter
 
@@ -157,8 +155,6 @@ the results are compared.
 
 - Randomly generated programs can be compared too, which finds translation
   bugs not covered by the conformance tests.
-- Two agents read the specification independently, so their disagreements
-  point at ambiguities in it.
 - From v0.0.2 the interpreter watches for invalid memory access at run time,
   catching programs that slipped past the static checks.
 
@@ -173,8 +169,8 @@ reviews from going on forever:
 - **Only the change is reviewed.** A problem outside the diff is not fixed in
   the same pull request: it becomes a new issue labeled `found-in-review`,
   with the milestone of the version it belongs to.
-- **Every finding gets one answer** from the author: *fixed* (with the
-  commit), *issue* (with the issue number), or *won't fix* (with the reason).
+- **Every finding gets one answer**: *fixed* (commit), *issue* (number) or
+  *won't fix* (reason).
 - **Nits stop at Claude Code.** Wording, naming and style that neither the
   specification nor the canonical layout settle are decided once by Claude
   Code, without another round.
@@ -183,9 +179,7 @@ reviews from going on forever:
 
 **GitHub Copilot** reviews every pull request once, when it is finished. A
 pull request is opened as a **draft**; the review rounds and their fixes
-happen while it is a draft. When it is ready, it is marked ready for review,
-and a repository ruleset then requests one Copilot review (drafts and later
-pushes are not reviewed). It does not count as a review round. The author answers
+happen while it is a draft. When it is marked ready, Copilot reviews it once. It does not count as a review round. The author answers
 every Copilot comment like any other finding and then resolves the thread;
 `main` requires all review threads to be resolved before a merge. A design
 question it raises goes to `needs-human` or a `found-in-review` issue, not to
@@ -223,8 +217,7 @@ a third round. Its instructions are in
   date with `main`, all review threads resolved, no force pushes; admins
   included. A pull request that changes a protected path also needs the
   maintainer's approval as code owner (`.github/CODEOWNERS`); the
-  maintainer's own `human/` pull requests may bypass it. Merged branches are
-  deleted. When a pull request falls behind
+  maintainer's own `human/` pull requests may bypass it. When a pull request falls behind
   `main`, the orchestrator updates it (`gh pr update-branch`). A specification pull request
   that needs syntax confirmation, and anything that needs a decision, is
   labeled `needs-human`.
@@ -344,8 +337,12 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 ### Limits
 
 - One agent run at a time per role, and at most two writing runs at once.
-- An agent run times out after one hour. An orchestration session
-  refreshes its lock at each step and starts none after ten hours.
+- An agent run times out after one hour. An orchestration session runs
+  every wait through `scripts/orchestrate-lock.sh hold`, which refreshes the
+  lock every minute and bounds the wait, and runs `check` before every
+  commit, push, GitHub write and agent run. A session that lost the lock
+  stops at once and does nothing more. After ten hours it starts nothing
+  new: it updates the digest, releases the lock and stops.
 - Claude Code never merges a pull request labeled `needs-human`, never
   force-pushes, and never changes protected paths outside a `human/` branch
   the maintainer asked for.
