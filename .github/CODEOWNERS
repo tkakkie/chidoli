@@ -5,6 +5,7 @@
 /LICENSE            @tkakkie
 /docs/decisions.md  @tkakkie
 /docs/workflow.md   @tkakkie
+/docs/review-tiers.md @tkakkie
 /.github/           @tkakkie
 /.claude/           @tkakkie
 /scripts/           @tkakkie

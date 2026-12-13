@@ -23,16 +23,38 @@ tier that fits and writes it in the description (`Tier: M`).
 | Tier | Fits | Models |
 | --- | --- | --- |
 | D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol`, `gemini-4-neon-medium` |
-| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler | `spec/`: `gpt-6.3-astra`, `gemini-4-carbon-medium`; others: as D |
+| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra`, `gemini-4-carbon-medium`; others: as D |
 | H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
 The models are those of Codex and Antigravity. On `impl/` the reviewer is
 Claude Code in every tier, as in [Who reviews](#who-reviews).
 
-Round 2 runs whenever anything was pushed after round 1, on those commits
-only, by the reviewers whose findings they answer. Copilot reviews every
-pull request once, in every tier. The freeze review and the escalation
-rules of [`workflow.md`](workflow.md) keep their own models.
+A change to a protected path ([Rules for running
+unattended](workflow.md#rules-for-running-unattended)) is a decision change,
+so it is labeled `needs-human` and is H. Every review before a human review
+therefore uses GPT-6.3 Astra and Gemini 4 Carbon, also on `human/`; the
+maintainer's approval as code owner comes after both rounds and Copilot.
+
+Copilot reviews every pull request once, in every tier. The freeze review
+and the escalation rules of [`workflow.md`](workflow.md) keep their own
+models.
+
+## Round 2 and later changes
+
+**Scope.** Round 2 reviews everything pushed after the commit round 1 read,
+up to the head: fixes for findings, Claude Code's own changes and CI fixes
+alike, but not what a merge of `main` brought in. It runs whenever that
+range is not empty. Each answer comment names the commit its round read.
+
+**Who.** Every round-1 reviewer with a finding the range answers. If the
+range holds any change that answers no finding, every round-1 reviewer.
+Each reviews the whole range, with the model of round 1.
+
+**After round 2** there is no round 3. Claude Code may still push fixes for
+round-2 and Copilot findings and for CI, and merges of `main`, and checks
+them itself. Any other change, or such a fix that changes meaning beyond
+what its finding asked, gives the pull request `needs-human`; the answer
+comment lists every commit pushed after round 2.
 
 **Moving up.** A reviewer may give a reason for a higher tier; it is data,
 so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
@@ -53,9 +75,11 @@ blocking:
 - About tests, the interpreter or the compiler: always blocking.
 
 Every other issue gets `non-blocking` at once, with one sentence saying
-why; that includes a finding a reviewer called blocking. `non-blocking` is
-removed as soon as new facts make the issue blocking, and checked again at
-the freeze. The orchestrator takes `non-blocking` issues only when the loop
+why; that includes a finding a reviewer called blocking. Never an issue
+that needs a decision or the maintainer, nor one labeled `needs-human`,
+`question` or `safety-hole`: those are not deferred. `non-blocking` is
+removed as soon as new facts make the issue blocking or such a label is
+added, and checked again at the freeze. The orchestrator takes `non-blocking` issues only when the loop
 has nothing else ready, and before the version is accepted.
 
 Each `found-in-review` issue names where it came from on its first line:
@@ -97,6 +121,9 @@ it.
   with the reason from the App's comment on the item. The App adds that
   comment, naming the decision needed, whenever it adds
   `ready-for-human`.
+- Claude Code's own time and tokens, for the orchestration session and
+  each of its subagents, from the usage records in its session transcripts
+  (`~/.claude/projects/`), where they can be read.
 - CI time of completed, not skipped `go` jobs, against
   [Keeping CI fast](workflow.md#keeping-ci-fast).
 

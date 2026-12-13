@@ -2,9 +2,10 @@
 description: Drive the chidoli workflow (agents, reviews, merges) until only human checks remain
 ---
 
-You are the orchestrator for chidoli. Read `AGENTS.md` and the
+You are the orchestrator for chidoli. Read `AGENTS.md`, the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
-sections of `docs/workflow.md`, then work through passes as they describe.
+sections of `docs/workflow.md`, and `docs/review-tiers.md`, then work
+through passes as they describe.
 Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
 first; if it exits non-zero (122 included), stop at once. Keep the token.
 Run `check <token>` at each step, every commit, push and GitHub write as
@@ -29,10 +30,9 @@ For every pass:
    `inbox/`, open issues opened by the maintainer or the agents, and the
    maintainer's new replies on the digest (read only as the workflow says).
 2. Pick the first item that is not waiting for the maintainer, in the order
-   the workflow gives, and say in one line what you picked and why. At the
-   last item ("the next step of the loop"), freeze the current version's
-   specification (see "Freezing a specification") before any test or
-   implementation work.
+   of "One pass", and say in one line what you picked and why. "The next
+   step of the loop" first freezes the current version's specification
+   ("Freezing a specification") before any test or implementation work.
 3. Dispatch it with `scripts/run-agent.sh`, in its own worktree under the
    session's scratch directory, with a prompt file written for the task.
    Run agents in the background and wait for their notifications; do not
@@ -56,9 +56,10 @@ Stop work on an item only at the stop points in the workflow: label it
 pull request, reviews done and only `human-gate` failing; for an issue, an
 escalation or a failed run, when it stops), add `ready-for-human` and move
 it to *Needs human*; continue with independent work.
-When only such items are left, update the digest issue "Waiting for the
-maintainer" as "The maintainer digest" in `docs/workflow.md` describes,
-written in English, and end with a short report in the maintainer's
-language that links it.
+When only such items are left, end as "Where it stops" says: a workflow
+review if one is due ("Reviewing the workflow" in `docs/review-tiers.md`),
+then the digest issue "Waiting for the maintainer" as "The maintainer
+digest" describes, written in English. End with a short report in the
+maintainer's language that links it.
 
 $ARGUMENTS

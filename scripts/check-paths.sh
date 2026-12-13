@@ -19,7 +19,7 @@ if [ -z "$changed" ]; then
 fi
 
 # Paths no agent may change.
-protected='^(docs/decisions\.md$|docs/workflow\.md$|AGENTS\.md$|CLAUDE\.md$|LICENSE$|\.github/|\.claude/|scripts/)'
+protected='^(docs/decisions\.md$|docs/workflow\.md$|docs/review-tiers\.md$|AGENTS\.md$|CLAUDE\.md$|LICENSE$|\.github/|\.claude/|scripts/)'
 
 case "$branch" in
   human/*)

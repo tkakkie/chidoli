@@ -106,7 +106,7 @@ with the maintainer.
   which paths each branch prefix may touch
   ([`scripts/check-paths.sh`](../scripts/check-paths.sh)).
 - No agent may change the **protected paths**: `docs/decisions.md`,
-  `docs/workflow.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
+  `docs/workflow.md`, `docs/review-tiers.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
   `scripts/` or `LICENSE`. Only Claude Code may edit inbox files (to answer
   questions); the others may only add them, and none may delete one.
 - Conformance tests, UB checks on generated C, comparison with the
@@ -163,9 +163,9 @@ Reviews look for problems; tests and CI still decide pass or fail. To keep
 reviews from going on forever:
 
 - **At most two rounds per pull request or issue.** Round 1 reviews the
-  change. Round 2 checks only the fixes for round 1. Who reviews, with
-  which model, and whether round 2 runs depend on the
-  [tier](review-tiers.md). The labels
+  change. Round 2 checks only what was pushed after round 1. Who reviews,
+  with which model, and what follows round 2 are in
+  [`review-tiers.md`](review-tiers.md). The labels
   `review: round 1` and `review: round 2` record where a pull request is.
 - **Only the change is reviewed.** A problem outside the diff is not fixed in
   the same pull request: it becomes a new issue labeled `found-in-review`,
