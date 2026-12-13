@@ -145,13 +145,17 @@ Before anything reaches the maintainer for one of the three human
 responsibilities, round 1 is a review by Codex (GPT-6.3 Astra) and by
 Antigravity (Gemini 4 Carbon), as described at the top.
 
-**GitHub Copilot** reviews every pull request once, automatically (a
-repository ruleset requests it when the pull request is opened; it does not
-review again on each push). It is an advisor with a different angle: English,
-typos, broken links, and obvious slips inside the diff. Its comments never
-block a merge and do not count as a review round. The author answers them
-like any other finding, and a design question goes to the next round
-instead. Its instructions are in
+**GitHub Copilot** reviews every pull request once, when it is finished. A
+pull request is opened as a **draft**; the review rounds and their fixes
+happen while it is a draft. When it is ready, it is marked ready for review,
+and a repository ruleset then requests one Copilot review (drafts and later
+pushes are not reviewed). Copilot is an advisor with a different angle:
+English, slips inside the diff, and details such as C conversions that the
+other reviewers miss. It does not count as a review round. The author answers
+every Copilot comment like any other finding and then resolves the thread;
+`main` requires all review threads to be resolved before a merge. A design
+question it raises goes to `needs-human` or a `found-in-review` issue, not to
+a third round. Its instructions are in
 [`.github/copilot-instructions.md`](../.github/copilot-instructions.md).
 
 ## Status on GitHub
@@ -163,9 +167,17 @@ instead. Its instructions are in
   `needs-human`, `escalated`, `safety-hole`, `found-in-review`,
   `change-request`, `question`, and the review-round labels are added by
   whoever finds the situation.
-- **Auto-merge** (squash) is enabled on every pull request when it is
-  opened, so it merges as soon as CI passes — except pull requests labeled
-  `needs-human`, which wait for the maintainer. A specification pull request
+- **Auto-merge** (squash) is enabled on a pull request once its Copilot
+  review has been answered and its threads resolved, so it merges as soon as
+  CI passes — except pull requests labeled `needs-human`, which wait for the
+  maintainer. The required check `human-gate` fails while that label is
+  present; the maintainer approves by removing it, then merges or enables
+  auto-merge.
+- **Rules on `main`**: pull requests only, squash merges only, required
+  checks (`paths`, `go`, `human-gate`) passing on a branch that is up to
+  date with `main`, all review threads resolved, no force pushes; admins
+  included. Merged branches are deleted. When a pull request falls behind
+  `main`, the orchestrator updates it (`gh pr update-branch`). A specification pull request
   that needs syntax confirmation, and anything that needs a decision, is
   labeled `needs-human`.
 - The **project board** ([chidoli](https://github.com/users/tkakkie/projects/1))
@@ -200,12 +212,16 @@ works through passes until every remaining item waits for the maintainer.
 3. **Dispatch** the item to its role (see [Running the agents](#running-the-agents)).
    Each agent works in its own worktree on a branch with its prefix and
    commits nothing; Claude Code checks the diff stays inside the role's paths
-   (`scripts/check-paths.sh`), commits, pushes and opens the pull request.
+   (`scripts/check-paths.sh`), commits, pushes and opens the pull request as
+   a draft.
 4. **Review** the pull request as described in [Reviews](#reviews):
    round 1 by the agents that did not write it, round 2 only on the fixes.
    Claude Code verifies each finding before it is applied.
-5. **Merge**: auto-merge (squash) merges the pull request when CI passes.
-   Claude Code moves the board item and starts the next pass.
+5. **Copilot**: mark the pull request ready for review, wait for Copilot's
+   review, answer each comment (fixing what is valid) and resolve the
+   threads.
+6. **Merge**: enable auto-merge (squash); it merges when CI passes. Claude
+   Code moves the board item and starts the next pass.
 
 ### Where it stops
 

@@ -20,8 +20,13 @@ For every pass:
 4. Verify every result yourself before you commit, push or apply it: the
    diff stays inside the role's paths (`scripts/check-paths.sh`), and each
    review finding is checked against the specification. Open pull requests
-   with the milestone, labels, board item and auto-merge the workflow asks
-   for.
+   as drafts with the milestone, labels and board item the workflow asks
+   for. After the review rounds, mark the pull request ready, wait for
+   Copilot's review (`gh event listen` on the pull request), read its
+   inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/comments`),
+   answer every one, resolve the threads (GraphQL `reviewThreads` and
+   `resolveReviewThread`), check none is left unresolved, and only then
+   enable auto-merge.
 5. Move the board item, then start the next pass.
 
 Stop work on an item only at the stop points in the workflow: label it
