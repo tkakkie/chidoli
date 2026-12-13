@@ -9,12 +9,13 @@
 #   the orchestrator checks the diff, commits and pushes.
 #
 # Writes <out-dir>/report.md (the agent's final answer) and
-# <out-dir>/log.txt (everything else). Exits with the agent's status, or 3 if
-# a review changed files.
+# <out-dir>/log.txt (everything else). Relative paths are taken from the
+# current directory. A run is stopped after one hour (exit status 124).
+# Exits with the agent's status, or 3 if a review changed files or commits.
 set -euo pipefail
 
 if [ $# -ne 6 ]; then
-  sed -n '2,13p' "$0" >&2
+  sed -n '2,15p' "$0" >&2
   exit 2
 fi
 
@@ -31,8 +32,13 @@ case "$mode" in
 esac
 
 mkdir -p "$out"
+out=$(cd "$out" && pwd)
 prompt=$(cat "$prompt_file")
-before=$(git -C "$worktree" status --porcelain)
+state() {
+  git -C "$worktree" rev-parse HEAD
+  git -C "$worktree" status --porcelain
+}
+before=$(state)
 
 cd "$worktree"
 status=0
@@ -40,11 +46,11 @@ case "$agent" in
   codex)
     sandbox=read-only
     [ "$mode" = write ] && sandbox=workspace-write
-    codex exec -m "$model" -c 'approval_policy="never"' -s "$sandbox" \
+    timeout 3600 codex exec -m "$model" -c 'approval_policy="never"' -s "$sandbox" \
       -o "$out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
     ;;
   agy)
-    agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
+    timeout 3700 agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
       --add-dir "$out" --print-timeout 3600s --output-format text \
       < /dev/null > "$out/report.md" 2> "$out/log.txt" || status=$?
     ;;
@@ -54,9 +60,10 @@ case "$agent" in
     ;;
 esac
 
-if [ "$mode" = review ] && [ "$(git -C "$worktree" status --porcelain)" != "$before" ]; then
-  echo "The review changed files in $worktree:" >&2
+if [ "$mode" = review ] && [ "$(state)" != "$before" ]; then
+  echo "The review changed files or commits in $worktree:" >&2
   git -C "$worktree" status --short >&2
+  git -C "$worktree" log --oneline -3 >&2
   exit 3
 fi
 
