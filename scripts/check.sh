@@ -13,7 +13,7 @@ scripts/check-paths.sh "$branch" "$base"
 echo "== docs"
 scripts/check-docs.sh
 echo "== go"
-if [ -z "$(git ls-files '*.go')" ]; then
+if [ -z "$(git ls-files --cached --others --exclude-standard -- '*.go')" ]; then
   echo "No Go code yet."
 else
   go vet ./...
