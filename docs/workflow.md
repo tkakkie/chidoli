@@ -35,8 +35,8 @@ Model choices (subject to change):
   later). The initialization checker and the exclusivity/escape
   checkers start with Astra.
 - Antigravity: Gemini 4 Neon (`gemini-4-neon-medium`), with Hydrogen as the
-  executor. Medium effort or lower. Reviews before a human review use
-  Gemini 4 Carbon (`gemini-4-carbon-medium`).
+  executor. Medium effort or lower. Review models: see
+  [`review-tiers.md`](review-tiers.md).
 
 ## The loop for one version
 
@@ -68,9 +68,8 @@ no further human check:
    grammar and the tokens have not changed since.
 2. No other pull request of the version is open, no `change-request` issue is
    open, and no issue of its milestone is open except `non-blocking` ones.
-   Only Claude Code adds `non-blocking`, only to a `found-in-review` finding
-   that needs no decision, never to a `needs-human`, `question` or
-   `safety-hole` issue. Moving an issue to a later milestone needs the
+   Only Claude Code adds `non-blocking`, as
+   [`review-tiers.md`](review-tiers.md#blocking-or-not) says. Moving an issue to a later milestone needs the
    maintainer (`needs-human`).
 3. `scripts/check-inbox.sh --freeze <version>` passes: every file in
    `inbox/` is `README.md`, a `.gitkeep` or an inbox file in the format of
@@ -163,7 +162,9 @@ Reviews look for problems; tests and CI still decide pass or fail. To keep
 reviews from going on forever:
 
 - **At most two rounds per pull request or issue.** Round 1 reviews the
-  change. Round 2 checks only the fixes made for round 1. The labels
+  change. Round 2 checks only the fixes for round 1. Who reviews, with
+  which model, and whether round 2 runs depend on the
+  [tier](review-tiers.md). The labels
   `review: round 1` and `review: round 2` record where a pull request is.
 - **Only the change is reviewed.** A problem outside the diff is not fixed in
   the same pull request: it becomes a new issue labeled `found-in-review`,
@@ -258,9 +259,8 @@ remaining item waits for the maintainer.
    commits nothing; Claude Code checks the diff stays inside the role's paths
    (`scripts/check-paths.sh`), commits, pushes and opens the pull request as
    a draft.
-4. **Review** the pull request as described in [Reviews](#reviews):
-   round 1 by the agents that did not write it, round 2 only on the fixes.
-   Claude Code verifies each finding before it is applied.
+4. **Review** the pull request as described in [Reviews](#reviews), by
+   its [tier](review-tiers.md); Claude Code verifies each finding.
 5. **Copilot**: mark the pull request ready for review, wait for Copilot's
    review, answer each comment (fixing what is valid) and resolve the
    threads.
@@ -283,7 +283,8 @@ on it, when:
   network, credits).
 
 When nothing is left but items waiting for the maintainer, the session ends
-with the digest below.
+with a [workflow review](review-tiers.md#reviewing-the-workflow) if one is
+due, then the digest below.
 
 ### The maintainer digest
 
