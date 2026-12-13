@@ -25,7 +25,7 @@
 # closed. It refreshes the lock every minute, kills the whole group if the
 # lock is lost or cannot be refreshed for ten minutes (125) or the time is
 # up (124), kills anything the command left behind, and otherwise exits
-# with the command's status.
+# with the command's status. If hold itself dies, the wait dies with it.
 # The lock is a directory in the repository's common git directory, so
 # every worktree sees the same one. A lock not refreshed for an hour is
 # left over from a session that died. Every change to it happens under an
@@ -162,8 +162,15 @@ case "${1:-}" in
       echo "Past the ten-hour budget: starting nothing." >&2
       exit 123
     fi
+    # A watcher in the wait's process group kills the whole group within a
+    # second if this script dies (even by SIGKILL), so no wait outlives it.
     set -m
-    "$@" < /dev/null 9>&- &
+    bash -c 'w=$1; shift; "$@" & c=$!
+      while kill -0 "$c" 2>/dev/null; do
+        kill -0 "$w" 2>/dev/null || kill -KILL 0
+        sleep 1
+      done
+      wait "$c"' hold-watch "$$" "$@" < /dev/null 9>&- &
     pid=$!
     set +m
     drop

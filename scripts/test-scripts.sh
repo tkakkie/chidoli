@@ -116,6 +116,16 @@ if [ "$(id -u)" -ne 0 ]; then
   [ -e "$tmp/ran" ] && bad "nothing ran with an unopenable guard" || ok "nothing ran with an unopenable guard"
 fi
 
+# hold killed outright: its wait and the wait's child die with it.
+rm -f "$tmp/child" "$tmp/parent"
+$L hold "$t1" 100 -- sh -c "$(spawner 300)" >/dev/null 2>&1 &
+hp=$!
+waitfile "$tmp/child" || bad "the wait started"
+kill -9 $hp; wait $hp 2>/dev/null || true
+sleep 2.5
+gone "$tmp/parent" "a wait dies with a killed hold"
+gone "$tmp/child" "and so does its child"
+
 # A second signal during the cleanup still kills a wait that ignores TERM.
 rm -f "$tmp/child" "$tmp/parent"
 $L hold "$t1" 100 -- sh -c "trap '' TERM; $(spawner 300)" >/dev/null 2>&1 &

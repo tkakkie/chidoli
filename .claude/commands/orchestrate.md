@@ -20,7 +20,7 @@ For every pass:
    export the token or print it; mint a fresh one for each command that
    writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) scripts/orchestrate-lock.sh run <token> -- gh ...`
    (the assignment goes first), and push with
-   `git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
+   `scripts/orchestrate-lock.sh run <token> -- git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
    from the repository root. Reads, `gh project` commands, the board's
    GraphQL mutations and Copilot review requests
    (`gh pr edit <n> --add-reviewer @copilot`) use the maintainer's login.
