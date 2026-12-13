@@ -27,9 +27,12 @@ What you were doing and which rule or test is involved.
 ```
 
 The status is `open`, then `answered` for a question, or `accepted` or
-`rejected` for a change request. Each file has exactly one `- Version:` line
-(`vX.Y.Z`) and one `- Status:` line. Only `.gitkeep` may sit beside these
-files. CI checks all of this (`scripts/check-inbox.sh`), and a malformed
-file blocks freezing the specification.
+`rejected` for a change request. A file sits directly in one of the two
+folders, is plain ASCII with LF line ends, and has exactly one
+`- Version: vX.Y.Z` line (no leading zeros) and one `- Status:` line; no
+other line may start like a version or status field. Besides these files
+only this README and a `.gitkeep` in each folder are allowed. CI checks
+all of this (`scripts/check-inbox.sh`), and a malformed or misplaced file
+blocks freezing the specification.
 
 After writing a file, continue with other work. Do not wait.

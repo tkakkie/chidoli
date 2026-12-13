@@ -73,10 +73,9 @@ no further human check:
    `safety-hole` issue. Moving an issue to a later milestone needs the
    maintainer (`needs-human`).
 3. `scripts/check-inbox.sh --freeze <version>` passes: every file in
-   `inbox/questions/` and `inbox/change-requests/` except `.gitkeep` is in
-   the format of `inbox/README.md`, with one valid version and one status
-   allowed for its folder, and none of this version or an earlier one is
-   `open`. Any malformed file blocks the freeze.
+   `inbox/` is `README.md`, a `.gitkeep` or an inbox file in the format of
+   `inbox/README.md`, and no inbox file of this version or an earlier one
+   is `open`. Any malformed or misplaced file blocks the freeze.
 4. Every rule that names an error code or a run-time stop has an accepted
    and a rejected example. Rules that only say how errors are reported or
    tested are exempt.
@@ -338,11 +337,12 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 
 - One agent run at a time per role, and at most two writing runs at once.
 - An agent run times out after one hour. An orchestration session runs
-  every wait through `scripts/orchestrate-lock.sh hold`, which refreshes the
-  lock every minute and bounds the wait, and runs `check` before every
-  commit, push, GitHub write and agent run. A session that lost the lock
-  stops at once and does nothing more. After ten hours it starts nothing
-  new: it updates the digest, releases the lock and stops.
+  every commit, push and GitHub write through `scripts/orchestrate-lock.sh
+  run`, which holds the lock against takeover while the action runs, and
+  every wait through `hold`, which refreshes the lock every minute and
+  bounds the wait. A session that lost the lock stops at once and does
+  nothing more. After ten hours it starts nothing new: it updates the
+  digest, releases the lock and stops.
 - Claude Code never merges a pull request labeled `needs-human`, never
   force-pushes, and never changes protected paths outside a `human/` branch
   the maintainer asked for.

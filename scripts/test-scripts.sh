@@ -12,8 +12,9 @@ git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
 cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" scripts/
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
+echo '# Inbox' > inbox/README.md
 lock="$tmp/.git/chidoli-orchestrate.lock"
-export CHIDOLI_LOCK_BEAT_SEC=1
+export CHIDOLI_LOCK_BEAT_SEC=1 CHIDOLI_LOCK_GUARD_SEC=2
 L=scripts/orchestrate-lock.sh
 
 failed=0
@@ -26,74 +27,120 @@ expect() {
   "$@" >/dev/null 2>&1 || st=$?
   if [ "$st" -eq "$want" ]; then ok "$name"; else bad "$name (exit $st, want $want)"; fi
 }
-age() { touch -t "$(date -v-"$1"M +%Y%m%d%H%M.%S 2>/dev/null || date -d "-$1 min" +%Y%m%d%H%M.%S)" "$lock"; }
+ago() { date -v-"$1"M +%Y%m%d%H%M.%S 2>/dev/null || date -d "-$1 min" +%Y%m%d%H%M.%S; }
+age() { touch -t "$(ago "$1")" "$lock"; }
+waitfile() { local i; for i in $(seq 1 100); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }
+alive() { kill -0 "$1" 2>/dev/null; }
+# A command that starts a child, records both PIDs, and waits.
+spawner() { echo "sleep $1 & echo \$! > $tmp/child; echo \$\$ > $tmp/parent; wait"; }
 
 # --- Lock ---
 t1=$($L acquire)
 expect 1 "a second session is refused" $L acquire
 expect 0 "the owner's check passes" $L check "$t1"
-expect 1 "a wrong token's check fails" $L check nope
-expect 1 "a wrong token cannot release" $L release nope
+expect 125 "a wrong token's check says lost" $L check nope
+expect 125 "a wrong token cannot release" $L release nope
+expect 125 "a wrong token's run runs nothing" $L run nope -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing ran for a wrong token" || ok "nothing ran for a wrong token"
+expect 0 "the owner's run runs the action" $L run "$t1" -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && ok "the action ran" || bad "the action ran"
+rm -f "$tmp/ran"
+expect 7 "run passes the action's status" $L run "$t1" -- sh -c 'exit 7'
+expect 2 "hold refuses a bad time limit" $L hold "$t1" 9999 -- true
+expect 2 "hold refuses a non-number" $L hold "$t1" 1x -- true
 
 # Long wait: hold keeps the lock fresh past the stale age.
-CHIDOLI_LOCK_STALE_MIN=1 $L hold "$t1" 100 -- sleep 3 >/dev/null 2>&1 &
+CHIDOLI_LOCK_STALE_MIN=1 $L hold "$t1" 100 -- sleep 4 >/dev/null 2>&1 &
 hp=$!
 sleep 1; age 5; sleep 2.5
 expect 1 "a held lock is not stale during a long wait" env CHIDOLI_LOCK_STALE_MIN=1 $L acquire
-wait $hp && ok "hold returns the command's status" || bad "hold returns the command's status"
+st=0; wait $hp || st=$?
+[ "$st" -eq 0 ] && ok "hold returns the command's status" || bad "hold returns the command's status ($st)"
 expect 7 "hold passes on a failing status" $L hold "$t1" 100 -- sh -c 'exit 7'
-expect 124 "hold stops a wait at its time limit" $L hold "$t1" 2 -- sleep 3017
-pgrep -f "sleep 3017" >/dev/null && bad "the timed-out command was killed" || ok "the timed-out command was killed"
+expect 0 "hold closes stdin" $L hold "$t1" 5 -- sh -c 'read x || true; [ -z "$x" ]'
+
+# Time limit: the command and its child are killed.
+rm -f "$tmp/child" "$tmp/parent"
+expect 124 "hold stops a wait at its time limit" $L hold "$t1" 2 -- sh -c "$(spawner 300)"
+alive "$(cat "$tmp/parent")" && bad "the timed-out command was killed" || ok "the timed-out command was killed"
+alive "$(cat "$tmp/child")" && bad "its child was killed" || ok "its child was killed"
+
+# A command that exits leaving a child behind: the child is killed.
+rm -f "$tmp/child"
+expect 0 "hold returns when the command exits" $L hold "$t1" 20 -- sh -c "sleep 300 > /dev/null 2>&1 & echo \$! > $tmp/child"
+alive "$(cat "$tmp/child")" && bad "a left-behind child is killed" || ok "a left-behind child is killed"
+
+# Losing the lock during a wait kills the wait and its child.
+rm -f "$tmp/child" "$tmp/parent"
+$L hold "$t1" 100 -- sh -c "$(spawner 300)" >/dev/null 2>&1 &
+hp=$!
+waitfile "$tmp/child" || bad "the wait started"
+echo other > "$lock/token"
+st=0; wait $hp || st=$?
+[ "$st" -eq 125 ] && ok "a wait stops with 125 when the lock is lost" || bad "a wait stops with 125 when the lock is lost (exit $st)"
+alive "$(cat "$tmp/child")" && bad "its child was killed" || ok "its child was killed"
+echo "$t1" > "$lock/token"
+
+# A guard held by another process: commands wait, then say busy (122).
+perl -MFcntl=:flock -e 'open(my $f, ">>", shift); flock($f, LOCK_EX); sleep 30' "$lock.guard" &
+gp=$!; sleep 0.5
+expect 122 "a busy guard: check says try again" $L check "$t1"
+expect 122 "a busy guard: run runs nothing" $L run "$t1" -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing ran while busy" || ok "nothing ran while busy"
+expect 122 "a busy guard: hold starts nothing" $L hold "$t1" 10 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "hold started nothing while busy" || ok "hold started nothing while busy"
+# Crash: the holder dies; the system frees the guard at once.
+kill -9 $gp; wait $gp 2>/dev/null || true
+expect 0 "a crashed guard holder blocks nothing" $L check "$t1"
+
+# Suspended during an action: no takeover while it runs.
+$L run "$t1" -- sh -c "echo x > $tmp/started; sleep 4; touch $tmp/acted" >/dev/null 2>&1 &
+rp=$!
+waitfile "$tmp/started" || bad "the action started"
+age 61
+expect 122 "no takeover while an action runs" $L acquire
+wait $rp
+[ -e "$tmp/acted" ] && ok "the action finished" || bad "the action finished"
 
 # Crash: a session died without releasing; the lock goes stale.
 age 61
 t2=$($L acquire 2>/dev/null) && ok "a stale lock is taken over" || bad "a stale lock is taken over"
 # The old session comes back.
-expect 1 "the old session's check fails" $L check "$t1"
-expect 1 "the old session's hold runs nothing" $L hold "$t1" 100 -- touch "$tmp/ran"
+expect 125 "the old session's check fails" $L check "$t1"
+expect 125 "the old session's run does nothing" $L run "$t1" -- touch "$tmp/ran"
+expect 125 "the old session's hold starts nothing" $L hold "$t1" 100 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "nothing ran for the old session" || ok "nothing ran for the old session"
-expect 1 "the old session cannot release" $L release "$t1"
+expect 125 "the old session cannot release" $L release "$t1"
 expect 0 "the new owner still holds it" $L check "$t2"
 
-# Losing the lock during a wait kills the wait.
-$L hold "$t2" 100 -- sleep 4019 >/dev/null 2>&1 &
-hp=$!
-sleep 1
-echo other > "$lock/token"
-st=0; wait $hp || st=$?
-[ "$st" -eq 1 ] && ok "a wait stops when the lock is lost" || bad "a wait stops when the lock is lost (exit $st)"
-pgrep -f "sleep 4019" >/dev/null && bad "its command was killed" || ok "its command was killed"
-echo "$t2" > "$lock/token"
-
-# Ten-hour budget: check says finish, release still works.
+# Ten-hour budget.
 echo $(( $(date +%s) - 36001 )) > "$lock/epoch"
-expect 3 "past ten hours, check says finish" $L check "$t2"
+expect 123 "past ten hours, check says finish" $L check "$t2"
+expect 123 "past ten hours, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "no new wait past ten hours" || ok "no new wait past ten hours"
+expect 0 "past ten hours, run still writes the digest" $L run "$t2" -- true
 expect 0 "past ten hours, the owner can release" $L release "$t2"
 [ -e "$lock" ] && bad "release removes the lock" || ok "release removes the lock"
-
-# A guard left by a crash does not block for good.
-t3=$($L acquire); mkdir "$lock.guard"; touch -t "$(date -v-2M +%Y%m%d%H%M.%S 2>/dev/null || date -d '-2 min' +%Y%m%d%H%M.%S)" "$lock.guard"
-expect 0 "a crashed guard is cleared" $L check "$t3"
-$L release "$t3"
 
 # Concurrent start: several sessions on a stale lock, one winner.
 mkdir "$lock"; echo dead > "$lock/token"; age 61
 for i in 1 2 3 4 5 6; do ($L acquire > "$tmp/win$i" 2>/dev/null || rm -f "$tmp/win$i") & done
 wait
 n=$(ls "$tmp"/win* 2>/dev/null | wc -l | tr -d ' ')
-[ "$n" -eq 1 ] && ok "one of six concurrent sessions wins" || bad "one of six concurrent sessions wins ($n won)"
+[ "$n" -eq 1 ] && ok "one of six concurrent sessions wins a stale lock" || bad "one of six concurrent sessions wins a stale lock ($n won)"
 $L release "$(cat "$tmp"/win*)"
 for i in 1 2 3 4 5 6; do ($L acquire > "$tmp/fresh$i" 2>/dev/null || rm -f "$tmp/fresh$i") & done
 wait
 n=$(ls "$tmp"/fresh* 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" -eq 1 ] && ok "one of six sessions wins a free lock" || bad "one of six sessions wins a free lock ($n won)"
+$L release "$(cat "$tmp"/fresh*)"
 
 # --- Inbox ---
 q=inbox/questions; c=inbox/change-requests
-file() { printf '# t\n\n- From: x\n%s\n' "$2" > "$1"; git add -A; }
+file() { printf '# t\n\n- From: x\n%s\n\n## Answer\n' "$2" > "$1"; git add -A; }
 I=scripts/check-inbox.sh
-expect 0 "only .gitkeep: well formed" $I
-expect 0 "only .gitkeep: freeze allowed" $I --freeze v0.0.1
+expect 0 "only .gitkeep and README: well formed" $I
+expect 0 "only .gitkeep and README: freeze allowed" $I --freeze v0.0.1
 file $q/0001-a.md $'- Version: v0.0.1\n- Status: answered'
 file $c/0001-b.md $'- Version: v0.0.1\n- Status: rejected'
 expect 0 "answered and rejected allow the freeze" $I --freeze v0.0.1
@@ -105,8 +152,15 @@ expect 0 "an open question of a later version does not" $I --freeze v0.0.1
 expect 1 "but blocks its own version" $I --freeze v0.0.2
 file $q/0002-c.md $'- Version: v0.0.10\n- Status: open'
 expect 0 "versions compare as numbers" $I --freeze v0.0.9
+file $q/0002-c.md $'- Version: v0.1.0\n- Status: open'
+expect 1 "an earlier minor blocks a later major" $I --freeze v1.0.0
 file $q/0002-c.md $'- Version: v0.0.0\n- Status: open'
 expect 1 "an open question of an earlier version blocks" $I --freeze v0.0.1
+for v in v00.0.1 v0.00.1 v0.0.01 v1.0 0.0.1 'v0.0.1 '; do
+  file $q/0002-c.md "- Version: $v"$'\n- Status: open'
+  expect 1 "version '$v' is refused" $I
+done
+expect 2 "a freeze version with a leading zero is refused" $I --freeze v00.0.1
 file $q/0002-c.md $'- Status: answered'
 expect 1 "a missing version fails" $I
 file $q/0002-c.md $'- Version: v0.0.1'
@@ -121,6 +175,16 @@ file $q/0002-c.md $'- Version: v0.0.1\n- Status: Answered'
 expect 1 "statuses are lower case" $I
 file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n- Status: open'
 expect 1 "two status lines fail" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n  - Status: open'
+expect 1 "an indented second status fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\nstatus: open'
+expect 1 "a bare second status fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n* Version : v0.0.0'
+expect 1 "a second version in another form fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\r\n- Status: answered\r'
+expect 1 "CR line ends fail" $I
+printf '\xef\xbb\xbf- Version: v0.0.1\n- Status: answered\n' > $q/0002-c.md; git add -A
+expect 1 "a byte order mark fails" $I
 file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered'
 expect 0 "fixed again" $I --freeze v0.0.1
 file $c/0002-d.md $'- Version: v0.0.1\n- Status: answered'
@@ -129,15 +193,31 @@ rm $c/0002-d.md; git add -A
 file $q/notes.txt 'hello'
 expect 1 "a file not named NNNN-slug.md fails" $I --freeze v0.0.1
 rm $q/notes.txt; git add -A
+file $q/0003-Upper.md $'- Version: v0.0.1\n- Status: answered'
+expect 1 "an upper-case name fails" $I
+rm $q/0003-Upper.md; git add -A
 mkdir $q/sub; file $q/sub/0003-e.md $'- Version: v0.0.1\n- Status: answered'
 expect 1 "a file in a subfolder fails" $I
 rm -r $q/sub; git add -A
+file inbox/0003-e.md $'- Version: v0.0.1\n- Status: open'
+expect 1 "a file directly in inbox/ fails" $I --freeze v0.0.1
+rm inbox/0003-e.md
+mkdir inbox/question; file inbox/question/0003-e.md $'- Version: v0.0.1\n- Status: open'
+expect 1 "a file in a misspelled folder fails" $I --freeze v0.0.1
+rm -r inbox/question; git add -A
 ln -s 0001-a.md $q/0004-f.md; git add -A
 expect 1 "a symbolic link fails" $I
-rm $q/0004-f.md; git add -A
+rm $q/0004-f.md; ln -s missing.md $q/0004-f.md; git add -A
+expect 1 "a dangling symbolic link fails" $I
+rm $q/0004-f.md; rm $q/.gitkeep; ln -s 0001-a.md $q/.gitkeep; git add -A
+expect 1 "a .gitkeep that is a link fails" $I
+rm $q/.gitkeep; touch $q/.gitkeep; git add -A
 printf 'x' > $q/0005-g.md
 expect 1 "an untracked file is checked too" $I --freeze v0.0.1
 rm $q/0005-g.md
+touch $q/.DS_Store; echo .DS_Store > .gitignore
+expect 0 "an ignored housekeeping file is not looked at" $I --freeze v0.0.1
+rm $q/.DS_Store .gitignore
 expect 2 "a bad version argument is refused" $I --freeze 0.0.1
 expect 0 "all clean at the end" $I --freeze v0.0.1
 

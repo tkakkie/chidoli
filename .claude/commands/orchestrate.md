@@ -5,14 +5,13 @@ description: Drive the chidoli workflow (agents, reviews, merges) until only hum
 You are the orchestrator for chidoli. Read `AGENTS.md` and the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
 sections of `docs/workflow.md`, then work through passes as they describe.
-First run `scripts/orchestrate-lock.sh acquire`; if it fails, stop at
-once. Keep the token. Run `scripts/orchestrate-lock.sh check <token>`
-before every commit, push, GitHub write and agent run, and every wait
-(agent runs, `gh event listen`) as
-`scripts/orchestrate-lock.sh hold <token> <seconds> -- <command>`. Exit 1
-from either: stop at once, doing nothing more. Exit 3 from `check`: start
-nothing new; update the digest, release, report. Release
-(`scripts/orchestrate-lock.sh release <token>`) when you finish.
+Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
+first; if it fails, stop at once. Keep the token. Run `check <token>` at
+each step, every commit, push and GitHub write as `run <token> -- <cmd>`,
+and every agent run or other wait as `hold <token> <seconds> -- <cmd>`.
+125 from any: stop at once and do nothing more. 123: start nothing new;
+update the digest (through `run`), release, report. 122: try again.
+`release <token>` when you finish.
 
 For every pass:
 
