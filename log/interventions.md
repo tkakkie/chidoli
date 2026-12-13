@@ -6,3 +6,6 @@ agent run with no judgment; `judgment` means a decision.
 | Date | Version | Kind | What and why |
 | --- | --- | --- | --- |
 | 2026-12-13 | — | judgment | Chose the name (chidoli), the license (MIT) and the public-content policy; set up the repository |
+| 2026-12-13 | — | judgment | Turned on branch protection for `main` (PRs and CI required, also for admins) |
+| 2026-12-13 | v0.0.1 | dispatch | Forwarded two external AI reviews of the draft specification |
+| 2026-12-13 | v0.0.1 | judgment | Decided that the reference interpreter only runs accepted programs (D23) |

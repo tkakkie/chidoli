@@ -101,7 +101,8 @@ implementers. A specification:
 ## Reference interpreter
 
 A simple interpreter written only from the specification, by a model from a
-different company than the implementer. The same programs run on both and
+different company than the implementer. It runs only programs that the compiler
+accepts and does not implement compile-time checks (decision D23). The same programs run on both and
 the results are compared.
 
 - Randomly generated programs can be compared too, which finds translation
