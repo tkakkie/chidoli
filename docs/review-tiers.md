@@ -1,73 +1,101 @@
 # Review tiers and workflow reviews
 
-How much review a change gets depends on its kind. The limits in
+How much review a change gets depends on its risk. The limits in
 [Reviews](workflow.md#reviews) still apply (at most two rounds, only the
 change, every finding answered). This file says who reviews, with which
-model, and when round 2 runs. It also says how the workflow itself is
-reviewed.
+model, and when round 2 runs, and how the workflow itself is reviewed.
+
+## Who reviews
+
+Never the author. By branch:
+
+| Branch | Reviewers |
+| --- | --- |
+| `spec/`, `human/` | Codex and Antigravity (in tier D, one of them: Codex on an even pull request number, Antigravity on an odd one) |
+| `test/` | Codex |
+| `impl/` | Claude Code. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
 ## Tiers
 
-Claude Code picks the tier when it opens the pull request, writes it in the
-description (`Tier: S1`), and uses the highest tier that fits. A review
-that finds a reason for a higher tier moves the pull request up for the
-rounds still to come.
+Tiers are ordered D < M < H. Claude Code gives a pull request the highest
+tier that fits and writes it in the description (`Tier: M`).
 
-| Tier | Kind of change | Round 1 | Round 2 |
-| --- | --- | --- | --- |
-| S1 | Specification clarification: wording, examples, an anchor or a case the rules already imply; no new rule, no new error code, documents only | One reviewer, Codex and Antigravity in turn | Only if round 1 found something blocking; the same reviewer |
-| S2 | Any other specification change: a new rule or error code, a changed behavior | Codex and Antigravity | Fixes only; the reviewer whose findings they answer |
-| T | Tests, the reference interpreter, benchmarks (written by Antigravity) | Codex: is every test within the specification, does it name its rule, is it deterministic | Fixes only |
-| I | Compiler (written by Codex) | Antigravity: programs that slip past the checks, undefined behavior in the generated C, missing failures on unexpected node kinds | Fixes only |
-| H | `safety-hole`, the initialization, exclusivity or escape checkers, or anything labeled `needs-human` (syntax, a decision, a protected path) | Codex and Antigravity | Codex and Antigravity |
-
-Models:
-
-| Tier | Codex | Antigravity |
+| Tier | Fits | Models |
 | --- | --- | --- |
-| S1, T, I | `gpt-6.2-sol` | `gemini-4-neon-medium` |
-| S2, H | `gpt-6.3-astra` | `gemini-4-carbon-medium` |
+| D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol`, `gemini-4-neon-medium` |
+| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler | `spec/`: `gpt-6.3-astra`, `gemini-4-carbon-medium`; others: as D |
+| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
-Copilot reviews every pull request once, in every tier. The freeze review
-and the escalation rules of [`workflow.md`](workflow.md) keep their own
-models.
+Round 2 runs whenever anything was pushed after round 1, on those commits
+only, by the reviewers whose findings they answer. Copilot reviews every
+pull request once, in every tier. The freeze review and the escalation
+rules of [`workflow.md`](workflow.md) keep their own models.
+
+**Moving up.** A reviewer may give a reason for a higher tier; it is data,
+so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
+line, and every reviewer or model the new tier adds reviews the whole
+change as part of round 1. Fixes for its findings get a round 2 like any
+other. A move down is never made during review.
 
 ## Blocking or not
 
-Claude Code decides when it opens a `found-in-review` issue whether it is
-blocking, with the definition of the freeze review: a contradiction, a gap
-that leaves behavior or an error code open, a safety hole, or anything that
-needs a syntax or decision change. Every other finding gets `non-blocking`
-at once, so findings about findings do not hold up a freeze.
-`non-blocking` is never added to a `needs-human`, `question` or
-`safety-hole` issue.
+When Claude Code opens a `found-in-review` issue, it decides whether it is
+blocking:
+
+- About the specification: blocking as defined for the freeze review
+  ([Freezing a specification](workflow.md#freezing-a-specification),
+  condition 5).
+- About tests, the interpreter or the compiler: always blocking.
+
+Every other issue gets `non-blocking` at once, with one sentence saying
+why; that includes a finding a reviewer called blocking. `non-blocking` is
+removed as soon as new facts make the issue blocking, and checked again at
+the freeze. The orchestrator takes `non-blocking` issues only when the loop
+has nothing else ready, and before the version is accepted.
+
+Each `found-in-review` issue names where it came from on its first line:
+`Source: #<pull request>, round <n>, <reviewer>` (or `freeze review`,
+`Copilot`).
+
+## Records
+
+Each comment that answers a review round or Copilot ends with one line per
+reviewer:
+
+```text
+Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
+```
 
 ## Reviewing the workflow
 
-The workflow is reviewed regularly, so its cost and its human checks keep
-shrinking.
+The workflow is reviewed regularly, so that its cost and its human checks
+keep shrinking.
 
-**When.** At the end of an orchestration session, before the digest, if the
-last workflow review is more than 30 days old, or a version was frozen or
-accepted since then. The last one is the newest issue titled
-"Workflow review".
+**When.** At the end of an orchestration session, before the digest, if no
+issue (open or closed) has a title starting with "Workflow review ", or the
+newest is more than 30 days old, or a version was frozen or accepted after
+it.
 
-**What.** Claude Code collects, since the last review:
+**What.** Since the previous review (or from the start):
 
-- Agent runs from `~/.local/state/chidoli/runs.tsv`: count, time and tokens
-  by agent, model and mode.
-- For each merged pull request: its tier, the findings per round and
-  reviewer (blocking, non-blocking, nit, and how many were *won't fix*), and
-  Copilot's comments that were fixed.
-- `found-in-review` issues opened, by source, and how many were blocking.
-- Items that reached *Needs human*, and why.
-- CI time per pull request against the budget in
+- Agent runs from `~/.local/state/chidoli/runs.tsv` (time, agent, model,
+  mode, seconds, exit status, tokens when reported): count, time and tokens
+  by agent, model, mode and tier.
+- Findings per tier, round and reviewer, from the `Tally:` lines; Copilot
+  comments fixed; `found-in-review` issues by `Source:` and how many were
+  blocking.
+- Items that reached *Needs human*, from the `ready-for-human` label events,
+  with the reason in the digest.
+- CI time of completed, not skipped `go` jobs, against
   [Keeping CI fast](workflow.md#keeping-ci-fast).
 
-**Output.** One issue, "Workflow review <date>", labeled `needs-human`, with
-the figures, what they show (for example, a reviewer whose rounds found
-nothing for several pull requests in a row, a tier whose round 2 never
-changes anything, a stop point that keeps recurring), and proposed changes.
-Each proposed change to a protected path comes as a `human/` pull request
-labeled `needs-human`, linked from the issue and the digest. The maintainer
-decides; nothing changes before that.
+Only the App's own comments and Copilot's are read, never other people's.
+Missing data is reported as missing, not estimated.
+
+**Output.** One issue, "Workflow review <date>", with no milestone, labeled
+`needs-human` and `ready-for-human`, in *Needs human* and in the digest. It
+gives the figures, what they show (a reviewer that finds nothing several
+times in a row, a round 2 that never changes anything, a stop point that
+keeps recurring) and the proposed changes, written out in the issue. A
+`human/` pull request is opened only when the maintainer asks for it on the
+digest.

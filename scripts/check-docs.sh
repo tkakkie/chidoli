@@ -14,7 +14,7 @@ limits=(
   "AGENTS.md:5000"
   ".github/copilot-instructions.md:2000"
   ".claude/commands/orchestrate.md:4000"
-  "docs/workflow.md:24000"
+  "docs/workflow.md:25000"
   "docs/decisions.md:16000"
   "spec/v0.0.1-quick-reference.md:8000"
   "spec/v0.0.1.md:100000"

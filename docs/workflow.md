@@ -80,8 +80,9 @@ no further human check:
    tested are exempt.
 5. A freeze review of the whole specification by Codex (GPT-6.3 Astra) and
    by Antigravity (Gemini 4 Carbon) finds nothing blocking. Blocking means a
-   contradiction, a gap that leaves behavior or an error code open, or
-   anything that needs a syntax or decision change. This review is the one
+   contradiction, a gap that leaves behavior or an error code open, a
+   safety hole, a failed condition above, or anything that needs a syntax
+   or decision change. This review is the one
    exception to the diff-only scope and the finding limit of
    [Reviews](#reviews): each reviewer covers every section, with no limit.
    Other findings become issues of the milestone labeled `non-blocking`.
@@ -252,7 +253,8 @@ remaining item waits for the maintainer.
       marks it `needs-human` if the answer would change a decision.
    4. A new file in `inbox/change-requests/`: label it `change-request` and
       `needs-human`.
-   5. An open `found-in-review` issue of the current milestone.
+   5. An open `found-in-review` issue of the current milestone that is not
+      `non-blocking`.
    6. The next step of the loop for the current version.
 3. **Dispatch** the item to its role (see [Running the agents](#running-the-agents)).
    Each agent works in its own worktree on a branch with its prefix and
