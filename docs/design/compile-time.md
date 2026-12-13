@@ -1,0 +1,56 @@
+# Compile time
+
+How the targets of [D26](../decisions.md) are measured. Workloads:
+
+- A fixed generator writes valid programs in canonical layout, functions
+  of 20 to 50 lines mixing loops, structs, arrays and integer arithmetic,
+  of 1,000, 5,000, 10,000 and about 50,000 lines (the largest within rule
+  12.6), plus single functions of 300 and 3,000 lines. Lines are
+  non-blank, non-comment lines; bytes and tokens are recorded, and every
+  run checks they compile. The late-error workload is the 10,000-line
+  program with a type error in its last function.
+- The reference machine's CPU, OS, Go and Clang versions are recorded
+  with the first baseline and again whenever one changes.
+
+What is measured, from when, and where. Nothing that needs a part of the
+compiler that does not exist yet is run; each measurement starts with the
+pull request that adds the part it needs.
+
+| Measurement | Starts with | Pull requests that change Go code | Nightly and `bench` |
+| --- | --- | --- | --- |
+| (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | 10,000 lines | Every workload, and linearity |
+| (2a) Start-up: `chidoli build` on a file whose first token is a lexical error | The command line | Yes | Yes |
+| (2b) Late type error | The type checker | Yes | Yes |
+| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The sample and up to 10,000 lines |
+| (4) Generated C size: short relative file name, fixed part = the C of `fn main() {}` | C output | Every workload built | Every workload |
+| (5) Warm `go build`: build, change one line in a file of the largest compiler package, build again | The first compiler code | Yes | Yes, and a clean build recorded with no target |
+
+Pass rules:
+
+- **Pull requests (smoke check).** One warm-up, then one run of each
+  measurement in the table. A time fails above four times its target after
+  one retry; (4) fails above its target. The whole check stays within one
+  minute of the pull request's run, inside the CI time budget in
+  [`docs/workflow.md`](../workflow.md); if it grows past that, workloads move to nightly,
+  never the other way.
+- **Nightly and `bench` (regressions).** Medians of five runs after a
+  warm-up, alternated on one runner with `main` (nightly: the last passing
+  nightly). A slowdown counts when the medians differ by more than 5% and
+  by more than twice the larger interquartile range; one that counts is
+  re-run, and a reproduced 10% fails. Linear: for workloads whose sizes
+  differ by a factor r, (1)'s time and allocated bytes and the generated C
+  grow at most 1.2 r times.
+- **No earlier result.** The first run of a measurement, or the first after
+  its workload or the runner changes, records a baseline and does not
+  fail on comparison. The four-times and size checks still apply.
+- **Absolute targets.** Shared runners are not the reference machine, so
+  the checks above catch only large misses and regressions. Each nightly
+  run also reports every measurement against its target, scaled by the
+  runner's speed on a fixed calibration workload. A target missed on three
+  nightly runs in a row opens a `found-in-review` issue for the current
+  version, which blocks its acceptance until it is fixed.
+- **Version acceptance.** Before a version is offered to the maintainer
+  for acceptance, the orchestrator runs every measurement that has started
+  on the reference machine, medians of five, and posts the results with
+  each target in the acceptance pull request. A missed target blocks the
+  acceptance unless the maintainer loosens it (a decision change).
