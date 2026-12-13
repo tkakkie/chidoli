@@ -1,0 +1,8 @@
+# Changes to protected paths need the maintainer's approval
+# (see "Where it stops" in docs/workflow.md).
+/AGENTS.md          @tkakkie
+/CLAUDE.md          @tkakkie
+/LICENSE            @tkakkie
+/docs/decisions.md  @tkakkie
+/.github/           @tkakkie
+/scripts/           @tkakkie
