@@ -166,8 +166,11 @@ instead. Its instructions are in
   `needs-human`, which wait for the maintainer. A specification pull request
   that needs syntax confirmation, and anything that needs a decision, is
   labeled `needs-human`.
-- A **project board** shows every open issue and pull request by status
-  (to do, in progress, in review, needs human, done).
+- The **project board** ([chidoli](https://github.com/users/tkakkie/projects/1))
+  shows every issue and pull request by status: To do, In progress,
+  In review, Needs human, Done. Whoever opens an issue or pull request adds
+  it (`gh project item-add 1 --owner tkakkie --url <url>`) and moves it as
+  its state changes; merged and closed items go to Done.
 
 ## Running the agents
 

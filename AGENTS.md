@@ -37,7 +37,8 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 - Reviews follow [`docs/workflow.md`](docs/workflow.md#reviews): at most two
   rounds; review only the change; open a `found-in-review` issue for anything
   outside it; answer every finding as fixed, issue or won't fix.
-- Give every pull request and issue the milestone of its version. Enable
+- Give every pull request and issue the milestone of its version, add it to
+  the project board, and keep its status there current. Enable
   auto-merge (squash) on every pull request unless it is labeled
   `needs-human`.
 
