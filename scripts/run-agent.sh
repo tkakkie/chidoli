@@ -21,11 +21,18 @@
 # Exits with the agent's status, or 3 if a review changed files or commits.
 set -euo pipefail
 
+# A shell that starts this in the background makes it ignore SIGINT, which
+# bash cannot undo; start again with default signal handling.
+if [ -z "${CHIDOLI_SIGNALS_RESET:-}" ]; then
+  CHIDOLI_SIGNALS_RESET=1 exec perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$BASH" "$0" "$@"
+fi
+unset CHIDOLI_SIGNALS_RESET
+
 # The agents must not act on GitHub; never pass them a token.
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
-  sed -n '2,23p' "$0" >&2
+  sed -n '2,21p' "$0" >&2
   exit 2
 fi
 
@@ -88,7 +95,7 @@ trap 'on_signal 15' TERM
 # bounded <command...>: runs it under the supervisor (124 if the hour is up).
 bounded() {
   local st=0
-  "$supervise" "$limit_sec" 3 -- "$@" &
+  "$supervise" "$$" "$limit_sec" 3 -- "$@" &
   sup=$!
   wait "$sup" || st=$?
   sup=""

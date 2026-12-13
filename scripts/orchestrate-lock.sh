@@ -141,6 +141,12 @@ case "${1:-}" in
     status_of "$st"
     ;;
   hold)
+    # A shell that starts hold in the background makes it ignore SIGINT,
+    # which bash cannot undo; start again with default signal handling.
+    if [ -z "${CHIDOLI_SIGNALS_RESET:-}" ]; then
+      CHIDOLI_SIGNALS_RESET=1 exec perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$BASH" "$0" "$@"
+    fi
+    unset CHIDOLI_SIGNALS_RESET
     [ $# -ge 5 ] && [ "$4" = "--" ] || usage
     need_token "$2"
     token="$2"; limit="$3"
@@ -154,10 +160,12 @@ case "${1:-}" in
       exec 9>&-               # never keep the guard while stopping
       [ -n "$pid" ] || return 0
       kill -TERM "$pid" 2>/dev/null || return 0
-      ( sleep 20; kill -KILL "$pid" 2>/dev/null ) &
+      # One process that kills the supervisor if it takes over 20 seconds.
+      perl -e 'sleep 20; kill "KILL", $ARGV[0]' "$pid" > /dev/null 2>&1 &
       local killer=$!
       wait "$pid" 2>/dev/null || true
-      kill "$killer" 2>/dev/null || true
+      kill -KILL "$killer" 2>/dev/null || true
+      wait "$killer" 2>/dev/null || true
     }
     trap 'cleanup' EXIT
     trap 'exit 129' HUP INT TERM
@@ -171,7 +179,7 @@ case "${1:-}" in
     # The wait runs under scripts/supervise.pl, which stops it and
     # everything it started when told to, or right after this script dies,
     # even by SIGKILL.
-    "$(dirname "$0")/supervise.pl" 0 "$grace_sec" -- "$@" < /dev/null 9>&- &
+    "$(dirname "$0")/supervise.pl" "$$" 0 "$grace_sec" -- "$@" < /dev/null 9>&- &
     pid=$!
     drop
     start=$(date +%s)

@@ -249,6 +249,7 @@ gone_now "$aux/agent" "a TERM-proof agent is gone when hold returns at its limit
 gone_now "$aux/child" "and its child"
 
 fresh
+rows=$(wc -l < "$aux/runs.tsv")
 $L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
 hp=$!
 waitfile "$aux/child" || bad "the agent started"
@@ -258,7 +259,7 @@ st=0; wait $hp || st=$?
 echo "$t3" > "$lock/token"
 gone_now "$aux/agent" "the agent is gone when hold returns after losing the lock"
 gone_now "$aux/child" "and its child"
-[ "$(tail -1 "$aux/runs.tsv" | cut -f6)" = 143 ] && ok "the cancelled run is in the cost record (143)" || bad "the cancelled run is in the cost record ($(tail -1 "$aux/runs.tsv" | cut -f6))"
+[ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && [ "$(tail -1 "$aux/runs.tsv" | cut -f6)" = 143 ] && ok "the cancelled run adds one cost record (143)" || bad "the cancelled run adds one cost record"
 
 fresh
 $L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
@@ -317,7 +318,38 @@ st=0; wait $hp || st=$?
 # the time limit's 124 shows that the signal ended it.)
 [ "$st" -ne 0 ] && [ "$st" -ne 124 ] && ok "SIGINT ends the agent" || bad "SIGINT ends the agent (exit $st)"
 gone "$aux/child" "and its child is gone"
+# SIGINT straight to a hold or a run-agent.sh started in the background
+# (which a shell makes ignore SIGINT) still stops everything.
+fresh
+$L hold "$t3" 100 -- env DUMMY_SLEEP=300 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -INT $hp
+st=0; wait $hp || st=$?
+[ "$st" -eq 129 ] && ok "SIGINT stops a background hold (129)" || bad "SIGINT stops a background hold (exit $st)"
+gone_now "$aux/agent" "its agent is gone when hold returns"
+gone_now "$aux/child" "and its child"
+fresh
+env DUMMY_SLEEP=300 "${RA[@]}" >/dev/null 2>&1 &
+ap=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -INT $ap
+st=0; wait $ap || st=$?
+[ "$st" -eq 130 ] && ok "SIGINT stops a background run-agent.sh (130)" || bad "SIGINT stops a background run-agent.sh (exit $st)"
+gone_now "$aux/agent" "its agent is gone when run-agent.sh returns"
+gone_now "$aux/child" "and its child"
 $L release "$t3"
+
+# --- The supervisor on its own ---
+S=scripts/supervise.pl
+expect 125 "the supervisor starts nothing for a caller that is gone" $S 1 0 1 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing started for a gone caller" || ok "nothing started for a gone caller"
+# ps fails: the command's process group is still stopped.
+mkdir -p "$aux/nops"
+printf '#!/bin/sh\nexit 1\n' > "$aux/nops/ps"; chmod +x "$aux/nops/ps"
+rm -f "$tmp/child"
+expect 124 "with ps failing, the time limit still stops the command" env PATH="$aux/nops:$PATH" $S $$ 1 1 -- sh -c "sleep 300 & echo \$! > $tmp/child; wait"
+gone_now "$tmp/child" "and its child"
 
 # --- Inbox ---
 q=inbox/questions; c=inbox/change-requests

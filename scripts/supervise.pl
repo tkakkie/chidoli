@@ -2,8 +2,10 @@
 # Runs a command so that neither it nor anything it starts outlives the
 # supervisor's caller. Used by orchestrate-lock.sh hold and run-agent.sh.
 #
-# Usage: scripts/supervise.pl <limit-seconds|0> <grace-seconds> -- <command...>
+# Usage: scripts/supervise.pl <caller-pid> <limit-seconds|0> <grace-seconds> -- <command...>
 #
+# <caller-pid> is the PID of the script that starts it ($$); if that is not
+# the supervisor's parent any more, nothing is started (exit 125).
 # The supervisor puts itself in a process group of its own and the command
 # in another, with default signal handling. While the command runs, it
 # notes every process that belongs to it, by PID and start time, every half
@@ -16,24 +18,26 @@
 #   - when the supervisor gets HUP, INT or TERM: exit 128 + the signal;
 #   - within a fifth of a second after its caller dies, even by SIGKILL and
 #     even if nobody reaps the caller (the supervisor is re-parented): 125;
+# If a process scan fails, the command's process group is still stopped.
 #   - when the command exits: whatever it left behind is stopped, and the
 #     supervisor exits with the command's status (128 + signal if killed).
 # Stopping: everything found is frozen (SIGSTOP), sent TERM and CONT, given
-# <grace> seconds, then killed (KILL). Works on Linux and macOS. On macOS a
-# process that leaves the command's process group and is orphaned within
-# half a second of starting can be missed.
+# <grace> seconds, then killed (KILL). Works on Linux and macOS. A process
+# that leaves the command's process group and is orphaned within half a
+# second of starting can be missed (on Linux only if it also clears its
+# environment); catching those needs containment by the system.
 use strict;
 use warnings;
 use POSIX qw(:sys_wait_h :signal_h setpgid _exit);
 use Time::HiRes qw(time sleep);
 
-my ($limit, $grace, $sep, @cmd) = @ARGV;
-unless (defined $sep && $sep eq '--' && @cmd
+my ($parent, $limit, $grace, $sep, @cmd) = @ARGV;
+unless (defined $sep && $sep eq '--' && @cmd && $parent =~ /^[1-9]\d*$/
         && $limit =~ /^\d+$/ && $grace =~ /^\d+$/) {
-  print STDERR "Usage: supervise.pl <limit-seconds|0> <grace-seconds> -- <command...>\n";
+  print STDERR "Usage: supervise.pl <caller-pid> <limit-seconds|0> <grace-seconds> -- <command...>\n";
   exit 2;
 }
-my $parent = getppid();
+exit 125 if getppid() != $parent;    # the caller died before we started
 my $mark = sprintf 'CHIDOLI_SUPERVISED_%d_%d_%d', $$, time, int(rand(1e9));
 my $proc = -r '/proc/self/environ';
 my %signum = (HUP => 1, INT => 2, TERM => 15);
@@ -77,9 +81,11 @@ exit(WIFEXITED($status) ? WEXITSTATUS($status) : 128 + WTERMSIG($status));
 # on Linux every process carrying the mark. Notes them all.
 sub members {
   my (%kids, %start, %found);
-  my $ps_pid = open(my $ps, '-|', 'ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=')
-    or return ();
+  my $ps_pid = open(my $ps, '-|', 'ps', '-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart=');
+  unless ($ps_pid) { scan_failed(); return () }
+  my $lines = 0;
   while (<$ps>) {
+    $lines++;
     my ($p, $pp, $g, $st, @lstart) = split;
     next unless @lstart && $p =~ /^\d+$/ && $st !~ /^Z/;
     $start{$p} = "@lstart";
@@ -87,7 +93,7 @@ sub members {
     $found{$p} = 1 if $g == $pid;
     $found{$p} = 1 if defined $known{$p} && $known{$p} eq $start{$p};
   }
-  close $ps;
+  unless (close($ps) && $lines) { scan_failed(); return () }
   my @queue = ($$);
   while (@queue) {
     for my $c (@{ $kids{ shift @queue } || [] }) {
@@ -112,28 +118,38 @@ sub members {
   return @live;
 }
 
+my $warned;
+sub scan_failed {
+  print STDERR "supervise.pl: could not list processes; stopping the process group only.\n"
+    unless $warned++;
+}
+
+# Always signals the command's process group too, so a failed scan still
+# stops it.
 sub stop_all {
   my %all;
+  kill 'STOP', -$pid;
   for (1 .. 3) {        # freeze, and look again for anything just forked
     my @m = grep { !$all{$_} } members();
     last unless @m;
     kill 'STOP', @m;
     $all{$_} = 1 for @m;
   }
-  return unless %all;
   my @all = keys %all;
-  kill 'TERM', @all;
-  kill 'CONT', @all;
+  kill 'TERM', -$pid, @all;
+  kill 'CONT', -$pid, @all;
   my $until = time + $grace;
   while (time < $until) {
     waitpid($pid, WNOHANG) unless defined $status;
-    last unless members();
+    last unless members() || kill 0, -$pid;
     sleep 0.1;
   }
   for (1 .. 5) {
     my @m = members();
-    last unless @m;
+    my $group = kill 0, -$pid;
+    last unless @m || $group;
     kill 'KILL', @m;
+    kill 'KILL', -$pid if $group;
     sleep 0.05;
   }
 }
