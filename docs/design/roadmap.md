@@ -178,7 +178,7 @@ How the D26 targets are measured:
   integer arithmetic, in sizes of 1,000, 5,000, 10,000 and about 50,000
   lines (the largest within rule 12.6), plus single functions of 300 and
   3,000 lines. Lines are non-blank, non-comment lines; bytes and tokens
-  are recorded. The late-error workload is the 10,000-line program with a
+  are recorded, and every run checks they compile. The late-error workload is the 10,000-line program with a
   type error in its last function.
 - Target (1) is one in-process Go benchmark from source bytes through the
   last phase that exists (C writing, once it does); per-phase benchmarks
@@ -187,7 +187,8 @@ How the D26 targets are measured:
   command line runs; (3) and (4) once C output exists. (4) uses a short
   relative file name, and its fixed part is the C of `fn main() {}`.
 - `go build` (5): build once, change one line in a file of the largest
-  compiler package, build again and time it.
+  compiler package, build again and time it. A clean build is recorded
+  nightly, without a target.
 - A pull request that changes Go code runs a smoke check after one
   warm-up: the 1,000- and 10,000-line builds and the late error. Time
   targets fail above four times the target after one retry; (4) fails
