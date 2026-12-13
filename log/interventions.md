@@ -6,3 +6,14 @@ agent run with no judgment; `judgment` means a decision.
 | Date | Version | Kind | What and why |
 | --- | --- | --- | --- |
 | 2026-12-13 | — | judgment | Chose the name (chidoli), the license (MIT) and the public-content policy; set up the repository |
+| 2026-12-13 | — | judgment | Turned on branch protection for `main` (PRs and CI required, also for admins) |
+| 2026-12-13 | v0.0.1 | dispatch | Forwarded two external AI reviews of the draft specification |
+| 2026-12-13 | v0.0.1 | judgment | Decided that the reference interpreter only runs accepted programs (D23) |
+| 2026-12-13 | — | judgment | Turned on "Allow auto-merge" for the repository |
+| 2026-12-13 | v0.0.1 | judgment | Confirmed the syntax (D24) |
+| 2026-12-13 | — | judgment | Required a review by two other AIs before any human review |
+| 2026-12-13 | — | judgment | Adopted the review limits, Copilot as an advisor, labels, milestones, a project board and auto-merge |
+| 2026-12-13 | — | judgment | Updated the Codex CLI so GPT-6.3 Astra can run |
+| 2026-12-13 | v0.0.1 | judgment | Approved the decision records (D23, D24) with fixes: D23 matches rule 12.5, D24 states empty blocks, `copy` and `return` |
+| 2026-12-13 | — | dispatch | Added the `project` scope to the GitHub CLI so the project board could be created |
+| 2026-12-13 | — | judgment | Asked Claude Code to orchestrate the agents until a human check is needed |

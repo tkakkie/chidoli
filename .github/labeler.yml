@@ -1,0 +1,8 @@
+"role: spec":
+  - head-branch: ['^spec/']
+"role: test":
+  - head-branch: ['^test/']
+"role: impl":
+  - head-branch: ['^impl/']
+"role: human":
+  - head-branch: ['^human/']
