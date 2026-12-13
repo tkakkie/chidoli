@@ -361,6 +361,10 @@ $L release "$t3"
 S=scripts/supervise.pl
 expect 125 "the supervisor starts nothing for a caller that is gone" $S 1 0 1 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "nothing started for a gone caller" || ok "nothing started for a gone caller"
+rm -f "$tmp/pg"
+expect 0 "the supervisor runs a short command" $S $$ 0 1 -- sh -c "echo \$\$ > $tmp/pg"
+pg=$(cat "$tmp/pg")
+kill -0 -- "-$pg" 2>/dev/null && bad "the command's process group is gone at the end (anchor included)" || ok "the command's process group is gone at the end (anchor included)"
 # ps fails: the command's process group is still stopped.
 mkdir -p "$aux/nops"
 printf '#!/bin/sh\nexit 1\n' > "$aux/nops/ps"; chmod +x "$aux/nops/ps"

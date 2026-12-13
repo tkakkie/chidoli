@@ -21,6 +21,9 @@
 # If a process scan fails, the command's process group is still stopped.
 #   - when the command exits: whatever it left behind is stopped, and the
 #     supervisor exits with the command's status (128 + signal if killed).
+# The command's process group is kept by an anchor process until the end,
+# so its number is never reused while it may be signalled; processes are
+# known by PID and start time (on Linux in clock ticks).
 # Stopping: everything found is frozen (SIGSTOP), sent TERM and CONT, given
 # <grace> seconds, then killed (KILL). Works on Linux and macOS. A process
 # that leaves the command's process group and is orphaned within half a
@@ -56,6 +59,20 @@ if ($pid == 0) {
 }
 setpgid($pid, $pid);    # also in the parent, so there is no race
 
+# An anchor process stays in the command's process group until the end, so
+# the group's number cannot be reused while it may still be signalled. It
+# ignores HUP, INT and TERM and leaves once the supervisor is gone.
+my $sup = $$;
+my $anchor = fork;
+defined $anchor or die "fork: $!\n";
+if ($anchor == 0) {
+  $SIG{$_} = 'IGNORE' for qw(HUP INT TERM);
+  open(STDIN, '<', '/dev/null'); open(STDOUT, '>', '/dev/null'); open(STDERR, '>', '/dev/null');
+  setpgid(0, $pid) or _exit(1);
+  sleep 0.5 while getppid() == $sup;
+  _exit(0);
+}
+
 my %known;              # pid => start time of every process seen as ours
 my ($warned, $scan_ok);
 my $end = $limit ? time + $limit : 0;
@@ -74,6 +91,8 @@ while (1) {
 }
 stop_all();
 waitpid($pid, 0) unless defined $status;
+kill 'KILL', $anchor;
+waitpid($anchor, 0);
 exit $why if defined $why;
 exit(WIFEXITED($status) ? WEXITSTATUS($status) : 128 + WTERMSIG($status));
 
@@ -93,10 +112,21 @@ sub members {
     $start{$p} = "@lstart";
     push @{ $kids{$pp} }, $p;
     $found{$p} = 1 if $g == $pid;
-    $found{$p} = 1 if defined $known{$p} && $known{$p} eq $start{$p};
   }
   unless (close($ps) && $lines) { scan_failed(); return () }
   $scan_ok = 1;
+  # ps gives start times in seconds; Linux also gives clock ticks.
+  if ($proc) {
+    for my $p (keys %start) {
+      open(my $f, '<', "/proc/$p/stat") or next;
+      my $stat = <$f> // '';
+      my @after = split ' ', substr($stat, rindex($stat, ')') + 2);
+      $start{$p} .= " $after[19]" if defined $after[19];
+    }
+  }
+  for my $p (keys %start) {
+    $found{$p} = 1 if defined $known{$p} && $known{$p} eq $start{$p};
+  }
   if ($proc) {
     for my $dir (glob '/proc/[0-9]*') {
       my ($p) = $dir =~ m{(\d+)$};
@@ -118,7 +148,7 @@ sub members {
       push @queue, $c;
     }
   }
-  delete @found{ $$, $ps_pid };
+  delete @found{ $$, $ps_pid, $anchor };
   my @live = grep { $start{$_} } keys %found;
   $known{$_} = $start{$_} for @live;
   return @live;
