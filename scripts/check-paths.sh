@@ -6,7 +6,13 @@ set -euo pipefail
 branch="$1"
 base="$2"
 
-changed=$(git diff --name-only "$base"...HEAD)
+# Committed changes, plus uncommitted and untracked files when run locally
+# before a commit (scripts/check.sh). In CI the last two are empty.
+changed=$( {
+  git diff --name-only --no-renames "$base"...HEAD
+  git diff --name-only --no-renames HEAD
+  git ls-files --others --exclude-standard
+} | sort -u)
 if [ -z "$changed" ]; then
   echo "No changed files."
   exit 0
@@ -45,7 +51,10 @@ done <<< "$changed"
 
 # Only spec/ may edit existing inbox files (to answer them); others may only add.
 if [[ "$branch" != spec/* ]]; then
-  modified=$(git diff --name-only --diff-filter=MDR "$base"...HEAD -- inbox/ || true)
+  modified=$( {
+    git diff --name-only --no-renames --diff-filter=MD "$base"...HEAD -- inbox/
+    git diff --name-only --no-renames --diff-filter=MD HEAD -- inbox/
+  } | sort -u)
   if [ -n "$modified" ]; then
     echo "Only adding new inbox files is allowed for '$branch':"
     echo "$modified"

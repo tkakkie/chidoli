@@ -37,11 +37,15 @@ for entry in "${limits[@]}"; do
   [ -f "$path" ] && check "$path" "${entry##*:}"
 done
 
-# Every other Markdown file outside tests/ and log/archive/.
-while IFS= read -r path; do
+# Every other Markdown file, tracked or new, outside tests/ and log/archive/.
+files=$(mktemp)
+trap 'rm -f "$files"' EXIT
+git ls-files -z --cached --others --exclude-standard -- '*.md' > "$files"
+while IFS= read -r -d '' path; do
+  case "$path" in tests/* | log/archive/*) continue ;; esac
   case "$listed" in *" $path "*) continue ;; esac
-  check "$path" "$default_limit"
-done < <(git ls-files '*.md' | grep -Ev '^(tests/|log/archive/)')
+  [ -f "$path" ] && check "$path" "$default_limit"
+done < "$files"
 
 [ "$status" -eq 0 ] && echo "Document sizes are within their limits."
 exit $status

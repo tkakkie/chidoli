@@ -67,20 +67,25 @@ case "$agent" in
     ;;
 esac
 
-# Cost record ("Budgets" in docs/workflow.md): one line per run, outside the
-# repository. Codex prints "tokens used" and the number on the next line.
-seconds=$(( $(date +%s) - started ))
-tokens=$(grep -A1 -i '^tokens used' "$out/log.txt" 2>/dev/null | tail -1 | tr -dc '0-9' || true)
-run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
-mkdir -p "$(dirname "$run_log")"
-printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:--}" >> "$run_log" || true
-
 if [ "$mode" = review ] && [ "$(state)" != "$before" ]; then
   echo "The review changed files or commits in $worktree:" >&2
   git -C "$worktree" status --short >&2
   git -C "$worktree" log --oneline -3 >&2
-  exit 3
+  status=3
 fi
+
+# Cost record ("Budgets" in docs/workflow.md): one line per run, outside the
+# repository. Codex prints "tokens used" and the number on the next line.
+# A failure to write it never changes the exit status.
+record() {
+  local seconds tokens run_log
+  seconds=$(( $(date +%s) - started ))
+  tokens=$(grep -A1 -i '^tokens used' "$out/log.txt" | tail -1 | tr -dc '0-9')
+  run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
+  mkdir -p "$(dirname "$run_log")" &&
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:--}" >> "$run_log"
+}
+record 2>/dev/null || echo "Could not write the cost record." >&2
 
 exit "$status"

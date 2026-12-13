@@ -234,7 +234,7 @@ the board, and carries on with any work that does not depend on it, when:
 - The item is one of the three human responsibilities: syntax, accepting a
   version, or a decision change (including any change to a protected path:
   `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `scripts/`,
-  `LICENSE`, `go.mod`, `go.sum`).
+  `LICENSE`).
 - A disagreement remains after review round 2.
 - Escalation runs out: a test still fails after three attempts with
   GPT-6.2 Sol and three with GPT-6.3 Astra, and Claude Code has ruled the test
@@ -345,10 +345,12 @@ specification".
 - **Only what changed.** The `go` job skips its steps when a pull request
   changes only documents (`*.md`, `docs/`, `log/`, `inbox/`); a skipped
   check still passes. A push to `main` always runs everything.
-- **Three tiers.** Every pull request: role paths, document sizes, vet, unit
-  and conformance tests. Every push to `main` and every night: comparison
-  with the interpreter, generated-C checks, random programs. Benchmarks run
-  nightly, or on a pull request labeled `bench`.
+- **Three tiers.** Every pull request: role paths, document sizes, and
+  (unless only documents changed) vet, unit and conformance tests. Every
+  push to `main` and every night: comparison with the interpreter,
+  generated-C checks, random programs. Benchmarks run nightly, or on a pull
+  request labeled `bench`. Each tier's jobs are added when the checks they
+  run exist; today only the first tier does.
 - **Split, then cache.** Conformance tests run one job per chapter directory
   (`tests/<version>/<chapter>/`) once they take more than a minute.
   `setup-go` caches modules and builds.
@@ -360,8 +362,9 @@ specification".
 ### Other limits
 
 - **Dependencies.** The compiler and the interpreter use only the Go
-  standard library. `go.mod` and `go.sum` are code-owned, so adding a
-  dependency needs the maintainer.
+  standard library. `go.mod` and `go.sum` are code-owned: the implementer
+  may change them, but the maintainer approves the pull request, so a new
+  dependency cannot slip in.
 - **Pull request size.** One topic per pull request, about 400 changed lines
   at most, not counting test files. A larger change is split, or its
   description says why it cannot be.

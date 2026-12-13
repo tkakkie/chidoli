@@ -10,7 +10,7 @@ permissions:
 
 # A new push to a pull request cancels the run it replaces.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Tiers and the five-minute budget: "Budgets" in docs/workflow.md.
@@ -47,8 +47,9 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          code=$(git diff --name-only "$BASE"...HEAD |
-            grep -Ev '\.md$|^(docs|log|inbox)/' || true)
+          changed=$(git diff --name-only --no-renames "$BASE"...HEAD)
+          code=$(printf '%s\n' "$changed" |
+            grep -Ev '^$|\.md$|^(docs|log|inbox)/' || [ $? -eq 1 ])
           if [ -z "$code" ]; then
             echo "Only documents changed; skipping Go."
             echo "run=false" >> "$GITHUB_OUTPUT"
