@@ -38,9 +38,10 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
   rounds; review only the change; open a `found-in-review` issue for anything
   outside it; answer every finding as fixed, issue or won't fix.
 - Give every pull request and issue the milestone of its version, add it to
-  the project board, and keep its status there current. Enable
-  auto-merge (squash) on every pull request unless it is labeled
-  `needs-human`.
+  the project board, and keep its status there current. Open pull requests
+  as drafts; mark them ready for review only when the review rounds are done.
+  After answering Copilot's review and resolving its threads, enable
+  auto-merge (squash) unless the pull request is labeled `needs-human`.
 
 ## Role-specific rules
 
