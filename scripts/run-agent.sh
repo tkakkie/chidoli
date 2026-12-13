@@ -11,6 +11,12 @@
 # Writes <out-dir>/report.md (the agent's final answer) and
 # <out-dir>/log.txt (everything else). Relative paths are taken from the
 # current directory. A run is stopped after one hour (exit status 124).
+# The agent runs in its own process group, which is killed whole when the
+# hour is up, when this script gets a signal (as from
+# orchestrate-lock.sh hold), or within a second if this script dies, even
+# by SIGKILL; so no agent or child of one outlives this script. (No
+# `timeout`: it starts its own process group, which a kill of the caller's
+# group misses.)
 # Appends one line per run to $CHIDOLI_RUN_LOG
 # (default ~/.local/state/chidoli/runs.tsv): time, agent, model, mode,
 # seconds, exit status, tokens.
@@ -21,7 +27,7 @@ set -euo pipefail
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
-  sed -n '2,17p' "$0" >&2
+  sed -n '2,23p' "$0" >&2
   exit 2
 fi
 
@@ -46,6 +52,46 @@ state() {
 }
 before=$(state)
 
+limit_sec="${CHIDOLI_AGENT_LIMIT_SEC:-3600}"   # overridden only by tests
+agent_pid=""
+kill_agent() {
+  trap '' HUP INT TERM    # a second signal must not cut this short
+  [ -n "$agent_pid" ] || return 0
+  kill -TERM -- "-$agent_pid" 2>/dev/null || return 0
+  kill -CONT -- "-$agent_pid" 2>/dev/null || true
+  sleep 1
+  kill -KILL -- "-$agent_pid" 2>/dev/null || true
+}
+trap kill_agent EXIT
+trap 'exit 129' HUP INT TERM
+# bounded <command...>: runs it as described above; 124 if the hour is up.
+bounded() {
+  local end st=0
+  end=$(( $(date +%s) + limit_sec ))
+  set -m
+  bash -c 'w=$1; end=$2; shift 2
+    trap "trap \"\" HUP INT TERM; sleep 1; kill -KILL 0" HUP INT TERM
+    (trap - HUP INT TERM; exec "$@") & c=$!
+    while kill -0 "$c" 2>/dev/null; do
+      if ! kill -0 "$w" 2>/dev/null || [ "$(date +%s)" -ge "$end" ]; then
+        kill -KILL 0
+      fi
+      sleep 1
+    done
+    wait "$c"' agent-watch "$$" "$end" "$@" &
+  agent_pid=$!
+  set +m
+  wait "$agent_pid" || st=$?
+  kill_agent             # anything the agent left behind
+  agent_pid=""
+  trap 'exit 129' HUP INT TERM
+  if [ "$st" -ne 0 ] && [ "$(date +%s)" -ge "$end" ]; then
+    echo "The agent ran out of time ($limit_sec seconds); stopped it." >&2
+    return 124
+  fi
+  return "$st"
+}
+
 cd "$worktree"
 status=0
 started=$(date +%s)
@@ -53,11 +99,11 @@ case "$agent" in
   codex)
     sandbox=read-only
     [ "$mode" = write ] && sandbox=workspace-write
-    timeout 3600 codex exec -m "$model" -c 'approval_policy="never"' -s "$sandbox" \
+    bounded codex exec -m "$model" -c 'approval_policy="never"' -s "$sandbox" \
       -o "$out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
     ;;
   agy)
-    timeout 3600 agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
+    bounded agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
       --add-dir "$out" --print-timeout 3600s --output-format text \
       < /dev/null > "$out/report.md" 2> "$out/log.txt" || status=$?
     ;;

@@ -164,8 +164,13 @@ case "${1:-}" in
     fi
     # A watcher in the wait's process group kills the whole group within a
     # second if this script dies (even by SIGKILL), so no wait outlives it.
+    # A signal to the group does not stop the watcher: it gives the wait a
+    # second, then kills the whole group. The command starts with default
+    # signal handling.
     set -m
-    bash -c 'w=$1; shift; "$@" & c=$!
+    bash -c 'w=$1; shift
+      trap "trap \"\" HUP INT TERM; sleep 1; kill -KILL 0" HUP INT TERM
+      (trap - HUP INT TERM; exec "$@") & c=$!
       while kill -0 "$c" 2>/dev/null; do
         kill -0 "$w" 2>/dev/null || kill -KILL 0
         sleep 1

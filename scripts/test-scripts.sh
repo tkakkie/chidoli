@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests scripts/orchestrate-lock.sh and scripts/check-inbox.sh in a
+# Tests scripts/orchestrate-lock.sh, scripts/run-agent.sh (with a dummy
+# agent) and scripts/check-inbox.sh in a
 # throw-away repository. Run by scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
 set -euo pipefail
@@ -10,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" scripts/
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
 lock="$tmp/.git/chidoli-orchestrate.lock"
@@ -189,6 +190,75 @@ wait
 n=$(ls "$tmp"/fresh* 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" -eq 1 ] && ok "one of six sessions wins a free lock" || bad "one of six sessions wins a free lock ($n won)"
 $L release "$(cat "$tmp"/fresh*)"
+
+# --- Agents: a dummy agent through the real run-agent.sh ---
+aux="$tmp/.git/aux"
+mkdir -p "$aux/bin" "$aux/wt"
+git -C "$aux/wt" init -q
+git -C "$aux/wt" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x
+cat > "$aux/bin/agy" <<EOF
+#!/bin/sh
+# Dummy agent: records its PID and its child's, then waits for the child.
+[ -n "\${DUMMY_TRAP:-}" ] && trap '' TERM
+echo \$\$ > "$aux/agent"
+sleep "\${DUMMY_SLEEP:-0}" &
+echo \$! > "$aux/child"
+echo "dummy report"
+wait
+EOF
+chmod +x "$aux/bin/agy"
+echo "Review nothing." > "$aux/prompt"
+export CHIDOLI_RUN_LOG="$aux/runs.tsv"
+RA=(env "PATH=$aux/bin:$PATH" scripts/run-agent.sh agy dummy review "$aux/wt" "$aux/prompt" "$aux/out")
+fresh() { rm -f "$aux/agent" "$aux/child"; }
+t3=$($L acquire)
+
+fresh
+expect 0 "a dummy agent runs through hold and run-agent.sh" $L hold "$t3" 60 -- "${RA[@]}"
+grep -q "dummy report" "$aux/out/report.md" && ok "its report is written" || bad "its report is written"
+
+fresh
+expect 124 "run-agent.sh stops an agent at its time limit" env DUMMY_SLEEP=30 CHIDOLI_AGENT_LIMIT_SEC=2 "${RA[@]}"
+sleep 1
+gone "$aux/agent" "the timed-out agent is gone"
+gone "$aux/child" "and its child"
+
+fresh
+expect 124 "hold's time limit stops run-agent.sh" $L hold "$t3" 3 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}"
+sleep 2
+gone "$aux/agent" "a TERM-proof agent is gone after hold's limit"
+gone "$aux/child" "and its child"
+
+fresh
+$L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+echo other > "$lock/token"
+st=0; wait $hp || st=$?
+[ "$st" -eq 125 ] && ok "a lost lock stops run-agent.sh (125)" || bad "a lost lock stops run-agent.sh (exit $st)"
+echo "$t3" > "$lock/token"
+sleep 2
+gone "$aux/agent" "the agent is gone after the lock is lost"
+gone "$aux/child" "and its child"
+
+fresh
+$L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -9 $hp; wait $hp 2>/dev/null || true
+sleep 3
+gone "$aux/agent" "the agent is gone after hold is killed outright"
+gone "$aux/child" "and its child"
+
+fresh
+env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
+ap=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -9 $ap; wait $ap 2>/dev/null || true
+sleep 2
+gone "$aux/agent" "the agent is gone after run-agent.sh is killed outright"
+gone "$aux/child" "and its child"
+$L release "$t3"
 
 # --- Inbox ---
 q=inbox/questions; c=inbox/change-requests
