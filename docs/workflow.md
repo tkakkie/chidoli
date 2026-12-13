@@ -342,9 +342,12 @@ specification".
 - **Check before pushing.** [`scripts/check.sh`](../scripts/check.sh) runs
   the same checks as CI. The orchestrator runs it in the worktree before
   every push, so CI rarely fails.
-- **Only what changed.** The `go` job skips its steps when a pull request
-  changes only documents (`*.md`, `docs/`, `log/`, `inbox/`); a skipped
-  check still passes. A push to `main` always runs everything.
+- **Only what changed.** The `go` job skips its steps only when every file a
+  pull request adds, changes, deletes or renames (old and new path) is a
+  Markdown document (`*.md`) outside `tests/`
+  ([`scripts/needs-go.sh`](../scripts/needs-go.sh)). Any other file, in any
+  directory, runs the checks. A skipped check still passes. A push to `main`
+  always runs everything.
 - **Three tiers.** Every pull request: role paths, document sizes, and
   (unless only documents changed) vet, unit and conformance tests. Every
   push to `main` and every night: comparison with the interpreter,
@@ -354,10 +357,15 @@ specification".
 - **Split, then cache.** Conformance tests run one job per chapter directory
   (`tests/<version>/<chapter>/`) once they take more than a minute.
   `setup-go` caches modules and builds.
-- **A time budget.** CI on a pull request should finish within five minutes;
-  every job has `timeout-minutes`, and a new push to a pull request cancels
-  the run it replaces. A job that grows past the budget is split or moved to
-  a later tier.
+- **A time budget.** Two numbers, for different purposes:
+  - **Five minutes is the target** for a whole pull-request run in normal
+    operation. When runs regularly take longer, the slow job is split or
+    moved to a later tier.
+  - **Ten minutes is the hard limit** for any one job (`timeout-minutes:
+    10`). It is only a safety stop for a hung or broken job, never a budget
+    to fill.
+
+  A new push to a pull request cancels the run it replaces.
 
 ### Other limits
 
