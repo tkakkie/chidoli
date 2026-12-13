@@ -2,11 +2,13 @@
 # Keeps two orchestration sessions from running at once.
 # Usage:
 #   scripts/orchestrate-lock.sh acquire   # prints a token; exit 1 if held
+#   scripts/orchestrate-lock.sh refresh <token>   # at every step
 #   scripts/orchestrate-lock.sh release <token>
 # The lock is a directory in the repository's common git directory, so
-# every worktree sees the same one; mkdir makes taking it atomic. A lock
-# older than 12 hours is taken to be left over from a session that died
-# (a session starts no new step after ten hours). Breaking a stale lock and
+# every worktree sees the same one; mkdir makes taking it atomic. A lock not
+# refreshed for 3 hours is taken to be left over from a session that died
+# (no single wait lasts that long: an agent run times out after one hour,
+# and a session refreshes at every step). Breaking a stale lock and
 # releasing happen under a second, short-lived guard directory, so two
 # sessions cannot both remove and retake the lock.
 set -euo pipefail
@@ -34,8 +36,8 @@ case "${1:-}" in
       take_guard
       trap 'rmdir "$guard" 2>/dev/null || true' EXIT
       # Check again under the guard: another session may have retaken it.
-      if [ -n "$(find "$lock" -maxdepth 0 -mmin +720 2>/dev/null)" ]; then
-        echo "Removing a lock older than 12 hours." >&2
+      if [ -n "$(find "$lock" -maxdepth 0 -mmin +180 2>/dev/null)" ]; then
+        echo "Removing a lock not refreshed for 3 hours." >&2
         rm -rf "$lock"
         mkdir "$lock"
       else
@@ -47,6 +49,17 @@ case "${1:-}" in
     printf '%s\n' "$token" > "$lock/token"
     date -u +%FT%TZ > "$lock/started"
     echo "$token"
+    ;;
+  refresh)
+    token="${2:?Usage: $0 refresh <token>}"
+    take_guard
+    trap 'rmdir "$guard" 2>/dev/null || true' EXIT
+    if [ "$(cat "$lock/token" 2>/dev/null || true)" = "$token" ]; then
+      touch "$lock"
+    else
+      echo "The lock is not ours any more; stop." >&2
+      exit 1
+    fi
     ;;
   release)
     token="${2:?Usage: $0 release <token>}"
@@ -60,7 +73,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    sed -n '2,11p' "$0" >&2
+    sed -n '2,13p' "$0" >&2
     exit 2
     ;;
 esac

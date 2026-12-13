@@ -69,14 +69,14 @@ no further human check:
 
 1. The maintainer has confirmed the version's syntax (as in D24), and the
    grammar and the tokens have not changed since.
-2. No pull request of the version is open, no `change-request` issue is
+2. No other pull request of the version is open, no `change-request` issue is
    open, and no issue of its milestone is open except `non-blocking` ones.
    Only Claude Code adds `non-blocking`, only to a `found-in-review` finding
    that needs no decision, never to a `needs-human`, `question` or
    `safety-hole` issue. Moving an issue to a later milestone needs the
    maintainer (`needs-human`).
-3. Every file in `inbox/` that does not name a later version has a status
-   other than `open`.
+3. Every file in `inbox/questions/` and `inbox/change-requests/` that does
+   not name a later version has a status other than `open`.
 4. Every rule that names an error code or a run-time stop has an accepted
    and a rejected example. Rules that only say how errors are reported or
    tested are exempt.
@@ -295,9 +295,8 @@ with the digest below.
 
 ### The maintainer digest
 
-The maintainer is asked about everything at once, not item by item. One
-open issue, **Waiting for the maintainer**, opened by the App and labeled
-`needs-human` (it has no milestone), holds the digest. At the end of a
+One open issue, **Waiting for the maintainer**, opened by the App and
+labeled `needs-human` (no milestone), holds the digest. At the end of a
 session in which anything changed (something merged, or an item was added
 to or left *Needs human*), the orchestrator rewrites its body and adds a
 comment so the maintainer is notified; otherwise it leaves it alone. It
@@ -345,8 +344,8 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 ### Limits
 
 - One agent run at a time per role, and at most two writing runs at once.
-- An agent run times out after one hour; an orchestration session starts
-  no new step after ten hours.
+- An agent run times out after one hour. An orchestration session
+  refreshes its lock at each step and starts none after ten hours.
 - Claude Code never merges a pull request labeled `needs-human`, never
   force-pushes, and never changes protected paths outside a `human/` branch
   the maintainer asked for.

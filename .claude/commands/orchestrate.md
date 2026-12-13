@@ -8,7 +8,8 @@ sections of `docs/workflow.md`, then work through passes as they describe.
 Before anything else, run `scripts/orchestrate-lock.sh acquire`. If it
 fails, another session is running: stop at once. Otherwise keep the token
 it prints and run `scripts/orchestrate-lock.sh release <token>` when you
-finish.
+finish. Run `scripts/orchestrate-lock.sh refresh <token>` at the start of
+every pass and after every wait; stop if it fails.
 
 For every pass:
 
