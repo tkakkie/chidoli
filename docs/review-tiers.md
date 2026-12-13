@@ -26,6 +26,9 @@ tier that fits and writes it in the description (`Tier: M`).
 | M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler | `spec/`: `gpt-6.3-astra`, `gemini-4-carbon-medium`; others: as D |
 | H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
+The models are those of Codex and Antigravity. On `impl/` the reviewer is
+Claude Code in every tier, as in [Who reviews](#who-reviews).
+
 Round 2 runs whenever anything was pushed after round 1, on those commits
 only, by the reviewers whose findings they answer. Copilot reviews every
 pull request once, in every tier. The freeze review and the escalation
