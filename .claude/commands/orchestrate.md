@@ -46,7 +46,9 @@ For every pass:
 5. Move the board item, then start the next pass.
 
 Stop work on an item only at the stop points in the workflow: label it
-`needs-human`, move it to *Needs human*, and continue with independent work.
+`needs-human`, and once its reviews are done and only `human-gate` fails,
+add `ready-for-human` and move it to *Needs human*; continue with
+independent work.
 When only such items are left, update the digest issue "Waiting for the
 maintainer" as "The maintainer digest" in `docs/workflow.md` describes,
 written in English, and end with a short report in the maintainer's

@@ -202,6 +202,15 @@ a third round. Its instructions are in
   `needs-human`, `escalated`, `safety-hole`, `found-in-review`,
   `change-request`, `question`, and the review-round labels are added by
   whoever finds the situation.
+- **`needs-human` and `ready-for-human`.** `needs-human` says an item will
+  need the maintainer; it is added as soon as that is known, often while
+  the agents are still reviewing. `ready-for-human` says it is the
+  maintainer's turn now: the orchestrator adds it when the review rounds
+  and Copilot's review are answered, the threads resolved and every check
+  except `human-gate` passes, and removes it when it pushes again. Only
+  items with `ready-for-human` are in *Needs human* on the board and in the
+  digest; until then a `needs-human` item stays *In review*. The maintainer
+  removes both labels when done.
 - **Auto-merge** (squash) is enabled on a pull request once its Copilot
   review has been answered and its threads resolved, so it merges as soon as
   CI passes — except pull requests labeled `needs-human`, which wait for the
@@ -266,8 +275,9 @@ remaining item waits for the maintainer.
 
 ### Where it stops
 
-The orchestrator labels the item `needs-human`, moves it to *Needs human* on
-the board, and carries on with any work that does not depend on it, when:
+The orchestrator labels the item `needs-human` (and `ready-for-human` once
+it is ready, as above), and carries on with any work that does not depend
+on it, when:
 
 - The item is one of the three human responsibilities: syntax, accepting a
   version, or a decision change (including any change to a protected path:
@@ -293,7 +303,7 @@ to or left *Needs human*), the orchestrator rewrites its body and adds a
 comment so the maintainer is notified; otherwise it leaves it alone. It
 lists:
 
-- Each `needs-human` item, in the order to look at it, with the decision it
+- Each `ready-for-human` item, in the order to look at it, with the decision it
   needs, the orchestrator's recommendation and what each answer leads to.
 - What merged since the maintainer's last reply, and what will run next.
 
