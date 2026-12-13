@@ -11,6 +11,9 @@
 # Writes <out-dir>/report.md (the agent's final answer) and
 # <out-dir>/log.txt (everything else). Relative paths are taken from the
 # current directory. A run is stopped after one hour (exit status 124).
+# Appends one line per run to $CHIDOLI_RUN_LOG
+# (default ~/.local/state/chidoli/runs.tsv): time, agent, model, mode,
+# seconds, exit status, tokens.
 # Exits with the agent's status, or 3 if a review changed files or commits.
 set -euo pipefail
 
@@ -18,7 +21,7 @@ set -euo pipefail
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
-  sed -n '2,15p' "$0" >&2
+  sed -n '2,17p' "$0" >&2
   exit 2
 fi
 
@@ -45,6 +48,7 @@ before=$(state)
 
 cd "$worktree"
 status=0
+started=$(date +%s)
 case "$agent" in
   codex)
     sandbox=read-only
@@ -67,7 +71,21 @@ if [ "$mode" = review ] && [ "$(state)" != "$before" ]; then
   echo "The review changed files or commits in $worktree:" >&2
   git -C "$worktree" status --short >&2
   git -C "$worktree" log --oneline -3 >&2
-  exit 3
+  status=3
 fi
+
+# Cost record ("Budgets" in docs/workflow.md): one line per run, outside the
+# repository. Codex prints "tokens used" and the number on the next line.
+# A failure to write it never changes the exit status.
+record() {
+  local seconds tokens run_log
+  seconds=$(( $(date +%s) - started ))
+  tokens=$(grep -A1 -i '^tokens used' "$out/log.txt" | tail -1 | tr -dc '0-9' || true)
+  run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
+  mkdir -p "$(dirname "$run_log")" &&
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:--}" >> "$run_log"
+}
+record 2>/dev/null || echo "Could not write the cost record." >&2
 
 exit "$status"

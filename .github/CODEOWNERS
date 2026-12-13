@@ -6,3 +6,5 @@
 /docs/decisions.md  @tkakkie
 /.github/           @tkakkie
 /scripts/           @tkakkie
+/go.mod             @tkakkie
+/go.sum             @tkakkie

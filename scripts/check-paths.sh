@@ -6,7 +6,13 @@ set -euo pipefail
 branch="$1"
 base="$2"
 
-changed=$(git diff --name-only "$base"...HEAD)
+# Compare the working tree, not only HEAD, with the merge base, so
+# uncommitted and untracked files count when run before a commit
+# (scripts/check.sh). In CI the working tree is HEAD.
+merge_base=$(git merge-base "$base" HEAD)
+tracked=$(git diff --name-only --no-renames "$merge_base")
+untracked=$(git ls-files --others --exclude-standard)
+changed=$(printf '%s\n%s\n' "$tracked" "$untracked" | sed '/^$/d' | sort -u)
 if [ -z "$changed" ]; then
   echo "No changed files."
   exit 0
@@ -45,7 +51,7 @@ done <<< "$changed"
 
 # Only spec/ may edit existing inbox files (to answer them); others may only add.
 if [[ "$branch" != spec/* ]]; then
-  modified=$(git diff --name-only --diff-filter=MDR "$base"...HEAD -- inbox/ || true)
+  modified=$(git diff --name-only --no-renames --diff-filter=MD "$merge_base" -- inbox/)
   if [ -n "$modified" ]; then
     echo "Only adding new inbox files is allowed for '$branch':"
     echo "$modified"
