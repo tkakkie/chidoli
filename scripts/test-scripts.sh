@@ -1,0 +1,476 @@
+#!/usr/bin/env bash
+# Tests scripts/orchestrate-lock.sh, scripts/supervise.pl,
+# scripts/run-agent.sh (with a dummy agent) and scripts/check-inbox.sh in a
+# throw-away repository. Run by scripts/check-docs.sh, so CI runs it.
+# Usage: scripts/test-scripts.sh
+set -euo pipefail
+
+src="$(cd "$(dirname "$0")" && pwd)"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+git init -q .
+mkdir -p scripts inbox/questions inbox/change-requests
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" scripts/
+touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
+echo '# Inbox' > inbox/README.md
+lock="$tmp/.git/chidoli-orchestrate.lock"
+export CHIDOLI_LOCK_BEAT_SEC=1 CHIDOLI_LOCK_GUARD_SEC=2 CHIDOLI_HOLD_GRACE_SEC=5
+L=scripts/orchestrate-lock.sh
+
+failed=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; failed=1; }
+# expect <status> <name> <command...>
+expect() {
+  local want="$1" name="$2" st=0
+  shift 2
+  "$@" >/dev/null 2>&1 || st=$?
+  if [ "$st" -eq "$want" ]; then ok "$name"; else bad "$name (exit $st, want $want)"; fi
+}
+ago() { date -v-"$1"M +%Y%m%d%H%M.%S 2>/dev/null || date -d "-$1 min" +%Y%m%d%H%M.%S; }
+age() { touch -t "$(ago "$1")" "$lock"; }
+waitfile() { local i; for i in $(seq 1 100); do [ -s "$1" ] && return 0; sleep 0.1; done; return 1; }
+alive() { kill -0 "$1" 2>/dev/null; }
+# gone <pid-file> <name>: the recorded process is gone, or goes within
+# 15 seconds (a TERM-proof process is killed after a grace period).
+gone() {
+  local p i; p=$(cat "$1" 2>/dev/null || true)
+  if ! [[ "$p" =~ ^[0-9]+$ ]]; then bad "$2 (no PID recorded)"; return; fi
+  for i in $(seq 1 150); do alive "$p" || { ok "$2"; return; }; sleep 0.1; done
+  bad "$2"
+}
+# gone_now <pid-file> <name>: the recorded process is gone already.
+gone_now() {
+  local p; p=$(cat "$1" 2>/dev/null || true)
+  if ! [[ "$p" =~ ^[0-9]+$ ]]; then bad "$2 (no PID recorded)"
+  elif alive "$p"; then bad "$2"; else ok "$2"; fi
+}
+# A command that starts a child, records both PIDs, and waits.
+spawner() { echo "sleep $1 & echo \$! > $tmp/child; echo \$\$ > $tmp/parent; wait"; }
+
+# --- Lock ---
+t1=$($L acquire)
+expect 1 "a second session is refused" $L acquire
+expect 0 "the owner's check passes" $L check "$t1"
+expect 125 "a wrong token's check says lost" $L check nope
+expect 125 "a wrong token cannot release" $L release nope
+expect 125 "a wrong token's run runs nothing" $L run nope -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing ran for a wrong token" || ok "nothing ran for a wrong token"
+expect 0 "the owner's run runs the action" $L run "$t1" -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && ok "the action ran" || bad "the action ran"
+rm -f "$tmp/ran"
+expect 7 "run passes the action's status" $L run "$t1" -- sh -c 'exit 7'
+expect 2 "hold refuses a bad time limit" $L hold "$t1" 9999 -- true
+expect 2 "hold refuses a non-number" $L hold "$t1" 1x -- true
+expect 2 "an empty token is refused by run" $L run "" -- touch "$tmp/ran"
+expect 2 "an empty token is refused by hold" $L hold "" 10 -- touch "$tmp/ran"
+expect 2 "an empty token is refused by check" $L check ""
+[ -e "$tmp/ran" ] && bad "nothing ran for an empty token" || ok "nothing ran for an empty token"
+for n in 122 123 124 125; do
+  expect 1 "run reports a command's $n as 1" $L run "$t1" -- sh -c "exit $n"
+  expect 1 "hold reports a command's $n as 1" $L hold "$t1" 10 -- sh -c "exit $n"
+done
+
+# Long wait: hold keeps the lock fresh past the stale age.
+CHIDOLI_LOCK_STALE_MIN=1 $L hold "$t1" 100 -- sleep 4 >/dev/null 2>&1 &
+hp=$!
+sleep 1; age 5; sleep 2.5
+expect 1 "a held lock is not stale during a long wait" env CHIDOLI_LOCK_STALE_MIN=1 $L acquire
+st=0; wait $hp || st=$?
+[ "$st" -eq 0 ] && ok "hold returns the command's status" || bad "hold returns the command's status ($st)"
+expect 7 "hold passes on a failing status" $L hold "$t1" 100 -- sh -c 'exit 7'
+st=0; echo data | $L hold "$t1" 5 -- sh -c 'read x || true; [ -z "$x" ]' >/dev/null 2>&1 || st=$?
+[ "$st" -eq 0 ] && ok "hold closes stdin" || bad "hold closes stdin"
+
+# Time limit: the command and its child are killed.
+rm -f "$tmp/child" "$tmp/parent"
+expect 124 "hold stops a wait at its time limit" $L hold "$t1" 2 -- sh -c "$(spawner 300)"
+gone "$tmp/parent" "the timed-out command was killed"
+gone "$tmp/child" "its child was killed"
+
+# A command that exits leaving a child behind: the child is killed.
+rm -f "$tmp/child"
+expect 0 "hold returns when the command exits" $L hold "$t1" 20 -- sh -c "sleep 300 > /dev/null 2>&1 & echo \$! > $tmp/child"
+gone "$tmp/child" "a left-behind child is killed"
+
+# Losing the lock during a wait kills the wait and its child.
+rm -f "$tmp/child" "$tmp/parent"
+$L hold "$t1" 100 -- sh -c "$(spawner 300)" >/dev/null 2>&1 &
+hp=$!
+waitfile "$tmp/child" || bad "the wait started"
+echo other > "$lock/token"
+st=0; wait $hp || st=$?
+[ "$st" -eq 125 ] && ok "a wait stops with 125 when the lock is lost" || bad "a wait stops with 125 when the lock is lost (exit $st)"
+gone "$tmp/child" "its child was killed with the lost wait"
+echo "$t1" > "$lock/token"
+
+# A guard held by another process: commands wait, then say busy (122).
+perl -MFcntl=:flock -e 'open(my $f, ">>", shift); flock($f, LOCK_EX); sleep 30' "$lock.guard" &
+gp=$!; sleep 0.5
+expect 122 "a busy guard: check says try again" $L check "$t1"
+expect 122 "a busy guard: run runs nothing" $L run "$t1" -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing ran while busy" || ok "nothing ran while busy"
+expect 122 "a busy guard: hold starts nothing" $L hold "$t1" 10 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "hold started nothing while busy" || ok "hold started nothing while busy"
+# Crash: the holder dies; the system frees the guard at once.
+kill -9 $gp; wait $gp 2>/dev/null || true
+expect 0 "a crashed guard holder blocks nothing" $L check "$t1"
+# A guard that cannot be opened is an error (2), not "try again".
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 000 "$lock.guard"
+  expect 2 "an unopenable guard: check says error" $L check "$t1"
+  expect 2 "an unopenable guard: run says error" $L run "$t1" -- touch "$tmp/ran"
+  chmod 644 "$lock.guard"
+  [ -e "$tmp/ran" ] && bad "nothing ran with an unopenable guard" || ok "nothing ran with an unopenable guard"
+fi
+
+# hold killed outright: its wait and the wait's child die with it.
+rm -f "$tmp/child" "$tmp/parent"
+$L hold "$t1" 100 -- sh -c "$(spawner 300)" >/dev/null 2>&1 &
+hp=$!
+waitfile "$tmp/child" || bad "the wait started"
+kill -9 $hp; wait $hp 2>/dev/null || true
+sleep 2.5
+gone "$tmp/parent" "a wait dies with a killed hold"
+gone "$tmp/child" "and so does its child"
+
+# A second signal during the cleanup still kills a wait that ignores TERM.
+rm -f "$tmp/child" "$tmp/parent"
+$L hold "$t1" 100 -- sh -c "trap '' TERM; $(spawner 300)" >/dev/null 2>&1 &
+hp=$!
+waitfile "$tmp/child" || bad "the wait started"
+kill -TERM $hp
+for i in $(seq 1 15); do sleep 0.2; kill -HUP $hp 2>/dev/null || break; done
+wait $hp 2>/dev/null || true
+sleep 0.3
+gone "$tmp/parent" "a TERM-proof wait is killed despite a second signal"
+gone "$tmp/child" "and so is its child"
+
+# Suspended during an action: no takeover while it runs.
+$L run "$t1" -- sh -c "echo x > $tmp/started; sleep 4; touch $tmp/acted" >/dev/null 2>&1 &
+rp=$!
+waitfile "$tmp/started" || bad "the action started"
+age 61
+expect 122 "no takeover while an action runs" $L acquire
+wait $rp
+[ -e "$tmp/acted" ] && ok "the action finished" || bad "the action finished"
+
+# The run script dies while its action goes on: still no takeover.
+rm -f "$tmp/started" "$tmp/acted"
+$L run "$t1" -- sh -c "echo x > $tmp/started; sleep 4; touch $tmp/acted" >/dev/null 2>&1 &
+rp=$!
+waitfile "$tmp/started" || bad "the action started"
+kill -9 $rp; wait $rp 2>/dev/null || true
+age 61
+expect 122 "no takeover while an orphaned action runs" $L acquire
+while [ ! -e "$tmp/acted" ]; do sleep 0.2; done; sleep 0.3
+
+# Crash: a session died without releasing; the lock goes stale.
+age 61
+t2=$($L acquire 2>/dev/null) && ok "a stale lock is taken over" || bad "a stale lock is taken over"
+# The old session comes back.
+expect 125 "the old session's check fails" $L check "$t1"
+expect 125 "the old session's run does nothing" $L run "$t1" -- touch "$tmp/ran"
+expect 125 "the old session's hold starts nothing" $L hold "$t1" 100 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing ran for the old session" || ok "nothing ran for the old session"
+expect 125 "the old session cannot release" $L release "$t1"
+expect 0 "the new owner still holds it" $L check "$t2"
+
+# Ten-hour budget.
+echo $(( $(date +%s) - 36001 )) > "$lock/epoch"
+expect 123 "past ten hours, check says finish" $L check "$t2"
+expect 123 "past ten hours, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "no new wait past ten hours" || ok "no new wait past ten hours"
+expect 0 "past ten hours, run still writes the digest" $L run "$t2" -- true
+expect 0 "past ten hours, the owner can release" $L release "$t2"
+[ -e "$lock" ] && bad "release removes the lock" || ok "release removes the lock"
+
+# Concurrent start: several sessions on a stale lock, one winner.
+mkdir "$lock"; echo dead > "$lock/token"; age 61
+for i in 1 2 3 4 5 6; do ($L acquire > "$tmp/win$i" 2>/dev/null || rm -f "$tmp/win$i") & done
+wait
+n=$(ls "$tmp"/win* 2>/dev/null | wc -l | tr -d ' ')
+[ "$n" -eq 1 ] && ok "one of six concurrent sessions wins a stale lock" || bad "one of six concurrent sessions wins a stale lock ($n won)"
+$L release "$(cat "$tmp"/win*)"
+for i in 1 2 3 4 5 6; do ($L acquire > "$tmp/fresh$i" 2>/dev/null || rm -f "$tmp/fresh$i") & done
+wait
+n=$(ls "$tmp"/fresh* 2>/dev/null | wc -l | tr -d ' ')
+[ "$n" -eq 1 ] && ok "one of six sessions wins a free lock" || bad "one of six sessions wins a free lock ($n won)"
+$L release "$(cat "$tmp"/fresh*)"
+
+# --- Agents: a dummy agent through the real run-agent.sh ---
+aux="$tmp/.git/aux"
+mkdir -p "$aux/bin" "$aux/wt"
+git -C "$aux/wt" init -q
+git -C "$aux/wt" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x
+cat > "$aux/bin/agy" <<EOF
+#!/bin/sh
+# Dummy agent: records its PID and its child's, then waits for the child.
+# DUMMY_SETSID: the child gets a process group of its own.
+# DUMMY_DOUBLE: an orphaned helper starts the child, in its own group.
+# DUMMY_EXIT_AFTER: exit after that many seconds, leaving the child.
+[ -n "\${DUMMY_TRAP:-}" ] && trap '' TERM
+echo \$\$ > "$aux/agent"
+if [ -n "\${DUMMY_DOUBLE:-}" ]; then
+  # An orphaned helper (double fork) later starts a child in its own group.
+  ( ( sleep 1; perl -e 'setpgrp(0, 0); open(my \$f, ">", shift) or die; print \$f "\$\$\\n"; close \$f; exec @ARGV' "$aux/child" sleep 300 & wait ) & )
+  while [ ! -s "$aux/child" ]; do sleep 0.05; done
+elif [ -n "\${DUMMY_SETSID:-}" ]; then
+  # The PID is written only once the child has its own process group.
+  perl -e 'setpgrp(0, 0); open(my \$f, ">", shift) or die; print \$f "\$\$\\n"; close \$f; exec @ARGV' "$aux/child" sleep "\${DUMMY_SLEEP:-0}" &
+  while [ ! -s "$aux/child" ]; do sleep 0.05; done
+else
+  sleep "\${DUMMY_SLEEP:-0}" &
+  echo \$! > "$aux/child"
+fi
+echo "dummy report"
+if [ -n "\${DUMMY_EXIT_AFTER:-}" ]; then sleep "\$DUMMY_EXIT_AFTER"; else wait; fi
+exit "\${DUMMY_STATUS:-0}"
+EOF
+chmod +x "$aux/bin/agy"
+echo "Review nothing." > "$aux/prompt"
+export CHIDOLI_RUN_LOG="$aux/runs.tsv"
+RA=(env "PATH=$aux/bin:$PATH" scripts/run-agent.sh agy dummy review "$aux/wt" "$aux/prompt" "$aux/out")
+fresh() { rm -f "$aux/agent" "$aux/child"; }
+t3=$($L acquire)
+
+fresh
+expect 0 "a dummy agent runs through hold and run-agent.sh" $L hold "$t3" 60 -- "${RA[@]}"
+grep -q "dummy report" "$aux/out/report.md" && ok "its report is written" || bad "its report is written"
+
+fresh
+expect 124 "run-agent.sh stops an agent at its time limit" env DUMMY_SLEEP=30 DUMMY_TRAP=1 CHIDOLI_AGENT_LIMIT_SEC=2 "${RA[@]}"
+gone_now "$aux/agent" "the timed-out agent is gone when run-agent.sh returns"
+gone_now "$aux/child" "and its child"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f6)" = 124 ] && ok "the timed-out run is in the cost record (124)" || bad "the timed-out run is in the cost record"
+
+fresh
+expect 1 "under hold, the agent's time limit is reported (124 as 1)" $L hold "$t3" 60 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 CHIDOLI_AGENT_LIMIT_SEC=2 "${RA[@]}"
+gone_now "$aux/agent" "that agent is gone when hold returns"
+gone_now "$aux/child" "and its child"
+
+fresh
+expect 124 "hold's time limit stops run-agent.sh" $L hold "$t3" 3 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}"
+gone_now "$aux/agent" "a TERM-proof agent is gone when hold returns at its limit"
+gone_now "$aux/child" "and its child"
+
+fresh
+rows=$(wc -l < "$aux/runs.tsv")
+$L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+echo other > "$lock/token"
+st=0; wait $hp || st=$?
+[ "$st" -eq 125 ] && ok "a lost lock stops run-agent.sh (125)" || bad "a lost lock stops run-agent.sh (exit $st)"
+echo "$t3" > "$lock/token"
+gone_now "$aux/agent" "the agent is gone when hold returns after losing the lock"
+gone_now "$aux/child" "and its child"
+[ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && [ "$(tail -1 "$aux/runs.tsv" | cut -f6)" = 143 ] && ok "the cancelled run adds one cost record (143)" || bad "the cancelled run adds one cost record"
+
+fresh
+$L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -9 $hp      # not reaped until the checks are done
+gone "$aux/agent" "the agent is gone after hold is killed outright"
+gone "$aux/child" "and its child"
+wait $hp 2>/dev/null || true
+
+fresh
+env DUMMY_SLEEP=300 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
+ap=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -9 $ap      # not reaped until the checks are done
+gone "$aux/agent" "the agent is gone after run-agent.sh is killed outright"
+gone "$aux/child" "and its child"
+wait $ap 2>/dev/null || true
+
+# The agent exits a moment after run-agent.sh is killed, leaving a child.
+fresh
+env DUMMY_SLEEP=300 DUMMY_EXIT_AFTER=1 "${RA[@]}" >/dev/null 2>&1 &
+ap=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -9 $ap
+gone "$aux/child" "a child left by an agent exiting after run-agent.sh died is gone"
+wait $ap 2>/dev/null || true
+
+# A child in a process group of its own, left behind as an orphan.
+fresh
+expect 0 "an agent leaving a child in its own group ends normally" env DUMMY_SLEEP=300 DUMMY_SETSID=1 DUMMY_EXIT_AFTER=1 "${RA[@]}"
+gone_now "$aux/child" "the orphaned child in its own group is gone when run-agent.sh returns"
+fresh
+$L hold "$t3" 100 -- env DUMMY_SLEEP=300 DUMMY_SETSID=1 DUMMY_TRAP=1 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+echo other > "$lock/token"
+st=0; wait $hp || st=$?
+echo "$t3" > "$lock/token"
+[ "$st" -eq 125 ] && ok "a lost lock stops an agent with a child in its own group" || bad "a lost lock stops an agent with a child in its own group (exit $st)"
+gone_now "$aux/agent" "that agent is gone when hold returns"
+gone_now "$aux/child" "and so is its child in its own group"
+
+fresh
+expect 0 "an agent whose orphaned helper starts a child in its own group ends" env DUMMY_DOUBLE=1 DUMMY_EXIT_AFTER=2 "${RA[@]}"
+gone_now "$aux/child" "that child is gone when run-agent.sh returns"
+
+# Relative paths, taken from the current directory.
+rows=$(wc -l < "$aux/runs.tsv")
+expect 0 "relative paths work" env PATH="$aux/bin:$PATH" CHIDOLI_RUN_LOG=.git/aux/runs.tsv scripts/run-agent.sh agy dummy review .git/aux/wt .git/aux/prompt .git/aux/out-rel
+[ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && ok "and the cost record is written where given" || bad "and the cost record is written where given"
+[ -z "$(git -C "$aux/wt" status --porcelain)" ] && ok "and the worktree stays clean" || bad "and the worktree stays clean"
+
+# The agent's own failure is kept, even close to the time limit.
+fresh
+expect 7 "a failing agent's status is kept" env DUMMY_EXIT_AFTER=0 DUMMY_STATUS=7 CHIDOLI_AGENT_LIMIT_SEC=1 "${RA[@]}"
+
+# SIGINT reaches an agent started through hold (bash 3.2 left it ignored).
+fresh
+$L hold "$t3" 20 -- env DUMMY_SLEEP=300 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -INT "$(cat "$aux/agent")"
+st=0; wait $hp || st=$?
+# (The agent's own status on SIGINT differs between shells; any but 0 and
+# the time limit's 124 shows that the signal ended it.)
+[ "$st" -ne 0 ] && [ "$st" -ne 124 ] && ok "SIGINT ends the agent" || bad "SIGINT ends the agent (exit $st)"
+gone "$aux/child" "and its child is gone"
+# SIGINT straight to a hold or a run-agent.sh started in the background
+# (which a shell makes ignore SIGINT) still stops everything.
+fresh
+$L hold "$t3" 100 -- env DUMMY_SLEEP=300 "${RA[@]}" >/dev/null 2>&1 &
+hp=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -INT $hp
+st=0; wait $hp || st=$?
+[ "$st" -eq 129 ] && ok "SIGINT stops a background hold (129)" || bad "SIGINT stops a background hold (exit $st)"
+gone_now "$aux/agent" "its agent is gone when hold returns"
+gone_now "$aux/child" "and its child"
+fresh
+env DUMMY_SLEEP=300 "${RA[@]}" >/dev/null 2>&1 &
+ap=$!
+waitfile "$aux/child" || bad "the agent started"
+kill -INT $ap
+st=0; wait $ap || st=$?
+[ "$st" -eq 130 ] && ok "SIGINT stops a background run-agent.sh (130)" || bad "SIGINT stops a background run-agent.sh (exit $st)"
+gone_now "$aux/agent" "its agent is gone when run-agent.sh returns"
+gone_now "$aux/child" "and its child"
+$L release "$t3"
+
+# --- The supervisor on its own ---
+S=scripts/supervise.pl
+expect 125 "the supervisor starts nothing for a caller that is gone" $S 1 0 1 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing started for a gone caller" || ok "nothing started for a gone caller"
+rm -f "$tmp/pg"
+expect 0 "the supervisor runs a short command" $S $$ 0 1 -- sh -c "echo \$\$ > $tmp/pg"
+pg=$(cat "$tmp/pg")
+kill -0 -- "-$pg" 2>/dev/null && bad "the command's process group is gone at the end (anchor included)" || ok "the command's process group is gone at the end (anchor included)"
+# ps fails: the command's process group is still stopped.
+mkdir -p "$aux/nops"
+printf '#!/bin/sh\nexit 1\n' > "$aux/nops/ps"; chmod +x "$aux/nops/ps"
+rm -f "$tmp/child"
+expect 124 "with ps failing, the time limit still stops the command" env PATH="$aux/nops:$PATH" $S $$ 1 1 -- sh -c "sleep 300 & echo \$! > $tmp/child; wait"
+gone_now "$tmp/child" "and its child"
+
+# --- Inbox ---
+q=inbox/questions; c=inbox/change-requests
+file() { printf '# t\n\n- From: x\n%s\n\n## Answer\n' "$2" > "$1"; git add -A; }
+I=scripts/check-inbox.sh
+expect 0 "only .gitkeep and README: well formed" $I
+expect 0 "only .gitkeep and README: freeze allowed" $I --freeze v0.0.1
+file $q/0001-a.md $'- Version: v0.0.1\n- Status: answered'
+file $c/0001-b.md $'- Version: v0.0.1\n- Status: rejected'
+expect 0 "answered and rejected allow the freeze" $I --freeze v0.0.1
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: open'
+expect 0 "an open question is well formed" $I
+expect 1 "an open question blocks the freeze" $I --freeze v0.0.1
+file $q/0002-c.md $'- Version: v0.0.2\n- Status: open'
+expect 0 "an open question of a later version does not" $I --freeze v0.0.1
+expect 1 "but blocks its own version" $I --freeze v0.0.2
+file $q/0002-c.md $'- Version: v0.0.10\n- Status: open'
+expect 0 "versions compare as numbers" $I --freeze v0.0.9
+file $q/0002-c.md $'- Version: v0.1.0\n- Status: open'
+expect 1 "an earlier minor blocks a later major" $I --freeze v1.0.0
+file $q/0002-c.md $'- Version: v0.0.0\n- Status: open'
+expect 1 "an open question of an earlier version blocks" $I --freeze v0.0.1
+for v in v00.0.1 v0.00.1 v0.0.01 v1.0 0.0.1 'v0.0.1 '; do
+  file $q/0002-c.md "- Version: $v"$'\n- Status: open'
+  expect 1 "version '$v' is refused" $I
+done
+expect 2 "a freeze version with a leading zero is refused" $I --freeze v00.0.1
+file $q/0002-c.md $'- Status: answered'
+expect 1 "a missing version fails" $I
+file $q/0002-c.md $'- Version: v0.0.1'
+expect 1 "a missing status fails" $I
+file $q/0002-c.md $'- Version: <v0.0.x>\n- Status: answered'
+expect 1 "a template version fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: open | answered'
+expect 1 "a template status fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: accepted'
+expect 1 "accepted is not a status for a question" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: Answered'
+expect 1 "statuses are lower case" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n- Status: open'
+expect 1 "two status lines fail" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n  - Status: open'
+expect 1 "an indented second status fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\nstatus: open'
+expect 1 "a bare second status fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n* Version : v0.0.0'
+expect 1 "a second version in another form fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n- **Status**: open'
+expect 1 "a bold second status fails" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered\n- _Version:_ v0.0.0'
+expect 1 "an emphasized second version fails" $I
+file $q/0002-c.md $'- Version: v0.0.99999999999999999999\n- Status: open'
+expect 1 "a huge version still blocks its own freeze" $I --freeze v0.0.99999999999999999999
+expect 0 "and not an earlier one" $I --freeze v0.0.9999999999999999999
+expect 1 "but blocks a later one" $I --freeze v0.1.0
+file $q/0002-c.md $'- Version: v0.0.1\r\n- Status: answered\r'
+expect 1 "CR line ends fail" $I
+printf '\xef\xbb\xbf- Version: v0.0.1\n- Status: answered\n' > $q/0002-c.md; git add -A
+expect 1 "a byte order mark fails" $I
+{ printf -- '- Version: v0.0.1\n- Status: answered\n'; head -c 70000 /dev/zero | tr '\0' x; printf '\n\0- Status: open\n'; } > $q/0002-c.md; git add -A
+expect 1 "a NUL byte fails" $I --freeze v0.0.1
+printf -- '- Version: v0.0.1\n- Status: answered\n\033[0m\n' > $q/0002-c.md; git add -A
+expect 1 "a control byte fails" $I
+printf -- '- Version: v0.0.1\n- Status: answered\n\tindented ~text~\n' > $q/0002-c.md; git add -A
+expect 0 "tabs and printable ASCII pass" $I
+file $q/0002-c.md $'- Version: v0.0.1\n- Status: answered'
+expect 0 "fixed again" $I --freeze v0.0.1
+file $c/0002-d.md $'- Version: v0.0.1\n- Status: answered'
+expect 1 "answered is not a status for a change request" $I --freeze v0.0.1
+rm $c/0002-d.md; git add -A
+file $q/notes.txt 'hello'
+expect 1 "a file not named NNNN-slug.md fails" $I --freeze v0.0.1
+rm $q/notes.txt; git add -A
+file $q/0003-Upper.md $'- Version: v0.0.1\n- Status: answered'
+expect 1 "an upper-case name fails" $I
+rm $q/0003-Upper.md; git add -A
+mkdir $q/sub; file $q/sub/0003-e.md $'- Version: v0.0.1\n- Status: answered'
+expect 1 "a file in a subfolder fails" $I
+rm -r $q/sub; git add -A
+file inbox/0003-e.md $'- Version: v0.0.1\n- Status: open'
+expect 1 "a file directly in inbox/ fails" $I --freeze v0.0.1
+rm inbox/0003-e.md
+mkdir inbox/question; file inbox/question/0003-e.md $'- Version: v0.0.1\n- Status: open'
+expect 1 "a file in a misspelled folder fails" $I --freeze v0.0.1
+rm -r inbox/question; git add -A
+ln -s 0001-a.md $q/0004-f.md; git add -A
+expect 1 "a symbolic link fails" $I
+rm $q/0004-f.md; ln -s missing.md $q/0004-f.md; git add -A
+expect 1 "a dangling symbolic link fails" $I
+rm $q/0004-f.md; rm $q/.gitkeep; ln -s 0001-a.md $q/.gitkeep; git add -A
+expect 1 "a .gitkeep that is a link fails" $I
+rm $q/.gitkeep; touch $q/.gitkeep; git add -A
+printf 'x' > $q/0005-g.md
+expect 1 "an untracked file is checked too" $I --freeze v0.0.1
+rm $q/0005-g.md
+touch $q/.DS_Store; echo .DS_Store > .gitignore
+expect 0 "an ignored housekeeping file is not looked at" $I --freeze v0.0.1
+rm $q/.DS_Store .gitignore
+expect 2 "a bad version argument is refused" $I --freeze 0.0.1
+expect 0 "all clean at the end" $I --freeze v0.0.1
+
+[ "$failed" -eq 0 ] && echo "All script tests pass."
+exit $failed

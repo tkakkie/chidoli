@@ -5,21 +5,34 @@ description: Drive the chidoli workflow (agents, reviews, merges) until only hum
 You are the orchestrator for chidoli. Read `AGENTS.md` and the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
 sections of `docs/workflow.md`, then work through passes as they describe.
+Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
+first; if it exits non-zero (122 included), stop at once. Keep the token.
+Run `check <token>` at each step, every commit, push and GitHub write as
+`run <token> -- <cmd>`, and every agent run or other wait as
+`hold <token> <seconds> -- <cmd>`. 125 from any: stop at once and do
+nothing more. 123: start nothing new; update the digest (through `run`),
+release, report. 122: try again, at most three times, then stop as for 125.
+2: stop and report. `release <token>` when you finish.
 
 For every pass:
 
 0. Act as the App (see "GitHub identity" in `docs/workflow.md`). Never
    export the token or print it; mint a fresh one for each command that
-   writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) gh ...`, and push with
-   `git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
+   writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) scripts/orchestrate-lock.sh run <token> -- gh ...`
+   (the assignment goes first), and push with
+   `scripts/orchestrate-lock.sh run <token> -- git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
    from the repository root. Reads, `gh project` commands, the board's
    GraphQL mutations and Copilot review requests
    (`gh pr edit <n> --add-reviewer @copilot`) use the maintainer's login.
 1. Read the state: `gh pr list`, the CI and labels of each open pull request,
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
-   `inbox/`, and open issues opened by the maintainer or the agents.
+   `inbox/`, open issues opened by the maintainer or the agents, and the
+   maintainer's new replies on the digest (read only as the workflow says).
 2. Pick the first item that is not waiting for the maintainer, in the order
-   the workflow gives, and say in one line what you picked and why.
+   the workflow gives, and say in one line what you picked and why. At the
+   last item ("the next step of the loop"), freeze the current version's
+   specification (see "Freezing a specification") before any test or
+   implementation work.
 3. Dispatch it with `scripts/run-agent.sh`, in its own worktree under the
    session's scratch directory, with a prompt file written for the task.
    Run agents in the background and wait for their notifications; do not
@@ -39,9 +52,13 @@ For every pass:
 5. Move the board item, then start the next pass.
 
 Stop work on an item only at the stop points in the workflow: label it
-`needs-human`, move it to *Needs human*, and continue with independent work.
-When only such items are left, end with a short report in the maintainer's
-language: what merged, and for each `needs-human` item what decision is
-needed, in the order to look at them.
+`needs-human`, and when it is ready as "Status on GitHub" defines (for a
+pull request, reviews done and only `human-gate` failing; for an issue, an
+escalation or a failed run, when it stops), add `ready-for-human` and move
+it to *Needs human*; continue with independent work.
+When only such items are left, update the digest issue "Waiting for the
+maintainer" as "The maintainer digest" in `docs/workflow.md` describes,
+written in English, and end with a short report in the maintainer's
+language that links it.
 
 $ARGUMENTS

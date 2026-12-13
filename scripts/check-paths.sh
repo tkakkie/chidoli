@@ -19,7 +19,7 @@ if [ -z "$changed" ]; then
 fi
 
 # Paths no agent may change.
-protected='^(docs/decisions\.md|AGENTS\.md|CLAUDE\.md|LICENSE|\.github/|scripts/)'
+protected='^(docs/decisions\.md$|docs/workflow\.md$|AGENTS\.md$|CLAUDE\.md$|LICENSE$|\.github/|\.claude/|scripts/)'
 
 case "$branch" in
   human/*)
@@ -27,13 +27,13 @@ case "$branch" in
     exit 0
     ;;
   spec/*)
-    allowed='^(spec/|docs/design/|inbox/)'
+    allowed='^(spec/|docs/design/|inbox/(questions|change-requests)/)'
     ;;
   test/*)
-    allowed='^(tests/|interp/|bench/|inbox/)'
+    allowed='^(tests/|interp/|bench/|inbox/(questions|change-requests)/)'
     ;;
   impl/*)
-    allowed='^(compiler/|go\.mod$|go\.sum$|inbox/)'
+    allowed='^(compiler/|go\.mod$|go\.sum$|inbox/(questions|change-requests)/)'
     ;;
   *)
     echo "Branch '$branch' has no role prefix (spec/, test/, impl/, human/)."
@@ -49,14 +49,20 @@ while IFS= read -r path; do
   fi
 done <<< "$changed"
 
-# Only spec/ may edit existing inbox files (to answer them); others may only add.
-if [[ "$branch" != spec/* ]]; then
-  modified=$(git diff --name-only --no-renames --diff-filter=MD "$merge_base" -- inbox/)
-  if [ -n "$modified" ]; then
-    echo "Only adding new inbox files is allowed for '$branch':"
-    echo "$modified"
-    status=1
-  fi
+# Only spec/ may edit existing files in inbox/questions/ (to answer them);
+# otherwise inbox files may only be added. Lowercase filters exclude, so any
+# other change (delete, type change, ...) is listed.
+if [[ "$branch" == spec/* ]]; then
+  modified=$(git diff --name-only --no-renames --diff-filter=am "$merge_base" -- inbox/questions/
+             git diff --name-only --no-renames --diff-filter=a "$merge_base" -- inbox/change-requests/)
+else
+  modified=$(git diff --name-only --no-renames --diff-filter=a "$merge_base" -- inbox/)
+fi
+modified=$(printf '%s\n' "$modified" | sed '/^$/d')
+if [ -n "$modified" ]; then
+  echo "Inbox files changed in a way '$branch' may not:"
+  echo "$modified"
+  status=1
 fi
 
 exit $status
