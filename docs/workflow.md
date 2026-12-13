@@ -234,7 +234,7 @@ the board, and carries on with any work that does not depend on it, when:
 - The item is one of the three human responsibilities: syntax, accepting a
   version, or a decision change (including any change to a protected path:
   `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `scripts/`,
-  `LICENSE`).
+  `LICENSE`, `go.mod`, `go.sum`).
 - A disagreement remains after review round 2.
 - Escalation runs out: a test still fails after three attempts with
   GPT-6.2 Sol and three with GPT-6.3 Astra, and Claude Code has ruled the test
@@ -303,6 +303,74 @@ list.
 
 Model IDs: `gpt-6.2-sol`, `gpt-6.3-astra` (Codex); `gemini-4-neon-medium`,
 `gemini-4-carbon-medium` (Antigravity).
+
+## Budgets
+
+Every file an agent reads costs credits, and every minute of CI slows the
+loop. These rules keep both small.
+
+### What to read
+
+| Who | Reads | Does not read |
+| --- | --- | --- |
+| Every agent | `AGENTS.md`, the files its task names | `log/`, archived files |
+| Specification author | `docs/design/`, `docs/decisions.md`, `spec/` | — |
+| Test author, implementer | The quick reference, then only the specification sections the task names | `docs/design/` |
+| Reviewer | The diff and the sections it touches | The rest of the repository |
+
+A prompt names the sections to read by number ("6.2 and 13.3"), never "the
+specification".
+
+### Keeping documents small
+
+- **One fact in one place.** Other files link to it by path and section
+  number; they do not copy it.
+- **Size limits.** [`scripts/check-docs.sh`](../scripts/check-docs.sh) fails
+  when a file grows past its limit. Files every session loads get the
+  tightest limits. Raising a limit is a change to a protected path.
+- **Archive per version.** When a version is accepted, its rows in
+  `log/interventions.md` move to `log/archive/<version>.md`, which no agent
+  reads.
+- **Frozen versions.** An accepted specification is not edited. A mistake in
+  it is listed in `spec/<version>-errata.md` and fixed in the next version.
+- **One file per chapter from v0.0.2.** The specification lives in
+  `spec/<version>/`, one file per section number, so a task loads only the
+  sections it needs.
+
+### Keeping CI fast
+
+- **Check before pushing.** [`scripts/check.sh`](../scripts/check.sh) runs
+  the same checks as CI. The orchestrator runs it in the worktree before
+  every push, so CI rarely fails.
+- **Only what changed.** The `go` job skips its steps when a pull request
+  changes only documents (`*.md`, `docs/`, `log/`, `inbox/`); a skipped
+  check still passes. A push to `main` always runs everything.
+- **Three tiers.** Every pull request: role paths, document sizes, vet, unit
+  and conformance tests. Every push to `main` and every night: comparison
+  with the interpreter, generated-C checks, random programs. Benchmarks run
+  nightly, or on a pull request labeled `bench`.
+- **Split, then cache.** Conformance tests run one job per chapter directory
+  (`tests/<version>/<chapter>/`) once they take more than a minute.
+  `setup-go` caches modules and builds.
+- **A time budget.** CI on a pull request should finish within five minutes;
+  every job has `timeout-minutes`, and a new push to a pull request cancels
+  the run it replaces. A job that grows past the budget is split or moved to
+  a later tier.
+
+### Other limits
+
+- **Dependencies.** The compiler and the interpreter use only the Go
+  standard library. `go.mod` and `go.sum` are code-owned, so adding a
+  dependency needs the maintainer.
+- **Pull request size.** One topic per pull request, about 400 changed lines
+  at most, not counting test files. A larger change is split, or its
+  description says why it cannot be.
+- **Deterministic tests.** A test must not depend on time, randomness,
+  order of execution or the machine. A test that fails only sometimes is
+  fixed or removed first, before any other work on its role.
+- **Cost record.** `scripts/run-agent.sh` appends one line per run (agent,
+  model, mode, seconds, exit status, tokens when the agent reports them) to
+  `~/.local/state/chidoli/runs.tsv`, outside the repository.
 
 ## Interventions
 

@@ -23,9 +23,11 @@ For every pass:
 3. Dispatch it with `scripts/run-agent.sh`, in its own worktree under the
    session's scratch directory, with a prompt file written for the task.
    Run agents in the background and wait for their notifications; do not
-   poll.
+   poll. Name in the prompt the files and specification sections to read
+   (see "Budgets" in `docs/workflow.md`).
 4. Verify every result yourself before you commit, push or apply it: the
-   diff stays inside the role's paths (`scripts/check-paths.sh`), and each
+   diff stays inside the role's paths and `scripts/check.sh <branch>` passes
+   in the worktree, and each
    review finding is checked against the specification. Open pull requests
    as drafts with the milestone, labels and board item the workflow asks
    for. After the review rounds, mark the pull request ready, wait for

@@ -8,25 +8,59 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Tiers and the five-minute budget: "Budgets" in docs/workflow.md.
 jobs:
   paths:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Check role paths
         run: scripts/check-paths.sh "${{ github.head_ref }}" "origin/${{ github.base_ref }}"
+      - name: Check document sizes
+        run: scripts/check-docs.sh
 
   go:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A pull request that changes only documents skips the steps below;
+      # the check still passes. A push to main always runs them.
+      - name: Look for changes that need Go
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=$(git diff --name-only "$BASE"...HEAD |
+            grep -Ev '\.md$|^(docs|log|inbox)/' || true)
+          if [ -z "$code" ]; then
+            echo "Only documents changed; skipping Go."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-go@v5
+        if: steps.changes.outputs.run == 'true'
         with:
           go-version-file: go.mod
       - name: Vet and test
+        if: steps.changes.outputs.run == 'true'
         run: |
           if [ -z "$(git ls-files '*.go')" ]; then
             echo "No Go code yet."
