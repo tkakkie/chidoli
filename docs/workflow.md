@@ -7,6 +7,12 @@ pass or fail, not an AI.** A human is involved in only three things:
 2. Accepting a version as complete.
 3. Accepting or rejecting a change to [decisions](decisions.md).
 
+Before anything reaches the human for one of these, it is reviewed once by
+Codex (GPT-6.3 Astra) and once by Antigravity (Gemini 4 Carbon), and the
+findings are fixed or answered. The human sees the result only after that.
+Human reviews are few (roughly one syntax review and one acceptance per
+version, plus the occasional decision), so the stronger models are used here.
+
 Every human intervention is recorded in
 [`log/interventions.md`](../log/interventions.md).
 

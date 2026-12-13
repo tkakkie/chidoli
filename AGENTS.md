@@ -24,6 +24,9 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 - Do not name other programming languages in comparisons, benchmarks or
   "inspired by" notes. Go, C, Clang and GCC may be named as implementation
   facts.
+- When writing chidoli code, follow the specification and its quick
+  reference (`spec/v0.0.1-quick-reference.md`), including the canonical
+  layout in section 16.
 - When the specification does not cover something, do not guess. Add a file
   to `inbox/questions/` and continue with other work.
 - To propose changing a decision, add a file to `inbox/change-requests/` and
