@@ -49,7 +49,7 @@ not pull that feature into an earlier version.
 | Calls | Only `f(x)`. No method syntax `x.f()`. Argument modes are written at the call site too: `f(mut p)` | One shape for calls; what a call may change is visible | v0.0.1; modes v0.0.2 |
 | Blocks | Braces are mandatory, even for one statement. Indentation has no meaning | No variation | v0.0.1 |
 | Block layout | A non-empty block or struct body never fits on one line: a newline after `{`, each statement or field on its own line, `}` on its own line. Empty `{}` is allowed. Only `} else {` and `} else if c {` | Edits and diffs touch whole lines; one shape | v0.0.1 |
-| Statement ends | Newlines only. A semicolon is an error, never optional. A line that ends with an operator or `,` continues; a line may not start with an operator; a multi-line list ends every line with `,` | One rule decides where a statement ends | v0.0.1 |
+| Statement ends | Newlines only. A semicolon is an error, never optional. A line that ends with an operator or `,` continues; a statement may not start with an operator; a multi-line list puts `,` after every element | One rule decides where a statement ends | v0.0.1 |
 | Loops | Only `for` (range, condition, infinite) | No separate `while` or `loop` | v0.0.1 |
 | Branches | `if`, `else if`, `else`; later `match`, which must be exhaustive. No ternary and no `if` expression. `select` evaluates every argument | One way to branch | `if` v0.0.1, `match` v0.0.3 |
 | Logic | `and`, `or`, `not`, short-circuiting. `&&`, `\|\|` and `!` are errors. Bitwise operators stay symbols | More readable than symbols; no `&` versus `&&` mix-ups | v0.0.1 |
@@ -117,7 +117,8 @@ written is decided after the v0.0.6 samples.
 
 Errors say how to fix the code. Agents bring habits from other languages and
 write `p.update()` or `&mut p`, so the compiler answers with, for example,
-"There is no method syntax. Write `update(mut p)`." Every compile error has a
+"There is no method syntax. Write `update(mut p)`." (from v0.0.2, when
+argument modes exist; in v0.0.1 the help says `update(p)`). Every compile error has a
 unique code and an exact location, and the specification lists the help text
 for each common habit from other languages. A one-page summary for agents
 lives in [`spec/v0.0.1-quick-reference.md`](../../spec/v0.0.1-quick-reference.md).
