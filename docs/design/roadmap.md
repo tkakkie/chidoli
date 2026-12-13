@@ -171,23 +171,33 @@ type Hash = wrapping u32
 
 How the D26 targets are measured:
 
+- The reference machine's CPU, OS, Go and Clang versions are recorded
+  with the first baseline and again whenever one changes.
 - Workloads come from a fixed generator: valid programs in canonical
   layout, functions of 20 to 50 lines mixing loops, structs, arrays and
-  integer arithmetic. Sizes are 1,000 and 10,000 lines and the largest size
-  within the limits of rule 12.6 (about 50,000 lines), plus one
-  3,000-line function to catch work that grows faster than the source.
-  Lines are non-blank, non-comment lines; byte and token counts are
-  recorded, and each run checks that the program compiles.
-- A target applies once the phase it measures exists. Target (1) is
-  measured in-process with Go benchmarks for each phase from the lexer on;
-  start-up is measured separately; (2) and (3) apply once C output exists.
-- Every pull request runs the phase benchmarks and builds the 1,000- and
-  10,000-line programs once, in under a minute, and fails above twice a
-  target (CI runners are slower than the reference machine).
-- Nightly, and on pull requests labeled `bench`: all sizes, the median of
-  five runs after a warm-up, `main` and the change alternated on the same
-  runner. A 5% slowdown triggers a re-run; a reproduced 10% slowdown that is
-  also above the measured noise fails.
-- Linear means that for ten times the input, front-end time, peak memory
-  and generated C each grow at most twelve times. A clean `go build` is
-  recorded nightly, without a target.
+  integer arithmetic, in sizes of 1,000, 5,000, 10,000 and about 50,000
+  lines (the largest within rule 12.6), plus single functions of 300 and
+  3,000 lines. Lines are non-blank, non-comment lines; bytes and tokens
+  are recorded. The late-error workload is the 10,000-line program with a
+  type error in its last function.
+- Target (1) is one in-process Go benchmark from source bytes through the
+  last phase that exists (C writing, once it does); per-phase benchmarks
+  are recorded beside it. Start-up is `chidoli build` on a file whose first
+  token is a lexical error. (1) and (2) apply from the first phase the
+  command line runs; (3) and (4) once C output exists. (4) uses a short
+  relative file name, and its fixed part is the C of `fn main() {}`.
+- `go build` (5): build once, change one line in a file of the largest
+  compiler package, build again and time it.
+- A pull request that changes Go code runs a smoke check after one
+  warm-up: the 1,000- and 10,000-line builds and the late error. Time
+  targets fail above four times the target after one retry; (4) fails
+  above its target.
+- Nightly, and on pull requests labeled `bench`: every workload through
+  (1), full builds up to 10,000 lines, medians of five runs after a
+  warm-up, alternated on one runner with `main` (nightly: the last passing
+  nightly). A slowdown counts when the medians differ by more than 5% and
+  by more than twice the larger interquartile range; one that counts is
+  re-run, and a reproduced 10% fails.
+- Linear: for workloads whose sizes differ by a factor r, the (1)
+  benchmark's time and allocated bytes and the generated C grow at most
+  1.2 r times.
