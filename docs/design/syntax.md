@@ -28,30 +28,47 @@ understood by reading only the lines near it. When an AI meets unfamiliar
 syntax, it fills the gap with the habits of familiar languages, so new symbols
 are avoided. The grammar is fixed formally in the v0.0.1 specification.
 
-| Item | Decision | Reason |
-| --- | --- | --- |
-| Declarations | Always start with a keyword (`fn`, `struct`, `let`, `var`) | Simple parsing and easy searching |
-| Variables | `let` is immutable, `var` is mutable. No `:=` | No confusion with `=`; connects to "only `var` can be passed as `mut`" |
-| Type position | `name: Type`, after the name | Same order as `p: mut Player` |
-| Type inference | Only from the right side of `let x = expr`. Parameters and return types are always written | A function's first line tells how to use it |
-| Arrays and slices | `[100]Player`, `[]Player` | Reads left to right |
-| Type arguments | `Option[T]` with square brackets | `<` is ambiguous with comparison |
-| Calls | Only `f(x)`. No method syntax `x.f()` | One shape for calls |
-| Blocks | Braces are mandatory, even for one statement | No variation |
-| Loops | Only `for` (range, condition, infinite) | No separate `while` or `loop` |
-| Branches | Only `if` and `match`. No ternary | `match` must be exhaustive |
-| Logic | `and`, `or`, `not` | More readable than symbols; no `&` versus `&&` mix-ups |
-| Struct literals | Field names are mandatory | No ordering mistakes |
-| Redeclaring a name | Forbidden | A name always means one variable |
-| Ranges | Only `0..n` (end excluded) | No inclusive/exclusive pair |
-| Naming | Functions and variables in `snake_case`, types in `PascalCase`; violations are compile errors | The compiler enforces it, not a convention |
+The maintainer confirmed this syntax on 2026-12-13 (decision D24). The
+priorities are: easy for AI to write, fix and review; easy for people to
+read; one uniform way to write each thing; few implicit behaviors; mistakes
+caught early by the compiler; simple parsing; knowledge of common languages
+carries over.
+
+The table states the decision for the whole language. The column "From" says
+when each part becomes available. Fixing the syntax of a later feature does
+not pull that feature into an earlier version.
+
+| Item | Decision | Reason | From |
+| --- | --- | --- | --- |
+| Declarations | Always start with a keyword (`fn`, `struct`, `let`, `var`). Global constants are top-level `let`. No `:=`, `let mut`, `const` or `static` | Simple parsing and easy searching | v0.0.1 |
+| Variables | `let` is immutable, `var` is mutable | No confusion with `=`; connects to "only `var` can be passed as `mut`" | v0.0.1 |
+| Type position | `name: Type`, after the name; results as `-> Type`, omitted when there is none | Same order as `p: mut Player` | v0.0.1 |
+| Type inference | Only from the initializer of `let` or `var`. Parameters and result types are always written; a declaration without an initializer writes its type | A function's first line tells how to use it | v0.0.1 |
+| Arrays and slices | `[100]Player`, `[]Player` | Reads left to right | Arrays v0.0.1, slices v0.0.2 |
+| Type arguments | `Option[T]`, `Result[T, E]` with square brackets; never angle brackets | `<` is ambiguous with comparison | v0.0.3 (built-in types), v0.0.6 (generics) |
+| Calls | Only `f(x)`. No method syntax `x.f()`. Argument modes are written at the call site too: `f(mut p)` | One shape for calls; what a call may change is visible | v0.0.1; modes v0.0.2 |
+| Blocks | Braces are mandatory, even for one statement. Indentation has no meaning | No variation | v0.0.1 |
+| Block layout | A non-empty block or struct body never fits on one line: a newline after `{`, each statement or field on its own line, `}` on its own line. Empty `{}` is allowed. Only `} else {` and `} else if c {` | Edits and diffs touch whole lines; one shape | v0.0.1 |
+| Statement ends | Newlines only. A semicolon is an error, never optional. A line that ends with an operator or `,` continues; a statement may not start with an operator; a multi-line list puts `,` after every element | One rule decides where a statement ends | v0.0.1 |
+| Loops | Only `for` (range, condition, infinite) | No separate `while` or `loop` | v0.0.1 |
+| Branches | `if`, `else if`, `else`; later `match`, which must be exhaustive. No ternary and no `if` expression. `select` evaluates every argument | One way to branch | `if` v0.0.1, `match` v0.0.3 |
+| Logic | `and`, `or`, `not`, short-circuiting. `&&`, `\|\|` and `!` are errors. Bitwise operators stay symbols | More readable than symbols; no `&` versus `&&` mix-ups | v0.0.1 |
+| Struct literals | Every field named, in declaration order; no omission, duplicates or positional fields. May be written on one line | No ordering mistakes | v0.0.1 |
+| Redeclaring a name | Forbidden: a local may not reuse a visible local, parameter, top-level or predeclared name. Sibling blocks may reuse names | A name always means one variable | v0.0.1 |
+| Ranges | Only `a..b` (end excluded). No `..=` | No inclusive/exclusive pair | v0.0.1 |
+| Naming | Functions, variables, constants, parameters and fields in `snake_case`, user types in `PascalCase`; violations are compile errors. Built-in names keep their spelling | The compiler enforces it, not a convention | v0.0.1 |
+| Comments | Only `//` to the end of the line. `/* */` is an error | One kind of comment; a comment never changes where a statement ends | v0.0.1 |
+| Conversions | Never implicit. Explicit `T(x)`, such as `f32(x)`. A literal takes its type from context, which is not a conversion | No hidden changes of value | v0.0.1 |
+| Copies | Types containing arrays are copied only with `copy(x)`; a `copy` that is not needed is an error | The cost of a large copy is visible | v0.0.1 |
+| Returning | `return x` is required to return a value; no implicit return of the last expression. A function without a result may end by reaching its end | One way to return | v0.0.1 |
+| Formatting | One official formatter with no options; 4-space indentation; idempotent and meaning-preserving. The rules are in section 16 of the v0.0.1 specification | No per-project dialects; generated code looks like written code | Rules v0.0.1, `chidoli fmt` v0.0.2 |
 
 ### Symbols
 
 - Kept: `?`, compound assignment such as `+=`, arithmetic, comparison and
   bitwise operators.
-- Not provided: `++` and `--`, the ternary operator, shortcuts like `?.` and
-  `??`, user-defined operators.
+- Not provided: `++` and `--`, `&&` `||` `!`, `;`, `/* */`, `..=`, the
+  ternary operator, shortcuts like `?.` and `??`, user-defined operators.
 
 ## Ideas taken from functional programming
 
@@ -100,7 +117,14 @@ written is decided after the v0.0.6 samples.
 
 Errors say how to fix the code. Agents bring habits from other languages and
 write `p.update()` or `&mut p`, so the compiler answers with, for example,
-"There is no method syntax. Write `update(mut p)`."
+"There is no method syntax. Write `update(mut p)`." (from v0.0.2, when
+argument modes exist; in v0.0.1 the help says `update(p)`). Every compile error has a
+unique code and an exact location, and the specification lists the help text
+for each common habit from other languages. A one-page summary for agents
+lives in [`spec/v0.0.1-quick-reference.md`](../../spec/v0.0.1-quick-reference.md).
+
+Features that add a second way to write something are considered with care,
+even when they look convenient.
 
 ## Math types
 

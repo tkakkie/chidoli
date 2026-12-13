@@ -7,7 +7,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | Version | Contents | Done when |
 | --- | --- | --- |
 | v0.0.1 | Primitive types, functions, value structs, fixed-size arrays, branches, loops, assertions, bounds checks, initialization checks, checked integer arithmetic, copy rules, built-in print / timing / `select`, C output | A particle update over a fixed-size array runs inside one function; out-of-bounds access and uninitialized reads are prevented |
-| v0.0.2 | Slices, arenas, fixed-capacity lists, string views, argument modes, exclusivity checks, depth checks | Escaping temporaries and conflicting mutable borrows are rejected |
+| v0.0.2 | The official formatter `chidoli fmt` (first), slices, arenas, fixed-capacity lists, string views, argument modes, exclusivity checks, depth checks | Escaping temporaries and conflicting mutable borrows are rejected |
 | v0.0.3 | Tagged unions, `match`, distinct types, built-in `Option` / `Result`, `?`, `defer`, checked and saturating arithmetic, minimal FFI (calling C functions that take only value types) | Statements after a failing `?` do not run; missing `match` cases and mixed-up distinct types are rejected; a sample can draw to the screen |
 | v0.0.4 | Pools, handles, `get` and `set`, free lists, command buffers | Old handles become stale after slot reuse; deleting parents and children can be written safely |
 | v0.0.5 | SoA, built-in math types, layout control | The same computation can be compared in AoS and SoA |
@@ -29,6 +29,10 @@ Reasons for the order:
 v0.0.6 is split internally and verified in the order modules, generics,
 resource types and moves, FFI. A fixed-capacity built-in hash map comes in
 v0.0.6 too.
+
+The formatter comes first in v0.0.2 so that agents write in one layout as
+early as possible; its rules are already fixed in the v0.0.1 specification,
+so v0.0.1 samples and tests use them before the tool exists.
 
 Whole-pool duplication comes in v0.0.4, value-to-bytes built-ins around
 v0.1.0, and generated read/write functions when cross-version data is needed.
@@ -99,6 +103,10 @@ examples of what they cover:
 | v0.0.1 | Copy the same struct with `copy` | Success |
 | v0.0.1 | Write method syntax `p.update()` | Compile error with a fix suggestion |
 | v0.0.1 | Use a function name that breaks the naming rule | Compile error |
+| v0.0.1 | Write `;`, `&&`, `++`, `/* */` or `while` | Compile error with a fix suggestion |
+| v0.0.1 | Write a non-empty block on one line, or `else` on a new line | Compile error |
+| v0.0.1 | Break an expression before an operator, or end a multi-line list without `,` | Compile error |
+| v0.0.1 | Write a value as the last line instead of `return` | Compile error |
 | v0.0.2 | Update an array with `mut`, then render it with `ref` | Success |
 | v0.0.2 | Pass two arrays allocated separately from one arena as `mut` together | Success |
 | v0.0.2 | Return a local arena's slice, or assign it to an outer variable | Compile error |

@@ -183,6 +183,8 @@ written. Floating-point division by zero does not stop; it produces infinity
 or NaN as the standard says.
 
 Stack overflow is also a defined stop. It can come from deep recursion or
-large fixed-size local arrays. The generated C must never crash silently. How
-to keep large arrays off the stack (for example a size limit that steers them
-into arenas) is decided in the v0.0.1 specification.
+large fixed-size local arrays. The generated C must never crash silently. The
+v0.0.1 specification makes it deterministic: each function has a frame cost
+computed from its source, calls are checked against a fixed stack budget
+before the callee's frame exists, and a guard region catches anything the
+estimate misses.
