@@ -10,8 +10,7 @@ pass or fail, not an AI.** A human is involved in only three things:
 Before anything reaches the human for one of these, it is reviewed once by
 Codex (GPT-6.3 Astra) and once by Antigravity (Gemini 4 Carbon), and the
 findings are fixed or answered. The human sees the result only after that.
-Human reviews are few (roughly one syntax review and one acceptance per
-version, plus the occasional decision), so the stronger models are used here.
+Human reviews are few, so the stronger models are used here.
 
 Every human intervention is recorded in
 [`log/interventions.md`](../log/interventions.md).
@@ -20,14 +19,13 @@ Every human intervention is recorded in
 
 | Role | Agent | Branch prefix | May change |
 | --- | --- | --- | --- |
-| Specification author and arbiter | Claude Code | `spec/` | `spec/`, `docs/design/`, answers in `inbox/` |
+| Specification author and arbiter | Claude Code | `spec/` | `spec/`, `docs/design/`, answers in `inbox/questions/` |
 | Test author, reference interpreter, hole finder, benchmarks | Antigravity | `test/` | `tests/`, `interp/`, `bench/`, new files in `inbox/` |
 | Compiler implementer | Codex | `impl/` | `compiler/`, `go.mod`, `go.sum`, new files in `inbox/` |
 | Maintainer (human) | — | `human/` | Everything |
 
 The implementer and the test author are always models from different
-companies. This principle holds even when agents are swapped, for example
-when credits run out.
+companies, even when agents are swapped.
 
 Model choices (subject to change):
 
@@ -59,8 +57,7 @@ Very expensive models and high effort levels are avoided as a rule.
 
 When a test added in step 4 fails, Claude Code first rules whether the test
 is within the specification, before the work is escalated to a stronger
-model. A test that probes unspecified behavior cannot be fixed by the
-implementer and only burns attempts.
+model.
 
 Implementation work is cut small, in the order lexer, parser, type checker,
 initialization checker, C output, each with its own tests.
@@ -72,10 +69,14 @@ no further human check:
 
 1. The maintainer has confirmed the version's syntax (as in D24), and the
    grammar and the tokens have not changed since.
-2. No pull request of the version is open, and no issue of its milestone
-   is open except issues labeled `non-blocking`. Moving an issue to a later
-   milestone needs the maintainer (`needs-human`).
-3. No file in `inbox/` names the version with `Status: open`.
+2. No pull request of the version is open, no `change-request` issue is
+   open, and no issue of its milestone is open except `non-blocking` ones.
+   Only Claude Code adds `non-blocking`, only to a `found-in-review` finding
+   that needs no decision, never to a `needs-human`, `question` or
+   `safety-hole` issue. Moving an issue to a later milestone needs the
+   maintainer (`needs-human`).
+3. Every file in `inbox/` that does not name a later version has a status
+   other than `open`.
 4. Every rule that names an error code or a run-time stop has an accepted
    and a rejected example. Rules that only say how errors are reported or
    tested are exempt.
@@ -86,10 +87,12 @@ no further human check:
    exception to the diff-only scope and the finding limit of
    [Reviews](#reviews): each reviewer covers every section, with no limit.
    Other findings become issues of the milestone labeled `non-blocking`.
+   Both reviews name the commit they read; any later change to the
+   specification needs a new freeze review.
 
 Claude Code then sets the status line to "Frozen for implementation" with
-the date, in one pull request that shows how each condition was met and
-links both freeze reviews, posted on it as comments. A blocking finding
+the date, in one pull request that changes nothing else, shows how each
+condition was met and links both freeze reviews, posted on it as comments. A blocking finding
 that needs syntax or a decision goes to the maintainer as usual; the freeze
 waits for it.
 
@@ -103,8 +106,10 @@ with the maintainer.
 - The implementer cannot change tests or the specification. CI enforces
   which paths each branch prefix may touch
   ([`scripts/check-paths.sh`](../scripts/check-paths.sh)).
-- No agent may change `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`,
-  `.github/`, `.claude/`, `scripts/` or `LICENSE`.
+- No agent may change the **protected paths**: `docs/decisions.md`,
+  `docs/workflow.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
+  `scripts/` or `LICENSE`. Only Claude Code may edit inbox files (to answer
+  questions); the others may only add them, and none may delete one.
 - Conformance tests, UB checks on generated C, comparison with the
   interpreter and benchmarks all run in CI.
 - To change a decision, write a file in `inbox/change-requests/` with the
@@ -176,17 +181,11 @@ reviews from going on forever:
 - **After round 2**, a remaining disagreement gets the `needs-human` label and
   waits for the maintainer.
 
-Before anything reaches the maintainer for one of the three human
-responsibilities, round 1 is a review by Codex (GPT-6.3 Astra) and by
-Antigravity (Gemini 4 Carbon), as described at the top.
-
 **GitHub Copilot** reviews every pull request once, when it is finished. A
 pull request is opened as a **draft**; the review rounds and their fixes
 happen while it is a draft. When it is ready, it is marked ready for review,
 and a repository ruleset then requests one Copilot review (drafts and later
-pushes are not reviewed). Copilot is an advisor with a different angle:
-English, slips inside the diff, and details such as C conversions that the
-other reviewers miss. It does not count as a review round. The author answers
+pushes are not reviewed). It does not count as a review round. The author answers
 every Copilot comment like any other finding and then resolves the thread;
 `main` requires all review threads to be resolved before a merge. A design
 question it raises goes to `needs-human` or a `found-in-review` issue, not to
@@ -205,9 +204,11 @@ a third round. Its instructions are in
 - **`needs-human` and `ready-for-human`.** `needs-human` says an item will
   need the maintainer; it is added as soon as that is known, often while
   the agents are still reviewing. `ready-for-human` says it is the
-  maintainer's turn now: the orchestrator adds it when the review rounds
-  and Copilot's review are answered, the threads resolved and every check
-  except `human-gate` passes, and removes it when it pushes again. Only
+  maintainer's turn now. The orchestrator adds it to a pull request when
+  the review rounds and Copilot's review are answered, the threads resolved
+  and every check except `human-gate` passes; to an issue, an `escalated`
+  pull request or a twice-failed run when it stops there. It removes it
+  when it pushes again. Only
   items with `ready-for-human` are in *Needs human* on the board and in the
   digest; until then a `needs-human` item stays *In review*. The maintainer
   removes both labels when done.
@@ -248,10 +249,11 @@ remaining item waits for the maintainer.
 
 1. **Read the state**: open pull requests with their CI, labels and review
    round; the project board; files in `inbox/`; open issues opened by the
-   maintainer or the agents.
+   maintainer or the agents; new maintainer replies on the digest.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
-   1. A pull request with failing CI: send it back to the role that owns it.
+   1. A pull request with failing CI (not counting `human-gate`): send it
+      back to the role that owns it.
    2. A pull request that needs its next review round.
    3. A new file in `inbox/questions/`: Claude Code answers it in `spec/`, or
       marks it `needs-human` if the answer would change a decision.
@@ -280,9 +282,7 @@ it is ready, as above), and carries on with any work that does not depend
 on it, when:
 
 - The item is one of the three human responsibilities: syntax, accepting a
-  version, or a decision change (including any change to a protected path:
-  `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
-  `scripts/`, `LICENSE`).
+  version, or a decision change (including any change to a protected path).
 - A disagreement remains after review round 2.
 - Escalation runs out: a test still fails after three attempts with
   GPT-6.2 Sol and three with GPT-6.3 Astra, and Claude Code has ruled the test
@@ -307,11 +307,12 @@ lists:
   needs, the orchestrator's recommendation and what each answer leads to.
 - What merged since the maintainer's last reply, and what will run next.
 
-The maintainer answers either on the item itself or by replying to the
-digest with the item's number and a choice. The orchestrator reads only
-replies whose author is the maintainer and that are newer than the last
-one it acted on, filtered before reading
-(`gh api repos/tkakkie/chidoli/issues/<n>/comments --jq '.[] | select(.user.login == "tkakkie")'`);
+The maintainer acts on the item itself (removing labels, approving) or
+replies to the digest with the item's number and a choice. The digest body
+ends with the id of the last reply acted on. At the start of a session the
+orchestrator reads only the maintainer's replies newer than that, filtered
+before reading
+(`gh api --paginate repos/tkakkie/chidoli/issues/<n>/comments --jq '.[] | select(.user.login == "tkakkie" and .id > <last>)'`);
 other comments are never read. A reply decides what the orchestrator does
 next; it never stands in for the actions reserved to the maintainer:
 removing `needs-human` and approving as code owner.
@@ -344,7 +345,8 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 ### Limits
 
 - One agent run at a time per role, and at most two writing runs at once.
-- An agent run times out after one hour.
+- An agent run times out after one hour; an orchestration session starts
+  no new step after ten hours.
 - Claude Code never merges a pull request labeled `needs-human`, never
   force-pushes, and never changes protected paths outside a `human/` branch
   the maintainer asked for.

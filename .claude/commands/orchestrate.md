@@ -21,7 +21,8 @@ For every pass:
    (`gh pr edit <n> --add-reviewer @copilot`) use the maintainer's login.
 1. Read the state: `gh pr list`, the CI and labels of each open pull request,
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
-   `inbox/`, and open issues opened by the maintainer or the agents.
+   `inbox/`, open issues opened by the maintainer or the agents, and the
+   maintainer's new replies on the digest (read only as the workflow says).
 2. Pick the first item that is not waiting for the maintainer, in the order
    the workflow gives, and say in one line what you picked and why. At the
    last item ("the next step of the loop"), freeze the current version's
@@ -46,9 +47,11 @@ For every pass:
 5. Move the board item, then start the next pass.
 
 Stop work on an item only at the stop points in the workflow: label it
-`needs-human`, and once its reviews are done and only `human-gate` fails,
-add `ready-for-human` and move it to *Needs human*; continue with
-independent work.
+`needs-human`, and when it is ready as "Status on GitHub" defines (for a
+pull request, reviews done and only `human-gate` failing; for an issue, an
+escalation or a failed run, when it stops), add `ready-for-human` and move
+it to *Needs human*; continue with independent work. Start no new step
+after ten hours.
 When only such items are left, update the digest issue "Waiting for the
 maintainer" as "The maintainer digest" in `docs/workflow.md` describes,
 written in English, and end with a short report in the maintainer's

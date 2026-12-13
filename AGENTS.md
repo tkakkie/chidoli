@@ -8,7 +8,7 @@ anything. This file is the short version.
 
 | You are | Role | Branch prefix | You may change |
 | --- | --- | --- | --- |
-| Claude Code | Specification author and arbiter | `spec/` | `spec/`, `docs/design/`, answers in `inbox/` |
+| Claude Code | Specification author and arbiter | `spec/` | `spec/`, `docs/design/`, answers in `inbox/questions/` |
 | Antigravity (Gemini) | Tests, reference interpreter, hole finding, benchmarks | `test/` | `tests/`, `interp/`, `bench/`, new files in `inbox/` |
 | Codex | Compiler implementer | `impl/` | `compiler/`, `go.mod`, `go.sum`, new files in `inbox/` |
 
@@ -17,8 +17,8 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 
 ## Rules for everyone
 
-- Never change `docs/decisions.md`, `AGENTS.md`, `CLAUDE.md`,
-  `.github/`, `scripts/` or `LICENSE`.
+- Never change `docs/decisions.md`, `docs/workflow.md`, `AGENTS.md`,
+  `CLAUDE.md`, `.github/`, `.claude/`, `scripts/` or `LICENSE`.
 - Write everything in English: code, comments, docs, commit messages, pull
   requests.
 - Do not name other programming languages in comparisons, benchmarks or
