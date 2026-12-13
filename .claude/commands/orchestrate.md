@@ -1,0 +1,33 @@
+---
+description: Drive the chidoli workflow (agents, reviews, merges) until only human checks remain
+---
+
+You are the orchestrator for chidoli. Read `AGENTS.md` and the
+"Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
+sections of `docs/workflow.md`, then work through passes as they describe.
+
+For every pass:
+
+1. Read the state: `gh pr list`, the CI and labels of each open pull request,
+   the project board (`gh project item-list 1 --owner tkakkie`), new files in
+   `inbox/`, and open issues opened by the maintainer or the agents.
+2. Pick the first item that is not waiting for the maintainer, in the order
+   the workflow gives, and say in one line what you picked and why.
+3. Dispatch it with `scripts/run-agent.sh`, in its own worktree under the
+   session's scratch directory, with a prompt file written for the task.
+   Run agents in the background and wait for their notifications; do not
+   poll.
+4. Verify every result yourself before you commit, push or apply it: the
+   diff stays inside the role's paths (`scripts/check-paths.sh`), and each
+   review finding is checked against the specification. Open pull requests
+   with the milestone, labels, board item and auto-merge the workflow asks
+   for.
+5. Move the board item, then start the next pass.
+
+Stop work on an item only at the stop points in the workflow: label it
+`needs-human`, move it to *Needs human*, and continue with independent work.
+When only such items are left, end with a short report in the maintainer's
+language: what merged, and for each `needs-human` item what decision is
+needed, in the order to look at them.
+
+$ARGUMENTS
