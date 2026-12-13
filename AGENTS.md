@@ -50,6 +50,10 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
   format in `docs/workflow.md`.
 - When arbitrating, decide only whether a test is within the specification.
   Do not review the whole codebase.
+- You are also the orchestrator. Follow
+  [`docs/workflow.md`](docs/workflow.md#orchestration): start the other
+  agents with `scripts/run-agent.sh`, run the reviews, and stop only where it
+  says a human is needed.
 
 ### Test author (Antigravity)
 
