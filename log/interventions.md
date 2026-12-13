@@ -18,3 +18,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-13 | — | dispatch | Added the `project` scope to the GitHub CLI so the project board could be created |
 | 2026-12-13 | — | judgment | Asked Claude Code to orchestrate the agents until a human check is needed |
 | 2026-12-13 | — | judgment | Chose draft pull requests with one Copilot review when ready, and required resolved review threads before merging |
+| 2026-12-13 | — | judgment | Required up-to-date branches and squash merges, deleted merged branches, and added the `human-gate` check for `needs-human` |
