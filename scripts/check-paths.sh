@@ -19,7 +19,9 @@ if [ -z "$changed" ]; then
 fi
 
 # Paths no agent may change.
+# scripts/run-agent.sh is a process file the spec/ role may change.
 protected='^(docs/decisions\.md|AGENTS\.md|CLAUDE\.md|LICENSE|\.github/|scripts/)'
+process='^(docs/workflow\.md|\.claude/commands/[^/]+\.md|scripts/run-agent\.sh)$'
 
 case "$branch" in
   human/*)
@@ -27,7 +29,7 @@ case "$branch" in
     exit 0
     ;;
   spec/*)
-    allowed='^(spec/|docs/design/|inbox/)'
+    allowed='^(spec/|docs/design/|inbox/|docs/workflow\.md$|\.claude/commands/[^/]+\.md$|scripts/run-agent\.sh$)'
     ;;
   test/*)
     allowed='^(tests/|interp/|bench/|inbox/)'
@@ -43,7 +45,7 @@ esac
 
 status=0
 while IFS= read -r path; do
-  if [[ "$path" =~ $protected ]] || ! [[ "$path" =~ $allowed ]]; then
+  if { [[ "$path" =~ $protected ]] && ! [[ "$path" =~ $process ]]; } || ! [[ "$path" =~ $allowed ]]; then
     echo "Not allowed for '$branch': $path"
     status=1
   fi

@@ -6,5 +6,7 @@
 /docs/decisions.md  @tkakkie
 /.github/           @tkakkie
 /scripts/           @tkakkie
+# A process file Claude Code may change (docs/workflow.md, "Process files").
+/scripts/run-agent.sh
 /go.mod             @tkakkie
 /go.sum             @tkakkie
