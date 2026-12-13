@@ -24,4 +24,5 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-13 | v0.0.1 | judgment | Confirmed the four open points of the v0.0.1 specification (final `,` in multi-line lists, `Option`/`Result` reserved, `chidoli fmt` first in v0.0.2, `a[1.0]` is E4001) and asked for tests that check error locations (D25) |
 | 2026-12-13 | — | judgment | Adopted budgets for documents and CI: what each agent reads, size limits, archives per version, a local check script, skipping Go steps on document-only changes, a five-minute CI budget, standard-library-only dependencies, pull request size, deterministic tests and a cost record |
 | 2026-12-14 | — | judgment | Approved the budgets for documents and CI with two fixes: skip Go checks only for files known to be pure documents, and separate the five-minute target from the ten-minute timeout |
-| 2026-12-14 | — | judgment | Asked for fewer human checks: specifications freeze on fixed conditions, one digest issue, and a daily scheduled orchestration |
+| 2026-12-14 | — | judgment | Asked for compile and build time targets (D26) |
+| 2026-12-14 | — | judgment | Asked for fewer human checks: specifications freeze on fixed conditions, one digest issue, and a daily scheduled orchestration; approved it with two fixes (a lock that survives long waits and lost ownership, and freeze checks limited to well-formed inbox files) |
