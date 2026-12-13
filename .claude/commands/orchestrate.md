@@ -8,6 +8,13 @@ sections of `docs/workflow.md`, then work through passes as they describe.
 
 For every pass:
 
+0. Act as the App (see "GitHub identity" in `docs/workflow.md`). Never
+   export the token or print it; mint a fresh one for each command that
+   writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) gh ...`, and push with
+   `git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
+   from the repository root. Reads, `gh project` commands, the board's
+   GraphQL mutations and Copilot review requests
+   (`gh pr edit <n> --add-reviewer @copilot`) use the maintainer's login.
 1. Read the state: `gh pr list`, the CI and labels of each open pull request,
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, and open issues opened by the maintainer or the agents.
