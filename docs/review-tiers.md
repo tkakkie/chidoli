@@ -29,7 +29,8 @@ tier that fits and writes it in the description (`Tier: M`).
 The models are those of Codex and Antigravity. On `impl/` and `test/` the
 reviewer is Claude Code in every tier, as in [Who reviews](#who-reviews);
 Codex reviews tier-H `test/` with `gpt-6.3-astra`. The tier-H subagent is a
-reviewer of its own: a move up to H adds it, and it reviews round 2 too.
+reviewer of its own: a move up to H adds it, and round 2 includes it as
+any round-1 reviewer.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
