@@ -48,9 +48,11 @@ For every pass:
    inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/comments`),
    answer every one, resolve the threads (GraphQL `reviewThreads` and
    `resolveReviewThread`), check none is left unresolved, and only then
-   enable auto-merge; then wait with `scripts/wait-merge.sh <token> <n>`,
-   which updates a branch behind `main` (statuses in its header).
-5. Move the board item, then start the next pass.
+   enable auto-merge. Wait on it, or on any open pull request found with
+   auto-merge on, with `scripts/wait-merge.sh <token> <n>` (statuses in
+   its header).
+5. Move the board item (*Done* only once merged or closed), then start
+   the next pass.
 
 Stop work on an item only at the stop points in the workflow: label it
 `needs-human`, and when it is ready as "Status on GitHub" defines (for a

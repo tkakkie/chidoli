@@ -5,7 +5,8 @@
 # Usage: scripts/wait-merge.sh <lock-token> <pr-number> [<minutes>]
 #   Default 60 minutes. Reads use the maintainer's login; the branch update
 #   is a write, so it runs as the App through scripts/orchestrate-lock.sh run,
-#   and each pause between reads through hold.
+#   and each pause between reads through hold. The lock is checked before
+#   every read and every update.
 # Exit statuses:
 #   0    merged (prints the merge commit)
 #   3    closed without merging
@@ -14,7 +15,8 @@
 #   6    a check failed (prints its names; human-gate fails while
 #        needs-human is on)
 #   7    still not merged after <minutes>
-#   1    a read or the branch update failed
+#   8    the pull request's base is not main; nothing was updated
+#   1    a read, the App token, the branch update or a pause failed
 #   2    usage error
 #   122, 123, 125  from the lock; act on them as orchestrate-lock.sh says
 set -uo pipefail
@@ -22,22 +24,41 @@ set -uo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
 L="$dir/orchestrate-lock.sh"
 pause="${CHIDOLI_WAIT_SEC:-60}"   # overridden only by tests
-[ $# -ge 2 ] && [[ "$2" =~ ^[0-9]+$ ]] && [[ "${3:-60}" =~ ^[0-9]+$ ]] || {
+[ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$1" ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] &&
+  [[ "${3-60}" =~ ^[0-9]{1,6}$ ]] || {
   echo "Usage: scripts/wait-merge.sh <lock-token> <pr-number> [<minutes>]" >&2
   exit 2
 }
 token="$1" pr="$2"
-end=$(( $(date +%s) + ${3:-60} * 60 ))
+end=$(( $(date +%s) + 10#${3-60} * 60 ))
 
-lock_status() { case "$1" in 122|123|125) exit "$1" ;; esac; }
+# lock <status> <what>: passes the lock's statuses through; any other
+# failure is status 1.
+lock() {
+  case "$1" in
+    0) ;;
+    122|123|125) exit "$1" ;;
+    *) echo "#$pr: $2 failed (status $1)." >&2; exit 1 ;;
+  esac
+}
+
+# A check run fails by its conclusion, a commit status by its state.
+q='[(.state // "-"), (.mergeStateStatus // "-"),
+    (if .autoMergeRequest then "on" else "off" end),
+    (.baseRefName // "-"), (.mergeCommit.oid // "-"),
+    ([.statusCheckRollup[]? | select(
+       if .__typename == "StatusContext"
+       then (.state // "") | test("^(FAILURE|ERROR)$")
+       else (.conclusion // "") | test("^(FAILURE|CANCELLED|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE|STALE)$")
+       end) | (.name // .context // "?")] | join(",") | if . == "" then "-" else . end)
+   ] | join("\t")'
 
 while :; do
-  line=$(env -u GH_TOKEN gh pr view "$pr" --json state,mergeStateStatus,autoMergeRequest,mergeCommit,statusCheckRollup --jq '
-    [.state, .mergeStateStatus, (if .autoMergeRequest then "on" else "off" end),
-     (.mergeCommit.oid // "-"),
-     ([.statusCheckRollup[]? | select((.conclusion // "") | test("^(FAILURE|CANCELLED|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE)$")) | (.name // .context)] | join(",") | if . == "" then "-" else . end)
-    ] | join(" ")') || { echo "Could not read pull request #$pr." >&2; exit 1; }
-  read -r state merge auto commit failed <<< "$line"
+  st=0; "$L" check "$token" >/dev/null || st=$?; lock "$st" "the lock check"
+  line=$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$pr" \
+    --json state,mergeStateStatus,autoMergeRequest,baseRefName,mergeCommit,statusCheckRollup \
+    --jq "$q") && [ -n "$line" ] || { echo "Could not read pull request #$pr." >&2; exit 1; }
+  IFS=$'\t' read -r state merge auto base commit failed <<< "$line"
   case "$state" in
     MERGED) echo "#$pr merged as $commit."; exit 0 ;;
     CLOSED) echo "#$pr was closed without merging." >&2; exit 3 ;;
@@ -46,14 +67,17 @@ while :; do
   [ "$merge" = DIRTY ] && { echo "#$pr conflicts with main." >&2; exit 5; }
   [ "$failed" != - ] && { echo "#$pr: failed checks: $failed" >&2; exit 6; }
   if [ "$merge" = BEHIND ]; then
+    [ "$base" = main ] || { echo "#$pr is based on $base, not main." >&2; exit 8; }
+    st=0; "$L" check "$token" >/dev/null || st=$?; lock "$st" "the lock check"
+    app=$("$dir/app-token.sh") && [[ "$app" =~ ^[^[:space:]]+$ ]] ||
+      { echo "No App token." >&2; exit 1; }
     st=0
-    app=$("$dir/app-token.sh") && [ -n "$app" ] || { echo "No App token." >&2; exit 1; }
-    GH_TOKEN="$app" "$L" run "$token" -- gh pr update-branch "$pr" >/dev/null || st=$?
-    lock_status "$st"
-    [ "$st" -eq 0 ] || { echo "Could not update #$pr with main." >&2; exit 1; }
+    env -u GITHUB_TOKEN GH_TOKEN="$app" "$L" run "$token" -- gh pr update-branch "$pr" >/dev/null || st=$?
+    unset app
+    lock "$st" "the update with main"
     echo "#$pr was behind main; updated it."
   fi
   [ "$(date +%s)" -lt "$end" ] || { echo "#$pr is still not merged ($merge)." >&2; exit 7; }
   st=0; "$L" hold "$token" $((pause + 60)) -- sleep "$pause" || st=$?
-  lock_status "$st"
+  lock "$st" "the pause"
 done
