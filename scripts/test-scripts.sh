@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/orchestrate-lock.sh, scripts/supervise.pl,
-# scripts/run-agent.sh (with a dummy agent) and scripts/check-inbox.sh in a
+# scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh (with a
+# stub gh) and scripts/check-inbox.sh in a
 # throw-away repository. Run by scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
 set -euo pipefail
@@ -11,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" scripts/
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
 lock="$tmp/.git/chidoli-orchestrate.lock"
@@ -177,12 +178,21 @@ expect 125 "the old session's hold starts nothing" $L hold "$t1" 100 -- touch "$
 expect 125 "the old session cannot release" $L release "$t1"
 expect 0 "the new owner still holds it" $L check "$t2"
 
+# run --budget and --by: checked under the guard before the action.
+expect 124 "run --by a time that has come runs nothing" $L run "$t2" --by 1 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "no action once its time has come" || ok "no action once its time has come"
+expect 0 "run --budget --by a time to come runs" $L run "$t2" --budget --by $(( $(date +%s) + 3600 )) -- true
+expect 2 "run --by needs a time" $L run "$t2" --by x -- true
+expect 2 "run needs a command after its options" $L run "$t2" --budget --
+expect 2 "run takes no other option" $L run "$t2" --late -- true
 # Ten-hour budget.
 echo $(( $(date +%s) - 36001 )) > "$lock/epoch"
 expect 123 "past ten hours, check says finish" $L check "$t2"
 expect 123 "past ten hours, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "no new wait past ten hours" || ok "no new wait past ten hours"
 expect 0 "past ten hours, run still writes the digest" $L run "$t2" -- true
+expect 123 "past ten hours, run --budget runs nothing" $L run "$t2" --budget -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "no budgeted action past ten hours" || ok "no budgeted action past ten hours"
 expect 0 "past ten hours, the owner can release" $L release "$t2"
 [ -e "$lock" ] && bad "release removes the lock" || ok "release removes the lock"
 
@@ -431,6 +441,158 @@ gone_now "$tmp/child" "and its child"
 # --- Inbox ---
 q=inbox/questions; c=inbox/change-requests
 file() { printf '# t\n\n- From: x\n%s\n\n## Answer\n' "$2" > "$1"; git add -A; }
+# scripts/wait-merge.sh, with a stub gh that plays back one pull request
+# per read, as JSON, and applies the script's own --jq filter to it.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "pr view") echo "view ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none}" >> "$GH_READS"
+    n=$(cat "$GH_STATES.n" 2>/dev/null || echo 1)
+    echo $((n + 1)) > "$GH_STATES.n"
+    json=$(sed -n "${n}p" "$GH_STATES"); [ -n "$json" ] || exit 1
+    while [ $# -gt 0 ]; do [ "$1" = --jq ] && { q="$2"; shift; }; shift; done
+    printf '%s' "$json" | jq -r "$q" ;;
+  "pr update-branch") [ -z "${GH_FAIL_UPDATE:-}" ] || exit 1
+    echo "update $3 ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none}" >> "$GH_LOG" ;;
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\n[ -z "$APP_CLOCK" ] || echo "$APP_CLOCK" > "$FAKE_NOW"\nprintf "%%s\\n" "${APP_OUT:-app-token}"\n' > scripts/app-token.sh
+# A clock for the tests that must not depend on timing: with $FAKE_NOW set,
+# date +%s prints the time in that file, for wait-merge and the lock alike.
+printf '#!/bin/sh\nif [ -n "${FAKE_NOW:-}" ] && [ "$*" = +%%s ]; then cat "$FAKE_NOW"; else exec %s "$@"; fi\n' "$(command -v date)" > "$tmp/bin/date"
+chmod +x "$tmp/bin/gh" "$tmp/bin/date" scripts/app-token.sh
+W=scripts/wait-merge.sh
+export GH_STATES="$tmp/states" GH_LOG="$tmp/gh.log" GH_READS="$tmp/reads" CHIDOLI_WAIT_SEC=0 APP_FAIL= APP_OUT= APP_CLOCK=
+# pr <state> <merge state> <on|off> [<checks JSON>] [<base>] [<draft>]
+#   [<labels JSON>]: one read.
+pr() {
+  printf '{"state":"%s","mergeStateStatus":"%s","autoMergeRequest":%s,"baseRefName":"%s","mergeCommit":%s,"statusCheckRollup":[%s],"isDraft":%s,"labels":[%s]}\n' \
+    "$1" "$2" "$( [ "$3" = on ] && echo '{"mergeMethod":"SQUASH"}' || echo null)" "${5:-main}" \
+    "$( [ "$1" = MERGED ] && echo '{"oid":"abc"}' || echo null)" "${4:-}" "${6:-false}" "${7:-}"
+}
+plays() { : > "$GH_STATES"; local l; for l in "$@"; do eval "pr $l" >> "$GH_STATES"; done; rm -f "$GH_STATES.n" "$GH_LOG" "$GH_READS"; }
+run_w() { env PATH="$tmp/bin:$PATH" GITHUB_TOKEN=inherited GH_TOKEN=inherited $W "$@"; }
+none() { [ -e "$GH_LOG" ] && bad "$1" || ok "$1"; }
+wpass='{"__typename":"CheckRun","name":"go","conclusion":"SUCCESS"}'
+tw=$($L acquire)
+plays "OPEN BEHIND on" "OPEN BLOCKED on '$wpass'" "MERGED CLEAN on"
+st=0; wo=$(run_w "$tw" 7 2>/dev/null) || st=$?
+[ $st -eq 0 ] && [ "${wo##*$'\n'}" = "#7 merged as abc." ] && ok "wait-merge updates a branch behind main, then sees it merged" || bad "wait-merge updates a branch behind main, then sees it merged (exit $st)"
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "update 7 app-token none" ] && ok "the update runs once, as the App" || bad "the update runs once, as the App"
+[ "$(sort -u "$GH_READS")" = "view none none" ] && [ "$(wc -l < "$GH_READS")" -eq 3 ] && ok "every read uses the maintainer's login" || bad "every read uses the maintainer's login"
+plays "OPEN BLOCKED on" "MERGED CLEAN on"
+expect 0 "wait-merge waits while checks run, with minutes 08" run_w "$tw" 7 08
+none "no update when not behind"
+plays "CLOSED CLEAN on"
+expect 3 "wait-merge: closed without merging" run_w "$tw" 7
+plays "OPEN CLEAN off"
+expect 4 "wait-merge: auto-merge off" run_w "$tw" 7
+plays "OPEN BEHIND on '' main true"
+expect 4 "wait-merge: a draft" run_w "$tw" 7
+none "no update of a draft"
+plays "OPEN BEHIND on '' main false '{\"name\":\"needs-human\"}'"
+expect 9 "wait-merge: labeled needs-human" run_w "$tw" 7
+none "no update of a needs-human pull request"
+plays "OPEN DIRTY on"
+expect 5 "wait-merge: a conflict stops it" run_w "$tw" 7
+for wc in '{"__typename":"CheckRun","name":"human-gate","conclusion":"FAILURE"}' \
+  '{"__typename":"CheckRun","name":"go","conclusion":"STALE"}' \
+  '{"__typename":"StatusContext","context":"ext","state":"ERROR"}' \
+  '{"__typename":"StatusContext","context":"ext","state":"FAILURE"}'; do
+  plays "OPEN BEHIND on '$wpass,$wc'"
+  st=0; we=$(run_w "$tw" 7 2>&1 >/dev/null) || st=$?
+  wn=$(printf '%s' "$wc" | jq -r '.name // .context')
+  [ $st -eq 6 ] && [ "$we" = "#7: failed checks: $wn" ] && ok "wait-merge: a failed check stops it ($wc)" || bad "wait-merge: a failed check stops it ($wc; exit $st)"
+  none "no update past a failed check"
+done
+plays "OPEN BLOCKED on"
+expect 7 "wait-merge: the time limit" run_w "$tw" 7 0
+plays
+expect 1 "wait-merge: a failed read" run_w "$tw" 7
+plays "OPEN BEHIND on"
+expect 125 "wait-merge: no update without the lock" run_w nope 7
+none "nothing written without the lock"
+[ -e "$GH_READS" ] && bad "nothing read without the lock" || ok "nothing read without the lock"
+plays "OPEN BEHIND on '' release" "OPEN BLOCKED on '' release" "OPEN DIRTY on '' release"
+for wa in 1 2 3; do expect 8 "wait-merge: a base other than main stops it at once ($wa)" run_w "$tw" 7; done
+none "no update of a branch not based on main"
+# A stub lock: each call takes the next status from $LOCK_PLAN (0 when it
+# runs out), logs "<command> <status>", and runs the command after -- on 0.
+cat > "$tmp/bin/lock" <<'STUB'
+#!/usr/bin/env bash
+n=$(cat "$LOCK_PLAN.n" 2>/dev/null || echo 1); echo $((n + 1)) > "$LOCK_PLAN.n"
+st=$(sed -n "${n}p" "$LOCK_PLAN"); st=${st:-0}; echo "$1 $st" >> "$LOCK_LOG"
+[ "$st" -eq 0 ] || exit "$st"
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+[ $# -eq 0 ] || { shift; exec "$@"; }
+STUB
+chmod +x "$tmp/bin/lock"
+export LOCK_PLAN="$tmp/lockplan" LOCK_LOG="$tmp/locklog"
+# locks <statuses...>: what the stub lock gives, one per call.
+locks() { printf '%s\n' "$@" > "$LOCK_PLAN"; rm -f "$LOCK_PLAN.n" "$LOCK_LOG"; }
+run_l() { env CHIDOLI_LOCK="$tmp/bin/lock" PATH="$tmp/bin:$PATH" $W x 7; }
+plays "MERGED CLEAN on"; locks 122 0
+expect 0 "wait-merge: a busy lock is tried again" run_l
+plays "MERGED CLEAN on"; locks 122 122 122
+expect 122 "wait-merge: a lock busy three times stops it" run_l
+[ "$(wc -l < "$LOCK_LOG")" -eq 3 ] && [ ! -e "$GH_READS" ] && ok "three tries, and nothing read" || bad "three tries, and nothing read"
+plays "MERGED CLEAN on"; locks 123
+expect 123 "wait-merge: past the budget before a read" run_l
+[ -e "$GH_READS" ] && bad "nothing read past the budget" || ok "nothing read past the budget"
+plays "OPEN BEHIND on"; locks 0 123
+expect 123 "wait-merge: past the budget before an update" run_l
+none "no update past the budget"
+plays "OPEN BEHIND on" "MERGED CLEAN on"; locks 0 0 122
+expect 0 "wait-merge: a busy lock on the update is tried again" run_l
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "update 7 app-token none" ] && ok "and the update runs once" || bad "and the update runs once"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/sleep"; chmod +x "$tmp/bin/sleep"
+plays "MERGED CLEAN on"; locks 122
+expect 1 "wait-merge: a failed pause before a retry" run_l
+plays "OPEN BLOCKED on" "MERGED CLEAN on"; locks
+expect 1 "wait-merge: a failed pause" run_l
+grep -q "^hold 0" "$LOCK_LOG" && ok "the pause ran through hold" || bad "the pause ran through hold"
+rm -f "$tmp/bin/sleep" "$tmp/bin/lock"
+unset LOCK_PLAN LOCK_LOG
+plays "OPEN BEHIND on"
+expect 1 "wait-merge: no App token" env APP_FAIL=1 PATH="$tmp/bin:$PATH" $W "$tw" 7
+none "nothing written without an App token"
+plays "OPEN BEHIND on"
+expect 1 "wait-merge: a blank App token" env APP_OUT=' ' PATH="$tmp/bin:$PATH" $W "$tw" 7
+none "nothing written with a blank App token"
+plays "OPEN BEHIND on" "MERGED CLEAN on"
+expect 1 "wait-merge: a failed update" env GH_FAIL_UPDATE=1 PATH="$tmp/bin:$PATH" $W "$tw" 7
+# No update starts once the time or the budget has run out, checked by the
+# real lock under the guard just before the write; the clock is fake.
+plays "OPEN BEHIND on" "MERGED CLEAN on"
+expect 7 "wait-merge: behind, with 0 minutes" run_w "$tw" 7 0
+none "no update with 0 minutes"
+wclock() { echo 1000000 > "$tmp/now"; env FAKE_NOW="$tmp/now" PATH="$tmp/bin:$PATH" "$@"; }
+plays "OPEN BEHIND on" "MERGED CLEAN on"
+expect 7 "wait-merge: the time runs out while the App token is made" wclock env APP_CLOCK=1000060 $W "$tw" 7 1
+none "no update once the time ran out during the App token"
+# A lock busy on the first try of the update, while the time runs out.
+printf '#!/usr/bin/env bash\nif [ "$1" = run ] && [ -e "$BUSY_ONCE" ]; then cat "$BUSY_ONCE" > "$FAKE_NOW"; rm -f "$BUSY_ONCE"; exit 122; fi\nexec "$REAL_LOCK" "$@"\n' > "$tmp/bin/busylock"
+chmod +x "$tmp/bin/busylock"
+plays "OPEN BEHIND on" "MERGED CLEAN on"; echo 1000060 > "$tmp/busy"
+expect 7 "wait-merge: the time runs out while the busy lock is tried again" \
+  wclock env CHIDOLI_LOCK="$tmp/bin/busylock" REAL_LOCK="$tmp/$L" BUSY_ONCE="$tmp/busy" $W "$tw" 7 1
+[ -e "$tmp/busy" ] && bad "the busy lock was met" || ok "the busy lock was met"
+none "no update once the time ran out during a retry"
+wepoch=$(cat "$lock/epoch"); echo $(( 1000000 - 35990 )) > "$lock/epoch"
+plays "OPEN BEHIND on" "MERGED CLEAN on"
+expect 123 "wait-merge: the budget runs out just before the update" wclock env APP_CLOCK=1000010 $W "$tw" 7
+none "no update once the budget ran out"
+echo "$wepoch" > "$lock/epoch"
+expect 2 "wait-merge: a pause that is not a number" env CHIDOLI_WAIT_SEC=x $W "$tw" 7
+for wa in "seven" "0" "7 1 x" "7 -1"; do
+  expect 2 "wait-merge: usage ($wa)" $W "$tw" $wa
+done
+expect 2 "wait-merge: usage (empty token)" $W "" 7
+$L release "$tw" >/dev/null 2>&1 || bad "wait-merge tests release the lock"
+unset GH_STATES GH_LOG GH_READS CHIDOLI_WAIT_SEC APP_FAIL APP_OUT APP_CLOCK wepoch wpass wc we wo wn wa
+
 I=scripts/check-inbox.sh
 expect 0 "only .gitkeep and README: well formed" $I
 expect 0 "only .gitkeep and README: freeze allowed" $I --freeze v0.0.1
