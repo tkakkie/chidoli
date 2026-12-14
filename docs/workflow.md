@@ -140,7 +140,7 @@ no new freeze review. A revision that changes behavior or diagnostics keeps
 its issue open until the conformance tests, the compiler and, where it
 reaches run time (accepted or rejected, output, stops), the interpreter
 match it, or opens `test/` or `impl/` issues of the
-milestone for that work; a settled `help:` line gets a unit test in `compiler/`.
+milestone for that work; a settled `help:` line gets a test of the compiler's own.
 Acceptance stays with the maintainer, who is not asked while a pull request
 or issue of the milestone is open, `non-blocking` included, or while
 `scripts/check-inbox.sh --freeze <version>` fails.
