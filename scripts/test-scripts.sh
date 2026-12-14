@@ -178,12 +178,21 @@ expect 125 "the old session's hold starts nothing" $L hold "$t1" 100 -- touch "$
 expect 125 "the old session cannot release" $L release "$t1"
 expect 0 "the new owner still holds it" $L check "$t2"
 
+# run --budget and --by: checked under the guard before the action.
+expect 124 "run --by a time that has come runs nothing" $L run "$t2" --by 1 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "no action once its time has come" || ok "no action once its time has come"
+expect 0 "run --budget --by a time to come runs" $L run "$t2" --budget --by $(( $(date +%s) + 3600 )) -- true
+expect 2 "run --by needs a time" $L run "$t2" --by x -- true
+expect 2 "run needs a command after its options" $L run "$t2" --budget --
+expect 2 "run takes no other option" $L run "$t2" --late -- true
 # Ten-hour budget.
 echo $(( $(date +%s) - 36001 )) > "$lock/epoch"
 expect 123 "past ten hours, check says finish" $L check "$t2"
 expect 123 "past ten hours, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "no new wait past ten hours" || ok "no new wait past ten hours"
 expect 0 "past ten hours, run still writes the digest" $L run "$t2" -- true
+expect 123 "past ten hours, run --budget runs nothing" $L run "$t2" --budget -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "no budgeted action past ten hours" || ok "no budgeted action past ten hours"
 expect 0 "past ten hours, the owner can release" $L release "$t2"
 [ -e "$lock" ] && bad "release removes the lock" || ok "release removes the lock"
 
@@ -449,10 +458,13 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 STUB
-printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\nprintf "%%s\\n" "${APP_OUT:-app-token}"\n' > scripts/app-token.sh
-chmod +x "$tmp/bin/gh" scripts/app-token.sh
+printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\n[ -z "$APP_CLOCK" ] || echo "$APP_CLOCK" > "$FAKE_NOW"\nprintf "%%s\\n" "${APP_OUT:-app-token}"\n' > scripts/app-token.sh
+# A clock for the tests that must not depend on timing: with $FAKE_NOW set,
+# date +%s prints the time in that file, for wait-merge and the lock alike.
+printf '#!/bin/sh\nif [ -n "${FAKE_NOW:-}" ] && [ "$*" = +%%s ]; then cat "$FAKE_NOW"; else exec %s "$@"; fi\n' "$(command -v date)" > "$tmp/bin/date"
+chmod +x "$tmp/bin/gh" "$tmp/bin/date" scripts/app-token.sh
 W=scripts/wait-merge.sh
-export GH_STATES="$tmp/states" GH_LOG="$tmp/gh.log" GH_READS="$tmp/reads" CHIDOLI_WAIT_SEC=0 APP_FAIL= APP_OUT=
+export GH_STATES="$tmp/states" GH_LOG="$tmp/gh.log" GH_READS="$tmp/reads" CHIDOLI_WAIT_SEC=0 APP_FAIL= APP_OUT= APP_CLOCK=
 # pr <state> <merge state> <on|off> [<checks JSON>] [<base>] [<draft>]
 #   [<labels JSON>]: one read.
 pr() {
@@ -551,13 +563,35 @@ expect 1 "wait-merge: a blank App token" env APP_OUT=' ' PATH="$tmp/bin:$PATH" $
 none "nothing written with a blank App token"
 plays "OPEN BEHIND on" "MERGED CLEAN on"
 expect 1 "wait-merge: a failed update" env GH_FAIL_UPDATE=1 PATH="$tmp/bin:$PATH" $W "$tw" 7
+# No update starts once the time or the budget has run out, checked by the
+# real lock under the guard just before the write; the clock is fake.
+plays "OPEN BEHIND on" "MERGED CLEAN on"
+expect 7 "wait-merge: behind, with 0 minutes" run_w "$tw" 7 0
+none "no update with 0 minutes"
+wclock() { echo 1000000 > "$tmp/now"; env FAKE_NOW="$tmp/now" PATH="$tmp/bin:$PATH" "$@"; }
+plays "OPEN BEHIND on" "MERGED CLEAN on"
+expect 7 "wait-merge: the time runs out while the App token is made" wclock env APP_CLOCK=1000060 $W "$tw" 7 1
+none "no update once the time ran out during the App token"
+# A lock busy on the first try of the update, while the time runs out.
+printf '#!/usr/bin/env bash\nif [ "$1" = run ] && [ -e "$BUSY_ONCE" ]; then cat "$BUSY_ONCE" > "$FAKE_NOW"; rm -f "$BUSY_ONCE"; exit 122; fi\nexec "$REAL_LOCK" "$@"\n' > "$tmp/bin/busylock"
+chmod +x "$tmp/bin/busylock"
+plays "OPEN BEHIND on" "MERGED CLEAN on"; echo 1000060 > "$tmp/busy"
+expect 7 "wait-merge: the time runs out while the busy lock is tried again" \
+  wclock env CHIDOLI_LOCK="$tmp/bin/busylock" REAL_LOCK="$tmp/$L" BUSY_ONCE="$tmp/busy" $W "$tw" 7 1
+[ -e "$tmp/busy" ] && bad "the busy lock was met" || ok "the busy lock was met"
+none "no update once the time ran out during a retry"
+wepoch=$(cat "$lock/epoch"); echo $(( 1000000 - 35990 )) > "$lock/epoch"
+plays "OPEN BEHIND on" "MERGED CLEAN on"
+expect 123 "wait-merge: the budget runs out just before the update" wclock env APP_CLOCK=1000010 $W "$tw" 7
+none "no update once the budget ran out"
+echo "$wepoch" > "$lock/epoch"
 expect 2 "wait-merge: a pause that is not a number" env CHIDOLI_WAIT_SEC=x $W "$tw" 7
 for wa in "seven" "0" "7 1 x" "7 -1"; do
   expect 2 "wait-merge: usage ($wa)" $W "$tw" $wa
 done
 expect 2 "wait-merge: usage (empty token)" $W "" 7
 $L release "$tw" >/dev/null 2>&1 || bad "wait-merge tests release the lock"
-unset GH_STATES GH_LOG GH_READS CHIDOLI_WAIT_SEC APP_FAIL APP_OUT wpass wc we wo wn wa
+unset GH_STATES GH_LOG GH_READS CHIDOLI_WAIT_SEC APP_FAIL APP_OUT APP_CLOCK wepoch wpass wc we wo wn wa
 
 I=scripts/check-inbox.sh
 expect 0 "only .gitkeep and README: well formed" $I

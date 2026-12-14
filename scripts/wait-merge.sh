@@ -6,7 +6,9 @@
 #   Default 60 minutes. Reads use the maintainer's login; the branch update
 #   is a write, so it runs as the App through scripts/orchestrate-lock.sh run,
 #   and each pause between reads through hold. The lock is checked before
-#   every read and every update.
+#   every read and every update; the update runs with run --budget --by, so
+#   under the guard, just before it writes, the lock checks again that the
+#   ten-hour budget and the <minutes> have not run out.
 # Exit statuses:
 #   0    merged (prints the merge commit)
 #   3    closed without merging
@@ -14,7 +16,7 @@
 #   5    merge conflict with main
 #   6    a check failed (prints its names; human-gate fails while
 #        needs-human is on)
-#   7    still not merged after <minutes>
+#   7    still not merged after <minutes> (no update starts after them)
 #   8    the pull request's base is not main
 #   9    labeled needs-human; nothing was updated
 #   1    a read, the App token, the branch update or a pause failed
@@ -36,7 +38,8 @@ end=$(( $(date +%s) + 10#${3-60} * 60 ))
 
 # locked <what> <command...>: runs a lock step, trying again up to twice a
 # second later while the lock is busy (122: nothing was done). Passes the
-# lock's statuses through; any other failure is status 1.
+# lock's statuses through, and 124 from the update (its time had come) as
+# 7; any other failure is status 1.
 locked() {
   local what="$1" st n=0; shift
   while :; do
@@ -48,6 +51,8 @@ locked() {
     case "$st" in
       0) return 0 ;;
       122|123|125) exit "$st" ;;
+      124) [ "$what" = "$upd" ] || { echo "#$pr: $what failed (status $st)." >&2; exit 1; }
+        echo "#$pr is still not merged; the time ran out before the update." >&2; exit 7 ;;
       *) echo "#$pr: $what failed (status $st)." >&2; exit 1 ;;
     esac
   done
@@ -68,8 +73,9 @@ q='[(.state // "-"), (.mergeStateStatus // "-"),
 # The token goes to gh through the environment, never on a command line.
 update() {
   ( unset GITHUB_TOKEN; export GH_TOKEN="$app"
-    exec "$L" run "$token" -- gh pr update-branch "$pr" >/dev/null )
+    exec "$L" run "$token" --budget --by "$end" -- gh pr update-branch "$pr" >/dev/null )
 }
+upd="the update with main"
 
 while :; do
   locked "the lock check" "$L" check "$token" >/dev/null
@@ -91,7 +97,7 @@ while :; do
     locked "the lock check" "$L" check "$token" >/dev/null
     app=$("$dir/app-token.sh") && [[ "$app" =~ ^[^[:space:]]+$ ]] ||
       { echo "No App token." >&2; exit 1; }
-    locked "the update with main" update
+    locked "$upd" update
     unset app
     echo "#$pr was behind main; updated it."
   fi
