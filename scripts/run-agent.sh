@@ -17,7 +17,10 @@
 # by SIGKILL; so nothing an agent started outlives this script.
 # Appends one line per run to $CHIDOLI_RUN_LOG
 # (default ~/.local/state/chidoli/runs.tsv): time, agent, model, mode,
-# seconds, exit status, tokens.
+# seconds, exit status, tokens (or "missing" when the agent reports none).
+# Antigravity runs with JSON output: its "response" becomes report.md and
+# its usage.total_tokens the tokens; output that is not such JSON is kept
+# as report.md unchanged.
 # Exits with the agent's status, or 3 if a review changed files or commits.
 set -euo pipefail
 
@@ -32,7 +35,7 @@ unset CHIDOLI_SIGNALS_RESET
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
-  sed -n '2,21p' "$0" >&2
+  sed -n '2,24p' "$0" >&2
   exit 2
 fi
 
@@ -67,15 +70,33 @@ status=0
 started=$(date +%s)
 
 # Cost record ("Budgets" in docs/workflow.md): one line per run, outside the
-# repository. Codex prints "tokens used" and the number on the next line.
+# repository. Codex prints "tokens used" and the number on the next line;
+# for Antigravity, split_agy has written the number to $out/tokens.
 # A failure to write it never changes the exit status.
 record() {
   local seconds tokens
   seconds=$(( $(date +%s) - started ))
-  tokens=$(grep -A1 -i '^tokens used' "$out/log.txt" | tail -1 | tr -dc '0-9' || true)
+  if [ "$agent" = agy ]; then
+    tokens=$(tr -dc '0-9' < "$out/tokens" 2>/dev/null || true)
+  else
+    tokens=$(grep -A1 -i '^tokens used' "$out/log.txt" | tail -1 | tr -dc '0-9' || true)
+  fi
   mkdir -p "$(dirname "$run_log")" &&
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-      "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:--}" >> "$run_log"
+      "$agent" "$model" "$mode" "$seconds" "$status" "${tokens:-missing}" >> "$run_log"
+}
+# split_agy: Antigravity's JSON output into report.md and tokens.
+split_agy() {
+  rm -f "$out/tokens"
+  [ -f "$out/agy.json" ] || return 0
+  perl -MJSON::PP -0777 -e '
+    my $j = eval { decode_json(scalar <STDIN>) };
+    exit 1 unless ref $j eq "HASH" && defined $j->{response};
+    open my $r, ">", $ARGV[0] or exit 1; print $r $j->{response}; close $r;
+    my $t = ref $j->{usage} eq "HASH" ? $j->{usage}{total_tokens} : undef;
+    if (defined $t && $t =~ /^\d+$/) { open my $f, ">", $ARGV[1] or exit 1; print $f "$t\n"; close $f }
+  ' "$out/report.md" "$out/tokens" < "$out/agy.json" ||
+    cp "$out/agy.json" "$out/report.md"
 }
 # A signal: stop the agent (the supervisor does), record the run, exit.
 on_signal() {
@@ -88,6 +109,7 @@ on_signal() {
   if [ "$mode" = review ] && [ "$(state)" != "$before" ]; then
     echo "The review changed files or commits in $worktree." >&2
   fi
+  [ "$agent" = agy ] && { split_agy 2>/dev/null || true; }
   record 2>/dev/null || true
   exit "$status"
 }
@@ -114,8 +136,9 @@ case "$agent" in
     ;;
   agy)
     bounded agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
-      --add-dir "$out" --print-timeout "$(( limit_sec + 60 ))s" --output-format text \
-      < /dev/null > "$out/report.md" 2> "$out/log.txt" || status=$?
+      --add-dir "$out" --print-timeout "$(( limit_sec + 60 ))s" --output-format json \
+      < /dev/null > "$out/agy.json" 2> "$out/log.txt" || status=$?
+    split_agy || true
     ;;
   *)
     echo "Agent must be codex or agy, not '$agent'." >&2

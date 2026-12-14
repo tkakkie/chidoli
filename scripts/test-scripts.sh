@@ -210,6 +210,7 @@ cat > "$aux/bin/agy" <<EOF
 # DUMMY_SETSID: the child gets a process group of its own.
 # DUMMY_DOUBLE: an orphaned helper starts the child, in its own group.
 # DUMMY_EXIT_AFTER: exit after that many seconds, leaving the child.
+# DUMMY_RAW: print plain text instead of JSON with a token count.
 [ -n "\${DUMMY_TRAP:-}" ] && trap '' TERM
 echo \$\$ > "$aux/agent"
 if [ -n "\${DUMMY_DOUBLE:-}" ]; then
@@ -224,7 +225,7 @@ else
   sleep "\${DUMMY_SLEEP:-0}" &
   echo \$! > "$aux/child"
 fi
-echo "dummy report"
+if [ -n "\${DUMMY_RAW:-}" ]; then echo "dummy report"; else printf '%s\n' '{"response":"dummy report\\n","usage":{"total_tokens":42}}'; fi
 if [ -n "\${DUMMY_EXIT_AFTER:-}" ]; then sleep "\$DUMMY_EXIT_AFTER"; else wait; fi
 exit "\${DUMMY_STATUS:-0}"
 EOF
@@ -237,7 +238,13 @@ t3=$($L acquire)
 
 fresh
 expect 0 "a dummy agent runs through hold and run-agent.sh" $L hold "$t3" 60 -- "${RA[@]}"
-grep -q "dummy report" "$aux/out/report.md" && ok "its report is written" || bad "its report is written"
+grep -qx "dummy report" "$aux/out/report.md" && ok "its report is written" || bad "its report is written"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = 42 ] && ok "and its tokens are in the cost record" || bad "and its tokens are in the cost record"
+
+fresh
+expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"
+grep -qx "dummy report" "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "and records its tokens as missing" || bad "and records its tokens as missing"
 
 fresh
 expect 124 "run-agent.sh stops an agent at its time limit" env DUMMY_SLEEP=30 DUMMY_TRAP=1 CHIDOLI_AGENT_LIMIT_SEC=2 "${RA[@]}"

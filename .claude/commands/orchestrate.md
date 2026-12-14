@@ -33,14 +33,14 @@ For every pass:
    of "One pass", and say in one line what you picked and why. "The next
    step of the loop" first freezes the current version's specification
    ("Freezing a specification") before any test or implementation work.
-3. Dispatch it with `scripts/run-agent.sh`, in its own worktree under the
-   session's scratch directory, with a prompt file written for the task.
+3. Dispatch it with `scripts/run-agent.sh`, in its own worktree in the
+   session's scratchpad, with a prompt file written for the task.
    Run agents in the background and wait for their notifications; do not
    poll. Name in the prompt the files and specification sections to read
-   (see "Budgets" in `docs/workflow.md`).
+   ("Budgets" in `docs/workflow.md`).
 4. Verify every result yourself before you commit, push or apply it: the
-   diff stays inside the role's paths and `scripts/check.sh <branch>` passes
-   in the worktree, and each
+   diff stays inside the role's paths, `scripts/check.sh <branch>` exits 0
+   in the worktree (its exit status, never filtered output), and each
    review finding is checked against the specification. Open pull requests
    as drafts with the milestone, labels and board item the workflow asks
    for. After the review rounds, mark the pull request ready, wait for
