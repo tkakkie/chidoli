@@ -83,7 +83,8 @@ so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
 line, and every reviewer or model the new tier adds reviews the whole
 change as part of round 1. Fixes for its findings get a round 2 like any
 other. If the move comes after round 2 has started, no round is left: the
-pull request gets `needs-human`, and the reviews the new tier adds are
+pull request gets `needs-human`, and the reviews the new tier adds,
+including a round 2 the new tier would have run with another model, are
 recorded as not run ([Before a human decision](#before-a-human-decision)).
 A move down is never made during review.
 
