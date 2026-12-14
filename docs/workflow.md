@@ -200,8 +200,7 @@ implementers. A specification:
 
 ## Reference interpreter
 
-A simple interpreter written only from the specification, by a model from a
-different company than the implementer. It runs only programs that the compiler
+A simple interpreter written only from the specification. It runs only programs that the compiler
 accepts and does not implement compile-time checks (decision D23). The same programs run on both and
 the results are compared.
 
@@ -212,8 +211,7 @@ the results are compared.
 
 ## Reviews
 
-Reviews look for problems; tests and CI still decide pass or fail. To keep
-reviews from going on forever:
+To keep reviews finite:
 
 - **At most two rounds per pull request or issue.** Round 1 reviews the
   change. Round 2 checks only what was pushed after round 1. Who reviews,
@@ -264,31 +262,33 @@ a third round. Its instructions are in
   items are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
   removes both labels when done, except as below.
 - **Closing decided issues.** The App closes these *covered* `needs-human`
-  issues: a decision issue, workflow review, `change-request` or
-  `question`; never the digest, an `escalated` issue, a failed run, or one
-  asking to confirm syntax, accept a version or move an issue's milestone
-  (closing never does those, nor waives a review). With `ready-for-human`
-  it posts a *request* naming the decision comment, again when that
-  comment changes. A *decision* is the maintainer's, after the latest
-  request: approving, removing `needs-human` from or merging a pull request
-  saying `Carries out #<n>` then and when it merges; or an answer on the
-  digest (naming `#<n>`) or the issue, read like digest replies and newer
-  than the last one acted on. When work starts, the App comments naming
-  the decision and, once no choice is open, removes `ready-for-human`;
-  later passes take that comment, rechecking the reply, as the decision
-  acted on. The latest applies; conflicting ones, or the decision comment
-  or reply changed since, get a new request; while a choice is open,
-  `ready-for-human` is on and the digest names it. Once every choice is
-  answered, all that was decided has merged unchanged in substance, no
-  approval withdrawn, and nothing else is asked, the App comments naming the
+  issues: a decision issue, workflow review, `change-request` or `question`;
+  never the digest, an `escalated` issue, a failed run, or one asking to
+  confirm syntax, accept a version or move an issue's milestone (closing
+  never does those, nor waives a review). With `ready-for-human` it posts a
+  *request* naming the decision comment, again when that comment changes. A
+  *decision* is the maintainer's, after the latest request: approving,
+  removing `needs-human` from or merging a pull request saying `Carries out
+  #<n>` then and when it merges; or an answer on the digest (naming `#<n>`)
+  or the issue, read like digest replies and newer than the last one acted
+  on. When work starts, the App comments naming the decision and, once no
+  choice is open, removes `ready-for-human`; later passes take that comment,
+  rechecking the reply, as the decision acted on. The latest applies;
+  conflicting ones, or the decision comment or reply changed since, get a
+  new request; while a choice is open, `ready-for-human` is on and the
+  digest names it. Once every choice is answered, every action decided is
+  done (any pull request merged unchanged in substance, no approval
+  withdrawn), and nothing else is asked, the App comments naming the
   decision and any pull requests, removes `needs-human` and
   `ready-for-human`, and closes the issue; the orchestrator moves it to
-  Done. No step runs twice: step 1 checks covered issues, moves closed
-  ones to Done, and resumes any unfinished step, closing only while its
-  conditions hold, else restoring `needs-human`. A reopened issue closes
-  again, here or under *Settled issues*, only on grounds newer than the
-  reopening; in doubt, it stays open. Pull requests say `Carries out #<n>`,
-  never a closing keyword.
+  Done. No step runs twice: step 1 checks covered issues, and those the
+  App's comments show it began closing, moves closed ones to Done, and
+  resumes any unfinished step, closing only while its conditions hold;
+  otherwise it restores `needs-human` and the board status, with
+  `ready-for-human` and *Needs human* when it is the maintainer's turn. A
+  reopened issue closes again, here or under *Settled issues*, only on
+  grounds newer than the reopening; in doubt, it stays open. Pull requests
+  say `Carries out #<n>`, never a closing keyword.
 - **Auto-merge** (squash) is enabled once Copilot's review is answered and
   its threads resolved, except on `needs-human` pull requests: `human-gate`
   fails while that label is on; the maintainer removes it, then merges or
@@ -341,9 +341,8 @@ remaining item waits for the maintainer.
    a draft.
 4. **Review** the pull request as described in [Reviews](#reviews), by
    its [tier](review-tiers.md); Claude Code verifies each finding.
-5. **Copilot**: mark the pull request ready for review, wait for Copilot's
-   review, answer each comment (fixing what is valid) and resolve the
-   threads.
+5. **Copilot**: mark the pull request ready, then answer Copilot's review
+   as [Reviews](#reviews) says.
 6. **Merge**: enable auto-merge (squash); it merges when CI passes. Claude
    Code moves the board item and starts the next pass.
 
