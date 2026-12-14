@@ -1,0 +1,235 @@
+package tests
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHelperProcess(t *testing.T) {
+	if os.Getenv("CHIDOLI_FAKE_HELPER") != "1" {
+		return
+	}
+	var args []string
+	for i, a := range os.Args {
+		if a == "--" {
+			args = os.Args[i+1:]
+			break
+		}
+	}
+	if ms, _ := strconv.Atoi(os.Getenv("CHIDOLI_FAKE_SLEEP_MS")); ms > 0 {
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
+	if len(args) == 0 {
+		os.Exit(2)
+	}
+	switch args[0] {
+	case "build":
+		if len(args) != 3 || args[2] != "--virtual-clock" {
+			fmt.Fprintf(os.Stderr, "unexpected build args: %v\n", args)
+			os.Exit(2)
+		}
+		if _, err := os.Stat(args[1]); err != nil {
+			fmt.Fprintf(os.Stderr, "missing source %s: %v\n", args[1], err)
+			os.Exit(2)
+		}
+		code, _ := strconv.Atoi(os.Getenv("CHIDOLI_FAKE_BUILD_EXIT"))
+		fmt.Fprint(os.Stderr, os.Getenv("CHIDOLI_FAKE_BUILD_STDERR"))
+		if code == 0 {
+			self, _ := os.Executable()
+			exe := strings.TrimSuffix(args[1], ".chi")
+			script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run=^TestHelperProcess$ -- run-exe\n",
+				strings.ReplaceAll(self, "'", `'\''`))
+			if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
+				os.Exit(2)
+			}
+		}
+		os.Exit(code)
+	case "run-exe":
+		exitFakeRun()
+	default:
+		if len(args) != 2 || args[1] != "--virtual-clock" {
+			fmt.Fprintf(os.Stderr, "unexpected interp args: %v\n", args)
+			os.Exit(2)
+		}
+		if _, err := os.Stat(args[0]); err != nil {
+			fmt.Fprintf(os.Stderr, "missing source %s: %v\n", args[0], err)
+			os.Exit(2)
+		}
+		exitFakeRun()
+	}
+}
+
+func exitFakeRun() {
+	code, _ := strconv.Atoi(os.Getenv("CHIDOLI_FAKE_RUN_EXIT"))
+	fmt.Fprint(os.Stdout, os.Getenv("CHIDOLI_FAKE_RUN_STDOUT"))
+	fmt.Fprint(os.Stderr, os.Getenv("CHIDOLI_FAKE_RUN_STDERR"))
+	os.Exit(code)
+}
+
+func makeFakeBin(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	bin := filepath.Join(t.TempDir(), "fake-bin")
+	script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run=^TestHelperProcess$ -- \"$@\"\n",
+		strings.ReplaceAll(self, "'", `'\''`))
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatalf("writing fake bin: %v", err)
+	}
+	return bin
+}
+
+func fakeEnv(buildExit, buildErr, runExit, runOut, runErr string) []string {
+	return []string{
+		"CHIDOLI_FAKE_HELPER=1",
+		"CHIDOLI_FAKE_BUILD_EXIT=" + buildExit,
+		"CHIDOLI_FAKE_BUILD_STDERR=" + buildErr,
+		"CHIDOLI_FAKE_RUN_EXIT=" + runExit,
+		"CHIDOLI_FAKE_RUN_STDOUT=" + runOut,
+		"CHIDOLI_FAKE_RUN_STDERR=" + runErr,
+	}
+}
+
+func TestParseConformanceList(t *testing.T) {
+	t.Parallel()
+	all := []string{"v0.0.1/02/a.chi", "v0.0.1/02/b.chi", "v0.0.1/06/c.chi"}
+
+	got, err := loadConformanceList(filepath.Join(t.TempDir(), "missing.txt"), all)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("missing list file: got (%v, %v), want (empty, nil)", got, err)
+	}
+
+	cases := []struct {
+		name, input string
+		want        map[string]bool
+		wantErr     bool
+	}{
+		{"comments_and_blanks", "# header\n\n  # comment\n", map[string]bool{}, false},
+		{"exact_path", "v0.0.1/02/a.chi\n", map[string]bool{"v0.0.1/02/a.chi": true}, false},
+		{"directory_prefix", "v0.0.1/02/\n", map[string]bool{"v0.0.1/02/a.chi": true, "v0.0.1/02/b.chi": true}, false},
+		{"all_keyword", "# all\nall\n", map[string]bool{"v0.0.1/02/a.chi": true, "v0.0.1/02/b.chi": true, "v0.0.1/06/c.chi": true}, false},
+		{"unknown_file", "v0.0.1/02/nope.chi\n", nil, true},
+		{"unknown_prefix", "v0.0.1/99/\n", nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := parseConformanceList(tc.input, all)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %v", got)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("got (%v, %v), want (%v, nil)", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunnerCompileError(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+	src := []byte("// rule: 2.2\n// expect: compile-error E1006 line 4 column 15\nfn main() {}\n")
+	hdr, _ := parseTestHeader(src)
+
+	cases := []struct{ name, exit, stderr, wantErr string }{
+		{"pass", "1", "error[E1006] sample.chi:4:15: block comment\ndetail\n", ""},
+		{"wrong_exit_0", "0", "error[E1006] sample.chi:4:15: ok\n", "exited with 0, want 1"},
+		{"wrong_exit_2", "2", "error[E1006] sample.chi:4:15: usage\n", "exited with 2, want 1"},
+		{"wrong_code", "1", "error[E1005] sample.chi:4:15: wrong\n", "does not start with"},
+		{"wrong_path", "1", "error[E1006] other.chi:4:15: wrong\n", "does not start with"},
+		{"wrong_col", "1", "error[E1006] sample.chi:4:16: wrong\n", "does not start with"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := testRunner{kind: implCompiler, bin: bin, env: fakeEnv(tc.exit, tc.stderr, "", "", "")}
+			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/02/sample.chi", src, hdr), tc.wantErr)
+		})
+	}
+}
+
+func TestRunnerStopAndRun(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+	stopSrc := []byte("// rule: 6.12\n// expect: stop R0201 line 9 column 12\n// stdout:\n// 1\n// end\nfn main() {}\n")
+	stopHdr, _ := parseTestHeader(stopSrc)
+	runSrc := []byte("// rule: 7.6\n// expect: run\n// stdout:\n// a\n//\n// b\n// end\nfn main() {}\n")
+	runHdr, _ := parseTestHeader(runSrc)
+
+	cases := []struct {
+		name                             string
+		src                              []byte
+		hdr                              testHeader
+		runExit, runOut, runErr, wantErr string
+	}{
+		{"stop_pass", stopSrc, stopHdr, "101", "1\n", "stop[R0201] sample.chi:9:12: bounds\n", ""},
+		{"stop_wrong_exit", stopSrc, stopHdr, "0", "1\n", "stop[R0201] sample.chi:9:12: bounds\n", "exited with 0, want 101"},
+		{"stop_bad_prefix", stopSrc, stopHdr, "101", "1\n", "stop[R0101] sample.chi:9:12: wrong\n", "does not start with"},
+		{"stop_stdout_mismatch", stopSrc, stopHdr, "101", "2\n", "stop[R0201] sample.chi:9:12: bounds\n", "stdout diff:"},
+		{"run_pass", runSrc, runHdr, "0", "a\n\nb\n", "", ""},
+		{"run_nonempty_stderr", runSrc, runHdr, "0", "a\n\nb\n", "warning\n", "expected empty stderr"},
+		{"run_stdout_mismatch", runSrc, runHdr, "0", "a\nb\n", "", "stdout diff:"},
+	}
+	for _, kind := range []implKind{implCompiler, implInterp} {
+		prefix := "compiler/"
+		if kind == implInterp {
+			prefix = "interp/"
+		}
+		for _, tc := range cases {
+			t.Run(prefix+tc.name, func(t *testing.T) {
+				t.Parallel()
+				r := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", tc.runExit, tc.runOut, tc.runErr)}
+				checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/06/sample.chi", tc.src, tc.hdr), tc.wantErr)
+			})
+		}
+	}
+
+	t.Run("compiler/build_fail", func(t *testing.T) {
+		t.Parallel()
+		r := testRunner{kind: implCompiler, bin: bin, env: fakeEnv("1", "error[E1001] sample.chi:1:1: bad\n", "", "", "")}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/06/sample.chi", runSrc, runHdr), "build exited with 1, want 0")
+	})
+	t.Run("interp/skips_compile_error", func(t *testing.T) {
+		t.Parallel()
+		ceSrc := []byte("// rule: 2.2\n// expect: compile-error E1006 line 4 column 15\nfn main() {}\n")
+		ceHdr, _ := parseTestHeader(ceSrc)
+		r := testRunner{kind: implInterp, bin: "/nonexistent/interp"}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/02/sample.chi", ceSrc, ceHdr), "")
+	})
+}
+
+func TestRunnerTimeout(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+	src := []byte("// rule: 7.6\n// expect: run\nfn main() {}\n")
+	hdr, _ := parseTestHeader(src)
+	r := testRunner{
+		kind: implInterp, bin: bin, timeout: 150 * time.Millisecond,
+		env: []string{"CHIDOLI_FAKE_HELPER=1", "CHIDOLI_FAKE_SLEEP_MS=2000"},
+	}
+	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/07/slow.chi", src, hdr), "timed out")
+}
+
+func checkErrSubstr(t *testing.T, err error, want string) {
+	t.Helper()
+	if want == "" {
+		if err != nil {
+			t.Fatalf("unexpected error:\n%v", err)
+		}
+		return
+	}
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got error %v, want substring %q", err, want)
+	}
+}
