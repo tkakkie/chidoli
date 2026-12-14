@@ -210,6 +210,13 @@ cat > "$aux/bin/agy" <<EOF
 # DUMMY_SETSID: the child gets a process group of its own.
 # DUMMY_DOUBLE: an orphaned helper starts the child, in its own group.
 # DUMMY_EXIT_AFTER: exit after that many seconds, leaving the child.
+# DUMMY_RAW: print plain text instead of JSON with a token count.
+# DUMMY_JSON: print this instead. DUMMY_SILENT: exit 1 at once, printing nothing.
+# DUMMY_EMPTY: exit 0 at once, printing nothing.
+# DUMMY_BLOCK: make a directory there first (so no report can be written).
+[ -n "\${DUMMY_SILENT:-}" ] && exit 1
+[ -n "\${DUMMY_EMPTY:-}" ] && exit 0
+[ -n "\${DUMMY_BLOCK:-}" ] && mkdir -p "\$DUMMY_BLOCK"
 [ -n "\${DUMMY_TRAP:-}" ] && trap '' TERM
 echo \$\$ > "$aux/agent"
 if [ -n "\${DUMMY_DOUBLE:-}" ]; then
@@ -224,7 +231,9 @@ else
   sleep "\${DUMMY_SLEEP:-0}" &
   echo \$! > "$aux/child"
 fi
-echo "dummy report"
+if [ -n "\${DUMMY_JSON:-}" ]; then printf '%s\n' "\$DUMMY_JSON"
+elif [ -n "\${DUMMY_RAW:-}" ]; then echo "plain report"
+else printf '%s\n' '{"response":"dummy report caf\\u00e9 \\u2014\\n","usage":{"total_tokens":42}}'; fi
 if [ -n "\${DUMMY_EXIT_AFTER:-}" ]; then sleep "\$DUMMY_EXIT_AFTER"; else wait; fi
 exit "\${DUMMY_STATUS:-0}"
 EOF
@@ -237,7 +246,54 @@ t3=$($L acquire)
 
 fresh
 expect 0 "a dummy agent runs through hold and run-agent.sh" $L hold "$t3" 60 -- "${RA[@]}"
-grep -q "dummy report" "$aux/out/report.md" && ok "its report is written" || bad "its report is written"
+printf 'dummy report caf\303\251 \342\200\224\n' | cmp -s - "$aux/out/report.md" && ok "its report is written, in UTF-8" || bad "its report is written, in UTF-8"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = 42 ] && ok "and its tokens are in the cost record" || bad "and its tokens are in the cost record"
+
+fresh
+expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"
+echo "plain report" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "and records its tokens as missing" || bad "and records its tokens as missing"
+
+fresh
+expect 1 "an agent that fails with no output" env DUMMY_SILENT=1 "${RA[@]}"
+[ ! -e "$aux/out/report.md" ] && ok "leaves no report from an earlier run" || bad "leaves no report from an earlier run"
+n=6
+for j in '{"error":"x","usage":{"total_tokens":7}}' '{"response":{"a":1},"usage":{"total_tokens":8}}' '{"response":42,"usage":{"total_tokens":9}}'; do
+  fresh; n=$((n + 1)); rows=$(wc -l < "$aux/runs.tsv")
+  expect 0 "an agent with JSON output and no text response" env DUMMY_JSON="$j" "${RA[@]}"
+  printf '%s\n' "$j" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
+  [ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = $n ] && ok "and records its tokens once" || bad "and records its tokens once"
+done
+
+# No earlier run's output passes for this run's, and a report that cannot
+# be written fails the run (4) even when the agent succeeded.
+ob="$aux/out-b"
+RB=(env "PATH=$aux/bin:$PATH" scripts/run-agent.sh agy dummy review "$aux/wt" "$aux/prompt" "$ob")
+for f in report.md agy.json log.txt; do
+  fresh; rm -rf "$ob"; mkdir -p "$ob/$f/x"; rows=$(wc -l < "$aux/runs.tsv")
+  expect 4 "an earlier $f that cannot be removed stops the run" "${RB[@]}"
+  [ ! -e "$aux/agent" ] && [ "$(wc -l < "$aux/runs.tsv")" -eq "$rows" ] && ok "and the agent does not run" || bad "and the agent does not run"
+done
+fresh; rm -rf "$ob"
+expect 0 "a run after one with tokens" "${RB[@]}"
+fresh
+expect 0 "then a run whose tokens are not a number" env DUMMY_JSON='{"response":"r","usage":{"total_tokens":"many"}}' "${RB[@]}"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "records them as missing, not the earlier run's" || bad "records them as missing, not the earlier run's"
+fresh
+expect 0 "a run whose cost record cannot be written" env CHIDOLI_RUN_LOG="$aux/prompt/runs.tsv" "${RB[@]}"
+printf 'dummy report caf\303\251 \342\200\224\n' | cmp -s - "$ob/report.md" && ok "still writes its report" || bad "still writes its report"
+fresh; rm -rf "$ob"
+expect 4 "an agent that succeeds with no output" env DUMMY_EMPTY=1 "${RB[@]}"
+[ ! -e "$ob/report.md" ] && ok "leaves no report" || bad "leaves no report"
+for d in "" DUMMY_RAW=1 'DUMMY_JSON={"error":"x"}'; do
+  fresh; rm -rf "$ob"; rows=$(wc -l < "$aux/runs.tsv")
+  expect 4 "a report that cannot be written fails the run (${d:-JSON})" env $d DUMMY_BLOCK="$ob/report.md/x" "${RB[@]}"
+  [ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && [ "$(tail -1 "$aux/runs.tsv" | cut -f6)" = 4 ] && ok "and is recorded with status 4" || bad "and is recorded with status 4"
+done
+[ "$(tail -3 "$aux/runs.tsv" | head -1 | cut -f7)" = 42 ] && ok "its tokens are still recorded" || bad "its tokens are still recorded"
+fresh; rm -rf "$ob"
+expect 7 "an agent's own failure is kept when no report is written" env DUMMY_STATUS=7 DUMMY_BLOCK="$ob/report.md/x" "${RB[@]}"
+rm -rf "$ob"
 
 fresh
 expect 124 "run-agent.sh stops an agent at its time limit" env DUMMY_SLEEP=30 DUMMY_TRAP=1 CHIDOLI_AGENT_LIMIT_SEC=2 "${RA[@]}"

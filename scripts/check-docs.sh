@@ -18,7 +18,7 @@ limits=(
   "docs/review-tiers.md:8000"
   "docs/decisions.md:16000"
   "spec/v0.0.1-quick-reference.md:8000"
-  "spec/v0.0.1.md:100000"
+  "spec/v0.0.1.md:120000"
   "log/interventions.md:8000"
 )
 default_limit=12000
