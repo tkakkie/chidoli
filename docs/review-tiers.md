@@ -12,7 +12,7 @@ Never the author. By branch:
 | Branch | Reviewers |
 | --- | --- |
 | `spec/`, `human/` | Codex and Antigravity (in tier D, one of them: Codex on an even pull request number, Antigravity on an odd one) |
-| `test/` | Claude Code, as on `impl/`; in H, also Codex. Claude Code, as arbiter, rules on any objection Codex makes to a test, so the implementer cannot weaken a test it must pass |
+| `test/` | Claude Code, as on `impl/`; in H, also Codex. Claude Code, as arbiter, rules on any objection Codex makes to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 still gets `needs-human` |
 | `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
 ## Tiers
@@ -28,7 +28,8 @@ tier that fits and writes it in the description (`Tier: M`).
 
 The models are those of Codex and Antigravity. On `impl/` and `test/` the
 reviewer is Claude Code in every tier, as in [Who reviews](#who-reviews);
-Codex reviews tier-H `test/` with `gpt-6.3-astra`.
+Codex reviews tier-H `test/` with `gpt-6.3-astra`. The tier-H subagent is a
+reviewer of its own: a move up to H adds it, and it reviews round 2 too.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
