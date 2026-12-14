@@ -229,9 +229,9 @@ reviews from going on forever:
   specification nor the canonical layout settle are decided once by Claude
   Code, without another round.
 - **Settled issues.** Claude Code closes an open `found-in-review` issue,
-  not `needs-human` or `escalated`, that merged changes settled in full,
-  naming the commit and any rule, or comments once on what a partial fix
-  left. It checks on picking one up, at the freeze check, before proposing
+  not `needs-human` or `escalated`, once merged changes settle it in full,
+  naming the commit and any rule; a partial fix leaves it open, with one
+  comment on what is left. It checks on picking one up, at the freeze check, before proposing
   acceptance, when any pull request carrying it out merges, and when
   writing a `spec/` one. Other issues without those labels close only when
   settled in full.
@@ -260,8 +260,8 @@ a third round. Its instructions are in
   the review rounds, the decision review and Copilot's review are
   answered, the threads resolved and every check except `human-gate`
   passes; to an issue, an `escalated` pull request or a twice-failed run
-  when it stops there. It removes it when it pushes again. Only items with
-  `ready-for-human` are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
+  when it stops there. It removes it when it pushes again. Only `ready-for-human`
+  items are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
   removes both labels when done, except as below.
 - **Closing decided issues.** The App closes these *covered* `needs-human`
   issues: a decision issue, workflow review, `change-request` or
@@ -270,8 +270,8 @@ a third round. Its instructions are in
   (closing never does those, nor waives a review). With `ready-for-human`
   it posts a *request* naming the decision comment, again when that
   comment changes. A *decision* is the maintainer's, after the latest
-  request: approving, removing `needs-human` from or merging a merged pull
-  request saying `Carries out #<n>` then and at merge; or an answer on the
+  request: approving, removing `needs-human` from or merging a pull request
+  saying `Carries out #<n>` then and when it merges; or an answer on the
   digest (naming `#<n>`) or the issue, read like digest replies and newer
   than the last one acted on. When work starts, the App comments naming
   the decision and, once no choice is open, removes `ready-for-human`;
@@ -279,8 +279,8 @@ a third round. Its instructions are in
   acted on. The latest applies; conflicting ones, or the decision comment
   or reply changed since, get a new request; while a choice is open,
   `ready-for-human` is on and the digest names it. Once every choice is
-  answered, all decided has merged unchanged in substance, approval not
-  withdrawn, and nothing else is asked, the App comments naming the
+  answered, all that was decided has merged unchanged in substance, no
+  approval withdrawn, and nothing else is asked, the App comments naming the
   decision and any pull requests, removes `needs-human` and
   `ready-for-human`, and closes the issue; the orchestrator moves it to
   Done. No step runs twice: step 1 checks covered issues, moves closed
@@ -412,10 +412,10 @@ none expires mid-pass, and it never exports the token: the agents must not
 inherit it, and `run-agent.sh` also removes GitHub tokens from their
 environment.
 
-The App cannot change the project board, owned by a user account, so board
+The App cannot change the user-owned project board, so board
 commands run with the maintainer's login. Copilot does not review the App's
 pull requests on its own, so when the orchestrator marks a pull request
-ready it requests Copilot's review with the maintainer's login. Nothing else
+ready it requests that review with the maintainer's login. Nothing else
 that writes uses that login. Commits keep the project's author identity.
 
 The App has no permission to change workflow files; a change to
