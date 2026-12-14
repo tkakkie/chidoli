@@ -27,9 +27,9 @@ tier that fits and writes it in the description (`Tier: M`).
 | H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
 The models are those of Codex and Antigravity. `impl/` and `test/` follow
-[Who reviews](#who-reviews) in every tier, Codex with `gpt-6.3-astra`.
-The tier-H subagent counts as a reviewer of its own, also when moving up
-and in round 2.
+[Who reviews](#who-reviews) in every tier; Codex (`test/`, H) uses
+`gpt-6.3-astra`. The tier-H subagent is a reviewer of its own, also when
+moving up and in round 2.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
@@ -71,7 +71,7 @@ range is not empty. Each answer comment names the commit its round read.
 **Who.** Every round-1 reviewer with a finding the range answers. If the
 range holds any change that answers no finding, every round-1 reviewer.
 Each reviews the whole range, with the model of round 1, except
-Antigravity, which always uses `gemini-4-neon-medium` in round 2.
+Antigravity, which uses `gemini-4-neon-medium` in round 2.
 
 **After round 2** there is no round 3. Claude Code may still push fixes for
 round-2 and Copilot findings and for CI, and merges of `main`, and checks
