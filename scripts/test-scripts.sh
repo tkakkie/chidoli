@@ -499,12 +499,50 @@ plays "OPEN BLOCKED on"
 expect 7 "wait-merge: the time limit" run_w "$tw" 7 0
 plays
 expect 1 "wait-merge: a failed read" run_w "$tw" 7
-plays "OPEN BEHIND on '' release"
-expect 8 "wait-merge: a base other than main" run_w "$tw" 7
-none "no update of a branch not based on main"
 plays "OPEN BEHIND on"
 expect 125 "wait-merge: no update without the lock" run_w nope 7
 none "nothing written without the lock"
+[ -e "$GH_READS" ] && bad "nothing read without the lock" || ok "nothing read without the lock"
+plays "OPEN BEHIND on '' release" "OPEN BLOCKED on '' release" "OPEN DIRTY on '' release"
+for wa in 1 2 3; do expect 8 "wait-merge: a base other than main stops it at once ($wa)" run_w "$tw" 7; done
+none "no update of a branch not based on main"
+# A stub lock: each call takes the next status from $LOCK_PLAN (0 when it
+# runs out), logs "<command> <status>", and runs the command after -- on 0.
+cat > "$tmp/bin/lock" <<'STUB'
+#!/usr/bin/env bash
+n=$(cat "$LOCK_PLAN.n" 2>/dev/null || echo 1); echo $((n + 1)) > "$LOCK_PLAN.n"
+st=$(sed -n "${n}p" "$LOCK_PLAN"); st=${st:-0}; echo "$1 $st" >> "$LOCK_LOG"
+[ "$st" -eq 0 ] || exit "$st"
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+[ $# -eq 0 ] || { shift; exec "$@"; }
+STUB
+chmod +x "$tmp/bin/lock"
+export LOCK_PLAN="$tmp/lockplan" LOCK_LOG="$tmp/locklog"
+# locks <statuses...>: what the stub lock gives, one per call.
+locks() { printf '%s\n' "$@" > "$LOCK_PLAN"; rm -f "$LOCK_PLAN.n" "$LOCK_LOG"; }
+run_l() { env CHIDOLI_LOCK="$tmp/bin/lock" PATH="$tmp/bin:$PATH" $W x 7; }
+plays "MERGED CLEAN on"; locks 122 0
+expect 0 "wait-merge: a busy lock is tried again" run_l
+plays "MERGED CLEAN on"; locks 122 122 122
+expect 122 "wait-merge: a lock busy three times stops it" run_l
+[ "$(wc -l < "$LOCK_LOG")" -eq 3 ] && [ ! -e "$GH_READS" ] && ok "three tries, and nothing read" || bad "three tries, and nothing read"
+plays "MERGED CLEAN on"; locks 123
+expect 123 "wait-merge: past the budget before a read" run_l
+[ -e "$GH_READS" ] && bad "nothing read past the budget" || ok "nothing read past the budget"
+plays "OPEN BEHIND on"; locks 0 123
+expect 123 "wait-merge: past the budget before an update" run_l
+none "no update past the budget"
+plays "OPEN BEHIND on" "MERGED CLEAN on"; locks 0 0 122
+expect 0 "wait-merge: a busy lock on the update is tried again" run_l
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "update 7 app-token none" ] && ok "and the update runs once" || bad "and the update runs once"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/sleep"; chmod +x "$tmp/bin/sleep"
+plays "MERGED CLEAN on"; locks 122
+expect 1 "wait-merge: a failed pause before a retry" run_l
+plays "OPEN BLOCKED on" "MERGED CLEAN on"; locks
+expect 1 "wait-merge: a failed pause" run_l
+grep -q "^hold 0" "$LOCK_LOG" && ok "the pause ran through hold" || bad "the pause ran through hold"
+rm -f "$tmp/bin/sleep" "$tmp/bin/lock"
+unset LOCK_PLAN LOCK_LOG
 plays "OPEN BEHIND on"
 expect 1 "wait-merge: no App token" env APP_FAIL=1 PATH="$tmp/bin:$PATH" $W "$tw" 7
 none "nothing written without an App token"
@@ -513,8 +551,7 @@ expect 1 "wait-merge: a blank App token" env APP_OUT=' ' PATH="$tmp/bin:$PATH" $
 none "nothing written with a blank App token"
 plays "OPEN BEHIND on" "MERGED CLEAN on"
 expect 1 "wait-merge: a failed update" env GH_FAIL_UPDATE=1 PATH="$tmp/bin:$PATH" $W "$tw" 7
-plays "OPEN BLOCKED on" "MERGED CLEAN on"
-expect 1 "wait-merge: a failed pause" env CHIDOLI_WAIT_SEC=x PATH="$tmp/bin:$PATH" $W "$tw" 7
+expect 2 "wait-merge: a pause that is not a number" env CHIDOLI_WAIT_SEC=x $W "$tw" 7
 for wa in "seven" "0" "7 1 x" "7 -1"; do
   expect 2 "wait-merge: usage ($wa)" $W "$tw" $wa
 done

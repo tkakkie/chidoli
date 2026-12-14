@@ -15,7 +15,7 @@
 #   6    a check failed (prints its names; human-gate fails while
 #        needs-human is on)
 #   7    still not merged after <minutes>
-#   8    the pull request's base is not main; nothing was updated
+#   8    the pull request's base is not main
 #   9    labeled needs-human; nothing was updated
 #   1    a read, the App token, the branch update or a pause failed
 #   2    usage error
@@ -24,9 +24,9 @@
 set -uo pipefail
 
 dir="$(cd "$(dirname "$0")" && pwd)"
-L="$dir/orchestrate-lock.sh"
+L="${CHIDOLI_LOCK:-$dir/orchestrate-lock.sh}"   # overridden only by tests
 pause="${CHIDOLI_WAIT_SEC:-60}"   # overridden only by tests
-[ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$1" ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] &&
+[[ "$pause" =~ ^[0-9]+$ ]] && [ $# -ge 2 ] && [ $# -le 3 ] && [ -n "$1" ] && [[ "$2" =~ ^[1-9][0-9]*$ ]] &&
   [[ "${3-60}" =~ ^[0-9]{1,6}$ ]] || {
   echo "Usage: scripts/wait-merge.sh <lock-token> <pr-number> [<minutes>]" >&2
   exit 2
@@ -41,7 +41,10 @@ locked() {
   local what="$1" st n=0; shift
   while :; do
     st=0; "$@" || st=$?
-    [ "$st" -eq 122 ] && [ $((n += 1)) -lt 3 ] && { sleep 1; continue; }
+    if [ "$st" -eq 122 ] && [ $((n += 1)) -lt 3 ]; then
+      sleep 1 || { echo "#$pr: the pause before retrying $what failed." >&2; exit 1; }
+      continue
+    fi
     case "$st" in
       0) return 0 ;;
       122|123|125) exit "$st" ;;
@@ -62,6 +65,12 @@ q='[(.state // "-"), (.mergeStateStatus // "-"),
        end) | (.name // .context // "?")] | join(",") | if . == "" then "-" else . end)
    ] | join("\t")'
 
+# The token goes to gh through the environment, never on a command line.
+update() {
+  ( unset GITHUB_TOKEN; export GH_TOKEN="$app"
+    exec "$L" run "$token" -- gh pr update-branch "$pr" >/dev/null )
+}
+
 while :; do
   locked "the lock check" "$L" check "$token" >/dev/null
   line=$(env -u GH_TOKEN -u GITHUB_TOKEN gh pr view "$pr" \
@@ -74,15 +83,14 @@ while :; do
   esac
   [ "$auto" = on ] || { echo "#$pr has auto-merge off or is a draft." >&2; exit 4; }
   [ "$human" = - ] || { echo "#$pr is labeled needs-human." >&2; exit 9; }
+  [ "$base" = main ] || { echo "#$pr is based on $base, not main." >&2; exit 8; }
   [ "$merge" = DIRTY ] && { echo "#$pr conflicts with main." >&2; exit 5; }
   [ "$failed" != - ] && { echo "#$pr: failed checks: $failed" >&2; exit 6; }
   if [ "$merge" = BEHIND ]; then
-    [ "$base" = main ] || { echo "#$pr is based on $base, not main." >&2; exit 8; }
     locked "the lock check" "$L" check "$token" >/dev/null
     app=$("$dir/app-token.sh") && [[ "$app" =~ ^[^[:space:]]+$ ]] ||
       { echo "No App token." >&2; exit 1; }
-    locked "the update with main" \
-      env -u GITHUB_TOKEN GH_TOKEN="$app" "$L" run "$token" -- gh pr update-branch "$pr" >/dev/null
+    locked "the update with main" update
     unset app
     echo "#$pr was behind main; updated it."
   fi
