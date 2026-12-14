@@ -1,0 +1,6 @@
+// rule: 2.13, 13.3
+// expect: compile-error E1005 line 4 column 14
+fn main() {
+    let x = 1;
+    let _y = 2
+}
