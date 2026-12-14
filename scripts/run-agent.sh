@@ -53,6 +53,7 @@ esac
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+rm -f "$out/agy.json" "$out/tokens"   # never split a previous run's output
 worktree=$(cd "$worktree" && pwd)
 run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
 case "$run_log" in /*) ;; *) run_log="$PWD/$run_log" ;; esac
@@ -91,10 +92,16 @@ split_agy() {
   [ -f "$out/agy.json" ] || return 0
   perl -MJSON::PP -0777 -e '
     my $j = eval { decode_json(scalar <STDIN>) };
-    exit 1 unless ref $j eq "HASH" && defined $j->{response};
-    open my $r, ">", $ARGV[0] or exit 1; print $r $j->{response}; close $r;
+    exit 1 unless ref $j eq "HASH";
     my $t = ref $j->{usage} eq "HASH" ? $j->{usage}{total_tokens} : undef;
-    if (defined $t && $t =~ /^\d+$/) { open my $f, ">", $ARGV[1] or exit 1; print $f "$t\n"; close $f }
+    if (defined $t && !ref $t && $t =~ /^[0-9]+$/) {
+      open my $f, ">", $ARGV[1] or exit 1;
+      print $f "$t\n" or exit 1; close $f or exit 1;
+    }
+    my $r = $j->{response};
+    exit 1 unless defined $r && !ref $r;
+    open my $o, ">:encoding(UTF-8)", $ARGV[0] or exit 1;
+    print $o $r or exit 1; close $o or exit 1;
   ' "$out/report.md" "$out/tokens" < "$out/agy.json" ||
     cp "$out/agy.json" "$out/report.md"
 }
