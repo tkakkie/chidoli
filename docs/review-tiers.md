@@ -101,8 +101,9 @@ why; that includes a finding a reviewer called blocking. Never an issue
 that needs a decision or the maintainer, nor one labeled `needs-human`,
 `question` or `safety-hole`: those are not deferred. `non-blocking` is
 removed as soon as new facts make the issue blocking or such a label is
-added, and checked again at the freeze. The orchestrator takes `non-blocking` issues only when the loop
-has nothing else ready, and before the version is accepted.
+added, and checked again at the freeze. The orchestrator takes `non-blocking` issues alongside other work
+after the freeze ([workflow.md](workflow.md#freezing-a-specification)), and
+settles them before the version is accepted.
 
 Each `found-in-review` issue names where it came from on its first line:
 `Source: #<pull request>, round <n>, <reviewer>` (or `freeze review`,

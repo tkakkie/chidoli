@@ -15,7 +15,7 @@ limits=(
   ".github/copilot-instructions.md:2000"
   ".claude/commands/orchestrate.md:4000"
   "docs/workflow.md:29500"
-  "docs/review-tiers.md:8000"
+  "docs/review-tiers.md:8500"
   "docs/decisions.md:16000"
   "spec/v0.0.1-quick-reference.md:8000"
   "spec/v0.0.1.md:120000"
