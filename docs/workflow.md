@@ -7,9 +7,13 @@ pass or fail, not an AI.** A human is involved in only three things:
 2. Accepting a version as complete.
 3. Accepting or rejecting a change to [decisions](decisions.md).
 
-Before anything reaches the human for one of these, it is reviewed once by
-Codex (GPT-6.3 Astra) and once by Antigravity (Gemini 4 Carbon), and the
-findings are fixed or answered. The human sees the result only after that.
+Before anything reaches the human for one of these, two reviews have run,
+never by an author: the change itself, as
+[`review-tiers.md`](review-tiers.md) says by branch and tier, and the
+decision asked of the human, by Codex (GPT-6.3 Astra) and Antigravity
+(Gemini 4 Carbon) ("Before a human decision" there). Findings are fixed or
+answered, and a review that did not run is named with its reason. The human
+sees the result only after that.
 
 Every human intervention is recorded in
 [`log/interventions.md`](../log/interventions.md).
@@ -200,9 +204,10 @@ a third round. Its instructions are in
   need the maintainer; it is added as soon as that is known, often while
   the agents are still reviewing. `ready-for-human` says it is the
   maintainer's turn now. The orchestrator adds it to a pull request when
-  the review rounds and Copilot's review are answered, the threads resolved
-  and every check except `human-gate` passes; to an issue, an `escalated`
-  pull request or a twice-failed run when it stops there. It removes it
+  the review rounds, the decision review and Copilot's review are
+  answered, the threads resolved and every check except `human-gate`
+  passes; to an issue, an `escalated` pull request or a twice-failed run
+  when it stops there. It removes it
   when it pushes again. Only
   items with `ready-for-human` are in *Needs human* on the board and in the
   digest; until then a `needs-human` item stays *In review*. The maintainer

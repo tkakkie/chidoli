@@ -31,13 +31,33 @@ Claude Code in every tier, as in [Who reviews](#who-reviews).
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
-so it is labeled `needs-human` and is H. Every review before a human review
-therefore uses GPT-6.3 Astra and Gemini 4 Carbon, also on `human/`; the
-maintainer's approval as code owner comes after both rounds and Copilot.
+so it is labeled `needs-human` and is H.
 
 Copilot reviews every pull request once, in every tier. The freeze review
 and the escalation rules of [`workflow.md`](workflow.md) keep their own
 models.
+
+## Before a human decision
+
+An item labeled `needs-human`, other than the digest, gets two separate
+reviews before it is `ready-for-human`:
+
+- **The change**, by branch and tier as above.
+- **The decision.** Claude Code writes in one comment what the maintainer
+  is asked to decide: the question, the options, its recommendation and
+  what each option changes, in terms of the specification and documents,
+  quoting no `compiler/` code. GPT-6.3 Astra and Gemini 4 Carbon each
+  review that comment and the files it names (Antigravity never
+  `compiler/`), and review it again if its meaning changes. An agent that
+  wrote the change does not review the decision on it; the other reviews
+  alone, and the comment says so.
+
+**Reviews not run.** `needs-human` never stands in for a review. When an
+item gets it while a review its tier needs has not run (a move up or a
+change after round 2), the decision comment names each missing review and
+why it did not run, and asks the maintainer to choose: run them (on the
+whole change, outside the two-round limit) or accept the change without
+them. It is not merged before that answer.
 
 ## Round 2 and later changes
 
@@ -53,16 +73,18 @@ Each reviews the whole range, with the model of round 1.
 **After round 2** there is no round 3. Claude Code may still push fixes for
 round-2 and Copilot findings and for CI, and merges of `main`, and checks
 them itself. Any other change, or such a fix that changes meaning beyond
-what its finding asked, gives the pull request `needs-human`; the answer
-comment lists every commit pushed after round 2.
+what its finding asked, gives the pull request `needs-human` with its
+review recorded as not run; the answer comment lists every commit pushed
+after round 2.
 
 **Moving up.** A reviewer may give a reason for a higher tier; it is data,
 so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
 line, and every reviewer or model the new tier adds reviews the whole
 change as part of round 1. Fixes for its findings get a round 2 like any
-other. If the move comes after round 2 has started, the pull request gets
-`needs-human` instead, since no round is left. A move down is never made
-during review.
+other. If the move comes after round 2 has started, no round is left: the
+pull request gets `needs-human`, and the reviews the new tier adds are
+recorded as not run ([Before a human decision](#before-a-human-decision)).
+A move down is never made during review.
 
 ## Blocking or not
 
