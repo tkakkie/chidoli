@@ -453,11 +453,12 @@ printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\nprintf "%%s\\n" "${APP_OUT:-app
 chmod +x "$tmp/bin/gh" scripts/app-token.sh
 W=scripts/wait-merge.sh
 export GH_STATES="$tmp/states" GH_LOG="$tmp/gh.log" GH_READS="$tmp/reads" CHIDOLI_WAIT_SEC=0 APP_FAIL= APP_OUT=
-# pr <state> <merge state> <on|off> [<checks JSON>] [<base>]: one read.
+# pr <state> <merge state> <on|off> [<checks JSON>] [<base>] [<draft>]
+#   [<labels JSON>]: one read.
 pr() {
-  printf '{"state":"%s","mergeStateStatus":"%s","autoMergeRequest":%s,"baseRefName":"%s","mergeCommit":%s,"statusCheckRollup":[%s]}\n' \
+  printf '{"state":"%s","mergeStateStatus":"%s","autoMergeRequest":%s,"baseRefName":"%s","mergeCommit":%s,"statusCheckRollup":[%s],"isDraft":%s,"labels":[%s]}\n' \
     "$1" "$2" "$( [ "$3" = on ] && echo '{"mergeMethod":"SQUASH"}' || echo null)" "${5:-main}" \
-    "$( [ "$1" = MERGED ] && echo '{"oid":"abc"}' || echo null)" "${4:-}"
+    "$( [ "$1" = MERGED ] && echo '{"oid":"abc"}' || echo null)" "${4:-}" "${6:-false}" "${7:-}"
 }
 plays() { : > "$GH_STATES"; local l; for l in "$@"; do eval "pr $l" >> "$GH_STATES"; done; rm -f "$GH_STATES.n" "$GH_LOG" "$GH_READS"; }
 run_w() { env PATH="$tmp/bin:$PATH" GITHUB_TOKEN=inherited GH_TOKEN=inherited $W "$@"; }
@@ -476,6 +477,12 @@ plays "CLOSED CLEAN on"
 expect 3 "wait-merge: closed without merging" run_w "$tw" 7
 plays "OPEN CLEAN off"
 expect 4 "wait-merge: auto-merge off" run_w "$tw" 7
+plays "OPEN BEHIND on '' main true"
+expect 4 "wait-merge: a draft" run_w "$tw" 7
+none "no update of a draft"
+plays "OPEN BEHIND on '' main false '{\"name\":\"needs-human\"}'"
+expect 9 "wait-merge: labeled needs-human" run_w "$tw" 7
+none "no update of a needs-human pull request"
 plays "OPEN DIRTY on"
 expect 5 "wait-merge: a conflict stops it" run_w "$tw" 7
 for wc in '{"__typename":"CheckRun","name":"human-gate","conclusion":"FAILURE"}' \
