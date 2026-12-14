@@ -201,13 +201,11 @@ a third round. Its instructions are in
 - **Milestones** are versions (`v0.0.1` … `v0.1.0`). Every issue and pull
   request gets the milestone of the version it belongs to.
 - **Labels** say who and what: `role: spec`, `role: test`, `role: impl` and
-  `role: human` are added automatically from the branch prefix;
-  `needs-human`, `escalated`, `safety-hole`, `found-in-review`,
-  `change-request`, `question`, and the review-round labels are added by
-  whoever finds the situation.
+  `role: human` are added automatically from the branch prefix; the
+  others by whoever finds the situation.
 - **`needs-human` and `ready-for-human`.** `needs-human` says an item will
-  need the maintainer; it is added as soon as that is known, often while
-  the agents are still reviewing. `ready-for-human` says it is the
+  need the maintainer; it is added as soon as that is known.
+  `ready-for-human` says it is the
   maintainer's turn now. The orchestrator adds it to a pull request when
   the review rounds, the decision review and Copilot's review are
   answered, the threads resolved and every check except `human-gate`
@@ -218,21 +216,27 @@ a third round. Its instructions are in
   digest; until then a `needs-human` item stays *In review*. The maintainer
   removes both labels when done, except as below.
 - **Closing decided issues.** The App closes a `needs-human` decision
-  issue, workflow review, `change-request` or `question`, unless `escalated`
-  or asking to confirm syntax, accept a version or move a milestone. With
+  issue, workflow review, `change-request` or `question`; never the
+  digest, an `escalated` issue, a failed run, or one asking to confirm
+  syntax, accept a version or move an issue to another milestone. With
   `ready-for-human` it posts a *request* naming the decision comment, again
-  when that comment changes. The *decision* is the maintainer's latest
-  after it: approving, unlabeling or merging a pull request then saying
-  `Carries out #<n>`, or an answer on the issue or the digest (naming
-  `#<n>`), read like digest replies. Conflicting decisions, or a comment
+  when that comment changes. A *decision* is the maintainer's, after the
+  latest request: approving, removing `needs-human` from or merging a pull
+  request that then said `Carries out #<n>` and has merged; or an answer on
+  the digest (naming `#<n>`) or the issue, read like digest replies and
+  newer than the App's last comment naming a decision, which later passes
+  take as acted on. The latest applies; conflicting ones, or a comment
   changed since, get a new request. When work starts, the App removes
-  `ready-for-human` and comments naming the decision; an open choice keeps
-  the label. Once all decided has merged unchanged in substance, approval
-  not withdrawn, and nothing else is asked, it removes the labels, comments
-  naming the decision and pull requests, and closes the issue; the
-  orchestrator moves it to Done. Each step first checks whether it was
-  done. A reopened issue needs a new decision; in doubt, it stays open.
-  Pull requests say `Carries out #<n>`, never a closing keyword.
+  `ready-for-human` and comments naming the decision; while a choice is
+  open the label stays and the digest names it. Once every choice is
+  answered, all decided has merged unchanged in substance, approval not
+  withdrawn, and nothing else is asked, the App comments naming the
+  decision and pull requests, closes the issue and removes its labels; the
+  orchestrator moves it to Done. Step 1 finishes what such a comment left
+  undone, checking first what was done. A reopened issue is closed again,
+  here or under *Settled issues*, only on grounds newer than the
+  reopening; in doubt, it stays open. Pull requests say `Carries out #<n>`,
+  never a closing keyword.
 - **Auto-merge** (squash) is enabled on a pull request once its Copilot
   review has been answered and its threads resolved, so it merges as soon as
   CI passes — except pull requests labeled `needs-human`, which wait for the
@@ -251,16 +255,14 @@ a third round. Its instructions are in
 - The **project board** ([chidoli](https://github.com/users/tkakkie/projects/1))
   shows every issue and pull request by status: To do, In progress,
   In review, Needs human, Done. Whoever opens an issue or pull request adds
-  it (`gh project item-add 1 --owner tkakkie --url <url>`) and moves it as
-  its state changes; merged and closed items go to Done.
+  it and moves it as its state changes; merged and closed items go to Done.
 
 ## Orchestration
 
 Claude Code is also the **orchestrator**: it drives the loop above, starts
 Codex and Antigravity, runs the reviews and merges, and stops only where a
-human is needed. A local scheduled task on the maintainer's Mac starts an
-orchestration session with the `/orchestrate` command once a day; the
-maintainer may also start one at any time. A session that finds another
+human is needed. A scheduled task on the maintainer's Mac runs
+`/orchestrate` daily; the maintainer may also start a session. A session that finds another
 one running ([`scripts/orchestrate-lock.sh`](../scripts/orchestrate-lock.sh))
 stops at once. The session works through passes until every
 remaining item waits for the maintainer.
@@ -322,8 +324,8 @@ One open issue, **Waiting for the maintainer**, opened by the App and
 labeled `needs-human` (no milestone), holds the digest. At the end of a
 session in which anything changed (something merged, or an item was added
 to or left *Needs human*), the orchestrator rewrites its body and adds a
-comment so the maintainer is notified, hiding the App's earlier ones as
-outdated, never anyone else's; otherwise it leaves it alone. It
+comment so the maintainer is notified, hiding only the App's older digest
+notifications, as outdated; otherwise it leaves it alone. It
 lists:
 
 - Each `ready-for-human` item, in the order to look at it, with the decision it
@@ -371,8 +373,7 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 - One agent run at a time per role, and at most two writing runs at once.
 - An agent run times out after one hour. An orchestration session runs
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
-  run`, which holds the lock against takeover while the action runs, and
-  every wait through `hold`, which refreshes the lock every minute and
+  run` and every wait through `hold`, which keep the lock; `hold` also
   bounds the wait. A session that lost the lock stops at once and does
   nothing more. After ten hours it starts nothing new: it updates the
   digest, releases the lock and stops.
@@ -477,8 +478,7 @@ specification".
 - **Deterministic tests.** A test must not depend on time, randomness,
   order of execution or the machine. A test that fails only sometimes is
   fixed or removed first, before any other work on its role.
-- **Cost record.** `scripts/run-agent.sh` appends one line per run (agent,
-  model, mode, seconds, exit status, tokens when the agent reports them) to
+- **Cost record.** `scripts/run-agent.sh` appends one line per run to
   `~/.local/state/chidoli/runs.tsv`, outside the repository.
 
 ## Interventions
