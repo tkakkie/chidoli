@@ -86,6 +86,7 @@ while :; do
   [ "$base" = main ] || { echo "#$pr is based on $base, not main." >&2; exit 8; }
   [ "$merge" = DIRTY ] && { echo "#$pr conflicts with main." >&2; exit 5; }
   [ "$failed" != - ] && { echo "#$pr: failed checks: $failed" >&2; exit 6; }
+  [ "$(date +%s)" -lt "$end" ] || { echo "#$pr is still not merged ($merge)." >&2; exit 7; }
   if [ "$merge" = BEHIND ]; then
     locked "the lock check" "$L" check "$token" >/dev/null
     app=$("$dir/app-token.sh") && [[ "$app" =~ ^[^[:space:]]+$ ]] ||
@@ -94,6 +95,5 @@ while :; do
     unset app
     echo "#$pr was behind main; updated it."
   fi
-  [ "$(date +%s)" -lt "$end" ] || { echo "#$pr is still not merged ($merge)." >&2; exit 7; }
   locked "the pause" "$L" hold "$token" $((pause + 60)) -- sleep "$pause"
 done
