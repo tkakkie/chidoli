@@ -24,7 +24,7 @@ tier that fits and writes it in the description (`Tier: M`).
 | --- | --- | --- |
 | D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol`, `gemini-4-neon-medium` |
 | M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra`, `gemini-4-carbon-medium` (round 2: `gemini-4-neon-medium`); others: as D |
-| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
+| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` (round 2: `gemini-4-neon-medium`) |
 
 The models are those of Codex and Antigravity. On `impl/` the reviewer is
 Claude Code in every tier, as in [Who reviews](#who-reviews).
@@ -69,7 +69,7 @@ range is not empty. Each answer comment names the commit its round read.
 **Who.** Every round-1 reviewer with a finding the range answers. If the
 range holds any change that answers no finding, every round-1 reviewer.
 Each reviews the whole range, with the model of round 1, except that
-Antigravity uses `gemini-4-neon-medium` in round 2 of tier M.
+Antigravity uses `gemini-4-neon-medium` in every round 2.
 
 **After round 2** there is no round 3. Claude Code may still push fixes for
 round-2 and Copilot findings and for CI, and merges of `main`, and checks
