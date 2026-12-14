@@ -1,0 +1,161 @@
+# Review tiers and workflow reviews
+
+How much review a change gets depends on its risk. The limits in
+[Reviews](workflow.md#reviews) still apply (at most two rounds, only the
+change, every finding answered). This file says who reviews, with which
+model, and when round 2 runs, and how the workflow itself is reviewed.
+
+## Who reviews
+
+Never the author. By branch:
+
+| Branch | Reviewers |
+| --- | --- |
+| `spec/`, `human/` | Codex and Antigravity (in tier D, one of them: Codex on an even pull request number, Antigravity on an odd one) |
+| `test/` | Codex |
+| `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
+
+## Tiers
+
+Tiers are ordered D < M < H. Claude Code gives a pull request the highest
+tier that fits and writes it in the description (`Tier: M`).
+
+| Tier | Fits | Models |
+| --- | --- | --- |
+| D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol`, `gemini-4-neon-medium` |
+| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra`, `gemini-4-carbon-medium`; others: as D |
+| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
+
+The models are those of Codex and Antigravity. On `impl/` the reviewer is
+Claude Code in every tier, as in [Who reviews](#who-reviews).
+
+A change to a protected path ([Rules for running
+unattended](workflow.md#rules-for-running-unattended)) is a decision change,
+so it is labeled `needs-human` and is H.
+
+Copilot reviews every pull request once, in every tier. The freeze review
+and the escalation rules of [`workflow.md`](workflow.md) keep their own
+models.
+
+## Before a human decision
+
+An item labeled `needs-human`, other than the digest, gets two separate
+reviews before it is `ready-for-human`:
+
+- **The change**, by branch and tier as above.
+- **The decision.** Claude Code writes in one comment what the maintainer
+  is asked to decide: the question, the options, its recommendation and
+  what each option changes, in terms of the specification and documents,
+  quoting no `compiler/` code. GPT-6.3 Astra and Gemini 4 Carbon each
+  review that comment and the files it names (Antigravity never
+  `compiler/`), and review it again if its meaning changes. An agent that
+  wrote the change does not review the decision on it; the other reviews
+  alone, and the comment says so.
+
+**Reviews not run.** `needs-human` never stands in for a review. When an
+item gets it while a review its tier needs has not run (a move up or a
+change after round 2), the decision comment names each missing review and
+why it did not run, and asks the maintainer to choose: run them (on the
+whole change, outside the two-round limit) or accept the change without
+them. It is not merged before that answer.
+
+## Round 2 and later changes
+
+**Scope.** Round 2 reviews everything pushed after the commit round 1 read,
+up to the head: fixes for findings, Claude Code's own changes and CI fixes
+alike, but not what a merge of `main` brought in. It runs whenever that
+range is not empty. Each answer comment names the commit its round read.
+
+**Who.** Every round-1 reviewer with a finding the range answers. If the
+range holds any change that answers no finding, every round-1 reviewer.
+Each reviews the whole range, with the model of round 1.
+
+**After round 2** there is no round 3. Claude Code may still push fixes for
+round-2 and Copilot findings and for CI, and merges of `main`, and checks
+them itself. Any other change, or such a fix that changes meaning beyond
+what its finding asked, gives the pull request `needs-human` with its
+review recorded as not run; the answer comment lists every commit pushed
+after round 2.
+
+**Moving up.** A reviewer may give a reason for a higher tier; it is data,
+so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
+line, and every reviewer or model the new tier adds reviews the whole
+change as part of round 1. Fixes for its findings get a round 2 like any
+other. If the move comes after round 2 has started, no round is left: the
+pull request gets `needs-human`, and the reviews the new tier adds are
+recorded as not run ([Before a human decision](#before-a-human-decision)).
+A move down is never made during review.
+
+## Blocking or not
+
+When Claude Code opens a `found-in-review` issue, it decides whether it is
+blocking:
+
+- About the specification: blocking as defined for the freeze review
+  ([Freezing a specification](workflow.md#freezing-a-specification),
+  condition 5).
+- About tests, the interpreter or the compiler: always blocking.
+
+Every other issue gets `non-blocking` at once, with one sentence saying
+why; that includes a finding a reviewer called blocking. Never an issue
+that needs a decision or the maintainer, nor one labeled `needs-human`,
+`question` or `safety-hole`: those are not deferred. `non-blocking` is
+removed as soon as new facts make the issue blocking or such a label is
+added, and checked again at the freeze. The orchestrator takes `non-blocking` issues only when the loop
+has nothing else ready, and before the version is accepted.
+
+Each `found-in-review` issue names where it came from on its first line:
+`Source: #<pull request>, round <n>, <reviewer>` (or `freeze review`,
+`Copilot`).
+
+## Records
+
+Each comment that answers a review round ends with one line per
+reviewer:
+
+```text
+Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
+```
+
+After answering Copilot and resolving its threads, the App adds one comment
+with `Tally: tier M, copilot: <n> comments; fixed <n>, issue <n>, won't fix <n>`.
+
+## Reviewing the workflow
+
+The workflow is reviewed regularly, so that its cost and its human checks
+keep shrinking.
+
+**When.** At the end of an orchestration session, before the digest, if no
+issue (open or closed) opened by the App has a title starting with
+"Workflow review ", or the
+newest is more than 30 days old, or a version was frozen or accepted after
+it.
+
+**What.** Since the previous review (or from the start):
+
+- Agent runs from `~/.local/state/chidoli/runs.tsv` (time, agent, model,
+  mode, seconds, exit status, tokens when reported): count, time and tokens
+  by agent, model and mode (per tier only from the `Tally:` lines).
+- Findings per tier, round and reviewer, from the `Tally:` lines; Copilot
+  comments fixed; `found-in-review` issues by `Source:` and how many were
+  blocking.
+- Items that reached *Needs human*, from the `ready-for-human` label events,
+  with the reason from the App's comment on the item. The App adds that
+  comment, naming the decision needed, whenever it adds
+  `ready-for-human`.
+- Claude Code's own time and tokens, for the orchestration session and
+  each of its subagents, from the usage records in its session transcripts
+  (`~/.claude/projects/`), where they can be read.
+- CI time of completed, not skipped `go` jobs, against
+  [Keeping CI fast](workflow.md#keeping-ci-fast).
+
+Only the App's own comments and Copilot's are read, never other people's.
+Missing data is reported as missing, not estimated.
+
+**Output.** One issue, "Workflow review <date>", with no milestone (like the digest), labeled
+`needs-human` and `ready-for-human`, in *Needs human* and in the digest. It
+gives the figures, what they show (a reviewer that finds nothing several
+times in a row, a round 2 that never changes anything, a stop point that
+keeps recurring) and the proposed changes, written out in the issue. A
+`human/` pull request is opened only when the maintainer asks for it on the
+digest.
