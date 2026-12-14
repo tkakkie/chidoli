@@ -249,11 +249,12 @@ expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"
 echo "plain report" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
 [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "and records its tokens as missing" || bad "and records its tokens as missing"
 
-for j in '{"error":"x","usage":{"total_tokens":7}}' '{"response":{"a":1},"usage":{"total_tokens":7}}'; do
-  fresh
+n=6
+for j in '{"error":"x","usage":{"total_tokens":7}}' '{"response":{"a":1},"usage":{"total_tokens":8}}' '{"response":42,"usage":{"total_tokens":9}}'; do
+  fresh; n=$((n + 1)); rows=$(wc -l < "$aux/runs.tsv")
   expect 0 "an agent with JSON output and no text response" env DUMMY_JSON="$j" "${RA[@]}"
   printf '%s\n' "$j" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
-  [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = 7 ] && ok "and still records its tokens" || bad "and still records its tokens"
+  [ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = $n ] && ok "and records its tokens once" || bad "and records its tokens once"
 done
 
 fresh
