@@ -254,38 +254,38 @@ a third round. Its instructions are in
 - **Labels** say who and what: `role: spec`, `role: test`, `role: impl` and
   `role: human` are added automatically from the branch prefix; the
   others by whoever finds the situation.
-- **`needs-human` and `ready-for-human`.** `needs-human` says an item will
-  need the maintainer; it is added as soon as that is known.
-  `ready-for-human` says it is the
-  maintainer's turn now. The orchestrator adds it to a pull request when
+- **`needs-human` and `ready-for-human`.** `needs-human` is added as soon as
+  an item is known to need the maintainer; `ready-for-human` when it is
+  the maintainer's turn. The orchestrator adds it to a pull request when
   the review rounds, the decision review and Copilot's review are
   answered, the threads resolved and every check except `human-gate`
   passes; to an issue, an `escalated` pull request or a twice-failed run
   when it stops there. It removes it when it pushes again. Only items with
   `ready-for-human` are in *Needs human* on the board and in the digest; until then a `needs-human` item stays *In review*. The maintainer
   removes both labels when done, except as below.
-- **Closing decided issues.** The App closes a `needs-human` decision
-  issue, workflow review, `change-request` or `question`; never the
-  digest, an `escalated` issue, a failed run, or one asking to confirm
-  syntax, accept a version, waive a review or move an issue's milestone
-  (closing never does those). With `ready-for-human` it posts a *request*
-  naming the decision comment, again when that comment changes. A
-  *decision* is the maintainer's, after the latest request: approving,
-  removing `needs-human` from or merging a merged pull request saying
-  `Carries out #<n>` then and at merge; or an answer on the digest (naming
-  `#<n>`) or the issue, read like digest replies and newer than the App's
-  last comment naming a decision. When work starts, the App comments
-  naming the decision, then removes `ready-for-human`; later passes take
-  that comment, rechecking the reply, as the decision acted on. The latest
-  applies; conflicting ones, or that comment or reply changed since, get a
-  new request; while a choice is open, `ready-for-human` is on and the
-  digest names the choice. Once every choice is answered, all decided has
-  merged unchanged in substance, approval not withdrawn, and nothing else
-  is asked, the App comments naming the decision and any pull requests,
-  removes `needs-human` and `ready-for-human`, and closes the issue; the
-  orchestrator moves it to Done. Step 1 checks decided issues, moves closed
-  ones to Done, and resumes an unfinished closing only while its
-  conditions hold, checking first what was done. A reopened issue closes
+- **Closing decided issues.** The App closes these *covered* `needs-human`
+  issues: a decision issue, workflow review, `change-request` or
+  `question`; never the digest, an `escalated` issue, a failed run, or one
+  asking to confirm syntax, accept a version or move an issue's milestone
+  (closing never does those, nor waives a review). With `ready-for-human`
+  it posts a *request* naming the decision comment, again when that
+  comment changes. A *decision* is the maintainer's, after the latest
+  request: approving, removing `needs-human` from or merging a merged pull
+  request saying `Carries out #<n>` then and at merge; or an answer on the
+  digest (naming `#<n>`) or the issue, read like digest replies and newer
+  than the last one acted on. When work starts, the App comments naming
+  the decision and, once no choice is open, removes `ready-for-human`;
+  later passes take that comment, rechecking the reply, as the decision
+  acted on. The latest applies; conflicting ones, or the decision comment
+  or reply changed since, get a new request; while a choice is open,
+  `ready-for-human` is on and the digest names it. Once every choice is
+  answered, all decided has merged unchanged in substance, approval not
+  withdrawn, and nothing else is asked, the App comments naming the
+  decision and any pull requests, removes `needs-human` and
+  `ready-for-human`, and closes the issue; the orchestrator moves it to
+  Done. No step runs twice: step 1 checks covered issues, moves closed
+  ones to Done, and resumes any unfinished step, closing only while its
+  conditions hold, else restoring `needs-human`. A reopened issue closes
   again, here or under *Settled issues*, only on grounds newer than the
   reopening; in doubt, it stays open. Pull requests say `Carries out #<n>`,
   never a closing keyword.
@@ -294,12 +294,12 @@ a third round. Its instructions are in
   fails while that label is on; the maintainer removes it, then merges or
   enables auto-merge.
 - **Rules on `main`**: pull requests only, squash merges only, required
-  checks (`paths`, `go`, `human-gate`) passing on a branch that is up to
-  date with `main`, all review threads resolved, no force pushes; admins
+  checks (`paths`, `go`, `human-gate`) passing on a branch up to date
+  with `main`, all review threads resolved, no force pushes; admins
   included. A pull request that changes a protected path also needs the
   maintainer's approval as code owner (`.github/CODEOWNERS`); the
-  maintainer's own `human/` pull requests may bypass it. When a pull request falls behind
-  `main`, the orchestrator updates it.
+  maintainer's own `human/` pull requests may bypass it. The
+  orchestrator updates any pull request behind `main`.
 - The **project board** ([chidoli](https://github.com/users/tkakkie/projects/1))
   shows every issue and pull request by status: To do, In progress,
   In review, Needs human, Done. Whoever opens an issue or pull request adds
@@ -381,7 +381,7 @@ One open issue, **Waiting for the maintainer**, opened by the App and
 labeled `needs-human` (no milestone), holds the digest. At the end of a
 session in which anything changed (something merged, or an item was added
 to or left *Needs human*), the orchestrator rewrites its body and adds a
-comment so the maintainer is notified, hiding only the App's older digest
+comment to notify the maintainer, hiding only the App's older digest
 notifications, as outdated; otherwise it leaves it alone. It
 lists:
 
@@ -395,7 +395,8 @@ ends with the id of the last reply acted on. At the start of a session the
 orchestrator reads only the maintainer's replies newer than that, filtered
 before reading
 (`gh api --paginate repos/tkakkie/chidoli/issues/<n>/comments --jq '.[] | select(.user.login == "tkakkie" and .id > <last>)'`);
-other comments are never read. A reply decides what the orchestrator does
+other comments are never read, except a reply the App named as a decision,
+reread by its id. A reply decides what the orchestrator does
 next; except for closing a decided issue (above), it never stands in for
 the actions reserved to the maintainer:
 removing `needs-human` and approving as code owner.
@@ -403,13 +404,13 @@ removing `needs-human` and approving as code owner.
 ### GitHub identity
 
 The orchestrator acts on GitHub as the GitHub App **chidoli-agents**, not as
-the maintainer. It mints a token at the start of each pass (a token lasts one
-hour) with [`scripts/app-token.sh`](../scripts/app-token.sh), which reads the
-App's private key from outside the repository
-(`~/.config/chidoli/app.pem` by default). It mints a fresh token for each
-command that writes to GitHub, so a token never expires in the middle of a
-pass, and it never exports the token: the agents must not inherit it, and
-`run-agent.sh` also removes GitHub tokens from their environment.
+the maintainer. It mints tokens (each lasts an hour) with
+[`scripts/app-token.sh`](../scripts/app-token.sh), which reads the App's
+private key from outside the repository (`~/.config/chidoli/app.pem` by
+default). It mints a fresh token for each command that writes to GitHub, so
+none expires mid-pass, and it never exports the token: the agents must not
+inherit it, and `run-agent.sh` also removes GitHub tokens from their
+environment.
 
 The App cannot change the project board, owned by a user account, so board
 commands run with the maintainer's login. Copilot does not review the App's
