@@ -53,7 +53,7 @@ esac
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-rm -f "$out/agy.json" "$out/tokens" 2>/dev/null || true   # never split a previous run's output
+rm -f "$out/report.md" "$out/agy.json" "$out/tokens" 2>/dev/null || true   # no previous run's output
 worktree=$(cd "$worktree" && pwd)
 run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
 case "$run_log" in /*) ;; *) run_log="$PWD/$run_log" ;; esac
@@ -89,7 +89,7 @@ record() {
 # split_agy: Antigravity's JSON output into report.md and tokens.
 split_agy() {
   rm -f "$out/tokens" 2>/dev/null || true
-  [ -f "$out/agy.json" ] || return 0
+  [ -s "$out/agy.json" ] || return 0
   perl -MJSON::PP -0777 -e '
     my $j = eval { decode_json(scalar <STDIN>) };
     exit 1 unless ref $j eq "HASH";

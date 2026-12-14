@@ -211,7 +211,8 @@ cat > "$aux/bin/agy" <<EOF
 # DUMMY_DOUBLE: an orphaned helper starts the child, in its own group.
 # DUMMY_EXIT_AFTER: exit after that many seconds, leaving the child.
 # DUMMY_RAW: print plain text instead of JSON with a token count.
-# DUMMY_JSON: print this instead.
+# DUMMY_JSON: print this instead. DUMMY_SILENT: exit 1 at once, printing nothing.
+[ -n "\${DUMMY_SILENT:-}" ] && exit 1
 [ -n "\${DUMMY_TRAP:-}" ] && trap '' TERM
 echo \$\$ > "$aux/agent"
 if [ -n "\${DUMMY_DOUBLE:-}" ]; then
@@ -249,6 +250,9 @@ expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"
 echo "plain report" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
 [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "and records its tokens as missing" || bad "and records its tokens as missing"
 
+fresh
+expect 1 "an agent that fails with no output" env DUMMY_SILENT=1 "${RA[@]}"
+[ ! -e "$aux/out/report.md" ] && ok "leaves no report from an earlier run" || bad "leaves no report from an earlier run"
 n=6
 for j in '{"error":"x","usage":{"total_tokens":7}}' '{"response":{"a":1},"usage":{"total_tokens":8}}' '{"response":42,"usage":{"total_tokens":9}}'; do
   fresh; n=$((n + 1)); rows=$(wc -l < "$aux/runs.tsv")
