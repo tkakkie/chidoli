@@ -394,7 +394,7 @@ loop. These rules keep both small.
 | Every agent | `AGENTS.md`, the files its task names | `log/`, archived files |
 | Specification author | `docs/design/`, `docs/decisions.md`, `spec/` | — |
 | Test author, implementer | The quick reference, then only the specification sections the task names | `docs/design/` |
-| Reviewer | The diff and the sections it touches | The rest of the repository |
+| Reviewer | The diff and the sections it touches; in round 2 of a tier-H `spec/` pull request, also every section the pull request changed, as context only (findings stay in the round's range) | The rest of the repository |
 
 A prompt names the sections to read by number ("6.2 and 13.3"), never "the
 specification".
