@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/orchestrate-lock.sh, scripts/supervise.pl,
-# scripts/run-agent.sh (with a dummy agent) and scripts/check-inbox.sh in a
+# scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh (with a
+# stub gh) and scripts/check-inbox.sh in a
 # throw-away repository. Run by scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
 set -euo pipefail
@@ -11,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" scripts/
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
 lock="$tmp/.git/chidoli-orchestrate.lock"
@@ -431,6 +432,51 @@ gone_now "$tmp/child" "and its child"
 # --- Inbox ---
 q=inbox/questions; c=inbox/change-requests
 file() { printf '# t\n\n- From: x\n%s\n\n## Answer\n' "$2" > "$1"; git add -A; }
+# scripts/wait-merge.sh, with a stub gh that plays back one pull request
+# state per read ("state merge auto commit failed", as its --jq prints).
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "pr view") n=$(cat "$GH_STATES.n" 2>/dev/null || echo 1)
+    echo $((n + 1)) > "$GH_STATES.n"
+    sed -n "${n}p" "$GH_STATES" | grep . || exit 1 ;;
+  "pr update-branch") echo "update $3 ${GH_TOKEN:-none}" >> "$GH_LOG" ;;
+  *) exit 1 ;;
+esac
+STUB
+printf '#!/bin/sh\necho app-token\n' > scripts/app-token.sh
+chmod +x "$tmp/bin/gh" scripts/app-token.sh
+W=scripts/wait-merge.sh
+export GH_STATES="$tmp/states" GH_LOG="$tmp/gh.log" CHIDOLI_WAIT_SEC=0
+# plays <lines...>: the states the stub gives, one per read.
+plays() { printf '%s\n' "$@" > "$GH_STATES"; rm -f "$GH_STATES.n" "$GH_LOG"; }
+tw=$($L acquire)
+plays "OPEN BEHIND on - -" "OPEN BLOCKED on - -" "MERGED CLEAN on abc -"
+expect 0 "wait-merge updates a branch behind main, then sees it merged" env PATH="$tmp/bin:$PATH" $W "$tw" 7
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "update 7 app-token" ] && ok "the update runs once, as the App" || bad "the update runs once, as the App"
+plays "OPEN BLOCKED on - -" "MERGED CLEAN on abc -"
+expect 0 "wait-merge waits while checks run" env PATH="$tmp/bin:$PATH" $W "$tw" 7
+[ -e "$GH_LOG" ] && bad "no update when not behind" || ok "no update when not behind"
+plays "CLOSED CLEAN on - -"
+expect 3 "wait-merge: closed without merging" env PATH="$tmp/bin:$PATH" $W "$tw" 7
+plays "OPEN CLEAN off - -"
+expect 4 "wait-merge: auto-merge off" env PATH="$tmp/bin:$PATH" $W "$tw" 7
+plays "OPEN DIRTY on - -"
+expect 5 "wait-merge: a conflict stops it" env PATH="$tmp/bin:$PATH" $W "$tw" 7
+plays "OPEN BLOCKED on - human-gate"
+expect 6 "wait-merge: a failed check stops it" env PATH="$tmp/bin:$PATH" $W "$tw" 7
+plays "OPEN BLOCKED on - -"
+expect 7 "wait-merge: the time limit" env PATH="$tmp/bin:$PATH" $W "$tw" 7 0
+plays
+expect 1 "wait-merge: a failed read" env PATH="$tmp/bin:$PATH" $W "$tw" 7
+plays "OPEN BEHIND on - -"
+expect 125 "wait-merge: no update without the lock" env PATH="$tmp/bin:$PATH" $W nope 7
+[ -e "$GH_LOG" ] && bad "nothing written without the lock" || ok "nothing written without the lock"
+expect 2 "wait-merge: usage" $W "$tw" seven
+$L release "$tw" >/dev/null 2>&1 || bad "wait-merge tests release the lock"
+unset GH_STATES GH_LOG CHIDOLI_WAIT_SEC
+
 I=scripts/check-inbox.sh
 expect 0 "only .gitkeep and README: well formed" $I
 expect 0 "only .gitkeep and README: freeze allowed" $I --freeze v0.0.1

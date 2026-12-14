@@ -13,7 +13,7 @@ limits=(
   "CLAUDE.md:1000"
   "AGENTS.md:5000"
   ".github/copilot-instructions.md:2000"
-  ".claude/commands/orchestrate.md:4000"
+  ".claude/commands/orchestrate.md:4200"
   "docs/workflow.md:29500"
   "docs/review-tiers.md:8500"
   "docs/decisions.md:16000"

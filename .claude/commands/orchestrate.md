@@ -48,7 +48,8 @@ For every pass:
    inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/comments`),
    answer every one, resolve the threads (GraphQL `reviewThreads` and
    `resolveReviewThread`), check none is left unresolved, and only then
-   enable auto-merge.
+   enable auto-merge; then wait with `scripts/wait-merge.sh <token> <n>`,
+   which updates a branch behind `main` (statuses in its header).
 5. Move the board item, then start the next pass.
 
 Stop work on an item only at the stop points in the workflow: label it
