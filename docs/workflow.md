@@ -119,7 +119,7 @@ Claude Code alone never moves, nor answers *won't fix*, a finding about memory s
 undefined behavior, one that needs syntax, a decision or the maintainer, or
 one labeled `safety-hole`, `question` or `needs-human`: if it
 disagrees, it goes to the maintainer and the freeze waits. Before the next
-reviewer or the freeze pull request, each whose blocking finding was moved or
+reviewer or the freeze pull request, each one whose blocking finding was moved or
 answered *won't fix* is shown the answer and asked once, on the same
 commit, whether it maintains it; one maintained with a reason under
 condition 5, then or later, stays blocking until fixed or decided by
