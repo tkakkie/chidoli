@@ -22,7 +22,7 @@ jobs:
   # reference interpreter must run alike. The seed is the run number, so
   # every run tries new programs; a failure prints how to repeat one.
   checks:
-    if: true # trial on the pull request, removed before the merge
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -50,15 +50,7 @@ jobs:
           # Without these lists the suite would skip its programs and pass.
           grep -q '^v0' compiler/conformance.txt
           grep -q '^v0' interp/conformance.txt
-          [ "$CC" = gcc ] || exit 0
-          go build -o /tmp/chidoli ./compiler/cmd/chidoli; mkdir /tmp/t; cd /tmp/t
-          printf 'fn one() {}\n\nfn two() {}\n\nfn id1(a: i32) -> i32 {\n    return a\n}\n\nfn id2(a: i32) -> i32 {\n    return a\n}\n\nfn main() {\n    one()\n    two()\n    print(id1(4))\n    print(id2(5))\n}\n' > same.chi
-          cat same.chi
-          st=0; /tmp/chidoli build same.chi 2> err.txt || st=$?
-          echo "build=$st, stderr bytes: $(wc -c < err.txt)"; cat err.txt
-          /tmp/chidoli build same.chi --emit-c same.c || true
-          gcc -std=c11 -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-optimize-sibling-calls -fno-finite-loops -fstack-usage -pthread -mno-red-zone -fstack-clash-protection same.c -o same -lm
-          grep chdu same*.su; ./same; nm same | grep chdu
+          go test -count=1 -timeout 9m ./tests/
 
   # Reports only: a shared runner is not the reference machine (D19, D26), and
   # comparing with earlier runs is #121.

@@ -303,19 +303,10 @@ func checkStackReport(path string, costs map[string]int64, seen map[string]bool)
 		if len(fields) != 3 {
 			return fmt.Errorf("invalid C stack usage record for %s", symbol)
 		}
-		switch fields[2] {
-		case "static", "dynamic,bounded":
-		case "dynamic":
-			return fmt.Errorf("C stack frame for %s is unbounded", symbol)
-		default:
-			return fmt.Errorf("unknown C stack usage qualifier %q for %s", fields[2], symbol)
-		}
 		size, err := strconv.ParseInt(fields[1], 10, 64)
-		if err != nil || size < 0 {
-			return fmt.Errorf("invalid C stack frame size %q for %s", fields[1], symbol)
-		}
-		if limit := 4*cost - 16; size > limit {
-			return fmt.Errorf("C stack frame for %s exceeds its limit (%d bytes, limit %d)", symbol, size, limit)
+		if err != nil || size < 0 || fields[2] != "static" || size > 4*cost-16 {
+			return fmt.Errorf("C stack frame for %s exceeds its bound or is dynamic (%s bytes, %s, frame cost %d)",
+				symbol, fields[1], fields[2], cost)
 		}
 		seen[name] = true
 	}

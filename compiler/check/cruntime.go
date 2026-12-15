@@ -133,16 +133,13 @@ static void chd_signal_handler(int chd_sig, siginfo_t *chd_info, void *chd_conte
     uintptr_t chd_address = (uintptr_t)chd_info->si_addr;
     uintptr_t chd_low = atomic_load_explicit(&chd_guard_low, memory_order_relaxed);
     uintptr_t chd_high = atomic_load_explicit(&chd_guard_high, memory_order_relaxed);
-    ssize_t chd_written;
     if (chd_low <= chd_address && chd_address < chd_high) {
         static const char chd_message[] = "internal error: stack overflow\n";
-        chd_written = write(STDERR_FILENO, chd_message, sizeof chd_message - 1);
+        (void)write(STDERR_FILENO, chd_message, sizeof chd_message - 1);
     } else {
         static const char chd_message[] = "internal error: unexpected signal\n";
-        chd_written = write(STDERR_FILENO, chd_message, sizeof chd_message - 1);
+        (void)write(STDERR_FILENO, chd_message, sizeof chd_message - 1);
     }
-    // The diagnostic is best effort. Exit even if the write fails.
-    (void)chd_written;
     _exit(3);
 }
 
@@ -202,12 +199,10 @@ int main(void) {
         pthread_attr_setstack(&chd_attr, chd_mapping + chd_guard_size, chd_stack_size) != 0 ||
         pthread_create(&chd_thread, &chd_attr, chd_start, NULL) != 0)
         chd_fail("internal error: could not start program thread\n");
-    int chd_destroyed = pthread_attr_destroy(&chd_attr);
-    (void)chd_destroyed;
+    (void)pthread_attr_destroy(&chd_attr);
     if (pthread_join(chd_thread, NULL) != 0)
         chd_fail("internal error: could not join program thread\n");
-    int chd_unmapped = munmap(chd_mapping, chd_mapping_size);
-    (void)chd_unmapped;
+    (void)munmap(chd_mapping, chd_mapping_size);
     return 0;
 }
 `
