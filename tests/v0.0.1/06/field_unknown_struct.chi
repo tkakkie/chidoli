@@ -1,0 +1,10 @@
+// rule: 6.11
+// expect: compile-error E4005 line 9 column 13
+struct Point {
+    x: i32
+}
+
+fn main() {
+    let p = Point{x: 1}
+    print(p.z)
+}

@@ -1,0 +1,11 @@
+// rule: 6.12, 11.1, 11.2
+// expect: stop R0201 line 10 column 12
+// stdout:
+// 1
+// end
+fn main() {
+    let a: [2]i32 = [10, 20]
+    let i: i64 = -1
+    print(1)
+    print(a[i])
+}
