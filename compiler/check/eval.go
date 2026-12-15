@@ -64,8 +64,8 @@ func (c *checker) ready(e expression) bool {
 	if !e.known() || c.layout(e.typ) == 0 {
 		return false
 	}
-	if e.place != nil {
-		return !c.globals[e.place].invalid && c.globalValue(e.place) != nil
+	if e.global != nil {
+		return !c.globals[e.global].invalid && c.globalValue(e.global) != nil
 	}
 	for _, arg := range e.op.args {
 		if !c.ready(arg) {
@@ -92,8 +92,8 @@ func (c *checker) evaluate(e expression) (result *value) {
 }
 
 func (c *checker) execute(e expression) *value {
-	if e.place != nil {
-		return c.globals[e.place].value
+	if e.global != nil {
+		return c.globals[e.global].value
 	}
 	args := make([]*value, 0, len(e.op.args))
 	for i, arg := range e.op.args {

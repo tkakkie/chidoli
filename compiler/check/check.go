@@ -1,4 +1,4 @@
-// Package check checks declarations of a parsed chidoli program.
+// Package check checks declarations and body types of a parsed chidoli program.
 package check
 
 import (
@@ -39,7 +39,6 @@ var primitives = func() map[string]*valueType {
 	return types
 }()
 
-var builtins = regexp.MustCompile(`^(print|assert|select|copy|zeroed|filled|clock_ns|wrapping_(add|sub|mul|neg|shl))$`)
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var pascal = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 var wordBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
@@ -63,15 +62,21 @@ type checker struct {
 	recursive     map[*ast.Struct]bool
 	enforceBudget bool
 	report        func(lexer.Diagnostic)
+	locals        map[string]*local
+	localNames    []string
+	inLength      bool
 }
 
-// Check returns one phase 4 diagnostic, or nil. It does not visit function bodies.
+// Check returns one diagnostic from the first failing phase, or nil.
 func Check(program *ast.Program) (first *lexer.Diagnostic) {
-	checkProgram(program, func(d lexer.Diagnostic) {
+	c := checkProgram(program, func(d lexer.Diagnostic) {
 		if first == nil {
 			first = &d
 		}
 	})
+	if first == nil {
+		c.checkBodies(program)
+	}
 	return first
 }
 
@@ -145,7 +150,10 @@ func (c *checker) naming(name lexer.Token, structure bool) bool {
 	return false
 }
 
-func predeclared(name string) bool { return primitives[name] != nil || builtins.MatchString(name) }
+func predeclared(name string) bool {
+	_, builtin := builtinArity[name]
+	return primitives[name] != nil || builtin
+}
 
 func (c *checker) declare(program *ast.Program) {
 	hasMain, wrongMain := false, false
@@ -258,7 +266,10 @@ func (c *checker) resolve(node ast.Type) *valueType {
 	case *ast.ArrayType:
 		elem := c.resolve(n.Elem)
 		length := int64(-1)
+		wasInLength := c.inLength
+		c.inLength = true
 		e := c.expr(n.Length, nil)
+		c.inLength = wasInLength
 		if !e.bad && e.typ != unknown && !e.typ.integer() {
 			c.error(anchor(n.Length), "E4010", "array length must be an integer", "")
 		}
@@ -278,7 +289,7 @@ func (c *checker) resolve(node ast.Type) *valueType {
 }
 
 func (c *checker) wrongName(name lexer.Token) {
-	if predeclared(name.Text) || c.names[name.Text] != nil {
+	if predeclared(name.Text) || c.names[name.Text] != nil || c.locals[name.Text] != nil {
 		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Text, "")
 	} else {
 		c.error(name.Position, "E3001", "undefined name "+name.Text, "")

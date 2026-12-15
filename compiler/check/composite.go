@@ -4,19 +4,34 @@ import "github.com/tkakkie/chidoli/compiler/ast"
 
 func (c *checker) call(n *ast.Call, want *valueType) expression {
 	name := n.Callee.Text
-	t := primitives[name]
-	if t == nil && name != "zeroed" && name != "filled" && name != "copy" {
+	if !c.constantContext() {
+		return c.bodyCall(n, want, false)
+	}
+	if primitives[name] == nil && name != "zeroed" && name != "filled" && name != "copy" {
 		return c.forbidden(n.Callee.Position)
 	}
+	return c.sharedCall(n, want)
+}
+
+func (c *checker) arity(n *ast.Call, count int) bool {
+	if len(n.Args) == count {
+		return true
+	}
+	c.error(n.Callee.Position, "E4007", "wrong number of arguments", "")
+	for _, arg := range n.Args {
+		c.expr(arg, unknown)
+	}
+	return false
+}
+
+func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
+	name := n.Callee.Text
+	t := primitives[name]
 	count := 1
 	if name == "zeroed" {
 		count = 0
 	}
-	if len(n.Args) != count {
-		c.error(n.Callee.Position, "E4007", "wrong number of arguments", "")
-		for _, arg := range n.Args {
-			c.expr(arg, unknown)
-		}
+	if !c.arity(n, count) {
 		return invalid()
 	}
 	if t != nil {
@@ -34,8 +49,12 @@ func (c *checker) call(n *ast.Call, want *valueType) expression {
 		if !arg.known() {
 			return invalid()
 		}
-		if arg.place == nil {
-			return c.forbidden(anchor(n.Args[0]))
+		if !arg.place() {
+			if c.constantContext() {
+				return c.forbidden(anchor(n.Args[0]))
+			}
+			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
+			return invalid()
 		}
 		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
 		case 1:
