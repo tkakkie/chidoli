@@ -108,8 +108,8 @@ with **R0502**. The sum is exact, as in 10.5, and 11.3 does not count it.
 Accepted: `arena a(1073741824) {}`. Stops with R0502 at `arena`:
 `arena a(1073741825) {}`.
 
-**11.7** If the operating system refuses the memory of an arena that 11.6 allows, when the arena opens or when its
-memory is first used, the
+**11.7** If the operating system refuses the memory of an arena that 11.6 allows, when the arena opens or at
+any later use of its memory, the
 program ends at once with exit code **104** and writes nothing more. A system that
 ends the program itself instead is outside this specification. Both
 depend on the machine and are outside the agreement of 12.5.

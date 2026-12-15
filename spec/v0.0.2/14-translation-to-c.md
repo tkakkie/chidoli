@@ -185,7 +185,8 @@ not proof, that the generated C has no undefined behavior.
 
 **14.11** The conformance suite runs with Clang, with GCC, and with
 `--sanitize`. Any difference in output, standard error's whole first line
-(message included) or exit code between them, or any exit code 102, is a compiler bug.
+(message included) or exit code between them, or any exit code 102, is a compiler bug,
+except what 12.5 leaves to the machine (exit codes 103 and 104).
 
 **14.12** Source positions. The C contains `#line <n> "<path>"` directives so
 that debuggers and profilers show chidoli source lines. The path is written
@@ -239,8 +240,9 @@ for a `[0]T`, `p` is a null pointer, which is never used, because
 every index stops. For a list, `p` and `len` are the list's. A slice of no elements
 is valid with any `p`.
 
-The `p` of a slice is not `const`. So where the array is reached through a
-`const T *` or is a global constant, the address of `e[0]` is cast to `T *`. Nothing is
+The `p` of a slice is not `const`. So where the array is `const` in C, as
+what a parameter or a global constant holds can be, the address of `e[0]` is cast
+to a pointer to the element type without `const`. Nothing is
 written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
 is never written (8.3). `const` is cast away nowhere else. The C never uses
 `restrict`, and no pointer to a chidoli value is compared with another one, or
