@@ -30,17 +30,19 @@ func ungroup(e ast.Expr) ast.Expr {
 }
 
 func anchor(e ast.Expr) lexer.Position {
-	switch n := ungroup(e).(type) {
-	case *ast.Binary:
-		return anchor(n.Left)
-	case *ast.Field:
-		return anchor(n.Base)
-	case *ast.Index:
-		return anchor(n.Base)
-	case *ast.Name, *ast.Literal, *ast.Unary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
-		return n.Position()
-	default:
-		panic("unexpected expression syntax")
+	for {
+		switch n := ungroup(e).(type) {
+		case *ast.Binary:
+			e = n.Left
+		case *ast.Field:
+			e = n.Base
+		case *ast.Index:
+			e = n.Base
+		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+			return n.Position()
+		default:
+			panic("unexpected expression syntax")
+		}
 	}
 }
 
@@ -94,10 +96,8 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 		result = c.arrayLiteral(n, want)
 	case *ast.StructLiteral:
 		result = c.structLiteral(n)
-	case *ast.Field:
-		result = c.field(n, nil)
-	case *ast.Index:
-		result = c.index(n, nil)
+	case *ast.Field, *ast.Index:
+		return c.accessBase(n, want, nil)
 	default:
 		panic("unexpected expression syntax")
 	}
@@ -201,23 +201,27 @@ func (c *checker) explicitCopy(t *valueType, active map[*ast.Struct]bool) int {
 }
 
 func (c *checker) defaultExpr(e ast.Expr, want *valueType) expression {
+	return c.expr(e, c.defaultWant(e, want))
+}
+
+func (c *checker) defaultWant(e ast.Expr, want *valueType) *valueType {
 	switch n := ungroup(e).(type) {
 	case *ast.ArrayLiteral:
 		if len(n.Elems) == 0 {
-			return c.expr(e, want)
+			return want
 		}
 	case *ast.Call:
 		if n.Callee.Text == "zeroed" || n.Callee.Text == "filled" {
-			return c.expr(e, want)
+			return want
 		}
 	case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.StructLiteral, *ast.Field, *ast.Index:
 	default:
 		panic("unexpected expression syntax")
 	}
-	if c.literalKind(e) != "" && want.numeric() {
-		return c.expr(e, want)
+	if want.numeric() && c.literalKind(e) != "" {
+		return want
 	}
-	return c.expr(e, nil)
+	return nil
 }
 
 func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (expression, expression) {
@@ -230,11 +234,19 @@ func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (
 	if copyValues {
 		a = c.checkCopy(first, a, want)
 	}
+	b := c.pairSecond(second, want, a, leftLiteral != rightLiteral, copyValues)
+	if first == right {
+		return b, a
+	}
+	return a, b
+}
+
+func (c *checker) pairSecond(second ast.Expr, want *valueType, a expression, mixed, copyValues bool) expression {
 	firstKnown := a.known() || a.copyError
 	otherWant := want
-	if !firstKnown && (want != nil || leftLiteral != rightLiteral) {
+	if !firstKnown && (want != nil || mixed) {
 		otherWant = unknown
-	} else if leftLiteral != rightLiteral && a.typ.numeric() {
+	} else if mixed && a.typ.numeric() {
 		otherWant = a.typ
 	}
 	b := c.expr(second, otherWant)
@@ -244,10 +256,7 @@ func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (
 	if copyValues {
 		b = c.checkCopy(second, b, otherWant)
 	}
-	if first == right {
-		return b, a
-	}
-	return a, b
+	return b
 }
 
 func (c *checker) unary(n *ast.Unary, want *valueType) expression {
@@ -257,7 +266,7 @@ func (c *checker) unary(n *ast.Unary, want *valueType) expression {
 		if arg.known() && arg.typ != primitives["bool"] {
 			return c.badOperator(n.Op, "E4002")
 		}
-		return operationExpr(primitives["bool"], n.Op, arg)
+		return c.operatorResult(primitives["bool"], n.Op, arg)
 	case "-", "~":
 		return c.numericOperator(n.Op, c.expr(n.Value, want))
 	default:
@@ -266,25 +275,73 @@ func (c *checker) unary(n *ast.Unary, want *valueType) expression {
 }
 
 func (c *checker) binary(n *ast.Binary, want *valueType) expression {
+	// Right operands nest by precedence or delimiters. Only the left
+	// spine can grow with the token limit.
+	type frame struct {
+		node *ast.Binary
+		want *valueType
+	}
+	var inline [8]frame
+	stack := inline[:0]
+	var result expression
+	for {
+		leftWant, paired := want, true
+		switch n.Op.Kind {
+		case "and", "or":
+			leftWant, paired = c.defaultWant(n.Left, primitives["bool"]), false
+		case "<<", ">>":
+			paired = false
+		case "==", "!=", "<", "<=", ">", ">=":
+			leftWant = nil
+		case "+", "-", "*", "/", "%", "&", "|", "^":
+		default:
+			panic("unexpected binary operator")
+		}
+		if paired && c.literalKind(n.Left) != "" && c.literalKind(n.Right) == "" {
+			// Type the nonliteral first. The literal has its own walk.
+			right := c.expr(n.Right, leftWant)
+			left := c.pairSecond(n.Left, leftWant, right, true, false)
+			result = c.numericOperator(n.Op, left, right)
+			break
+		}
+		if left, ok := ungroup(n.Left).(*ast.Binary); ok && c.literalKind(n.Left) == "" {
+			stack = append(stack, frame{n, want})
+			n, want = left, leftWant
+			continue
+		}
+		result = c.binaryAfterLeft(n, want, c.expr(n.Left, leftWant))
+		break
+	}
+
+	for len(stack) != 0 {
+		result = c.recordBodyExpr(n, c.require(n, result, want))
+		i := len(stack) - 1
+		n, want = stack[i].node, stack[i].want
+		stack = stack[:i]
+		result = c.binaryAfterLeft(n, want, result)
+	}
+	return result
+}
+
+func (c *checker) binaryAfterLeft(n *ast.Binary, want *valueType, a expression) expression {
 	op := n.Op
 	switch op.Kind {
 	case "and", "or":
 		t := primitives["bool"]
-		a, b := c.defaultExpr(n.Left, t), c.defaultExpr(n.Right, t)
+		b := c.defaultExpr(n.Right, t)
 		if a.known() && a.typ != t || b.known() && b.typ != t {
 			return c.badOperator(op, "E4002")
 		}
-		return operationExpr(t, op, a, b)
+		return c.operatorResult(t, op, a, b)
 	case "<<", ">>":
-		a := c.expr(n.Left, want)
 		b := c.shiftAmount(op, n.Right)
 		a = c.shiftLeft(op, a)
-		return operationExpr(a.typ, op, a, b)
+		return c.operatorResult(a.typ, op, a, b)
 	case "==", "!=", "<", "<=", ">", ">=":
-		a, b := c.pair(n.Left, n.Right, nil, false)
-		return c.numericOperator(op, a, b)
+		want = nil
+		fallthrough
 	case "+", "-", "*", "/", "%", "&", "|", "^":
-		a, b := c.pair(n.Left, n.Right, want, false)
+		b := c.pairSecond(n.Right, want, a, (c.literalKind(n.Left) != "") != (c.literalKind(n.Right) != ""), false)
 		return c.numericOperator(op, a, b)
 	default:
 		panic("unexpected binary operator")
@@ -324,5 +381,5 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 	if !valid {
 		return c.badOperator(op, "E4002")
 	}
-	return operationExpr(result, op, args...)
+	return c.operatorResult(result, op, args...)
 }

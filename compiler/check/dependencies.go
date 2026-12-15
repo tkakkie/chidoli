@@ -74,41 +74,56 @@ func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
 
 // Cycle edges are syntactic, including arguments of forbidden calls.
 func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
-	switch n := e.(type) {
-	case *ast.Name:
-		if g, ok := c.names[n.Token.Text].(*ast.Binding); ok {
-			add(g)
+	var inline [8]ast.Expr
+	stack := inline[:0]
+	for {
+		switch n := e.(type) {
+		case *ast.Name:
+			if g, ok := c.names[n.Token.Text].(*ast.Binding); ok {
+				add(g)
+			}
+		case *ast.StructLiteral:
+			if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+				add(record)
+			}
+			for _, field := range n.Fields {
+				c.references(field.Value, add)
+			}
+		case *ast.ArrayLiteral:
+			for _, elem := range n.Elems {
+				c.references(elem, add)
+			}
+		case *ast.Call:
+			for _, arg := range n.Args {
+				c.references(arg, add)
+			}
+		case *ast.Binary:
+			stack = append(stack, n.Right)
+			e = n.Left
+			continue
+		case *ast.Unary:
+			e = n.Value
+			continue
+		case *ast.Group:
+			e = n.Value
+			continue
+		case *ast.Field:
+			e = n.Base
+			continue
+		case *ast.Index:
+			stack = append(stack, n.Index)
+			e = n.Base
+			continue
+		case *ast.Literal:
+		default:
+			panic("unexpected expression syntax")
 		}
-	case *ast.StructLiteral:
-		if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
-			add(record)
+		if len(stack) == 0 {
+			return
 		}
-		for _, field := range n.Fields {
-			c.references(field.Value, add)
-		}
-	case *ast.ArrayLiteral:
-		for _, elem := range n.Elems {
-			c.references(elem, add)
-		}
-	case *ast.Call:
-		for _, arg := range n.Args {
-			c.references(arg, add)
-		}
-	case *ast.Binary:
-		c.references(n.Left, add)
-		c.references(n.Right, add)
-	case *ast.Unary:
-		c.references(n.Value, add)
-	case *ast.Group:
-		c.references(n.Value, add)
-	case *ast.Field:
-		c.references(n.Base, add)
-	case *ast.Index:
-		c.references(n.Base, add)
-		c.references(n.Index, add)
-	case *ast.Literal:
-	default:
-		panic("unexpected expression syntax")
+		i := len(stack) - 1
+		e = stack[i]
+		stack = stack[:i]
 	}
 }
 

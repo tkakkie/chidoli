@@ -61,18 +61,30 @@ func (c *checker) globalValue(d *ast.Binding) *value {
 
 // Resolve dependencies before executing any operator of this expression.
 func (c *checker) ready(e expression) bool {
-	if !e.known() || c.layout(e.typ) == 0 {
-		return false
-	}
-	if e.global != nil {
-		return !c.globals[e.global].invalid && c.globalValue(e.global) != nil
-	}
-	for _, arg := range e.op.args {
-		if !c.ready(arg) {
+	var inline [8][]expression
+	stack := inline[:0]
+	for {
+		if !e.known() || c.layout(e.typ) == 0 {
 			return false
 		}
+		if e.global != nil {
+			if c.globals[e.global].invalid || c.globalValue(e.global) == nil {
+				return false
+			}
+		} else if args := e.op.args; len(args) != 0 {
+			stack = append(stack, args[1:])
+			e = args[0]
+			continue
+		}
+		for len(stack) != 0 && len(stack[len(stack)-1]) == 0 {
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) == 0 {
+			return true
+		}
+		i := len(stack) - 1
+		e, stack[i] = stack[i][0], stack[i][1:]
 	}
-	return true
 }
 
 func (c *checker) evaluate(e expression) (result *value) {
@@ -92,17 +104,47 @@ func (c *checker) evaluate(e expression) (result *value) {
 }
 
 func (c *checker) execute(e expression) *value {
-	if e.global != nil {
-		return c.globals[e.global].value
+	type frame struct {
+		op   *operation
+		next int
+		base int
 	}
-	args := make([]*value, 0, len(e.op.args))
-	for i, arg := range e.op.args {
-		if i == 1 && (e.op.shortCircuit == "and" && !args[0].boolean || e.op.shortCircuit == "or" && args[0].boolean) {
-			return args[0]
+	var inline [8]frame
+	stack := inline[:0]
+	var operands [8]*value
+	values := operands[:0]
+descend:
+	for {
+		var result *value
+		switch {
+		case e.global != nil:
+			result = c.globals[e.global].value
+		case len(e.op.args) == 0:
+			result = e.op.apply(nil)
+		default:
+			stack = append(stack, frame{e.op, 1, len(values)})
+			e = e.op.args[0]
+			continue
 		}
-		args = append(args, c.execute(arg))
+		for len(stack) != 0 {
+			parent := &stack[len(stack)-1]
+			op := parent.op
+			short := parent.next == 1 && (op.shortCircuit == "and" && !result.boolean ||
+				op.shortCircuit == "or" && result.boolean)
+			if !short {
+				values = append(values, result)
+				if parent.next < len(op.args) {
+					e = op.args[parent.next]
+					parent.next++
+					continue descend
+				}
+				result = op.apply(values[parent.base:])
+				values = values[:parent.base]
+			}
+			stack = stack[:len(stack)-1]
+		}
+		return result
 	}
-	return e.op.apply(args)
 }
 
 type constantStop struct {
@@ -149,6 +191,18 @@ func convert(v *value, from, to *valueType, at lexer.Position) *value {
 		}
 	}
 	return out
+}
+
+func (c *checker) operatorResult(t *valueType, op lexer.Token, args ...expression) expression {
+	if !c.constantContext() {
+		for _, arg := range args {
+			if !arg.known() {
+				return invalid()
+			}
+		}
+		return expression{typ: t}
+	}
+	return operationExpr(t, op, args...)
 }
 
 func operationExpr(t *valueType, op lexer.Token, args ...expression) expression {

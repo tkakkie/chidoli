@@ -37,24 +37,56 @@ func (c *checker) literalKind(e ast.Expr) lexer.Kind {
 			panic("unexpected unary operator")
 		}
 	case *ast.Binary:
-		switch n.Op.Kind {
-		case "+", "-", "*", "/", "%", "&", "|", "^":
-			left, right := c.literalKind(n.Left), c.literalKind(n.Right)
-			if left != "" && right != "" {
-				kind = lexer.Integer
-				if left == lexer.Float || right == lexer.Float {
-					kind = lexer.Float
-				}
-			}
-		case "==", "!=", "<", "<=", ">", ">=", "<<", ">>", "and", "or":
-		default:
-			panic("unexpected binary operator")
-		}
+		kind = c.binaryLiteralKind(n)
 	case *ast.Name, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.Field, *ast.Index:
 	default:
 		panic("unexpected expression syntax")
 	}
 	c.literals[e] = kind
+	return kind
+}
+
+func literalOperator(op lexer.Kind) bool {
+	switch op {
+	case "+", "-", "*", "/", "%", "&", "|", "^":
+		return true
+	case "==", "!=", "<", "<=", ">", ">=", "<<", ">>", "and", "or":
+		return false
+	default:
+		panic("unexpected binary operator")
+	}
+}
+
+func (c *checker) binaryLiteralKind(n *ast.Binary) lexer.Kind {
+	var inline [8]*ast.Binary
+	stack := inline[:0]
+	var kind lexer.Kind
+	for literalOperator(n.Op.Kind) {
+		stack = append(stack, n)
+		left, ok := n.Left.(*ast.Binary)
+		if !ok {
+			kind = c.literalKind(n.Left)
+			break
+		}
+		if cached, ok := c.literals[left]; ok {
+			kind = cached
+			break
+		}
+		n = left
+	}
+	for i := len(stack) - 1; i >= 0; i-- {
+		n := stack[i]
+		if kind != "" {
+			right := c.literalKind(n.Right)
+			switch {
+			case right == "":
+				kind = ""
+			case right == lexer.Float:
+				kind = lexer.Float
+			}
+		}
+		c.literals[n] = kind
+	}
 	return kind
 }
 
@@ -74,14 +106,30 @@ func (c *checker) literalExpr(e ast.Expr, t *valueType) expression {
 		}
 		return c.recordBodyExpr(n, c.numericOperator(n.Op, arg))
 	case *ast.Binary:
-		left, right := c.literalExpr(n.Left, t), c.literalExpr(n.Right, t)
-		if left.bad || right.bad {
-			if left.typ == t && left.bad || right.typ == t && right.bad {
-				return expression{typ: t, bad: true}
+		var inline [8]*ast.Binary
+		stack := inline[:0]
+		for {
+			stack = append(stack, n)
+			left, ok := n.Left.(*ast.Binary)
+			if !ok {
+				break
 			}
-			return invalid()
+			n = left
 		}
-		return c.recordBodyExpr(n, c.numericOperator(n.Op, left, right))
+		left := c.literalExpr(n.Left, t)
+		for i := len(stack) - 1; i >= 0; i-- {
+			n := stack[i]
+			right := c.literalExpr(n.Right, t)
+			switch {
+			case !left.bad && !right.bad:
+				left = c.recordBodyExpr(n, c.numericOperator(n.Op, left, right))
+			case left.typ == t && left.bad || right.typ == t && right.bad:
+				left = expression{typ: t, bad: true}
+			default:
+				left = invalid()
+			}
+		}
+		return left
 	default:
 		panic("unexpected literal expression")
 	}

@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
@@ -14,19 +15,8 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	switch n := e.(type) {
 	case *ast.Name:
 		return g.storage(at, t, g.access(n))
-	case *ast.Index:
-		return g.storage(n.Open, t, g.access(n))
-	case *ast.Field:
-		base := g.info(n.Base)
-		if base.typ.elem != nil {
-			if base.place {
-				g.access(n.Base) // Evaluate indices and their checks without reading the place.
-			} else {
-				g.expression(n.Base)
-			}
-			return g.storage(n.Dot, t, fmt.Sprintf("(int64_t)%d", base.typ.length))
-		}
-		return g.storage(n.Dot, t, g.access(n))
+	case *ast.Index, *ast.Field:
+		return g.postfix(n, true)
 	case *ast.Literal:
 		return g.literal(at, t, n.Token, false)
 	case *ast.Unary:
@@ -48,21 +38,23 @@ func (g *cGenerator) expression(e ast.Expr) string {
 			panic("unexpected unary operator")
 		}
 	case *ast.Binary:
-		a := g.expression(n.Left)
-		if n.Op.Kind == "and" || n.Op.Kind == "or" {
-			at := n.Op.Position
-			r := g.storage(at, t, a)
-			test := r
-			if n.Op.Kind == "or" {
-				test = "!" + test
+		var inline [8]*ast.Binary
+		stack := inline[:0]
+		var left ast.Expr
+		for {
+			stack = append(stack, n)
+			left = ungroup(n.Left)
+			child, ok := left.(*ast.Binary)
+			if !ok {
+				break
 			}
-			g.emit(at, "if (%s) {", test)
-			g.emit(at, "%s = %s;", r, g.expression(n.Right))
-			g.emit(at, "}")
-			return r
+			n = child
 		}
-		b := g.expression(n.Right)
-		return g.binaryCode(n.Op, g.info(n.Left).typ, a, b)
+		a := g.expression(left)
+		for i := len(stack) - 1; i >= 0; i-- {
+			a = g.binaryExprCode(stack[i], a)
+		}
+		return a
 	case *ast.Call:
 		return g.callCode(n, t)
 	case *ast.ArrayLiteral:
@@ -85,6 +77,23 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	}
 }
 
+func (g *cGenerator) binaryExprCode(n *ast.Binary, a string) string {
+	if n.Op.Kind == "and" || n.Op.Kind == "or" {
+		at := n.Op.Position
+		r := g.storage(at, g.info(n).typ, a)
+		test := r
+		if n.Op.Kind == "or" {
+			test = "!" + test
+		}
+		g.emit(at, "if (%s) {", test)
+		g.emit(at, "%s = %s;", r, g.expression(n.Right))
+		g.emit(at, "}")
+		return r
+	}
+	b := g.expression(n.Right)
+	return g.binaryCode(n.Op, g.info(n.Left).typ, a, b)
+}
+
 func (g *cGenerator) literal(at lexer.Position, t *valueType, token lexer.Token, negative bool) string {
 	switch token.Kind {
 	case "true", "false":
@@ -100,40 +109,101 @@ func (g *cGenerator) literal(at lexer.Position, t *valueType, token lexer.Token,
 // access emits a C designator. Each index is evaluated and checked once.
 // When the receiver is already a place, forming the designator reads no value.
 func (g *cGenerator) access(e ast.Expr) string {
-	switch n := ungroup(e).(type) {
-	case *ast.Name:
-		name := user(n.Token.Text)
-		if g.parameters[n.Token.Text] {
-			return "chd_args->" + name
-		}
-		return name
-	case *ast.Field:
-		return g.receiver(n.Base) + "." + user(n.Name.Text)
-	case *ast.Index:
-		base := g.receiver(n.Base)
-		i := g.expression(n.Index)
-		length := g.info(n.Base).typ.length
-		if length == 0 {
-			g.stop("R0201", n.Open, "index out of bounds")
-			// Supply a designator for subsequent dead C, without accessing
-			// a member that does not exist in the zero-length representation.
-			return fmt.Sprintf("(*(%s *)0)", g.cType(g.info(n).typ))
-		}
-		if !g.info(n.Index).typ.unsigned {
-			g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
-		}
-		g.guard(fmt.Sprintf("(uint64_t)%s >= %d", i, length), "R0201", n.Open, "index out of bounds")
-		return fmt.Sprintf("%s.e[%s]", base, i)
-	default:
-		panic("unexpected access syntax")
+	if n, ok := e.(*ast.Name); ok {
+		return g.nameAccess(n)
 	}
+	return g.postfix(e, false)
 }
 
-func (g *cGenerator) receiver(e ast.Expr) string {
-	if g.info(e).place {
-		return g.access(e)
+func (g *cGenerator) nameAccess(n *ast.Name) string {
+	name := user(n.Token.Text)
+	if g.parameters[n.Token.Text] {
+		return "chd_args->" + name
 	}
-	return g.expression(e)
+	return name
+}
+
+// Each step either extends a designator or loads a value from it. Keep the
+// designator in a builder so extending a deep place does not copy its prefix.
+func (g *cGenerator) postfix(e ast.Expr, load bool) string {
+	type step struct {
+		node ast.Expr
+		load bool
+	}
+	var inline [8]step
+	stack := inline[:0]
+	var designator strings.Builder
+descend:
+	for {
+		e = ungroup(e)
+		var base ast.Expr
+		switch n := e.(type) {
+		case *ast.Field:
+			base = n.Base
+		case *ast.Index:
+			base = n.Base
+		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+			if load {
+				designator.WriteString(g.expression(n))
+			} else {
+				designator.WriteString(g.nameAccess(n.(*ast.Name)))
+			}
+			break descend
+		default:
+			panic("unexpected expression syntax")
+		}
+		stack = append(stack, step{e, load})
+		e, load = base, !g.info(base).place
+	}
+	for i := len(stack) - 1; i >= 0; i-- {
+		step := stack[i]
+		var at lexer.Position
+		switch n := step.node.(type) {
+		case *ast.Field:
+			at = n.Dot
+			if base := g.info(n.Base).typ; base.elem != nil {
+				designator.Reset()
+				fmt.Fprintf(&designator, "(int64_t)%d", base.length)
+			} else {
+				designator.WriteString(".chdu_")
+				designator.WriteString(n.Name.Text)
+			}
+		case *ast.Index:
+			at = n.Open
+			g.indexCode(n, &designator)
+		default:
+			panic("unexpected postfix syntax")
+		}
+		if step.load {
+			temp := g.storage(at, g.info(step.node).typ, designator.String())
+			if i == 0 {
+				return temp
+			}
+			designator.Reset()
+			designator.WriteString(temp)
+		}
+	}
+	return designator.String()
+}
+
+func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
+	i := g.expression(n.Index)
+	length := g.info(n.Base).typ.length
+	if length == 0 {
+		g.stop("R0201", n.Open, "index out of bounds")
+		// Supply a designator for subsequent dead C without accessing a
+		// member absent from the zero-length representation.
+		designator.Reset()
+		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.info(n).typ))
+		return
+	}
+	if !g.info(n.Index).typ.unsigned {
+		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
+	}
+	g.guard(fmt.Sprintf("(uint64_t)%s >= %d", i, length), "R0201", n.Open, "index out of bounds")
+	designator.WriteString(".e[")
+	designator.WriteString(i)
+	designator.WriteByte(']')
 }
 
 func (g *cGenerator) checkedArithmetic(t *valueType, at lexer.Position, op, a, b string) string {
