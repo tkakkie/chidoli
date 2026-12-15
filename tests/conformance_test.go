@@ -16,7 +16,32 @@ import (
 	"time"
 )
 
-const defaultProcessTimeout = 10 * time.Second
+const (
+	defaultProcessTimeout  = 10 * time.Second
+	sanitizeProcessTimeout = 30 * time.Second
+)
+
+type sanitizeMode int
+
+const (
+	sanitizeNone sanitizeMode = iota
+	sanitizeUBSan
+	sanitizeAddress
+)
+
+func parseSanitizeEnv() (sanitizeMode, error) {
+	v := os.Getenv("CHIDOLI_SANITIZE")
+	switch v {
+	case "", "0":
+		return sanitizeNone, nil
+	case "1":
+		return sanitizeUBSan, nil
+	case "address":
+		return sanitizeAddress, nil
+	default:
+		return sanitizeNone, fmt.Errorf("invalid CHIDOLI_SANITIZE=%q: want empty, 0, 1, or address", v)
+	}
+}
 
 type implKind int
 
@@ -45,6 +70,15 @@ func TestInterpConformance(t *testing.T) {
 }
 
 func runImplementationSuite(t *testing.T, cfg implConfig) {
+	var sanitize sanitizeMode
+	if cfg.kind == implCompiler {
+		var err error
+		sanitize, err = parseSanitizeEnv()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	info, err := os.Stat(cfg.cmdDir)
 	if errors.Is(err, os.ErrNotExist) {
 		t.Skipf("%s not present at %s", cfg.name, cfg.cmdDir)
@@ -64,7 +98,11 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	}
 
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
-	runner := testRunner{kind: cfg.kind, bin: bin, timeout: defaultProcessTimeout}
+	timeout := defaultProcessTimeout
+	if sanitize != sanitizeNone {
+		timeout = sanitizeProcessTimeout
+	}
+	runner := testRunner{kind: cfg.kind, bin: bin, timeout: timeout, sanitize: sanitize}
 
 	for _, relPath := range allTests {
 		listed := required[relPath]
@@ -84,6 +122,9 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 		}
 		t.Run(relPath, func(t *testing.T) {
 			t.Parallel()
+			if sanitize == sanitizeAddress && hdr.kind == expectStop && hdr.code == "R0401" {
+				t.Skip("skipping R0401 stop test under CHIDOLI_SANITIZE=address (rule 14.7)")
+			}
 			if err := runner.runTest(t.TempDir(), relPath, raw, hdr); err != nil {
 				if !listed {
 					t.Skip(err.Error())
@@ -160,10 +201,12 @@ func parseConformanceList(data string, allTests []string) (map[string]bool, erro
 }
 
 type testRunner struct {
-	kind    implKind
-	bin     string
-	timeout time.Duration
-	env     []string
+	kind     implKind
+	bin      string
+	cc       string
+	timeout  time.Duration
+	sanitize sanitizeMode
+	env      []string
 }
 
 type execResult struct {
@@ -184,8 +227,8 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 		}
 		return r.checkRuntime(r.execCmd(workDir, r.bin, baseName, "--virtual-clock"), baseName, hdr)
 	}
-	buildRes := r.execCmd(workDir, r.bin, "build", baseName, "--virtual-clock")
 	if hdr.kind == expectCompileError {
+		buildRes := r.execCmd(workDir, r.bin, "build", baseName, "--virtual-clock")
 		if err := r.checkExecOK(buildRes, 1, "compile", nil); err != nil {
 			return err
 		}
@@ -195,17 +238,81 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 		}
 		return nil
 	}
-	if err := r.checkExecOK(buildRes, 0, "build", nil); err != nil {
+	exePath, err := r.buildCompiledExe(workDir, baseName)
+	if err != nil {
 		return err
 	}
-	exeName := strings.TrimSuffix(baseName, ".chi")
+	return r.checkRuntime(r.runCompiledExe(workDir, exePath), baseName, hdr)
+}
+
+func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
+	stem := strings.TrimSuffix(baseName, ".chi")
+	exeName := stem
 	if runtime.GOOS == "windows" {
 		exeName += ".exe"
 	}
-	return r.checkRuntime(r.execCmd(workDir, filepath.Join(workDir, exeName)), baseName, hdr)
+	if r.sanitize == sanitizeAddress {
+		cFile := stem + ".c"
+		buildRes := r.execCmd(workDir, r.bin, "build", baseName, "--virtual-clock", "--emit-c", cFile)
+		if err := r.checkExecOK(buildRes, 0, "build", nil); err != nil {
+			return "", err
+		}
+		cc := r.cc
+		if cc == "" {
+			cc = os.Getenv("CC")
+		}
+		if cc == "" {
+			cc = "clang"
+		}
+		asanExe := stem + ".asan"
+		if runtime.GOOS == "windows" {
+			asanExe += ".exe"
+		}
+		ccArgs := []string{
+			"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+			"-fno-optimize-sibling-calls", "-fno-finite-loops",
+			"-fsanitize=address",
+		}
+		if runtime.GOARCH == "amd64" {
+			ccArgs = append(ccArgs, "-mno-red-zone")
+		}
+		if runtime.GOOS == "linux" {
+			ccArgs = append(ccArgs, "-fstack-clash-protection")
+		}
+		ccArgs = append(ccArgs, cFile, "-o", asanExe, "-pthread", "-lm")
+		ccRes := r.execCmd(workDir, cc, ccArgs...)
+		if err := r.checkExecOK(ccRes, 0, "asan-compile", nil); err != nil {
+			return "", err
+		}
+		return filepath.Join(workDir, asanExe), nil
+	}
+	buildArgs := []string{"build", baseName, "--virtual-clock"}
+	if r.sanitize == sanitizeUBSan {
+		buildArgs = append(buildArgs, "--sanitize")
+	}
+	buildRes := r.execCmd(workDir, r.bin, buildArgs...)
+	if err := r.checkExecOK(buildRes, 0, "build", nil); err != nil {
+		return "", err
+	}
+	return filepath.Join(workDir, exeName), nil
+}
+
+func (r testRunner) runCompiledExe(workDir, exePath string) execResult {
+	if r.sanitize == sanitizeAddress {
+		asanOpt := "detect_leaks=0"
+		if cur := os.Getenv("ASAN_OPTIONS"); cur != "" {
+			asanOpt = cur + ":detect_leaks=0"
+		}
+		return r.execCmdEnv(workDir, []string{"ASAN_OPTIONS=" + asanOpt}, exePath)
+	}
+	return r.execCmd(workDir, exePath)
 }
 
 func (r testRunner) execCmd(dir, name string, args ...string) execResult {
+	return r.execCmdEnv(dir, nil, name, args...)
+}
+
+func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args ...string) execResult {
 	timeout := r.timeout
 	if timeout <= 0 {
 		timeout = defaultProcessTimeout
@@ -215,8 +322,11 @@ func (r testRunner) execCmd(dir, name string, args ...string) execResult {
 
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	if len(r.env) > 0 {
-		cmd.Env = append(os.Environ(), r.env...)
+	if len(r.env) > 0 || len(extraEnv) > 0 {
+		env := append([]string{}, os.Environ()...)
+		env = append(env, r.env...)
+		env = append(env, extraEnv...)
+		cmd.Env = env
 	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -249,7 +359,22 @@ func (r testRunner) checkExecOK(res execResult, wantCode int, phase string, want
 	return nil
 }
 
+func isASanReport(stderr string) bool {
+	return strings.Contains(stderr, "AddressSanitizer") || strings.Contains(stderr, "ERROR: LeakSanitizer")
+}
+
+func firstLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\r\n"), "\n")
+	if len(lines) > n {
+		lines = lines[:n]
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (r testRunner) checkRuntime(res execResult, baseName string, hdr testHeader) error {
+	if isASanReport(res.stderr) {
+		return errors.New(formatFailure("AddressSanitizer report", res, &hdr.stdout))
+	}
 	switch hdr.kind {
 	case expectStop:
 		if err := r.checkExecOK(res, 101, "run", &hdr.stdout); err != nil {
@@ -289,6 +414,9 @@ func formatFailure(reason string, res execResult, wantStdout *string) string {
 	}
 	msg := fmt.Sprintf("%s\n  command:   %s\n  exit code: %s\n  stderr[1]: %q",
 		reason, res.cmd, code, firstLine(res.stderr))
+	if isASanReport(res.stderr) {
+		msg += "\n  asan report (first lines):\n" + firstLines(res.stderr, 10)
+	}
 	if wantStdout != nil && *wantStdout != res.stdout {
 		msg += "\n  stdout diff:\n" + diffOutput(*wantStdout, res.stdout)
 	}
