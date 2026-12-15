@@ -101,10 +101,10 @@ func TestFlatDeclarationAndBranchChains(t *testing.T) {
 					fmt.Fprintf(&source, "struct A%d {\n    x: A%d\n}\n", i, i+1)
 				}
 				fmt.Fprintf(&source, "struct A%d {\n    x: i64\n}\n", n)
-				source.WriteString("fn main() {\n    var a: A0 = zeroed()\n    a")
+				source.WriteString("fn main() {\n    var a: A0 = zeroed()\n    let y = a\n    a")
 				source.WriteString(strings.Repeat(".x", n+1))
 				source.WriteString(" = 1\n}\n")
-				wantCost += 3 * 8
+				wantCost += 5 * 8
 			case "indexed places":
 				const levels = 60_000
 				for i := range levels {
@@ -134,4 +134,210 @@ func TestFlatDeclarationAndBranchChains(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNestedDeclarationChains(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping near-limit inputs")
+	}
+	const unaryCount = 4000
+	const structCount = 70000
+	for _, tt := range []struct {
+		name    string
+		count   int
+		link    func(int) string
+		end     func(int) string
+		prefix  string
+		main    string
+		reverse bool
+		code    string
+		message string
+	}{
+		{name: "unary", count: unaryCount, link: constantLinks("- ", 240, "", -1), end: constantEnd("1")},
+		{name: "unary cycle", count: unaryCount, link: constantLinks("- ", 240, "", unaryCount-1),
+			end:  func(i int) string { return fmt.Sprintf("let a%d = a%d\n", i, i-1) },
+			code: "E7003", message: "cycle among global constants"},
+		{name: "length stop", count: 16000, prefix: "let root: [a0]u8 = zeroed()\n",
+			link: constantLinks("- ", 4, "", -1), end: constantEnd("1 @/ 0"),
+			code: "E7001", message: "constant evaluation stops: integer division by zero"},
+		{name: "brackets reversed", count: 400, link: constantLinks("(", 240, ")", -1), end: constantEnd("1"), reverse: true},
+		{name: "literal helpers", count: 12000,
+			link: func(i int) string {
+				return fmt.Sprintf("struct A%d {\n    x: [1]A%d\n}\nlet a%d = A%d{x: [copy(a%d)]}\n", i, i+1, i, i, i+1)
+			},
+			end: func(i int) string {
+				return fmt.Sprintf("struct A%d {\n    x: [1]i64\n}\nlet a%d = A%d{x: [1]}\n", i, i, i)
+			}},
+		{name: "nested layout and copy", count: 1000,
+			link: func(i int) string {
+				array := ""
+				if i%2 == 0 {
+					array = strings.Repeat("[1]", 240)
+				}
+				return fmt.Sprintf("struct A%d {\n    x: %sA%d\n}\n", i, array, i+1)
+			},
+			end:  func(i int) string { return fmt.Sprintf("struct A%d {\n    x: i64\n}\n", i) },
+			main: "fn main() {\n    let x: A0 = zeroed()\n    let y = copy(x)\n}\n"},
+		{name: "layout error reversed", count: 60000,
+			link:    func(i int) string { return fmt.Sprintf("struct A%d {\n    x: [1]A%d\n}\n", i, i+1) },
+			end:     func(i int) string { return fmt.Sprintf("struct A%d {\n    x: @Missing\n}\n", i) },
+			reverse: true, code: "E3001", message: "undefined name Missing"},
+		{name: "struct cycle", count: structCount,
+			link: func(i int) string {
+				name := fmt.Sprintf("A%d", i)
+				if i == structCount-1 {
+					name = "@" + name
+				}
+				return fmt.Sprintf("struct %s {\n    x: A%d\n}\n", name, i+1)
+			},
+			end:  func(i int) string { return fmt.Sprintf("struct A%d {\n    x: A%d\n}\n", i, i-1) },
+			code: "E4011", message: "recursive struct"},
+
+		{name: "shared fill", count: 4095,
+			link: func(i int) string { return fmt.Sprintf("let a%d = copy(a%d)\n", i, i+1) },
+			end:  func(i int) string { return fmt.Sprintf("let a%d: [16384]u8 = filled(7)\n", i) }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString(tt.prefix)
+			if tt.reverse {
+				source.WriteString(tt.end(tt.count))
+				for i := tt.count - 1; i >= 0; i-- {
+					source.WriteString(tt.link(i))
+				}
+			} else {
+				for i := range tt.count {
+					source.WriteString(tt.link(i))
+				}
+				source.WriteString(tt.end(tt.count))
+			}
+			if tt.main == "" {
+				source.WriteString("fn main() {}\n")
+			} else {
+				source.WriteString(tt.main)
+			}
+			if tt.code != "" {
+				assertChainDiagnostic(t, source.String(), tt.code, tt.message)
+				return
+			}
+			_, diagnostic, err := Translate(parse(t, source.String()), "chain.chi", false, io.Discard)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("translate = (%v, %v)", diagnostic, err)
+			}
+		})
+	}
+}
+
+func constantLinks(prefix string, depth int, suffix string, markAt int) func(int) string {
+	prefix = strings.Repeat(prefix, depth)
+	suffix = strings.Repeat(suffix, depth)
+	return func(i int) string {
+		mark := ""
+		if i == markAt {
+			mark = "@"
+		}
+		return fmt.Sprintf("let %sa%d = %sa%d%s\n", mark, i, prefix, i+1, suffix)
+	}
+}
+
+func constantEnd(value string) func(int) string {
+	return func(i int) string { return fmt.Sprintf("let a%d = %s\n", i, value) }
+}
+
+func assertChainDiagnostic(t *testing.T, source, code, message string) {
+	t.Helper()
+	source, at := marked(t, source)
+	d := Check(parse(t, source))
+	if d == nil || d.Code != code || d.Position != at || d.Message != message || d.Help != "" {
+		t.Fatalf("diagnostic = %#v, want %s at %v with message %q and no help", d, code, at, message)
+	}
+}
+
+func TestDeclarationDependencyDiagnosticOrder(t *testing.T) {
+	for _, tt := range []struct{ source, code, message string }{
+		{"let a = A{x: 1 / 0, y: missing}\nstruct A {\n    x: @Missing\n    y: i64\n}\n", "E3001", "undefined name Missing"},
+		{"let b = a\nlet a: A = zeroed()\nstruct A {\n    x: @Missing\n    y: [1]i64\n}\n", "E3001", "undefined name Missing"},
+		{"struct S0 {\n    f0: @Missing\n    f1: i64\n    f2: Missing\n}\nlet c0: u8 = 1\n", "E3001", "undefined name Missing"},
+		{"let a = @clock_ns(b)\nlet b = missing\n", "E7002", "not allowed in a constant expression"},
+		{"let a = 1 / 0\nlet b = @missing\n", "E3001", "undefined name missing"},
+		{"let a: [b]i64 = zeroed()\nlet b = 1 @/ 0\nlet c = missing\n", "E7001", "constant evaluation stops: integer division by zero"},
+		{"let a = b + other\nlet c = another\nlet b = @missing\n", "E3001", "undefined name missing"},
+		{"let a = @A{y: b}\nstruct A {\n    x: Missing\n}\nlet b = other\n", "E4008", "struct literal must list all fields in declaration order"},
+		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet @e = 1 / 0\n", "E9001", "global constants exceed 64 MiB"},
+	} {
+		assertChainDiagnostic(t, tt.source+"fn main() {}\n", tt.code, tt.message)
+	}
+}
+
+func TestUnknownCopyKindChain(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("let b = a\nlet a: S39 = zeroed()\nstruct S0 {\n    x: @Missing\n}\n")
+	source.WriteString("struct S1 {\n    x: S0\n}\nstruct S2 {\n    x: S1\n    y: S0\n}\n")
+	for i := 3; i < 40; i++ {
+		fmt.Fprintf(&source, "struct S%d {\n    x: S%d\n    y: S%d\n    z: S%d\n}\n", i, i-1, i-2, i-3)
+	}
+	source.WriteString("fn main() {}\n")
+	assertChainDiagnostic(t, source.String(), "E3001", "undefined name Missing")
+}
+
+func TestStructLiteralLengthChain(t *testing.T) {
+	const n = 3800
+	unary := strings.Repeat("- ", 240)
+	var source strings.Builder
+	for i := range n {
+		ops := unary
+		if i == 0 {
+			ops = unary[:len(unary)-2] + "@- "
+		}
+		fmt.Fprintf(&source, "struct A%d {\n    x: [%sA%d{x: 0}]u8\n}\n", i, ops, (i+1)%n)
+	}
+	source.WriteString("fn main() {}\n")
+	assertChainDiagnostic(t, source.String(), "E4002", "operator not defined for the operand type")
+
+	source.Reset()
+	unary = strings.Repeat("- ", 235)
+	for i := range n {
+		ops := unary
+		if i == 0 {
+			ops = unary[:len(unary)-2] + "@- "
+		}
+		fmt.Fprintf(&source, "struct A%d {\n    x: [%s[A%d{x: 0}]]u8\n}\n", i, ops, (i+1)%n)
+	}
+	source.WriteString("fn main() {}\n")
+	assertChainDiagnostic(t, source.String(), "E4002", "operator not defined for the operand type")
+}
+
+func TestStructLiteralLengths(t *testing.T) {
+	for _, wrapper := range []struct{ name, length, code, message string }{
+		{"literal", "@A{x: 1}", "E4010", "array length must be an integer"},
+		{"conversion", "@i64(A{x: 1})", "E4014", "invalid conversion"},
+		{"operator", "A{x: 1} @+ A{x: 2}", "E4002", "operator not defined for the operand type"},
+		{"select", "@select(true, 1, A{x: 1})", "E7002", "not allowed in a constant expression"},
+		{"copy", "copy(@A{x: 1})", "E7002", "not allowed in a constant expression"},
+		{"array literal", "@[A{x: 1}]", "E4010", "array length must be an integer"},
+		{"field access", "A{x: 1}@.x", "E7002", "not allowed in a constant expression"},
+		{"comparison", "A{x: 1} @== A{x: 2}", "E4002", "operator not defined for the operand type"},
+		{"parentheses", "(@A{x: 1})", "E4010", "array length must be an integer"},
+		{"field shape", "@A{y: 1}", "E4008", "struct literal must list all fields in declaration order"},
+	} {
+		for _, context := range []struct{ name, source string }{
+			{"field", "struct A {\n    x: [%s]i64\n}\nfn main() {}\n"},
+			{"global", "struct A {\n    x: i64\n}\nlet a: [%s]i64 = zeroed()\nfn main() {}\n"},
+			{"body", "struct A {\n    x: i64\n}\nfn main() {\n    var a: [%s]i64\n}\n"},
+			{"parameter", "struct A {\n    x: i64\n}\nfn f(a: [%s]i64) {}\nfn main() {}\n"},
+			{"result", "struct A {\n    x: i64\n}\nfn f() -> [%s]i64 {\n    return zeroed()\n}\nfn main() {}\n"},
+		} {
+			t.Run(wrapper.name+"/"+context.name, func(t *testing.T) {
+				assertChainDiagnostic(t, fmt.Sprintf(context.source, wrapper.length), wrapper.code, wrapper.message)
+			})
+		}
+	}
+	assertChainDiagnostic(t, "struct A {\n    x: [@i64(A{x: 1})]i64\n}\nlet a: A = zeroed()\nfn main() {}\n",
+		"E4014", "invalid conversion")
+	assertChainDiagnostic(t, "struct A {\n    x: [select(true, 1, A{x: a})]i64\n}\nlet @a: A = zeroed()\nfn main() {}\n",
+		"E7003", "cycle among global constants")
+	assertChainDiagnostic(t, "struct A {\n    x: i64\n}\nlet @a: [A{x: b}]i64 = zeroed()\nlet b = a\nfn main() {}\n",
+		"E7003", "cycle among global constants")
+	assertChainDiagnostic(t, "struct A {\n    x: [@B{y: b}]u8\n}\nstruct B {\n    y: [a]u8\n}\nlet a: A = zeroed()\nlet b = 1\nfn main() {}\n",
+		"E4010", "array length must be an integer")
 }
