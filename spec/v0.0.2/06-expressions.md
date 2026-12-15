@@ -491,6 +491,8 @@ Rejected, in that `main`: `raise_first(scores, 3)` and `print(mut scores[0])`
 its index expressions are evaluated and bounds-checked from left to right, as
 in 6.18, and this fixes the place. Its value is not read then.
 
-Stops with R0201 at the `[`, before `f` runs: `raise(mut a[5], f())` with
+Accepted, prints `1`, `2` and `3`: `raise(mut a[pick()], value())` in place of
+the assignment in the last program of 6.18, where `fn raise(x: mut i32, by: i32)` does
+`x += by`. Stops with R0201 at the `[`, before `f` runs: `raise(mut a[5], f())` with
 `fn raise(x: mut i32, by: i32)`, `fn f() -> i32` and
 `var a: [2]i32 = zeroed()`.
