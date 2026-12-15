@@ -1,0 +1,7 @@
+// rule: 9.3
+// expect: compile-error E6001 line 4 column 12
+fn id(a: [2]i32) -> [2]i32 {
+    return a
+}
+
+fn main() {}

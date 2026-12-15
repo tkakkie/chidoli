@@ -1,0 +1,30 @@
+// rule: 10.1, 6.2
+// expect: run
+// stdout:
+// 1
+// 200
+// 10
+// 4
+// 7
+// end
+struct Pair {
+    a: i32
+    b: i32
+}
+
+fn main() {
+    let x: u8 = 200
+    print(select(true, 1, x))
+    print(select(false, 1, x))
+
+    let p = select(true, Pair{a: 10, b: 20}, Pair{a: 30, b: 40})
+    print(p.a)
+
+    let arr1: [2]i32 = [1, 2]
+    let arr2: [2]i32 = [3, 4]
+    let chosen = select(false, copy(arr1), copy(arr2))
+    print(chosen[1])
+
+    let lit_chosen = select(true, [7, 8], [9, 10])
+    print(lit_chosen[0])
+}
