@@ -26,7 +26,8 @@ the handle update pattern (`get`, change, `set`).
 The syntax stays close to familiar languages, so that a line can be
 understood by reading only the lines near it. When an AI meets unfamiliar
 syntax, it fills the gap with the habits of familiar languages, so new symbols
-are avoided. The grammar is fixed formally in the v0.0.1 specification.
+are avoided. The grammar is fixed formally in the v0.0.1 specification. The
+forms that v0.0.2 adds are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md).
 
 The maintainer confirmed this syntax on 2026-12-13 (decision D24). The
 priorities are: easy for AI to write, fix and review; easy for people to
@@ -45,7 +46,7 @@ not pull that feature into an earlier version.
 | Type position | `name: Type`, after the name; results as `-> Type`, omitted when there is none | Same order as `p: mut Player` | v0.0.1 |
 | Type inference | Only from the initializer of `let` or `var`. Parameters and result types are always written; a declaration without an initializer writes its type | A function's first line tells how to use it | v0.0.1 |
 | Arrays and slices | `[100]Player`, `[]Player` | Reads left to right | Arrays v0.0.1, slices v0.0.2 |
-| Type arguments | `Option[T]`, `Result[T, E]` with square brackets; never angle brackets | `<` is ambiguous with comparison | v0.0.3 (built-in types), v0.0.6 (generics) |
+| Type arguments | `Option[T]`, `Result[T, E]` with square brackets; never angle brackets | `<` is ambiguous with comparison | v0.0.2 (`List`), v0.0.3 (`Option`, `Result`), v0.0.6 (generics) |
 | Calls | Only `f(x)`. No method syntax `x.f()`. Argument modes are written at the call site too: `f(mut p)` | One shape for calls; what a call may change is visible | v0.0.1; modes v0.0.2 |
 | Blocks | Braces are mandatory, even for one statement. Indentation has no meaning | No variation | v0.0.1 |
 | Block layout | A non-empty block or struct body never fits on one line: a newline after `{`, each statement or field on its own line, `}` on its own line. Empty `{}` is allowed. Only `} else {` and `} else if c {` | Edits and diffs touch whole lines; one shape | v0.0.1 |
@@ -61,7 +62,7 @@ not pull that feature into an earlier version.
 | Conversions | Never implicit. Explicit `T(x)`, such as `f32(x)`. A literal takes its type from context, which is not a conversion | No hidden changes of value | v0.0.1 |
 | Copies | Types containing arrays are copied only with `copy(x)`; a `copy` that is not needed is an error | The cost of a large copy is visible | v0.0.1 |
 | Returning | `return x` is required to return a value; no implicit return of the last expression. A function without a result may end by reaching its end | One way to return | v0.0.1 |
-| Formatting | One official formatter with no options; 4-space indentation; idempotent and meaning-preserving. The rules are in section 16 of the v0.0.1 specification | No per-project dialects; generated code looks like written code | Rules v0.0.1, `chidoli fmt` v0.0.2 |
+| Formatting | One official formatter with no options (`--check` only compares); 4-space indentation; idempotent and meaning-preserving. The rules are in section 16 of the v0.0.1 specification | No per-project dialects; generated code looks like written code | Rules v0.0.1, `chidoli fmt` v0.0.2 |
 
 ### Symbols
 

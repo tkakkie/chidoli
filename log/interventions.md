@@ -39,3 +39,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-16 | — | judgment | Asked for the README to be brought up to date after v0.0.1 |
 | 2026-12-16 | — | judgment | Asked for less use of Antigravity, whose weekly allowance runs short: Codex alone reviews every decision comment and most `spec/` and `human/` changes, and Gemini 4 Hydrogen for routine conformance tests |
 | 2026-12-16 | v0.0.2 | judgment | Decided the third workflow review (#137: 1 yes, 2a): the script tests run only when `scripts/` changed, and section files of the specification may have 25,000 bytes |
+| 2026-12-16 | v0.0.2 | judgment | Confirmed the syntax of v0.0.2 (#138, all six rows, D27): `List[T]` in v0.0.2 with generics unchanged, slice arguments as borrows, `fmt --check` as a mode and one layout for good; asked that the specification settle running out of capacity, integer overflow, the safety of borrows and invalid UTF-8 |
