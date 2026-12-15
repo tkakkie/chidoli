@@ -31,9 +31,23 @@ func TestHelperProcess(t *testing.T) {
 	}
 	switch args[0] {
 	case "build":
-		if len(args) != 3 || args[2] != "--virtual-clock" {
+		gotSanitize := len(args) == 4 && args[2] == "--virtual-clock" && args[3] == "--sanitize"
+		gotEmitC := len(args) == 5 && args[2] == "--virtual-clock" && args[3] == "--emit-c"
+		if !(len(args) == 3 && args[2] == "--virtual-clock") && !gotSanitize && !gotEmitC {
 			fmt.Fprintf(os.Stderr, "unexpected build args: %v\n", args)
 			os.Exit(2)
+		}
+		if want := os.Getenv("CHIDOLI_FAKE_EXPECT_SANITIZE"); want != "" {
+			if (want == "1") != gotSanitize {
+				fmt.Fprintf(os.Stderr, "sanitize=%v, want %s\n", gotSanitize, want)
+				os.Exit(2)
+			}
+		}
+		if want := os.Getenv("CHIDOLI_FAKE_EXPECT_EMIT_C"); want != "" {
+			if (want == "1") != gotEmitC {
+				fmt.Fprintf(os.Stderr, "emit-c=%v, want %s\n", gotEmitC, want)
+				os.Exit(2)
+			}
 		}
 		if _, err := os.Stat(args[1]); err != nil {
 			fmt.Fprintf(os.Stderr, "missing source %s: %v\n", args[1], err)
@@ -49,9 +63,55 @@ func TestHelperProcess(t *testing.T) {
 			if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
 				os.Exit(2)
 			}
+			if gotEmitC {
+				if err := os.WriteFile(args[4], []byte("/* fake c */\n"), 0o644); err != nil {
+					os.Exit(2)
+				}
+			}
 		}
 		os.Exit(code)
+	case "fake-cc":
+		hasASan, hasC11 := false, false
+		var outPath, cPath string
+		for i := 1; i < len(args); i++ {
+			switch args[i] {
+			case "-fsanitize=address":
+				hasASan = true
+			case "-std=c11":
+				hasC11 = true
+			case "-o":
+				if i+1 < len(args) {
+					outPath = args[i+1]
+					i++
+				}
+			default:
+				if strings.HasSuffix(args[i], ".c") {
+					cPath = args[i]
+				}
+			}
+		}
+		if !hasASan || !hasC11 || outPath == "" || cPath == "" {
+			fmt.Fprintf(os.Stderr, "unexpected cc args: %v\n", args)
+			os.Exit(2)
+		}
+		if _, err := os.Stat(cPath); err != nil {
+			fmt.Fprintf(os.Stderr, "missing c file %s: %v\n", cPath, err)
+			os.Exit(2)
+		}
+		self, _ := os.Executable()
+		script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run=^TestHelperProcess$ -- run-exe\n",
+			strings.ReplaceAll(self, "'", `'\''`))
+		if err := os.WriteFile(outPath, []byte(script), 0o755); err != nil {
+			os.Exit(2)
+		}
+		os.Exit(0)
 	case "run-exe":
+		if os.Getenv("CHIDOLI_FAKE_EXPECT_ASAN_OPTS") == "1" {
+			if !strings.Contains(os.Getenv("ASAN_OPTIONS"), "detect_leaks=0") {
+				fmt.Fprintf(os.Stderr, "missing detect_leaks=0 in ASAN_OPTIONS=%q\n", os.Getenv("ASAN_OPTIONS"))
+				os.Exit(2)
+			}
+		}
 		exitFakeRun()
 	default:
 		if len(args) != 2 || args[1] != "--virtual-clock" {
@@ -226,6 +286,82 @@ func TestRunnerTimeout(t *testing.T) {
 		env: []string{"CHIDOLI_FAKE_HELPER=1", "CHIDOLI_FAKE_SLEEP_MS=2000"},
 	}
 	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/07/slow.chi", src, hdr), "timed out")
+}
+
+func makeFakeCC(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	bin := filepath.Join(t.TempDir(), "fake-cc")
+	script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run=^TestHelperProcess$ -- fake-cc \"$@\"\n",
+		strings.ReplaceAll(self, "'", `'\''`))
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatalf("writing fake cc: %v", err)
+	}
+	return bin
+}
+
+func TestSanitizeEnvAndRunner(t *testing.T) {
+	for _, tc := range []struct {
+		val     string
+		want    sanitizeMode
+		wantErr bool
+	}{
+		{"", sanitizeNone, false},
+		{"0", sanitizeNone, false},
+		{"1", sanitizeUBSan, false},
+		{"address", sanitizeAddress, false},
+		{"true", sanitizeNone, true},
+		{"2", sanitizeNone, true},
+		{"asan", sanitizeNone, true},
+	} {
+		t.Setenv("CHIDOLI_SANITIZE", tc.val)
+		got, err := parseSanitizeEnv()
+		if (err != nil) != tc.wantErr || got != tc.want {
+			t.Fatalf("CHIDOLI_SANITIZE=%q: got (%v, %v), want (%v, err=%v)", tc.val, got, err, tc.want, tc.wantErr)
+		}
+	}
+
+	bin := makeFakeBin(t)
+	cc := makeFakeCC(t)
+	runSrc := []byte("// rule: 7.6\n// expect: run\nfn main() {}\n")
+	runHdr, _ := parseTestHeader(runSrc)
+	stopSrc := []byte("// rule: 6.12\n// expect: stop R0201 line 9 column 12\nfn main() {}\n")
+	stopHdr, _ := parseTestHeader(stopSrc)
+	ceSrc := []byte("// rule: 2.2\n// expect: compile-error E1006 line 4 column 15\nfn main() {}\n")
+	ceHdr, _ := parseTestHeader(ceSrc)
+
+	r := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=1")}
+	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/07/sample.chi", runSrc, runHdr), "")
+
+	rStop := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("0", "", "101", "", "stop[R0201] sample.chi:9:12: bounds\n"), "CHIDOLI_FAKE_EXPECT_SANITIZE=1")}
+	checkErrSubstr(t, rStop.runTest(t.TempDir(), "v0.0.1/06/sample.chi", stopSrc, stopHdr), "")
+
+	rCE := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("1", "error[E1006] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=0")}
+	checkErrSubstr(t, rCE.runTest(t.TempDir(), "v0.0.1/02/sample.chi", ceSrc, ceHdr), "")
+
+	asanEnv := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=1", "CHIDOLI_FAKE_EXPECT_ASAN_OPTS=1")
+	rASan := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: asanEnv}
+	checkErrSubstr(t, rASan.runTest(t.TempDir(), "v0.0.1/07/sample.chi", runSrc, runHdr), "")
+
+	asanStopEnv := append(fakeEnv("0", "", "101", "", "stop[R0201] sample.chi:9:12: bounds\n"), "CHIDOLI_FAKE_EXPECT_EMIT_C=1", "CHIDOLI_FAKE_EXPECT_ASAN_OPTS=1")
+	rASanStop := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: asanStopEnv}
+	checkErrSubstr(t, rASanStop.runTest(t.TempDir(), "v0.0.1/06/sample.chi", stopSrc, stopHdr), "")
+
+	rASanCE := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: append(fakeEnv("1", "error[E1006] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=0")}
+	checkErrSubstr(t, rASanCE.runTest(t.TempDir(), "v0.0.1/02/sample.chi", ceSrc, ceHdr), "")
+
+	asanReport := "==123==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x1\nREAD of size 4 at 0x1\n    #0 0x2 in chdu_main\n"
+	rASanFail := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: fakeEnv("0", "", "1", "", asanReport)}
+	err := rASanFail.runTest(t.TempDir(), "v0.0.1/07/sample.chi", runSrc, runHdr)
+	checkErrSubstr(t, err, "AddressSanitizer report")
+	checkErrSubstr(t, err, "stack-buffer-overflow")
+	checkErrSubstr(t, err, "READ of size 4")
 }
 
 func checkErrSubstr(t *testing.T, err error, want string) {
