@@ -13,11 +13,13 @@ v0.0.1/02/non_ascii_comment.chi
 v0.0.1/02/not_equal_valid.chi
 v0.0.1/02/operators_valid.chi
 v0.0.1/02/predeclared_field_and_prefix.chi
+v0.0.1/02/predeclared_top_level_prefix_valid.chi
 v0.0.1/02/range_after_int.chi
 v0.0.1/02/reserved_prefix_ident.chi
 v0.0.1/03/assign_target_valid.chi
 v0.0.1/03/chained_comparison_and_select.chi
 v0.0.1/03/empty_blocks_and_else_if.chi
+v0.0.1/03/for_range_nl_after_dots_valid.chi
 v0.0.1/03/grammar_valid.chi
 v0.0.1/03/line_continuation_valid.chi
 v0.0.1/03/multiline_lists_trailing_comma.chi
@@ -33,6 +35,7 @@ v0.0.1/05/array_valid.chi
 v0.0.1/05/primitives_valid.chi
 v0.0.1/05/size_limit_exact_valid.chi
 v0.0.1/05/struct_containment_valid.chi
+v0.0.1/05/struct_distinct_fields_global_literal_valid.chi
 v0.0.1/05/type_identity_valid.chi
 v0.0.1/06/array_literal_valid.chi
 v0.0.1/06/call_valid.chi
@@ -121,6 +124,7 @@ v0.0.1/07/return_expr_stop.chi
 v0.0.1/07/return_never_reaches_end_for_valid.chi
 v0.0.1/07/return_with_and_without_value_valid.chi
 v0.0.1/07/zeroed_and_filled_valid.chi
+v0.0.1/07/zeroed_and_or_default_expected_valid.chi
 v0.0.1/07/zeroed_default_expected_types_valid.chi
 v0.0.1/08/init_continue_skips_read_ok.chi
 v0.0.1/08/init_for_infinite_break_ok.chi
