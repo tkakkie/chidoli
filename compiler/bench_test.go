@@ -115,7 +115,8 @@ func TestFrontEndThroughput(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping front-end throughput check")
 	}
-	const minimum = 200_000 / 4
+	// Other packages' tests load shared CI runners, and the nightly comparison catches smaller regressions.
+	const minimum = 200_000 / 10
 	source := gen.Program(phaseLines)
 	lines := float64(gen.Measure(source).Lines)
 	frontEnd(t, source)
