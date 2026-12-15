@@ -18,7 +18,10 @@ Never the author. By branch:
 ## Tiers
 
 Tiers are ordered D < M < H. Claude Code gives a pull request the highest
-tier that fits and writes it in the description (`Tier: M`).
+tier that fits and writes it in the description with the reason: for H, what
+makes it H (`Tier: H (C generation)`); for M, that it touches none of the
+tier-H areas; for D, that no meaning changes. Copilot comments when the line
+or its reason is missing or the diff contradicts it.
 
 | Tier | Fits | Models |
 | --- | --- | --- |
@@ -98,7 +101,8 @@ blocking:
 - About the specification: blocking as defined for the freeze review
   ([Freezing a specification](workflow.md#freezing-a-specification),
   condition 5).
-- About tests, the interpreter or the compiler: always blocking.
+- About tests, the interpreter, the compiler or a failed run on `main`:
+  always blocking.
 
 Every other issue gets `non-blocking` at once, with one sentence saying
 why; that includes a finding a reviewer called blocking. Never an issue
@@ -111,7 +115,7 @@ settles them before the version is accepted.
 
 Each `found-in-review` issue names where it came from on its first line:
 `Source: #<pull request>, round <n>, <reviewer>` (or `freeze review`,
-`Copilot`).
+`Copilot`, `CI of main`).
 
 ## Records
 
