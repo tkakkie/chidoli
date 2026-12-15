@@ -119,6 +119,73 @@ func TestDeclarationDiagnostics(t *testing.T) {
 	}
 }
 
+func TestNamingSuggestions(t *testing.T) {
+	// Section 13.5 requires the naming help even when the suggestion is omitted.
+	tests := []struct {
+		name, identifier, suggestion string
+		structure                    bool
+	}{
+		{"acronym to snake case", "HTTPServer2", "http_server2", false},
+		{"acronym to Pascal case", "HTTPServer2_", "HttpServer2", true},
+		{"snake case to Pascal case", "http_server2", "HttpServer2", true},
+		{"digit-led word to Pascal case", "particle_2d", "Particle2d", true},
+		{"digits stay with the preceding word", "Particle2d", "particle2d", false},
+		{"digit before uppercase to snake case", "render2D", "render2_d", false},
+		{"digit before uppercase to Pascal case", "render2D", "Render2D", true},
+		{"repeated underscores to snake case", "Kind_of__X", "kind_of_x", false},
+		{"repeated underscores to Pascal case", "Kind_of__X", "KindOfX", true},
+		{"trailing underscores to snake case", "max_speed__", "max_speed", false},
+		{"trailing underscores to Pascal case", "max_speed__", "MaxSpeed", true},
+		{"uppercase to snake case", "MAX", "max", false},
+		{"uppercase to Pascal case", "MAX_SPEED", "MaxSpeed", true},
+		{"keyword", "RETURN", "", false},
+		{"reserved snake case", "WHILE", "", false},
+		{"reserved Pascal case", "option", "", true},
+		{"predeclared builtin", "PRINT", "", false},
+		{"predeclared primitive", "I32", "", false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			source := "fn @" + test.identifier + "() {}"
+			code, help := "E3003", "Names of functions, variables and fields are snake_case."
+			if test.structure {
+				source = "struct @" + test.identifier + " {\n    x: i32\n}"
+				code, help = "E3004", "Type names are PascalCase."
+			}
+			if test.suggestion != "" {
+				help += " Write `" + test.suggestion + "`."
+			}
+			source, at := marked(t, source+"\nfn main() {}")
+			got := Check(parse(t, source))
+			if got == nil || got.Code != code || got.Position != at || got.Help != help {
+				t.Errorf("got %#v, want %s at %v with help %q", got, code, at, help)
+			}
+		})
+	}
+}
+
+func TestNamingSuggestionsRejectInvalidResult(t *testing.T) {
+	// The lexer rejects leading underscores before the naming check.
+	// Supply a token directly to exercise the section 13.5 validity guard.
+	name := lexer.Token{Kind: lexer.Identifier, Text: "_2d"}
+	tests := []struct {
+		code, help string
+		structure  bool
+	}{
+		{"E3003", "Names of functions, variables and fields are snake_case.", false},
+		{"E3004", "Type names are PascalCase.", true},
+	}
+	for _, test := range tests {
+		t.Run(test.code, func(t *testing.T) {
+			var got lexer.Diagnostic
+			c := checker{report: func(d lexer.Diagnostic) { got = d }}
+			if c.naming(name, test.structure) || got.Code != test.code || got.Help != test.help {
+				t.Errorf("got %#v, want %s with help %q", got, test.code, test.help)
+			}
+		})
+	}
+}
+
 func TestIndependentDiagnostics(t *testing.T) {
 	tests := []struct{ source, codes string }{
 		{"let x: u8 = 300 + unknown", "E3001"},
