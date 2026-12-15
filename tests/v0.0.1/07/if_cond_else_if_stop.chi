@@ -1,0 +1,20 @@
+// rule: 7.5, 11.1, 11.2
+// expect: stop R0301 line 9 column 5
+// stdout:
+// 1
+// 2
+// end
+fn fail_cond() -> bool {
+    print(2)
+    assert(false)
+    return true
+}
+
+fn main() {
+    print(1)
+    if false {
+        print(99)
+    } else if fail_cond() {
+        print(100)
+    }
+}

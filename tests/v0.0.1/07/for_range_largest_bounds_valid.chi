@@ -1,0 +1,41 @@
+// rule: 7.6
+// expect: run
+// stdout:
+// -128
+// -127
+// 125
+// 126
+// 253
+// 254
+// 9223372036854775805
+// 9223372036854775806
+// 18446744073709551613
+// 18446744073709551614
+// end
+fn main() {
+    let i8_lo: i8 = -128
+    let i8_hi: i8 = -126
+    for a in i8_lo..i8_hi {
+        print(a)
+    }
+    let i8_a: i8 = 125
+    let i8_b: i8 = 127
+    for b in i8_a..i8_b {
+        print(b)
+    }
+    let u8_a: u8 = 253
+    let u8_b: u8 = 255
+    for c in u8_a..u8_b {
+        print(c)
+    }
+    let i64_a: i64 = 9223372036854775805
+    let i64_b: i64 = 9223372036854775807
+    for d in i64_a..i64_b {
+        print(d)
+    }
+    let u64_a: u64 = 18446744073709551613
+    let u64_b: u64 = 18446744073709551615
+    for e in u64_a..u64_b {
+        print(e)
+    }
+}
