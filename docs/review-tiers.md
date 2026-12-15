@@ -36,9 +36,10 @@ moving up and in round 2.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
-so it is labeled `needs-human` and is H. `needs-human` added after round 2
-has started only for a remaining disagreement or a design question keeps the
-tier: it adds the decision review and no other.
+so it is labeled `needs-human` and is H. `needs-human` added once round 2
+has started or the rounds have ended, only for a remaining disagreement or a
+design question from Copilot, keeps the tier: it adds the decision review
+and no other.
 
 Copilot reviews every pull request once, in every tier. The freeze review
 and the escalation rules of [`workflow.md`](workflow.md) keep their own
@@ -90,10 +91,11 @@ after round 2.
 so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
 line, and every reviewer or model the new tier adds reviews the whole
 change as part of round 1. Fixes for its findings get a round 2 like any
-other. If the move comes after round 2 has started, no round is left: the
-pull request gets `needs-human`, and the reviews the new tier adds,
-including a round 2 the new tier would have run with another model, are
-recorded as not run ([Before a human decision](#before-a-human-decision)).
+other. If the move comes once round 2 has started or the rounds have
+ended, no round is left: the pull request gets `needs-human`, and the
+reviews the new tier adds, including a round 2 the new tier would have run
+with another model, are recorded as not run ([Before a human
+decision](#before-a-human-decision)).
 A move down is never made during review.
 
 ## Blocking or not
