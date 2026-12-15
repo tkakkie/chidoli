@@ -18,7 +18,10 @@ Never the author. By branch:
 ## Tiers
 
 Tiers are ordered D < M < H. Claude Code gives a pull request the highest
-tier that fits and writes it in the description (`Tier: M`).
+tier that fits and writes it in the description with the reason: for H, what
+makes it H (`Tier: H (C generation)`); for M, that it touches none of the
+tier-H areas; for D, that no meaning changes. Copilot comments when the line
+or its reason is missing or the diff contradicts it.
 
 | Tier | Fits | Models |
 | --- | --- | --- |

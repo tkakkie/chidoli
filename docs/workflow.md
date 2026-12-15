@@ -318,23 +318,35 @@ maintainer.
 
 ### One pass
 
-1. **Read the state**: open pull requests with their CI, labels and review
-   round; the project board; files in `inbox/`; open issues opened by the
-   maintainer or the agents; new maintainer replies on the digest and on
-   covered issues.
+1. **Read the state**: the CI runs on `main`; open pull requests with their
+   CI, labels and review round; the project board; files in `inbox/`; open
+   issues opened by the maintainer or the agents; new maintainer replies on
+   the digest and on covered issues.
+
+   On `main`, every finished run counts, not only the newest; a cancelled
+   one does not, and one still going is left for the next pass. A failed
+   run is dealt with once an issue of the App names its run id. Any other
+   gets that now: in a comment on the open issue for the same fault, or in
+   a new issue (labels `role:` and `found-in-review`, the milestone of the
+   current version, first line `Source: CI of main`). Auto-merges already
+   on stay on.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
-   1. A pull request with failing CI (not counting `human-gate`): send it
+   1. An open issue for a failure on `main`: start its fix. Once the fix is
+      a pull request, it takes the steps below ahead of other items;
+      independent work goes on while it waits for a review, CI or the
+      maintainer.
+   2. A pull request with failing CI (not counting `human-gate`): send it
       back to the role that owns it.
-   2. A pull request that needs its next review round.
-   3. A new file in `inbox/questions/`: Claude Code answers it in `spec/`, or
+   3. A pull request that needs its next review round.
+   4. A new file in `inbox/questions/`: Claude Code answers it in `spec/`, or
       marks it `needs-human` if the answer would change a decision.
-   4. A new file in `inbox/change-requests/`: label it `change-request` and
+   5. A new file in `inbox/change-requests/`: label it `change-request` and
       `needs-human`.
-   5. An open `found-in-review` issue of the current milestone that is not
+   6. An open `found-in-review` issue of the current milestone that is not
       `non-blocking`; after the freeze, a `non-blocking` one too, alongside
-      item 6, which does its follow-through once the revision merges.
-   6. The next step of the loop for the current version.
+      item 7, which does its follow-through once the revision merges.
+   7. The next step of the loop for the current version.
 3. **Dispatch** the item to its role (see [Running the agents](#running-the-agents)).
    Each agent works in its own worktree on a branch with its prefix and
    commits nothing; Claude Code checks the diff stays inside the role's paths

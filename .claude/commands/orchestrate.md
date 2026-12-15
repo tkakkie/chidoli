@@ -34,7 +34,10 @@ For every pass:
    GraphQL mutations and Copilot review requests
    (`scripts/orchestrate-lock.sh run <token> --budget -- gh pr edit <n> --add-reviewer @copilot`)
    use the maintainer's login.
-1. Read the state: `gh pr list`, the CI and labels of each open pull request,
+1. Read the state: the CI runs on `main`
+   (`gh run list --branch main --limit 50 --json databaseId,status,conclusion,createdAt`),
+   giving each failed run that no issue names its issue, as "One pass"
+   says; `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
    any step whose result is already on GitHub),
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
