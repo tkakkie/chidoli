@@ -22,7 +22,7 @@ type valueType struct {
 	record             *ast.Struct
 	size, align        int64 // size 0 means unknown
 	layoutStarted      bool
-	copyKind           int // 0 unchecked, 1 ordinary, 2 explicit-copy
+	copyKind           int // -1 unknown, 0 unchecked, 1 ordinary, 2 explicit-copy
 }
 
 func (t *valueType) integer() bool { return t != nil && t.bits != 0 && !t.floating }
@@ -62,6 +62,9 @@ type checker struct {
 	recursive     map[*ast.Struct]bool
 	enforceBudget bool
 	report        func(lexer.Diagnostic)
+	preparing     bool
+	failures      map[any]*lexer.Diagnostic
+	captured      *lexer.Diagnostic
 	locals        map[string]*local
 	localNames    []string
 	inLength      bool
@@ -81,11 +84,25 @@ func expressionCapacity(program *ast.Program) int {
 
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	var first *lexer.Diagnostic
-	c := checkProgram(program, func(d lexer.Diagnostic) {
+	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
 			first = &d
 		}
 	})
+	c.declare(program)
+	if first != nil {
+		return c, first
+	}
+	order := c.cycles(program.Decls)
+	if first != nil {
+		return c, first
+	}
+	c.prepare(order)
+	c.sizeDeclarations(program)
+	if first != nil {
+		return c, first
+	}
+	c.evaluateGlobals(program)
 	if first == nil {
 		c.bodyInfo = &bodyInfo{
 			expressions: make(map[ast.Expr]bodyExpression, expressionCapacity(program)),
@@ -101,16 +118,17 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	return c, first
 }
 
-func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker {
-	c := &checker{
+func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
+	return &checker{
 		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*valueType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*valueType),
 		literals: make(map[ast.Expr]lexer.Kind, expressionCapacity(program)),
 		globals:  make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
 		report: report,
 	}
-	c.declare(program)
-	c.cycles(program.Decls)
+}
+
+func (c *checker) sizeDeclarations(program *ast.Program) {
 	var total int64
 	overBudget := false
 	for _, decl := range program.Decls {
@@ -134,6 +152,9 @@ func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker 
 			panic("unexpected declaration")
 		}
 	}
+}
+
+func (c *checker) evaluateGlobals(program *ast.Program) {
 	// Array lengths have already pulled in all values needed for sizing.
 	c.enforceBudget = true
 	for _, decl := range program.Decls {
@@ -141,11 +162,67 @@ func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker 
 			c.globalValue(d)
 		}
 	}
-	return c
+}
+
+// Each cross-declaration call finds a prepared cache entry. Calls within a
+// declaration still follow the syntax. Each operation keeps its first
+// diagnostic, including diagnostics from cache hits it actually needed.
+// The source-order pass then encounters those diagnostics at the same
+// calls as before. The size pass runs before consuming initializer values
+// for their own sake, so an over-budget program still fails in that pass.
+func (c *checker) prepare(order []ast.Decl) {
+	c.preparing = true
+	for _, decl := range order {
+		c.captured = nil
+		switch d := decl.(type) {
+		case *ast.Struct:
+			t := c.records[d]
+			c.layout(t)
+			c.explicitCopy(t, make(map[*ast.Struct]bool))
+		case *ast.Binding:
+			c.globalValue(d)
+		default:
+			panic("unexpected dependency")
+		}
+	}
+	c.preparing = false
+	c.captured = nil
+}
+
+func (c *checker) startCapture() *lexer.Diagnostic {
+	parent := c.captured
+	c.captured = nil
+	return parent
+}
+
+func (c *checker) finishCapture(key any, parent *lexer.Diagnostic) {
+	if c.captured != nil {
+		if c.failures == nil {
+			c.failures = make(map[any]*lexer.Diagnostic)
+		}
+		c.failures[key] = c.captured
+	}
+	if parent != nil {
+		c.captured = parent
+	}
+}
+
+func (c *checker) replay(key any) {
+	if d := c.failures[key]; d != nil {
+		c.note(d)
+	}
+}
+
+func (c *checker) note(d *lexer.Diagnostic) {
+	if !c.preparing {
+		c.report(*d)
+	} else if c.captured == nil {
+		c.captured = d
+	}
 }
 
 func (c *checker) error(at lexer.Position, code, message, help string) {
-	c.report(lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
+	c.note(&lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
 }
 
 func (c *checker) naming(name lexer.Token, structure bool) bool {
@@ -259,7 +336,13 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 func (c *checker) typeGlobal(d *ast.Binding) *global {
 	g := c.globals[d]
 	if g.typed || g.typing {
+		if c.failures != nil {
+			c.replay(g)
+		}
 		return g
+	}
+	if c.preparing {
+		defer c.finishCapture(g, c.startCapture())
 	}
 	g.typing = true
 	g.typ = c.resolve(d.Type)
@@ -280,7 +363,13 @@ func (c *checker) resolve(node ast.Type) *valueType {
 		return nil
 	}
 	if t := c.types[node]; t != nil {
+		if c.failures != nil {
+			c.replay(node)
+		}
 		return t
+	}
+	if c.preparing {
+		defer c.finishCapture(node, c.startCapture())
 	}
 	c.types[node] = unknown // A length may refer back to this declaration.
 	t := unknown
@@ -349,8 +438,17 @@ func (c *checker) layout(t *valueType) int64 {
 		return 0
 	}
 	record := t.record
-	if record == nil || t.layoutStarted {
+	if record == nil {
 		return t.size
+	}
+	if t.layoutStarted {
+		if c.failures != nil {
+			c.replay(t)
+		}
+		return t.size
+	}
+	if c.preparing {
+		defer c.finishCapture(t, c.startCapture())
 	}
 	t.layoutStarted = true
 	size, align := int64(0), int64(1)

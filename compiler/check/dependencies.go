@@ -2,13 +2,15 @@ package check
 
 import "github.com/tkakkie/chidoli/compiler/ast"
 
-func (c *checker) cycles(decls []ast.Decl) {
+func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	containment := make(map[ast.Decl][]ast.Decl)
 	dependencies := make(map[ast.Decl][]ast.Decl)
+	var nodes []ast.Decl
 	for _, decl := range decls {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
 		switch d := decl.(type) {
 		case *ast.Struct:
+			nodes = append(nodes, d)
 			for _, field := range c.fields[d] {
 				c.typeReferences(field.Type, add, func(target ast.Decl) {
 					add(target)
@@ -16,6 +18,7 @@ func (c *checker) cycles(decls []ast.Decl) {
 				})
 			}
 		case *ast.Binding:
+			nodes = append(nodes, d)
 			c.typeReferences(d.Type, add, add)
 			if d.Value != nil {
 				c.references(d.Value, add)
@@ -25,7 +28,10 @@ func (c *checker) cycles(decls []ast.Decl) {
 			panic("unexpected declaration")
 		}
 	}
-	cyclicComponents(decls, containment, func(component []ast.Decl) {
+	components(nodes, containment, func(component []ast.Decl, cyclic bool) {
+		if !cyclic {
+			return
+		}
 		var first *ast.Struct
 		for _, d := range component {
 			record := d.(*ast.Struct)
@@ -36,7 +42,12 @@ func (c *checker) cycles(decls []ast.Decl) {
 		}
 		c.error(first.Name.Position, "E4011", "recursive struct", "")
 	})
-	cyclicComponents(decls, dependencies, func(component []ast.Decl) {
+	order := make([]ast.Decl, 0, len(nodes))
+	components(nodes, dependencies, func(component []ast.Decl, cyclic bool) {
+		order = append(order, component...)
+		if !cyclic {
+			return
+		}
 		var first *ast.Binding
 		for _, d := range component {
 			if g, ok := d.(*ast.Binding); ok {
@@ -50,6 +61,7 @@ func (c *checker) cycles(decls []ast.Decl) {
 			c.error(first.Name.Position, "E7003", "cycle among global constants", "")
 		}
 	})
+	return order
 }
 
 func earlier(a, b ast.Node) bool {
@@ -127,45 +139,57 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 	}
 }
 
-// Tarjan's algorithm finds all cyclic components in source traversal order.
-func cyclicComponents(decls []ast.Decl, edges map[ast.Decl][]ast.Decl, report func([]ast.Decl)) {
-	type visit struct {
-		index, low int
-		active     bool
+// Tarjan's algorithm visits components in dependency order. The walk
+// stack saves the next edge separately from the stack of active members.
+func components(decls []ast.Decl, edges map[ast.Decl][]ast.Decl, report func([]ast.Decl, bool)) {
+	type frame struct {
+		decl             ast.Decl
+		rest             []ast.Decl
+		index, low, base int
+		self             bool
 	}
-	visits := make(map[ast.Decl]*visit)
-	var stack []ast.Decl
-	var walk func(ast.Decl)
-	walk = func(d ast.Decl) {
-		index := len(visits) + 1
-		v := &visit{index, index, true}
-		visits[d] = v
-		base := len(stack)
-		stack = append(stack, d)
-		self := false
-		for _, target := range edges[d] {
-			self = self || target == d
-			if next := visits[target]; next == nil {
-				walk(target)
-				v.low = min(v.low, visits[target].low)
-			} else if next.active {
-				v.low = min(v.low, next.index)
-			}
-		}
-		if v.low == v.index {
-			component := stack[base:]
-			for _, member := range component {
-				visits[member].active = false
-			}
-			if self || len(component) > 1 {
-				report(component)
-			}
-			stack = stack[:base]
-		}
+	// Positive indices belong to active members. A negative index marks
+	// a completed component and zero marks a node that has not been seen.
+	indices := make(map[ast.Decl]int)
+	var members []ast.Decl
+	var walk []frame
+	push := func(d ast.Decl) {
+		index := len(indices) + 1
+		indices[d] = index
+		walk = append(walk, frame{d, edges[d], index, index, len(members), false})
+		members = append(members, d)
 	}
 	for _, d := range decls {
-		if visits[d] == nil {
-			walk(d)
+		if indices[d] != 0 {
+			continue
+		}
+		push(d)
+		for len(walk) != 0 {
+			i := len(walk) - 1
+			f := &walk[i]
+			if len(f.rest) != 0 {
+				target := f.rest[0]
+				f.rest = f.rest[1:]
+				f.self = f.self || target == f.decl
+				if next := indices[target]; next == 0 {
+					push(target)
+				} else if next > 0 {
+					f.low = min(f.low, next)
+				}
+				continue
+			}
+			if f.low == f.index {
+				component := members[f.base:]
+				for _, member := range component {
+					indices[member] = -1
+				}
+				report(component, f.self || len(component) > 1)
+				members = members[:f.base]
+			}
+			if i != 0 {
+				walk[i-1].low = min(walk[i-1].low, f.low)
+			}
+			walk = walk[:i]
 		}
 	}
 }

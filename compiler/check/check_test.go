@@ -317,3 +317,14 @@ fn main() {}`
 		t.Errorf("layout is %d bytes, alignment %d", layout.size, layout.align)
 	}
 }
+
+// Inspect all declaration diagnostics and the checker state for unit tests.
+// The compiler itself exposes the first diagnostic through analyze.
+func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker {
+	c := newChecker(program, report)
+	c.declare(program)
+	c.cycles(program.Decls)
+	c.sizeDeclarations(program)
+	c.evaluateGlobals(program)
+	return c
+}

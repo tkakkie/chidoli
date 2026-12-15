@@ -177,7 +177,16 @@ func (c *checker) explicitCopy(t *valueType, active map[*ast.Struct]bool) int {
 		return 0
 	}
 	if t.copyKind != 0 {
+		if c.failures != nil {
+			c.replay(t.record)
+		}
+		if t.copyKind < 0 {
+			return -1
+		}
 		return t.copyKind - 1
+	}
+	if c.preparing {
+		defer c.finishCapture(t.record, c.startCapture())
 	}
 	active[t.record] = true
 	defer delete(active, t.record)
@@ -196,6 +205,8 @@ func (c *checker) explicitCopy(t *valueType, active map[*ast.Struct]bool) int {
 	}
 	if result == 0 {
 		t.copyKind = 1
+	} else if c.preparing {
+		t.copyKind = -1
 	}
 	return result
 }
