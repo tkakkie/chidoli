@@ -312,8 +312,9 @@ Codex and Antigravity, runs the reviews and merges, and stops only where a
 human is needed. A scheduled task on the maintainer's Mac runs
 `/orchestrate` every 30 minutes; the maintainer may also start a session. A session that finds another
 one running ([`scripts/orchestrate-lock.sh`](../scripts/orchestrate-lock.sh))
-stops at once. The session works through passes until every
-remaining item waits for the maintainer.
+stops at once. The session works through passes until its
+[checkpoint](#checkpoints), or until every remaining item waits for the
+maintainer.
 
 ### One pass
 
@@ -376,22 +377,39 @@ due, then the digest below.
 
 ### Checkpoints
 
-So that no session's context grows long, a session also stops at a
-checkpoint: after two hours holding the lock or five passes, it starts
-nothing new, waits only for agent runs already started (their output is
-local), commits, pushes and updates their pull requests or issues, releases
-the lock and ends with a short report. Reviews, CI and merges are left to
-the next scheduled session, which resumes from GitHub. At a checkpoint the
-digest is updated only if an item was added to or left *Needs human*.
+So that no session's context grows long, a session ends at a checkpoint:
+two hours after it took the lock, or once five passes have begun. The lock
+script decides it: each pass begins with `pass`, a review round or a
+Copilot request with `start`, and from the checkpoint on these, `hold` and
+`run --budget` refuse with 121. The session then:
+
+1. Starts nothing new: no agent run, review, Copilot request, or wait for
+   CI or a merge. Agent runs already started run to their end.
+2. Brings what it holds to GitHub: a verified result is committed, pushed
+   and its pull request opened or updated, with its board item; a result
+   that fails verification goes only to a draft pull request. Auto-merge
+   is enabled only where Copilot's review is already answered.
+3. Adds a comment from the App starting `Checkpoint:` to each item still in
+   progress, naming its next step (for example "round 1 review" or
+   "check.sh fails in tests/v0.0.1/11").
+4. Updates the digest as below, releases the lock and ends with a short
+   report.
+
+The next session reads the state as in [One pass](#one-pass), with the
+App's latest `Checkpoint:` comment on each item (filtered by author, like
+digest replies), so it neither repeats nor skips a step: nothing is left
+only in a session's scratch directory. The ten-hour budget
+([Limits](#limits)) stays as a safety net.
 
 ### The maintainer digest
 
 One open issue, **Waiting for the maintainer**, opened by the App and
 labeled `needs-human` (no milestone), holds the digest. At the end of a
 session in which anything changed (something merged, or an item was added
-to or left *Needs human*), the orchestrator rewrites its body and adds a
+to or left *Needs human*), the orchestrator rewrites its body; it adds a
 comment to notify the maintainer, hiding only the App's older digest
-notifications, as outdated; otherwise it leaves it alone. It
+notifications, as outdated, only when an item was added to or left *Needs
+human*. Otherwise it leaves the digest alone. It
 lists:
 
 - Each `ready-for-human` item, in the order to look at it, with the decision it
@@ -438,7 +456,8 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
   run` and every wait through `hold`, which keep the lock; `hold` also
   bounds the wait. A session that lost the lock stops at once and does
-  nothing more. After ten hours it starts nothing new: it updates the
+  nothing more. A session ends at its [checkpoint](#checkpoints); as a
+  safety net, after ten hours it starts nothing new: it updates the
   digest, releases the lock and stops.
 - Claude Code never merges a pull request labeled `needs-human`, never
   force-pushes, and never changes protected paths outside a `human/` branch

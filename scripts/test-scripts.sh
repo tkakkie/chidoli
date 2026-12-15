@@ -68,7 +68,7 @@ expect 2 "an empty token is refused by run" $L run "" -- touch "$tmp/ran"
 expect 2 "an empty token is refused by hold" $L hold "" 10 -- touch "$tmp/ran"
 expect 2 "an empty token is refused by check" $L check ""
 [ -e "$tmp/ran" ] && bad "nothing ran for an empty token" || ok "nothing ran for an empty token"
-for n in 122 123 124 125; do
+for n in 121 122 123 124 125; do
   expect 1 "run reports a command's $n as 1" $L run "$t1" -- sh -c "exit $n"
   expect 1 "hold reports a command's $n as 1" $L hold "$t1" 10 -- sh -c "exit $n"
 done
@@ -185,9 +185,41 @@ expect 0 "run --budget --by a time to come runs" $L run "$t2" --budget --by $(( 
 expect 2 "run --by needs a time" $L run "$t2" --by x -- true
 expect 2 "run needs a command after its options" $L run "$t2" --budget --
 expect 2 "run takes no other option" $L run "$t2" --late -- true
-# Ten-hour budget.
+# Checkpoint: five passes begun, or two hours after acquire.
+for i in 1 2 3 4 5; do
+  expect 0 "pass $i of 5 starts" $L pass "$t2"
+done
+[ "$(cat "$lock/passes")" = 5 ] && ok "pass counts five passes" || bad "pass counts five passes"
+expect 121 "a sixth pass is refused" $L pass "$t2"
+[ "$(cat "$lock/passes")" = 5 ] && ok "a refused pass is not counted" || bad "a refused pass is not counted"
+expect 121 "at the checkpoint, start refuses new work" $L start "$t2"
+expect 121 "at the checkpoint, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
+expect 121 "at the checkpoint, run --budget runs nothing" $L run "$t2" --budget -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "nothing new at the checkpoint" || ok "nothing new at the checkpoint"
+expect 0 "at the checkpoint, check still passes" $L check "$t2"
+expect 0 "at the checkpoint, run still finishes the work" $L run "$t2" -- true
+expect 125 "a wrong token's pass says lost" $L pass nope
+expect 2 "an empty token is refused by pass" $L pass ""
+echo 0 > "$lock/passes"
+expect 0 "under five passes and two hours, start passes" $L start "$t2"
+cp "$lock/epoch" "$tmp/epoch"
+echo $(( $(date +%s) - 7201 )) > "$lock/epoch"
+expect 121 "two hours after acquire, pass is refused" $L pass "$t2"
+expect 121 "two hours after acquire, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
+[ -e "$tmp/ran" ] && bad "no new wait after two hours" || ok "no new wait after two hours"
+cp "$tmp/epoch" "$lock/epoch"
+# A wait started before the checkpoint runs on past it.
+$L hold "$t2" 100 -- sh -c 'sleep 3; touch "$1"' x "$tmp/late" >/dev/null 2>&1 &
+hp=$!
+sleep 1; echo 5 > "$lock/passes"
+st=0; wait "$hp" || st=$?
+[ "$st" -eq 0 ] && [ -e "$tmp/late" ] && ok "a wait started before the checkpoint finishes" || bad "a wait started before the checkpoint finishes (exit $st)"
+rm -f "$tmp/late"
+# Ten-hour budget: still the safety net, reported before the checkpoint.
 echo $(( $(date +%s) - 36001 )) > "$lock/epoch"
 expect 123 "past ten hours, check says finish" $L check "$t2"
+expect 123 "past ten hours, pass says finish" $L pass "$t2"
+expect 123 "past ten hours, start says finish" $L start "$t2"
 expect 123 "past ten hours, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "no new wait past ten hours" || ok "no new wait past ten hours"
 expect 0 "past ten hours, run still writes the digest" $L run "$t2" -- true
@@ -195,6 +227,11 @@ expect 123 "past ten hours, run --budget runs nothing" $L run "$t2" --budget -- 
 [ -e "$tmp/ran" ] && bad "no budgeted action past ten hours" || ok "no budgeted action past ten hours"
 expect 0 "past ten hours, the owner can release" $L release "$t2"
 [ -e "$lock" ] && bad "release removes the lock" || ok "release removes the lock"
+# The next session starts afresh: no passes counted, a new two hours.
+t3=$($L acquire 2>/dev/null)
+expect 0 "the next session's first pass starts" $L pass "$t3"
+[ "$(cat "$lock/passes")" = 1 ] && ok "the next session counts from one" || bad "the next session counts from one"
+expect 0 "the next session releases" $L release "$t3"
 
 # Concurrent start: several sessions on a stale lock, one winner.
 mkdir "$lock"; echo dead > "$lock/token"; age 61
@@ -538,6 +575,11 @@ expect 0 "wait-merge: a busy lock is tried again" run_l
 plays "MERGED CLEAN on"; locks 122 122 122
 expect 122 "wait-merge: a lock busy three times stops it" run_l
 [ "$(wc -l < "$LOCK_LOG")" -eq 3 ] && [ ! -e "$GH_READS" ] && ok "three tries, and nothing read" || bad "three tries, and nothing read"
+plays "MERGED CLEAN on"; locks 121
+expect 121 "wait-merge: at the checkpoint before a read" run_l
+[ -e "$GH_READS" ] && bad "nothing read at the checkpoint" || ok "nothing read at the checkpoint"
+plays "OPEN BLOCKED on"; locks 0 121
+expect 121 "wait-merge: the checkpoint stops the pause" run_l
 plays "MERGED CLEAN on"; locks 123
 expect 123 "wait-merge: past the budget before a read" run_l
 [ -e "$GH_READS" ] && bad "nothing read past the budget" || ok "nothing read past the budget"

@@ -8,7 +8,7 @@
 #   and each pause between reads through hold. The lock is checked before
 #   every read and every update; the update runs with run --budget --by, so
 #   under the guard, just before it writes, the lock checks again that the
-#   ten-hour budget and the <minutes> have not run out.
+#   checkpoint, the ten-hour budget and the <minutes> have not come.
 # Exit statuses:
 #   0    merged (prints the merge commit)
 #   3    closed without merging
@@ -21,7 +21,7 @@
 #   9    labeled needs-human; nothing was updated
 #   1    a read, the App token, the branch update or a pause failed
 #   2    usage error
-#   122, 123, 125  from the lock; act on them as orchestrate-lock.sh says
+#   121, 122, 123, 125  from the lock; act on them as orchestrate-lock.sh says
 #        (122 only after three tries a second apart)
 set -uo pipefail
 
@@ -50,7 +50,7 @@ locked() {
     fi
     case "$st" in
       0) return 0 ;;
-      122|123|125) exit "$st" ;;
+      121|122|123|125) exit "$st" ;;
       124) [ "$what" = "$upd" ] || { echo "#$pr: $what failed (status $st)." >&2; exit 1; }
         echo "#$pr is still not merged; the time ran out before the update." >&2; exit 7 ;;
       *) echo "#$pr: $what failed (status $st)." >&2; exit 1 ;;

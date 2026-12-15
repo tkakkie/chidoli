@@ -1,5 +1,5 @@
 ---
-description: Drive the chidoli workflow (agents, reviews, merges) until only human checks remain
+description: Drive the chidoli workflow (agents, reviews, merges) until a checkpoint or until only human checks remain
 ---
 
 You are the orchestrator for chidoli. Read `AGENTS.md`, the
@@ -11,9 +11,12 @@ first; if it exits non-zero (122 included), stop at once. Keep the token.
 Run `check <token>` at each step, every commit, push and GitHub write as
 `run <token> -- <cmd>`, and every agent run or other wait as
 `hold <token> <seconds> -- <cmd>`. 125 from any: stop at once and do
-nothing more. 123: start nothing new; update the digest (through `run`),
-release, report. 122: try again, at most three times, then stop as for 125.
-2: stop and report. `release <token>` when you finish.
+nothing more. Begin each pass with `pass <token>`, and each review round
+or Copilot request with `start <token>`. 121 from any: the checkpoint;
+finish as "Checkpoints" in `docs/workflow.md` says. 123: start nothing
+new; update the digest (through `run`), release, report. 122: try again,
+at most three times, then stop as for 125. 2: stop and report.
+`release <token>` when you finish.
 
 For every pass:
 
@@ -26,6 +29,7 @@ For every pass:
    GraphQL mutations and Copilot review requests
    (`gh pr edit <n> --add-reviewer @copilot`) use the maintainer's login.
 1. Read the state: `gh pr list`, the CI and labels of each open pull request,
+   the App's latest `Checkpoint:` comment on each open item,
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, open issues opened by the maintainer or the agents, and the
    maintainer's new replies on the digest (read only as the workflow says).
@@ -59,7 +63,6 @@ Stop work on an item only at the stop points in the workflow: label it
 pull request, reviews done and only `human-gate` failing; for an issue, an
 escalation or a failed run, when it stops), add `ready-for-human` and move
 it to *Needs human*; continue with independent work.
-Stop at a checkpoint as "Checkpoints" in `docs/workflow.md` says.
 When only such items are left, end as "Where it stops" says: a workflow
 review if one is due ("Reviewing the workflow" in `docs/review-tiers.md`),
 then the digest issue "Waiting for the maintainer" as "The maintainer
