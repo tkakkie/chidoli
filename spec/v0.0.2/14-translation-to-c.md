@@ -79,7 +79,7 @@ translation:
 | `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says, which gives the address `p`. For a slice write every element (all bytes zero, or `v` from its temporary); the result is `{p, n}`. For a list write nothing; the result is `{p, 0, n}` |
 | A string literal | `{p, n}`, where `p` is the address of the first element of a `static const uint8_t` array with its `n` bytes, or a null pointer if `n` is 0. Equal literals may share one array |
 | `is_utf8(b)` | A function of the runtime that reads the bytes of `b` as 5.12 says |
-| `copy_string(mut a, b)` | Evaluate the arguments; check the bytes with the same function (R0505); allocate `b.len` elements of `uint8_t` as 14.13 says; copy the bytes (none if `b.len` is 0). The result is `{p, n}` |
+| `copy_string(mut a, b)` | Evaluate the arguments; check the bytes with the same function (R0505); allocate `b.len` elements of `uint8_t` as 14.13 says; copy the bytes (none if `b.len` is 0). The result is `{p, b.len}` |
 | `append(mut l, v)` | Evaluate `l` to a pointer and `v` into a temporary; check `l->len == l->cap` (R0504); then `l->p[l->len] = v` and add 1 to `l->len` |
 | `clear(mut l)` | `l->len = 0` |
 | `print(x)` | `chd_print_<type>(x)` (14.8) |
