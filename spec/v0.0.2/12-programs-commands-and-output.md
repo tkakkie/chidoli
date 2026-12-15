@@ -46,7 +46,7 @@ directory that cannot be created or written, C compiler failure);
 **3** internal compiler error. Any input, valid or not, must produce one of
 these within the limits of 12.6; the compiler never crashes, hangs, or exits
 otherwise. This covers `chidoli build` and the build step of `chidoli run`;
-once `run` has built the program, it exits as the program does (12.1, 11.1,
+once `run` has built the program, it exits as the program does (12.1, 11.1, 11.7,
 12.4, 14.10), and a program may run forever. If the built program cannot be
 started, `run` exits with code 2.
 
@@ -88,7 +88,10 @@ retrying only the part not yet written.
   error (stop code, path, line and column). The message text after the column
   may differ.
 - Without `--virtual-clock`, results that depend on `clock_ns()` values may
-  differ. Nothing else may.
+  differ.
+- With or without it, whether and where a program ends with exit code 103
+  (12.4) or 104 (11.7) depends on the machine, and so does what it has written
+  by then. Nothing else may differ.
 
 **12.6** Implementation limits. Exceeding any of these is error **E9001**
 (compiler exit code 1), reported at the first token, or byte for the file

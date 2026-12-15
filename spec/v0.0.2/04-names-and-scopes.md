@@ -1,7 +1,7 @@
 # 4. Names and scopes
 
 **4.1** Naming. The compiler enforces naming; it is not a convention.
-Functions, global constants, parameters, locals, loop variables and fields
+Functions, global constants, parameters, locals, loop variables, arenas and fields
 match `[a-z][a-z0-9]*(_[a-z0-9]+)*` (snake_case: lower case words joined by
 single underscores) — otherwise **E3003**. Struct names match
 `[A-Z][A-Za-z0-9]*` (PascalCase) — otherwise **E3004**. The names in 2.6 are
@@ -43,12 +43,13 @@ fn size() {}
 fn main() {}
 ```
 
-**4.3** A local name (parameter, `let`, `var`, loop variable) is visible from
+**4.3** A local name (parameter, `let`, `var`, loop variable, arena) is visible from
 the end of its declaration statement to the end of the enclosing block; it is
 not visible in its own type or initializer, so `let x: i64 = x` is E3001 when
 no other `x` is visible. Parameters are visible in
 the whole function body. The loop variable of a range `for` is visible in the
-loop body only, not in its bounds.
+loop body only, not in its bounds, and the name of an arena in the block of its
+`arena` statement only, not in its capacity.
 
 Accepted: `let x: i64 = 1` followed by `let y = x + 1`.
 Rejected: `let x: i64 = x` (E3001, no other `x`), and:
@@ -108,10 +109,11 @@ fn main() {
 Accepted: `print(count)` after `let count = 1`.
 Rejected: `print(count)` with no `count` declared (E3001), `prnt(1)` (E3001).
 
-**4.6** A name used in the wrong role — a struct or primitive type name used
+**4.6** A name used in the wrong role — the name of a type used
 as a value, a variable, function or built-in name used as a type, a function
 or built-in name used as a value (`let f = helper`), calling something that
-is not a function, a built-in or a primitive type — is error **E3005**.
+is not a function, a built-in or a primitive type (`str(x)`, `Arena(64)`), a struct literal of
+a name that is not a struct (`Arena{}`) — is error **E3005**.
 
 Accepted: `let n = i64(k)` where `k: i32`, `let p: Point = zeroed()`.
 Rejected: `let t = i32` (E3005), `n(1)` where `n` is a local (E3005).

@@ -155,9 +155,9 @@ prefix of that chain; expressions inside `[ ]` are ordinary expressions, so
 `a[(i + 1)] = v` is accepted. Any other target — a call, a literal, an
 operator expression such as `a + b`, a parenthesized expression such as
 `(a) = v` or `(a)[0] = v` — is error **E5008**, reported at the first token of
-the target; this is a syntax error (13.3). The length `.len` of an array
+the target; this is a syntax error (13.3). The length `.len` of an array, slice, list or string
 cannot be assigned either, nor anything reached through it: a target whose
-chain contains `.len` on an array, anywhere, is E5008 at its first token,
+chain contains `.len` on one of these, anywhere, is E5008 at its first token,
 found during checking (it depends on the type), and the rest of the chain,
 index expressions included, is not checked (`a.len.x = 1` and
 `a.len[0] = 1` are E5008, not E4005 or E4006). The type of a target with
@@ -308,7 +308,7 @@ expression is error **E5008**, reported at the first token after `mut`; this is 
 error (13.3). It is about the whole expression after `mut`, the longest the
 grammar allows, so `f(mut a + b)` is E5008 at `a`. Where there is no
 expression the grammar allows, or it has a syntax error in it, only that error
-is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array is
+is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array, slice, list or string is
 E5008 as in 3.7.
 
 Accepted:

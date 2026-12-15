@@ -120,6 +120,8 @@ to `set` on a pool.
    forbidden; they are only passed downstream with `mut`.
 2. Each scope has an integer depth. A view allocated from an arena at depth D
    cannot be assigned to a variable in a scope shallower than D.
+   In v0.0.2 a view gets its value in its declaration and is never assigned,
+   and the arena must be visible there, so this holds without a check of its own.
 3. Views derived from parameters are treated as outliving every local scope.
    The relative lifetimes of parameters are unknown, so moving a view derived
    from one parameter into another parameter is rejected.

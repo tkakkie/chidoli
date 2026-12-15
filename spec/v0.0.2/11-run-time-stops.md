@@ -15,24 +15,31 @@ error (13.2), and exits with code **101**. No further code runs.
 | R0201 | Index out of bounds | The `[` token |
 | R0301 | Assertion failed | The name `assert` |
 | R0401 | Stack budget exceeded | The callee's name at the call |
+| R0501 | Negative capacity or count of elements (7.9, 10.5) | `arena`, or the name of the built-in |
+| R0502 | Arena budget exceeded (11.6) | `arena` |
+| R0503 | A request does not fit in the arena (10.5) | The name of the built-in |
+| R0504 | `append` to a full list (10.6) | The name `append` |
 
 **11.3** Stack budget. Each function `f` has a **frame cost**, computed from
 the source:
 
 ```text
 cost(f) = 256
-        + sum of sizes of f's parameter types
+        + sum of sizes of f's parameter types, 16 for a parameter with a mode
         + size of f's result type (0 if none)
         + sum of sizes of the types of every let, var and loop variable
-          declared anywhere in f
+          declared anywhere in f, and 24 for every arena statement
         + sum of sizes of the types of every expression in f, except
           assignment targets, the operand of copy, and a place that is the
           receiver of .field, .len or [index] (index expressions always
           count, in these too)
+        + 16 for every argument of a parameter with a mode, of built-ins
+          too (10.1); a place there adds nothing else but its index
+          expressions
 ```
 
-Sizes are those of 5.5. A call with no result type, of a user function or
-of a built-in such as `print` or `assert`, adds 0; its arguments count as
+Sizes are those of 5.5 and 5.11. A call with no result type, of a user function or
+of a built-in such as `print` or `append`, adds 0; its arguments count as
 usual.
 Expressions inside a type written in `f`, such as the length in
 `let a: [4194304]i32`, are evaluated at compile time (6.9) and add nothing.
@@ -92,3 +99,15 @@ fn big() {
 ```
 
 Accepted: the same function without `b`.
+
+**11.6** Arena budget. The capacities of all arenas open at the same time, in
+the whole program, are at most 1 GiB (1,073,741,824 bytes) together. An
+`arena` statement whose capacity would make the sum larger stops the program
+with **R0502**. The sum is exact, as in 10.5, and 11.3 does not count it.
+
+Accepted: `arena a(1073741824) {}`. Stops with R0502 at `arena`:
+`arena a(1073741825) {}`.
+
+**11.7** If the operating system refuses the memory of an arena that 11.6 allows, the
+program ends at once with exit code **104** and writes nothing more. This
+depends on the machine and is outside the agreement of 12.5.

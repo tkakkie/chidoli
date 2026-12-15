@@ -8,8 +8,15 @@ initializer, the type is required; `let x` or `var x` alone is error
 Accepted: `let a: i32 = 1`, `var b = 2.0`, `var c: bool`.
 Rejected: `var x` (E4009), `let y: i64 = true` (E4001).
 
+A local of a view type (5.9) gets its value where it is declared, and keeps
+it: one declared without an initializer is error **E4022**.
+
+Accepted: `var hits: List[i32] = alloc_list(mut a, 8)`.
+Rejected: `var hits: List[i32]` (E4022 at `hits`).
+
 **7.2** `zeroed()`, `filled(...)` and `[]` are typed with the expected type
-they are given, required or default (6.2): `zeroed()` takes any type,
+they are given, required or default (6.2): `zeroed()` takes any value type
+(5.9; otherwise **E4001**),
 `filled(...)` needs an array type (10.2), and `[]` an array type of length 0
 (6.16). Without an expected type they have no type and cannot initialize an
 untyped declaration (**E4009**).
@@ -18,10 +25,14 @@ Accepted: `let a: [4]i32 = zeroed()`, `var b: [3]f32 = filled(1.0)`.
 Rejected (E4009): `let a = zeroed()`, `var b = filled(1.0)`.
 
 **7.3** Assignment. `place = e` is allowed when the place is rooted in a `var`
-local (the variable itself, or any field or element of it), or when the place
+local or a `mut` parameter (the variable itself, or any field or element of it), or when the place
 is exactly the name of a `let` declared without an initializer (this
 initializes it, see 8.4). `place op= e` is allowed only when the place is
-rooted in a `var` local. Every other assignment is error **E5003** (see 8.3).
+rooted in a `var` local or a `mut` parameter. A place of a view type or of type
+`Arena` is never assigned, only the elements of a slice or list are; an element of a
+`str` never changes, so it is neither assigned nor passed as `mut` (6.20). Every
+other assignment is error **E5003** (see 8.3);
+the expected type of its `e` is then unknown (13.3), also for `op=`.
 In `place = e`, `e` must have the place's type (**E4001**). In `place op= e`
 other than `<<=` and `>>=`, `place` and `e` are a pair (6.2), so a type
 mismatch is E4001 at `e` and the operator is not checked (`b += 1` with
@@ -30,17 +41,18 @@ operator to be valid for the types (6.4).
 
 Accepted: `a[0] += 1` where `a` is a `var`, `n = 5` where `n` is a `let n: i32`
 not yet assigned. Rejected (E5003): `a[0] = 1` where `a` is a `let` with an
-initializer, and `n += 1` where `n` is a `let` declared without one.
+initializer, `n += 1` where `n` is a `let` declared without one, and
+`now = next` where both are a `var` slice with an initializer.
 Rejected (E4001, at `true`): `x = true` where `x` is a `var x: i32`.
 
-**7.4** A call statement must call a function with no result type, or `print`
-or `assert`. Any other call statement — of a function that returns a value,
+**7.4** A call statement must call a function with no result type, or `print`,
+`assert`, `append` or `clear`. Any other call statement — of a function that returns a value,
 a conversion (`bool(...)` included) or another built-in — is error
 **E4017**, and the call is not
 checked further, not its arguments nor their count (10.2), so `zeroed()`
 and `zeroed(4)` alone are E4017, not E4009 or E4007, and `one(unknown)` with
-`fn one() -> i32` is E4017 at `one`. Using a call to a function with no result type, `print` or
-`assert` as a value (`let x = print(1)`, `if noop() {`) is also **E4017**.
+`fn one() -> i32` is E4017 at `one`. Using a call to a function with no result type, `print`,
+`assert`, `append` or `clear` as a value (`let x = print(1)`, `if noop() {`) is also **E4017**.
 
 Accepted:
 
@@ -143,3 +155,26 @@ fn sign(x: i32) -> i32 {
 
 Rejected: a bare `return` in `sign` (E4016), `return 1` in `main` (E4016),
 `return 1.5` in `sign` (E4001).
+
+**7.9** `arena name(capacity) {}` opens an arena, runs the block once, and closes the
+arena when the block is left, whether at its end or by `break`, `continue` or
+`return` (whose value is evaluated first). `capacity` is evaluated once, as an
+`i64` (**E4001**), and is the number of bytes the arena has. A negative one stops the program
+with **R0501**; 11.6 limits the capacities of all open arenas together. Each time the
+statement runs, the arena starts empty.
+
+Accepted, prints `4` twice:
+
+```text
+fn main() {
+    for i in 0..2 {
+        arena frame(64) {
+            let row: []f32 = alloc_zeroed(mut frame, 4)
+            print(row.len)
+        }
+    }
+}
+```
+
+Rejected: `arena frame(1.5) {` (E4001). Stops with R0501 at `arena`:
+`arena frame(0 - 1) {`.

@@ -60,8 +60,8 @@ Accepted: `let nil_count = 0`, `struct Options`.
 Rejected: `while x > 0 {` (E1004), `const size = 4` (E1004).
 
 **2.6** Predeclared names. These are not keywords, but cannot be used as the
-name of a function, struct, global constant, parameter, local or loop
-variable (**E3002**). Field names are exempt (4.1):
+name of a function, struct, global constant, parameter, local, loop
+variable or arena (**E3002**). Field names are exempt (4.1):
 
 ```text
 i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str Arena List
