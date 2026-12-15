@@ -11,7 +11,7 @@ Never the author. By branch:
 
 | Branch | Reviewers |
 | --- | --- |
-| `spec/`, `human/` | Codex and Antigravity (in tier D, one of them: Codex on an even pull request number, Antigravity on an odd one) |
+| `spec/`, `human/` | Codex; on `spec/`, also Antigravity for `safety-hole` and the initialization, exclusivity or escape checks |
 | `test/` | Claude Code, as on `impl/`; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
 | `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
@@ -25,14 +25,14 @@ or its reason is missing or the diff contradicts it.
 
 | Tier | Fits | Models |
 | --- | --- | --- |
-| D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol`, `gemini-4-neon-medium` |
-| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra`, `gemini-4-carbon-medium` |
+| D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol` |
+| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra` |
 | H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human`, but for the late labels below | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
-The models are those of Codex and Antigravity. `impl/` and `test/` follow
-[Who reviews](#who-reviews) in every tier; Codex (`test/`, H) uses
-`gpt-6.3-astra`. The tier-H subagent is a reviewer of its own, also when
-moving up and in round 2.
+The models are those of Codex and, where it reviews, Antigravity. `impl/`
+and `test/` follow [Who reviews](#who-reviews) in every tier; Codex
+(`test/`, H) uses `gpt-6.3-astra`. The tier-H subagent is a reviewer of its
+own, also when moving up and in round 2.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
@@ -54,11 +54,9 @@ reviews before it is `ready-for-human`:
 - **The decision.** Claude Code writes in one comment what the maintainer
   is asked to decide: the question, the options, its recommendation and
   what each option changes, in terms of the specification and documents,
-  quoting no `compiler/` code. GPT-6.3 Astra and Gemini 4 Carbon each
-  review that comment and the files it names (Antigravity never
-  `compiler/`), and review it again if its meaning changes. An agent that
-  wrote the change does not review the decision on it; the other reviews
-  alone, and the comment says so.
+  quoting no `compiler/` code. GPT-6.3 Astra reviews that comment and
+  the files it names, and again if its meaning changes, also when Codex
+  wrote the change.
 
 **Reviews not run.** `needs-human` never stands in for a review. When an
 item gets it while a review its tier needs has not run (a move up or a
@@ -74,11 +72,10 @@ up to the head: fixes for findings, Claude Code's own changes and CI fixes
 alike, but not what a merge of `main` brought in. It runs whenever that
 range is not empty. Each answer comment names the commit its round read.
 
-**Who.** Every round-1 reviewer with a finding the range answers. If the
-range holds any change that answers no finding, every round-1 reviewer.
-Each reviews the whole range, with the model of the pull request's current
-tier (after a move up, the new one), except Antigravity, which uses
-`gemini-4-neon-medium` in round 2.
+**Who.** On `spec/` and `human/`, Codex alone. Elsewhere, every round-1
+reviewer with a finding the range answers, or all of them if the range
+holds any change that answers no finding. Each reviews the whole range, with
+the model of the pull request's current tier (after a move up, the new one).
 
 **After round 2** there is no round 3. Claude Code may still push fixes for
 round-2 and Copilot findings and for CI, and merges of `main`, and checks

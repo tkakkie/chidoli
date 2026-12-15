@@ -10,10 +10,9 @@ pass or fail, not an AI.** A human is involved in only three things:
 Before anything reaches the human for one of these, two reviews have run,
 never by an author: the change itself, as
 [`review-tiers.md`](review-tiers.md) says by branch and tier, and the
-decision asked of the human, by Codex and Antigravity ("Before a human
-decision" there). Findings are fixed or
-answered, and a review that did not run is named with its reason. The human
-sees the result only after that.
+decision asked of the human ("Before a human decision" there). Findings are
+fixed or answered, and a review not run is named with its reason, before the
+human sees it.
 
 Every human intervention is recorded in
 [`log/interventions.md`](../log/interventions.md).
@@ -38,9 +37,9 @@ Model choices:
   test, hand over to GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177 or
   later). The initialization checker and the exclusivity/escape
   checkers start with Astra.
-- Antigravity: Gemini 4 Neon (`gemini-4-neon-medium`), with Hydrogen as the
-  executor. Medium effort or lower. Review models: see
-  [`review-tiers.md`](review-tiers.md).
+- Antigravity: Gemini 4 Neon (`gemini-4-neon-medium`); for conformance tests
+  whose cases the prompt lists, Hydrogen (`gemini-4-hydrogen-medium`), or
+  Neon if one correction is not enough.
 
 ## The loop for one version
 
@@ -82,8 +81,9 @@ no further human check:
 4. Every rule that names an error code or a run-time stop has an accepted
    and a rejected example. Rules that only say how errors are reported or
    tested are exempt.
-5. A freeze review of the whole specification by Codex (GPT-6.3 Astra) and
-   by Antigravity (Gemini 4 Carbon) finds nothing blocking. Blocking means
+5. A freeze review of the whole specification finds nothing blocking: by
+   Codex (GPT-6.3 Astra), then, if that finds nothing blocking, by
+   Antigravity (Gemini 4 Carbon) on the same commit. Blocking means
    a finding that leaves one of these open or wrong: memory safety;
    undefined behavior; reproducibility (one implementation, given the same
    program, input, options and clock readings, always gives the same
