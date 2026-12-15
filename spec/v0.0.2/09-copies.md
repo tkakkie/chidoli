@@ -1,6 +1,6 @@
 # 9. Copies
 
-**9.1** Values of types that are not explicit-copy types (5.7) are copied
+**9.1** Values of value types (5.9) that are not explicit-copy types (5.7) are copied
 implicitly wherever they are used as values.
 
 **9.2** A **place** is a local, parameter or global constant, optionally
@@ -9,9 +9,9 @@ Results of calls, literals and other operations are not places, and neither
 is a field or element of something that is not a place (6.13).
 
 **9.3** Using a place of an explicit-copy type as a value — as an initializer,
-the right side of `=`, an argument of a user function, a `return` value, a struct
-literal field, an array literal element, or an argument of `select` or
-`filled` — is error **E6001**, with the help "Write `copy(x)` to copy it."
+the right side of `=`, an argument for a parameter without a mode, a `return` value, a struct
+literal field, an array literal element, or an argument of `select`,
+`filled`, `alloc_filled` (its `v`) or `append` (its `v`) — is error **E6001**, with the help "Write `copy(x)` to copy it."
 Parentheses change nothing: `let b = (a)` is E6001 just like `let b = a`.
 The operand of `copy` (9.4) is not such a use, nor is a place whose
 expected type is unknown (13.3): `let x: i32 = [a]` is E4001 at `[` only,
@@ -59,3 +59,16 @@ E4009 only.
 **9.5** Values that are not places — the result of a call, `copy`, a struct or
 array literal, `zeroed()`, `filled(...)`, `select(...)`, and fields or
 elements of those — are used without `copy`.
+
+**9.6** Views and arenas are never copied. Using a place of a view type or of
+type `Arena` as a value, in a position of 9.3 whose type it has or that has no
+expected type, or as the operand of `copy`, is error **E6003**. It keeps its type there, as with E6001.
+Passing it to a parameter with a mode is not such a use (6.20), nor is reading
+an element or the length.
+
+Two names therefore never refer to the same elements, except through a borrow
+(6.20).
+
+Accepted: `let first = now[0]`, `draw(now)` with `fn draw(boids: ref []Boid)`.
+Rejected (E6003): `let other = now`, `let other: []Boid = copy(now)`, both at
+`now`.

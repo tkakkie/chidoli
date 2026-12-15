@@ -42,7 +42,7 @@ by phase and then as below:
    struct fields, array lengths, global constants, `main` (E3006), and the
    limit on global constants of 12.6.
 5. Names, types and copies in function bodies: E3xxx, E4xxx (except
-   E4019), E5003, E5008 for the length of an array, E6xxx, E7xxx.
+   E4019), E5003, E5008 for a length (`.len`), E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E4019.
    This phase runs only on a program with no error in the earlier phases.
@@ -68,7 +68,7 @@ lengths and sizes are **unknown**, and anything that needs an unknown one is its
 unknown and gives no error (its other parts are still checked):
 
 - The type of an expression with an error, except a literal expression
-  that is E4001 (6.1), a place whose only error is E6001 (9.3) and a
+  that is E4001 (6.1), a place whose only error is E6001 (9.3) or E6003 (9.6) and a
   constant expression whose only error is E7001, which keep their types. The type of a name whose declaration gives it
   none: a declaration with a declared type keeps it, one without takes its
   initializer's type, so `x` is unknown after `let x = unknown`.
@@ -77,15 +77,15 @@ unknown and gives no error (its other parts are still checked):
   an error. It is passed down as 6.2 says: to the elements of an array
   literal, to the argument of `filled`, and to every operand that gets the
   expected type of the whole. A literal expression without a typed partner,
-  `zeroed()`, `filled(...)` and an array literal with an unknown expected
+  `zeroed()`, `filled(...)`, the `alloc_` functions and an array literal with an unknown expected
   type are not typed: their types are unknown.
 - The value of a global constant whose declaration has an error or that
   needs an unknown value, and the length of an array type whose length
   expression has an error, needs an unknown value or fails 5.3 (E4010,
   E7001, E7002): it is an array of its element type, of unknown length and
   size, so 5.6 does not apply to it.
-- A type written with a name that has an error (E3001, E3005) is unknown,
-  and so is its size. An array type with E4012 is an array of its element
+- A type written with a name that has an error (E3001, E3005), and a type with
+  E4020, is unknown, and so is its size. An array type with E4012 is an array of its element
   type, of unknown length and size; an array type whose element type has
   an unknown size, and a struct with E4011, E4012 or E4013 or with a field
   of unknown size, have an unknown size (5.6 does not apply to them). A
@@ -157,12 +157,15 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
+| E4020 | The first token of the type that may not stand there |
+| E4021 | The first token of the argument, the `mut` included |
+| E4022 | The declared name |
 | E5001 | The name that is read |
-| E5002, E5003, E5004, E5008 | The first token of the target |
+| E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
 | E5005 | The closing `}` of the function body |
 | E5006 | The first token of the unreachable statement |
 | E5007 | The `break` or `continue` |
-| E6001 | The first token of the place |
+| E6001, E6003 | The first token of the place |
 | E6002 | The name `copy` |
 | E7001 | The location the stop would have (11.2) |
 | E7002 | The first token of the part that is not allowed (the `.` of a field access or `.len`, the `[` of an index, the name of a call), or the name of a global `let` without an initializer |
@@ -208,7 +211,7 @@ are not such cases.
 | E3004 | 4.1 | Bad type name |
 | E3005 | 4.6 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
-| E4001 | 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.3, 7.6, 7.8, 10.2 | Type mismatch |
+| E4001 | 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2 | Type mismatch |
 | E4002 | 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
@@ -227,9 +230,12 @@ are not such cases.
 | E4017 | 7.4 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
+| E4020 | 5.10 | Type not allowed in this position |
+| E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
+| E4022 | 7.1 | Slice, list or string declared without an initializer |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
-| E5003 | 7.3, 8.3 | Assignment to something immutable |
+| E5003 | 6.20, 7.3, 8.3 | Assignment to something immutable, or passing it as `mut` |
 | E5004 | 8.2 | Partial initialization |
 | E5005 | 8.5 | Missing return |
 | E5006 | 8.6 | Unreachable statement |
@@ -237,6 +243,7 @@ are not such cases.
 | E5008 | 3.7, 3.14 | Invalid assignment target or `mut` argument |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
+| E6003 | 9.6 | Copy of a slice, list, string or arena |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
 | E7002 | 5.3, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
@@ -282,6 +289,13 @@ row).
 | Bad snake_case name | E3003 | Names of functions, variables and fields are snake_case. Write `update_particles`. (The suggestion is the name converted to snake_case, below.) |
 | Bad type name | E3004 | Type names are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, below.) |
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
+| A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
+| `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
+| A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. |
+| A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
+| `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
+| `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
+| A view declared without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`. |
 | An integer literal that is E4001 because it has to take `f32` or `f64` (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
 
 E3003 and E3004 convert the name in words, split at each `_`, after a

@@ -46,7 +46,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `let`/`var` initializer with a declared type, global constant with a declared type | Expected type is the declared type |
 | Right side of `=` and of `op=` other than `<<=` `>>=` | Expected type is the target's type |
 | Right side of `<<=` and `>>=` | Expected type is `u32`, as for the right operand of a shift |
-| Argument of a user function | Expected type is the parameter type |
+| Argument of a user function | Expected type is the parameter type (arrays and lists for a slice parameter: 6.20) |
 | `return` value | Expected type is the result type |
 | Struct literal field | Expected type is the field type |
 | Array literal element | Expected type is the expected element type; with none, the first element is typed without an expected type and its type is expected for the rest. An element of another type is error **E4001** |
@@ -59,7 +59,9 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | Range `for` bounds `a..b` | A pair with no expected type |
 | Index `a[i]`, field access `a.f`, `.len` | `a` has no expected type; `i` expects `i64` |
 | Conversion `T(x)`, `print(x)`, `copy(x)` | No expected type |
-| `filled(v)` | `v` gets the element type of the expected array type |
+| `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element type of the expected array or slice type |
+| `append(mut l, v)` | `v` gets the element type of `l` |
+| Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled` and `alloc_list` | Expect `i64` |
 | Array length `N` in `[N]T` | No expected type (a literal is `i64`) |
 | `and` `or` `not`, `if` and `for` conditions, `assert` | Expect `bool` |
 
@@ -291,20 +293,21 @@ Rejected (E7003 at `g`, not E4011: `g` depends on `n` through its type):
 ## Places, fields and indexing
 
 **6.11** `s.f` reads field `f` of struct `s`; an unknown field is error
-**E4005**. `a.len` on an array gives its length as an `i64` value; it is not a
+**E4005**. `a.len` on an array, slice or list gives its length as an `i64` value
+(of a list: its length now, not its capacity); it is not a
 place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
 read, also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
-use of it as a value (9.3). Any field access on a primitive, any field
-other than `len` on an array, and `.len` on a struct without a field `len`
+use of it as a value (9.3). Any field access on a primitive or an arena, any field
+other than `len` on an array, slice or list, and `.len` on a struct without a field `len`
 are error **E4005**.
 
 Accepted, with `p` a struct with fields `x` and `y`, and `a: [4]i32`: `p.x`,
 `a.len`. Rejected (E4005): `p.z`, `p.len`, `n.len` and `n.x` with `n: i32`,
 `a.x`.
 
-**6.12** `a[i]` requires `a` to be an array (otherwise **E4006**) and `i` to
+**6.12** `a[i]` requires `a` to be an array, slice or list (otherwise **E4006**) and `i` to
 have an integer type (otherwise **E4006**). If `i < 0` or `i >= a.len`, the
 program stops with **R0201** before any element is read or written. This
 covers every integer type, including the full range of `u64`.
@@ -420,10 +423,65 @@ fn main() {
 **6.19** A call of a user function must pass exactly as many arguments as the
 function has parameters (**E4007**; then no argument is checked against a
 parameter, 13.3), and each argument must have the
-parameter's type (**E4001**). Arguments are copied into the parameters (9.1,
-9.3). The call's type is the function's result type; a function with no
+parameter's type (**E4001**). An argument for a parameter without a mode is
+copied into it (9.1, 9.3); 6.20 covers the others. The call's type is the function's result type; a function with no
 result type can only be called as a statement (7.4).
 
 With `fn scale(x: f32, k: f32) -> f32`: accepted, `let y = scale(1.0, 2.0)`;
 rejected, `let y = scale(1.0)` (E4007) and `let y = scale(d, 2.0)` with
 `d: f64` (E4001).
+
+**6.20** Modes. An argument has `mut` exactly when its parameter is `mut`;
+otherwise error **E4021**, also for built-ins (10.1) and conversions. An
+argument with E4021 has an unknown expected type (13.3).
+
+A parameter with a mode is a **borrow**: no element or field is copied.
+
+- **`mut`**: the parameter is another name for the argument's place until the
+  call returns, so every write to it changes that place. The place must be
+  rooted in a `var` local, a `mut` parameter or the name of an arena;
+  otherwise error **E5003**.
+- **`ref`**: the parameter names the argument's value, and cannot be changed
+  (8.3). A place is not copied, so it never gives E6001. Any other
+  expression is evaluated, and its value is kept until the call returns.
+
+For a parameter `ref []T` or `mut []T`, the argument may also be a place of type
+`[N]T` or `List[T]`. The parameter is then a slice of its elements, and
+its length is `N`, or the list's length when the argument is evaluated. An array
+literal for a `ref []T` parameter has the expected type `[n]T`, where `n` is
+the number of its elements.
+
+Accepted, prints `6` and `9`:
+
+```text
+fn total(scores: ref []i32) -> i32 {
+    var sum: i32 = 0
+    for i in 0..scores.len {
+        sum += scores[i]
+    }
+    return sum
+}
+
+fn raise_first(scores: mut []i32, by: i32) {
+    scores[0] += by
+}
+
+fn main() {
+    var scores: [3]i32 = [1, 2, 3]
+    print(total(scores))
+    raise_first(mut scores, 3)
+    print(total(scores))
+}
+```
+
+Rejected, in that `main`: `raise_first(scores, 3)` and `print(mut scores[0])`
+(E4021), `total(scores[0])` (E4001), and `raise_first(mut fixed, 3)` after
+`let fixed: [1]i32 = [1]` (E5003).
+
+**6.21** A borrowed place is evaluated in its turn among the arguments (6.17):
+its index expressions are evaluated and bounds-checked from left to right, as
+in 6.18, and this fixes the place. Its value is not read then.
+
+Stops with R0201 at the `[`, before `f` runs: `raise(mut a[5], f())` with
+`fn raise(x: mut i32, by: i32)`, `fn f() -> i32` and
+`var a: [2]i32 = zeroed()`.

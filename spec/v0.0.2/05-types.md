@@ -106,5 +106,40 @@ array type, or a struct with a field of an explicit-copy type. Copying rules
 are in section 9.
 
 **5.8** Two types are the same only if they have the same name (structs and
-primitives), or are both arrays with the same length and the same element
-type. There are no implicit conversions between any two types.
+primitives), are both arrays with the same length and the same element
+type, or are both slices or both lists with the same element type. There are no implicit conversions between any two types.
+
+**5.9** Kinds of types. The primitive types, structs and arrays are **value
+types**. Slices, lists and `str` are **view types**: a value of one refers to
+elements stored elsewhere, in an arena (10.5) or, during a call, in an array
+(6.20).
+
+- `[]T` is a slice: a fixed number of elements of type `T`.
+- `List[T]` is a list: a fixed capacity, and a length from 0 to that capacity.
+  Its elements are the first ones, as many as its length.
+
+`Arena` is neither kind: a value of it exists only as the name of an `arena`
+statement (7.9) and is passed on as `mut`.
+
+**5.10** Where a type may stand:
+
+| Position | Types allowed |
+| --- | --- |
+| Element of an array, slice or list; struct field; result of a function; global constant; parameter without a mode | Value types |
+| `let` or `var` in a function | Value types and view types |
+| Parameter with `ref` | Value types and view types |
+| Parameter with `mut` | Value types, slices, lists and `Arena` |
+
+Any other type there is error **E4020**, reported at the first token of that
+type.
+
+Accepted: `fn total(scores: ref []i32) -> i32 {`, `fn load(a: mut Arena) {`,
+`fn heal(health: mut i32) {`, `var rows: [][3]f32 = alloc_zeroed(mut a, 8)`.
+Rejected (E4020): `fn total(scores: []i32) {`, `fn f(a: ref Arena) {`,
+`fn f(s: mut str) {`, `fn make() -> List[i32] {`, a struct field
+`near: List[i64]`, and `var grid: [][]i32 = alloc_zeroed(mut a, 8)` at the
+second `[`.
+
+**5.11** A variable of a view type and an arena have sizes of their own, used
+by 11.3 only: 16 bytes for `[]T` and `str`, 24 for `List[T]` and `Arena`. The
+elements are not part of them.

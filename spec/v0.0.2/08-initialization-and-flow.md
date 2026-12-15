@@ -84,15 +84,17 @@ fn main() {
 }
 ```
 
-**8.3** Immutability. These are error **E5003**: assigning to a parameter, a
-loop variable or a global constant; assigning to a `let` that has an
+**8.3** Immutability. These are error **E5003**: assigning to a parameter that is
+not `mut`, a loop variable or a global constant; assigning to a `let` that has an
 initializer; any `op=` on a `let`; assigning to a field or element of a
-parameter, loop variable, global constant or `let`.
+parameter that is not `mut`, loop variable, global constant or `let` (so the
+elements of a slice or list declared with `let` never change); passing any of
+these as `mut` (6.20).
 
 Accepted: `x = 1` where `x` is a `var`, or a `let x: i32` not yet assigned.
 Rejected (E5003): `n = 0` where `n` is a parameter, `i += 1` in the body of
 `for i in 0..3 {`, `g = 1` where `g` is a global constant, `p.x = 1.0` where
-`p` is a parameter.
+`p` is a parameter without a mode or with `ref`.
 
 **8.4** Single assignment of `let`. A `let` declared without an initializer
 is assigned with plain `=` only. It must not be assigned twice on any path
