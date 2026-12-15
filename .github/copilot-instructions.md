@@ -5,7 +5,8 @@ chidoli, with AI agents. Other agents already review design and correctness
 in up to two rounds. Your review is an advisor's second look and never blocks
 a merge.
 
-Comment only on the diff. Focus on:
+Comment only on the diff, and on the `Tier:` line of the description (below).
+Focus on:
 
 - English: spelling, grammar, unclear sentences.
 - Broken links, wrong file paths, wrong rule or section numbers.
@@ -14,12 +15,19 @@ Comment only on the diff. Focus on:
 - In Go code: unhandled errors, a `switch` on node kinds without a default
   that stops, possible panics.
 
+Also check the `Tier:` line. It names the review tier, D, M or H, and why
+that tier fits, as in `Tier: H (C generation)`. The tiers are in the table
+under "Tiers" in `docs/review-tiers.md`. Comment when the line or its reason
+is missing, or when the diff contradicts it: for example, tier M on a change
+to C generation or to the initialization, exclusivity or escape checks, or
+tier D on a change of meaning.
+
 Do not:
 
 - Suggest new language features or changes to decided syntax
   (`docs/decisions.md`).
 - Name other programming languages.
-- Comment on things outside the diff.
+- Comment on things outside the diff and the `Tier:` line.
 - Repeat a point you already made.
 
 Keep each comment short and say what to change.
