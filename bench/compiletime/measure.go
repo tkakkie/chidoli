@@ -26,35 +26,6 @@ const (
 	emptyMainSrc    = "fn main() {}\n"
 )
 
-func findRepoRoot() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			if _, err := os.Stat(filepath.Join(dir, "compiler", "cmd", "chidoli")); err == nil {
-				return dir, nil
-			}
-		}
-		if parent := filepath.Dir(dir); parent == dir {
-			return "", errors.New("repository root not found")
-		} else {
-			dir = parent
-		}
-	}
-}
-
-func buildCompiler(repoRoot, tmpDir string) (string, error) {
-	bin := filepath.Join(tmpDir, "chidoli")
-	cmd := exec.Command("go", "build", "-o", bin, "./compiler/cmd/chidoli")
-	cmd.Dir = repoRoot
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("go build compiler: %v\n%s", err, out)
-	}
-	return bin, nil
-}
-
 func runTimed(dir, bin string, args, extraEnv []string, wantExit int, wantErrPrefix string) (time.Duration, error) {
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
