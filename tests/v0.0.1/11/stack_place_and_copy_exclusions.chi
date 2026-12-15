@@ -1,0 +1,29 @@
+// rule: 11.3, 11.5
+// expect: run
+// stdout:
+// 16776000
+// 0
+// end
+// cost(main) = 256
+// cost(check_exclusions) = 256 + 16,776,000 (b) + 16,776,000 (zeroed())
+//                        + 16,776,000 (x) + 16,776,000 (copy(b.data))
+//                        + 8 (b.data.len) + 8 (0) + 1 (x[0]) = 67,104,273
+// Excluded: copy operand b.data, place receivers b.data and x,
+// extra parentheses ((...)), and compile-time length size.
+// cost(main) + cost(check_exclusions) = 67,104,529 <= 67,108,864
+struct Box {
+    data: [16776000]u8
+}
+
+let size: i64 = 16776000
+
+fn check_exclusions() {
+    var b: Box = zeroed()
+    let x: [size]u8 = ((copy(b.data)))
+    print(b.data.len)
+    print(x[0])
+}
+
+fn main() {
+    check_exclusions()
+}
