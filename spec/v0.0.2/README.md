@@ -11,7 +11,7 @@ The specification states rules only; reasons live in
 tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.0.1](../v0.0.1.md), revision 17: what v0.0.2 does not
-change is as it was there. Still to come: the quick reference and the sample.
+change is as in v0.0.1. Still to come: the quick reference and the sample.
 
 The syntax is confirmed (decision D27 in [`docs/decisions.md`](../../docs/decisions.md)); its forms are in
 [`docs/design/syntax-v0.0.2.md`](../../docs/design/syntax-v0.0.2.md).
