@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -81,7 +82,13 @@ func makeFakeBin(t *testing.T) string {
 	bin := filepath.Join(t.TempDir(), "fake-bin")
 	script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run=^TestHelperProcess$ -- \"$@\"\n",
 		strings.ReplaceAll(self, "'", `'\''`))
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	// Hold ForkLock for reading while the executable is open for writing so
+	// no parallel test can fork a child that inherits the writable descriptor
+	// and triggers ETXTBSY when executing fake-bin.
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		t.Fatalf("writing fake bin: %v", err)
 	}
 	return bin
