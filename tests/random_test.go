@@ -119,7 +119,8 @@ func TestRandomDifferential(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(workDir, fileName), []byte(src), 0o644); err != nil {
 				t.Fatalf("writing %s: %v", fileName, err)
 			}
-			repro := fmt.Sprintf("CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run TestRandomDifferential ./tests/", cfg.seed, idx)
+			repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run TestRandomDifferential ./tests/",
+				os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, idx)
 			exePath, err := compRunner.buildCompiledExe(workDir, fileName)
 			if err != nil {
 				t.Fatalf("compiler rejected generated program (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
