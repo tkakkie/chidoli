@@ -44,6 +44,7 @@ func TestDeclarationDiagnostics(t *testing.T) {
 		{"undefined constant", "E3001", "let x = @missing\nfn main() {}", ""},
 		{"duplicate declaration", "E3002", "let x = 1\nfn @x() {}\nfn main() {}", ""},
 		{"predeclared declaration", "E3002", "let @i32 = 1\nlet x: i32 = 2\nfn main() {}", ""},
+		{"predeclared builtin declaration", "E3002", "let @print = 1\nfn main() {}", ""},
 		{"duplicate parameter", "E3002", "fn f(a: i32, @a: i32) {}\nfn main() {}", ""},
 		{"parameter shadows later declaration", "E3002", "fn f(a: i32, @b: i32) {}\nlet b = 0\nfn main() {}", ""},
 		{"duplicate field", "E3002", "struct Box {\n    x: i32\n    @x: Box\n}\nfn main() {}", ""},
@@ -150,6 +151,7 @@ func TestIndependentDiagnostics(t *testing.T) {
 		{"let a: i64 = 1 / 0\nlet b = a / 0", "E7001"},
 		{"struct Box {\n    n: i64\n    n: Box\n}\nlet b = Box{n: 1}", "E3002"},
 		{"struct Box {\n    n: i64\n    n: Missing\n}\nlet b = Box{n: 1}", "E3002 E3001"},
+		{"struct Box {\n    n: i64\n    n: [16777216]u8\n}\nlet b = Box{n: 1}\nlet alias = b", "E3002"},
 		{"let a = 1\nlet a: i64 = 1 / 0\nlet b: [a]i32 = [1]", "E3002 E7001"},
 		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0", "E9001"},
 		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0\nfn f(x: [e]u8) {}", "E7001 E9001"},
@@ -165,6 +167,22 @@ func TestIndependentDiagnostics(t *testing.T) {
 			slices.Sort(want)
 			if !slices.Equal(codes, want) {
 				t.Errorf("got %v, want %v", codes, want)
+			}
+		})
+	}
+}
+
+func TestDeclarationErrorsPrecedeBodyErrors(t *testing.T) {
+	for _, tc := range []struct{ declaration, code string }{
+		{"let x: i32 = @true", "E4001"},
+		{"let a: [2]i32 = zeroed()\nlet b = @a", "E6001"},
+		{"fn f(x: [1 @/ 0]i32) {}", "E7001"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			source, at := marked(t, "fn main() {\n    print(missing)\n}\n"+tc.declaration)
+			got := Check(parse(t, source))
+			if got == nil || got.Code != tc.code || got.Position != at {
+				t.Errorf("got %#v, want %s at %v", got, tc.code, at)
 			}
 		})
 	}
