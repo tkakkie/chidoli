@@ -33,8 +33,9 @@ cost(f) = 256
           assignment targets, the operand of copy, and a place that is the
           receiver of .field, .len or [index] (index expressions always
           count, in these too)
-        + 16 for every argument of a parameter with a mode; a place there
-          adds nothing else but its index expressions
+        + 16 for every argument of a parameter with a mode, of built-ins
+          too (10.1); a place there adds nothing else but its index
+          expressions
 ```
 
 Sizes are those of 5.5 and 5.11. A call with no result type, of a user function or

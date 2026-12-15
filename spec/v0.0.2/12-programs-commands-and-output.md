@@ -88,7 +88,8 @@ retrying only the part not yet written.
   error (stop code, path, line and column). The message text after the column
   may differ.
 - Without `--virtual-clock`, results that depend on `clock_ns()` values may
-  differ. Nothing else may.
+  differ. So may where a program ends with exit code 103 or 104, which depends
+  on the machine (12.4, 11.7). Nothing else may.
 
 **12.6** Implementation limits. Exceeding any of these is error **E9001**
 (compiler exit code 1), reported at the first token, or byte for the file

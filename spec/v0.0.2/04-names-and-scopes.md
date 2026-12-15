@@ -112,8 +112,8 @@ Rejected: `print(count)` with no `count` declared (E3001), `prnt(1)` (E3001).
 **4.6** A name used in the wrong role — the name of a type used
 as a value, a variable, function or built-in name used as a type, a function
 or built-in name used as a value (`let f = helper`), calling something that
-is not a function, a built-in or a primitive type (`str(x)`, `Arena(64)`) — is
-error **E3005**.
+is not a function, a built-in or a primitive type (`str(x)`, `Arena(64)`), a struct literal of
+a name that is not a struct (`Arena{}`) — is error **E3005**.
 
 Accepted: `let n = i64(k)` where `k: i32`, `let p: Point = zeroed()`.
 Rejected: `let t = i32` (E3005), `n(1)` where `n` is a local (E3005).

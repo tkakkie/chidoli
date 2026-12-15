@@ -14,7 +14,7 @@ literal expression gets its type from, in this order of priority:
    non-numeric partner, the next steps apply and, unless the literal is
    itself E4001, the pair is then E4001 (6.2): `1 + p` and `p + 1` with
    `p: Point` are E4001 at `1`.) If the other operand has an error other
-   than E6001 (whose place keeps its type, 9.3) or an unknown type, the
+   than E6001 or E6003 (whose place keeps its type, 9.3, 9.6) or an unknown type, the
    literal expression is not typed and gives no error (13.3): in
    `let x: u8 = 300 + unknown` only `unknown` is an error. Pairs are listed in 6.2.
 2. **The expected type** of its position, if that is a numeric type.
@@ -46,7 +46,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `let`/`var` initializer with a declared type, global constant with a declared type | Expected type is the declared type |
 | Right side of `=` and of `op=` other than `<<=` `>>=` | Expected type is the target's type |
 | Right side of `<<=` and `>>=` | Expected type is `u32`, as for the right operand of a shift |
-| Argument of a user function | Expected type is the parameter type (arrays and lists for a slice parameter: 6.20) |
+| Argument of a user function | Expected type is the parameter type, except for the three kinds of argument that 6.20 adds for a slice parameter |
 | `return` value | Expected type is the result type |
 | Struct literal field | Expected type is the field type |
 | Array literal element | Expected type is the expected element type; with none, the first element is typed without an expected type and its type is expected for the rest. An element of another type is error **E4001** |
@@ -433,7 +433,8 @@ rejected, `let y = scale(1.0)` (E4007) and `let y = scale(d, 2.0)` with
 
 **6.20** Modes. An argument has `mut` exactly when its parameter is `mut`;
 otherwise error **E4021**, also for built-ins (10.1) and conversions. An
-argument with E4021 has an unknown expected type (13.3).
+argument with E4021 has an unknown expected type (13.3) and is not checked for
+E5003.
 
 A parameter with a mode is a **borrow**: no element or field is copied.
 
@@ -445,13 +446,18 @@ A parameter with a mode is a **borrow**: no element or field is copied.
   (8.3). A place is not copied, so it never gives E6001. Any other
   expression is evaluated, and its value is kept until the call returns.
 
-For a parameter `ref []T` or `mut []T`, the argument may also be a place of type
-`[N]T` or `List[T]`. The parameter is then a slice of its elements, and
-its length is `N`, or the list's length when the argument is evaluated. An array
-literal for a `ref []T` parameter has the expected type `[n]T`, where `n` is
-the number of its elements.
+For a parameter `ref []T` or `mut []T`, the whole argument may also be one of
+these, possibly in parentheses for `ref`. Any other argument has the expected
+type `[]T`.
 
-Accepted, prints `6` and `9`:
+- A place of type `[N]T` or `List[T]`.
+- For `ref []T`, an array literal. Its expected type is `[n]T`, where `n` is
+  the number of its elements, and 5.6 applies to that type at its `[`.
+
+The parameter is then a slice of its elements, and its length is the array's, or
+the list's length when the argument is evaluated.
+
+Accepted, prints `6`, `9` and `0`:
 
 ```text
 fn total(scores: ref []i32) -> i32 {
@@ -471,6 +477,7 @@ fn main() {
     print(total(scores))
     raise_first(mut scores, 3)
     print(total(scores))
+    print(total([]))
 }
 ```
 

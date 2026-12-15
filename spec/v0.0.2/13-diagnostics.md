@@ -75,7 +75,7 @@ unknown and gives no error (its other parts are still checked):
 - The expected type of a part whose expected type would come from a wrong
   shape (below), from an unknown type, or from a callee or struct name with
   an error. It is passed down as 6.2 says: to the elements of an array
-  literal, to the argument of `filled`, and to every operand that gets the
+  literal, to the argument of `filled`, to the `v` of `alloc_filled`, and to every operand that gets the
   expected type of the whole. A literal expression without a typed partner,
   `zeroed()`, `filled(...)`, the `alloc_` functions and an array literal with an unknown expected
   type are not typed: their types are unknown.
@@ -105,7 +105,8 @@ A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion (E4007; with a wrong count, the
 call has no other shape error), a conversion to `bool` (E4014), the field list of a struct literal (E4008), an expected type that
 is not an array type for an array literal or `filled` (E4001), no expected
-type for `filled` (E4009), and the length of an array literal against its
+type for `filled` (E4009), an expected type that 10.2 does not allow for an
+`alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
 argument against a parameter, a field against its type, an element against
 an element type). So `f(0, unknown)` with `fn f(x: i32)` has E4007 and
@@ -291,7 +292,7 @@ row).
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
-| A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. |
+| A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
 | A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |

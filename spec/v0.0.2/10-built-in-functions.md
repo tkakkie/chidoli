@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `print(x)` | `x`: any primitive type | Writes `x` and a newline to standard output (12.4) |
 | `assert(c)` | `c: bool` | Stops with **R0301** if `c` is `false` |
-| `select(c, a, b)` | `c: bool`; `a`, `b`: same type `T` | Evaluates `c`, `a`, `b` in order, then returns `a` if `c` is `true`, else `b` |
+| `select(c, a, b)` | `c: bool`; `a`, `b`: same value type `T` (5.9) | Evaluates `c`, `a`, `b` in order, then returns `a` if `c` is `true`, else `b` |
 | `copy(x)` | see 9.4 | A copy of `x` |
 | `zeroed()` | expected type `T`, a value type (5.9) | A value of `T` with every integer `0`, every float `+0.0`, every `bool` `false` |
 | `filled(v)` | expected type `[N]E`, `v: E` | Evaluates `v` once, also when `N` is 0, then returns an array whose every element is `v` |
@@ -32,8 +32,9 @@ arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 error **E4001** (of a conversion, E4014, 6.14), except that a shift amount of `wrapping_shl` that is not an
 unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)` or `alloc_list(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is not an array is error
-**E4001**, as is one of the `alloc_` functions whose expected type is not the
-kind of view it gives.
+**E4001**, as is `select` with one that is a view type, and one of the `alloc_`
+functions whose expected type is not the kind of view it gives. These are wrong
+shapes (13.3), anchored at the name of the built-in.
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
 Rejected: `print(1, 2)` (E4007), `wrapping_add(a, b)` with `a: u8` and
@@ -75,7 +76,7 @@ The numbers of step 2 are exact, as if integers had no limit, so a request too l
 move, nothing is freed before the arena closes, and no request takes
 space from an earlier one. The unused capacity of a list cannot be read.
 
-Accepted, uses all 16 bytes, 0 to 3 for `a` and 8 to 15 for `b`:
+Accepted, uses bytes 0 to 2 for `a` and 8 to 15 for `b`:
 
 ```text
 fn main() {
@@ -93,7 +94,7 @@ Stops with R0501 at `alloc_zeroed`: `alloc_zeroed(mut frame, n)` with
 `let n: i64 = 9223372036854775807`, whatever the type of the elements.
 
 **10.6** `append(mut l, v)` evaluates the place `l`, then `v`, and checks the
-length last, so a stop changes nothing. `clear` keeps the capacity.
+length last; a stop with R0504 leaves the list as it was. `clear` keeps the capacity.
 
 Accepted, prints `1` and `5`, then stops with R0504 at the last `append`:
 

@@ -29,8 +29,10 @@ local or a `mut` parameter (the variable itself, or any field or element of it),
 is exactly the name of a `let` declared without an initializer (this
 initializes it, see 8.4). `place op= e` is allowed only when the place is
 rooted in a `var` local or a `mut` parameter. A place of a view type or of type
-`Arena` is never assigned, only its elements are. Every other assignment is error **E5003** (see 8.3);
-the expected type of its `e` is then unknown (13.3).
+`Arena` is never assigned, only the elements of a slice or list are; an element of a
+`str` never changes, so it is neither assigned nor passed as `mut` (6.20). Every
+other assignment is error **E5003** (see 8.3);
+the expected type of its `e` is then unknown (13.3), also for `op=`.
 In `place = e`, `e` must have the place's type (**E4001**). In `place op= e`
 other than `<<=` and `>>=`, `place` and `e` are a pair (6.2), so a type
 mismatch is E4001 at `e` and the operator is not checked (`b += 1` with
@@ -40,7 +42,7 @@ operator to be valid for the types (6.4).
 Accepted: `a[0] += 1` where `a` is a `var`, `n = 5` where `n` is a `let n: i32`
 not yet assigned. Rejected (E5003): `a[0] = 1` where `a` is a `let` with an
 initializer, `n += 1` where `n` is a `let` declared without one, and
-`now = next` with `var now: []f32` and `var next: []f32`.
+`now = next` where both are a `var` slice with an initializer.
 Rejected (E4001, at `true`): `x = true` where `x` is a `var x: i32`.
 
 **7.4** A call statement must call a function with no result type, or `print`,

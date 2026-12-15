@@ -105,8 +105,8 @@ and `[2][8388609]u8` (at the first `[`; the element type is small enough).
 array type, or a struct with a field of an explicit-copy type. Copying rules
 are in section 9.
 
-**5.8** Two types are the same only if they have the same name (structs and
-primitives), are both arrays with the same length and the same element
+**5.8** Two types are the same only if they have the same name (structs,
+primitives, `str` and `Arena`), are both arrays with the same length and the same element
 type, or are both slices or both lists with the same element type. There are no implicit conversions between any two types.
 
 **5.9** Kinds of types. The primitive types, structs and arrays are **value
@@ -130,8 +130,8 @@ statement (7.9) and is passed on as `mut`.
 | Parameter with `ref` | Value types and view types |
 | Parameter with `mut` | Value types, slices, lists and `Arena` |
 
-Any other type there is error **E4020**, reported at the first token of that
-type.
+Any other type written there is error **E4020**, reported at the first token of
+that type.
 
 Accepted: `fn total(scores: ref []i32) -> i32 {`, `fn load(a: mut Arena) {`,
 `fn heal(health: mut i32) {`, `var rows: [][3]f32 = alloc_zeroed(mut a, 8)`.
@@ -140,6 +140,6 @@ Rejected (E4020): `fn total(scores: []i32) {`, `fn f(a: ref Arena) {`,
 `near: List[i64]`, and `var grid: [][]i32 = alloc_zeroed(mut a, 8)` at the
 second `[`.
 
-**5.11** A variable of a view type and an arena have sizes of their own, used
-by 11.3 only: 16 bytes for `[]T` and `str`, 24 for `List[T]` and `Arena`. The
-elements are not part of them.
+**5.11** A view type has a size of its own, used
+by 11.3 only: 16 bytes for `[]T` and `str`, 24 for `List[T]`. The
+elements are not part of it.

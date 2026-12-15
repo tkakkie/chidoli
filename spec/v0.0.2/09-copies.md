@@ -3,7 +3,7 @@
 **9.1** Values of value types (5.9) that are not explicit-copy types (5.7) are copied
 implicitly wherever they are used as values.
 
-**9.2** A **place** is a local, parameter or global constant, optionally
+**9.2** A **place** is a local name (4.3) or a global constant, optionally
 followed by `.field` and `[index]`, possibly inside parentheses (3.9).
 Results of calls, literals and other operations are not places, and neither
 is a field or element of something that is not a place (6.13).
@@ -44,7 +44,8 @@ Accepted: `let c = copy(a)`, `print(a.items[0])` (an `i32` read through `a`),
 `let d = make_bag()` (9.5).
 
 **9.4** `copy(x)` returns a copy of `x`. `x` must be a place of an
-explicit-copy type, possibly in parentheses (`copy((a))` is accepted). Any
+explicit-copy type, possibly in parentheses (`copy((a))` is accepted). A
+place of a view type or an arena is E6003 (9.6). Any
 other argument is error **E6002** ("unnecessary copy"), including a value that
 is not a place, such as `copy(make_bag())`.
 
@@ -61,8 +62,10 @@ array literal, `zeroed()`, `filled(...)`, `select(...)`, and fields or
 elements of those — are used without `copy`.
 
 **9.6** Views and arenas are never copied. Using a place of a view type or of
-type `Arena` as a value, in a position of 9.3 whose type it has or that has no
-expected type, or as the operand of `copy`, is error **E6003**. It keeps its type there, as with E6001.
+type `Arena` as a value is error **E6003**, in the positions of 9.3 and with
+its exceptions, and as the operand of `copy`: a place whose type does not fit
+is E4001 (`print(now)` too, which takes only primitive types), and one whose expected type is unknown
+has no error. It keeps its type there, as with E6001.
 Passing it to a parameter with a mode is not such a use (6.20), nor is reading
 an element or the length.
 
