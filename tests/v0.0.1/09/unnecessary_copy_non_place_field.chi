@@ -1,0 +1,13 @@
+// rule: 9.2, 9.4
+// expect: compile-error E6002 line 12 column 13
+struct Bag {
+    items: [2]i32
+}
+
+fn make_bag() -> Bag {
+    return Bag{items: [1, 2]}
+}
+
+fn main() {
+    let b = copy(make_bag().items)
+}
