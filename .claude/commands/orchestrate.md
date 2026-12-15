@@ -25,12 +25,12 @@ at most three times, then stop as for 125. 2: stop and report.
 
 For every pass:
 
-0. Act as the App (see "GitHub identity" in `docs/workflow.md`). Never
-   export the token or print it; mint a fresh one for each command that
-   writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) scripts/orchestrate-lock.sh run <token> -- gh ...`
-   (the assignment goes first), and push with
-   `scripts/orchestrate-lock.sh run <token> -- git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
-   from the repository root. Reads, `gh project` commands, the board's
+0. Act as the App (see "GitHub identity" in `docs/workflow.md`): every
+   write goes through `scripts/as-app.sh <token> -- gh ...`, and a push
+   through `scripts/as-app.sh <token> -- push <branch>` (`--budget` before
+   `--` as above), from the repository root. It runs `run` itself and mints
+   a fresh App token each time; never print or export one, and never write
+   with `gh` or `git push` directly. Reads, `gh project` commands, the board's
    GraphQL mutations and Copilot review requests
    (`scripts/orchestrate-lock.sh run <token> --budget -- gh pr edit <n> --add-reviewer @copilot`)
    use the maintainer's login.

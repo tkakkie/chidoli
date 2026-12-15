@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/orchestrate-lock.sh, scripts/supervise.pl,
-# scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh (with a
-# stub gh) and scripts/check-inbox.sh in a
+# scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh and
+# scripts/as-app.sh (with a stub gh) and scripts/check-inbox.sh in a
 # throw-away repository. Run by scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
 set -euo pipefail
@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" "$src/as-app.sh" scripts/
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
 lock="$tmp/.git/chidoli-orchestrate.lock"
@@ -629,6 +629,50 @@ expect 1 "wait-merge: a blank App token" env APP_OUT=' ' PATH="$tmp/bin:$PATH" $
 none "nothing written with a blank App token"
 plays "OPEN BEHIND on" "MERGED CLEAN on"
 expect 1 "wait-merge: a failed update" env GH_FAIL_UPDATE=1 PATH="$tmp/bin:$PATH" $W "$tw" 7
+# scripts/as-app.sh, with the same stubs. A write never falls back to the
+# inherited (the maintainer's) login.
+run_a() { env PATH="$tmp/bin:$PATH" GITHUB_TOKEN=inherited GH_TOKEN=inherited "$@"; }
+A=scripts/as-app.sh
+plays
+expect 0 "as-app runs gh" run_a $A "$tw" -- gh pr update-branch 7
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "update 7 app-token none" ] && ok "as-app writes as the App only" || bad "as-app writes as the App only"
+plays
+expect 0 "as-app runs gh with --budget" run_a $A "$tw" --budget -- gh pr update-branch 7
+for ac in "APP_FAIL=1" "APP_OUT= " "APP_OUT=null" "APP_OUT=two words"; do
+  plays
+  expect 1 "as-app: no usable App token ($ac)" run_a env "$ac" $A "$tw" -- gh pr update-branch 7
+  none "nothing written without one ($ac)"
+done
+plays
+expect 125 "as-app: no write without the lock" run_a $A nope -- gh pr update-branch 7
+none "nothing written by as-app without the lock"
+aepoch=$(cat "$lock/epoch"); echo $(( $(date +%s) - 7300 )) > "$lock/epoch"
+expect 121 "as-app --budget: nothing new at the checkpoint" run_a $A "$tw" --budget -- gh pr update-branch 7
+none "nothing new written at the checkpoint"
+expect 0 "as-app: results are still saved at the checkpoint" run_a $A "$tw" -- gh pr update-branch 7
+echo "$aepoch" > "$lock/epoch"; rm -f "$lock/checkpoint"
+expect 2 "as-app: no command" run_a $A "$tw" -- gh
+expect 2 "as-app: another command" run_a $A "$tw" -- rm -rf x
+# A stub git logs a push and the credentials its options give.
+cat > "$tmp/bin/git" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" push "*) echo "${*:5}" > "$GIT_LOG"
+    printf 'protocol=https\nhost=example.com\n\n' | "$REAL_GIT" "${@:1:4}" credential fill | grep -E '^(username|password)=' >> "$GIT_LOG" ;;
+  *) exec "$REAL_GIT" "$@" ;;
+esac
+STUB
+chmod +x "$tmp/bin/git"
+export REAL_GIT GIT_LOG="$tmp/git.log"; REAL_GIT=$(command -v git)
+expect 0 "as-app pushes a branch" run_a $A "$tw" -- push spec/x
+[ "$(cat "$GIT_LOG")" = "push origin refs/heads/spec/x:refs/heads/spec/x
+username=x-access-token
+password=app-token" ] && ok "the push uses the App's token and no force" || bad "the push uses the App's token and no force"
+rm -f "$GIT_LOG"
+for ab in main -f +spec/x a:main "a b"; do expect 2 "as-app: push refuses '$ab'" run_a $A "$tw" -- push "$ab"; done
+expect 1 "as-app: no push without an App token" run_a env APP_FAIL=1 $A "$tw" -- push spec/x
+[ -e "$GIT_LOG" ] && bad "nothing was pushed" || ok "nothing was pushed"
+rm -f "$tmp/bin/git"; unset REAL_GIT GIT_LOG
 # No update starts once the time or the budget has run out, checked by the
 # real lock under the guard just before the write; the clock is fake.
 plays "OPEN BEHIND on" "MERGED CLEAN on"
