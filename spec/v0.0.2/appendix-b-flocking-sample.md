@@ -45,7 +45,8 @@ fn scatter(boids: mut []Boid) {
     }
 }
 
-// Fills `near` with the indices of the boids close to the boid `me`.
+// Fills `near` with the indices of the boids close to the boid `me`. Boids do
+// not see each other across the edges.
 fn find_near(boids: ref []Boid, me: i64, near: mut List[i64]) {
     clear(mut near)
     for i in 0..boids.len {
