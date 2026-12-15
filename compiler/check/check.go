@@ -69,7 +69,13 @@ type checker struct {
 }
 
 // Check returns one diagnostic from the first failing phase, or nil.
-func Check(program *ast.Program) (first *lexer.Diagnostic) {
+func Check(program *ast.Program) *lexer.Diagnostic {
+	_, first := analyze(program)
+	return first
+}
+
+func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
+	var first *lexer.Diagnostic
 	c := checkProgram(program, func(d lexer.Diagnostic) {
 		if first == nil {
 			first = &d
@@ -80,13 +86,14 @@ func Check(program *ast.Program) (first *lexer.Diagnostic) {
 			expressions: make(map[ast.Expr]bodyExpression),
 			bindings:    make(map[*ast.Binding]bodyBinding),
 			counters:    make(map[*ast.For]*valueType),
+			frameCosts:  make(map[*ast.Function]int64),
 		}
 		c.checkBodies(program)
 	}
 	if first == nil {
 		first = c.checkFlow(program)
 	}
-	return first
+	return c, first
 }
 
 func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker {
