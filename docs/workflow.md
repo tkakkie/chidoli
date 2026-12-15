@@ -310,7 +310,7 @@ a third round. Its instructions are in
 Claude Code is also the **orchestrator**: it drives the loop above, starts
 Codex and Antigravity, runs the reviews and merges, and stops only where a
 human is needed. A scheduled task on the maintainer's Mac runs
-`/orchestrate` daily; the maintainer may also start a session. A session that finds another
+`/orchestrate` every 30 minutes; the maintainer may also start a session. A session that finds another
 one running ([`scripts/orchestrate-lock.sh`](../scripts/orchestrate-lock.sh))
 stops at once. The session works through passes until every
 remaining item waits for the maintainer.
@@ -373,6 +373,16 @@ on it, when:
 When nothing is left but items waiting for the maintainer, the session ends
 with a [workflow review](review-tiers.md#reviewing-the-workflow) if one is
 due, then the digest below.
+
+### Checkpoints
+
+So that no session's context grows long, a session also stops at a
+checkpoint: after two hours holding the lock or five passes, it starts
+nothing new, waits only for agent runs already started (their output is
+local), commits, pushes and updates their pull requests or issues, releases
+the lock and ends with a short report. Reviews, CI and merges are left to
+the next scheduled session, which resumes from GitHub. At a checkpoint the
+digest is updated only if an item was added to or left *Needs human*.
 
 ### The maintainer digest
 

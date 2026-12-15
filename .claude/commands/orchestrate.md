@@ -35,7 +35,7 @@ For every pass:
    ("Freezing a specification") before any test or implementation work.
 3. Dispatch it with `scripts/run-agent.sh`, in its own worktree in the
    session's scratchpad, with a prompt file written for the task.
-   Run agents in the background and wait for their notifications; do not
+   Run agents in the background; wait for their notifications, never
    poll. Name in the prompt the files and specification sections to read
    ("Budgets" in `docs/workflow.md`).
 4. Verify every result yourself before you commit, push or apply it: the
@@ -59,6 +59,7 @@ Stop work on an item only at the stop points in the workflow: label it
 pull request, reviews done and only `human-gate` failing; for an issue, an
 escalation or a failed run, when it stops), add `ready-for-human` and move
 it to *Needs human*; continue with independent work.
+Stop at a checkpoint as "Checkpoints" in `docs/workflow.md` says.
 When only such items are left, end as "Where it stops" says: a workflow
 review if one is due ("Reviewing the workflow" in `docs/review-tiers.md`),
 then the digest issue "Waiting for the maintainer" as "The maintainer
