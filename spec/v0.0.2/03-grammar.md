@@ -174,7 +174,7 @@ comparisons; `|`; `^`; `&`; `<<` `>>`; `+` `-`; `*` `/` `%`; unary `-` `~`;
 left. `not a == b` means `not (a == b)`.
 
 **3.9** Parentheses only group. `(e)` has the same type, value and place-ness
-(9.2) as `e`. Outside assignment targets (3.7), `(a)[0]` means `a[0]` and
+(9.2) as `e`. Outside assignment targets (3.7) and `mut` arguments (3.14), `(a)[0]` means `a[0]` and
 `((a))` means `a`.
 
 **3.10** Block layout. These rules apply to every `block` (function bodies,
@@ -303,11 +303,12 @@ a token `ref` or `mut`, the error is **E2010** instead, at the same token.
 
 What follows `mut` in a call has the shape of an assignment target (3.7): an
 identifier followed by any number of `.field` and `[index]`, with no
-parentheses around the identifier or any prefix of the chain. Anything else
-is error **E5008**, reported at the first token after `mut`; this is a syntax
+parentheses around the identifier or any prefix of the chain. Any other
+expression is error **E5008**, reported at the first token after `mut`; this is a syntax
 error (13.3). It is about the whole expression after `mut`, the longest the
-grammar allows, so `f(mut a + b)` is E5008 at `a`. An expression with another
-syntax error in it has only that error. A chain with the `.len` of an array is
+grammar allows, so `f(mut a + b)` is E5008 at `a`. Where there is no
+expression the grammar allows, or it has a syntax error in it, only that error
+is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array is
 E5008 as in 3.7.
 
 Accepted:
@@ -327,8 +328,10 @@ Rejected: `f(ref x)`, `let mut x = 0`, `fn f(mut p: Player) {}` and
 (E5008).
 
 **3.15** Types with brackets. `[N]T` is an array, `[]T` a slice and `List[T]`
-a list. In a type, `List` is always followed by `[`, one type and `]`, and no
-other name is followed by `[`; anything else is E2001 (3.1). The grammar lets
+a list. Where the grammar reads a `type`, the identifier `List` is always
+followed by `[`, one type and `]`, and any other identifier is the whole type,
+so a `[` after it is E2001 (3.1). The length in `[N]T` is an ordinary
+expression: `[sizes[0]]i32` matches the grammar. The grammar lets
 these types stand wherever a type can; where each may be used is in
 section 5.
 

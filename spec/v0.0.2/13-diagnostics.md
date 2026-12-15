@@ -213,7 +213,7 @@ are not such cases.
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
 | E4005 | 6.11 | Unknown field |
-| E4006 | 6.12 | Indexing a non-array, or a non-integer index |
+| E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
 | E4007 | 6.14, 6.19, 10.2 | Wrong number of arguments |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |
 | E4009 | 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
@@ -264,7 +264,7 @@ row).
 | `while`, `loop`, `do` | E1004 | Write `for cond {` or `for {`. |
 | `let mut` | E2010 | Write `var x = ...` or `var x: T` for a variable that changes. |
 | `ref` before an argument (`f(ref x)`) | E2010 | An argument for a `ref` parameter has no mark. Write `f(x)`. |
-| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`) | E2010 | Write the mode before the type: `p: mut T`. |
+| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`) | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
 | `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
 | `List` without `[` in a type (`List<T>`, `List`) | E2001 | Write the type of the elements in square brackets: `List[T]`. |
 | `arena name {` | E2001 | Write the capacity in bytes: `arena name(65536) {`. |
