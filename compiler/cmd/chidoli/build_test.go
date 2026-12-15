@@ -60,6 +60,91 @@ func TestBuildRejectsFileAliases(t *testing.T) {
 	}
 }
 
+func TestBuildRejectsCaseInsensitiveOutputAlias(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.chi")
+	sourceText := []byte("fn main() {}\n")
+	if err := os.WriteFile(source, sourceText, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "SOURCE.CHI")); os.IsNotExist(err) {
+		t.Skip("test directory is on a case-sensitive file system")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+
+	exe, emitC := filepath.Join(dir, "out"), filepath.Join(dir, "OUT")
+	var stderr bytes.Buffer
+	if code := run([]string{"build", source, "-o", exe, "--emit-c", emitC}, &stderr); code != 2 ||
+		!strings.Contains(stderr.String(), "must name distinct files") {
+		t.Fatalf("exit %d and stderr %q, want an output-alias usage error", code, stderr.String())
+	}
+	for _, path := range []string{exe, emitC} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("unexpected output left at %s: %v", path, err)
+		}
+	}
+	if actual, err := os.ReadFile(source); err != nil || !bytes.Equal(actual, sourceText) {
+		t.Errorf("source changed: %v, %q", err, actual)
+	}
+}
+
+func TestBuildOutputFailureIsUsageError(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.chi")
+	sourceText := []byte("fn main() {}\n")
+	if err := os.WriteFile(source, sourceText, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--emit-c", "-o"} {
+		t.Run(flag, func(t *testing.T) {
+			t.Run("at reservation", func(t *testing.T) {
+				exe := filepath.Join(t.TempDir(), "out")
+				args := []string{"build", source}
+				if flag == "--emit-c" {
+					args = append(args, "-o", exe)
+				}
+				target := filepath.Join(dir, "missing", "out")
+				args = append(args, flag, target)
+				var stderr bytes.Buffer
+				if code := run(args, &stderr); code != 2 || !strings.HasPrefix(stderr.String(), "usage error: ") {
+					t.Fatalf("exit %d and stderr %q, want an output usage error", code, stderr.String())
+				}
+				if _, err := os.Stat(exe); !os.IsNotExist(err) {
+					t.Errorf("unexpected executable left at %s: %v", exe, err)
+				}
+			})
+			t.Run("at write", func(t *testing.T) {
+				exe := filepath.Join(t.TempDir(), "out")
+				opts := options{command: "build", source: source, exe: exe, hasExe: true}
+				target := exe
+				if flag == "--emit-c" {
+					opts.emitC, opts.hasC = filepath.Join(filepath.Dir(exe), "out.c"), true
+					target = opts.emitC
+				}
+				outputs, err := reserveOutputs(opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer outputs.cleanup()
+				// A directory at the destination forces the write to fail even
+				// when tests are run with privileges that bypass permissions.
+				if err := os.Remove(target); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(target, 0700); err != nil {
+					t.Fatal(err)
+				}
+				var stderr bytes.Buffer
+				if code := compileSource(opts, sourceText, outputs, &stderr); code != 2 ||
+					!strings.HasPrefix(stderr.String(), "usage error: open "+target+":") {
+					t.Fatalf("exit %d and stderr %q, want a write usage error at %s", code, stderr.String(), target)
+				}
+			})
+		})
+	}
+}
+
 func TestBuildCCompilerFailureCleansUnwrittenOutput(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source.chi")
