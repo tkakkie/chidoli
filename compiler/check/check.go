@@ -350,6 +350,7 @@ func (c *checker) typeGlobal(d *ast.Binding) *global {
 	if d.Value == nil {
 		c.error(d.Name.Position, "E7002", "global constant needs an initializer", "")
 	} else {
+		// This matters when a length first types a constant, which prepare avoids and the test-only path allows.
 		lengthLiteral := c.lengthLiteral
 		c.lengthLiteral = nil
 		g.initializer = c.useValue(d.Value, g.typ)

@@ -293,6 +293,18 @@ func TestStructLiteralLengthChain(t *testing.T) {
 	}
 	source.WriteString("fn main() {}\n")
 	assertChainDiagnostic(t, source.String(), "E4002", "operator not defined for the operand type")
+
+	source.Reset()
+	unary = strings.Repeat("- ", 235)
+	for i := range n {
+		ops := unary
+		if i == 0 {
+			ops = unary[:len(unary)-2] + "@- "
+		}
+		fmt.Fprintf(&source, "struct A%d {\n    x: [%s[A%d{x: 0}]]u8\n}\n", i, ops, (i+1)%n)
+	}
+	source.WriteString("fn main() {}\n")
+	assertChainDiagnostic(t, source.String(), "E4002", "operator not defined for the operand type")
 }
 
 func TestStructLiteralLengths(t *testing.T) {
@@ -326,4 +338,6 @@ func TestStructLiteralLengths(t *testing.T) {
 		"E7003", "cycle among global constants")
 	assertChainDiagnostic(t, "struct A {\n    x: i64\n}\nlet @a: [A{x: b}]i64 = zeroed()\nlet b = a\nfn main() {}\n",
 		"E7003", "cycle among global constants")
+	assertChainDiagnostic(t, "struct A {\n    x: [@B{y: b}]u8\n}\nstruct B {\n    y: [a]u8\n}\nlet a: A = zeroed()\nlet b = 1\nfn main() {}\n",
+		"E4010", "array length must be an integer")
 }
