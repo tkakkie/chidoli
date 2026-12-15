@@ -1,0 +1,8 @@
+// rule: 8.1
+// expect: compile-error E5001 line 5 column 9
+fn main() {
+    var x: i32
+    for x < 10 {
+        x = 10
+    }
+}

@@ -159,6 +159,10 @@ func (out *outputFile) reserve() error {
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	// Even the empty reservation may become an executable on this inode.
+	// Keep a fork from inheriting its writable descriptor.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	file, err := os.OpenFile(out.resolved, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
 	if err != nil {
 		return err
@@ -186,6 +190,10 @@ func (out *outputFile) write(input string, executable bool) error {
 		return err
 	}
 	defer from.Close()
+	// A forked child can keep the output busy until exec closes its inherited
+	// descriptor. Hold the lock from before open until after close.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	to, err := os.OpenFile(out.path, os.O_WRONLY, 0)
 	if err != nil {
 		return err

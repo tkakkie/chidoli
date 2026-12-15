@@ -144,25 +144,33 @@ func (c *checker) error(at lexer.Position, code, message, help string) {
 
 func (c *checker) naming(name lexer.Token, structure bool) bool {
 	code, message, help := "E3003", "invalid snake_case name", "Names of functions, variables and fields are snake_case."
+	pattern := snake
 	if structure {
-		if pascal.MatchString(name.Text) {
-			return true
-		}
+		pattern = pascal
 		code, message, help = "E3004", "invalid PascalCase name", "Type names are PascalCase."
-	} else if snake.MatchString(name.Text) {
+	}
+	if pattern.MatchString(name.Text) {
 		return true
 	}
-	words := strings.FieldsFunc(wordBoundary.ReplaceAllString(acronymBoundary.ReplaceAllString(name.Text, "${1}_${2}"), "${1}_${2}"), func(r rune) bool { return r == '_' })
+	separated := acronymBoundary.ReplaceAllString(name.Text, "${1}_${2}")
+	separated = wordBoundary.ReplaceAllString(separated, "${1}_${2}")
+	words := strings.FieldsFunc(separated, func(r rune) bool { return r == '_' })
+	var suggestion string
 	if structure {
 		for i, word := range words {
 			words[i] = strings.ToUpper(word[:1]) + strings.ToLower(word[1:])
 		}
-	}
-	suggestion := strings.Join(words, "")
-	if !structure {
+		suggestion = strings.Join(words, "")
+	} else {
 		suggestion = strings.ToLower(strings.Join(words, "_"))
 	}
-	c.error(name.Position, code, message, fmt.Sprintf("%s Write `%s`.", help, suggestion))
+	if pattern.MatchString(suggestion) && !predeclared(suggestion) {
+		tokens, diagnostic := lexer.Scan([]byte(suggestion))
+		if diagnostic == nil && tokens[0].Kind == lexer.Identifier {
+			help += fmt.Sprintf(" Write `%s`.", suggestion)
+		}
+	}
+	c.error(name.Position, code, message, help)
 	return false
 }
 
