@@ -23,6 +23,9 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 		typeNames: make(map[*valueType]string), arrays: make(map[cArray]string),
 		constants: make(map[*value]string),
 	}
+	// Size the function code from source token bytes, excluding comments and
+	// whitespace that contribute little to generated C.
+	g.code.Grow(14 * min(program.TokenBytes, (24<<20)/14))
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {

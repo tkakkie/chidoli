@@ -246,6 +246,11 @@ func (s *scanner) endLine() {
 func (s *scanner) emit(kind Kind, text string) {
 	s.previous = kind
 	if s.first == nil {
+		if s.tokens == nil && kind != EOF {
+			// Estimate one token per three source bytes. Wait for the first
+			// token so comment-only files need no reservation.
+			s.tokens = make([]Token, 0, min(len(s.rest)/3+2, 600_000))
+		}
 		s.tokens = append(s.tokens, Token{kind, text, s.pos})
 	}
 }

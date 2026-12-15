@@ -45,7 +45,12 @@ func Parse(tokens []lexer.Token) (tree *ast.Program, diagnostic *lexer.Diagnosti
 		}
 	}()
 	p := parser{tokens: tokens}
-	return p.program(), nil
+	program := p.program()
+	program.TokenCount = len(tokens)
+	for _, token := range tokens {
+		program.TokenBytes += len(token.Text)
+	}
+	return program, nil
 }
 
 func (p *parser) peek() lexer.Token { return p.tokens[p.next] }
