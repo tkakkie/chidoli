@@ -11,10 +11,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 # Nothing here may touch the repository this was started from.
-unset $(git rev-parse --local-env-vars)
+inherited=$(git rev-parse --local-env-vars)
+unset $inherited
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 git init -q .
-[ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] || { echo "FAIL not in the throw-away repository"; exit 1; }
+[ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] &&
+  [ "$(git rev-parse --absolute-git-dir)" = "$(pwd -P)/.git" ] || { echo "FAIL not in the throw-away repository"; exit 1; }
 git config commit.gpgsign false
 git config core.hooksPath /dev/null
 
