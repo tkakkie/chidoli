@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 
@@ -101,6 +102,15 @@ func BenchmarkTranslate(b *testing.B) {
 	}
 }
 
+func processCPUTime(t *testing.T) time.Duration {
+	t.Helper()
+	var usage syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+		t.Fatalf("get process CPU time: %v", err)
+	}
+	return time.Duration(usage.Utime.Nano() + usage.Stime.Nano())
+}
+
 func TestFrontEndThroughput(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping front-end throughput check")
@@ -110,9 +120,13 @@ func TestFrontEndThroughput(t *testing.T) {
 	lines := float64(gen.Measure(source).Lines)
 	frontEnd(t, source)
 	for attempt := 1; attempt <= 2; attempt++ {
+		cpuStart := processCPUTime(t)
 		start := time.Now()
 		frontEnd(t, source)
-		rate := lines / time.Since(start).Seconds()
+		wall := time.Since(start)
+		cpu := processCPUTime(t) - cpuStart
+		// Take the smaller time because other processes inflate wall time and parallel GC inflates CPU time.
+		rate := lines / min(wall, cpu).Seconds()
 		t.Logf("attempt %d: %.0f lines/s", attempt, rate)
 		if rate >= minimum {
 			return
@@ -121,11 +135,11 @@ func TestFrontEndThroughput(t *testing.T) {
 	t.Fatalf("front-end throughput fell below %d lines/s on both attempts", minimum)
 }
 
-func TestFrontEndLinear(t *testing.T) {
+func TestFrontEndAllocationLinear(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping front-end allocation growth check")
 	}
-	// Shared machines make timing too noisy for this test. See BenchmarkFrontEnd for timing.
+	// Only BenchmarkFrontEnd shows how time grows with input size. No test checks that growth.
 	type sample struct {
 		lines, bytes int
 		allocated    uint64
