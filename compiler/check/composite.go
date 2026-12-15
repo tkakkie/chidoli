@@ -1,0 +1,138 @@
+package check
+
+import "github.com/tkakkie/chidoli/compiler/ast"
+
+func (c *checker) call(n *ast.Call, want *valueType) expression {
+	name := n.Callee.Text
+	t := primitives[name]
+	if t == nil && name != "zeroed" && name != "filled" && name != "copy" {
+		return c.forbidden(n.Callee.Position)
+	}
+	count := 1
+	if name == "zeroed" {
+		count = 0
+	}
+	if len(n.Args) != count {
+		c.error(n.Callee.Position, "E4007", "wrong number of arguments", "")
+		for _, arg := range n.Args {
+			c.expr(arg, unknown)
+		}
+		return invalid()
+	}
+	if t != nil {
+		arg := c.expr(n.Args[0], nil)
+		if t == primitives["bool"] || arg.known() && (!arg.typ.numeric() || arg.typ == t) {
+			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
+			return invalid()
+		}
+		return computed(t, []expression{arg}, func(v []*value) *value {
+			return convert(v[0], arg.typ, t, n.Callee.Position)
+		})
+	}
+	if name == "copy" {
+		arg := c.expr(n.Args[0], nil)
+		if !arg.known() {
+			return invalid()
+		}
+		if arg.place == nil {
+			return c.forbidden(anchor(n.Args[0]))
+		}
+		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
+		case 1:
+			return computed(arg.typ, []expression{arg}, func(v []*value) *value { return v[0] })
+		case -1:
+			return expression{typ: unknown}
+		case 0:
+			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
+			return invalid()
+		default:
+			panic("unexpected copy classification")
+		}
+	}
+	if want == nil {
+		c.error(n.Callee.Position, "E4009", "cannot determine type", "")
+		want = unknown
+	} else if name == "filled" && want != unknown && want.elem == nil {
+		c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
+		want = unknown
+	}
+	if name == "zeroed" {
+		return immediate(want, zero(want))
+	}
+	elem := want.elem
+	if elem == nil {
+		elem = unknown
+	}
+	return computed(want, []expression{c.useValue(n.Args[0], elem)}, func(v []*value) *value {
+		return &value{repeated: v[0]}
+	})
+}
+
+func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression {
+	length := int64(len(n.Elems))
+	var elem *valueType
+	switch {
+	case want == unknown:
+		elem = unknown
+	case want == nil && length == 0:
+		c.error(n.Position(), "E4009", "cannot determine type of empty array", "")
+		return invalid()
+	case want == nil:
+	case want.elem == nil:
+		c.error(n.Position(), "E4001", "array literal requires an array type", "")
+		want, elem = unknown, unknown
+	case want.length >= 0 && want.length != length:
+		c.error(n.Position(), "E4018", "array literal length mismatch", "")
+		want, elem = unknown, unknown
+	case want.length < 0:
+		elem = unknown
+	default:
+		elem = want.elem
+	}
+	args := make([]expression, 0, length)
+	for _, node := range n.Elems {
+		e := c.useValue(node, elem)
+		args = append(args, e)
+		if elem == nil {
+			elem = unknown
+			if e.known() {
+				elem = e.typ
+			}
+		}
+	}
+	if want == nil {
+		want = c.array(n.Position(), length, elem)
+	}
+	return composite(want, args)
+}
+
+func (c *checker) structLiteral(n *ast.StructLiteral) expression {
+	t := unknown
+	var fields []*ast.Member
+	if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+		t, fields = c.records[record], c.fields[record]
+		match := len(fields) == len(n.Fields)
+		for i := 0; match && i < len(fields); i++ {
+			match = fields[i].Name.Text == n.Fields[i].Name.Text
+		}
+		if !match {
+			c.error(n.Name.Position, "E4008", "struct literal must list all fields in declaration order", "")
+			t = unknown
+		}
+	} else {
+		c.wrongName(n.Name)
+	}
+	args := make([]expression, 0, len(n.Fields))
+	for i, field := range n.Fields {
+		want := unknown
+		if t != unknown {
+			want = c.resolve(fields[i].Type)
+		}
+		args = append(args, c.useValue(field.Value, want))
+	}
+	return composite(t, args)
+}
+
+func composite(t *valueType, args []expression) expression {
+	return computed(t, args, func(v []*value) *value { return &value{elements: v} })
+}

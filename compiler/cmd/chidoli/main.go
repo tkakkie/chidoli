@@ -8,12 +8,23 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stderr))
+	os.Exit(recoverInternal(os.Stderr, func() int { return run(os.Args[1:], os.Stderr) }))
+}
+
+func recoverInternal(stderr io.Writer, action func() int) (code int) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			fmt.Fprintln(stderr, "internal error:", failure)
+			code = 3
+		}
+	}()
+	return action()
 }
 
 func run(args []string, stderr io.Writer) int {
@@ -32,11 +43,16 @@ func run(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
-	if _, diagnostic := parser.Parse(tokens); diagnostic != nil {
+	tree, diagnostic := parser.Parse(tokens)
+	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
-	fmt.Fprintln(stderr, "internal error: not implemented yet: type checker")
+	if diagnostic := check.Check(tree); diagnostic != nil {
+		fmt.Fprintln(stderr, diagnostic.Format(path))
+		return 1
+	}
+	fmt.Fprintln(stderr, "internal error: not implemented yet: function bodies")
 	return 3
 }
 
