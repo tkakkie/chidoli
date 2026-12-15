@@ -1,0 +1,287 @@
+package check
+
+import (
+	"math"
+	"math/big"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+// Composite constants share subvalues. A zero composite has no children;
+// a filled array stores one child, irrespective of its length.
+type value struct {
+	integer  *big.Int
+	float    float64
+	boolean  bool
+	elements []*value
+	repeated *value
+}
+
+type operation struct {
+	args         []expression
+	apply        func([]*value) *value
+	shortCircuit lexer.Kind
+}
+
+func immediate(t *valueType, v *value) expression {
+	return computed(t, nil, func([]*value) *value { return v })
+}
+
+func computed(t *valueType, args []expression, apply func([]*value) *value) expression {
+	for _, arg := range args {
+		if !arg.known() {
+			return invalid()
+		}
+	}
+	return expression{typ: t, op: &operation{args: args, apply: apply}}
+}
+
+func zero(t *valueType) *value {
+	v := &value{}
+	if t.integer() {
+		v.integer = new(big.Int)
+	}
+	return v
+}
+
+func (c *checker) globalValue(d *ast.Binding) *value {
+	g := c.typeGlobal(d)
+	if g.cyclic || !g.typed || g.evaluating || c.enforceBudget && g.overBudget {
+		return nil
+	}
+	if g.evaluated {
+		return g.value
+	}
+	g.evaluating = true
+	g.value = c.evaluate(g.initializer)
+	g.evaluating, g.evaluated = false, true
+	return g.value
+}
+
+// Resolve dependencies before executing any operator of this expression.
+func (c *checker) ready(e expression) bool {
+	if !e.known() || c.layout(e.typ) == 0 {
+		return false
+	}
+	if e.place != nil {
+		return !c.globals[e.place].invalid && c.globalValue(e.place) != nil
+	}
+	for _, arg := range e.op.args {
+		if !c.ready(arg) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *checker) evaluate(e expression) (result *value) {
+	if !c.ready(e) {
+		return nil
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			if s, ok := p.(constantStop); ok {
+				c.error(s.at, "E7001", "constant evaluation stops: "+s.reason, "")
+				return
+			}
+			panic(p)
+		}
+	}()
+	return c.execute(e)
+}
+
+func (c *checker) execute(e expression) *value {
+	if e.place != nil {
+		return c.globals[e.place].value
+	}
+	args := make([]*value, 0, len(e.op.args))
+	for i, arg := range e.op.args {
+		if i == 1 && (e.op.shortCircuit == "and" && !args[0].boolean || e.op.shortCircuit == "or" && args[0].boolean) {
+			return args[0]
+		}
+		args = append(args, c.execute(arg))
+	}
+	return e.op.apply(args)
+}
+
+type constantStop struct {
+	at     lexer.Position
+	reason string
+}
+
+func integerFits(v *big.Int, t *valueType) bool {
+	if t.unsigned {
+		return v.Sign() >= 0 && v.BitLen() <= t.bits
+	}
+	if v.Sign() < 0 {
+		v = new(big.Int).Not(v)
+	}
+	return v.BitLen() < t.bits
+}
+
+func convert(v *value, from, to *valueType, at lexer.Position) *value {
+	out := &value{}
+	switch {
+	case to.floating && from.floating:
+		out.float = v.float
+		if to.bits == 32 {
+			out.float = float64(float32(v.float))
+		}
+	case to.floating:
+		f := new(big.Float).SetInt(v.integer)
+		if to.bits == 32 {
+			result, _ := f.Float32()
+			out.float = float64(result)
+		} else {
+			out.float, _ = f.Float64()
+		}
+	default:
+		out.integer = v.integer
+		if from.floating {
+			if math.IsNaN(v.float) || math.IsInf(v.float, 0) {
+				panic(constantStop{at, "conversion out of range"})
+			}
+			out.integer, _ = big.NewFloat(v.float).Int(nil)
+		}
+		if !integerFits(out.integer, to) {
+			panic(constantStop{at, "conversion out of range"})
+		}
+	}
+	return out
+}
+
+func operationExpr(t *valueType, op lexer.Token, args ...expression) expression {
+	e := computed(t, args, func(v []*value) *value {
+		left := v[0]
+		if op.Kind == "not" {
+			return &value{boolean: !left.boolean}
+		}
+		operandType := args[0].typ
+		if len(v) == 1 {
+			if operandType.floating {
+				return &value{float: -left.float}
+			}
+			return &value{integer: integerOp(op, operandType, left.integer, nil)}
+		}
+		right := v[1]
+		if operandType == primitives["bool"] {
+			switch op.Kind {
+			case "and", "or":
+				return right // The other case short-circuits.
+			case "==":
+				return &value{boolean: left.boolean == right.boolean}
+			case "!=":
+				return &value{boolean: left.boolean != right.boolean}
+			default:
+				panic("unexpected boolean operator")
+			}
+		}
+		if operandType.floating {
+			if t == primitives["bool"] {
+				return &value{boolean: compare(op.Kind, left.float, right.float)}
+			}
+			if t.bits == 32 {
+				return &value{float: float64(floatOp(op.Kind, float32(left.float), float32(right.float)))}
+			}
+			return &value{float: floatOp(op.Kind, left.float, right.float)}
+		}
+		if t == primitives["bool"] {
+			return &value{boolean: compare(op.Kind, left.integer.Cmp(right.integer), 0)}
+		}
+		return &value{integer: integerOp(op, operandType, left.integer, right.integer)}
+	})
+	if e.op != nil {
+		e.op.shortCircuit = op.Kind
+	}
+	return e
+}
+
+func compare[T int | float64](op lexer.Kind, a, b T) bool {
+	switch op {
+	case "==":
+		return a == b
+	case "!=":
+		return a != b
+	case "<":
+		return a < b
+	case "<=":
+		return a <= b
+	case ">":
+		return a > b
+	case ">=":
+		return a >= b
+	default:
+		panic("unexpected comparison operator")
+	}
+}
+
+func floatOp[T float32 | float64](op lexer.Kind, a, b T) T {
+	switch op {
+	case "+":
+		return a + b
+	case "-":
+		return a - b
+	case "*":
+		return a * b
+	case "/":
+		return a / b
+	default:
+		panic("unexpected float operator")
+	}
+}
+
+func integerOp(op lexer.Token, t *valueType, a, b *big.Int) *big.Int {
+	v := new(big.Int)
+	overflow := constantStop{op.Position, "integer overflow"}
+	switch op.Kind {
+	case "+":
+		v.Add(a, b)
+	case "-":
+		if b == nil {
+			v.Neg(a)
+		} else {
+			v.Sub(a, b)
+		}
+	case "*":
+		v.Mul(a, b)
+	case "/", "%":
+		if b.Sign() == 0 {
+			panic(constantStop{op.Position, "integer division by zero"})
+		}
+		if !t.unsigned && b.Cmp(big.NewInt(-1)) == 0 && !integerFits(v.Neg(a), t) {
+			panic(overflow)
+		}
+		if op.Kind == "/" {
+			v.Quo(a, b)
+		} else {
+			v.Rem(a, b)
+		}
+	case "&":
+		v.And(a, b)
+	case "|":
+		v.Or(a, b)
+	case "^":
+		v.Xor(a, b)
+	case "~":
+		v.Not(a)
+		if t.unsigned {
+			v.Add(v, new(big.Int).Lsh(big.NewInt(1), uint(t.bits)))
+		}
+	case "<<", ">>":
+		if !b.IsUint64() || b.Uint64() >= uint64(t.bits) {
+			panic(constantStop{op.Position, "shift amount exceeds width"})
+		}
+		if op.Kind == "<<" {
+			v.Lsh(a, uint(b.Uint64()))
+		} else {
+			v.Rsh(a, uint(b.Uint64()))
+		}
+	default:
+		panic("unexpected integer operator")
+	}
+	if !integerFits(v, t) {
+		panic(overflow)
+	}
+	return v
+}

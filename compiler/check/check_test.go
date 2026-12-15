@@ -1,0 +1,234 @@
+package check
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
+)
+
+func parse(t *testing.T, source string) *ast.Program {
+	t.Helper()
+	tokens, diagnostic := lexer.Scan([]byte(source))
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	tree, diagnostic := parser.Parse(tokens)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	return tree
+}
+
+// @ marks the expected diagnostic anchor.
+func marked(t *testing.T, source string) (string, lexer.Position) {
+	t.Helper()
+	before, after, found := strings.Cut(source, "@")
+	if !found || strings.Contains(after, "@") {
+		t.Fatal("expected one anchor marker")
+	}
+	return before + after, lexer.Position{
+		Line: strings.Count(before, "\n") + 1, Column: len(before) - strings.LastIndex(before, "\n"),
+	}
+}
+
+func TestDeclarationDiagnostics(t *testing.T) {
+	tests := []struct {
+		name, code, source, help string
+	}{
+		{"undefined type", "E3001", "fn f() -> @Missing {}\nfn main() {}", ""},
+		{"parameter not in scope in signature", "E3001", "fn f(n: i32, x: [@n]i32) {}\nfn main() {}", ""},
+		{"undefined constant", "E3001", "let x = @missing\nfn main() {}", ""},
+		{"duplicate declaration", "E3002", "let x = 1\nfn @x() {}\nfn main() {}", ""},
+		{"predeclared declaration", "E3002", "let @i32 = 1\nlet x: i32 = 2\nfn main() {}", ""},
+		{"duplicate parameter", "E3002", "fn f(a: i32, @a: i32) {}\nfn main() {}", ""},
+		{"parameter shadows later declaration", "E3002", "fn f(a: i32, @b: i32) {}\nlet b = 0\nfn main() {}", ""},
+		{"duplicate field", "E3002", "struct Box {\n    x: i32\n    @x: Box\n}\nfn main() {}", ""},
+		{"function spelling", "E3003", "fn @updateParticles() {}\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `update_particles`."},
+		{"constant spelling", "E3003", "let @MAX_SIZE = 0\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `max_size`."},
+		{"parameter spelling", "E3003", "fn f(@maxSize: i32) {}\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `max_size`."},
+		{"field spelling", "E3003", "struct Box {\n    @maxSize: i32\n}\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `max_size`."},
+		{"struct spelling", "E3004", "struct @particle_set {\n    x: i32\n}\nfn main() {}", "Type names are PascalCase. Write `ParticleSet`."},
+		{"primitive as value", "E3005", "let x = @i32\nfn main() {}", ""},
+		{"function as type", "E3005", "fn f(x: @main) {}\nfn main() {}", ""},
+		{"missing main", "E3006", "@// comment\nfn helper() {}", ""},
+		{"wrong main signature", "E3006", "fn @main(x: i32) {}", ""},
+		{"wrong main result", "E3006", "fn @main() -> i32 {}", ""},
+		{"wrong main declaration", "E3006", "let @main = 1\nfn main() {}", ""},
+		{"integer literal needs float", "E4001", "let x: f32 = (@-0x10)\nfn main() {}", "Write `-16.0` for a float."},
+		{"mixed literal expression", "E4001", "let x = @1 + 2.0\nfn main() {}", "Write `1.0` for a float."},
+		{"typed partner takes priority", "E4001", "let n: i64 = 0\nlet x: i32 = 1 + (@n)\nfn main() {}", ""},
+		{"comparison types", "E4001", "let x = 1 == @2.0\nfn main() {}", ""},
+		{"inferred array element type", "E4001", "let x = [1, @true]\nfn main() {}", ""},
+		{"array expected primitive", "E4001", "let x: i32 = @[true]\nfn main() {}", ""},
+		{"filled expected primitive", "E4001", "let x: i32 = @filled(0)\nfn main() {}", ""},
+		{"struct field type", "E4001", "struct Box {\n    x: i32\n}\nlet x = Box{x: @true}\nfn main() {}", ""},
+		{"float remainder", "E4002", "let x: bool = 5.0 @% 2.0\nfn main() {}", ""},
+		{"folded unsigned minus", "E4002", "let x: u8 = @- 0\nfn main() {}", ""},
+		{"boolean operand", "E4002", "let x = true @and 1\nfn main() {}", ""},
+		{"integer literal overflow", "E4004", "let x: i8 = -(@128)\nfn main() {}", ""},
+		{"float literal overflow", "E4004", "let x: f32 = @-1.0e39\nfn main() {}", ""},
+		{"conversion arity", "E4007", "let x = @bool()\nfn main() {}", ""},
+		{"builtin arity", "E4007", "let x = @zeroed(1)\nfn main() {}", ""},
+		{"struct literal shape", "E4008", "struct Box {\n    x: i32\n    y: i32\n}\nlet x = @Box{y: 0, x: 1}\nfn main() {}", ""},
+		{"untyped empty array", "E4009", "let x = (@[])\nfn main() {}", ""},
+		{"untyped filled", "E4009", "let x = @filled(1)\nfn main() {}", ""},
+		{"untyped zeroed", "E4009", "let x = @zeroed()\nfn main() {}", ""},
+		{"noninteger length", "E4010", "fn f(x: [(@true)]i8) {}\nfn main() {}", ""},
+		{"negative length", "E4010", "fn f(x: [@-1]i8) {}\nfn main() {}", ""},
+		{"out of range length", "E4010", "fn f(x: [@2147483648]u8) {}\nfn main() {}", ""},
+		{"struct containment", "E4011", "struct @Box {\n    x: [0]Other\n}\nstruct Other {\n    x: Box\n}\nfn main() {}", ""},
+		{"array type size", "E4012", "fn f() -> @[2][8388609]u8 {}\nfn main() {}", ""},
+		{"innermost type size", "E4012", "struct Box {\n    data: [2]@[16777217]u8\n}\nfn main() {}", ""},
+		{"struct padding size", "E4012", "struct @Box {\n    data: [16777209]u8\n    aligned: i64\n}\nfn main() {}", ""},
+		{"inferred array literal size", "E4012", "let a: [8388609]u8 = zeroed()\nlet b = @[copy(a), copy(a)]\nfn main() {}", ""},
+		{"empty struct", "E4013", "struct @Empty {}\nfn main() {}", ""},
+		{"bool conversion", "E4014", "let x = @bool(1)\nfn main() {}", ""},
+		{"same type conversion", "E4014", "let x = @i64(1)\nfn main() {}", ""},
+		{"bad shift amount", "E4015", "let n: i32 = 1\nlet x = 1 @<< n\nfn main() {}", ""},
+		{"length mismatch", "E4018", "let a: [2]i32 = @[true]\nfn main() {}", ""},
+		{"implicit copy", "E6001", "let a: [2]i32 = zeroed()\nlet b = (@a)\nfn main() {}", "Write `copy(x)` to copy it."},
+		{"unnecessary copy", "E6002", "let a = 1\nlet b = @copy((a))\nfn main() {}", ""},
+		{"left stop first", "E7001", "let x = (1 @/ 0) + (2 / 0)\nfn main() {}", ""},
+		{"division stops", "E7001", "let x = 1 @/ 0\nfn main() {}", ""},
+		{"conversion stops", "E7001", "let x = @u8(-1)\nfn main() {}", ""},
+		{"shift stops", "E7001", "let x: u8 = 1 @<< 8\nfn main() {}", ""},
+		{"array length stops", "E7001", "fn f(x: [1 @/ 0]i32) {}\nfn main() {}", ""},
+		{"uninitialized global", "E7002", "let @x\nfn main() {}", ""},
+		{"forbidden call", "E7002", "let x = @missing(unknown)\nfn main() {}", ""},
+		{"field access", "E7002", "let x = (1)@.x\nfn main() {}", ""},
+		{"indexing", "E7002", "let x = (1)@[false]\nfn main() {}", ""},
+		{"copy non-name", "E7002", "let x = copy((@1 / 0))\nfn main() {}", ""},
+		{"cycle", "E7003", "let @b: i32 = a\nlet a: i32 = b\nfn main() {}", ""},
+		{"type and struct cycle", "E7003", "struct Box {\n    data: [n]u8\n}\nlet @n = i32(x)\nlet x: Box = zeroed()\nfn main() {}", ""},
+		{"cycle in skipped arguments", "E7003", "let @a = clock_ns(b)\nlet b = a\nfn main() {}", ""},
+		{"global size limit", "E9001", "let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet @e = 0\nfn main() {}", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			source, at := marked(t, test.source)
+			got := Check(parse(t, source))
+			if got == nil || got.Code != test.code || got.Position != at || got.Help != test.help {
+				t.Errorf("got %#v, want %s at %v with help %q", got, test.code, at, test.help)
+			}
+		})
+	}
+}
+
+func TestIndependentDiagnostics(t *testing.T) {
+	tests := []struct{ source, codes string }{
+		{"let x: u8 = 300 + unknown", "E3001"},
+		{"let x: i32 = missing + true", "E3001"},
+		{"let x: u8 = -(1.0)", "E4001"},
+		{"let x = 1 << 1.0", "E4001"},
+		{"let a: i32 = 3\nlet b: i64 = 4\nlet x = a + b", "E4001"},
+		{"let x: Missing = 300\nlet y: Missing = zeroed()", "E3001 E3001"},
+		{"let x: i32 = [unknown, zeroed(), filled(0)]", "E4001 E3001"},
+		{"let x: i32 = filled(zeroed())", "E4001"},
+		{"let x = f32(1, missing)", "E4007 E3001"},
+		{"let x = bool(missing)", "E3001 E4014"},
+		{"let x = clock_ns(missing).len", "E7002 E7002"},
+		{"let x = missing[other]", "E3001 E3001 E7002"},
+		{"fn f(a: [1 / 0 == 0]i32) {}", "E4010 E7001"},
+		{"fn f(a: [2147483648]u8) {}", "E4010"},
+		{"let n = clock_ns()\nlet values: [n]i32 = [true]", "E7002 E4001"},
+		{"let n = clock_ns()\nlet values: [n]i32 = [1]", "E7002"},
+		{"let n = clock_ns()\nlet values: [n]i32 = filled(true)", "E7002 E4001"},
+		{"let n = clock_ns()\nlet values: [n]i32 = filled(1)", "E7002"},
+		{"let x: [16777217]u8 = [1, 2]", "E4012"},
+		{"let a: [2]i32 = zeroed()\nlet x: [1]i32 = a", "E4001"},
+		{"let a: [2]i32 = zeroed()\nlet x: i32 = [a]", "E4001"},
+		{"let a = f32(1.0)\nlet x = copy(a)", "E6002"},
+		{"let a = missing\nlet x = copy(a)", "E3001"},
+		{"let a = i32(b)\nlet b = a\nlet c = a + true", "E7003"},
+		{"let a: i64 = b / 0\nlet b = a\nlet c = missing + a", "E7003 E3001"},
+		{"let a = missing\nlet b = (1 / 0) + a", "E3001"},
+		{"let a: i64 = missing\nlet b = (1 / 0) + a", "E3001"},
+		{"let a: i64 = 1 / 0\nlet b = a / 0", "E7001"},
+		{"struct Box {\n    n: i64\n    n: Box\n}\nlet b = Box{n: 1}", "E3002"},
+		{"struct Box {\n    n: i64\n    n: Missing\n}\nlet b = Box{n: 1}", "E3002 E3001"},
+		{"let a = 1\nlet a: i64 = 1 / 0\nlet b: [a]i32 = [1]", "E3002 E7001"},
+		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0", "E9001"},
+		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0\nfn f(x: [e]u8) {}", "E7001 E9001"},
+	}
+	for _, test := range tests {
+		t.Run(test.source, func(t *testing.T) {
+			var codes []string
+			checkProgram(parse(t, test.source+"\nfn main() {}"), func(d lexer.Diagnostic) {
+				codes = append(codes, d.Code)
+			})
+			want := strings.Fields(test.codes)
+			slices.Sort(codes)
+			slices.Sort(want)
+			if !slices.Equal(codes, want) {
+				t.Errorf("got %v, want %v", codes, want)
+			}
+		})
+	}
+}
+
+func TestAcceptedDeclarations(t *testing.T) {
+	const source = `let a: [n]u8 = [255, 0, 2]
+let n = 1 + i32(2)
+let b = copy((a))
+let c: [0]Box = filled(Box{len: [], copy: false})
+let edge: i8 = - 128
+let signed: i8 = edge >> 7
+let complement: u64 = ~0
+let decimal: f32 = f32(complement)
+let finite: u8 = u8(-0.5)
+let ok = false and 1 / 0 == 0
+let also_ok = true or 1 / 0 == 0
+let rounded: f32 = 16777216.0 + 1.0
+let same = rounded == 16777216.0
+struct Box {
+    len: [0]i64
+    copy: bool
+}
+fn f(x: [n]i16) -> Box {}
+fn main() {
+    print(undeclared)
+}`
+	if got := Check(parse(t, source)); got != nil {
+		t.Fatal(got.Format("test.chi"))
+	}
+}
+
+func TestConstantValuesAndLayout(t *testing.T) {
+	const source = `struct Layout {
+    first: u8
+    middle: [0]i64
+    last: i64
+}
+let bytes: Layout = zeroed()
+let count = -7 / 2
+let rem = -7 % 2
+let shift = -7 >> 1
+let bits: u8 = ~0
+let rounded: f32 = 16777216.0 + 1.0
+let equal = rounded == 16777216.0
+let nan = 0.0 / 0.0
+let unordered = nan != nan
+fn main() {}`
+	c := checkProgram(parse(t, source), func(d lexer.Diagnostic) {
+		t.Fatal(d.Format("test.chi"))
+	})
+	ints := map[string]int64{"count": -3, "rem": -1, "shift": -4, "bits": 255}
+	for name, want := range ints {
+		if got := c.globalValue(c.names[name].(*ast.Binding)); got == nil || got.integer.Int64() != want {
+			t.Errorf("%s: got %v, want %d", name, got, want)
+		}
+	}
+	for _, name := range []string{"equal", "unordered"} {
+		if got := c.globalValue(c.names[name].(*ast.Binding)); got == nil || !got.boolean {
+			t.Errorf("%s: got %v, want true", name, got)
+		}
+	}
+	layout := c.records[c.names["Layout"].(*ast.Struct)]
+	if c.layout(layout) != 16 || layout.align != 8 {
+		t.Errorf("layout is %d bytes, alignment %d", layout.size, layout.align)
+	}
+}

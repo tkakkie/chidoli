@@ -1,0 +1,340 @@
+// Package check checks declarations of a parsed chidoli program.
+package check
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+const maxTypeSize = 16 << 20
+const maxGlobalSize = 64 << 20
+
+type valueType struct {
+	bits               int
+	unsigned, floating bool
+	elem               *valueType
+	length             int64 // -1 means unknown
+	record             *ast.Struct
+	size, align        int64 // size 0 means unknown
+	layoutStarted      bool
+	copyKind           int // 0 unchecked, 1 ordinary, 2 explicit-copy
+}
+
+func (t *valueType) integer() bool { return t != nil && t.bits != 0 && !t.floating }
+func (t *valueType) numeric() bool { return t != nil && t.bits != 0 }
+
+var unknown = &valueType{}
+var primitives = func() map[string]*valueType {
+	types := map[string]*valueType{"bool": {size: 1, align: 1}}
+	for _, name := range strings.Fields("i8 i16 i32 i64 u8 u16 u32 u64 f32 f64") {
+		bits, _ := strconv.Atoi(name[1:])
+		size := int64(bits / 8)
+		types[name] = &valueType{bits: bits, floating: name[0] == 'f', unsigned: name[0] == 'u', size: size, align: size}
+	}
+	return types
+}()
+
+var builtins = regexp.MustCompile(`^(print|assert|select|copy|zeroed|filled|clock_ns|wrapping_(add|sub|mul|neg|shl))$`)
+var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+var pascal = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
+var wordBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+var acronymBoundary = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
+
+type global struct {
+	typing, typed, cyclic, overBudget, invalid bool
+	initializer                                expression
+	typ                                        *valueType
+	evaluating, evaluated                      bool
+	value                                      *value
+}
+
+type checker struct {
+	names         map[string]ast.Decl
+	records       map[*ast.Struct]*valueType
+	fields        map[*ast.Struct][]*ast.Member
+	types         map[ast.Type]*valueType
+	literals      map[ast.Expr]lexer.Kind
+	globals       map[*ast.Binding]*global
+	recursive     map[*ast.Struct]bool
+	enforceBudget bool
+	report        func(lexer.Diagnostic)
+}
+
+// Check returns one phase 4 diagnostic, or nil. It does not visit function bodies.
+func Check(program *ast.Program) (first *lexer.Diagnostic) {
+	checkProgram(program, func(d lexer.Diagnostic) {
+		if first == nil {
+			first = &d
+		}
+	})
+	return first
+}
+
+func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker {
+	c := &checker{
+		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*valueType),
+		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*valueType),
+		literals: make(map[ast.Expr]lexer.Kind), globals: make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
+		report: report,
+	}
+	c.declare(program)
+	c.cycles(program.Decls)
+	var total int64
+	overBudget := false
+	for _, decl := range program.Decls {
+		switch d := decl.(type) {
+		case *ast.Struct:
+			c.layout(c.records[d])
+		case *ast.Binding:
+			g := c.typeGlobal(d)
+			total += c.layout(g.typ)
+			if !overBudget && total > maxGlobalSize {
+				c.error(d.Name.Position, "E9001", "global constants exceed 64 MiB", "")
+				overBudget = true
+			}
+			g.overBudget = overBudget
+		case *ast.Function:
+			for _, param := range d.Params {
+				c.resolve(param.Type)
+			}
+			c.resolve(d.Result)
+		default:
+			panic("unexpected declaration")
+		}
+	}
+	// Array lengths have already pulled in all values needed for sizing.
+	c.enforceBudget = true
+	for _, decl := range program.Decls {
+		if d, ok := decl.(*ast.Binding); ok {
+			c.globalValue(d)
+		}
+	}
+	return c
+}
+
+func (c *checker) error(at lexer.Position, code, message, help string) {
+	c.report(lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
+}
+
+func (c *checker) naming(name lexer.Token, structure bool) bool {
+	code, message, help := "E3003", "invalid snake_case name", "Names of functions, variables and fields are snake_case."
+	if structure {
+		if pascal.MatchString(name.Text) {
+			return true
+		}
+		code, message, help = "E3004", "invalid PascalCase name", "Type names are PascalCase."
+	} else if snake.MatchString(name.Text) {
+		return true
+	}
+	words := strings.FieldsFunc(wordBoundary.ReplaceAllString(acronymBoundary.ReplaceAllString(name.Text, "${1}_${2}"), "${1}_${2}"), func(r rune) bool { return r == '_' })
+	if structure {
+		for i, word := range words {
+			words[i] = strings.ToUpper(word[:1]) + strings.ToLower(word[1:])
+		}
+	}
+	suggestion := strings.Join(words, "")
+	if !structure {
+		suggestion = strings.ToLower(strings.Join(words, "_"))
+	}
+	c.error(name.Position, code, message, fmt.Sprintf("%s Write `%s`.", help, suggestion))
+	return false
+}
+
+func predeclared(name string) bool { return primitives[name] != nil || builtins.MatchString(name) }
+
+func (c *checker) declare(program *ast.Program) {
+	hasMain, wrongMain := false, false
+	for _, decl := range program.Decls {
+		var name lexer.Token
+		var mainSignature bool
+		switch d := decl.(type) {
+		case *ast.Struct:
+			name = d.Name
+			c.records[d] = &valueType{record: d}
+		case *ast.Binding:
+			name = d.Name
+			c.globals[d] = &global{}
+		case *ast.Function:
+			name = d.Name
+			mainSignature = len(d.Params) == 0 && d.Result == nil
+		default:
+			panic("unexpected declaration")
+		}
+		if name.Text == "main" {
+			if mainSignature {
+				hasMain = true
+			} else if !wrongMain {
+				c.error(name.Position, "E3006", "main must be declared as fn main()", "")
+				wrongMain = true
+			}
+		}
+		if predeclared(name.Text) || c.names[name.Text] != nil {
+			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
+		} else {
+			c.names[name.Text] = decl
+		}
+		_, structure := decl.(*ast.Struct)
+		valid := c.naming(name, structure)
+		if d, ok := decl.(*ast.Binding); ok {
+			c.globals[d].invalid = !valid || name.Text == "main"
+		}
+	}
+	if !hasMain && !wrongMain {
+		c.error(lexer.Position{Line: 1, Column: 1}, "E3006", "missing fn main()", "")
+	}
+	for _, decl := range program.Decls {
+		switch d := decl.(type) {
+		case *ast.Function:
+			c.members(d.Params, nil)
+		case *ast.Struct:
+			c.members(d.Fields, d)
+			if len(d.Fields) == 0 {
+				c.error(d.Name.Position, "E4013", "struct has no fields", "")
+			}
+		case *ast.Binding:
+		default:
+			panic("unexpected declaration")
+		}
+	}
+}
+
+func (c *checker) members(members []ast.Member, record *ast.Struct) {
+	seen := make(map[string]bool)
+	for i := range members {
+		m := &members[i]
+		name := m.Name.Text
+		if seen[name] || record == nil && (c.names[name] != nil || predeclared(name)) {
+			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
+		} else if record != nil {
+			c.fields[record] = append(c.fields[record], m)
+		}
+		seen[name] = true
+		c.naming(m.Name, false)
+	}
+}
+
+func (c *checker) typeGlobal(d *ast.Binding) *global {
+	g := c.globals[d]
+	if g.typed || g.typing {
+		return g
+	}
+	g.typing = true
+	g.typ = c.resolve(d.Type)
+	if d.Value == nil {
+		c.error(d.Name.Position, "E7002", "global constant needs an initializer", "")
+	} else {
+		g.initializer = c.useValue(d.Value, g.typ)
+		if d.Type == nil {
+			g.typ = g.initializer.typ
+		}
+	}
+	g.typing, g.typed = false, true
+	return g
+}
+
+func (c *checker) resolve(node ast.Type) *valueType {
+	if node == nil {
+		return nil
+	}
+	if t := c.types[node]; t != nil {
+		return t
+	}
+	c.types[node] = unknown // A length may refer back to this declaration.
+	t := unknown
+	switch n := node.(type) {
+	case *ast.NamedType:
+		if primitive := primitives[n.Name.Text]; primitive != nil {
+			t = primitive
+		} else if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+			t = c.records[record]
+		} else {
+			c.wrongName(n.Name)
+		}
+	case *ast.ArrayType:
+		elem := c.resolve(n.Elem)
+		length := int64(-1)
+		e := c.expr(n.Length, nil)
+		if !e.bad && e.typ != unknown && !e.typ.integer() {
+			c.error(anchor(n.Length), "E4010", "array length must be an integer", "")
+		}
+		if v := c.evaluate(e); v != nil && e.typ.integer() {
+			if v.integer.Sign() < 0 || v.integer.BitLen() > 31 {
+				c.error(anchor(n.Length), "E4010", "array length is out of range", "")
+			} else {
+				length = v.integer.Int64()
+			}
+		}
+		t = c.array(node.Position(), length, elem)
+	default:
+		panic("unexpected type syntax")
+	}
+	c.types[node] = t
+	return t
+}
+
+func (c *checker) wrongName(name lexer.Token) {
+	if predeclared(name.Text) || c.names[name.Text] != nil {
+		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Text, "")
+	} else {
+		c.error(name.Position, "E3001", "undefined name "+name.Text, "")
+	}
+}
+
+func (c *checker) array(at lexer.Position, length int64, elem *valueType) *valueType {
+	t := &valueType{elem: elem, length: length}
+	if size := c.layout(elem); length >= 0 && size != 0 {
+		if length > maxTypeSize/size {
+			c.error(at, "E4012", "type exceeds 16 MiB", "")
+			t.length = -1
+		} else if length == 0 {
+			t.size, t.align = 1, 1
+		} else {
+			t.size, t.align = length*size, elem.align
+		}
+	}
+	return t
+}
+
+func (c *checker) layout(t *valueType) int64 {
+	if t == nil {
+		return 0
+	}
+	record := t.record
+	if record == nil || t.layoutStarted {
+		return t.size
+	}
+	t.layoutStarted = true
+	size, align := int64(0), int64(1)
+	valid := !c.recursive[record] && len(c.fields[record]) != 0
+	for _, field := range c.fields[record] {
+		ft := c.resolve(field.Type)
+		if c.layout(ft) == 0 {
+			valid = false
+			continue
+		}
+		if size <= maxTypeSize {
+			size = roundUp(size, ft.align) + ft.size
+		}
+		align = max(align, ft.align)
+	}
+	if valid {
+		size = roundUp(size, align)
+		if size > maxTypeSize {
+			c.error(record.Name.Position, "E4012", "type exceeds 16 MiB", "")
+		} else {
+			t.size, t.align = size, align
+		}
+	}
+	// Duplicate fields are still checked, but cannot affect layout.
+	for i := range record.Fields {
+		c.resolve(record.Fields[i].Type)
+	}
+	return t.size
+}
+
+func roundUp(size, align int64) int64 { return (size + align - 1) &^ (align - 1) }
