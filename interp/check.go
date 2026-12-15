@@ -1,0 +1,641 @@
+package interp
+
+import "fmt"
+
+type CheckedProgram struct {
+	Program    *Program
+	Main       *FnDecl
+	GlobalVals []Value
+}
+
+type localVar struct {
+	slot int
+	typ  *Type
+}
+
+type checker struct {
+	prog       *Program
+	structs    map[string]*StructDecl
+	funcs      map[string]*FnDecl
+	globals    map[string]*LetDecl
+	globalVals []Value
+	globalDone []bool
+
+	curFn  *FnDecl
+	scopes []map[string]localVar
+}
+
+func Check(prog *Program) (cp *CheckedProgram, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if ie, ok := r.(interpErr); ok {
+				err = ie.err
+				return
+			}
+			panic(r)
+		}
+	}()
+	c := &checker{
+		prog:       prog,
+		structs:    make(map[string]*StructDecl, len(prog.Structs)),
+		funcs:      make(map[string]*FnDecl, len(prog.Funcs)),
+		globals:    make(map[string]*LetDecl, len(prog.Globals)),
+		globalVals: make([]Value, len(prog.Globals)),
+		globalDone: make([]bool, len(prog.Globals)),
+	}
+	for _, s := range prog.Structs {
+		c.structs[s.Name] = s
+	}
+	for _, f := range prog.Funcs {
+		c.funcs[f.Name] = f
+	}
+	for i, g := range prog.Globals {
+		g.Slot, g.IsGlobal = i, true
+		c.globals[g.Name] = g
+	}
+	for _, s := range prog.Structs {
+		c.resolveStruct(s)
+	}
+	for _, g := range prog.Globals {
+		c.resolveGlobal(g)
+	}
+	for _, f := range prog.Funcs {
+		f.ParamTypes = make([]*Type, len(f.Params))
+		for i, p := range f.Params {
+			f.ParamTypes[i] = c.resolveType(p.Type)
+		}
+		if f.RetType != nil {
+			f.ReturnType = c.resolveType(f.RetType)
+		}
+	}
+	for _, f := range prog.Funcs {
+		c.checkFunc(f)
+		f.FrameCost = computeFrameCost(f)
+	}
+	mainFn := c.funcs["main"]
+	if mainFn == nil {
+		failf("missing main function")
+	}
+	return &CheckedProgram{Program: prog, Main: mainFn, GlobalVals: c.globalVals}, nil
+}
+
+func (c *checker) resolveStruct(sd *StructDecl) *Type {
+	if sd.Resolved != nil {
+		return sd.Resolved
+	}
+	fields := make([]StructField, len(sd.Fields))
+	for i, fd := range sd.Fields {
+		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
+	}
+	sd.Resolved = ComputeStructLayout(sd.Name, fields)
+	return sd.Resolved
+}
+
+func (c *checker) resolveType(te TypeExpr) *Type {
+	switch t := te.(type) {
+	case *NamedTypeExpr:
+		if pt := PrimitiveType(t.Name); pt != nil {
+			return pt
+		}
+		if sd, ok := c.structs[t.Name]; ok {
+			return c.resolveStruct(sd)
+		}
+		failf("unknown type %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
+		return nil
+	case *ArrayTypeExpr:
+		savedFn, savedScopes := c.curFn, c.scopes
+		c.curFn, c.scopes = nil, nil
+		c.checkExpr(t.Len, nil)
+		c.curFn, c.scopes = savedFn, savedScopes
+		v, stop := c.evalConst(t.Len)
+		if stop != nil {
+			failf("const eval stop: %s", stop.Msg)
+		}
+		return NewArrayType(c.resolveType(t.Elem), int64(v.u))
+	default:
+		panic(fmt.Sprintf("unexpected TypeExpr: %T", te))
+	}
+}
+
+func (c *checker) resolveGlobal(gl *LetDecl) *Type {
+	if c.globalDone[gl.Slot] {
+		return gl.ResolvedType
+	}
+	var expected *Type
+	if gl.Type != nil {
+		expected = c.resolveType(gl.Type)
+	}
+	savedFn, savedScopes := c.curFn, c.scopes
+	c.curFn, c.scopes = nil, nil
+	initTyp := c.checkExpr(gl.Init, expected)
+	c.curFn, c.scopes = savedFn, savedScopes
+	if expected != nil {
+		gl.ResolvedType = expected
+	} else {
+		gl.ResolvedType = initTyp
+	}
+	v, stop := c.evalConst(gl.Init)
+	if stop != nil {
+		failf("const eval stop for %s: %s", gl.Name, stop.Msg)
+	}
+	c.globalVals[gl.Slot] = v
+	c.globalDone[gl.Slot] = true
+	return gl.ResolvedType
+}
+
+func (c *checker) evalConst(e Expr) (Value, *StopError) {
+	return evalConstExpr(e, c.globalVals)
+}
+
+func (c *checker) pushScope() { c.scopes = append(c.scopes, make(map[string]localVar)) }
+func (c *checker) popScope()  { c.scopes = c.scopes[:len(c.scopes)-1] }
+
+func (c *checker) addLocal(name string, typ *Type) int {
+	slot := c.curFn.NumSlots
+	c.curFn.NumSlots++
+	c.scopes[len(c.scopes)-1][name] = localVar{slot: slot, typ: typ}
+	return slot
+}
+
+func (c *checker) lookupLocal(name string) (localVar, bool) {
+	for i := len(c.scopes) - 1; i >= 0; i-- {
+		if lv, ok := c.scopes[i][name]; ok {
+			return lv, true
+		}
+	}
+	return localVar{}, false
+}
+
+func (c *checker) checkFunc(fn *FnDecl) {
+	c.curFn, c.scopes = fn, nil
+	c.pushScope()
+	for i, p := range fn.Params {
+		c.addLocal(p.Name, fn.ParamTypes[i])
+	}
+	c.checkBlock(fn.Body)
+	c.popScope()
+	c.curFn = nil
+}
+
+func (c *checker) checkBlock(b *Block) {
+	c.pushScope()
+	for _, st := range b.Stmts {
+		c.checkStmt(st)
+	}
+	c.popScope()
+}
+
+func (c *checker) checkStmt(st Stmt) {
+	switch s := st.(type) {
+	case *Block:
+		c.checkBlock(s)
+	case *LetDecl:
+		var expected, typ *Type
+		if s.Type != nil {
+			expected = c.resolveType(s.Type)
+		}
+		if s.Init != nil {
+			typ = c.checkExpr(s.Init, expected)
+		}
+		if expected != nil {
+			typ = expected
+		}
+		s.ResolvedType = typ
+		s.Slot = c.addLocal(s.Name, typ)
+	case *AssignStmt:
+		tTyp := c.checkExpr(s.Target, nil)
+		if s.Op == TokShlEq || s.Op == TokShrEq {
+			c.checkDefaultExpected(s.Value, TypeU32)
+		} else {
+			c.checkExpr(s.Value, tTyp)
+		}
+	case *CallStmt:
+		c.checkCall(s.Call, nil)
+	case *IfStmt:
+		c.checkDefaultExpected(s.Cond, TypeBool)
+		c.checkBlock(s.Then)
+		if s.Else != nil {
+			c.checkStmt(s.Else)
+		}
+	case *ForRangeStmt:
+		s.IterType = c.checkPair(s.Start, s.End, nil)
+		c.pushScope()
+		s.Slot = c.addLocal(s.VarName, s.IterType)
+		c.checkBlock(s.Body)
+		c.popScope()
+	case *ForCondStmt:
+		if s.Cond != nil {
+			c.checkDefaultExpected(s.Cond, TypeBool)
+		}
+		c.checkBlock(s.Body)
+	case *BreakStmt, *ContinueStmt:
+	case *ReturnStmt:
+		if s.Value != nil {
+			c.checkExpr(s.Value, c.curFn.ReturnType)
+		}
+	default:
+		panic(fmt.Sprintf("unexpected Stmt: %T", st))
+	}
+}
+
+func isLiteralExpr(e Expr) bool {
+	switch x := e.(type) {
+	case *IntLitExpr, *FloatLitExpr:
+		return true
+	case *ParenExpr:
+		return isLiteralExpr(x.Inner)
+	case *UnaryExpr:
+		return (x.Op == TokMinus || x.Op == TokTilde) && isLiteralExpr(x.Operand)
+	case *BinaryExpr:
+		switch x.Op {
+		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+			return isLiteralExpr(x.Left) && isLiteralExpr(x.Right)
+		default:
+			return false
+		}
+	case *BoolLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
+}
+
+func hasFloatLit(e Expr) bool {
+	switch x := e.(type) {
+	case *FloatLitExpr:
+		return true
+	case *IntLitExpr:
+		return false
+	case *ParenExpr:
+		return hasFloatLit(x.Inner)
+	case *UnaryExpr:
+		return hasFloatLit(x.Operand)
+	case *BinaryExpr:
+		return hasFloatLit(x.Left) || hasFloatLit(x.Right)
+	default:
+		panic(fmt.Sprintf("unexpected Expr in hasFloatLit: %T", e))
+	}
+}
+
+func assignLiteralType(e Expr, typ *Type) {
+	switch x := e.(type) {
+	case *IntLitExpr:
+		x.Typ = typ
+	case *FloatLitExpr:
+		x.Typ = typ
+	case *ParenExpr:
+		x.Typ = typ
+		assignLiteralType(x.Inner, typ)
+	case *UnaryExpr:
+		x.Typ = typ
+		assignLiteralType(x.Operand, typ)
+	case *BinaryExpr:
+		x.Typ = typ
+		assignLiteralType(x.Left, typ)
+		assignLiteralType(x.Right, typ)
+	default:
+		panic(fmt.Sprintf("unexpected Expr in assignLiteralType: %T", e))
+	}
+}
+
+func isDefaultExpectedTarget(e Expr) bool {
+	for {
+		if p, ok := e.(*ParenExpr); ok {
+			e = p.Inner
+			continue
+		}
+		break
+	}
+	if isLiteralExpr(e) {
+		return true
+	}
+	if call, ok := e.(*CallExpr); ok && (call.Name == "zeroed" || call.Name == "filled") {
+		return true
+	}
+	if arr, ok := e.(*ArrayLitExpr); ok && len(arr.Elems) == 0 {
+		return true
+	}
+	return false
+}
+
+func (c *checker) checkDefaultExpected(e Expr, def *Type) *Type {
+	if isDefaultExpectedTarget(e) {
+		return c.checkExpr(e, def)
+	}
+	return c.checkExpr(e, nil)
+}
+
+func (c *checker) checkPair(left, right Expr, expected *Type) *Type {
+	lLit, rLit := isLiteralExpr(left), isLiteralExpr(right)
+	if !lLit && rLit {
+		lt := c.checkExpr(left, expected)
+		c.checkExpr(right, lt)
+		return lt
+	}
+	if lLit && !rLit {
+		rt := c.checkExpr(right, expected)
+		c.checkExpr(left, rt)
+		return rt
+	}
+	lt := c.checkExpr(left, expected)
+	c.checkExpr(right, expected)
+	return lt
+}
+
+func (c *checker) checkExpr(e Expr, expected *Type) *Type {
+	if isLiteralExpr(e) {
+		var typ *Type
+		if expected != nil && expected.IsNumeric() {
+			typ = expected
+		} else if hasFloatLit(e) {
+			typ = TypeF64
+		} else {
+			typ = TypeI64
+		}
+		assignLiteralType(e, typ)
+		return typ
+	}
+
+	switch x := e.(type) {
+	case *BoolLitExpr:
+		x.Typ = TypeBool
+		return TypeBool
+	case *IdentExpr:
+		if lv, ok := c.lookupLocal(x.Name); ok {
+			x.Slot, x.IsGlobal, x.Typ = lv.slot, false, lv.typ
+			return lv.typ
+		}
+		if gl, ok := c.globals[x.Name]; ok {
+			t := c.resolveGlobal(gl)
+			x.Slot, x.IsGlobal, x.Typ = gl.Slot, true, t
+			return t
+		}
+		failf("undefined identifier %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+		return nil
+	case *ParenExpr:
+		x.Typ = c.checkExpr(x.Inner, expected)
+		return x.Typ
+	case *UnaryExpr:
+		switch x.Op {
+		case TokNot:
+			c.checkDefaultExpected(x.Operand, TypeBool)
+			x.Typ = TypeBool
+			return TypeBool
+		case TokMinus, TokTilde:
+			x.Typ = c.checkExpr(x.Operand, expected)
+			return x.Typ
+		default:
+			panic(fmt.Sprintf("unexpected unary op: %d", x.Op))
+		}
+	case *BinaryExpr:
+		switch x.Op {
+		case TokAnd, TokOr:
+			c.checkDefaultExpected(x.Left, TypeBool)
+			c.checkDefaultExpected(x.Right, TypeBool)
+			x.Typ = TypeBool
+			return TypeBool
+		case TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq:
+			c.checkPair(x.Left, x.Right, nil)
+			x.Typ = TypeBool
+			return TypeBool
+		case TokShl, TokShr:
+			x.Typ = c.checkExpr(x.Left, expected)
+			c.checkDefaultExpected(x.Right, TypeU32)
+			return x.Typ
+		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+			x.Typ = c.checkPair(x.Left, x.Right, expected)
+			return x.Typ
+		default:
+			panic(fmt.Sprintf("unexpected binary op: %d", x.Op))
+		}
+	case *FieldExpr:
+		bt := c.checkExpr(x.Base, nil)
+		if bt.Kind == TyArray && x.Field == "len" {
+			x.IsLen, x.Typ = true, TypeI64
+			return TypeI64
+		}
+		idx := bt.FieldIndex(x.Field)
+		if idx < 0 {
+			failf("unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+		}
+		x.FieldIdx, x.Typ = idx, bt.Fields[idx].Type
+		return x.Typ
+	case *IndexExpr:
+		bt := c.checkExpr(x.Base, nil)
+		c.checkDefaultExpected(x.Index, TypeI64)
+		x.Typ = bt.Elem
+		return x.Typ
+	case *CallExpr:
+		return c.checkCall(x, expected)
+	case *StructLitExpr:
+		sd, ok := c.structs[x.Name]
+		if !ok {
+			failf("unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+		}
+		st := c.resolveStruct(sd)
+		for i := range x.Fields {
+			c.checkExpr(x.Fields[i].Value, st.Fields[i].Type)
+		}
+		x.Typ = st
+		return st
+	case *ArrayLitExpr:
+		if expected != nil && expected.Kind == TyArray {
+			for _, el := range x.Elems {
+				c.checkExpr(el, expected.Elem)
+			}
+			x.Typ = expected
+			return expected
+		}
+		elemTyp := c.checkExpr(x.Elems[0], nil)
+		for _, el := range x.Elems[1:] {
+			c.checkExpr(el, elemTyp)
+		}
+		x.Typ = NewArrayType(elemTyp, int64(len(x.Elems)))
+		return x.Typ
+	default:
+		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
+}
+
+func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
+	if pt := PrimitiveType(call.Name); pt != nil {
+		call.Kind, call.ConvType, call.Typ = CallConv, pt, pt
+		c.checkExpr(call.Args[0], nil)
+		return pt
+	}
+	switch call.Name {
+	case "print":
+		call.Kind = CallPrint
+		c.checkExpr(call.Args[0], nil)
+		return nil
+	case "assert":
+		call.Kind = CallAssert
+		c.checkExpr(call.Args[0], TypeBool)
+		return nil
+	case "select":
+		call.Kind = CallSelect
+		c.checkExpr(call.Args[0], TypeBool)
+		call.Typ = c.checkPair(call.Args[1], call.Args[2], expected)
+		return call.Typ
+	case "copy":
+		call.Kind = CallCopy
+		call.Typ = c.checkExpr(call.Args[0], nil)
+		return call.Typ
+	case "zeroed":
+		call.Kind, call.Typ = CallZeroed, expected
+		return expected
+	case "filled":
+		call.Kind, call.Typ = CallFilled, expected
+		c.checkExpr(call.Args[0], expected.Elem)
+		return expected
+	case "clock_ns":
+		call.Kind, call.Typ = CallClockNs, TypeI64
+		return TypeI64
+	case "wrapping_add", "wrapping_sub", "wrapping_mul":
+		switch call.Name {
+		case "wrapping_add":
+			call.Kind = CallWrappingAdd
+		case "wrapping_sub":
+			call.Kind = CallWrappingSub
+		case "wrapping_mul":
+			call.Kind = CallWrappingMul
+		}
+		call.Typ = c.checkPair(call.Args[0], call.Args[1], expected)
+		return call.Typ
+	case "wrapping_neg":
+		call.Kind = CallWrappingNeg
+		call.Typ = c.checkExpr(call.Args[0], expected)
+		return call.Typ
+	case "wrapping_shl":
+		call.Kind = CallWrappingShl
+		call.Typ = c.checkExpr(call.Args[0], expected)
+		c.checkDefaultExpected(call.Args[1], TypeU32)
+		return call.Typ
+	}
+	fn, ok := c.funcs[call.Name]
+	if !ok {
+		failf("undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+	}
+	call.Kind, call.Fn, call.Typ = CallUser, fn, fn.ReturnType
+	for i, arg := range call.Args {
+		c.checkExpr(arg, fn.ParamTypes[i])
+	}
+	return fn.ReturnType
+}
+
+func isPlace(e Expr) bool {
+	switch x := e.(type) {
+	case *IdentExpr:
+		return true
+	case *ParenExpr:
+		return isPlace(x.Inner)
+	case *FieldExpr:
+		return !x.IsLen && isPlace(x.Base)
+	case *IndexExpr:
+		return isPlace(x.Base)
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
+}
+
+// computeFrameCost computes cost(f) per section 11.3.
+func computeFrameCost(fn *FnDecl) int64 {
+	var cost int64 = 256
+	for _, pt := range fn.ParamTypes {
+		cost += pt.Size
+	}
+	if fn.ReturnType != nil {
+		cost += fn.ReturnType.Size
+	}
+	return cost + stmtCost(fn.Body)
+}
+
+func stmtCost(st Stmt) int64 {
+	switch s := st.(type) {
+	case *Block:
+		var cost int64
+		for _, sub := range s.Stmts {
+			cost += stmtCost(sub)
+		}
+		return cost
+	case *LetDecl:
+		cost := s.ResolvedType.Size
+		if s.Init != nil {
+			cost += exprCost(s.Init, false)
+		}
+		return cost
+	case *AssignStmt:
+		return exprCost(s.Target, true) + exprCost(s.Value, false)
+	case *CallStmt:
+		return exprCost(s.Call, false)
+	case *IfStmt:
+		cost := exprCost(s.Cond, false) + stmtCost(s.Then)
+		if s.Else != nil {
+			cost += stmtCost(s.Else)
+		}
+		return cost
+	case *ForRangeStmt:
+		return s.IterType.Size + exprCost(s.Start, false) + exprCost(s.End, false) + stmtCost(s.Body)
+	case *ForCondStmt:
+		var cost int64
+		if s.Cond != nil {
+			cost += exprCost(s.Cond, false)
+		}
+		return cost + stmtCost(s.Body)
+	case *BreakStmt, *ContinueStmt:
+		return 0
+	case *ReturnStmt:
+		if s.Value != nil {
+			return exprCost(s.Value, false)
+		}
+		return 0
+	default:
+		panic(fmt.Sprintf("unexpected Stmt: %T", st))
+	}
+}
+
+func exprCost(e Expr, excluded bool) int64 {
+	var self int64
+	if !excluded && e.GetType() != nil {
+		self = e.GetType().Size
+	}
+	switch x := e.(type) {
+	case *ParenExpr:
+		return exprCost(x.Inner, excluded)
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *IdentExpr:
+		return self
+	case *UnaryExpr:
+		return self + exprCost(x.Operand, false)
+	case *BinaryExpr:
+		return self + exprCost(x.Left, false) + exprCost(x.Right, false)
+	case *FieldExpr:
+		return self + exprCost(x.Base, isPlace(x.Base))
+	case *IndexExpr:
+		return self + exprCost(x.Base, isPlace(x.Base)) + exprCost(x.Index, false)
+	case *CallExpr:
+		if x.Kind == CallCopy {
+			return self + exprCost(x.Args[0], true)
+		}
+		cost := self
+		for _, arg := range x.Args {
+			cost += exprCost(arg, false)
+		}
+		return cost
+	case *StructLitExpr:
+		cost := self
+		for _, f := range x.Fields {
+			cost += exprCost(f.Value, false)
+		}
+		return cost
+	case *ArrayLitExpr:
+		cost := self
+		for _, el := range x.Elems {
+			cost += exprCost(el, false)
+		}
+		return cost
+	default:
+		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
+}

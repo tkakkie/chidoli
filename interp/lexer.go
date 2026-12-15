@@ -1,0 +1,271 @@
+package interp
+
+import "fmt"
+
+type Pos struct {
+	Line int
+	Col  int
+}
+
+type TokenKind int
+
+const (
+	TokEOF TokenKind = iota
+	TokNL
+	TokIdent
+	TokInt
+	TokFloat
+
+	// Keywords (2.4)
+	TokFn
+	TokStruct
+	TokLet
+	TokVar
+	TokIf
+	TokElse
+	TokFor
+	TokIn
+	TokBreak
+	TokContinue
+	TokReturn
+	TokAnd
+	TokOr
+	TokNot
+	TokTrue
+	TokFalse
+
+	// Operators and punctuation (2.9)
+	TokPlus
+	TokMinus
+	TokStar
+	TokSlash
+	TokPercent
+	TokAmp
+	TokPipe
+	TokCaret
+	TokTilde
+	TokShl
+	TokShr
+
+	TokEqEq
+	TokNotEq
+	TokLt
+	TokLtEq
+	TokGt
+	TokGtEq
+
+	TokEq
+	TokPlusEq
+	TokMinusEq
+	TokStarEq
+	TokSlashEq
+	TokPercentEq
+	TokAmpEq
+	TokPipeEq
+	TokCaretEq
+	TokShlEq
+	TokShrEq
+
+	TokLParen
+	TokRParen
+	TokLBracket
+	TokRBracket
+	TokLBrace
+	TokRBrace
+	TokComma
+	TokColon
+	TokDot
+	TokDotDot
+	TokArrow
+)
+
+type Token struct {
+	Kind TokenKind
+	Text string
+	Pos  Pos
+}
+
+var keywords = map[string]TokenKind{
+	"fn": TokFn, "struct": TokStruct, "let": TokLet, "var": TokVar,
+	"if": TokIf, "else": TokElse, "for": TokFor, "in": TokIn,
+	"break": TokBreak, "continue": TokContinue, "return": TokReturn,
+	"and": TokAnd, "or": TokOr, "not": TokNot, "true": TokTrue, "false": TokFalse,
+}
+
+var twoCharOps = map[string]TokenKind{
+	"<<": TokShl, ">>": TokShr, "==": TokEqEq, "!=": TokNotEq,
+	"<=": TokLtEq, ">=": TokGtEq, "+=": TokPlusEq, "-=": TokMinusEq,
+	"*=": TokStarEq, "/=": TokSlashEq, "%=": TokPercentEq, "&=": TokAmpEq,
+	"|=": TokPipeEq, "^=": TokCaretEq, "..": TokDotDot, "->": TokArrow,
+}
+
+var oneCharOps = map[byte]TokenKind{
+	'+': TokPlus, '-': TokMinus, '*': TokStar, '/': TokSlash, '%': TokPercent,
+	'&': TokAmp, '|': TokPipe, '^': TokCaret, '~': TokTilde, '<': TokLt,
+	'>': TokGt, '=': TokEq, '(': TokLParen, ')': TokRParen, '[': TokLBracket,
+	']': TokRBracket, '{': TokLBrace, '}': TokRBrace, ',': TokComma,
+	':': TokColon, '.': TokDot,
+}
+
+func insertsNL(k TokenKind) bool {
+	switch k {
+	case TokIdent, TokInt, TokFloat, TokTrue, TokFalse,
+		TokBreak, TokContinue, TokReturn,
+		TokRParen, TokRBracket, TokRBrace:
+		return true
+	case TokEOF, TokNL,
+		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokAnd, TokOr, TokNot,
+		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
+		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
+		TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq, TokAmpEq, TokPipeEq, TokCaretEq, TokShlEq, TokShrEq,
+		TokLParen, TokLBracket, TokLBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected token kind: %d", k))
+	}
+}
+
+func Lex(src []byte) ([]Token, error) {
+	var tokens []Token
+	n, i, line, col := len(src), 0, 1, 1
+	lastKind := TokEOF
+
+	emit := func(k TokenKind, text string, pos Pos) {
+		tokens = append(tokens, Token{Kind: k, Text: text, Pos: pos})
+		lastKind = k
+	}
+
+	for i < n {
+		c := src[i]
+		if c == ' ' || c == '\t' {
+			i++
+			col++
+			continue
+		}
+		if c == '\n' || (c == '\r' && i+1 < n && src[i+1] == '\n') {
+			if insertsNL(lastKind) {
+				emit(TokNL, "\n", Pos{Line: line, Col: col})
+			}
+			if c == '\r' {
+				i += 2
+			} else {
+				i++
+			}
+			line++
+			col = 1
+			continue
+		}
+		if c == '/' && i+1 < n && src[i+1] == '/' {
+			for i < n && src[i] != '\n' && !(src[i] == '\r' && i+1 < n && src[i+1] == '\n') {
+				i++
+				col++
+			}
+			continue
+		}
+
+		pos := Pos{Line: line, Col: col}
+
+		if isAlpha(c) {
+			start := i
+			for i < n && (isAlpha(src[i]) || isDigit(src[i]) || src[i] == '_') {
+				i++
+				col++
+			}
+			text := string(src[start:i])
+			if kw, ok := keywords[text]; ok {
+				emit(kw, text, pos)
+			} else {
+				emit(TokIdent, text, pos)
+			}
+			continue
+		}
+
+		if isDigit(c) {
+			start := i
+			if c == '0' && i+1 < n && (src[i+1] == 'x' || src[i+1] == 'b') {
+				i += 2
+				col += 2
+				for i < n && (isHexDigit(src[i]) || src[i] == '_') {
+					i++
+					col++
+				}
+				emit(TokInt, string(src[start:i]), pos)
+				continue
+			}
+			for i < n && (isDigit(src[i]) || src[i] == '_') {
+				i++
+				col++
+			}
+			isFloat := false
+			if i+1 < n && src[i] == '.' && isDigit(src[i+1]) {
+				isFloat = true
+				i++
+				col++
+				for i < n && (isDigit(src[i]) || src[i] == '_') {
+					i++
+					col++
+				}
+				if i < n && (src[i] == 'e' || src[i] == 'E') {
+					i++
+					col++
+					if i < n && (src[i] == '+' || src[i] == '-') {
+						i++
+						col++
+					}
+					for i < n && (isDigit(src[i]) || src[i] == '_') {
+						i++
+						col++
+					}
+				}
+			}
+			if isFloat {
+				emit(TokFloat, string(src[start:i]), pos)
+			} else {
+				emit(TokInt, string(src[start:i]), pos)
+			}
+			continue
+		}
+
+		if i+2 < n {
+			s3 := string(src[i : i+3])
+			if s3 == "<<=" {
+				emit(TokShlEq, s3, pos)
+				i += 3
+				col += 3
+				continue
+			}
+			if s3 == ">>=" {
+				emit(TokShrEq, s3, pos)
+				i += 3
+				col += 3
+				continue
+			}
+		}
+		if i+1 < n {
+			if k2, ok := twoCharOps[string(src[i:i+2])]; ok {
+				emit(k2, string(src[i:i+2]), pos)
+				i += 2
+				col += 2
+				continue
+			}
+		}
+		if k1, ok := oneCharOps[c]; ok {
+			emit(k1, string(c), pos)
+			i++
+			col++
+			continue
+		}
+		return nil, fmt.Errorf("unexpected character %q at %d:%d", c, line, col)
+	}
+
+	eofPos := Pos{Line: line, Col: col}
+	if insertsNL(lastKind) {
+		emit(TokNL, "\n", eofPos)
+	}
+	emit(TokEOF, "", eofPos)
+	return tokens, nil
+}
+
+func isAlpha(c byte) bool    { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+func isDigit(c byte) bool    { return c >= '0' && c <= '9' }
+func isHexDigit(c byte) bool { return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
