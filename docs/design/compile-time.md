@@ -29,9 +29,9 @@ Pass rules:
 
 - **Pull requests (smoke check).** One warm-up, then one run of each
   measurement in the table. After one retry, a time fails above four times its
-  target, and (1) below a tenth of its throughput: it runs beside the other
-  packages' tests, and a loaded shared runner was seen to be 4.7 times too
-  slow. (4) fails above its target. The whole check stays within one
+  target, and (1) below a tenth of its target throughput: it runs beside the
+  other packages' tests, and a loaded shared runner was seen to be 4.7 times
+  too slow. (4) fails above its target. The whole check stays within one
   minute of the pull request's run, inside the CI time budget in
   [`docs/workflow.md`](../workflow.md); if it grows past that, workloads move to nightly,
   never the other way.
