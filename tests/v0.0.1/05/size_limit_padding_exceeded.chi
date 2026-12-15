@@ -1,0 +1,13 @@
+// rule: 5.5, 5.6
+// expect: compile-error E4012 line 10 column 10
+struct Padded {
+    a: u8
+    b: i64
+    c: u8
+}
+
+struct Over {
+    arr: [699051]Padded
+}
+
+fn main() {}

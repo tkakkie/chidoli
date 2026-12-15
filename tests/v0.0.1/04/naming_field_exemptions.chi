@@ -1,0 +1,29 @@
+// rule: 4.1, 2.6
+// expect: run
+// stdout:
+// 26
+// end
+struct First {
+    i32: i32
+    print: i32
+    helper: i32
+    limit: i32
+    local_v: i32
+}
+
+struct Second {
+    i32: i32
+}
+
+let limit: i32 = 5
+
+fn helper(local_v: i32) -> i32 {
+    return local_v + 1
+}
+
+fn main() {
+    let local_v: i32 = 2
+    let a = First{i32: 1, print: 3, helper: helper(local_v), limit: limit, local_v: 4}
+    let b = Second{i32: 10}
+    print(a.i32 + a.print + a.helper + a.limit + a.local_v + b.i32)
+}
