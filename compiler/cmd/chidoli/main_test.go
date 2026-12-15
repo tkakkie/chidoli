@@ -49,3 +49,60 @@ func TestCheckerPhases(t *testing.T) {
 		})
 	}
 }
+
+// Section 13.5 specifies the meaning of each help line. Pin the compiler's
+// wording as rendered on stderr.
+func TestSettledDiagnosticHelp(t *testing.T) {
+	const operatorHelp = "Break the line after the operator, not before it."
+	const listHelp = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
+	const ifHelp = "`if` is a statement. Use `select(c, a, b)`, or assign or return in both branches."
+	for _, tc := range []struct{ name, source, code, help string }{
+		{"leading operator", "let x = 1\n+ 2", "E2007", operatorHelp},
+		{"leading dot", "fn main() {\n    let x = a\n    .len\n}", "E2007", operatorHelp},
+		{"line break inside group", "let x = (1\n    + 2)", "E2007", listHelp},
+		{"line break inside list", "let x = f(\n    1\n)", "E2007", listHelp},
+		{"closing bracket after element", "let x = [\n    1,]", "E2007", listHelp},
+		{"multiline empty list", "let x = f(\n)", "E2007", listHelp},
+		{"if initializer", "let x = if c {\n}", "E2009", ifHelp},
+		{"return if", "fn main() {\n    return if c {\n    }\n}", "E2009", ifHelp},
+		{"if operand", "let x = (if c {\n})", "E2009", ifHelp},
+		{"hexadecimal float suggestion", "let x: f32 = 0x10\nfn main() {}", "E4001", "Write `16.0` for a float."},
+		{"signed binary float suggestion", "let x: f64 = -0b1_0000\nfn main() {}", "E4001", "Write `-16.0` for a float."},
+		{"inferred float suggestion", "let x = 1 + 2.0\nfn main() {}", "E4001", "Write `1.0` for a float."},
+		{"function name suggestion", "fn updateParticles() {}\nfn main() {}", "E3003", "Names of functions, variables and fields are snake_case. Write `update_particles`."},
+		{"type name suggestion", "struct particle_set {\n    size: i32\n}\nfn main() {}", "E3004", "Type names are PascalCase. Write `ParticleSet`."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "source.chi")
+			if err := os.WriteFile(path, []byte(tc.source+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			code := run([]string{"run", path}, &stderr)
+			first, rest, _ := strings.Cut(stderr.String(), "\n")
+			if code != 1 || !strings.HasPrefix(first, "error["+tc.code+"] ") || rest != "help: "+tc.help+"\n" {
+				t.Fatalf("exit %d and stderr %q, want exit 1, %s, and help %q", code, stderr.String(), tc.code, tc.help)
+			}
+		})
+	}
+}
+
+// Section 12.2 requires a nonempty stem and the .chi suffix. Section 12.5
+// also applies the source-name rule to the interpreter.
+func TestSourceNameUsageError(t *testing.T) {
+	for _, name := range []string{"source.txt", ".chi"} {
+		path := filepath.Join(t.TempDir(), name)
+		if err := os.WriteFile(path, []byte("fn main() {}\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		for _, command := range []string{"build", "run"} {
+			t.Run(command+"/"+name, func(t *testing.T) {
+				var stderr bytes.Buffer
+				if code := run([]string{command, "--virtual-clock", path}, &stderr); code != 2 ||
+					!strings.Contains(stderr.String(), "valid .chi source path") {
+					t.Fatalf("exit %d and stderr %q, want source-name usage error", code, stderr.String())
+				}
+			})
+		}
+	}
+}

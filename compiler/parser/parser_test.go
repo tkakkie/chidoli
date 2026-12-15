@@ -72,6 +72,8 @@ func TestSyntaxDiagnostics(t *testing.T) {
 		{"body replaced by call across newline", "fn f()\n@print(1)", "E2004", ""},
 		{"literal cannot replace body", "fn f()\n@0", "E2001", ""},
 		{"index cannot replace body", "fn main() {\n    if done\n    @[0]\n}", "E2001", ""},
+		{"newline before if header operator", "fn main() {\n    if done\n    @and ready {}\n}", "E2001", ""},
+		{"newline before range separator", "fn main() {\n    for i in start\n    @..end {}\n}", "E2001", "Loop over indices"},
 		{"else missing body", "fn main() {\n    if true {} else @return\n}", "E2004", ""},
 		{"for missing block", "fn main() {\n    for i in 0..n @print(i)\n}", "E2004", ""},
 		{"for if", "fn main() {\n    for @if true {}\n}", "E2004", ""},

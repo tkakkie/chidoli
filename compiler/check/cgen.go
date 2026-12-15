@@ -62,7 +62,7 @@ type cArray struct {
 
 type cGenerator struct {
 	*checker
-	sourceStarted                                       bool
+	nextSourceLine                                      int
 	path                                                string
 	next                                                int
 	typeNames                                           map[*valueType]string
@@ -100,17 +100,15 @@ func cString(s string) string {
 	return result.String()
 }
 
-func (g *cGenerator) emit(format string, args ...any) {
-	fmt.Fprintf(&g.code, format+"\n", args...)
-}
-
-func (g *cGenerator) line(at lexer.Position) {
-	if !g.sourceStarted {
-		g.emit("#line %d %s", at.Line, g.path)
-		g.sourceStarted = true
-		return
+// emit writes one C line and tracks the preprocessor's next logical line.
+func (g *cGenerator) emit(at lexer.Position, format string, args ...any) {
+	if g.nextSourceLine == 0 {
+		fmt.Fprintf(&g.code, "#line %d %s\n", at.Line, g.path)
+	} else if g.nextSourceLine != at.Line {
+		fmt.Fprintf(&g.code, "#line %d\n", at.Line)
 	}
-	g.emit("#line %d", at.Line)
+	fmt.Fprintf(&g.code, format+"\n", args...)
+	g.nextSourceLine = at.Line + 1
 }
 
 func primitiveName(t *valueType) string {
@@ -292,14 +290,13 @@ func (g *cGenerator) function(fn *ast.Function) {
 	for _, p := range fn.Params {
 		g.parameters[p.Name.Text] = true
 	}
-	g.line(fn.Position())
-	g.emit("%s {", g.signature(fn))
+	g.emit(fn.Position(), "%s {", g.signature(fn))
 	g.blockCode(fn.Body)
 	if fn.Result != nil {
 		// The checker has proved that control cannot reach this point.
-		g.emit("__builtin_unreachable();")
+		g.emit(fn.Body.Close, "__builtin_unreachable();")
 	}
-	g.emit("}")
+	g.emit(fn.Body.Close, "}")
 }
 
 func (g *cGenerator) temp() string {
@@ -307,24 +304,23 @@ func (g *cGenerator) temp() string {
 	return fmt.Sprintf("chdt_%d", g.next)
 }
 
-func (g *cGenerator) storage(t *valueType, init string) string {
+func (g *cGenerator) storage(at lexer.Position, t *valueType, init string) string {
 	name := g.temp()
 	if init != "" {
 		init = " = " + init
 	}
-	g.emit("%s %s%s;", g.cType(t), name, init)
+	g.emit(at, "%s %s%s;", g.cType(t), name, init)
 	return name
 }
 
 func (g *cGenerator) stop(code string, at lexer.Position, message string) {
-	g.line(at)
-	g.emit("chd_stop(\"%s\", %d, %d, %s);", code, at.Line, at.Column, cString(message))
+	g.emit(at, "chd_stop(\"%s\", %d, %d, %s);", code, at.Line, at.Column, cString(message))
 }
 
 func (g *cGenerator) guard(cond, code string, at lexer.Position, message string) {
-	g.emit("if (%s) {", cond)
+	g.emit(at, "if (%s) {", cond)
 	g.stop(code, at, message)
-	g.emit("}")
+	g.emit(at, "}")
 }
 
 func (g *cGenerator) info(e ast.Expr) bodyExpression {
@@ -337,25 +333,25 @@ func (g *cGenerator) info(e ast.Expr) bodyExpression {
 
 func (g *cGenerator) blockCode(block *ast.Block) {
 	for _, stmt := range block.Stmts {
-		g.line(stmt.Position())
+		at := stmt.Position()
 		switch n := stmt.(type) {
 		case *ast.Binding:
 			var init string
 			if n.Value != nil {
 				init = " = " + g.expression(n.Value)
 			}
-			g.emit("%s %s%s;", g.cType(g.bodyInfo.bindings[n].typ), user(n.Name.Text), init)
+			g.emit(at, "%s %s%s;", g.cType(g.bodyInfo.bindings[n].typ), user(n.Name.Text), init)
 		case *ast.Assign:
 			place := g.access(n.Target)
 			right := g.expression(n.Value)
 			if n.Op.Kind != "=" {
 				t := g.info(n.Target).typ
-				left := g.storage(t, place)
+				left := g.storage(n.Op.Position, t, place)
 				op := n.Op
 				op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
 				right = g.binaryCode(op, t, left, right)
 			}
-			g.emit("%s = %s;", place, right)
+			g.emit(at, "%s = %s;", place, right)
 		case *ast.CallStmt:
 			g.callCode(n.Call, nil)
 		case *ast.If:
@@ -366,12 +362,12 @@ func (g *cGenerator) blockCode(block *ast.Block) {
 			switch n.Keyword {
 			case "return":
 				if n.Value == nil {
-					g.emit("return;")
+					g.emit(at, "return;")
 				} else {
-					g.emit("return %s;", g.expression(n.Value))
+					g.emit(at, "return %s;", g.expression(n.Value))
 				}
 			case "break", "continue":
-				g.emit("%s;", n.Keyword)
+				g.emit(at, "%s;", n.Keyword)
 			default:
 				panic("unexpected jump keyword")
 			}
@@ -388,22 +384,24 @@ func (g *cGenerator) ifCode(n *ast.If) {
 	}
 	for n.ElseIf != nil {
 		cond := g.expression(n.Cond)
-		g.emit("if (%s) {", cond)
+		g.emit(n.Position(), "if (%s) {", cond)
 		g.blockCode(n.Then)
-		g.emit("goto %s;", end)
-		g.emit("}")
+		g.emit(n.Then.Close, "goto %s;", end)
+		g.emit(n.Then.Close, "}")
 		n = n.ElseIf
 	}
 	cond := g.expression(n.Cond)
-	g.emit("if (%s) {", cond)
+	g.emit(n.Position(), "if (%s) {", cond)
 	g.blockCode(n.Then)
+	close := n.Then.Close
 	if n.Else != nil {
-		g.emit("} else {")
+		g.emit(close, "} else {")
 		g.blockCode(n.Else)
+		close = n.Else.Close
 	}
-	g.emit("}")
+	g.emit(close, "}")
 	if end != "" {
-		g.emit("%s: ;", end)
+		g.emit(close, "%s: ;", end)
 	}
 }
 
@@ -411,13 +409,13 @@ func (g *cGenerator) loopCode(n *ast.For) {
 	if n.Start != nil {
 		start, end := g.expression(n.Start), g.expression(n.End)
 		counter := user(n.Counter.Text)
-		g.emit("for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.bodyInfo.counters[n]), counter, start, counter, end, counter)
+		g.emit(n.Position(), "for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.bodyInfo.counters[n]), counter, start, counter, end, counter)
 	} else {
-		g.emit("for (;;) {")
+		g.emit(n.Position(), "for (;;) {")
 		if n.Cond != nil {
-			g.emit("if (!%s) break;", g.expression(n.Cond))
+			g.emit(n.Position(), "if (!%s) break;", g.expression(n.Cond))
 		}
 	}
 	g.blockCode(n.Body)
-	g.emit("}")
+	g.emit(n.Body.Close, "}")
 }
