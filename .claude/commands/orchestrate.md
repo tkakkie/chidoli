@@ -34,10 +34,11 @@ For every pass:
    GraphQL mutations and Copilot review requests
    (`scripts/orchestrate-lock.sh run <token> --budget -- gh pr edit <n> --add-reviewer @copilot`)
    use the maintainer's login.
-1. Read the state: the CI runs on `main`
-   (`gh run list --branch main --limit 50 --json databaseId,status,conclusion,createdAt`),
-   giving each failed run that no issue names its issue, as "One pass"
-   says; `gh pr list`, the CI and labels of each open pull request,
+1. Read the state: the failed runs on `main`
+   (`gh run list --branch main --limit 1000 --json databaseId,status,conclusion --jq '.[] | select(.status == "completed" and (.conclusion | IN("success", "cancelled", "skipped", "neutral") | not)) | .databaseId'`);
+   for each id that no issue names
+   (`gh issue list --state all --search '<id> in:body,comments'`), write
+   the issue "One pass" asks for, through plain `run`; `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
    any step whose result is already on GitHub),
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
@@ -60,12 +61,13 @@ For every pass:
    for. After the review rounds, mark the pull request ready and request
    Copilot's review (each with `run --budget`), wait for
    it (`gh event listen` on the pull request), read its
-   inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/comments`),
-   answer every one, resolve the threads (GraphQL `reviewThreads` and
+   review body and inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/reviews`
+   and `.../comments`; what it says of the `Tier:` line may be in the body),
+   answer every point, resolve the threads (GraphQL `reviewThreads` and
    `resolveReviewThread`), check none is left unresolved, and only then
    enable auto-merge. Wait on it, or on any open pull request found with
    auto-merge on, with `scripts/wait-merge.sh <token> <n>` (statuses in
-   its header).
+   its header). While a fix for `main` waits, do independent work.
 5. Move the board item (*Done* only once merged or closed), then start
    the next pass.
 

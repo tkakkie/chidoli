@@ -325,17 +325,17 @@ maintainer.
 
    On `main`, every finished run counts, not only the newest; a cancelled
    one does not, and one still going is left for the next pass. A failed
-   run is dealt with once an issue of the App names its run id. Any other
-   gets that now: in a comment on the open issue for the same fault, or in
-   a new issue (labels `role:` and `found-in-review`, the milestone of the
-   current version, first line `Source: CI of main`). Auto-merges already
-   on stay on.
+   run is dealt with once an issue of the App or the maintainer, open or
+   closed, names its run id. Any other gets that now: in a comment on the
+   open issue for the same fault, or in a new `found-in-review` issue with
+   the `role:` label of whoever can fix it. A fix that needs a protected
+   path is `role: human` and `needs-human`. Auto-merges already on stay on.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
-   1. An open issue for a failure on `main`: start its fix. Once the fix is
-      a pull request, it takes the steps below ahead of other items;
-      independent work goes on while it waits for a review, CI or the
-      maintainer.
+   1. An open issue for a failure on `main` whose fix has not started:
+      start it. The fix's pull request goes ahead of the others in the
+      steps below, and while it waits for a review, CI or the maintainer,
+      independent work goes on.
    2. A pull request with failing CI (not counting `human-gate`): send it
       back to the role that owns it.
    3. A pull request that needs its next review round.
