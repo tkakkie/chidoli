@@ -557,8 +557,9 @@ specification".
   (unless only documents changed) vet, unit and conformance tests. Every
   push to `main` and every night: comparison with the interpreter,
   generated-C checks, random programs. Benchmarks run nightly, or on a pull
-  request labeled `bench`. Each tier's jobs are added when the checks they
-  run exist; today only the first tier does.
+  request labeled `bench`. The last two tiers are in
+  `.github/workflows/nightly.yml`; a missed benchmark target there is only
+  reported (#121).
 - **Split, then cache.** Conformance tests run one job per chapter directory
   (`tests/<version>/<chapter>/`) once they take more than a minute.
   `setup-go` caches modules and builds.

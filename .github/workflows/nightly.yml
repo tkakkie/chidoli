@@ -1,0 +1,84 @@
+name: nightly
+
+# The second and third tiers of "Keeping CI fast" in docs/workflow.md: the
+# deeper checks run on every push to main and every night, the benchmarks
+# every night and on a pull request labeled bench. A failed run on main gets
+# an issue at the next orchestration pass.
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    types: [opened, reopened, labeled, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  # The conformance suite with both C compilers and under the sanitizers
+  # (rules 14.11 and 14.10; AddressSanitizer: 14.7), and random programs that the compiler and the
+  # reference interpreter must run alike. The seed is the run number, so
+  # every run tries new programs; a failure prints how to repeat one.
+  checks:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: clang, cc: clang, sanitize: "0" }
+          - { name: gcc, cc: gcc, sanitize: "0" }
+          - { name: undefined behavior, cc: clang, sanitize: "1" }
+          - { name: addresses, cc: clang, sanitize: address }
+    name: checks (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Conformance suite and random programs
+        env:
+          CC: ${{ matrix.cc }}
+          CHIDOLI_SANITIZE: ${{ matrix.sanitize }}
+          CHIDOLI_RANDOM_SEED: ${{ github.run_number }}
+          CHIDOLI_RANDOM_COUNT: ${{ github.event_name == 'push' && '200' || '1000' }}
+        run: |
+          "$CC" --version
+          # Without these lists the suite would skip its programs and pass.
+          grep -q '^v0' compiler/conformance.txt
+          grep -q '^v0' interp/conformance.txt
+          go test -count=1 -timeout 9m ./tests/
+
+  # Reports only: a shared runner is not the reference machine (D19, D26), and
+  # comparing with earlier runs is #121.
+  # A missed target (status 1) is shown, not failed; a benchmark that cannot
+  # measure (any other status) fails.
+  bench:
+    if: >-
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      contains(github.event.pull_request.labels.*.name, 'bench') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'bench'))
+    # A new push to a pull request cancels the run it replaces.
+    concurrency:
+      group: bench-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Compile time
+        run: |
+          go build -o "$RUNNER_TEMP/compiletime" ./bench/compiletime
+          exec >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          "$RUNNER_TEMP/compiletime" || status=$?
+          [ "$status" -le 1 ]
+      - name: Run time
+        run: go run ./bench/runtime >> "$GITHUB_STEP_SUMMARY"
