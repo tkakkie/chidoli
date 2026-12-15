@@ -63,16 +63,16 @@ func (c *checker) literalExpr(e ast.Expr, t *valueType) expression {
 	case *ast.Group:
 		return c.literalExpr(n.Value, t)
 	case *ast.Literal:
-		return c.number(n.Token, n.Token.Position, t, false)
+		return c.recordBodyExpr(n, c.number(n.Token, n.Token.Position, t, false))
 	case *ast.Unary:
 		if literal, ok := n.Value.(*ast.Literal); n.Op.Kind == "-" && ok {
-			return c.number(literal.Token, n.Op.Position, t, true)
+			return c.recordBodyExpr(n, c.number(literal.Token, n.Op.Position, t, true))
 		}
 		arg := c.literalExpr(n.Value, t)
 		if arg.bad {
 			return arg
 		}
-		return c.numericOperator(n.Op, arg)
+		return c.recordBodyExpr(n, c.numericOperator(n.Op, arg))
 	case *ast.Binary:
 		left, right := c.literalExpr(n.Left, t), c.literalExpr(n.Right, t)
 		if left.bad || right.bad {
@@ -81,7 +81,7 @@ func (c *checker) literalExpr(e ast.Expr, t *valueType) expression {
 			}
 			return invalid()
 		}
-		return c.numericOperator(n.Op, left, right)
+		return c.recordBodyExpr(n, c.numericOperator(n.Op, left, right))
 	default:
 		panic("unexpected literal expression")
 	}
