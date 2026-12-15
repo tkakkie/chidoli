@@ -37,7 +37,8 @@ with no expected type is error **E4009**. `filled` with an expected type that is
 **E4001**, as is `select` with one that is a view type, and one of the `alloc_`
 functions whose expected type is not the kind of view it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
-place of a view type among the operands of `select` is E6003 (9.6), and any other view there is E4001 at the operand typed first (6.2):
+place of a view type among the operands of `select` is E6003 (9.6). If there is
+none and both have the same view type, that is E4001 at the operand typed first (6.2):
 `let x = select(true, now, now)`, `let x = select(true, "a", "b")`.
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
@@ -142,6 +143,6 @@ fn main() {
 }
 ```
 
-Stops with R0505 at `copy_string`: `copy_string(mut frame, text)` after
+Stops with R0505 at `copy_string`: `let bad = copy_string(mut frame, text)` after
 `text[0] = 255`. Stops with R0503 there: the same program with
 `arena frame(9) {`. Rejected: `is_utf8("Hi")` (E4001, a string is not a slice).

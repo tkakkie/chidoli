@@ -5,7 +5,7 @@
 **6.1** Every expression is checked with an optional **expected type** that
 comes from its context. A **literal expression** is an expression built only
 from numeric literals, unary `-` and `~`, the binary operators
-`+ - * / % & | ^`, and parentheses. Literals have no type of their own; a
+`+ - * / % & | ^`, and parentheses. Number literals have no type of their own; a
 literal expression gets its type from, in this order of priority:
 
 1. **A typed partner.** When a literal expression is one operand of a pair
@@ -297,7 +297,7 @@ Rejected (E7003 at `g`, not E4011: `g` depends on `n` through its type):
 (of a list: its length now, not its capacity; of a string: its bytes); it is not a
 place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
-read, also when `a` is itself a field or element: `a.len`, `grid[0].len` and
+read (of a slice, list or string only its length), also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
 use of it as a value (9.3). Any field access on a primitive or an arena, any field
 other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
@@ -358,7 +358,8 @@ Rejected (E4008): `Particle{y: 0.0, x: 0.0, vx: 1.0, vy: 1.0}`. Rejected
 have exactly as many elements as the type's length; otherwise error **E4018**.
 With no expected type, its type is `[n]T` where `n` is the element count and
 `T` is the first element's type (6.2); an empty `[]` with no expected type is
-error **E4009**. With an expected type that is not an array type, an array
+error **E4009**. If `T` would be a view type or `Arena`, that is error **E4020** at
+the `[`, and the elements have an unknown expected type (13.3): `["a"]`. With an expected type that is not an array type, an array
 literal, empty or not, is error **E4001** at its `[`. After E4018 or this
 E4001 no element is checked against an element type (13.3):
 `let x: i32 = [true]` is E4001 at the `[` only.
@@ -442,7 +443,7 @@ A parameter with a mode is a **borrow**: no element or field is copied.
 - **`mut`**: the parameter is another name for the argument's place until the
   call returns, so every write to it changes that place. The place must be
   rooted in a `var` local, a `mut` parameter or the name of an arena;
-  otherwise error **E5003**.
+  otherwise error **E5003**, as for an element of a `str`, whatever its root.
 - **`ref`**: the parameter names the argument's value, and cannot be changed
   (8.3). A place is not copied, so it never gives E6001. Any other
   expression is evaluated, and its value is kept until the call returns.

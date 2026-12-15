@@ -111,8 +111,8 @@ type, or are both slices or both lists with the same element type. There are no 
 
 **5.9** Kinds of types. The primitive types, structs and arrays are **value
 types**. Slices, lists and `str` are **view types**: a value of one refers to
-elements stored elsewhere, in an arena (10.5) or, during a call, in an array
-(6.20).
+elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
+a call, in an array (6.20).
 
 - `[]T` is a slice: a fixed number of elements of type `T`.
 - `List[T]` is a list: a fixed capacity, and a length from 0 to that capacity.
@@ -134,7 +134,7 @@ statement (7.9) and is passed on as `mut`.
 | Parameter with `mut` | Value types, slices, lists and `Arena` |
 
 Any other type written there is error **E4020**, reported at the first token of
-that type.
+that type. An array literal whose type is not written is checked in 6.16.
 
 Accepted: `fn total(scores: ref []i32) -> i32 {`, `fn load(a: mut Arena) {`,
 `fn heal(health: mut i32) {`, `var rows: [][3]f32 = alloc_zeroed(mut a, 8)`.

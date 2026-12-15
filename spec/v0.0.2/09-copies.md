@@ -70,7 +70,7 @@ Passing it to a parameter with a mode is not such a use (6.20), nor is reading
 an element or the length.
 
 Two names therefore never refer to the same elements, except through a borrow
-(6.20).
+(6.20) or in string literals, which never change.
 
 Accepted: `let first = now[0]`, `draw(now)` with `fn draw(boids: ref []Boid)`.
 Rejected (E6003): `let other = now`, `let other: []Boid = copy(now)`, both at

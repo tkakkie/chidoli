@@ -155,7 +155,8 @@ always reached first (11.4):
 not through C `stdio`. Each `print` formats its line and writes it before it
 returns (12.4): one `write` of the whole line (for a `str` one
 `writev` of its bytes and the line feed), then, after a short write,
-`write` of the rest, and after `EINTR` the same call again, until every byte
+the same call for the rest (for a `str` a `writev` again, starting after the bytes already
+written), and after `EINTR` the same call again, until every byte
 is written; any other failure calls `_Exit(103)`. The runtime holds no
 output between calls. It ignores `SIGPIPE` and `SIGXFSZ`, set before
 `chdu_main` runs, so a closed pipe or a file size limit is such a failure. `chd_stop(code, line, column, message)`
@@ -249,6 +250,7 @@ The `p` of a slice is not `const`. So where the array is `const` in C, as
 what a parameter or a global constant holds can be, the address of `e[0]` is cast
 to a pointer to the element type without `const`. Nothing is
 written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
-is never written (8.3). `const` is cast away nowhere else. The C never uses
+is never written (8.3). Likewise the `p` of a string is cast to `void *` for `writev`
+(14.8), which only reads. `const` is cast away nowhere else. The C never uses
 `restrict`, and no pointer to a chidoli value is compared with another one, or
 subtracted from it.

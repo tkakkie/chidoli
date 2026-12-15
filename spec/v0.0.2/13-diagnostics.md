@@ -158,7 +158,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
-| E4020 | The first token of the type that may not stand there |
+| E4020 | The first token of the type that may not stand there, or the `[` of the array literal (6.16) |
 | E4021 | The first token of the argument, the `mut` included |
 | E4022 | The declared name |
 | E5001 | The name that is read |
@@ -232,7 +232,7 @@ are not such cases.
 | E4017 | 7.4 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
-| E4020 | 5.10 | Type not allowed in this position |
+| E4020 | 5.10, 6.16 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
 | E4022 | 7.1 | Slice, list or string declared without an initializer |
 | E5001 | 8.1 | Possibly uninitialized read |

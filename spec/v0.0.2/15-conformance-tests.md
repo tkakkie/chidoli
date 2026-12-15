@@ -90,7 +90,7 @@ is accepted ("success" tests catch rules that are too strict).
   statement; E5001 for a `ref` and a `mut` argument without a value, whole, as a
   field or element, and as an array passed as a slice.
 - Views that would leave their arena: as a result, in a variable outside its
-  block, in a struct, an array or a list.
+  block, in a struct, an array, a list or an array literal without a written type.
 - Requests that fill an arena exactly or by one byte too much, with every
   alignment, with counts of 0, -1 and the maximum of `i64`; a full list; the
   arena budget, also after arenas close by `break`, `continue` and `return`.
