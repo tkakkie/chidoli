@@ -62,7 +62,7 @@ not pull that feature into an earlier version.
 | Conversions | Never implicit. Explicit `T(x)`, such as `f32(x)`. A literal takes its type from context, which is not a conversion | No hidden changes of value | v0.0.1 |
 | Copies | Types containing arrays are copied only with `copy(x)`; a `copy` that is not needed is an error | The cost of a large copy is visible | v0.0.1 |
 | Returning | `return x` is required to return a value; no implicit return of the last expression. A function without a result may end by reaching its end | One way to return | v0.0.1 |
-| Formatting | One official formatter with no options; 4-space indentation; idempotent and meaning-preserving. The rules are in section 16 of the v0.0.1 specification | No per-project dialects; generated code looks like written code | Rules v0.0.1, `chidoli fmt` v0.0.2 |
+| Formatting | One official formatter with no options (`--check` only compares); 4-space indentation; idempotent and meaning-preserving. The rules are in section 16 of the v0.0.1 specification | No per-project dialects; generated code looks like written code | Rules v0.0.1, `chidoli fmt` v0.0.2 |
 
 ### Symbols
 

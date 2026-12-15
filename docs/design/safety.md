@@ -132,7 +132,7 @@ to `set` on a pool.
 7. There is no allocation function that returns uninitialized memory. Slices
    come only from `alloc_zeroed` and `alloc_filled` (with an initial value);
    `alloc_list` makes an empty list, whose unused capacity cannot be read, and
-   `copy_string` a complete string.
+   `copy_string` makes a complete string.
 8. `alloc_zeroed` is limited to types for which all-zero bits are a valid
    value. It cannot be used for function pointers or types containing a tag
    for which zero is invalid. A function pointer wrapped in `Option` can be

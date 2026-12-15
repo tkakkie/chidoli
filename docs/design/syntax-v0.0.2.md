@@ -75,8 +75,12 @@ stands before the argument; a `ref` argument has no mark.
 
 ```text
 fn heal(p: mut Player, amount: i32) {
+    p.health += amount
+}
 
-heal(mut players[i], 10)
+fn heal_first(players: mut []Player) {
+    heal(mut players[0], 10)
+}
 ```
 
 The argument after `mut` has the shape of an assignment target (rule 3.7 of
@@ -100,6 +104,8 @@ not copied, returned or assigned. A function that allocates takes the arena as
 ```text
 fn load(a: mut Arena, count: i64) {
     var rows: []f32 = alloc_filled(mut a, count, 1.0)
+    print(rows.len)
+}
 ```
 
 The design so far wrote `arena frame {`, with no place for the capacity,
@@ -149,7 +155,9 @@ there without a special case in the grammar.
 
 - `chidoli fmt <file.chi>` rewrites the file in the canonical layout.
   `chidoli fmt --check <file.chi>` changes nothing and exits 1 if the layout
-  differs. No option changes the layout.
+  differs. The formatter keeps having no options (D24, D25): `--check` is a
+  second mode, which compares instead of writing, and nothing changes the
+  layout.
 - `chidoli check <file.chi>` reports every error `build` would, without
   running the C compiler (#23). On a program without errors it lists every
   `copy` with its size, as D9 says.
