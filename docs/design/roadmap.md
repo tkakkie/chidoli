@@ -128,7 +128,7 @@ code. The full lists live in each version's specification.
 
 ## Performance
 
-Two numbers, against two baselines, set again after measuring v0.0.1. D19
+Figures against two baselines, set again after measuring v0.0.1. D19
 gives the rule: which figure binds, and when a workload meets one.
 
 | Baseline | What it shows | Figure |
