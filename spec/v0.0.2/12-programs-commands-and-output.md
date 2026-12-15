@@ -56,6 +56,7 @@ started, `run` exits with code 2.
 | --- | --- |
 | Integers | Decimal, with `-` for negative values |
 | `bool` | `true` or `false` |
+| `str` | Its bytes, unchanged; a line feed or a zero byte in it too |
 | `f32` | As C `printf("%.9g")` of the value converted to `double` |
 | `f64` | As C `printf("%.17g")` |
 | NaN (any sign or payload) | `nan` |

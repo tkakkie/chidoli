@@ -1,6 +1,6 @@
 # 15. Conformance tests
 
-**15.1** Location: `tests/v0.0.1/<section>/<name>.chi`, where `<section>` is
+**15.1** Location: `tests/v0.0.2/<section>/<name>.chi`, where `<section>` is
 the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
 
@@ -94,6 +94,10 @@ is accepted ("success" tests catch rules that are too strict).
 - Requests that fill an arena exactly or by one byte too much, with every
   alignment, with counts of 0, -1 and the maximum of `i64`; a full list; the
   arena budget, also after arenas close by `break`, `continue` and `return`.
+- `copy_string` and `is_utf8` with the first and last sequence of every row of 5.12,
+  and with overlong forms, surrogates, values above 10FFFF, cut-off sequences and lone
+  continuation bytes; no bytes at all. `print` of strings with line feeds, zero bytes and
+  no bytes. Later changes to the bytes a string was copied from.
 - Zero-length arrays; negative indices; `u64` indices at the type's maximum.
 - Deep recursion stopping with R0401 at the same call on both
   implementations; large parameters, results, locals and temporaries; E4019.

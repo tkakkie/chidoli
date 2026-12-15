@@ -190,7 +190,7 @@ NaN is `true`.
 
 **6.9** Constant contexts are exactly: the initializer of a global constant,
 and the length `N` of an array type. In a constant context the expression must
-be a **constant expression**: built only from literals, `true`, `false`, names
+be a **constant expression**: built only from number literals, `true`, `false`, names
 of global constants, operators, conversions (6.14), struct literals, array
 literals, `zeroed()`, `filled(...)`, and `copy(g)` where `g` is the name of a
 global constant, possibly in parentheses (9.4 applies: E6002 if its type is
@@ -293,21 +293,22 @@ Rejected (E7003 at `g`, not E4011: `g` depends on `n` through its type):
 ## Places, fields and indexing
 
 **6.11** `s.f` reads field `f` of struct `s`; an unknown field is error
-**E4005**. `a.len` on an array, slice or list gives its length as an `i64` value
-(of a list: its length now, not its capacity); it is not a
+**E4005**. `a.len` on an array, slice, list or string gives its length as an `i64` value
+(of a list: its length now, not its capacity; of a string: its bytes); it is not a
 place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
 read, also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
 use of it as a value (9.3). Any field access on a primitive or an arena, any field
-other than `len` on an array, slice or list, and `.len` on a struct without a field `len`
+other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
 are error **E4005**.
 
 Accepted, with `p` a struct with fields `x` and `y`, and `a: [4]i32`: `p.x`,
 `a.len`. Rejected (E4005): `p.z`, `p.len`, `n.len` and `n.x` with `n: i32`,
 `a.x`.
 
-**6.12** `a[i]` requires `a` to be an array, slice or list (otherwise **E4006**) and `i` to
+**6.12** `a[i]` requires `a` to be an array, slice, list or string (otherwise **E4006**; an element of a
+string is one byte, a `u8`) and `i` to
 have an integer type (otherwise **E4006**). If `i < 0` or `i >= a.len`, the
 program stops with **R0201** before any element is read or written. This
 covers every integer type, including the full range of `u64`.

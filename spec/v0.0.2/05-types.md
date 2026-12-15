@@ -118,6 +118,9 @@ elements stored elsewhere, in an arena (10.5) or, during a call, in an array
 - `List[T]` is a list: a fixed capacity, and a length from 0 to that capacity.
   Its elements are the first ones, as many as its length.
 
+- `str` is a string: a fixed number of bytes that are always valid UTF-8
+  (5.12) and never change.
+
 `Arena` is neither kind: a value of it exists only as the name of an `arena`
 statement (7.9) and is passed on as `mut`.
 
@@ -143,3 +146,27 @@ second `[`.
 **5.11** A view type has a size of its own, used
 by 11.3 only: 16 bytes for `[]T` and `str`, 24 for `List[T]`. The
 elements are not part of it.
+
+**5.12** Strings. A `str` is the value of a string literal (2.14), whose bytes exist
+for the whole run of the program, or of `copy_string` (10.7), whose bytes are in an
+arena. A string literal has the type `str`, whatever its expected type; it is not a place,
+and not a constant expression (**E7002** in a constant context, at the
+literal).
+
+A sequence of bytes is **valid UTF-8** if it is zero or more encoded characters,
+one after the other, each of one of these forms:
+
+| Bytes | Code points |
+| --- | --- |
+| 00–7F | 0–7F |
+| C2–DF, 80–BF | 80–7FF |
+| E0, A0–BF, 80–BF | 800–FFF |
+| E1–EC or EE–EF, 80–BF, 80–BF | 1000–CFFF, E000–FFFF |
+| ED, 80–9F, 80–BF | D000–D7FF |
+| F0, 90–BF, 80–BF, 80–BF | 10000–3FFFF |
+| F1–F3, 80–BF, 80–BF, 80–BF | 40000–FFFFF |
+| F4, 80–8F, 80–BF, 80–BF | 100000–10FFFF |
+
+Accepted: `let title = "flock"`, `let size = "±".len` (which is `2`).
+Rejected: `let title = "flock"` at top level (E7002), `let n: i32 = "1"`
+(E4001).

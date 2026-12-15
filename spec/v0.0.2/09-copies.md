@@ -64,7 +64,7 @@ elements of those — are used without `copy`.
 **9.6** Views and arenas are never copied. Using a place of a view type or of
 type `Arena` as a value is error **E6003**, in the positions of 9.3 and with
 its exceptions, and as the operand of `copy`: a place whose type does not fit
-is E4001 (`print(now)` too, which takes only primitive types), and one whose expected type is unknown
+is E4001 (`print(now)` with a slice too), and one whose expected type is unknown
 has no error. It keeps its type there, as with E6001.
 Passing it to a parameter with a mode is not such a use (6.20), nor is reading
 an element or the length.
