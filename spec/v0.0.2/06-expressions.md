@@ -1,6 +1,6 @@
 # 6. Expressions
 
-### Typing of expressions and literals
+## Typing of expressions and literals
 
 **6.1** Every expression is checked with an optional **expected type** that
 comes from its context. A **literal expression** is an expression built only
@@ -123,7 +123,7 @@ Accepted: `let x: u8 = 255`, `let y: f32 = 3.4e38`.
 Rejected: `let x: u8 = 256` (E4004), `let x: u8 = -1` (E4002),
 `let y: f32 = 1.0e39` (E4004, infinite as an `f32`).
 
-### Operators
+## Operators
 
 **6.4** Both operands of a binary operator (other than `<<` `>>`, `and` and
 `or`) must have the same type; otherwise error **E4001**, and the operator
@@ -184,7 +184,7 @@ NaN is `true`.
 
 **6.8** `and` and `or` evaluate the right operand only if needed.
 
-### Constants
+## Constants
 
 **6.9** Constant contexts are exactly: the initializer of a global constant,
 and the length `N` of an array type. In a constant context the expression must
@@ -288,7 +288,7 @@ Rejected (E7003 at `g`, not E4011: `g` depends on `n` through its type):
 `struct Grid {` / `cells: [n]u8` / `}`, then `let g: Grid = zeroed()` and
 `let n = copy(g)`. With `let n: i64 = 4` it is accepted.
 
-### Places, fields and indexing
+## Places, fields and indexing
 
 **6.11** `s.f` reads field `f` of struct `s`; an unknown field is error
 **E4005**. `a.len` on an array gives its length as an `i64` value; it is not a
@@ -317,7 +317,7 @@ Accepted: `a[i]` with `a: [4]i32` and `i: u8`. Rejected (E4006): `n[0]` with
 such as the result of a call: `make_bag().items[0]`. The result is a value,
 not a place.
 
-### Conversions
+## Conversions
 
 **6.14** `T(x)`, where `T` is a numeric primitive type, converts `x` to `T`.
 It takes exactly one argument (**E4007**). The argument must have a numeric
@@ -339,7 +339,7 @@ are error **E4014**. Examples: `u8(-0.5)` is `0`;
 Accepted: `f32(n)` with `n: i64`, `i32(2.5)` (which is `2`).
 Rejected: `i64(1)` (E4014, the literal is already `i64`), `f32(1, 2)` (E4007).
 
-### Composite literals
+## Composite literals
 
 **6.15** A struct literal `Name{f1: e1, f2: e2}` must list every field of the
 struct exactly once, in declaration order; otherwise error **E4008**, and
@@ -363,7 +363,7 @@ Accepted: `let a: [3]i32 = [1, 2, 3]`, `let b: [0]i32 = []`, `let c = [1.0, 2.0]
 (`[2]f64`). Rejected: `let a: [3]i32 = [1, 2]` (E4018), `let e = []` (E4009),
 `let x: i32 = []` (E4001).
 
-### Evaluation order
+## Evaluation order
 
 **6.17** Expressions are evaluated left to right. For a binary operator, the
 left operand is fully evaluated before the right. Call arguments are
@@ -415,7 +415,7 @@ fn main() {
 }
 ```
 
-### Calls
+## Calls
 
 **6.19** A call of a user function must pass exactly as many arguments as the
 function has parameters (**E4007**; then no argument is checked against a

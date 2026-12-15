@@ -2,10 +2,16 @@
 
 Status: Draft. Nothing is implemented from it before it is frozen.
 
-Every section is a file of its own, so a task loads only the sections it
-needs. Rules are numbered `<section>.<n>` as in v0.0.1, and a rule that v0.0.1
-has keeps its number. Until a section is changed for v0.0.2, its text is that of
-[v0.0.1](../v0.0.1.md), revision 17, and names that version.
+The files listed below are one specification; "this document" and "this
+specification" in any of them mean all of them together. A section is a file
+of its own so that a task loads only the sections it needs.
+
+The specification states rules only; reasons live in
+[`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
+tests refer to them by number. Each rule that can be violated names the error
+code a conforming compiler reports. This draft starts with the rules and
+numbers of [v0.0.1](../v0.0.1.md), revision 17: until a section is changed for
+v0.0.2, its text is the one of v0.0.1 and names that version.
 
 The syntax is confirmed (decision D27 in [`docs/decisions.md`](../../docs/decisions.md)); its forms are in
 [`docs/design/syntax-v0.0.2.md`](../../docs/design/syntax-v0.0.2.md).
@@ -16,7 +22,8 @@ stated, so the error it names is the one reported. The file with no `main`
 in 4.7 is the one exception.
 
 There are two implementations, written independently from this specification:
-the **compiler** and the **reference interpreter**. Section 12.5 states what
+the **compiler** (`chidoli build` / `chidoli run`) and the **reference
+interpreter**. Section 12.5 states what
 each must do and where they must agree.
 
 | Section |
