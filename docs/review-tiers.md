@@ -7,7 +7,7 @@ model, and when round 2 runs, and how the workflow itself is reviewed.
 
 ## Who reviews
 
-Never the author. By branch:
+Never the author of the change. By branch:
 
 | Branch | Reviewers |
 | --- | --- |
@@ -93,7 +93,8 @@ ended, no round is left: the pull request gets `needs-human`, and the
 reviews the new tier adds, including a round 2 the new tier would have run
 with another model, are recorded as not run ([Before a human
 decision](#before-a-human-decision)).
-A move down is never made during review.
+A reviewer added within H counts as a move up. A move down is never made
+during review.
 
 ## Blocking or not
 

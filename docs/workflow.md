@@ -7,12 +7,10 @@ pass or fail, not an AI.** A human is involved in only three things:
 2. Accepting a version as complete.
 3. Accepting or rejecting a change to [decisions](decisions.md).
 
-Before anything reaches the human for one of these, two reviews have run,
-never by an author: the change itself, as
-[`review-tiers.md`](review-tiers.md) says by branch and tier, and the
-decision asked of the human ("Before a human decision" there). Findings are
-fixed or answered, and a review not run is named with its reason, before the
-human sees it.
+Before the human sees one of these, the change and the decision asked have
+each been reviewed, never by their own author, as
+[`review-tiers.md`](review-tiers.md) says. Findings are fixed or answered,
+and a review that did not run is named with its reason.
 
 Every human intervention is recorded in
 [`log/interventions.md`](../log/interventions.md).
@@ -82,8 +80,9 @@ no further human check:
    and a rejected example. Rules that only say how errors are reported or
    tested are exempt.
 5. A freeze review of the whole specification finds nothing blocking: by
-   Codex (GPT-6.3 Astra), then, if that finds nothing blocking, by
-   Antigravity (Gemini 4 Carbon) on the same commit. Blocking means
+   Codex (GPT-6.3 Astra), then, once none of its blocking findings is open,
+   by Antigravity (Gemini 4 Carbon) on the same commit; both count as one
+   review, and a fix starts a new one. Blocking means
    a finding that leaves one of these open or wrong: memory safety;
    undefined behavior; reproducibility (one implementation, given the same
    program, input, options and clock readings, always gives the same
@@ -119,8 +118,8 @@ under the exclusions of [Blocking or not](review-tiers.md#blocking-or-not).
 Claude Code alone never moves, nor answers *won't fix*, a finding about memory safety or
 undefined behavior, one that needs syntax, a decision or the maintainer, or
 one labeled `safety-hole`, `question` or `needs-human`: if it
-disagrees, it goes to the maintainer and the freeze waits. Before the
-freeze pull request, each reviewer whose blocking finding was moved or
+disagrees, it goes to the maintainer and the freeze waits. Before the next
+reviewer or the freeze pull request, each whose blocking finding was moved or
 answered *won't fix* is shown the answer and asked once, on the same
 commit, whether it maintains it; one maintained with a reason under
 condition 5, then or later, stays blocking until fixed or decided by
