@@ -156,6 +156,40 @@ func (g *cGenerator) cType(t *valueType) string {
 	if name := g.typeNames[t]; name != "" {
 		return name
 	}
+	// Emit each typedef after its dependencies, visiting fields in order.
+	type frame struct {
+		typ  *valueType
+		next int
+	}
+	var inline [8]frame
+	stack := append(inline[:0], frame{typ: t})
+	for len(stack) != 0 {
+		i := len(stack) - 1
+		f := &stack[i]
+		var child *valueType
+		switch {
+		case f.typ.record != nil:
+			fields := g.fields[f.typ.record]
+			if f.next < len(fields) {
+				child = g.resolve(fields[f.next].Type)
+			}
+		case f.typ.elem != nil && f.next == 0:
+			child = f.typ.elem
+		}
+		if child != nil {
+			f.next++
+			if g.typeNames[child] == "" {
+				stack = append(stack, frame{typ: child})
+			}
+			continue
+		}
+		g.emitType(f.typ)
+		stack = stack[:i]
+	}
+	return g.typeNames[t]
+}
+
+func (g *cGenerator) emitType(t *valueType) {
 	var name string
 	switch {
 	case t.record != nil:
@@ -164,20 +198,16 @@ func (g *cGenerator) cType(t *valueType) string {
 		}
 		name = user(t.record.Name.Text)
 		fields := g.fields[t.record]
-		fieldTypes := make([]string, len(fields))
-		for i, field := range fields {
-			fieldTypes[i] = g.cType(g.resolve(field.Type))
-		}
 		fmt.Fprintf(&g.types, "typedef struct %s {\n", name)
-		for i, field := range fields {
-			fmt.Fprintf(&g.types, "%s %s;\n", fieldTypes[i], user(field.Name.Text))
+		for _, field := range fields {
+			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[g.resolve(field.Type)], user(field.Name.Text))
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
 	case t.elem != nil:
-		key := cArray{g.cType(t.elem), t.length}
+		key := cArray{g.typeNames[t.elem], t.length}
 		if name = g.arrays[key]; name != "" {
 			g.typeNames[t] = name
-			return name
+			return
 		}
 		if g.code != nil {
 			panic("missing C array typedef")
@@ -209,7 +239,6 @@ func (g *cGenerator) cType(t *valueType) string {
 			name, t.size, name, t.align, name)
 	}
 	g.typeNames[t] = name
-	return name
 }
 
 func (g *cGenerator) scalar(t *valueType, v *value) string {
@@ -257,39 +286,58 @@ func (g *cGenerator) emitGlobal(n *ast.Binding) {
 	// Composite globals have static zero initialization. Populate nonzero
 	// values before entering user code, without expanding a filled array.
 	fmt.Fprintf(&g.declarations, "static %s %s;\n", g.cType(t), name)
-	fmt.Fprint(&g.globalInit, g.initialize(t, v, name))
+	g.initialize(t, v, name)
 }
 
-func (g *cGenerator) initialize(t *valueType, v *value, place string) string {
-	if t.numeric() || t == primitives["bool"] {
-		return fmt.Sprintf("%s = %s;\n", place, g.scalar(t, v))
+func (g *cGenerator) initialize(t *valueType, v *value, place string) {
+	type frame struct {
+		typ  *valueType
+		val  *value
+		next int
+		body []byte
 	}
-	if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
-		return ""
+	var inline [8]frame
+	stack := inline[:0]
+	// Reserve the name on entry and emit its definition after its children.
+	add := func(t *valueType, v *value, place string, out []byte) []byte {
+		if t.numeric() || t == primitives["bool"] {
+			return fmt.Appendf(out, "%s = %s;\n", place, g.scalar(t, v))
+		}
+		if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
+			return out
+		}
+		name := g.constants[v]
+		if name == "" {
+			name = fmt.Sprintf("chd_init_%d", len(g.constants))
+			g.constants[v] = name
+			stack = append(stack, frame{typ: t, val: v})
+		}
+		return fmt.Appendf(out, "%s(&%s);\n", name, place)
 	}
-	name := g.constants[v]
-	if name == "" {
-		name = fmt.Sprintf("chd_init_%d", len(g.constants))
-		g.constants[v] = name
-		var body strings.Builder
+	g.globalInit.Write(add(t, v, place, nil))
+	for len(stack) != 0 {
+		i := len(stack) - 1
+		f := &stack[i]
+		t, v, next := f.typ, f.val, f.next
+		f.next++
 		switch {
+		case v.repeated == nil && next == len(v.elements) || v.repeated != nil && next == 1:
+			fmt.Fprintf(&g.initializers, "static void %s(%s *chd_out) {\n%s}\n", g.constants[v], g.cType(t), f.body)
+			stack = stack[:i]
 		case t.record != nil:
-			for i, field := range g.fields[t.record] {
-				body.WriteString(g.initialize(g.resolve(field.Type), v.elements[i], "chd_out->"+user(field.Name.Text)))
-			}
+			field := g.fields[t.record][next]
+			body := add(g.resolve(field.Type), v.elements[next], "chd_out->"+user(field.Name.Text), f.body)
+			stack[i].body = body
 		case t.elem != nil && v.repeated != nil:
-			body.WriteString(g.initialize(t.elem, v.repeated, "chd_out->e[0]"))
-			fmt.Fprintf(&body, "for (size_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) chd_out->e[chdt_0] = chd_out->e[0];\n", t.length)
+			body := add(t.elem, v.repeated, "chd_out->e[0]", f.body)
+			stack[i].body = fmt.Appendf(body, "for (size_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) chd_out->e[chdt_0] = chd_out->e[0];\n", t.length)
 		case t.elem != nil:
-			for i, elem := range v.elements {
-				body.WriteString(g.initialize(t.elem, elem, fmt.Sprintf("chd_out->e[%d]", i)))
-			}
+			body := add(t.elem, v.elements[next], fmt.Sprintf("chd_out->e[%d]", next), f.body)
+			stack[i].body = body
 		default:
 			panic("unexpected composite constant")
 		}
-		fmt.Fprintf(&g.initializers, "static void %s(%s *chd_out) {\n%s}\n", name, g.cType(t), body.String())
 	}
-	return fmt.Sprintf("%s(&%s);\n", name, place)
 }
 
 func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
