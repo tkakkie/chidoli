@@ -659,6 +659,8 @@ expect 0 "as-app: results are still saved at the checkpoint" run_a $A "$tw" -- g
 echo $(( $(date +%s) - 36100 )) > "$lock/epoch"
 expect 0 "as-app: results are still saved past the budget" run_a $A "$tw" -- gh pr update-branch 7
 echo "$aepoch" > "$lock/epoch"; rm -f "$lock/checkpoint"
+mkdir "$tmp/bin120"; printf '#!/bin/sh\nexit 120\n' > "$tmp/bin120/gh"; chmod +x "$tmp/bin120/gh"
+expect 1 "as-app: a command's own 120 is not a missing token" env PATH="$tmp/bin120:$PATH" $A "$tw" -- gh x
 expect 2 "as-app: no command" run_a $A "$tw" -- gh
 expect 2 "as-app: another command" run_a $A "$tw" -- rm -rf x
 # A stub git logs a push and the credentials its options give.
@@ -693,6 +695,7 @@ git config --unset http.extraHeader
 git config url.ssh://git@github.com/.insteadOf https://github.com/
 rm -f "$GIT_LOG"
 expect 1 "as-app: no push with a rewritten address" run_a $A "$tw" -- push spec/x
+expect 1 "as-app: no push with a rewritten address that GIT_CONFIG hides" run_a env GIT_CONFIG=/dev/null $A "$tw" -- push spec/x
 [ -e "$GIT_LOG" ] && bad "nothing was pushed to it" || ok "nothing was pushed to it"
 git config --remove-section url.ssh://git@github.com/; git remote remove origin
 rm -f "$GIT_LOG"

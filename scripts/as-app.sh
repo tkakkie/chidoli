@@ -15,7 +15,8 @@
 # `gh pr create --head <branch>`.
 # Exit statuses: 120 no App token and 1 the push address is rewritten
 # (nothing was run), 2 usage error, otherwise those of orchestrate-lock.sh
-# run; a lost lock or the checkpoint is reported before a token is minted.
+# run (a command's own 120 becomes 1); a lost lock or the checkpoint is
+# reported before a token is minted.
 set -euo pipefail
 
 dir="$(cd "$(dirname "$0")" && pwd)"
@@ -59,15 +60,18 @@ app=$("$dir/app-token.sh") && [[ "$app" =~ ^[^[:space:]]+$ ]] && [ "$app" != nul
 empty=$(mktemp -d)
 trap 'rm -rf "$empty"' EXIT
 unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_REPO
-unset GIT_ASKPASS SSH_ASKPASS GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+unset GIT_ASKPASS SSH_ASKPASS GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 export GH_HOST=github.com GH_CONFIG_DIR="$empty" GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0
 export HOME="$empty" XDG_CONFIG_HOME="$empty" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_ALLOW_PROTOCOL=https
 if [ -n "$push" ]; then
+  st=0
   # A rewrite rule in the repository's own configuration could send the push
   # elsewhere, for example over SSH with the maintainer's key.
-  if git config --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' > /dev/null; then
-    echo "The repository's git configuration rewrites addresses; nothing was run." >&2
+  # Status 1 means that there is none.
+  git config --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' > /dev/null || st=$?
+  if [ "$st" -ne 1 ]; then
+    echo "The repository's git configuration rewrites addresses or cannot be read; nothing was run." >&2
     exit 1
   fi
 fi
@@ -75,4 +79,8 @@ export GH_TOKEN="$app"
 unset app
 st=0
 "$dir/orchestrate-lock.sh" run "$lock" ${budget[@]+"${budget[@]}"} -- "$@" || st=$?
+if [ "$st" -eq 120 ]; then
+  echo "The command exited with 120, reported as 1." >&2
+  st=1
+fi
 exit "$st"
