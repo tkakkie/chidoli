@@ -10,11 +10,12 @@ import (
 const stackBudget = 64 * 1024 * 1024
 
 type bodyInfo struct {
-	expressions map[ast.Expr]bodyExpression
-	bindings    map[*ast.Binding]bodyBinding
-	counters    map[*ast.For]*valueType
-	frameCosts  map[*ast.Function]int64
-	arrayTypes  []*valueType
+	expressions   []bodyExpression
+	bindings      map[*ast.Binding]bodyBinding
+	counters      map[*ast.For]*valueType
+	bindingCounts map[*ast.Function]int
+	frameCosts    map[*ast.Function]int64
+	arrayTypes    []*valueType
 }
 
 type bodyExpression struct {
@@ -34,7 +35,7 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 		if e.local != nil {
 			info.binding = e.local.binding
 		}
-		c.bodyInfo.expressions[node] = info
+		c.bodyInfo.expressions[node.ExprID()] = info
 	}
 	return e
 }
@@ -61,13 +62,19 @@ type flowLoop struct {
 
 func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 	f := flowCheck{
-		bodyInfo:   c.bodyInfo,
-		setDepth:   bits.Len(uint(len(c.bodyInfo.bindings))),
-		localDepth: make([]int, len(c.bodyInfo.bindings)),
+		bodyInfo: c.bodyInfo,
 	}
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
 		case *ast.Function:
+			count := f.bindingCounts[n]
+			f.setDepth = bits.Len(uint(count))
+			if cap(f.localDepth) < count {
+				f.localDepth = make([]int, count, max(count, 2*cap(f.localDepth)))
+			} else {
+				f.localDepth = f.localDepth[:count]
+				clear(f.localDepth)
+			}
 			f.frameCost = 256 + c.layout(c.resolve(n.Result))
 			for _, p := range n.Params {
 				f.frameCost += c.layout(c.resolve(p.Type))
@@ -219,8 +226,8 @@ func (f *flowCheck) assign(n *ast.Assign, path flowPath, loop *flowLoop) flowPat
 }
 
 func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
-	info, ok := f.expressions[ungroup(node)]
-	if !ok || info.typ == nil {
+	info := f.expressions[ungroup(node).ExprID()]
+	if info.typ == nil {
 		panic("missing body type information for expression")
 	}
 	return info
@@ -289,7 +296,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 
 // initSet is a persistent set keyed by binding ID. Branches share unchanged
 // subtrees, so joins inspect changes without copying all in-scope bindings.
-// IDs are unique, including in sibling scopes, and need no scope cleanup.
+// IDs are unique within a function, including in sibling scopes.
 type initSet struct {
 	left, right *initSet
 }

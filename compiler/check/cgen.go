@@ -24,8 +24,6 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 		typeNames: make(map[*valueType]string), arrays: make(map[cArray]string),
 		constants: make(map[*value]string),
 	}
-	// Literal classification is used by type checking, not by C emission.
-	c.literals = nil
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
@@ -401,8 +399,8 @@ func (g *cGenerator) guard(cond, code string, at lexer.Position, message string)
 }
 
 func (g *cGenerator) info(e ast.Expr) bodyExpression {
-	info, ok := g.bodyInfo.expressions[ungroup(e)]
-	if !ok || info.typ == nil {
+	info := g.bodyInfo.expressions[ungroup(e).ExprID()]
+	if info.typ == nil {
 		panic("missing checked expression")
 	}
 	return info

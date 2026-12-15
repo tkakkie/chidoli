@@ -25,8 +25,9 @@ const (
 )
 
 type parser struct {
-	tokens []lexer.Token
-	next   int
+	tokens    []lexer.Token
+	next      int
+	exprCount int
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -46,7 +47,7 @@ func Parse(tokens []lexer.Token) (tree *ast.Program, diagnostic *lexer.Diagnosti
 	}()
 	p := parser{tokens: tokens}
 	program := p.program()
-	program.TokenCount = len(tokens)
+	program.ExprCount = p.exprCount
 	return program, nil
 }
 

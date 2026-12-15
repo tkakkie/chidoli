@@ -19,10 +19,14 @@ func (c *checker) checkBodies(program *ast.Program) {
 			continue
 		}
 		c.locals = make(map[string]*local)
+		c.nextBindingID = 0
 		for _, param := range fn.Params {
 			c.locals[param.Name.Text] = &local{typ: c.resolve(param.Type)}
 		}
 		c.block(fn.Body, c.resolve(fn.Result))
+		if c.bodyInfo != nil {
+			c.bodyInfo.bindingCounts[fn] = c.nextBindingID
+		}
 		c.locals = nil
 	}
 }
@@ -67,7 +71,8 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 		}
 		c.declareLocal(n.Name, t, n)
 		if info := c.bodyInfo; info != nil {
-			info.bindings[n] = bodyBinding{typ: t, id: len(info.bindings)}
+			info.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
+			c.nextBindingID++
 		}
 	case *ast.Assign:
 		c.assignment(n)

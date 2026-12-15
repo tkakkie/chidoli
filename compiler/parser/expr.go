@@ -26,6 +26,12 @@ func (p *parser) expression(header, inside bool) ast.Expr {
 	return p.binary(1, 0, header, inside)
 }
 
+func (p *parser) exprAt(pos lexer.Position) ast.ExprAt {
+	at := ast.NewExprAt(pos, p.exprCount)
+	p.exprCount++
+	return at
+}
+
 func (p *parser) binary(minPrec, unaryRun int, header, inside bool) ast.Expr {
 	left := p.operand(minPrec, unaryRun, header, inside)
 	compared := false
@@ -43,7 +49,7 @@ func (p *parser) binary(minPrec, unaryRun int, header, inside bool) ast.Expr {
 		}
 		p.take()
 		right := p.binary(prec+1, 0, header, inside)
-		left = &ast.Binary{At: ast.At(left.Position()), Left: left, Right: right, Op: op}
+		left = &ast.Binary{ExprAt: p.exprAt(left.Position()), Left: left, Right: right, Op: op}
 	}
 }
 
@@ -58,12 +64,12 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 		if t.Kind == "not" {
 			binding = notPrec
 		}
-		return &ast.Unary{At: ast.At(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header, inside)}
+		return &ast.Unary{ExprAt: p.exprAt(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header, inside)}
 	}
 
 	e := p.primary(header, inside)
 	for hasKind(p.peek().Kind, ".", "[") {
-		at := ast.At(e.Position())
+		at := p.exprAt(e.Position())
 		switch p.peek().Kind {
 		case ".":
 			dot := p.take()
@@ -78,10 +84,10 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 				}
 				fail(dot, "E2002", "method syntax", help)
 			}
-			e = &ast.Field{At: at, Base: e, Dot: dot.Position, Name: name}
+			e = &ast.Field{ExprAt: at, Base: e, Dot: dot.Position, Name: name}
 		case "[":
 			open := p.take()
-			e = &ast.Index{At: at, Base: e, Open: open.Position, Index: p.delimitedExpr("]")}
+			e = &ast.Index{ExprAt: at, Base: e, Open: open.Position, Index: p.delimitedExpr("]")}
 		default:
 			panic("unexpected postfix operator")
 		}
@@ -94,27 +100,27 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 		p.inside()
 	}
 	t := p.peek()
-	at := ast.At(t.Position)
+	at := p.exprAt(t.Position)
 	switch t.Kind {
 	case lexer.Integer, lexer.Float, "true", "false":
-		return &ast.Literal{At: at, Token: p.take()}
+		return &ast.Literal{ExprAt: at, Token: p.take()}
 	case lexer.Identifier:
 		p.take()
 		if p.peek().Kind == "(" {
 			args := list(p, p.take(), ")", "", func() ast.Expr { return p.expression(false, true) })
-			return &ast.Call{At: at, Callee: t, Args: args}
+			return &ast.Call{ExprAt: at, Callee: t, Args: args}
 		}
 		if !header && p.peek().Kind == "{" && t.Text[0] >= 'A' && t.Text[0] <= 'Z' {
 			fields := list(p, p.take(), "}", "", p.fieldInit)
-			return &ast.StructLiteral{At: at, Name: t, Fields: fields}
+			return &ast.StructLiteral{ExprAt: at, Name: t, Fields: fields}
 		}
-		return &ast.Name{At: at, Token: t}
+		return &ast.Name{ExprAt: at, Token: t}
 	case "(":
 		p.take()
-		return &ast.Group{At: at, Value: p.delimitedExpr(")")}
+		return &ast.Group{ExprAt: at, Value: p.delimitedExpr(")")}
 	case "[":
 		elems := list(p, p.take(), "]", "array elements", func() ast.Expr { return p.expression(false, true) })
-		return &ast.ArrayLiteral{At: at, Elems: elems}
+		return &ast.ArrayLiteral{ExprAt: at, Elems: elems}
 	case "if":
 		fail(t, "E2009", "if used as an expression", helpIf)
 	default:

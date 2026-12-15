@@ -57,7 +57,7 @@ type checker struct {
 	records       map[*ast.Struct]*valueType
 	fields        map[*ast.Struct][]*ast.Member
 	types         map[ast.Type]*valueType
-	literals      map[ast.Expr]lexer.Kind
+	literals      []literalClass
 	globals       map[*ast.Binding]*global
 	recursive     map[*ast.Struct]bool
 	enforceBudget bool
@@ -67,6 +67,7 @@ type checker struct {
 	captured      *lexer.Diagnostic
 	locals        map[string]*local
 	localNames    []string
+	nextBindingID int
 	lengthLiteral *bool // Set by a struct literal while typing a length.
 	bodyInfo      *bodyInfo
 }
@@ -75,11 +76,6 @@ type checker struct {
 func Check(program *ast.Program) *lexer.Diagnostic {
 	_, first := analyze(program)
 	return first
-}
-
-func expressionCapacity(program *ast.Program) int {
-	// Allow one expression per two tokens, with a bounded initial reservation.
-	return min(program.TokenCount/2, 300_000)
 }
 
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
@@ -105,14 +101,16 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	c.evaluateGlobals(program)
 	if first == nil {
 		c.bodyInfo = &bodyInfo{
-			expressions: make(map[ast.Expr]bodyExpression, expressionCapacity(program)),
-			bindings:    make(map[*ast.Binding]bodyBinding),
-			counters:    make(map[*ast.For]*valueType),
-			frameCosts:  make(map[*ast.Function]int64),
+			expressions:   make([]bodyExpression, program.ExprCount),
+			bindings:      make(map[*ast.Binding]bodyBinding),
+			counters:      make(map[*ast.For]*valueType),
+			bindingCounts: make(map[*ast.Function]int),
+			frameCosts:    make(map[*ast.Function]int64),
 		}
 		c.checkBodies(program)
 	}
 	if first == nil {
+		c.literals = nil
 		first = c.checkFlow(program)
 	}
 	return c, first
@@ -122,7 +120,7 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
 		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*valueType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*valueType),
-		literals: make(map[ast.Expr]lexer.Kind, expressionCapacity(program)),
+		literals: make([]literalClass, program.ExprCount),
 		globals:  make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
 		report: report,
 	}

@@ -28,14 +28,32 @@ type Type interface {
 
 type Expr interface {
 	Node
+	ExprID() int
 	expr()
 }
+
+// ExprAt identifies an expression in a parsed program.
+type ExprAt struct {
+	// Positions from the lexer fit within the 4 MiB source limit.
+	line, column uint32
+	id           int
+}
+
+func NewExprAt(pos lexer.Position, id int) ExprAt {
+	return ExprAt{line: uint32(pos.Line), column: uint32(pos.Column), id: id}
+}
+
+func (at ExprAt) Position() lexer.Position {
+	return lexer.Position{Line: int(at.line), Column: int(at.column)}
+}
+
+func (at ExprAt) ExprID() int { return at.id }
 
 type Program struct {
 	At
 	Decls []Decl
-	// TokenCount is the number of parsed tokens, used for allocation hints.
-	TokenCount int
+	// ExprCount is the number of expressions, with IDs starting at zero.
+	ExprCount int
 }
 
 type Function struct {
@@ -134,45 +152,45 @@ func (*For) stmt()      {}
 func (*Jump) stmt()     {}
 
 type Name struct {
-	At
+	ExprAt
 	Token lexer.Token
 }
 
 type Literal struct {
-	At
+	ExprAt
 	Token lexer.Token
 }
 
 type Group struct {
-	At
+	ExprAt
 	Value Expr
 }
 
 type Unary struct {
-	At
+	ExprAt
 	Op    lexer.Token
 	Value Expr
 }
 
 type Binary struct {
-	At
+	ExprAt
 	Left, Right Expr
 	Op          lexer.Token
 }
 
 type Call struct {
-	At
+	ExprAt
 	Callee lexer.Token
 	Args   []Expr
 }
 
 type ArrayLiteral struct {
-	At
+	ExprAt
 	Elems []Expr
 }
 
 type StructLiteral struct {
-	At
+	ExprAt
 	Name   lexer.Token
 	Fields []FieldInit
 }
@@ -184,14 +202,14 @@ type FieldInit struct {
 }
 
 type Field struct {
-	At
+	ExprAt
 	Base Expr
 	Dot  lexer.Position
 	Name lexer.Token
 }
 
 type Index struct {
-	At
+	ExprAt
 	Base  Expr
 	Open  lexer.Position
 	Index Expr
