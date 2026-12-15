@@ -13,6 +13,7 @@ type bodyInfo struct {
 	expressions map[ast.Expr]bodyExpression
 	bindings    map[*ast.Binding]bodyBinding
 	counters    map[*ast.For]*valueType
+	frameCosts  map[*ast.Function]int64
 }
 
 type bodyExpression struct {
@@ -71,6 +72,7 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 				f.frameCost += c.layout(c.resolve(p.Type))
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)
+			f.frameCosts[n] = f.frameCost
 			if n.Result != nil && end.reachable {
 				f.error(n.Body.Close, "E5005", "function can reach the end without returning a value")
 			}

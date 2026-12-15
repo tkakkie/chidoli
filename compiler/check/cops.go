@@ -1,0 +1,300 @@
+package check
+
+import (
+	"fmt"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+func (g *cGenerator) expression(e ast.Expr) string {
+	e = ungroup(e)
+	t := g.info(e).typ
+	switch n := e.(type) {
+	case *ast.Name, *ast.Index:
+		return g.storage(t, g.access(e))
+	case *ast.Field:
+		base := g.info(n.Base)
+		if base.typ.elem != nil {
+			if base.place {
+				g.access(n.Base) // Evaluate indices and their checks without reading the place.
+			} else {
+				g.expression(n.Base)
+			}
+			return g.storage(t, fmt.Sprintf("(int64_t)%d", base.typ.length))
+		}
+		return g.storage(t, g.access(n))
+	case *ast.Literal:
+		return g.literal(t, n.Token, false)
+	case *ast.Unary:
+		if literal, ok := n.Value.(*ast.Literal); n.Op.Kind == "-" && ok {
+			return g.literal(t, literal.Token, true)
+		}
+		a := g.expression(n.Value)
+		g.line(n.Op.Position)
+		switch n.Op.Kind {
+		case "not":
+			return g.storage(t, "!"+a)
+		case "~":
+			return g.storage(t, fmt.Sprintf("(%s)(~(uint64_t)%s)", g.cType(t), a))
+		case "-":
+			if t.integer() {
+				return g.checkedArithmetic(t, n.Op.Position, "sub", "0", a)
+			}
+			return g.storage(t, "-"+a)
+		default:
+			panic("unexpected unary operator")
+		}
+	case *ast.Binary:
+		a := g.expression(n.Left)
+		if n.Op.Kind == "and" || n.Op.Kind == "or" {
+			r := g.storage(t, a)
+			test := r
+			if n.Op.Kind == "or" {
+				test = "!" + test
+			}
+			g.emit("if (%s) {", test)
+			g.emit("%s = %s;", r, g.expression(n.Right))
+			g.emit("}")
+			return r
+		}
+		b := g.expression(n.Right)
+		return g.binaryCode(n.Op, g.info(n.Left).typ, a, b)
+	case *ast.Call:
+		return g.callCode(n, t)
+	case *ast.ArrayLiteral:
+		if len(n.Elems) == 0 {
+			return g.storage(t, "{0}")
+		}
+		r := g.storage(t, "")
+		for i, elem := range n.Elems {
+			g.emit("%s.e[%d] = %s;", r, i, g.expression(elem))
+		}
+		return r
+	case *ast.StructLiteral:
+		r := g.storage(t, "")
+		for _, field := range n.Fields {
+			g.emit("%s.%s = %s;", r, user(field.Name.Text), g.expression(field.Value))
+		}
+		return r
+	default:
+		panic("unexpected expression syntax")
+	}
+}
+
+func (g *cGenerator) literal(t *valueType, token lexer.Token, negative bool) string {
+	switch token.Kind {
+	case "true", "false":
+		return g.storage(t, token.Text)
+	case lexer.Integer, lexer.Float:
+		v := g.number(token, token.Position, t, negative).op.apply(nil)
+		return g.storage(t, g.scalar(t, v))
+	default:
+		panic("unexpected literal token")
+	}
+}
+
+// access emits a C designator. Each index is evaluated and checked once.
+// When the receiver is already a place, forming the designator reads no value.
+func (g *cGenerator) access(e ast.Expr) string {
+	switch n := ungroup(e).(type) {
+	case *ast.Name:
+		name := user(n.Token.Text)
+		if g.parameters[n.Token.Text] {
+			return "chd_args->" + name
+		}
+		return name
+	case *ast.Field:
+		return g.receiver(n.Base) + "." + user(n.Name.Text)
+	case *ast.Index:
+		base := g.receiver(n.Base)
+		i := g.expression(n.Index)
+		length := g.info(n.Base).typ.length
+		if length == 0 {
+			g.stop("R0201", n.Open, "index out of bounds")
+			// Supply a designator for subsequent dead C, without accessing
+			// a member that does not exist in the zero-length representation.
+			return fmt.Sprintf("(*(%s *)0)", g.cType(g.info(n).typ))
+		}
+		if !g.info(n.Index).typ.unsigned {
+			g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
+		}
+		g.guard(fmt.Sprintf("(uint64_t)%s >= %d", i, length), "R0201", n.Open, "index out of bounds")
+		return fmt.Sprintf("%s.e[%s]", base, i)
+	default:
+		panic("unexpected access syntax")
+	}
+}
+
+func (g *cGenerator) receiver(e ast.Expr) string {
+	if g.info(e).place {
+		return g.access(e)
+	}
+	return g.expression(e)
+}
+
+func (g *cGenerator) checkedArithmetic(t *valueType, at lexer.Position, op, a, b string) string {
+	r := g.storage(t, "")
+	g.guard(fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, a, b, r),
+		"R0101", at, "integer overflow")
+	return r
+}
+
+func (g *cGenerator) binaryCode(op lexer.Token, t *valueType, a, b string) string {
+	at := op.Position
+	g.line(at)
+	switch op.Kind {
+	case "+", "-", "*":
+		if t.integer() {
+			builtin := map[lexer.Kind]string{"+": "add", "-": "sub", "*": "mul"}[op.Kind]
+			return g.checkedArithmetic(t, at, builtin, a, b)
+		}
+	case "/", "%":
+		if t.integer() {
+			g.guard(b+" == 0", "R0102", at, "division by zero")
+			if !t.unsigned {
+				g.guard(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.bits, b), "R0101", at, "integer overflow")
+			}
+		}
+	case "<<", ">>":
+		return g.shiftCode(t, at, a, b, op.Kind == ">>", false)
+	case "&", "|", "^":
+		return g.storage(t, fmt.Sprintf("(%s)(%s %s %s)", g.cType(t), a, op.Kind, b))
+	case "==", "!=", "<", "<=", ">", ">=":
+		return g.storage(primitives["bool"], fmt.Sprintf("%s %s %s", a, op.Kind, b))
+	default:
+		panic("unexpected binary operator")
+	}
+	return g.storage(t, fmt.Sprintf("%s %s %s", a, op.Kind, b))
+}
+
+func (g *cGenerator) shiftCode(t *valueType, at lexer.Position, a, b string, right, wrapping bool) string {
+	g.guard(fmt.Sprintf("%s >= %d", b, t.bits), "R0103", at, "shift amount out of range")
+	if right {
+		return g.storage(t, fmt.Sprintf("%s >> (int)%s", a, b))
+	}
+	r := g.storage(t, fmt.Sprintf("(%s)((uint64_t)%s << (int)%s)", g.cType(t), a, b))
+	if !wrapping {
+		cond := fmt.Sprintf("(%s >> (int)%s) != %s", r, b, a)
+		if t.unsigned {
+			cond = fmt.Sprintf("%s > 0 && ((uint64_t)%s >> (%d - (int)%s)) != 0", b, a, t.bits, b)
+		}
+		g.guard(cond, "R0101", at, "integer overflow")
+	}
+	return r
+}
+
+func (g *cGenerator) conversion(to, from *valueType, at lexer.Position, a string) string {
+	if to.integer() && from.floating {
+		trunc := "trunc"
+		if from.bits == 32 {
+			trunc = "truncf"
+		}
+		a = g.storage(from, fmt.Sprintf("%s(%s)", trunc, a))
+		lo, hi := "0.0", fmt.Sprintf("0x1p%d", to.bits)
+		if !to.unsigned {
+			hi = fmt.Sprintf("0x1p%d", to.bits-1)
+			lo = "-" + hi
+		}
+		if from.bits == 32 {
+			lo += "f"
+			hi += "f"
+		}
+		g.guard(fmt.Sprintf("isnan(%s) || !(%s <= %s && %s < %s)", a, lo, a, a, hi),
+			"R0104", at, "conversion out of range")
+	}
+	if to.integer() && from.integer() {
+		if !from.unsigned && to.unsigned {
+			g.guard(a+" < 0", "R0104", at, "conversion out of range")
+		} else if !to.unsigned && !from.unsigned && from.bits > to.bits {
+			g.guard(fmt.Sprintf("%s < INT%d_MIN", a, to.bits), "R0104", at, "conversion out of range")
+		}
+		maxBits := to.bits - boolNumber(!to.unsigned)
+		if from.bits-boolNumber(!from.unsigned) > maxBits {
+			limit := fmt.Sprintf("INT%d_MAX", to.bits)
+			if to.unsigned {
+				limit = fmt.Sprintf("UINT%d_MAX", to.bits)
+			}
+			// Keep signed negative values on the signed side of the comparison
+			// unless a preceding check has already ruled them out.
+			lhs := a
+			if from.unsigned || to.unsigned {
+				lhs = "(uint64_t)" + a
+			}
+			g.guard(fmt.Sprintf("%s > %s", lhs, limit), "R0104", at, "conversion out of range")
+		}
+	}
+	return g.storage(to, fmt.Sprintf("(%s)%s", g.cType(to), a))
+}
+
+func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
+	args := make([]string, len(n.Args))
+	for i, e := range n.Args {
+		args[i] = g.expression(e)
+	}
+	at, name := n.Callee.Position, n.Callee.Text
+	g.line(at)
+	if fn, ok := g.names[name].(*ast.Function); ok {
+		return g.userCall(fn, t, at, args)
+	}
+	if primitives[name] != nil {
+		return g.conversion(t, g.info(n.Args[0]).typ, at, args[0])
+	}
+	switch name {
+	case "print":
+		g.emit("chd_print_%s(%s);", primitiveName(g.info(n.Args[0]).typ), args[0])
+	case "assert":
+		g.guard("!"+args[0], "R0301", at, "assertion failed")
+	case "select":
+		return g.storage(t, fmt.Sprintf("%s ? %s : %s", args[0], args[1], args[2]))
+	case "copy":
+		// The operand's materialization is the copy's result temporary.
+		return args[0]
+	case "zeroed":
+		return g.storage(t, "{0}")
+	case "filled":
+		if t.length == 0 {
+			return g.storage(t, "{0}")
+		}
+		r, i := g.storage(t, ""), g.temp()
+		g.emit("for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.length, i, r, i, args[0])
+		return r
+	case "clock_ns":
+		return g.storage(t, "chd_clock_ns()")
+	case "wrapping_neg":
+		return g.storage(t, fmt.Sprintf("(%s)(UINT64_C(0) - (uint64_t)%s)", g.cType(t), args[0]))
+	case "wrapping_add", "wrapping_sub", "wrapping_mul":
+		op := map[string]string{"wrapping_add": "+", "wrapping_sub": "-", "wrapping_mul": "*"}[name]
+		return g.storage(t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], op, args[1]))
+	case "wrapping_shl":
+		return g.shiftCode(t, at, args[0], args[1], false, true)
+	default:
+		panic("unexpected builtin")
+	}
+	return ""
+}
+
+func (g *cGenerator) userCall(fn *ast.Function, t *valueType, at lexer.Position, args []string) string {
+	var arg string
+	if len(args) != 0 {
+		params := g.temp()
+		g.emit("%s %s;", paramsType(fn), params)
+		for i, a := range args {
+			g.emit("%s.%s = %s;", params, user(fn.Params[i].Name.Text), a)
+		}
+		arg = "&" + params
+	}
+	cost := costName(fn)
+	g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
+	g.emit("chd_used += %s;", cost)
+	g.line(at)
+	call := fmt.Sprintf("%s(%s)", user(fn.Name.Text), arg)
+	var r string
+	if t == nil {
+		g.emit("%s;", call)
+	} else {
+		r = g.storage(t, call)
+	}
+	g.emit("chd_used -= %s;", cost)
+	return r
+}

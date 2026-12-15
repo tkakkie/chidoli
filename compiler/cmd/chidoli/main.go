@@ -28,16 +28,30 @@ func recoverInternal(stderr io.Writer, action func() int) (code int) {
 }
 
 func run(args []string, stderr io.Writer) int {
-	path, err := sourcePath(args)
+	options, err := parseOptions(args)
 	if err != nil {
 		fmt.Fprintln(stderr, "usage error:", err)
 		return 2
 	}
+	path := options.source
 	source, err := readSource(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "usage error: cannot read %q: %q\n", path, err.Error())
 		return 2
 	}
+	if options.command == "build" {
+		outputs, err := reserveOutputs(options)
+		if err != nil {
+			return usage(stderr, err)
+		}
+		defer outputs.cleanup()
+		return compileSource(options, source, outputs, stderr)
+	}
+	return compileSource(options, source, nil, stderr)
+}
+
+func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer) int {
+	path := options.source
 	tokens, diagnostic := lexer.Scan(source)
 	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
@@ -48,51 +62,103 @@ func run(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
-	if diagnostic := check.Check(tree); diagnostic != nil {
+	dir, err := os.MkdirTemp("", "chidoli-")
+	if err != nil {
+		return usage(stderr, err)
+	}
+	defer os.RemoveAll(dir)
+	cFile := filepath.Join(dir, "program.c")
+	generated, err := os.Create(cFile)
+	if err != nil {
+		return usage(stderr, err)
+	}
+	defer generated.Close()
+	costs, diagnostic, err := check.Translate(tree, path, options.virtualClock, generated)
+	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
-	fmt.Fprintln(stderr, "internal error: not implemented yet: code generation")
-	return 3
+	if err != nil {
+		return usage(stderr, err)
+	}
+	if err := generated.Close(); err != nil {
+		return usage(stderr, err)
+	}
+	if outputs != nil && outputs.c != nil {
+		if err := outputs.c.write(cFile, false); err != nil {
+			return usage(stderr, err)
+		}
+	}
+	exe := filepath.Join(dir, "program")
+	if err := compileC(cFile, exe, options.sanitize, stderr); err != nil {
+		return usage(stderr, err)
+	}
+	if err := checkStackReports(dir, costs); err != nil {
+		fmt.Fprintln(stderr, "internal error:", err)
+		return 3
+	}
+	if outputs == nil {
+		return execute(exe, stderr)
+	}
+	if err := outputs.exe.write(exe, true); err != nil {
+		return usage(stderr, err)
+	}
+	return 0
 }
 
-func sourcePath(args []string) (string, error) {
+type options struct {
+	command, source, exe, emitC          string
+	hasExe, hasC, sanitize, virtualClock bool
+}
+
+func parseOptions(args []string) (options, error) {
+	var opts options
 	if len(args) == 0 || (args[0] != "build" && args[0] != "run") {
-		return "", errors.New("expected build or run")
+		return opts, errors.New("expected build or run")
 	}
-	command, args := args[0], args[1:]
+	opts.command, args = args[0], args[1:]
 	seen := make(map[string]bool)
-	path := ""
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
 		switch {
-		case command == "build" && (arg == "-o" || arg == "--emit-c"):
+		case opts.command == "build" && (arg == "-o" || arg == "--emit-c"):
 			if len(args) == 0 {
-				return "", fmt.Errorf("missing value for %s", arg)
+				return opts, fmt.Errorf("missing value for %s", arg)
+			}
+			if arg == "-o" {
+				opts.exe, opts.hasExe = args[0], true
+			} else {
+				opts.emitC, opts.hasC = args[0], true
 			}
 			args = args[1:]
-		case arg == "--sanitize" || arg == "--virtual-clock":
+		case arg == "--sanitize":
+			opts.sanitize = true
+		case arg == "--virtual-clock":
+			opts.virtualClock = true
 		case strings.HasPrefix(arg, "-"):
-			return "", fmt.Errorf("unknown option %q", arg)
+			return opts, fmt.Errorf("unknown option %q", arg)
 		default:
 			_, base := filepath.Split(arg)
-			if path != "" || len(base) <= len(".chi") || !strings.HasSuffix(base, ".chi") ||
+			if opts.source != "" || len(base) <= len(".chi") || !strings.HasSuffix(base, ".chi") ||
 				strings.IndexFunc(arg, func(r rune) bool { return r < 0x20 }) >= 0 {
-				return "", errors.New("expected exactly one valid .chi source path")
+				return opts, errors.New("expected exactly one valid .chi source path")
 			}
-			path = arg
+			opts.source = arg
 			continue
 		}
 		if seen[arg] {
-			return "", fmt.Errorf("repeated option %s", arg)
+			return opts, fmt.Errorf("repeated option %s", arg)
 		}
 		seen[arg] = true
 	}
-	if path == "" {
-		return "", errors.New("missing .chi source path")
+	if opts.source == "" {
+		return opts, errors.New("missing .chi source path")
 	}
-	return path, nil
+	if !opts.hasExe {
+		opts.exe = strings.TrimSuffix(filepath.Base(opts.source), ".chi")
+	}
+	return opts, nil
 }
 
 func readSource(path string) ([]byte, error) {

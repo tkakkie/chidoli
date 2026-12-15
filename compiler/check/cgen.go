@@ -1,0 +1,423 @@
+package check
+
+import (
+	"fmt"
+	"io"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+// Translate checks program and, on success, writes its standalone C translation.
+// The returned costs are keyed by the C symbols checked against -fstack-usage.
+func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *lexer.Diagnostic, error) {
+	c, diagnostic := analyze(program)
+	if diagnostic != nil {
+		return nil, diagnostic, nil
+	}
+	g := cGenerator{
+		checker: c, path: cString(path),
+		typeNames: make(map[*valueType]string), arrays: make(map[cArray]string),
+		constants: make(map[*value]string),
+	}
+	costs := make(map[string]int64)
+	for _, decl := range program.Decls {
+		switch n := decl.(type) {
+		case *ast.Struct:
+			g.cType(c.records[n])
+		case *ast.Binding:
+			g.emitGlobal(n)
+		case *ast.Function:
+			costs[user(n.Name.Text)] = c.bodyInfo.frameCosts[n]
+			g.functionDecl(n)
+		default:
+			panic("unexpected declaration")
+		}
+	}
+	for _, decl := range program.Decls {
+		if fn, ok := decl.(*ast.Function); ok {
+			g.function(fn)
+		}
+	}
+	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
+		stackBudget, costs["chdu_main"], boolNumber(virtualClock), g.path)
+	if err == nil {
+		for _, part := range []string{cRuntime, g.types.String(), g.declarations.String(), g.initializers.String(),
+			"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n", g.code.String(), cEntry} {
+			if _, err = io.WriteString(out, part); err != nil {
+				break
+			}
+		}
+	}
+	return costs, nil, err
+}
+
+type cArray struct {
+	elem   string
+	length int64
+}
+
+type cGenerator struct {
+	*checker
+	sourceStarted                                       bool
+	path                                                string
+	next                                                int
+	typeNames                                           map[*valueType]string
+	arrays                                              map[cArray]string
+	constants                                           map[*value]string
+	parameters                                          map[string]bool
+	types, declarations, initializers, globalInit, code strings.Builder
+}
+
+func user(name string) string { return "chdu_" + name }
+
+func boolNumber(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func cString(s string) string {
+	var result strings.Builder
+	result.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case ch == '\\' || ch == '"':
+			result.WriteByte('\\')
+			result.WriteByte(ch)
+		case ch == '?' || ch < 0x20 || ch > 0x7e:
+			fmt.Fprintf(&result, "\\%03o", ch)
+		default:
+			result.WriteByte(ch)
+		}
+	}
+	result.WriteByte('"')
+	return result.String()
+}
+
+func (g *cGenerator) emit(format string, args ...any) {
+	fmt.Fprintf(&g.code, format+"\n", args...)
+}
+
+func (g *cGenerator) line(at lexer.Position) {
+	if !g.sourceStarted {
+		g.emit("#line %d %s", at.Line, g.path)
+		g.sourceStarted = true
+		return
+	}
+	g.emit("#line %d", at.Line)
+}
+
+func primitiveName(t *valueType) string {
+	switch {
+	case t == primitives["bool"]:
+		return "bool"
+	case t.floating:
+		return fmt.Sprintf("f%d", t.bits)
+	case t.integer() && t.unsigned:
+		return fmt.Sprintf("u%d", t.bits)
+	case t.integer():
+		return fmt.Sprintf("i%d", t.bits)
+	default:
+		panic("expected a primitive type")
+	}
+}
+
+func (g *cGenerator) cType(t *valueType) string {
+	if t == nil {
+		return "void"
+	}
+	if name := g.typeNames[t]; name != "" {
+		return name
+	}
+	var name string
+	switch {
+	case t.record != nil:
+		name = user(t.record.Name.Text)
+		fields := g.fields[t.record]
+		fieldTypes := make([]string, len(fields))
+		for i, field := range fields {
+			fieldTypes[i] = g.cType(g.resolve(field.Type))
+		}
+		fmt.Fprintf(&g.types, "typedef struct %s {\n", name)
+		for i, field := range fields {
+			fmt.Fprintf(&g.types, "%s %s;\n", fieldTypes[i], user(field.Name.Text))
+		}
+		fmt.Fprintf(&g.types, "} %s;\n", name)
+	case t.elem != nil:
+		key := cArray{g.cType(t.elem), t.length}
+		if name = g.arrays[key]; name != "" {
+			g.typeNames[t] = name
+			return name
+		}
+		name = fmt.Sprintf("chd_arr_%d", len(g.arrays))
+		g.arrays[key] = name
+		if t.length == 0 {
+			fmt.Fprintf(&g.types, "typedef struct { char unused; } %s;\n", name)
+		} else {
+			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", key.elem, t.length, name)
+		}
+	case t.integer():
+		prefix := ""
+		if t.unsigned {
+			prefix = "u"
+		}
+		name = fmt.Sprintf("%sint%d_t", prefix, t.bits)
+	case t == primitives["bool"]:
+		name = "bool"
+	case t == primitives["f32"]:
+		name = "float"
+	case t == primitives["f64"]:
+		name = "double"
+	default:
+		panic("unexpected checked type")
+	}
+	if t.elem != nil || t.record != nil {
+		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
+			name, t.size, name, t.align, name)
+	}
+	g.typeNames[t] = name
+	return name
+}
+
+func (g *cGenerator) scalar(t *valueType, v *value) string {
+	switch {
+	case t.integer():
+		if t.unsigned {
+			return fmt.Sprintf("(%s)UINT64_C(%s)", g.cType(t), v.integer)
+		}
+		n := v.integer.Int64()
+		if n == math.MinInt64 {
+			return "INT64_MIN"
+		}
+		if n < 0 {
+			return fmt.Sprintf("(%s)(-INT64_C(%d))", g.cType(t), -n)
+		}
+		return fmt.Sprintf("(%s)INT64_C(%d)", g.cType(t), n)
+	case t.floating:
+		switch {
+		case math.IsNaN(v.float):
+			return "NAN"
+		case math.IsInf(v.float, 1):
+			return "INFINITY"
+		case math.IsInf(v.float, -1):
+			return "-INFINITY"
+		}
+		s := strconv.FormatFloat(v.float, 'x', -1, t.bits)
+		if t.bits == 32 {
+			s += "f"
+		}
+		return s
+	case t == primitives["bool"]:
+		return strconv.FormatBool(v.boolean)
+	default:
+		panic("expected scalar constant")
+	}
+}
+
+func (g *cGenerator) emitGlobal(n *ast.Binding) {
+	global := g.globals[n]
+	t, v, name := global.typ, global.value, user(n.Name.Text)
+	if t.numeric() || t == primitives["bool"] {
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.scalar(t, v))
+		return
+	}
+	// Composite globals have static zero initialization. Populate nonzero
+	// values before entering user code, without expanding a filled array.
+	fmt.Fprintf(&g.declarations, "static %s %s;\n", g.cType(t), name)
+	fmt.Fprint(&g.globalInit, g.initialize(t, v, name))
+}
+
+func (g *cGenerator) initialize(t *valueType, v *value, place string) string {
+	if t.numeric() || t == primitives["bool"] {
+		return fmt.Sprintf("%s = %s;\n", place, g.scalar(t, v))
+	}
+	if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
+		return ""
+	}
+	name := g.constants[v]
+	if name == "" {
+		name = fmt.Sprintf("chd_init_%d", len(g.constants))
+		g.constants[v] = name
+		var body strings.Builder
+		switch {
+		case t.record != nil:
+			for i, field := range g.fields[t.record] {
+				body.WriteString(g.initialize(g.resolve(field.Type), v.elements[i], "chd_out->"+user(field.Name.Text)))
+			}
+		case t.elem != nil && v.repeated != nil:
+			body.WriteString(g.initialize(t.elem, v.repeated, "chd_out->e[0]"))
+			fmt.Fprintf(&body, "for (size_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) chd_out->e[chdt_0] = chd_out->e[0];\n", t.length)
+		case t.elem != nil:
+			for i, elem := range v.elements {
+				body.WriteString(g.initialize(t.elem, elem, fmt.Sprintf("chd_out->e[%d]", i)))
+			}
+		default:
+			panic("unexpected composite constant")
+		}
+		fmt.Fprintf(&g.initializers, "static void %s(%s *chd_out) {\n%s}\n", name, g.cType(t), body.String())
+	}
+	return fmt.Sprintf("%s(&%s);\n", name, place)
+}
+
+func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
+func costName(fn *ast.Function) string   { return "chd_cost_" + fn.Name.Text }
+
+func (g *cGenerator) signature(fn *ast.Function) string {
+	params := "void"
+	if len(fn.Params) != 0 {
+		params = "const " + paramsType(fn) + " *chd_args"
+	}
+	return fmt.Sprintf("__attribute__((noinline)) %s %s(%s)", g.cType(g.resolve(fn.Result)), user(fn.Name.Text), params)
+}
+
+func (g *cGenerator) functionDecl(fn *ast.Function) {
+	if len(fn.Params) != 0 {
+		fmt.Fprintln(&g.declarations, "typedef struct {")
+		for _, p := range fn.Params {
+			fmt.Fprintf(&g.declarations, "%s %s;\n", g.cType(g.resolve(p.Type)), user(p.Name.Text))
+		}
+		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn))
+	}
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn), g.bodyInfo.frameCosts[fn], g.signature(fn))
+}
+
+func (g *cGenerator) function(fn *ast.Function) {
+	g.parameters = make(map[string]bool, len(fn.Params))
+	for _, p := range fn.Params {
+		g.parameters[p.Name.Text] = true
+	}
+	g.line(fn.Position())
+	g.emit("%s {", g.signature(fn))
+	g.blockCode(fn.Body)
+	if fn.Result != nil {
+		// The checker has proved that control cannot reach this point.
+		g.emit("__builtin_unreachable();")
+	}
+	g.emit("}")
+}
+
+func (g *cGenerator) temp() string {
+	g.next++
+	return fmt.Sprintf("chdt_%d", g.next)
+}
+
+func (g *cGenerator) storage(t *valueType, init string) string {
+	name := g.temp()
+	if init != "" {
+		init = " = " + init
+	}
+	g.emit("%s %s%s;", g.cType(t), name, init)
+	return name
+}
+
+func (g *cGenerator) stop(code string, at lexer.Position, message string) {
+	g.line(at)
+	g.emit("chd_stop(\"%s\", %d, %d, %s);", code, at.Line, at.Column, cString(message))
+}
+
+func (g *cGenerator) guard(cond, code string, at lexer.Position, message string) {
+	g.emit("if (%s) {", cond)
+	g.stop(code, at, message)
+	g.emit("}")
+}
+
+func (g *cGenerator) info(e ast.Expr) bodyExpression {
+	info, ok := g.bodyInfo.expressions[ungroup(e)]
+	if !ok || info.typ == nil {
+		panic("missing checked expression")
+	}
+	return info
+}
+
+func (g *cGenerator) blockCode(block *ast.Block) {
+	for _, stmt := range block.Stmts {
+		g.line(stmt.Position())
+		switch n := stmt.(type) {
+		case *ast.Binding:
+			var init string
+			if n.Value != nil {
+				init = " = " + g.expression(n.Value)
+			}
+			g.emit("%s %s%s;", g.cType(g.bodyInfo.bindings[n].typ), user(n.Name.Text), init)
+		case *ast.Assign:
+			place := g.access(n.Target)
+			right := g.expression(n.Value)
+			if n.Op.Kind != "=" {
+				t := g.info(n.Target).typ
+				left := g.storage(t, place)
+				op := n.Op
+				op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
+				right = g.binaryCode(op, t, left, right)
+			}
+			g.emit("%s = %s;", place, right)
+		case *ast.CallStmt:
+			g.callCode(n.Call, nil)
+		case *ast.If:
+			g.ifCode(n)
+		case *ast.For:
+			g.loopCode(n)
+		case *ast.Jump:
+			switch n.Keyword {
+			case "return":
+				if n.Value == nil {
+					g.emit("return;")
+				} else {
+					g.emit("return %s;", g.expression(n.Value))
+				}
+			case "break", "continue":
+				g.emit("%s;", n.Keyword)
+			default:
+				panic("unexpected jump keyword")
+			}
+		default:
+			panic("unexpected statement syntax")
+		}
+	}
+}
+
+func (g *cGenerator) ifCode(n *ast.If) {
+	var end string
+	if n.ElseIf != nil {
+		end = g.temp()
+	}
+	for n.ElseIf != nil {
+		cond := g.expression(n.Cond)
+		g.emit("if (%s) {", cond)
+		g.blockCode(n.Then)
+		g.emit("goto %s;", end)
+		g.emit("}")
+		n = n.ElseIf
+	}
+	cond := g.expression(n.Cond)
+	g.emit("if (%s) {", cond)
+	g.blockCode(n.Then)
+	if n.Else != nil {
+		g.emit("} else {")
+		g.blockCode(n.Else)
+	}
+	g.emit("}")
+	if end != "" {
+		g.emit("%s: ;", end)
+	}
+}
+
+func (g *cGenerator) loopCode(n *ast.For) {
+	if n.Start != nil {
+		start, end := g.expression(n.Start), g.expression(n.End)
+		counter := user(n.Counter.Text)
+		g.emit("for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.bodyInfo.counters[n]), counter, start, counter, end, counter)
+	} else {
+		g.emit("for (;;) {")
+		if n.Cond != nil {
+			g.emit("if (!%s) break;", g.expression(n.Cond))
+		}
+	}
+	g.blockCode(n.Body)
+	g.emit("}")
+}
