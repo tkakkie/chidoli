@@ -1,0 +1,5 @@
+// rule: 3.10
+// expect: compile-error E2006 line 4 column 14
+fn main() {
+    print(1) print(2)
+}
