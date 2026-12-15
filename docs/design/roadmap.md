@@ -128,13 +128,13 @@ code. The full lists live in each version's specification.
 
 ## Performance
 
-Two numbers, against two baselines. The numbers are provisional and will be
-re-decided after measuring v0.0.1.
+Two numbers, against two baselines, set again after measuring v0.0.1. D19
+gives the rule: which figure binds, and when a workload meets one.
 
-| Baseline | What it shows | Target (provisional) |
+| Baseline | What it shows | Figure |
 | --- | --- | --- |
-| Hand-written C with the same checks | Quality of this compiler's translation | Within 1.05x |
-| C without checks | The price of the safety policy | Within 1.1x for float-heavy code, 1.5x for integer-heavy code |
+| Hand-written C with the same checks | Quality of this compiler's translation | Within 1.05x, required to accept a version |
+| C without checks | The price of the safety policy | Within 1.1x for float-heavy, 1.5x for mixed and 1.5x for integer-heavy code; goals, reported at each acceptance |
 
 Overflow checks prevent auto-vectorization, so loops that keep adding
 integers are the worst case. Floating-point math and `for` counters are not
@@ -150,9 +150,10 @@ is verified outside the timed region, so the optimizer cannot delete the
 computation. From v0.0.4: random handle lookups, mass spawn and delete,
 `get`/`set` of large structs, and frame arena allocation and reuse.
 
-If integer-heavy code misses the target, checks are still not removed. More
-places are proven check-free, and if that is not enough a wrapping integer
-type is added, built on the same mechanism as distinct types:
+If integer-heavy code misses its goal, as v0.0.1 does, checks are still not
+removed. More places are proven check-free, and if that is not enough a
+wrapping integer type is added, built on the same mechanism as distinct
+types:
 
 ```text
 type Hash = wrapping u32
