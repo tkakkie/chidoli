@@ -1,4 +1,4 @@
-# 8. Initialization and flow
+# 8. Initialization, flow and borrows
 
 Paths in this section run through the function's control flow. Conditions are
 never evaluated at compile time: both branches of every `if` are possible
@@ -12,7 +12,9 @@ be assigned once in each iteration.
 
 **8.1** Definite initialization. Reading a local variable (as a whole, or one
 of its fields or elements) requires that every path from its declaration to
-the read assigns it. Otherwise error **E5001**. `x op= e` reads `x`.
+the read assigns it. Otherwise error **E5001**. `x op= e` reads `x`, and so
+does passing a place rooted in `x` to a parameter with a mode (6.20), `mut`
+included: a call never initializes its argument.
 
 Rejected (E5001):
 
@@ -32,6 +34,19 @@ Rejected (E5001, compound assignment reads `x`):
 fn main() {
     var x: i32
     x += 1
+}
+```
+
+Rejected (E5001 at `x`, a `mut` argument must already have a value):
+
+```text
+fn reset(x: mut i32) {
+    x = 0
+}
+
+fn main() {
+    var x: i32
+    reset(mut x)
 }
 ```
 
@@ -181,3 +196,69 @@ fn main() {
 ```
 
 The same `main` with `return` in place of `for {}` is also E5006 at `print`.
+
+**8.7** Exclusive borrows. While a place is passed as `mut`, nothing else in
+the same statement may use it:
+
+- The places **used** in a statement are all places (9.2) written anywhere in
+  it, each taken as long as it goes: a place that another one continues with
+  `.field` or `[index]` is part of that one and does not count by itself. A
+  place inside an index is never part of the place outside it, and is itself
+  taken as long as it goes. Parentheses change nothing
+  (3.9): `(p).armor` is the place `p.armor`. The length `a.len` of an array,
+  slice, list or string is not a place (6.11), so there the place is `a`.
+- For `if`, `for` and `arena`, only the condition, the bounds or the capacity
+  belong to the statement, not the blocks, and an `else if` is a statement of
+  its own.
+- The **path** of a place is its name followed by its `.field` and `[index]`
+  steps. Two paths **overlap** if they begin with the same name and the steps
+  of one are the first steps of the other, or all of them. Two field steps are
+  equal if they name the same field; two index steps are always equal, whatever
+  the indices are.
+
+If the path of a `mut` argument overlaps the path of any other place used in
+the statement, one in the argument's own indices included, that is error
+**E5009**, reported at the `mut`. An unreachable statement (8.6) is checked too.
+
+To use a value of the place in the same statement, bind it with `let` first.
+
+Accepted:
+
+```text
+struct Player {
+    health: i32
+    armor: i32
+}
+
+fn hit(health: mut i32, armor: ref i32) {
+    health -= 10 - armor
+}
+
+fn swap(v: mut []i32, i: i64, j: i64) {
+    let old = v[i]
+    v[i] = v[j]
+    v[j] = old
+}
+
+fn main() {
+    var p = Player{health: 100, armor: 2}
+    hit(mut p.health, p.armor)
+    var v: [3]i32 = [1, 2, 3]
+    swap(mut v, 0, 2)
+    let last = v.len - 1
+    hit(mut v[last], p.armor)
+    hit(mut p.health, v[(p).armor])
+}
+```
+
+Rejected (E5009, at the first `mut`), in that `main` with
+`var n: i32 = 1` and `fn take(n: mut i32) -> i32`:
+
+- `hit(mut p.health, p.health)`, `hit(mut p.health, v[p.health])` and
+  `hit(mut v[0], v[1])`
+- `hit(mut v[v.len - 1], 1)`
+- `swap(mut v, i64(v[0]), 1)`
+- `n = take(mut n)`, `let a = [take(mut n), n]` and
+  `let x = v[n] + take(mut n)`
+- `pair(mut v[0], mut v[1])` with `fn pair(a: mut i32, b: mut i32)`
+- `if take(mut n) > 0 and n < 5 {}`
