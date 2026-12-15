@@ -514,12 +514,13 @@ case "$1 $2" in
     json=$(sed -n "${n}p" "$GH_STATES"); [ -n "$json" ] || exit 1
     while [ $# -gt 0 ]; do [ "$1" = --jq ] && { q="$2"; shift; }; shift; done
     printf '%s' "$json" | jq -r "$q" ;;
+  "auth env") echo "$GH_HOST ${GH_REPO:-none} $(ls -A "$GH_CONFIG_DIR" | wc -l | tr -d ' ')" > "$GH_LOG" ;;
   "pr update-branch") [ -z "${GH_FAIL_UPDATE:-}" ] || exit 1
     echo "update $3 ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none}" >> "$GH_LOG" ;;
   *) exit 1 ;;
 esac
 STUB
-printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\n[ -z "$APP_CLOCK" ] || echo "$APP_CLOCK" > "$FAKE_NOW"\nprintf "%%s\\n" "${APP_OUT:-app-token}"\n' > scripts/app-token.sh
+printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\n[ -z "${APP_EMPTY:-}" ] || exit 0\n[ -z "$APP_CLOCK" ] || echo "$APP_CLOCK" > "$FAKE_NOW"\nprintf "%%s\\n" "${APP_OUT:-app-token}"\n' > scripts/app-token.sh
 # A clock for the tests that must not depend on timing: with $FAKE_NOW set,
 # date +%s prints the time in that file, for wait-merge and the lock alike.
 printf '#!/bin/sh\nif [ -n "${FAKE_NOW:-}" ] && [ "$*" = +%%s ]; then cat "$FAKE_NOW"; else exec %s "$@"; fi\n' "$(command -v date)" > "$tmp/bin/date"
@@ -637,8 +638,11 @@ plays
 expect 0 "as-app runs gh" run_a $A "$tw" -- gh pr update-branch 7
 [ "$(cat "$GH_LOG" 2>/dev/null)" = "update 7 app-token none" ] && ok "as-app writes as the App only" || bad "as-app writes as the App only"
 plays
+expect 0 "as-app runs gh with another host and repository set" run_a env GH_HOST=other GH_REPO=other/x/y GH_CONFIG_DIR="$tmp/bin" $A "$tw" -- gh auth env
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "github.com none 0" ] && ok "gh sees neither them nor a stored login" || bad "gh sees neither them nor a stored login"
+plays
 expect 0 "as-app runs gh with --budget" run_a $A "$tw" --budget -- gh pr update-branch 7
-for ac in "APP_FAIL=1" "APP_OUT= " "APP_OUT=null" "APP_OUT=two words"; do
+for ac in "APP_FAIL=1" "APP_EMPTY=1" "APP_OUT= " "APP_OUT=null" "APP_OUT=two words"; do
   plays
   expect 1 "as-app: no usable App token ($ac)" run_a env "$ac" $A "$tw" -- gh pr update-branch 7
   none "nothing written without one ($ac)"
@@ -657,17 +661,36 @@ expect 2 "as-app: another command" run_a $A "$tw" -- rm -rf x
 cat > "$tmp/bin/git" <<'STUB'
 #!/usr/bin/env bash
 case " $* " in
-  *" push "*) echo "${*:5}" > "$GIT_LOG"
-    printf 'protocol=https\nhost=example.com\n\n' | "$REAL_GIT" "${@:1:4}" credential fill | grep -E '^(username|password)=' >> "$GIT_LOG" ;;
+  *" push "*)
+    n=1; for a in "$@"; do [ "$a" = push ] && break; n=$((n + 1)); done
+    echo "${*:$n}" > "$GIT_LOG"
+    printf 'protocol=https\nhost=github.com\n\n' | "$REAL_GIT" "${@:1:$((n - 1))}" credential fill | grep -E '^(username|password)=' >> "$GIT_LOG"
+    "$REAL_GIT" "${@:1:$((n - 1))}" config --get-urlmatch http.extraHeader https://github.com/ >> "$GIT_LOG" ;;
   *) exec "$REAL_GIT" "$@" ;;
 esac
 STUB
 chmod +x "$tmp/bin/git"
 export REAL_GIT GIT_LOG="$tmp/git.log"; REAL_GIT=$(command -v git)
 expect 0 "as-app pushes a branch" run_a $A "$tw" -- push spec/x
-[ "$(cat "$GIT_LOG")" = "push origin refs/heads/spec/x:refs/heads/spec/x
+apush="push https://github.com/tkakkie/chidoli.git refs/heads/spec/x:refs/heads/spec/x
 username=x-access-token
-password=app-token" ] && ok "the push uses the App's token and no force" || bad "the push uses the App's token and no force"
+password=app-token"
+[ "$(cat "$GIT_LOG")" = "$apush" ] && ok "the push uses the App's token and no force" || bad "the push uses the App's token and no force"
+# The maintainer's credentials in every place git looks.
+mkdir -p "$tmp/home"
+printf 'machine github.com login maint password maint\n' > "$tmp/home/.netrc"
+printf '[credential]\n\thelper = "!echo username=maint; echo password=maint; :"\n[http]\n\textraHeader = "Authorization: maint"\n[url "ssh://git@github.com/"]\n\tpushInsteadOf = https://github.com/\n' > "$tmp/home/.gitconfig"
+git remote add origin ssh://git@github.com/tkakkie/chidoli.git
+git config http.extraHeader "Authorization: maint"
+rm -f "$GIT_LOG"
+expect 0 "as-app pushes with the maintainer's credentials around" run_a env HOME="$tmp/home" $A "$tw" -- push spec/x
+[ "$(cat "$GIT_LOG")" = "$apush" ] && ok "the push sees none of them" || bad "the push sees none of them"
+git config --unset http.extraHeader
+git config url.ssh://git@github.com/.insteadOf https://github.com/
+rm -f "$GIT_LOG"
+expect 1 "as-app: no push with a rewritten address" run_a $A "$tw" -- push spec/x
+[ -e "$GIT_LOG" ] && bad "nothing was pushed to it" || ok "nothing was pushed to it"
+git config --remove-section url.ssh://git@github.com/; git remote remove origin
 rm -f "$GIT_LOG"
 for ab in main -f +spec/x a:main "a b"; do expect 2 "as-app: push refuses '$ab'" run_a $A "$tw" -- push "$ab"; done
 expect 1 "as-app: no push without an App token" run_a env APP_FAIL=1 $A "$tw" -- push spec/x

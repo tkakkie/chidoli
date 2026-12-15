@@ -26,20 +26,21 @@ at most three times, then stop as for 125. 2: stop and report.
 For every pass:
 
 0. Act as the App (see "GitHub identity" in `docs/workflow.md`): every
-   write goes through `scripts/as-app.sh <token> -- gh ...`, and a push
-   through `scripts/as-app.sh <token> -- push <branch>` (`--budget` before
-   `--` as above), from the repository root. It runs `run` itself and mints
-   a fresh App token each time; never print or export one, and never write
-   with `gh` or `git push` directly. Reads, `gh project` commands, the board's
-   GraphQL mutations and Copilot review requests
+   write of the App goes through `scripts/as-app.sh <token> -- gh ...`, and
+   its pushes through `scripts/as-app.sh <token> -- push <branch>`
+   (`--budget` before `--` as above), from the repository root; push before
+   `gh pr create --head <branch>`. It runs `run` itself and mints a fresh
+   token each time; never print or export one. The maintainer's login is
+   only for reads, `gh project` commands, the board's GraphQL mutations,
+   Copilot review requests
    (`scripts/orchestrate-lock.sh run <token> --budget -- gh pr edit <n> --add-reviewer @copilot`)
-   use the maintainer's login.
+   and pushes of a requested `human/` branch that changes `.github/workflows/`.
 1. Read the state: the failed runs on `main`
    (`gh run list --branch main --limit 1000 --json databaseId,status,conclusion --jq '.[] | select(.status == "completed" and (.conclusion | IN("success", "cancelled", "skipped", "neutral") | not)) | .databaseId'`);
    for each id that no issue names
    (`gh issue list --state all --search '<id> in:body,comments' --json number,author --jq '.[] | select(.author.login | IN("tkakkie", "app/chidoli-agents")) | .number'`),
    read its failure (`gh run view <id> --log-failed`) and write the issue
-   or comment "One pass" asks for, through plain `run`;
+   or comment "One pass" asks for (`as-app.sh` without `--budget`);
    `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
    any step whose result is already on GitHub),
