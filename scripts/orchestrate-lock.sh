@@ -31,7 +31,8 @@
 # run checks the lock and runs a short action (commit, push, a GitHub
 # write) holding the guard; the action inherits it, so no session can take
 # the lock over until the action ends, even if this script dies or the
-# session is suspended. With --budget it runs nothing past the checkpoint
+# session is suspended. With --budget, for a write that starts new work
+# (such as a Copilot request), it runs nothing past the checkpoint
 # or the budget, and with --by nothing once that time has come, all checked
 # under the guard just before the action starts.
 # hold checks the lock and starts a wait (an agent run, gh event listen; at

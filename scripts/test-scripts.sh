@@ -218,6 +218,19 @@ expect 121 "two hours after acquire, pass is refused" $L pass "$t2"
 expect 121 "two hours after acquire, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "no new wait after two hours" || ok "no new wait after two hours"
 cp "$tmp/epoch" "$lock/epoch"; rm -f "$lock/checkpoint"
+# The checkpoint falls between start and the write: a write that starts new
+# work is refused just before it runs, and one that saves work still runs.
+expect 0 "before the checkpoint, start allows a Copilot request" $L start "$t2"
+expect 0 "before the checkpoint, run --budget sends it" $L run "$t2" --budget -- touch "$tmp/sent"
+[ -e "$tmp/sent" ] && ok "the request was sent" || bad "the request was sent"
+rm -f "$tmp/sent"
+echo $(( $(date +%s) - 7201 )) > "$lock/epoch"
+expect 121 "the checkpoint after start stops the request" $L run "$t2" --budget -- touch "$tmp/sent"
+[ -e "$tmp/sent" ] && bad "no request was sent" || ok "no request was sent"
+expect 0 "the checkpoint after start lets results be saved" $L run "$t2" -- touch "$tmp/saved"
+[ -e "$tmp/saved" ] && ok "the results were saved" || bad "the results were saved"
+rm -f "$tmp/sent" "$tmp/saved"
+cp "$tmp/epoch" "$lock/epoch"; rm -f "$lock/checkpoint"
 # A wait started before the checkpoint runs on past it.
 $L hold "$t2" 100 -- sh -c 'sleep 3; touch "$1"' x "$tmp/late" >/dev/null 2>&1 &
 hp=$!

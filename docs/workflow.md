@@ -381,8 +381,11 @@ So that no session's context grows long, a session ends at a checkpoint:
 two hours after it took the lock, or when it asks for a sixth pass; the
 fifth runs in full. The lock script decides it: each pass begins with
 `pass`, a review round or a Copilot request with `start`, and from the
-checkpoint on these, `hold` and `run --budget` refuse with 121. The
-session then:
+checkpoint on these, `hold` and `run --budget` refuse with 121. A GitHub
+write that starts new work (marking a pull request ready, a Copilot
+request, updating a branch with `main`) uses `run --budget`, so the
+checkpoint is checked again just before it; a write that saves or finishes
+work uses plain `run`, which still works after it. The session then:
 
 1. Starts nothing new: no agent run, review, Copilot request, or wait for
    CI or a merge. Agent runs already started run to their end.
@@ -460,7 +463,7 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 - One agent run at a time per role, and at most two writing runs at once.
 - An agent run times out after one hour. An orchestration session runs
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
-  run` and every wait through `hold`, which keep the lock; `hold` also
+  run` (`run --budget` if it [starts new work](#checkpoints)) and every wait through `hold`, which keep the lock; `hold` also
   bounds the wait. A session that lost the lock stops at once and does
   nothing more. A session ends at its [checkpoint](#checkpoints); as a
   safety net, after ten hours it starts nothing new: it updates the

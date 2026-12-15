@@ -8,9 +8,14 @@ sections of `docs/workflow.md`, and `docs/review-tiers.md`, then work
 through passes as they describe.
 Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
 first; if it exits non-zero (122 included), stop at once. Keep the token.
-Run `check <token>` at each step, every commit, push and GitHub write as
-`run <token> -- <cmd>`, and every agent run or other wait as
-`hold <token> <seconds> -- <cmd>`. 125 from any: stop at once and do
+Run `check <token>` at each step, and every agent run or other wait as
+`hold <token> <seconds> -- <cmd>`. Every commit, push and GitHub write
+goes through `run`: one that starts new work (marking a pull request
+ready, a Copilot request, updating a branch with `main`) as
+`run <token> --budget -- <cmd>`, which checks the checkpoint again just
+before it runs; one that saves or finishes work (results, reports,
+answers, the board, the digest, `Checkpoint:` comments, auto-merge once
+Copilot is answered) as `run <token> -- <cmd>`. 125 from any: stop at once and do
 nothing more. Begin each pass with `pass <token>`, and each review round
 or Copilot request with `start <token>`. 121 from any: the checkpoint;
 finish as "Checkpoints" in `docs/workflow.md` says. 123: start nothing
@@ -27,7 +32,8 @@ For every pass:
    `scripts/orchestrate-lock.sh run <token> -- git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
    from the repository root. Reads, `gh project` commands, the board's
    GraphQL mutations and Copilot review requests
-   (`gh pr edit <n> --add-reviewer @copilot`) use the maintainer's login.
+   (`scripts/orchestrate-lock.sh run <token> --budget -- gh pr edit <n> --add-reviewer @copilot`)
+   use the maintainer's login.
 1. Read the state: `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
    any step whose result is already on GitHub),
@@ -48,8 +54,9 @@ For every pass:
    in the worktree (its exit status, never filtered output), and each
    review finding is checked against the specification. Open pull requests
    as drafts with the milestone, labels and board item the workflow asks
-   for. After the review rounds, mark the pull request ready, wait for
-   Copilot's review (`gh event listen` on the pull request), read its
+   for. After the review rounds, mark the pull request ready and request
+   Copilot's review (each with `run --budget`), wait for
+   it (`gh event listen` on the pull request), read its
    inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/comments`),
    answer every one, resolve the threads (GraphQL `reviewThreads` and
    `resolveReviewThread`), check none is left unresolved, and only then
