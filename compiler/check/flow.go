@@ -244,6 +244,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 		if count {
 			f.frameCost += info.typ.size
 		}
+		// exhaustiveness: omit *Group
 		switch n := node.(type) {
 		case *ast.Name:
 			if b := info.binding; read && path.reachable && b != nil &&

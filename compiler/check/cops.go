@@ -12,6 +12,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	e = ungroup(e)
 	t := g.info(e).typ
 	at := e.Position()
+	// exhaustiveness: omit *Group
 	switch n := e.(type) {
 	case *ast.Name:
 		return g.storage(at, t, g.access(n))
@@ -137,6 +138,7 @@ descend:
 	for {
 		e = ungroup(e)
 		var base ast.Expr
+		// exhaustiveness: omit *Group
 		switch n := e.(type) {
 		case *ast.Field:
 			base = n.Base
@@ -158,6 +160,8 @@ descend:
 	for i := len(stack) - 1; i >= 0; i-- {
 		step := stack[i]
 		var at lexer.Position
+		// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
+		// exhaustiveness: omit *StructLiteral *Unary
 		switch n := step.node.(type) {
 		case *ast.Field:
 			at = n.Dot
