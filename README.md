@@ -5,9 +5,14 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** design phase. Nothing runs yet. Everything here may change.
+> **Status:** early and experimental. v0.0.1 is complete: single-file
+> programs of numbers, booleans, structs and fixed-size arrays compile and
+> run; there are no strings yet. The [roadmap](docs/design/roadmap.md) says
+> what each later version adds, and everything may still change.
 
 ## What it aims for
+
+These are the goals; v0.0.1 has only some of them.
 
 - **Memory safety without lifetime annotations and without a GC.** Borrows are
   argument modes (`ref`, `mut`) that end with the call. Temporary data lives in
@@ -45,7 +50,15 @@ fn main() {
 }
 ```
 
-(Pseudocode. Keywords are not final until the v0.0.1 specification.)
+This program works today, on Linux and macOS (x86-64 and AArch64). Save it as
+`particles.chi` and, with Go 1.27 or later and Clang installed, run it from the
+root of this repository:
+
+```sh
+go run ./compiler/cmd/chidoli run particles.chi
+```
+
+It prints `0`, because every position and velocity starts at zero.
 
 ## An AI-built language
 
@@ -58,12 +71,14 @@ language implementation with minimal human involvement?**
 - Pass/fail is decided by tests and CI, not by any AI.
 - A human only fixes the syntax, accepts each version as complete, and
   approves or rejects changes to recorded decisions. Every human
-  intervention is logged in [`log/interventions.md`](log/interventions.md).
+  intervention is logged in [`log/interventions.md`](log/interventions.md);
+  the rows of an accepted version move to [`log/archive/`](log/archive/).
 
 See [`docs/workflow.md`](docs/workflow.md) for how this works.
 
 ## Documents
 
+- [Specifications](spec/README.md) — the exact rules of each version
 - [Design overview](docs/design/overview.md) — goals and rationale
 - [Safety model](docs/design/safety.md)
 - [Errors, handles and data layout](docs/design/runtime.md)
