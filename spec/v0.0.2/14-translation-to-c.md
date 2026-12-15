@@ -75,7 +75,7 @@ translation:
 | `zeroed()` | A temporary initialized with `{0}` |
 | `filled(v)` | Evaluate `v` once into a temporary (also when `N` is 0), then copy it into each element |
 | `copy(x)` | Plain C assignment |
-| `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says. Then write every element: all bytes zero, or `v` from its temporary. For a list write nothing; its `len` is 0 and its `cap` is `n` |
+| `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says, which gives the address `p`. For a slice write every element (all bytes zero, or `v` from its temporary); the result is `{p, n}`. For a list write nothing; the result is `{p, 0, n}` |
 | `append(mut l, v)` | Evaluate `l` to a pointer and `v` into a temporary; check `l->len == l->cap` (R0504); then `l->p[l->len] = v` and add 1 to `l->len` |
 | `clear(mut l)` | `l->len = 0` |
 | `print(x)` | `chd_print_<type>(x)` |
@@ -131,7 +131,10 @@ always reached first (11.4):
   that the handler reads with
   `atomic_load_explicit`), and otherwise `internal error: unexpected signal`, to
   standard error, and exits with code 3 through `_exit`. Either is a
-  compiler bug, never R0401. The handler reads no other runtime state.
+  compiler bug, never R0401. But if the fault address is in the region of the
+  arenas (14.13), whose bounds are stored and compared in the same way (both 0
+  until it is reserved), the system has refused memory: the handler writes nothing and calls
+  `_exit(104)` (11.7). The handler reads no other runtime state.
 - `--sanitize` (14.10) keeps the frame check and this handler. The
   AddressSanitizer build of the development CI is not a compiler option: it
   compiles the C from `--emit-c` itself, with the flags of 14.9 and
@@ -191,7 +194,7 @@ byte below 0x20 or above 0x7E are written as three-digit octal escapes (so
 no trigraph can form).
 
 **14.13** Arenas. All arenas share one region of memory. The runtime reserves it
-at the first `arena` statement that runs, with one `mmap` call that is private,
+once, when the first arena opens, with one `mmap` call that is private,
 anonymous, readable and writable (on Linux also `MAP_NORESERVE`), and never
 moves, grows or releases it. If the call fails, the program calls
 `_Exit(104)` (11.7). The region has 1 GiB + 24 MiB. The runtime keeps two
@@ -199,7 +202,8 @@ moves, grows or releases it. If the call fails, the program calls
 arenas (11.6), and `chd_top`, the first free byte of the region.
 
 - `arena name(capacity) {`: evaluate the capacity into a temporary; check that it is
-  not negative (R0501) and at most 1 GiB − `chd_open` (R0502). `base` is the
+  not negative (R0501) and at most 1 GiB − `chd_open` (R0502). Only then, if
+  there is no region yet, reserve it. `base` is the
   region's address plus `chd_top` rounded up to a multiple of 8, `cap` is the
   capacity and `used` is 0. Add the capacity to `chd_open` and set `chd_top`
   to the byte after the arena.
@@ -235,6 +239,9 @@ for a `[0]T`, `p` is a null pointer, which is never used, because
 every index stops. For a list, `p` and `len` are the list's. A slice of no elements
 is valid with any `p`.
 
-`const` is never cast away for a write: the `p` of a slice is not `const`, and that a
-`ref` slice is not written is checked by the compiler (8.3). The C never uses
-`restrict`, and no pointer is compared with another one, or subtracted from it.
+The `p` of a slice is not `const`. So where the array is reached through a
+`const T *` or is a global constant, the address of `e[0]` is cast to `T *`. Nothing is
+written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
+is never written (8.3). `const` is cast away nowhere else. The C never uses
+`restrict`, and no pointer to a chidoli value is compared with another one, or
+subtracted from it.
