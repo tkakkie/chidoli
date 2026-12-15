@@ -1,4 +1,4 @@
-// rule: 9.1, 9.4
+// rule: 9.4, 10.1
 // expect: run
 // stdout:
 // 1

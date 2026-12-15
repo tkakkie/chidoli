@@ -1,6 +1,6 @@
 // rule: 5.6
-// expect: compile-error E4012 line 4 column 24
+// expect: compile-error E4012 line 4 column 12
 fn main() {
-    var a: [2147483647][2147483647]u8
+    var a: [256][16777216]u8
     print(a.len)
 }

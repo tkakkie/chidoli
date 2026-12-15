@@ -91,8 +91,8 @@ v0.0.1/06/stop_div_by_zero.chi
 v0.0.1/06/stop_div_min_by_neg_one.chi
 v0.0.1/06/stop_index_equal_len.chi
 v0.0.1/06/stop_index_negative.chi
-v0.0.1/06/stop_index_u64_high_bit.chi
 v0.0.1/06/stop_index_u64_max.chi
+v0.0.1/06/stop_index_u64_truncation.chi
 v0.0.1/06/stop_index_zero_length_array.chi
 v0.0.1/06/stop_mul_overflow.chi
 v0.0.1/06/stop_neg_min_overflow.chi
