@@ -1,0 +1,127 @@
+# 4. Names and scopes
+
+**4.1** Naming. The compiler enforces naming; it is not a convention.
+Functions, global constants, parameters, locals, loop variables and fields
+match `[a-z][a-z0-9]*(_[a-z0-9]+)*` (snake_case: lower case words joined by
+single underscores) — otherwise **E3003**. Struct names match
+`[A-Z][A-Za-z0-9]*` (PascalCase) — otherwise **E3004**. The names in 2.6 are
+predeclared and keep their spelling. Field names live only inside their
+struct: they must be distinct within it (5.2) but may equal any other name,
+including a predeclared one.
+
+Accepted: `fn update_particles()`, `struct ParticleSet`, `let max_speed = 2.0`.
+Rejected: `fn updateParticles()` (E3003), `struct particle_set` (E3004),
+`let MAX_SPEED = 2.0` (E3003), `var x__y = 0` (E3003).
+
+**4.2** Top-level declarations (functions, structs, global `let`s) are visible
+in the whole file, regardless of order. Two top-level declarations with the
+same name are error **E3002**; a use of such a name refers to the first of
+them in the file, for every check and for 6.10. A top-level declaration of
+a predeclared name (2.6) binds no name, however many there are, so after
+`let i32 = 1`, `let a: i32 = 2` has no further error, and a predeclared
+name always keeps its meaning. A global `let` with E3002 is otherwise
+checked, evaluated and counted toward the limit of 12.6 like any other. Cycles among global
+constants are covered by 6.10.
+
+Accepted (`limit` is used before its declaration):
+
+```text
+fn main() {
+    print(limit)
+}
+
+let limit = 10
+```
+
+Rejected (E3002):
+
+```text
+let size = 4
+
+fn size() {}
+
+fn main() {}
+```
+
+**4.3** A local name (parameter, `let`, `var`, loop variable) is visible from
+the end of its declaration statement to the end of the enclosing block; it is
+not visible in its own type or initializer, so `let x: i64 = x` is E3001 when
+no other `x` is visible. Parameters are visible in
+the whole function body. The loop variable of a range `for` is visible in the
+loop body only, not in its bounds.
+
+Accepted: `let x: i64 = 1` followed by `let y = x + 1`.
+Rejected: `let x: i64 = x` (E3001, no other `x`), and:
+
+```text
+fn main() {
+    for i in 0..3 {
+        print(i)
+    }
+    print(i)  // E3001
+}
+```
+
+**4.4** No redeclaration. A local name cannot equal any name visible at its
+declaration: another local, a parameter, a top-level declaration, or a
+predeclared name (2.6). Violations are error **E3002**. A declaration with
+E3002, here or at the top level (2.6, 4.2), binds no name: the name keeps referring to what was visible
+before, so after `let print = 1`, `print(2)` is the built-in and the only
+error is E3002. A parameter with E3002 still counts as a parameter of its
+function, with its declared type. Within one parameter
+list, each parameter counts as visible at the later ones for this rule only,
+so `fn f(x: i32, x: i32)` is E3002 at the second `x`. Parameters are still
+not visible in parameter types or the result type (4.3): in
+`fn f(n: i32, a: [n]i32)` the `n` in the type is resolved among top-level
+names, and is E3001 if there is none. Names in sibling
+blocks do not conflict, because neither is visible at the other's
+declaration.
+
+Accepted:
+
+```text
+fn main() {
+    if true {
+        let x = 1
+        print(x)
+    } else {
+        let x = 2
+        print(x)
+    }
+}
+```
+
+Rejected (E3002):
+
+```text
+fn main() {
+    let x = 1
+    if true {
+        let x = 2
+        print(x)
+    }
+}
+```
+
+**4.5** A name that refers to nothing visible is error **E3001**.
+
+Accepted: `print(count)` after `let count = 1`.
+Rejected: `print(count)` with no `count` declared (E3001), `prnt(1)` (E3001).
+
+**4.6** A name used in the wrong role — a struct or primitive type name used
+as a value, a variable, function or built-in name used as a type, a function
+or built-in name used as a value (`let f = helper`), calling something that
+is not a function, a built-in or a primitive type — is error **E3005**.
+
+Accepted: `let n = i64(k)` where `k: i32`, `let p: Point = zeroed()`.
+Rejected: `let t = i32` (E3005), `n(1)` where `n` is a local (E3005).
+
+**4.7** The program must declare `fn main()` with no parameters and no result
+type, and every top-level declaration named `main` must be such a
+`fn main()`. A
+missing or different `main` is error **E3006**, so `let main = 2` before
+`fn main() {}` has E3006 at the first `main` and E3002 at the second.
+
+Accepted: `fn main() {}`.
+Rejected: `fn main(n: i64) {}` (E3006), and a file whose only declaration is
+`fn helper() {}` (E3006, at line 1, column 1).

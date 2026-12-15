@@ -1,0 +1,145 @@
+# 7. Statements
+
+**7.1** `let name: T = e`, `let name = e`, `let name: T` declare an immutable
+local. `var` declares a mutable local in the same three forms. Without an
+initializer, the type is required; `let x` or `var x` alone is error
+**E4009**. With both, `e` must have type `T` (**E4001**).
+
+Accepted: `let a: i32 = 1`, `var b = 2.0`, `var c: bool`.
+Rejected: `var x` (E4009), `let y: i64 = true` (E4001).
+
+**7.2** `zeroed()`, `filled(...)` and `[]` are typed with the expected type
+they are given, required or default (6.2): `zeroed()` takes any type,
+`filled(...)` needs an array type (10.2), and `[]` an array type of length 0
+(6.16). Without an expected type they have no type and cannot initialize an
+untyped declaration (**E4009**).
+
+Accepted: `let a: [4]i32 = zeroed()`, `var b: [3]f32 = filled(1.0)`.
+Rejected (E4009): `let a = zeroed()`, `var b = filled(1.0)`.
+
+**7.3** Assignment. `place = e` is allowed when the place is rooted in a `var`
+local (the variable itself, or any field or element of it), or when the place
+is exactly the name of a `let` declared without an initializer (this
+initializes it, see 8.4). `place op= e` is allowed only when the place is
+rooted in a `var` local. Every other assignment is error **E5003** (see 8.3).
+In `place = e`, `e` must have the place's type (**E4001**). In `place op= e`
+other than `<<=` and `>>=`, `place` and `e` are a pair (6.2), so a type
+mismatch is E4001 at `e` and the operator is not checked (`b += 1` with
+`b: bool` is E4001 at `1`). `place op= e` means `place = place op e` evaluated per 6.18, and requires the
+operator to be valid for the types (6.4).
+
+Accepted: `a[0] += 1` where `a` is a `var`, `n = 5` where `n` is a `let n: i32`
+not yet assigned. Rejected (E5003): `a[0] = 1` where `a` is a `let` with an
+initializer, and `n += 1` where `n` is a `let` declared without one.
+Rejected (E4001, at `true`): `x = true` where `x` is a `var x: i32`.
+
+**7.4** A call statement must call a function with no result type, or `print`
+or `assert`. Any other call statement — of a function that returns a value,
+a conversion (`bool(...)` included) or another built-in — is error
+**E4017**, and the call is not
+checked further, not its arguments nor their count (10.2), so `zeroed()`
+and `zeroed(4)` alone are E4017, not E4009 or E4007, and `one(unknown)` with
+`fn one() -> i32` is E4017 at `one`. Using a call to a function with no result type, `print` or
+`assert` as a value (`let x = print(1)`, `if noop() {`) is also **E4017**.
+
+Accepted:
+
+```text
+fn noop() {}
+
+fn one() -> i32 {
+    return 1
+}
+
+fn main() {
+    noop()
+    print(one())
+}
+```
+
+Rejected (E4017): `one()` and `i32(1)` as statements in that `main`.
+
+**7.5** `if` conditions and condition-`for` conditions must have type `bool`;
+otherwise error **E4003**, also when the condition is a literal (`if 1 {`).
+There is no truthiness. An operand of `and`, `or` or `not` that is not `bool`
+is E4002 (6.4); `assert` with a non-`bool` argument is E4001.
+
+At run time, `if` evaluates its condition once and runs its block if it is
+`true`; otherwise it goes on to the `else if` (whose condition is evaluated
+only then) or runs the `else` block, if any. So after `if true {`, the
+condition of an `} else if f() {` is never evaluated and `f` never runs.
+A condition-`for` evaluates its condition before each
+iteration.
+
+Accepted: `if n != 0 {}`, `for i < 10 {}` with `n` and `i` integers.
+Rejected (E4003): `if n {}` with `n: i32`, `for 1 {}`.
+
+**7.6** `for` has three forms:
+
+- `for i in a..b {}` — `a` and `b` are evaluated once, in that order, and
+  must have the same integer type (**E4001**). The body runs with `i = a,
+  a+1, ..., b-1`; if `a >= b`, not at all. `i` is immutable, and its type is
+  the bounds' type. Incrementing `i` never stops.
+- `for cond {}` — runs while `cond` is `true`, checking before each
+  iteration.
+- `for {}` — runs until `break` or `return`.
+
+`..` exists only in the range `for`.
+
+Accepted: `for i in 0..n {}` with `n: u8` (the `0` is `u8`), `for i in 0..a.len {}`.
+Rejected (E4001): `for i in m..n {}` with `m: i32` and `n: i64`,
+`for i in 0.0..1.0 {}`.
+
+**7.7** `break` and `continue` apply to the innermost `for`. `break` goes
+to the statement after that `for`. `continue` ends the current iteration:
+a range `for` goes on with the next value of `i` (or ends after `b-1`), a
+condition `for` checks its condition again, and `for {}` runs its body
+again. Section 8 uses these same paths. Outside a `for`
+they are error **E5007**.
+
+Accepted:
+
+```text
+fn main() {
+    for {
+        if true {
+            break
+        }
+    }
+}
+```
+
+Rejected (E5007, at `break`):
+
+```text
+fn main() {
+    if true {
+        break
+    }
+}
+```
+
+The same holds with `continue` in place of `break`.
+
+**7.8** In a function with a result type every `return` has a value, and in
+one without none does; violations are error **E4016**. `e` must have the
+result type (**E4001**); in a function without a result type, `e` gets an
+unknown expected type (13.3), so `return zeroed()` in `main` is E4016 only. Whether the end of the body can be reached is
+decided by 8.5 alone, so a body that is only `for {}` needs no `return`. A function with a result type returns only through `return e`;
+there is no implicit return of a last expression (3.12). In a function
+without a result type, a bare `return` ends the call, and reaching the end of
+the body also ends it.
+
+Accepted:
+
+```text
+fn sign(x: i32) -> i32 {
+    if x < 0 {
+        return -1
+    }
+    return 1
+}
+```
+
+Rejected: a bare `return` in `sign` (E4016), `return 1` in `main` (E4016),
+`return 1.5` in `sign` (E4001).

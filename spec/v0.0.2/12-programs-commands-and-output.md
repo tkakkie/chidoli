@@ -1,0 +1,149 @@
+# 12. Programs, commands and output
+
+**12.1** A program is one `.chi` file. Execution starts with a call of `main`. When
+that first call returns, standard output is flushed and the program exits
+with code **0**. Later calls of `main` are ordinary.
+
+**12.2** Commands:
+
+| Command | Meaning |
+| --- | --- |
+| `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--sanitize] [--virtual-clock]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4) |
+| `chidoli run <file.chi> [--sanitize] [--virtual-clock]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
+
+A `<file.chi>` path whose last component is not one or more characters
+followed by `.chi` is a usage error (12.3). Options and the file may come
+in any order after the command; each option may be given at most once.
+`-o` and `--emit-c` take the next argument as their value, whatever it is
+(`-o --sanitize` writes a file named `--sanitize`); there are no `=` forms.
+Every other argument that starts with `-` is an option (`--emit-c=out.c`
+and `-app.chi` are unknown options; write `./-app.chi`). A repeated or unknown
+option, an option without its value, no file or more than one file is a
+usage error (exit code 2). So is a build where any two of the source, the
+executable (the default one included) and the C file would be the same
+file: the same existing file, or the same path once resolved as the system
+would open it. A path is resolved from the left, starting at the current
+directory unless it is absolute: `.` is skipped, a component that is a
+symbolic link (also one whose target does not exist) is replaced by its
+target, and `..` then goes to the parent of what was resolved so far; a
+loop of symbolic links is itself a usage error. Then each output that does
+not exist yet is created empty; if two of the three are now the same file
+(the same device and file number), as `-o out --emit-c OUT` can be where
+the file system ignores letter case, that is a usage error too. A file
+created empty here is removed again if the build then ends with any
+error before writing it. This is all found before anything is written.
+The default output is named after the path's last component.
+
+The C compiler is `clang`, or the value of the environment variable `CC` if
+set and not empty (used for the GCC cross-check). `CC` names one executable, as a path or
+as a name looked up in `PATH`; it is not split at spaces, so it carries no
+flags. The C that `--emit-c` writes is one file that includes the runtime
+and compiles on its own with the flags of 14.9.
+
+**12.3** Compiler exit codes: **0** success; **1** compile error (13.1);
+**2** usage error (bad arguments, unreadable file, an output file or
+directory that cannot be created or written, C compiler failure);
+**3** internal compiler error. Any input, valid or not, must produce one of
+these within the limits of 12.6; the compiler never crashes, hangs, or exits
+otherwise. This covers `chidoli build` and the build step of `chidoli run`;
+once `run` has built the program, it exits as the program does (12.1, 11.1,
+12.4, 14.10), and a program may run forever. If the built program cannot be
+started, `run` exits with code 2.
+
+**12.4** `print` formats:
+
+| Type | Format |
+| --- | --- |
+| Integers | Decimal, with `-` for negative values |
+| `bool` | `true` or `false` |
+| `f32` | As C `printf("%.9g")` of the value converted to `double` |
+| `f64` | As C `printf("%.17g")` |
+| NaN (any sign or payload) | `nan` |
+| Positive / negative infinity | `inf` / `-inf` |
+| Negative zero | `-0` |
+
+Each `print` writes its text followed by `\n`, and delivers that line to
+standard output before it returns, in both implementations (12.5): no output
+is held back, so a program that runs forever has delivered every line it
+printed. If standard output cannot be written, for any reason other than an
+interruption (which is retried), such as a full device or a pipe whose
+reader has closed it, the program ends at once with exit code **103** and
+writes nothing more; a failed write to standard error is ignored. Both
+implementations ignore the signals such failures raise (`SIGPIPE`,
+`SIGXFSZ`), and offer each line to standard output whole, in one write,
+retrying only the part not yet written.
+
+**12.5** Implementations and agreement.
+
+- The **compiler** implements every rule in this document.
+- The **reference interpreter** (`interp <file.chi> [--virtual-clock]`) must
+  run every program the compiler accepts. Its file and options follow
+  12.2 (the `.chi` name, order, repeated or unknown options, no file or
+  more than one); a path with a byte below 0x20 (13.1) and an unreadable file (12.3)
+  are usage errors too, and a usage error exits with code 2 before the
+  program runs. It need not detect compile errors;
+  its behavior on a program the compiler rejects is unspecified.
+- For an accepted program run with `--virtual-clock`, the two must agree
+  exactly on: the exit code, standard output, and the first line of standard
+  error (stop code, path, line and column). The message text after the column
+  may differ.
+- Without `--virtual-clock`, results that depend on `clock_ns()` values may
+  differ. Nothing else may.
+
+**12.6** Implementation limits. Exceeding any of these is error **E9001**
+(compiler exit code 1), reported at the first token, or byte for the file
+size, that exceeds the limit:
+
+| Limit | Value | Checked |
+| --- | --- | --- |
+| Source file size | 4 MiB | Before lexing |
+| Tokens in a file, not counting `NL` and the end of the file | 1,000,000 | Lexically, over the whole file |
+| Identifier length | 255 characters | Lexically, over the whole file |
+| Brackets `(`, `[`, `{` open at the same time | 256 | Lexically, over the whole file |
+| Fields in a struct, parameters of a function, elements in an array literal | 65,536 each | While parsing |
+| Unary operators (`-`, `~`, `not`) applied directly one to another | 256 | While parsing |
+| Total size of the types of all global constants | 64 MiB | With the declarations (13.3 phase 4), at the name of the first constant in the file that makes the total exceed it |
+
+The three limits checked lexically are checked on the tokens the lexer of
+section 2 produces when it goes on past lexical errors (13.3 phase 1):
+
+- Comments, whitespace and newlines are as in 2.2 and 2.12; `NL` is not
+  counted. Letters and digits below mean ASCII `A`–`Z`, `a`–`z` and
+  `0`–`9`.
+- A byte or character that is an E1001 error in 2.1, other than `_`,
+  produces no token and is skipped like a space: it ends any token before
+  it, and the characters on its two sides never join into one token. It is
+  one byte for a byte that does not begin a valid UTF-8 character,
+  otherwise the whole character (a byte order mark, a disallowed character,
+  a CR not followed by LF).
+- Every number, valid or not, is one token. It starts where a token starts,
+  at a digit or at a `.` followed by a digit, and runs over every following
+  letter, digit and `_`, every `.` that is not part of `..` or `..=`, and a `+` or
+  `-` directly after an `e` or `E` unless the number starts with `0x`. So
+  `123abc`, `1.foo`, `1.e5`, `1.`, `1.2.3`, `1.0e-2x` and `0x1G` are one
+  token each, while `0..n` is `0`, `..`, `n` and `0x1e-3` is `0x1e`, `-`,
+  `3`.
+- A `_` where a token starts begins one token that runs over the letters,
+  digits and `_` that follow (`_` alone is one token). It counts toward the
+  identifier length limit like an identifier.
+- A character sequence of 2.10, a `&` that is E1003 by 2.10, a reserved
+  word of 2.5, `;` and `/*` are one token each. After `/*` scanning goes on
+  with the next character.
+
+Each `(`, `[` and `{` adds one to the number of open brackets and each `)`,
+`]` and `}` subtracts one, whatever kind of bracket is open; a closing
+bracket when none is open leaves the number at zero. The bracket limit is
+exceeded at the opening bracket that makes the number 257. So `))` followed
+by 257 `(` is E9001 at the last `(`, and `(]` followed by 256 `(` is not.
+
+The unary limit counts a run of prefix `-`, `~` and `not` tokens with no
+other token between them, wherever they bind (3.8); it is exceeded at the
+257th token of the run.
+
+Accepted: an identifier of 255 characters. Rejected (E9001, at its first
+character): an identifier of 256 characters.
+
+With these limits, constant evaluation, type sizes and frame costs are
+computed in time and memory linear in the source size. The compiler's own
+resource use (excluding the C compiler) must stay below 1 GiB of memory and
+60 seconds for any input within the limits.

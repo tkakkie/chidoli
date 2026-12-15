@@ -1,0 +1,292 @@
+# 3. Grammar
+
+EBNF: `{ x }` is zero or more, `[ x ]` is optional, `|` is choice, literals
+are in double quotes. `NL` is the terminator from 2.12. The grammar does not
+describe line layout; rules 3.10 and 3.11 add it.
+
+```ebnf
+program      = { top_decl NL } EOF ;
+top_decl     = fn_decl | struct_decl | let_decl ;
+
+fn_decl      = "fn" ident "(" [ param { "," param } [ "," ] ] ")"
+               [ "->" type ] block ;
+param        = ident ":" type ;
+
+struct_decl  = "struct" ident "{" { field NL } "}" ;
+field        = ident ":" type ;
+
+type         = ident | array_type ;
+array_type   = "[" expr "]" type ;
+
+block        = "{" { stmt NL } "}" ;
+stmt         = let_decl | var_decl | assign | call_stmt
+             | if_stmt | for_stmt | "break" | "continue"
+             | "return" [ expr ] ;
+let_decl     = "let" ident [ ":" type ] [ "=" expr ] ;
+var_decl     = "var" ident [ ":" type ] [ "=" expr ] ;
+assign       = expr assign_op expr ;      (* target restricted by 3.7 *)
+assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%="
+             | "&=" | "|=" | "^=" | "<<=" | ">>=" ;
+call_stmt    = call ;
+if_stmt      = "if" expr block [ "else" ( if_stmt | block ) ] ;
+for_stmt     = "for" [ ident "in" expr ".." expr | expr ] block ;
+
+expr         = or_expr ;
+or_expr      = and_expr { "or" and_expr } ;
+and_expr     = not_expr { "and" not_expr } ;
+not_expr     = "not" not_expr | cmp_expr ;
+cmp_expr     = bor_expr [ cmp_op bor_expr ] ;
+cmp_op       = "==" | "!=" | "<" | "<=" | ">" | ">=" ;
+bor_expr     = bxor_expr { "|" bxor_expr } ;
+bxor_expr    = band_expr { "^" band_expr } ;
+band_expr    = shift_expr { "&" shift_expr } ;
+shift_expr   = add_expr { ( "<<" | ">>" ) add_expr } ;
+add_expr     = mul_expr { ( "+" | "-" ) mul_expr } ;
+mul_expr     = unary_expr { ( "*" | "/" | "%" ) unary_expr } ;
+unary_expr   = ( "-" | "~" ) unary_expr | postfix ;
+postfix      = primary { "." ident | "[" expr "]" } ;
+primary      = int_lit | float_lit | "true" | "false"
+             | call | struct_lit | array_lit | ident | "(" expr ")" ;
+call         = ident "(" [ expr { "," expr } [ "," ] ] ")" ;
+struct_lit   = ident "{" [ field_init { "," field_init } [ "," ] ] "}" ;
+field_init   = ident ":" expr ;
+array_lit    = "[" [ expr { "," expr } [ "," ] ] "]" ;
+```
+
+**3.1** A program that does not match the grammar is error **E2001**, unless a
+more specific code below applies. It is reported at the first token after
+which no program the grammar (with 3.6) allows can continue as written. When
+that token is an inserted `NL` (2.12), it is reported at the first token
+after the line break, skipping blank lines and comments, as in 3.11 case 2.
+When there is no such token, or the token is the end of the file, it is
+reported at the end of the file: the position just after its last byte, so
+column 1 of the line after a final line break. So a line `let x = 1 +`
+followed by a line with `}` is E2001 at the `}`.
+
+Accepted:
+
+```text
+fn add(a: i32, b: i32) -> i32 {
+    return a + b
+}
+
+fn main() {}
+```
+
+Rejected (E2001, at the `:` after the parameters):
+
+```text
+fn add(a: i32, b: i32): i32 {
+    return a + b
+}
+```
+
+**3.2** Method syntax. A call written as `x.f(...)` (a field access `.ident`
+directly followed by `(`) is error **E2002**, reported at the `.`, with the help "There is no
+method syntax. Write `f(x, ...)`." Calling anything else that is not a name,
+such as `f()(1)` or `a[0](1)`, is E2001.
+
+Accepted: `update(p)`, `let n = a.len`.
+Rejected: `p.update()` (E2002), `let n = a.len()` (E2002).
+
+**3.3** The only forms are `} else {` and `} else if cond {`, with `}`,
+`else` and the `{` or `if` that follows `else` on one line. Each of these is
+error **E2003**:
+
+- `else` where a statement would start, whatever comes before it: after
+  the `NL` that ends an `if` statement (whatever blank or comment lines
+  come between), after any other statement (`print(1)` then `else {}`,
+  also when an `if` came earlier), or at the start of a block; reported at
+  the `else`. This replaces the E2001 that the grammar alone would give.
+- the `{` or `if` after `else` on a later line than the `else`, reported at
+  that `{` or `if`.
+
+Accepted: `if true {} else {}`, `if x > 0 {} else if x < 0 {}`.
+Rejected (E2003, at `else`, see 2.12):
+
+```text
+fn main() {
+    if true {}
+    else {}
+}
+```
+
+Rejected (E2003, at the `{` on the later line):
+
+```text
+fn main() {
+    if true {} else
+    {}
+}
+```
+
+**3.4** The body of a function, `if`, `else` and `for` must be a block. Where a block is
+expected, the parser looks at the next token, and past one `NL` if there is
+one: `{` after `NL` is E2006 (3.10); a **statement-start token** (exactly
+`let`, `var`, `if`, `for`, `break`, `continue`, `return` or an identifier;
+not `(`, `[` or a literal, even where the grammar could begin a statement
+with one) is error **E2004**, reported at that token; anything else is E2001.
+
+After `for`, a statement-start token other than an identifier is E2004,
+so `for` then `if` is E2004 at `if`, not E2009.
+
+Accepted: `for i in 0..n {`.
+Rejected: `if done return` (E2004), `for i in 0..n print(i)` (E2004).
+
+**3.5** Comparisons do not chain: `a < b < c` is error **E2005**, reported at the second comparison operator. Write
+`a < b and b < c`.
+
+Accepted: `if a < b and b < c {`.
+Rejected: `if a < b < c {` (E2005), `let same = x == y == z` (E2005).
+
+**3.6** `struct_lit` is only recognized when the identifier starts with an
+upper-case letter (a type name, see 4.1). In the header of an `if` or `for`
+(between the keyword and the block), a struct literal must be inside `( )` or
+`[ ]`; otherwise the `{` opens the block.
+
+**3.7** An assignment target must be an identifier followed by any number of
+`.field` and `[index]`. No parenthesis may enclose the identifier or any
+prefix of that chain; expressions inside `[ ]` are ordinary expressions, so
+`a[(i + 1)] = v` is accepted. Any other target — a call, a literal, an
+operator expression such as `a + b`, a parenthesized expression such as
+`(a) = v` or `(a)[0] = v` — is error **E5008**, reported at the first token of
+the target; this is a syntax error (13.3). The length `.len` of an array
+cannot be assigned either, nor anything reached through it: a target whose
+chain contains `.len` on an array, anywhere, is E5008 at its first token,
+found during checking (it depends on the type), and the rest of the chain,
+index expressions included, is not checked (`a.len.x = 1` and
+`a.len[0] = 1` are E5008, not E4005 or E4006). The type of a target with
+E5008 is unknown (13.3), so `a.len = true` is E5008 only. A struct field named `len` is an ordinary field. A target that is
+E5008 is not checked further, so it never also gives E5003 (7.3).
+
+Accepted: `p.items[i].x = 0.0`, `a[(i + 1)] = v`.
+Rejected: `(a)[0] = v` (E5008), `f() = 1` (E5008), `a.len = 3` where `a` is
+an array `var` (E5008).
+
+**3.8** Precedence, from loosest to tightest: `or`; `and`; `not`;
+comparisons; `|`; `^`; `&`; `<<` `>>`; `+` `-`; `*` `/` `%`; unary `-` `~`;
+`.field` and `[index]`. Binary operators of equal precedence associate to the
+left. `not a == b` means `not (a == b)`.
+
+**3.9** Parentheses only group. `(e)` has the same type, value and place-ness
+(9.2) as `e`. Outside assignment targets (3.7), `(a)[0]` means `a[0]` and
+`((a))` means `a`.
+
+**3.10** Block layout. These rules apply to every `block` (function bodies,
+`if`, `else` and `for` bodies) and to the body of a `struct_decl`. They do not
+apply to struct literals or array literals, which may be written on one line.
+Each violation is error **E2006**, reported at the token named:
+
+1. The opening `{` is on the same line as the token before it. (Reported at
+   the `{`.)
+2. If the body is not empty, `{` is the last token on its line; the first
+   statement or field starts on a later line. (Reported at that first token
+   when it is a statement-start token (3.4) in a block or an identifier or
+   `,` in a struct body; `else` in a block is E2003 (3.3), and any other
+   token is E2001, `else` in a struct body included. A token of 3.11
+   case 1 there in a block, as in `fn main() { -1`, is also E2007; at that
+   shared anchor 13.3 reports E2001 (`&` is E1003 already, 2.10).)
+3. Each statement and each field starts on its own line, and a field is not
+   followed by `,`. A statement is complete only when the longest expression
+   or assignment the grammar allows has been read, with 3.2 and 3.5 checked
+   while reading it: `f() + 1` is one statement (E2008, 3.12). After a
+   complete statement, E2006 is reported only if the next token on the same
+   line is a statement-start token (3.4); after a complete field, only if it
+   is an identifier or `,`, reported at that token (the second `print` in
+   `print(1) print(2)`). A `}` there is case 4. After a statement that ends
+   with the `}` of a block, case 5 applies instead (`if true {} + 1` is
+   E2006 at `+`). `return` followed by `if`
+   on the same line is E2009 (3.13), not E2006. Any other token there is
+   E2001 (`return 1, 2`, `let r = 0..10`, `a = b = 1`, `print(1) (2)`).
+4. If the body is not empty, the closing `}` is the first token on its line.
+   (Reported at the `}`.)
+5. Nothing follows the closing `}` on the same line, except `else` after the
+   body of an `if`. (Reported at the token that follows.)
+
+Case 1 replaces the E2001 that the grammar alone would give: where `{` is
+expected and the next tokens are `NL` and `{`, the error is E2006 at that
+`{`. The exception is a `{` after `else` on a later line, which is E2003
+(3.3).
+
+A comment may follow any token at the end of a line. An empty body is written
+`{}`; `{ }` and a `{` and `}` on separate lines with only blank or comment
+lines between them are also empty and allowed. A struct must still have a
+field (5.2).
+
+Rejected (E2006): `if x { return }`, `struct P { x: f32 }`, and
+
+```text
+fn main() { print(1)
+}
+```
+
+Accepted:
+
+```text
+fn main() {
+    if true {
+        print(1)
+    } else {}
+}
+```
+
+**3.11** Line continuation. A line break ends a statement, a top-level
+declaration or a struct field where 2.12 inserts `NL` and the grammar (3.1)
+lets it end there. An `NL` where the grammar does not allow one is an error
+of the rule that covers that place (3.1, 3.4, 3.10, 3.12 or the cases below).
+These are error **E2007**:
+
+1. A statement or a top-level declaration starts with an operator token
+   (`+ - * / % & | ^ ~ << >> == != < <= > >=`, `and`, `or`) or with `.`. This happens when an expression is
+   broken before an operator instead of after it. This takes precedence over
+   3.12 and 3.7, so `-a` alone on a line is E2007, and so is `-a = 1`
+   (not E5008). (`&` here is already E1003, 2.10.)
+   Reported at that token.
+2. `NL` appears inside parentheses, brackets, or the braces of a struct
+   literal. This happens when a line inside a list does not end with `,` or
+   an operator. Reported at the first token after the line break, skipping
+   comments; at the end of the file, at the position just after the last
+   character.
+3. A list — the arguments of a call or conversion, the parameters of a
+   function, the elements of an array literal, the fields of a struct literal
+   — whose closing bracket is on a later line than its opening bracket is
+   **multi-line**. In a multi-line list, every element is followed by `,`,
+   and the closing bracket is the first token on its line. A list with no
+   elements is written on one line. Reported at the closing bracket.
+
+Accepted:
+
+```text
+let total = sum(
+    a,
+    b,
+)
+let ok = a > 0 and
+    b > 0
+let d = a -
+    -b
+```
+
+Rejected (E2007): `sum(` / `a,` / `b` / `)` on four lines (no `,` after `b`,
+case 2), `[` / `1,` / `2]` and `[1, 2,` / `3]` (case 3), and a line that
+starts with `and b > 0` (case 1).
+
+**3.12** Expression statements. A statement that is an expression but neither
+an assignment nor a call (`x`, `a + b`, `x == 1`, `(f(x))`) is error
+**E2008**, reported at the first token of the statement. It applies only to a
+statement followed by `NL` or the end of the file; otherwise the error at
+the token after it is reported (3.10 case 3), so `a[0](1)` is E2001 at `(`
+(3.2). There is no implicit return of a last expression: a value leaves a
+function only through `return`. A call whose result is unused is E4017 (7.4).
+
+Accepted: `print(a + b)`, `return x`.
+Rejected: `a + b` (E2008), `(f(x))` (E2008).
+
+**3.13** `if` is a statement. The keyword `if` where an expression is expected
+(`let x = if c {`, and `return if c {` on one line) is error **E2009**,
+reported at the `if`. Use `select(c, a, b)` (10.1), or
+declare `let x: T` and assign it in both branches (8.4), or return in both
+branches.
+
+Accepted: `let x = select(c, 1, 2)`.
+Rejected: `let x = if c {` (E2009), `return if c {` (E2009).
