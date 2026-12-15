@@ -11,7 +11,7 @@ base="${2:-origin/main}"
 echo "== paths"
 scripts/check-paths.sh "$branch" "$base"
 echo "== docs"
-scripts/check-docs.sh
+scripts/check-docs.sh "$base"
 echo "== go"
 run=$(scripts/needs-go.sh "$base")
 if [ "$run" = false ]; then

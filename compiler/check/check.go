@@ -173,6 +173,7 @@ func (c *checker) prepare(order []ast.Decl) {
 	c.preparing = true
 	for _, decl := range order {
 		c.captured = nil
+		// exhaustiveness: omit *Function
 		switch d := decl.(type) {
 		case *ast.Struct:
 			t := c.records[d]
