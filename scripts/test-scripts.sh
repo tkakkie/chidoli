@@ -678,7 +678,7 @@ STUB
 chmod +x "$tmp/bin/git"
 export REAL_GIT GIT_LOG="$tmp/git.log"; REAL_GIT=$(command -v git)
 expect 0 "as-app pushes a branch" run_a $A "$tw" -- push spec/x
-apush="push https://github.com/tkakkie/chidoli.git refs/heads/spec/x:refs/heads/spec/x
+apush="push --no-verify https://github.com/tkakkie/chidoli.git refs/heads/spec/x:refs/heads/spec/x
 username=x-access-token
 password=app-token"
 [ "$(cat "$GIT_LOG")" = "$apush" ] && ok "the push uses the App's token and no force" || bad "the push uses the App's token and no force"

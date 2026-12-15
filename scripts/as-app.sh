@@ -9,8 +9,8 @@
 # write that starts new work). The command sees no other credentials: no
 # other token, an empty gh configuration without stored logins or another
 # host, no prompts, no user or system git configuration, no .netrc, and git
-# only over HTTPS; a push has no credential helper but the App's and uses
-# the repository's address instead of the remote's. push sends the local branch to the same
+# only over HTTPS. A push uses no credential helper other than the App's,
+# runs no hooks, and goes to the repository's address, not the remote's. push sends the local branch to the same
 # name; it never forces and never pushes main. Push a branch before
 # `gh pr create --head <branch>`.
 # Exit statuses: 120 no App token and 1 the push address is rewritten
@@ -38,7 +38,7 @@ case "$1" in
     set -- git -c credential.helper= \
       -c 'credential.helper=!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' \
       -c http.extraHeader= -c "http.$url.extraHeader=" -c http.cookieFile= \
-      push "$url" "refs/heads/$2:refs/heads/$2"
+      -c core.hooksPath=/dev/null push --no-verify "$url" "refs/heads/$2:refs/heads/$2"
     ;;
   *) usage ;;
 esac
