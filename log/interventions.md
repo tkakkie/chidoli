@@ -44,3 +44,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-15 | v0.0.1 | judgment | Decided the run-time targets of D19 after measuring v0.0.1 (#101, option 1): 1.05x against C with the same checks must be met to accept a version; the figures against unchecked C are goals, reported at each acceptance |
 | 2026-12-15 | v0.0.1 | judgment | Asked for three `human/` pull requests before v0.0.1 is offered for acceptance: the nightly CI jobs, writes that never fall back to the maintainer's login (#57), and two open points of the review tiers (#53) |
 | 2026-12-15 | — | judgment | Asked to keep the code in Go, shell and C: the low-level script parts move to Go after v0.0.1 (#117), and a rule with an automatic check covers new code |
+| 2026-12-15 | — | judgment | Approved #116; approved the design of #115 and asked that its push send only the named branch, no tags or submodules, with a test; this fix only, without another AI review |

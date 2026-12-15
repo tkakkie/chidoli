@@ -10,8 +10,10 @@
 # other token, an empty gh configuration without stored logins or another
 # host, no prompts, no user or system git configuration, no .netrc, and git
 # only over HTTPS. A push uses no credential helper other than the App's,
-# runs no hooks, and goes to the repository's address, not the remote's. push sends the local branch to the same
-# name; it never forces and never pushes main. Push a branch before
+# runs no hooks, and goes to the repository's address, not the remote's. It
+# sends the named local branch to the same name and nothing else, whatever
+# the repository's configuration says: no tags and no submodules. It never
+# forces and never pushes main. Push a branch before
 # `gh pr create --head <branch>`.
 # Exit statuses: 120 no App token and 1 the push address is rewritten
 # (nothing was run), 2 usage error, otherwise those of orchestrate-lock.sh
@@ -38,7 +40,8 @@ case "$1" in
     set -- git -c credential.helper= \
       -c 'credential.helper=!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' \
       -c http.extraHeader= -c "http.$url.extraHeader=" -c http.cookieFile= \
-      -c core.hooksPath=/dev/null push --no-verify "$url" "refs/heads/$2:refs/heads/$2"
+      -c core.hooksPath=/dev/null push --no-verify --no-follow-tags \
+      --recurse-submodules=no "$url" "refs/heads/$2:refs/heads/$2"
     ;;
   *) usage ;;
 esac
@@ -66,10 +69,11 @@ export HOME="$empty" XDG_CONFIG_HOME="$empty" GIT_CONFIG_GLOBAL=/dev/null GIT_CO
 export GIT_ALLOW_PROTOCOL=https
 if [ -n "$push" ]; then
   st=0
-  # A rewrite rule in the repository's own configuration could send the push
-  # elsewhere, for example over SSH with the maintainer's key.
+  # A rewrite rule, or a remote named like the address, in the repository's
+  # own configuration could send the push elsewhere, for example over SSH
+  # with the maintainer's key.
   # Status 1 means that there is none.
-  git config --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' > /dev/null || st=$?
+  git config --get-regexp '^(url\..*\.(insteadof|pushinsteadof)|remote\.https?:.*)$' > /dev/null || st=$?
   if [ "$st" -ne 1 ]; then
     echo "The repository's git configuration rewrites addresses or cannot be read; nothing was run." >&2
     exit 1

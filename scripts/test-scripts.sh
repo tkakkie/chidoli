@@ -671,6 +671,11 @@ case " $* " in
     n=1; for a in "$@"; do [ "$a" = push ] && break; n=$((n + 1)); done
     echo "${*:$n}" > "$GIT_LOG"
     printf 'protocol=https\nhost=github.com\n\n' | "$REAL_GIT" "${@:1:$((n - 1))}" credential fill | grep -E '^(username|password)=' >> "$GIT_LOG"
+    # With $PUSH_TO, really push there, with the same options.
+    if [ -n "${PUSH_TO:-}" ]; then
+      args=("$@"); args[$(($# - 2))]="$PUSH_TO"
+      GIT_ALLOW_PROTOCOL=file exec "$REAL_GIT" "${args[@]}"
+    fi
     "$REAL_GIT" "${@:1:$((n - 1))}" config --get-urlmatch http.extraHeader https://github.com/ >> "$GIT_LOG" ;;
   *) exec "$REAL_GIT" "$@" ;;
 esac
@@ -678,7 +683,7 @@ STUB
 chmod +x "$tmp/bin/git"
 export REAL_GIT GIT_LOG="$tmp/git.log"; REAL_GIT=$(command -v git)
 expect 0 "as-app pushes a branch" run_a $A "$tw" -- push spec/x
-apush="push --no-verify https://github.com/tkakkie/chidoli.git refs/heads/spec/x:refs/heads/spec/x
+apush="push --no-verify --no-follow-tags --recurse-submodules=no https://github.com/tkakkie/chidoli.git refs/heads/spec/x:refs/heads/spec/x
 username=x-access-token
 password=app-token"
 [ "$(cat "$GIT_LOG")" = "$apush" ] && ok "the push uses the App's token and no force" || bad "the push uses the App's token and no force"
@@ -698,6 +703,36 @@ expect 1 "as-app: no push with a rewritten address" run_a $A "$tw" -- push spec/
 expect 1 "as-app: no push with a rewritten address that GIT_CONFIG hides" run_a env GIT_CONFIG=/dev/null $A "$tw" -- push spec/x
 [ -e "$GIT_LOG" ] && bad "nothing was pushed to it" || ok "nothing was pushed to it"
 git config --remove-section url.ssh://git@github.com/; git remote remove origin
+git config remote.https://github.com/tkakkie/chidoli.git.pushurl https://example.com/x.git; rm -f "$GIT_LOG"
+expect 1 "as-app: no push when a remote is named like the address" run_a $A "$tw" -- push spec/x
+[ -e "$GIT_LOG" ] && bad "nothing was pushed to that remote" || ok "nothing was pushed to that remote"
+git config --remove-section remote.https://github.com/tkakkie/chidoli.git
+# A real push, to a local repository, from one whose configuration also asks
+# for the tags and the submodules: only the branch arrives.
+(
+  mkdir "$tmp/only"; cd "$tmp/only"
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+  git init -q --bare to.git; git init -q --bare sub.git; git init -q work; cd work
+  git commit -q --allow-empty -m base    # git looks for submodules after the first commit
+  git init -q sub; git -C sub commit -q --allow-empty -m one
+  git -C sub branch -M main; git -C sub remote add origin "$tmp/only/sub.git"; git -C sub push -q -u origin main
+  git -C sub commit -q --allow-empty -m two
+  printf '[submodule "sub"]\n\tpath = sub\n\turl = %s\n' "$tmp/only/sub.git" > .gitmodules
+  git -c advice.addEmbeddedRepo=false add .gitmodules sub; git config submodule.sub.url "$tmp/only/sub.git"
+  git commit -q -m x; git branch -f spec/x; git tag -a -m v v1
+  git config push.followTags true; git config push.recurseSubmodules on-demand; git config submodule.recurse true
+  cp -R "$tmp/scripts" scripts; printf 'scripts\n' > .git/info/exclude
+  ln -s "$lock" .git/chidoli-orchestrate.lock
+) > /dev/null 2>&1
+subhead() { git -C "$tmp/only/sub.git" rev-parse main; }
+osub=$(subhead)
+only() { ( cd "$tmp/only/work"; env PUSH_TO="$tmp/only/to.git" PATH="$tmp/bin:$PATH" $A "$tw" -- push spec/x ); }
+expect 0 "as-app: a real push from a repository that asks for more" only
+[ "$(git -C "$tmp/only/to.git" for-each-ref --format='%(refname)')" = refs/heads/spec/x ] && ok "only the branch arrives, no tag" || bad "only the branch arrives, no tag"
+[ "$(subhead)" = "$osub" ] && ok "no submodule is pushed" || bad "no submodule is pushed"
+# The same configuration does push both when nothing forbids it.
+( cd "$tmp/only/work"; git push -q "$tmp/only/to.git" refs/heads/spec/x:refs/heads/plain ) > /dev/null 2>&1 || true
+[ "$(git -C "$tmp/only/to.git" for-each-ref refs/tags | wc -l)" -eq 1 ] && [ "$(subhead)" != "$osub" ] && ok "a plain push would have sent both" || bad "a plain push would have sent both"
 rm -f "$GIT_LOG"
 for ab in main -f +spec/x a:main "a b"; do expect 2 "as-app: push refuses '$ab'" run_a $A "$tw" -- push "$ab"; done
 expect 120 "as-app: no push without an App token" run_a env APP_FAIL=1 $A "$tw" -- push spec/x
