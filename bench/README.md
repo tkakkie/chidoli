@@ -4,7 +4,8 @@ Compile-time and run-time workloads, measurements, and smoke checks for
 chidoli v0.0.1. Compile-time targets are described in
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (and decision
 D26). Run-time targets are described in
-[`docs/design/roadmap.md`](../docs/design/roadmap.md#performance).
+[`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (and
+decision D19).
 
 ## Layout
 
@@ -21,12 +22,15 @@ D26). Run-time targets are described in
 - `bench/runtime`: Command that builds `chidoli` and the run-time workloads
   (`.chi`, checked C, unchecked C) into a temporary directory, runs each five
   times alternating versions, verifies bit-for-bit checksum agreement, and
-  prints a Markdown report on standard output.
+  prints a Markdown report on standard output. With `-accept`, it runs five
+  separate benchmark processes and evaluates the D19 five-run medians.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, and
   `_unchecked.c` workload sources plus `common.h`.
 - `bench/runtime/runtime_test.go`: Quick test (skipped with `-short`) that
   builds every run-time workload with small sizes and checks that all three
   versions produce identical checksums.
+- `bench/runtime/accept_test.go`: Fast unit tests for D19 acceptance median
+  evaluation, formatting, exit codes, and flag validation.
 
 In-process front-end throughput (item 1) is implemented separately on top of
 `bench/gen`.
@@ -42,22 +46,33 @@ go run ./bench/compiletime
 # Change the number of timed runs
 go run ./bench/compiletime -runs 3
 
-# Run the full run-time report (5 runs per version, alternating versions)
+# Run a single run-time report (5 runs per version, alternating versions)
 go run ./bench/runtime
 
-# Change the number of runs per version
+# Change the number of runs per version in a single run
 go run ./bench/runtime -runs 3
 
-# Run generator unit tests, compile-time smoke test, and run-time checksum test
+# Run the D19 acceptance check (5 separate benchmark runs, unrounded median per workload)
+go run ./bench/runtime -accept
+
+# Run generator unit tests, compile-time smoke test, and run-time tests
 go test ./bench/...
 ```
 
 `go run ./bench/compiletime` exits with code `0` if every target is met, `1` if
 any target is missed, and `2` if an item could not be measured.
 
-`go run ./bench/runtime` exits with code `0` if every workload could be
-measured and all checksums matched (even if a provisional ratio misses its
-target), and `2` otherwise.
+`go run ./bench/runtime` (single run) exits with code `0` if every workload
+could be measured and all checksums matched (even if a ratio is above its
+figure; a single run is informational only), and `2` on measurement failure,
+checksum mismatch, or invalid usage.
+
+`go run ./bench/runtime -accept` runs five separate benchmark processes (fixed
+by D19; `-accept` cannot be combined with `-runs`) and compares the unrounded
+median of the five ratios against each figure. It exits with code `0` if every
+binding target is met (including when a goal is missed), `1` if any binding
+target is missed, and `2` on measurement failure, checksum mismatch, or invalid
+usage.
 
 ## Compile-time items
 
@@ -82,12 +97,20 @@ work. Each program runs 50 warm-up frames and 1,000 measured frames, prints
 each frame's nanoseconds and a checksum of every element outside the timed
 region, and performs zero heap allocations (v0.0.1 has no allocator).
 
-| Workload | Description | Default size | Target vs checked C | Target vs unchecked C |
+| Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
 | `particles_aos` | Appendix A particle update over `[count]Particle` (4 `f32` fields) | 1,000,000 | 1.05x | 1.10x |
 | `particles_soa` | Same particle update over four `[count]f32` arrays | 1,000,000 | 1.05x | 1.10x |
 | `integers` | Integer aggregation with checked `+`, `*`, and indexing | 500,000 | 1.05x | 1.50x |
 | `collision` | Pairwise float distance checks with bounce branches and hit counters | 1,000 | 1.05x | 1.50x |
+
+Per decision D19, the `1.05x` figure against checked C is **binding** on every
+workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
+`1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
+missing a goal does not fail `-accept`, and the cause of each missed goal
+belongs in the acceptance pull request. A workload meets a figure when the
+unrounded median of five ratios, one from each of five separate runs of
+`bench/runtime`, is at most the figure on the idle reference machine (D19, D26).
 
 On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions, so
 every frame time in the report is a whole number of microseconds. A ratio of
