@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Fails when a document grows past its size limit ("Budgets" in
 # docs/workflow.md). Files every session loads get the tightest limits.
-# Also checks the inbox files' format and the languages used, and runs the orchestration scripts'
-# tests, so CI runs them without a workflow change.
-# Usage: scripts/check-docs.sh
+# Also checks the inbox files' format and the languages used, and runs the
+# orchestration scripts' tests: with a base, only if scripts/ changed since
+# then (scripts/needs-script-tests.sh) or that cannot be told; without one,
+# always.
+# Usage: scripts/check-docs.sh [<base-ref>]
 set -euo pipefail
 
+base="${1:-}"
 cd "$(git rev-parse --show-toplevel)"
 
 # path:limit-in-bytes
@@ -47,12 +50,27 @@ git ls-files -z --cached --others --exclude-standard -- '*.md' > "$files"
 while IFS= read -r -d '' path; do
   case "$path" in tests/* | log/archive/*) continue ;; esac
   case "$listed" in *" $path "*) continue ;; esac
-  [ -f "$path" ] && check "$path" "$default_limit"
+  limit="$default_limit"
+  case "$path" in
+    spec/*quick-reference.md) limit=8000 ;;
+    spec/v*/*/*) ;;
+    spec/v*/[0-9][0-9]*.md) limit=25000 ;;   # the sections from v0.0.2 on
+  esac
+  [ -f "$path" ] && check "$path" "$limit"
 done < "$files"
 
 [ "$status" -eq 0 ] && echo "Document sizes are within their limits."
 scripts/check-inbox.sh || status=1
 scripts/check-languages.sh || status=1
-scripts/test-scripts.sh > "$files" 2>&1 || { cat "$files"; status=1; }
-[ "$status" -eq 0 ] && echo "Script tests pass."
+scripts/test-needs-script-tests.sh > "$files" 2>&1 || { cat "$files"; status=1; }
+run=true
+[ -z "$base" ] || run=$(scripts/needs-script-tests.sh "$base" 2> /dev/null) || run=true
+if [ "$run" = false ]; then
+  echo "scripts/ has not changed; skipping the script tests."
+elif scripts/test-scripts.sh > "$files" 2>&1; then
+  echo "Script tests pass."
+else
+  cat "$files"
+  status=1
+fi
 exit $status

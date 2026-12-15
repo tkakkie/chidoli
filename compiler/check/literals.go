@@ -113,6 +113,7 @@ walk:
 }
 
 func (c *checker) literalExpr(e ast.Expr, t *valueType) expression {
+	// exhaustiveness: omit *ArrayLiteral *Call *Field *Index *Name *StructLiteral
 	switch n := e.(type) {
 	case *ast.Group:
 		return c.literalExpr(n.Value, t)
