@@ -30,8 +30,7 @@ v0.0.6 is split internally and verified in the order modules, generics,
 resource types and moves, FFI. A fixed-capacity built-in hash map comes in
 v0.0.6 too.
 
-`List[T]` takes its type argument in v0.0.2 (D27), since a list without one
-could hold only one type. This moves no other type argument: `Option` and
+`List[T]` takes its type argument in v0.0.2 (D27). This moves no other type argument: `Option` and
 `Result` stay in v0.0.3 and generics in v0.0.6.
 
 The formatter comes first in v0.0.2 so that agents write in one layout as
