@@ -1,0 +1,58 @@
+// rule: 12.4
+// expect: run
+// stdout:
+// true
+// false
+// -128
+// 127
+// -32768
+// 32767
+// -2147483648
+// 2147483647
+// -9223372036854775808
+// 9223372036854775807
+// 0
+// 255
+// 0
+// 65535
+// 0
+// 4294967295
+// 0
+// 18446744073709551615
+// end
+fn main() {
+    let min_i8: i8 = -128
+    let max_i8: i8 = 127
+    let min_i16: i16 = -32768
+    let max_i16: i16 = 32767
+    let min_i32: i32 = -2147483648
+    let max_i32: i32 = 2147483647
+    let min_i64: i64 = -9223372036854775808
+    let max_i64: i64 = 9223372036854775807
+    let min_u8: u8 = 0
+    let max_u8: u8 = 255
+    let min_u16: u16 = 0
+    let max_u16: u16 = 65535
+    let min_u32: u32 = 0
+    let max_u32: u32 = 4294967295
+    let min_u64: u64 = 0
+    let max_u64: u64 = 18446744073709551615
+    print(true)
+    print(false)
+    print(min_i8)
+    print(max_i8)
+    print(min_i16)
+    print(max_i16)
+    print(min_i32)
+    print(max_i32)
+    print(min_i64)
+    print(max_i64)
+    print(min_u8)
+    print(max_u8)
+    print(min_u16)
+    print(max_u16)
+    print(min_u32)
+    print(max_u32)
+    print(min_u64)
+    print(max_u64)
+}
