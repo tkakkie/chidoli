@@ -7,15 +7,15 @@
 #include <string.h>
 #include <time.h>
 
-static int64_t clock_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
-}
-
 static _Noreturn void stop_now(void) {
     fflush(stdout);
     _Exit(101);
+}
+
+static int64_t clock_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) stop_now();
+    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
 }
 
 static inline int64_t chk_add_i64(int64_t a, int64_t b) {
