@@ -1,0 +1,262 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	target2a        = 20 * time.Millisecond
+	target2b        = 100 * time.Millisecond
+	target3AppA     = 300 * time.Millisecond
+	target3_1k      = 500 * time.Millisecond
+	target3_10k     = 5 * time.Second
+	target4Ratio    = 25.0
+	target4Linear   = 1.2
+	target5Warm     = 1 * time.Second
+	lexicalErrorSrc = "/* lexical error\n"
+	emptyMainSrc    = "fn main() {}\n"
+)
+
+func findRepoRoot() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			if _, err := os.Stat(filepath.Join(dir, "compiler", "cmd", "chidoli")); err == nil {
+				return dir, nil
+			}
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			return "", errors.New("repository root not found")
+		} else {
+			dir = parent
+		}
+	}
+}
+
+func buildCompiler(repoRoot, tmpDir string) (string, error) {
+	bin := filepath.Join(tmpDir, "chidoli")
+	cmd := exec.Command("go", "build", "-o", bin, "./compiler/cmd/chidoli")
+	cmd.Dir = repoRoot
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("go build compiler: %v\n%s", err, out)
+	}
+	return bin, nil
+}
+
+func runTimed(dir, bin string, args, extraEnv []string, wantExit int, wantErrPrefix string) (time.Duration, error) {
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	start := time.Now()
+	err := cmd.Run()
+	elapsed := time.Since(start)
+
+	exitCode := 0
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			return 0, fmt.Errorf("exec %s: %w", bin, err)
+		}
+		exitCode = exitErr.ExitCode()
+	}
+	if exitCode != wantExit {
+		return 0, fmt.Errorf("%s %v exited %d, want %d\nstderr: %s", filepath.Base(bin), args, exitCode, wantExit, stderr.String())
+	}
+	if wantErrPrefix != "" && !strings.HasPrefix(stderr.String(), wantErrPrefix) {
+		return 0, fmt.Errorf("%s %v stderr = %q, want prefix %q", filepath.Base(bin), args, stderr.String(), wantErrPrefix)
+	}
+	return elapsed, nil
+}
+
+func measureDurations(runs int, fn func(iter int) (time.Duration, error)) (time.Duration, time.Duration, error) {
+	if _, err := fn(-1); err != nil {
+		return 0, 0, fmt.Errorf("warm-up: %w", err)
+	}
+	xs := make([]time.Duration, runs)
+	for i := range xs {
+		d, err := fn(i)
+		if err != nil {
+			return 0, 0, fmt.Errorf("run %d: %w", i+1, err)
+		}
+		xs[i] = d
+	}
+	sort.Slice(xs, func(i, j int) bool { return xs[i] < xs[j] })
+	if len(xs) < 2 {
+		return percentile(xs, 0.5), 0, nil
+	}
+	return percentile(xs, 0.5), percentile(xs, 0.75) - percentile(xs, 0.25), nil
+}
+
+func percentile(sorted []time.Duration, p float64) time.Duration {
+	if len(sorted) == 0 {
+		return 0
+	}
+	pos := p * float64(len(sorted)-1)
+	lo := int(pos)
+	if lo+1 >= len(sorted) {
+		return sorted[lo]
+	}
+	return sorted[lo] + time.Duration((pos-float64(lo))*float64(sorted[lo+1]-sorted[lo]))
+}
+
+func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (time.Duration, time.Duration, error) {
+	if err := os.WriteFile(filepath.Join(tmpDir, name), src, 0o644); err != nil {
+		return 0, 0, err
+	}
+	exe := strings.TrimSuffix(name, ".chi") + ".out"
+	return measureDurations(runs, func(_ int) (time.Duration, error) {
+		return runTimed(tmpDir, bin, []string{"build", name, "-o", exe}, nil, wantExit, wantErrPrefix)
+	})
+}
+
+func emitCSize(bin, tmpDir, name string, src []byte) (int, error) {
+	if err := os.WriteFile(filepath.Join(tmpDir, name), src, 0o644); err != nil {
+		return 0, err
+	}
+	base := strings.TrimSuffix(name, ".chi")
+	cFile := base + ".c"
+	if _, err := runTimed(tmpDir, bin, []string{"build", name, "-o", base + ".out", "--emit-c", cFile}, nil, 0, ""); err != nil {
+		return 0, err
+	}
+	info, err := os.Stat(filepath.Join(tmpDir, cFile))
+	if err != nil {
+		return 0, err
+	}
+	return int(info.Size()), nil
+}
+
+type goBuildCopy struct {
+	dir, touchFile, pkgRel string
+	origBytes              []byte
+	touchSeq               int
+}
+
+func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
+	dstRoot := filepath.Join(tmpDir, "repo")
+	if err := os.MkdirAll(dstRoot, 0o755); err != nil {
+		return nil, err
+	}
+	for _, meta := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join(repoRoot, meta))
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && meta == "go.sum" {
+				continue
+			}
+			return nil, err
+		}
+		if err := os.WriteFile(filepath.Join(dstRoot, meta), data, 0o644); err != nil {
+			return nil, err
+		}
+	}
+
+	pkgSize, pkgBestSize := map[string]int64{}, map[string]int64{}
+	pkgBestFile := map[string]string{}
+	err := filepath.WalkDir(filepath.Join(repoRoot, "compiler"), func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(repoRoot, path)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(dstRoot, rel)
+		if d.IsDir() {
+			return os.MkdirAll(dst, 0o755)
+		}
+		if !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			return err
+		}
+		pkg := filepath.Dir(rel)
+		pkgSize[pkg] += info.Size()
+		if !strings.HasSuffix(d.Name(), "_test.go") && (info.Size() > pkgBestSize[pkg] || pkgBestFile[pkg] == "") {
+			pkgBestSize[pkg] = info.Size()
+			pkgBestFile[pkg] = dst
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var bestPkg string
+	var bestBytes int64
+	for pkg, sz := range pkgSize {
+		if pkgBestFile[pkg] != "" && (sz > bestBytes || (sz == bestBytes && pkg < bestPkg)) {
+			bestBytes, bestPkg = sz, pkg
+		}
+	}
+	if bestPkg == "" {
+		return nil, errors.New("no Go package found under compiler/")
+	}
+	orig, err := os.ReadFile(pkgBestFile[bestPkg])
+	if err != nil {
+		return nil, err
+	}
+	return &goBuildCopy{dir: dstRoot, touchFile: pkgBestFile[bestPkg], origBytes: orig, pkgRel: bestPkg}, nil
+}
+
+func (g *goBuildCopy) touchNext() error {
+	g.touchSeq++
+	touched := append(append([]byte(nil), g.origBytes...), fmt.Sprintf("\nconst chidoliBenchTouch = %d\n", g.touchSeq)...)
+	return os.WriteFile(g.touchFile, touched, 0o644)
+}
+
+func (g *goBuildCopy) measureWarm(tmpDir string, runs int) (time.Duration, time.Duration, error) {
+	gocache := filepath.Join(tmpDir, "gocache-warm")
+	if err := os.MkdirAll(gocache, 0o755); err != nil {
+		return 0, 0, err
+	}
+	outBin := filepath.Join(tmpDir, "chidoli-warm")
+	env := []string{"GOCACHE=" + gocache}
+	if _, err := runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, env, 0, ""); err != nil {
+		return 0, 0, fmt.Errorf("initial warm build: %w", err)
+	}
+	return measureDurations(runs, func(_ int) (time.Duration, error) {
+		if err := g.touchNext(); err != nil {
+			return 0, err
+		}
+		return runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, env, 0, "")
+	})
+}
+
+func (g *goBuildCopy) measureClean(tmpDir string, runs int) (time.Duration, time.Duration, error) {
+	if err := os.WriteFile(g.touchFile, g.origBytes, 0o644); err != nil {
+		return 0, 0, err
+	}
+	outBin := filepath.Join(tmpDir, "chidoli-clean")
+	return measureDurations(runs, func(iter int) (time.Duration, error) {
+		gocache := filepath.Join(tmpDir, fmt.Sprintf("gocache-clean-%d", iter+1))
+		if err := os.MkdirAll(gocache, 0o755); err != nil {
+			return 0, err
+		}
+		defer os.RemoveAll(gocache)
+		return runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, []string{"GOCACHE=" + gocache}, 0, "")
+	})
+}

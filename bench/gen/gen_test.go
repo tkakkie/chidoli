@@ -1,0 +1,286 @@
+package gen
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestDeterminism(t *testing.T) {
+	if !bytes.Equal(Program(1000), Program(1000)) {
+		t.Fatal("Program(1000) is not deterministic")
+	}
+	if !bytes.Equal(LongFunction(300), LongFunction(300)) {
+		t.Fatal("LongFunction(300) is not deterministic")
+	}
+	if !bytes.Equal(LateError(1000), LateError(1000)) {
+		t.Fatal("LateError(1000) is not deterministic")
+	}
+}
+
+func TestLineCountsAndLimits(t *testing.T) {
+	for _, n := range []int{25, 100, 1000, 5000, 10000, 50000} {
+		src := Program(n)
+		st := Measure(src)
+		if st.Lines != n {
+			t.Errorf("Program(%d): got %d non-blank lines, want %d", n, st.Lines, n)
+		}
+		if st.Bytes >= 4*1024*1024 {
+			t.Errorf("Program(%d): %d bytes exceeds 4 MiB limit", n, st.Bytes)
+		}
+		if st.Tokens >= 1_000_000 {
+			t.Errorf("Program(%d): %d tokens exceeds 1,000,000 limit", n, st.Tokens)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("Program(%d)", n), src)
+		if n >= 100 {
+			checkFuncLengths(t, fmt.Sprintf("Program(%d)", n), src, 20, 50)
+		}
+	}
+
+	for _, n := range []int{300, 3000} {
+		src := LongFunction(n)
+		checkCanonicalLayout(t, fmt.Sprintf("LongFunction(%d)", n), src)
+		maxLen := maxFuncLength(src)
+		if maxLen != n {
+			t.Errorf("LongFunction(%d): largest function has %d lines, want %d", n, maxLen, n)
+		}
+	}
+
+	for _, n := range []int{100, 1000, 10000} {
+		src := LateError(n)
+		st := Measure(src)
+		if st.Lines != n {
+			t.Errorf("LateError(%d): got %d non-blank lines, want %d", n, st.Lines, n)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("LateError(%d)", n), src)
+	}
+
+	checkCanonicalLayout(t, "AppendixA", AppendixA())
+}
+
+func checkCanonicalLayout(t *testing.T, name string, src []byte) {
+	t.Helper()
+	if len(src) == 0 || src[len(src)-1] != '\n' {
+		t.Errorf("%s: file must end with LF", name)
+		return
+	}
+	if len(src) >= 2 && src[len(src)-2] == '\n' {
+		t.Errorf("%s: file ends with multiple newlines", name)
+	}
+	if bytes.Contains(src, []byte{'\r'}) {
+		t.Errorf("%s: contains CR", name)
+	}
+
+	lines := strings.Split(string(src[:len(src)-1]), "\n")
+	depth := 0
+	prevTopKind := ""
+	blankRun := 0
+
+	for i, line := range lines {
+		lineNo := i + 1
+		if strings.HasSuffix(line, " ") || strings.HasSuffix(line, "\t") {
+			t.Errorf("%s:%d: trailing whitespace", name, lineNo)
+			return
+		}
+		if strings.Contains(line, "\t") {
+			t.Errorf("%s:%d: contains tab", name, lineNo)
+			return
+		}
+		if line == "" {
+			blankRun++
+			if blankRun > 1 {
+				t.Errorf("%s:%d: consecutive blank lines", name, lineNo)
+				return
+			}
+			continue
+		}
+
+		trimmed := strings.TrimLeft(line, " ")
+		indent := len(line) - len(trimmed)
+
+		effectiveDepth := depth
+		if strings.HasPrefix(trimmed, "}") {
+			effectiveDepth--
+		}
+		if indent != effectiveDepth*4 {
+			t.Errorf("%s:%d: indent %d, want %d (%q)", name, lineNo, indent, effectiveDepth*4, line)
+			return
+		}
+
+		if depth == 0 {
+			kind := topDeclKind(trimmed)
+			if prevTopKind != "" {
+				if prevTopKind == "let" && kind == "let" {
+					// Zero or one blank line allowed between consecutive global lets.
+				} else if blankRun != 1 {
+					t.Errorf("%s:%d: want 1 blank line before top-level decl, got %d", name, lineNo, blankRun)
+					return
+				}
+			}
+			prevTopKind = kind
+		}
+		blankRun = 0
+
+		// Update block depth.
+		if strings.HasPrefix(trimmed, "}") {
+			depth--
+		}
+		if strings.HasSuffix(trimmed, "{") && !strings.HasSuffix(trimmed, "{}") {
+			depth++
+		}
+	}
+	if depth != 0 {
+		t.Errorf("%s: unbalanced braces (final depth %d)", name, depth)
+	}
+}
+
+func topDeclKind(trimmed string) string {
+	switch {
+	case strings.HasPrefix(trimmed, "fn "):
+		return "fn"
+	case strings.HasPrefix(trimmed, "struct "):
+		return "struct"
+	case strings.HasPrefix(trimmed, "let "):
+		return "let"
+	default:
+		return "other"
+	}
+}
+
+func funcLengths(src []byte) []int {
+	var lens []int
+	inFn := false
+	count := 0
+	for _, line := range strings.Split(string(src), "\n") {
+		if strings.HasPrefix(line, "fn ") {
+			inFn = true
+			count = 1
+			if strings.HasSuffix(line, "{}") {
+				lens = append(lens, count)
+				inFn = false
+			}
+			continue
+		}
+		if inFn {
+			trimmed := strings.TrimSpace(line)
+			if trimmed != "" && !strings.HasPrefix(trimmed, "//") {
+				count++
+			}
+			if line == "}" {
+				lens = append(lens, count)
+				inFn = false
+			}
+		}
+	}
+	return lens
+}
+
+func checkFuncLengths(t *testing.T, name string, src []byte, minL, maxL int) {
+	t.Helper()
+	for i, n := range funcLengths(src) {
+		if n < minL || n > maxL {
+			t.Errorf("%s: function #%d has %d lines, want %d..%d", name, i, n, minL, maxL)
+		}
+	}
+}
+
+func maxFuncLength(src []byte) int {
+	best := 0
+	for _, n := range funcLengths(src) {
+		if n > best {
+			best = n
+		}
+	}
+	return best
+}
+
+func buildCompiler(t *testing.T) string {
+	t.Helper()
+	root := filepath.Join("..", "..")
+	bin := filepath.Join(t.TempDir(), "chidoli")
+	cmd := exec.Command("go", "build", "-o", bin, "./compiler/cmd/chidoli")
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build compiler: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
+	bin := buildCompiler(t)
+	tmp := t.TempDir()
+
+	valid := []struct {
+		name string
+		src  []byte
+	}{
+		{"appendix_a.chi", AppendixA()},
+		{"p1k.chi", Program(1000)},
+		{"p5k.chi", Program(5000)},
+		{"p10k.chi", Program(10000)},
+		{"lf300.chi", LongFunction(300)},
+		{"lf3000.chi", LongFunction(3000)},
+	}
+
+	for _, tc := range valid {
+		t.Run(tc.name, func(t *testing.T) {
+			srcPath := filepath.Join(tmp, tc.name)
+			exePath := filepath.Join(tmp, strings.TrimSuffix(tc.name, ".chi"))
+			if err := os.WriteFile(srcPath, tc.src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(bin, "build", tc.name, "-o", exePath)
+			cmd.Dir = tmp
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli build %s failed: %v\n%s", tc.name, err, out)
+			}
+			runCmd := exec.Command(exePath)
+			out, err := runCmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("running %s failed: %v\n%s", tc.name, err, out)
+			}
+			if len(bytes.TrimSpace(out)) == 0 {
+				t.Fatalf("running %s produced empty stdout", tc.name)
+			}
+		})
+	}
+
+	for _, n := range []int{1000, 10000} {
+		t.Run(fmt.Sprintf("late_error_%d", n), func(t *testing.T) {
+			src := LateError(n)
+			wantLine := findLine(src, "let bad_val: i32 = true")
+			if wantLine == 0 {
+				t.Fatal("could not locate injected error line")
+			}
+			name := fmt.Sprintf("late_%d.chi", n)
+			if err := os.WriteFile(filepath.Join(tmp, name), src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			exePath := filepath.Join(tmp, fmt.Sprintf("late_%d", n))
+			cmd := exec.Command(bin, "build", name, "-o", exePath)
+			cmd.Dir = tmp
+			out, err := cmd.CombinedOutput()
+			exitErr, ok := err.(*exec.ExitError)
+			if !ok || exitErr.ExitCode() != 1 {
+				t.Fatalf("expected exit code 1, got err=%v\n%s", err, out)
+			}
+			wantPrefix := fmt.Sprintf("error[E4001] %s:%d:", name, wantLine)
+			if !strings.HasPrefix(string(out), wantPrefix) {
+				t.Fatalf("stderr = %q, want prefix %q", string(out), wantPrefix)
+			}
+		})
+	}
+}
+
+func findLine(src []byte, needle string) int {
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.Contains(line, needle) {
+			return i + 1
+		}
+	}
+	return 0
+}
