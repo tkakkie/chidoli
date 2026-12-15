@@ -46,7 +46,10 @@ fn main() {
 - `stdout:` ... `end` gives the exact expected standard output, one line per
   comment line. Each line is written after `// `; an empty output line is
   written as `//` alone. If `stdout:` is absent, standard output must be
-  empty.
+  empty. No line of that output is `end`, ends with a space, or contains an ASCII
+  control character other than a tab, because a header in the canonical layout
+  cannot show it. The compiler and the interpreter each test such output in their
+  own tests, the cases that 15.5 lists among it.
 
 **15.3** Every test is built and run with `--virtual-clock`. Pass conditions:
 
