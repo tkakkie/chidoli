@@ -203,7 +203,8 @@ the same statement may use it:
 - The places **used** in a statement are all places (9.2) written anywhere in
   it, each taken as long as it goes: a place that another one continues with
   `.field` or `[index]` is part of that one and does not count by itself. A
-  place inside an index always counts by itself. Parentheses change nothing
+  place inside an index is never part of the place outside it, and is itself
+  taken as long as it goes. Parentheses change nothing
   (3.9): `(p).armor` is the place `p.armor`. The length `a.len` of an array,
   slice, list or string is not a place (6.11), so there the place is `a`.
 - For `if`, `for` and `arena`, only the condition, the bounds or the capacity
@@ -246,13 +247,15 @@ fn main() {
     swap(mut v, 0, 2)
     let last = v.len - 1
     hit(mut v[last], p.armor)
+    hit(mut p.health, v[(p).armor])
 }
 ```
 
 Rejected (E5009, at the first `mut`), in that `main` with
 `var n: i32 = 1` and `fn take(n: mut i32) -> i32`:
 
-- `hit(mut p.health, p.health)` and `hit(mut v[0], v[1])`
+- `hit(mut p.health, p.health)`, `hit(mut p.health, v[p.health])` and
+  `hit(mut v[0], v[1])`
 - `hit(mut v[v.len - 1], 1)`
 - `swap(mut v, i64(v[0]), 1)`
 - `n = take(mut n)`, `let a = [take(mut n), n]` and
