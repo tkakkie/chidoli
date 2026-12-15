@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   # The conformance suite with both C compilers and under the sanitizers
-  # (rules 14.10 and 14.11), and random programs that the compiler and the
+  # (rules 14.11 and 14.10; AddressSanitizer: 14.7), and random programs that the compiler and the
   # reference interpreter must run alike. The seed is the run number, so
   # every run tries new programs; a failure prints how to repeat one.
   checks:
