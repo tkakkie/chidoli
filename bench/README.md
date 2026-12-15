@@ -1,21 +1,32 @@
 # Benchmarks
 
-Compile-time workloads, measurements, and smoke checks for chidoli v0.0.1.
-Compile-time targets are described in
+Compile-time and run-time workloads, measurements, and smoke checks for
+chidoli v0.0.1. Compile-time targets are described in
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (and decision
-D26). Run-time benchmarks (not written yet) are covered in
+D26). Run-time targets are described in
 [`docs/design/roadmap.md`](../docs/design/roadmap.md#performance).
 
 ## Layout
 
+- `bench/benchutil`: Shared helpers for locating the repository root, building
+  the compiler, and reporting host and toolchain information.
 - `bench/gen`: Deterministic generator of valid chidoli programs in canonical
   layout (`Program`, `LongFunction`, `LateError`, `AppendixA`, and `Measure`
   for non-blank line count, byte size, and approximate token count).
 - `bench/compiletime`: Command that builds `chidoli` into a temporary
   directory, runs the compile-time benchmark suite, and prints a Markdown
   report on standard output.
-- `bench/compiletime/smoke_test.go`: Fast regression smoke test run as part of
-  `go test ./...` (skipped with `-short`).
+- `bench/compiletime/smoke_test.go`: Fast compile-time regression smoke test
+  run as part of `go test ./...` (skipped with `-short`).
+- `bench/runtime`: Command that builds `chidoli` and the run-time workloads
+  (`.chi`, checked C, unchecked C) into a temporary directory, runs each five
+  times alternating versions, verifies bit-for-bit checksum agreement, and
+  prints a Markdown report on standard output.
+- `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, and
+  `_unchecked.c` workload sources plus `common.h`.
+- `bench/runtime/runtime_test.go`: Quick test (skipped with `-short`) that
+  builds every run-time workload with small sizes and checks that all three
+  versions produce identical checksums.
 
 In-process front-end throughput (item 1) is implemented separately on top of
 `bench/gen`.
@@ -31,14 +42,24 @@ go run ./bench/compiletime
 # Change the number of timed runs
 go run ./bench/compiletime -runs 3
 
-# Run generator unit tests and compile-time smoke test
+# Run the full run-time report (5 runs per version, alternating versions)
+go run ./bench/runtime
+
+# Change the number of runs per version
+go run ./bench/runtime -runs 3
+
+# Run generator unit tests, compile-time smoke test, and run-time checksum test
 go test ./bench/...
 ```
 
 `go run ./bench/compiletime` exits with code `0` if every target is met, `1` if
 any target is missed, and `2` if an item could not be measured.
 
-## Items
+`go run ./bench/runtime` exits with code `0` if every workload could be
+measured and all checksums matched (even if a provisional ratio misses its
+target), and `2` otherwise.
+
+## Compile-time items
 
 | Item | Description | Target |
 | --- | --- | --- |
@@ -49,3 +70,44 @@ any target is missed, and `2` if an item could not be measured.
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |
+
+## Run-time workloads
+
+Each workload has three versions doing the same computation on the same
+stack-allocated data layout: `.chi`, `_checked.c` (hand-written C with
+`__builtin_*_overflow`, division/remainder, and bounds checks), and
+`_unchecked.c` (hand-written C without checks). Inputs depend on a runtime
+`bias` derived from the monotonic clock so the optimizer cannot precompute the
+work. Each program runs 50 warm-up frames and 1,000 measured frames, prints
+each frame's nanoseconds and a checksum of every element outside the timed
+region, and performs zero heap allocations (v0.0.1 has no allocator).
+
+| Workload | Description | Default size | Target vs checked C | Target vs unchecked C |
+| --- | --- | ---: | ---: | ---: |
+| `particles_aos` | Appendix A particle update over `[count]Particle` (4 `f32` fields) | 1,000,000 | 1.05x | 1.10x |
+| `particles_soa` | Same particle update over four `[count]f32` arrays | 1,000,000 | 1.05x | 1.10x |
+| `integers` | Integer aggregation with checked `+`, `*`, and indexing | 500,000 | 1.05x | 1.50x |
+| `collision` | Pairwise float distance checks with bounce branches and hit counters | 1,000 | 1.05x | 1.50x |
+
+On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions, so
+every frame time in the report is a whole number of microseconds. A ratio of
+two medians near 200 µs is therefore only exact to about 0.5%, and a ratio that
+close to its target can land on either side from run to run.
+
+### Differences between chidoli and C baselines
+
+The C baselines are compiled with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
+-ffp-contract=off -fno-finite-loops -pthread -lm` and execute their benchmark
+function on a `pthread` with a 64 MiB stack so arrays live on the thread stack
+just as in chidoli. The following compiler-internal differences from section
+14.7 and 14.9 are not replicated in the hand-written C baselines:
+
+- Flags used only for chidoli's frame-size check (`-fstack-usage`,
+  `-mno-red-zone`, `-fno-optimize-sibling-calls`, `-fstack-clash-protection`)
+  are omitted from the C baseline compile command.
+- chidoli's runtime installs a 256 MiB + 1 MiB thread stack with a guard region
+  and `SIGSEGV`/`SIGBUS` alternate-stack handler, marks user functions
+  `__attribute__((noinline))`, and maintains the `chd_used` stack-budget
+  counter around calls (not triggered inside single-function benchmark loops).
+- Outside the timed region, chidoli prints via the `write` system call (14.8),
+  while the C baselines use `printf`.

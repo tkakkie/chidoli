@@ -1,0 +1,70 @@
+struct Body {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    r: f32
+}
+
+let count: i64 = 1000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn main() {
+    var bodies: [count]Body = zeroed()
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    for i in 0..bodies.len {
+        bodies[i].x = f32((i * 37) % 1000 + bias) * 0.04
+        bodies[i].y = f32((i * 73) % 1000 + bias) * 0.04
+        bodies[i].vx = f32((i % 21) - 10 + bias) * 0.15
+        bodies[i].vy = f32((i % 19) - 9 + bias) * 0.15
+        bodies[i].r = f32((i % 5) + 1 + bias) * 0.35
+    }
+
+    let dt: f32 = 0.016
+    let bound: f32 = 40.0
+    var total_hits: i64 = 0
+    var times: [measured_frames]i64 = zeroed()
+    for frame in 0..(warmup_frames + measured_frames) {
+        let t0 = clock_ns()
+        for i in 0..bodies.len {
+            bodies[i].x += bodies[i].vx * dt
+            bodies[i].y += bodies[i].vy * dt
+            if bodies[i].x < 0.0 or bodies[i].x > bound {
+                bodies[i].vx = -bodies[i].vx
+            }
+            if bodies[i].y < 0.0 or bodies[i].y > bound {
+                bodies[i].vy = -bodies[i].vy
+            }
+        }
+        var hits: i64 = 0
+        for i in 0..bodies.len {
+            let ax = bodies[i].x
+            let ay = bodies[i].y
+            let ar = bodies[i].r
+            for j in (i + 1)..bodies.len {
+                let dx = ax - bodies[j].x
+                let dy = ay - bodies[j].y
+                let dist_sq = dx * dx + dy * dy
+                let rad = ar + bodies[j].r
+                if dist_sq < rad * rad {
+                    hits += 1
+                }
+            }
+        }
+        total_hits += hits
+        let t1 = clock_ns()
+        if frame >= warmup_frames {
+            times[frame - warmup_frames] = t1 - t0
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    var sum: f64 = f64(total_hits)
+    for i in 0..bodies.len {
+        sum += f64(bodies[i].x) + f64(bodies[i].y) + f64(bodies[i].vx) + f64(bodies[i].vy) + f64(bodies[i].r)
+    }
+    print(sum)
+}

@@ -1,0 +1,40 @@
+let count: i64 = 1000000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn main() {
+    var xs: [count]f32 = zeroed()
+    var ys: [count]f32 = zeroed()
+    var vxs: [count]f32 = zeroed()
+    var vys: [count]f32 = zeroed()
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    for i in 0..xs.len {
+        xs[i] = f32(i + bias) * 0.25
+        ys[i] = f32(i + bias) * 0.125
+        vxs[i] = f32(i % 1024 + bias) * 0.5 + 0.1
+        vys[i] = f32(i % 512 + bias) * 0.25 + 1.0
+    }
+
+    let dt: f32 = 0.016
+    var times: [measured_frames]i64 = zeroed()
+    for frame in 0..(warmup_frames + measured_frames) {
+        let t0 = clock_ns()
+        for i in 0..xs.len {
+            xs[i] += vxs[i] * dt
+            ys[i] += vys[i] * dt
+        }
+        let t1 = clock_ns()
+        if frame >= warmup_frames {
+            times[frame - warmup_frames] = t1 - t0
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    var sum: f64 = 0.0
+    for i in 0..xs.len {
+        sum += f64(xs[i]) + f64(ys[i]) + f64(vxs[i]) + f64(vys[i])
+    }
+    print(sum)
+}

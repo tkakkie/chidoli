@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tkakkie/chidoli/bench/benchutil"
 	"github.com/tkakkie/chidoli/bench/gen"
 )
 
@@ -12,12 +13,12 @@ func TestCompileTimeSmoke(t *testing.T) {
 		t.Skip("skipping compile-time smoke test in -short mode")
 	}
 
-	repoRoot, err := findRepoRoot()
+	repoRoot, err := benchutil.FindRepoRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	tmpDir := t.TempDir()
-	bin, err := buildCompiler(repoRoot, tmpDir)
+	bin, err := benchutil.BuildCompiler(repoRoot, tmpDir)
 	if err != nil {
 		t.Fatal(err)
 	}
