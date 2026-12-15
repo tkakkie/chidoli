@@ -29,7 +29,9 @@ Pass rules:
 
 - **Pull requests (smoke check).** One warm-up, then one run of each
   measurement in the table. A time fails above four times its target after
-  one retry; (4) fails above its target. The whole check stays within one
+  one retry, (1) above ten times: it runs beside the other packages' tests,
+  and a loaded shared runner was seen to take 4.7 times the target. (4)
+  fails above its target. The whole check stays within one
   minute of the pull request's run, inside the CI time budget in
   [`docs/workflow.md`](../workflow.md); if it grows past that, workloads move to nightly,
   never the other way.
@@ -42,7 +44,7 @@ Pass rules:
   grow at most 1.2 r times.
 - **No earlier result.** The first run of a measurement, or the first after
   its workload or the runner changes, records a baseline and does not
-  fail on comparison. The four-times and size checks still apply.
+  fail on comparison. The smoke check's limits still apply.
 - **Absolute targets.** Shared runners are not the reference machine, so
   the checks above catch only large misses and regressions. Each nightly
   run also reports every measurement against its target, scaled by the
