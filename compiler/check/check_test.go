@@ -290,6 +290,19 @@ fn main() {}`
 	assertFirstDiagnostic(t, program, nil)
 }
 
+func TestComputedSignatureArrayLengths(t *testing.T) {
+	// Rule 5.3 allows constant expressions for array lengths.
+	const source = `fn duplicate(input: [(2 + 2) * 1]i64) -> [(2 + 2) * 1]i64 {
+    return copy(input)
+}
+
+fn main() {}
+`
+	if got := Check(parse(t, source)); got != nil {
+		t.Fatal(got.Format("test.chi"))
+	}
+}
+
 func TestConstantValuesAndLayout(t *testing.T) {
 	const source = `struct Layout {
     first: u8

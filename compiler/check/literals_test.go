@@ -7,6 +7,37 @@ import (
 	"github.com/tkakkie/chidoli/compiler/ast"
 )
 
+func TestLiteralKindClassifications(t *testing.T) {
+	for _, test := range []struct {
+		expr string
+		want literalClass
+	}{
+		{"(1 + x) + 2", nonLiteral},
+		{"1 + 2.0", floatLiteral},
+		{"-(1 + 2)", integerLiteral},
+		{"~(1) + 2", integerLiteral},
+		{"not true", nonLiteral},
+		{"(1 < 2)", nonLiteral},
+		{"x + 1", nonLiteral},
+	} {
+		t.Run(test.expr, func(t *testing.T) {
+			program := parse(t, "fn f(x: i64) {\n    print("+test.expr+")\n}\nfn main() {}\n")
+			fn := program.Decls[0].(*ast.Function)
+			arg := fn.Body.Stmts[0].(*ast.CallStmt).Call.Args[0]
+			c := newChecker(program, nil)
+			if got := c.literalKind(arg); got != test.want {
+				t.Errorf("initial classification = %v, want %v", got, test.want)
+			}
+			if got := c.literals[arg.ExprID()]; got != test.want {
+				t.Errorf("stored classification = %v, want %v", got, test.want)
+			}
+			if got := c.literalKind(arg); got != test.want {
+				t.Errorf("cached classification = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
+
 // Rule 12.6 requires linear front-end work. Typing a nonliteral chain asks
 // for the classification of each suffix, so one walk must cache them all.
 func TestLiteralKindCachesNestedExpressions(t *testing.T) {
