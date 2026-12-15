@@ -1,0 +1,6 @@
+// rule: 6.9, 9.4
+// expect: compile-error E6002 line 4 column 14
+let n: i32 = 1
+let m: i32 = copy(n)
+
+fn main() {}

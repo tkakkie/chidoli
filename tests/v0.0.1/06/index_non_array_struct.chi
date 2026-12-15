@@ -1,0 +1,10 @@
+// rule: 6.12
+// expect: compile-error E4006 line 9 column 12
+struct Point {
+    x: i32
+}
+
+fn main() {
+    let p = Point{x: 1}
+    print(p[0])
+}

@@ -1,0 +1,6 @@
+// rule: 6.9
+// expect: compile-error E7001 line 4 column 23
+let big: i32 = 2147483647
+let bigger: i32 = big + 1
+
+fn main() {}
