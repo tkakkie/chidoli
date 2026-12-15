@@ -74,7 +74,7 @@ compared.
   other parameter. `ref` parameters may refer to the same memory.
 
 ```text
-var players = alloc_zeroed(mut frame, Player, 100)
+var players: []Player = alloc_zeroed(mut frame, 100)
 
 swap_teams(mut players, mut players)  // rejected: same variable twice
 update_range(mut players, 0, 50)      // allowed: parts are passed as ranges
@@ -98,14 +98,14 @@ Two things become impossible with this trade-off:
 
 ```text
 fn create_players() -> []Player {
-    arena temp {
-        var players = alloc_zeroed(mut temp, Player, 100)
+    arena temp(65536) {
+        var players: []Player = alloc_zeroed(mut temp, 100)
         return players  // rejected: the view outlives temp
     }
 }
 
-arena frame {
-    var players = alloc_zeroed(mut frame, Player, 100)
+arena frame(65536) {
+    var players: []Player = alloc_zeroed(mut frame, 100)
     initialize(mut players)
     render(players)
 }
