@@ -550,12 +550,12 @@ specification".
   pull request adds, changes, deletes or renames (old and new path) is a
   Markdown document (`*.md`) outside `tests/`
   ([`scripts/needs-go.sh`](../scripts/needs-go.sh)). A skipped check still
-  passes. A push to `main`
-  always runs everything.
+  passes. `scripts/test-scripts.sh` runs only when `scripts/` changed. A push
+  to `main` always runs everything.
 - **Three tiers.** Every pull request: role paths, document sizes, and
   (unless only documents changed) vet, unit and conformance tests. Every
   push to `main` and every night: comparison with the interpreter,
-  generated-C checks, random programs. Benchmarks run nightly, or on a pull
+  generated-C checks, random programs, script tests. Benchmarks run nightly, or on a pull
   request labeled `bench`. The last two tiers are in
   `.github/workflows/nightly.yml`; a missed benchmark target there is only
   reported (#121).
@@ -564,9 +564,8 @@ specification".
   `setup-go` caches modules and builds.
 - **A time budget.** Five minutes is the target for a whole pull-request
   run; when runs regularly take longer, the slow job is split or moved to a
-  later tier. Ten minutes is the hard limit for one job (`timeout-minutes:
-  10`), a safety stop for a hung job, never a budget to fill. A new push to
-  a pull request cancels the run it replaces.
+  later tier. Ten minutes is the hard limit for one job, a safety stop for a
+  hung one. A new push to a pull request cancels the run it replaces.
 
 ### Other limits
 

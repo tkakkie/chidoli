@@ -52,6 +52,19 @@ jobs:
           grep -q '^v0' interp/conformance.txt
           go test -count=1 -timeout 9m ./tests/
 
+  # The documents and the tests of the development scripts. A pull request runs
+  # those tests only when it changes scripts/.
+  scripts:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Document checks and script tests
+        run: scripts/check-docs.sh
+
   # Reports only: a shared runner is not the reference machine (D19, D26), and
   # comparing with earlier runs is #121.
   # A missed target (status 1) is shown, not failed; a benchmark that cannot
