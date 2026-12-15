@@ -74,6 +74,11 @@ func Check(program *ast.Program) *lexer.Diagnostic {
 	return first
 }
 
+func expressionCapacity(program *ast.Program) int {
+	// Allow one expression per two tokens, with a bounded initial reservation.
+	return min(program.TokenCount/2, 300_000)
+}
+
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	var first *lexer.Diagnostic
 	c := checkProgram(program, func(d lexer.Diagnostic) {
@@ -83,7 +88,7 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	})
 	if first == nil {
 		c.bodyInfo = &bodyInfo{
-			expressions: make(map[ast.Expr]bodyExpression),
+			expressions: make(map[ast.Expr]bodyExpression, expressionCapacity(program)),
 			bindings:    make(map[*ast.Binding]bodyBinding),
 			counters:    make(map[*ast.For]*valueType),
 			frameCosts:  make(map[*ast.Function]int64),
@@ -100,7 +105,8 @@ func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker 
 	c := &checker{
 		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*valueType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*valueType),
-		literals: make(map[ast.Expr]lexer.Kind), globals: make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
+		literals: make(map[ast.Expr]lexer.Kind, expressionCapacity(program)),
+		globals:  make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
 		report: report,
 	}
 	c.declare(program)
