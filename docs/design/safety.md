@@ -44,7 +44,8 @@ conversion between `fn(ref Player)` and `fn(mut Player)`.
 Because a borrow lives only for the duration of a call, checking is
 completed within a single call expression. Views are created only by
 allocation and can be neither copied nor sub-sliced, so different variables
-always refer to different memory. Only variable and field paths need to be
+always refer to different memory. String literals are the exception: they may
+share memory, which is safe because they are read-only. Only variable and field paths need to be
 compared.
 
 - The path of a `mut` argument must not overlap the path of any other
@@ -61,20 +62,21 @@ compared.
 - A function that processes part of an array takes the whole array and an
   index range: `sum(scores, 0, 50)`.
 - A fixed-size array can be passed directly to a function that takes a
-  slice; the borrow lasts for the call. It cannot be bound to a local
+  slice; the borrow lasts for the call. A list can be passed the same way. It
+  cannot be bound to a local
   variable as a slice, because two variables would then refer to the same
   memory.
 - Slice parameters are written `ref []T` or `mut []T`. A bare `[]T` would
   mean a copy and is not allowed.
 - A name bound with `var` can be mutated through that name; `let` cannot.
-  Only `var` variables, `mut` parameters, and their fields and elements can
-  be passed as `mut`. Nothing bound by `let` or received by `ref` can be made
+  Only `var` variables, `mut` parameters, and their fields and elements, and
+  the arena an `arena` block names, can be passed as `mut`. Nothing bound by `let` or received by `ref` can be made
   mutable. A view cannot be reassigned whichever keyword binds it.
 - Inside a function, a `mut` parameter can be assumed not to overlap any
   other parameter. `ref` parameters may refer to the same memory.
 
 ```text
-var players = alloc_zeroed(mut frame, Player, 100)
+var players: []Player = alloc_zeroed(mut frame, 100)
 
 swap_teams(mut players, mut players)  // rejected: same variable twice
 update_range(mut players, 0, 50)      // allowed: parts are passed as ranges
@@ -98,14 +100,14 @@ Two things become impossible with this trade-off:
 
 ```text
 fn create_players() -> []Player {
-    arena temp {
-        var players = alloc_zeroed(mut temp, Player, 100)
+    arena temp(65536) {
+        var players: []Player = alloc_zeroed(mut temp, 100)
         return players  // rejected: the view outlives temp
     }
 }
 
-arena frame {
-    var players = alloc_zeroed(mut frame, Player, 100)
+arena frame(65536) {
+    var players: []Player = alloc_zeroed(mut frame, 100)
     initialize(mut players)
     render(players)
 }
@@ -121,14 +123,16 @@ to `set` on a pool.
 3. Views derived from parameters are treated as outliving every local scope.
    The relative lifetimes of parameters are unknown, so moving a view derived
    from one parameter into another parameter is rejected.
-4. The value of an `arena` block and the return value of a function must be
-   value types.
+4. An `arena` block is a statement and has no value. The return value of a
+   function must be a value type.
 5. Early arenas have fixed capacity and never relocate allocated data. Manual
    reset is not exposed.
 6. Running out of capacity stops the program. If the allocation size
    computation overflows, it fails before allocating.
-7. There is no allocation function that returns uninitialized memory. Only
-   `alloc_zeroed` and `alloc_filled` (with an initial value) exist.
+7. There is no allocation function that returns uninitialized memory. Slices
+   come only from `alloc_zeroed` and `alloc_filled` (with an initial value);
+   `alloc_list` makes an empty list, whose unused capacity cannot be read, and
+   `copy_string` makes a complete string.
 8. `alloc_zeroed` is limited to types for which all-zero bits are a valid
    value. It cannot be used for function pointers or types containing a tag
    for which zero is invalid. A function pointer wrapped in `Option` can be
