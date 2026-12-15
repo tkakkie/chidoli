@@ -756,5 +756,35 @@ rm $q/.DS_Store .gitignore
 expect 2 "a bad version argument is refused" $I --freeze 0.0.1
 expect 0 "all clean at the end" $I --freeze v0.0.1
 
+# scripts/check-languages.sh, in a repository of its own.
+mkdir "$tmp/lang"; cd "$tmp/lang"; git init -q .; mkdir scripts
+C="$src/check-languages.sh"
+printf 'package x\n' > a.go; printf '#!/bin/sh\necho ok\n' > run; mv run run.sh
+expect 0 "languages: Go and shell" $C
+printf 'x\n' > a.other
+expect 1 "languages: a new kind of file" $C
+git add a.other
+expect 1 "languages: also once it is tracked" $C
+echo a.other > .gitignore; git rm -q --cached a.other
+expect 0 "languages: an ignored file is not looked at" $C
+printf '#!/usr/bin/env other\n' > b.sh
+expect 1 "languages: another interpreter behind a known ending" $C
+# $sq and $dq keep the programs below from counting in this file.
+sq="'" dq='"'
+for lc in "other -e ${sq}x$sq" "X=1 exec other -Mm -0777 -ne ${sq}x$sq" "/usr/bin/other -c ${dq}x$dq" "a | other -e $sq"; do
+  printf '#!/bin/sh\n%s\n' "$lc" > b.sh
+  expect 1 "languages: a program as text ($lc)" $C
+done
+printf '%s\n' '#!/bin/sh' "# other -e ${sq}x$sq" "sh -c ${sq}x$sq; grep -e ${sq}x$sq y; [ -e ${sq}x$sq ]" "tr -dc ${sq}0-9$sq" > b.sh
+expect 0 "languages: patterns, shell text and comments are fine" $C
+lc="other -e ${sq}x$sq"
+printf '%s\n' '#!/bin/sh' "$lc" "$lc" > scripts/run-agent.sh
+expect 0 "languages: the exceptions until #117" $C
+echo "$lc" >> scripts/run-agent.sh
+expect 1 "languages: one more than the exception" $C
+printf '%s\n' '#!/bin/sh' "$lc" > scripts/run-agent.sh
+expect 1 "languages: an exception that is too high" $C
+cd "$tmp"
+
 [ "$failed" -eq 0 ] && echo "All script tests pass."
 exit $failed
