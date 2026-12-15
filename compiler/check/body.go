@@ -140,6 +140,7 @@ func (c *checker) accessBase(node ast.Expr, want *valueType, target *lexer.Posit
 	var inline [8]ast.Expr
 	stack := inline[:0]
 	for {
+		// exhaustiveness: omit *Group
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
 			stack = append(stack, n)
@@ -150,6 +151,8 @@ func (c *checker) accessBase(node ast.Expr, want *valueType, target *lexer.Posit
 		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
 			base := c.expr(node, nil)
 			for i := len(stack) - 1; i >= 0; i-- {
+				// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
+				// exhaustiveness: omit *StructLiteral *Unary
 				switch access := stack[i].(type) {
 				case *ast.Field:
 					base = c.field(access, base, target)
