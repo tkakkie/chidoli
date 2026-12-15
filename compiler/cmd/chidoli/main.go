@@ -51,31 +51,28 @@ func run(args []string, stderr io.Writer) int {
 }
 
 func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer) int {
-	path := options.source
-	tokens, diagnostic := lexer.Scan(source)
+	var dir, cFile string
+	var generated *os.File
+	defer func() {
+		if generated != nil {
+			generated.Close()
+		}
+		if dir != "" {
+			os.RemoveAll(dir)
+		}
+	}()
+	costs, diagnostic, err := sourceToC(options, source, func() (io.Writer, error) {
+		var err error
+		dir, err = os.MkdirTemp("", "chidoli-")
+		if err != nil {
+			return nil, err
+		}
+		cFile = filepath.Join(dir, "program.c")
+		generated, err = os.Create(cFile)
+		return generated, err
+	})
 	if diagnostic != nil {
-		fmt.Fprintln(stderr, diagnostic.Format(path))
-		return 1
-	}
-	tree, diagnostic := parser.Parse(tokens)
-	if diagnostic != nil {
-		fmt.Fprintln(stderr, diagnostic.Format(path))
-		return 1
-	}
-	dir, err := os.MkdirTemp("", "chidoli-")
-	if err != nil {
-		return usage(stderr, err)
-	}
-	defer os.RemoveAll(dir)
-	cFile := filepath.Join(dir, "program.c")
-	generated, err := os.Create(cFile)
-	if err != nil {
-		return usage(stderr, err)
-	}
-	defer generated.Close()
-	costs, diagnostic, err := check.Translate(tree, path, options.virtualClock, generated)
-	if diagnostic != nil {
-		fmt.Fprintln(stderr, diagnostic.Format(path))
+		fmt.Fprintln(stderr, diagnostic.Format(options.source))
 		return 1
 	}
 	if err != nil {
@@ -104,6 +101,22 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		return usage(stderr, err)
 	}
 	return 0
+}
+
+func sourceToC(options options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *lexer.Diagnostic, error) {
+	tokens, diagnostic := lexer.Scan(source)
+	if diagnostic != nil {
+		return nil, diagnostic, nil
+	}
+	tree, diagnostic := parser.Parse(tokens)
+	if diagnostic != nil {
+		return nil, diagnostic, nil
+	}
+	out, err := openC()
+	if err != nil {
+		return nil, nil, err
+	}
+	return check.Translate(tree, options.source, options.virtualClock, out)
 }
 
 type options struct {
