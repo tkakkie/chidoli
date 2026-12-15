@@ -66,6 +66,9 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 			t = unknown
 		}
 		c.declareLocal(n.Name, t, n)
+		if info := c.bodyInfo; info != nil {
+			info.bindings[n] = bodyBinding{typ: t, id: len(info.bindings)}
+		}
 	case *ast.Assign:
 		c.assignment(n)
 	case *ast.CallStmt:
@@ -91,6 +94,9 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 				}
 			}
 			c.declareLocal(n.Counter, t, nil)
+			if c.bodyInfo != nil {
+				c.bodyInfo.counters[n] = t
+			}
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}
@@ -124,13 +130,14 @@ func (c *checker) condition(node ast.Expr) {
 
 // Accesses on an assignment target must form a place, including intermediate
 // accesses. Index expressions within the target are ordinary value expressions.
+// Target accesses bypass expr, so record their types here for flow checking.
 func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 	if target != nil {
 		switch n := node.(type) {
 		case *ast.Field:
-			return c.field(n, target)
+			return c.recordBodyExpr(n, c.field(n, target))
 		case *ast.Index:
-			return c.index(n, target)
+			return c.recordBodyExpr(n, c.index(n, target))
 		case *ast.Name:
 		case *ast.Group, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
 			panic("non-place syntax in assignment target")

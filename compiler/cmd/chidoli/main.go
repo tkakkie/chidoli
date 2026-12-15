@@ -52,7 +52,7 @@ func run(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
-	fmt.Fprintln(stderr, "internal error: not implemented yet: initialization and flow")
+	fmt.Fprintln(stderr, "internal error: not implemented yet: code generation")
 	return 3
 }
 

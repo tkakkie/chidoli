@@ -25,7 +25,7 @@ func TestCheckerPhases(t *testing.T) {
 				code   int
 				stderr string
 			}{
-				{"fn main() {\n    print(1 / 0)\n}", 3, "internal error: not implemented yet: initialization and flow\n"},
+				{"fn main() {\n    print(1 / 0)\n}", 3, "internal error: not implemented yet: code generation\n"},
 				{"fn main() {\n    print(missing)\n}", 1, "error[E3001] " + path + ":2:11:"},
 				{"let x: f32 = 1\nfn main() {}", 1, "error[E4001] " + path + ":1:14: integer literal requires an integer type\nhelp: Write `1.0` for a float.\n"},
 				{"let x = ;\nfn main() {}", 1, "error[E1005] " + path + ":1:9:"},

@@ -1,0 +1,11 @@
+// rule: 9.4
+// expect: compile-error E6002 line 10 column 13
+struct Bag {
+    count: i32
+    items: [2]i32
+}
+
+fn main() {
+    let bag = Bag{count: 2, items: [1, 2]}
+    let y = copy(bag.count)
+}

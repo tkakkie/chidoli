@@ -65,6 +65,7 @@ type checker struct {
 	locals        map[string]*local
 	localNames    []string
 	inLength      bool
+	bodyInfo      *bodyInfo
 }
 
 // Check returns one diagnostic from the first failing phase, or nil.
@@ -75,7 +76,15 @@ func Check(program *ast.Program) (first *lexer.Diagnostic) {
 		}
 	})
 	if first == nil {
+		c.bodyInfo = &bodyInfo{
+			expressions: make(map[ast.Expr]bodyExpression),
+			bindings:    make(map[*ast.Binding]bodyBinding),
+			counters:    make(map[*ast.For]*valueType),
+		}
 		c.checkBodies(program)
+	}
+	if first == nil {
+		first = c.checkFlow(program)
 	}
 	return first
 }
