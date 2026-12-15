@@ -27,7 +27,7 @@ or its reason is missing or the diff contradicts it.
 | --- | --- | --- |
 | D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol`, `gemini-4-neon-medium` |
 | M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra`, `gemini-4-carbon-medium` |
-| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
+| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human`, but for the late labels below | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
 The models are those of Codex and Antigravity. `impl/` and `test/` follow
 [Who reviews](#who-reviews) in every tier; Codex (`test/`, H) uses
@@ -36,7 +36,10 @@ moving up and in round 2.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
-so it is labeled `needs-human` and is H.
+so it is labeled `needs-human` and is H. `needs-human` added once round 2
+has started or the rounds have ended, only for a remaining disagreement or a
+design question from Copilot, keeps the tier: it adds the decision review
+and no other.
 
 Copilot reviews every pull request once, in every tier. The freeze review
 and the escalation rules of [`workflow.md`](workflow.md) keep their own
@@ -73,8 +76,9 @@ range is not empty. Each answer comment names the commit its round read.
 
 **Who.** Every round-1 reviewer with a finding the range answers. If the
 range holds any change that answers no finding, every round-1 reviewer.
-Each reviews the whole range, with the model of round 1, except
-Antigravity, which uses `gemini-4-neon-medium` in round 2.
+Each reviews the whole range, with the model of the pull request's current
+tier (after a move up, the new one), except Antigravity, which uses
+`gemini-4-neon-medium` in round 2.
 
 **After round 2** there is no round 3. Claude Code may still push fixes for
 round-2 and Copilot findings and for CI, and merges of `main`, and checks
@@ -87,10 +91,11 @@ after round 2.
 so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
 line, and every reviewer or model the new tier adds reviews the whole
 change as part of round 1. Fixes for its findings get a round 2 like any
-other. If the move comes after round 2 has started, no round is left: the
-pull request gets `needs-human`, and the reviews the new tier adds,
-including a round 2 the new tier would have run with another model, are
-recorded as not run ([Before a human decision](#before-a-human-decision)).
+other. If the move comes once round 2 has started or the rounds have
+ended, no round is left: the pull request gets `needs-human`, and the
+reviews the new tier adds, including a round 2 the new tier would have run
+with another model, are recorded as not run ([Before a human
+decision](#before-a-human-decision)).
 A move down is never made during review.
 
 ## Blocking or not
