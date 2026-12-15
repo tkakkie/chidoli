@@ -1,0 +1,39 @@
+let count: i64 = 500000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn main() {
+    var a: [count]i64 = zeroed()
+    var b: [count]i64 = zeroed()
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    for i in 0..a.len {
+        a[i] = (i % 97) + 1 + bias
+        b[i] = (i % 89) + 1 + bias
+    }
+
+    var total: i64 = 0
+    var times: [measured_frames]i64 = zeroed()
+    for frame in 0..(warmup_frames + measured_frames) {
+        let t0 = clock_ns()
+        var acc: i64 = 0
+        for i in 0..a.len {
+            acc += a[i] * b[i] + a[i]
+        }
+        a[frame % a.len] = (acc % 97) + 1
+        b[frame % b.len] = (acc % 89) + 1
+        total += acc % 1000003
+        let t1 = clock_ns()
+        if frame >= warmup_frames {
+            times[frame - warmup_frames] = t1 - t0
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    var sum: i64 = total
+    for i in 0..a.len {
+        sum += a[i] + b[i]
+    }
+    print(sum)
+}

@@ -1,0 +1,44 @@
+struct Particle {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+}
+
+let count: i64 = 1000000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn main() {
+    var particles: [count]Particle = zeroed()
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    for i in 0..particles.len {
+        particles[i].x = f32(i + bias) * 0.25
+        particles[i].y = f32(i + bias) * 0.125
+        particles[i].vx = f32(i % 1024 + bias) * 0.5 + 0.1
+        particles[i].vy = f32(i % 512 + bias) * 0.25 + 1.0
+    }
+
+    let dt: f32 = 0.016
+    var times: [measured_frames]i64 = zeroed()
+    for frame in 0..(warmup_frames + measured_frames) {
+        let t0 = clock_ns()
+        for i in 0..particles.len {
+            particles[i].x += particles[i].vx * dt
+            particles[i].y += particles[i].vy * dt
+        }
+        let t1 = clock_ns()
+        if frame >= warmup_frames {
+            times[frame - warmup_frames] = t1 - t0
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    var sum: f64 = 0.0
+    for i in 0..particles.len {
+        sum += f64(particles[i].x) + f64(particles[i].y) + f64(particles[i].vx) + f64(particles[i].vy)
+    }
+    print(sum)
+}

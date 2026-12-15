@@ -6,11 +6,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
-	"strings"
 	"time"
 
+	"github.com/tkakkie/chidoli/bench/benchutil"
 	"github.com/tkakkie/chidoli/bench/gen"
 )
 
@@ -39,7 +38,7 @@ func main() {
 }
 
 func runAll(runs int) (int, error) {
-	repoRoot, err := findRepoRoot()
+	repoRoot, err := benchutil.FindRepoRoot()
 	if err != nil {
 		return 2, err
 	}
@@ -49,7 +48,7 @@ func runAll(runs int) (int, error) {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	bin, err := buildCompiler(repoRoot, tmpDir)
+	bin, err := benchutil.BuildCompiler(repoRoot, tmpDir)
 	if err != nil {
 		return 2, err
 	}
@@ -173,14 +172,11 @@ func runAll(runs int) (int, error) {
 }
 
 func printReport(runs int, workloads []*workload, rows []row) {
-	cc := os.Getenv("CC")
-	if cc == "" {
-		cc = "clang"
-	}
+	cc := benchutil.CCompiler()
 	fmt.Printf("# chidoli Compile-Time Benchmark Report\n\n")
 	fmt.Printf("- Date: %s\n- OS/Arch: %s/%s\n- CPU: %s (%d logical CPUs)\n- Go: %s\n- C compiler: %s\n- Runs: 1 warm-up + %d timed\n\n",
-		time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, cpuModel(), runtime.NumCPU(),
-		cmdFirstLine("go", "version"), cmdFirstLine(cc, "--version"), runs)
+		time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, benchutil.CPUModel(), runtime.NumCPU(),
+		benchutil.CmdFirstLine("go", "version"), benchutil.CmdFirstLine(cc, "--version"), runs)
 	fmt.Println("## Workloads\n\n| Workload | Lines | Bytes | Tokens (approx) |\n| --- | ---: | ---: | ---: |")
 	for _, w := range workloads {
 		fmt.Printf("| %s | %d | %d | %d |\n", w.name, w.stats.Lines, w.stats.Bytes, w.stats.Tokens)
@@ -196,31 +192,4 @@ func fmtDur(d time.Duration) string {
 		return fmt.Sprintf("%.2fs", d.Seconds())
 	}
 	return fmt.Sprintf("%.1fms", float64(d)/float64(time.Millisecond))
-}
-
-func cpuModel() string {
-	if runtime.GOOS == "darwin" {
-		if s := cmdFirstLine("sysctl", "-n", "machdep.cpu.brand_string"); s != "" && s != "unknown" {
-			return s
-		}
-	}
-	if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
-		for _, line := range strings.Split(string(data), "\n") {
-			if strings.HasPrefix(line, "model name") {
-				if _, after, ok := strings.Cut(line, ":"); ok {
-					return strings.TrimSpace(after)
-				}
-			}
-		}
-	}
-	return runtime.GOARCH
-}
-
-func cmdFirstLine(name string, args ...string) string {
-	out, err := exec.Command(name, args...).Output()
-	if err != nil {
-		return "unknown"
-	}
-	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
-	return strings.TrimSpace(line)
 }
