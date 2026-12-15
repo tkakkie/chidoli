@@ -774,18 +774,19 @@ git add a.other
 expect 1 "languages: also once it is tracked" $C
 echo a.other > .gitignore; git rm -q --cached a.other
 expect 0 "languages: an ignored file is not looked at" $C
-for lc in '/bin/bash' '/usr/bin/env sh'; do
-  printf '#!%s\n' "$lc" > b.sh
-  expect 0 "languages: a shell ($lc)" $C
+for ll in /bin/bash /usr/bin/bash '/usr/bin/env sh'; do
+  printf '#!%s\n' "$ll" > b.sh
+  expect 0 "languages: a shell ($ll)" $C
 done
 printf '#!/usr/bin/env other\n' > b.sh
 expect 1 "languages: another interpreter behind a known ending" $C
-for lc in "other -e ${sq}x$sq" "X=1 exec other -Mm -0777 -ne ${sq}x$sq" "/usr/bin/other -c ${dq}x$dq" "a | other -e $sq" "other --opt val -e $sq" "other - $in${sq}E$sq"; do
-  printf '#!/bin/sh\n%s\n' "$lc" > b.sh
-  expect 1 "languages: a program as text ($lc)" $C
+for ll in "other -e ${sq}x$sq" "X=1 exec other -Mm -0777 -ne ${sq}x$sq" "SHELL=/bin/sh other -e ${sq}x$sq" "/usr/bin/other -c ${dq}x$dq" "a | other -e $sq" "other --opt val -e $sq" "other - $in${sq}E$sq" \
+  "find . -exec other -c ${dq}x$dq {} +" "git log \$(other -e ${sq}x$sq)"; do
+  printf '#!/bin/sh\n%s\n' "$ll" > b.sh
+  expect 1 "languages: a program as text ($ll)" $C
 done
 printf '%s\n' '#!/bin/sh' "# other -e ${sq}x$sq" "sh -c ${sq}x$sq; grep -e ${sq}x$sq y; [ -e ${sq}x$sq ]" "tr -dc ${sq}0-9$sq" "jq -e $sq.ok$sq f; wc -c ${dq}f$dq" \
-  "bash -euo pipefail -c ${sq}x$sq; git switch -c ${dq}x$dq; find . -name ${dq}x$dq" "cat - ${in}E" E '[ 1 -ge "$x" ]' > b.sh
+  "bash -euo pipefail -c ${sq}x$sq; git switch -c ${dq}x$dq; find . -name ${dq}x$dq" "git -C \"\$(pwd)\" switch -c ${dq}x$dq; [ \"\$(id -u)\" -ne ${dq}0$dq ]" "cat - ${in}E" E '[ 1 -ge "$x" ]' > b.sh
 expect 0 "languages: patterns, shell text and comments are fine" $C
 printf '#!/usr/bin/env other\n' > c.chi
 expect 0 "languages: text of a test that looks like a script" $C

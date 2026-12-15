@@ -33,16 +33,23 @@ status=0
 bad() { echo "$1"; status=1; }
 
 # The uses in file $1 with no listed command before them, one per line. A
-# use is looked for in each part of a line between ; | & and (; comment lines
-# do not count.
+# use is looked for in each part of a line between ; | & and (, with closed
+# command substitutions moved to the end of the line; comment lines do not
+# count.
+substitutions=':a
+s/$(\([^()]*\))\(.*\)$/_\2; \1/
+ta'
 inline_programs() {
   local use word
   { grep -vE '^[[:space:]]*#' "$1" |
+    sed "$substitutions" |
     grep -oE "[^;|&(]*[[:space:]](-[A-Za-z0-9]{0,2}[ec] *['\"]|- *<<)" || true; } |
     while IFS= read -r use; do
       case "$use" in *" -ge "[\'\"] | *" -le "[\'\"]) continue ;; esac    # numbers compared
+      use="${use##* -exec }"; use="${use##* -execdir }"    # find runs what follows
       set -f
       for word in $use; do
+        case "$word" in *=*) continue ;; esac
         case "$commands" in *" ${word##*/} "*) continue 2 ;; esac
       done
       printf '%s\n' "$use"
@@ -68,7 +75,9 @@ while IFS= read -r -d '' path; do
   first=""
   IFS= read -r first < "$path" 2>/dev/null || true
   case "$first" in
-    '#!/bin/sh' | '#!/bin/sh '* | '#!/bin/bash' | '#!/bin/bash '* | '#!/usr/bin/env sh' | '#!/usr/bin/env bash') ;;
+    '#!/bin/sh' | '#!/bin/sh '* | '#!/bin/bash' | '#!/bin/bash '*) ;;
+    '#!/usr/bin/sh' | '#!/usr/bin/sh '* | '#!/usr/bin/bash' | '#!/usr/bin/bash '*) ;;
+    '#!/usr/bin/env sh' | '#!/usr/bin/env bash') ;;
     '#!'*) [ ! -x "$path" ] && [ "${path%.sh}" = "$path" ] || bad "$path: runs with an interpreter other than sh or bash: $first" ;;
   esac
   case "$path" in *.sh | *.yml) ;; *) continue ;; esac
