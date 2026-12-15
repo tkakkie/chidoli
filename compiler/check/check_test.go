@@ -192,9 +192,9 @@ fn f(x: [n]i16) -> Box {}
 fn main() {
     print(undeclared)
 }`
-	if got := Check(parse(t, source)); got != nil {
-		t.Fatal(got.Format("test.chi"))
-	}
+	checkProgram(parse(t, source), func(d lexer.Diagnostic) {
+		t.Fatal(d.Format("test.chi"))
+	})
 }
 
 func TestConstantValuesAndLayout(t *testing.T) {

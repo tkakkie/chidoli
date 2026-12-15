@@ -1,0 +1,230 @@
+package check
+
+import (
+	"strings"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+type local struct {
+	typ     *valueType
+	binding *ast.Binding // nil for a parameter or range counter
+}
+
+func (c *checker) checkBodies(program *ast.Program) {
+	for _, decl := range program.Decls {
+		fn, ok := decl.(*ast.Function)
+		if !ok {
+			continue
+		}
+		c.locals = make(map[string]*local)
+		for _, param := range fn.Params {
+			c.locals[param.Name.Text] = &local{typ: c.resolve(param.Type)}
+		}
+		c.block(fn.Body, c.resolve(fn.Result))
+		c.locals = nil
+	}
+}
+
+func (c *checker) declareLocal(name lexer.Token, typ *valueType, binding *ast.Binding) {
+	c.naming(name, false)
+	if c.locals[name.Text] != nil || c.names[name.Text] != nil || predeclared(name.Text) {
+		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
+		return
+	}
+	c.locals[name.Text] = &local{typ: typ, binding: binding}
+	c.localNames = append(c.localNames, name.Text)
+}
+
+func (c *checker) leaveScope(mark int) {
+	for _, name := range c.localNames[mark:] {
+		delete(c.locals, name)
+	}
+	c.localNames = c.localNames[:mark]
+}
+
+func (c *checker) block(block *ast.Block, result *valueType) {
+	mark := len(c.localNames)
+	for _, stmt := range block.Stmts {
+		c.statement(stmt, result)
+	}
+	c.leaveScope(mark)
+}
+
+func (c *checker) statement(stmt ast.Stmt, result *valueType) {
+	switch n := stmt.(type) {
+	case *ast.Binding:
+		t := c.resolve(n.Type)
+		if n.Value != nil {
+			initializer := c.useValue(n.Value, t)
+			if t == nil {
+				t = initializer.typ
+			}
+		} else if t == nil {
+			c.error(n.Name.Position, "E4009", "cannot determine type of local", "")
+			t = unknown
+		}
+		c.declareLocal(n.Name, t, n)
+	case *ast.Assign:
+		c.assignment(n)
+	case *ast.CallStmt:
+		c.bodyCall(n.Call, nil, true)
+	case *ast.If:
+		for branch := n; branch != nil; branch = branch.ElseIf {
+			c.condition(branch.Cond)
+			c.block(branch.Then, result)
+			if branch.Else != nil {
+				c.block(branch.Else, result)
+			}
+		}
+	case *ast.For:
+		mark := len(c.localNames)
+		if n.Start != nil {
+			start, end := c.pair(n.Start, n.End, nil, false)
+			t := unknown
+			if start.known() && end.known() {
+				if start.typ.integer() {
+					t = start.typ
+				} else {
+					c.error(anchor(n.Start), "E4001", "range bounds must be integers", "")
+				}
+			}
+			c.declareLocal(n.Counter, t, nil)
+		} else if n.Cond != nil {
+			c.condition(n.Cond)
+		}
+		c.block(n.Body, result)
+		c.leaveScope(mark)
+	case *ast.Jump:
+		switch n.Keyword {
+		case "return":
+			if (n.Value == nil) != (result == nil) {
+				c.error(n.Position(), "E4016", "return does not match the function's result declaration", "")
+				result = unknown
+			}
+			if n.Value != nil {
+				c.useValue(n.Value, result)
+			}
+		case "break", "continue": // Checked during flow analysis.
+		default:
+			panic("unexpected jump keyword")
+		}
+	default:
+		panic("unexpected statement syntax")
+	}
+}
+
+func (c *checker) condition(node ast.Expr) {
+	e := c.defaultExpr(node, primitives["bool"])
+	if e.known() && e.typ != primitives["bool"] {
+		c.error(anchor(node), "E4003", "condition must be bool", "")
+	}
+}
+
+// Accesses on an assignment target must form a place, including intermediate
+// accesses. Index expressions within the target are ordinary value expressions.
+func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
+	if target != nil {
+		switch n := node.(type) {
+		case *ast.Field:
+			return c.field(n, target)
+		case *ast.Index:
+			return c.index(n, target)
+		case *ast.Name:
+		case *ast.Group, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+			panic("non-place syntax in assignment target")
+		default:
+			panic("unexpected expression syntax")
+		}
+	}
+	return c.expr(node, nil)
+}
+
+func (c *checker) field(n *ast.Field, target *lexer.Position) expression {
+	base := c.accessBase(n.Base, target)
+	if c.constantContext() {
+		return c.forbidden(n.Dot)
+	}
+	if !base.known() {
+		return invalid()
+	}
+	if base.typ.elem != nil && n.Name.Text == "len" {
+		if target != nil {
+			c.error(*target, "E5008", "array length cannot be assigned", "")
+			return invalid()
+		}
+		return expression{typ: primitives["i64"]}
+	}
+	for _, field := range c.fields[base.typ.record] {
+		if field.Name.Text == n.Name.Text {
+			return expression{typ: c.resolve(field.Type), local: base.local, global: base.global}
+		}
+	}
+	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
+	return invalid()
+}
+
+func (c *checker) index(n *ast.Index, target *lexer.Position) expression {
+	base := c.accessBase(n.Base, target)
+	i := c.defaultExpr(n.Index, primitives["i64"])
+	if c.constantContext() {
+		return c.forbidden(n.Open)
+	}
+	if base.known() && base.typ.elem == nil || i.known() && !i.typ.integer() {
+		c.error(n.Open, "E4006", "indexing requires an array and an integer index", "")
+		return invalid()
+	}
+	if !base.known() || !i.known() {
+		return invalid()
+	}
+	return expression{typ: base.typ.elem, local: base.local, global: base.global}
+}
+
+func (c *checker) assignment(n *ast.Assign) {
+	at := anchor(n.Target)
+	left := c.accessBase(n.Target, &at)
+	want := unknown
+	if left.known() {
+		want = left.typ
+	}
+	if left.place() {
+		_, simple := n.Target.(*ast.Name)
+		var binding *ast.Binding
+		if left.local != nil {
+			binding = left.local.binding
+		}
+		if binding == nil || binding.Keyword != "var" && !(simple && n.Op.Kind == "=" && binding.Value == nil) {
+			c.error(at, "E5003", "assignment to an immutable place", "")
+		}
+	}
+	switch n.Op.Kind {
+	case "=":
+		c.useValue(n.Value, want)
+	case "<<=", ">>=":
+		c.shiftAmount(n.Op, n.Value)
+		c.shiftLeft(n.Op, left)
+	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
+		right := c.expr(n.Value, want)
+		op := n.Op
+		op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
+		c.numericOperator(op, left, right)
+	default:
+		panic("unexpected assignment operator")
+	}
+}
+
+func (c *checker) shiftAmount(op lexer.Token, node ast.Expr) expression {
+	e := c.defaultExpr(node, primitives["u32"])
+	if e.known() && (!e.typ.integer() || !e.typ.unsigned) {
+		return c.badOperator(op, "E4015")
+	}
+	return e
+}
+
+func (c *checker) shiftLeft(op lexer.Token, e expression) expression {
+	if e.known() && !e.typ.integer() {
+		return c.badOperator(op, "E4002")
+	}
+	return e
+}

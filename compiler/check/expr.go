@@ -6,14 +6,18 @@ import (
 )
 
 type expression struct {
-	typ   *valueType
-	bad   bool // Some errors preserve the type, but prevent its contextual use.
-	place *ast.Binding
-	op    *operation
+	typ       *valueType
+	bad       bool // Some errors preserve the type, but prevent its contextual use.
+	global    *ast.Binding
+	local     *local
+	copyError bool
+	op        *operation
 }
 
 func invalid() expression        { return expression{typ: unknown, bad: true} }
 func (e expression) known() bool { return !e.bad && e.typ != unknown }
+
+func (e expression) place() bool { return e.local != nil || e.global != nil }
 
 func ungroup(e ast.Expr) ast.Expr {
 	for {
@@ -59,13 +63,18 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 	var result expression
 	switch n := ungroup(e).(type) {
 	case *ast.Name:
-		if d, ok := c.names[n.Token.Text].(*ast.Binding); ok {
+		if local := c.locals[n.Token.Text]; local != nil {
+			if c.constantContext() {
+				return c.forbidden(n.Token.Position)
+			}
+			result = expression{typ: local.typ, local: local}
+		} else if d, ok := c.names[n.Token.Text].(*ast.Binding); ok {
 			g := c.typeGlobal(d)
 			t := g.typ
 			if t == nil || g.cyclic && d.Type == nil {
 				t = unknown
 			}
-			result = expression{typ: t, place: d}
+			result = expression{typ: t, global: d}
 		} else {
 			c.wrongName(n.Token)
 			return invalid()
@@ -86,17 +95,16 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 	case *ast.StructLiteral:
 		result = c.structLiteral(n)
 	case *ast.Field:
-		c.expr(n.Base, nil)
-		return c.forbidden(n.Dot)
+		result = c.field(n, nil)
 	case *ast.Index:
-		c.expr(n.Base, nil)
-		c.defaultExpr(n.Index, primitives["i64"])
-		return c.forbidden(n.Open)
+		result = c.index(n, nil)
 	default:
 		panic("unexpected expression syntax")
 	}
 	return c.require(e, result, want)
 }
+
+func (c *checker) constantContext() bool { return c.locals == nil || c.inLength }
 
 func (c *checker) forbidden(at lexer.Position) expression {
 	c.error(at, "E7002", "not allowed in a constant expression", "")
@@ -146,10 +154,13 @@ func matchTypes(a, b *valueType) int {
 }
 
 func (c *checker) useValue(node ast.Expr, want *valueType) expression {
-	e := c.expr(node, want)
-	if e.known() && e.place != nil && want != unknown && c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) == 1 {
+	return c.checkCopy(node, c.expr(node, want), want)
+}
+
+func (c *checker) checkCopy(node ast.Expr, e expression, want *valueType) expression {
+	if e.known() && e.place() && want != unknown && c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) == 1 {
 		c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
-		e.bad = true
+		e.bad, e.copyError = true, true
 	}
 	return e
 }
@@ -209,22 +220,29 @@ func (c *checker) defaultExpr(e ast.Expr, want *valueType) expression {
 	return c.expr(e, nil)
 }
 
-func (c *checker) pair(left, right ast.Expr, want *valueType) (expression, expression) {
+func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (expression, expression) {
 	leftLiteral, rightLiteral := c.literalKind(left) != "", c.literalKind(right) != ""
 	first, second := left, right
 	if leftLiteral && !rightLiteral {
 		first, second = right, left
 	}
 	a := c.expr(first, want)
+	if copyValues {
+		a = c.checkCopy(first, a, want)
+	}
+	firstKnown := a.known() || a.copyError
 	otherWant := want
-	if !a.known() && (want != nil || leftLiteral != rightLiteral) {
+	if !firstKnown && (want != nil || leftLiteral != rightLiteral) {
 		otherWant = unknown
 	} else if leftLiteral != rightLiteral && a.typ.numeric() {
 		otherWant = a.typ
 	}
 	b := c.expr(second, otherWant)
-	if a.known() {
+	if firstKnown {
 		b = c.require(second, b, a.typ)
+	}
+	if copyValues {
+		b = c.checkCopy(second, b, otherWant)
 	}
 	if first == right {
 		return b, a
@@ -233,14 +251,18 @@ func (c *checker) pair(left, right ast.Expr, want *valueType) (expression, expre
 }
 
 func (c *checker) unary(n *ast.Unary, want *valueType) expression {
-	if n.Op.Kind == "not" {
+	switch n.Op.Kind {
+	case "not":
 		arg := c.defaultExpr(n.Value, primitives["bool"])
 		if arg.known() && arg.typ != primitives["bool"] {
 			return c.badOperator(n.Op, "E4002")
 		}
 		return operationExpr(primitives["bool"], n.Op, arg)
+	case "-", "~":
+		return c.numericOperator(n.Op, c.expr(n.Value, want))
+	default:
+		panic("unexpected unary operator")
 	}
-	return c.numericOperator(n.Op, c.expr(n.Value, want))
 }
 
 func (c *checker) binary(n *ast.Binary, want *valueType) expression {
@@ -254,19 +276,15 @@ func (c *checker) binary(n *ast.Binary, want *valueType) expression {
 		}
 		return operationExpr(t, op, a, b)
 	case "<<", ">>":
-		a, b := c.expr(n.Left, want), c.defaultExpr(n.Right, primitives["u32"])
-		if b.known() && (!b.typ.integer() || !b.typ.unsigned) {
-			b = c.badOperator(op, "E4015")
-		}
-		if a.known() && !a.typ.integer() {
-			a = c.badOperator(op, "E4002")
-		}
+		a := c.expr(n.Left, want)
+		b := c.shiftAmount(op, n.Right)
+		a = c.shiftLeft(op, a)
 		return operationExpr(a.typ, op, a, b)
 	case "==", "!=", "<", "<=", ">", ">=":
-		a, b := c.pair(n.Left, n.Right, nil)
+		a, b := c.pair(n.Left, n.Right, nil, false)
 		return c.numericOperator(op, a, b)
 	case "+", "-", "*", "/", "%", "&", "|", "^":
-		a, b := c.pair(n.Left, n.Right, want)
+		a, b := c.pair(n.Left, n.Right, want, false)
 		return c.numericOperator(op, a, b)
 	default:
 		panic("unexpected binary operator")
