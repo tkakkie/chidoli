@@ -889,6 +889,10 @@ for ll in /bin/bash /usr/bin/bash '/usr/bin/env sh'; do
 done
 printf '#!/usr/bin/env other\n' > b.sh
 expect 1 "languages: another interpreter behind a known ending" $C
+echo 'echo ok' > b.sh
+expect 1 "languages: a shell script that names no shell" $C
+: > b.sh
+expect 1 "languages: an empty shell script" $C
 for ll in "other -e ${sq}x$sq" "X=1 exec other -Mm -0777 -ne ${sq}x$sq" "SHELL=/bin/sh other -e ${sq}x$sq" "/usr/bin/other -c ${dq}x$dq" "a | other -e $sq" "other --opt val -e $sq" "other \\"$'\n'"  -e ${sq}x$sq" "other - $in${sq}E$sq" \
   "find . -exec other -c ${dq}x$dq {} +" "git log \$(other -e ${sq}x$sq)"; do
   printf '#!/bin/sh\n%s\n' "$ll" > b.sh

@@ -86,6 +86,7 @@ while IFS= read -r -d '' path; do
     '#!/usr/bin/sh' | '#!/usr/bin/sh '* | '#!/usr/bin/bash' | '#!/usr/bin/bash '*) ;;
     '#!/usr/bin/env sh' | '#!/usr/bin/env bash') ;;
     '#!'*) [ ! -x "$path" ] && [ "${path%.sh}" = "$path" ] || bad "$path: runs with an interpreter other than sh or bash: $first" ;;
+    *) [ "${path%.sh}" = "$path" ] || bad "$path: its first line names neither sh nor bash" ;;
   esac
   case "$path" in *.sh | *.yml) ;; *) continue ;; esac
   allowed=0
