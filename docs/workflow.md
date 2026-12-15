@@ -457,9 +457,10 @@ The orchestrator acts on GitHub as the GitHub App **chidoli-agents**, not as
 the maintainer. It mints tokens (each lasts an hour) with
 [`scripts/app-token.sh`](../scripts/app-token.sh), which reads the App's
 private key from outside the repository (`~/.config/chidoli/app.pem` by
-default). Every write and push of the App goes through
-[`scripts/as-app.sh`](../scripts/as-app.sh), which mints a fresh token for
-that one command, so none expires mid-pass, gives it no other credentials
+default). Every write and push of the App, except the update in
+`wait-merge.sh`, which checks its own token, goes through
+[`scripts/as-app.sh`](../scripts/as-app.sh). It mints a fresh token for
+that one command, gives it no other credentials
 and runs nothing without a token, so it never falls back to the maintainer's
 login. The token is never exported to anything else: the agents must not
 inherit it, and `run-agent.sh` also removes GitHub tokens from their

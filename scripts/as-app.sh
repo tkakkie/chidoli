@@ -8,13 +8,14 @@
 # and runs the command through scripts/orchestrate-lock.sh run (--budget: a
 # write that starts new work). The command sees no other credentials: no
 # other token, an empty gh configuration without stored logins or another
-# host, no prompts, and for push no user or system git configuration, no
-# .netrc, no credential helper but the App's, and the repository's HTTPS
-# address instead of the remote's. push sends the local branch to the same
+# host, no prompts, no user or system git configuration, no .netrc, and git
+# only over HTTPS; a push has no credential helper but the App's and uses
+# the repository's address instead of the remote's. push sends the local branch to the same
 # name; it never forces and never pushes main. Push a branch before
 # `gh pr create --head <branch>`.
-# Exit statuses: 1 no App token, or the push address is rewritten (nothing
-# was run), 2 usage error, otherwise those of orchestrate-lock.sh run.
+# Exit statuses: 120 no App token and 1 the push address is rewritten
+# (nothing was run), 2 usage error, otherwise those of orchestrate-lock.sh
+# run; a lost lock or the checkpoint is reported before a token is minted.
 set -euo pipefail
 
 dir="$(cd "$(dirname "$0")" && pwd)"
@@ -34,26 +35,35 @@ case "$1" in
     push=1
     # git runs the helper in a shell, which reads the token from GH_TOKEN.
     set -- git -c credential.helper= \
-      -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+      -c 'credential.helper=!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' \
       -c http.extraHeader= -c "http.$url.extraHeader=" -c http.cookieFile= \
       push "$url" "refs/heads/$2:refs/heads/$2"
     ;;
   *) usage ;;
 esac
 
+st=0
+if [ ${#budget[@]} -gt 0 ]; then
+  "$dir/orchestrate-lock.sh" start "$lock" || exit $?
+else
+  "$dir/orchestrate-lock.sh" check "$lock" || st=$?
+  # Past the ten-hour budget, results are still saved.
+  [ "$st" -eq 0 ] || [ "$st" -eq 123 ] || exit "$st"
+fi
+
 app=$("$dir/app-token.sh") && [[ "$app" =~ ^[^[:space:]]+$ ]] && [ "$app" != null ] || {
   echo "No App token; nothing was run." >&2
-  exit 1
+  exit 120
 }
 # An empty home for the command's credentials; the lock script needs no home.
 empty=$(mktemp -d)
 trap 'rm -rf "$empty"' EXIT
 unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_REPO
-unset GIT_ASKPASS SSH_ASKPASS
+unset GIT_ASKPASS SSH_ASKPASS GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 export GH_HOST=github.com GH_CONFIG_DIR="$empty" GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0
+export HOME="$empty" XDG_CONFIG_HOME="$empty" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_ALLOW_PROTOCOL=https
 if [ -n "$push" ]; then
-  export HOME="$empty" XDG_CONFIG_HOME="$empty" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-  unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
   # A rewrite rule in the repository's own configuration could send the push
   # elsewhere, for example over SSH with the maintainer's key.
   if git config --get-regexp '^url\..*\.(insteadof|pushinsteadof)$' > /dev/null; then

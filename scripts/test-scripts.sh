@@ -644,16 +644,20 @@ plays
 expect 0 "as-app runs gh with --budget" run_a $A "$tw" --budget -- gh pr update-branch 7
 for ac in "APP_FAIL=1" "APP_EMPTY=1" "APP_OUT= " "APP_OUT=null" "APP_OUT=two words"; do
   plays
-  expect 1 "as-app: no usable App token ($ac)" run_a env "$ac" $A "$tw" -- gh pr update-branch 7
+  expect 120 "as-app: no usable App token ($ac)" run_a env "$ac" $A "$tw" -- gh pr update-branch 7
   none "nothing written without one ($ac)"
 done
 plays
 expect 125 "as-app: no write without the lock" run_a $A nope -- gh pr update-branch 7
 none "nothing written by as-app without the lock"
+expect 125 "as-app: a lost lock is reported before a missing token" run_a env APP_FAIL=1 $A nope -- gh pr update-branch 7
 aepoch=$(cat "$lock/epoch"); echo $(( $(date +%s) - 7300 )) > "$lock/epoch"
 expect 121 "as-app --budget: nothing new at the checkpoint" run_a $A "$tw" --budget -- gh pr update-branch 7
 none "nothing new written at the checkpoint"
+expect 121 "as-app --budget: the checkpoint is reported before a missing token" run_a env APP_FAIL=1 $A "$tw" --budget -- gh pr update-branch 7
 expect 0 "as-app: results are still saved at the checkpoint" run_a $A "$tw" -- gh pr update-branch 7
+echo $(( $(date +%s) - 36100 )) > "$lock/epoch"
+expect 0 "as-app: results are still saved past the budget" run_a $A "$tw" -- gh pr update-branch 7
 echo "$aepoch" > "$lock/epoch"; rm -f "$lock/checkpoint"
 expect 2 "as-app: no command" run_a $A "$tw" -- gh
 expect 2 "as-app: another command" run_a $A "$tw" -- rm -rf x
@@ -693,7 +697,7 @@ expect 1 "as-app: no push with a rewritten address" run_a $A "$tw" -- push spec/
 git config --remove-section url.ssh://git@github.com/; git remote remove origin
 rm -f "$GIT_LOG"
 for ab in main -f +spec/x a:main "a b"; do expect 2 "as-app: push refuses '$ab'" run_a $A "$tw" -- push "$ab"; done
-expect 1 "as-app: no push without an App token" run_a env APP_FAIL=1 $A "$tw" -- push spec/x
+expect 120 "as-app: no push without an App token" run_a env APP_FAIL=1 $A "$tw" -- push spec/x
 [ -e "$GIT_LOG" ] && bad "nothing was pushed" || ok "nothing was pushed"
 rm -f "$tmp/bin/git"; unset REAL_GIT GIT_LOG
 # No update starts once the time or the budget has run out, checked by the

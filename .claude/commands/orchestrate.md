@@ -10,7 +10,7 @@ Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
 first; if it exits non-zero (122 included), stop at once. Keep the token.
 Run `check <token>` at each step, and every agent run or other wait as
 `hold <token> <seconds> -- <cmd>`. Every commit, push and GitHub write
-goes through `run`: one that starts new work (marking a pull request
+goes through `run` (the App's inside `as-app.sh`, step 0): one that starts new work (marking a pull request
 ready, a Copilot request, updating a branch with `main`) as
 `run <token> --budget -- <cmd>`, which checks the checkpoint again just
 before it runs; one that saves or finishes work (results, reports,
@@ -19,8 +19,10 @@ Copilot is answered) as `run <token> -- <cmd>`. 125 from any: stop at once and d
 nothing more. Begin each pass with `pass <token>`, and each review round
 or Copilot request with `start <token>`. 121 from any: the checkpoint;
 finish as "Checkpoints" in `docs/workflow.md` says. 123: start nothing
-new; update the digest (through `run`), release, report. 122: try again,
-at most three times, then stop as for 125. 2: stop and report.
+new; update the digest, release, report. 122: try again,
+at most three times, then stop as for 125. 120 from `as-app.sh` (no App
+token): try again, at most three times, then start nothing new, release,
+report. 2: stop and report.
 `release <token>` when you finish.
 
 For every pass:
@@ -61,8 +63,8 @@ For every pass:
    in the worktree (its exit status, never filtered output), and each
    review finding is checked against the specification. Open pull requests
    as drafts with the milestone, labels and board item the workflow asks
-   for. After the review rounds, mark the pull request ready and request
-   Copilot's review (each with `run --budget`), wait for
+   for. After the review rounds, mark the pull request ready (`as-app.sh --budget`) and
+   request Copilot's review (`run --budget`), wait for
    it (`gh event listen` on the pull request), read its
    review body and inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/reviews`
    and `.../comments`; what it says of the `Tier:` line may be in the body),
