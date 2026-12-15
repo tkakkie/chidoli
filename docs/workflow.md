@@ -310,10 +310,11 @@ a third round. Its instructions are in
 Claude Code is also the **orchestrator**: it drives the loop above, starts
 Codex and Antigravity, runs the reviews and merges, and stops only where a
 human is needed. A scheduled task on the maintainer's Mac runs
-`/orchestrate` daily; the maintainer may also start a session. A session that finds another
+`/orchestrate` every 30 minutes; the maintainer may also start a session. A session that finds another
 one running ([`scripts/orchestrate-lock.sh`](../scripts/orchestrate-lock.sh))
-stops at once. The session works through passes until every
-remaining item waits for the maintainer.
+stops at once. The session works through passes until its
+[checkpoint](#checkpoints), or until every remaining item waits for the
+maintainer.
 
 ### One pass
 
@@ -374,14 +375,50 @@ When nothing is left but items waiting for the maintainer, the session ends
 with a [workflow review](review-tiers.md#reviewing-the-workflow) if one is
 due, then the digest below.
 
+### Checkpoints
+
+So that no session's context grows long, a session ends at a checkpoint:
+two hours after it took the lock, or when it asks for a sixth pass; the
+fifth runs in full. The lock script decides it: each pass begins with
+`pass`, a review round or a Copilot request with `start`, and from the
+checkpoint on these, `hold` and `run --budget` refuse with 121. A GitHub
+write that starts new work (marking a pull request ready, a Copilot
+request, updating a branch with `main`) uses `run --budget`, so the
+checkpoint is checked again just before it; a write that saves or finishes
+work uses plain `run`, which still works after it. The session then:
+
+1. Starts nothing new: no agent run, review, Copilot request, or wait for
+   CI or a merge. Agent runs already started run to their end.
+2. Brings what it holds to GitHub: a verified result is committed, pushed
+   and its pull request opened or updated, with its board item; a result
+   that fails verification goes only to a draft pull request. Auto-merge
+   is enabled only where Copilot's review is already answered.
+3. Adds a comment from the App starting `Checkpoint:` to each item still in
+   progress, naming the branch's head commit, what is done and the next
+   step (for example "round 1 review" or "check.sh fails in
+   tests/v0.0.1/11").
+4. Updates the digest as below, releases the lock and ends with a short
+   report.
+
+The next session reads the state as in [One pass](#one-pass), with the
+App's latest `Checkpoint:` comment on each item (filtered by author, like
+digest replies). The comment is a hint, and the state on GitHub decides: it
+goes stale as soon as a step is done, and a session that dies leaves no
+newer one. Before each step the comment names, the session looks for its
+result (a commit on the branch, that reviewer's report for that round,
+Copilot's review, a merge, a pull request for the follow-up) and skips the
+step if it is there. The ten-hour budget ([Limits](#limits)) stays as a
+safety net.
+
 ### The maintainer digest
 
 One open issue, **Waiting for the maintainer**, opened by the App and
 labeled `needs-human` (no milestone), holds the digest. At the end of a
 session in which anything changed (something merged, or an item was added
-to or left *Needs human*), the orchestrator rewrites its body and adds a
+to or left *Needs human*), the orchestrator rewrites its body; it adds a
 comment to notify the maintainer, hiding only the App's older digest
-notifications, as outdated; otherwise it leaves it alone. It
+notifications, as outdated, only when an item was added to or left *Needs
+human*. Otherwise it leaves the digest alone. It
 lists:
 
 - Each `ready-for-human` item, in the order to look at it, with the decision it
@@ -426,9 +463,10 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 - One agent run at a time per role, and at most two writing runs at once.
 - An agent run times out after one hour. An orchestration session runs
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
-  run` and every wait through `hold`, which keep the lock; `hold` also
+  run` (`run --budget` if it [starts new work](#checkpoints)) and every wait through `hold`, which keep the lock; `hold` also
   bounds the wait. A session that lost the lock stops at once and does
-  nothing more. After ten hours it starts nothing new: it updates the
+  nothing more. A session ends at its [checkpoint](#checkpoints); as a
+  safety net, after ten hours it starts nothing new: it updates the
   digest, releases the lock and stops.
 - Claude Code never merges a pull request labeled `needs-human`, never
   force-pushes, and never changes protected paths outside a `human/` branch
