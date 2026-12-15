@@ -11,7 +11,8 @@ The specification states rules only; reasons live in
 tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.0.1](../v0.0.1.md), revision 17: what v0.0.2 does not
-change is as in v0.0.1. Still to come: the quick reference and the sample.
+change is as in v0.0.1. The [quick reference](../v0.0.2-quick-reference.md)
+is a summary and not part of the specification.
 
 The syntax is confirmed (decision D27 in [`docs/decisions.md`](../../docs/decisions.md)); its forms are in
 [`docs/design/syntax-v0.0.2.md`](../../docs/design/syntax-v0.0.2.md).
@@ -45,3 +46,4 @@ each must do and where they must agree.
 | [15. Conformance tests](15-conformance-tests.md) |
 | [16. Canonical layout](16-canonical-layout.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
+| [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
