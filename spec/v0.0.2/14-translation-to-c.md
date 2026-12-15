@@ -233,7 +233,8 @@ lose less than 24 MiB: the region is always large enough.
 The pointer is the address of the argument's place, taken after its indices
 are checked (6.21), or of the temporary that holds the argument's value when it
 is not a place. That temporary, like the parameter struct, lives until the call
-returns. Every use of the parameter goes through the pointer.
+returns. Every use of a parameter held as a pointer goes through it; a slice is used as the
+struct itself.
 
 For an array passed as a slice, `p` is the address of `e[0]` and `len` is `N`;
 for a `[0]T`, `p` is a null pointer, which is never used, because
