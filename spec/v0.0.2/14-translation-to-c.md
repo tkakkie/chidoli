@@ -14,7 +14,7 @@ not rely on anything else the C standard leaves undefined. (`--sanitize`
 does not check floating-point division by zero, 14.10.)
 
 **14.2** Names. Every user identifier — functions, structs, fields, global
-constants, parameters, locals and loop variables — is emitted with the prefix
+constants, parameters, locals, loop variables and arenas — is emitted with the prefix
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
 keyword, a C library name, a runtime name or a temporary. Runtime identifiers use the prefix `chd_`.
 Temporaries use `chdt_<n>`. (A plain `u_` prefix would collide with system
@@ -30,10 +30,13 @@ typedefs such as `u_int` and `u_char`.)
 | `struct S` | `typedef struct chdu_S { ... } chdu_S;` with fields in declaration order |
 | `[N]T`, N > 0 | `typedef struct { T e[N]; } chd_arr_<k>;` one typedef per distinct array type |
 | `[0]T` | `typedef struct { char unused; } chd_arr_<k>;` every index stops |
+| `[]T` | `typedef struct { T *p; int64_t len; } chd_slice_<k>;` one typedef per distinct element type |
+| `List[T]` | `typedef struct { T *p; int64_t len; int64_t cap; } chd_list_<k>;` one typedef per distinct element type |
+| `Arena` | `chd_arena`, a struct of the runtime: the address `base` of its first byte and the `int64_t` numbers `cap` and `used` (14.13) |
 
-For every struct and array type, the C contains
+For every struct, array, slice and list type, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
-values from 5.5.
+values from 5.5, and for slices and lists the size of 5.11 and the alignment 8.
 
 **14.4** Integer promotion. C promotes types narrower than `int` before
 arithmetic. The generated C never applies `+ - * << ~` to a promoted narrow
@@ -60,7 +63,9 @@ translation:
 | `and`, `or`, `not` | Lowered to `if` statements that preserve short-circuiting; `!` for `not` |
 | `for cond { body }` | `for (;;) { if (!cond) break; body }`, so C may not assume the loop ends (C11 6.8.5p6) |
 | `a[i]` | Evaluate `i` into a temporary; for signed `i` check `i < 0`; check `i >= N` (comparing as unsigned 64-bit after the sign check); R0201; then `a.e[i]`. For `[0]T`, stop with R0201 after evaluating `i`, with no element access |
-| `a.len` | Evaluate `a` as 6.11 says, with every call, check and stop in it in order (14.6), but without reading a stored value when `a` is a place; then the constant `(int64_t)N`. So `print([1 / 0].len)` stops with R0102 |
+| `a[i]` on a slice or list | As above, with the `len` of the struct for `N`; then `a.p[i]`. For a list `len` is its length, not its capacity |
+| `a.len` on a slice or list | Evaluate `a` as 6.11 says, then read `len` |
+| `a.len` on an array | Evaluate `a` as 6.11 says, with every call, check and stop in it in order (14.6), but without reading a stored value when `a` is a place; then the constant `(int64_t)N`. So `print([1 / 0].len)` stops with R0102 |
 | Integer → integer conversion | Range check against the target's limits (R0104), then a C cast |
 | Float → integer conversion | `t = trunc(x)` (or `truncf`); check `!isnan(t)` and `lo <= t && t < hi`, where `lo` is −2^(w−1) for signed and 0 for unsigned targets and `hi` is 2^(w−1) or 2^w — both exactly representable in the float type; R0104 otherwise; then cast `t` |
 | Integer → float, `f64` → `f32`, `f32` → `f64` | C cast |
@@ -70,6 +75,9 @@ translation:
 | `zeroed()` | A temporary initialized with `{0}` |
 | `filled(v)` | Evaluate `v` once into a temporary (also when `N` is 0), then copy it into each element |
 | `copy(x)` | Plain C assignment |
+| `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says, which gives the address `p`. For a slice write every element (all bytes zero, or `v` from its temporary); the result is `{p, n}`. For a list write nothing; the result is `{p, 0, n}` |
+| `append(mut l, v)` | Evaluate `l` to a pointer and `v` into a temporary; check `l->len == l->cap` (R0504); then `l->p[l->len] = v` and add 1 to `l->len` |
+| `clear(mut l)` | `l->len = 0` |
 | `print(x)` | `chd_print_<type>(x)` |
 | `assert(c)` | `if (!c) chd_stop(R0301, ...)` |
 | `clock_ns()` | `clock_gettime(CLOCK_MONOTONIC)` converted to nanoseconds, or the virtual clock (10.4) |
@@ -104,7 +112,8 @@ always reached first (11.4):
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
   address, and keeps it until the call returns; the callee reads the
-  parameters through it. So arguments never use the C argument area, whose
+  parameters through it. Its members for parameters with a mode are those of
+  14.14. So arguments never use the C argument area, whose
   size the C calling convention sets, not the frame cost (with 4,096 `i8`
   parameters it would hold 4,096 slots of 8 bytes on x86-64).
 - `int main(void)` creates a thread whose stack is 256 MiB plus 1 MiB for
@@ -122,7 +131,10 @@ always reached first (11.4):
   that the handler reads with
   `atomic_load_explicit`), and otherwise `internal error: unexpected signal`, to
   standard error, and exits with code 3 through `_exit`. Either is a
-  compiler bug, never R0401. The handler reads no other runtime state.
+  compiler bug, never R0401. But if the fault address is in the region of the
+  arenas (14.13), whose bounds are stored and compared in the same way (both 0
+  until it is reserved), the system has refused memory: the handler writes nothing and calls
+  `_exit(104)` (11.7). The handler reads no other runtime state.
 - `--sanitize` (14.10) keeps the frame check and this handler. The
   AddressSanitizer build of the development CI is not a compiler option: it
   compiles the C from `--emit-c` itself, with the flags of 14.9 and
@@ -173,10 +185,66 @@ not proof, that the generated C has no undefined behavior.
 
 **14.11** The conformance suite runs with Clang, with GCC, and with
 `--sanitize`. Any difference in output, standard error's whole first line
-(message included) or exit code between them, or any exit code 102, is a compiler bug.
+(message included) or exit code between them, or any exit code 102, is a compiler bug,
+except what 12.5 leaves to the machine (exit codes 103 and 104).
 
 **14.12** Source positions. The C contains `#line <n> "<path>"` directives so
 that debuggers and profilers show chidoli source lines. The path is written
 as a C string literal: `\` and `"` are escaped with `\`, and `?` and every
 byte below 0x20 or above 0x7E are written as three-digit octal escapes (so
 no trigraph can form).
+
+**14.13** Arenas. All arenas share one region of memory. The runtime reserves it
+once, when the first arena opens, with one `mmap` call that is private,
+anonymous, readable and writable (on Linux also `MAP_NORESERVE`), and never
+moves, grows or releases it. If the call fails, the program calls
+`_Exit(104)` (11.7). The region has 1 GiB + 24 MiB. The runtime keeps two
+`int64_t` numbers, both 0 at the start: `chd_open`, the sum of the capacities of the open
+arenas (11.6), and `chd_top`, the first free byte of the region.
+
+- `arena name(capacity) {`: evaluate the capacity into a temporary; check that it is
+  not negative (R0501) and at most 1 GiB − `chd_open` (R0502). Only then, if
+  there is no region yet, reserve it. `base` is the
+  region's address plus `chd_top` rounded up to a multiple of 8, `cap` is the
+  capacity and `used` is 0. Add the capacity to `chd_open` and set `chd_top`
+  to the byte after the arena.
+- On every way out of the block (its end, and each `break`, `continue` and `return`
+  that leaves it, after the value of the `return` is in a temporary), set
+  `chd_open` and `chd_top` back to their values before the statement.
+- Allocation of `n` elements of type `T` in the arena `a`: check that `n` is not
+  negative (R0501). `start` is `a->used` rounded up to a multiple of
+  `_Alignof(T)`. If `start > a->cap` or `n > (a->cap - start) / sizeof(T)`, in
+  `int64_t`, stop with R0503. Set `a->used` to `start + n * sizeof(T)`; the elements are at
+  `(T *)(a->base + start)`. Because of the check, nothing here overflows.
+
+Arenas close in the reverse of the order they open in, so the open ones never overlap.
+Rounding `chd_top` loses at most 7 bytes for each open arena. Each costs at
+least 24 bytes of the stack budget (11.3), so at most 2,796,202 are open and they
+lose less than 24 MiB: the region is always large enough.
+
+**14.14** Parameters with a mode. The parameter struct of 14.7 holds:
+
+| Parameter | Member |
+| --- | --- |
+| `ref []T`, `mut []T` | The slice struct itself |
+| `ref T`, for any other `T` | `const T *` |
+| `mut T`, for any other `T` (`List[E]` and `Arena` included) | `T *` |
+
+The pointer is the address of the argument's place, taken after its indices
+are checked (6.21), or of the temporary that holds the argument's value when it
+is not a place. That temporary, like the parameter struct, lives until the call
+returns. Every use of a parameter held as a pointer goes through it; a slice is used as the
+struct itself.
+
+For an array passed as a slice, `p` is the address of `e[0]` and `len` is `N`;
+for a `[0]T`, `p` is a null pointer, which is never used, because
+every index stops. For a list, `p` and `len` are the list's. A slice of no elements
+is valid with any `p`.
+
+The `p` of a slice is not `const`. So where the array is `const` in C, as
+what a parameter or a global constant holds can be, the address of `e[0]` is cast
+to a pointer to the element type without `const`. Nothing is
+written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
+is never written (8.3). `const` is cast away nowhere else. The C never uses
+`restrict`, and no pointer to a chidoli value is compared with another one, or
+subtracted from it.
