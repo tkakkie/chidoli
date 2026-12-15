@@ -101,7 +101,7 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 	default:
 		panic("unexpected expression syntax")
 	}
-	return c.require(e, result, want)
+	return c.recordBodyExpr(ungroup(e), c.require(e, result, want))
 }
 
 func (c *checker) constantContext() bool { return c.locals == nil || c.inLength }
