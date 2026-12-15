@@ -7,7 +7,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | Version | Contents | Done when |
 | --- | --- | --- |
 | v0.0.1 | Primitive types, functions, value structs, fixed-size arrays, branches, loops, assertions, bounds checks, initialization checks, checked integer arithmetic, copy rules, built-in print / timing / `select`, C output | A particle update over a fixed-size array runs inside one function; out-of-bounds access and uninitialized reads are prevented |
-| v0.0.2 | The official formatter `chidoli fmt` (first), slices, arenas, fixed-capacity lists, string views, argument modes, exclusivity checks, depth checks | Escaping temporaries and conflicting mutable borrows are rejected |
+| v0.0.2 | The official formatter `chidoli fmt` (first), slices, arenas, fixed-capacity lists (`List[T]`, the first built-in type argument), string views, argument modes, exclusivity checks, depth checks, the commands `fmt --check` and `check` | Escaping temporaries and conflicting mutable borrows are rejected |
 | v0.0.3 | Tagged unions, `match`, distinct types, built-in `Option` / `Result`, `?`, `defer`, checked and saturating arithmetic, minimal FFI (calling C functions that take only value types) | Statements after a failing `?` do not run; missing `match` cases and mixed-up distinct types are rejected; a sample can draw to the screen |
 | v0.0.4 | Pools, handles, `get` and `set`, free lists, command buffers | Old handles become stale after slot reuse; deleting parents and children can be written safely |
 | v0.0.5 | SoA, built-in math types, layout control | The same computation can be compared in AoS and SoA |
@@ -29,6 +29,9 @@ Reasons for the order:
 v0.0.6 is split internally and verified in the order modules, generics,
 resource types and moves, FFI. A fixed-capacity built-in hash map comes in
 v0.0.6 too.
+
+`List[T]` takes its type argument in v0.0.2 (D27). This moves no other type argument: `Option` and
+`Result` stay in v0.0.3 and generics in v0.0.6.
 
 The formatter comes first in v0.0.2 so that agents write in one layout as
 early as possible; its rules are already fixed in the v0.0.1 specification,
