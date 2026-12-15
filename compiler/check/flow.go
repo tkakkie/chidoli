@@ -14,6 +14,7 @@ type bodyInfo struct {
 	bindings    map[*ast.Binding]bodyBinding
 	counters    map[*ast.For]*valueType
 	frameCosts  map[*ast.Function]int64
+	arrayTypes  []*valueType
 }
 
 type bodyExpression struct {
