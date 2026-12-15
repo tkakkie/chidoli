@@ -6,7 +6,7 @@ This page fixes the forms it leaves open, so that the specification of v0.0.2
 can be written. Rules and error codes belong to the specification; the
 safety rules are in [`safety.md`](safety.md).
 
-## Everything in one program
+## The main forms in one program
 
 ```text
 struct Boid {
@@ -79,8 +79,9 @@ fn heal(p: mut Player, amount: i32) {
 heal(mut players[i], 10)
 ```
 
-The argument after `mut` is a place: a name, then any number of `.field` and
-`[index]`.
+The argument after `mut` has the shape of an assignment target (rule 3.7 of
+v0.0.1): a name, then any number of `.field` and `[index]`, with no
+parentheses around any of it.
 
 ### 2. Arenas
 
@@ -92,8 +93,14 @@ arena frame(65536) {
 
 `arena`, a name, the capacity in bytes in parentheses, and a block. It is a
 statement. The capacity is any `i64` expression, evaluated when the block is
-entered, so it can depend on a parameter. A function that allocates takes the
-arena as `a: mut Arena`.
+entered, so it can depend on a parameter. The name can be passed as `mut`, but
+not copied, returned or assigned. A function that allocates takes the arena as
+`a: mut Arena`:
+
+```text
+fn load(a: mut Arena, count: i64) {
+    var rows: []f32 = alloc_filled(mut a, count, 1.0)
+```
 
 The design so far wrote `arena frame {`, with no place for the capacity,
 although capacities are fixed.
@@ -116,11 +123,13 @@ there without a special case in the grammar.
 
 - `[]T` is the type of a slice. A parameter is `ref []T` or `mut []T`, never a
   bare `[]T`.
-- `List[T]` is the type of a list: `hits.len`, `hits[i]`, `append(mut hits, h)`
+- `List[T]` is the type of a list, and the first built-in type with a type
+  argument; `Option` and `Result` follow in v0.0.3. It has `hits.len`, `hits[i]`, `append(mut hits, h)`
   and `clear(mut hits)`. A parameter is `ref List[T]` or `mut List[T]`.
-- An array or a list can be passed where a slice parameter is expected:
-  `total(scores)`, `sort(mut scores)`. Nothing marks the conversion, because
-  the parameter's type shows it and nothing is copied.
+- An array or a list can be passed to a slice parameter: `total(scores)`,
+  `sort(mut scores)`. This is a borrow of its elements for the call, as
+  [`safety.md`](safety.md) allows for arrays, and not a conversion (D24): no
+  value changes its type, and no slice exists that a variable could hold.
 
 ### 5. Strings
 
@@ -132,8 +141,8 @@ there without a special case in the grammar.
   `\"` and `\u{1F600}`. Any other `\` is an error. Characters outside ASCII
   may also be written directly.
 - `s.len` is the length in bytes and `s[i]` is a `u8`.
-- `copy_string(mut frame, bytes)` makes a string from bytes, and
-  `is_utf8(bytes)` checks them first.
+- `copy_string(mut frame, bytes)` makes a string from a slice or list of
+  `u8`, and `is_utf8(bytes)` checks them first.
 - `print` accepts a string.
 
 ### 6. Commands
@@ -161,4 +170,4 @@ them come later (D14).
 | `append`, `clear` | `push`, `reset` | `append` says where the element goes; `reset` suggests that memory is freed |
 | `str` | `string`, `[]u8` | Shorter; a slice of bytes is not known to be valid UTF-8 |
 | `title: ref str` | `title: str` | A type without a mode means a copy everywhere else, and views are never copied |
-| No mark when an array becomes a slice | `f(slice(a))` | A second word for something the parameter's type already says |
+| No mark when an array is borrowed as a slice | `f(slice(a))` | A second word for something the parameter's type already says |
