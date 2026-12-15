@@ -209,7 +209,7 @@ are not such cases.
 | E2010 | 3.14 | `ref` or `mut` in the wrong place |
 | E3001 | 4.5 | Undefined name |
 | E3002 | 2.6, 4.2, 4.4, 5.2 | Redeclared name |
-| E3003 | 4.1 | Bad function, variable, parameter, field or constant name |
+| E3003 | 4.1 | Bad function, variable, parameter, field, constant or arena name |
 | E3004 | 4.1 | Bad type name |
 | E3005 | 4.6 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
