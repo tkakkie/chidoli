@@ -26,7 +26,7 @@ jobs:
   # reference interpreter must run alike. The seed is the run number, so
   # every run tries new programs; a failure prints how to repeat one.
   checks:
-    if: true # trial on the pull request, removed before the review
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -43,16 +43,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Trial
-        env:
-          CC: ${{ matrix.cc }}
-        run: |
-          go build -o /tmp/chidoli ./compiler/cmd/chidoli; mkdir /tmp/t; cd /tmp/t
-          cp $GITHUB_WORKSPACE/tests/v0.0.1/08/let_assign_one_path_ok.chi a.chi
-          /tmp/chidoli build a.chi || true
-          /tmp/chidoli build a.chi --emit-c a.c || true
-          "$CC" -std=c11 -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-optimize-sibling-calls -fno-finite-loops -fstack-usage -pthread -mno-red-zone -fstack-clash-protection a.c -o a -lm || true
-          cat *.su
       - name: Conformance suite and random programs
         env:
           CC: ${{ matrix.cc }}
