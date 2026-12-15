@@ -33,16 +33,23 @@ status=0
 bad() { echo "$1"; status=1; }
 
 # The uses in file $1 with no listed command before them, one per line. A
-# use is looked for in each part of a line between ; | & and (, with closed
-# command substitutions moved to the end of the line; comment lines do not
-# count.
-substitutions=':a
-s/$(\([^()]*\))\(.*\)$/_\2; \1/
-ta'
+# use is looked for in each part of a line between ; | & and (, with
+# continued lines joined, the text in single quotes left out and closed
+# command substitutions moved to the end; comment lines do not count.
+whole_commands=":j
+/\\\\\$/{
+N
+s/\\\\\n/ /
+bj
+}
+s/'[^']*'/''/g
+:a
+s/\$(\([^()]*\))\(.*\)\$/_\2; \1/
+ta"
 inline_programs() {
   local use word
   { grep -vE '^[[:space:]]*#' "$1" |
-    sed "$substitutions" |
+    sed "$whole_commands" |
     grep -oE "[^;|&(]*[[:space:]](-[A-Za-z0-9]{0,2}[ec] *['\"]|- *<<)" || true; } |
     while IFS= read -r use; do
       case "$use" in *" -ge "[\'\"] | *" -le "[\'\"]) continue ;; esac    # numbers compared
