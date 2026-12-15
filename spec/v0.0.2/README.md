@@ -2,8 +2,8 @@
 
 Status: Draft. Nothing is implemented from it before it is frozen.
 
-The files listed below are one specification; "this document" and "this
-specification" in any of them mean all of them together. A section is a file
+This index and the files listed below are one specification; "this document"
+and "this specification" in any of them mean all of them together. A section is a file
 of its own so that a task loads only the sections it needs.
 
 The specification states rules only; reasons live in
