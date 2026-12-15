@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"path/filepath"
 	"strings"
@@ -194,10 +195,14 @@ func TestWriteAcceptReportMissedGoals(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	writeAcceptReport(&buf, "cc", rows)
+	if err := writeAcceptReport(&buf, "cc", rows); err != nil {
+		t.Fatalf("writeAcceptReport unexpected error: %v", err)
+	}
 	out := buf.String()
 
 	for _, want := range []string{
+		"## Ratios (median of 5 runs vs D19 figures)",
+		"Medians are compared without rounding; the table rounds them.",
 		"| particles_aos | checked C |",
 		"| binding | met |",
 		"| integers | unchecked C |",
@@ -209,6 +214,34 @@ func TestWriteAcceptReportMissedGoals(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("report missing %q\nfull report:\n%s", want, out)
 		}
+	}
+}
+
+type failingWriter struct {
+	err error
+}
+
+func (f failingWriter) Write([]byte) (int, error) {
+	return 0, f.err
+}
+
+func TestWriteAcceptReportWriteError(t *testing.T) {
+	wantErr := errors.New("disk full")
+	rows := []acceptRow{
+		{
+			workload: "particles_aos",
+			baseline: "checked C",
+			ratios:   [acceptRuns]float64{1.01, 1.02, 1.03, 1.04, 1.05},
+			median:   1.03,
+			target:   1.05,
+			binding:  true,
+			met:      true,
+		},
+	}
+
+	err := writeAcceptReport(failingWriter{err: wantErr}, "cc", rows)
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("writeAcceptReport error = %v, want %v", err, wantErr)
 	}
 }
 

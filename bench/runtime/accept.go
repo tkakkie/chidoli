@@ -251,19 +251,24 @@ func runAccept(cc string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	writeAcceptReport(os.Stdout, cc, rows)
+	if err := writeAcceptReport(os.Stdout, cc, rows); err != nil {
+		return 2, fmt.Errorf("write acceptance report: %w", err)
+	}
 	return acceptExitCode(rows), nil
 }
 
-func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) {
-	fmt.Fprintf(w, "# chidoli Run-Time Acceptance Report\n\n")
-	writeMachineInfo(w, cc, 5)
-	fmt.Fprintf(w, "- Acceptance runs: %d separate benchmark processes (D19)\n\n", acceptRuns)
+func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) error {
+	var buf bytes.Buffer
+	fmt.Fprintf(&buf, "# chidoli Run-Time Acceptance Report\n\n")
+	writeMachineInfo(&buf, cc, 5)
+	fmt.Fprintf(&buf, "- Acceptance runs: %d separate benchmark processes (D19)\n\n", acceptRuns)
 
-	fmt.Fprintln(w, "## Ratios (unrounded median of 5 runs vs D19 targets)")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "| Workload | Baseline | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 | Median | Target | Kind | Status |")
-	fmt.Fprintln(w, "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |")
+	fmt.Fprintln(&buf, "## Ratios (median of 5 runs vs D19 figures)")
+	fmt.Fprintln(&buf)
+	fmt.Fprintln(&buf, "Medians are compared without rounding; the table rounds them.")
+	fmt.Fprintln(&buf)
+	fmt.Fprintln(&buf, "| Workload | Baseline | Run 1 | Run 2 | Run 3 | Run 4 | Run 5 | Median | Target | Kind | Status |")
+	fmt.Fprintln(&buf, "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |")
 
 	var missedGoals []acceptRow
 	for _, r := range rows {
@@ -278,20 +283,23 @@ func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) {
 		if !r.binding && !r.met {
 			missedGoals = append(missedGoals, r)
 		}
-		fmt.Fprintf(w, "| %s | %s | %.3fx | %.3fx | %.3fx | %.3fx | %.3fx | %s | %.2fx | %s | %s |\n",
+		fmt.Fprintf(&buf, "| %s | %s | %.3fx | %.3fx | %.3fx | %.3fx | %.3fx | %s | %.2fx | %s | %s |\n",
 			r.workload, r.baseline,
 			r.ratios[0], r.ratios[1], r.ratios[2], r.ratios[3], r.ratios[4],
 			fmtMedian(r.median, r.target), r.target, kind, status)
 	}
 
 	if len(missedGoals) > 0 {
-		fmt.Fprintln(w)
-		fmt.Fprintln(w, "Missed goals:")
+		fmt.Fprintln(&buf)
+		fmt.Fprintln(&buf, "Missed goals:")
 		for _, r := range missedGoals {
-			fmt.Fprintf(w, "- `%s` vs %s (median %s, goal %.2fx)\n",
+			fmt.Fprintf(&buf, "- `%s` vs %s (median %s, goal %.2fx)\n",
 				r.workload, r.baseline, fmtMedian(r.median, r.target), r.target)
 		}
-		fmt.Fprintln(w)
-		fmt.Fprintln(w, "The cause of each missed goal belongs in the acceptance pull request.")
+		fmt.Fprintln(&buf)
+		fmt.Fprintln(&buf, "The cause of each missed goal belongs in the acceptance pull request.")
 	}
+
+	_, err := buf.WriteTo(w)
+	return err
 }
