@@ -38,7 +38,9 @@ For every pass:
    (`gh run list --branch main --limit 1000 --json databaseId,status,conclusion --jq '.[] | select(.status == "completed" and (.conclusion | IN("success", "cancelled", "skipped", "neutral") | not)) | .databaseId'`);
    for each id that no issue names
    (`gh issue list --state all --search '<id> in:body,comments' --json number,author --jq '.[] | select(.author.login | IN("tkakkie", "app/chidoli-agents")) | .number'`),
-   write the issue or comment "One pass" asks for, through plain `run`; `gh pr list`, the CI and labels of each open pull request,
+   read its failure (`gh run view <id> --log-failed`) and write the issue
+   or comment "One pass" asks for, through plain `run`;
+   `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
    any step whose result is already on GitHub),
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
