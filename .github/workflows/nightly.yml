@@ -26,7 +26,7 @@ jobs:
   # reference interpreter must run alike. The seed is the run number, so
   # every run tries new programs; a failure prints how to repeat one.
   checks:
-    if: github.event_name != 'pull_request'
+    if: true # trial on the pull request, removed before the review
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
