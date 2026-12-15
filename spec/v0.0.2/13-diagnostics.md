@@ -30,9 +30,9 @@ by phase and then as below:
    Otherwise the whole file is scanned for the other limits even if it has
    lexical errors.
 2. Lexical errors (section 2).
-3. Syntax errors: E2001–E2009, E5008 for the shape of a target (3.7), and
+3. Syntax errors: E2001–E2010, E5008 for the shape of a target (3.7, 3.14), and
    the parsing limits of 12.6. E2008 and the E5008 for the shape of a
-   target need the whole expression or target they are about: one in
+   target or a `mut` argument need the whole expression or target they are about: one in
    which a parsing limit is exceeded gives neither. So a statement
    `1 + - - … 1` with 257 `-` is E9001 at the 257th `-`, not E2008 at `1`.
 4. Declaration errors: every error outside function bodies, whatever its
@@ -117,7 +117,7 @@ The anchor is the location reported. Outside syntax errors and limits,
 the opening parentheses at the start of an expression are not part of it
 for its anchor, even around a prefix: `let b = (a)[0]` with
 `a: [1][1]i32` is E6001 at `a`, and
-`let x: i32 = (true)` is E4001 at `true`. A lexical error (E1001–E1007) is
+`let x: i32 = (true)` is E4001 at `true`. A lexical error (E1001–E1008) is
 anchored at the first byte of:
 
 - E1001: the first byte that does not begin a valid UTF-8 character
@@ -132,6 +132,7 @@ anchored at the first byte of:
 - E1004: the reserved word.
 - E1005: the `;`.
 - E1006: the `/*`.
+- E1008: the opening `"` of a literal that is not closed, otherwise the `\`.
 
 Section 3 gives the anchor of syntax errors. For the rest:
 
@@ -190,6 +191,7 @@ are not such cases.
 | E1005 | 2.11 | Semicolon |
 | E1006 | 2.2 | Block comment |
 | E1007 | 2.7 | Integer literal larger than any integer type |
+| E1008 | 2.14 | Malformed string literal |
 | E2001 | 3.1 | Syntax error |
 | E2002 | 3.2 | Method syntax |
 | E2003 | 3.3 | `else` or what follows it on a new line |
@@ -199,6 +201,7 @@ are not such cases.
 | E2007 | 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
 | E2009 | 3.13 | `if` used as an expression |
+| E2010 | 3.14 | `ref` or `mut` in the wrong place |
 | E3001 | 4.5 | Undefined name |
 | E3002 | 2.6, 4.2, 4.4, 5.2 | Redeclared name |
 | E3003 | 4.1 | Bad function, variable, parameter, field or constant name |
@@ -210,7 +213,7 @@ are not such cases.
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
 | E4005 | 6.11 | Unknown field |
-| E4006 | 6.12 | Indexing a non-array, or a non-integer index |
+| E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
 | E4007 | 6.14, 6.19, 10.2 | Wrong number of arguments |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |
 | E4009 | 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
@@ -231,7 +234,7 @@ are not such cases.
 | E5005 | 8.5 | Missing return |
 | E5006 | 8.6 | Unreachable statement |
 | E5007 | 7.7 | `break` or `continue` outside a loop |
-| E5008 | 3.7 | Invalid assignment target |
+| E5008 | 3.7, 3.14 | Invalid assignment target or `mut` argument |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
@@ -253,12 +256,18 @@ row).
 | `:=` | E1003 | Write `let x = ...` or `var x = ...`. |
 | `..=` | E1003 | Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow. |
 | `?` | E1003 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
-| `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | Arguments are copied in v0.0.1. Write `f(x)`. |
+| `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
+| `'` | E1003 | Write a string as `"..."`. There are no character literals. |
+| A `\` that starts no escape | E1008 | The escapes are `\n`, `\t`, `\\`, `\"` and `\u{...}`. Write `\\` for a backslash. |
 | `;` | E1005 | Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`. |
 | `/*` | E1006 | There are no block comments. Start each line with `//`. |
 | `while`, `loop`, `do` | E1004 | Write `for cond {` or `for {`. |
-| `let mut` | E1004 | Write `var x = ...` or `var x: T` for a variable that changes. |
-| `mut`, `ref` elsewhere | E1004 | Argument modes arrive in v0.0.2. |
+| `let mut` | E2010 | Write `var x = ...` or `var x: T` for a variable that changes. |
+| `ref` before an argument (`f(ref x)`) | E2010 | An argument for a `ref` parameter has no mark. Write `f(x)`. |
+| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`) | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
+| `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
+| `List` without `[` in a type (`List<T>`, `List`) | E2001 | Write the type of the elements in square brackets: `List[T]`. |
+| `arena name {` | E2001 | Write the capacity in bytes: `arena name(65536) {`. |
 | `const`, `static` | E1004 | Write a top-level `let`. |
 | `fn f(): T` | E2001 | Write the result type after `->`: `fn f() -> T`. |
 | `,` after a struct field declaration | E2006 | Put each field on its own line, without `,`. |

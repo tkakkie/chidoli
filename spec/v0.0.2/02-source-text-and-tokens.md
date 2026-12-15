@@ -1,29 +1,36 @@
 # 2. Source text and tokens
 
 **2.1** A source file is UTF-8 text with the extension `.chi`. A line ends
-with LF or CRLF; the CRLF pair counts as one newline. Outside comments, only
-ASCII characters are allowed. Each of these is error **E1001**: bytes that
-are not valid UTF-8 (anywhere, including comments); a byte order mark
-outside a comment (including at the start of the file); a non-ASCII character outside a comment; a CR not followed by LF (anywhere,
-including comments); an ASCII
-control character (0x00–0x1F and 0x7F) other than tab, LF and the CR of a
-CRLF (anywhere, including comments). Spaces and tabs are whitespace, and LF and CRLF end a
-line (2.12). Every other ASCII
-character outside a comment begins a token of 2.3–2.9 or is covered by 2.3
-(`_`), 2.10 or 2.11, so no further case is needed. Where 2.7 or 2.8 give a more specific
+with LF or CRLF; the CRLF pair counts as one newline. Only comments and
+string literals (2.14) may contain non-ASCII characters. Each of these is
+error **E1001**:
+
+- anywhere, including comments and string literals: bytes that are not valid
+  UTF-8; a CR not followed by LF; an ASCII control character (0x00–0x1F and
+  0x7F) other than tab, LF and the CR of a CRLF;
+- outside comments: a byte order mark (including at the start of the file
+  and in a string literal);
+- outside comments and string literals: any other non-ASCII character;
+- in a string literal: a tab (write `\t`).
+
+Spaces and tabs are whitespace, and LF and CRLF end a line (2.12). Every
+other ASCII character outside comments and string literals begins a token of
+2.3–2.9 or 2.14 or is covered by 2.3 (`_`), 2.10 or 2.11, so no further case
+is needed. Where 2.7 or 2.8 give a more specific
 code for the same characters (a `_` inside a number, as in `1_`), that code
 is reported instead of E1001.
 
-Accepted: `let a = 3 * 4  // 3 × 4`.
+Accepted: `let a = 3 * 4  // 3 × 4`, `print("3 × 4")`.
 Rejected: `let a = 3 × 4` (E1001).
 
 **2.2** Comments start with `//` and run to the end of the line. There are no
-block comments: `/*` outside a comment is error **E1006**. Inside a comment
+block comments: `/*` outside comments and string literals is error
+**E1006**. Inside a string literal `//` starts no comment. Inside a comment
 only the checks of 2.1 that say "anywhere" apply; nothing else is recognized,
 so `// /* ; && mut` is an ordinary comment. A comment is not a token and never
 changes where statements end (2.12).
 
-Accepted: `let n = 1  // /* not a block comment`.
+Accepted: `let n = 1  // /* not a block comment`, `print("a // b /* c")`.
 Rejected: `let n = 1 /* one */` (E1006).
 
 **2.3** Identifiers match `[A-Za-z][A-Za-z0-9_]*`. An identifier that begins
@@ -36,6 +43,7 @@ Rejected: `let _x = 0` (E1001).
 
 ```text
 fn struct let var if else for in break continue return and or not true false
+ref mut arena
 ```
 
 **2.5** Words reserved for later versions or deliberately absent. Using any
@@ -43,26 +51,28 @@ of them as a token is error **E1004**, with the help text from section 13.5
 where one is listed:
 
 ```text
-ref mut arena match type distinct defer enum union pub import module soa
+match type distinct defer enum union pub import module soa
 while loop do switch case null nil self impl trait const static
 Option Result
 ```
 
 Accepted: `let nil_count = 0`, `struct Options`.
-Rejected: `while x > 0 {` (E1004), `let mut x = 0` (E1004).
+Rejected: `while x > 0 {` (E1004), `const size = 4` (E1004).
 
 **2.6** Predeclared names. These are not keywords, but cannot be used as the
 name of a function, struct, global constant, parameter, local or loop
 variable (**E3002**). Field names are exempt (4.1):
 
 ```text
-i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool
+i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str Arena List
 print assert select copy zeroed filled clock_ns
 wrapping_add wrapping_sub wrapping_mul wrapping_neg wrapping_shl
+alloc_zeroed alloc_filled alloc_list append clear copy_string is_utf8
 ```
 
 Accepted: `let print_count = 0`, a struct field `copy: bool`.
-Rejected: `let print = 1` (E3002), `fn copy() {}` (E3002).
+Rejected: `let print = 1` (E3002), `fn append() {}` (E3002),
+`struct List {` (E3002).
 
 **2.7** Integer literals: decimal (`0`, `42`), hexadecimal (`0x1F`), binary
 (`0b1010`). Hex digits may be upper or lower case; prefixes are lower case.
@@ -114,7 +124,8 @@ Rejected: `let d = a--b` (E1003).
 
 **2.10** These character sequences are error **E1003**, with the help text
 from section 13.5 where one is listed: `&&`, `||`, `!` (not followed by `=`), `++`, `--`, `:=`,
-`..=`, `?`, `@`, `$`, `#`, `'`, `"`, `` ` ``, `\`. A `&` is also error **E1003**
+`..=`, `?`, `@`, `$`, `#`, `'`, `` ` ``, and `\` outside a string literal. Inside a
+string literal none of them is an error of this rule. A `&` is also error **E1003**
 when the token before it (counting the `NL` of 2.12) is not an identifier, a
 literal, `true`, `false`, `)`, `]` or `}`, or when there is no token before it — that is, when it cannot be the binary
 operator, as in `f(&x)` or `f(&mut x)`. This is a lexical error, so it is
@@ -123,7 +134,7 @@ reported before the `mut` that follows it.
 Accepted: `if a != b and not c {`, `let m = x & 0xFF`.
 Rejected: `if a && b {` (E1003), `f(&x)` (E1003).
 
-**2.11** `;` is error **E1005**, wherever it appears outside a comment.
+**2.11** `;` is error **E1005**, wherever it appears outside a comment or string literal.
 Statements are separated by newlines only; there is no optional semicolon.
 
 Accepted: `let x = 1  // a ; in a comment is allowed`.
@@ -131,7 +142,7 @@ Rejected: `let x = 1;` (E1005).
 
 **2.12** Automatic terminators. When the lexer reaches a newline or the end
 of the file, it inserts a terminator token `NL` if the last token on the
-line is one of: an identifier, an integer or float literal, `true`, `false`,
+line is one of: an identifier, an integer, float or string literal, `true`, `false`,
 `break`, `continue`, `return`, `)`, `]`, `}`. A comment at the end of a line
 is ignored: the last token before it decides. Lines that are blank or contain
 only a comment insert nothing. The file need not end with a newline.
@@ -183,3 +194,32 @@ else {
 
 **2.13** If a file has several lexical errors, the first one in the file is
 reported.
+
+**2.14** String literals. A string literal starts with `"` and ends at the
+next `"` on the same line. Between them, every character stands for itself
+except `\`, which starts one of these escapes:
+
+| Escape | Stands for |
+| --- | --- |
+| `\n` | LF, the byte 0x0A |
+| `\t` | Tab, the byte 0x09 |
+| `\\` | `\` |
+| `\"` | `"`; it does not end the literal |
+| `\u{H}` | The character with the code point H: one to six hexadecimal digits, in upper or lower case, at most 10FFFF and not a surrogate (D800–DFFF) |
+
+The value of the literal is the UTF-8 encoding of these characters, with no
+other change: nothing is normalized and no zero byte is added at the end, so
+it is always valid UTF-8. A literal may be empty (`""`) and may contain
+`\u{0}`.
+
+Each of these is error **E1008**:
+
+- The line or the file ends before the closing `"`. Reported at the opening
+  `"`. To find the closing `"`, a `\` and a `"` or `\` directly after it are
+  passed together, so `"a\"` is not closed and `"a\\"` is.
+- A `\` in a closed literal that starts none of the escapes above.
+  Reported at that `\`.
+
+Accepted: `print("tab:\t\u{1F600}")`, `print("± 0.5")`.
+Rejected: `print("flock)` (E1008 at the `"`), `print("\d")`,
+`print("\u{D800}")` and `print("\u{110000}")` (E1008 at the `\`).

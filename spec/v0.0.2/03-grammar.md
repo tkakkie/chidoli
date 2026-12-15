@@ -10,17 +10,19 @@ top_decl     = fn_decl | struct_decl | let_decl ;
 
 fn_decl      = "fn" ident "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;
-param        = ident ":" type ;
+param        = ident ":" [ "ref" | "mut" ] type ;
 
 struct_decl  = "struct" ident "{" { field NL } "}" ;
 field        = ident ":" type ;
 
-type         = ident | array_type ;
+type         = ident | array_type | slice_type | list_type ;
 array_type   = "[" expr "]" type ;
+slice_type   = "[" "]" type ;
+list_type    = "List" "[" type "]" ;      (* 3.15 *)
 
 block        = "{" { stmt NL } "}" ;
 stmt         = let_decl | var_decl | assign | call_stmt
-             | if_stmt | for_stmt | "break" | "continue"
+             | if_stmt | for_stmt | arena_stmt | "break" | "continue"
              | "return" [ expr ] ;
 let_decl     = "let" ident [ ":" type ] [ "=" expr ] ;
 var_decl     = "var" ident [ ":" type ] [ "=" expr ] ;
@@ -30,6 +32,8 @@ assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%="
 call_stmt    = call ;
 if_stmt      = "if" expr block [ "else" ( if_stmt | block ) ] ;
 for_stmt     = "for" [ ident "in" expr ".." expr | expr ] block ;
+
+arena_stmt   = "arena" ident "(" expr ")" block ;
 
 expr         = or_expr ;
 or_expr      = and_expr { "or" and_expr } ;
@@ -45,9 +49,10 @@ add_expr     = mul_expr { ( "+" | "-" ) mul_expr } ;
 mul_expr     = unary_expr { ( "*" | "/" | "%" ) unary_expr } ;
 unary_expr   = ( "-" | "~" ) unary_expr | postfix ;
 postfix      = primary { "." ident | "[" expr "]" } ;
-primary      = int_lit | float_lit | "true" | "false"
+primary      = int_lit | float_lit | string_lit | "true" | "false"
              | call | struct_lit | array_lit | ident | "(" expr ")" ;
-call         = ident "(" [ expr { "," expr } [ "," ] ] ")" ;
+call         = ident "(" [ arg { "," arg } [ "," ] ] ")" ;
+arg          = [ "mut" ] expr ;           (* after "mut", see 3.14 *)
 struct_lit   = ident "{" [ field_init { "," field_init } [ "," ] ] "}" ;
 field_init   = ident ":" expr ;
 array_lit    = "[" [ expr { "," expr } [ "," ] ] "]" ;
@@ -120,10 +125,10 @@ fn main() {
 }
 ```
 
-**3.4** The body of a function, `if`, `else` and `for` must be a block. Where a block is
+**3.4** The body of a function, `if`, `else`, `for` and `arena` must be a block. Where a block is
 expected, the parser looks at the next token, and past one `NL` if there is
 one: `{` after `NL` is E2006 (3.10); a **statement-start token** (exactly
-`let`, `var`, `if`, `for`, `break`, `continue`, `return` or an identifier;
+`let`, `var`, `if`, `for`, `arena`, `break`, `continue`, `return` or an identifier;
 not `(`, `[` or a literal, even where the grammar could begin a statement
 with one) is error **E2004**, reported at that token; anything else is E2001.
 
@@ -169,11 +174,11 @@ comparisons; `|`; `^`; `&`; `<<` `>>`; `+` `-`; `*` `/` `%`; unary `-` `~`;
 left. `not a == b` means `not (a == b)`.
 
 **3.9** Parentheses only group. `(e)` has the same type, value and place-ness
-(9.2) as `e`. Outside assignment targets (3.7), `(a)[0]` means `a[0]` and
+(9.2) as `e`. Outside assignment targets (3.7) and `mut` arguments (3.14), `(a)[0]` means `a[0]` and
 `((a))` means `a`.
 
 **3.10** Block layout. These rules apply to every `block` (function bodies,
-`if`, `else` and `for` bodies) and to the body of a `struct_decl`. They do not
+`if`, `else`, `for` and `arena` bodies) and to the body of a `struct_decl`. They do not
 apply to struct literals or array literals, which may be written on one line.
 Each violation is error **E2006**, reported at the token named:
 
@@ -290,3 +295,64 @@ branches.
 
 Accepted: `let x = select(c, 1, 2)`.
 Rejected: `let x = if c {` (E2009), `return if c {` (E2009).
+
+**3.14** Argument modes. `ref` or `mut` stands before the type of a parameter, and
+`mut` before an argument of a call; neither stands anywhere else. An
+argument for a `ref` parameter has no mark. Where E2001 would be reported at
+a token `ref` or `mut`, the error is **E2010** instead, at the same token.
+
+What follows `mut` in a call has the shape of an assignment target (3.7): an
+identifier followed by any number of `.field` and `[index]`, with no
+parentheses around the identifier or any prefix of the chain. Any other
+expression is error **E5008**, reported at the first token after `mut`; this is a syntax
+error (13.3). It is about the whole expression after `mut`, the longest the
+grammar allows, so `f(mut a + b)` is E5008 at `a`. Where there is no
+expression the grammar allows, or it has a syntax error in it, only that error
+is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array is
+E5008 as in 3.7.
+
+Accepted:
+
+```text
+fn heal(p: mut Player, amount: i32) {
+    p.health += amount
+}
+
+fn heal_first(players: mut []Player) {
+    heal(mut players[0], 10)
+}
+```
+
+Rejected: `f(ref x)`, `let mut x = 0`, `fn f(mut p: Player) {}` and
+`fn f() -> ref Player {` (E2010); `f(mut (x))`, `f(mut 1)` and `f(mut g(x))`
+(E5008).
+
+**3.15** Types with brackets. `[N]T` is an array, `[]T` a slice and `List[T]`
+a list. Where the grammar reads a `type`, the identifier `List` is always
+followed by `[`, one type and `]`, and any other identifier is the whole type,
+so a `[` after it is E2001 (3.1). The length in `[N]T` is an ordinary
+expression: `[sizes[0]]i32` matches the grammar. The grammar lets
+these types stand wherever a type can; where each may be used is in
+section 5.
+
+Accepted: `fn total(scores: ref []i32) -> i32 {`,
+`fn find_near(near: mut List[i64]) {`.
+Rejected: `fn f(near: mut List) {` (E2001 at `)`),
+`fn f(near: mut List<i64>) {` (E2001 at `<`), `fn f(p: Player[i32]) {` (E2001
+at `[`).
+
+**3.16** `arena` is a statement: a name, the capacity in bytes in parentheses,
+and a block. It has no value and cannot stand outside a function.
+
+Accepted:
+
+```text
+fn main() {
+    arena frame(65536) {
+        print(1)
+    }
+}
+```
+
+Rejected: `arena frame {` (E2001 at `{`), `let a = arena frame(64) {}` (E2001
+at `arena`).
