@@ -1,0 +1,45 @@
+// rule: 12.4
+// expect: run
+// stdout:
+// 0
+// -0
+// 1
+// -1
+// 100
+// 1.5
+// 3.40282347e+38
+// -3.40282347e+38
+// 1.17549435e-38
+// 1.40129846e-45
+// -1.40129846e-45
+// 123456.789
+// -123456.789
+// end
+fn main() {
+    let z: f32 = 0.0
+    let nz: f32 = -0.0
+    let one: f32 = 1.0
+    let mone: f32 = -1.0
+    let hundred: f32 = 100.0
+    let half: f32 = 1.500000
+    let max_f: f32 = 3.4028234663852886e+38
+    let min_f: f32 = -3.4028234663852886e+38
+    let min_norm: f32 = 1.1754943508222875e-38
+    let min_sub: f32 = 1.401298464324817e-45
+    let neg_sub: f32 = -1.401298464324817e-45
+    let fixed_pos: f32 = 123456.789
+    let fixed_neg: f32 = -123456.789
+    print(z)
+    print(nz)
+    print(one)
+    print(mone)
+    print(hundred)
+    print(half)
+    print(max_f)
+    print(min_f)
+    print(min_norm)
+    print(min_sub)
+    print(neg_sub)
+    print(fixed_pos)
+    print(fixed_neg)
+}

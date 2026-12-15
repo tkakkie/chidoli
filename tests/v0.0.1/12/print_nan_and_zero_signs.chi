@@ -1,0 +1,29 @@
+// rule: 12.4
+// expect: run
+// stdout:
+// nan
+// nan
+// nan
+// nan
+// -0
+// 0
+// -0
+// end
+fn main() {
+    let fz: f32 = 0.0
+    let fnan: f32 = fz / fz
+    let neg_fnan: f32 = -fnan
+    let inf: f64 = 1.0 / 0.0
+    let sub_nan: f64 = inf - inf
+    let mul_nan: f64 = 0.0 * inf
+    let fnz: f32 = -0.0
+    let dnz: f64 = -0.0
+    let dz: f64 = 0.0
+    print(fnan)
+    print(neg_fnan)
+    print(sub_nan)
+    print(mul_nan)
+    print(fnz + fnz)
+    print(dnz + dz)
+    print(dz / -1.0)
+}
