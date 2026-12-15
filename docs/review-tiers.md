@@ -36,7 +36,9 @@ moving up and in round 2.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,
-so it is labeled `needs-human` and is H.
+so it is labeled `needs-human` and is H. `needs-human` added after round 2
+has started only for a remaining disagreement or a design question keeps the
+tier: it adds the decision review and no other.
 
 Copilot reviews every pull request once, in every tier. The freeze review
 and the escalation rules of [`workflow.md`](workflow.md) keep their own
@@ -73,8 +75,9 @@ range is not empty. Each answer comment names the commit its round read.
 
 **Who.** Every round-1 reviewer with a finding the range answers. If the
 range holds any change that answers no finding, every round-1 reviewer.
-Each reviews the whole range, with the model of round 1, except
-Antigravity, which uses `gemini-4-neon-medium` in round 2.
+Each reviews the whole range, with the model of the pull request's current
+tier (after a move up, the new one), except Antigravity, which uses
+`gemini-4-neon-medium` in round 2.
 
 **After round 2** there is no round 3. Claude Code may still push fixes for
 round-2 and Copilot findings and for CI, and merges of `main`, and checks
