@@ -19,7 +19,7 @@ const (
 	helpOperator = "Break the line after the operator, not before it."
 	helpList     = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
 	helpValue    = "A value cannot stand alone. To return it, write `return x`."
-	helpIf       = "`if` is a statement. Use `select(c, a, b)`, or assign `x` in both branches."
+	helpIf       = "`if` is a statement. Use `select(c, a, b)`, or assign or return in both branches."
 	helpMethod   = "There is no method syntax. Write `f(x, ...)`."
 	helpLen      = "`len` is not a function. Write `a.len`."
 )
