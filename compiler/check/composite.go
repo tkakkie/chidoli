@@ -122,7 +122,11 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 		}
 	}
 	if want == nil {
-		want = c.array(n.Position(), length, elem)
+		if c.lengthLiteral != nil && *c.lengthLiteral {
+			want = &valueType{elem: elem, length: length}
+		} else {
+			want = c.array(n.Position(), length, elem)
+		}
 	}
 	return composite(want, args)
 }
@@ -142,6 +146,15 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 		}
 	} else {
 		c.wrongName(n.Name)
+	}
+	if c.lengthLiteral != nil {
+		// A struct literal cannot contribute to an integer constant length.
+		// Keep its type for the enclosing checks without sizing it or its fields.
+		*c.lengthLiteral = true
+		for _, field := range n.Fields {
+			c.useValue(field.Value, unknown)
+		}
+		return expression{typ: t}
 	}
 	args := make([]expression, 0, len(n.Fields))
 	for i, field := range n.Fields {

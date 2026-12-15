@@ -104,7 +104,7 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 	return c.recordBodyExpr(ungroup(e), c.require(e, result, want))
 }
 
-func (c *checker) constantContext() bool { return c.locals == nil || c.inLength }
+func (c *checker) constantContext() bool { return c.locals == nil || c.lengthLiteral != nil }
 
 func (c *checker) forbidden(at lexer.Position) expression {
 	c.error(at, "E7002", "not allowed in a constant expression", "")

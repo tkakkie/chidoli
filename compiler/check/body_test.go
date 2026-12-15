@@ -166,12 +166,19 @@ func TestBodyDiagnosticDependencies(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.body, func(t *testing.T) {
 			program := parse(t, inMain(test.body))
+			var first *lexer.Diagnostic
 			var codes []string
-			c := checkProgram(program, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+			c := checkProgram(program, func(d lexer.Diagnostic) {
+				if first == nil {
+					first = &d
+				}
+				codes = append(codes, d.Code)
+			})
 			if len(codes) > 0 {
 				t.Fatalf("unexpected declaration diagnostics %v", codes)
 			}
 			c.checkBodies(program)
+			assertFirstDiagnostic(t, program, first)
 			slices.Sort(codes)
 			if want := strings.Fields(test.codes); !slices.Equal(codes, want) {
 				t.Errorf("got %v, want %v", codes, want)

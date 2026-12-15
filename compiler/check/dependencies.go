@@ -11,8 +11,14 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		switch d := decl.(type) {
 		case *ast.Struct:
 			nodes = append(nodes, d)
+			// Lengths check literal shapes without resolving their struct fields.
+			length := func(target ast.Decl) {
+				if _, ok := target.(*ast.Binding); ok {
+					add(target)
+				}
+			}
 			for _, field := range c.fields[d] {
-				c.typeReferences(field.Type, add, func(target ast.Decl) {
+				c.typeReferences(field.Type, length, func(target ast.Decl) {
 					add(target)
 					containment[d] = append(containment[d], target)
 				})

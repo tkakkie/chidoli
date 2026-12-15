@@ -255,6 +255,9 @@ func assertChainDiagnostic(t *testing.T, source, code, message string) {
 
 func TestDeclarationDependencyDiagnosticOrder(t *testing.T) {
 	for _, tt := range []struct{ source, code, message string }{
+		{"let a = A{x: 1 / 0, y: missing}\nstruct A {\n    x: @Missing\n    y: i64\n}\n", "E3001", "undefined name Missing"},
+		{"let b = a\nlet a: A = zeroed()\nstruct A {\n    x: @Missing\n    y: [1]i64\n}\n", "E3001", "undefined name Missing"},
+		{"struct S0 {\n    f0: @Missing\n    f1: i64\n    f2: Missing\n}\nlet c0: u8 = 1\n", "E3001", "undefined name Missing"},
 		{"let a = @clock_ns(b)\nlet b = missing\n", "E7002", "not allowed in a constant expression"},
 		{"let a = 1 / 0\nlet b = @missing\n", "E3001", "undefined name missing"},
 		{"let a: [b]i64 = zeroed()\nlet b = 1 @/ 0\nlet c = missing\n", "E7001", "constant evaluation stops: integer division by zero"},
@@ -264,4 +267,63 @@ func TestDeclarationDependencyDiagnosticOrder(t *testing.T) {
 	} {
 		assertChainDiagnostic(t, tt.source+"fn main() {}\n", tt.code, tt.message)
 	}
+}
+
+func TestUnknownCopyKindChain(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("let b = a\nlet a: S39 = zeroed()\nstruct S0 {\n    x: @Missing\n}\n")
+	source.WriteString("struct S1 {\n    x: S0\n}\nstruct S2 {\n    x: S1\n    y: S0\n}\n")
+	for i := 3; i < 40; i++ {
+		fmt.Fprintf(&source, "struct S%d {\n    x: S%d\n    y: S%d\n    z: S%d\n}\n", i, i-1, i-2, i-3)
+	}
+	source.WriteString("fn main() {}\n")
+	assertChainDiagnostic(t, source.String(), "E3001", "undefined name Missing")
+}
+
+func TestStructLiteralLengthChain(t *testing.T) {
+	const n = 3800
+	unary := strings.Repeat("- ", 240)
+	var source strings.Builder
+	for i := range n {
+		ops := unary
+		if i == 0 {
+			ops = unary[:len(unary)-2] + "@- "
+		}
+		fmt.Fprintf(&source, "struct A%d {\n    x: [%sA%d{x: 0}]u8\n}\n", i, ops, (i+1)%n)
+	}
+	source.WriteString("fn main() {}\n")
+	assertChainDiagnostic(t, source.String(), "E4002", "operator not defined for the operand type")
+}
+
+func TestStructLiteralLengths(t *testing.T) {
+	for _, wrapper := range []struct{ name, length, code, message string }{
+		{"literal", "@A{x: 1}", "E4010", "array length must be an integer"},
+		{"conversion", "@i64(A{x: 1})", "E4014", "invalid conversion"},
+		{"operator", "A{x: 1} @+ A{x: 2}", "E4002", "operator not defined for the operand type"},
+		{"select", "@select(true, 1, A{x: 1})", "E7002", "not allowed in a constant expression"},
+		{"copy", "copy(@A{x: 1})", "E7002", "not allowed in a constant expression"},
+		{"array literal", "@[A{x: 1}]", "E4010", "array length must be an integer"},
+		{"field access", "A{x: 1}@.x", "E7002", "not allowed in a constant expression"},
+		{"comparison", "A{x: 1} @== A{x: 2}", "E4002", "operator not defined for the operand type"},
+		{"parentheses", "(@A{x: 1})", "E4010", "array length must be an integer"},
+		{"field shape", "@A{y: 1}", "E4008", "struct literal must list all fields in declaration order"},
+	} {
+		for _, context := range []struct{ name, source string }{
+			{"field", "struct A {\n    x: [%s]i64\n}\nfn main() {}\n"},
+			{"global", "struct A {\n    x: i64\n}\nlet a: [%s]i64 = zeroed()\nfn main() {}\n"},
+			{"body", "struct A {\n    x: i64\n}\nfn main() {\n    var a: [%s]i64\n}\n"},
+			{"parameter", "struct A {\n    x: i64\n}\nfn f(a: [%s]i64) {}\nfn main() {}\n"},
+			{"result", "struct A {\n    x: i64\n}\nfn f() -> [%s]i64 {\n    return zeroed()\n}\nfn main() {}\n"},
+		} {
+			t.Run(wrapper.name+"/"+context.name, func(t *testing.T) {
+				assertChainDiagnostic(t, fmt.Sprintf(context.source, wrapper.length), wrapper.code, wrapper.message)
+			})
+		}
+	}
+	assertChainDiagnostic(t, "struct A {\n    x: [@i64(A{x: 1})]i64\n}\nlet a: A = zeroed()\nfn main() {}\n",
+		"E4014", "invalid conversion")
+	assertChainDiagnostic(t, "struct A {\n    x: [select(true, 1, A{x: a})]i64\n}\nlet @a: A = zeroed()\nfn main() {}\n",
+		"E7003", "cycle among global constants")
+	assertChainDiagnostic(t, "struct A {\n    x: i64\n}\nlet @a: [A{x: b}]i64 = zeroed()\nlet b = a\nfn main() {}\n",
+		"E7003", "cycle among global constants")
 }

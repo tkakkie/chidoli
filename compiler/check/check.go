@@ -67,7 +67,7 @@ type checker struct {
 	captured      *lexer.Diagnostic
 	locals        map[string]*local
 	localNames    []string
-	inLength      bool
+	lengthLiteral *bool // Set by a struct literal while typing a length.
 	bodyInfo      *bodyInfo
 }
 
@@ -164,8 +164,9 @@ func (c *checker) evaluateGlobals(program *ast.Program) {
 	}
 }
 
-// Each cross-declaration call finds a prepared cache entry. Calls within a
-// declaration still follow the syntax. Each operation keeps its first
+// The cycle pass rejects cyclic components before prepare runs. Each
+// cross-declaration call therefore finds a prepared cache entry. Calls within
+// a declaration still follow the syntax. Each operation keeps its first
 // diagnostic, including diagnostics from cache hits it actually needed.
 // The source-order pass then encounters those diagnostics at the same
 // calls as before. The size pass runs before consuming initializer values
@@ -349,7 +350,10 @@ func (c *checker) typeGlobal(d *ast.Binding) *global {
 	if d.Value == nil {
 		c.error(d.Name.Position, "E7002", "global constant needs an initializer", "")
 	} else {
+		lengthLiteral := c.lengthLiteral
+		c.lengthLiteral = nil
 		g.initializer = c.useValue(d.Value, g.typ)
+		c.lengthLiteral = lengthLiteral
 		if d.Type == nil {
 			g.typ = g.initializer.typ
 		}
@@ -385,18 +389,21 @@ func (c *checker) resolve(node ast.Type) *valueType {
 	case *ast.ArrayType:
 		elem := c.resolve(n.Elem)
 		length := int64(-1)
-		wasInLength := c.inLength
-		c.inLength = true
+		outerLength := c.lengthLiteral
+		hasStructLiteral := false
+		c.lengthLiteral = &hasStructLiteral
 		e := c.expr(n.Length, nil)
-		c.inLength = wasInLength
+		c.lengthLiteral = outerLength
 		if !e.bad && e.typ != unknown && !e.typ.integer() {
 			c.error(anchor(n.Length), "E4010", "array length must be an integer", "")
 		}
-		if v := c.evaluate(e); v != nil && e.typ.integer() {
-			if v.integer.Sign() < 0 || v.integer.BitLen() > 31 {
-				c.error(anchor(n.Length), "E4010", "array length is out of range", "")
-			} else {
-				length = v.integer.Int64()
+		if !hasStructLiteral {
+			if v := c.evaluate(e); v != nil && e.typ.integer() {
+				if v.integer.Sign() < 0 || v.integer.BitLen() > 31 {
+					c.error(anchor(n.Length), "E4010", "array length is out of range", "")
+				} else {
+					length = v.integer.Int64()
+				}
 			}
 		}
 		t = c.array(node.Position(), length, elem)

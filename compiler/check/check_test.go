@@ -225,10 +225,16 @@ func TestIndependentDiagnostics(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.source, func(t *testing.T) {
+			program := parse(t, test.source+"\nfn main() {}")
+			var first *lexer.Diagnostic
 			var codes []string
-			checkProgram(parse(t, test.source+"\nfn main() {}"), func(d lexer.Diagnostic) {
+			checkProgram(program, func(d lexer.Diagnostic) {
+				if first == nil {
+					first = &d
+				}
 				codes = append(codes, d.Code)
 			})
+			assertFirstDiagnostic(t, program, first)
 			want := strings.Fields(test.codes)
 			slices.Sort(codes)
 			slices.Sort(want)
@@ -273,13 +279,15 @@ struct Box {
     len: [0]i64
     copy: bool
 }
-fn f(x: [n]i16) -> Box {}
-fn main() {
-    print(undeclared)
-}`
-	checkProgram(parse(t, source), func(d lexer.Diagnostic) {
+fn f(x: [n]i16) -> Box {
+    return zeroed()
+}
+fn main() {}`
+	program := parse(t, source)
+	checkProgram(program, func(d lexer.Diagnostic) {
 		t.Fatal(d.Format("test.chi"))
 	})
+	assertFirstDiagnostic(t, program, nil)
 }
 
 func TestConstantValuesAndLayout(t *testing.T) {
@@ -298,9 +306,11 @@ let equal = rounded == 16777216.0
 let nan = 0.0 / 0.0
 let unordered = nan != nan
 fn main() {}`
-	c := checkProgram(parse(t, source), func(d lexer.Diagnostic) {
+	program := parse(t, source)
+	c := checkProgram(program, func(d lexer.Diagnostic) {
 		t.Fatal(d.Format("test.chi"))
 	})
+	assertFirstDiagnostic(t, program, nil)
 	ints := map[string]int64{"count": -3, "rem": -1, "shift": -4, "bits": 255}
 	for name, want := range ints {
 		if got := c.globalValue(c.names[name].(*ast.Binding)); got == nil || got.integer.Int64() != want {
@@ -327,4 +337,12 @@ func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker 
 	c.sizeDeclarations(program)
 	c.evaluateGlobals(program)
 	return c
+}
+
+func assertFirstDiagnostic(t *testing.T, program *ast.Program, want *lexer.Diagnostic) {
+	t.Helper()
+	got := Check(program)
+	if (got == nil) != (want == nil) || got != nil && *got != *want {
+		t.Errorf("Check = %v, want first diagnostic %v", got, want)
+	}
 }
