@@ -482,7 +482,7 @@ fn main() {
 ```
 
 Rejected, in that `main`: `raise_first(scores, 3)` and `print(mut scores[0])`
-(E4021), `total(scores[0])` (E4001), and `raise_first(mut fixed, 3)` after
+(E4021), `print(total(scores[0]))` (E4001), and `raise_first(mut fixed, 3)` after
 `let fixed: [1]i32 = [1]` (E5003).
 
 **6.21** A borrowed place is evaluated in its turn among the arguments (6.17):

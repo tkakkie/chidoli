@@ -34,7 +34,9 @@ unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `al
 with no expected type is error **E4009**. `filled` with an expected type that is not an array is error
 **E4001**, as is `select` with one that is a view type, and one of the `alloc_`
 functions whose expected type is not the kind of view it gives. These are wrong
-shapes (13.3), anchored at the name of the built-in.
+shapes (13.3), anchored at the name of the built-in. With no expected type, a
+view among the operands of `select` is E6003 (9.6):
+`let x = select(true, now, now)`.
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
 Rejected: `print(1, 2)` (E4007), `wrapping_add(a, b)` with `a: u8` and

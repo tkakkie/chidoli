@@ -86,11 +86,12 @@ fn main() {
 
 **8.3** Immutability. These are error **E5003**: assigning to a parameter that is
 not `mut`, a loop variable or a global constant; assigning to a `let` that has an
-initializer; any `op=` on a `let`; assigning to a view or arena, or to an element of a `str`
-(7.3); assigning to a field or element of a
+initializer; any `op=` on a `let`; assigning to a field or element of a
 parameter that is not `mut`, loop variable, global constant or `let` (so the
-elements of a slice or list declared with `let` never change); passing any of
-these as `mut` (6.20).
+elements of a slice or list declared with `let` never change); passing such a
+parameter, loop variable, global constant or `let`, or a field or element of
+one, as `mut` (6.20). Assigning to a slice, list, string or arena as a whole, or
+to an element of a `str`, is E5003 too (7.3), whatever it is rooted in.
 
 Accepted: `x = 1` where `x` is a `var`, or a `let x: i32` not yet assigned.
 Rejected (E5003): `n = 0` where `n` is a parameter without a mode or with `ref`, `i += 1` in the body of
