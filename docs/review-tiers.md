@@ -27,7 +27,7 @@ or its reason is missing or the diff contradicts it.
 | --- | --- | --- |
 | D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol`, `gemini-4-neon-medium` |
 | M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra`, `gemini-4-carbon-medium` |
-| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human` | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
+| H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human`, but for the late labels below | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
 The models are those of Codex and Antigravity. `impl/` and `test/` follow
 [Who reviews](#who-reviews) in every tier; Codex (`test/`, H) uses
