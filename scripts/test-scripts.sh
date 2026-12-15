@@ -185,33 +185,43 @@ expect 0 "run --budget --by a time to come runs" $L run "$t2" --budget --by $(( 
 expect 2 "run --by needs a time" $L run "$t2" --by x -- true
 expect 2 "run needs a command after its options" $L run "$t2" --budget --
 expect 2 "run takes no other option" $L run "$t2" --late -- true
-# Checkpoint: five passes begun, or two hours after acquire.
+# Checkpoint: two hours after acquire, or a sixth pass asked for.
 for i in 1 2 3 4 5; do
   expect 0 "pass $i of 5 starts" $L pass "$t2"
 done
 [ "$(cat "$lock/passes")" = 5 ] && ok "pass counts five passes" || bad "pass counts five passes"
+# The fifth pass runs in full: agent runs, reviews, Copilot and merge waits.
+expect 0 "in pass 5, start allows a review round" $L start "$t2"
+expect 0 "in pass 5, hold runs an agent" $L hold "$t2" 100 -- touch "$tmp/p5"
+[ -e "$tmp/p5" ] && ok "in pass 5, the agent ran" || bad "in pass 5, the agent ran"
+expect 0 "in pass 5, run --budget runs" $L run "$t2" --budget -- true
+expect 0 "in pass 5, a second start allows a Copilot request" $L start "$t2"
+rm -f "$tmp/p5"
+[ -e "$lock/checkpoint" ] && bad "pass 5 leaves no checkpoint mark" || ok "pass 5 leaves no checkpoint mark"
 expect 121 "a sixth pass is refused" $L pass "$t2"
 [ "$(cat "$lock/passes")" = 5 ] && ok "a refused pass is not counted" || bad "a refused pass is not counted"
-expect 121 "at the checkpoint, start refuses new work" $L start "$t2"
-expect 121 "at the checkpoint, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
-expect 121 "at the checkpoint, run --budget runs nothing" $L run "$t2" --budget -- touch "$tmp/ran"
+expect 121 "after the sixth pass is refused, start refuses new work" $L start "$t2"
+expect 121 "after the sixth pass is refused, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
+expect 121 "after the sixth pass is refused, run --budget runs nothing" $L run "$t2" --budget -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "nothing new at the checkpoint" || ok "nothing new at the checkpoint"
 expect 0 "at the checkpoint, check still passes" $L check "$t2"
 expect 0 "at the checkpoint, run still finishes the work" $L run "$t2" -- true
 expect 125 "a wrong token's pass says lost" $L pass nope
 expect 2 "an empty token is refused by pass" $L pass ""
-echo 0 > "$lock/passes"
-expect 0 "under five passes and two hours, start passes" $L start "$t2"
+echo 0 > "$lock/passes"; rm -f "$lock/checkpoint"
+expect 0 "with no mark and under two hours, start passes" $L start "$t2"
 cp "$lock/epoch" "$tmp/epoch"
 echo $(( $(date +%s) - 7201 )) > "$lock/epoch"
+expect 121 "two hours after acquire, start refuses in pass 1" $L start "$t2"
+expect 121 "two hours after acquire, run --budget runs nothing" $L run "$t2" --budget -- touch "$tmp/ran"
 expect 121 "two hours after acquire, pass is refused" $L pass "$t2"
 expect 121 "two hours after acquire, hold starts nothing" $L hold "$t2" 100 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "no new wait after two hours" || ok "no new wait after two hours"
-cp "$tmp/epoch" "$lock/epoch"
+cp "$tmp/epoch" "$lock/epoch"; rm -f "$lock/checkpoint"
 # A wait started before the checkpoint runs on past it.
 $L hold "$t2" 100 -- sh -c 'sleep 3; touch "$1"' x "$tmp/late" >/dev/null 2>&1 &
 hp=$!
-sleep 1; echo 5 > "$lock/passes"
+sleep 1; echo 5 > "$lock/passes"; : > "$lock/checkpoint"
 st=0; wait "$hp" || st=$?
 [ "$st" -eq 0 ] && [ -e "$tmp/late" ] && ok "a wait started before the checkpoint finishes" || bad "a wait started before the checkpoint finishes (exit $st)"
 rm -f "$tmp/late"
@@ -231,6 +241,7 @@ expect 0 "past ten hours, the owner can release" $L release "$t2"
 t3=$($L acquire 2>/dev/null)
 expect 0 "the next session's first pass starts" $L pass "$t3"
 [ "$(cat "$lock/passes")" = 1 ] && ok "the next session counts from one" || bad "the next session counts from one"
+expect 0 "the next session carries no checkpoint mark" $L start "$t3"
 expect 0 "the next session releases" $L release "$t3"
 
 # Concurrent start: several sessions on a stale lock, one winner.

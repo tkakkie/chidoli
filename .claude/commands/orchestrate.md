@@ -29,7 +29,8 @@ For every pass:
    GraphQL mutations and Copilot review requests
    (`gh pr edit <n> --add-reviewer @copilot`) use the maintainer's login.
 1. Read the state: `gh pr list`, the CI and labels of each open pull request,
-   the App's latest `Checkpoint:` comment on each open item,
+   the App's latest `Checkpoint:` comment on each open item (a hint: skip
+   any step whose result is already on GitHub),
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, open issues opened by the maintainer or the agents, and the
    maintainer's new replies on the digest (read only as the workflow says).

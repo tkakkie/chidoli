@@ -16,15 +16,16 @@
 #        the ten-hour budget, a safety net behind the checkpoint; start
 #        nothing new, update the digest (through run), release, stop
 #   121  pass, start, hold before starting, or run --budget: at the
-#        checkpoint (two hours after acquire, or five passes begun); nothing
-#        was done; start nothing new, finish as "Checkpoints" in
-#        docs/workflow.md says, release, stop
+#        checkpoint (two hours after acquire, or a sixth pass asked for:
+#        the fifth pass runs in full); nothing was done; start nothing new,
+#        finish as "Checkpoints" in docs/workflow.md says, release, stop
 #   124  hold: the wait reached its time limit and was killed; run --by: the
 #        time given (seconds since 1970) had come; nothing was run
 #   122  the lock is busy for a moment; nothing was done; try again
 #   1    acquire: another session holds the lock
 #   2    usage error, or the guard file could not be opened or locked
-# pass counts a pass, start only checks; neither does anything else.
+# pass counts a pass, start only checks; neither does anything else, but
+# the first refusal at the checkpoint marks it, so all new work stays refused.
 # check, and run without --budget, still work past the checkpoint and the
 # budget, so a session can finish and write the closing digest.
 # run checks the lock and runs a short action (commit, push, a GitHub
@@ -104,20 +105,25 @@ over_budget() {
   [ $((now - started)) -ge "$budget_sec" ]
 }
 passes() { cat "$lock/passes" 2>/dev/null || echo 0; }
+# The checkpoint: two hours after acquire, or a pass asked for after the
+# last one (it leaves the mark "checkpoint", so nothing starts after it).
 at_checkpoint() {
   local now started
   now=$(date +%s)
   started=$(cat "$lock/epoch" 2>/dev/null || echo 0)
-  [ $((now - started)) -ge "$checkpoint_sec" ] || [ "$(passes)" -ge "$checkpoint_passes" ]
+  [ $((now - started)) -ge "$checkpoint_sec" ] || [ -e "$lock/checkpoint" ] ||
+    { [ "${1:-}" = pass ] && [ "$(passes)" -ge "$checkpoint_passes" ]; }
 }
 # Under the guard, before anything that starts new work: 123, then 121.
+# may_start <what is not done> [pass]
 may_start() {
   if over_budget; then
     echo "Past the ten-hour budget: $1." >&2
     exit 123
   fi
-  if at_checkpoint; then
-    echo "At the checkpoint (two hours or $checkpoint_passes passes): $1." >&2
+  if at_checkpoint "${2:-}"; then
+    : > "$lock/checkpoint"
+    echo "At the checkpoint (two hours, or after pass $checkpoint_passes): $1." >&2
     exit 121
   fi
 }
@@ -163,7 +169,7 @@ case "${1:-}" in
     need_token "${2:-}"
     take_guard
     ours "$2" || lost
-    may_start "start nothing new; finish, release and stop"
+    may_start "start nothing new; finish, release and stop" "$1"
     if [ "$1" = pass ]; then
       n=$(( $(passes) + 1 ))
       echo "$n" > "$lock/passes"
