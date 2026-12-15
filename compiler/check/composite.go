@@ -84,8 +84,6 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 	case want.length >= 0 && want.length != length:
 		c.error(n.Position(), "E4018", "array literal length mismatch", "")
 		want, elem = unknown, unknown
-	case want.length < 0:
-		elem = unknown
 	default:
 		elem = want.elem
 	}
