@@ -10,10 +10,13 @@ with code **0**. Later calls of `main` are ordinary.
 | --- | --- |
 | `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--sanitize] [--virtual-clock]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4) |
 | `chidoli run <file.chi> [--sanitize] [--virtual-clock]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
+| `chidoli check <file.chi>` | Reports the compile error that `build` would, or lists the copies (12.7). Builds nothing |
+| `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
 
 A `<file.chi>` path whose last component is not one or more characters
 followed by `.chi` is a usage error (12.3). Options and the file may come
-in any order after the command; each option may be given at most once.
+in any order after the command; each option may be given at most once, and
+only with a command that lists it.
 `-o` and `--emit-c` take the next argument as their value, whatever it is
 (`-o --sanitize` writes a file named `--sanitize`); there are no `=` forms.
 Every other argument that starts with `-` is an option (`--emit-c=out.c`
@@ -40,12 +43,14 @@ as a name looked up in `PATH`; it is not split at spaces, so it carries no
 flags. The C that `--emit-c` writes is one file that includes the runtime
 and compiles on its own with the flags of 14.9.
 
-**12.3** Compiler exit codes: **0** success; **1** compile error (13.1);
+**12.3** Compiler exit codes: **0** success; **1** compile error (13.1), or a
+layout that `fmt --check` finds wrong (16.4);
 **2** usage error (bad arguments, unreadable file, an output file or
-directory that cannot be created or written, C compiler failure);
+directory, or the standard output of `check`, that cannot be created or written, C
+compiler failure);
 **3** internal compiler error. Any input, valid or not, must produce one of
 these within the limits of 12.6; the compiler never crashes, hangs, or exits
-otherwise. This covers `chidoli build` and the build step of `chidoli run`;
+otherwise. This covers `chidoli build`, `check`, `fmt` and the build step of `chidoli run`;
 once `run` has built the program, it exits as the program does (12.1, 11.1, 11.7,
 12.4, 14.10), and a program may run forever. If the built program cannot be
 started, `run` exits with code 2.
@@ -155,3 +160,30 @@ With these limits, constant evaluation, type sizes and frame costs are
 computed in time and memory linear in the source size. The compiler's own
 resource use (excluding the C compiler) must stay below 1 GiB of memory and
 60 seconds for any input within the limits.
+
+**12.7** `chidoli check` makes every check of this specification that `build`
+makes before it runs the C compiler, and neither runs one nor needs one. If the
+program has an error, it writes the same diagnostic as `build` and exits with code
+1. Otherwise it writes one line to standard output for every call of `copy` in the
+file, global constants and functions that are never called included, in the order of
+their positions, and exits with code 0:
+
+```text
+<path>:<line>:<column>: copy of <n> bytes
+```
+
+The position is that of the name `copy`, `<path>` is as in 13.1, and `<n>` is the
+size of the type copied (5.5).
+
+Accepted, `chidoli check a.chi` writes `a.chi:3:13: copy of 16 bytes`:
+
+```text
+fn main() {
+    let a: [4]i32 = [1, 2, 3, 4]
+    let b = copy(a)
+    print(b[0])
+}
+```
+
+Rejected: the same program with `copy(a[0])` (E6002), with exit code 1 and nothing on standard
+output.
