@@ -38,3 +38,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-15 | — | judgment | Approved #120 (the rule on languages with its check) and #122 (the nightly checks and benchmarks) |
 | 2026-12-16 | — | judgment | Asked for the README to be brought up to date after v0.0.1 |
 | 2026-12-16 | — | judgment | Asked for less use of Antigravity, whose weekly allowance runs short: Codex alone reviews every decision comment and most `spec/` and `human/` changes, and Gemini 4 Hydrogen for routine conformance tests |
+| 2026-12-16 | v0.0.2 | judgment | Decided the third workflow review (#137: 1 yes, 2a): the script tests run only when `scripts/` changed, and section files of the specification may have 25,000 bytes |
