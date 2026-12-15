@@ -87,7 +87,8 @@ is accepted ("success" tests catch rules that are too strict).
   compile-time evaluation (6.9) and run-time evaluation.
 - `mut` and `ref` arguments of every kind of place and type; arrays, lists and
   literals passed as slices; overlapping and disjoint paths (8.7) in every position of a
-  statement.
+  statement; E5001 for a `ref` and a `mut` argument without a value, whole, as a
+  field or element, and as an array passed as a slice.
 - Views that would leave their arena: as a result, in a variable outside its
   block, in a struct, an array or a list.
 - Requests that fill an arena exactly or by one byte too much, with every

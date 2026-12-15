@@ -13,8 +13,8 @@ be assigned once in each iteration.
 **8.1** Definite initialization. Reading a local variable (as a whole, or one
 of its fields or elements) requires that every path from its declaration to
 the read assigns it. Otherwise error **E5001**. `x op= e` reads `x`, and so
-does passing `x`, or a field or element of it, to a parameter with a mode
-(6.20), `mut` included: a call never initializes its argument.
+does passing a place rooted in `x` to a parameter with a mode (6.20), `mut`
+included: a call never initializes its argument.
 
 Rejected (E5001):
 
@@ -200,20 +200,24 @@ The same `main` with `return` in place of `for {}` is also E5006 at `print`.
 **8.7** Exclusive borrows. While a place is passed as `mut`, nothing else in
 the same statement may use it:
 
+- The places **used** in a statement are all places (9.2) written anywhere in
+  it, each taken as long as it goes: a place that another one continues with
+  `.field` or `[index]` is part of that one and does not count by itself. A
+  place inside an index always counts by itself. Parentheses change nothing
+  (3.9): `(p).armor` is the place `p.armor`. The length `a.len` of an array,
+  slice, list or string is not a place (6.11), so there the place is `a`.
+- For `if`, `for` and `arena`, only the condition, the bounds or the capacity
+  belong to the statement, not the blocks, and an `else if` is a statement of
+  its own.
 - The **path** of a place is its name followed by its `.field` and `[index]`
-  steps. Two paths **overlap** if they begin with the same name and the steps of one
-  are the first steps of the other, or all of them; two field steps are equal if they
-  name the same field, and two index steps are always equal, whatever the
-  indices are.
-- The places **used** in a statement are all those written in it, each
-  as the longest place it is part of: as an argument, an operand, the operand
-  of `copy`, the receiver of `.len`, the target of an assignment, and inside
-  an index. For `if`, `for` and `arena`, only their condition, bounds or capacity count,
-  not their blocks, and an `else if` is a statement of its own.
+  steps. Two paths **overlap** if they begin with the same name and the steps
+  of one are the first steps of the other, or all of them. Two field steps are
+  equal if they name the same field; two index steps are always equal, whatever
+  the indices are.
 
 If the path of a `mut` argument overlaps the path of any other place used in
-the statement, that is error **E5009**, reported at the `mut`. The places inside the
-argument's own indices are other places too. Reachability does not matter (8.6).
+the statement, one in the argument's own indices included, that is error
+**E5009**, reported at the `mut`. An unreachable statement (8.6) is checked too.
 
 To use a value of the place in the same statement, bind it with `let` first.
 
@@ -245,11 +249,13 @@ fn main() {
 }
 ```
 
-Rejected (E5009, at the first `mut`), in that `main`:
+Rejected (E5009, at the first `mut`), in that `main` with
+`var n: i32 = 1` and `fn take(n: mut i32) -> i32`:
 
 - `hit(mut p.health, p.health)` and `hit(mut v[0], v[1])`
 - `hit(mut v[v.len - 1], 1)`
-- `swap(mut v, v[0], 1)` with `var v: [3]i64`
-- `n = take(mut n)` with `var n: i32` and `fn take(n: mut i32) -> i32`
+- `swap(mut v, i64(v[0]), 1)`
+- `n = take(mut n)`, `let a = [take(mut n), n]` and
+  `let x = v[n] + take(mut n)`
 - `pair(mut v[0], mut v[1])` with `fn pair(a: mut i32, b: mut i32)`
-- `if take(mut n) > 0 and n < 5 {`
+- `if take(mut n) > 0 and n < 5 {}`
