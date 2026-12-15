@@ -85,6 +85,14 @@ is accepted ("success" tests catch rules that are too strict).
   values.
 - Forward references and cycles of global constants; the difference between
   compile-time evaluation (6.9) and run-time evaluation.
+- `mut` and `ref` arguments of every kind of place and type; arrays, lists and
+  literals passed as slices; overlapping and disjoint paths (8.7) in every position of a
+  statement.
+- Views that would leave their arena: as a result, in a variable outside its
+  block, in a struct, an array or a list.
+- Requests that fill an arena exactly or by one byte too much, with every
+  alignment, with counts of 0, -1 and the maximum of `i64`; a full list; the
+  arena budget, also after arenas close by `break`, `continue` and `return`.
 - Zero-length arrays; negative indices; `u64` indices at the type's maximum.
 - Deep recursion stopping with R0401 at the same call on both
   implementations; large parameters, results, locals and temporaries; E4019.

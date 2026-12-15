@@ -44,7 +44,7 @@ by phase and then as below:
 5. Names, types and copies in function bodies: E3xxx, E4xxx (except
    E4019), E5003, E5008 for a length (`.len`), E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
-   E5002, E5004–E5007, E4019.
+   E5002, E5004–E5007, E5009, E4019.
    This phase runs only on a program with no error in the earlier phases.
 
 In phases 4 and 5, any one error of the earliest phase that has one may be
@@ -163,6 +163,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4022 | The declared name |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
+| E5009 | The `mut` of the argument |
 | E5005 | The closing `}` of the function body |
 | E5006 | The first token of the unreachable statement |
 | E5007 | The `break` or `continue` |
@@ -242,6 +243,7 @@ are not such cases.
 | E5006 | 8.6 | Unreachable statement |
 | E5007 | 7.7 | `break` or `continue` outside a loop |
 | E5008 | 3.7, 3.14 | Invalid assignment target or `mut` argument |
+| E5009 | 8.7 | A place passed as `mut` is used elsewhere in the statement |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a slice, list, string or arena |
@@ -296,6 +298,7 @@ row).
 | A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
+| A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
 | A view declared without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`. |
 | An integer literal that is E4001 because it has to take `f32` or `f64` (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
 

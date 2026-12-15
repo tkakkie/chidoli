@@ -12,11 +12,10 @@ tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.0.1](../v0.0.1.md), revision 17: until a section is changed for
 v0.0.2, its text is the one of v0.0.1 and names that version. Changed so far:
-sections 1 to 3; argument modes, arenas, slices and lists in sections 4 to 11, and
+sections 1 to 3; argument modes, arenas, slices and lists in sections 4 to 11 and 15, and
 their translation to C in section 14;
 and what sections 12 and 13 say about the tokens and errors of these. Still to
-come: the exclusivity of `mut` arguments and the initialization of what is
-passed (section 8), strings with their translation to C, the commands and the
+come: strings with their translation to C, the commands and the
 layout of the new forms (section 16).
 
 The syntax is confirmed (decision D27 in [`docs/decisions.md`](../../docs/decisions.md)); its forms are in
@@ -41,7 +40,7 @@ each must do and where they must agree.
 | [5. Types](05-types.md) |
 | [6. Expressions](06-expressions.md) |
 | [7. Statements](07-statements.md) |
-| [8. Initialization and flow](08-initialization-and-flow.md) |
+| [8. Initialization, flow and borrows](08-initialization-and-flow.md) |
 | [9. Copies](09-copies.md) |
 | [10. Built-in functions](10-built-in-functions.md) |
 | [11. Run-time stops](11-run-time-stops.md) |
