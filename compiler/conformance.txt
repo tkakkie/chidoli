@@ -40,6 +40,8 @@ v0.0.1/02/int_trailing_underscore.chi
 v0.0.1/02/invalid_utf8.chi
 v0.0.1/02/lone_cr.chi
 v0.0.1/02/multiple_lexical_errors_first.chi
+v0.0.1/02/newline_else_own_line.chi
+v0.0.1/02/newline_leading_plus.chi
 v0.0.1/02/non_ascii_code.chi
 v0.0.1/02/reserved_const.chi
 v0.0.1/02/reserved_do.chi
@@ -55,3 +57,7 @@ v0.0.1/02/reserved_result_type.chi
 v0.0.1/02/reserved_static.chi
 v0.0.1/02/reserved_while.chi
 v0.0.1/02/semicolon_rejected.chi
+v0.0.1/03/multiline_array_lit_missing_comma.chi
+v0.0.1/03/multiline_call_args_missing_comma.chi
+v0.0.1/03/multiline_fn_params_missing_comma.chi
+v0.0.1/03/multiline_struct_lit_missing_comma.chi

@@ -1,0 +1,136 @@
+package parser
+
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+const (
+	notPrec     = 3
+	comparePrec = 4
+	unaryPrec   = 11
+)
+
+var binaryPrecedence = map[lexer.Kind]int{
+	"or": 1, "and": 2,
+	"==": comparePrec, "!=": comparePrec, "<": comparePrec, "<=": comparePrec, ">": comparePrec, ">=": comparePrec,
+	"|": 5, "^": 6, "&": 7, "<<": 8, ">>": 8,
+	"+": 9, "-": 9, "*": 10, "/": 10, "%": 10,
+}
+
+func startsExpr(kind lexer.Kind) bool {
+	return hasKind(kind, lexer.Identifier, lexer.Integer, lexer.Float, "true", "false", "(", "[", "-", "~", "not")
+}
+
+func (p *parser) expression(header, inside bool) ast.Expr {
+	return p.binary(1, 0, header, inside)
+}
+
+func (p *parser) binary(minPrec, unaryRun int, header, inside bool) ast.Expr {
+	left := p.operand(minPrec, unaryRun, header, inside)
+	compared := false
+	for {
+		op := p.peek()
+		prec := binaryPrecedence[op.Kind]
+		if prec < minPrec {
+			return left
+		}
+		if prec == comparePrec {
+			if compared {
+				fail(op, "E2005", "comparisons cannot be chained", "")
+			}
+			compared = true
+		}
+		p.take()
+		right := p.binary(prec+1, 0, header, inside)
+		left = &ast.Binary{At: ast.At(left.Position()), Left: left, Right: right, Op: op}
+	}
+}
+
+func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
+	t := p.peek()
+	if hasKind(t.Kind, "-", "~") || t.Kind == "not" && minPrec <= notPrec {
+		if unaryRun == maxUnary {
+			fail(t, "E9001", "more than 256 consecutive unary operators", "")
+		}
+		p.take()
+		binding := unaryPrec
+		if t.Kind == "not" {
+			binding = notPrec
+		}
+		return &ast.Unary{At: ast.At(t.Position), Op: t, Value: p.binary(binding, unaryRun+1, header, inside)}
+	}
+
+	e := p.primary(header, inside)
+	for hasKind(p.peek().Kind, ".", "[") {
+		at := ast.At(e.Position())
+		switch p.peek().Kind {
+		case ".":
+			dot := p.take()
+			if inside {
+				p.inside()
+			}
+			name := p.expect(lexer.Identifier)
+			if p.peek().Kind == "(" {
+				help := helpMethod
+				if name.Text == "len" {
+					help = helpLen
+				}
+				fail(dot, "E2002", "method syntax", help)
+			}
+			e = &ast.Field{At: at, Base: e, Dot: dot.Position, Name: name}
+		case "[":
+			open := p.take()
+			e = &ast.Index{At: at, Base: e, Open: open.Position, Index: p.delimitedExpr("]")}
+		default:
+			panic("unexpected postfix operator")
+		}
+	}
+	return e
+}
+
+func (p *parser) primary(header, inside bool) ast.Expr {
+	if inside {
+		p.inside()
+	}
+	t := p.peek()
+	at := ast.At(t.Position)
+	switch t.Kind {
+	case lexer.Integer, lexer.Float, "true", "false":
+		return &ast.Literal{At: at, Token: p.take()}
+	case lexer.Identifier:
+		p.take()
+		if p.peek().Kind == "(" {
+			args := list(p, p.take(), ")", "", func() ast.Expr { return p.expression(false, true) })
+			return &ast.Call{At: at, Callee: t, Args: args}
+		}
+		if !header && p.peek().Kind == "{" && t.Text[0] >= 'A' && t.Text[0] <= 'Z' {
+			fields := list(p, p.take(), "}", "", p.fieldInit)
+			return &ast.StructLiteral{At: at, Name: t, Fields: fields}
+		}
+		return &ast.Name{At: at, Token: t}
+	case "(":
+		p.take()
+		return &ast.Group{At: at, Value: p.delimitedExpr(")")}
+	case "[":
+		elems := list(p, p.take(), "]", "array elements", func() ast.Expr { return p.expression(false, true) })
+		return &ast.ArrayLiteral{At: at, Elems: elems}
+	case "if":
+		fail(t, "E2009", "if used as an expression", helpIf)
+	default:
+		p.expected("expected an expression")
+	}
+	panic("unreachable")
+}
+
+func (p *parser) delimitedExpr(close lexer.Kind) ast.Expr {
+	e := p.expression(false, true)
+	p.expectInside(close)
+	return e
+}
+
+func (p *parser) fieldInit() ast.FieldInit {
+	name := p.expect(lexer.Identifier)
+	p.expectInside(":")
+	return ast.FieldInit{At: ast.At(name.Position), Name: name, Value: p.expression(false, true)}
+}

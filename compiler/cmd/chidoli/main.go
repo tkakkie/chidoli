@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
 func main() {
@@ -26,11 +27,16 @@ func run(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "usage error: cannot read %q: %q\n", path, err.Error())
 		return 2
 	}
-	if _, diagnostic := lexer.Scan(source); diagnostic != nil {
+	tokens, diagnostic := lexer.Scan(source)
+	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
-	fmt.Fprintln(stderr, "internal error: not implemented yet: parser")
+	if _, diagnostic := parser.Parse(tokens); diagnostic != nil {
+		fmt.Fprintln(stderr, diagnostic.Format(path))
+		return 1
+	}
+	fmt.Fprintln(stderr, "internal error: not implemented yet: type checker")
 	return 3
 }
 
