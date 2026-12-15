@@ -53,6 +53,7 @@ while IFS= read -r -d '' path; do
   limit="$default_limit"
   case "$path" in
     spec/*quick-reference.md) limit=8000 ;;
+    spec/v*/*/*) ;;
     spec/v*/[0-9][0-9]*.md) limit=25000 ;;   # the sections from v0.0.2 on
   esac
   [ -f "$path" ] && check "$path" "$limit"

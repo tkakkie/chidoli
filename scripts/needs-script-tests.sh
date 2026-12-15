@@ -25,8 +25,11 @@ changed=$(printf '%s\n' "$committed" "$staged" "$unstaged" "$untracked" | sed '/
 if [ -z "$changed" ]; then
   echo "No changed files; running the script tests." >&2
   echo true
-elif grep -E '^"?scripts/' <<< "$changed" >&2; then
-  echo true
-else
-  echo false
+  exit 0
 fi
+# No other program looks at the list: its failure could pass for "no match".
+# Git puts an unusual path in double quotes.
+case $'\n'"$changed" in
+  *$'\n'scripts/* | *$'\n"'scripts/*) echo true ;;
+  *) echo false ;;
+esac
