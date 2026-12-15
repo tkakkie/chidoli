@@ -37,3 +37,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-15 | — | judgment | Approved #116; approved the design of #115 and asked that its push send only the named branch, no tags or submodules, with a test; this fix only, without another AI review |
 | 2026-12-15 | — | judgment | Approved #120 (the rule on languages with its check) and #122 (the nightly checks and benchmarks) |
 | 2026-12-16 | — | judgment | Asked for the README to be brought up to date after v0.0.1 |
+| 2026-12-16 | — | judgment | Asked for less use of Antigravity, whose weekly allowance runs short: Codex alone reviews every decision comment and most `spec/` and `human/` changes, and Gemini 4 Hydrogen for routine conformance tests |
