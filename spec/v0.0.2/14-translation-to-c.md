@@ -32,11 +32,12 @@ typedefs such as `u_int` and `u_char`.)
 | `[0]T` | `typedef struct { char unused; } chd_arr_<k>;` every index stops |
 | `[]T` | `typedef struct { T *p; int64_t len; } chd_slice_<k>;` one typedef per distinct element type |
 | `List[T]` | `typedef struct { T *p; int64_t len; int64_t cap; } chd_list_<k>;` one typedef per distinct element type |
+| `str` | `typedef struct { const uint8_t *p; int64_t len; } chd_str;` |
 | `Arena` | `chd_arena`, a struct of the runtime: the address `base` of its first byte and the `int64_t` numbers `cap` and `used` (14.13) |
 
-For every struct, array, slice and list type, the C contains
+For every struct, array, slice, list and string type, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
-values from 5.5, and for slices and lists the size of 5.11 and the alignment 8.
+values from 5.5, and for slices, lists and strings the size of 5.11 and the alignment 8.
 
 **14.4** Integer promotion. C promotes types narrower than `int` before
 arithmetic. The generated C never applies `+ - * << ~` to a promoted narrow
@@ -63,8 +64,8 @@ translation:
 | `and`, `or`, `not` | Lowered to `if` statements that preserve short-circuiting; `!` for `not` |
 | `for cond { body }` | `for (;;) { if (!cond) break; body }`, so C may not assume the loop ends (C11 6.8.5p6) |
 | `a[i]` | Evaluate `i` into a temporary; for signed `i` check `i < 0`; check `i >= N` (comparing as unsigned 64-bit after the sign check); R0201; then `a.e[i]`. For `[0]T`, stop with R0201 after evaluating `i`, with no element access |
-| `a[i]` on a slice or list | As above, with the `len` of the struct for `N`; then `a.p[i]`. For a list `len` is its length, not its capacity |
-| `a.len` on a slice or list | Evaluate `a` as 6.11 says, then read `len` |
+| `a[i]` on a slice, list or string | As above, with the `len` of the struct for `N`; then `a.p[i]`. For a list `len` is its length, not its capacity |
+| `a.len` on a slice, list or string | Evaluate `a` as 6.11 says, then read `len` |
 | `a.len` on an array | Evaluate `a` as 6.11 says, with every call, check and stop in it in order (14.6), but without reading a stored value when `a` is a place; then the constant `(int64_t)N`. So `print([1 / 0].len)` stops with R0102 |
 | Integer → integer conversion | Range check against the target's limits (R0104), then a C cast |
 | Float → integer conversion | `t = trunc(x)` (or `truncf`); check `!isnan(t)` and `lo <= t && t < hi`, where `lo` is −2^(w−1) for signed and 0 for unsigned targets and `hi` is 2^(w−1) or 2^w — both exactly representable in the float type; R0104 otherwise; then cast `t` |
@@ -76,9 +77,12 @@ translation:
 | `filled(v)` | Evaluate `v` once into a temporary (also when `N` is 0), then copy it into each element |
 | `copy(x)` | Plain C assignment |
 | `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says, which gives the address `p`. For a slice write every element (all bytes zero, or `v` from its temporary); the result is `{p, n}`. For a list write nothing; the result is `{p, 0, n}` |
+| A string literal | `{p, n}`, where `p` is the address of the first element of a `static const uint8_t` array with its `n` bytes, or a null pointer if `n` is 0. Equal literals may share one array |
+| `is_utf8(b)` | A function of the runtime that reads the bytes of `b` as 5.12 says |
+| `copy_string(mut a, b)` | Evaluate the arguments; check the bytes with the same function (R0505); allocate `b.len` elements of `uint8_t` as 14.13 says; copy the bytes (none if `b.len` is 0). The result is `{p, n}` |
 | `append(mut l, v)` | Evaluate `l` to a pointer and `v` into a temporary; check `l->len == l->cap` (R0504); then `l->p[l->len] = v` and add 1 to `l->len` |
 | `clear(mut l)` | `l->len = 0` |
-| `print(x)` | `chd_print_<type>(x)` |
+| `print(x)` | `chd_print_<type>(x)` (14.8) |
 | `assert(c)` | `if (!c) chd_stop(R0301, ...)` |
 | `clock_ns()` | `clock_gettime(CLOCK_MONOTONIC)` converted to nanoseconds, or the virtual clock (10.4) |
 
@@ -149,8 +153,10 @@ always reached first (11.4):
 
 **14.8** Runtime. Standard output is written with the `write` system call,
 not through C `stdio`. Each `print` formats its line and writes it before it
-returns (12.4): one `write` of the whole line, then, after a short write,
-`write` of the rest, and after `EINTR` the same call again, until every byte
+returns (12.4): one `write` of the whole line (for a `str` one
+`writev` of its bytes and the line feed), then, after a short write,
+the same call for the rest (for a `str` a `writev` again, starting after the bytes already
+written), and after `EINTR` the same call again, until every byte
 is written; any other failure calls `_Exit(103)`. The runtime holds no
 output between calls. It ignores `SIGPIPE` and `SIGXFSZ`, set before
 `chdu_main` runs, so a closed pipe or a file size limit is such a failure. `chd_stop(code, line, column, message)`
@@ -226,7 +232,7 @@ lose less than 24 MiB: the region is always large enough.
 
 | Parameter | Member |
 | --- | --- |
-| `ref []T`, `mut []T` | The slice struct itself |
+| `ref []T`, `mut []T`, `ref str` | The slice or string struct itself |
 | `ref T`, for any other `T` | `const T *` |
 | `mut T`, for any other `T` (`List[E]` and `Arena` included) | `T *` |
 
@@ -245,6 +251,7 @@ The `p` of a slice is not `const`. So where the array is `const` in C, as
 what a parameter or a global constant holds can be, the address of `e[0]` is cast
 to a pointer to the element type without `const`. Nothing is
 written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
-is never written (8.3). `const` is cast away nowhere else. The C never uses
+is never written (8.3). Likewise the `p` of a string is cast to `void *` for `writev`
+(14.8), which only reads. `const` is cast away nowhere else. The C never uses
 `restrict`, and no pointer to a chidoli value is compared with another one, or
 subtracted from it.

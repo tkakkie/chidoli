@@ -5,7 +5,7 @@
 **6.1** Every expression is checked with an optional **expected type** that
 comes from its context. A **literal expression** is an expression built only
 from numeric literals, unary `-` and `~`, the binary operators
-`+ - * / % & | ^`, and parentheses. Literals have no type of their own; a
+`+ - * / % & | ^`, and parentheses. Number literals have no type of their own; a
 literal expression gets its type from, in this order of priority:
 
 1. **A typed partner.** When a literal expression is one operand of a pair
@@ -190,7 +190,7 @@ NaN is `true`.
 
 **6.9** Constant contexts are exactly: the initializer of a global constant,
 and the length `N` of an array type. In a constant context the expression must
-be a **constant expression**: built only from literals, `true`, `false`, names
+be a **constant expression**: built only from number literals, `true`, `false`, names
 of global constants, operators, conversions (6.14), struct literals, array
 literals, `zeroed()`, `filled(...)`, and `copy(g)` where `g` is the name of a
 global constant, possibly in parentheses (9.4 applies: E6002 if its type is
@@ -293,21 +293,22 @@ Rejected (E7003 at `g`, not E4011: `g` depends on `n` through its type):
 ## Places, fields and indexing
 
 **6.11** `s.f` reads field `f` of struct `s`; an unknown field is error
-**E4005**. `a.len` on an array, slice or list gives its length as an `i64` value
-(of a list: its length now, not its capacity); it is not a
+**E4005**. `a.len` on an array, slice, list or string gives its length as an `i64` value
+(of a list: its length now, not its capacity; of a string: its bytes); it is not a
 place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
-read, also when `a` is itself a field or element: `a.len`, `grid[0].len` and
+read (of a slice, list or string only its length), also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
 use of it as a value (9.3). Any field access on a primitive or an arena, any field
-other than `len` on an array, slice or list, and `.len` on a struct without a field `len`
+other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
 are error **E4005**.
 
 Accepted, with `p` a struct with fields `x` and `y`, and `a: [4]i32`: `p.x`,
 `a.len`. Rejected (E4005): `p.z`, `p.len`, `n.len` and `n.x` with `n: i32`,
 `a.x`.
 
-**6.12** `a[i]` requires `a` to be an array, slice or list (otherwise **E4006**) and `i` to
+**6.12** `a[i]` requires `a` to be an array, slice, list or string (otherwise **E4006**; an element of a
+string is one byte, a `u8`) and `i` to
 have an integer type (otherwise **E4006**). If `i < 0` or `i >= a.len`, the
 program stops with **R0201** before any element is read or written. This
 covers every integer type, including the full range of `u64`.
@@ -357,7 +358,8 @@ Rejected (E4008): `Particle{y: 0.0, x: 0.0, vx: 1.0, vy: 1.0}`. Rejected
 have exactly as many elements as the type's length; otherwise error **E4018**.
 With no expected type, its type is `[n]T` where `n` is the element count and
 `T` is the first element's type (6.2); an empty `[]` with no expected type is
-error **E4009**. With an expected type that is not an array type, an array
+error **E4009**. If `T` would be a view type or `Arena`, that is error **E4020** at
+the `[`, and the elements have an unknown expected type (13.3): `["a"]`. With an expected type that is not an array type, an array
 literal, empty or not, is error **E4001** at its `[`. After E4018 or this
 E4001 no element is checked against an element type (13.3):
 `let x: i32 = [true]` is E4001 at the `[` only.
@@ -441,7 +443,7 @@ A parameter with a mode is a **borrow**: no element or field is copied.
 - **`mut`**: the parameter is another name for the argument's place until the
   call returns, so every write to it changes that place. The place must be
   rooted in a `var` local, a `mut` parameter or the name of an arena;
-  otherwise error **E5003**.
+  otherwise error **E5003**, as for an element of a `str`, whatever its root.
 - **`ref`**: the parameter names the argument's value, and cannot be changed
   (8.3). A place is not copied, so it never gives E6001. Any other
   expression is evaluated, and its value is kept until the call returns.

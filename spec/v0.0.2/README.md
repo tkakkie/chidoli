@@ -12,11 +12,10 @@ tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.0.1](../v0.0.1.md), revision 17: until a section is changed for
 v0.0.2, its text is the one of v0.0.1 and names that version. Changed so far:
-sections 1 to 3; argument modes, arenas, slices and lists in sections 4 to 11 and 15, and
+sections 1 to 3; argument modes, arenas, slices, lists and strings in sections 4 to 11 and 15, and
 their translation to C in section 14;
 and what sections 12 and 13 say about the tokens and errors of these. Still to
-come: strings with their translation to C, the commands and the
-layout of the new forms (section 16).
+come: the commands and the layout of the new forms (section 16).
 
 The syntax is confirmed (decision D27 in [`docs/decisions.md`](../../docs/decisions.md)); its forms are in
 [`docs/design/syntax-v0.0.2.md`](../../docs/design/syntax-v0.0.2.md).

@@ -158,7 +158,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
-| E4020 | The first token of the type that may not stand there |
+| E4020 | The first token of the type that may not stand there, or the `[` of the array literal (6.16) |
 | E4021 | The first token of the argument, the `mut` included |
 | E4022 | The declared name |
 | E5001 | The name that is read |
@@ -232,7 +232,7 @@ are not such cases.
 | E4017 | 7.4 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
-| E4020 | 5.10 | Type not allowed in this position |
+| E4020 | 5.10, 6.16 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
 | E4022 | 7.1 | Slice, list or string declared without an initializer |
 | E5001 | 8.1 | Possibly uninitialized read |
@@ -248,7 +248,7 @@ are not such cases.
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a slice, list, string or arena |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
-| E7002 | 5.3, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
+| E7002 | 5.3, 5.12, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
@@ -267,6 +267,7 @@ row).
 | `..=` | E1003 | Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow. |
 | `?` | E1003 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
 | `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
+| `is_utf8` or `copy_string` with a `str` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take a slice, list or array of `u8`. |
 | `'` | E1003 | Write a string as `"..."`. There are no character literals. |
 | A `\` that starts no escape | E1008 | The escapes are `\n`, `\t`, `\\`, `\"` and `\u{...}`. Write `\\` for a backslash. |
 | `;` | E1005 | Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`. |
