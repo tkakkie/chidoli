@@ -27,7 +27,7 @@ jobs:
       - name: Check role paths
         run: scripts/check-paths.sh "${{ github.head_ref }}" "origin/${{ github.base_ref }}"
       - name: Check document sizes
-        run: scripts/check-docs.sh
+        run: scripts/check-docs.sh "origin/${{ github.base_ref }}"
 
   go:
     runs-on: ubuntu-latest
