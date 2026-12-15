@@ -1,0 +1,1176 @@
+package tests
+
+import (
+	"fmt"
+	"strings"
+)
+
+type splitMix64 struct{ state uint64 }
+
+func newRNG(seed uint64, index int) *splitMix64 {
+	s := seed*0x9e3779b97f4a7c15 ^ uint64(index+1)*0xbf58476d1ce4e5b9
+	if s == 0 {
+		s = 0x94d049bb133111eb
+	}
+	r := &splitMix64{state: s}
+	r.next()
+	return r
+}
+
+func (r *splitMix64) next() uint64 {
+	r.state += 0x9e3779b97f4a7c15
+	z := r.state
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return z ^ (z >> 31)
+}
+
+func (r *splitMix64) intn(n int) int         { return int(r.next() % uint64(n)) }
+func (r *splitMix64) chance(num, d int) bool { return r.intn(d) < num }
+
+type primInfo struct {
+	name            string
+	bits            int
+	signed, isFloat bool
+	minLit, maxLit  string
+	safe, edge      []string
+}
+
+var (
+	intPrims = []primInfo{
+		{"i8", 8, true, false, "-128", "127", []string{"0", "1", "-1", "2", "-3", "7"}, []string{"-128", "127", "0", "1", "-1"}},
+		{"i16", 16, true, false, "-32768", "32767", []string{"0", "1", "-1", "2", "-7", "13"}, []string{"-32768", "32767", "0", "1", "-1"}},
+		{"i32", 32, true, false, "-2147483648", "2147483647", []string{"0", "1", "-1", "2", "-9", "42"}, []string{"-2147483648", "2147483647", "0", "1", "-1"}},
+		{"i64", 64, true, false, "-9223372036854775808", "9223372036854775807", []string{"0", "1", "-1", "2", "-11", "100"}, []string{"-9223372036854775808", "9223372036854775807", "0", "1", "-1"}},
+		{"u8", 8, false, false, "0", "255", []string{"0", "1", "2", "3", "5", "7"}, []string{"0", "1", "255", "128"}},
+		{"u16", 16, false, false, "0", "65535", []string{"0", "1", "2", "4", "9", "15"}, []string{"0", "1", "65535", "32768"}},
+		{"u32", 32, false, false, "0", "4294967295", []string{"0", "1", "2", "5", "11", "31"}, []string{"0", "1", "4294967295", "2147483648"}},
+		{"u64", 64, false, false, "0", "18446744073709551615", []string{"0", "1", "2", "7", "17", "63"}, []string{"0", "1", "18446744073709551615", "9223372036854775808"}},
+	}
+	floatPrims = []primInfo{
+		{"f32", 32, true, true, "-3.4e38", "3.4e38",
+			[]string{"0.0", "-0.0", "1.0", "-1.0", "0.5", "-2.5", "1.0e-40"},
+			[]string{"0.0", "-0.0", "1.0", "-1.0", "3.4e38", "-3.4e38", "1.0e-40", "(0.0 / 0.0)", "(1.0 / 0.0)", "(-1.0 / 0.0)"}},
+		{"f64", 64, true, true, "-1.7e308", "1.7e308",
+			[]string{"0.0", "-0.0", "1.0", "-1.0", "0.25", "-3.5", "1.0e-310"},
+			[]string{"0.0", "-0.0", "1.0", "-1.0", "1.7e308", "-1.7e308", "1.0e-310", "(0.0 / 0.0)", "(1.0 / 0.0)", "(-1.0 / 0.0)"}},
+	}
+	boolPrim = primInfo{name: "bool", bits: 1, safe: []string{"true", "false"}, edge: []string{"true", "false"}}
+	cmpOps   = []string{"==", "!=", "<", "<=", ">", ">="}
+)
+
+// generateRandomProgram returns a deterministic, valid, terminating chidoli
+// v0.0.1 program for the given seed and index. One in four programs uses the
+// full-construct skeleton; the rest have random declarations, control flow,
+// and precedence-mixed expression trees.
+func generateRandomProgram(seed uint64, index int) string {
+	r := newRNG(seed, index)
+	if index%4 == 0 {
+		return generateSkeletonProgram(r)
+	}
+	return generateStructuredProgram(r)
+}
+
+func emitHazardSnippet(buf *strings.Builder, r *splitMix64, pInt, aInt primInfo, arrName, ind, vn string, hazard int) {
+	wf := func(f string, args ...any) { fmt.Fprintf(buf, f, args...) }
+	switch hazard {
+	case 1: // R0101 overflow
+		wf("%svar %s: %s = %s\n", ind, vn, pInt.name, pInt.maxLit)
+		switch r.intn(5) {
+		case 0:
+			wf("%s%s += 1\n", ind, vn)
+		case 1:
+			wf("%s%s = %s\n%sprint(%s - 1)\n", ind, vn, pInt.minLit, ind, vn)
+		case 2:
+			if pInt.signed {
+				wf("%s%s = %s\n%sprint(-%s)\n", ind, vn, pInt.minLit, ind, vn)
+			} else {
+				wf("%s%s *= 2\n", ind, vn)
+			}
+		case 3:
+			if pInt.signed {
+				wf("%s%s = %s\n%slet %s_m: %s = -1\n%sprint(%s %s %s_m)\n",
+					ind, vn, pInt.minLit, ind, vn, pInt.name, ind, vn, []string{"/", "%"}[r.intn(2)], vn)
+			} else {
+				wf("%s%s <<= 1\n", ind, vn)
+			}
+		default:
+			wf("%sprint(%s << 1)\n", ind, vn)
+		}
+	case 2: // R0102 div/rem by 0
+		wf("%slet %s: %s = 0\n%sprint(1 %s %s)\n", ind, vn, pInt.name, ind, []string{"/", "%"}[r.intn(2)], vn)
+	case 3: // R0103 bad shift
+		ops := []string{"%sprint(%s << %d)\n", "%sprint(%s >> %d)\n", "%sprint(wrapping_shl(%s, %d))\n"}
+		wf("%slet %s: %s = 1\n"+ops[r.intn(3)], ind, vn, pInt.name, ind, vn, pInt.bits+r.intn(4))
+	case 4: // R0104 bad conversion
+		switch r.intn(4) {
+		case 0:
+			wf("%slet %s: f64 = 0.0 / 0.0\n%sprint(%s(%s))\n", ind, vn, ind, pInt.name, vn)
+		case 1:
+			wf("%slet %s: f32 = -1.0 / 0.0\n%sprint(%s(%s))\n", ind, vn, ind, aInt.name, vn)
+		case 2:
+			wf("%slet %s: f64 = 128.0\n%sprint(i8(%s))\n", ind, vn, ind, vn)
+		default:
+			wf("%slet %s: i64 = -5\n%sprint(u8(%s))\n", ind, vn, ind, vn)
+		}
+	case 5: // R0201 bounds
+		if arrName == "" {
+			wf("%slet %s: [2]i32 = [1, 2]\n", ind, vn)
+			arrName = vn
+		}
+		switch r.intn(3) {
+		case 0:
+			wf("%slet %s_i: i64 = %s.len\n%sprint(%s[%s_i])\n", ind, vn, arrName, ind, arrName, vn)
+		case 1:
+			wf("%slet %s_i: i64 = -1\n%sprint(%s[%s_i])\n", ind, vn, ind, arrName, vn)
+		default:
+			wf("%slet %s_i: u64 = 18446744073709551615\n%sprint(%s[%s_i])\n", ind, vn, ind, arrName, vn)
+		}
+	}
+}
+
+// --- Kind 1: fixed skeleton covering every v0.0.1 construct ---
+
+type progGen struct {
+	rng                                *splitMix64
+	buf                                strings.Builder
+	hazard, gLen                       int
+	pInt, aInt, eInt, sTyp, pFlt, aFlt primInfo
+}
+
+func generateSkeletonProgram(r *splitMix64) string {
+	pIdx := r.intn(len(intPrims))
+	aIdx := (pIdx + 1 + r.intn(len(intPrims)-1)) % len(intPrims)
+	fIdx := r.intn(2)
+	g := &progGen{
+		rng: r, gLen: 2 + r.intn(2),
+		pInt: intPrims[pIdx], aInt: intPrims[aIdx], eInt: intPrims[r.intn(len(intPrims))],
+		sTyp: intPrims[4+r.intn(4)], pFlt: floatPrims[fIdx], aFlt: floatPrims[1-fIdx],
+	}
+	if r.chance(27, 100) {
+		g.hazard = 1 + r.intn(5)
+	}
+	g.emit()
+	return g.buf.String()
+}
+
+func (g *progGen) wf(format string, args ...any) { fmt.Fprintf(&g.buf, format, args...) }
+
+func (g *progGen) lit(p primInfo, edge bool) string {
+	if edge {
+		return p.edge[g.rng.intn(len(p.edge))]
+	}
+	return p.safe[g.rng.intn(len(p.safe))]
+}
+
+func (g *progGen) randIntExpr(p primInfo, v string, depth int) string {
+	if depth <= 0 {
+		if g.rng.chance(2, 3) {
+			return v
+		}
+		return g.lit(p, g.rng.chance(1, 2))
+	}
+	a, b := g.randIntExpr(p, v, depth-1), g.randIntExpr(p, v, depth-1)
+	switch g.rng.intn(8) {
+	case 0:
+		return fmt.Sprintf("wrapping_add(%s, %s)", a, b)
+	case 1:
+		return fmt.Sprintf("wrapping_sub(%s, %s)", a, b)
+	case 2:
+		return fmt.Sprintf("wrapping_mul(%s, %s)", a, b)
+	case 3:
+		return fmt.Sprintf("wrapping_neg(%s)", a)
+	case 4:
+		return fmt.Sprintf("wrapping_shl(%s, %d)", a, g.rng.intn(p.bits))
+	case 5:
+		return fmt.Sprintf("(%s %s %s)", a, []string{"&", "|", "^"}[g.rng.intn(3)], b)
+	case 6:
+		return fmt.Sprintf("(~%s >> %d)", a, g.rng.intn(p.bits))
+	default:
+		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], g.lit(p, false), a, b)
+	}
+}
+
+func (g *progGen) randFloatExpr(p primInfo, v string, depth int) string {
+	if depth <= 0 {
+		if g.rng.chance(1, 2) {
+			return v
+		}
+		return g.lit(p, true)
+	}
+	a, b := g.randFloatExpr(p, v, depth-1), g.randFloatExpr(p, v, depth-1)
+	switch g.rng.intn(5) {
+	case 0:
+		return fmt.Sprintf("(- %s)", a)
+	case 1:
+		return fmt.Sprintf("(%s + %s * %s)", a, b, g.lit(p, false))
+	case 2:
+		return fmt.Sprintf("(%s - %s / %s)", a, b, g.lit(p, true))
+	case 3:
+		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], g.lit(p, true), a, b)
+	default:
+		return fmt.Sprintf("(%s * %s)", a, b)
+	}
+}
+
+func (g *progGen) emit() {
+	gNumExpr := fmt.Sprintf("%s(g_base) + 1", g.pInt.name)
+	if g.pInt.name == "i64" {
+		gNumExpr = "g_base * 2 + 1"
+	}
+	g.wf(`struct Pair {
+    a: %s
+    b: %s
+    ok: bool
+}
+
+struct Box {
+    items: [g_len]%s
+    tag: %s
+}
+
+let g_len: i64 = g_base + 1
+let g_base: i64 = %d
+let g_num: %s = %s
+let g_flt: %s = %s
+let g_arr: [g_len]%s = filled(%s)
+let g_arr_c: [g_len]%s = copy(g_arr)
+let g_pair: Pair = Pair{a: g_num, b: g_flt, ok: g_len > 1}
+
+fn f0(p: Pair, k: %s) -> %s {
+    let w: %s = %s
+    if p.ok and p.a >= 0 {
+        return wrapping_add(w, 1)
+    } else if not p.ok or k != k {
+        return wrapping_sub(w, 1)
+    } else {
+        return w
+    }
+}
+
+fn f1(bx: Box, n: %s) -> Box {
+    var out: Box = copy(bx)
+    print(f0(g_pair, n))
+    for idx in 0..out.items.len {
+        out.items[idx] = wrapping_add(out.items[idx], %s)
+    }
+    return copy(out)
+}
+
+fn f2(x: %s, y: %s) {
+    print(x)
+    if y == 0 {
+        return
+    }
+    print(y)
+}
+
+`,
+		g.pInt.name, g.pFlt.name, g.eInt.name, g.aInt.name,
+		g.gLen-1, g.pInt.name, gNumExpr, g.pFlt.name, g.lit(g.pFlt, true),
+		g.eInt.name, g.lit(g.eInt, false), g.eInt.name,
+		g.aInt.name, g.pInt.name, g.pInt.name, g.randIntExpr(g.pInt, "p.a", 2),
+		g.aInt.name, g.lit(g.eInt, false), g.aFlt.name, g.sTyp.name)
+
+	flag := []string{"true", "false"}[g.rng.intn(2)]
+	elems := make([]string, g.gLen)
+	for i := range elems {
+		elems[i] = g.lit(g.eInt, g.rng.chance(1, 2))
+	}
+	matInit := "zeroed()"
+	if g.rng.chance(1, 2) {
+		matInit = fmt.Sprintf("filled(filled(%s))", g.lit(g.eInt, false))
+	}
+	arithLine := "print(s1 + s2 * 2 + s1 / s2 + s1 % s2)"
+	if g.pInt.signed {
+		arithLine = "print(-s1 + s2 * 2 - s1 / s2 + s1 % s2)"
+	}
+
+	g.wf(`fn main() {
+    var a: %s = %s
+    var b: %s = %s
+    var u: %s = %s
+    var f: %s = %s
+    var f2v: %s = %s
+    var flg: bool = %s
+    var pr: Pair = Pair{a: a, b: f, ok: flg}
+    var arr: [g_len]%s = [%s]
+    var bx: Box = Box{items: copy(g_arr_c), tag: b}
+    var mat: [2][g_len]%s = %s
+    let dl: i64
+    if clock_ns() >= 0 and arr.len == g_len {
+        dl = mat.len + mat[0].len
+    } else {
+        dl = 1
+    }
+    print(dl)
+    print(a)
+    print(b)
+    print(u)
+    print(f)
+    print(f2v)
+    print(flg)
+    let r1: %s = %s
+    let r2: %s = %s
+    print(r1)
+    print(r2)
+    print(~a & %s | a ^ %s)
+    print(f == r2 or f != f and f < r2 or f <= r2 and f > r2 or f >= r2)
+    let sc1 = false and (a / 0 == 0)
+    let sc2 = true or (arr[99] == 0)
+    print(not flg and (sc1 or sc2))
+    let s1: %s = a & 7
+    let s2: %s = (a & 3) + 1
+    %s
+    let sh: %s = u & %d
+    print(a >> sh)
+    print((a & 3) << (sh & 1))
+    print(wrapping_shl(a, sh))
+`,
+		g.pInt.name, g.lit(g.pInt, g.rng.chance(3, 5)),
+		g.aInt.name, g.lit(g.aInt, g.rng.chance(3, 5)),
+		g.sTyp.name, g.lit(g.sTyp, g.rng.chance(2, 5)),
+		g.pFlt.name, g.lit(g.pFlt, true),
+		g.aFlt.name, g.lit(g.aFlt, true),
+		flag, g.eInt.name, strings.Join(elems, ", "), g.eInt.name, matInit,
+		g.pInt.name, g.randIntExpr(g.pInt, "a", 2),
+		g.pFlt.name, g.randFloatExpr(g.pFlt, "f", 2),
+		g.lit(g.pInt, false), g.lit(g.pInt, false),
+		g.pInt.name, g.pInt.name, arithLine, g.sTyp.name, g.pInt.bits-1)
+
+	if g.hazard >= 1 && g.hazard <= 3 {
+		emitHazardSnippet(&g.buf, g.rng, g.pInt, g.aInt, "arr", "    ", "hz", g.hazard)
+	}
+
+	sfLit := []string{"-0.5", "3.75", "0.9", "-0.9"}[g.rng.intn(4)]
+	g.wf(`    print(%s(a))
+    print(%s(u))
+    print(%s(f))
+    print(%s(f2v))
+    let sm: %s = a & 15
+    print(%s(sm))
+    let sf: %s = %s
+    print(%s(sf))
+`,
+		g.pFlt.name, g.aFlt.name, g.aFlt.name, g.pFlt.name,
+		g.pInt.name, g.aInt.name, g.pFlt.name, sfLit, g.pInt.name)
+
+	if g.hazard >= 4 {
+		emitHazardSnippet(&g.buf, g.rng, g.pInt, g.aInt, "arr", "    ", "hz", g.hazard)
+	}
+
+	g.wf(`    a = a & 15
+    a += 3
+    a -= 1
+    a *= 2
+    a /= 2
+    a %%= 5
+    a &= 7
+    a |= 2
+    a ^= 1
+    a <<= 1
+    a >>= 1
+    pr.a = a
+    pr.b += 1.25
+    arr[0] = %s & 7
+    arr[1] = wrapping_add(arr[0], 1)
+    mat[0][1] = arr[1]
+    mat[1][0] = arr[0]
+    bx.items[0] = arr[0]
+    let sa: [g_len]%s = select(pr.ok, copy(arr), copy(g_arr))
+    print(sa[0])
+    print(pr.a)
+    print(pr.b)
+    for i1 in 0..arr.len {
+        if i1 == 0 {
+            continue
+        }
+        arr[i1] = wrapping_add(arr[i1], 1)
+        if i1 >= 2 {
+            break
+        }
+    }
+    var c1: i64 = 0
+    for c1 < 4 {
+        c1 += 1
+        if c1 == 2 {
+            continue
+        }
+        print(c1)
+        if c1 == 3 {
+            break
+        }
+    }
+    var c2: u8 = 0
+    for {
+        c2 += 1
+        if c2 == 1 {
+            continue
+        }
+        print(c2)
+        if c2 >= 2 {
+            break
+        }
+    }
+    bx = f1(copy(bx), b)
+    f2(f2v, u)
+    assert(bx.items.len == g_len)
+    print(bx.items[0])
+    print(mat[1][0])
+    print(clock_ns())
+}
+`, g.lit(g.eInt, false), g.eInt.name)
+}
+
+// --- Kind 2: randomly structured programs ---
+
+type rTypeKind int
+
+const (
+	tkPrim rTypeKind = iota
+	tkArray
+	tkStruct
+)
+
+const (
+	precOr = iota + 1
+	precAnd
+	precNot
+	precCmp
+	precBitOr
+	precBitXor
+	precBitAnd
+	precShift
+	precAdd
+	precMul
+	precUnary
+	precAtom
+)
+
+type (
+	rType struct {
+		kind              rTypeKind
+		prim              primInfo
+		elem              *rType
+		arrLen, structIdx int
+		arrLenStr         string
+	}
+	rField struct {
+		name string
+		typ  rType
+	}
+	rStruct struct {
+		name   string
+		fields []rField
+	}
+	rVar struct {
+		name    string
+		typ     rType
+		mutable bool
+	}
+	rFunc struct {
+		name   string
+		params []rVar
+		hasRet bool
+		retTyp rType
+	}
+	rExpr struct {
+		code  string
+		prec  int
+		typed bool
+	}
+	placeCand struct {
+		code string
+		typ  rType
+	}
+)
+
+func (t rType) isBool() bool      { return t.kind == tkPrim && t.prim.name == "bool" }
+func (t rType) isFloat() bool     { return t.kind == tkPrim && t.prim.isFloat }
+func (t rType) isInt() bool       { return t.kind == tkPrim && !t.prim.isFloat && t.prim.name != "bool" }
+func (t rType) isSignedInt() bool { return t.isInt() && t.prim.signed }
+func (t rType) isNumeric() bool   { return t.isInt() || t.isFloat() }
+
+func (t rType) equal(o rType) bool {
+	if t.kind != o.kind {
+		return false
+	}
+	if t.kind == tkPrim {
+		return t.prim.name == o.prim.name
+	}
+	if t.kind == tkArray {
+		return t.arrLen == o.arrLen && t.elem.equal(*o.elem)
+	}
+	return t.structIdx == o.structIdx
+}
+
+func (t rType) name(structs []rStruct) string {
+	if t.kind == tkPrim {
+		return t.prim.name
+	}
+	if t.kind == tkArray {
+		return fmt.Sprintf("[%s]%s", t.arrLenStr, t.elem.name(structs))
+	}
+	return structs[t.structIdx].name
+}
+
+func (t rType) explicitCopy(structs []rStruct) bool {
+	if t.kind == tkArray {
+		return true
+	}
+	if t.kind == tkStruct {
+		for _, f := range structs[t.structIdx].fields {
+			if f.typ.explicitCopy(structs) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+type structGen struct {
+	rng                    *splitMix64
+	buf                    strings.Builder
+	structs                []rStruct
+	globals                []rVar
+	funcs                  []rFunc
+	gLen, hazard, varSeq   int
+	curFn                  int
+	hazDone, inLoop, inHdr bool
+}
+
+func generateStructuredProgram(r *splitMix64) string {
+	g := &structGen{rng: r, gLen: 2 + r.intn(2)}
+	if r.chance(28, 100) {
+		g.hazard = 1 + r.intn(5)
+	}
+	g.buildDecls()
+	g.emitTopLevel()
+	return g.buf.String()
+}
+
+func (g *structGen) wf(f string, args ...any) { fmt.Fprintf(&g.buf, f, args...) }
+func (g *structGen) freshVar() string         { g.varSeq++; return fmt.Sprintf("v%d", g.varSeq) }
+func (g *structGen) randIntType() rType       { return rType{kind: tkPrim, prim: intPrims[g.rng.intn(8)]} }
+func (g *structGen) randUnsignedType() rType {
+	return rType{kind: tkPrim, prim: intPrims[4+g.rng.intn(4)]}
+}
+
+func (g *structGen) randPrimType() rType {
+	p := g.rng.intn(11)
+	if p < 8 {
+		return rType{kind: tkPrim, prim: intPrims[p]}
+	}
+	if p < 10 {
+		return rType{kind: tkPrim, prim: floatPrims[p-8]}
+	}
+	return rType{kind: tkPrim, prim: boolPrim}
+}
+
+func (g *structGen) randType(maxStruct, arrDepth int) rType {
+	c := g.rng.intn(10)
+	if c < 6 || (maxStruct == 0 && arrDepth == 0) {
+		return g.randPrimType()
+	}
+	if c < 8 && maxStruct > 0 {
+		return rType{kind: tkStruct, structIdx: g.rng.intn(maxStruct)}
+	}
+	if arrDepth > 0 {
+		elem := g.randType(maxStruct, arrDepth-1)
+		n := 1 + g.rng.intn(3)
+		nStr := fmt.Sprintf("%d", n)
+		if n == g.gLen && g.rng.chance(1, 2) {
+			nStr = "g_len"
+		}
+		return rType{kind: tkArray, elem: &elem, arrLen: n, arrLenStr: nStr}
+	}
+	return g.randPrimType()
+}
+
+func (g *structGen) buildDecls() {
+	for i := 0; i < 1+g.rng.intn(3); i++ {
+		fields := make([]rField, 1+g.rng.intn(3))
+		for j := range fields {
+			fields[j] = rField{fmt.Sprintf("f%d", j), g.randType(i, 1)}
+		}
+		g.structs = append(g.structs, rStruct{fmt.Sprintf("S%d", i), fields})
+	}
+	i64t := rType{kind: tkPrim, prim: intPrims[3]}
+	g.globals = []rVar{{name: "g_len", typ: i64t}, {name: "g_base", typ: i64t}}
+	for i := 0; i < 1+g.rng.intn(3); i++ {
+		g.globals = append(g.globals, rVar{name: fmt.Sprintf("g%d", i), typ: g.randType(len(g.structs), 1)})
+	}
+	for i := 0; i < 1+g.rng.intn(5); i++ {
+		params := make([]rVar, g.rng.intn(4))
+		for j := range params {
+			params[j] = rVar{name: fmt.Sprintf("p%d", j), typ: g.randType(len(g.structs), 1)}
+		}
+		fn := rFunc{name: fmt.Sprintf("fn%d", i), params: params}
+		if g.rng.chance(3, 4) {
+			fn.hasRet, fn.retTyp = true, g.randType(len(g.structs), 1)
+		}
+		g.funcs = append(g.funcs, fn)
+	}
+}
+
+func (g *structGen) constExpr(t rType) string {
+	switch t.kind {
+	case tkPrim:
+		return t.prim.safe[g.rng.intn(len(t.prim.safe))]
+	case tkArray:
+		if g.rng.chance(1, 2) {
+			return "zeroed()"
+		}
+		return fmt.Sprintf("filled(%s)", g.constExpr(*t.elem))
+	default:
+		if g.rng.chance(1, 3) {
+			return "zeroed()"
+		}
+		st := g.structs[t.structIdx]
+		parts := make([]string, len(st.fields))
+		for i, f := range st.fields {
+			parts[i] = fmt.Sprintf("%s: %s", f.name, g.constExpr(f.typ))
+		}
+		return fmt.Sprintf("%s{%s}", st.name, strings.Join(parts, ", "))
+	}
+}
+
+func (g *structGen) emitTopLevel() {
+	for _, st := range g.structs {
+		g.wf("struct %s {\n", st.name)
+		for _, f := range st.fields {
+			g.wf("    %s: %s\n", f.name, f.typ.name(g.structs))
+		}
+		g.wf("}\n\n")
+	}
+	g.wf("let g_len: i64 = g_base + 1\nlet g_base: i64 = %d\n", g.gLen-1)
+	for _, gv := range g.globals[2:] {
+		g.wf("let %s: %s = %s\n", gv.name, gv.typ.name(g.structs), g.constExpr(gv.typ))
+	}
+	g.wf("\n")
+	for i, fn := range g.funcs {
+		g.curFn, g.varSeq, g.inLoop = i, 0, false
+		ps := make([]string, len(fn.params))
+		for j, p := range fn.params {
+			ps[j] = fmt.Sprintf("%s: %s", p.name, p.typ.name(g.structs))
+		}
+		ret := ""
+		if fn.hasRet {
+			ret = " -> " + fn.retTyp.name(g.structs)
+		}
+		g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
+		scope := append(append([]rVar{}, g.globals...), fn.params...)
+		scope = g.emitBlockStmts(scope, 1, 2+g.rng.intn(4), fn.hasRet, fn.retTyp)
+		if fn.hasRet {
+			g.wf("    return %s\n", g.genExpr(scope, fn.retTyp, 2, true).code)
+		}
+		g.wf("}\n\n")
+	}
+	g.curFn, g.varSeq, g.inLoop = len(g.funcs), 0, false
+	g.wf("fn main() {\n")
+	scope := append([]rVar{}, g.globals...)
+	for i := 0; i < 2+g.rng.intn(3); i++ {
+		t := g.randType(len(g.structs), 1)
+		if i == 0 {
+			t = g.randIntType()
+		}
+		vn := g.freshVar()
+		g.wf("    var %s: %s = %s\n", vn, t.name(g.structs), g.genExpr(scope, t, 1, true).code)
+		scope = append(scope, rVar{vn, t, true})
+	}
+	nStmts := 4 + g.rng.intn(5)
+	scope = g.emitBlockStmts(scope, 1, nStmts/2, false, rType{})
+	if g.hazard != 0 && !g.hazDone {
+		g.hazDone = true
+		pInt, aInt := g.randIntType().prim, g.randIntType().prim
+		emitHazardSnippet(&g.buf, g.rng, pInt, aInt, "", "    ", g.freshVar(), g.hazard)
+	}
+	scope = g.emitBlockStmts(scope, 1, nStmts-nStmts/2, false, rType{})
+	for i, printed := len(scope)-1, 0; i >= len(g.globals) && printed < 3; i-- {
+		if scope[i].typ.kind == tkPrim {
+			g.wf("    print(%s)\n", scope[i].name)
+			printed++
+		}
+	}
+	g.wf("    print(clock_ns())\n}\n")
+}
+
+func wrapPrec(e rExpr, minPrec int) string {
+	if e.prec < minPrec {
+		return "(" + e.code + ")"
+	}
+	return e.code
+}
+
+func (g *structGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
+	lit := p.safe[g.rng.intn(len(p.safe))]
+	if edge {
+		lit = p.edge[g.rng.intn(len(p.edge))]
+	}
+	isDefault := p.name == "bool" || p.name == "i64" || p.name == "f64"
+	if requireTyped && !isDefault {
+		if p.name == "f32" {
+			if strings.HasPrefix(lit, "(") {
+				return rExpr{"f32" + lit, precAtom, true}
+			}
+			return rExpr{fmt.Sprintf("f32(%s)", lit), precAtom, true}
+		}
+		return rExpr{fmt.Sprintf("%s(%s)", p.name, p.safe[g.rng.intn(len(p.safe))]), precAtom, true}
+	}
+	prec := precAtom
+	if strings.HasPrefix(lit, "-") && !strings.HasPrefix(lit, "(") {
+		prec = precUnary
+	}
+	return rExpr{lit, prec, isDefault}
+}
+
+func (g *structGen) collectPlaces(scope []rVar, mutableOnly bool, target *rType, maxDepth int) []placeCand {
+	var out []placeCand
+	var walk func(prefix string, t rType, depth int)
+	walk = func(prefix string, t rType, depth int) {
+		if target == nil || t.equal(*target) {
+			out = append(out, placeCand{prefix, t})
+		}
+		if depth <= 0 {
+			return
+		}
+		if t.kind == tkStruct {
+			for _, f := range g.structs[t.structIdx].fields {
+				walk(prefix+"."+f.name, f.typ, depth-1)
+			}
+		} else if t.kind == tkArray {
+			walk(fmt.Sprintf("%s[%s]", prefix, g.safeIndexExpr(scope, t.arrLen)), *t.elem, depth-1)
+		}
+	}
+	for _, v := range scope {
+		if !mutableOnly || v.mutable {
+			walk(v.name, v.typ, maxDepth)
+		}
+	}
+	return out
+}
+
+func (g *structGen) safeIndexExpr(scope []rVar, arrLen int) string {
+	if arrLen == 1 || g.rng.chance(1, 2) {
+		return fmt.Sprintf("%d", g.rng.intn(arrLen))
+	}
+	var intVars []rVar
+	for _, v := range scope {
+		if v.typ.isInt() {
+			intVars = append(intVars, v)
+		}
+	}
+	if len(intVars) == 0 {
+		return fmt.Sprintf("%d", g.rng.intn(arrLen))
+	}
+	v := intVars[g.rng.intn(len(intVars))]
+	if v.typ.isSignedInt() {
+		return fmt.Sprintf("select(%s >= 0 and %s < %d, %s, %d)", v.name, v.name, arrLen, v.name, g.rng.intn(arrLen))
+	}
+	return fmt.Sprintf("select(%s < %d, %s, %d)", v.name, arrLen, v.name, g.rng.intn(arrLen))
+}
+
+func (g *structGen) matchingFuncs(t rType) []int {
+	var ids []int
+	for i := 0; i < g.curFn; i++ {
+		if g.funcs[i].hasRet && g.funcs[i].retTyp.equal(t) {
+			ids = append(ids, i)
+		}
+	}
+	return ids
+}
+
+func (g *structGen) genCall(scope []rVar, fnIdx, depth int) rExpr {
+	fn := g.funcs[fnIdx]
+	args := make([]string, len(fn.params))
+	for i, p := range fn.params {
+		args[i] = g.genExpr(scope, p.typ, depth, true).code
+	}
+	return rExpr{fmt.Sprintf("%s(%s)", fn.name, strings.Join(args, ", ")), precAtom, true}
+}
+
+func (g *structGen) genPair(scope []rVar, t rType, depth int, hasExp bool) (rExpr, rExpr) {
+	a, b := g.genExpr(scope, t, depth, hasExp), g.genExpr(scope, t, depth, hasExp)
+	if !hasExp && !a.typed && !b.typed && t.kind == tkPrim {
+		a = g.primLit(t.prim, false, true)
+	}
+	return a, b
+}
+
+func (g *structGen) genTyped(scope []rVar, t rType, depth int, hasExp bool) rExpr {
+	a := g.genExpr(scope, t, depth, hasExp)
+	if !hasExp && !a.typed && t.kind == tkPrim {
+		return g.primLit(t.prim, false, true)
+	}
+	return a
+}
+
+func (g *structGen) genExpr(scope []rVar, t rType, depth int, hasExp bool) rExpr {
+	if depth <= 0 {
+		return g.genLeaf(scope, t, hasExp)
+	}
+	if fns := g.matchingFuncs(t); len(fns) > 0 && g.rng.chance(1, 6) {
+		return g.genCall(scope, fns[g.rng.intn(len(fns))], depth-1)
+	}
+	if g.curFn > 0 && g.rng.chance(1, 8) {
+		for i := 0; i < g.curFn; i++ {
+			fn := g.funcs[i]
+			if !fn.hasRet {
+				continue
+			}
+			if fn.retTyp.kind == tkStruct {
+				for _, f := range g.structs[fn.retTyp.structIdx].fields {
+					if f.typ.equal(t) {
+						return rExpr{g.genCall(scope, i, depth-1).code + "." + f.name, precAtom, true}
+					}
+				}
+			} else if fn.retTyp.kind == tkArray && fn.retTyp.elem.equal(t) {
+				return rExpr{fmt.Sprintf("%s[%s]", g.genCall(scope, i, depth-1).code, g.safeIndexExpr(scope, fn.retTyp.arrLen)), precAtom, true}
+			}
+		}
+	}
+	if g.rng.chance(1, 7) {
+		c := g.genExpr(scope, rType{kind: tkPrim, prim: boolPrim}, depth-1, true)
+		a, b := g.genPair(scope, t, depth-1, hasExp)
+		return rExpr{fmt.Sprintf("select(%s, %s, %s)", c.code, a.code, b.code), precAtom, true}
+	}
+	if t.kind != tkPrim {
+		if hasExp && g.rng.chance(1, 3) {
+			if t.kind == tkArray && g.rng.chance(1, 2) {
+				return rExpr{fmt.Sprintf("filled(%s)", g.genExpr(scope, *t.elem, depth-1, true).code), precAtom, true}
+			}
+			return rExpr{"zeroed()", precAtom, true}
+		}
+		return g.genLeaf(scope, t, hasExp)
+	}
+	if t.isBool() {
+		return g.genBoolExpr(scope, depth)
+	}
+	if t.isFloat() {
+		return g.genFloatExpr(scope, t, depth, hasExp)
+	}
+	return g.genIntExpr(scope, t, depth, hasExp)
+}
+
+func (g *structGen) genLeaf(scope []rVar, t rType, hasExp bool) rExpr {
+	if places := g.collectPlaces(scope, false, &t, 2); len(places) > 0 && g.rng.chance(2, 3) {
+		p := places[g.rng.intn(len(places))]
+		if t.explicitCopy(g.structs) {
+			return rExpr{fmt.Sprintf("copy(%s)", p.code), precAtom, true}
+		}
+		return rExpr{p.code, precAtom, true}
+	}
+	switch t.kind {
+	case tkPrim:
+		if t.prim.name == "i64" && g.rng.chance(1, 5) {
+			for _, v := range scope {
+				if v.typ.kind == tkArray {
+					return rExpr{v.name + ".len", precAtom, true}
+				}
+			}
+			return rExpr{"clock_ns()", precAtom, true}
+		}
+		return g.primLit(t.prim, g.rng.chance(1, 3), !hasExp)
+	case tkArray:
+		if hasExp && g.rng.chance(1, 2) {
+			if g.rng.chance(1, 2) {
+				return rExpr{"zeroed()", precAtom, true}
+			}
+			return rExpr{fmt.Sprintf("filled(%s)", g.genLeaf(scope, *t.elem, true).code), precAtom, true}
+		}
+		els := make([]string, t.arrLen)
+		for i := range els {
+			els[i] = g.genLeaf(scope, *t.elem, hasExp || i > 0).code
+		}
+		return rExpr{"[" + strings.Join(els, ", ") + "]", precAtom, true}
+	default:
+		if hasExp && g.rng.chance(1, 3) {
+			return rExpr{"zeroed()", precAtom, true}
+		}
+		st := g.structs[t.structIdx]
+		parts := make([]string, len(st.fields))
+		for i, f := range st.fields {
+			parts[i] = fmt.Sprintf("%s: %s", f.name, g.genLeaf(scope, f.typ, true).code)
+		}
+		lit := fmt.Sprintf("%s{%s}", st.name, strings.Join(parts, ", "))
+		if g.inHdr {
+			lit = "(" + lit + ")"
+		}
+		return rExpr{lit, precAtom, true}
+	}
+}
+
+func (g *structGen) genIntExpr(scope []rVar, t rType, depth int, hasExp bool) rExpr {
+	switch g.rng.intn(9) {
+	case 0, 1:
+		ops := []struct {
+			op   string
+			prec int
+		}{{"|", precBitOr}, {"^", precBitXor}, {"&", precBitAnd}}
+		ch := ops[g.rng.intn(3)]
+		a, b := g.genPair(scope, t, depth-1, hasExp)
+		res := rExpr{fmt.Sprintf("%s %s %s", wrapPrec(a, ch.prec), ch.op, wrapPrec(b, ch.prec+1)), ch.prec, a.typed || b.typed}
+		if g.rng.chance(1, 5) {
+			return rExpr{"(" + res.code + ")", precAtom, res.typed}
+		}
+		return res
+	case 2:
+		a, b := g.genPair(scope, t, depth-1, hasExp)
+		am, bm := fmt.Sprintf("(%s & 7)", wrapPrec(a, precBitAnd)), fmt.Sprintf("(%s & 3)", wrapPrec(b, precBitAnd))
+		switch g.rng.intn(5) {
+		case 0:
+			return rExpr{fmt.Sprintf("%s + %s * 2", am, bm), precAdd, a.typed || b.typed}
+		case 1:
+			if t.isSignedInt() {
+				return rExpr{fmt.Sprintf("%s - %s", am, bm), precAdd, a.typed || b.typed}
+			}
+			return rExpr{fmt.Sprintf("(%s + 4) - %s", am, bm), precAdd, a.typed || b.typed}
+		case 2:
+			return rExpr{fmt.Sprintf("%s * %s", am, bm), precMul, a.typed || b.typed}
+		case 3:
+			return rExpr{fmt.Sprintf("%s / (%s + 1)", am, bm), precMul, a.typed || b.typed}
+		default:
+			return rExpr{fmt.Sprintf("%s %% (%s + 1)", am, bm), precMul, a.typed || b.typed}
+		}
+	case 3:
+		a := g.genTyped(scope, t, depth-1, hasExp)
+		u := g.genExpr(scope, g.randUnsignedType(), depth-1, false)
+		switch g.rng.intn(3) {
+		case 0:
+			return rExpr{fmt.Sprintf("%s >> (%s & %d)", wrapPrec(a, precShift), wrapPrec(u, precBitAnd), t.prim.bits-1), precShift, true}
+		case 1:
+			return rExpr{fmt.Sprintf("(%s & 3) << (%s & 1)", wrapPrec(a, precBitAnd), wrapPrec(u, precBitAnd)), precShift, true}
+		default:
+			return rExpr{fmt.Sprintf("wrapping_shl(%s, %s & %d)", a.code, wrapPrec(u, precBitAnd), t.prim.bits-1), precAtom, true}
+		}
+	case 4, 5:
+		switch g.rng.intn(4) {
+		case 0:
+			a, b := g.genPair(scope, t, depth-1, hasExp)
+			return rExpr{fmt.Sprintf("wrapping_add(%s, %s)", a.code, b.code), precAtom, true}
+		case 1:
+			a, b := g.genPair(scope, t, depth-1, hasExp)
+			return rExpr{fmt.Sprintf("wrapping_sub(%s, %s)", a.code, b.code), precAtom, true}
+		case 2:
+			a, b := g.genPair(scope, t, depth-1, hasExp)
+			return rExpr{fmt.Sprintf("wrapping_mul(%s, %s)", a.code, b.code), precAtom, true}
+		default:
+			return rExpr{fmt.Sprintf("wrapping_neg(%s)", g.genTyped(scope, t, depth-1, hasExp).code), precAtom, true}
+		}
+	case 6:
+		a := g.genTyped(scope, t, depth-1, hasExp)
+		if t.isSignedInt() && g.rng.chance(1, 2) {
+			return rExpr{fmt.Sprintf("-(%s & 15)", wrapPrec(a, precBitAnd)), precUnary, a.typed}
+		}
+		return rExpr{"~" + wrapPrec(a, precAtom), precUnary, a.typed}
+	case 7:
+		if g.rng.chance(1, 3) {
+			fe := g.genExpr(scope, rType{kind: tkPrim, prim: floatPrims[g.rng.intn(2)]}, depth-1, false)
+			fw := wrapPrec(fe, precCmp+1)
+			return rExpr{fmt.Sprintf("%s(select(%s >= 0.0 and %s < 10.0, %s, 1.5))", t.prim.name, fw, fw, fe.code), precAtom, true}
+		}
+		st := g.randIntType()
+		for st.equal(t) {
+			st = g.randIntType()
+		}
+		return rExpr{fmt.Sprintf("%s(%s & 7)", t.prim.name, wrapPrec(g.genExpr(scope, st, depth-1, false), precBitAnd)), precAtom, true}
+	}
+	return g.genLeaf(scope, t, hasExp)
+}
+
+func (g *structGen) genFloatExpr(scope []rVar, t rType, depth int, hasExp bool) rExpr {
+	switch g.rng.intn(5) {
+	case 0, 1:
+		ops := []struct {
+			op   string
+			prec int
+		}{{"+", precAdd}, {"-", precAdd}, {"*", precMul}, {"/", precMul}}
+		ch := ops[g.rng.intn(4)]
+		a, b := g.genPair(scope, t, depth-1, hasExp)
+		res := rExpr{fmt.Sprintf("%s %s %s", wrapPrec(a, ch.prec), ch.op, wrapPrec(b, ch.prec+1)), ch.prec, a.typed || b.typed}
+		if g.rng.chance(1, 5) {
+			return rExpr{"(" + res.code + ")", precAtom, res.typed}
+		}
+		return res
+	case 2:
+		a := g.genTyped(scope, t, depth-1, hasExp)
+		return rExpr{"-" + wrapPrec(a, precAtom), precUnary, a.typed}
+	case 3:
+		st := g.randIntType()
+		if g.rng.chance(1, 2) {
+			st = rType{kind: tkPrim, prim: floatPrims[1]}
+			if t.prim.name == "f64" {
+				st = rType{kind: tkPrim, prim: floatPrims[0]}
+			}
+		}
+		return rExpr{fmt.Sprintf("%s(%s)", t.prim.name, g.genExpr(scope, st, depth-1, false).code), precAtom, true}
+	}
+	return g.genLeaf(scope, t, hasExp)
+}
+
+func (g *structGen) genBoolExpr(scope []rVar, depth int) rExpr {
+	bt := rType{kind: tkPrim, prim: boolPrim}
+	switch g.rng.intn(6) {
+	case 0, 1:
+		op, prec := "and", precAnd
+		if g.rng.chance(1, 2) {
+			op, prec = "or", precOr
+		}
+		a, b := g.genExpr(scope, bt, depth-1, true), g.genExpr(scope, bt, depth-1, true)
+		return rExpr{fmt.Sprintf("%s %s %s", wrapPrec(a, prec), op, wrapPrec(b, prec+1)), prec, true}
+	case 2:
+		return rExpr{"not " + wrapPrec(g.genExpr(scope, bt, depth-1, true), precNot), precNot, true}
+	case 3, 4:
+		ct := g.randPrimType()
+		op := cmpOps[g.rng.intn(len(cmpOps))]
+		if ct.isBool() {
+			op = cmpOps[g.rng.intn(2)]
+		}
+		a, b := g.genExpr(scope, ct, depth-1, false), g.genExpr(scope, ct, depth-1, false)
+		return rExpr{fmt.Sprintf("%s %s %s", wrapPrec(a, precCmp+1), op, wrapPrec(b, precCmp+1)), precCmp, true}
+	}
+	return g.genLeaf(scope, bt, true)
+}
+
+func (g *structGen) genHeaderCond(scope []rVar, depth int) string {
+	g.inHdr = true
+	c := g.genExpr(scope, rType{kind: tkPrim, prim: boolPrim}, depth, true).code
+	g.inHdr = false
+	return c
+}
+
+func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, retTyp rType) []rVar {
+	ind := strings.Repeat("    ", depth)
+	for i := 0; i < count; i++ {
+		pick := g.rng.intn(10)
+		if depth >= 3 && pick >= 5 && pick <= 8 {
+			pick = g.rng.intn(5)
+		}
+		switch pick {
+		case 0:
+			t, vn := g.randType(len(g.structs), 1), g.freshVar()
+			if g.rng.chance(1, 5) && !g.inLoop && depth <= 2 {
+				g.wf("%slet %s: %s\n%sif %s {\n%s    %s = %s\n%s} else {\n%s    %s = %s\n%s}\n",
+					ind, vn, t.name(g.structs), ind, g.genHeaderCond(scope, 1),
+					ind, vn, g.genExpr(scope, t, 1, true).code, ind, ind, vn, g.genExpr(scope, t, 1, true).code, ind)
+				scope = append(scope, rVar{name: vn, typ: t})
+			} else {
+				mut := g.rng.chance(3, 5)
+				kw := "let"
+				if mut {
+					kw = "var"
+				}
+				g.wf("%s%s %s: %s = %s\n", ind, kw, vn, t.name(g.structs), g.genExpr(scope, t, 2, true).code)
+				scope = append(scope, rVar{vn, t, mut})
+			}
+		case 1, 2:
+			places := g.collectPlaces(scope, true, nil, 2)
+			if len(places) == 0 {
+				g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
+				continue
+			}
+			p := places[g.rng.intn(len(places))]
+			if p.typ.isNumeric() && g.rng.chance(1, 2) {
+				g.emitCompoundAssign(scope, p, ind)
+			} else {
+				g.wf("%s%s = %s\n", ind, p.code, g.genExpr(scope, p.typ, 2, true).code)
+			}
+		case 3:
+			g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 2, false).code)
+		case 4:
+			var voids []int
+			for j := 0; j < g.curFn; j++ {
+				if !g.funcs[j].hasRet {
+					voids = append(voids, j)
+				}
+			}
+			if len(voids) > 0 && g.rng.chance(2, 3) {
+				g.wf("%s%s\n", ind, g.genCall(scope, voids[g.rng.intn(len(voids))], 1).code)
+			} else {
+				g.wf("%sassert(clock_ns() >= 0)\n", ind)
+			}
+		case 5:
+			g.wf("%sif %s {\n", ind, g.genHeaderCond(scope, 2))
+			g.emitBlockStmts(scope, depth+1, 1+g.rng.intn(2), hasRet, retTyp)
+			if g.rng.chance(1, 2) {
+				g.wf("%s} else if %s {\n", ind, g.genHeaderCond(scope, 1))
+				g.emitBlockStmts(scope, depth+1, 1+g.rng.intn(2), hasRet, retTyp)
+			}
+			if g.rng.chance(2, 3) {
+				g.wf("%s} else {\n", ind)
+				g.emitBlockStmts(scope, depth+1, 1+g.rng.intn(2), hasRet, retTyp)
+			}
+			g.wf("%s}\n", ind)
+		case 6:
+			lv, lt := g.freshVar(), g.randIntType()
+			lo := g.rng.intn(2)
+			hi := lo + 1 + g.rng.intn(3)
+			if lt.prim.name == "i64" {
+				g.wf("%sfor %s in %d..%d {\n", ind, lv, lo, hi)
+			} else {
+				g.wf("%sfor %s in %s(%d)..%d {\n", ind, lv, lt.prim.name, lo, hi)
+			}
+			prev := g.inLoop
+			g.inLoop = true
+			g.emitBlockStmts(append(append([]rVar{}, scope...), rVar{name: lv, typ: lt}), depth+1, 1+g.rng.intn(2), hasRet, retTyp)
+			g.inLoop = prev
+			g.wf("%s}\n", ind)
+		case 7:
+			cnt, lim := g.freshVar(), 1+g.rng.intn(3)
+			g.wf("%svar %s: i64 = 0\n", ind, cnt)
+			prev := g.inLoop
+			g.inLoop = true
+			ls := append(append([]rVar{}, scope...), rVar{name: cnt, typ: rType{kind: tkPrim, prim: intPrims[3]}})
+			if g.rng.chance(1, 2) {
+				g.wf("%sfor %s < %d {\n%s    %s += 1\n", ind, cnt, lim, ind, cnt)
+			} else {
+				g.wf("%sfor {\n%s    %s += 1\n%s    if %s > %d {\n%s        break\n%s    }\n", ind, ind, cnt, ind, cnt, lim, ind, ind)
+			}
+			g.emitBlockStmts(ls, depth+1, 1+g.rng.intn(2), hasRet, retTyp)
+			g.inLoop = prev
+			g.wf("%s}\n", ind)
+		case 8:
+			if g.inLoop {
+				kw := []string{"continue", "break"}[g.rng.intn(2)]
+				g.wf("%sif %s {\n%s    %s\n%s}\n", ind, g.genHeaderCond(scope, 1), ind, kw, ind)
+			} else {
+				g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
+			}
+		case 9:
+			if hasRet || g.curFn < len(g.funcs) {
+				c := g.genHeaderCond(scope, 1)
+				if hasRet {
+					g.wf("%sif %s {\n%s    return %s\n%s}\n", ind, c, ind, g.genExpr(scope, retTyp, 1, true).code, ind)
+				} else {
+					g.wf("%sif %s {\n%s    return\n%s}\n", ind, c, ind, ind)
+				}
+			} else {
+				g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
+			}
+		}
+	}
+	return scope
+}
+
+func (g *structGen) emitCompoundAssign(scope []rVar, p placeCand, ind string) {
+	if p.typ.isFloat() {
+		g.wf("%s%s %s %s\n", ind, p.code, []string{"+=", "-=", "*=", "/="}[g.rng.intn(4)], g.genExpr(scope, p.typ, 1, true).code)
+		return
+	}
+	switch g.rng.intn(7) {
+	case 0:
+		g.wf("%s%s %s %s\n", ind, p.code, []string{"&=", "|=", "^="}[g.rng.intn(3)], g.genExpr(scope, p.typ, 1, true).code)
+	case 1:
+		g.wf("%s%s >>= %d\n", ind, p.code, g.rng.intn(p.typ.prim.bits))
+	case 2:
+		g.wf("%s%s &= 7\n%s%s += %d\n", ind, p.code, ind, p.code, 1+g.rng.intn(5))
+	case 3:
+		g.wf("%s%s &= 7\n%s%s *= 2\n", ind, p.code, ind, p.code)
+	case 4:
+		g.wf("%s%s &= 7\n%s%s += 4\n%s%s -= %d\n", ind, p.code, ind, p.code, ind, p.code, 1+g.rng.intn(3))
+	case 5:
+		g.wf("%s%s &= 7\n%s%s <<= 1\n", ind, p.code, ind, p.code)
+	default:
+		g.wf("%s%s %s %d\n", ind, p.code, []string{"/=", "%="}[g.rng.intn(2)], 1+g.rng.intn(4))
+	}
+}

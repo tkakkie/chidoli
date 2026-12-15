@@ -3,8 +3,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -14,19 +16,30 @@ import (
 )
 
 func main() {
-	runs := flag.Int("runs", 5, "number of runs per version")
-	flag.Parse()
-	if *runs < 1 || flag.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "usage: runtime [-runs N]")
+	cfg, err := parseArgs(os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stderr, usageLine)
+			os.Exit(0)
+		}
+		fmt.Fprintf(os.Stderr, "runtime: %v\n%s\n", err, usageLine)
 		os.Exit(2)
 	}
-	if err := runAll(*runs); err != nil {
+	if cfg.accept {
+		code, err := runAccept(benchutil.CCompiler())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
+			os.Exit(2)
+		}
+		os.Exit(code)
+	}
+	if err := runAll(cfg.runs, cfg.ratiosOut); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
 		os.Exit(2)
 	}
 }
 
-func runAll(runs int) error {
+func runAll(runs int, ratiosOut string) error {
 	repoRoot, err := benchutil.FindRepoRoot()
 	if err != nil {
 		return err
@@ -59,20 +72,35 @@ func runAll(runs int) error {
 		results = append(results, res)
 	}
 
+	ratios, err := extractRatios(results)
+	if err != nil {
+		return err
+	}
+	if ratiosOut != "" {
+		if err := writeRatiosFile(ratiosOut, ratios); err != nil {
+			return err
+		}
+	}
+
 	printReport(cc, runs, results)
 	return nil
 }
 
+func writeMachineInfo(w io.Writer, cc string, runs int) {
+	fmt.Fprintf(w, "- Date: %s\n", time.Now().Format(time.RFC3339))
+	fmt.Fprintf(w, "- OS/Arch: %s/%s\n", runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(w, "- CPU: %s (%d logical CPUs)\n", benchutil.CPUModel(), runtime.NumCPU())
+	fmt.Fprintf(w, "- Go: %s\n", benchutil.CmdFirstLine("go", "version"))
+	fmt.Fprintf(w, "- C compiler: %s\n", benchutil.CmdFirstLine(cc, "--version"))
+	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
+	fmt.Fprintf(w, "- Runs per version: %d (alternating chidoli, checked C, unchecked C)\n", runs)
+	fmt.Fprintf(w, "- Allocations: none (v0.0.1 allocates nothing; all arrays live on the stack)\n")
+}
+
 func printReport(cc string, runs int, results []workloadResult) {
 	fmt.Printf("# chidoli Run-Time Benchmark Report\n\n")
-	fmt.Printf("- Date: %s\n", time.Now().Format(time.RFC3339))
-	fmt.Printf("- OS/Arch: %s/%s\n", runtime.GOOS, runtime.GOARCH)
-	fmt.Printf("- CPU: %s (%d logical CPUs)\n", benchutil.CPUModel(), runtime.NumCPU())
-	fmt.Printf("- Go: %s\n", benchutil.CmdFirstLine("go", "version"))
-	fmt.Printf("- C compiler: %s\n", benchutil.CmdFirstLine(cc, "--version"))
-	fmt.Printf("- C flags: `%s`\n", strings.Join(cFlags, " "))
-	fmt.Printf("- Runs per version: %d (alternating chidoli, checked C, unchecked C)\n", runs)
-	fmt.Printf("- Allocations: none (v0.0.1 allocates nothing; all arrays live on the stack)\n\n")
+	writeMachineInfo(os.Stdout, cc, runs)
+	fmt.Println()
 
 	fmt.Println("## Workloads\n\n| Workload | Elements | Warm-up frames | Measured frames | Checksum |\n| --- | ---: | ---: | ---: | ---: |")
 	for _, r := range results {
@@ -91,23 +119,24 @@ func printReport(cc string, runs int, results []workloadResult) {
 		}
 	}
 
-	fmt.Println("\n## Ratios (chidoli median / baseline median)\n\n| Workload | vs checked C | Target | Status | vs unchecked C | Target | Status |\n| --- | ---: | ---: | --- | ---: | ---: | --- |")
+	fmt.Println("\n## Ratios (chidoli median / baseline median)\n\n| Workload | vs checked C | Binding target | Single-run | vs unchecked C | Goal | Single-run |\n| --- | ---: | ---: | --- | ---: | ---: | --- |")
 	for _, r := range results {
 		chiMed := r.stats[0].median
 		rChk := chiMed / r.stats[1].median
 		rUnc := chiMed / r.stats[2].median
-		fmt.Printf("| %s | %.3fx | %.2fx | %s | %.3fx | %.2fx | %s |\n",
+		fmt.Printf("| %s | %s | %.2fx | %s | %s | %.2fx | %s |\n",
 			r.spec.name,
-			rChk, r.spec.targetChecked, ratioStatus(rChk, r.spec.targetChecked),
-			rUnc, r.spec.targetUnchecked, ratioStatus(rUnc, r.spec.targetUnchecked))
+			fmtMedian(rChk, r.spec.targetChecked), r.spec.targetChecked, ratioStatus(rChk, r.spec.targetChecked),
+			fmtMedian(rUnc, r.spec.targetUnchecked), r.spec.targetUnchecked, ratioStatus(rUnc, r.spec.targetUnchecked))
 	}
+	fmt.Println("\nSingle-run status is informational only; run with `-accept` for the binding D19 five-run median decision.")
 }
 
 func ratioStatus(ratio, target float64) string {
 	if ratio <= target {
-		return "pass"
+		return "met"
 	}
-	return "miss"
+	return "missed"
 }
 
 func fmtNs(ns float64) string {
