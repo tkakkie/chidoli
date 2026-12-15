@@ -457,16 +457,21 @@ The orchestrator acts on GitHub as the GitHub App **chidoli-agents**, not as
 the maintainer. It mints tokens (each lasts an hour) with
 [`scripts/app-token.sh`](../scripts/app-token.sh), which reads the App's
 private key from outside the repository (`~/.config/chidoli/app.pem` by
-default). It mints a fresh token for each command that writes to GitHub, so
-none expires mid-pass, and it never exports the token: the agents must not
+default). Every write and push of the App, except the update in
+`wait-merge.sh`, which checks its own token, goes through
+[`scripts/as-app.sh`](../scripts/as-app.sh). It mints a fresh token for
+that one command, gives it no other credentials
+and runs nothing without a token, so it never falls back to the maintainer's
+login. The token is never exported to anything else: the agents must not
 inherit it, and `run-agent.sh` also removes GitHub tokens from their
 environment.
 
 The App cannot change the user-owned project board, so board
 commands run with the maintainer's login. Copilot does not review the App's
 pull requests on its own, so when the orchestrator marks a pull request
-ready it requests that review with the maintainer's login. Nothing else
-that writes uses that login. Commits keep the project's author identity.
+ready it requests that review with the maintainer's login. Apart from these
+and the pushes below, nothing that writes uses that login. Commits keep the
+project's author identity.
 
 The App has no permission to change workflow files; a change to
 `.github/workflows/` is made only on a `human/` branch the maintainer asked
@@ -477,7 +482,7 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 - One agent run at a time per role, and at most two writing runs at once.
 - An agent run times out after one hour. An orchestration session runs
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
-  run` (`run --budget` if it [starts new work](#checkpoints)) and every wait through `hold`, which keep the lock; `hold` also
+  run` (for the App, inside `as-app.sh`; `--budget` if it [starts new work](#checkpoints)) and every wait through `hold`, which keep the lock; `hold` also
   bounds the wait. A session that lost the lock stops at once and does
   nothing more. A session ends at its [checkpoint](#checkpoints); as a
   safety net, after ten hours it starts nothing new: it updates the
