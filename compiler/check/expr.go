@@ -49,14 +49,14 @@ func anchor(e ast.Expr) lexer.Position {
 // A nil expectation means no context. The unknown sentinel means a required
 // context could not be determined, so context-dependent inference is disabled.
 func (c *checker) expr(e ast.Expr, want *valueType) expression {
-	if kind := c.literalKind(e); kind != "" {
+	if kind := c.literalKind(e); kind != nonLiteral {
 		if want == unknown {
 			return expression{typ: unknown}
 		}
 		t := want
 		if !t.numeric() {
 			t = primitives["i64"]
-			if kind == lexer.Float {
+			if kind == floatLiteral {
 				t = primitives["f64"]
 			}
 		}
@@ -229,14 +229,14 @@ func (c *checker) defaultWant(e ast.Expr, want *valueType) *valueType {
 	default:
 		panic("unexpected expression syntax")
 	}
-	if want.numeric() && c.literalKind(e) != "" {
+	if want.numeric() && c.literalKind(e) != nonLiteral {
 		return want
 	}
 	return nil
 }
 
 func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (expression, expression) {
-	leftLiteral, rightLiteral := c.literalKind(left) != "", c.literalKind(right) != ""
+	leftLiteral, rightLiteral := c.literalKind(left) != nonLiteral, c.literalKind(right) != nonLiteral
 	first, second := left, right
 	if leftLiteral && !rightLiteral {
 		first, second = right, left
@@ -308,14 +308,14 @@ func (c *checker) binary(n *ast.Binary, want *valueType) expression {
 		default:
 			panic("unexpected binary operator")
 		}
-		if paired && c.literalKind(n.Left) != "" && c.literalKind(n.Right) == "" {
+		if paired && c.literalKind(n.Left) != nonLiteral && c.literalKind(n.Right) == nonLiteral {
 			// Type the nonliteral first. The literal has its own walk.
 			right := c.expr(n.Right, leftWant)
 			left := c.pairSecond(n.Left, leftWant, right, true, false)
 			result = c.numericOperator(n.Op, left, right)
 			break
 		}
-		if left, ok := ungroup(n.Left).(*ast.Binary); ok && c.literalKind(n.Left) == "" {
+		if left, ok := ungroup(n.Left).(*ast.Binary); ok && c.literalKind(n.Left) == nonLiteral {
 			stack = append(stack, frame{n, want})
 			n, want = left, leftWant
 			continue
@@ -352,7 +352,7 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *valueType, a expression) 
 		want = nil
 		fallthrough
 	case "+", "-", "*", "/", "%", "&", "|", "^":
-		b := c.pairSecond(n.Right, want, a, (c.literalKind(n.Left) != "") != (c.literalKind(n.Right) != ""), false)
+		b := c.pairSecond(n.Right, want, a, (c.literalKind(n.Left) != nonLiteral) != (c.literalKind(n.Right) != nonLiteral), false)
 		return c.numericOperator(op, a, b)
 	default:
 		panic("unexpected binary operator")

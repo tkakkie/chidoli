@@ -163,6 +163,83 @@ fn main() {}`
 	}
 }
 
+func TestFlowBindingCountsPerFunction(t *testing.T) {
+	functions := []struct {
+		name  string
+		count int
+	}{
+		{"main", 0},
+		{"one", 1},
+		{"two", 2},
+		{"three", 3},
+		{"four", 4},
+		{"seven", 7},
+		{"eight", 8},
+		{"one_again", 1},
+	}
+	source := func(unassigned string) string {
+		var out strings.Builder
+		for _, fn := range functions {
+			if fn.count == 0 {
+				fmt.Fprintf(&out, "fn %s() {}\n", fn.name)
+				continue
+			}
+			fmt.Fprintf(&out, "fn %s() {\n", fn.name)
+			for i := 0; i < fn.count; i++ {
+				fmt.Fprintf(&out, "    var v%d: i64\n", i)
+				if fn.name == unassigned && i == fn.count-1 {
+					fmt.Fprintf(&out, "    print(@v%d)\n", i)
+				} else {
+					fmt.Fprintf(&out, "    v%d = 1\n    print(v%d)\n", i, i)
+				}
+			}
+			out.WriteString("}\n")
+		}
+		return out.String()
+	}
+
+	t.Run("all assigned", func(t *testing.T) {
+		if got := Check(parse(t, source(""))); got != nil {
+			t.Fatal(got.Format("test.chi"))
+		}
+	})
+	// Rule 8.1 applies to the last binding of each nonempty function.
+	for _, fn := range functions[1:] {
+		t.Run(fn.name, func(t *testing.T) {
+			requireFlowError(t, source(fn.name), "E5001")
+		})
+	}
+}
+
+func TestFlowLoopDepthPerFunction(t *testing.T) {
+	const nested = `fn nested() {
+    for i in 0..1 {
+        for j in 0..1 {
+            let y: i64
+            y = i + j
+            print(y)
+        }
+    }
+}
+`
+	const outside = `fn outside() {
+    let x: i64
+    for i in 0..1 {
+        @x = i
+    }
+}
+`
+	// Rule 8.4 uses the declaration depth in the current function.
+	for _, test := range []struct{ name, source string }{
+		{"nested first", nested + outside},
+		{"outside first", outside + nested},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			requireFlowError(t, test.source+"fn main() {}\n", "E5002")
+		})
+	}
+}
+
 func TestFrameCostExamples(t *testing.T) {
 	one := "    let a: [4194304]i32 = zeroed()\n"
 	two := one + "    let b: [4194304]i32 = zeroed()\n"

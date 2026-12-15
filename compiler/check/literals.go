@@ -10,40 +10,37 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// Cache classification since the parser represents long operator chains
-// as left-associated trees.
-func (c *checker) literalKind(e ast.Expr) lexer.Kind {
-	if kind, ok := c.literals[e]; ok {
-		return kind
-	}
-	var kind lexer.Kind
+type literalClass uint8
+
+const (
+	unclassified literalClass = iota
+	nonLiteral
+	integerLiteral
+	floatLiteral
+)
+
+func (c *checker) literalKind(e ast.Expr) literalClass {
 	switch n := e.(type) {
 	case *ast.Literal:
 		switch n.Token.Kind {
-		case lexer.Float, lexer.Integer:
-			kind = n.Token.Kind
+		case lexer.Float:
+			return floatLiteral
+		case lexer.Integer:
+			return integerLiteral
 		case "true", "false":
 		default:
 			panic("unexpected literal token")
 		}
-	case *ast.Group:
-		kind = c.literalKind(n.Value)
-	case *ast.Unary:
-		switch n.Op.Kind {
-		case "-", "~":
-			kind = c.literalKind(n.Value)
-		case "not":
-		default:
-			panic("unexpected unary operator")
+	case *ast.Group, *ast.Unary, *ast.Binary:
+		if kind := c.literals[e.ExprID()]; kind != unclassified {
+			return kind
 		}
-	case *ast.Binary:
-		kind = c.binaryLiteralKind(n)
+		return c.literalChainKind(e)
 	case *ast.Name, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.Field, *ast.Index:
 	default:
 		panic("unexpected expression syntax")
 	}
-	c.literals[e] = kind
-	return kind
+	return nonLiteral
 }
 
 func literalOperator(op lexer.Kind) bool {
@@ -57,35 +54,60 @@ func literalOperator(op lexer.Kind) bool {
 	}
 }
 
-func (c *checker) binaryLiteralKind(n *ast.Binary) lexer.Kind {
-	var inline [8]*ast.Binary
+// Walk the left spine and any group or unary wrappers without growing the Go stack.
+// Cache the result while unwinding, including for expressions that are not literals.
+func (c *checker) literalChainKind(e ast.Expr) literalClass {
+	var inline [8]ast.Expr
 	stack := inline[:0]
-	var kind lexer.Kind
-	for literalOperator(n.Op.Kind) {
-		stack = append(stack, n)
-		left, ok := n.Left.(*ast.Binary)
-		if !ok {
-			kind = c.literalKind(n.Left)
-			break
-		}
-		if cached, ok := c.literals[left]; ok {
+	kind := nonLiteral
+walk:
+	for {
+		id := e.ExprID()
+		if cached := c.literals[id]; cached != unclassified {
 			kind = cached
 			break
 		}
-		n = left
+		switch n := e.(type) {
+		case *ast.Group:
+			stack = append(stack, n)
+			e = n.Value
+		case *ast.Unary:
+			switch n.Op.Kind {
+			case "-", "~":
+				stack = append(stack, n)
+				e = n.Value
+			case "not":
+				c.literals[id] = nonLiteral
+				break walk
+			default:
+				panic("unexpected unary operator")
+			}
+		case *ast.Binary:
+			if !literalOperator(n.Op.Kind) {
+				c.literals[id] = nonLiteral
+				break walk
+			}
+			stack = append(stack, n)
+			e = n.Left
+		case *ast.Name, *ast.Literal, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.Field, *ast.Index:
+			kind = c.literalKind(n)
+			break walk
+		default:
+			panic("unexpected expression syntax")
+		}
 	}
 	for i := len(stack) - 1; i >= 0; i-- {
-		n := stack[i]
-		if kind != "" {
+		e := stack[i]
+		if n, ok := e.(*ast.Binary); ok && kind != nonLiteral {
 			right := c.literalKind(n.Right)
 			switch {
-			case right == "":
-				kind = ""
-			case right == lexer.Float:
-				kind = lexer.Float
+			case right == nonLiteral:
+				kind = nonLiteral
+			case right == floatLiteral:
+				kind = floatLiteral
 			}
 		}
-		c.literals[n] = kind
+		c.literals[e.ExprID()] = kind
 	}
 	return kind
 }
