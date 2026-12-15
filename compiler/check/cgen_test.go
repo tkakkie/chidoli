@@ -2,10 +2,85 @@ package check
 
 import (
 	"bufio"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestCBodyTypedefs(t *testing.T) {
+	const source = `fn first() {
+    var local: [2][0]u8
+    print([1, 2, 3][0])
+}
+fn main() {
+    print([4, 5, 6][0])
+    let values = [[7, 8, 9, 10][0], 11]
+    print(values[0])
+}
+`
+	tree := parse(t, source)
+	var previous string
+	for range 2 {
+		var out strings.Builder
+		_, diagnostic, err := Translate(tree, "types.chi", false, &out)
+		if diagnostic != nil || err != nil {
+			t.Fatalf("translate: %v, %v", diagnostic, err)
+		}
+		output := out.String()
+		header, _, found := strings.Cut(output, "#line 1 \"types.chi\"")
+		if !found {
+			t.Fatal("missing source line directive for the first function")
+		}
+		for _, declaration := range []string{
+			"typedef struct { char unused; } chd_arr_0;",
+			"typedef struct { chd_arr_0 e[2]; } chd_arr_1;",
+			"typedef struct { int64_t e[3]; } chd_arr_2;",
+			"typedef struct { int64_t e[4]; } chd_arr_3;",
+			"typedef struct { int64_t e[2]; } chd_arr_4;",
+		} {
+			if count := strings.Count(header, declaration); count != 1 {
+				t.Errorf("found %d copies of %q before the function bodies, want 1", count, declaration)
+			}
+		}
+		if previous != "" && output != previous {
+			t.Fatal("C output differs across translations")
+		}
+		previous = output
+	}
+}
+
+type cWriteFunc func([]byte) (int, error)
+
+func (write cWriteFunc) Write(p []byte) (int, error) { return write(p) }
+
+func TestCOutputErrors(t *testing.T) {
+	writeError := errors.New("write failed")
+	failed := false
+	writer := cWriteFunc(func(p []byte) (int, error) {
+		if failed {
+			t.Fatal("wrote more C after the write error")
+		}
+		if strings.HasPrefix(string(p), "#line 1 \"test.chi\"") {
+			failed = true
+			return 0, writeError
+		}
+		return len(p), nil
+	})
+	costs, diagnostic, err := Translate(parse(t, "fn main() {}\n"), "test.chi", false, writer)
+	if !failed || err != writeError || diagnostic != nil || costs["chdu_main"] != 256 {
+		t.Fatalf("translate = (%v, %v, %v), want main cost 256 and the body write error", costs, diagnostic, err)
+	}
+
+	rejectWriter := cWriteFunc(func([]byte) (int, error) {
+		t.Fatal("wrote C for a rejected program")
+		return 0, nil
+	})
+	costs, diagnostic, err = Translate(parse(t, "fn main() {\n    let x: i32\n    print(x)\n}\n"), "test.chi", false, rejectWriter)
+	if costs != nil || diagnostic == nil || err != nil {
+		t.Fatalf("translate = (%v, %v, %v), want only a diagnostic", costs, diagnostic, err)
+	}
+}
 
 func TestCSourceLines(t *testing.T) {
 	const path = "mapping.chi"

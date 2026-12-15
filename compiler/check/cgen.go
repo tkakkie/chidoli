@@ -1,6 +1,7 @@
 package check
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"math"
@@ -23,9 +24,8 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 		typeNames: make(map[*valueType]string), arrays: make(map[cArray]string),
 		constants: make(map[*value]string),
 	}
-	// Size the function code from source token bytes, excluding comments and
-	// whitespace that contribute little to generated C.
-	g.code.Grow(14 * min(program.TokenBytes, (24<<20)/14))
+	// Literal classification is used by type checking, not by C emission.
+	c.literals = nil
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
@@ -40,21 +40,36 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 			panic("unexpected declaration")
 		}
 	}
+	// Every array is constructed by the checker. Register body types in
+	// construction order so their typedefs precede all function bodies.
+	for _, t := range c.bodyInfo.arrayTypes {
+		g.cType(t)
+	}
+	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
+		stackBudget, costs["chdu_main"], boolNumber(virtualClock), g.path)
+	if err != nil {
+		return costs, nil, err
+	}
+	for _, part := range []string{cRuntime, g.types.String(), g.declarations.String(), g.initializers.String(),
+		"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n"} {
+		if _, err := io.WriteString(out, part); err != nil {
+			return costs, nil, err
+		}
+	}
+	g.types.Reset()
+	g.declarations.Reset()
+	g.initializers.Reset()
+	g.globalInit.Reset()
+	g.code = bufio.NewWriterSize(out, 32<<10)
 	for _, decl := range program.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
 			g.function(fn)
 		}
 	}
-	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
-		stackBudget, costs["chdu_main"], boolNumber(virtualClock), g.path)
-	if err == nil {
-		for _, part := range []string{cRuntime, g.types.String(), g.declarations.String(), g.initializers.String(),
-			"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n", g.code.String(), cEntry} {
-			if _, err = io.WriteString(out, part); err != nil {
-				break
-			}
-		}
+	if err := g.code.Flush(); err != nil {
+		return costs, nil, err
 	}
+	_, err = io.WriteString(out, cEntry)
 	return costs, nil, err
 }
 
@@ -65,14 +80,15 @@ type cArray struct {
 
 type cGenerator struct {
 	*checker
-	nextSourceLine                                      int
-	path                                                string
-	next                                                int
-	typeNames                                           map[*valueType]string
-	arrays                                              map[cArray]string
-	constants                                           map[*value]string
-	parameters                                          map[string]bool
-	types, declarations, initializers, globalInit, code strings.Builder
+	nextSourceLine                                int
+	path                                          string
+	next                                          int
+	typeNames                                     map[*valueType]string
+	arrays                                        map[cArray]string
+	constants                                     map[*value]string
+	parameters                                    map[string]bool
+	types, declarations, initializers, globalInit strings.Builder
+	code                                          *bufio.Writer
 }
 
 func user(name string) string { return "chdu_" + name }
@@ -105,12 +121,16 @@ func cString(s string) string {
 
 // emit writes one C line and tracks the preprocessor's next logical line.
 func (g *cGenerator) emit(at lexer.Position, format string, args ...any) {
+	line := g.code.AvailableBuffer()
 	if g.nextSourceLine == 0 {
-		fmt.Fprintf(&g.code, "#line %d %s\n", at.Line, g.path)
+		line = fmt.Appendf(line, "#line %d %s\n", at.Line, g.path)
 	} else if g.nextSourceLine != at.Line {
-		fmt.Fprintf(&g.code, "#line %d\n", at.Line)
+		line = append(line, "#line "...)
+		line = strconv.AppendInt(line, int64(at.Line), 10)
+		line = append(line, '\n')
 	}
-	fmt.Fprintf(&g.code, format+"\n", args...)
+	line = fmt.Appendf(line, format, args...)
+	g.code.Write(append(line, '\n')) // Flush returns the first write error.
 	g.nextSourceLine = at.Line + 1
 }
 
@@ -139,6 +159,9 @@ func (g *cGenerator) cType(t *valueType) string {
 	var name string
 	switch {
 	case t.record != nil:
+		if g.code != nil {
+			panic("missing C record typedef")
+		}
 		name = user(t.record.Name.Text)
 		fields := g.fields[t.record]
 		fieldTypes := make([]string, len(fields))
@@ -155,6 +178,9 @@ func (g *cGenerator) cType(t *valueType) string {
 		if name = g.arrays[key]; name != "" {
 			g.typeNames[t] = name
 			return name
+		}
+		if g.code != nil {
+			panic("missing C array typedef")
 		}
 		name = fmt.Sprintf("chd_arr_%d", len(g.arrays))
 		g.arrays[key] = name
