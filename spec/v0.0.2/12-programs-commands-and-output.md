@@ -46,8 +46,8 @@ and compiles on its own with the flags of 14.9.
 **12.3** Compiler exit codes: **0** success; **1** compile error (13.1), or a
 layout that `fmt --check` finds wrong (16.4);
 **2** usage error (bad arguments, unreadable file, an output file or
-directory, or the standard output of `check`, that cannot be created or written, C
-compiler failure);
+directory that cannot be created or written, standard output that `check`
+cannot write, C compiler failure);
 **3** internal compiler error. Any input, valid or not, must produce one of
 these within the limits of 12.6; the compiler never crashes, hangs, or exits
 otherwise. This covers `chidoli build`, `check`, `fmt` and the build step of `chidoli run`;
