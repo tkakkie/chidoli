@@ -323,13 +323,15 @@ maintainer.
    issues opened by the maintainer or the agents; new maintainer replies on
    the digest and on covered issues.
 
-   On `main`, every finished run counts, not only the newest; a cancelled
-   one does not, and one still going is left for the next pass. A failed
-   run is dealt with once an issue of the App or the maintainer, open or
-   closed, names its run id. Any other gets that now: in a comment on the
-   open issue for the same fault, or in a new `found-in-review` issue with
-   the `role:` label of whoever can fix it. A fix that needs a protected
-   path is `role: human` and `needs-human`. Auto-merges already on stay on.
+   On `main`, every finished run of the 1,000 newest counts, not only the
+   last; a cancelled one does not, and one still going is left for the next
+   pass. A failed run is dealt with once an issue opened by the App or the
+   maintainer, open or closed, names its run id. Any other gets that now:
+   in a comment on the open issue for the same fault, which loses any
+   `non-blocking` label, or in a new `found-in-review` issue of the current
+   version's milestone with the `role:` label of whoever can fix it. A fix
+   that needs a protected path is `role: human` and `needs-human`.
+   Auto-merges already on stay on.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
    1. An open issue for a failure on `main` whose fix has not started:
@@ -343,8 +345,8 @@ maintainer.
       marks it `needs-human` if the answer would change a decision.
    5. A new file in `inbox/change-requests/`: label it `change-request` and
       `needs-human`.
-   6. An open `found-in-review` issue of the current milestone that is not
-      `non-blocking`; after the freeze, a `non-blocking` one too, alongside
+   6. An open `found-in-review` issue of the current milestone, its fix not
+      started, that is not `non-blocking`; after the freeze, a `non-blocking` one too, alongside
       item 7, which does its follow-through once the revision merges.
    7. The next step of the loop for the current version.
 3. **Dispatch** the item to its role (see [Running the agents](#running-the-agents)).
