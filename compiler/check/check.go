@@ -328,6 +328,9 @@ func (c *checker) wrongName(name lexer.Token) {
 
 func (c *checker) array(at lexer.Position, length int64, elem *valueType) *valueType {
 	t := &valueType{elem: elem, length: length}
+	if c.bodyInfo != nil {
+		c.bodyInfo.arrayTypes = append(c.bodyInfo.arrayTypes, t)
+	}
 	if size := c.layout(elem); length >= 0 && size != 0 {
 		if length > maxTypeSize/size {
 			c.error(at, "E4012", "type exceeds 16 MiB", "")
