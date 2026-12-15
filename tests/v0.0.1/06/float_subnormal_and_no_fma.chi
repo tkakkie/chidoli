@@ -1,0 +1,25 @@
+// rule: 6.7, 12.4
+// expect: run
+// stdout:
+// 5.87747175e-39
+// 1.1125369292536007e-308
+// 0
+// 0
+// 0
+// 1
+// end
+fn main() {
+    let fsub: f32 = 1.17549435e-38 / 2.0
+    let dsub: f64 = 2.2250738585072014e-308 / 2.0
+    let da: f64 = 1.0000000000000002
+    let dc: f64 = -1.0000000000000004
+    let fa: f32 = 1.00000012
+    let fc: f32 = -1.00000024
+    let big: f64 = 1.0e16
+    print(fsub)
+    print(dsub)
+    print((da * da) + dc)
+    print((fa * fa) + fc)
+    print((big + 1.0) - big)
+    print(big + (1.0 - big))
+}
