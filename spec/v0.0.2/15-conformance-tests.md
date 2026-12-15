@@ -128,8 +128,11 @@ fuzzing on random and mutated source files, checking 12.3: it always exits 0,
 
 **15.7** The commands are tested with the same programs. `chidoli check` gives, for a
 `compile-error` test, the first line that 15.3 expects and exit code 1, and for a
-`stop` or `run` test exit code 0. `chidoli fmt --check` accepts every test
-written in the canonical layout (15.2). What `fmt` writes is tested with
+`stop` or `run` test exit code 0. What `check` lists is tested with several copies on
+one line, in global constants and in functions that are never called, of
+different sizes, and with none. `chidoli fmt --check` gives exit code 0 for every test
+written in the canonical layout (15.2), except that one whose expected error is of
+phases 1 to 3 of 13.3 gives that error. What `fmt` writes is tested with
 pairs of files in `tests/v0.0.2/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.

@@ -161,8 +161,9 @@ computed in time and memory linear in the source size. The compiler's own
 resource use (excluding the C compiler) must stay below 1 GiB of memory and
 60 seconds for any input within the limits.
 
-**12.7** `chidoli check` makes every check of this specification that `build`
-makes before it runs the C compiler, and neither runs one nor needs one. If the
+**12.7** `chidoli check` looks for the errors of all phases of 13.3. It has no
+output files, so the checks of 12.2 on those do not apply, and it neither runs nor needs a C
+compiler. If the
 program has an error, it writes the same diagnostic as `build` and exits with code
 1. Otherwise it writes one line to standard output for every call of `copy` in the
 file, global constants and functions that are never called included, in the order of

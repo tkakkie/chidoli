@@ -21,8 +21,9 @@ not reject code that differs from the canonical layout only in ways sections
 
 **16.3** Guarantees of `chidoli fmt`:
 
-- It accepts only files with no lexical or syntax error; otherwise it reports
-  the error as the compiler would and changes nothing.
+- It accepts only files with no error of phases 1 to 3 of 13.3 (limits, lexical and
+  syntax errors); otherwise it reports the error as the compiler would and
+  changes nothing.
 - If its output would break a limit of 12.6 that the input meets, it
   reports **E9001** for that limit, anchored at line 1, column 1, with
   exit code 1, and changes nothing.
@@ -44,10 +45,12 @@ file with all but one `//x` line removed; only that line changes, to
 `// x`.
 
 **16.4** `chidoli fmt <file.chi>` replaces the contents of the file with its
-canonical layout, and does not write to a file that already has it. The
-file ends up with all of the new contents or, if it cannot be written
-(exit code 2), keeps all of the old ones. A symbolic link stays a link, and the
-permissions of the file stay the same.
+canonical layout, and does not write to a file that already has it. It writes the new
+contents to a new file in the same directory, with the permissions of the old one,
+and then gives it the old one's name. If `fmt` may not write to the old file itself, or any step
+fails, the exit code is 2 and the old file stays as it was. If the path is a
+symbolic link, all this is about the file it leads to, and the link stays. Other hard
+links to the old file keep its old contents.
 
 `chidoli fmt --check <file.chi>` writes to no file. It exits with code 0 if the
 file has the canonical layout, byte for byte. If not, it exits with code 1 and
@@ -57,6 +60,8 @@ that differs, or its last line if the file is only too short:
 ```text
 layout <path>:<line>: <message>
 ```
+
+`<path>` and `<line>` are as in 13.1, and the same file gives the same line every time.
 
 Both report the errors of 16.3 in the same way. Other errors of the program, such as
 a wrong type, are not looked for.
