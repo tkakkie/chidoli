@@ -51,10 +51,17 @@ func (c *checker) globalValue(d *ast.Binding) *value {
 		return nil
 	}
 	if g.evaluated {
+		if c.failures != nil {
+			c.replay(d)
+		}
 		return g.value
+	}
+	if c.preparing {
+		defer c.finishCapture(d, c.startCapture())
 	}
 	g.evaluating = true
 	g.value = c.evaluate(g.initializer)
+	g.initializer = expression{}
 	g.evaluating, g.evaluated = false, true
 	return g.value
 }

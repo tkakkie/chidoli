@@ -104,7 +104,7 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 	return c.recordBodyExpr(ungroup(e), c.require(e, result, want))
 }
 
-func (c *checker) constantContext() bool { return c.locals == nil || c.inLength }
+func (c *checker) constantContext() bool { return c.locals == nil || c.lengthLiteral != nil }
 
 func (c *checker) forbidden(at lexer.Position) expression {
 	c.error(at, "E7002", "not allowed in a constant expression", "")
@@ -177,7 +177,16 @@ func (c *checker) explicitCopy(t *valueType, active map[*ast.Struct]bool) int {
 		return 0
 	}
 	if t.copyKind != 0 {
+		if c.failures != nil {
+			c.replay(t.record)
+		}
+		if t.copyKind < 0 {
+			return -1
+		}
 		return t.copyKind - 1
+	}
+	if c.preparing {
+		defer c.finishCapture(t.record, c.startCapture())
 	}
 	active[t.record] = true
 	defer delete(active, t.record)
@@ -196,6 +205,8 @@ func (c *checker) explicitCopy(t *valueType, active map[*ast.Struct]bool) int {
 	}
 	if result == 0 {
 		t.copyKind = 1
+	} else if c.preparing {
+		t.copyKind = -1
 	}
 	return result
 }
