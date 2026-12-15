@@ -5,10 +5,10 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.0.1 is complete: programs of plain
-> values, structs and fixed-size arrays compile and run. The
-> [roadmap](docs/design/roadmap.md) says what each later version adds, and
-> everything may still change.
+> **Status:** early and experimental. v0.0.1 is complete: single-file
+> programs of numbers, booleans, structs and fixed-size arrays compile and
+> run; there are no strings yet. The [roadmap](docs/design/roadmap.md) says
+> what each later version adds, and everything may still change.
 
 ## What it aims for
 
@@ -50,12 +50,15 @@ fn main() {
 }
 ```
 
-This program works today. Save it as `particles.chi` and, with Go and Clang
-installed, run it from the root of this repository:
+This program works today, on Linux and macOS (x86-64 and AArch64). Save it as
+`particles.chi` and, with Go 1.27 or later and Clang installed, run it from the
+root of this repository:
 
 ```sh
 go run ./compiler/cmd/chidoli run particles.chi
 ```
+
+It prints `0`, because every position and velocity starts at zero.
 
 ## An AI-built language
 
@@ -68,8 +71,8 @@ language implementation with minimal human involvement?**
 - Pass/fail is decided by tests and CI, not by any AI.
 - A human only fixes the syntax, accepts each version as complete, and
   approves or rejects changes to recorded decisions. Every human
-  intervention is logged in [`log/interventions.md`](log/interventions.md),
-  and in [`log/archive/`](log/archive/) for accepted versions.
+  intervention is logged in [`log/interventions.md`](log/interventions.md);
+  the rows of an accepted version move to [`log/archive/`](log/archive/).
 
 See [`docs/workflow.md`](docs/workflow.md) for how this works.
 
