@@ -55,6 +55,8 @@ func TestBodyDiagnosticAnchors(t *testing.T) {
 		{"literal on left typed second", "E4001", "let p: Point = zeroed()\nlet x = @1 + p", ""},
 		{"expected type before literal partner", "E4001", "let n: i64 = 0\nlet x: i32 = 1 + (@n)", ""},
 		{"expected type before unary operator", "E4001", "let n: i64 = 0\nlet x: i32 = -@n", ""},
+		{"expected type at inner comparison", "E4001", "let a: i64 = 1\nlet b: i64 = 2\nlet y: i64 = (@a < b) + a", ""},
+		{"expected type at deeper comparison", "E4001", "let a: i64 = 1\nlet b: i64 = 2\nlet y: i64 = ((@a < b) + a) * b - a", ""},
 		{"required select arms", "E4001", "let x: bool = select(true, @1, 2)", ""},
 		{"required wrapping operand", "E4001", "let n: i64 = 0\nlet x: i32 = wrapping_neg(@n)", ""},
 		{"wrapping integer pair", "E4001", "let x = wrapping_add(@1.0, 2.0)", ""},
@@ -234,6 +236,15 @@ print(u8(-1))
 print(1 / 0)
 print(a[99])
 return`)
+	if got := Check(parse(t, source)); got != nil {
+		t.Fatal(got.Format("test.chi"))
+	}
+}
+
+func TestTypedNestedAccess(t *testing.T) {
+	source := inMain(`let b: Bag = Bag{items: [3]}
+let v: i32 = b.items[0]
+print(v)`)
 	if got := Check(parse(t, source)); got != nil {
 		t.Fatal(got.Format("test.chi"))
 	}

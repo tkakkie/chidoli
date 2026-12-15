@@ -155,5 +155,6 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 }
 
 func composite(t *valueType, args []expression) expression {
+	// Clone the operands because execute reuses their backing slice.
 	return computed(t, args, func(v []*value) *value { return &value{elements: slices.Clone(v)} })
 }

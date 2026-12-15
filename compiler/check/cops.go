@@ -165,8 +165,8 @@ descend:
 				designator.Reset()
 				fmt.Fprintf(&designator, "(int64_t)%d", base.length)
 			} else {
-				designator.WriteString(".chdu_")
-				designator.WriteString(n.Name.Text)
+				designator.WriteString(".")
+				designator.WriteString(user(n.Name.Text))
 			}
 		case *ast.Index:
 			at = n.Open
