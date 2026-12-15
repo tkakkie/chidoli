@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fails when a document grows past its size limit ("Budgets" in
 # docs/workflow.md). Files every session loads get the tightest limits.
-# Also checks the inbox files' format and runs the orchestration scripts'
+# Also checks the inbox files' format and the languages used, and runs the orchestration scripts'
 # tests, so CI runs them without a workflow change.
 # Usage: scripts/check-docs.sh
 set -euo pipefail
@@ -52,6 +52,7 @@ done < "$files"
 
 [ "$status" -eq 0 ] && echo "Document sizes are within their limits."
 scripts/check-inbox.sh || status=1
+scripts/check-languages.sh || status=1
 scripts/test-scripts.sh > "$files" 2>&1 || { cat "$files"; status=1; }
 [ "$status" -eq 0 ] && echo "Script tests pass."
 exit $status
