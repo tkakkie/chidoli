@@ -229,48 +229,61 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 // count and read apply to the expression itself or, for a place, its base.
 // An index is always a separate value expression, including on a target.
 func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
-	node = ungroup(node)
-	info := f.expressionInfo(node)
-	if count {
-		f.frameCost += info.typ.size
-	}
-	switch n := node.(type) {
-	case *ast.Name:
-		if b := info.binding; read && path.reachable && b != nil &&
-			!path.definite.has(f.bindings[b].id, f.setDepth) {
-			f.error(n.Position(), "E5001", "possibly uninitialized read of "+n.Token.Text)
+	var inline [8]ast.Expr
+	stack := inline[:0]
+	for {
+		node = ungroup(node)
+		info := f.expressionInfo(node)
+		if count {
+			f.frameCost += info.typ.size
 		}
-	case *ast.Literal:
-	case *ast.Unary:
-		// Only a minus directly on a numeric token is folded (6.3).
-		if _, literal := n.Value.(*ast.Literal); n.Op.Kind != "-" || !literal {
-			f.expr(n.Value, path, true, true)
+		switch n := node.(type) {
+		case *ast.Name:
+			if b := info.binding; read && path.reachable && b != nil &&
+				!path.definite.has(f.bindings[b].id, f.setDepth) {
+				f.error(n.Position(), "E5001", "possibly uninitialized read of "+n.Token.Text)
+			}
+		case *ast.Literal:
+		case *ast.Unary:
+			// Only a minus directly on a numeric token is folded (6.3).
+			if _, literal := n.Value.(*ast.Literal); n.Op.Kind != "-" || !literal {
+				f.expr(n.Value, path, true, true)
+			}
+		case *ast.Binary:
+			stack = append(stack, n.Right)
+			node, count, read = n.Left, true, true
+			continue
+		case *ast.Call:
+			for _, arg := range n.Args {
+				f.expr(arg, path, n.Callee.Text != "copy", true)
+			}
+		case *ast.ArrayLiteral:
+			for _, elem := range n.Elems {
+				f.expr(elem, path, true, true)
+			}
+		case *ast.StructLiteral:
+			for _, field := range n.Fields {
+				f.expr(field.Value, path, true, true)
+			}
+		case *ast.Field:
+			base := f.expressionInfo(n.Base)
+			// Array length evaluates the receiver without reading its stored value.
+			arrayLength := base.typ.elem != nil && n.Name.Text == "len"
+			node, count, read = n.Base, count && !base.place, read && !arrayLength
+			continue
+		case *ast.Index:
+			stack = append(stack, n.Index)
+			node, count = n.Base, count && !f.expressionInfo(n.Base).place
+			continue
+		default:
+			panic("unexpected expression syntax")
 		}
-	case *ast.Binary:
-		f.expr(n.Left, path, true, true)
-		f.expr(n.Right, path, true, true)
-	case *ast.Call:
-		for _, arg := range n.Args {
-			f.expr(arg, path, n.Callee.Text != "copy", true)
+		if len(stack) == 0 {
+			return
 		}
-	case *ast.ArrayLiteral:
-		for _, elem := range n.Elems {
-			f.expr(elem, path, true, true)
-		}
-	case *ast.StructLiteral:
-		for _, field := range n.Fields {
-			f.expr(field.Value, path, true, true)
-		}
-	case *ast.Field:
-		base := f.expressionInfo(n.Base)
-		// Array length evaluates the receiver without reading its stored value.
-		arrayLength := base.typ.elem != nil && n.Name.Text == "len"
-		f.expr(n.Base, path, count && !base.place, read && !arrayLength)
-	case *ast.Index:
-		f.expr(n.Base, path, count && !f.expressionInfo(n.Base).place, read)
-		f.expr(n.Index, path, true, true)
-	default:
-		panic("unexpected expression syntax")
+		i := len(stack) - 1
+		node, count, read = stack[i], true, true
+		stack = stack[:i]
 	}
 }
 

@@ -183,6 +183,32 @@ func TestIntegerConversionCodegenLimits(t *testing.T) {
 	}
 }
 
+func TestNestedCompositeConstants(t *testing.T) {
+	t.Run("arrays in arrays", func(t *testing.T) {
+		runProgram(t, `let a = [[1, 2], [3, 4]]
+
+fn main() {
+    print(a[0][1])
+    print(a[1][0])
+}
+`, "2\n3\n", "")
+	})
+	t.Run("arrays in structs", func(t *testing.T) {
+		runProgram(t, `struct Pair {
+    first: [2]i64
+    second: [2]i64
+}
+
+let pair = Pair{first: [1, 2], second: [3, 4]}
+
+fn main() {
+    print(pair.first[1])
+    print(pair.second[0])
+}
+`, "2\n3\n", "")
+	})
+}
+
 func TestStackBudgetBoundaryAndRelease(t *testing.T) {
 	const source = `fn extra() {}
 fn leaf() {

@@ -1,6 +1,10 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"slices"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+)
 
 func (c *checker) call(n *ast.Call, want *valueType) expression {
 	name := n.Callee.Text
@@ -151,5 +155,6 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 }
 
 func composite(t *valueType, args []expression) expression {
-	return computed(t, args, func(v []*value) *value { return &value{elements: v} })
+	// Clone the operands because execute reuses their backing slice.
+	return computed(t, args, func(v []*value) *value { return &value{elements: slices.Clone(v)} })
 }

@@ -131,25 +131,41 @@ func (c *checker) condition(node ast.Expr) {
 // Accesses on an assignment target must form a place, including intermediate
 // accesses. Index expressions within the target are ordinary value expressions.
 // Target accesses bypass expr, so record their types here for flow checking.
-func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
-	if target != nil {
-		switch n := node.(type) {
+func (c *checker) accessBase(node ast.Expr, want *valueType, target *lexer.Position) expression {
+	var inline [8]ast.Expr
+	stack := inline[:0]
+	for {
+		switch n := ungroup(node).(type) {
 		case *ast.Field:
-			return c.recordBodyExpr(n, c.field(n, target))
+			stack = append(stack, n)
+			node = n.Base
 		case *ast.Index:
-			return c.recordBodyExpr(n, c.index(n, target))
-		case *ast.Name:
-		case *ast.Group, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
-			panic("non-place syntax in assignment target")
+			stack = append(stack, n)
+			node = n.Base
+		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+			base := c.expr(node, nil)
+			for i := len(stack) - 1; i >= 0; i-- {
+				switch access := stack[i].(type) {
+				case *ast.Field:
+					base = c.field(access, base, target)
+				case *ast.Index:
+					base = c.index(access, base)
+				default:
+					panic("unexpected access syntax")
+				}
+				if i == 0 {
+					base = c.require(stack[i], base, want)
+				}
+				base = c.recordBodyExpr(stack[i], base)
+			}
+			return base
 		default:
 			panic("unexpected expression syntax")
 		}
 	}
-	return c.expr(node, nil)
 }
 
-func (c *checker) field(n *ast.Field, target *lexer.Position) expression {
-	base := c.accessBase(n.Base, target)
+func (c *checker) field(n *ast.Field, base expression, target *lexer.Position) expression {
 	if c.constantContext() {
 		return c.forbidden(n.Dot)
 	}
@@ -172,8 +188,7 @@ func (c *checker) field(n *ast.Field, target *lexer.Position) expression {
 	return invalid()
 }
 
-func (c *checker) index(n *ast.Index, target *lexer.Position) expression {
-	base := c.accessBase(n.Base, target)
+func (c *checker) index(n *ast.Index, base expression) expression {
 	i := c.defaultExpr(n.Index, primitives["i64"])
 	if c.constantContext() {
 		return c.forbidden(n.Open)
@@ -190,7 +205,7 @@ func (c *checker) index(n *ast.Index, target *lexer.Position) expression {
 
 func (c *checker) assignment(n *ast.Assign) {
 	at := anchor(n.Target)
-	left := c.accessBase(n.Target, &at)
+	left := c.accessBase(n.Target, nil, &at)
 	want := unknown
 	if left.known() {
 		want = left.typ
