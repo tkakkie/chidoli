@@ -13,13 +13,13 @@ limits=(
   "CLAUDE.md:1000"
   "AGENTS.md:5000"
   ".github/copilot-instructions.md:2000"
-  ".claude/commands/orchestrate.md:5700"
-  "docs/workflow.md:32700"
-  "docs/review-tiers.md:8800"
+  ".claude/commands/orchestrate.md:5900"
+  "docs/workflow.md:33000"
+  "docs/review-tiers.md:9100"
   "docs/decisions.md:16000"
   "spec/v0.0.1-quick-reference.md:8000"
   "spec/v0.0.1.md:120000"
-  "log/interventions.md:8000"
+  "log/interventions.md:8500"
 )
 default_limit=12000
 

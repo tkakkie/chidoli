@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/orchestrate-lock.sh, scripts/supervise.pl,
-# scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh (with a
-# stub gh) and scripts/check-inbox.sh in a
+# scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh and
+# scripts/as-app.sh (with a stub gh) and scripts/check-inbox.sh in a
 # throw-away repository. Run by scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
 set -euo pipefail
@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" "$src/as-app.sh" scripts/
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
 lock="$tmp/.git/chidoli-orchestrate.lock"
@@ -514,12 +514,13 @@ case "$1 $2" in
     json=$(sed -n "${n}p" "$GH_STATES"); [ -n "$json" ] || exit 1
     while [ $# -gt 0 ]; do [ "$1" = --jq ] && { q="$2"; shift; }; shift; done
     printf '%s' "$json" | jq -r "$q" ;;
+  "auth env") echo "$GH_HOST ${GH_REPO:-none} $(ls -A "$GH_CONFIG_DIR" | wc -l | tr -d ' ')" > "$GH_LOG" ;;
   "pr update-branch") [ -z "${GH_FAIL_UPDATE:-}" ] || exit 1
     echo "update $3 ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none}" >> "$GH_LOG" ;;
   *) exit 1 ;;
 esac
 STUB
-printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\n[ -z "$APP_CLOCK" ] || echo "$APP_CLOCK" > "$FAKE_NOW"\nprintf "%%s\\n" "${APP_OUT:-app-token}"\n' > scripts/app-token.sh
+printf '#!/bin/sh\n[ -z "$APP_FAIL" ] || exit 1\n[ -z "${APP_EMPTY:-}" ] || exit 0\n[ -z "$APP_CLOCK" ] || echo "$APP_CLOCK" > "$FAKE_NOW"\nprintf "%%s\\n" "${APP_OUT:-app-token}"\n' > scripts/app-token.sh
 # A clock for the tests that must not depend on timing: with $FAKE_NOW set,
 # date +%s prints the time in that file, for wait-merge and the lock alike.
 printf '#!/bin/sh\nif [ -n "${FAKE_NOW:-}" ] && [ "$*" = +%%s ]; then cat "$FAKE_NOW"; else exec %s "$@"; fi\n' "$(command -v date)" > "$tmp/bin/date"
@@ -629,6 +630,114 @@ expect 1 "wait-merge: a blank App token" env APP_OUT=' ' PATH="$tmp/bin:$PATH" $
 none "nothing written with a blank App token"
 plays "OPEN BEHIND on" "MERGED CLEAN on"
 expect 1 "wait-merge: a failed update" env GH_FAIL_UPDATE=1 PATH="$tmp/bin:$PATH" $W "$tw" 7
+# scripts/as-app.sh, with the same stubs. A write never falls back to the
+# inherited (the maintainer's) login.
+run_a() { env PATH="$tmp/bin:$PATH" GITHUB_TOKEN=inherited GH_TOKEN=inherited "$@"; }
+A=scripts/as-app.sh
+plays
+expect 0 "as-app runs gh" run_a $A "$tw" -- gh pr update-branch 7
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "update 7 app-token none" ] && ok "as-app writes as the App only" || bad "as-app writes as the App only"
+plays
+expect 0 "as-app runs gh with another host and repository set" run_a env GH_HOST=other GH_REPO=other/x/y GH_CONFIG_DIR="$tmp/bin" $A "$tw" -- gh auth env
+[ "$(cat "$GH_LOG" 2>/dev/null)" = "github.com none 0" ] && ok "gh sees neither them nor a stored login" || bad "gh sees neither them nor a stored login"
+plays
+expect 0 "as-app runs gh with --budget" run_a $A "$tw" --budget -- gh pr update-branch 7
+for ac in "APP_FAIL=1" "APP_EMPTY=1" "APP_OUT= " "APP_OUT=null" "APP_OUT=two words"; do
+  plays
+  expect 120 "as-app: no usable App token ($ac)" run_a env "$ac" $A "$tw" -- gh pr update-branch 7
+  none "nothing written without one ($ac)"
+done
+plays
+expect 125 "as-app: no write without the lock" run_a $A nope -- gh pr update-branch 7
+none "nothing written by as-app without the lock"
+expect 125 "as-app: a lost lock is reported before a missing token" run_a env APP_FAIL=1 $A nope -- gh pr update-branch 7
+aepoch=$(cat "$lock/epoch"); echo $(( $(date +%s) - 7300 )) > "$lock/epoch"
+expect 121 "as-app --budget: nothing new at the checkpoint" run_a $A "$tw" --budget -- gh pr update-branch 7
+none "nothing new written at the checkpoint"
+expect 121 "as-app --budget: the checkpoint is reported before a missing token" run_a env APP_FAIL=1 $A "$tw" --budget -- gh pr update-branch 7
+expect 0 "as-app: results are still saved at the checkpoint" run_a $A "$tw" -- gh pr update-branch 7
+echo $(( $(date +%s) - 36100 )) > "$lock/epoch"
+expect 0 "as-app: results are still saved past the budget" run_a $A "$tw" -- gh pr update-branch 7
+echo "$aepoch" > "$lock/epoch"; rm -f "$lock/checkpoint"
+mkdir "$tmp/bin120"; printf '#!/bin/sh\nexit 120\n' > "$tmp/bin120/gh"; chmod +x "$tmp/bin120/gh"
+expect 1 "as-app: a command's own 120 is not a missing token" env PATH="$tmp/bin120:$PATH" $A "$tw" -- gh x
+expect 2 "as-app: no command" run_a $A "$tw" -- gh
+expect 2 "as-app: another command" run_a $A "$tw" -- rm -rf x
+# A stub git logs a push and the credentials its options give.
+cat > "$tmp/bin/git" <<'STUB'
+#!/usr/bin/env bash
+case " $* " in
+  *" push "*)
+    n=1; for a in "$@"; do [ "$a" = push ] && break; n=$((n + 1)); done
+    echo "${*:$n}" > "$GIT_LOG"
+    printf 'protocol=https\nhost=github.com\n\n' | "$REAL_GIT" "${@:1:$((n - 1))}" credential fill | grep -E '^(username|password)=' >> "$GIT_LOG"
+    # With $PUSH_TO, really push there, with the same options.
+    if [ -n "${PUSH_TO:-}" ]; then
+      args=("$@"); args[$(($# - 2))]="$PUSH_TO"
+      GIT_ALLOW_PROTOCOL=file exec "$REAL_GIT" "${args[@]}"
+    fi
+    "$REAL_GIT" "${@:1:$((n - 1))}" config --get-urlmatch http.extraHeader https://github.com/ >> "$GIT_LOG" ;;
+  *) exec "$REAL_GIT" "$@" ;;
+esac
+STUB
+chmod +x "$tmp/bin/git"
+export REAL_GIT GIT_LOG="$tmp/git.log"; REAL_GIT=$(command -v git)
+expect 0 "as-app pushes a branch" run_a $A "$tw" -- push spec/x
+apush="push --no-verify --no-follow-tags --recurse-submodules=no https://github.com/tkakkie/chidoli.git refs/heads/spec/x:refs/heads/spec/x
+username=x-access-token
+password=app-token"
+[ "$(cat "$GIT_LOG")" = "$apush" ] && ok "the push uses the App's token and no force" || bad "the push uses the App's token and no force"
+# The maintainer's credentials in every place git looks.
+mkdir -p "$tmp/home"
+printf 'machine github.com login maint password maint\n' > "$tmp/home/.netrc"
+printf '[credential]\n\thelper = "!echo username=maint; echo password=maint; :"\n[http]\n\textraHeader = "Authorization: maint"\n[url "ssh://git@github.com/"]\n\tpushInsteadOf = https://github.com/\n' > "$tmp/home/.gitconfig"
+git remote add origin ssh://git@github.com/tkakkie/chidoli.git
+git config http.extraHeader "Authorization: maint"
+rm -f "$GIT_LOG"
+expect 0 "as-app pushes with the maintainer's credentials around" run_a env HOME="$tmp/home" $A "$tw" -- push spec/x
+[ "$(cat "$GIT_LOG")" = "$apush" ] && ok "the push sees none of them" || bad "the push sees none of them"
+git config --unset http.extraHeader
+git config url.ssh://git@github.com/.insteadOf https://github.com/
+rm -f "$GIT_LOG"
+expect 1 "as-app: no push with a rewritten address" run_a $A "$tw" -- push spec/x
+expect 1 "as-app: no push with a rewritten address that GIT_CONFIG hides" run_a env GIT_CONFIG=/dev/null $A "$tw" -- push spec/x
+[ -e "$GIT_LOG" ] && bad "nothing was pushed to it" || ok "nothing was pushed to it"
+git config --remove-section url.ssh://git@github.com/; git remote remove origin
+git config remote.https://github.com/tkakkie/chidoli.git.pushurl https://example.com/x.git; rm -f "$GIT_LOG"
+expect 1 "as-app: no push when a remote is named like the address" run_a $A "$tw" -- push spec/x
+[ -e "$GIT_LOG" ] && bad "nothing was pushed to that remote" || ok "nothing was pushed to that remote"
+git config --remove-section remote.https://github.com/tkakkie/chidoli.git
+# A real push, to a local repository, from one whose configuration also asks
+# for the tags and the submodules: only the branch arrives.
+(
+  mkdir "$tmp/only"; cd "$tmp/only"
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+  git init -q --bare to.git; git init -q --bare sub.git; git init -q work; cd work
+  git commit -q --allow-empty -m base    # git looks for submodules after the first commit
+  git init -q sub; git -C sub commit -q --allow-empty -m one
+  git -C sub branch -M main; git -C sub remote add origin "$tmp/only/sub.git"; git -C sub push -q -u origin main
+  git -C sub commit -q --allow-empty -m two
+  printf '[submodule "sub"]\n\tpath = sub\n\turl = %s\n' "$tmp/only/sub.git" > .gitmodules
+  git -c advice.addEmbeddedRepo=false add .gitmodules sub; git config submodule.sub.url "$tmp/only/sub.git"
+  git commit -q -m x; git branch -f spec/x; git tag -a -m v v1
+  git config push.followTags true; git config push.recurseSubmodules on-demand; git config submodule.recurse true
+  cp -R "$tmp/scripts" scripts; printf 'scripts\n' > .git/info/exclude
+  ln -s "$lock" .git/chidoli-orchestrate.lock
+) > /dev/null 2>&1
+subhead() { git -C "$tmp/only/sub.git" rev-parse main; }
+osub=$(subhead)
+only() { ( cd "$tmp/only/work"; env PUSH_TO="$tmp/only/to.git" PATH="$tmp/bin:$PATH" $A "$tw" -- push spec/x ); }
+expect 0 "as-app: a real push from a repository that asks for more" only
+[ "$(git -C "$tmp/only/to.git" for-each-ref --format='%(refname)')" = refs/heads/spec/x ] && ok "only the branch arrives, no tag" || bad "only the branch arrives, no tag"
+[ "$(subhead)" = "$osub" ] && ok "no submodule is pushed" || bad "no submodule is pushed"
+# The same configuration does push both when nothing forbids it.
+( cd "$tmp/only/work"; git push -q "$tmp/only/to.git" refs/heads/spec/x:refs/heads/plain ) > /dev/null 2>&1 || true
+[ "$(git -C "$tmp/only/to.git" for-each-ref refs/tags | wc -l)" -eq 1 ] && [ "$(subhead)" != "$osub" ] && ok "a plain push would have sent both" || bad "a plain push would have sent both"
+rm -f "$GIT_LOG"
+for ab in main -f +spec/x a:main "a b"; do expect 2 "as-app: push refuses '$ab'" run_a $A "$tw" -- push "$ab"; done
+expect 120 "as-app: no push without an App token" run_a env APP_FAIL=1 $A "$tw" -- push spec/x
+[ -e "$GIT_LOG" ] && bad "nothing was pushed" || ok "nothing was pushed"
+rm -f "$tmp/bin/git"; unset REAL_GIT GIT_LOG
 # No update starts once the time or the budget has run out, checked by the
 # real lock under the guard just before the write; the clock is fake.
 plays "OPEN BEHIND on" "MERGED CLEAN on"

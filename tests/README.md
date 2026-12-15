@@ -12,4 +12,32 @@ format is defined by the v0.0.1 specification.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests and
   the generated rule 12.6 limit tests, skipping any unlisted case that does not
   pass yet.
-- `go test -short ./tests/...` skips the generated rule 12.6 limit tests.
+- `go test -short ./tests/...` skips the generated rule 12.6 limit tests, the
+  random differential tests, and the interpreter stop-share check.
+- `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop
+  test (and the random differential tests) with `--sanitize` (rule 14.10), using
+  a longer per-process timeout.
+- `CHIDOLI_SANITIZE=address go test ./tests/...` emits C with
+  `chidoli build --emit-c` and compiles it with `$CC` (default `clang`), the
+  rule 14.9 flags (without `-fstack-usage`), and `-fsanitize=address` (rules
+  14.7 and 14.10), skipping `R0401` stop tests per rule 14.7 and running with
+  `ASAN_OPTIONS=detect_leaks=0`. Any AddressSanitizer report fails the test.
+- Values of `CHIDOLI_SANITIZE` other than empty, `0`, `1`, or `address` fail
+  the test. Set `CC` to choose the C compiler (rule 14.9).
+
+## Random differential tests
+
+`TestRandomDifferential` generates deterministic, valid, terminating v0.0.1
+programs (mixing randomly structured programs — random structs, arrays, globals,
+functions, nested statements, and precedence-mixed expression trees — with a
+full-construct skeleton), builds each with `chidoli build --virtual-clock`
+(plus `--sanitize` when `CHIDOLI_SANITIZE=1`, or `--emit-c` + `-fsanitize=address`
+when `CHIDOLI_SANITIZE=address`), runs the binary and `interp --virtual-clock`
+on the same relative file name, and compares exit code, standard output, and
+the first line of standard error (rule 12.5).
+
+- `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
+- `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).
+- `CHIDOLI_RANDOM_ONLY`: non-negative index to repeat a single program.
+
+Invalid values for any of these variables fail the test.

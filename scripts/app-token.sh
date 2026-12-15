@@ -4,7 +4,9 @@
 # made by the App, not by the maintainer's account.
 #
 # Usage: scripts/app-token.sh
-#   GH_TOKEN=$(scripts/app-token.sh) gh pr create ...
+# To write to GitHub, use scripts/as-app.sh, which calls this: in
+# `GH_TOKEN=$(scripts/app-token.sh) gh ...` a failure here leaves GH_TOKEN
+# empty, and gh then writes with the maintainer's login.
 #
 # Settings (environment variables):
 #   CHIDOLI_APP_ID    the App ID (default: 6196433)
@@ -45,4 +47,4 @@ if [ -z "$installation" ] || [ "$installation" = null ]; then
   exit 1
 fi
 
-call -X POST "$api/app/installations/$installation/access_tokens" | jq -r .token
+call -X POST "$api/app/installations/$installation/access_tokens" | jq -er .token

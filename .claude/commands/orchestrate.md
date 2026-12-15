@@ -10,7 +10,7 @@ Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
 first; if it exits non-zero (122 included), stop at once. Keep the token.
 Run `check <token>` at each step, and every agent run or other wait as
 `hold <token> <seconds> -- <cmd>`. Every commit, push and GitHub write
-goes through `run`: one that starts new work (marking a pull request
+goes through `run` (the App's inside `as-app.sh`, step 0): one that starts new work (marking a pull request
 ready, a Copilot request, updating a branch with `main`) as
 `run <token> --budget -- <cmd>`, which checks the checkpoint again just
 before it runs; one that saves or finishes work (results, reports,
@@ -19,27 +19,30 @@ Copilot is answered) as `run <token> -- <cmd>`. 125 from any: stop at once and d
 nothing more. Begin each pass with `pass <token>`, and each review round
 or Copilot request with `start <token>`. 121 from any: the checkpoint;
 finish as "Checkpoints" in `docs/workflow.md` says. 123: start nothing
-new; update the digest (through `run`), release, report. 122: try again,
-at most three times, then stop as for 125. 2: stop and report.
+new; update the digest, release, report. 122: try again,
+at most three times, then stop as for 125. 120 from `as-app.sh` (no App
+token): try again, at most three times, then start nothing new, release,
+report. 2: stop and report.
 `release <token>` when you finish.
 
 For every pass:
 
-0. Act as the App (see "GitHub identity" in `docs/workflow.md`). Never
-   export the token or print it; mint a fresh one for each command that
-   writes to GitHub: `GH_TOKEN=$(scripts/app-token.sh) scripts/orchestrate-lock.sh run <token> -- gh ...`
-   (the assignment goes first), and push with
-   `scripts/orchestrate-lock.sh run <token> -- git -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$(scripts/app-token.sh)"; }; f' push origin <branch>`
-   from the repository root. Reads, `gh project` commands, the board's
-   GraphQL mutations and Copilot review requests
+0. Act as the App (see "GitHub identity" in `docs/workflow.md`): every
+   write of the App goes through `scripts/as-app.sh <token> -- gh ...`, and
+   its pushes through `scripts/as-app.sh <token> -- push <branch>`
+   (`--budget` before `--` as above), from the repository root; push before
+   `gh pr create --head <branch>`. It runs `run` itself and mints a fresh
+   token each time; never print or export one. The maintainer's login is
+   only for reads, `gh project` commands, the board's GraphQL mutations,
+   Copilot review requests
    (`scripts/orchestrate-lock.sh run <token> --budget -- gh pr edit <n> --add-reviewer @copilot`)
-   use the maintainer's login.
+   and pushes of a requested `human/` branch that changes `.github/workflows/`.
 1. Read the state: the failed runs on `main`
    (`gh run list --branch main --limit 1000 --json databaseId,status,conclusion --jq '.[] | select(.status == "completed" and (.conclusion | IN("success", "cancelled", "skipped", "neutral") | not)) | .databaseId'`);
    for each id that no issue names
    (`gh issue list --state all --search '<id> in:body,comments' --json number,author --jq '.[] | select(.author.login | IN("tkakkie", "app/chidoli-agents")) | .number'`),
    read its failure (`gh run view <id> --log-failed`) and write the issue
-   or comment "One pass" asks for, through plain `run`;
+   or comment "One pass" asks for (`as-app.sh` without `--budget`);
    `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
    any step whose result is already on GitHub),
@@ -60,8 +63,8 @@ For every pass:
    in the worktree (its exit status, never filtered output), and each
    review finding is checked against the specification. Open pull requests
    as drafts with the milestone, labels and board item the workflow asks
-   for. After the review rounds, mark the pull request ready and request
-   Copilot's review (each with `run --budget`), wait for
+   for. After the review rounds, mark the pull request ready (`as-app.sh --budget`) and
+   request Copilot's review (`run --budget`), wait for
    it (`gh event listen` on the pull request), read its
    review body and inline comments (`gh api repos/tkakkie/chidoli/pulls/<n>/reviews`
    and `.../comments`; what it says of the `Tier:` line may be in the body),
