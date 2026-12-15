@@ -1,0 +1,5 @@
+// rule: 7.7
+// expect: compile-error E5007 line 4 column 5
+fn main() {
+    continue
+}

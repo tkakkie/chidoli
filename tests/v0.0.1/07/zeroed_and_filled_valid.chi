@@ -1,0 +1,52 @@
+// rule: 7.2, 10.1
+// expect: run
+// stdout:
+// 0
+// 0
+// 1.5
+// 1.5
+// 0
+// 0
+// 0
+// false
+// 7
+// 0
+// 0
+// end
+struct Info {
+    n: i32
+    x: f32
+    ok: bool
+}
+
+fn make_arr() -> [2]i32 {
+    return filled(7)
+}
+
+fn make_zero() -> Info {
+    return zeroed()
+}
+
+fn take_empty(a: [0]i32) {
+    print(a.len)
+}
+
+fn main() {
+    let a: [4]i32 = zeroed()
+    var b: [3]f32 = filled(1.5)
+    let e: [0]i32 = []
+    let z: Info = make_zero()
+    let m: [2]i32 = make_arr()
+    print(a[0])
+    print(a[3])
+    print(b[0])
+    print(b[2])
+    print(e.len)
+    print(z.n)
+    print(z.x)
+    print(z.ok)
+    print(m[1])
+    b = zeroed()
+    print(b[0])
+    take_empty([])
+}
