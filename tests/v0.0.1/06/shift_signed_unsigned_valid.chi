@@ -1,0 +1,52 @@
+// rule: 6.6
+// expect: run
+// stdout:
+// 1
+// 128
+// 1
+// 64
+// -128
+// 0
+// -1
+// 0
+// -4
+// 1
+// 16
+// -9223372036854775808
+// 9223372036854775808
+// 4
+// 2
+// end
+fn main() {
+    let u: u8 = 1
+    print(u << 0)
+    print(u << 7)
+    let umax: u8 = 255
+    print(umax >> 7)
+    let s: i8 = 1
+    print(s << 6)
+    let sneg: i8 = -1
+    print(sneg << 7)
+    let sz: i8 = 0
+    print(sz << 7)
+    let smin: i8 = -128
+    print(smin >> 7)
+    let smax: i8 = 127
+    print(smax >> 7)
+    let neg7: i32 = -7
+    print(neg7 >> 1)
+    let n: u8 = 3
+    let v: i32 = 8
+    print(v >> n)
+    let i16_val: i16 = 1
+    print(i16_val << 4)
+    let i64_neg: i64 = -1
+    print(i64_neg << 63)
+    let u64_one: u64 = 1
+    print(u64_one << 63)
+    var m: u32 = 1
+    m <<= 2
+    print(m)
+    m >>= 1
+    print(m)
+}
