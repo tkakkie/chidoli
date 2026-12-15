@@ -34,9 +34,8 @@ type Expr interface {
 type Program struct {
 	At
 	Decls []Decl
-	// TokenCount and TokenBytes describe the parsed source for allocation hints.
+	// TokenCount is the number of parsed tokens, used for allocation hints.
 	TokenCount int
-	TokenBytes int
 }
 
 type Function struct {

@@ -24,6 +24,7 @@ func TestBuildPeakMemory(t *testing.T) {
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build chidoli: %v\n%s", err, out)
 	}
+	// This input stresses generated C size, one of the cases covered by rule 12.6.
 	// Each assignment contributes 403 tokens, for 989,665 in the program.
 	line := "    a = 1" + strings.Repeat(" / a", 200) + "\n"
 	body := "    var a: i64 = 1\n" + strings.Repeat(line, 100) + "}\n\n"
@@ -55,7 +56,7 @@ exit 1
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "build", path, "-o", filepath.Join(dir, "program"))
-	cmd.Env = append(os.Environ(), "CC="+cc)
+	cmd.Env = append(os.Environ(), "CC="+cc, "GOGC=100", "GOMEMLIMIT=off")
 	out, err := cmd.CombinedOutput()
 	exit, ok := err.(*exec.ExitError)
 	if !ok || exit.ExitCode() != 2 || string(out) != fmt.Sprintf("usage error: C compiler %q: exit status 77\n", cc) {
@@ -64,10 +65,13 @@ exit 1
 	usage := cmd.ProcessState.SysUsage().(*syscall.Rusage)
 	peak := int64(usage.Maxrss)
 	if runtime.GOOS == "linux" {
+		// Linux reports at least the test process's own peak, which can only raise the figure.
 		peak *= 1024
 	}
 	t.Logf("peak resident memory: %.1f MiB", float64(peak)/(1<<20))
-	if peak <= 0 || peak >= 1<<30 {
-		t.Fatalf("peak resident memory = %d bytes, want a positive value below 1 GiB", peak)
+	// Rule 12.6 allows 1 GiB. The 700 MiB threshold catches a return to
+	// holding the whole generated C in memory for this input.
+	if peak <= 0 || peak >= 700<<20 {
+		t.Fatalf("peak resident memory = %d bytes, want a positive value below 700 MiB", peak)
 	}
 }
