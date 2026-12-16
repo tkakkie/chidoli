@@ -143,7 +143,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E3002 | For 2.6, the name in the declaration; for 4.4, the name in the local declaration (also when the other name is declared later in the file); otherwise the name in the later declaration |
 | E3003, E3004 | The name in the declaration |
 | E3006 | The name of the first top-level declaration named `main` that is not a valid `fn main` (`let main = 2` included), or line 1, column 1 if there is none |
-| E4001 | The first token of the expression whose type is wrong. When the two operands of a pair (6.2) have different types, the operand typed second: `b` in `a + b` with `a: i32` and `b: i64`, `1` in `1 + p`. A literal that cannot take its type (6.1) is itself the anchor, including a folded `-` (6.3): `1` in `let x: f64 = 1 + 2.0` |
+| E4001 | The first token of the expression whose type is wrong (of a `mut` argument, the token after `mut`). When the two operands of a pair (6.2) have different types, the operand typed second: `b` in `a + b` with `a: i32` and `b: i64`, `1` in `1 + p`. A literal that cannot take its type (6.1) is itself the anchor, including a folded `-` (6.3): `1` in `let x: f64 = 1 + 2.0` |
 | E4002, E4015 | The operator token, or the name of the built-in |
 | E4003 | The first token of the condition |
 | E4004 | The first token of the literal, including a folded `-` |
@@ -267,7 +267,7 @@ row).
 | `..=` | E1003 | Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow. |
 | `?` | E1003 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
 | `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
-| `is_utf8` or `copy_string` with a `str` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take a slice, list or array of `u8`. |
+| A `str` as the argument of `is_utf8` or the second argument of `copy_string` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take a slice, list or array of `u8`. |
 | `'` | E1003 | Write a string as `"..."`. There are no character literals. |
 | A `\` that starts no escape | E1008 | The escapes are `\n`, `\t`, `\\`, `\"` and `\u{...}`. Write `\\` for a backslash. |
 | `;` | E1005 | Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`. |
@@ -294,13 +294,15 @@ row).
 | Bad type name | E3004 | Type names are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, below.) |
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
+| An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
 | A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
-| A view declared without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`. |
+| A slice or list declared without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`. (For a list, `var x: List[T] = alloc_list(mut a, n)`.) |
+| A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
 | An integer literal that is E4001 because it has to take `f32` or `f64` (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
 
 E3003 and E3004 convert the name in words, split at each `_`, after a

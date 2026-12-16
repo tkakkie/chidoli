@@ -116,7 +116,8 @@ is accepted ("success" tests catch rules that are too strict).
 - Every trigger in 13.5: the syntax that agents bring from other languages
   must fail with the listed code.
 - Naming: E3003 and E3004 for every kind of name in 4.1, including loop
-  variables and fields, and a field named like a predeclared name (accepted).
+  variables and fields, and a field named like a predeclared name (accepted if it is
+  snake_case, such as `copy`; `Arena` is E3003).
 - Expression statements (E2008) and `if` in expression position (E2009).
 - Literal typing against other checks, each at its anchor: `a[1.0]` is E4001
   at `1.0`; indexing with a variable of a float type is E4006 at `[`;
