@@ -2,8 +2,10 @@
 package check
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,21 +90,54 @@ type checker struct {
 	nextBindingID int
 	lengthLiteral *bool // Set by a struct literal while typing a length.
 	bodyInfo      *bodyInfo
+	copies        map[lexer.Position]*valueType
 }
 
-// Check returns one diagnostic from the first failing phase, or nil.
+// Check returns the first diagnostic for C translation, or nil.
 func Check(program *ast.Program) *lexer.Diagnostic {
 	_, first := analyze(program)
 	return first
 }
 
+// Copy is a call to copy and the layout size of its operand in bytes.
+type Copy struct {
+	lexer.Position
+	Size int64
+}
+
+// Copies checks all language phases and returns the copy calls in source order.
+func Copies(program *ast.Program) ([]Copy, *lexer.Diagnostic) {
+	recorded := make(map[lexer.Position]*valueType)
+	_, diagnostic := analyzeProgram(program, recorded)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	copies := make([]Copy, 0, len(recorded))
+	for at, typ := range recorded {
+		copies = append(copies, Copy{Position: at, Size: typ.size})
+	}
+	slices.SortFunc(copies, func(a, b Copy) int {
+		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
+	})
+	return copies, nil
+}
+
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
+	c, diagnostic := analyzeProgram(program, nil)
+	if diagnostic == nil {
+		diagnostic = pendingFlow(program)
+	}
+	return c, diagnostic
+}
+
+func analyzeProgram(program *ast.Program, copies map[lexer.Position]*valueType) (*checker, *lexer.Diagnostic) {
 	var first *lexer.Diagnostic
 	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
 			first = &d
 		}
 	})
+	c.copies = copies
 	c.declare(program)
 	if first != nil {
 		return c, first
@@ -130,9 +165,6 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	if first == nil {
 		c.literals = nil
 		first = c.checkFlow(program)
-	}
-	if first == nil {
-		first = pendingFlow(program)
 	}
 	return c, first
 }
