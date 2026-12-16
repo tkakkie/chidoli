@@ -117,18 +117,19 @@ func TestSettledDiagnosticHelp(t *testing.T) {
 	}
 }
 
-// Section 12.2 requires a nonempty stem and the .chi suffix. Section 12.5
-// also applies the source-name rule to the interpreter.
+// Rule 12.2 requires a nonempty stem and the .chi suffix. Rule 13.1
+// excludes control bytes from the source path.
 func TestSourceNameUsageError(t *testing.T) {
-	for _, name := range []string{"source.txt", ".chi"} {
+	t.Chdir(t.TempDir())
+	for _, name := range []string{"source.txt", ".chi", "control\x1f.chi"} {
 		path := filepath.Join(t.TempDir(), name)
 		if err := os.WriteFile(path, []byte("fn main() {}\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		for _, command := range []string{"build", "run"} {
+		for _, command := range []string{"build", "run", "check", "fmt"} {
 			t.Run(command+"/"+name, func(t *testing.T) {
 				var stderr bytes.Buffer
-				if code := run([]string{command, "--virtual-clock", path}, &stderr); code != 2 ||
+				if code := run([]string{command, path}, &stderr); code != 2 ||
 					!strings.Contains(stderr.String(), "valid .chi source path") {
 					t.Fatalf("exit %d and stderr %q, want source-name usage error", code, stderr.String())
 				}

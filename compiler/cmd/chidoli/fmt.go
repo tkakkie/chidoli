@@ -104,7 +104,14 @@ func owner(info os.FileInfo) fileOwner {
 	return fileOwner{int(stat.Uid), int(stat.Gid)}
 }
 
-func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
+type replacementFile interface {
+	io.Writer
+	Stat() (os.FileInfo, error)
+	Chown(uid, gid int) error
+	Chmod(mode os.FileMode) error
+}
+
+func writeReplacement(temp replacementFile, original os.FileInfo, out []byte) error {
 	if _, err := temp.Write(out); err != nil {
 		return err
 	}

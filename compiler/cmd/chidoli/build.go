@@ -159,8 +159,7 @@ func (out *outputFile) reserve() error {
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// Even the empty reservation may become an executable on this inode.
-	// Keep a fork from inheriting its writable descriptor.
+	// Keep a fork from inheriting a writable reservation descriptor.
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
 	file, err := os.OpenFile(out.resolved, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
@@ -194,41 +193,99 @@ func (out *outputFile) write(input string, executable bool) error {
 	// descriptor. Hold the lock from before open until after close.
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
-	to, err := os.OpenFile(out.path, os.O_WRONLY, 0)
-	if err != nil {
-		return err
+	// A FIFO swapped in after reservation must not block the open.
+	to, openErr := os.OpenFile(out.path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	var info os.FileInfo
+	switch {
+	case openErr == nil:
+		defer to.Close()
+		info, err = to.Stat()
+	case executable && errors.Is(openErr, syscall.ETXTBSY):
+		// A running executable can be renamed over even where the
+		// kernel refuses to open it for writing. Still check write access.
+		if err := syscall.Access(out.path, 2); err != nil { // W_OK
+			return fmt.Errorf("cannot write %q: %w", out.path, err)
+		}
+		info, err = os.Stat(out.path)
+	default:
+		return openErr
 	}
-	defer to.Close()
-	info, err := to.Stat()
 	if err != nil {
 		return err
 	}
 	if !os.SameFile(info, out.info) {
 		return fmt.Errorf("output changed during build: %q", out.path)
 	}
+	var mode os.FileMode
+	if executable {
+		binary, err := from.Stat()
+		if err != nil {
+			return err
+		}
+		mode = info.Mode() | binary.Mode().Perm()&0111
+		fallback, err := out.replaceExecutable(from, mode)
+		if !fallback {
+			if err == nil {
+				out.created = false
+			}
+			return err
+		}
+		if openErr != nil {
+			return openErr
+		}
+	}
 	if err := to.Truncate(0); err != nil {
 		return err
 	}
 	n, err := io.Copy(to, from)
-	if n != 0 {
+	if !executable && n != 0 {
 		out.created = false
 	}
 	if err != nil {
 		return err
 	}
 	if executable {
-		binary, err := from.Stat()
-		if err != nil {
-			return err
-		}
-		if err := to.Chmod(info.Mode().Perm() | binary.Mode().Perm()&0111); err != nil {
+		if err := to.Chmod(mode); err != nil {
 			return err
 		}
 	}
-	return to.Close()
+	if err := to.Close(); err != nil {
+		return err
+	}
+	out.created = false
+	return nil
 }
 
-func compileC(source, exe string, sanitize bool, stderr io.Writer) error {
+func (out *outputFile) replaceExecutable(from *os.File, mode os.FileMode) (fallback bool, err error) {
+	temp, err := os.CreateTemp(filepath.Dir(out.resolved), ".chidoli-build-*")
+	if err != nil {
+		// The destination can be writable even if its directory is not.
+		return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS), err
+	}
+	defer func() {
+		if err != nil {
+			os.Remove(temp.Name())
+		}
+	}()
+	_, writeErr := io.Copy(temp, from)
+	if writeErr == nil {
+		writeErr = temp.Chmod(mode)
+	}
+	if err := errors.Join(writeErr, temp.Close()); err != nil {
+		return false, err
+	}
+	current, err := os.Stat(out.path)
+	if err != nil || !os.SameFile(current, out.info) {
+		return false, fmt.Errorf("output changed during build: %q", out.path)
+	}
+	target, err := os.Lstat(out.resolved)
+	if err != nil || !os.SameFile(target, out.info) {
+		return false, fmt.Errorf("output changed during build: %q", out.path)
+	}
+	return false, os.Rename(temp.Name(), out.resolved)
+}
+
+func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.Writer) (int, error) {
 	cc := os.Getenv("CC")
 	if cc == "" {
 		cc = "clang"
@@ -249,11 +306,17 @@ func compileC(source, exe string, sanitize bool, stderr io.Writer) error {
 	// Keep the compiler's working directory so relative CC paths resolve
 	// as specified. Clang and GCC place the report beside the executable.
 	cmd := exec.Command(cc, append(args, source, "-o", exe, "-lm")...)
+	// The driver can also pass paths for its own temporary files to tools.
+	cmd.Env = append(os.Environ(), "TMPDIR="+filepath.Dir(source))
 	cmd.Stdout, cmd.Stderr = stderr, stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("C compiler %q: %w", cc, err)
+	code, err := signals.runChild(cmd)
+	if code != 0 {
+		return code, nil
 	}
-	return nil
+	if err != nil {
+		return 0, fmt.Errorf("C compiler %q: %w", cc, err)
+	}
+	return 0, nil
 }
 
 func checkStackReports(dir string, costs map[string]int64) error {
@@ -322,10 +385,52 @@ func checkStackReport(path string, costs map[string]int64, seen map[string]bool)
 	return lines.Err()
 }
 
-func execute(exe string, stderr io.Writer) int {
+type interrupts <-chan os.Signal
+
+func (signals interrupts) pending() int {
+	select {
+	case sig := <-signals:
+		return 128 + int(sig.(syscall.Signal))
+	default:
+		return 0
+	}
+}
+
+func (signals interrupts) runChild(cmd *exec.Cmd) (int, error) {
+	if code := signals.pending(); code != 0 {
+		return code, nil
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	code := 0
+	for {
+		select {
+		case err := <-done:
+			if code == 0 {
+				code = signals.pending()
+			}
+			return code, err
+		case sig := <-signals:
+			// Leave the child in the terminal's process group and direct
+			// forwarded signals only to this child.
+			_ = cmd.Process.Signal(sig)
+			if code == 0 {
+				code = 128 + int(sig.(syscall.Signal))
+			}
+		}
+	}
+}
+
+func (signals interrupts) execute(exe string, stderr io.Writer) int {
 	cmd := exec.Command(exe)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, stderr
-	err := cmd.Run()
+	code, err := signals.runChild(cmd)
+	if cmd.Process == nil && code != 0 {
+		return code
+	}
 	if err == nil {
 		return 0
 	}
