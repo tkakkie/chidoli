@@ -92,9 +92,9 @@ duplicates. It is a pull request of its own, reviewed by its tier:
 
 - No change to the language, its syntax or its safety, and no changed
   expected result in an existing conformance test.
-- The same diagnostics for every conformance program and, byte for byte, the
-  same generated C, unless the pull request says what changes in the C and
-  why.
+- The same diagnostics for every conformance program.
+- Byte for byte the same generated C for every conformance program, unless
+  the pull request says what changes in the C and why.
 - No code shared between the compiler and the interpreter.
 - No abstraction without a named gain, no needless rewrite; fewer lines alone
   are no gain.
