@@ -192,6 +192,9 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		"-128", "127", "255", "-32768", "65535", "-2147483648", "4294967295",
 		"-9223372036854775808", "18446744073709551615",
 		"0.0 / 0.0", "1.0 / 0.0", "-1.0 / 0.0", "-0.0",
+		"arena ", "alloc_zeroed(", "alloc_filled(", "alloc_list(",
+		"append(", "clear(", "copy_string(", "is_utf8(",
+		"ref ", "mut ", "List[", "[]", "str", `\u{`, `""`,
 	}
 	seen := make([]bool, len(required))
 	progs := make([]string, sampleN)
@@ -204,7 +207,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				seen[j] = true
 			}
 		}
-		if i%4 != 0 {
+		if i%8 != 0 {
 			structProgs++
 			st, fn, sr, gl, nest := measureProgramVariety(progs[i])
 			totStmts += st
@@ -241,9 +244,9 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	interpBin := buildImpl(t, interpDir, "interp")
 	runner := testRunner{kind: implInterp, bin: interpBin, timeout: defaultProcessTimeout}
 
-	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201"}
+	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201", "R0501", "R0502", "R0503", "R0504", "R0505"}
 	var stops atomic.Int64
-	var stopKinds [5]atomic.Int64
+	var stopKinds [10]atomic.Int64
 	t.Run("stop_share", func(t *testing.T) {
 		for i := 0; i < sampleN; i++ {
 			i := i
@@ -271,9 +274,10 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		}
 	})
 	share := float64(stops.Load()) / float64(sampleN)
-	t.Logf("stop share over %d programs: %d/%d (%.1f%%) [R0101=%d R0102=%d R0103=%d R0104=%d R0201=%d]",
+	t.Logf("stop share over %d programs: %d/%d (%.1f%%) [R0101=%d R0102=%d R0103=%d R0104=%d R0201=%d R0501=%d R0502=%d R0503=%d R0504=%d R0505=%d]",
 		sampleN, stops.Load(), sampleN, share*100,
-		stopKinds[0].Load(), stopKinds[1].Load(), stopKinds[2].Load(), stopKinds[3].Load(), stopKinds[4].Load())
+		stopKinds[0].Load(), stopKinds[1].Load(), stopKinds[2].Load(), stopKinds[3].Load(), stopKinds[4].Load(),
+		stopKinds[5].Load(), stopKinds[6].Load(), stopKinds[7].Load(), stopKinds[8].Load(), stopKinds[9].Load())
 	if share < 0.15 || share > 0.40 {
 		t.Fatalf("stop share %.1f%% out of [15%%, 40%%]", share*100)
 	}

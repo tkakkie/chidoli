@@ -35,10 +35,11 @@ carried over, and the rest are in the history.
 
 ## Random differential tests
 
-`TestRandomDifferential` generates deterministic, valid, terminating v0.0.1
-programs (mixing randomly structured programs — random structs, arrays, globals,
-functions, nested statements, and precedence-mixed expression trees — with a
-full-construct skeleton), builds each with `chidoli build --virtual-clock`
+`TestRandomDifferential` generates deterministic, valid, terminating
+programs (half of them with the strings, borrows, arenas, slices and lists of v0.0.2
+in `random_views_test.go`; the rest with random structs, arrays, globals, functions,
+nested statements and precedence-mixed expression trees, or a full-construct
+skeleton), builds each with `chidoli build --virtual-clock`
 (plus `--sanitize` when `CHIDOLI_SANITIZE=1`, or `--emit-c` + `-fsanitize=address`
 when `CHIDOLI_SANITIZE=address`), runs the binary and `interp --virtual-clock`
 on the same relative file name, and compares exit code, standard output, and
