@@ -23,6 +23,8 @@ func TestValueTypeDepth(t *testing.T) {
 	for _, tt := range []struct{ name, before, after string }{
 		{"1000 structs", "", main},
 		{"1001 structs", "", over + main},
+		{"deepest field first", "", "struct @Outer {\n    field: S1000\n    other: u8\n}\n\n" + main},
+		{"deepest field last", "", "struct @Outer {\n    other: u8\n    field: S1000\n}\n\n" + main},
 		{"forward reference", over, main},
 		{"outer struct with unknown field size", "struct Outer {\n    field: Over\n}\n\n" + over, main},
 		{"array field", "", "struct Outer {\n    field: @[1]S1000\n}\n\n" + main},
@@ -35,6 +37,7 @@ func TestValueTypeDepth(t *testing.T) {
 		{"mixed at depth 1000", "", "struct Outer {\n    field: [1]S998\n}\n\n" + main},
 		{"mixed at depth 1001", "", "struct @Outer {\n    field: [1]S999\n}\n\n" + main},
 		{"empty array", "", "fn main() {\n    var array: @[0]S1000\n}\n"},
+		{"empty array in struct", "", "struct @Outer {\n    field: [0]S999\n}\n\n" + main},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			source := tt.before + chain.String() + tt.after
