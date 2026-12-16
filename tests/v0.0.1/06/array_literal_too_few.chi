@@ -1,5 +1,0 @@
-// rule: 6.16, 13.3
-// expect: compile-error E4018 line 4 column 21
-fn main() {
-    let a: [3]i32 = [true, false]
-}

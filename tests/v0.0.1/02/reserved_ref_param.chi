@@ -1,5 +1,0 @@
-// rule: 2.5, 13.5
-// expect: compile-error E1004 line 3 column 9
-fn take(ref x: i32) {}
-
-fn main() {}

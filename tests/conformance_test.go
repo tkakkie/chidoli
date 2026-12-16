@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-var testVersions = []string{"v0.0.1", "v0.0.2"}
+var testVersions = []string{"v0.0.2"}
 
 const (
 	defaultProcessTimeout  = 10 * time.Second

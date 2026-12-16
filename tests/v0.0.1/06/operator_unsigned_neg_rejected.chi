@@ -1,6 +1,0 @@
-// rule: 6.4
-// expect: compile-error E4002 line 5 column 13
-fn main() {
-    let x: u32 = 1
-    let y = -x
-}

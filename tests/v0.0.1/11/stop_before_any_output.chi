@@ -1,7 +1,0 @@
-// rule: 11.1, 11.2
-// expect: stop R0102 line 5 column 15
-fn main() {
-    let x: i32 = 0
-    let y = 1 / x
-    print(y)
-}

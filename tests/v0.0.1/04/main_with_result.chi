@@ -1,5 +1,0 @@
-// rule: 4.7
-// expect: compile-error E3006 line 3 column 4
-fn main() -> i32 {
-    return 0
-}

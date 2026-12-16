@@ -2,9 +2,9 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification. Both `tests/v0.0.1/` and
-`tests/v0.0.2/` are checked; `tests/v0.0.1/` stays until the compiler's list
-has moved to v0.0.2.
+format is defined by section 15 of the specification. The tests of the
+current version are in `tests/v0.0.2/`; those of v0.0.1 that still hold were
+carried over, and the rest are in the history.
 
 ## Running
 
