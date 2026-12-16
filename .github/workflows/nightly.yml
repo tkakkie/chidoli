@@ -133,7 +133,8 @@ jobs:
           set -o pipefail
           base="" previous=""
           if [ "$EVENT" = pull_request ]; then
-            base=$(git rev-parse HEAD^1)   # main, as merged for this test
+            # main, as merged for this test, by the same rule.
+            base=$(echo "0 success $(git rev-parse HEAD^1)" | scripts/nightly-history.sh true | awk '{ print $2 }')
           else
             # Finished nightly runs on main, newest first; pushes are none.
             # One query per event: each can return 1,000 runs at most.
@@ -141,13 +142,17 @@ jobs:
               gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=$event&per_page=100" \
                 --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.conclusion) \(.head_sha)"'
             done | sort -rn > "$RUNNER_TEMP/runs"
-            if [ "$COMPARE" = true ]; then
-              base=$(awk '$2 == "success" { print $3; exit }' "$RUNNER_TEMP/runs")
-            fi
-            # The two newest. A run without results breaks the row; results
-            # that cannot be fetched fail the job.
+            # Only runs with the workloads and the measurement of this commit
+            # count, for the baseline and for targets missed three times in a
+            # row, also when no baseline is compared. A new runner needs no
+            # such care: both versions are measured here.
+            scripts/nightly-history.sh "$COMPARE" < "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/history"
+            cat "$RUNNER_TEMP/history"
+            base=$(awk '$1 == "base" { print $2 }' "$RUNNER_TEMP/history")
+            # A run without results breaks the row; results that cannot be
+            # fetched fail the job.
             n=0
-            for id in $(awk 'NR <= 2 { print $1 }' "$RUNNER_TEMP/runs"); do
+            for id in $(awk '$1 == "previous" { print $2, $3 }' "$RUNNER_TEMP/history"); do
               found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=compile-time" \
                 --jq '[.artifacts[] | select(.expired | not)] | length')
               if [ "$found" -gt 0 ]; then
@@ -157,13 +162,6 @@ jobs:
               fi
             done
             [ "$n" -eq 2 ] || previous=""
-          fi
-          # The first run after a change of the workloads only records
-          # (docs/design/compile-time.md). A new runner needs no exemption:
-          # both versions are measured here.
-          if [ -n "$base" ] && ! git diff --quiet "$base" HEAD -- bench/gen bench/compiletime; then
-            echo "The workloads or their measurement changed since $base: no comparison."
-            base="" previous=""
           fi
           if [ -n "$base" ]; then
             git worktree add --detach "$RUNNER_TEMP/baseline" "$base"

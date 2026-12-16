@@ -2,7 +2,8 @@
 # Tests scripts/orchestrate-lock.sh, scripts/supervise.pl,
 # scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh and
 # scripts/as-app.sh (with a stub gh) and scripts/check-inbox.sh in a
-# throw-away repository. Run by scripts/check-docs.sh, so CI runs it.
+# throw-away repository, and runs scripts/test-nightly-history.sh. Run by
+# scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
 set -euo pipefail
 
@@ -935,6 +936,8 @@ rm scripts/*
 sed '/^inline=(/,/^)/s/^  .*//' "$C" | sed 's/^other_files=.*/other_files=""/' > scripts/check-languages.sh
 expect 0 "languages: no exceptions left" bash scripts/check-languages.sh
 cd "$tmp"
+
+"$src/test-nightly-history.sh" || failed=1
 
 [ "$failed" -eq 0 ] && echo "All script tests pass."
 exit $failed
