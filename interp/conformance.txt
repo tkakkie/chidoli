@@ -46,6 +46,8 @@ v0.0.2/05/type_positions_valid.chi
 v0.0.2/06/array_literal_valid.chi
 v0.0.2/06/borrow_eval_order_valid.chi
 v0.0.2/06/call_valid.chi
+v0.0.2/06/const_eval_conv_f32_rounding_valid.chi
+v0.0.2/06/const_eval_shift_max_valid.chi
 v0.0.2/06/const_expr_valid.chi
 v0.0.2/06/const_forward_ref_and_non_cycle_valid.chi
 v0.0.2/06/const_vs_runtime_eval_valid.chi
