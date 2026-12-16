@@ -1,7 +1,6 @@
 package check
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -197,7 +196,8 @@ func TestNamingSuggestionsRejectInvalidResult(t *testing.T) {
 		t.Run(test.code, func(t *testing.T) {
 			var got lexer.Diagnostic
 			c := checker{report: func(d lexer.Diagnostic) { got = d }}
-			if c.naming(name, test.structure) || got.Code != test.code || got.Help != test.help {
+			c.naming(name, test.structure)
+			if got.Code != test.code || got.Help != test.help {
 				t.Errorf("got %#v, want %s with help %q", got, test.code, test.help)
 			}
 		})
@@ -205,24 +205,29 @@ func TestNamingSuggestionsRejectInvalidResult(t *testing.T) {
 }
 
 func TestIndependentDiagnostics(t *testing.T) {
-	tests := []struct{ source, codes string }{
+	tests := []struct{ source, code string }{
 		{"let x: u8 = 300 + unknown", "E3001"},
 		{"let x: i32 = missing + true", "E3001"},
 		{"let x: u8 = -(1.0)", "E4001"},
 		{"let x = 1 << 1.0", "E4001"},
 		{"let a: i32 = 3\nlet b: i64 = 4\nlet x = a + b", "E4001"},
-		{"let x: Missing = 300\nlet y: Missing = zeroed()", "E3001 E3001"},
-		{"let x: i32 = [unknown, zeroed(), filled(0)]", "E4001 E3001"},
+		{"let x: Missing = 300", "E3001"},
+		{"let y: Missing = zeroed()", "E3001"},
+		{"let x: i32 = [0, zeroed(), filled(0)]", "E4001"},
+		{"let x: [1]i32 = [unknown]", "E3001"},
 		{"let x: i32 = filled(zeroed())", "E4001"},
-		{"let x = f32(1, missing)", "E4007 E3001"},
-		{"let x = bool(missing)", "E3001 E4014"},
-		{"let x = clock_ns(missing).len", "E7002 E7002"},
-		{"let x = missing[other]", "E3001 E3001 E7002"},
-		{"fn f(a: [1 / 0 == 0]i32) {}", "E4010 E7001"},
+		{"let x = f32(1, 2)", "E4007"},
+		{"let x = f32(missing)", "E3001"},
+		{"let x = bool(1)", "E4014"},
+		{"let x = clock_ns(missing)", "E7002"},
+		{"let x = (1).len", "E7002"},
+		{"let x = (1)[0]", "E7002"},
+		{"fn f(a: [1 == 0]i32) {}", "E4010"},
+		{"fn f(a: [1 / 0]i32) {}", "E7001"},
 		{"fn f(a: [2147483648]u8) {}", "E4010"},
-		{"let n = clock_ns()\nlet values: [n]i32 = [true]", "E7002 E4001"},
+		{"let n = 1\nlet values: [n]i32 = [true]", "E4001"},
 		{"let n = clock_ns()\nlet values: [n]i32 = [1]", "E7002"},
-		{"let n = clock_ns()\nlet values: [n]i32 = filled(true)", "E7002 E4001"},
+		{"let n = 1\nlet values: [n]i32 = filled(true)", "E4001"},
 		{"let n = clock_ns()\nlet values: [n]i32 = filled(1)", "E7002"},
 		{"let x: [16777217]u8 = [1, 2]", "E4012"},
 		{"let a: [2]i32 = zeroed()\nlet x: [1]i32 = a", "E4001"},
@@ -230,34 +235,23 @@ func TestIndependentDiagnostics(t *testing.T) {
 		{"let a = f32(1.0)\nlet x = copy(a)", "E6002"},
 		{"let a = missing\nlet x = copy(a)", "E3001"},
 		{"let a = i32(b)\nlet b = a\nlet c = a + true", "E7003"},
-		{"let a: i64 = b / 0\nlet b = a\nlet c = missing + a", "E7003 E3001"},
+		{"let a: i64 = b / 0\nlet b = a", "E7003"},
+		{"let a = 1\nlet c = missing + a", "E3001"},
 		{"let a = missing\nlet b = (1 / 0) + a", "E3001"},
 		{"let a: i64 = missing\nlet b = (1 / 0) + a", "E3001"},
 		{"let a: i64 = 1 / 0\nlet b = a / 0", "E7001"},
 		{"struct Box {\n    n: i64\n    n: Box\n}\nlet b = Box{n: 1}", "E3002"},
-		{"struct Box {\n    n: i64\n    n: Missing\n}\nlet b = Box{n: 1}", "E3002 E3001"},
+		{"struct Box {\n    n: Missing\n}\nlet b = Box{n: 1}", "E3001"},
 		{"struct Box {\n    n: i64\n    n: [16777216]u8\n}\nlet b = Box{n: 1}\nlet alias = b", "E3002"},
-		{"let a = 1\nlet a: i64 = 1 / 0\nlet b: [a]i32 = [1]", "E3002 E7001"},
+		{"let a = 1\nlet a: i64 = 1\nlet b: [a]i32 = [1]", "E3002"},
+		{"let a: i64 = 1 / 0\nlet b: [a]i32 = [1]", "E7001"},
 		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0", "E9001"},
-		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0\nfn f(x: [e]u8) {}", "E7001 E9001"},
+		{"let e = 1 / 0\nfn f(x: [e]u8) {}", "E7001"},
 	}
 	for _, test := range tests {
 		t.Run(test.source, func(t *testing.T) {
-			program := parse(t, test.source+"\nfn main() {}")
-			var first *lexer.Diagnostic
-			var codes []string
-			checkProgram(program, func(d lexer.Diagnostic) {
-				if first == nil {
-					first = &d
-				}
-				codes = append(codes, d.Code)
-			})
-			assertFirstDiagnostic(t, program, first)
-			want := strings.Fields(test.codes)
-			slices.Sort(codes)
-			slices.Sort(want)
-			if !slices.Equal(codes, want) {
-				t.Errorf("got %v, want %v", codes, want)
+			if got := Check(parse(t, test.source+"\nfn main() {}")); got == nil || got.Code != test.code {
+				t.Errorf("got %v, want %s", got, test.code)
 			}
 		})
 	}
@@ -301,11 +295,9 @@ fn f(x: [n]i16) -> Box {
     return zeroed()
 }
 fn main() {}`
-	program := parse(t, source)
-	checkProgram(program, func(d lexer.Diagnostic) {
-		t.Fatal(d.Format("test.chi"))
-	})
-	assertFirstDiagnostic(t, program, nil)
+	if got := Check(parse(t, source)); got != nil {
+		t.Fatal(got.Format("test.chi"))
+	}
 }
 
 func TestComputedSignatureArrayLengths(t *testing.T) {
@@ -337,11 +329,10 @@ let equal = rounded == 16777216.0
 let nan = 0.0 / 0.0
 let unordered = nan != nan
 fn main() {}`
-	program := parse(t, source)
-	c := checkProgram(program, func(d lexer.Diagnostic) {
-		t.Fatal(d.Format("test.chi"))
-	})
-	assertFirstDiagnostic(t, program, nil)
+	c, diagnostic := analyze(parse(t, source))
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
 	ints := map[string]int64{"count": -3, "rem": -1, "shift": -4, "bits": 255}
 	for name, want := range ints {
 		if got := c.globalValue(c.names[name].(*ast.Binding)); got == nil || got.integer.Int64() != want {
@@ -356,24 +347,5 @@ fn main() {}`
 	layout := c.records[c.names["Layout"].(*ast.Struct)]
 	if c.layout(layout) != 16 || layout.align != 8 {
 		t.Errorf("layout is %d bytes, alignment %d", layout.size, layout.align)
-	}
-}
-
-// Inspect all declaration diagnostics and the checker state for unit tests.
-// The compiler itself exposes the first diagnostic through analyze.
-func checkProgram(program *ast.Program, report func(lexer.Diagnostic)) *checker {
-	c := newChecker(program, report)
-	c.declare(program)
-	c.cycles(program.Decls)
-	c.sizeDeclarations(program)
-	c.evaluateGlobals(program)
-	return c
-}
-
-func assertFirstDiagnostic(t *testing.T, program *ast.Program, want *lexer.Diagnostic) {
-	t.Helper()
-	got := Check(program)
-	if (got == nil) != (want == nil) || got != nil && *got != *want {
-		t.Errorf("Check = %v, want first diagnostic %v", got, want)
 	}
 }

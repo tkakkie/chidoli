@@ -63,7 +63,7 @@ func (c *checker) sharedCall(n *ast.Call, want *checkedType) expression {
 			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
 			return invalid()
 		}
-		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
+		switch c.explicitCopy(arg.typ) {
 		case copyForbidden:
 			c.forbidCopy(n.Args[0].Value, arg.typ)
 			return invalid()

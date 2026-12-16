@@ -99,11 +99,11 @@ var wordBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 var acronymBoundary = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
 
 type global struct {
-	typing, typed, cyclic, overBudget, invalid bool
-	initializer                                expression
-	typ                                        *checkedType
-	evaluating, evaluated                      bool
-	value                                      *value
+	typing, typed bool
+	initializer   expression
+	typ           *checkedType
+	evaluated     bool
+	value         *value
 }
 
 type checker struct {
@@ -114,8 +114,6 @@ type checker struct {
 	types         map[ast.Type]*checkedType
 	literals      []literalClass
 	globals       map[*ast.Binding]*global
-	recursive     map[*ast.Struct]bool
-	enforceBudget bool
 	report        func(lexer.Diagnostic)
 	preparing     bool
 	failures      map[any]*lexer.Diagnostic
@@ -206,8 +204,8 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
 		literals:    make([]literalClass, program.ExprCount),
-		globals:     make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
-		report: report,
+		globals:     make(map[*ast.Binding]*global),
+		report:      report,
 	}
 }
 
@@ -225,7 +223,6 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 				c.error(d.Name.Position, "E9001", "global constants exceed 64 MiB", "")
 				overBudget = true
 			}
-			g.overBudget = overBudget
 		case *ast.Function:
 			for _, param := range d.Params {
 				c.resolveParam(param)
@@ -239,7 +236,6 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 
 func (c *checker) evaluateGlobals(program *ast.Program) {
 	// Array lengths have already pulled in all values needed for sizing.
-	c.enforceBudget = true
 	for _, decl := range program.Decls {
 		if d, ok := decl.(*ast.Binding); ok {
 			c.globalValue(d)
@@ -247,13 +243,12 @@ func (c *checker) evaluateGlobals(program *ast.Program) {
 	}
 }
 
-// The cycle pass rejects cyclic components before prepare runs. Each
-// cross-declaration call therefore finds a prepared cache entry. Calls within
-// a declaration still follow the syntax. Each operation keeps its first
-// diagnostic, including diagnostics from cache hits it actually needed.
-// The source-order pass then encounters those diagnostics at the same
-// calls as before. The size pass runs before consuming initializer values
-// for their own sake, so an over-budget program still fails in that pass.
+// The cycle pass rejects cyclic components before prepare runs. Dependencies
+// are normally prepared before their consumers. Resolving the element of a
+// forbidden view type can still reach a declaration before its turn.
+// Each operation keeps its first diagnostic, including diagnostics from
+// cache hits it needed. The source-order passes replay those diagnostics
+// where they are needed, with sizing before standalone initializer values.
 func (c *checker) prepare(order []ast.Decl) {
 	c.preparing = true
 	for _, decl := range order {
@@ -263,7 +258,7 @@ func (c *checker) prepare(order []ast.Decl) {
 		case *ast.Struct:
 			t := c.records[d]
 			c.layout(t)
-			c.explicitCopy(t, make(map[*ast.Struct]bool))
+			c.explicitCopy(t)
 		case *ast.Binding:
 			c.globalValue(d)
 		default:
@@ -310,7 +305,7 @@ func (c *checker) error(at lexer.Position, code, message, help string) {
 	c.note(&lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
 }
 
-func (c *checker) naming(name lexer.Token, structure bool) bool {
+func (c *checker) naming(name lexer.Token, structure bool) {
 	code, message, help := "E3003", "invalid snake_case name", "Names of functions, variables and fields are snake_case."
 	pattern := snake
 	if structure {
@@ -318,7 +313,7 @@ func (c *checker) naming(name lexer.Token, structure bool) bool {
 		code, message, help = "E3004", "invalid PascalCase name", "Type names are PascalCase."
 	}
 	if pattern.MatchString(name.Text) {
-		return true
+		return
 	}
 	separated := acronymBoundary.ReplaceAllString(name.Text, "${1}_${2}")
 	separated = wordBoundary.ReplaceAllString(separated, "${1}_${2}")
@@ -339,7 +334,6 @@ func (c *checker) naming(name lexer.Token, structure bool) bool {
 		}
 	}
 	c.error(name.Position, code, message, help)
-	return false
 }
 
 func predeclared(name string) bool {
@@ -380,10 +374,7 @@ func (c *checker) declare(program *ast.Program) {
 			c.names[name.Text] = decl
 		}
 		_, structure := decl.(*ast.Struct)
-		valid := c.naming(name, structure)
-		if d, ok := decl.(*ast.Binding); ok {
-			c.globals[d].invalid = !valid || name.Text == "main"
-		}
+		c.naming(name, structure)
 	}
 	if !hasMain && !wrongMain {
 		c.error(lexer.Position{Line: 1, Column: 1}, "E3006", "missing fn main()", "")
@@ -425,9 +416,7 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 func (c *checker) typeGlobal(d *ast.Binding) *global {
 	g := c.globals[d]
 	if g.typed || g.typing {
-		if c.failures != nil {
-			c.replay(g)
-		}
+		c.replay(g)
 		return g
 	}
 	if c.preparing {
@@ -438,7 +427,8 @@ func (c *checker) typeGlobal(d *ast.Binding) *global {
 	if d.Value == nil {
 		c.error(d.Name.Position, "E7002", "global constant needs an initializer", "")
 	} else {
-		// This matters when a length first types a constant, which prepare avoids and the test-only path allows.
+		// An invalid view element can lead from an array length to a global
+		// whose initializer has yet to be typed in its own context.
 		lengthLiteral := c.lengthLiteral
 		c.lengthLiteral = nil
 		g.initializer = c.useValue(d.Value, g.typ)
@@ -484,9 +474,7 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		return nil
 	}
 	if t := c.types[node]; t != nil {
-		if c.failures != nil {
-			c.replay(node)
-		}
+		c.replay(node)
 		return t
 	}
 	if c.preparing {
@@ -605,9 +593,7 @@ func (c *checker) layout(t *checkedType) int64 {
 	}
 	record := t.record
 	if t.layoutStarted {
-		if c.failures != nil {
-			c.replay(t)
-		}
+		c.replay(t)
 		return t.size
 	}
 	if c.preparing {
@@ -616,7 +602,7 @@ func (c *checker) layout(t *checkedType) int64 {
 	t.layoutStarted = true
 	size, align := int64(0), int64(1)
 	depth := 0
-	valid := !c.recursive[record] && len(c.fields[record]) != 0
+	valid := true
 	for _, field := range c.fields[record] {
 		ft := c.resolve(field.Type)
 		if c.layout(ft) == 0 {
@@ -639,10 +625,6 @@ func (c *checker) layout(t *checkedType) int64 {
 		default:
 			t.size, t.align, t.depth = size, align, depth
 		}
-	}
-	// Duplicate fields are still checked, but cannot affect layout.
-	for i := range record.Fields {
-		c.resolve(record.Fields[i].Type)
 	}
 	return t.size
 }

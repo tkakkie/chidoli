@@ -31,7 +31,7 @@ type bodyBinding struct {
 }
 
 func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
-	if c.bodyInfo != nil && !c.constantContext() {
+	if !c.constantContext() {
 		info := bodyExpression{typ: e.typ, place: e.place()}
 		if e.local != nil {
 			info.binding = e.local.binding

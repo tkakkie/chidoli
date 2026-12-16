@@ -82,7 +82,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		} else if d, ok := c.names[n.Token.Text].(*ast.Binding); ok {
 			g := c.typeGlobal(d)
 			t := g.typ
-			if t == nil || g.cyclic && d.Type == nil {
+			if t == nil {
 				t = unknown
 			}
 			result = expression{typ: t, global: d}
@@ -192,7 +192,7 @@ func (c *checker) useValue(node ast.Expr, want *checkedType) expression {
 
 func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expression {
 	if e.known() && e.place() && want != unknown {
-		switch c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) {
+		switch c.explicitCopy(e.typ) {
 		case copyForbidden:
 			c.forbidCopy(node, e.typ)
 			e.bad, e.copyError = true, true
@@ -225,7 +225,7 @@ const (
 	copyForbidden
 )
 
-func (c *checker) explicitCopy(t *checkedType, active map[*ast.Struct]bool) copyKind {
+func (c *checker) explicitCopy(t *checkedType) copyKind {
 	switch t.kind {
 	case arrayKind:
 		return copyExplicit
@@ -239,23 +239,16 @@ func (c *checker) explicitCopy(t *checkedType, active map[*ast.Struct]bool) copy
 	default:
 		panic("unexpected copy type")
 	}
-	if active[t.record] {
-		return copyUnknown
-	}
 	if t.copyKind != copyUnchecked {
-		if c.failures != nil {
-			c.replay(t.record)
-		}
+		c.replay(t.record)
 		return t.copyKind
 	}
 	if c.preparing {
 		defer c.finishCapture(t.record, c.startCapture())
 	}
-	active[t.record] = true
-	defer delete(active, t.record)
 	result := copyOrdinary
 	for _, f := range c.fields[t.record] {
-		switch c.explicitCopy(c.resolve(f.Type), active) {
+		switch c.explicitCopy(c.resolve(f.Type)) {
 		case copyExplicit:
 			t.copyKind = copyExplicit
 			return copyExplicit
@@ -266,9 +259,7 @@ func (c *checker) explicitCopy(t *checkedType, active map[*ast.Struct]bool) copy
 			panic("unexpected copy classification")
 		}
 	}
-	if result == copyOrdinary || c.preparing {
-		t.copyKind = result
-	}
+	t.copyKind = result
 	return result
 }
 

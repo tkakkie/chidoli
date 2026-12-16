@@ -1,12 +1,6 @@
 package check
 
-import (
-	"slices"
-	"strings"
-	"testing"
-
-	"github.com/tkakkie/chidoli/compiler/lexer"
-)
+import "testing"
 
 func TestArgumentHelp(t *testing.T) {
 	const stringHelp = "A string is always valid UTF-8. These take a slice, list or array of `u8`."
@@ -85,40 +79,49 @@ fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
 }
 
 func TestCallShapeDependencies(t *testing.T) {
-	for _, tt := range []struct{ body, codes string }{
-		{"arena frame(64) {\n    let x = alloc_filled(frame, missing, zeroed())\n}", "E3001 E4009"},
-		{"arena frame(64) {\n    let x: List[i32] = alloc_filled(frame, true, missing)\n}", "E3001 E4001"},
-		{"let x = alloc_list(missing)", "E3001 E4007"},
-		{"let x = alloc_filled(no_arena, 1 + 2.0)", "E3001 E4007"},
+	for _, tt := range []struct{ body, code string }{
+		{"arena frame(64) {\n    let x = alloc_filled(mut frame, 1, zeroed())\n}", "E4009"},
+		{"arena frame(64) {\n    let x: List[i32] = alloc_filled(mut frame, 1, 0)\n}", "E4001"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, missing, 0)\n}", "E3001"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, 1, missing)\n}", "E3001"},
+		{"arena frame(64) {\n    let x: List[i32] = alloc_list(mut frame)\n}", "E4007"},
+		{"arena frame(64) {\n    let x: List[i32] = alloc_list(mut frame, missing)\n}", "E3001"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, 1)\n}", "E4007"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut no_arena, 1, 0)\n}", "E3001"},
 		{"var x = 1\nlet y: i32 = filled(mut x)", "E4001"},
 		{"var x = 1\nlet y = bool(mut x)", "E4014"},
-		{"var x = 1\nlet y: str = select(mut x, missing, zeroed())", "E3001 E4001"},
-		{"let row: [1]i32 = zeroed()\nprint(mut row, missing)", "E3001 E4007"},
-		{"let row: [1]i32 = zeroed()\nsink(mut row.len, missing)", "E3001 E4007 E5008"},
+		{"let y: str = select(true, \"a\", \"b\")", "E4001"},
+		{"let y = select(true, missing, 0)", "E3001"},
+		{"print(0, 1)", "E4007"},
+		{"print(missing)", "E3001"},
+		{"sink(0, 1)", "E4007"},
+		{"sink(missing)", "E3001"},
 		{"let row: [1]i32 = zeroed()\nsink(mut row)", "E4021"},
 		{"arena frame(64) {\n    let x: []i32 = alloc_zeroed(zeroed(), 1)\n}", "E4021"},
 		{"arena frame(64) {\n    let ls: List[i32] = alloc_list(mut frame, 1)\n    append(mut ls, zeroed())\n}", "E5003"},
-		{"arena frame(64) {\n    var ls: List[i32] = alloc_list(mut frame, 1)\n    let x = append(mut ls, missing)\n}", "E3001 E4017"},
+		{"arena frame(64) {\n    var ls: List[i32] = alloc_list(mut frame, 1)\n    let x = append(mut ls, 0)\n}", "E4017"},
+		{"arena frame(64) {\n    var ls: List[i32] = alloc_list(mut frame, 1)\n    append(mut ls, missing)\n}", "E3001"},
 		{"arena frame(64) {\n    alloc_filled(missing)\n}", "E4017"},
 	} {
 		t.Run(tt.body, func(t *testing.T) {
-			checkCallDiagnostics(t, inMain(tt.body), tt.codes)
+			checkCallDiagnostics(t, inMain(tt.body), tt.code)
 		})
 	}
 }
 
 func TestMutArgumentInConstantContext(t *testing.T) {
-	checkCallDiagnostics(t, "let row: [1]i32 = zeroed()\nlet bad = i32(mut row.len)\nfn main() {}", "E4021 E7002")
+	checkCallDiagnostics(t, "let number = 1\nlet bad = i32(mut number)\nfn main() {}", "E4021")
+	checkCallDiagnostics(t, "let row: [1]i32 = zeroed()\nlet bad = i32(row.len)\nfn main() {}", "E7002")
 }
 
 func checkCallDiagnostics(t *testing.T, source, expected string) {
 	t.Helper()
-	program := parse(t, source)
-	var codes []string
-	c := checkProgram(program, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-	c.checkBodies(program)
-	slices.Sort(codes)
-	if want := strings.Fields(expected); !slices.Equal(codes, want) {
-		t.Fatalf("got %v, want %v", codes, want)
+	got := Check(parse(t, source))
+	if expected == "" {
+		if got != nil {
+			t.Fatal(got.Format("test.chi"))
+		}
+	} else if got == nil || got.Code != expected {
+		t.Fatalf("got %v, want %s", got, expected)
 	}
 }
