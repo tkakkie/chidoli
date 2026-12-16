@@ -11,22 +11,21 @@ import (
 )
 
 func TestPendingFeatures(t *testing.T) {
-	for _, tc := range []struct{ source, at, diagnostic string }{
-		{"fn f(x: ref []i32) {}\nfn main() {}", "1:9", "parameter modes not implemented yet"},
-		{"fn f(x: mut i32) {}\nfn main() {}", "1:9", "parameter modes not implemented yet"},
-		{"fn main() {\n    f(1)\n}\nfn f(x: ref i64) {}", "2:5", "parameter modes not implemented yet"},
-		{"fn main() {\n    let x: str = \"a\"\n}", "2:12", "str not implemented yet"},
-		{"fn main() {\n    f(1 + a[0], mut a)\n}", "2:17", "mut arguments not implemented yet"},
-		{"fn main() {\n    f(g(\"a\"), mut a)\n}", "2:15", "mut arguments not implemented yet"},
-		{"fn main() {\n    print(\"a\")\n}", "2:11", "string literals not implemented yet"},
-		{"fn main() {\n    arena a(64) {\n        print(\"a\")\n    }\n}", "2:5", "arena statements not implemented yet"},
-		{"fn main() {\n    clear(mut a)\n}", "2:5", "clear not implemented yet"},
-		{"let x: [is_utf8(a)]i32", "1:9", "is_utf8 not implemented yet"},
-		{"fn f(x: ref []i32) {}\nlet b = +", "2:9", "expected an expression"},
+	for _, tc := range []struct{ source, code, at, diagnostic string }{
+		{"fn f(x: ref []i32) {}\nfn main() {}", "E2001", "1:9", "parameter modes not implemented yet"},
+		{"fn f(x: mut i32) {}\nfn main() {}", "E2001", "1:9", "parameter modes not implemented yet"},
+		{"fn main() {\n    f(1)\n}\nfn f(x: ref i64) {}", "E2001", "4:9", "parameter modes not implemented yet"},
+		{"fn main() {\n    let x: str = \"a\"\n}", "E2001", "2:12", "str not implemented yet"},
+		{"fn main() {\n    print(\"a\")\n}", "E2001", "2:11", "string literals not implemented yet"},
+		{"fn main() {\n    arena a(64) {\n        print(\"a\")\n    }\n}", "E2001", "2:5", "arena statements not implemented yet"},
+		{"fn main() {\n    print(is_utf8([72]))\n}", "E2001", "2:11", "is_utf8 not implemented yet"},
+		{"fn main() {\n    clear(mut a)\n}", "E3001", "2:15", "undefined name a"},
+		{"let x: [is_utf8(a)]i32\nfn main() {}", "E7002", "1:9", "not allowed in a constant expression"},
+		{"fn f(x: ref []i32) {}\nlet b = +", "E2001", "2:9", "expected an expression"},
 	} {
 		t.Run(tc.source, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "main.chi")
-			want := fmt.Sprintf("error[E2001] %s:%s: %s", path, tc.at, tc.diagnostic)
+			want := fmt.Sprintf("error[%s] %s:%s: %s", tc.code, path, tc.at, tc.diagnostic)
 			opts := options{command: "run", source: path}
 			_, diagnostic, err := sourceToC(opts, []byte(tc.source), func() (io.Writer, error) {
 				t.Fatal("opened C output for a rejected program")

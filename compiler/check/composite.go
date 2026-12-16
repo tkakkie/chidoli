@@ -22,9 +22,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 		return true
 	}
 	c.error(n.Callee.Position, "E4007", "wrong number of arguments", "")
-	for _, arg := range n.Args {
-		c.expr(arg.Value, unknown)
-	}
+	c.uncheckedArguments(n)
 	return false
 }
 
@@ -39,8 +37,13 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		return invalid()
 	}
 	if t != nil {
-		arg := c.expr(n.Args[0].Value, nil)
-		if t == primitives["bool"] || arg.known() && (!arg.typ.numeric() || arg.typ == t) {
+		if t == primitives["bool"] {
+			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
+			c.uncheckedArguments(n)
+			return invalid()
+		}
+		arg := c.unmarkedArgument(n.Args[0], nil, false)
+		if arg.known() && (!arg.typ.numeric() || arg.typ == t) {
 			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
 			return invalid()
 		}
@@ -49,7 +52,7 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		})
 	}
 	if name == "copy" {
-		arg := c.expr(n.Args[0].Value, nil)
+		arg := c.unmarkedArgument(n.Args[0], nil, false)
 		if !arg.known() {
 			return invalid()
 		}
@@ -78,10 +81,12 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 	}
 	if want == nil {
 		c.error(n.Callee.Position, "E4009", "cannot determine type", "")
-		want = unknown
+		c.uncheckedArguments(n)
+		return invalid()
 	} else if name == "filled" && want != unknown && !want.array() {
 		c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
-		want = unknown
+		c.uncheckedArguments(n)
+		return invalid()
 	} else if name == "zeroed" && want.kind != valueKind {
 		c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
 		want = unknown
@@ -93,7 +98,7 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 	if elem == nil {
 		elem = unknown
 	}
-	return computed(want, []expression{c.useValue(n.Args[0].Value, elem)}, func(v []*value) *value {
+	return computed(want, []expression{c.unmarkedArgument(n.Args[0], elem, true)}, func(v []*value) *value {
 		return &value{repeated: v[0]}
 	})
 }
