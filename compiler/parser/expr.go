@@ -59,6 +59,9 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 		if unaryRun == maxUnary {
 			fail(t, "E9001", "more than 256 consecutive unary operators", "")
 		}
+		if t.Kind != "not" {
+			p.mark(p.next, TightAfter)
+		}
 		p.take()
 		binding := unaryPrec
 		if t.Kind == "not" {
@@ -86,6 +89,7 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			}
 			e = &ast.Field{ExprAt: at, Base: e, Dot: dot.Position, Name: name}
 		case "[":
+			p.mark(p.next, TightBefore)
 			open := p.take()
 			p.indexDepth++
 			index := p.delimitedExpr("]")
@@ -110,10 +114,12 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 	case lexer.Identifier:
 		p.take()
 		if p.peek().Kind == "(" {
+			p.mark(p.next, TightBefore)
 			args := list(p, p.take(), ")", "", p.argument)
 			return &ast.Call{ExprAt: at, Callee: t, Args: args}
 		}
 		if !header && p.peek().Kind == "{" && t.Text[0] >= 'A' && t.Text[0] <= 'Z' {
+			p.mark(p.next, TightBefore)
 			fields := list(p, p.take(), "}", "", p.fieldInit)
 			return &ast.StructLiteral{ExprAt: at, Name: t, Fields: fields}
 		}

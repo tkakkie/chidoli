@@ -35,6 +35,7 @@ type parser struct {
 	next       int
 	exprCount  int
 	indexDepth int
+	layout     []Layout
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -42,7 +43,11 @@ type parseFailure struct{ diagnostic *lexer.Diagnostic }
 // Parse expects the tokens from a successful lexer.Scan, including EOF.
 // Checks run in anchor order. The expression checks that use an earlier
 // anchor run as soon as the whole expression or target is known.
-func Parse(tokens []lexer.Token) (tree *ast.Program, diagnostic *lexer.Diagnostic) {
+func Parse(tokens []lexer.Token) (*ast.Program, *lexer.Diagnostic) {
+	return parse(tokens, nil)
+}
+
+func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic *lexer.Diagnostic) {
 	defer func() {
 		if failure := recover(); failure != nil {
 			if f, ok := failure.(parseFailure); ok {
@@ -52,7 +57,7 @@ func Parse(tokens []lexer.Token) (tree *ast.Program, diagnostic *lexer.Diagnosti
 			panic(failure)
 		}
 	}()
-	p := parser{tokens: tokens}
+	p := parser{tokens: tokens, layout: layout}
 	program := p.program()
 	program.ExprCount = p.exprCount
 	return program, nil
@@ -127,6 +132,7 @@ func (p *parser) program() *ast.Program {
 	program := &ast.Program{At: ast.At(p.peek().Position)}
 	p.accept(lexer.NL)
 	for p.peek().Kind != lexer.EOF {
+		p.mark(p.next, Declaration)
 		p.checkLeadingOperator()
 		switch p.peek().Kind {
 		case "fn":
@@ -145,6 +151,7 @@ func (p *parser) program() *ast.Program {
 
 func (p *parser) function() *ast.Function {
 	fn := &ast.Function{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
+	p.mark(p.next, TightBefore)
 	fn.Params = list(p, p.expect("("), ")", "parameters", func() ast.Member { return p.member(true) })
 	if p.peek().Kind == ":" {
 		fail(p.peek(), "E2001", "expected a result type after -> or a function body", helpResult)
@@ -161,6 +168,7 @@ func (p *parser) structure() *ast.Struct {
 	open := p.openBody(true)
 	p.firstInBody(open, true)
 	for p.peek().Kind != "}" {
+		p.mark(p.next, Item)
 		if p.peek().Kind == lexer.Identifier {
 			checkCount(p.peek(), len(s.Fields), "fields")
 		}
@@ -195,12 +203,14 @@ func (p *parser) parseType(inside bool) ast.Type {
 	for p.peek().Kind == "[" {
 		open := p.take()
 		if p.accept("]") {
+			p.mark(p.next-1, TightAfter)
 			slice := &ast.SliceType{At: ast.At(open.Position)}
 			*tail = slice
 			tail = &slice.Elem
 			continue
 		}
 		dim := &ast.ArrayType{At: ast.At(open.Position), Length: p.delimitedExpr("]")}
+		p.mark(p.next-1, TightAfter)
 		*tail = dim
 		tail = &dim.Elem
 	}
@@ -216,6 +226,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 		if !p.accept("[") {
 			p.expectedWithHelp("expected [ after List", helpListType)
 		}
+		p.mark(p.next-1, TightBefore)
 		*tail = &ast.ListType{At: at, Elem: p.parseType(true)}
 		p.expectInside("]")
 	} else {
@@ -240,9 +251,12 @@ func (p *parser) binding() *ast.Binding {
 }
 
 func list[T any](p *parser, open lexer.Token, close lexer.Kind, limited string, element func() T) []T {
+	openIndex := p.next - 1
+	p.mark(openIndex, ListOpen)
 	var items []T
 	trailingComma := false
 	for p.peek().Kind != close {
+		p.mark(p.next, Element)
 		p.inside()
 		next := p.peek()
 		if limited != "" && (next.Kind == lexer.Identifier || open.Kind == "[" && startsExpr(next.Kind)) {
@@ -258,6 +272,12 @@ func list[T any](p *parser, open lexer.Token, close lexer.Kind, limited string, 
 	before := p.tokens[p.next-2]
 	if end.Line != open.Line && (!trailingComma || before.Line == end.Line) {
 		fail(end, "E2007", "invalid multi-line list layout", helpList)
+	}
+	p.mark(p.next-1, ListClose)
+	if end.Line != open.Line {
+		p.mark(openIndex, Multiline)
+	} else if trailingComma {
+		p.mark(p.next-2, Omit)
 	}
 	return items
 }
