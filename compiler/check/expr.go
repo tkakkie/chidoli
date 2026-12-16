@@ -51,6 +51,12 @@ func anchor(e ast.Expr) lexer.Position {
 // A nil expectation means no context. The unknown sentinel means a required
 // context could not be determined, so context-dependent inference is disabled.
 func (c *checker) expr(e ast.Expr, want *valueType) expression {
+	return c.recordBodyExpr(ungroup(e), c.require(e, c.exprType(e, want), want))
+}
+
+// exprType propagates the expectation to operands. The caller checks the
+// result against the expectation, allowing borrow arguments to adapt it.
+func (c *checker) exprType(e ast.Expr, want *valueType) expression {
 	if kind := c.literalKind(e); kind != nonLiteral {
 		if want == unknown {
 			return expression{typ: unknown}
@@ -62,7 +68,7 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 				t = primitives["f64"]
 			}
 		}
-		return c.require(e, c.literalExpr(e, t), want)
+		return c.literalExpr(e, t)
 	}
 	var result expression
 	// exhaustiveness: omit *Group
@@ -107,11 +113,11 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 	case *ast.StructLiteral:
 		result = c.structLiteral(n)
 	case *ast.Field, *ast.Index:
-		return c.accessBase(n, want, nil)
+		return c.accessBase(n, nil)
 	default:
 		panic("unexpected expression syntax")
 	}
-	return c.recordBodyExpr(ungroup(e), c.require(e, result, want))
+	return result
 }
 
 func (c *checker) constantContext() bool { return c.locals == nil || c.lengthLiteral != nil }
@@ -265,16 +271,20 @@ func (c *checker) defaultWant(e ast.Expr, want *valueType) *valueType {
 }
 
 func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (expression, expression) {
-	leftLiteral, rightLiteral := c.literalKind(left) != nonLiteral, c.literalKind(right) != nonLiteral
+	return c.argumentPair(ast.Argument{Value: left}, ast.Argument{Value: right}, want, copyValues)
+}
+
+func (c *checker) argumentPair(left, right ast.Argument, want *valueType, copyValues bool) (expression, expression) {
+	leftLiteral, rightLiteral := c.literalKind(left.Value) != nonLiteral, c.literalKind(right.Value) != nonLiteral
 	first, second := left, right
 	if leftLiteral && !rightLiteral {
 		first, second = right, left
 	}
-	a := c.expr(first, want)
-	if copyValues {
-		a = c.checkCopy(first, a, want)
+	a := c.unmarkedArgument(first, want, copyValues)
+	b := invalid()
+	if c.argumentMode(second, false) {
+		b = c.pairSecond(second.Value, want, a, leftLiteral != rightLiteral, copyValues)
 	}
-	b := c.pairSecond(second, want, a, leftLiteral != rightLiteral, copyValues)
 	if first == right {
 		return b, a
 	}

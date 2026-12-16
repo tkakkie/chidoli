@@ -96,9 +96,6 @@ func Check(program *ast.Program) *lexer.Diagnostic {
 }
 
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
-	if first := pendingSyntax(program); first != nil {
-		return nil, first
-	}
 	var first *lexer.Diagnostic
 	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
@@ -283,7 +280,7 @@ func (c *checker) naming(name lexer.Token, structure bool) bool {
 func predeclared(name string) bool {
 	_, builtin := builtinArity[name]
 	return primitives[name] != nil || builtin || name == "str" || name == "Arena" ||
-		name == "List" || pendingBuiltin(name)
+		name == "List"
 }
 
 func (c *checker) declare(program *ast.Program) {

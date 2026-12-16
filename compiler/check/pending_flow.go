@@ -7,41 +7,8 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func pendingSyntax(tree *ast.Program) *lexer.Diagnostic {
-	return pending(tree, true)
-}
-
+// pendingFlow reports the first construct that still needs flow or C support.
 func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
-	return pending(tree, false)
-}
-
-// Both temporary gates report the first unsupported construct in source order.
-func pending(tree *ast.Program, beforeCheck bool) *lexer.Diagnostic {
-	var marked map[string]bool
-	if beforeCheck {
-		marked = make(map[string]bool)
-		seen := make(map[string]bool)
-		for _, decl := range tree.Decls {
-			switch n := decl.(type) {
-			case *ast.Function:
-				if !seen[n.Name.Text] && !predeclared(n.Name.Text) {
-					for _, param := range n.Params {
-						if param.Mode.Kind != "" {
-							marked[n.Name.Text] = true
-							break
-						}
-					}
-				}
-				seen[n.Name.Text] = true
-			case *ast.Struct:
-				seen[n.Name.Text] = true
-			case *ast.Binding:
-				seen[n.Name.Text] = true
-			default:
-				panic("unexpected declaration")
-			}
-		}
-	}
 	stack := []ast.Node{tree}
 	for len(stack) != 0 {
 		last := len(stack) - 1
@@ -70,27 +37,23 @@ func pending(tree *ast.Program, beforeCheck bool) *lexer.Diagnostic {
 				stack = append(stack, &n.Fields[i])
 			}
 		case *ast.Member:
-			if !beforeCheck && n.Mode.Kind != "" {
+			if n.Mode.Kind != "" {
 				feature, at = "parameter modes", ast.At(n.Mode.Position)
 			}
 			stack = append(stack, n.Type)
 		case *ast.Binding:
 			stack = append(stack, n.Type, n.Value)
 		case *ast.NamedType:
-			if !beforeCheck && (n.Name.Text == "str" || n.Name.Text == "Arena") {
+			if n.Name.Text == "str" || n.Name.Text == "Arena" {
 				feature = n.Name.Text
 			}
 		case *ast.ArrayType:
 			stack = append(stack, n.Length, n.Elem)
 		case *ast.SliceType:
-			if !beforeCheck {
-				feature = "slice types"
-			}
+			feature = "slice types"
 			stack = append(stack, n.Elem)
 		case *ast.ListType:
-			if !beforeCheck {
-				feature = "list types"
-			}
+			feature = "list types"
 			stack = append(stack, n.Elem)
 		case *ast.Block:
 			for _, stmt := range n.Stmts {
@@ -111,14 +74,12 @@ func pending(tree *ast.Program, beforeCheck bool) *lexer.Diagnostic {
 		case *ast.For:
 			stack = append(stack, n.Start, n.End, n.Cond, n.Body)
 		case *ast.Arena:
-			if !beforeCheck {
-				feature = "arena statements"
-			}
+			feature = "arena statements"
 			stack = append(stack, n.Capacity, n.Body)
 		case *ast.Jump:
 			stack = append(stack, n.Value)
 		case *ast.Literal:
-			if !beforeCheck && n.Token.Kind == lexer.String {
+			if n.Token.Kind == lexer.String {
 				feature = "string literals"
 			}
 		case *ast.Group:
@@ -128,21 +89,13 @@ func pending(tree *ast.Program, beforeCheck bool) *lexer.Diagnostic {
 		case *ast.Binary:
 			stack = append(stack, n.Left, n.Right)
 		case *ast.Call:
-			if beforeCheck {
-				switch {
-				case pendingBuiltin(n.Callee.Text):
-					feature = n.Callee.Text
-				case marked[n.Callee.Text]:
-					feature = "parameter modes"
-				}
+			if pendingBuiltin(n.Callee.Text) {
+				feature = n.Callee.Text
 			}
 			for i := range n.Args {
 				stack = append(stack, &n.Args[i])
 			}
 		case *ast.Argument:
-			if beforeCheck && n.Mut.Line != 0 {
-				feature = "mut arguments"
-			}
 			stack = append(stack, n.Value)
 		case *ast.ArrayLiteral:
 			for _, elem := range n.Elems {

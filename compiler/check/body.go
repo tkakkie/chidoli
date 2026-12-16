@@ -41,7 +41,11 @@ func (c *checker) declareLocal(name lexer.Token, typ *valueType, binding *ast.Bi
 		return
 	}
 	c.naming(name, false)
-	c.locals[name.Text] = &local{typ: typ, binding: binding, mutable: binding != nil && binding.Keyword == "var"}
+	mutable := typ == arenaType
+	if binding != nil {
+		mutable = binding.Keyword == "var"
+	}
+	c.locals[name.Text] = &local{typ: typ, binding: binding, mutable: mutable}
 	c.localNames = append(c.localNames, name.Text)
 }
 
@@ -156,10 +160,10 @@ func (c *checker) condition(node ast.Expr) {
 	}
 }
 
-// Accesses on an assignment target must form a place, including intermediate
-// accesses. Index expressions within the target are ordinary value expressions.
+// Accesses on an assignment target or mut argument must form a place,
+// including intermediate accesses. Index expressions are ordinary expressions.
 // Target accesses bypass expr, so record their types here for flow checking.
-func (c *checker) accessBase(node ast.Expr, want *valueType, target *lexer.Position) expression {
+func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 	var inline [8]ast.Expr
 	stack := inline[:0]
 	for {
@@ -178,16 +182,19 @@ func (c *checker) accessBase(node ast.Expr, want *valueType, target *lexer.Posit
 				// exhaustiveness: omit *StructLiteral *Unary
 				switch access := stack[i].(type) {
 				case *ast.Field:
-					base = c.field(access, base, target)
+					if target != nil && !c.constantContext() && base.known() && base.typ.elem != nil && access.Name.Text == "len" {
+						c.error(*target, "E5008", "length cannot be used as a target", "")
+						return invalid()
+					}
+					base = c.field(access, base)
 				case *ast.Index:
 					base = c.index(access, base)
 				default:
 					panic("unexpected access syntax")
 				}
-				if i == 0 {
-					base = c.require(stack[i], base, want)
+				if i != 0 || target != nil {
+					base = c.recordBodyExpr(stack[i], base)
 				}
-				base = c.recordBodyExpr(stack[i], base)
 			}
 			return base
 		default:
@@ -196,7 +203,7 @@ func (c *checker) accessBase(node ast.Expr, want *valueType, target *lexer.Posit
 	}
 }
 
-func (c *checker) field(n *ast.Field, base expression, target *lexer.Position) expression {
+func (c *checker) field(n *ast.Field, base expression) expression {
 	if c.constantContext() {
 		return c.forbidden(n.Dot)
 	}
@@ -204,10 +211,6 @@ func (c *checker) field(n *ast.Field, base expression, target *lexer.Position) e
 		return invalid()
 	}
 	if base.typ.elem != nil && n.Name.Text == "len" {
-		if target != nil {
-			c.error(*target, "E5008", "length cannot be assigned", "")
-			return invalid()
-		}
 		return expression{typ: primitives["i64"]}
 	}
 	for _, field := range c.fields[base.typ.record] {
@@ -236,7 +239,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 
 func (c *checker) assignment(n *ast.Assign) {
 	at := anchor(n.Target)
-	left := c.accessBase(n.Target, nil, &at)
+	left := c.accessBase(n.Target, &at)
 	want := unknown
 	if left.known() {
 		want = left.typ
