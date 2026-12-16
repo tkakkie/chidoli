@@ -1,0 +1,19 @@
+// rule: 10.6, 11.2
+// expect: stop R0504 line 17 column 9
+// stdout:
+// 42
+// v
+// end
+fn make_val() -> i32 {
+    print("v")
+    return 99
+}
+
+fn main() {
+    arena frame(64) {
+        var hits: List[i32] = alloc_list(mut frame, 1)
+        append(mut hits, 42)
+        print(hits[0])
+        append(mut hits, make_val())
+    }
+}
