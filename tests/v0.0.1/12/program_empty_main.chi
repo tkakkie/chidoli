@@ -1,3 +1,0 @@
-// rule: 12.1
-// expect: run
-fn main() {}

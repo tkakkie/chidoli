@@ -60,12 +60,15 @@ var (
 )
 
 // generateRandomProgram returns a deterministic, valid, terminating chidoli
-// v0.0.1 program for the given seed and index. One in four programs uses the
-// full-construct skeleton; the rest have random declarations, control flow,
-// and precedence-mixed expression trees.
+// program for the given seed and index. Half of the programs exercise v0.0.2
+// constructs (strings, borrows, arenas, slices, lists); the rest keep the
+// v0.0.1 full-construct skeleton and randomly structured programs.
 func generateRandomProgram(seed uint64, index int) string {
 	r := newRNG(seed, index)
-	if index%4 == 0 {
+	if index%2 == 1 {
+		return generateViewsProgram(r)
+	}
+	if index%8 == 0 {
 		return generateSkeletonProgram(r)
 	}
 	return generateStructuredProgram(r)

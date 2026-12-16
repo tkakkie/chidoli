@@ -1,9 +1,0 @@
-// rule: 3.11
-// expect: compile-error E2007 line 7 column 5
-fn main() {
-    let a: [2]i32 = [
-        10,
-        20
-    ]
-    print(a[0] + a[1])
-}

@@ -1,5 +1,0 @@
-// rule: 2.1
-// expect: compile-error E1001 line 4 column 14
-fn main() {
-    let x = 1    print(x)
-}

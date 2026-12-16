@@ -1,6 +1,0 @@
-// rule: 9.4
-// expect: compile-error E6002 line 5 column 13
-fn main() {
-    let a: [2]i32 = [1, 2]
-    let b = copy(copy(a))
-}

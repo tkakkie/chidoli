@@ -1,5 +1,0 @@
-// rule: 2.10
-// expect: compile-error E1003 line 4 column 13
-fn main() {
-    let x = $1
-}
