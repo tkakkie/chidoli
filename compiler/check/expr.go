@@ -7,10 +7,9 @@ import (
 
 type expression struct {
 	typ           *checkedType
-	bad           bool // Some errors preserve the type, but prevent its contextual use.
+	bad           bool
 	global        *ast.Binding
 	local         *local
-	copyError     bool
 	stringElement bool
 	op            *operation
 }
@@ -195,10 +194,10 @@ func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expr
 		switch c.explicitCopy(e.typ) {
 		case copyForbidden:
 			c.forbidCopy(node, e.typ)
-			e.bad, e.copyError = true, true
+			e.bad = true
 		case copyExplicit:
 			c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
-			e.bad, e.copyError = true, true
+			e.bad = true
 		case copyOrdinary, copyUnknown:
 		default:
 			panic("unexpected copy classification")
@@ -310,7 +309,7 @@ func (c *checker) argumentPair(left, right ast.Argument, want *checkedType, copy
 }
 
 func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, mixed, copyValues bool) expression {
-	firstKnown := a.known() || a.copyError
+	firstKnown := a.known()
 	otherWant := want
 	if !firstKnown && (want != nil || mixed) {
 		otherWant = unknown

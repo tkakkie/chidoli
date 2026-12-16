@@ -204,7 +204,7 @@ func TestNamingSuggestionsRejectInvalidResult(t *testing.T) {
 	}
 }
 
-func TestIndependentDiagnostics(t *testing.T) {
+func TestFirstDeclarationDiagnostic(t *testing.T) {
 	tests := []struct{ source, code string }{
 		{"let x: u8 = 300 + unknown", "E3001"},
 		{"let x: i32 = missing + true", "E3001"},
@@ -246,6 +246,7 @@ func TestIndependentDiagnostics(t *testing.T) {
 		{"let a = 1\nlet a: i64 = 1\nlet b: [a]i32 = [1]", "E3002"},
 		{"let a: i64 = 1 / 0\nlet b: [a]i32 = [1]", "E7001"},
 		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0", "E9001"},
+		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet e = 1 / 0\nfn f(x: [e]u8) {}", "E9001"},
 		{"let e = 1 / 0\nfn f(x: [e]u8) {}", "E7001"},
 	}
 	for _, test := range tests {

@@ -129,7 +129,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 		e := c.expr(node, elem)
 		if elem == nil {
 			switch {
-			case !e.known() && !e.copyError:
+			case !e.known():
 				want, elem = unknown, unknown
 			case !e.typ.valueOrUnknown():
 				c.error(n.Position(), "E4020", "array elements must have a value type", "")

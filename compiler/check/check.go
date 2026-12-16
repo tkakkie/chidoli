@@ -211,7 +211,6 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 
 func (c *checker) sizeDeclarations(program *ast.Program) {
 	var total int64
-	overBudget := false
 	for _, decl := range program.Decls {
 		switch d := decl.(type) {
 		case *ast.Struct:
@@ -219,9 +218,8 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 		case *ast.Binding:
 			g := c.typeGlobal(d)
 			total += c.layout(g.typ)
-			if !overBudget && total > maxGlobalSize {
+			if total > maxGlobalSize {
 				c.error(d.Name.Position, "E9001", "global constants exceed 64 MiB", "")
-				overBudget = true
 			}
 		case *ast.Function:
 			for _, param := range d.Params {
@@ -363,7 +361,7 @@ func (c *checker) declare(program *ast.Program) {
 		if name.Text == "main" {
 			if mainSignature {
 				hasMain = true
-			} else if !wrongMain {
+			} else {
 				c.error(name.Position, "E3006", "main must be declared as fn main()", "")
 				wrongMain = true
 			}

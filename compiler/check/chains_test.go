@@ -328,6 +328,14 @@ struct Box {
 fn main() {}
 `, "E4020", "type is not allowed here")
 
+	// Re-entering n while resolving its type must defer its initializer.
+	assertChainDiagnostic(t, `let n: @[][1]Box = zeroed(1)
+struct Box {
+    data: [n]u8
+}
+fn main() {}
+`, "E4020", "type is not allowed here")
+
 	// Reaching n through a length still checks its initializer in the usual
 	// context, including the type of the struct literal's field.
 	assertChainDiagnostic(t, `struct Owner {
