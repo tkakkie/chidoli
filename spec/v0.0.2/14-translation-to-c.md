@@ -39,6 +39,9 @@ For every struct, array, slice, list and string type, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
 values from 5.5, and for slices, lists and strings the size of 5.11 and the alignment 8.
 
+With `let a: [0]i32 = []`: accepted, `print(a.len)` prints `0`; stops with R0201 at
+the `[`, `print(a[0])`.
+
 **14.4** Integer promotion. C promotes types narrower than `int` before
 arithmetic. The generated C never applies `+ - * << ~` to a promoted narrow
 type in a way that can overflow `int`. Wrapping operations, left shifts and `~` are
@@ -226,7 +229,8 @@ arenas (11.6), and `chd_top`, the first free byte of the region.
 Arenas close in the reverse of the order they open in, so the open ones never overlap.
 Rounding `chd_top` loses at most 7 bytes for each open arena. Each costs at
 least 24 bytes of the stack budget (11.3), so at most 2,796,202 are open and they
-lose less than 24 MiB: the region is always large enough.
+lose less than 24 MiB: the region is always large enough. The examples of 7.9, 10.5
+and 11.6 (accepted and stopping) apply to this translation.
 
 **14.14** Parameters with a mode. The parameter struct of 14.7 holds:
 
@@ -246,6 +250,9 @@ For an array passed as a slice, `p` is the address of `e[0]` and `len` is `N`;
 for a `[0]T`, `p` is a null pointer, which is never used, because
 every index stops. For a list, `p` and `len` are the list's. A slice of no elements
 is valid with any `p`.
+
+Accepted: `print(total([]))` in 6.20, which prints `0`. Stops with R0201 at the `[` of
+`scores[0]`: that call, with `print(scores[0])` as the first line of `total`.
 
 The `p` of a slice is not `const`. So where the array is `const` in C, as
 what a parameter or a global constant holds can be, the address of `e[0]` is cast
