@@ -34,8 +34,8 @@ const (
 	opValField
 	opCheckValIndexBase
 	opValIndex
-	opBuildStruct
-	opBuildArray
+	opNewComposite
+	opStorePart
 	opPushArgVal
 	opPushArgRefVal
 	opPushArgBorrow
@@ -310,15 +310,20 @@ func (l *lowerer) lowerExpr(e Expr) {
 	case *CallExpr:
 		l.lowerCall(x)
 	case *StructLitExpr:
-		for _, fi := range x.Fields {
+		// Each part goes into the value at once, so a call in a later part
+		// keeps only bytes of it, not an operand for every part.
+		l.emit(instr{op: opNewComposite, typ: x.Typ})
+		for i, fi := range x.Fields {
 			l.lowerExpr(fi.Value)
+			f := x.Typ.Fields[i]
+			l.emit(instr{op: opStorePart, arg: int(f.Offset), typ: f.Type})
 		}
-		l.emit(instr{op: opBuildStruct, typ: x.Typ})
 	case *ArrayLitExpr:
-		for _, el := range x.Elems {
+		l.emit(instr{op: opNewComposite, typ: x.Typ})
+		for i, el := range x.Elems {
 			l.lowerExpr(el)
+			l.emit(instr{op: opStorePart, arg: i * int(x.Typ.Elem.Size), typ: x.Typ.Elem})
 		}
-		l.emit(instr{op: opBuildArray, typ: x.Typ})
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}

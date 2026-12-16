@@ -42,29 +42,21 @@ func (ev *evaluator) popArg() localSlot {
 }
 
 func (ev *evaluator) pushFrame(fn *FnDecl, code []instr, numArgs int) {
-	localBase := len(ev.locals)
+	var locals []localSlot
 	if fn != nil && fn.NumSlots > 0 {
-		need := localBase + fn.NumSlots
-		if need <= cap(ev.locals) {
-			ev.locals = ev.locals[:need]
-			clear(ev.locals[localBase:])
-		} else {
-			grown := make([]localSlot, need, max(need, cap(ev.locals)*2))
-			copy(grown, ev.locals)
-			ev.locals = grown
-		}
-		if numArgs > 0 {
-			argStart := len(ev.callArgs) - numArgs
-			copy(ev.locals[localBase:localBase+numArgs], ev.callArgs[argStart:])
-			clear(ev.callArgs[argStart:])
-			ev.callArgs = ev.callArgs[:argStart]
-		}
+		// One block for each call: a shared, growing one would be copied and
+		// briefly held twice.
+		locals = make([]localSlot, fn.NumSlots)
+		argStart := len(ev.callArgs) - numArgs
+		copy(locals, ev.callArgs[argStart:])
+		clear(ev.callArgs[argStart:])
+		ev.callArgs = ev.callArgs[:argStart]
 	}
 	ev.frames = append(ev.frames, frame{
 		fn:         fn,
 		code:       code,
 		pc:         0,
-		localBase:  localBase,
+		locals:     locals,
 		opBase:     len(ev.operands),
 		arenaBase:  len(ev.openArenas),
 		borrowBase: len(ev.pendingBorrows),
@@ -98,10 +90,6 @@ func (ev *evaluator) closeArenasTo(base int) {
 
 func (ev *evaluator) unwindFrame(fr frame) {
 	ev.closeArenasTo(fr.arenaBase)
-	if len(ev.locals) > fr.localBase {
-		clear(ev.locals[fr.localBase:])
-		ev.locals = ev.locals[:fr.localBase]
-	}
 	if len(ev.operands) > fr.opBase {
 		clear(ev.operands[fr.opBase:])
 		ev.operands = ev.operands[:fr.opBase]
@@ -113,6 +101,7 @@ func (ev *evaluator) unwindFrame(fr frame) {
 	if fr.fn != nil {
 		ev.stackUsed -= fr.fn.FrameCost
 	}
+	ev.frames[len(ev.frames)-1] = frame{}
 	ev.frames = ev.frames[:len(ev.frames)-1]
 }
 
@@ -173,7 +162,7 @@ func (ev *evaluator) exec() {
 			if ins.flag {
 				s = ev.globals[ins.arg]
 			} else {
-				s = ev.locals[fr.localBase+ins.arg]
+				s = fr.locals[ins.arg]
 			}
 			switch ins.typ.Kind {
 			case TySlice:
@@ -208,10 +197,10 @@ func (ev *evaluator) exec() {
 
 		case opStoreNewLocal:
 			v := ev.popOp()
-			ev.locals[fr.localBase+ins.arg] = ev.newValueSlot(ins.typ, v)
+			fr.locals[ins.arg] = ev.newValueSlot(ins.typ, v)
 
 		case opInitUninitLocal:
-			ev.locals[fr.localBase+ins.arg] = ev.newUninitSlot(ins.typ)
+			fr.locals[ins.arg] = ev.newUninitSlot(ins.typ)
 
 		case opPopN:
 			newLen := len(ev.operands) - ins.arg
@@ -266,7 +255,7 @@ func (ev *evaluator) exec() {
 			if done {
 				fr.pc = ins.arg
 			} else {
-				ev.locals[fr.localBase+ins.arg2] = ev.newValueSlot(ins.typ, cur)
+				fr.locals[ins.arg2] = ev.newValueSlot(ins.typ, cur)
 			}
 
 		case opForRangeNext:
@@ -283,7 +272,7 @@ func (ev *evaluator) exec() {
 			}
 			ev.arenaBudgetUsed += capVal
 			ar := &arenaObj{id: ev.nextID(), capacity: capVal}
-			ev.locals[fr.localBase+ins.arg] = localSlot{ref: ar}
+			fr.locals[ins.arg] = localSlot{ref: ar}
 			ev.openArenas = append(ev.openArenas, ar)
 
 		case opCloseArenas:
@@ -294,7 +283,7 @@ func (ev *evaluator) exec() {
 			if ins.flag {
 				s = ev.globals[ins.arg]
 			} else {
-				s = ev.locals[fr.localBase+ins.arg]
+				s = fr.locals[ins.arg]
 			}
 			ev.pushPlace(placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref})
 
@@ -448,28 +437,12 @@ func (ev *evaluator) exec() {
 				internalf("cannot index type kind %d", ins.typ.Kind)
 			}
 
-		case opBuildStruct:
-			n := len(ins.typ.Fields)
-			base := len(ev.operands) - n
-			buf := make([]byte, ins.typ.Size)
-			for i, f := range ins.typ.Fields {
-				writeVal(buf, f.Offset, f.Type, ev.operands[base+i])
-			}
-			clear(ev.operands[base:])
-			ev.operands = ev.operands[:base]
-			ev.pushOp(Value{ref: buf})
+		case opNewComposite:
+			ev.pushOp(Value{ref: make([]byte, ins.typ.Size)})
 
-		case opBuildArray:
-			n := int(ins.typ.Len)
-			base := len(ev.operands) - n
-			buf := make([]byte, ins.typ.Size)
-			elemSz := ins.typ.Elem.Size
-			for i := 0; i < n; i++ {
-				writeVal(buf, int64(i)*elemSz, ins.typ.Elem, ev.operands[base+i])
-			}
-			clear(ev.operands[base:])
-			ev.operands = ev.operands[:base]
-			ev.pushOp(Value{ref: buf})
+		case opStorePart:
+			v := ev.popOp()
+			writeVal(ev.operands[len(ev.operands)-1].bytes(), int64(ins.arg), ins.typ, v)
 
 		case opPushArgVal:
 			ev.pushArg(ev.newValueSlot(ins.typ, ev.popOp()))

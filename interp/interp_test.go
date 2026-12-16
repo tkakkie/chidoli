@@ -1215,6 +1215,7 @@ func TestNestedArenasBudgetReturnOnBreakContinueReturn(t *testing.T) {
 fn main() {
     print(ret_nested())
     for i in 0..4 {
+        print(10 + i)
         arena a(268435456) {
             arena b(268435456) {
                 arena c(268435456) {
@@ -1231,6 +1232,7 @@ fn main() {
     var n: i64 = 0
     for n < 3 {
         n += 1
+        print(20 + n)
         arena a(536870912) {
             arena b(536870912) {
                 if n == 1 {
@@ -1250,7 +1252,9 @@ fn main() {
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
-	if len(writes) != 2 || string(writes[0]) != "8\n" || string(writes[1]) != "3\n" {
-		t.Fatalf("unexpected writes: %q", writes)
+	// Both loops go on after continue and end at the first break.
+	const want = "8\n10\n11\n12\n21\n22\n3\n"
+	if got := string(bytes.Join(writes, nil)); got != want {
+		t.Fatalf("got writes %q, want %q", got, want)
 	}
 }

@@ -98,7 +98,7 @@ type frame struct {
 	fn         *FnDecl
 	code       []instr
 	pc         int
-	localBase  int
+	locals     []localSlot
 	opBase     int
 	arenaBase  int
 	borrowBase int
@@ -107,7 +107,6 @@ type frame struct {
 type evaluator struct {
 	globals         []localSlot
 	frames          []frame
-	locals          []localSlot
 	operands        []Value
 	places          []placeRef
 	callArgs        []localSlot
