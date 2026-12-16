@@ -55,6 +55,15 @@ func runTimed(dir, bin string, args, extraEnv []string, wantExit int, wantErrPre
 	return elapsed, nil
 }
 
+func summarizeDurations(xs []time.Duration) stats {
+	cp := append([]time.Duration(nil), xs...)
+	sort.Slice(cp, func(i, j int) bool { return cp[i] < cp[j] })
+	if len(cp) < 2 {
+		return stats{med: percentile(cp, 0.5)}
+	}
+	return stats{med: percentile(cp, 0.5), iqr: percentile(cp, 0.75) - percentile(cp, 0.25)}
+}
+
 func measureDurations(runs int, fn func(iter int) (time.Duration, error)) (time.Duration, time.Duration, error) {
 	if _, err := fn(-1); err != nil {
 		return 0, 0, fmt.Errorf("warm-up: %w", err)
@@ -67,11 +76,8 @@ func measureDurations(runs int, fn func(iter int) (time.Duration, error)) (time.
 		}
 		xs[i] = d
 	}
-	sort.Slice(xs, func(i, j int) bool { return xs[i] < xs[j] })
-	if len(xs) < 2 {
-		return percentile(xs, 0.5), 0, nil
-	}
-	return percentile(xs, 0.5), percentile(xs, 0.75) - percentile(xs, 0.25), nil
+	s := summarizeDurations(xs)
+	return s.med, s.iqr, nil
 }
 
 func percentile(sorted []time.Duration, p float64) time.Duration {
@@ -86,14 +92,22 @@ func percentile(sorted []time.Duration, p float64) time.Duration {
 	return sorted[lo] + time.Duration((pos-float64(lo))*float64(sorted[lo+1]-sorted[lo]))
 }
 
-func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (time.Duration, time.Duration, error) {
-	if err := os.WriteFile(filepath.Join(tmpDir, name), src, 0o644); err != nil {
-		return 0, 0, err
+func makeBuildRunner(bin, workDir, name string, src []byte, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
+	if err := os.WriteFile(filepath.Join(workDir, name), src, 0o644); err != nil {
+		return nil, err
 	}
 	exe := strings.TrimSuffix(name, ".chi") + ".out"
-	return measureDurations(runs, func(_ int) (time.Duration, error) {
-		return runTimed(tmpDir, bin, []string{"build", name, "-o", exe}, nil, wantExit, wantErrPrefix)
-	})
+	return func(_ int) (time.Duration, error) {
+		return runTimed(workDir, bin, []string{"build", name, "-o", exe}, nil, wantExit, wantErrPrefix)
+	}, nil
+}
+
+func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (time.Duration, time.Duration, error) {
+	fn, err := makeBuildRunner(bin, tmpDir, name, src, wantExit, wantErrPrefix)
+	if err != nil {
+		return 0, 0, err
+	}
+	return measureDurations(runs, fn)
 }
 
 func emitCSize(bin, tmpDir, name string, src []byte) (int, error) {
@@ -199,22 +213,30 @@ func (g *goBuildCopy) touchNext() error {
 	return os.WriteFile(g.touchFile, touched, 0o644)
 }
 
-func (g *goBuildCopy) measureWarm(tmpDir string, runs int) (time.Duration, time.Duration, error) {
+func (g *goBuildCopy) prepareWarm(tmpDir string) (func(int) (time.Duration, error), error) {
 	gocache := filepath.Join(tmpDir, "gocache-warm")
 	if err := os.MkdirAll(gocache, 0o755); err != nil {
-		return 0, 0, err
+		return nil, err
 	}
 	outBin := filepath.Join(tmpDir, "chidoli-warm")
 	env := []string{"GOCACHE=" + gocache}
 	if _, err := runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, env, 0, ""); err != nil {
-		return 0, 0, fmt.Errorf("initial warm build: %w", err)
+		return nil, fmt.Errorf("initial warm build: %w", err)
 	}
-	return measureDurations(runs, func(_ int) (time.Duration, error) {
+	return func(_ int) (time.Duration, error) {
 		if err := g.touchNext(); err != nil {
 			return 0, err
 		}
 		return runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, env, 0, "")
-	})
+	}, nil
+}
+
+func (g *goBuildCopy) measureWarm(tmpDir string, runs int) (time.Duration, time.Duration, error) {
+	fn, err := g.prepareWarm(tmpDir)
+	if err != nil {
+		return 0, 0, err
+	}
+	return measureDurations(runs, fn)
 }
 
 func (g *goBuildCopy) measureClean(tmpDir string, runs int) (time.Duration, time.Duration, error) {

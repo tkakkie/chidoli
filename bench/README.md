@@ -46,6 +46,12 @@ go run ./bench/compiletime
 # Change the number of timed runs
 go run ./bench/compiletime -runs 3
 
+# Compare against an earlier checkout, write JSON, and check three-in-a-row misses
+go run ./bench/compiletime -baseline /path/to/earlier-checkout -json out.json -previous prev1.json,prev2.json
+
+# Scale time targets by the runner's calibration factor
+go run ./bench/compiletime -scale
+
 # Run a single run-time report (5 runs per version, alternating versions)
 go run ./bench/runtime
 
@@ -59,8 +65,35 @@ go run ./bench/runtime -accept
 go test ./bench/...
 ```
 
-`go run ./bench/compiletime` exits with code `0` if every target is met, `1` if
-any target is missed, and `2` if an item could not be measured.
+`go run ./bench/compiletime` flags:
+
+- `-runs N` (default `5`): number of timed runs after one warm-up.
+- `-baseline <dir>`: root of another checkout to compare against on every timed
+  item with a target (2a, 2b, the three builds of 3, and 5 warm), alternating
+  versions run by run and which goes first. In-process front-end throughput
+  (item 1) is not part of this comparison. A slowdown counts when
+  `current median - baseline median` exceeds 5% of the baseline median and twice
+  the larger IQR; a counting slowdown is re-measured once in full and is a
+  regression only if the second measurement also counts and both slowdowns are
+  at least 10% (see [`docs/design/compile-time.md`](../docs/design/compile-time.md)).
+  If the baseline cannot be built or fails an item, that item is reported as
+  `no baseline` and does not fail; current-version failures still exit `2`.
+- `-scale`: multiply time targets (never item 4 ratios) by
+  `calibration time / referenceCalibration`. Without `-scale`, absolute targets
+  are used and the calibration time is still printed. `-scale` exits `2` if
+  `referenceCalibration` is zero.
+- `-json <file>`: write calibration time (ns), runner factor, per-item results
+  with stable item names, and `missed_three_in_a_row` as JSON.
+- `-previous <file1>,<file2>`: two prior JSON reports (in any order). Items
+  missed in the current run and in both files are listed under "Missed three
+  runs in a row" and in JSON `missed_three_in_a_row` without changing the exit
+  status; unreadable or invalid files exit `2`.
+
+`go run ./bench/compiletime` exits with code `0` if every target is met (and no
+regression), `1` if any target is missed, `3` on a regression or (with
+`-baseline`) a missed item 4 linearity target, and `2` on invalid usage,
+unreadable `-previous` files, `-scale` with a zero reference, or a
+current-version measurement failure. Precedence is `2` over `3` over `1`.
 
 `go run ./bench/runtime` (single run) exits with code `0` if every workload
 could be measured and all checksums matched (even if a ratio is above its
