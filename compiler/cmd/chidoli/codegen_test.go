@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -11,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 func buildProgram(t *testing.T, source string, flags ...string) (string, string) {
@@ -299,42 +297,66 @@ fn main() {
 `, "a\x00\nb\n4\n0\n\n0\n169\n", "", "--sanitize")
 }
 
-func TestPrintStringSlowPipe(t *testing.T) {
-	payload := strings.Repeat("ab", 128<<10)
-	exe, _ := buildProgram(t, "fn main() {\n    print(\""+payload+"\")\n    print(\"done\")\n}\n")
-	reader, writer, err := os.Pipe()
+func TestPrintStringShortWrites(t *testing.T) {
+	dir := t.TempDir()
+	cFile, exe := filepath.Join(dir, "program.c"), filepath.Join(dir, "program")
+	buildProgram(t, `fn main() {
+    print("x")
+    print("abcde")
+    print("")
+}
+`, "--emit-c", cFile)
+	const shim = `
+static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
+    // x then LF, ab then an error, cde and LF together, then the empty line.
+    static const int steps[] = {1, 1, 2, -1, 0, 1};
+    static size_t step;
+    if (step == sizeof steps / sizeof steps[0]) abort();
+    int size = steps[step++];
+    if (size < 0) {
+        const char *fault = getenv("CHIDOLI_TEST_WRITEV_ERROR");
+        errno = fault && strcmp(fault, "EIO") == 0 ? EIO : EINTR;
+        return -1;
+    }
+    if (size == 0) return writev(fd, parts, count);
+    if (count < 1 || (size_t)size > parts[0].iov_len) abort();
+    return write(fd, parts[0].iov_base, (size_t)size);
+}
+#define writev test_writev
+`
+	emitted, err := os.ReadFile(cFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
-	defer writer.Close()
-	cmd := exec.Command(exe)
-	var stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = writer, &stderr
-	if err := cmd.Start(); err != nil {
+	const lastHeader = "#include <unistd.h>\n"
+	before, after, ok := strings.Cut(string(emitted), lastHeader)
+	if !ok {
+		t.Fatal("missing runtime header " + lastHeader)
+	}
+	if err := os.WriteFile(cFile, []byte(before+lastHeader+shim+after), 0600); err != nil {
 		t.Fatal(err)
 	}
-	writer.Close()
-	var out bytes.Buffer
-	var chunk [4096]byte
-	for {
-		n, err := reader.Read(chunk[:])
-		out.Write(chunk[:n])
-		if err != nil {
-			if err != io.EOF {
-				reader.Close()
-				cmd.Wait()
-				t.Fatal(err)
+	var stderr bytes.Buffer
+	if err := compileC(cFile, exe, false, &stderr); err != nil {
+		t.Fatalf("compile with writev shim: %v\n%s", err, stderr.String())
+	}
+	for _, tc := range []struct {
+		fault, stdout string
+		exit          int
+	}{
+		{"EINTR", "x\nabcde\n\n", 0},
+		{"EIO", "x\nab", 103},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			cmd := exec.Command(exe)
+			cmd.Env = append(cmd.Environ(), "CHIDOLI_TEST_WRITEV_ERROR="+tc.fault)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if cmd.ProcessState.ExitCode() != tc.exit || string(out) != tc.stdout || stderr.Len() != 0 {
+				t.Fatalf("run returned %v, stdout = %q, stderr = %q, want exit %d and stdout %q", err, out, stderr.String(), tc.exit, tc.stdout)
 			}
-			break
-		}
-		time.Sleep(time.Millisecond) // Keep backpressure on the writer.
-	}
-	if err := cmd.Wait(); err != nil || stderr.Len() != 0 {
-		t.Fatalf("run returned %v, stderr = %q", err, stderr.String())
-	}
-	if want := payload + "\ndone\n"; out.String() != want {
-		t.Fatalf("pipe output differs, got %d bytes, want %d", out.Len(), len(want))
+		})
 	}
 }
 
