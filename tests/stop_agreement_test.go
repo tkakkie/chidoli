@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -113,13 +112,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 	}
 
 	const cmdDir = "../compiler/cmd/chidoli"
-	info, err := os.Stat(cmdDir)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("compiler not present at %s", cmdDir)
-	}
-	if err != nil || !info.IsDir() {
-		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
-	}
+	requireImplDir(t, "compiler", cmdDir)
 
 	configs := detectStopAgreementConfigs()
 	names := make([]string, len(configs))

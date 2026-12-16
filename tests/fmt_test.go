@@ -74,13 +74,7 @@ func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool
 		cmdDir   = "../compiler/cmd/chidoli"
 		listFile = "../compiler/conformance.txt"
 	)
-	info, err := os.Stat(cmdDir)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("compiler not present at %s", cmdDir)
-	}
-	if err != nil || !info.IsDir() {
-		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
-	}
+	requireImplDir(t, "compiler", cmdDir)
 
 	allTests, err := discoverTests(testVersions...)
 	if err != nil {

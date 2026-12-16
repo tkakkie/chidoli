@@ -12,13 +12,7 @@ const cliValidProgram = "fn main() {\n    print(42)\n}\n"
 func setupCLITest(t *testing.T, cfg implConfig) testRunner {
 	t.Helper()
 
-	info, err := os.Stat(cfg.cmdDir)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("%s not present at %s", cfg.name, cfg.cmdDir)
-	}
-	if err != nil || !info.IsDir() {
-		t.Fatalf("%s invalid (%s): %v", cfg.name, cfg.cmdDir, err)
-	}
+	requireImplDir(t, cfg.name, cfg.cmdDir)
 
 	bin := buildImpl(t, cfg.cmdDir, cfg.binName)
 	return testRunner{kind: cfg.kind, bin: bin, timeout: defaultProcessTimeout}
