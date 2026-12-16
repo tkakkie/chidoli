@@ -1,0 +1,6 @@
+// rule: 6.5, 11.1, 11.2
+// expect: stop R0101 line 5 column 13
+fn main() {
+    let x: i8 = 43
+    print(x * -3)
+}

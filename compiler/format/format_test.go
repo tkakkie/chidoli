@@ -37,6 +37,9 @@ func TestFormat(t *testing.T) {
 			"fn f(\n    a: I,\n    b: I,\n    c: I,\n) {\n    print(\n        1,\n        2 +\n            3,\n        S{x: 0},\n        [1, 2],\n        // end\n    )\n}\n"},
 		{"nested lists", "let a = f(g(1,\n2,\n), [3,\n4,\n],\n)\n",
 			"let a = f(\n    g(\n        1,\n        2,\n    ),\n    [\n        3,\n        4,\n    ],\n)\n"},
+		{"16.2 continuation after a multi-line list", "let x = f(\n1,\n) +\n2\n",
+			"let x = f(\n    1,\n) +\n    2\n"},
+		{"16.2 and 16.3 float before a dot", "let x=1.0   . foo\n", "let x = 1.0 .foo\n"},
 		{"list split with trailing comments", "let a = f(1, 2, // two\n3, 4, // four\n)\n",
 			"let a = f(\n    1,\n    2,  // two\n    3,\n    4,  // four\n)\n"},
 		{"groups indices and types", "fn main(){\n arena frame (1+\n2){\nvar x:[n [1+\n2]]I\nlet y=(a [1+\n2]+\n3)\n}\n}\n",
@@ -77,7 +80,7 @@ func TestOutputLimit(t *testing.T) {
 func FuzzFormat(f *testing.F) {
 	for _, source := range []string{
 		"", "☃", "let x = f(1, 2, // two\n3,\n)\n", "let x = f(1, 2,)\n",
-		"fn main() {\r\n//x\r\n}\n", "let x = a[1 .foo] - -2\n",
+		"fn main() {\r\n//x\r\n}\n", "let x = a[1 .foo] - -2\n", "let x = 1.0 .foo\n",
 	} {
 		f.Add([]byte(source))
 	}

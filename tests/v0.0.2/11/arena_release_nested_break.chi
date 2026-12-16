@@ -1,0 +1,23 @@
+// rule: 11.6, 7.9
+// expect: run
+// stdout:
+// 0
+// 1
+// end
+fn main() {
+    for i in 0..3 {
+        arena outer(536870912) {
+            arena inner(536870912) {
+                let x: []u8 = alloc_zeroed(mut inner, 1)
+                print(i)
+                if x.len == 1 {
+                    break
+                }
+            }
+        }
+    }
+    arena full(1073741824) {
+        let y: []u8 = alloc_zeroed(mut full, 1)
+        print(y.len)
+    }
+}
