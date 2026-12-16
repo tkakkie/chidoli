@@ -1,0 +1,8 @@
+// rule: 3.14, 13.5
+// expect: compile-error E2010 line 7 column 7
+fn f(p: ref i32) {}
+
+fn main() {
+    let x: i32 = 1
+    f(ref x)
+}
