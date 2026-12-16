@@ -1,6 +1,9 @@
 package interp
 
-import "fmt"
+import (
+	"fmt"
+	"unicode/utf8"
+)
 
 type Pos struct {
 	Line int
@@ -15,6 +18,7 @@ const (
 	TokIdent
 	TokInt
 	TokFloat
+	TokString
 
 	// Keywords (2.4)
 	TokFn
@@ -33,6 +37,9 @@ const (
 	TokNot
 	TokTrue
 	TokFalse
+	TokRef
+	TokMut
+	TokArena
 
 	// Operators and punctuation (2.9)
 	TokPlus
@@ -90,6 +97,7 @@ var keywords = map[string]TokenKind{
 	"if": TokIf, "else": TokElse, "for": TokFor, "in": TokIn,
 	"break": TokBreak, "continue": TokContinue, "return": TokReturn,
 	"and": TokAnd, "or": TokOr, "not": TokNot, "true": TokTrue, "false": TokFalse,
+	"ref": TokRef, "mut": TokMut, "arena": TokArena,
 }
 
 var twoCharOps = map[string]TokenKind{
@@ -109,12 +117,13 @@ var oneCharOps = map[byte]TokenKind{
 
 func insertsNL(k TokenKind) bool {
 	switch k {
-	case TokIdent, TokInt, TokFloat, TokTrue, TokFalse,
+	case TokIdent, TokInt, TokFloat, TokString, TokTrue, TokFalse,
 		TokBreak, TokContinue, TokReturn,
 		TokRParen, TokRBracket, TokRBrace:
 		return true
 	case TokEOF, TokNL,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokAnd, TokOr, TokNot,
+		TokRef, TokMut, TokArena,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq, TokAmpEq, TokPipeEq, TokCaretEq, TokShlEq, TokShrEq,
@@ -164,6 +173,16 @@ func Lex(src []byte) ([]Token, error) {
 		}
 
 		pos := Pos{Line: line, Col: col}
+
+		if c == '"' {
+			val, nextI, nextCol, err := lexString(src, i, line, col)
+			if err != nil {
+				return nil, err
+			}
+			i, col = nextI, nextCol
+			emit(TokString, string(val), pos)
+			continue
+		}
 
 		if isAlpha(c) {
 			start := i
@@ -269,3 +288,87 @@ func Lex(src []byte) ([]Token, error) {
 func isAlpha(c byte) bool    { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 func isDigit(c byte) bool    { return c >= '0' && c <= '9' }
 func isHexDigit(c byte) bool { return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') }
+
+func hexVal(c byte) uint32 {
+	switch {
+	case c >= '0' && c <= '9':
+		return uint32(c - '0')
+	case c >= 'a' && c <= 'f':
+		return uint32(c-'a') + 10
+	default:
+		return uint32(c-'A') + 10
+	}
+}
+
+func lexString(src []byte, start, line, col int) ([]byte, int, int, error) {
+	n := len(src)
+	i := start + 1
+	col++
+	var buf []byte
+	for i < n {
+		c := src[i]
+		if c == '"' {
+			return buf, i + 1, col + 1, nil
+		}
+		if c == '\n' || c == '\r' {
+			return nil, i, col, fmt.Errorf("unterminated string literal at %d:%d", line, col)
+		}
+		if c == '\\' {
+			escCol := col
+			i++
+			col++
+			if i >= n {
+				return nil, i, col, fmt.Errorf("unterminated escape at %d:%d", line, escCol)
+			}
+			switch src[i] {
+			case 'n':
+				buf = append(buf, '\n')
+				i++
+				col++
+			case 't':
+				buf = append(buf, '\t')
+				i++
+				col++
+			case '\\':
+				buf = append(buf, '\\')
+				i++
+				col++
+			case '"':
+				buf = append(buf, '"')
+				i++
+				col++
+			case 'u':
+				i++
+				col++
+				if i >= n || src[i] != '{' {
+					return nil, i, col, fmt.Errorf("invalid unicode escape at %d:%d", line, escCol)
+				}
+				i++
+				col++
+				var cp uint32
+				digits := 0
+				for i < n && isHexDigit(src[i]) {
+					digits++
+					if digits <= 6 {
+						cp = (cp << 4) | hexVal(src[i])
+					}
+					i++
+					col++
+				}
+				if digits == 0 || digits > 6 || i >= n || src[i] != '}' || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
+					return nil, i, col, fmt.Errorf("invalid unicode escape at %d:%d", line, escCol)
+				}
+				i++
+				col++
+				buf = utf8.AppendRune(buf, rune(cp))
+			default:
+				return nil, i, col, fmt.Errorf("invalid escape \\%c at %d:%d", src[i], line, escCol)
+			}
+			continue
+		}
+		buf = append(buf, c)
+		i++
+		col++
+	}
+	return nil, i, col, fmt.Errorf("unterminated string literal at %d:%d", line, col)
+}

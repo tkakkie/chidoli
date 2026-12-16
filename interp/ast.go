@@ -18,9 +18,18 @@ type FnDecl struct {
 	FrameCost  int64
 }
 
+type ParamMode int
+
+const (
+	ModeNone ParamMode = iota
+	ModeRef
+	ModeMut
+)
+
 type Param struct {
 	Name string
 	Pos  Pos
+	Mode ParamMode
 	Type TypeExpr
 }
 
@@ -48,9 +57,19 @@ type ArrayTypeExpr struct {
 	Elem TypeExpr
 	Pos  Pos
 }
+type SliceTypeExpr struct {
+	Elem TypeExpr
+	Pos  Pos
+}
+type ListTypeExpr struct {
+	Elem TypeExpr
+	Pos  Pos
+}
 
 func (*NamedTypeExpr) typeExprNode() {}
 func (*ArrayTypeExpr) typeExprNode() {}
+func (*SliceTypeExpr) typeExprNode() {}
+func (*ListTypeExpr) typeExprNode()  {}
 
 type Stmt interface{ stmtNode() }
 
@@ -90,6 +109,13 @@ type ForCondStmt struct {
 	Cond Expr // nil for `for {}`
 	Body *Block
 }
+type ArenaStmt struct {
+	Name     string
+	Pos      Pos
+	Capacity Expr
+	Body     *Block
+	Slot     int
+}
 type BreakStmt struct{ Pos Pos }
 type ContinueStmt struct{ Pos Pos }
 type ReturnStmt struct {
@@ -104,6 +130,7 @@ func (*CallStmt) stmtNode()     {}
 func (*IfStmt) stmtNode()       {}
 func (*ForRangeStmt) stmtNode() {}
 func (*ForCondStmt) stmtNode()  {}
+func (*ArenaStmt) stmtNode()    {}
 func (*BreakStmt) stmtNode()    {}
 func (*ContinueStmt) stmtNode() {}
 func (*ReturnStmt) stmtNode()   {}
@@ -127,6 +154,11 @@ type FloatLitExpr struct {
 }
 type BoolLitExpr struct {
 	Val bool
+	Pos Pos
+	Typ *Type
+}
+type StringLitExpr struct {
+	Val []byte
 	Pos Pos
 	Typ *Type
 }
@@ -186,12 +218,20 @@ const (
 	CallWrappingMul
 	CallWrappingNeg
 	CallWrappingShl
+	CallAllocZeroed
+	CallAllocFilled
+	CallAllocList
+	CallAppend
+	CallClear
+	CallCopyString
+	CallIsUTF8
 )
 
 type CallExpr struct {
 	Name     string
 	NamePos  Pos
 	Args     []Expr
+	ArgMut   []bool
 	Typ      *Type
 	Kind     CallKind
 	Fn       *FnDecl
@@ -217,6 +257,7 @@ type ArrayLitExpr struct {
 func (*IntLitExpr) exprNode()    {}
 func (*FloatLitExpr) exprNode()  {}
 func (*BoolLitExpr) exprNode()   {}
+func (*StringLitExpr) exprNode() {}
 func (*IdentExpr) exprNode()     {}
 func (*ParenExpr) exprNode()     {}
 func (*UnaryExpr) exprNode()     {}
@@ -230,6 +271,7 @@ func (*ArrayLitExpr) exprNode()  {}
 func (e *IntLitExpr) GetType() *Type    { return e.Typ }
 func (e *FloatLitExpr) GetType() *Type  { return e.Typ }
 func (e *BoolLitExpr) GetType() *Type   { return e.Typ }
+func (e *StringLitExpr) GetType() *Type { return e.Typ }
 func (e *IdentExpr) GetType() *Type     { return e.Typ }
 func (e *ParenExpr) GetType() *Type     { return e.Typ }
 func (e *UnaryExpr) GetType() *Type     { return e.Typ }

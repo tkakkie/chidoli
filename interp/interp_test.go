@@ -2,9 +2,12 @@ package interp_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/interp"
@@ -151,6 +154,46 @@ func TestFrameCosts(t *testing.T) {
 				"    print(a.len)\n}\n",
 			fn:   "main",
 			want: 256 + 16 + 16 + 8,
+		},
+		{
+			name: "v002_mode_params_and_arena_and_views",
+			// f(a: mut [100]i32, b: ref []i32, ar: mut Arena) -> i64:
+			// 256 + 3*16 (mode params) + 8 (ret) + b.len(8) = 320
+			src: "fn f(a: mut [100]i32, b: ref []i32, ar: mut Arena) -> i64 {\n" +
+				"    return b.len\n}\nfn main() {}\n",
+			fn:   "f",
+			want: 256 + 16 + 16 + 16 + 8 + 8,
+		},
+		{
+			name: "v002_arena_stmt_views_and_builtin_mode_args",
+			// 256
+			// + arena(24) + cap 64(8)
+			// + var s: []i32 (16) + alloc_zeroed(16) + mut a mode arg(16) + 4(8)
+			// + var l: List[i32] (24) + alloc_list(24) + mut a mode arg(16) + 2(8)
+			// + append: mut l mode arg(16) + 1(4)
+			// + print("hi"): mode arg(16) + "hi"(16)
+			// + let msg: str (16) + "ok"(16)
+			// + print(msg): mode arg(16) (msg is place -> 0)
+			src: "fn main() {\n" +
+				"    arena a(64) {\n" +
+				"        var s: []i32 = alloc_zeroed(mut a, 4)\n" +
+				"        var l: List[i32] = alloc_list(mut a, 2)\n" +
+				"        append(mut l, 1)\n" +
+				"        print(\"hi\")\n" +
+				"        let msg: str = \"ok\"\n" +
+				"        print(msg)\n" +
+				"    }\n" +
+				"}\n",
+			fn:   "main",
+			want: 256 + 24 + 8 + 16 + 16 + 16 + 8 + 24 + 24 + 16 + 8 + 16 + 4 + 16 + 16 + 16 + 16 + 16,
+		},
+		{
+			name: "v002_mode_arg_place_counts_only_indices",
+			// 256 + var a: [4]i32(16) + zeroed(16) + touch mode arg(16) + index 1(8) = 312
+			src: "fn touch(x: mut i32) {\n    x += 1\n}\n" +
+				"fn main() {\n    var a: [4]i32 = zeroed()\n    touch(mut a[1])\n}\n",
+			fn:   "main",
+			want: 256 + 16 + 16 + 16 + 8,
 		},
 	}
 
@@ -320,4 +363,781 @@ func errorAsExit(err error, target **exec.ExitError) bool {
 		return true
 	}
 	return false
+}
+
+func runProgramCollectWrites(t *testing.T, src string) ([][]byte, *interp.StopError) {
+	t.Helper()
+	cp := checkProgram(t, src)
+	var writes [][]byte
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func(b []byte) error {
+			cp := make([]byte, len(b))
+			copy(cp, b)
+			writes = append(writes, cp)
+			return nil
+		},
+	})
+	return writes, stop
+}
+
+func TestStringPrintZeroAndControlBytes(t *testing.T) {
+	t.Parallel()
+	// Rule 12.4 and 15.2: strings with zero bytes and control characters written unchanged in one write.
+	src := `fn main() {
+    print("a\u{0}b\u{1}\t\n\u{1F}\u{7F}z")
+    arena a(64) {
+        var bytes: [5]u8 = [0, 7, 10, 0, 65]
+        let s = copy_string(mut a, bytes)
+        print(s)
+    }
+}
+`
+	writes, stop := runProgramCollectWrites(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if len(writes) != 2 {
+		t.Fatalf("got %d writes, want 2", len(writes))
+	}
+	want0 := []byte{'a', 0x00, 'b', 0x01, '\t', '\n', 0x1F, 0x7F, 'z', '\n'}
+	if !bytes.Equal(writes[0], want0) {
+		t.Fatalf("write[0] = %x, want %x", writes[0], want0)
+	}
+	want1 := []byte{0x00, 0x07, 0x0A, 0x00, 'A', '\n'}
+	if !bytes.Equal(writes[1], want1) {
+		t.Fatalf("write[1] = %x, want %x", writes[1], want1)
+	}
+}
+
+func TestArenaLazyCapacityAndBudgetReturn(t *testing.T) {
+	t.Parallel()
+	// 1 GiB arena does not allocate capacity, and budget is returned on normal exit,
+	// break, continue, and return. Huge count stops with R0503 before allocating.
+	src := `fn open_and_return() -> i64 {
+    arena a(1073741824) {
+        let s: []u8 = alloc_zeroed(mut a, 4)
+        return s.len
+    }
+}
+
+fn main() {
+    print(open_and_return())
+    for i in 0..3 {
+        arena a(1073741824) {
+            if i == 0 {
+                continue
+            }
+            if i == 1 {
+                break
+            }
+        }
+    }
+    arena b(1073741824) {
+        let x: []i64 = alloc_zeroed(mut b, 2)
+        print(x.len)
+    }
+}
+`
+	writes, stop := runProgramCollectWrites(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if len(writes) != 2 || string(writes[0]) != "4\n" || string(writes[1]) != "2\n" {
+		t.Fatalf("unexpected writes: %q", writes)
+	}
+
+	// Huge count must stop with R0503 without allocating memory.
+	hugeSrc := `fn main() {
+    arena a(1073741824) {
+        let n: i64 = 9223372036854775807
+        let s: []i64 = alloc_zeroed(mut a, n)
+        print(s.len)
+    }
+}
+`
+	_, stop = runProgramCollectWrites(t, hugeSrc)
+	if stop == nil || stop.Code != "R0503" {
+		t.Fatalf("huge count: got stop=%+v, want R0503", stop)
+	}
+}
+
+func TestRuntimeMemorySafetyChecks(t *testing.T) {
+	t.Parallel()
+	bin := buildInterpBin(t)
+
+	internalCases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "closed_arena_slice_read",
+			src: `fn main() {
+    var leaked: []i32
+    arena a(64) {
+        var s: []i32 = alloc_zeroed(mut a, 4)
+        leaked = s
+    }
+    print(leaked[0])
+}
+`,
+		},
+		{
+			name: "closed_arena_slice_write",
+			src: `fn main() {
+    var leaked: []i32
+    arena a(64) {
+        var s: []i32 = alloc_zeroed(mut a, 4)
+        leaked = s
+    }
+    leaked[0] = 1
+}
+`,
+		},
+		{
+			name: "closed_arena_slice_len",
+			src: `fn main() {
+    var leaked: []i32
+    arena a(64) {
+        var s: []i32 = alloc_zeroed(mut a, 4)
+        leaked = s
+    }
+    print(leaked.len)
+}
+`,
+		},
+		{
+			name: "closed_arena_list_len",
+			src: `fn main() {
+    var leaked: List[i32]
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 4)
+        leaked = l
+    }
+    print(leaked.len)
+}
+`,
+		},
+		{
+			name: "closed_arena_str_len",
+			src: `fn main() {
+    var leaked: str
+    arena a(64) {
+        let s = copy_string(mut a, [65, 66])
+        leaked = s
+    }
+    print(leaked.len)
+}
+`,
+		},
+		{
+			name: "closed_arena_list_clear",
+			src: `fn main() {
+    var leaked: List[i32]
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 4)
+        leaked = l
+    }
+    clear(mut leaked)
+}
+`,
+		},
+		{
+			name: "closed_arena_copy_string_src_slice",
+			src: `fn main() {
+    var leaked: []u8
+    arena a(64) {
+        var s: []u8 = alloc_filled(mut a, 2, 65)
+        leaked = s
+    }
+    arena b(64) {
+        let s = copy_string(mut b, leaked)
+        print(s)
+    }
+}
+`,
+		},
+		{
+			name: "closed_arena_is_utf8_slice",
+			src: `fn main() {
+    var leaked: []u8
+    arena a(64) {
+        var s: []u8 = alloc_filled(mut a, 2, 65)
+        leaked = s
+    }
+    print(is_utf8(leaked))
+}
+`,
+		},
+		{
+			name: "closed_arena_is_utf8_list",
+			src: `fn main() {
+    var leaked: List[u8]
+    arena a(64) {
+        var l: List[u8] = alloc_list(mut a, 4)
+        append(mut l, 65)
+        leaked = l
+    }
+    print(is_utf8(leaked))
+}
+`,
+		},
+		{
+			name: "closed_arena_returned_str_print",
+			src: `fn leak() -> str {
+    arena a(64) {
+        let s = copy_string(mut a, [65, 66])
+        return s
+    }
+}
+
+fn main() {
+    let s = leak()
+    print(s)
+}
+`,
+		},
+		{
+			name: "closed_arena_leaked_str_print",
+			src: `fn main() {
+    var leaked: str
+    arena a(64) {
+        let s = copy_string(mut a, [65, 66])
+        leaked = s
+    }
+    print(leaked)
+}
+`,
+		},
+		{
+			name: "closed_arena_list_append",
+			src: `fn main() {
+    var leaked: List[i32]
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 4)
+        leaked = l
+    }
+    append(mut leaked, 1)
+}
+`,
+		},
+		{
+			name: "closed_arena_borrowed_place",
+			src: `fn bump(x: mut i32) {
+    x += 1
+}
+
+fn main() {
+    var leaked: []i32
+    arena a(64) {
+        var s: []i32 = alloc_zeroed(mut a, 4)
+        leaked = s
+    }
+    bump(mut leaked[0])
+}
+`,
+		},
+		{
+			name: "overlapping_mut_mut_scalar",
+			src: `fn swap(a: mut i32, b: mut i32) {
+    let t = a
+    a = b
+    b = t
+}
+
+fn main() {
+    var x: i32 = 1
+    swap(mut x, mut x)
+}
+`,
+		},
+		{
+			name: "overlapping_mut_ref_scalar",
+			src: `fn add_to(a: mut i32, b: ref i32) {
+    a += b
+}
+
+fn main() {
+    var x: i32 = 1
+    add_to(mut x, x)
+}
+`,
+		},
+		{
+			name: "overlapping_mut_struct_and_field",
+			src: `struct Point {
+    x: i32
+    y: i32
+}
+
+fn f(p: mut Point, x: ref i32) {
+    p.x += x
+}
+
+fn main() {
+    var p = Point{x: 1, y: 2}
+    f(mut p, p.x)
+}
+`,
+		},
+		{
+			name: "overlapping_mut_same_array_element",
+			src: `fn f(a: mut i32, b: mut i32) {
+    a += 1
+    b += 1
+}
+
+fn main() {
+    var arr: [2]i32 = [1, 2]
+    let i: i64 = 1
+    let j: i64 = 1
+    f(mut arr[i], mut arr[j])
+}
+`,
+		},
+		{
+			name: "overlapping_mut_list_and_ref_slice",
+			src: `fn f(l: mut List[i32], s: ref []i32) {
+    append(mut l, i32(s.len))
+}
+
+fn main() {
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 4)
+        f(mut l, l)
+    }
+}
+`,
+		},
+		{
+			name: "overlapping_mut_mut_arena",
+			src: `fn f(a: mut Arena, b: mut Arena) {
+    let s: []u8 = alloc_zeroed(mut a, 1)
+    let t: []u8 = alloc_zeroed(mut b, 1)
+    print(s.len + t.len)
+}
+
+fn main() {
+    arena a(64) {
+        f(mut a, mut a)
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_list_elem_cleared_in_later_arg",
+			src: `fn reset(xs: mut List[i64]) -> i64 {
+    clear(mut xs)
+    return 0
+}
+
+fn show(x: ref i64, ignored: i64) {
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 42)
+        show(xs[0], reset(mut xs))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_append_and_nested_reset",
+			src: `fn reset(xs: mut List[i64]) -> i64 {
+    clear(mut xs)
+    return 1
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 42)
+        append(mut xs, reset(mut xs))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_builtin_alloc_conflicts_with_outer_mut_arena",
+			src: `fn use_arena(a: mut Arena, s: ref []u8) {
+    let t: []u8 = alloc_zeroed(mut a, s.len)
+    print(t.len)
+}
+
+fn main() {
+    arena a(64) {
+        use_arena(mut a, alloc_zeroed(mut a, 2))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_builtin_is_utf8_conflicts_with_outer_mut_elem",
+			src: `fn take(x: mut u8, ok: bool) {
+    if ok {
+        x = 66
+    }
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[u8] = alloc_list(mut a, 4)
+        append(mut xs, 65)
+        take(mut xs[0], is_utf8(xs))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_builtin_copy_string_conflicts_with_outer_mut_elem",
+			src: `fn take(x: mut u8, n: i64) {
+    x = u8(n)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[u8] = alloc_list(mut a, 4)
+        append(mut xs, 65)
+        take(mut xs[0], copy_string(mut a, xs).len)
+    }
+}
+`,
+		},
+	}
+
+	for _, tc := range internalCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop := runProgramCollectWrites(t, tc.src)
+			if stop == nil || !stop.IsInternal {
+				t.Fatalf("Run: got stop=%+v, want IsInternal=true", stop)
+			}
+			// Also verify CLI exit code (3, differing from 0, 101, 103, 104) and stderr prefix "internal:".
+			dir := t.TempDir()
+			file := filepath.Join(dir, tc.name+".chi")
+			if err := os.WriteFile(file, []byte(tc.src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			cmd := exec.Command(bin, file)
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			err := cmd.Run()
+			var ee *exec.ExitError
+			if err == nil || !errorAsExit(err, &ee) {
+				t.Fatalf("CLI: expected non-zero exit, got err=%v", err)
+			}
+			code := ee.ExitCode()
+			if code != 3 {
+				t.Fatalf("CLI: exit code %d, want 3", code)
+			}
+			if !strings.HasPrefix(stderr.String(), "internal:") {
+				t.Fatalf("CLI: stderr=%q, want prefix \"internal:\"", stderr.String())
+			}
+		})
+	}
+
+	// Disjoint fields and multiple ref borrows must succeed.
+	t.Run("disjoint_fields_and_double_ref_ok", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Point {
+    x: i32
+    y: i32
+}
+
+fn add_y(x: mut i32, y: ref i32) {
+    x += y
+}
+
+fn sum_refs(a: ref i32, b: ref i32) -> i32 {
+    return a + b
+}
+
+fn main() {
+    var p = Point{x: 3, y: 4}
+    add_y(mut p.x, p.y)
+    print(sum_refs(p.x, p.x))
+}
+`
+		writes, stop := runProgramCollectWrites(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if len(writes) != 1 || string(writes[0]) != "14\n" {
+			t.Fatalf("got writes=%q, want [\"14\\n\"]", writes)
+		}
+	})
+
+	t.Run("pending_borrows_no_alarm", func(t *testing.T) {
+		t.Parallel()
+		noAlarmCases := []struct {
+			name string
+			src  string
+			want []string
+		}{
+			{
+				name: "nested_calls_disjoint_fields",
+				src: `struct Pair {
+    x: i64
+    y: i64
+}
+
+fn bump(v: mut i64) -> i64 {
+    v += 10
+    return v
+}
+
+fn combine(a: mut i64, b: i64) {
+    a += b
+}
+
+fn main() {
+    var p = Pair{x: 1, y: 2}
+    combine(mut p.x, bump(mut p.y))
+    print(p.x)
+    print(p.y)
+}
+`,
+				want: []string{"13\n", "12\n"},
+			},
+			{
+				name: "ref_beside_ref",
+				src: `fn read_len(xs: ref []i64) -> i64 {
+    return xs.len
+}
+
+fn add_ref(x: ref i64, extra: i64) -> i64 {
+    return x + extra
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 40)
+        append(mut xs, 2)
+        print(add_ref(xs[0], read_len(xs)))
+    }
+}
+`,
+				want: []string{"42\n"},
+			},
+			{
+				name: "recursion_passes_on_mut_param",
+				src: `fn fill_down(xs: mut List[i64], n: i64) {
+    if n == 0 {
+        return
+    }
+    append(mut xs, n)
+    fill_down(mut xs, n - 1)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        fill_down(mut xs, 3)
+        print(xs.len)
+        print(xs[0] + xs[1] + xs[2])
+    }
+}
+`,
+				want: []string{"3\n", "6\n"},
+			},
+			{
+				// Rule 8.7 rejects these statements, but each borrow has ended
+				// before the next one starts, so there is no wrong access.
+				name: "nested_call_same_arena_and_list_after_finished_arg",
+				src: `fn alloc_n(a: mut Arena, n: i64) -> i64 {
+    let s: []u8 = alloc_zeroed(mut a, n)
+    return s.len
+}
+
+fn use_arena_after(prev: i64, a: mut Arena) -> i64 {
+    let s: []u8 = alloc_zeroed(mut a, prev)
+    return s.len
+}
+
+fn push_and_len(xs: mut List[i64], v: i64) -> i64 {
+    append(mut xs, v)
+    return xs.len
+}
+
+fn use_list_after(prev: i64, xs: mut List[i64]) -> i64 {
+    append(mut xs, prev)
+    return xs.len
+}
+
+fn sum2(x: i64, y: i64) -> i64 {
+    return x + y
+}
+
+fn main() {
+    arena a(128) {
+        print(use_arena_after(alloc_n(mut a, 3), mut a))
+        var xs: List[i64] = alloc_list(mut a, 6)
+        print(use_list_after(push_and_len(mut xs, 10), mut xs))
+        print(sum2(push_and_len(mut xs, 20), push_and_len(mut xs, 30)))
+    }
+}
+`,
+				want: []string{"3\n", "2\n", "7\n"},
+			},
+		}
+
+		for _, tc := range noAlarmCases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				writes, stop := runProgramCollectWrites(t, tc.src)
+				if stop != nil {
+					t.Fatalf("unexpected stop: %+v", stop)
+				}
+				if len(writes) != len(tc.want) {
+					t.Fatalf("got %d writes (%q), want %d (%q)", len(writes), writes, len(tc.want), tc.want)
+				}
+				for i, w := range tc.want {
+					if string(writes[i]) != w {
+						t.Fatalf("write[%d] = %q, want %q", i, string(writes[i]), w)
+					}
+				}
+			})
+		}
+	})
+}
+
+// TestManyGlobalConstantsCheckWork counts allocations, not time: evaluating a
+// constant must not copy the other globals, which would take about n*n of them.
+// It does not run in parallel, because the count covers the whole process.
+func TestManyGlobalConstantsCheckWork(t *testing.T) {
+	const n = 20000
+	var sb strings.Builder
+	sb.Grow(n * 24)
+	sb.WriteString("let c0: i64 = 1\n")
+	for i := 1; i < n; i++ {
+		fmt.Fprintf(&sb, "let c%d: i64 = c%d + 1\n", i, i-1)
+	}
+	fmt.Fprintf(&sb, "fn main() {\n    print(c%d)\n}\n", n-1)
+
+	toks, err := interp.Lex([]byte(sb.String()))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := interp.Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	cp, err := interp.Check(prog)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if allocs := after.Mallocs - before.Mallocs; allocs > 100*n {
+		t.Fatalf("Check of %d global constants made %d allocations, want at most %d", n, allocs, 100*n)
+	}
+	var writes [][]byte
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func(b []byte) error {
+			writes = append(writes, append([]byte(nil), b...))
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := fmt.Sprintf("%d\n", n)
+	if len(writes) != 1 || string(writes[0]) != want {
+		t.Fatalf("got writes=%q, want [%q]", writes, want)
+	}
+}
+
+func TestClosedArenaDropsMemoryDuringRecursion(t *testing.T) {
+	const (
+		depth     = 16
+		chunkSize = 16 * 1024 * 1024 // 16 MiB per frame; 256 MiB total across active stack frames
+	)
+	src := fmt.Sprintf(`fn rec(n: i64) {
+    if n == 0 {
+        print(0)
+        return
+    }
+    arena a(%d) {
+        var s: []u8 = alloc_zeroed(mut a, %d)
+        s[0] = u8(n)
+        s[%d] = u8(n)
+    }
+    rec(n - 1)
+}
+
+fn main() {
+    rec(%d)
+}
+`, chunkSize, chunkSize, chunkSize-1, depth)
+
+	cp := checkProgram(t, src)
+	runtime.GC()
+	runtime.GC()
+	var before, atLeaf runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	var sawLeaf bool
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func(b []byte) error {
+			runtime.GC()
+			runtime.GC()
+			runtime.ReadMemStats(&atLeaf)
+			sawLeaf = true
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if !sawLeaf {
+		t.Fatalf("did not reach leaf print")
+	}
+	totalAllocated := atLeaf.TotalAlloc - before.TotalAlloc
+	if totalAllocated < depth*chunkSize {
+		t.Fatalf("TotalAlloc delta = %d, want at least %d", totalAllocated, depth*chunkSize)
+	}
+	const maxRetained = 64 * 1024 * 1024 // far below 256 MiB if closed arenas had retained memory
+	if atLeaf.HeapAlloc > before.HeapAlloc+maxRetained {
+		t.Fatalf("closed arenas retained memory: HeapAlloc=%d (before=%d, delta=%d), want delta <= %d",
+			atLeaf.HeapAlloc, before.HeapAlloc, atLeaf.HeapAlloc-before.HeapAlloc, maxRetained)
+	}
+}
+
+// Requests for no elements take no space (10.5), so however many an open
+// arena serves, they must not pile up in the interpreter either.
+func TestEmptyRequestsRetainNoMemory(t *testing.T) {
+	cp := checkProgram(t, `fn main() {
+    arena a(0) {
+        for i in 0..500000 {
+            let s: []u8 = alloc_zeroed(mut a, 0)
+        }
+        print(1)
+    }
+}
+`)
+	runtime.GC()
+	var before, atPrint runtime.MemStats
+	runtime.ReadMemStats(&before)
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func([]byte) error {
+			runtime.GC()
+			runtime.ReadMemStats(&atPrint)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	const maxRetained = 8 * 1024 * 1024 // 500,000 records would take over 20 MiB
+	if atPrint.HeapAlloc > before.HeapAlloc+maxRetained {
+		t.Fatalf("empty requests retained %d bytes, want at most %d", atPrint.HeapAlloc-before.HeapAlloc, maxRetained)
+	}
 }
