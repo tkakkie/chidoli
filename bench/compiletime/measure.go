@@ -17,7 +17,7 @@ import (
 const (
 	target2a        = 20 * time.Millisecond
 	target2b        = 100 * time.Millisecond
-	target3AppA     = 300 * time.Millisecond
+	target3Sample   = 300 * time.Millisecond
 	target3_1k      = 500 * time.Millisecond
 	target3_10k     = 5 * time.Second
 	target4Ratio    = 25.0
