@@ -69,13 +69,14 @@ type loopTarget struct {
 }
 
 type lowerer struct {
-	code       []instr
-	arenaDepth int
-	loops      []loopTarget
+	code        []instr
+	arenaDepth  int
+	loops       []loopTarget
+	placeVisits *uint64
 }
 
-func lowerFunc(fn *FnDecl) []instr {
-	var l lowerer
+func lowerFunc(fn *FnDecl, placeVisits *uint64) []instr {
+	l := lowerer{placeVisits: placeVisits}
 	l.lowerBlock(fn.Body)
 	l.emit(instr{op: opReturnVoid})
 	return l.code
@@ -277,7 +278,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.emit(instr{op: opBinary, tok: x.Op, pos: x.OpPos, typ: x.Left.GetType()})
 	case *FieldExpr:
 		if x.IsLen {
-			if isPlace(x.Base) {
+			if isPlace(x.Base, l.placeVisits) {
 				l.lowerPlace(x.Base)
 				l.emit(instr{op: opPlaceLen})
 			} else {
@@ -286,7 +287,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 			}
 			return
 		}
-		if isPlace(x.Base) {
+		if isPlace(x.Base, l.placeVisits) {
 			l.lowerPlace(x.Base)
 			l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
 			l.emit(instr{op: opReadPlace})
@@ -295,7 +296,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.lowerExpr(x.Base)
 		l.emit(instr{op: opValField, arg: x.FieldIdx, typ: x.Base.GetType()})
 	case *IndexExpr:
-		if isPlace(x.Base) {
+		if isPlace(x.Base, l.placeVisits) {
 			l.lowerPlace(x)
 			l.emit(instr{op: opReadPlace})
 			return
@@ -341,7 +342,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 				l.emit(instr{op: opPushArgVal, typ: pt})
 				continue
 			}
-			if isPlace(arg) {
+			if isPlace(arg, l.placeVisits) {
 				l.lowerPlace(arg)
 				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, name: call.Name})
 				borrows++
@@ -356,7 +357,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})
 	case CallPrint:
 		arg := call.Args[0]
-		if arg.GetType().Kind == TyStr && isPlace(arg) {
+		if arg.GetType().Kind == TyStr && isPlace(arg, l.placeVisits) {
 			l.lowerPlace(arg)
 			l.emit(instr{op: opBuiltin, callKind: CallPrint, typ: TypeStr, flag: true})
 		} else {
@@ -416,7 +417,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		l.lowerPlace(call.Args[0])
 		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, name: "copy_string"})
 		borrows := 1
-		if isPlace(call.Args[1]) {
+		if isPlace(call.Args[1], l.placeVisits) {
 			l.lowerPlace(call.Args[1])
 			l.emit(instr{op: opPushArgBorrow, typ: sliceU8Type, flag: false, name: "copy_string"})
 			borrows = 2
@@ -427,7 +428,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		l.emit(instr{op: opBuiltin, callKind: CallCopyString, pos: call.NamePos, arg: borrows})
 	case CallIsUTF8:
 		arg := call.Args[0]
-		if isPlace(arg) {
+		if isPlace(arg, l.placeVisits) {
 			l.lowerPlace(arg)
 			l.emit(instr{op: opBuiltin, callKind: CallIsUTF8, flag: true})
 		} else {
