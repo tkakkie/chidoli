@@ -213,10 +213,8 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	if base.typ.elem != nil && n.Name.Text == "len" {
 		return expression{typ: primitives["i64"]}
 	}
-	for _, field := range c.fields[base.typ.record] {
-		if field.Name.Text == n.Name.Text {
-			return expression{typ: c.resolve(field.Type), local: base.local, global: base.global}
-		}
+	if field := c.fieldByName[base.typ.record][n.Name.Text]; field != nil {
+		return expression{typ: c.resolve(field.Type), local: base.local, global: base.global}
 	}
 	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
 	return invalid()

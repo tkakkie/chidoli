@@ -19,9 +19,10 @@ type bodyInfo struct {
 }
 
 type bodyExpression struct {
-	typ     *valueType
-	binding *ast.Binding
-	place   bool
+	typ      *valueType
+	binding  *ast.Binding
+	place    bool
+	borrowed bool
 }
 
 type bodyBinding struct {
@@ -42,10 +43,13 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 
 type flowCheck struct {
 	*bodyInfo
-	first      *lexer.Diagnostic
-	frameCost  int64
-	setDepth   int
-	localDepth []int
+	first       *lexer.Diagnostic
+	frameCost   int64
+	setDepth    int
+	localDepth  []int
+	places      []ast.Expr
+	muts        []ast.Argument
+	borrowSteps int
 }
 
 type flowPath struct {
@@ -77,7 +81,11 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 			}
 			f.frameCost = 256 + c.layout(c.resolve(n.Result))
 			for _, p := range n.Params {
-				f.frameCost += c.layout(c.resolve(p.Type))
+				if p.Mode.Kind != "" {
+					f.frameCost += 16
+				} else {
+					f.frameCost += c.layout(c.resolve(p.Type))
+				}
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)
 			f.frameCosts[n] = f.frameCost
@@ -100,6 +108,9 @@ func (f *flowCheck) error(at lexer.Position, code, message string) {
 	if d == nil || at.Line < d.Line ||
 		at.Line == d.Line && (at.Column < d.Column || at.Column == d.Column && code < d.Code) {
 		f.first = &lexer.Diagnostic{Position: at, Code: code, Message: message}
+		if code == "E5009" {
+			f.first.Help = "Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`."
+		}
 	}
 }
 
@@ -118,8 +129,11 @@ func (f *flowCheck) join(a, b flowPath) flowPath {
 }
 
 func (f *flowCheck) block(block *ast.Block, path flowPath, loop *flowLoop) flowPath {
+	// A header (including each else if) ends before its block, even if empty.
+	f.checkBorrows()
 	for _, stmt := range block.Stmts {
 		path = f.statement(stmt, path, loop)
+		f.checkBorrows()
 	}
 	return path
 }
@@ -146,9 +160,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		path = f.assign(n, path, loop)
 	case *ast.CallStmt:
 		// A statement call has no result and adds only its arguments.
-		for _, arg := range n.Call.Args {
-			f.expr(arg.Value, path, true, true)
-		}
+		f.arguments(n.Call, path)
 	case *ast.If:
 		var end flowPath
 		for branch := n; branch != nil; branch = branch.ElseIf {
@@ -195,7 +207,9 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		}
 		return flowPath{}
 	case *ast.Arena:
-		panic("arena statement reached compiler before implementation")
+		f.frameCost += 24
+		f.expr(n.Capacity, path, true, true)
+		return f.block(n.Body, path, loop)
 	default:
 		panic("unexpected statement syntax")
 	}
@@ -210,6 +224,10 @@ func (f *flowCheck) assign(n *ast.Assign, path flowPath, loop *flowLoop) flowPat
 		return path
 	}
 	binding := f.expressionInfo(n.Target).binding
+	// Writes through mut parameters and views never initialize locals.
+	if binding == nil || f.bindings[binding].typ.view() {
+		return path
+	}
 	id := f.bindings[binding].id
 	if _, simple := n.Target.(*ast.Name); !simple {
 		if !path.definite.has(id, f.setDepth) {
@@ -235,14 +253,33 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 	return info
 }
 
+func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
+	for _, arg := range call.Args {
+		info := f.expressionInfo(arg.Value)
+		if info.borrowed {
+			f.frameCost += 16
+		}
+		if arg.Mut.Line != 0 {
+			f.muts = append(f.muts, arg)
+		}
+		count := call.Callee.Text != "copy" && !(info.borrowed && info.place)
+		f.expr(arg.Value, path, count, true)
+	}
+}
+
 // count and read apply to the expression itself or, for a place, its base.
 // An index is always a separate value expression, including on a target.
 func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 	var inline [8]ast.Expr
 	stack := inline[:0]
+	receiver := false
 	for {
 		node = ungroup(node)
 		info := f.expressionInfo(node)
+		if info.place && !receiver {
+			f.places = append(f.places, node)
+		}
+		receiver = info.place
 		if count {
 			f.frameCost += info.typ.size
 		}
@@ -264,9 +301,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			node, count, read = n.Left, true, true
 			continue
 		case *ast.Call:
-			for _, arg := range n.Args {
-				f.expr(arg.Value, path, n.Callee.Text != "copy", true)
-			}
+			f.arguments(n, path)
 		case *ast.ArrayLiteral:
 			for _, elem := range n.Elems {
 				f.expr(elem, path, true, true)
@@ -277,9 +312,9 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			}
 		case *ast.Field:
 			base := f.expressionInfo(n.Base)
-			// Array length evaluates the receiver without reading its stored value.
-			arrayLength := base.typ.elem != nil && n.Name.Text == "len"
-			node, count, read = n.Base, count && !base.place, read && !arrayLength
+			// A sequence length is not a place, so its receiver counts for 8.7.
+			length := base.typ.elem != nil && n.Name.Text == "len"
+			node, count, read = n.Base, count && !base.place, read && !length
 			continue
 		case *ast.Index:
 			stack = append(stack, n.Index)
@@ -293,6 +328,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 		}
 		i := len(stack) - 1
 		node, count, read = stack[i], true, true
+		receiver = false
 		stack = stack[:i]
 	}
 }

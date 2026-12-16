@@ -7,7 +7,7 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// pendingFlow reports the first construct that still needs flow or C support.
+// pendingFlow runs after phase 6 and gates constructs still awaiting C support.
 func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
 	stack := []ast.Node{tree}
 	for len(stack) != 0 {
