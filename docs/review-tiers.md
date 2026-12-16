@@ -47,10 +47,10 @@ models.
 
 ## Before a human decision
 
-An item labeled `needs-human`, other than the digest, gets two separate
-reviews before it is `ready-for-human`:
+An item labeled `needs-human`, other than the digest, gets these
+separate reviews before it is `ready-for-human`:
 
-- **The change**, if it has a branch, by branch and tier as above.
+- **The change**, only if it has a branch, by branch and tier as above.
 - **The decision.** Claude Code writes in one comment what the maintainer
   is asked to decide: the question, the options, its recommendation and
   what each option changes, in terms of the specification and documents,
