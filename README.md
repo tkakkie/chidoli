@@ -64,7 +64,8 @@ It prints `0`, because every position and velocity starts at zero.
 
 The other commands are `build`, which writes an executable, `check`, which
 reports errors without building, and `fmt`, which writes the one canonical
-layout. A longer program, with slices, a list and an arena, is the
+layout (`fmt --check` only says whether a file has it). A longer program, with
+slices, a list and an arena, is the
 [flocking sample](spec/v0.0.2/appendix-b-flocking-sample.md).
 
 ## An AI-built language
