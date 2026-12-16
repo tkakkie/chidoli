@@ -92,7 +92,7 @@ type cGenerator struct {
 	arrays                                        map[cArray]string
 	views                                         map[cView]string
 	constants                                     map[*value]string
-	pointerParams                                 map[string]bool
+	paramAccess                                   map[string]string
 	arenaMarks                                    []string
 	loopArenaDepth                                int
 	types, declarations, initializers, globalInit strings.Builder
@@ -409,17 +409,43 @@ func (g *cGenerator) functionDecl(fn *ast.Function) {
 }
 
 func (g *cGenerator) function(fn *ast.Function) {
-	g.pointerParams = make(map[string]bool, len(fn.Params))
-	for _, p := range fn.Params {
-		g.pointerParams[p.Name.Text] = pointerParam(p.Mode.Kind, g.resolve(p.Type))
-	}
 	g.emit(fn.Position(), "%s {", g.signature(fn))
+	clear(g.paramAccess)
+	if len(fn.Params) != 0 {
+		g.copyParams(fn)
+	}
 	g.blockCode(fn.Body)
 	if fn.Result != nil {
 		// The checker has proved that control cannot reach this point.
 		g.emit(fn.Body.Close, "__builtin_unreachable();")
 	}
 	g.emit(fn.Body.Close, "}")
+}
+
+func (g *cGenerator) copyParams(fn *ast.Function) {
+	if g.paramAccess == nil {
+		g.paramAccess = make(map[string]string)
+	}
+	copied := false
+	for _, p := range fn.Params {
+		t, name := g.resolve(p.Type), user(p.Name.Text)
+		member := "chd_args->" + name
+		switch {
+		case pointerParam(p.Mode.Kind, t):
+			g.emit(p.Position(), "%s const %s = %s;", g.paramType(p.Mode.Kind, t), name, member)
+			g.paramAccess[p.Name.Text] = "(*" + name + ")"
+		case t.array() || t.record != nil:
+			g.paramAccess[p.Name.Text] = member
+			continue
+		default:
+			g.emit(p.Position(), "%s const %s = %s;", g.cType(t), name, member)
+		}
+		g.emit(p.Position(), "(void)%s;", name)
+		copied = true
+	}
+	if !copied {
+		g.emit(fn.Position(), "(void)chd_args;")
+	}
 }
 
 func (g *cGenerator) temp() string {
@@ -441,9 +467,7 @@ func (g *cGenerator) stop(code string, at lexer.Position, message string) {
 }
 
 func (g *cGenerator) guard(cond, code string, at lexer.Position, message string) {
-	g.emit(at, "if (%s) {", cond)
-	g.stop(code, at, message)
-	g.emit(at, "}")
+	g.emit(at, "if (%s) chd_stop(\"%s\", %d, %d, %s);", cond, code, at.Line, at.Column, cString(message))
 }
 
 func (g *cGenerator) info(e ast.Expr) bodyExpression {
@@ -509,7 +533,8 @@ func (g *cGenerator) arenaCode(n *ast.Arena) {
 	g.emit(at, "{")
 	capacity := g.expression(n.Capacity)
 	depth, mark := len(g.arenaMarks), g.temp()
-	g.emit(at, "chd_arena_mark %s = {chd_open, chd_top};", mark)
+	g.emit(at, "chd_arena_mark %s;", mark)
+	g.emit(at, "%s.chd_open = chd_open; %s.chd_top = chd_top;", mark, mark)
 	g.emit(at, "chd_arena %s = chd_begin_arena(%s, %d, %d);", user(n.Name.Text), capacity, at.Line, at.Column)
 	g.arenaMarks = append(g.arenaMarks, mark)
 	g.blockCode(n.Body)
