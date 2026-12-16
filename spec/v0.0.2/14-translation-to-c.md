@@ -125,10 +125,11 @@ always reached first (11.4):
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
   address, and keeps it until the call returns. On entry the callee copies
-  each member that is an integer, a float, a `bool`, a pointer (14.14), a slice or a
+  each member that is an integer, a float, a pointer (14.14), a slice or a
   string into a `const` local of the same type and uses that from then on, so
   that C can see that no write through another pointer changes it; it reads
-  a struct or an array that is passed by value through the pointer. The members for
+  a `bool`, a struct or an array that is passed by value through the pointer
+  at each use. The members for
   parameters with a mode are those of 14.14. So arguments never use the C argument area, whose
   size the C calling convention sets, not the frame cost (with 4,096 `i8`
   parameters it would hold 4,096 slots of 8 bytes on x86-64).
