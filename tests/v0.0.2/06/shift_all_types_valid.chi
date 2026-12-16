@@ -1,0 +1,280 @@
+// rule: 6.6
+// expect: run
+// stdout:
+// 1
+// 0
+// 0
+// 127
+// 63
+// 0
+// -128
+// -64
+// -1
+// 1
+// 127
+// -128
+// 2
+// 64
+// 1
+// 0
+// 0
+// 255
+// 127
+// 1
+// 0
+// 0
+// 0
+// 1
+// 255
+// 0
+// 2
+// 128
+// 0
+// 0
+// 1
+// 0
+// 0
+// 32767
+// 16383
+// 0
+// -32768
+// -16384
+// -1
+// 1
+// 32767
+// -32768
+// 2
+// 16384
+// 1
+// 0
+// 0
+// 65535
+// 32767
+// 1
+// 0
+// 0
+// 0
+// 1
+// 65535
+// 0
+// 2
+// 32768
+// 0
+// 0
+// 1
+// 0
+// 0
+// 2147483647
+// 1073741823
+// 0
+// -2147483648
+// -1073741824
+// -1
+// 1
+// 2147483647
+// -2147483648
+// 2
+// 1073741824
+// 1
+// 0
+// 0
+// 4294967295
+// 2147483647
+// 1
+// 0
+// 0
+// 0
+// 1
+// 4294967295
+// 0
+// 2
+// 2147483648
+// 0
+// 0
+// 1
+// 0
+// 0
+// 9223372036854775807
+// 4611686018427387903
+// 0
+// -9223372036854775808
+// -4611686018427387904
+// -1
+// 1
+// 9223372036854775807
+// -9223372036854775808
+// 2
+// 4611686018427387904
+// 1
+// 0
+// 0
+// 18446744073709551615
+// 9223372036854775807
+// 1
+// 0
+// 0
+// 0
+// 1
+// 18446744073709551615
+// 0
+// 2
+// 9223372036854775808
+// 0
+// 0
+// end
+fn main() {
+    let s0: u8 = 0
+    let s1: u8 = 1
+    let s6: u8 = 6
+    let s7: u8 = 7
+    let s14: u8 = 14
+    let s15: u8 = 15
+    let s30: u8 = 30
+    let s31: u8 = 31
+    let s62: u8 = 62
+    let s63: u8 = 63
+    let i8_o: i8 = 1
+    let i8_mx: i8 = 127
+    let i8_mn: i8 = -128
+    print(i8_o >> s0)
+    print(i8_o >> s1)
+    print(i8_o >> s7)
+    print(i8_mx >> s0)
+    print(i8_mx >> s1)
+    print(i8_mx >> s7)
+    print(i8_mn >> s0)
+    print(i8_mn >> s1)
+    print(i8_mn >> s7)
+    print(i8_o << s0)
+    print(i8_mx << s0)
+    print(i8_mn << s0)
+    print(i8_o << s1)
+    print(i8_o << s6)
+    let u8_o: u8 = 1
+    let u8_mx: u8 = 255
+    let u8_mn: u8 = 0
+    print(u8_o >> s0)
+    print(u8_o >> s1)
+    print(u8_o >> s7)
+    print(u8_mx >> s0)
+    print(u8_mx >> s1)
+    print(u8_mx >> s7)
+    print(u8_mn >> s0)
+    print(u8_mn >> s1)
+    print(u8_mn >> s7)
+    print(u8_o << s0)
+    print(u8_mx << s0)
+    print(u8_mn << s0)
+    print(u8_o << s1)
+    print(u8_o << s7)
+    print(u8_mn << s1)
+    print(u8_mn << s7)
+    let i16_o: i16 = 1
+    let i16_mx: i16 = 32767
+    let i16_mn: i16 = -32768
+    print(i16_o >> s0)
+    print(i16_o >> s1)
+    print(i16_o >> s15)
+    print(i16_mx >> s0)
+    print(i16_mx >> s1)
+    print(i16_mx >> s15)
+    print(i16_mn >> s0)
+    print(i16_mn >> s1)
+    print(i16_mn >> s15)
+    print(i16_o << s0)
+    print(i16_mx << s0)
+    print(i16_mn << s0)
+    print(i16_o << s1)
+    print(i16_o << s14)
+    let u16_o: u16 = 1
+    let u16_mx: u16 = 65535
+    let u16_mn: u16 = 0
+    print(u16_o >> s0)
+    print(u16_o >> s1)
+    print(u16_o >> s15)
+    print(u16_mx >> s0)
+    print(u16_mx >> s1)
+    print(u16_mx >> s15)
+    print(u16_mn >> s0)
+    print(u16_mn >> s1)
+    print(u16_mn >> s15)
+    print(u16_o << s0)
+    print(u16_mx << s0)
+    print(u16_mn << s0)
+    print(u16_o << s1)
+    print(u16_o << s15)
+    print(u16_mn << s1)
+    print(u16_mn << s15)
+    let i32_o: i32 = 1
+    let i32_mx: i32 = 2147483647
+    let i32_mn: i32 = -2147483648
+    print(i32_o >> s0)
+    print(i32_o >> s1)
+    print(i32_o >> s31)
+    print(i32_mx >> s0)
+    print(i32_mx >> s1)
+    print(i32_mx >> s31)
+    print(i32_mn >> s0)
+    print(i32_mn >> s1)
+    print(i32_mn >> s31)
+    print(i32_o << s0)
+    print(i32_mx << s0)
+    print(i32_mn << s0)
+    print(i32_o << s1)
+    print(i32_o << s30)
+    let u32_o: u32 = 1
+    let u32_mx: u32 = 4294967295
+    let u32_mn: u32 = 0
+    print(u32_o >> s0)
+    print(u32_o >> s1)
+    print(u32_o >> s31)
+    print(u32_mx >> s0)
+    print(u32_mx >> s1)
+    print(u32_mx >> s31)
+    print(u32_mn >> s0)
+    print(u32_mn >> s1)
+    print(u32_mn >> s31)
+    print(u32_o << s0)
+    print(u32_mx << s0)
+    print(u32_mn << s0)
+    print(u32_o << s1)
+    print(u32_o << s31)
+    print(u32_mn << s1)
+    print(u32_mn << s31)
+    let i64_o: i64 = 1
+    let i64_mx: i64 = 9223372036854775807
+    let i64_mn: i64 = -9223372036854775808
+    print(i64_o >> s0)
+    print(i64_o >> s1)
+    print(i64_o >> s63)
+    print(i64_mx >> s0)
+    print(i64_mx >> s1)
+    print(i64_mx >> s63)
+    print(i64_mn >> s0)
+    print(i64_mn >> s1)
+    print(i64_mn >> s63)
+    print(i64_o << s0)
+    print(i64_mx << s0)
+    print(i64_mn << s0)
+    print(i64_o << s1)
+    print(i64_o << s62)
+    let u64_o: u64 = 1
+    let u64_mx: u64 = 18446744073709551615
+    let u64_mn: u64 = 0
+    print(u64_o >> s0)
+    print(u64_o >> s1)
+    print(u64_o >> s63)
+    print(u64_mx >> s0)
+    print(u64_mx >> s1)
+    print(u64_mx >> s63)
+    print(u64_mn >> s0)
+    print(u64_mn >> s1)
+    print(u64_mn >> s63)
+    print(u64_o << s0)
+    print(u64_mx << s0)
+    print(u64_mn << s0)
+    print(u64_o << s1)
+    print(u64_o << s63)
+    print(u64_mn << s1)
+    print(u64_mn << s63)
+}
