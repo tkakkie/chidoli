@@ -1,0 +1,10 @@
+// rule: 5.8, 6.19, 6.20
+// expect: compile-error E4001 line 8 column 18
+fn take(xs: mut List[i64]) {}
+
+fn main() {
+    arena a(1024) {
+        var xs: List[i8] = alloc_list(mut a, 2)
+        take(mut xs)
+    }
+}
