@@ -9,4 +9,4 @@ on. Rules only; reasons live in
 | Version | Status |
 | --- | --- |
 | [v0.0.1](v0.0.1.md) | Accepted (revision 17); frozen 2026-12-15; syntax confirmed 2026-12-13 ([quick reference](v0.0.1-quick-reference.md)) |
-| [v0.0.2](v0.0.2/README.md) | Draft ([quick reference](v0.0.2-quick-reference.md)) |
+| [v0.0.2](v0.0.2/README.md) | Accepted (revision 7); frozen 2026-12-16; syntax confirmed (D27) ([quick reference](v0.0.2-quick-reference.md)) |
