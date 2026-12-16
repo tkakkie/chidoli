@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/build"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -179,10 +180,18 @@ func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
 			return err
 		}
 		pkg := filepath.Dir(rel)
-		pkgSize[pkg] += info.Size()
-		if !strings.HasSuffix(d.Name(), "_test.go") && (info.Size() > pkgBestSize[pkg] || pkgBestFile[pkg] == "") {
-			pkgBestSize[pkg] = info.Size()
-			pkgBestFile[pkg] = dst
+		if !strings.HasSuffix(d.Name(), "_test.go") {
+			match, err := build.Default.MatchFile(filepath.Dir(path), d.Name())
+			if err != nil {
+				return err
+			}
+			if match {
+				pkgSize[pkg] += info.Size()
+				if info.Size() > pkgBestSize[pkg] || pkgBestFile[pkg] == "" {
+					pkgBestSize[pkg] = info.Size()
+					pkgBestFile[pkg] = dst
+				}
+			}
 		}
 		return nil
 	})

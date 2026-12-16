@@ -93,6 +93,21 @@ func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool
 
 	listed = required[entry]
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	requireAll := os.Getenv("CHIDOLI_REQUIRE_ALL") == "1"
+	if entry == fmtSectionEntry && !listed {
+		pairs, pErr := discoverFmtPairs()
+		if pErr != nil && !errors.Is(pErr, os.ErrNotExist) {
+			t.Fatalf("discovering fmt pairs: %v", pErr)
+		}
+		missing := findMissingFmtPairs(pairs, listed)
+		if err := reportMissingConformance(listFile, implCompiler, missing, requireAll, os.Stderr); err != nil {
+			t.Fatal(err)
+		}
+	} else if !listed && requireAll {
+		if err := reportMissingConformance(listFile, implCompiler, []string{entry}, true, os.Stderr); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if !listed && !runAll {
 		t.Skipf("%s not listed in %s; set CHIDOLI_ALL=1 to run", entry, listFile)
 	}
@@ -198,6 +213,20 @@ func discoverFmtPairs() ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// findMissingFmtPairs returns every formatter pair path when the formatter
+// section is not listed in compiler/conformance.txt.
+func findMissingFmtPairs(pairs []string, listed bool) []string {
+	if listed || len(pairs) == 0 {
+		return nil
+	}
+	missing := make([]string, len(pairs))
+	for i, name := range pairs {
+		missing[i] = fmtSectionEntry + name
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 // TestFmtPairsStructure always runs to verify tests/v0.0.2/16/ contains only
