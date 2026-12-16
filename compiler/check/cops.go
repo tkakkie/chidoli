@@ -337,12 +337,19 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
 		p := b.param(i)
-		if p.mode == "" || p.typ == stringType && !g.info(e.Value).borrowed {
+		info := g.info(e.Value)
+		if p.mode == "" && b.borrowString && info.typ.kind == stringKind {
+			p = builtinParam{"ref", stringType}
+		}
+		if (p.mode != "") != info.borrowed {
+			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))
+		}
+		if p.mode == "" {
 			args[i] = g.expression(e.Value)
 			continue
 		}
 		if p.typ == anyList {
-			p.typ = g.info(e.Value).typ
+			p.typ = info.typ
 		}
 		args[i] = g.borrow(e.Value, p.mode, p.typ)
 	}

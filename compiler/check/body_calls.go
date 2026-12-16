@@ -16,11 +16,12 @@ type builtin struct {
 	constant     bool
 	valueContext bool     // Preserve the expected type when defaulting a value.
 	viewContext  typeKind // Required result kind of an allocation.
+	borrowString bool     // Borrow string arguments and pass other arguments by value.
 	params       []builtinParam
 }
 
 var builtins = map[string]builtin{
-	"print":        {arity: 1, noResult: true, params: []builtinParam{{"ref", stringType}}},
+	"print":        {arity: 1, noResult: true, borrowString: true},
 	"assert":       {arity: 1, noResult: true},
 	"select":       {arity: 3},
 	"copy":         {arity: 1, constant: true},
@@ -48,20 +49,17 @@ func (b builtin) param(i int) builtinParam {
 	return builtinParam{}
 }
 
+// builtinArgument uses want and copyValue only for parameters without a mode.
 func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedType, copyValue bool) expression {
 	arg, p := n.Args[i], b.param(i)
 	switch p.mode {
 	case "":
-		return c.unmarkedArgument(arg, want, copyValue)
-	case "ref":
-		if p.typ == stringType {
-			// print also accepts primitives and borrows only strings.
-			e := c.unmarkedArgument(arg, want, copyValue)
-			if e.typ.kind == stringKind {
-				c.recordBorrow(arg)
-			}
-			return e
+		e := c.unmarkedArgument(arg, want, copyValue)
+		if b.borrowString && e.typ.kind == stringKind {
+			c.recordBorrow(arg)
 		}
+		return e
+	case "ref":
 		return c.borrowArgument(arg, p.typ, false)
 	case "mut":
 		return c.borrowArgument(arg, p.typ, true)
@@ -73,9 +71,9 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedTy
 func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expression {
 	name := n.Callee.Text
 	fn, userFunction := c.names[name].(*ast.Function)
-	b, builtin := builtins[name]
+	b, isBuiltin := builtins[name]
 	conversion := primitives[name] != nil
-	if !userFunction && !builtin && !conversion {
+	if !userFunction && !isBuiltin && !conversion {
 		c.wrongName(n.Callee)
 		c.uncheckedArguments(n)
 		return invalid()
@@ -125,15 +123,15 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 	return c.builtinCall(n, b, want)
 }
 
-func (c *checker) builtinCall(n *ast.Call, b builtin, want *checkedType) expression {
+func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) expression {
 	switch n.Callee.Text {
 	case "print":
-		arg := c.builtinArgument(n, b, 0, nil, false)
+		arg := c.builtinArgument(n, entry, 0, nil, false)
 		if arg.known() && !arg.typ.numeric() && arg.typ.kind != boolKind && arg.typ.kind != stringKind {
 			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", "")
 		}
 	case "assert":
-		c.builtinArgument(n, b, 0, primitives["bool"], false)
+		c.builtinArgument(n, entry, 0, primitives["bool"], false)
 	case "clock_ns":
 		return expression{typ: primitives["i64"]}
 	case "select":
@@ -142,7 +140,7 @@ func (c *checker) builtinCall(n *ast.Call, b builtin, want *checkedType) express
 			c.uncheckedArguments(n)
 			return invalid()
 		}
-		cond := c.builtinArgument(n, b, 0, primitives["bool"], false)
+		cond := c.builtinArgument(n, entry, 0, primitives["bool"], false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
 		if want == nil && a.known() && b.known() && a.typ.view() {
 			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
@@ -157,9 +155,9 @@ func (c *checker) builtinCall(n *ast.Call, b builtin, want *checkedType) express
 			return c.integerArgument(n.Args[0].Value, a)
 		}
 	case "wrapping_neg":
-		return c.integerArgument(n.Args[0].Value, c.builtinArgument(n, b, 0, want, false))
+		return c.integerArgument(n.Args[0].Value, c.builtinArgument(n, entry, 0, want, false))
 	case "wrapping_shl":
-		a := c.builtinArgument(n, b, 0, want, false)
+		a := c.builtinArgument(n, entry, 0, want, false)
 		b := invalid()
 		if c.argumentMode(n.Args[1], false) {
 			b = c.shiftAmount(n.Callee, n.Args[1].Value)
@@ -169,24 +167,24 @@ func (c *checker) builtinCall(n *ast.Call, b builtin, want *checkedType) express
 			return expression{typ: a.typ}
 		}
 	case "alloc_zeroed", "alloc_filled", "alloc_list":
-		return c.allocation(n, b, want)
+		return c.allocation(n, entry, want)
 	case "append", "clear":
-		list := c.builtinArgument(n, b, 0, nil, false)
+		list := c.builtinArgument(n, entry, 0, nil, false)
 		if n.Callee.Text == "append" {
 			elem := unknown
 			if list.known() {
 				elem = list.typ.elem
 			}
-			c.builtinArgument(n, b, 1, elem, true)
+			c.builtinArgument(n, entry, 1, elem, true)
 		}
 	case "copy_string":
-		arena := c.builtinArgument(n, b, 0, nil, false)
-		bytes := c.builtinArgument(n, b, 1, nil, false)
+		arena := c.builtinArgument(n, entry, 0, nil, false)
+		bytes := c.builtinArgument(n, entry, 1, nil, false)
 		if arena.known() && bytes.known() {
 			return expression{typ: stringType}
 		}
 	case "is_utf8":
-		if bytes := c.builtinArgument(n, b, 0, nil, false); bytes.known() {
+		if bytes := c.builtinArgument(n, entry, 0, nil, false); bytes.known() {
 			return expression{typ: primitives["bool"]}
 		}
 	default:

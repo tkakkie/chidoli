@@ -299,7 +299,7 @@ func (t *checkedType) scalarConstant() bool {
 	}
 }
 
-func (g *cGenerator) scalarConstant(t *checkedType, v *value) string {
+func (g *cGenerator) formatScalarConstant(t *checkedType, v *value) string {
 	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind
 	switch t.kind {
 	case integerKind:
@@ -355,7 +355,7 @@ func (g *cGenerator) emitGlobal(n *ast.Binding) {
 	global := g.globals[n]
 	t, v, name := global.typ, global.value, user(n.Name.Text)
 	if t.scalarConstant() {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.scalarConstant(t, v))
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
 		return
 	}
 	// Composite globals have static zero initialization. Populate nonzero
@@ -376,7 +376,7 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 	// Reserve the name on entry and emit its definition after its children.
 	add := func(t *checkedType, v *value, place string, out []byte) []byte {
 		if t.scalarConstant() {
-			return fmt.Appendf(out, "%s = %s;\n", place, g.scalarConstant(t, v))
+			return fmt.Appendf(out, "%s = %s;\n", place, g.formatScalarConstant(t, v))
 		}
 		if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
 			return out

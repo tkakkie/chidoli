@@ -86,32 +86,31 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin, want *checkedType)
 			panic("unexpected copy classification")
 		}
 	case "zeroed", "filled":
+		if want == nil {
+			c.error(n.Callee.Position, "E4009", "cannot determine type", "")
+			c.uncheckedArguments(n)
+			return invalid()
+		} else if name == "filled" && want != unknown && !want.array() {
+			c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
+			c.uncheckedArguments(n)
+			return invalid()
+		} else if name == "zeroed" && !want.valueOrUnknown() {
+			c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
+			want = unknown
+		}
+		if name == "zeroed" {
+			return immediate(want, zero(want))
+		}
+		elem := unknown
+		if want.array() {
+			elem = want.elem
+		}
+		return computed(want, []expression{c.builtinArgument(n, b, 0, elem, true)}, func(v []*value) *value {
+			return &value{repeated: v[0]}
+		})
 	default:
 		panic("unexpected constant builtin call: " + name)
 	}
-
-	if want == nil {
-		c.error(n.Callee.Position, "E4009", "cannot determine type", "")
-		c.uncheckedArguments(n)
-		return invalid()
-	} else if name == "filled" && want != unknown && !want.array() {
-		c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
-		c.uncheckedArguments(n)
-		return invalid()
-	} else if name == "zeroed" && !want.valueOrUnknown() {
-		c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
-		want = unknown
-	}
-	if name == "zeroed" {
-		return immediate(want, zero(want))
-	}
-	elem := unknown
-	if want.array() {
-		elem = want.elem
-	}
-	return computed(want, []expression{c.builtinArgument(n, b, 0, elem, true)}, func(v []*value) *value {
-		return &value{repeated: v[0]}
-	})
 }
 
 func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expression {
