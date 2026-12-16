@@ -94,13 +94,14 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	var baseBin, baseDir string
 	if cfg.baseline != "" {
 		baseDir = filepath.Join(tmpDir, "base")
-		if err := os.MkdirAll(baseDir, 0o755); err == nil {
-			b, berr := benchutil.BuildCompiler(cfg.baseline, baseDir)
-			if berr != nil {
-				fmt.Fprintf(os.Stderr, "compiletime: no baseline: %v\n", berr)
-			} else {
-				baseBin = b
-			}
+		if err := os.MkdirAll(baseDir, 0o755); err != nil {
+			return 2, err
+		}
+		b, berr := benchutil.BuildCompiler(cfg.baseline, baseDir)
+		if berr != nil {
+			fmt.Fprintf(os.Stderr, "compiletime: no baseline: %v\n", berr)
+		} else {
+			baseBin = b
 		}
 	}
 
@@ -186,8 +187,9 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		}
 		var baseFn func(int) (time.Duration, error)
 		if baseBin != "" {
-			if fn, berr := makeBuildRunner(baseBin, baseDir, name, src, wantExit, wantErrPrefix); berr == nil {
-				baseFn = fn
+			baseFn, err = makeBuildRunner(baseBin, baseDir, name, src, wantExit, wantErrPrefix)
+			if err != nil {
+				return err
 			}
 		}
 		s, err := measureTimed(label, baseFn, curFn)
@@ -278,10 +280,12 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 	var baseWarmFn func(int) (time.Duration, error)
 	if baseBin != "" {
-		if baseGoCopy, berr := setupGoBuildCopy(cfg.baseline, baseDir); berr == nil {
-			if fn, werr := baseGoCopy.prepareWarm(baseDir); werr == nil {
-				baseWarmFn = fn
-			}
+		baseGoCopy, berr := setupGoBuildCopy(cfg.baseline, baseDir)
+		if berr == nil {
+			baseWarmFn, berr = baseGoCopy.prepareWarm(baseDir)
+		}
+		if berr != nil {
+			fmt.Fprintf(os.Stderr, "compiletime: no baseline for 5: Warm go build: %v\n", berr)
 		}
 	}
 	warmStats, err := measureTimed("5: Warm go build", baseWarmFn, curWarmFn)
