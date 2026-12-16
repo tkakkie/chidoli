@@ -1,0 +1,543 @@
+package tests
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const checkSectionEntry = "check"
+
+type copyCallPos struct {
+	line int
+	col  int
+}
+
+func isIdentStart(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
+}
+
+func isIdentPart(b byte) bool {
+	return isIdentStart(b) || (b >= '0' && b <= '9') || b == '_'
+}
+
+// findCopyCalls returns the 1-based line and byte column of every token
+// "copy" immediately followed by "(" (ignoring whitespace and newlines, and
+// skipping comments and string literals).
+func findCopyCalls(src []byte) []copyCallPos {
+	var calls []copyCallPos
+	line, col := 1, 1
+	advance := func(b byte) {
+		if b == '\n' {
+			line++
+			col = 1
+		} else {
+			col++
+		}
+	}
+
+	for i := 0; i < len(src); {
+		b := src[i]
+		switch {
+		case b == ' ' || b == '\t' || b == '\r' || b == '\n':
+			advance(b)
+			i++
+		case b == '/' && i+1 < len(src) && src[i+1] == '/':
+			for i < len(src) && src[i] != '\n' {
+				advance(src[i])
+				i++
+			}
+		case b == '"':
+			advance(b)
+			i++
+			for i < len(src) && src[i] != '\n' {
+				c := src[i]
+				advance(c)
+				i++
+				if c == '\\' && i < len(src) && src[i] != '\n' {
+					advance(src[i])
+					i++
+				} else if c == '"' {
+					break
+				}
+			}
+		case isIdentStart(b):
+			startLine, startCol := line, col
+			start := i
+			for i < len(src) && isIdentPart(src[i]) {
+				advance(src[i])
+				i++
+			}
+			if string(src[start:i]) == "copy" {
+				j := i
+				for j < len(src) && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r' || src[j] == '\n') {
+					j++
+				}
+				if j < len(src) && src[j] == '(' {
+					calls = append(calls, copyCallPos{line: startLine, col: startCol})
+				}
+			}
+		default:
+			advance(b)
+			i++
+		}
+	}
+	return calls
+}
+
+func checkCopyOutput(res execResult, path string, want []copyCallPos) error {
+	if res.stderr != "" {
+		return errors.New(formatFailure("expected empty stderr", res, nil))
+	}
+	if len(want) == 0 {
+		if res.stdout != "" {
+			return errors.New(formatFailure("expected empty stdout", res, nil))
+		}
+		return nil
+	}
+	if !strings.HasSuffix(res.stdout, "\n") {
+		return errors.New(formatFailure("expected stdout to end with newline", res, nil))
+	}
+	lines := strings.Split(strings.TrimSuffix(res.stdout, "\n"), "\n")
+	if len(lines) != len(want) {
+		return errors.New(formatFailure(fmt.Sprintf("got %d copy lines, want %d", len(lines), len(want)), res, nil))
+	}
+	for i, line := range lines {
+		wantPrefix := fmt.Sprintf("%s:%d:%d: copy of ", path, want[i].line, want[i].col)
+		if !strings.HasPrefix(line, wantPrefix) || !strings.HasSuffix(line, " bytes") {
+			return errors.New(formatFailure(fmt.Sprintf("line %d = %q, want %q<n> bytes", i+1, line, wantPrefix), res, nil))
+		}
+		numStr := strings.TrimSuffix(strings.TrimPrefix(line, wantPrefix), " bytes")
+		n, err := strconv.Atoi(numStr)
+		if err != nil || n <= 0 {
+			return errors.New(formatFailure(fmt.Sprintf("line %d invalid byte count %q", i+1, numStr), res, nil))
+		}
+	}
+	return nil
+}
+
+func TestParseConformanceListCheckEntry(t *testing.T) {
+	t.Parallel()
+	all := []string{"v0.0.2/02/a.chi"}
+
+	got, err := parseConformanceListMode("check\n", all, true)
+	if err != nil || !got[checkSectionEntry] {
+		t.Fatalf("compiler list with %q: got (%v, %v), want %q listed", checkSectionEntry, got, err, checkSectionEntry)
+	}
+	if _, err := parseConformanceList("check\n", all); err == nil {
+		t.Fatalf("expected non-compiler list with %q to fail", checkSectionEntry)
+	}
+}
+
+func TestFindCopyCalls(t *testing.T) {
+	t.Parallel()
+	src := []byte(`// copy(ignored)
+struct S {
+    copy: bool
+}
+fn main() {
+    let s = "copy(ignored) \"copy(ignored)\""
+    let a = copy(x)
+    let b = copy (y)
+    let c = my_copy(z)
+}
+`)
+	got := findCopyCalls(src)
+	want := []copyCallPos{{7, 13}, {8, 13}}
+	if len(got) != len(want) {
+		t.Fatalf("findCopyCalls = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("findCopyCalls[%d] = %v, want %v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestCheckConformanceCorpus(t *testing.T) {
+	runner, listed := setupListedTest(t, checkSectionEntry)
+
+	allV2, err := discoverTests("v0.0.2")
+	if err != nil {
+		t.Fatalf("discovering v0.0.2 tests: %v", err)
+	}
+
+	for _, relPath := range allV2 {
+		relPath := relPath
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Fatalf("reading %s: %v", relPath, err)
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
+		}
+
+		t.Run(relPath, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			baseName := filepath.Base(relPath)
+			if err := os.WriteFile(filepath.Join(dir, baseName), raw, 0o644); err != nil {
+				t.Fatalf("writing %s: %v", baseName, err)
+			}
+
+			res := runner.execCmd(dir, runner.bin, "check", baseName)
+			if hdr.kind == expectCompileError {
+				failListed(t, listed, runner.checkExecOK(res, 1, "check", nil))
+				if res.stdout != "" {
+					failListed(t, listed, errors.New(formatFailure("expected empty stdout", res, nil)))
+				}
+				wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
+				if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
+					failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+				}
+				return
+			}
+
+			failListed(t, listed, runner.checkExecOK(res, 0, "check", nil))
+			wantCopies := findCopyCalls(raw)
+			failListed(t, listed, checkCopyOutput(res, baseName, wantCopies))
+		})
+	}
+}
+
+func TestCheckExactOutput(t *testing.T) {
+	runner, listed := setupListedTest(t, checkSectionEntry)
+
+	acceptCases := []struct {
+		name       string
+		src        string
+		wantStdout string
+	}{
+		{
+			name: "rule_12_7_accepted",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    let b = copy(a)\n" +
+				"    print(b[0])\n" +
+				"}\n",
+			wantStdout: "a.chi:3:13: copy of 16 bytes\n",
+		},
+		{
+			name: "three_copies_one_line_nested",
+			src: "struct Pair {\n" +
+				"    a: [2]i32\n" +
+				"    b: [3]u8\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let idx: [2]i64 = [0, 1]\n" +
+				"    let grid: [2][2]i32 = [[1, 2], [3, 4]]\n" +
+				"    let other: [3]u8 = [1, 2, 3]\n" +
+				"    let p = Pair{a: copy(grid[copy(idx)[0]]), b: copy(other)}\n" +
+				"    print(p.a[0])\n" +
+				"}\n",
+			wantStdout: "a.chi:10:21: copy of 8 bytes\n" +
+				"a.chi:10:31: copy of 16 bytes\n" +
+				"a.chi:10:50: copy of 3 bytes\n",
+		},
+		{
+			name: "global_constants_and_chain",
+			src: "let base: [2]i32 = [1, 2]\n" +
+				"let first: [2]i32 = copy(base)\n" +
+				"let second: [2]i32 = copy(first)\n\n" +
+				"fn main() {\n" +
+				"    print(second[0])\n" +
+				"}\n",
+			wantStdout: "a.chi:2:21: copy of 8 bytes\n" +
+				"a.chi:3:22: copy of 8 bytes\n",
+		},
+		{
+			name: "unused_fn_and_if_false",
+			src: "fn unused() -> [2]i32 {\n" +
+				"    let a: [2]i32 = [1, 2]\n" +
+				"    return copy(a)\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let b: [3]u8 = [1, 2, 3]\n" +
+				"    if false {\n" +
+				"        let c = copy(b)\n" +
+				"        print(c[0])\n" +
+				"    }\n" +
+				"}\n",
+			wantStdout: "a.chi:3:12: copy of 8 bytes\n" +
+				"a.chi:9:17: copy of 3 bytes\n",
+		},
+		{
+			name: "various_sizes",
+			src: "struct Padded {\n" +
+				"    bytes: [3]u8\n" +
+				"    value: i32\n" +
+				"    tail: u8\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let z: [0]i32 = []\n" +
+				"    let zc = copy(z)\n" +
+				"    let b: [3]u8 = [1, 2, 3]\n" +
+				"    let bc = copy(b)\n" +
+				"    let p = Padded{bytes: [1, 2, 3], value: 4, tail: 5}\n" +
+				"    let pc = copy(p)\n" +
+				"    let arr: [3]Padded = filled(copy(p))\n" +
+				"    let ac = copy(arr)\n" +
+				"    let m: [2][2]f64 = [[1.0, 2.0], [3.0, 4.0]]\n" +
+				"    let mc = copy(m)\n" +
+				"    print(zc.len + bc.len + ac.len + mc.len)\n" +
+				"    print(pc.value)\n" +
+				"}\n",
+			wantStdout: "a.chi:9:14: copy of 1 bytes\n" +
+				"a.chi:11:14: copy of 3 bytes\n" +
+				"a.chi:13:14: copy of 12 bytes\n" +
+				"a.chi:14:33: copy of 12 bytes\n" +
+				"a.chi:15:14: copy of 36 bytes\n" +
+				"a.chi:17:14: copy of 32 bytes\n",
+		},
+		{
+			name: "parenthesized_place",
+			src: "fn main() {\n" +
+				"    let a: [2]i32 = [1, 2]\n" +
+				"    let b = copy((a))\n" +
+				"    print(b[0])\n" +
+				"}\n",
+			wantStdout: "a.chi:3:13: copy of 8 bytes\n",
+		},
+		{
+			name: "alloc_filled_and_append",
+			src: "fn main() {\n" +
+				"    arena frame(64) {\n" +
+				"        let item: [2]i32 = [1, 2]\n" +
+				"        let s: [][2]i32 = alloc_filled(mut frame, 2, copy(item))\n" +
+				"        var lst: List[[2]i32] = alloc_list(mut frame, 2)\n" +
+				"        append(mut lst, copy(item))\n" +
+				"        print(s[0][0] + lst[0][0])\n" +
+				"    }\n" +
+				"}\n",
+			wantStdout: "a.chi:4:54: copy of 8 bytes\n" +
+				"a.chi:6:25: copy of 8 bytes\n",
+		},
+		{
+			name: "no_copy",
+			src: "fn main() {\n" +
+				"    print(1)\n" +
+				"}\n",
+			wantStdout: "",
+		},
+		{
+			name: "source_order_vs_call_order",
+			src: "fn main() {\n" +
+				"    let a = helper()\n" +
+				"    let b: [2]i32 = [1, 2]\n" +
+				"    let c = copy(b)\n" +
+				"    print(a[0] + c[0])\n" +
+				"}\n\n" +
+				"fn helper() -> [3]i32 {\n" +
+				"    let x: [3]i32 = [1, 2, 3]\n" +
+				"    return copy(x)\n" +
+				"}\n",
+			wantStdout: "a.chi:4:13: copy of 8 bytes\n" +
+				"a.chi:10:12: copy of 12 bytes\n",
+		},
+		{
+			name: "field_named_copy",
+			src: "struct Item {\n" +
+				"    copy: bool\n" +
+				"    data: [2]i32\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let it = Item{copy: true, data: [1, 2]}\n" +
+				"    if it.copy {\n" +
+				"        let d = copy(it.data)\n" +
+				"        print(d[0])\n" +
+				"    }\n" +
+				"}\n",
+			wantStdout: "a.chi:9:17: copy of 8 bytes\n",
+		},
+	}
+
+	for _, tc := range acceptCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), tc.src)
+			res := runner.execCmd(dir, runner.bin, "check", "a.chi")
+			failListed(t, listed, runner.checkExecOK(res, 0, "check", &tc.wantStdout))
+			if res.stderr != "" {
+				failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &tc.wantStdout)))
+			}
+			if res.stdout != tc.wantStdout {
+				failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &tc.wantStdout)))
+			}
+		})
+	}
+
+	t.Run("rule_12_7_rejected_e6002", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		src := "fn main() {\n" +
+			"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+			"    let b = copy(a[0])\n" +
+			"    print(b[0])\n" +
+			"}\n"
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), src)
+		res := runner.execCmd(dir, runner.bin, "check", "a.chi")
+		failListed(t, listed, runner.checkExecOK(res, 1, "check", nil))
+		if res.stdout != "" {
+			failListed(t, listed, errors.New(formatFailure("expected empty stdout", res, nil)))
+		}
+		const wantPrefix = "error[E6002] a.chi:3:13:"
+		if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
+			failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+		}
+	})
+}
+
+func TestCheckCLI(t *testing.T) {
+	runner, listed := setupListedTest(t, checkSectionEntry)
+
+	const sampleSrc = "fn main() {\n" +
+		"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+		"    let b = copy(a)\n" +
+		"    print(b[0])\n" +
+		"}\n"
+
+	usageCases := []struct {
+		name  string
+		setup func(t *testing.T, dir string)
+		args  []string
+	}{
+		{"sanitize_option", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+		}, []string{"check", "--sanitize", "a.chi"}},
+		{"virtual_clock_option", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+		}, []string{"check", "--virtual-clock", "a.chi"}},
+		{"output_option", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+		}, []string{"check", "-o", "x", "a.chi"}},
+		{"check_option", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+		}, []string{"check", "--check", "a.chi"}},
+		{"no_file", nil, []string{"check"}},
+		{"two_files", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+			writeCLIFile(t, filepath.Join(dir, "b.chi"), sampleSrc)
+		}, []string{"check", "a.chi", "b.chi"}},
+		{"non_chi_extension", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "a.txt"), sampleSrc)
+		}, []string{"check", "a.txt"}},
+		{"bare_dot_chi", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, ".chi"), sampleSrc)
+		}, []string{"check", ".chi"}},
+		{"missing_file", nil, []string{"check", "missing.chi"}},
+	}
+	for _, tc := range usageCases {
+		tc := tc
+		t.Run("usage_error/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tc.setup != nil {
+				tc.setup(t, dir)
+			}
+			res := runner.execCmd(dir, runner.bin, tc.args...)
+			failListed(t, listed, runner.checkExecOK(res, 2, strings.Join(tc.args, " "), nil))
+			if res.stdout != "" {
+				failListed(t, listed, errors.New(formatFailure("expected empty stdout", res, nil)))
+			}
+		})
+	}
+
+	t.Run("no_file_created_next_to_source", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+		res := runner.execCmd(dir, runner.bin, "check", "a.chi")
+		failListed(t, listed, runner.checkExecOK(res, 0, "check", nil))
+		failListed(t, listed, checkDirFiles(dir, "a.chi"))
+	})
+
+	t.Run("readonly_dir", func(t *testing.T) {
+		t.Parallel()
+		if os.Geteuid() == 0 {
+			t.Skip("skipping permission test as root")
+		}
+		dir := t.TempDir()
+		roDir := filepath.Join(dir, "ro")
+		if err := os.Mkdir(roDir, 0o755); err != nil {
+			t.Fatalf("Mkdir: %v", err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roDir, 0o755) })
+		p := filepath.Join(roDir, "a.chi")
+		writeCLIFile(t, p, sampleSrc)
+		if err := os.Chmod(p, 0o444); err != nil {
+			t.Fatalf("Chmod file: %v", err)
+		}
+		if err := os.Chmod(roDir, 0o555); err != nil {
+			t.Fatalf("Chmod dir: %v", err)
+		}
+		subPath := filepath.Join("ro", "a.chi")
+		want := subPath + ":3:13: copy of 16 bytes\n"
+		res := runner.execCmd(dir, runner.bin, "check", subPath)
+		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
+		if res.stderr != "" {
+			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
+		}
+		if res.stdout != want {
+			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
+		}
+		failListed(t, listed, checkDirFiles(roDir, "a.chi"))
+	})
+
+	t.Run("nonexistent_cc", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+		want := "a.chi:3:13: copy of 16 bytes\n"
+		res := runner.execCmdEnv(dir, []string{"CC=no_such_chidoli_cc"}, runner.bin, "check", "a.chi")
+		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
+		if res.stderr != "" {
+			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
+		}
+		if res.stdout != want {
+			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
+		}
+	})
+
+	t.Run("existing_default_exe_untouched", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), sampleSrc)
+		const sentinel = "existing-exe\n"
+		writeCLIFile(t, filepath.Join(dir, "a"), sentinel)
+		want := "a.chi:3:13: copy of 16 bytes\n"
+		res := runner.execCmd(dir, runner.bin, "check", "a.chi")
+		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
+		got, err := os.ReadFile(filepath.Join(dir, "a"))
+		if err != nil || string(got) != sentinel {
+			t.Fatalf("existing default executable a changed (err=%v, got=%q)", err, got)
+		}
+		failListed(t, listed, checkDirFiles(dir, "a", "a.chi"))
+	})
+
+	t.Run("subdirectory_path_written_as_given", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		subDir := filepath.Join(dir, "sub")
+		if err := os.Mkdir(subDir, 0o755); err != nil {
+			t.Fatalf("Mkdir: %v", err)
+		}
+		writeCLIFile(t, filepath.Join(subDir, "a.chi"), sampleSrc)
+		subPath := filepath.Join("sub", "a.chi")
+		want := subPath + ":3:13: copy of 16 bytes\n"
+		res := runner.execCmd(dir, runner.bin, "check", subPath)
+		failListed(t, listed, runner.checkExecOK(res, 0, "check", &want))
+		if res.stderr != "" {
+			failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &want)))
+		}
+		if res.stdout != want {
+			failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &want)))
+		}
+	})
+}

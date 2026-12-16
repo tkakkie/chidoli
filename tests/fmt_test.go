@@ -65,7 +65,9 @@ func isPhase1To3Error(relPath string, hdr testHeader) bool {
 	}
 }
 
-func setupFmtTest(t *testing.T) (runner testRunner, listed bool) {
+// setupListedTest builds the compiler for the tests behind a special line of its
+// list. It skips the test if the line is missing, unless CHIDOLI_ALL=1.
+func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool) {
 	t.Helper()
 
 	const (
@@ -89,17 +91,17 @@ func setupFmtTest(t *testing.T) (runner testRunner, listed bool) {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 
-	listed = required[fmtSectionEntry]
+	listed = required[entry]
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("%s not listed in %s; set CHIDOLI_ALL=1 to run", fmtSectionEntry, listFile)
+		t.Skipf("%s not listed in %s; set CHIDOLI_ALL=1 to run", entry, listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
 	return testRunner{kind: implCompiler, bin: bin, timeout: defaultProcessTimeout}, listed
 }
 
-func fmtFail(t *testing.T, listed bool, err error) {
+func failListed(t *testing.T, listed bool, err error) {
 	t.Helper()
 	if err == nil {
 		return
@@ -282,7 +284,7 @@ func TestParseConformanceListFmtSection(t *testing.T) {
 }
 
 func TestFmtPairs(t *testing.T) {
-	runner, listed := setupFmtTest(t)
+	runner, listed := setupListedTest(t, fmtSectionEntry)
 	pairs, err := discoverFmtPairs()
 	if errors.Is(err, os.ErrNotExist) {
 		t.Skipf("no pairs in %s yet", fmtSectionEntry)
@@ -313,9 +315,9 @@ func TestFmtPairs(t *testing.T) {
 
 			if !bytes.Equal(inBytes, outBytes) {
 				checkRes := runner.execCmd(dir, runner.bin, "fmt", "--check", chiName)
-				fmtFail(t, listed, runner.checkExecOK(checkRes, 1, "fmt --check", nil))
+				failListed(t, listed, runner.checkExecOK(checkRes, 1, "fmt --check", nil))
 				wantPrefix := fmt.Sprintf("layout %s:%d:", chiName, firstDiffLine(inBytes, outBytes))
-				fmtFail(t, listed, checkSingleLayoutLine(checkRes, wantPrefix))
+				failListed(t, listed, checkSingleLayoutLine(checkRes, wantPrefix))
 				got, err := os.ReadFile(chiPath)
 				if err != nil || !bytes.Equal(got, inBytes) {
 					t.Fatalf("fmt --check modified %s (err=%v)", chiName, err)
@@ -323,33 +325,33 @@ func TestFmtPairs(t *testing.T) {
 			}
 
 			fmtRes := runner.execCmd(dir, runner.bin, "fmt", chiName)
-			fmtFail(t, listed, checkCleanSuccess(runner, fmtRes, "fmt"))
+			failListed(t, listed, checkCleanSuccess(runner, fmtRes, "fmt"))
 			got, err := os.ReadFile(chiPath)
 			if err != nil {
 				t.Fatalf("reading formatted %s: %v", chiName, err)
 			}
 			if !bytes.Equal(got, outBytes) {
-				fmtFail(t, listed, fmt.Errorf("%s: formatted bytes differ from %s.out\ngot:\n%q\nwant:\n%q", chiName, name, got, outBytes))
+				failListed(t, listed, fmt.Errorf("%s: formatted bytes differ from %s.out\ngot:\n%q\nwant:\n%q", chiName, name, got, outBytes))
 			}
 
 			fmtAgain := runner.execCmd(dir, runner.bin, "fmt", chiName)
-			fmtFail(t, listed, checkCleanSuccess(runner, fmtAgain, "fmt (idempotent)"))
+			failListed(t, listed, checkCleanSuccess(runner, fmtAgain, "fmt (idempotent)"))
 			gotAgain, err := os.ReadFile(chiPath)
 			if err != nil {
 				t.Fatalf("reading re-formatted %s: %v", chiName, err)
 			}
 			if !bytes.Equal(gotAgain, outBytes) {
-				fmtFail(t, listed, fmt.Errorf("%s: second fmt changed bytes", chiName))
+				failListed(t, listed, fmt.Errorf("%s: second fmt changed bytes", chiName))
 			}
 
 			checkOut := runner.execCmd(dir, runner.bin, "fmt", "--check", chiName)
-			fmtFail(t, listed, checkCleanSuccess(runner, checkOut, "fmt --check (.out)"))
+			failListed(t, listed, checkCleanSuccess(runner, checkOut, "fmt --check (.out)"))
 		})
 	}
 }
 
 func TestFmtConformanceCorpus(t *testing.T) {
-	runner, listed := setupFmtTest(t)
+	runner, listed := setupListedTest(t, fmtSectionEntry)
 
 	allV2, err := discoverTests("v0.0.2")
 	if err != nil {
@@ -397,9 +399,9 @@ func TestFmtConformanceCorpus(t *testing.T) {
 						t.Fatalf("writing %s: %v", p, err)
 					}
 					res := runner.execCmd(dir, runner.bin, args...)
-					fmtFail(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
+					failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
 					if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-						fmtFail(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+						failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
 					}
 					got, err := os.ReadFile(p)
 					if err != nil || !bytes.Equal(got, raw) {
@@ -416,17 +418,17 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			}
 			res := runner.execCmd(dir, runner.bin, "fmt", "--check", baseName)
 			if line, bad := nonCanonical[relPath]; bad {
-				fmtFail(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
-				fmtFail(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
+				failListed(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
+				failListed(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
 			} else {
-				fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
+				failListed(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
 			}
 		})
 	}
 }
 
 func TestFmtCLI(t *testing.T) {
-	runner, listed := setupFmtTest(t)
+	runner, listed := setupListedTest(t, fmtSectionEntry)
 
 	const (
 		canonicalSrc    = "fn main() {\n    print(1)\n}\n"
@@ -445,19 +447,19 @@ func TestFmtCLI(t *testing.T) {
 		for _, args := range [][]string{{"fmt", "--check", "a.chi"}, {"fmt", "a.chi"}} {
 			phase := strings.Join(args, " ")
 			res := runner.execCmd(dir, runner.bin, args...)
-			fmtFail(t, listed, checkCleanSuccess(runner, res, phase))
+			failListed(t, listed, checkCleanSuccess(runner, res, phase))
 			info, err := os.Stat(p)
 			if err != nil {
 				t.Fatalf("Stat: %v", err)
 			}
 			if !info.ModTime().Equal(oldTime) {
-				fmtFail(t, listed, fmt.Errorf("%s: ModTime = %v, want %v (canonical file was rewritten)", phase, info.ModTime(), oldTime))
+				failListed(t, listed, fmt.Errorf("%s: ModTime = %v, want %v (canonical file was rewritten)", phase, info.ModTime(), oldTime))
 			}
 			got, err := os.ReadFile(p)
 			if err != nil || string(got) != canonicalSrc {
 				t.Fatalf("%s changed a.chi (err=%v)", phase, err)
 			}
-			fmtFail(t, listed, checkDirFiles(dir, "a.chi"))
+			failListed(t, listed, checkDirFiles(dir, "a.chi"))
 		}
 	})
 
@@ -481,8 +483,8 @@ func TestFmtCLI(t *testing.T) {
 			t.Fatalf("Chmod dir: %v", err)
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", filepath.Join("ro", "a.chi"))
-		fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt"))
-		fmtFail(t, listed, checkDirFiles(roDir, "a.chi"))
+		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		failListed(t, listed, checkDirFiles(roDir, "a.chi"))
 	})
 
 	t.Run("preserves_mode_0640", func(t *testing.T) {
@@ -494,15 +496,15 @@ func TestFmtCLI(t *testing.T) {
 			t.Fatalf("Chmod: %v", err)
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
-		fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
 		info, err := os.Stat(p)
 		if err != nil {
 			t.Fatalf("Stat: %v", err)
 		}
 		if got := info.Mode().Perm(); got != fs.FileMode(0o640) {
-			fmtFail(t, listed, fmt.Errorf("mode = %04o, want 0640", got))
+			failListed(t, listed, fmt.Errorf("mode = %04o, want 0640", got))
 		}
-		fmtFail(t, listed, checkDirFiles(dir, "a.chi"))
+		failListed(t, listed, checkDirFiles(dir, "a.chi"))
 	})
 
 	t.Run("symlink_updates_target_and_keeps_link", func(t *testing.T) {
@@ -515,19 +517,19 @@ func TestFmtCLI(t *testing.T) {
 			t.Fatalf("Symlink: %v", err)
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", "link.chi")
-		fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
 		linfo, err := os.Lstat(link)
 		if err != nil {
 			t.Fatalf("Lstat: %v", err)
 		}
 		if linfo.Mode()&os.ModeSymlink == 0 {
-			fmtFail(t, listed, errors.New("link.chi is no longer a symbolic link"))
+			failListed(t, listed, errors.New("link.chi is no longer a symbolic link"))
 		}
 		got, err := os.ReadFile(target)
 		if err != nil || string(got) != canonicalSrc {
-			fmtFail(t, listed, fmt.Errorf("target.chi = %q (err=%v), want %q", got, err, canonicalSrc))
+			failListed(t, listed, fmt.Errorf("target.chi = %q (err=%v), want %q", got, err, canonicalSrc))
 		}
-		fmtFail(t, listed, checkDirFiles(dir, "link.chi", "target.chi"))
+		failListed(t, listed, checkDirFiles(dir, "link.chi", "target.chi"))
 	})
 
 	t.Run("hardlink_other_keeps_old_contents", func(t *testing.T) {
@@ -540,16 +542,16 @@ func TestFmtCLI(t *testing.T) {
 			t.Fatalf("Link: %v", err)
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
-		fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
 		gotA, err := os.ReadFile(a)
 		if err != nil || string(gotA) != canonicalSrc {
-			fmtFail(t, listed, fmt.Errorf("a.chi = %q (err=%v), want %q", gotA, err, canonicalSrc))
+			failListed(t, listed, fmt.Errorf("a.chi = %q (err=%v), want %q", gotA, err, canonicalSrc))
 		}
 		gotB, err := os.ReadFile(b)
 		if err != nil || string(gotB) != nonCanonicalSrc {
-			fmtFail(t, listed, fmt.Errorf("b.chi = %q (err=%v), want %q", gotB, err, nonCanonicalSrc))
+			failListed(t, listed, fmt.Errorf("b.chi = %q (err=%v), want %q", gotB, err, nonCanonicalSrc))
 		}
-		fmtFail(t, listed, checkDirFiles(dir, "a.chi", "b.chi"))
+		failListed(t, listed, checkDirFiles(dir, "a.chi", "b.chi"))
 	})
 
 	t.Run("readonly_file_needs_change", func(t *testing.T) {
@@ -565,12 +567,12 @@ func TestFmtCLI(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(p, 0o644) })
 		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
-		fmtFail(t, listed, runner.checkExecOK(res, 2, "fmt", nil))
+		failListed(t, listed, runner.checkExecOK(res, 2, "fmt", nil))
 		got, err := os.ReadFile(p)
 		if err != nil || string(got) != nonCanonicalSrc {
 			t.Fatalf("a.chi changed or removed (err=%v)", err)
 		}
-		fmtFail(t, listed, checkDirFiles(dir, "a.chi"))
+		failListed(t, listed, checkDirFiles(dir, "a.chi"))
 	})
 
 	t.Run("readonly_dir_needs_change", func(t *testing.T) {
@@ -590,12 +592,12 @@ func TestFmtCLI(t *testing.T) {
 			t.Fatalf("Chmod dir: %v", err)
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", filepath.Join("ro", "a.chi"))
-		fmtFail(t, listed, runner.checkExecOK(res, 2, "fmt", nil))
+		failListed(t, listed, runner.checkExecOK(res, 2, "fmt", nil))
 		got, err := os.ReadFile(p)
 		if err != nil || string(got) != nonCanonicalSrc {
 			t.Fatalf("a.chi changed or removed (err=%v)", err)
 		}
-		fmtFail(t, listed, checkDirFiles(roDir, "a.chi"))
+		failListed(t, listed, checkDirFiles(roDir, "a.chi"))
 	})
 
 	t.Run("options_both_orders", func(t *testing.T) {
@@ -604,7 +606,7 @@ func TestFmtCLI(t *testing.T) {
 			dir := t.TempDir()
 			writeCLIFile(t, filepath.Join(dir, "a.chi"), canonicalSrc)
 			res := runner.execCmd(dir, runner.bin, args...)
-			fmtFail(t, listed, checkCleanSuccess(runner, res, strings.Join(args, " ")))
+			failListed(t, listed, checkCleanSuccess(runner, res, strings.Join(args, " ")))
 		}
 	})
 
@@ -643,7 +645,7 @@ func TestFmtCLI(t *testing.T) {
 				tc.setup(t, dir)
 			}
 			res := runner.execCmd(dir, runner.bin, tc.args...)
-			fmtFail(t, listed, runner.checkExecOK(res, 2, strings.Join(tc.args, " "), nil))
+			failListed(t, listed, runner.checkExecOK(res, 2, strings.Join(tc.args, " "), nil))
 		})
 	}
 
@@ -665,16 +667,16 @@ func TestFmtCLI(t *testing.T) {
 				t.Fatalf("writing big.chi: %v", err)
 			}
 			res := runner.execCmd(dir, runner.bin, args...)
-			fmtFail(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
+			failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
 			const wantPrefix = "error[E9001] big.chi:1:1:"
 			if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-				fmtFail(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+				failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
 			}
 			got, err := os.ReadFile(p)
 			if err != nil || !bytes.Equal(got, src) {
 				t.Fatalf("%s modified big.chi (err=%v)", strings.Join(args, " "), err)
 			}
-			fmtFail(t, listed, checkDirFiles(dir, "big.chi"))
+			failListed(t, listed, checkDirFiles(dir, "big.chi"))
 		}
 	})
 
@@ -684,12 +686,12 @@ func TestFmtCLI(t *testing.T) {
 		p := filepath.Join(dir, "small.chi")
 		writeCLIFile(t, p, "//x\nfn main() {}\n")
 		res := runner.execCmd(dir, runner.bin, "fmt", "small.chi")
-		fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
 		got, err := os.ReadFile(p)
 		if err != nil || string(got) != "// x\nfn main() {}\n" {
-			fmtFail(t, listed, fmt.Errorf("small.chi = %q (err=%v), want %q", got, err, "// x\nfn main() {}\n"))
+			failListed(t, listed, fmt.Errorf("small.chi = %q (err=%v), want %q", got, err, "// x\nfn main() {}\n"))
 		}
 		checkRes := runner.execCmd(dir, runner.bin, "fmt", "--check", "small.chi")
-		fmtFail(t, listed, checkCleanSuccess(runner, checkRes, "fmt --check"))
+		failListed(t, listed, checkCleanSuccess(runner, checkRes, "fmt --check"))
 	})
 }

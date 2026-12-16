@@ -173,6 +173,13 @@ func discoverTests(roots ...string) ([]string, error) {
 	return paths, nil
 }
 
+// compilerSpecialEntries are the lines of the compiler's list that name no test file
+// but switch on tests written in Go.
+var compilerSpecialEntries = map[string]bool{
+	"v0.0.2/16/": true,
+	"check":      true,
+}
+
 func loadConformanceList(listPath string, allTests []string) (map[string]bool, error) {
 	return loadConformanceListMode(listPath, allTests, false)
 }
@@ -181,7 +188,7 @@ func loadCompilerConformanceList(listPath string, allTests []string) (map[string
 	return loadConformanceListMode(listPath, allTests, true)
 }
 
-func loadConformanceListMode(listPath string, allTests []string, allowFmt bool) (map[string]bool, error) {
+func loadConformanceListMode(listPath string, allTests []string, allowSpecial bool) (map[string]bool, error) {
 	raw, err := os.ReadFile(listPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]bool{}, nil
@@ -189,14 +196,14 @@ func loadConformanceListMode(listPath string, allTests []string, allowFmt bool) 
 	if err != nil {
 		return nil, err
 	}
-	return parseConformanceListMode(string(raw), allTests, allowFmt)
+	return parseConformanceListMode(string(raw), allTests, allowSpecial)
 }
 
 func parseConformanceList(data string, allTests []string) (map[string]bool, error) {
 	return parseConformanceListMode(data, allTests, false)
 }
 
-func parseConformanceListMode(data string, allTests []string, allowFmt bool) (map[string]bool, error) {
+func parseConformanceListMode(data string, allTests []string, allowSpecial bool) (map[string]bool, error) {
 	testSet := make(map[string]bool, len(allTests))
 	for _, p := range allTests {
 		testSet[p] = true
@@ -208,7 +215,7 @@ func parseConformanceListMode(data string, allTests []string, allowFmt bool) (ma
 			continue
 		}
 		matched := false
-		if allowFmt && entry == "v0.0.2/16/" {
+		if allowSpecial && compilerSpecialEntries[entry] {
 			required[entry], matched = true, true
 		} else if entry == "all" || strings.HasSuffix(entry, "/") {
 			for _, p := range allTests {
