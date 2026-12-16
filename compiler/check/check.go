@@ -14,6 +14,7 @@ import (
 )
 
 const maxTypeSize = 16 << 20
+const maxTypeDepth = 1000
 const maxGlobalSize = 64 << 20
 
 type valueType struct {
@@ -24,6 +25,7 @@ type valueType struct {
 	length             int64 // -1 means unknown
 	record             *ast.Struct
 	size, align        int64 // size 0 means unknown
+	depth              int   // valid when size is known for a value type
 	layoutStarted      bool
 	copyKind           int // -1 unknown, 0 unchecked, 1 ordinary, 2 explicit-copy
 }
@@ -540,13 +542,18 @@ func (c *checker) array(at lexer.Position, length int64, elem *valueType) *value
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
 	if size := c.layout(elem); length >= 0 && size != 0 {
-		if length > maxTypeSize/size {
+		depth := elem.depth + 1
+		switch {
+		case length > maxTypeSize/size:
 			c.error(at, "E4012", "type exceeds 16 MiB", "")
 			t.length = -1
-		} else if length == 0 {
-			t.size, t.align = 1, 1
-		} else {
-			t.size, t.align = length*size, elem.align
+		case depth > maxTypeDepth:
+			c.error(at, "E4012", "type depth exceeds 1,000", "")
+			t.length = -1
+		case length == 0:
+			t.size, t.align, t.depth = 1, 1, depth
+		default:
+			t.size, t.align, t.depth = length*size, elem.align, depth
 		}
 	}
 	return t
@@ -571,6 +578,7 @@ func (c *checker) layout(t *valueType) int64 {
 	}
 	t.layoutStarted = true
 	size, align := int64(0), int64(1)
+	depth := 0
 	valid := !c.recursive[record] && len(c.fields[record]) != 0
 	for _, field := range c.fields[record] {
 		ft := c.resolve(field.Type)
@@ -582,13 +590,17 @@ func (c *checker) layout(t *valueType) int64 {
 			size = roundUp(size, ft.align) + ft.size
 		}
 		align = max(align, ft.align)
+		depth = max(depth, ft.depth+1)
 	}
 	if valid {
 		size = roundUp(size, align)
-		if size > maxTypeSize {
+		switch {
+		case size > maxTypeSize:
 			c.error(record.Name.Position, "E4012", "type exceeds 16 MiB", "")
-		} else {
-			t.size, t.align = size, align
+		case depth > maxTypeDepth:
+			c.error(record.Name.Position, "E4012", "type depth exceeds 1,000", "")
+		default:
+			t.size, t.align, t.depth = size, align, depth
 		}
 	}
 	// Duplicate fields are still checked, but cannot affect layout.

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
 )
 
 func TestFlowDiagnostics(t *testing.T) {
@@ -313,4 +315,29 @@ struct Bag {
 			requireFlowError(t, fmt.Sprintf(source, "@big", "_a", "_b", "_c", padding+1), "E4019")
 		})
 	}
+}
+
+func TestUnaryResultAtFrameBudget(t *testing.T) {
+	// 11.3 counts the 256-byte base, the one-byte parameter, the read of
+	// x and each unary result. The uninitialized locals contribute only
+	// their declared sizes.
+	const source = `fn %s(x: u8) {
+    var pad_a: [16777216]u8
+    var pad_b: [16777216]u8
+    var pad_c: [16777216]u8
+    var pad_d: [16776957]u8
+    print(%sx)
+}
+
+fn main() {}
+`
+	program := parse(t, fmt.Sprintf(source, "big", "~"))
+	c, diagnostic := analyze(program)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	if cost := c.bodyInfo.frameCosts[c.names["big"].(*ast.Function)]; cost != 64*1024*1024 {
+		t.Errorf("frame cost = %d, want 64 MiB", cost)
+	}
+	requireFlowError(t, fmt.Sprintf(source, "@big", "~~"), "E4019")
 }
