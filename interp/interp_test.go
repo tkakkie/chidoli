@@ -2,6 +2,7 @@ package interp_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -280,12 +281,23 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
 	if err := os.Mkdir(dirChi, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	dashFile := filepath.Join(dir, "-ok.chi")
+	if err := os.WriteFile(dashFile, []byte("fn main() {\n    print(1)\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctrlFile := filepath.Join(dir, "a\x01.chi")
+	if err := os.WriteFile(ctrlFile, []byte("fn main() {\n    print(1)\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	usageCases := []struct {
 		name string
 		args []string
 	}{
 		{"no_args", nil},
+		{"empty_arg", []string{""}},
+		{"empty_arg_before_file", []string{"", okFile}},
+		{"empty_arg_after_file", []string{okFile, ""}},
 		{"two_files", []string{okFile, okFile}},
 		{"repeated_virtual_clock", []string{okFile, "--virtual-clock", "--virtual-clock"}},
 		{"unknown_option", []string{okFile, "--unknown"}},
@@ -294,18 +306,24 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
 		{"bad_extension", []string{badExt}},
 		{"dot_chi_only", []string{dotChi}},
 		{"trailing_slash", []string{okFile + "/"}},
-		{"control_byte_in_path", []string{filepath.Join(dir, "a\x01.chi")}},
+		{"control_byte_in_path", []string{"a\x01.chi"}},
 		{"missing_file", []string{filepath.Join(dir, "missing.chi")}},
 		{"directory_as_file", []string{dirChi}},
 	}
 	for _, tc := range usageCases {
 		t.Run("usage_"+tc.name, func(t *testing.T) {
 			t.Parallel()
+			var stdout bytes.Buffer
 			cmd := exec.Command(bin, tc.args...)
+			cmd.Dir = dir
+			cmd.Stdout = &stdout
 			err := cmd.Run()
 			var ee *exec.ExitError
 			if err == nil || !errorAsExit(err, &ee) || ee.ExitCode() != 2 {
 				t.Fatalf("args %v: got err=%v, want exit code 2", tc.args, err)
+			}
+			if stdout.Len() != 0 {
+				t.Fatalf("args %v: got stdout=%q, want empty", tc.args, stdout.String())
 			}
 		})
 	}
@@ -1082,31 +1100,61 @@ fn main() {
 	var before, atLeaf runtime.MemStats
 	runtime.ReadMemStats(&before)
 
-	var sawLeaf bool
+	var writes [][]byte
 	stop := interp.Run(cp, interp.RunOptions{
 		VirtualClock: true,
 		WriteLine: func(b []byte) error {
+			writes = append(writes, append([]byte(nil), b...))
 			runtime.GC()
 			runtime.GC()
 			runtime.ReadMemStats(&atLeaf)
-			sawLeaf = true
 			return nil
 		},
 	})
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
-	if !sawLeaf {
-		t.Fatalf("did not reach leaf print")
-	}
-	totalAllocated := atLeaf.TotalAlloc - before.TotalAlloc
-	if totalAllocated < depth*chunkSize {
-		t.Fatalf("TotalAlloc delta = %d, want at least %d", totalAllocated, depth*chunkSize)
+	if len(writes) != 1 || string(writes[0]) != "0\n" {
+		t.Fatalf("got writes=%q, want [\"0\\n\"]", writes)
 	}
 	const maxRetained = 64 * 1024 * 1024 // far below 256 MiB if closed arenas had retained memory
 	if atLeaf.HeapAlloc > before.HeapAlloc+maxRetained {
 		t.Fatalf("closed arenas retained memory: HeapAlloc=%d (before=%d, delta=%d), want delta <= %d",
 			atLeaf.HeapAlloc, before.HeapAlloc, atLeaf.HeapAlloc-before.HeapAlloc, maxRetained)
+	}
+
+	// Verify with a tracking allocator that every closed arena is released before recursing.
+	var allocCount, freeCount int
+	var liveBytes, liveAtLeaf int64
+	writes = nil
+	stop = interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func(b []byte) error {
+			writes = append(writes, append([]byte(nil), b...))
+			liveAtLeaf = liveBytes
+			return nil
+		},
+		AllocArena: func(size int64) ([]byte, error) {
+			allocCount++
+			liveBytes += size
+			return make([]byte, size), nil
+		},
+		FreeArena: func(buf []byte) {
+			freeCount++
+			liveBytes -= int64(len(buf))
+		},
+	})
+	if stop != nil {
+		t.Fatalf("tracking run: unexpected stop: %+v", stop)
+	}
+	if len(writes) != 1 || string(writes[0]) != "0\n" {
+		t.Fatalf("tracking run: got writes=%q, want [\"0\\n\"]", writes)
+	}
+	if allocCount != depth || freeCount != depth {
+		t.Fatalf("allocCount=%d freeCount=%d, want %d each", allocCount, freeCount, depth)
+	}
+	if liveAtLeaf != 0 {
+		t.Fatalf("live arena bytes at leaf = %d, want 0", liveAtLeaf)
 	}
 }
 
@@ -1125,9 +1173,11 @@ func TestEmptyRequestsRetainNoMemory(t *testing.T) {
 	runtime.GC()
 	var before, atPrint runtime.MemStats
 	runtime.ReadMemStats(&before)
+	var writes [][]byte
 	stop := interp.Run(cp, interp.RunOptions{
 		VirtualClock: true,
-		WriteLine: func([]byte) error {
+		WriteLine: func(b []byte) error {
+			writes = append(writes, append([]byte(nil), b...))
 			runtime.GC()
 			runtime.ReadMemStats(&atPrint)
 			return nil
@@ -1136,10 +1186,256 @@ func TestEmptyRequestsRetainNoMemory(t *testing.T) {
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
+	if len(writes) != 1 || string(writes[0]) != "1\n" {
+		t.Fatalf("got writes=%q, want [\"1\\n\"]", writes)
+	}
 	const maxRetained = 8 * 1024 * 1024 // 500,000 records would take over 20 MiB
 	if atPrint.HeapAlloc > before.HeapAlloc+maxRetained {
 		t.Fatalf("empty requests retained %d bytes, want at most %d", atPrint.HeapAlloc-before.HeapAlloc, maxRetained)
 	}
+}
+
+func TestArenaOSRefusalStopsWithMemErr(t *testing.T) {
+	t.Parallel()
+
+	t.Run("refused_at_opening_keeps_prior_output", func(t *testing.T) {
+		t.Parallel()
+		cp := checkProgram(t, `fn main() {
+    print(1)
+    arena a(64) {
+        print(2)
+    }
+    print(3)
+}
+`)
+		var writes [][]byte
+		stop := interp.Run(cp, interp.RunOptions{
+			VirtualClock: true,
+			WriteLine: func(b []byte) error {
+				writes = append(writes, append([]byte(nil), b...))
+				return nil
+			},
+			AllocArena: func(int64) ([]byte, error) {
+				return nil, errors.New("os refused memory")
+			},
+			FreeArena: func([]byte) {},
+		})
+		if stop == nil || !stop.IsMemErr || stop.IsWriteErr || stop.IsInternal || stop.Code != "" {
+			t.Fatalf("got stop=%+v, want IsMemErr=true only", stop)
+		}
+		if len(writes) != 1 || string(writes[0]) != "1\n" {
+			t.Fatalf("got writes=%q, want [\"1\\n\"]", writes)
+		}
+	})
+
+	t.Run("refused_on_second_arena_releases_first", func(t *testing.T) {
+		t.Parallel()
+		cp := checkProgram(t, `fn main() {
+    arena a(64) {
+        print(10)
+        arena b(64) {
+            print(20)
+        }
+    }
+    print(30)
+}
+`)
+		var writes [][]byte
+		var allocs, frees int
+		stop := interp.Run(cp, interp.RunOptions{
+			VirtualClock: true,
+			WriteLine: func(b []byte) error {
+				writes = append(writes, append([]byte(nil), b...))
+				return nil
+			},
+			AllocArena: func(size int64) ([]byte, error) {
+				allocs++
+				if allocs == 2 {
+					return nil, errors.New("os refused second arena")
+				}
+				return make([]byte, size), nil
+			},
+			FreeArena: func([]byte) {
+				frees++
+			},
+		})
+		if stop == nil || !stop.IsMemErr {
+			t.Fatalf("got stop=%+v, want IsMemErr=true", stop)
+		}
+		if len(writes) != 1 || string(writes[0]) != "10\n" {
+			t.Fatalf("got writes=%q, want [\"10\\n\"]", writes)
+		}
+		if frees != 1 {
+			t.Fatalf("frees=%d, want 1 (first arena must be released on unwind)", frees)
+		}
+	})
+}
+
+func TestManyOneByteRequestsRetainBoundedMemory(t *testing.T) {
+	const count = 1000000
+	src := fmt.Sprintf(`fn main() {
+    arena a(%d) {
+        var sum: i64 = 0
+        for i in 0..%d {
+            var s: []u8 = alloc_zeroed(mut a, 1)
+            s[0] = u8(i %% 251)
+            sum += i64(s[0])
+        }
+        print(sum)
+    }
+}
+`, count, count)
+	cp := checkProgram(t, src)
+	runtime.GC()
+	runtime.GC()
+	var before, atPrint runtime.MemStats
+	runtime.ReadMemStats(&before)
+	var writes [][]byte
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func(b []byte) error {
+			writes = append(writes, append([]byte(nil), b...))
+			runtime.GC()
+			runtime.GC()
+			runtime.ReadMemStats(&atPrint)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	var wantSum int64
+	for i := int64(0); i < count; i++ {
+		wantSum += i % 251
+	}
+	want := fmt.Sprintf("%d\n", wantSum)
+	if len(writes) != 1 || string(writes[0]) != want {
+		t.Fatalf("got writes=%q, want [%q]", writes, want)
+	}
+	const maxRetained = 8 * 1024 * 1024 // 1,000,000 separate memObj records would exceed 50 MiB
+	if atPrint.HeapAlloc > before.HeapAlloc+maxRetained {
+		t.Fatalf("one-byte requests retained %d bytes, want at most %d",
+			atPrint.HeapAlloc-before.HeapAlloc, maxRetained)
+	}
+}
+
+func TestArenaViewsDistinguishableAndZeroed(t *testing.T) {
+	t.Parallel()
+
+	t.Run("distinct_live_views_including_empty_do_not_conflict", func(t *testing.T) {
+		t.Parallel()
+		src := `fn two_slices(a: mut []i32, b: ref []i32) -> i64 {
+    return a.len + b.len
+}
+
+fn two_lists(a: mut List[i32], b: ref List[i32]) -> i64 {
+    return a.len + b.len
+}
+
+fn slice_and_list(a: mut []i32, b: ref List[i32]) -> i64 {
+    return a.len + b.len
+}
+
+fn main() {
+    arena ar(128) {
+        var e1: []i32 = alloc_zeroed(mut ar, 0)
+        var e2: []i32 = alloc_zeroed(mut ar, 0)
+        var s1: []i32 = alloc_filled(mut ar, 2, 7)
+        var s2: []i32 = alloc_zeroed(mut ar, 2)
+        var l1: List[i32] = alloc_list(mut ar, 0)
+        var l2: List[i32] = alloc_list(mut ar, 4)
+        append(mut l2, 9)
+        print(two_slices(mut e1, e2))
+        print(two_slices(mut e1, s1))
+        print(two_slices(mut s1, s2))
+        print(two_lists(mut l1, l2))
+        print(slice_and_list(mut e1, l2))
+        print(s1[0] + s2[0] + l2[0])
+    }
+}
+`
+		writes, stop := runProgramCollectWrites(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		const want = "0\n2\n4\n1\n1\n16\n"
+		if got := string(bytes.Join(writes, nil)); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("same_empty_view_still_conflicts", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			src  string
+		}{
+			{
+				name: "empty_slice",
+				src: `fn f(a: mut []i32, b: ref []i32) {}
+fn main() {
+    arena ar(64) {
+        var e: []i32 = alloc_zeroed(mut ar, 0)
+        f(mut e, e)
+    }
+}
+`,
+			},
+			{
+				name: "empty_list",
+				src: `fn f(a: mut List[i32], b: ref List[i32]) {}
+fn main() {
+    arena ar(64) {
+        var l: List[i32] = alloc_list(mut ar, 0)
+        f(mut l, l)
+    }
+}
+`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				_, stop := runProgramCollectWrites(t, tc.src)
+				if stop == nil || !stop.IsInternal {
+					t.Fatalf("got stop=%+v, want IsInternal=true", stop)
+				}
+			})
+		}
+	})
+
+	t.Run("alloc_zeroed_clears_dirty_arena_memory", func(t *testing.T) {
+		t.Parallel()
+		cp := checkProgram(t, `fn main() {
+    arena ar(64) {
+        let a: []u8 = alloc_zeroed(mut ar, 3)
+        let b: []i64 = alloc_zeroed(mut ar, 2)
+        print(i64(a[0]) + i64(a[2]) + b[0] + b[1])
+    }
+}
+`)
+		var writes [][]byte
+		stop := interp.Run(cp, interp.RunOptions{
+			VirtualClock: true,
+			WriteLine: func(b []byte) error {
+				writes = append(writes, append([]byte(nil), b...))
+				return nil
+			},
+			AllocArena: func(size int64) ([]byte, error) {
+				buf := make([]byte, size)
+				for i := range buf {
+					buf[i] = 0xAA
+				}
+				return buf, nil
+			},
+			FreeArena: func([]byte) {},
+		})
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if len(writes) != 1 || string(writes[0]) != "0\n" {
+			t.Fatalf("got writes=%q, want [\"0\\n\"]", writes)
+		}
+	})
 }
 
 func TestDeepExpressionRecursionStopsR0401(t *testing.T) {

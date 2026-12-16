@@ -16,9 +16,14 @@ func main() {
 }
 
 func runCLI(args []string) int {
+	return runCLIWithOpts(args, interp.RunOptions{WriteLine: writeStdoutLine})
+}
+
+func runCLIWithOpts(args []string, opts interp.RunOptions) int {
 	signal.Ignore(syscall.SIGPIPE, syscall.SIGXFSZ)
 
 	var filePath string
+	var hasFile bool
 	var virtualClock bool
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "-") {
@@ -33,14 +38,15 @@ func runCLI(args []string) int {
 			fmt.Fprintf(os.Stderr, "usage error: unknown option %s\n", arg)
 			return 2
 		}
-		if filePath != "" {
+		if hasFile {
 			fmt.Fprintf(os.Stderr, "usage error: more than one source file\n")
 			return 2
 		}
 		filePath = arg
+		hasFile = true
 	}
 
-	if filePath == "" {
+	if !hasFile {
 		fmt.Fprintf(os.Stderr, "usage error: missing source file\n")
 		return 2
 	}
@@ -76,13 +82,14 @@ func runCLI(args []string) int {
 		return 1
 	}
 
-	stop := interp.Run(checked, interp.RunOptions{
-		VirtualClock: virtualClock,
-		WriteLine:    writeStdoutLine,
-	})
+	opts.VirtualClock = virtualClock
+	stop := interp.Run(checked, opts)
 	if stop != nil {
 		if stop.IsWriteErr {
 			return 103
+		}
+		if stop.IsMemErr {
+			return 104
 		}
 		if stop.IsInternal {
 			_, _ = fmt.Fprintf(os.Stderr, "internal: %s\n", stop.Msg)
