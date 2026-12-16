@@ -794,6 +794,19 @@ func TestLimitGeneratorsV2(t *testing.T) {
 	if anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("[v]\n")) {
 		t.Fatalf("type_depth_array_literal_over_limit: bad anchor at %d", anchor)
 	}
+
+	src, anchor = genTypeDepthStructWithFields("    a: S1000\n    b: u8\n")
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth+1 || anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("S1001 {\n    a: S1000\n    b: u8\n")) {
+		t.Fatalf("type_depth_first_field_over_limit: bad anchor at %d", anchor)
+	}
+	src, anchor = genTypeDepthStructWithFields("    a: u8\n    b: S1000\n")
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth+1 || anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("S1001 {\n    a: u8\n    b: S1000\n")) {
+		t.Fatalf("type_depth_last_field_over_limit: bad anchor at %d", anchor)
+	}
+	src, anchor = genTypeDepthStructWithFields("    a: [0]S999\n")
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth+1 || anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("S1001 {\n    a: [0]S999\n")) {
+		t.Fatalf("type_depth_zero_len_array_field_over_limit: bad anchor at %d", anchor)
+	}
 }
 
 // writeStructChain writes structs S1..Sn (or Sn..S1 when reverse is true),
@@ -918,6 +931,23 @@ func genTypeDepthArrayLiteral() ([]byte, int) {
 	return buf.Bytes(), anchor
 }
 
+// genTypeDepthStructWithFields generates S1..S1000 and a struct S1001 with
+// the given field lines, returning the byte offset of S1001 as the E4012 anchor
+// (rule 5.6).
+func genTypeDepthStructWithFields(fields string) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow(limitTypeDepth*32 + len(fields) + 64)
+	buf.WriteString("// rule: 5.6\n")
+	writeStructChain(&buf, limitTypeDepth, false)
+
+	buf.WriteString("struct ")
+	anchor := buf.Len()
+	buf.WriteString("S1001 {\n")
+	buf.WriteString(fields)
+	buf.WriteString("}\n\nfn main() {}\n")
+	return buf.Bytes(), anchor
+}
+
 func generateTypeDepthLimitCases() []limitCase {
 	src, anchor := genTypeDepthChain(limitTypeDepth, false)
 	c1 := makeLimitCaseWithCode("rule_5_6/struct_chain_at_limit", "limit_type_depth_chain_ok.chi", "E4012", src, anchor)
@@ -942,7 +972,16 @@ func generateTypeDepthLimitCases() []limitCase {
 	src, anchor = genTypeDepthArrayLiteral()
 	c9 := makeLimitCaseWithCode("rule_5_6/array_literal_over_limit", "limit_type_depth_array_lit_over.chi", "E4012", src, anchor)
 
-	return []limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9}
+	src, anchor = genTypeDepthStructWithFields("    a: S1000\n    b: u8\n")
+	c10 := makeLimitCaseWithCode("rule_5_6/first_field_over_limit", "limit_type_depth_first_field_over.chi", "E4012", src, anchor)
+
+	src, anchor = genTypeDepthStructWithFields("    a: u8\n    b: S1000\n")
+	c11 := makeLimitCaseWithCode("rule_5_6/last_field_over_limit", "limit_type_depth_last_field_over.chi", "E4012", src, anchor)
+
+	src, anchor = genTypeDepthStructWithFields("    a: [0]S999\n")
+	c12 := makeLimitCaseWithCode("rule_5_6/zero_len_array_field_over_limit", "limit_type_depth_zero_len_array_field_over.chi", "E4012", src, anchor)
+
+	return []limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12}
 }
 
 // TestCompilerTypeDepthLimits checks the rule 5.6 value type depth limit (1,000)
