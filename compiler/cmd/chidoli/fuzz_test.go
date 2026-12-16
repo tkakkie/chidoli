@@ -41,6 +41,9 @@ func FuzzSourceToC(f *testing.F) {
 		`"\u{D800}"`,
 		"\"é\xff\"",
 		"fn main() {\n    print(\"é\")\n}\n",
+		"fn f(xs: ref []i32, ys: mut List[i32]) {\n    g(mut ys[(1 + 2)], xs)\n}\n",
+		"fn main() {\n    arena frame(64) {\n        print(\"hi\")\n    }\n}\n",
+		"fn main() {\n    f(mut x + (1 + ))\n}\n",
 	} {
 		f.Add([]byte(source))
 	}

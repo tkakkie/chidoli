@@ -112,6 +112,9 @@ func sourceToC(options options, source []byte, openC func() (io.Writer, error)) 
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}
+	if diagnostic := pendingSyntax(tree); diagnostic != nil {
+		return nil, diagnostic, nil
+	}
 	out, err := openC()
 	if err != nil {
 		return nil, nil, err

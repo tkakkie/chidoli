@@ -17,7 +17,7 @@ func (c *checker) bodyCall(n *ast.Call, want *valueType, statement bool) express
 	if !userFunction && !builtin && !conversion {
 		c.wrongName(n.Callee)
 		for _, arg := range n.Args {
-			c.expr(arg, unknown)
+			c.expr(arg.Value, unknown)
 		}
 		return invalid()
 	}
@@ -43,7 +43,7 @@ func (c *checker) bodyCall(n *ast.Call, want *valueType, statement bool) express
 			t = c.resolve(fn.Result)
 		}
 		for i, node := range n.Args {
-			if arg := c.useValue(node, c.resolve(fn.Params[i].Type)); !arg.known() {
+			if arg := c.useValue(node.Value, c.resolve(fn.Params[i].Type)); !arg.known() {
 				t = unknown
 			}
 		}
@@ -58,31 +58,31 @@ func (c *checker) bodyCall(n *ast.Call, want *valueType, statement bool) express
 func (c *checker) builtinCall(n *ast.Call, want *valueType) expression {
 	switch n.Callee.Text {
 	case "print":
-		arg := c.expr(n.Args[0], nil)
+		arg := c.expr(n.Args[0].Value, nil)
 		if arg.known() && !arg.typ.numeric() && arg.typ != primitives["bool"] {
-			c.error(anchor(n.Args[0]), "E4001", "print requires a primitive value", "")
+			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value", "")
 		}
 	case "assert":
-		c.expr(n.Args[0], primitives["bool"])
+		c.expr(n.Args[0].Value, primitives["bool"])
 	case "clock_ns":
 		return expression{typ: primitives["i64"]}
 	case "select":
-		cond := c.expr(n.Args[0], primitives["bool"])
-		a, b := c.pair(n.Args[1], n.Args[2], want, true)
+		cond := c.expr(n.Args[0].Value, primitives["bool"])
+		a, b := c.pair(n.Args[1].Value, n.Args[2].Value, want, true)
 		if cond.known() && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
 	case "wrapping_add", "wrapping_sub", "wrapping_mul":
-		a, b := c.pair(n.Args[0], n.Args[1], want, false)
+		a, b := c.pair(n.Args[0].Value, n.Args[1].Value, want, false)
 		if a.known() && b.known() {
-			return c.integerArgument(n.Args[0], a)
+			return c.integerArgument(n.Args[0].Value, a)
 		}
 	case "wrapping_neg":
-		return c.integerArgument(n.Args[0], c.expr(n.Args[0], want))
+		return c.integerArgument(n.Args[0].Value, c.expr(n.Args[0].Value, want))
 	case "wrapping_shl":
-		a := c.expr(n.Args[0], want)
-		b := c.shiftAmount(n.Callee, n.Args[1])
-		a = c.integerArgument(n.Args[0], a)
+		a := c.expr(n.Args[0].Value, want)
+		b := c.shiftAmount(n.Callee, n.Args[1].Value)
+		a = c.integerArgument(n.Args[0].Value, a)
 		if a.known() && b.known() {
 			return expression{typ: a.typ}
 		}

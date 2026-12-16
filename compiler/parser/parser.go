@@ -22,12 +22,19 @@ const (
 	helpIf       = "`if` is a statement. Use `select(c, a, b)`, or assign or return in both branches."
 	helpMethod   = "There is no method syntax. Write `f(x, ...)`."
 	helpLen      = "`len` is not a function. Write `a.len`."
+	helpLetMut   = "Write `var x = ...` or `var x: T` for a variable that changes."
+	helpRefArg   = "An argument for a `ref` parameter has no mark. Write `f(x)`."
+	helpMode     = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
+	helpListType = "Write the type of the elements in square brackets: `List[T]`."
+	helpArena    = "Write the capacity in bytes: `arena name(65536) {`."
+	helpIndex    = "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."
 )
 
 type parser struct {
-	tokens    []lexer.Token
-	next      int
-	exprCount int
+	tokens     []lexer.Token
+	next       int
+	exprCount  int
+	indexDepth int
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -51,17 +58,7 @@ func Parse(tokens []lexer.Token) (tree *ast.Program, diagnostic *lexer.Diagnosti
 	return program, nil
 }
 
-func (p *parser) tokenAt(index int) lexer.Token {
-	t := p.tokens[index]
-	// Until the v0.0.2 parser task, reject the new lexer tokens with a
-	// regular syntax diagnostic at the token itself.
-	if hasKind(t.Kind, lexer.String, "ref", "mut", "arena") {
-		fail(t, "E2001", "unexpected "+string(t.Kind)+" token", "")
-	}
-	return t
-}
-
-func (p *parser) peek() lexer.Token { return p.tokenAt(p.next) }
+func (p *parser) peek() lexer.Token { return p.tokens[p.next] }
 func (p *parser) prev() lexer.Token { return p.tokens[p.next-1] }
 
 func (p *parser) take() lexer.Token {
@@ -91,13 +88,28 @@ func fail(at lexer.Token, code, message, help string) {
 
 func (p *parser) afterNL() lexer.Token {
 	if p.peek().Kind == lexer.NL {
-		return p.tokenAt(p.next + 1)
+		return p.tokens[p.next+1]
 	}
 	return p.peek()
 }
 
 func (p *parser) expected(message string) {
-	fail(p.afterNL(), "E2001", message, "")
+	p.expectedWithHelp(message, "")
+}
+
+func misplacedMode(at lexer.Token, help string) {
+	fail(at, "E2010", "misplaced "+string(at.Kind), help)
+}
+
+func (p *parser) expectedWithHelp(message, help string) {
+	at := p.afterNL()
+	if hasKind(at.Kind, "ref", "mut") {
+		misplacedMode(at, helpMode)
+	}
+	if at.Kind == ".." && p.indexDepth > 0 {
+		help = helpIndex
+	}
+	fail(at, "E2001", message, help)
 }
 
 func (p *parser) inside() {
@@ -160,20 +172,34 @@ func (p *parser) structure() *ast.Struct {
 }
 
 func (p *parser) member(inside bool) ast.Member {
+	if t := p.peek(); inside && hasKind(t.Kind, "ref", "mut") {
+		misplacedMode(t, "Write the mode before the type: `p: "+string(t.Kind)+" T`.")
+	}
 	name := p.expect(lexer.Identifier)
 	if inside {
 		p.inside()
 	}
 	p.expect(":")
-	return ast.Member{At: ast.At(name.Position), Name: name, Type: p.parseType(inside)}
+	m := ast.Member{At: ast.At(name.Position), Name: name}
+	if inside && hasKind(p.peek().Kind, "ref", "mut") {
+		m.Mode = p.take()
+	}
+	m.Type = p.parseType(inside)
+	return m
 }
 
 func (p *parser) parseType(inside bool) ast.Type {
-	// Consecutive array dimensions do not increase the lexer's bracket depth.
+	// Consecutive array and slice dimensions do not increase bracket depth.
 	var root ast.Type
 	tail := &root
 	for p.peek().Kind == "[" {
 		open := p.take()
+		if p.accept("]") {
+			slice := &ast.SliceType{At: ast.At(open.Position)}
+			*tail = slice
+			tail = &slice.Elem
+			continue
+		}
 		dim := &ast.ArrayType{At: ast.At(open.Position), Length: p.delimitedExpr("]")}
 		*tail = dim
 		tail = &dim.Elem
@@ -182,12 +208,27 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.inside()
 	}
 	name := p.expect(lexer.Identifier)
-	*tail = &ast.NamedType{At: ast.At(name.Position), Name: name}
+	at := ast.At(name.Position)
+	if name.Text == "List" {
+		if inside {
+			p.inside()
+		}
+		if !p.accept("[") {
+			p.expectedWithHelp("expected [ after List", helpListType)
+		}
+		*tail = &ast.ListType{At: at, Elem: p.parseType(true)}
+		p.expectInside("]")
+	} else {
+		*tail = &ast.NamedType{At: at, Name: name}
+	}
 	return root
 }
 
 func (p *parser) binding() *ast.Binding {
 	keyword := p.take()
+	if keyword.Kind == "let" && p.peek().Kind == "mut" {
+		misplacedMode(p.peek(), helpLetMut)
+	}
 	b := &ast.Binding{At: ast.At(keyword.Position), Keyword: keyword.Kind, Name: p.expect(lexer.Identifier)}
 	if p.accept(":") {
 		b.Type = p.parseType(false)

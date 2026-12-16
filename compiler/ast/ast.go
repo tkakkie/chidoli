@@ -74,6 +74,7 @@ type Struct struct {
 type Member struct {
 	At
 	Name lexer.Token
+	Mode lexer.Token // ref or mut for a marked parameter, zero otherwise.
 	Type Type
 }
 
@@ -102,8 +103,20 @@ type ArrayType struct {
 	Elem   Type
 }
 
+type SliceType struct {
+	At
+	Elem Type
+}
+
+type ListType struct {
+	At
+	Elem Type
+}
+
 func (*NamedType) typ() {}
 func (*ArrayType) typ() {}
+func (*SliceType) typ() {}
+func (*ListType) typ()  {}
 
 type Block struct {
 	At
@@ -139,6 +152,13 @@ type For struct {
 	Body       *Block
 }
 
+type Arena struct {
+	At
+	Name     lexer.Token
+	Capacity Expr
+	Body     *Block
+}
+
 type Jump struct {
 	At
 	Keyword lexer.Kind // break, continue or return.
@@ -149,6 +169,7 @@ func (*Assign) stmt()   {}
 func (*CallStmt) stmt() {}
 func (*If) stmt()       {}
 func (*For) stmt()      {}
+func (*Arena) stmt()    {}
 func (*Jump) stmt()     {}
 
 type Name struct {
@@ -158,7 +179,7 @@ type Name struct {
 
 type Literal struct {
 	ExprAt
-	Token lexer.Token
+	Token lexer.Token // String tokens carry their decoded bytes in Value.
 }
 
 type Group struct {
@@ -181,7 +202,19 @@ type Binary struct {
 type Call struct {
 	ExprAt
 	Callee lexer.Token
-	Args   []Expr
+	Args   []Argument
+}
+
+type Argument struct {
+	Mut   lexer.Position // The position of mut, or zero for an unmarked argument.
+	Value Expr
+}
+
+func (a Argument) Position() lexer.Position {
+	if a.Mut.Line != 0 {
+		return a.Mut
+	}
+	return a.Value.Position()
 }
 
 type ArrayLiteral struct {

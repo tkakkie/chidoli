@@ -407,6 +407,8 @@ func (c *checker) resolve(node ast.Type) *valueType {
 			}
 		}
 		t = c.array(node.Position(), length, elem)
+	case *ast.SliceType, *ast.ListType:
+		panic("view type reached compiler before implementation")
 	default:
 		panic("unexpected type syntax")
 	}
