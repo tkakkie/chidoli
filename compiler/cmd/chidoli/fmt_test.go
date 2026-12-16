@@ -1,12 +1,33 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 )
+
+func TestFormatCleansReplacementOnInterrupt(t *testing.T) {
+	dir := t.TempDir()
+	const unformatted = "fn main(){}\n"
+	path := testFile(t, filepath.Join(dir, "main.chi"), unformatted, 0600)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan os.Signal, 1)
+	ch <- syscall.SIGHUP
+	if code := formatSource(options{source: path}, []byte(unformatted), info, io.Discard, ch); code != 129 {
+		t.Errorf("exit %d, want 129", code)
+	}
+	requireFileContents(t, path, unformatted)
+	files, err := filepath.Glob(filepath.Join(dir, ".chidoli-fmt-*"))
+	if err != nil || len(files) != 0 {
+		t.Errorf("formatter temporary files left behind: %v, %v", files, err)
+	}
+}
 
 // Rule 16.4 preserves ownership and all permission bits on replacement.
 func TestFormatPreservesSourceMetadata(t *testing.T) {
@@ -45,7 +66,7 @@ func TestFormatRejectsStaleSource(t *testing.T) {
 	}
 	const edited = "// changed since it was read\nfn main(){}\n"
 	testFile(t, path, edited, 0600)
-	if err := replaceSource(path, original, []byte("fn main() {}\n")); err == nil ||
+	if err := replaceSource(path, original, []byte("fn main() {}\n"), nil); err == nil ||
 		!strings.Contains(err.Error(), "source changed during formatting") {
 		t.Errorf("replaceSource returned %v, want a stale source error", err)
 	}

@@ -21,10 +21,11 @@ func usage(stderr io.Writer, err error) int {
 }
 
 type outputFile struct {
-	path     string
-	resolved string
-	created  bool
-	info     os.FileInfo
+	path      string
+	resolved  string
+	created   bool
+	info      os.FileInfo
+	protected []outputFile
 }
 
 type buildOutputs struct {
@@ -77,6 +78,10 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 			return nil, err
 		}
 		prior = append(prior, out.info)
+	}
+	outputs.exe.protected = []outputFile{{path: opts.source, info: source}}
+	if outputs.c != nil {
+		outputs.exe.protected = append(outputs.exe.protected, *outputs.c)
 	}
 	return outputs, nil
 }
@@ -149,6 +154,16 @@ func (out *outputFile) reserve() error {
 	// Stat first so that a dangling symlink can be opened with O_EXCL at
 	// its destination. Use the original path for existing file identities.
 	info, err := os.Stat(out.path)
+	if errors.Is(err, os.ErrNotExist) {
+		err = out.createReservation()
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		info, err = os.Stat(out.path)
+		if errors.Is(err, os.ErrNotExist) {
+			return out.createReservation()
+		}
+	}
 	if err == nil {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("output must be a regular file: %q", out.path)
@@ -156,9 +171,10 @@ func (out *outputFile) reserve() error {
 		out.info = info
 		return nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
+	return err
+}
+
+func (out *outputFile) createReservation() error {
 	// Keep a fork from inheriting a writable reservation descriptor.
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
@@ -173,11 +189,13 @@ func (out *outputFile) reserve() error {
 }
 
 func (outputs *buildOutputs) cleanup() {
+	// Cleanup can race between checking and removing a reservation, and
+	// concurrent in-place writes can overlap when the directory forbids rename.
 	for _, out := range []*outputFile{outputs.exe, outputs.c} {
 		if out == nil || !out.created {
 			continue
 		}
-		if info, err := os.Stat(out.resolved); err == nil && out.info != nil && os.SameFile(info, out.info) {
+		if info, err := os.Lstat(out.resolved); err == nil && os.SameFile(info, out.info) && info.Size() == 0 {
 			_ = os.Remove(out.resolved)
 		}
 	}
@@ -189,50 +207,49 @@ func (out *outputFile) write(input string, executable bool) error {
 		return err
 	}
 	defer from.Close()
-	// A forked child can keep the output busy until exec closes its inherited
-	// descriptor. Hold the lock from before open until after close.
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
-	// A FIFO swapped in after reservation must not block the open.
-	to, openErr := os.OpenFile(out.path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
-	var info os.FileInfo
-	switch {
-	case openErr == nil:
-		defer to.Close()
-		info, err = to.Stat()
-	case executable && errors.Is(openErr, syscall.ETXTBSY):
-		// A running executable can be renamed over even where the
-		// kernel refuses to open it for writing. Still check write access.
-		if err := syscall.Access(out.path, 2); err != nil { // W_OK
-			return fmt.Errorf("cannot write %q: %w", out.path, err)
-		}
-		info, err = os.Stat(out.path)
-	default:
-		return openErr
-	}
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(info, out.info) {
-		return fmt.Errorf("output changed during build: %q", out.path)
-	}
-	var mode os.FileMode
+	var executeBits os.FileMode
 	if executable {
 		binary, err := from.Stat()
 		if err != nil {
 			return err
 		}
-		mode = info.Mode() | binary.Mode().Perm()&0111
-		fallback, err := out.replaceExecutable(from, mode)
+		executeBits = binary.Mode().Perm() & 0111
+		fallback, err := out.replaceExecutable(from, executeBits)
 		if !fallback {
 			if err == nil {
 				out.created = false
 			}
 			return err
 		}
-		if openErr != nil {
-			return openErr
+		if _, err := from.Seek(0, io.SeekStart); err != nil {
+			return err
 		}
+	}
+
+	// Keep a fork from inheriting a writable output descriptor.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	// A FIFO swapped in after reservation must not block the open.
+	to, err := os.OpenFile(out.path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer to.Close()
+	info, err := to.Stat()
+	if err != nil {
+		return err
+	}
+	current := out.info
+	if executable {
+		current, err = out.executableTarget()
+	} else if latest, statErr := os.Stat(out.path); statErr != nil || !os.SameFile(latest, current) {
+		return out.changed()
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || !os.SameFile(info, current) {
+		return out.changed()
 	}
 	if err := to.Truncate(0); err != nil {
 		return err
@@ -245,7 +262,7 @@ func (out *outputFile) write(input string, executable bool) error {
 		return err
 	}
 	if executable {
-		if err := to.Chmod(mode); err != nil {
+		if err := to.Chmod(info.Mode().Perm() | executeBits); err != nil {
 			return err
 		}
 	}
@@ -256,8 +273,52 @@ func (out *outputFile) write(input string, executable bool) error {
 	return nil
 }
 
-func (out *outputFile) replaceExecutable(from *os.File, mode os.FileMode) (fallback bool, err error) {
-	temp, err := os.CreateTemp(filepath.Dir(out.resolved), ".chidoli-build-*")
+func (out *outputFile) changed() error {
+	return fmt.Errorf("output changed during build: %q", out.path)
+}
+
+// A missing target is valid: a failed build may have removed its reservation.
+func (out *outputFile) executableTarget() (os.FileInfo, error) {
+	resolved, err := resolvePath(out.path)
+	if err != nil || resolved != out.resolved {
+		return nil, out.changed()
+	}
+	info, err := os.Lstat(resolved)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, out.changed()
+	}
+	for _, other := range out.protected {
+		current, _ := os.Stat(other.path)
+		if os.SameFile(info, other.info) || os.SameFile(info, current) {
+			return nil, out.changed()
+		}
+	}
+	// Access also works when the kernel refuses a writable open of a running executable.
+	if err := syscall.Access(resolved, 2); err != nil { // W_OK
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("cannot write %q: %w", out.path, err)
+	}
+	return info, nil
+}
+
+func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode) (fallback bool, err error) {
+	dir := filepath.Dir(out.resolved)
+	if runtime.GOOS == "darwin" {
+		// An ACL can permit creating a file but deny removing it.
+		const removeChild = 1 << 14 // _RMFILE_OK
+		if err := syscall.Access(dir, removeChild); errors.Is(err, os.ErrPermission) {
+			return true, err
+		}
+	}
+	temp, err := os.CreateTemp(dir, ".chidoli-build-*")
 	if err != nil {
 		// The destination can be writable even if its directory is not.
 		return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS), err
@@ -267,22 +328,32 @@ func (out *outputFile) replaceExecutable(from *os.File, mode os.FileMode) (fallb
 			os.Remove(temp.Name())
 		}
 	}()
-	_, writeErr := io.Copy(temp, from)
-	if writeErr == nil {
-		writeErr = temp.Chmod(mode)
+	if _, err := io.Copy(temp, from); err != nil {
+		return false, errors.Join(err, temp.Close())
 	}
-	if err := errors.Join(writeErr, temp.Close()); err != nil {
+	target, err := out.executableTarget()
+	if err != nil {
+		return false, errors.Join(err, temp.Close())
+	}
+	if target == nil {
+		target = out.info
+	}
+	info, err := temp.Stat()
+	if err != nil {
+		return false, errors.Join(err, temp.Close())
+	}
+	wanted := owner(target)
+	if owner(info) != wanted {
+		if err := temp.Chown(wanted.uid, wanted.gid); err != nil {
+			temp.Close()
+			return true, err
+		}
+	}
+	if err := errors.Join(temp.Chmod(target.Mode().Perm()|executeBits), temp.Close()); err != nil {
 		return false, err
 	}
-	current, err := os.Stat(out.path)
-	if err != nil || !os.SameFile(current, out.info) {
-		return false, fmt.Errorf("output changed during build: %q", out.path)
-	}
-	target, err := os.Lstat(out.resolved)
-	if err != nil || !os.SameFile(target, out.info) {
-		return false, fmt.Errorf("output changed during build: %q", out.path)
-	}
-	return false, os.Rename(temp.Name(), out.resolved)
+	err = os.Rename(temp.Name(), out.resolved)
+	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY), err
 }
 
 func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.Writer) (int, error) {

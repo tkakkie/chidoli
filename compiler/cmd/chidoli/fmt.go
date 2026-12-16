@@ -12,7 +12,12 @@ import (
 	"github.com/tkakkie/chidoli/compiler/format"
 )
 
-func formatSource(opts options, source []byte, info os.FileInfo, stderr io.Writer) int {
+func formatSource(opts options, source []byte, info os.FileInfo, stderr io.Writer, signals interrupts) (code int) {
+	defer func() {
+		if interrupted := signals.pending(); interrupted != 0 {
+			code = interrupted
+		}
+	}()
 	out, diagnostic := format.Format(source)
 	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
@@ -25,7 +30,7 @@ func formatSource(opts options, source []byte, info os.FileInfo, stderr io.Write
 		fmt.Fprintf(stderr, "layout %s:%d: source differs from canonical layout\n", opts.source, firstDiffLine(source, out))
 		return 1
 	}
-	if err := replaceSource(opts.source, info, out); err != nil {
+	if err := replaceSource(opts.source, info, out, signals); err != nil {
 		return usage(stderr, fmt.Errorf("cannot replace %q: %w", opts.source, err))
 	}
 	return 0
@@ -42,7 +47,7 @@ func firstDiffLine(in, out []byte) int {
 	return bytes.Count(in[:end], []byte{'\n'}) + 1
 }
 
-func replaceSource(path string, original os.FileInfo, out []byte) error {
+func replaceSource(path string, original os.FileInfo, out []byte, signals interrupts) error {
 	target, err := resolvePath(path)
 	if err != nil {
 		return err
@@ -77,6 +82,10 @@ func replaceSource(path string, original os.FileInfo, out []byte) error {
 	closeErr := temp.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return err
+	}
+	// Leave the signal queued for formatSource to report after cleanup.
+	if len(signals) != 0 {
+		return nil
 	}
 	current, err := os.Lstat(target)
 	if err != nil {

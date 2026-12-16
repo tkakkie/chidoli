@@ -140,7 +140,7 @@ func TestBuildOutputFailureIsUsageError(t *testing.T) {
 				}
 				var stderr bytes.Buffer
 				if code := compileSource(opts, sourceText, outputs, &stderr, nil); code != 2 ||
-					!strings.HasPrefix(stderr.String(), "usage error: open "+target+":") {
+					!strings.HasPrefix(stderr.String(), "usage error: ") || !strings.Contains(stderr.String(), target) {
 					t.Fatalf("exit %d and stderr %q, want a write usage error at %s", code, stderr.String(), target)
 				}
 			})
@@ -376,7 +376,16 @@ func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
 	dir := t.TempDir()
 	source := testFile(t, filepath.Join(dir, "source.chi"), "fn main() {}\n", 0600)
 	binary := testFile(t, filepath.Join(dir, "binary"), "new executable", 0700)
-	output := testFile(t, filepath.Join(dir, "out"), "old", 0600)
+	output := filepath.Join(dir, "out")
+	opts := options{source: source, exe: output}
+	creator, err := reserveOutputs(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer creator.cleanup()
+	if err := os.Chmod(output, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(binary, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +400,7 @@ func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
 	} else if !os.IsPermission(err) {
 		t.Fatal(err)
 	}
-	outputs, err := reserveOutputs(options{source: source, exe: output})
+	outputs, err := reserveOutputs(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,6 +408,12 @@ func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
 	if err := outputs.exe.write(binary, true); err != nil {
 		t.Fatal(err)
 	}
+	// Restore directory writes so a failed creator could unlink the result
+	// if cleanup checked its inode without checking that it is still empty.
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	creator.cleanup()
 	if data, err := os.ReadFile(output); err != nil || string(data) != "new executable" {
 		t.Errorf("output = %q, %v", data, err)
 	}
