@@ -97,7 +97,10 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			}
 			result = expression{typ: stringType}
 		case "true", "false":
-			result = immediate(primitives["bool"], &value{boolean: n.Token.Kind == "true"})
+			result = expression{typ: primitives["bool"]}
+			if c.constantContext() {
+				result = immediate(result.typ, &value{boolean: n.Token.Kind == "true"})
+			}
 		default:
 			panic("unexpected literal token")
 		}
@@ -268,7 +271,7 @@ func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 			return want
 		}
 	case *ast.Call:
-		if n.Callee.Text == "zeroed" || n.Callee.Text == "filled" {
+		if builtins[n.Callee.Text].valueContext {
 			return want
 		}
 	case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.StructLiteral, *ast.Field, *ast.Index:

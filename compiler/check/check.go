@@ -342,8 +342,8 @@ func (c *checker) naming(name lexer.Token, structure bool) {
 }
 
 func predeclared(name string) bool {
-	_, builtin := builtinArity[name]
-	return primitives[name] != nil || builtin || name == "str" || name == "Arena" ||
+	_, isBuiltin := builtins[name]
+	return primitives[name] != nil || isBuiltin || name == "str" || name == "Arena" ||
 		name == "List"
 }
 

@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,8 +55,15 @@ func parseRandomConfig() (randomConfig, error) {
 	return cfg, nil
 }
 
+// validStopCodes lists all stop codes defined in rule 11.2.
+var validStopCodes = map[string]bool{
+	"R0101": true, "R0102": true, "R0103": true, "R0104": true,
+	"R0201": true, "R0301": true, "R0401": true,
+	"R0501": true, "R0502": true, "R0503": true, "R0504": true, "R0505": true,
+}
+
 var (
-	stopPrefixRe    = regexp.MustCompile(`^stop\[R[0-9]{4}\] `)
+	stopPrefixRe    = regexp.MustCompile(`^stop\[(R[0-9]{4})\] `)
 	stopLocMsgRe    = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*: .+$`)
 	siblingCallRe   = regexp.MustCompile(`fn0\(mut (v[0-9]+)\.f0, (v[0-9]+)\.f1,`)
 	mixedFnDeclRe   = regexp.MustCompile(`^fn (fn[0-9]+)\(([^)]+)\)`)
@@ -66,42 +72,47 @@ var (
 
 // validateRandomRun checks that a single execution of a generated program
 // ended cleanly (exit 0, empty stderr) or stopped with exactly one valid 13.2
-// stop line for fileName (exit 101).
-func validateRandomRun(impl string, res execResult, fileName string) error {
+// stop line for fileName (exit 101) carrying a rule 11.2 stop code.
+// It returns the parsed stop code (empty on exit 0).
+func validateRandomRun(impl string, res execResult, fileName string) (string, error) {
 	if isASanReport(res.stderr) {
-		return fmt.Errorf("%s: AddressSanitizer report (exit=%d):\n%s", impl, res.exitCode, firstLines(res.stderr, 10))
+		return "", fmt.Errorf("%s: AddressSanitizer report (exit=%d):\n%s", impl, res.exitCode, firstLines(res.stderr, 10))
 	}
 	if res.timedOut {
-		return fmt.Errorf("%s: timed out", impl)
+		return "", fmt.Errorf("%s: timed out", impl)
 	}
 	if res.startErr != nil {
-		return fmt.Errorf("%s: failed to start: %v", impl, res.startErr)
+		return "", fmt.Errorf("%s: failed to start: %v", impl, res.startErr)
 	}
 	switch res.exitCode {
 	case 0:
 		if res.stderr != "" {
-			return fmt.Errorf("%s: exit 0 with non-empty stderr: %q", impl, res.stderr)
+			return "", fmt.Errorf("%s: exit 0 with non-empty stderr: %q", impl, res.stderr)
 		}
-		return nil
+		return "", nil
 	case 101:
 		lines, err := splitStderrLines(res.stderr)
 		if err != nil {
-			return fmt.Errorf("%s: exit 101 with invalid stderr: %v", impl, err)
+			return "", fmt.Errorf("%s: exit 101 with invalid stderr: %v", impl, err)
 		}
 		if len(lines) != 1 {
-			return fmt.Errorf("%s: exit 101 wrote %d stderr lines (want 1 stop line): %q", impl, len(lines), res.stderr)
+			return "", fmt.Errorf("%s: exit 101 wrote %d stderr lines (want 1 stop line): %q", impl, len(lines), res.stderr)
 		}
-		loc := stopPrefixRe.FindStringIndex(lines[0])
-		if loc == nil {
-			return fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
+		m := stopPrefixRe.FindStringSubmatchIndex(lines[0])
+		if m == nil {
+			return "", fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
 		}
-		afterFile, ok := strings.CutPrefix(lines[0][loc[1]:], fileName+":")
+		code := lines[0][m[2]:m[3]]
+		if !validStopCodes[code] {
+			return "", fmt.Errorf("%s: exit 101 stderr has unknown stop code %q (rule 11.2): %q", impl, code, lines[0])
+		}
+		afterFile, ok := strings.CutPrefix(lines[0][m[1]:], fileName+":")
 		if !ok || !stopLocMsgRe.MatchString(afterFile) {
-			return fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
+			return "", fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
 		}
-		return nil
+		return code, nil
 	default:
-		return fmt.Errorf("%s: unexpected exit code %d (want 0 or 101), stderr[1]=%q", impl, res.exitCode, firstLine(res.stderr))
+		return "", fmt.Errorf("%s: unexpected exit code %d (want 0 or 101), stderr[1]=%q", impl, res.exitCode, firstLine(res.stderr))
 	}
 }
 
@@ -135,13 +146,8 @@ func TestRandomDifferential(t *testing.T) {
 		compilerDir = "../compiler/cmd/chidoli"
 		interpDir   = "../interp/cmd/interp"
 	)
-	for _, dir := range []string{compilerDir, interpDir} {
-		if info, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-			t.Skipf("implementation not present at %s", dir)
-		} else if err != nil || !info.IsDir() {
-			t.Fatalf("invalid implementation dir %s: %v", dir, err)
-		}
-	}
+	requireImplDir(t, "compiler", compilerDir)
+	requireImplDir(t, "interpreter", interpDir)
 
 	compBin := buildImpl(t, compilerDir, "chidoli")
 	interpBin := buildImpl(t, interpDir, "interp")
@@ -178,11 +184,11 @@ func TestRandomDifferential(t *testing.T) {
 			}
 			cRes := compRunner.runCompiledExe(workDir, exePath)
 			iRes := interpRunner.execCmd(workDir, interpRunner.bin, fileName, "--virtual-clock")
-			if err := validateRandomRun("compiler", cRes, fileName); err != nil {
+			if _, err := validateRandomRun("compiler", cRes, fileName); err != nil {
 				t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
 					cfg.seed, idx, repro, err, src)
 			}
-			if err := validateRandomRun("interp", iRes, fileName); err != nil {
+			if _, err := validateRandomRun("interp", iRes, fileName); err != nil {
 				t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
 					cfg.seed, idx, repro, err, src)
 			}
@@ -299,14 +305,22 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	const interpDir = "../interp/cmd/interp"
-	if _, err := os.Stat(interpDir); errors.Is(err, os.ErrNotExist) {
-		t.Skip("interpreter not present")
-	}
+	const (
+		compilerDir = "../compiler/cmd/chidoli"
+		interpDir   = "../interp/cmd/interp"
+	)
+	requireImplDir(t, "compiler", compilerDir)
+	requireImplDir(t, "interpreter", interpDir)
+	compBin := buildImpl(t, compilerDir, "chidoli")
 	interpBin := buildImpl(t, interpDir, "interp")
+	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: defaultProcessTimeout}
 	runner := testRunner{kind: implInterp, bin: interpBin, timeout: defaultProcessTimeout}
 
 	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201", "R0501", "R0502", "R0503", "R0504", "R0505"}
+	stopCodeIndex := make(map[string]int, len(stopCodes))
+	for k, code := range stopCodes {
+		stopCodeIndex[code] = k
+	}
 	var stops atomic.Int64
 	var stopKinds [10]atomic.Int64
 	t.Run("stop_share", func(t *testing.T) {
@@ -319,17 +333,22 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(dir, fn), []byte(progs[i]), 0o644); err != nil {
 					t.Fatal(err)
 				}
+				checkRes := compRunner.execCmd(dir, compBin, "check", fn)
+				if err := compRunner.checkExecOK(checkRes, 0, "check", nil); err != nil {
+					t.Fatalf("compiler rejected generated program (seed=1, index=%d): %v\nprogram:\n%s", i, err, progs[i])
+				}
+				if checkRes.stderr != "" {
+					t.Fatalf("compiler check wrote stderr (seed=1, index=%d): %q\nprogram:\n%s", i, checkRes.stderr, progs[i])
+				}
 				res := runner.execCmd(dir, interpBin, fn, "--virtual-clock")
-				if err := validateRandomRun("interp", res, fn); err != nil {
+				code, err := validateRandomRun("interp", res, fn)
+				if err != nil {
 					t.Fatalf("seed=1 index=%d: %v\nprogram:\n%s", i, err, progs[i])
 				}
-				if res.exitCode == 101 {
+				if code != "" {
 					stops.Add(1)
-					line := firstLine(res.stderr)
-					for k, code := range stopCodes {
-						if strings.Contains(line, code) {
-							stopKinds[k].Add(1)
-						}
+					if k, ok := stopCodeIndex[code]; ok {
+						stopKinds[k].Add(1)
 					}
 				}
 			})
@@ -531,14 +550,17 @@ func TestHasMixedModeExprCall(t *testing.T) {
 func TestValidateRandomRun(t *testing.T) {
 	t.Parallel()
 	const fn = "rand_0.chi"
-	if err := validateRandomRun("compiler", execResult{exitCode: 0}, fn); err != nil {
-		t.Fatalf("clean exit 0 rejected: %v", err)
+	if code, err := validateRandomRun("compiler", execResult{exitCode: 0}, fn); err != nil || code != "" {
+		t.Fatalf("clean exit 0: got (%q, %v), want (\"\", nil)", code, err)
 	}
-	if err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: division by zero\n"}, fn); err != nil {
-		t.Fatalf("valid stop rejected: %v", err)
+	if code, err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: division by zero\n"}, fn); err != nil || code != "R0102" {
+		t.Fatalf("valid stop: got (%q, %v), want (\"R0102\", nil)", code, err)
 	}
-	if err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: called from x:2:3: division by zero\n"}, fn); err != nil {
-		t.Fatalf("valid stop with location in message rejected: %v", err)
+	if code, err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: called from x:2:3: division by zero\n"}, fn); err != nil || code != "R0102" {
+		t.Fatalf("valid stop with location in message: got (%q, %v), want (\"R0102\", nil)", code, err)
+	}
+	if code, err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: division by zero (not R0101)\n"}, fn); err != nil || code != "R0102" {
+		t.Fatalf("valid stop mentioning second code in message: got (%q, %v), want (\"R0102\", nil)", code, err)
 	}
 	badCases := []struct {
 		name string
@@ -550,6 +572,7 @@ func TestValidateRandomRun(t *testing.T) {
 		{"exit_101_empty_stderr", execResult{exitCode: 101}},
 		{"exit_101_two_stop_lines", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: a\nstop[R0102] rand_0.chi:4:12: b\n"}},
 		{"exit_101_wrong_file", execResult{exitCode: 101, stderr: "stop[R0102] other.chi:4:12: a\n"}},
+		{"exit_101_unknown_code", execResult{exitCode: 101, stderr: "stop[R9999] rand_0.chi:4:12: unknown\n"}},
 		{"exit_101_malformed", execResult{exitCode: 101, stderr: "fatal: boom\n"}},
 		{"timed_out", execResult{exitCode: -1, timedOut: true}},
 		{"asan_report", execResult{exitCode: 1, stderr: "==1==ERROR: AddressSanitizer: boom\n"}},
@@ -557,7 +580,7 @@ func TestValidateRandomRun(t *testing.T) {
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := validateRandomRun("compiler", tc.res, fn); err == nil {
+			if _, err := validateRandomRun("compiler", tc.res, fn); err == nil {
 				t.Fatalf("validateRandomRun(%+v) unexpectedly passed", tc.res)
 			}
 		})

@@ -1,29 +1,85 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
 
-var builtinArity = map[string]int{
-	"print": 1, "assert": 1, "select": 3, "copy": 1,
-	"zeroed": 0, "filled": 1, "clock_ns": 0,
-	"wrapping_add": 2, "wrapping_sub": 2, "wrapping_mul": 2,
-	"wrapping_neg": 1, "wrapping_shl": 2,
-	"alloc_zeroed": 2, "alloc_filled": 3, "alloc_list": 2,
-	"append": 2, "clear": 1, "copy_string": 2, "is_utf8": 1,
+type builtinParam struct {
+	mode lexer.Kind
+	typ  *checkedType
+}
+
+type builtin struct {
+	arity        int
+	noResult     bool
+	constant     bool
+	valueContext bool     // Preserve the expected type when defaulting a value.
+	viewContext  typeKind // Required result kind of an allocation.
+	borrowString bool     // Borrow string arguments and pass other arguments by value.
+	params       []builtinParam
+}
+
+var builtins = map[string]builtin{
+	"print":        {arity: 1, noResult: true, borrowString: true},
+	"assert":       {arity: 1, noResult: true},
+	"select":       {arity: 3},
+	"copy":         {arity: 1, constant: true},
+	"zeroed":       {constant: true, valueContext: true},
+	"filled":       {arity: 1, constant: true, valueContext: true},
+	"clock_ns":     {},
+	"wrapping_add": {arity: 2},
+	"wrapping_sub": {arity: 2},
+	"wrapping_mul": {arity: 2},
+	"wrapping_neg": {arity: 1},
+	"wrapping_shl": {arity: 2},
+	"alloc_zeroed": {arity: 2, viewContext: sliceKind, params: []builtinParam{{"mut", arenaType}}},
+	"alloc_filled": {arity: 3, viewContext: sliceKind, params: []builtinParam{{"mut", arenaType}}},
+	"alloc_list":   {arity: 2, viewContext: listKind, params: []builtinParam{{"mut", arenaType}}},
+	"append":       {arity: 2, noResult: true, params: []builtinParam{{"mut", anyList}}},
+	"clear":        {arity: 1, noResult: true, params: []builtinParam{{"mut", anyList}}},
+	"copy_string":  {arity: 2, params: []builtinParam{{"mut", arenaType}, {"ref", byteSlice}}},
+	"is_utf8":      {arity: 1, params: []builtinParam{{"ref", byteSlice}}},
+}
+
+func (b builtin) param(i int) builtinParam {
+	if i < len(b.params) {
+		return b.params[i]
+	}
+	return builtinParam{}
+}
+
+// builtinArgument uses want and copyValue only for parameters without a mode.
+func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedType, copyValue bool) expression {
+	arg, p := n.Args[i], b.param(i)
+	switch p.mode {
+	case "":
+		e := c.unmarkedArgument(arg, want, copyValue)
+		if b.borrowString && e.typ.kind == stringKind {
+			c.recordBorrow(arg)
+		}
+		return e
+	case "ref":
+		return c.borrowArgument(arg, p.typ, false)
+	case "mut":
+		return c.borrowArgument(arg, p.typ, true)
+	default:
+		panic("unexpected builtin parameter mode")
+	}
 }
 
 func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expression {
 	name := n.Callee.Text
 	fn, userFunction := c.names[name].(*ast.Function)
-	count, builtin := builtinArity[name]
+	b, isBuiltin := builtins[name]
 	conversion := primitives[name] != nil
-	if !userFunction && !builtin && !conversion {
+	if !userFunction && !isBuiltin && !conversion {
 		c.wrongName(n.Callee)
 		c.uncheckedArguments(n)
 		return invalid()
 	}
 
-	noResult := userFunction && fn.Result == nil ||
-		name == "print" || name == "assert" || name == "append" || name == "clear"
+	noResult := userFunction && fn.Result == nil || b.noResult
 	if statement && !noResult {
 		c.error(n.Callee.Position, "E4017", "call result cannot be discarded", "")
 		return invalid()
@@ -32,8 +88,8 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		c.error(n.Callee.Position, "E4017", "call does not return a value", "")
 	}
 
-	if conversion || name == "copy" || name == "zeroed" || name == "filled" {
-		return c.sharedCall(n, want)
+	if conversion {
+		return c.conversionCall(n)
 	}
 	if userFunction {
 		if !c.arity(n, len(fn.Params)) {
@@ -58,24 +114,24 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		}
 		return expression{typ: t}
 	}
-	if !c.arity(n, count) {
+	if !c.arity(n, b.arity) {
 		return invalid()
 	}
-	return c.builtinCall(n, want)
+	if b.constant {
+		return c.constantBuiltinCall(n, b, want)
+	}
+	return c.builtinCall(n, b, want)
 }
 
-func (c *checker) builtinCall(n *ast.Call, want *checkedType) expression {
+func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) expression {
 	switch n.Callee.Text {
 	case "print":
-		arg := c.unmarkedArgument(n.Args[0], nil, false)
-		if arg.typ.kind == stringKind {
-			c.recordBorrow(n.Args[0])
-		}
+		arg := c.builtinArgument(n, entry, 0, nil, false)
 		if arg.known() && !arg.typ.numeric() && arg.typ.kind != boolKind && arg.typ.kind != stringKind {
 			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", "")
 		}
 	case "assert":
-		c.unmarkedArgument(n.Args[0], primitives["bool"], false)
+		c.builtinArgument(n, entry, 0, primitives["bool"], false)
 	case "clock_ns":
 		return expression{typ: primitives["i64"]}
 	case "select":
@@ -84,7 +140,7 @@ func (c *checker) builtinCall(n *ast.Call, want *checkedType) expression {
 			c.uncheckedArguments(n)
 			return invalid()
 		}
-		cond := c.unmarkedArgument(n.Args[0], primitives["bool"], false)
+		cond := c.builtinArgument(n, entry, 0, primitives["bool"], false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
 		if want == nil && a.known() && b.known() && a.typ.view() {
 			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
@@ -99,9 +155,9 @@ func (c *checker) builtinCall(n *ast.Call, want *checkedType) expression {
 			return c.integerArgument(n.Args[0].Value, a)
 		}
 	case "wrapping_neg":
-		return c.integerArgument(n.Args[0].Value, c.unmarkedArgument(n.Args[0], want, false))
+		return c.integerArgument(n.Args[0].Value, c.builtinArgument(n, entry, 0, want, false))
 	case "wrapping_shl":
-		a := c.unmarkedArgument(n.Args[0], want, false)
+		a := c.builtinArgument(n, entry, 0, want, false)
 		b := invalid()
 		if c.argumentMode(n.Args[1], false) {
 			b = c.shiftAmount(n.Callee, n.Args[1].Value)
@@ -111,38 +167,34 @@ func (c *checker) builtinCall(n *ast.Call, want *checkedType) expression {
 			return expression{typ: a.typ}
 		}
 	case "alloc_zeroed", "alloc_filled", "alloc_list":
-		return c.allocation(n, want)
+		return c.allocation(n, entry, want)
 	case "append", "clear":
-		list := c.borrowArgument(n.Args[0], anyList, true)
+		list := c.builtinArgument(n, entry, 0, nil, false)
 		if n.Callee.Text == "append" {
 			elem := unknown
 			if list.known() {
 				elem = list.typ.elem
 			}
-			c.unmarkedArgument(n.Args[1], elem, true)
+			c.builtinArgument(n, entry, 1, elem, true)
 		}
 	case "copy_string":
-		arena := c.borrowArgument(n.Args[0], arenaType, true)
-		bytes := c.borrowArgument(n.Args[1], byteSlice, false)
+		arena := c.builtinArgument(n, entry, 0, nil, false)
+		bytes := c.builtinArgument(n, entry, 1, nil, false)
 		if arena.known() && bytes.known() {
 			return expression{typ: stringType}
 		}
 	case "is_utf8":
-		if bytes := c.borrowArgument(n.Args[0], byteSlice, false); bytes.known() {
+		if bytes := c.builtinArgument(n, entry, 0, nil, false); bytes.known() {
 			return expression{typ: primitives["bool"]}
 		}
 	default:
-		panic("unexpected builtin call")
+		panic("unexpected builtin call: " + n.Callee.Text)
 	}
 	return invalid()
 }
 
-func (c *checker) allocation(n *ast.Call, want *checkedType) expression {
-	kind := sliceKind
-	if n.Callee.Text == "alloc_list" {
-		kind = listKind
-	}
-	if want == nil || want != unknown && want.kind != kind {
+func (c *checker) allocation(n *ast.Call, b builtin, want *checkedType) expression {
+	if want == nil || want != unknown && want.kind != b.viewContext {
 		if want == nil {
 			c.error(n.Callee.Position, "E4009", "cannot determine allocation type", "")
 		} else {
@@ -151,15 +203,15 @@ func (c *checker) allocation(n *ast.Call, want *checkedType) expression {
 		c.uncheckedArguments(n)
 		return invalid()
 	}
-	arena := c.borrowArgument(n.Args[0], arenaType, true)
-	count := c.unmarkedArgument(n.Args[1], primitives["i64"], false)
+	arena := c.builtinArgument(n, b, 0, nil, false)
+	count := c.builtinArgument(n, b, 1, primitives["i64"], false)
 	valid := arena.known() && count.known()
 	if n.Callee.Text == "alloc_filled" {
 		elem := unknown
 		if want != unknown {
 			elem = want.elem
 		}
-		v := c.unmarkedArgument(n.Args[2], elem, true)
+		v := c.builtinArgument(n, b, 2, elem, true)
 		valid = valid && v.known()
 	}
 	if !valid {
