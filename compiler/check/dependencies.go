@@ -79,14 +79,16 @@ func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
 	switch n := t.(type) {
 	case nil:
 	case *ast.NamedType:
-		if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+		if record, ok := c.names[n.Name.Text].(*ast.Struct); ok && element != nil {
 			element(record)
 		}
 	case *ast.ArrayType:
 		c.references(n.Length, length)
 		c.typeReferences(n.Elem, length, element)
-	case *ast.SliceType, *ast.ListType:
-		panic("view type reached compiler before implementation")
+	case *ast.SliceType:
+		c.typeReferences(n.Elem, length, nil)
+	case *ast.ListType:
+		c.typeReferences(n.Elem, length, nil)
 	default:
 		panic("unexpected type syntax")
 	}

@@ -60,6 +60,10 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
 			return invalid()
 		}
+		if arg.typ.kind != valueKind {
+			c.forbidCopy(n.Args[0].Value, arg.typ)
+			return invalid()
+		}
 		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
 		case 1:
 			return computed(arg.typ, []expression{arg}, func(v []*value) *value { return v[0] })
@@ -75,8 +79,11 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 	if want == nil {
 		c.error(n.Callee.Position, "E4009", "cannot determine type", "")
 		want = unknown
-	} else if name == "filled" && want != unknown && want.elem == nil {
+	} else if name == "filled" && want != unknown && !want.array() {
 		c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
+		want = unknown
+	} else if name == "zeroed" && want.kind != valueKind {
+		c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
 		want = unknown
 	}
 	if name == "zeroed" {
@@ -101,7 +108,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 		c.error(n.Position(), "E4009", "cannot determine type of empty array", "")
 		return invalid()
 	case want == nil:
-	case want.elem == nil:
+	case !want.array():
 		c.error(n.Position(), "E4001", "array literal requires an array type", "")
 		want, elem = unknown, unknown
 	case want.length >= 0 && want.length != length:
@@ -112,14 +119,19 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 	}
 	args := make([]expression, 0, length)
 	for _, node := range n.Elems {
-		e := c.useValue(node, elem)
-		args = append(args, e)
+		e := c.expr(node, elem)
+		if elem == nil && e.known() && e.typ.kind != valueKind {
+			c.error(n.Position(), "E4020", "array elements must have a value type", "")
+			want, elem = unknown, unknown
+		}
+		e = c.checkCopy(node, e, elem)
 		if elem == nil {
 			elem = unknown
-			if e.known() {
+			if e.known() || e.copyError {
 				elem = e.typ
 			}
 		}
+		args = append(args, e)
 	}
 	if want == nil {
 		if c.lengthLiteral != nil && *c.lengthLiteral {

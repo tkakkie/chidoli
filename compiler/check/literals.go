@@ -27,7 +27,7 @@ func (c *checker) literalKind(e ast.Expr) literalClass {
 			return floatLiteral
 		case lexer.Integer:
 			return integerLiteral
-		case "true", "false":
+		case "true", "false", lexer.String:
 		default:
 			panic("unexpected literal token")
 		}
