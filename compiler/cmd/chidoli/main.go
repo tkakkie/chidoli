@@ -138,7 +138,8 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	if err := outputs.exe.write(exe, true); err != nil {
 		return usage(stderr, err)
 	}
-	return 0
+	// The output is complete, but a caller that was interrupted must see it.
+	return signals.pending()
 }
 
 func sourceToC(options options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *lexer.Diagnostic, error) {

@@ -32,7 +32,7 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
   `inbox/change-requests/`. `scripts/check-languages.sh` finds most cases;
   reviewers look for the rest.
 - When writing chidoli code, follow the specification and its quick
-  reference (`spec/v0.0.1-quick-reference.md`), including the canonical
+  reference (`spec/v0.0.2-quick-reference.md`), including the canonical
   layout in section 16.
 - When the specification does not cover something, do not guess. Add a file
   to `inbox/questions/` and continue with other work.

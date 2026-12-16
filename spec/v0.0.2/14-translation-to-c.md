@@ -76,7 +76,11 @@ translation:
 | `wrapping_add` / `_sub` / `_mul` / `_neg` | Compute in `uint64_t`, convert to the operand type |
 | `wrapping_shl(a, n)` | Check `n < width` (R0103); `(uint64_t)a << (int)n` converted to the operand type |
 | `select(c, a, b)` | Evaluate `c`, `a`, `b` into temporaries in order, then `c ? a : b` |
+<<<<<<< HEAD
 | `zeroed()` | For a number `0`, for `bool` `false`; for a struct or an array a temporary whose bytes are all set to zero with `memset` |
+=======
+| `zeroed()` | For an integer `0`, for a float `0.0`, for `bool` `false`; for a struct or an array a temporary whose bytes are all set to zero with `memset`. A global constant may instead keep the zero bytes that C gives an object of static storage without an initializer |
+>>>>>>> origin/main
 | `filled(v)` | Evaluate `v` once into a temporary (also when `N` is 0), then copy it into each element |
 | `copy(x)` | Plain C assignment |
 | `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says, which gives the address `p`. For a slice write every element (all bytes zero, or `v` from its temporary); the result is `{p, n}`. For a list write nothing; the result is `{p, 0, n}` |
@@ -90,8 +94,13 @@ translation:
 | `clock_ns()` | `clock_gettime(CLOCK_MONOTONIC)` converted to nanoseconds, or the virtual clock (10.4) |
 
 For any program within the limits of 12.6, the C never has more than 256 brackets of
+<<<<<<< HEAD
 one kind (`{`, `(` or `[`) open at the same time, which every C compiler of 1.3
 accepts. The braces of C initializers count too. So a check and its stop open no C block of
+=======
+one kind (`{`, `(` or `[`) open at the same time, which Clang and GCC accept
+without a flag. The braces of C initializers count too. So a check and its stop open no C block of
+>>>>>>> origin/main
 their own, an `else if` is not nested in the `else` before it, and the mark of an arena
 is set by assignments.
 
@@ -125,11 +134,19 @@ always reached first (11.4):
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
   address, and keeps it until the call returns. On entry the callee copies
+<<<<<<< HEAD
   each member that is a number, a `bool`, a pointer (14.14), a slice or a
   string into a `const` local of the same type and uses that from then on, so
   that C can see that no write through another pointer changes it; it reads
   a struct or an array that is passed by value through the pointer. Its members for parameters with a mode are those of
   14.14. So arguments never use the C argument area, whose
+=======
+  each member that is an integer, a float, a `bool`, a pointer (14.14), a slice or a
+  string into a `const` local of the same type and uses that from then on, so
+  that C can see that no write through another pointer changes it; it reads
+  a struct or an array that is passed by value through the pointer. The members for
+  parameters with a mode are those of 14.14. So arguments never use the C argument area, whose
+>>>>>>> origin/main
   size the C calling convention sets, not the frame cost (with 4,096 `i8`
   parameters it would hold 4,096 slots of 8 bytes on x86-64).
 - `int main(void)` creates a thread whose stack is 256 MiB plus 1 MiB for

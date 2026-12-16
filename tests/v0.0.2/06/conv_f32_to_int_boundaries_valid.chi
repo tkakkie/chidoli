@@ -1,0 +1,52 @@
+// rule: 6.14
+// expect: run
+// stdout:
+// -128
+// 127
+// -32768
+// 32767
+// -2147483648
+// 2147483520
+// -9223372036854775808
+// 9223371487098961920
+// 0
+// 255
+// 0
+// 65535
+// 0
+// 4294967040
+// 0
+// 18446742974197923840
+// end
+fn main() {
+    let f_i8_min: f32 = -128.99999
+    let f_i8_max: f32 = 127.99999
+    let f_i16_min: f32 = -32768.99609375
+    let f_i16_max: f32 = 32767.998046875
+    let f_i32_min: f32 = -2147483648.0
+    let f_i32_max: f32 = 2147483520.0
+    let f_i64_min: f32 = -9223372036854775808.0
+    let f_i64_max: f32 = 9223371487098961920.0
+    let f_u_neg: f32 = -0.99999994
+    let f_u8_max: f32 = 255.99998
+    let f_u16_max: f32 = 65535.99609375
+    let f_u32_max: f32 = 4294967040.0
+    let f_u64_max: f32 = 18446742974197923840.0
+
+    print(i8(f_i8_min))
+    print(i8(f_i8_max))
+    print(i16(f_i16_min))
+    print(i16(f_i16_max))
+    print(i32(f_i32_min))
+    print(i32(f_i32_max))
+    print(i64(f_i64_min))
+    print(i64(f_i64_max))
+    print(u8(f_u_neg))
+    print(u8(f_u8_max))
+    print(u16(f_u_neg))
+    print(u16(f_u16_max))
+    print(u32(f_u_neg))
+    print(u32(f_u32_max))
+    print(u64(f_u_neg))
+    print(u64(f_u64_max))
+}

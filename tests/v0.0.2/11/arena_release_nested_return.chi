@@ -1,0 +1,25 @@
+// rule: 11.6, 7.9
+// expect: run
+// stdout:
+// 7
+// 1
+// end
+fn open_nested_and_return() -> i64 {
+    arena outer(536870912) {
+        arena inner(536870912) {
+            let x: []u8 = alloc_zeroed(mut inner, 1)
+            if x.len == 1 {
+                return 7
+            }
+        }
+    }
+    return 0
+}
+
+fn main() {
+    print(open_nested_and_return())
+    arena full(1073741824) {
+        let y: []u8 = alloc_zeroed(mut full, 1)
+        print(y.len)
+    }
+}
