@@ -12,11 +12,14 @@ has moved to v0.0.2.
   `tests/v0.0.2/16/`, once they are there), runner unit tests, and every test listed in each
   implementation's `conformance.txt` (including the generated rule 12.6 limit
   tests in `limits_test.go` when the `12/` section of any version is listed,
-  and the `chidoli fmt` / `fmt --check` tests in `fmt_test.go` when
-  `compiler/conformance.txt` lists `v0.0.2/16/`).
+  the v0.0.2 `chidoli check` limit tests in `limits_test.go` when `v0.0.2/12/`
+  and `check` are both listed, the `chidoli check` tests in `check_test.go`
+  when `compiler/conformance.txt` lists `check`, and the `chidoli fmt` /
+  `fmt --check` tests in `fmt_test.go` when `compiler/conformance.txt` lists
+  `v0.0.2/16/`).
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
-  generated rule 12.6 limit tests, and the formatter tests, skipping any
-  unlisted case that does not pass yet.
+  generated rule 12.6 limit tests, the `chidoli check` tests, and the
+  formatter tests, skipping any unlisted case that does not pass yet.
 - `go test -short ./tests/...` skips the generated rule 12.6 limit tests, the
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop
