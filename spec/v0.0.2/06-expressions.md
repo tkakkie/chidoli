@@ -46,7 +46,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `let`/`var` initializer with a declared type, global constant with a declared type | Expected type is the declared type |
 | Right side of `=` and of `op=` other than `<<=` `>>=` | Expected type is the target's type |
 | Right side of `<<=` and `>>=` | Expected type is `u32`, as for the right operand of a shift |
-| Argument of a user function | Expected type is the parameter type, except for the three kinds of argument that 6.20 adds for a slice parameter |
+| Argument of a user function, and `b` in `copy_string(mut a, b)` and `is_utf8(b)` | Expected type is the parameter type, except for the three kinds of argument that 6.20 adds for a slice parameter |
 | `return` value | Expected type is the result type |
 | Struct literal field | Expected type is the field type |
 | Array literal element | Expected type is the expected element type; with none, the first element is typed without an expected type and its type is expected for the rest. An element of another type is error **E4001** |
@@ -359,7 +359,7 @@ have exactly as many elements as the type's length; otherwise error **E4018**.
 With no expected type, its type is `[n]T` where `n` is the element count and
 `T` is the first element's type (6.2); an empty `[]` with no expected type is
 error **E4009**. If `T` would be a view type or `Arena`, that is error **E4020** at
-the `[`, and the elements have an unknown expected type (13.3): `["a"]`. With an expected type that is not an array type, an array
+the `[`, and the elements have an unknown expected type (13.3), so `["a"]`, and `[now]` with a slice `now`, have E4020 only. With an expected type that is not an array type, an array
 literal, empty or not, is error **E4001** at its `[`. After E4018 or this
 E4001 no element is checked against an element type (13.3):
 `let x: i32 = [true]` is E4001 at the `[` only.
