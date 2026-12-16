@@ -1,9 +1,0 @@
-// rule: 6.5, 11.1, 11.2
-// expect: stop R0102 line 8 column 13
-// stdout:
-// 1
-// end
-fn main() {
-    print(1)
-    print(1 % 0)
-}

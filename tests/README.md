@@ -2,9 +2,9 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification. Both `tests/v0.0.1/` and
-`tests/v0.0.2/` are checked; `tests/v0.0.1/` stays until the compiler's list
-has moved to v0.0.2.
+format is defined by section 15 of the specification. The tests of the
+current version are in `tests/v0.0.2/`; those of v0.0.1 that still hold were
+carried over, and the rest are in the history.
 
 ## Running
 
@@ -35,10 +35,11 @@ has moved to v0.0.2.
 
 ## Random differential tests
 
-`TestRandomDifferential` generates deterministic, valid, terminating v0.0.1
-programs (mixing randomly structured programs — random structs, arrays, globals,
-functions, nested statements, and precedence-mixed expression trees — with a
-full-construct skeleton), builds each with `chidoli build --virtual-clock`
+`TestRandomDifferential` generates deterministic, valid, terminating
+programs (half of them with the strings, borrows, arenas, slices and lists of v0.0.2
+in `random_views_test.go`; the rest with random structs, arrays, globals, functions,
+nested statements and precedence-mixed expression trees, or a full-construct
+skeleton), builds each with `chidoli build --virtual-clock`
 (plus `--sanitize` when `CHIDOLI_SANITIZE=1`, or `--emit-c` + `-fsanitize=address`
 when `CHIDOLI_SANITIZE=address`), runs the binary and `interp --virtual-clock`
 on the same relative file name, and compares exit code, standard output, and

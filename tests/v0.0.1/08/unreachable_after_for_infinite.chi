@@ -1,6 +1,0 @@
-// rule: 8.6
-// expect: compile-error E5006 line 5 column 5
-fn main() {
-    for {}
-    print(1)
-}

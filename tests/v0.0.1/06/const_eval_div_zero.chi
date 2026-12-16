@@ -1,5 +1,0 @@
-// rule: 6.9
-// expect: compile-error E7001 line 3 column 17
-let x: i64 = 10 / 0
-
-fn main() {}

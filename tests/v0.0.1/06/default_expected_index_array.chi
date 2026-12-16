@@ -1,6 +1,0 @@
-// rule: 6.2, 6.12
-// expect: compile-error E4006 line 5 column 12
-fn main() {
-    let a: [2]i32 = [1, 2]
-    print(a[[0]])
-}

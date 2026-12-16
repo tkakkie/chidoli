@@ -1,9 +1,0 @@
-// rule: 6.19, 13.3
-// expect: compile-error E4007 line 8 column 13
-fn take(x: i32) -> i32 {
-    return x
-}
-
-fn main() {
-    let y = take(true, 0)
-}
