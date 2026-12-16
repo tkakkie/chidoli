@@ -207,7 +207,10 @@ func (g *cGenerator) cType(t *checkedType) string {
 
 func (g *cGenerator) emitType(t *checkedType) {
 	var name string
-	size, align := t.size, t.align
+	assertLayout := func(align int64) {
+		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
+			name, t.size, name, align, name)
+	}
 	// exhaustiveness: omit unknownKind
 	switch t.kind {
 	case stringKind:
@@ -230,8 +233,8 @@ func (g *cGenerator) emitType(t *checkedType) {
 		}
 		name = fmt.Sprintf("chd_%s_%d", kind, len(g.views))
 		g.views[key] = name
-		align = 8
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
+		assertLayout(8)
 	case structKind:
 		if g.code != nil {
 			panic("missing C record typedef")
@@ -243,6 +246,7 @@ func (g *cGenerator) emitType(t *checkedType) {
 			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[g.resolve(field.Type)], user(field.Name.Text))
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
+		assertLayout(t.align)
 	case arrayKind:
 		key := cArray{g.typeNames[t.elem], t.length}
 		if name = g.arrays[key]; name != "" {
@@ -259,6 +263,7 @@ func (g *cGenerator) emitType(t *checkedType) {
 		} else {
 			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", key.elem, t.length, name)
 		}
+		assertLayout(t.align)
 	case integerKind:
 		prefix := ""
 		if t.unsigned {
@@ -279,11 +284,19 @@ func (g *cGenerator) emitType(t *checkedType) {
 	default:
 		panic("unexpected checked type")
 	}
-	if t.array() || t.kind == structKind || t.kind == sliceKind || t.kind == listKind {
-		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
-			name, size, name, align, name)
-	}
 	g.typeNames[t] = name
+}
+
+func (t *checkedType) scalarConstant() bool {
+	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind
+	switch t.kind {
+	case boolKind, integerKind, floatKind:
+		return true
+	case structKind, arrayKind:
+		return false
+	default:
+		panic("unexpected constant type")
+	}
 }
 
 func (g *cGenerator) scalar(t *checkedType, v *value) string {
@@ -325,7 +338,7 @@ func (g *cGenerator) scalar(t *checkedType, v *value) string {
 func (g *cGenerator) emitGlobal(n *ast.Binding) {
 	global := g.globals[n]
 	t, v, name := global.typ, global.value, user(n.Name.Text)
-	if t.numeric() || t.kind == boolKind {
+	if t.scalarConstant() {
 		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.scalar(t, v))
 		return
 	}
@@ -346,7 +359,7 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 	stack := inline[:0]
 	// Reserve the name on entry and emit its definition after its children.
 	add := func(t *checkedType, v *value, place string, out []byte) []byte {
-		if t.numeric() || t.kind == boolKind {
+		if t.scalarConstant() {
 			return fmt.Appendf(out, "%s = %s;\n", place, g.scalar(t, v))
 		}
 		if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {

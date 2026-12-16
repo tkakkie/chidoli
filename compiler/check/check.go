@@ -51,7 +51,14 @@ func (t *checkedType) numeric() bool {
 }
 func (t *checkedType) array() bool { return t.kind == arrayKind }
 func (t *checkedType) view() bool {
-	return t.kind == stringKind || t.kind == sliceKind || t.kind == listKind
+	switch t.kind {
+	case stringKind, sliceKind, listKind:
+		return true
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind:
+		return false
+	default:
+		panic("unexpected type kind")
+	}
 }
 
 func (t *checkedType) valueOrUnknown() bool {
@@ -256,7 +263,7 @@ func (c *checker) prepare(order []ast.Decl) {
 		case *ast.Struct:
 			t := c.records[d]
 			c.layout(t)
-			c.explicitCopy(t)
+			c.copyClass(t)
 		case *ast.Binding:
 			c.globalValue(d)
 		default:
