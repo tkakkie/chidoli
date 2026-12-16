@@ -27,9 +27,9 @@ func buildProgram(t *testing.T, source string, flags ...string) (string, string)
 	return exe, path
 }
 
-func runProgram(t *testing.T, source, stdout, stop string) {
+func runProgram(t *testing.T, source, stdout, stop string, flags ...string) {
 	t.Helper()
-	exe, path := buildProgram(t, source)
+	exe, path := buildProgram(t, source, flags...)
 	cmd := exec.Command(exe)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -279,6 +279,194 @@ func TestPrintWithClosedPipe(t *testing.T) {
 	if !ok || exit.ExitCode() != 103 || stderr.Len() != 0 {
 		t.Fatalf("run returned %v, stderr = %q, want silent exit 103", err, stderr.String())
 	}
+}
+
+func TestPrintStringBytes(t *testing.T) {
+	runProgram(t, `fn show(text: ref str) {
+    print(text)
+    print(text.len)
+    print(text[1])
+}
+
+fn main() {
+    show("a\u{0}\nb")
+    print("")
+    print("".len)
+    print("é"[1])
+}
+`, "a\x00\nb\n4\n0\n\n0\n169\n", "", "--sanitize")
+}
+
+func TestPrintStringShortWrites(t *testing.T) {
+	dir := t.TempDir()
+	cFile, exe := filepath.Join(dir, "program.c"), filepath.Join(dir, "program")
+	buildProgram(t, `fn main() {
+    print("x")
+    print("abcde")
+    print("")
+}
+`, "--emit-c", cFile)
+	const shim = `
+static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
+    // x then LF, ab then an error, cde and LF together, then the empty line.
+    static const int steps[] = {1, 1, 2, -1, 0, 1};
+    static size_t step;
+    if (step == sizeof steps / sizeof steps[0]) abort();
+    int size = steps[step++];
+    if (size < 0) {
+        const char *fault = getenv("CHIDOLI_TEST_WRITEV_ERROR");
+        errno = fault && strcmp(fault, "EIO") == 0 ? EIO : EINTR;
+        return -1;
+    }
+    if (size == 0) return writev(fd, parts, count);
+    if (count < 1 || (size_t)size > parts[0].iov_len) abort();
+    return write(fd, parts[0].iov_base, (size_t)size);
+}
+#define writev test_writev
+`
+	emitted, err := os.ReadFile(cFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lastHeader = "#include <unistd.h>\n"
+	before, after, ok := strings.Cut(string(emitted), lastHeader)
+	if !ok {
+		t.Fatal("missing runtime header " + lastHeader)
+	}
+	if err := os.WriteFile(cFile, []byte(before+lastHeader+shim+after), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if err := compileC(cFile, exe, false, &stderr); err != nil {
+		t.Fatalf("compile with writev shim: %v\n%s", err, stderr.String())
+	}
+	for _, tc := range []struct {
+		fault, stdout string
+		exit          int
+	}{
+		{"EINTR", "x\nabcde\n\n", 0},
+		{"EIO", "x\nab", 103},
+	} {
+		t.Run(tc.fault, func(t *testing.T) {
+			cmd := exec.Command(exe)
+			cmd.Env = append(cmd.Environ(), "CHIDOLI_TEST_WRITEV_ERROR="+tc.fault)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if cmd.ProcessState.ExitCode() != tc.exit || string(out) != tc.stdout || stderr.Len() != 0 {
+				t.Fatalf("run returned %v, stdout = %q, stderr = %q, want exit %d and stdout %q", err, out, stderr.String(), tc.exit, tc.stdout)
+			}
+		})
+	}
+}
+
+func TestForwardMutableParameters(t *testing.T) {
+	runProgram(t, `fn bump(value: mut i32) {
+    value += 2
+}
+
+fn edit(items: mut []i32) {
+    bump(mut items[0])
+    items[1] = items[0] + 3
+    items[1] += 1
+    print(items.len)
+}
+
+fn forward_slice(view: mut []i32) {
+    edit(mut view)
+}
+
+fn forward_array(array: mut [2]i32) {
+    bump(mut array[0])
+    forward_slice(mut array)
+}
+
+fn main() {
+    var data: [2]i32 = [1, 0]
+    forward_array(mut data)
+    print(data[0])
+    print(data[1])
+}
+`, "2\n5\n9\n", "", "--sanitize")
+}
+
+func TestBorrowConstantAndField(t *testing.T) {
+	runProgram(t, `struct Pair {
+    values: [2]i32
+}
+
+let fixed: [2]i32 = [4, 7]
+
+fn read_view(view: ref []i32) {
+    print(view.len)
+    if view.len != 0 {
+        print(view[1])
+    }
+}
+
+fn read_array(array: ref [2]i32) {
+    read_view(array)
+}
+
+fn read_field(pair: Pair) {
+    read_array(pair.values)
+    read_view(pair.values)
+}
+
+fn main() {
+    read_array(fixed)
+    read_field(Pair{values: [2, 5]})
+    let empty: [0]i32 = []
+    read_view(empty)
+    read_view([])
+}
+`, "2\n7\n2\n5\n2\n5\n0\n0\n", "", "--sanitize")
+}
+
+func TestBorrowedIndexStopOrder(t *testing.T) {
+	const source = `fn i() -> i64 {
+    print(1)
+    return %d
+}
+
+fn j() -> i64 {
+    print(2)
+    return %d
+}
+
+fn f(first: mut i32, second: i32) {
+    print(3)
+    first += second
+}
+
+fn main() {
+    var a: [1]i32 = [4]
+    let b: [1]i32 = [5]
+    f(mut a[i()], b[j()])
+    print(a[0])
+}
+`
+	runProgram(t, fmt.Sprintf(source, 1, 1), "1\n", "R0201", "--sanitize")
+	runProgram(t, fmt.Sprintf(source, 0, 1), "1\n2\n", "R0201", "--sanitize")
+	runProgram(t, fmt.Sprintf(source, 0, 0), "1\n2\n3\n9\n", "", "--sanitize")
+}
+
+func TestBorrowLargeArrayThroughRecursion(t *testing.T) {
+	runProgram(t, `fn descend(data: ref [1048576]u8, depth: i64) {
+    if depth == 0 {
+        print(data.len)
+        print(data[0])
+        print(data[1048575])
+    } else {
+        descend(data, depth - 1)
+    }
+}
+
+fn main() {
+    let bytes: [1048576]u8 = filled(7)
+    descend(bytes, 10000)
+}
+`, "1048576\n7\n7\n", "", "--sanitize")
 }
 
 func TestEmitStandaloneC(t *testing.T) {

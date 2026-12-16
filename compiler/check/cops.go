@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -102,6 +103,13 @@ func (g *cGenerator) literal(at lexer.Position, t *valueType, token lexer.Token,
 	case lexer.Integer, lexer.Float:
 		v := g.number(token, token.Position, t, negative).op.apply(nil)
 		return g.storage(at, t, g.scalar(t, v))
+	case lexer.String:
+		data := "NULL"
+		if len(token.Value) != 0 {
+			data = g.temp()
+			g.emit(at, "static const uint8_t %s[%d] = %s;", data, len(token.Value), cString(string(token.Value)))
+		}
+		return g.storage(at, t, fmt.Sprintf("{%s, %d}", data, len(token.Value)))
 	default:
 		panic("unexpected literal token")
 	}
@@ -110,6 +118,7 @@ func (g *cGenerator) literal(at lexer.Position, t *valueType, token lexer.Token,
 // access emits a C designator. Each index is evaluated and checked once.
 // When the receiver is already a place, forming the designator reads no value.
 func (g *cGenerator) access(e ast.Expr) string {
+	e = ungroup(e)
 	if n, ok := e.(*ast.Name); ok {
 		return g.nameAccess(n)
 	}
@@ -118,7 +127,10 @@ func (g *cGenerator) access(e ast.Expr) string {
 
 func (g *cGenerator) nameAccess(n *ast.Name) string {
 	name := user(n.Token.Text)
-	if g.parameters[n.Token.Text] {
+	if pointer, ok := g.pointerParams[n.Token.Text]; ok {
+		if pointer {
+			return "(*chd_args->" + name + ")"
+		}
 		return "chd_args->" + name
 	}
 	return name
@@ -165,10 +177,14 @@ descend:
 		switch n := step.node.(type) {
 		case *ast.Field:
 			at = n.Dot
-			if base := g.info(n.Base).typ; base.elem != nil {
+			base := g.info(n.Base).typ
+			switch {
+			case base.array():
 				designator.Reset()
 				fmt.Fprintf(&designator, "(int64_t)%d", base.length)
-			} else {
+			case base.view():
+				designator.WriteString(".len")
+			default:
 				designator.WriteString(".")
 				designator.WriteString(user(n.Name.Text))
 			}
@@ -192,8 +208,8 @@ descend:
 
 func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 	i := g.expression(n.Index)
-	length := g.info(n.Base).typ.length
-	if length == 0 {
+	base := g.info(n.Base).typ
+	if base.array() && base.length == 0 {
 		g.stop("R0201", n.Open, "index out of bounds")
 		// Supply a designator for subsequent dead C without accessing a
 		// member absent from the zero-length representation.
@@ -204,8 +220,12 @@ func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 	if !g.info(n.Index).typ.unsigned {
 		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
 	}
-	g.guard(fmt.Sprintf("(uint64_t)%s >= %d", i, length), "R0201", n.Open, "index out of bounds")
-	designator.WriteString(".e[")
+	length, elements := strconv.FormatInt(base.length, 10), ".e["
+	if base.view() {
+		length, elements = "(uint64_t)"+designator.String()+".len", ".p["
+	}
+	g.guard(fmt.Sprintf("(uint64_t)%s >= %s", i, length), "R0201", n.Open, "index out of bounds")
+	designator.WriteString(elements)
 	designator.WriteString(i)
 	designator.WriteByte(']')
 }
@@ -304,20 +324,34 @@ func (g *cGenerator) conversion(to, from *valueType, at lexer.Position, a string
 }
 
 func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
-	args := make([]string, len(n.Args))
-	for i, e := range n.Args {
-		args[i] = g.expression(e.Value)
-	}
 	at, name := n.Callee.Position, n.Callee.Text
 	if fn, ok := g.names[name].(*ast.Function); ok {
-		return g.userCall(fn, t, at, args)
+		return g.userCall(fn, t, at, n.Args)
+	}
+	args := make([]string, len(n.Args))
+	for i, e := range n.Args {
+		switch {
+		case name == "is_utf8":
+			args[i] = g.borrow(e.Value, "ref", byteSlice)
+		case name == "print" && g.info(e.Value).typ == stringType:
+			args[i] = g.borrow(e.Value, "ref", stringType)
+		default:
+			args[i] = g.expression(e.Value)
+		}
 	}
 	if primitives[name] != nil {
 		return g.conversion(t, g.info(n.Args[0].Value).typ, at, args[0])
 	}
 	switch name {
 	case "print":
-		g.emit(at, "chd_print_%s(%s);", primitiveName(g.info(n.Args[0].Value).typ), args[0])
+		argType := g.info(n.Args[0].Value).typ
+		if argType == stringType {
+			g.emit(at, "chd_print_str(%s);", args[0])
+		} else {
+			g.emit(at, "chd_print_%s(%s);", primitiveName(argType), args[0])
+		}
+	case "is_utf8":
+		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
 	case "assert":
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
 	case "select":
@@ -349,13 +383,55 @@ func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 	return ""
 }
 
-func (g *cGenerator) userCall(fn *ast.Function, t *valueType, at lexer.Position, args []string) string {
+func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *valueType) string {
+	info := g.info(e)
+	var base string
+	if info.place {
+		base = g.access(e)
+	} else {
+		base = g.expression(e)
+	}
+	at := e.Position()
+	switch {
+	case pointerParam(mode, want):
+		p := g.temp()
+		g.emit(at, "%s %s = &%s;", g.paramType(mode, want), p, base)
+		return p
+	case want.kind == sliceKind && info.typ.array():
+		p := "NULL"
+		if info.typ.length != 0 {
+			p = "&" + base + ".e[0]"
+			if mode == "ref" {
+				// A read-only slice can view an array that is const in C.
+				p = fmt.Sprintf("(%s *)%s", g.cType(want.elem), p)
+			}
+		}
+		return g.storage(at, want, fmt.Sprintf("{%s, %d}", p, info.typ.length))
+	default:
+		if info.place {
+			return g.storage(at, want, base)
+		}
+		return base
+	}
+}
+
+func (g *cGenerator) userCall(fn *ast.Function, t *valueType, at lexer.Position, args []ast.Argument) string {
 	var arg string
 	if len(args) != 0 {
+		values := make([]string, len(args))
+		for i, a := range args {
+			p := fn.Params[i]
+			if p.Mode.Kind == "" {
+				values[i] = g.expression(a.Value)
+			} else {
+				values[i] = g.borrow(a.Value, p.Mode.Kind, g.resolve(p.Type))
+			}
+		}
 		params := g.temp()
 		g.emit(at, "%s %s;", paramsType(fn), params)
-		for i, a := range args {
-			g.emit(at, "%s.%s = %s;", params, user(fn.Params[i].Name.Text), a)
+		for i, value := range values {
+			p := fn.Params[i]
+			g.emit(at, "%s.%s = %s;", params, user(p.Name.Text), value)
 		}
 		arg = "&" + params
 	}

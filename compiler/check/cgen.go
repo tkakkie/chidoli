@@ -22,6 +22,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	g := cGenerator{
 		checker: c, path: cString(path),
 		typeNames: make(map[*valueType]string), arrays: make(map[cArray]string),
+		slices:    make(map[string]string),
 		constants: make(map[*value]string),
 	}
 	costs := make(map[string]int64)
@@ -43,6 +44,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	for _, t := range c.bodyInfo.arrayTypes {
 		g.cType(t)
 	}
+	g.cType(byteSlice)
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
 		stackBudget, costs["chdu_main"], boolNumber(virtualClock), g.path)
 	if err != nil {
@@ -83,8 +85,9 @@ type cGenerator struct {
 	next                                          int
 	typeNames                                     map[*valueType]string
 	arrays                                        map[cArray]string
+	slices                                        map[string]string
 	constants                                     map[*value]string
-	parameters                                    map[string]bool
+	pointerParams                                 map[string]bool
 	types, declarations, initializers, globalInit strings.Builder
 	code                                          *bufio.Writer
 }
@@ -189,7 +192,23 @@ func (g *cGenerator) cType(t *valueType) string {
 
 func (g *cGenerator) emitType(t *valueType) {
 	var name string
+	size, align := t.size, t.align
 	switch {
+	case t == stringType:
+		name = "chd_str" // Defined and checked by the runtime.
+	case t.kind == sliceKind:
+		elem := g.typeNames[t.elem]
+		if name = g.slices[elem]; name != "" {
+			g.typeNames[t] = name
+			return
+		}
+		if g.code != nil {
+			panic("missing C slice typedef")
+		}
+		name = fmt.Sprintf("chd_slice_%d", len(g.slices))
+		g.slices[elem] = name
+		align = 8
+		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len; } %s;\n", elem, name)
 	case t.record != nil:
 		if g.code != nil {
 			panic("missing C record typedef")
@@ -201,7 +220,7 @@ func (g *cGenerator) emitType(t *valueType) {
 			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[g.resolve(field.Type)], user(field.Name.Text))
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
-	case t.elem != nil:
+	case t.array():
 		key := cArray{g.typeNames[t.elem], t.length}
 		if name = g.arrays[key]; name != "" {
 			g.typeNames[t] = name
@@ -232,9 +251,9 @@ func (g *cGenerator) emitType(t *valueType) {
 	default:
 		panic("unexpected checked type")
 	}
-	if t.elem != nil || t.record != nil {
+	if t.array() || t.record != nil || t.kind == sliceKind {
 		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
-			name, t.size, name, t.align, name)
+			name, size, name, align, name)
 	}
 	g.typeNames[t] = name
 }
@@ -341,6 +360,21 @@ func (g *cGenerator) initialize(t *valueType, v *value, place string) {
 func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
 func costName(fn *ast.Function) string   { return "chd_cost_" + fn.Name.Text }
 
+func pointerParam(mode lexer.Kind, t *valueType) bool {
+	return mode != "" && t.kind != sliceKind && t != stringType
+}
+
+func (g *cGenerator) paramType(mode lexer.Kind, t *valueType) string {
+	name := g.cType(t)
+	if pointerParam(mode, t) {
+		if mode == "ref" {
+			name = "const " + name
+		}
+		name += " *"
+	}
+	return name
+}
+
 func (g *cGenerator) signature(fn *ast.Function) string {
 	params := "void"
 	if len(fn.Params) != 0 {
@@ -353,7 +387,7 @@ func (g *cGenerator) functionDecl(fn *ast.Function) {
 	if len(fn.Params) != 0 {
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
-			fmt.Fprintf(&g.declarations, "%s %s;\n", g.cType(g.resolve(p.Type)), user(p.Name.Text))
+			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, g.resolve(p.Type)), user(p.Name.Text))
 		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn))
 	}
@@ -361,9 +395,9 @@ func (g *cGenerator) functionDecl(fn *ast.Function) {
 }
 
 func (g *cGenerator) function(fn *ast.Function) {
-	g.parameters = make(map[string]bool, len(fn.Params))
+	g.pointerParams = make(map[string]bool, len(fn.Params))
 	for _, p := range fn.Params {
-		g.parameters[p.Name.Text] = true
+		g.pointerParams[p.Name.Text] = pointerParam(p.Mode.Kind, g.resolve(p.Type))
 	}
 	g.emit(fn.Position(), "%s {", g.signature(fn))
 	g.blockCode(fn.Body)
