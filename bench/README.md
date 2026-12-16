@@ -167,8 +167,11 @@ just as in chidoli. The following compiler-internal differences from section
   `-mno-red-zone`, `-fno-optimize-sibling-calls`, `-fstack-clash-protection`)
   are omitted from the C baseline compile command.
 - chidoli's runtime installs a 256 MiB + 1 MiB thread stack with a guard region
-  and `SIGSEGV`/`SIGBUS` alternate-stack handler, marks user functions
-  `__attribute__((noinline))`, and maintains the `chd_used` stack-budget
-  counter around calls (not triggered inside single-function benchmark loops).
+  and `SIGSEGV`/`SIGBUS` alternate-stack handler. For `slices`, where each
+  measured frame calls `axpy` and `smooth3`, `slices_checked.c` also marks
+  those functions `__attribute__((noinline))` and performs the same `chd_used`
+  stack-budget check and counter update around each call (rules 11.3 and 14.7);
+  the other four workloads have single-function benchmark loops with no calls
+  inside the timed region.
 - Outside the timed region, chidoli prints via the `write` system call (14.8),
   while the C baselines use `printf`.

@@ -72,6 +72,88 @@ func TestInterpConformance(t *testing.T) {
 	})
 }
 
+type implDirStatus int
+
+const (
+	implDirPresent implDirStatus = iota
+	implDirSkip
+)
+
+// checkImplDir checks whether cmdDir exists and is a directory.
+// Missing directories return implDirSkip unless requireAll is true;
+// any other stat error or non-directory always returns an error.
+func checkImplDir(name, cmdDir string, requireAll bool, stat func(string) (os.FileInfo, error)) (implDirStatus, error) {
+	info, err := stat(cmdDir)
+	if errors.Is(err, os.ErrNotExist) {
+		if requireAll {
+			return implDirSkip, fmt.Errorf("%s not present at %s (required by CHIDOLI_REQUIRE_ALL=1)", name, cmdDir)
+		}
+		return implDirSkip, nil
+	}
+	if err != nil {
+		return implDirSkip, fmt.Errorf("%s stat %s: %w", name, cmdDir, err)
+	}
+	if !info.IsDir() {
+		return implDirSkip, fmt.Errorf("%s invalid (%s): not a directory", name, cmdDir)
+	}
+	return implDirPresent, nil
+}
+
+// hasImplDir reports whether cmdDir exists and is a directory. It fails the
+// test if cmdDir is missing under CHIDOLI_REQUIRE_ALL=1, if cmdDir is not a
+// directory, or if os.Stat returns any error other than os.ErrNotExist.
+func hasImplDir(t *testing.T, name, cmdDir string) bool {
+	t.Helper()
+	status, err := checkImplDir(name, cmdDir, os.Getenv("CHIDOLI_REQUIRE_ALL") == "1", os.Stat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status == implDirPresent
+}
+
+// requireImplDir checks cmdDir with hasImplDir and skips the test if it is
+// absent (when CHIDOLI_REQUIRE_ALL=1 is not set).
+func requireImplDir(t *testing.T, name, cmdDir string) {
+	t.Helper()
+	if !hasImplDir(t, name, cmdDir) {
+		t.Skipf("%s not present at %s", name, cmdDir)
+	}
+}
+
+func TestCheckImplDir(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	regFile := filepath.Join(dir, "not_a_dir")
+	if err := os.WriteFile(regFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing")
+	notDirChild := filepath.Join(regFile, "child") // os.Stat returns ENOTDIR (not ErrNotExist)
+
+	for _, requireAll := range []bool{false, true} {
+		if st, err := checkImplDir("compiler", dir, requireAll, os.Stat); err != nil || st != implDirPresent {
+			t.Fatalf("existing dir (requireAll=%v): got (%v, %v), want (present, nil)", requireAll, st, err)
+		}
+		if _, err := checkImplDir("compiler", regFile, requireAll, os.Stat); err == nil {
+			t.Fatalf("regular file (requireAll=%v): expected error", requireAll)
+		}
+		if _, err := checkImplDir("compiler", notDirChild, requireAll, os.Stat); err == nil {
+			t.Fatalf("ENOTDIR stat error (requireAll=%v): expected error", requireAll)
+		}
+		permStat := func(string) (os.FileInfo, error) { return nil, os.ErrPermission }
+		if _, err := checkImplDir("compiler", dir, requireAll, permStat); err == nil {
+			t.Fatalf("permission stat error (requireAll=%v): expected error", requireAll)
+		}
+	}
+
+	if st, err := checkImplDir("compiler", missing, false, os.Stat); err != nil || st != implDirSkip {
+		t.Fatalf("missing dir (requireAll=false): got (%v, %v), want (skip, nil)", st, err)
+	}
+	if _, err := checkImplDir("compiler", missing, true, os.Stat); err == nil {
+		t.Fatal("missing dir (requireAll=true): expected error")
+	}
+}
+
 func runImplementationSuite(t *testing.T, cfg implConfig) {
 	var sanitize sanitizeMode
 	if cfg.kind == implCompiler {
@@ -82,13 +164,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 		}
 	}
 
-	info, err := os.Stat(cfg.cmdDir)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("%s not present at %s", cfg.name, cfg.cmdDir)
-	}
-	if err != nil || !info.IsDir() {
-		t.Fatalf("%s invalid (%s): %v", cfg.name, cfg.cmdDir, err)
-	}
+	requireImplDir(t, cfg.name, cfg.cmdDir)
 
 	bin := buildImpl(t, cfg.cmdDir, cfg.binName)
 	allTests, err := discoverTests(testVersions...)
@@ -585,7 +661,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 		stopSrc        = "fn main() {\n    print(1 / 0)\n}\n"
 	)
 
-	if info, err := os.Stat(compilerDir); err == nil && info.IsDir() {
+	if hasImplDir(t, "compiler", compilerDir) {
 		bin := buildImpl(t, compilerDir, "chidoli")
 		r := testRunner{kind: implCompiler, bin: bin, timeout: defaultProcessTimeout}
 
@@ -701,7 +777,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 		})
 	}
 
-	if info, err := os.Stat(interpDir); err == nil && info.IsDir() {
+	if hasImplDir(t, "interpreter", interpDir) {
 		bin := buildImpl(t, interpDir, "interp")
 		r := testRunner{kind: implInterp, bin: bin, timeout: defaultProcessTimeout}
 

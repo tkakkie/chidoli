@@ -199,21 +199,64 @@ func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
 		return nil, err
 	}
 
+	depPkgs, err := listCompilerDepPkgs(dstRoot)
+	if err != nil {
+		return nil, err
+	}
+
 	var bestPkg string
 	var bestBytes int64
 	for pkg, sz := range pkgSize {
+		if !depPkgs[pkg] {
+			continue
+		}
 		if pkgBestFile[pkg] != "" && (sz > bestBytes || (sz == bestBytes && pkg < bestPkg)) {
 			bestBytes, bestPkg = sz, pkg
 		}
 	}
 	if bestPkg == "" {
-		return nil, errors.New("no Go package found under compiler/")
+		return nil, errors.New("no Go package found among dependencies of ./compiler/cmd/chidoli under compiler/")
 	}
 	orig, err := os.ReadFile(pkgBestFile[bestPkg])
 	if err != nil {
 		return nil, err
 	}
 	return &goBuildCopy{dir: dstRoot, touchFile: pkgBestFile[bestPkg], origBytes: orig, pkgRel: bestPkg}, nil
+}
+
+// listCompilerDepPkgs runs `go list -deps ./compiler/cmd/chidoli` in repoDir
+// and returns the set of main-module package paths relative to repoDir.
+func listCompilerDepPkgs(repoDir string) (map[string]bool, error) {
+	cmd := exec.Command("go", "list", "-deps", "-f", "{{if and .Module .Module.Main}}{{.Dir}}{{end}}", "./compiler/cmd/chidoli")
+	cmd.Dir = repoDir
+	out, err := cmd.Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return nil, fmt.Errorf("go list -deps ./compiler/cmd/chidoli: %w\n%s", err, exitErr.Stderr)
+		}
+		return nil, fmt.Errorf("go list -deps ./compiler/cmd/chidoli: %w", err)
+	}
+	base, err := filepath.EvalSymlinks(repoDir)
+	if err != nil {
+		base = repoDir
+	}
+	pkgs := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		dir := strings.TrimSpace(line)
+		if dir == "" {
+			continue
+		}
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+		}
+		rel, err := filepath.Rel(base, dir)
+		if err != nil {
+			return nil, err
+		}
+		pkgs[rel] = true
+	}
+	return pkgs, nil
 }
 
 func (g *goBuildCopy) touchNext() error {

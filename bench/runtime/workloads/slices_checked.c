@@ -4,6 +4,13 @@
 #define WARMUP_FRAMES 50
 #define MEASURED_FRAMES 1000
 
+#define CHD_BUDGET ((int64_t)67108864)
+#define COST_MAIN ((int64_t)(1054 + 16 * MEASURED_FRAMES))
+#define COST_AXPY ((int64_t)344)
+#define COST_SMOOTH3 ((int64_t)453)
+
+static int64_t chd_used = 0;
+
 typedef struct {
     float *ptr;
     int64_t len;
@@ -31,6 +38,7 @@ static __attribute__((noinline)) void smooth3(f32_slice src, f32_slice dst) {
 
 static void *bench_main(void *arg) {
     (void)arg;
+    chd_used = COST_MAIN;
     float *buf = (float *)calloc((size_t)COUNT * 3u, sizeof(float));
     if (buf == NULL) {
         stop_now();
@@ -50,8 +58,18 @@ static void *bench_main(void *arg) {
     memset(times, 0, sizeof(times));
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t t0 = clock_ns();
+        if (chd_used + COST_AXPY > CHD_BUDGET) {
+            stop_now();
+        }
+        chd_used += COST_AXPY;
         axpy(xs, ys, k);
+        chd_used -= COST_AXPY;
+        if (chd_used + COST_SMOOTH3 > CHD_BUDGET) {
+            stop_now();
+        }
+        chd_used += COST_SMOOTH3;
         smooth3(ys, zs);
+        chd_used -= COST_SMOOTH3;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);

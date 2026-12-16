@@ -99,8 +99,11 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	write("compiler/smallpkg/a_test.go", "package smallpkg\n// "+strings.Repeat("x", 10000)+"\n")
 	// ignoredpkg has a huge file excluded by build tag.
 	write("compiler/ignoredpkg/c.go", "//go:build ignore\n\npackage ignoredpkg\n// "+strings.Repeat("z", 10000)+"\n")
-	// bigpkg has the largest non-test, built Go file.
-	write("compiler/bigpkg/b.go", "package bigpkg\n// "+strings.Repeat("y", 500)+"\n")
+	// unusedpkg is larger than bigpkg, but nothing under ./compiler/cmd/chidoli imports it.
+	write("compiler/unusedpkg/u.go", "package unusedpkg\nconst U = 1\n// "+strings.Repeat("u", 5000)+"\n")
+	// bigpkg has the largest non-test, built Go file imported by ./compiler/cmd/chidoli.
+	write("compiler/bigpkg/b.go", "package bigpkg\nconst Y = 2\n// "+strings.Repeat("y", 500)+"\n")
+	write("compiler/cmd/chidoli/main.go", "package main\n\nimport (\n\t\"example.com/test/compiler/bigpkg\"\n\t\"example.com/test/compiler/smallpkg\"\n)\n\nfunc main() { _ = smallpkg.X + bigpkg.Y }\n")
 
 	got, err := setupGoBuildCopy(repo, t.TempDir())
 	if err != nil {
@@ -108,6 +111,6 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	}
 	wantPkg := filepath.Join("compiler", "bigpkg")
 	if got.pkgRel != wantPkg {
-		t.Fatalf("setupGoBuildCopy chose %q, want %q (must ignore _test.go and excluded files)", got.pkgRel, wantPkg)
+		t.Fatalf("setupGoBuildCopy chose %q, want %q (must choose only among deps of ./compiler/cmd/chidoli and ignore _test.go and excluded files)", got.pkgRel, wantPkg)
 	}
 }
