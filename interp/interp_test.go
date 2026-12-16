@@ -830,8 +830,8 @@ fn main() {
 				t.Fatalf("CLI: expected non-zero exit, got err=%v", err)
 			}
 			code := ee.ExitCode()
-			if code == 0 || code == 101 || code == 103 || code == 104 {
-				t.Fatalf("CLI: exit code %d must differ from 0, 101, 103, 104", code)
+			if code != 3 {
+				t.Fatalf("CLI: exit code %d, want 3", code)
 			}
 			if !strings.HasPrefix(stderr.String(), "internal:") {
 				t.Fatalf("CLI: stderr=%q, want prefix \"internal:\"", stderr.String())
