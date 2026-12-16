@@ -1,0 +1,28 @@
+// rule: 10.1, 10.3
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 20
+// 4
+// 5
+// 6
+// 60
+// end
+fn cond(tag: i32, res: bool) -> bool {
+    print(tag)
+    return res
+}
+
+fn val(tag: i32, out: i32) -> i32 {
+    print(tag)
+    return out
+}
+
+fn main() {
+    let r1 = select(cond(1, true), val(2, 20), val(3, 30))
+    print(r1)
+    let r2 = select(cond(4, false), val(5, 50), val(6, 60))
+    print(r2)
+}

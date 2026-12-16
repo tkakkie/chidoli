@@ -167,7 +167,13 @@ func fakeEnv(buildExit, buildErr, runExit, runOut, runErr string) []string {
 
 func TestParseConformanceList(t *testing.T) {
 	t.Parallel()
-	all := []string{"v0.0.1/02/a.chi", "v0.0.1/02/b.chi", "v0.0.1/06/c.chi"}
+	all := []string{
+		"v0.0.1/02/a.chi",
+		"v0.0.1/02/b.chi",
+		"v0.0.1/06/c.chi",
+		"v0.0.2/02/a.chi",
+		"v0.0.2/12/d.chi",
+	}
 
 	got, err := loadConformanceList(filepath.Join(t.TempDir(), "missing.txt"), all)
 	if err != nil || len(got) != 0 {
@@ -181,10 +187,31 @@ func TestParseConformanceList(t *testing.T) {
 	}{
 		{"comments_and_blanks", "# header\n\n  # comment\n", map[string]bool{}, false},
 		{"exact_path", "v0.0.1/02/a.chi\n", map[string]bool{"v0.0.1/02/a.chi": true}, false},
+		{"exact_path_v002", "v0.0.2/02/a.chi\n", map[string]bool{"v0.0.2/02/a.chi": true}, false},
+		{
+			"both_versions",
+			"v0.0.1/02/a.chi\nv0.0.2/12/d.chi\n",
+			map[string]bool{"v0.0.1/02/a.chi": true, "v0.0.2/12/d.chi": true},
+			false,
+		},
 		{"directory_prefix", "v0.0.1/02/\n", map[string]bool{"v0.0.1/02/a.chi": true, "v0.0.1/02/b.chi": true}, false},
-		{"all_keyword", "# all\nall\n", map[string]bool{"v0.0.1/02/a.chi": true, "v0.0.1/02/b.chi": true, "v0.0.1/06/c.chi": true}, false},
-		{"unknown_file", "v0.0.1/02/nope.chi\n", nil, true},
-		{"unknown_prefix", "v0.0.1/99/\n", nil, true},
+		{"version_prefix", "v0.0.2/\n", map[string]bool{"v0.0.2/02/a.chi": true, "v0.0.2/12/d.chi": true}, false},
+		{
+			"all_keyword",
+			"# all\nall\n",
+			map[string]bool{
+				"v0.0.1/02/a.chi": true,
+				"v0.0.1/02/b.chi": true,
+				"v0.0.1/06/c.chi": true,
+				"v0.0.2/02/a.chi": true,
+				"v0.0.2/12/d.chi": true,
+			},
+			false,
+		},
+		{"unknown_file_v001", "v0.0.1/02/nope.chi\n", nil, true},
+		{"unknown_file_v002", "v0.0.2/02/nope.chi\n", nil, true},
+		{"unknown_prefix_v001", "v0.0.1/99/\n", nil, true},
+		{"unknown_prefix_v002", "v0.0.2/99/\n", nil, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,6 +227,74 @@ func TestParseConformanceList(t *testing.T) {
 				t.Fatalf("got (%v, %v), want (%v, nil)", got, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestAnyVersionSectionListed(t *testing.T) {
+	t.Parallel()
+	all := []string{
+		"v0.0.1/12/a.chi",
+		"v0.0.1/12/b.chi",
+		"v0.0.2/12/a.chi",
+		"v0.0.2/12/b.chi",
+	}
+	versions := []string{"v0.0.1", "v0.0.2"}
+
+	cases := []struct {
+		name     string
+		required map[string]bool
+		want     bool
+	}{
+		{"neither", map[string]bool{}, false},
+		{"partial_v001", map[string]bool{"v0.0.1/12/a.chi": true}, false},
+		{"partial_both", map[string]bool{"v0.0.1/12/a.chi": true, "v0.0.2/12/a.chi": true}, false},
+		{"full_v001", map[string]bool{"v0.0.1/12/a.chi": true, "v0.0.1/12/b.chi": true}, true},
+		{"full_v002", map[string]bool{"v0.0.2/12/a.chi": true, "v0.0.2/12/b.chi": true}, true},
+		{
+			"full_both",
+			map[string]bool{
+				"v0.0.1/12/a.chi": true, "v0.0.1/12/b.chi": true,
+				"v0.0.2/12/a.chi": true, "v0.0.2/12/b.chi": true,
+			},
+			true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := anyVersionSectionListed(all, tc.required, versions, "12"); got != tc.want {
+				t.Fatalf("anyVersionSectionListed = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDiscoverTestsMultipleVersions(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, rel := range []string{
+		"v0.0.2/03/b.chi",
+		"v0.0.1/02/a.chi",
+		"v0.0.1/02/ignore.txt",
+	} {
+		full := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("fn main() {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := discoverTests(filepath.Join(dir, "v0.0.1"), filepath.Join(dir, "v0.0.2"))
+	if err != nil {
+		t.Fatalf("discoverTests: %v", err)
+	}
+	want := []string{
+		filepath.ToSlash(filepath.Join(dir, "v0.0.1/02/a.chi")),
+		filepath.ToSlash(filepath.Join(dir, "v0.0.2/03/b.chi")),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("discoverTests = %v, want %v", got, want)
 	}
 }
 

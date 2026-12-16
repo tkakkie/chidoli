@@ -1,0 +1,6 @@
+// rule: 3.10
+// expect: compile-error E2006 line 3 column 12
+struct P { x: i64
+}
+
+fn main() {}

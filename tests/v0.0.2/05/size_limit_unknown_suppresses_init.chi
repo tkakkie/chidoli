@@ -1,0 +1,5 @@
+// rule: 5.6, 13.3
+// expect: compile-error E4012 line 4 column 12
+fn main() {
+    let x: [16777217]u8 = [1, 2]
+}

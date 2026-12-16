@@ -133,7 +133,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 	t.Logf("configurations: %s", strings.Join(names, ", "))
 
 	bin := buildImpl(t, cmdDir, "chidoli")
-	allTests, err := discoverTests("v0.0.1")
+	allTests, err := discoverTests(testVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}

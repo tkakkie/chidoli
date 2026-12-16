@@ -1,0 +1,8 @@
+// rule: 4.3
+// expect: compile-error E3001 line 7 column 11
+fn main() {
+    for i in 0..3 {
+        print(i)
+    }
+    print(i)
+}

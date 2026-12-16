@@ -1,0 +1,5 @@
+// rule: 7.2
+// expect: compile-error E4009 line 4 column 13
+fn main() {
+    var b = filled(1.0)
+}

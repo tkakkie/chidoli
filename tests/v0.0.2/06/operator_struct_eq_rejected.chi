@@ -1,0 +1,11 @@
+// rule: 6.4
+// expect: compile-error E4002 line 10 column 16
+struct Point {
+    x: i32
+}
+
+fn main() {
+    let p = Point{x: 1}
+    let q = Point{x: 1}
+    let eq = p == q
+}

@@ -1,0 +1,41 @@
+// rule: 6.14, 12.4
+// expect: run
+// stdout:
+// 1
+// 1.00000024
+// inf
+// -inf
+// -0
+// 1.40129846e-45
+// nan
+// 1.5
+// -0
+// 1.4012984643248171e-45
+// inf
+// -inf
+// nan
+// end
+fn main() {
+    let tie_down: f64 = 1.000000059604644775390625
+    let tie_up: f64 = 1.000000178813934326171875
+    let nan64: f64 = 0.0 / 0.0
+    print(f32(tie_down))
+    print(f32(tie_up))
+    print(f32(1.0e40))
+    print(f32(-1.0e40))
+    print(f32(-0.0))
+    let sub32: f32 = f32(1.401298464324817e-45)
+    print(sub32)
+    print(f32(nan64))
+    let a32: f32 = 1.5
+    let neg_zero32: f32 = -0.0
+    let pos_inf32: f32 = 1.0 / 0.0
+    let neg_inf32: f32 = -1.0 / 0.0
+    let nan32: f32 = 0.0 / 0.0
+    print(f64(a32))
+    print(f64(neg_zero32))
+    print(f64(sub32))
+    print(f64(pos_inf32))
+    print(f64(neg_inf32))
+    print(f64(nan32))
+}

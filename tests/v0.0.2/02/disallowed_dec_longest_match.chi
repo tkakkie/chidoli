@@ -1,0 +1,7 @@
+// rule: 2.9, 2.10, 13.5
+// expect: compile-error E1003 line 6 column 14
+fn main() {
+    let a = 5
+    let b = 2
+    let d = a--b
+}
