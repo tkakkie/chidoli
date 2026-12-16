@@ -11,7 +11,7 @@ var builtinArity = map[string]int{
 	"append": 2, "clear": 1, "copy_string": 2, "is_utf8": 1,
 }
 
-func (c *checker) bodyCall(n *ast.Call, want *valueType, statement bool) expression {
+func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expression {
 	name := n.Callee.Text
 	fn, userFunction := c.names[name].(*ast.Function)
 	count, builtin := builtinArity[name]
@@ -64,14 +64,14 @@ func (c *checker) bodyCall(n *ast.Call, want *valueType, statement bool) express
 	return c.builtinCall(n, want)
 }
 
-func (c *checker) builtinCall(n *ast.Call, want *valueType) expression {
+func (c *checker) builtinCall(n *ast.Call, want *checkedType) expression {
 	switch n.Callee.Text {
 	case "print":
 		arg := c.unmarkedArgument(n.Args[0], nil, false)
-		if arg.typ == stringType {
+		if arg.typ.kind == stringKind {
 			c.recordBorrow(n.Args[0])
 		}
-		if arg.known() && !arg.typ.numeric() && arg.typ != primitives["bool"] && arg.typ != stringType {
+		if arg.known() && !arg.typ.numeric() && arg.typ.kind != boolKind && arg.typ.kind != stringKind {
 			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", "")
 		}
 	case "assert":
@@ -137,7 +137,7 @@ func (c *checker) builtinCall(n *ast.Call, want *valueType) expression {
 	return invalid()
 }
 
-func (c *checker) allocation(n *ast.Call, want *valueType) expression {
+func (c *checker) allocation(n *ast.Call, want *checkedType) expression {
 	kind := sliceKind
 	if n.Callee.Text == "alloc_list" {
 		kind = listKind

@@ -21,7 +21,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	}
 	g := cGenerator{
 		checker: c, path: cString(path),
-		typeNames: make(map[*valueType]string), arrays: make(map[cArray]string),
+		typeNames: make(map[*checkedType]string), arrays: make(map[cArray]string),
 		views:     make(map[cView]string),
 		constants: make(map[*value]string),
 	}
@@ -88,7 +88,7 @@ type cGenerator struct {
 	nextSourceLine                                int
 	path                                          string
 	next                                          int
-	typeNames                                     map[*valueType]string
+	typeNames                                     map[*checkedType]string
 	arrays                                        map[cArray]string
 	views                                         map[cView]string
 	constants                                     map[*value]string
@@ -142,22 +142,24 @@ func (g *cGenerator) emit(at lexer.Position, format string, args ...any) {
 	g.nextSourceLine = at.Line + 1
 }
 
-func primitiveName(t *valueType) string {
-	switch {
-	case t == primitives["bool"]:
+func primitiveName(t *checkedType) string {
+	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind
+	switch t.kind {
+	case boolKind:
 		return "bool"
-	case t.floating:
+	case floatKind:
 		return fmt.Sprintf("f%d", t.bits)
-	case t.integer() && t.unsigned:
-		return fmt.Sprintf("u%d", t.bits)
-	case t.integer():
+	case integerKind:
+		if t.unsigned {
+			return fmt.Sprintf("u%d", t.bits)
+		}
 		return fmt.Sprintf("i%d", t.bits)
 	default:
 		panic("expected a primitive type")
 	}
 }
 
-func (g *cGenerator) cType(t *valueType) string {
+func (g *cGenerator) cType(t *checkedType) string {
 	if t == nil {
 		return "void"
 	}
@@ -166,7 +168,7 @@ func (g *cGenerator) cType(t *valueType) string {
 	}
 	// Emit each typedef after its dependencies, visiting fields in order.
 	type frame struct {
-		typ  *valueType
+		typ  *checkedType
 		next int
 	}
 	var inline [8]frame
@@ -174,15 +176,21 @@ func (g *cGenerator) cType(t *valueType) string {
 	for len(stack) != 0 {
 		i := len(stack) - 1
 		f := &stack[i]
-		var child *valueType
-		switch {
-		case f.typ.record != nil:
+		var child *checkedType
+		// exhaustiveness: omit unknownKind
+		switch f.typ.kind {
+		case structKind:
 			fields := g.fields[f.typ.record]
 			if f.next < len(fields) {
 				child = g.resolve(fields[f.next].Type)
 			}
-		case f.typ.elem != nil && f.next == 0:
-			child = f.typ.elem
+		case arrayKind, stringKind, sliceKind, listKind:
+			if f.next == 0 {
+				child = f.typ.elem
+			}
+		case boolKind, integerKind, floatKind, arenaKind:
+		default:
+			panic("unexpected C type dependency")
 		}
 		if child != nil {
 			f.next++
@@ -197,15 +205,19 @@ func (g *cGenerator) cType(t *valueType) string {
 	return g.typeNames[t]
 }
 
-func (g *cGenerator) emitType(t *valueType) {
+func (g *cGenerator) emitType(t *checkedType) {
 	var name string
-	size, align := t.size, t.align
-	switch {
-	case t == stringType:
+	assertLayout := func(align int64) {
+		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
+			name, t.size, name, align, name)
+	}
+	// exhaustiveness: omit unknownKind
+	switch t.kind {
+	case stringKind:
 		name = "chd_str" // Defined and checked by the runtime.
-	case t == arenaType:
+	case arenaKind:
 		name = "chd_arena"
-	case t.kind == sliceKind || t.kind == listKind:
+	case sliceKind, listKind:
 		elem := g.typeNames[t.elem]
 		key := cView{elem, t.kind}
 		if name = g.views[key]; name != "" {
@@ -221,9 +233,9 @@ func (g *cGenerator) emitType(t *valueType) {
 		}
 		name = fmt.Sprintf("chd_%s_%d", kind, len(g.views))
 		g.views[key] = name
-		align = 8
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
-	case t.record != nil:
+		assertLayout(8)
+	case structKind:
 		if g.code != nil {
 			panic("missing C record typedef")
 		}
@@ -234,7 +246,8 @@ func (g *cGenerator) emitType(t *valueType) {
 			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[g.resolve(field.Type)], user(field.Name.Text))
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
-	case t.array():
+		assertLayout(t.align)
+	case arrayKind:
 		key := cArray{g.typeNames[t.elem], t.length}
 		if name = g.arrays[key]; name != "" {
 			g.typeNames[t] = name
@@ -250,31 +263,46 @@ func (g *cGenerator) emitType(t *valueType) {
 		} else {
 			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", key.elem, t.length, name)
 		}
-	case t.integer():
+		assertLayout(t.align)
+	case integerKind:
 		prefix := ""
 		if t.unsigned {
 			prefix = "u"
 		}
 		name = fmt.Sprintf("%sint%d_t", prefix, t.bits)
-	case t == primitives["bool"]:
+	case boolKind:
 		name = "bool"
-	case t == primitives["f32"]:
-		name = "float"
-	case t == primitives["f64"]:
-		name = "double"
+	case floatKind:
+		switch t.bits {
+		case 32:
+			name = "float"
+		case 64:
+			name = "double"
+		default:
+			panic("unexpected float width")
+		}
 	default:
 		panic("unexpected checked type")
-	}
-	if t.array() || t.record != nil || t.kind == sliceKind || t.kind == listKind {
-		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
-			name, size, name, align, name)
 	}
 	g.typeNames[t] = name
 }
 
-func (g *cGenerator) scalar(t *valueType, v *value) string {
-	switch {
-	case t.integer():
+func (t *checkedType) scalarConstant() bool {
+	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind
+	switch t.kind {
+	case boolKind, integerKind, floatKind:
+		return true
+	case structKind, arrayKind:
+		return false
+	default:
+		panic("unexpected constant type")
+	}
+}
+
+func (g *cGenerator) scalar(t *checkedType, v *value) string {
+	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind
+	switch t.kind {
+	case integerKind:
 		if t.unsigned {
 			return fmt.Sprintf("(%s)UINT64_C(%s)", g.cType(t), v.integer)
 		}
@@ -286,7 +314,7 @@ func (g *cGenerator) scalar(t *valueType, v *value) string {
 			return fmt.Sprintf("(%s)(-INT64_C(%d))", g.cType(t), -n)
 		}
 		return fmt.Sprintf("(%s)INT64_C(%d)", g.cType(t), n)
-	case t.floating:
+	case floatKind:
 		switch {
 		case math.IsNaN(v.float):
 			return "NAN"
@@ -300,7 +328,7 @@ func (g *cGenerator) scalar(t *valueType, v *value) string {
 			s += "f"
 		}
 		return s
-	case t == primitives["bool"]:
+	case boolKind:
 		return strconv.FormatBool(v.boolean)
 	default:
 		panic("expected scalar constant")
@@ -310,7 +338,7 @@ func (g *cGenerator) scalar(t *valueType, v *value) string {
 func (g *cGenerator) emitGlobal(n *ast.Binding) {
 	global := g.globals[n]
 	t, v, name := global.typ, global.value, user(n.Name.Text)
-	if t.numeric() || t == primitives["bool"] {
+	if t.scalarConstant() {
 		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.scalar(t, v))
 		return
 	}
@@ -320,9 +348,9 @@ func (g *cGenerator) emitGlobal(n *ast.Binding) {
 	g.initialize(t, v, name)
 }
 
-func (g *cGenerator) initialize(t *valueType, v *value, place string) {
+func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 	type frame struct {
-		typ  *valueType
+		typ  *checkedType
 		val  *value
 		next int
 		body []byte
@@ -330,8 +358,8 @@ func (g *cGenerator) initialize(t *valueType, v *value, place string) {
 	var inline [8]frame
 	stack := inline[:0]
 	// Reserve the name on entry and emit its definition after its children.
-	add := func(t *valueType, v *value, place string, out []byte) []byte {
-		if t.numeric() || t == primitives["bool"] {
+	add := func(t *checkedType, v *value, place string, out []byte) []byte {
+		if t.scalarConstant() {
 			return fmt.Appendf(out, "%s = %s;\n", place, g.scalar(t, v))
 		}
 		if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
@@ -355,14 +383,14 @@ func (g *cGenerator) initialize(t *valueType, v *value, place string) {
 		case v.repeated == nil && next == len(v.elements) || v.repeated != nil && next == 1:
 			fmt.Fprintf(&g.initializers, "static void %s(%s *chd_out) {\n%s}\n", g.constants[v], g.cType(t), f.body)
 			stack = stack[:i]
-		case t.record != nil:
+		case t.kind == structKind:
 			field := g.fields[t.record][next]
 			body := add(g.resolve(field.Type), v.elements[next], "chd_out->"+user(field.Name.Text), f.body)
 			stack[i].body = body
-		case t.elem != nil && v.repeated != nil:
+		case t.kind == arrayKind && v.repeated != nil:
 			body := add(t.elem, v.repeated, "chd_out->e[0]", f.body)
 			stack[i].body = fmt.Appendf(body, "for (size_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) chd_out->e[chdt_0] = chd_out->e[0];\n", t.length)
-		case t.elem != nil:
+		case t.kind == arrayKind:
 			body := add(t.elem, v.elements[next], fmt.Sprintf("chd_out->e[%d]", next), f.body)
 			stack[i].body = body
 		default:
@@ -374,11 +402,11 @@ func (g *cGenerator) initialize(t *valueType, v *value, place string) {
 func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
 func costName(fn *ast.Function) string   { return "chd_cost_" + fn.Name.Text }
 
-func pointerParam(mode lexer.Kind, t *valueType) bool {
-	return mode != "" && t.kind != sliceKind && t != stringType
+func pointerParam(mode lexer.Kind, t *checkedType) bool {
+	return mode != "" && t.kind != sliceKind && t.kind != stringKind
 }
 
-func (g *cGenerator) paramType(mode lexer.Kind, t *valueType) string {
+func (g *cGenerator) paramType(mode lexer.Kind, t *checkedType) string {
 	name := g.cType(t)
 	if pointerParam(mode, t) {
 		if mode == "ref" {
@@ -434,7 +462,7 @@ func (g *cGenerator) copyParams(fn *ast.Function) {
 		case pointerParam(p.Mode.Kind, t):
 			g.emit(p.Position(), "%s const %s = %s;", g.paramType(p.Mode.Kind, t), name, member)
 			g.paramAccess[p.Name.Text] = "(*" + name + ")"
-		case t.array() || t.record != nil:
+		case t.array() || t.kind == structKind:
 			g.paramAccess[p.Name.Text] = member
 			continue
 		default:
@@ -453,7 +481,7 @@ func (g *cGenerator) temp() string {
 	return fmt.Sprintf("chdt_%d", g.next)
 }
 
-func (g *cGenerator) storage(at lexer.Position, t *valueType, init string) string {
+func (g *cGenerator) storage(at lexer.Position, t *checkedType, init string) string {
 	name := g.temp()
 	if init != "" {
 		init = " = " + init

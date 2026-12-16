@@ -12,21 +12,21 @@ const stackBudget = 64 * 1024 * 1024
 type bodyInfo struct {
 	expressions    []bodyExpression
 	bindings       map[*ast.Binding]bodyBinding
-	counters       map[*ast.For]*valueType
+	counters       map[*ast.For]*checkedType
 	bindingCounts  map[*ast.Function]int
 	frameCosts     map[*ast.Function]int64
-	compositeTypes []*valueType
+	compositeTypes []*checkedType
 }
 
 type bodyExpression struct {
-	typ      *valueType
+	typ      *checkedType
 	binding  *ast.Binding
 	place    bool
 	borrowed bool
 }
 
 type bodyBinding struct {
-	typ *valueType
+	typ *checkedType
 	id  int
 }
 
@@ -313,7 +313,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 		case *ast.Field:
 			base := f.expressionInfo(n.Base)
 			// A sequence length is not a place, so its receiver counts for 8.7.
-			length := base.typ.elem != nil && n.Name.Text == "len"
+			length := base.typ.indexable() && n.Name.Text == "len"
 			node, count, read = n.Base, count && !base.place, read && !length
 			continue
 		case *ast.Index:

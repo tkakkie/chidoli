@@ -24,11 +24,11 @@ type operation struct {
 	shortCircuit lexer.Kind
 }
 
-func immediate(t *valueType, v *value) expression {
+func immediate(t *checkedType, v *value) expression {
 	return computed(t, nil, func([]*value) *value { return v })
 }
 
-func computed(t *valueType, args []expression, apply func([]*value) *value) expression {
+func computed(t *checkedType, args []expression, apply func([]*value) *value) expression {
 	for _, arg := range args {
 		if !arg.known() {
 			return invalid()
@@ -37,12 +37,16 @@ func computed(t *valueType, args []expression, apply func([]*value) *value) expr
 	return expression{typ: t, op: &operation{args: args, apply: apply}}
 }
 
-func zero(t *valueType) *value {
-	v := &value{}
-	if t.integer() {
-		v.integer = new(big.Int)
+func zero(t *checkedType) *value {
+	// exhaustiveness: omit stringKind sliceKind listKind arenaKind
+	switch t.kind {
+	case integerKind:
+		return &value{integer: new(big.Int)}
+	case unknownKind, boolKind, floatKind, arrayKind, structKind:
+		return &value{}
+	default:
+		panic("unexpected zero value type")
 	}
-	return v
 }
 
 func (c *checker) globalValue(d *ast.Binding) *value {
@@ -159,7 +163,7 @@ type constantStop struct {
 	reason string
 }
 
-func integerFits(v *big.Int, t *valueType) bool {
+func integerFits(v *big.Int, t *checkedType) bool {
 	if t.unsigned {
 		return v.Sign() >= 0 && v.BitLen() <= t.bits
 	}
@@ -169,15 +173,15 @@ func integerFits(v *big.Int, t *valueType) bool {
 	return v.BitLen() < t.bits
 }
 
-func convert(v *value, from, to *valueType, at lexer.Position) *value {
+func convert(v *value, from, to *checkedType, at lexer.Position) *value {
 	out := &value{}
 	switch {
-	case to.floating && from.floating:
+	case to.kind == floatKind && from.kind == floatKind:
 		out.float = v.float
 		if to.bits == 32 {
 			out.float = float64(float32(v.float))
 		}
-	case to.floating:
+	case to.kind == floatKind:
 		f := new(big.Float).SetInt(v.integer)
 		if to.bits == 32 {
 			result, _ := f.Float32()
@@ -187,7 +191,7 @@ func convert(v *value, from, to *valueType, at lexer.Position) *value {
 		}
 	default:
 		out.integer = v.integer
-		if from.floating {
+		if from.kind == floatKind {
 			if math.IsNaN(v.float) || math.IsInf(v.float, 0) {
 				panic(constantStop{at, "conversion out of range"})
 			}
@@ -200,7 +204,7 @@ func convert(v *value, from, to *valueType, at lexer.Position) *value {
 	return out
 }
 
-func (c *checker) operatorResult(t *valueType, op lexer.Token, args ...expression) expression {
+func (c *checker) operatorResult(t *checkedType, op lexer.Token, args ...expression) expression {
 	if !c.constantContext() {
 		for _, arg := range args {
 			if !arg.known() {
@@ -212,7 +216,7 @@ func (c *checker) operatorResult(t *valueType, op lexer.Token, args ...expressio
 	return operationExpr(t, op, args...)
 }
 
-func operationExpr(t *valueType, op lexer.Token, args ...expression) expression {
+func operationExpr(t *checkedType, op lexer.Token, args ...expression) expression {
 	e := computed(t, args, func(v []*value) *value {
 		left := v[0]
 		if op.Kind == "not" {
@@ -220,13 +224,13 @@ func operationExpr(t *valueType, op lexer.Token, args ...expression) expression 
 		}
 		operandType := args[0].typ
 		if len(v) == 1 {
-			if operandType.floating {
+			if operandType.kind == floatKind {
 				return &value{float: -left.float}
 			}
 			return &value{integer: integerOp(op, operandType, left.integer, nil)}
 		}
 		right := v[1]
-		if operandType == primitives["bool"] {
+		if operandType.kind == boolKind {
 			switch op.Kind {
 			case "and", "or":
 				return right // The other case short-circuits.
@@ -238,8 +242,8 @@ func operationExpr(t *valueType, op lexer.Token, args ...expression) expression 
 				panic("unexpected boolean operator")
 			}
 		}
-		if operandType.floating {
-			if t == primitives["bool"] {
+		if operandType.kind == floatKind {
+			if t.kind == boolKind {
 				return &value{boolean: compare(op.Kind, left.float, right.float)}
 			}
 			if t.bits == 32 {
@@ -247,7 +251,7 @@ func operationExpr(t *valueType, op lexer.Token, args ...expression) expression 
 			}
 			return &value{float: floatOp(op.Kind, left.float, right.float)}
 		}
-		if t == primitives["bool"] {
+		if t.kind == boolKind {
 			return &value{boolean: compare(op.Kind, left.integer.Cmp(right.integer), 0)}
 		}
 		return &value{integer: integerOp(op, operandType, left.integer, right.integer)}
@@ -292,7 +296,7 @@ func floatOp[T float32 | float64](op lexer.Kind, a, b T) T {
 	}
 }
 
-func integerOp(op lexer.Token, t *valueType, a, b *big.Int) *big.Int {
+func integerOp(op lexer.Token, t *checkedType, a, b *big.Int) *big.Int {
 	v := new(big.Int)
 	overflow := constantStop{op.Position, "integer overflow"}
 	switch op.Kind {

@@ -17,48 +17,88 @@ const maxTypeSize = 16 << 20
 const maxTypeDepth = 1000
 const maxGlobalSize = 64 << 20
 
-type valueType struct {
-	bits               int
-	unsigned, floating bool
-	kind               typeKind
-	elem               *valueType
-	length             int64 // -1 means unknown
-	record             *ast.Struct
-	size, align        int64 // size 0 means unknown
-	depth              int   // valid when size is known for a value type
-	layoutStarted      bool
-	copyKind           int // -1 unknown, 0 unchecked, 1 ordinary, 2 explicit-copy
+type checkedType struct {
+	kind          typeKind
+	bits          int
+	unsigned      bool
+	elem          *checkedType
+	length        int64 // -1 means unknown
+	record        *ast.Struct
+	size, align   int64 // size 0 means unknown
+	depth         int   // valid when size is known for a value type
+	layoutStarted bool
+	copyKind      copyKind
 }
 
 type typeKind uint8
 
 const (
-	valueKind typeKind = iota
+	unknownKind typeKind = iota
+	boolKind
+	integerKind
+	floatKind
+	structKind
+	arrayKind
 	stringKind
 	sliceKind
 	listKind
 	arenaKind
 )
 
-func (t *valueType) integer() bool { return t != nil && t.bits != 0 && !t.floating }
-func (t *valueType) numeric() bool { return t != nil && t.bits != 0 }
-func (t *valueType) array() bool   { return t.kind == valueKind && t.elem != nil }
-func (t *valueType) view() bool {
-	return t.kind == stringKind || t.kind == sliceKind || t.kind == listKind
+func (t *checkedType) integer() bool { return t != nil && t.kind == integerKind }
+func (t *checkedType) numeric() bool {
+	return t != nil && (t.kind == integerKind || t.kind == floatKind)
+}
+func (t *checkedType) array() bool { return t.kind == arrayKind }
+func (t *checkedType) view() bool {
+	switch t.kind {
+	case stringKind, sliceKind, listKind:
+		return true
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind:
+		return false
+	default:
+		panic("unexpected type kind")
+	}
 }
 
-var unknown = &valueType{}
-var primitives = func() map[string]*valueType {
-	types := map[string]*valueType{"bool": {size: 1, align: 1}}
+func (t *checkedType) valueOrUnknown() bool {
+	switch t.kind {
+	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind:
+		return true
+	case stringKind, sliceKind, listKind, arenaKind:
+		return false
+	default:
+		panic("unexpected type kind")
+	}
+}
+
+func (t *checkedType) indexable() bool {
+	switch t.kind {
+	case arrayKind, stringKind, sliceKind, listKind:
+		return true
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind:
+		return false
+	default:
+		panic("unexpected type kind")
+	}
+}
+
+var unknown = &checkedType{kind: unknownKind}
+var primitives = func() map[string]*checkedType {
+	types := map[string]*checkedType{"bool": {kind: boolKind, size: 1, align: 1}}
 	for _, name := range strings.Fields("i8 i16 i32 i64 u8 u16 u32 u64 f32 f64") {
 		bits, _ := strconv.Atoi(name[1:])
 		size := int64(bits / 8)
-		types[name] = &valueType{bits: bits, floating: name[0] == 'f', unsigned: name[0] == 'u', size: size, align: size}
+		kind := integerKind
+		if name[0] == 'f' {
+			kind = floatKind
+		}
+		types[name] = &checkedType{kind: kind, bits: bits, unsigned: name[0] == 'u', size: size, align: size}
 	}
 	return types
 }()
-var stringType = &valueType{kind: stringKind, elem: primitives["u8"], size: 16}
-var arenaType = &valueType{kind: arenaKind}
+var stringType = &checkedType{kind: stringKind, elem: primitives["u8"], size: 16}
+var arenaType = &checkedType{kind: arenaKind}
 
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var pascal = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
@@ -68,17 +108,17 @@ var acronymBoundary = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
 type global struct {
 	typing, typed, cyclic, overBudget, invalid bool
 	initializer                                expression
-	typ                                        *valueType
+	typ                                        *checkedType
 	evaluating, evaluated                      bool
 	value                                      *value
 }
 
 type checker struct {
 	names         map[string]ast.Decl
-	records       map[*ast.Struct]*valueType
+	records       map[*ast.Struct]*checkedType
 	fields        map[*ast.Struct][]*ast.Member
 	fieldByName   map[*ast.Struct]map[string]*ast.Member
-	types         map[ast.Type]*valueType
+	types         map[ast.Type]*checkedType
 	literals      []literalClass
 	globals       map[*ast.Binding]*global
 	recursive     map[*ast.Struct]bool
@@ -92,7 +132,7 @@ type checker struct {
 	nextBindingID int
 	lengthLiteral *bool // Set by a struct literal while typing a length.
 	bodyInfo      *bodyInfo
-	copies        map[lexer.Position]*valueType
+	copies        map[lexer.Position]*checkedType
 }
 
 // Check returns the first diagnostic for C translation, or nil.
@@ -109,7 +149,7 @@ type Copy struct {
 
 // Copies checks all language phases and returns the copy calls in source order.
 func Copies(program *ast.Program) ([]Copy, *lexer.Diagnostic) {
-	recorded := make(map[lexer.Position]*valueType)
+	recorded := make(map[lexer.Position]*checkedType)
 	_, diagnostic := analyzeProgram(program, recorded)
 	if diagnostic != nil {
 		return nil, diagnostic
@@ -128,7 +168,7 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	return analyzeProgram(program, nil)
 }
 
-func analyzeProgram(program *ast.Program, copies map[lexer.Position]*valueType) (*checker, *lexer.Diagnostic) {
+func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *lexer.Diagnostic) {
 	var first *lexer.Diagnostic
 	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
@@ -154,7 +194,7 @@ func analyzeProgram(program *ast.Program, copies map[lexer.Position]*valueType) 
 		c.bodyInfo = &bodyInfo{
 			expressions:   make([]bodyExpression, program.ExprCount),
 			bindings:      make(map[*ast.Binding]bodyBinding),
-			counters:      make(map[*ast.For]*valueType),
+			counters:      make(map[*ast.For]*checkedType),
 			bindingCounts: make(map[*ast.Function]int),
 			frameCosts:    make(map[*ast.Function]int64),
 		}
@@ -169,8 +209,8 @@ func analyzeProgram(program *ast.Program, copies map[lexer.Position]*valueType) 
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
-		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*valueType),
-		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*valueType),
+		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*checkedType),
+		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
 		literals:    make([]literalClass, program.ExprCount),
 		globals:     make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
@@ -230,7 +270,7 @@ func (c *checker) prepare(order []ast.Decl) {
 		case *ast.Struct:
 			t := c.records[d]
 			c.layout(t)
-			c.explicitCopy(t, make(map[*ast.Struct]bool))
+			c.copyClass(t, make(map[*ast.Struct]bool))
 		case *ast.Binding:
 			c.globalValue(d)
 		default:
@@ -323,7 +363,7 @@ func (c *checker) declare(program *ast.Program) {
 		switch d := decl.(type) {
 		case *ast.Struct:
 			name = d.Name
-			c.records[d] = &valueType{record: d}
+			c.records[d] = &checkedType{kind: structKind, record: d}
 		case *ast.Binding:
 			name = d.Name
 			c.globals[d] = &global{}
@@ -429,7 +469,7 @@ const (
 	resultType
 )
 
-func (c *checker) resolveParam(p ast.Member) *valueType {
+func (c *checker) resolveParam(p ast.Member) *checkedType {
 	switch p.Mode.Kind {
 	case "":
 		return c.resolveIn(p.Type, plainParam)
@@ -442,11 +482,11 @@ func (c *checker) resolveParam(p ast.Member) *valueType {
 	}
 }
 
-func (c *checker) resolve(node ast.Type) *valueType {
+func (c *checker) resolve(node ast.Type) *checkedType {
 	return c.resolveIn(node, valueTypeOnly)
 }
 
-func (c *checker) resolveIn(node ast.Type, position typePosition) *valueType {
+func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 	if node == nil {
 		return nil
 	}
@@ -496,20 +536,20 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *valueType {
 		}
 		t = c.array(node.Position(), length, elem)
 	case *ast.SliceType:
-		t = &valueType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
+		t = &checkedType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
 	case *ast.ListType:
-		t = &valueType{kind: listKind, elem: c.resolve(n.Elem), size: 24}
+		t = &checkedType{kind: listKind, elem: c.resolve(n.Elem), size: 24}
 	default:
 		panic("unexpected type syntax")
 	}
-	if t.kind != valueKind {
+	if !t.valueOrUnknown() {
 		allowed := t.view() && (position == localType || position == refParam) ||
-			position == mutParam && t != stringType
+			position == mutParam && t.kind != stringKind
 		if !allowed {
 			var help string
 			if t.view() && position == plainParam {
 				help = "Write `ref` or `mut` before the type, for example `p: ref []T`."
-				if t == stringType {
+				if t.kind == stringKind {
 					help = "Write `ref` before the type: `p: ref str`."
 				}
 			} else if t.view() && position == resultType {
@@ -536,8 +576,8 @@ func (c *checker) wrongName(name lexer.Token) {
 	}
 }
 
-func (c *checker) array(at lexer.Position, length int64, elem *valueType) *valueType {
-	t := &valueType{elem: elem, length: length}
+func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *checkedType {
+	t := &checkedType{kind: arrayKind, elem: elem, length: length}
 	if c.bodyInfo != nil {
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
@@ -559,14 +599,18 @@ func (c *checker) array(at lexer.Position, length int64, elem *valueType) *value
 	return t
 }
 
-func (c *checker) layout(t *valueType) int64 {
+func (c *checker) layout(t *checkedType) int64 {
 	if t == nil {
 		return 0
 	}
-	record := t.record
-	if record == nil {
+	switch t.kind {
+	case structKind:
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind:
 		return t.size
+	default:
+		panic("unexpected layout type")
 	}
+	record := t.record
 	if t.layoutStarted {
 		if c.failures != nil {
 			c.replay(t)

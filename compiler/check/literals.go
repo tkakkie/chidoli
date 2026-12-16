@@ -112,7 +112,7 @@ walk:
 	return kind
 }
 
-func (c *checker) literalExpr(e ast.Expr, t *valueType) expression {
+func (c *checker) literalExpr(e ast.Expr, t *checkedType) expression {
 	// exhaustiveness: omit *ArrayLiteral *Call *Field *Index *Name *StructLiteral
 	switch n := e.(type) {
 	case *ast.Group:
@@ -158,7 +158,7 @@ func (c *checker) literalExpr(e ast.Expr, t *valueType) expression {
 	}
 }
 
-func (c *checker) number(token lexer.Token, at lexer.Position, t *valueType, negative bool) expression {
+func (c *checker) number(token lexer.Token, at lexer.Position, t *checkedType, negative bool) expression {
 	text := strings.ReplaceAll(token.Text, "_", "")
 	if negative {
 		text = "-" + text
@@ -172,13 +172,13 @@ func (c *checker) number(token lexer.Token, at lexer.Position, t *valueType, neg
 		if !ok {
 			panic("invalid integer token")
 		}
-		if t.floating {
+		if t.kind == floatKind {
 			c.error(at, "E4001", "integer literal requires an integer type", "Write `"+v.integer.String()+".0` for a float.")
 			return expression{typ: t, bad: true}
 		}
 		fits = integerFits(v.integer, t)
 	case lexer.Float:
-		if !t.floating {
+		if t.kind != floatKind {
 			c.error(at, "E4001", "float literal requires a float type", "")
 			return expression{typ: t, bad: true}
 		}
