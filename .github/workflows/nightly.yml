@@ -65,8 +65,10 @@ jobs:
       - name: Document checks and script tests
         run: scripts/check-docs.sh
 
-  # New broken inputs for the compiler every night (rule 15.6). A failure
-  # prints the input: add it to the seeds of FuzzSourceToC with its fix.
+  # New broken inputs for the compiler every night (rule 15.6). A new input
+  # that fails is saved by Go and printed here: add it to the seeds of
+  # FuzzSourceToC with its fix. Without the cache, which would bring back the
+  # inputs of earlier nights, every run starts from the seeds.
   fuzz:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -76,6 +78,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: false
       - name: Fuzz the compiler for five minutes
         run: |
           status=0
