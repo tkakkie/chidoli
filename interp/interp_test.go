@@ -1109,3 +1109,35 @@ fn main() {
 			atLeaf.HeapAlloc, before.HeapAlloc, atLeaf.HeapAlloc-before.HeapAlloc, maxRetained)
 	}
 }
+
+// Requests for no elements take no space (10.5), so however many an open
+// arena serves, they must not pile up in the interpreter either.
+func TestEmptyRequestsRetainNoMemory(t *testing.T) {
+	cp := checkProgram(t, `fn main() {
+    arena a(0) {
+        for i in 0..500000 {
+            let s: []u8 = alloc_zeroed(mut a, 0)
+        }
+        print(1)
+    }
+}
+`)
+	runtime.GC()
+	var before, atPrint runtime.MemStats
+	runtime.ReadMemStats(&before)
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func([]byte) error {
+			runtime.GC()
+			runtime.ReadMemStats(&atPrint)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	const maxRetained = 8 * 1024 * 1024 // 500,000 records would take over 20 MiB
+	if atPrint.HeapAlloc > before.HeapAlloc+maxRetained {
+		t.Fatalf("empty requests retained %d bytes, want at most %d", atPrint.HeapAlloc-before.HeapAlloc, maxRetained)
+	}
+}

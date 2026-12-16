@@ -161,7 +161,9 @@ func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos 
 	totalBytes := int64(lo)
 	ar.used = start + totalBytes
 	m := &memObj{id: ev.nextID(), arena: ar, buf: make([]byte, totalBytes)}
-	ar.allocs = append(ar.allocs, m)
+	if totalBytes > 0 { // An empty request has nothing to drop at the close.
+		ar.allocs = append(ar.allocs, m)
+	}
 	return m
 }
 
