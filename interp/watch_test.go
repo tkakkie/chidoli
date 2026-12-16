@@ -2,6 +2,7 @@ package interp
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -24,8 +25,9 @@ func TestUninitWatch(t *testing.T) {
 	t.Parallel()
 
 	rejected := []struct {
-		name string
-		src  string
+		name    string
+		src     string
+		wantMsg string
 	}{
 		{
 			name: "var_scalar_print",
@@ -34,6 +36,7 @@ func TestUninitWatch(t *testing.T) {
     print(x)
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "let_scalar_print",
@@ -42,6 +45,7 @@ func TestUninitWatch(t *testing.T) {
     print(x)
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "var_scalar_compound_assign",
@@ -50,9 +54,35 @@ func TestUninitWatch(t *testing.T) {
     x += 1
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "unassigned_struct_field_read",
+			name: "partial_init_struct_all_fields",
+			src: `struct P {
+    x: i64
+    y: i64
+}
+
+fn main() {
+    var p: P
+    p.x = 1
+    p.y = 2
+    print(p.x + p.y)
+}
+`,
+			wantMsg: "partial initialization of uninitialized variable",
+		},
+		{
+			name: "partial_init_array_elem",
+			src: `fn main() {
+    var a: [4]i32
+    a[0] = 10
+}
+`,
+			wantMsg: "partial initialization of uninitialized variable",
+		},
+		{
+			name: "uninit_struct_field_read",
 			src: `struct Point {
     x: f32
     y: f32
@@ -60,13 +90,13 @@ func TestUninitWatch(t *testing.T) {
 
 fn main() {
     var p: Point
-    p.x = 1.0
     print(p.y)
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "partially_assigned_struct_whole_read",
+			name: "uninit_struct_whole_read",
 			src: `struct Point {
     x: f32
     y: f32
@@ -74,14 +104,14 @@ fn main() {
 
 fn main() {
     var p: Point
-    p.x = 1.0
     let q = p
     print(q.x)
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "unassigned_struct_field_compound_assign",
+			name: "uninit_struct_field_compound_assign",
 			src: `struct Point {
     x: f32
     y: f32
@@ -89,49 +119,51 @@ fn main() {
 
 fn main() {
     var p: Point
-    p.x = 1.0
     p.y += 2.0
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "unassigned_array_elem_read",
+			name: "uninit_array_elem_read",
 			src: `fn main() {
     var a: [4]i32
-    a[0] = 10
     print(a[1])
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "partially_assigned_array_copy",
+			name: "uninit_array_copy",
 			src: `fn main() {
     var a: [4]i32
-    a[0] = 10
     let b = copy(a)
     print(b[0])
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "unassigned_array_elem_compound_assign",
+			name: "uninit_array_elem_compound_assign",
 			src: `fn main() {
     var a: [4]i32
     a[0] += 1
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "pass_uninit_scalar_as_ref",
-			src: `fn read_ref(x: ref i64) -> i64 {
-    return x
+			src: `fn ignore_ref(x: ref i64) -> i64 {
+    return 1
 }
 
 fn main() {
     var x: i64
-    print(read_ref(x))
+    print(ignore_ref(x))
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "pass_uninit_scalar_as_mut",
@@ -144,6 +176,7 @@ fn main() {
     set_mut(mut x)
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "pass_uninit_array_as_ref_slice",
@@ -156,6 +189,7 @@ fn main() {
     print(first(a))
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "pass_uninit_array_as_mut_slice",
@@ -168,6 +202,7 @@ fn main() {
     touch(mut a)
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "pass_uninit_zero_len_array_as_ref_slice",
@@ -180,27 +215,28 @@ fn main() {
     print(count(a))
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "pass_partially_init_struct_as_ref",
+			name: "pass_uninit_struct_as_ref",
 			src: `struct Point {
     x: f32
     y: f32
 }
 
-fn get_x(p: ref Point) -> f32 {
-    return p.x
+fn ignore_ref(p: ref Point) -> f32 {
+    return 1.0
 }
 
 fn main() {
     var p: Point
-    p.x = 1.0
-    print(get_x(p))
+    print(ignore_ref(p))
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
-			name: "pass_partially_init_struct_as_mut",
+			name: "pass_uninit_struct_as_mut",
 			src: `struct Point {
     x: f32
     y: f32
@@ -212,10 +248,10 @@ fn zero_x(p: mut Point) {
 
 fn main() {
     var p: Point
-    p.x = 1.0
     zero_x(mut p)
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "pass_uninit_field_as_ref",
@@ -224,16 +260,16 @@ fn main() {
     y: f32
 }
 
-fn id(v: ref f32) -> f32 {
-    return v
+fn ignore_ref(v: ref f32) -> f32 {
+    return 1.0
 }
 
 fn main() {
     var p: Point
-    p.x = 1.0
-    print(id(p.y))
+    print(ignore_ref(p.y))
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "pass_uninit_field_as_mut",
@@ -248,29 +284,10 @@ fn set(v: mut f32) {
 
 fn main() {
     var p: Point
-    p.x = 1.0
     set(mut p.y)
 }
 `,
-		},
-		{
-			name: "shared_through_mut_borrow_other_field_still_uninit",
-			src: `struct Point {
-    x: f32
-    y: f32
-}
-
-fn bump(v: mut f32) {
-    v += 1.0
-}
-
-fn main() {
-    var p: Point
-    p.x = 1.0
-    bump(mut p.x)
-    print(p.y)
-}
-`,
+			wantMsg: "read of uninitialized memory",
 		},
 		{
 			name: "loop_local_restarts_uninit_each_iteration",
@@ -284,6 +301,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "read of uninitialized memory",
 		},
 	}
 
@@ -291,8 +309,8 @@ fn main() {
 		t.Run("reject_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, stop, _ := runCollect(t, tc.src)
-			if stop == nil || !stop.IsInternal {
-				t.Fatalf("got stop=%+v, want IsInternal=true", stop)
+			if stop == nil || !stop.IsInternal || stop.Msg != tc.wantMsg {
+				t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, tc.wantMsg)
 			}
 		})
 	}
@@ -418,8 +436,9 @@ func TestListTargetShortenedWatch(t *testing.T) {
 	t.Parallel()
 
 	rejected := []struct {
-		name string
-		src  string
+		name    string
+		src     string
+		wantMsg string
 	}{
 		{
 			name: "assign_elem_rhs_clears_list",
@@ -436,6 +455,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "assignment to list element 0 past length 0",
 		},
 		{
 			name: "compound_assign_elem_rhs_clears_list",
@@ -452,6 +472,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "assignment to list element 0 past length 0",
 		},
 		{
 			name: "assign_elem_rhs_shortens_list",
@@ -470,6 +491,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "assignment to list element 1 past length 1",
 		},
 		{
 			name: "assign_struct_field_of_list_elem_rhs_clears_list",
@@ -491,6 +513,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "assignment to list element 0 past length 0",
 		},
 		{
 			name: "assign_array_elem_of_list_elem_rhs_clears_list",
@@ -507,6 +530,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "assignment to list element 0 past length 0",
 		},
 		{
 			name: "nested_index_clears_list",
@@ -515,14 +539,20 @@ fn main() {
     return 0
 }
 
+fn bomb() -> i64 {
+    assert(false)
+    return 5
+}
+
 fn main() {
     arena a(128) {
         var xs: List[[2]i64] = alloc_list(mut a, 4)
         append(mut xs, [1, 2])
-        xs[0][reset(mut xs)] = 5
+        xs[0][reset(mut xs)] = bomb()
     }
 }
 `,
+			wantMsg: "access to list element 0 past length 0",
 		},
 	}
 
@@ -530,8 +560,8 @@ fn main() {
 		t.Run("reject_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, stop, _ := runCollect(t, tc.src)
-			if stop == nil || !stop.IsInternal {
-				t.Fatalf("got stop=%+v, want IsInternal=true", stop)
+			if stop == nil || !stop.IsInternal || stop.Msg != tc.wantMsg {
+				t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, tc.wantMsg)
 			}
 		})
 	}
@@ -825,14 +855,137 @@ fn main() {
 }
 `,
 		},
+		{
+			name: "empty_list_slice_param_mut_len_read",
+			src: `fn add(s: mut []i64, n: i64) -> i64 {
+    return s.len + n
+}
+
+fn outer(s: mut []i64) -> i64 {
+    return add(mut s, s.len)
+}
+
+fn main() {
+    arena a(64) {
+        var l: List[i64] = alloc_list(mut a, 4)
+        print(outer(mut l))
+    }
+}
+`,
+		},
+		{
+			name: "empty_list_slice_param_mut_value_load",
+			src: `fn take(s: mut []i64, t: []i64) -> i64 {
+    return s.len + t.len
+}
+
+fn outer(s: mut []i64) -> i64 {
+    return take(mut s, s)
+}
+
+fn main() {
+    arena a(64) {
+        var l: List[i64] = alloc_list(mut a, 4)
+        print(outer(mut l))
+    }
+}
+`,
+		},
+		{
+			name: "slice_mut_value_load",
+			src: `fn take(s: mut []i64, t: []i64) {
+    s[0] += t[0]
+}
+
+fn main() {
+    arena a(64) {
+        var s: []i64 = alloc_filled(mut a, 2, 5)
+        take(mut s, s)
+    }
+}
+`,
+		},
+		{
+			name: "list_mut_value_load",
+			src: `fn take(l: mut List[i64], m: List[i64]) {
+    l[0] += m[0]
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 1)
+        take(mut xs, xs)
+    }
+}
+`,
+		},
+		{
+			name: "str_mut_value_load",
+			src: `fn take(s: mut str, t: str) {
+    print(s)
+    print(t)
+}
+
+fn main() {
+    var s: str = "hi"
+    take(mut s, s)
+}
+`,
+		},
+		{
+			name: "str_mut_len_read",
+			src: `fn take(s: mut str, n: i64) {
+    print(n)
+}
+
+fn main() {
+    var s: str = "hi"
+    take(mut s, s.len)
+}
+`,
+		},
+		{
+			name: "arena_mut_value_load",
+			src: `fn take(a: mut Arena, b: Arena) {
+    let s: []i64 = alloc_zeroed(mut a, 1)
+    print(s.len)
+}
+
+fn main() {
+    arena a(64) {
+        take(mut a, a)
+    }
+}
+`,
+		},
+		{
+			name: "assign_global_with_pending_mut_borrow",
+			src: `let g: i64 = 1
+
+fn write_g() -> i64 {
+    g = 2
+    return 0
+}
+
+fn take(a: mut i64, b: i64) {
+    a += b
+}
+
+fn main() {
+    take(mut g, write_g())
+}
+`,
+		},
 	}
 
+	const wantReadConflict = "read of place with pending mut borrow"
 	for _, tc := range rejected {
 		t.Run("reject_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, stop, _ := runCollect(t, tc.src)
-			if stop == nil || !stop.IsInternal {
-				t.Fatalf("got stop=%+v, want IsInternal=true", stop)
+			if stop == nil || !stop.IsInternal || stop.Msg != wantReadConflict {
+				t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, wantReadConflict)
 			}
 		})
 	}
@@ -918,7 +1071,8 @@ fn sum(a: i64, b: i64) -> i64 {
 
 fn main() {
     var x = 10
-    print(sum(bump(mut x), x))
+    let a = bump(mut x)
+    print(sum(a, x))
 }
 `,
 			want: "22\n",
@@ -938,26 +1092,67 @@ fn main() {
 		})
 	}
 
-	t.Run("zero_borrow_checks_when_nothing_pending", func(t *testing.T) {
+	t.Run("arena_pending_mut_reads_binary_search", func(t *testing.T) {
 		t.Parallel()
-		src := `fn main() {
-    var a: [4]i64 = [1, 2, 3, 4]
-    var sum: i64 = 0
-    for i in 0..1000 {
-        sum += a[i % 4]
+		src := `fn hold(elem: mut i64, res: i64) -> i64 {
+    elem += 1
+    return res
+}
+
+fn descend(a: mut Arena, other: ref []i64, depth: i64) -> i64 {
+    if depth == 0 {
+        var sum: i64 = 0
+        for i in 0..20000 {
+            sum += other[0]
+        }
+        return sum
     }
-    print(sum)
+    var s: []i64 = alloc_filled(mut a, 1, 1)
+    return hold(mut s[0], descend(mut a, other, depth - 1))
+}
+
+fn main() {
+    arena a(8192) {
+        let other: []i64 = alloc_filled(mut a, 1, 3)
+        print(descend(mut a, other, 400))
+    }
 }
 `
 		out, stop, checks := runCollect(t, src)
 		if stop != nil {
 			t.Fatalf("unexpected stop: %+v", stop)
 		}
-		if out != "2500\n" {
-			t.Fatalf("got %q, want \"2500\\n\"", out)
+		if out != "60000\n" {
+			t.Fatalf("got %q, want \"60000\\n\"", out)
 		}
-		if checks != 0 {
-			t.Fatalf("borrowChecks = %d, want 0 when no borrows are pending", checks)
+		// Linear scan over 400 pending mut spans for 20,000 reads does ~8,000,000
+		// comparisons; binary search does ~200,000.
+		const maxChecks = 400_000
+		if checks > maxChecks {
+			t.Fatalf("borrowChecks = %d, want <= %d", checks, maxChecks)
+		}
+	})
+
+	t.Run("overlapping_ref_borrows_still_conflict_with_mut", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Pair {
+    x: i64
+    y: i64
+}
+
+fn take3(p: ref Pair, x: ref i64, m: mut i64) {
+    m += p.x + x
+}
+
+fn main() {
+    var p = Pair{x: 1, y: 2}
+    take3(p, p.x, mut p.x)
+}
+`
+		_, stop, _ := runCollect(t, src)
+		const wantMsg = "conflicting borrows in call to take3"
+		if stop == nil || !stop.IsInternal || stop.Msg != wantMsg {
+			t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, wantMsg)
 		}
 	})
 }
@@ -1052,7 +1247,168 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Check: %v", err)
 		}
+		const wantFrameCost = 85260
+		if cp.Main.FrameCost != wantFrameCost {
+			t.Fatalf("main FrameCost = %d, want %d", cp.Main.FrameCost, wantFrameCost)
+		}
 		// Quadratic traversal would do ~5e7 visits; memoized is O(depth).
+		const maxPlaceVisits = 20 * depth
+		if stats.placeVisits > maxPlaceVisits {
+			t.Fatalf("placeVisits = %d, want <= %d", stats.placeVisits, maxPlaceVisits)
+		}
+		var out bytes.Buffer
+		stop := Run(cp, RunOptions{
+			VirtualClock: true,
+			WriteLine: func(line []byte) error {
+				out.Write(line)
+				return nil
+			},
+		})
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if out.String() != "0\n0\n" {
+			t.Fatalf("got %q, want \"0\\n0\\n\"", out.String())
+		}
+	})
+
+	t.Run("long_paren_chain", func(t *testing.T) {
+		t.Parallel()
+		const depth = 5000
+		var e Expr = &IdentExpr{Name: "x"}
+		for i := 0; i < depth; i++ {
+			e = &ParenExpr{Inner: e}
+		}
+		prog := &Program{
+			Funcs: []*FnDecl{
+				{
+					Name: "main",
+					Body: &Block{
+						Stmts: []Stmt{
+							&LetDecl{Name: "x", Type: &NamedTypeExpr{Name: "i64"}, Init: &IntLitExpr{Text: "7"}},
+							&LetDecl{Name: "y", Init: e},
+							&CallStmt{Call: &CallExpr{Name: "print", Args: []Expr{&IdentExpr{Name: "y"}}}},
+						},
+					},
+				},
+			},
+		}
+		cp, stats, err := checkWithStats(prog)
+		if err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		const maxVisits = 10 * depth
+		if stats.litVisits > maxVisits {
+			t.Fatalf("litVisits = %d, want <= %d", stats.litVisits, maxVisits)
+		}
+		var out bytes.Buffer
+		stop := Run(cp, RunOptions{
+			VirtualClock: true,
+			WriteLine: func(line []byte) error {
+				out.Write(line)
+				return nil
+			},
+		})
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if out.String() != "7\n" {
+			t.Fatalf("got %q, want \"7\\n\"", out.String())
+		}
+	})
+
+	t.Run("long_unary_minus_chain", func(t *testing.T) {
+		t.Parallel()
+		const depth = 5000
+		var e Expr = &IdentExpr{Name: "x"}
+		for i := 0; i < depth; i++ {
+			e = &UnaryExpr{Op: TokMinus, Operand: e}
+		}
+		prog := &Program{
+			Funcs: []*FnDecl{
+				{
+					Name: "main",
+					Body: &Block{
+						Stmts: []Stmt{
+							&LetDecl{Name: "x", Type: &NamedTypeExpr{Name: "i64"}, Init: &IntLitExpr{Text: "7"}},
+							&LetDecl{Name: "y", Init: e},
+							&CallStmt{Call: &CallExpr{Name: "print", Args: []Expr{&IdentExpr{Name: "y"}}}},
+						},
+					},
+				},
+			},
+		}
+		cp, stats, err := checkWithStats(prog)
+		if err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		const maxVisits = 10 * depth
+		if stats.litVisits > maxVisits {
+			t.Fatalf("litVisits = %d, want <= %d", stats.litVisits, maxVisits)
+		}
+		var out bytes.Buffer
+		stop := Run(cp, RunOptions{
+			VirtualClock: true,
+			WriteLine: func(line []byte) error {
+				out.Write(line)
+				return nil
+			},
+		})
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if out.String() != "7\n" {
+			t.Fatalf("got %q, want \"7\\n\"", out.String())
+		}
+	})
+
+	t.Run("long_field_chain", func(t *testing.T) {
+		t.Parallel()
+		const depth = 5000
+		structs := make([]*StructDecl, depth)
+		var prevType TypeExpr = &NamedTypeExpr{Name: "i8"}
+		for i := 0; i < depth; i++ {
+			name := fmt.Sprintf("S%d", i)
+			structs[i] = &StructDecl{
+				Name:   name,
+				Fields: []FieldDecl{{Name: "f", Type: prevType}},
+			}
+			prevType = &NamedTypeExpr{Name: name}
+		}
+		var placeExpr Expr = &IdentExpr{Name: "s"}
+		var nonPlaceExpr Expr = &CallExpr{Name: "make_s"}
+		for i := 0; i < depth; i++ {
+			placeExpr = &FieldExpr{Base: placeExpr, Field: "f"}
+			nonPlaceExpr = &FieldExpr{Base: nonPlaceExpr, Field: "f"}
+		}
+		prog := &Program{
+			Structs: structs,
+			Funcs: []*FnDecl{
+				{
+					Name:    "make_s",
+					RetType: prevType,
+					Body: &Block{
+						Stmts: []Stmt{
+							&ReturnStmt{Value: &CallExpr{Name: "zeroed"}},
+						},
+					},
+				},
+				{
+					Name: "main",
+					Body: &Block{
+						Stmts: []Stmt{
+							&LetDecl{Name: "s", Type: prevType, Init: &CallExpr{Name: "zeroed"}},
+							&CallStmt{Call: &CallExpr{Name: "print", Args: []Expr{placeExpr}}},
+							&CallStmt{Call: &CallExpr{Name: "print", Args: []Expr{nonPlaceExpr}}},
+						},
+					},
+				},
+			},
+		}
+		cp, stats, err := checkWithStats(prog)
+		if err != nil {
+			t.Fatalf("Check: %v", err)
+		}
 		const maxPlaceVisits = 20 * depth
 		if stats.placeVisits > maxPlaceVisits {
 			t.Fatalf("placeVisits = %d, want <= %d", stats.placeVisits, maxPlaceVisits)

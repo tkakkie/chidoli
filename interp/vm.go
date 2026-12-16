@@ -172,12 +172,7 @@ func (ev *evaluator) exec() {
 				}
 				checkArena(sv.mem)
 				if ev.mutBorrows.count > 0 {
-					mem := sv.mem
-					end := sv.off + sv.length*sv.elemSize
-					if sv.viewID != 0 && sv.off == end {
-						mem = nil
-					}
-					ev.checkMutReadRec(borrowRec{viewID: sv.viewID, mem: mem, start: sv.off, end: end})
+					ev.checkMutReadRec(sliceBorrowRec(sv, false))
 				}
 				ev.pushOp(Value{ref: sv})
 			case TyList:
@@ -187,12 +182,7 @@ func (ev *evaluator) exec() {
 				}
 				checkArena(lh.mem)
 				if ev.mutBorrows.count > 0 {
-					mem := lh.mem
-					end := lh.off + lh.capacity*lh.elemSize
-					if lh.off == end {
-						mem = nil
-					}
-					ev.checkMutReadRec(borrowRec{listPtr: lh, mem: mem, start: lh.off, end: end})
+					ev.checkMutReadRec(listBorrowRec(lh, false))
 				}
 				ev.pushOp(Value{ref: lh})
 			case TyStr:
@@ -202,12 +192,7 @@ func (ev *evaluator) exec() {
 				}
 				checkArena(sv.mem)
 				if ev.mutBorrows.count > 0 {
-					mem := sv.mem
-					end := sv.off + sv.length
-					if sv.off == end {
-						mem = nil
-					}
-					ev.checkMutReadRec(borrowRec{mem: mem, start: sv.off, end: end})
+					ev.checkMutReadRec(strBorrowRec(sv, false))
 				}
 				ev.pushOp(Value{ref: sv})
 			case TyArena:
@@ -220,9 +205,9 @@ func (ev *evaluator) exec() {
 			default:
 				checkArena(s.mem)
 				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadMem(s.mem, s.off, s.off+ins.typ.Size, nil)
+					ev.checkMutReadMem(s.mem, s.off, s.off+ins.typ.Size)
 				}
-				checkInit(s.mem, s.off, ins.typ.Size)
+				checkInit(s.mem)
 				ev.pushOp(readVal(s.mem.buf, s.off, ins.typ))
 			}
 
@@ -370,13 +355,10 @@ func (ev *evaluator) exec() {
 		case opReadPlace:
 			p := ev.popPlace()
 			checkArena(p.mem)
-			if p.list != nil && p.listIdx >= p.list.length {
-				internalf("read of list element %d past length %d", p.listIdx, p.list.length)
-			}
 			if ev.mutBorrows.count > 0 {
-				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size, p.list)
+				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
 			}
-			checkInit(p.mem, p.off, p.typ.Size)
+			checkInit(p.mem)
 			ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
 
 		case opAssign:
@@ -387,13 +369,13 @@ func (ev *evaluator) exec() {
 				internalf("assignment to list element %d past length %d", p.listIdx, p.list.length)
 			}
 			if ev.mutBorrows.count > 0 {
-				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size, p.list)
+				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
 			}
 			if ins.tok == TokEq {
-				writeVal(p.mem.buf, p.off, p.typ, rhs)
 				p.mem.markInit(p.off, p.typ.Size)
+				writeVal(p.mem.buf, p.off, p.typ, rhs)
 			} else {
-				checkInit(p.mem, p.off, p.typ.Size)
+				checkInit(p.mem)
 				res := evalBinaryOp(ins.tok, ins.pos, p.typ, readVal(p.mem.buf, p.off, p.typ), rhs)
 				writeVal(p.mem.buf, p.off, p.typ, res)
 			}
@@ -405,7 +387,7 @@ func (ev *evaluator) exec() {
 				if p.mem != nil {
 					checkArena(p.mem)
 					if ev.mutBorrows.count > 0 {
-						ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size, p.list)
+						ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
 					}
 				}
 				ev.pushOp(Value{u: uint64(p.typ.Len)})
@@ -416,12 +398,7 @@ func (ev *evaluator) exec() {
 				}
 				checkArena(sv.mem)
 				if ev.mutBorrows.count > 0 {
-					mem := sv.mem
-					end := sv.off + sv.length*sv.elemSize
-					if sv.viewID != 0 && sv.off == end {
-						mem = nil
-					}
-					ev.checkMutReadRec(borrowRec{viewID: sv.viewID, mem: mem, start: sv.off, end: end})
+					ev.checkMutReadRec(sliceBorrowRec(sv, false))
 				}
 				ev.pushOp(Value{u: uint64(sv.length)})
 			case TyList:
@@ -431,12 +408,7 @@ func (ev *evaluator) exec() {
 				}
 				checkArena(lh.mem)
 				if ev.mutBorrows.count > 0 {
-					mem := lh.mem
-					end := lh.off + lh.capacity*lh.elemSize
-					if lh.off == end {
-						mem = nil
-					}
-					ev.checkMutReadRec(borrowRec{listPtr: lh, mem: mem, start: lh.off, end: end})
+					ev.checkMutReadRec(listBorrowRec(lh, false))
 				}
 				ev.pushOp(Value{u: uint64(lh.length)})
 			case TyStr:
@@ -446,12 +418,7 @@ func (ev *evaluator) exec() {
 				}
 				checkArena(sv.mem)
 				if ev.mutBorrows.count > 0 {
-					mem := sv.mem
-					end := sv.off + sv.length
-					if sv.off == end {
-						mem = nil
-					}
-					ev.checkMutReadRec(borrowRec{mem: mem, start: sv.off, end: end})
+					ev.checkMutReadRec(strBorrowRec(sv, false))
 				}
 				ev.pushOp(Value{u: uint64(sv.length)})
 			default:
