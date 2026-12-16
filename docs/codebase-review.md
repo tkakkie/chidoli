@@ -1,0 +1,121 @@
+# The codebase review
+
+Before a version is complete, its whole codebase is reviewed once, apart from
+the reviews of pull requests ([`review-tiers.md`](review-tiers.md)) and of the
+workflow. Decided in #196.
+
+## When
+
+1. Every conformance test passes, the search for holes and its fixes are
+   merged, and the milestone has no other open issue or pull request about
+   the compiler, the interpreter, the tests or the benchmarks, except
+   improvements deferred by the last codebase review.
+2. The codebase review, on one named commit of `main`.
+3. Fixes, then one re-review.
+4. The final measurements on the code as it will be accepted, then the
+   question of acceptance.
+
+## Who reviews what
+
+Never the author. First the orchestrator posts an inventory on the review's
+issue: every file of `compiler/`, `interp/`, `tests/` and `bench/`, every rule
+of the specification and every topic has a part. It collects the facts that
+need no judgment (package dependencies, test coverage, rules without a test,
+profiles of compile time and memory) and hands them to the parts.
+
+| Part | Reviewer | Topics of its own |
+| --- | --- | --- |
+| A. Lexer, parser, formatter, commands | Claude Code subagent | Agreement with sections 1 to 3, 12, 13 and 16; boundaries, broken input |
+| B. Checker | Claude Code subagent, high effort | Agreement with sections 4 to 10 and 13; the initialization, exclusivity and escape checks |
+| C. C output and run-time part | Claude Code subagent, high effort | Agreement with sections 10, 11, 12 and 14; undefined behavior, memory, stack and arena limits, speed of the C |
+| D. Interpreter | Codex, GPT-6.3 Astra | Agreement with sections 5 to 12 at run time, within D23; invalid memory access; architecture |
+| E. Conformance tests, random programs, benchmarks | Codex, GPT-6.3 Astra | Agreement with sections 13 and 15; rules and boundaries without a test, tests that cannot fail |
+| F. The compiler as a whole | Claude Code subagent | Architecture, packages and their dependencies, duplicates across them, compile time and memory |
+
+Every part also looks, in its own files and their tests, for duplicates, dead
+code and leftovers, unclear names and responsibilities, places where an agent
+could not easily find and change one rule, weak tests, and structure that
+stands in the way of the next version. The prompt says what the roadmap plans
+for it.
+
+- Antigravity takes no part in the normal review.
+- The compiler and the interpreter stay independent: Codex does not see
+  findings about the compiler while it reviews the interpreter, and a finding
+  for the interpreter names the rule, never the compiler's solution.
+- The subagents change nothing and may run side by side; Codex's runs follow
+  one another.
+- Parts A to D are divided when their files, without tests, pass about 5,000
+  lines, and part E when its Go code passes about 10,000. Part F stays whole.
+- The section numbers are those of v0.0.2; the inventory adapts them. Part E
+  reads the conformance programs by the inventory of rules, not each in full.
+
+**The deep review**, for v0.1.0 and each later v0.N.0, adds:
+
+- a second, independent reviewer for parts B and C, who does not see the
+  first one's findings;
+- a review across all parts: whether the decisions and the architecture still
+  fit what was built since the last deep review, and what was deferred;
+- Antigravity (Gemini 4 Carbon) once, looking for programs that get past the
+  safety rules, from the specification and the built compiler only;
+- an hour of fuzzing, and the suite on Linux and on the reference machine.
+
+## Findings
+
+A part reports every finding of class 1 and at most ten others, with the
+place, the effect and the smallest remedy. Claude Code checks each one, joins
+duplicates, gives it a class and lists it with its answer on the issue.
+
+| Class | Contents | What happens |
+| --- | --- | --- |
+| 1. Safety and correctness | A difference from the specification, invalid memory access, undefined behavior, a wrong boundary, a disagreement that D23 does not allow, a test that cannot fail | Always fixed before acceptance, shown by a program or test that fails before the fix where one is possible |
+| 2. Performance and design | A cost or a structure with a measurable or named effect | Fixed before acceptance if a binding target of D19 or D26 is missed, or if it stands in the way of work that the roadmap names for the next version; otherwise deferred |
+| 3. Maintainability | Duplicates, dead code, leftovers, unclear responsibilities | Done now only with a named gain; otherwise deferred or dropped |
+| 4. Minor | Small improvements | One list on the issue; none is required. A mere preference is not reported |
+
+- Class 1 is never deferred. Claude Code alone never drops such a finding: if
+  it disagrees with the reviewer, the maintainer decides.
+- A missed goal against C without checks is only reported, with its cause, at
+  the acceptance and leaves no issue open (D19), and no check is removed for speed (D20).
+- A gap in the specification takes the usual way for questions.
+- **Deferred improvements** are opened in the next version's milestone with
+  the reason, as `non-blocking`, and listed in the acceptance pull request.
+  The next codebase review does each one or closes it with a reason.
+  Deferring one again needs the maintainer. Issues labeled `safety-hole`,
+  `question` or `needs-human` are never deferred.
+
+## Refactoring
+
+Done only for a gain that the finding names, and required only where a
+finding that must be fixed needs it. What counts most: code that agents can
+understand and change, readability for people, separate responsibilities, no
+duplicates. It is a pull request of its own, reviewed by its tier:
+
+- No change to the language, its syntax or its safety, and no changed
+  expected result in an existing conformance test.
+- The same diagnostics for every conformance program.
+- Byte for byte the same generated C for every conformance program, unless
+  the pull request says what changes in the C and why.
+- No code shared between the compiler and the interpreter.
+- No abstraction without a named gain, no needless rewrite; fewer lines alone
+  are no gain.
+- Before the merge: the conformance suite with both C compilers and both
+  sanitizers, random programs against the interpreter, and
+  `bench/compiletime` and `bench/runtime` on both versions on the same idle
+  machine. A slowdown of the compiler, or of the programs it writes, that a
+  second measurement confirms stops it.
+
+## How it ends
+
+- One codebase review for each version.
+- After the fixes, one re-review: the changes since the reviewed commit and
+  the code they affect, by the reviewers of those parts.
+- What it finds and must be fixed is fixed, and each of these fixes is
+  checked once more with the code it affects. If that check finds another
+  point that must be fixed, the maintainer is asked how to go on. Until it is
+  settled, the version is not offered for acceptance.
+- After the last change to the code, the conformance suite, the sanitizers
+  and the final measurements run again. A fix that one of them makes
+  necessary gets the same single check and the same question.
+- A part is reviewed again in full only if a fix of class 1 replaced its
+  design, and only once. The whole codebase is never reviewed again for the
+  same version unless the maintainer asks for it.
