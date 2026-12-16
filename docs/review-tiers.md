@@ -50,12 +50,12 @@ models.
 An item labeled `needs-human`, other than the digest, gets two separate
 reviews before it is `ready-for-human`:
 
-- **The change**, by branch and tier as above.
+- **The change**, if it has a branch, by branch and tier as above.
 - **The decision.** Claude Code writes in one comment what the maintainer
   is asked to decide: the question, the options, its recommendation and
   what each option changes, in terms of the specification and documents,
   quoting no `compiler/` code. In an issue without a branch, such as a
-  workflow review, the body is that comment and has no other review.
+  workflow review, the body may be that comment.
   GPT-6.3 Astra reviews it and the files it names, and again if its
   meaning changes, also when Codex wrote the change.
 
@@ -78,8 +78,9 @@ reviewer with a finding the range answers, or all of them if the range
 holds any change that answers no finding. Each reviews the whole range, with
 the model of the pull request's current tier (after a move up, the new one).
 
-**After round 2**, or after round 1 if nothing was pushed since, there is no
-further round. Claude Code may still push fixes for round-2 and Copilot
+**After round 2** there is no round 3. If nothing was pushed between round 1
+and marking the pull request ready, round 2 does not run, also not for what
+is pushed later, and the following holds from then on. Claude Code may still push fixes for round-2 and Copilot
 findings and for CI, and merges of `main`, and checks them itself. Any
 other change, or such a fix that changes meaning beyond what its finding
 asked, gives the pull request `needs-human` with its
@@ -125,7 +126,7 @@ Each `found-in-review` issue names where it came from on its first line:
 ## Records
 
 Each comment that answers a review round ends with one line per
-reviewer and model, with the tier that run had (two lines after a move up):
+reviewer and model, with the tier that run had:
 
 ```text
 Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
