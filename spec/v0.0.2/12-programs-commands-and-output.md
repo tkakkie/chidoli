@@ -37,14 +37,17 @@ created empty here is removed again if the build then ends with any
 error before writing it. This is all found before anything is written.
 The default output is named after the path's last component.
 
-Builds that run at the same time share an output if the executable or the C
-file of one is the same file as the executable or the C file of another. For
-such builds it is not specified whether a shared output exists afterwards and
-what it holds, nor whether one of them ends with exit code 2 because another
-removed, replaced or wrote a shared output. Everything else holds for them
-too: a build that ends with exit code 0 has written each of its outputs that
-it does not share, and no build changes its source or any other file that is
-not one of its outputs. Builds that share no output do not affect each other.
+Two builds overlap if each starts before the other has ended. Overlapping
+builds share an output if, at any moment until both have ended, the executable
+or the C file of one and the executable or the C file of the other are the
+same file in the sense above; they then share it for good, even if one of them
+replaces it. For builds that share an output it is not specified whether that
+output exists afterwards and what it holds, nor whether one of them ends with
+exit code 2 because another removed, replaced or wrote it. Everything else
+holds for them too: when a build ends with exit code 0, each of its outputs
+that it does not share is there and complete, and no build changes its source
+or any other file that is not one of its outputs. Overlapping builds do not
+affect each other if no output of one is an output or the source of the other.
 
 The C compiler is `clang`, or the value of the environment variable `CC` if
 set and not empty (used for the GCC cross-check). `CC` names one executable, as a path or
