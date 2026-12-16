@@ -54,9 +54,10 @@ reviews before it is `ready-for-human`:
 - **The decision.** Claude Code writes in one comment what the maintainer
   is asked to decide: the question, the options, its recommendation and
   what each option changes, in terms of the specification and documents,
-  quoting no `compiler/` code. GPT-6.3 Astra reviews that comment and
-  the files it names, and again if its meaning changes, also when Codex
-  wrote the change.
+  quoting no `compiler/` code. In an issue without a branch, such as a
+  workflow review, the body is that comment and has no other review.
+  GPT-6.3 Astra reviews it and the files it names, and again if its
+  meaning changes, also when Codex wrote the change.
 
 **Reviews not run.** `needs-human` never stands in for a review. When an
 item gets it while a review its tier needs has not run (a move up or a
@@ -77,12 +78,13 @@ reviewer with a finding the range answers, or all of them if the range
 holds any change that answers no finding. Each reviews the whole range, with
 the model of the pull request's current tier (after a move up, the new one).
 
-**After round 2** there is no round 3. Claude Code may still push fixes for
-round-2 and Copilot findings and for CI, and merges of `main`, and checks
-them itself. Any other change, or such a fix that changes meaning beyond
-what its finding asked, gives the pull request `needs-human` with its
+**After round 2**, or after round 1 if nothing was pushed since, there is no
+further round. Claude Code may still push fixes for round-2 and Copilot
+findings and for CI, and merges of `main`, and checks them itself. Any
+other change, or such a fix that changes meaning beyond what its finding
+asked, gives the pull request `needs-human` with its
 review recorded as not run; the answer comment lists every commit pushed
-after round 2.
+after the last round.
 
 **Moving up.** A reviewer may give a reason for a higher tier; it is data,
 so Claude Code checks it. If it holds, Claude Code updates the `Tier:`
@@ -123,7 +125,7 @@ Each `found-in-review` issue names where it came from on its first line:
 ## Records
 
 Each comment that answers a review round ends with one line per
-reviewer:
+reviewer and model, with the tier that run had (two lines after a move up):
 
 ```text
 Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0

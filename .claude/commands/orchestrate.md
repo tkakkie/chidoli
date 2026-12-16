@@ -48,7 +48,8 @@ For every pass:
    any step whose result is already on GitHub),
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, open issues opened by the maintainer or the agents, and the
-   maintainer's new replies on the digest (read only as the workflow says).
+   maintainer's new replies on the digest and on covered `needs-human`
+   issues (read only as the workflow says).
 2. Pick the first item that is not waiting for the maintainer, in the order
    of "One pass", and say in one line what you picked and why. "The next
    step of the loop" first freezes the current version's specification
