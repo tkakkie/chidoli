@@ -270,6 +270,12 @@ v0.0.2/11/stop_flushes_prior_output.chi
 v0.0.2/11/stop_in_callee_keeps_caller_output.chi
 v0.0.2/11/stop_in_loop_keeps_prior_iterations.chi
 v0.0.2/11/stop_in_nested_call_arg.chi
+v0.0.2/11/stop_r0401_else_if_chain.chi
+v0.0.2/11/stop_r0401_nested_blocks.chi
+v0.0.2/11/stop_r0401_nested_conversions.chi
+v0.0.2/11/stop_r0401_nested_not.chi
+v0.0.2/11/stop_r0401_nested_operands.chi
+v0.0.2/11/stop_r0401_nested_parens.chi
 v0.0.2/11/stop_r0501_arena_neg_capacity.chi
 v0.0.2/11/stop_r0502_one_arena_over_1gib.chi
 v0.0.2/11/stop_r0502_two_arenas_over_1gib.chi
