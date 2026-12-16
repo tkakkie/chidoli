@@ -91,8 +91,9 @@ translation:
 
 For any program within the limits of 12.6, the C never has more than 256 brackets of
 one kind (`{`, `(` or `[`) open at the same time, which every C compiler of 1.3
-accepts. So a check and its stop open no C block of their own, and an `else if` is not
-nested in the `else` before it.
+accepts. The braces of C initializers count too. So a check and its stop open no C block of
+their own, an `else if` is not nested in the `else` before it, and the mark of an arena
+is set by assignments.
 
 **14.6** Evaluation order. Every subexpression that calls a function, can
 stop, or reads a value that an earlier subexpression could change is
