@@ -84,6 +84,10 @@ func runCLI(args []string) int {
 		if stop.IsWriteErr {
 			return 103
 		}
+		if stop.IsInternal {
+			_, _ = fmt.Fprintf(os.Stderr, "internal: %s\n", stop.Msg)
+			return 3
+		}
 		_, _ = fmt.Fprintf(os.Stderr, "stop[%s] %s:%d:%d: %s\n",
 			stop.Code, filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 		return 101

@@ -97,6 +97,12 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if pt := PrimitiveType(t.Name); pt != nil {
 			return pt
 		}
+		if t.Name == "str" {
+			return TypeStr
+		}
+		if t.Name == "Arena" {
+			return TypeArena
+		}
 		if sd, ok := c.structs[t.Name]; ok {
 			return c.resolveStruct(sd)
 		}
@@ -111,7 +117,15 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if stop != nil {
 			failf("const eval stop: %s", stop.Msg)
 		}
-		return NewArrayType(c.resolveType(t.Elem), int64(v.u))
+		n := int64(v.u)
+		if n < 0 {
+			failf("negative array length %d at %d:%d", n, t.Pos.Line, t.Pos.Col)
+		}
+		return NewArrayType(c.resolveType(t.Elem), n)
+	case *SliceTypeExpr:
+		return NewSliceType(c.resolveType(t.Elem))
+	case *ListTypeExpr:
+		return NewListType(c.resolveType(t.Elem))
 	default:
 		panic(fmt.Sprintf("unexpected TypeExpr: %T", te))
 	}
@@ -144,7 +158,7 @@ func (c *checker) resolveGlobal(gl *LetDecl) *Type {
 }
 
 func (c *checker) evalConst(e Expr) (Value, *StopError) {
-	return evalConstExpr(e, c.globalVals)
+	return evalConstExpr(e, c.prog.Globals, c.globalVals)
 }
 
 func (c *checker) pushScope() { c.scopes = append(c.scopes, make(map[string]localVar)) }
@@ -200,6 +214,9 @@ func (c *checker) checkStmt(st Stmt) {
 		if expected != nil {
 			typ = expected
 		}
+		if typ == nil {
+			failf("cannot infer type for %q at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
+		}
 		s.ResolvedType = typ
 		s.Slot = c.addLocal(s.Name, typ)
 	case *AssignStmt:
@@ -228,6 +245,12 @@ func (c *checker) checkStmt(st Stmt) {
 			c.checkDefaultExpected(s.Cond, TypeBool)
 		}
 		c.checkBlock(s.Body)
+	case *ArenaStmt:
+		c.checkExpr(s.Capacity, TypeI64)
+		c.pushScope()
+		s.Slot = c.addLocal(s.Name, TypeArena)
+		c.checkBlock(s.Body)
+		c.popScope()
 	case *BreakStmt, *ContinueStmt:
 	case *ReturnStmt:
 		if s.Value != nil {
@@ -253,7 +276,7 @@ func isLiteralExpr(e Expr) bool {
 		default:
 			return false
 		}
-	case *BoolLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
+	case *BoolLitExpr, *StringLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
@@ -360,6 +383,9 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 	case *BoolLitExpr:
 		x.Typ = TypeBool
 		return TypeBool
+	case *StringLitExpr:
+		x.Typ = TypeStr
+		return TypeStr
 	case *IdentExpr:
 		if lv, ok := c.lookupLocal(x.Name); ok {
 			x.Slot, x.IsGlobal, x.Typ = lv.slot, false, lv.typ
@@ -410,7 +436,7 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		}
 	case *FieldExpr:
 		bt := c.checkExpr(x.Base, nil)
-		if bt.Kind == TyArray && x.Field == "len" {
+		if (bt.Kind == TyArray || bt.Kind == TySlice || bt.Kind == TyList || bt.Kind == TyStr) && x.Field == "len" {
 			x.IsLen, x.Typ = true, TypeI64
 			return TypeI64
 		}
@@ -423,7 +449,14 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 	case *IndexExpr:
 		bt := c.checkExpr(x.Base, nil)
 		c.checkDefaultExpected(x.Index, TypeI64)
-		x.Typ = bt.Elem
+		switch bt.Kind {
+		case TyArray, TySlice, TyList:
+			x.Typ = bt.Elem
+		case TyStr:
+			x.Typ = TypeU8
+		default:
+			failf("cannot index type %q at %d:%d", bt.Name, x.LBracket.Line, x.LBracket.Col)
+		}
 		return x.Typ
 	case *CallExpr:
 		return c.checkCall(x, expected)
@@ -433,6 +466,9 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 			failf("unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
 		}
 		st := c.resolveStruct(sd)
+		if len(x.Fields) != len(st.Fields) {
+			failf("struct literal %q field count mismatch at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+		}
 		for i := range x.Fields {
 			c.checkExpr(x.Fields[i].Value, st.Fields[i].Type)
 		}
@@ -446,6 +482,9 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 			x.Typ = expected
 			return expected
 		}
+		if len(x.Elems) == 0 {
+			failf("empty array literal without expected type at %d:%d", x.Pos.Line, x.Pos.Col)
+		}
 		elemTyp := c.checkExpr(x.Elems[0], nil)
 		for _, el := range x.Elems[1:] {
 			c.checkExpr(el, elemTyp)
@@ -457,41 +496,80 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 	}
 }
 
+func requireArgs(call *CallExpr, n int) {
+	if len(call.Args) != n {
+		failf("wrong argument count for %q at %d:%d: got %d, want %d",
+			call.Name, call.NamePos.Line, call.NamePos.Col, len(call.Args), n)
+	}
+}
+
+func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
+	inner := arg
+	for {
+		if p, ok := inner.(*ParenExpr); ok {
+			inner = p.Inner
+			continue
+		}
+		break
+	}
+	if isRef {
+		if arr, ok := inner.(*ArrayLitExpr); ok {
+			return c.checkExpr(arg, NewArrayType(paramTyp.Elem, int64(len(arr.Elems))))
+		}
+	}
+	return c.checkExpr(arg, paramTyp)
+}
+
 func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	if pt := PrimitiveType(call.Name); pt != nil {
+		requireArgs(call, 1)
 		call.Kind, call.ConvType, call.Typ = CallConv, pt, pt
 		c.checkExpr(call.Args[0], nil)
 		return pt
 	}
 	switch call.Name {
 	case "print":
+		requireArgs(call, 1)
 		call.Kind = CallPrint
 		c.checkExpr(call.Args[0], nil)
 		return nil
 	case "assert":
+		requireArgs(call, 1)
 		call.Kind = CallAssert
 		c.checkExpr(call.Args[0], TypeBool)
 		return nil
 	case "select":
+		requireArgs(call, 3)
 		call.Kind = CallSelect
 		c.checkExpr(call.Args[0], TypeBool)
 		call.Typ = c.checkPair(call.Args[1], call.Args[2], expected)
 		return call.Typ
 	case "copy":
+		requireArgs(call, 1)
 		call.Kind = CallCopy
 		call.Typ = c.checkExpr(call.Args[0], nil)
 		return call.Typ
 	case "zeroed":
+		requireArgs(call, 0)
+		if expected == nil {
+			failf("zeroed() without expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
 		call.Kind, call.Typ = CallZeroed, expected
 		return expected
 	case "filled":
+		requireArgs(call, 1)
+		if expected == nil || expected.Kind != TyArray {
+			failf("filled() without expected array type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
 		call.Kind, call.Typ = CallFilled, expected
 		c.checkExpr(call.Args[0], expected.Elem)
 		return expected
 	case "clock_ns":
+		requireArgs(call, 0)
 		call.Kind, call.Typ = CallClockNs, TypeI64
 		return TypeI64
 	case "wrapping_add", "wrapping_sub", "wrapping_mul":
+		requireArgs(call, 2)
 		switch call.Name {
 		case "wrapping_add":
 			call.Kind = CallWrappingAdd
@@ -503,22 +581,85 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		call.Typ = c.checkPair(call.Args[0], call.Args[1], expected)
 		return call.Typ
 	case "wrapping_neg":
+		requireArgs(call, 1)
 		call.Kind = CallWrappingNeg
 		call.Typ = c.checkExpr(call.Args[0], expected)
 		return call.Typ
 	case "wrapping_shl":
+		requireArgs(call, 2)
 		call.Kind = CallWrappingShl
 		call.Typ = c.checkExpr(call.Args[0], expected)
 		c.checkDefaultExpected(call.Args[1], TypeU32)
 		return call.Typ
+	case "alloc_zeroed":
+		requireArgs(call, 2)
+		if expected == nil || expected.Kind != TySlice {
+			failf("alloc_zeroed() without expected slice type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		call.Kind, call.Typ = CallAllocZeroed, expected
+		c.checkExpr(call.Args[0], TypeArena)
+		c.checkExpr(call.Args[1], TypeI64)
+		return expected
+	case "alloc_filled":
+		requireArgs(call, 3)
+		if expected == nil || expected.Kind != TySlice {
+			failf("alloc_filled() without expected slice type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		call.Kind, call.Typ = CallAllocFilled, expected
+		c.checkExpr(call.Args[0], TypeArena)
+		c.checkExpr(call.Args[1], TypeI64)
+		c.checkExpr(call.Args[2], expected.Elem)
+		return expected
+	case "alloc_list":
+		requireArgs(call, 2)
+		if expected == nil || expected.Kind != TyList {
+			failf("alloc_list() without expected list type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		call.Kind, call.Typ = CallAllocList, expected
+		c.checkExpr(call.Args[0], TypeArena)
+		c.checkExpr(call.Args[1], TypeI64)
+		return expected
+	case "append":
+		requireArgs(call, 2)
+		call.Kind = CallAppend
+		lt := c.checkExpr(call.Args[0], nil)
+		if lt == nil || lt.Kind != TyList {
+			failf("append() target is not a list at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		c.checkExpr(call.Args[1], lt.Elem)
+		return nil
+	case "clear":
+		requireArgs(call, 1)
+		call.Kind = CallClear
+		lt := c.checkExpr(call.Args[0], nil)
+		if lt == nil || lt.Kind != TyList {
+			failf("clear() target is not a list at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		return nil
+	case "copy_string":
+		requireArgs(call, 2)
+		call.Kind, call.Typ = CallCopyString, TypeStr
+		c.checkExpr(call.Args[0], TypeArena)
+		c.checkSliceArg(call.Args[1], NewSliceType(TypeU8), true)
+		return TypeStr
+	case "is_utf8":
+		requireArgs(call, 1)
+		call.Kind, call.Typ = CallIsUTF8, TypeBool
+		c.checkSliceArg(call.Args[0], NewSliceType(TypeU8), true)
+		return TypeBool
 	}
 	fn, ok := c.funcs[call.Name]
 	if !ok {
 		failf("undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 	}
+	requireArgs(call, len(fn.Params))
 	call.Kind, call.Fn, call.Typ = CallUser, fn, fn.ReturnType
 	for i, arg := range call.Args {
-		c.checkExpr(arg, fn.ParamTypes[i])
+		if fn.Params[i].Mode != ModeNone && fn.ParamTypes[i].Kind == TySlice {
+			c.checkSliceArg(arg, fn.ParamTypes[i], fn.Params[i].Mode == ModeRef)
+		} else {
+			c.checkExpr(arg, fn.ParamTypes[i])
+		}
 	}
 	return fn.ReturnType
 }
@@ -533,7 +674,7 @@ func isPlace(e Expr) bool {
 		return !x.IsLen && isPlace(x.Base)
 	case *IndexExpr:
 		return isPlace(x.Base)
-	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
@@ -543,8 +684,12 @@ func isPlace(e Expr) bool {
 // computeFrameCost computes cost(f) per section 11.3.
 func computeFrameCost(fn *FnDecl) int64 {
 	var cost int64 = 256
-	for _, pt := range fn.ParamTypes {
-		cost += pt.Size
+	for i, pt := range fn.ParamTypes {
+		if fn.Params[i].Mode != ModeNone {
+			cost += 16
+		} else {
+			cost += pt.Size
+		}
 	}
 	if fn.ReturnType != nil {
 		cost += fn.ReturnType.Size
@@ -584,6 +729,8 @@ func stmtCost(st Stmt) int64 {
 			cost += exprCost(s.Cond, false)
 		}
 		return cost + stmtCost(s.Body)
+	case *ArenaStmt:
+		return 24 + exprCost(s.Capacity, false) + stmtCost(s.Body)
 	case *BreakStmt, *ContinueStmt:
 		return 0
 	case *ReturnStmt:
@@ -604,7 +751,7 @@ func exprCost(e Expr, excluded bool) int64 {
 	switch x := e.(type) {
 	case *ParenExpr:
 		return exprCost(x.Inner, excluded)
-	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *IdentExpr:
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *IdentExpr:
 		return self
 	case *UnaryExpr:
 		return self + exprCost(x.Operand, false)
@@ -619,8 +766,12 @@ func exprCost(e Expr, excluded bool) int64 {
 			return self + exprCost(x.Args[0], true)
 		}
 		cost := self
-		for _, arg := range x.Args {
-			cost += exprCost(arg, false)
+		for i, arg := range x.Args {
+			if argHasMode(x, i) {
+				cost += 16 + exprCost(arg, isPlace(arg))
+			} else {
+				cost += exprCost(arg, false)
+			}
 		}
 		return cost
 	case *StructLitExpr:
@@ -637,5 +788,23 @@ func exprCost(e Expr, excluded bool) int64 {
 		return cost
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
+}
+
+func argHasMode(call *CallExpr, i int) bool {
+	switch call.Kind {
+	case CallUser:
+		return call.Fn.Params[i].Mode != ModeNone
+	case CallPrint:
+		return i == 0 && call.Args[0].GetType() != nil && call.Args[0].GetType().Kind == TyStr
+	case CallAllocZeroed, CallAllocFilled, CallAllocList, CallAppend, CallClear, CallIsUTF8:
+		return i == 0
+	case CallCopyString:
+		return i == 0 || i == 1
+	case CallConv, CallAssert, CallSelect, CallCopy, CallZeroed, CallFilled, CallClockNs,
+		CallWrappingAdd, CallWrappingSub, CallWrappingMul, CallWrappingNeg, CallWrappingShl:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected CallKind: %d", call.Kind))
 	}
 }

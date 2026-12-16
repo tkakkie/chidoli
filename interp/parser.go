@@ -100,7 +100,15 @@ func (p *parser) parseFnDecl() *FnDecl {
 	for p.peek().Kind != TokRParen {
 		pName := p.expect(TokIdent)
 		p.expect(TokColon)
-		params = append(params, Param{Name: pName.Text, Pos: pName.Pos, Type: p.parseType()})
+		mode := ModeNone
+		if p.peek().Kind == TokRef {
+			p.next()
+			mode = ModeRef
+		} else if p.peek().Kind == TokMut {
+			p.next()
+			mode = ModeMut
+		}
+		params = append(params, Param{Name: pName.Text, Pos: pName.Pos, Mode: mode, Type: p.parseType()})
 		if p.peek().Kind != TokComma {
 			break
 		}
@@ -139,11 +147,21 @@ func (p *parser) parseStructDecl() *StructDecl {
 func (p *parser) parseType() TypeExpr {
 	if p.peek().Kind == TokLBracket {
 		lbr := p.next()
+		if p.peek().Kind == TokRBracket {
+			p.next()
+			return &SliceTypeExpr{Elem: p.parseType(), Pos: lbr.Pos}
+		}
 		lenExpr := p.parseExprAllowStructLit()
 		p.expect(TokRBracket)
 		return &ArrayTypeExpr{Len: lenExpr, Elem: p.parseType(), Pos: lbr.Pos}
 	}
 	tok := p.expect(TokIdent)
+	if tok.Text == "List" {
+		p.expect(TokLBracket)
+		elem := p.parseType()
+		p.expect(TokRBracket)
+		return &ListTypeExpr{Elem: elem, Pos: tok.Pos}
+	}
 	return &NamedTypeExpr{Name: tok.Text, Pos: tok.Pos}
 }
 
@@ -174,6 +192,8 @@ func (p *parser) parseStmt() Stmt {
 		return p.parseIfStmt()
 	case TokFor:
 		return p.parseForStmt()
+	case TokArena:
+		return p.parseArenaStmt()
 	case TokBreak:
 		return &BreakStmt{Pos: p.next().Pos}
 	case TokContinue:
@@ -265,14 +285,23 @@ func (p *parser) parseForStmt() Stmt {
 	return &ForCondStmt{Cond: cond, Body: p.parseBlock()}
 }
 
+func (p *parser) parseArenaStmt() *ArenaStmt {
+	arenaTok := p.expect(TokArena)
+	nameTok := p.expect(TokIdent)
+	p.expect(TokLParen)
+	capExpr := p.parseExprAllowStructLit()
+	p.expect(TokRParen)
+	return &ArenaStmt{Name: nameTok.Text, Pos: arenaTok.Pos, Capacity: capExpr, Body: p.parseBlock()}
+}
+
 func isAssignOp(k TokenKind) bool {
 	switch k {
 	case TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq,
 		TokAmpEq, TokPipeEq, TokCaretEq, TokShlEq, TokShrEq:
 		return true
-	case TokEOF, TokNL, TokIdent, TokInt, TokFloat,
+	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
-		TokAnd, TokOr, TokNot, TokTrue, TokFalse,
+		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow:
@@ -373,6 +402,9 @@ func (p *parser) parsePrimary() Expr {
 	case TokFloat:
 		p.next()
 		return &FloatLitExpr{Text: tok.Text, Pos: tok.Pos}
+	case TokString:
+		p.next()
+		return &StringLitExpr{Val: []byte(tok.Text), Pos: tok.Pos}
 	case TokTrue:
 		p.next()
 		return &BoolLitExpr{Val: true, Pos: tok.Pos}
@@ -401,15 +433,22 @@ func (p *parser) parsePrimary() Expr {
 		if p.peek().Kind == TokLParen {
 			p.next()
 			var args []Expr
+			var argMut []bool
 			for p.peek().Kind != TokRParen {
+				isMut := false
+				if p.peek().Kind == TokMut {
+					p.next()
+					isMut = true
+				}
 				args = append(args, p.parseExprAllowStructLit())
+				argMut = append(argMut, isMut)
 				if p.peek().Kind != TokComma {
 					break
 				}
 				p.next()
 			}
 			p.expect(TokRParen)
-			return &CallExpr{Name: tok.Text, NamePos: tok.Pos, Args: args}
+			return &CallExpr{Name: tok.Text, NamePos: tok.Pos, Args: args, ArgMut: argMut}
 		}
 		if !p.noStructLit && len(tok.Text) > 0 && tok.Text[0] >= 'A' && tok.Text[0] <= 'Z' && p.peek().Kind == TokLBrace {
 			p.next()
