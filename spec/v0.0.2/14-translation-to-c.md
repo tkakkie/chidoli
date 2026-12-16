@@ -64,7 +64,7 @@ translation:
 | `~a` | `~(uint64_t)a` converted to the operand type |
 | Comparisons | C operators |
 | Float `+ - * /`, unary `-` | C operators on `float`/`double` |
-| `and`, `or`, `not` | Lowered to `if` statements that preserve short-circuiting; `!` for `not` |
+| `and`, `or`, `not` | Lowered to `if` and a forward `goto` that preserve short-circuiting, with no C block around the right operand; `!` for `not` |
 | `for cond { body }` | `for (;;) { if (!cond) break; body }`, so C may not assume the loop ends (C11 6.8.5p6) |
 | `a[i]` | Evaluate `i` into a temporary; for signed `i` check `i < 0`; check `i >= N` (comparing as unsigned 64-bit after the sign check); R0201; then `a.e[i]`. For `[0]T`, stop with R0201 after evaluating `i`, with no element access |
 | `a[i]` on a slice, list or string | As above, with the `len` of the struct for `N`; then `a.p[i]`. For a list `len` is its length, not its capacity |
@@ -76,7 +76,7 @@ translation:
 | `wrapping_add` / `_sub` / `_mul` / `_neg` | Compute in `uint64_t`, convert to the operand type |
 | `wrapping_shl(a, n)` | Check `n < width` (R0103); `(uint64_t)a << (int)n` converted to the operand type |
 | `select(c, a, b)` | Evaluate `c`, `a`, `b` into temporaries in order, then `c ? a : b` |
-| `zeroed()` | A temporary initialized with `{0}` |
+| `zeroed()` | For an integer `0`, for a float `0.0`, for `bool` `false`; for a struct or an array a temporary whose bytes are all set to zero with `memset`. A global constant may instead keep the zero bytes that C gives an object of static storage without an initializer |
 | `filled(v)` | Evaluate `v` once into a temporary (also when `N` is 0), then copy it into each element |
 | `copy(x)` | Plain C assignment |
 | `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says, which gives the address `p`. For a slice write every element (all bytes zero, or `v` from its temporary); the result is `{p, n}`. For a list write nothing; the result is `{p, 0, n}` |
@@ -88,6 +88,12 @@ translation:
 | `print(x)` | `chd_print_<type>(x)` (14.8) |
 | `assert(c)` | `if (!c) chd_stop(R0301, ...)` |
 | `clock_ns()` | `clock_gettime(CLOCK_MONOTONIC)` converted to nanoseconds, or the virtual clock (10.4) |
+
+For any program within the limits of 12.6, the C never has more than 256 brackets of
+one kind (`{`, `(` or `[`) open at the same time, which Clang and GCC accept
+without a flag. The braces of C initializers count too. So a check and its stop open no C block of
+their own, an `else if` is not nested in the `else` before it, and the mark of an arena
+is set by assignments.
 
 **14.6** Evaluation order. Every subexpression that calls a function, can
 stop, or reads a value that an earlier subexpression could change is
@@ -118,9 +124,12 @@ always reached first (11.4):
 - A chidoli function with parameters takes one C parameter: a pointer to a
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
-  address, and keeps it until the call returns; the callee reads the
-  parameters through it. Its members for parameters with a mode are those of
-  14.14. So arguments never use the C argument area, whose
+  address, and keeps it until the call returns. On entry the callee copies
+  each member that is an integer, a float, a `bool`, a pointer (14.14), a slice or a
+  string into a `const` local of the same type and uses that from then on, so
+  that C can see that no write through another pointer changes it; it reads
+  a struct or an array that is passed by value through the pointer. The members for
+  parameters with a mode are those of 14.14. So arguments never use the C argument area, whose
   size the C calling convention sets, not the frame cost (with 4,096 `i8`
   parameters it would hold 4,096 slots of 8 bytes on x86-64).
 - `int main(void)` creates a thread whose stack is 256 MiB plus 1 MiB for
@@ -243,8 +252,9 @@ and 11.6 (accepted and stopping) apply to this translation.
 The pointer is the address of the argument's place, taken after its indices
 are checked (6.21), or of the temporary that holds the argument's value when it
 is not a place. That temporary, like the parameter struct, lives until the call
-returns. Every use of a parameter held as a pointer goes through it; a slice is used as the
-struct itself.
+returns. Every use of a parameter held as a pointer goes through that pointer, so a list's
+`len` is read anew after every call that could change it; a slice is used as the struct
+itself.
 
 For an array passed as a slice, `p` is the address of `e[0]` and `len` is `N`;
 for a `[0]T`, `p` is a null pointer, which is never used, because
