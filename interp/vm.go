@@ -65,10 +65,11 @@ func (ev *evaluator) pushFrame(fn *FnDecl, code []instr, numArgs int) {
 
 func (ev *evaluator) closeArena(ar *arenaObj) {
 	ar.closed = true
-	for _, m := range ar.allocs {
-		m.buf = nil
+	if ar.mem != nil && ar.mem.buf != nil {
+		buf := ar.mem.buf
+		ar.mem.buf = nil
+		ev.freeArenaMem(buf)
 	}
-	ar.allocs = nil
 	ev.arenaBudgetUsed -= ar.capacity
 }
 
@@ -94,9 +95,8 @@ func (ev *evaluator) unwindFrame(fr frame) {
 		clear(ev.operands[fr.opBase:])
 		ev.operands = ev.operands[:fr.opBase]
 	}
-	if len(ev.pendingBorrows) > fr.borrowBase {
-		clear(ev.pendingBorrows[fr.borrowBase:])
-		ev.pendingBorrows = ev.pendingBorrows[:fr.borrowBase]
+	if n := len(ev.pendingBorrows) - fr.borrowBase; n > 0 {
+		ev.popBorrows(n)
 	}
 	if fr.fn != nil {
 		ev.stackUsed -= fr.fn.FrameCost
@@ -155,7 +155,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(ins.val)
 
 		case opPushString:
-			ev.pushOp(Value{ref: &strView{mem: &memObj{id: ev.nextID(), buf: ins.bytes}}})
+			ev.pushOp(Value{ref: &strView{mem: &memObj{id: ev.nextID(), buf: ins.bytes}, off: 0, length: int64(len(ins.bytes))}})
 
 		case opLoadIdent:
 			var s localSlot
@@ -270,8 +270,17 @@ func (ev *evaluator) exec() {
 			if capVal > ArenaBudget-ev.arenaBudgetUsed {
 				stopf("R0502", ins.pos, "arena budget exceeded")
 			}
+			var buf []byte
+			if capVal > 0 {
+				var err error
+				buf, err = ev.allocArenaMem(capVal)
+				if err != nil {
+					panic(&StopError{IsMemErr: true})
+				}
+			}
 			ev.arenaBudgetUsed += capVal
 			ar := &arenaObj{id: ev.nextID(), capacity: capVal}
+			ar.mem = &memObj{id: ev.nextID(), arena: ar, buf: buf}
 			fr.locals[ins.arg] = localSlot{ref: ar}
 			ev.openArenas = append(ev.openArenas, ar)
 
@@ -312,11 +321,11 @@ func (ev *evaluator) exec() {
 			case TyList:
 				lh := base.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
-				ev.pushPlace(placeRef{mem: lh.mem, off: idx * lh.elemSize, typ: base.typ.Elem})
+				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemSize, typ: base.typ.Elem})
 			case TyStr:
 				sv := base.ref.(*strView)
-				idx := checkIndex(iv, ins.flag, int64(len(sv.mem.buf)), ins.pos)
-				ev.pushPlace(placeRef{mem: sv.mem, off: idx, typ: TypeU8})
+				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx, typ: TypeU8})
 			default:
 				internalf("cannot index type kind %d", base.typ.Kind)
 			}
@@ -368,7 +377,7 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized string")
 				}
 				checkArena(sv.mem)
-				ev.pushOp(Value{u: uint64(len(sv.mem.buf))})
+				ev.pushOp(Value{u: uint64(sv.length)})
 			default:
 				internalf("unexpected .len receiver type kind %d", p.typ.Kind)
 			}
@@ -398,7 +407,7 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized string")
 				}
 				checkArena(sv.mem)
-				ev.pushOp(Value{u: uint64(len(sv.mem.buf))})
+				ev.pushOp(Value{u: uint64(sv.length)})
 			default:
 				internalf("unexpected .len receiver type kind %d", ins.typ.Kind)
 			}
@@ -427,12 +436,12 @@ func (ev *evaluator) exec() {
 				lh := bv.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
 				checkArena(lh.mem)
-				ev.pushOp(readVal(lh.mem.buf, idx*lh.elemSize, ins.typ.Elem))
+				ev.pushOp(readVal(lh.mem.buf, lh.off+idx*lh.elemSize, ins.typ.Elem))
 			case TyStr:
 				sv := bv.ref.(*strView)
-				idx := checkIndex(iv, ins.flag, int64(len(sv.mem.buf)), ins.pos)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
 				checkArena(sv.mem)
-				ev.pushOp(Value{u: uint64(sv.mem.buf[idx])})
+				ev.pushOp(Value{u: uint64(sv.mem.buf[sv.off+idx])})
 			default:
 				internalf("cannot index type kind %d", ins.typ.Kind)
 			}
@@ -451,7 +460,7 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			if ins.typ.Kind == TySlice && ins.typ2.Kind == TyArray {
 				mem := &memObj{id: ev.nextID(), buf: v.bytes()}
-				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len}})
+				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len, viewID: ev.nextID()}})
 			} else {
 				ev.pushArg(ev.newValueSlot(ins.typ, v))
 			}
@@ -466,7 +475,7 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			switch ins.typ.Kind {
 			case TyArray:
-				sv := &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
+				sv := &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len, viewID: ev.nextID()}
 				ev.pushArg(localSlot{ref: sv})
 			case TySlice:
 				sv, _ := v.ref.(*sliceView)
@@ -481,9 +490,7 @@ func (ev *evaluator) exec() {
 
 		case opCallUser:
 			if ins.arg > 0 {
-				newLen := len(ev.pendingBorrows) - ins.arg
-				clear(ev.pendingBorrows[newLen:])
-				ev.pendingBorrows = ev.pendingBorrows[:newLen]
+				ev.popBorrows(ins.arg)
 			}
 			if ev.stackUsed+ins.fn.FrameCost > StackBudget {
 				stopf("R0401", ins.pos, "stack budget exceeded")
@@ -509,8 +516,19 @@ func (ev *evaluator) exec() {
 }
 
 func (ev *evaluator) popBorrows(n int) {
+	if n <= 0 {
+		return
+	}
 	newLen := len(ev.pendingBorrows) - n
-	clear(ev.pendingBorrows[newLen:])
+	for i := newLen; i < len(ev.pendingBorrows); i++ {
+		rec := ev.pendingBorrows[i]
+		if rec.isMut {
+			ev.mutBorrows.remove(rec)
+		} else {
+			ev.refBorrows.remove(rec)
+		}
+		ev.pendingBorrows[i] = borrowRec{}
+	}
 	ev.pendingBorrows = ev.pendingBorrows[:newLen]
 }
 
@@ -532,9 +550,9 @@ func (ev *evaluator) execBuiltin(ins instr) {
 				checkArena(sv.mem)
 			}
 			if ev.writeLine != nil {
-				line := make([]byte, len(sv.mem.buf)+1)
-				copy(line, sv.mem.buf)
-				line[len(sv.mem.buf)] = '\n'
+				line := make([]byte, sv.length+1)
+				copy(line, sv.mem.buf[sv.off:sv.off+sv.length])
+				line[sv.length] = '\n'
 				if err := ev.writeLine(line); err != nil {
 					panic(&StopError{IsWriteErr: true})
 				}
@@ -622,8 +640,11 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		slot := ev.popArg()
 		ev.popBorrows(1)
 		elem := ins.typ.Elem
-		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
-		ev.pushOp(Value{ref: &sliceView{mem: mem, off: 0, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
+		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		if total := n * elem.Size; total > 0 {
+			clear(mem.buf[start : start+total])
+		}
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
 
 	case CallAllocFilled:
 		v := ev.popOp()
@@ -631,26 +652,27 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		slot := ev.popArg()
 		ev.popBorrows(1)
 		elem := ins.typ.Elem
-		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
 		if n > 0 {
 			elemSz := elem.Size
-			writeVal(mem.buf, 0, elem, v)
 			total := n * elemSz
+			dst := mem.buf[start : start+total]
+			writeVal(dst, 0, elem, v)
 			for filled := elemSz; filled < total; {
 				chunk := min(filled, total-filled)
-				copy(mem.buf[filled:filled+chunk], mem.buf[:chunk])
+				copy(dst[filled:filled+chunk], dst[:chunk])
 				filled += chunk
 			}
 		}
-		ev.pushOp(Value{ref: &sliceView{mem: mem, off: 0, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
 
 	case CallAllocList:
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
 		ev.popBorrows(1)
 		elem := ins.typ.Elem
-		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
-		ev.pushOp(Value{ref: &listHeader{mem: mem, elemSize: elem.Size, length: 0, capacity: n}})
+		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		ev.pushOp(Value{ref: &listHeader{mem: mem, off: start, elemSize: elem.Size, length: 0, capacity: n}})
 
 	case CallAppend:
 		v := ev.popOp()
@@ -661,7 +683,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if lh.length >= lh.capacity {
 			stopf("R0504", ins.pos, "append to full list")
 		}
-		writeVal(lh.mem.buf, lh.length*lh.elemSize, ins.typ, v)
+		writeVal(lh.mem.buf, lh.off+lh.length*lh.elemSize, ins.typ, v)
 		lh.length++
 
 	case CallClear:
@@ -675,13 +697,16 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		slot0 := ev.popArg()
 		ev.popBorrows(ins.arg)
 		sv := slot1.ref.(*sliceView)
+		checkArena(sv.mem)
 		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
 		if !isValidUTF8(bytes) {
 			stopf("R0505", ins.pos, "invalid UTF-8")
 		}
-		mem := ev.allocArena(slot0.ref.(*arenaObj), sv.length, 1, 1, ins.pos)
-		copy(mem.buf, bytes)
-		ev.pushOp(Value{ref: &strView{mem: mem}})
+		mem, start := ev.allocArena(slot0.ref.(*arenaObj), sv.length, 1, 1, ins.pos)
+		if sv.length > 0 {
+			copy(mem.buf[start:start+sv.length], bytes)
+		}
+		ev.pushOp(Value{ref: &strView{mem: mem, off: start, length: sv.length}})
 
 	case CallIsUTF8:
 		var sv *sliceView
