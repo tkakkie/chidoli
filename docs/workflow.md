@@ -564,8 +564,9 @@ specification".
   push to `main` and every night: comparison with the interpreter,
   generated-C checks, random programs, script tests. Benchmarks run nightly, or on a pull
   request labeled `bench`. The last two tiers are in
-  `.github/workflows/nightly.yml`; a missed benchmark target there is only
-  reported (#121).
+  `.github/workflows/nightly.yml`; there a missed compile-time target is
+  reported, and fails from the third nightly run in a row; a reproduced
+  slowdown against the last passing nightly fails at once.
 - **Split, then cache.** Conformance tests run one job per chapter directory
   (`tests/<version>/<chapter>/`) once they take more than a minute.
   `setup-go` caches modules and builds.
