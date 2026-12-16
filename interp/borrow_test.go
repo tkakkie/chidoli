@@ -127,6 +127,9 @@ fn main() {
 
 	t.Run("conflicting_pending_mut_borrow_still_detected", func(t *testing.T) {
 		t.Parallel()
+		// Static checks reject this program (E5009, rule 8.7); the
+		// interpreter's check.go does not enforce E5009, so Run catches it
+		// as an internal borrow conflict.
 		src := `fn combine(x: ref i64, y: i64) -> i64 {
     return x + y
 }
@@ -147,8 +150,9 @@ fn main() {
 `
 		cp := mustCheck(t, src)
 		stop, _ := runWithStats(cp, RunOptions{VirtualClock: true})
-		if stop == nil || !stop.IsInternal {
-			t.Fatalf("got stop=%+v, want IsInternal=true", stop)
+		const wantMsg = "conflicting borrows in call to down"
+		if stop == nil || !stop.IsInternal || stop.Msg != wantMsg {
+			t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, wantMsg)
 		}
 	})
 }

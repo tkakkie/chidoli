@@ -24,7 +24,7 @@ func TestCLIExits104OnArenaRefusal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var stdout bytes.Buffer
+	var stdout, stderr bytes.Buffer
 	code := runCLIWithOpts([]string{file}, interp.RunOptions{
 		WriteLine: func(b []byte) error {
 			_, err := stdout.Write(b)
@@ -34,11 +34,14 @@ func TestCLIExits104OnArenaRefusal(t *testing.T) {
 			return nil, errors.New("refused")
 		},
 		FreeArena: func([]byte) {},
-	})
+	}, &stderr)
 	if code != 104 {
 		t.Fatalf("exit code = %d, want 104", code)
 	}
 	if stdout.String() != "42\n" {
 		t.Fatalf("stdout = %q, want %q", stdout.String(), "42\n")
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
 	}
 }
