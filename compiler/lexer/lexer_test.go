@@ -88,6 +88,8 @@ func TestTerminators(t *testing.T) {
 
 func TestDiagnostics(t *testing.T) {
 	const ampHelp = "There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`."
+	const loopHelp = "Write `for cond {` or `for {`."
+	const globalHelp = "Write a top-level `let`."
 	for _, tc := range []struct {
 		name, source, code string
 		line, column       int
@@ -103,6 +105,18 @@ func TestDiagnostics(t *testing.T) {
 		{"malformed number", "x\r\n  -1.2.3", "E1002", 2, 4, ""},
 		{"overflow with suffix", "18446744073709551616x", "E1002", 1, 1, ""},
 		{"leading dot", "x = .5", "E1002", 1, 5, ""},
+		// Rule 13.5 requires a suggestion for each of these tokens.
+		{"logical and", "x && y", "E1003", 1, 3, "Write `and`."},
+		{"logical or", "x || y", "E1003", 1, 3, "Write `or`."},
+		{"logical negation", "!x", "E1003", 1, 1, "Write `not`."},
+		{"increment", "x++", "E1003", 1, 2, "Write `x += 1`."},
+		{"short declaration", "x := 1", "E1003", 1, 3, "Write `let x = ...` or `var x = ...`."},
+		{"ternary", "c ? a : b", "E1003", 1, 3, "There is no ternary operator. Use `select(c, a, b)` or `if`."},
+		{"while", "while", "E1004", 1, 1, loopHelp},
+		{"loop", "loop", "E1004", 1, 1, loopHelp},
+		{"do", "do", "E1004", 1, 1, loopHelp},
+		{"const", "const", "E1004", 1, 1, globalHelp},
+		{"static", "static", "E1004", 1, 1, globalHelp},
 		{"range", "x = 0..=2", "E1003", 1, 6, "Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow."},
 		{"longest forbidden token", "x--y", "E1003", 1, 2, "Write `x -= 1`."},
 		{"unary ampersand", "f(&x)", "E1003", 1, 3, ampHelp},

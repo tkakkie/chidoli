@@ -17,10 +17,9 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "check" {
-		// A closed stdout pipe must return a usage error from the write.
-		signal.Ignore(syscall.SIGPIPE)
-	}
+	// Let writes to closed pipes return errors. A caught disposition is
+	// reset on exec, so children start with the default SIGPIPE action.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	os.Exit(recoverInternal(os.Stderr, func() int { return run(os.Args[1:], os.Stderr) }))
 }
 
@@ -40,8 +39,18 @@ func run(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage error:", err)
 		return 2
 	}
+	var signals interrupts
+	if options.command == "build" || options.command == "run" {
+		ch := make(chan os.Signal, 2)
+		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
+		defer signal.Stop(ch)
+		signals = ch
+	}
 	path := options.source
 	source, info, err := readSource(path)
+	if interrupted := signals.pending(); interrupted != 0 {
+		return interrupted
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "usage error: cannot read %q: %q\n", path, err.Error())
 		return 2
@@ -55,15 +64,18 @@ func run(args []string, stderr io.Writer) int {
 	if options.command == "build" {
 		outputs, err := reserveOutputs(options)
 		if err != nil {
+			if interrupted := signals.pending(); interrupted != 0 {
+				return interrupted
+			}
 			return usage(stderr, err)
 		}
 		defer outputs.cleanup()
-		return compileSource(options, source, outputs, stderr)
+		return compileSource(options, source, outputs, stderr, signals)
 	}
-	return compileSource(options, source, nil, stderr)
+	return compileSource(options, source, nil, stderr, signals)
 }
 
-func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer) int {
+func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) int {
 	var dir, cFile string
 	var generated *os.File
 	defer func() {
@@ -75,8 +87,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		}
 	}()
 	costs, diagnostic, err := sourceToC(options, source, func() (io.Writer, error) {
-		var err error
-		dir, err = os.MkdirTemp("", "chidoli-")
+		tempRoot, err := filepath.Abs(os.TempDir())
+		if err != nil {
+			return nil, err
+		}
+		dir, err = os.MkdirTemp(tempRoot, "chidoli-")
 		if err != nil {
 			return nil, err
 		}
@@ -84,6 +99,9 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		generated, err = os.Create(cFile)
 		return generated, err
 	})
+	if interrupted := signals.pending(); interrupted != 0 {
+		return interrupted
+	}
 	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(options.source))
 		return 1
@@ -100,7 +118,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		}
 	}
 	exe := filepath.Join(dir, "program")
-	if err := compileC(cFile, exe, options.sanitize, stderr); err != nil {
+	interrupted, err := signals.compileC(cFile, exe, options.sanitize, stderr)
+	if interrupted != 0 {
+		return interrupted
+	}
+	if err != nil {
 		return usage(stderr, err)
 	}
 	if err := checkStackReports(dir, costs); err != nil {
@@ -108,12 +130,16 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		return 3
 	}
 	if outputs == nil {
-		return execute(exe, stderr)
+		return signals.execute(exe, stderr)
+	}
+	if interrupted := signals.pending(); interrupted != 0 {
+		return interrupted
 	}
 	if err := outputs.exe.write(exe, true); err != nil {
 		return usage(stderr, err)
 	}
-	return 0
+	// The output is complete, but a caller that was interrupted must see it.
+	return signals.pending()
 }
 
 func sourceToC(options options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *lexer.Diagnostic, error) {

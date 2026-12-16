@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -136,7 +139,7 @@ func TestBuildOutputFailureIsUsageError(t *testing.T) {
 					t.Fatal(err)
 				}
 				var stderr bytes.Buffer
-				if code := compileSource(opts, sourceText, outputs, &stderr); code != 2 ||
+				if code := compileSource(opts, sourceText, outputs, &stderr, nil); code != 2 ||
 					!strings.HasPrefix(stderr.String(), "usage error: open "+target+":") {
 					t.Fatalf("exit %d and stderr %q, want a write usage error at %s", code, stderr.String(), target)
 				}
@@ -223,5 +226,187 @@ func TestStackReportLimits(t *testing.T) {
 				t.Fatalf("stack check error = %v, want error containing %q", err, tc.wantError)
 			}
 		})
+	}
+}
+
+func TestBuildAddsExecuteBitsToExistingOutput(t *testing.T) {
+	dir := t.TempDir()
+	source := testFile(t, filepath.Join(dir, "source.chi"), "fn main() {}\n", 0600)
+	binary := testFile(t, filepath.Join(dir, "binary"), "new executable", 0600)
+	output := testFile(t, filepath.Join(dir, "out"), "old", 0600)
+	if err := os.Chmod(binary, 0771); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(output, 0644); err != nil {
+		t.Fatal(err)
+	}
+	outputs, err := reserveOutputs(options{source: source, exe: output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outputs.cleanup()
+	if err := outputs.exe.write(binary, true); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0755 {
+		t.Errorf("output mode = %04o, want 0755", got)
+	}
+}
+
+func TestBuildRejectsNonRegularOutputs(t *testing.T) {
+	dir := t.TempDir()
+	source := testFile(t, filepath.Join(dir, "source.chi"), "fn main() {}\n", 0600)
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Reservation must reject these paths before invoking the C compiler.
+	t.Setenv("CC", filepath.Join(dir, "missing-cc"))
+	for _, path := range []string{os.DevNull, fifo} {
+		for _, flag := range []string{"-o", "--emit-c"} {
+			t.Run(filepath.Base(path)+"/"+flag, func(t *testing.T) {
+				args := []string{"build", source, flag, path}
+				if flag == "--emit-c" {
+					args = append(args, "-o", filepath.Join(dir, "out"))
+				}
+				var stderr bytes.Buffer
+				want := fmt.Sprintf("usage error: output must be a regular file: %q\n", path)
+				if code := run(args, &stderr); code != 2 || stderr.String() != want {
+					t.Errorf("exit %d and stderr %q, want exit 2 and stderr %q", code, &stderr, want)
+				}
+			})
+		}
+	}
+}
+
+func TestBuildReplacesRunningExecutable(t *testing.T) {
+	dir := t.TempDir()
+	live := testFile(t, filepath.Join(dir, "live.chi"), "fn main() {\n    print(\"ready\")\n    for {\n    }\n}\n", 0600)
+	next := testFile(t, filepath.Join(dir, "next.chi"), "fn main() {\n    print(\"new\")\n}\n", 0600)
+	output := filepath.Join(dir, "lv")
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink("lv", link); err != nil {
+		t.Fatal(err)
+	}
+	build := func(source string) {
+		t.Helper()
+		var stderr bytes.Buffer
+		if code := run([]string{"build", source, "-o", link}, &stderr); code != 0 {
+			t.Fatalf("build exited %d: %s", code, &stderr)
+		}
+	}
+	build(live)
+	original, err := os.Stat(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(output, 0750); err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.Stat(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := testCommand(t, output)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+	if line, err := bufio.NewReader(pipe).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("waiting for old program: %q, %v", line, err)
+	}
+	build(next)
+	if out, err := testCommand(t, link).CombinedOutput(); err != nil || string(out) != "new\n" {
+		t.Errorf("replacement executable returned %q, %v", out, err)
+	}
+	current, err := os.Stat(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantMode := old.Mode().Perm() | original.Mode().Perm()&0111
+	if os.SameFile(old, current) || current.Mode().Perm() != wantMode {
+		t.Errorf("output identity or mode: same inode=%v, mode=%04o, want mode %04o", os.SameFile(old, current), current.Mode().Perm(), wantMode)
+	}
+	if target, err := os.Readlink(link); err != nil || target != "lv" {
+		t.Errorf("output symlink changed: %q, %v", target, err)
+	}
+
+	t.Setenv("CC", filepath.Join(dir, "missing-cc"))
+	var stderr bytes.Buffer
+	if code := run([]string{"build", live, "-o", link}, &stderr); code != 2 {
+		t.Errorf("failed compilation exited %d: %s", code, &stderr)
+	}
+	afterFailure, err := os.Stat(output)
+	if err != nil || !os.SameFile(current, afterFailure) {
+		t.Errorf("failed build replaced the executable: %v", err)
+	}
+	if out, err := testCommand(t, link).CombinedOutput(); err != nil || string(out) != "new\n" {
+		t.Errorf("executable after failed build returned %q, %v", out, err)
+	}
+}
+
+func TestBuildWithDashPrefixedTMPDIR(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("-tmp", 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", "-tmp")
+	source := testFile(t, "main.chi", "fn main() {}\n", 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", source}, &stderr); code != 0 {
+		t.Fatalf("exit %d, stderr %s", code, &stderr)
+	}
+	if entries, err := os.ReadDir("-tmp"); err != nil || len(entries) != 0 {
+		t.Errorf("temporary directory not cleared: %v, %v", entries, err)
+	}
+}
+
+func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
+	dir := t.TempDir()
+	source := testFile(t, filepath.Join(dir, "source.chi"), "fn main() {}\n", 0600)
+	binary := testFile(t, filepath.Join(dir, "binary"), "new executable", 0700)
+	output := testFile(t, filepath.Join(dir, "out"), "old", 0600)
+	if err := os.Chmod(binary, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0700)
+	if temp, err := os.CreateTemp(dir, "probe"); err == nil {
+		temp.Close()
+		os.Remove(temp.Name())
+		t.Skip("can create files in the read-only directory")
+	} else if !os.IsPermission(err) {
+		t.Fatal(err)
+	}
+	outputs, err := reserveOutputs(options{source: source, exe: output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outputs.cleanup()
+	if err := outputs.exe.write(binary, true); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(output); err != nil || string(data) != "new executable" {
+		t.Errorf("output = %q, %v", data, err)
+	}
+	info, err := os.Stat(output)
+	if err != nil || !os.SameFile(outputs.exe.info, info) {
+		t.Errorf("output was replaced: %v", err)
+	}
+	if err == nil && info.Mode().Perm() != 0700 {
+		t.Errorf("output mode = %04o, want 0700", info.Mode().Perm())
 	}
 }

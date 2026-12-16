@@ -337,7 +337,7 @@ static ssize_t test_writev(int fd, const struct iovec *parts, int count) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	if err := compileC(cFile, exe, false, &stderr); err != nil {
+	if _, err := interrupts(nil).compileC(cFile, exe, false, &stderr); err != nil {
 		t.Fatalf("compile with writev shim: %v\n%s", err, stderr.String())
 	}
 	for _, tc := range []struct {
@@ -504,7 +504,7 @@ fn main() {
 		t.Errorf("generated %d definitions of [2]i32, want one", count)
 	}
 	rebuilt := filepath.Join(dir, "rebuilt")
-	if err := compileC(cFile, rebuilt, false, &stderr); err != nil {
+	if _, err := interrupts(nil).compileC(cFile, rebuilt, false, &stderr); err != nil {
 		t.Fatalf("standalone compile failed: %v\n%s", err, stderr.String())
 	}
 	for _, bin := range []string{exe, rebuilt} {
