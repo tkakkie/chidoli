@@ -1,0 +1,63 @@
+// rule: 6.9, 12.4
+// expect: run
+// stdout:
+// nan
+// inf
+// -inf
+// -0
+// nan
+// inf
+// -inf
+// -0
+// false
+// true
+// false
+// true
+// true
+// true
+// true
+// true
+// false
+// true
+// false
+// true
+// true
+// true
+// true
+// true
+// end
+let nan32: f32 = 0.0 / 0.0
+let inf32: f32 = 1.0 / 0.0
+let ninf32: f32 = -1.0 / 0.0
+let nzero32: f32 = -0.0
+let nan64: f64 = 0.0 / 0.0
+let inf64: f64 = 1.0 / 0.0
+let ninf64: f64 = -1.0 / 0.0
+let nzero64: f64 = -0.0
+
+fn main() {
+    print(nan32)
+    print(inf32)
+    print(ninf32)
+    print(nzero32)
+    print(nan64)
+    print(inf64)
+    print(ninf64)
+    print(nzero64)
+    print(nan32 == nan32)
+    print(nan32 != nan32)
+    print(nan32 < inf32)
+    print(inf32 > ninf32)
+    print(inf32 == inf32)
+    print(ninf32 == ninf32)
+    print(nzero32 == 0.0)
+    print(1.0 / nzero32 == ninf32)
+    print(nan64 == nan64)
+    print(nan64 != nan64)
+    print(nan64 < inf64)
+    print(inf64 > ninf64)
+    print(inf64 == inf64)
+    print(ninf64 == ninf64)
+    print(nzero64 == 0.0)
+    print(1.0 / nzero64 == ninf64)
+}

@@ -94,7 +94,7 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- C compiler: %s\n", benchutil.CmdFirstLine(cc, "--version"))
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
 	fmt.Fprintf(w, "- Runs per version: %d (alternating chidoli, checked C, unchecked C)\n", runs)
-	fmt.Fprintf(w, "- Allocations: none (v0.0.1 allocates nothing; all arrays live on the stack)\n")
+	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only (no slices, lists, arenas, or strings); slices uses an arena\n")
 }
 
 func printReport(cc string, runs int, results []workloadResult) {
