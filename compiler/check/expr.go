@@ -6,7 +6,7 @@ import (
 )
 
 type expression struct {
-	typ           *valueType
+	typ           *checkedType
 	bad           bool // Some errors preserve the type, but prevent its contextual use.
 	global        *ast.Binding
 	local         *local
@@ -50,13 +50,13 @@ func anchor(e ast.Expr) lexer.Position {
 
 // A nil expectation means no context. The unknown sentinel means a required
 // context could not be determined, so context-dependent inference is disabled.
-func (c *checker) expr(e ast.Expr, want *valueType) expression {
+func (c *checker) expr(e ast.Expr, want *checkedType) expression {
 	return c.recordBodyExpr(ungroup(e), c.require(e, c.exprType(e, want), want))
 }
 
 // exprType propagates the expectation to operands. The caller checks the
 // result against the expectation, allowing borrow arguments to adapt it.
-func (c *checker) exprType(e ast.Expr, want *valueType) expression {
+func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	if kind := c.literalKind(e); kind != nonLiteral {
 		if want == unknown {
 			return expression{typ: unknown}
@@ -127,7 +127,7 @@ func (c *checker) forbidden(at lexer.Position) expression {
 	return invalid()
 }
 
-func (c *checker) require(node ast.Expr, e expression, want *valueType) expression {
+func (c *checker) require(node ast.Expr, e expression, want *checkedType) expression {
 	if !e.known() || want == nil || want == unknown {
 		return e
 	}
@@ -150,106 +150,133 @@ const (
 	undetermined
 )
 
-func matchTypes(a, b *valueType) int {
+func matchTypes(a, b *checkedType) int {
 	result := matching
-	for a.elem != nil && b.elem != nil {
+	for {
+		if a.kind == unknownKind || b.kind == unknownKind {
+			return undetermined
+		}
 		if a.kind != b.kind {
 			return mismatch
 		}
-		if a.array() {
+		// exhaustiveness: omit unknownKind
+		switch a.kind {
+		case arrayKind:
 			if a.length < 0 || b.length < 0 {
 				result = undetermined
 			} else if a.length != b.length {
 				return mismatch
 			}
+		case sliceKind, listKind:
+			if a == anyList || b == anyList {
+				if a == b {
+					return result
+				}
+				return mismatch
+			}
+		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind:
+			if a == b {
+				return result
+			}
+			return mismatch
+		default:
+			panic("unexpected type comparison")
 		}
 		a, b = a.elem, b.elem
 	}
-	if a == unknown || b == unknown {
-		return undetermined
-	}
-	if a != b {
-		return mismatch
-	}
-	return result
 }
 
-func (c *checker) useValue(node ast.Expr, want *valueType) expression {
+func (c *checker) useValue(node ast.Expr, want *checkedType) expression {
 	return c.checkCopy(node, c.expr(node, want), want)
 }
 
-func (c *checker) checkCopy(node ast.Expr, e expression, want *valueType) expression {
+func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expression {
 	if e.known() && e.place() && want != unknown {
-		if e.typ.kind != valueKind {
+		switch c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) {
+		case copyForbidden:
 			c.forbidCopy(node, e.typ)
 			e.bad, e.copyError = true, true
-		} else if c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) == 1 {
+		case copyExplicit:
 			c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
 			e.bad, e.copyError = true, true
+		case copyOrdinary, copyUnknown:
+		default:
+			panic("unexpected copy classification")
 		}
 	}
 	return e
 }
 
-func (c *checker) forbidCopy(node ast.Expr, t *valueType) {
+func (c *checker) forbidCopy(node ast.Expr, t *checkedType) {
 	help := "It cannot be copied. Pass it to a function, with two indices for a part of it."
-	if t == arenaType {
+	if t.kind == arenaKind {
 		help = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
 	}
 	c.error(anchor(node), "E6003", "cannot copy a view or arena", help)
 }
 
-// explicitCopy returns 1 for explicit-copy, 0 for ordinary, and -1 for unknown.
-func (c *checker) explicitCopy(t *valueType, active map[*ast.Struct]bool) int {
-	if t.array() {
-		return 1
+type copyKind uint8
+
+const (
+	copyUnchecked copyKind = iota
+	copyUnknown
+	copyOrdinary
+	copyExplicit
+	copyForbidden
+)
+
+func (c *checker) explicitCopy(t *checkedType, active map[*ast.Struct]bool) copyKind {
+	switch t.kind {
+	case arrayKind:
+		return copyExplicit
+	case unknownKind:
+		return copyUnknown
+	case boolKind, integerKind, floatKind:
+		return copyOrdinary
+	case stringKind, sliceKind, listKind, arenaKind:
+		return copyForbidden
+	case structKind:
+	default:
+		panic("unexpected copy type")
 	}
-	if t == unknown || t.record != nil && active[t.record] {
-		return -1
+	if active[t.record] {
+		return copyUnknown
 	}
-	if t.record == nil {
-		return 0
-	}
-	if t.copyKind != 0 {
+	if t.copyKind != copyUnchecked {
 		if c.failures != nil {
 			c.replay(t.record)
 		}
-		if t.copyKind < 0 {
-			return -1
-		}
-		return t.copyKind - 1
+		return t.copyKind
 	}
 	if c.preparing {
 		defer c.finishCapture(t.record, c.startCapture())
 	}
 	active[t.record] = true
 	defer delete(active, t.record)
-	result := 0
+	result := copyOrdinary
 	for _, f := range c.fields[t.record] {
 		switch c.explicitCopy(c.resolve(f.Type), active) {
-		case 1:
-			t.copyKind = 2
-			return 1
-		case -1:
-			result = -1
-		case 0:
+		case copyExplicit:
+			t.copyKind = copyExplicit
+			return copyExplicit
+		case copyUnknown:
+			result = copyUnknown
+		case copyOrdinary:
 		default:
 			panic("unexpected copy classification")
 		}
 	}
-	if result == 0 {
-		t.copyKind = 1
-	} else if c.preparing {
-		t.copyKind = -1
+	if result == copyOrdinary || c.preparing {
+		t.copyKind = result
 	}
 	return result
 }
 
-func (c *checker) defaultExpr(e ast.Expr, want *valueType) expression {
+func (c *checker) defaultExpr(e ast.Expr, want *checkedType) expression {
 	return c.expr(e, c.defaultWant(e, want))
 }
 
-func (c *checker) defaultWant(e ast.Expr, want *valueType) *valueType {
+func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 	// exhaustiveness: omit *Group
 	switch n := ungroup(e).(type) {
 	case *ast.ArrayLiteral:
@@ -270,11 +297,11 @@ func (c *checker) defaultWant(e ast.Expr, want *valueType) *valueType {
 	return nil
 }
 
-func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (expression, expression) {
+func (c *checker) pair(left, right ast.Expr, want *checkedType, copyValues bool) (expression, expression) {
 	return c.argumentPair(ast.Argument{Value: left}, ast.Argument{Value: right}, want, copyValues)
 }
 
-func (c *checker) argumentPair(left, right ast.Argument, want *valueType, copyValues bool) (expression, expression) {
+func (c *checker) argumentPair(left, right ast.Argument, want *checkedType, copyValues bool) (expression, expression) {
 	leftLiteral, rightLiteral := c.literalKind(left.Value) != nonLiteral, c.literalKind(right.Value) != nonLiteral
 	first, second := left, right
 	if leftLiteral && !rightLiteral {
@@ -291,7 +318,7 @@ func (c *checker) argumentPair(left, right ast.Argument, want *valueType, copyVa
 	return a, b
 }
 
-func (c *checker) pairSecond(second ast.Expr, want *valueType, a expression, mixed, copyValues bool) expression {
+func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, mixed, copyValues bool) expression {
 	firstKnown := a.known() || a.copyError
 	otherWant := want
 	if !firstKnown && (want != nil || mixed) {
@@ -309,11 +336,11 @@ func (c *checker) pairSecond(second ast.Expr, want *valueType, a expression, mix
 	return b
 }
 
-func (c *checker) unary(n *ast.Unary, want *valueType) expression {
+func (c *checker) unary(n *ast.Unary, want *checkedType) expression {
 	switch n.Op.Kind {
 	case "not":
 		arg := c.defaultExpr(n.Value, primitives["bool"])
-		if arg.known() && arg.typ != primitives["bool"] {
+		if arg.known() && arg.typ.kind != boolKind {
 			return c.badOperator(n.Op, "E4002")
 		}
 		return c.operatorResult(primitives["bool"], n.Op, arg)
@@ -324,12 +351,12 @@ func (c *checker) unary(n *ast.Unary, want *valueType) expression {
 	}
 }
 
-func (c *checker) binary(n *ast.Binary, want *valueType) expression {
+func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 	// Right operands nest by precedence or delimiters. Only the left
 	// spine can grow with the token limit.
 	type frame struct {
 		node *ast.Binary
-		want *valueType
+		want *checkedType
 	}
 	var inline [8]frame
 	stack := inline[:0]
@@ -373,7 +400,7 @@ func (c *checker) binary(n *ast.Binary, want *valueType) expression {
 	return result
 }
 
-func (c *checker) binaryAfterLeft(n *ast.Binary, want *valueType, a expression) expression {
+func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression) expression {
 	op := n.Op
 	switch op.Kind {
 	case "and", "or":
@@ -421,7 +448,7 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 	case "%", "&", "|", "^", "~":
 		valid = t.integer()
 	case "==", "!=":
-		valid = valid || t == primitives["bool"]
+		valid = valid || t.kind == boolKind
 		result = primitives["bool"]
 	case "<", "<=", ">", ">=":
 		result = primitives["bool"]

@@ -6,7 +6,7 @@ import (
 	"github.com/tkakkie/chidoli/compiler/ast"
 )
 
-func (c *checker) call(n *ast.Call, want *valueType) expression {
+func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	name := n.Callee.Text
 	if !c.constantContext() {
 		return c.bodyCall(n, want, false)
@@ -26,7 +26,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	return false
 }
 
-func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
+func (c *checker) sharedCall(n *ast.Call, want *checkedType) expression {
 	name := n.Callee.Text
 	t := primitives[name]
 	count := 1
@@ -37,7 +37,7 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		return invalid()
 	}
 	if t != nil {
-		if t == primitives["bool"] {
+		if t.kind == boolKind {
 			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
 			c.uncheckedArguments(n)
 			return invalid()
@@ -63,19 +63,18 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
 			return invalid()
 		}
-		if arg.typ.kind != valueKind {
+		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
+		case copyForbidden:
 			c.forbidCopy(n.Args[0].Value, arg.typ)
 			return invalid()
-		}
-		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
-		case 1:
+		case copyExplicit:
 			if c.copies != nil {
 				c.copies[n.Callee.Position] = arg.typ
 			}
 			return computed(arg.typ, []expression{arg}, func(v []*value) *value { return v[0] })
-		case -1:
+		case copyUnknown:
 			return expression{typ: unknown}
-		case 0:
+		case copyOrdinary:
 			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
 			return invalid()
 		default:
@@ -90,25 +89,25 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
 		c.uncheckedArguments(n)
 		return invalid()
-	} else if name == "zeroed" && want.kind != valueKind {
+	} else if name == "zeroed" && !want.valueOrUnknown() {
 		c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
 		want = unknown
 	}
 	if name == "zeroed" {
 		return immediate(want, zero(want))
 	}
-	elem := want.elem
-	if elem == nil {
-		elem = unknown
+	elem := unknown
+	if want.array() {
+		elem = want.elem
 	}
 	return computed(want, []expression{c.unmarkedArgument(n.Args[0], elem, true)}, func(v []*value) *value {
 		return &value{repeated: v[0]}
 	})
 }
 
-func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression {
+func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expression {
 	length := int64(len(n.Elems))
-	var elem *valueType
+	var elem *checkedType
 	switch {
 	case want == unknown:
 		elem = unknown
@@ -132,13 +131,13 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 			switch {
 			case !e.known() && !e.copyError:
 				want, elem = unknown, unknown
-			case e.typ.kind != valueKind:
+			case !e.typ.valueOrUnknown():
 				c.error(n.Position(), "E4020", "array elements must have a value type", "")
 				want, elem = unknown, unknown
 			default:
 				elem = e.typ
 				if c.lengthLiteral != nil && *c.lengthLiteral {
-					want = &valueType{elem: elem, length: length}
+					want = &checkedType{kind: arrayKind, elem: elem, length: length}
 				} else {
 					want = c.array(n.Position(), length, elem)
 					if want.size == 0 {
@@ -188,7 +187,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	return composite(t, args)
 }
 
-func composite(t *valueType, args []expression) expression {
+func composite(t *checkedType, args []expression) expression {
 	// Clone the operands because execute reuses their backing slice.
 	return computed(t, args, func(v []*value) *value { return &value{elements: slices.Clone(v)} })
 }

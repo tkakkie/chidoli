@@ -31,7 +31,7 @@ struct Sized {
 fn main() {}
 `
 	at := lexer.Position{Line: 3, Column: 12}
-	copies := make(map[lexer.Position]*valueType)
+	copies := make(map[lexer.Position]*checkedType)
 	_, diagnostic := analyzeProgram(parse(t, source), copies)
 	if diagnostic == nil || diagnostic.Code != "E4010" || diagnostic.Position != at {
 		t.Fatalf("got diagnostic %+v, want E4010 at %+v", diagnostic, at)

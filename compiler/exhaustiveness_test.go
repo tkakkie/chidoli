@@ -20,17 +20,14 @@ import (
 const compilerPath = "github.com/tkakkie/chidoli/compiler"
 const omissionPrefix = "// exhaustiveness: omit "
 
-// TestSwitchExhaustiveness checks compiler type switches on the named node
-// interfaces in ast/ast.go against the concrete kinds declared there. Only
-// cases naming a concrete kind count. Single type assertions, if chains,
-// switches on wider interfaces such as any, and value switches are outside
-// this check. Token and operator kind switches rely on their default to
-// catch missed kinds.
+// TestSwitchExhaustiveness checks type switches on the named node interfaces
+// in ast/ast.go and value switches on the checker's typeKind. Single type
+// assertions, if chains, and switches over other types are outside this check.
 //
 // List intentionally omitted kinds on one or more consecutive lines directly
 // above the switch, using "// exhaustiveness: omit " followed by names separated
 // by spaces. Include the pointer star if applicable. Omissions require a
-// default. A switch that names every kind can omit its default.
+// default. A node switch that names every kind can omit its default.
 func TestSwitchExhaustiveness(t *testing.T) {
 	fset := token.NewFileSet()
 	loader := compilerSource{
@@ -69,16 +66,21 @@ func TestSwitchExhaustiveness(t *testing.T) {
 	}
 
 	astPackage := loader.packages[compilerPath+"/ast"]
-	nodes := nodeDomains(astPackage, func(obj *types.TypeName) bool {
+	domains := nodeDomains(astPackage, func(obj *types.TypeName) bool {
 		return fset.Position(obj.Pos()).Filename == filepath.Join("ast", "ast.go")
 	})
-	if len(nodes) == 0 {
+	if len(domains) == 0 {
 		t.Fatal("no node interfaces found in ast/ast.go")
 	}
+	enum, kinds := enumDomain(loader.packages[compilerPath+"/check"], "typeKind")
+	if len(kinds) == 0 {
+		t.Fatal("no checker type kinds found")
+	}
+	domains[enum] = kinds
 	count := 0
 	for _, path := range paths {
 		for _, file := range loader.files[path] {
-			checked, problems := checkSwitches(fset, file, loader.info, nodes)
+			checked, problems := checkSwitches(fset, file, loader.info, domains)
 			count += checked
 			for _, problem := range problems {
 				t.Error(problem)
@@ -86,7 +88,7 @@ func TestSwitchExhaustiveness(t *testing.T) {
 		}
 	}
 	if count == 0 {
-		t.Fatal("no type switches on node interfaces checked")
+		t.Fatal("no node or type kind switches checked")
 	}
 	t.Logf("checked %d switches", count)
 }
@@ -175,7 +177,18 @@ func nodeDomains(pkg *types.Package, fromASTFile func(*types.TypeName) bool) map
 	return domains
 }
 
-func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, nodes map[types.Type]kindDomain) (int, []string) {
+func enumDomain(pkg *types.Package, name string) (types.Type, kindDomain) {
+	enum := pkg.Scope().Lookup(name).Type()
+	kinds := make(kindDomain)
+	for _, name := range pkg.Scope().Names() {
+		if obj, ok := pkg.Scope().Lookup(name).(*types.Const); ok && types.Identical(obj.Type(), enum) {
+			kinds[name] = obj.Val().ExactString()
+		}
+	}
+	return enum, kinds
+}
+
+func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, domains map[types.Type]kindDomain) (int, []string) {
 	omissions := make(map[int][]string)
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
@@ -188,30 +201,38 @@ func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, nodes 
 	count := 0
 	var problems []string
 	ast.Inspect(file, func(n ast.Node) bool {
-		stmt, ok := n.(*ast.TypeSwitchStmt)
-		if !ok {
+		var kinds kindDomain
+		var body *ast.BlockStmt
+		enumSwitch := false
+		switch stmt := n.(type) {
+		case *ast.TypeSwitchStmt:
+			var guard ast.Expr
+			switch assign := stmt.Assign.(type) {
+			case *ast.AssignStmt:
+				guard = assign.Rhs[0]
+			case *ast.ExprStmt:
+				guard = assign.X
+			default:
+				panic("unexpected type switch guard")
+			}
+			kinds, body = domains[types.Unalias(info.TypeOf(guard.(*ast.TypeAssertExpr).X))], stmt.Body
+		case *ast.SwitchStmt:
+			if stmt.Tag != nil {
+				kinds, body, enumSwitch = domains[types.Unalias(info.TypeOf(stmt.Tag))], stmt.Body, true
+			}
+		default:
 			return true
 		}
-		var guard ast.Expr
-		switch assign := stmt.Assign.(type) {
-		case *ast.AssignStmt:
-			guard = assign.Rhs[0]
-		case *ast.ExprStmt:
-			guard = assign.X
-		default:
-			panic("unexpected type switch guard")
-		}
-		kinds := nodes[types.Unalias(info.TypeOf(guard.(*ast.TypeAssertExpr).X))]
 		if kinds == nil {
 			return true
 		}
 		count++
-		pos := fset.PositionFor(stmt.Pos(), false)
+		pos := fset.PositionFor(n.Pos(), false)
 		var omitted []string
 		for line := pos.Line - 1; omissions[line] != nil; line-- {
 			omitted = append(omitted, omissions[line]...)
 		}
-		for _, problem := range missingCases(info, stmt.Body, kinds, omitted) {
+		for _, problem := range missingCases(info, body, kinds, omitted, enumSwitch) {
 			problems = append(problems, fmt.Sprintf("%s:%d: %s", pos.Filename, pos.Line, problem))
 		}
 		return true
@@ -219,21 +240,25 @@ func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, nodes 
 	return count, problems
 }
 
-func missingCases(info *types.Info, body *ast.BlockStmt, kinds kindDomain, omitted []string) []string {
+func missingCases(info *types.Info, body *ast.BlockStmt, kinds kindDomain, omitted []string, enumSwitch bool) []string {
 	handled := make(map[string]bool)
 	hasDefault := false
 	for _, stmt := range body.List {
 		clause := stmt.(*ast.CaseClause)
 		hasDefault = hasDefault || clause.List == nil
 		for _, expr := range clause.List {
-			if tv := info.Types[expr]; tv.IsType() {
+			if tv := info.Types[expr]; enumSwitch && tv.Value != nil {
+				handled[tv.Value.ExactString()] = true
+			} else if tv.IsType() {
 				handled[typeKey(tv.Type)] = true
 			}
 		}
 	}
 
 	var problems []string
-	if len(omitted) != 0 && !hasDefault {
+	if enumSwitch && !hasDefault {
+		problems = append(problems, "type kind switch requires a default")
+	} else if len(omitted) != 0 && !hasDefault {
 		problems = append(problems, "omitted kinds require a default")
 	}
 	excluded := make(map[string]bool)
@@ -273,6 +298,8 @@ func (*First) position() {}
 func (*First) expr() {}
 type Second struct { First }
 type Alias = Second
+type Kind uint8
+const ( firstKind Kind = iota; secondKind )
 `
 	tests := []struct {
 		name, body string
@@ -288,11 +315,14 @@ type Alias = Second
 		{"intentional omission", "// exhaustiveness: omit *Second\nswitch x.(type) { case *First: default: }", nil},
 		{"handled omission", "// exhaustiveness: omit *Second\nswitch x.(type) { case *First, *Second: default: }",
 			[]string{"omitted kind also handled: *Second"}},
+		{"missing enum kind", "switch k { case firstKind: default: }", []string{"missing kinds: secondKind"}},
+		{"enum requires default", "switch k { case firstKind, secondKind: }", []string{"type kind switch requires a default"}},
+		{"intentional enum omission", "// exhaustiveness: omit secondKind\nswitch k { case firstKind: default: }", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			fset := token.NewFileSet()
-			prefix := declarations + "func visit(x Expr) {\n"
+			prefix := declarations + "func visit(x Expr, k Kind) {\n"
 			source := prefix + tt.body + "\n}"
 			file, err := parser.ParseFile(fset, "sample.go", source, parser.ParseComments)
 			if err != nil {
@@ -304,8 +334,10 @@ type Alias = Second
 			if err != nil {
 				t.Fatal(err)
 			}
-			nodes := nodeDomains(pkg, func(*types.TypeName) bool { return true })
-			count, got := checkSwitches(fset, file, info, nodes)
+			domains := nodeDomains(pkg, func(*types.TypeName) bool { return true })
+			enum, kinds := enumDomain(pkg, "Kind")
+			domains[enum] = kinds
+			count, got := checkSwitches(fset, file, info, domains)
 			want := slices.Clone(tt.want)
 			for i, message := range want {
 				line := 1 + strings.Count(prefix+tt.body[:strings.Index(tt.body, "switch")], "\n")

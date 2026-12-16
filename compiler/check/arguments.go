@@ -3,8 +3,8 @@ package check
 import "github.com/tkakkie/chidoli/compiler/ast"
 
 var (
-	anyList   = &valueType{kind: listKind}
-	byteSlice = &valueType{kind: sliceKind, elem: primitives["u8"], size: 16}
+	anyList   = &checkedType{kind: listKind}
+	byteSlice = &checkedType{kind: sliceKind, elem: primitives["u8"], size: 16}
 )
 
 func (c *checker) uncheckedArguments(n *ast.Call) {
@@ -36,7 +36,7 @@ func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
 	return false
 }
 
-func (c *checker) unmarkedArgument(arg ast.Argument, want *valueType, copyValue bool) expression {
+func (c *checker) unmarkedArgument(arg ast.Argument, want *checkedType, copyValue bool) expression {
 	if !c.argumentMode(arg, false) {
 		return invalid()
 	}
@@ -46,7 +46,7 @@ func (c *checker) unmarkedArgument(arg ast.Argument, want *valueType, copyValue 
 	return c.expr(arg.Value, want)
 }
 
-func (c *checker) borrowArgument(arg ast.Argument, want *valueType, mutable bool) expression {
+func (c *checker) borrowArgument(arg ast.Argument, want *checkedType, mutable bool) expression {
 	e := c.checkBorrow(arg, want, mutable)
 	c.recordBorrow(arg)
 	return e
@@ -58,7 +58,7 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 	}
 }
 
-func (c *checker) checkBorrow(arg ast.Argument, want *valueType, mutable bool) expression {
+func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable bool) expression {
 	if !c.argumentMode(arg, mutable) {
 		return invalid()
 	}
@@ -84,7 +84,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want *valueType, mutable bool) e
 	return c.recordBodyExpr(ungroup(node), e)
 }
 
-func (c *checker) borrowType(node ast.Expr, e expression, want *valueType) expression {
+func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) expression {
 	if !e.known() {
 		return e
 	}
@@ -96,7 +96,7 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *valueType) expre
 		adapted.kind, adapted.length = e.typ.kind, e.typ.length
 		return c.require(node, e, &adapted)
 	}
-	if want == byteSlice && e.typ == stringType {
+	if want == byteSlice && e.typ.kind == stringKind {
 		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take a slice, list or array of `u8`.")
 		return invalid()
 	}

@@ -8,7 +8,7 @@ import (
 )
 
 type local struct {
-	typ     *valueType
+	typ     *checkedType
 	binding *ast.Binding // nil for a parameter, range counter or arena
 	mutable bool
 }
@@ -32,7 +32,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 	}
 }
 
-func (c *checker) declareLocal(name lexer.Token, typ *valueType, binding *ast.Binding) {
+func (c *checker) declareLocal(name lexer.Token, typ *checkedType, binding *ast.Binding) {
 	if c.locals[name.Text] != nil || c.names[name.Text] != nil || predeclared(name.Text) {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		if !predeclared(name.Text) {
@@ -41,7 +41,7 @@ func (c *checker) declareLocal(name lexer.Token, typ *valueType, binding *ast.Bi
 		return
 	}
 	c.naming(name, false)
-	mutable := typ == arenaType
+	mutable := typ.kind == arenaKind
 	if binding != nil {
 		mutable = binding.Keyword == "var"
 	}
@@ -56,7 +56,7 @@ func (c *checker) leaveScope(mark int) {
 	c.localNames = c.localNames[:mark]
 }
 
-func (c *checker) block(block *ast.Block, result *valueType) {
+func (c *checker) block(block *ast.Block, result *checkedType) {
 	mark := len(c.localNames)
 	for _, stmt := range block.Stmts {
 		c.statement(stmt, result)
@@ -64,7 +64,7 @@ func (c *checker) block(block *ast.Block, result *valueType) {
 	c.leaveScope(mark)
 }
 
-func (c *checker) statement(stmt ast.Stmt, result *valueType) {
+func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
 	switch n := stmt.(type) {
 	case *ast.Binding:
 		t := c.resolveIn(n.Type, localType)
@@ -78,6 +78,7 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 			t = unknown
 		} else if t.view() {
 			var help string
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind arenaKind
 			switch t.kind {
 			case sliceKind:
 				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`."
@@ -155,7 +156,7 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 
 func (c *checker) condition(node ast.Expr) {
 	e := c.defaultExpr(node, primitives["bool"])
-	if e.known() && e.typ != primitives["bool"] {
+	if e.known() && e.typ.kind != boolKind {
 		c.error(anchor(node), "E4003", "condition must be bool", "")
 	}
 }
@@ -182,7 +183,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 				// exhaustiveness: omit *StructLiteral *Unary
 				switch access := stack[i].(type) {
 				case *ast.Field:
-					if target != nil && !c.constantContext() && base.known() && base.typ.elem != nil && access.Name.Text == "len" {
+					if target != nil && !c.constantContext() && base.known() && base.typ.indexable() && access.Name.Text == "len" {
 						c.error(*target, "E5008", "length cannot be used as a target", "")
 						return invalid()
 					}
@@ -210,11 +211,13 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	if !base.known() {
 		return invalid()
 	}
-	if base.typ.elem != nil && n.Name.Text == "len" {
+	if base.typ.indexable() && n.Name.Text == "len" {
 		return expression{typ: primitives["i64"]}
 	}
-	if field := c.fieldByName[base.typ.record][n.Name.Text]; field != nil {
-		return expression{typ: c.resolve(field.Type), local: base.local, global: base.global}
+	if base.typ.kind == structKind {
+		if field := c.fieldByName[base.typ.record][n.Name.Text]; field != nil {
+			return expression{typ: c.resolve(field.Type), local: base.local, global: base.global}
+		}
 	}
 	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
 	return invalid()
@@ -225,14 +228,14 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 	if c.constantContext() {
 		return c.forbidden(n.Open)
 	}
-	if base.known() && base.typ.elem == nil || i.known() && !i.typ.integer() {
+	if base.known() && !base.typ.indexable() || i.known() && !i.typ.integer() {
 		c.error(n.Open, "E4006", "indexing requires a sequence and an integer index", "")
 		return invalid()
 	}
 	if !base.known() || !i.known() {
 		return invalid()
 	}
-	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ == stringType}
+	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ.kind == stringKind}
 }
 
 func (c *checker) assignment(n *ast.Assign) {
@@ -249,7 +252,7 @@ func (c *checker) assignment(n *ast.Assign) {
 			binding := left.local.binding
 			mutable = left.local.mutable || binding != nil && simple && n.Op.Kind == "=" && binding.Value == nil
 		}
-		if !mutable || left.typ.kind != valueKind || left.stringElement {
+		if !mutable || !left.typ.valueOrUnknown() || left.stringElement {
 			c.error(at, "E5003", "assignment to an immutable place", "")
 			c.expr(n.Value, unknown)
 			return
