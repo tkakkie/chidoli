@@ -348,7 +348,7 @@ func predeclared(name string) bool {
 }
 
 func (c *checker) declare(program *ast.Program) {
-	hasMain, wrongMain := false, false
+	hasMain := false
 	for _, decl := range program.Decls {
 		var name lexer.Token
 		var mainSignature bool
@@ -370,7 +370,6 @@ func (c *checker) declare(program *ast.Program) {
 				hasMain = true
 			} else {
 				c.error(name.Position, "E3006", "main must be declared as fn main()", "")
-				wrongMain = true
 			}
 		}
 		if predeclared(name.Text) || c.names[name.Text] != nil {
@@ -381,7 +380,7 @@ func (c *checker) declare(program *ast.Program) {
 		_, structure := decl.(*ast.Struct)
 		c.naming(name, structure)
 	}
-	if !hasMain && !wrongMain {
+	if !hasMain {
 		c.error(lexer.Position{Line: 1, Column: 1}, "E3006", "missing fn main()", "")
 	}
 	for _, decl := range program.Decls {
