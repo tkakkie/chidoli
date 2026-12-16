@@ -24,9 +24,84 @@ type arenaObj struct {
 }
 
 type memObj struct {
-	id    uint64
-	arena *arenaObj
-	buf   []byte
+	id     uint64
+	arena  *arenaObj
+	buf    []byte
+	uninit bool      // false means all bytes in buf are initialized
+	inited []memSpan // sorted, merged, disjoint [start, end) spans when uninit is true
+}
+
+func (m *memObj) markInit(off, size int64) {
+	if !m.uninit || size <= 0 {
+		return
+	}
+	start, end := off, off+size
+	if start <= 0 && end >= int64(len(m.buf)) {
+		m.uninit = false
+		m.inited = nil
+		return
+	}
+	// Find first span with span.end >= start.
+	lo, hi := 0, len(m.inited)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if m.inited[mid].end < start {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	i := lo
+	j := i
+	for j < len(m.inited) && m.inited[j].start <= end {
+		if m.inited[j].start < start {
+			start = m.inited[j].start
+		}
+		if m.inited[j].end > end {
+			end = m.inited[j].end
+		}
+		j++
+	}
+	merged := memSpan{start: start, end: end}
+	if i == j {
+		m.inited = append(m.inited, memSpan{})
+		copy(m.inited[i+1:], m.inited[i:])
+		m.inited[i] = merged
+	} else {
+		m.inited[i] = merged
+		if j > i+1 {
+			copy(m.inited[i+1:], m.inited[j:])
+			m.inited = m.inited[:len(m.inited)-(j-i-1)]
+		}
+	}
+	if len(m.inited) == 1 && m.inited[0].start <= 0 && m.inited[0].end >= int64(len(m.buf)) {
+		m.uninit = false
+		m.inited = nil
+	}
+}
+
+func (m *memObj) isInit(off, size int64) bool {
+	if !m.uninit || size <= 0 {
+		return true
+	}
+	start, end := off, off+size
+	lo, hi := 0, len(m.inited)
+	for lo < hi {
+		mid := lo + (hi-lo)/2
+		if m.inited[mid].start <= start {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	idx := lo - 1
+	return idx >= 0 && m.inited[idx].end >= end
+}
+
+func checkInit(mem *memObj, off, size int64) {
+	if !mem.isInit(off, size) {
+		internalf("read of uninitialized memory")
+	}
 }
 
 type listHeader struct {
@@ -68,10 +143,12 @@ type localSlot struct {
 }
 
 type placeRef struct {
-	mem *memObj
-	off int64
-	typ *Type
-	ref any // *sliceView, *listHeader, *strView, or *arenaObj
+	mem     *memObj
+	off     int64
+	typ     *Type
+	ref     any         // *sliceView, *listHeader, *strView, or *arenaObj
+	list    *listHeader // non-nil when rooted in a list element
+	listIdx int64       // element index in list
 }
 
 type borrowRec struct {
@@ -90,6 +167,7 @@ type memSpan struct {
 }
 
 type borrowIndex struct {
+	count  int
 	arenas map[uint64]int
 	lists  map[*listHeader]int
 	views  map[uint64]int
@@ -197,6 +275,7 @@ func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos 
 }
 
 func (idx *borrowIndex) add(rec borrowRec) {
+	idx.count++
 	if rec.arenaID != 0 {
 		if idx.arenas == nil {
 			idx.arenas = make(map[uint64]int)
@@ -229,6 +308,7 @@ func (idx *borrowIndex) add(rec borrowRec) {
 }
 
 func (idx *borrowIndex) remove(rec borrowRec) {
+	idx.count--
 	if rec.arenaID != 0 {
 		if n := idx.arenas[rec.arenaID] - 1; n <= 0 {
 			delete(idx.arenas, rec.arenaID)
@@ -311,6 +391,19 @@ func (ev *evaluator) checkBorrowConflict(rec borrowRec, callName string) {
 	}
 }
 
+func (ev *evaluator) checkMutReadMem(mem *memObj, start, end int64, list *listHeader) {
+	rec := borrowRec{listPtr: list, mem: mem, start: start, end: end}
+	if ev.mutBorrows.conflicts(rec, &ev.borrowChecks) {
+		internalf("read of place with pending mut borrow")
+	}
+}
+
+func (ev *evaluator) checkMutReadRec(rec borrowRec) {
+	if ev.mutBorrows.conflicts(rec, &ev.borrowChecks) {
+		internalf("read of place with pending mut borrow")
+	}
+}
+
 func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	ev.checkBorrowConflict(rec, callName)
 	ev.pendingBorrows = append(ev.pendingBorrows, rec)
@@ -334,7 +427,7 @@ func (ev *evaluator) newValueSlot(typ *Type, v Value) localSlot {
 
 func (ev *evaluator) newUninitSlot(typ *Type) localSlot {
 	if typ.IsValue() {
-		return localSlot{mem: &memObj{id: ev.nextID(), buf: make([]byte, typ.Size)}, off: 0}
+		return localSlot{mem: &memObj{id: ev.nextID(), buf: make([]byte, typ.Size), uninit: true}, off: 0}
 	}
 	return localSlot{}
 }
@@ -499,6 +592,9 @@ func assignToBinaryOp(op TokenKind) TokenKind {
 var sliceU8Type = NewSliceType(TypeU8)
 
 func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, borrowRec) {
+	if p.list != nil && p.listIdx >= p.list.length {
+		internalf("access to list element %d past length %d", p.listIdx, p.list.length)
+	}
 	switch pt.Kind {
 	case TySlice:
 		switch p.typ.Kind {
@@ -508,6 +604,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				internalf("access through uninitialized slice")
 			}
 			checkArena(sv.mem)
+			checkInit(sv.mem, sv.off, sv.length*sv.elemSize)
 			mem := sv.mem
 			end := sv.off + sv.length*sv.elemSize
 			if sv.viewID != 0 && sv.off == end {
@@ -523,6 +620,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			return localSlot{ref: sv}, rec
 		case TyArray:
 			checkArena(p.mem)
+			checkInit(p.mem, p.off, p.typ.Size)
 			sv := &sliceView{mem: p.mem, off: p.off, elemSize: p.typ.Elem.Size, length: p.typ.Len}
 			rec := borrowRec{
 				isMut: isMut,
@@ -602,6 +700,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		return localSlot{ref: ar}, rec
 	default:
 		checkArena(p.mem)
+		checkInit(p.mem, p.off, p.typ.Size)
 		rec := borrowRec{
 			isMut: isMut,
 			mem:   p.mem,
