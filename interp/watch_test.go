@@ -82,6 +82,28 @@ fn main() {
 			wantMsg: "partial initialization of uninitialized variable",
 		},
 		{
+			name: "partial_init_single_elem_array",
+			src: `fn main() {
+    var a: [1]i64
+    a[0] = 10
+}
+`,
+			wantMsg: "partial initialization of uninitialized variable",
+		},
+		{
+			name: "partial_init_single_field_struct",
+			src: `struct Box {
+    x: i64
+}
+
+fn main() {
+    var b: Box
+    b.x = 10
+}
+`,
+			wantMsg: "partial initialization of uninitialized variable",
+		},
+		{
 			name: "uninit_struct_field_read",
 			src: `struct Point {
     x: f32
@@ -389,6 +411,16 @@ fn main() {
 }
 `,
 			want: "0\n",
+		},
+		{
+			name: "whole_init_single_elem_array",
+			src: `fn main() {
+    var a: [1]i64
+    a = [10]
+    print(a[0])
+}
+`,
+			want: "10\n",
 		},
 		{
 			name: "large_array_fully_written_fast_path",
@@ -977,6 +1009,24 @@ fn main() {
 }
 `,
 		},
+		{
+			name: "descending_mut_borrows_still_catch_earlier_span",
+			src: `struct Triple {
+    x: i64
+    y: i64
+    z: i64
+}
+
+fn f(a: mut i64, b: mut i64, n: i64) {
+    a += b + n
+}
+
+fn main() {
+    var p = Triple{x: 1, y: 2, z: 3}
+    f(mut p.z, mut p.x, p.z)
+}
+`,
+		},
 	}
 
 	const wantReadConflict = "read of place with pending mut borrow"
@@ -1135,7 +1185,7 @@ fn main() {
 
 	t.Run("overlapping_ref_borrows_still_conflict_with_mut", func(t *testing.T) {
 		t.Parallel()
-		src := `struct Pair {
+		okSrc := `struct Pair {
     x: i64
     y: i64
 }
@@ -1146,10 +1196,34 @@ fn take3(p: ref Pair, x: ref i64, m: mut i64) {
 
 fn main() {
     var p = Pair{x: 1, y: 2}
-    take3(p, p.x, mut p.x)
+    var m: i64 = 10
+    take3(p, p.x, mut m)
+    print(m)
 }
 `
-		_, stop, _ := runCollect(t, src)
+		out, stop, _ := runCollect(t, okSrc)
+		if stop != nil {
+			t.Fatalf("unexpected stop for overlapping refs with separate mut: %+v", stop)
+		}
+		if out != "12\n" {
+			t.Fatalf("got %q, want \"12\\n\"", out)
+		}
+
+		badSrc := `struct Pair {
+    x: i64
+    y: i64
+}
+
+fn take3(p: ref Pair, x: ref i64, m: mut i64) {
+    m += p.x + x
+}
+
+fn main() {
+    var p = Pair{x: 1, y: 2}
+    take3(p, p.x, mut p.y)
+}
+`
+		_, stop, _ = runCollect(t, badSrc)
 		const wantMsg = "conflicting borrows in call to take3"
 		if stop == nil || !stop.IsInternal || stop.Msg != wantMsg {
 			t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, wantMsg)
@@ -1319,7 +1393,7 @@ func TestLongChainsLinearVisits(t *testing.T) {
 
 	t.Run("long_unary_minus_chain", func(t *testing.T) {
 		t.Parallel()
-		const depth = 5000
+		const depth = 5001
 		var e Expr = &IdentExpr{Name: "x"}
 		for i := 0; i < depth; i++ {
 			e = &UnaryExpr{Op: TokMinus, Operand: e}
@@ -1357,8 +1431,69 @@ func TestLongChainsLinearVisits(t *testing.T) {
 		if stop != nil {
 			t.Fatalf("unexpected stop: %+v", stop)
 		}
-		if out.String() != "7\n" {
-			t.Fatalf("got %q, want \"7\\n\"", out.String())
+		if out.String() != "-7\n" {
+			t.Fatalf("got %q, want \"-7\\n\"", out.String())
+		}
+	})
+
+	t.Run("long_paren_index_chain", func(t *testing.T) {
+		t.Parallel()
+		const depth = 5000
+		var arrType TypeExpr = &NamedTypeExpr{Name: "i8"}
+		for i := 0; i < depth; i++ {
+			arrType = &ArrayTypeExpr{Len: &IntLitExpr{Text: "1"}, Elem: arrType}
+		}
+		var placeExpr Expr = &IdentExpr{Name: "a"}
+		var nonPlaceExpr Expr = &CallExpr{Name: "make_a"}
+		for i := 0; i < depth; i++ {
+			placeExpr = &IndexExpr{Base: &ParenExpr{Inner: placeExpr}, Index: &IntLitExpr{Text: "0"}}
+			nonPlaceExpr = &IndexExpr{Base: &ParenExpr{Inner: nonPlaceExpr}, Index: &IntLitExpr{Text: "0"}}
+		}
+		prog := &Program{
+			Funcs: []*FnDecl{
+				{
+					Name:    "make_a",
+					RetType: arrType,
+					Body: &Block{
+						Stmts: []Stmt{
+							&ReturnStmt{Value: &CallExpr{Name: "zeroed"}},
+						},
+					},
+				},
+				{
+					Name: "main",
+					Body: &Block{
+						Stmts: []Stmt{
+							&LetDecl{Name: "a", Type: arrType, Init: &CallExpr{Name: "zeroed"}},
+							&CallStmt{Call: &CallExpr{Name: "print", Args: []Expr{placeExpr}}},
+							&CallStmt{Call: &CallExpr{Name: "print", Args: []Expr{nonPlaceExpr}}},
+						},
+					},
+				},
+			},
+		}
+		cp, stats, err := checkWithStats(prog)
+		if err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		// With ParenExpr.placeState memoized: 7*depth - 1 visits; without it: 10*depth - 2.
+		const maxPlaceVisits = 8 * depth
+		if stats.placeVisits > maxPlaceVisits {
+			t.Fatalf("placeVisits = %d, want <= %d", stats.placeVisits, maxPlaceVisits)
+		}
+		var out bytes.Buffer
+		stop := Run(cp, RunOptions{
+			VirtualClock: true,
+			WriteLine: func(line []byte) error {
+				out.Write(line)
+				return nil
+			},
+		})
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if out.String() != "0\n0\n" {
+			t.Fatalf("got %q, want \"0\\n0\\n\"", out.String())
 		}
 	})
 

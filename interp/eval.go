@@ -30,11 +30,11 @@ type memObj struct {
 	uninit bool // false means all bytes in buf are initialized
 }
 
-func (m *memObj) markInit(off, size int64) {
+func (m *memObj) markInit(whole bool) {
 	if !m.uninit {
 		return
 	}
-	if off == 0 && size == int64(len(m.buf)) {
+	if whole {
 		m.uninit = false
 		return
 	}
@@ -93,6 +93,7 @@ type placeRef struct {
 	ref     any         // *sliceView, *listHeader, *strView, or *arenaObj
 	list    *listHeader // non-nil when rooted in a list element
 	listIdx int64       // element index in list
+	whole   bool        // true only for a variable itself, not a field or element
 }
 
 type borrowRec struct {

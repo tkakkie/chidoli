@@ -310,7 +310,7 @@ func (ev *evaluator) exec() {
 			} else {
 				s = fr.locals[ins.arg]
 			}
-			ev.pushPlace(placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref})
+			ev.pushPlace(placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true})
 
 		case opPlaceField:
 			p := &ev.places[len(ev.places)-1]
@@ -318,6 +318,7 @@ func (ev *evaluator) exec() {
 			p.off += f.Offset
 			p.typ = f.Type
 			p.ref = nil
+			p.whole = false
 
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
@@ -372,7 +373,7 @@ func (ev *evaluator) exec() {
 				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
 			}
 			if ins.tok == TokEq {
-				p.mem.markInit(p.off, p.typ.Size)
+				p.mem.markInit(p.whole)
 				writeVal(p.mem.buf, p.off, p.typ, rhs)
 			} else {
 				checkInit(p.mem)
