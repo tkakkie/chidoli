@@ -130,13 +130,17 @@ jobs:
           EVENT: ${{ github.event_name }}
           COMPARE: ${{ github.event_name != 'workflow_dispatch' || inputs.compare }}
         run: |
+          set -o pipefail
           base="" previous=""
           if [ "$EVENT" = pull_request ]; then
             base=$(git rev-parse HEAD^1)   # main, as merged for this test
           else
             # Finished nightly runs on main, newest first; pushes are none.
-            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=100" \
-              --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.conclusion) \(.head_sha)"' > "$RUNNER_TEMP/runs"
+            # One query per event: each can return 1,000 runs at most.
+            for event in schedule workflow_dispatch; do
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=$event&per_page=100" \
+                --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.conclusion) \(.head_sha)"'
+            done | sort -rn > "$RUNNER_TEMP/runs"
             if [ "$COMPARE" = true ]; then
               base=$(awk '$2 == "success" { print $3; exit }' "$RUNNER_TEMP/runs")
             fi
@@ -153,6 +157,13 @@ jobs:
               fi
             done
             [ "$n" -eq 2 ] || previous=""
+          fi
+          # The first run after a change of the workloads only records
+          # (docs/design/compile-time.md). A new runner needs no exemption:
+          # both versions are measured here.
+          if [ -n "$base" ] && ! git diff --quiet "$base" HEAD -- bench/gen bench/compiletime; then
+            echo "The workloads or their measurement changed since $base: no comparison."
+            base=""
           fi
           if [ -n "$base" ]; then
             git worktree add --detach "$RUNNER_TEMP/baseline" "$base"
