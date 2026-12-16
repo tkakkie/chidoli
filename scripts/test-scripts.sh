@@ -570,6 +570,19 @@ for wc in '{"__typename":"CheckRun","name":"human-gate","conclusion":"FAILURE"}'
   [ $st -eq 6 ] && [ "$we" = "#7: failed checks: $wn" ] && ok "wait-merge: a failed check stops it ($wc)" || bad "wait-merge: a failed check stops it ($wc; exit $st)"
   none "no update past a failed check"
 done
+# Of several runs of one job only the newest, by job id, counts.
+# job <workflow> <name> <job id> <conclusion, or "" while it runs>
+job() { printf '{"__typename":"CheckRun","workflowName":"%s","name":"%s","conclusion":"%s","detailsUrl":"https://github.com/o/r/actions/runs/%s/job/%s"}' "$1" "$2" "$4" "$((9999 - $3))" "$3"; }
+plays "OPEN BLOCKED on '$(job hg human-gate 1000 SUCCESS),$(job hg human-gate 999 FAILURE),$(job hg human-gate 98 FAILURE)'" "MERGED CLEAN on"
+expect 0 "wait-merge: an older failure of a job that passed later" run_w "$tw" 7
+plays "OPEN BLOCKED on '$(job hg human-gate 98 FAILURE),$(job hg human-gate 1000 "")'" "MERGED CLEAN on"
+expect 0 "wait-merge: an older failure of a job that runs again" run_w "$tw" 7
+wn='{"__typename":"CheckRun","name":"ext","conclusion":"FAILURE","detailsUrl":"https://example.com/1"},{"__typename":"CheckRun","name":"ext","conclusion":"SUCCESS","detailsUrl":"https://example.com/2"}'
+for wc in "$(job hg human-gate 999 SUCCESS),$(job hg human-gate 1000 FAILURE)" \
+  "$(job CI go 999 FAILURE),$(job nightly go 1000 SUCCESS)" "$(job CI go 999 FAILURE),$(job CI paths 1000 SUCCESS)" "$wn"; do
+  plays "OPEN BLOCKED on '$wc'"
+  expect 6 "wait-merge: a failure that still counts ($wc)" run_w "$tw" 7
+done
 plays "OPEN BLOCKED on"
 expect 7 "wait-merge: the time limit" run_w "$tw" 7 0
 plays

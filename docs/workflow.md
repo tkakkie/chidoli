@@ -294,9 +294,12 @@ a third round. Its instructions are in
   grounds newer than the reopening; in doubt, it stays open. Pull requests
   say `Carries out #<n>`, never a closing keyword.
 - **Auto-merge** (squash) is enabled once Copilot's review is answered and
-  its threads resolved, except on `needs-human` pull requests: `human-gate`
-  fails while that label is on; the maintainer removes it, then merges or
-  enables auto-merge.
+  its threads resolved. A `needs-human` pull request, which `human-gate`
+  holds, first needs all of this: the maintainer approved it, with only
+  merges of `main` pushed since, and removed the label; every choice asked is
+  answered; every review they chose has run and is answered. After any other
+  push the App restores the label and asks again. For a version, that approval
+  and removal accept it.
 - **Rules on `main`**: pull requests only, squash merges only, required
   checks (`paths`, `go`, `human-gate`) passing on a branch up to date
   with `main`, all review threads resolved, no force pushes; admins

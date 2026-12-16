@@ -15,7 +15,7 @@
 #   4    auto-merge is off, or the pull request is a draft
 #   5    merge conflict with main
 #   6    a check failed (prints its names; human-gate fails while
-#        needs-human is on)
+#        needs-human is on; of several runs of one job only the newest counts)
 #   7    still not merged after <minutes> (no update starts after them)
 #   8    the pull request's base is not main
 #   9    labeled needs-human; nothing was updated
@@ -58,12 +58,20 @@ locked() {
   done
 }
 
-# A check run fails by its conclusion, a commit status by its state.
+# A check run fails by its conclusion, a commit status by its state. Of
+# several runs of one job of GitHub Actions (same workflow and name) only the
+# newest counts, the one with the highest job id: human-gate fails while
+# needs-human is on and runs again when the label goes. Anything without a job
+# id counts by itself.
 q='[(.state // "-"), (.mergeStateStatus // "-"),
     (if .autoMergeRequest and (.isDraft | not) then "on" else "off" end),
     (if [.labels[]?.name] | index("needs-human") then "human" else "-" end),
     (.baseRefName // "-"), (.mergeCommit.oid // "-"),
-    ([.statusCheckRollup[]? | select(
+    ([[.statusCheckRollup[]?] | to_entries | map(.key as $i | .value
+        | ((.detailsUrl // "") | [match("/actions/runs/[0-9]+/job/([0-9]+)").captures[0].string | tonumber][0]) as $job
+        | {run: ., job: ($job // 0),
+           group: (if $job then [.workflowName, .name] else [$i] end)})
+      | group_by(.group)[] | max_by(.job).run | select(
        if .__typename == "StatusContext"
        then (.state // "") | test("^(FAILURE|ERROR)$")
        else (.conclusion // "") | test("^(FAILURE|CANCELLED|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE|STALE)$")
