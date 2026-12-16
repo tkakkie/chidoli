@@ -18,6 +18,7 @@ const (
 	limitStructFields  = 65_536
 	limitFnParams      = 65_536
 	limitArrayElements = 65_536
+	limitTypeDepth     = 1_000
 
 	limitProcessTimeout = 60 * time.Second
 )
@@ -175,14 +176,18 @@ func genArrayElements(n int) ([]byte, int) {
 	return buf.Bytes(), anchor
 }
 
-func makeLimitCase(name, fileName string, src []byte, anchorOffset int) limitCase {
+func makeLimitCaseWithCode(name, fileName, code string, src []byte, anchorOffset int) limitCase {
 	tc := limitCase{name: name, fileName: fileName, src: src}
 	if anchorOffset >= 0 {
 		tc.expectErr = true
-		tc.code = "E9001"
+		tc.code = code
 		tc.line, tc.col = lineColAt(src, anchorOffset)
 	}
 	return tc
+}
+
+func makeLimitCase(name, fileName string, src []byte, anchorOffset int) limitCase {
+	return makeLimitCaseWithCode(name, fileName, "E9001", src, anchorOffset)
 }
 
 func generateLimitCases() []limitCase {
@@ -747,5 +752,246 @@ func TestLimitGeneratorsV2(t *testing.T) {
 	c257 := genNestedTypeBrackets(limitBrackets + 1)
 	if !c257.expectErr || c257.code != "E9001" {
 		t.Fatalf("v2_nested_type_brackets_over_limit: got (%v, %q), want E9001", c257.expectErr, c257.code)
+	}
+
+	src, anchor = genTypeDepthChain(limitTypeDepth, false)
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth || anchor != -1 {
+		t.Fatalf("type_depth_chain_at_limit: unexpected struct count or anchor %d", anchor)
+	}
+	src, anchor = genTypeDepthChain(limitTypeDepth+1, false)
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth+1 || anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("S1001 {\n")) {
+		t.Fatalf("type_depth_chain_over_limit: bad anchor at %d", anchor)
+	}
+	src, anchor = genTypeDepthChain(limitTypeDepth+1, true)
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth+1 || anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("S1001 {\n")) {
+		t.Fatalf("type_depth_chain_reverse_over_limit: bad anchor at %d", anchor)
+	}
+
+	src, anchor = genTypeDepthArrayField()
+	if anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("[1]S1000\n")) {
+		t.Fatalf("type_depth_array_field_over_limit: bad anchor at %d", anchor)
+	}
+
+	src, anchor = genTypeDepthRefSliceParam(false)
+	if anchor != -1 || !bytes.Contains(src, []byte("s: ref []S1000")) {
+		t.Fatalf("type_depth_ref_slice_param_at_limit: unexpected anchor %d or missing param", anchor)
+	}
+	src, anchor = genTypeDepthRefSliceParam(true)
+	if anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("[1]S1000)")) {
+		t.Fatalf("type_depth_ref_slice_array_param_over_limit: bad anchor at %d", anchor)
+	}
+
+	src, anchor = genTypeDepthAlternating(false)
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth/2 || anchor != -1 {
+		t.Fatalf("type_depth_alternating_at_limit: unexpected struct count or anchor %d", anchor)
+	}
+	src, anchor = genTypeDepthAlternating(true)
+	if bytes.Count(src, []byte("struct S")) != limitTypeDepth/2+1 || anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("[1]S1000\n")) {
+		t.Fatalf("type_depth_alternating_over_limit: bad anchor at %d", anchor)
+	}
+
+	src, anchor = genTypeDepthArrayLiteral()
+	if anchor < 0 || !bytes.HasPrefix(src[anchor:], []byte("[v]\n")) {
+		t.Fatalf("type_depth_array_literal_over_limit: bad anchor at %d", anchor)
+	}
+}
+
+// writeStructChain writes structs S1..Sn (or Sn..S1 when reverse is true),
+// where S1 has an i32 field and each Sk (k > 1) has a field of type S(k-1).
+// When n > limitTypeDepth, it returns the byte offset of S1001 in its declaration.
+func writeStructChain(buf *bytes.Buffer, n int, reverse bool) int {
+	anchor := -1
+	for step := 0; step < n; step++ {
+		k := step + 1
+		if reverse {
+			k = n - step
+		}
+		if k == limitTypeDepth+1 {
+			anchor = buf.Len() + len("struct ")
+		}
+		fmt.Fprintf(buf, "struct S%d {\n", k)
+		if k == 1 {
+			buf.WriteString("    f: i32\n")
+		} else {
+			fmt.Fprintf(buf, "    f: S%d\n", k-1)
+		}
+		buf.WriteString("}\n\n")
+	}
+	return anchor
+}
+
+// genTypeDepthChain generates a v0.0.2 program with a chain of n structs
+// (declared in reverse order when reverse is true), a local zeroed() of Sn in
+// main, and a print of its innermost field (rule 5.6).
+func genTypeDepthChain(n int, reverse bool) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow(n*32 + 128)
+	buf.WriteString("// rule: 5.6\n")
+	anchor := writeStructChain(&buf, n, reverse)
+
+	fmt.Fprintf(&buf, "fn main() {\n    let x: S%d = zeroed()\n    print(x", n)
+	for i := 0; i < n; i++ {
+		buf.WriteString(".f")
+	}
+	buf.WriteString(")\n}\n")
+	return buf.Bytes(), anchor
+}
+
+// genTypeDepthArrayField generates S1..S1000 and a struct with field [1]S1000 (rule 5.6).
+func genTypeDepthArrayField() ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow(limitTypeDepth*32 + 128)
+	buf.WriteString("// rule: 5.6\n")
+	writeStructChain(&buf, limitTypeDepth, false)
+
+	buf.WriteString("struct Wrap {\n    a: ")
+	anchor := buf.Len()
+	buf.WriteString("[1]S1000\n}\n\nfn main() {}\n")
+	return buf.Bytes(), anchor
+}
+
+// genTypeDepthRefSliceParam generates S1..S1000 and a function taking ref []S1000
+// (accepted) or ref [][1]S1000 (E4012 at the second '[') (rule 5.6).
+func genTypeDepthRefSliceParam(nestedArray bool) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow(limitTypeDepth*32 + 256)
+	buf.WriteString("// rule: 5.6\n")
+	writeStructChain(&buf, limitTypeDepth, false)
+
+	if !nestedArray {
+		buf.WriteString("fn take(s: ref []S1000) {\n    print(s.len)\n}\n\n")
+		buf.WriteString("fn main() {\n    arena a(1024) {\n        var xs: []S1000 = alloc_zeroed(mut a, 1)\n        take(xs)\n    }\n}\n")
+		return buf.Bytes(), -1
+	}
+
+	buf.WriteString("fn take(s: ref []")
+	anchor := buf.Len()
+	buf.WriteString("[1]S1000) {}\n\nfn main() {}\n")
+	return buf.Bytes(), anchor
+}
+
+// genTypeDepthAlternating generates alternating structs and [1] arrays of depth
+// 1,000 (accepted) or 1,001 (E4012 at the '[' of [1]S1000 inside S1002) (rule 5.6).
+func genTypeDepthAlternating(overLimit bool) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow((limitTypeDepth/2)*36 + 2048)
+	buf.WriteString("// rule: 5.6\n")
+
+	count := limitTypeDepth / 2
+	for i := 1; i <= count; i++ {
+		depth := i * 2
+		fmt.Fprintf(&buf, "struct S%d {\n", depth)
+		if i == 1 {
+			buf.WriteString("    f: [1]i32\n")
+		} else {
+			fmt.Fprintf(&buf, "    f: [1]S%d\n", depth-2)
+		}
+		buf.WriteString("}\n\n")
+	}
+
+	if !overLimit {
+		fmt.Fprintf(&buf, "fn main() {\n    let x: S%d = zeroed()\n    print(x", limitTypeDepth)
+		for i := 0; i < count; i++ {
+			buf.WriteString(".f[0]")
+		}
+		buf.WriteString(")\n}\n")
+		return buf.Bytes(), -1
+	}
+
+	fmt.Fprintf(&buf, "struct S%d {\n    f: ", limitTypeDepth+2)
+	anchor := buf.Len()
+	fmt.Fprintf(&buf, "[1]S%d\n}\n\nfn main() {}\n", limitTypeDepth)
+	return buf.Bytes(), anchor
+}
+
+// genTypeDepthArrayLiteral generates S1..S1000 and an untyped array literal [v]
+// holding one S1000 value (rule 5.6).
+func genTypeDepthArrayLiteral() ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow(limitTypeDepth*32 + 128)
+	buf.WriteString("// rule: 5.6\n")
+	writeStructChain(&buf, limitTypeDepth, false)
+
+	buf.WriteString("fn main() {\n    let v: S1000 = zeroed()\n    let a = ")
+	anchor := buf.Len()
+	buf.WriteString("[v]\n}\n")
+	return buf.Bytes(), anchor
+}
+
+func generateTypeDepthLimitCases() []limitCase {
+	src, anchor := genTypeDepthChain(limitTypeDepth, false)
+	c1 := makeLimitCaseWithCode("rule_5_6/struct_chain_at_limit", "limit_type_depth_chain_ok.chi", "E4012", src, anchor)
+	src, anchor = genTypeDepthChain(limitTypeDepth+1, false)
+	c2 := makeLimitCaseWithCode("rule_5_6/struct_chain_over_limit", "limit_type_depth_chain_over.chi", "E4012", src, anchor)
+	src, anchor = genTypeDepthChain(limitTypeDepth+1, true)
+	c3 := makeLimitCaseWithCode("rule_5_6/struct_chain_reverse_over_limit", "limit_type_depth_chain_rev_over.chi", "E4012", src, anchor)
+
+	src, anchor = genTypeDepthArrayField()
+	c4 := makeLimitCaseWithCode("rule_5_6/array_field_over_limit", "limit_type_depth_array_field_over.chi", "E4012", src, anchor)
+
+	src, anchor = genTypeDepthRefSliceParam(false)
+	c5 := makeLimitCaseWithCode("rule_5_6/ref_slice_param_at_limit", "limit_type_depth_ref_slice_ok.chi", "E4012", src, anchor)
+	src, anchor = genTypeDepthRefSliceParam(true)
+	c6 := makeLimitCaseWithCode("rule_5_6/ref_slice_array_param_over_limit", "limit_type_depth_ref_slice_array_over.chi", "E4012", src, anchor)
+
+	src, anchor = genTypeDepthAlternating(false)
+	c7 := makeLimitCaseWithCode("rule_5_6/alternating_at_limit", "limit_type_depth_alt_ok.chi", "E4012", src, anchor)
+	src, anchor = genTypeDepthAlternating(true)
+	c8 := makeLimitCaseWithCode("rule_5_6/alternating_over_limit", "limit_type_depth_alt_over.chi", "E4012", src, anchor)
+
+	src, anchor = genTypeDepthArrayLiteral()
+	c9 := makeLimitCaseWithCode("rule_5_6/array_literal_over_limit", "limit_type_depth_array_lit_over.chi", "E4012", src, anchor)
+
+	return []limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9}
+}
+
+// TestCompilerTypeDepthLimits checks the rule 5.6 value type depth limit (1,000)
+// using generated sources built with chidoli build (so accepted cases also go
+// through the C compiler).
+func TestCompilerTypeDepthLimits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping generated 5.6 type depth limit tests in -short mode")
+	}
+
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	info, err := os.Stat(cmdDir)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skipf("compiler not present at %s", cmdDir)
+	}
+	if err != nil || !info.IsDir() {
+		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
+	}
+
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	listed := sectionListed(allTests, required, "v0.0.2/05/")
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	if !listed && !runAll {
+		t.Skipf("v0.0.2/05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	}
+
+	bin := buildImpl(t, cmdDir, "chidoli")
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: limitProcessTimeout}
+
+	for _, tc := range generateTypeDepthLimitCases() {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := runner.runLimitCase(t.TempDir(), tc); err != nil {
+				if !listed {
+					t.Skip(err.Error())
+				}
+				t.Fatal(err.Error())
+			}
+		})
 	}
 }

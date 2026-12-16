@@ -10,22 +10,23 @@ carried over, and the rest are in the history.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
   `tests/v0.0.2/16/`), runner unit tests, and every test listed in each
-  implementation's `conformance.txt` (including the generated rule 12.6 limit
-  tests in `limits_test.go` when the `12/` section of any version is listed,
-  the v0.0.2 `chidoli check` limit tests in `limits_test.go` when `v0.0.2/12/`
-  and `check` are both listed, the `chidoli check` tests in `check_test.go`
-  when `compiler/conformance.txt` lists `check`, and the `chidoli fmt` /
-  `fmt --check` tests in `fmt_test.go` when `compiler/conformance.txt` lists
-  `v0.0.2/16/`).
+  implementation's `conformance.txt` (including the generated rule 5.6 type
+  depth limit tests in `limits_test.go` when `v0.0.2/05/` is listed, the
+  generated rule 12.6 limit tests in `limits_test.go` when the `12/` section of
+  any version is listed, the v0.0.2 `chidoli check` limit tests in
+  `limits_test.go` when `v0.0.2/12/` and `check` are both listed, the
+  `chidoli check` tests in `check_test.go` when `compiler/conformance.txt` lists
+  `check`, and the `chidoli fmt` / `fmt --check` tests in `fmt_test.go` when
+  `compiler/conformance.txt` lists `v0.0.2/16/`).
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
-  generated rule 12.6 limit tests, the `chidoli check` tests, and the
+  generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, and the
   formatter tests, skipping any unlisted case that does not pass yet.
 - `CHIDOLI_REQUIRE_ALL=1 go test ./tests/...` fails if any conformance test or
   formatter section is missing from `compiler/conformance.txt` (without this
   variable, missing compiler entries are printed without failing, which requires
   `-v` to see on a passing run: `go test -v ./tests/...`; run/stop tests missing
   from `interp/conformance.txt` always fail).
-- `go test -short ./tests/...` skips the generated rule 12.6 limit tests, the
+- `go test -short ./tests/...` skips the generated rule 5.6 and 12.6 limit tests, the
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop
   test (and the random differential tests) with `--sanitize` (rule 14.10), using
