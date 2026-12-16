@@ -25,7 +25,8 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 - Do not name other programming languages in comparisons, benchmarks or
   "inspired by" notes. Go, C, Clang and GCC may be named as implementation
   facts.
-- In prose the language is **Chidoli**; anything typed (command, paths) stays lowercase.
+- In prose, write the language's name as **Chidoli**. The command, the
+  repository, URLs, paths, C identifiers and `.chi` stay lowercase.
 - Write code only in Go, shell, C and Chidoli. Use shell to connect commands
   and for simple text filters; process control, locks and parsing that `jq`
   cannot do belong in Go. Another language, or a tool the repository does not
