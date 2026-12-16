@@ -13,6 +13,11 @@ type localVar struct {
 	typ  *Type
 }
 
+type checkStats struct {
+	litVisits   uint64
+	placeVisits uint64
+}
+
 type checker struct {
 	prog       *Program
 	structs    map[string]*StructDecl
@@ -21,12 +26,18 @@ type checker struct {
 	globalVals []Value
 	globalDone []bool
 	constEv    *evaluator
+	stats      checkStats
 
 	curFn  *FnDecl
 	scopes []map[string]localVar
 }
 
-func Check(prog *Program) (cp *CheckedProgram, err error) {
+func Check(prog *Program) (*CheckedProgram, error) {
+	cp, _, err := checkWithStats(prog)
+	return cp, err
+}
+
+func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			if ie, ok := r.(interpErr); ok {
@@ -72,16 +83,16 @@ func Check(prog *Program) (cp *CheckedProgram, err error) {
 	}
 	for _, f := range prog.Funcs {
 		c.checkFunc(f)
-		f.FrameCost = computeFrameCost(f)
+		f.FrameCost = computeFrameCost(f, &c.stats.placeVisits)
 	}
 	for _, f := range prog.Funcs {
-		f.code = lowerFunc(f)
+		f.code = lowerFunc(f, &c.stats.placeVisits)
 	}
 	mainFn := c.funcs["main"]
 	if mainFn == nil {
 		failf("missing main function")
 	}
-	return &CheckedProgram{Program: prog, Main: mainFn, GlobalVals: c.globalVals}, nil
+	return &CheckedProgram{Program: prog, Main: mainFn, GlobalVals: c.globalVals}, c.stats, nil
 }
 
 func (c *checker) resolveStruct(sd *StructDecl) *Type {
@@ -267,21 +278,49 @@ func (c *checker) checkStmt(st Stmt) {
 	}
 }
 
-func isLiteralExpr(e Expr) bool {
+const (
+	memoUnknown uint8 = iota
+	memoFalse
+	memoTrue
+)
+
+func boolToMemo(b bool) uint8 {
+	if b {
+		return memoTrue
+	}
+	return memoFalse
+}
+
+func (c *checker) isLiteralExpr(e Expr) bool {
+	c.stats.litVisits++
 	switch x := e.(type) {
 	case *IntLitExpr, *FloatLitExpr:
 		return true
 	case *ParenExpr:
-		return isLiteralExpr(x.Inner)
+		if x.litState != memoUnknown {
+			return x.litState == memoTrue
+		}
+		res := c.isLiteralExpr(x.Inner)
+		x.litState = boolToMemo(res)
+		return res
 	case *UnaryExpr:
-		return (x.Op == TokMinus || x.Op == TokTilde) && isLiteralExpr(x.Operand)
+		if x.litState != memoUnknown {
+			return x.litState == memoTrue
+		}
+		res := (x.Op == TokMinus || x.Op == TokTilde) && c.isLiteralExpr(x.Operand)
+		x.litState = boolToMemo(res)
+		return res
 	case *BinaryExpr:
+		if x.litState != memoUnknown {
+			return x.litState == memoTrue
+		}
+		var res bool
 		switch x.Op {
 		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
-			return isLiteralExpr(x.Left) && isLiteralExpr(x.Right)
-		default:
-			return false
+			res = c.isLiteralExpr(x.Left) && c.isLiteralExpr(x.Right)
 		}
+		x.litState = boolToMemo(res)
+		return res
 	case *BoolLitExpr, *StringLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
 		return false
 	default:
@@ -327,7 +366,7 @@ func assignLiteralType(e Expr, typ *Type) {
 	}
 }
 
-func isDefaultExpectedTarget(e Expr) bool {
+func (c *checker) isDefaultExpectedTarget(e Expr) bool {
 	for {
 		if p, ok := e.(*ParenExpr); ok {
 			e = p.Inner
@@ -335,7 +374,7 @@ func isDefaultExpectedTarget(e Expr) bool {
 		}
 		break
 	}
-	if isLiteralExpr(e) {
+	if c.isLiteralExpr(e) {
 		return true
 	}
 	if call, ok := e.(*CallExpr); ok && (call.Name == "zeroed" || call.Name == "filled") {
@@ -348,14 +387,14 @@ func isDefaultExpectedTarget(e Expr) bool {
 }
 
 func (c *checker) checkDefaultExpected(e Expr, def *Type) *Type {
-	if isDefaultExpectedTarget(e) {
+	if c.isDefaultExpectedTarget(e) {
 		return c.checkExpr(e, def)
 	}
 	return c.checkExpr(e, nil)
 }
 
 func (c *checker) checkPair(left, right Expr, expected *Type) *Type {
-	lLit, rLit := isLiteralExpr(left), isLiteralExpr(right)
+	lLit, rLit := c.isLiteralExpr(left), c.isLiteralExpr(right)
 	if !lLit && rLit {
 		lt := c.checkExpr(left, expected)
 		c.checkExpr(right, lt)
@@ -372,7 +411,7 @@ func (c *checker) checkPair(left, right Expr, expected *Type) *Type {
 }
 
 func (c *checker) checkExpr(e Expr, expected *Type) *Type {
-	if isLiteralExpr(e) {
+	if c.isLiteralExpr(e) {
 		var typ *Type
 		if expected != nil && expected.IsNumeric() {
 			typ = expected
@@ -670,16 +709,34 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	return fn.ReturnType
 }
 
-func isPlace(e Expr) bool {
+func isPlace(e Expr, visits *uint64) bool {
+	if visits != nil {
+		*visits++
+	}
 	switch x := e.(type) {
 	case *IdentExpr:
 		return true
 	case *ParenExpr:
-		return isPlace(x.Inner)
+		if x.placeState != memoUnknown {
+			return x.placeState == memoTrue
+		}
+		res := isPlace(x.Inner, visits)
+		x.placeState = boolToMemo(res)
+		return res
 	case *FieldExpr:
-		return !x.IsLen && isPlace(x.Base)
+		if x.placeState != memoUnknown {
+			return x.placeState == memoTrue
+		}
+		res := !x.IsLen && isPlace(x.Base, visits)
+		x.placeState = boolToMemo(res)
+		return res
 	case *IndexExpr:
-		return isPlace(x.Base)
+		if x.placeState != memoUnknown {
+			return x.placeState == memoTrue
+		}
+		res := isPlace(x.Base, visits)
+		x.placeState = boolToMemo(res)
+		return res
 	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr:
 		return false
 	default:
@@ -688,7 +745,7 @@ func isPlace(e Expr) bool {
 }
 
 // computeFrameCost computes cost(f) per section 11.3.
-func computeFrameCost(fn *FnDecl) int64 {
+func computeFrameCost(fn *FnDecl, placeVisits *uint64) int64 {
 	var cost int64 = 256
 	for i, pt := range fn.ParamTypes {
 		if fn.Params[i].Mode != ModeNone {
@@ -700,48 +757,48 @@ func computeFrameCost(fn *FnDecl) int64 {
 	if fn.ReturnType != nil {
 		cost += fn.ReturnType.Size
 	}
-	return cost + stmtCost(fn.Body)
+	return cost + stmtCost(fn.Body, placeVisits)
 }
 
-func stmtCost(st Stmt) int64 {
+func stmtCost(st Stmt, placeVisits *uint64) int64 {
 	switch s := st.(type) {
 	case *Block:
 		var cost int64
 		for _, sub := range s.Stmts {
-			cost += stmtCost(sub)
+			cost += stmtCost(sub, placeVisits)
 		}
 		return cost
 	case *LetDecl:
 		cost := s.ResolvedType.Size
 		if s.Init != nil {
-			cost += exprCost(s.Init, false)
+			cost += exprCost(s.Init, false, placeVisits)
 		}
 		return cost
 	case *AssignStmt:
-		return exprCost(s.Target, true) + exprCost(s.Value, false)
+		return exprCost(s.Target, true, placeVisits) + exprCost(s.Value, false, placeVisits)
 	case *CallStmt:
-		return exprCost(s.Call, false)
+		return exprCost(s.Call, false, placeVisits)
 	case *IfStmt:
-		cost := exprCost(s.Cond, false) + stmtCost(s.Then)
+		cost := exprCost(s.Cond, false, placeVisits) + stmtCost(s.Then, placeVisits)
 		if s.Else != nil {
-			cost += stmtCost(s.Else)
+			cost += stmtCost(s.Else, placeVisits)
 		}
 		return cost
 	case *ForRangeStmt:
-		return s.IterType.Size + exprCost(s.Start, false) + exprCost(s.End, false) + stmtCost(s.Body)
+		return s.IterType.Size + exprCost(s.Start, false, placeVisits) + exprCost(s.End, false, placeVisits) + stmtCost(s.Body, placeVisits)
 	case *ForCondStmt:
 		var cost int64
 		if s.Cond != nil {
-			cost += exprCost(s.Cond, false)
+			cost += exprCost(s.Cond, false, placeVisits)
 		}
-		return cost + stmtCost(s.Body)
+		return cost + stmtCost(s.Body, placeVisits)
 	case *ArenaStmt:
-		return 24 + exprCost(s.Capacity, false) + stmtCost(s.Body)
+		return 24 + exprCost(s.Capacity, false, placeVisits) + stmtCost(s.Body, placeVisits)
 	case *BreakStmt, *ContinueStmt:
 		return 0
 	case *ReturnStmt:
 		if s.Value != nil {
-			return exprCost(s.Value, false)
+			return exprCost(s.Value, false, placeVisits)
 		}
 		return 0
 	default:
@@ -749,47 +806,47 @@ func stmtCost(st Stmt) int64 {
 	}
 }
 
-func exprCost(e Expr, excluded bool) int64 {
+func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 	var self int64
 	if !excluded && e.GetType() != nil {
 		self = e.GetType().Size
 	}
 	switch x := e.(type) {
 	case *ParenExpr:
-		return exprCost(x.Inner, excluded)
+		return exprCost(x.Inner, excluded, placeVisits)
 	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *IdentExpr:
 		return self
 	case *UnaryExpr:
-		return self + exprCost(x.Operand, false)
+		return self + exprCost(x.Operand, false, placeVisits)
 	case *BinaryExpr:
-		return self + exprCost(x.Left, false) + exprCost(x.Right, false)
+		return self + exprCost(x.Left, false, placeVisits) + exprCost(x.Right, false, placeVisits)
 	case *FieldExpr:
-		return self + exprCost(x.Base, isPlace(x.Base))
+		return self + exprCost(x.Base, isPlace(x.Base, placeVisits), placeVisits)
 	case *IndexExpr:
-		return self + exprCost(x.Base, isPlace(x.Base)) + exprCost(x.Index, false)
+		return self + exprCost(x.Base, isPlace(x.Base, placeVisits), placeVisits) + exprCost(x.Index, false, placeVisits)
 	case *CallExpr:
 		if x.Kind == CallCopy {
-			return self + exprCost(x.Args[0], true)
+			return self + exprCost(x.Args[0], true, placeVisits)
 		}
 		cost := self
 		for i, arg := range x.Args {
 			if argHasMode(x, i) {
-				cost += 16 + exprCost(arg, isPlace(arg))
+				cost += 16 + exprCost(arg, isPlace(arg, placeVisits), placeVisits)
 			} else {
-				cost += exprCost(arg, false)
+				cost += exprCost(arg, false, placeVisits)
 			}
 		}
 		return cost
 	case *StructLitExpr:
 		cost := self
 		for _, f := range x.Fields {
-			cost += exprCost(f.Value, false)
+			cost += exprCost(f.Value, false, placeVisits)
 		}
 		return cost
 	case *ArrayLitExpr:
 		cost := self
 		for _, el := range x.Elems {
-			cost += exprCost(el, false)
+			cost += exprCost(el, false, placeVisits)
 		}
 		return cost
 	default:

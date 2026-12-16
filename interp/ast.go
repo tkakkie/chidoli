@@ -171,34 +171,40 @@ type IdentExpr struct {
 	IsGlobal bool
 }
 type ParenExpr struct {
-	Inner Expr
-	Pos   Pos
-	Typ   *Type
+	Inner      Expr
+	Pos        Pos
+	Typ        *Type
+	litState   uint8
+	placeState uint8
 }
 type UnaryExpr struct {
-	Op      TokenKind
-	OpPos   Pos
-	Operand Expr
-	Typ     *Type
+	Op       TokenKind
+	OpPos    Pos
+	Operand  Expr
+	Typ      *Type
+	litState uint8
 }
 type BinaryExpr struct {
 	Op          TokenKind
 	OpPos       Pos
 	Left, Right Expr
 	Typ         *Type
+	litState    uint8
 }
 type FieldExpr struct {
-	Base     Expr
-	Field    string
-	Pos      Pos
-	Typ      *Type
-	IsLen    bool
-	FieldIdx int
+	Base       Expr
+	Field      string
+	Pos        Pos
+	Typ        *Type
+	IsLen      bool
+	FieldIdx   int
+	placeState uint8
 }
 type IndexExpr struct {
 	Base, Index Expr
 	LBracket    Pos
 	Typ         *Type
+	placeState  uint8
 }
 
 type CallKind int

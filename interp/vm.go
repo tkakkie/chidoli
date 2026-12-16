@@ -171,6 +171,9 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized slice")
 				}
 				checkArena(sv.mem)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(sliceBorrowRec(sv, false))
+				}
 				ev.pushOp(Value{ref: sv})
 			case TyList:
 				lh, _ := s.ref.(*listHeader)
@@ -178,6 +181,9 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized list")
 				}
 				checkArena(lh.mem)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(listBorrowRec(lh, false))
+				}
 				ev.pushOp(Value{ref: lh})
 			case TyStr:
 				sv, _ := s.ref.(*strView)
@@ -185,13 +191,23 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized string")
 				}
 				checkArena(sv.mem)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(strBorrowRec(sv, false))
+				}
 				ev.pushOp(Value{ref: sv})
 			case TyArena:
 				ar, _ := s.ref.(*arenaObj)
 				checkArenaObj(ar)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(borrowRec{arenaID: ar.id})
+				}
 				ev.pushOp(Value{ref: ar})
 			default:
 				checkArena(s.mem)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadMem(s.mem, s.off, s.off+ins.typ.Size)
+				}
+				checkInit(s.mem)
 				ev.pushOp(readVal(s.mem.buf, s.off, ins.typ))
 			}
 
@@ -294,7 +310,7 @@ func (ev *evaluator) exec() {
 			} else {
 				s = fr.locals[ins.arg]
 			}
-			ev.pushPlace(placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref})
+			ev.pushPlace(placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true})
 
 		case opPlaceField:
 			p := &ev.places[len(ev.places)-1]
@@ -302,6 +318,7 @@ func (ev *evaluator) exec() {
 			p.off += f.Offset
 			p.typ = f.Type
 			p.ref = nil
+			p.whole = false
 
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
@@ -312,8 +329,11 @@ func (ev *evaluator) exec() {
 			base := ev.popPlace()
 			switch base.typ.Kind {
 			case TyArray:
+				if base.list != nil && base.listIdx >= base.list.length {
+					internalf("access to list element %d past length %d", base.listIdx, base.list.length)
+				}
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
-				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem})
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, list: base.list, listIdx: base.listIdx})
 			case TySlice:
 				sv := base.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -321,7 +341,7 @@ func (ev *evaluator) exec() {
 			case TyList:
 				lh := base.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
-				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemSize, typ: base.typ.Elem})
+				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemSize, typ: base.typ.Elem, list: lh, listIdx: idx})
 			case TyStr:
 				sv := base.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -336,15 +356,27 @@ func (ev *evaluator) exec() {
 		case opReadPlace:
 			p := ev.popPlace()
 			checkArena(p.mem)
+			if ev.mutBorrows.count > 0 {
+				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
+			}
+			checkInit(p.mem)
 			ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
 
 		case opAssign:
 			rhs := ev.popOp()
 			p := ev.popPlace()
 			checkArena(p.mem)
+			if p.list != nil && p.listIdx >= p.list.length {
+				internalf("assignment to list element %d past length %d", p.listIdx, p.list.length)
+			}
+			if ev.mutBorrows.count > 0 {
+				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
+			}
 			if ins.tok == TokEq {
+				p.mem.markInit(p.whole)
 				writeVal(p.mem.buf, p.off, p.typ, rhs)
 			} else {
+				checkInit(p.mem)
 				res := evalBinaryOp(ins.tok, ins.pos, p.typ, readVal(p.mem.buf, p.off, p.typ), rhs)
 				writeVal(p.mem.buf, p.off, p.typ, res)
 			}
@@ -355,6 +387,9 @@ func (ev *evaluator) exec() {
 			case TyArray:
 				if p.mem != nil {
 					checkArena(p.mem)
+					if ev.mutBorrows.count > 0 {
+						ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
+					}
 				}
 				ev.pushOp(Value{u: uint64(p.typ.Len)})
 			case TySlice:
@@ -363,6 +398,9 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized slice")
 				}
 				checkArena(sv.mem)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(sliceBorrowRec(sv, false))
+				}
 				ev.pushOp(Value{u: uint64(sv.length)})
 			case TyList:
 				lh, _ := p.ref.(*listHeader)
@@ -370,6 +408,9 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized list")
 				}
 				checkArena(lh.mem)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(listBorrowRec(lh, false))
+				}
 				ev.pushOp(Value{u: uint64(lh.length)})
 			case TyStr:
 				sv, _ := p.ref.(*strView)
@@ -377,6 +418,9 @@ func (ev *evaluator) exec() {
 					internalf("access through uninitialized string")
 				}
 				checkArena(sv.mem)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(strBorrowRec(sv, false))
+				}
 				ev.pushOp(Value{u: uint64(sv.length)})
 			default:
 				internalf("unexpected .len receiver type kind %d", p.typ.Kind)
