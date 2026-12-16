@@ -50,14 +50,8 @@ func TestValueTypeDepth(t *testing.T) {
 			source, at := marked(t, source)
 			program := parse(t, source)
 			want := lexer.Diagnostic{Position: at, Code: "E4012", Message: "type depth exceeds 1,000"}
-			assertFirstDiagnostic(t, program, &want)
-			var diagnostics []lexer.Diagnostic
-			c := checkProgram(program, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
-			if len(diagnostics) == 0 {
-				c.checkBodies(program)
-			}
-			if len(diagnostics) != 1 || diagnostics[0] != want {
-				t.Fatalf("diagnostics = %v, want only %v", diagnostics, want)
+			if got := Check(program); got == nil || *got != want {
+				t.Fatalf("diagnostic = %v, want %v", got, want)
 			}
 		})
 	}
@@ -323,6 +317,39 @@ func TestDeclarationDependencyDiagnosticOrder(t *testing.T) {
 	} {
 		assertChainDiagnostic(t, tt.source+"fn main() {}\n", tt.code, tt.message)
 	}
+}
+
+func TestInvalidViewElementDeclarationDependencies(t *testing.T) {
+	// Layout descends through an array nested in a forbidden view type.
+	assertChainDiagnostic(t, `let n: @[][1]Box = zeroed()
+struct Box {
+    data: [n]u8
+}
+fn main() {}
+`, "E4020", "type is not allowed here")
+
+	// Re-entering n while resolving its type must defer its initializer.
+	assertChainDiagnostic(t, `let n: @[][1]Box = zeroed(1)
+struct Box {
+    data: [n]u8
+}
+fn main() {}
+`, "E4020", "type is not allowed here")
+
+	// Reaching n through a length still checks its initializer in the usual
+	// context, including the type of the struct literal's field.
+	assertChainDiagnostic(t, `struct Owner {
+    bad: [][1]Box
+}
+struct Box {
+    data: [n]u8
+}
+let n = Payload{data: @true}
+struct Payload {
+    data: i64
+}
+fn main() {}
+`, "E4001", "type mismatch")
 }
 
 func TestUnknownCopyKindChain(t *testing.T) {

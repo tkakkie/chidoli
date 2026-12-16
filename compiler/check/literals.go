@@ -143,12 +143,9 @@ func (c *checker) literalExpr(e ast.Expr, t *checkedType) expression {
 		for i := len(stack) - 1; i >= 0; i-- {
 			n := stack[i]
 			right := c.literalExpr(n.Right, t)
-			switch {
-			case !left.bad && !right.bad:
+			if !left.bad && !right.bad {
 				left = c.recordBodyExpr(n, c.numericOperator(n.Op, left, right))
-			case left.typ == t && left.bad || right.typ == t && right.bad:
-				left = expression{typ: t, bad: true}
-			default:
+			} else {
 				left = invalid()
 			}
 		}
@@ -174,13 +171,13 @@ func (c *checker) number(token lexer.Token, at lexer.Position, t *checkedType, n
 		}
 		if t.kind == floatKind {
 			c.error(at, "E4001", "integer literal requires an integer type", "Write `"+v.integer.String()+".0` for a float.")
-			return expression{typ: t, bad: true}
+			return invalid()
 		}
 		fits = integerFits(v.integer, t)
 	case lexer.Float:
 		if t.kind != floatKind {
 			c.error(at, "E4001", "float literal requires a float type", "")
-			return expression{typ: t, bad: true}
+			return invalid()
 		}
 		v.float, _ = strconv.ParseFloat(text, t.bits)
 		fits = !math.IsInf(v.float, 0)

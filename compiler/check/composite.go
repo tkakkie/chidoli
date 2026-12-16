@@ -63,7 +63,7 @@ func (c *checker) sharedCall(n *ast.Call, want *checkedType) expression {
 			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
 			return invalid()
 		}
-		switch c.copyClass(arg.typ, make(map[*ast.Struct]bool)) {
+		switch c.copyClass(arg.typ) {
 		case copyForbidden:
 			c.forbidCopy(n.Args[0].Value, arg.typ)
 			return invalid()
@@ -129,7 +129,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 		e := c.expr(node, elem)
 		if elem == nil {
 			switch {
-			case !e.known() && !e.copyError:
+			case !e.known():
 				want, elem = unknown, unknown
 			case !e.typ.valueOrUnknown():
 				c.error(n.Position(), "E4020", "array elements must have a value type", "")

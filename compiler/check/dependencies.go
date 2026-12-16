@@ -41,7 +41,6 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		var first *ast.Struct
 		for _, d := range component {
 			record := d.(*ast.Struct)
-			c.recursive[record] = true
 			if first == nil || earlier(record, first) {
 				first = record
 			}
@@ -57,7 +56,6 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		var first *ast.Binding
 		for _, d := range component {
 			if g, ok := d.(*ast.Binding); ok {
-				c.globals[g].cyclic = true
 				if first == nil || earlier(g, first) {
 					first = g
 				}

@@ -1,11 +1,8 @@
 package check
 
 import (
-	"slices"
 	"strings"
 	"testing"
-
-	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 const bodyDeclarations = `struct Point {
@@ -126,7 +123,7 @@ func TestBodyDiagnosticAnchors(t *testing.T) {
 }
 
 func TestBodyDiagnosticDependencies(t *testing.T) {
-	tests := []struct{ body, codes string }{
+	tests := []struct{ body, code string }{
 		{"let x: u8 = 300 + unknown", "E3001"},
 		{"let x: i32 = true + false", "E4001"},
 		{"let x: bool = 5.0 % 2.0", "E4002"},
@@ -134,14 +131,18 @@ func TestBodyDiagnosticDependencies(t *testing.T) {
 		{"let x: u8 = -(1.0)", "E4001"},
 		{"let x = 1 << 1.0", "E4001"},
 		{"var a: [1]i64\nprint(a[1.0])", "E4001"},
-		{"let n = 1\nprint(n[unknown])", "E3001 E4006"},
-		{"let x = print(unknown)", "E3001 E4017"},
+		{"let n = 1\nprint(n[0])", "E4006"},
+		{"var a: [1]i64 = zeroed()\nprint(a[unknown])", "E3001"},
+		{"let x = print(0)", "E4017"},
+		{"print(unknown)", "E3001"},
 		{"if sink(0) {}", "E4017"},
-		{"sink(zeroed(), missing)", "E3001 E4007"},
+		{"sink(zeroed(), 0)", "E4007"},
+		{"sink(missing)", "E3001"},
 		{"scalar(missing)", "E4017"},
-		{"let x = missing(zeroed(), other)", "E3001 E3001"},
+		{"let x = missing(zeroed())", "E3001"},
 		{"let x = Point{len: true, x: zeroed()}", "E4008"},
-		{"let x: [2]i32 = [true, zeroed(), missing]", "E3001 E4018"},
+		{"let x: [2]i32 = [true, zeroed(), 0]", "E4018"},
+		{"let x: [2]i32 = [zeroed(), missing]", "E3001"},
 		{"let x: i32 = filled(zeroed())", "E4001"},
 		{"if filled(zeroed()) {}", "E4001"},
 		{"if [] {}", "E4001"},
@@ -149,15 +150,17 @@ func TestBodyDiagnosticDependencies(t *testing.T) {
 		{"bool(missing, missing)", "E4017"},
 		{"return zeroed()", "E4016"},
 		{"let x = unknown\nlet y: i32 = x + 1", "E3001"},
-		{"let x = 1 + 2.0\nlet y: i64 = x", "E4001 E4001"},
+		{"let x = 1 + 2.0", "E4001"},
+		{"let x = 2.0\nlet y: i64 = x", "E4001"},
 		{"let print = 1\nprint(2)", "E3002"},
 		{"let x: [16777217]u8 = [1, 2]", "E4012"},
-		{"var x: [1 / 0 == 0]i32", "E4010 E7001"},
+		{"var x: [1 == 0]i32", "E4010"},
+		{"var x: [1 / 0]i32", "E7001"},
 		{"var x: [scalar(missing)]i32", "E7002"},
 		{"let x = copy(zeroed())", "E4009"},
 		{"let a: [1]i32\nlet x: i32 = [a]", "E4001"},
 		{"let a: [1]i32\nsink(a, 0)", "E4007"},
-		{"let a: [1]i32\nlet x = select(true, 1, a)", "E4001 E6001"},
+		{"let a: [1]i32\nlet x = select(true, 1, copy(a))", "E4001"},
 		{"let a: [1]i32\nlet x: i32 = select(true, a, 1)", "E4001"},
 		{"let a: [1]i32\nlet x = select(true, [1], a)", "E4001"},
 		{"let a: [1]i32\nlet x = select(true, [i32(1)], a)", "E6001"},
@@ -165,23 +168,8 @@ func TestBodyDiagnosticDependencies(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.body, func(t *testing.T) {
-			program := parse(t, inMain(test.body))
-			var first *lexer.Diagnostic
-			var codes []string
-			c := checkProgram(program, func(d lexer.Diagnostic) {
-				if first == nil {
-					first = &d
-				}
-				codes = append(codes, d.Code)
-			})
-			if len(codes) > 0 {
-				t.Fatalf("unexpected declaration diagnostics %v", codes)
-			}
-			c.checkBodies(program)
-			assertFirstDiagnostic(t, program, first)
-			slices.Sort(codes)
-			if want := strings.Fields(test.codes); !slices.Equal(codes, want) {
-				t.Errorf("got %v, want %v", codes, want)
+			if got := Check(parse(t, inMain(test.body))); got == nil || got.Code != test.code {
+				t.Errorf("got %v, want %s", got, test.code)
 			}
 		})
 	}

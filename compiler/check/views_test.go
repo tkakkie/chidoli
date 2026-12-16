@@ -1,10 +1,6 @@
 package check
 
-import (
-	"testing"
-
-	"github.com/tkakkie/chidoli/compiler/lexer"
-)
+import "testing"
 
 func TestViewDiagnosticHelp(t *testing.T) {
 	const viewCopy = "It cannot be copied. Pass it to a function, with two indices for a part of it."
@@ -48,18 +44,7 @@ func TestViewBodyTypes(t *testing.T) {
 		{"string access", inMain("let x: u8 = \"a\"[0]\nlet n: i64 = \"a\".len"), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			program := parse(t, tt.source)
-			var diagnostics []lexer.Diagnostic
-			c := newChecker(program, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
-			c.declare(program)
-			c.checkBodies(program)
-			if tt.code == "" {
-				if len(diagnostics) != 0 {
-					t.Fatalf("unexpected diagnostics %+v", diagnostics)
-				}
-			} else if len(diagnostics) != 1 || diagnostics[0].Code != tt.code {
-				t.Fatalf("got %+v, want only %s", diagnostics, tt.code)
-			}
+			checkCallDiagnostics(t, tt.source, tt.code)
 		})
 	}
 }

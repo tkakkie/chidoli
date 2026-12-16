@@ -53,9 +53,7 @@ func (c *checker) borrowArgument(arg ast.Argument, want *checkedType, mutable bo
 }
 
 func (c *checker) recordBorrow(arg ast.Argument) {
-	if c.bodyInfo != nil {
-		c.bodyInfo.expressions[ungroup(arg.Value).ExprID()].borrowed = true
-	}
+	c.bodyInfo.expressions[ungroup(arg.Value).ExprID()].borrowed = true
 }
 
 func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable bool) expression {

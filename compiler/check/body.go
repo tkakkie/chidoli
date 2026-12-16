@@ -25,9 +25,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 			c.locals[param.Name.Text] = &local{typ: c.resolveParam(param), mutable: param.Mode.Kind == "mut"}
 		}
 		c.block(fn.Body, c.resolveIn(fn.Result, resultType))
-		if c.bodyInfo != nil {
-			c.bodyInfo.bindingCounts[fn] = c.nextBindingID
-		}
+		c.bodyInfo.bindingCounts[fn] = c.nextBindingID
 		c.locals = nil
 	}
 }
@@ -92,10 +90,8 @@ func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
 			c.error(n.Name.Position, "E4022", "view declaration requires an initializer", help)
 		}
 		c.declareLocal(n.Name, t, n)
-		if info := c.bodyInfo; info != nil {
-			info.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
-			c.nextBindingID++
-		}
+		c.bodyInfo.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
+		c.nextBindingID++
 	case *ast.Assign:
 		c.assignment(n)
 	case *ast.CallStmt:
@@ -121,9 +117,7 @@ func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
 				}
 			}
 			c.declareLocal(n.Counter, t, nil)
-			if c.bodyInfo != nil {
-				c.bodyInfo.counters[n] = t
-			}
+			c.bodyInfo.counters[n] = t
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}

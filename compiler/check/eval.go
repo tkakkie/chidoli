@@ -51,22 +51,19 @@ func zero(t *checkedType) *value {
 
 func (c *checker) globalValue(d *ast.Binding) *value {
 	g := c.typeGlobal(d)
-	if g.cyclic || !g.typed || g.evaluating || c.enforceBudget && g.overBudget {
+	if !g.typed {
 		return nil
 	}
 	if g.evaluated {
-		if c.failures != nil {
-			c.replay(d)
-		}
+		c.replay(d)
 		return g.value
 	}
 	if c.preparing {
 		defer c.finishCapture(d, c.startCapture())
 	}
-	g.evaluating = true
 	g.value = c.evaluate(g.initializer)
 	g.initializer = expression{}
-	g.evaluating, g.evaluated = false, true
+	g.evaluated = true
 	return g.value
 }
 
@@ -79,7 +76,7 @@ func (c *checker) ready(e expression) bool {
 			return false
 		}
 		if e.global != nil {
-			if c.globals[e.global].invalid || c.globalValue(e.global) == nil {
+			if c.globalValue(e.global) == nil {
 				return false
 			}
 		} else if args := e.op.args; len(args) != 0 {
