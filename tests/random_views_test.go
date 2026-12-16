@@ -212,6 +212,45 @@ func pathsOverlap(a, b placePath) bool {
 	return true
 }
 
+func (a placePath) isPrefixOf(b placePath) bool {
+	if a.root != b.root || len(a.steps) > len(b.steps) {
+		return false
+	}
+	for i := range a.steps {
+		sa, sb := a.steps[i], b.steps[i]
+		if sa.isIndex != sb.isIndex {
+			return false
+		}
+		if !sa.isIndex && sa.field != sb.field {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *stmtBorrows) canDescendUse(p placePath) bool {
+	for _, mp := range b.mutPaths {
+		if mp.isPrefixOf(p) {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *stmtBorrows) canDescendMut(p placePath) bool {
+	for _, mp := range b.mutPaths {
+		if mp.isPrefixOf(p) {
+			return false
+		}
+	}
+	for _, up := range b.usedPaths {
+		if up.isPrefixOf(p) {
+			return false
+		}
+	}
+	return true
+}
+
 func (b *stmtBorrows) canUse(p placePath) bool {
 	for _, mp := range b.mutPaths {
 		if pathsOverlap(p, mp) {
@@ -406,12 +445,13 @@ func (g *viewsGen) buildDecls() {
 			fn.hasRet = true
 			fn.retTyp = featPrim
 		case 1:
-			// Borrowed struct/array + slice borrows
+			// Borrowed struct/array + slice borrows + value parameter
 			p2Typ := g.palette[1+g.rng.intn(3)] // S0, [g_len]featPrim, or S1
 			fn.params = []vParam{
 				{"p0", vSlice(featPrim), pmMut},
 				{"p1", vSlice(g.palette[1]), pmRef},
 				{"p2", p2Typ, pmRef},
+				{"p3", featPrim, pmVal},
 			}
 			fn.hasRet = true
 			fn.retTyp = vI64Type()
@@ -439,12 +479,12 @@ func (g *viewsGen) buildDecls() {
 				fn.retTyp = g.palette[g.rng.intn(3)]
 			}
 		default:
-			// Random mix from palette + List/Slice/Array mut/ref
+			// Random mix from palette + List/Slice mut/ref + value parameter
 			t0 := g.pickPalette()
 			fn.params = []vParam{
 				{"p0", t0, pmMut},
 				{"p1", vList(g.palette[1]), pmRef},
-				{"p2", vSlice(g.palette[2]), pmRef},
+				{"p2", featPrim, pmVal},
 			}
 			if g.rng.chance(1, 2) {
 				fn.hasRet = true
@@ -984,18 +1024,17 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxD
 	var walk func(code string, t vType, path placePath, mut bool, depth int)
 	walk = func(code string, t vType, path placePath, mut bool, depth int) {
 		allowed := g.sb.canUse(path)
+		canDescend := g.sb.canDescendUse(path)
 		if forMutArg {
 			allowed = g.sb.canMut(path)
+			canDescend = g.sb.canDescendMut(path)
 		}
-		if !allowed {
-			return
-		}
-		if (target == nil || t.equal(*target)) && (!mutOnly || mut) {
+		if allowed && (target == nil || t.equal(*target)) && (!mutOnly || mut) {
 			if !(mutOnly && !forMutArg && !t.isValue()) {
 				out = append(out, vPlace{code: code, typ: t, path: path, mutable: mut})
 			}
 		}
-		if depth <= 0 {
+		if depth <= 0 || !canDescend {
 			return
 		}
 		switch t.kind {
@@ -1006,11 +1045,11 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxD
 		case vkArray:
 			if t.arrLen > 0 {
 				ip := path.withIndex()
-				idxAllowed := g.sb.canUse(ip)
+				idxDescend := g.sb.canDescendUse(ip)
 				if forMutArg {
-					idxAllowed = g.sb.canMut(ip)
+					idxDescend = g.sb.canDescendMut(ip)
 				}
-				if idxAllowed {
+				if idxDescend {
 					idx := g.rng.intn(t.arrLen)
 					walk(fmt.Sprintf("%s[%d]", code, idx), *t.elem, ip, mut, depth-1)
 				}
@@ -1018,12 +1057,12 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxD
 		case vkSlice, vkList:
 			if idxExpr, ok := g.nonEmptySeqs[code]; ok {
 				ip := path.withIndex()
-				idxAllowed := g.sb.canUse(ip)
+				idxDescend := g.sb.canDescendUse(ip)
 				if forMutArg {
-					idxAllowed = g.sb.canMut(ip)
+					idxDescend = g.sb.canDescendMut(ip)
 				}
 				// Ensure the index variable itself isn't borrowed as mut
-				if idxAllowed && (idxExpr == "0" || g.sb.canUse(placePath{root: idxExpr})) {
+				if idxDescend && (idxExpr == "0" || g.sb.canUse(placePath{root: idxExpr})) {
 					walk(fmt.Sprintf("%s[%s]", code, idxExpr), *t.elem, ip, mut, depth-1)
 				}
 			}
@@ -1047,19 +1086,18 @@ func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem vType, mutOnly bool)
 	var walk func(code string, t vType, path placePath, mut bool, depth int)
 	walk = func(code string, t vType, path placePath, mut bool, depth int) {
 		allowed := g.sb.canUse(path)
+		canDescend := g.sb.canDescendUse(path)
 		if mutOnly {
 			allowed = g.sb.canMut(path)
-		}
-		if !allowed {
-			return
+			canDescend = g.sb.canDescendMut(path)
 		}
 		isSeq := (t.kind == vkSlice && t.elem.equal(elem)) ||
 			(t.kind == vkList && t.elem.equal(elem)) ||
 			(t.kind == vkArray && t.elem.equal(elem))
-		if isSeq && (!mutOnly || mut) {
+		if allowed && isSeq && (!mutOnly || mut) {
 			out = append(out, vPlace{code: code, typ: t, path: path, mutable: mut})
 		}
-		if depth <= 0 {
+		if depth <= 0 || !canDescend {
 			return
 		}
 		switch t.kind {
@@ -1070,22 +1108,22 @@ func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem vType, mutOnly bool)
 		case vkArray:
 			if t.arrLen > 0 {
 				ip := path.withIndex()
-				ok := g.sb.canUse(ip)
+				idxDescend := g.sb.canDescendUse(ip)
 				if mutOnly {
-					ok = g.sb.canMut(ip)
+					idxDescend = g.sb.canDescendMut(ip)
 				}
-				if ok {
+				if idxDescend {
 					walk(fmt.Sprintf("%s[%d]", code, g.rng.intn(t.arrLen)), *t.elem, ip, mut, depth-1)
 				}
 			}
 		case vkSlice, vkList:
 			if idxExpr, ok := g.nonEmptySeqs[code]; ok {
 				ip := path.withIndex()
-				idxOk := g.sb.canUse(ip)
+				idxDescend := g.sb.canDescendUse(ip)
 				if mutOnly {
-					idxOk = g.sb.canMut(ip)
+					idxDescend = g.sb.canDescendMut(ip)
 				}
-				if idxOk && (idxExpr == "0" || g.sb.canUse(placePath{root: idxExpr})) {
+				if idxDescend && (idxExpr == "0" || g.sb.canUse(placePath{root: idxExpr})) {
 					walk(fmt.Sprintf("%s[%s]", code, idxExpr), *t.elem, ip, mut, depth-1)
 				}
 			}
