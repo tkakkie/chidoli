@@ -2,8 +2,10 @@
 package check
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -17,6 +19,7 @@ const maxGlobalSize = 64 << 20
 type valueType struct {
 	bits               int
 	unsigned, floating bool
+	kind               typeKind
 	elem               *valueType
 	length             int64 // -1 means unknown
 	record             *ast.Struct
@@ -25,8 +28,22 @@ type valueType struct {
 	copyKind           int // -1 unknown, 0 unchecked, 1 ordinary, 2 explicit-copy
 }
 
+type typeKind uint8
+
+const (
+	valueKind typeKind = iota
+	stringKind
+	sliceKind
+	listKind
+	arenaKind
+)
+
 func (t *valueType) integer() bool { return t != nil && t.bits != 0 && !t.floating }
 func (t *valueType) numeric() bool { return t != nil && t.bits != 0 }
+func (t *valueType) array() bool   { return t.kind == valueKind && t.elem != nil }
+func (t *valueType) view() bool {
+	return t.kind == stringKind || t.kind == sliceKind || t.kind == listKind
+}
 
 var unknown = &valueType{}
 var primitives = func() map[string]*valueType {
@@ -38,6 +55,8 @@ var primitives = func() map[string]*valueType {
 	}
 	return types
 }()
+var stringType = &valueType{kind: stringKind, elem: primitives["u8"], size: 16}
+var arenaType = &valueType{kind: arenaKind}
 
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var pascal = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
@@ -56,6 +75,7 @@ type checker struct {
 	names         map[string]ast.Decl
 	records       map[*ast.Struct]*valueType
 	fields        map[*ast.Struct][]*ast.Member
+	fieldByName   map[*ast.Struct]map[string]*ast.Member
 	types         map[ast.Type]*valueType
 	literals      []literalClass
 	globals       map[*ast.Binding]*global
@@ -70,21 +90,50 @@ type checker struct {
 	nextBindingID int
 	lengthLiteral *bool // Set by a struct literal while typing a length.
 	bodyInfo      *bodyInfo
+	copies        map[lexer.Position]*valueType
 }
 
-// Check returns one diagnostic from the first failing phase, or nil.
+// Check returns the first diagnostic for C translation, or nil.
 func Check(program *ast.Program) *lexer.Diagnostic {
 	_, first := analyze(program)
 	return first
 }
 
+// Copy is a call to copy and the layout size of its operand in bytes.
+type Copy struct {
+	lexer.Position
+	Size int64
+}
+
+// Copies checks all language phases and returns the copy calls in source order.
+func Copies(program *ast.Program) ([]Copy, *lexer.Diagnostic) {
+	recorded := make(map[lexer.Position]*valueType)
+	_, diagnostic := analyzeProgram(program, recorded)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	copies := make([]Copy, 0, len(recorded))
+	for at, typ := range recorded {
+		copies = append(copies, Copy{Position: at, Size: typ.size})
+	}
+	slices.SortFunc(copies, func(a, b Copy) int {
+		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
+	})
+	return copies, nil
+}
+
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
+	return analyzeProgram(program, nil)
+}
+
+func analyzeProgram(program *ast.Program, copies map[lexer.Position]*valueType) (*checker, *lexer.Diagnostic) {
 	var first *lexer.Diagnostic
 	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
 			first = &d
 		}
 	})
+	c.copies = copies
 	c.declare(program)
 	if first != nil {
 		return c, first
@@ -120,8 +169,9 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
 		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*valueType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*valueType),
-		literals: make([]literalClass, program.ExprCount),
-		globals:  make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
+		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
+		literals:    make([]literalClass, program.ExprCount),
+		globals:     make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
 		report: report,
 	}
 }
@@ -143,9 +193,9 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			g.overBudget = overBudget
 		case *ast.Function:
 			for _, param := range d.Params {
-				c.resolve(param.Type)
+				c.resolveParam(param)
 			}
-			c.resolve(d.Result)
+			c.resolveIn(d.Result, resultType)
 		default:
 			panic("unexpected declaration")
 		}
@@ -259,7 +309,8 @@ func (c *checker) naming(name lexer.Token, structure bool) bool {
 
 func predeclared(name string) bool {
 	_, builtin := builtinArity[name]
-	return primitives[name] != nil || builtin
+	return primitives[name] != nil || builtin || name == "str" || name == "Arena" ||
+		name == "List"
 }
 
 func (c *checker) declare(program *ast.Program) {
@@ -319,16 +370,19 @@ func (c *checker) declare(program *ast.Program) {
 }
 
 func (c *checker) members(members []ast.Member, record *ast.Struct) {
-	seen := make(map[string]bool)
+	seen := make(map[string]*ast.Member)
+	if record != nil {
+		c.fieldByName[record] = seen
+	}
 	for i := range members {
 		m := &members[i]
 		name := m.Name.Text
-		if seen[name] || record == nil && (c.names[name] != nil || predeclared(name)) {
+		if seen[name] != nil || record == nil && (c.names[name] != nil || predeclared(name)) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
 			c.fields[record] = append(c.fields[record], m)
 		}
-		seen[name] = true
+		seen[name] = m
 		c.naming(m.Name, false)
 	}
 }
@@ -362,7 +416,35 @@ func (c *checker) typeGlobal(d *ast.Binding) *global {
 	return g
 }
 
+type typePosition uint8
+
+const (
+	valueTypeOnly typePosition = iota
+	localType
+	plainParam
+	refParam
+	mutParam
+	resultType
+)
+
+func (c *checker) resolveParam(p ast.Member) *valueType {
+	switch p.Mode.Kind {
+	case "":
+		return c.resolveIn(p.Type, plainParam)
+	case "ref":
+		return c.resolveIn(p.Type, refParam)
+	case "mut":
+		return c.resolveIn(p.Type, mutParam)
+	default:
+		panic("unexpected parameter mode")
+	}
+}
+
 func (c *checker) resolve(node ast.Type) *valueType {
+	return c.resolveIn(node, valueTypeOnly)
+}
+
+func (c *checker) resolveIn(node ast.Type, position typePosition) *valueType {
 	if node == nil {
 		return nil
 	}
@@ -381,6 +463,10 @@ func (c *checker) resolve(node ast.Type) *valueType {
 	case *ast.NamedType:
 		if primitive := primitives[n.Name.Text]; primitive != nil {
 			t = primitive
+		} else if n.Name.Text == "str" {
+			t = stringType
+		} else if n.Name.Text == "Arena" {
+			t = arenaType
 		} else if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
 			t = c.records[record]
 		} else {
@@ -407,12 +493,36 @@ func (c *checker) resolve(node ast.Type) *valueType {
 			}
 		}
 		t = c.array(node.Position(), length, elem)
-	case *ast.SliceType, *ast.ListType:
-		panic("view type reached compiler before implementation")
+	case *ast.SliceType:
+		t = &valueType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
+	case *ast.ListType:
+		t = &valueType{kind: listKind, elem: c.resolve(n.Elem), size: 24}
 	default:
 		panic("unexpected type syntax")
 	}
+	if t.kind != valueKind {
+		allowed := t.view() && (position == localType || position == refParam) ||
+			position == mutParam && t != stringType
+		if !allowed {
+			var help string
+			if t.view() && position == plainParam {
+				help = "Write `ref` or `mut` before the type, for example `p: ref []T`."
+				if t == stringType {
+					help = "Write `ref` before the type: `p: ref str`."
+				}
+			} else if t.view() && position == resultType {
+				help = "Let the caller allocate, and write the elements through a `mut` parameter."
+			}
+			c.error(node.Position(), "E4020", "type is not allowed here", help)
+			t = unknown
+		} else if t.elem == unknown {
+			t = unknown
+		}
+	}
 	c.types[node] = t
+	if c.bodyInfo != nil && (t.kind == sliceKind || t.kind == listKind) {
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
+	}
 	return t
 }
 
@@ -427,7 +537,7 @@ func (c *checker) wrongName(name lexer.Token) {
 func (c *checker) array(at lexer.Position, length int64, elem *valueType) *valueType {
 	t := &valueType{elem: elem, length: length}
 	if c.bodyInfo != nil {
-		c.bodyInfo.arrayTypes = append(c.bodyInfo.arrayTypes, t)
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
 	if size := c.layout(elem); length >= 0 && size != 0 {
 		if length > maxTypeSize/size {

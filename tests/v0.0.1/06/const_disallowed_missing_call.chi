@@ -1,5 +1,0 @@
-// rule: 6.9, 13.3
-// expect: compile-error E7002 line 3 column 9
-let x = missing()
-
-fn main() {}

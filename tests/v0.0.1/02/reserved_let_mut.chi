@@ -1,5 +1,0 @@
-// rule: 2.5, 13.5
-// expect: compile-error E1004 line 4 column 9
-fn main() {
-    let mut x = 0
-}

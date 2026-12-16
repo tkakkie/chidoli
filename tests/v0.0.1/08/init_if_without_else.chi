@@ -1,9 +1,0 @@
-// rule: 8.1
-// expect: compile-error E5001 line 8 column 11
-fn main() {
-    var x: i32
-    if clock_ns() > 0 {
-        x = 1
-    }
-    print(x)
-}

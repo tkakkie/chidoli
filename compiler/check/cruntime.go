@@ -18,6 +18,7 @@ const cRuntime = `
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -31,6 +32,17 @@ const cRuntime = `
 #endif
 
 static uint64_t chd_used;
+
+typedef struct { const uint8_t *p; int64_t len; } chd_str;
+_Static_assert(sizeof(chd_str) == 16 && _Alignof(chd_str) == 8, "layout of chd_str");
+
+typedef struct { uint8_t *base; int64_t cap, used; } chd_arena;
+typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
+static uint8_t *chd_region;
+static int64_t chd_open, chd_top;
+#if !CHD_ASAN
+static _Atomic uintptr_t chd_region_low, chd_region_high;
+#endif
 
 static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
     while (chd_size != 0) {
@@ -63,6 +75,44 @@ static _Noreturn void chd_fail(const char *chd_message) {
     _Exit(3);
 }
 
+#define CHD_ARENA_BUDGET (INT64_C(1) << 30)
+#define CHD_REGION_SIZE (CHD_ARENA_BUDGET + (INT64_C(24) << 20))
+
+static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int chd_line, int chd_column) {
+    if (chd_cap < 0)
+        chd_stop("R0501", chd_line, chd_column, "negative arena capacity");
+    if (chd_cap > CHD_ARENA_BUDGET - chd_open)
+        chd_stop("R0502", chd_line, chd_column, "arena budget exceeded");
+    if (chd_region == NULL) {
+        int chd_flags = MAP_PRIVATE | MAP_ANON;
+#ifdef __linux__
+        chd_flags |= MAP_NORESERVE;
+#endif
+        void *chd_mapping = mmap(NULL, CHD_REGION_SIZE, PROT_READ | PROT_WRITE, chd_flags, -1, 0);
+        if (chd_mapping == MAP_FAILED) _Exit(104);
+        chd_region = chd_mapping;
+#if !CHD_ASAN
+        atomic_store_explicit(&chd_region_low, (uintptr_t)chd_region, memory_order_relaxed);
+        atomic_store_explicit(&chd_region_high, (uintptr_t)(chd_region + CHD_REGION_SIZE), memory_order_relaxed);
+#endif
+    }
+    int64_t chd_start = (chd_top + 7) & ~INT64_C(7);
+    chd_open += chd_cap;
+    chd_top = chd_start + chd_cap;
+    return (chd_arena){chd_region + chd_start, chd_cap, 0};
+}
+
+static __attribute__((noinline)) void *chd_alloc(chd_arena *chd_a, int64_t chd_n,
+        int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
+    if (chd_n < 0)
+        chd_stop("R0501", chd_line, chd_column, "negative allocation count");
+    int64_t chd_start = (chd_a->used + chd_align - 1) & -chd_align;
+    if (chd_start > chd_a->cap || chd_n > (chd_a->cap - chd_start) / chd_size)
+        chd_stop("R0503", chd_line, chd_column, "allocation exceeds arena capacity");
+    chd_a->used = chd_start + chd_n * chd_size;
+    return chd_a->base + chd_start;
+}
+
 #define CHD_PRINT_INT(chd_type, chd_suffix, chd_wide, chd_format) \
     static void chd_print_##chd_suffix(chd_type chd_value) { \
         char chd_buffer[32]; \
@@ -83,6 +133,62 @@ CHD_PRINT_INT(uint64_t, u64, uint64_t, "%" PRIu64)
 static void chd_print_bool(bool chd_value) {
     if (chd_value) chd_write(STDOUT_FILENO, "true\n", 5);
     else chd_write(STDOUT_FILENO, "false\n", 6);
+}
+
+static __attribute__((noinline)) void chd_print_str(chd_str chd_value) {
+    uint8_t chd_lf = '\n';
+    struct iovec chd_parts[2] = {
+        {(void *)chd_value.p, (size_t)chd_value.len},
+        {&chd_lf, 1}
+    };
+    struct iovec *chd_part = chd_parts + (chd_value.len == 0);
+    while (chd_part != chd_parts + 2) {
+        ssize_t chd_n = writev(STDOUT_FILENO, chd_part, (int)(chd_parts + 2 - chd_part));
+        if (chd_n < 0 && errno == EINTR) continue;
+        if (chd_n <= 0) _Exit(103);
+        if ((size_t)chd_n > chd_part->iov_len) return; // Also wrote the line feed.
+        if ((size_t)chd_n == chd_part->iov_len) {
+            ++chd_part;
+        } else {
+            chd_part->iov_base = (uint8_t *)chd_part->iov_base + chd_n;
+            chd_part->iov_len -= (size_t)chd_n;
+        }
+    }
+}
+
+static __attribute__((noinline)) bool chd_is_utf8(const uint8_t *chd_bytes, int64_t chd_len) {
+    while (chd_len != 0) {
+        uint32_t chd_value = *chd_bytes++;
+        --chd_len;
+        if (chd_value < 0x80) continue;
+        int chd_tail;
+        uint32_t chd_min;
+        if (chd_value >= 0xc2 && chd_value <= 0xdf) {
+            chd_tail = 1;
+            chd_min = 0x80;
+            chd_value &= 0x1f;
+        } else if (chd_value >= 0xe0 && chd_value <= 0xef) {
+            chd_tail = 2;
+            chd_min = 0x800;
+            chd_value &= 0x0f;
+        } else if (chd_value >= 0xf0 && chd_value <= 0xf4) {
+            chd_tail = 3;
+            chd_min = 0x10000;
+            chd_value &= 0x07;
+        } else {
+            return false;
+        }
+        if (chd_len < chd_tail) return false;
+        chd_len -= chd_tail;
+        while (chd_tail-- != 0) {
+            uint8_t chd_byte = *chd_bytes++;
+            if (chd_byte < 0x80 || chd_byte > 0xbf) return false;
+            chd_value = (chd_value << 6) | (chd_byte & 0x3f);
+        }
+        if (chd_value < chd_min || chd_value > 0x10ffff ||
+            (chd_value >= 0xd800 && chd_value <= 0xdfff)) return false;
+    }
+    return true;
 }
 
 static void chd_print_float(double chd_value, const char *chd_format) {
@@ -131,6 +237,9 @@ static void chd_signal_handler(int chd_sig, siginfo_t *chd_info, void *chd_conte
     (void)chd_sig;
     (void)chd_context;
     uintptr_t chd_address = (uintptr_t)chd_info->si_addr;
+    uintptr_t chd_region_start = atomic_load_explicit(&chd_region_low, memory_order_relaxed);
+    uintptr_t chd_region_end = atomic_load_explicit(&chd_region_high, memory_order_relaxed);
+    if (chd_region_start <= chd_address && chd_address < chd_region_end) _exit(104);
     uintptr_t chd_low = atomic_load_explicit(&chd_guard_low, memory_order_relaxed);
     uintptr_t chd_high = atomic_load_explicit(&chd_guard_high, memory_order_relaxed);
     ssize_t chd_written;
@@ -191,8 +300,9 @@ int main(void) {
         chd_fail("internal error: could not allocate program stack\n");
 
 #if !CHD_ASAN
-    if (!atomic_is_lock_free(&chd_guard_low) || !atomic_is_lock_free(&chd_guard_high))
-        chd_fail("internal error: stack guard atomics are not lock-free\n");
+    if (!atomic_is_lock_free(&chd_guard_low) || !atomic_is_lock_free(&chd_guard_high) ||
+        !atomic_is_lock_free(&chd_region_low) || !atomic_is_lock_free(&chd_region_high))
+        chd_fail("internal error: signal address atomics are not lock-free\n");
     atomic_store_explicit(&chd_guard_low, (uintptr_t)chd_mapping, memory_order_relaxed);
     atomic_store_explicit(&chd_guard_high, (uintptr_t)(chd_mapping + chd_guard_size), memory_order_relaxed);
 #endif

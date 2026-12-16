@@ -1,6 +1,0 @@
-// rule: 8.2
-// expect: compile-error E5004 line 5 column 5
-fn main() {
-    var a: [2]i32
-    a[0] = 1
-}

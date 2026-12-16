@@ -22,9 +22,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 		return true
 	}
 	c.error(n.Callee.Position, "E4007", "wrong number of arguments", "")
-	for _, arg := range n.Args {
-		c.expr(arg.Value, unknown)
-	}
+	c.uncheckedArguments(n)
 	return false
 }
 
@@ -39,8 +37,13 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		return invalid()
 	}
 	if t != nil {
-		arg := c.expr(n.Args[0].Value, nil)
-		if t == primitives["bool"] || arg.known() && (!arg.typ.numeric() || arg.typ == t) {
+		if t == primitives["bool"] {
+			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
+			c.uncheckedArguments(n)
+			return invalid()
+		}
+		arg := c.unmarkedArgument(n.Args[0], nil, false)
+		if arg.known() && (!arg.typ.numeric() || arg.typ == t) {
 			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
 			return invalid()
 		}
@@ -49,7 +52,7 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		})
 	}
 	if name == "copy" {
-		arg := c.expr(n.Args[0].Value, nil)
+		arg := c.unmarkedArgument(n.Args[0], nil, false)
 		if !arg.known() {
 			return invalid()
 		}
@@ -60,8 +63,15 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
 			return invalid()
 		}
+		if arg.typ.kind != valueKind {
+			c.forbidCopy(n.Args[0].Value, arg.typ)
+			return invalid()
+		}
 		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
 		case 1:
+			if c.copies != nil {
+				c.copies[n.Callee.Position] = arg.typ
+			}
 			return computed(arg.typ, []expression{arg}, func(v []*value) *value { return v[0] })
 		case -1:
 			return expression{typ: unknown}
@@ -74,9 +84,14 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 	}
 	if want == nil {
 		c.error(n.Callee.Position, "E4009", "cannot determine type", "")
-		want = unknown
-	} else if name == "filled" && want != unknown && want.elem == nil {
+		c.uncheckedArguments(n)
+		return invalid()
+	} else if name == "filled" && want != unknown && !want.array() {
 		c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
+		c.uncheckedArguments(n)
+		return invalid()
+	} else if name == "zeroed" && want.kind != valueKind {
+		c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
 		want = unknown
 	}
 	if name == "zeroed" {
@@ -86,7 +101,7 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 	if elem == nil {
 		elem = unknown
 	}
-	return computed(want, []expression{c.useValue(n.Args[0].Value, elem)}, func(v []*value) *value {
+	return computed(want, []expression{c.unmarkedArgument(n.Args[0], elem, true)}, func(v []*value) *value {
 		return &value{repeated: v[0]}
 	})
 }
@@ -101,7 +116,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 		c.error(n.Position(), "E4009", "cannot determine type of empty array", "")
 		return invalid()
 	case want == nil:
-	case want.elem == nil:
+	case !want.array():
 		c.error(n.Position(), "E4001", "array literal requires an array type", "")
 		want, elem = unknown, unknown
 	case want.length >= 0 && want.length != length:
@@ -112,14 +127,19 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 	}
 	args := make([]expression, 0, length)
 	for _, node := range n.Elems {
-		e := c.useValue(node, elem)
-		args = append(args, e)
+		e := c.expr(node, elem)
+		if elem == nil && e.known() && e.typ.kind != valueKind {
+			c.error(n.Position(), "E4020", "array elements must have a value type", "")
+			want, elem = unknown, unknown
+		}
+		e = c.checkCopy(node, e, elem)
 		if elem == nil {
 			elem = unknown
-			if e.known() {
+			if e.known() || e.copyError {
 				elem = e.typ
 			}
 		}
+		args = append(args, e)
 	}
 	if want == nil {
 		if c.lengthLiteral != nil && *c.lengthLiteral {

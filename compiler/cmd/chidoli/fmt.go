@@ -1,0 +1,134 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"syscall"
+
+	"github.com/tkakkie/chidoli/compiler/format"
+)
+
+func formatSource(opts options, source []byte, info os.FileInfo, stderr io.Writer) int {
+	out, diagnostic := format.Format(source)
+	if diagnostic != nil {
+		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
+		return 1
+	}
+	if bytes.Equal(source, out) {
+		return 0
+	}
+	if opts.formatCheck {
+		fmt.Fprintf(stderr, "layout %s:%d: source differs from canonical layout\n", opts.source, firstDiffLine(source, out))
+		return 1
+	}
+	if err := replaceSource(opts.source, info, out); err != nil {
+		return usage(stderr, fmt.Errorf("cannot replace %q: %w", opts.source, err))
+	}
+	return 0
+}
+
+func firstDiffLine(in, out []byte) int {
+	end := 0
+	for end < min(len(in), len(out)) && in[end] == out[end] {
+		end++
+	}
+	if end == len(in) && end > 0 && in[end-1] == '\n' {
+		end--
+	}
+	return bytes.Count(in[:end], []byte{'\n'}) + 1
+}
+
+func replaceSource(path string, original os.FileInfo, out []byte) error {
+	target, err := resolvePath(path)
+	if err != nil {
+		return err
+	}
+	// Check write access without truncating, including when rename alone
+	// would succeed because the directory is writable.
+	old, err := os.OpenFile(target, os.O_WRONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	info, statErr := old.Stat()
+	if err := old.Close(); err != nil {
+		return err
+	}
+	if statErr != nil {
+		return statErr
+	}
+	if !sameSource(original, info) {
+		return errors.New("source changed during formatting")
+	}
+	temp, err := os.CreateTemp(filepath.Dir(target), ".chidoli-fmt-*")
+	if err != nil {
+		return err
+	}
+	renamed := false
+	defer func() {
+		if !renamed {
+			os.Remove(temp.Name())
+		}
+	}()
+	writeErr := writeReplacement(temp, info, out)
+	closeErr := temp.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return err
+	}
+	current, err := os.Lstat(target)
+	if err != nil {
+		return err
+	}
+	if !sameSource(info, current) {
+		return errors.New("source changed during formatting")
+	}
+	if err := os.Rename(temp.Name(), target); err != nil {
+		return err
+	}
+	renamed = true
+	return nil
+}
+
+func sameSource(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) &&
+		a.Mode() == b.Mode() && owner(a) == owner(b)
+}
+
+type fileOwner struct{ uid, gid int }
+
+func owner(info os.FileInfo) fileOwner {
+	stat := info.Sys().(*syscall.Stat_t)
+	return fileOwner{int(stat.Uid), int(stat.Gid)}
+}
+
+func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
+	if _, err := temp.Write(out); err != nil {
+		return err
+	}
+	info, err := temp.Stat()
+	if err != nil {
+		return err
+	}
+	wanted := owner(original)
+	if owner(info) != wanted {
+		if err := temp.Chown(wanted.uid, wanted.gid); err != nil {
+			return err
+		}
+	}
+	const permissionBits = os.ModePerm | os.ModeSetuid | os.ModeSetgid | os.ModeSticky
+	mode := original.Mode() & permissionBits
+	if err := temp.Chmod(mode); err != nil {
+		return err
+	}
+	info, err = temp.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Mode()&permissionBits != mode || owner(info) != wanted {
+		return errors.New("could not preserve source permissions and ownership")
+	}
+	return nil
+}

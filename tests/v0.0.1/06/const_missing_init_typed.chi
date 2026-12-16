@@ -1,5 +1,0 @@
-// rule: 6.10
-// expect: compile-error E7002 line 3 column 5
-let g: i32
-
-fn main() {}

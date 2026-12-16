@@ -31,6 +31,7 @@ func (p *parser) openBody(fields bool) lexer.Token {
 		if p.peek().Kind == lexer.NL || p.prev().Line != t.Line {
 			fail(t, "E2006", "opening brace must end the header line", helpOpen)
 		}
+		p.mark(p.next, BodyOpen)
 		return p.take()
 	}
 	if !fields && stmtStart(t.Kind) {
@@ -79,6 +80,7 @@ func (p *parser) endItem(fields bool) {
 }
 
 func (p *parser) closeBody(allowElse bool) lexer.Token {
+	p.mark(p.next, BodyClose)
 	close := p.expect("}")
 	next := p.peek()
 	if next.Line == close.Line && !hasKind(next.Kind, lexer.NL, lexer.EOF) && !(allowElse && next.Kind == "else") {
@@ -100,6 +102,7 @@ func (p *parser) block(allowElse bool) *ast.Block {
 }
 
 func (p *parser) statement() ast.Stmt {
+	p.mark(p.next, Item)
 	p.checkLeadingOperator()
 	t := p.peek()
 	at := ast.At(t.Position)
@@ -132,6 +135,7 @@ func (p *parser) ifStmt() *ast.If {
 	var root *ast.If
 	tail := &root
 	for {
+		p.mark(p.next, Item)
 		at := ast.At(p.expect("if").Position)
 		branch := &ast.If{At: at, Cond: p.expression(true, false), Then: p.block(true)}
 		*tail = branch
@@ -178,6 +182,7 @@ func (p *parser) arenaStmt() *ast.Arena {
 	if p.afterNL().Kind == "{" {
 		p.expectedWithHelp("expected an arena capacity", helpArena)
 	}
+	p.mark(p.next, TightBefore)
 	p.expect("(")
 	a.Capacity = p.delimitedExpr(")")
 	a.Body = p.block(false)

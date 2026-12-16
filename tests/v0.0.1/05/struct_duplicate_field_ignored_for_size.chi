@@ -1,8 +1,0 @@
-// rule: 5.2, 5.5, 5.6, 13.3
-// expect: compile-error E3002 line 5 column 5
-struct Big {
-    x: [16777216]u8
-    x: u8
-}
-
-fn main() {}

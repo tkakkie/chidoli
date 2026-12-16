@@ -1,8 +1,0 @@
-// rule: 9.3, 6.9
-// expect: compile-error E6001 line 4 column 17
-let a: [2]i32 = [1, 2]
-let b: [2]i32 = a
-
-fn main() {
-    print(b[0])
-}

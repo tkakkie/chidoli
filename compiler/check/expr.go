@@ -6,12 +6,13 @@ import (
 )
 
 type expression struct {
-	typ       *valueType
-	bad       bool // Some errors preserve the type, but prevent its contextual use.
-	global    *ast.Binding
-	local     *local
-	copyError bool
-	op        *operation
+	typ           *valueType
+	bad           bool // Some errors preserve the type, but prevent its contextual use.
+	global        *ast.Binding
+	local         *local
+	copyError     bool
+	stringElement bool
+	op            *operation
 }
 
 func invalid() expression        { return expression{typ: unknown, bad: true} }
@@ -50,6 +51,12 @@ func anchor(e ast.Expr) lexer.Position {
 // A nil expectation means no context. The unknown sentinel means a required
 // context could not be determined, so context-dependent inference is disabled.
 func (c *checker) expr(e ast.Expr, want *valueType) expression {
+	return c.recordBodyExpr(ungroup(e), c.require(e, c.exprType(e, want), want))
+}
+
+// exprType propagates the expectation to operands. The caller checks the
+// result against the expectation, allowing borrow arguments to adapt it.
+func (c *checker) exprType(e ast.Expr, want *valueType) expression {
 	if kind := c.literalKind(e); kind != nonLiteral {
 		if want == unknown {
 			return expression{typ: unknown}
@@ -61,7 +68,7 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 				t = primitives["f64"]
 			}
 		}
-		return c.require(e, c.literalExpr(e, t), want)
+		return c.literalExpr(e, t)
 	}
 	var result expression
 	// exhaustiveness: omit *Group
@@ -84,10 +91,17 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 			return invalid()
 		}
 	case *ast.Literal:
-		if n.Token.Kind != "true" && n.Token.Kind != "false" {
+		switch n.Token.Kind {
+		case lexer.String:
+			if c.constantContext() {
+				return c.forbidden(n.Position())
+			}
+			result = expression{typ: stringType}
+		case "true", "false":
+			result = immediate(primitives["bool"], &value{boolean: n.Token.Kind == "true"})
+		default:
 			panic("unexpected literal token")
 		}
-		result = immediate(primitives["bool"], &value{boolean: n.Token.Kind == "true"})
 	case *ast.Unary:
 		result = c.unary(n, want)
 	case *ast.Binary:
@@ -99,11 +113,11 @@ func (c *checker) expr(e ast.Expr, want *valueType) expression {
 	case *ast.StructLiteral:
 		result = c.structLiteral(n)
 	case *ast.Field, *ast.Index:
-		return c.accessBase(n, want, nil)
+		return c.accessBase(n, nil)
 	default:
 		panic("unexpected expression syntax")
 	}
-	return c.recordBodyExpr(ungroup(e), c.require(e, result, want))
+	return result
 }
 
 func (c *checker) constantContext() bool { return c.locals == nil || c.lengthLiteral != nil }
@@ -139,10 +153,15 @@ const (
 func matchTypes(a, b *valueType) int {
 	result := matching
 	for a.elem != nil && b.elem != nil {
-		if a.length < 0 || b.length < 0 {
-			result = undetermined
-		} else if a.length != b.length {
+		if a.kind != b.kind {
 			return mismatch
+		}
+		if a.array() {
+			if a.length < 0 || b.length < 0 {
+				result = undetermined
+			} else if a.length != b.length {
+				return mismatch
+			}
 		}
 		a, b = a.elem, b.elem
 	}
@@ -160,16 +179,29 @@ func (c *checker) useValue(node ast.Expr, want *valueType) expression {
 }
 
 func (c *checker) checkCopy(node ast.Expr, e expression, want *valueType) expression {
-	if e.known() && e.place() && want != unknown && c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) == 1 {
-		c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
-		e.bad, e.copyError = true, true
+	if e.known() && e.place() && want != unknown {
+		if e.typ.kind != valueKind {
+			c.forbidCopy(node, e.typ)
+			e.bad, e.copyError = true, true
+		} else if c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) == 1 {
+			c.error(anchor(node), "E6001", "implicit copy", "Write `copy(x)` to copy it.")
+			e.bad, e.copyError = true, true
+		}
 	}
 	return e
 }
 
+func (c *checker) forbidCopy(node ast.Expr, t *valueType) {
+	help := "It cannot be copied. Pass it to a function, with two indices for a part of it."
+	if t == arenaType {
+		help = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
+	}
+	c.error(anchor(node), "E6003", "cannot copy a view or arena", help)
+}
+
 // explicitCopy returns 1 for explicit-copy, 0 for ordinary, and -1 for unknown.
 func (c *checker) explicitCopy(t *valueType, active map[*ast.Struct]bool) int {
-	if t.elem != nil {
+	if t.array() {
 		return 1
 	}
 	if t == unknown || t.record != nil && active[t.record] {
@@ -239,16 +271,20 @@ func (c *checker) defaultWant(e ast.Expr, want *valueType) *valueType {
 }
 
 func (c *checker) pair(left, right ast.Expr, want *valueType, copyValues bool) (expression, expression) {
-	leftLiteral, rightLiteral := c.literalKind(left) != nonLiteral, c.literalKind(right) != nonLiteral
+	return c.argumentPair(ast.Argument{Value: left}, ast.Argument{Value: right}, want, copyValues)
+}
+
+func (c *checker) argumentPair(left, right ast.Argument, want *valueType, copyValues bool) (expression, expression) {
+	leftLiteral, rightLiteral := c.literalKind(left.Value) != nonLiteral, c.literalKind(right.Value) != nonLiteral
 	first, second := left, right
 	if leftLiteral && !rightLiteral {
 		first, second = right, left
 	}
-	a := c.expr(first, want)
-	if copyValues {
-		a = c.checkCopy(first, a, want)
+	a := c.unmarkedArgument(first, want, copyValues)
+	b := invalid()
+	if c.argumentMode(second, false) {
+		b = c.pairSecond(second.Value, want, a, leftLiteral != rightLiteral, copyValues)
 	}
-	b := c.pairSecond(second, want, a, leftLiteral != rightLiteral, copyValues)
 	if first == right {
 		return b, a
 	}

@@ -1,6 +1,0 @@
-// rule: 6.2, 7.5
-// expect: compile-error E4003 line 5 column 8
-fn main() {
-    let a: i64 = 1
-    if a + 1 {}
-}

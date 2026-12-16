@@ -14,6 +14,7 @@ import (
 const (
 	limitFileSize      = 4 * 1024 * 1024
 	limitTokens        = 1_000_000
+	limitBrackets      = 256
 	limitStructFields  = 65_536
 	limitFnParams      = 65_536
 	limitArrayElements = 65_536
@@ -277,7 +278,7 @@ func TestCompilerLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
-	required, err := loadConformanceList(listFile, allTests)
+	required, err := loadCompilerConformanceList(listFile, allTests)
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
@@ -404,16 +405,347 @@ func countSimpleTokens(src []byte) int {
 			for i < len(src) && src[i] != '\n' {
 				i++
 			}
+		case b == '"':
+			i++
+			for i < len(src) && src[i] != '\n' {
+				c := src[i]
+				i++
+				if c == '\\' && i < len(src) && src[i] != '\n' {
+					i++
+				} else if c == '"' {
+					break
+				}
+			}
+			n++
 		case (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9'):
 			for i < len(src) && ((src[i] >= 'a' && src[i] <= 'z') || (src[i] >= '0' && src[i] <= '9')) {
 				i++
 			}
 			n++
 		default:
-			// Single-character punctuation/operators used by genTokens: ( ) { } : = |
+			// Single-character punctuation/operators: ( ) { } : = | + .
 			i++
 			n++
 		}
 	}
 	return n
+}
+
+// genStringTokens generates a valid v0.0.2 program with exactly target tokens
+// (excluding NL and EOF), where many tokens are string literals containing
+// spaces, //, brackets, and escapes (rule 12.6).
+func genStringTokens(target int) ([]byte, int) {
+	const (
+		richLines       = 1000
+		richLineTokens  = 5
+		chunkTerms      = 50
+		chunkLineTokens = 2 + chunkTerms*3 + (chunkTerms - 1) // 201
+	)
+
+	var buf bytes.Buffer
+	buf.Grow(target * 23 / 10)
+
+	// 5 + 6 = 11 tokens before the body statements, and 1 token for the closing '}'.
+	buf.WriteString("// rule: 12.6\n")
+	buf.WriteString("fn main() {\n")
+	buf.WriteString("    var n: i64 = 0\n")
+
+	richLine := "    n = \" // ([{}]) \\n\\t\\\\\\\"\\u{41}\".len\n"
+	for i := 0; i < richLines; i++ {
+		buf.WriteString(richLine)
+	}
+
+	rem := target - 12 - richLines*richLineTokens
+	chunkLine := "    n = \"\".len" + strings.Repeat(" + \"\".len", chunkTerms-1) + "\n"
+	for rem >= chunkLineTokens+10 {
+		buf.WriteString(chunkLine)
+		rem -= chunkLineTokens
+	}
+	for rem > 5 && rem%3 != 0 {
+		buf.WriteString("    n = \"\".len\n")
+		rem -= 5
+	}
+	for rem >= 3 {
+		buf.WriteString("    n = 0\n")
+		rem -= 3
+	}
+
+	anchor := -1
+	if target > limitTokens {
+		anchor = buf.Len()
+	}
+	buf.WriteString("}\n")
+	return buf.Bytes(), anchor
+}
+
+// genStringFileSize generates a valid v0.0.2 program with a single string literal
+// making the file exactly limitFileSize + extra bytes (rule 12.6).
+func genStringFileSize(extra int) ([]byte, int) {
+	const prefix = "// rule: 12.6\nfn main() {\n    let s = \""
+	suffix := "\"\n}\n"
+	if extra > 0 {
+		// Omit the final newline (allowed by 2.12) so the first byte over 4 MiB is '}'.
+		suffix = "\"\n}"
+	}
+	target := limitFileSize + extra
+	padBytes := target - len(prefix) - len(suffix)
+
+	var buf bytes.Buffer
+	buf.Grow(target)
+	buf.WriteString(prefix)
+	buf.WriteString(strings.Repeat("a", padBytes))
+	buf.WriteString(suffix)
+
+	anchor := -1
+	if extra > 0 {
+		anchor = limitFileSize
+	}
+	return buf.Bytes(), anchor
+}
+
+// genBracketsWithString generates a valid v0.0.2 program with openCount open
+// brackets at the same time (including the function body's '{'). When withString
+// is true, a string literal containing brackets is nested inside them (rule 12.6).
+func genBracketsWithString(openCount int, withString bool) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.WriteString("// rule: 12.6\n")
+	buf.WriteString("fn main() {\n")
+	buf.WriteString("    let n: i64 = ")
+
+	parens := openCount - 1
+	anchor := -1
+	for i := 0; i < parens; i++ {
+		if i == limitBrackets-1 {
+			anchor = buf.Len()
+		}
+		buf.WriteByte('(')
+	}
+	if withString {
+		buf.WriteString("\"([{[(\".len")
+	} else {
+		buf.WriteByte('1')
+	}
+	for i := 0; i < parens; i++ {
+		buf.WriteByte(')')
+	}
+	buf.WriteString("\n}\n")
+	return buf.Bytes(), anchor
+}
+
+// genRefSliceParams generates a v0.0.2 program with a function having n
+// parameters of type ref []u8 (rule 12.6).
+func genRefSliceParams(n int) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow(n * 24)
+	buf.WriteString("// rule: 12.6\n")
+	buf.WriteString("fn many(\n")
+
+	anchor := -1
+	for i := 0; i < n; i++ {
+		if i == limitFnParams {
+			anchor = buf.Len() + 4
+		}
+		fmt.Fprintf(&buf, "    p%d: ref []u8,\n", i)
+	}
+	buf.WriteString(") {}\n\nfn main() {}\n")
+	return buf.Bytes(), anchor
+}
+
+// genNestedTypeBrackets generates a v0.0.2 program with List[ and [] nested in
+// brackets to the given open-bracket depth (rule 12.6). At depth 256 there is no
+// phase 1-3 error and the inner []u8 triggers E4020 (5.10); at 257 it triggers E9001.
+func genNestedTypeBrackets(depth int) limitCase {
+	var buf bytes.Buffer
+	buf.WriteString("// rule: 12.6\n")
+	buf.WriteString("fn f(x: ref List[[")
+
+	// Three brackets are already open: '(', '[', '['.
+	parens := depth - 3
+	e9001Anchor := -1
+	for i := 0; i < parens; i++ {
+		if 3+i == limitBrackets {
+			e9001Anchor = buf.Len()
+		}
+		buf.WriteByte('(')
+	}
+	buf.WriteByte('1')
+	for i := 0; i < parens; i++ {
+		buf.WriteByte(')')
+	}
+	buf.WriteByte(']')
+	e4020Anchor := buf.Len()
+	buf.WriteString("[]u8]) {}\n\nfn main() {}\n")
+	src := buf.Bytes()
+
+	if e9001Anchor >= 0 {
+		tc := makeLimitCase("rule_12_6/v2_nested_type_brackets_over_limit", "limit_v2_type_brackets_over.chi", src, e9001Anchor)
+		return tc
+	}
+	line, col := lineColAt(src, e4020Anchor)
+	return limitCase{
+		name:      "rule_12_6/v2_nested_type_brackets_at_limit",
+		fileName:  "limit_v2_type_brackets_ok.chi",
+		src:       src,
+		expectErr: true,
+		code:      "E4020",
+		line:      line,
+		col:       col,
+	}
+}
+
+func generateV2LimitCases() []limitCase {
+	src, anchor := genStringTokens(limitTokens)
+	c1 := makeLimitCase("rule_12_6/v2_string_tokens_at_limit", "limit_v2_string_tokens_ok.chi", src, anchor)
+	src, anchor = genStringTokens(limitTokens + 1)
+	c2 := makeLimitCase("rule_12_6/v2_string_tokens_over_limit", "limit_v2_string_tokens_over.chi", src, anchor)
+
+	src, anchor = genStringFileSize(0)
+	c3 := makeLimitCase("rule_12_6/v2_string_file_size_at_limit", "limit_v2_string_file_size_ok.chi", src, anchor)
+	src, anchor = genStringFileSize(1)
+	c4 := makeLimitCase("rule_12_6/v2_string_file_size_over_limit", "limit_v2_string_file_size_over.chi", src, anchor)
+
+	src, anchor = genBracketsWithString(limitBrackets, true)
+	c5 := makeLimitCase("rule_12_6/v2_brackets_with_string_at_limit", "limit_v2_brackets_ok.chi", src, anchor)
+	src, anchor = genBracketsWithString(limitBrackets+1, false)
+	c6 := makeLimitCase("rule_12_6/v2_brackets_over_limit", "limit_v2_brackets_over.chi", src, anchor)
+
+	src, anchor = genRefSliceParams(limitFnParams)
+	c7 := makeLimitCase("rule_12_6/v2_ref_slice_params_at_limit", "limit_v2_ref_slice_params_ok.chi", src, anchor)
+	src, anchor = genRefSliceParams(limitFnParams + 1)
+	c8 := makeLimitCase("rule_12_6/v2_ref_slice_params_over_limit", "limit_v2_ref_slice_params_over.chi", src, anchor)
+
+	c9 := genNestedTypeBrackets(limitBrackets)
+	c10 := genNestedTypeBrackets(limitBrackets + 1)
+
+	return []limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9, c10}
+}
+
+func (r testRunner) runLimitCheckCase(workDir string, tc limitCase) error {
+	if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", tc.fileName, err)
+	}
+	res := r.execCmd(workDir, r.bin, "check", tc.fileName)
+	if tc.expectErr {
+		if err := r.checkExecOK(res, 1, "check", nil); err != nil {
+			return err
+		}
+		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", tc.code, tc.fileName, tc.line, tc.col)
+		if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
+			return errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil))
+		}
+		return nil
+	}
+	if err := r.checkExecOK(res, 0, "check", nil); err != nil {
+		return err
+	}
+	if res.stderr != "" {
+		return errors.New(formatFailure("expected empty stderr", res, nil))
+	}
+	return nil
+}
+
+// TestCompilerLimitsV2 checks the rule 12.6 limits with v0.0.2 constructs using
+// chidoli check, gated on v0.0.2/12/ and check in compiler/conformance.txt (or CHIDOLI_ALL=1).
+func TestCompilerLimitsV2(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping generated v0.0.2 12.6 limit tests in -short mode")
+	}
+
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	info, err := os.Stat(cmdDir)
+	if errors.Is(err, os.ErrNotExist) {
+		t.Skipf("compiler not present at %s", cmdDir)
+	}
+	if err != nil || !info.IsDir() {
+		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
+	}
+
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	listed := sectionListed(allTests, required, "v0.0.2/12/") && required[checkSectionEntry]
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	if !listed && !runAll {
+		t.Skipf("v0.0.2/12/ and %q not both listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
+	}
+
+	bin := buildImpl(t, cmdDir, "chidoli")
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: limitProcessTimeout}
+
+	for _, tc := range generateV2LimitCases() {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := runner.runLimitCheckCase(t.TempDir(), tc); err != nil {
+				if !listed {
+					t.Skip(err.Error())
+				}
+				t.Fatal(err.Error())
+			}
+		})
+	}
+}
+
+func TestLimitGeneratorsV2(t *testing.T) {
+	t.Parallel()
+
+	src, anchor := genStringTokens(limitTokens)
+	if got := countSimpleTokens(src); got != limitTokens || anchor != -1 {
+		t.Fatalf("v2_string_tokens_at_limit: tokens=%d anchor=%d, want %d and -1", got, anchor, limitTokens)
+	}
+	if len(src) > limitFileSize {
+		t.Fatalf("v2_string_tokens_at_limit exceeds 4 MiB: %d", len(src))
+	}
+	src, anchor = genStringTokens(limitTokens + 1)
+	if got := countSimpleTokens(src); got != limitTokens+1 || anchor < 0 || src[anchor] != '}' {
+		t.Fatalf("v2_string_tokens_over_limit: tokens=%d anchor=%d", got, anchor)
+	}
+	if len(src) > limitFileSize {
+		t.Fatalf("v2_string_tokens_over_limit exceeds 4 MiB: %d", len(src))
+	}
+
+	src, anchor = genStringFileSize(0)
+	if len(src) != limitFileSize || anchor != -1 {
+		t.Fatalf("v2_string_file_size_at_limit: len=%d anchor=%d", len(src), anchor)
+	}
+	src, anchor = genStringFileSize(1)
+	if len(src) != limitFileSize+1 || anchor != limitFileSize || src[anchor] != '}' {
+		t.Fatalf("v2_string_file_size_over_limit: len=%d anchor=%d", len(src), anchor)
+	}
+
+	src, anchor = genBracketsWithString(limitBrackets, true)
+	if anchor != -1 || !bytes.Contains(src, []byte("\"([{[(\".len")) {
+		t.Fatalf("v2_brackets_with_string_at_limit: unexpected anchor %d or missing string", anchor)
+	}
+	src, anchor = genBracketsWithString(limitBrackets+1, false)
+	openAtAnchor := bytes.Count(src[:anchor+1], []byte{'('}) - bytes.Count(src[:anchor+1], []byte{')'}) + bytes.Count(src[:anchor+1], []byte{'{'})
+	if anchor < 0 || src[anchor] != '(' || openAtAnchor != limitBrackets+1 {
+		t.Fatalf("v2_brackets_over_limit: bad anchor %d (open=%d)", anchor, openAtAnchor)
+	}
+
+	src, anchor = genRefSliceParams(limitFnParams)
+	if bytes.Count(src, []byte(": ref []u8,\n")) != limitFnParams || anchor != -1 {
+		t.Fatalf("v2_ref_slice_params_at_limit: unexpected count or anchor %d", anchor)
+	}
+	src, anchor = genRefSliceParams(limitFnParams + 1)
+	if !bytes.HasPrefix(src[anchor:], []byte("p65536: ref []u8,\n")) {
+		t.Fatalf("v2_ref_slice_params_over_limit: bad anchor at %d", anchor)
+	}
+
+	c256 := genNestedTypeBrackets(limitBrackets)
+	if !c256.expectErr || c256.code != "E4020" {
+		t.Fatalf("v2_nested_type_brackets_at_limit: got (%v, %q), want E4020", c256.expectErr, c256.code)
+	}
+	c257 := genNestedTypeBrackets(limitBrackets + 1)
+	if !c257.expectErr || c257.code != "E9001" {
+		t.Fatalf("v2_nested_type_brackets_over_limit: got (%v, %q), want E9001", c257.expectErr, c257.code)
+	}
 }
