@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -229,8 +230,93 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	}
 }
 
+var (
+	recordedImplDepsMu sync.Mutex
+	recordedImplDeps   = make(map[string]bool)
+)
+
+// recordImplDeps opens go.mod, go.sum (if present), and all non-test files
+// under implRoot, and lists its directories with os.ReadDir. Because buildImpl
+// runs "go build" in a child process, Go's test cache would not otherwise
+// notice changes, additions, or removals in the implementation tree.
+func recordImplDeps(t *testing.T, cmdDir string) {
+	t.Helper()
+	implRoot, err := implRootDir(cmdDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recordedImplDepsMu.Lock()
+	defer recordedImplDepsMu.Unlock()
+	if recordedImplDeps[implRoot] {
+		return
+	}
+
+	if err := touchBuildFile("../go.mod", false); err != nil {
+		t.Fatalf("recording build dependency ../go.mod: %v", err)
+	}
+	if err := touchBuildFile("../go.sum", true); err != nil {
+		t.Fatalf("recording build dependency ../go.sum: %v", err)
+	}
+	if err := walkBuildDeps(implRoot); err != nil {
+		t.Fatalf("recording build dependencies under %s: %v", implRoot, err)
+	}
+	recordedImplDeps[implRoot] = true
+}
+
+func implRootDir(cmdDir string) (string, error) {
+	rel, ok := strings.CutPrefix(filepath.ToSlash(cmdDir), "../")
+	if !ok || rel == "" {
+		return "", fmt.Errorf("unexpected implementation cmdDir %q", cmdDir)
+	}
+	top, _, _ := strings.Cut(rel, "/")
+	if top == "" || top == "." || top == ".." {
+		return "", fmt.Errorf("unexpected implementation cmdDir %q", cmdDir)
+	}
+	return filepath.Join("..", top), nil
+}
+
+func touchBuildFile(path string, optional bool) error {
+	f, err := os.Open(path)
+	if err != nil {
+		if optional && errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return f.Close()
+}
+
+func walkBuildDeps(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		path := filepath.Join(dir, name)
+		if entry.IsDir() {
+			if name == "testdata" {
+				continue
+			}
+			if err := walkBuildDeps(path); err != nil {
+				return err
+			}
+			continue
+		}
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if err := touchBuildFile(path, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func buildImpl(t *testing.T, cmdDir, binName string) string {
 	t.Helper()
+	recordImplDeps(t, cmdDir)
 	if runtime.GOOS == "windows" {
 		binName += ".exe"
 	}
