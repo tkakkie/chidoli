@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -363,6 +364,360 @@ func TestBuildRechecksPathsBeforeRename(t *testing.T) {
 			}
 			requireFileContents(t, target, "old")
 			requireFileContents(t, other, "other")
+			checkBuildTemps(t, dir)
+		})
+	}
+}
+
+// Rules 12.2 and 12.3 require a mode change only if the written mode needs one.
+func TestSetExecutableMode(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+		want os.FileMode
+	}{
+		{"already executable", 0755, 0},
+		{"missing execute bit", 0745, 0755},
+		{"setuid remains", 0755 | os.ModeSetuid, 0755},
+		{"setgid remains", 0755 | os.ModeSetgid, 0755},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var called bool
+			err := setExecutableMode(tc.mode, 0111, func(mode os.FileMode) error {
+				called = true
+				if mode != tc.want {
+					t.Errorf("chmod mode %v, want %v", mode, tc.want)
+				}
+				return os.ErrPermission
+			})
+			var wantErr error
+			if tc.want != 0 {
+				wantErr = os.ErrPermission
+			}
+			if called != (tc.want != 0) || !errors.Is(err, wantErr) {
+				t.Errorf("chmod called = %t, error = %v", called, err)
+			}
+		})
+	}
+}
+
+// Rules 12.2 and 12.3 require chmod only if the in-place mode needs changing.
+func TestWriteExecutableWithoutChmod(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+		want []os.FileMode
+	}{
+		{"already executable", 0700, nil},
+		{"missing execute bits", 0600, []os.FileMode{0700}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := testFile(t, filepath.Join(dir, "out"), "old", tc.mode)
+			setTestACL(t, path, "everyone deny delete")
+			if err := os.Remove(path); err == nil {
+				t.Skip("filesystem does not enforce delete denial")
+			} else if !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
+			binary := testFile(t, filepath.Join(dir, "binary"), "compiled", 0700)
+			resolved, err := resolvePath(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var modes []os.FileMode
+			out := outputFile{path: path, resolved: resolved, chmod: func(mode os.FileMode) error {
+				modes = append(modes, mode)
+				return nil
+			}}
+			if err := out.write(binary, true); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(modes, tc.want) {
+				t.Errorf("chmod modes = %#o, want %#o", modes, tc.want)
+			}
+			if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+				t.Fatalf("executable was not written in place: %v", err)
+			}
+			requireFileContents(t, path, "compiled")
+		})
+	}
+}
+
+func setTestACL(t *testing.T, path, rule string) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS ACLs")
+	}
+	if data, err := exec.Command("/bin/chmod", "+a", rule, path).CombinedOutput(); err != nil {
+		t.Skipf("cannot set ACL: %v, %s", err, data)
+	}
+	t.Cleanup(func() {
+		if data, err := exec.Command("/bin/chmod", "-N", path).CombinedOutput(); err != nil {
+			t.Errorf("cannot clear ACL: %v, %s", err, data)
+		}
+	})
+}
+
+// Rule 12.2 cleanup retries when a signal interrupts ACL removal.
+func TestRemoveCreatedFileRetriesInterruptedACL(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		interrupted int
+		wantCalls   int
+	}{
+		{"recovers", 1, 2},
+		{"stops after three attempts", 3, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			requireInheritedDeleteACL(t, dir)
+			path := testFile(t, filepath.Join(dir, "out"), "", 0600)
+			reservation, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls int
+			var signalErr error
+			err = removeCreatedFileWithACL(path, reservation, func(path string) error {
+				calls++
+				if calls > tc.interrupted {
+					return exec.Command("/bin/chmod", "-N", path).Run()
+				}
+				signalErr = exec.Command("/bin/sh", "-c", `kill -TERM "$$"`).Run()
+				var exit *exec.ExitError
+				if !errors.As(signalErr, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+					t.Fatalf("child returned %v, want SIGTERM", signalErr)
+				}
+				return signalErr
+			})
+			if calls != tc.wantCalls {
+				t.Errorf("ACL cleanup called %d times, want %d", calls, tc.wantCalls)
+			}
+			if tc.interrupted == tc.wantCalls {
+				if !errors.Is(err, os.ErrPermission) || !errors.Is(err, signalErr) {
+					t.Errorf("cleanup returned %v, want removal and signal errors", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat after cleanup returned %v, want file gone", err)
+			}
+		})
+	}
+}
+
+// Rule 12.2 cleanup rechecks a reservation after clearing its inherited ACL.
+func TestRemoveCreatedFilePreservesPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		contents string
+		replace  bool
+	}{
+		{"in place", "compiled", false},
+		{"replacement", "compiled", true},
+		{"new reservation", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			staged := testFile(t, filepath.Join(dir, "staged"), tc.contents, 0700)
+			requireInheritedDeleteACL(t, dir)
+			path := testFile(t, filepath.Join(dir, "out"), "", 0700)
+			reservation, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var published bool
+			err = removeCreatedFileWithACL(path, reservation, func(path string) error {
+				if err := exec.Command("/bin/chmod", "-N", path).Run(); err != nil {
+					return err
+				}
+				published = true
+				if tc.replace {
+					return os.Rename(staged, path)
+				}
+				return os.WriteFile(path, []byte(tc.contents), 0700)
+			})
+			if err != nil || !published {
+				t.Fatalf("cleanup returned %v, published = %t", err, published)
+			}
+			requireFileContents(t, path, tc.contents)
+		})
+	}
+}
+
+// Rule 12.2 reports failure to remove an executable staging file.
+func TestReplaceExecutableReportsFailedRemoval(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires directory permissions to restrict removal")
+	}
+	dir, err := resolvePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+	path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+	out := outputFile{path: path, resolved: path}
+	input := readFunc(func(p []byte) (int, error) {
+		if err := os.Chmod(dir, 0500); err != nil {
+			t.Fatal(err)
+		}
+		return copy(p, "compiled"), io.EOF
+	})
+	fallback, err := out.replaceExecutable(input, 0100)
+	var renameErr *os.LinkError
+	var removeErr *os.PathError
+	if fallback || !errors.As(err, &renameErr) || renameErr.Op != "rename" ||
+		!errors.As(err, &removeErr) || removeErr.Op != "remove" || !errors.Is(removeErr, os.ErrPermission) {
+		t.Fatalf("fallback = %t, error = %v, want rename and removal errors without fallback", fallback, err)
+	}
+	requireFileContents(t, path, "old")
+}
+
+func requireInheritedDeleteACL(t *testing.T, dest string) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS ACLs")
+	}
+	chmod := func(args ...string) error {
+		data, err := exec.Command("/bin/chmod", args...).CombinedOutput()
+		if err != nil {
+			t.Logf("chmod %v: %v, %s", args, err, data)
+		}
+		return err
+	}
+	if err := chmod("+a", "everyone deny delete,file_inherit", dest); err != nil {
+		t.Skip("cannot set inherited ACL")
+	}
+	t.Cleanup(func() {
+		entries, err := os.ReadDir(dest)
+		if err != nil {
+			t.Error(err)
+		}
+		for _, entry := range entries {
+			if err := chmod("-N", filepath.Join(dest, entry.Name())); err != nil {
+				t.Error(err)
+			}
+		}
+		if err := chmod("-N", dest); err != nil {
+			t.Error(err)
+		}
+	})
+	probe := testFile(t, filepath.Join(dest, "probe"), "", 0600)
+	if err := os.Remove(probe); err == nil {
+		t.Skip("filesystem does not enforce inherited delete denial")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+}
+
+// Rule 12.2 allows in-place publication when inherited ACLs forbid rename.
+func TestBuildWithInheritedDeleteACL(t *testing.T) {
+	for _, name := range []string{"older output", "inherited output", "inherited reservation"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			dest := filepath.Join(dir, "destination")
+			if err := os.Mkdir(dest, 0700); err != nil {
+				t.Fatal(err)
+			}
+			output := filepath.Join(dest, "out")
+			if name == "older output" {
+				testFile(t, output, "old", 0700)
+			}
+			requireInheritedDeleteACL(t, dest)
+			if name == "inherited output" {
+				testFile(t, output, "old", 0700)
+			}
+			source := testFile(t, filepath.Join(dir, "main.chi"), "fn main() {}\n", 0600)
+			binary := testFile(t, filepath.Join(dir, "binary"), "compiled", 0700)
+			outputs, err := reserveOutputs(options{source: source, exe: output})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer outputs.cleanup()
+			if name != "older output" {
+				reader := readFunc(func([]byte) (int, error) {
+					t.Error("started staging even though the output denies deletion")
+					return 0, io.EOF
+				})
+				if fallback, err := outputs.exe.replaceExecutable(reader, 0100); !fallback || !errors.Is(err, os.ErrPermission) {
+					t.Errorf("fallback = %t, error = %v", fallback, err)
+				}
+			}
+			if err := outputs.exe.write(binary, true); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(output)
+			if err != nil || !os.SameFile(outputs.exe.info, info) {
+				t.Errorf("output was not written in place: %v", err)
+			}
+			requireFileContents(t, output, "compiled")
+			checkBuildTemps(t, dest)
+		})
+	}
+}
+
+// Rule 12.2 removes both unwritten reservations when compilation fails.
+func TestBuildCleansReservationsWithInheritedDeleteACL(t *testing.T) {
+	dest := t.TempDir()
+	requireInheritedDeleteACL(t, dest)
+	source := testFile(t, filepath.Join(t.TempDir(), "main.chi"), "fn main() {\n    clear(mut a)\n}\n", 0600)
+	exe := filepath.Join(dest, "out")
+	emitC := filepath.Join(dest, "out.c")
+	var stderr bytes.Buffer
+	if code := run([]string{"build", source, "-o", exe, "--emit-c", emitC}, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), "error[E3001]") {
+		t.Fatalf("exit %d and stderr %q, want undefined-name compile error", code, &stderr)
+	}
+	checkAbsent(t, exe)
+	checkAbsent(t, emitC)
+}
+
+// Rules 12.2 and 12.3 protect the C written by this build from an executable alias.
+func TestBuildRejectsExecutableLinkedToWrittenC(t *testing.T) {
+	for _, name := range []string{"hard link", "symbolic link"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			source := testFile(t, filepath.Join(dir, "main.chi"), "fn main() {}\n", 0600)
+			opts := options{source: source, exe: filepath.Join(dir, "out"), emitC: filepath.Join(dir, "out.c"), hasC: true}
+			outputs, err := reserveOutputs(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer outputs.cleanup()
+			c := testFile(t, filepath.Join(dir, "generated.c"), "generated C", 0600)
+			if err := outputs.c.write(c, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(opts.exe, filepath.Join(dir, "original")); err != nil {
+				t.Fatal(err)
+			}
+			link := os.Link
+			if name == "symbolic link" {
+				link = os.Symlink
+			}
+			if err := link(opts.emitC, opts.exe); err != nil {
+				t.Fatal(err)
+			}
+			binary := testFile(t, filepath.Join(dir, "binary"), "compiled", 0700)
+			var stderr bytes.Buffer
+			code := interrupts(nil).finishBuild(&stderr, func() error { return outputs.exe.write(binary, true) })
+			if code != 2 || !strings.Contains(stderr.String(), "output changed during build") {
+				t.Errorf("exit %d and stderr %q, want output-change usage error", code, &stderr)
+			}
+			requireFileContents(t, opts.emitC, "generated C")
+			requireFileContents(t, opts.exe, "generated C")
 			checkBuildTemps(t, dir)
 		})
 	}

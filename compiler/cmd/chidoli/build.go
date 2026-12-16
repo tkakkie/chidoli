@@ -26,6 +26,7 @@ type outputFile struct {
 	created   bool
 	info      os.FileInfo
 	protected []outputFile
+	chmod     func(os.FileMode) error
 }
 
 type buildOutputs struct {
@@ -192,12 +193,10 @@ func (outputs *buildOutputs) cleanup() {
 	// Cleanup can race between checking and removing a reservation, and
 	// concurrent in-place writes can overlap when the directory forbids rename.
 	for _, out := range []*outputFile{outputs.exe, outputs.c} {
-		if out == nil || !out.created {
+		if out == nil || !out.created || out.info == nil {
 			continue
 		}
-		if info, err := os.Lstat(out.resolved); err == nil && os.SameFile(info, out.info) && info.Size() == 0 {
-			_ = os.Remove(out.resolved)
-		}
+		_ = removeCreatedFile(out.resolved, out.info)
 	}
 }
 
@@ -262,7 +261,15 @@ func (out *outputFile) write(input string, executable bool) error {
 		return err
 	}
 	if executable {
-		if err := to.Chmod(info.Mode().Perm() | executeBits); err != nil {
+		after, err := to.Stat()
+		if err != nil {
+			return err
+		}
+		chmod := to.Chmod
+		if out.chmod != nil {
+			chmod = out.chmod
+		}
+		if err := setExecutableMode(after.Mode(), executeBits, chmod); err != nil {
 			return err
 		}
 	}
@@ -270,6 +277,13 @@ func (out *outputFile) write(input string, executable bool) error {
 		return err
 	}
 	out.created = false
+	return nil
+}
+
+func setExecutableMode(mode, executeBits os.FileMode, chmod func(os.FileMode) error) error {
+	if mode&executeBits != executeBits || mode&(os.ModeSetuid|os.ModeSetgid) != 0 {
+		return chmod(mode.Perm() | executeBits)
+	}
 	return nil
 }
 
@@ -317,20 +331,27 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 		if err := syscall.Access(dir, removeChild); errors.Is(err, os.ErrPermission) {
 			return true, err
 		}
+		const deleteFile = 1 << 12 // _DELETE_OK
+		if err := syscall.Access(out.resolved, deleteFile); errors.Is(err, os.ErrPermission) {
+			return true, err
+		}
 	}
 	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
 	temp, err := os.CreateTemp(dir, ".chidoli-build-*")
+	defer func() {
+		// ACL cleanup can start chmod after all writable descriptors are closed.
+		syscall.ForkLock.RUnlock()
+		if err != nil && temp != nil {
+			if removeErr := removeCreatedFile(temp.Name(), nil); removeErr != nil {
+				fallback, err = false, errors.Join(err, removeErr)
+			}
+		}
+	}()
 	if err != nil {
 		// The destination can be writable even if its directory is not.
 		return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS), err
 	}
 	defer temp.Close()
-	defer func() {
-		if err != nil {
-			os.Remove(temp.Name())
-		}
-	}()
 	if _, err := io.Copy(temp, from); err != nil {
 		return false, errors.Join(err, temp.Close())
 	}
@@ -357,6 +378,52 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 	}
 	err = os.Rename(temp.Name(), out.resolved)
 	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY), err
+}
+
+// Call without ForkLock held because ACL cleanup may start chmod.
+// A nil reservation identifies a private temporary path.
+func removeCreatedFile(path string, reservation os.FileInfo) error {
+	return removeCreatedFileWithACL(path, reservation, func(path string) error {
+		return exec.Command("/bin/chmod", "-N", path).Run()
+	})
+}
+
+func removeCreatedFileWithACL(path string, reservation os.FileInfo, clearACL func(string) error) error {
+	remove := func() error {
+		if reservation != nil {
+			info, err := os.Lstat(path)
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(info, reservation) || info.Size() != 0 {
+				return nil
+			}
+		}
+		return os.Remove(path)
+	}
+	err := remove()
+	if runtime.GOOS == "darwin" && errors.Is(err, os.ErrPermission) {
+		// A file-inherited ACL can deny renaming and removing our own file.
+		for attempt := 1; ; attempt++ {
+			chmodErr := clearACL(path)
+			if chmodErr == nil {
+				break
+			}
+			var exit *exec.ExitError
+			if attempt < 3 && errors.As(chmodErr, &exit) {
+				if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+					continue
+				}
+			}
+			return errors.Join(err, chmodErr)
+		}
+		// Publication can replace or fill the reservation while chmod runs.
+		err = remove()
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.Writer) (int, error) {

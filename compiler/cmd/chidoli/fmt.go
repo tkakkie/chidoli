@@ -47,7 +47,7 @@ func firstDiffLine(in, out []byte) int {
 	return bytes.Count(in[:end], []byte{'\n'}) + 1
 }
 
-func replaceSource(path string, original os.FileInfo, out []byte, signals interrupts) error {
+func replaceSource(path string, original os.FileInfo, out []byte, signals interrupts) (err error) {
 	target, err := resolvePath(path)
 	if err != nil {
 		return err
@@ -75,7 +75,9 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 	renamed := false
 	defer func() {
 		if !renamed {
-			os.Remove(temp.Name())
+			if removeErr := removeCreatedFile(temp.Name(), nil); removeErr != nil {
+				err = errors.Join(err, removeErr)
+			}
 		}
 	}()
 	writeErr := writeReplacement(temp, info, out)
