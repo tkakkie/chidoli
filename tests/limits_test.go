@@ -277,7 +277,7 @@ func TestCompilerLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
-	required, err := loadConformanceList(listFile, allTests)
+	required, err := loadCompilerConformanceList(listFile, allTests)
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}

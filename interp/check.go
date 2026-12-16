@@ -74,6 +74,9 @@ func Check(prog *Program) (cp *CheckedProgram, err error) {
 		c.checkFunc(f)
 		f.FrameCost = computeFrameCost(f)
 	}
+	for _, f := range prog.Funcs {
+		f.code = lowerFunc(f)
+	}
 	mainFn := c.funcs["main"]
 	if mainFn == nil {
 		failf("missing main function")
