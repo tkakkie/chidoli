@@ -3,9 +3,14 @@
 // stdout:
 // 0
 // 0
+// 0
+// 0
 // end
 fn main() {
     let x: f64 = -0.9999999999999999
     print(u16(x))
     print(u32(x))
+    let zero: f64 = -0.0
+    print(u16(zero))
+    print(u32(zero))
 }
