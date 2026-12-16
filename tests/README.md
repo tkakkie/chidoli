@@ -8,13 +8,15 @@ has moved to v0.0.2.
 
 ## Running
 
-- `go test ./tests/...` runs format checks, runner unit tests, and every test
-  listed in each implementation's `conformance.txt` (including the generated
-  rule 12.6 limit tests in `limits_test.go` when the `12/` section of any
-  version is listed).
-- `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests and
-  the generated rule 12.6 limit tests, skipping any unlisted case that does not
-  pass yet.
+- `go test ./tests/...` runs format checks (also of the pairs of files in
+  `tests/v0.0.2/16/`, once they are there), runner unit tests, and every test listed in each
+  implementation's `conformance.txt` (including the generated rule 12.6 limit
+  tests in `limits_test.go` when the `12/` section of any version is listed,
+  and the `chidoli fmt` / `fmt --check` tests in `fmt_test.go` when
+  `compiler/conformance.txt` lists `v0.0.2/16/`).
+- `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
+  generated rule 12.6 limit tests, and the formatter tests, skipping any
+  unlisted case that does not pass yet.
 - `go test -short ./tests/...` skips the generated rule 12.6 limit tests, the
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop
