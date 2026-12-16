@@ -883,6 +883,28 @@ git add a.other
 expect 1 "languages: also once it is tracked" $C
 echo a.other > .gitignore; git rm -q --cached a.other
 expect 0 "languages: an ignored file is not looked at" $C
+# .in and .out: only directly in the folder of the formatter's pairs.
+pairs=tests/v0.0.2/16
+mkdir -p $pairs/sub tests/v0.0.2/160 tests/v0.0.1/16 x/$pairs
+printf 'fn main() {}\n' > $pairs/a.in; cp $pairs/a.in $pairs/a.out
+expect 0 "languages: the formatter's pairs" $C
+git add $pairs
+expect 0 "languages: the formatter's pairs, tracked" $C
+for ll in a.in a.out $pairs/sub/a.in $pairs/sub/a.out tests/a.in tests/v0.0.2/a.out \
+  tests/v0.0.2/160/a.in tests/v0.0.1/16/a.out x/$pairs/a.in; do
+  cp $pairs/a.in "$ll"
+  expect 1 "languages: a pair's ending elsewhere ($ll)" $C
+  rm "$ll"
+done
+for ll in b.other b.in.other in out; do
+  cp $pairs/a.in "$pairs/$ll"
+  expect 1 "languages: another kind among the pairs ($ll)" $C
+  rm "$pairs/$ll"
+done
+printf '#!/usr/bin/env other\n' > $pairs/b.in; chmod +x $pairs/b.in
+expect 1 "languages: a script of another language among the pairs" $C
+rm $pairs/b.in
+expect 0 "languages: only the pairs are left" $C
 for ll in /bin/bash /usr/bin/bash '/usr/bin/env sh'; do
   printf '#!%s\n' "$ll" > b.sh
   expect 0 "languages: a shell ($ll)" $C
