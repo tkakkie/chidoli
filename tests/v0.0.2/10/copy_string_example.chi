@@ -1,0 +1,19 @@
+// rule: 10.7
+// expect: run
+// stdout:
+// Hi
+// 2
+// false
+// end
+fn main() {
+    arena frame(64) {
+        var text: List[u8] = alloc_list(mut frame, 8)
+        append(mut text, 72)
+        append(mut text, 105)
+        let word = copy_string(mut frame, text)
+        text[0] = 255
+        print(word)
+        print(word.len)
+        print(is_utf8(text))
+    }
+}

@@ -1,0 +1,6 @@
+// rule: 10.2
+// expect: compile-error E4001 line 4 column 26
+fn main() {
+    let x = select(true, "a", "b")
+    print(x)
+}
