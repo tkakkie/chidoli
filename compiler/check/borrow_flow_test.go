@@ -36,20 +36,19 @@ func TestBorrowFrameCosts(t *testing.T) {
 	for _, tt := range []struct {
 		params, body string
 		extra        int64
-		pending      bool
 	}{
-		{"a: ref [16777216]u8, b: mut u8, c: mut List[u8], d: mut Arena", "", 64, true},                       // 4 * 16
-		{"", "arena a(1 + 2) {}", 48, true},                                                                   // 24 + 3 * 8
-		{"", "let s = \"hi\"\nprint(s)\nprint(\"hi\")", 80, false},                                            // 16 + 16 + 16 + (16 + 16)
-		{"a: mut Arena", "var s: []u8 = alloc_zeroed(mut a, 2)", 72, true},                                    // 16 + 16 + 16 + 16 + 8
-		{"a: mut Arena", "inspect(alloc_filled(mut a, 1, 2))", 73, true},                                      // 16 + 16 + (16 + 16 + 8 + 1)
-		{"a: mut Arena", "var l: List[u8] = alloc_list(mut a, 3)\nappend(mut l, 1)\nclear(mut l)", 121, true}, // 16 + 2*24 + 16 + 8 + 17 + 16
-		{"a: mut Arena, b: ref [9]u8", "print(copy_string(mut a, b))", 96, true},                              // 32 + 16 + (16 + 32)
-		{"", "print(is_utf8([1, 2]))", 21, false},                                                             // 1 + 16 + 2 + 2*1
-		{"b: ref [3][7]u8", "inspect((b[0]))", 40, false},                                                     // 16 + 16 + 8
-		{"v: mut []Pair", "pair(mut v[0].x, v[1].len)", 64, false},                                            // 16 + 2*(16 + 8)
-		{"n: mut i64", "pair(mut n, 1 + 2)", 72, false},                                                       // 16 + 2*16 + 3*8
-		{"n: mut i64", "print(take(mut n))", 40, false},                                                       // 16 + 8 + 16
+		{"a: ref [16777216]u8, b: mut u8, c: mut List[u8], d: mut Arena", "", 64}, // 4 * 16
+		{"", "arena a(1 + 2) {}", 48},                                                                   // 24 + 3 * 8
+		{"", "let s = \"hi\"\nprint(s)\nprint(\"hi\")", 80},                                             // 16 + 16 + 16 + (16 + 16)
+		{"a: mut Arena", "var s: []u8 = alloc_zeroed(mut a, 2)", 72},                                    // 16 + 16 + 16 + 16 + 8
+		{"a: mut Arena", "inspect(alloc_filled(mut a, 1, 2))", 73},                                      // 16 + 16 + (16 + 16 + 8 + 1)
+		{"a: mut Arena", "var l: List[u8] = alloc_list(mut a, 3)\nappend(mut l, 1)\nclear(mut l)", 121}, // 16 + 2*24 + 16 + 8 + 17 + 16
+		{"a: mut Arena, b: ref [9]u8", "print(copy_string(mut a, b))", 96},                              // 32 + 16 + (16 + 32)
+		{"", "print(is_utf8([1, 2]))", 21},                                                              // 1 + 16 + 2 + 2*1
+		{"b: ref [3][7]u8", "inspect((b[0]))", 40},                                                      // 16 + 16 + 8
+		{"v: mut []Pair", "pair(mut v[0].x, v[1].len)", 64},                                             // 16 + 2*(16 + 8)
+		{"n: mut i64", "pair(mut n, 1 + 2)", 72},                                                        // 16 + 2*16 + 3*8
+		{"n: mut i64", "print(take(mut n))", 40},                                                        // 16 + 8 + 16
 	} {
 		t.Run(tt.params+tt.body, func(t *testing.T) {
 			body := strings.ReplaceAll(tt.body, "\n", "\n    ")
@@ -59,9 +58,7 @@ func TestBorrowFrameCosts(t *testing.T) {
 			src := borrowDecls + "fn cost(" + tt.params + ") {" + body + "}\nfn main() {}"
 			tree := parse(t, src)
 			c, d := analyze(tree)
-			if tt.pending {
-				requireGate(t, d)
-			} else if d != nil {
+			if d != nil {
 				t.Fatal(d)
 			}
 			fn := c.names["cost"].(*ast.Function)
@@ -69,13 +66,6 @@ func TestBorrowFrameCosts(t *testing.T) {
 				t.Fatalf("frame cost %d, want %d", got, 256+tt.extra)
 			}
 		})
-	}
-}
-
-func requireGate(t *testing.T, d *lexer.Diagnostic) {
-	t.Helper()
-	if d == nil || d.Code != "E2001" || !strings.HasSuffix(d.Message, "not implemented yet") {
-		t.Fatalf("want pending C gate, got %#v", d)
 	}
 }
 
@@ -123,7 +113,9 @@ func TestExclusiveBorrows(t *testing.T) {
 	} {
 		t.Run(body, func(t *testing.T) {
 			src := start + strings.ReplaceAll(body, "\n", "\n    ") + "\n    return n\n}\nfn main() {}"
-			requireGate(t, Check(parse(t, src)))
+			if d := Check(parse(t, src)); d != nil {
+				t.Fatal(d)
+			}
 		})
 	}
 }
@@ -150,7 +142,9 @@ func TestArenaAndBorrowFlow(t *testing.T) {
 		"var n: i64\nfor {\n    arena a(1) {\n        if true {\n            continue\n        }\n        n = 1\n        break\n    }\n}\nprint(n)",
 		"arena a(8) {\n    var v: []u8 = alloc_zeroed(mut a, 1)\n    v[0] += 1\n}",
 	} {
-		requireGate(t, Check(parse(t, inMain(body))))
+		if d := Check(parse(t, inMain(body))); d != nil {
+			t.Fatal(d)
+		}
 	}
 	// 256 + 3*16 MiB + (16 MiB - 256 - 31) + 24 + 8 exceeds by one.
 	requireFlowError(t, `fn @big() {

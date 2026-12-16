@@ -10,12 +10,12 @@ import (
 const stackBudget = 64 * 1024 * 1024
 
 type bodyInfo struct {
-	expressions   []bodyExpression
-	bindings      map[*ast.Binding]bodyBinding
-	counters      map[*ast.For]*valueType
-	bindingCounts map[*ast.Function]int
-	frameCosts    map[*ast.Function]int64
-	arrayTypes    []*valueType
+	expressions    []bodyExpression
+	bindings       map[*ast.Binding]bodyBinding
+	counters       map[*ast.For]*valueType
+	bindingCounts  map[*ast.Function]int
+	frameCosts     map[*ast.Function]int64
+	compositeTypes []*valueType
 }
 
 type bodyExpression struct {

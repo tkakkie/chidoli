@@ -10,11 +10,8 @@ import (
 	"testing"
 )
 
-func TestPendingFeatures(t *testing.T) {
+func TestDiagnosticsBeforeCodegen(t *testing.T) {
 	for _, tc := range []struct{ source, code, at, diagnostic string }{
-		{"fn f(x: mut Arena) {}\nfn main() {}", "E2001", "1:13", "Arena not implemented yet"},
-		{"fn f(x: ref List[i32]) {}\nfn main() {}", "E2001", "1:13", "list types not implemented yet"},
-		{"fn main() {\n    arena a(64) {\n        print(\"a\")\n    }\n}", "E2001", "2:5", "arena statements not implemented yet"},
 		{"fn main() {\n    clear(mut a)\n}", "E3001", "2:15", "undefined name a"},
 		{"let x: [is_utf8(a)]i32\nfn main() {}", "E7002", "1:9", "not allowed in a constant expression"},
 		{"fn f(x: ref []i32) {}\nlet b = +", "E2001", "2:9", "expected an expression"},

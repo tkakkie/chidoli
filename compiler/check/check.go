@@ -123,11 +123,7 @@ func Copies(program *ast.Program) ([]Copy, *lexer.Diagnostic) {
 }
 
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
-	c, diagnostic := analyzeProgram(program, nil)
-	if diagnostic == nil {
-		diagnostic = pendingFlow(program)
-	}
-	return c, diagnostic
+	return analyzeProgram(program, nil)
 }
 
 func analyzeProgram(program *ast.Program, copies map[lexer.Position]*valueType) (*checker, *lexer.Diagnostic) {
@@ -524,6 +520,9 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *valueType {
 		}
 	}
 	c.types[node] = t
+	if c.bodyInfo != nil && (t.kind == sliceKind || t.kind == listKind) {
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
+	}
 	return t
 }
 
@@ -538,7 +537,7 @@ func (c *checker) wrongName(name lexer.Token) {
 func (c *checker) array(at lexer.Position, length int64, elem *valueType) *valueType {
 	t := &valueType{elem: elem, length: length}
 	if c.bodyInfo != nil {
-		c.bodyInfo.arrayTypes = append(c.bodyInfo.arrayTypes, t)
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
 	if size := c.layout(elem); length >= 0 && size != 0 {
 		if length > maxTypeSize/size {

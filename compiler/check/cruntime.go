@@ -36,6 +36,14 @@ static uint64_t chd_used;
 typedef struct { const uint8_t *p; int64_t len; } chd_str;
 _Static_assert(sizeof(chd_str) == 16 && _Alignof(chd_str) == 8, "layout of chd_str");
 
+typedef struct { uint8_t *base; int64_t cap, used; } chd_arena;
+typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
+static uint8_t *chd_region;
+static int64_t chd_open, chd_top;
+#if !CHD_ASAN
+static _Atomic uintptr_t chd_region_low, chd_region_high;
+#endif
+
 static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
     while (chd_size != 0) {
         ssize_t chd_n = write(chd_fd, chd_text, chd_size);
@@ -65,6 +73,44 @@ static _Noreturn void chd_stop(const char *chd_code, int chd_line, int chd_colum
 static _Noreturn void chd_fail(const char *chd_message) {
     chd_write(STDERR_FILENO, chd_message, strlen(chd_message));
     _Exit(3);
+}
+
+#define CHD_ARENA_BUDGET (INT64_C(1) << 30)
+#define CHD_REGION_SIZE (CHD_ARENA_BUDGET + (INT64_C(24) << 20))
+
+static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int chd_line, int chd_column) {
+    if (chd_cap < 0)
+        chd_stop("R0501", chd_line, chd_column, "negative arena capacity");
+    if (chd_cap > CHD_ARENA_BUDGET - chd_open)
+        chd_stop("R0502", chd_line, chd_column, "arena budget exceeded");
+    if (chd_region == NULL) {
+        int chd_flags = MAP_PRIVATE | MAP_ANON;
+#ifdef __linux__
+        chd_flags |= MAP_NORESERVE;
+#endif
+        void *chd_mapping = mmap(NULL, CHD_REGION_SIZE, PROT_READ | PROT_WRITE, chd_flags, -1, 0);
+        if (chd_mapping == MAP_FAILED) _Exit(104);
+        chd_region = chd_mapping;
+#if !CHD_ASAN
+        atomic_store_explicit(&chd_region_low, (uintptr_t)chd_region, memory_order_relaxed);
+        atomic_store_explicit(&chd_region_high, (uintptr_t)(chd_region + CHD_REGION_SIZE), memory_order_relaxed);
+#endif
+    }
+    int64_t chd_start = (chd_top + 7) & ~INT64_C(7);
+    chd_open += chd_cap;
+    chd_top = chd_start + chd_cap;
+    return (chd_arena){chd_region + chd_start, chd_cap, 0};
+}
+
+static __attribute__((noinline)) void *chd_alloc(chd_arena *chd_a, int64_t chd_n,
+        int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
+    if (chd_n < 0)
+        chd_stop("R0501", chd_line, chd_column, "negative allocation count");
+    int64_t chd_start = (chd_a->used + chd_align - 1) & -chd_align;
+    if (chd_start > chd_a->cap || chd_n > (chd_a->cap - chd_start) / chd_size)
+        chd_stop("R0503", chd_line, chd_column, "allocation exceeds arena capacity");
+    chd_a->used = chd_start + chd_n * chd_size;
+    return chd_a->base + chd_start;
 }
 
 #define CHD_PRINT_INT(chd_type, chd_suffix, chd_wide, chd_format) \
@@ -191,6 +237,9 @@ static void chd_signal_handler(int chd_sig, siginfo_t *chd_info, void *chd_conte
     (void)chd_sig;
     (void)chd_context;
     uintptr_t chd_address = (uintptr_t)chd_info->si_addr;
+    uintptr_t chd_region_start = atomic_load_explicit(&chd_region_low, memory_order_relaxed);
+    uintptr_t chd_region_end = atomic_load_explicit(&chd_region_high, memory_order_relaxed);
+    if (chd_region_start <= chd_address && chd_address < chd_region_end) _exit(104);
     uintptr_t chd_low = atomic_load_explicit(&chd_guard_low, memory_order_relaxed);
     uintptr_t chd_high = atomic_load_explicit(&chd_guard_high, memory_order_relaxed);
     ssize_t chd_written;
@@ -251,8 +300,9 @@ int main(void) {
         chd_fail("internal error: could not allocate program stack\n");
 
 #if !CHD_ASAN
-    if (!atomic_is_lock_free(&chd_guard_low) || !atomic_is_lock_free(&chd_guard_high))
-        chd_fail("internal error: stack guard atomics are not lock-free\n");
+    if (!atomic_is_lock_free(&chd_guard_low) || !atomic_is_lock_free(&chd_guard_high) ||
+        !atomic_is_lock_free(&chd_region_low) || !atomic_is_lock_free(&chd_region_high))
+        chd_fail("internal error: signal address atomics are not lock-free\n");
     atomic_store_explicit(&chd_guard_low, (uintptr_t)chd_mapping, memory_order_relaxed);
     atomic_store_explicit(&chd_guard_high, (uintptr_t)(chd_mapping + chd_guard_size), memory_order_relaxed);
 #endif
