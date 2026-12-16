@@ -331,7 +331,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 			return err
 		}
 		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
-		if err := checkCompileErrorDiagnostic(buildRes.stderr, wantPrefix); err != nil {
+		if err := checkCompileErrorDiagnostic(buildRes.stderr, wantPrefix, false); err != nil {
 			return errors.New(formatFailure(err.Error(), buildRes, nil))
 		}
 		return nil
@@ -522,8 +522,9 @@ func splitStderrLines(stderr string) ([]string, error) {
 }
 
 // checkCompileErrorDiagnostic verifies rules 13.1 and 13.5: exactly one error
-// line starting with wantPrefix, optionally followed by one "help: " line.
-func checkCompileErrorDiagnostic(stderr, wantPrefix string) error {
+// line starting with wantPrefix, followed by one "help: " line (required when
+// requireHelp is true, optional otherwise).
+func checkCompileErrorDiagnostic(stderr, wantPrefix string, requireHelp bool) error {
 	lines, err := splitStderrLines(stderr)
 	if err != nil {
 		return err
@@ -532,6 +533,9 @@ func checkCompileErrorDiagnostic(stderr, wantPrefix string) error {
 		return fmt.Errorf("stderr first line does not start with %q", wantPrefix)
 	}
 	if len(lines) == 1 {
+		if requireHelp {
+			return fmt.Errorf("compile error missing required help line (13.5): %q", stderr)
+		}
 		return nil
 	}
 	if len(lines) == 2 && strings.HasPrefix(lines[1], "help: ") {
@@ -585,7 +589,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 			if err := r.checkExecOK(res, 1, "build", nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := checkCompileErrorDiagnostic(res.stderr, "error[E3001] a.chi:2:11:"); err != nil {
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E3001] a.chi:2:11:", false); err != nil {
 				t.Fatal(formatFailure(err.Error(), res, nil))
 			}
 		})
@@ -600,12 +604,8 @@ func TestDiagnosticLineCount(t *testing.T) {
 			if err := r.checkExecOK(res, 1, "build", nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:"); err != nil {
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
 				t.Fatal(formatFailure(err.Error(), res, nil))
-			}
-			lines, _ := splitStderrLines(res.stderr)
-			if len(lines) != 2 || !strings.HasPrefix(lines[1], "help: ") {
-				t.Fatalf("expected required help line (13.5), got %q", res.stderr)
 			}
 		})
 
@@ -638,7 +638,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 			if err := r.checkExecOK(res, 1, "run", nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:"); err != nil {
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
 				t.Fatal(formatFailure(err.Error(), res, nil))
 			}
 		})
@@ -668,7 +668,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 			if err := r.checkExecOK(res, 1, "check", nil); err != nil {
 				t.Fatal(err)
 			}
-			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:"); err != nil {
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
 				t.Fatal(formatFailure(err.Error(), res, nil))
 			}
 		})
@@ -684,7 +684,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 				if err := r.checkExecOK(res, 1, strings.Join(args, " "), nil); err != nil {
 					t.Fatal(err)
 				}
-				if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:"); err != nil {
+				if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
 					t.Fatal(formatFailure(err.Error(), res, nil))
 				}
 			}

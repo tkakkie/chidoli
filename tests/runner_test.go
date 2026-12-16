@@ -302,20 +302,20 @@ func TestDiscoverTestsMultipleVersions(t *testing.T) {
 func TestRunnerCompileError(t *testing.T) {
 	t.Parallel()
 	bin := makeFakeBin(t)
-	src := []byte("// rule: 2.2\n// expect: compile-error E1006 line 4 column 15\nfn main() {}\n")
+	src := []byte("// rule: 4.5\n// expect: compile-error E3001 line 4 column 15\nfn main() {}\n")
 	hdr, _ := parseTestHeader(src)
 
 	cases := []struct{ name, exit, stderr, wantErr string }{
-		{"pass", "1", "error[E1006] sample.chi:4:15: block comment\n", ""},
-		{"pass_with_help", "1", "error[E1006] sample.chi:4:15: block comment\nhelp: There are no block comments.\n", ""},
-		{"second_error_line", "1", "error[E1006] sample.chi:4:15: block comment\nerror[E1005] sample.chi:5:1: semi\n", "expected 1 error line"},
-		{"non_help_second_line", "1", "error[E1006] sample.chi:4:15: block comment\ndetail\n", "expected 1 error line"},
-		{"third_line_after_help", "1", "error[E1006] sample.chi:4:15: block comment\nhelp: use //\nextra\n", "expected 1 error line"},
-		{"wrong_exit_0", "0", "error[E1006] sample.chi:4:15: ok\n", "exited with 0, want 1"},
-		{"wrong_exit_2", "2", "error[E1006] sample.chi:4:15: usage\n", "exited with 2, want 1"},
+		{"pass", "1", "error[E3001] sample.chi:4:15: undefined name\n", ""},
+		{"pass_with_help", "1", "error[E3001] sample.chi:4:15: undefined name\nhelp: check spelling.\n", ""},
+		{"second_error_line", "1", "error[E3001] sample.chi:4:15: undefined name\nerror[E1005] sample.chi:5:1: semi\n", "expected 1 error line"},
+		{"non_help_second_line", "1", "error[E3001] sample.chi:4:15: undefined name\ndetail\n", "expected 1 error line"},
+		{"third_line_after_help", "1", "error[E3001] sample.chi:4:15: undefined name\nhelp: check spelling\nextra\n", "expected 1 error line"},
+		{"wrong_exit_0", "0", "error[E3001] sample.chi:4:15: ok\n", "exited with 0, want 1"},
+		{"wrong_exit_2", "2", "error[E3001] sample.chi:4:15: usage\n", "exited with 2, want 1"},
 		{"wrong_code", "1", "error[E1005] sample.chi:4:15: wrong\n", "does not start with"},
-		{"wrong_path", "1", "error[E1006] other.chi:4:15: wrong\n", "does not start with"},
-		{"wrong_col", "1", "error[E1006] sample.chi:4:16: wrong\n", "does not start with"},
+		{"wrong_path", "1", "error[E3001] other.chi:4:15: wrong\n", "does not start with"},
+		{"wrong_col", "1", "error[E3001] sample.chi:4:16: wrong\n", "does not start with"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -535,21 +535,28 @@ func TestMissingConformanceHelpers(t *testing.T) {
 
 func TestDiagnosticLineCountHelpers(t *testing.T) {
 	t.Parallel()
-	const errPrefix = "error[E1006] a.chi:1:1:"
-	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\n", errPrefix); err != nil {
-		t.Fatalf("single error line rejected: %v", err)
+	const optHelpPrefix = "error[E3001] a.chi:1:1:"
+	if err := checkCompileErrorDiagnostic("error[E3001] a.chi:1:1: undefined name\n", optHelpPrefix, false); err != nil {
+		t.Fatalf("single error line rejected when help is optional: %v", err)
 	}
-	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\nhelp: use //\n", errPrefix); err != nil {
+	if err := checkCompileErrorDiagnostic("error[E3001] a.chi:1:1: undefined name\nhelp: check spelling\n", optHelpPrefix, false); err != nil {
 		t.Fatalf("error + help line rejected: %v", err)
+	}
+	const reqHelpPrefix = "error[E1006] a.chi:1:1:"
+	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\n", reqHelpPrefix, true); err == nil {
+		t.Fatal("E1006 without required help line unexpectedly passed")
+	}
+	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\nhelp: use //\n", reqHelpPrefix, true); err != nil {
+		t.Fatalf("E1006 with required help line rejected: %v", err)
 	}
 	for _, bad := range []string{
 		"",
-		"error[E1006] a.chi:1:1: no newline",
-		"error[E1006] a.chi:1:1: first\nerror[E1005] a.chi:2:1: second\n",
-		"error[E1006] a.chi:1:1: first\nhelp: one\nhelp: two\n",
-		"error[E1006] a.chi:1:1: first\nnot a help line\n",
+		"error[E3001] a.chi:1:1: no newline",
+		"error[E3001] a.chi:1:1: first\nerror[E1005] a.chi:2:1: second\n",
+		"error[E3001] a.chi:1:1: first\nhelp: one\nhelp: two\n",
+		"error[E3001] a.chi:1:1: first\nnot a help line\n",
 	} {
-		if err := checkCompileErrorDiagnostic(bad, errPrefix); err == nil {
+		if err := checkCompileErrorDiagnostic(bad, optHelpPrefix, false); err == nil {
 			t.Errorf("checkCompileErrorDiagnostic(%q) unexpectedly passed", bad)
 		}
 	}

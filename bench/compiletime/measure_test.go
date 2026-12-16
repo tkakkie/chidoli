@@ -67,12 +67,13 @@ func TestWorkloadsMeasureAppendixAWithoutLinearity(t *testing.T) {
 		t.Fatal("LateError workload must not be measured for item 4")
 	}
 
-	// Set linear netC for grouped workloads and a huge netC for Appendix A:
-	// maxCLinearity must stay 1.0 (Appendix A is excluded from linearity).
+	// Set linear netC for grouped workloads and an unusually small netC for
+	// Appendix A: if Appendix A accidentally enters a linearity group (as the
+	// smaller workload), its small denominator raises maxCLinearity well above 1.0.
 	for _, w := range ws {
-		w.netC = len(w.src) * 2
+		w.netC = len(w.src) * 20
 	}
-	appA.netC = len(appA.src) * 100
+	appA.netC = len(appA.src)
 	if got := maxCLinearity(ws); got < 0.99 || got > 1.01 {
 		t.Fatalf("maxCLinearity = %.3f, want 1.000 (Appendix A leaked into linearity)", got)
 	}

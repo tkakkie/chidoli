@@ -479,12 +479,13 @@ func (g *viewsGen) buildDecls() {
 				fn.retTyp = g.palette[g.rng.intn(3)]
 			}
 		default:
-			// Random mix from palette + List/Slice mut/ref + value parameter
+			// Random mix from palette + List/Slice/Array mut/ref + value parameter
 			t0 := g.pickPalette()
 			fn.params = []vParam{
 				{"p0", t0, pmMut},
 				{"p1", vList(g.palette[1]), pmRef},
-				{"p2", featPrim, pmVal},
+				{"p2", vSlice(g.palette[2]), pmRef},
+				{"p3", featPrim, pmVal},
 			}
 			if g.rng.chance(1, 2) {
 				fn.hasRet = true

@@ -57,7 +57,8 @@ func parseRandomConfig() (randomConfig, error) {
 }
 
 var (
-	stopLineRe      = regexp.MustCompile(`^stop\[(R[0-9]{4})\] (.+):([1-9][0-9]*):([1-9][0-9]*): .+$`)
+	stopPrefixRe    = regexp.MustCompile(`^stop\[R[0-9]{4}\] `)
+	stopLocMsgRe    = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*: .+$`)
 	siblingCallRe   = regexp.MustCompile(`fn0\(mut (v[0-9]+)\.f0, (v[0-9]+)\.f1,`)
 	mixedFnDeclRe   = regexp.MustCompile(`^fn (fn[0-9]+)\(([^)]+)\)`)
 	mixedCallExprRe = regexp.MustCompile(`(wrapping_add|wrapping_sub|select\(| \^ | \+ | - | \* )`)
@@ -90,8 +91,12 @@ func validateRandomRun(impl string, res execResult, fileName string) error {
 		if len(lines) != 1 {
 			return fmt.Errorf("%s: exit 101 wrote %d stderr lines (want 1 stop line): %q", impl, len(lines), res.stderr)
 		}
-		m := stopLineRe.FindStringSubmatch(lines[0])
-		if m == nil || m[2] != fileName {
+		loc := stopPrefixRe.FindStringIndex(lines[0])
+		if loc == nil {
+			return fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
+		}
+		afterFile, ok := strings.CutPrefix(lines[0][loc[1]:], fileName+":")
+		if !ok || !stopLocMsgRe.MatchString(afterFile) {
 			return fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
 		}
 		return nil
@@ -238,7 +243,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		"0.0 / 0.0", "1.0 / 0.0", "-1.0 / 0.0", "-0.0",
 		"arena ", "alloc_zeroed(", "alloc_filled(", "alloc_list(",
 		"append(", "clear(", "copy_string(", "is_utf8(",
-		"ref ", "mut ", "List[", "[]", "str", `\u{`, `""`,
+		"ref ", "mut ", "ref [][g_len]", "List[", "[]", "str", `\u{`, `""`,
 	}
 	seen := make([]bool, len(required))
 	progs := make([]string, sampleN)
@@ -382,16 +387,66 @@ func hasSiblingFieldCall(src string) bool {
 	return false
 }
 
+func extractCallArgs(s string) ([]string, bool) {
+	var args []string
+	depth := 0
+	inStr := false
+	esc := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				if c != ')' {
+					return nil, false
+				}
+				tail := strings.TrimSpace(s[start:i])
+				if tail != "" || len(args) > 0 {
+					args = append(args, tail)
+				}
+				return args, true
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				args = append(args, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	return nil, false
+}
+
+func isIdentByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
 func hasMixedModeExprCall(src string) bool {
-	mixedFns := map[string]bool{}
+	mixedFns := map[string][]int{}
 	lines := strings.Split(src, "\n")
 	for _, line := range lines {
 		m := mixedFnDeclRe.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
-		var hasMut, hasRef, hasVal bool
-		for _, p := range strings.Split(m[2], ",") {
+		var hasMut, hasRef bool
+		var valPositions []int
+		for i, p := range strings.Split(m[2], ",") {
 			p = strings.TrimSpace(p)
 			_, typ, ok := strings.Cut(p, ":")
 			if !ok {
@@ -404,11 +459,11 @@ func hasMixedModeExprCall(src string) bool {
 			case strings.HasPrefix(typ, "ref "):
 				hasRef = true
 			default:
-				hasVal = true
+				valPositions = append(valPositions, i)
 			}
 		}
-		if hasMut && hasRef && hasVal {
-			mixedFns[m[1]] = true
+		if hasMut && hasRef && len(valPositions) > 0 {
+			mixedFns[m[1]] = valPositions
 		}
 	}
 	if len(mixedFns) == 0 {
@@ -419,16 +474,58 @@ func hasMixedModeExprCall(src string) bool {
 		if strings.HasPrefix(trim, "fn ") {
 			continue
 		}
-		for fn := range mixedFns {
-			if idx := strings.Index(trim, fn+"("); idx >= 0 {
-				call := trim[idx:]
-				if strings.Contains(call, "mut ") && mixedCallExprRe.MatchString(call) {
-					return true
+		for fn, valPositions := range mixedFns {
+			needle := fn + "("
+			for off := 0; off < len(trim); {
+				idx := strings.Index(trim[off:], needle)
+				if idx < 0 {
+					break
+				}
+				pos := off + idx
+				off = pos + len(needle)
+				if pos > 0 && isIdentByte(trim[pos-1]) {
+					continue
+				}
+				args, ok := extractCallArgs(trim[off:])
+				if !ok {
+					continue
+				}
+				hasMutArg := false
+				for _, arg := range args {
+					if strings.HasPrefix(arg, "mut ") {
+						hasMutArg = true
+						break
+					}
+				}
+				if !hasMutArg {
+					continue
+				}
+				for _, vp := range valPositions {
+					if vp < len(args) && mixedCallExprRe.MatchString(args[vp]) {
+						return true
+					}
 				}
 			}
 		}
 	}
 	return false
+}
+
+func TestHasMixedModeExprCall(t *testing.T) {
+	t.Parallel()
+	const decl = "fn fn4(p0: mut i32, p1: ref []i32, p2: i32) -> i32 {\n    return p2\n}\n"
+	if !hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, z + 1)\n}\n") {
+		t.Fatal("mixed-mode call with expression value argument rejected")
+	}
+	if !hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, wrapping_add(a, b))\n}\n") {
+		t.Fatal("mixed-mode call with wrapping_add value argument rejected")
+	}
+	if hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, z) + 1\n}\n") {
+		t.Fatal("expression after call unexpectedly matched value argument")
+	}
+	if hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut a[i + 1], ys, z)\n}\n") {
+		t.Fatal("expression in earlier argument unexpectedly matched value argument")
+	}
 }
 
 func TestValidateRandomRun(t *testing.T) {
@@ -439,6 +536,9 @@ func TestValidateRandomRun(t *testing.T) {
 	}
 	if err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: division by zero\n"}, fn); err != nil {
 		t.Fatalf("valid stop rejected: %v", err)
+	}
+	if err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: called from x:2:3: division by zero\n"}, fn); err != nil {
+		t.Fatalf("valid stop with location in message rejected: %v", err)
 	}
 	badCases := []struct {
 		name string

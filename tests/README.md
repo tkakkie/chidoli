@@ -22,8 +22,9 @@ carried over, and the rest are in the history.
   formatter tests, skipping any unlisted case that does not pass yet.
 - `CHIDOLI_REQUIRE_ALL=1 go test ./tests/...` fails if any conformance test or
   formatter section is missing from `compiler/conformance.txt` (without this
-  variable, missing compiler entries are printed without failing; run/stop tests
-  missing from `interp/conformance.txt` always fail).
+  variable, missing compiler entries are printed without failing, which requires
+  `-v` to see on a passing run: `go test -v ./tests/...`; run/stop tests missing
+  from `interp/conformance.txt` always fail).
 - `go test -short ./tests/...` skips the generated rule 12.6 limit tests, the
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop
