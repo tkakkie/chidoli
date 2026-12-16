@@ -223,6 +223,7 @@ func TestCBracketDepth(t *testing.T) {
 	deepExpressions := "fn id(x: i64) -> i64 {\n    return x\n}\n\nfn main() {\n" +
 		"    print(" + strings.Repeat("(", 254) + "1" + strings.Repeat(")", 254) + ")\n" +
 		"    print(" + strings.Repeat("id(", 254) + "1" + strings.Repeat(")", 254) + ")\n}\n"
+	// The else-if and parentheses-and-calls cases guard shapes already within the limit.
 	for _, tc := range []struct {
 		name, source string
 	}{

@@ -254,6 +254,37 @@ func TestStackCheckWithManyCopiedParameters(t *testing.T) {
 	})
 }
 
+func TestStackCheckWithShortCircuitTemporaries(t *testing.T) {
+	var source, want strings.Builder
+	source.WriteString(`struct Payload {
+    bytes: [256]u8
+}
+
+fn probe(payload: Payload, id: i64) -> bool {
+    print(id)
+    return payload.bytes[0] == 7
+}
+
+fn main() {
+    let payload = Payload{bytes: filled(7)}
+`)
+	// Rule 14.7 checks the frame at build time, even for skipped operands.
+	const pairs = 32
+	var terms []string
+	for i := range pairs {
+		terms = append(terms, fmt.Sprintf("(probe(copy(payload), %d) or probe(copy(payload), -1))", i))
+		fmt.Fprintln(&want, i)
+	}
+	terms = append(terms, fmt.Sprintf("(false and probe(copy(payload), -2) or probe(copy(payload), %d))", pairs))
+	fmt.Fprintf(&source, "    let result = %s\n", strings.Join(terms, " and\n        "))
+	source.WriteString("    print(result)\n}\n")
+	fmt.Fprintln(&want, pairs)
+	fmt.Fprintln(&want, "true")
+
+	runProgram(t, source.String(), want.String(), "")
+	runProgram(t, source.String(), want.String(), "", "--sanitize")
+}
+
 func TestMutableListParameterReadsCurrentLength(t *testing.T) {
 	runProgram(t, `fn add(list: mut List[i32]) {
     append(mut list, 42)

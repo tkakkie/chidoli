@@ -403,7 +403,9 @@ func (g *cGenerator) zeroed(at lexer.Position, t *valueType) string {
 	switch {
 	case t == primitives["bool"]:
 		return g.storage(at, t, "false")
-	case t.numeric():
+	case t.floating:
+		return g.storage(at, t, "0.0")
+	case t.integer():
 		return g.storage(at, t, "0")
 	case t.array() || t.record != nil:
 		r := g.storage(at, t, "")
