@@ -1,0 +1,22 @@
+// rule: 8.7
+// expect: run
+// stdout:
+// 1
+// 2
+// end
+struct Bounds {
+    lo: i64
+    hi: i64
+}
+
+fn take(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+fn main() {
+    var b = Bounds{lo: 1, hi: 2}
+    for i in b.lo..take(mut b.hi) {
+        print(i)
+    }
+}
