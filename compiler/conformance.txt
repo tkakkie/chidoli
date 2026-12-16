@@ -256,8 +256,14 @@ v0.0.2/05/struct_duplicate_field_ignored_for_cycle.chi
 v0.0.2/05/struct_duplicate_field_ignored_for_literal.chi
 v0.0.2/05/struct_duplicate_field_ignored_for_size.chi
 v0.0.2/05/struct_empty.chi
+v0.0.2/05/type_identity_list_mut_elem.chi
+v0.0.2/05/type_identity_list_ref_elem.chi
 v0.0.2/05/type_identity_no_implicit_conv.chi
 v0.0.2/05/type_identity_nominal_struct.chi
+v0.0.2/05/type_identity_slice_mut_elem.chi
+v0.0.2/05/type_identity_slice_nested_array_elem.chi
+v0.0.2/05/type_identity_slice_nominal_struct_elem.chi
+v0.0.2/05/type_identity_slice_ref_elem.chi
 v0.0.2/05/type_identity_valid.chi
 v0.0.2/05/type_pos_array_lit_str.chi
 v0.0.2/05/type_pos_array_of_str.chi
