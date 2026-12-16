@@ -147,7 +147,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 	case *ast.CallStmt:
 		// A statement call has no result and adds only its arguments.
 		for _, arg := range n.Call.Args {
-			f.expr(arg, path, true, true)
+			f.expr(arg.Value, path, true, true)
 		}
 	case *ast.If:
 		var end flowPath
@@ -194,6 +194,8 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 			panic("unexpected jump keyword")
 		}
 		return flowPath{}
+	case *ast.Arena:
+		panic("arena statement reached compiler before implementation")
 	default:
 		panic("unexpected statement syntax")
 	}
@@ -263,7 +265,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			continue
 		case *ast.Call:
 			for _, arg := range n.Args {
-				f.expr(arg, path, n.Callee.Text != "copy", true)
+				f.expr(arg.Value, path, n.Callee.Text != "copy", true)
 			}
 		case *ast.ArrayLiteral:
 			for _, elem := range n.Elems {

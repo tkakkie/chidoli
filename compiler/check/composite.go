@@ -23,7 +23,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	}
 	c.error(n.Callee.Position, "E4007", "wrong number of arguments", "")
 	for _, arg := range n.Args {
-		c.expr(arg, unknown)
+		c.expr(arg.Value, unknown)
 	}
 	return false
 }
@@ -39,7 +39,7 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		return invalid()
 	}
 	if t != nil {
-		arg := c.expr(n.Args[0], nil)
+		arg := c.expr(n.Args[0].Value, nil)
 		if t == primitives["bool"] || arg.known() && (!arg.typ.numeric() || arg.typ == t) {
 			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
 			return invalid()
@@ -49,13 +49,13 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		})
 	}
 	if name == "copy" {
-		arg := c.expr(n.Args[0], nil)
+		arg := c.expr(n.Args[0].Value, nil)
 		if !arg.known() {
 			return invalid()
 		}
 		if !arg.place() {
 			if c.constantContext() {
-				return c.forbidden(anchor(n.Args[0]))
+				return c.forbidden(anchor(n.Args[0].Value))
 			}
 			c.error(n.Callee.Position, "E6002", "unnecessary copy", "")
 			return invalid()
@@ -86,7 +86,7 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 	if elem == nil {
 		elem = unknown
 	}
-	return computed(want, []expression{c.useValue(n.Args[0], elem)}, func(v []*value) *value {
+	return computed(want, []expression{c.useValue(n.Args[0].Value, elem)}, func(v []*value) *value {
 		return &value{repeated: v[0]}
 	})
 }

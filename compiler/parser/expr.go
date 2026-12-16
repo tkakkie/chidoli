@@ -19,7 +19,7 @@ var binaryPrecedence = map[lexer.Kind]int{
 }
 
 func startsExpr(kind lexer.Kind) bool {
-	return hasKind(kind, lexer.Identifier, lexer.Integer, lexer.Float, "true", "false", "(", "[", "-", "~", "not")
+	return hasKind(kind, lexer.Identifier, lexer.Integer, lexer.Float, lexer.String, "true", "false", "(", "[", "-", "~", "not")
 }
 
 func (p *parser) expression(header, inside bool) ast.Expr {
@@ -87,7 +87,10 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			e = &ast.Field{ExprAt: at, Base: e, Dot: dot.Position, Name: name}
 		case "[":
 			open := p.take()
-			e = &ast.Index{ExprAt: at, Base: e, Open: open.Position, Index: p.delimitedExpr("]")}
+			p.indexDepth++
+			index := p.delimitedExpr("]")
+			p.indexDepth--
+			e = &ast.Index{ExprAt: at, Base: e, Open: open.Position, Index: index}
 		default:
 			panic("unexpected postfix operator")
 		}
@@ -102,12 +105,12 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 	t := p.peek()
 	at := p.exprAt(t.Position)
 	switch t.Kind {
-	case lexer.Integer, lexer.Float, "true", "false":
+	case lexer.Integer, lexer.Float, lexer.String, "true", "false":
 		return &ast.Literal{ExprAt: at, Token: p.take()}
 	case lexer.Identifier:
 		p.take()
 		if p.peek().Kind == "(" {
-			args := list(p, p.take(), ")", "", func() ast.Expr { return p.expression(false, true) })
+			args := list(p, p.take(), ")", "", p.argument)
 			return &ast.Call{ExprAt: at, Callee: t, Args: args}
 		}
 		if !header && p.peek().Kind == "{" && t.Text[0] >= 'A' && t.Text[0] <= 'Z' {
@@ -127,6 +130,22 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 		p.expected("expected an expression")
 	}
 	panic("unreachable")
+}
+
+func (p *parser) argument() ast.Argument {
+	var arg ast.Argument
+	switch t := p.peek(); t.Kind {
+	case "ref":
+		misplacedMode(t, helpRefArg)
+	case "mut":
+		arg.Mut = p.take().Position
+	}
+	start := p.peek()
+	arg.Value = p.expression(false, true)
+	if arg.Mut.Line != 0 && !isTarget(arg.Value) {
+		fail(start, "E5008", "invalid mut argument target", "")
+	}
+	return arg
 }
 
 func (p *parser) delimitedExpr(close lexer.Kind) ast.Expr {

@@ -85,6 +85,8 @@ func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
 	case *ast.ArrayType:
 		c.references(n.Length, length)
 		c.typeReferences(n.Elem, length, element)
+	case *ast.SliceType, *ast.ListType:
+		panic("view type reached compiler before implementation")
 	default:
 		panic("unexpected type syntax")
 	}
@@ -113,7 +115,7 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 			}
 		case *ast.Call:
 			for _, arg := range n.Args {
-				c.references(arg, add)
+				c.references(arg.Value, add)
 			}
 		case *ast.Binary:
 			stack = append(stack, n.Right)

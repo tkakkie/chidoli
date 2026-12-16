@@ -446,6 +446,8 @@ func (g *cGenerator) blockCode(block *ast.Block) {
 			default:
 				panic("unexpected jump keyword")
 			}
+		case *ast.Arena:
+			panic("arena statement reached compiler before implementation")
 		default:
 			panic("unexpected statement syntax")
 		}

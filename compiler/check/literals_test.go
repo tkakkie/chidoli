@@ -23,7 +23,7 @@ func TestLiteralKindClassifications(t *testing.T) {
 		t.Run(test.expr, func(t *testing.T) {
 			program := parse(t, "fn f(x: i64) {\n    print("+test.expr+")\n}\nfn main() {}\n")
 			fn := program.Decls[0].(*ast.Function)
-			arg := fn.Body.Stmts[0].(*ast.CallStmt).Call.Args[0]
+			arg := fn.Body.Stmts[0].(*ast.CallStmt).Call.Args[0].Value
 			c := newChecker(program, nil)
 			if got := c.literalKind(arg); got != test.want {
 				t.Errorf("initial classification = %v, want %v", got, test.want)
@@ -47,7 +47,7 @@ func TestLiteralKindCachesNestedExpressions(t *testing.T) {
 		")\n}\nfn main() {}\n"
 	program := parse(t, source)
 	fn := program.Decls[0].(*ast.Function)
-	arg := fn.Body.Stmts[0].(*ast.CallStmt).Call.Args[0]
+	arg := fn.Body.Stmts[0].(*ast.CallStmt).Call.Args[0].Value
 	c := newChecker(program, nil)
 	if kind := c.literalKind(arg); kind != nonLiteral {
 		t.Fatalf("literalKind = %v, want nonLiteral", kind)

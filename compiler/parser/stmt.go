@@ -6,7 +6,7 @@ import (
 )
 
 func stmtStart(kind lexer.Kind) bool {
-	return hasKind(kind, lexer.Identifier, "let", "var", "if", "for", "break", "continue", "return")
+	return hasKind(kind, lexer.Identifier, "let", "var", "if", "for", "arena", "break", "continue", "return")
 }
 
 func hasKind(kind lexer.Kind, choices ...lexer.Kind) bool {
@@ -110,6 +110,8 @@ func (p *parser) statement() ast.Stmt {
 		return p.ifStmt()
 	case "for":
 		return p.forStmt()
+	case "arena":
+		return p.arenaStmt()
 	case "break", "continue", "return":
 		p.take()
 		jump := &ast.Jump{At: at, Keyword: t.Kind}
@@ -159,7 +161,7 @@ func (p *parser) forStmt() *ast.For {
 		p.take() // in
 		f.Start = p.expression(true, false)
 		if !p.accept("..") {
-			fail(p.afterNL(), "E2001", "expected .. in the range loop", helpRange)
+			p.expectedWithHelp("expected .. in the range loop", helpRange)
 		}
 		f.End = p.expression(true, false)
 	case stmtStart(t.Kind) && t.Kind != lexer.Identifier:
@@ -169,6 +171,17 @@ func (p *parser) forStmt() *ast.For {
 	}
 	f.Body = p.block(false)
 	return f
+}
+
+func (p *parser) arenaStmt() *ast.Arena {
+	a := &ast.Arena{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
+	if p.afterNL().Kind == "{" {
+		p.expectedWithHelp("expected an arena capacity", helpArena)
+	}
+	p.expect("(")
+	a.Capacity = p.delimitedExpr(")")
+	a.Body = p.block(false)
+	return a
 }
 
 func (p *parser) exprStmt() ast.Stmt {
