@@ -28,6 +28,7 @@ var nonCanonicalConformanceTests = []struct {
 	{"v0.0.2/02/crlf_line_endings.chi", "line 1: rule 16.2 Line endings (CRLF instead of LF)"},
 	{"v0.0.2/02/no_final_newline.chi", "line 8: rule 16.2 Line endings (missing final newline)"},
 	{"v0.0.2/03/empty_blocks_and_else_if.chi", "line 17: rule 16.2 Block braces ({ } instead of {}); line 19: rule 16.2 Blank lines (blank line before })"},
+	{"v0.0.2/06/literal_range_valid.chi", "line 18: rule 16.2 Spaces (a space after a unary -, the point of the test)"},
 }
 
 // phase5LenE5008 lists E5008 tests that check a .len target (phase 5 of 13.3),

@@ -137,7 +137,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
-	required, err := loadConformanceList("../compiler/conformance.txt", allTests)
+	required, err := loadCompilerConformanceList("../compiler/conformance.txt", allTests)
 	if err != nil {
 		t.Fatalf("../compiler/conformance.txt: %v", err)
 	}
