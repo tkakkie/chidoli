@@ -151,12 +151,8 @@ func TestRandomDifferential(t *testing.T) {
 
 	compBin := buildImpl(t, compilerDir, "chidoli")
 	interpBin := buildImpl(t, interpDir, "interp")
-	timeout := defaultProcessTimeout
-	if cfg.sanitize != sanitizeNone {
-		timeout = sanitizeProcessTimeout
-	}
-	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: timeout, sanitize: cfg.sanitize}
-	interpRunner := testRunner{kind: implInterp, bin: interpBin, timeout: timeout}
+	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout, sanitize: cfg.sanitize}
+	interpRunner := testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
 
 	indices := []int{cfg.only}
 	if !cfg.hasOnly {
@@ -313,8 +309,8 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	requireImplDir(t, "interpreter", interpDir)
 	compBin := buildImpl(t, compilerDir, "chidoli")
 	interpBin := buildImpl(t, interpDir, "interp")
-	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: defaultProcessTimeout}
-	runner := testRunner{kind: implInterp, bin: interpBin, timeout: defaultProcessTimeout}
+	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}
+	runner := testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
 
 	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201", "R0501", "R0502", "R0503", "R0504", "R0505"}
 	stopCodeIndex := make(map[string]int, len(stopCodes))

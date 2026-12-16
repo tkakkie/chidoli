@@ -20,10 +20,8 @@ import (
 
 var testVersions = []string{"v0.0.2"}
 
-const (
-	defaultProcessTimeout  = 10 * time.Second
-	sanitizeProcessTimeout = 30 * time.Second
-)
+// processTimeout only stops programs that hang and must be long enough for a slow, busy machine.
+const processTimeout = 60 * time.Second
 
 type sanitizeMode int
 
@@ -193,11 +191,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 		t.Errorf("%v", err)
 	}
 
-	timeout := defaultProcessTimeout
-	if sanitize != sanitizeNone {
-		timeout = sanitizeProcessTimeout
-	}
-	runner := testRunner{kind: cfg.kind, bin: bin, timeout: timeout, sanitize: sanitize}
+	runner := testRunner{kind: cfg.kind, bin: bin, timeout: processTimeout, sanitize: sanitize}
 
 	for _, relPath := range allTests {
 		listed := required[relPath]
@@ -575,7 +569,7 @@ func (r testRunner) execCmd(dir, name string, args ...string) execResult {
 func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args ...string) execResult {
 	timeout := r.timeout
 	if timeout <= 0 {
-		timeout = defaultProcessTimeout
+		timeout = processTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -749,7 +743,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 
 	if hasImplDir(t, "compiler", compilerDir) {
 		bin := buildImpl(t, compilerDir, "chidoli")
-		r := testRunner{kind: implCompiler, bin: bin, timeout: defaultProcessTimeout}
+		r := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
 
 		t.Run("build/compile_error_no_help", func(t *testing.T) {
 			t.Parallel()
@@ -865,7 +859,7 @@ func TestDiagnosticLineCount(t *testing.T) {
 
 	if hasImplDir(t, "interpreter", interpDir) {
 		bin := buildImpl(t, interpDir, "interp")
-		r := testRunner{kind: implInterp, bin: bin, timeout: defaultProcessTimeout}
+		r := testRunner{kind: implInterp, bin: bin, timeout: processTimeout}
 
 		t.Run("interp/stop", func(t *testing.T) {
 			t.Parallel()

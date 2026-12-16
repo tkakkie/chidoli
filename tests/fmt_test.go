@@ -107,7 +107,7 @@ func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
-	return testRunner{kind: implCompiler, bin: bin, timeout: defaultProcessTimeout}, listed
+	return testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}, listed
 }
 
 func failListed(t *testing.T, listed bool, err error) {

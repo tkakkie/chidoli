@@ -15,7 +15,7 @@ func setupCLITest(t *testing.T, cfg implConfig) testRunner {
 	requireImplDir(t, cfg.name, cfg.cmdDir)
 
 	bin := buildImpl(t, cfg.cmdDir, cfg.binName)
-	return testRunner{kind: cfg.kind, bin: bin, timeout: defaultProcessTimeout}
+	return testRunner{kind: cfg.kind, bin: bin, timeout: processTimeout}
 }
 
 func writeCLIFile(t *testing.T, path, content string) {
