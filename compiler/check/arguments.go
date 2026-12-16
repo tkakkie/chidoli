@@ -47,6 +47,18 @@ func (c *checker) unmarkedArgument(arg ast.Argument, want *valueType, copyValue 
 }
 
 func (c *checker) borrowArgument(arg ast.Argument, want *valueType, mutable bool) expression {
+	e := c.checkBorrow(arg, want, mutable)
+	c.recordBorrow(arg)
+	return e
+}
+
+func (c *checker) recordBorrow(arg ast.Argument) {
+	if c.bodyInfo != nil {
+		c.bodyInfo.expressions[ungroup(arg.Value).ExprID()].borrowed = true
+	}
+}
+
+func (c *checker) checkBorrow(arg ast.Argument, want *valueType, mutable bool) expression {
 	if !c.argumentMode(arg, mutable) {
 		return invalid()
 	}

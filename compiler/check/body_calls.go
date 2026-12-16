@@ -68,6 +68,9 @@ func (c *checker) builtinCall(n *ast.Call, want *valueType) expression {
 	switch n.Callee.Text {
 	case "print":
 		arg := c.unmarkedArgument(n.Args[0], nil, false)
+		if arg.typ == stringType {
+			c.recordBorrow(n.Args[0])
+		}
 		if arg.known() && !arg.typ.numeric() && arg.typ != primitives["bool"] && arg.typ != stringType {
 			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", "")
 		}
