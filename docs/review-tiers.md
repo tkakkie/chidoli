@@ -120,7 +120,7 @@ review defers.
 
 Each `found-in-review` issue names where it came from on its first line:
 `Source: #<pull request>, round <n>, <reviewer>` (or `freeze review`,
-`Copilot`, `CI of main`).
+`codebase review #<issue>, part <letter>`, `Copilot`, `CI of main`).
 
 ## Records
 

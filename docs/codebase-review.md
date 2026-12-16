@@ -25,11 +25,11 @@ profiles of compile time and memory) and hands them to the parts.
 
 | Part | Reviewer | Topics of its own |
 | --- | --- | --- |
-| A. Lexer, parser, formatter, commands | Claude Code subagent | Agreement with the specification, boundaries, broken input |
-| B. Checker | Claude Code subagent, high effort | Agreement with the specification; the initialization, exclusivity and escape checks |
-| C. C output and run-time part | Claude Code subagent, high effort | Undefined behavior, memory, stack and arena limits, speed of the C |
-| D. Interpreter | Codex, GPT-6.3 Astra | Agreement at run time, within D23; invalid memory access; architecture |
-| E. Conformance tests, random programs, benchmarks | Codex, GPT-6.3 Astra | Rules and boundaries without a test, tests that cannot fail |
+| A. Lexer, parser, formatter, commands | Claude Code subagent | Agreement with sections 1 to 3, 12, 13 and 16; boundaries, broken input |
+| B. Checker | Claude Code subagent, high effort | Agreement with sections 4 to 10 and 13; the initialization, exclusivity and escape checks |
+| C. C output and run-time part | Claude Code subagent, high effort | Agreement with sections 10, 11, 12 and 14; undefined behavior, memory, stack and arena limits, speed of the C |
+| D. Interpreter | Codex, GPT-6.3 Astra | Agreement with sections 5 to 12 at run time, within D23; invalid memory access; architecture |
+| E. Conformance tests, random programs, benchmarks | Codex, GPT-6.3 Astra | Agreement with sections 13 and 15; rules and boundaries without a test, tests that cannot fail |
 | F. The compiler as a whole | Claude Code subagent | Architecture, packages and their dependencies, duplicates across them, compile time and memory |
 
 Every part also looks, in its own files and their tests, for duplicates, dead
@@ -46,6 +46,8 @@ for it.
   one another.
 - Parts A to D are divided when their files, without tests, pass about 5,000
   lines, and part E when its Go code passes about 10,000. Part F stays whole.
+- The section numbers are those of v0.0.2; the inventory adapts them. Part E
+  reads the conformance programs by the inventory of rules, not each in full.
 
 **The deep review**, for v0.1.0 and each later v0.N.0, adds:
 
@@ -72,8 +74,8 @@ duplicates, gives it a class and lists it with its answer on the issue.
 
 - Class 1 is never deferred. Claude Code alone never drops such a finding: if
   it disagrees with the reviewer, the maintainer decides.
-- A missed goal against C without checks is only reported at the acceptance
-  (D19), and no check is removed for speed (D20).
+- A missed goal against C without checks is only reported, with its cause, at
+  the acceptance and leaves no issue open (D19), and no check is removed for speed (D20).
 - A gap in the specification takes the usual way for questions.
 - **Deferred improvements** are opened in the next version's milestone with
   the reason, as `non-blocking`, and listed in the acceptance pull request.
@@ -90,8 +92,9 @@ duplicates. It is a pull request of its own, reviewed by its tier:
 
 - No change to the language, its syntax or its safety, and no changed
   expected result in an existing conformance test.
-- The same diagnostics and, byte for byte, the same generated C for every
-  conformance program, unless the pull request says what changes and why.
+- The same diagnostics for every conformance program and, byte for byte, the
+  same generated C, unless the pull request says what changes in the C and
+  why.
 - No code shared between the compiler and the interpreter.
 - No abstraction without a named gain, no needless rewrite; fewer lines alone
   are no gain.

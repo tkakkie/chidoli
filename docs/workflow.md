@@ -102,7 +102,7 @@ no further human check:
    wrong. What decides is the effect, not how many errors the program has.
    A finding about program behavior shows the effect with a program and its
    wrong or possible outcomes; any other names the failed condition, rule
-   or decision. This review is the one exception to the diff-only scope and
+   or decision. This review is, beside the [codebase review](codebase-review.md), the one exception to the diff-only scope and
    the finding limit of [Reviews](#reviews): each reviewer covers every
    section and reports every blocking finding, but describes at most 10
    others in full and lists the rest in one line each (rule, open point).
@@ -514,8 +514,9 @@ changed files. Prompts and reports stay in the session's scratch directory.
 
 Every prompt names the agent's role, tells it to follow `AGENTS.md`, gives the
 exact task and the paths it may change, and says what the report must
-contain. A review prompt also forbids edits, limits the review to the diff,
-caps the number of findings, and asks for out-of-diff problems in a separate
+contain. A review prompt also forbids edits, limits the review to the diff and
+caps the number of findings (but for the two exceptions in
+[Reviews](#reviews)), and asks for out-of-diff problems in a separate
 list.
 
 ## Budgets
@@ -527,7 +528,7 @@ list.
 | Every agent | `AGENTS.md`, the files its task names | `log/`, archived files |
 | Specification author | `docs/design/`, `docs/decisions.md`, `spec/` | — |
 | Test author, implementer | The quick reference, then only the specification sections the task names | `docs/design/` |
-| Reviewer | The diff and the sections it touches; in round 2 of a tier-H `spec/` pull request, also every section the pull request changed, as context only (findings stay in the round's range) | The rest of the repository |
+| Reviewer (the two exceptions in [Reviews](#reviews): what they set) | The diff and the sections it touches; in round 2 of a tier-H `spec/` pull request, also every section the pull request changed, as context only (findings stay in the round's range) | The rest of the repository |
 
 A prompt names the sections to read by number ("6.2 and 13.3"), never "the
 specification".
