@@ -11,7 +11,8 @@ import (
 
 func (g *cGenerator) expression(e ast.Expr) string {
 	e = ungroup(e)
-	t := g.info(e).typ
+	info := g.info(e)
+	t := info.typ
 	at := e.Position()
 	// exhaustiveness: omit *Group
 	switch n := e.(type) {
@@ -20,10 +21,10 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	case *ast.Index, *ast.Field:
 		return g.postfix(n, true)
 	case *ast.Literal:
-		return g.literal(at, t, n.Token, false)
+		return g.literal(at, t, n.Token, info.number)
 	case *ast.Unary:
-		if literal, ok := n.Value.(*ast.Literal); n.Op.Kind == "-" && ok {
-			return g.literal(at, t, literal.Token, true)
+		if foldedLiteral(n) != nil {
+			return g.storage(at, t, g.scalar(t, info.number))
 		}
 		a := g.expression(n.Value)
 		switch n.Op.Kind {
@@ -96,13 +97,12 @@ func (g *cGenerator) binaryExprCode(n *ast.Binary, a string) string {
 	return g.binaryCode(n.Op, g.info(n.Left).typ, a, b)
 }
 
-func (g *cGenerator) literal(at lexer.Position, t *checkedType, token lexer.Token, negative bool) string {
+func (g *cGenerator) literal(at lexer.Position, t *checkedType, token lexer.Token, bits uint64) string {
 	switch token.Kind {
 	case "true", "false":
 		return g.storage(at, t, token.Text)
 	case lexer.Integer, lexer.Float:
-		v := g.number(token, token.Position, t, negative).op.apply(nil)
-		return g.storage(at, t, g.scalar(t, v))
+		return g.storage(at, t, g.scalar(t, bits))
 	case lexer.String:
 		data := "NULL"
 		if len(token.Value) != 0 {
@@ -333,20 +333,18 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	if fn, ok := g.names[name].(*ast.Function); ok {
 		return g.userCall(fn, t, at, n.Args)
 	}
+	b := builtins[name]
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
-		switch {
-		case i == 0 && (name == "alloc_zeroed" || name == "alloc_filled" || name == "alloc_list" || name == "copy_string"):
-			args[i] = g.borrow(e.Value, "mut", arenaType)
-		case i == 0 && (name == "append" || name == "clear"):
-			args[i] = g.borrow(e.Value, "mut", g.info(e.Value).typ)
-		case name == "is_utf8" || name == "copy_string":
-			args[i] = g.borrow(e.Value, "ref", byteSlice)
-		case name == "print" && g.info(e.Value).typ.kind == stringKind:
-			args[i] = g.borrow(e.Value, "ref", stringType)
-		default:
+		p := b.param(i)
+		if p.mode == "" || p.typ == stringType && !g.info(e.Value).borrowed {
 			args[i] = g.expression(e.Value)
+			continue
 		}
+		if p.typ == anyList {
+			p.typ = g.info(e.Value).typ
+		}
+		args[i] = g.borrow(e.Value, p.mode, p.typ)
 	}
 	if primitives[name] != nil {
 		return g.conversion(t, g.info(n.Args[0].Value).typ, at, args[0])
@@ -403,7 +401,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	case "wrapping_shl":
 		return g.shiftCode(t, at, args[0], args[1], false, true)
 	default:
-		panic("unexpected builtin")
+		panic("unexpected builtin: " + name)
 	}
 	return ""
 }

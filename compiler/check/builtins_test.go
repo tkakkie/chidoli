@@ -1,0 +1,65 @@
+package check
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"slices"
+	"strconv"
+	"testing"
+)
+
+func TestBuiltinSwitches(t *testing.T) {
+	for _, test := range []struct {
+		file, function string
+		includes       func(builtin) bool
+	}{
+		{"body_calls.go", "builtinCall", func(b builtin) bool { return !b.constant }},
+		{"composite.go", "constantBuiltinCall", func(b builtin) bool { return b.constant }},
+		{"cops.go", "callCode", func(builtin) bool { return true }},
+	} {
+		t.Run(test.function, func(t *testing.T) {
+			source, err := parser.ParseFile(token.NewFileSet(), test.file, nil, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			handled := make(map[string]bool)
+			for _, decl := range source.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Name.Name != test.function {
+					continue
+				}
+				for _, stmt := range fn.Body.List {
+					sw, ok := stmt.(*ast.SwitchStmt)
+					if !ok {
+						continue
+					}
+					for _, stmt := range sw.Body.List {
+						for _, label := range stmt.(*ast.CaseClause).List {
+							literal, ok := label.(*ast.BasicLit)
+							if !ok || literal.Kind != token.STRING {
+								t.Fatalf("expected a builtin name, got %T", label)
+							}
+							name, err := strconv.Unquote(literal.Value)
+							if err != nil {
+								t.Fatal(err)
+							}
+							handled[name] = true
+						}
+					}
+				}
+			}
+			for _, name := range slices.Sorted(maps.Keys(builtins)) {
+				if test.includes(builtins[name]) && !handled[name] {
+					t.Errorf("%q has no switch case", name)
+				}
+			}
+			for _, name := range slices.Sorted(maps.Keys(handled)) {
+				if b, ok := builtins[name]; !ok || !test.includes(b) {
+					t.Errorf("%q has no matching table entry", name)
+				}
+			}
+		})
+	}
+}

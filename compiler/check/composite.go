@@ -11,10 +11,17 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if !c.constantContext() {
 		return c.bodyCall(n, want, false)
 	}
-	if primitives[name] == nil && name != "zeroed" && name != "filled" && name != "copy" {
+	if primitives[name] != nil {
+		return c.conversionCall(n)
+	}
+	b := builtins[name]
+	if !b.constant {
 		return c.forbidden(n.Callee.Position)
 	}
-	return c.sharedCall(n, want)
+	if !c.arity(n, b.arity) {
+		return invalid()
+	}
+	return c.constantBuiltinCall(n, b, want)
 }
 
 func (c *checker) arity(n *ast.Call, count int) bool {
@@ -26,33 +33,31 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	return false
 }
 
-func (c *checker) sharedCall(n *ast.Call, want *checkedType) expression {
-	name := n.Callee.Text
-	t := primitives[name]
-	count := 1
-	if name == "zeroed" {
-		count = 0
-	}
-	if !c.arity(n, count) {
+func (c *checker) conversionCall(n *ast.Call) expression {
+	t := primitives[n.Callee.Text]
+	if !c.arity(n, 1) {
 		return invalid()
 	}
-	if t != nil {
-		if t.kind == boolKind {
-			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
-			c.uncheckedArguments(n)
-			return invalid()
-		}
-		arg := c.unmarkedArgument(n.Args[0], nil, false)
-		if arg.known() && (!arg.typ.numeric() || arg.typ == t) {
-			c.error(n.Callee.Position, "E4014", "invalid conversion", "")
-			return invalid()
-		}
-		return computed(t, []expression{arg}, func(v []*value) *value {
-			return convert(v[0], arg.typ, t, n.Callee.Position)
-		})
+	if t.kind == boolKind {
+		c.error(n.Callee.Position, "E4014", "invalid conversion", "")
+		c.uncheckedArguments(n)
+		return invalid()
 	}
-	if name == "copy" {
-		arg := c.unmarkedArgument(n.Args[0], nil, false)
+	arg := c.unmarkedArgument(n.Args[0], nil, false)
+	if arg.known() && (!arg.typ.numeric() || arg.typ == t) {
+		c.error(n.Callee.Position, "E4014", "invalid conversion", "")
+		return invalid()
+	}
+	return computed(t, []expression{arg}, func(v []*value) *value {
+		return convert(v[0], arg.typ, t, n.Callee.Position)
+	})
+}
+
+func (c *checker) constantBuiltinCall(n *ast.Call, b builtin, want *checkedType) expression {
+	name := n.Callee.Text
+	switch name {
+	case "copy":
+		arg := c.builtinArgument(n, b, 0, nil, false)
 		if !arg.known() {
 			return invalid()
 		}
@@ -80,7 +85,11 @@ func (c *checker) sharedCall(n *ast.Call, want *checkedType) expression {
 		default:
 			panic("unexpected copy classification")
 		}
+	case "zeroed", "filled":
+	default:
+		panic("unexpected constant builtin call: " + name)
 	}
+
 	if want == nil {
 		c.error(n.Callee.Position, "E4009", "cannot determine type", "")
 		c.uncheckedArguments(n)
@@ -100,7 +109,7 @@ func (c *checker) sharedCall(n *ast.Call, want *checkedType) expression {
 	if want.array() {
 		elem = want.elem
 	}
-	return computed(want, []expression{c.unmarkedArgument(n.Args[0], elem, true)}, func(v []*value) *value {
+	return computed(want, []expression{c.builtinArgument(n, b, 0, elem, true)}, func(v []*value) *value {
 		return &value{repeated: v[0]}
 	})
 }
