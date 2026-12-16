@@ -1,6 +1,6 @@
 # chidoli v0.0.2 specification
 
-Status: Frozen for implementation on 2026-12-16, revision 7.
+Status: Accepted (revision 7); frozen on 2026-12-16.
 
 This index and the files listed below are one specification; "this document"
 and "this specification" in any of them mean all of them together. A section is a file
@@ -9,7 +9,7 @@ of its own so that a task loads only the sections it needs.
 The specification states rules only; reasons live in
 [`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
 tests refer to them by number. Each rule that can be violated names the error
-code a conforming compiler reports. This draft starts with the rules and
+code a conforming compiler reports. This version starts with the rules and
 numbers of [v0.0.1](../v0.0.1.md), revision 17: what v0.0.2 does not
 change is as in v0.0.1. The [quick reference](../v0.0.2-quick-reference.md)
 is a summary and not part of the specification.
