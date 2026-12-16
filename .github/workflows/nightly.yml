@@ -108,18 +108,22 @@ jobs:
         run: |
           base="" previous=""
           if [ "$EVENT" = pull_request ]; then
-            base=$(git merge-base HEAD^1 HEAD^2)
+            base=$(git rev-parse HEAD^1)   # main, as merged for this test
           else
             # Finished nightly runs on main, newest first; pushes are none.
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=100" \
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=completed&per_page=100" \
               --jq '.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | "\(.id) \(.conclusion) \(.head_sha)"' > "$RUNNER_TEMP/runs"
             if [ "$COMPARE" = true ]; then
               base=$(awk '$2 == "success" { print $3; exit }' "$RUNNER_TEMP/runs")
             fi
-            # The two newest; a run without results breaks the row.
+            # The two newest. A run without results breaks the row; results
+            # that cannot be fetched fail the job.
             n=0
             for id in $(awk 'NR <= 2 { print $1 }' "$RUNNER_TEMP/runs"); do
-              if gh run download "$id" --name compile-time --dir "$RUNNER_TEMP/previous-$id"; then
+              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=compile-time" \
+                --jq '[.artifacts[] | select(.expired | not)] | length')
+              if [ "$found" -gt 0 ]; then
+                gh run download "$id" --name compile-time --dir "$RUNNER_TEMP/previous-$id"
                 previous="$previous${previous:+,}$RUNNER_TEMP/previous-$id/compile-time.json"
                 n=$((n + 1))
               fi
@@ -141,6 +145,11 @@ jobs:
           if [ "$status" -gt 1 ]; then
             echo "bench/compiletime ended with status $status; see the summary." >&2
             exit "$status"
+          fi
+          # Without a baseline the program only reports this one.
+          if jq -e '.items[] | select(.name | startswith("4: C linearity")) | select(.status == "miss")' "$out" > /dev/null; then
+            echo "The generated C grows faster than 1.2 times its source." >&2
+            exit 1
           fi
           missed=$(jq -r '.missed_three_in_a_row[]' "$out")
           if [ -n "$missed" ]; then
