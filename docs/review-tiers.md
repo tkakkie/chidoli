@@ -78,9 +78,9 @@ reviewer with a finding the range answers, or all of them if the range
 holds any change that answers no finding. Each reviews the whole range, with
 the model of the pull request's current tier (after a move up, the new one).
 
-**After round 2** there is no round 3. If nothing was pushed between round 1
-and marking the pull request ready, round 2 does not run, also not for what
-is pushed later, and the following holds from then on. Claude Code may still push fixes for round-2 and Copilot
+**After round 2** there is no round 3. If the range of round 2 is empty when
+the pull request is marked ready, round 2 does not run, also not for what is
+pushed later, and the following holds from then on. Claude Code may still push fixes for round-2 and Copilot
 findings and for CI, and merges of `main`, and checks them itself. Any
 other change, or such a fix that changes meaning beyond what its finding
 asked, gives the pull request `needs-human` with its
