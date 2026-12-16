@@ -1,0 +1,26 @@
+// rule: 6.21
+// expect: run
+// stdout:
+// 1
+// 2
+// 5
+// end
+fn pick() -> i64 {
+    print(1)
+    return 0
+}
+
+fn val() -> i32 {
+    print(2)
+    return 5
+}
+
+fn add_to(x: mut i32, by: i32) {
+    x += by
+}
+
+fn main() {
+    var a: [1]i32 = zeroed()
+    add_to(mut a[pick()], val())
+    print(a[0])
+}
