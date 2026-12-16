@@ -38,6 +38,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "particles_soa", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 	{name: "integers", count: 500000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "collision", count: 1000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "slices", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 }
 
 type versionStats struct {

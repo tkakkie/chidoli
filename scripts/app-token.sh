@@ -35,8 +35,9 @@ payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "
 signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$key" -binary | b64url)
 jwt="$header.$payload.$signature"
 
+# A stalled connection must not hang the caller.
 call() {
-  curl -fsS -H "Authorization: Bearer $jwt" \
+  curl -fsS --connect-timeout 10 --max-time 30 -H "Authorization: Bearer $jwt" \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" "$@"
 }
