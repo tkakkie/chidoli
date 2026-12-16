@@ -74,7 +74,9 @@ is held back, so a program that runs forever has delivered every line it
 printed. If standard output cannot be written, for any reason other than an
 interruption (which is retried), such as a full device or a pipe whose
 reader has closed it, the program ends at once with exit code **103** and
-writes nothing more; a failed write to standard error is ignored. Both
+writes nothing more; a failed write to standard error is ignored. Whether a
+standard output that is already closed when a program or a command starts (`>&-` in a
+shell) counts as one that cannot be written, here and in 12.3, is up to each implementation. Both
 implementations ignore the signals such failures raise (`SIGPIPE`,
 `SIGXFSZ`), and offer each line to standard output whole, in one write,
 retrying only the part not yet written.
