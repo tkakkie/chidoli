@@ -52,6 +52,9 @@ Model choices:
    adds them as tests. Back to 3.
 5. **Claude Code** arbitrates only disagreements between specification and
    tests. It does not review the whole codebase.
+6. Once 2 to 4 are done, the whole codebase is reviewed, by reviewers other
+   than its authors, as [`codebase-review.md`](codebase-review.md) says,
+   before the final measurements and the question of acceptance.
 
 When a test added in step 4 fails, Claude Code first rules whether the test
 is within the specification, before the work is escalated to a stronger
@@ -99,8 +102,8 @@ no further human check:
    wrong. What decides is the effect, not how many errors the program has.
    A finding about program behavior shows the effect with a program and its
    wrong or possible outcomes; any other names the failed condition, rule
-   or decision. This review is the one exception to the diff-only scope and
-   the finding limit of [Reviews](#reviews): each reviewer covers every
+   or decision. This review and the [codebase review](codebase-review.md) are the two exceptions to the diff-only scope and
+   the finding limit of [Reviews](#reviews). In this one, each reviewer covers every
    section and reports every blocking finding, but describes at most 10
    others in full and lists the rest in one line each (rule, open point).
    Other findings become issues of the milestone labeled `found-in-review`
@@ -150,7 +153,7 @@ or issue of the milestone is open, `non-blocking` included, or while
   which paths each branch prefix may touch
   ([`scripts/check-paths.sh`](../scripts/check-paths.sh)).
 - No agent may change the **protected paths**: `docs/decisions.md`,
-  `docs/workflow.md`, `docs/review-tiers.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
+  `docs/workflow.md`, `docs/review-tiers.md`, `docs/codebase-review.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
   `scripts/` or `LICENSE`. Only Claude Code may edit inbox files (to answer
   questions); the others may only add them, and none may delete one.
 - Conformance tests, UB checks on generated C, comparison with the
@@ -217,7 +220,9 @@ To keep reviews finite:
   with which model, and what follows round 2 are in
   [`review-tiers.md`](review-tiers.md). The labels
   `review: round 1` and `review: round 2` record where a pull request is.
-- **Only the change is reviewed.** A problem outside the diff is not fixed in
+- **Only the change is reviewed**, except in the freeze review and the
+  [codebase review](codebase-review.md), which set their own scope, rounds,
+  reading and limits. A problem outside the diff is not fixed in
   the same pull request: it becomes a new issue labeled `found-in-review`,
   with the milestone of the version it belongs to.
 - **Every finding gets one answer**: *fixed* (commit), *issue* (number) or
@@ -478,7 +483,8 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 
 ### Limits
 
-- One agent run at a time per role, and at most two writing runs at once.
+- One agent run at a time per role (but see the subagents of the
+  [codebase review](codebase-review.md)), and at most two writing runs at once.
 - An agent run times out after one hour. An orchestration session runs
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
   run` (for the App, inside `as-app.sh`; `--budget` if it [starts new work](#checkpoints)) and every wait through `hold`, which keep the lock; `hold` also
@@ -508,8 +514,9 @@ changed files. Prompts and reports stay in the session's scratch directory.
 
 Every prompt names the agent's role, tells it to follow `AGENTS.md`, gives the
 exact task and the paths it may change, and says what the report must
-contain. A review prompt also forbids edits, limits the review to the diff,
-caps the number of findings, and asks for out-of-diff problems in a separate
+contain. A review prompt also forbids edits, limits the review to the diff and
+caps the number of findings (but for the two exceptions in
+[Reviews](#reviews)), and asks for out-of-diff problems in a separate
 list.
 
 ## Budgets
@@ -521,7 +528,7 @@ list.
 | Every agent | `AGENTS.md`, the files its task names | `log/`, archived files |
 | Specification author | `docs/design/`, `docs/decisions.md`, `spec/` | — |
 | Test author, implementer | The quick reference, then only the specification sections the task names | `docs/design/` |
-| Reviewer | The diff and the sections it touches; in round 2 of a tier-H `spec/` pull request, also every section the pull request changed, as context only (findings stay in the round's range) | The rest of the repository |
+| Reviewer (the two exceptions in [Reviews](#reviews): what they set) | The diff and the sections it touches; in round 2 of a tier-H `spec/` pull request, also every section the pull request changed, as context only (findings stay in the round's range) | The rest of the repository |
 
 A prompt names the sections to read by number ("6.2 and 13.3"), never "the
 specification".
