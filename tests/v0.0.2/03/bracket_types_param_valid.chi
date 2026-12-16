@@ -1,0 +1,44 @@
+// rule: 3.15, 5.10
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// 5
+// end
+fn take_array(a: [2]i32) {
+    print(a[0])
+}
+
+fn take_nested_array(a: [2][2]i32) {
+    print(a[1][0])
+}
+
+fn take_slice(s: ref []i32) {
+    print(s[0])
+}
+
+fn take_slice_nested(s: ref [][2]i32) {
+    print(s[0][1])
+}
+
+fn take_list_nested(l: mut List[[2]i32]) {
+    append(mut l, [5, 6])
+    print(l[0][0])
+}
+
+fn main() {
+    let arr: [2]i32 = [1, 2]
+    let mat: [2][2]i32 = [[1, 2], [2, 3]]
+    take_array(copy(arr))
+    take_nested_array(copy(mat))
+    arena frame(256) {
+        let s: []i32 = alloc_filled(mut frame, 1, 3)
+        let sn: [][2]i32 = alloc_filled(mut frame, 1, [0, 4])
+        var l: List[[2]i32] = alloc_list(mut frame, 2)
+        take_slice(s)
+        take_slice_nested(sn)
+        take_list_nested(mut l)
+    }
+}
