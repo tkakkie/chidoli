@@ -2,9 +2,11 @@ package interp_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -493,6 +495,94 @@ func TestRuntimeMemorySafetyChecks(t *testing.T) {
 `,
 		},
 		{
+			name: "closed_arena_slice_len",
+			src: `fn main() {
+    var leaked: []i32
+    arena a(64) {
+        var s: []i32 = alloc_zeroed(mut a, 4)
+        leaked = s
+    }
+    print(leaked.len)
+}
+`,
+		},
+		{
+			name: "closed_arena_list_len",
+			src: `fn main() {
+    var leaked: List[i32]
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 4)
+        leaked = l
+    }
+    print(leaked.len)
+}
+`,
+		},
+		{
+			name: "closed_arena_str_len",
+			src: `fn main() {
+    var leaked: str
+    arena a(64) {
+        let s = copy_string(mut a, [65, 66])
+        leaked = s
+    }
+    print(leaked.len)
+}
+`,
+		},
+		{
+			name: "closed_arena_list_clear",
+			src: `fn main() {
+    var leaked: List[i32]
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 4)
+        leaked = l
+    }
+    clear(mut leaked)
+}
+`,
+		},
+		{
+			name: "closed_arena_copy_string_src_slice",
+			src: `fn main() {
+    var leaked: []u8
+    arena a(64) {
+        var s: []u8 = alloc_filled(mut a, 2, 65)
+        leaked = s
+    }
+    arena b(64) {
+        let s = copy_string(mut b, leaked)
+        print(s)
+    }
+}
+`,
+		},
+		{
+			name: "closed_arena_is_utf8_slice",
+			src: `fn main() {
+    var leaked: []u8
+    arena a(64) {
+        var s: []u8 = alloc_filled(mut a, 2, 65)
+        leaked = s
+    }
+    print(is_utf8(leaked))
+}
+`,
+		},
+		{
+			name: "closed_arena_is_utf8_list",
+			src: `fn main() {
+    var leaked: List[u8]
+    arena a(64) {
+        var l: List[u8] = alloc_list(mut a, 4)
+        append(mut l, 65)
+        leaked = l
+    }
+    print(is_utf8(leaked))
+}
+`,
+		},
+		{
 			name: "closed_arena_returned_str_print",
 			src: `fn leak() -> str {
     arena a(64) {
@@ -504,6 +594,18 @@ func TestRuntimeMemorySafetyChecks(t *testing.T) {
 fn main() {
     let s = leak()
     print(s)
+}
+`,
+		},
+		{
+			name: "closed_arena_leaked_str_print",
+			src: `fn main() {
+    var leaked: str
+    arena a(64) {
+        let s = copy_string(mut a, [65, 66])
+        leaked = s
+    }
+    print(leaked)
 }
 `,
 		},
@@ -622,6 +724,88 @@ fn main() {
 }
 `,
 		},
+		{
+			name: "pending_borrow_list_elem_cleared_in_later_arg",
+			src: `fn reset(xs: mut List[i64]) -> i64 {
+    clear(mut xs)
+    return 0
+}
+
+fn show(x: ref i64, ignored: i64) {
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 42)
+        show(xs[0], reset(mut xs))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_append_and_nested_reset",
+			src: `fn reset(xs: mut List[i64]) -> i64 {
+    clear(mut xs)
+    return 1
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 42)
+        append(mut xs, reset(mut xs))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_builtin_alloc_conflicts_with_outer_mut_arena",
+			src: `fn use_arena(a: mut Arena, s: ref []u8) {
+    let t: []u8 = alloc_zeroed(mut a, s.len)
+    print(t.len)
+}
+
+fn main() {
+    arena a(64) {
+        use_arena(mut a, alloc_zeroed(mut a, 2))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_builtin_is_utf8_conflicts_with_outer_mut_elem",
+			src: `fn take(x: mut u8, ok: bool) {
+    if ok {
+        x = 66
+    }
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[u8] = alloc_list(mut a, 4)
+        append(mut xs, 65)
+        take(mut xs[0], is_utf8(xs))
+    }
+}
+`,
+		},
+		{
+			name: "pending_borrow_builtin_copy_string_conflicts_with_outer_mut_elem",
+			src: `fn take(x: mut u8, n: i64) {
+    x = u8(n)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[u8] = alloc_list(mut a, 4)
+        append(mut xs, 65)
+        take(mut xs[0], copy_string(mut a, xs).len)
+    }
+}
+`,
+		},
 	}
 
 	for _, tc := range internalCases {
@@ -685,4 +869,243 @@ fn main() {
 			t.Fatalf("got writes=%q, want [\"14\\n\"]", writes)
 		}
 	})
+
+	t.Run("pending_borrows_no_alarm", func(t *testing.T) {
+		t.Parallel()
+		noAlarmCases := []struct {
+			name string
+			src  string
+			want []string
+		}{
+			{
+				name: "nested_calls_disjoint_fields",
+				src: `struct Pair {
+    x: i64
+    y: i64
+}
+
+fn bump(v: mut i64) -> i64 {
+    v += 10
+    return v
+}
+
+fn combine(a: mut i64, b: i64) {
+    a += b
+}
+
+fn main() {
+    var p = Pair{x: 1, y: 2}
+    combine(mut p.x, bump(mut p.y))
+    print(p.x)
+    print(p.y)
+}
+`,
+				want: []string{"13\n", "12\n"},
+			},
+			{
+				name: "ref_beside_ref",
+				src: `fn read_len(xs: ref []i64) -> i64 {
+    return xs.len
+}
+
+fn add_ref(x: ref i64, extra: i64) -> i64 {
+    return x + extra
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        append(mut xs, 40)
+        append(mut xs, 2)
+        print(add_ref(xs[0], read_len(xs)))
+    }
+}
+`,
+				want: []string{"42\n"},
+			},
+			{
+				name: "recursion_passes_on_mut_param",
+				src: `fn fill_down(xs: mut List[i64], n: i64) {
+    if n == 0 {
+        return
+    }
+    append(mut xs, n)
+    fill_down(mut xs, n - 1)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[i64] = alloc_list(mut a, 4)
+        fill_down(mut xs, 3)
+        print(xs.len)
+        print(xs[0] + xs[1] + xs[2])
+    }
+}
+`,
+				want: []string{"3\n", "6\n"},
+			},
+			{
+				// Rule 8.7 rejects these statements, but each borrow has ended
+				// before the next one starts, so there is no wrong access.
+				name: "nested_call_same_arena_and_list_after_finished_arg",
+				src: `fn alloc_n(a: mut Arena, n: i64) -> i64 {
+    let s: []u8 = alloc_zeroed(mut a, n)
+    return s.len
+}
+
+fn use_arena_after(prev: i64, a: mut Arena) -> i64 {
+    let s: []u8 = alloc_zeroed(mut a, prev)
+    return s.len
+}
+
+fn push_and_len(xs: mut List[i64], v: i64) -> i64 {
+    append(mut xs, v)
+    return xs.len
+}
+
+fn use_list_after(prev: i64, xs: mut List[i64]) -> i64 {
+    append(mut xs, prev)
+    return xs.len
+}
+
+fn sum2(x: i64, y: i64) -> i64 {
+    return x + y
+}
+
+fn main() {
+    arena a(128) {
+        print(use_arena_after(alloc_n(mut a, 3), mut a))
+        var xs: List[i64] = alloc_list(mut a, 6)
+        print(use_list_after(push_and_len(mut xs, 10), mut xs))
+        print(sum2(push_and_len(mut xs, 20), push_and_len(mut xs, 30)))
+    }
+}
+`,
+				want: []string{"3\n", "2\n", "7\n"},
+			},
+		}
+
+		for _, tc := range noAlarmCases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				writes, stop := runProgramCollectWrites(t, tc.src)
+				if stop != nil {
+					t.Fatalf("unexpected stop: %+v", stop)
+				}
+				if len(writes) != len(tc.want) {
+					t.Fatalf("got %d writes (%q), want %d (%q)", len(writes), writes, len(tc.want), tc.want)
+				}
+				for i, w := range tc.want {
+					if string(writes[i]) != w {
+						t.Fatalf("write[%d] = %q, want %q", i, string(writes[i]), w)
+					}
+				}
+			})
+		}
+	})
+}
+
+// TestManyGlobalConstantsCheckWork counts allocations, not time: evaluating a
+// constant must not copy the other globals, which would take about n*n of them.
+// It does not run in parallel, because the count covers the whole process.
+func TestManyGlobalConstantsCheckWork(t *testing.T) {
+	const n = 20000
+	var sb strings.Builder
+	sb.Grow(n * 24)
+	sb.WriteString("let c0: i64 = 1\n")
+	for i := 1; i < n; i++ {
+		fmt.Fprintf(&sb, "let c%d: i64 = c%d + 1\n", i, i-1)
+	}
+	fmt.Fprintf(&sb, "fn main() {\n    print(c%d)\n}\n", n-1)
+
+	toks, err := interp.Lex([]byte(sb.String()))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := interp.Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	cp, err := interp.Check(prog)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if allocs := after.Mallocs - before.Mallocs; allocs > 100*n {
+		t.Fatalf("Check of %d global constants made %d allocations, want at most %d", n, allocs, 100*n)
+	}
+	var writes [][]byte
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func(b []byte) error {
+			writes = append(writes, append([]byte(nil), b...))
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := fmt.Sprintf("%d\n", n)
+	if len(writes) != 1 || string(writes[0]) != want {
+		t.Fatalf("got writes=%q, want [%q]", writes, want)
+	}
+}
+
+func TestClosedArenaDropsMemoryDuringRecursion(t *testing.T) {
+	const (
+		depth     = 16
+		chunkSize = 16 * 1024 * 1024 // 16 MiB per frame; 256 MiB total across active stack frames
+	)
+	src := fmt.Sprintf(`fn rec(n: i64) {
+    if n == 0 {
+        print(0)
+        return
+    }
+    arena a(%d) {
+        var s: []u8 = alloc_zeroed(mut a, %d)
+        s[0] = u8(n)
+        s[%d] = u8(n)
+    }
+    rec(n - 1)
+}
+
+fn main() {
+    rec(%d)
+}
+`, chunkSize, chunkSize, chunkSize-1, depth)
+
+	cp := checkProgram(t, src)
+	runtime.GC()
+	runtime.GC()
+	var before, atLeaf runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	var sawLeaf bool
+	stop := interp.Run(cp, interp.RunOptions{
+		VirtualClock: true,
+		WriteLine: func(b []byte) error {
+			runtime.GC()
+			runtime.GC()
+			runtime.ReadMemStats(&atLeaf)
+			sawLeaf = true
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if !sawLeaf {
+		t.Fatalf("did not reach leaf print")
+	}
+	totalAllocated := atLeaf.TotalAlloc - before.TotalAlloc
+	if totalAllocated < depth*chunkSize {
+		t.Fatalf("TotalAlloc delta = %d, want at least %d", totalAllocated, depth*chunkSize)
+	}
+	const maxRetained = 64 * 1024 * 1024 // far below 256 MiB if closed arenas had retained memory
+	if atLeaf.HeapAlloc > before.HeapAlloc+maxRetained {
+		t.Fatalf("closed arenas retained memory: HeapAlloc=%d (before=%d, delta=%d), want delta <= %d",
+			atLeaf.HeapAlloc, before.HeapAlloc, atLeaf.HeapAlloc-before.HeapAlloc, maxRetained)
+	}
 }

@@ -20,6 +20,7 @@ type checker struct {
 	globals    map[string]*LetDecl
 	globalVals []Value
 	globalDone []bool
+	constEv    *evaluator
 
 	curFn  *FnDecl
 	scopes []map[string]localVar
@@ -42,6 +43,7 @@ func Check(prog *Program) (cp *CheckedProgram, err error) {
 		globals:    make(map[string]*LetDecl, len(prog.Globals)),
 		globalVals: make([]Value, len(prog.Globals)),
 		globalDone: make([]bool, len(prog.Globals)),
+		constEv:    newConstEvaluator(len(prog.Globals)),
 	}
 	for _, s := range prog.Structs {
 		c.structs[s.Name] = s
@@ -153,12 +155,13 @@ func (c *checker) resolveGlobal(gl *LetDecl) *Type {
 		failf("const eval stop for %s: %s", gl.Name, stop.Msg)
 	}
 	c.globalVals[gl.Slot] = v
+	c.constEv.setGlobal(gl.Slot, gl.ResolvedType, v)
 	c.globalDone[gl.Slot] = true
 	return gl.ResolvedType
 }
 
 func (c *checker) evalConst(e Expr) (Value, *StopError) {
-	return evalConstExpr(e, c.prog.Globals, c.globalVals)
+	return c.constEv.evalConstExpr(e)
 }
 
 func (c *checker) pushScope() { c.scopes = append(c.scopes, make(map[string]localVar)) }
