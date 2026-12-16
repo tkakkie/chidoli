@@ -69,35 +69,42 @@ func TestBuiltinSwitches(t *testing.T) {
 }
 
 func TestBuiltinCodeRejectsMissingBorrow(t *testing.T) {
-	program := parse(t, `fn clear_list(xs: mut List[i64]) {
+	for _, name := range []string{"missing borrow", "missing mut marker"} {
+		t.Run(name, func(t *testing.T) {
+			program := parse(t, `fn clear_list(xs: mut List[i64]) {
     clear(mut xs)
 }
 
 fn main() {}
 `)
-	c, diagnostic := analyze(program)
-	if diagnostic != nil {
-		t.Fatal(diagnostic)
+			c, diagnostic := analyze(program)
+			if diagnostic != nil {
+				t.Fatal(diagnostic)
+			}
+			fn := program.Decls[0].(*chidoliast.Function)
+			call := fn.Body.Stmts[0].(*chidoliast.CallStmt).Call
+			info := &c.bodyInfo.expressions[call.Args[0].Value.ExprID()]
+			if !info.borrowed {
+				t.Fatal("checker did not record the borrow")
+			}
+			if name == "missing borrow" {
+				info.borrowed = false
+			} else {
+				call.Args[0].Mut.Line = 0
+			}
+			g := cGenerator{
+				checker:   c,
+				typeNames: make(map[*checkedType]string), views: make(map[cView]string),
+			}
+			g.cType(info.typ)
+			g.code = bufio.NewWriter(io.Discard)
+			defer func() {
+				const want = "clear argument 1: borrow does not match builtin parameter mode"
+				if got := recover(); got != want {
+					t.Errorf("callCode panic = %v, want %q", got, want)
+				}
+			}()
+			g.callCode(call, nil)
+		})
 	}
-	fn := program.Decls[0].(*chidoliast.Function)
-	call := fn.Body.Stmts[0].(*chidoliast.CallStmt).Call
-	info := &c.bodyInfo.expressions[call.Args[0].Value.ExprID()]
-	if !info.borrowed {
-		t.Fatal("checker did not record the borrow")
-	}
-	// Simulate a checker case that failed to record its borrow.
-	info.borrowed = false
-	g := cGenerator{
-		checker:   c,
-		typeNames: make(map[*checkedType]string), views: make(map[cView]string),
-	}
-	g.cType(info.typ)
-	g.code = bufio.NewWriter(io.Discard)
-	defer func() {
-		const want = "clear argument 1: borrow does not match builtin parameter mode"
-		if got := recover(); got != want {
-			t.Errorf("callCode panic = %v, want %q", got, want)
-		}
-	}()
-	g.callCode(call, nil)
 }

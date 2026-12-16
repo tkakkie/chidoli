@@ -247,8 +247,8 @@ func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) str
 	switch op.Kind {
 	case "+", "-", "*":
 		if t.integer() {
-			builtin := map[lexer.Kind]string{"+": "add", "-": "sub", "*": "mul"}[op.Kind]
-			return g.checkedArithmetic(t, at, builtin, a, b)
+			arithmeticOp := map[lexer.Kind]string{"+": "add", "-": "sub", "*": "mul"}[op.Kind]
+			return g.checkedArithmetic(t, at, arithmeticOp, a, b)
 		}
 	case "/", "%":
 		if t.integer() {
@@ -341,7 +341,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		if p.mode == "" && b.borrowString && info.typ.kind == stringKind {
 			p = builtinParam{"ref", stringType}
 		}
-		if (p.mode != "") != info.borrowed {
+		if (p.mode != "") != info.borrowed || (p.mode == "mut") != (e.Mut.Line != 0) {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))
 		}
 		if p.mode == "" {
