@@ -22,7 +22,7 @@ var cFlags = []string{
 	"-ffp-contract=off", "-fno-finite-loops", "-pthread", "-lm",
 }
 
-var versionNames = [3]string{"chidoli", "checked C", "unchecked C"}
+var versionNames = [3]string{"Chidoli", "checked C", "unchecked C"}
 
 type workloadSpec struct {
 	name            string

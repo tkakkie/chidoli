@@ -1,7 +1,7 @@
 # Instructions for GitHub Copilot code review
 
 This repository is an experiment in building a programming language,
-chidoli, with AI agents. Other agents already review design and correctness
+Chidoli, with AI agents. Other agents already review design and correctness
 in up to two rounds. Your review is an advisor's second look and never blocks
 a merge.
 

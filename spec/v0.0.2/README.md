@@ -1,4 +1,4 @@
-# chidoli v0.0.2 specification
+# Chidoli v0.0.2 specification
 
 Status: Accepted (revision 7); frozen on 2026-12-16.
 

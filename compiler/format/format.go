@@ -1,4 +1,4 @@
-// Package format applies chidoli's canonical source layout.
+// Package format applies Chidoli's canonical source layout.
 package format
 
 import (

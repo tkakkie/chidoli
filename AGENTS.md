@@ -1,6 +1,6 @@
 # Instructions for agents
 
-chidoli is a programming language built by AI agents with minimal human
+Chidoli is a programming language built by AI agents with minimal human
 involvement. Read [`docs/workflow.md`](docs/workflow.md) before doing
 anything. This file is the short version.
 
@@ -25,13 +25,15 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 - Do not name other programming languages in comparisons, benchmarks or
   "inspired by" notes. Go, C, Clang and GCC may be named as implementation
   facts.
-- Write code only in Go, shell, C and chidoli. Use shell to connect commands
+- In prose, write the language's name as **Chidoli**. The command, the
+  repository, URLs, paths, C identifiers and `.chi` stay lowercase.
+- Write code only in Go, shell, C and Chidoli. Use shell to connect commands
   and for simple text filters; process control, locks and parsing that `jq`
   cannot do belong in Go. Another language, or a tool the repository does not
   use yet, needs the maintainer's approval first: propose it in
   `inbox/change-requests/`. `scripts/check-languages.sh` finds most cases;
   reviewers look for the rest.
-- When writing chidoli code, follow the specification and its quick
+- When writing Chidoli code, follow the specification and its quick
   reference (`spec/v0.0.2-quick-reference.md`), including the canonical
   layout in section 16.
 - When the specification does not cover something, do not guess. Add a file

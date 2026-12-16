@@ -1,8 +1,8 @@
 ---
-description: Drive the chidoli workflow (agents, reviews, merges) until a checkpoint or until only human checks remain
+description: Drive the Chidoli workflow (agents, reviews, merges) until a checkpoint or until only human checks remain
 ---
 
-You are the orchestrator for chidoli. Read `AGENTS.md`, the
+You are the orchestrator for Chidoli. Read `AGENTS.md`, the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
 sections of `docs/workflow.md`, `docs/review-tiers.md` and, once the version
 is implemented, `docs/codebase-review.md`, then work

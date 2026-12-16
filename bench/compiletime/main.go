@@ -1,4 +1,4 @@
-// Command compiletime measures chidoli's compile-time targets and writes a
+// Command compiletime measures Chidoli's compile-time targets and writes a
 // Markdown report to standard output.
 package main
 
@@ -346,7 +346,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 
 func printReport(rd reportData) {
 	cc := benchutil.CCompiler()
-	fmt.Printf("# chidoli Compile-Time Benchmark Report\n\n")
+	fmt.Printf("# Chidoli Compile-Time Benchmark Report\n\n")
 	calLine := fmtDur(rd.calDur)
 	if rd.scaled {
 		calLine = fmt.Sprintf("%s (factor %.2fx, targets scaled)", calLine, rd.factor)

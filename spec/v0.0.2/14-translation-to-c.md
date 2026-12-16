@@ -22,7 +22,7 @@ typedefs such as `u_int` and `u_char`.)
 
 **14.3** Types:
 
-| chidoli | C |
+| Chidoli | C |
 | --- | --- |
 | `i8` … `i64`, `u8` … `u64` | `int8_t` … `int64_t`, `uint8_t` … `uint64_t` |
 | `f32`, `f64` | `float`, `double` |
@@ -53,7 +53,7 @@ which check against the type of the result variable.
 and their examples there (accepted and stopping) apply to this
 translation:
 
-| chidoli | C |
+| Chidoli | C |
 | --- | --- |
 | `a + b`, `a - b`, `a * b` (integers) | `__builtin_add_overflow` / `_sub_` / `_mul_` into a temporary of the operand type; on overflow `chd_stop(R0101, ...)` |
 | unary `-a` (signed) | `__builtin_sub_overflow(0, a, &t)` into a temporary of the operand type; on overflow `chd_stop(R0101, ...)` at the `-` |
@@ -110,7 +110,7 @@ examples of 11.3 (one accepted, one stopping with R0401) apply.
 The real C stack is bounded by a check the build enforces, so the budget is
 always reached first (11.4):
 
-- Each chidoli function is emitted as one C function marked
+- Each Chidoli function is emitted as one C function marked
   `__attribute__((noinline))`. The C compiler runs with `-fstack-usage`;
   the compiler reads the frame size it reports for each such function and
   fails the build (exit code 3, an internal error) if a frame is neither
@@ -118,10 +118,10 @@ always reached first (11.4):
   bytes is larger than four times the function's frame cost (11.3). The 16
   bytes cover what a call uses outside the reported frame, such as the
   return address on x86-64, with 16-byte alignment. Since calls are admitted
-  only while the costs fit the budget, chidoli calls use at most four times
+  only while the costs fit the budget, Chidoli calls use at most four times
   the budget, 256 MiB, return addresses included. A failed check is a compiler bug (15.6),
   never a conforming result for a program within the limits of 12.6.
-- A chidoli function with parameters takes one C parameter: a pointer to a
+- A Chidoli function with parameters takes one C parameter: a pointer to a
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
   address, and keeps it until the call returns. On entry the callee copies
@@ -138,7 +138,7 @@ always reached first (11.4):
   region below it (one page on Linux, with stack-clash protection (14.9);
   64 MiB on macOS), runs `chdu_main` on it, waits for it and returns 0
   (every `print` has already written its line, 14.8).
-- C sibling-call optimization is disabled (14.9), so C frames match chidoli
+- C sibling-call optimization is disabled (14.9), so C frames match Chidoli
   calls one to one.
 - A `SIGSEGV`/`SIGBUS` handler on an alternate signal stack writes, with the
   `write` system call, `internal error: stack overflow` if the fault address
@@ -208,7 +208,7 @@ not proof, that the generated C has no undefined behavior.
 except what 12.5 leaves to the machine (exit codes 103 and 104).
 
 **14.12** Source positions. The C contains `#line <n> "<path>"` directives so
-that debuggers and profilers show chidoli source lines. The path is written
+that debuggers and profilers show Chidoli source lines. The path is written
 as a C string literal: `\` and `"` are escaped with `\`, and `?` and every
 byte below 0x20 or above 0x7E are written as three-digit octal escapes (so
 no trigraph can form).
@@ -271,5 +271,5 @@ to a pointer to the element type without `const`. Nothing is
 written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
 is never written (8.3). Likewise the `p` of a string is cast to `void *` for `writev`
 (14.8), which only reads. `const` is cast away nowhere else. The C never uses
-`restrict`, and no pointer to a chidoli value is compared with another one, or
+`restrict`, and no pointer to a Chidoli value is compared with another one, or
 subtracted from it.

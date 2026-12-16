@@ -1,6 +1,6 @@
 # Contributing
 
-chidoli is an experiment in AI-driven language development. To keep the
+Chidoli is an experiment in AI-driven language development. To keep the
 results meaningful:
 
 - **Issues are welcome**: ideas, questions, bug reports, programs that break
@@ -14,7 +14,7 @@ results meaningful:
 
 ## Security
 
-chidoli does not yet produce anything you should run in production. If you
+Chidoli does not yet produce anything you should run in production. If you
 find a way to make a compiled program read or write memory it should not
 (a hole in the safety rules), please open an issue: at this stage those are
 treated as ordinary bugs.

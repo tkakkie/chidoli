@@ -1,4 +1,4 @@
-// Command runtime measures chidoli's run-time performance against checked and
+// Command runtime measures Chidoli's run-time performance against checked and
 // unchecked C baselines and prints a Markdown report to standard output.
 package main
 
@@ -93,12 +93,12 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- Go: %s\n", benchutil.CmdFirstLine("go", "version"))
 	fmt.Fprintf(w, "- C compiler: %s\n", benchutil.CmdFirstLine(cc, "--version"))
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
-	fmt.Fprintf(w, "- Runs per version: %d (alternating chidoli, checked C, unchecked C)\n", runs)
+	fmt.Fprintf(w, "- Runs per version: %d (alternating Chidoli, checked C, unchecked C)\n", runs)
 	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only (no slices, lists, arenas, or strings); slices uses an arena\n")
 }
 
 func printReport(cc string, runs int, results []workloadResult) {
-	fmt.Printf("# chidoli Run-Time Benchmark Report\n\n")
+	fmt.Printf("# Chidoli Run-Time Benchmark Report\n\n")
 	writeMachineInfo(os.Stdout, cc, runs)
 	fmt.Println()
 
@@ -119,7 +119,7 @@ func printReport(cc string, runs int, results []workloadResult) {
 		}
 	}
 
-	fmt.Println("\n## Ratios (chidoli median / baseline median)\n\n| Workload | vs checked C | Binding target | Single-run | vs unchecked C | Goal | Single-run |\n| --- | ---: | ---: | --- | ---: | ---: | --- |")
+	fmt.Println("\n## Ratios (Chidoli median / baseline median)\n\n| Workload | vs checked C | Binding target | Single-run | vs unchecked C | Goal | Single-run |\n| --- | ---: | ---: | --- | ---: | ---: | --- |")
 	for _, r := range results {
 		chiMed := r.stats[0].median
 		rChk := chiMed / r.stats[1].median

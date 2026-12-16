@@ -312,7 +312,7 @@ type viewsGen struct {
 	sb                     *stmtBorrows
 }
 
-// generateViewsProgram returns a deterministic, valid, terminating chidoli
+// generateViewsProgram returns a deterministic, valid, terminating Chidoli
 // v0.0.2 program exercising strings, ref/mut borrows, arenas, slices, lists,
 // and v0.0.2 built-ins and runtime stops.
 func generateViewsProgram(r *splitMix64) string {

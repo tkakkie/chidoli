@@ -191,7 +191,7 @@ are not such cases.
 | --- | --- | --- |
 | E1001 | 2.1, 2.3 | Invalid byte or character, identifier starting with `_` |
 | E1002 | 2.7, 2.8 | Malformed number literal |
-| E1003 | 2.10 | Symbol that chidoli does not have |
+| E1003 | 2.10 | Symbol that Chidoli does not have |
 | E1004 | 1.2, 2.5 | Reserved word |
 | E1005 | 2.11 | Semicolon |
 | E1006 | 2.2 | Block comment |

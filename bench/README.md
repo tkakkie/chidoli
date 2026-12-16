@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-chidoli v0.0.2. Compile-time targets are described in
+Chidoli v0.0.2. Compile-time targets are described in
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (and decision
 D26). Run-time targets are described in
 [`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (and
@@ -11,7 +11,7 @@ decision D19).
 
 - `bench/benchutil`: Shared helpers for locating the repository root, building
   the compiler, and reporting host and toolchain information.
-- `bench/gen`: Deterministic generator of valid chidoli programs in canonical
+- `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
   layout (`Program`, `LongFunction`, `LateError`, `AppendixA`, `AppendixB`, and
   `Measure` for non-blank line count, byte size, and approximate token count).
 - `bench/compiletime`: Command that builds `chidoli` into a temporary
@@ -155,23 +155,23 @@ every frame time in the report is a whole number of microseconds. A ratio of
 two medians near 200 µs is therefore only exact to about 0.5%, and a ratio that
 close to its target can land on either side from run to run.
 
-### Differences between chidoli and C baselines
+### Differences between Chidoli and C baselines
 
 The C baselines are compiled with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
 -ffp-contract=off -fno-finite-loops -pthread -lm` and execute their benchmark
 function on a `pthread` with a 64 MiB stack so arrays live on the thread stack
-just as in chidoli. The following compiler-internal differences from section
+just as in Chidoli. The following compiler-internal differences from section
 14.7 and 14.9 are not replicated in the hand-written C baselines:
 
-- Flags used only for chidoli's frame-size check (`-fstack-usage`,
+- Flags used only for Chidoli's frame-size check (`-fstack-usage`,
   `-mno-red-zone`, `-fno-optimize-sibling-calls`, `-fstack-clash-protection`)
   are omitted from the C baseline compile command.
-- chidoli's runtime installs a 256 MiB + 1 MiB thread stack with a guard region
+- Chidoli's runtime installs a 256 MiB + 1 MiB thread stack with a guard region
   and `SIGSEGV`/`SIGBUS` alternate-stack handler. For `slices`, where each
   measured frame calls `axpy` and `smooth3`, `slices_checked.c` also marks
   those functions `__attribute__((noinline))` and performs the same `chd_used`
   stack-budget check and counter update around each call (rules 11.3 and 14.7);
   the other four workloads have single-function benchmark loops with no calls
   inside the timed region.
-- Outside the timed region, chidoli prints via the `write` system call (14.8),
+- Outside the timed region, Chidoli prints via the `write` system call (14.8),
   while the C baselines use `printf`.

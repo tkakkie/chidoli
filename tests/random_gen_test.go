@@ -59,7 +59,7 @@ var (
 	cmpOps   = []string{"==", "!=", "<", "<=", ">", ">="}
 )
 
-// generateRandomProgram returns a deterministic, valid, terminating chidoli
+// generateRandomProgram returns a deterministic, valid, terminating Chidoli
 // program for the given seed and index. Half of the programs exercise v0.0.2
 // constructs (strings, borrows, arenas, slices, lists); the rest keep the
 // v0.0.1 full-construct skeleton and randomly structured programs.

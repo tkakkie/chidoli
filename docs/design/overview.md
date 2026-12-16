@@ -1,6 +1,6 @@
 # Design overview
 
-This directory explains **why** chidoli is designed the way it is. It is the
+This directory explains **why** Chidoli is designed the way it is. It is the
 rationale behind the rules. Implementers do not work from these documents:
 they work from the per-version specifications in [`spec/`](../../spec/), which
 state rules only.
@@ -45,7 +45,7 @@ annotations.
 | One way to write code | No synonymous syntax, enforced naming, errors that say how to fix | Team development, mechanical checking of AI-written code |
 
 The first two are by-products of the safety rules, and they are hard to add to
-a language afterwards. They are chidoli's main strength, and new features
+a language afterwards. They are Chidoli's main strength, and new features
 must not break them.
 
 ## Target domains
@@ -78,7 +78,7 @@ A target system matches all four of these:
 ## How it is meant to be adopted
 
 Replacing engines or platforms is not the goal. The basic form is to write a
-small core component in chidoli and embed it as C into an existing system.
+small core component in Chidoli and embed it as C into an existing system.
 Games remain the subject for samples, although they are also the domain with
 the highest ecosystem barrier.
 
