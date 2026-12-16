@@ -73,6 +73,7 @@ type checker struct {
 	names         map[string]ast.Decl
 	records       map[*ast.Struct]*valueType
 	fields        map[*ast.Struct][]*ast.Member
+	fieldByName   map[*ast.Struct]map[string]*ast.Member
 	types         map[ast.Type]*valueType
 	literals      []literalClass
 	globals       map[*ast.Binding]*global
@@ -127,11 +128,11 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 		c.checkBodies(program)
 	}
 	if first == nil {
-		first = pendingFlow(program)
-	}
-	if first == nil {
 		c.literals = nil
 		first = c.checkFlow(program)
+	}
+	if first == nil {
+		first = pendingFlow(program)
 	}
 	return c, first
 }
@@ -140,8 +141,9 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
 		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*valueType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*valueType),
-		literals: make([]literalClass, program.ExprCount),
-		globals:  make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
+		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
+		literals:    make([]literalClass, program.ExprCount),
+		globals:     make(map[*ast.Binding]*global), recursive: make(map[*ast.Struct]bool),
 		report: report,
 	}
 }
@@ -340,16 +342,19 @@ func (c *checker) declare(program *ast.Program) {
 }
 
 func (c *checker) members(members []ast.Member, record *ast.Struct) {
-	seen := make(map[string]bool)
+	seen := make(map[string]*ast.Member)
+	if record != nil {
+		c.fieldByName[record] = seen
+	}
 	for i := range members {
 		m := &members[i]
 		name := m.Name.Text
-		if seen[name] || record == nil && (c.names[name] != nil || predeclared(name)) {
+		if seen[name] != nil || record == nil && (c.names[name] != nil || predeclared(name)) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
 			c.fields[record] = append(c.fields[record], m)
 		}
-		seen[name] = true
+		seen[name] = m
 		c.naming(m.Name, false)
 	}
 }
