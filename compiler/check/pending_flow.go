@@ -1,4 +1,4 @@
-package main
+package check
 
 import (
 	"slices"
@@ -7,9 +7,8 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// pendingSyntax is the temporary gate between parsing and checking. Remove it
-// once checking and translation support these constructs.
-func pendingSyntax(tree *ast.Program) *lexer.Diagnostic {
+// pendingFlow reports the first construct that still needs flow or C support.
+func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
 	stack := []ast.Node{tree}
 	for len(stack) != 0 {
 		last := len(stack) - 1
@@ -52,8 +51,10 @@ func pendingSyntax(tree *ast.Program) *lexer.Diagnostic {
 			stack = append(stack, n.Length, n.Elem)
 		case *ast.SliceType:
 			feature = "slice types"
+			stack = append(stack, n.Elem)
 		case *ast.ListType:
 			feature = "list types"
+			stack = append(stack, n.Elem)
 		case *ast.Block:
 			for _, stmt := range n.Stmts {
 				stack = append(stack, stmt)
@@ -74,6 +75,7 @@ func pendingSyntax(tree *ast.Program) *lexer.Diagnostic {
 			stack = append(stack, n.Start, n.End, n.Cond, n.Body)
 		case *ast.Arena:
 			feature = "arena statements"
+			stack = append(stack, n.Capacity, n.Body)
 		case *ast.Jump:
 			stack = append(stack, n.Value)
 		case *ast.Literal:
@@ -87,17 +89,13 @@ func pendingSyntax(tree *ast.Program) *lexer.Diagnostic {
 		case *ast.Binary:
 			stack = append(stack, n.Left, n.Right)
 		case *ast.Call:
-			switch n.Callee.Text {
-			case "alloc_zeroed", "alloc_filled", "alloc_list", "append", "clear", "copy_string", "is_utf8":
+			if pendingBuiltin(n.Callee.Text) {
 				feature = n.Callee.Text
 			}
 			for i := range n.Args {
 				stack = append(stack, &n.Args[i])
 			}
 		case *ast.Argument:
-			if n.Mut.Line != 0 {
-				feature = "mut arguments"
-			}
 			stack = append(stack, n.Value)
 		case *ast.ArrayLiteral:
 			for _, elem := range n.Elems {
@@ -114,7 +112,7 @@ func pendingSyntax(tree *ast.Program) *lexer.Diagnostic {
 		case *ast.Index:
 			stack = append(stack, n.Base, n.Index)
 		default:
-			panic("unexpected syntax in pre-check gate")
+			panic("unexpected syntax in pending gate")
 		}
 		if feature != "" {
 			return &lexer.Diagnostic{Position: at.Position(), Code: "E2001", Message: feature + " not implemented yet"}
@@ -122,4 +120,13 @@ func pendingSyntax(tree *ast.Program) *lexer.Diagnostic {
 		slices.Reverse(stack[last:])
 	}
 	return nil
+}
+
+func pendingBuiltin(name string) bool {
+	switch name {
+	case "alloc_zeroed", "alloc_filled", "alloc_list", "append", "clear", "copy_string", "is_utf8":
+		return true
+	default:
+		return false
+	}
 }
