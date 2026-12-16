@@ -163,7 +163,7 @@ jobs:
           # both versions are measured here.
           if [ -n "$base" ] && ! git diff --quiet "$base" HEAD -- bench/gen bench/compiletime; then
             echo "The workloads or their measurement changed since $base: no comparison."
-            base=""
+            base="" previous=""
           fi
           if [ -n "$base" ]; then
             git worktree add --detach "$RUNNER_TEMP/baseline" "$base"
