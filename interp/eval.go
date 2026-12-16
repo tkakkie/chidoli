@@ -430,13 +430,12 @@ func Run(cp *CheckedProgram, opts RunOptions) *StopError {
 }
 
 func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowChecks uint64) {
-	allocFn := opts.AllocArena
+	allocFn, freeFn := opts.AllocArena, opts.FreeArena
 	if allocFn == nil {
-		allocFn = osAllocArena
-	}
-	freeFn := opts.FreeArena
-	if freeFn == nil {
-		freeFn = osFreeArena
+		allocFn, freeFn = osAllocArena, osFreeArena
+	} else if freeFn == nil {
+		// Memory from elsewhere must never reach osFreeArena.
+		freeFn = func([]byte) {}
 	}
 	ev := &evaluator{
 		globals:       make([]localSlot, len(cp.Program.Globals)),
