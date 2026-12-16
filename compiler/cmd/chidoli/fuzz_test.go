@@ -12,7 +12,7 @@ import (
 
 // FuzzSourceToC checks the in-process part of build against rules 12.3 and 15.6.
 func FuzzSourceToC(f *testing.F) {
-	root := filepath.Join("..", "..", "..", "tests", "v0.0.1")
+	root := filepath.Join("..", "..", "..", "tests", "v0.0.2")
 	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -35,6 +35,12 @@ func FuzzSourceToC(f *testing.F) {
 		"\x80",
 		"fn main() {\n    print([1, 2\n",
 		"fn main() {\n    let n =",
+		`"// /* ; [] \n\t\\\"\u{1F600}"`,
+		`"a\"`,
+		`"a\\"`,
+		`"\u{D800}"`,
+		"\"é\xff\"",
+		"fn main() {\n    print(\"é\")\n}\n",
 	} {
 		f.Add([]byte(source))
 	}

@@ -1,0 +1,6 @@
+// rule: 4.3, 4.5
+// expect: compile-error E3001 line 5 column 11
+fn main() {
+    arena frame(64) {}
+    print(frame)
+}
