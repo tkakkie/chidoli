@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -53,6 +54,55 @@ func parseRandomConfig() (randomConfig, error) {
 	}
 	cfg.sanitize = san
 	return cfg, nil
+}
+
+var (
+	stopPrefixRe    = regexp.MustCompile(`^stop\[R[0-9]{4}\] `)
+	stopLocMsgRe    = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*: .+$`)
+	siblingCallRe   = regexp.MustCompile(`fn0\(mut (v[0-9]+)\.f0, (v[0-9]+)\.f1,`)
+	mixedFnDeclRe   = regexp.MustCompile(`^fn (fn[0-9]+)\(([^)]+)\)`)
+	mixedCallExprRe = regexp.MustCompile(`(wrapping_add|wrapping_sub|select\(| \^ | \+ | - | \* )`)
+)
+
+// validateRandomRun checks that a single execution of a generated program
+// ended cleanly (exit 0, empty stderr) or stopped with exactly one valid 13.2
+// stop line for fileName (exit 101).
+func validateRandomRun(impl string, res execResult, fileName string) error {
+	if isASanReport(res.stderr) {
+		return fmt.Errorf("%s: AddressSanitizer report (exit=%d):\n%s", impl, res.exitCode, firstLines(res.stderr, 10))
+	}
+	if res.timedOut {
+		return fmt.Errorf("%s: timed out", impl)
+	}
+	if res.startErr != nil {
+		return fmt.Errorf("%s: failed to start: %v", impl, res.startErr)
+	}
+	switch res.exitCode {
+	case 0:
+		if res.stderr != "" {
+			return fmt.Errorf("%s: exit 0 with non-empty stderr: %q", impl, res.stderr)
+		}
+		return nil
+	case 101:
+		lines, err := splitStderrLines(res.stderr)
+		if err != nil {
+			return fmt.Errorf("%s: exit 101 with invalid stderr: %v", impl, err)
+		}
+		if len(lines) != 1 {
+			return fmt.Errorf("%s: exit 101 wrote %d stderr lines (want 1 stop line): %q", impl, len(lines), res.stderr)
+		}
+		loc := stopPrefixRe.FindStringIndex(lines[0])
+		if loc == nil {
+			return fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
+		}
+		afterFile, ok := strings.CutPrefix(lines[0][loc[1]:], fileName+":")
+		if !ok || !stopLocMsgRe.MatchString(afterFile) {
+			return fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
+		}
+		return nil
+	default:
+		return fmt.Errorf("%s: unexpected exit code %d (want 0 or 101), stderr[1]=%q", impl, res.exitCode, firstLine(res.stderr))
+	}
 }
 
 // normalizeStderrFirstLine keeps stop[CODE] path:line:col: (rule 12.5 allows
@@ -128,14 +178,13 @@ func TestRandomDifferential(t *testing.T) {
 			}
 			cRes := compRunner.runCompiledExe(workDir, exePath)
 			iRes := interpRunner.execCmd(workDir, interpRunner.bin, fileName, "--virtual-clock")
-			if isASanReport(cRes.stderr) {
-				t.Fatalf("AddressSanitizer report (seed=%d, index=%d)\nreproduce: %s\nexit=%d\nasan report (first lines):\n%s\nprogram:\n%s",
-					cfg.seed, idx, repro, cRes.exitCode, firstLines(cRes.stderr, 10), src)
+			if err := validateRandomRun("compiler", cRes, fileName); err != nil {
+				t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+					cfg.seed, idx, repro, err, src)
 			}
-			if cRes.timedOut || cRes.startErr != nil || iRes.timedOut || iRes.startErr != nil {
-				t.Fatalf("execution error (seed=%d, index=%d)\nreproduce: %s\ncompiler: exit=%d timedOut=%v err=%v stderr[1]=%q\ninterp:   exit=%d timedOut=%v err=%v stderr[1]=%q\nprogram:\n%s",
-					cfg.seed, idx, repro, cRes.exitCode, cRes.timedOut, cRes.startErr, firstLine(cRes.stderr),
-					iRes.exitCode, iRes.timedOut, iRes.startErr, firstLine(iRes.stderr), src)
+			if err := validateRandomRun("interp", iRes, fileName); err != nil {
+				t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+					cfg.seed, idx, repro, err, src)
 			}
 			if cRes.exitCode != iRes.exitCode || cRes.stdout != iRes.stdout ||
 				normalizeStderrFirstLine(cRes.stderr) != normalizeStderrFirstLine(iRes.stderr) {
@@ -194,11 +243,12 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		"0.0 / 0.0", "1.0 / 0.0", "-1.0 / 0.0", "-0.0",
 		"arena ", "alloc_zeroed(", "alloc_filled(", "alloc_list(",
 		"append(", "clear(", "copy_string(", "is_utf8(",
-		"ref ", "mut ", "List[", "[]", "str", `\u{`, `""`,
+		"ref ", "mut ", "ref [][g_len]", "List[", "[]", "str", `\u{`, `""`,
 	}
 	seen := make([]bool, len(required))
 	progs := make([]string, sampleN)
 	var totStmts, totFuncs, totStructs, totGlobals, maxNest, structProgs int
+	var siblingFieldCalls, mixedModeCalls int
 	minStmts, maxStmts := 1<<30, 0
 	for i := 0; i < sampleN; i++ {
 		progs[i] = generateRandomProgram(1, i)
@@ -206,6 +256,12 @@ func TestRandomGeneratorProperties(t *testing.T) {
 			if !seen[j] && strings.Contains(progs[i], tok) {
 				seen[j] = true
 			}
+		}
+		if hasSiblingFieldCall(progs[i]) {
+			siblingFieldCalls++
+		}
+		if hasMixedModeExprCall(progs[i]) {
+			mixedModeCalls++
 		}
 		if i%8 != 0 {
 			structProgs++
@@ -234,6 +290,12 @@ func TestRandomGeneratorProperties(t *testing.T) {
 			t.Errorf("construct %q never appeared in %d programs", tok, sampleN)
 		}
 	}
+	if siblingFieldCalls == 0 {
+		t.Errorf("sibling-field borrow call (mut v.f0 alongside v.f1) never appeared in %d programs", sampleN)
+	}
+	if mixedModeCalls == 0 {
+		t.Errorf("mixed mut/ref/value call with expression value argument never appeared in %d programs", sampleN)
+	}
 	if testing.Short() {
 		return
 	}
@@ -258,8 +320,8 @@ func TestRandomGeneratorProperties(t *testing.T) {
 					t.Fatal(err)
 				}
 				res := runner.execCmd(dir, interpBin, fn, "--virtual-clock")
-				if res.timedOut || res.startErr != nil || (res.exitCode != 0 && res.exitCode != 101) {
-					t.Fatalf("program %d: exit=%d timedOut=%v err=%v stderr=%q", i, res.exitCode, res.timedOut, res.startErr, firstLine(res.stderr))
+				if err := validateRandomRun("interp", res, fn); err != nil {
+					t.Fatalf("seed=1 index=%d: %v\nprogram:\n%s", i, err, progs[i])
 				}
 				if res.exitCode == 101 {
 					stops.Add(1)
@@ -314,4 +376,275 @@ func measureProgramVariety(src string) (stmts, funcs, structs, globals, maxNest 
 		}
 	}
 	return stmts, funcs, structs, globals, maxNest
+}
+
+func hasSiblingFieldCall(src string) bool {
+	for _, m := range siblingCallRe.FindAllStringSubmatch(src, -1) {
+		if m[1] == m[2] {
+			return true
+		}
+	}
+	return false
+}
+
+func extractCallArgs(s string) ([]string, bool) {
+	var args []string
+	depth := 0
+	inStr := false
+	esc := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				if c != ')' {
+					return nil, false
+				}
+				tail := strings.TrimSpace(s[start:i])
+				if tail != "" || len(args) > 0 {
+					args = append(args, tail)
+				}
+				return args, true
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				args = append(args, strings.TrimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	return nil, false
+}
+
+func isIdentByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+func hasMixedModeExprCall(src string) bool {
+	mixedFns := map[string][]int{}
+	lines := strings.Split(src, "\n")
+	for _, line := range lines {
+		m := mixedFnDeclRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		var hasMut, hasRef bool
+		var valPositions []int
+		for i, p := range strings.Split(m[2], ",") {
+			p = strings.TrimSpace(p)
+			_, typ, ok := strings.Cut(p, ":")
+			if !ok {
+				continue
+			}
+			typ = strings.TrimSpace(typ)
+			switch {
+			case strings.HasPrefix(typ, "mut "):
+				hasMut = true
+			case strings.HasPrefix(typ, "ref "):
+				hasRef = true
+			default:
+				valPositions = append(valPositions, i)
+			}
+		}
+		if hasMut && hasRef && len(valPositions) > 0 {
+			mixedFns[m[1]] = valPositions
+		}
+	}
+	if len(mixedFns) == 0 {
+		return false
+	}
+	for _, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "fn ") {
+			continue
+		}
+		for fn, valPositions := range mixedFns {
+			needle := fn + "("
+			for off := 0; off < len(trim); {
+				idx := strings.Index(trim[off:], needle)
+				if idx < 0 {
+					break
+				}
+				pos := off + idx
+				off = pos + len(needle)
+				if pos > 0 && isIdentByte(trim[pos-1]) {
+					continue
+				}
+				args, ok := extractCallArgs(trim[off:])
+				if !ok {
+					continue
+				}
+				hasMutArg := false
+				for _, arg := range args {
+					if strings.HasPrefix(arg, "mut ") {
+						hasMutArg = true
+						break
+					}
+				}
+				if !hasMutArg {
+					continue
+				}
+				for _, vp := range valPositions {
+					if vp < len(args) && mixedCallExprRe.MatchString(args[vp]) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func TestHasMixedModeExprCall(t *testing.T) {
+	t.Parallel()
+	const decl = "fn fn4(p0: mut i32, p1: ref []i32, p2: i32) -> i32 {\n    return p2\n}\n"
+	if !hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, z + 1)\n}\n") {
+		t.Fatal("mixed-mode call with expression value argument rejected")
+	}
+	if !hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, wrapping_add(a, b))\n}\n") {
+		t.Fatal("mixed-mode call with wrapping_add value argument rejected")
+	}
+	if hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, z) + 1\n}\n") {
+		t.Fatal("expression after call unexpectedly matched value argument")
+	}
+	if hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut a[i + 1], ys, z)\n}\n") {
+		t.Fatal("expression in earlier argument unexpectedly matched value argument")
+	}
+}
+
+func TestValidateRandomRun(t *testing.T) {
+	t.Parallel()
+	const fn = "rand_0.chi"
+	if err := validateRandomRun("compiler", execResult{exitCode: 0}, fn); err != nil {
+		t.Fatalf("clean exit 0 rejected: %v", err)
+	}
+	if err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: division by zero\n"}, fn); err != nil {
+		t.Fatalf("valid stop rejected: %v", err)
+	}
+	if err := validateRandomRun("interp", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: called from x:2:3: division by zero\n"}, fn); err != nil {
+		t.Fatalf("valid stop with location in message rejected: %v", err)
+	}
+	badCases := []struct {
+		name string
+		res  execResult
+	}{
+		{"crash_sigsegv_empty", execResult{exitCode: 139}},
+		{"exit_1_error", execResult{exitCode: 1, stderr: "error[E3001] rand_0.chi:1:1: bad\n"}},
+		{"exit_0_nonempty_stderr", execResult{exitCode: 0, stderr: "warning\n"}},
+		{"exit_101_empty_stderr", execResult{exitCode: 101}},
+		{"exit_101_two_stop_lines", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: a\nstop[R0102] rand_0.chi:4:12: b\n"}},
+		{"exit_101_wrong_file", execResult{exitCode: 101, stderr: "stop[R0102] other.chi:4:12: a\n"}},
+		{"exit_101_malformed", execResult{exitCode: 101, stderr: "fatal: boom\n"}},
+		{"timed_out", execResult{exitCode: -1, timedOut: true}},
+		{"asan_report", execResult{exitCode: 1, stderr: "==1==ERROR: AddressSanitizer: boom\n"}},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := validateRandomRun("compiler", tc.res, fn); err == nil {
+				t.Fatalf("validateRandomRun(%+v) unexpectedly passed", tc.res)
+			}
+		})
+	}
+}
+
+func TestViewsWalkerSiblingFields(t *testing.T) {
+	t.Parallel()
+	i32T := vPrim(intPrims[2])
+	arrT := vType{kind: vkArray, elem: ptrType(i32T), arrLen: 2, arrLenStr: "2"}
+	g := &viewsGen{
+		rng: newRNG(1, 0),
+		structs: []vStruct{
+			{name: "Pair", fields: []vField{
+				{name: "x", typ: i32T},
+				{name: "y", typ: i32T},
+			}},
+			{name: "ArrPair", fields: []vField{
+				{name: "a", typ: arrT},
+				{name: "b", typ: arrT},
+			}},
+		},
+		lockedLists:  map[string]bool{},
+		nonEmptySeqs: map[string]string{},
+		sb:           &stmtBorrows{},
+	}
+	pairT := vType{kind: vkStruct, structIdx: 0}
+	arrPairT := vType{kind: vkStruct, structIdx: 1}
+	scope := []vVar{
+		{name: "p", typ: pairT, mutable: true, listCap: -1},
+		{name: "q", typ: arrPairT, mutable: true, listCap: -1},
+	}
+
+	// Reserve mut p.x and mut q.a: walkers must still find p.y and q.b,
+	// and never return p, p.x, q, or q.a.
+	g.sb.borrowMut(placePath{root: "p"}.withField("x"))
+	g.sb.borrowMut(placePath{root: "q"}.withField("a"))
+
+	refPlaces := g.collectPlaces(scope, false, &i32T, 2, false)
+	var refCodes []string
+	for _, pl := range refPlaces {
+		refCodes = append(refCodes, pl.code)
+		if pathsOverlap(pl.path, placePath{root: "p"}.withField("x")) || pathsOverlap(pl.path, placePath{root: "q"}.withField("a")) {
+			t.Fatalf("collectPlaces(ref) returned overlapping path %q", pl.code)
+		}
+	}
+	if !containsStr(refCodes, "p.y") {
+		t.Fatalf("collectPlaces(ref) did not find sibling p.y; got %v", refCodes)
+	}
+
+	mutPlaces := g.collectPlaces(scope, true, &i32T, 2, true)
+	var mutCodes []string
+	for _, pl := range mutPlaces {
+		mutCodes = append(mutCodes, pl.code)
+		if pathsOverlap(pl.path, placePath{root: "p"}.withField("x")) {
+			t.Fatalf("collectPlaces(mut) returned overlapping path %q", pl.code)
+		}
+	}
+	if !containsStr(mutCodes, "p.y") {
+		t.Fatalf("collectPlaces(mut) did not find sibling p.y; got %v", mutCodes)
+	}
+
+	slicePlaces := g.collectSliceArgPlaces(scope, i32T, false)
+	var sliceCodes []string
+	for _, pl := range slicePlaces {
+		sliceCodes = append(sliceCodes, pl.code)
+		if pathsOverlap(pl.path, placePath{root: "q"}.withField("a")) {
+			t.Fatalf("collectSliceArgPlaces returned overlapping path %q", pl.code)
+		}
+	}
+	if !containsStr(sliceCodes, "q.b") {
+		t.Fatalf("collectSliceArgPlaces did not find sibling q.b; got %v", sliceCodes)
+	}
+
+	// Reserve whole p: neither p, p.x, nor p.y may be returned.
+	g.sb = &stmtBorrows{}
+	g.sb.borrowMut(placePath{root: "p"})
+	for _, pl := range g.collectPlaces(scope[:1], false, nil, 2, false) {
+		t.Fatalf("collectPlaces after whole-struct borrow returned %q", pl.code)
+	}
+}
+
+func containsStr(xs []string, want string) bool {
+	for _, x := range xs {
+		if x == want {
+			return true
+		}
+	}
+	return false
 }

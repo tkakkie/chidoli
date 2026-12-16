@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -301,16 +302,20 @@ func TestDiscoverTestsMultipleVersions(t *testing.T) {
 func TestRunnerCompileError(t *testing.T) {
 	t.Parallel()
 	bin := makeFakeBin(t)
-	src := []byte("// rule: 2.2\n// expect: compile-error E1006 line 4 column 15\nfn main() {}\n")
+	src := []byte("// rule: 4.5\n// expect: compile-error E3001 line 4 column 15\nfn main() {}\n")
 	hdr, _ := parseTestHeader(src)
 
 	cases := []struct{ name, exit, stderr, wantErr string }{
-		{"pass", "1", "error[E1006] sample.chi:4:15: block comment\ndetail\n", ""},
-		{"wrong_exit_0", "0", "error[E1006] sample.chi:4:15: ok\n", "exited with 0, want 1"},
-		{"wrong_exit_2", "2", "error[E1006] sample.chi:4:15: usage\n", "exited with 2, want 1"},
+		{"pass", "1", "error[E3001] sample.chi:4:15: undefined name\n", ""},
+		{"pass_with_help", "1", "error[E3001] sample.chi:4:15: undefined name\nhelp: check spelling.\n", ""},
+		{"second_error_line", "1", "error[E3001] sample.chi:4:15: undefined name\nerror[E1005] sample.chi:5:1: semi\n", "expected 1 error line"},
+		{"non_help_second_line", "1", "error[E3001] sample.chi:4:15: undefined name\ndetail\n", "expected 1 error line"},
+		{"third_line_after_help", "1", "error[E3001] sample.chi:4:15: undefined name\nhelp: check spelling\nextra\n", "expected 1 error line"},
+		{"wrong_exit_0", "0", "error[E3001] sample.chi:4:15: ok\n", "exited with 0, want 1"},
+		{"wrong_exit_2", "2", "error[E3001] sample.chi:4:15: usage\n", "exited with 2, want 1"},
 		{"wrong_code", "1", "error[E1005] sample.chi:4:15: wrong\n", "does not start with"},
-		{"wrong_path", "1", "error[E1006] other.chi:4:15: wrong\n", "does not start with"},
-		{"wrong_col", "1", "error[E1006] sample.chi:4:16: wrong\n", "does not start with"},
+		{"wrong_path", "1", "error[E3001] other.chi:4:15: wrong\n", "does not start with"},
+		{"wrong_col", "1", "error[E3001] sample.chi:4:16: wrong\n", "does not start with"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,6 +341,7 @@ func TestRunnerStopAndRun(t *testing.T) {
 		runExit, runOut, runErr, wantErr string
 	}{
 		{"stop_pass", stopSrc, stopHdr, "101", "1\n", "stop[R0201] sample.chi:9:12: bounds\n", ""},
+		{"stop_second_line", stopSrc, stopHdr, "101", "1\n", "stop[R0201] sample.chi:9:12: bounds\nstop[R0201] sample.chi:9:12: extra\n", "expected 1 stop line"},
 		{"stop_wrong_exit", stopSrc, stopHdr, "0", "1\n", "stop[R0201] sample.chi:9:12: bounds\n", "exited with 0, want 101"},
 		{"stop_bad_prefix", stopSrc, stopHdr, "101", "1\n", "stop[R0101] sample.chi:9:12: wrong\n", "does not start with"},
 		{"stop_stdout_mismatch", stopSrc, stopHdr, "101", "2\n", "stop[R0201] sample.chi:9:12: bounds\n", "stdout diff:"},
@@ -428,7 +434,7 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	runHdr, _ := parseTestHeader(runSrc)
 	stopSrc := []byte("// rule: 6.12\n// expect: stop R0201 line 9 column 12\nfn main() {}\n")
 	stopHdr, _ := parseTestHeader(stopSrc)
-	ceSrc := []byte("// rule: 2.2\n// expect: compile-error E1006 line 4 column 15\nfn main() {}\n")
+	ceSrc := []byte("// rule: 2.2\n// expect: compile-error E3001 line 4 column 15\nfn main() {}\n")
 	ceHdr, _ := parseTestHeader(ceSrc)
 
 	r := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=1")}
@@ -437,7 +443,7 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	rStop := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("0", "", "101", "", "stop[R0201] sample.chi:9:12: bounds\n"), "CHIDOLI_FAKE_EXPECT_SANITIZE=1")}
 	checkErrSubstr(t, rStop.runTest(t.TempDir(), "v0.0.1/06/sample.chi", stopSrc, stopHdr), "")
 
-	rCE := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("1", "error[E1006] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=0")}
+	rCE := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("1", "error[E3001] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=0")}
 	checkErrSubstr(t, rCE.runTest(t.TempDir(), "v0.0.1/02/sample.chi", ceSrc, ceHdr), "")
 
 	asanEnv := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=1", "CHIDOLI_FAKE_EXPECT_ASAN_OPTS=1")
@@ -448,7 +454,7 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	rASanStop := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: asanStopEnv}
 	checkErrSubstr(t, rASanStop.runTest(t.TempDir(), "v0.0.1/06/sample.chi", stopSrc, stopHdr), "")
 
-	rASanCE := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: append(fakeEnv("1", "error[E1006] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=0")}
+	rASanCE := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: append(fakeEnv("1", "error[E3001] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=0")}
 	checkErrSubstr(t, rASanCE.runTest(t.TempDir(), "v0.0.1/02/sample.chi", ceSrc, ceHdr), "")
 
 	asanReport := "==123==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x1\nREAD of size 4 at 0x1\n    #0 0x2 in chdu_main\n"
@@ -469,5 +475,107 @@ func checkErrSubstr(t *testing.T, err error, want string) {
 	}
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got error %v, want substring %q", err, want)
+	}
+}
+
+func TestMissingConformanceHelpers(t *testing.T) {
+	t.Parallel()
+	all := []string{
+		"v0.0.2/02/err.chi",
+		"v0.0.2/06/run.chi",
+		"v0.0.2/06/stop.chi",
+	}
+	kinds := map[string]expectKind{
+		"v0.0.2/02/err.chi":  expectCompileError,
+		"v0.0.2/06/run.chi":  expectRun,
+		"v0.0.2/06/stop.chi": expectStop,
+	}
+	headerKind := func(p string) (expectKind, error) { return kinds[p], nil }
+	required := map[string]bool{"v0.0.2/06/run.chi": true}
+
+	compMissing, err := findMissingConformance(all, implCompiler, headerKind, required)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"v0.0.2/02/err.chi", "v0.0.2/06/stop.chi"}; !reflect.DeepEqual(compMissing, want) {
+		t.Fatalf("compiler missing = %v, want %v", compMissing, want)
+	}
+
+	interpMissing, err := findMissingConformance(all, implInterp, headerKind, required)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"v0.0.2/06/stop.chi"}; !reflect.DeepEqual(interpMissing, want) {
+		t.Fatalf("interp missing = %v, want %v", interpMissing, want)
+	}
+
+	var buf bytes.Buffer
+	if err := reportMissingConformance("compiler/conformance.txt", implCompiler, compMissing, false, &buf); err != nil {
+		t.Fatalf("compiler without CHIDOLI_REQUIRE_ALL should not fail, got %v", err)
+	}
+	if !strings.Contains(buf.String(), "v0.0.2/02/err.chi") || !strings.Contains(buf.String(), "v0.0.2/06/stop.chi") {
+		t.Fatalf("compiler missing output did not list missing entries: %q", buf.String())
+	}
+
+	if err := reportMissingConformance("compiler/conformance.txt", implCompiler, compMissing, true, &buf); err == nil {
+		t.Fatal("compiler with CHIDOLI_REQUIRE_ALL=1 should fail when entries are missing")
+	}
+
+	if err := reportMissingConformance("interp/conformance.txt", implInterp, interpMissing, false, &buf); err == nil {
+		t.Fatal("interpreter should always fail when run/stop entries are missing")
+	}
+
+	if got := findMissingFmtPairs([]string{"b", "a"}, true); len(got) != 0 {
+		t.Fatalf("listed fmt pairs should have no missing entries, got %v", got)
+	}
+	if got, want := findMissingFmtPairs([]string{"b", "a"}, false), []string{"v0.0.2/16/a", "v0.0.2/16/b"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("unlisted fmt pairs = %v, want %v", got, want)
+	}
+}
+
+func TestDiagnosticLineCountHelpers(t *testing.T) {
+	t.Parallel()
+	const optHelpPrefix = "error[E3001] a.chi:1:1:"
+	if err := checkCompileErrorDiagnostic("error[E3001] a.chi:1:1: undefined name\n", optHelpPrefix, false); err != nil {
+		t.Fatalf("single error line rejected when help is optional: %v", err)
+	}
+	if err := checkCompileErrorDiagnostic("error[E3001] a.chi:1:1: undefined name\nhelp: check spelling\n", optHelpPrefix, false); err != nil {
+		t.Fatalf("error + help line rejected: %v", err)
+	}
+	const reqHelpPrefix = "error[E1006] a.chi:1:1:"
+	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\n", reqHelpPrefix, true); err == nil {
+		t.Fatal("E1006 without required help line unexpectedly passed")
+	}
+	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\nhelp: \n", reqHelpPrefix, true); err == nil {
+		t.Fatal("empty help line unexpectedly passed")
+	}
+	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\nhelp: use //\n", reqHelpPrefix, true); err != nil {
+		t.Fatalf("E1006 with required help line rejected: %v", err)
+	}
+	for _, bad := range []string{
+		"",
+		"error[E3001] a.chi:1:1: no newline",
+		"error[E3001] a.chi:1:1: first\nerror[E1005] a.chi:2:1: second\n",
+		"error[E3001] a.chi:1:1: first\nhelp: one\nhelp: two\n",
+		"error[E3001] a.chi:1:1: first\nnot a help line\n",
+	} {
+		if err := checkCompileErrorDiagnostic(bad, optHelpPrefix, false); err == nil {
+			t.Errorf("checkCompileErrorDiagnostic(%q) unexpectedly passed", bad)
+		}
+	}
+
+	const stopPrefix = "stop[R0102] a.chi:2:13:"
+	if err := checkStopDiagnostic("stop[R0102] a.chi:2:13: division by zero\n", stopPrefix); err != nil {
+		t.Fatalf("single stop line rejected: %v", err)
+	}
+	for _, bad := range []string{
+		"",
+		"stop[R0102] a.chi:2:13: no newline",
+		"stop[R0102] a.chi:2:13: first\nstop[R0102] a.chi:2:13: second\n",
+		"stop[R0102] a.chi:2:13: first\nextra\n",
+	} {
+		if err := checkStopDiagnostic(bad, stopPrefix); err == nil {
+			t.Errorf("checkStopDiagnostic(%q) unexpectedly passed", bad)
+		}
 	}
 }

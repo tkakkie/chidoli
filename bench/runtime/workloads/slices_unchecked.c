@@ -1,0 +1,70 @@
+#include "common.h"
+
+#define COUNT 1000000
+#define WARMUP_FRAMES 50
+#define MEASURED_FRAMES 1000
+
+typedef struct {
+    float *ptr;
+    int64_t len;
+} f32_slice;
+
+static __attribute__((noinline)) void axpy(f32_slice xs, f32_slice ys, float k) {
+    for (int64_t i = 0; i < ys.len; i++) {
+        ys.ptr[i] += k * xs.ptr[i];
+    }
+}
+
+static __attribute__((noinline)) void smooth3(f32_slice src, f32_slice dst) {
+    int64_t n = dst.len;
+    if (n <= 2) {
+        return;
+    }
+    for (int64_t i = 1; i < n - 1; i++) {
+        dst.ptr[i] = (src.ptr[i - 1] + src.ptr[i] + src.ptr[i + 1]) / 3.0f;
+    }
+}
+
+static void *bench_main(void *arg) {
+    (void)arg;
+    float *buf = (float *)calloc((size_t)COUNT * 3u, sizeof(float));
+    if (buf == NULL) {
+        stop_now();
+    }
+    f32_slice xs = {buf, COUNT};
+    f32_slice ys = {buf + COUNT, COUNT};
+    f32_slice zs = {buf + 2 * COUNT, COUNT};
+
+    int64_t bias = clock_ns() < 0 ? 1 : 0;
+    for (int64_t i = 0; i < xs.len; i++) {
+        xs.ptr[i] = (float)(i % 1024 + bias) * 0.25f + 0.1f;
+        ys.ptr[i] = (float)(i % 512 + bias) * 0.125f;
+    }
+
+    const float k = 0.001f;
+    int64_t times[MEASURED_FRAMES];
+    memset(times, 0, sizeof(times));
+    for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
+        int64_t t0 = clock_ns();
+        axpy(xs, ys, k);
+        smooth3(ys, zs);
+        int64_t t1 = clock_ns();
+        if (frame >= WARMUP_FRAMES) {
+            times[frame - WARMUP_FRAMES] = t1 - t0;
+        }
+    }
+
+    double sum = 0.0;
+    for (int64_t i = 0; i < ys.len; i++) {
+        sum += (double)ys.ptr[i] + (double)zs.ptr[i];
+    }
+    free(buf);
+
+    for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
+        printf("%" PRId64 "\n", times[frame]);
+    }
+    printf("%.17g\n", sum);
+    return NULL;
+}
+
+int main(void) { return run_on_stack(bench_main); }

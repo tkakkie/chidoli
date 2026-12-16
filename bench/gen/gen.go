@@ -87,7 +87,8 @@ fn main() {
 }
 `
 
-// AppendixA returns the v0.0.1 Appendix A particle sample in canonical layout.
+// AppendixA returns the Appendix A particle sample kept from v0.0.1 in
+// canonical layout (stack arrays only; no slices, lists, arenas, or strings).
 func AppendixA() []byte { return []byte(appendixASource) }
 
 // Program returns a valid chidoli program in canonical layout with exactly
