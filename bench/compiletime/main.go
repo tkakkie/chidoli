@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -22,14 +23,36 @@ type workload struct {
 
 type row struct{ item, median, iqr, target, status string }
 
+type reportData struct {
+	runs        int
+	calDur      time.Duration
+	factor      float64
+	scaled      bool
+	workloads   []*workload
+	rows        []row
+	cmpRows     []compareRow
+	hasPrevious bool
+	missedThree []string
+}
+
 func main() {
-	runs := flag.Int("runs", 5, "number of timed runs after warm-up")
+	var cfg config
+	flag.IntVar(&cfg.runs, "runs", 5, "number of timed runs after warm-up")
+	flag.StringVar(&cfg.baseline, "baseline", "", "root directory of baseline repository checkout")
+	flag.BoolVar(&cfg.scale, "scale", false, "scale time targets by runner calibration factor")
+	flag.StringVar(&cfg.jsonOut, "json", "", "write results as JSON to file")
+	flag.StringVar(&cfg.previous, "previous", "", "two comma-separated JSON files from prior runs")
 	flag.Parse()
-	if *runs < 1 || flag.NArg() != 0 {
-		fmt.Fprintln(os.Stderr, "usage: compiletime [-runs N]")
+	if flag.NArg() != 0 {
+		fmt.Fprintln(os.Stderr, "usage: compiletime [-runs N] [-baseline dir] [-scale] [-json file] [-previous file1,file2]")
 		os.Exit(2)
 	}
-	code, err := runAll(*runs)
+	prevPaths, err := validateConfig(cfg, referenceCalibration)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "compiletime: %v\n", err)
+		os.Exit(2)
+	}
+	code, err := runAll(cfg, prevPaths)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "compiletime: %v\n", err)
 		os.Exit(2)
@@ -37,7 +60,18 @@ func main() {
 	os.Exit(code)
 }
 
-func runAll(runs int) (int, error) {
+func runAll(cfg config, prevPaths []string) (int, error) {
+	var prev1, prev2 jsonReport
+	if len(prevPaths) == 2 {
+		var err error
+		if prev1, err = readJSON(prevPaths[0]); err != nil {
+			return 2, err
+		}
+		if prev2, err = readJSON(prevPaths[1]); err != nil {
+			return 2, err
+		}
+	}
+
 	repoRoot, err := benchutil.FindRepoRoot()
 	if err != nil {
 		return 2, err
@@ -48,9 +82,39 @@ func runAll(runs int) (int, error) {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	bin, err := benchutil.BuildCompiler(repoRoot, tmpDir)
+	curDir := filepath.Join(tmpDir, "cur")
+	if err := os.MkdirAll(curDir, 0o755); err != nil {
+		return 2, err
+	}
+	bin, err := benchutil.BuildCompiler(repoRoot, curDir)
 	if err != nil {
 		return 2, err
+	}
+
+	var baseBin, baseDir string
+	if cfg.baseline != "" {
+		baseDir = filepath.Join(tmpDir, "base")
+		if err := os.MkdirAll(baseDir, 0o755); err != nil {
+			return 2, err
+		}
+		b, berr := benchutil.BuildCompiler(cfg.baseline, baseDir)
+		if berr != nil {
+			fmt.Fprintf(os.Stderr, "compiletime: no baseline: %v\n", berr)
+		} else {
+			baseBin = b
+		}
+	}
+
+	calDur, err := measureCalibration()
+	if err != nil {
+		return 2, fmt.Errorf("calibration: %w", err)
+	}
+	var factor float64
+	if referenceCalibration > 0 {
+		factor, err = runnerFactor(calDur, referenceCalibration)
+		if err != nil {
+			return 2, err
+		}
 	}
 
 	mk := func(name, file, group string, src []byte) *workload {
@@ -67,29 +131,81 @@ func runAll(runs int) (int, error) {
 	workloads := []*workload{appA, p1k, p5k, p10k, p50k, lf300, lf3000, late10k}
 
 	var rows []row
-	missed := false
-	addDur := func(item string, med, iqr, target time.Duration) {
-		status, targetStr := "pass", fmtDur(target)
-		if target == 0 {
+	var jsonItems []jsonItem
+	var cmpRows []compareRow
+	missed, hasRegression, linearityMissed := false, false, false
+	cmpIdx := 0
+
+	addDur := func(displayName, stableName string, s stats, target time.Duration) {
+		eff := target
+		if cfg.scale && target > 0 {
+			eff = scaleTarget(target, factor)
+		}
+		status, targetStr := "pass", fmtDur(eff)
+		if eff == 0 {
 			status, targetStr = "recorded", "none"
-		} else if med > target {
+		} else if s.med > eff {
 			status, missed = "miss", true
 		}
-		rows = append(rows, row{item, fmtDur(med), fmtDur(iqr), targetStr, status})
+		rows = append(rows, row{displayName, fmtDur(s.med), fmtDur(s.iqr), targetStr, status})
+		jsonItems = append(jsonItems, jsonItem{
+			Name: stableName, Unit: "ns", Median: float64(s.med), IQR: float64(s.iqr), Target: float64(eff), Status: status,
+		})
 	}
 
-	med, iqr, err := measureBuildFile(bin, tmpDir, "lex.chi", []byte(lexicalErrorSrc), runs, 1, "error[E1006] lex.chi:1:1:")
-	if err != nil {
+	measureTimed := func(stableName string, baseFn, curFn func(int) (time.Duration, error)) (stats, error) {
+		if cfg.baseline == "" {
+			med, iqr, err := measureDurations(cfg.runs, curFn)
+			return stats{med: med, iqr: iqr}, err
+		}
+		if measure := baseFn; measure != nil {
+			baseFn = func(iter int) (time.Duration, error) {
+				d, err := measure(iter)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "compiletime: no baseline for %s: %v\n", stableName, err)
+				}
+				return d, err
+			}
+		}
+		startBaseFirst := cmpIdx%2 == 0
+		cmpIdx++
+		cur, cmp, reg, err := compareItem(stableName, cfg.runs, startBaseFirst, baseFn, curFn)
+		if err != nil {
+			return stats{}, err
+		}
+		cmpRows = append(cmpRows, cmp)
+		if reg {
+			hasRegression = true
+		}
+		return cur, nil
+	}
+
+	measureBuild := func(label, name string, src []byte, wantExit int, wantErrPrefix string, target time.Duration) error {
+		curFn, err := makeBuildRunner(bin, curDir, name, src, wantExit, wantErrPrefix)
+		if err != nil {
+			return err
+		}
+		var baseFn func(int) (time.Duration, error)
+		if baseBin != "" {
+			baseFn, err = makeBuildRunner(baseBin, baseDir, name, src, wantExit, wantErrPrefix)
+			if err != nil {
+				return err
+			}
+		}
+		s, err := measureTimed(label, baseFn, curFn)
+		if err != nil {
+			return err
+		}
+		addDur(label, label, s, target)
+		return nil
+	}
+
+	if err := measureBuild("2a: Start-up (lexical error)", "lex.chi", []byte(lexicalErrorSrc), 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
 		return 2, fmt.Errorf("item 2a: %w", err)
 	}
-	addDur("2a: Start-up (lexical error)", med, iqr, target2a)
-
-	med, iqr, err = measureBuildFile(bin, tmpDir, late10k.file, late10k.src, runs, 1, "error[E4001] late10k.chi:")
-	if err != nil {
+	if err := measureBuild("2b: 10,000-line late error", late10k.file, late10k.src, 1, "error[E4001] late10k.chi:", target2b); err != nil {
 		return 2, fmt.Errorf("item 2b: %w", err)
 	}
-	addDur("2b: 10,000-line late error", med, iqr, target2b)
-
 	for _, tc := range []struct {
 		label  string
 		w      *workload
@@ -99,14 +215,12 @@ func runAll(runs int) (int, error) {
 		{"3: Build 1,000 lines", p1k, target3_1k},
 		{"3: Build 10,000 lines", p10k, target3_10k},
 	} {
-		med, iqr, err = measureBuildFile(bin, tmpDir, tc.w.file, tc.w.src, runs, 0, "")
-		if err != nil {
+		if err := measureBuild(tc.label, tc.w.file, tc.w.src, 0, "", tc.target); err != nil {
 			return 2, fmt.Errorf("%s: %w", tc.label, err)
 		}
-		addDur(tc.label, med, iqr, tc.target)
 	}
 
-	baseC, err := emitCSize(bin, tmpDir, "empty.chi", []byte(emptyMainSrc))
+	baseC, err := emitCSize(bin, curDir, "empty.chi", []byte(emptyMainSrc))
 	if err != nil {
 		return 2, fmt.Errorf("item 4 baseline: %w", err)
 	}
@@ -114,7 +228,7 @@ func runAll(runs int) (int, error) {
 		if w.group == "" {
 			continue
 		}
-		cBytes, err := emitCSize(bin, tmpDir, w.file, w.src)
+		cBytes, err := emitCSize(bin, curDir, w.file, w.src)
 		if err != nil {
 			return 2, fmt.Errorf("item 4 (%s): %w", w.name, err)
 		}
@@ -124,7 +238,11 @@ func runAll(runs int) (int, error) {
 		if ratio > target4Ratio {
 			status, missed = "miss", true
 		}
-		rows = append(rows, row{"4: C ratio (" + w.name + ")", fmt.Sprintf("%.2fx", ratio), "0.00x", fmt.Sprintf("%.0fx", target4Ratio), status})
+		name := "4: C ratio (" + w.name + ")"
+		rows = append(rows, row{name, fmt.Sprintf("%.2fx", ratio), "0.00x", fmt.Sprintf("%.0fx", target4Ratio), status})
+		jsonItems = append(jsonItems, jsonItem{
+			Name: name, Unit: "ratio", Median: ratio, IQR: 0, Target: target4Ratio, Status: status,
+		})
 	}
 
 	maxLin := 0.0
@@ -144,46 +262,116 @@ func runAll(runs int) (int, error) {
 	}
 	linStatus := "pass"
 	if maxLin > target4Linear {
-		linStatus, missed = "miss", true
+		linStatus, missed, linearityMissed = "miss", true, true
 	}
-	rows = append(rows, row{"4: C linearity (max growth/r)", fmt.Sprintf("%.3fx", maxLin), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
+	linName := "4: C linearity (max growth/r)"
+	rows = append(rows, row{linName, fmt.Sprintf("%.3fx", maxLin), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
+	jsonItems = append(jsonItems, jsonItem{
+		Name: linName, Unit: "ratio", Median: maxLin, IQR: 0, Target: target4Linear, Status: linStatus,
+	})
 
-	goCopy, err := setupGoBuildCopy(repoRoot, tmpDir)
+	goCopy, err := setupGoBuildCopy(repoRoot, curDir)
 	if err != nil {
 		return 2, fmt.Errorf("item 5 setup: %w", err)
 	}
-	med, iqr, err = goCopy.measureWarm(tmpDir, runs)
+	curWarmFn, err := goCopy.prepareWarm(curDir)
 	if err != nil {
 		return 2, fmt.Errorf("item 5 warm: %w", err)
 	}
-	addDur("5: Warm go build ("+goCopy.pkgRel+")", med, iqr, target5Warm)
+	var baseWarmFn func(int) (time.Duration, error)
+	if baseBin != "" {
+		baseGoCopy, berr := setupGoBuildCopy(cfg.baseline, baseDir)
+		if berr == nil {
+			baseWarmFn, berr = baseGoCopy.prepareWarm(baseDir)
+		}
+		if berr != nil {
+			fmt.Fprintf(os.Stderr, "compiletime: no baseline for 5: Warm go build: %v\n", berr)
+		}
+	}
+	warmStats, err := measureTimed("5: Warm go build", baseWarmFn, curWarmFn)
+	if err != nil {
+		return 2, fmt.Errorf("item 5 warm: %w", err)
+	}
+	addDur("5: Warm go build ("+goCopy.pkgRel+")", "5: Warm go build", warmStats, target5Warm)
 
-	med, iqr, err = goCopy.measureClean(tmpDir, runs)
+	cleanMed, cleanIQR, err := goCopy.measureClean(curDir, cfg.runs)
 	if err != nil {
 		return 2, fmt.Errorf("item 5 clean: %w", err)
 	}
-	addDur("5 clean: Empty-cache go build", med, iqr, 0)
+	addDur("5 clean: Empty-cache go build", "5 clean: Empty-cache go build", stats{med: cleanMed, iqr: cleanIQR}, 0)
 
-	printReport(runs, workloads, rows)
-	if missed {
-		return 1, nil
+	missedThree := []string{}
+	if len(prevPaths) == 2 {
+		missedThree = missedThreeInARow(jsonItems, prev1, prev2)
 	}
-	return 0, nil
+	if cfg.jsonOut != "" {
+		rep := jsonReport{
+			CalibrationNS:     int64(calDur),
+			Factor:            factor,
+			Items:             jsonItems,
+			MissedThreeInARow: missedThree,
+		}
+		if err := writeJSON(cfg.jsonOut, rep); err != nil {
+			return 2, fmt.Errorf("write json: %w", err)
+		}
+	}
+
+	printReport(reportData{
+		runs:        cfg.runs,
+		calDur:      calDur,
+		factor:      factor,
+		scaled:      cfg.scale,
+		workloads:   workloads,
+		rows:        rows,
+		cmpRows:     cmpRows,
+		hasPrevious: len(prevPaths) == 2,
+		missedThree: missedThree,
+	})
+	return exitCode(false, cfg.baseline != "", hasRegression, linearityMissed, missed), nil
 }
 
-func printReport(runs int, workloads []*workload, rows []row) {
+func printReport(rd reportData) {
 	cc := benchutil.CCompiler()
 	fmt.Printf("# chidoli Compile-Time Benchmark Report\n\n")
-	fmt.Printf("- Date: %s\n- OS/Arch: %s/%s\n- CPU: %s (%d logical CPUs)\n- Go: %s\n- C compiler: %s\n- Runs: 1 warm-up + %d timed\n\n",
+	calLine := fmtDur(rd.calDur)
+	if rd.scaled {
+		calLine = fmt.Sprintf("%s (factor %.2fx, targets scaled)", calLine, rd.factor)
+	}
+	fmt.Printf("- Date: %s\n- OS/Arch: %s/%s\n- CPU: %s (%d logical CPUs)\n- Go: %s\n- C compiler: %s\n- Runs: 1 warm-up + %d timed\n- Calibration: %s\n\n",
 		time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, benchutil.CPUModel(), runtime.NumCPU(),
-		benchutil.CmdFirstLine("go", "version"), benchutil.CmdFirstLine(cc, "--version"), runs)
+		benchutil.CmdFirstLine("go", "version"), benchutil.CmdFirstLine(cc, "--version"), rd.runs, calLine)
 	fmt.Println("## Workloads\n\n| Workload | Lines | Bytes | Tokens (approx) |\n| --- | ---: | ---: | ---: |")
-	for _, w := range workloads {
+	for _, w := range rd.workloads {
 		fmt.Printf("| %s | %d | %d | %d |\n", w.name, w.stats.Lines, w.stats.Bytes, w.stats.Tokens)
 	}
 	fmt.Println("\n## Results\n\n| Item | Median | IQR | Target | Status |\n| --- | ---: | ---: | ---: | --- |")
-	for _, r := range rows {
+	for _, r := range rd.rows {
 		fmt.Printf("| %s | %s | %s | %s | %s |\n", r.item, r.median, r.iqr, r.target, r.status)
+	}
+	if len(rd.cmpRows) > 0 {
+		fmt.Println("\n## Comparison\n\n| Item | Baseline median | Current median | Change | Larger IQR | Result |\n| --- | ---: | ---: | ---: | ---: | --- |")
+		for _, c := range rd.cmpRows {
+			if !c.hasBase {
+				fmt.Printf("| %s | - | %s | - | - | %s |\n", c.item, fmtDur(c.cur.med), c.result)
+				continue
+			}
+			pct := 0.0
+			if c.base.med > 0 {
+				pct = 100 * float64(c.cur.med-c.base.med) / float64(c.base.med)
+			}
+			fmt.Printf("| %s | %s | %s | %+.1f%% | %s | %s |\n",
+				c.item, fmtDur(c.base.med), fmtDur(c.cur.med), pct, fmtDur(maxDuration(c.base.iqr, c.cur.iqr)), c.result)
+		}
+	}
+	if rd.hasPrevious {
+		fmt.Print("\n## Missed three runs in a row\n\n")
+		if len(rd.missedThree) == 0 {
+			fmt.Println("None.")
+		} else {
+			for _, name := range rd.missedThree {
+				fmt.Printf("- %s\n", name)
+			}
+		}
 	}
 }
 

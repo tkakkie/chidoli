@@ -1,0 +1,260 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+type config struct {
+	runs     int
+	baseline string
+	scale    bool
+	jsonOut  string
+	previous string
+}
+
+type stats struct {
+	med time.Duration
+	iqr time.Duration
+}
+
+type compareRow struct {
+	item    string
+	hasBase bool
+	base    stats
+	cur     stats
+	result  string
+}
+
+type jsonReport struct {
+	CalibrationNS     int64      `json:"calibration_ns"`
+	Factor            float64    `json:"factor"`
+	Items             []jsonItem `json:"items"`
+	MissedThreeInARow []string   `json:"missed_three_in_a_row"`
+}
+
+type jsonItem struct {
+	Name   string  `json:"name"`
+	Unit   string  `json:"unit"`
+	Median float64 `json:"median"`
+	IQR    float64 `json:"iqr"`
+	Target float64 `json:"target"`
+	Status string  `json:"status"`
+}
+
+func validateConfig(cfg config, refCal time.Duration) ([]string, error) {
+	if cfg.runs < 1 {
+		return nil, errors.New("-runs must be at least 1")
+	}
+	if cfg.scale && refCal <= 0 {
+		return nil, errors.New("-scale requires a positive referenceCalibration")
+	}
+	if cfg.previous == "" {
+		return nil, nil
+	}
+	parts := strings.Split(cfg.previous, ",")
+	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+		return nil, errors.New("-previous requires two comma-separated file paths")
+	}
+	return []string{strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])}, nil
+}
+
+func maxDuration(a, b time.Duration) time.Duration {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// slowdownCounts reports whether cur is slower than base by more than 5% of
+// base's median and by more than twice the larger of the two IQRs.
+func slowdownCounts(base, cur stats) bool {
+	if base.med <= 0 {
+		return false
+	}
+	diff := cur.med - base.med
+	if diff <= 0 {
+		return false
+	}
+	return diff*20 > base.med && diff > 2*maxDuration(base.iqr, cur.iqr)
+}
+
+func atLeastTenPercent(base, cur stats) bool {
+	if base.med <= 0 {
+		return false
+	}
+	diff := cur.med - base.med
+	return diff > 0 && diff*10 >= base.med
+}
+
+func isRegression(firstBase, firstCur, secondBase, secondCur stats) bool {
+	return slowdownCounts(firstBase, firstCur) &&
+		slowdownCounts(secondBase, secondCur) &&
+		atLeastTenPercent(firstBase, firstCur) &&
+		atLeastTenPercent(secondBase, secondCur)
+}
+
+func exitCode(hasErr, hasBaseline, hasRegression, linearityMissed, anyTargetMissed bool) int {
+	if hasErr {
+		return 2
+	}
+	if hasRegression || (hasBaseline && linearityMissed) {
+		return 3
+	}
+	if anyTargetMissed {
+		return 1
+	}
+	return 0
+}
+
+// measureAlternating runs 1 warm-up and runs timed iterations for both versions,
+// alternating the two versions run by run and alternating which goes first.
+// If runBase is nil or fails at any step, baseline is dropped (hasBase=false)
+// and runCur still completes all its runs. Any error from runCur is returned.
+func measureAlternating(
+	runs int,
+	startBaseFirst bool,
+	runBase, runCur func(iter int) (time.Duration, error),
+) (base, cur stats, hasBase bool, err error) {
+	baseOK := runBase != nil
+	runPair := func(iter int, baseFirst bool) (bd, cd time.Duration, curErr error) {
+		stepBase := func() {
+			if !baseOK {
+				return
+			}
+			d, berr := runBase(iter)
+			if berr != nil {
+				baseOK = false
+				return
+			}
+			bd = d
+		}
+		stepCur := func() {
+			cd, curErr = runCur(iter)
+		}
+		if baseFirst {
+			stepBase()
+			stepCur()
+		} else {
+			stepCur()
+			if curErr == nil {
+				stepBase()
+			}
+		}
+		return bd, cd, curErr
+	}
+
+	if _, _, curErr := runPair(-1, startBaseFirst); curErr != nil {
+		return stats{}, stats{}, false, fmt.Errorf("warm-up: %w", curErr)
+	}
+	baseSamples := make([]time.Duration, runs)
+	curSamples := make([]time.Duration, runs)
+	for i := 0; i < runs; i++ {
+		baseFirst := startBaseFirst
+		if i%2 == 1 {
+			baseFirst = !baseFirst
+		}
+		bd, cd, curErr := runPair(i, baseFirst)
+		if curErr != nil {
+			return stats{}, stats{}, false, fmt.Errorf("run %d: %w", i+1, curErr)
+		}
+		if baseOK {
+			baseSamples[i] = bd
+		}
+		curSamples[i] = cd
+	}
+	cur = summarizeDurations(curSamples)
+	if !baseOK {
+		return stats{}, cur, false, nil
+	}
+	return summarizeDurations(baseSamples), cur, true, nil
+}
+
+func compareItem(
+	item string,
+	runs int,
+	startBaseFirst bool,
+	runBase, runCur func(iter int) (time.Duration, error),
+) (cur stats, cmp compareRow, reg bool, err error) {
+	b1, c1, hasBase, err := measureAlternating(runs, startBaseFirst, runBase, runCur)
+	if err != nil {
+		return stats{}, compareRow{}, false, err
+	}
+	if !hasBase {
+		return c1, compareRow{item: item, cur: c1, result: "no baseline"}, false, nil
+	}
+	if !slowdownCounts(b1, c1) {
+		return c1, compareRow{item: item, hasBase: true, base: b1, cur: c1, result: "ok"}, false, nil
+	}
+
+	// Slowdown counts: measure once more in full.
+	b2, c2, hasBase2, err := measureAlternating(runs, !startBaseFirst, runBase, runCur)
+	if err != nil {
+		return stats{}, compareRow{}, false, err
+	}
+	if !hasBase2 {
+		return c1, compareRow{item: item, cur: c1, result: "no baseline"}, false, nil
+	}
+	if isRegression(b1, c1, b2, c2) {
+		return c1, compareRow{item: item, hasBase: true, base: b2, cur: c2, result: "regression"}, true, nil
+	}
+	res := "slowdown (not reproduced)"
+	if slowdownCounts(b2, c2) {
+		res = "slowdown"
+	}
+	return c1, compareRow{item: item, hasBase: true, base: b2, cur: c2, result: res}, false, nil
+}
+
+func readJSON(path string) (jsonReport, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return jsonReport{}, err
+	}
+	var rep jsonReport
+	if err := json.Unmarshal(data, &rep); err != nil {
+		return jsonReport{}, fmt.Errorf("decode %s: %w", path, err)
+	}
+	if rep.Items == nil {
+		return jsonReport{}, fmt.Errorf("decode %s: missing items", path)
+	}
+	return rep, nil
+}
+
+func writeJSON(path string, rep jsonReport) error {
+	if rep.MissedThreeInARow == nil {
+		rep.MissedThreeInARow = []string{}
+	}
+	if rep.Items == nil {
+		rep.Items = []jsonItem{}
+	}
+	data, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return os.WriteFile(path, data, 0o644)
+}
+
+func missedThreeInARow(cur []jsonItem, prev1, prev2 jsonReport) []string {
+	missedSet := func(rep jsonReport) map[string]bool {
+		m := make(map[string]bool, len(rep.Items))
+		for _, it := range rep.Items {
+			if it.Status == "miss" {
+				m[it.Name] = true
+			}
+		}
+		return m
+	}
+	m1, m2 := missedSet(prev1), missedSet(prev2)
+	out := []string{}
+	for _, it := range cur {
+		if it.Status == "miss" && m1[it.Name] && m2[it.Name] {
+			out = append(out, it.Name)
+		}
+	}
+	return out
+}

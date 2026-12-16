@@ -1,0 +1,438 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSlowdownCounts(t *testing.T) {
+	tests := []struct {
+		name string
+		base stats
+		cur  stats
+		want bool
+	}{
+		{
+			name: "exact 5 percent does not count",
+			base: stats{med: 1000, iqr: 0},
+			cur:  stats{med: 1050, iqr: 0},
+			want: false,
+		},
+		{
+			name: "just over 5 percent with zero IQR counts",
+			base: stats{med: 1000, iqr: 0},
+			cur:  stats{med: 1051, iqr: 0},
+			want: true,
+		},
+		{
+			name: "exact twice larger base IQR does not count",
+			base: stats{med: 1000, iqr: 50},
+			cur:  stats{med: 1100, iqr: 10},
+			want: false,
+		},
+		{
+			name: "just over twice larger base IQR counts",
+			base: stats{med: 1000, iqr: 50},
+			cur:  stats{med: 1101, iqr: 10},
+			want: true,
+		},
+		{
+			name: "exact twice larger cur IQR does not count",
+			base: stats{med: 1000, iqr: 10},
+			cur:  stats{med: 1100, iqr: 50},
+			want: false,
+		},
+		{
+			name: "just over twice larger cur IQR counts",
+			base: stats{med: 1000, iqr: 10},
+			cur:  stats{med: 1101, iqr: 50},
+			want: true,
+		},
+		{
+			name: "faster current version does not count",
+			base: stats{med: 1000, iqr: 0},
+			cur:  stats{med: 800, iqr: 0},
+			want: false,
+		},
+		{
+			name: "equal medians do not count",
+			base: stats{med: 1000, iqr: 0},
+			cur:  stats{med: 1000, iqr: 0},
+			want: false,
+		},
+		{
+			name: "zero baseline does not count",
+			base: stats{med: 0, iqr: 0},
+			cur:  stats{med: 100, iqr: 0},
+			want: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := slowdownCounts(tc.base, tc.cur); got != tc.want {
+				t.Fatalf("slowdownCounts(%+v, %+v) = %v, want %v", tc.base, tc.cur, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsRegression(t *testing.T) {
+	b := stats{med: 1000, iqr: 10}
+	tests := []struct {
+		name           string
+		b1, c1, b2, c2 stats
+		want           bool
+	}{
+		{
+			name: "exact 10 percent on both runs is regression",
+			b1:   b, c1: stats{med: 1100, iqr: 10},
+			b2: b, c2: stats{med: 1100, iqr: 10},
+			want: true,
+		},
+		{
+			name: "just below 10 percent on first run is not regression",
+			b1:   b, c1: stats{med: 1099, iqr: 10},
+			b2: b, c2: stats{med: 1150, iqr: 10},
+			want: false,
+		},
+		{
+			name: "just below 10 percent on second run is not regression",
+			b1:   b, c1: stats{med: 1150, iqr: 10},
+			b2: b, c2: stats{med: 1099, iqr: 10},
+			want: false,
+		},
+		{
+			name: "not reproduced on second run is not regression",
+			b1:   b, c1: stats{med: 1200, iqr: 10},
+			b2: b, c2: stats{med: 1020, iqr: 10},
+			want: false,
+		},
+		{
+			name: "second run >= 10 percent but masked by IQR is not regression",
+			b1:   b, c1: stats{med: 1200, iqr: 10},
+			b2: stats{med: 1000, iqr: 100}, c2: stats{med: 1200, iqr: 10},
+			want: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isRegression(tc.b1, tc.c1, tc.b2, tc.c2); got != tc.want {
+				t.Fatalf("isRegression = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunnerFactorAndScaleTarget(t *testing.T) {
+	if _, err := runnerFactor(200*time.Millisecond, 0); err == nil {
+		t.Fatal("expected error for zero referenceCalibration")
+	}
+	if _, err := runnerFactor(0, 200*time.Millisecond); err == nil {
+		t.Fatal("expected error for zero calibration time")
+	}
+	f, err := runnerFactor(300*time.Millisecond, 200*time.Millisecond)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if f != 1.5 {
+		t.Fatalf("factor = %v, want 1.5", f)
+	}
+	if got := scaleTarget(100*time.Millisecond, f); got != 150*time.Millisecond {
+		t.Fatalf("scaleTarget(100ms, 1.5) = %v, want 150ms", got)
+	}
+	if got := scaleTarget(0, f); got != 0 {
+		t.Fatalf("scaleTarget(0, 1.5) = %v, want 0", got)
+	}
+}
+
+func TestMissedThreeInARow(t *testing.T) {
+	cur := []jsonItem{
+		{Name: "a", Status: "miss"},
+		{Name: "b", Status: "miss"},
+		{Name: "c", Status: "pass"},
+		{Name: "d", Status: "miss"},
+		{Name: "e", Status: "miss"},
+	}
+	prev1 := jsonReport{Items: []jsonItem{
+		{Name: "a", Status: "miss"},
+		{Name: "b", Status: "pass"},
+		{Name: "c", Status: "miss"},
+		{Name: "d", Status: "miss"},
+		// "e" absent from prev1
+	}}
+	prev2 := jsonReport{Items: []jsonItem{
+		{Name: "a", Status: "miss"},
+		{Name: "b", Status: "miss"},
+		{Name: "c", Status: "miss"},
+		{Name: "d", Status: "miss"},
+		{Name: "e", Status: "miss"},
+	}}
+	want := []string{"a", "d"}
+	if got := missedThreeInARow(cur, prev1, prev2); !reflect.DeepEqual(got, want) {
+		t.Fatalf("missedThreeInARow(prev1, prev2) = %v, want %v", got, want)
+	}
+	// Order of previous files must not matter.
+	if got := missedThreeInARow(cur, prev2, prev1); !reflect.DeepEqual(got, want) {
+		t.Fatalf("missedThreeInARow(prev2, prev1) = %v, want %v", got, want)
+	}
+	// Empty result must be non-nil empty slice.
+	empty := missedThreeInARow([]jsonItem{{Name: "a", Status: "pass"}}, prev1, prev2)
+	if empty == nil || len(empty) != 0 {
+		t.Fatalf("expected non-nil empty slice, got %#v", empty)
+	}
+}
+
+func TestExitCodePrecedence(t *testing.T) {
+	tests := []struct {
+		name                                          string
+		hasErr, hasBase, hasReg, linMissed, anyMissed bool
+		want                                          int
+	}{
+		{"all pass without baseline", false, false, false, false, false, 0},
+		{"target missed without baseline", false, false, false, false, true, 1},
+		{"linearity missed without baseline is 1", false, false, false, true, true, 1},
+		{"all pass with baseline", false, true, false, false, false, 0},
+		{"target missed with baseline is 1", false, true, false, false, true, 1},
+		{"regression wins over target miss", false, true, true, false, true, 3},
+		{"regression alone is 3", false, true, true, false, false, 3},
+		{"linearity missed with baseline wins over 1", false, true, false, true, true, 3},
+		{"error wins over regression", true, true, true, true, true, 2},
+		{"error wins over target miss", true, false, false, false, true, 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := exitCode(tc.hasErr, tc.hasBase, tc.hasReg, tc.linMissed, tc.anyMissed)
+			if got != tc.want {
+				t.Fatalf("exitCode = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateConfig(t *testing.T) {
+	if _, err := validateConfig(config{runs: 0}, 0); err == nil {
+		t.Fatal("expected error for runs=0")
+	}
+	if _, err := validateConfig(config{runs: 5, scale: true}, 0); err == nil {
+		t.Fatal("expected error for -scale with zero referenceCalibration")
+	}
+	if _, err := validateConfig(config{runs: 5, scale: true}, 150*time.Millisecond); err != nil {
+		t.Fatalf("unexpected error for -scale with positive ref: %v", err)
+	}
+	if _, err := validateConfig(config{runs: 5, scale: false}, 0); err != nil {
+		t.Fatalf("unexpected error without -scale: %v", err)
+	}
+	for _, bad := range []string{"onlyone.json", "a.json,b.json,c.json", ",b.json", "a.json,"} {
+		if _, err := validateConfig(config{runs: 5, previous: bad}, 0); err == nil {
+			t.Fatalf("expected error for -previous=%q", bad)
+		}
+	}
+	paths, err := validateConfig(config{runs: 5, previous: "a.json, b.json"}, 0)
+	if err != nil {
+		t.Fatalf("unexpected error for valid -previous: %v", err)
+	}
+	if !reflect.DeepEqual(paths, []string{"a.json", "b.json"}) {
+		t.Fatalf("paths = %v, want [a.json b.json]", paths)
+	}
+}
+
+func TestMeasureAlternatingOrderAndFallback(t *testing.T) {
+	t.Run("alternates versions and which goes first", func(t *testing.T) {
+		var order []string
+		runBase := func(iter int) (time.Duration, error) {
+			order = append(order, fmt.Sprintf("B:%d", iter))
+			return 100 * time.Millisecond, nil
+		}
+		runCur := func(iter int) (time.Duration, error) {
+			order = append(order, fmt.Sprintf("C:%d", iter))
+			return 120 * time.Millisecond, nil
+		}
+		b, c, hasBase, err := measureAlternating(4, true, runBase, runCur)
+		if err != nil || !hasBase {
+			t.Fatalf("got hasBase=%v err=%v", hasBase, err)
+		}
+		if b.med != 100*time.Millisecond || c.med != 120*time.Millisecond {
+			t.Fatalf("medians = (%v, %v), want (100ms, 120ms)", b.med, c.med)
+		}
+		want := []string{"B:-1", "C:-1", "B:0", "C:0", "C:1", "B:1", "B:2", "C:2", "C:3", "B:3"}
+		if !reflect.DeepEqual(order, want) {
+			t.Fatalf("order = %v, want %v", order, want)
+		}
+	})
+
+	t.Run("nil baseline still runs all current runs", func(t *testing.T) {
+		var curIters []int
+		_, c, hasBase, err := measureAlternating(3, true, nil, func(iter int) (time.Duration, error) {
+			curIters = append(curIters, iter)
+			return 50 * time.Millisecond, nil
+		})
+		if err != nil || hasBase {
+			t.Fatalf("got hasBase=%v err=%v", hasBase, err)
+		}
+		if c.med != 50*time.Millisecond {
+			t.Fatalf("cur med = %v, want 50ms", c.med)
+		}
+		if !reflect.DeepEqual(curIters, []int{-1, 0, 1, 2}) {
+			t.Fatalf("curIters = %v, want [-1 0 1 2]", curIters)
+		}
+	})
+
+	t.Run("baseline failure mid-run drops baseline and finishes current", func(t *testing.T) {
+		var baseIters, curIters []int
+		_, c, hasBase, err := measureAlternating(3, true,
+			func(iter int) (time.Duration, error) {
+				baseIters = append(baseIters, iter)
+				if iter == 1 {
+					return 0, errors.New("baseline rejected workload")
+				}
+				return 100 * time.Millisecond, nil
+			},
+			func(iter int) (time.Duration, error) {
+				curIters = append(curIters, iter)
+				return 80 * time.Millisecond, nil
+			},
+		)
+		if err != nil || hasBase {
+			t.Fatalf("got hasBase=%v err=%v", hasBase, err)
+		}
+		if c.med != 80*time.Millisecond {
+			t.Fatalf("cur med = %v, want 80ms", c.med)
+		}
+		if !reflect.DeepEqual(baseIters, []int{-1, 0, 1}) {
+			t.Fatalf("baseIters = %v, want [-1 0 1]", baseIters)
+		}
+		if !reflect.DeepEqual(curIters, []int{-1, 0, 1, 2}) {
+			t.Fatalf("curIters = %v, want [-1 0 1 2]", curIters)
+		}
+	})
+
+	t.Run("current failure returns error", func(t *testing.T) {
+		_, _, _, err := measureAlternating(3, true,
+			func(int) (time.Duration, error) { return 10 * time.Millisecond, nil },
+			func(iter int) (time.Duration, error) {
+				if iter == 0 {
+					return 0, errors.New("cur failed")
+				}
+				return 10 * time.Millisecond, nil
+			},
+		)
+		if err == nil {
+			t.Fatal("expected error when current fails")
+		}
+	})
+}
+
+func TestCompareItemDecisions(t *testing.T) {
+	makeSeries := func(vals ...time.Duration) func(int) (time.Duration, error) {
+		i := 0
+		return func(int) (time.Duration, error) {
+			v := vals[i]
+			i++
+			return v, nil
+		}
+	}
+
+	t.Run("regression reproduces at >=10 percent", func(t *testing.T) {
+		// runs=1 -> 2 calls per full measurement (warm-up + 1 run), 4 calls total.
+		base := makeSeries(100, 100, 100, 100)
+		cur := makeSeries(115, 115, 112, 112)
+		c, cmp, reg, err := compareItem("item", 1, true, base, cur)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if !reg || cmp.result != "regression" {
+			t.Fatalf("got reg=%v result=%q, want true/regression", reg, cmp.result)
+		}
+		if c.med != 115 {
+			t.Fatalf("cur med = %v, want 115 (first measurement)", c.med)
+		}
+	})
+
+	t.Run("slowdown not reproduced does not fail", func(t *testing.T) {
+		base := makeSeries(100, 100, 100, 100)
+		cur := makeSeries(120, 120, 102, 102)
+		_, cmp, reg, err := compareItem("item", 1, true, base, cur)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if reg || cmp.result != "slowdown (not reproduced)" {
+			t.Fatalf("got reg=%v result=%q, want false/'slowdown (not reproduced)'", reg, cmp.result)
+		}
+	})
+
+	t.Run("reproduced slowdown below 10 percent does not fail", func(t *testing.T) {
+		base := makeSeries(1000, 1000, 1000, 1000)
+		cur := makeSeries(1070, 1070, 1080, 1080)
+		_, cmp, reg, err := compareItem("item", 1, true, base, cur)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if reg || cmp.result != "slowdown" {
+			t.Fatalf("got reg=%v result=%q, want false/slowdown", reg, cmp.result)
+		}
+	})
+
+	t.Run("missing baseline reports no baseline", func(t *testing.T) {
+		cur := makeSeries(50, 50)
+		c, cmp, reg, err := compareItem("item", 1, true, nil, cur)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if reg || cmp.hasBase || cmp.result != "no baseline" || c.med != 50 {
+			t.Fatalf("unexpected result: c=%+v cmp=%+v reg=%v", c, cmp, reg)
+		}
+	})
+}
+
+func TestJSONReadWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "out.json")
+	in := jsonReport{
+		CalibrationNS: 180_000_000,
+		Factor:        1.25,
+		Items: []jsonItem{
+			{Name: "2a: Start-up (lexical error)", Unit: "ns", Median: 5_000_000, IQR: 200_000, Target: 20_000_000, Status: "pass"},
+		},
+	}
+	if err := writeJSON(path, in); err != nil {
+		t.Fatalf("writeJSON: %v", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !strings.Contains(string(raw), `"missed_three_in_a_row": []`) {
+		t.Fatalf("expected empty JSON array for missed_three_in_a_row, got:\n%s", raw)
+	}
+	got, err := readJSON(path)
+	if err != nil {
+		t.Fatalf("readJSON: %v", err)
+	}
+	if got.CalibrationNS != in.CalibrationNS || got.Factor != in.Factor || len(got.Items) != 1 || len(got.MissedThreeInARow) != 0 {
+		t.Fatalf("round-trip mismatch: %+v", got)
+	}
+
+	if _, err := readJSON(filepath.Join(dir, "missing.json")); err == nil {
+		t.Fatal("expected error for missing file")
+	}
+	badPath := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(badPath, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readJSON(badPath); err == nil {
+		t.Fatal("expected error for invalid JSON")
+	}
+	emptyObj := filepath.Join(dir, "empty.json")
+	if err := os.WriteFile(emptyObj, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readJSON(emptyObj); err == nil {
+		t.Fatal("expected error for JSON missing items")
+	}
+}
