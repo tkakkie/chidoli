@@ -22,7 +22,8 @@ they are given, required or default (6.2): `zeroed()` takes any value type
 untyped declaration (**E4009**).
 
 Accepted: `let a: [4]i32 = zeroed()`, `var b: [3]f32 = filled(1.0)`.
-Rejected (E4009): `let a = zeroed()`, `var b = filled(1.0)`.
+Rejected (E4009): `let a = zeroed()`, `var b = filled(1.0)`. Rejected (E4001
+at `zeroed`): `var xs: []i32 = zeroed()`.
 
 **7.3** Assignment. `place = e` is allowed when the place is rooted in a `var`
 local or a `mut` parameter (the variable itself, or any field or element of it), or when the place
