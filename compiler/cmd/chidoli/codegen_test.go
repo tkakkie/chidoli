@@ -209,6 +209,75 @@ fn main() {
 	})
 }
 
+func TestZeroDeepComposites(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("struct Nest0 {\n    value: i32\n}\n\n")
+	for i := 1; i < 1000; i++ {
+		fmt.Fprintf(&source, "struct Nest%d {\n    child: Nest%d\n}\n\n", i, i-1)
+	}
+	arrayType := strings.Repeat("[1]", 450) + "i32"
+	source.WriteString("let global_record: Nest999 = zeroed()\n")
+	fmt.Fprintf(&source, "let global_array: %s = zeroed()\n\n", arrayType)
+	source.WriteString("fn main() {\n    let record: Nest999 = zeroed()\n")
+	fmt.Fprintf(&source, "    let array: %s = zeroed()\n", arrayType)
+	for _, name := range []string{"record", "global_record"} {
+		fmt.Fprintf(&source, "    print(%s%s.value)\n", name, strings.Repeat(".child", 999))
+	}
+	for _, name := range []string{"array", "global_array"} {
+		fmt.Fprintf(&source, "    print(%s%s)\n", name, strings.Repeat("[0]", 450))
+	}
+	source.WriteString("}\n")
+	runProgram(t, source.String(), "0\n0\n0\n0\n", "")
+}
+
+func TestStackCheckWithManyCopiedParameters(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("fn check(\n")
+	const count = 4096
+	for i := range count {
+		fmt.Fprintf(&source, "    p%d: i8,\n", i)
+	}
+	source.WriteString(") {\n")
+	params := source.String()
+	var body strings.Builder
+	for i := range count {
+		fmt.Fprintf(&body, "    assert(p%d == 1)\n", i)
+	}
+	main := "}\n\nfn main() {\n    check(\n" + strings.Repeat("        1,\n", count) + "    )\n}\n"
+	t.Run("used", func(t *testing.T) {
+		runProgram(t, params+body.String()+main, "", "")
+		runProgram(t, params+body.String()+main, "", "", "--sanitize")
+	})
+	t.Run("unused", func(t *testing.T) {
+		runProgram(t, params+main, "", "")
+		runProgram(t, params+main, "", "", "--sanitize")
+	})
+}
+
+func TestMutableListParameterReadsCurrentLength(t *testing.T) {
+	runProgram(t, `fn add(list: mut List[i32]) {
+    append(mut list, 42)
+}
+
+fn show(list: mut List[i32]) {
+    print(list.len)
+    add(mut list)
+    print(list.len)
+    print(list[0])
+    clear(mut list)
+    print(list.len)
+}
+
+fn main() {
+    arena a(8) {
+        var list: List[i32] = alloc_list(mut a, 2)
+        show(mut list)
+        print(list.len)
+    }
+}
+`, "0\n1\n42\n0\n0\n", "", "--sanitize")
+}
+
 func TestStackBudgetBoundaryAndRelease(t *testing.T) {
 	const source = `fn extra() {}
 fn leaf() {

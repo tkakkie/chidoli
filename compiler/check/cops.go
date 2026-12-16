@@ -61,7 +61,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		return g.callCode(n, t)
 	case *ast.ArrayLiteral:
 		if len(n.Elems) == 0 {
-			return g.storage(at, t, "{0}")
+			return g.zeroed(at, t)
 		}
 		r := g.storage(at, t, "")
 		for i, elem := range n.Elems {
@@ -83,13 +83,13 @@ func (g *cGenerator) binaryExprCode(n *ast.Binary, a string) string {
 	if n.Op.Kind == "and" || n.Op.Kind == "or" {
 		at := n.Op.Position
 		r := g.storage(at, g.info(n).typ, a)
-		test := r
-		if n.Op.Kind == "or" {
+		test, end := r, g.temp()
+		if n.Op.Kind == "and" {
 			test = "!" + test
 		}
-		g.emit(at, "if (%s) {", test)
+		g.emit(at, "if (%s) goto %s;", test, end)
 		g.emit(at, "%s = %s;", r, g.expression(n.Right))
-		g.emit(at, "}")
+		g.emit(at, "%s: ;", end)
 		return r
 	}
 	b := g.expression(n.Right)
@@ -109,7 +109,7 @@ func (g *cGenerator) literal(at lexer.Position, t *valueType, token lexer.Token,
 			data = g.temp()
 			g.emit(at, "static const uint8_t %s[%d] = %s;", data, len(token.Value), cString(string(token.Value)))
 		}
-		return g.storage(at, t, fmt.Sprintf("{%s, %d}", data, len(token.Value)))
+		return g.viewHeader(at, t, data, strconv.Itoa(len(token.Value)))
 	default:
 		panic("unexpected literal token")
 	}
@@ -126,14 +126,10 @@ func (g *cGenerator) access(e ast.Expr) string {
 }
 
 func (g *cGenerator) nameAccess(n *ast.Name) string {
-	name := user(n.Token.Text)
-	if pointer, ok := g.pointerParams[n.Token.Text]; ok {
-		if pointer {
-			return "(*chd_args->" + name + ")"
-		}
-		return "chd_args->" + name
+	if access := g.paramAccess[n.Token.Text]; access != "" {
+		return access
 	}
-	return name
+	return user(n.Token.Text)
 }
 
 // Each step either extends a designator or loads a value from it. Keep the
@@ -364,7 +360,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 		count := bytes + ".len"
 		p := g.allocate(at, primitives["u8"], args[0], count)
 		g.emit(at, "if (%s != 0) memcpy(%s, %s.p, (size_t)%s);", count, p, bytes, count)
-		return g.storage(at, t, fmt.Sprintf("{%s, %s}", p, count))
+		return g.viewHeader(at, t, p, count)
 	case "append":
 		list := args[0]
 		g.guard(fmt.Sprintf("%s->len == %s->cap", list, list), "R0504", at, "list is full")
@@ -380,10 +376,10 @@ func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 		// The operand's materialization is the copy's result temporary.
 		return args[0]
 	case "zeroed":
-		return g.storage(at, t, "{0}")
+		return g.zeroed(at, t)
 	case "filled":
 		if t.length == 0 {
-			return g.storage(at, t, "{0}")
+			return g.zeroed(at, t)
 		}
 		r, i := g.storage(at, t, ""), g.temp()
 		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.length, i, r, i, args[0])
@@ -403,6 +399,28 @@ func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 	return ""
 }
 
+func (g *cGenerator) zeroed(at lexer.Position, t *valueType) string {
+	switch {
+	case t == primitives["bool"]:
+		return g.storage(at, t, "false")
+	case t.numeric():
+		return g.storage(at, t, "0")
+	case t.array() || t.record != nil:
+		r := g.storage(at, t, "")
+		g.emit(at, "memset(&%s, 0, sizeof %s);", r, r)
+		return r
+	default:
+		panic("unexpected zeroed type")
+	}
+}
+
+// Construct headers by assignment so they fit even in the deepest block.
+func (g *cGenerator) viewHeader(at lexer.Position, t *valueType, p, length string) string {
+	r := g.storage(at, t, "")
+	g.emit(at, "%s.p = %s; %s.len = %s;", r, p, r, length)
+	return r
+}
+
 func (g *cGenerator) allocate(at lexer.Position, elem *valueType, arena, count string) string {
 	p, element := g.temp(), g.cType(elem)
 	g.emit(at, "%s *%s = chd_alloc(%s, %s, sizeof(%s), _Alignof(%s), %d, %d);",
@@ -415,7 +433,9 @@ func (g *cGenerator) allocationCode(at lexer.Position, name string, t *valueType
 	p := g.allocate(at, t.elem, args[0], n)
 	switch name {
 	case "alloc_list":
-		return g.storage(at, t, fmt.Sprintf("{%s, 0, %s}", p, n))
+		r := g.viewHeader(at, t, p, "0")
+		g.emit(at, "%s.cap = %s;", r, n)
+		return r
 	case "alloc_zeroed":
 		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
 	case "alloc_filled":
@@ -424,7 +444,7 @@ func (g *cGenerator) allocationCode(at lexer.Position, name string, t *valueType
 	default:
 		panic("unexpected allocation builtin")
 	}
-	return g.storage(at, t, fmt.Sprintf("{%s, %s}", p, n))
+	return g.viewHeader(at, t, p, n)
 }
 
 func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *valueType) string {
@@ -450,9 +470,9 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *valueType) string
 				p = fmt.Sprintf("(%s *)%s", g.cType(want.elem), p)
 			}
 		}
-		return g.storage(at, want, fmt.Sprintf("{%s, %d}", p, info.typ.length))
+		return g.viewHeader(at, want, p, strconv.FormatInt(info.typ.length, 10))
 	case want.kind == sliceKind && info.typ.kind == listKind:
-		return g.storage(at, want, fmt.Sprintf("{%s.p, %s.len}", base, base))
+		return g.viewHeader(at, want, base+".p", base+".len")
 	default:
 		if info.place {
 			return g.storage(at, want, base)
