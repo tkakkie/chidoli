@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-chidoli v0.0.1. Compile-time targets are described in
+chidoli v0.0.2. Compile-time targets are described in
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (and decision
 D26). Run-time targets are described in
 [`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (and
@@ -114,21 +114,25 @@ usage.
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
 | 3 | Full `chidoli build` (including C compilation) of Appendix A, 1,000 lines, and 10,000 lines | 300 ms; 500 ms; 5 s |
-| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across 1,000 / 5,000 / 10,000 / 50,000-line programs and 300 / 3,000-line long functions | 25x |
+| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendix A, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |
 
 ## Run-time workloads
 
-Each workload has three versions doing the same computation on the same
-stack-allocated data layout: `.chi`, `_checked.c` (hand-written C with
-`__builtin_*_overflow`, division/remainder, and bounds checks), and
-`_unchecked.c` (hand-written C without checks). Inputs depend on a runtime
-`bias` derived from the monotonic clock so the optimizer cannot precompute the
-work. Each program runs 50 warm-up frames and 1,000 measured frames, prints
-each frame's nanoseconds and a checksum of every element outside the timed
-region, and performs zero heap allocations (v0.0.1 has no allocator).
+Each workload has three versions doing the same computation on the same data
+layout: `.chi`, `_checked.c` (hand-written C with `__builtin_*_overflow`,
+division/remainder, and bounds checks), and `_unchecked.c` (hand-written C
+without checks). Inputs depend on a runtime `bias` derived from the monotonic
+clock so the optimizer cannot precompute the work. Each program runs 50
+warm-up frames and 1,000 measured frames, and prints each frame's nanoseconds
+and a checksum of every element outside the timed region.
+
+The first four workloads (`particles_aos`, `particles_soa`, `integers`,
+`collision`) are kept from v0.0.1: they use the stack only and do not measure
+slices, lists, arenas, or strings. `slices` measures v0.0.2 slice parameters
+over arena-allocated memory (lists and strings are not yet measured).
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -136,6 +140,7 @@ region, and performs zero heap allocations (v0.0.1 has no allocator).
 | `particles_soa` | Same particle update over four `[count]f32` arrays | 1,000,000 | 1.05x | 1.10x |
 | `integers` | Integer aggregation with checked `+`, `*`, and indexing | 500,000 | 1.05x | 1.50x |
 | `collision` | Pairwise float distance checks with bounce branches and hit counters | 1,000 | 1.05x | 1.50x |
+| `slices` | `axpy` (`ys[i] += k * xs[i]`) and 3-point average over arena-allocated `[]f32` slices | 1,000,000 | 1.05x | 1.10x |
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
 workload. The figures against unchecked C (`1.10x` for float-heavy workloads,

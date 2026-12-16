@@ -16,9 +16,45 @@ import (
 
 type workload struct {
 	name, file, group string
+	measureC          bool
 	src               []byte
 	stats             gen.Stats
 	netC              int
+}
+
+func buildWorkloads() []*workload {
+	mk := func(name, file, group string, measureC bool, src []byte) *workload {
+		return &workload{name: name, file: file, group: group, measureC: measureC, src: src, stats: gen.Measure(src)}
+	}
+	return []*workload{
+		mk("Appendix A", "appa.chi", "", true, gen.AppendixA()),
+		mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)),
+		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
+		mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)),
+		mk("Program 50,000", "p50k.chi", "prog", true, gen.Program(50000)),
+		mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)),
+		mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)),
+		mk("LateError 10,000", "late10k.chi", "", false, gen.LateError(10000)),
+	}
+}
+
+func maxCLinearity(workloads []*workload) float64 {
+	maxLin := 0.0
+	for i := 0; i < len(workloads); i++ {
+		for j := i + 1; j < len(workloads); j++ {
+			a, b := workloads[i], workloads[j]
+			if a.group == "" || a.group != b.group {
+				continue
+			}
+			if len(a.src) > len(b.src) {
+				a, b = b, a
+			}
+			if lin := (float64(b.netC) / float64(a.netC)) / (float64(len(b.src)) / float64(len(a.src))); lin > maxLin {
+				maxLin = lin
+			}
+		}
+	}
+	return maxLin
 }
 
 type row struct{ item, median, iqr, target, status string }
@@ -117,18 +153,8 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		}
 	}
 
-	mk := func(name, file, group string, src []byte) *workload {
-		return &workload{name: name, file: file, group: group, src: src, stats: gen.Measure(src)}
-	}
-	appA := mk("Appendix A", "appa.chi", "", gen.AppendixA())
-	p1k := mk("Program 1,000", "p1k.chi", "prog", gen.Program(1000))
-	p5k := mk("Program 5,000", "p5k.chi", "prog", gen.Program(5000))
-	p10k := mk("Program 10,000", "p10k.chi", "prog", gen.Program(10000))
-	p50k := mk("Program 50,000", "p50k.chi", "prog", gen.Program(50000))
-	lf300 := mk("LongFunction 300", "lf300.chi", "long", gen.LongFunction(300))
-	lf3000 := mk("LongFunction 3,000", "lf3000.chi", "long", gen.LongFunction(3000))
-	late10k := mk("LateError 10,000", "late10k.chi", "", gen.LateError(10000))
-	workloads := []*workload{appA, p1k, p5k, p10k, p50k, lf300, lf3000, late10k}
+	workloads := buildWorkloads()
+	appA, p1k, p10k, late10k := workloads[0], workloads[1], workloads[3], workloads[7]
 
 	var rows []row
 	var jsonItems []jsonItem
@@ -225,7 +251,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		return 2, fmt.Errorf("item 4 baseline: %w", err)
 	}
 	for _, w := range workloads {
-		if w.group == "" {
+		if !w.measureC {
 			continue
 		}
 		cBytes, err := emitCSize(bin, curDir, w.file, w.src)
@@ -245,21 +271,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		})
 	}
 
-	maxLin := 0.0
-	for i := 0; i < len(workloads); i++ {
-		for j := i + 1; j < len(workloads); j++ {
-			a, b := workloads[i], workloads[j]
-			if a.group == "" || a.group != b.group {
-				continue
-			}
-			if len(a.src) > len(b.src) {
-				a, b = b, a
-			}
-			if lin := (float64(b.netC) / float64(a.netC)) / (float64(len(b.src)) / float64(len(a.src))); lin > maxLin {
-				maxLin = lin
-			}
-		}
-	}
+	maxLin := maxCLinearity(workloads)
 	linStatus := "pass"
 	if maxLin > target4Linear {
 		linStatus, missed, linearityMissed = "miss", true, true

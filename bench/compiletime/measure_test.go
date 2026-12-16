@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,74 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 			}
 			seen[key] = len(seen) + 1
 		}
+	}
+}
+
+func TestWorkloadsMeasureAppendixAWithoutLinearity(t *testing.T) {
+	ws := buildWorkloads()
+	var appA, late *workload
+	for _, w := range ws {
+		switch w.name {
+		case "Appendix A":
+			appA = w
+		case "LateError 10,000":
+			late = w
+		}
+	}
+	if appA == nil {
+		t.Fatal("Appendix A workload missing")
+	}
+	if !appA.measureC {
+		t.Fatal("Appendix A must be measured for item 4 (measureC=true)")
+	}
+	if appA.group != "" {
+		t.Fatalf("Appendix A must not be in a linearity group, got %q", appA.group)
+	}
+	if late == nil || late.measureC {
+		t.Fatal("LateError workload must not be measured for item 4")
+	}
+
+	// Set linear netC for grouped workloads and an unusually small netC for
+	// Appendix A: if Appendix A accidentally enters a linearity group (as the
+	// smaller workload), its small denominator raises maxCLinearity well above 1.0.
+	for _, w := range ws {
+		w.netC = len(w.src) * 20
+	}
+	appA.netC = len(appA.src)
+	if got := maxCLinearity(ws); got < 0.99 || got > 1.01 {
+		t.Fatalf("maxCLinearity = %.3f, want 1.000 (Appendix A leaked into linearity)", got)
+	}
+}
+
+func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com/test\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// smallpkg has a tiny build file and a huge _test.go file.
+	write("compiler/smallpkg/a.go", "package smallpkg\nconst X = 1\n")
+	write("compiler/smallpkg/a_test.go", "package smallpkg\n// "+strings.Repeat("x", 10000)+"\n")
+	// ignoredpkg has a huge file excluded by build tag.
+	write("compiler/ignoredpkg/c.go", "//go:build ignore\n\npackage ignoredpkg\n// "+strings.Repeat("z", 10000)+"\n")
+	// bigpkg has the largest non-test, built Go file.
+	write("compiler/bigpkg/b.go", "package bigpkg\n// "+strings.Repeat("y", 500)+"\n")
+
+	got, err := setupGoBuildCopy(repo, t.TempDir())
+	if err != nil {
+		t.Fatalf("setupGoBuildCopy: %v", err)
+	}
+	wantPkg := filepath.Join("compiler", "bigpkg")
+	if got.pkgRel != wantPkg {
+		t.Fatalf("setupGoBuildCopy chose %q, want %q (must ignore _test.go and excluded files)", got.pkgRel, wantPkg)
 	}
 }
