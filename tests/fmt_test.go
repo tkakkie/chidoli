@@ -20,15 +20,16 @@ var fmtPairNameRe = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 
 // nonCanonicalConformanceTests lists the run, stop, and later-phase tests in
 // tests/v0.0.2/ that intentionally do not use the canonical layout of 16.2.
-// Keep this slice sorted by path.
+// line is the one fmt --check names (16.4). Keep this slice sorted by path.
 var nonCanonicalConformanceTests = []struct {
 	path   string
+	line   int
 	reason string
 }{
-	{"v0.0.2/02/crlf_line_endings.chi", "line 1: rule 16.2 Line endings (CRLF instead of LF)"},
-	{"v0.0.2/02/no_final_newline.chi", "line 8: rule 16.2 Line endings (missing final newline)"},
-	{"v0.0.2/03/empty_blocks_and_else_if.chi", "line 17: rule 16.2 Block braces ({ } instead of {}); line 19: rule 16.2 Blank lines (blank line before })"},
-	{"v0.0.2/06/literal_range_valid.chi", "line 18: rule 16.2 Spaces (a space after a unary -, the point of the test)"},
+	{"v0.0.2/02/crlf_line_endings.chi", 1, "rule 16.2 Line endings (CRLF instead of LF)"},
+	{"v0.0.2/02/no_final_newline.chi", 8, "rule 16.2 Line endings (missing final newline)"},
+	{"v0.0.2/03/empty_blocks_and_else_if.chi", 17, "rule 16.2 Block braces ({ } instead of {}); line 19: rule 16.2 Blank lines (blank line before })"},
+	{"v0.0.2/06/literal_range_valid.chi", 18, "rule 16.2 Spaces (a space after a unary -, the point of the test)"},
 }
 
 // phase5LenE5008 lists E5008 tests that check a .len target (phase 5 of 13.3),
@@ -359,7 +360,7 @@ func TestFmtConformanceCorpus(t *testing.T) {
 		testSet[p] = true
 	}
 
-	nonCanonical := make(map[string]string, len(nonCanonicalConformanceTests))
+	nonCanonical := make(map[string]int, len(nonCanonicalConformanceTests))
 	prev := ""
 	for _, entry := range nonCanonicalConformanceTests {
 		if entry.path <= prev {
@@ -369,7 +370,7 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			t.Fatalf("nonCanonicalConformanceTests entry %q does not exist", entry.path)
 		}
 		prev = entry.path
-		nonCanonical[entry.path] = entry.reason
+		nonCanonical[entry.path] = entry.line
 	}
 
 	for _, relPath := range allV2 {
@@ -414,9 +415,9 @@ func TestFmtConformanceCorpus(t *testing.T) {
 				t.Fatalf("writing %s: %v", p, err)
 			}
 			res := runner.execCmd(dir, runner.bin, "fmt", "--check", baseName)
-			if reason, bad := nonCanonical[relPath]; bad {
-				fmtFail(t, listed, runner.checkExecOK(res, 1, "fmt --check ("+reason+")", nil))
-				fmtFail(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:", baseName)))
+			if line, bad := nonCanonical[relPath]; bad {
+				fmtFail(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
+				fmtFail(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
 			} else {
 				fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
 			}
