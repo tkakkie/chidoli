@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -16,10 +17,10 @@ func main() {
 }
 
 func runCLI(args []string) int {
-	return runCLIWithOpts(args, interp.RunOptions{WriteLine: writeStdoutLine})
+	return runCLIWithOpts(args, interp.RunOptions{WriteLine: writeStdoutLine}, os.Stderr)
 }
 
-func runCLIWithOpts(args []string, opts interp.RunOptions) int {
+func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int {
 	signal.Ignore(syscall.SIGPIPE, syscall.SIGXFSZ)
 
 	var filePath string
@@ -29,17 +30,17 @@ func runCLIWithOpts(args []string, opts interp.RunOptions) int {
 		if strings.HasPrefix(arg, "-") {
 			if arg == "--virtual-clock" {
 				if virtualClock {
-					fmt.Fprintf(os.Stderr, "usage error: repeated option %s\n", arg)
+					fmt.Fprintf(stderr, "usage error: repeated option %s\n", arg)
 					return 2
 				}
 				virtualClock = true
 				continue
 			}
-			fmt.Fprintf(os.Stderr, "usage error: unknown option %s\n", arg)
+			fmt.Fprintf(stderr, "usage error: unknown option %s\n", arg)
 			return 2
 		}
 		if hasFile {
-			fmt.Fprintf(os.Stderr, "usage error: more than one source file\n")
+			fmt.Fprintf(stderr, "usage error: more than one source file\n")
 			return 2
 		}
 		filePath = arg
@@ -47,38 +48,38 @@ func runCLIWithOpts(args []string, opts interp.RunOptions) int {
 	}
 
 	if !hasFile {
-		fmt.Fprintf(os.Stderr, "usage error: missing source file\n")
+		fmt.Fprintf(stderr, "usage error: missing source file\n")
 		return 2
 	}
 	if !validSourcePath(filePath) {
-		fmt.Fprintf(os.Stderr, "usage error: invalid source path %q\n", filePath)
+		fmt.Fprintf(stderr, "usage error: invalid source path %q\n", filePath)
 		return 2
 	}
 
 	info, err := os.Stat(filePath)
 	if err != nil || info.IsDir() {
-		fmt.Fprintf(os.Stderr, "usage error: cannot read %s\n", filePath)
+		fmt.Fprintf(stderr, "usage error: cannot read %s\n", filePath)
 		return 2
 	}
 	src, err := os.ReadFile(filePath)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "usage error: cannot read %s: %v\n", filePath, err)
+		fmt.Fprintf(stderr, "usage error: cannot read %s: %v\n", filePath, err)
 		return 2
 	}
 
 	tokens, err := interp.Lex(src)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "lex error: %v\n", err)
+		fmt.Fprintf(stderr, "lex error: %v\n", err)
 		return 1
 	}
 	prog, err := interp.Parse(tokens)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "parse error: %v\n", err)
+		fmt.Fprintf(stderr, "parse error: %v\n", err)
 		return 1
 	}
 	checked, err := interp.Check(prog)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "check error: %v\n", err)
+		fmt.Fprintf(stderr, "check error: %v\n", err)
 		return 1
 	}
 
@@ -92,10 +93,10 @@ func runCLIWithOpts(args []string, opts interp.RunOptions) int {
 			return 104
 		}
 		if stop.IsInternal {
-			_, _ = fmt.Fprintf(os.Stderr, "internal: %s\n", stop.Msg)
+			_, _ = fmt.Fprintf(stderr, "internal: %s\n", stop.Msg)
 			return 3
 		}
-		_, _ = fmt.Fprintf(os.Stderr, "stop[%s] %s:%d:%d: %s\n",
+		_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
 			stop.Code, filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 		return 101
 	}

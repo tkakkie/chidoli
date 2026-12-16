@@ -118,6 +118,7 @@ type sliceView struct {
 	elemSize int64
 	length   int64
 	viewID   uint64
+	listPtr  *listHeader
 }
 
 type strView struct {
@@ -294,7 +295,7 @@ func (idx *borrowIndex) add(rec borrowRec) {
 		}
 		idx.views[rec.viewID]++
 	}
-	if rec.mem != nil {
+	if rec.mem != nil && rec.start < rec.end {
 		if idx.mems == nil {
 			idx.mems = make(map[*memObj]map[memSpan]int)
 		}
@@ -330,7 +331,7 @@ func (idx *borrowIndex) remove(rec borrowRec) {
 			idx.views[rec.viewID] = n
 		}
 	}
-	if rec.mem != nil {
+	if rec.mem != nil && rec.start < rec.end {
 		if spans := idx.mems[rec.mem]; spans != nil {
 			sp := memSpan{start: rec.start, end: rec.end}
 			if n := spans[sp] - 1; n <= 0 {
@@ -358,7 +359,7 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 		*comparisons++
 		return true
 	}
-	if rec.mem != nil {
+	if rec.mem != nil && rec.start < rec.end {
 		for sp := range idx.mems[rec.mem] {
 			*comparisons++
 			if spansOverlap(sp.start, sp.end, rec.start, rec.end) {
@@ -370,16 +371,7 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 }
 
 func spansOverlap(aStart, aEnd, bStart, bEnd int64) bool {
-	if aStart < aEnd && bStart < bEnd {
-		return aStart < bEnd && bStart < aEnd
-	}
-	if aStart == aEnd && bStart == bEnd {
-		return aStart == bStart
-	}
-	if aStart == aEnd {
-		return bStart <= aStart && aStart < bEnd
-	}
-	return aStart <= bStart && bStart < aEnd
+	return aStart < aEnd && bStart < bEnd && aStart < bEnd && bStart < aEnd
 }
 
 func (ev *evaluator) checkBorrowConflict(rec borrowRec, callName string) {
@@ -605,28 +597,31 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			}
 			checkArena(sv.mem)
 			checkInit(sv.mem, sv.off, sv.length*sv.elemSize)
-			mem := sv.mem
-			end := sv.off + sv.length*sv.elemSize
-			if sv.viewID != 0 && sv.off == end {
-				mem = nil
-			}
 			rec := borrowRec{
-				isMut:  isMut,
-				viewID: sv.viewID,
-				mem:    mem,
-				start:  sv.off,
-				end:    end,
+				isMut:   isMut,
+				listPtr: sv.listPtr,
+				viewID:  sv.viewID,
+				mem:     sv.mem,
+				start:   sv.off,
+				end:     sv.off + sv.length*sv.elemSize,
 			}
 			return localSlot{ref: sv}, rec
 		case TyArray:
 			checkArena(p.mem)
 			checkInit(p.mem, p.off, p.typ.Size)
-			sv := &sliceView{mem: p.mem, off: p.off, elemSize: p.typ.Elem.Size, length: p.typ.Len}
+			sv := &sliceView{
+				mem:      p.mem,
+				off:      p.off,
+				elemSize: p.typ.Elem.Size,
+				length:   p.typ.Len,
+				viewID:   ev.nextID(),
+			}
 			rec := borrowRec{
-				isMut: isMut,
-				mem:   p.mem,
-				start: p.off,
-				end:   p.off + p.typ.Len*p.typ.Elem.Size,
+				isMut:  isMut,
+				viewID: sv.viewID,
+				mem:    p.mem,
+				start:  p.off,
+				end:    p.off + p.typ.Size,
 			}
 			return localSlot{ref: sv}, rec
 		case TyList:
@@ -635,18 +630,19 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				internalf("access through uninitialized list")
 			}
 			checkArena(lh.mem)
-			sv := &sliceView{mem: lh.mem, off: lh.off, elemSize: lh.elemSize, length: lh.length}
-			mem := lh.mem
-			end := lh.off + lh.length*lh.elemSize
-			if lh.off == end {
-				mem = nil
+			sv := &sliceView{
+				mem:      lh.mem,
+				off:      lh.off,
+				elemSize: lh.elemSize,
+				length:   lh.length,
+				listPtr:  lh,
 			}
 			rec := borrowRec{
 				isMut:   isMut,
 				listPtr: lh,
-				mem:     mem,
+				mem:     lh.mem,
 				start:   lh.off,
-				end:     end,
+				end:     lh.off + lh.length*lh.elemSize,
 			}
 			return localSlot{ref: sv}, rec
 		default:
@@ -659,17 +655,12 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			internalf("access through uninitialized list")
 		}
 		checkArena(lh.mem)
-		mem := lh.mem
-		end := lh.off + lh.capacity*lh.elemSize
-		if lh.off == end {
-			mem = nil
-		}
 		rec := borrowRec{
 			isMut:   isMut,
 			listPtr: lh,
-			mem:     mem,
+			mem:     lh.mem,
 			start:   lh.off,
-			end:     end,
+			end:     lh.off + lh.capacity*lh.elemSize,
 		}
 		return localSlot{ref: lh}, rec
 	case TyStr:
@@ -678,16 +669,11 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			internalf("access through uninitialized string")
 		}
 		checkArena(sv.mem)
-		mem := sv.mem
-		end := sv.off + sv.length
-		if sv.off == end {
-			mem = nil
-		}
 		rec := borrowRec{
 			isMut: isMut,
-			mem:   mem,
+			mem:   sv.mem,
 			start: sv.off,
-			end:   end,
+			end:   sv.off + sv.length,
 		}
 		return localSlot{ref: sv}, rec
 	case TyArena:

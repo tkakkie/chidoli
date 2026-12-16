@@ -536,7 +536,7 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			if ins.typ.Kind == TySlice && ins.typ2.Kind == TyArray {
 				mem := &memObj{id: ev.nextID(), buf: v.bytes()}
-				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len}})
+				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len, viewID: ev.nextID()}})
 			} else {
 				ev.pushArg(ev.newValueSlot(ins.typ, v))
 			}
@@ -551,7 +551,7 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			switch ins.typ.Kind {
 			case TyArray:
-				sv := &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
+				sv := &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len, viewID: ev.nextID()}
 				ev.pushArg(localSlot{ref: sv})
 			case TySlice:
 				sv, _ := v.ref.(*sliceView)
