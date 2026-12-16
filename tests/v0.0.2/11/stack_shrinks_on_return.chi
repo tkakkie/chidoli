@@ -1,0 +1,23 @@
+// rule: 11.3
+// expect: run
+// stdout:
+// 0
+// 1
+// 2
+// 3
+// 4
+// end
+// cost(main) = 256 + 8 (i) + 8 (0) + 8 (5) + 8 (i) = 288
+// cost(heavy) = 256 + 8 (n) + 16,777,216 (a) + 16,777,216 (zeroed())
+//             + 8 (n) + 8 (0) + 1 (a[0]) + 8 (i64(a[0])) + 8 (n + i64(a[0]))
+//             = 33,554,729 (> 32 MiB; succeeds 5 times sequentially)
+fn heavy(n: i64) {
+    let a: [16777216]u8 = zeroed()
+    print(n + i64(a[0]))
+}
+
+fn main() {
+    for i in 0..5 {
+        heavy(i)
+    }
+}

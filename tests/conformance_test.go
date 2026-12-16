@@ -16,6 +16,8 @@ import (
 	"time"
 )
 
+var testVersions = []string{"v0.0.1", "v0.0.2"}
+
 const (
 	defaultProcessTimeout  = 10 * time.Second
 	sanitizeProcessTimeout = 30 * time.Second
@@ -88,7 +90,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	}
 
 	bin := buildImpl(t, cfg.cmdDir, cfg.binName)
-	allTests, err := discoverTests("v0.0.1")
+	allTests, err := discoverTests(testVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -149,16 +151,21 @@ func buildImpl(t *testing.T, cmdDir, binName string) string {
 	return binPath
 }
 
-func discoverTests(root string) ([]string, error) {
+func discoverTests(roots ...string) ([]string, error) {
 	var paths []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr == nil && !d.IsDir() && filepath.Ext(d.Name()) == ".chi" {
-			paths = append(paths, filepath.ToSlash(path))
+	for _, root := range roots {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr == nil && !d.IsDir() && filepath.Ext(d.Name()) == ".chi" {
+				paths = append(paths, filepath.ToSlash(path))
+			}
+			return walkErr
+		})
+		if err != nil {
+			return nil, err
 		}
-		return walkErr
-	})
+	}
 	sort.Strings(paths)
-	return paths, err
+	return paths, nil
 }
 
 func loadConformanceList(listPath string, allTests []string) (map[string]bool, error) {

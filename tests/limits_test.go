@@ -244,6 +244,15 @@ func sectionListed(allTests []string, required map[string]bool, prefix string) b
 	return found
 }
 
+func anyVersionSectionListed(allTests []string, required map[string]bool, versions []string, section string) bool {
+	for _, v := range versions {
+		if sectionListed(allTests, required, v+"/"+section+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // TestCompilerLimits checks the large implementation limits of rule 12.6
 // (file size, token count, struct fields, function parameters, array literal elements)
 // using generated sources written only to a temporary directory.
@@ -264,7 +273,7 @@ func TestCompilerLimits(t *testing.T) {
 		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
 	}
 
-	allTests, err := discoverTests("v0.0.1")
+	allTests, err := discoverTests(testVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -272,10 +281,10 @@ func TestCompilerLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := sectionListed(allTests, required, "v0.0.1/12/")
+	listed := anyVersionSectionListed(allTests, required, testVersions, "12")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skip("v0.0.1/12/ not listed in ../compiler/conformance.txt; set CHIDOLI_ALL=1 to run")
+		t.Skipf("no version's 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")

@@ -1,0 +1,10 @@
+// rule: 9.3
+// expect: compile-error E6001 line 9 column 13
+struct Bag {
+    items: [2]i32
+}
+
+fn main() {
+    let bag = Bag{items: [1, 2]}
+    var b = bag
+}

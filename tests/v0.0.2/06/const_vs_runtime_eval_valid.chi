@@ -1,0 +1,15 @@
+// rule: 6.9
+// expect: run
+// stdout:
+// 42
+// end
+let big: i32 = 2147483647
+
+fn main() {
+    if false {
+        print(big + 1)
+        print(1 / 0)
+        print(i8(200))
+    }
+    print(42)
+}

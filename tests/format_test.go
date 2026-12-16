@@ -115,26 +115,27 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 }
 
 func TestConformanceFormat(t *testing.T) {
-	const root = "v0.0.1"
-	count := 0
+	for _, root := range testVersions {
+		count := 0
 
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			t.Errorf("%s: walk error: %v", displayPath(path), walkErr)
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				t.Errorf("%s: walk error: %v", displayPath(path), walkErr)
+				return nil
+			}
+			if d.IsDir() || filepath.Ext(d.Name()) != ".chi" {
+				return nil
+			}
+			count++
+			checkTestFile(t, root, path)
 			return nil
+		})
+		if err != nil {
+			t.Fatalf("walking %s: %v", displayPath(root), err)
 		}
-		if d.IsDir() || filepath.Ext(d.Name()) != ".chi" {
-			return nil
+		if count == 0 {
+			t.Fatalf("no .chi test files found under %s", displayPath(root))
 		}
-		count++
-		checkTestFile(t, root, path)
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walking %s: %v", displayPath(root), err)
-	}
-	if count == 0 {
-		t.Fatalf("no .chi test files found under %s", displayPath(root))
 	}
 }
 
@@ -154,7 +155,7 @@ func checkTestFile(t *testing.T, root, path string) {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	sectionDir := ""
 	if len(parts) != 2 {
-		t.Errorf("%s:1: path must match tests/v0.0.1/<two-digit section>/<lower_case_words>.chi", disp)
+		t.Errorf("%s:1: path must match tests/%s/<two-digit section>/<lower_case_words>.chi", disp, root)
 	} else {
 		sectionDir = parts[0]
 		if !sectionDirRe.MatchString(sectionDir) {

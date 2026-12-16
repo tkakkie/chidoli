@@ -1,0 +1,7 @@
+// rule: 6.5, 7.3, 11.2
+// expect: stop R0101 line 5 column 7
+fn main() {
+    var x: i64 = -9223372036854775808
+    x /= -1
+    print(x)
+}

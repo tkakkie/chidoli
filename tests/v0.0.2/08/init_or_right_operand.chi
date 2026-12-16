@@ -1,0 +1,7 @@
+// rule: 8.1
+// expect: compile-error E5001 line 5 column 21
+fn main() {
+    var x: bool
+    let r = true or x
+    print(r)
+}

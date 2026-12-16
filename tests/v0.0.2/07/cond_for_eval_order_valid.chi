@@ -1,0 +1,27 @@
+// rule: 7.5, 7.6
+// expect: run
+// stdout:
+// 0
+// 100
+// 1
+// 101
+// 2
+// 102
+// 3
+// 9
+// end
+fn check(i: i32, limit: i32) -> bool {
+    print(i)
+    return i < limit
+}
+
+fn main() {
+    var i: i32 = 0
+    for check(i, 3) {
+        print(100 + i)
+        i += 1
+    }
+    for check(9, 0) {
+        print(999)
+    }
+}

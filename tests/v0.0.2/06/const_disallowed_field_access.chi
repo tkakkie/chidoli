@@ -1,0 +1,10 @@
+// rule: 6.9
+// expect: compile-error E7002 line 8 column 10
+struct Point {
+    x: i32
+}
+
+let p: Point = Point{x: 1}
+let v = p.x
+
+fn main() {}

@@ -1,0 +1,9 @@
+// rule: 12.6, 13.3
+// expect: compile-error E9001 line 7 column 5
+let a: [n]u8 = zeroed()
+let b: [n]u8 = zeroed()
+let c: [n]u8 = zeroed()
+let d: [n]u8 = zeroed()
+let n: i64 = 16777216
+
+fn main() {}

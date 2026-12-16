@@ -1,0 +1,11 @@
+// rule: 11.3, 11.5
+// expect: compile-error E4019 line 4 column 4
+// cost(big_params) = 256 + 16,777,216 * 3 + 16,776,961 = 67,108,865 (> 64 MiB)
+fn big_params(
+    a: [16777216]u8,
+    b: [16777216]u8,
+    c: [16777216]u8,
+    d: [16776961]u8,
+) {}
+
+fn main() {}

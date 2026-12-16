@@ -1,0 +1,65 @@
+// rule: 10.1
+// expect: run
+// stdout:
+// 255
+// 254
+// 0
+// 128
+// 128
+// 65535
+// 65534
+// 0
+// 32768
+// 32768
+// 4294967295
+// 4294967294
+// 0
+// 2147483648
+// 2147483648
+// 18446744073709551615
+// 18446744073709551614
+// 0
+// 9223372036854775808
+// 9223372036854775808
+// end
+fn main() {
+    let s8: u8 = 7
+    let u8_one: u8 = 1
+    let u8_hi: u8 = 128
+    let u8_max: u8 = 255
+    print(wrapping_shl(u8_max, 0))
+    print(wrapping_shl(u8_max, 1))
+    print(wrapping_shl(u8_hi, 1))
+    print(wrapping_shl(u8_one, s8))
+    print(wrapping_shl(u8_max, s8))
+
+    let s16: u16 = 15
+    let u16_one: u16 = 1
+    let u16_hi: u16 = 32768
+    let u16_max: u16 = 65535
+    print(wrapping_shl(u16_max, 0))
+    print(wrapping_shl(u16_max, 1))
+    print(wrapping_shl(u16_hi, 1))
+    print(wrapping_shl(u16_one, s16))
+    print(wrapping_shl(u16_max, s16))
+
+    let s32: u32 = 31
+    let u32_one: u32 = 1
+    let u32_hi: u32 = 2147483648
+    let u32_max: u32 = 4294967295
+    print(wrapping_shl(u32_max, 0))
+    print(wrapping_shl(u32_max, 1))
+    print(wrapping_shl(u32_hi, 1))
+    print(wrapping_shl(u32_one, s32))
+    print(wrapping_shl(u32_max, s32))
+
+    let s64: u64 = 63
+    let u64_one: u64 = 1
+    let u64_hi: u64 = 9223372036854775808
+    let u64_max: u64 = 18446744073709551615
+    print(wrapping_shl(u64_max, 0))
+    print(wrapping_shl(u64_max, 1))
+    print(wrapping_shl(u64_hi, 1))
+    print(wrapping_shl(u64_one, s64))
+    print(wrapping_shl(u64_max, s64))
+}
