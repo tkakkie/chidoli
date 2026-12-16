@@ -69,6 +69,9 @@ func (c *checker) sharedCall(n *ast.Call, want *valueType) expression {
 		}
 		switch c.explicitCopy(arg.typ, make(map[*ast.Struct]bool)) {
 		case 1:
+			if c.copies != nil {
+				c.copies[n.Callee.Position] = arg.typ
+			}
 			return computed(arg.typ, []expression{arg}, func(v []*value) *value { return v[0] })
 		case -1:
 			return expression{typ: unknown}

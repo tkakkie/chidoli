@@ -23,6 +23,24 @@ func parse(t *testing.T, source string) *ast.Program {
 	return tree
 }
 
+func TestRecordCopyInArrayLength(t *testing.T) {
+	const source = `let base: [2]i32 = [1, 2]
+struct Sized {
+    data: [copy(base)]u8
+}
+fn main() {}
+`
+	at := lexer.Position{Line: 3, Column: 12}
+	copies := make(map[lexer.Position]*valueType)
+	_, diagnostic := analyzeProgram(parse(t, source), copies)
+	if diagnostic == nil || diagnostic.Code != "E4010" || diagnostic.Position != at {
+		t.Fatalf("got diagnostic %+v, want E4010 at %+v", diagnostic, at)
+	}
+	if typ := copies[at]; len(copies) != 1 || typ == nil || typ.size != 8 {
+		t.Fatalf("got copies %v, want one 8-byte copy at %+v", copies, at)
+	}
+}
+
 // @ marks the expected diagnostic anchor.
 func marked(t *testing.T, source string) (string, lexer.Position) {
 	t.Helper()

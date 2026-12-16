@@ -5,15 +5,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "check" {
+		// A closed stdout pipe must return a usage error from the write.
+		signal.Ignore(syscall.SIGPIPE)
+	}
 	os.Exit(recoverInternal(os.Stderr, func() int { return run(os.Args[1:], os.Stderr) }))
 }
 
@@ -38,6 +45,9 @@ func run(args []string, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "usage error: cannot read %q: %q\n", path, err.Error())
 		return 2
+	}
+	if options.command == "check" {
+		return checkSource(path, source, os.Stdout, stderr)
 	}
 	if options.command == "fmt" {
 		return formatSource(options, source, info, stderr)
@@ -107,15 +117,37 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 }
 
 func sourceToC(options options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *lexer.Diagnostic, error) {
-	tokens, diagnostic := lexer.Scan(source)
-	if diagnostic != nil {
-		return nil, diagnostic, nil
-	}
-	tree, diagnostic := parser.Parse(tokens)
+	tree, diagnostic := parseSource(source)
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}
 	return check.Translate(tree, options.source, options.virtualClock, &cOutput{open: openC})
+}
+
+func checkSource(path string, source []byte, stdout, stderr io.Writer) int {
+	tree, diagnostic := parseSource(source)
+	var copies []check.Copy
+	if diagnostic == nil {
+		copies, diagnostic = check.Copies(tree)
+	}
+	if diagnostic != nil {
+		fmt.Fprintln(stderr, diagnostic.Format(path))
+		return 1
+	}
+	for _, call := range copies {
+		if _, err := fmt.Fprintf(stdout, "%s:%d:%d: copy of %d bytes\n", path, call.Line, call.Column, call.Size); err != nil {
+			return usage(stderr, fmt.Errorf("cannot write standard output: %w", err))
+		}
+	}
+	return 0
+}
+
+func parseSource(source []byte) (*ast.Program, *lexer.Diagnostic) {
+	tokens, diagnostic := lexer.Scan(source)
+	if diagnostic != nil {
+		return nil, diagnostic
+	}
+	return parser.Parse(tokens)
 }
 
 type cOutput struct {
@@ -142,10 +174,11 @@ type options struct {
 
 func parseOptions(args []string) (options, error) {
 	var opts options
-	if len(args) == 0 || (args[0] != "build" && args[0] != "run" && args[0] != "fmt") {
-		return opts, errors.New("expected build, run or fmt")
+	if len(args) == 0 || (args[0] != "build" && args[0] != "run" && args[0] != "check" && args[0] != "fmt") {
+		return opts, errors.New("expected build, run, check or fmt")
 	}
 	opts.command, args = args[0], args[1:]
+	translates := opts.command == "build" || opts.command == "run"
 	seen := make(map[string]bool)
 	for len(args) > 0 {
 		arg := args[0]
@@ -163,9 +196,9 @@ func parseOptions(args []string) (options, error) {
 			args = args[1:]
 		case opts.command == "fmt" && arg == "--check":
 			opts.formatCheck = true
-		case opts.command != "fmt" && arg == "--sanitize":
+		case translates && arg == "--sanitize":
 			opts.sanitize = true
-		case opts.command != "fmt" && arg == "--virtual-clock":
+		case translates && arg == "--virtual-clock":
 			opts.virtualClock = true
 		case strings.HasPrefix(arg, "-"):
 			return opts, fmt.Errorf("unknown option %q", arg)
