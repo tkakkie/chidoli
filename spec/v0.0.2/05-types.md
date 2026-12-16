@@ -91,15 +91,24 @@ smallest offset at or after the end of the previous field that is a multiple
 of its alignment. The struct's size is the end of its last field rounded up
 to a multiple of its alignment.
 
-**5.6** Size limit. A type whose size exceeds 16 MiB (16,777,216 bytes) is
-error **E4012**. It is reported only for the innermost such type: a struct
-whose field type is already too large is not E4012 itself, so the error is
+**5.6** Size and depth limits. A type whose size exceeds 16 MiB (16,777,216 bytes), or
+whose depth exceeds 1,000, is error **E4012**. The depth of a primitive type
+is 0, that of an array type one more than the depth of its element type, and
+that of a struct one more than the largest depth among the types of its fields.
+(The element type of a slice or list is checked as a type of its own.)
+
+The error is reported only for the innermost such type: a struct
+whose field type is already too large or too deep is not E4012 itself, so the error is
 at the `[` of that field's array type. The type an array literal gets
 without an expected type (6.16) is checked too, at the literal's `[`. Size computations must not overflow: an implementation stops
 computing as soon as an intermediate size exceeds 16 MiB and reports E4012.
 
 Accepted: `[16777216]u8`, `[4194304]f32`. Rejected (E4012): `[16777217]u8`,
 and `[2][8388609]u8` (at the first `[`; the element type is small enough).
+
+Accepted: 1,000 structs `S1` to `S1000`, where `S1` has one field of type `i32` and each
+other one a field of the type before it. Rejected (E4012): with them, a struct `S1001`
+with a field of type `S1000` (at its name), and `[1]S1000` (at the `[`).
 
 **5.7** Explicit-copy types. A type is an **explicit-copy type** if it is an
 array type, or a struct with a field of an explicit-copy type. Copying rules

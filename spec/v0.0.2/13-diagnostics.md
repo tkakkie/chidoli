@@ -224,7 +224,7 @@ are not such cases.
 | E4009 | 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
 | E4011 | 5.4 | Recursive struct |
-| E4012 | 5.6, 6.20 | Type larger than 16 MiB |
+| E4012 | 5.6, 6.20 | Type larger than 16 MiB, or more than 1,000 types deep |
 | E4013 | 5.2 | Struct with no fields |
 | E4014 | 6.14 | Invalid conversion |
 | E4015 | 6.6, 10.2 | Shift amount is not unsigned |
