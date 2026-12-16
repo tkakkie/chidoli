@@ -23,6 +23,7 @@ type bodyExpression struct {
 	binding  *ast.Binding
 	place    bool
 	borrowed bool
+	number   uint64 // Integer bits or the rounded float encoded as float64.
 }
 
 type bodyBinding struct {
@@ -32,11 +33,12 @@ type bodyBinding struct {
 
 func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	if !c.constantContext() {
-		info := bodyExpression{typ: e.typ, place: e.place()}
+		info := &c.bodyInfo.expressions[node.ExprID()]
+		info.typ, info.place = e.typ, e.place()
+		info.binding, info.borrowed = nil, false
 		if e.local != nil {
 			info.binding = e.local.binding
 		}
-		c.bodyInfo.expressions[node.ExprID()] = info
 	}
 	return e
 }
@@ -292,8 +294,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			}
 		case *ast.Literal:
 		case *ast.Unary:
-			// Only a minus directly on a numeric token is folded (6.3).
-			if _, literal := n.Value.(*ast.Literal); n.Op.Kind != "-" || !literal {
+			if foldedLiteral(n) == nil {
 				f.expr(n.Value, path, true, true)
 			}
 		case *ast.Binary:

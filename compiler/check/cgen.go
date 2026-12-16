@@ -299,14 +299,31 @@ func (t *checkedType) scalarConstant() bool {
 	}
 }
 
-func (g *cGenerator) scalar(t *checkedType, v *value) string {
+func (g *cGenerator) formatScalarConstant(t *checkedType, v *value) string {
 	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind
 	switch t.kind {
 	case integerKind:
 		if t.unsigned {
-			return fmt.Sprintf("(%s)UINT64_C(%s)", g.cType(t), v.integer)
+			return g.scalar(t, v.integer.Uint64())
 		}
-		n := v.integer.Int64()
+		return g.scalar(t, uint64(v.integer.Int64()))
+	case floatKind:
+		return g.scalar(t, math.Float64bits(v.float))
+	case boolKind:
+		return strconv.FormatBool(v.boolean)
+	default:
+		panic("expected scalar constant")
+	}
+}
+
+func (g *cGenerator) scalar(t *checkedType, bits uint64) string {
+	// exhaustiveness: omit unknownKind boolKind structKind arrayKind stringKind sliceKind listKind arenaKind
+	switch t.kind {
+	case integerKind:
+		if t.unsigned {
+			return fmt.Sprintf("(%s)UINT64_C(%d)", g.cType(t), bits)
+		}
+		n := int64(bits)
 		if n == math.MinInt64 {
 			return "INT64_MIN"
 		}
@@ -315,23 +332,22 @@ func (g *cGenerator) scalar(t *checkedType, v *value) string {
 		}
 		return fmt.Sprintf("(%s)INT64_C(%d)", g.cType(t), n)
 	case floatKind:
+		f := math.Float64frombits(bits)
 		switch {
-		case math.IsNaN(v.float):
+		case math.IsNaN(f):
 			return "NAN"
-		case math.IsInf(v.float, 1):
+		case math.IsInf(f, 1):
 			return "INFINITY"
-		case math.IsInf(v.float, -1):
+		case math.IsInf(f, -1):
 			return "-INFINITY"
 		}
-		s := strconv.FormatFloat(v.float, 'x', -1, t.bits)
+		s := strconv.FormatFloat(f, 'x', -1, t.bits)
 		if t.bits == 32 {
 			s += "f"
 		}
 		return s
-	case boolKind:
-		return strconv.FormatBool(v.boolean)
 	default:
-		panic("expected scalar constant")
+		panic("expected numeric scalar")
 	}
 }
 
@@ -339,7 +355,7 @@ func (g *cGenerator) emitGlobal(n *ast.Binding) {
 	global := g.globals[n]
 	t, v, name := global.typ, global.value, user(n.Name.Text)
 	if t.scalarConstant() {
-		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.scalar(t, v))
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
 		return
 	}
 	// Composite globals have static zero initialization. Populate nonzero
@@ -360,7 +376,7 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 	// Reserve the name on entry and emit its definition after its children.
 	add := func(t *checkedType, v *value, place string, out []byte) []byte {
 		if t.scalarConstant() {
-			return fmt.Appendf(out, "%s = %s;\n", place, g.scalar(t, v))
+			return fmt.Appendf(out, "%s = %s;\n", place, g.formatScalarConstant(t, v))
 		}
 		if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
 			return out
@@ -403,7 +419,14 @@ func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
 func costName(fn *ast.Function) string   { return "chd_cost_" + fn.Name.Text }
 
 func pointerParam(mode lexer.Kind, t *checkedType) bool {
-	return mode != "" && t.kind != sliceKind && t.kind != stringKind
+	switch t.kind {
+	case sliceKind, stringKind:
+		return false
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, listKind, arenaKind:
+		return mode != ""
+	default:
+		panic("unexpected parameter type")
+	}
 }
 
 func (g *cGenerator) paramType(mode lexer.Kind, t *checkedType) string {
@@ -458,15 +481,19 @@ func (g *cGenerator) copyParams(fn *ast.Function) {
 	for _, p := range fn.Params {
 		t, name := g.resolve(p.Type), user(p.Name.Text)
 		member := "chd_args->" + name
-		switch {
-		case pointerParam(p.Mode.Kind, t):
-			g.emit(p.Position(), "%s const %s = %s;", g.paramType(p.Mode.Kind, t), name, member)
-			g.paramAccess[p.Name.Text] = "(*" + name + ")"
-		case t.array() || t.kind == structKind:
-			g.paramAccess[p.Name.Text] = member
-			continue
+		switch t.kind {
+		case arrayKind, structKind:
+			if !pointerParam(p.Mode.Kind, t) {
+				g.paramAccess[p.Name.Text] = member
+				continue
+			}
+		case unknownKind, boolKind, integerKind, floatKind, stringKind, sliceKind, listKind, arenaKind:
 		default:
-			g.emit(p.Position(), "%s const %s = %s;", g.cType(t), name, member)
+			panic("unexpected parameter type")
+		}
+		g.emit(p.Position(), "%s const %s = %s;", g.paramType(p.Mode.Kind, t), name, member)
+		if pointerParam(p.Mode.Kind, t) {
+			g.paramAccess[p.Name.Text] = "(*" + name + ")"
 		}
 		g.emit(p.Position(), "(void)%s;", name)
 		copied = true
