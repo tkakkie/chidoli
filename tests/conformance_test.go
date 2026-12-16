@@ -331,7 +331,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 			return err
 		}
 		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
-		if err := checkCompileErrorDiagnostic(buildRes.stderr, wantPrefix, false); err != nil {
+		if err := checkCompileErrorDiagnostic(buildRes.stderr, wantPrefix, helpAlwaysDue[hdr.code]); err != nil {
 			return errors.New(formatFailure(err.Error(), buildRes, nil))
 		}
 		return nil
@@ -521,6 +521,13 @@ func splitStderrLines(stderr string) ([]string, error) {
 	return lines, nil
 }
 
+// helpAlwaysDue lists the codes of which every trigger has a row in 13.5. For
+// the others the code alone does not say whether a help line is due.
+var helpAlwaysDue = map[string]bool{
+	"E1005": true, "E1006": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true,
+	"E2010": true, "E4021": true, "E4022": true, "E5009": true, "E6001": true, "E6003": true,
+}
+
 // checkCompileErrorDiagnostic verifies rules 13.1 and 13.5: exactly one error
 // line starting with wantPrefix, followed by one "help: " line (required when
 // requireHelp is true, optional otherwise).
@@ -538,7 +545,10 @@ func checkCompileErrorDiagnostic(stderr, wantPrefix string, requireHelp bool) er
 		}
 		return nil
 	}
-	if len(lines) == 2 && strings.HasPrefix(lines[1], "help: ") {
+	if help, ok := strings.CutPrefix(lines[1], "help: "); len(lines) == 2 && ok {
+		if strings.TrimSpace(help) == "" {
+			return fmt.Errorf("compile error has an empty help line (13.5): %q", stderr)
+		}
 		return nil
 	}
 	return fmt.Errorf("compile error wrote %d lines (expected 1 error line and at most 1 help line): %q", len(lines), stderr)

@@ -434,7 +434,7 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	runHdr, _ := parseTestHeader(runSrc)
 	stopSrc := []byte("// rule: 6.12\n// expect: stop R0201 line 9 column 12\nfn main() {}\n")
 	stopHdr, _ := parseTestHeader(stopSrc)
-	ceSrc := []byte("// rule: 2.2\n// expect: compile-error E1006 line 4 column 15\nfn main() {}\n")
+	ceSrc := []byte("// rule: 2.2\n// expect: compile-error E3001 line 4 column 15\nfn main() {}\n")
 	ceHdr, _ := parseTestHeader(ceSrc)
 
 	r := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=1")}
@@ -443,7 +443,7 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	rStop := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("0", "", "101", "", "stop[R0201] sample.chi:9:12: bounds\n"), "CHIDOLI_FAKE_EXPECT_SANITIZE=1")}
 	checkErrSubstr(t, rStop.runTest(t.TempDir(), "v0.0.1/06/sample.chi", stopSrc, stopHdr), "")
 
-	rCE := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("1", "error[E1006] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=0")}
+	rCE := testRunner{kind: implCompiler, bin: bin, sanitize: sanitizeUBSan, env: append(fakeEnv("1", "error[E3001] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_SANITIZE=0")}
 	checkErrSubstr(t, rCE.runTest(t.TempDir(), "v0.0.1/02/sample.chi", ceSrc, ceHdr), "")
 
 	asanEnv := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=1", "CHIDOLI_FAKE_EXPECT_ASAN_OPTS=1")
@@ -454,7 +454,7 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	rASanStop := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: asanStopEnv}
 	checkErrSubstr(t, rASanStop.runTest(t.TempDir(), "v0.0.1/06/sample.chi", stopSrc, stopHdr), "")
 
-	rASanCE := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: append(fakeEnv("1", "error[E1006] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=0")}
+	rASanCE := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: append(fakeEnv("1", "error[E3001] sample.chi:4:15: block\n", "", "", ""), "CHIDOLI_FAKE_EXPECT_EMIT_C=0")}
 	checkErrSubstr(t, rASanCE.runTest(t.TempDir(), "v0.0.1/02/sample.chi", ceSrc, ceHdr), "")
 
 	asanReport := "==123==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x1\nREAD of size 4 at 0x1\n    #0 0x2 in chdu_main\n"
@@ -545,6 +545,9 @@ func TestDiagnosticLineCountHelpers(t *testing.T) {
 	const reqHelpPrefix = "error[E1006] a.chi:1:1:"
 	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\n", reqHelpPrefix, true); err == nil {
 		t.Fatal("E1006 without required help line unexpectedly passed")
+	}
+	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\nhelp: \n", reqHelpPrefix, true); err == nil {
+		t.Fatal("empty help line unexpectedly passed")
 	}
 	if err := checkCompileErrorDiagnostic("error[E1006] a.chi:1:1: block comment\nhelp: use //\n", reqHelpPrefix, true); err != nil {
 		t.Fatalf("E1006 with required help line rejected: %v", err)
