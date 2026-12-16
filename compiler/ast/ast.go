@@ -1,4 +1,4 @@
-// Package ast defines the chidoli syntax tree.
+// Package ast defines the Chidoli syntax tree.
 package ast
 
 import "github.com/tkakkie/chidoli/compiler/lexer"

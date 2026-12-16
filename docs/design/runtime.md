@@ -202,4 +202,4 @@ generation check applies when they are used. There are three levels:
 
 Level 3 is not a language feature so that generated code stays readable and
 the usual checks and errors still apply. A compile-time facility that walks
-types to build code would be used like macros, so chidoli does not have one.
+types to build code would be used like macros, so Chidoli does not have one.

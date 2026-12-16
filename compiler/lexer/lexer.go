@@ -1,4 +1,4 @@
-// Package lexer scans chidoli source and checks its lexical limits.
+// Package lexer scans Chidoli source and checks its lexical limits.
 package lexer
 
 import (

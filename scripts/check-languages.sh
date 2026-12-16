@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Fails when code in another language than Go, shell, C or chidoli comes in
+# Fails when code in another language than Go, shell, C or Chidoli comes in
 # ("Rules for everyone" in AGENTS.md). Called by scripts/check-docs.sh.
 # Usage: scripts/check-languages.sh
 #
 # Two checks of every file, tracked or new:
 #   - its kind (name or ending) is listed below, and the first line of a
-#     script names sh or bash; .in and .out, the chidoli source before and
+#     script names sh or bash; .in and .out, the Chidoli source before and
 #     after formatting (rule 15.7 of v0.0.2), only directly in $pairs_dir;
 #   - in shell scripts and workflows, no command but those listed has a
 #     quoted -e or -c argument or reads "-" from a here-document, the usual

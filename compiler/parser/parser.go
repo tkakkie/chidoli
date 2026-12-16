@@ -1,4 +1,4 @@
-// Package parser builds a chidoli syntax tree from the lexer's token stream.
+// Package parser builds a Chidoli syntax tree from the lexer's token stream.
 package parser
 
 import (

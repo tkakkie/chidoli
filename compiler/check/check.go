@@ -1,4 +1,4 @@
-// Package check checks declarations and body types of a parsed chidoli program.
+// Package check checks declarations and body types of a parsed Chidoli program.
 package check
 
 import (

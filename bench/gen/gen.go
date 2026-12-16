@@ -1,4 +1,4 @@
-// Package gen generates deterministic chidoli programs for benchmarks.
+// Package gen generates deterministic Chidoli programs for benchmarks.
 package gen
 
 import (
@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Stats describes the size of a generated chidoli program.
+// Stats describes the size of a generated Chidoli program.
 // Lines counts lines that are neither blank nor comments.
 // Tokens is an approximate count of non-newline tokens per section 12.6.
 type Stats struct {
@@ -218,7 +218,7 @@ fn main() {
 // layout.
 func AppendixB() []byte { return []byte(appendixBSource) }
 
-// Program returns a valid chidoli program in canonical layout with exactly
+// Program returns a valid Chidoli program in canonical layout with exactly
 // lines non-blank, non-comment lines.
 func Program(lines int) []byte {
 	if lines < 4 {
@@ -283,7 +283,7 @@ func Program(lines int) []byte {
 	return b.Bytes()
 }
 
-// LongFunction returns a valid chidoli program in canonical layout whose
+// LongFunction returns a valid Chidoli program in canonical layout whose
 // largest function has exactly lines non-blank, non-comment lines.
 func LongFunction(lines int) []byte {
 	if lines < 8 {

@@ -1,6 +1,6 @@
 # 16. Canonical layout
 
-**16.1** There is one canonical layout for chidoli source. It is applied by
+**16.1** There is one canonical layout for Chidoli source. It is applied by
 the official formatter, `chidoli fmt`, and nothing changes it: there are no
 settings. The compiler does
 not reject code that differs from the canonical layout only in ways sections

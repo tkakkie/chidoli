@@ -259,7 +259,7 @@ func runAccept(cc string) (int, error) {
 
 func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) error {
 	var buf bytes.Buffer
-	fmt.Fprintf(&buf, "# chidoli Run-Time Acceptance Report\n\n")
+	fmt.Fprintf(&buf, "# Chidoli Run-Time Acceptance Report\n\n")
 	writeMachineInfo(&buf, cc, 5)
 	fmt.Fprintf(&buf, "- Acceptance runs: %d separate benchmark processes (D19)\n\n", acceptRuns)
 

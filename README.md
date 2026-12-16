@@ -1,6 +1,6 @@
-# chidoli
+# Chidoli
 
-chidoli is an experimental programming language for **reproducible real-time
+Chidoli is an experimental programming language for **reproducible real-time
 processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.

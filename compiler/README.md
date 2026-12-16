@@ -1,3 +1,3 @@
 # Compiler
 
-The chidoli compiler, written in Go. It emits C and builds it with Clang.
+The Chidoli compiler, written in Go. It emits C and builds it with Clang.
