@@ -1602,6 +1602,11 @@ fn main() {
 		if err == nil {
 			t.Fatalf("go build for GOOS=windows succeeded unexpectedly:\n%s", out)
 		}
+		for _, name := range []string{"osAllocArena", "osFreeArena"} {
+			if !strings.Contains(string(out), "undefined: "+name) {
+				t.Errorf("go build for GOOS=windows failed for another reason than the missing %s:\n%s", name, out)
+			}
+		}
 	})
 
 	t.Run("alloc_zeroed_clears_dirty_arena_memory", func(t *testing.T) {
