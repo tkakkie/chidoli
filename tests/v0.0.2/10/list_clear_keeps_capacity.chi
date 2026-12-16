@@ -1,0 +1,22 @@
+// rule: 10.6
+// expect: run
+// stdout:
+// 0
+// 2
+// 30
+// 40
+// end
+fn main() {
+    arena frame(64) {
+        var hits: List[i32] = alloc_list(mut frame, 2)
+        append(mut hits, 10)
+        append(mut hits, 20)
+        clear(mut hits)
+        print(hits.len)
+        append(mut hits, 30)
+        append(mut hits, 40)
+        print(hits.len)
+        print(hits[0])
+        print(hits[1])
+    }
+}

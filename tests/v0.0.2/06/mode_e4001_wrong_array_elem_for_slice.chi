@@ -1,0 +1,15 @@
+// rule: 6.20, 6.2
+// expect: compile-error E4001 line 13 column 21
+fn sum(xs: ref []i32) -> i32 {
+    var total: i32 = 0
+    for i in 0..xs.len {
+        total += xs[i]
+    }
+    return total
+}
+
+fn main() {
+    let scores: [2]i64 = [1, 2]
+    let total = sum(scores)
+    print(total)
+}
