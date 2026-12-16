@@ -47,6 +47,21 @@ func rejected(t *testing.T, marked, code, help string) {
 	}
 }
 
+func TestNewLexerTokensWaitForParser(t *testing.T) {
+	for _, marked := range []string{
+		`let x = @"text"`,
+		"fn main() {\n    print(@\"text\")\n}",
+		"fn main() {\n    return @\"text\"\n}",
+		"fn main() {\n    f(@mut x)\n}",
+		"fn f(p: @ref i32) {}",
+		"fn main() {\n    @arena a(64) {}\n}",
+		"fn main() {} @arena",
+		"fn f()\n@arena",
+	} {
+		t.Run(marked, func(t *testing.T) { rejected(t, marked, "E2001", "") })
+	}
+}
+
 func TestSyntaxDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ name, source, code, help string }{
 		{"return type colon", "fn add(a: i32)@: i32 {}", "E2001", "after `->`"},
