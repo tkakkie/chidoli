@@ -43,39 +43,51 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 	}
 }
 
-func TestWorkloadsMeasureAppendixAWithoutLinearity(t *testing.T) {
+func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, late *workload
+	var appA, appB, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
 			appA = w
+		case "Appendix B":
+			appB = w
 		case "LateError 10,000":
 			late = w
 		}
 	}
-	if appA == nil {
-		t.Fatal("Appendix A workload missing")
-	}
-	if !appA.measureC {
-		t.Fatal("Appendix A must be measured for item 4 (measureC=true)")
-	}
-	if appA.group != "" {
-		t.Fatalf("Appendix A must not be in a linearity group, got %q", appA.group)
+	for _, tc := range []struct {
+		name string
+		w    *workload
+	}{
+		{"Appendix A", appA},
+		{"Appendix B", appB},
+	} {
+		if tc.w == nil {
+			t.Fatalf("%s workload missing", tc.name)
+		}
+		if !tc.w.measureC {
+			t.Fatalf("%s must be measured for item 4 (measureC=true)", tc.name)
+		}
+		if tc.w.group != "" {
+			t.Fatalf("%s must not be in a linearity group, got %q", tc.name, tc.w.group)
+		}
 	}
 	if late == nil || late.measureC {
 		t.Fatal("LateError workload must not be measured for item 4")
 	}
 
 	// Set linear netC for grouped workloads and an unusually small netC for
-	// Appendix A: if Appendix A accidentally enters a linearity group (as the
-	// smaller workload), its small denominator raises maxCLinearity well above 1.0.
+	// Appendix A and Appendix B: if either accidentally enters a linearity group
+	// (as the smaller workload), its small denominator raises maxCLinearity well
+	// above 1.0.
 	for _, w := range ws {
 		w.netC = len(w.src) * 20
 	}
 	appA.netC = len(appA.src)
+	appB.netC = len(appB.src)
 	if got := maxCLinearity(ws); got < 0.99 || got > 1.01 {
-		t.Fatalf("maxCLinearity = %.3f, want 1.000 (Appendix A leaked into linearity)", got)
+		t.Fatalf("maxCLinearity = %.3f, want 1.000 (sample leaked into linearity)", got)
 	}
 }
 

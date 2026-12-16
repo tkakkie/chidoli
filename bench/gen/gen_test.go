@@ -60,6 +60,35 @@ func TestLineCountsAndLimits(t *testing.T) {
 	}
 
 	checkCanonicalLayout(t, "AppendixA", AppendixA())
+	checkCanonicalLayout(t, "AppendixB", AppendixB())
+}
+
+func TestAppendixBMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.0.2", "appendix-b-flocking-sample.md")
+	data, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", specPath, err)
+	}
+	lines := strings.Split(string(data), "\n")
+	start, end := -1, -1
+	for i, line := range lines {
+		if strings.HasPrefix(line, "```") {
+			if start == -1 {
+				start = i + 1
+			} else {
+				end = i
+				break
+			}
+		}
+	}
+	if start == -1 || end == -1 {
+		t.Fatalf("%s: first fenced code block not found", specPath)
+	}
+	want := []byte(strings.Join(lines[start:end], "\n") + "\n")
+	got := AppendixB()
+	if !bytes.Equal(got, want) {
+		t.Fatalf("AppendixB() differs from first code block in %s", specPath)
+	}
 }
 
 func checkCanonicalLayout(t *testing.T, name string, src []byte) {
@@ -116,6 +145,8 @@ func checkCanonicalLayout(t *testing.T, name string, src []byte) {
 			if prevTopKind != "" {
 				if prevTopKind == "let" && kind == "let" {
 					// Zero or one blank line allowed between consecutive global lets.
+				} else if prevTopKind == "comment" {
+					// Top-level comments attach directly to the following line.
 				} else if blankRun != 1 {
 					t.Errorf("%s:%d: want 1 blank line before top-level decl, got %d", name, lineNo, blankRun)
 					return
@@ -146,6 +177,8 @@ func topDeclKind(trimmed string) string {
 		return "struct"
 	case strings.HasPrefix(trimmed, "let "):
 		return "let"
+	case strings.HasPrefix(trimmed, "//"):
+		return "comment"
 	default:
 		return "other"
 	}
@@ -219,6 +252,7 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		src  []byte
 	}{
 		{"appendix_a.chi", AppendixA()},
+		{"appendix_b.chi", AppendixB()},
 		{"p1k.chi", Program(1000)},
 		{"p5k.chi", Program(5000)},
 		{"p10k.chi", Program(10000)},

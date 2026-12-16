@@ -28,6 +28,7 @@ func buildWorkloads() []*workload {
 	}
 	return []*workload{
 		mk("Appendix A", "appa.chi", "", true, gen.AppendixA()),
+		mk("Appendix B", "appb.chi", "", true, gen.AppendixB()),
 		mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)),
 		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
 		mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)),
@@ -154,7 +155,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 
 	workloads := buildWorkloads()
-	appA, p1k, p10k, late10k := workloads[0], workloads[1], workloads[3], workloads[7]
+	appA, appB, p1k, p10k, late10k := workloads[0], workloads[1], workloads[2], workloads[4], workloads[8]
 
 	var rows []row
 	var jsonItems []jsonItem
@@ -237,7 +238,8 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		w      *workload
 		target time.Duration
 	}{
-		{"3: Build Appendix A", appA, target3AppA},
+		{"3: Build Appendix A", appA, target3Sample},
+		{"3: Build Appendix B", appB, target3Sample},
 		{"3: Build 1,000 lines", p1k, target3_1k},
 		{"3: Build 10,000 lines", p10k, target3_10k},
 	} {

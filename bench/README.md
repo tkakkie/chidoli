@@ -12,8 +12,8 @@ decision D19).
 - `bench/benchutil`: Shared helpers for locating the repository root, building
   the compiler, and reporting host and toolchain information.
 - `bench/gen`: Deterministic generator of valid chidoli programs in canonical
-  layout (`Program`, `LongFunction`, `LateError`, `AppendixA`, and `Measure`
-  for non-blank line count, byte size, and approximate token count).
+  layout (`Program`, `LongFunction`, `LateError`, `AppendixA`, `AppendixB`, and
+  `Measure` for non-blank line count, byte size, and approximate token count).
 - `bench/compiletime`: Command that builds `chidoli` into a temporary
   directory, runs the compile-time benchmark suite, and prints a Markdown
   report on standard output.
@@ -69,7 +69,7 @@ go test ./bench/...
 
 - `-runs N` (default `5`): number of timed runs after one warm-up.
 - `-baseline <dir>`: root of another checkout to compare against on every timed
-  item with a target (2a, 2b, the three builds of 3, and 5 warm), alternating
+  item with a target (2a, 2b, the four builds of 3, and 5 warm), alternating
   versions run by run and which goes first. In-process front-end throughput
   (item 1) is not part of this comparison. A slowdown counts when
   `current median - baseline median` exceeds 5% of the baseline median and twice
@@ -113,8 +113,8 @@ usage.
 | --- | --- | --- |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
-| 3 | Full `chidoli build` (including C compilation) of Appendix A, 1,000 lines, and 10,000 lines | 300 ms; 500 ms; 5 s |
-| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendix A, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
+| 3 | Full `chidoli build` (including C compilation) of Appendix A, Appendix B, 1,000 lines, and 10,000 lines | 300 ms; 300 ms; 500 ms; 5 s |
+| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendix A, Appendix B, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |
