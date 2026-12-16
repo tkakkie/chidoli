@@ -95,9 +95,6 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			panic("unexpected postfix operator")
 		}
 	}
-	if p.peek().Kind == "(" {
-		p.expected("only a name can be called")
-	}
 	return e
 }
 

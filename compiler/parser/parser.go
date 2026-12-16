@@ -172,7 +172,7 @@ func (p *parser) structure() *ast.Struct {
 }
 
 func (p *parser) member(inside bool) ast.Member {
-	if t := p.peek(); inside && hasKind(t.Kind, "ref", "mut") {
+	if t := p.peek(); inside && hasKind(t.Kind, "ref", "mut") && p.tokens[p.next+1].Kind == lexer.Identifier {
 		misplacedMode(t, "Write the mode before the type: `p: "+string(t.Kind)+" T`.")
 	}
 	name := p.expect(lexer.Identifier)

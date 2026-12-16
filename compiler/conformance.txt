@@ -590,6 +590,7 @@ v0.0.2/09/explicit_copy_array_and_struct_valid.chi
 v0.0.2/09/implicit_copy_array_lit_elem.chi
 v0.0.2/09/implicit_copy_assign.chi
 v0.0.2/09/implicit_copy_field_and_nested.chi
+v0.0.2/09/implicit_copy_filled.chi
 v0.0.2/09/implicit_copy_filled_arg.chi
 v0.0.2/09/implicit_copy_fn_arg.chi
 v0.0.2/09/implicit_copy_global_const.chi
