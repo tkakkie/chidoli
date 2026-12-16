@@ -35,6 +35,12 @@ fn transform(input: [size]i64, delta: i64) -> [(2 + 2) * 1]i64 {
 }
 
 fn main() {}
+
+fn new_syntax(input: ref [2][]i32, output: mut List[[1]i32]) {
+    arena scratch(4 * 64) {
+        f("yes", mut output[(1 + 0)])
+    }
+}
 `)
 
 	seen := make(map[int]ast.Expr)
@@ -72,6 +78,10 @@ fn main() {}
 		case *ast.ArrayType:
 			walk(n.Length)
 			walk(n.Elem)
+		case *ast.SliceType:
+			walk(n.Elem)
+		case *ast.ListType:
+			walk(n.Elem)
 		case *ast.Block:
 			for _, stmt := range n.Stmts {
 				walk(stmt)
@@ -95,6 +105,9 @@ fn main() {}
 			walk(n.End)
 			walk(n.Cond)
 			walk(n.Body)
+		case *ast.Arena:
+			walk(n.Capacity)
+			walk(n.Body)
 		case *ast.Jump:
 			walk(n.Value)
 		case *ast.Group:
@@ -106,7 +119,7 @@ fn main() {}
 			walk(n.Right)
 		case *ast.Call:
 			for _, arg := range n.Args {
-				walk(arg)
+				walk(arg.Value)
 			}
 		case *ast.ArrayLiteral:
 			for _, elem := range n.Elems {

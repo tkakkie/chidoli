@@ -121,6 +121,8 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 		default:
 			panic("unexpected jump keyword")
 		}
+	case *ast.Arena:
+		panic("arena statement reached compiler before implementation")
 	default:
 		panic("unexpected statement syntax")
 	}

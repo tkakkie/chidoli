@@ -306,18 +306,18 @@ func (g *cGenerator) conversion(to, from *valueType, at lexer.Position, a string
 func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
-		args[i] = g.expression(e)
+		args[i] = g.expression(e.Value)
 	}
 	at, name := n.Callee.Position, n.Callee.Text
 	if fn, ok := g.names[name].(*ast.Function); ok {
 		return g.userCall(fn, t, at, args)
 	}
 	if primitives[name] != nil {
-		return g.conversion(t, g.info(n.Args[0]).typ, at, args[0])
+		return g.conversion(t, g.info(n.Args[0].Value).typ, at, args[0])
 	}
 	switch name {
 	case "print":
-		g.emit(at, "chd_print_%s(%s);", primitiveName(g.info(n.Args[0]).typ), args[0])
+		g.emit(at, "chd_print_%s(%s);", primitiveName(g.info(n.Args[0].Value).typ), args[0])
 	case "assert":
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
 	case "select":
