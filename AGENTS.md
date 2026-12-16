@@ -18,7 +18,7 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 ## Rules for everyone
 
 - Never change `docs/decisions.md`, `docs/workflow.md`,
-  `docs/review-tiers.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
+  `docs/review-tiers.md`, `docs/codebase-review.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
   `scripts/` or `LICENSE`.
 - Write everything in English: code, comments, docs, commit messages, pull
   requests.
@@ -65,7 +65,8 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 - Work from `docs/design/` and `docs/decisions.md`. Follow the specification
   format in `docs/workflow.md`.
 - When arbitrating, decide only whether a test is within the specification.
-  Do not review the whole codebase.
+  The whole codebase is reviewed once per version, as
+  `docs/codebase-review.md` says.
 - You are also the orchestrator. Follow
   [`docs/workflow.md`](docs/workflow.md#orchestration): start the other
   agents with `scripts/run-agent.sh`, run the reviews, and stop only where it
