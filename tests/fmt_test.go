@@ -440,16 +440,23 @@ func TestFmtCLI(t *testing.T) {
 		if err := os.Chtimes(p, oldTime, oldTime); err != nil {
 			t.Fatalf("Chtimes: %v", err)
 		}
-		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
-		fmtFail(t, listed, checkCleanSuccess(runner, res, "fmt"))
-		info, err := os.Stat(p)
-		if err != nil {
-			t.Fatalf("Stat: %v", err)
+		for _, args := range [][]string{{"fmt", "--check", "a.chi"}, {"fmt", "a.chi"}} {
+			phase := strings.Join(args, " ")
+			res := runner.execCmd(dir, runner.bin, args...)
+			fmtFail(t, listed, checkCleanSuccess(runner, res, phase))
+			info, err := os.Stat(p)
+			if err != nil {
+				t.Fatalf("Stat: %v", err)
+			}
+			if !info.ModTime().Equal(oldTime) {
+				fmtFail(t, listed, fmt.Errorf("%s: ModTime = %v, want %v (canonical file was rewritten)", phase, info.ModTime(), oldTime))
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || string(got) != canonicalSrc {
+				t.Fatalf("%s changed a.chi (err=%v)", phase, err)
+			}
+			fmtFail(t, listed, checkDirFiles(dir, "a.chi"))
 		}
-		if !info.ModTime().Equal(oldTime) {
-			fmtFail(t, listed, fmt.Errorf("ModTime = %v, want %v (canonical file was rewritten)", info.ModTime(), oldTime))
-		}
-		fmtFail(t, listed, checkDirFiles(dir, "a.chi"))
 	})
 
 	t.Run("canonical_readonly_file_and_dir", func(t *testing.T) {
