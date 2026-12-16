@@ -38,8 +38,8 @@ with no expected type is error **E4009**. `filled` with an expected type that is
 functions whose expected type is not the kind of view it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
 place of a view type among the operands of `select` is E6003 where its type fits
-(9.6). If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
-`let x = select(true, now, now)`, `let x = select(true, "a", "b")`.
+(9.6): `let x = select(true, now, now)`. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
+`let x = select(true, "a", "b")`.
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
 Rejected: `print(1, 2)` (E4007), `wrapping_add(a, b)` with `a: u8` and

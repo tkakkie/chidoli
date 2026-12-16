@@ -34,4 +34,4 @@ fn main() {
 }
 ```
 
-`step` is unused; unused variables are allowed in v0.0.1.
+`step` is unused; unused variables are allowed.
