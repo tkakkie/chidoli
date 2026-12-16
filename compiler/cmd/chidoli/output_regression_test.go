@@ -277,6 +277,44 @@ type readFunc func([]byte) (int, error)
 
 func (read readFunc) Read(p []byte) (int, error) { return read(p) }
 
+func TestReplaceExecutableHoldsForkLock(t *testing.T) {
+	readFailure := errors.New("read failed")
+	for _, tc := range []struct {
+		name    string
+		readErr error
+		wantErr error
+	}{
+		{"success", io.EOF, nil},
+		{"read error", readFailure, readFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, err := resolvePath(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+			out := outputFile{path: path, resolved: path}
+			input := readFunc(func(p []byte) (int, error) {
+				if syscall.ForkLock.TryLock() {
+					syscall.ForkLock.Unlock()
+					t.Error("ForkLock is free during replacement write")
+				}
+				return copy(p, "compiled"), tc.readErr
+			})
+			fallback, err := out.replaceExecutable(input, 0100)
+			if syscall.ForkLock.TryLock() {
+				syscall.ForkLock.Unlock()
+			} else {
+				t.Error("ForkLock is held after replaceExecutable returns")
+			}
+			if fallback || !errors.Is(err, tc.wantErr) {
+				t.Errorf("replaceExecutable returned fallback %v, error %v, want false, %v", fallback, err, tc.wantErr)
+			}
+			checkBuildTemps(t, dir)
+		})
+	}
+}
+
 func TestBuildRechecksPathsBeforeRename(t *testing.T) {
 	for _, changeTarget := range []bool{false, true} {
 		name := "argument symlink retargeted"
