@@ -131,7 +131,7 @@ func TestSignalChild(t *testing.T) {
 	var received chan os.Signal
 	if os.Getenv("CHIDOLI_SIGNAL_CASE") == "handled" {
 		received = make(chan os.Signal, 1)
-		signal.Notify(received, syscall.SIGINT, syscall.SIGTERM)
+		signal.Notify(received, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	}
 	// Publish readiness after installing any signal handlers.
 	if _, err := fmt.Println(os.Getpid()); err != nil {
@@ -152,7 +152,7 @@ func TestInterruptedCommand(t *testing.T) {
 	bin := testCLI(t)
 	signalTestCompiler(t)
 	source := testFile(t, filepath.Join(t.TempDir(), "main.chi"), "fn main() {}\n", 0600)
-	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
 		for _, tc := range []struct{ command, child string }{
 			{"build", "compiler"}, {"run", "compiler"}, {"run", "program"}, {"run", "handled"},
 		} {
@@ -212,6 +212,51 @@ func TestInterruptedCommand(t *testing.T) {
 				checkAbsent(t, output)
 			})
 		}
+	}
+}
+
+func TestBuildInheritsIgnoredSIGINT(t *testing.T) {
+	bin := testCLI(t)
+	dir := t.TempDir()
+	source := testFile(t, filepath.Join(dir, "main.chi"), "fn main() {}\n", 0600)
+	output := filepath.Join(dir, "out")
+	cc := testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
+set -eu
+kill -INT "$$"
+kill -INT "$PPID"
+while [ "$1" != -o ]; do shift; done
+printf 'compiled' > "$2"
+printf 'main.chi:1:chdu_main\t0\tstatic\n' > "$2.su"
+`, 0700)
+	t.Setenv("CC", cc)
+	cmd := testCommand(t, "/bin/sh", "-c", `trap '' INT; exec "$@"`, "sh", bin, "build", source, "-o", output)
+	if data, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build with ignored SIGINT: %v, %s", err, data)
+	}
+	requireFileContents(t, output, "compiled")
+}
+
+func TestBuildReportsSignalDuringOutputWrite(t *testing.T) {
+	ch := make(chan os.Signal, 1)
+	if code := interrupts(ch).finishBuild(os.Stderr, func() error {
+		ch <- syscall.SIGTERM
+		return nil
+	}); code != 143 {
+		t.Errorf("exit %d, want 143", code)
+	}
+}
+
+func TestInterruptedBuildRetriesTemporaryDirectoryCleanup(t *testing.T) {
+	calls := 0
+	removeBuildDir(func() error {
+		calls++
+		if calls < 3 {
+			return syscall.ENOTEMPTY
+		}
+		return nil
+	}, true)
+	if calls != 3 {
+		t.Errorf("removal attempted %d times, want 3", calls)
 	}
 }
 

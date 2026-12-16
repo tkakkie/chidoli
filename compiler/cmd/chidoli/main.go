@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
@@ -40,9 +41,15 @@ func run(args []string, stderr io.Writer) int {
 		return 2
 	}
 	var signals interrupts
-	if options.command == "build" || options.command == "run" {
-		ch := make(chan os.Signal, 2)
-		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
+	if options.command != "check" {
+		ch := make(chan os.Signal, 3)
+		signal.Notify(ch, syscall.SIGTERM)
+		// Go records inherited ignored dispositions only for SIGHUP and SIGINT.
+		for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
+			if !signal.Ignored(sig) {
+				signal.Notify(ch, sig)
+			}
+		}
 		defer signal.Stop(ch)
 		signals = ch
 	}
@@ -59,7 +66,7 @@ func run(args []string, stderr io.Writer) int {
 		return checkSource(path, source, os.Stdout, stderr)
 	}
 	if options.command == "fmt" {
-		return formatSource(options, source, info, stderr)
+		return formatSource(options, source, info, stderr, signals)
 	}
 	if options.command == "build" {
 		outputs, err := reserveOutputs(options)
@@ -75,7 +82,7 @@ func run(args []string, stderr io.Writer) int {
 	return compileSource(options, source, nil, stderr, signals)
 }
 
-func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) int {
+func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
 	var dir, cFile string
 	var generated *os.File
 	defer func() {
@@ -83,7 +90,7 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 			generated.Close()
 		}
 		if dir != "" {
-			os.RemoveAll(dir)
+			removeBuildDir(func() error { return os.RemoveAll(dir) }, code > 128)
 		}
 	}()
 	costs, diagnostic, err := sourceToC(options, source, func() (io.Writer, error) {
@@ -132,10 +139,20 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	if outputs == nil {
 		return signals.execute(exe, stderr)
 	}
+	return signals.finishBuild(stderr, func() error { return outputs.exe.write(exe, true) })
+}
+
+func removeBuildDir(remove func() error, interrupted bool) {
+	for attempt := 0; remove() != nil && interrupted && attempt < 3; attempt++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int {
 	if interrupted := signals.pending(); interrupted != 0 {
 		return interrupted
 	}
-	if err := outputs.exe.write(exe, true); err != nil {
+	if err := write(); err != nil {
 		return usage(stderr, err)
 	}
 	// The output is complete, but a caller that was interrupted must see it.
