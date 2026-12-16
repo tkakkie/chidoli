@@ -75,7 +75,7 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 	renamed := false
 	defer func() {
 		if !renamed {
-			if removeErr := removeCreatedFile(temp.Name()); removeErr != nil {
+			if removeErr := removeCreatedFile(temp.Name(), nil); removeErr != nil {
 				err = errors.Join(err, removeErr)
 			}
 		}

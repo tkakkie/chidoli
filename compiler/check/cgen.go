@@ -482,12 +482,12 @@ func (g *cGenerator) copyParams(fn *ast.Function) {
 		t, name := g.resolve(p.Type), user(p.Name.Text)
 		member := "chd_args->" + name
 		switch t.kind {
-		case arrayKind, structKind:
+		case boolKind, arrayKind, structKind:
 			if !pointerParam(p.Mode.Kind, t) {
 				g.paramAccess[p.Name.Text] = member
 				continue
 			}
-		case unknownKind, boolKind, integerKind, floatKind, stringKind, sliceKind, listKind, arenaKind:
+		case unknownKind, integerKind, floatKind, stringKind, sliceKind, listKind, arenaKind:
 		default:
 			panic("unexpected parameter type")
 		}

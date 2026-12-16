@@ -208,7 +208,7 @@ func TestCBracketDepth(t *testing.T) {
 	function := "fn check(t: bool, a: i64) {\n"
 	main := "}\n\nfn main() {\n    check(true, 1)\n}\n"
 	checked := nest(func(int) string { return "if t {" }, 255, "let n = a + 1") + main
-	shortCircuit := nest(func(int) string { return "if t or t and a + 1 == 2 {" }, 254, "print(a)") + main
+	shortCircuit := nest(func(int) string { return "if t {" }, 255, "let b = t or t and a + 1 == 2") + main
 	elseIf := "    if t {}" + strings.Repeat(" else if a + 1 == 2 {}", 512) + "\n"
 	arenasAndLoops := nest(func(i int) string {
 		switch (i + 1) % 3 {
@@ -273,6 +273,8 @@ fn bytes(data: ref []u8) {
 fn check(
     number: i64,
     flag: bool,
+    ref_flag: ref bool,
+    mut_flag: mut bool,
     dest: mut i64,
     source: ref i64,
     slice: mut []i64,
@@ -285,6 +287,7 @@ fn check(
     empty: ref [0]u8,
 ) {
     assert(flag)
+    mut_flag = ref_flag
     dest = number + source
     print(slice.len)
     print(text.len)
@@ -307,7 +310,9 @@ fn main() {}
 	code := output.String()
 	for _, want := range []string{
 		"int64_t const chdu_number = chd_args->chdu_number;",
-		"bool const chdu_flag = chd_args->chdu_flag;",
+		" = chd_args->chdu_flag;",
+		"const bool * const chdu_ref_flag = chd_args->chdu_ref_flag;",
+		"bool * const chdu_mut_flag = chd_args->chdu_mut_flag;",
 		"int64_t * const chdu_dest = chd_args->chdu_dest;",
 		"const int64_t * const chdu_source = chd_args->chdu_source;",
 		" const chdu_slice = chd_args->chdu_slice;",
@@ -325,9 +330,12 @@ fn main() {}
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, name := range []string{"data", "number", "flag", "dest", "source", "slice", "text", "list", "unused", "length_only", "empty"} {
+	for _, name := range []string{"data", "number", "ref_flag", "mut_flag", "dest", "source", "slice", "text", "list", "unused", "length_only", "empty"} {
 		if want := "(void)chdu_" + name + ";"; !strings.Contains(code, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+	if strings.Contains(code, "bool const chdu_flag") {
+		t.Error("by-value flag was copied into a const local")
 	}
 }

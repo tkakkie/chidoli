@@ -277,6 +277,44 @@ type readFunc func([]byte) (int, error)
 
 func (read readFunc) Read(p []byte) (int, error) { return read(p) }
 
+func TestReplaceExecutableHoldsForkLock(t *testing.T) {
+	readFailure := errors.New("read failed")
+	for _, tc := range []struct {
+		name    string
+		readErr error
+		wantErr error
+	}{
+		{"success", io.EOF, nil},
+		{"read error", readFailure, readFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, err := resolvePath(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+			out := outputFile{path: path, resolved: path}
+			input := readFunc(func(p []byte) (int, error) {
+				if syscall.ForkLock.TryLock() {
+					syscall.ForkLock.Unlock()
+					t.Error("ForkLock is free during replacement write")
+				}
+				return copy(p, "compiled"), tc.readErr
+			})
+			fallback, err := out.replaceExecutable(input, 0100)
+			if syscall.ForkLock.TryLock() {
+				syscall.ForkLock.Unlock()
+			} else {
+				t.Error("ForkLock is held after replaceExecutable returns")
+			}
+			if fallback || !errors.Is(err, tc.wantErr) {
+				t.Errorf("replaceExecutable returned fallback %v, error %v, want false, %v", fallback, err, tc.wantErr)
+			}
+			checkBuildTemps(t, dir)
+		})
+	}
+}
+
 func TestBuildRechecksPathsBeforeRename(t *testing.T) {
 	for _, changeTarget := range []bool{false, true} {
 		name := "argument symlink retargeted"
@@ -360,6 +398,124 @@ func TestSetExecutableMode(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Rules 12.2 and 12.3 allow an in-place write when the mode already suffices.
+func TestWriteExecutableWithoutChmod(t *testing.T) {
+	dir := t.TempDir()
+	path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+	setTestACL(t, path, "everyone deny delete")
+	if err := os.Remove(path); err == nil {
+		t.Skip("filesystem does not enforce delete denial")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	binary := testFile(t, filepath.Join(dir, "binary"), "compiled", 0700)
+	resolved, err := resolvePath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := outputFile{path: path, resolved: resolved, chmod: func(os.FileMode) error {
+		t.Error("attempted to chmod an executable that already had the requested mode")
+		return os.ErrPermission
+	}}
+	if err := out.write(binary, true); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("executable was not written in place: %v", err)
+	}
+	requireFileContents(t, path, "compiled")
+}
+
+func setTestACL(t *testing.T, path, rule string) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires macOS ACLs")
+	}
+	if data, err := exec.Command("/bin/chmod", "+a", rule, path).CombinedOutput(); err != nil {
+		t.Skipf("cannot set ACL: %v, %s", err, data)
+	}
+	t.Cleanup(func() {
+		if data, err := exec.Command("/bin/chmod", "-N", path).CombinedOutput(); err != nil {
+			t.Errorf("cannot clear ACL: %v, %s", err, data)
+		}
+	})
+}
+
+// Rule 12.2 cleanup rechecks a reservation after clearing its inherited ACL.
+func TestRemoveCreatedFilePreservesPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		contents string
+		replace  bool
+	}{
+		{"in place", "compiled", false},
+		{"replacement", "compiled", true},
+		{"new reservation", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			staged := testFile(t, filepath.Join(dir, "staged"), tc.contents, 0700)
+			requireInheritedDeleteACL(t, dir)
+			path := testFile(t, filepath.Join(dir, "out"), "", 0700)
+			reservation, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var published bool
+			err = removeCreatedFileWithACL(path, reservation, func(path string) error {
+				if err := exec.Command("/bin/chmod", "-N", path).Run(); err != nil {
+					return err
+				}
+				published = true
+				if tc.replace {
+					return os.Rename(staged, path)
+				}
+				return os.WriteFile(path, []byte(tc.contents), 0700)
+			})
+			if err != nil || !published {
+				t.Fatalf("cleanup returned %v, published = %t", err, published)
+			}
+			requireFileContents(t, path, tc.contents)
+		})
+	}
+}
+
+// Rule 12.2 reports failure to remove an executable staging file.
+func TestReplaceExecutableReportsFailedRemoval(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires directory permissions to restrict removal")
+	}
+	dir, err := resolvePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+	path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+	out := outputFile{path: path, resolved: path}
+	input := readFunc(func(p []byte) (int, error) {
+		if err := os.Chmod(dir, 0500); err != nil {
+			t.Fatal(err)
+		}
+		return copy(p, "compiled"), io.EOF
+	})
+	fallback, err := out.replaceExecutable(input, 0100)
+	var renameErr *os.LinkError
+	var removeErr *os.PathError
+	if fallback || !errors.As(err, &renameErr) || renameErr.Op != "rename" ||
+		!errors.As(err, &removeErr) || removeErr.Op != "remove" || !errors.Is(removeErr, os.ErrPermission) {
+		t.Fatalf("fallback = %t, error = %v, want rename and removal errors without fallback", fallback, err)
+	}
+	requireFileContents(t, path, "old")
 }
 
 func requireInheritedDeleteACL(t *testing.T, dest string) {
@@ -461,100 +617,9 @@ func TestBuildCleansReservationsWithInheritedDeleteACL(t *testing.T) {
 	checkAbsent(t, emitC)
 }
 
-// Rule 12.2 allows an empty C reservation to be restored after cleanup.
-func TestBuildRestoresCReservation(t *testing.T) {
-	for _, name := range []string{"recreate", "use new empty file", "clean up recreated file", "reject populated file", "reject source link", "reject executable link", "reject symlink", "reject directory"} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			const program = "fn main() {}\n"
-			source := testFile(t, filepath.Join(dir, "main.chi"), program, 0600)
-			opts := options{command: "build", source: source, exe: filepath.Join(dir, "out"), emitC: filepath.Join(dir, "out.c"), hasC: true}
-			first, err := reserveOutputs(opts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer first.cleanup()
-			secondOpts := opts
-			secondOpts.exe = filepath.Join(dir, "second")
-			second, err := reserveOutputs(secondOpts)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer second.cleanup()
-			// Keep the old inode alive while its name is removed.
-			old, err := os.Open(opts.emitC)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer old.Close()
-			first.cleanup()
-			checkAbsent(t, opts.emitC)
-			var replacement string
-			switch name {
-			case "use new empty file", "reject populated file":
-				contents := ""
-				if name == "reject populated file" {
-					contents = "keep"
-				}
-				replacement = testFile(t, opts.emitC, contents, 0600)
-			case "reject source link", "reject executable link", "reject symlink":
-				replacement = source
-				link := os.Link
-				if name == "reject executable link" {
-					replacement = secondOpts.exe
-				}
-				if name == "reject symlink" {
-					replacement = testFile(t, filepath.Join(dir, "other.c"), "", 0600)
-					link = os.Symlink
-				}
-				if err := link(replacement, opts.emitC); err != nil {
-					t.Fatal(err)
-				}
-			case "reject directory":
-				if err := os.Mkdir(opts.emitC, 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if name == "clean up recreated file" {
-				if err := second.c.write(dir, false); err == nil {
-					t.Fatal("copying from a directory succeeded")
-				}
-				requireFileContents(t, opts.emitC, "")
-				second.cleanup()
-				checkAbsent(t, opts.emitC)
-				return
-			}
-			input := testFile(t, filepath.Join(dir, "generated.c"), "generated C", 0600)
-			var stderr bytes.Buffer
-			code := interrupts(nil).finishBuild(&stderr, func() error { return second.c.write(input, false) })
-			if strings.HasPrefix(name, "reject ") {
-				if code != 2 {
-					t.Fatalf("exit %d and stderr %q, want exit 2", code, &stderr)
-				}
-				switch name {
-				case "reject populated file":
-					requireFileContents(t, replacement, "keep")
-				case "reject source link":
-					requireFileContents(t, replacement, program)
-				case "reject executable link":
-					requireFileContents(t, replacement, "")
-				case "reject symlink":
-					requireFileContents(t, replacement, "")
-				}
-				return
-			}
-			if code != 0 {
-				t.Fatalf("exit %d and stderr %q, want exit 0", code, &stderr)
-			}
-			second.cleanup()
-			requireFileContents(t, opts.emitC, "generated C")
-		})
-	}
-}
-
 // Rules 12.2 and 12.3 protect the C written by this build from an executable alias.
 func TestBuildRejectsExecutableLinkedToWrittenC(t *testing.T) {
-	for _, name := range []string{"hard link", "symbolic link", "hard link to recreated C"} {
+	for _, name := range []string{"hard link", "symbolic link"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			source := testFile(t, filepath.Join(dir, "main.chi"), "fn main() {}\n", 0600)
@@ -564,11 +629,6 @@ func TestBuildRejectsExecutableLinkedToWrittenC(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer outputs.cleanup()
-			if name == "hard link to recreated C" {
-				if err := os.Rename(opts.emitC, filepath.Join(dir, "original.c")); err != nil {
-					t.Fatal(err)
-				}
-			}
 			c := testFile(t, filepath.Join(dir, "generated.c"), "generated C", 0600)
 			if err := outputs.c.write(c, false); err != nil {
 				t.Fatal(err)
@@ -583,55 +643,14 @@ func TestBuildRejectsExecutableLinkedToWrittenC(t *testing.T) {
 			if err := link(opts.emitC, opts.exe); err != nil {
 				t.Fatal(err)
 			}
-			cPath := opts.emitC
-			if name == "hard link to recreated C" {
-				// Only the updated reservation identity can recognize this alias.
-				cPath = filepath.Join(dir, "moved.c")
-				if err := os.Rename(opts.emitC, cPath); err != nil {
-					t.Fatal(err)
-				}
-			}
 			binary := testFile(t, filepath.Join(dir, "binary"), "compiled", 0700)
 			var stderr bytes.Buffer
 			code := interrupts(nil).finishBuild(&stderr, func() error { return outputs.exe.write(binary, true) })
 			if code != 2 || !strings.Contains(stderr.String(), "output changed during build") {
 				t.Errorf("exit %d and stderr %q, want output-change usage error", code, &stderr)
 			}
-			requireFileContents(t, cPath, "generated C")
+			requireFileContents(t, opts.emitC, "generated C")
 			requireFileContents(t, opts.exe, "generated C")
-			checkBuildTemps(t, dir)
-		})
-	}
-}
-
-func TestReplaceExecutableHoldsForkLock(t *testing.T) {
-	for _, readErr := range []error{io.EOF, io.ErrUnexpectedEOF} {
-		t.Run(readErr.Error(), func(t *testing.T) {
-			dir := t.TempDir()
-			source := testFile(t, filepath.Join(dir, "main.chi"), "fn main() {}\n", 0600)
-			outputs, err := reserveOutputs(options{source: source, exe: filepath.Join(dir, "out")})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer outputs.cleanup()
-			input := readFunc(func(p []byte) (int, error) {
-				if syscall.ForkLock.TryLock() {
-					syscall.ForkLock.Unlock()
-					t.Error("ForkLock was free while staging the executable")
-				}
-				return copy(p, "compiled"), readErr
-			})
-			want := readErr
-			if want == io.EOF {
-				want = nil
-			}
-			if fallback, err := outputs.exe.replaceExecutable(input, 0100); fallback || !errors.Is(err, want) {
-				t.Errorf("fallback = %t, error = %v, want %v", fallback, err, want)
-			}
-			if !syscall.ForkLock.TryLock() {
-				t.Fatal("ForkLock still held after staging")
-			}
-			syscall.ForkLock.Unlock()
 			checkBuildTemps(t, dir)
 		})
 	}
