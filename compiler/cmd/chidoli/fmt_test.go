@@ -29,6 +29,23 @@ func TestFormatCleansReplacementOnInterrupt(t *testing.T) {
 	}
 }
 
+// Rule 16.4 leaves the source intact when replacement fails.
+func TestFormatCleansReplacementWithInheritedDeleteACL(t *testing.T) {
+	dir := t.TempDir()
+	const unformatted = "fn main(){}\n"
+	path := testFile(t, filepath.Join(dir, "main.chi"), unformatted, 0600)
+	requireInheritedDeleteACL(t, dir)
+	var stderr strings.Builder
+	if code := run([]string{"fmt", path}, &stderr); code != 2 || !strings.Contains(stderr.String(), "rename ") {
+		t.Fatalf("exit %d and stderr %q, want rename usage error", code, &stderr)
+	}
+	requireFileContents(t, path, unformatted)
+	files, err := filepath.Glob(filepath.Join(dir, ".chidoli-fmt-*"))
+	if err != nil || len(files) != 0 {
+		t.Errorf("formatter temporary files left behind: %v, %v", files, err)
+	}
+}
+
 // Rule 16.4 preserves ownership and all permission bits on replacement.
 func TestFormatPreservesSourceMetadata(t *testing.T) {
 	path := testFile(t, filepath.Join(t.TempDir(), "f.chi"), "fn main(){}\n", 0600)

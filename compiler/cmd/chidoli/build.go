@@ -25,7 +25,7 @@ type outputFile struct {
 	resolved  string
 	created   bool
 	info      os.FileInfo
-	protected []outputFile
+	protected []*outputFile
 }
 
 type buildOutputs struct {
@@ -79,9 +79,11 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 		}
 		prior = append(prior, out.info)
 	}
-	outputs.exe.protected = []outputFile{{path: opts.source, info: source}}
+	protectedSource := &outputFile{path: opts.source, info: source}
+	outputs.exe.protected = []*outputFile{protectedSource}
 	if outputs.c != nil {
-		outputs.exe.protected = append(outputs.exe.protected, *outputs.c)
+		outputs.exe.protected = append(outputs.exe.protected, outputs.c)
+		outputs.c.protected = []*outputFile{protectedSource, outputs.exe}
 	}
 	return outputs, nil
 }
@@ -151,6 +153,9 @@ func resolvePath(path string) (string, error) {
 }
 
 func (out *outputFile) reserve() error {
+	// Keep a fork from inheriting a writable reservation descriptor.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	// Stat first so that a dangling symlink can be opened with O_EXCL at
 	// its destination. Use the original path for existing file identities.
 	info, err := os.Stat(out.path)
@@ -174,10 +179,8 @@ func (out *outputFile) reserve() error {
 	return err
 }
 
+// The caller holds ForkLock through the close.
 func (out *outputFile) createReservation() error {
-	// Keep a fork from inheriting a writable reservation descriptor.
-	syscall.ForkLock.RLock()
-	defer syscall.ForkLock.RUnlock()
 	file, err := os.OpenFile(out.resolved, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
 	if err != nil {
 		return err
@@ -196,7 +199,7 @@ func (outputs *buildOutputs) cleanup() {
 			continue
 		}
 		if info, err := os.Lstat(out.resolved); err == nil && os.SameFile(info, out.info) && info.Size() == 0 {
-			_ = os.Remove(out.resolved)
+			_ = removeCreatedFile(out.resolved)
 		}
 	}
 }
@@ -230,7 +233,18 @@ func (out *outputFile) write(input string, executable bool) error {
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
 	// A FIFO swapped in after reservation must not block the open.
-	to, err := os.OpenFile(out.path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	const flags = os.O_WRONLY | syscall.O_NONBLOCK
+	to, err := os.OpenFile(out.path, flags, 0)
+	if !executable && errors.Is(err, os.ErrNotExist) {
+		if !out.resolvesToDestination() {
+			return out.changed()
+		}
+		// Another build may have removed the empty reservation it created.
+		if err := out.createReservation(); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		to, err = os.OpenFile(out.path, flags, 0)
+	}
 	if err != nil {
 		return err
 	}
@@ -239,17 +253,28 @@ func (out *outputFile) write(input string, executable bool) error {
 	if err != nil {
 		return err
 	}
-	current := out.info
+	if !info.Mode().IsRegular() {
+		return out.changed()
+	}
 	if executable {
-		current, err = out.executableTarget()
-	} else if latest, statErr := os.Stat(out.path); statErr != nil || !os.SameFile(latest, current) {
-		return out.changed()
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || !os.SameFile(info, current) {
-		return out.changed()
+		current, err := out.executableTarget()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(info, current) {
+			return out.changed()
+		}
+	} else {
+		latest, statErr := os.Lstat(out.resolved)
+		if statErr != nil || !os.SameFile(latest, info) || !out.resolvesToDestination() || out.aliasesProtected(info) {
+			return out.changed()
+		}
+		if !os.SameFile(info, out.info) {
+			if info.Size() != 0 {
+				return out.changed()
+			}
+			out.info, out.created = info, false
+		}
 	}
 	if err := to.Truncate(0); err != nil {
 		return err
@@ -262,7 +287,11 @@ func (out *outputFile) write(input string, executable bool) error {
 		return err
 	}
 	if executable {
-		if err := to.Chmod(info.Mode().Perm() | executeBits); err != nil {
+		after, err := to.Stat()
+		if err != nil {
+			return err
+		}
+		if err := setExecutableMode(after.Mode(), executeBits, to.Chmod); err != nil {
 			return err
 		}
 	}
@@ -273,34 +302,49 @@ func (out *outputFile) write(input string, executable bool) error {
 	return nil
 }
 
+func setExecutableMode(mode, executeBits os.FileMode, chmod func(os.FileMode) error) error {
+	if mode&executeBits != executeBits || mode&(os.ModeSetuid|os.ModeSetgid) != 0 {
+		return chmod(mode.Perm() | executeBits)
+	}
+	return nil
+}
+
 func (out *outputFile) changed() error {
 	return fmt.Errorf("output changed during build: %q", out.path)
 }
 
+func (out *outputFile) resolvesToDestination() bool {
+	resolved, err := resolvePath(out.path)
+	return err == nil && resolved == out.resolved
+}
+
+func (out *outputFile) aliasesProtected(info os.FileInfo) bool {
+	for _, other := range out.protected {
+		current, _ := os.Stat(other.path)
+		if os.SameFile(info, other.info) || os.SameFile(info, current) {
+			return true
+		}
+	}
+	return false
+}
+
 // A missing target is valid: a failed build may have removed its reservation.
 func (out *outputFile) executableTarget() (os.FileInfo, error) {
-	resolved, err := resolvePath(out.path)
-	if err != nil || resolved != out.resolved {
+	if !out.resolvesToDestination() {
 		return nil, out.changed()
 	}
-	info, err := os.Lstat(resolved)
+	info, err := os.Lstat(out.resolved)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() || out.aliasesProtected(info) {
 		return nil, out.changed()
 	}
-	for _, other := range out.protected {
-		current, _ := os.Stat(other.path)
-		if os.SameFile(info, other.info) || os.SameFile(info, current) {
-			return nil, out.changed()
-		}
-	}
 	// Access also works when the kernel refuses a writable open of a running executable.
-	if err := syscall.Access(resolved, 2); err != nil { // W_OK
+	if err := syscall.Access(out.resolved, 2); err != nil { // W_OK
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, nil
 		}
@@ -317,17 +361,28 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 		if err := syscall.Access(dir, removeChild); errors.Is(err, os.ErrPermission) {
 			return true, err
 		}
+		const deleteFile = 1 << 12 // _DELETE_OK
+		if err := syscall.Access(out.resolved, deleteFile); errors.Is(err, os.ErrPermission) {
+			return true, err
+		}
 	}
-	temp, err := os.CreateTemp(dir, ".chidoli-build-*")
+	// Register removal before taking ForkLock so ACL cleanup can start chmod.
+	var temp *os.File
+	defer func() {
+		if temp != nil {
+			if removeErr := removeCreatedFile(temp.Name()); removeErr != nil {
+				fallback, err = false, errors.Join(err, removeErr)
+			}
+		}
+	}()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	temp, err = os.CreateTemp(dir, ".chidoli-build-*")
 	if err != nil {
 		// The destination can be writable even if its directory is not.
 		return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS), err
 	}
-	defer func() {
-		if err != nil {
-			os.Remove(temp.Name())
-		}
-	}()
+	defer temp.Close()
 	if _, err := io.Copy(temp, from); err != nil {
 		return false, errors.Join(err, temp.Close())
 	}
@@ -353,7 +408,26 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 		return false, err
 	}
 	err = os.Rename(temp.Name(), out.resolved)
+	if err == nil {
+		temp = nil
+	}
 	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY), err
+}
+
+// Call without ForkLock held because ACL cleanup may start chmod.
+func removeCreatedFile(path string) error {
+	err := os.Remove(path)
+	if runtime.GOOS == "darwin" && errors.Is(err, os.ErrPermission) {
+		// A file-inherited ACL can deny renaming and removing our own file.
+		if chmodErr := exec.Command("/bin/chmod", "-N", path).Run(); chmodErr != nil {
+			return errors.Join(err, chmodErr)
+		}
+		err = os.Remove(path)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.Writer) (int, error) {
