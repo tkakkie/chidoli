@@ -39,7 +39,7 @@ func TestExpressionChains(t *testing.T) {
 		{name: "bad field", source: local + "    print(a.@x" + strings.Repeat(".x", n-1) + end,
 			code: "E4005", message: "unknown field x"},
 		{name: "bad indexed target", source: local + "    a@[0]" + strings.Repeat("[0]", 333_323) + " = 1\n}\n",
-			code: "E4006", message: "indexing requires an array and an integer index"},
+			code: "E4006", message: "indexing requires a sequence and an integer index"},
 		{name: "constant stop", source: "let total = 1" + literal + " @/ 0\nfn main() {}\n",
 			code: "E7001", message: "constant evaluation stops: integer division by zero"},
 	}

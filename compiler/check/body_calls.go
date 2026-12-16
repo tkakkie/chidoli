@@ -40,10 +40,10 @@ func (c *checker) bodyCall(n *ast.Call, want *valueType, statement bool) express
 		}
 		t := unknown
 		if fn.Result != nil {
-			t = c.resolve(fn.Result)
+			t = c.resolveIn(fn.Result, resultType)
 		}
 		for i, node := range n.Args {
-			if arg := c.useValue(node.Value, c.resolve(fn.Params[i].Type)); !arg.known() {
+			if arg := c.useValue(node.Value, c.resolveParam(fn.Params[i])); !arg.known() {
 				t = unknown
 			}
 		}
@@ -59,16 +59,27 @@ func (c *checker) builtinCall(n *ast.Call, want *valueType) expression {
 	switch n.Callee.Text {
 	case "print":
 		arg := c.expr(n.Args[0].Value, nil)
-		if arg.known() && !arg.typ.numeric() && arg.typ != primitives["bool"] {
-			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value", "")
+		if arg.known() && !arg.typ.numeric() && arg.typ != primitives["bool"] && arg.typ != stringType {
+			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", "")
 		}
 	case "assert":
 		c.expr(n.Args[0].Value, primitives["bool"])
 	case "clock_ns":
 		return expression{typ: primitives["i64"]}
 	case "select":
+		if want != nil && want.view() {
+			c.error(n.Callee.Position, "E4001", "select requires a value type", "")
+			for _, arg := range n.Args {
+				c.expr(arg.Value, unknown)
+			}
+			return invalid()
+		}
 		cond := c.expr(n.Args[0].Value, primitives["bool"])
 		a, b := c.pair(n.Args[1].Value, n.Args[2].Value, want, true)
+		if want == nil && a.known() && b.known() && a.typ.view() {
+			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
+			return invalid()
+		}
 		if cond.known() && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}

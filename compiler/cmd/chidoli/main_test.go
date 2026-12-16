@@ -10,16 +10,15 @@ import (
 	"testing"
 )
 
-func TestPendingSyntax(t *testing.T) {
+func TestPendingFeatures(t *testing.T) {
 	for _, tc := range []struct{ source, at, diagnostic string }{
-		{"fn f(x: ref []i32) {}", "1:9", "parameter modes not implemented yet"},
-		{"fn f(x: mut i32) {}", "1:9", "parameter modes not implemented yet"},
-		{"let x: [2][]i32", "1:11", "slice types not implemented yet"},
-		{"let x: List[[]i32]", "1:8", "list types not implemented yet"},
-		{"let x: str", "1:8", "str not implemented yet"},
-		{"let x: Arena", "1:8", "Arena not implemented yet"},
+		{"fn f(x: ref []i32) {}\nfn main() {}", "1:9", "parameter modes not implemented yet"},
+		{"fn f(x: mut i32) {}\nfn main() {}", "1:9", "parameter modes not implemented yet"},
+		{"fn main() {\n    f(1)\n}\nfn f(x: ref i64) {}", "2:5", "parameter modes not implemented yet"},
+		{"fn main() {\n    let x: str = \"a\"\n}", "2:12", "str not implemented yet"},
 		{"fn main() {\n    f(1 + a[0], mut a)\n}", "2:17", "mut arguments not implemented yet"},
-		{"fn main() {\n    f(g(\"a\"), mut a)\n}", "2:9", "string literals not implemented yet"},
+		{"fn main() {\n    f(g(\"a\"), mut a)\n}", "2:15", "mut arguments not implemented yet"},
+		{"fn main() {\n    print(\"a\")\n}", "2:11", "string literals not implemented yet"},
 		{"fn main() {\n    arena a(64) {\n        print(\"a\")\n    }\n}", "2:5", "arena statements not implemented yet"},
 		{"fn main() {\n    clear(mut a)\n}", "2:5", "clear not implemented yet"},
 		{"let x: [is_utf8(a)]i32", "1:9", "is_utf8 not implemented yet"},

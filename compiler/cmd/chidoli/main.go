@@ -112,14 +112,23 @@ func sourceToC(options options, source []byte, openC func() (io.Writer, error)) 
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}
-	if diagnostic := pendingSyntax(tree); diagnostic != nil {
-		return nil, diagnostic, nil
+	return check.Translate(tree, options.source, options.virtualClock, &cOutput{open: openC})
+}
+
+type cOutput struct {
+	open func() (io.Writer, error)
+	out  io.Writer
+}
+
+func (w *cOutput) Write(p []byte) (int, error) {
+	if w.out == nil {
+		out, err := w.open()
+		if err != nil {
+			return 0, err
+		}
+		w.out = out
 	}
-	out, err := openC()
-	if err != nil {
-		return nil, nil, err
-	}
-	return check.Translate(tree, options.source, options.virtualClock, out)
+	return w.out.Write(p)
 }
 
 type options struct {

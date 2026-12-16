@@ -17,6 +17,7 @@ const maxGlobalSize = 64 << 20
 type valueType struct {
 	bits               int
 	unsigned, floating bool
+	kind               typeKind
 	elem               *valueType
 	length             int64 // -1 means unknown
 	record             *ast.Struct
@@ -25,8 +26,22 @@ type valueType struct {
 	copyKind           int // -1 unknown, 0 unchecked, 1 ordinary, 2 explicit-copy
 }
 
+type typeKind uint8
+
+const (
+	valueKind typeKind = iota
+	stringKind
+	sliceKind
+	listKind
+	arenaKind
+)
+
 func (t *valueType) integer() bool { return t != nil && t.bits != 0 && !t.floating }
 func (t *valueType) numeric() bool { return t != nil && t.bits != 0 }
+func (t *valueType) array() bool   { return t.kind == valueKind && t.elem != nil }
+func (t *valueType) view() bool {
+	return t.kind == stringKind || t.kind == sliceKind || t.kind == listKind
+}
 
 var unknown = &valueType{}
 var primitives = func() map[string]*valueType {
@@ -38,6 +53,8 @@ var primitives = func() map[string]*valueType {
 	}
 	return types
 }()
+var stringType = &valueType{kind: stringKind, elem: primitives["u8"], size: 16}
+var arenaType = &valueType{kind: arenaKind}
 
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var pascal = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
@@ -79,6 +96,9 @@ func Check(program *ast.Program) *lexer.Diagnostic {
 }
 
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
+	if first := pendingSyntax(program); first != nil {
+		return nil, first
+	}
 	var first *lexer.Diagnostic
 	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
@@ -108,6 +128,9 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 			frameCosts:    make(map[*ast.Function]int64),
 		}
 		c.checkBodies(program)
+	}
+	if first == nil {
+		first = pendingFlow(program)
 	}
 	if first == nil {
 		c.literals = nil
@@ -143,9 +166,9 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			g.overBudget = overBudget
 		case *ast.Function:
 			for _, param := range d.Params {
-				c.resolve(param.Type)
+				c.resolveParam(param)
 			}
-			c.resolve(d.Result)
+			c.resolveIn(d.Result, resultType)
 		default:
 			panic("unexpected declaration")
 		}
@@ -259,7 +282,8 @@ func (c *checker) naming(name lexer.Token, structure bool) bool {
 
 func predeclared(name string) bool {
 	_, builtin := builtinArity[name]
-	return primitives[name] != nil || builtin
+	return primitives[name] != nil || builtin || name == "str" || name == "Arena" ||
+		name == "List" || pendingBuiltin(name)
 }
 
 func (c *checker) declare(program *ast.Program) {
@@ -362,7 +386,35 @@ func (c *checker) typeGlobal(d *ast.Binding) *global {
 	return g
 }
 
+type typePosition uint8
+
+const (
+	valueTypeOnly typePosition = iota
+	localType
+	plainParam
+	refParam
+	mutParam
+	resultType
+)
+
+func (c *checker) resolveParam(p ast.Member) *valueType {
+	switch p.Mode.Kind {
+	case "":
+		return c.resolveIn(p.Type, plainParam)
+	case "ref":
+		return c.resolveIn(p.Type, refParam)
+	case "mut":
+		return c.resolveIn(p.Type, mutParam)
+	default:
+		panic("unexpected parameter mode")
+	}
+}
+
 func (c *checker) resolve(node ast.Type) *valueType {
+	return c.resolveIn(node, valueTypeOnly)
+}
+
+func (c *checker) resolveIn(node ast.Type, position typePosition) *valueType {
 	if node == nil {
 		return nil
 	}
@@ -381,6 +433,10 @@ func (c *checker) resolve(node ast.Type) *valueType {
 	case *ast.NamedType:
 		if primitive := primitives[n.Name.Text]; primitive != nil {
 			t = primitive
+		} else if n.Name.Text == "str" {
+			t = stringType
+		} else if n.Name.Text == "Arena" {
+			t = arenaType
 		} else if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
 			t = c.records[record]
 		} else {
@@ -407,10 +463,31 @@ func (c *checker) resolve(node ast.Type) *valueType {
 			}
 		}
 		t = c.array(node.Position(), length, elem)
-	case *ast.SliceType, *ast.ListType:
-		panic("view type reached compiler before implementation")
+	case *ast.SliceType:
+		t = &valueType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
+	case *ast.ListType:
+		t = &valueType{kind: listKind, elem: c.resolve(n.Elem), size: 24}
 	default:
 		panic("unexpected type syntax")
+	}
+	if t.kind != valueKind {
+		allowed := t.view() && (position == localType || position == refParam) ||
+			position == mutParam && t != stringType
+		if !allowed {
+			var help string
+			if t.view() && position == plainParam {
+				help = "Write `ref` or `mut` before the type, for example `p: ref []T`."
+				if t == stringType {
+					help = "Write `ref` before the type: `p: ref str`."
+				}
+			} else if t.view() && position == resultType {
+				help = "Let the caller allocate, and write the elements through a `mut` parameter."
+			}
+			c.error(node.Position(), "E4020", "type is not allowed here", help)
+			t = unknown
+		} else if t.elem == unknown {
+			t = unknown
+		}
 	}
 	c.types[node] = t
 	return t
