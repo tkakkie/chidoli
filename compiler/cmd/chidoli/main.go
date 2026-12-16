@@ -41,13 +41,16 @@ func run(args []string, stderr io.Writer) int {
 		return 2
 	}
 	path := options.source
-	source, err := readSource(path)
+	source, info, err := readSource(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "usage error: cannot read %q: %q\n", path, err.Error())
 		return 2
 	}
 	if options.command == "check" {
 		return checkSource(path, source, os.Stdout, stderr)
+	}
+	if options.command == "fmt" {
+		return formatSource(options, source, info, stderr)
 	}
 	if options.command == "build" {
 		outputs, err := reserveOutputs(options)
@@ -166,14 +169,16 @@ func (w *cOutput) Write(p []byte) (int, error) {
 type options struct {
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
+	formatCheck                          bool
 }
 
 func parseOptions(args []string) (options, error) {
 	var opts options
-	if len(args) == 0 || (args[0] != "build" && args[0] != "run" && args[0] != "check") {
-		return opts, errors.New("expected build, run or check")
+	if len(args) == 0 || (args[0] != "build" && args[0] != "run" && args[0] != "check" && args[0] != "fmt") {
+		return opts, errors.New("expected build, run, check or fmt")
 	}
 	opts.command, args = args[0], args[1:]
+	translates := opts.command == "build" || opts.command == "run"
 	seen := make(map[string]bool)
 	for len(args) > 0 {
 		arg := args[0]
@@ -189,9 +194,11 @@ func parseOptions(args []string) (options, error) {
 				opts.emitC, opts.hasC = args[0], true
 			}
 			args = args[1:]
-		case opts.command != "check" && arg == "--sanitize":
+		case opts.command == "fmt" && arg == "--check":
+			opts.formatCheck = true
+		case translates && arg == "--sanitize":
 			opts.sanitize = true
-		case opts.command != "check" && arg == "--virtual-clock":
+		case translates && arg == "--virtual-clock":
 			opts.virtualClock = true
 		case strings.HasPrefix(arg, "-"):
 			return opts, fmt.Errorf("unknown option %q", arg)
@@ -218,18 +225,26 @@ func parseOptions(args []string) (options, error) {
 	return opts, nil
 }
 
-func readSource(path string) ([]byte, error) {
+func readSource(path string) ([]byte, os.FileInfo, error) {
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("source must be a regular file")
+		return nil, nil, errors.New("source must be a regular file")
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer file.Close()
-	return io.ReadAll(io.LimitReader(file, lexer.MaxSourceBytes+1))
+	info, err = file.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, errors.New("source must be a regular file")
+	}
+	source, err := io.ReadAll(io.LimitReader(file, lexer.MaxSourceBytes+1))
+	return source, info, err
 }
