@@ -9,7 +9,8 @@ import (
 
 type local struct {
 	typ     *valueType
-	binding *ast.Binding // nil for a parameter or range counter
+	binding *ast.Binding // nil for a parameter, range counter or arena
+	mutable bool
 }
 
 func (c *checker) checkBodies(program *ast.Program) {
@@ -21,9 +22,9 @@ func (c *checker) checkBodies(program *ast.Program) {
 		c.locals = make(map[string]*local)
 		c.nextBindingID = 0
 		for _, param := range fn.Params {
-			c.locals[param.Name.Text] = &local{typ: c.resolve(param.Type)}
+			c.locals[param.Name.Text] = &local{typ: c.resolveParam(param), mutable: param.Mode.Kind == "mut"}
 		}
-		c.block(fn.Body, c.resolve(fn.Result))
+		c.block(fn.Body, c.resolveIn(fn.Result, resultType))
 		if c.bodyInfo != nil {
 			c.bodyInfo.bindingCounts[fn] = c.nextBindingID
 		}
@@ -32,12 +33,15 @@ func (c *checker) checkBodies(program *ast.Program) {
 }
 
 func (c *checker) declareLocal(name lexer.Token, typ *valueType, binding *ast.Binding) {
-	c.naming(name, false)
 	if c.locals[name.Text] != nil || c.names[name.Text] != nil || predeclared(name.Text) {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
+		if !predeclared(name.Text) {
+			c.naming(name, false)
+		}
 		return
 	}
-	c.locals[name.Text] = &local{typ: typ, binding: binding}
+	c.naming(name, false)
+	c.locals[name.Text] = &local{typ: typ, binding: binding, mutable: binding != nil && binding.Keyword == "var"}
 	c.localNames = append(c.localNames, name.Text)
 }
 
@@ -59,7 +63,7 @@ func (c *checker) block(block *ast.Block, result *valueType) {
 func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 	switch n := stmt.(type) {
 	case *ast.Binding:
-		t := c.resolve(n.Type)
+		t := c.resolveIn(n.Type, localType)
 		if n.Value != nil {
 			initializer := c.useValue(n.Value, t)
 			if t == nil {
@@ -68,6 +72,19 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 		} else if t == nil {
 			c.error(n.Name.Position, "E4009", "cannot determine type of local", "")
 			t = unknown
+		} else if t.view() {
+			var help string
+			switch t.kind {
+			case sliceKind:
+				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`."
+			case listKind:
+				help = "Write the allocation in the declaration: `var x: List[T] = alloc_list(mut a, n)`."
+			case stringKind:
+				help = "Write the string in the declaration: `let x = \"...\"`."
+			default:
+				panic("unexpected view type")
+			}
+			c.error(n.Name.Position, "E4022", "view declaration requires an initializer", help)
 		}
 		c.declareLocal(n.Name, t, n)
 		if info := c.bodyInfo; info != nil {
@@ -122,7 +139,11 @@ func (c *checker) statement(stmt ast.Stmt, result *valueType) {
 			panic("unexpected jump keyword")
 		}
 	case *ast.Arena:
-		panic("arena statement reached compiler before implementation")
+		c.expr(n.Capacity, primitives["i64"])
+		mark := len(c.localNames)
+		c.declareLocal(n.Name, arenaType, nil)
+		c.block(n.Body, result)
+		c.leaveScope(mark)
 	default:
 		panic("unexpected statement syntax")
 	}
@@ -184,7 +205,7 @@ func (c *checker) field(n *ast.Field, base expression, target *lexer.Position) e
 	}
 	if base.typ.elem != nil && n.Name.Text == "len" {
 		if target != nil {
-			c.error(*target, "E5008", "array length cannot be assigned", "")
+			c.error(*target, "E5008", "length cannot be assigned", "")
 			return invalid()
 		}
 		return expression{typ: primitives["i64"]}
@@ -204,13 +225,13 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		return c.forbidden(n.Open)
 	}
 	if base.known() && base.typ.elem == nil || i.known() && !i.typ.integer() {
-		c.error(n.Open, "E4006", "indexing requires an array and an integer index", "")
+		c.error(n.Open, "E4006", "indexing requires a sequence and an integer index", "")
 		return invalid()
 	}
 	if !base.known() || !i.known() {
 		return invalid()
 	}
-	return expression{typ: base.typ.elem, local: base.local, global: base.global}
+	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ == stringType}
 }
 
 func (c *checker) assignment(n *ast.Assign) {
@@ -220,14 +241,17 @@ func (c *checker) assignment(n *ast.Assign) {
 	if left.known() {
 		want = left.typ
 	}
-	if left.place() {
+	if left.known() && left.place() {
 		_, simple := n.Target.(*ast.Name)
-		var binding *ast.Binding
+		mutable := false
 		if left.local != nil {
-			binding = left.local.binding
+			binding := left.local.binding
+			mutable = left.local.mutable || binding != nil && simple && n.Op.Kind == "=" && binding.Value == nil
 		}
-		if binding == nil || binding.Keyword != "var" && !(simple && n.Op.Kind == "=" && binding.Value == nil) {
+		if !mutable || left.typ.kind != valueKind || left.stringElement {
 			c.error(at, "E5003", "assignment to an immutable place", "")
+			c.expr(n.Value, unknown)
+			return
 		}
 	}
 	switch n.Op.Kind {
