@@ -318,11 +318,14 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 			return true, err
 		}
 	}
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	temp, err := os.CreateTemp(dir, ".chidoli-build-*")
 	if err != nil {
 		// The destination can be writable even if its directory is not.
 		return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS), err
 	}
+	defer temp.Close()
 	defer func() {
 		if err != nil {
 			os.Remove(temp.Name())
