@@ -404,7 +404,17 @@ func removeCreatedFileWithACL(path string, reservation os.FileInfo, clearACL fun
 	err := remove()
 	if runtime.GOOS == "darwin" && errors.Is(err, os.ErrPermission) {
 		// A file-inherited ACL can deny renaming and removing our own file.
-		if chmodErr := clearACL(path); chmodErr != nil {
+		for attempt := 1; ; attempt++ {
+			chmodErr := clearACL(path)
+			if chmodErr == nil {
+				break
+			}
+			var exit *exec.ExitError
+			if attempt < 3 && errors.As(chmodErr, &exit) {
+				if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+					continue
+				}
+			}
 			return errors.Join(err, chmodErr)
 		}
 		// Publication can replace or fill the reservation while chmod runs.

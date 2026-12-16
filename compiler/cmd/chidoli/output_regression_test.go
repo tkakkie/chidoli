@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -400,36 +401,51 @@ func TestSetExecutableMode(t *testing.T) {
 	}
 }
 
-// Rules 12.2 and 12.3 allow an in-place write when the mode already suffices.
+// Rules 12.2 and 12.3 require chmod only if the in-place mode needs changing.
 func TestWriteExecutableWithoutChmod(t *testing.T) {
-	dir := t.TempDir()
-	path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
-	setTestACL(t, path, "everyone deny delete")
-	if err := os.Remove(path); err == nil {
-		t.Skip("filesystem does not enforce delete denial")
-	} else if !errors.Is(err, os.ErrPermission) {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+		want []os.FileMode
+	}{
+		{"already executable", 0700, nil},
+		{"missing execute bits", 0600, []os.FileMode{0700}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := testFile(t, filepath.Join(dir, "out"), "old", tc.mode)
+			setTestACL(t, path, "everyone deny delete")
+			if err := os.Remove(path); err == nil {
+				t.Skip("filesystem does not enforce delete denial")
+			} else if !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
+			binary := testFile(t, filepath.Join(dir, "binary"), "compiled", 0700)
+			resolved, err := resolvePath(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var modes []os.FileMode
+			out := outputFile{path: path, resolved: resolved, chmod: func(mode os.FileMode) error {
+				modes = append(modes, mode)
+				return nil
+			}}
+			if err := out.write(binary, true); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(modes, tc.want) {
+				t.Errorf("chmod modes = %#o, want %#o", modes, tc.want)
+			}
+			if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+				t.Fatalf("executable was not written in place: %v", err)
+			}
+			requireFileContents(t, path, "compiled")
+		})
 	}
-	binary := testFile(t, filepath.Join(dir, "binary"), "compiled", 0700)
-	resolved, err := resolvePath(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out := outputFile{path: path, resolved: resolved, chmod: func(os.FileMode) error {
-		t.Error("attempted to chmod an executable that already had the requested mode")
-		return os.ErrPermission
-	}}
-	if err := out.write(binary, true); err != nil {
-		t.Fatal(err)
-	}
-	if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
-		t.Fatalf("executable was not written in place: %v", err)
-	}
-	requireFileContents(t, path, "compiled")
 }
 
 func setTestACL(t *testing.T, path, rule string) {
@@ -445,6 +461,57 @@ func setTestACL(t *testing.T, path, rule string) {
 			t.Errorf("cannot clear ACL: %v, %s", err, data)
 		}
 	})
+}
+
+// Rule 12.2 cleanup retries when a signal interrupts ACL removal.
+func TestRemoveCreatedFileRetriesInterruptedACL(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		interrupted int
+		wantCalls   int
+	}{
+		{"recovers", 1, 2},
+		{"stops after three attempts", 3, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			requireInheritedDeleteACL(t, dir)
+			path := testFile(t, filepath.Join(dir, "out"), "", 0600)
+			reservation, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls int
+			var signalErr error
+			err = removeCreatedFileWithACL(path, reservation, func(path string) error {
+				calls++
+				if calls > tc.interrupted {
+					return exec.Command("/bin/chmod", "-N", path).Run()
+				}
+				signalErr = exec.Command("/bin/sh", "-c", `kill -TERM "$$"`).Run()
+				var exit *exec.ExitError
+				if !errors.As(signalErr, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
+					t.Fatalf("child returned %v, want SIGTERM", signalErr)
+				}
+				return signalErr
+			})
+			if calls != tc.wantCalls {
+				t.Errorf("ACL cleanup called %d times, want %d", calls, tc.wantCalls)
+			}
+			if tc.interrupted == tc.wantCalls {
+				if !errors.Is(err, os.ErrPermission) || !errors.Is(err, signalErr) {
+					t.Errorf("cleanup returned %v, want removal and signal errors", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat after cleanup returned %v, want file gone", err)
+			}
+		})
+	}
 }
 
 // Rule 12.2 cleanup rechecks a reservation after clearing its inherited ACL.
