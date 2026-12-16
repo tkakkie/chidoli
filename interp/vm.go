@@ -1,0 +1,741 @@
+package interp
+
+import (
+	"fmt"
+	"time"
+)
+
+func (ev *evaluator) pushOp(v Value) {
+	ev.operands = append(ev.operands, v)
+}
+
+func (ev *evaluator) popOp() Value {
+	last := len(ev.operands) - 1
+	v := ev.operands[last]
+	ev.operands[last] = Value{}
+	ev.operands = ev.operands[:last]
+	return v
+}
+
+func (ev *evaluator) pushPlace(p placeRef) {
+	ev.places = append(ev.places, p)
+}
+
+func (ev *evaluator) popPlace() placeRef {
+	last := len(ev.places) - 1
+	p := ev.places[last]
+	ev.places[last] = placeRef{}
+	ev.places = ev.places[:last]
+	return p
+}
+
+func (ev *evaluator) pushArg(s localSlot) {
+	ev.callArgs = append(ev.callArgs, s)
+}
+
+func (ev *evaluator) popArg() localSlot {
+	last := len(ev.callArgs) - 1
+	s := ev.callArgs[last]
+	ev.callArgs[last] = localSlot{}
+	ev.callArgs = ev.callArgs[:last]
+	return s
+}
+
+func (ev *evaluator) pushFrame(fn *FnDecl, code []instr, numArgs int) {
+	localBase := len(ev.locals)
+	if fn != nil && fn.NumSlots > 0 {
+		need := localBase + fn.NumSlots
+		if need <= cap(ev.locals) {
+			ev.locals = ev.locals[:need]
+			clear(ev.locals[localBase:])
+		} else {
+			grown := make([]localSlot, need, max(need, cap(ev.locals)*2))
+			copy(grown, ev.locals)
+			ev.locals = grown
+		}
+		if numArgs > 0 {
+			argStart := len(ev.callArgs) - numArgs
+			copy(ev.locals[localBase:localBase+numArgs], ev.callArgs[argStart:])
+			clear(ev.callArgs[argStart:])
+			ev.callArgs = ev.callArgs[:argStart]
+		}
+	}
+	ev.frames = append(ev.frames, frame{
+		fn:         fn,
+		code:       code,
+		pc:         0,
+		localBase:  localBase,
+		opBase:     len(ev.operands),
+		arenaBase:  len(ev.openArenas),
+		borrowBase: len(ev.pendingBorrows),
+	})
+}
+
+func (ev *evaluator) closeArena(ar *arenaObj) {
+	ar.closed = true
+	for _, m := range ar.allocs {
+		m.buf = nil
+	}
+	ar.allocs = nil
+	ev.arenaBudgetUsed -= ar.capacity
+}
+
+func (ev *evaluator) closeArenasCount(n int) {
+	for i := 0; i < n; i++ {
+		last := len(ev.openArenas) - 1
+		ar := ev.openArenas[last]
+		ev.openArenas[last] = nil
+		ev.openArenas = ev.openArenas[:last]
+		ev.closeArena(ar)
+	}
+}
+
+func (ev *evaluator) closeArenasTo(base int) {
+	if n := len(ev.openArenas) - base; n > 0 {
+		ev.closeArenasCount(n)
+	}
+}
+
+func (ev *evaluator) unwindFrame(fr frame) {
+	ev.closeArenasTo(fr.arenaBase)
+	if len(ev.locals) > fr.localBase {
+		clear(ev.locals[fr.localBase:])
+		ev.locals = ev.locals[:fr.localBase]
+	}
+	if len(ev.operands) > fr.opBase {
+		clear(ev.operands[fr.opBase:])
+		ev.operands = ev.operands[:fr.opBase]
+	}
+	if len(ev.pendingBorrows) > fr.borrowBase {
+		clear(ev.pendingBorrows[fr.borrowBase:])
+		ev.pendingBorrows = ev.pendingBorrows[:fr.borrowBase]
+	}
+	if fr.fn != nil {
+		ev.stackUsed -= fr.fn.FrameCost
+	}
+	ev.frames = ev.frames[:len(ev.frames)-1]
+}
+
+func checkIndex(iv Value, signed bool, length int64, lbr Pos) int64 {
+	if signed {
+		idx := int64(iv.u)
+		if idx < 0 || idx >= length {
+			stopf("R0201", lbr, "index out of bounds")
+		}
+		return idx
+	}
+	if iv.u >= uint64(length) {
+		stopf("R0201", lbr, "index out of bounds")
+	}
+	return int64(iv.u)
+}
+
+func checkViewRef(kind TypeKind, ref any) {
+	switch kind {
+	case TySlice:
+		sv, _ := ref.(*sliceView)
+		if sv == nil {
+			internalf("access through uninitialized slice")
+		}
+		checkArena(sv.mem)
+	case TyList:
+		lh, _ := ref.(*listHeader)
+		if lh == nil {
+			internalf("access through uninitialized list")
+		}
+		checkArena(lh.mem)
+	case TyStr:
+		sv, _ := ref.(*strView)
+		if sv == nil {
+			internalf("access through uninitialized string")
+		}
+		checkArena(sv.mem)
+	default:
+		internalf("unexpected view type kind %d", kind)
+	}
+}
+
+func (ev *evaluator) exec() {
+	for len(ev.frames) > 0 {
+		fr := &ev.frames[len(ev.frames)-1]
+		ins := fr.code[fr.pc]
+		fr.pc++
+
+		switch ins.op {
+		case opPushConst:
+			ev.pushOp(ins.val)
+
+		case opPushString:
+			ev.pushOp(Value{ref: &strView{mem: &memObj{id: ev.nextID(), buf: ins.bytes}}})
+
+		case opLoadIdent:
+			var s localSlot
+			if ins.flag {
+				s = ev.globals[ins.arg]
+			} else {
+				s = ev.locals[fr.localBase+ins.arg]
+			}
+			switch ins.typ.Kind {
+			case TySlice:
+				sv, _ := s.ref.(*sliceView)
+				if sv == nil {
+					internalf("access through uninitialized slice")
+				}
+				checkArena(sv.mem)
+				ev.pushOp(Value{ref: sv})
+			case TyList:
+				lh, _ := s.ref.(*listHeader)
+				if lh == nil {
+					internalf("access through uninitialized list")
+				}
+				checkArena(lh.mem)
+				ev.pushOp(Value{ref: lh})
+			case TyStr:
+				sv, _ := s.ref.(*strView)
+				if sv == nil {
+					internalf("access through uninitialized string")
+				}
+				checkArena(sv.mem)
+				ev.pushOp(Value{ref: sv})
+			case TyArena:
+				ar, _ := s.ref.(*arenaObj)
+				checkArenaObj(ar)
+				ev.pushOp(Value{ref: ar})
+			default:
+				checkArena(s.mem)
+				ev.pushOp(readVal(s.mem.buf, s.off, ins.typ))
+			}
+
+		case opStoreNewLocal:
+			v := ev.popOp()
+			ev.locals[fr.localBase+ins.arg] = ev.newValueSlot(ins.typ, v)
+
+		case opInitUninitLocal:
+			ev.locals[fr.localBase+ins.arg] = ev.newUninitSlot(ins.typ)
+
+		case opPopN:
+			newLen := len(ev.operands) - ins.arg
+			clear(ev.operands[newLen:])
+			ev.operands = ev.operands[:newLen]
+
+		case opUnary:
+			v := ev.popOp()
+			ev.pushOp(evalUnaryOp(ins.tok, ins.pos, ins.typ, v))
+
+		case opBinary:
+			rv := ev.popOp()
+			lv := ev.popOp()
+			ev.pushOp(evalBinaryOp(ins.tok, ins.pos, ins.typ, lv, rv))
+
+		case opConv:
+			v := ev.popOp()
+			ev.pushOp(evalConv(ins.typ, ins.typ2, v, ins.pos))
+
+		case opJump:
+			fr.pc = ins.arg
+
+		case opJumpIfFalse:
+			if ev.popOp().u == 0 {
+				fr.pc = ins.arg
+			}
+
+		case opJumpIfFalseKeep:
+			if ev.operands[len(ev.operands)-1].u == 0 {
+				fr.pc = ins.arg
+			} else {
+				ev.popOp()
+			}
+
+		case opJumpIfTrueKeep:
+			if ev.operands[len(ev.operands)-1].u != 0 {
+				fr.pc = ins.arg
+			} else {
+				ev.popOp()
+			}
+
+		case opForRangeCheck:
+			n := len(ev.operands)
+			cur := ev.operands[n-2]
+			end := ev.operands[n-1]
+			var done bool
+			if ins.typ.IsSigned() {
+				done = int64(cur.u) >= int64(end.u)
+			} else {
+				done = cur.u >= end.u
+			}
+			if done {
+				fr.pc = ins.arg
+			} else {
+				ev.locals[fr.localBase+ins.arg2] = ev.newValueSlot(ins.typ, cur)
+			}
+
+		case opForRangeNext:
+			ev.operands[len(ev.operands)-2].u++
+			fr.pc = ins.arg
+
+		case opOpenArena:
+			capVal := int64(ev.popOp().u)
+			if capVal < 0 {
+				stopf("R0501", ins.pos, "negative arena capacity")
+			}
+			if capVal > ArenaBudget-ev.arenaBudgetUsed {
+				stopf("R0502", ins.pos, "arena budget exceeded")
+			}
+			ev.arenaBudgetUsed += capVal
+			ar := &arenaObj{id: ev.nextID(), capacity: capVal}
+			ev.locals[fr.localBase+ins.arg] = localSlot{ref: ar}
+			ev.openArenas = append(ev.openArenas, ar)
+
+		case opCloseArenas:
+			ev.closeArenasCount(ins.arg)
+
+		case opPlaceIdent:
+			var s localSlot
+			if ins.flag {
+				s = ev.globals[ins.arg]
+			} else {
+				s = ev.locals[fr.localBase+ins.arg]
+			}
+			ev.pushPlace(placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref})
+
+		case opPlaceField:
+			p := &ev.places[len(ev.places)-1]
+			f := p.typ.Fields[ins.arg]
+			p.off += f.Offset
+			p.typ = f.Type
+			p.ref = nil
+
+		case opCheckPlaceIndexBase:
+			p := ev.places[len(ev.places)-1]
+			checkViewRef(p.typ.Kind, p.ref)
+
+		case opPlaceIndex:
+			iv := ev.popOp()
+			base := ev.popPlace()
+			switch base.typ.Kind {
+			case TyArray:
+				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem})
+			case TySlice:
+				sv := base.ref.(*sliceView)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemSize, typ: base.typ.Elem})
+			case TyList:
+				lh := base.ref.(*listHeader)
+				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
+				ev.pushPlace(placeRef{mem: lh.mem, off: idx * lh.elemSize, typ: base.typ.Elem})
+			case TyStr:
+				sv := base.ref.(*strView)
+				idx := checkIndex(iv, ins.flag, int64(len(sv.mem.buf)), ins.pos)
+				ev.pushPlace(placeRef{mem: sv.mem, off: idx, typ: TypeU8})
+			default:
+				internalf("cannot index type kind %d", base.typ.Kind)
+			}
+
+		case opCheckPlaceArena:
+			checkArena(ev.places[len(ev.places)-1].mem)
+
+		case opReadPlace:
+			p := ev.popPlace()
+			checkArena(p.mem)
+			ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
+
+		case opAssign:
+			rhs := ev.popOp()
+			p := ev.popPlace()
+			checkArena(p.mem)
+			if ins.tok == TokEq {
+				writeVal(p.mem.buf, p.off, p.typ, rhs)
+			} else {
+				res := evalBinaryOp(ins.tok, ins.pos, p.typ, readVal(p.mem.buf, p.off, p.typ), rhs)
+				writeVal(p.mem.buf, p.off, p.typ, res)
+			}
+
+		case opPlaceLen:
+			p := ev.popPlace()
+			switch p.typ.Kind {
+			case TyArray:
+				if p.mem != nil {
+					checkArena(p.mem)
+				}
+				ev.pushOp(Value{u: uint64(p.typ.Len)})
+			case TySlice:
+				sv, _ := p.ref.(*sliceView)
+				if sv == nil {
+					internalf("access through uninitialized slice")
+				}
+				checkArena(sv.mem)
+				ev.pushOp(Value{u: uint64(sv.length)})
+			case TyList:
+				lh, _ := p.ref.(*listHeader)
+				if lh == nil {
+					internalf("access through uninitialized list")
+				}
+				checkArena(lh.mem)
+				ev.pushOp(Value{u: uint64(lh.length)})
+			case TyStr:
+				sv, _ := p.ref.(*strView)
+				if sv == nil {
+					internalf("access through uninitialized string")
+				}
+				checkArena(sv.mem)
+				ev.pushOp(Value{u: uint64(len(sv.mem.buf))})
+			default:
+				internalf("unexpected .len receiver type kind %d", p.typ.Kind)
+			}
+
+		case opValLen:
+			bv := ev.popOp()
+			switch ins.typ.Kind {
+			case TyArray:
+				ev.pushOp(Value{u: uint64(ins.typ.Len)})
+			case TySlice:
+				sv, _ := bv.ref.(*sliceView)
+				if sv == nil {
+					internalf("access through uninitialized slice")
+				}
+				checkArena(sv.mem)
+				ev.pushOp(Value{u: uint64(sv.length)})
+			case TyList:
+				lh, _ := bv.ref.(*listHeader)
+				if lh == nil {
+					internalf("access through uninitialized list")
+				}
+				checkArena(lh.mem)
+				ev.pushOp(Value{u: uint64(lh.length)})
+			case TyStr:
+				sv, _ := bv.ref.(*strView)
+				if sv == nil {
+					internalf("access through uninitialized string")
+				}
+				checkArena(sv.mem)
+				ev.pushOp(Value{u: uint64(len(sv.mem.buf))})
+			default:
+				internalf("unexpected .len receiver type kind %d", ins.typ.Kind)
+			}
+
+		case opValField:
+			bv := ev.popOp()
+			f := ins.typ.Fields[ins.arg]
+			ev.pushOp(readVal(bv.bytes(), f.Offset, f.Type))
+
+		case opCheckValIndexBase:
+			checkViewRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
+
+		case opValIndex:
+			iv := ev.popOp()
+			bv := ev.popOp()
+			switch ins.typ.Kind {
+			case TyArray:
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				ev.pushOp(readVal(bv.bytes(), idx*ins.typ.Elem.Size, ins.typ.Elem))
+			case TySlice:
+				sv := bv.ref.(*sliceView)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				checkArena(sv.mem)
+				ev.pushOp(readVal(sv.mem.buf, sv.off+idx*sv.elemSize, ins.typ.Elem))
+			case TyList:
+				lh := bv.ref.(*listHeader)
+				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
+				checkArena(lh.mem)
+				ev.pushOp(readVal(lh.mem.buf, idx*lh.elemSize, ins.typ.Elem))
+			case TyStr:
+				sv := bv.ref.(*strView)
+				idx := checkIndex(iv, ins.flag, int64(len(sv.mem.buf)), ins.pos)
+				checkArena(sv.mem)
+				ev.pushOp(Value{u: uint64(sv.mem.buf[idx])})
+			default:
+				internalf("cannot index type kind %d", ins.typ.Kind)
+			}
+
+		case opBuildStruct:
+			n := len(ins.typ.Fields)
+			base := len(ev.operands) - n
+			buf := make([]byte, ins.typ.Size)
+			for i, f := range ins.typ.Fields {
+				writeVal(buf, f.Offset, f.Type, ev.operands[base+i])
+			}
+			clear(ev.operands[base:])
+			ev.operands = ev.operands[:base]
+			ev.pushOp(Value{ref: buf})
+
+		case opBuildArray:
+			n := int(ins.typ.Len)
+			base := len(ev.operands) - n
+			buf := make([]byte, ins.typ.Size)
+			elemSz := ins.typ.Elem.Size
+			for i := 0; i < n; i++ {
+				writeVal(buf, int64(i)*elemSz, ins.typ.Elem, ev.operands[base+i])
+			}
+			clear(ev.operands[base:])
+			ev.operands = ev.operands[:base]
+			ev.pushOp(Value{ref: buf})
+
+		case opPushArgVal:
+			ev.pushArg(ev.newValueSlot(ins.typ, ev.popOp()))
+
+		case opPushArgRefVal:
+			v := ev.popOp()
+			if ins.typ.Kind == TySlice && ins.typ2.Kind == TyArray {
+				mem := &memObj{id: ev.nextID(), buf: v.bytes()}
+				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len}})
+			} else {
+				ev.pushArg(ev.newValueSlot(ins.typ, v))
+			}
+
+		case opPushArgBorrow:
+			p := ev.popPlace()
+			slot, rec := ev.makeBorrow(p, ins.typ, ins.flag)
+			ev.pushPendingBorrow(rec, ins.name)
+			ev.pushArg(slot)
+
+		case opPushArgRefSlice:
+			v := ev.popOp()
+			switch ins.typ.Kind {
+			case TyArray:
+				sv := &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
+				ev.pushArg(localSlot{ref: sv})
+			case TySlice:
+				sv, _ := v.ref.(*sliceView)
+				if sv == nil {
+					internalf("access through uninitialized slice")
+				}
+				checkArena(sv.mem)
+				ev.pushArg(localSlot{ref: sv})
+			default:
+				internalf("expected slice or array literal argument")
+			}
+
+		case opCallUser:
+			if ins.arg > 0 {
+				newLen := len(ev.pendingBorrows) - ins.arg
+				clear(ev.pendingBorrows[newLen:])
+				ev.pendingBorrows = ev.pendingBorrows[:newLen]
+			}
+			if ev.stackUsed+ins.fn.FrameCost > StackBudget {
+				stopf("R0401", ins.pos, "stack budget exceeded")
+			}
+			ev.stackUsed += ins.fn.FrameCost
+			ev.pushFrame(ins.fn, ins.fn.code, len(ins.fn.Params))
+
+		case opReturnVal:
+			retVal := ev.popOp()
+			ev.unwindFrame(*fr)
+			ev.pushOp(retVal)
+
+		case opReturnVoid:
+			ev.unwindFrame(*fr)
+
+		case opBuiltin:
+			ev.execBuiltin(ins)
+
+		default:
+			panic(fmt.Sprintf("unexpected opKind: %d", ins.op))
+		}
+	}
+}
+
+func (ev *evaluator) popBorrows(n int) {
+	newLen := len(ev.pendingBorrows) - n
+	clear(ev.pendingBorrows[newLen:])
+	ev.pendingBorrows = ev.pendingBorrows[:newLen]
+}
+
+func (ev *evaluator) execBuiltin(ins instr) {
+	switch ins.callKind {
+	case CallPrint:
+		if ins.typ.Kind == TyStr {
+			var sv *strView
+			if ins.flag {
+				p := ev.popPlace()
+				slot, rec := ev.makeBorrow(p, TypeStr, false)
+				ev.checkBorrowConflict(rec, "print")
+				sv = slot.ref.(*strView)
+			} else {
+				sv, _ = ev.popOp().ref.(*strView)
+				if sv == nil {
+					internalf("access through uninitialized string")
+				}
+				checkArena(sv.mem)
+			}
+			if ev.writeLine != nil {
+				line := make([]byte, len(sv.mem.buf)+1)
+				copy(line, sv.mem.buf)
+				line[len(sv.mem.buf)] = '\n'
+				if err := ev.writeLine(line); err != nil {
+					panic(&StopError{IsWriteErr: true})
+				}
+			}
+			return
+		}
+		v := ev.popOp()
+		if ev.writeLine != nil {
+			if err := ev.writeLine([]byte(formatPrint(ins.typ, v) + "\n")); err != nil {
+				panic(&StopError{IsWriteErr: true})
+			}
+		}
+
+	case CallAssert:
+		if ev.popOp().u == 0 {
+			stopf("R0301", ins.pos, "assertion failed")
+		}
+
+	case CallSelect:
+		bv := ev.popOp()
+		av := ev.popOp()
+		cv := ev.popOp()
+		if cv.u != 0 {
+			ev.pushOp(av)
+		} else {
+			ev.pushOp(bv)
+		}
+
+	case CallZeroed:
+		ev.pushOp(zeroVal(ins.typ))
+
+	case CallFilled:
+		v := ev.popOp()
+		buf := make([]byte, ins.typ.Size)
+		if ins.typ.Len > 0 {
+			elemSz := ins.typ.Elem.Size
+			writeVal(buf, 0, ins.typ.Elem, v)
+			total := ins.typ.Len * elemSz
+			for filled := elemSz; filled < total; {
+				n := min(filled, total-filled)
+				copy(buf[filled:filled+n], buf[:n])
+				filled += n
+			}
+		}
+		ev.pushOp(Value{ref: buf})
+
+	case CallClockNs:
+		if ev.virtualClock {
+			val := ev.clockCalls * 1000
+			ev.clockCalls++
+			ev.pushOp(Value{u: val})
+		} else {
+			ev.pushOp(Value{u: uint64(time.Since(ev.startTime).Nanoseconds())})
+		}
+
+	case CallWrappingAdd:
+		bv := ev.popOp()
+		av := ev.popOp()
+		ev.pushOp(truncateInt(ins.typ, av.u+bv.u))
+
+	case CallWrappingSub:
+		bv := ev.popOp()
+		av := ev.popOp()
+		ev.pushOp(truncateInt(ins.typ, av.u-bv.u))
+
+	case CallWrappingMul:
+		bv := ev.popOp()
+		av := ev.popOp()
+		ev.pushOp(truncateInt(ins.typ, av.u*bv.u))
+
+	case CallWrappingNeg:
+		av := ev.popOp()
+		ev.pushOp(truncateInt(ins.typ, -av.u))
+
+	case CallWrappingShl:
+		nv := ev.popOp()
+		av := ev.popOp()
+		if nv.u >= uint64(ins.typ.BitWidth()) {
+			stopf("R0103", ins.pos, "shift amount out of range")
+		}
+		ev.pushOp(truncateInt(ins.typ, av.u<<nv.u))
+
+	case CallAllocZeroed:
+		n := int64(ev.popOp().u)
+		slot := ev.popArg()
+		ev.popBorrows(1)
+		elem := ins.typ.Elem
+		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: 0, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
+
+	case CallAllocFilled:
+		v := ev.popOp()
+		n := int64(ev.popOp().u)
+		slot := ev.popArg()
+		ev.popBorrows(1)
+		elem := ins.typ.Elem
+		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		if n > 0 {
+			elemSz := elem.Size
+			writeVal(mem.buf, 0, elem, v)
+			total := n * elemSz
+			for filled := elemSz; filled < total; {
+				chunk := min(filled, total-filled)
+				copy(mem.buf[filled:filled+chunk], mem.buf[:chunk])
+				filled += chunk
+			}
+		}
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: 0, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
+
+	case CallAllocList:
+		n := int64(ev.popOp().u)
+		slot := ev.popArg()
+		ev.popBorrows(1)
+		elem := ins.typ.Elem
+		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		ev.pushOp(Value{ref: &listHeader{mem: mem, elemSize: elem.Size, length: 0, capacity: n}})
+
+	case CallAppend:
+		v := ev.popOp()
+		slot := ev.popArg()
+		ev.popBorrows(1)
+		lh := slot.ref.(*listHeader)
+		checkArena(lh.mem)
+		if lh.length >= lh.capacity {
+			stopf("R0504", ins.pos, "append to full list")
+		}
+		writeVal(lh.mem.buf, lh.length*lh.elemSize, ins.typ, v)
+		lh.length++
+
+	case CallClear:
+		p := ev.popPlace()
+		slot, rec := ev.makeBorrow(p, ins.typ, true)
+		ev.checkBorrowConflict(rec, "clear")
+		slot.ref.(*listHeader).length = 0
+
+	case CallCopyString:
+		slot1 := ev.popArg()
+		slot0 := ev.popArg()
+		ev.popBorrows(ins.arg)
+		sv := slot1.ref.(*sliceView)
+		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
+		if !isValidUTF8(bytes) {
+			stopf("R0505", ins.pos, "invalid UTF-8")
+		}
+		mem := ev.allocArena(slot0.ref.(*arenaObj), sv.length, 1, 1, ins.pos)
+		copy(mem.buf, bytes)
+		ev.pushOp(Value{ref: &strView{mem: mem}})
+
+	case CallIsUTF8:
+		var sv *sliceView
+		if ins.flag {
+			p := ev.popPlace()
+			slot, rec := ev.makeBorrow(p, sliceU8Type, false)
+			ev.checkBorrowConflict(rec, "is_utf8")
+			sv = slot.ref.(*sliceView)
+		} else {
+			v := ev.popOp()
+			switch ins.typ.Kind {
+			case TyArray:
+				sv = &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
+			case TySlice:
+				sv, _ = v.ref.(*sliceView)
+				if sv == nil {
+					internalf("access through uninitialized slice")
+				}
+				checkArena(sv.mem)
+			default:
+				internalf("expected slice or array literal argument")
+			}
+		}
+		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
+		ev.pushOp(boolVal(isValidUTF8(bytes)))
+
+	default:
+		panic(fmt.Sprintf("unexpected CallKind: %d", ins.callKind))
+	}
+}

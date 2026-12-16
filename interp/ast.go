@@ -16,6 +16,7 @@ type FnDecl struct {
 	ReturnType *Type // nil if no return type
 	NumSlots   int
 	FrameCost  int64
+	code       []instr
 }
 
 type ParamMode int

@@ -50,8 +50,12 @@ type strView struct {
 
 type Value struct {
 	u   uint64
-	b   []byte
-	ref any // *sliceView, *listHeader, *strView, or *arenaObj
+	ref any // []byte, *sliceView, *listHeader, *strView, or *arenaObj
+}
+
+func (v Value) bytes() []byte {
+	b, _ := v.ref.([]byte)
+	return b
 }
 
 type localSlot struct {
@@ -90,17 +94,24 @@ type RunOptions struct {
 	WriteLine    func([]byte) error
 }
 
-type flowKind int
-
-const (
-	flowNormal flowKind = iota
-	flowBreak
-	flowContinue
-	flowReturn
-)
+type frame struct {
+	fn         *FnDecl
+	code       []instr
+	pc         int
+	localBase  int
+	opBase     int
+	arenaBase  int
+	borrowBase int
+}
 
 type evaluator struct {
 	globals         []localSlot
+	frames          []frame
+	locals          []localSlot
+	operands        []Value
+	places          []placeRef
+	callArgs        []localSlot
+	openArenas      []*arenaObj
 	virtualClock    bool
 	clockCalls      uint64
 	startTime       time.Time
@@ -252,7 +263,8 @@ func Run(cp *CheckedProgram, opts RunOptions) (stop *StopError) {
 			ev.globals[i] = ev.newValueSlot(g.ResolvedType, cp.GlobalVals[i])
 		}
 	}
-	ev.callFunc(cp.Main, nil)
+	ev.pushFrame(cp.Main, cp.Main.code, 0)
+	ev.exec()
 	return nil
 }
 
@@ -278,12 +290,20 @@ func (ev *evaluator) evalConstExpr(e Expr) (val Value, stop *StopError) {
 			panic(r)
 		}
 	}()
-	return ev.evalExpr(e, nil), nil
+	ev.frames = ev.frames[:0]
+	ev.operands = ev.operands[:0]
+	ev.places = ev.places[:0]
+	ev.callArgs = ev.callArgs[:0]
+	ev.openArenas = ev.openArenas[:0]
+	ev.pendingBorrows = ev.pendingBorrows[:0]
+	ev.pushFrame(nil, lowerExpr(e), 0)
+	ev.exec()
+	return ev.popOp(), nil
 }
 
 func zeroVal(typ *Type) Value {
 	if typ.IsComposite() {
-		return Value{b: make([]byte, typ.Size)}
+		return Value{ref: make([]byte, typ.Size)}
 	}
 	return Value{}
 }
@@ -307,7 +327,7 @@ func readVal(buf []byte, off int64, typ *Type) Value {
 	case TyStruct, TyArray:
 		cp := make([]byte, typ.Size)
 		copy(cp, buf[off:off+typ.Size])
-		return Value{b: cp}
+		return Value{ref: cp}
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", typ.Kind))
 	}
@@ -324,153 +344,10 @@ func writeVal(buf []byte, off int64, typ *Type, v Value) {
 	case TyI64, TyU64, TyF64:
 		binary.LittleEndian.PutUint64(buf[off:], v.u)
 	case TyStruct, TyArray:
-		copy(buf[off:off+typ.Size], v.b)
+		copy(buf[off:off+typ.Size], v.bytes())
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", typ.Kind))
 	}
-}
-
-func (ev *evaluator) callFunc(fn *FnDecl, args []localSlot) Value {
-	locals := make([]localSlot, fn.NumSlots)
-	copy(locals, args)
-	flow, retVal := ev.evalBlock(fn.Body, locals)
-	if flow == flowReturn {
-		return retVal
-	}
-	return Value{}
-}
-
-func (ev *evaluator) evalBlock(b *Block, locals []localSlot) (flowKind, Value) {
-	for _, st := range b.Stmts {
-		if flow, val := ev.evalStmt(st, locals); flow != flowNormal {
-			return flow, val
-		}
-	}
-	return flowNormal, Value{}
-}
-
-func (ev *evaluator) evalLoopIter(body *Block, locals []localSlot) (done bool, flow flowKind, val Value) {
-	flow, val = ev.evalBlock(body, locals)
-	switch flow {
-	case flowNormal, flowContinue:
-		return false, flowNormal, Value{}
-	case flowBreak:
-		return true, flowNormal, Value{}
-	case flowReturn:
-		return true, flowReturn, val
-	default:
-		panic(fmt.Sprintf("unexpected flowKind: %d", flow))
-	}
-}
-
-func (ev *evaluator) evalArenaStmt(s *ArenaStmt, locals []localSlot) (flowKind, Value) {
-	capVal := int64(ev.evalExpr(s.Capacity, locals).u)
-	if capVal < 0 {
-		stopf("R0501", s.Pos, "negative arena capacity")
-	}
-	if capVal > ArenaBudget-ev.arenaBudgetUsed {
-		stopf("R0502", s.Pos, "arena budget exceeded")
-	}
-	ev.arenaBudgetUsed += capVal
-	ar := &arenaObj{id: ev.nextID(), capacity: capVal}
-	locals[s.Slot] = localSlot{ref: ar}
-	defer func() {
-		ar.closed = true
-		for _, m := range ar.allocs {
-			m.buf = nil
-		}
-		ar.allocs = nil
-		ev.arenaBudgetUsed -= capVal
-	}()
-	return ev.evalBlock(s.Body, locals)
-}
-
-func (ev *evaluator) evalStmt(st Stmt, locals []localSlot) (flowKind, Value) {
-	switch s := st.(type) {
-	case *Block:
-		return ev.evalBlock(s, locals)
-	case *LetDecl:
-		if s.Init != nil {
-			v := ev.evalExpr(s.Init, locals)
-			locals[s.Slot] = ev.newValueSlot(s.ResolvedType, v)
-		} else {
-			locals[s.Slot] = ev.newUninitSlot(s.ResolvedType)
-		}
-		return flowNormal, Value{}
-	case *AssignStmt:
-		ev.evalAssign(s, locals)
-		return flowNormal, Value{}
-	case *CallStmt:
-		ev.evalCall(s.Call, locals)
-		return flowNormal, Value{}
-	case *IfStmt:
-		if ev.evalExpr(s.Cond, locals).u != 0 {
-			return ev.evalBlock(s.Then, locals)
-		}
-		if s.Else != nil {
-			return ev.evalStmt(s.Else, locals)
-		}
-		return flowNormal, Value{}
-	case *ForRangeStmt:
-		startV := ev.evalExpr(s.Start, locals)
-		endV := ev.evalExpr(s.End, locals)
-		if s.IterType.IsSigned() {
-			for cur, end := int64(startV.u), int64(endV.u); cur < end; cur++ {
-				locals[s.Slot] = ev.newValueSlot(s.IterType, Value{u: uint64(cur)})
-				if done, flow, val := ev.evalLoopIter(s.Body, locals); done {
-					return flow, val
-				}
-			}
-		} else {
-			for cur, end := startV.u, endV.u; cur < end; cur++ {
-				locals[s.Slot] = ev.newValueSlot(s.IterType, Value{u: cur})
-				if done, flow, val := ev.evalLoopIter(s.Body, locals); done {
-					return flow, val
-				}
-			}
-		}
-		return flowNormal, Value{}
-	case *ForCondStmt:
-		for {
-			if s.Cond != nil && ev.evalExpr(s.Cond, locals).u == 0 {
-				return flowNormal, Value{}
-			}
-			if done, flow, val := ev.evalLoopIter(s.Body, locals); done {
-				return flow, val
-			}
-		}
-	case *ArenaStmt:
-		return ev.evalArenaStmt(s, locals)
-	case *BreakStmt:
-		return flowBreak, Value{}
-	case *ContinueStmt:
-		return flowContinue, Value{}
-	case *ReturnStmt:
-		if s.Value != nil {
-			return flowReturn, ev.evalExpr(s.Value, locals)
-		}
-		return flowReturn, Value{}
-	default:
-		panic(fmt.Sprintf("unexpected Stmt: %T", st))
-	}
-}
-
-func (ev *evaluator) evalAssign(s *AssignStmt, locals []localSlot) {
-	if id, ok := s.Target.(*IdentExpr); ok && id.Typ != nil && id.Typ.IsView() && s.Op == TokEq {
-		rhs := ev.evalExpr(s.Value, locals)
-		locals[id.Slot] = ev.newValueSlot(id.Typ, rhs)
-		return
-	}
-	p := ev.resolvePlace(s.Target, locals)
-	checkArena(p.mem)
-	rhs := ev.evalExpr(s.Value, locals)
-	checkArena(p.mem)
-	if s.Op == TokEq {
-		writeVal(p.mem.buf, p.off, p.typ, rhs)
-		return
-	}
-	res := evalBinaryOp(assignToBinaryOp(s.Op), s.OpPos, p.typ, readVal(p.mem.buf, p.off, p.typ), rhs)
-	writeVal(p.mem.buf, p.off, p.typ, res)
 }
 
 func assignToBinaryOp(op TokenKind) TokenKind {
@@ -500,537 +377,7 @@ func assignToBinaryOp(op TokenKind) TokenKind {
 	}
 }
 
-func (ev *evaluator) resolvePlace(e Expr, locals []localSlot) placeRef {
-	switch x := e.(type) {
-	case *ParenExpr:
-		return ev.resolvePlace(x.Inner, locals)
-	case *IdentExpr:
-		var s localSlot
-		if x.IsGlobal {
-			s = ev.globals[x.Slot]
-		} else {
-			s = locals[x.Slot]
-		}
-		return placeRef{
-			mem: s.mem,
-			off: s.off,
-			typ: x.Typ,
-			ref: s.ref,
-		}
-	case *FieldExpr:
-		base := ev.resolvePlace(x.Base, locals)
-		f := base.typ.Fields[x.FieldIdx]
-		return placeRef{mem: base.mem, off: base.off + f.Offset, typ: f.Type}
-	case *IndexExpr:
-		base := ev.resolvePlace(x.Base, locals)
-		switch base.typ.Kind {
-		case TyArray:
-			idx := ev.evalIndex(x.Index, base.typ.Len, x.LBracket, locals)
-			return placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem}
-		case TySlice:
-			sv, _ := base.ref.(*sliceView)
-			if sv == nil {
-				internalf("access through uninitialized slice")
-			}
-			checkArena(sv.mem)
-			idx := ev.evalIndex(x.Index, sv.length, x.LBracket, locals)
-			return placeRef{mem: sv.mem, off: sv.off + idx*sv.elemSize, typ: base.typ.Elem}
-		case TyList:
-			lh, _ := base.ref.(*listHeader)
-			if lh == nil {
-				internalf("access through uninitialized list")
-			}
-			checkArena(lh.mem)
-			idx := ev.evalIndex(x.Index, lh.length, x.LBracket, locals)
-			return placeRef{mem: lh.mem, off: idx * lh.elemSize, typ: base.typ.Elem}
-		case TyStr:
-			sv, _ := base.ref.(*strView)
-			if sv == nil {
-				internalf("access through uninitialized string")
-			}
-			checkArena(sv.mem)
-			idx := ev.evalIndex(x.Index, int64(len(sv.mem.buf)), x.LBracket, locals)
-			return placeRef{mem: sv.mem, off: idx, typ: TypeU8}
-		default:
-			internalf("cannot index type kind %d", base.typ.Kind)
-			return placeRef{}
-		}
-	default:
-		internalf("unexpected expression %T as place", e)
-		return placeRef{}
-	}
-}
-
-func (ev *evaluator) evalIndex(idxExpr Expr, length int64, lbr Pos, locals []localSlot) int64 {
-	iv := ev.evalExpr(idxExpr, locals)
-	if idxExpr.GetType().IsSigned() {
-		idx := int64(iv.u)
-		if idx < 0 || idx >= length {
-			stopf("R0201", lbr, "index out of bounds")
-		}
-		return idx
-	}
-	if iv.u >= uint64(length) {
-		stopf("R0201", lbr, "index out of bounds")
-	}
-	return int64(iv.u)
-}
-
-func (ev *evaluator) evalExpr(e Expr, locals []localSlot) Value {
-	switch x := e.(type) {
-	case *IntLitExpr:
-		return evalIntLit(x)
-	case *FloatLitExpr:
-		return evalFloatLit(x)
-	case *BoolLitExpr:
-		return boolVal(x.Val)
-	case *StringLitExpr:
-		return Value{ref: &strView{mem: &memObj{id: ev.nextID(), buf: x.Val}}}
-	case *IdentExpr:
-		var s localSlot
-		if x.IsGlobal {
-			s = ev.globals[x.Slot]
-		} else {
-			s = locals[x.Slot]
-		}
-		switch x.Typ.Kind {
-		case TySlice:
-			sv, _ := s.ref.(*sliceView)
-			if sv == nil {
-				internalf("access through uninitialized slice")
-			}
-			checkArena(sv.mem)
-			return Value{ref: sv}
-		case TyList:
-			lh, _ := s.ref.(*listHeader)
-			if lh == nil {
-				internalf("access through uninitialized list")
-			}
-			checkArena(lh.mem)
-			return Value{ref: lh}
-		case TyStr:
-			sv, _ := s.ref.(*strView)
-			if sv == nil {
-				internalf("access through uninitialized string")
-			}
-			checkArena(sv.mem)
-			return Value{ref: sv}
-		case TyArena:
-			ar, _ := s.ref.(*arenaObj)
-			checkArenaObj(ar)
-			return Value{ref: ar}
-		default:
-			checkArena(s.mem)
-			return readVal(s.mem.buf, s.off, x.Typ)
-		}
-	case *ParenExpr:
-		return ev.evalExpr(x.Inner, locals)
-	case *UnaryExpr:
-		return evalUnaryOp(x.Op, x.OpPos, x.Typ, ev.evalExpr(x.Operand, locals))
-	case *BinaryExpr:
-		if x.Op == TokAnd || x.Op == TokOr {
-			lv := ev.evalExpr(x.Left, locals)
-			if (x.Op == TokAnd && lv.u == 0) || (x.Op == TokOr && lv.u != 0) {
-				return lv
-			}
-			return ev.evalExpr(x.Right, locals)
-		}
-		lv := ev.evalExpr(x.Left, locals)
-		rv := ev.evalExpr(x.Right, locals)
-		return evalBinaryOp(x.Op, x.OpPos, x.Left.GetType(), lv, rv)
-	case *FieldExpr:
-		if x.IsLen {
-			bt := x.Base.GetType()
-			var ref any
-			var mem *memObj
-			if isPlace(x.Base) {
-				p := ev.resolvePlace(x.Base, locals)
-				ref, mem = p.ref, p.mem
-			} else {
-				bv := ev.evalExpr(x.Base, locals)
-				ref = bv.ref
-			}
-			switch bt.Kind {
-			case TyArray:
-				if mem != nil {
-					checkArena(mem)
-				}
-				return Value{u: uint64(bt.Len)}
-			case TySlice:
-				sv, _ := ref.(*sliceView)
-				if sv == nil {
-					internalf("access through uninitialized slice")
-				}
-				checkArena(sv.mem)
-				return Value{u: uint64(sv.length)}
-			case TyList:
-				lh, _ := ref.(*listHeader)
-				if lh == nil {
-					internalf("access through uninitialized list")
-				}
-				checkArena(lh.mem)
-				return Value{u: uint64(lh.length)}
-			case TyStr:
-				sv, _ := ref.(*strView)
-				if sv == nil {
-					internalf("access through uninitialized string")
-				}
-				checkArena(sv.mem)
-				return Value{u: uint64(len(sv.mem.buf))}
-			}
-			internalf("unexpected .len receiver type kind %d", bt.Kind)
-		}
-		if isPlace(x.Base) {
-			p := ev.resolvePlace(x.Base, locals)
-			checkArena(p.mem)
-			f := p.typ.Fields[x.FieldIdx]
-			return readVal(p.mem.buf, p.off+f.Offset, f.Type)
-		}
-		bv := ev.evalExpr(x.Base, locals)
-		f := x.Base.GetType().Fields[x.FieldIdx]
-		return readVal(bv.b, f.Offset, f.Type)
-	case *IndexExpr:
-		if isPlace(x.Base) {
-			p := ev.resolvePlace(x, locals)
-			checkArena(p.mem)
-			return readVal(p.mem.buf, p.off, p.typ)
-		}
-		bv := ev.evalExpr(x.Base, locals)
-		bt := x.Base.GetType()
-		switch bt.Kind {
-		case TyArray:
-			idx := ev.evalIndex(x.Index, bt.Len, x.LBracket, locals)
-			return readVal(bv.b, idx*bt.Elem.Size, bt.Elem)
-		case TySlice:
-			sv, _ := bv.ref.(*sliceView)
-			if sv == nil {
-				internalf("access through uninitialized slice")
-			}
-			checkArena(sv.mem)
-			idx := ev.evalIndex(x.Index, sv.length, x.LBracket, locals)
-			checkArena(sv.mem)
-			return readVal(sv.mem.buf, sv.off+idx*sv.elemSize, bt.Elem)
-		case TyList:
-			lh, _ := bv.ref.(*listHeader)
-			if lh == nil {
-				internalf("access through uninitialized list")
-			}
-			checkArena(lh.mem)
-			idx := ev.evalIndex(x.Index, lh.length, x.LBracket, locals)
-			checkArena(lh.mem)
-			return readVal(lh.mem.buf, idx*lh.elemSize, bt.Elem)
-		case TyStr:
-			sv, _ := bv.ref.(*strView)
-			if sv == nil {
-				internalf("access through uninitialized string")
-			}
-			checkArena(sv.mem)
-			idx := ev.evalIndex(x.Index, int64(len(sv.mem.buf)), x.LBracket, locals)
-			checkArena(sv.mem)
-			return Value{u: uint64(sv.mem.buf[idx])}
-		default:
-			internalf("cannot index type kind %d", bt.Kind)
-			return Value{}
-		}
-	case *CallExpr:
-		return ev.evalCall(x, locals)
-	case *StructLitExpr:
-		buf := make([]byte, x.Typ.Size)
-		for i, fi := range x.Fields {
-			f := x.Typ.Fields[i]
-			writeVal(buf, f.Offset, f.Type, ev.evalExpr(fi.Value, locals))
-		}
-		return Value{b: buf}
-	case *ArrayLitExpr:
-		buf := make([]byte, x.Typ.Size)
-		elemSz := x.Typ.Elem.Size
-		for i, el := range x.Elems {
-			writeVal(buf, int64(i)*elemSz, x.Typ.Elem, ev.evalExpr(el, locals))
-		}
-		return Value{b: buf}
-	default:
-		panic(fmt.Sprintf("unexpected Expr: %T", e))
-	}
-}
-
 var sliceU8Type = NewSliceType(TypeU8)
-
-func (ev *evaluator) evalRefSliceArg(arg Expr, locals []localSlot, callName string, push bool) *sliceView {
-	if isPlace(arg) {
-		p := ev.resolvePlace(arg, locals)
-		slot, rec := ev.makeBorrow(p, sliceU8Type, false)
-		if push {
-			ev.pushPendingBorrow(rec, callName)
-		} else {
-			ev.checkBorrowConflict(rec, callName)
-		}
-		return slot.ref.(*sliceView)
-	}
-	v := ev.evalExpr(arg, locals)
-	at := arg.GetType()
-	switch at.Kind {
-	case TyArray:
-		return &sliceView{mem: &memObj{id: ev.nextID(), buf: v.b}, off: 0, elemSize: at.Elem.Size, length: at.Len}
-	case TySlice:
-		sv, _ := v.ref.(*sliceView)
-		if sv == nil {
-			internalf("access through uninitialized slice")
-		}
-		checkArena(sv.mem)
-		return sv
-	default:
-		internalf("expected slice or array literal argument")
-		return nil
-	}
-}
-
-func (ev *evaluator) evalCall(call *CallExpr, locals []localSlot) Value {
-	if call.Kind == CallUser {
-		return ev.evalUserCall(call, locals)
-	}
-	return ev.evalBuiltinCall(call, locals)
-}
-
-func (ev *evaluator) evalUserCall(call *CallExpr, locals []localSlot) Value {
-	base := len(ev.pendingBorrows)
-	defer func() {
-		if len(ev.pendingBorrows) > base {
-			ev.pendingBorrows = ev.pendingBorrows[:base]
-		}
-	}()
-	var args []localSlot
-	if len(call.Args) > 0 {
-		args = make([]localSlot, len(call.Args))
-		for i, arg := range call.Args {
-			mode := call.Fn.Params[i].Mode
-			pt := call.Fn.ParamTypes[i]
-			if mode == ModeNone {
-				args[i] = ev.newValueSlot(pt, ev.evalExpr(arg, locals))
-				continue
-			}
-			isMut := mode == ModeMut
-			if isPlace(arg) {
-				p := ev.resolvePlace(arg, locals)
-				slot, rec := ev.makeBorrow(p, pt, isMut)
-				ev.pushPendingBorrow(rec, call.Name)
-				args[i] = slot
-			} else {
-				v := ev.evalExpr(arg, locals)
-				if pt.Kind == TySlice && arg.GetType().Kind == TyArray {
-					mem := &memObj{id: ev.nextID(), buf: v.b}
-					args[i] = localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: pt.Elem.Size, length: arg.GetType().Len}}
-				} else {
-					args[i] = ev.newValueSlot(pt, v)
-				}
-			}
-		}
-	}
-	ev.pendingBorrows = ev.pendingBorrows[:base]
-	if ev.stackUsed+call.Fn.FrameCost > StackBudget {
-		stopf("R0401", call.NamePos, "stack budget exceeded")
-	}
-	ev.stackUsed += call.Fn.FrameCost
-	res := ev.callFunc(call.Fn, args)
-	ev.stackUsed -= call.Fn.FrameCost
-	return res
-}
-
-func (ev *evaluator) evalBuiltinCall(call *CallExpr, locals []localSlot) Value {
-	switch call.Kind {
-	case CallConv:
-		return evalConv(call.Args[0].GetType(), call.ConvType, ev.evalExpr(call.Args[0], locals), call.NamePos)
-	case CallPrint:
-		arg := call.Args[0]
-		if arg.GetType().Kind == TyStr {
-			var sv *strView
-			if isPlace(arg) {
-				p := ev.resolvePlace(arg, locals)
-				slot, rec := ev.makeBorrow(p, TypeStr, false)
-				ev.checkBorrowConflict(rec, "print")
-				sv = slot.ref.(*strView)
-			} else {
-				sv, _ = ev.evalExpr(arg, locals).ref.(*strView)
-				if sv == nil {
-					internalf("access through uninitialized string")
-				}
-				checkArena(sv.mem)
-			}
-			if ev.writeLine != nil {
-				line := make([]byte, len(sv.mem.buf)+1)
-				copy(line, sv.mem.buf)
-				line[len(sv.mem.buf)] = '\n'
-				if err := ev.writeLine(line); err != nil {
-					panic(&StopError{IsWriteErr: true})
-				}
-			}
-			return Value{}
-		}
-		v := ev.evalExpr(arg, locals)
-		if ev.writeLine != nil {
-			if err := ev.writeLine([]byte(formatPrint(arg.GetType(), v) + "\n")); err != nil {
-				panic(&StopError{IsWriteErr: true})
-			}
-		}
-		return Value{}
-	case CallAssert:
-		if ev.evalExpr(call.Args[0], locals).u == 0 {
-			stopf("R0301", call.NamePos, "assertion failed")
-		}
-		return Value{}
-	case CallSelect:
-		cv := ev.evalExpr(call.Args[0], locals)
-		av := ev.evalExpr(call.Args[1], locals)
-		bv := ev.evalExpr(call.Args[2], locals)
-		if cv.u != 0 {
-			return av
-		}
-		return bv
-	case CallCopy:
-		p := ev.resolvePlace(call.Args[0], locals)
-		checkArena(p.mem)
-		return readVal(p.mem.buf, p.off, p.typ)
-	case CallZeroed:
-		return zeroVal(call.Typ)
-	case CallFilled:
-		v := ev.evalExpr(call.Args[0], locals)
-		buf := make([]byte, call.Typ.Size)
-		if call.Typ.Len > 0 {
-			elemSz := call.Typ.Elem.Size
-			writeVal(buf, 0, call.Typ.Elem, v)
-			total := call.Typ.Len * elemSz
-			for filled := elemSz; filled < total; {
-				n := min(filled, total-filled)
-				copy(buf[filled:filled+n], buf[:n])
-				filled += n
-			}
-		}
-		return Value{b: buf}
-	case CallClockNs:
-		if ev.virtualClock {
-			val := ev.clockCalls * 1000
-			ev.clockCalls++
-			return Value{u: val}
-		}
-		return Value{u: uint64(time.Since(ev.startTime).Nanoseconds())}
-	case CallWrappingAdd:
-		return truncateInt(call.Typ, ev.evalExpr(call.Args[0], locals).u+ev.evalExpr(call.Args[1], locals).u)
-	case CallWrappingSub:
-		return truncateInt(call.Typ, ev.evalExpr(call.Args[0], locals).u-ev.evalExpr(call.Args[1], locals).u)
-	case CallWrappingMul:
-		return truncateInt(call.Typ, ev.evalExpr(call.Args[0], locals).u*ev.evalExpr(call.Args[1], locals).u)
-	case CallWrappingNeg:
-		return truncateInt(call.Typ, -ev.evalExpr(call.Args[0], locals).u)
-	case CallWrappingShl:
-		av := ev.evalExpr(call.Args[0], locals)
-		nv := ev.evalExpr(call.Args[1], locals)
-		if nv.u >= uint64(call.Typ.BitWidth()) {
-			stopf("R0103", call.NamePos, "shift amount out of range")
-		}
-		return truncateInt(call.Typ, av.u<<nv.u)
-	case CallAllocZeroed:
-		base := len(ev.pendingBorrows)
-		defer func() {
-			if len(ev.pendingBorrows) > base {
-				ev.pendingBorrows = ev.pendingBorrows[:base]
-			}
-		}()
-		slot, rec := ev.makeBorrow(ev.resolvePlace(call.Args[0], locals), TypeArena, true)
-		ev.pushPendingBorrow(rec, "alloc_zeroed")
-		n := int64(ev.evalExpr(call.Args[1], locals).u)
-		ev.pendingBorrows = ev.pendingBorrows[:base]
-		elem := call.Typ.Elem
-		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, call.NamePos)
-		return Value{ref: &sliceView{mem: mem, off: 0, elemSize: elem.Size, length: n, viewID: ev.nextID()}}
-	case CallAllocFilled:
-		base := len(ev.pendingBorrows)
-		defer func() {
-			if len(ev.pendingBorrows) > base {
-				ev.pendingBorrows = ev.pendingBorrows[:base]
-			}
-		}()
-		slot, rec := ev.makeBorrow(ev.resolvePlace(call.Args[0], locals), TypeArena, true)
-		ev.pushPendingBorrow(rec, "alloc_filled")
-		n := int64(ev.evalExpr(call.Args[1], locals).u)
-		v := ev.evalExpr(call.Args[2], locals)
-		ev.pendingBorrows = ev.pendingBorrows[:base]
-		elem := call.Typ.Elem
-		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, call.NamePos)
-		if n > 0 {
-			elemSz := elem.Size
-			writeVal(mem.buf, 0, elem, v)
-			total := n * elemSz
-			for filled := elemSz; filled < total; {
-				chunk := min(filled, total-filled)
-				copy(mem.buf[filled:filled+chunk], mem.buf[:chunk])
-				filled += chunk
-			}
-		}
-		return Value{ref: &sliceView{mem: mem, off: 0, elemSize: elem.Size, length: n, viewID: ev.nextID()}}
-	case CallAllocList:
-		base := len(ev.pendingBorrows)
-		defer func() {
-			if len(ev.pendingBorrows) > base {
-				ev.pendingBorrows = ev.pendingBorrows[:base]
-			}
-		}()
-		slot, rec := ev.makeBorrow(ev.resolvePlace(call.Args[0], locals), TypeArena, true)
-		ev.pushPendingBorrow(rec, "alloc_list")
-		n := int64(ev.evalExpr(call.Args[1], locals).u)
-		ev.pendingBorrows = ev.pendingBorrows[:base]
-		elem := call.Typ.Elem
-		mem := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, call.NamePos)
-		return Value{ref: &listHeader{mem: mem, elemSize: elem.Size, length: 0, capacity: n}}
-	case CallAppend:
-		base := len(ev.pendingBorrows)
-		defer func() {
-			if len(ev.pendingBorrows) > base {
-				ev.pendingBorrows = ev.pendingBorrows[:base]
-			}
-		}()
-		slot, rec := ev.makeBorrow(ev.resolvePlace(call.Args[0], locals), call.Args[0].GetType(), true)
-		ev.pushPendingBorrow(rec, "append")
-		v := ev.evalExpr(call.Args[1], locals)
-		ev.pendingBorrows = ev.pendingBorrows[:base]
-		lh := slot.ref.(*listHeader)
-		checkArena(lh.mem)
-		if lh.length >= lh.capacity {
-			stopf("R0504", call.NamePos, "append to full list")
-		}
-		writeVal(lh.mem.buf, lh.length*lh.elemSize, call.Args[0].GetType().Elem, v)
-		lh.length++
-		return Value{}
-	case CallClear:
-		slot, rec := ev.makeBorrow(ev.resolvePlace(call.Args[0], locals), call.Args[0].GetType(), true)
-		ev.checkBorrowConflict(rec, "clear")
-		lh := slot.ref.(*listHeader)
-		lh.length = 0
-		return Value{}
-	case CallCopyString:
-		base := len(ev.pendingBorrows)
-		defer func() {
-			if len(ev.pendingBorrows) > base {
-				ev.pendingBorrows = ev.pendingBorrows[:base]
-			}
-		}()
-		slot0, rec0 := ev.makeBorrow(ev.resolvePlace(call.Args[0], locals), TypeArena, true)
-		ev.pushPendingBorrow(rec0, "copy_string")
-		sv := ev.evalRefSliceArg(call.Args[1], locals, "copy_string", true)
-		ev.pendingBorrows = ev.pendingBorrows[:base]
-		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
-		if !isValidUTF8(bytes) {
-			stopf("R0505", call.NamePos, "invalid UTF-8")
-		}
-		mem := ev.allocArena(slot0.ref.(*arenaObj), sv.length, 1, 1, call.NamePos)
-		copy(mem.buf, bytes)
-		return Value{ref: &strView{mem: mem}}
-	case CallIsUTF8:
-		sv := ev.evalRefSliceArg(call.Args[0], locals, "is_utf8", false)
-		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
-		return boolVal(isValidUTF8(bytes))
-	default:
-		panic(fmt.Sprintf("unexpected CallKind: %d", call.Kind))
-	}
-}
 
 func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, borrowRec) {
 	switch pt.Kind {
