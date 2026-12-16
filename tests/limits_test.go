@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 const (
@@ -19,8 +18,6 @@ const (
 	limitFnParams      = 65_536
 	limitArrayElements = 65_536
 	limitTypeDepth     = 1_000
-
-	limitProcessTimeout = 60 * time.Second
 )
 
 type limitCase struct {
@@ -288,7 +285,7 @@ func TestCompilerLimits(t *testing.T) {
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
-	runner := testRunner{kind: implCompiler, bin: bin, timeout: limitProcessTimeout}
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
 
 	for _, tc := range generateLimitCases() {
 		tc := tc
@@ -671,7 +668,7 @@ func TestCompilerLimitsV2(t *testing.T) {
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
-	runner := testRunner{kind: implCompiler, bin: bin, timeout: limitProcessTimeout}
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
 
 	for _, tc := range generateV2LimitCases() {
 		tc := tc
@@ -1001,7 +998,7 @@ func TestCompilerTypeDepthLimits(t *testing.T) {
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
-	runner := testRunner{kind: implCompiler, bin: bin, timeout: limitProcessTimeout}
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
 
 	for _, tc := range generateTypeDepthLimitCases() {
 		tc := tc
@@ -1266,7 +1263,7 @@ func TestCompilerCBracketDepth(t *testing.T) {
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
-	runner := testRunner{kind: implCompiler, bin: bin, timeout: limitProcessTimeout}
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
 
 	parensSrc, _ := genBracketsWithString(limitBrackets, false)
 	deepStructSrc, _ := genTypeDepthChain(limitTypeDepth, false)

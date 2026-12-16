@@ -40,7 +40,7 @@ func detectStopAgreementConfigs() []compilerConfig {
 			name:     "clang",
 			cc:       "clang",
 			sanitize: sanitizeNone,
-			timeout:  defaultProcessTimeout,
+			timeout:  processTimeout,
 		})
 	}
 	if out, err := exec.Command("gcc", "--version").CombinedOutput(); err == nil && isRealGCC(string(out)) {
@@ -48,7 +48,7 @@ func detectStopAgreementConfigs() []compilerConfig {
 			name:     "gcc",
 			cc:       "gcc",
 			sanitize: sanitizeNone,
-			timeout:  defaultProcessTimeout,
+			timeout:  processTimeout,
 		})
 	}
 	if hasClang {
@@ -56,7 +56,7 @@ func detectStopAgreementConfigs() []compilerConfig {
 			name:     "clang --sanitize",
 			cc:       "clang",
 			sanitize: sanitizeUBSan,
-			timeout:  sanitizeProcessTimeout,
+			timeout:  processTimeout,
 		})
 	}
 	return configs
