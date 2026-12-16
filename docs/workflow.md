@@ -52,6 +52,9 @@ Model choices:
    adds them as tests. Back to 3.
 5. **Claude Code** arbitrates only disagreements between specification and
    tests. It does not review the whole codebase.
+6. Once 2 to 4 are done, the whole codebase is reviewed, by reviewers other
+   than its authors, as [`codebase-review.md`](codebase-review.md) says,
+   before the final measurements and the question of acceptance.
 
 When a test added in step 4 fails, Claude Code first rules whether the test
 is within the specification, before the work is escalated to a stronger
@@ -150,7 +153,7 @@ or issue of the milestone is open, `non-blocking` included, or while
   which paths each branch prefix may touch
   ([`scripts/check-paths.sh`](../scripts/check-paths.sh)).
 - No agent may change the **protected paths**: `docs/decisions.md`,
-  `docs/workflow.md`, `docs/review-tiers.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
+  `docs/workflow.md`, `docs/review-tiers.md`, `docs/codebase-review.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
   `scripts/` or `LICENSE`. Only Claude Code may edit inbox files (to answer
   questions); the others may only add them, and none may delete one.
 - Conformance tests, UB checks on generated C, comparison with the
@@ -217,7 +220,9 @@ To keep reviews finite:
   with which model, and what follows round 2 are in
   [`review-tiers.md`](review-tiers.md). The labels
   `review: round 1` and `review: round 2` record where a pull request is.
-- **Only the change is reviewed.** A problem outside the diff is not fixed in
+- **Only the change is reviewed**, except in the freeze review and the
+  [codebase review](codebase-review.md), which set their own scope, rounds,
+  reading and limits. A problem outside the diff is not fixed in
   the same pull request: it becomes a new issue labeled `found-in-review`,
   with the milestone of the version it belongs to.
 - **Every finding gets one answer**: *fixed* (commit), *issue* (number) or
@@ -478,7 +483,8 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 
 ### Limits
 
-- One agent run at a time per role, and at most two writing runs at once.
+- One agent run at a time per role (but see the subagents of the
+  [codebase review](codebase-review.md)), and at most two writing runs at once.
 - An agent run times out after one hour. An orchestration session runs
   every commit, push and GitHub write through `scripts/orchestrate-lock.sh
   run` (for the App, inside `as-app.sh`; `--budget` if it [starts new work](#checkpoints)) and every wait through `hold`, which keep the lock; `hold` also

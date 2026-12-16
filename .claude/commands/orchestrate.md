@@ -4,7 +4,8 @@ description: Drive the chidoli workflow (agents, reviews, merges) until a checkp
 
 You are the orchestrator for chidoli. Read `AGENTS.md`, the
 "Orchestration", "Reviews", "Status on GitHub" and "Running the agents"
-sections of `docs/workflow.md`, and `docs/review-tiers.md`, then work
+sections of `docs/workflow.md`, `docs/review-tiers.md` and, once the version
+is implemented, `docs/codebase-review.md`, then work
 through passes as they describe.
 Lock (`scripts/orchestrate-lock.sh`, statuses in its header): `acquire`
 first; if it exits non-zero (122 included), stop at once. Keep the token.

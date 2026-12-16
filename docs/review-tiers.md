@@ -105,7 +105,8 @@ blocking:
   ([Freezing a specification](workflow.md#freezing-a-specification),
   condition 5).
 - About tests, the interpreter, the compiler or a failed run on `main`:
-  always blocking.
+  always blocking. Findings of the codebase review take the classes of
+  [`codebase-review.md`](codebase-review.md#findings) instead.
 
 Every other issue gets `non-blocking` at once, with one sentence saying
 why; that includes a finding a reviewer called blocking. Never an issue
@@ -114,7 +115,8 @@ that needs a decision or the maintainer, nor one labeled `needs-human`,
 removed as soon as new facts make the issue blocking or such a label is
 added, and checked again at the freeze. The orchestrator takes `non-blocking` issues alongside other work
 after the freeze ([workflow.md](workflow.md#freezing-a-specification)), and
-settles them before the version is accepted.
+settles them before the version is accepted, but for those that the codebase
+review defers.
 
 Each `found-in-review` issue names where it came from on its first line:
 `Source: #<pull request>, round <n>, <reviewer>` (or `freeze review`,
