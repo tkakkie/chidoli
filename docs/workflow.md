@@ -102,8 +102,8 @@ no further human check:
    wrong. What decides is the effect, not how many errors the program has.
    A finding about program behavior shows the effect with a program and its
    wrong or possible outcomes; any other names the failed condition, rule
-   or decision. This review is, beside the [codebase review](codebase-review.md), the one exception to the diff-only scope and
-   the finding limit of [Reviews](#reviews): each reviewer covers every
+   or decision. This review and the [codebase review](codebase-review.md) are the two exceptions to the diff-only scope and
+   the finding limit of [Reviews](#reviews). In this one, each reviewer covers every
    section and reports every blocking finding, but describes at most 10
    others in full and lists the rest in one line each (rule, open point).
    Other findings become issues of the milestone labeled `found-in-review`
