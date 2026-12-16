@@ -1,6 +1,6 @@
 # chidoli v0.0.2 specification
 
-Status: Frozen for implementation on 2026-12-16, revision 6.
+Status: Frozen for implementation on 2026-12-16, revision 7.
 
 This index and the files listed below are one specification; "this document"
 and "this specification" in any of them mean all of them together. A section is a file

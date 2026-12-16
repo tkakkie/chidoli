@@ -37,6 +37,15 @@ created empty here is removed again if the build then ends with any
 error before writing it. This is all found before anything is written.
 The default output is named after the path's last component.
 
+Builds that run at the same time share an output if the executable or the C
+file of one is the same file as the executable or the C file of another. For
+such builds it is not specified whether a shared output exists afterwards and
+what it holds, nor whether one of them ends with exit code 2 because another
+removed, replaced or wrote a shared output. Everything else holds for them
+too: a build that ends with exit code 0 has written each of its outputs that
+it does not share, and no build changes its source or any other file that is
+not one of its outputs. Builds that share no output do not affect each other.
+
 The C compiler is `clang`, or the value of the environment variable `CC` if
 set and not empty (used for the GCC cross-check). `CC` names one executable, as a path or
 as a name looked up in `PATH`; it is not split at spaces, so it carries no
