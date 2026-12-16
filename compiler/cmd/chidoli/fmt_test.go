@@ -1,0 +1,131 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+// Rule 16.4 preserves ownership and all permission bits on replacement.
+func TestFormatPreservesSourceMetadata(t *testing.T) {
+	path := testFile(t, filepath.Join(t.TempDir(), "f.chi"), "fn main(){}\n", 0600)
+	const mode = 0751 | os.ModeSetgid | os.ModeSticky
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	if code := run([]string{"fmt", path}, &stderr); code != 0 {
+		t.Fatalf("fmt exited %d: %s", code, &stderr)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStat, newStat := before.Sys().(*syscall.Stat_t), after.Sys().(*syscall.Stat_t)
+	if after.Mode() != before.Mode() || newStat.Uid != oldStat.Uid || newStat.Gid != oldStat.Gid {
+		t.Errorf("replacement mode and owner = %v, %d:%d, want %v, %d:%d",
+			after.Mode(), newStat.Uid, newStat.Gid, before.Mode(), oldStat.Uid, oldStat.Gid)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "fn main() {}\n" {
+		t.Errorf("formatted source = %q, %v", data, err)
+	}
+}
+
+func TestFormatRejectsStaleSource(t *testing.T) {
+	path := testFile(t, filepath.Join(t.TempDir(), "f.chi"), "fn main(){}\n", 0600)
+	original, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const edited = "// changed since it was read\nfn main(){}\n"
+	testFile(t, path, edited, 0600)
+	if err := replaceSource(path, original, []byte("fn main() {}\n")); err == nil ||
+		!strings.Contains(err.Error(), "source changed during formatting") {
+		t.Errorf("replaceSource returned %v, want a stale source error", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != edited {
+		t.Errorf("edited source was overwritten: %q, %v", data, err)
+	}
+}
+
+type replacementInfo struct {
+	os.FileInfo
+	stat syscall.Stat_t
+	mode os.FileMode
+}
+
+func (info replacementInfo) Sys() any          { return &info.stat }
+func (info replacementInfo) Mode() os.FileMode { return info.mode }
+
+// Simulate a metadata operation that returns success but silently drops a
+// requested change, even on file systems that cannot set those bits.
+type metadataFile struct {
+	*os.File
+	uid, gid int
+	drop     string
+	mode     os.FileMode
+}
+
+func (file *metadataFile) Stat() (os.FileInfo, error) {
+	info, err := file.File.Stat()
+	if err != nil {
+		return nil, err
+	}
+	stat := *info.Sys().(*syscall.Stat_t)
+	stat.Uid, stat.Gid = uint32(file.uid), uint32(file.gid)
+	return replacementInfo{info, stat, file.mode}, nil
+}
+
+func (file *metadataFile) Chown(uid, gid int) error {
+	if file.drop != "owner" {
+		file.uid = uid
+	}
+	if file.drop != "group" {
+		file.gid = gid
+	}
+	return nil
+}
+
+func (file *metadataFile) Chmod(mode os.FileMode) error {
+	if file.drop == "mode" {
+		mode &^= os.ModeSetgid | os.ModeSticky
+	}
+	file.mode = mode
+	return nil
+}
+
+func TestFormatVerifiesReplacementMetadata(t *testing.T) {
+	path := testFile(t, filepath.Join(t.TempDir(), "original"), "old", 0600)
+	original, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stat := *original.Sys().(*syscall.Stat_t)
+	const mode = 0640 | os.ModeSetgid | os.ModeSticky
+	want := replacementInfo{original, stat, mode}
+	for _, drop := range []string{"none", "mode", "owner", "group"} {
+		t.Run(drop, func(t *testing.T) {
+			replacement, err := os.CreateTemp(t.TempDir(), "new")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer replacement.Close()
+			file := &metadataFile{File: replacement, uid: int(stat.Uid) + 1, gid: int(stat.Gid) + 1, drop: drop}
+			err = writeReplacement(file, want, []byte("new"))
+			if drop == "none" {
+				if err != nil || file.mode != mode || file.uid != int(stat.Uid) || file.gid != int(stat.Gid) {
+					t.Fatalf("replacement mode and owner = %v, %d:%d, error %v, want %v, %d:%d",
+						file.mode, file.uid, file.gid, err, os.FileMode(mode), stat.Uid, stat.Gid)
+				}
+			} else if err == nil || err.Error() != "could not preserve source permissions and ownership" {
+				t.Fatalf("writeReplacement returned %v after losing %s", err, drop)
+			}
+		})
+	}
+}
