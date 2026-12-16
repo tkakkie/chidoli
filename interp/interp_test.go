@@ -1141,3 +1141,120 @@ func TestEmptyRequestsRetainNoMemory(t *testing.T) {
 		t.Fatalf("empty requests retained %d bytes, want at most %d", atPrint.HeapAlloc-before.HeapAlloc, maxRetained)
 	}
 }
+
+func TestDeepExpressionRecursionStopsR0401(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		src      string
+		wantLine int
+		wantCol  int
+	}{
+		{
+			name: "nested_parens",
+			src: "fn f() -> i64 {\n" +
+				"    return " + strings.Repeat("(", 200) + "f()" + strings.Repeat(")", 200) + "\n" +
+				"}\n\nfn main() {\n    let x = f()\n    print(x)\n}\n",
+			wantLine: 2,
+			wantCol:  11 + 200 + 1,
+		},
+		{
+			name: "nested_array_lit_index",
+			src: "fn f() -> i8 {\n" +
+				"    return " + strings.Repeat("[", 64) + "f()" + strings.Repeat("][0]", 64) + "\n" +
+				"}\n\nfn main() {\n    let x = f()\n    print(x)\n}\n",
+			wantLine: 2,
+			wantCol:  11 + 64 + 1,
+		},
+		{
+			name: "nested_struct_lit_field",
+			src: "struct Box {\n    v: i8\n}\n\nfn f() -> i8 {\n" +
+				"    return " + strings.Repeat("Box{v: ", 64) + "f()" + strings.Repeat("}.v", 64) + "\n" +
+				"}\n\nfn main() {\n    let x = f()\n    print(x)\n}\n",
+			wantLine: 6,
+			wantCol:  11 + 64*len("Box{v: ") + 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop := runProgramCollectWrites(t, tc.src)
+			if stop == nil {
+				t.Fatalf("expected R0401 stop, got nil")
+			}
+			if stop.Code != "R0401" {
+				t.Fatalf("got stop %+v, want R0401", stop)
+			}
+			if stop.Pos.Line != tc.wantLine || stop.Pos.Col != tc.wantCol {
+				t.Fatalf("got pos %d:%d, want %d:%d", stop.Pos.Line, stop.Pos.Col, tc.wantLine, tc.wantCol)
+			}
+		})
+	}
+}
+
+func TestNestedArenasBudgetReturnOnBreakContinueReturn(t *testing.T) {
+	t.Parallel()
+	// Each arena takes 256 MiB; 4 open at once is the full 1 GiB budget.
+	// Returning, breaking, and continuing out of 4 nested arenas must return
+	// the entire budget so a subsequent 1 GiB arena succeeds.
+	src := `fn ret_nested() -> i64 {
+    arena a(268435456) {
+        arena b(268435456) {
+            arena c(268435456) {
+                arena d(268435456) {
+                    let s: []u8 = alloc_zeroed(mut d, 8)
+                    return s.len
+                }
+            }
+        }
+    }
+}
+
+fn main() {
+    print(ret_nested())
+    for i in 0..4 {
+        print(10 + i)
+        arena a(268435456) {
+            arena b(268435456) {
+                arena c(268435456) {
+                    arena d(268435456) {
+                        if i < 2 {
+                            continue
+                        }
+                        break
+                    }
+                }
+            }
+        }
+    }
+    var n: i64 = 0
+    for n < 3 {
+        n += 1
+        print(20 + n)
+        arena a(536870912) {
+            arena b(536870912) {
+                if n == 1 {
+                    continue
+                }
+                break
+            }
+        }
+    }
+    arena full(1073741824) {
+        let s: []u8 = alloc_zeroed(mut full, 3)
+        print(s.len)
+    }
+}
+`
+	writes, stop := runProgramCollectWrites(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	// Both loops go on after continue and end at the first break.
+	const want = "8\n10\n11\n12\n21\n22\n3\n"
+	if got := string(bytes.Join(writes, nil)); got != want {
+		t.Fatalf("got writes %q, want %q", got, want)
+	}
+}
