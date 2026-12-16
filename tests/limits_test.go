@@ -271,13 +271,7 @@ func TestCompilerLimits(t *testing.T) {
 		cmdDir   = "../compiler/cmd/chidoli"
 		listFile = "../compiler/conformance.txt"
 	)
-	info, err := os.Stat(cmdDir)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("compiler not present at %s", cmdDir)
-	}
-	if err != nil || !info.IsDir() {
-		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
-	}
+	requireImplDir(t, "compiler", cmdDir)
 
 	allTests, err := discoverTests(testVersions...)
 	if err != nil {
@@ -660,13 +654,7 @@ func TestCompilerLimitsV2(t *testing.T) {
 		cmdDir   = "../compiler/cmd/chidoli"
 		listFile = "../compiler/conformance.txt"
 	)
-	info, err := os.Stat(cmdDir)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("compiler not present at %s", cmdDir)
-	}
-	if err != nil || !info.IsDir() {
-		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
-	}
+	requireImplDir(t, "compiler", cmdDir)
 
 	allTests, err := discoverTests(testVersions...)
 	if err != nil {
@@ -996,13 +984,7 @@ func TestCompilerTypeDepthLimits(t *testing.T) {
 		cmdDir   = "../compiler/cmd/chidoli"
 		listFile = "../compiler/conformance.txt"
 	)
-	info, err := os.Stat(cmdDir)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("compiler not present at %s", cmdDir)
-	}
-	if err != nil || !info.IsDir() {
-		t.Fatalf("compiler invalid (%s): %v", cmdDir, err)
-	}
+	requireImplDir(t, "compiler", cmdDir)
 
 	allTests, err := discoverTests(testVersions...)
 	if err != nil {
@@ -1030,6 +1012,311 @@ func TestCompilerTypeDepthLimits(t *testing.T) {
 					t.Skip(err.Error())
 				}
 				t.Fatal(err.Error())
+			}
+		})
+	}
+}
+
+type cBracketDepth struct {
+	paren, bracket, brace int
+}
+
+// maxCBracketDepth scans C source text and returns the maximum simultaneous
+// nesting depth of '(', '[' and '{' separately, ignoring comments, string
+// literals, and character literals (rule 14.5).
+func maxCBracketDepth(src []byte) (cBracketDepth, error) {
+	var cur, maxD cBracketDepth
+	for i := 0; i < len(src); {
+		b := src[i]
+		switch {
+		case b == '/' && i+1 < len(src) && src[i+1] == '/':
+			i += 2
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+		case b == '/' && i+1 < len(src) && src[i+1] == '*':
+			i += 2
+			closed := false
+			for i+1 < len(src) {
+				if src[i] == '*' && src[i+1] == '/' {
+					i += 2
+					closed = true
+					break
+				}
+				i++
+			}
+			if !closed {
+				return maxD, errors.New("unterminated block comment in C output")
+			}
+		case b == '"' || b == '\'':
+			quote := b
+			i++
+			closed := false
+			for i < len(src) {
+				c := src[i]
+				i++
+				if c == '\\' && i < len(src) {
+					i++
+				} else if c == quote {
+					closed = true
+					break
+				}
+			}
+			if !closed {
+				return maxD, fmt.Errorf("unterminated %q literal in C output", quote)
+			}
+		case b == '(':
+			cur.paren++
+			if cur.paren > maxD.paren {
+				maxD.paren = cur.paren
+			}
+			i++
+		case b == ')':
+			cur.paren--
+			if cur.paren < 0 {
+				return maxD, errors.New("unmatched ')' in C output")
+			}
+			i++
+		case b == '[':
+			cur.bracket++
+			if cur.bracket > maxD.bracket {
+				maxD.bracket = cur.bracket
+			}
+			i++
+		case b == ']':
+			cur.bracket--
+			if cur.bracket < 0 {
+				return maxD, errors.New("unmatched ']' in C output")
+			}
+			i++
+		case b == '{':
+			cur.brace++
+			if cur.brace > maxD.brace {
+				maxD.brace = cur.brace
+			}
+			i++
+		case b == '}':
+			cur.brace--
+			if cur.brace < 0 {
+				return maxD, errors.New("unmatched '}' in C output")
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	if cur.paren != 0 || cur.bracket != 0 || cur.brace != 0 {
+		return maxD, fmt.Errorf("unclosed brackets in C output: (=%d [=%d {=%d", cur.paren, cur.bracket, cur.brace)
+	}
+	return maxD, nil
+}
+
+func TestMaxCBracketDepth(t *testing.T) {
+	t.Parallel()
+	const sample = `// ((((( [[[[[ {{{{{
+/* ((( [[ { */
+int f(int a) {
+    const char *s = "((( \" [[ {{{";
+    char c1 = '(';
+    char c2 = '\'';
+    char c3 = '{';
+    int x = ((a + (1)));
+    int y = arr[idx[0]];
+    if (x) { { int z = 0; } }
+    return x + y;
+}
+`
+	got, err := maxCBracketDepth([]byte(sample))
+	if err != nil {
+		t.Fatalf("maxCBracketDepth(sample): %v", err)
+	}
+	want := cBracketDepth{paren: 3, bracket: 2, brace: 3}
+	if got != want {
+		t.Fatalf("maxCBracketDepth(sample) = %+v, want %+v", got, want)
+	}
+	if _, err := maxCBracketDepth([]byte("int f() { ) }\n")); err == nil {
+		t.Fatal("expected error for unmatched ')'")
+	}
+	if _, err := maxCBracketDepth([]byte("int f() {\n")); err == nil {
+		t.Fatal("expected error for unclosed '{'")
+	}
+	if _, err := maxCBracketDepth([]byte("/* unclosed")); err == nil {
+		t.Fatal("expected error for unterminated block comment")
+	}
+	if _, err := maxCBracketDepth([]byte("const char *s = \"unclosed;")); err == nil {
+		t.Fatal("expected error for unterminated string literal")
+	}
+}
+
+func genCBracketNestedIfAdd() []byte {
+	var buf bytes.Buffer
+	buf.WriteString("// rule: 14.5\nfn main() {\n    var x: i64 = 1\n")
+	depth := limitBrackets - 1 // main's '{' is 1; 255 nested if blocks make 256
+	for i := 0; i < depth; i++ {
+		buf.WriteString("if true {\n")
+	}
+	buf.WriteString("x = x + 1\n")
+	for i := 0; i < depth; i++ {
+		buf.WriteString("}\n")
+	}
+	buf.WriteString("print(x)\n}\n")
+	return buf.Bytes()
+}
+
+func genCBracketNestedCalls() []byte {
+	var buf bytes.Buffer
+	buf.WriteString("// rule: 14.5\nfn id(x: i64) -> i64 {\n    return x\n}\n\nfn main() {\n    let n: i64 = ")
+	depth := limitBrackets - 1 // main's '{' is 1; 255 nested calls make 256
+	for i := 0; i < depth; i++ {
+		buf.WriteString("id(")
+	}
+	buf.WriteByte('1')
+	for i := 0; i < depth; i++ {
+		buf.WriteByte(')')
+	}
+	buf.WriteString("\n    print(n)\n}\n")
+	return buf.Bytes()
+}
+
+func genCBracketNestedArrayLit() []byte {
+	var buf bytes.Buffer
+	depth := limitBrackets - 1 // main's '{' is 1; 255 nested '[' make 256
+	buf.WriteString("// rule: 14.5\nfn main() {\n    let a: ")
+	for i := 0; i < depth; i++ {
+		buf.WriteString("[1]")
+	}
+	buf.WriteString("i32 = ")
+	for i := 0; i < depth; i++ {
+		buf.WriteByte('[')
+	}
+	buf.WriteByte('1')
+	for i := 0; i < depth; i++ {
+		buf.WriteByte(']')
+	}
+	buf.WriteString("\n    print(a")
+	for i := 0; i < depth; i++ {
+		buf.WriteString("[0]")
+	}
+	buf.WriteString(")\n}\n")
+	return buf.Bytes()
+}
+
+func genCBracketNestedStructLit() []byte {
+	var buf bytes.Buffer
+	depth := limitBrackets - 1 // main's '{' is 1; 255 nested struct literals make 256
+	buf.WriteString("// rule: 14.5\n")
+	writeStructChain(&buf, depth, false)
+	fmt.Fprintf(&buf, "fn main() {\n    let s: S%d = ", depth)
+	for i := depth; i >= 1; i-- {
+		fmt.Fprintf(&buf, "S%d { f: ", i)
+	}
+	buf.WriteByte('1')
+	for i := 0; i < depth; i++ {
+		buf.WriteString(" }")
+	}
+	buf.WriteString("\n    print(s")
+	for i := 0; i < depth; i++ {
+		buf.WriteString(".f")
+	}
+	buf.WriteString(")\n}\n")
+	return buf.Bytes()
+}
+
+func genCBracketLogicChains() []byte {
+	var buf bytes.Buffer
+	const chainLen = 300
+	buf.WriteString("// rule: 14.5\nfn main() {\n    var b: bool = true\n    if b")
+	for i := 0; i < chainLen; i++ {
+		buf.WriteString(" and b")
+	}
+	buf.WriteString(" {\n        print(1)\n    }\n    if b")
+	for i := 0; i < chainLen; i++ {
+		buf.WriteString(" or b")
+	}
+	buf.WriteString(" {\n        print(2)\n    }\n}\n")
+	return buf.Bytes()
+}
+
+// TestCompilerCBracketDepth checks rule 14.5: for accepted programs up to the
+// 12.6 limits, the generated C never has more than 256 brackets of one kind
+// ('(', '[' or '{') open at once.
+func TestCompilerCBracketDepth(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping generated 14.5 C bracket depth tests in -short mode")
+	}
+
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	requireImplDir(t, "compiler", cmdDir)
+
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	listed := anyVersionSectionListed(allTests, required, testVersions, "12")
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	if !listed && !runAll {
+		t.Skipf("no version's 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	}
+
+	bin := buildImpl(t, cmdDir, "chidoli")
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: limitProcessTimeout}
+
+	parensSrc, _ := genBracketsWithString(limitBrackets, false)
+	deepStructSrc, _ := genTypeDepthChain(limitTypeDepth, false)
+
+	cases := []struct {
+		name     string
+		fileName string
+		src      []byte
+	}{
+		{"rule_14_5/nested_if_checked_add", "c_brackets_if_add.chi", genCBracketNestedIfAdd()},
+		{"rule_14_5/nested_parens", "c_brackets_parens.chi", parensSrc},
+		{"rule_14_5/nested_calls", "c_brackets_calls.chi", genCBracketNestedCalls()},
+		{"rule_14_5/nested_array_literals", "c_brackets_array_lit.chi", genCBracketNestedArrayLit()},
+		{"rule_14_5/nested_struct_literals", "c_brackets_struct_lit.chi", genCBracketNestedStructLit()},
+		{"rule_14_5/logic_chains_and_or", "c_brackets_logic.chi", genCBracketLogicChains()},
+		{"rule_14_5/deepest_struct_nesting", "c_brackets_deep_struct.chi", deepStructSrc},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			workDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
+				t.Fatalf("writing %s: %v", tc.fileName, err)
+			}
+			cFile := strings.TrimSuffix(tc.fileName, ".chi") + ".c"
+			res := runner.execCmd(workDir, runner.bin, "build", tc.fileName, "--virtual-clock", "--emit-c", cFile)
+			if err := runner.checkExecOK(res, 0, "build", nil); err != nil {
+				if !listed {
+					t.Skip(err.Error())
+				}
+				t.Fatal(err.Error())
+			}
+			cBytes, err := os.ReadFile(filepath.Join(workDir, cFile))
+			if err != nil {
+				t.Fatalf("reading emitted C %s: %v", cFile, err)
+			}
+			depth, err := maxCBracketDepth(cBytes)
+			if err != nil {
+				t.Fatalf("scanning emitted C: %v", err)
+			}
+			t.Logf("max C bracket depth: (=%d [=%d {=%d", depth.paren, depth.bracket, depth.brace)
+			if depth.paren > limitBrackets || depth.bracket > limitBrackets || depth.brace > limitBrackets {
+				msg := fmt.Sprintf("generated C exceeded %d open brackets: (=%d [=%d {=%d",
+					limitBrackets, depth.paren, depth.bracket, depth.brace)
+				if !listed {
+					t.Skip(msg)
+				}
+				t.Fatal(msg)
 			}
 		})
 	}
