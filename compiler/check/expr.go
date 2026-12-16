@@ -168,12 +168,6 @@ func matchTypes(a, b *checkedType) int {
 				return mismatch
 			}
 		case sliceKind, listKind:
-			if a == anyList || b == anyList {
-				if a == b {
-					return result
-				}
-				return mismatch
-			}
 		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind:
 			if a == b {
 				return result
@@ -192,7 +186,7 @@ func (c *checker) useValue(node ast.Expr, want *checkedType) expression {
 
 func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expression {
 	if e.known() && e.place() && want != unknown {
-		switch c.explicitCopy(e.typ, make(map[*ast.Struct]bool)) {
+		switch c.copyClass(e.typ, make(map[*ast.Struct]bool)) {
 		case copyForbidden:
 			c.forbidCopy(node, e.typ)
 			e.bad, e.copyError = true, true
@@ -225,7 +219,7 @@ const (
 	copyForbidden
 )
 
-func (c *checker) explicitCopy(t *checkedType, active map[*ast.Struct]bool) copyKind {
+func (c *checker) copyClass(t *checkedType, active map[*ast.Struct]bool) copyKind {
 	switch t.kind {
 	case arrayKind:
 		return copyExplicit
@@ -255,7 +249,7 @@ func (c *checker) explicitCopy(t *checkedType, active map[*ast.Struct]bool) copy
 	defer delete(active, t.record)
 	result := copyOrdinary
 	for _, f := range c.fields[t.record] {
-		switch c.explicitCopy(c.resolve(f.Type), active) {
+		switch c.copyClass(c.resolve(f.Type), active) {
 		case copyExplicit:
 			t.copyKind = copyExplicit
 			return copyExplicit

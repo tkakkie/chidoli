@@ -77,20 +77,24 @@ func TestSwitchExhaustiveness(t *testing.T) {
 		t.Fatal("no checker type kinds found")
 	}
 	domains[enum] = kinds
-	count := 0
+	var count switchCounts
 	for _, path := range paths {
 		for _, file := range loader.files[path] {
 			checked, problems := checkSwitches(fset, file, loader.info, domains)
-			count += checked
+			count.nodes += checked.nodes
+			count.kinds += checked.kinds
 			for _, problem := range problems {
 				t.Error(problem)
 			}
 		}
 	}
-	if count == 0 {
-		t.Fatal("no node or type kind switches checked")
+	if count.nodes == 0 {
+		t.Error("no node kind switches checked")
 	}
-	t.Logf("checked %d switches", count)
+	if count.kinds == 0 {
+		t.Error("no type kind switches checked")
+	}
+	t.Logf("checked %d node kind switches and %d type kind switches", count.nodes, count.kinds)
 }
 
 type compilerSource struct {
@@ -188,7 +192,12 @@ func enumDomain(pkg *types.Package, name string) (types.Type, kindDomain) {
 	return enum, kinds
 }
 
-func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, domains map[types.Type]kindDomain) (int, []string) {
+type switchCounts struct {
+	nodes int
+	kinds int
+}
+
+func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, domains map[types.Type]kindDomain) (switchCounts, []string) {
 	omissions := make(map[int][]string)
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
@@ -198,7 +207,7 @@ func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, domain
 		}
 	}
 
-	count := 0
+	var count switchCounts
 	var problems []string
 	ast.Inspect(file, func(n ast.Node) bool {
 		var kinds kindDomain
@@ -226,7 +235,11 @@ func checkSwitches(fset *token.FileSet, file *ast.File, info *types.Info, domain
 		if kinds == nil {
 			return true
 		}
-		count++
+		if enumSwitch {
+			count.kinds++
+		} else {
+			count.nodes++
+		}
 		pos := fset.PositionFor(n.Pos(), false)
 		var omitted []string
 		for line := pos.Line - 1; omissions[line] != nil; line-- {
@@ -343,8 +356,12 @@ const ( firstKind Kind = iota; secondKind )
 				line := 1 + strings.Count(prefix+tt.body[:strings.Index(tt.body, "switch")], "\n")
 				want[i] = fmt.Sprintf("sample.go:%d: %s", line, message)
 			}
-			if count != 1 || !slices.Equal(got, want) {
-				t.Fatalf("checked %d switches, got %q, want one switch with %q", count, got, want)
+			wantCount := switchCounts{nodes: 1}
+			if strings.Contains(tt.body, "switch k ") {
+				wantCount = switchCounts{kinds: 1}
+			}
+			if count != wantCount || !slices.Equal(got, want) {
+				t.Fatalf("checked %+v switches, got %q, want %+v switches with %q", count, got, wantCount, want)
 			}
 		})
 	}
