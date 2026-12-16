@@ -22,7 +22,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	g := cGenerator{
 		checker: c, path: cString(path),
 		typeNames: make(map[*valueType]string), arrays: make(map[cArray]string),
-		slices:    make(map[string]string),
+		views:     make(map[cView]string),
 		constants: make(map[*value]string),
 	}
 	costs := make(map[string]int64)
@@ -39,9 +39,9 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 			panic("unexpected declaration")
 		}
 	}
-	// Every array is constructed by the checker. Register body types in
+	// Register arrays, slices and lists constructed in function bodies in
 	// construction order so their typedefs precede all function bodies.
-	for _, t := range c.bodyInfo.arrayTypes {
+	for _, t := range c.bodyInfo.compositeTypes {
 		g.cType(t)
 	}
 	g.cType(byteSlice)
@@ -78,6 +78,11 @@ type cArray struct {
 	length int64
 }
 
+type cView struct {
+	elem string
+	kind typeKind
+}
+
 type cGenerator struct {
 	*checker
 	nextSourceLine                                int
@@ -85,9 +90,11 @@ type cGenerator struct {
 	next                                          int
 	typeNames                                     map[*valueType]string
 	arrays                                        map[cArray]string
-	slices                                        map[string]string
+	views                                         map[cView]string
 	constants                                     map[*value]string
 	pointerParams                                 map[string]bool
+	arenaMarks                                    []string
+	loopArenaDepth                                int
 	types, declarations, initializers, globalInit strings.Builder
 	code                                          *bufio.Writer
 }
@@ -196,19 +203,26 @@ func (g *cGenerator) emitType(t *valueType) {
 	switch {
 	case t == stringType:
 		name = "chd_str" // Defined and checked by the runtime.
-	case t.kind == sliceKind:
+	case t == arenaType:
+		name = "chd_arena"
+	case t.kind == sliceKind || t.kind == listKind:
 		elem := g.typeNames[t.elem]
-		if name = g.slices[elem]; name != "" {
+		key := cView{elem, t.kind}
+		if name = g.views[key]; name != "" {
 			g.typeNames[t] = name
 			return
 		}
 		if g.code != nil {
-			panic("missing C slice typedef")
+			panic("missing C view typedef")
 		}
-		name = fmt.Sprintf("chd_slice_%d", len(g.slices))
-		g.slices[elem] = name
+		kind, capacity := "slice", ""
+		if t.kind == listKind {
+			kind, capacity = "list", " int64_t cap;"
+		}
+		name = fmt.Sprintf("chd_%s_%d", kind, len(g.views))
+		g.views[key] = name
 		align = 8
-		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len; } %s;\n", elem, name)
+		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
 	case t.record != nil:
 		if g.code != nil {
 			panic("missing C record typedef")
@@ -251,7 +265,7 @@ func (g *cGenerator) emitType(t *valueType) {
 	default:
 		panic("unexpected checked type")
 	}
-	if t.array() || t.record != nil || t.kind == sliceKind {
+	if t.array() || t.record != nil || t.kind == sliceKind || t.kind == listKind {
 		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
 			name, size, name, align, name)
 	}
@@ -470,21 +484,45 @@ func (g *cGenerator) blockCode(block *ast.Block) {
 		case *ast.Jump:
 			switch n.Keyword {
 			case "return":
-				if n.Value == nil {
-					g.emit(at, "return;")
-				} else {
-					g.emit(at, "return %s;", g.expression(n.Value))
+				var value string
+				if n.Value != nil {
+					value = " " + g.expression(n.Value)
 				}
+				g.closeArenas(at, 0)
+				g.emit(at, "return%s;", value)
 			case "break", "continue":
+				g.closeArenas(at, g.loopArenaDepth)
 				g.emit(at, "%s;", n.Keyword)
 			default:
 				panic("unexpected jump keyword")
 			}
 		case *ast.Arena:
-			panic("arena statement reached compiler before implementation")
+			g.arenaCode(n)
 		default:
 			panic("unexpected statement syntax")
 		}
+	}
+}
+
+func (g *cGenerator) arenaCode(n *ast.Arena) {
+	at := n.Position()
+	g.emit(at, "{")
+	capacity := g.expression(n.Capacity)
+	depth, mark := len(g.arenaMarks), g.temp()
+	g.emit(at, "chd_arena_mark %s = {chd_open, chd_top};", mark)
+	g.emit(at, "chd_arena %s = chd_begin_arena(%s, %d, %d);", user(n.Name.Text), capacity, at.Line, at.Column)
+	g.arenaMarks = append(g.arenaMarks, mark)
+	g.blockCode(n.Body)
+	g.closeArenas(n.Body.Close, depth)
+	g.arenaMarks = g.arenaMarks[:depth]
+	g.emit(n.Body.Close, "}")
+}
+
+func (g *cGenerator) closeArenas(at lexer.Position, depth int) {
+	// The outermost arena being closed has the counters for the whole exit.
+	if depth < len(g.arenaMarks) {
+		mark := g.arenaMarks[depth]
+		g.emit(at, "chd_open = %s.chd_open; chd_top = %s.chd_top;", mark, mark)
 	}
 }
 
@@ -527,6 +565,9 @@ func (g *cGenerator) loopCode(n *ast.For) {
 			g.emit(n.Position(), "if (!%s) break;", g.expression(n.Cond))
 		}
 	}
+	oldDepth := g.loopArenaDepth
+	g.loopArenaDepth = len(g.arenaMarks)
 	g.blockCode(n.Body)
+	g.loopArenaDepth = oldDepth
 	g.emit(n.Body.Close, "}")
 }

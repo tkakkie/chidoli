@@ -331,7 +331,11 @@ func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
 		switch {
-		case name == "is_utf8":
+		case i == 0 && (name == "alloc_zeroed" || name == "alloc_filled" || name == "alloc_list" || name == "copy_string"):
+			args[i] = g.borrow(e.Value, "mut", arenaType)
+		case i == 0 && (name == "append" || name == "clear"):
+			args[i] = g.borrow(e.Value, "mut", g.info(e.Value).typ)
+		case name == "is_utf8" || name == "copy_string":
 			args[i] = g.borrow(e.Value, "ref", byteSlice)
 		case name == "print" && g.info(e.Value).typ == stringType:
 			args[i] = g.borrow(e.Value, "ref", stringType)
@@ -352,6 +356,22 @@ func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 		}
 	case "is_utf8":
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
+	case "alloc_zeroed", "alloc_filled", "alloc_list":
+		return g.allocationCode(at, name, t, args)
+	case "copy_string":
+		bytes := args[1]
+		g.guard(fmt.Sprintf("!chd_is_utf8(%s.p, %s.len)", bytes, bytes), "R0505", at, "invalid UTF-8")
+		count := bytes + ".len"
+		p := g.allocate(at, primitives["u8"], args[0], count)
+		g.emit(at, "if (%s != 0) memcpy(%s, %s.p, (size_t)%s);", count, p, bytes, count)
+		return g.storage(at, t, fmt.Sprintf("{%s, %s}", p, count))
+	case "append":
+		list := args[0]
+		g.guard(fmt.Sprintf("%s->len == %s->cap", list, list), "R0504", at, "list is full")
+		g.emit(at, "%s->p[%s->len] = %s;", list, list, args[1])
+		g.emit(at, "++%s->len;", list)
+	case "clear":
+		g.emit(at, "%s->len = 0;", args[0])
 	case "assert":
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
 	case "select":
@@ -383,6 +403,30 @@ func (g *cGenerator) callCode(n *ast.Call, t *valueType) string {
 	return ""
 }
 
+func (g *cGenerator) allocate(at lexer.Position, elem *valueType, arena, count string) string {
+	p, element := g.temp(), g.cType(elem)
+	g.emit(at, "%s *%s = chd_alloc(%s, %s, sizeof(%s), _Alignof(%s), %d, %d);",
+		element, p, arena, count, element, element, at.Line, at.Column)
+	return p
+}
+
+func (g *cGenerator) allocationCode(at lexer.Position, name string, t *valueType, args []string) string {
+	n := args[1]
+	p := g.allocate(at, t.elem, args[0], n)
+	switch name {
+	case "alloc_list":
+		return g.storage(at, t, fmt.Sprintf("{%s, 0, %s}", p, n))
+	case "alloc_zeroed":
+		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
+	case "alloc_filled":
+		i := g.temp()
+		g.emit(at, "for (int64_t %s = 0; %s < %s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
+	default:
+		panic("unexpected allocation builtin")
+	}
+	return g.storage(at, t, fmt.Sprintf("{%s, %s}", p, n))
+}
+
 func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *valueType) string {
 	info := g.info(e)
 	var base string
@@ -407,6 +451,8 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *valueType) string
 			}
 		}
 		return g.storage(at, want, fmt.Sprintf("{%s, %d}", p, info.typ.length))
+	case want.kind == sliceKind && info.typ.kind == listKind:
+		return g.storage(at, want, fmt.Sprintf("{%s.p, %s.len}", base, base))
 	default:
 		if info.place {
 			return g.storage(at, want, base)
