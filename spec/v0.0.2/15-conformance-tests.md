@@ -107,7 +107,7 @@ is accepted ("success" tests catch rules that are too strict).
 - Evaluation order of expressions whose operands print or stop.
 - `clock_ns()` under the virtual clock.
 - Invalid UTF-8, CRLF and lone CR, files without a final newline, inputs at
-  and just over each limit of 12.6, deeply nested syntax.
+  and just over each limit of 12.6 and 5.6, deeply nested syntax.
 - Layout: each of the five cases of 3.10 and the three cases of 3.11 (including a multi-line empty list), empty
   blocks in every accepted form, `} else if`, multi-line argument lists,
   parameter lists, struct literals and array literals with and without the
