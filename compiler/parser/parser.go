@@ -51,7 +51,17 @@ func Parse(tokens []lexer.Token) (tree *ast.Program, diagnostic *lexer.Diagnosti
 	return program, nil
 }
 
-func (p *parser) peek() lexer.Token { return p.tokens[p.next] }
+func (p *parser) tokenAt(index int) lexer.Token {
+	t := p.tokens[index]
+	// Until the v0.0.2 parser task, reject the new lexer tokens with a
+	// regular syntax diagnostic at the token itself.
+	if hasKind(t.Kind, lexer.String, "ref", "mut", "arena") {
+		fail(t, "E2001", "unexpected "+string(t.Kind)+" token", "")
+	}
+	return t
+}
+
+func (p *parser) peek() lexer.Token { return p.tokenAt(p.next) }
 func (p *parser) prev() lexer.Token { return p.tokens[p.next-1] }
 
 func (p *parser) take() lexer.Token {
@@ -81,7 +91,7 @@ func fail(at lexer.Token, code, message, help string) {
 
 func (p *parser) afterNL() lexer.Token {
 	if p.peek().Kind == lexer.NL {
-		return p.tokens[p.next+1]
+		return p.tokenAt(p.next + 1)
 	}
 	return p.peek()
 }

@@ -17,13 +17,14 @@ const (
 	maxOpen        = 256
 )
 
-// Kind is the source spelling for a keyword or punctuator.
+// Kind identifies a token. For a keyword or punctuator it is the source spelling.
 type Kind string
 
 const (
 	Identifier Kind = "identifier"
 	Integer    Kind = "integer"
 	Float      Kind = "float"
+	String     Kind = "string"
 	NL         Kind = "NL"
 	EOF        Kind = "EOF"
 )
@@ -36,6 +37,7 @@ type Token struct {
 	Kind Kind
 	Text string
 	Position
+	Value []byte // Decoded UTF-8 for String tokens.
 }
 
 type Diagnostic struct {
@@ -52,12 +54,12 @@ func (d Diagnostic) Format(path string) string {
 }
 
 var (
-	keywords = wordSet("fn struct let var if else for in break continue return and or not true false")
-	reserved = wordSet("ref mut arena match type distinct defer enum union pub import module soa " +
+	keywords = wordSet("fn struct let var if else for in break continue return and or not true false ref mut arena")
+	reserved = wordSet("match type distinct defer enum union pub import module soa " +
 		"while loop do switch case null nil self impl trait const static Option Result")
 	punctuation = wordSet("+ - * / % & | ^ ~ << >> == != < <= > >= " +
 		"= += -= *= /= %= &= |= ^= <<= >>= ( ) [ ] { } , : . .. ->")
-	operandEnd   = wordSet("identifier integer float true false ) ] }")
+	operandEnd   = wordSet("identifier integer float string true false ) ] }")
 	statementEnd = wordSet("break continue return")
 	opens        = wordSet("( [ {")
 	closes       = wordSet(") ] }")
@@ -65,16 +67,15 @@ var (
 		"&&": "Write `and`.", "||": "Write `or`.", "!": "Write `not`.",
 		"++": "Write `x += 1`.", "--": "Write `x -= 1`.",
 		":=":  "Write `let x = ...` or `var x = ...`.",
-		"..=": "Ranges exclude the end. Write `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow.",
+		"..=": "Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow.",
 		"?":   "There is no ternary operator. Use `select(c, a, b)` or `if`.",
-		"@":   "", "$": "", "#": "", "'": "", "\"": "", "`": "", "\\": "",
+		"'":   "Write a string as `\"...\"`. There are no character literals.",
+		"@":   "", "$": "", "#": "", "`": "", "\\": "",
 	}
 	reservedHelp = map[string]string{
 		"while":  "Write `for cond {` or `for {`.",
 		"loop":   "Write `for cond {` or `for {`.",
 		"do":     "Write `for cond {` or `for {`.",
-		"mut":    "Argument modes arrive in v0.0.2.",
-		"ref":    "Argument modes arrive in v0.0.2.",
 		"const":  "Write a top-level `let`.",
 		"static": "Write a top-level `let`.",
 	}
@@ -105,7 +106,7 @@ func Scan(source []byte) ([]Token, *Diagnostic) {
 		return nil, s.first
 	}
 	s.endLine()
-	s.emit(EOF, "")
+	s.emit(EOF, "", nil)
 	return s.tokens, nil
 }
 
@@ -136,7 +137,7 @@ func (s *scanner) step() *Diagnostic {
 		if r == utf8.RuneError && width == 1 {
 			s.fail("E1001", "invalid UTF-8", "")
 		} else if !s.comment {
-			s.fail("E1001", "non-ASCII character outside a comment", "")
+			s.fail("E1001", "non-ASCII character outside a comment or string literal", "")
 		}
 		s.advance(width)
 	case (c < ' ' && c != '\t') || c == 0x7f:
@@ -157,6 +158,7 @@ func (s *scanner) scanToken() *Diagnostic {
 	text := s.rest
 	c := text[0]
 	kind, width := Kind(""), 1
+	var value []byte
 	switch {
 	case letter(c) || c == '_':
 		for width < len(text) && wordByte(text[width]) {
@@ -167,17 +169,16 @@ func (s *scanner) scanToken() *Diagnostic {
 		if c == '_' {
 			s.fail("E1001", "identifier starts with an underscore", "")
 		} else if reserved[word] {
-			help := reservedHelp[word]
-			if word == "mut" && s.previous == "let" {
-				help = "Write `var x = ...` or `var x: T` for a variable that changes."
-			}
-			s.fail("E1004", "reserved word "+word, help)
+			s.fail("E1004", "reserved word "+word, reservedHelp[word])
 		} else if keywords[word] {
 			kind = Kind(word)
 		}
 	case digit(c) || (c == '.' && len(text) > 1 && digit(text[1])):
 		width = numberWidth(text)
 		kind = s.number(text[:width])
+	case c == '"':
+		kind = String
+		width, value = s.stringLiteral(text)
 	default:
 		kind = s.symbol(text)
 		width = len(kind)
@@ -202,7 +203,7 @@ func (s *scanner) scanToken() *Diagnostic {
 		return &Diagnostic{"E9001", message, "", s.pos}
 	}
 
-	s.emit(kind, text[:width])
+	s.emit(kind, text[:width], value)
 	s.advance(width)
 	return nil
 }
@@ -216,7 +217,7 @@ func (s *scanner) symbol(text string) Kind {
 		}
 		if punctuation[symbol] {
 			if symbol == "&" && !operandEnd[string(s.previous)] {
-				s.fail("E1003", "unexpected unary `&`", "Arguments are copied in v0.0.1. Write `f(x)`.")
+				s.fail("E1003", "unexpected unary `&`", "There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`.")
 			}
 			return Kind(symbol)
 		}
@@ -239,11 +240,11 @@ func (s *scanner) advance(width int) {
 
 func (s *scanner) endLine() {
 	if operandEnd[string(s.previous)] || statementEnd[string(s.previous)] {
-		s.emit(NL, "")
+		s.emit(NL, "", nil)
 	}
 }
 
-func (s *scanner) emit(kind Kind, text string) {
+func (s *scanner) emit(kind Kind, text string, value []byte) {
 	s.previous = kind
 	if s.first == nil {
 		if s.tokens == nil && kind != EOF {
@@ -251,13 +252,17 @@ func (s *scanner) emit(kind Kind, text string) {
 			// token so comment-only files need no reservation.
 			s.tokens = make([]Token, 0, min(len(s.rest)/3+2, 600_000))
 		}
-		s.tokens = append(s.tokens, Token{kind, text, s.pos})
+		s.tokens = append(s.tokens, Token{Kind: kind, Text: text, Position: s.pos, Value: value})
 	}
 }
 
 func (s *scanner) fail(code, message, help string) {
+	s.failAt(0, code, message, help)
+}
+
+func (s *scanner) failAt(offset int, code, message, help string) {
 	if s.first == nil {
-		s.first = &Diagnostic{code, message, help, s.pos}
+		s.first = &Diagnostic{code, message, help, Position{s.pos.Line, s.pos.Column + offset}}
 	}
 }
 

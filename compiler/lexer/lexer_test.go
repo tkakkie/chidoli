@@ -1,13 +1,14 @@
 package lexer
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 )
 
 func TestTokens(t *testing.T) {
-	const source = "fn struct let var if else for in break continue return and or not true false " +
+	const source = "fn struct let var if else for in break continue return and or not true false ref mut arena " +
 		"name_2 i64 print Options ref_count 0 1_000 0x1A 0b1_0 " +
 		"0.5 1_000.2_3E-5_6 18446744073709551616.0 0x1e-3 0..n " +
 		"0xFFFF_FFFF_FFFF_FFFF 18446744073709551615 " +
@@ -15,7 +16,7 @@ func TestTokens(t *testing.T) {
 		"( ) [ ] { } , : . .. ->"
 	want := []Kind{
 		"fn", "struct", "let", "var", "if", "else", "for", "in", "break", "continue",
-		"return", "and", "or", "not", "true", "false",
+		"return", "and", "or", "not", "true", "false", "ref", "mut", "arena",
 		Identifier, Identifier, Identifier, Identifier, Identifier, Integer, Integer, Integer, Integer,
 		Float, Float, Float, Integer, "-", Integer, Integer, "..", Identifier, Integer, Integer,
 		"+", "-", "*", "/", "%", Identifier, "&", "|", "^", "~", "<<", ">>",
@@ -49,43 +50,44 @@ func TestTokens(t *testing.T) {
 func TestTerminators(t *testing.T) {
 	const source = "\r\n// only comment\r\na + // keep going\r\n  b // é\ufeff\r\n\t\n(\ntrue\nfalse\n)\n1\n0.5\nbreak\ncontinue\nreturn\n]\n}"
 	want := []Token{
-		{Identifier, "a", Position{3, 1}},
-		{"+", "+", Position{3, 3}},
-		{Identifier, "b", Position{4, 3}},
-		{NL, "", Position{4, 13}},
-		{"(", "(", Position{6, 1}},
-		{"true", "true", Position{7, 1}},
-		{NL, "", Position{7, 5}},
-		{"false", "false", Position{8, 1}},
-		{NL, "", Position{8, 6}},
-		{")", ")", Position{9, 1}},
-		{NL, "", Position{9, 2}},
-		{Integer, "1", Position{10, 1}},
-		{NL, "", Position{10, 2}},
-		{Float, "0.5", Position{11, 1}},
-		{NL, "", Position{11, 4}},
-		{"break", "break", Position{12, 1}},
-		{NL, "", Position{12, 6}},
-		{"continue", "continue", Position{13, 1}},
-		{NL, "", Position{13, 9}},
-		{"return", "return", Position{14, 1}},
-		{NL, "", Position{14, 7}},
-		{"]", "]", Position{15, 1}},
-		{NL, "", Position{15, 2}},
-		{"}", "}", Position{16, 1}},
-		{NL, "", Position{16, 2}},
-		{EOF, "", Position{16, 2}},
+		{Identifier, "a", Position{3, 1}, nil},
+		{"+", "+", Position{3, 3}, nil},
+		{Identifier, "b", Position{4, 3}, nil},
+		{NL, "", Position{4, 13}, nil},
+		{"(", "(", Position{6, 1}, nil},
+		{"true", "true", Position{7, 1}, nil},
+		{NL, "", Position{7, 5}, nil},
+		{"false", "false", Position{8, 1}, nil},
+		{NL, "", Position{8, 6}, nil},
+		{")", ")", Position{9, 1}, nil},
+		{NL, "", Position{9, 2}, nil},
+		{Integer, "1", Position{10, 1}, nil},
+		{NL, "", Position{10, 2}, nil},
+		{Float, "0.5", Position{11, 1}, nil},
+		{NL, "", Position{11, 4}, nil},
+		{"break", "break", Position{12, 1}, nil},
+		{NL, "", Position{12, 6}, nil},
+		{"continue", "continue", Position{13, 1}, nil},
+		{NL, "", Position{13, 9}, nil},
+		{"return", "return", Position{14, 1}, nil},
+		{NL, "", Position{14, 7}, nil},
+		{"]", "]", Position{15, 1}, nil},
+		{NL, "", Position{15, 2}, nil},
+		{"}", "}", Position{16, 1}, nil},
+		{NL, "", Position{16, 2}, nil},
+		{EOF, "", Position{16, 2}, nil},
 	}
 	got, err := Scan([]byte(source))
 	if err != nil {
 		t.Fatal(err.Format("lines.chi"))
 	}
-	if !slices.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tokens = %#v\nwant %#v", got, want)
 	}
 }
 
 func TestDiagnostics(t *testing.T) {
+	const ampHelp = "There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`."
 	for _, tc := range []struct {
 		name, source, code string
 		line, column       int
@@ -101,21 +103,22 @@ func TestDiagnostics(t *testing.T) {
 		{"malformed number", "x\r\n  -1.2.3", "E1002", 2, 4, ""},
 		{"overflow with suffix", "18446744073709551616x", "E1002", 1, 1, ""},
 		{"leading dot", "x = .5", "E1002", 1, 5, ""},
-		{"range", "x = 0..=2", "E1003", 1, 6, "Ranges exclude"},
-		{"longest forbidden token", "x--y", "E1003", 1, 2, "x -= 1"},
-		{"unary ampersand", "f(&mut x)", "E1003", 1, 3, "Write `f(x)`"},
-		{"ampersand after NL", "x\n// comment\n& x", "E1003", 3, 1, "Write `f(x)`"},
-		{"ampersand after return", "return & x", "E1003", 1, 8, "Write `f(x)`"},
+		{"range", "x = 0..=2", "E1003", 1, 6, "Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow."},
+		{"longest forbidden token", "x--y", "E1003", 1, 2, "Write `x -= 1`."},
+		{"unary ampersand", "f(&x)", "E1003", 1, 3, ampHelp},
+		{"unary ampersand before mut", "f(&mut x)", "E1003", 1, 3, ampHelp},
+		{"ampersand after NL", "x\n// comment\n& x", "E1003", 3, 1, ampHelp},
+		{"ampersand after return", "return & x", "E1003", 1, 8, ampHelp},
+		{"single quote", "'a'", "E1003", 1, 1, "Write a string as `\"...\"`. There are no character literals."},
+		{"backslash outside a literal", `\n`, "E1003", 1, 1, ""},
 		{"reserved", "let x: Option", "E1004", 1, 8, ""},
-		{"let mut help", "let\nmut x", "E1004", 2, 1, "for a variable that changes"},
-		{"standalone mut help", "f(mut x)", "E1004", 1, 3, "Argument modes"},
-		{"semicolon before invalid UTF-8", "x\n;\xff", "E1005", 2, 1, "A newline ends"},
-		{"block comment", "x /* ; */", "E1006", 1, 3, "Start each line"},
+		{"semicolon before invalid UTF-8", "x\n;\xff", "E1005", 2, 1, "Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`."},
+		{"block comment", "x /* ; */", "E1006", 1, 3, "There are no block comments. Start each line with `//`."},
 		{"integer range", "x = -0x1_0000_0000_0000_0000", "E1007", 1, 6, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := checkDiagnostic(t, tc.source, tc.code, Position{tc.line, tc.column})
-			if (tc.help == "" && got.Help != "") || !strings.Contains(got.Help, tc.help) {
+			if got.Help != tc.help {
 				t.Errorf("help = %q, want %q", got.Help, tc.help)
 			}
 		})
