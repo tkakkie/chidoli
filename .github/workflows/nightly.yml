@@ -65,6 +65,27 @@ jobs:
       - name: Document checks and script tests
         run: scripts/check-docs.sh
 
+  # New broken inputs for the compiler every night (rule 15.6). A failure
+  # prints the input: add it to the seeds of FuzzSourceToC with its fix.
+  fuzz:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Fuzz the compiler for five minutes
+        run: |
+          status=0
+          go test -run '^$' -fuzz '^FuzzSourceToC$' -fuzztime 5m ./compiler/cmd/chidoli || status=$?
+          # The input is in a new file; a Go string literal shows every byte.
+          if [ "$status" -ne 0 ]; then
+            find compiler/cmd/chidoli/testdata/fuzz -type f -print -exec cat {} + || true
+          fi
+          exit "$status"
+
   # Reports only: a shared runner is not the reference machine (D19, D26), and
   # comparing with earlier runs is #121.
   # A missed target (status 1) is shown, not failed; a benchmark that cannot
