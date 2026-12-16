@@ -1,4 +1,4 @@
-// rule: 8.7, 10.7
+// rule: 8.7, 10.1
 // expect: compile-error E5009 line 5 column 29
 fn main() {
     arena a(64) {
