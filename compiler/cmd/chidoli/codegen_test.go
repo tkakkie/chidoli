@@ -254,6 +254,29 @@ func TestStackCheckWithManyCopiedParameters(t *testing.T) {
 	})
 }
 
+func TestStackCheckWithManyBooleanParameters(t *testing.T) {
+	// Rule 14.7 reads by-value booleans through the parameter struct.
+	const count = 1500
+	var source strings.Builder
+	source.WriteString("fn take(x: bool) {}\n\nfn check(\n")
+	for i := range count {
+		fmt.Fprintf(&source, "    p%d: bool,\n", i)
+	}
+	source.WriteString(") {\n")
+	for i := range count {
+		fmt.Fprintf(&source, "    take(p%d)\n", i)
+	}
+	source.WriteString("    print(p0 and not p1)\n")
+	fmt.Fprintf(&source, "    print(p%d)\n", count-1)
+	source.WriteString("}\n\nfn main() {\n    check(\n")
+	for i := range count {
+		fmt.Fprintf(&source, "        %t,\n", i%2 == 0)
+	}
+	source.WriteString("    )\n}\n")
+
+	runProgram(t, source.String(), "true\nfalse\n", "", "--sanitize")
+}
+
 func TestStackCheckWithShortCircuitTemporaries(t *testing.T) {
 	var source, want strings.Builder
 	source.WriteString(`struct Payload {
