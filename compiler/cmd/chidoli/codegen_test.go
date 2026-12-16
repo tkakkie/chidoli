@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func buildProgram(t *testing.T, source string, flags ...string) (string, string) {
@@ -27,9 +29,9 @@ func buildProgram(t *testing.T, source string, flags ...string) (string, string)
 	return exe, path
 }
 
-func runProgram(t *testing.T, source, stdout, stop string) {
+func runProgram(t *testing.T, source, stdout, stop string, flags ...string) {
 	t.Helper()
-	exe, path := buildProgram(t, source)
+	exe, path := buildProgram(t, source, flags...)
 	cmd := exec.Command(exe)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -279,6 +281,170 @@ func TestPrintWithClosedPipe(t *testing.T) {
 	if !ok || exit.ExitCode() != 103 || stderr.Len() != 0 {
 		t.Fatalf("run returned %v, stderr = %q, want silent exit 103", err, stderr.String())
 	}
+}
+
+func TestPrintStringBytes(t *testing.T) {
+	runProgram(t, `fn show(text: ref str) {
+    print(text)
+    print(text.len)
+    print(text[1])
+}
+
+fn main() {
+    show("a\u{0}\nb")
+    print("")
+    print("".len)
+    print("é"[1])
+}
+`, "a\x00\nb\n4\n0\n\n0\n169\n", "", "--sanitize")
+}
+
+func TestPrintStringSlowPipe(t *testing.T) {
+	payload := strings.Repeat("ab", 128<<10)
+	exe, _ := buildProgram(t, "fn main() {\n    print(\""+payload+"\")\n    print(\"done\")\n}\n")
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	cmd := exec.Command(exe)
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = writer, &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	var out bytes.Buffer
+	var chunk [4096]byte
+	for {
+		n, err := reader.Read(chunk[:])
+		out.Write(chunk[:n])
+		if err != nil {
+			if err != io.EOF {
+				reader.Close()
+				cmd.Wait()
+				t.Fatal(err)
+			}
+			break
+		}
+		time.Sleep(time.Millisecond) // Keep backpressure on the writer.
+	}
+	if err := cmd.Wait(); err != nil || stderr.Len() != 0 {
+		t.Fatalf("run returned %v, stderr = %q", err, stderr.String())
+	}
+	if want := payload + "\ndone\n"; out.String() != want {
+		t.Fatalf("pipe output differs, got %d bytes, want %d", out.Len(), len(want))
+	}
+}
+
+func TestForwardMutableParameters(t *testing.T) {
+	runProgram(t, `fn bump(value: mut i32) {
+    value += 2
+}
+
+fn edit(items: mut []i32) {
+    bump(mut items[0])
+    items[1] = items[0] + 3
+    items[1] += 1
+    print(items.len)
+}
+
+fn forward_slice(view: mut []i32) {
+    edit(mut view)
+}
+
+fn forward_array(array: mut [2]i32) {
+    bump(mut array[0])
+    forward_slice(mut array)
+}
+
+fn main() {
+    var data: [2]i32 = [1, 0]
+    forward_array(mut data)
+    print(data[0])
+    print(data[1])
+}
+`, "2\n5\n9\n", "", "--sanitize")
+}
+
+func TestBorrowConstantAndField(t *testing.T) {
+	runProgram(t, `struct Pair {
+    values: [2]i32
+}
+
+let fixed: [2]i32 = [4, 7]
+
+fn read_view(view: ref []i32) {
+    print(view.len)
+    if view.len != 0 {
+        print(view[1])
+    }
+}
+
+fn read_array(array: ref [2]i32) {
+    read_view(array)
+}
+
+fn read_field(pair: Pair) {
+    read_array(pair.values)
+    read_view(pair.values)
+}
+
+fn main() {
+    read_array(fixed)
+    read_field(Pair{values: [2, 5]})
+    let empty: [0]i32 = []
+    read_view(empty)
+    read_view([])
+}
+`, "2\n7\n2\n5\n2\n5\n0\n0\n", "", "--sanitize")
+}
+
+func TestBorrowedIndexStopOrder(t *testing.T) {
+	const source = `fn i() -> i64 {
+    print(1)
+    return %d
+}
+
+fn j() -> i64 {
+    print(2)
+    return %d
+}
+
+fn f(first: mut i32, second: i32) {
+    print(3)
+    first += second
+}
+
+fn main() {
+    var a: [1]i32 = [4]
+    let b: [1]i32 = [5]
+    f(mut a[i()], b[j()])
+    print(a[0])
+}
+`
+	runProgram(t, fmt.Sprintf(source, 1, 1), "1\n", "R0201", "--sanitize")
+	runProgram(t, fmt.Sprintf(source, 0, 1), "1\n2\n", "R0201", "--sanitize")
+	runProgram(t, fmt.Sprintf(source, 0, 0), "1\n2\n3\n9\n", "", "--sanitize")
+}
+
+func TestBorrowLargeArrayThroughRecursion(t *testing.T) {
+	runProgram(t, `fn descend(data: ref [1048576]u8, depth: i64) {
+    if depth == 0 {
+        print(data.len)
+        print(data[0])
+        print(data[1048575])
+    } else {
+        descend(data, depth - 1)
+    }
+}
+
+fn main() {
+    let bytes: [1048576]u8 = filled(7)
+    descend(bytes, 10000)
+}
+`, "1048576\n7\n7\n", "", "--sanitize")
 }
 
 func TestEmitStandaloneC(t *testing.T) {

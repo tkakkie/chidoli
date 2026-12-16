@@ -18,6 +18,7 @@ const cRuntime = `
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -31,6 +32,9 @@ const cRuntime = `
 #endif
 
 static uint64_t chd_used;
+
+typedef struct { const uint8_t *p; int64_t len; } chd_str;
+_Static_assert(sizeof(chd_str) == 16 && _Alignof(chd_str) == 8, "layout of chd_str");
 
 static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
     while (chd_size != 0) {
@@ -83,6 +87,62 @@ CHD_PRINT_INT(uint64_t, u64, uint64_t, "%" PRIu64)
 static void chd_print_bool(bool chd_value) {
     if (chd_value) chd_write(STDOUT_FILENO, "true\n", 5);
     else chd_write(STDOUT_FILENO, "false\n", 6);
+}
+
+static __attribute__((noinline)) void chd_print_str(chd_str chd_value) {
+    uint8_t chd_lf = '\n';
+    struct iovec chd_parts[2] = {
+        {(void *)chd_value.p, (size_t)chd_value.len},
+        {&chd_lf, 1}
+    };
+    struct iovec *chd_part = chd_parts + (chd_value.len == 0);
+    while (chd_part != chd_parts + 2) {
+        ssize_t chd_n = writev(STDOUT_FILENO, chd_part, (int)(chd_parts + 2 - chd_part));
+        if (chd_n < 0 && errno == EINTR) continue;
+        if (chd_n <= 0) _Exit(103);
+        if ((size_t)chd_n > chd_part->iov_len) return; // Also wrote the line feed.
+        if ((size_t)chd_n == chd_part->iov_len) {
+            ++chd_part;
+        } else {
+            chd_part->iov_base = (uint8_t *)chd_part->iov_base + chd_n;
+            chd_part->iov_len -= (size_t)chd_n;
+        }
+    }
+}
+
+static __attribute__((noinline)) bool chd_is_utf8(const uint8_t *chd_bytes, int64_t chd_len) {
+    while (chd_len != 0) {
+        uint32_t chd_value = *chd_bytes++;
+        --chd_len;
+        if (chd_value < 0x80) continue;
+        int chd_tail;
+        uint32_t chd_min;
+        if (chd_value >= 0xc2 && chd_value <= 0xdf) {
+            chd_tail = 1;
+            chd_min = 0x80;
+            chd_value &= 0x1f;
+        } else if (chd_value >= 0xe0 && chd_value <= 0xef) {
+            chd_tail = 2;
+            chd_min = 0x800;
+            chd_value &= 0x0f;
+        } else if (chd_value >= 0xf0 && chd_value <= 0xf4) {
+            chd_tail = 3;
+            chd_min = 0x10000;
+            chd_value &= 0x07;
+        } else {
+            return false;
+        }
+        if (chd_len < chd_tail) return false;
+        chd_len -= chd_tail;
+        while (chd_tail-- != 0) {
+            uint8_t chd_byte = *chd_bytes++;
+            if (chd_byte < 0x80 || chd_byte > 0xbf) return false;
+            chd_value = (chd_value << 6) | (chd_byte & 0x3f);
+        }
+        if (chd_value < chd_min || chd_value > 0x10ffff ||
+            (chd_value >= 0xd800 && chd_value <= 0xdfff)) return false;
+    }
+    return true;
 }
 
 static void chd_print_float(double chd_value, const char *chd_format) {

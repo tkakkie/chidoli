@@ -15,14 +15,13 @@ func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
 		node := stack[last]
 		stack = stack[:last]
 		var feature string
-		at := node
 		// The worklist holds pointers to complete AST nodes.
 		// exhaustiveness: omit At *At ExprAt *ExprAt
 		// exhaustiveness: omit Arena Argument ArrayLiteral ArrayType Assign Binary Binding Block Call CallStmt
 		// exhaustiveness: omit Field FieldInit For Function Group If Index Jump ListType Literal Member
 		// exhaustiveness: omit Name NamedType Program SliceType Struct StructLiteral Unary
 		switch n := node.(type) {
-		case nil, *ast.Name:
+		case nil, *ast.Name, *ast.Literal:
 		case *ast.Program:
 			for _, decl := range n.Decls {
 				stack = append(stack, decl)
@@ -37,20 +36,16 @@ func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
 				stack = append(stack, &n.Fields[i])
 			}
 		case *ast.Member:
-			if n.Mode.Kind != "" {
-				feature, at = "parameter modes", ast.At(n.Mode.Position)
-			}
 			stack = append(stack, n.Type)
 		case *ast.Binding:
 			stack = append(stack, n.Type, n.Value)
 		case *ast.NamedType:
-			if n.Name.Text == "str" || n.Name.Text == "Arena" {
+			if n.Name.Text == "Arena" {
 				feature = n.Name.Text
 			}
 		case *ast.ArrayType:
 			stack = append(stack, n.Length, n.Elem)
 		case *ast.SliceType:
-			feature = "slice types"
 			stack = append(stack, n.Elem)
 		case *ast.ListType:
 			feature = "list types"
@@ -78,10 +73,6 @@ func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
 			stack = append(stack, n.Capacity, n.Body)
 		case *ast.Jump:
 			stack = append(stack, n.Value)
-		case *ast.Literal:
-			if n.Token.Kind == lexer.String {
-				feature = "string literals"
-			}
 		case *ast.Group:
 			stack = append(stack, n.Value)
 		case *ast.Unary:
@@ -115,7 +106,7 @@ func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
 			panic("unexpected syntax in pending gate")
 		}
 		if feature != "" {
-			return &lexer.Diagnostic{Position: at.Position(), Code: "E2001", Message: feature + " not implemented yet"}
+			return &lexer.Diagnostic{Position: node.Position(), Code: "E2001", Message: feature + " not implemented yet"}
 		}
 		slices.Reverse(stack[last:])
 	}
@@ -124,7 +115,7 @@ func pendingFlow(tree *ast.Program) *lexer.Diagnostic {
 
 func pendingBuiltin(name string) bool {
 	switch name {
-	case "alloc_zeroed", "alloc_filled", "alloc_list", "append", "clear", "copy_string", "is_utf8":
+	case "alloc_zeroed", "alloc_filled", "alloc_list", "append", "clear", "copy_string":
 		return true
 	default:
 		return false

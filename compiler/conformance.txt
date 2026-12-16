@@ -84,6 +84,7 @@ v0.0.2/02/string_escaped_quote_unclosed.chi
 v0.0.2/02/string_invalid_escape.chi
 v0.0.2/02/string_literal_bom.chi
 v0.0.2/02/string_literal_tab.chi
+v0.0.2/02/string_literals_valid.chi
 v0.0.2/02/string_unclosed_eof.chi
 v0.0.2/02/string_unicode_empty.chi
 v0.0.2/02/string_unicode_no_close_brace.chi
@@ -276,6 +277,7 @@ v0.0.2/06/array_literal_slice_elem.chi
 v0.0.2/06/array_literal_too_few.chi
 v0.0.2/06/array_literal_too_many.chi
 v0.0.2/06/array_literal_valid.chi
+v0.0.2/06/borrow_eval_order_valid.chi
 v0.0.2/06/call_arg_type_mismatch.chi
 v0.0.2/06/call_too_few_args.chi
 v0.0.2/06/call_too_many_args.chi
@@ -389,6 +391,7 @@ v0.0.2/06/mode_e5003_loop_var.chi
 v0.0.2/06/mode_e5003_ref_param.chi
 v0.0.2/06/mode_e5003_str_elem.chi
 v0.0.2/06/mode_e5003_value_param.chi
+v0.0.2/06/mode_ref_valid.chi
 v0.0.2/06/non_place_field_and_index_valid.chi
 v0.0.2/06/operator_and_left_non_bool.chi
 v0.0.2/06/operator_and_right_non_bool.chi
@@ -422,6 +425,7 @@ v0.0.2/06/short_circuit_valid.chi
 v0.0.2/06/stop_add_signed_overflow.chi
 v0.0.2/06/stop_add_unsigned_overflow.chi
 v0.0.2/06/stop_and_right_evaluated.chi
+v0.0.2/06/stop_borrow_index_oob_before_next_arg.chi
 v0.0.2/06/stop_compound_add_overflow.chi
 v0.0.2/06/stop_compound_div_min_by_neg_one.chi
 v0.0.2/06/stop_compound_div_zero.chi
@@ -456,6 +460,7 @@ v0.0.2/06/stop_shl_unsigned_overflow.chi
 v0.0.2/06/stop_shr_amount_gt_width.chi
 v0.0.2/06/stop_sub_signed_underflow.chi
 v0.0.2/06/stop_sub_unsigned_underflow.chi
+v0.0.2/06/str_index_u8_valid.chi
 v0.0.2/06/struct_literal_duplicate_field.chi
 v0.0.2/06/struct_literal_extra_field.chi
 v0.0.2/06/struct_literal_field_type_mismatch.chi
@@ -580,6 +585,7 @@ v0.0.2/08/borrow_e5009_two_mut_arena.chi
 v0.0.2/08/borrow_e5009_two_mut_elements.chi
 v0.0.2/08/borrow_e5009_two_mut_list.chi
 v0.0.2/08/borrow_e5009_whole_and_element.chi
+v0.0.2/08/borrow_valid.chi
 v0.0.2/08/immut_global_const.chi
 v0.0.2/08/immut_let_compound_assign_init.chi
 v0.0.2/08/immut_let_compound_assign_uninit.chi
@@ -741,7 +747,9 @@ v0.0.2/10/filled_in_print_no_expected.chi
 v0.0.2/10/filled_nested_and_struct_valid.chi
 v0.0.2/10/filled_non_array_with_zeroed.chi
 v0.0.2/10/filled_wrong_arity_no_expected.chi
+v0.0.2/10/is_utf8_invalid_false.chi
 v0.0.2/10/is_utf8_str_arg.chi
+v0.0.2/10/is_utf8_valid_boundaries.chi
 v0.0.2/10/is_utf8_wrong_arity.chi
 v0.0.2/10/print_all_primitives_valid.chi
 v0.0.2/10/print_struct_type_error.chi
@@ -811,6 +819,8 @@ v0.0.2/11/stack_mutual_recursion_stop.chi
 v0.0.2/11/stack_no_tail_call_elim.chi
 v0.0.2/11/stack_non_place_chain_cost_stop.chi
 v0.0.2/11/stack_place_and_copy_exclusions.chi
+v0.0.2/11/stack_r0401_mut_param.chi
+v0.0.2/11/stack_r0401_ref_slice_param.chi
 v0.0.2/11/stack_recursion_small_frame_stop.chi
 v0.0.2/11/stack_recursion_within_budget.chi
 v0.0.2/11/stack_shrinks_on_return.chi
