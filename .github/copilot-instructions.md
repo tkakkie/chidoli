@@ -30,4 +30,12 @@ Do not:
 - Comment on things outside the diff and the `Tier:` line.
 - Repeat a point you already made.
 
+Report a fault only with evidence, whatever file it is in:
+
+- Before saying that an expected column in a test is wrong, count every
+  space at the start of the line and quote the text at that column,
+  or show where the line ends if the column is past it.
+- `interp/` runs only programs that the compiler accepts (D23), so a missing
+  compile-time check there is no fault. Wrong run-time behavior is.
+
 Keep each comment short and say what to change.
