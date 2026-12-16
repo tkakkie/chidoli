@@ -25,6 +25,12 @@ func TestBorrowArgumentTypes(t *testing.T) {
     row: [2]i32
     len: i32
 }
+struct Point {
+    x: i32
+}
+struct Offset {
+    x: i32
+}
 let global_row: [2]i32 = zeroed()
 fn read_slice(xs: ref []i32) {}
 fn write_slice(xs: mut []i32) {}
@@ -32,11 +38,15 @@ fn write_list(xs: mut List[i32]) {}
 fn write_number(x: mut i32) {}
 fn read_array(xs: ref [2]i32) {}
 fn read_list(xs: ref List[i32]) {}
+fn read_points(xs: ref []Point) {}
 fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
     var row: [2]i32 = zeroed()
     var grid: [1][2]i32 = zeroed()
     var local_slice: []i32 = alloc_zeroed(mut frame, 2)
     var local_list: List[i32] = alloc_list(mut frame, 2)
+    var wide_slice: []i64 = alloc_zeroed(mut frame, 2)
+    var wide_list: List[i64] = alloc_list(mut frame, 2)
+    let offsets: []Offset = alloc_zeroed(mut frame, 2)
     let s = "a"
     `
 	for _, tt := range []struct{ call, code string }{
@@ -52,6 +62,8 @@ fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
 		{"read_slice(alloc_zeroed(mut frame, 2))", ""},
 		{"read_slice(alloc_filled(mut frame, 2, 1))", ""},
 		{"read_slice(copy(row))", "E4001"},
+		{"read_slice(wide_slice)", "E4001"},
+		{"read_points(offsets)", "E4001"},
 		{"write_slice(mut xs)", ""},
 		{"write_slice(mut local_slice)", ""},
 		{"write_slice(mut row)", ""},
@@ -59,12 +71,15 @@ fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
 		{"write_slice(mut grid[0])", ""},
 		{"write_slice(mut ls)", ""},
 		{"write_slice(mut local_list)", ""},
+		{"write_slice(mut wide_slice)", "E4001"},
 		{"write_list(mut ls)", ""},
 		{"write_list(mut local_list)", ""},
 		{"write_list(mut local_slice)", "E4001"},
 		{"write_list(mut row)", "E4001"},
+		{"write_list(mut wide_list)", "E4001"},
 		{"read_array(row)", ""},
 		{"read_list(ls)", ""},
+		{"read_list(wide_list)", "E4001"},
 		{"print(s)", ""},
 		{"write_number(mut box.len)", ""},
 		{"write_number(mut row.len)", "E5008"},
