@@ -23,12 +23,17 @@ func testCLI(t *testing.T) string {
 	return bin
 }
 
+func testCommandContext(t *testing.T) context.Context {
+	t.Helper()
+	// Allow for slow CI machines and bound the wait for a stuck command.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	t.Cleanup(cancel)
+	return ctx
+}
+
 func testCommand(t *testing.T, bin string, args ...string) *exec.Cmd {
 	t.Helper()
-	// The deadline is a watchdog for a stuck child, never a readiness check.
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	t.Cleanup(cancel)
-	return exec.CommandContext(ctx, bin, args...)
+	return exec.CommandContext(testCommandContext(t), bin, args...)
 }
 
 func testFile(t *testing.T, path, data string, mode os.FileMode) string {
@@ -123,13 +128,24 @@ func TestSignalChild(t *testing.T) {
 	if os.Getenv("CHIDOLI_SIGNAL_HELPER") == "" {
 		return
 	}
-	received := make(chan os.Signal, 1)
+	var received chan os.Signal
 	if os.Getenv("CHIDOLI_SIGNAL_CASE") == "handled" {
+		received = make(chan os.Signal, 1)
 		signal.Notify(received, syscall.SIGINT, syscall.SIGTERM)
 	}
-	fmt.Println(os.Getpid())
-	<-received
-	os.Exit(47)
+	// Publish readiness after installing any signal handlers.
+	if _, err := fmt.Println(os.Getpid()); err != nil {
+		t.Fatal(err)
+	}
+	if received != nil {
+		<-received
+		os.Exit(47)
+	}
+	// A pending timer keeps the runtime from declaring a deadlock while
+	// this process waits for the default signal action to terminate it.
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 
 func TestInterruptedCommand(t *testing.T) {
@@ -149,22 +165,29 @@ func TestInterruptedCommand(t *testing.T) {
 				if tc.command == "build" {
 					args = append(args, "-o", output)
 				}
-				cmd := testCommand(t, bin, args...)
+				ctx := testCommandContext(t)
+				cmd := exec.CommandContext(ctx, bin, args...)
 				reader, writer, err := os.Pipe()
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer reader.Close()
 				defer writer.Close()
+				deadline, _ := ctx.Deadline()
+				if err := reader.SetReadDeadline(deadline); err != nil {
+					t.Fatal(err)
+				}
 				cmd.Stdout, cmd.Stderr = writer, writer
 				if err := cmd.Start(); err != nil {
 					t.Fatal(err)
 				}
-				defer cmd.Wait()
+				defer func() {
+					if cmd.ProcessState == nil {
+						_ = cmd.Process.Kill()
+						_ = cmd.Wait()
+					}
+				}()
 				writer.Close()
-				if err := reader.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
-					t.Fatal(err)
-				}
 				var pid int
 				if _, err := fmt.Fscanln(bufio.NewReader(reader), &pid); err != nil || pid <= 0 {
 					t.Fatalf("waiting for child PID: %d, %v", pid, err)
