@@ -6,17 +6,19 @@ settings. The compiler does
 not reject code that differs from the canonical layout only in ways sections
 2 and 3 allow. Samples, tests and generated code use it.
 
-**16.2** Rules:
+**16.2** Rules. Whatever none of them asks to change stays as it is in the file:
+every line break, every blank line, and the place of every comment among the
+tokens and other comments, on a line of its own or at the end of one.
 
 | Item | Canonical form |
 | --- | --- |
-| Line endings | LF. The file ends with exactly one newline. No trailing spaces |
+| Line endings | LF. A file with a token or a comment ends with exactly one newline; any other file has no bytes. No line ends with a space, a blank line has no characters, and there is no tab outside comments |
 | Indentation | 4 spaces per block level, never tabs. A continuation line (2.12) is indented 4 more spaces than the line that starts the innermost statement, top-level declaration, struct field or element of a multi-line list it belongs to; each element line of a multi-line list is indented 4 more spaces than the line with the opening bracket, and the closing bracket is back at that line's indentation. A line with only a comment is indented like the next line with code, or 4 more spaces if that line starts with `}`, `)` or `]`; with no code after it, not at all |
 | Block braces | For blocks and struct bodies: `{` at the end of the line, after one space. A non-empty body's `}` on its own line, except `} else {` and `} else if c {`. A body with no statements, fields or comments is `{}`; a body with only comments is laid out like a non-empty one |
-| Blank lines | Between two consecutive top-level declarations, also when comments stand there, only the first blank line is kept; if there is none, one is added after the earlier declaration's last line, unless both are global `let`s. At most one anywhere else. None right after `{` or right before `}` |
+| Blank lines | Between two consecutive top-level declarations, also when comments stand there, only the first blank line is kept; if there is none, one is added after the earlier declaration's last line, unless both are global `let`s. Anywhere else, several in a row become one, one stays, and none is added. None at the start of the file, directly after a line whose last token is `{`, `(` or `[` (a comment may follow it), or directly before a line whose first token is `}`, `)` or `]` |
 | Spaces | These apply between two tokens on the same line; a line never ends with a space. One space on each side of binary operators, `and`, `or`, `=`, `op=` and `->`. None around `..` (`0..n`) and `.`. One space after `,` and `:`, none before them. None just inside `( )`, `[ ]` and the `{ }` of a struct literal. None between a name and the `(` of a call, conversion, function declaration (`fn f()`) or `arena` statement (`arena frame(64) {`) or the `{` of a struct literal. None after unary `-` and `~`. Wherever removing a space would make two tokens lex differently, one space is kept (`- -1`, never `--1`; `1 .foo`, never `1.foo`); one after `not`. One space after a keyword other than `true` and `false` when a token follows it on the same line, and one before `in` and `else`; the rules for `,`, `)` and `]` above take precedence. None between `]` and the element type in `[N]T` and `[]T`, nor before the `[` of an index (`a[i]`) or of `List[T]` |
 | Lists | A list on one line has no final `,`. In a list that spans lines, each element starts on its own line, and there is a final `,` |
-| Comments | `//` followed by one space unless the comment is empty (a space is inserted if missing). Trailing spaces are removed. An end-of-line comment is separated from code by two spaces. Comment text is otherwise kept as written |
+| Comments | Spaces at the end of a comment are removed, but not tabs. If anything is then left after `//` and it does not start with a space, one is inserted. The text is otherwise kept as written, with any further spaces at its start. An end-of-line comment stays after the token it follows, separated from it by two spaces |
 | Literals and names | Kept exactly as written |
 
 Accepted by `fmt --check` (16.4), with continued declarations and lines with
@@ -39,7 +41,7 @@ fn
 ```
 
 Rejected: the same file with `i32` indented by 4 or by 12 spaces, or with
-`main` not indented.
+`main` not indented, with a blank first line, or with a tab after a `}`.
 
 **16.3** Guarantees of `chidoli fmt`:
 

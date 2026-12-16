@@ -206,7 +206,7 @@ name. This holds for every call whose name is not a primitive type,
 as usual (an error there may be reported instead, 13.3); the access itself
 is not checked further:
 `let x = clock_ns().len` has E7002 at `clock_ns` and at the `.`. A name in a constant expression is resolved as
-anywhere else (4.3–4.6); if it names a visible local, parameter or loop
+anywhere else (4.3–4.6); if it names a visible local, arena, parameter or loop
 variable, it is not a global constant and is E7002 at the name. The operand
 of `copy`, with its parentheses removed, is checked like any constant
 expression, but not evaluated, so an error in it is reported as usual

@@ -104,8 +104,8 @@ So `take(1 << 2, 0)` with `fn take(x: i32)` is E4007 only, and after
 A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion (E4007; with a wrong count, the
 call has no other shape error), a conversion to `bool` (E4014), the field list of a struct literal (E4008), an expected type that
-is not an array type for an array literal or `filled` (E4001), no expected
-type for `filled` (E4009), an expected type that 10.2 does not allow for an
+is not an array type for an array literal or `filled`, or not a value type for `zeroed` (E4001), no expected
+type for `filled` or `zeroed` (E4009), an expected type that 10.2 does not allow for an
 `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
 argument against a parameter, a field against its type, an element against
@@ -224,7 +224,7 @@ are not such cases.
 | E4009 | 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
 | E4011 | 5.4 | Recursive struct |
-| E4012 | 5.6 | Type larger than 16 MiB |
+| E4012 | 5.6, 6.20 | Type larger than 16 MiB |
 | E4013 | 5.2 | Struct with no fields |
 | E4014 | 6.14 | Invalid conversion |
 | E4015 | 6.6, 10.2 | Shift amount is not unsigned |
