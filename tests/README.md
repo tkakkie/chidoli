@@ -9,7 +9,7 @@ carried over, and the rest are in the history.
 ## Running
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.2/16/`, once they are there), runner unit tests, and every test listed in each
+  `tests/v0.0.2/16/`), runner unit tests, and every test listed in each
   implementation's `conformance.txt` (including the generated rule 12.6 limit
   tests in `limits_test.go` when the `12/` section of any version is listed,
   the v0.0.2 `chidoli check` limit tests in `limits_test.go` when `v0.0.2/12/`
