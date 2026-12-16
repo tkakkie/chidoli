@@ -10,6 +10,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      compare:
+        description: Compare the compile time with the last passing nightly (off accepts a slowdown as the new baseline)
+        type: boolean
+        default: true
   pull_request:
     types: [opened, reopened, labeled, synchronize]
 
@@ -89,10 +94,14 @@ jobs:
           fi
           exit "$status"
 
-  # Reports only: a shared runner is not the reference machine (D19, D26), and
-  # comparing with earlier runs is #121.
-  # A missed target (status 1) is shown, not failed; a benchmark that cannot
-  # measure (any other status) fails.
+  # A shared runner is not the reference machine (D19, D26), so compile-time
+  # targets are scaled by its speed and a missed one (status 1) is only shown,
+  # until it is missed in three nightly runs in a row. The compile time is also
+  # measured in turns with that of the last passing nightly (a pull request:
+  # with main); a reproduced slowdown, or generated C that grows faster than
+  # its source, fails (status 3), and so does a benchmark that cannot measure
+  # (status 2). See docs/design/compile-time.md and bench/README.md. The
+  # run-time benchmark only reports.
   bench:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
@@ -105,17 +114,88 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read   # the results and commits of earlier nightly runs
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Find the version and the results to compare with
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          COMPARE: ${{ github.event_name != 'workflow_dispatch' || inputs.compare }}
+        run: |
+          set -o pipefail
+          base="" previous=""
+          if [ "$EVENT" = pull_request ]; then
+            # main, as merged for this test, by the same rule.
+            base=$(echo "0 success $(git rev-parse HEAD^1)" | scripts/nightly-history.sh true | awk '{ print $2 }')
+          else
+            # Finished nightly runs on main, newest first; pushes are none.
+            # One query per event: each can return 1,000 runs at most.
+            for event in schedule workflow_dispatch; do
+              gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=$event&per_page=100" \
+                --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.conclusion) \(.head_sha)"'
+            done | sort -rn > "$RUNNER_TEMP/runs"
+            # Only runs with the workloads and the measurement of this commit
+            # count, for the baseline and for targets missed three times in a
+            # row, also when no baseline is compared. A new runner needs no
+            # such care: both versions are measured here.
+            scripts/nightly-history.sh "$COMPARE" < "$RUNNER_TEMP/runs" > "$RUNNER_TEMP/history"
+            cat "$RUNNER_TEMP/history"
+            base=$(awk '$1 == "base" { print $2 }' "$RUNNER_TEMP/history")
+            # A run without results breaks the row; results that cannot be
+            # fetched fail the job.
+            n=0
+            for id in $(awk '$1 == "previous" { print $2, $3 }' "$RUNNER_TEMP/history"); do
+              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=compile-time" \
+                --jq '[.artifacts[] | select(.expired | not)] | length')
+              if [ "$found" -gt 0 ]; then
+                gh run download "$id" --name compile-time --dir "$RUNNER_TEMP/previous-$id"
+                previous="$previous${previous:+,}$RUNNER_TEMP/previous-$id/compile-time.json"
+                n=$((n + 1))
+              fi
+            done
+            [ "$n" -eq 2 ] || previous=""
+          fi
+          if [ -n "$base" ]; then
+            git worktree add --detach "$RUNNER_TEMP/baseline" "$base"
+            echo "BASELINE=$RUNNER_TEMP/baseline" >> "$GITHUB_ENV"
+          fi
+          echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
       - name: Compile time
         run: |
           go build -o "$RUNNER_TEMP/compiletime" ./bench/compiletime
-          exec >> "$GITHUB_STEP_SUMMARY"
+          out="$RUNNER_TEMP/compile-time.json"
           status=0
-          "$RUNNER_TEMP/compiletime" || status=$?
-          [ "$status" -le 1 ]
+          "$RUNNER_TEMP/compiletime" -scale -json "$out" \
+            ${BASELINE:+-baseline "$BASELINE"} ${PREVIOUS:+-previous "$PREVIOUS"} >> "$GITHUB_STEP_SUMMARY" || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "bench/compiletime ended with status $status; see the summary." >&2
+            exit "$status"
+          fi
+          # Without a baseline the program only reports this one.
+          if jq -e '.items[] | select(.name | startswith("4: C linearity")) | select(.status == "miss")' "$out" > /dev/null; then
+            echo "The generated C grows faster than 1.2 times its source." >&2
+            exit 1
+          fi
+          missed=$(jq -r '.missed_three_in_a_row[]' "$out")
+          if [ -n "$missed" ]; then
+            printf 'Missed in three nightly runs in a row:\n%s\n' "$missed" >&2
+            exit 1
+          fi
+      - name: Keep the results for the next nightly runs
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-time
+          path: ${{ runner.temp }}/compile-time.json
+          if-no-files-found: ignore
       - name: Run time
+        if: always()
         run: go run ./bench/runtime >> "$GITHUB_STEP_SUMMARY"
