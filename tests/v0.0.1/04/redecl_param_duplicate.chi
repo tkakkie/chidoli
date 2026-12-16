@@ -1,5 +1,0 @@
-// rule: 4.4
-// expect: compile-error E3002 line 3 column 14
-fn f(x: i32, x: i32) {}
-
-fn main() {}

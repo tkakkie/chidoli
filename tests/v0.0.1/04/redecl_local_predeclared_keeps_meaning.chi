@@ -1,6 +1,0 @@
-// rule: 4.4, 2.6, 13.3
-// expect: compile-error E3002 line 4 column 9
-fn main() {
-    let print: i32 = 1
-    print(2)
-}

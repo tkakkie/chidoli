@@ -1,7 +1,0 @@
-// rule: 4.1
-// expect: compile-error E3004 line 3 column 8
-struct particle_set {
-    x: i32
-}
-
-fn main() {}

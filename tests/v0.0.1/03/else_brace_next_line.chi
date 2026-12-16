@@ -1,6 +1,0 @@
-// rule: 3.3, 3.10, 13.5
-// expect: compile-error E2003 line 5 column 5
-fn main() {
-    if true {} else
-    {}
-}

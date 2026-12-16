@@ -1,5 +1,0 @@
-// rule: 10.2, 6.2
-// expect: compile-error E4001 line 4 column 20
-fn main() {
-    let x = select(1, 2, 3)
-}

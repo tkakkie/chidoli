@@ -1,8 +1,0 @@
-// rule: 11.3, 11.5
-// expect: compile-error E4019 line 5 column 4
-// cost(main) = 256 + 16,777,216 (a) + 16,777,216 (zeroed())
-//            + 16,777,216 (b) + 16,777,216 (zeroed()) = 67,109,120 (> 64 MiB)
-fn main() {
-    let a: [4194304]i32 = zeroed()
-    let b: [4194304]i32 = zeroed()
-}

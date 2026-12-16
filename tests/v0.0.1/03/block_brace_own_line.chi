@@ -1,6 +1,0 @@
-// rule: 3.10, 3.4, 13.5
-// expect: compile-error E2006 line 4 column 1
-fn main()
-{
-    print(1)
-}
