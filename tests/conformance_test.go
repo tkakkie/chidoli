@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -105,6 +106,16 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	}
 
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	requireAll := os.Getenv("CHIDOLI_REQUIRE_ALL") == "1"
+
+	missing, err := findMissingConformance(allTests, cfg.kind, readTestHeaderKind, required)
+	if err != nil {
+		t.Fatalf("checking conformance list: %v", err)
+	}
+	if err := reportMissingConformance(cfg.listFile, cfg.kind, missing, requireAll, os.Stderr); err != nil {
+		t.Errorf("%v", err)
+	}
+
 	timeout := defaultProcessTimeout
 	if sanitize != sanitizeNone {
 		timeout = sanitizeProcessTimeout
@@ -233,6 +244,60 @@ func parseConformanceListMode(data string, allTests []string, allowSpecial bool)
 	return required, nil
 }
 
+func readTestHeaderKind(relPath string) (expectKind, error) {
+	raw, err := os.ReadFile(relPath)
+	if err != nil {
+		return "", err
+	}
+	hdr, issues := parseTestHeader(raw)
+	if len(issues) > 0 {
+		return "", fmt.Errorf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
+	}
+	return hdr.kind, nil
+}
+
+// findMissingConformance returns the test paths from allTests that the given
+// implementation's conformance list should contain (for the interpreter, only
+// run and stop tests) but does not.
+func findMissingConformance(allTests []string, kind implKind, headerKind func(string) (expectKind, error), required map[string]bool) ([]string, error) {
+	var missing []string
+	for _, relPath := range allTests {
+		if kind == implInterp {
+			k, err := headerKind(relPath)
+			if err != nil {
+				return nil, err
+			}
+			if k == expectCompileError {
+				continue
+			}
+		}
+		if !required[relPath] {
+			missing = append(missing, relPath)
+		}
+	}
+	sort.Strings(missing)
+	return missing, nil
+}
+
+// reportMissingConformance reports entries missing from listFile. Missing
+// entries always fail for the interpreter, and fail for the compiler only when
+// requireAll is true; otherwise they are printed to out.
+func reportMissingConformance(listFile string, kind implKind, missing []string, requireAll bool, out io.Writer) error {
+	if len(missing) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s is missing %d conformance entries:\n", listFile, len(missing))
+	for _, m := range missing {
+		fmt.Fprintf(&b, "  - %s\n", m)
+	}
+	if kind == implInterp || requireAll {
+		return errors.New(strings.TrimSuffix(b.String(), "\n"))
+	}
+	fmt.Fprint(out, b.String())
+	return nil
+}
+
 type testRunner struct {
 	kind     implKind
 	bin      string
@@ -266,8 +331,8 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 			return err
 		}
 		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
-		if !strings.HasPrefix(firstLine(buildRes.stderr), wantPrefix) {
-			return errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), buildRes, nil))
+		if err := checkCompileErrorDiagnostic(buildRes.stderr, wantPrefix, helpAlwaysDue[hdr.code]); err != nil {
+			return errors.New(formatFailure(err.Error(), buildRes, nil))
 		}
 		return nil
 	}
@@ -414,8 +479,8 @@ func (r testRunner) checkRuntime(res execResult, baseName string, hdr testHeader
 			return err
 		}
 		wantPrefix := fmt.Sprintf("stop[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
-		if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-			return errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, &hdr.stdout))
+		if err := checkStopDiagnostic(res.stderr, wantPrefix); err != nil {
+			return errors.New(formatFailure(err.Error(), res, &hdr.stdout))
 		}
 	case expectRun:
 		if err := r.checkExecOK(res, 0, "run", &hdr.stdout); err != nil {
@@ -438,6 +503,223 @@ func firstLine(s string) string {
 		s = s[:i]
 	}
 	return strings.TrimSuffix(s, "\r")
+}
+
+// splitStderrLines splits a non-empty newline-terminated stderr into lines.
+func splitStderrLines(stderr string) ([]string, error) {
+	if stderr == "" {
+		return nil, errors.New("stderr is empty")
+	}
+	if !strings.HasSuffix(stderr, "\n") {
+		return nil, fmt.Errorf("stderr does not end with a newline: %q", stderr)
+	}
+	trimmed := strings.TrimSuffix(stderr, "\n")
+	lines := strings.Split(trimmed, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSuffix(l, "\r")
+	}
+	return lines, nil
+}
+
+// helpAlwaysDue lists the codes of which every trigger has a row in 13.5. For
+// the others the code alone does not say whether a help line is due.
+var helpAlwaysDue = map[string]bool{
+	"E1005": true, "E1006": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true,
+	"E2010": true, "E4021": true, "E4022": true, "E5009": true, "E6001": true, "E6003": true,
+}
+
+// checkCompileErrorDiagnostic verifies rules 13.1 and 13.5: exactly one error
+// line starting with wantPrefix, followed by one "help: " line (required when
+// requireHelp is true, optional otherwise).
+func checkCompileErrorDiagnostic(stderr, wantPrefix string, requireHelp bool) error {
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(lines[0], wantPrefix) {
+		return fmt.Errorf("stderr first line does not start with %q", wantPrefix)
+	}
+	if len(lines) == 1 {
+		if requireHelp {
+			return fmt.Errorf("compile error missing required help line (13.5): %q", stderr)
+		}
+		return nil
+	}
+	if help, ok := strings.CutPrefix(lines[1], "help: "); len(lines) == 2 && ok {
+		if strings.TrimSpace(help) == "" {
+			return fmt.Errorf("compile error has an empty help line (13.5): %q", stderr)
+		}
+		return nil
+	}
+	return fmt.Errorf("compile error wrote %d lines (expected 1 error line and at most 1 help line): %q", len(lines), stderr)
+}
+
+// checkStopDiagnostic verifies rule 13.2: exactly one stop line starting with
+// wantPrefix.
+func checkStopDiagnostic(stderr, wantPrefix string) error {
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(lines[0], wantPrefix) {
+		return fmt.Errorf("stderr first line does not start with %q", wantPrefix)
+	}
+	if len(lines) != 1 {
+		return fmt.Errorf("stop wrote %d lines (expected 1 stop line): %q", len(lines), stderr)
+	}
+	return nil
+}
+
+// TestDiagnosticLineCount checks over a small fixed set of programs (one for
+// each kind of command output) that compile errors print one error line and at
+// most one help line (13.1, 13.5) and stops print one stop line (13.2).
+func TestDiagnosticLineCount(t *testing.T) {
+	const (
+		compilerDir = "../compiler/cmd/chidoli"
+		interpDir   = "../interp/cmd/interp"
+	)
+
+	const (
+		errNoHelpSrc   = "fn main() {\n    print(missing)\n}\n"
+		errWithHelpSrc = "/* block */\nfn main() {}\n"
+		stopSrc        = "fn main() {\n    print(1 / 0)\n}\n"
+	)
+
+	if info, err := os.Stat(compilerDir); err == nil && info.IsDir() {
+		bin := buildImpl(t, compilerDir, "chidoli")
+		r := testRunner{kind: implCompiler, bin: bin, timeout: defaultProcessTimeout}
+
+		t.Run("build/compile_error_no_help", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(errNoHelpSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := r.execCmd(dir, r.bin, "build", "a.chi", "--virtual-clock")
+			if err := r.checkExecOK(res, 1, "build", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E3001] a.chi:2:11:", false); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+		})
+
+		t.Run("build/compile_error_with_help", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(errWithHelpSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := r.execCmd(dir, r.bin, "build", "a.chi", "--virtual-clock")
+			if err := r.checkExecOK(res, 1, "build", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+		})
+
+		t.Run("build/stop", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(stopSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			exePath, err := r.buildCompiledExe(dir, "a.chi")
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := r.runCompiledExe(dir, exePath)
+			if err := r.checkExecOK(res, 101, "run", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkStopDiagnostic(res.stderr, "stop[R0102] a.chi:2:13:"); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+		})
+
+		t.Run("run/compile_error", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(errWithHelpSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := r.execCmd(dir, r.bin, "run", "a.chi", "--virtual-clock")
+			if err := r.checkExecOK(res, 1, "run", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+		})
+
+		t.Run("run/stop", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(stopSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := r.execCmd(dir, r.bin, "run", "a.chi", "--virtual-clock")
+			if err := r.checkExecOK(res, 101, "run", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkStopDiagnostic(res.stderr, "stop[R0102] a.chi:2:13:"); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+		})
+
+		t.Run("check/compile_error", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(errWithHelpSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := r.execCmd(dir, r.bin, "check", "a.chi")
+			if err := r.checkExecOK(res, 1, "check", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+		})
+
+		t.Run("fmt/compile_error", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(errWithHelpSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, args := range [][]string{{"fmt", "a.chi"}, {"fmt", "--check", "a.chi"}} {
+				res := r.execCmd(dir, r.bin, args...)
+				if err := r.checkExecOK(res, 1, strings.Join(args, " "), nil); err != nil {
+					t.Fatal(err)
+				}
+				if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
+					t.Fatal(formatFailure(err.Error(), res, nil))
+				}
+			}
+		})
+	}
+
+	if info, err := os.Stat(interpDir); err == nil && info.IsDir() {
+		bin := buildImpl(t, interpDir, "interp")
+		r := testRunner{kind: implInterp, bin: bin, timeout: defaultProcessTimeout}
+
+		t.Run("interp/stop", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(stopSrc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			res := r.execCmd(dir, r.bin, "a.chi", "--virtual-clock")
+			if err := r.checkExecOK(res, 101, "interp", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkStopDiagnostic(res.stderr, "stop[R0102] a.chi:2:13:"); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+		})
+	}
 }
 
 func formatFailure(reason string, res execResult, wantStdout *string) string {
