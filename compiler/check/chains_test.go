@@ -6,7 +6,62 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
+
+func TestValueTypeDepth(t *testing.T) {
+	var chain strings.Builder
+	chain.WriteString("struct S1 {\n    field: u8\n}\n\n")
+	for i := 2; i <= 1000; i++ {
+		fmt.Fprintf(&chain, "struct S%d {\n    field: S%d\n}\n\n", i, i-1)
+	}
+	const over = "struct @Over {\n    field: S1000\n}\n\n"
+	const main = "fn main() {}\n"
+	const value = "    let value: S1000 = zeroed()\n"
+	const take = "fn take(values: ref []S1000) {}\n\n"
+	for _, tt := range []struct{ name, before, after string }{
+		{"1000 structs", "", main},
+		{"1001 structs", "", over + main},
+		{"deepest field first", "", "struct @Outer {\n    field: S1000\n    other: u8\n}\n\n" + main},
+		{"deepest field last", "", "struct @Outer {\n    other: u8\n    field: S1000\n}\n\n" + main},
+		{"forward reference", over, main},
+		{"outer struct with unknown field size", "struct Outer {\n    field: Over\n}\n\n" + over, main},
+		{"array field", "", "struct Outer {\n    field: @[1]S1000\n}\n\n" + main},
+		{"array local", "", "fn main() {\n    var array: @[1]S1000\n}\n"},
+		{"slice element", "", "fn take(values: ref []@[1]S1000) {}\n\n" + main},
+		{"list element", "", "fn take(values: ref List[@[1]S1000]) {}\n\n" + main},
+		{"slice of depth 1000", "", take + main},
+		{"inferred literal", "", "fn main() {\n" + value + "    let array = @[value, true]\n    print(array + 1)\n}\n"},
+		{"literal borrowed as slice", "", take + "fn main() {\n" + value + "    take((@[value, true]))\n}\n"},
+		{"mixed at depth 1000", "", "struct Outer {\n    field: [1]S998\n}\n\n" + main},
+		{"mixed at depth 1001", "", "struct @Outer {\n    field: [1]S999\n}\n\n" + main},
+		{"empty array", "", "fn main() {\n    var array: @[0]S1000\n}\n"},
+		{"empty array in struct", "", "struct @Outer {\n    field: [0]S999\n}\n\n" + main},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			source := tt.before + chain.String() + tt.after
+			if !strings.Contains(source, "@") {
+				if d := Check(parse(t, source)); d != nil {
+					t.Fatal(d.Format("test.chi"))
+				}
+				return
+			}
+			source, at := marked(t, source)
+			program := parse(t, source)
+			want := lexer.Diagnostic{Position: at, Code: "E4012", Message: "type depth exceeds 1,000"}
+			assertFirstDiagnostic(t, program, &want)
+			var diagnostics []lexer.Diagnostic
+			c := checkProgram(program, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
+			if len(diagnostics) == 0 {
+				c.checkBodies(program)
+			}
+			if len(diagnostics) != 1 || diagnostics[0] != want {
+				t.Fatalf("diagnostics = %v, want only %v", diagnostics, want)
+			}
+		})
+	}
+}
 
 func TestExpressionChains(t *testing.T) {
 	if testing.Short() {
@@ -97,16 +152,17 @@ func TestFlatDeclarationAndBranchChains(t *testing.T) {
 				}
 				fmt.Fprintf(&source, "let a%d = 1\nfn main() {}\n", n)
 			case "struct places":
-				for i := range n {
+				const levels = 999
+				for i := range levels {
 					fmt.Fprintf(&source, "struct A%d {\n    x: A%d\n}\n", i, i+1)
 				}
-				fmt.Fprintf(&source, "struct A%d {\n    x: i64\n}\n", n)
+				fmt.Fprintf(&source, "struct A%d {\n    x: i64\n}\n", levels)
 				source.WriteString("fn main() {\n    var a: A0 = zeroed()\n    let y = a\n    a")
-				source.WriteString(strings.Repeat(".x", n+1))
+				source.WriteString(strings.Repeat(".x", levels+1))
 				source.WriteString(" = 1\n}\n")
 				wantCost += 5 * 8
 			case "indexed places":
-				const levels = 60_000
+				const levels = 499
 				for i := range levels {
 					fmt.Fprintf(&source, "struct A%d {\n    x: [1]A%d\n}\n", i, i+1)
 				}
@@ -161,14 +217,14 @@ func TestNestedDeclarationChains(t *testing.T) {
 			link: constantLinks("- ", 4, "", -1), end: constantEnd("1 @/ 0"),
 			code: "E7001", message: "constant evaluation stops: integer division by zero"},
 		{name: "brackets reversed", count: 400, link: constantLinks("(", 240, ")", -1), end: constantEnd("1"), reverse: true},
-		{name: "literal helpers", count: 12000,
+		{name: "literal helpers", count: 499,
 			link: func(i int) string {
 				return fmt.Sprintf("struct A%d {\n    x: [1]A%d\n}\nlet a%d = A%d{x: [copy(a%d)]}\n", i, i+1, i, i, i+1)
 			},
 			end: func(i int) string {
 				return fmt.Sprintf("struct A%d {\n    x: [1]i64\n}\nlet a%d = A%d{x: [1]}\n", i, i, i)
 			}},
-		{name: "nested layout and copy", count: 1000,
+		{name: "nested layout and copy", count: 7,
 			link: func(i int) string {
 				array := ""
 				if i%2 == 0 {

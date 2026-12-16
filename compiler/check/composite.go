@@ -128,25 +128,26 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *valueType) expression 
 	args := make([]expression, 0, length)
 	for _, node := range n.Elems {
 		e := c.expr(node, elem)
-		if elem == nil && e.known() && e.typ.kind != valueKind {
-			c.error(n.Position(), "E4020", "array elements must have a value type", "")
-			want, elem = unknown, unknown
-		}
-		e = c.checkCopy(node, e, elem)
 		if elem == nil {
-			elem = unknown
-			if e.known() || e.copyError {
+			switch {
+			case !e.known() && !e.copyError:
+				want, elem = unknown, unknown
+			case e.typ.kind != valueKind:
+				c.error(n.Position(), "E4020", "array elements must have a value type", "")
+				want, elem = unknown, unknown
+			default:
 				elem = e.typ
+				if c.lengthLiteral != nil && *c.lengthLiteral {
+					want = &valueType{elem: elem, length: length}
+				} else {
+					want = c.array(n.Position(), length, elem)
+					if want.size == 0 {
+						want, elem = unknown, unknown
+					}
+				}
 			}
 		}
-		args = append(args, e)
-	}
-	if want == nil {
-		if c.lengthLiteral != nil && *c.lengthLiteral {
-			want = &valueType{elem: elem, length: length}
-		} else {
-			want = c.array(n.Position(), length, elem)
-		}
+		args = append(args, c.checkCopy(node, e, elem))
 	}
 	return composite(want, args)
 }

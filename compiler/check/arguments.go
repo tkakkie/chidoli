@@ -75,11 +75,10 @@ func (c *checker) checkBorrow(arg ast.Argument, want *valueType, mutable bool) e
 	}
 	if literal, ok := ungroup(node).(*ast.ArrayLiteral); ok && want.kind == sliceKind {
 		array := c.array(literal.Position(), int64(len(literal.Elems)), want.elem)
-		e := c.expr(node, array)
-		if array.length < 0 {
-			return invalid()
+		if array.size == 0 {
+			return c.expr(node, unknown)
 		}
-		return e
+		return c.expr(node, array)
 	}
 	e := c.borrowType(node, c.exprType(node, want), want)
 	return c.recordBodyExpr(ungroup(node), e)
