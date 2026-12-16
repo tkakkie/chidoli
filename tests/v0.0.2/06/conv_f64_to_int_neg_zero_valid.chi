@@ -1,0 +1,11 @@
+// rule: 6.14
+// expect: run
+// stdout:
+// 0
+// 0
+// end
+fn main() {
+    let x: f64 = -0.9999999999999999
+    print(u16(x))
+    print(u32(x))
+}
