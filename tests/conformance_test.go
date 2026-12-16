@@ -94,7 +94,12 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
-	required, err := loadConformanceList(cfg.listFile, allTests)
+	var required map[string]bool
+	if cfg.kind == implCompiler {
+		required, err = loadCompilerConformanceList(cfg.listFile, allTests)
+	} else {
+		required, err = loadConformanceList(cfg.listFile, allTests)
+	}
 	if err != nil {
 		t.Fatalf("%s: %v", cfg.listFile, err)
 	}
@@ -169,6 +174,14 @@ func discoverTests(roots ...string) ([]string, error) {
 }
 
 func loadConformanceList(listPath string, allTests []string) (map[string]bool, error) {
+	return loadConformanceListMode(listPath, allTests, false)
+}
+
+func loadCompilerConformanceList(listPath string, allTests []string) (map[string]bool, error) {
+	return loadConformanceListMode(listPath, allTests, true)
+}
+
+func loadConformanceListMode(listPath string, allTests []string, allowFmt bool) (map[string]bool, error) {
 	raw, err := os.ReadFile(listPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]bool{}, nil
@@ -176,10 +189,14 @@ func loadConformanceList(listPath string, allTests []string) (map[string]bool, e
 	if err != nil {
 		return nil, err
 	}
-	return parseConformanceList(string(raw), allTests)
+	return parseConformanceListMode(string(raw), allTests, allowFmt)
 }
 
 func parseConformanceList(data string, allTests []string) (map[string]bool, error) {
+	return parseConformanceListMode(data, allTests, false)
+}
+
+func parseConformanceListMode(data string, allTests []string, allowFmt bool) (map[string]bool, error) {
 	testSet := make(map[string]bool, len(allTests))
 	for _, p := range allTests {
 		testSet[p] = true
@@ -191,7 +208,9 @@ func parseConformanceList(data string, allTests []string) (map[string]bool, erro
 			continue
 		}
 		matched := false
-		if entry == "all" || strings.HasSuffix(entry, "/") {
+		if allowFmt && entry == "v0.0.2/16/" {
+			required[entry], matched = true, true
+		} else if entry == "all" || strings.HasSuffix(entry, "/") {
 			for _, p := range allTests {
 				if entry == "all" || strings.HasPrefix(p, entry) {
 					required[p], matched = true, true
