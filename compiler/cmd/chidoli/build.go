@@ -605,8 +605,8 @@ func (signals interrupts) runChild(cmd *exec.Cmd) (int, error) {
 	}
 }
 
-func (signals interrupts) execute(exe string, stderr io.Writer) int {
-	cmd := exec.Command(exe)
+func (signals interrupts) execute(exe string, stderr io.Writer, args ...string) int {
+	cmd := exec.Command(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, stderr
 	code, err := signals.runChild(cmd)
 	if cmd.Process == nil && code != 0 {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -93,15 +94,34 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 			removeBuildDir(func() error { return os.RemoveAll(dir) }, code > 128)
 		}
 	}()
-	costs, diagnostic, err := sourceToC(options, source, func() (io.Writer, error) {
+	makeDir := func() error {
+		if dir != "" {
+			return nil
+		}
 		tempRoot, err := filepath.Abs(os.TempDir())
 		if err != nil {
-			return nil, err
+			return err
 		}
 		dir, err = os.MkdirTemp(tempRoot, "chidoli-")
-		if err != nil {
+		return err
+	}
+	var args []string
+	if options.replay != "" {
+		if err := makeDir(); err != nil {
+			return usage(stderr, err)
+		}
+		copyPath := filepath.Join(dir, "replay")
+		if err := copyRecord(options.replay, copyPath); err != nil {
+			return usage(stderr, err)
+		}
+		args = append(args, copyPath)
+		options.links = nil
+	}
+	costs, diagnostic, err := sourceToC(options, source, func() (io.Writer, error) {
+		if err := makeDir(); err != nil {
 			return nil, err
 		}
+		var err error
 		cFile = filepath.Join(dir, "program.c")
 		generated, err = os.Create(cFile)
 		return generated, err
@@ -137,7 +157,16 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		return 3
 	}
 	if outputs == nil {
-		return signals.execute(exe, stderr)
+		if options.record != "" {
+			if code := signals.pending(); code != 0 {
+				return code
+			}
+			if err := options.prepareRecord(true); err != nil {
+				return usage(stderr, err)
+			}
+			args = append(args, options.record)
+		}
+		return signals.execute(exe, stderr, args...)
 	}
 	return signals.finishBuild(stderr, func() error { return outputs.exe.write(exe, true) })
 }
@@ -164,7 +193,11 @@ func sourceToC(options options, source []byte, openC func() (io.Writer, error)) 
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}
-	return check.Translate(tree, options.source, options.virtualClock, &cOutput{open: openC})
+	var trace check.Recording
+	if options.record != "" || options.replay != "" {
+		trace = check.Recording{Hash: fmt.Sprintf("%x", sha256.Sum256(source)), Replay: options.replay != ""}
+	}
+	return trace.Translate(tree, options.source, options.virtualClock, &cOutput{open: openC})
 }
 
 func checkSource(path string, source []byte, stdout, stderr io.Writer) int {
@@ -210,6 +243,7 @@ func (w *cOutput) Write(p []byte) (int, error) {
 }
 
 type options struct {
+	record, replay                       string
 	links                                []string
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
@@ -228,6 +262,16 @@ func parseOptions(args []string) (options, error) {
 		arg := args[0]
 		args = args[1:]
 		switch {
+		case opts.command == "run" && (arg == "--record" || arg == "--replay"):
+			if len(args) == 0 || args[0] == "" {
+				return opts, fmt.Errorf("missing path for %s", arg)
+			}
+			if arg == "--record" {
+				opts.record = args[0]
+			} else {
+				opts.replay = args[0]
+			}
+			args = args[1:]
 		case translates && arg == "--link":
 			if len(args) == 0 {
 				return opts, errors.New("missing value for --link")
@@ -275,6 +319,12 @@ func parseOptions(args []string) (options, error) {
 	}
 	if opts.source == "" {
 		return opts, errors.New("missing .chi source path")
+	}
+	if opts.replay != "" && (opts.record != "" || opts.virtualClock) {
+		return opts, errors.New("--replay conflicts with --record and --virtual-clock")
+	}
+	if opts.record != "" {
+		return opts, opts.prepareRecord(false)
 	}
 	if !opts.hasExe {
 		opts.exe = strings.TrimSuffix(filepath.Base(opts.source), ".chi")

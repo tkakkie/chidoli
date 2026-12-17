@@ -16,12 +16,16 @@ import (
 // The returned costs are keyed by the C symbols checked against -fstack-usage.
 // Zero denotes an external wrapper with a fixed frame limit (19.2).
 func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *lexer.Diagnostic, error) {
+	return Recording{}.Translate(program, path, virtualClock, out)
+}
+
+func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *lexer.Diagnostic, error) {
 	c, diagnostic := analyze(program)
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}
 	g := cGenerator{
-		checker: c, path: cString(path),
+		checker: c, path: cString(path), Recording: trace,
 		typeNames: make(map[*checkedType]string),
 		constants: make(map[*value]string),
 	}
@@ -53,7 +57,8 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	if err != nil {
 		return costs, nil, err
 	}
-	for _, part := range []string{cRuntime, g.types.String(), g.declarations.String(), g.initializers.String(),
+	runtime, entry := g.runtime()
+	for _, part := range []string{runtime, g.types.String(), g.declarations.String(), g.initializers.String(),
 		"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n"} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return costs, nil, err
@@ -72,12 +77,13 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	if err := g.code.Flush(); err != nil {
 		return costs, nil, err
 	}
-	_, err = io.WriteString(out, cEntry)
+	_, err = io.WriteString(out, entry)
 	return costs, nil, err
 }
 
 type cGenerator struct {
 	*checker
+	Recording
 	nextSourceLine                                int
 	path                                          string
 	next                                          int
@@ -493,8 +499,14 @@ func (g *cGenerator) externalDecl(e *ast.Extern) {
 	result, params := g.cType(g.resolve(fn.Result)), strings.Join(types, ", ")
 	symbol := string(e.Symbol.Value)
 	out := &g.declarations
-	fmt.Fprintf(out, "extern %s chdx_%s(%s) __asm__(chd_stringify(__USER_LABEL_PREFIX__) %q);\n", result, symbol, params, symbol)
-	fmt.Fprintf(out, "static %s (*const chd_keep_%s)(%s) __attribute__((used)) = &chdx_%s;\n", result, symbol, params, symbol)
+	if !g.Replay {
+		fmt.Fprintf(out, "extern %s chdx_%s(%s) __asm__(chd_stringify(__USER_LABEL_PREFIX__) %q);\n", result, symbol, params, symbol)
+		fmt.Fprintf(out, "static %s (*const chd_keep_%s)(%s) __attribute__((used)) = &chdx_%s;\n", result, symbol, params, symbol)
+	}
+	if g.Hash != "" {
+		g.traceWrapper(fn, symbol, args)
+		return
+	}
 	ret := ""
 	if fn.Result != nil {
 		ret = "return "
