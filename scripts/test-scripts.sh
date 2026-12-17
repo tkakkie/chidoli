@@ -979,6 +979,14 @@ printf '#!/usr/bin/env other\n' > $pairs/b.in; chmod +x $pairs/b.in
 expect 1 "languages: a script of another language among the pairs" $C
 rm $pairs/b.in
 expect 0 "languages: only the pairs are left" $C
+later=tests/v0.0.3/16
+mkdir -p $later/sub tests/v0.0.3/15; cp $pairs/a.in $later/a.in; cp $pairs/a.in $later/a.out
+expect 0 "languages: the pairs of the next version" $C
+for ll in $later/sub/a.in tests/v0.0.3/15/a.out tests/v0.0.3/a.in; do
+  cp $pairs/a.in "$ll"
+  expect 1 "languages: a pair's ending elsewhere ($ll)" $C
+  rm "$ll"
+done
 for ll in /bin/bash /usr/bin/bash '/usr/bin/env sh'; do
   printf '#!%s\n' "$ll" > b.sh
   expect 0 "languages: a shell ($ll)" $C
