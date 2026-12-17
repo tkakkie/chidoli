@@ -25,6 +25,7 @@ errors.
 | Feature | Comes in |
 | --- | --- |
 | Pools and handles | v0.0.4 |
+| Types for the index of one array, with a range that is checked once | decided in v0.0.4 |
 | SoA, math types | v0.0.5 |
 | Modules, imports, visibility, generics, multiple files | v0.0.6 |
 | Structs, strings and pointers as parameters or results of C functions | v0.0.6 |

@@ -212,7 +212,7 @@ are not such cases.
 | E2006 | 3.10 | Block layout: `{`, `}`, statements or fields on the wrong line |
 | E2007 | 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
-| E2009 | 3.13 | `if` used as an expression |
+| E2009 | 3.13 | `if` or `match` used as an expression |
 | E2010 | 3.14 | `ref` or `mut` in the wrong place |
 | E3001 | 4.5 | Undefined name |
 | E3002 | 2.6, 4.2, 4.4, 5.2, 5.13 | Redeclared name |

@@ -4,8 +4,7 @@
 branches on the case and names the payload; type arguments stand in square
 brackets; conversions are written out. This page fixes the forms it leaves
 open, so that the specification of v0.0.3 can be written. Rules and error
-codes belong to the specification. The options of the commands and the
-checked index types are described in
+codes belong to the specification. The options of the commands are described in
 [`additions-v0.0.3.md`](additions-v0.0.3.md).
 
 ## The main forms in one program
@@ -231,8 +230,8 @@ The additions name `run --record <file>`, `run --replay <file>` and
 
 An arm for all other cases, conditions in arms, patterns inside patterns,
 comparing unions with `==`, a `Result` without a value, and strings as
-parameters or results of C functions. Samples decide which of them come (D14). The checked index types
-belong to v0.0.3, but their syntax is confirmed separately.
+parameters or results of C functions. Samples decide which of them come (D14). Whether checked index types come
+is decided in v0.0.4 (#274).
 
 ## Alternatives not taken
 
