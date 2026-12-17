@@ -311,3 +311,52 @@ func TestSuperviseRelativePath(t *testing.T) {
 		t.Errorf("exit %d, want 6", got)
 	}
 }
+
+// A ps that hangs delays neither the time limit nor a signal for long, and
+// the command's process group is stopped without it.
+func TestSuperviseHangingScan(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		limit, want int
+	}{{"limit", 1, 124}, {"signal", 0, 128 + 15}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cmd, dir := supervised(t, c.limit, 1, `trap "" TERM; echo $$ > "$0/group"; sleep 60 & wait; sleep 60`)
+			if err := os.WriteFile(filepath.Join(dir, "ps"), []byte("#!/bin/sh\necho >> \"$0.log\"\nexec sleep 60\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cmd.Env = append(cmd.Env, "PATH="+dir+":"+os.Getenv("PATH"))
+			start := time.Now()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			group := pidIn(t, filepath.Join(dir, "group"))
+			scanned := filepath.Join(dir, "ps.log")
+			for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+				if _, err := os.Stat(scanned); err == nil {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatal("the supervisor does not scan")
+				}
+			}
+			if c.limit == 0 {
+				if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := status(t, cmd.Wait()); got != c.want {
+				t.Errorf("exit %d, want %d", got, c.want)
+			}
+			if d := time.Since(start); d > 18*time.Second { // one ps would take 60
+				t.Errorf("stopped after %v", d)
+			}
+			// One or two scans while the command runs, and one while it is
+			// stopped, which is the second in a row to hang.
+			if b, _ := os.ReadFile(scanned); len(b) > 3 {
+				t.Errorf("%d scans were tried", len(b))
+			}
+			waitGone(t, -group, time.Second)
+		})
+	}
+}

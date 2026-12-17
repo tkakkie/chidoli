@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -40,7 +41,9 @@ import (
 //   - when the anchor (below) does not start within ten seconds: 2.
 //
 // A command that cannot be started gives 127.
-// If a process scan fails, the command's process group is still stopped.
+// If a process scan fails, the command's process group is still stopped. A ps
+// that takes longer than three seconds is killed, not waited for, and counts
+// as a failed scan; after two in a row, stopping goes on without scans.
 // The command's process group is kept by an anchor process until the end,
 // so its number is never reused while it may be signalled; processes are
 // known by PID and start time (on Linux in clock ticks).
@@ -57,6 +60,7 @@ type supervisor struct {
 	mark   string         // the environment variable of the command
 	known  map[int]string // PID and start time of every process seen as ours
 	scanOK bool           // the last scan worked
+	hung   int            // scans in a row that took too long
 	warned bool
 }
 
@@ -66,6 +70,8 @@ const (
 	notFound   = 127
 
 	anchorWait = 10 * time.Second
+	scanWait   = 3 * time.Second
+	maxHung    = 2
 )
 
 func supervise(args []string) (int, error) {
@@ -145,6 +151,7 @@ func supervise(args []string) (int, error) {
 			break
 		}
 		if time.Since(scanned) >= 500*time.Millisecond {
+			s.hung = 0 // while the command runs, every scan is tried
 			s.members()
 			scanned = time.Now()
 		}
@@ -240,17 +247,33 @@ type process struct {
 	start              string
 }
 
+var errHung = errors.New("ps took too long")
+
 // list returns the live processes, without the ps that lists them.
 func list() ([]process, error) {
+	var out bytes.Buffer // read only once ps has ended
 	ps := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=")
 	ps.Env = append(os.Environ(), "LC_ALL=C")
-	ps.Stderr = os.Stderr
-	out, err := ps.Output()
-	if err != nil {
+	ps.Stdout, ps.Stderr = &out, os.Stderr
+	if err := ps.Start(); err != nil {
 		return nil, err
 	}
+	ended := make(chan error, 1)
+	go func() { ended <- ps.Wait() }()
+	late := time.NewTimer(scanWait)
+	defer late.Stop()
+	select {
+	case err := <-ended:
+		if err != nil {
+			return nil, err
+		}
+	case <-late.C:
+		// A ps that hangs in the system may not end even now.
+		_ = ps.Process.Kill()
+		return nil, errHung
+	}
 	var all []process
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out.String(), "\n") {
 		f := strings.Fields(line)
 		if len(f) < 5 || strings.HasPrefix(f[3], "Z") {
 			continue
@@ -294,7 +317,15 @@ func (s *supervisor) marked(pid int) bool {
 // time), on Linux those with the mark, and the descendants of all of them
 // and of the supervisor (one that was orphaned keeps its children).
 func (s *supervisor) members() []int {
-	all, err := list()
+	all, err := []process(nil), errHung
+	if s.hung < maxHung {
+		all, err = list()
+	}
+	if err == errHung {
+		s.hung++
+	} else {
+		s.hung = 0
+	}
 	s.scanOK = err == nil
 	if err != nil {
 		if !s.warned {
