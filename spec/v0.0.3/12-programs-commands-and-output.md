@@ -8,9 +8,9 @@ with code **0**. Later calls of `main` are ordinary.
 
 | Command | Meaning |
 | --- | --- |
-| `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4) |
-| `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
-| `chidoli check <file.chi>` | Reports the compile error that `build` would, or lists the copies (12.7). Builds nothing |
+| `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4). `--no-cache` builds without stored results (12.9) |
+| `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
+| `chidoli check [--checks] <file.chi>` | Reports the compile error that `build` would, or lists the copies (12.7), with `--checks` also the checks that remain (12.10). Builds nothing |
 | `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
 
 A `<file.chi>` path whose last component is not one or more characters
@@ -46,7 +46,7 @@ output exists afterwards and what it holds, nor whether one of them ends with
 exit code 2 because another removed, replaced or wrote it. Everything else
 holds for them too: when a build ends with exit code 0, each of its outputs
 that it does not share is there and complete, and no build changes its source
-or any other file that is not one of its outputs. The caller must not name a
+or any other file that is neither one of its outputs nor a stored result (12.9). The caller must not name a
 file as an output of one build that is, in the same sense, the source or a file of `--link` of an
 overlapping one, or any other path that compiling and linking those files reads or looks for: no build detects this, and it writes the file like any output.
 Apart from that, overlapping builds that share no output do not affect each
@@ -227,3 +227,71 @@ found or two files define the same one, that is a C compiler failure (exit code 
 
 Accepted: `chidoli run game.chi --link draw.c --link libraylib.a`. Usage errors: `--link draw.cpp`, `--link` without a file, and
 `-o draw.o --link draw.o`.
+
+**12.9** Stored results. `build` and `run` may keep what the C compiler made and use it again in a later build.
+Apart from the time it takes, a build that uses a stored result cannot be told from one that does not: the diagnostics,
+every output, `--emit-c` included, the exit code and the program are the same.
+
+- Section 13 is checked, and the C made, every time. Only the C compiler, the linker and the check of frames (14.7) can be
+  left out, and only a build that ends with exit code 0 stores a result.
+- A result is used only if everything that it depends on is the same as when it was made: the C; the version of Chidoli; the
+  options; the system and its version; the C compiler, the linker and the other programs that they run; the variables of the
+  environment that these read; the files of `--link`; and every other file that compiling and linking read, such as headers and
+  libraries, or looked for and did not find. If the compiler cannot tell one of these for a build, it uses and stores nothing for it.
+- The files of `--link` and the files that they include are compared by their contents. Programs, and files that belong to the
+  system or to the C compiler, may be compared by path, size and time of the last change instead.
+- With `--no-cache` a build uses and stores nothing.
+
+Stored results are kept in `chidoli` in the directory that the variable `XDG_CACHE_HOME` names by an absolute path, otherwise in
+`$HOME/Library/Caches/chidoli` on macOS and `$HOME/.cache/chidoli` on Linux. The compiler creates this directory for its user
+alone, and does not use one that belongs to another user or that others can write to. Together the results take at most 1 GiB; those not used for the longest time
+are removed first. A stored result that is not exactly what was stored is not used. If results cannot be found, read or stored for
+any reason, the build goes on without them and reports nothing.
+
+Any number of builds may use the stored results at the same time, and an output is always a file of its own, never a link to a stored one.
+
+**12.10** Remaining checks. `chidoli check --checks` lists, besides the copies of 12.7, the checks that the C contains for a
+program without errors, in the same form and all together in the order of their positions:
+
+| Stop | Line after the position |
+| --- | --- |
+| R0101 | `overflow check` |
+| R0102 | `zero check` |
+| R0103 | `shift check` |
+| R0104 | `conversion check` |
+| R0201 | `bounds check` |
+
+There is one line for each place in the file and each code with which the program can stop there (11.2), whatever the number of tests in the C;
+for two codes at one place the lower one comes first. The position is that of the stop. Functions that are never called count; expressions in a constant
+context (6.9) do not, because they are evaluated at compile time. Other stops are not listed.
+
+A check that cannot fail whatever the values of the operands are, by their types alone, does not exist: R0101 for `/` and `%` of unsigned types and for `>>`, and
+R0104 for a conversion to a float type or to an integer type that has every value of the other one. The compiler also proves the following, and leaves these
+checks out of the C and the list. A **known number** is here an integer literal, with its folded sign (6.3), or the name of a global constant of an integer type.
+
+1. R0201 in `a[k]`, if `a` has an array type of length `N` and `k` is a known number from 0 to `N - 1`.
+2. R0201 in `a[i]`, if `i` is the loop variable of a `for i in k..e` around it, `k` is a known number that is not negative, and
+   - `a` has an array type of length `N`, and `e` is a known number that is at most `N`, or the `.len` of an expression with an array type of a length of at most `N`; or
+   - `a` is the name of a slice, list or string, `e` is `a.len`, and if `a` is a list, the body of the `for` has no `mut` argument that is `a`.
+3. For `a / k` and `a % k`, also as `/=` and `%=`, with a known number `k`: R0102 if `k` is not 0, and R0101 if `k` is not -1.
+4. R0103 for a shift, `<<=`, `>>=` and `wrapping_shl` included, by a known number less than the bit width.
+
+Parentheses around these parts change nothing. No other check is left out of the C or the list, even if it can never fail. What the C compiler removes
+afterwards is something else: the list shows the checks in the C, not those in the machine code.
+
+Accepted, `chidoli check --checks a.chi` writes `a.chi:5:13: overflow check` and `a.chi:8:12: bounds check`:
+
+```text
+fn main() {
+    let a: [4]i32 = [1, 2, 3, 4]
+    var sum: i32 = 0
+    for i in 0..a.len {
+        sum += a[i]
+    }
+    let k = clock_ns() % 4
+    print(a[k] / 2)
+    print(a[3])
+}
+```
+
+Rejected: `chidoli build --checks a.chi` (a usage error, 12.2).
