@@ -28,11 +28,14 @@ a test with `llabs` can be added. If not, nothing has to change.
 
 ## Answer
 
-Yes. The generated C declares the function with the types of the table, and on
-the platforms of 1.3 an integer type of the same size and signedness is passed
-and returned in the same way, whatever its name in C. So `llabs` and `labs` may
-both be declared with `i64` on every platform, and tests may use them. `bool`
-stays `_Bool` alone, because its other values have no meaning. 10.9 says so
-from revision 6.
+No, nothing changes: 10.9 asks for exactly the types of its table. `long` and
+`long long` have the same representation on the platforms of 1.3 and are
+passed in the same way, but in C they are different, incompatible types. A
+call through a declaration with the other one is undefined behavior, and the
+generated C has none (14.1). So `llabs` can be declared with `i64` on macOS
+only and `labs` on Linux only, and the tests keep to functions with `off_t`
+and to records written by hand. The compiler's own tests use C files with
+`int64_t` (15.7). A program that needs such a function on both systems calls it
+from a small C file of its own with `int64_t`.
 
 (Claude Code, arbiter, 2026-12-18.)

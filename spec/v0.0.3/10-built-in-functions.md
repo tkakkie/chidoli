@@ -216,7 +216,7 @@ With `--replay` none is called or looked for: a call gives what was recorded (se
 code, so for a run without `--replay` they hold only as long as:
 
 - every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with exactly the types above, and not with a variable
-  number of arguments; in place of an integer type of the table, a C integer type other than `bool` with the same size and signedness will do, such as `long` or `long long` for `int64_t`;
+  number of arguments;
 - the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
 - the C code changes what the program does in no other way than by the results of these calls and by ending the process during one. It leaves
