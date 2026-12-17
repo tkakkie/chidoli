@@ -185,8 +185,9 @@ it has. `e` has no expected type and is used as a value (9.3). Its type must be 
 union, an `Option` or a `Result`; otherwise error **E4023**, at the first token of
 `e`.
 
-- The case in a pattern is written `Shape.` and a name for a union `Shape`, `Some` or
-  `None` for an `Option`, and `Ok` or `Err` for a `Result`. Anything else is error
+- The case in a pattern is written as in a value: for a union `Shape` with the
+  name of the union, as in `Shape.Circle`, for an `Option` as `Some` or `None`, and
+  for a `Result` as `Ok` or `Err`. Anything else is error
   **E4024**, at the first token of the pattern. A name after `Shape.` that is no
   case of `Shape` is error **E4005**.
 - A name for the payload stands in a pattern exactly if the case has a payload;

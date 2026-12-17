@@ -126,7 +126,8 @@ parameter of type `ref []S1000` is accepted.
 
 **5.7** Explicit-copy types. A type is an **explicit-copy type** if it is an
 array type, a struct with a field of an explicit-copy type, or a union, `Option`
-or `Result` with a payload of one, whichever case a value has. Copying rules
+or `Result` if the payload of any of its cases has one. The type alone decides, not
+the case that a value has. Copying rules
 are in section 9.
 
 **5.8** Two types are the same only if they have the same name (structs, unions, distinct types,

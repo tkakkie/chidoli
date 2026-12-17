@@ -213,12 +213,12 @@ are not such cases.
 | E2009 | 3.13 | `if` used as an expression |
 | E2010 | 3.14 | `ref` or `mut` in the wrong place |
 | E3001 | 4.5 | Undefined name |
-| E3002 | 2.6, 4.2, 4.4, 5.2 | Redeclared name |
-| E3003 | 4.1 | Bad function, variable, parameter, field, constant or arena name |
-| E3004 | 4.1 | Bad type name |
+| E3002 | 2.6, 4.2, 4.4, 5.2, 5.13 | Redeclared name |
+| E3003 | 4.1 | Bad function, variable, parameter, field, constant, payload or arena name |
+| E3004 | 4.1 | Bad type or case name |
 | E3005 | 4.6 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
-| E4001 | 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2 | Type mismatch |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2 | Type mismatch |
 | E4002 | 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
