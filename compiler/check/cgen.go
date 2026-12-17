@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,6 +31,7 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 		checker: c, path: cString(path), Recording: trace,
 		typeNames: make(map[*checkedType]string),
 		constants: make(map[*value]string),
+		callSlots: make(map[string]*parameterSlots),
 	}
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
@@ -75,7 +78,8 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 	for _, decl := range program.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
 			g.emit(fn.Position(), "%s {", g.signature(fn))
-			// Buffer one body to learn the peak number of live addresses.
+			// Buffer one body to learn the peak number of live addresses
+			// and parameter structs.
 			output, line, next := g.code, g.nextSourceLine, g.next
 			g.code, g.peak = buffered, placeSlots{}
 			g.functionBody(fn)
@@ -88,8 +92,13 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 			if g.peak.ref != 0 {
 				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", g.peak.ref)
 			}
+			for _, callee := range slices.Sorted(maps.Keys(g.callSlots)) {
+				for _, slot := range g.callSlots[callee].names {
+					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
+				}
+			}
 			if overflow {
-				// Stream large bodies now that their array sizes are known.
+				// Stream large bodies now that their storage is declared.
 				buffered.Reset(&body)
 				g.next = next
 				g.functionBody(fn)
@@ -115,6 +124,7 @@ type cGenerator struct {
 	next                                          int
 	calls                                         int
 	live, peak                                    placeSlots
+	callSlots                                     map[string]*parameterSlots
 	typeNames                                     map[*checkedType]string
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string
@@ -460,8 +470,8 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 	}
 }
 
-func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
-func costName(fn *ast.Function) string   { return "chd_cost_" + fn.Name.Text }
+func paramsType(name string) string    { return "chd_params_" + name }
+func costName(fn *ast.Function) string { return "chd_cost_" + fn.Name.Text }
 
 func pointerParam(mode lexer.Kind, t *checkedType) bool {
 	switch t.kind {
@@ -488,7 +498,7 @@ func (g *cGenerator) paramType(mode lexer.Kind, t *checkedType) string {
 func (g *cGenerator) signature(fn *ast.Function) string {
 	params := "void"
 	if len(fn.Params) != 0 {
-		params = "const " + paramsType(fn) + " *chd_args"
+		params = "const " + paramsType(fn.Name.Text) + " *chd_args"
 	}
 	// Keep even uncalled static functions in the stack report.
 	return fmt.Sprintf("static __attribute__((used)) __attribute__((noinline)) %s %s(%s)", g.cType(g.resolve(fn.Result)), user(fn.Name.Text), params)
@@ -500,7 +510,7 @@ func (g *cGenerator) parameterStruct(fn *ast.Function) {
 		for _, p := range fn.Params {
 			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, g.resolve(p.Type)), user(p.Name.Text))
 		}
-		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn))
+		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn.Name.Text))
 	}
 }
 
@@ -544,7 +554,7 @@ func (g *cGenerator) externalDecl(e *ast.Extern) {
 
 // Keep generated C within a fixed memory budget even for a single huge
 // expression. On overflow bufio stops writing, but generation continues
-// to count the remaining live addresses.
+// to count the remaining live addresses and parameter structs.
 type functionBuffer struct{ bytes.Buffer }
 
 func (b *functionBuffer) Write(p []byte) (int, error) {
@@ -556,7 +566,13 @@ func (b *functionBuffer) Write(p []byte) (int, error) {
 
 type placeSlots struct{ ref, mut int }
 
+type parameterSlots struct {
+	names []string
+	live  int
+}
+
 func (g *cGenerator) functionBody(fn *ast.Function) {
+	clear(g.callSlots)
 	clear(g.paramAccess)
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)

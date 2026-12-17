@@ -122,3 +122,85 @@ fn main() {
 		})
 	}
 }
+
+func TestParameterSlotLifetimes(t *testing.T) {
+	// Rules 6.19, 14.6, 14.7 and 14.15.
+	for _, tc := range []struct{ name, source, want string }{
+		{"nested", `fn f(x: i64, y: i64) -> i64 {
+    return x * 10 + y
+}
+
+fn main() {
+    print(f(f(1, 2), f(3, 4)))
+}
+`, "154\n"},
+		{"call in a borrowed index", `fn f(x: i64, y: ref i64) -> i64 {
+    return x + y
+}
+
+fn main() {
+    let zero = 0
+    let values = [7, 8]
+    print(f(10, values[f(0, zero)]))
+}
+`, "17\n"},
+		{"defer", `fn f(x: i64, y: i64) -> i64 {
+    return x * 10 + y
+}
+
+fn show(x: i64) {
+    print(x)
+}
+
+fn main() {
+    var x: i64 = 1
+    defer show(f(x, f(2, 3)))
+    defer show(f(4, 5))
+    show(f(6, 7))
+    x = 8
+}
+`, "67\n45\n103\n"},
+		{"loop", `fn f(x: i64, y: i64) -> i64 {
+    return x + y
+}
+
+fn main() {
+    for i in f(0, 0)..f(1, f(2, 0)) {
+        print(f(i, f(2, i)))
+    }
+}
+`, "2\n4\n6\n"},
+		{"propagation", `fn f(x: i64, y: i64) -> Option[i64] {
+    if y < 0 {
+        return None
+    }
+    return Some(x * 10 + y)
+}
+
+fn show(x: Option[i64]) {
+    match x {
+        None {
+            print("none")
+        }
+        Some(value) {
+            print(value)
+        }
+    }
+}
+
+fn attempt(y: i64) -> Option[i64] {
+    defer show(f(4, 5))
+    return f(1, f(2, y)?)
+}
+
+fn main() {
+    show(attempt(3))
+    show(attempt(-1))
+}
+`, "45\n33\n45\nnone\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, tc.source, tc.want, "")
+		})
+	}
+}

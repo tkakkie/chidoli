@@ -593,12 +593,12 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) stri
 
 func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Position, args []ast.Argument, external bool) string {
 	g.calls++
+	var slots *parameterSlots
 	var arg string
 	if len(args) != 0 {
 		// Store each argument immediately so earlier results need no
 		// spill slots alongside the parameter struct (14.7, 19.2).
-		params := g.temp()
-		g.emit(at, "%s %s;", paramsType(fn), params)
+		var params string
 		for i, a := range args {
 			p := fn.Params[i]
 			var value string
@@ -606,6 +606,21 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 				value = g.expression(a.Value)
 			} else {
 				value = g.borrow(a.Value, p.Mode.Kind, g.resolve(p.Type))
+			}
+			if i == 0 {
+				// The struct is live from its first store through the call.
+				// A call in the first argument can still use this slot.
+				// Propagation abandons the pending call before running defers.
+				slots = g.callSlots[fn.Name.Text]
+				if slots == nil {
+					slots = &parameterSlots{}
+					g.callSlots[fn.Name.Text] = slots
+				}
+				if slots.live == len(slots.names) {
+					slots.names = append(slots.names, g.temp())
+				}
+				params = slots.names[slots.live]
+				slots.live++
 			}
 			g.emit(at, "%s.%s = %s;", params, user(p.Name.Text), value)
 		}
@@ -625,6 +640,9 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 		g.emit(at, "%s;", call)
 	} else {
 		r = g.storage(at, t, call)
+	}
+	if slots != nil {
+		slots.live--
 	}
 	if !external {
 		g.emit(at, "chd_used -= %s;", cost)
