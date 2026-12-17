@@ -23,8 +23,6 @@ fn main() {
 		{"@match Shape.Zero {\n    Shape.Box {}\n}", "E4026", "`Zero`, `Round`, `Empty`"},
 		{"@match Some(1) {}", "E4026", "`None`, `Some`"},
 		{"@match ok_or(Some(1), true) {}", "E4026", "`Ok`, `Err`"},
-		{"match Shape.Zero {\n    @Round(radius) {}\n}", "E4024", "`Shape.Round(radius) {`"},
-		{"match Shape.Zero {\n    @Zero {}\n}", "E4024", "`Shape.Zero {`"},
 		{"match Shape.Zero {\n    Shape.@Unknown {}\n}", "E4005", ""},
 		{"match Shape.Zero {\n    Shape.@Round {}\n}", "E4007", ""},
 		{"match Shape.Zero {\n    Shape.Box {}\n    @Shape.Box {}\n}", "E4025", ""},
@@ -45,7 +43,40 @@ fn main() {
 	}
 }
 
+func TestUnqualifiedUnionPatternHelp(t *testing.T) {
+	const prefix = `union Shape {
+    Nothing
+    Circle(i32)
+}
+
+fn main() {
+    match Shape.Nothing {
+        @`
+	for _, tt := range []struct{ pattern, help string }{
+		{"Circle(r)", "Write the case as its value is written: `Shape.Circle(r) {`."},
+		{"Nothing", "Write the case as its value is written: `Shape.Nothing {`."},
+		{"Circel(r)", "Begin the pattern with the union name `Shape` followed by a dot."},
+	} {
+		source, at := marked(t, prefix+tt.pattern+" {}\n    }\n}")
+		if d := Check(parse(t, source)); d == nil || d.Code != "E4024" || d.Position != at || d.Help != tt.help {
+			t.Errorf("%s: got %+v, want E4024 at %v with %q", tt.pattern, d, at, tt.help)
+		}
+	}
+}
+
 func TestMatchSuppression(t *testing.T) {
+	checkCodes := func(source, want string) {
+		t.Helper()
+		p := parse(t, source)
+		var codes []string
+		c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+		c.declare(p)
+		c.bodyInfo = newBodyInfo(p)
+		c.checkBodies(p)
+		if got := strings.Join(codes, " "); got != want {
+			t.Errorf("%s: got %s, want %s", source, got, want)
+		}
+	}
 	for _, tt := range []struct{ body, codes string }{
 		{"match missing {\n    Wrong(x) {\n        print(x)\n    }\n}", "E3001"},
 		{"match 1 {\n    Wrong(x) {}\n}", "E4023"},
@@ -58,15 +89,23 @@ func TestMatchSuppression(t *testing.T) {
 		{"defer checked_add(missing?)", "E4017"},
 		{"let x: bool = checked_add(None, None)", "E4001"},
 	} {
-		p := parse(t, "fn main() {\n"+tt.body+"\n}")
-		var codes []string
-		c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-		c.declare(p)
-		c.bodyInfo = newBodyInfo(p)
-		c.checkBodies(p)
-		if got := strings.Join(codes, " "); got != tt.codes {
-			t.Errorf("%s: got %s, want %s", tt.body, got, tt.codes)
-		}
+		checkCodes("fn main() {\n"+tt.body+"\n}", tt.codes)
+	}
+	for _, tt := range []struct{ result, operand, codes string }{
+		{"Result[i64, [3]i32]", "[missing]i32", "E3001"},
+		{"Result[i64, [3]i32]", "[missing]u8", "E3001 E4028"},
+		{"Result[i64, [missing]i32]", "[3]i32", "E3001"},
+		{"Result[i64, [missing]u8]", "[3]i32", "E3001 E4028"},
+		{"Missing", "[3]i32", "E3001"},
+	} {
+		checkCodes(fmt.Sprintf(`fn work() -> %s {
+    let r: Result[i32, %s] = zeroed()
+    let x = copy(r)?
+    return zeroed()
+}
+
+fn main() {}
+`, tt.result, tt.operand), tt.codes)
 	}
 }
 
@@ -136,6 +175,36 @@ fn main() {}
 	requireFlowError(t, strings.Replace(strings.Replace(valid, "break", "continue", 1), "return Some(v)", "@return Some(v)", 1), "E5006")
 	requireFlowError(t, strings.Replace(valid, "v = n + o?", "let x = @v + o?", 1), "E5001")
 	requireFlowError(t, strings.Replace(valid, "defer print(v)", "return None\n                    @defer print(v)", 1), "E5006")
+}
+
+func TestPropagationOperandInitialization(t *testing.T) {
+	const prefix = `fn work(input: Option[i64]) -> Option[i64] {
+    var o: Option[i64]
+`
+	const oneArm = `    match input {
+        None {}
+        Some(n) {
+            o = Some(n)
+        }
+    }
+`
+	const suffix = `    let x = o?
+    return Some(x)
+}
+
+fn main() {}
+`
+	markedSuffix := strings.Replace(suffix, "o?", "@o?", 1)
+	t.Run("8.1 no assignment", func(t *testing.T) {
+		requireFlowError(t, prefix+markedSuffix, "E5001")
+	})
+	t.Run("8.1 assignment in one arm", func(t *testing.T) {
+		requireFlowError(t, prefix+oneArm+markedSuffix, "E5001")
+	})
+	t.Run("8.1 assignment in every arm", func(t *testing.T) {
+		bothArms := strings.Replace(oneArm, "None {}", "None {\n            o = None\n        }", 1)
+		checkedV003(t, prefix+bothArms+suffix)
+	})
 }
 
 func TestMatchFrameCost(t *testing.T) {

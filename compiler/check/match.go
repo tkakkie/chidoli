@@ -75,18 +75,22 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, bool) {
 			}
 			return c.resolve(t.cases[tag].Payload), true
 		}
-		if p.Union.Text == "" {
-			item := t.cases[tag]
-			pattern := t.union.Name.Text + "." + item.Name.Text
-			if item.Payload != nil {
-				binding := p.Binding.Text
-				if binding == "" {
-					binding = "value"
-				}
-				pattern += "(" + binding + ")"
-			}
-			help = "Write the case as its value is written: `" + pattern + " {`."
+		if p.Union.Text != "" {
+			break
 		}
+		if !ok {
+			help = "Begin the pattern with the union name `" + t.union.Name.Text + "` followed by a dot."
+			break
+		}
+		pattern := t.union.Name.Text + "." + name
+		if t.cases[tag].Payload != nil {
+			binding := p.Binding.Text
+			if binding == "" {
+				binding = "value"
+			}
+			pattern += "(" + binding + ")"
+		}
+		help = "Write the case as its value is written: `" + pattern + " {`."
 	case optionKind:
 		if p.Union.Text == "" {
 			switch name {

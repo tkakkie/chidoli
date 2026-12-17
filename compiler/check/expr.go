@@ -94,8 +94,9 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			return invalid()
 		}
 		c.checkCopy(n.Value, value, nil)
-		if c.result == nil || c.result.kind != t.kind ||
-			t.kind == resultKind && matchTypes(t.errType, c.result.errType) != matching {
+		result := c.result
+		if result == nil || result != unknown && (result.kind != t.kind ||
+			t.kind == resultKind && matchTypes(t.errType, result.errType) == mismatch) {
 			c.error(n.Question, "E4028", "cannot propagate to this function's result",
 				"Give the function a result that fits, make a `Result` of an `Option` with `ok_or`, or write a `match`.")
 			return invalid()
