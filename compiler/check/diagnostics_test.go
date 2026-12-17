@@ -8,6 +8,80 @@ import (
 
 func TestSeveralErrors(t *testing.T) {
 	for _, tt := range []struct{ name, source, want string }{
+		{"13.3 unknown argument lengths", `let Size: i64 = 4
+
+fn k(n: [Size]u8) -> i64 {
+    return 1
+}
+
+fn r(n: ref [Size]u8) -> i64 {
+    return 1
+}
+
+fn literal() {
+    let a: bool = k([1, 2])
+}
+
+fn zero() {
+    let a: bool = k(zeroed())
+}
+
+fn copied(x: [2]u8) {
+    let a: bool = k(copy(x))
+}
+
+fn bad() {
+    let a: bool = k([missing])
+}
+
+fn main() {
+    let a: bool = r([1, 2])
+}
+`, "E3003@1:5 E4001@12:19 E4001@16:19 E4001@20:19 E3001@24:22 E4001@28:19"},
+		{"13.3 unknown field and payload", `struct E {}
+
+struct S {
+    e: E
+}
+
+union U {
+    A(E)
+}
+
+let a: i32 = S{e: 1}
+let b: i32 = U.A(1)
+
+fn k(s: S) -> bool {
+    return true
+}
+
+fn literal() {
+    let x: i32 = S{e: 1}
+}
+
+fn payload() {
+    let x: i32 = U.A(1)
+}
+
+fn main() {
+    let x: i32 = k(S{e: 1})
+}
+`, "E4013@1:8 E4001@11:14 E4001@12:14 E4001@19:18 E4001@23:18 E4001@27:18"},
+		{"2.6 17.2 doubtful primitive positions", `let List = 1
+let Option = 1
+let Result = 1
+
+type X = distinct Option[i32]
+type Y = distinct Result[i32, Zz]
+
+extern "a" fn a(x: List[i32])
+
+extern "b" fn b(x: List[Zz])
+
+extern "c" fn c() -> Result[i32, bool]
+
+fn main() {}
+`, "E3002@1:5 E3002@2:5 E3002@3:5 E3001@6:31 E3001@10:25"},
 		{"17.2 invalid and repeated external symbols", `extern "a-b" fn f(x: i32) -> i32
 
 extern "sym" fn first()
@@ -335,18 +409,23 @@ fn main() {
 `, "E9001@5:5 E4005@9:13"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, ds := analyzeAll(parse(t, tt.source), nil)
-			if ds == nil {
-				t.Fatal("accepted")
-			}
-			got := fmt.Sprintf("%s@%d:%d", ds.Code, ds.Line, ds.Column)
-			for _, d := range ds.Rest {
-				got += fmt.Sprintf(" %s@%d:%d", d.Code, d.Line, d.Column)
-			}
-			if got != tt.want || ds.More != 0 {
-				t.Errorf("got %s, want %s\n%s", got, tt.want, ds.Format("p.chi"))
-			}
+			checkDiagnostics(t, tt.source, tt.want)
 		})
+	}
+}
+
+func checkDiagnostics(t *testing.T, source, want string) {
+	t.Helper()
+	_, ds := analyzeAll(parse(t, source), nil)
+	if ds == nil {
+		t.Fatalf("accepted\n%s", source)
+	}
+	got := fmt.Sprintf("%s@%d:%d", ds.Code, ds.Line, ds.Column)
+	for _, d := range ds.Rest {
+		got += fmt.Sprintf(" %s@%d:%d", d.Code, d.Line, d.Column)
+	}
+	if got != want || ds.More != 0 {
+		t.Errorf("got %s, want %s\n%s\n%s", got, want, source, ds.Format("p.chi"))
 	}
 }
 
@@ -418,5 +497,73 @@ func TestDiagnosticDeclarationOrder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// 6.10, 13.3, 17.2. Only a length error independent of the cyclic
+// values makes S doubtful. The first constant owns the cycle diagnostic.
+func TestCyclicLengthTypes(t *testing.T) {
+	for _, tc := range []struct {
+		typ, length string
+		mismatch    bool
+	}{
+		{"bool", "g", false},
+		{"f32", "1 + g", false},
+		{"i64", "copy(g)", false},
+		{"i64", "g", true},
+		{"", "g", true},
+	} {
+		for _, indirect := range []bool{false, true} {
+			g := "let g"
+			if tc.typ != "" {
+				g += ": " + tc.typ
+			}
+			decls := []string{g + " = copy(h)", "let h: S = zeroed()", "struct S {\n    x: [" + tc.length + "]u8\n}"}
+			if indirect {
+				decls[1] = "let h: T = zeroed()"
+				decls = append(decls, "struct T {\n    s: S\n}")
+			}
+			var permute func(int)
+			permute = func(i int) {
+				if i < len(decls) {
+					for j := i; j < len(decls); j++ {
+						decls[i], decls[j] = decls[j], decls[i]
+						permute(i + 1)
+						decls[i], decls[j] = decls[j], decls[i]
+					}
+					return
+				}
+				src := strings.Join(decls, "\n\n") + "\n\nfn main() {\n    let x: S = true\n}\n"
+				line := strings.Count(src[:strings.Index(src, "let ")], "\n") + 1
+				want := fmt.Sprintf("E7003@%d:5", line)
+				if tc.mismatch {
+					want += fmt.Sprintf(" E4001@%d:16", strings.Count(src, "\n")-1)
+				}
+				checkDiagnostics(t, src, want)
+			}
+			permute(0)
+		}
+	}
+}
+
+// 12.6, 13.3. Every operand is needed even if another one stops.
+func TestLengthNeedsAllInputs(t *testing.T) {
+	for _, sum := range []string{"k + n", "n + k"} {
+		for _, length := range []string{sum, "total"} {
+			source := `let a: [16777216]u8 = zeroed()
+let b = copy(a)
+let c = copy(b)
+let d = copy(c)
+let e = 0
+let k: i64 = 1 / 0
+let n: i64 = 1 / 0
+let total = ` + sum + `
+
+fn main() {
+    var x: [` + length + `]u8
+}
+`
+			checkDiagnostics(t, source, "E9001@5:5 E7001@6:16 E7001@7:16")
+		}
 	}
 }
