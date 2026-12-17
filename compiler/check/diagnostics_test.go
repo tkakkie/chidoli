@@ -8,6 +8,30 @@ import (
 
 func TestSeveralErrors(t *testing.T) {
 	for _, tt := range []struct{ name, source, want string }{
+		{"17.2 borrowed literal with unsized element", `struct Empty {}
+
+struct Wrapper {
+    item: Empty
+}
+
+fn take(items: ref []Wrapper) {}
+
+fn main() {
+    take([true])
+}
+`, "E4013@1:8"},
+		{"17.2 inferred array with unsized element", `struct Empty {}
+
+struct Wrapper {
+    item: Empty
+}
+
+fn show(item: Wrapper) {
+    print([item])
+}
+
+fn main() {}
+`, "E4013@1:8"},
 		{"13.3 unknown argument lengths", `let Size: i64 = 4
 
 fn k(n: [Size]u8) -> i64 {

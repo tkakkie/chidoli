@@ -272,11 +272,7 @@ func (out *outputFile) write(input string, executable bool) error {
 	if err := to.Truncate(0); err != nil {
 		return err
 	}
-	n, err := io.Copy(to, from)
-	if !executable && n != 0 {
-		out.created = false
-	}
-	if err != nil {
+	if _, err := io.Copy(to, from); err != nil {
 		return err
 	}
 	if executable {
