@@ -1,0 +1,7 @@
+// rule: 2.6, 4.1, 15.5
+// expect: compile-error E3003 line 4 column 5
+struct Holder {
+    Some: i32
+}
+
+fn main() {}

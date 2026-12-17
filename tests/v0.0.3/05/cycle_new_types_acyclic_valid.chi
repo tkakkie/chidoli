@@ -1,0 +1,37 @@
+// rule: 5.4, 15.5
+// expect: run
+// stdout:
+// 4
+// true
+// end
+struct Leaf {
+    value: i64
+}
+
+union Tree {
+    Empty
+    Single(Leaf)
+    Pair(Option[Leaf])
+}
+
+struct Forest {
+    trees: [2]Tree
+    spare: Result[Tree, bool]
+}
+
+fn main() {
+    let f = Forest{trees: [Tree.Empty, Tree.Single(Leaf{value: 4})], spare: Err(true)}
+    match f.trees[1] {
+        Tree.Empty {}
+        Tree.Single(leaf) {
+            print(leaf.value)
+        }
+        Tree.Pair(maybe) {}
+    }
+    match f.spare {
+        Ok(tree) {}
+        Err(failed) {
+            print(failed)
+        }
+    }
+}

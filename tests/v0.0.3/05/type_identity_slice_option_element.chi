@@ -1,0 +1,10 @@
+// rule: 5.8, 6.20, 15.5
+// expect: compile-error E4001 line 8 column 15
+fn total(items: ref []Option[i64]) {}
+
+fn main() {
+    arena frame(1024) {
+        let items: []Option[i32] = alloc_zeroed(mut frame, 2)
+        total(items)
+    }
+}

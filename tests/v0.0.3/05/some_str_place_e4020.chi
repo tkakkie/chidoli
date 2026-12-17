@@ -1,0 +1,7 @@
+// rule: 5.14, 9.6, 15.5
+// expect: compile-error E4020 line 4 column 13
+fn show(s: ref str) {
+    let a = Some(s)
+}
+
+fn main() {}

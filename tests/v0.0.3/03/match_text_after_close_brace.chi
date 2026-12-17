@@ -1,0 +1,12 @@
+// rule: 3.10, 15.5
+// expect: compile-error E2006 line 9 column 7
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    } print(1)
+}
+
+fn main() {}

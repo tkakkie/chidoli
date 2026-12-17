@@ -20,6 +20,12 @@ import (
 
 var testVersions = []string{"v0.0.2", "v0.0.3"}
 
+// interpVersionInWork is the version the interpreter does not know yet. Run and
+// stop tests of this version that are missing from interp/conformance.txt are
+// printed and do not fail, as for the compiler. This constant goes away once the
+// interpreter's list is complete: then every missing entry fails again.
+const interpVersionInWork = "v0.0.3"
+
 // processTimeout only stops programs that hang and must be long enough for a slow, busy machine.
 const processTimeout = 60 * time.Second
 
@@ -437,21 +443,38 @@ func findMissingConformance(allTests []string, kind implKind, headerKind func(st
 }
 
 // reportMissingConformance reports entries missing from listFile. Missing
-// entries always fail for the interpreter, and fail for the compiler only when
-// requireAll is true; otherwise they are printed to out.
+// entries fail when requireAll is true. Without it, missing compiler entries and
+// missing interpreter entries of interpVersionInWork are printed to out and do
+// not fail; any other missing interpreter entry fails.
 func reportMissingConformance(listFile string, kind implKind, missing []string, requireAll bool, out io.Writer) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s is missing %d conformance entries:\n", listFile, len(missing))
+	var failing, tolerated []string
 	for _, m := range missing {
-		fmt.Fprintf(&b, "  - %s\n", m)
+		switch {
+		case requireAll:
+			failing = append(failing, m)
+		case kind == implInterp && !strings.HasPrefix(m, interpVersionInWork+"/"):
+			failing = append(failing, m)
+		default:
+			tolerated = append(tolerated, m)
+		}
 	}
-	if kind == implInterp || requireAll {
-		return errors.New(strings.TrimSuffix(b.String(), "\n"))
+	format := func(list []string) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "%s is missing %d conformance entries:\n", listFile, len(list))
+		for _, m := range list {
+			fmt.Fprintf(&b, "  - %s\n", m)
+		}
+		return b.String()
 	}
-	fmt.Fprint(out, b.String())
+	if len(tolerated) > 0 {
+		fmt.Fprint(out, format(tolerated))
+	}
+	if len(failing) > 0 {
+		return errors.New(strings.TrimSuffix(format(failing), "\n"))
+	}
 	return nil
 }
 

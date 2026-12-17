@@ -1,0 +1,9 @@
+// rule: 5.15, 6.4, 15.5
+// expect: compile-error E4002 line 8 column 15
+type Num = distinct i16
+
+fn main() {
+    let a: Num = 1
+    let b: Num = 2
+    let x = a or true
+}

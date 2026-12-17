@@ -1,0 +1,8 @@
+// rule: 5.15, 6.2, 15.5
+// expect: compile-error E4001 line 7 column 26
+type Meters = distinct f32
+
+fn main() {
+    let d: Meters = 1.5
+    let x = wrapping_add(d, d)
+}

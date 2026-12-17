@@ -30,7 +30,8 @@ var fmtPairNameRe = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 // nonCanonicalConformanceTests lists the run, stop, and later-phase tests
 // (relative to their version directory) that intentionally do not use the
 // canonical layout of 16.2. line is the one fmt --check names (16.4).
-// Keep this slice sorted by path.
+// Keep this slice sorted by path. An entry may exist in only one version: it
+// applies to the versions that have the file (and must exist in at least one).
 var nonCanonicalConformanceTests = []struct {
 	path   string
 	line   int
@@ -39,7 +40,20 @@ var nonCanonicalConformanceTests = []struct {
 	{"02/crlf_line_endings.chi", 1, "rule 16.2 Line endings (CRLF instead of LF)"},
 	{"02/no_final_newline.chi", 8, "rule 16.2 Line endings (missing final newline)"},
 	{"03/empty_blocks_and_else_if.chi", 17, "rule 16.2 Block braces ({ } instead of {}); line 19: rule 16.2 Blank lines (blank line before })"},
+	{"03/match_arm_empty_forms_valid.chi", 17, "rule 16.2 Block braces ({ } instead of {}, the point of the test); line 18: rule 16.2 Block braces ({ and } on two lines for a body with nothing in it)"},
+	{"03/union_empty_space_braces.chi", 3, "rule 16.2 Block braces (union Empty { } instead of {}, the point of the test)"},
 	{"06/literal_range_valid.chi", 18, "rule 16.2 Spaces (a space after a unary -, the point of the test)"},
+}
+
+// nonCanonicalEntryExists reports whether a file of nonCanonicalConformanceTests
+// (relative to its version directory) exists in at least one version.
+func nonCanonicalEntryExists(path string) bool {
+	for _, v := range testVersions {
+		if _, err := os.Stat(filepath.Join(v, path)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // phase5LenE5008 lists E5008 tests (relative to their version directory) that
@@ -465,10 +479,13 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			if entry.path <= prev {
 				t.Fatalf("nonCanonicalConformanceTests not strictly sorted at %q", entry.path)
 			}
-			if !testSet[entry.path] {
-				t.Fatalf("nonCanonicalConformanceTests entry %q does not exist in %s", entry.path, version)
-			}
 			prev = entry.path
+			if !testSet[entry.path] {
+				if !nonCanonicalEntryExists(entry.path) {
+					t.Fatalf("nonCanonicalConformanceTests entry %q does not exist in any version", entry.path)
+				}
+				continue
+			}
 			nonCanonical[entry.path] = entry.line
 		}
 
