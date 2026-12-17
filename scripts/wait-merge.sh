@@ -61,9 +61,10 @@ locked() {
 # A check run fails by its conclusion, a commit status by its state. Of
 # several runs of one job of GitHub Actions (same workflow and name) an older
 # one does not count: human-gate fails while needs-human is on and runs again
-# when the label goes. While one of them has no conclusion, none fails yet;
-# then those started last count, all of them if they started together. What is
-# not surely such a job (its address, names or start missing) counts by itself.
+# when the label goes. While one of them has no conclusion (one still queued
+# has no start either), none fails yet; then those started last count, all of
+# them if they started together. What is not surely such a job (its address or
+# names missing, or the start of one that ended) counts by itself.
 q='[(.state // "-"), (.mergeStateStatus // "-"),
     (if .autoMergeRequest and (.isDraft | not) then "on" else "off" end),
     (if [.labels[]?.name] | index("needs-human") then "human" else "-" end),
