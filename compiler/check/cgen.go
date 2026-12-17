@@ -123,6 +123,7 @@ type cGenerator struct {
 	path                                          string
 	next                                          int
 	calls                                         int
+	userCalls                                     int
 	live, peak                                    placeSlots
 	callSlots                                     map[string]*parameterSlots
 	typeNames                                     map[*checkedType]string
@@ -572,6 +573,7 @@ type parameterSlots struct {
 }
 
 func (g *cGenerator) functionBody(fn *ast.Function) {
+	g.userCalls = 0
 	clear(g.callSlots)
 	clear(g.paramAccess)
 	if len(fn.Params) != 0 {

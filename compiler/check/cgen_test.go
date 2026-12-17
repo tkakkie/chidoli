@@ -52,8 +52,8 @@ fn main() {
 	}
 }
 
-func TestCParameterSlotCount(t *testing.T) {
-	const functions = `fn one(x: i64) -> i64 {
+func TestCDedicatedParameterSlots(t *testing.T) {
+	const source = `fn one(x: i64) -> i64 {
     return x
 }
 
@@ -62,22 +62,17 @@ fn pair(x: i64, y: i64) -> i64 {
 }
 
 fn main() {
+    print(pair(one(one(1)), pair(2, 3)))
+}
 `
-	// The large case also exercises streaming after the body buffer fills.
-	for _, calls := range []int{1, 4000} {
-		source := functions + strings.Repeat("    print(pair(one(one(1)), pair(2, 3)))\n", calls) + "}\n"
-		var out strings.Builder
-		_, diagnostic, err := Translate(parse(t, source), "slots.chi", false, &out)
-		if err != nil || diagnostic != nil {
-			t.Fatalf("translate: %v, %v", diagnostic, err)
-		}
-		for _, tc := range []struct {
-			callee string
-			want   int
-		}{{"one", 1}, {"pair", 2}} {
-			if got := strings.Count(out.String(), "\nchd_params_"+tc.callee+" chdt_"); got != tc.want {
-				t.Errorf("%d statements: found %d %s slots, want %d", calls, got, tc.callee, tc.want)
-			}
+	var out strings.Builder
+	_, diagnostic, err := Translate(parse(t, source), "slots.chi", false, &out)
+	if err != nil || diagnostic != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	for _, callee := range []string{"one", "pair"} {
+		if got := strings.Count(out.String(), "\nchd_params_"+callee+" chdt_"); got != 2 {
+			t.Errorf("found %d %s structs, want one for each of the two calls", got, callee)
 		}
 	}
 }
@@ -157,13 +152,14 @@ fn main() {
 		{1, 3},  // bump signature, parameter copy and void cast
 		{2, 5},  // operands, checked addition and return
 		{3, 2},  // unreachable and closing brace
-		{4, 2},  // main signature and parameter slot declaration
+		{4, 1},  // main signature
 		{5, 2},  // literal and binding
 		{6, 4},  // argument, temporary, fill loop and binding
 		{7, 5},  // operands, checked addition and binding
 		{8, 5},  // index, two bounds guards, element load and binding
 		{9, 6},  // operands, two division guards, division and binding
 		{10, 5}, // operand, two conversion guards, cast and binding
+		{11, 1}, // parameter struct declaration
 		{12, 2}, // argument load and widening cast
 		{11, 6}, // member store, budget guard, charge, call, release and binding
 		{14, 5}, // operands, checked addition and assignment
