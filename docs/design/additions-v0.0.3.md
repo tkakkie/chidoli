@@ -47,7 +47,7 @@ chidoli run game.chi --replay bug.rec    # runs again with the saved values
 
 - The record has one entry for each call of `clock_ns()` or of an external
   function, in order: the function's name, its arguments and its result, if it
-  has one. Nothing else is recorded. The external functions of v0.0.3 take and
+  has one. The external functions of v0.0.3 take and
   return only value types, so an entry is a list of values.
 
 **Done when** a recorded run that ends normally or with a stop of Chidoli and
@@ -198,7 +198,7 @@ error[E6001] game.chi:77:12: implicit copy
   errors of its own is the base for leaving out errors that only follow.
 
 **Done when** a program of up to 20 functions, each with one independent error
-of the phases before the initialization checks, gets all of them reported at
+of phase 4 or 5 of 13.3, gets all of them reported at
 once, and the same holds for initialization errors alone; correcting one of
 them changes no other report; and a program with one error gets the same
 output as before.
@@ -240,7 +240,7 @@ seen to reuse the first, takes at most 100 ms under the conditions of D26; a
 build that reuses a result writes every output the command asks for, the file
 of `--emit-c` included, and the program behaves like a newly built one; and
 two builds at the same time that share a stored result but not an output both
-succeed. Builds that share an output follow rule 12.2.
+succeed. Rule 12.2 governs shared outputs.
 
 **Open**
 
