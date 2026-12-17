@@ -375,6 +375,45 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
 	})
 }
 
+// TestCLIReplayCopyFails checks that a record that cannot be copied whole is a
+// usage error before the program starts (18.1, 12.5). A limit on the size of
+// files stands for a full disk: no byte, or a block, which holds the first two
+// lines (18.2) and more.
+func TestCLIReplayCopyFails(t *testing.T) {
+	t.Parallel()
+	bin := buildInterpBin(t)
+	dir := t.TempDir()
+	body := strings.Repeat("clock 5\n", 1000)
+	for name, data := range map[string]string{
+		"a.chi": "fn main() {\n    for i in 0..1000 {\n        assert(clock_ns() == 5)\n        if i == 0 {\n            print(1)\n        }\n    }\n}\n",
+		"a.rec": "chidoli-record v0.0.3\nprogram " + strings.Repeat("0", 64) + "\n" + body,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		limit, stdout string
+		code          int
+	}{
+		{"unlimited", "1\n", 0},
+		{"0", "", 2},
+		{"1", "", 2},
+	} {
+		var stdout, stderr bytes.Buffer
+		cmd := exec.Command("sh", "-c", `ulimit -f "$1" && exec "$0" a.chi --replay a.rec`, bin, tc.limit)
+		cmd.Dir, cmd.Stdout, cmd.Stderr = dir, &stdout, &stderr
+		err := cmd.Run()
+		if cmd.ProcessState == nil {
+			t.Fatal(err)
+		}
+		if code := cmd.ProcessState.ExitCode(); code != tc.code || stdout.String() != tc.stdout ||
+			strings.HasPrefix(stderr.String(), "usage error") != (tc.code == 2) {
+			t.Errorf("limit %s: exit code %d, stdout %q, stderr %q, want %d, %q", tc.limit, code, stdout.String(), stderr.String(), tc.code, tc.stdout)
+		}
+	}
+}
+
 func errorAsExit(err error, target **exec.ExitError) bool {
 	if ee, ok := err.(*exec.ExitError); ok {
 		*target = ee

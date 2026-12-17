@@ -1,0 +1,326 @@
+package interp
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+)
+
+const (
+	// recordStart and a hash are the first two lines of a record (18.2).
+	recordStart = "chidoli-record v0.0.3\nprogram "
+	hashDigits  = 2 * sha256.Size
+
+	// maxName is the longest name in C (4.8, 18.4). No value is as long.
+	maxName = 255
+
+	// maxCallLine is more than the longest line that fits a call: "call", a
+	// name, 127 arguments (12.6) and a result of at most 20 characters, less
+	// than 3000 bytes together. A longer line fits none.
+	maxCallLine = 4096
+)
+
+// Record is a checked record (18.2) that a run reads line by line.
+type Record struct {
+	file  *os.File // the copy, which has no name any more
+	lines *bufio.Reader
+	line  int // number of the line read last
+	// otherProgram: the record is from a source with another hash (18.4).
+	otherProgram bool
+}
+
+// OpenRecord checks the record at path (18.4) for a run of the program with
+// the source src, and copies it whole in the same pass, so that the run does
+// not depend on the file (18.1). Every error is one with exit code 2.
+func OpenRecord(path string, src []byte) (*Record, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp("", "chidoli-record-")
+	if err != nil {
+		return nil, err
+	}
+	rec, err := copyRecord(tmp, in, src)
+	if err != nil {
+		tmp.Close()
+		return nil, err
+	}
+	return rec, nil
+}
+
+func copyRecord(tmp *os.File, in io.Reader, src []byte) (*Record, error) {
+	// Without its name the copy goes away with the process, however it ends.
+	if err := os.Remove(tmp.Name()); err != nil {
+		return nil, err
+	}
+	hash, err := checkRecord(io.TeeReader(in, tmp))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	rec, err := newRecord(tmp, hash, src)
+	if err != nil {
+		return nil, err
+	}
+	rec.file = tmp
+	return rec, nil
+}
+
+// newRecord reads a record that checkRecord accepted, from its start.
+func newRecord(r io.Reader, hash string, src []byte) (*Record, error) {
+	if _, err := io.CopyN(io.Discard, r, int64(len(recordStart)+hashDigits+1)); err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(src)
+	return &Record{
+		lines:        bufio.NewReaderSize(r, maxCallLine),
+		line:         2,
+		otherProgram: hash != hex.EncodeToString(sum[:]),
+	}, nil
+}
+
+// Close gives the copy of the record back.
+func (rec *Record) Close() error { return rec.file.Close() }
+
+// lineState says what the parts of a line so far are.
+type lineState int
+
+const (
+	lineStart  lineState = iota // nothing yet
+	lineClock                   // clock
+	lineCall                    // call
+	lineArgs                    // call, a name and any number of values
+	lineEquals                  // the same and =
+	lineFull                    // a form that takes no other part
+	lineBad                     // no form of 18.4
+)
+
+// checkRecord reads r to its end, checks it as 18.4 says and returns its hash.
+// It keeps one part of one line at a time, so its memory does not grow with
+// the record or with a line of it (12.6).
+func checkRecord(r io.Reader) (hash string, err error) {
+	in := bufio.NewReaderSize(r, 1<<16)
+	head := make([]byte, len(recordStart)+hashDigits+1)
+	if _, err := io.ReadFull(in, head); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return "", err
+	}
+	rest, ok := strings.CutPrefix(string(head), recordStart)
+	hash, ended := strings.CutSuffix(rest, "\n")
+	if !ok || !ended || strings.Trim(hash, "0123456789abcdef") != "" {
+		return "", errors.New("it does not begin with the two first lines of a record of v0.0.3")
+	}
+	state, line := lineStart, 3
+	part := make([]byte, 0, maxName+1)
+	for {
+		c, err := in.ReadByte()
+		if err == io.EOF {
+			// What follows the last LF is an incomplete line, not checked.
+			return hash, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if c != ' ' && c != '\n' {
+			// One byte more than maxName is enough to see that it is too long.
+			if len(part) <= maxName {
+				part = append(part, c)
+			}
+			continue
+		}
+		state = state.next(string(part))
+		part = part[:0]
+		if c == '\n' {
+			if state != lineEquals && state != lineFull {
+				return "", fmt.Errorf("line %d has no form of a line of a record", line)
+			}
+			state = lineStart
+			line++
+		}
+	}
+}
+
+// next is the state after one more part.
+func (s lineState) next(part string) lineState {
+	switch s {
+	case lineStart:
+		switch part {
+		case "clock":
+			return lineClock
+		case "call":
+			return lineCall
+		}
+	case lineCall:
+		if isCName(part) {
+			return lineArgs
+		}
+	case lineArgs:
+		if part == "=" {
+			return lineEquals
+		}
+		if isRecordValue(part) {
+			return lineArgs
+		}
+	case lineClock, lineEquals:
+		if isRecordValue(part) {
+			return lineFull
+		}
+	case lineFull, lineBad:
+	default:
+		panic(fmt.Sprintf("unexpected lineState: %d", s))
+	}
+	return lineBad
+}
+
+func isCName(s string) bool {
+	if s == "" || len(s) > maxName || isDigit(s[0]) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if !isAlpha(s[i]) && !isDigit(s[i]) && s[i] != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// isRecordValue reports whether the table of 18.2 writes text for some type.
+// The smaller integer types write nothing that i64 and u64 do not.
+func isRecordValue(text string) bool {
+	for _, typ := range []*Type{TypeI64, TypeU64, TypeBool, TypeF32, TypeF64} {
+		if _, ok := parseRecorded(typ, text); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// formatRecorded writes a value as the table of 18.2 says.
+func formatRecorded(typ *Type, v Value) string {
+	switch typ.Kind {
+	case TyI8, TyI16, TyI32, TyI64:
+		return strconv.FormatInt(int64(v.u), 10)
+	case TyU8, TyU16, TyU32, TyU64:
+		return strconv.FormatUint(v.u, 10)
+	case TyBool:
+		return strconv.FormatBool(v.u != 0)
+	case TyF32:
+		if math.IsNaN(float64(math.Float32frombits(uint32(v.u)))) {
+			return "nan"
+		}
+		return fmt.Sprintf("0x%08x", uint32(v.u))
+	case TyF64:
+		if math.IsNaN(math.Float64frombits(v.u)) {
+			return "nan"
+		}
+		return fmt.Sprintf("0x%016x", v.u)
+	default:
+		panic(fmt.Sprintf("unexpected type kind in a record: %d", typ.Kind))
+	}
+}
+
+// parseRecorded reads a value of type typ. There is one way to write a value,
+// so text is right only if formatRecorded gives it back.
+func parseRecorded(typ *Type, text string) (Value, bool) {
+	var v Value
+	var err error
+	switch typ.Kind {
+	case TyI8, TyI16, TyI32, TyI64:
+		var n int64
+		n, err = strconv.ParseInt(text, 10, int(typ.BitWidth()))
+		v.u = uint64(n)
+	case TyU8, TyU16, TyU32, TyU64:
+		v.u, err = strconv.ParseUint(text, 10, int(typ.BitWidth()))
+	case TyBool:
+		v = boolVal(text == "true")
+	case TyF32, TyF64:
+		if text != "nan" {
+			v.u, err = strconv.ParseUint(strings.TrimPrefix(text, "0x"), 16, int(8*typ.Size))
+		} else if typ.Kind == TyF32 {
+			v.u = uint64(math.Float32bits(float32(math.NaN())))
+		} else {
+			v.u = math.Float64bits(math.NaN())
+		}
+	default:
+		panic(fmt.Sprintf("unexpected type kind in a record: %d", typ.Kind))
+	}
+	return v, err == nil && formatRecorded(typ, v) == text
+}
+
+// clockNs replays a call of clock_ns() at pos.
+func (rec *Record) clockNs(pos Pos) Value {
+	return rec.take(pos, "clock", TypeI64)
+}
+
+// call replays a call at pos of the external function x.
+func (rec *Record) call(pos Pos, x *ExternDecl, args []Value) Value {
+	parts := []string{"call", x.CName}
+	for i, arg := range args {
+		parts = append(parts, formatRecorded(x.ParamTypes[i], arg))
+	}
+	return rec.take(pos, strings.Join(append(parts, "="), " "), x.ReturnType)
+}
+
+// take reads the next line, which must be complete and be start and then, if
+// result is not nil, one value of that type (18.4).
+func (rec *Record) take(pos Pos, start string, result *Type) Value {
+	rec.line++
+	line, err := rec.lines.ReadSlice('\n')
+	switch err {
+	case nil:
+		rest, ok := strings.CutPrefix(string(line[:len(line)-1]), start)
+		if ok && result == nil && rest == "" {
+			return Value{}
+		}
+		if text, one := strings.CutPrefix(rest, " "); ok && one && result != nil {
+			if v, ok := parseRecorded(result, text); ok {
+				return v
+			}
+		}
+	case io.EOF:
+		if len(line) == 0 {
+			rec.stop("R0601", pos, "the record has no line left for this call: "+start)
+		}
+	case bufio.ErrBufferFull:
+		// Longer than any line that fits.
+	default:
+		panic(&StopError{IsReadErr: true})
+	}
+	rec.stop("R0601", pos, fmt.Sprintf("line %d of the record does not fit this call: %s", rec.line, start))
+	panic("unreachable")
+}
+
+// finish checks that nothing is left when main returns from its first call.
+func (rec *Record) finish(mainPos Pos) {
+	switch _, err := rec.lines.Peek(1); err {
+	case nil:
+		rec.stop("R0602", mainPos, fmt.Sprintf("the record goes on with line %d after the end of the program", rec.line+1))
+	case io.EOF:
+	default:
+		panic(&StopError{IsReadErr: true})
+	}
+}
+
+func (rec *Record) stop(code string, pos Pos, msg string) {
+	if rec.otherProgram {
+		msg += " (this program is not the one that was recorded)"
+	}
+	stopf(code, pos, msg)
+}

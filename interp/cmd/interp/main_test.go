@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/tkakkie/chidoli/interp"
@@ -93,5 +96,152 @@ fn show(n: i32) -> i32 {
 		if !strings.Contains(stderr.String(), tc.stderr) || (tc.stderr == "") != (stderr.Len() == 0) {
 			t.Errorf("%s: stderr %q, want %q in it", tc.name, stderr.String(), tc.stderr)
 		}
+	}
+}
+
+// TestCLIReplay checks --replay on the command line (12.2, 12.5, 18.1, 18.4):
+// the options, the path, and the exit codes.
+func TestCLIReplay(t *testing.T) {
+	const src = `extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    print(1)
+    print(absolute(-3))
+}
+`
+	head := fmt.Sprintf("chidoli-record v0.0.3\nprogram %x\n", sha256.Sum256([]byte(src)))
+	t.Chdir(t.TempDir())
+	for name, data := range map[string]string{
+		"a.chi":           src,
+		"a.rec":           head + "call abs -3 = 3\n",
+		"--virtual-clock": head + "call abs -3 = 4\n",
+		"b.chi":           head + "call abs -3 = 5\n",
+		"misfit.rec":      head + "call abs -4 = 3\n",
+		"cut.rec":         head + "call abs -3 = 3",
+		"short.rec":       head,
+		"left.rec":        head + "call abs -3 = 3\nclock 1\n",
+		"bad.rec":         head + "call abs -03 = 3\n",
+		"bad_later.rec":   head + "call abs -3 = 3\nclock\n",
+		"old.rec":         strings.Replace(head, "v0.0.3", "v0.0.2", 1),
+		"empty.rec":       "",
+		"secret.rec":      head + "call abs -3 = 3\n",
+	} {
+		if err := os.WriteFile(name, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(
+		os.Mkdir("dir.rec", 0o755),
+		os.Symlink("a.rec", "link.rec"),
+		os.Symlink("dir.rec", "dirlink.rec"),
+		os.Symlink("loop.rec", "loop.rec"),
+		syscall.Mkfifo("fifo.rec", 0o644),
+		os.Chmod("secret.rec", 0),
+	); err != nil {
+		t.Fatal(err)
+	}
+	// Opening the FIFO must not happen (18.1). This writer waits until someone
+	// does, so a run that opens it does not hang.
+	fifo, err := filepath.Abs("fifo.rec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		if f, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
+			f.WriteString(head + "call abs -3 = 3\n")
+			f.Close()
+		}
+	}()
+	defer func() {
+		select {
+		case <-opened:
+			t.Error("the interpreter opened the FIFO")
+		default:
+			// Let the writer end.
+			if f, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+				<-opened
+				f.Close()
+			}
+		}
+	}()
+	const usage = "usage error"
+	cases := []struct {
+		args           string
+		code           int
+		stdout, stderr string
+	}{
+		{"a.chi --replay a.rec", 0, "1\n3\n", ""},
+		{"--replay a.rec a.chi", 0, "1\n3\n", ""},
+		{"--replay link.rec a.chi", 0, "1\n3\n", ""},
+		// The next argument is the value, whatever it is.
+		{"a.chi --replay --virtual-clock", 0, "1\n4\n", ""},
+		{"--replay b.chi a.chi", 0, "1\n5\n", ""},
+
+		{"a.chi --replay misfit.rec", 101, "1\n", "stop[R0601] a.chi:5:11: "},
+		{"a.chi --replay cut.rec", 101, "1\n", "stop[R0601] a.chi:5:11: "},
+		{"a.chi --replay short.rec", 101, "1\n", "stop[R0601] a.chi:5:11: "},
+		{"a.chi --replay left.rec", 101, "1\n3\n", "stop[R0602] a.chi:3:4: "},
+
+		{"a.chi --replay", 2, "", usage},
+		{"--replay a.chi", 2, "", usage},
+		{"--replay a.rec", 2, "", usage},
+		{"a.chi --replay a.rec --replay a.rec", 2, "", usage},
+		{"a.chi --replay a.rec --virtual-clock", 2, "", usage},
+		{"--virtual-clock --replay a.rec a.chi", 2, "", usage},
+		{"a.chi --replay=a.rec", 2, "", usage},
+		{"a.chi --record a.rec", 2, "", usage},
+		{"a.chi a.rec", 2, "", usage},
+		{"a.chi --replay missing.rec", 2, "", usage},
+		{"a.chi --replay ", 2, "", usage},
+		{"a.chi --replay dir.rec", 2, "", usage},
+		{"a.chi --replay dirlink.rec", 2, "", usage},
+		{"a.chi --replay loop.rec", 2, "", usage},
+		{"a.chi --replay fifo.rec", 2, "", usage},
+		{"a.chi --replay /dev/null", 2, "", usage},
+		{"a.chi --replay a.chi", 2, "", usage},
+
+		{"a.chi --replay bad.rec", 2, "", usage},
+		{"a.chi --replay bad_later.rec", 2, "", usage},
+		{"a.chi --replay old.rec", 2, "", usage},
+		{"a.chi --replay empty.rec", 2, "", usage},
+	}
+	if os.Getuid() != 0 {
+		cases = append(cases, struct {
+			args           string
+			code           int
+			stdout, stderr string
+		}{"a.chi --replay secret.rec", 2, "", usage})
+	}
+	run := func(args string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		code := runCLIWithOpts(strings.Split(args, " "), interp.RunOptions{
+			WriteLine: func(b []byte) error {
+				_, err := stdout.Write(b)
+				return err
+			},
+		}, &stderr)
+		return code, stdout.String(), stderr.String()
+	}
+	for _, tc := range cases {
+		code, stdout, stderr := run(tc.args)
+		if code != tc.code || stdout != tc.stdout || !strings.HasPrefix(stderr, tc.stderr) || (tc.stderr == "") != (stderr == "") {
+			t.Errorf("%s: exit code %d, stdout %q, stderr %q, want %d, %q, %q", tc.args, code, stdout, stderr, tc.code, tc.stdout, tc.stderr)
+		}
+	}
+	// A record that cannot be copied (18.1).
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	if code, stdout, stderr := run("a.chi --replay a.rec"); code != 2 || stdout != "" || !strings.HasPrefix(stderr, usage) {
+		t.Errorf("no temporary directory: exit code %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}
+
+// TestCLIExits103OnUnreadableCopy checks 19.5: it ends as if standard output
+// could not be written (12.4), with no message.
+func TestCLIExits103OnUnreadableCopy(t *testing.T) {
+	var stderr bytes.Buffer
+	if code := exitCode(&interp.StopError{IsReadErr: true}, "a.chi", &stderr); code != 103 || stderr.Len() != 0 {
+		t.Errorf("exit code %d, stderr %q, want 103 and none", code, stderr.String())
 	}
 }

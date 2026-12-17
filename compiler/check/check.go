@@ -168,6 +168,7 @@ type checker struct {
 	globals       map[*ast.Binding]*global
 	report        func(lexer.Diagnostic)
 	preparing     bool
+	afterPrepare  []func()
 	failures      map[any]*lexer.Diagnostic
 	captured      *lexer.Diagnostic
 	locals        map[string]*local
@@ -348,6 +349,10 @@ func (c *checker) prepare(order []ast.Decl) {
 	}
 	c.preparing = false
 	c.captured = nil
+	for _, check := range c.afterPrepare {
+		check()
+	}
+	c.afterPrepare = nil
 }
 
 func (c *checker) startCapture() *lexer.Diagnostic {
@@ -649,6 +654,29 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 	return c.resolveOne(node, position)
 }
 
+// A doubtful bracketed name supplies no type, even in primitive-only
+// positions. Its arguments still have their own checks (17.2).
+func (c *checker) hiddenArguments(node ast.Type) (ast.Type, ast.Type) {
+	switch n := node.(type) {
+	case *ast.ListType:
+		if c.hidden("List") {
+			return n.Elem, nil
+		}
+	case *ast.OptionType:
+		if c.hidden("Option") {
+			return n.Elem, nil
+		}
+	case *ast.ResultType:
+		if c.hidden("Result") {
+			return n.Elem, n.Error
+		}
+	case *ast.NamedType, *ast.ArrayType, *ast.SliceType:
+	default:
+		panic("unexpected type syntax")
+	}
+	return nil, nil
+}
+
 func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType {
 	if node == nil {
 		return nil
@@ -662,6 +690,21 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	c.types[node] = unknown // A length may refer back to this declaration.
 	t := unknown
+	if elem, errType := c.hiddenArguments(node); elem != nil {
+		if position == distinctBase {
+			// Records and constants are not ready during declaration.
+			decl := c.current
+			c.afterPrepare = append(c.afterPrepare, func() {
+				c.current = decl
+				c.resolve(elem)
+				c.resolve(errType)
+			})
+		} else {
+			c.resolve(elem)
+			c.resolve(errType)
+		}
+		return unknown
+	}
 	if position == externalType || position == distinctBase {
 		if n, ok := node.(*ast.NamedType); ok {
 			name := n.Name.Text
@@ -704,25 +747,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 	case *ast.ArrayType:
 		elem := c.resolve(n.Elem)
-		length := int64(-1)
-		outerLength := c.lengthLiteral
-		skipEvaluation := false
-		c.lengthLiteral = &skipEvaluation
-		e := c.expr(n.Length, nil)
-		c.lengthLiteral = outerLength
-		if !e.bad && e.typ != unknown && !e.typ.integer() {
-			c.error(anchor(n.Length), "E4010", "array length must be an integer", "")
-		}
-		if !skipEvaluation {
-			if v := c.evaluate(e); v != nil && e.typ.integer() {
-				if v.integer.Sign() < 0 || v.integer.BitLen() > 31 {
-					c.error(anchor(n.Length), "E4010", "array length is out of range", "")
-				} else {
-					length = v.integer.Int64()
-				}
-			}
-		}
-		t = c.array(node.Position(), length, elem)
+		t = c.array(node.Position(), c.arrayLength(n.Length), elem)
 	case *ast.SliceType:
 		if position == valueTypeOnly && c.problems != nil {
 			c.error(n.Position(), "E4020", "type is not allowed here", "")
@@ -730,27 +755,14 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 		t = &checkedType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
 	case *ast.ListType:
-		if c.hidden("List") {
-			c.resolve(n.Elem)
-			return unknown
-		}
 		if position == valueTypeOnly && c.problems != nil {
 			c.error(n.Position(), "E4020", "type is not allowed here", "")
 			return unknown
 		}
 		t = &checkedType{kind: listKind, elem: c.resolve(n.Elem), size: 24}
 	case *ast.OptionType:
-		if c.hidden("Option") {
-			c.resolve(n.Elem)
-			return unknown
-		}
 		t = c.tagged(n.Position(), c.resolve(n.Elem), nil)
 	case *ast.ResultType:
-		if c.hidden("Result") {
-			c.resolve(n.Elem)
-			c.resolve(n.Error)
-			return unknown
-		}
 		t = c.tagged(n.Position(), c.resolve(n.Elem), c.resolve(n.Error))
 	default:
 		panic("unexpected type syntax")
@@ -781,6 +793,49 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
 	return t
+}
+
+func (c *checker) arrayLength(node ast.Expr) int64 {
+	// A cyclic input makes the length unknown immediately. Wait for
+	// declared types before checking the expression itself (6.10).
+	if len(c.cyclic) != 0 {
+		wait := false
+		c.references(node, func(d ast.Decl) {
+			if b, ok := d.(*ast.Binding); ok && c.cyclic[b] && b.Type != nil && c.globals[b].typing {
+				wait = true
+			}
+		})
+		if wait {
+			decl := c.current
+			c.afterPrepare = append(c.afterPrepare, func() {
+				c.current = decl
+				c.checkLength(node)
+			})
+			return -1
+		}
+	}
+	return c.checkLength(node)
+}
+
+func (c *checker) checkLength(node ast.Expr) int64 {
+	outer := c.lengthLiteral
+	skip := false
+	c.lengthLiteral = &skip
+	e := c.expr(node, nil)
+	c.lengthLiteral = outer
+	if e.known() && !e.typ.integer() {
+		c.error(anchor(node), "E4010", "array length must be an integer", "")
+	}
+	if !skip {
+		if v := c.evaluate(e); v != nil && e.typ.integer() {
+			if v.integer.Sign() < 0 || v.integer.BitLen() > 31 {
+				c.error(anchor(node), "E4010", "array length is out of range", "")
+			} else {
+				return v.integer.Int64()
+			}
+		}
+	}
+	return -1
 }
 
 func (c *checker) wrongName(name lexer.Token) {
