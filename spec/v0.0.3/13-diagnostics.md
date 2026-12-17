@@ -78,8 +78,8 @@ unknown and gives no error (its other parts are still checked):
   literal, to the argument of `filled`, to the `v` of `alloc_filled`, and to every operand that gets the
   expected type of the whole. A literal expression without a typed partner,
   `zeroed()`, `filled(...)`, the `alloc_` functions, an array literal, `Some`, `None`, `Ok`, `Err` and
-  `ok_or` with an unknown expected type are not typed: their types are unknown, and the
-  expected types of their parts too. An unknown expected type is not the same as none.
+  `ok_or` with an unknown expected type are not typed: their types are unknown, and so are the
+  expected types of those parts that come from it. An unknown expected type is not the same as none.
 - The value of a global constant whose declaration has an error or that
   needs an unknown value, and the length of an array type whose length
   expression has an error, needs an unknown value or fails 5.3 (E4010,
@@ -160,7 +160,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
-| E4020 | The first token of the type that may not stand there, or the `[` of the array literal (6.16) |
+| E4020 | The first token of the type that may not stand there, the `[` of the array literal (6.16), or the name `Some` or `ok_or` (5.14) |
 | E4021 | The first token of the argument, the `mut` included |
 | E4022 | The declared name |
 | E4023 | The first token of the expression after `match` |
