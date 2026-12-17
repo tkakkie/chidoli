@@ -134,8 +134,9 @@ fn main() {
 		{8, 5},  // index, two bounds guards, element load and binding
 		{9, 6},  // operands, two division guards, division and binding
 		{10, 5}, // operand, two conversion guards, cast and binding
+		{11, 1}, // parameter struct declaration
 		{12, 2}, // argument load and widening cast
-		{11, 7}, // parameter setup, budget guard, charge, call, release and binding
+		{11, 6}, // member store, budget guard, charge, call, release and binding
 		{14, 5}, // operands, checked addition and assignment
 		{15, 5}, // left comparison, short-circuit temporary and jump
 		{16, 7}, // right comparison, including checked division
