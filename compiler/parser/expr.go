@@ -81,11 +81,7 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			}
 			name := p.expect(lexer.Identifier)
 			if p.peek().Kind == "(" {
-				help := helpMethod
-				if name.Text == "len" {
-					help = helpLen
-				}
-				fail(dot, "E2002", "method syntax", help)
+				methodSyntax(dot, name)
 			}
 			e = &ast.Field{ExprAt: at, Base: e, Dot: dot.Position, Name: name}
 		case "[":
@@ -98,6 +94,19 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 		default:
 			panic("unexpected postfix operator")
 		}
+	}
+	if question := p.peek(); question.Kind == "?" {
+		p.mark(p.next, TightBefore)
+		p.take()
+		next := p.peek()
+		if hasKind(next.Kind, ".", "[", "?") {
+			fail(next, "E2001", "unexpected postfix token after ?", "")
+		}
+		if startsExpr(next.Kind) && next.Kind != "-" {
+			fail(next, "E2001", "unexpected operand after ?", helpTernary)
+		}
+		p.recordPending(t)
+		e = &ast.Propagate{ExprAt: p.exprAt(e.Position()), Value: e, Question: question.Position}
 	}
 	return e
 }
@@ -114,36 +123,75 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 	case lexer.Identifier:
 		p.take()
 		if p.peek().Kind == "(" {
-			p.mark(p.next, TightBefore)
-			args := list(p, p.take(), ")", "", p.argument)
-			return &ast.Call{ExprAt: at, Callee: t, Args: args}
+			return p.call(t, at)
 		}
-		if !header && p.peek().Kind == "{" && t.Text[0] >= 'A' && t.Text[0] <= 'Z' {
-			p.mark(p.next, TightBefore)
-			fields := list(p, p.take(), "}", "", p.fieldInit)
-			return &ast.StructLiteral{ExprAt: at, Name: t, Fields: fields}
+		if typeName(t) {
+			switch p.peek().Kind {
+			case ".":
+				return p.caseValue(t, at, inside)
+			case "{":
+				if !header {
+					p.mark(p.next, TightBefore)
+					fields := list(p, p.take(), "}", 0, p.fieldInit)
+					return &ast.StructLiteral{ExprAt: at, Name: t, Fields: fields}
+				}
+			}
 		}
 		return &ast.Name{ExprAt: at, Token: t}
 	case "(":
 		p.take()
 		return &ast.Group{ExprAt: at, Value: p.delimitedExpr(")")}
 	case "[":
-		elems := list(p, p.take(), "]", "array elements", func() ast.Expr { return p.expression(false, true) })
+		elems := list(p, p.take(), "]", maxMembers, func() ast.Expr { return p.expression(false, true) })
 		return &ast.ArrayLiteral{ExprAt: at, Elems: elems}
 	case "if":
 		fail(t, "E2009", "if used as an expression", helpIf)
+	case "match":
+		fail(t, "E2009", "match used as an expression", helpMatch)
 	default:
 		p.expected("expected an expression")
 	}
 	panic("unreachable")
 }
 
+func typeName(t lexer.Token) bool { return t.Text[0] >= 'A' && t.Text[0] <= 'Z' }
+
+func methodSyntax(dot, name lexer.Token) {
+	help := helpMethod
+	if name.Text == "len" {
+		help = helpLen
+	}
+	fail(dot, "E2002", "method syntax", help)
+}
+
+func (p *parser) call(name lexer.Token, at ast.ExprAt) *ast.Call {
+	p.mark(p.next, TightBefore)
+	return &ast.Call{ExprAt: at, Callee: name, Args: list(p, p.expect("("), ")", 0, p.argument)}
+}
+
+func (p *parser) caseValue(union lexer.Token, at ast.ExprAt, inside bool) *ast.CaseValue {
+	p.recordPending(union)
+	p.take() // .
+	if inside {
+		p.inside()
+	}
+	c := &ast.CaseValue{ExprAt: at, Union: union, Case: p.expect(lexer.Identifier)}
+	if p.peek().Kind == "(" {
+		p.mark(p.next, TightBefore)
+		open := p.take()
+		c.Open = open.Position
+		c.Args = list(p, open, ")", 0, func() ast.Expr { return p.expression(false, true) })
+	}
+	return c
+}
+
 func (p *parser) argument() ast.Argument {
 	var arg ast.Argument
-	switch t := p.peek(); t.Kind {
-	case "ref":
+	t := p.peek()
+	if t.Kind == "ref" {
 		misplacedMode(t, helpRefArg)
-	case "mut":
+	}
+	if t.Kind == "mut" {
 		arg.Mut = p.take().Position
 	}
 	start := p.peek()

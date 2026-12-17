@@ -1,6 +1,8 @@
 package check
 
 import (
+	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -8,6 +10,38 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
+
+func TestPendingV003Syntax(t *testing.T) {
+	for _, source := range []string{
+		"@union U {\nC\n}\nfn main() {}",
+		"@type Meters = distinct i32\nfn main() {}",
+		"@extern \"f\" fn f()\nfn main() {}",
+		"fn f() -> @Option[i32] {}\nfn main() {}",
+		"fn f(x: List[@Result[i32, bool]]) {}\nfn main() {}",
+		"fn main() {\nif true {\n@match x {}\n}\n}",
+		"fn main() {\n@defer print(1)\n}",
+		"fn main() {\nlet x = 1 + @f()?\n}",
+		"fn main() {\nif @U.C(1) {}\n}",
+		"struct S {\nf: [@U.C]i32\n}\nfn main() {}",
+		"let x = @f(U.C)?\nunion U {}\nfn main() {}",
+	} {
+		t.Run(source, func(t *testing.T) {
+			source, at := marked(t, source)
+			tree := parse(t, source)
+			want := lexer.Diagnostic{Position: at, Code: "E2001", Message: "syntax not implemented yet"}
+			if d := Check(tree); d == nil || *d != want {
+				t.Fatalf("Check gave %+v, want %+v", d, want)
+			}
+			if copies, d := Copies(tree); copies != nil || d == nil || *d != want {
+				t.Fatalf("Copies gave %v, %+v, want no copies and %+v", copies, d, want)
+			}
+			var c bytes.Buffer
+			if costs, d, err := Translate(tree, "test.chi", false, &c); costs != nil || d == nil || *d != want || err != nil || c.Len() != 0 {
+				t.Fatalf("Translate gave %v, %+v, %v and %d C bytes", costs, d, err, c.Len())
+			}
+		})
+	}
+}
 
 func parse(t *testing.T, source string) *ast.Program {
 	t.Helper()
@@ -49,6 +83,51 @@ func marked(t *testing.T, source string) (string, lexer.Position) {
 	}
 	return before + after, lexer.Position{
 		Line: strings.Count(before, "\n") + 1, Column: len(before) - strings.LastIndex(before, "\n"),
+	}
+}
+
+func TestV003PredeclaredNames(t *testing.T) {
+	for _, name := range []string{
+		"Option", "Result", "Some", "None", "Ok", "Err", "ok_or",
+		"checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem",
+		"saturating_add", "saturating_sub", "saturating_mul",
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, form := range []string{
+				"fn @%s() {}\n\nfn main() {}",
+				"struct @%s {\n    value: i32\n}\n\nfn main() {}",
+				"let @%s = 0\n\nfn main() {}",
+				"fn f(@%s: i32) {}\n\nfn main() {}",
+				"fn main() {\n    let @%s = 0\n}",
+				"fn main() {\n    var @%s = 0\n}",
+				"fn main() {\n    for @%s in 0..1 {}\n}",
+				"fn main() {\n    arena @%s(16) {}\n}",
+			} {
+				source, at := marked(t, fmt.Sprintf(form, name))
+				_, d := analyze(parse(t, source))
+				if d == nil || d.Code != "E3002" || d.Position != at {
+					t.Errorf("checking %q gave %+v, want E3002 at %+v", source, d, at)
+				}
+			}
+		})
+	}
+
+	_, d := analyze(parse(t, "struct Box {\n    checked_add: i32\n}\n\nfn main() {}"))
+	if d != nil {
+		t.Errorf("predeclared field name gave %+v", d)
+	}
+}
+
+func TestUnsupportedV003PredeclaredUses(t *testing.T) {
+	for _, expr := range []string{"Option", "Result", "Some(1)", "None", "Ok(1)", "Err(1)",
+		"ok_or(None, 1)", "checked_add(1, 2)", "saturating_add(1, 2)"} {
+		t.Run(expr, func(t *testing.T) {
+			source, at := marked(t, "fn main() {\n    let x = @"+expr+"\n}")
+			_, d := analyze(parse(t, source))
+			if d == nil || d.Code != "E3005" || d.Position != at {
+				t.Fatalf("got %+v, want E3005 at %+v", d, at)
+			}
+		})
 	}
 }
 

@@ -19,6 +19,15 @@ func Format(source []byte) ([]byte, *lexer.Diagnostic) {
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
+	out := render(tokens, comments, layout)
+	if len(out) > lexer.MaxSourceBytes {
+		return nil, &lexer.Diagnostic{Code: "E9001", Message: "source exceeds 4 MiB", Position: lexer.Position{Line: 1, Column: 1}}
+	}
+	return out, nil
+}
+
+// render may stop once the prefix alone exceeds the formatted source limit.
+func render(tokens []lexer.Token, comments []lexer.Comment, layout []parser.Layout) []byte {
 	r := renderer{comments: comments}
 	for i, token := range tokens {
 		switch {
@@ -28,10 +37,10 @@ func Format(source []byte) ([]byte, *lexer.Diagnostic) {
 			r.token(token, layout[i])
 		}
 		if len(r.out) > lexer.MaxSourceBytes {
-			return nil, &lexer.Diagnostic{Code: "E9001", Message: "source exceeds 4 MiB", Position: lexer.Position{Line: 1, Column: 1}}
+			break
 		}
 	}
-	return r.out, nil
+	return r.out
 }
 
 type list struct {
@@ -46,7 +55,7 @@ type renderer struct {
 	prevRole    parser.Layout
 	declaration lexer.Kind
 	lists       []list
-	depth       int // Block and struct-body nesting.
+	depth       int // Block and declaration-body nesting.
 	anchor      int // Indentation of the current item or list element.
 	lineIndent  int // Indentation of the current output line.
 }
@@ -187,6 +196,8 @@ func closing(k lexer.Kind) bool { return k == ")" || k == "]" || k == "}" }
 
 func space(a, b lexer.Token, left, right parser.Layout) bool {
 	switch {
+	case a.Kind == "?" && b.Kind == "..":
+		return true // Joining them would start the forbidden token ?.
 	case b.Kind == "." && (a.Kind == lexer.Integer || a.Kind == lexer.Float):
 		return true // A dot would become part of the number.
 	case left&parser.TightAfter != 0 && a.Kind == "-" && b.Kind == "-":

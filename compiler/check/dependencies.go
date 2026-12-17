@@ -8,6 +8,7 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	var nodes []ast.Decl
 	for _, decl := range decls {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Struct:
 			nodes = append(nodes, d)
@@ -74,6 +75,7 @@ func earlier(a, b ast.Node) bool {
 }
 
 func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
+	// exhaustiveness: omit *OptionType *ResultType
 	switch n := t.(type) {
 	case nil:
 	case *ast.NamedType:
@@ -97,6 +99,7 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 	var inline [8]ast.Expr
 	stack := inline[:0]
 	for {
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := e.(type) {
 		case *ast.Name:
 			if g, ok := c.names[n.Token.Text].(*ast.Binding); ok {

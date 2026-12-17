@@ -34,6 +34,7 @@ func (f *flowCheck) borrowPath(t *placeTrie, node ast.Expr, insert bool) bool {
 collect:
 	for {
 		// exhaustiveness: omit *Group *Literal *Unary *Binary *Call *ArrayLiteral *StructLiteral
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
 			steps = append(steps, n.Name.Text)

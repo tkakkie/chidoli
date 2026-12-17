@@ -21,12 +21,12 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	}
 	g := cGenerator{
 		checker: c, path: cString(path),
-		typeNames: make(map[*checkedType]string), arrays: make(map[cArray]string),
-		views:     make(map[cView]string),
+		typeNames: make(map[*checkedType]string),
 		constants: make(map[*value]string),
 	}
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch n := decl.(type) {
 		case *ast.Struct:
 			g.cType(c.records[n])
@@ -44,7 +44,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	for _, t := range c.bodyInfo.compositeTypes {
 		g.cType(t)
 	}
-	g.cType(byteSlice)
+	g.cType(c.byteSliceType())
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
 		stackBudget, costs["chdu_main"], boolNumber(virtualClock), g.path)
 	if err != nil {
@@ -73,24 +73,13 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	return costs, nil, err
 }
 
-type cArray struct {
-	elem   string
-	length int64
-}
-
-type cView struct {
-	elem string
-	kind typeKind
-}
-
 type cGenerator struct {
 	*checker
 	nextSourceLine                                int
 	path                                          string
 	next                                          int
 	typeNames                                     map[*checkedType]string
-	arrays                                        map[cArray]string
-	views                                         map[cView]string
+	arrayCount, viewCount                         int
 	constants                                     map[*value]string
 	paramAccess                                   map[string]string
 	arenaMarks                                    []string
@@ -219,11 +208,6 @@ func (g *cGenerator) emitType(t *checkedType) {
 		name = "chd_arena"
 	case sliceKind, listKind:
 		elem := g.typeNames[t.elem]
-		key := cView{elem, t.kind}
-		if name = g.views[key]; name != "" {
-			g.typeNames[t] = name
-			return
-		}
 		if g.code != nil {
 			panic("missing C view typedef")
 		}
@@ -231,8 +215,8 @@ func (g *cGenerator) emitType(t *checkedType) {
 		if t.kind == listKind {
 			kind, capacity = "list", " int64_t cap;"
 		}
-		name = fmt.Sprintf("chd_%s_%d", kind, len(g.views))
-		g.views[key] = name
+		name = fmt.Sprintf("chd_%s_%d", kind, g.viewCount)
+		g.viewCount++
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
 		assertLayout(8)
 	case structKind:
@@ -248,20 +232,15 @@ func (g *cGenerator) emitType(t *checkedType) {
 		fmt.Fprintf(&g.types, "} %s;\n", name)
 		assertLayout(t.align)
 	case arrayKind:
-		key := cArray{g.typeNames[t.elem], t.length}
-		if name = g.arrays[key]; name != "" {
-			g.typeNames[t] = name
-			return
-		}
 		if g.code != nil {
 			panic("missing C array typedef")
 		}
-		name = fmt.Sprintf("chd_arr_%d", len(g.arrays))
-		g.arrays[key] = name
+		name = fmt.Sprintf("chd_arr_%d", g.arrayCount)
+		g.arrayCount++
 		if t.length == 0 {
 			fmt.Fprintf(&g.types, "typedef struct { char unused; } %s;\n", name)
 		} else {
-			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", key.elem, t.length, name)
+			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", g.typeNames[t.elem], t.length, name)
 		}
 		assertLayout(t.align)
 	case integerKind:
@@ -536,6 +515,7 @@ func (g *cGenerator) info(e ast.Expr) bodyExpression {
 func (g *cGenerator) blockCode(block *ast.Block) {
 	for _, stmt := range block.Stmts {
 		at := stmt.Position()
+		// exhaustiveness: omit *Match *Defer
 		switch n := stmt.(type) {
 		case *ast.Binding:
 			var init string

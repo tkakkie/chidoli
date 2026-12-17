@@ -73,6 +73,7 @@ func TestOutputLimit(t *testing.T) {
 			if out != nil || d == nil || d.Code != "E9001" || d.Line != 1 || d.Column != 1 {
 				t.Fatalf("got %d bytes and %v; want E9001 at 1:1", len(out), d)
 			}
+			checkFormat(t, []byte(tc.source))
 		})
 	}
 }
@@ -81,10 +82,11 @@ func FuzzFormat(f *testing.F) {
 	for _, source := range []string{
 		"", "☃", "let x = f(1, 2, // two\n3,\n)\n", "let x = f(1, 2,)\n",
 		"fn main() {\r\n//x\r\n}\n", "let x = a[1 .foo] - -2\n", "let x = 1.0 .foo\n",
+		propagatedRange,
 	} {
 		f.Add([]byte(source))
 	}
-	err := filepath.WalkDir("../../tests/v0.0.2", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir("../../tests/v0.0.3", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -106,7 +108,7 @@ func FuzzFormat(f *testing.F) {
 func checkFormat(t *testing.T, source []byte) {
 	t.Helper()
 	out, got := Format(source)
-	original, _, want := lexer.ScanWithComments(source)
+	original, comments, want := lexer.ScanWithComments(source)
 	if want == nil {
 		_, want = parser.Parse(original)
 	}
@@ -117,7 +119,13 @@ func checkFormat(t *testing.T, source []byte) {
 		return
 	}
 	if got != nil {
-		if got.Code != "E9001" || got.Line != 1 || got.Column != 1 || out != nil {
+		if !validOutputLimit(len(source), len(original)+len(comments), out, got, func() []byte {
+			layout, syntax := parser.ParseLayout(original)
+			if syntax != nil {
+				return nil
+			}
+			return render(original, comments, layout)
+		}) {
 			t.Fatalf("unexpected formatter diagnostic %v", got)
 		}
 		return
@@ -128,6 +136,34 @@ func checkFormat(t *testing.T, source []byte) {
 	}
 	if !slices.Equal(signature(t, source, true), signature(t, out, false)) {
 		t.Fatalf("tokens or comments changed between %q and %q", source, out)
+	}
+}
+
+func validOutputLimit(sourceBytes, items int, out []byte, d *lexer.Diagnostic, rendered func() []byte) bool {
+	if d.Code != "E9001" || d.Line != 1 || d.Column != 1 || out != nil {
+		return false
+	}
+	// Under 12.6 and 16.2, each open bracket (at most 256) can add two
+	// 4-space steps (a continuation and a list element). Allow one more
+	// step each for the current continuation and a comment before a closer.
+	// Token and comment text fits in sourceBytes. Allow each token or comment
+	// up to 4 extra bytes for spaces and a comma, plus an LF and a blank line.
+	const overhead = 4*(2*256+2) + 6
+	return int64(sourceBytes)+int64(items)*overhead > lexer.MaxSourceBytes &&
+		len(rendered()) > lexer.MaxSourceBytes
+}
+
+func TestUnexpectedOutputLimit(t *testing.T) {
+	source := []byte("fn main() {}\n")
+	tokens, comments, d := lexer.ScanWithComments(source)
+	if d != nil {
+		t.Fatal(d)
+	}
+	d = &lexer.Diagnostic{Code: "E9001", Position: lexer.Position{Line: 1, Column: 1}}
+	if validOutputLimit(len(source), len(tokens)+len(comments), nil, d, func() []byte {
+		return bytes.Repeat([]byte(" "), lexer.MaxSourceBytes+1)
+	}) {
+		t.Fatal("accepted E9001 for a small valid input")
 	}
 }
 

@@ -32,6 +32,7 @@ func ungroup(e ast.Expr) ast.Expr {
 func anchor(e ast.Expr) lexer.Position {
 	for {
 		// exhaustiveness: omit *Group
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := ungroup(e).(type) {
 		case *ast.Binary:
 			e = n.Left
@@ -71,6 +72,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	}
 	var result expression
 	// exhaustiveness: omit *Group
+	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := ungroup(e).(type) {
 	case *ast.Name:
 		if local := c.locals[n.Token.Text]; local != nil {
@@ -133,7 +135,11 @@ func (c *checker) require(node ast.Expr, e expression, want *checkedType) expres
 	if !e.known() || want == nil || want == unknown {
 		return e
 	}
-	switch matchTypes(e.typ, want) {
+	return c.requireMatch(node, e, matchTypes(e.typ, want))
+}
+
+func (c *checker) requireMatch(node ast.Expr, e expression, match int) expression {
+	switch match {
 	case mismatch:
 		c.error(anchor(node), "E4001", "type mismatch", "")
 		return invalid()
@@ -161,6 +167,14 @@ func matchTypes(a, b *checkedType) int {
 		if a.kind != b.kind {
 			return mismatch
 		}
+		if a.interned && b.interned {
+			if a == b {
+				return result
+			}
+			return mismatch
+		}
+		// An incomplete type can still have a definite kind, length or element
+		// mismatch. Follow only the parts that lack canonical identities.
 		// exhaustiveness: omit unknownKind
 		switch a.kind {
 		case arrayKind:
@@ -265,6 +279,7 @@ func (c *checker) defaultExpr(e ast.Expr, want *checkedType) expression {
 
 func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 	// exhaustiveness: omit *Group
+	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := ungroup(e).(type) {
 	case *ast.ArrayLiteral:
 		if len(n.Elems) == 0 {

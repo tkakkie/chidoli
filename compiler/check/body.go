@@ -63,6 +63,7 @@ func (c *checker) block(block *ast.Block, result *checkedType) {
 }
 
 func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
+	// exhaustiveness: omit *Match *Defer
 	switch n := stmt.(type) {
 	case *ast.Binding:
 		t := c.resolveIn(n.Type, localType)
@@ -163,6 +164,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 	stack := inline[:0]
 	for {
 		// exhaustiveness: omit *Group
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
 			stack = append(stack, n)
@@ -175,6 +177,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 			for i := len(stack) - 1; i >= 0; i-- {
 				// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
 				// exhaustiveness: omit *StructLiteral *Unary
+				// exhaustiveness: omit *CaseValue *Propagate
 				switch access := stack[i].(type) {
 				case *ast.Field:
 					if target != nil && !c.constantContext() && base.known() && base.typ.indexable() && access.Name.Text == "len" {

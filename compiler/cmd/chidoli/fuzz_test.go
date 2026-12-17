@@ -12,7 +12,7 @@ import (
 
 // FuzzSourceToC checks the in-process part of build against rules 12.3 and 15.6.
 func FuzzSourceToC(f *testing.F) {
-	root := filepath.Join("..", "..", "..", "tests", "v0.0.2")
+	root := filepath.Join("..", "..", "..", "tests", "v0.0.3")
 	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -44,6 +44,8 @@ func FuzzSourceToC(f *testing.F) {
 		"fn f(xs: ref []i32, ys: mut List[i32]) {\n    g(mut ys[(1 + 2)], xs)\n}\n",
 		"fn main() {\n    arena frame(64) {\n        print(\"hi\")\n    }\n}\n",
 		"fn main() {\n    f(mut x + (1 + ))\n}\n",
+		"union U {\n    C(i32)\n    D\n}\nfn main() {\n    match U.C(1)? {\n        U.C(x) {\n            defer print(x)\n        }\n    }\n}\n",
+		"extern \"f\" fn f(x: Result[Option[i32], bool])\ntype T = distinct i32\nfn main() {}\n",
 	} {
 		f.Add([]byte(source))
 	}

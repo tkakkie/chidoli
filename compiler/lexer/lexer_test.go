@@ -9,7 +9,8 @@ import (
 
 func TestTokens(t *testing.T) {
 	const source = "fn struct let var if else for in break continue return and or not true false ref mut arena " +
-		"name_2 i64 print Options ref_count 0 1_000 0x1A 0b1_0 " +
+		"match type distinct defer union extern " +
+		"name_2 i64 print Option Result ref_count 0 1_000 0x1A 0b1_0 " +
 		"0.5 1_000.2_3E-5_6 18446744073709551616.0 0x1e-3 0..n " +
 		"0xFFFF_FFFF_FFFF_FFFF 18446744073709551615 " +
 		"+ - * / % x & | ^ ~ << >> == != < <= > >= = += -= *= /= %= &= |= ^= <<= >>= " +
@@ -17,7 +18,8 @@ func TestTokens(t *testing.T) {
 	want := []Kind{
 		"fn", "struct", "let", "var", "if", "else", "for", "in", "break", "continue",
 		"return", "and", "or", "not", "true", "false", "ref", "mut", "arena",
-		Identifier, Identifier, Identifier, Identifier, Identifier, Integer, Integer, Integer, Integer,
+		"match", "type", "distinct", "defer", "union", "extern",
+		Identifier, Identifier, Identifier, Identifier, Identifier, Identifier, Integer, Integer, Integer, Integer,
 		Float, Float, Float, Integer, "-", Integer, Integer, "..", Identifier, Integer, Integer,
 		"+", "-", "*", "/", "%", Identifier, "&", "|", "^", "~", "<<", ">>",
 		"==", "!=", "<", "<=", ">", ">=", "=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=",
@@ -86,6 +88,29 @@ func TestTerminators(t *testing.T) {
 	}
 }
 
+func TestQuestionMark(t *testing.T) {
+	const source = "a? & b? // end of statement\r\nlet x = c?"
+	want := []Token{
+		{Identifier, "a", Position{1, 1}, nil},
+		{"?", "?", Position{1, 2}, nil},
+		{"&", "&", Position{1, 4}, nil},
+		{Identifier, "b", Position{1, 6}, nil},
+		{"?", "?", Position{1, 7}, nil},
+		{NL, "", Position{1, 28}, nil},
+		{"let", "let", Position{2, 1}, nil},
+		{Identifier, "x", Position{2, 5}, nil},
+		{"=", "=", Position{2, 7}, nil},
+		{Identifier, "c", Position{2, 9}, nil},
+		{"?", "?", Position{2, 10}, nil},
+		{NL, "", Position{2, 11}, nil},
+		{EOF, "", Position{2, 11}, nil},
+	}
+	got, diagnostic := Scan([]byte(source))
+	if diagnostic != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Scan returned %+v, %+v\nwant %+v", got, diagnostic, want)
+	}
+}
+
 func TestDiagnostics(t *testing.T) {
 	const ampHelp = "There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`."
 	const loopHelp = "Write `for cond {` or `for {`."
@@ -111,7 +136,8 @@ func TestDiagnostics(t *testing.T) {
 		{"logical negation", "!x", "E1003", 1, 1, "Write `not`."},
 		{"increment", "x++", "E1003", 1, 2, "Write `x += 1`."},
 		{"short declaration", "x := 1", "E1003", 1, 3, "Write `let x = ...` or `var x = ...`."},
-		{"ternary", "c ? a : b", "E1003", 1, 3, "There is no ternary operator. Use `select(c, a, b)` or `if`."},
+		{"question dot", "a?.b", "E1003", 1, 2, "Give the value a name first: `let x = a?`, then `x.f`."},
+		{"double question", "a??b", "E1003", 1, 2, "There is no operator for a default. Write a `match` with an arm for `None`."},
 		{"while", "while", "E1004", 1, 1, loopHelp},
 		{"loop", "loop", "E1004", 1, 1, loopHelp},
 		{"do", "do", "E1004", 1, 1, loopHelp},
@@ -122,10 +148,11 @@ func TestDiagnostics(t *testing.T) {
 		{"unary ampersand", "f(&x)", "E1003", 1, 3, ampHelp},
 		{"unary ampersand before mut", "f(&mut x)", "E1003", 1, 3, ampHelp},
 		{"ampersand after NL", "x\n// comment\n& x", "E1003", 3, 1, ampHelp},
+		{"ampersand after question and NL", "a?\n& b", "E1003", 2, 1, ampHelp},
 		{"ampersand after return", "return & x", "E1003", 1, 8, ampHelp},
 		{"single quote", "'a'", "E1003", 1, 1, "Write a string as `\"...\"`. There are no character literals."},
 		{"backslash outside a literal", `\n`, "E1003", 1, 1, ""},
-		{"reserved", "let x: Option", "E1004", 1, 8, ""},
+		{"reserved", "let x = enum", "E1004", 1, 9, ""},
 		{"semicolon before invalid UTF-8", "x\n;\xff", "E1005", 2, 1, "Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`."},
 		{"block comment", "x /* ; */", "E1006", 1, 3, "There are no block comments. Start each line with `//`."},
 		{"integer range", "x = -0x1_0000_0000_0000_0000", "E1007", 1, 6, ""},
@@ -157,7 +184,7 @@ func TestLimits(t *testing.T) {
 		over                 Position
 	}{
 		{"source size", "\r\n" + strings.Repeat(" ", (4<<20)-2), ";", Position{2, (4 << 20) - 1}},
-		{"tokens", strings.Repeat("x\n", 1_000_000), "x", Position{1_000_001, 1}},
+		{"tokens", strings.Repeat("x?\n", 499_998) + "union U{}\n", "extern", Position{500_000, 1}},
 		{"identifier", strings.Repeat("a", 255), "b", Position{1, 1}},
 		{"brackets", "))(]" + strings.Repeat("(", 256), "[", Position{1, 261}},
 	} {

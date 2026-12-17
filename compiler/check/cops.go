@@ -15,6 +15,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	t := info.typ
 	at := e.Position()
 	// exhaustiveness: omit *Group
+	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := e.(type) {
 	case *ast.Name:
 		return g.storage(at, t, g.access(n))
@@ -147,6 +148,7 @@ descend:
 		e = ungroup(e)
 		var base ast.Expr
 		// exhaustiveness: omit *Group
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := e.(type) {
 		case *ast.Field:
 			base = n.Base
@@ -170,6 +172,7 @@ descend:
 		var at lexer.Position
 		// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
 		// exhaustiveness: omit *StructLiteral *Unary
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := step.node.(type) {
 		case *ast.Field:
 			at = n.Dot
@@ -336,10 +339,10 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	b := builtins[name]
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
-		p := b.param(i)
+		p := g.builtinParam(b, i)
 		info := g.info(e.Value)
 		if p.mode == "" && b.borrowString && info.typ.kind == stringKind {
-			p = builtinParam{"ref", stringType}
+			p = builtinParam{mode: "ref", typ: stringType}
 		}
 		if (p.mode != "") != info.borrowed || (p.mode == "mut") != (e.Mut.Line != 0) {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))

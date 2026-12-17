@@ -8,6 +8,7 @@ import (
 
 const (
 	maxMembers = 65_536
+	maxExtern  = 127
 	maxUnary   = 256
 
 	helpResult   = "Write the result type after `->`: `fn f() -> T`."
@@ -17,25 +18,34 @@ const (
 	helpStmt     = "Put each statement on its own line."
 	helpField    = "Put each field on its own line, without `,`."
 	helpOperator = "Break the line after the operator, not before it."
+	helpQuestion = "Put `?` on the same line as the operand it belongs to."
 	helpList     = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
 	helpValue    = "A value cannot stand alone. To return it, write `return x`."
 	helpIf       = "`if` is a statement. Use `select(c, a, b)`, or assign or return in both branches."
+	helpMatch    = "`match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm."
+	helpTernary  = "There is no ternary operator. Use `select(c, a, b)` or `if`."
 	helpMethod   = "There is no method syntax. Write `f(x, ...)`."
 	helpLen      = "`len` is not a function. Write `a.len`."
 	helpLetMut   = "Write `var x = ...` or `var x: T` for a variable that changes."
 	helpRefArg   = "An argument for a `ref` parameter has no mark. Write `f(x)`."
 	helpMode     = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
-	helpListType = "Write the type of the elements in square brackets: `List[T]`."
+	helpCMode    = "A C function takes only values. Write the parameter without `ref` or `mut`."
+	helpType     = "Write the types in square brackets: `List[T]`, `Option[T]` or `Result[T, E]`."
+	helpDistinct = "Write `type Name = distinct T`. There are no second names for a type."
+	helpExtern   = "Write the name in C first: `extern \"InitWindow\" fn init_window()`."
+	helpArm      = "`match` has no arm for all other cases. Write an arm for each case."
 	helpArena    = "Write the capacity in bytes: `arena name(65536) {`."
 	helpIndex    = "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."
 )
 
 type parser struct {
-	tokens     []lexer.Token
-	next       int
-	exprCount  int
-	indexDepth int
-	layout     []Layout
+	tokens       []lexer.Token
+	next         int
+	exprCount    int
+	indexDepth   int
+	layout       []Layout
+	externParams bool
+	pending      lexer.Position
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -60,6 +70,7 @@ func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic
 	p := parser{tokens: tokens, layout: layout}
 	program := p.program()
 	program.ExprCount = p.exprCount
+	program.PendingSyntax = p.pending
 	return program, nil
 }
 
@@ -70,6 +81,13 @@ func (p *parser) take() lexer.Token {
 	t := p.peek()
 	p.next++
 	return t
+}
+
+func (p *parser) recordPending(t lexer.Token) {
+	prev := p.pending
+	if prev.Line == 0 || t.Line < prev.Line || t.Line == prev.Line && t.Column < prev.Column {
+		p.pending = t.Position
+	}
 }
 
 func (p *parser) accept(kind lexer.Kind) bool {
@@ -109,7 +127,11 @@ func misplacedMode(at lexer.Token, help string) {
 func (p *parser) expectedWithHelp(message, help string) {
 	at := p.afterNL()
 	if hasKind(at.Kind, "ref", "mut") {
-		misplacedMode(at, helpMode)
+		modeHelp := helpMode
+		if p.externParams {
+			modeHelp = helpCMode
+		}
+		misplacedMode(at, modeHelp)
 	}
 	if at.Kind == ".." && p.indexDepth > 0 {
 		help = helpIndex
@@ -119,7 +141,11 @@ func (p *parser) expectedWithHelp(message, help string) {
 
 func (p *parser) inside() {
 	if p.peek().Kind == lexer.NL {
-		fail(p.afterNL(), "E2007", "line break inside delimiters", helpList)
+		next := p.afterNL()
+		if next.Kind == "?" {
+			fail(next, "E2007", "line starts with ?", helpQuestion)
+		}
+		fail(next, "E2007", "line break inside delimiters", helpList)
 	}
 }
 
@@ -139,6 +165,12 @@ func (p *parser) program() *ast.Program {
 			program.Decls = append(program.Decls, p.function())
 		case "struct":
 			program.Decls = append(program.Decls, p.structure())
+		case "union":
+			program.Decls = append(program.Decls, p.union())
+		case "type":
+			program.Decls = append(program.Decls, p.distinct())
+		case "extern":
+			program.Decls = append(program.Decls, p.extern())
 		case "let":
 			program.Decls = append(program.Decls, p.binding())
 		default:
@@ -151,36 +183,101 @@ func (p *parser) program() *ast.Program {
 
 func (p *parser) function() *ast.Function {
 	fn := &ast.Function{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
-	p.mark(p.next, TightBefore)
-	fn.Params = list(p, p.expect("("), ")", "parameters", func() ast.Member { return p.member(true) })
-	if p.peek().Kind == ":" {
-		fail(p.peek(), "E2001", "expected a result type after -> or a function body", helpResult)
-	}
-	if p.accept("->") {
-		fn.Result = p.parseType(false)
-	}
+	fn.Params, fn.Result = p.signature(false)
 	fn.Body = p.block(false)
 	return fn
 }
 
+func (p *parser) signature(external bool) ([]ast.Member, ast.Type) {
+	p.mark(p.next, TightBefore)
+	open := p.expect("(")
+	limit := maxMembers
+	if external {
+		limit = maxExtern
+	}
+	p.externParams = external
+	params := list(p, open, ")", limit, func() ast.Member { return p.member(true) })
+	p.externParams = false
+	if p.peek().Kind == ":" {
+		fail(p.peek(), "E2001", "expected a result type after -> or a function body", helpResult)
+	}
+	if p.accept("->") {
+		return params, p.parseType(false)
+	}
+	return params, nil
+}
+
 func (p *parser) structure() *ast.Struct {
 	s := &ast.Struct{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
-	open := p.openBody(true)
-	p.firstInBody(open, true)
+	open := p.openBody(structBody)
+	p.firstInBody(open, structBody)
 	for p.peek().Kind != "}" {
 		p.mark(p.next, Item)
 		if p.peek().Kind == lexer.Identifier {
-			checkCount(p.peek(), len(s.Fields), "fields")
+			checkCount(p.peek(), len(s.Fields), maxMembers, "fields")
 		}
 		s.Fields = append(s.Fields, p.member(false))
-		p.endItem(true)
+		p.endItem(structBody)
 	}
 	p.closeBody(false)
 	return s
 }
 
+func (p *parser) union() *ast.Union {
+	start := p.take()
+	p.recordPending(start)
+	u := &ast.Union{At: ast.At(start.Position), Name: p.expect(lexer.Identifier)}
+	open := p.openBody(unionBody)
+	p.firstInBody(open, unionBody)
+	for p.peek().Kind != "}" {
+		p.mark(p.next, Item)
+		name := p.expect(lexer.Identifier)
+		checkCount(name, len(u.Cases), maxMembers, "cases")
+		c := ast.UnionCase{At: ast.At(name.Position), Name: name}
+		if p.accept("(") {
+			p.mark(p.next-1, TightBefore)
+			c.Payload = p.parseType(true)
+			p.expectInside(")")
+		}
+		u.Cases = append(u.Cases, c)
+		p.endItem(unionBody)
+	}
+	p.closeBody(false)
+	return u
+}
+
+func (p *parser) distinct() *ast.Distinct {
+	start := p.take()
+	p.recordPending(start)
+	name := p.expect(lexer.Identifier)
+	if !p.accept("=") {
+		help := helpDistinct
+		if p.afterNL().Kind == "distinct" {
+			help = ""
+		}
+		p.expectedWithHelp("expected =", help)
+	}
+	if !p.accept("distinct") {
+		p.expectedWithHelp("expected distinct", helpDistinct)
+	}
+	return &ast.Distinct{At: ast.At(start.Position), Name: name, Base: p.parseType(false)}
+}
+
+func (p *parser) extern() *ast.Extern {
+	start := p.take()
+	p.recordPending(start)
+	if p.peek().Kind != lexer.String {
+		p.expectedWithHelp("expected external symbol string", helpExtern)
+	}
+	symbol := p.take()
+	p.expect("fn")
+	decl := &ast.Extern{At: ast.At(start.Position), Symbol: symbol, Name: p.expect(lexer.Identifier)}
+	decl.Params, decl.Result = p.signature(true)
+	return decl
+}
+
 func (p *parser) member(inside bool) ast.Member {
-	if t := p.peek(); inside && hasKind(t.Kind, "ref", "mut") && p.tokens[p.next+1].Kind == lexer.Identifier {
+	if t := p.peek(); inside && !p.externParams && hasKind(t.Kind, "ref", "mut") && p.tokens[p.next+1].Kind == lexer.Identifier {
 		misplacedMode(t, "Write the mode before the type: `p: "+string(t.Kind)+" T`.")
 	}
 	name := p.expect(lexer.Identifier)
@@ -189,7 +286,7 @@ func (p *parser) member(inside bool) ast.Member {
 	}
 	p.expect(":")
 	m := ast.Member{At: ast.At(name.Position), Name: name}
-	if inside && hasKind(p.peek().Kind, "ref", "mut") {
+	if inside && !p.externParams && hasKind(p.peek().Kind, "ref", "mut") {
 		m.Mode = p.take()
 	}
 	m.Type = p.parseType(inside)
@@ -219,19 +316,33 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
-	if name.Text == "List" {
-		if inside {
-			p.inside()
-		}
-		if !p.accept("[") {
-			p.expectedWithHelp("expected [ after List", helpListType)
-		}
-		p.mark(p.next-1, TightBefore)
-		*tail = &ast.ListType{At: at, Elem: p.parseType(true)}
-		p.expectInside("]")
-	} else {
+	if name.Text != "List" && name.Text != "Option" && name.Text != "Result" {
 		*tail = &ast.NamedType{At: at, Name: name}
+		return root
 	}
+	if inside {
+		p.inside()
+	}
+	if !p.accept("[") {
+		p.expectedWithHelp("expected [ after "+name.Text, helpType)
+	}
+	p.mark(p.next-1, TightBefore)
+	if name.Text != "List" {
+		p.recordPending(name)
+	}
+	elem := p.parseType(true)
+	switch name.Text {
+	case "List":
+		*tail = &ast.ListType{At: at, Elem: elem}
+	case "Option":
+		*tail = &ast.OptionType{At: at, Elem: elem}
+	case "Result":
+		p.expectInside(",")
+		*tail = &ast.ResultType{At: at, Elem: elem, Error: p.parseType(true)}
+	default:
+		panic("unexpected bracketed type")
+	}
+	p.expectInside("]")
 	return root
 }
 
@@ -250,7 +361,7 @@ func (p *parser) binding() *ast.Binding {
 	return b
 }
 
-func list[T any](p *parser, open lexer.Token, close lexer.Kind, limited string, element func() T) []T {
+func list[T any](p *parser, open lexer.Token, close lexer.Kind, limit int, element func() T) []T {
 	openIndex := p.next - 1
 	p.mark(openIndex, ListOpen)
 	var items []T
@@ -259,8 +370,12 @@ func list[T any](p *parser, open lexer.Token, close lexer.Kind, limited string, 
 		p.mark(p.next, Element)
 		p.inside()
 		next := p.peek()
-		if limited != "" && (next.Kind == lexer.Identifier || open.Kind == "[" && startsExpr(next.Kind)) {
-			checkCount(next, len(items), limited)
+		if limit != 0 && (next.Kind == lexer.Identifier || open.Kind == "[" && startsExpr(next.Kind)) {
+			what := "parameters"
+			if open.Kind == "[" {
+				what = "array elements"
+			}
+			checkCount(next, len(items), limit, what)
 		}
 		items = append(items, element())
 		trailingComma = p.accept(",")
@@ -282,8 +397,11 @@ func list[T any](p *parser, open lexer.Token, close lexer.Kind, limited string, 
 	return items
 }
 
-func checkCount(at lexer.Token, count int, what string) {
-	if count == maxMembers {
+func checkCount(at lexer.Token, count, limit int, what string) {
+	if count == limit {
+		if limit == maxExtern {
+			fail(at, "E9001", "more than 127 external parameters", "")
+		}
 		fail(at, "E9001", "more than 65,536 "+what, "")
 	}
 }
