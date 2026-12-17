@@ -38,7 +38,7 @@
 # under the guard just before the action starts.
 # hold checks the lock and starts a wait (an agent run, gh event listen; at
 # most 4000 seconds) under the guard, with stdin closed, under
-# scripts/supervise.pl. A wait started before the checkpoint runs on. It
+# scripts/tool supervise. A wait started before the checkpoint runs on. It
 # refreshes the lock every minute and stops the
 # wait, with everything it started (even in other process groups), if the
 # lock is lost or cannot be refreshed for ten minutes (125) or the time is
@@ -237,10 +237,10 @@ case "${1:-}" in
     take_guard
     ours "$token" || lost
     may_start "starting nothing"
-    # The wait runs under scripts/supervise.pl, which stops it and
+    # The wait runs under scripts/tool supervise, which stops it and
     # everything it started when told to, or right after this script dies,
     # even by SIGKILL.
-    "$(dirname "$0")/supervise.pl" "$$" 0 "$grace_sec" -- "$@" < /dev/null 9>&- &
+    "$tool" supervise "$$" 0 "$grace_sec" -- "$@" < /dev/null 9>&- &
     pid=$!
     drop
     start=$(date +%s)

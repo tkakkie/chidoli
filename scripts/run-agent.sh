@@ -12,7 +12,7 @@
 # <out-dir>/log.txt (everything else), after removing an earlier run's.
 # Relative paths are taken from the current directory. A run is stopped
 # after one hour (exit status 124).
-# The agent runs under scripts/supervise.pl, which stops it and everything
+# The agent runs under scripts/tool supervise, which stops it and everything
 # it started when the hour is up, when this script gets HUP, INT or TERM
 # (as from orchestrate-lock.sh hold), or right after this script dies, even
 # by SIGKILL; so nothing an agent started outlives this script.
@@ -30,8 +30,8 @@ set -euo pipefail
 
 # A shell that starts this in the background makes it ignore SIGINT, which
 # bash cannot undo; start again with default signal handling.
+tool=$("$(dirname "$0")/build-tool.sh") || exit 2
 if [ -z "${CHIDOLI_SIGNALS_RESET:-}" ]; then
-  tool=$("$(dirname "$0")/build-tool.sh") || exit 2
   CHIDOLI_SIGNALS_RESET=1 exec "$tool" default-signals "$BASH" "$0" "$@"
 fi
 unset CHIDOLI_SIGNALS_RESET
@@ -77,7 +77,6 @@ state() {
 before=$(state)
 
 limit_sec="${CHIDOLI_AGENT_LIMIT_SEC:-3600}"   # overridden only by tests
-supervise="$(cd "$(dirname "$0")" && pwd)/supervise.pl"
 sup=""
 status=0
 report_failed=""
@@ -144,7 +143,7 @@ trap 'on_signal 15' TERM
 # bounded <command...>: runs it under the supervisor (124 if the hour is up).
 bounded() {
   local st=0
-  "$supervise" "$$" "$limit_sec" 3 -- "$@" &
+  "$tool" supervise "$$" "$limit_sec" 3 -- "$@" &
   sup=$!
   wait "$sup" || st=$?
   sup=""
