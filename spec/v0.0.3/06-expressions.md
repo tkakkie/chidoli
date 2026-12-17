@@ -29,7 +29,7 @@ expression is not a literal expression keeps that order, so in
 E4001 at `2.0`.
 
 An integer literal can only take an integer type and a float literal only
-`f32` or `f64`; otherwise error **E4001**. Already-typed values are never
+`f32` or `f64`, or a distinct type of one (5.15); otherwise error **E4001**. Already-typed values are never
 converted. A literal expression that is E4001 still has the type it had to take
 (so `let x = 1 + 2.0` makes `x` an `f64` for later uses), and like any error
 causes no further error in what contains it (13.3): `a[1.0]` and
@@ -200,8 +200,8 @@ not an explicit-copy type) (so
 allowed there (**E7002**, anchored as in 13.3); a call that is
 not allowed is not checked further, not its arguments either, so
 `let x = print(1)` and `let x = clock_ns(1)` at top level are E7002 at the
-name. This holds for every call whose name is not a primitive type,
-`zeroed`, `filled` or `copy`, whatever the name refers to:
+name. This holds for every call whose name is neither a primitive type,
+`zeroed`, `filled` or `copy` nor allowed by 5.16, whatever the name refers to:
 `let x = missing()` is E7002 at `missing` only, not E3001. The base and index of a field access, `.len` or index are checked
 as usual (an error there may be reported instead, 13.3); the access itself
 is not checked further:
@@ -257,9 +257,8 @@ global constant depends on itself, where a global constant depends on every
 global constant named as a value in its initializer or in its declared type
 (a name expression, as in an array length or the operand of `copy`; not a
 type, struct, called or field name), and on every
-global constant so named in the array lengths of any struct type named in its
-initializer or type (transitively through struct fields and array element
-types). The names are
+global constant so named in the array lengths of any struct or union named in its
+initializer or type (transitively through all parts named in 5.4). The names are
 collected as written, before the initializers are checked and also in parts
 that are not checked (6.9), so a cycle is
 error **E7003** even when an initializer in it has another error; either
@@ -299,7 +298,7 @@ place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
 read (of a slice, list or string only its length), also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
-use of it as a value (9.3). Any field access on a primitive or an arena, any field
+use of it as a value (9.3). Any field access on a type other than these and structs, any field
 other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
 are error **E4005**.
 
@@ -335,7 +334,7 @@ type different from `T`; otherwise error **E4014**. A literal argument is `i64` 
 | `f64` | `f32` | Nearest value, ties to even; may become infinite |
 | `f32` | `f64` | Exact |
 
-`bool` converts to and from nothing: `bool(x)`, and `i32(b)` with `b: bool`,
+`bool` converts to and from nothing but a distinct type (5.15): `bool(x)`, and `i32(b)` with `b: bool`,
 are error **E4014**. Examples: `u8(-0.5)` is `0`;
 `i8(-128.5)` is `-128`; `i8(127.9)` is `127`; `i8(128.0)` stops with R0104;
 `u64(-1.0)` stops with R0104.

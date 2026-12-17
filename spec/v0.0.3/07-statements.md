@@ -185,22 +185,23 @@ it has. `e` has no expected type and is used as a value (9.3). Its type must be 
 union, an `Option` or a `Result`; otherwise error **E4023**, at the first token of
 `e`.
 
-- The patterns for a union `Shape` are `Shape.Circle(r)` and `Shape.Nothing`, for an
-  `Option` `Some(x)` and `None`, and for a `Result` `Ok(x)` and `Err(x)`. A pattern without
-  the name of the union, or with the name of another type or case of another
-  kind, is error **E4024**, at its first token. A name after `Shape.` that is no case of
-  `Shape` is error **E4005**.
+- The case in a pattern is written `Shape.` and a name for a union `Shape`, `Some` or
+  `None` for an `Option`, and `Ok` or `Err` for a `Result`. Anything else is error
+  **E4024**, at the first token of the pattern. A name after `Shape.` that is no
+  case of `Shape` is error **E4005**.
 - A name for the payload stands in a pattern exactly if the case has a payload;
   otherwise error **E4007**, at the name of the case.
 - Every case has exactly one arm, in any order. A second arm for a case is error **E4025**, at
   the first token of its pattern. A case without an arm is error **E4026**, at the
   `match`; it is reported only if no pattern of the `match` has E4024 or
   E4005.
+- A pattern with E4024 or E4005 is not checked for E4007 and E4025, and the type
+  of its payload name is unknown (13.3), as is that of a name with E4007.
 
 The name of the payload is a new local (4.3, 4.4) with the type and the value of the payload, like a
 `let` with an initializer: it cannot be assigned (8.3), and nothing that the arm
-does to a variable named in `e` changes it. If the type of `e` is unknown (13.3), the
-patterns are not checked and the types of the payloads are unknown.
+does to a variable named in `e` changes it. If the type of `e` is unknown (13.3) or `e` has
+E4023, the patterns are not checked and the types of the payload names are unknown.
 
 Accepted, prints `2.5` and `0`, with `Shape` of 3.17:
 

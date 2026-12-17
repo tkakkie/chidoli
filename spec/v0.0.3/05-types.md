@@ -209,8 +209,8 @@ payload takes parentheses with exactly one value, and a case without one takes n
 parentheses, not even empty ones; otherwise error **E4007**, a wrong shape (13.3). The payload's
 value is evaluated and has the payload's type (**E4001**).
 
-The payload is read with `match` only (7.10); a union has no fields, so
-`shape.radius` is E4005. No operator applies to unions, `==` included (E4002).
+The payload is read with `match` only (7.10); unions, `Option`, `Result` and distinct types have no
+fields, so `shape.radius` is E4005 (6.11). No operator applies to unions, `==` included (E4002).
 
 Accepted, with `Shape` of 3.17: `let a = Shape.Circle(2.0)`, `let b = Shape.Nothing`.
 Rejected: `Shape.Square` (E4005), `Shape.Circle`, `Shape.Circle(1.0, 2.0)` and
@@ -231,10 +231,15 @@ predeclared names alone (2.6):
 
 `None`, `Ok` and `Err` without an expected type are error **E4009**, and each of the
 five with an expected type of another kind is error **E4001**, both at the
-name and both wrong shapes (13.3). So is, for `ok_or` without an expected type, an `o`
-whose type is not an `Option`: E4001 at `o`. `Some`, `Ok` and `Err` take one argument and `ok_or` two (**E4007**).
-`None` is a value and not a call. If `x` without an expected type has a view type, `Some(x)`
-is **E4020** at `Some`.
+name and both wrong shapes (13.3). Without an expected type, an `o` whose type is
+not an `Option` is E4001 at `o`; this is no wrong shape, because it needs the type
+of `o`. `Some`, `Ok` and `Err` take one argument and `ok_or` two (**E4007**).
+`None` is a value and not a call.
+
+A type in the brackets is always a value type, also when nothing writes it: if the type of `x` in
+`Some(x)` or of `e` in `ok_or(o, e)`, typed without an expected type, is another
+one, that is error **E4020** at `Some` or `ok_or`. So no slice, list or string gets into an
+`Option` or a `Result`.
 
 `ok_or(o, e)` evaluates `o`, then `e`, and gives `Ok(v)` if `o` is `Some(v)`, otherwise
 `Err(e)`.
@@ -244,7 +249,8 @@ Accepted: `let a = Some(1)` (an `Option[i64]`), `let b: Option[u8] = Some(1)`,
 the result `Result[i64, MapError]`.
 Rejected: `let a = None` and `let a = Ok(1)` (E4009), `let a: i64 = Some(1)`
 (E4001 at `Some`), `let a: Option[i64] = 1` (E4001 at `1`), `let a = None()`
-(E3005), `let a: Option[i64] = Some()` (E4007).
+(E3005), `let a: Option[i64] = Some()` (E4007), `let a = Some("x")` and
+`let a = ok_or(o, "x")` with `o: Option[i64]` (E4020).
 
 **5.15** Distinct types. `type Meters = distinct f32` makes a type with the values
 of `f32`, its **base type**, that is the same as no other type. The base type is
@@ -252,16 +258,23 @@ a primitive type (5.10).
 
 - `Meters(x)` makes a `Meters` of a value `x` with the expected type `f32`; `f32(m)`
   gives the value of a `Meters` `m` back. Both take one argument (**E4007**) and
-  never stop. A `Meters` converts to nothing else: `i32(m)` is error **E4014**,
-  as in 6.14.
-- The operators of 6.4 and the functions of 10.1 whose operands or arguments are
-  integers or floats of one type `T` treat a `Meters` as an `f32` in their checks and their
-  arithmetic, and give a `Meters` where they give a `T`. The two operands of a
-  pair must still have the same type (6.2), and `and`, `or` and `not` take only `bool`.
-- In 6.1 to 6.3, a distinct type with a numeric base type is a numeric type, and
-  a literal of it must be representable in the base type.
+  never stop. This holds for the base type `bool` too, so `bool(f)` is accepted if the
+  base type of `f` is `bool`. A `Meters` converts to nothing else: `i32(m)` is error
+  **E4014**, as in 6.14.
+- The operators of 6.4 and the `wrapping_` functions treat an operand of type `Meters` as an `f32`
+  in their checks and their arithmetic, and give a `Meters` where they would give
+  the type of that operand; comparisons give a `bool`. So `==` applies to two values of one distinct
+  type with the base type `bool`, and `b << 2` has the type of `b`. The two operands of a
+  pair must still have the same type (6.2), `and`, `or` and `not` take only `bool`, and a
+  shift amount is never of a distinct type (E4015).
+- In 6.1 to 6.3, a distinct type with a numeric base type is a numeric type. A
+  literal expression can take it exactly if it can take the base type, with the
+  same checks of its kind, sign and range and the same rounding; its type is the
+  distinct type. With `type Count = distinct u8`, `let n: Count = 3` is accepted,
+  `let n: Count = 300` is E4004, `let n: Count = -1` E4002 and `let n: Count = 1.0`
+  E4001.
 - Everywhere else a `Meters` is not an `f32`, nor a distinct type with an integer base type an
-  integer type: not as an index (E4006), a shift amount (E4015), a bound of a range `for`, an argument of
+  integer type: not as an index (E4006), a bound of a range `for`, an argument of
   `print` (E4001), or a condition (E4003).
 
 Accepted: `let d: Meters = 1.5`, `let e = d * 2.0` (a `Meters`), `let ok = d < e`,
@@ -285,5 +298,6 @@ The zero value of a union, for `zeroed()` and `alloc_zeroed`, is its first
 declared case, with the zero value of the payload if it has one. So the zero value of an `Option` is `None`, and that of
 a `Result[T, E]` is `Ok` with the zero value of `T`. The zero value of a distinct type is that of its base type.
 
-Accepted: `let start: Option[i64] = None` and `let unit: Meters = 1.0` at top
-level.
+Accepted: `let start: Option[i64] = None`, `let unit = Meters(1.0)` and
+`let item = Some(1)` at top level. Rejected there: `let r: Result[i64, i64] = ok_or(start, 1)`
+(E7002 at `ok_or`).

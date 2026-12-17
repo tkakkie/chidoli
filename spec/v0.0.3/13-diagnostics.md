@@ -77,15 +77,17 @@ unknown and gives no error (its other parts are still checked):
   an error. It is passed down as 6.2 says: to the elements of an array
   literal, to the argument of `filled`, to the `v` of `alloc_filled`, and to every operand that gets the
   expected type of the whole. A literal expression without a typed partner,
-  `zeroed()`, `filled(...)`, the `alloc_` functions and an array literal with an unknown expected
-  type are not typed: their types are unknown.
+  `zeroed()`, `filled(...)`, the `alloc_` functions, an array literal, `Some`, `None`, `Ok`, `Err` and
+  `ok_or` with an unknown expected type are not typed: their types are unknown, and the
+  expected types of their parts too. An unknown expected type is not the same as none.
 - The value of a global constant whose declaration has an error or that
   needs an unknown value, and the length of an array type whose length
   expression has an error, needs an unknown value or fails 5.3 (E4010,
   E7001, E7002): it is an array of its element type, of unknown length and
   size, so 5.6 does not apply to it.
 - A type written with a name that has an error (E3001, E3005), and a type with
-  E4020, is unknown, and so is its size. So is an `Option` or `Result` with an unknown type in its brackets. An array type with E4012 is an array of its element
+  E4020, is unknown, and so is its size. So are an `Option` or `Result` with an unknown type in its brackets and a distinct type with an unknown base type. One with E4012 or with a type
+  of unknown size in its brackets has an unknown size. An array type with E4012 is an array of its element
   type, of unknown length and size; an array type whose element type has
   an unknown size, and a struct or union with E4011, E4012 or E4013 or with a field
   or payload of unknown size, have an unknown size (5.6 does not apply to them). A
@@ -103,7 +105,7 @@ So `take(1 << 2, 0)` with `fn take(x: i32)` is E4007 only, and after
 
 A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion, and the parentheses of a `case_value` (5.13) (E4007; with a wrong count, the
-call has no other shape error), a conversion to `bool` (E4014), the field list of a struct literal (E4008), an expected type that
+call has no other shape error), the field list of a struct literal (E4008), an expected type that
 is not an array type for an array literal or `filled`, or not a value type for `zeroed` (E4001), no expected
 type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err` or `ok_or` (E4001), an expected type that 10.2 does not allow for an
 `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
@@ -154,7 +156,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4009 | The first token of the expression whose type cannot be found, or the declared name for `let x` / `var x` alone |
 | E4010 | The first token of the length expression |
 | E4011 | The name, in its declaration, of the struct or union of the cycle declared first in the file |
-| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`) |
+| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise `Some` or `ok_or`) |
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
@@ -255,7 +257,7 @@ are not such cases.
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a slice, list, string or arena |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
-| E7002 | 5.3, 5.12, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
+| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
