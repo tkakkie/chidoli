@@ -12,8 +12,8 @@ extern int32_t chdx_abs(int32_t) __asm__(<symbol of abs>);
 The symbol is the value of `__USER_LABEL_PREFIX__` followed by the name. So the C has no identifier `f`, and a name that a header of the C
 library declares with other types, defines as a macro or that is a keyword causes no error. Clang and GCC both define this.
 
-**19.2** Calls. The arguments are evaluated into temporaries (14.6), which are members of a `const` struct as in 14.7, and a `static` `noinline` C function
-made for `f` is called with the address of that struct. It calls `chdx_f` with the members and returns its result. Without parameters there is no struct, and that function takes `void`. So the frame of a Chidoli function holds no
+**19.2** Calls. The arguments are evaluated into temporaries (14.6), which are members of a struct as in 14.7, and a `static` `noinline` C function
+made for `f` is called with its address, as a pointer to a `const` struct. It calls `chdx_f` with the members and returns its result. Without parameters there is no struct, and that function takes `void`. So the frame of a Chidoli function holds no
 arguments of a C call, whose size the C calling convention sets. There is no check of the
 stack budget, and the C of `--link` is not part of the check of frames (14.7). The functions made here are: each may have at most 16 KiB, which 127 parameters (12.6) never
 need. Only one of them runs at a time, on the 1 MiB that 10.9 leaves of the 8 MiB of 14.7.
