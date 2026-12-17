@@ -22,8 +22,9 @@ func linkDir(t *testing.T) string {
 
 // 10.9, 19.1–19.3. Check the input in C independently of the result.
 func TestExternalTypes(t *testing.T) {
+	bin := testCLI(t)
 	linkDir(t)
-	var decl, body, c strings.Builder
+	var decl, body, c, lines strings.Builder
 	c.WriteString("#include <stdint.h>\n#include <stdbool.h>\n#include <float.h>\n#include <stdlib.h>\n")
 	for _, v := range []struct{ typ, ctype, lo, hi, cmin, cmax string }{
 		{"i8", "int8_t", "-128", "127", "INT8_MIN", "INT8_MAX"},
@@ -39,12 +40,24 @@ func TestExternalTypes(t *testing.T) {
 		{"bool", "bool", "false", "true", "false", "true"},
 	} {
 		name := "swap_" + v.typ
+		lo, hi := v.lo, v.hi
+		switch v.typ {
+		case "f32":
+			lo, hi = "0xff7fffff", "0x7f7fffff"
+		case "f64":
+			lo, hi = "0xffefffffffffffff", "0x7fefffffffffffff"
+		}
+		fmt.Fprintf(&lines, "call %s %s = %s\ncall %s %s = %s\n", name, lo, hi, name, hi, lo)
 		fmt.Fprintf(&decl, "extern %q fn %s(x: %s) -> %s\n\n", name, name, v.typ, v.typ)
 		fmt.Fprintf(&body, "    assert(%s(%s) == %s)\n    assert(%s(%s) == %s)\n", name, v.lo, v.hi, name, v.hi, v.lo)
 		fmt.Fprintf(&c, "%s %s(%s x) { static int n; if (x != (n ? %s : %s)) exit(42); return n++ ? %s : %s; }\n", v.ctype, name, v.ctype, v.cmax, v.cmin, v.cmin, v.cmax)
 	}
 	testFile(t, "-types.c", c.String(), 0600)
-	runProgram(t, decl.String()+"fn main() {\n"+body.String()+"}\n", "", "", "--link", "-types.c", "--sanitize")
+	source := decl.String() + "fn main() {\n" + body.String() + "}\n"
+	runProgram(t, source, "", "", "--link", "-types.c", "--sanitize")
+	recordRun(t, bin, source, 0, "", "", "--link", "-types.c", "--sanitize", "--record", "r")
+	requireFileContents(t, "r", header(source)+lines.String())
+	recordRun(t, bin, source, 0, "", "", "--sanitize", "--replay", "r")
 }
 
 // 10.9, 14.6, 14.7 and 19.2.

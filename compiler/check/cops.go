@@ -473,6 +473,9 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		return r
 	case "clock_ns":
 		g.calls++
+		if g.Hash != "" {
+			return g.storage(at, t, fmt.Sprintf("chd_trace_clock(%d, %d)", at.Line, at.Column))
+		}
 		return g.storage(at, t, "chd_clock_ns()")
 	case "wrapping_neg":
 		return g.storage(at, t, fmt.Sprintf("(%s)(UINT64_C(0) - (uint64_t)%s)", g.cType(t), args[0]))
@@ -597,6 +600,9 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 		arg = "&" + params
 	}
 	cost := costName(fn)
+	if external && g.Replay {
+		g.emit(at, "chd_location(%d, %d);", at.Line, at.Column)
+	}
 	if !external {
 		g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
 		g.emit(at, "chd_used += %s;", cost)
