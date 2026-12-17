@@ -1,5 +1,8 @@
 name: labels
 
+# Adds the role label that fits the branch prefix. It only adds that one
+# label and never writes the others, so a label added at the same time, such
+# as needs-human, stays (#253).
 on:
   pull_request:
     types: [opened, reopened]
@@ -12,4 +15,18 @@ jobs:
   role:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/labeler@v5
+      - name: Add the role label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref }}
+          LABELS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels
+        run: |
+          case "$BRANCH" in
+            spec/*) role=spec ;;
+            test/*) role=test ;;
+            impl/*) role=impl ;;
+            human/*) role=human ;;
+            *) echo "No role for $BRANCH."; exit 0 ;;
+          esac
+          gh api -X POST "$LABELS" -f "labels[]=role: $role" --silent
+          echo "Added: role: $role"
