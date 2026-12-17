@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -369,12 +370,13 @@ func TestScannerKills(t *testing.T) {
 
 // A child that inherits the standard output of ps and outlives it blocks
 // neither this scan nor the next one, whether ps succeeds, fails or is killed.
+// Its output may be cut off, so the scan counts as failed.
 func TestScannerInheritedOutput(t *testing.T) {
 	for _, c := range []struct {
 		name, text, out string
 		err             func(error) bool
 	}{
-		{"succeeds", `sleep 600 & echo x`, "x\n", func(err error) bool { return err == nil }},
+		{"succeeds", `sleep 600 & echo x`, "", func(err error) bool { return errors.Is(err, exec.ErrWaitDelay) }},
 		{"fails", `sleep 600 & exit 3`, "", func(err error) bool { return err != nil && err != errHung }},
 		{"killed", `sleep 600 & wait`, "", func(err error) bool { return err == errHung }},
 	} {
@@ -432,6 +434,7 @@ func TestSuperviseHangingScan(t *testing.T) {
 		{"signal", hang, 0, 128 + 15},
 		{"every other one", `echo >> "$0.n"; if [ $(($(wc -l < "$0.n") % 2)) = 0 ]; then exec /bin/ps "$@"; fi; ` + hang, 0, 128 + 15},
 		{"child keeps the output", `sleep 600 & echo $! >> "$0.pids"; ` + hang, 0, 128 + 15},
+		{"list with the output kept", `sleep 600 & echo $! >> "$0.pids"; /bin/ps "$@"`, 0, 128 + 15},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

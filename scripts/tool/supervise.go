@@ -274,26 +274,24 @@ func (s *scanner) run(ps *exec.Cmd, until time.Time) (string, int, error) {
 	var out bytes.Buffer // read only once ps has ended
 	ps.Stdout = &out
 	// A child of ps may keep its standard output open. Without this, Wait
-	// would not return before that child ends.
+	// would not return before that child ends. With it, Wait gives
+	// ErrWaitDelay: the list may be cut off, so the scan has failed.
 	ps.WaitDelay = pipeWait
 	if err := ps.Start(); err != nil {
 		return "", 0, err
 	}
 	ended := make(chan error, 1)
-	go func() {
-		err := ps.Wait()
-		if errors.Is(err, exec.ErrWaitDelay) {
-			err = nil // ps itself has succeeded, and all it wrote is there
-		}
-		ended <- err
-	}()
+	go func() { ended <- ps.Wait() }()
 	err, ok := within(ended, left)
 	if !ok {
 		_ = ps.Process.Kill()
 		s.hung = ended
 		return "", 0, errHung
 	}
-	return out.String(), ps.Process.Pid, err
+	if err != nil {
+		return "", 0, err
+	}
+	return out.String(), ps.Process.Pid, nil
 }
 
 // within waits for a result, which counts also if it comes just at the end.
