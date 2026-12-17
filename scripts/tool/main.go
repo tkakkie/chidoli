@@ -9,7 +9,7 @@
 //	                                    QUIT and TERM no longer ignored
 //	tool kill-after <seconds> <pid>     sleep, then kill the process
 //	tool supervise ...                  run a command; see supervise.go
-//	tool anchor                         for supervise only
+//	tool anchor <group>                 for supervise only
 //	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
@@ -58,8 +58,8 @@ func run(args []string) (int, error) {
 		return 2, defaultSignals(args[1:])
 	case len(args) >= 1 && args[0] == "supervise":
 		return supervise(args[1:])
-	case len(args) == 1 && args[0] == "anchor":
-		return anchor()
+	case len(args) == 2 && args[0] == "anchor":
+		return anchor(args[1])
 	case len(args) == 3 && args[0] == "kill-after":
 		n, err := numbers(args[1:])
 		if err != nil {

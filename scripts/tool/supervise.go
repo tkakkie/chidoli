@@ -21,11 +21,12 @@ import (
 //	tool supervise <caller-pid> <limit-seconds|0> <grace-seconds> -- <command> ...
 //
 // <caller-pid> is the PID of the script that starts it ($$); if that is not
-// the supervisor's parent any more, nothing is started (exit 125).
+// the supervisor's parent any more, nothing is started (exit 125). The times
+// are whole numbers below 2^31.
 // The supervisor puts itself in a process group of its own and the command
 // in another, with default signal handling. While the command runs, it
-// notes every process that belongs to it, by PID and start time, every half
-// second: the command's process group and every descendant, so it still
+// notes every process that belongs to it, by PID and start time, about every
+// half second: the command's process group and every descendant, so it still
 // knows a process that later moves to another process group or is left as
 // an orphan. On Linux it also finds every process carrying an environment
 // mark (CHIDOLI_SUPERVISED_<id>=1) that the command's descendants inherit.
@@ -35,16 +36,18 @@ import (
 //   - within a fifth of a second after its caller dies, even by SIGKILL and
 //     even if nobody reaps the caller (the supervisor is re-parented): 125;
 //   - when the command exits: whatever it left behind is stopped, and the
-//     supervisor exits with the command's status (128 + signal if killed).
+//     supervisor exits with the command's status (128 + signal if killed);
+//   - when the anchor (below) cannot start: 2.
 //
+// A command that cannot be started gives 127.
 // If a process scan fails, the command's process group is still stopped.
 // The command's process group is kept by an anchor process until the end,
 // so its number is never reused while it may be signalled; processes are
 // known by PID and start time (on Linux in clock ticks).
 // Stopping: everything found is frozen (SIGSTOP), sent TERM and CONT, given
 // <grace> seconds, then killed (KILL). Works on Linux and macOS. A process
-// that leaves the command's process group and is orphaned within half a
-// second of starting can be missed (on Linux only if it also clears its
+// that leaves the command's process group and is orphaned before a scan has
+// seen it, so within about half a second of starting, can be missed (on Linux only if it also clears its
 // environment); catching those needs containment by the system.
 type supervisor struct {
 	pid    int            // the command, and its process group
@@ -69,7 +72,10 @@ func supervise(args []string) (int, error) {
 	if err != nil {
 		return 2, err
 	}
-	caller, limit, grace, command := n[0], n[1], n[2], args[4:]
+	caller, limit, grace, command := n[0], n[1], time.Duration(n[2])*time.Second, args[4:]
+	if args[0][0] == '0' {
+		return 2, errors.New("not a PID: " + args[0])
+	}
 	if syscall.Getppid() != caller { // it died before we started
 		return callerGone, nil
 	}
@@ -83,7 +89,7 @@ func supervise(args []string) (int, error) {
 		known: map[int]string{},
 	}
 	path, err := exec.LookPath(command[0])
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrDot) { // a relative entry of PATH is fine
 		return notFound, err
 	}
 	// Signals with a handler, and those the Go runtime handles, get their
@@ -103,7 +109,7 @@ func supervise(args []string) (int, error) {
 	// if it has ended already.
 	release, err := s.startAnchor()
 	if err != nil {
-		s.stopAll(time.Duration(grace) * time.Second)
+		s.stopAll(grace)
 		s.reap(0)
 		return 2, fmt.Errorf("anchor: %w", err)
 	}
@@ -140,7 +146,7 @@ func supervise(args []string) (int, error) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	s.stopAll(time.Duration(grace) * time.Second)
+	s.stopAll(grace)
 	if !ended {
 		status, _ = s.reap(0)
 	}
@@ -165,37 +171,58 @@ func (s *supervisor) reap(options int) (syscall.WaitStatus, bool) {
 	}
 }
 
-// startAnchor starts this program again as "tool anchor" in the command's
-// process group, so the group's number cannot be reused while it may still
-// be signalled. The anchor ends when release is called, or by itself when
-// the supervisor dies, because that closes the pipe it reads.
+// startAnchor starts this program again as "tool anchor", which joins the
+// command's process group, so the group's number cannot be reused while it
+// may still be signalled. It returns once the anchor has joined. The anchor
+// ends when release is called, or by itself when the supervisor dies,
+// because that closes the pipe it reads.
 func (s *supervisor) startAnchor() (release func(), err error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(self, "anchor")
+	cmd := exec.Command(self, "anchor", strconv.Itoa(s.pid))
+	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pgid: s.pid}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	s.anchor = cmd.Process.Pid
-	return func() {
+	release = func() {
 		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
 		_ = in.Close()
-	}, nil
+		_ = cmd.Wait()
+	}
+	if _, err := io.ReadFull(out, make([]byte, 1)); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
 }
 
-// anchor keeps its process group in use until its input ends.
-func anchor() (int, error) {
-	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
-	_, err := io.Copy(io.Discard, os.Stdin)
+// anchor joins the process group, says so with one byte, and keeps the
+// group in use until its input ends. It ignores the signals first: the
+// command may send them to its own group at any moment.
+func anchor(group string) (int, error) {
+	n, err := numbers([]string{group})
 	if err != nil {
+		return 2, err
+	}
+	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	if err := syscall.Setpgid(0, n[0]); err != nil {
+		return 2, err
+	}
+	if _, err := os.Stdout.Write([]byte{'\n'}); err != nil {
+		return 2, err
+	}
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
 		return 2, err
 	}
 	return 0, nil
@@ -298,10 +325,11 @@ func (s *supervisor) members() []int {
 	return ours
 }
 
-// signal sends the signal to the command's process group, so that a failed
-// scan still stops it, and to each of the processes.
-func (s *supervisor) signal(sig syscall.Signal, pids []int) {
-	_ = syscall.Kill(-s.pid, sig)
+// toGroup sends the signal to the command's process group, so that a failed
+// scan still stops it. A process that is gone is no error, here and below.
+func (s *supervisor) toGroup(sig syscall.Signal) { _ = syscall.Kill(-s.pid, sig) }
+
+func toEach(sig syscall.Signal, pids []int) {
 	for _, pid := range pids {
 		_ = syscall.Kill(pid, sig)
 	}
@@ -315,7 +343,7 @@ func (s *supervisor) left() ([]int, bool) {
 }
 
 func (s *supervisor) stopAll(grace time.Duration) {
-	s.signal(syscall.SIGSTOP, nil)
+	s.toGroup(syscall.SIGSTOP)
 	frozen := map[int]bool{}
 	var all []int
 	for range 3 { // freeze, and look again for anything just forked
@@ -329,15 +357,17 @@ func (s *supervisor) stopAll(grace time.Duration) {
 		if len(found) == 0 {
 			break
 		}
-		s.signal(syscall.SIGSTOP, found)
+		toEach(syscall.SIGSTOP, found)
 		all = append(all, found...)
 	}
-	s.signal(syscall.SIGTERM, all)
-	s.signal(syscall.SIGCONT, all)
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGCONT} {
+		s.toGroup(sig)
+		toEach(sig, all)
+	}
 	// Zombies do not count as left.
 	for end := time.Now().Add(grace); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 		if _, some := s.left(); !some {
-			return
+			break // and look once more below
 		}
 	}
 	for range 5 {
@@ -345,7 +375,8 @@ func (s *supervisor) stopAll(grace time.Duration) {
 		if !some {
 			return
 		}
-		s.signal(syscall.SIGKILL, pids)
+		toEach(syscall.SIGKILL, pids)
+		s.toGroup(syscall.SIGKILL)
 		time.Sleep(50 * time.Millisecond)
 	}
 }
