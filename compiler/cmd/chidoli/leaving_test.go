@@ -104,6 +104,58 @@ fn main() {
 		"0\n4\n5\n6\n7\n8\n9\n0\n4\n5\n6\n7\n8\n-1\n", "", "--sanitize")
 }
 
+// 7.9, 7.12, 14.15. The outer call needs the capacity held by the inner arena.
+func TestArenaClosesBeforeOuterDefer(t *testing.T) {
+	for _, exit := range []struct{ name, statement string }{
+		{"return", "return Some(0)"},
+		{"break", "break"},
+		{"continue", "continue"},
+		{"propagate", "let x = checked_div(1, 0)?"},
+	} {
+		t.Run(exit.name, func(t *testing.T) {
+			runProgram(t, fmt.Sprintf(`fn full() {
+    arena all(1073741824) {}
+}
+
+fn work() -> Option[i64] {
+    for i in 0..1 {
+        defer full()
+        arena a(8) {
+            %s
+        }
+    }
+    return Some(0)
+}
+
+fn main() {
+    let result = work()
+    print(1)
+}
+`, exit.statement), "1\n", "", "--sanitize")
+		})
+	}
+}
+
+// 7.7, 7.12. Both exits after the inner loop run the outer body's call.
+func TestDeferAfterInnerLoop(t *testing.T) {
+	runProgram(t, `fn main() {
+    for i in 0..3 {
+        defer print(i)
+        for j in 0..2 {
+            print(10 + j)
+        }
+        if i == 0 {
+            continue
+        }
+        if i == 1 {
+            break
+        }
+    }
+    print(99)
+}
+`, "10\n11\n0\n10\n11\n1\n99\n", "", "--sanitize")
+}
+
 // 6.17, 7.11. Each operand logs its evaluation. Failure skips the
 // remaining arguments, enclosing call, bounds check or arm selection.
 func TestPropagationOrder(t *testing.T) {
