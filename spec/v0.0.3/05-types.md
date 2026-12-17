@@ -300,7 +300,7 @@ Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
 What 6.2 says about a pair in `wrapping_add` holds for these functions too.
 
 In a constant expression (6.9) a `case_value`, `Some`, `None`, `Ok`, `Err` and
-the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002), and `None(1)` is E3005 as anywhere else.
+the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002), and a call of `None`, with any number of arguments, is E3005 as anywhere else.
 The zero value of a union, for `zeroed()` and `alloc_zeroed`, is its first
 declared case, with the zero value of the payload if it has one. So the zero value of an `Option` is `None`, and that of
 a `Result[T, E]` is `Ok` with the zero value of `T`. The zero value of a distinct type is that of its base type.
