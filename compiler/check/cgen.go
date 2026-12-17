@@ -82,8 +82,9 @@ type cGenerator struct {
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string
 	paramAccess                                   map[string]string
-	arenaMarks                                    []string
-	loopArenaDepth                                int
+	blocks                                        []exitBlock
+	destination, returnValue                      string
+	loopDepth                                     int
 	types, declarations, initializers, globalInit strings.Builder
 	code                                          *bufio.Writer
 }
@@ -472,7 +473,16 @@ func (g *cGenerator) function(fn *ast.Function) {
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
 	}
-	g.blockCode(fn.Body)
+	g.destination, g.returnValue = "", ""
+	exits := g.bodyInfo.exits[fn]
+	if exits.hasDefer {
+		g.destination = g.temp()
+		g.emit(fn.Position(), "int %s;", g.destination)
+	}
+	if fn.Result != nil && (exits.hasDefer || exits.propagates) {
+		g.returnValue = g.storage(fn.Position(), g.resolve(fn.Result), "")
+	}
+	g.blockCode(fn.Body, "")
 	if fn.Result != nil {
 		// The checker has proved that control cannot reach this point.
 		g.emit(fn.Body.Close, "__builtin_unreachable();")
@@ -541,10 +551,11 @@ func (g *cGenerator) info(e ast.Expr) bodyExpression {
 	return info
 }
 
-func (g *cGenerator) blockCode(block *ast.Block) {
+func (g *cGenerator) blockCode(block *ast.Block, mark string) {
+	depth := len(g.blocks)
+	g.blocks = append(g.blocks, exitBlock{mark: mark})
 	for _, stmt := range block.Stmts {
 		at := stmt.Position()
-		// exhaustiveness: omit *Defer
 		switch n := stmt.(type) {
 		case *ast.Match:
 			g.matchCode(n)
@@ -571,50 +582,35 @@ func (g *cGenerator) blockCode(block *ast.Block) {
 			g.ifCode(n)
 		case *ast.For:
 			g.loopCode(n)
+		case *ast.Defer:
+			b := &g.blocks[depth]
+			b.calls = append(b.calls, deferredCall{n.Call, g.temp()})
 		case *ast.Jump:
-			switch n.Keyword {
-			case "return":
-				var value string
-				if n.Value != nil {
-					value = " " + g.expression(n.Value)
-				}
-				g.closeArenas(at, 0)
-				g.emit(at, "return%s;", value)
-			case "break", "continue":
-				g.closeArenas(at, g.loopArenaDepth)
-				g.emit(at, "%s;", n.Keyword)
-			default:
-				panic("unexpected jump keyword")
+			var value string
+			if n.Value != nil {
+				value = g.expression(n.Value)
 			}
+			g.leave(at, n.Keyword, value)
 		case *ast.Arena:
 			g.arenaCode(n)
 		default:
 			panic("unexpected statement syntax")
 		}
 	}
+	g.leave(block.Close, "", "")
+	g.finishBlock(block.Close)
 }
 
 func (g *cGenerator) arenaCode(n *ast.Arena) {
 	at := n.Position()
 	g.emit(at, "{")
 	capacity := g.expression(n.Capacity)
-	depth, mark := len(g.arenaMarks), g.temp()
+	mark := g.temp()
 	g.emit(at, "chd_arena_mark %s;", mark)
 	g.emit(at, "%s.chd_open = chd_open; %s.chd_top = chd_top;", mark, mark)
 	g.emit(at, "chd_arena %s = chd_begin_arena(%s, %d, %d);", user(n.Name.Text), capacity, at.Line, at.Column)
-	g.arenaMarks = append(g.arenaMarks, mark)
-	g.blockCode(n.Body)
-	g.closeArenas(n.Body.Close, depth)
-	g.arenaMarks = g.arenaMarks[:depth]
+	g.blockCode(n.Body, mark)
 	g.emit(n.Body.Close, "}")
-}
-
-func (g *cGenerator) closeArenas(at lexer.Position, depth int) {
-	// The outermost arena being closed has the counters for the whole exit.
-	if depth < len(g.arenaMarks) {
-		mark := g.arenaMarks[depth]
-		g.emit(at, "chd_open = %s.chd_open; chd_top = %s.chd_top;", mark, mark)
-	}
 }
 
 func (g *cGenerator) ifCode(n *ast.If) {
@@ -625,18 +621,18 @@ func (g *cGenerator) ifCode(n *ast.If) {
 	for n.ElseIf != nil {
 		cond := g.expression(n.Cond)
 		g.emit(n.Position(), "if (%s) {", cond)
-		g.blockCode(n.Then)
+		g.blockCode(n.Then, "")
 		g.emit(n.Then.Close, "goto %s;", end)
 		g.emit(n.Then.Close, "}")
 		n = n.ElseIf
 	}
 	cond := g.expression(n.Cond)
 	g.emit(n.Position(), "if (%s) {", cond)
-	g.blockCode(n.Then)
+	g.blockCode(n.Then, "")
 	close := n.Then.Close
 	if n.Else != nil {
 		g.emit(close, "} else {")
-		g.blockCode(n.Else)
+		g.blockCode(n.Else, "")
 		close = n.Else.Close
 	}
 	g.emit(close, "}")
@@ -656,9 +652,9 @@ func (g *cGenerator) loopCode(n *ast.For) {
 			g.emit(n.Position(), "if (!%s) break;", g.expression(n.Cond))
 		}
 	}
-	oldDepth := g.loopArenaDepth
-	g.loopArenaDepth = len(g.arenaMarks)
-	g.blockCode(n.Body)
-	g.loopArenaDepth = oldDepth
+	oldDepth := g.loopDepth
+	g.loopDepth = len(g.blocks)
+	g.blockCode(n.Body, "")
+	g.loopDepth = oldDepth
 	g.emit(n.Body.Close, "}")
 }

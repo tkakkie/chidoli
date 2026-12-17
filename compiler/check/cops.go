@@ -15,8 +15,9 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	t := info.typ
 	at := e.Position()
 	// exhaustiveness: omit *Group
-	// exhaustiveness: omit *Propagate
 	switch n := e.(type) {
+	case *ast.Propagate:
+		return g.propagate(n)
 	case *ast.CaseValue:
 		var payload string
 		if len(n.Args) != 0 {
@@ -157,13 +158,12 @@ descend:
 		e = ungroup(e)
 		var base ast.Expr
 		// exhaustiveness: omit *Group
-		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := e.(type) {
 		case *ast.Field:
 			base = n.Base
 		case *ast.Index:
 			base = n.Base
-		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+		case *ast.Propagate, *ast.CaseValue, *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
 			if load {
 				designator.WriteString(g.expression(n))
 			} else {

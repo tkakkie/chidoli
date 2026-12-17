@@ -16,6 +16,7 @@ type bodyInfo struct {
 	payloads       map[*ast.Block]*checkedType
 	bindingCounts  map[*ast.Function]int
 	frameCosts     map[*ast.Function]int64
+	exits          map[*ast.Function]exitInfo
 	compositeTypes []*checkedType
 }
 
@@ -27,6 +28,7 @@ func newBodyInfo(program *ast.Program) *bodyInfo {
 		payloads:      make(map[*ast.Block]*checkedType),
 		bindingCounts: make(map[*ast.Function]int),
 		frameCosts:    make(map[*ast.Function]int64),
+		exits:         make(map[*ast.Function]exitInfo),
 	}
 }
 
@@ -55,10 +57,13 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	return e
 }
 
+type exitInfo struct{ hasDefer, propagates bool }
+
 type flowCheck struct {
 	*bodyInfo
-	first       *lexer.Diagnostic
-	frameCost   int64
+	first     *lexer.Diagnostic
+	frameCost int64
+	exitInfo
 	setDepth    int
 	localDepth  []int
 	places      []ast.Expr
@@ -93,6 +98,7 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 				f.localDepth = f.localDepth[:count]
 				clear(f.localDepth)
 			}
+			f.exitInfo = exitInfo{}
 			f.frameCost = 256 + c.layout(c.resolve(n.Result))
 			for _, p := range n.Params {
 				if p.Mode.Kind != "" {
@@ -103,6 +109,7 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)
 			f.frameCosts[n] = f.frameCost
+			f.exits[n] = f.exitInfo
 			if n.Result != nil && end.reachable {
 				f.error(n.Body.Close, "E5005", "function can reach the end without returning a value")
 			}
@@ -169,6 +176,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		}
 		return end
 	case *ast.Defer:
+		f.hasDefer = true
 		f.arguments(n.Call, path)
 	case *ast.Binding:
 		b := f.bindings[n]
@@ -312,6 +320,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 		// exhaustiveness: omit *Group
 		switch n := node.(type) {
 		case *ast.Propagate:
+			f.propagates = true
 			// Only the success path continues, with unchanged initialization.
 			node, count, read = n.Value, true, true
 			continue
