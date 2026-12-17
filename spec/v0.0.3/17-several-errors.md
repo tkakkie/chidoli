@@ -13,7 +13,7 @@ Constants that all depend on each other, directly or not, form one cycle togethe
 unions that all contain each other form one cycle with one E4011 (5.4), whatever other errors they have.
 
 Section 13.3 says which error of a declaration it is. The errors are reported in the order of
-their anchors.
+their anchors, a missing `main` first.
 
 Rejected. Reported are E4005 at `z`, E3001 at `cuont` and E4001 at `true`, in this order:
 
@@ -43,6 +43,9 @@ With a second error in `main`, such as `print(unknown)`, either of the two may b
   of the name has none; this includes a predeclared name (2.6) that such a declaration tries to take; or
 - it is the name of a struct, union or constant in a cycle (5.4, 6.10), wherever the cycle is reported; or
 - it is `main`, and no declaration has this name.
+
+Which errors a declaration has is decided here as 13.3 says, before any name counts as doubtful. Then the following applies to all doubtful names at once. If no
+error would be left to report, the one whose anchor comes first is reported after all.
 
 Wherever a declaration uses a doubtful name where a top-level or predeclared name is looked up (4.5), so not as the name of a field, a case or
 a local, and does not mean itself, the name counts as one that has an
