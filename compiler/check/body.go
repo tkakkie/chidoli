@@ -19,13 +19,22 @@ func (c *checker) checkBodies(program *ast.Program) {
 		if !ok {
 			continue
 		}
+		c.current = fn
+		if c.problems != nil {
+			c.missingHelp = nil
+		}
 		c.locals = make(map[string]*local)
 		c.nextBindingID = 0
 		for _, param := range fn.Params {
-			c.locals[param.Name.Text] = &local{typ: c.resolveParam(param), mutable: param.Mode.Kind == "mut"}
+			c.locals[param.Name.Text] = &local{typ: c.resolveParam(param).valueContext(), mutable: param.Mode.Kind == "mut"}
 		}
-		c.result = c.resolveIn(fn.Result, resultType)
+		c.result = c.resolveIn(fn.Result, resultType).valueContext()
 		c.block(fn.Body)
+		if d := c.problems[fn]; d.Code == "E4026" && c.limitHelp > 0 {
+			d.Help = c.missingHelp()
+			c.problems[fn] = d
+			c.limitHelp--
+		}
 		c.result = nil
 		c.bodyInfo.bindingCounts[fn] = c.nextBindingID
 		c.locals = nil

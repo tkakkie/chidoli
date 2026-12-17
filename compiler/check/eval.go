@@ -30,8 +30,10 @@ func immediate(t *checkedType, v *value) expression {
 }
 
 func computed(t *checkedType, args []expression, apply func([]*value) *value) expression {
+	// An unknown operand prevents evaluation, but by itself does not
+	// invalidate a result type supplied by the declaration or context.
 	for _, arg := range args {
-		if !arg.known() {
+		if arg.bad {
 			return invalid()
 		}
 	}
@@ -58,11 +60,21 @@ func (c *checker) globalValue(d *ast.Binding) *value {
 		return nil
 	}
 	if g.evaluated {
+		g.initializer = expression{}
 		c.replay(d)
 		return g.value
 	}
 	if c.preparing {
 		defer c.finishCapture(d, c.startCapture())
+	}
+	if c.problems != nil {
+		if _, bad := c.problems[d]; bad || c.layout(g.typ) == 0 {
+			g.initializer = expression{}
+			g.evaluated = true
+			return nil
+		}
+		defer func(outer *global) { c.evaluating = outer }(c.evaluating)
+		c.evaluating = g
 	}
 	g.value = c.evaluate(g.initializer)
 	g.initializer = expression{}
@@ -74,13 +86,26 @@ func (c *checker) globalValue(d *ast.Binding) *value {
 func (c *checker) ready(e expression) bool {
 	var inline [8][]expression
 	stack := inline[:0]
+	ready := true
 	for {
 		if !e.known() || c.layout(e.typ) == 0 {
 			return false
 		}
 		if e.global != nil {
+			if c.problems != nil {
+				input := c.globals[e.global]
+				if c.evaluating == nil {
+					input.needed = true // array length
+				} else {
+					c.evaluating.inputs = append(c.evaluating.inputs, input)
+				}
+			}
 			if c.globalValue(e.global) == nil {
-				return false
+				if c.problems == nil {
+					return false
+				}
+				// Still record every other input needed by this length.
+				ready = false
 			}
 		} else if args := e.op.args; len(args) != 0 {
 			stack = append(stack, args[1:])
@@ -91,7 +116,7 @@ func (c *checker) ready(e expression) bool {
 			stack = stack[:len(stack)-1]
 		}
 		if len(stack) == 0 {
-			return true
+			return ready
 		}
 		i := len(stack) - 1
 		e, stack[i] = stack[i][0], stack[i][1:]
@@ -205,12 +230,12 @@ func convert(v *value, from, to *checkedType, at lexer.Position) *value {
 }
 
 func (c *checker) operatorResult(t *checkedType, op lexer.Token, args ...expression) expression {
-	if !c.constantContext() {
-		for _, arg := range args {
-			if !arg.known() {
-				return invalid()
-			}
+	for _, arg := range args {
+		if !arg.known() {
+			return invalid()
 		}
+	}
+	if !c.constantContext() {
 		return expression{typ: t}
 	}
 	return operationExpr(t, op, args...)

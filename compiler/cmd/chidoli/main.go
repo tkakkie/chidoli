@@ -188,7 +188,7 @@ func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int 
 	return signals.pending()
 }
 
-func sourceToC(options options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *lexer.Diagnostic, error) {
+func sourceToC(options options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *check.Diagnostics, error) {
 	tree, diagnostic := parseSource(source)
 	if diagnostic != nil {
 		return nil, diagnostic, nil
@@ -218,12 +218,16 @@ func checkSource(path string, source []byte, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func parseSource(source []byte) (*ast.Program, *lexer.Diagnostic) {
+func parseSource(source []byte) (*ast.Program, *check.Diagnostics) {
 	tokens, diagnostic := lexer.Scan(source)
 	if diagnostic != nil {
-		return nil, diagnostic
+		return nil, &check.Diagnostics{Diagnostic: *diagnostic}
 	}
-	return parser.Parse(tokens)
+	tree, diagnostic := parser.Parse(tokens)
+	if diagnostic != nil {
+		return nil, &check.Diagnostics{Diagnostic: *diagnostic}
+	}
+	return tree, nil
 }
 
 type cOutput struct {

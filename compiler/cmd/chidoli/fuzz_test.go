@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 // FuzzSourceToC checks the in-process part of build against rules 12.3 and 15.6.
@@ -68,6 +70,25 @@ func FuzzSourceToC(f *testing.F) {
 			}
 			if diagnostic != nil {
 				diagnostics[i] = diagnostic.Format(opts.source)
+				if i == 0 && (len(diagnostic.Rest) != 0 || diagnostic.More != 0) {
+					p, failure := parseSource(source)
+					if failure != nil || len(diagnostic.Rest) >= 20 || diagnostic.More != 0 && len(diagnostic.Rest) != 19 {
+						t.Fatalf("invalid report length: %s", diagnostics[i])
+					}
+					next, last := 0, -1
+					for j, d := range append([]lexer.Diagnostic{diagnostic.Diagnostic}, diagnostic.Rest...) {
+						if d.Code == "E3006" && d.Line == 1 && d.Column == 1 && j == 0 {
+							continue // Missing main belongs to no declaration.
+						}
+						for next < len(p.Decls) && p.Decls[next].Position().Line <= d.Line {
+							next++
+						}
+						if next-1 <= last || d.Code == "" || d.Column < 1 {
+							t.Fatalf("invalid declaration order: %s", diagnostics[i])
+						}
+						last = next - 1
+					}
+				}
 				if strings.TrimSpace(diagnostic.Code) == "" || diagnostic.Line < 1 || diagnostic.Column < 1 {
 					t.Fatalf("diagnostic missing code or position: %s", diagnostics[i])
 				}

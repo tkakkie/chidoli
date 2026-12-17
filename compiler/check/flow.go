@@ -116,6 +116,10 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 			if f.frameCost > stackBudget {
 				f.error(n.Name.Position, "E4019", "function frame cost exceeds the stack budget")
 			}
+			if f.first != nil && c.problems != nil {
+				c.problems[n] = *f.first
+				f.first = nil
+			}
 		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Distinct, *ast.Extern:
 		default:
 			panic("unexpected declaration")

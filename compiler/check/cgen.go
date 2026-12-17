@@ -16,12 +16,12 @@ import (
 // Translate checks program and, on success, writes its standalone C translation.
 // The returned costs are keyed by the C symbols checked against -fstack-usage.
 // Zero denotes an external wrapper with a fixed frame limit (19.2).
-func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *lexer.Diagnostic, error) {
+func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *Diagnostics, error) {
 	return Recording{}.Translate(program, path, virtualClock, out)
 }
 
-func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *lexer.Diagnostic, error) {
-	c, diagnostic := analyze(program)
+func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *Diagnostics, error) {
+	c, diagnostic := analyzeAll(program, nil)
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}

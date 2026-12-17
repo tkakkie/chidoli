@@ -12,6 +12,9 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	for _, decl := range decls {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
 		element := func(target ast.Decl, view ast.Type) {
+			if view != nil && c.problems != nil {
+				return // A forbidden view cannot contribute containment.
+			}
 			add(target)
 			if view != nil {
 				views[decl] = view
@@ -54,10 +57,14 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 		var first ast.Decl
 		for _, d := range component {
+			c.cyclic[d] = true
+			t := c.records[d]
+			t.layoutStarted, t.copyKind = true, copyUnknown
 			if first == nil || earlier(d, first) {
 				first = d
 			}
 		}
+		c.current = first
 		if u, ok := first.(*ast.Union); ok {
 			c.error(u.Name.Position, "E4011", "recursive union", "")
 		} else {
@@ -72,21 +79,57 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 		var first *ast.Binding
 		for _, d := range component {
+			c.current = d
 			if view := views[d]; view != nil {
 				c.error(view.Position(), "E4020", "type is not allowed here", "")
 				return
 			}
 			if g, ok := d.(*ast.Binding); ok {
+				c.cyclic[g] = true
+				c.globals[g].typing, c.globals[g].evaluated = true, true
 				if first == nil || earlier(g, first) {
 					first = g
 				}
 			}
 		}
 		if first != nil {
+			c.current = first
 			c.error(first.Name.Position, "E7003", "cycle among global constants", "")
+			// A length can close a cycle through several records. Prepare
+			// those records in containment order before the constants.
+			// Outside this component, users still need the declared types
+			// of cyclic constants (6.10).
+			if len(component) > 1 {
+				order = order[:len(order)-len(component)]
+				order = appendCycle(order, component, containment)
+			}
 		}
 	})
 	return order
+}
+
+func appendCycle(order, group []ast.Decl, containment map[ast.Decl][]ast.Decl) []ast.Decl {
+	edges := make(map[ast.Decl][]ast.Decl)
+	var records, constants []ast.Decl
+	for _, d := range group {
+		if _, ok := d.(*ast.Binding); ok {
+			constants = append(constants, d)
+		} else {
+			records = append(records, d)
+			edges[d] = nil
+		}
+	}
+	for _, d := range records {
+		for _, target := range containment[d] {
+			if _, inside := edges[target]; inside {
+				edges[d] = append(edges[d], target)
+			}
+		}
+	}
+	components(records, edges, func(group []ast.Decl, _ bool) {
+		order = append(order, group...)
+	})
+	return append(order, constants...)
 }
 
 func earlier(a, b ast.Node) bool {

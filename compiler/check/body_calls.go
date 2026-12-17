@@ -92,6 +92,10 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedTy
 
 func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expression {
 	name := n.Callee.Text
+	if c.hidden(name) {
+		c.uncheckedArguments(n)
+		return invalid()
+	}
 	decl := c.names[name]
 	fn, userFunction := decl.(*ast.Function)
 	if ext, ok := decl.(*ast.Extern); ok {
@@ -123,18 +127,18 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		}
 		t := unknown
 		if fn.Result != nil {
-			t = c.resolveIn(fn.Result, resultType)
+			t = c.resolveIn(fn.Result, resultType).valueContext()
 		}
 		for i, node := range n.Args {
 			param := fn.Params[i]
-			want := c.resolveParam(param)
+			want := c.resolveParam(param).valueContext()
 			var arg expression
 			if param.Mode.Kind == "" {
 				arg = c.unmarkedArgument(node, want, true)
 			} else {
 				arg = c.borrowArgument(node, want, param.Mode.Kind == "mut", false)
 			}
-			if !arg.known() {
+			if arg.bad {
 				t = unknown
 			}
 		}
