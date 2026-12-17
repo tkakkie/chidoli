@@ -14,8 +14,7 @@ import (
 func TestPendingV003Syntax(t *testing.T) {
 	for _, source := range []string{
 		"@extern \"f\" fn f()\nfn main() {}",
-		"fn main() {\nlet x = Some(1)\n@defer print(1)\n}",
-		"fn f() -> Option[i64] {\nreturn Some(checked_add(1, 2)@?)\n}\nfn main() {\ndefer print(1)\n}",
+		"fn f() -> Option[i64] {\n    return Some(checked_add(1, 2)?)\n}\n@extern \"g\" fn g()\nfn main() {\n    defer print(1)\n}",
 	} {
 		t.Run(source, func(t *testing.T) {
 			source, at := marked(t, source)
