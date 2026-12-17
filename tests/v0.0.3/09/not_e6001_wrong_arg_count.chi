@@ -1,0 +1,8 @@
+// rule: 9.3, 6.19, 13.3
+// expect: compile-error E4007 line 7 column 5
+fn take(x: i32) {}
+
+fn main() {
+    let a: [2]i32 = [1, 2]
+    take(a, 0)
+}

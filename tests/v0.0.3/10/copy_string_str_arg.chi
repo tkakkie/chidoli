@@ -1,0 +1,8 @@
+// rule: 10.2, 10.7
+// expect: compile-error E4001 line 5 column 36
+fn main() {
+    arena a(64) {
+        let s = copy_string(mut a, "Hi")
+        print(s)
+    }
+}

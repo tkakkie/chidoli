@@ -1,0 +1,25 @@
+// rule: 10.1, 10.5
+// expect: run
+// stdout:
+// 1
+// 1
+// 1
+// 2
+// 0
+// end
+fn next_val(counter: mut i64) -> i64 {
+    counter += 1
+    print(counter)
+    return counter
+}
+
+fn main() {
+    arena frame(64) {
+        var c: i64 = 0
+        let a: []i64 = alloc_filled(mut frame, 2, next_val(mut c))
+        print(a[0])
+        print(a[1])
+        let b: []i64 = alloc_filled(mut frame, 0, next_val(mut c))
+        print(b.len)
+    }
+}

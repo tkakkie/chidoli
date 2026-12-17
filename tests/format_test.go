@@ -17,7 +17,10 @@ var (
 	ruleLineRe      = regexp.MustCompile(`^// rule: ([1-9][0-9]*)\.[1-9][0-9]*(, [1-9][0-9]*\.[1-9][0-9]*)*$`)
 	expectCompileRe = regexp.MustCompile(`^// expect: compile-error (E[0-9]{4}) line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
 	expectStopRe    = regexp.MustCompile(`^// expect: stop (R[0-9]{4}) line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
+	moreErrorsRe    = regexp.MustCompile(`^// more-errors: ([1-9][0-9]*)$`)
 )
+
+const maxReportedErrors = 20
 
 type expectKind string
 
@@ -27,18 +30,32 @@ const (
 	expectStop         expectKind = "stop"
 )
 
+type expectedError struct {
+	code   string
+	line   int
+	column int
+}
+
 type testHeader struct {
 	mainSection int
 	kind        expectKind
 	code        string
 	line        int
 	column      int
+	errors      []expectedError
+	moreErrors  int
 	stdout      string
 }
 
 type headerIssue struct {
 	line int
 	msg  string
+}
+
+func isStrayHeaderDirective(line string) bool {
+	return strings.HasPrefix(line, "// expect:") ||
+		strings.HasPrefix(line, "// more-errors:") ||
+		strings.HasPrefix(line, "// stdout:")
 }
 
 func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
@@ -71,6 +88,7 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 		hdr.code = m[1]
 		hdr.line, _ = strconv.Atoi(m[2])
 		hdr.column, _ = strconv.Atoi(m[3])
+		hdr.errors = append(hdr.errors, expectedError{code: hdr.code, line: hdr.line, column: hdr.column})
 	case expectStopRe.MatchString(expectLine):
 		m := expectStopRe.FindStringSubmatch(expectLine)
 		hdr.kind = expectStop
@@ -81,37 +99,122 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 		issues = append(issues, headerIssue{2, fmt.Sprintf("invalid expect header %q", expectLine)})
 	}
 
-	if len(lines) < 3 {
-		return hdr, issues
-	}
-	third := strings.TrimSuffix(lines[2], "\r")
-	if !strings.HasPrefix(third, "// stdout:") {
-		return hdr, issues
-	}
-	if third != "// stdout:" {
-		return hdr, append(issues, headerIssue{3, `stdout header must be exactly "// stdout:"`})
-	}
+	i := 2
 	if hdr.kind == expectCompileError {
-		return hdr, append(issues, headerIssue{3, "compile-error test must not have a stdout block"})
+		for i < len(lines) {
+			line := strings.TrimSuffix(lines[i], "\r")
+			if !strings.HasPrefix(line, "// expect:") {
+				break
+			}
+			m := expectCompileRe.FindStringSubmatch(line)
+			if m == nil {
+				if line == "// expect: run" || expectStopRe.MatchString(line) {
+					issues = append(issues, headerIssue{i + 1, "compile-error cannot be mixed with run or stop"})
+				} else {
+					issues = append(issues, headerIssue{i + 1, fmt.Sprintf("invalid expect header %q", line)})
+				}
+				i++
+				continue
+			}
+			errLine, _ := strconv.Atoi(m[2])
+			errCol, _ := strconv.Atoi(m[3])
+			prev := hdr.errors[len(hdr.errors)-1]
+			if errLine < prev.line || (errLine == prev.line && errCol <= prev.column) {
+				issues = append(issues, headerIssue{i + 1, fmt.Sprintf("compile-error line %d column %d is out of order after line %d column %d", errLine, errCol, prev.line, prev.column)})
+			}
+			hdr.errors = append(hdr.errors, expectedError{code: m[1], line: errLine, column: errCol})
+			if len(hdr.errors) > maxReportedErrors {
+				issues = append(issues, headerIssue{i + 1, fmt.Sprintf("at most %d compile-error lines allowed (17.3)", maxReportedErrors)})
+			}
+			i++
+		}
+		if i < len(lines) {
+			line := strings.TrimSuffix(lines[i], "\r")
+			if strings.HasPrefix(line, "// more-errors:") {
+				m := moreErrorsRe.FindStringSubmatch(line)
+				if m == nil {
+					issues = append(issues, headerIssue{i + 1, fmt.Sprintf("invalid more-errors header %q (expected positive integer)", line)})
+				} else {
+					n, err := strconv.Atoi(m[1])
+					if err != nil || n < 1 {
+						issues = append(issues, headerIssue{i + 1, fmt.Sprintf("invalid more-errors count %q", m[1])})
+					} else {
+						hdr.moreErrors = n
+					}
+				}
+				if len(hdr.errors) != maxReportedErrors {
+					issues = append(issues, headerIssue{i + 1, fmt.Sprintf("more-errors requires exactly %d compile-error lines, got %d (17.3)", maxReportedErrors, len(hdr.errors))})
+				}
+				i++
+			}
+		}
+		for i < len(lines) {
+			line := strings.TrimSuffix(lines[i], "\r")
+			if !strings.HasPrefix(line, "//") {
+				break
+			}
+			switch {
+			case strings.HasPrefix(line, "// stdout:"):
+				issues = append(issues, headerIssue{i + 1, "compile-error test must not have a stdout block"})
+			case strings.HasPrefix(line, "// expect:"):
+				issues = append(issues, headerIssue{i + 1, "expect line must not appear here"})
+			case strings.HasPrefix(line, "// more-errors:"):
+				issues = append(issues, headerIssue{i + 1, "more-errors line must not appear here"})
+			}
+			i++
+		}
+		return hdr, issues
 	}
 
-	var sb strings.Builder
-	for i := 3; i < len(lines); i++ {
+	if i < len(lines) {
 		line := strings.TrimSuffix(lines[i], "\r")
-		if line == "// end" {
-			hdr.stdout = sb.String()
-			return hdr, issues
-		}
-		if line == "//" {
-			sb.WriteByte('\n')
-		} else if strings.HasPrefix(line, "// ") {
-			sb.WriteString(line[3:])
-			sb.WriteByte('\n')
-		} else {
-			return hdr, append(issues, headerIssue{i + 1, `stdout line must be "//" or start with "// "`})
+		if strings.HasPrefix(line, "// stdout:") {
+			if line != "// stdout:" {
+				return hdr, append(issues, headerIssue{i + 1, `stdout header must be exactly "// stdout:"`})
+			}
+			var sb strings.Builder
+			closed := false
+			for j := i + 1; j < len(lines); j++ {
+				sl := strings.TrimSuffix(lines[j], "\r")
+				if sl == "// end" {
+					hdr.stdout = sb.String()
+					i = j + 1
+					closed = true
+					break
+				}
+				if sl == "//" {
+					sb.WriteByte('\n')
+				} else if strings.HasPrefix(sl, "// ") {
+					sb.WriteString(sl[3:])
+					sb.WriteByte('\n')
+				} else {
+					return hdr, append(issues, headerIssue{j + 1, `stdout line must be "//" or start with "// "`})
+				}
+			}
+			if !closed {
+				return hdr, append(issues, headerIssue{i + 1, `unterminated stdout block (missing "// end")`})
+			}
 		}
 	}
-	return hdr, append(issues, headerIssue{3, `unterminated stdout block (missing "// end")`})
+
+	for i < len(lines) {
+		line := strings.TrimSuffix(lines[i], "\r")
+		if !strings.HasPrefix(line, "//") {
+			break
+		}
+		if isStrayHeaderDirective(line) {
+			switch {
+			case strings.HasPrefix(line, "// more-errors:"):
+				issues = append(issues, headerIssue{i + 1, "more-errors is only allowed with compile-error"})
+			case strings.HasPrefix(line, "// expect:"):
+				issues = append(issues, headerIssue{i + 1, "run or stop test must not have additional expect lines"})
+			case strings.HasPrefix(line, "// stdout:"):
+				issues = append(issues, headerIssue{i + 1, "duplicate stdout block"})
+			}
+		}
+		i++
+	}
+	return hdr, issues
 }
 
 func TestConformanceFormat(t *testing.T) {

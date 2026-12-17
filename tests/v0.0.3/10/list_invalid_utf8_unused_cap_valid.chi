@@ -1,0 +1,18 @@
+// rule: 10.6, 10.7, 5.12
+// expect: run
+// stdout:
+// true
+// B
+// end
+fn main() {
+    arena ar(64) {
+        var l: List[u8] = alloc_list(mut ar, 4)
+        append(mut l, 65)
+        append(mut l, 255)
+        clear(mut l)
+        append(mut l, 66)
+        print(is_utf8(l))
+        let s = copy_string(mut ar, l)
+        print(s)
+    }
+}

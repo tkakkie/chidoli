@@ -1,0 +1,11 @@
+// rule: 6.6, 11.1, 11.2
+// expect: stop R0103 line 10 column 13
+// stdout:
+// 1
+// end
+fn main() {
+    let x: i64 = 1
+    let n: u64 = 18446744073709551615
+    print(x)
+    print(x << n)
+}

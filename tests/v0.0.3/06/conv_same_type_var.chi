@@ -1,0 +1,6 @@
+// rule: 6.14
+// expect: compile-error E4014 line 5 column 13
+fn main() {
+    let a: i32 = 1
+    let b = i32(a)
+}

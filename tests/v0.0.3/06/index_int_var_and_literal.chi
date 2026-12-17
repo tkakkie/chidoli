@@ -1,0 +1,12 @@
+// rule: 6.1, 6.2, 6.12
+// expect: run
+// stdout:
+// 10
+// 20
+// end
+fn main() {
+    let a: [3]i32 = [10, 20, 30]
+    let idx: i32 = 1
+    print(a[0])
+    print(a[idx])
+}

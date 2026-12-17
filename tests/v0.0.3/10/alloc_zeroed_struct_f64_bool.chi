@@ -1,0 +1,22 @@
+// rule: 10.1, 10.5
+// expect: run
+// stdout:
+// 0
+// false
+// 0
+// false
+// end
+struct Pair {
+    x: f64
+    ok: bool
+}
+
+fn main() {
+    arena frame(64) {
+        let items: []Pair = alloc_zeroed(mut frame, 2)
+        print(items[0].x)
+        print(items[0].ok)
+        print(items[1].x)
+        print(items[1].ok)
+    }
+}

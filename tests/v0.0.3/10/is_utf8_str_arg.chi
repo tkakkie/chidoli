@@ -1,0 +1,5 @@
+// rule: 10.2, 10.7
+// expect: compile-error E4001 line 4 column 19
+fn main() {
+    print(is_utf8("Hi"))
+}

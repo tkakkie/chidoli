@@ -1,0 +1,15 @@
+// rule: 6.18, 11.1, 11.2
+// expect: stop R0201 line 9 column 6
+// stdout:
+// 1
+// end
+fn main() {
+    var a: [2]i32 = zeroed()
+    print(1)
+    a[5] = f()
+}
+
+fn f() -> i32 {
+    print(2)
+    return 0
+}

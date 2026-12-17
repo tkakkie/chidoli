@@ -1,0 +1,19 @@
+// rule: 6.17, 11.1, 11.2
+// expect: stop R0101 line 18 column 20
+// stdout:
+// 1
+// 2
+// end
+fn max_i8() -> i8 {
+    print(1)
+    return 127
+}
+
+fn one_i8() -> i8 {
+    print(2)
+    return 1
+}
+
+fn main() {
+    print(max_i8() + one_i8())
+}

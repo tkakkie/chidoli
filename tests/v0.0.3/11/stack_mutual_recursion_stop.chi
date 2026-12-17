@@ -1,0 +1,31 @@
+// rule: 11.3, 11.4, 11.2
+// expect: stop R0401 line 20 column 5
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// 5
+// end
+// cost(main) = 256 + 8 (1) = 264
+// cost(ping) = 256 + 8 (n) + 10,000,000 (a) + 8 (n) + 8 (n) + 8 (1) + 8 (n + 1)
+//            = 10,000,296
+// cost(pong) = 256 + 8 (n) + 15,000,000 (b) + 8 (n) + 8 (n) + 8 (1) + 8 (n + 1)
+//            = 15,000,296
+// ping(1), pong(2), ping(3), pong(4), ping(5): 60,001,744 <= 67,108,864
+// calling pong(6): 75,002,040 > 67,108,864 -> R0401 at pong
+fn ping(n: i64) {
+    var a: [10000000]u8
+    print(n)
+    pong(n + 1)
+}
+
+fn pong(n: i64) {
+    var b: [15000000]u8
+    print(n)
+    ping(n + 1)
+}
+
+fn main() {
+    ping(1)
+}

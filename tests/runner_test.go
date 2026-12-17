@@ -308,9 +308,9 @@ func TestRunnerCompileError(t *testing.T) {
 	cases := []struct{ name, exit, stderr, wantErr string }{
 		{"pass", "1", "error[E3001] sample.chi:4:15: undefined name\n", ""},
 		{"pass_with_help", "1", "error[E3001] sample.chi:4:15: undefined name\nhelp: check spelling.\n", ""},
-		{"second_error_line", "1", "error[E3001] sample.chi:4:15: undefined name\nerror[E1005] sample.chi:5:1: semi\n", "expected 1 error line"},
-		{"non_help_second_line", "1", "error[E3001] sample.chi:4:15: undefined name\ndetail\n", "expected 1 error line"},
-		{"third_line_after_help", "1", "error[E3001] sample.chi:4:15: undefined name\nhelp: check spelling\nextra\n", "expected 1 error line"},
+		{"second_error_line", "1", "error[E3001] sample.chi:4:15: undefined name\nerror[E1005] sample.chi:5:1: semi\n", "unexpected trailing line"},
+		{"non_help_second_line", "1", "error[E3001] sample.chi:4:15: undefined name\ndetail\n", "unexpected trailing line"},
+		{"third_line_after_help", "1", "error[E3001] sample.chi:4:15: undefined name\nhelp: check spelling\nextra\n", "unexpected trailing line"},
 		{"wrong_exit_0", "0", "error[E3001] sample.chi:4:15: ok\n", "exited with 0, want 1"},
 		{"wrong_exit_2", "2", "error[E3001] sample.chi:4:15: usage\n", "exited with 2, want 1"},
 		{"wrong_code", "1", "error[E1005] sample.chi:4:15: wrong\n", "does not start with"},
@@ -525,10 +525,10 @@ func TestMissingConformanceHelpers(t *testing.T) {
 		t.Fatal("interpreter should always fail when run/stop entries are missing")
 	}
 
-	if got := findMissingFmtPairs([]string{"b", "a"}, true); len(got) != 0 {
+	if got := findMissingFmtPairs("v0.0.2/16/", []string{"b", "a"}, true); len(got) != 0 {
 		t.Fatalf("listed fmt pairs should have no missing entries, got %v", got)
 	}
-	if got, want := findMissingFmtPairs([]string{"b", "a"}, false), []string{"v0.0.2/16/a", "v0.0.2/16/b"}; !reflect.DeepEqual(got, want) {
+	if got, want := findMissingFmtPairs("v0.0.2/16/", []string{"b", "a"}, false), []string{"v0.0.2/16/a", "v0.0.2/16/b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("unlisted fmt pairs = %v, want %v", got, want)
 	}
 }
@@ -578,4 +578,301 @@ func TestDiagnosticLineCountHelpers(t *testing.T) {
 			t.Errorf("checkStopDiagnostic(%q) unexpectedly passed", bad)
 		}
 	}
+}
+
+func makeMultiErrorHeader(n int, tail string) string {
+	var b strings.Builder
+	b.WriteString("// rule: 17.1\n")
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, "// expect: compile-error E3001 line %d column 1\n", i+n+2)
+	}
+	b.WriteString(tail)
+	b.WriteString("fn main() {}\n")
+	return b.String()
+}
+
+func TestParseTestHeaderMultiError(t *testing.T) {
+	t.Parallel()
+
+	t.Run("valid_two_errors_same_line_increasing_col", func(t *testing.T) {
+		t.Parallel()
+		src := "// rule: 17.1\n" +
+			"// expect: compile-error E3001 line 5 column 4\n" +
+			"// expect: compile-error E4001 line 5 column 12\n" +
+			"fn main() {}\n"
+		hdr, issues := parseTestHeader([]byte(src))
+		if len(issues) != 0 {
+			t.Fatalf("unexpected issues: %v", issues)
+		}
+		want := []expectedError{
+			{code: "E3001", line: 5, column: 4},
+			{code: "E4001", line: 5, column: 12},
+		}
+		if hdr.kind != expectCompileError || !reflect.DeepEqual(hdr.errors, want) || hdr.moreErrors != 0 {
+			t.Fatalf("got (kind=%v, errors=%v, more=%d), want (compile-error, %v, 0)", hdr.kind, hdr.errors, hdr.moreErrors, want)
+		}
+	})
+
+	t.Run("valid_20_errors_with_more_errors", func(t *testing.T) {
+		t.Parallel()
+		src := makeMultiErrorHeader(20, "// more-errors: 3\n")
+		hdr, issues := parseTestHeader([]byte(src))
+		if len(issues) != 0 {
+			t.Fatalf("unexpected issues: %v", issues)
+		}
+		if len(hdr.errors) != 20 || hdr.moreErrors != 3 {
+			t.Fatalf("got (len=%d, more=%d), want (20, 3)", len(hdr.errors), hdr.moreErrors)
+		}
+	})
+
+	t.Run("valid_20_errors_without_more_errors", func(t *testing.T) {
+		t.Parallel()
+		src := makeMultiErrorHeader(20, "")
+		hdr, issues := parseTestHeader([]byte(src))
+		if len(issues) != 0 {
+			t.Fatalf("unexpected issues: %v", issues)
+		}
+		if len(hdr.errors) != 20 || hdr.moreErrors != 0 {
+			t.Fatalf("got (len=%d, more=%d), want (20, 0)", len(hdr.errors), hdr.moreErrors)
+		}
+	})
+
+	badCases := []struct {
+		name string
+		src  string
+	}{
+		{
+			"more_errors_with_1_error",
+			makeMultiErrorHeader(1, "// more-errors: 1\n"),
+		},
+		{
+			"more_errors_with_19_errors",
+			makeMultiErrorHeader(19, "// more-errors: 1\n"),
+		},
+		{
+			"more_errors_with_21_errors",
+			makeMultiErrorHeader(21, "// more-errors: 1\n"),
+		},
+		{
+			"21_errors_without_more_errors",
+			makeMultiErrorHeader(21, ""),
+		},
+		{
+			"more_errors_zero",
+			makeMultiErrorHeader(20, "// more-errors: 0\n"),
+		},
+		{
+			"more_errors_negative",
+			makeMultiErrorHeader(20, "// more-errors: -1\n"),
+		},
+		{
+			"more_errors_non_numeric",
+			makeMultiErrorHeader(20, "// more-errors: abc\n"),
+		},
+		{
+			"more_errors_with_run",
+			"// rule: 7.6\n// expect: run\n// more-errors: 1\nfn main() {}\n",
+		},
+		{
+			"more_errors_with_stop",
+			"// rule: 6.12\n// expect: stop R0201 line 4 column 5\n// more-errors: 1\nfn main() {}\n",
+		},
+		{
+			"more_errors_after_stdout_block",
+			"// rule: 7.6\n// expect: run\n// stdout:\n// 1\n// end\n// more-errors: 1\nfn main() {}\n",
+		},
+		{
+			"compile_error_then_run",
+			"// rule: 17.1\n// expect: compile-error E3001 line 4 column 5\n// expect: run\nfn main() {}\n",
+		},
+		{
+			"compile_error_then_stop",
+			"// rule: 17.1\n// expect: compile-error E3001 line 4 column 5\n// expect: stop R0201 line 5 column 5\nfn main() {}\n",
+		},
+		{
+			"run_then_compile_error",
+			"// rule: 7.6\n// expect: run\n// expect: compile-error E3001 line 4 column 5\nfn main() {}\n",
+		},
+		{
+			"stop_then_compile_error",
+			"// rule: 6.12\n// expect: stop R0201 line 4 column 5\n// expect: compile-error E3001 line 5 column 5\nfn main() {}\n",
+		},
+		{
+			"run_after_stdout_block",
+			"// rule: 7.6\n// expect: run\n// stdout:\n// 1\n// end\n// expect: compile-error E3001 line 7 column 5\nfn main() {}\n",
+		},
+		{
+			"out_of_order_line",
+			"// rule: 17.1\n// expect: compile-error E3001 line 8 column 1\n// expect: compile-error E4001 line 5 column 1\nfn main() {}\n",
+		},
+		{
+			"out_of_order_column_same_line",
+			"// rule: 17.1\n// expect: compile-error E3001 line 5 column 10\n// expect: compile-error E4001 line 5 column 4\nfn main() {}\n",
+		},
+		{
+			"duplicate_line_and_column",
+			"// rule: 17.1\n// expect: compile-error E3001 line 5 column 10\n// expect: compile-error E4001 line 5 column 10\nfn main() {}\n",
+		},
+		{
+			"expect_after_more_errors",
+			makeMultiErrorHeader(20, "// more-errors: 2\n// expect: compile-error E3001 line 99 column 1\n"),
+		},
+		{
+			"duplicate_more_errors",
+			makeMultiErrorHeader(20, "// more-errors: 2\n// more-errors: 3\n"),
+		},
+		{
+			"stdout_with_multi_error",
+			"// rule: 17.1\n// expect: compile-error E3001 line 4 column 5\n// expect: compile-error E4001 line 5 column 5\n// stdout:\n// 1\n// end\nfn main() {}\n",
+		},
+	}
+	for _, tc := range badCases {
+		tc := tc
+		t.Run("reject/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, issues := parseTestHeader([]byte(tc.src))
+			if len(issues) == 0 {
+				t.Fatalf("expected header issue for %s, got none", tc.name)
+			}
+		})
+	}
+}
+
+func TestCheckCompileErrorDiagnosticsMulti(t *testing.T) {
+	t.Parallel()
+
+	twoHdr := testHeader{
+		kind: expectCompileError,
+		errors: []expectedError{
+			{code: "E3001", line: 4, column: 11},
+			{code: "E4001", line: 7, column: 14},
+		},
+	}
+	if err := checkCompileErrorDiagnostics(
+		"error[E3001] a.chi:4:11: unknown\nerror[E4001] a.chi:7:14: mismatch\n",
+		"a.chi", twoHdr,
+	); err != nil {
+		t.Fatalf("two errors without help rejected: %v", err)
+	}
+	if err := checkCompileErrorDiagnostics(
+		"error[E3001] a.chi:4:11: unknown\nhelp: check name\nerror[E4001] a.chi:7:14: mismatch\nhelp: write 1.0\n",
+		"a.chi", twoHdr,
+	); err != nil {
+		t.Fatalf("two errors with help rejected: %v", err)
+	}
+
+	// Build a 20-error header with more-errors: 2.
+	var twentyHdr testHeader
+	twentyHdr.kind = expectCompileError
+	twentyHdr.moreErrors = 2
+	var twentyStderr strings.Builder
+	for i := 1; i <= 20; i++ {
+		twentyHdr.errors = append(twentyHdr.errors, expectedError{code: "E3001", line: i + 25, column: 5})
+		fmt.Fprintf(&twentyStderr, "error[E3001] a.chi:%d:5: unknown\n", i+25)
+	}
+	if err := checkCompileErrorDiagnostics(twentyStderr.String()+"more errors: 2\n", "a.chi", twentyHdr); err != nil {
+		t.Fatalf("20 errors + more errors rejected: %v", err)
+	}
+
+	// Every failure case must fail.
+	badMulti := []struct {
+		name   string
+		stderr string
+		hdr    testHeader
+	}{
+		{"missing_second_error", "error[E3001] a.chi:4:11: unknown\n", twoHdr},
+		{"extra_third_error", "error[E3001] a.chi:4:11: unknown\nerror[E4001] a.chi:7:14: mismatch\nerror[E3001] a.chi:9:1: extra\n", twoHdr},
+		{"swapped_order", "error[E4001] a.chi:7:14: mismatch\nerror[E3001] a.chi:4:11: unknown\n", twoHdr},
+		{"two_help_lines", "error[E3001] a.chi:4:11: unknown\nhelp: one\nhelp: two\nerror[E4001] a.chi:7:14: mismatch\n", twoHdr},
+		{"empty_help_line", "error[E3001] a.chi:4:11: unknown\nhelp:   \nerror[E4001] a.chi:7:14: mismatch\n", twoHdr},
+		{"help_before_first_error", "help: stray\nerror[E3001] a.chi:4:11: unknown\nerror[E4001] a.chi:7:14: mismatch\n", twoHdr},
+		{"unexpected_more_errors", "error[E3001] a.chi:4:11: unknown\nerror[E4001] a.chi:7:14: mismatch\nmore errors: 1\n", twoHdr},
+		{"missing_more_errors", twentyStderr.String(), twentyHdr},
+		{"wrong_more_errors_count", twentyStderr.String() + "more errors: 3\n", twentyHdr},
+		{"trailing_junk_on_more_errors", twentyStderr.String() + "more errors: 2!\n", twentyHdr},
+		{"extra_line_after_more_errors", twentyStderr.String() + "more errors: 2\nhelp: extra\n", twentyHdr},
+		{
+			"missing_required_help_in_second_error",
+			"error[E3001] a.chi:4:11: unknown\nerror[E6001] a.chi:7:14: copy\n",
+			testHeader{
+				kind: expectCompileError,
+				errors: []expectedError{
+					{code: "E3001", line: 4, column: 11},
+					{code: "E6001", line: 7, column: 14},
+				},
+			},
+		},
+	}
+	for _, tc := range badMulti {
+		tc := tc
+		t.Run("reject/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := checkCompileErrorDiagnostics(tc.stderr, "a.chi", tc.hdr); err == nil {
+				t.Fatalf("checkCompileErrorDiagnostics unexpectedly passed for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestRunnerMultiError(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+	src := []byte("// rule: 17.1\n// expect: compile-error E3001 line 5 column 11\n// expect: compile-error E4001 line 8 column 14\nfn main() {}\n")
+	hdr, issues := parseTestHeader(src)
+	if len(issues) != 0 {
+		t.Fatalf("parseTestHeader: %v", issues)
+	}
+	rPass := testRunner{
+		kind: implCompiler, bin: bin,
+		env: fakeEnv("1", "error[E3001] sample.chi:5:11: unknown\nerror[E4001] sample.chi:8:14: mismatch\n", "", "", ""),
+	}
+	checkErrSubstr(t, rPass.runTest(t.TempDir(), "v0.0.3/17/sample.chi", src, hdr), "")
+
+	rFail := testRunner{
+		kind: implCompiler, bin: bin,
+		env: fakeEnv("1", "error[E3001] sample.chi:5:11: unknown\n", "", "", ""),
+	}
+	checkErrSubstr(t, rFail.runTest(t.TempDir(), "v0.0.3/17/sample.chi", src, hdr), "missing error 2")
+}
+
+func TestDeclaresExternAndRunner(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		src  string
+		want bool
+	}{
+		{"plain_program", "fn main() {}\n", false},
+		{"in_comment", "// extern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n", false},
+		{"in_string", "fn main() {\n    print(\"extern\")\n}\n", false},
+		{"in_escaped_string", "fn main() {\n    print(\"\\\"extern\\\"\")\n}\n", false},
+		{"as_identifier_prefix", "fn external() {}\nfn main() {\n    external()\n}\n", false},
+		{"as_identifier_suffix", "fn my_extern() {}\nfn main() {\n    my_extern()\n}\n", false},
+		{"actual_extern", "extern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n", true},
+	} {
+		tc := tc
+		t.Run("scan/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := declaresExtern([]byte(tc.src)); got != tc.want {
+				t.Fatalf("declaresExtern(%q) = %v, want %v", tc.src, got, tc.want)
+			}
+		})
+	}
+
+	bin := makeFakeBin(t)
+	runExternSrc := []byte("// rule: 4.8\n// expect: run\nextern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n")
+	runExternHdr, _ := parseTestHeader(runExternSrc)
+	stopExternSrc := []byte("// rule: 4.8\n// expect: stop R0101 line 5 column 5\nextern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n")
+	stopExternHdr, _ := parseTestHeader(stopExternSrc)
+	ceExternSrc := []byte("// rule: 4.8\n// expect: compile-error E3007 line 3 column 8\nextern \"\" fn f()\nfn main() {}\n")
+	ceExternHdr, _ := parseTestHeader(ceExternSrc)
+
+	for _, kind := range []implKind{implCompiler, implInterp} {
+		r := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "0", "", "")}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/04/ext_run.chi", runExternSrc, runExternHdr), "external function tests")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/04/ext_stop.chi", stopExternSrc, stopExternHdr), "external function tests")
+	}
+	rCE := testRunner{kind: implCompiler, bin: bin, env: fakeEnv("1", "error[E3007] ext_err.chi:3:8: bad C name\n", "", "", "")}
+	checkErrSubstr(t, rCE.runTest(t.TempDir(), "v0.0.3/04/ext_err.chi", ceExternSrc, ceExternHdr), "")
 }

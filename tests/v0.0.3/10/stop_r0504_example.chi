@@ -1,0 +1,17 @@
+// rule: 10.6, 11.2
+// expect: stop R0504 line 15 column 9
+// stdout:
+// 1
+// 5
+// end
+fn main() {
+    arena frame(64) {
+        var hits: List[i32] = alloc_list(mut frame, 1)
+        append(mut hits, 4)
+        clear(mut hits)
+        append(mut hits, 5)
+        print(hits.len)
+        print(hits[0])
+        append(mut hits, 6)
+    }
+}

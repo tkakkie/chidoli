@@ -1,0 +1,5 @@
+// rule: 6.9, 13.3
+// expect: compile-error E7002 line 3 column 22
+let a: [2]i32 = copy([1, 2])
+
+fn main() {}

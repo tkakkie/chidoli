@@ -1,0 +1,24 @@
+// rule: 11.2, 11.3, 10.1
+// expect: stop R0401 line 18 column 9
+// stdout:
+// 5
+// 4
+// 3
+// 2
+// end
+fn dive(n: i64) {
+    var pad: [13421311]u8
+    if n == -1 {
+        let s = "hello"
+        print(s)
+        print("world")
+    }
+    print(n)
+    if n > 1 {
+        dive(n - 1)
+    }
+}
+
+fn main() {
+    dive(5)
+}
