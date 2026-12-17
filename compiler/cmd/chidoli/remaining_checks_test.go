@@ -116,6 +116,8 @@ fn never_called(x: i64, y: u8, amount: u32, z: f64) {
     print(b|[(2)]) // bounds check
     print(b|[0 |+ 0]) // bounds check / overflow check
     print(b|[huge]) // bounds check
+    print(b|[-1]) // bounds check
+    print(b|[minus_one]) // bounds check
     print(x / (-2))
     print(x |/ (minus_one)) // overflow check
     print(x |% 0) // zero check
