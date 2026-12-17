@@ -42,7 +42,7 @@ func pidIn(t *testing.T, path string) int {
 // a negative number, in that process group.
 func alive(t *testing.T, pid int) []int {
 	t.Helper()
-	all, err := list()
+	all, err := new(scanner).list(time.Now().Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,34 +312,89 @@ func TestSuperviseRelativePath(t *testing.T) {
 	}
 }
 
-// A ps that hangs delays neither the time limit nor a signal for long, and
-// the command's process group is stopped without it.
+// A result that is there when the time is up counts.
+func TestWithin(t *testing.T) {
+	ended := make(chan error, 1)
+	for range 200 {
+		ended <- nil
+		if _, ok := within(ended, 0); !ok {
+			t.Fatal("a result was not seen")
+		}
+	}
+	if _, ok := within(ended, time.Millisecond); ok {
+		t.Fatal("a result was seen, but there is none")
+	}
+}
+
+// One ps at a time: while a killed one has not ended, no other one starts.
+func TestScannerOneAtATime(t *testing.T) {
+	soon := func() time.Time { return time.Now().Add(time.Minute) }
+	var s scanner
+	stuck := make(chan error, 1)
+	s.hung = stuck
+	never := exec.Command("true")
+	if _, _, err := s.run(never, soon()); err != errHung || never.Process != nil {
+		t.Fatalf("%v, want %v and nothing started", err, errHung)
+	}
+	stuck <- nil
+	if out, pid, err := s.run(exec.Command("echo", "x"), soon()); err != nil || out != "x\n" || pid == 0 {
+		t.Fatalf("%q, %d, %v after the old one has ended", out, pid, err)
+	}
+	if _, _, err := s.run(exec.Command("false"), soon()); err == nil || err == errHung {
+		t.Fatalf("%v, want the failure of the command", err)
+	}
+	late := exec.Command("true")
+	if _, _, err := s.run(late, time.Now()); err != errHung || late.Process != nil {
+		t.Fatalf("%v, want %v and nothing started", err, errHung)
+	}
+}
+
+// A scan that takes too long is killed, and its end is noticed.
+func TestScannerKills(t *testing.T) {
+	var s scanner
+	slow := exec.Command("sleep", "60")
+	start := time.Now()
+	if _, _, err := s.run(slow, start.Add(time.Minute)); err != errHung || s.hung == nil {
+		t.Fatalf("%v, want %v", err, errHung)
+	}
+	if d := time.Since(start); d < scanWait || d > 30*time.Second {
+		t.Errorf("gave up after %v, want %v", d, scanWait)
+	}
+	select {
+	case <-s.hung:
+	case <-time.After(20 * time.Second):
+		t.Error("the slow scan was not killed")
+	}
+}
+
+// With a ps that always or at times hangs, the time limit, a signal and the
+// end of the caller still stop the command, within the time that
+// orchestrate-lock.sh hold gives, and no ps stays.
 func TestSuperviseHangingScan(t *testing.T) {
+	const hang = `echo $$ >> "$0.pids"; exec sleep 600`
 	for _, c := range []struct {
-		name        string
-		limit, want int
-	}{{"limit", 1, 124}, {"signal", 0, 128 + 15}} {
+		name, ps string
+		limit    int
+		want     int
+	}{
+		{"limit", hang, 1, 124},
+		{"signal", hang, 0, 128 + 15},
+		{"every other one", `echo >> "$0.n"; if [ $(($(wc -l < "$0.n") % 2)) = 0 ]; then exec /bin/ps "$@"; fi; ` + hang, 0, 128 + 15},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			cmd, dir := supervised(t, c.limit, 1, `trap "" TERM; echo $$ > "$0/group"; sleep 60 & wait; sleep 60`)
-			if err := os.WriteFile(filepath.Join(dir, "ps"), []byte("#!/bin/sh\necho >> \"$0.log\"\nexec sleep 60\n"), 0o700); err != nil {
+			const grace = 3
+			cmd, dir := supervised(t, c.limit, grace, `trap "" TERM; echo $$ > "$0/group"; sleep 600 & while :; do wait; sleep 600; done`)
+			if err := os.WriteFile(filepath.Join(dir, "ps"), []byte("#!/bin/sh\n"+c.ps+"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			cmd.Env = append(cmd.Env, "PATH="+dir+":"+os.Getenv("PATH"))
-			start := time.Now()
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
 			group := pidIn(t, filepath.Join(dir, "group"))
-			scanned := filepath.Join(dir, "ps.log")
-			for end := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-				if _, err := os.Stat(scanned); err == nil {
-					break
-				}
-				if time.Now().After(end) {
-					t.Fatal("the supervisor does not scan")
-				}
-			}
+			t.Cleanup(func() { _ = syscall.Kill(-group, syscall.SIGKILL) })
+			start := time.Now()
 			if c.limit == 0 {
 				if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 					t.Fatal(err)
@@ -348,15 +403,23 @@ func TestSuperviseHangingScan(t *testing.T) {
 			if got := status(t, cmd.Wait()); got != c.want {
 				t.Errorf("exit %d, want %d", got, c.want)
 			}
-			if d := time.Since(start); d > 18*time.Second { // one ps would take 60
+			// Told to stop, it needs the grace and three scans; hold gives ten
+			// seconds more than the grace.
+			if d := time.Since(start); d > (grace+10)*time.Second {
 				t.Errorf("stopped after %v", d)
 			}
-			// One or two scans while the command runs, and one while it is
-			// stopped, which is the second in a row to hang.
-			if b, _ := os.ReadFile(scanned); len(b) > 3 {
-				t.Errorf("%d scans were tried", len(b))
+			waitGone(t, -group, 5*time.Second)
+			pids, err := os.ReadFile(filepath.Join(dir, "ps.pids"))
+			if err != nil {
+				t.Fatal("no scan hung:", err)
 			}
-			waitGone(t, -group, time.Second)
+			for _, f := range strings.Fields(string(pids)) {
+				pid, err := strconv.Atoi(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				waitGone(t, pid, 5*time.Second)
+			}
 		})
 	}
 }

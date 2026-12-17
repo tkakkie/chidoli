@@ -34,21 +34,24 @@ import (
 // It stops all of them:
 //   - when the time limit is reached: exit 124;
 //   - when the supervisor gets HUP, INT or TERM: exit 128 + the signal;
-//   - within a fifth of a second after its caller dies, even by SIGKILL and
-//     even if nobody reaps the caller (the supervisor is re-parented): 125;
+//   - when its caller dies, even by SIGKILL and even if nobody reaps the
+//     caller (the supervisor is re-parented): 125;
 //   - when the command exits: whatever it left behind is stopped, and the
 //     supervisor exits with the command's status (128 + signal if killed);
 //   - when the anchor (below) does not start within ten seconds: 2.
 //
-// A command that cannot be started gives 127.
-// If a process scan fails, the command's process group is still stopped. A ps
-// that takes longer than three seconds is killed, not waited for, and counts
-// as a failed scan; after two in a row, stopping goes on without scans.
+// It looks at all of this five times a second, but for a process scan that
+// takes long. A command that cannot be started gives 127.
+// If a process scan fails, the command's process group is still stopped. A
+// scan that takes longer than two seconds counts as failed: its ps is killed,
+// and until that has really ended, no other one is started.
 // The command's process group is kept by an anchor process until the end,
 // so its number is never reused while it may be signalled; processes are
 // known by PID and start time (on Linux in clock ticks).
 // Stopping: everything found is frozen (SIGSTOP), sent TERM and CONT, given
-// <grace> seconds, then killed (KILL). Works on Linux and macOS.
+// <grace> seconds, then killed (KILL). Scans that hang lengthen this by two
+// seconds before TERM and two before the end at most, so a supervisor told to
+// stop has ended after <grace> and about six seconds. Works on Linux and macOS.
 //
 // One kind of process can be missed: one that leaves the command's process
 // group and loses its parent before the first scan after its start, which
@@ -59,8 +62,8 @@ type supervisor struct {
 	anchor int            // keeps the process group; 0 if it did not start
 	mark   string         // the environment variable of the command
 	known  map[int]string // PID and start time of every process seen as ours
-	scanOK bool           // the last scan worked
-	hung   int            // scans in a row that took too long
+	scans  scanner
+	scanOK bool // the last scan worked
 	warned bool
 }
 
@@ -70,8 +73,7 @@ const (
 	notFound   = 127
 
 	anchorWait = 10 * time.Second
-	scanWait   = 3 * time.Second
-	maxHung    = 2
+	scanWait   = 2 * time.Second
 )
 
 func supervise(args []string) (int, error) {
@@ -151,8 +153,7 @@ func supervise(args []string) (int, error) {
 			break
 		}
 		if time.Since(scanned) >= 500*time.Millisecond {
-			s.hung = 0 // while the command runs, every scan is tried
-			s.members()
+			s.members(time.Now().Add(scanWait))
 			scanned = time.Now()
 		}
 		time.Sleep(200 * time.Millisecond)
@@ -247,39 +248,78 @@ type process struct {
 	start              string
 }
 
+// A scanner runs ps, one at a time.
+type scanner struct {
+	hung chan error // of a killed ps that has not ended yet; nil if none
+}
+
 var errHung = errors.New("ps took too long")
 
-// list returns the live processes, without the ps that lists them.
-func list() ([]process, error) {
+// run returns the output of ps and its PID, or errHung if it has not ended
+// at that time or after scanWait.
+func (s *scanner) run(ps *exec.Cmd, until time.Time) (string, int, error) {
+	if s.hung != nil {
+		select {
+		case <-s.hung:
+			s.hung = nil
+		default: // a process that hangs in the system ignores even KILL
+			return "", 0, errHung
+		}
+	}
+	left := min(time.Until(until), scanWait)
+	if left <= 0 {
+		return "", 0, errHung
+	}
 	var out bytes.Buffer // read only once ps has ended
-	ps := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=")
-	ps.Env = append(os.Environ(), "LC_ALL=C")
-	ps.Stdout, ps.Stderr = &out, os.Stderr
+	ps.Stdout = &out
 	if err := ps.Start(); err != nil {
-		return nil, err
+		return "", 0, err
 	}
 	ended := make(chan error, 1)
 	go func() { ended <- ps.Wait() }()
-	late := time.NewTimer(scanWait)
+	err, ok := within(ended, left)
+	if !ok {
+		_ = ps.Process.Kill()
+		s.hung = ended
+		return "", 0, errHung
+	}
+	return out.String(), ps.Process.Pid, err
+}
+
+// within waits for a result, which counts also if it comes just at the end.
+func within(ended <-chan error, wait time.Duration) (error, bool) {
+	late := time.NewTimer(wait)
 	defer late.Stop()
 	select {
 	case err := <-ended:
-		if err != nil {
-			return nil, err
-		}
+		return err, true
 	case <-late.C:
-		// A ps that hangs in the system may not end even now.
-		_ = ps.Process.Kill()
-		return nil, errHung
+	}
+	select {
+	case err := <-ended:
+		return err, true
+	default:
+		return nil, false
+	}
+}
+
+// list returns the live processes, without the ps that lists them.
+func (s *scanner) list(until time.Time) ([]process, error) {
+	ps := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=")
+	ps.Env = append(os.Environ(), "LC_ALL=C")
+	ps.Stderr = os.Stderr
+	out, self, err := s.run(ps, until)
+	if err != nil {
+		return nil, err
 	}
 	var all []process
-	for _, line := range strings.Split(out.String(), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 5 || strings.HasPrefix(f[3], "Z") {
 			continue
 		}
 		n, err := numbers(f[:3])
-		if err != nil || n[0] == ps.Process.Pid {
+		if err != nil || n[0] == self {
 			continue
 		}
 		// ps gives start times in seconds; Linux also gives clock ticks.
@@ -315,17 +355,10 @@ func (s *supervisor) marked(pid int) bool {
 // members returns the live processes that are ours, and notes them: the
 // command's process group, processes noted before (same PID and start
 // time), on Linux those with the mark, and the descendants of all of them
-// and of the supervisor (one that was orphaned keeps its children).
-func (s *supervisor) members() []int {
-	all, err := []process(nil), errHung
-	if s.hung < maxHung {
-		all, err = list()
-	}
-	if err == errHung {
-		s.hung++
-	} else {
-		s.hung = 0
-	}
+// and of the supervisor (one that was orphaned keeps its children). It
+// returns none if the scan fails or has not ended at that time.
+func (s *supervisor) members(until time.Time) []int {
+	all, err := s.scans.list(until)
 	s.scanOK = err == nil
 	if err != nil {
 		if !s.warned {
@@ -375,8 +408,8 @@ func toEach(sig syscall.Signal, pids []int) {
 
 // left returns the processes that are still there, and whether there may be
 // any: without a scan, whether the process group still exists.
-func (s *supervisor) left() ([]int, bool) {
-	pids := s.members()
+func (s *supervisor) left(until time.Time) ([]int, bool) {
+	pids := s.members(until)
 	return pids, len(pids) > 0 || (!s.scanOK && syscall.Kill(-s.pid, 0) == nil)
 }
 
@@ -384,9 +417,10 @@ func (s *supervisor) stopAll(grace time.Duration) {
 	s.toGroup(syscall.SIGSTOP)
 	frozen := map[int]bool{}
 	var all []int
-	for range 3 { // freeze, and look again for anything just forked
+	until := time.Now().Add(scanWait) // for all these scans together
+	for range 3 {                     // freeze, and look again for anything just forked
 		var found []int
-		for _, pid := range s.members() {
+		for _, pid := range s.members(until) {
 			if !frozen[pid] {
 				frozen[pid] = true
 				found = append(found, pid)
@@ -404,12 +438,13 @@ func (s *supervisor) stopAll(grace time.Duration) {
 	}
 	// Zombies do not count as left.
 	for end := time.Now().Add(grace); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		if _, some := s.left(); !some {
+		if _, some := s.left(end); !some {
 			break // and look once more below
 		}
 	}
+	until = time.Now().Add(scanWait) // and for these
 	for range 5 {
-		pids, some := s.left()
+		pids, some := s.left(until)
 		if !some {
 			return
 		}
