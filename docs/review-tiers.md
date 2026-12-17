@@ -45,6 +45,31 @@ Copilot reviews every pull request once, in every tier. The freeze review
 and the escalation rules of [`workflow.md`](workflow.md) keep their own
 models.
 
+## Tests that can fail
+
+In round 1 of a pull request that adds or changes tests, in every tier, the
+orchestrating session (not the tier-H subagent, which reads only the diff)
+breaks what they protect and sees them fail:
+
+1. It lists the rules and limits the changed tests are for, from the
+   specification and the description, so that a missing test shows up too.
+2. It sees the tests pass.
+3. For each rule or side of a limit, it puts one fault into a scratch copy
+   of the program under test: it removes the check, moves the limit by one
+   or leaves out the cleanup. A test meant for the rule must fail, for that
+   reason.
+
+A fault that no such test notices is a blocking finding if a program shows
+that it breaks the rule; it names the rule and the test, never `compiler/`
+code. Faults are never committed. What nothing implements yet is checked in
+round 1 of the pull request that brings it. On `spec/` and `human/`, the
+reviewer names the faults and judges the results; Claude Code only applies
+them. The answer comment has one line before its `Tally:` lines:
+
+```text
+Faults: 12 tried, 11 noticed, 1 not (finding 2); later: 8.7
+```
+
 ## Before a human decision
 
 An item labeled `needs-human`, other than the digest, gets these

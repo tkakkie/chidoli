@@ -593,6 +593,34 @@ for wc in '{"__typename":"CheckRun","name":"human-gate","conclusion":"FAILURE"}'
   [ $st -eq 6 ] && [ "$we" = "#7: failed checks: $wn" ] && ok "wait-merge: a failed check stops it ($wc)" || bad "wait-merge: a failed check stops it ($wc; exit $st)"
   none "no update past a failed check"
 done
+# Of several runs of one job of GitHub Actions an older one does not count.
+# job <workflow> <name> <second it started> <conclusion, or "" while it runs>
+#   [<address>]: the later a job started, the lower its ids here.
+job() { printf '{"__typename":"CheckRun","workflowName":"%s","name":"%s","startedAt":"2026-01-01T00:00:%sZ","conclusion":"%s","detailsUrl":"%s"}' "$1" "$2" "$3" "$4" "${5-https://github.com/o/r/actions/runs/$((199 - 10#$3))/job/$((199 - 10#$3))}"; }
+hg="hg human-gate"
+plays "OPEN BLOCKED on '$(job $hg 30 SUCCESS),$(job $hg 20 FAILURE),$(job $hg 10 FAILURE)'" "MERGED CLEAN on"
+expect 0 "wait-merge: an older failure of a job that passed later" run_w "$tw" 7
+wr=$(job $hg 10 "" | sed 's/"startedAt":"[^"]*",//; s/"conclusion":""/"conclusion":null/')
+plays "OPEN BLOCKED on '$(job $hg 20 FAILURE),$wr'" "MERGED CLEAN on"
+expect 0 "wait-merge: a failure of a job that waits to run again" run_w "$tw" 7
+nostart() { job "$@" | sed 's/"startedAt":"[^"]*",//'; }
+ext() { printf '{"__typename":"StatusContext","context":"ext","state":"%s","startedAt":"2026-01-01T00:00:%sZ"}' "$1" "$2"; }
+wu=https://example.com/o/r/actions/runs/1/job/1
+gh=https://github.com/o/r/actions/runs/1/job/
+for wc in "a newer failure|$(job $hg 10 SUCCESS),$(job $hg 20 FAILURE)" \
+  "started together|$(job $hg 20 FAILURE),$(job $hg 20 SUCCESS)" \
+  "another workflow|$(job CI go 10 FAILURE),$(job nightly go 20 SUCCESS)" \
+  "another job|$(job CI go 10 FAILURE),$(job CI paths 20 SUCCESS)" \
+  "another site|$(job CI go 10 FAILURE $wu),$(job CI go 20 SUCCESS $wu)" \
+  "no address|$(job CI go 10 FAILURE ""),$(job CI go 20 SUCCESS "")" \
+  "no workflow name|$(job "" go 10 FAILURE),$(job "" go 20 SUCCESS)" \
+  "no job name|$(job CI "" 10 FAILURE),$(job CI "" 20 SUCCESS)" \
+  "not a job address|$(job CI go 10 FAILURE "${gh}1x"),$(job CI go 20 SUCCESS "${gh}2x")" \
+  "no start|$(nostart CI go 10 FAILURE),$(job CI go 20 SUCCESS)" \
+  "commit statuses|$(ext FAILURE 10),$(ext SUCCESS 20)"; do
+  plays "OPEN BLOCKED on '${wc#*|}'"
+  expect 6 "wait-merge: a failure that counts: ${wc%%|*}" run_w "$tw" 7
+done
 plays "OPEN BLOCKED on"
 expect 7 "wait-merge: the time limit" run_w "$tw" 7 0
 plays

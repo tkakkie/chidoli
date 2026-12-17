@@ -39,3 +39,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-16 | — | judgment | Asked for the README to be brought up to date after v0.0.1 |
 | 2026-12-16 | — | judgment | Asked for less use of Antigravity, whose weekly allowance runs short: Codex alone reviews every decision comment and most `spec/` and `human/` changes, and Gemini 4 Hydrogen for routine conformance tests |
 | 2026-12-16 | v0.0.3 | judgment | Chose "Chidoli" as the official name of the language in prose, with everything typed staying lowercase (#224), and #117 as the first other work of v0.0.3; both start once v0.0.2 is accepted |
+| 2026-12-17 | — | judgment | Decided the fifth workflow review (#251: 1 yes, 2a, 3 yes): new tests are seen to fail in review, the App turns on the merge once the maintainer has approved and removed `needs-human`, and `scripts/wait-merge.sh` counts only the newest run of a job |
