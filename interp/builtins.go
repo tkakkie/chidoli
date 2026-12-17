@@ -119,7 +119,7 @@ func callArgMode(call *CallExpr, i int) argMode {
 		default:
 			panic(fmt.Sprintf("unexpected ParamMode: %d", m))
 		}
-	case CallConv:
+	case CallConv, CallExtern:
 		return argValue
 	case CallUnresolved:
 		panic("unresolved call: " + call.Name)

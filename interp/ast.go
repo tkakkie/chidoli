@@ -1,7 +1,5 @@
 package interp
 
-import "fmt"
-
 type Program struct {
 	Funcs     []*FnDecl
 	Structs   []*StructDecl
@@ -9,19 +7,6 @@ type Program struct {
 	Distincts []*DistinctDecl
 	Externs   []*ExternDecl
 	Globals   []*LetDecl
-	// NotImplemented is the first use of `?`, `defer` or `extern`, which this
-	// interpreter does not run yet; nil if there is none.
-	NotImplemented *NotImplementedError
-}
-
-// NotImplementedError reports a construct the interpreter does not run yet.
-type NotImplementedError struct {
-	What string
-	Pos  Pos
-}
-
-func (e *NotImplementedError) Error() string {
-	return fmt.Sprintf("not implemented yet: %s at %d:%d", e.What, e.Pos.Line, e.Pos.Col)
 }
 
 type FnDecl struct {
@@ -86,12 +71,15 @@ type DistinctDecl struct {
 	Resolved *Type
 }
 
+// ExternDecl declares an external function (3.21).
 type ExternDecl struct {
-	CName   string
-	Name    string
-	Pos     Pos
-	Params  []Param
-	RetType TypeExpr
+	CName      string
+	Name       string
+	Pos        Pos
+	Params     []Param
+	RetType    TypeExpr
+	ParamTypes []*Type
+	ReturnType *Type // nil if no return type
 }
 
 type TypeExpr interface{ typeExprNode() }
@@ -203,7 +191,7 @@ type MatchArm struct {
 	PayloadType *Type
 }
 
-// DeferStmt is `defer call` (7.12); not run yet.
+// DeferStmt is `defer call` (7.12).
 type DeferStmt struct {
 	Pos  Pos
 	Call *CallExpr
@@ -299,6 +287,7 @@ type CallKind int
 const (
 	CallUnresolved CallKind = iota
 	CallUser
+	CallExtern
 	CallConv
 	CallPrint
 	CallAssert
@@ -338,6 +327,7 @@ type CallExpr struct {
 	Typ      *Type
 	Kind     CallKind
 	Fn       *FnDecl
+	Extern   *ExternDecl
 	ConvType *Type
 }
 type StructLitExpr struct {
@@ -369,7 +359,7 @@ type CaseValueExpr struct {
 	CaseIdx int
 }
 
-// QuestionExpr is `e?` (7.11); not run yet.
+// QuestionExpr is `e?` (7.11).
 type QuestionExpr struct {
 	Operand Expr
 	Pos     Pos
