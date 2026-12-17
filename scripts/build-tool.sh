@@ -18,6 +18,6 @@ if [ "$("$kept/$key" ready 2>/dev/null)" != ready ]; then
   mkdir -p "$kept" && new=$(mktemp -d "$kept/new.XXXXXX") || fail
   trap 'rm -rf "$new"' EXIT
   (cd "$root" && GOFLAGS='' GOWORK=off GOOS='' GOARCH='' go build -o "$new/tool" ./scripts/tool) >&2 || fail
-  mv -f "$new/tool" "$kept/$key" || fail
+  [ ! -d "$kept/$key" ] && mv -f "$new/tool" "$kept/$key" || fail
 fi
 echo "$kept/$key"
