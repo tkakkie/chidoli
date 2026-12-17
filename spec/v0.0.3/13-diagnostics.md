@@ -283,7 +283,7 @@ row).
 | `?.` | E1003 | Give the value a name first: `let x = a?`, then `x.f`. |
 | `??` | E1003 | There is no operator for a default. Write a `match` with an arm for `None`. |
 | An operand right after `?` (`c ? a : b`) | E2001 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
-| A case without an arm | E4026 | Write an arm for each case that is missing: they are named in the order of 5.5. |
+| A case without an arm | E4026 | Write an arm for each case that is missing: they are named in the order of the declaration, `None` before `Some` and `Ok` before `Err`. |
 | `?` in a function whose result does not fit | E4028 | Give the function a result that fits, make a `Result` of an `Option` with `ok_or`, or write a `match`. |
 | A pattern without the name of its union | E4024 | Write the case as its value is written: `Shape.Circle(r) {`. |
 | `type` without `distinct` | E2001 | Write `type Name = distinct T`. There are no second names for a type. |
