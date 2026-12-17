@@ -44,7 +44,8 @@ With a second error in `main`, such as `print(unknown)`, either of the two may b
 - it is the name of a struct, union or constant in a cycle (5.4, 6.10), wherever the cycle is reported; or
 - it is `main`, and no declaration has this name.
 
-Wherever a declaration uses a doubtful name, and not a local or the declaration itself, the name counts as one that has an
+Wherever a declaration uses a doubtful name where a top-level or predeclared name is looked up (4.5), so not as the name of a field, a case or
+a local, and does not mean itself, the name counts as one that has an
 error there (13.3), but that error is not reported, and the declaration does not have an error because of it. So what the name gives
 is unknown: a type, the parameters and result of a function, the fields or cases, a value. What does not
 need it is still checked.
