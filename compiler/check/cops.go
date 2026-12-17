@@ -350,6 +350,8 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		}
 		if p.typ == anyList {
 			p.typ = info.typ
+		} else if p.typ == byteSliceParam {
+			p.typ = g.internComposite(*p.typ)
 		}
 		args[i] = g.borrow(e.Value, p.mode, p.typ)
 	}

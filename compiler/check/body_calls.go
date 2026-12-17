@@ -38,8 +38,8 @@ var builtins = map[string]builtin{
 	"alloc_list":   {arity: 2, viewContext: listKind, params: []builtinParam{{"mut", arenaType}}},
 	"append":       {arity: 2, noResult: true, params: []builtinParam{{"mut", anyList}}},
 	"clear":        {arity: 1, noResult: true, params: []builtinParam{{"mut", anyList}}},
-	"copy_string":  {arity: 2, params: []builtinParam{{"mut", arenaType}, {"ref", byteSlice}}},
-	"is_utf8":      {arity: 1, params: []builtinParam{{"ref", byteSlice}}},
+	"copy_string":  {arity: 2, params: []builtinParam{{"mut", arenaType}, {"ref", byteSliceParam}}},
+	"is_utf8":      {arity: 1, params: []builtinParam{{"ref", byteSliceParam}}},
 }
 
 func (b builtin) param(i int) builtinParam {

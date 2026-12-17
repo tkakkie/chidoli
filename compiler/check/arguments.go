@@ -3,8 +3,8 @@ package check
 import "github.com/tkakkie/chidoli/compiler/ast"
 
 var (
-	anyList   = &checkedType{kind: listKind}
-	byteSlice = &checkedType{kind: sliceKind, elem: primitives["u8"], size: 16}
+	anyList        = &checkedType{kind: listKind}
+	byteSliceParam = &checkedType{kind: sliceKind, elem: primitives["u8"], size: 16}
 )
 
 func (c *checker) uncheckedArguments(n *ast.Call) {
@@ -89,14 +89,19 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 	if want == anyList && e.typ.kind == listKind {
 		return e
 	}
-	if want.kind == sliceKind && e.place() && (e.typ.array() || e.typ.kind == listKind) {
-		adapted := *want
-		adapted.kind, adapted.length = e.typ.kind, e.typ.length
-		return c.require(node, e, &adapted)
+	if want == byteSliceParam {
+		if e.typ.kind == stringKind {
+			c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take a slice, list or array of `u8`.")
+			return invalid()
+		}
+		want = c.internComposite(*want)
 	}
-	if want == byteSlice && e.typ.kind == stringKind {
-		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take a slice, list or array of `u8`.")
-		return invalid()
+	if want.kind == sliceKind && e.place() && (e.typ.array() || e.typ.kind == listKind) {
+		match := matchTypes(e.typ.elem, want.elem)
+		if match == matching && e.typ.array() && e.typ.length < 0 {
+			match = undetermined
+		}
+		return c.requireMatch(node, e, match)
 	}
 	return c.require(node, e, want)
 }

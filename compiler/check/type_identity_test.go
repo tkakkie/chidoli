@@ -1,0 +1,129 @@
+package check
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+func TestCompositeTypeIdentity(t *testing.T) {
+	program := parse(t, `struct First {
+    x: i32
+}
+
+struct Second {
+    x: i32
+}
+
+fn types(
+    a: ref [2]i32,
+    b: ref [1 + 1]i32,
+    c: ref [3]i32,
+    d: ref [2]u32,
+    e: ref []i32,
+    f: ref []i32,
+    g: ref []u32,
+    h: ref List[i32],
+    i: ref List[i32],
+    j: ref List[u32],
+    k: ref [1][2]i32,
+    l: ref [1][2]i32,
+    m: ref [1][3]i32,
+    n: ref [][2]i32,
+    o: ref [][2]i32,
+    p: ref [][3]i32,
+    q: ref List[[2]i32],
+    r: ref List[[2]i32],
+    s: ref List[[3]i32],
+    first: ref First,
+    again: ref First,
+    second: ref Second,
+    of_first: ref [0]First,
+    also_first: ref [0]First,
+    of_second: ref [0]Second,
+) {}
+
+fn main() {
+    let inferred = [i32(1), i32(2)]
+}
+`)
+	c, diagnostic := analyze(program)
+	if diagnostic != nil {
+		t.Fatal(diagnostic)
+	}
+	types := make(map[string]*checkedType)
+	for _, p := range program.Decls[2].(*ast.Function).Params {
+		types[p.Name.Text] = c.types[p.Type]
+	}
+	inferred := program.Decls[3].(*ast.Function).Body.Stmts[0].(*ast.Binding)
+	types["inferred"] = c.bodyInfo.bindings[inferred].typ
+	for _, test := range []struct {
+		a, b string
+		same bool
+	}{
+		{"a", "b", true}, {"a", "inferred", true}, {"a", "c", false}, {"a", "d", false},
+		{"e", "f", true}, {"e", "g", false}, {"e", "h", false},
+		{"h", "i", true}, {"h", "j", false},
+		{"k", "l", true}, {"k", "m", false},
+		{"n", "o", true}, {"n", "p", false},
+		{"q", "r", true}, {"q", "s", false},
+		{"first", "again", true}, {"first", "second", false},
+		{"of_first", "also_first", true}, {"of_first", "of_second", false},
+	} {
+		a, b := types[test.a], types[test.b]
+		if a == nil || b == nil || (a == b) != test.same {
+			t.Errorf("%s and %s have identities %p and %p, want same = %t", test.a, test.b, a, b, test.same)
+		}
+	}
+}
+
+func TestIncompleteTypeIdentity(t *testing.T) {
+	program := parse(t, `fn types(
+    a: ref [missing]i32,
+    b: ref [missing]i32,
+    c: ref [missing]i64,
+    d: ref [2]Missing,
+    e: ref [2]Missing,
+    f: ref [][missing]i32,
+    g: ref [][missing]i32,
+    h: ref [2]i32,
+    i: ref [3]i32,
+) {}
+
+fn main() {}
+`)
+	var codes []string
+	c := newChecker(program, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+	params := program.Decls[0].(*ast.Function).Params
+	var types []*checkedType
+	for _, p := range params {
+		types = append(types, c.resolveParam(p))
+	}
+	if want := slices.Repeat([]string{"E3001"}, 7); !slices.Equal(codes, want) {
+		t.Fatalf("diagnostics = %v, want %v", codes, want)
+	}
+	for _, pair := range [][2]int{{0, 1}, {3, 4}, {5, 6}} {
+		a, b := types[pair[0]], types[pair[1]]
+		if a == b || matchTypes(a, b) != undetermined || matchTypes(a, a) != undetermined {
+			t.Errorf("incomplete types %s and %s acquired an identity", params[pair[0]].Name.Text, params[pair[1]].Name.Text)
+		}
+	}
+	if len(c.composites) != 2 {
+		t.Fatalf("interned %d types, want only the two complete arrays", len(c.composites))
+	}
+	node := params[0].Type.(*ast.ArrayType).Length
+	codes = nil
+	if got := c.require(node, expression{typ: types[0]}, types[7]); got.typ != unknown || got.bad {
+		t.Errorf("unknown length against known length: got %+v, want an undetermined type", got)
+	}
+	if got := c.require(node, expression{typ: types[3]}, types[7]); got.typ != unknown || got.bad {
+		t.Errorf("unknown element against known element: got %+v, want an undetermined type", got)
+	}
+	c.require(node, expression{typ: types[0]}, types[2]) // The element types differ.
+	c.require(node, expression{typ: types[3]}, types[8]) // The lengths differ.
+	if want := []string{"E4001", "E4001"}; !slices.Equal(codes, want) {
+		t.Errorf("comparison diagnostics = %v, want %v", codes, want)
+	}
+}
