@@ -1,0 +1,148 @@
+# 10. Built-in functions
+
+**10.1** The built-ins are:
+
+| Built-in | Signature | Meaning |
+| --- | --- | --- |
+| `print(x)` | `x`: any primitive type, or `ref str` (so a string is borrowed, 6.20) | Writes `x` and a newline to standard output (12.4) |
+| `assert(c)` | `c: bool` | Stops with **R0301** if `c` is `false` |
+| `select(c, a, b)` | `c: bool`; `a`, `b`: same value type `T` (5.9) | Evaluates `c`, `a`, `b` in order, then returns `a` if `c` is `true`, else `b` |
+| `copy(x)` | see 9.4 | A copy of `x` |
+| `zeroed()` | expected type `T`, a value type (5.9) | A value of `T` with every integer `0`, every float `+0.0`, every `bool` `false` |
+| `filled(v)` | expected type `[N]E`, `v: E` | Evaluates `v` once, also when `N` is 0, then returns an array whose every element is `v` |
+| `alloc_zeroed(mut a, n)` | expected type `[]E`; `a: mut Arena`, `n: i64` | A slice of `n` new elements, each the `zeroed()` of `E` (10.5) |
+| `alloc_filled(mut a, n, v)` | expected type `[]E`; `a: mut Arena`, `n: i64`, `v: E` | Evaluates `v` once, also when `n` is 0, then gives a slice of `n` new elements that are all `v` (10.5) |
+| `alloc_list(mut a, n)` | expected type `List[E]`; `a: mut Arena`, `n: i64` | An empty list with the capacity `n` (10.5) |
+| `append(mut l, v)` | `l: mut List[E]`, `v: E` | Adds `v` after the last element of `l`; stops with **R0504** if the length of `l` is its capacity (10.6) |
+| `clear(mut l)` | `l: mut List[E]` | Sets the length of `l` to 0 (10.6) |
+| `copy_string(mut a, b)` | `a: mut Arena`, `b: ref []u8` → `str` | A string with the bytes of `b` (10.7) |
+| `is_utf8(b)` | `b: ref []u8` → `bool` | Whether the bytes of `b` are valid UTF-8 (5.12) |
+| `clock_ns()` | → `i64` | Nanoseconds from a monotonic clock (10.4) |
+| `wrapping_add(a, b)`, `wrapping_sub(a, b)`, `wrapping_mul(a, b)` | `a`, `b`: same integer type `T` → `T` | The mathematical result modulo 2^bits, as a `T`; never stops |
+| `wrapping_neg(a)` | integer `T` → `T` | `0 - a` modulo 2^bits; never stops |
+| `wrapping_shl(a, n)` | integer `T`, unsigned `n` → `T` | `a × 2^n` modulo 2^bits; stops with **R0103** if `n` ≥ bit width |
+
+Accepted: `assert(1 < 2)`, `print(wrapping_shl(x, 7))` with `x: u8`.
+Stops (R0301): `assert(1 > 2)`. Stops (R0103): `print(wrapping_shl(x, 8))`
+with `x: u8`.
+
+**10.2** Wrong argument counts are error **E4007** on every
+built-in and conversion call that is checked (a discarded one is only E4017,
+7.4); the call then gives no other shape or argument-type error (its
+arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
+`zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
+error **E4001** (of a conversion, E4014, 6.14), except that a shift amount of `wrapping_shl` that is not an
+unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)` or `alloc_list(...)`
+with no expected type is error **E4009**. `filled` with an expected type that is not an array is error
+**E4001**, as is `select` with one that is a view type, and one of the `alloc_`
+functions whose expected type is not the kind of view it gives. These are wrong
+shapes (13.3), anchored at the name of the built-in. With no expected type, a
+place of a view type among the operands of `select` is E6003 where its type fits
+(9.6): `let x = select(true, now, now)`. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
+`let x = select(true, "a", "b")`.
+
+Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
+Rejected: `print(1, 2)` (E4007), `wrapping_add(a, b)` with `a: u8` and
+`b: i32` (E4001), `wrapping_shl(a, n)` with `n: i32` (E4015),
+`let z = zeroed()` (E4009), `let z: i32 = filled(0)` (E4001),
+`let z = alloc_list(mut a, 4)` (E4009),
+`let z: List[i32] = alloc_zeroed(mut a, 4)` (E4001).
+
+**10.3** `select` evaluates all its arguments. Accepted, prints `1`:
+`print(select(true, 1, 2))`. Accepted, and stops with R0201:
+
+```text
+fn main() {
+    let a: [2]i32 = [1, 2]
+    let i: i64 = 5
+    print(select(i < a.len, a[i], 0))
+}
+```
+
+**10.4** Clock. By default `clock_ns()` reads a monotonic clock with an
+arbitrary origin; its values, and any output that depends on them, are not
+reproducible. When the program is built or run with `--virtual-clock`
+(12.2), the n-th call to `clock_ns()` (counting from 0) returns `n × 1000`
+(modulo 2^64, as an `i64`; it never stops), so the program is fully deterministic. The compiler and the interpreter
+implement the virtual clock identically.
+
+**10.5** Allocation. An arena has a capacity (7.9) and a number `used`, 0 when it
+opens. `alloc_zeroed`, `alloc_filled` and `alloc_list` evaluate all their
+arguments and then, in this order:
+
+1. stop with **R0501** if `n` is negative;
+2. compute the start, `used` rounded up to a multiple of the alignment of
+   `E`, and the end, start + `n` × the size of `E` (5.5);
+3. stop with **R0503** if the end is greater than the capacity;
+4. set `used` to the end and write the elements.
+
+The numbers of step 2 are exact, as if integers had no limit, so a request too large for an
+`i64` is one that does not fit. A request for no elements follows the same steps. Elements never
+move, nothing is freed before the arena closes, and no request takes
+space from an earlier one. The unused capacity of a list cannot be read.
+
+Accepted, uses bytes 0 to 2 for `a` and 8 to 15 for `b`:
+
+```text
+fn main() {
+    arena frame(16) {
+        let a: []u8 = alloc_zeroed(mut frame, 3)
+        let b: []i64 = alloc_filled(mut frame, 1, 7)
+        print(a.len + b[0])
+    }
+}
+```
+
+Stops with R0503 at `alloc_filled`: the same program with `arena frame(15) {`.
+Stops with R0501 at `alloc_zeroed`: `alloc_zeroed(mut frame, n)` with
+`let n: i64 = -1`. Stops with R0503: the same with
+`let n: i64 = 9223372036854775807`, whatever the type of the elements.
+
+**10.6** `append(mut l, v)` evaluates the place `l`, then `v`, and checks the
+length last; a stop with R0504 leaves the list as it was. `clear` keeps the capacity.
+
+Accepted, prints `1` and `5`, then stops with R0504 at the last `append`:
+
+```text
+fn main() {
+    arena frame(64) {
+        var hits: List[i32] = alloc_list(mut frame, 1)
+        append(mut hits, 4)
+        clear(mut hits)
+        append(mut hits, 5)
+        print(hits.len)
+        print(hits[0])
+        append(mut hits, 6)
+    }
+}
+```
+
+Rejected: `append(hits, 4)` (E4021), `append(mut hits, 1.5)` (E4001),
+`append(mut hits, 4)` after `let hits: List[i32] = alloc_list(mut frame, 1)`
+(E5003).
+
+**10.7** `copy_string(mut a, b)` evaluates its arguments, then stops with
+**R0505** if the bytes of `b` are not valid UTF-8 (5.12). Otherwise it allocates as
+10.5 says, with one element of size and alignment 1 for each byte, and
+copies the bytes. So later changes to what `b` borrows do not change the string.
+
+Accepted, prints `Hi`, `2` and `false`:
+
+```text
+fn main() {
+    arena frame(64) {
+        var text: List[u8] = alloc_list(mut frame, 8)
+        append(mut text, 72)
+        append(mut text, 105)
+        let word = copy_string(mut frame, text)
+        text[0] = 255
+        print(word)
+        print(word.len)
+        print(is_utf8(text))
+    }
+}
+```
+
+Stops with R0505 at `copy_string`: `let bad = copy_string(mut frame, text)` after
+`text[0] = 255`. Stops with R0503 at the `copy_string` of
+`word`: the program above with `arena frame(9) {`. Rejected: `is_utf8("Hi")` (E4001, a string is not a slice).
