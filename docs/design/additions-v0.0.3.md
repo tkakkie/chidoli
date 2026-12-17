@@ -45,21 +45,28 @@ chidoli run game.chi --replay bug.rec    # runs again with the saved values
 
 **Design**
 
-- Only the results of `clock_ns()` and of external functions are recorded,
-  never computed values. The external functions of v0.0.3 take and return
-  only value types, so a record is a list of values.
+- The record has one entry for each call of `clock_ns()` or of an external
+  function, in order: the function's name, its arguments and its result, if it
+  has one. Nothing else is recorded. The external functions of v0.0.3 take and
+  return only value types, so an entry is a list of values.
 
-**Done when** a recorded run and its replay agree in standard output, exit
-code and the place of a stop, and the interpreter can replay the same record,
-so that programs with external functions can be compared too.
+**Done when** a recorded run that ends normally or with a stop of Chidoli and
+its replay agree in the output of `print`, the exit code, and the code and
+place of the stop, and the interpreter can replay the same record, so that
+programs with external functions can be compared as D23 compares the others.
+Stops that depend on the machine (103 and 104) are left out, as without a
+replay.
 
 **Open**
 
+- Which effects of an external function a recording supports. One that ends
+  the process, or that changes something a later call depends on, cannot be
+  reproduced from its result alone.
+- How arguments are compared, not-a-number and negative zero included.
 - What an external function itself writes to standard output does not appear
   in a replay. Proposal: only the output of Chidoli's own `print` has to
   agree.
-- Whether the record of a run that stopped can be used up to the stop;
-  reproducing a fault needs it.
+- How the record stays usable up to a stop, which reproducing a fault needs.
 - What identifies the program, and what happens when an old record is
   replayed with a corrected program.
 - Whether functions that write through pointers (v0.0.6) also record what
@@ -97,7 +104,12 @@ the list and the C:
 
 **Done when** the list agrees with the checks in the generated C, random
 programs give the same results with and without the proofs, and
-`bench/runtime` has measured both.
+`bench/runtime` has measured both. The version without the proofs is built by
+a switch that only the tests and benchmarks can reach.
+
+**Open:** what counts as one check. Proposal: one place in the source that can
+stop for one reason, however many tests the C has for it; and which stops
+besides bounds and overflow are listed.
 
 The list of overflow checks will be long. They, rather than bounds checks,
 are probably what makes integer-heavy code miss its goal (#112), so this
@@ -105,8 +117,8 @@ addition may only find the cause.
 
 ## 3. Checked index types
 
-Every index is an `i64`, so the index of an enemy can read the array of
-bullets, and each use of an index is checked again. A `distinct` type with a
+An index is an ordinary integer, so the index of an enemy can read the array
+of bullets, and each use of an index is checked again. A `distinct` type with a
 range, and an array that takes only that type, solve both:
 
 ```text
@@ -120,9 +132,6 @@ enemies[e].hp -= 10       // needs no bounds check
 enemies[b].hp -= 10       // compile error when b is a BulletIndex
 ```
 
-A tagged union whose tags carry no values could be an index in the same way,
-as in `[Direction]f32`.
-
 **Approved**
 
 - `distinct i64 in 0..1000` and `[EnemyIndex]Enemy` are approved
@@ -135,20 +144,26 @@ as in `[Direction]f32`.
 
 **Design**
 
-- A range starts at 0, so that the value made by `zeroed()` is always valid.
+- A range is `0..N` with a positive constant `N` and holds the values from 0 to
+  `N - 1`, so the value made by `zeroed()` is always valid. `[Index]T` has `N`
+  elements.
 - Only fixed-size arrays take index types. A `List` can get shorter, so an
   index checked earlier could be out of range later.
-- Arithmetic is done in `i64`; the result of `e + 1` is checked again by
-  `EnemyIndex(...)`.
+- Arithmetic is done in `i64`, with conversions that are written out (D24):
+  `EnemyIndex(i64(e) + 1)` checks the result again.
 
 **Done when** mixing two index types is a compile error, and no bounds check
 is generated where an index type is used, as the list of addition 2 shows.
 
-**Open:** the complete list of ways to make a value, each with a check or a
-compile error. Known so far: the conversion, literals, `zeroed()`,
-`filled(...)`, fields of structs, elements of arrays and lists, arguments and
-results, iteration, results of external functions, and values from a replay
-(addition 1).
+**Open**
+
+- Whether a tagged union whose tags carry no values can be an index too, as in
+  `[Direction]f32`: which tag is the zero value, and which element each tag
+  means.
+- The complete list of ways to make a value, each with a check or a compile
+  error. Known so far: the conversion, literals, `zeroed()`, `filled(...)`, fields of
+  structs, elements of arrays and lists, arguments and results, iteration,
+  results of external functions, and values from a replay (addition 1).
 
 ## 4. Report independent errors together
 
@@ -178,14 +193,15 @@ error[E6001] game.chi:77:12: implicit copy
   declaration outside functions.
 - The reports are in the order of the source.
 - As in 13.3, an error of an earlier phase keeps the initialization checks
-  from running.
+  from running, in the whole program.
 - The rule of 13.3 that a part touched by an error is "unknown" and gives no
-  errors of its own is the base for the last point above.
+  errors of its own is the base for leaving out errors that only follow.
 
-**Done when** a program of functions with one error each gets all of them
-reported at once; correcting one changes no other report, as long as the
-errors are independent and below the limit; and a program with one error gets
-the same output as before.
+**Done when** a program of up to 20 functions, each with one independent error
+of the phases before the initialization checks, gets all of them reported at
+once, and the same holds for initialization errors alone; correcting one of
+them changes no other report; and a program with one error gets the same
+output as before.
 
 **Open**
 
@@ -209,7 +225,8 @@ When the same thing was built before, `build` and `run` use the result.
   the version of Chidoli.
 - The safety checks guarantee the same as without it.
 - Performance is measured without it, the build times of D26 included;
-  otherwise slower C would go unnoticed.
+  otherwise slower C would go unnoticed. Only the target below is measured
+  with it.
 
 **Design**
 
@@ -218,9 +235,12 @@ When the same thing was built before, `build` and `run` use the result.
 - Any change of the generated C builds the whole program again. Building only
   what changed comes with the modules of v0.0.6.
 
-**Done when** a second build without changes takes at most 100 ms for 10,000
-lines, a reused program behaves like a newly built one, and two builds at the
-same time do no harm.
+**Done when** a second build of the 10,000-line program of `bench/compiletime`,
+seen to reuse the first, takes at most 100 ms under the conditions of D26; a
+build that reuses a result writes every output the command asks for, the file
+of `--emit-c` included, and the program behaves like a newly built one; and
+two builds at the same time that share a stored result but not an output both
+succeed. Builds that share an output follow rule 12.2.
 
 **Open**
 
