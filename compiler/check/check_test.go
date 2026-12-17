@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -49,6 +50,51 @@ func marked(t *testing.T, source string) (string, lexer.Position) {
 	}
 	return before + after, lexer.Position{
 		Line: strings.Count(before, "\n") + 1, Column: len(before) - strings.LastIndex(before, "\n"),
+	}
+}
+
+func TestV003PredeclaredNames(t *testing.T) {
+	for _, name := range []string{
+		"Option", "Result", "Some", "None", "Ok", "Err", "ok_or",
+		"checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem",
+		"saturating_add", "saturating_sub", "saturating_mul",
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, form := range []string{
+				"fn @%s() {}\n\nfn main() {}",
+				"struct @%s {\n    value: i32\n}\n\nfn main() {}",
+				"let @%s = 0\n\nfn main() {}",
+				"fn f(@%s: i32) {}\n\nfn main() {}",
+				"fn main() {\n    let @%s = 0\n}",
+				"fn main() {\n    var @%s = 0\n}",
+				"fn main() {\n    for @%s in 0..1 {}\n}",
+				"fn main() {\n    arena @%s(16) {}\n}",
+			} {
+				source, at := marked(t, fmt.Sprintf(form, name))
+				_, d := analyze(parse(t, source))
+				if d == nil || d.Code != "E3002" || d.Position != at {
+					t.Errorf("checking %q gave %+v, want E3002 at %+v", source, d, at)
+				}
+			}
+		})
+	}
+
+	_, d := analyze(parse(t, "struct Box {\n    checked_add: i32\n}\n\nfn main() {}"))
+	if d != nil {
+		t.Errorf("predeclared field name gave %+v", d)
+	}
+}
+
+func TestUnsupportedV003PredeclaredUses(t *testing.T) {
+	for _, expr := range []string{"Option", "Result", "Some(1)", "None", "Ok(1)", "Err(1)",
+		"ok_or(None, 1)", "checked_add(1, 2)", "saturating_add(1, 2)"} {
+		t.Run(expr, func(t *testing.T) {
+			source, at := marked(t, "fn main() {\n    let x = @"+expr+"\n}")
+			_, d := analyze(parse(t, source))
+			if d == nil || d.Code != "E3005" || d.Position != at {
+				t.Fatalf("got %+v, want E3005 at %+v", d, at)
+			}
+		})
 	}
 }
 

@@ -99,6 +99,13 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			panic("unexpected postfix operator")
 		}
 	}
+	if t := p.peek(); t.Kind == "?" {
+		next := p.tokens[p.next+1]
+		if startsExpr(next.Kind) && !hasKind(next.Kind, "-", "[") {
+			fail(next, "E2001", "unexpected operand after ?", helpTernary)
+		}
+		fail(t, "E2001", "unexpected token ?", "")
+	}
 	return e
 }
 
@@ -140,10 +147,11 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 
 func (p *parser) argument() ast.Argument {
 	var arg ast.Argument
-	switch t := p.peek(); t.Kind {
-	case "ref":
+	t := p.peek()
+	if t.Kind == "ref" {
 		misplacedMode(t, helpRefArg)
-	case "mut":
+	}
+	if t.Kind == "mut" {
 		arg.Mut = p.take().Position
 	}
 	start := p.peek()
