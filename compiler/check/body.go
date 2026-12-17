@@ -9,7 +9,7 @@ import (
 
 type local struct {
 	typ     *checkedType
-	binding *ast.Binding // nil for a parameter, range counter or arena
+	binding *ast.Binding // nil for a parameter, range counter, payload or arena
 	mutable bool
 }
 
@@ -24,7 +24,9 @@ func (c *checker) checkBodies(program *ast.Program) {
 		for _, param := range fn.Params {
 			c.locals[param.Name.Text] = &local{typ: c.resolveParam(param), mutable: param.Mode.Kind == "mut"}
 		}
-		c.block(fn.Body, c.resolveIn(fn.Result, resultType))
+		c.result = c.resolveIn(fn.Result, resultType)
+		c.block(fn.Body)
+		c.result = nil
 		c.bodyInfo.bindingCounts[fn] = c.nextBindingID
 		c.locals = nil
 	}
@@ -54,20 +56,22 @@ func (c *checker) leaveScope(mark int) {
 	c.localNames = c.localNames[:mark]
 }
 
-func (c *checker) block(block *ast.Block, result *checkedType) {
+func (c *checker) block(block *ast.Block) {
 	mark := len(c.localNames)
 	for _, stmt := range block.Stmts {
-		c.statement(stmt, result)
+		c.statement(stmt)
 	}
 	c.leaveScope(mark)
 }
 
-func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
+func (c *checker) statement(stmt ast.Stmt) {
 	switch n := stmt.(type) {
 	case *ast.Match:
-		c.pendingOperand(n.Value, true)
+		c.match(n)
 	case *ast.Defer:
-		c.unsupported = true
+		c.inDefer = true
+		c.bodyCall(n.Call, nil, true)
+		c.inDefer = false
 	case *ast.Binding:
 		t := c.resolveIn(n.Type, localType).valueContext()
 		if n.Value != nil {
@@ -103,9 +107,9 @@ func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
 	case *ast.If:
 		for branch := n; branch != nil; branch = branch.ElseIf {
 			c.condition(branch.Cond)
-			c.block(branch.Then, result)
+			c.block(branch.Then)
 			if branch.Else != nil {
-				c.block(branch.Else, result)
+				c.block(branch.Else)
 			}
 		}
 	case *ast.For:
@@ -125,11 +129,12 @@ func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}
-		c.block(n.Body, result)
+		c.block(n.Body)
 		c.leaveScope(mark)
 	case *ast.Jump:
 		switch n.Keyword {
 		case "return":
+			result := c.result
 			if (n.Value == nil) != (result == nil) {
 				c.error(n.Position(), "E4016", "return does not match the function's result declaration", "")
 				result = unknown
@@ -145,7 +150,7 @@ func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
 		c.expr(n.Capacity, primitives["i64"])
 		mark := len(c.localNames)
 		c.declareLocal(n.Name, arenaType, nil)
-		c.block(n.Body, result)
+		c.block(n.Body)
 		c.leaveScope(mark)
 	default:
 		panic("unexpected statement syntax")

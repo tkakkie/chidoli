@@ -12,7 +12,6 @@ type builtinParam struct {
 }
 
 type builtin struct {
-	pending      bool
 	constructor  typeKind
 	arity        int
 	noResult     bool
@@ -28,14 +27,14 @@ var builtins = map[string]builtin{
 	"Ok":             {constructor: resultKind, arity: 1, constant: true},
 	"Err":            {constructor: resultKind, arity: 1, constant: true},
 	"ok_or":          {constructor: resultKind, arity: 2},
-	"checked_add":    {pending: true},
-	"checked_sub":    {pending: true},
-	"checked_mul":    {pending: true},
-	"checked_div":    {pending: true},
-	"checked_rem":    {pending: true},
-	"saturating_add": {pending: true},
-	"saturating_sub": {pending: true},
-	"saturating_mul": {pending: true},
+	"checked_add":    {arity: 2},
+	"checked_sub":    {arity: 2},
+	"checked_mul":    {arity: 2},
+	"checked_div":    {arity: 2},
+	"checked_rem":    {arity: 2},
+	"saturating_add": {arity: 2},
+	"saturating_sub": {arity: 2},
+	"saturating_mul": {arity: 2},
 	"print":          {arity: 1, noResult: true, borrowString: true},
 	"assert":         {arity: 1, noResult: true},
 	"select":         {arity: 3},
@@ -99,11 +98,6 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		fn, userFunction = &ast.Function{Params: ext.Params, Result: ext.Result}, true
 	}
 	b, isBuiltin := builtins[name]
-	if b.pending {
-		c.markPending(n.Position())
-		c.unsupported = true
-		return invalid()
-	}
 	conversion := c.conversionType(name)
 	if !userFunction && !isBuiltin && conversion == nil {
 		c.wrongName(n.Callee)
@@ -183,10 +177,23 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) exp
 		if cond.known() && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
+	case "saturating_add", "saturating_sub", "saturating_mul":
+		c.markPending(n.Position())
+		fallthrough
 	case "wrapping_add", "wrapping_sub", "wrapping_mul":
-		a, b := c.argumentPair(n.Args[0], n.Args[1], want, false)
-		if a.known() && b.known() {
-			return c.integerArgument(n.Args[0].Value, a)
+		return c.integerPair(n, want)
+	case "checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem":
+		c.markPending(n.Position())
+		if want != nil && want != unknown {
+			if want.kind != optionKind {
+				c.error(n.Position(), "E4001", "checked arithmetic requires an Option result", "")
+				c.uncheckedArguments(n)
+				return invalid()
+			}
+			want = want.elem
+		}
+		if value := c.integerPair(n, want); value.known() {
+			return expression{typ: c.tagged(n.Position(), value.typ, nil)}
 		}
 	case "wrapping_neg":
 		return c.integerArgument(n.Args[0].Value, c.builtinArgument(n, entry, 0, want, false))
@@ -252,6 +259,14 @@ func (c *checker) allocation(n *ast.Call, b builtin, want *checkedType) expressi
 		return invalid()
 	}
 	return expression{typ: want}
+}
+
+func (c *checker) integerPair(n *ast.Call, want *checkedType) expression {
+	a, b := c.argumentPair(n.Args[0], n.Args[1], want, false)
+	if !b.known() {
+		return invalid()
+	}
+	return c.integerArgument(n.Args[0].Value, a)
 }
 
 func (c *checker) integerArgument(node ast.Expr, e expression) expression {
