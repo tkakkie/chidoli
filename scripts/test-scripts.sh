@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests scripts/orchestrate-lock.sh, scripts/supervise.pl,
+# Tests scripts/build-tool.sh, scripts/orchestrate-lock.sh, scripts/supervise.pl,
 # scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh and
 # scripts/as-app.sh (with a stub gh) and scripts/check-inbox.sh in a
 # throw-away repository, and runs scripts/test-nightly-history.sh. Run by
@@ -13,7 +13,8 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" "$src/as-app.sh" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" "$src/as-app.sh" "$src/build-tool.sh" scripts/
+cp -R "$src/tool" scripts/; cp "$src/../go.mod" .
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
 lock="$tmp/.git/chidoli-orchestrate.lock"
@@ -50,6 +51,31 @@ gone_now() {
 }
 # A command that starts a child, records both PIDs, and waits.
 spawner() { echo "sleep $1 & echo \$! > $tmp/child; echo \$\$ > $tmp/parent; wait"; }
+
+# --- The tool in Go: built once, by its source ---
+bt=$(scripts/build-tool.sh)
+kept() { ls "$tmp/.git/chidoli-tool" | wc -l | tr -d ' '; }
+[ -x "$bt" ] && [ "$(scripts/build-tool.sh)" = "$bt" ] && [ "$(kept)" = 1 ] && ok "the tool is built once" || bad "the tool is built once"
+expect 0 "a built tool needs no Go" env PATH=/usr/bin:/bin scripts/build-tool.sh
+cp scripts/tool/main.go "$tmp/main.go"
+echo '// changed' >> scripts/tool/main.go
+bt2=$(scripts/build-tool.sh)
+[ -x "$bt2" ] && [ "$bt2" != "$bt" ] && ok "a changed source is built again" || bad "a changed source is built again"
+rm -rf "$tmp/.git/chidoli-tool"
+for i in 1 2 3 4; do { scripts/build-tool.sh > "$tmp/bt$i" && echo built >> "$tmp/bt$i"; } & done; wait
+n=0; for i in 1 2 3 4; do [ "$(cat "$tmp/bt$i")" = "$bt2"$'\n'built ] && n=$((n + 1)); done
+[ "$n" -eq 4 ] && [ "$(kept)" = 1 ] && "$bt2" default-signals true && ok "four builds at once leave one tool" || bad "four builds at once leave one tool"
+: > "$bt2"
+[ "$(scripts/build-tool.sh)" = "$bt2" ] && [ -s "$bt2" ] && ok "an empty program is built again" || bad "an empty program is built again"
+mv go.mod go.mod.gone
+expect 2 "no go.mod: no path" scripts/build-tool.sh
+mv go.mod.gone go.mod
+echo 'broken' >> scripts/tool/main.go
+expect 2 "a tool that cannot be built: no path" scripts/build-tool.sh
+expect 2 "a tool that cannot be built: no lock" $L acquire
+expect 2 "a tool that cannot be built: no agent" scripts/run-agent.sh agy dummy review . go.mod out
+[ ! -d "$lock" ] && [ ! -d out ] && [ "$(kept)" = 1 ] && ok "and nothing is left behind" || bad "and nothing is left behind"
+mv "$tmp/main.go" scripts/tool/main.go
 
 # --- Lock ---
 t1=$($L acquire)
@@ -108,8 +134,8 @@ gone "$tmp/child" "its child was killed with the lost wait"
 echo "$t1" > "$lock/token"
 
 # A guard held by another process: commands wait, then say busy (122).
-perl -MFcntl=:flock -e 'open(my $f, ">>", shift); flock($f, LOCK_EX); sleep 30' "$lock.guard" &
-gp=$!; sleep 0.5
+( exec 9>>"$lock.guard"; "$(scripts/build-tool.sh)" lock 9 0 && echo held > "$tmp/held" && exec sleep 30 ) &
+gp=$!; waitfile "$tmp/held" || bad "the guard is held"
 expect 122 "a busy guard: check says try again" $L check "$t1"
 expect 122 "a busy guard: run runs nothing" $L run "$t1" -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "nothing ran while busy" || ok "nothing ran while busy"
@@ -773,7 +799,7 @@ git config --remove-section remote.https://github.com/tkakkie/chidoli.git
   git -c advice.addEmbeddedRepo=false add .gitmodules sub; git config submodule.sub.url "$tmp/only/sub.git"
   git commit -q -m x; git branch -f spec/x; git tag -a -m v v1
   git config push.followTags true; git config push.recurseSubmodules on-demand; git config submodule.recurse true
-  cp -R "$tmp/scripts" scripts; printf 'scripts\n' > .git/info/exclude
+  cp -R "$tmp/scripts" "$tmp/go.mod" .; printf 'scripts\ngo.mod\n' > .git/info/exclude
   ln -s "$lock" .git/chidoli-orchestrate.lock
 ) > /dev/null 2>&1
 subhead() { git -C "$tmp/only/sub.git" rev-parse main; }
@@ -925,7 +951,7 @@ sq="'" dq='"' in='<<'    # keep the programs below from counting in this file
 lc="other -e ${sq}x$sq"
 uses() { local i; echo '#!/bin/sh'; for i in $(seq 1 "$1"); do echo "$lc"; done; }
 touch scripts/supervise.pl
-uses 4 > scripts/orchestrate-lock.sh; uses 1 > scripts/run-agent.sh; uses 3 > scripts/test-scripts.sh
+uses 2 > scripts/test-scripts.sh
 C="$src/check-languages.sh"
 printf 'package x\n' > a.go; printf '#!/bin/sh\necho ok\n' > run; mv run run.sh
 expect 0 "languages: Go and shell" $C
@@ -977,11 +1003,11 @@ printf '%s\n' '#!/bin/sh' "# other -e ${sq}x$sq" "sh -c ${sq}x$sq; grep -e ${sq}
 expect 0 "languages: patterns, shell text and comments are fine" $C
 printf '#!/usr/bin/env other\n' > c.chi
 expect 0 "languages: text of a test that looks like a script" $C
-uses 2 > scripts/run-agent.sh
+uses 3 > scripts/test-scripts.sh
 expect 1 "languages: one more than the exception" $C
-echo '#!/bin/sh' > scripts/run-agent.sh
+uses 1 > scripts/test-scripts.sh
 expect 1 "languages: an exception that is too high" $C
-rm scripts/run-agent.sh
+rm scripts/test-scripts.sh
 expect 1 "languages: an exception for a file that is gone" $C
 rm scripts/*
 sed '/^inline=(/,/^)/s/^  .*//' "$C" | sed 's/^other_files=.*/other_files=""/' > scripts/check-languages.sh
