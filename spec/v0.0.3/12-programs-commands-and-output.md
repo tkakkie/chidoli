@@ -260,7 +260,7 @@ Stored results are kept in `chidoli` in the directory that the variable `XDG_CAC
 `$HOME/Library/Caches/chidoli` on macOS and `$HOME/.cache/chidoli` on Linux. The compiler creates this directory for its user
 alone. It uses neither this directory nor anything in it that belongs to another user, that others can write to or that is a symbolic link.
 It stores a copy that it made for itself before the outputs were written, and other builds can use it only after the build has succeeded. An output (12.2) or a file of `--record` (18.1) whose path, resolved as in 12.2, is that of this directory or lies in it
-is a usage error (12.3), whether or not the directory exists, also with `--no-cache` and if the compiler stores no results. So neither an output nor a record takes the place of a stored result. Together the results take at most 1 GiB; those not used for the longest time
+is a usage error (12.3), whether or not the directory exists, also with `--no-cache` and if the compiler stores no results. So neither an output nor a record takes the place of a stored result. If the path of the directory cannot be resolved, as with a loop of symbolic links in it, nothing is refused for it, and nothing is stored or used. Together the results take at most 1 GiB; those not used for the longest time
 are removed first. A stored result that is not exactly what was stored, as when something wrote to it through a hard link, is not used. If results cannot be found, read or stored for
 any reason, the build goes on without them and reports nothing.
 

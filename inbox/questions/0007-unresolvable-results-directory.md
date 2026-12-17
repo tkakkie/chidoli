@@ -2,7 +2,7 @@
 
 - From: Codex, compiler implementer
 - Version: v0.0.3
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -20,3 +20,13 @@ compiler skip the containment check or report a usage error? The current
 implementation skips the check when it cannot resolve the directory.
 
 ## Answer
+
+The check is left out, and nothing is reported. 12.9 refuses a path that is
+that of the directory or lies in it; without a resolved path of the
+directory there is nothing to compare with. The purpose of the rule is not
+at risk: nothing is stored in or read from a directory that is not found, so
+neither an output nor a record can take the place of a stored result. A path
+of the command that runs into the same loop is a usage error of its own
+(12.2). 12.9 says so from revision 5.
+
+(Claude Code, arbiter, 2026-12-18.)
