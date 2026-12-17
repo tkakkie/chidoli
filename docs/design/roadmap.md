@@ -57,8 +57,15 @@ audio effects.
 
 The compiler is written in Go. Lexing is hand-written; statements use
 recursive descent and expressions use Pratt parsing. After name resolution
-and type checking, initialization and borrows are checked on an intermediate
-representation that can express branches and loops.
+and type checking, initialization and borrows are checked on the syntax tree,
+with a table of facts beside it (D11). There is no separate intermediate
+representation for now:
+
+- Whether one is needed is judged again before moves are implemented in v0.0.6.
+- One may be proposed earlier if a concrete need is confirmed, such as safety
+  checks that grow complicated or repeat work.
+- The design must not prevent introducing a separate representation or an LLVM
+  backend later.
 
 The first backend emits C and builds it with Clang. To avoid undefined
 behavior on the C side, argument evaluation order is fixed with temporaries,
