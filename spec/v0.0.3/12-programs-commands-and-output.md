@@ -248,7 +248,7 @@ every output, `--emit-c` included, the exit code and the program are the same.
   of the contents and of the last change of the file's status, which no program can set. A result for which one of these times is less than 10 seconds before the start
   of its build is not stored, so a later change shows in them. This takes for granted that the clock of the system is not set back so that a changed file gets
   exactly its old times again; whoever sets it back, or changes such files without the system noticing, deletes the stored results
-  before the next build without `--no-cache`.
+  afterwards, when no build is running, and before the next build without `--no-cache`.
 - With `--no-cache` a build uses and stores nothing.
 
 Stored results are kept in `chidoli` in the directory that the variable `XDG_CACHE_HOME` names by an absolute path, otherwise in
