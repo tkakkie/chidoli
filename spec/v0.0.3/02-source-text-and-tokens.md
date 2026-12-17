@@ -43,7 +43,7 @@ Rejected: `let _x = 0` (E1001).
 
 ```text
 fn struct let var if else for in break continue return and or not true false
-ref mut arena
+ref mut arena match type distinct defer union extern
 ```
 
 **2.5** Words reserved for later versions or deliberately absent. Using any
@@ -51,26 +51,30 @@ of them as a token is error **E1004**, with the help text from section 13.5
 where one is listed:
 
 ```text
-match type distinct defer enum union pub import module soa
+enum pub import module soa
 while loop do switch case null nil self impl trait const static
-Option Result
 ```
 
-Accepted: `let nil_count = 0`, `struct Options`.
+Accepted: `let nil_count = 0`, `struct Module`.
 Rejected: `while x > 0 {` (E1004), `const size = 4` (E1004).
 
 **2.6** Predeclared names. These are not keywords, but cannot be used as the
-name of a function, struct, global constant, parameter, local, loop
-variable or arena (**E3002**). Field names are exempt (4.1):
+name of a function, struct, union, distinct type, global constant, parameter,
+local, loop variable, payload or arena (**E3002**). The names of fields and of
+the cases of a union are exempt (4.1):
 
 ```text
 i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str Arena List
+Option Result Some None Ok Err ok_or
 print assert select copy zeroed filled clock_ns
 wrapping_add wrapping_sub wrapping_mul wrapping_neg wrapping_shl
+checked_add checked_sub checked_mul checked_div checked_rem
+saturating_add saturating_sub saturating_mul
 alloc_zeroed alloc_filled alloc_list append clear copy_string is_utf8
 ```
 
-Accepted: `let print_count = 0`, a struct field `copy: bool`.
+Accepted: `let print_count = 0`, a struct field `copy: bool`, a case
+`None` of a union.
 Rejected: `let print = 1` (E3002), `fn append() {}` (E3002),
 `struct List {` (E3002).
 
@@ -112,27 +116,29 @@ Rejected: `let dt = .016` (E1002), `let big = 6e23` (E1002).
 +  -  *  /  %  &  |  ^  ~  <<  >>
 == != <  <= >  >=
 =  += -= *= /= %= &= |= ^= <<= >>=
-(  )  [  ]  {  }  ,  :  .  ..  ->
+(  )  [  ]  {  }  ,  :  .  ..  ->  ?
 ```
 
 The lexer always takes the longest token that matches, including the
 sequences of 2.10 (`<<=` before `<<` before `<`; `..=` before `..` before `.`;
-`--` before `-`). So `a--b` is error E1003 (`--`); write `a - -b`.
+`--` before `-`; `?.` and `??` before `?`). So `a--b` is error E1003 (`--`); write `a - -b`.
 
 Accepted: `let d = a - -b`, `x <<= 1`.
 Rejected: `let d = a--b` (E1003).
 
 **2.10** These character sequences are error **E1003**, with the help text
 from section 13.5 where one is listed: `&&`, `||`, `!` (not followed by `=`), `++`, `--`, `:=`,
-`..=`, `?`, `@`, `$`, `#`, `'`, `` ` ``, and `\` outside a string literal. Inside a
+`..=`, `?.`, `??`, `@`, `$`, `#`, `'`, `` ` ``, and `\` outside a string literal. Inside a
 string literal none of them is an error of this rule. A `&` is also error **E1003**
 when the token before it (counting the `NL` of 2.12) is not an identifier, a
-literal, `true`, `false`, `)`, `]` or `}`, or when there is no token before it — that is, when it cannot be the binary
+literal, `true`, `false`, `)`, `]`, `}` or `?`, or when there is no token before it — that is, when it cannot be the binary
 operator, as in `f(&x)` or `f(&mut x)`. This is a lexical error, so it is
 reported before the `mut` that follows it.
 
-Accepted: `if a != b and not c {`, `let m = x & 0xFF`.
-Rejected: `if a && b {` (E1003), `f(&x)` (E1003).
+Accepted: `if a != b and not c {`, `let m = x & 0xFF`,
+`let m = read()? & 0xFF`.
+Rejected: `if a && b {` (E1003), `f(&x)` (E1003), `let n = find(a)?.len` (E1003
+at the `?.`; give the value a name first).
 
 **2.11** `;` is error **E1005**, wherever it appears outside a comment or string literal.
 Statements are separated by newlines only; there is no optional semicolon.
@@ -143,7 +149,7 @@ Rejected: `let x = 1;` (E1005).
 **2.12** Automatic terminators. When the lexer reaches a newline or the end
 of the file, it inserts a terminator token `NL` if the last token on the
 line is one of: an identifier, an integer, float or string literal, `true`, `false`,
-`break`, `continue`, `return`, `)`, `]`, `}`. A comment at the end of a line
+`break`, `continue`, `return`, `)`, `]`, `}`, `?`. A comment at the end of a line
 is ignored: the last token before it decides. Lines that are blank or contain
 only a comment insert nothing. The file need not end with a newline.
 

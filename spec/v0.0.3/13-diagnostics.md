@@ -265,7 +265,12 @@ row).
 | `++`, `--` | E1003 | Write `x += 1` or `x -= 1`. |
 | `:=` | E1003 | Write `let x = ...` or `var x = ...`. |
 | `..=` | E1003 | Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow. |
-| `?` | E1003 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
+| `?.` | E1003 | Give the value a name first: `let x = a?`, then `x.f`. |
+| `??` | E1003 | There is no operator for a default. Write a `match` with an arm for `None`. |
+| An operand right after `?` (`c ? a : b`) | E2001 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
+| `type` without `distinct` | E2001 | Write `type Name = distinct T`. There are no second names for a type. |
+| `extern` without a string | E2001 | Write the name in C first: `extern "InitWindow" fn init_window()`. |
+| `else` where an arm is expected | E2001 | `match` has no arm for all other cases. Write an arm for each case. |
 | `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
 | A `str` as the argument of `is_utf8` or the second argument of `copy_string` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take a slice, list or array of `u8`. |
 | `'` | E1003 | Write a string as `"..."`. There are no character literals. |
@@ -290,6 +295,7 @@ row).
 | An `NL` inside `( )`, `[ ]` or a struct literal's `{ }` (3.11 case 2), or a multi-line list that breaks 3.11 case 3 | E2007 | In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator. |
 | `x` or `a + b` as a statement | E2008 | A value cannot stand alone. To return it, write `return x`. |
 | `if` where an expression is expected (`let x = if c {`, `return if c {`) | E2009 | `if` is a statement. Use `select(c, a, b)`, or assign or return in both branches. |
+| `match` where an expression is expected (`let x = match s {`) | E2009 | `match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm. |
 | Bad snake_case name | E3003 | Names of functions, variables and fields are snake_case. Write `update_particles`. (The suggestion is the name converted to snake_case, below.) |
 | Bad type name | E3004 | Type names are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, below.) |
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
