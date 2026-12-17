@@ -9,8 +9,8 @@ of its own so that a task loads only the sections it needs.
 The specification states rules only; reasons live in
 [`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
 tests refer to them by number. Each rule that can be violated names the error
-code a conforming compiler reports. The numbers of the rules that [v0.0.2](../v0.0.2/README.md)
-has too are the same there.
+code a conforming compiler reports. Rules that [v0.0.2](../v0.0.2/README.md) already had
+keep their numbers.
 
 A [quick reference](../v0.0.3-quick-reference.md) for writing programs sums it up.
 
