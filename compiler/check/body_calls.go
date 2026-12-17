@@ -95,7 +95,7 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 	decl := c.names[name]
 	fn, userFunction := decl.(*ast.Function)
 	if ext, ok := decl.(*ast.Extern); ok {
-		fn, userFunction = &ast.Function{Params: ext.Params, Result: ext.Result}, true
+		fn, userFunction = externalHead(ext), true
 	}
 	b, isBuiltin := builtins[name]
 	conversion := c.conversionType(name)

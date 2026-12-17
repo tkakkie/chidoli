@@ -9,12 +9,11 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// Only syntax awaiting C output may leave a diagnostic after semantic checks.
 func checkedV003(t *testing.T, source string) *checker {
 	t.Helper()
 	tree := parse(t, source)
 	c, d := analyze(tree)
-	if c.bodyInfo == nil || (tree.PendingSyntax.Line == 0 && d != nil) || (tree.PendingSyntax.Line != 0 && (d == nil || d.Code != "E2001")) {
+	if c.bodyInfo == nil || d != nil {
 		t.Fatalf("expected completed checks, got %+v", d)
 	}
 	return c
