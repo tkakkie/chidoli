@@ -4,7 +4,7 @@ Paths in this section run through the function's control flow. Conditions are
 never evaluated at compile time: both branches of every `if` are possible
 (even `if true`), as is the right operand of every `and` and `or` (even
 in `false and x`, which reads `x`), and the body of a range or condition `for` may run zero or
-more times. A condition-less `for` is left only through `break` or `return`.
+more times. A condition-less `for` is left only through `break`, `return` or `?`.
 A `match` runs exactly one of its arms, and each is possible. `return` ends a path. At a `?` one path goes on and one leaves the function. Calls, including `assert`, do not end paths. The paths
 of a local start at its declaration: each time the declaration runs, the
 local starts again unassigned, so a `let` declared inside a `for` body may
@@ -14,9 +14,9 @@ be assigned once in each iteration.
 of its fields or elements) requires that every path from its declaration to
 the read assigns it. Otherwise error **E5001**. `x op= e` reads `x`, and so
 does passing a place rooted in `x` to a parameter with a mode (6.20), `mut`
-included: a call never initializes its argument. The call of a `defer` reads its variables where the
-`defer` stands, and again where it runs, which needs no check of its own: a variable
-stays initialized.
+included: a call never initializes its argument. What the call of a `defer` reads counts as
+read where the `defer` stands. Where the call runs, nothing is checked again: a
+variable stays initialized.
 
 Rejected (E5001):
 

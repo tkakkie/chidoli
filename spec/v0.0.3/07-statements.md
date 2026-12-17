@@ -95,7 +95,7 @@ Rejected (E4003): `if n {}` with `n: i32`, `for 1 {}`.
   the bounds' type. Incrementing `i` never stops.
 - `for cond {}` — runs while `cond` is `true`, checking before each
   iteration.
-- `for {}` — runs until `break` or `return`.
+- `for {}` — runs until a `break`, a `return` or a `?` that leaves the function (7.11).
 
 `..` exists only in the range `for`.
 
@@ -138,7 +138,7 @@ The same holds with `continue` in place of `break`.
 one without none does; violations are error **E4016**. `e` must have the
 result type (**E4001**); in a function without a result type, `e` gets an
 unknown expected type (13.3), so `return zeroed()` in `main` is E4016 only. Whether the end of the body can be reached is
-decided by 8.5 alone, so a body that is only `for {}` needs no `return`. A function with a result type returns only through `return e`;
+decided by 8.5 alone, so a body that is only `for {}` needs no `return`. A function with a result type returns only through `return e` and `?` (7.11);
 there is no implicit return of a last expression (3.12). In a function
 without a result type, a bare `return` ends the call, and reaching the end of
 the body also ends it.
@@ -158,8 +158,8 @@ Rejected: a bare `return` in `sign` (E4016), `return 1` in `main` (E4016),
 `return 1.5` in `sign` (E4001).
 
 **7.9** `arena name(capacity) {}` opens an arena, runs the block once, and closes the
-arena when the block is left, whether at its end or by `break`, `continue` or
-`return` (whose value is evaluated first). `capacity` is evaluated once, as an
+arena when the block is left, whether at its end or by `break`, `continue`, `return` or
+`?`, after the registered calls of the block (7.12). `capacity` is evaluated once, as an
 `i64` (**E4001**), and is the number of bytes the arena has. A negative one stops the program
 with **R0501**; 11.6 limits the capacities of all open arenas together. Each time the
 statement runs, the arena starts empty.
@@ -231,15 +231,17 @@ Rejected, in `show`: the same without the arm for `Shape.Nothing` (E4026 at
 
 **7.11** `e?` takes the value out of an `Option` or a `Result`, or leaves the function.
 `e` is evaluated and used as a value (9.3), with no expected type; its type must be an
-`Option` or a `Result`, otherwise error **E4027** at the `?`. If `e` is `Some(v)` or `Ok(v)`, the value of
-`e?` is `v`. If it is `None`, the function returns `None`, and if it is `Err(x)`, it
-returns `Err(x)`, as by `return`: nothing else of the statement is evaluated, and
+`Option[T]` or a `Result[T, E]`, otherwise error **E4027** at the `?`, and the type of `e?` is `T`. If `e` is `Some(v)` or `Ok(v)`, the value of
+`e?` is `v`. If it is `None`, the function returns a `None` of its own result type, and if it is `Err(x)`, an
+`Err(x)` of its own result type, as by `return`: nothing else of the statement is evaluated, and
 what was already evaluated or written stays as it is.
 
 The function must therefore have the result type `Option[U]` for an `Option`, with any `U`, and
 `Result[U, E]` for a `Result[T, E]`, with any `U` and the same `E`; otherwise error **E4028**
-at the `?`. If the type of `e` is unknown (13.3), neither is checked, and the type of `e?` is unknown, as after E4027. `main` has no result, so it has no `?`. Nothing is converted: `ok_or` makes a `Result` of an `Option`
-first. A `?` in a constant context is **E7002** at the `?`.
+at the `?`. It is checked only if `e` is an `Option` or a `Result`. If the type of `e` is unknown (13.3), neither code
+applies; then, and after E4027 or E4028, the type of `e?` is unknown. `main` has no result, so every `?` on an
+`Option` or `Result` there is E4028. Nothing is converted: `ok_or` makes a `Result` of an `Option`
+first. A `?` in a constant context is **E7002** at the `?` and is not checked further; its `e` is checked as usual.
 
 Accepted, prints `3`, `1` and `0`:
 
@@ -281,20 +283,23 @@ Rejected: `let n = 1?` (E4027), `half(4)?` as the value of a `let` in `main` (E4
 and `half(4)?` in a function with the result `Result[i64, i64]` (E4028).
 
 **7.12** `defer f(x)` puts off a call until the block it stands in is left. The
-call is checked like a call statement in its place (7.4), and a `?` anywhere in it is error **E5010**
-at the `?`.
+call is checked like a call statement in its place (7.4). If 7.4 checks its arguments, a `?` anywhere in them is error **E5010** at the
+`?` and is not checked for 7.11; its `e` is checked as usual.
 
-When the statement runs, it evaluates nothing and registers the call with the
-innermost block around it. When that block is left, at its end or by `break`,
+When the statement runs, it evaluates nothing and registers the call for
+this run of the innermost block around it. When that block is left, at its end or by `break`,
 `continue`, `return` or `?`, its registered calls run, the last one registered
 first; each evaluates its arguments only then. A body of a `for` is left at the
 end of each iteration. If several blocks are left at once, the inner one's calls
 run before the outer one's. The order on leaving is:
 
-1. The value of a `return` is evaluated, or that of the `e` in `e?`.
+1. The value that the function will return is made: that of `return e` (7.8), or
+   the `None` or `Err(x)` of 7.11. It has the result type of the function.
 2. For each block from the inside out: its registered calls, then the end of the arena
    if it is the block of an `arena`.
 3. The function returns that value, which no registered call can change.
+
+At the end of a block and after a `break` or `continue`, only step 2 applies, to the blocks that are left.
 
 A stop (section 11) runs no registered call.
 

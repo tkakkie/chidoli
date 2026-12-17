@@ -176,7 +176,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E6001, E6003 | The first token of the place |
 | E6002 | The name `copy` |
 | E7001 | The location the stop would have (11.2) |
-| E7002 | The first token of the part that is not allowed (the `.` of a field access or `.len`, the `[` of an index, the name of a call), or the name of a global `let` without an initializer |
+| E7002 | The first token of the part that is not allowed (the `.` of a field access or `.len`, the `[` of an index, the `?`, the name of a call), or the name of a global `let` without an initializer |
 | E7003 | The name, in its declaration, of the constant of the cycle declared first in the file |
 | E9001 | See 12.6 and 16.3 |
 
@@ -261,7 +261,7 @@ are not such cases.
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a slice, list, string or arena |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
-| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
+| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
