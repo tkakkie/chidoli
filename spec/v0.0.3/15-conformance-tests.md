@@ -141,7 +141,11 @@ fuzzing on random and mutated source files, checking 12.3: it always exits 0,
 `compile-error` test, the lines that 15.3 expects and exit code 1, and for a
 `stop` or `run` test exit code 0. What `check` lists is tested with several copies on
 one line, in global constants and in functions that are never called, of
-different sizes, and with none. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
+different sizes, and with none, and with `--checks` (12.10) with each check that is left out, next to one that just is not. The list is
+compared with the stops in the C of `--emit-c`, and random programs run the same with the checks of 12.10 left out and with all of them. A second
+build (12.9) is tested to give the same as one with `--no-cache`. Without a change it is seen to use the stored result, also with another build at
+the same time; after a change to each thing that a result depends on, and after damage to the stored result, it is seen not to. Times of builds and programs are measured with `--no-cache`,
+except to measure the reuse itself. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
 to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
 other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
 pairs of files in `tests/v0.0.2/16/`: formatting `<name>.in` gives
