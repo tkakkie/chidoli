@@ -39,7 +39,7 @@ cost(f) = 256
           expressions
 ```
 
-Sizes are those of 5.5 and 5.11. A call with no result type, of a user function or
+Sizes are those of 5.5 and 5.11. A call with no result type, of a user or external function or
 of a built-in such as `print` or `append`, adds 0; its arguments count as
 usual.
 Expressions inside a type written in `f`, such as the length in
@@ -60,7 +60,7 @@ counted, so no expression can make a real frame much larger than its cost. Paren
 `used` becomes `cost(main)`. At every call of a user function `g`, after the
 arguments are evaluated: if `used + cost(g)` exceeds the budget, the program
 stops with **R0401**; otherwise `used` grows by `cost(g)` for the duration of
-the call and shrinks again when it returns. Built-in functions have no cost.
+the call and shrinks again when it returns. Built-in and external functions have no cost.
 
 Accepted:
 

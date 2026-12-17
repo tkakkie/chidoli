@@ -38,7 +38,7 @@ each must do and where they must agree.
 | [7. Statements](07-statements.md) |
 | [8. Initialization, flow and borrows](08-initialization-and-flow.md) |
 | [9. Copies](09-copies.md) |
-| [10. Built-in functions](10-built-in-functions.md) |
+| [10. Built-in and external functions](10-built-in-functions.md) |
 | [11. Run-time stops](11-run-time-stops.md) |
 | [12. Programs, commands and output](12-programs-commands-and-output.md) |
 | [13. Diagnostics](13-diagnostics.md) |

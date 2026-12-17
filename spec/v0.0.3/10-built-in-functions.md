@@ -1,4 +1,4 @@
-# 10. Built-in functions
+# 10. Built-in and external functions
 
 **10.1** The built-ins are:
 
@@ -20,6 +20,8 @@
 | `is_utf8(b)` | `b: ref []u8` → `bool` | Whether the bytes of `b` are valid UTF-8 (5.12) |
 | `clock_ns()` | → `i64` | Nanoseconds from a monotonic clock (10.4) |
 | `wrapping_add(a, b)`, `wrapping_sub(a, b)`, `wrapping_mul(a, b)` | `a`, `b`: same integer type `T` → `T` | The mathematical result modulo 2^bits, as a `T`; never stops |
+| `checked_add(a, b)`, `checked_sub(a, b)`, `checked_mul(a, b)`, `checked_div(a, b)`, `checked_rem(a, b)` | `a`, `b`: same integer type `T` → `Option[T]` | `Some` of the result, or `None` if there is none (10.8) |
+| `saturating_add(a, b)`, `saturating_sub(a, b)`, `saturating_mul(a, b)` | `a`, `b`: same integer type `T` → `T` | The result, or the limit of `T` nearest to it (10.8) |
 | `wrapping_neg(a)` | integer `T` → `T` | `0 - a` modulo 2^bits; never stops |
 | `wrapping_shl(a, n)` | integer `T`, unsigned `n` → `T` | `a × 2^n` modulo 2^bits; stops with **R0103** if `n` ≥ bit width |
 
@@ -64,7 +66,7 @@ fn main() {
 arbitrary origin; its values, and any output that depends on them, are not
 reproducible. When the program is built or run with `--virtual-clock`
 (12.2), the n-th call to `clock_ns()` (counting from 0) returns `n × 1000`
-(modulo 2^64, as an `i64`; it never stops), so the program is fully deterministic. The compiler and the interpreter
+(modulo 2^64, as an `i64`; it never stops), so a program that calls no external function (10.9) is fully deterministic. The compiler and the interpreter
 implement the virtual clock identically.
 
 **10.5** Allocation. An arena has a capacity (7.9) and a number `used`, 0 when it
@@ -147,3 +149,97 @@ fn main() {
 Stops with R0505 at `copy_string`: `let bad = copy_string(mut frame, text)` after
 `text[0] = 255`. Stops with R0503 at the `copy_string` of
 `word`: the program above with `arena frame(9) {`. Rejected: `is_utf8("Hi")` (E4001, a string is not a slice).
+
+**10.8** Checked and saturating arithmetic. These functions evaluate `a`, then `b`, and never stop.
+
+- `checked_add`, `checked_sub`, `checked_mul`, `checked_div` and `checked_rem` give `Some(r)`, where `r` is
+  the value of `a + b`, `a - b`, `a * b`, `a / b` or `a % b`, and `None` where that operator
+  would stop (6.5).
+- `saturating_add`, `saturating_sub` and `saturating_mul` give the mathematical result if `T` can
+  represent it, otherwise the largest value of `T` if the result is larger than that, and the smallest one
+  if it is smaller.
+
+A `checked_` function whose expected type is not an `Option` is error **E4001** at its name, a wrong
+shape (13.3), as for `Some` (5.14).
+
+Accepted, prints `255`, `-128`, `127`, `7` and `no result`:
+
+```text
+fn show(result: Option[i8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("no result")
+        }
+    }
+}
+
+fn main() {
+    let high: u8 = 250
+    let low: i8 = -128
+    print(saturating_add(high, 10))
+    print(saturating_sub(low, 1))
+    print(saturating_mul(low, -1))
+    show(checked_sub(10, 3))
+    show(checked_div(low, -1))
+}
+```
+
+Accepted: `return Some(checked_add(a, b)? / 2)` in a function with the result `Option[i64]` and `a, b: i64`.
+Rejected, with `a: i64`: `let n: i64 = checked_add(a, 1)` (E4001 at `checked_add`),
+`let n = saturating_add(a, 1.0)` (E4001 at `1.0`),
+`let n = checked_div(1.0, 2.0)` (E4001 at `1.0`), `let n = checked_add(a)` (E4007),
+and `let top = saturating_add(1, 2)` at top level (E7002).
+
+**10.9** External functions. A call of an external function (3.21) is checked like a call of a user
+function (6.19, 7.4). At run time its arguments are evaluated from left to right, then the C function
+is called with them. There is no stack check (11.3).
+
+The declaration stands for a C function with these types, in the order of the parameters:
+
+| Chidoli | C |
+| --- | --- |
+| `i8` … `i64`, `u8` … `u64` | `int8_t` … `int64_t`, `uint8_t` … `uint64_t` |
+| `f32`, `f64` | `float`, `double` |
+| `bool` | `bool` (`_Bool`) |
+| No result type | `void` |
+
+Every external function that the file declares, called or not, must be defined in a file of `--link` (12.8) or in
+the C library, its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
+
+**The guarantees of this specification end at an external function.** The compiler cannot check C
+code, so they hold for a program only as long as:
+
+- every external function that it declares, called or not, is defined in C with exactly the types above, and not with a variable
+  number of arguments;
+- the C code has no undefined behavior, and needs no more of the stack than 14.7 leaves for it;
+- a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
+- the C code changes what the program does in no other way than by the results of these calls and by ending the process during one. It leaves
+  alone all else that the program depends on: its memory, the floating-point environment
+  (rounding, subnormal values) and the locale of its thread, the handling of the signals it uses (12.4, 14.7), what the file
+  descriptors 1 and 2 refer to, its exit code when no call ends the process, and the functions of the C library, which it does not replace.
+
+This is about all C code that linking adds, also what runs before `main`, on other threads or when the process ends.
+
+What it writes to standard output or standard error itself is not output of the program in the sense of 11.1, 12.4 and
+12.5. If it holds such output back, as C `printf` may, a stop can lose it.
+
+Accepted, prints `3` and `1.5`, without `--link`:
+
+```text
+extern "abs" fn absolute(x: i32) -> i32
+
+extern "sqrt" fn root(x: f64) -> f64
+
+fn main() {
+    print(absolute(-3))
+    print(root(2.25))
+}
+```
+
+Rejected, in that `main`: `absolute(-3)` as a statement (E4017), `print(absolute(1.0))` (E4001),
+`print(absolute())` (E4007), `print(absolute(mut x))` with `var x: i32 = 1` (E4021). Rejected:
+`let size = absolute(-3)` at top level (E7002), and `extern "show" fn show(text: ref str)` (E2010) and
+`extern "show" fn show(text: str)` (E4020).
