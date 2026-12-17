@@ -171,12 +171,26 @@ func TestDiagnostics(t *testing.T) {
 func TestMalformedNumbers(t *testing.T) {
 	for _, number := range []string{
 		"01", "0_1", "1_", "1__2", "0x", "0b", "0x_1", "0b2", "123abc", "0x1G",
-		"1.", "1.foo", "1.e5", "1e5", "01.0", "1.0e", "1.0e-2x", "1.0e+_2",
+		"1.", "1.foo", "1.e5", "1e5", "01.0", "1.0e", "1.0e+", "1.0e-2x", "1.0e+_2",
 		"0x1.0", "0b1.0", ".5", "1.2.3",
 	} {
 		t.Run(number, func(t *testing.T) {
 			checkDiagnostic(t, "x = "+number, "E1002", Position{1, 5})
 		})
+	}
+}
+
+func TestBinaryIntegerLimit(t *testing.T) {
+	// Rule 2.7 allows the full unsigned range in every base.
+	maximum := "0b" + strings.Repeat("1", 64)
+	tokens, diagnostic := Scan([]byte(maximum))
+	if diagnostic != nil || len(tokens) == 0 || tokens[0].Kind != Integer || tokens[0].Text != maximum {
+		t.Fatalf("maximum binary integer: got %v, %v", tokens, diagnostic)
+	}
+	overflow := "0b1" + strings.Repeat("0", 64)
+	got := checkDiagnostic(t, "x = "+overflow, "E1007", Position{1, 5})
+	if got.Message != "integer exceeds 2^64 - 1" || got.Help != "" {
+		t.Fatalf("unexpected overflow diagnostic: %+v", got)
 	}
 }
 
