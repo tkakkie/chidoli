@@ -1,0 +1,26 @@
+// rule: 7.10, 6.20
+// expect: run
+// stdout:
+// 1
+// 9
+// end
+fn replace(o: mut Option[i64]) {
+    o = Some(9)
+}
+
+fn main() {
+    var o: Option[i64] = Some(1)
+    match o {
+        Some(v) {
+            replace(mut o)
+            print(v)
+        }
+        None {}
+    }
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+}

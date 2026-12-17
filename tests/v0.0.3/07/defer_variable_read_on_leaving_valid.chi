@@ -1,0 +1,10 @@
+// rule: 7.12
+// expect: run
+// stdout:
+// 5
+// end
+fn main() {
+    var n: i64 = 1
+    defer print(n)
+    n = 5
+}

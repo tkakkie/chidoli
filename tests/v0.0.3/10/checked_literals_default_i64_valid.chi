@@ -1,0 +1,33 @@
+// rule: 10.8, 6.1
+// expect: run
+// stdout:
+// none
+// 9223372036854775807
+// 300
+// end
+fn main() {
+    match checked_add(9223372036854775807, 1) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+    match checked_add(9223372036854775806, 1) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+    match checked_mul(100, 3) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
