@@ -108,7 +108,7 @@ split_agy() {
   # A number is written without point or exponent, as 1E+3 gives 1000.
   agy_tokens=$(jq -rs 'if length == 1 then .[0].usage.total_tokens else empty end
     | (numbers | . + 0 | tostring), strings
-    | select(test("\\A[0-9]+\\z"))' < "$out/agy.json" 2>/dev/null) || agy_tokens=""
+    | select(test("\\A[0-9]+$"))' < "$out/agy.json" 2>/dev/null) || agy_tokens=""
   # jq -e: 0 a text response, 1 none, 2, 4 (jq 1.6) or 5 not one JSON object.
   jq -es 'length == 1 and (.[0].response | type == "string")' \
     < "$out/agy.json" > /dev/null 2>&1 || st=$?
