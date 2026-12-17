@@ -119,7 +119,13 @@ func checkFormat(t *testing.T, source []byte) {
 		return
 	}
 	if got != nil {
-		if !validOutputLimit(original, comments, out, got) {
+		if !validOutputLimit(len(source), len(original)+len(comments), out, got, func() []byte {
+			layout, syntax := parser.ParseLayout(original)
+			if syntax != nil {
+				return nil
+			}
+			return render(original, comments, layout)
+		}) {
 			t.Fatalf("unexpected formatter diagnostic %v", got)
 		}
 		return
@@ -133,23 +139,30 @@ func checkFormat(t *testing.T, source []byte) {
 	}
 }
 
-func validOutputLimit(tokens []lexer.Token, comments []lexer.Comment, out []byte, d *lexer.Diagnostic) bool {
+func validOutputLimit(sourceBytes, items int, out []byte, d *lexer.Diagnostic, rendered func() []byte) bool {
 	if d.Code != "E9001" || d.Line != 1 || d.Column != 1 || out != nil {
 		return false
 	}
-	// Layout can change the byte count, but cannot increase any of the
-	// other limits checked by the lexer or parser.
-	layout, syntax := parser.ParseLayout(tokens)
-	return syntax == nil && len(render(tokens, comments, layout)) > lexer.MaxSourceBytes
+	// Under 12.6 and 16.2, each open bracket (at most 256) can add two
+	// 4-space steps (a continuation and a list element). Allow one more
+	// step each for the current continuation and a comment before a closer.
+	// Token and comment text fits in sourceBytes. Allow each token or comment
+	// up to 4 extra bytes for spaces and a comma, plus an LF and a blank line.
+	const overhead = 4*(2*256+2) + 6
+	return int64(sourceBytes)+int64(items)*overhead > lexer.MaxSourceBytes &&
+		len(rendered()) > lexer.MaxSourceBytes
 }
 
 func TestUnexpectedOutputLimit(t *testing.T) {
-	tokens, comments, d := lexer.ScanWithComments([]byte("fn main() {}\n"))
+	source := []byte("fn main() {}\n")
+	tokens, comments, d := lexer.ScanWithComments(source)
 	if d != nil {
 		t.Fatal(d)
 	}
 	d = &lexer.Diagnostic{Code: "E9001", Position: lexer.Position{Line: 1, Column: 1}}
-	if validOutputLimit(tokens, comments, nil, d) {
+	if validOutputLimit(len(source), len(tokens)+len(comments), nil, d, func() []byte {
+		return bytes.Repeat([]byte(" "), lexer.MaxSourceBytes+1)
+	}) {
 		t.Fatal("accepted E9001 for a small valid input")
 	}
 }
