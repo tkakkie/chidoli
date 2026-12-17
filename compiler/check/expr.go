@@ -32,8 +32,11 @@ func ungroup(e ast.Expr) ast.Expr {
 func anchor(e ast.Expr) lexer.Position {
 	for {
 		// exhaustiveness: omit *Group
-		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := ungroup(e).(type) {
+		case *ast.Propagate:
+			e = n.Value
+		case *ast.CaseValue:
+			return n.Position()
 		case *ast.Binary:
 			e = n.Left
 		case *ast.Field:
@@ -62,7 +65,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			return expression{typ: unknown}
 		}
 		t := want
-		if !t.numeric() {
+		if !t.underlying().numeric() {
 			t = primitives["i64"]
 			if kind == floatLiteral {
 				t = primitives["f64"]
@@ -72,9 +75,19 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	}
 	var result expression
 	// exhaustiveness: omit *Group
-	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := ungroup(e).(type) {
+	case *ast.Propagate:
+		if c.constantContext() {
+			return c.forbidden(n.Question)
+		}
+		c.pendingOperand(n.Value, false)
+		return invalid()
+	case *ast.CaseValue:
+		return c.caseValue(n)
 	case *ast.Name:
+		if n.Token.Text == "None" {
+			return c.constructor(n.Token, nil, want)
+		}
 		if local := c.locals[n.Token.Text]; local != nil {
 			if c.constantContext() {
 				return c.forbidden(n.Token.Position)
@@ -125,6 +138,16 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 }
 
 func (c *checker) constantContext() bool { return c.locals == nil || c.lengthLiteral != nil }
+
+// The operand has no expected type (5.16). Check copies only where it
+// fits (9.3), leaving arms and propagation to the next checker step.
+func (c *checker) pendingOperand(node ast.Expr, allowUnion bool) {
+	c.unsupported = true
+	e := c.expr(node, nil)
+	if e.typ.kind == optionKind || e.typ.kind == resultKind || allowUnion && e.typ.kind == unionKind {
+		c.checkCopy(node, e, nil)
+	}
+}
 
 func (c *checker) forbidden(at lexer.Position) expression {
 	c.error(at, "E7002", "not allowed in a constant expression", "")
@@ -183,8 +206,15 @@ func matchTypes(a, b *checkedType) int {
 			} else if a.length != b.length {
 				return mismatch
 			}
-		case sliceKind, listKind:
-		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind:
+		case resultKind:
+			switch matchTypes(a.errType, b.errType) {
+			case mismatch:
+				return mismatch
+			case undetermined:
+				result = undetermined
+			}
+		case sliceKind, listKind, optionKind:
+		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind:
 			if a == b {
 				return result
 			}
@@ -241,8 +271,14 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		return copyExplicit
 	case unknownKind:
 		return copyUnknown
-	case boolKind, integerKind, floatKind:
+	case boolKind, integerKind, floatKind, distinctKind:
 		return copyOrdinary
+	case unionKind, optionKind, resultKind:
+		c.layout(t)
+		if t.copyKind == copyUnchecked {
+			return copyUnknown
+		}
+		return t.copyKind
 	case stringKind, sliceKind, listKind, arenaKind:
 		return copyForbidden
 	case structKind:
@@ -279,7 +315,6 @@ func (c *checker) defaultExpr(e ast.Expr, want *checkedType) expression {
 
 func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 	// exhaustiveness: omit *Group
-	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := ungroup(e).(type) {
 	case *ast.ArrayLiteral:
 		if len(n.Elems) == 0 {
@@ -289,7 +324,7 @@ func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 		if builtins[n.Callee.Text].valueContext {
 			return want
 		}
-	case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.StructLiteral, *ast.Field, *ast.Index:
+	case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.StructLiteral, *ast.Field, *ast.Index, *ast.CaseValue, *ast.Propagate:
 	default:
 		panic("unexpected expression syntax")
 	}
@@ -325,7 +360,7 @@ func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, m
 	otherWant := want
 	if !firstKnown && (want != nil || mixed) {
 		otherWant = unknown
-	} else if mixed && a.typ.numeric() {
+	} else if mixed && a.typ.underlying().numeric() {
 		otherWant = a.typ
 	}
 	b := c.expr(second, otherWant)
@@ -442,8 +477,8 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 			return invalid()
 		}
 	}
-	t := args[0].typ
-	result, valid := t, t.numeric()
+	t := args[0].typ.underlying()
+	result, valid := args[0].typ, t.numeric()
 	switch op.Kind {
 	case "-", "+", "*", "/":
 		valid = valid && (len(args) != 1 || !t.unsigned)

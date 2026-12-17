@@ -22,6 +22,11 @@ type checkedType struct {
 	bits          int
 	unsigned      bool
 	elem          *checkedType
+	errType       *checkedType // Second argument of Result.
+	base          *checkedType // Primitive underlying a distinct type.
+	union         *ast.Union
+	cases         []*ast.UnionCase
+	caseByName    map[string]int
 	length        int64 // -1 means unknown
 	record        *ast.Struct
 	size, align   int64 // size 0 means unknown
@@ -50,7 +55,18 @@ const (
 	sliceKind
 	listKind
 	arenaKind
+	unionKind
+	distinctKind
+	optionKind
+	resultKind
 )
+
+func (t *checkedType) underlying() *checkedType {
+	if t != nil && t.kind == distinctKind {
+		return t.base
+	}
+	return t
+}
 
 func (t *checkedType) integer() bool { return t != nil && t.kind == integerKind }
 func (t *checkedType) numeric() bool {
@@ -61,7 +77,7 @@ func (t *checkedType) view() bool {
 	switch t.kind {
 	case stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, distinctKind, optionKind, resultKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -70,7 +86,7 @@ func (t *checkedType) view() bool {
 
 func (t *checkedType) valueOrUnknown() bool {
 	switch t.kind {
-	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind:
+	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, distinctKind, optionKind, resultKind:
 		return true
 	case stringKind, sliceKind, listKind, arenaKind:
 		return false
@@ -83,7 +99,7 @@ func (t *checkedType) indexable() bool {
 	switch t.kind {
 	case arrayKind, stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -108,6 +124,14 @@ var stringType = &checkedType{kind: stringKind, elem: primitives["u8"], size: 16
 var arenaType = &checkedType{kind: arenaKind}
 
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+var cIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func validSymbol(s string) bool {
+	return len(s) <= 255 && cIdentifier.MatchString(s) && s != "main" &&
+		!strings.HasPrefix(s, "__") && !strings.HasPrefix(s, "chd_") &&
+		!strings.HasPrefix(s, "chdu_") && !strings.HasPrefix(s, "chdt_")
+}
+
 var pascal = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
 var wordBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 var acronymBoundary = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
@@ -122,7 +146,9 @@ type global struct {
 
 type checker struct {
 	names         map[string]ast.Decl
-	records       map[*ast.Struct]*checkedType
+	records       map[ast.Decl]*checkedType
+	pending       lexer.Position
+	unsupported   bool
 	fields        map[*ast.Struct][]*ast.Member
 	fieldByName   map[*ast.Struct]map[string]*ast.Member
 	types         map[ast.Type]*checkedType
@@ -136,7 +162,7 @@ type checker struct {
 	locals        map[string]*local
 	localNames    []string
 	nextBindingID int
-	lengthLiteral *bool // Set by a struct literal while typing a length.
+	lengthLiteral *bool // Set by a struct literal or case value while typing a length.
 	bodyInfo      *bodyInfo
 	copies        map[lexer.Position]*checkedType
 }
@@ -175,9 +201,6 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 }
 
 func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *lexer.Diagnostic) {
-	if program.PendingSyntax.Line != 0 {
-		return nil, &lexer.Diagnostic{Position: program.PendingSyntax, Code: "E2001", Message: "syntax not implemented yet"}
-	}
 	var first *lexer.Diagnostic
 	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
@@ -209,16 +232,20 @@ func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType
 		}
 		c.checkBodies(program)
 	}
-	if first == nil {
+	if first == nil && !c.unsupported {
 		c.literals = nil
 		first = c.checkFlow(program)
+	}
+	if first == nil && c.pending.Line != 0 {
+		first = &lexer.Diagnostic{Position: c.pending, Code: "E2001", Message: "syntax not implemented yet"}
 	}
 	return c, first
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
-		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*checkedType),
+		pending: program.PendingSyntax,
+		names:   make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
 		composites:  make(map[typeKey]*checkedType),
@@ -231,10 +258,27 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 func (c *checker) sizeDeclarations(program *ast.Program) {
 	var total int64
 	for _, decl := range program.Decls {
-		// exhaustiveness: omit *Union *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Struct:
 			c.layout(c.records[d])
+		case *ast.Union:
+			t := c.records[d]
+			c.layout(t)
+			if len(t.cases) != len(d.Cases) {
+				// Check discarded payload types after laying out the union.
+				for i := range d.Cases {
+					item := &d.Cases[i]
+					if item != t.cases[t.caseByName[item.Name.Text]] {
+						c.resolve(item.Payload)
+					}
+				}
+			}
+		case *ast.Distinct: // Resolved during declaration.
+		case *ast.Extern:
+			for _, p := range d.Params {
+				c.resolveIn(p.Type, externalType)
+			}
+			c.resolveIn(d.Result, externalType)
 		case *ast.Binding:
 			g := c.typeGlobal(d)
 			total += c.layout(g.typ)
@@ -262,8 +306,7 @@ func (c *checker) evaluateGlobals(program *ast.Program) {
 }
 
 // The cycle pass rejects cyclic components before prepare runs. Dependencies
-// are normally prepared before their consumers. Resolving the element of a
-// forbidden view type can still reach a declaration before its turn.
+// are prepared before their consumers.
 // Each operation keeps its first diagnostic, including diagnostics from
 // cache hits it needed. The source-order passes replay those diagnostics
 // where they are needed, with sizing before standalone initializer values.
@@ -271,10 +314,9 @@ func (c *checker) prepare(order []ast.Decl) {
 	c.preparing = true
 	for _, decl := range order {
 		c.captured = nil
-		// exhaustiveness: omit *Function
-		// exhaustiveness: omit *Union *Distinct *Extern
+		// exhaustiveness: omit *Function *Distinct *Extern
 		switch d := decl.(type) {
-		case *ast.Struct:
+		case *ast.Struct, *ast.Union:
 			t := c.records[d]
 			c.layout(t)
 			c.copyClass(t)
@@ -325,11 +367,11 @@ func (c *checker) error(at lexer.Position, code, message, help string) {
 }
 
 func (c *checker) naming(name lexer.Token, structure bool) {
-	code, message, help := "E3003", "invalid snake_case name", "Names of functions, variables and fields are snake_case."
+	code, message, help := "E3003", "invalid snake_case name", "Names other than those of types and cases are snake_case."
 	pattern := snake
 	if structure {
 		pattern = pascal
-		code, message, help = "E3004", "invalid PascalCase name", "Type names are PascalCase."
+		code, message, help = "E3004", "invalid PascalCase name", "Names of types and cases are PascalCase."
 	}
 	if pattern.MatchString(name.Text) {
 		return
@@ -357,9 +399,7 @@ func (c *checker) naming(name lexer.Token, structure bool) {
 
 func predeclared(name string) bool {
 	switch name {
-	case "str", "Arena", "List", "Option", "Result", "Some", "None", "Ok", "Err", "ok_or",
-		"checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem",
-		"saturating_add", "saturating_sub", "saturating_mul":
+	case "str", "Arena", "List", "Option", "Result", "None":
 		return true
 	}
 	_, isBuiltin := builtins[name]
@@ -368,19 +408,32 @@ func predeclared(name string) bool {
 
 func (c *checker) declare(program *ast.Program) {
 	hasMain := false
+	symbols := make(map[string]bool)
 	for _, decl := range program.Decls {
 		var name lexer.Token
 		var mainSignature bool
-		// exhaustiveness: omit *Union *Distinct *Extern
+		typeName := true
 		switch d := decl.(type) {
+		case *ast.Union:
+			name = d.Name
+			c.records[d] = &checkedType{kind: unionKind, union: d, caseByName: make(map[string]int)}
+		case *ast.Distinct:
+			name = d.Name
+		case *ast.Extern:
+			name, typeName = d.Name, false
+			s := string(d.Symbol.Value)
+			if !validSymbol(s) || symbols[s] {
+				c.error(d.Symbol.Position, "E3007", "invalid or repeated C function name", "")
+			}
+			symbols[s] = true
 		case *ast.Struct:
 			name = d.Name
 			c.records[d] = &checkedType{kind: structKind, record: d}
 		case *ast.Binding:
-			name = d.Name
+			name, typeName = d.Name, false
 			c.globals[d] = &global{}
 		case *ast.Function:
-			name = d.Name
+			name, typeName = d.Name, false
 			mainSignature = len(d.Params) == 0 && d.Result == nil
 		default:
 			panic("unexpected declaration")
@@ -397,15 +450,39 @@ func (c *checker) declare(program *ast.Program) {
 		} else {
 			c.names[name.Text] = decl
 		}
-		_, structure := decl.(*ast.Struct)
-		c.naming(name, structure)
+		if !predeclared(name.Text) {
+			c.naming(name, typeName)
+		}
 	}
 	if !hasMain {
 		c.error(lexer.Position{Line: 1, Column: 1}, "E3006", "missing fn main()", "")
 	}
 	for _, decl := range program.Decls {
-		// exhaustiveness: omit *Union *Distinct *Extern
 		switch d := decl.(type) {
+		case *ast.Extern:
+			c.members(d.Params, nil)
+		case *ast.Distinct:
+			base := c.resolveIn(d.Base, distinctBase)
+			if base == unknown {
+				c.records[d] = unknown
+			} else {
+				c.records[d] = &checkedType{kind: distinctKind, base: base, size: base.size, align: base.align}
+			}
+		case *ast.Union:
+			if len(d.Cases) == 0 {
+				c.error(d.Name.Position, "E4013", "union has no cases", "")
+			}
+			t := c.records[d]
+			for i := range d.Cases {
+				item := &d.Cases[i]
+				if _, exists := t.caseByName[item.Name.Text]; exists {
+					c.error(item.Name.Position, "E3002", "redeclared case "+item.Name.Text, "")
+				} else {
+					t.caseByName[item.Name.Text] = len(t.cases)
+					t.cases = append(t.cases, item)
+				}
+				c.naming(item.Name, true)
+			}
 		case *ast.Function:
 			c.members(d.Params, nil)
 		case *ast.Struct:
@@ -433,8 +510,12 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 		} else if record != nil {
 			c.fields[record] = append(c.fields[record], m)
 		}
-		seen[name] = m
-		c.naming(m.Name, false)
+		if seen[name] == nil {
+			seen[name] = m
+		}
+		if record != nil || !predeclared(name) {
+			c.naming(m.Name, false)
+		}
 	}
 }
 
@@ -475,6 +556,8 @@ const (
 	refParam
 	mutParam
 	resultType
+	distinctBase
+	externalType
 )
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
@@ -491,10 +574,43 @@ func (c *checker) resolveParam(p ast.Member) *checkedType {
 }
 
 func (c *checker) resolve(node ast.Type) *checkedType {
-	return c.resolveIn(node, valueTypeOnly)
+	return c.resolveIn(node, valueTypeOnly).valueContext()
+}
+
+// Keep the array shape for structural comparisons, but an unknown element
+// makes the entire type unknown as a context for a value or another type.
+func (t *checkedType) valueContext() *checkedType {
+	if t != nil && t.array() && t.elem == unknown {
+		return unknown
+	}
+	return t
 }
 
 func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
+	if node == nil || c.types[node] != nil || position == distinctBase || position == externalType {
+		return c.resolveOne(node, position)
+	}
+	// Adjacent dimensions do not count against the open bracket limit.
+	// Resolve inside out so each element lookup below hits the cache.
+	var dims []ast.Type
+	inner := node
+	for {
+		if a, ok := inner.(*ast.ArrayType); ok {
+			inner = a.Elem
+		} else if s, ok := inner.(*ast.SliceType); ok {
+			inner = s.Elem
+		} else {
+			break
+		}
+		dims = append(dims, inner)
+	}
+	for i := len(dims) - 1; i >= 0; i-- {
+		c.resolveOne(dims[i], valueTypeOnly)
+	}
+	return c.resolveOne(node, position)
+}
+
+func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType {
 	if node == nil {
 		return nil
 	}
@@ -507,7 +623,25 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 	}
 	c.types[node] = unknown // A length may refer back to this declaration.
 	t := unknown
-	// exhaustiveness: omit *OptionType *ResultType
+	if position == externalType || position == distinctBase {
+		if n, ok := node.(*ast.NamedType); ok {
+			if p := primitives[n.Name.Text]; p != nil {
+				c.types[node] = p
+				return p
+			}
+			_, distinct := c.names[n.Name.Text].(*ast.Distinct)
+			if n.Name.Text != "str" && n.Name.Text != "Arena" && !distinct && c.records[c.names[n.Name.Text]] == nil {
+				c.wrongName(n.Name)
+				return unknown
+			}
+		}
+		help := ""
+		if position == externalType {
+			help = "A C function takes and returns only numbers and `bool`."
+		}
+		c.error(node.Position(), "E4020", "expected a primitive type", help)
+		return unknown
+	}
 	switch n := node.(type) {
 	case *ast.NamedType:
 		if primitive := primitives[n.Name.Text]; primitive != nil {
@@ -516,8 +650,8 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 			t = stringType
 		} else if n.Name.Text == "Arena" {
 			t = arenaType
-		} else if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
-			t = c.records[record]
+		} else if named := c.records[c.names[n.Name.Text]]; named != nil {
+			t = named
 		} else {
 			c.wrongName(n.Name)
 		}
@@ -525,14 +659,14 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		elem := c.resolve(n.Elem)
 		length := int64(-1)
 		outerLength := c.lengthLiteral
-		hasStructLiteral := false
-		c.lengthLiteral = &hasStructLiteral
+		skipEvaluation := false
+		c.lengthLiteral = &skipEvaluation
 		e := c.expr(n.Length, nil)
 		c.lengthLiteral = outerLength
 		if !e.bad && e.typ != unknown && !e.typ.integer() {
 			c.error(anchor(n.Length), "E4010", "array length must be an integer", "")
 		}
-		if !hasStructLiteral {
+		if !skipEvaluation {
 			if v := c.evaluate(e); v != nil && e.typ.integer() {
 				if v.integer.Sign() < 0 || v.integer.BitLen() > 31 {
 					c.error(anchor(n.Length), "E4010", "array length is out of range", "")
@@ -546,6 +680,10 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		t = &checkedType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
 	case *ast.ListType:
 		t = &checkedType{kind: listKind, elem: c.resolve(n.Elem), size: 24}
+	case *ast.OptionType:
+		t = c.tagged(n.Position(), c.resolve(n.Elem), nil)
+	case *ast.ResultType:
+		t = c.tagged(n.Position(), c.resolve(n.Elem), c.resolve(n.Error))
 	default:
 		panic("unexpected type syntax")
 	}
@@ -614,7 +752,7 @@ func (c *checker) internComposite(t checkedType) *checkedType {
 	if t.size == 0 || t.elem.size == 0 {
 		return &t
 	}
-	key := typeKey{kind: t.kind, args: [2]*checkedType{t.elem}, length: t.length}
+	key := typeKey{kind: t.kind, args: [2]*checkedType{t.elem, t.errType}, length: t.length}
 	if existing := c.composites[key]; existing != nil {
 		return existing
 	}
@@ -628,8 +766,8 @@ func (c *checker) layout(t *checkedType) int64 {
 		return 0
 	}
 	switch t.kind {
-	case structKind:
-	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind:
+	case structKind, unionKind:
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind:
 		return t.size
 	default:
 		panic("unexpected layout type")
@@ -643,6 +781,16 @@ func (c *checker) layout(t *checkedType) int64 {
 		defer c.finishCapture(t, c.startCapture())
 	}
 	t.layoutStarted = true
+	if t.union != nil {
+		var layout taggedLayout
+		for _, item := range t.cases {
+			if item.Payload != nil {
+				layout.add(c, c.resolve(item.Payload))
+			}
+		}
+		layout.finish(c, t, t.union.Name.Position)
+		return t.size
+	}
 	size, align := int64(0), int64(1)
 	depth := 0
 	valid := true
@@ -660,16 +808,79 @@ func (c *checker) layout(t *checkedType) int64 {
 	}
 	if valid {
 		size = roundUp(size, align)
-		switch {
-		case size > maxTypeSize:
-			c.error(record.Name.Position, "E4012", "type exceeds 16 MiB", "")
-		case depth > maxTypeDepth:
-			c.error(record.Name.Position, "E4012", "type depth exceeds 1,000", "")
-		default:
-			t.size, t.align, t.depth = size, align, depth
-		}
+		c.setLayout(t, record.Name.Position, size, align, depth)
 	}
 	return t.size
 }
 
+func (c *checker) setLayout(t *checkedType, at lexer.Position, size, align int64, depth int) {
+	switch {
+	case size > maxTypeSize:
+		c.error(at, "E4012", "type exceeds 16 MiB", "")
+	case depth > maxTypeDepth:
+		c.error(at, "E4012", "type depth exceeds 1,000", "")
+	default:
+		t.size, t.align, t.depth = size, align, depth
+	}
+}
+
 func roundUp(size, align int64) int64 { return (size + align - 1) &^ (align - 1) }
+
+// Unions and both bracketed types share the layout of a tag and one payload.
+type taggedLayout struct {
+	size, align int64
+	depth       int
+	incomplete  bool
+	copy        copyKind
+}
+
+func (l *taggedLayout) add(c *checker, payload *checkedType) {
+	if c.layout(payload) == 0 {
+		l.incomplete = true
+	}
+	l.size = max(l.size, payload.size)
+	l.align = max(l.align, payload.align)
+	l.depth = max(l.depth, payload.depth)
+	switch c.copyClass(payload) {
+	case copyExplicit:
+		l.copy = copyExplicit
+	case copyUnknown:
+		if l.copy != copyExplicit {
+			l.copy = copyUnknown
+		}
+	case copyOrdinary:
+	default:
+		panic("unexpected payload copy kind")
+	}
+}
+
+func (l taggedLayout) finish(c *checker, t *checkedType, at lexer.Position) {
+	t.copyKind = l.copy
+	if t.copyKind == copyUnchecked {
+		t.copyKind = copyOrdinary
+	}
+	if !l.incomplete {
+		align := max(4, l.align)
+		c.setLayout(t, at, roundUp(align+l.size, align), align, l.depth+1)
+	}
+}
+
+func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checkedType {
+	if elem == unknown || errType == unknown {
+		return unknown
+	}
+	t := checkedType{kind: optionKind, elem: elem, errType: errType}
+	if errType != nil {
+		t.kind = resultKind
+	}
+	if c.lengthLiteral != nil && *c.lengthLiteral {
+		return &t
+	}
+	var l taggedLayout
+	l.add(c, elem)
+	if errType != nil {
+		l.add(c, errType)
+	}
+	l.finish(c, &t, at)
+	return c.internComposite(t)
+}

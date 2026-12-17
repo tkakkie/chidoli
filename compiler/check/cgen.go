@@ -132,7 +132,7 @@ func (g *cGenerator) emit(at lexer.Position, format string, args ...any) {
 }
 
 func primitiveName(t *checkedType) string {
-	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind
+	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case boolKind:
 		return "bool"
@@ -166,7 +166,7 @@ func (g *cGenerator) cType(t *checkedType) string {
 		i := len(stack) - 1
 		f := &stack[i]
 		var child *checkedType
-		// exhaustiveness: omit unknownKind
+		// exhaustiveness: omit unknownKind unionKind distinctKind optionKind resultKind
 		switch f.typ.kind {
 		case structKind:
 			fields := g.fields[f.typ.record]
@@ -200,7 +200,7 @@ func (g *cGenerator) emitType(t *checkedType) {
 		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
 			name, t.size, name, align, name)
 	}
-	// exhaustiveness: omit unknownKind
+	// exhaustiveness: omit unknownKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case stringKind:
 		name = "chd_str" // Defined and checked by the runtime.
@@ -267,7 +267,7 @@ func (g *cGenerator) emitType(t *checkedType) {
 }
 
 func (t *checkedType) scalarConstant() bool {
-	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind
+	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case boolKind, integerKind, floatKind:
 		return true
@@ -279,7 +279,7 @@ func (t *checkedType) scalarConstant() bool {
 }
 
 func (g *cGenerator) formatScalarConstant(t *checkedType, v *value) string {
-	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind
+	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case integerKind:
 		if t.unsigned {
@@ -296,7 +296,7 @@ func (g *cGenerator) formatScalarConstant(t *checkedType, v *value) string {
 }
 
 func (g *cGenerator) scalar(t *checkedType, bits uint64) string {
-	// exhaustiveness: omit unknownKind boolKind structKind arrayKind stringKind sliceKind listKind arenaKind
+	// exhaustiveness: omit unknownKind boolKind structKind arrayKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case integerKind:
 		if t.unsigned {
@@ -398,6 +398,7 @@ func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
 func costName(fn *ast.Function) string   { return "chd_cost_" + fn.Name.Text }
 
 func pointerParam(mode lexer.Kind, t *checkedType) bool {
+	// exhaustiveness: omit unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case sliceKind, stringKind:
 		return false
@@ -460,6 +461,7 @@ func (g *cGenerator) copyParams(fn *ast.Function) {
 	for _, p := range fn.Params {
 		t, name := g.resolve(p.Type), user(p.Name.Text)
 		member := "chd_args->" + name
+		// exhaustiveness: omit unionKind distinctKind optionKind resultKind
 		switch t.kind {
 		case boolKind, arrayKind, structKind:
 			if !pointerParam(p.Mode.Kind, t) {

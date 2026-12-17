@@ -99,8 +99,8 @@ func TestSettledDiagnosticHelp(t *testing.T) {
 		{"hexadecimal float suggestion", "let x: f32 = 0x10\nfn main() {}", "E4001", "Write `16.0` for a float."},
 		{"signed binary float suggestion", "let x: f64 = -0b1_0000\nfn main() {}", "E4001", "Write `-16.0` for a float."},
 		{"inferred float suggestion", "let x = 1 + 2.0\nfn main() {}", "E4001", "Write `1.0` for a float."},
-		{"function name suggestion", "fn updateParticles() {}\nfn main() {}", "E3003", "Names of functions, variables and fields are snake_case. Write `update_particles`."},
-		{"type name suggestion", "struct particle_set {\n    size: i32\n}\nfn main() {}", "E3004", "Type names are PascalCase. Write `ParticleSet`."},
+		{"function name suggestion", "fn updateParticles() {}\nfn main() {}", "E3003", "Names other than those of types and cases are snake_case. Write `update_particles`."},
+		{"type name suggestion", "struct particle_set {\n    size: i32\n}\nfn main() {}", "E3004", "Names of types and cases are PascalCase. Write `ParticleSet`."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "source.chi")

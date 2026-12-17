@@ -63,10 +63,13 @@ func (c *checker) block(block *ast.Block, result *checkedType) {
 }
 
 func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
-	// exhaustiveness: omit *Match *Defer
 	switch n := stmt.(type) {
+	case *ast.Match:
+		c.pendingOperand(n.Value, true)
+	case *ast.Defer:
+		c.unsupported = true
 	case *ast.Binding:
-		t := c.resolveIn(n.Type, localType)
+		t := c.resolveIn(n.Type, localType).valueContext()
 		if n.Value != nil {
 			initializer := c.useValue(n.Value, t)
 			if t == nil {
@@ -77,7 +80,7 @@ func (c *checker) statement(stmt ast.Stmt, result *checkedType) {
 			t = unknown
 		} else if t.view() {
 			var help string
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind arenaKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind arenaKind unionKind distinctKind optionKind resultKind
 			switch t.kind {
 			case sliceKind:
 				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`."
@@ -164,7 +167,6 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 	stack := inline[:0]
 	for {
 		// exhaustiveness: omit *Group
-		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
 			stack = append(stack, n)
@@ -172,7 +174,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 		case *ast.Index:
 			stack = append(stack, n)
 			node = n.Base
-		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+		case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
 			base := c.expr(node, nil)
 			for i := len(stack) - 1; i >= 0; i-- {
 				// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
@@ -280,7 +282,7 @@ func (c *checker) shiftAmount(op lexer.Token, node ast.Expr) expression {
 }
 
 func (c *checker) shiftLeft(op lexer.Token, e expression) expression {
-	if e.known() && !e.typ.integer() {
+	if e.known() && !e.typ.underlying().integer() {
 		return c.badOperator(op, "E4002")
 	}
 	return e

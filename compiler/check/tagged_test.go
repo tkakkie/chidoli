@@ -1,0 +1,286 @@
+package check
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+// A successful semantic check must reach the C output guard.
+func checkedV003(t *testing.T, source string) *checker {
+	t.Helper()
+	c, d := analyze(parse(t, source))
+	if d == nil || d.Code != "E2001" || !strings.Contains(d.Message, "not implemented yet") || c.unsupported || c.bodyInfo == nil {
+		t.Fatalf("expected completed checks and pending translation, got %+v", d)
+	}
+	return c
+}
+
+func TestTaggedIdentityAndConstants(t *testing.T) {
+	c := checkedV003(t, `type Count = distinct i16
+type Other = distinct i16
+type Flag = distinct bool
+type Distance = distinct f32
+union A {
+    Empty
+    Value(Count)
+}
+union B {
+    Empty
+    Value(Count)
+}
+let a = A.Value(2)
+let again: A = zeroed()
+let b = B.Empty
+let n: Count = 3
+let m = Count(4)
+let other = Other(3)
+let total = i16(n * 2 + m)
+let same = Flag(true) == Flag(true)
+let rounded = f32(Distance(16777216.0) + 1.0)
+let inferred = Some(n)
+let written: Option[Count] = None
+let different = Some(other)
+let success: Result[Count, A] = Ok(1)
+let failure: Result[Count, A] = Err(A.Empty)
+let changed: Result[Count, B] = zeroed()
+let reversed: Result[A, Count] = zeroed()
+fn main() {
+    let local = ok_or(inferred, a)
+}
+`)
+	g := func(name string) *global { return c.globals[c.names[name].(*ast.Binding)] }
+	for _, pair := range []struct {
+		a, b string
+		same bool
+	}{
+		{"a", "again", true}, {"a", "b", false}, {"n", "m", true}, {"n", "other", false},
+		{"inferred", "written", true}, {"inferred", "different", false},
+		{"success", "failure", true}, {"success", "changed", false}, {"success", "reversed", false},
+	} {
+		if (g(pair.a).typ == g(pair.b).typ) != pair.same {
+			t.Errorf("identity of %s and %s", pair.a, pair.b)
+		}
+	}
+	local := c.names["main"].(*ast.Function).Body.Stmts[0].(*ast.Binding)
+	if c.bodyInfo.bindings[local].typ != g("success").typ {
+		t.Error("ok_or did not reuse the written Result type")
+	}
+	if g("total").value.integer.Int64() != 10 || !g("same").value.boolean || g("rounded").value.float != 16777216 {
+		t.Error("distinct constant arithmetic")
+	}
+	for name, tag := range map[string]int{"a": 1, "again": 0, "b": 0, "inferred": 1, "written": 0, "success": 0, "failure": 1, "changed": 0} {
+		if v := g(name).value; v == nil || v.tag != tag {
+			t.Errorf("%s: got %+v, want tag %d", name, v, tag)
+		}
+	}
+	if g("a").value.elements[0].integer.Int64() != 2 {
+		t.Error("lost union payload")
+	}
+}
+
+func TestTaggedDiagnostics(t *testing.T) {
+	const external = "A C function takes and returns only numbers and `bool`."
+	for _, tt := range []struct{ source, code, help string }{
+		{"extern \"read\" fn read(x: @str)", "E4020", external},
+		{"extern \"read\" fn read() -> @[]u8", "E4020", external},
+		{"union Bad {\n    @bad_case\n}", "E3004", "Names of types and cases are PascalCase. Write `BadCase`."},
+		{"type Distance = distinct f32\nlet d: Distance = @-0x10", "E4001", "Write `-16.0` for a float or a distinct type of one."},
+		{"let o: Option[[1]i32] = None\nlet p = @o", "E6001", "Write `copy(x)` to copy it."},
+		{"type N = distinct i8\nlet n: N = 127 @+ 1", "E7001", ""},
+		{"union U {\n    V(i32)\n}\nlet v = U.V(1 @/ 0)", "E7001", ""},
+		{"let v = @Missing.Circle(1.0)", "E3001", ""},
+		{"let v = @Missing{}", "E3001", ""},
+		{"let v: Result[i32, @Missing] = Err(None)", "E3001", ""},
+		{"union @U {\n    Value(Result[i32, Option[S]])\n}\nstruct S {\n    u: [0]U\n}", "E4011", ""},
+		{"let @v = U.Empty\nunion U {\n    Empty\n    Other([v]u8)\n}", "E7003", ""},
+		{"union @U {}\nfn later() {\n    defer print(1)\n}", "E4013", ""},
+		{"union U {\n    V(i32)\n}\nfn f() {\n    var x: i32\n    let v = U.V(@x)\n}", "E5001", ""},
+		{"fn take(x: mut i64, y: Option[i64]) {}\nfn f() {\n    var n = 1\n    take(@mut n, Some(n))\n}", "E5009", "Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`."},
+	} {
+		source, at := marked(t, tt.source+"\nfn main() {}")
+		if d := Check(parse(t, source)); d == nil || d.Code != tt.code || d.Position != at || d.Help != tt.help {
+			t.Errorf("%s: got %+v, want %s at %v with help %q", source, d, tt.code, at, tt.help)
+		}
+	}
+}
+
+func TestCaseValueInArrayLength(t *testing.T) {
+	// Rule 5.3 still checks the length when the case payload has no type context.
+	for _, tt := range []struct{ length, code string }{
+		{"@U.V(1)", "E4010"},
+		{"@i64(U.V(1))", "E4014"},
+		{"@1 + U.V(1)", "E4001"},
+		{"copy(@U.V(1))", "E7002"},
+		{"@U.V(None)", "E4010"},
+	} {
+		t.Run(tt.length, func(t *testing.T) {
+			source, at := marked(t, "union U {\n    V(i32)\n}\nlet x: ["+tt.length+"]u8 = zeroed()\nfn main() {}")
+			if d := Check(parse(t, source)); d == nil || d.Code != tt.code || d.Position != at {
+				t.Errorf("got %+v, want %s at %v", d, tt.code, at)
+			}
+		})
+	}
+}
+
+func TestDistinctZeroConstant(t *testing.T) {
+	// Rules 5.3 and 5.15 allow the zero value to feed distinct arithmetic
+	// and, after conversion to the base type, an array length.
+	c := checkedV003(t, `type Count = distinct i16
+let z: Count = zeroed()
+let n = z + 1
+let data: [i16(n)]u8 = zeroed()
+fn main() {}
+`)
+	count := c.records[c.names["Count"]]
+	for _, tt := range []struct {
+		name string
+		want int64
+	}{{"z", 0}, {"n", 1}} {
+		g := c.globals[c.names[tt.name].(*ast.Binding)]
+		if g.typ != count || g.value == nil || g.value.integer == nil || g.value.integer.Int64() != tt.want {
+			t.Errorf("%s: want constant %d of type Count, got type %+v and value %+v", tt.name, tt.want, g.typ, g.value)
+		}
+	}
+	data := c.globals[c.names["data"].(*ast.Binding)]
+	if data.typ.length != 1 || data.value == nil {
+		t.Errorf("data: want a constant array of length 1, got length %d and value %+v", data.typ.length, data.value)
+	}
+}
+
+func TestRedeclaredCasePayload(t *testing.T) {
+	// Rule 5.13 excludes redeclared cases while still checking their types.
+	p := parse(t, `union D {
+    A
+    A(D)
+}
+union U {
+    A
+    A([1]i64)
+    A(Missing)
+}
+fn main() {}
+`)
+	var codes []string
+	c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+	c.declare(p)
+	c.prepare(c.cycles(p.Decls))
+	c.sizeDeclarations(p)
+	if got := strings.Join(codes, ","); got != "E3002,E3002,E3002,E3001" {
+		t.Errorf("got %s, want three redeclaration errors and one undefined payload type error", got)
+	}
+	for _, name := range []string{"D", "U"} {
+		typ := c.records[c.names[name]]
+		if typ.size != 4 || typ.align != 4 || typ.copyKind != copyOrdinary {
+			t.Errorf("%s: got size %d, alignment %d and copy class %v, want an ordinary 4-byte tag", name, typ.size, typ.align, typ.copyKind)
+		}
+	}
+}
+
+func TestTaggedLimits(t *testing.T) {
+	const main = "\nfn main() {}"
+	for _, tt := range []struct {
+		format string
+		limit  int
+	}{
+		{"union U {\n    Data([%d]u8)\n    Wide(i64)\n}", 16777208},
+		{"fn f(x: ref Option[[%d]u8]) {}", 16777212},
+		{"fn f(x: ref Result[i64, [%d]u8]) {}", 16777208},
+		{"fn f(x: ref [%d]u8) {\n    let o = Some(copy(x))\n}", 16777212},
+		{"fn f(x: ref Option[[%d]u8]) {\n    let r = ok_or(copy(x), 1)\n}", 16777208},
+		{"fn take(x: ref []Option[[%d]u8]) {}\nfn f() {\n    take([None, None])\n}", 8388604},
+	} {
+		checkedV003(t, fmt.Sprintf(tt.format, tt.limit)+main)
+		if d := Check(parse(t, fmt.Sprintf(tt.format, tt.limit+1)+main)); d == nil || d.Code != "E4012" {
+			t.Errorf("%s: got %+v", tt.format, d)
+		}
+	}
+	var chain strings.Builder
+	chain.WriteString("union U1 {\n    Empty\n}\n")
+	for i := 2; i <= 1000; i++ {
+		fmt.Fprintf(&chain, "union U%d {\n    V(U%d)\n}\n", i, i-1)
+	}
+	checkedV003(t, chain.String()+"fn f(x: ref []U1000) {}"+main)
+	for _, extra := range []string{"fn f(x: @Option[U1000]) {}", "fn f(x: @Result[u8, U1000]) {}", "fn f(x: U1000) {\n    let o = @Some(x)\n}", "fn f(o: Option[u8], x: U1000) {\n    let r = @ok_or(o, x)\n}", "union @U1001 {\n    V(U1000)\n}"} {
+		s, at := marked(t, chain.String()+extra+main)
+		if d := Check(parse(t, s)); d == nil || d.Code != "E4012" || d.Position != at {
+			t.Errorf("%s: got %+v, want E4012 at %v", extra, d, at)
+		}
+	}
+}
+
+func TestPredeclaredOnlyRedeclaration(t *testing.T) {
+	p := parse(t, "fn Option(Some: i32) {}\nunion i32 {\n    None\n}\nfn main() {}")
+	var codes []string
+	c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+	c.declare(p)
+	if strings.Join(codes, ",") != "E3002,E3002,E3002" {
+		t.Fatal(codes)
+	}
+}
+
+func TestTaggedStorageLimits(t *testing.T) {
+	const main = "fn main() {}"
+	const global = "let %s: Option[[16777212]u8] = None\n"
+	var globals strings.Builder
+	for _, name := range []string{"a", "b", "c", "d"} {
+		fmt.Fprintf(&globals, global, name)
+	}
+	checkedV003(t, globals.String()+main)
+	const frame = "union Wide {\n    Data([16777148]u8)\n}\nfn f(a: Wide, b: Wide, c: Wide, d: Wide%s) {}\n"
+	checkedV003(t, fmt.Sprintf(frame, "")+main)
+	symbol := strings.Repeat("a", 255)
+	checkedV003(t, "extern \""+symbol+"\" fn f()\n"+main)
+	for _, tt := range []struct{ source, code string }{
+		{globals.String() + "let @over = true\n", "E9001"},
+		{strings.Replace(fmt.Sprintf(frame, ", e: bool"), "fn f", "fn @f", 1), "E4019"},
+		{"extern @\"" + symbol + "a\" fn f()\n", "E3007"},
+		{"extern \"foo\" fn f()\nextern @\"f\\u{6f}o\" fn g()\n", "E3007"},
+	} {
+		source, at := marked(t, tt.source+main)
+		if d := Check(parse(t, source)); d == nil || d.Code != tt.code || d.Position != at {
+			t.Errorf("got %+v, want %s at %v", d, tt.code, at)
+		}
+	}
+}
+
+func TestConstructorUnknownContext(t *testing.T) {
+	for _, tt := range []struct{ statement, code string }{
+		{"let v: Result[u8, [1]Missing] = Err(None)", "E3001"},
+		{"let v: Option[Missing] = Some(Ok(1))", "E3001"},
+		{"let v: Result[u8, Missing] = ok_or(None, Some(Ok(1)))", "E3001"},
+		{"let v: u8 = Some(Ok(1))", "E4001"},
+		{"let v = Some(None, Err(1))", "E4007"},
+		{"let v = Missing.Circle(None)", "E3001"},
+	} {
+		p := parse(t, "fn main() {\n    "+tt.statement+"\n}")
+		var codes []string
+		c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+		c.declare(p)
+		c.bodyInfo = &bodyInfo{expressions: make([]bodyExpression, p.ExprCount), bindings: make(map[*ast.Binding]bodyBinding), bindingCounts: make(map[*ast.Function]int)}
+		c.checkBodies(p)
+		if len(codes) != 1 || codes[0] != tt.code {
+			t.Errorf("%s: got %v, want only %s", tt.statement, codes, tt.code)
+		}
+	}
+}
+
+func TestConversionUnknownBase(t *testing.T) {
+	// Rule 13.3 gives the conversion and its operand unknown types.
+	for _, arg := range []string{"1", "None", "true"} {
+		t.Run(arg, func(t *testing.T) {
+			p := parse(t, "type A = distinct Missing\nlet x = A("+arg+")\nfn main() {}")
+			var codes []string
+			c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+			c.declare(p)
+			c.sizeDeclarations(p)
+			g := c.globals[c.names["x"].(*ast.Binding)]
+			if len(codes) != 1 || codes[0] != "E3001" || g.typ != unknown {
+				t.Errorf("got diagnostics %v and type %+v, want only E3001 and an unknown type", codes, g.typ)
+			}
+		})
+	}
+}

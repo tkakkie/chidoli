@@ -104,7 +104,7 @@ func TestCallShapeDependencies(t *testing.T) {
 		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, 1)\n}", "E4007"},
 		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut no_arena, 1, 0)\n}", "E3001"},
 		{"var x = 1\nlet y: i32 = filled(mut x)", "E4001"},
-		{"var x = 1\nlet y = bool(mut x)", "E4014"},
+		{"var x = 1\nlet y = bool(mut x)", "E4021"},
 		{"let y: str = select(true, \"a\", \"b\")", "E4001"},
 		{"let y = select(true, missing, 0)", "E3001"},
 		{"print(0, 1)", "E4007"},

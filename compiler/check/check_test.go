@@ -16,14 +16,17 @@ func TestPendingV003Syntax(t *testing.T) {
 		"@union U {\nC\n}\nfn main() {}",
 		"@type Meters = distinct i32\nfn main() {}",
 		"@extern \"f\" fn f()\nfn main() {}",
-		"fn f() -> @Option[i32] {}\nfn main() {}",
-		"fn f(x: List[@Result[i32, bool]]) {}\nfn main() {}",
-		"fn main() {\nif true {\n@match x {}\n}\n}",
+		"fn f() -> @Option[i32] {\nreturn None\n}\nfn main() {}",
+		"fn f(x: ref List[@Result[i32, bool]]) {}\nfn main() {}",
+		"fn main() {\nif true {\n@match Some(1) {}\n}\n}",
 		"fn main() {\n@defer print(1)\n}",
-		"fn main() {\nlet x = 1 + @f()?\n}",
-		"fn main() {\nif @U.C(1) {}\n}",
-		"struct S {\nf: [@U.C]i32\n}\nfn main() {}",
-		"let x = @f(U.C)?\nunion U {}\nfn main() {}",
+		"fn main() {\nlet x = 1 + @f()?\n}\nfn f() -> Option[i64] {\nreturn None\n}",
+		"fn main() {\nlet x = @U.C(1)\n}\nunion U {\nC(i32)\n}",
+		"let x = @Some(1)\nfn main() {}",
+		"fn main() {\nlet x = @ok_or(Some(1), true)\n}",
+		"fn main() {\nlet x = @checked_add(1, 2)\n}",
+		"fn main() {\nlet x = @saturating_add(1, 2)\n}",
+		"let x = @Count(1)\ntype Count = distinct i32\nfn main() {}",
 	} {
 		t.Run(source, func(t *testing.T) {
 			source, at := marked(t, source)
@@ -118,9 +121,9 @@ func TestV003PredeclaredNames(t *testing.T) {
 	}
 }
 
-func TestUnsupportedV003PredeclaredUses(t *testing.T) {
-	for _, expr := range []string{"Option", "Result", "Some(1)", "None", "Ok(1)", "Err(1)",
-		"ok_or(None, 1)", "checked_add(1, 2)", "saturating_add(1, 2)"} {
+func TestWrongRoleV003PredeclaredUses(t *testing.T) {
+	for _, expr := range []string{"Option", "Result", "Some", "None()", "Ok", "Err",
+		"ok_or", "checked_add", "saturating_add"} {
 		t.Run(expr, func(t *testing.T) {
 			source, at := marked(t, "fn main() {\n    let x = @"+expr+"\n}")
 			_, d := analyze(parse(t, source))
@@ -144,11 +147,11 @@ func TestDeclarationDiagnostics(t *testing.T) {
 		{"duplicate parameter", "E3002", "fn f(a: i32, @a: i32) {}\nfn main() {}", ""},
 		{"parameter shadows later declaration", "E3002", "fn f(a: i32, @b: i32) {}\nlet b = 0\nfn main() {}", ""},
 		{"duplicate field", "E3002", "struct Box {\n    x: i32\n    @x: Box\n}\nfn main() {}", ""},
-		{"function spelling", "E3003", "fn @updateParticles() {}\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `update_particles`."},
-		{"constant spelling", "E3003", "let @MAX_SIZE = 0\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `max_size`."},
-		{"parameter spelling", "E3003", "fn f(@maxSize: i32) {}\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `max_size`."},
-		{"field spelling", "E3003", "struct Box {\n    @maxSize: i32\n}\nfn main() {}", "Names of functions, variables and fields are snake_case. Write `max_size`."},
-		{"struct spelling", "E3004", "struct @particle_set {\n    x: i32\n}\nfn main() {}", "Type names are PascalCase. Write `ParticleSet`."},
+		{"function spelling", "E3003", "fn @updateParticles() {}\nfn main() {}", "Names other than those of types and cases are snake_case. Write `update_particles`."},
+		{"constant spelling", "E3003", "let @MAX_SIZE = 0\nfn main() {}", "Names other than those of types and cases are snake_case. Write `max_size`."},
+		{"parameter spelling", "E3003", "fn f(@maxSize: i32) {}\nfn main() {}", "Names other than those of types and cases are snake_case. Write `max_size`."},
+		{"field spelling", "E3003", "struct Box {\n    @maxSize: i32\n}\nfn main() {}", "Names other than those of types and cases are snake_case. Write `max_size`."},
+		{"struct spelling", "E3004", "struct @particle_set {\n    x: i32\n}\nfn main() {}", "Names of types and cases are PascalCase. Write `ParticleSet`."},
 		{"primitive as value", "E3005", "let x = @i32\nfn main() {}", ""},
 		{"function as type", "E3005", "fn f(x: @main) {}\nfn main() {}", ""},
 		{"missing main", "E3006", "@// comment\nfn helper() {}", ""},
@@ -243,10 +246,10 @@ func TestNamingSuggestions(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			source := "fn @" + test.identifier + "() {}"
-			code, help := "E3003", "Names of functions, variables and fields are snake_case."
+			code, help := "E3003", "Names other than those of types and cases are snake_case."
 			if test.structure {
 				source = "struct @" + test.identifier + " {\n    x: i32\n}"
-				code, help = "E3004", "Type names are PascalCase."
+				code, help = "E3004", "Names of types and cases are PascalCase."
 			}
 			if test.suggestion != "" {
 				help += " Write `" + test.suggestion + "`."
@@ -268,8 +271,8 @@ func TestNamingSuggestionsRejectInvalidResult(t *testing.T) {
 		code, help string
 		structure  bool
 	}{
-		{"E3003", "Names of functions, variables and fields are snake_case.", false},
-		{"E3004", "Type names are PascalCase.", true},
+		{"E3003", "Names other than those of types and cases are snake_case.", false},
+		{"E3004", "Names of types and cases are PascalCase.", true},
 	}
 	for _, test := range tests {
 		t.Run(test.code, func(t *testing.T) {
