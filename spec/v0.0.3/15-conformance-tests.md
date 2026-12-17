@@ -78,7 +78,7 @@ is accepted ("success" tests catch rules that are too strict).
 **15.5** Required coverage, in addition to 15.4:
 
 - Maximum, minimum and neighboring values of every integer type, for every
-  operator, conversion and `wrapping_*` function.
+  operator, conversion and `wrapping_*`, `checked_*` and `saturating_*` function.
 - Shifts of signed and unsigned values, with amounts `0`, `width - 1`,
   `width` and larger.
 - NaN, infinities, negative zero and subnormals in arithmetic, comparison,

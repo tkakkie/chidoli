@@ -8,29 +8,29 @@ with code **0**. Later calls of `main` are ordinary.
 
 | Command | Meaning |
 | --- | --- |
-| `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--sanitize] [--virtual-clock]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4) |
-| `chidoli run <file.chi> [--sanitize] [--virtual-clock]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
+| `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4) |
+| `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
 | `chidoli check <file.chi>` | Reports the compile errors that `build` would, or lists the copies (12.7). Builds nothing |
 | `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
 
 A `<file.chi>` path whose last component is not one or more characters
 followed by `.chi` is a usage error (12.3). Options and the file may come
-in any order after the command; each option may be given at most once, and
-only with a command that lists it.
-`-o` and `--emit-c` take the next argument as their value, whatever it is
+in any order after the command; each option but `--link` may be given at most once, and
+each only with a command that lists it.
+`-o`, `--emit-c` and `--link` take the next argument as their value, whatever it is
 (`-o --sanitize` writes a file named `--sanitize`); there are no `=` forms.
 Every other argument that starts with `-` is an option (`--emit-c=out.c`
-and `-app.chi` are unknown options; write `./-app.chi`). A repeated or unknown
-option, an option without its value, no file or more than one file is a
+and `-app.chi` are unknown options; write `./-app.chi`). A repeated option other than
+`--link`, an unknown option, an option without its value, no file or more than one file is a
 usage error (exit code 2). So is a build where any two of the source, the
 executable (the default one included) and the C file would be the same
-file: the same existing file, or the same path once resolved as the system
+file, or one of the two outputs and a file of `--link`: the same existing file, or the same path once resolved as the system
 would open it. A path is resolved from the left, starting at the current
 directory unless it is absolute: `.` is skipped, a component that is a
 symbolic link (also one whose target does not exist) is replaced by its
 target, and `..` then goes to the parent of what was resolved so far; a
 loop of symbolic links is itself a usage error. Then each output that does
-not exist yet is created empty; if two of the three are now the same file
+not exist yet is created empty; if any such two are now the same file
 (the same device and file number), as `-o out --emit-c OUT` can be where
 the file system ignores letter case, that is a usage error too. A file
 created empty here is removed again if the build then ends with any
@@ -47,8 +47,8 @@ exit code 2 because another removed, replaced or wrote it. Everything else
 holds for them too: when a build ends with exit code 0, each of its outputs
 that it does not share is there and complete, and no build changes its source
 or any other file that is not one of its outputs. The caller must not name a
-file as an output of one build that is, in the same sense, the source of an
-overlapping one: no build detects this, and it writes the file like any output.
+file as an output of one build that is, in the same sense, the source or a file of `--link` of an
+overlapping one, or any other path that compiling and linking those files reads or looks for: no build detects this, and it writes the file like any output.
 Apart from that, overlapping builds that share no output do not affect each
 other.
 
@@ -56,7 +56,7 @@ The C compiler is `clang`, or the value of the environment variable `CC` if
 set and not empty (used for the GCC cross-check). `CC` names one executable, as a path or
 as a name looked up in `PATH`; it is not split at spaces, so it carries no
 flags. The C that `--emit-c` writes is one file that includes the runtime
-and compiles on its own with the flags of 14.9.
+and compiles on its own with the flags of 14.9; linking it needs the files of `--link` too.
 
 **12.3** Compiler exit codes: **0** success; **1** compile error (13.1), or a
 layout that `fmt --check` finds wrong (16.4);
@@ -100,16 +100,18 @@ retrying only the part not yet written.
 
 - The **compiler** implements every rule in this document.
 - The **reference interpreter** (`interp <file.chi> [--virtual-clock]`) must
-  run every program the compiler accepts. Its file and options follow
+  run every program the compiler accepts, up to the first call of an external function: instead of that call,
+  after its arguments are evaluated, it writes a message to standard error and exits with code 2. Its file and options follow
   12.2 (the `.chi` name, order, repeated or unknown options, no file or
   more than one); a path with a byte below 0x20 (13.1) and an unreadable file (12.3)
   are usage errors too, and a usage error exits with code 2 before the
   program runs. It need not detect compile errors;
   its behavior on a program the compiler rejects is unspecified.
-- For an accepted program run with `--virtual-clock`, the two must agree
+- For an accepted program that calls no external function in this run, with `--virtual-clock`, the two must agree
   exactly on: the exit code, standard output, and the first line of standard
   error (stop code, path, line and column). The message text after the column
   may differ.
+- What an external function does, and everything that depends on it, is outside the agreement.
 - Without `--virtual-clock`, results that depend on `clock_ns()` values may
   differ.
 - With or without it, whether and where a program ends with exit code 103
@@ -205,3 +207,23 @@ fn main() {
 
 Rejected: the same program with `copy(a[0])` (E6002), with exit code 1 and nothing on standard
 output.
+
+**12.8** `--link <file>` of `build` and `run` adds a file to the program, in which external functions
+(10.9) are looked for. It may be given several times. The end of the path says what the file is:
+
+| End | File |
+| --- | --- |
+| `.c` | C source, compiled by the same C compiler (12.2) with the flags of 14.9, and with `--sanitize` those of 14.10 |
+| `.o` | An object file |
+| `.a`, `.so`, `.dylib`, `.tbd` | A library |
+
+Any other end is a usage error (12.3), and so is a path that is not a regular file or cannot be read;
+both are found before the source is checked. The path is never taken as an option of the C compiler, also when it starts
+with `-`. The files are linked in the order in which they are given, after the program and before the
+C library. If the C compiler rejects a file or the program cannot be linked, as when a declared external function is not
+found or two files define the same one, that is a C compiler failure (exit code 2).
+
+`check` has no `--link`: it does not look for the external functions.
+
+Accepted: `chidoli run game.chi --link draw.c --link libraylib.a`. Usage errors: `--link draw.cpp`, `--link` without a file, and
+`-o draw.o --link draw.o`.

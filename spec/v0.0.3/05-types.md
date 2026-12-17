@@ -262,9 +262,9 @@ a primitive type (5.10).
   never stop. This holds for the base type `bool` too, so `bool(f)` is accepted if the
   base type of `f` is `bool`. A `Meters` converts to nothing else: `i32(m)` is error
   **E4014**, as in 6.14.
-- The operators of 6.4 and the `wrapping_` functions treat an operand of type `Meters` as an `f32`
+- The operators of 6.4 and the `wrapping_`, `checked_` and `saturating_` functions treat an operand of type `Meters` as an `f32`
   in their checks and their arithmetic, and give a `Meters` where they would give
-  the type of that operand; comparisons give a `bool`. So `==` applies to two values of one distinct
+  the type of that operand, an `Option[Meters]` where they would give an `Option` of it; comparisons give a `bool`. So `==` applies to two values of one distinct
   type with the base type `bool`, and `b << 2` has the type of `b`. The two operands of a
   pair must still have the same type (6.2), `and`, `or` and `not` take only `bool`, and a
   shift amount is never of a distinct type (E4015).
@@ -281,7 +281,8 @@ a primitive type (5.10).
 Accepted: `let d: Meters = 1.5`, `let e = d * 2.0` (a `Meters`), `let ok = d < e`,
 `print(f32(d))`.
 Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
-`p`), `let x: f32 = d` (E4001), `Meters(p)` (E4001), `f64(d)` (E4014), `print(d)` (E4001),
+`p`), `let x: f32 = d` (E4001), `Meters(p)` (E4001), `f64(d)` (E4014), `print(d)` (E4001), `wrapping_add(d, d)` and
+`checked_add(d, d)` (E4001 at the first `d`, as with an `f32`),
 `type Grid = distinct [4]i32` (E4020).
 
 **5.16** Contexts of the new expressions. The table of 6.2 goes on:
@@ -292,6 +293,11 @@ Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
 | Arguments of `Some`, `Ok`, `Err` and `ok_or` | As 5.14 says |
 | `Meters(x)` with a distinct type | `x` expects the base type |
 | The expression after `match` and before `?` | No expected type |
+| `saturating_add`/`_sub`/`_mul(a, b)` | `a` and `b` are a pair with the expected type of the whole |
+| `checked_add`/`_sub`/`_mul`/`_div`/`_rem(a, b)` | `a` and `b` are a pair; with the expected type `Option[T]` of the whole, `T` is expected for both, and with an unknown one (13.3) both have an unknown expected type |
+| Argument of an external function | Expected type is the parameter type |
+
+What 6.2 says about a pair in `wrapping_add` holds for these functions too.
 
 In a constant expression (6.9) a `case_value`, `Some`, `None`, `Ok`, `Err` and
 the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002).

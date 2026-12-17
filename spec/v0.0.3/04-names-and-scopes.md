@@ -128,3 +128,18 @@ missing or different `main` is error **E3006**, so `let main = 2` before
 Accepted: `fn main() {}`.
 Rejected: `fn main(n: i64) {}` (E3006), and a file whose only declaration is
 `fn helper() {}` (E3006, at line 1, column 1).
+
+**4.8** Names in C. The string of an external function (3.21) is the name of the
+function in C. Its value (2.14) has 1 to 255 characters and matches `[A-Za-z_][A-Za-z0-9_]*`; it is
+not `main`, does not begin with `chd_`, `chdu_` or `chdt_` (14.2), and is not the value of the string of
+an earlier external function in the file. Otherwise error **E3007**, at the string. A function with
+E3007 is otherwise declared and checked like any other.
+
+The name may also be one that the C library or the translation to C uses itself, such as `write`: the translation keeps
+the names apart, so that a declaration of one never makes the build fail. The name after
+`fn` is an ordinary name (4.1 to 4.7), and may be the same as the one in C.
+
+Accepted: `extern "abs" fn abs(x: i32) -> i32`, `extern "InitWindow" fn init_window(width: i32, height: i32)`.
+Rejected (E3007): `extern "Init-Window" fn init_window()`, `extern "" fn f()`,
+`extern "chd_stop" fn stop()`, and `extern "abs" fn size_of(x: i32) -> i32` after the first one above.
+Rejected: `extern "InitWindow" fn InitWindow()` (E3003), `extern "start" fn main()` (E3006).
