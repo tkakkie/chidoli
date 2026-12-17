@@ -1,0 +1,562 @@
+package tests
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+const (
+	recordName    = "run.rec"
+	cutRecordName = "cut.rec"
+)
+
+// replayer is an implementation that replays records.
+type replayer struct {
+	name, bin string
+	args      []string // what stands before the source file
+}
+
+// replayers gives the implementations that r replays records with: the compiler
+// and, if there is one, the interpreter.
+func (r testRunner) replayers() []replayer {
+	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
+	if r.sanitize == sanitizeUBSan {
+		comp.args = append(comp.args, "--sanitize")
+	}
+	all := []replayer{comp}
+	if r.interp != "" {
+		all = append(all, replayer{name: "interpreter", bin: r.interp})
+	}
+	return all
+}
+
+// replay runs the program with the results of a record, without --virtual-clock (18.1).
+func (r testRunner) replay(p replayer, workDir, source, record string) execResult {
+	args := append(append([]string{}, p.args...), source, "--replay", record)
+	return r.execCmd(workDir, p.bin, args...)
+}
+
+// recordRun runs the program on the compiler with --record into workDir/run.rec.
+func (r testRunner) recordRun(workDir, source string) execResult {
+	args := []string{"run"}
+	if r.sanitize == sanitizeUBSan {
+		args = append(args, "--sanitize")
+	}
+	return r.execCmd(workDir, r.bin, append(args, source, "--virtual-clock", "--record", recordName)...)
+}
+
+// recordLineRe matches the lines that 18.2 writes after the first two. Every
+// call of a conformance test returns (15.3), so no line lacks its end.
+var recordLineRe = func() *regexp.Regexp {
+	const integer = `(?:0|-?[1-9][0-9]*)`
+	const value = `(?:` + integer + `|true|false|nan|0x[0-9a-f]{8}|0x[0-9a-f]{16})`
+	return regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + value + `)* =(?: ` + value + `)?)$`)
+}()
+
+// recordValuesFit reports whether every value of a line that matches recordLineRe is
+// one that 18.2 writes: after clock an i64, otherwise an integer of some type, and
+// no bits of a NaN.
+func recordValuesFit(line string) bool {
+	parts := strings.Fields(line)
+	if parts[0] == "clock" {
+		_, err := strconv.ParseInt(parts[1], 10, 64)
+		return err == nil
+	}
+	for _, part := range parts[2:] {
+		if digits, ok := strings.CutPrefix(part, "0x"); ok {
+			bits, err := strconv.ParseUint(digits, 16, 64)
+			if err != nil {
+				return false
+			}
+			value := math.Float64frombits(bits)
+			if len(digits) == 8 {
+				value = float64(math.Float32frombits(uint32(bits)))
+			}
+			if math.IsNaN(value) {
+				return false
+			}
+		} else if part[0] == '-' || part[0] >= '0' && part[0] <= '9' {
+			_, signed := strconv.ParseInt(part, 10, 64)
+			_, unsigned := strconv.ParseUint(part, 10, 64)
+			if signed != nil && unsigned != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// recordHead gives the first two lines of a record of the source (18.2).
+func recordHead(source []byte) string {
+	return fmt.Sprintf("chidoli-record v0.0.3\nprogram %x\n", sha256.Sum256(source))
+}
+
+// checkRecordForm checks that the compiler wrote the record of the source as 18.2 says.
+func checkRecordForm(record string, source []byte) error {
+	head := recordHead(source)
+	body, ok := strings.CutPrefix(record, head)
+	if !ok {
+		return fmt.Errorf("the record does not begin with %q (18.2): %q", head, firstLines(record, 2))
+	}
+	if body == "" {
+		return nil
+	}
+	if !strings.HasSuffix(body, "\n") {
+		return errors.New("the record ends with an incomplete line, but every call returned (18.3)")
+	}
+	for i, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+		if !recordLineRe.MatchString(line) || !recordValuesFit(line) {
+			return fmt.Errorf("line %d of the record has no form of 18.2: %q", i+3, line)
+		}
+	}
+	return nil
+}
+
+// cutBeforeFirstCall gives the record without its first call line and what
+// follows, and the name in C on that line. If there is none, name is empty.
+func cutBeforeFirstCall(record string) (cut, name string) {
+	before, after, found := strings.Cut(record, "\ncall ")
+	if !found {
+		return record, ""
+	}
+	name, _, _ = strings.Cut(after, " ")
+	return before + "\n", name
+}
+
+var (
+	externDeclRe = regexp.MustCompile(`(?m)^extern "([^"]*)" fn ([a-z0-9_]+)\(`)
+	callStartRe  = regexp.MustCompile(`^([a-z0-9_]+)\(`)
+)
+
+// checkStopAtCall checks that stderr is one stop line with R0601 (18.4) at a call
+// of the external function that has the given name in C, and gives its place.
+func checkStopAtCall(stderr, baseName string, source []byte, cName string) (string, error) {
+	prefix := fmt.Sprintf("stop[R0601] %s:", baseName)
+	if err := checkStopDiagnostic(stderr, prefix); err != nil {
+		return "", err
+	}
+	parts := strings.SplitN(strings.TrimPrefix(stderr, prefix), ":", 3)
+	if len(parts) != 3 {
+		return "", errors.New("the stop line has no line and column (13.2)")
+	}
+	line, err1 := strconv.Atoi(parts[0])
+	column, err2 := strconv.Atoi(parts[1])
+	lines := strings.Split(string(source), "\n")
+	if err1 != nil || err2 != nil || line < 1 || line > len(lines) || column < 1 || column > len(lines[line-1]) {
+		return "", errors.New("the stop line has no place in the file")
+	}
+	text := lines[line-1]
+	called := callStartRe.FindStringSubmatch(text[column-1:])
+	if called == nil || strings.HasSuffix(text[:column-1], "fn ") {
+		return "", fmt.Errorf("no call begins at %d:%d", line, column)
+	}
+	for _, decl := range externDeclRe.FindAllStringSubmatch(string(source), -1) {
+		if decl[1] == cName && decl[2] == called[1] {
+			return parts[0] + ":" + parts[1], nil
+		}
+	}
+	return "", fmt.Errorf("the call of %s at %d:%d is not one of the external function %q", called[1], line, column, cName)
+}
+
+// checkReachedCall checks a run of the interpreter without --replay that comes to a
+// call of an external function (12.5): exit code 2, a message, and as standard output
+// what the program prints before the call.
+func (r testRunner) checkReachedCall(res execResult, hdr testHeader) error {
+	if err := r.checkExecOK(res, 2, "run up to the first external call", nil); err != nil {
+		return err
+	}
+	if res.stderr == "" {
+		return errors.New(formatFailure("the interpreter wrote no message at the external call (12.5)", res, nil))
+	}
+	return checkOutputStart(res, hdr)
+}
+
+// checkOutputStart checks that a run that ended early printed the first lines of
+// the expected output, whole ones, and nothing else.
+func checkOutputStart(res execResult, hdr testHeader) error {
+	if !strings.HasPrefix(hdr.stdout, res.stdout) || (res.stdout != "" && !strings.HasSuffix(res.stdout, "\n")) {
+		return errors.New(formatFailure("stdout is not a start of the expected output", res, &hdr.stdout))
+	}
+	return nil
+}
+
+// runExternInterp runs a test that declares external functions on the interpreter
+// alone. Whether the run calls one is seen from the record only, so runExternReplays,
+// which has one, checks that the interpreter was right to end early.
+func (r testRunner) runExternInterp(workDir, baseName string, hdr testHeader) error {
+	res := r.execCmd(workDir, r.bin, baseName, "--virtual-clock")
+	if res.exitCode == 2 {
+		return r.checkReachedCall(res, hdr)
+	}
+	return r.checkRuntime(res, baseName, hdr)
+}
+
+// runExternReplays does what 15.3 asks for, beyond the run of every test, for a
+// test that declares external functions.
+func (r testRunner) runExternReplays(workDir, baseName string, source []byte, hdr testHeader) error {
+	if err := r.checkRuntime(r.recordRun(workDir, baseName), baseName, hdr); err != nil {
+		return fmt.Errorf("compiler with --record: %w", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(workDir, recordName))
+	if err != nil {
+		return fmt.Errorf("compiler with --record: %w", err)
+	}
+	if err := checkRecordForm(string(raw), source); err != nil {
+		return err
+	}
+	for _, p := range r.replayers() {
+		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
+			return fmt.Errorf("%s with --replay: %w", p.name, err)
+		}
+	}
+
+	var plain execResult
+	if r.interp != "" {
+		plain = r.execCmd(workDir, r.interp, baseName, "--virtual-clock")
+	}
+	cut, cName := cutBeforeFirstCall(string(raw))
+	if cName == "" {
+		if r.interp == "" {
+			return nil
+		}
+		if err := r.checkRuntime(plain, baseName, hdr); err != nil {
+			return fmt.Errorf("interpreter without --replay, no external call in the record: %w", err)
+		}
+		return nil
+	}
+
+	if err := os.WriteFile(filepath.Join(workDir, cutRecordName), []byte(cut), 0o644); err != nil {
+		return err
+	}
+	var firstPlace, firstOut string
+	for i, p := range r.replayers() {
+		res := r.replay(p, workDir, baseName, cutRecordName)
+		fail := func(err error) error {
+			return fmt.Errorf("%s with the record cut off before its first call: %w", p.name, err)
+		}
+		if err := r.checkExecOK(res, 101, "run", nil); err != nil {
+			return fail(err)
+		}
+		place, err := checkStopAtCall(res.stderr, baseName, source, cName)
+		if err != nil {
+			return fail(errors.New(formatFailure(err.Error(), res, nil)))
+		}
+		if err := checkOutputStart(res, hdr); err != nil {
+			return fail(err)
+		}
+		if i == 0 {
+			firstPlace, firstOut = place, res.stdout
+		} else if place != firstPlace {
+			return fail(fmt.Errorf("it stops at %s, the compiler at %s", place, firstPlace))
+		} else if res.stdout != firstOut {
+			return fail(errors.New(formatFailure("stdout differs from the compiler's", res, &firstOut)))
+		}
+	}
+	if r.interp == "" {
+		return nil
+	}
+	if err := r.checkReachedCall(plain, hdr); err != nil {
+		return fmt.Errorf("interpreter without --replay: %w", err)
+	}
+	if plain.stdout != firstOut {
+		return errors.New(formatFailure("interpreter without --replay: stdout differs from that of the record cut off", plain, &firstOut))
+	}
+	return nil
+}
+
+// The sources of the fake implementations below. The second one calls no
+// external function.
+const (
+	fakeCallSource = "// rule: 10.9\n// expect: run\n// stdout:\n// 0\n// 3\n// end\n" +
+		"extern \"abs\" fn absolute(x: i32) -> i32\n\nextern \"labs\" fn other(x: i32)\n\n" +
+		"fn main() {\n    print(clock_ns())\n    print(absolute(-3))\n    other(1)\n}\n"
+	fakeNoCallSource = "// rule: 10.9\n// expect: run\n// stdout:\n// 0\n// end\n" +
+		"extern \"abs\" fn absolute(x: i32) -> i32\n\nfn main() {\n    print(clock_ns())\n}\n"
+)
+
+// TestExternHelperProcess is no test: it stands in for the compiler and the
+// interpreter in TestRunnerExternal, with the one fault that CHIDOLI_FAKE_FAULT
+// names, or none. It knows the two sources above and refuses arguments that 15.3
+// does not ask for.
+func TestExternHelperProcess(t *testing.T) {
+	fault := os.Getenv("CHIDOLI_FAKE_FAULT")
+	if os.Getenv("CHIDOLI_FAKE_HELPER") != "extern" {
+		return
+	}
+	_, args, _ := strings.Cut(strings.Join(os.Args, " "), " -- ")
+	end := func(code int, stdout, stderr string) {
+		fmt.Fprint(os.Stdout, stdout)
+		fmt.Fprint(os.Stderr, stderr)
+		os.Exit(code)
+	}
+	source, err := os.ReadFile("sample.chi")
+	if err != nil {
+		end(3, "", err.Error())
+	}
+	calls := string(source) == fakeCallSource
+	fullOut, lines := "0\n", "clock 0\n"
+	if calls {
+		fullOut, lines = "0\n3\n", "clock 0\ncall abs -3 = 3\n"
+	}
+	is := func(name string) bool { return fault == name }
+	impl, rest, _ := strings.Cut(args, " ")
+	rest = strings.TrimPrefix(rest, "run --sanitize ")
+	rest = strings.TrimPrefix(rest, "run ")
+
+	switch rest {
+	case "sample.chi --virtual-clock --record run.rec":
+		record := recordHead(source) + lines
+		switch fault {
+		case "record_hash":
+			record = recordHead([]byte("other")) + lines
+		case "record_incomplete":
+			record = strings.TrimSuffix(record, "\n")
+		case "record_form":
+			record += "clock +1\n"
+		}
+		if !is("record_missing") {
+			if err := os.WriteFile("run.rec", []byte(record), 0o644); err != nil {
+				end(3, "", err.Error())
+			}
+		}
+		if is("record_exit") {
+			end(1, fullOut, "")
+		}
+		if is("record_stdout") {
+			end(0, fullOut+"1\n", "")
+		}
+		end(0, fullOut, "")
+	case "sample.chi --replay run.rec":
+		if is(impl + "_replay_stdout") {
+			end(0, "0\n", "")
+		}
+		if is(impl + "_replay_stops") {
+			end(101, fullOut, "stop[R0602] sample.chi:11:4: lines left\n")
+		}
+		end(0, fullOut, "")
+	case "sample.chi --replay cut.rec":
+		if cut, err := os.ReadFile("cut.rec"); err != nil || string(cut) != recordHead(source)+"clock 0\n" {
+			end(3, "", "the record is not cut off before its first call")
+		}
+		stop := "stop[R0601] sample.chi:13:11: no line left\n"
+		switch {
+		case is(impl + "_cut_goes_on"):
+			end(0, fullOut, "")
+		case is(impl + "_cut_code"):
+			stop = strings.Replace(stop, "R0601", "R0602", 1)
+		case is(impl+"_cut_place") || is("cut_place"):
+			stop = strings.Replace(stop, "13:11", "12:11", 1)
+		case is(impl + "_cut_declaration"):
+			stop = strings.Replace(stop, "13:11", "7:17", 1)
+		case is("cut_other_function"):
+			stop = strings.Replace(stop, "13:11", "14:5", 1)
+		case is(impl + "_cut_stdout"):
+			end(101, "", stop)
+		case is("cut_stdout"):
+			end(101, "0\n4\n", stop)
+		}
+		end(101, "0\n", stop)
+	case "sample.chi --virtual-clock":
+		if calls && !is("plain_goes_on") {
+			switch fault {
+			case "plain_exit":
+				end(1, "0\n", "external call\n")
+			case "plain_silent":
+				end(2, "0\n", "")
+			case "plain_stdout":
+				end(2, "", "external call\n")
+			case "plain_more_stdout":
+				end(2, "0\n5\n", "external call\n")
+			}
+			end(2, "0\n", "external call\n")
+		}
+		if is("plain_ends_early") {
+			end(2, "0\n", "external call\n")
+		}
+		end(0, fullOut, "")
+	case "build sample.chi --virtual-clock", "build sample.chi --virtual-clock --sanitize":
+		self, err := os.Executable()
+		if err != nil {
+			end(3, "", err.Error())
+		}
+		script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run=^TestExternHelperProcess$ -- exe started\n",
+			strings.ReplaceAll(self, "'", `'\''`))
+		if err := os.WriteFile("sample", []byte(script), 0o755); err != nil {
+			end(3, "", err.Error())
+		}
+		end(0, "", "")
+	case "started":
+		if is("exe_stdout") {
+			end(0, "", "")
+		}
+		end(0, fullOut, "")
+	}
+	end(3, "", fmt.Sprintf("unexpected arguments %q", args))
+}
+
+// makeExternFake writes an executable that calls TestExternHelperProcess as impl.
+func makeExternFake(t *testing.T, impl string) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "fake-"+impl)
+	script := fmt.Sprintf("#!/bin/sh\nexec '%s' -test.run=^TestExternHelperProcess$ -- %s \"$@\"\n",
+		strings.ReplaceAll(self, "'", `'\''`), impl)
+	// See makeFakeBin for the lock.
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+// TestRunnerExternal checks that the runner accepts implementations that do what
+// 15.3 says and sees each fault of one that does not.
+func TestRunnerExternal(t *testing.T) {
+	t.Parallel()
+	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
+
+	const (
+		onCompiler = 1 << iota // the fault shows in the test of the compiler
+		onInterp               // in that of the interpreter alone
+		noCall                 // with the source that calls nothing
+	)
+	cases := []struct {
+		fault, wantErr string
+		where          int
+	}{
+		{"", "", onCompiler | onInterp},
+		{"", "", onCompiler | onInterp | noCall},
+		{"exe_stdout", "stdout mismatch", onCompiler},
+		{"record_exit", "compiler with --record", onCompiler},
+		{"record_stdout", "compiler with --record", onCompiler},
+		{"record_missing", "compiler with --record", onCompiler},
+		{"record_hash", "does not begin with", onCompiler},
+		{"record_incomplete", "incomplete line", onCompiler},
+		{"record_form", "no form of 18.2", onCompiler},
+		{"compiler_replay_stdout", "compiler with --replay", onCompiler},
+		{"compiler_replay_stops", "compiler with --replay", onCompiler},
+		{"interpreter_replay_stdout", "interpreter with --replay", onCompiler},
+		{"interpreter_replay_stops", "interpreter with --replay", onCompiler | noCall},
+		{"compiler_cut_goes_on", "exited with 0, want 101", onCompiler},
+		{"interpreter_cut_goes_on", "exited with 0, want 101", onCompiler},
+		{"compiler_cut_code", "does not start with", onCompiler},
+		{"interpreter_cut_code", "does not start with", onCompiler},
+		{"compiler_cut_place", "is not one of the external function", onCompiler},
+		{"interpreter_cut_place", "is not one of the external function", onCompiler},
+		{"cut_place", "is not one of the external function", onCompiler},
+		{"cut_other_function", "is not one of the external function", onCompiler},
+		{"compiler_cut_declaration", "no call begins", onCompiler},
+		{"compiler_cut_stdout", "stdout differs", onCompiler},
+		{"interpreter_cut_stdout", "stdout differs", onCompiler},
+		{"cut_stdout", "not a start of the expected output", onCompiler},
+		{"plain_exit", "exited with 1", onCompiler | onInterp},
+		{"plain_silent", "no message", onCompiler | onInterp},
+		{"plain_stdout", "stdout differs", onCompiler},
+		{"plain_more_stdout", "not a start of the expected output", onCompiler | onInterp},
+		{"plain_goes_on", "exited with 0, want 2", onCompiler},
+		{"plain_ends_early", "no external call in the record", onCompiler | noCall},
+	}
+	for _, tc := range cases {
+		source := []byte(fakeCallSource)
+		if tc.where&noCall != 0 {
+			source = []byte(fakeNoCallSource)
+		}
+		hdr, issues := parseTestHeader(source)
+		if len(issues) > 0 {
+			t.Fatal(issues)
+		}
+		name := fmt.Sprintf("%s_%d", tc.fault, tc.where)
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault}
+		if tc.where&onCompiler != 0 {
+			for mode, sanitize := range map[string]sanitizeMode{"plain": sanitizeNone, "sanitize": sanitizeUBSan} {
+				if sanitize != sanitizeNone && tc.fault != "" {
+					continue
+				}
+				t.Run("compiler/"+mode+"/"+name, func(t *testing.T) {
+					t.Parallel()
+					r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, sanitize: sanitize, env: env}
+					checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", source, hdr), tc.wantErr)
+				})
+			}
+		}
+		if tc.where&onInterp != 0 {
+			t.Run("interp/"+name, func(t *testing.T) {
+				t.Parallel()
+				r := testRunner{kind: implInterp, bin: interpreter, env: env}
+				checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", source, hdr), tc.wantErr)
+			})
+		}
+	}
+
+	// Without an interpreter the compiler is still tested alone.
+	hdr, _ := parseTestHeader([]byte(fakeCallSource))
+	for fault, wantErr := range map[string]string{"": "", "compiler_cut_place": "is not one of the external function"} {
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault}
+		r := testRunner{kind: implCompiler, bin: compiler, env: env}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), wantErr)
+	}
+}
+
+func TestRecordHelpers(t *testing.T) {
+	t.Parallel()
+	source := []byte("fn main() {}\n")
+	head := recordHead(source)
+	longest := strings.Repeat("a", 255)
+
+	for _, good := range []string{
+		"", "clock 0\n", "clock -9223372036854775808\n", "call f =\n", "call _f1 = true\n",
+		"call f 1 -1 nan 0x00000000 0x0123456789abcdef false = 18446744073709551615\n",
+		"call " + longest + " =\n",
+		// At the limits of 18.2; the neighbors beyond them are refused below.
+		"clock 9223372036854775807\n", "call f = 9223372036854775807\n", "call f = 9223372036854775808\n",
+		"call f 18446744073709551615 =\n", "call f -9223372036854775808 = -9223372036854775808\n",
+		"call f 0x7f7fffff = 0x7f800000\n", "call f 0xff7fffff = 0xff800000\n", "call f 0x7fefffffffffffff = 0x7ff0000000000000\n",
+		"call f 0xffefffffffffffff = 0xfff0000000000000\n", "call f 0x000000007fc00000 =\n",
+	} {
+		if err := checkRecordForm(head+good, source); err != nil {
+			t.Errorf("checkRecordForm refused %q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{
+		"clock 0", "\n", "clock\n", "clock 00\n", "clock -0\n", "clock +1\n", "clock true\n", "clock 0 \n", "clock  0\n", "clock 0\r\n",
+		"call f\n", "call f = \n", "call f = 1 2\n", "call f 1= 1\n", "call f 01 =\n", "call 1f =\n", "call f\t1 =\n",
+		"call f 0x0 =\n", "call f 0xABCDEF01 =\n", "call f = -nan\n", "call " + longest + "a =\n", "other\n",
+		"clock 9223372036854775808\n", "clock -9223372036854775809\n", "clock 18446744073709551615\n",
+		"call f = 18446744073709551616\n", "call f 18446744073709551616 =\n", "call f = -9223372036854775809\n", "call f -9223372036854775809 =\n",
+		"call f = 0x7f800001\n", "call f = 0x7fc00000\n", "call f 0x7fffffff =\n", "call f = 0xff800001\n", "call f = 0xffffffff\n",
+		"call f = 0x7ff0000000000001\n", "call f = 0x7ff8000000000000\n", "call f 0x7fffffffffffffff =\n", "call f = 0xfff0000000000001\n", "call f = 0xffffffffffffffff\n",
+	} {
+		if err := checkRecordForm(head+bad, source); err == nil {
+			t.Errorf("checkRecordForm accepted %q", bad)
+		}
+	}
+	if err := checkRecordForm(head, []byte("fn main() { }\n")); err == nil {
+		t.Error("checkRecordForm accepted the hash of another program")
+	}
+
+	for _, tc := range []struct{ body, wantCut, wantName string }{
+		{"", "", ""},
+		{"clock 0\n", "clock 0\n", ""},
+		{"call abs -3 = 3\nclock 0\n", "", "abs"},
+		{"clock 0\nclock 1000\ncall f =\ncall g =\n", "clock 0\nclock 1000\n", "f"},
+	} {
+		cut, name := cutBeforeFirstCall(head + tc.body)
+		if cut != head+tc.wantCut || name != tc.wantName {
+			t.Errorf("cutBeforeFirstCall(%q) = (%q, %q), want (%q, %q)", tc.body, cut, name, head+tc.wantCut, tc.wantName)
+		}
+	}
+}
