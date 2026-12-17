@@ -28,7 +28,7 @@ pairs_dir="tests/v0.0.2/16"
 other_files=" scripts/supervise.pl "
 inline=(
   "scripts/orchestrate-lock.sh:4"
-  "scripts/run-agent.sh:2"
+  "scripts/run-agent.sh:1"
   "scripts/test-scripts.sh:3"
 )
 

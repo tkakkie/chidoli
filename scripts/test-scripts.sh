@@ -336,6 +336,15 @@ for j in '{"error":"x","usage":{"total_tokens":7}}' '{"response":{"a":1},"usage"
   printf '%s\n' "$j" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
   [ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = $n ] && ok "and records its tokens once" || bad "and records its tokens once"
 done
+for j in '[{"response":"r","usage":{"total_tokens":5}}]' '{"response":"r","usage":{"total_tokens":5}} {"response":"s"}' '{"response":"r","usage":{"total_tokens":5}} tail'; do
+  fresh
+  expect 0 "an agent whose output is not one JSON object" env DUMMY_JSON="$j" "${RA[@]}"
+  printf '%s\n' "$j" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
+  [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "and records its tokens as missing" || bad "and records its tokens as missing"
+done
+fresh
+expect 0 "an agent whose usage is not an object" env DUMMY_JSON='{"response":"a\u0000\\b\n\n","usage":3}' "${RA[@]}"
+printf 'a\0\\b\n\n' | cmp -s - "$aux/out/report.md" && ok "its report is the response, byte for byte" || bad "its report is the response, byte for byte"
 
 # No earlier run's output passes for this run's, and a report that cannot
 # be written fails the run (4) even when the agent succeeded.
@@ -874,7 +883,7 @@ sq="'" dq='"' in='<<'    # keep the programs below from counting in this file
 lc="other -e ${sq}x$sq"
 uses() { local i; echo '#!/bin/sh'; for i in $(seq 1 "$1"); do echo "$lc"; done; }
 touch scripts/supervise.pl
-uses 4 > scripts/orchestrate-lock.sh; uses 2 > scripts/run-agent.sh; uses 3 > scripts/test-scripts.sh
+uses 4 > scripts/orchestrate-lock.sh; uses 1 > scripts/run-agent.sh; uses 3 > scripts/test-scripts.sh
 C="$src/check-languages.sh"
 printf 'package x\n' > a.go; printf '#!/bin/sh\necho ok\n' > run; mv run run.sh
 expect 0 "languages: Go and shell" $C
@@ -926,9 +935,9 @@ printf '%s\n' '#!/bin/sh' "# other -e ${sq}x$sq" "sh -c ${sq}x$sq; grep -e ${sq}
 expect 0 "languages: patterns, shell text and comments are fine" $C
 printf '#!/usr/bin/env other\n' > c.chi
 expect 0 "languages: text of a test that looks like a script" $C
-uses 3 > scripts/run-agent.sh
+uses 2 > scripts/run-agent.sh
 expect 1 "languages: one more than the exception" $C
-uses 1 > scripts/run-agent.sh
+echo '#!/bin/sh' > scripts/run-agent.sh
 expect 1 "languages: an exception that is too high" $C
 rm scripts/run-agent.sh
 expect 1 "languages: an exception for a file that is gone" $C
