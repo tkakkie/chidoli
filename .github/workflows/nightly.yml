@@ -70,10 +70,11 @@ jobs:
       - name: Document checks and script tests
         run: scripts/check-docs.sh
 
-  # New broken inputs for the compiler every night (rule 15.6). A new input
-  # that fails is saved by Go and printed here: add it to the seeds of
-  # FuzzSourceToC with its fix. Without the cache, which would bring back the
-  # inputs of earlier nights, every run starts from the seeds.
+  # New broken inputs for the compiler (rule 15.6) and the formatter (16.3)
+  # every night. A new input that fails is saved by Go and printed here: add it
+  # to the seeds of the test that failed, with its fix. Without the cache, which
+  # would bring back the inputs of earlier nights, every run starts from the
+  # seeds.
   fuzz:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -91,6 +92,15 @@ jobs:
           # The input is in a new file; a Go string literal shows every byte.
           if [ "$status" -ne 0 ]; then
             find compiler/cmd/chidoli/testdata/fuzz -type f -print -exec cat {} + || true
+          fi
+          exit "$status"
+      - name: Fuzz the formatter for two minutes
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          go test -run '^$' -fuzz '^FuzzFormat$' -fuzztime 2m ./compiler/format || status=$?
+          if [ "$status" -ne 0 ]; then
+            find compiler/format/testdata/fuzz -type f -print -exec cat {} + || true
           fi
           exit "$status"
 
