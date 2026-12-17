@@ -113,7 +113,7 @@ func (g *cGenerator) matchCode(n *ast.Match) {
 		if p := g.bodyInfo.payloads[arm.Body]; p != nil {
 			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.caseTag(arm.Case.Text))
 		}
-		g.blockCode(arm.Body)
+		g.blockCode(arm.Body, "")
 		g.emit(arm.Body.Close, "goto %s; }", end)
 	}
 	g.emit(n.Arms[len(n.Arms)-1].Body.Close, "%s: ;", end)

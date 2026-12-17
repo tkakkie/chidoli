@@ -40,6 +40,12 @@ const (
 	TokRef
 	TokMut
 	TokArena
+	TokMatch
+	TokType
+	TokDistinct
+	TokDefer
+	TokUnion
+	TokExtern
 
 	// Operators and punctuation (2.9)
 	TokPlus
@@ -84,6 +90,7 @@ const (
 	TokDot
 	TokDotDot
 	TokArrow
+	TokQuestion
 )
 
 type Token struct {
@@ -98,6 +105,8 @@ var keywords = map[string]TokenKind{
 	"break": TokBreak, "continue": TokContinue, "return": TokReturn,
 	"and": TokAnd, "or": TokOr, "not": TokNot, "true": TokTrue, "false": TokFalse,
 	"ref": TokRef, "mut": TokMut, "arena": TokArena,
+	"match": TokMatch, "type": TokType, "distinct": TokDistinct, "defer": TokDefer,
+	"union": TokUnion, "extern": TokExtern,
 }
 
 var twoCharOps = map[string]TokenKind{
@@ -112,18 +121,18 @@ var oneCharOps = map[byte]TokenKind{
 	'&': TokAmp, '|': TokPipe, '^': TokCaret, '~': TokTilde, '<': TokLt,
 	'>': TokGt, '=': TokEq, '(': TokLParen, ')': TokRParen, '[': TokLBracket,
 	']': TokRBracket, '{': TokLBrace, '}': TokRBrace, ',': TokComma,
-	':': TokColon, '.': TokDot,
+	':': TokColon, '.': TokDot, '?': TokQuestion,
 }
 
 func insertsNL(k TokenKind) bool {
 	switch k {
 	case TokIdent, TokInt, TokFloat, TokString, TokTrue, TokFalse,
 		TokBreak, TokContinue, TokReturn,
-		TokRParen, TokRBracket, TokRBrace:
+		TokRParen, TokRBracket, TokRBrace, TokQuestion:
 		return true
 	case TokEOF, TokNL,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokAnd, TokOr, TokNot,
-		TokRef, TokMut, TokArena,
+		TokRef, TokMut, TokArena, TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq, TokAmpEq, TokPipeEq, TokCaretEq, TokShlEq, TokShrEq,

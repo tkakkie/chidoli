@@ -61,6 +61,15 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 		outputs.c = &outputFile{path: opts.emitC, resolved: names[2]}
 	}
 	prior := []os.FileInfo{source}
+	outputs.exe.protected = []outputFile{{path: opts.source, info: source}}
+	for _, path := range opts.links {
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		prior = append(prior, info)
+		outputs.exe.protected = append(outputs.exe.protected, outputFile{path: path, info: info})
+	}
 	for _, out := range []*outputFile{outputs.exe, outputs.c} {
 		if out == nil {
 			continue
@@ -80,7 +89,6 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 		}
 		prior = append(prior, out.info)
 	}
-	outputs.exe.protected = []outputFile{{path: opts.source, info: source}}
 	if outputs.c != nil {
 		outputs.exe.protected = append(outputs.exe.protected, *outputs.c)
 	}
@@ -426,7 +434,7 @@ func removeCreatedFileWithACL(path string, reservation os.FileInfo, clearACL fun
 	return err
 }
 
-func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.Writer) (int, error) {
+func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
 	cc := os.Getenv("CC")
 	if cc == "" {
 		cc = "clang"
@@ -444,11 +452,39 @@ func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.
 	if sanitize {
 		args = append(args, "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all")
 	}
-	// Keep the compiler's working directory so relative CC paths resolve
-	// as specified. Clang and GCC place the report beside the executable.
-	cmd := exec.Command(cc, append(args, source, "-o", exe, "-lm")...)
+	dir := filepath.Dir(source)
+	inputs := []string{source}
+	for i, path := range links {
+		// Preserve symlinks followed by ".." and protect option-like paths.
+		if !filepath.IsAbs(path) && !strings.HasPrefix(path, "./") {
+			path = "./" + path
+		}
+		if strings.HasSuffix(path, ".c") {
+			// Keep external stack reports outside checkStackReports' directory.
+			subdir := filepath.Join(dir, "link")
+			if err := os.MkdirAll(subdir, 0700); err != nil {
+				return 0, err
+			}
+			object := filepath.Join(subdir, strconv.Itoa(i)+".o")
+			code, err := signals.invokeCC(cc, dir, stderr, append(args, "-c", path, "-o", object))
+			if code != 0 || err != nil {
+				return code, err
+			}
+			path = object
+		}
+		inputs = append(inputs, path)
+	}
+	if runtime.GOOS == "darwin" {
+		args = append(args, "-Wl,-stack_size,0x14800000")
+	}
+	args = append(args, inputs...)
+	return signals.invokeCC(cc, dir, stderr, append(args, "-o", exe, "-lm"))
+}
+
+func (signals interrupts) invokeCC(cc, dir string, stderr io.Writer, args []string) (int, error) {
+	cmd := exec.Command(cc, args...)
 	// The driver can also pass paths for its own temporary files to tools.
-	cmd.Env = append(os.Environ(), "TMPDIR="+filepath.Dir(source))
+	cmd.Env = append(os.Environ(), "TMPDIR="+dir)
 	cmd.Stdout, cmd.Stderr = stderr, stderr
 	code, err := signals.runChild(cmd)
 	if code != 0 {
@@ -518,7 +554,11 @@ func checkStackReport(path string, costs map[string]int64, seen map[string]bool)
 		if err != nil || size < 0 {
 			return fmt.Errorf("invalid C stack frame size %q for %s", fields[1], symbol)
 		}
-		if limit := 4*cost - 16; size > limit {
+		limit := 4*cost - 16
+		if cost == 0 {
+			limit = 16 << 10 // External wrapper (19.2).
+		}
+		if size > limit {
 			return fmt.Errorf("C stack frame for %s exceeds its limit (%d bytes, limit %d)", symbol, size, limit)
 		}
 		seen[name] = true

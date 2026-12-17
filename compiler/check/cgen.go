@@ -14,6 +14,7 @@ import (
 
 // Translate checks program and, on success, writes its standalone C translation.
 // The returned costs are keyed by the C symbols checked against -fstack-usage.
+// Zero denotes an external wrapper with a fixed frame limit (19.2).
 func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *lexer.Diagnostic, error) {
 	c, diagnostic := analyze(program)
 	if diagnostic != nil {
@@ -26,8 +27,10 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	}
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
-		// exhaustiveness: omit *Extern
 		switch n := decl.(type) {
+		case *ast.Extern:
+			costs[user(n.Name.Text)] = 0
+			g.externalDecl(n)
 		case *ast.Struct, *ast.Union, *ast.Distinct:
 			g.cType(c.records[n])
 		case *ast.Binding:
@@ -82,8 +85,9 @@ type cGenerator struct {
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string
 	paramAccess                                   map[string]string
-	arenaMarks                                    []string
-	loopArenaDepth                                int
+	blocks                                        []exitBlock
+	destination, returnValue                      string
+	loopDepth                                     int
 	types, declarations, initializers, globalInit strings.Builder
 	code                                          *bufio.Writer
 }
@@ -452,10 +456,11 @@ func (g *cGenerator) signature(fn *ast.Function) string {
 	if len(fn.Params) != 0 {
 		params = "const " + paramsType(fn) + " *chd_args"
 	}
-	return fmt.Sprintf("__attribute__((noinline)) %s %s(%s)", g.cType(g.resolve(fn.Result)), user(fn.Name.Text), params)
+	// Keep even uncalled static functions in the stack report.
+	return fmt.Sprintf("static __attribute__((used)) __attribute__((noinline)) %s %s(%s)", g.cType(g.resolve(fn.Result)), user(fn.Name.Text), params)
 }
 
-func (g *cGenerator) functionDecl(fn *ast.Function) {
+func (g *cGenerator) parameterStruct(fn *ast.Function) {
 	if len(fn.Params) != 0 {
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
@@ -463,7 +468,38 @@ func (g *cGenerator) functionDecl(fn *ast.Function) {
 		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn))
 	}
+}
+
+func (g *cGenerator) functionDecl(fn *ast.Function) {
+	g.parameterStruct(fn)
 	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn), g.bodyInfo.frameCosts[fn], g.signature(fn))
+}
+
+func externalHead(e *ast.Extern) *ast.Function {
+	return &ast.Function{Name: e.Name, Params: e.Params, Result: e.Result}
+}
+
+func (g *cGenerator) externalDecl(e *ast.Extern) {
+	fn := externalHead(e)
+	g.parameterStruct(fn)
+	types, args := []string{}, []string{}
+	for _, p := range fn.Params {
+		types = append(types, g.cType(g.resolve(p.Type)))
+		args = append(args, "chd_args->"+user(p.Name.Text))
+	}
+	if len(types) == 0 {
+		types = append(types, "void")
+	}
+	result, params := g.cType(g.resolve(fn.Result)), strings.Join(types, ", ")
+	symbol := string(e.Symbol.Value)
+	out := &g.declarations
+	fmt.Fprintf(out, "extern %s chdx_%s(%s) __asm__(chd_stringify(__USER_LABEL_PREFIX__) %q);\n", result, symbol, params, symbol)
+	fmt.Fprintf(out, "static %s (*const chd_keep_%s)(%s) __attribute__((used)) = &chdx_%s;\n", result, symbol, params, symbol)
+	ret := ""
+	if fn.Result != nil {
+		ret = "return "
+	}
+	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn), ret, symbol, strings.Join(args, ", "))
 }
 
 func (g *cGenerator) function(fn *ast.Function) {
@@ -472,7 +508,16 @@ func (g *cGenerator) function(fn *ast.Function) {
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
 	}
-	g.blockCode(fn.Body)
+	g.destination, g.returnValue = "", ""
+	exits := g.bodyInfo.exits[fn]
+	if exits.hasDefer {
+		g.destination = g.temp()
+		g.emit(fn.Position(), "int %s;", g.destination)
+	}
+	if fn.Result != nil && (exits.hasDefer || exits.propagates) {
+		g.returnValue = g.storage(fn.Position(), g.resolve(fn.Result), "")
+	}
+	g.blockCode(fn.Body, "")
 	if fn.Result != nil {
 		// The checker has proved that control cannot reach this point.
 		g.emit(fn.Body.Close, "__builtin_unreachable();")
@@ -541,10 +586,11 @@ func (g *cGenerator) info(e ast.Expr) bodyExpression {
 	return info
 }
 
-func (g *cGenerator) blockCode(block *ast.Block) {
+func (g *cGenerator) blockCode(block *ast.Block, mark string) {
+	depth := len(g.blocks)
+	g.blocks = append(g.blocks, exitBlock{mark: mark})
 	for _, stmt := range block.Stmts {
 		at := stmt.Position()
-		// exhaustiveness: omit *Defer
 		switch n := stmt.(type) {
 		case *ast.Match:
 			g.matchCode(n)
@@ -571,50 +617,35 @@ func (g *cGenerator) blockCode(block *ast.Block) {
 			g.ifCode(n)
 		case *ast.For:
 			g.loopCode(n)
+		case *ast.Defer:
+			b := &g.blocks[depth]
+			b.calls = append(b.calls, deferredCall{n.Call, g.temp()})
 		case *ast.Jump:
-			switch n.Keyword {
-			case "return":
-				var value string
-				if n.Value != nil {
-					value = " " + g.expression(n.Value)
-				}
-				g.closeArenas(at, 0)
-				g.emit(at, "return%s;", value)
-			case "break", "continue":
-				g.closeArenas(at, g.loopArenaDepth)
-				g.emit(at, "%s;", n.Keyword)
-			default:
-				panic("unexpected jump keyword")
+			var value string
+			if n.Value != nil {
+				value = g.expression(n.Value)
 			}
+			g.leave(at, n.Keyword, value)
 		case *ast.Arena:
 			g.arenaCode(n)
 		default:
 			panic("unexpected statement syntax")
 		}
 	}
+	g.leave(block.Close, "", "")
+	g.finishBlock(block.Close)
 }
 
 func (g *cGenerator) arenaCode(n *ast.Arena) {
 	at := n.Position()
 	g.emit(at, "{")
 	capacity := g.expression(n.Capacity)
-	depth, mark := len(g.arenaMarks), g.temp()
+	mark := g.temp()
 	g.emit(at, "chd_arena_mark %s;", mark)
 	g.emit(at, "%s.chd_open = chd_open; %s.chd_top = chd_top;", mark, mark)
 	g.emit(at, "chd_arena %s = chd_begin_arena(%s, %d, %d);", user(n.Name.Text), capacity, at.Line, at.Column)
-	g.arenaMarks = append(g.arenaMarks, mark)
-	g.blockCode(n.Body)
-	g.closeArenas(n.Body.Close, depth)
-	g.arenaMarks = g.arenaMarks[:depth]
+	g.blockCode(n.Body, mark)
 	g.emit(n.Body.Close, "}")
-}
-
-func (g *cGenerator) closeArenas(at lexer.Position, depth int) {
-	// The outermost arena being closed has the counters for the whole exit.
-	if depth < len(g.arenaMarks) {
-		mark := g.arenaMarks[depth]
-		g.emit(at, "chd_open = %s.chd_open; chd_top = %s.chd_top;", mark, mark)
-	}
 }
 
 func (g *cGenerator) ifCode(n *ast.If) {
@@ -625,18 +656,18 @@ func (g *cGenerator) ifCode(n *ast.If) {
 	for n.ElseIf != nil {
 		cond := g.expression(n.Cond)
 		g.emit(n.Position(), "if (%s) {", cond)
-		g.blockCode(n.Then)
+		g.blockCode(n.Then, "")
 		g.emit(n.Then.Close, "goto %s;", end)
 		g.emit(n.Then.Close, "}")
 		n = n.ElseIf
 	}
 	cond := g.expression(n.Cond)
 	g.emit(n.Position(), "if (%s) {", cond)
-	g.blockCode(n.Then)
+	g.blockCode(n.Then, "")
 	close := n.Then.Close
 	if n.Else != nil {
 		g.emit(close, "} else {")
-		g.blockCode(n.Else)
+		g.blockCode(n.Else, "")
 		close = n.Else.Close
 	}
 	g.emit(close, "}")
@@ -656,9 +687,9 @@ func (g *cGenerator) loopCode(n *ast.For) {
 			g.emit(n.Position(), "if (!%s) break;", g.expression(n.Cond))
 		}
 	}
-	oldDepth := g.loopArenaDepth
-	g.loopArenaDepth = len(g.arenaMarks)
-	g.blockCode(n.Body)
-	g.loopArenaDepth = oldDepth
+	oldDepth := g.loopDepth
+	g.loopDepth = len(g.blocks)
+	g.blockCode(n.Body, "")
+	g.loopDepth = oldDepth
 	g.emit(n.Body.Close, "}")
 }

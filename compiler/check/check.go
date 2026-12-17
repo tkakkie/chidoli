@@ -234,9 +234,6 @@ func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType
 		c.literals = nil
 		first = c.checkFlow(program)
 	}
-	if first == nil && program.PendingSyntax.Line != 0 {
-		first = &lexer.Diagnostic{Position: program.PendingSyntax, Code: "E2001", Message: "syntax not implemented yet"}
-	}
 	return c, first
 }
 

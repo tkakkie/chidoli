@@ -251,7 +251,6 @@ func (p *parser) matchStmt() ast.Stmt {
 
 func (p *parser) deferStmt() ast.Stmt {
 	start := p.take()
-	p.recordPending(start)
 	name := p.expect(lexer.Identifier)
 	if !typeName(name) {
 		p.checkMethodSuffix()
