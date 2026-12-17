@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,6 +62,39 @@ var recordLineRe = func() *regexp.Regexp {
 	return regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + value + `)* =(?: ` + value + `)?)$`)
 }()
 
+// recordValuesFit reports whether every value of a line that matches recordLineRe is
+// one that 18.2 writes: after clock an i64, otherwise an integer of some type, and
+// no bits of a NaN.
+func recordValuesFit(line string) bool {
+	parts := strings.Fields(line)
+	if parts[0] == "clock" {
+		_, err := strconv.ParseInt(parts[1], 10, 64)
+		return err == nil
+	}
+	for _, part := range parts[2:] {
+		if digits, ok := strings.CutPrefix(part, "0x"); ok {
+			bits, err := strconv.ParseUint(digits, 16, 64)
+			if err != nil {
+				return false
+			}
+			value := math.Float64frombits(bits)
+			if len(digits) == 8 {
+				value = float64(math.Float32frombits(uint32(bits)))
+			}
+			if math.IsNaN(value) {
+				return false
+			}
+		} else if part[0] == '-' || part[0] >= '0' && part[0] <= '9' {
+			_, signed := strconv.ParseInt(part, 10, 64)
+			_, unsigned := strconv.ParseUint(part, 10, 64)
+			if signed != nil && unsigned != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // recordHead gives the first two lines of a record of the source (18.2).
 func recordHead(source []byte) string {
 	return fmt.Sprintf("chidoli-record v0.0.3\nprogram %x\n", sha256.Sum256(source))
@@ -80,7 +114,7 @@ func checkRecordForm(record string, source []byte) error {
 		return errors.New("the record ends with an incomplete line, but every call returned (18.3)")
 	}
 	for i, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
-		if !recordLineRe.MatchString(line) {
+		if !recordLineRe.MatchString(line) || !recordValuesFit(line) {
 			return fmt.Errorf("line %d of the record has no form of 18.2: %q", i+3, line)
 		}
 	}
@@ -487,6 +521,11 @@ func TestRecordHelpers(t *testing.T) {
 		"", "clock 0\n", "clock -9223372036854775808\n", "call f =\n", "call _f1 = true\n",
 		"call f 1 -1 nan 0x00000000 0x0123456789abcdef false = 18446744073709551615\n",
 		"call " + longest + " =\n",
+		// At the limits of 18.2; the neighbors beyond them are refused below.
+		"clock 9223372036854775807\n", "call f = 9223372036854775807\n", "call f = 9223372036854775808\n",
+		"call f 18446744073709551615 =\n", "call f -9223372036854775808 = -9223372036854775808\n",
+		"call f 0x7f7fffff = 0x7f800000\n", "call f 0xff7fffff = 0xff800000\n", "call f 0x7fefffffffffffff = 0x7ff0000000000000\n",
+		"call f 0xffefffffffffffff = 0xfff0000000000000\n", "call f 0x000000007fc00000 =\n",
 	} {
 		if err := checkRecordForm(head+good, source); err != nil {
 			t.Errorf("checkRecordForm refused %q: %v", good, err)
@@ -496,6 +535,10 @@ func TestRecordHelpers(t *testing.T) {
 		"clock 0", "\n", "clock\n", "clock 00\n", "clock -0\n", "clock +1\n", "clock true\n", "clock 0 \n", "clock  0\n", "clock 0\r\n",
 		"call f\n", "call f = \n", "call f = 1 2\n", "call f 1= 1\n", "call f 01 =\n", "call 1f =\n", "call f\t1 =\n",
 		"call f 0x0 =\n", "call f 0xABCDEF01 =\n", "call f = -nan\n", "call " + longest + "a =\n", "other\n",
+		"clock 9223372036854775808\n", "clock -9223372036854775809\n", "clock 18446744073709551615\n",
+		"call f = 18446744073709551616\n", "call f 18446744073709551616 =\n", "call f = -9223372036854775809\n", "call f -9223372036854775809 =\n",
+		"call f = 0x7f800001\n", "call f = 0x7fc00000\n", "call f 0x7fffffff =\n", "call f = 0xff800001\n", "call f = 0xffffffff\n",
+		"call f = 0x7ff0000000000001\n", "call f = 0x7ff8000000000000\n", "call f 0x7fffffffffffffff =\n", "call f = 0xfff0000000000001\n", "call f = 0xffffffffffffffff\n",
 	} {
 		if err := checkRecordForm(head+bad, source); err == nil {
 			t.Errorf("checkRecordForm accepted %q", bad)

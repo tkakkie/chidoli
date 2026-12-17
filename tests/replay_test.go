@@ -328,12 +328,16 @@ func limitProgram() *replayProgram {
 	rows := []struct{ typ, arg, argText, result, printed string }{
 		{"i8", "-128", "-128", "127", "127"},
 		{"i8", "127", "127", "-128", "-128"},
+		{"i8", "-1", "-1", "0", "0"},
 		{"i16", "-32768", "-32768", "32767", "32767"},
 		{"i16", "32767", "32767", "-32768", "-32768"},
+		{"i16", "-1", "-1", "0", "0"},
 		{"i32", "-2147483648", "-2147483648", "2147483647", "2147483647"},
 		{"i32", "2147483647", "2147483647", "-2147483648", "-2147483648"},
+		{"i32", "-1", "-1", "0", "0"},
 		{"i64", "-9223372036854775808", "-9223372036854775808", "9223372036854775807", "9223372036854775807"},
 		{"i64", "9223372036854775807", "9223372036854775807", "-9223372036854775808", "-9223372036854775808"},
+		{"i64", "-1", "-1", "0", "0"},
 		{"u8", "0", "0", "255", "255"},
 		{"u8", "255", "255", "0", "0"},
 		{"u16", "0", "0", "65535", "65535"},
@@ -342,6 +346,7 @@ func limitProgram() *replayProgram {
 		{"u32", "4294967295", "4294967295", "0", "0"},
 		{"u64", "0", "0", "18446744073709551615", "18446744073709551615"},
 		{"u64", "18446744073709551615", "18446744073709551615", "9223372036854775808", "9223372036854775808"},
+		{"u64", "1", "1", "0", "0"},
 		{"bool", "true", "true", "false", "false"},
 		{"bool", "false", "false", "true", "true"},
 		{"f32", "0.0", "0x00000000", "0x7f7fffff", "3.40282347e+38"},
@@ -349,11 +354,13 @@ func limitProgram() *replayProgram {
 		{"f32", "0.1", "0x3dcccccd", "0x80000000", "-0"},
 		{"f32", "-1.5", "0xbfc00000", "0xff800000", "-inf"},
 		{"f32", "1.0", "0x3f800000", "nan", "nan"},
+		{"f32", "2.0", "0x40000000", "0x00000000", "0"},
 		{"f64", "0.0", "0x0000000000000000", "0x7fefffffffffffff", "1.7976931348623157e+308"},
 		{"f64", "-0.0", "0x8000000000000000", "0x0000000000000001", "4.9406564584124654e-324"},
 		{"f64", "0.1", "0x3fb999999999999a", "0x8000000000000000", "-0"},
 		{"f64", "-1.5", "0xbff8000000000000", "0xfff0000000000000", "-inf"},
 		{"f64", "1.0", "0x3ff0000000000000", "nan", "nan"},
+		{"f64", "2.0", "0x4000000000000000", "0x0000000000000000", "0"},
 	}
 	// Results of the type that do not fit, the nearest ones for integers.
 	misfits := map[string][]string{
@@ -579,11 +586,17 @@ func checkOtherHash(t *testing.T, s replaySuite) {
 		{p.body(0, 1), p.calls[1].before, "R0601 " + p.calls[1].place},
 		{p.whole() + "clock 0\n", p.stdout, "R0602 " + p.mainPlace},
 	} {
+		hdr, err := replayHeader(tc.stdout, tc.stop)
+		if err != nil {
+			t.Fatal(err)
+		}
 		var messages []string
 		for _, head := range []string{right, other} {
 			dir := t.TempDir()
-			s.check(t, s.runner.checkReplay(s.impl, dir, p.source, head+tc.body, tc.stdout, tc.stop))
-			messages = append(messages, s.runner.replay(s.impl, dir, "a.chi", "a.rec").stderr)
+			s.check(t, writeReplayFiles(dir, p.source, head+tc.body))
+			res := s.runner.replay(s.impl, dir, "a.chi", "a.rec")
+			s.check(t, s.runner.checkRuntime(res, "a.chi", hdr))
+			messages = append(messages, res.stderr)
 		}
 		if messages[0] == messages[1] {
 			s.check(t, fmt.Errorf("the message does not say that the program is another one (18.4): %q", messages[1]))
