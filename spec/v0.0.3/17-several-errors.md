@@ -9,6 +9,9 @@ error belongs to the declaration in which its anchor (13.3) stands.
    has any. A missing `main` (E3006 at line 1, column 1) belongs to no declaration and is reported too.
 3. Otherwise, one error of phase 6 is reported for each function that has any.
 
+Constants that all depend on each other, directly or not, form one cycle together, with one E7003 (6.10), and structs and
+unions that all contain each other one cycle with one E4011 (5.4), whatever other errors they have.
+
 Section 13.3 says which error of a declaration it is. The errors are reported in the order of
 their anchors.
 
@@ -27,21 +30,21 @@ fn depth(p: Point) -> f32 {
 fn main() {
     let count = 1
     print(cuont)
-    print(unknown)
 }
 
 let limit: i32 = true
 ```
 
-Here `print(unknown)` is a second error of `main`, so either of the two may be the one reported for it (13.3).
+With a second error in `main`, such as `print(unknown)`, either of the two may be the one reported for it (13.3).
 
 **17.2** Errors that only follow. A name is **doubtful** if
 
-- a top-level declaration of this name has an error of phase 4, also when another declaration
+- a top-level declaration of this name has an error of phase 4 other than E9001, also when another declaration
   of the name has none, and also when the name is predeclared (2.6); or
-- it is the name of a struct, union or constant in a cycle (5.4, 6.10), wherever the cycle is reported.
+- it is the name of a struct, union or constant in a cycle (5.4, 6.10), wherever the cycle is reported; or
+- it is `main`, and no declaration has this name.
 
-Wherever a declaration uses a doubtful name that stands for another top-level declaration or is predeclared, the name counts as one that has an
+Wherever a declaration uses a doubtful name, and not a local or the declaration itself, the name counts as one that has an
 error there (13.3), but that error is not reported, and the declaration does not have an error because of it. So what the name gives
 is unknown: a type, the parameters and result of a function, the fields or cases, a value. What does not
 need it is still checked.

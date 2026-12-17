@@ -43,7 +43,8 @@ fn main() {
 - `expect:` is one of `compile-error <code> line <n> column <c>`,
   `stop <code> line <n> column <c>`, `run`. The line and column are the
   anchor of the error (13.3) or the location of the stop (11.2). A test that expects several
-  errors (section 17) has one `expect: compile-error` line for each, one after the other, in the order in which they are reported.
+  errors (section 17) has one `expect: compile-error` line for each, one after the other, in the order in which they are reported,
+  and then a line `more-errors: <n>` if 17.3 asks for the last line.
 - `stdout:` ... `end` gives the exact expected standard output, one line per
   comment line. Each line is written after `// `; an empty output line is
   written as `//` alone. If `stdout:` is absent, standard output must be
@@ -56,7 +57,7 @@ fn main() {
 
 | Expectation | Passes when |
 | --- | --- |
-| `compile-error` | The compiler exits 1, and the lines of standard error that start with `error[` are as many as the test expects and start, in order, with `error[<code>] <path>:<line>:<column>:` |
+| `compile-error` | The compiler exits 1, and standard error without its `help:` lines has exactly one line for each expected error, in order, that starts with `error[<code>] <path>:<line>:<column>:`, and then exactly the line of 17.3 if the test expects it |
 | `stop` | Building succeeds, the program exits 101, the first line of standard error starts with `stop[<code>] <path>:<line>:<column>:`, and standard output matches |
 | `run` | Building succeeds, the program exits 0, standard error is empty, and standard output matches |
 
