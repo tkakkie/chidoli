@@ -219,6 +219,7 @@ func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {
 }
 
 func parseSource(source []byte) (*ast.Program, *check.Diagnostics) {
+<<<<<<< HEAD
 	tree, _, diagnostic := sourceTokens(source)
 	return tree, diagnostic
 }
@@ -233,6 +234,17 @@ func sourceTokens(source []byte) (*ast.Program, []lexer.Token, *check.Diagnostic
 		return nil, nil, &check.Diagnostics{Diagnostic: *diagnostic}
 	}
 	return tree, tokens, nil
+=======
+	tokens, diagnostic := lexer.Scan(source)
+	if diagnostic != nil {
+		return nil, &check.Diagnostics{Diagnostic: *diagnostic}
+	}
+	tree, diagnostic := parser.Parse(tokens)
+	if diagnostic != nil {
+		return nil, &check.Diagnostics{Diagnostic: *diagnostic}
+	}
+	return tree, nil
+>>>>>>> origin/main
 }
 
 type cOutput struct {

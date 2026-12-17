@@ -89,7 +89,10 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 	for {
 		c := newChecker(p, nil)
 		c.copies, c.limitHelp = copies, maxDiagnostics
+<<<<<<< HEAD
 		c.checks = make(map[lexer.Position]runtimeChecks)
+=======
+>>>>>>> origin/main
 		if fallback != nil {
 			c.doubtful = doubtful
 		}
