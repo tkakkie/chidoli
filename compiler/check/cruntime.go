@@ -1,6 +1,7 @@
 package check
 
-const cRuntime = `
+const cRuntime = cWriteStart + "chd_fd == STDOUT_FILENO" + cWriteEnd
+const cWriteStart = `
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE 1
 #define _DARWIN_C_SOURCE 1
@@ -54,7 +55,8 @@ static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
             chd_text += chd_n;
             chd_size -= (size_t)chd_n;
         } else if (chd_n == 0 || errno != EINTR) {
-            if (chd_fd == STDOUT_FILENO) _Exit(103);
+            if (`
+const cWriteEnd = `) _Exit(103);
             return;
         }
     }
@@ -230,7 +232,8 @@ static int64_t chd_clock_ns(void) {
 const char *__ubsan_default_options(void) { return "halt_on_error=1:exitcode=102:abort_on_error=0"; }
 `
 
-const cEntry = `
+const cEntry = cStart + cReturn + "int main(void) {" + cSignals + cStackSetup
+const cStart = `
 #line 1 "<chidoli runtime>"
 
 #if !CHD_ASAN
@@ -278,13 +281,16 @@ static void *chd_start(void *chd_unused) {
     chd_init_globals();
     chd_used = CHD_MAIN_COST;
     chdu_main();
-    return NULL;
+`
+const cReturn = `    return NULL;
 }
 
-int main(void) {
+`
+const cSignals = `
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR || signal(SIGXFSZ, SIG_IGN) == SIG_ERR)
         chd_fail("internal error: could not ignore output signals\n");
-#ifdef __APPLE__
+`
+const cStackSetup = `#ifdef __APPLE__
     size_t chd_guard_size = (size_t)64 << 20;
 #else
     long chd_page = sysconf(_SC_PAGESIZE);

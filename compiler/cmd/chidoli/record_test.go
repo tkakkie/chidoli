@@ -1,0 +1,477 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+func header(src string) string {
+	return fmt.Sprintf("chidoli-record v0.0.3\nprogram %x\n", sha256.Sum256([]byte(src)))
+}
+
+func recordRun(t *testing.T, bin, src string, code int, out, diagnostic string, args ...string) string {
+	t.Helper()
+	testFile(t, "p.chi", src, 0600)
+	cmd := testCommand(t, bin, append([]string{"run", "p.chi"}, args...)...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != code || stdout.String() != out ||
+		!strings.HasPrefix(stderr.String(), diagnostic) || (diagnostic == "" && stderr.Len() != 0) {
+		t.Fatalf("%v: %v stdout %q stderr %q, want %d %q %q", args, err, &stdout, &stderr, code, out, diagnostic)
+	}
+	return stderr.String()
+}
+
+// 18.5, 11.2, 13.2.
+func TestRecordExample(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `extern "abs" fn absolute(x: i32) -> i32
+
+extern "sqrt" fn root(x: f64) -> f64
+
+fn main() {
+    print(absolute(-3))
+    print(root(2.25))
+}
+`
+	testFile(t, "r", strings.Repeat("old", 100), 0600)
+	recordRun(t, bin, src, 0, "3\n1.5\n", "", "--record", "r")
+	requireFileContents(t, "r", header(src)+"call abs -3 = 3\ncall sqrt 0x4002000000000000 = 0x3ff8000000000000\n")
+	recordRun(t, bin, src, 0, "3\n1.5\n", "", "--replay", "r")
+	recordRun(t, bin, src+"// changed\n", 0, "3\n1.5\n", "", "--replay", "r")
+	for _, tc := range []struct{ src, out, stop string }{
+		{strings.Replace(src, "-3", "-4", 1), "", "stop[R0601] p.chi:6:11: "},
+		{strings.Replace(src, "    print(root(2.25))\n", "", 1), "3\n", "stop[R0602] p.chi:5:4: "},
+	} {
+		msg := recordRun(t, bin, tc.src, 101, tc.out, tc.stop, "--replay", "r")
+		if !strings.Contains(msg, "program is not the one that was recorded") {
+			t.Error(msg)
+		}
+	}
+}
+
+// 18.3, 18.4, 19.5. Each inner call consumes its line before its caller.
+func TestRecordCalls(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	testFile(t, "impl.c", `#include <stdint.h>
+#include <stdlib.h>
+#include <math.h>
+#ifdef __APPLE__
+#include <pthread.h>
+#endif
+void pair(int64_t x, int64_t y) {
+#ifdef __APPLE__
+    if (!pthread_main_np()) abort();
+#endif
+    if (x != 0 || y != 1000) abort();
+}
+double value(void) { return -NAN; }
+double echo(double x) { return x; }
+float small(float x) { return x; }
+void done(void) {}
+`, 0600)
+	const src = `extern "pair" fn pair(x: i64, y: i64)
+
+extern "value" fn value() -> f64
+
+extern "echo" fn echo(x: f64) -> f64
+
+extern "small" fn small(x: f32) -> f32
+
+extern "done" fn done()
+
+fn main() {
+    pair(clock_ns(), clock_ns())
+    print(echo(value()))
+    print(echo(-0.0))
+    print(echo(1.0 / 0.0))
+    print(echo(-1.0 / 0.0))
+    print(small(f32(value())))
+    print(small(-0.0))
+    print(small(1.0 / 0.0))
+    print(small(-1.0 / 0.0))
+    done()
+}
+`
+	const out = "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n"
+	recordRun(t, bin, src, 0, out, "", "--record", "r", "--virtual-clock", "--sanitize", "--link", "impl.c")
+	requireFileContents(t, "r", header(src)+`clock 0
+clock 1000
+call pair 0 1000 =
+call value = nan
+call echo nan = nan
+call echo 0x8000000000000000 = 0x8000000000000000
+call echo 0x7ff0000000000000 = 0x7ff0000000000000
+call echo 0xfff0000000000000 = 0xfff0000000000000
+call value = nan
+call small nan = nan
+call small 0x80000000 = 0x80000000
+call small 0x7f800000 = 0x7f800000
+call small 0xff800000 = 0xff800000
+call done =
+`)
+	testFile(t, "impl.c", "#error must not compile", 0600)
+	recordRun(t, bin, src, 0, out, "", "--replay", "r", "--sanitize", "--link", "impl.c")
+}
+
+// 18.4. The result below differs from the argument and the symbol does not exist.
+func TestReplayFit(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `extern "missing_c_fn" fn fetch(x: f32) -> i8
+
+extern "other" fn other()
+
+fn main() {
+    print(fetch(-0.0))
+    other()
+    print(clock_ns())
+}
+`
+	const call = "call missing_c_fn 0x80000000 = 42\n"
+	const pair = call + "call other =\n"
+	const all = pair + "clock -7\n"
+	replay := func(lines string, code int, out, stop string) {
+		t.Helper()
+		testFile(t, "r", header(src)+lines, 0600)
+		msg := recordRun(t, bin, src, code, out, stop, "--replay", "r")
+		if strings.Contains(msg, "not the one") {
+			t.Error(msg)
+		}
+	}
+	replay(all, 0, "42\n-7\n", "")
+	for _, bad := range []string{"",
+		"clock 0\n",
+		"call other 0x80000000 = 42\n",
+		"call missing_c_fn = 42\n",
+		"call missing_c_fn 0x80000000 1 = 42\n",
+		"call missing_c_fn 0x00000000 = 42\n",
+		"call missing_c_fn 0x80000000 =\n",
+		strings.TrimSuffix(call, "\n"),
+		"call missing_c_fn 0x80000000 = true\n",
+		"call missing_c_fn 0x80000000 = 128\n"} {
+		replay(bad, 101, "", "stop[R0601] p.chi:6:11: ")
+	}
+	replay(call+"call other = false\n", 101, "42\n", "stop[R0601] p.chi:7:5: ")
+	for _, line := range []string{"clock true\n", "clock 9223372036854775808\n", "call other =\n"} {
+		replay(pair+line, 101, "42\n", "stop[R0601] p.chi:8:11: ")
+	}
+	for _, extra := range []string{"clock 0\n", "\x00incomplete"} {
+		replay(all+extra, 101, "42\n-7\n", "stop[R0602] p.chi:5:4: ")
+	}
+	// 12.1. The nested return must leave the last clock for the first call.
+	const nested = `fn main() {
+    if clock_ns() == 0 {
+        main()
+        print(clock_ns())
+    }
+    return
+}
+`
+	testFile(t, "r", header(nested)+"clock 0\nclock 1\nclock 2\n", 0600)
+	recordRun(t, bin, nested, 0, "2\n", "", "--replay", "r")
+}
+
+// 18.4, 11.2. Each result is a valid record value for some other type.
+func TestReplayResultType(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	for _, tc := range []struct{ typ, value string }{
+		{"u8", "-1"}, {"u8", "256"},
+		{"u16", "-1"}, {"u16", "65536"},
+		{"u32", "-1"}, {"u32", "4294967296"},
+		{"u64", "-1"}, {"u64", "-9223372036854775808"},
+		{"i8", "-129"}, {"i8", "128"},
+		{"i16", "-32769"}, {"i16", "32768"},
+		{"i32", "-2147483649"}, {"i32", "2147483648"},
+		{"i64", "9223372036854775808"}, {"i64", "18446744073709551615"},
+		{"f32", "0x0000000000000000"}, {"f32", "1000000000"},
+		{"f64", "0x00000000"}, {"f64", "100000000000000000"},
+		{"bool", "0"},
+		{"i64", "true"}, {"i64", "nan"}, {"i64", "0x00000000"},
+		{"u64", "true"}, {"u64", "nan"}, {"u64", "0x0000000000000000"},
+	} {
+		t.Run(tc.typ+"/"+tc.value, func(t *testing.T) {
+			src := "extern \"f\" fn f() -> " + tc.typ + "\n\nfn main() {\n    print(f())\n}\n"
+			testFile(t, "r", header(src)+"call f = "+tc.value+"\n", 0600)
+			recordRun(t, bin, src, 101, "", "stop[R0601] p.chi:4:11: ", "--replay", "r")
+		})
+	}
+}
+
+// 18.4, 11.2. The argument matches, but the outer call does not.
+func TestReplayNestedLocation(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `extern "f" fn f(x: i64) -> i64
+
+fn main() {
+    print(f(clock_ns()))
+}
+`
+	testFile(t, "r", header(src)+"clock 0\ncall f 1 = 2\n", 0600)
+	recordRun(t, bin, src, 101, "", "stop[R0601] p.chi:4:11: ", "--replay", "r")
+}
+
+// 18.3, 19.5. No later call can flush the clock line.
+func TestRecordClockStop(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = "fn main() {\n    assert(clock_ns() != 0)\n}\n"
+	recordRun(t, bin, src, 101, "", "stop[R0301] p.chi:2:5: ", "--record", "r", "--virtual-clock")
+	requireFileContents(t, "r", header(src)+"clock 0\n")
+}
+
+// 12.4, 19.5. A failed print still ends the program while recording.
+func TestRecordBrokenPipe(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = "fn main() {\n    print(1)\n}\n"
+	testFile(t, "p.chi", src, 0600)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := testCommand(t, bin, "run", "p.chi", "--record", "r")
+	cmd.Stdout = w
+	checkExit(t, cmd.Run(), 103)
+	requireFileContents(t, "r", header(src))
+}
+
+// 18.3, 18.5. Disable core files and use the file size limit to force a write error.
+func TestRecordStops(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `extern "end_call" fn end_call(x: i64)
+
+fn main() {
+    print(clock_ns())
+    end_call(5)
+    assert(false)
+}
+`
+	for _, tc := range []struct {
+		body string
+		code int
+		stop string
+	}{
+		{"", 101, "stop[R0301] p.chi:6:5: "},
+		{"abort();", 128 + int(syscall.SIGABRT), ""},
+		{"_Exit(37);", 37, ""},
+		{"if (setrlimit(RLIMIT_FSIZE, &zero)) _Exit(42);", 103, ""},
+	} {
+		testFile(t, "end.c", `#include <stdlib.h>
+#include <stdint.h>
+#include <sys/resource.h>
+void end_call(int64_t x) {
+    struct rlimit zero = {0, 0};
+    if (x != 5 || setrlimit(RLIMIT_CORE, &zero)) _Exit(42);
+    `+tc.body+"\n}\n", 0600)
+		recordRun(t, bin, src, tc.code, "0\n", tc.stop, "--record", "r", "--link", "end.c", "--virtual-clock")
+		want := header(src) + "clock 0\ncall end_call 5 ="
+		stop := "stop[R0601] p.chi:5:5: "
+		if tc.code == 101 {
+			want += "\n"
+			stop = tc.stop
+		}
+		requireFileContents(t, "r", want)
+		recordRun(t, bin, src, 101, "0\n", stop, "--replay", "r")
+	}
+}
+
+// 18.2, 18.4. Invalid input must win over a source error.
+func TestRecordValidation(t *testing.T) {
+	linkDir(t)
+	testFile(t, "bad.chi", "?", 0600)
+	h := header("")
+	bad := []string{"", "\n",
+		strings.Replace(h, "v0.0.3", "v0.0.2", 1),
+		strings.TrimSuffix(h, "\n"),
+		h[:len(h)-2] + "\n",
+		h[:len(h)-2] + "A\n",
+		h[:len(h)-1] + "0\n",
+		strings.Replace(h, "program ", "program  ", 1)}
+	for _, s := range []string{"", "clock", "clock 1 2", "clock =", "clock 0 ", "clock  0", "clock\t0", "clock 1\r",
+		" clock 1", "call", "call  =", "call 0x =", "call a-b =", "call a", "call a  =",
+		"call a = ", "call a = =", "call a = 1 2", "call a =1", "call a 2= 3",
+		"call " + strings.Repeat("x", 256) + " =",
+		"call x " + strings.Repeat("1 ", 70000) + "= +0",
+		"call x " + strings.Repeat("0", 100000) + " =",
+		"program " + strings.Repeat("f", 64), "chidoli-record v0.0.3", "\x00"} {
+		bad = append(bad, h+"clock 0\n"+s+"\n")
+	}
+	for _, s := range []string{"0x0000000", "0x000000000", "0x7f800001", "0xffc00000", "0x7ff0000000000001", "0xffffffffffffffff",
+		"0xABCDEF01", "0xzzzzzzzz", "0X00000000", "1.0", "inf", "NaN", "TRUE",
+		"00", "-01", "-0", "+1", "-", "18446744073709551616", "-9223372036854775809"} {
+		bad = append(bad, h+"clock "+s+"\n", h+"call _ "+s+" =\n", h+"call _ = "+s+"\n")
+	}
+	for i, s := range bad {
+		testFile(t, "r", s, 0600)
+		var stderr bytes.Buffer
+		if code := run([]string{"run", "--replay", "r", "bad.chi"}, &stderr); code != 2 || !strings.HasPrefix(stderr.String(), "usage error:") {
+			t.Errorf("case %d: exit %d: %s", i, code, &stderr)
+		}
+	}
+	good := h + "clock true\ncall main -3 = 3\ncall " + strings.Repeat("_", 255) +
+		strings.Repeat(" 0", 100000) + " = nan\n" + strings.Repeat("\x00!", 100000)
+	testFile(t, "r", good, 0600)
+	if err := copyRecord("r", "copy"); err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, "copy", good)
+	if err := copyRecord("r", "."); err == nil {
+		t.Fatal("copy failure ignored")
+	}
+}
+
+// 12.2, 12.3, 18.1.
+func TestRecordPaths(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	testFile(t, "p.chi", "?", 0600)
+	testFile(t, "a.c", "", 0600)
+	testFile(t, "r", header(""), 0600)
+	if err := os.Link("a.c", "alias"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("p.chi", "sym"); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo("pipe", 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--record", "--replay"} {
+		for _, cmd := range []string{"check", "build", "fmt"} {
+			checkExit(t, testCommand(t, bin, cmd, "p.chi", flag, "r").Run(), 2)
+		}
+		for _, args := range [][]string{{flag}, {flag, ""}, {flag, "r", flag, "r"}, {flag + "=r"}, {flag, "."}, {flag, "pipe"}, {flag, "/dev/null"}} {
+			checkExit(t, testCommand(t, bin, append([]string{"run", "p.chi"}, args...)...).Run(), 2)
+		}
+	}
+	for _, args := range [][]string{{"--record", "sym"},
+		{"--record", "p.chi"},
+		{"--record", "alias", "--link", "a.c"},
+		{"--replay", "missing"},
+		{"--replay", "r", "--virtual-clock"},
+		{"--record", "x", "--replay", "r"},
+		{"--replay", "r", "--link", "alias"},
+		{"--replay", "r", "--link", "missing.c"}} {
+		checkExit(t, testCommand(t, bin, append([]string{"run", "p.chi"}, args...)...).Run(), 2)
+	}
+	for _, stdout := range []bool{true, false} {
+		f, err := os.Create("stream")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := testCommand(t, bin, "run", "--record", "stream", "p.chi")
+		if stdout {
+			cmd.Stdout = f
+		} else {
+			cmd.Stderr = f
+		}
+		checkExit(t, cmd.Run(), 2)
+		f.Close()
+	}
+	checkExit(t, testCommand(t, bin, "run", "--record", "r", "p.chi").Run(), 1)
+	requireFileContents(t, "r", header(""))
+	testFile(t, "p.chi", "extern \"does_not_exist_here\" fn absent()\n\nfn main() {}\n", 0600)
+	checkExit(t, testCommand(t, bin, "run", "--record", "r", "p.chi").Run(), 2)
+	requireFileContents(t, "r", header(""))
+	testFile(t, "p.chi", "fn main() {}\n", 0600)
+	checkExit(t, testCommand(t, bin, "run", "--record", "missing/r", "p.chi").Run(), 2)
+	if out, err := testCommand(t, bin, "run", "--record", "--sanitize", "p.chi").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	requireFileContents(t, "--sanitize", header("fn main() {}\n"))
+}
+
+func recordCC(t *testing.T) {
+	t.Helper()
+	dir := linkDir(t)
+	cc := os.Getenv("CC")
+	if cc == "" {
+		cc = "clang"
+	}
+	t.Setenv("REAL_CC", cc)
+	t.Setenv("CC", dir+"/cc")
+}
+
+// 18.1. Recheck the opened record before truncating it.
+func TestRecordSourceLink(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const src = "fn main() {}\n"
+	testFile(t, "r", "old", 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\nrm r\nln p.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	recordRun(t, bin, src, 2, "", "usage error:", "--record", "r")
+	requireFileContents(t, "p.chi", src)
+	requireFileContents(t, "r", src)
+}
+
+// 18.1, 19.5. Change the original after validation, then remove the copy
+// on a separate run. The path used by the executable must be the copy.
+func TestReplayCopy(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const src = "fn main() {\n    print(clock_ns())\n}\n"
+	for _, tc := range []struct {
+		action, out string
+		code        int
+	}{
+		{"rm r", "123\n", 0},
+		{`rm "$TMPDIR/replay"`, "", 103},
+	} {
+		testFile(t, "cc", "#!/bin/sh\nset -e\n"+tc.action+"\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+		testFile(t, "r", header(src)+"clock 123\n", 0600)
+		recordRun(t, bin, src, tc.code, tc.out, "", "--replay", "r")
+	}
+}
+
+// 19.2, 19.5. Exercise the largest prefix, including the wrapper frame
+// check, and verify that replay emits neither symbol declarations nor keepers.
+func TestRecordMaximumCall(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	name := strings.Repeat("a", 255)
+	const max = "18446744073709551615"
+	var params, args, cParams strings.Builder
+	for i := 0; i < 127; i++ {
+		fmt.Fprintf(&params, "    x%d: u64,\n", i)
+		args.WriteString("        " + max + ",\n")
+		if i > 0 {
+			cParams.WriteString(", ")
+		}
+		fmt.Fprintf(&cParams, "uint64_t x%d", i)
+	}
+	src := fmt.Sprintf("extern %q fn many(\n%s)\n\nfn main() {\n    many(\n%s    )\n}\n", name, &params, &args)
+	testFile(t, "many.c", fmt.Sprintf("#include <stdint.h>\nvoid %s(%s) {}\n", name, &cParams), 0600)
+	recordRun(t, bin, src, 0, "", "", "--record", "r", "--link", "many.c", "--sanitize")
+	requireFileContents(t, "r", header(src)+"call "+name+strings.Repeat(" "+max, 127)+" =\n")
+	recordRun(t, bin, src, 0, "", "", "--replay", "r", "--sanitize")
+	var c bytes.Buffer
+	costs, d, err := sourceToC(options{source: "p.chi", replay: "never-in-c"}, []byte(src), func() (io.Writer, error) { return &c, nil })
+	if err != nil || d != nil {
+		t.Fatalf("translate: %v %v", d, err)
+	}
+	if cost, ok := costs["chdu_many"]; !ok || cost != 0 || costs["chdu_main"] != 256+127*8 {
+		t.Fatal(costs)
+	}
+	for _, s := range []string{"chdx_", "chd_keep_", "never-in-c"} {
+		if strings.Contains(c.String(), s) {
+			t.Errorf("unexpected %q in replay", s)
+		}
+	}
+}
