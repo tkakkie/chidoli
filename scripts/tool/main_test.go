@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,11 +20,31 @@ func TestMain(m *testing.M) {
 	if anchor && os.Getenv("CHIDOLI_TEST_NO_ANCHOR") != "" {
 		os.Exit(1)
 	}
+	if path := os.Getenv("CHIDOLI_TEST_SLOW_ANCHOR"); anchor && path != "" {
+		slowAnchor(path, os.Getenv("CHIDOLI_TEST_SLOW_ANCHOR_JOINS") != "")
+	}
 	if anchor || os.Getenv("CHIDOLI_TOOL_TEST") != "" {
 		os.Unsetenv("CHIDOLI_TOOL_TEST")
 		main()
 	}
 	os.Exit(m.Run())
+}
+
+// slowAnchor is an anchor that never answers, in the command's process group
+// or still outside it. It writes its PID to the file.
+func slowAnchor(path string, joins bool) {
+	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	if joins {
+		group, err := strconv.Atoi(os.Args[2])
+		if err != nil || syscall.Setpgid(0, group) != nil {
+			os.Exit(1)
+		}
+	}
+	if os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600) != nil {
+		os.Exit(1)
+	}
+	time.Sleep(time.Minute)
+	os.Exit(1)
 }
 
 func tool(args ...string) *exec.Cmd {

@@ -41,7 +41,10 @@ import (
 //   - when the anchor (below) does not start within ten seconds: 2.
 //
 // It checks for all of this five times a second, except while a process scan
-// takes longer than that. A command that cannot be started gives 127.
+// takes longer than that. While it waits for the anchor, it looks only for the
+// signals and its caller: the time limit counts from the end of that wait, and
+// a signal then counts even if the command has ended meanwhile. A command that
+// cannot be started gives 127.
 // If a process scan fails, the command's process group is still stopped. A
 // scan that takes longer than two seconds counts as failed: its ps is killed,
 // and until that has really ended, no other one is started.
@@ -72,6 +75,7 @@ const (
 	timeLimit  = 124
 	notFound   = 127
 
+	checkEvery = 200 * time.Millisecond
 	anchorWait = 10 * time.Second
 	scanWait   = 2 * time.Second
 	pipeWait   = 200 * time.Millisecond // for output after ps itself has ended
@@ -118,34 +122,40 @@ func supervise(args []string) (int, error) {
 	if err != nil {
 		return notFound, fmt.Errorf("%s: %w", command[0], err)
 	}
-	// The command is not reaped yet, so its process group still exists even
-	// if it has ended already.
-	release, err := s.startAnchor()
-	if err != nil {
+	// Why to stop, as an exit status, or 0.
+	told := func() int {
+		select {
+		case got := <-signals:
+			return 128 + int(got.(syscall.Signal))
+		default:
+		}
+		if syscall.Getppid() != caller {
+			return callerGone
+		}
+		return 0
+	}
+	// The command is not reaped before the anchor has joined, so its process
+	// group still exists even if it has ended already.
+	release, why, err := s.startAnchor(told)
+	if why != 0 || err != nil {
 		s.stopAll(grace)
 		s.reap(0)
-		return 2, fmt.Errorf("anchor: %w", err)
+		if err != nil {
+			return 2, fmt.Errorf("anchor: %w", err)
+		}
+		return why, nil
 	}
 	defer release()
 
 	var status syscall.WaitStatus
-	why, ended := 0, false
+	ended := false
 	start := time.Now()
 	var scanned time.Time
 	for {
 		if status, ended = s.reap(syscall.WNOHANG); ended {
 			break
 		}
-		select {
-		case got := <-signals:
-			why = 128 + int(got.(syscall.Signal))
-		default:
-		}
-		if why != 0 {
-			break
-		}
-		if syscall.Getppid() != caller {
-			why = callerGone
+		if why = told(); why != 0 {
 			break
 		}
 		if limit > 0 && time.Since(start) >= time.Duration(limit)*time.Second {
@@ -157,7 +167,7 @@ func supervise(args []string) (int, error) {
 			s.members(time.Now().Add(scanWait))
 			scanned = time.Now()
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(checkEvery)
 	}
 	s.stopAll(grace)
 	if !ended {
@@ -186,26 +196,27 @@ func (s *supervisor) reap(options int) (syscall.WaitStatus, bool) {
 
 // startAnchor starts this program again as "tool anchor", which joins the
 // command's process group, so the group's number cannot be reused while it
-// may still be signalled. It returns once the anchor has joined. The anchor
-// ends when release is called, or by itself when the supervisor dies,
-// because that closes the pipe it reads.
-func (s *supervisor) startAnchor() (release func(), err error) {
+// may still be signalled. It returns once the anchor has joined, or with the
+// reason once told gives one; then, and after an error, the anchor has ended.
+// Otherwise it ends when release is called, or by itself when the supervisor
+// dies, because that closes the pipe it reads.
+func (s *supervisor) startAnchor(told func() int) (release func(), why int, err error) {
 	self, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	cmd := exec.Command(self, "anchor", strconv.Itoa(s.pid))
 	cmd.Stderr = os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := cmd.Start(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	s.anchor = cmd.Process.Pid
 	release = func() {
@@ -213,14 +224,29 @@ func (s *supervisor) startAnchor() (release func(), err error) {
 		_ = in.Close()
 		_ = cmd.Wait()
 	}
+	joined := make(chan error, 1)
+	go func() {
+		_, err := io.ReadFull(out, make([]byte, 1))
+		joined <- err
+	}()
 	// A group-wide STOP from the command could keep the anchor from answering.
-	late := time.AfterFunc(anchorWait, func() { _ = cmd.Process.Kill() })
-	defer late.Stop()
-	if _, err := io.ReadFull(out, make([]byte, 1)); err != nil {
-		release()
-		return nil, err
+	for end := time.Now().Add(anchorWait); ; {
+		if err, ok := within(joined, checkEvery); ok {
+			if err != nil {
+				release()
+				return nil, 0, err
+			}
+			return release, 0, nil
+		}
+		if why := told(); why != 0 {
+			release()
+			return nil, why, nil
+		}
+		if time.Now().After(end) {
+			release()
+			return nil, 0, fmt.Errorf("no answer within %v", anchorWait)
+		}
 	}
-	return release, nil
 }
 
 // anchor joins the process group, says so with one byte, and keeps the
