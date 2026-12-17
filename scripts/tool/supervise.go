@@ -37,7 +37,7 @@ import (
 //     even if nobody reaps the caller (the supervisor is re-parented): 125;
 //   - when the command exits: whatever it left behind is stopped, and the
 //     supervisor exits with the command's status (128 + signal if killed);
-//   - when the anchor (below) cannot start: 2.
+//   - when the anchor (below) does not start within ten seconds: 2.
 //
 // A command that cannot be started gives 127.
 // If a process scan fails, the command's process group is still stopped.
@@ -62,6 +62,8 @@ const (
 	callerGone = 125
 	timeLimit  = 124
 	notFound   = 127
+
+	anchorWait = 10 * time.Second
 )
 
 func supervise(args []string) (int, error) {
@@ -200,6 +202,9 @@ func (s *supervisor) startAnchor() (release func(), err error) {
 		_ = in.Close()
 		_ = cmd.Wait()
 	}
+	// A group-wide STOP from the command could keep the anchor from answering.
+	late := time.AfterFunc(anchorWait, func() { _ = cmd.Process.Kill() })
+	defer late.Stop()
 	if _, err := io.ReadFull(out, make([]byte, 1)); err != nil {
 		release()
 		return nil, err

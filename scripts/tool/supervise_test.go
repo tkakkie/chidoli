@@ -103,7 +103,7 @@ func TestSupervisePassesThrough(t *testing.T) {
 	cmd.Env = append(cmd.Env, "CHIDOLI_X=a b")
 	marks := 1 // and those of a supervisor that runs this test
 	for _, v := range os.Environ() {
-		if strings.HasPrefix(v, "CHIDOLI_SUPERVISED_") {
+		if strings.HasPrefix(v, "CHIDOLI_SUPERVISED_") && strings.HasSuffix(v, "=1") {
 			marks++
 		}
 	}
@@ -176,12 +176,38 @@ func TestSuperviseDefaultSignals(t *testing.T) {
 func TestSuperviseKeepsTheGroup(t *testing.T) {
 	cmd, dir := supervised(t, 0, 60, `echo $$ > "$0/group"
 		bash -c 'set -m
-			(trap "echo 1 > \"$0/term\"" TERM; while [ ! -e "$0/end" ]; do sleep 0.1; done) &
-			echo $! > "$0/child"; sleep 3' "$0"`)
+			(trap "echo 1 > \"$0/term\"" TERM
+				for i in $(seq 600); do [ -e "$0/end" ] && break; sleep 0.1; done) &
+			echo $! > "$0/child"
+			for i in $(seq 600); do [ -e "$0/seen" ] && break; sleep 0.1; done' "$0"`)
+	// This ps tells when the supervisor has scanned.
+	if err := os.WriteFile(filepath.Join(dir, "ps"), []byte("#!/bin/sh\n/bin/ps \"$@\" || exit\necho >> \"$0.log\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cmd.Env = append(cmd.Env, "PATH="+dir+":"+os.Getenv("PATH"))
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		_ = os.WriteFile(filepath.Join(dir, "end"), nil, 0o600)
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+	})
 	group, child := pidIn(t, filepath.Join(dir, "group")), pidIn(t, filepath.Join(dir, "child"))
+	scans := func() int {
+		log, _ := os.ReadFile(filepath.Join(dir, "ps.log"))
+		return len(log)
+	}
+	// The first scan may have begun before the child; the next one has seen
+	// it, and has been read once another one follows.
+	first := scans()
+	for end := time.Now().Add(30 * time.Second); scans() < first+3; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the supervisor does not scan")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "seen"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// The child gets TERM only once the command has ended, and goes on.
 	pidIn(t, filepath.Join(dir, "term"))
 	if len(alive(t, child)) == 0 {
@@ -254,7 +280,7 @@ func TestAnchorLeavesWithTheSupervisor(t *testing.T) {
 
 // Without an anchor, the command is stopped and the failure is reported.
 func TestSuperviseWithoutAnchor(t *testing.T) {
-	cmd, dir := supervised(t, 0, 1, `echo $$ > "$0/group"; exec sleep 60`)
+	cmd, dir := supervised(t, 0, 1, `echo $$ > "$0/new"; mv "$0/new" "$0/group"; exec sleep 60`)
 	cmd.Env = append(cmd.Env, "CHIDOLI_TEST_NO_ANCHOR=1")
 	start := time.Now()
 	if got := status(t, cmd.Run()); got != 2 {
