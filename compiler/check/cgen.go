@@ -406,10 +406,99 @@ func (g *cGenerator) emitGlobal(n *ast.Binding) {
 		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
 		return
 	}
+	// C compilers can recurse through the type while processing an
+	// initializer, even with flat designators. Keep deep types within
+	// the C nesting limit of 14.5, using C's implicit initialization
+	// for a zero value.
+	if t.depth > 256 {
+		if implicitZero(t, v) {
+			fmt.Fprintf(&g.declarations, "static const %s %s;\n", g.cType(t), name)
+			return
+		}
+	} else {
+		var data strings.Builder
+		budget := staticConstantScalars
+		if g.staticConstant(&data, nil, t, v, &budget) {
+			fmt.Fprintf(&g.declarations, "static const %s %s = {%s};\n", g.cType(t), name, data.String())
+			return
+		}
+	}
 	// Composite globals have static zero initialization. Populate nonzero
 	// values before entering user code, without expanding a filled array.
 	fmt.Fprintf(&g.declarations, "static %s %s;\n", g.cType(t), name)
 	g.initialize(t, v, name)
+}
+
+// Allow small lookup tables and bound the expansion of fills and shared values.
+// A tag or a zero initializer costs one entry, regardless of implicit zeros.
+const staticConstantScalars = 16
+
+func implicitZero(t *checkedType, v *value) bool {
+	return v.tag == 0 && len(v.elements) == 0 && (v.repeated == nil || t.length == 0)
+}
+
+func (g *cGenerator) staticConstant(out *strings.Builder, path []byte, t *checkedType, v *value, budget *int) bool {
+	if *budget == 0 {
+		return false
+	}
+	// Use flat designators so deep types need no deeply nested C braces.
+	entry := func(path []byte, literal string) {
+		if len(path) != 0 {
+			out.Write(path)
+			out.WriteString(" = ")
+		}
+		out.WriteString(literal)
+		out.WriteString(", ")
+		*budget--
+	}
+	if t.scalarConstant() {
+		entry(path, g.formatScalarConstant(t, v))
+		return true
+	}
+	if implicitZero(t, v) {
+		zero := "{0}"
+		if len(path) == 0 {
+			zero = "0" // emitGlobal supplies the outer braces.
+		}
+		entry(path, zero)
+		return true
+	}
+	// Every explicit child costs at least one entry. Reject wide composites
+	// before visiting children, including arrays stored as a single repeat.
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind
+	switch t.kind {
+	case structKind:
+		if len(v.elements) > *budget {
+			return false
+		}
+		for i, child := range v.elements {
+			field := g.fields[t.record][i]
+			if !g.staticConstant(out, append(path, "."+user(field.Name.Text)...), g.resolve(field.Type), child, budget) {
+				return false
+			}
+		}
+	case arrayKind:
+		if t.length > int64(*budget) {
+			return false
+		}
+		for i := range t.length {
+			child := v.repeated
+			if child == nil {
+				child = v.elements[i]
+			}
+			if !g.staticConstant(out, fmt.Appendf(path, ".e[%d]", i), t.elem, child, budget) {
+				return false
+			}
+		}
+	case unionKind, optionKind, resultKind:
+		entry(append(path, ".tag"...), strconv.Itoa(v.tag))
+		if len(v.elements) != 0 {
+			return g.staticConstant(out, fmt.Appendf(path, ".u.e%d", v.tag), g.payload(t, v.tag), v.elements[0], budget)
+		}
+	default:
+		panic("unexpected composite constant")
+	}
+	return true
 }
 
 func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
@@ -427,7 +516,7 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 			return fmt.Appendf(out, "%s = %s;\n", place, g.formatScalarConstant(t, v))
 		}
 		// A payloadless case can still have a nonzero tag.
-		if v.tag == 0 && len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
+		if implicitZero(t, v) {
 			return out
 		}
 		name := g.constants[v]

@@ -10,6 +10,66 @@ import (
 	"text/scanner"
 )
 
+func TestCStaticConstantTable(t *testing.T) {
+	const source = `let table: [16]i32 = filled(7)
+let larger: [17]i32 = filled(8)
+
+fn main() {
+    print(table[0])
+    print(larger[0])
+}
+`
+	var out strings.Builder
+	_, diagnostic, err := Translate(parse(t, source), "table.chi", false, &out)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	for _, line := range []string{
+		"static const chd_arr_0 chdu_table = {",
+		".e[15] = (int32_t)INT64_C(7)",
+		"static chd_arr_1 chdu_larger;",
+		"chd_init_0(&chdu_larger);",
+	} {
+		if !strings.Contains(out.String(), line) {
+			t.Errorf("missing generated C %q", line)
+		}
+	}
+	if strings.Contains(out.String(), "(&chdu_table)") {
+		t.Error("static table still has a startup initializer")
+	}
+}
+
+func TestCConstantExpansion(t *testing.T) {
+	const source = `let row: [16]u8 = filled(9)
+let square: [16][16]u8 = filled(copy(row))
+let plane: [256][16][16]u8 = filled(copy(square))
+let huge: [256][256][16][16]u8 = filled(copy(plane))
+let alias = copy(huge)
+
+fn main() {
+    print(alias[255][255][15][15])
+}
+`
+	var empty, out strings.Builder
+	for _, test := range []struct {
+		source string
+		out    *strings.Builder
+	}{{"fn main() {}\n", &empty}, {source, &out}} {
+		_, diagnostic, err := Translate(parse(t, test.source), "size.chi", false, test.out)
+		if diagnostic != nil || err != nil {
+			t.Fatalf("translate: %v, %v", diagnostic, err)
+		}
+	}
+	if size := out.Len() - empty.Len(); size > 25*len(source) {
+		t.Errorf("generated %d bytes beyond the runtime for %d bytes of source", size, len(source))
+	}
+	for _, name := range []string{"square", "plane", "huge", "alias"} {
+		if !strings.Contains(out.String(), "(&chdu_"+name+");") {
+			t.Errorf("%s did not use a startup initializer", name)
+		}
+	}
+}
+
 func TestCBodyTypedefs(t *testing.T) {
 	const source = `fn first() {
     var local: [2][0]u8
