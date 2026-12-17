@@ -1,0 +1,5 @@
+// rule: 7.1
+// expect: compile-error E4022 line 4 column 9
+fn main() {
+    let s: str
+}

@@ -1,0 +1,9 @@
+// rule: 4.2, 13.3
+// expect: compile-error E3002 line 5 column 4
+let size: i64 = 4
+
+fn size() {}
+
+fn main() {
+    print(size)
+}

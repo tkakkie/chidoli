@@ -1,0 +1,5 @@
+// rule: 7.1
+// expect: compile-error E4001 line 4 column 18
+fn main() {
+    let y: i64 = true
+}

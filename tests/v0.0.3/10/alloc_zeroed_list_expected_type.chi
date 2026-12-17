@@ -1,0 +1,8 @@
+// rule: 10.2
+// expect: compile-error E4001 line 5 column 28
+fn main() {
+    arena a(64) {
+        var z: List[i32] = alloc_zeroed(mut a, 4)
+        print(z.len)
+    }
+}

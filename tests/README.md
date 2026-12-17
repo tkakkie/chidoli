@@ -2,22 +2,28 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification. The tests of the
-current version are in `tests/v0.0.2/`; those of v0.0.1 that still hold were
-carried over, and the rest are in the history.
+format is defined by section 15 of the specification. There are two versions in
+this tree:
+
+- `tests/v0.0.2/`: the conformance suite for v0.0.2 (frozen while v0.0.3 is
+  being built).
+- `tests/v0.0.3/`: the conformance suite for v0.0.3, carried over from v0.0.2
+  with updates for v0.0.3 rules and the multi-error header format of 15.2 and
+  section 17.
 
 ## Running
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.2/16/`), runner unit tests, and every test listed in each
-  implementation's `conformance.txt` (including the generated rule 5.6 type
-  depth limit tests in `limits_test.go` when `v0.0.2/05/` is listed, the
-  generated rule 12.6 limit tests in `limits_test.go` when the `12/` section of
-  any version is listed, the v0.0.2 `chidoli check` limit tests in
-  `limits_test.go` when `v0.0.2/12/` and `check` are both listed, the
-  `chidoli check` tests in `check_test.go` when `compiler/conformance.txt` lists
-  `check`, and the `chidoli fmt` / `fmt --check` tests in `fmt_test.go` when
-  `compiler/conformance.txt` lists `v0.0.2/16/`).
+  `tests/v0.0.2/16/` and `tests/v0.0.3/16/`), runner unit tests, and every test
+  listed in each implementation's `conformance.txt` (including the generated
+  rule 5.6 type depth limit tests in `limits_test.go` when the `05/` section of
+  any version is listed, the generated rule 12.6 limit tests in `limits_test.go`
+  when the `12/` section of any version is listed, the `chidoli check` limit
+  tests in `limits_test.go` when `12/` of any version and `check` are both
+  listed, the `chidoli check` tests in `check_test.go` when
+  `compiler/conformance.txt` lists `check`, and the `chidoli fmt` /
+  `fmt --check` tests in `fmt_test.go` for each version whose `<version>/16/`
+  is listed in `compiler/conformance.txt`).
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, and the
   formatter tests, skipping any unlisted case that does not pass yet.

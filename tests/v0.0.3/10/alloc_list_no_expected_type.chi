@@ -1,0 +1,8 @@
+// rule: 10.2
+// expect: compile-error E4009 line 5 column 17
+fn main() {
+    arena a(64) {
+        let z = alloc_list(mut a, 4)
+        print(z.len)
+    }
+}

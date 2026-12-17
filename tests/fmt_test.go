@@ -14,52 +14,64 @@ import (
 	"time"
 )
 
-const fmtSectionEntry = "v0.0.2/16/"
+func fmtSectionEntryFor(version string) string {
+	return version + "/16/"
+}
+
+func versionRelativePath(relPath string) string {
+	if _, rest, ok := strings.Cut(relPath, "/"); ok {
+		return rest
+	}
+	return relPath
+}
 
 var fmtPairNameRe = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*$`)
 
-// nonCanonicalConformanceTests lists the run, stop, and later-phase tests in
-// tests/v0.0.2/ that intentionally do not use the canonical layout of 16.2.
-// line is the one fmt --check names (16.4). Keep this slice sorted by path.
+// nonCanonicalConformanceTests lists the run, stop, and later-phase tests
+// (relative to their version directory) that intentionally do not use the
+// canonical layout of 16.2. line is the one fmt --check names (16.4).
+// Keep this slice sorted by path.
 var nonCanonicalConformanceTests = []struct {
 	path   string
 	line   int
 	reason string
 }{
-	{"v0.0.2/02/crlf_line_endings.chi", 1, "rule 16.2 Line endings (CRLF instead of LF)"},
-	{"v0.0.2/02/no_final_newline.chi", 8, "rule 16.2 Line endings (missing final newline)"},
-	{"v0.0.2/03/empty_blocks_and_else_if.chi", 17, "rule 16.2 Block braces ({ } instead of {}); line 19: rule 16.2 Blank lines (blank line before })"},
-	{"v0.0.2/06/literal_range_valid.chi", 18, "rule 16.2 Spaces (a space after a unary -, the point of the test)"},
+	{"02/crlf_line_endings.chi", 1, "rule 16.2 Line endings (CRLF instead of LF)"},
+	{"02/no_final_newline.chi", 8, "rule 16.2 Line endings (missing final newline)"},
+	{"03/empty_blocks_and_else_if.chi", 17, "rule 16.2 Block braces ({ } instead of {}); line 19: rule 16.2 Blank lines (blank line before })"},
+	{"06/literal_range_valid.chi", 18, "rule 16.2 Spaces (a space after a unary -, the point of the test)"},
 }
 
-// phase5LenE5008 lists E5008 tests that check a .len target (phase 5 of 13.3),
-// not target/argument shape (phase 3).
+// phase5LenE5008 lists E5008 tests (relative to their version directory) that
+// check a .len target (phase 5 of 13.3), not target/argument shape (phase 3).
 var phase5LenE5008 = map[string]bool{
-	"v0.0.2/03/mut_arg_array_len.chi":         true,
-	"v0.0.2/07/assign_array_len.chi":          true,
-	"v0.0.2/07/assign_array_len_chain.chi":    true,
-	"v0.0.2/07/assign_array_len_compound.chi": true,
+	"03/mut_arg_array_len.chi":         true,
+	"07/assign_array_len.chi":          true,
+	"07/assign_array_len_chain.chi":    true,
+	"07/assign_array_len_compound.chi": true,
 }
 
-// phase4GlobalConstE9001 lists E9001 tests for the global constant size limit
-// (phase 4 of 13.3), not lexing/parsing limits (phases 1 and 3).
+// phase4GlobalConstE9001 lists E9001 tests (relative to their version directory)
+// for the global constant size limit (phase 4 of 13.3), not lexing/parsing
+// limits (phases 1 and 3).
 var phase4GlobalConstE9001 = map[string]bool{
-	"v0.0.2/06/const_global_size_limit_exceeded.chi":           true,
-	"v0.0.2/12/limit_global_const_forward_len_exceeded.chi":    true,
-	"v0.0.2/12/limit_global_const_struct_padding_exceeded.chi": true,
+	"06/const_global_size_limit_exceeded.chi":           true,
+	"12/limit_global_const_forward_len_exceeded.chi":    true,
+	"12/limit_global_const_struct_padding_exceeded.chi": true,
 }
 
 func isPhase1To3Error(relPath string, hdr testHeader) bool {
 	if hdr.kind != expectCompileError {
 		return false
 	}
+	vRel := versionRelativePath(relPath)
 	switch {
 	case strings.HasPrefix(hdr.code, "E1"), strings.HasPrefix(hdr.code, "E2"):
 		return true
 	case hdr.code == "E5008":
-		return !phase5LenE5008[relPath]
+		return !phase5LenE5008[vRel]
 	case hdr.code == "E9001":
-		return !phase4GlobalConstE9001[relPath]
+		return !phase4GlobalConstE9001[vRel]
 	default:
 		return false
 	}
@@ -88,16 +100,7 @@ func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool
 	listed = required[entry]
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	requireAll := os.Getenv("CHIDOLI_REQUIRE_ALL") == "1"
-	if entry == fmtSectionEntry && !listed {
-		pairs, pErr := discoverFmtPairs()
-		if pErr != nil && !errors.Is(pErr, os.ErrNotExist) {
-			t.Fatalf("discovering fmt pairs: %v", pErr)
-		}
-		missing := findMissingFmtPairs(pairs, listed)
-		if err := reportMissingConformance(listFile, implCompiler, missing, requireAll, os.Stderr); err != nil {
-			t.Fatal(err)
-		}
-	} else if !listed && requireAll {
+	if !listed && requireAll {
 		if err := reportMissingConformance(listFile, implCompiler, []string{entry}, true, os.Stderr); err != nil {
 			t.Fatal(err)
 		}
@@ -108,6 +111,54 @@ func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool
 
 	bin := buildImpl(t, cmdDir, "chidoli")
 	return testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}, listed
+}
+
+// setupFmtVersions builds the compiler for formatter tests across all versions
+// in testVersions. It skips if no version's 16/ section is listed and
+// CHIDOLI_ALL=1 is not set.
+func setupFmtVersions(t *testing.T) (runner testRunner, required map[string]bool, anyListed, runAll bool) {
+	t.Helper()
+
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	requireImplDir(t, "compiler", cmdDir)
+
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err = loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+
+	runAll = os.Getenv("CHIDOLI_ALL") == "1"
+	requireAll := os.Getenv("CHIDOLI_REQUIRE_ALL") == "1"
+
+	var missing []string
+	for _, v := range testVersions {
+		entry := fmtSectionEntryFor(v)
+		if required[entry] {
+			anyListed = true
+			continue
+		}
+		pairs, pErr := discoverFmtPairs(entry)
+		if pErr != nil && !errors.Is(pErr, os.ErrNotExist) {
+			t.Fatalf("discovering fmt pairs in %s: %v", entry, pErr)
+		}
+		missing = append(missing, findMissingFmtPairs(entry, pairs, false)...)
+	}
+	if err := reportMissingConformance(listFile, implCompiler, missing, requireAll, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	if !anyListed && !runAll {
+		t.Skipf("no <version>/16/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	}
+
+	bin := buildImpl(t, cmdDir, "chidoli")
+	return testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}, required, anyListed, runAll
 }
 
 func failListed(t *testing.T, listed bool, err error) {
@@ -194,8 +245,8 @@ func checkDirFiles(dir string, want ...string) error {
 	return nil
 }
 
-func discoverFmtPairs() ([]string, error) {
-	entries, err := os.ReadDir(fmtSectionEntry)
+func discoverFmtPairs(sectionEntry string) ([]string, error) {
+	entries, err := os.ReadDir(sectionEntry)
 	if err != nil {
 		return nil, err
 	}
@@ -211,67 +262,73 @@ func discoverFmtPairs() ([]string, error) {
 
 // findMissingFmtPairs returns every formatter pair path when the formatter
 // section is not listed in compiler/conformance.txt.
-func findMissingFmtPairs(pairs []string, listed bool) []string {
+func findMissingFmtPairs(sectionEntry string, pairs []string, listed bool) []string {
 	if listed || len(pairs) == 0 {
 		return nil
 	}
 	missing := make([]string, len(pairs))
 	for i, name := range pairs {
-		missing[i] = fmtSectionEntry + name
+		missing[i] = sectionEntry + name
 	}
 	sort.Strings(missing)
 	return missing
 }
 
-// TestFmtPairsStructure always runs to verify tests/v0.0.2/16/ contains only
+// TestFmtPairsStructure always runs to verify tests/<version>/16/ contains only
 // matching <name>.in / <name>.out pairs following rule 15.1 naming.
 func TestFmtPairsStructure(t *testing.T) {
 	t.Parallel()
 
-	entries, err := os.ReadDir(fmtSectionEntry)
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("no pairs in %s yet", fmtSectionEntry)
-	}
-	if err != nil {
-		t.Fatalf("reading %s: %v", fmtSectionEntry, err)
-	}
-	hasIn := make(map[string]bool)
-	hasOut := make(map[string]bool)
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() {
-			t.Errorf("%s%s: unexpected subdirectory", fmtSectionEntry, name)
-			continue
-		}
-		switch {
-		case strings.HasSuffix(name, ".in"):
-			stem := strings.TrimSuffix(name, ".in")
-			if !fmtPairNameRe.MatchString(stem) {
-				t.Errorf("%s%s: name must be lower case words joined by '_'", fmtSectionEntry, name)
+	for _, version := range testVersions {
+		sectionEntry := fmtSectionEntryFor(version)
+		t.Run(version, func(t *testing.T) {
+			t.Parallel()
+			entries, err := os.ReadDir(sectionEntry)
+			if errors.Is(err, os.ErrNotExist) {
+				t.Skipf("no pairs in %s yet", sectionEntry)
 			}
-			hasIn[stem] = true
-		case strings.HasSuffix(name, ".out"):
-			stem := strings.TrimSuffix(name, ".out")
-			if !fmtPairNameRe.MatchString(stem) {
-				t.Errorf("%s%s: name must be lower case words joined by '_'", fmtSectionEntry, name)
+			if err != nil {
+				t.Fatalf("reading %s: %v", sectionEntry, err)
 			}
-			hasOut[stem] = true
-		default:
-			t.Errorf("%s%s: unexpected file (only .in and .out allowed)", fmtSectionEntry, name)
-		}
-	}
-	if len(hasIn) == 0 {
-		t.Fatalf("no .in files found in %s", fmtSectionEntry)
-	}
-	for stem := range hasIn {
-		if !hasOut[stem] {
-			t.Errorf("%s%s.in: missing matching .out file", fmtSectionEntry, stem)
-		}
-	}
-	for stem := range hasOut {
-		if !hasIn[stem] {
-			t.Errorf("%s%s.out: missing matching .in file", fmtSectionEntry, stem)
-		}
+			hasIn := make(map[string]bool)
+			hasOut := make(map[string]bool)
+			for _, e := range entries {
+				name := e.Name()
+				if e.IsDir() {
+					t.Errorf("%s%s: unexpected subdirectory", sectionEntry, name)
+					continue
+				}
+				switch {
+				case strings.HasSuffix(name, ".in"):
+					stem := strings.TrimSuffix(name, ".in")
+					if !fmtPairNameRe.MatchString(stem) {
+						t.Errorf("%s%s: name must be lower case words joined by '_'", sectionEntry, name)
+					}
+					hasIn[stem] = true
+				case strings.HasSuffix(name, ".out"):
+					stem := strings.TrimSuffix(name, ".out")
+					if !fmtPairNameRe.MatchString(stem) {
+						t.Errorf("%s%s: name must be lower case words joined by '_'", sectionEntry, name)
+					}
+					hasOut[stem] = true
+				default:
+					t.Errorf("%s%s: unexpected file (only .in and .out allowed)", sectionEntry, name)
+				}
+			}
+			if len(hasIn) == 0 {
+				t.Fatalf("no .in files found in %s", sectionEntry)
+			}
+			for stem := range hasIn {
+				if !hasOut[stem] {
+					t.Errorf("%s%s.in: missing matching .out file", sectionEntry, stem)
+				}
+			}
+			for stem := range hasOut {
+				if !hasIn[stem] {
+					t.Errorf("%s%s.out: missing matching .in file", sectionEntry, stem)
+				}
+			}
+		})
 	}
 }
 
@@ -295,163 +352,181 @@ func TestFirstDiffLine(t *testing.T) {
 
 func TestParseConformanceListFmtSection(t *testing.T) {
 	t.Parallel()
-	all := []string{"v0.0.2/02/a.chi"}
+	all := []string{"v0.0.2/02/a.chi", "v0.0.3/02/a.chi"}
 
-	got, err := parseConformanceListMode("v0.0.2/16/\n", all, true)
-	if err != nil || !got[fmtSectionEntry] {
-		t.Fatalf("compiler list with %s: got (%v, %v), want %s listed", fmtSectionEntry, got, err, fmtSectionEntry)
-	}
-	if _, err := parseConformanceList("v0.0.2/16/\n", all); err == nil {
-		t.Fatalf("expected non-compiler list with %s to fail", fmtSectionEntry)
+	for _, entry := range []string{"v0.0.2/16/", "v0.0.3/16/"} {
+		got, err := parseConformanceListMode(entry+"\n", all, true)
+		if err != nil || !got[entry] {
+			t.Fatalf("compiler list with %s: got (%v, %v), want %s listed", entry, got, err, entry)
+		}
+		if _, err := parseConformanceList(entry+"\n", all); err == nil {
+			t.Fatalf("expected non-compiler list with %s to fail", entry)
+		}
 	}
 }
 
 func TestFmtPairs(t *testing.T) {
-	runner, listed := setupListedTest(t, fmtSectionEntry)
-	pairs, err := discoverFmtPairs()
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skipf("no pairs in %s yet", fmtSectionEntry)
-	}
-	if err != nil {
-		t.Fatalf("discovering fmt pairs: %v", err)
-	}
+	runner, required, _, runAll := setupFmtVersions(t)
 
-	for _, name := range pairs {
-		name := name
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			inBytes, err := os.ReadFile(filepath.Join(fmtSectionEntry, name+".in"))
-			if err != nil {
-				t.Fatalf("reading .in: %v", err)
-			}
-			outBytes, err := os.ReadFile(filepath.Join(fmtSectionEntry, name+".out"))
-			if err != nil {
-				t.Fatalf("reading .out: %v", err)
-			}
+	for _, version := range testVersions {
+		sectionEntry := fmtSectionEntryFor(version)
+		listed := required[sectionEntry]
+		if !listed && !runAll {
+			continue
+		}
+		pairs, err := discoverFmtPairs(sectionEntry)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			t.Fatalf("discovering fmt pairs in %s: %v", sectionEntry, err)
+		}
 
-			dir := t.TempDir()
-			chiName := name + ".chi"
-			chiPath := filepath.Join(dir, chiName)
-			if err := os.WriteFile(chiPath, inBytes, 0o644); err != nil {
-				t.Fatalf("writing %s: %v", chiPath, err)
-			}
-
-			if !bytes.Equal(inBytes, outBytes) {
-				checkRes := runner.execCmd(dir, runner.bin, "fmt", "--check", chiName)
-				failListed(t, listed, runner.checkExecOK(checkRes, 1, "fmt --check", nil))
-				wantPrefix := fmt.Sprintf("layout %s:%d:", chiName, firstDiffLine(inBytes, outBytes))
-				failListed(t, listed, checkSingleLayoutLine(checkRes, wantPrefix))
-				got, err := os.ReadFile(chiPath)
-				if err != nil || !bytes.Equal(got, inBytes) {
-					t.Fatalf("fmt --check modified %s (err=%v)", chiName, err)
+		for _, name := range pairs {
+			name := name
+			t.Run(sectionEntry+name, func(t *testing.T) {
+				t.Parallel()
+				inBytes, err := os.ReadFile(filepath.Join(sectionEntry, name+".in"))
+				if err != nil {
+					t.Fatalf("reading .in: %v", err)
 				}
-			}
+				outBytes, err := os.ReadFile(filepath.Join(sectionEntry, name+".out"))
+				if err != nil {
+					t.Fatalf("reading .out: %v", err)
+				}
 
-			fmtRes := runner.execCmd(dir, runner.bin, "fmt", chiName)
-			failListed(t, listed, checkCleanSuccess(runner, fmtRes, "fmt"))
-			got, err := os.ReadFile(chiPath)
-			if err != nil {
-				t.Fatalf("reading formatted %s: %v", chiName, err)
-			}
-			if !bytes.Equal(got, outBytes) {
-				failListed(t, listed, fmt.Errorf("%s: formatted bytes differ from %s.out\ngot:\n%q\nwant:\n%q", chiName, name, got, outBytes))
-			}
+				dir := t.TempDir()
+				chiName := name + ".chi"
+				chiPath := filepath.Join(dir, chiName)
+				if err := os.WriteFile(chiPath, inBytes, 0o644); err != nil {
+					t.Fatalf("writing %s: %v", chiPath, err)
+				}
 
-			fmtAgain := runner.execCmd(dir, runner.bin, "fmt", chiName)
-			failListed(t, listed, checkCleanSuccess(runner, fmtAgain, "fmt (idempotent)"))
-			gotAgain, err := os.ReadFile(chiPath)
-			if err != nil {
-				t.Fatalf("reading re-formatted %s: %v", chiName, err)
-			}
-			if !bytes.Equal(gotAgain, outBytes) {
-				failListed(t, listed, fmt.Errorf("%s: second fmt changed bytes", chiName))
-			}
+				if !bytes.Equal(inBytes, outBytes) {
+					checkRes := runner.execCmd(dir, runner.bin, "fmt", "--check", chiName)
+					failListed(t, listed, runner.checkExecOK(checkRes, 1, "fmt --check", nil))
+					wantPrefix := fmt.Sprintf("layout %s:%d:", chiName, firstDiffLine(inBytes, outBytes))
+					failListed(t, listed, checkSingleLayoutLine(checkRes, wantPrefix))
+					got, err := os.ReadFile(chiPath)
+					if err != nil || !bytes.Equal(got, inBytes) {
+						t.Fatalf("fmt --check modified %s (err=%v)", chiName, err)
+					}
+				}
 
-			checkOut := runner.execCmd(dir, runner.bin, "fmt", "--check", chiName)
-			failListed(t, listed, checkCleanSuccess(runner, checkOut, "fmt --check (.out)"))
-		})
+				fmtRes := runner.execCmd(dir, runner.bin, "fmt", chiName)
+				failListed(t, listed, checkCleanSuccess(runner, fmtRes, "fmt"))
+				got, err := os.ReadFile(chiPath)
+				if err != nil {
+					t.Fatalf("reading formatted %s: %v", chiName, err)
+				}
+				if !bytes.Equal(got, outBytes) {
+					failListed(t, listed, fmt.Errorf("%s: formatted bytes differ from %s.out\ngot:\n%q\nwant:\n%q", chiName, name, got, outBytes))
+				}
+
+				fmtAgain := runner.execCmd(dir, runner.bin, "fmt", chiName)
+				failListed(t, listed, checkCleanSuccess(runner, fmtAgain, "fmt (idempotent)"))
+				gotAgain, err := os.ReadFile(chiPath)
+				if err != nil {
+					t.Fatalf("reading re-formatted %s: %v", chiName, err)
+				}
+				if !bytes.Equal(gotAgain, outBytes) {
+					failListed(t, listed, fmt.Errorf("%s: second fmt changed bytes", chiName))
+				}
+
+				checkOut := runner.execCmd(dir, runner.bin, "fmt", "--check", chiName)
+				failListed(t, listed, checkCleanSuccess(runner, checkOut, "fmt --check (.out)"))
+			})
+		}
 	}
 }
 
 func TestFmtConformanceCorpus(t *testing.T) {
-	runner, listed := setupListedTest(t, fmtSectionEntry)
+	runner, required, _, runAll := setupFmtVersions(t)
 
-	allV2, err := discoverTests("v0.0.2")
-	if err != nil {
-		t.Fatalf("discovering v0.0.2 tests: %v", err)
-	}
-	testSet := make(map[string]bool, len(allV2))
-	for _, p := range allV2 {
-		testSet[p] = true
-	}
-
-	nonCanonical := make(map[string]int, len(nonCanonicalConformanceTests))
-	prev := ""
-	for _, entry := range nonCanonicalConformanceTests {
-		if entry.path <= prev {
-			t.Fatalf("nonCanonicalConformanceTests not strictly sorted at %q", entry.path)
+	for _, version := range testVersions {
+		sectionEntry := fmtSectionEntryFor(version)
+		listed := required[sectionEntry]
+		if !listed && !runAll {
+			continue
 		}
-		if !testSet[entry.path] {
-			t.Fatalf("nonCanonicalConformanceTests entry %q does not exist", entry.path)
-		}
-		prev = entry.path
-		nonCanonical[entry.path] = entry.line
-	}
 
-	for _, relPath := range allV2 {
-		relPath := relPath
-		raw, err := os.ReadFile(relPath)
+		allVersionTests, err := discoverTests(version)
 		if err != nil {
-			t.Fatalf("reading %s: %v", relPath, err)
+			t.Fatalf("discovering %s tests: %v", version, err)
 		}
-		hdr, issues := parseTestHeader(raw)
-		if len(issues) > 0 {
-			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
+		testSet := make(map[string]bool, len(allVersionTests))
+		for _, p := range allVersionTests {
+			testSet[versionRelativePath(p)] = true
 		}
 
-		t.Run(relPath, func(t *testing.T) {
-			t.Parallel()
-			baseName := filepath.Base(relPath)
+		nonCanonical := make(map[string]int, len(nonCanonicalConformanceTests))
+		prev := ""
+		for _, entry := range nonCanonicalConformanceTests {
+			if entry.path <= prev {
+				t.Fatalf("nonCanonicalConformanceTests not strictly sorted at %q", entry.path)
+			}
+			if !testSet[entry.path] {
+				t.Fatalf("nonCanonicalConformanceTests entry %q does not exist in %s", entry.path, version)
+			}
+			prev = entry.path
+			nonCanonical[entry.path] = entry.line
+		}
 
-			if isPhase1To3Error(relPath, hdr) {
-				wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
-				for _, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
-					dir := t.TempDir()
-					p := filepath.Join(dir, baseName)
-					if err := os.WriteFile(p, raw, 0o644); err != nil {
-						t.Fatalf("writing %s: %v", p, err)
+		for _, relPath := range allVersionTests {
+			relPath := relPath
+			raw, err := os.ReadFile(relPath)
+			if err != nil {
+				t.Fatalf("reading %s: %v", relPath, err)
+			}
+			hdr, issues := parseTestHeader(raw)
+			if len(issues) > 0 {
+				t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
+			}
+
+			t.Run(relPath, func(t *testing.T) {
+				t.Parallel()
+				baseName := filepath.Base(relPath)
+
+				if isPhase1To3Error(relPath, hdr) {
+					wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
+					for _, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
+						dir := t.TempDir()
+						p := filepath.Join(dir, baseName)
+						if err := os.WriteFile(p, raw, 0o644); err != nil {
+							t.Fatalf("writing %s: %v", p, err)
+						}
+						res := runner.execCmd(dir, runner.bin, args...)
+						failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
+						if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
+							failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+						}
+						got, err := os.ReadFile(p)
+						if err != nil || !bytes.Equal(got, raw) {
+							t.Fatalf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
+						}
 					}
-					res := runner.execCmd(dir, runner.bin, args...)
-					failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
-					if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-						failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
-					}
-					got, err := os.ReadFile(p)
-					if err != nil || !bytes.Equal(got, raw) {
-						t.Fatalf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
-					}
+					return
 				}
-				return
-			}
 
-			dir := t.TempDir()
-			p := filepath.Join(dir, baseName)
-			if err := os.WriteFile(p, raw, 0o644); err != nil {
-				t.Fatalf("writing %s: %v", p, err)
-			}
-			res := runner.execCmd(dir, runner.bin, "fmt", "--check", baseName)
-			if line, bad := nonCanonical[relPath]; bad {
-				failListed(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
-				failListed(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
-			} else {
-				failListed(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
-			}
-		})
+				dir := t.TempDir()
+				p := filepath.Join(dir, baseName)
+				if err := os.WriteFile(p, raw, 0o644); err != nil {
+					t.Fatalf("writing %s: %v", p, err)
+				}
+				res := runner.execCmd(dir, runner.bin, "fmt", "--check", baseName)
+				if line, bad := nonCanonical[versionRelativePath(relPath)]; bad {
+					failListed(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
+					failListed(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
+				} else {
+					failListed(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
+				}
+			})
+		}
 	}
 }
 
 func TestFmtCLI(t *testing.T) {
-	runner, listed := setupListedTest(t, fmtSectionEntry)
+	runner, _, listed, _ := setupFmtVersions(t)
 
 	const (
 		canonicalSrc    = "fn main() {\n    print(1)\n}\n"

@@ -1,0 +1,10 @@
+// rule: 6.1, 6.2
+// expect: compile-error E4001 line 9 column 17
+struct Point {
+    x: i32
+}
+
+fn main() {
+    let p = Point{x: 1}
+    let y = p + 1
+}

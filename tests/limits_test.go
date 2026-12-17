@@ -661,10 +661,10 @@ func TestCompilerLimitsV2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := sectionListed(allTests, required, "v0.0.2/12/") && required[checkSectionEntry]
+	listed := anyVersionSectionListed(allTests, required, testVersions, "12") && required[checkSectionEntry]
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("v0.0.2/12/ and %q not both listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
+		t.Skipf("12/ and %q not both listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
@@ -991,10 +991,10 @@ func TestCompilerTypeDepthLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := sectionListed(allTests, required, "v0.0.2/05/")
+	listed := anyVersionSectionListed(allTests, required, testVersions, "05")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("v0.0.2/05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")

@@ -1,0 +1,29 @@
+// rule: 8.7
+// expect: run
+// stdout:
+// 3
+// 2
+// 2
+// 42
+// end
+struct Pair {
+    a: i64
+    b: i64
+}
+
+fn take(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+fn main() {
+    var p = Pair{a: 0, b: 2}
+    var arr: [4]i64 = [10, 20, 30, 40]
+    arr[p.b] = take(mut p.a)
+    arr[take(mut p.a)] = p.b
+    arr[take(mut p.a)] += p.b
+    print(p.a)
+    print(p.b)
+    print(arr[2])
+    print(arr[3])
+}

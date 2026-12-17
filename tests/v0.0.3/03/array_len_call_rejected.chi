@@ -1,0 +1,7 @@
+// rule: 3.2, 13.5
+// expect: compile-error E2002 line 5 column 14
+fn main() {
+    let a: [2]i64 = [1, 2]
+    let n = a.len()
+    print(n)
+}

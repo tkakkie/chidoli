@@ -113,7 +113,7 @@ value type.
 
 The error is reported only for the innermost such type, at the anchor of 13.3: a struct
 whose field type is already too large or too deep is not E4012 itself. The type an array literal gets
-without an expected type (6.16) is checked too, at the literal's `[`. Size computations must not overflow: an implementation stops
+without an expected type (6.16) is checked too, at the literal's `[`, and so is the type that `Some` or `ok_or` gets without one (5.14), at that name. Size computations must not overflow: an implementation stops
 computing as soon as an intermediate size exceeds 16 MiB and reports E4012.
 
 Accepted: `[16777216]u8`, `[4194304]f32`. Rejected (E4012): `[16777217]u8`,
@@ -121,7 +121,7 @@ and `[2][8388609]u8` (at the first `[`; the element type is small enough).
 
 Accepted: 1,000 structs `S1` to `S1000`, where `S1` has one field of type `i32` and each
 other one a field of the type before it. Rejected (E4012): with them, a struct `S1001`
-with a field of type `S1000` (at its name), and `[1]S1000` (at the `[`). A
+with a field of type `S1000` (at its name), `[1]S1000` (at the `[`), and `let a = Some(s)` with `s: S1000` (at `Some`). A
 parameter of type `ref []S1000` is accepted.
 
 **5.7** Explicit-copy types. A type is an **explicit-copy type** if it is an

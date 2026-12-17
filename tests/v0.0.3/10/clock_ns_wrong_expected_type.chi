@@ -1,0 +1,5 @@
+// rule: 10.1, 10.2
+// expect: compile-error E4001 line 4 column 18
+fn main() {
+    let t: i32 = clock_ns()
+}

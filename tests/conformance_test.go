@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var testVersions = []string{"v0.0.2"}
+var testVersions = []string{"v0.0.2", "v0.0.3"}
 
 // processTimeout only stops programs that hang and must be long enough for a slow, busy machine.
 const processTimeout = 60 * time.Second
@@ -344,6 +344,7 @@ func discoverTests(roots ...string) ([]string, error) {
 // but switch on tests written in Go.
 var compilerSpecialEntries = map[string]bool{
 	"v0.0.2/16/": true,
+	"v0.0.3/16/": true,
 	"check":      true,
 }
 
@@ -470,7 +471,46 @@ type execResult struct {
 	startErr            error
 }
 
+// declaresExtern reports whether src contains a standalone "extern" keyword
+// token outside line comments and string literals (rules 2.4, 3.21).
+func declaresExtern(src []byte) bool {
+	for i := 0; i < len(src); {
+		b := src[i]
+		switch {
+		case b == '/' && i+1 < len(src) && src[i+1] == '/':
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+		case b == '"':
+			i++
+			for i < len(src) && src[i] != '\n' {
+				c := src[i]
+				i++
+				if c == '\\' && i < len(src) && src[i] != '\n' {
+					i++
+				} else if c == '"' {
+					break
+				}
+			}
+		case isIdentStart(b):
+			start := i
+			for i < len(src) && isIdentPart(src[i]) {
+				i++
+			}
+			if string(src[start:i]) == "extern" {
+				return true
+			}
+		default:
+			i++
+		}
+	}
+	return false
+}
+
 func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader) error {
+	if hdr.kind != expectCompileError && strings.HasPrefix(relPath, "v0.0.3/") && declaresExtern(raw) {
+		return fmt.Errorf("%s: external function tests (--record/--replay, rule 15.3) are not supported by the runner yet", relPath)
+	}
 	baseName := filepath.Base(relPath)
 	if err := os.WriteFile(filepath.Join(workDir, baseName), raw, 0o644); err != nil {
 		return fmt.Errorf("copying %s: %w", relPath, err)
@@ -486,8 +526,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 		if err := r.checkExecOK(buildRes, 1, "compile", nil); err != nil {
 			return err
 		}
-		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
-		if err := checkCompileErrorDiagnostic(buildRes.stderr, wantPrefix, helpAlwaysDue[hdr.code]); err != nil {
+		if err := checkCompileErrorDiagnostics(buildRes.stderr, baseName, hdr); err != nil {
 			return errors.New(formatFailure(err.Error(), buildRes, nil))
 		}
 		return nil
@@ -681,7 +720,63 @@ func splitStderrLines(stderr string) ([]string, error) {
 // the others the code alone does not say whether a help line is due.
 var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true,
-	"E2010": true, "E4021": true, "E4022": true, "E5009": true, "E6001": true, "E6003": true,
+	"E2010": true, "E4021": true, "E4022": true, "E4026": true, "E4028": true,
+	"E5009": true, "E6001": true, "E6003": true,
+}
+
+// checkCompileErrorDiagnostics verifies rules 13.1, 13.5, 15.3, and 17.3:
+// standard error without its optional single "help: " line per diagnostic has
+// exactly one error line for each expected error in order, and then exactly
+// "more errors: <n>" if hdr.moreErrors > 0.
+func checkCompileErrorDiagnostics(stderr, baseName string, hdr testHeader) error {
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return err
+	}
+	errs := hdr.errors
+	if len(errs) == 0 && hdr.code != "" {
+		errs = []expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}
+	}
+	if len(errs) == 0 {
+		return errors.New("test header has no expected compile errors")
+	}
+
+	idx := 0
+	for i, want := range errs {
+		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", want.code, baseName, want.line, want.column)
+		if idx >= len(lines) {
+			return fmt.Errorf("stderr ended after %d error(s), missing error %d starting with %q: %q", i, i+1, wantPrefix, stderr)
+		}
+		if !strings.HasPrefix(lines[idx], wantPrefix) {
+			return fmt.Errorf("stderr line %d (error %d) does not start with %q: got %q", idx+1, i+1, wantPrefix, lines[idx])
+		}
+		idx++
+		if idx < len(lines) && strings.HasPrefix(lines[idx], "help: ") {
+			help := strings.TrimPrefix(lines[idx], "help: ")
+			if strings.TrimSpace(help) == "" {
+				return fmt.Errorf("compile error %d has an empty help line (13.5): %q", i+1, stderr)
+			}
+			idx++
+		} else if helpAlwaysDue[want.code] {
+			return fmt.Errorf("compile error %d (%s) missing required help line (13.5): %q", i+1, want.code, stderr)
+		}
+	}
+
+	if hdr.moreErrors > 0 {
+		wantMore := fmt.Sprintf("more errors: %d", hdr.moreErrors)
+		if idx >= len(lines) {
+			return fmt.Errorf("stderr missing expected trailing %q line (17.3): %q", wantMore, stderr)
+		}
+		if lines[idx] != wantMore {
+			return fmt.Errorf("stderr trailing line %d = %q, want %q (17.3)", idx+1, lines[idx], wantMore)
+		}
+		idx++
+	}
+
+	if idx != len(lines) {
+		return fmt.Errorf("stderr has unexpected trailing line %d %q (expected %d error(s)): %q", idx+1, lines[idx], len(errs), stderr)
+	}
+	return nil
 }
 
 // checkCompileErrorDiagnostic verifies rules 13.1 and 13.5: exactly one error

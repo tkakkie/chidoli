@@ -1,0 +1,5 @@
+// rule: 10.2, 6.2
+// expect: compile-error E4001 line 4 column 26
+fn main() {
+    let x = wrapping_sub(1.0, 2.0)
+}

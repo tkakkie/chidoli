@@ -1,0 +1,6 @@
+// rule: 3.11, 3.12
+// expect: compile-error E2007 line 5 column 5
+fn main() {
+    let a = 1
+    -a
+}

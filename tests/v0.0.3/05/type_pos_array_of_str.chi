@@ -1,0 +1,5 @@
+// rule: 5.10, 13.3
+// expect: compile-error E4020 line 4 column 15
+fn main() {
+    let a: [2]str = zeroed()
+}

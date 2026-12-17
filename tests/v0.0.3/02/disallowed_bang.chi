@@ -1,0 +1,8 @@
+// rule: 2.10, 13.5
+// expect: compile-error E1003 line 5 column 8
+fn main() {
+    let a = false
+    if !a {
+        print(1)
+    }
+}
