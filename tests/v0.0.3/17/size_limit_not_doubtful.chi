@@ -1,0 +1,12 @@
+// rule: 17.2, 12.6
+// expect: compile-error E4001 line 5 column 19
+// expect: compile-error E9001 line 12 column 5
+fn main() {
+    let x: bool = e
+}
+
+let a: [16777216]u8 = zeroed()
+let b: [16777216]u8 = zeroed()
+let c: [16777216]u8 = zeroed()
+let d: [16777216]u8 = zeroed()
+let e: u8 = 0
