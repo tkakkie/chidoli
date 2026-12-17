@@ -336,10 +336,10 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	b := builtins[name]
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
-		p := b.param(i)
+		p := g.builtinParam(b, i)
 		info := g.info(e.Value)
 		if p.mode == "" && b.borrowString && info.typ.kind == stringKind {
-			p = builtinParam{"ref", stringType}
+			p = builtinParam{mode: "ref", typ: stringType}
 		}
 		if (p.mode != "") != info.borrowed || (p.mode == "mut") != (e.Mut.Line != 0) {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))

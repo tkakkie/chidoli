@@ -54,12 +54,13 @@ func (d Diagnostic) Format(path string) string {
 }
 
 var (
-	keywords = wordSet("fn struct let var if else for in break continue return and or not true false ref mut arena")
-	reserved = wordSet("match type distinct defer enum union pub import module soa " +
-		"while loop do switch case null nil self impl trait const static Option Result")
+	keywords = wordSet("fn struct let var if else for in break continue return and or not true false ref mut arena " +
+		"match type distinct defer union extern")
+	reserved = wordSet("enum pub import module soa " +
+		"while loop do switch case null nil self impl trait const static")
 	punctuation = wordSet("+ - * / % & | ^ ~ << >> == != < <= > >= " +
-		"= += -= *= /= %= &= |= ^= <<= >>= ( ) [ ] { } , : . .. ->")
-	operandEnd   = wordSet("identifier integer float string true false ) ] }")
+		"= += -= *= /= %= &= |= ^= <<= >>= ( ) [ ] { } , : . .. -> ?")
+	operandEnd   = wordSet("identifier integer float string true false ) ] } ?")
 	statementEnd = wordSet("break continue return")
 	opens        = wordSet("( [ {")
 	closes       = wordSet(") ] }")
@@ -68,7 +69,8 @@ var (
 		"++": "Write `x += 1`.", "--": "Write `x -= 1`.",
 		":=":  "Write `let x = ...` or `var x = ...`.",
 		"..=": "Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow.",
-		"?":   "There is no ternary operator. Use `select(c, a, b)` or `if`.",
+		"?.":  "Give the value a name first: `let x = a?`, then `x.f`.",
+		"??":  "There is no operator for a default. Write a `match` with an arm for `None`.",
 		"'":   "Write a string as `\"...\"`. There are no character literals.",
 		"@":   "", "$": "", "#": "", "`": "", "\\": "",
 	}

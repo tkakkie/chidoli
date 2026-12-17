@@ -28,6 +28,13 @@ type checkedType struct {
 	depth         int   // valid when size is known for a value type
 	layoutStarted bool
 	copyKind      copyKind
+	interned      bool
+}
+
+type typeKey struct {
+	kind   typeKind
+	args   [2]*checkedType
+	length int64
 }
 
 type typeKind uint8
@@ -119,6 +126,7 @@ type checker struct {
 	fields        map[*ast.Struct][]*ast.Member
 	fieldByName   map[*ast.Struct]map[string]*ast.Member
 	types         map[ast.Type]*checkedType
+	composites    map[typeKey]*checkedType
 	literals      []literalClass
 	globals       map[*ast.Binding]*global
 	report        func(lexer.Diagnostic)
@@ -210,6 +218,7 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 		names: make(map[string]ast.Decl), records: make(map[*ast.Struct]*checkedType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
+		composites:  make(map[typeKey]*checkedType),
 		literals:    make([]literalClass, program.ExprCount),
 		globals:     make(map[*ast.Binding]*global),
 		report:      report,
@@ -342,9 +351,14 @@ func (c *checker) naming(name lexer.Token, structure bool) {
 }
 
 func predeclared(name string) bool {
+	switch name {
+	case "str", "Arena", "List", "Option", "Result", "Some", "None", "Ok", "Err", "ok_or",
+		"checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem",
+		"saturating_add", "saturating_sub", "saturating_mul":
+		return true
+	}
 	_, isBuiltin := builtins[name]
-	return primitives[name] != nil || isBuiltin || name == "str" || name == "Arena" ||
-		name == "List"
+	return primitives[name] != nil || isBuiltin
 }
 
 func (c *checker) declare(program *ast.Program) {
@@ -544,6 +558,8 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 			t = unknown
 		} else if t.elem == unknown {
 			t = unknown
+		} else if t.kind == sliceKind || t.kind == listKind {
+			t = c.internComposite(*t)
 		}
 	}
 	c.types[node] = t
@@ -562,10 +578,7 @@ func (c *checker) wrongName(name lexer.Token) {
 }
 
 func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *checkedType {
-	t := &checkedType{kind: arrayKind, elem: elem, length: length}
-	if c.bodyInfo != nil {
-		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
-	}
+	t := checkedType{kind: arrayKind, elem: elem, length: length}
 	if size := c.layout(elem); length >= 0 && size != 0 {
 		depth := elem.depth + 1
 		switch {
@@ -581,7 +594,25 @@ func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *che
 			t.size, t.align, t.depth = length*size, elem.align, depth
 		}
 	}
-	return t
+	result := c.internComposite(t)
+	if c.bodyInfo != nil {
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, result)
+	}
+	return result
+}
+
+func (c *checker) internComposite(t checkedType) *checkedType {
+	// A view has its own size even when its element's size is unknown.
+	if t.size == 0 || t.elem.size == 0 {
+		return &t
+	}
+	key := typeKey{kind: t.kind, args: [2]*checkedType{t.elem}, length: t.length}
+	if existing := c.composites[key]; existing != nil {
+		return existing
+	}
+	t.interned = true
+	c.composites[key] = &t
+	return &t
 }
 
 func (c *checker) layout(t *checkedType) int64 {

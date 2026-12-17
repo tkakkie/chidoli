@@ -84,6 +84,7 @@ func (p *parser) closeBody(allowElse bool) lexer.Token {
 	close := p.expect("}")
 	next := p.peek()
 	if next.Line == close.Line && !hasKind(next.Kind, lexer.NL, lexer.EOF) && !(allowElse && next.Kind == "else") {
+		rejectUnsupportedToken(next)
 		fail(next, "E2006", "unexpected token after closing brace", "")
 	}
 	return close
