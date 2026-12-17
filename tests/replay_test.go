@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -334,17 +335,18 @@ func flipProgram() *replayProgram {
 		typ   string
 		args  []string // the arguments, each an argument and the result of another
 		other []string // a neighboring argument for each, which the call refuses
+		top   string   // the first argument with only its highest bit changed, refused too
 	}{
-		{"i8", []string{"-128", "127", "-1"}, []string{"-127", "126", "0"}},
-		{"i16", []string{"-32768", "32767", "-1"}, []string{"-32767", "32766", "0"}},
-		{"i32", []string{"-2147483648", "2147483647", "-1"}, []string{"-2147483647", "2147483646", "0"}},
+		{"i8", []string{"-128", "127", "-1"}, []string{"-127", "126", "0"}, "0"},
+		{"i16", []string{"-32768", "32767", "-1"}, []string{"-32767", "32766", "0"}, "0"},
+		{"i32", []string{"-2147483648", "2147483647", "-1"}, []string{"-2147483647", "2147483646", "0"}, "0"},
 		{"i64", []string{"-9223372036854775808", "9223372036854775807", "-1"},
-			[]string{"-9223372036854775807", "9223372036854775806", "0"}},
-		{"u8", []string{"0", "255", "1"}, []string{"1", "254", "0"}},
-		{"u16", []string{"0", "65535", "1"}, []string{"1", "65534", "0"}},
-		{"u32", []string{"0", "4294967295", "1"}, []string{"1", "4294967294", "0"}},
-		{"u64", []string{"0", "18446744073709551615", "1"}, []string{"1", "18446744073709551614", "0"}},
-		{"bool", []string{"true", "false"}, []string{"false", "true"}},
+			[]string{"-9223372036854775807", "9223372036854775806", "0"}, "0"},
+		{"u8", []string{"0", "255", "1"}, []string{"1", "254", "0"}, "128"},
+		{"u16", []string{"0", "65535", "1"}, []string{"1", "65534", "0"}, "32768"},
+		{"u32", []string{"0", "4294967295", "1"}, []string{"1", "4294967294", "0"}, "2147483648"},
+		{"u64", []string{"0", "18446744073709551615", "1"}, []string{"1", "18446744073709551614", "0"}, "9223372036854775808"},
+		{"bool", []string{"true", "false"}, []string{"false", "true"}, ""},
 	}
 	flip := func(typ, arg string) string {
 		switch {
@@ -385,6 +387,12 @@ func flipProgram() *replayProgram {
 			})
 			changes = append(changes, change{len(p.calls) - 1,
 				fmt.Sprintf("call test_flip_%s %s = %s", row.typ, row.other[j], result)})
+			if j == 0 && row.top != "" {
+				// Only the highest bit differs, so a replay that compares fewer
+				// bits than the type has does not refuse it (18.4).
+				changes = append(changes, change{len(p.calls) - 1,
+					fmt.Sprintf("call test_flip_%s %s = %s", row.typ, row.top, result)})
+			}
 			out.WriteString(result + "\n")
 		}
 	}
@@ -981,7 +989,8 @@ func TestReplayPrograms(t *testing.T) {
 			}
 			for _, call := range p.calls {
 				name := strings.Fields(call.line)[1]
-				if !strings.Contains(string(c), " "+name+"(") || !strings.Contains(p.source, "extern \""+name+"\"") {
+				def := regexp.MustCompile(`(?m)^[a-z0-9_]+ ` + regexp.QuoteMeta(name) + `\([^)]*\) \{`)
+				if !def.Match(c) || !strings.Contains(p.source, "extern \""+name+"\"") {
 					t.Errorf("%s: %s is not defined in %s or not declared", p.name, name, p.link)
 				}
 			}
