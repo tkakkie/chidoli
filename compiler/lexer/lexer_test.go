@@ -180,17 +180,25 @@ func TestMalformedNumbers(t *testing.T) {
 	}
 }
 
-func TestBinaryIntegerLimit(t *testing.T) {
+func TestIntegerLimits(t *testing.T) {
 	// Rule 2.7 allows the full unsigned range in every base.
-	maximum := "0b" + strings.Repeat("1", 64)
-	tokens, diagnostic := Scan([]byte(maximum))
-	if diagnostic != nil || len(tokens) == 0 || tokens[0].Kind != Integer || tokens[0].Text != maximum {
-		t.Fatalf("maximum binary integer: got %v, %v", tokens, diagnostic)
-	}
-	overflow := "0b1" + strings.Repeat("0", 64)
-	got := checkDiagnostic(t, "x = "+overflow, "E1007", Position{1, 5})
-	if got.Message != "integer exceeds 2^64 - 1" || got.Help != "" {
-		t.Fatalf("unexpected overflow diagnostic: %+v", got)
+	for _, tc := range []struct {
+		name, maximum, overflow string
+	}{
+		{"binary", "0b" + strings.Repeat("1", 64), "0b1" + strings.Repeat("0", 64)},
+		{"decimal", "18446744073709551615", "18446744073709551616"},
+		{"hexadecimal", "0xFFFFFFFFFFFFFFFF", "0x10000000000000000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tokens, diagnostic := Scan([]byte(tc.maximum))
+			if diagnostic != nil || len(tokens) == 0 || tokens[0].Kind != Integer || tokens[0].Text != tc.maximum {
+				t.Fatalf("maximum integer %s: got %v, %v", tc.maximum, tokens, diagnostic)
+			}
+			got := checkDiagnostic(t, "x = "+tc.overflow, "E1007", Position{1, 5})
+			if got.Message != "integer exceeds 2^64 - 1" || got.Help != "" {
+				t.Fatalf("unexpected overflow diagnostic: %+v", got)
+			}
+		})
 	}
 }
 
