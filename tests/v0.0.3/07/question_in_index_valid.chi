@@ -1,0 +1,36 @@
+// rule: 7.11, 6.12
+// expect: run
+// stdout:
+// 30
+// none
+// end
+fn half(n: i64) -> Option[i64] {
+    if n % 2 != 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn pick(n: i64) -> Option[i64] {
+    let a: [4]i64 = [10, 20, 30, 40]
+    return Some(a[half(n)?])
+}
+
+fn main() {
+    match pick(4) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+    match pick(3) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}

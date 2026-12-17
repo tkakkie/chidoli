@@ -1,0 +1,11 @@
+// rule: 4.4, 7.10
+// expect: compile-error E3002 line 7 column 18
+fn main() {
+    arena frame(64) {
+        let o: Option[i64] = Some(1)
+        match o {
+            Some(frame) {}
+            None {}
+        }
+    }
+}

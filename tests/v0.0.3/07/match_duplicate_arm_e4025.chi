@@ -1,0 +1,18 @@
+// rule: 7.10
+// expect: compile-error E4025 line 14 column 9
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn show(shape: Shape) {
+    match shape {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {}
+        Shape.Circle(q) {}
+    }
+}
+
+fn main() {}

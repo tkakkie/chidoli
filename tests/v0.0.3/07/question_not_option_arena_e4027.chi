@@ -1,0 +1,7 @@
+// rule: 7.11, 9.6
+// expect: compile-error E4027 line 5 column 22
+fn main() {
+    arena frame(64) {
+        let n = frame?
+    }
+}

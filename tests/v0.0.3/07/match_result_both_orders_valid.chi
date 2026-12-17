@@ -1,0 +1,36 @@
+// rule: 7.10
+// expect: run
+// stdout:
+// 7
+// false
+// 7
+// false
+// end
+fn ok_first(r: Result[i64, bool]) {
+    match r {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn err_first(r: Result[i64, bool]) {
+    match r {
+        Err(e) {
+            print(e)
+        }
+        Ok(v) {
+            print(v)
+        }
+    }
+}
+
+fn main() {
+    ok_first(Ok(7))
+    ok_first(Err(false))
+    err_first(Ok(7))
+    err_first(Err(false))
+}

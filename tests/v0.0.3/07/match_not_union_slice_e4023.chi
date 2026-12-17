@@ -1,0 +1,7 @@
+// rule: 7.10, 9.6
+// expect: compile-error E4023 line 4 column 11
+fn show(xs: ref []i32) {
+    match xs {}
+}
+
+fn main() {}

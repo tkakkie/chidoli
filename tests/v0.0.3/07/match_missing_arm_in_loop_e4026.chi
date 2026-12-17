@@ -1,0 +1,12 @@
+// rule: 7.10
+// expect: compile-error E4026 line 6 column 9
+fn main() {
+    for i in 0..3 {
+        let o: Option[i64] = Some(i)
+        match o {
+            Some(v) {
+                print(v)
+            }
+        }
+    }
+}

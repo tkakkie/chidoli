@@ -1,0 +1,33 @@
+// rule: 7.10
+// expect: run
+// stdout:
+// 1.5
+// nothing
+// end
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+struct Holder {
+    shape: Shape
+}
+
+fn main() {
+    var h = Holder{shape: Shape.Circle(1.5)}
+    match h.shape {
+        Shape.Circle(r) {
+            h.shape = Shape.Nothing
+            print(r)
+        }
+        Shape.Nothing {}
+    }
+    match h.shape {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {
+            print("nothing")
+        }
+    }
+}
