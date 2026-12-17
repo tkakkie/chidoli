@@ -63,7 +63,7 @@ fn main() {
 
 `stop` and `run` tests are also run on the reference interpreter with the same
 pass conditions. `compile-error` tests are not run on the interpreter. External functions change how
-a `stop` or `run` test is compared, not whether it is. A program that declares some uses only functions of the C library, and those that it calls return. The compiler builds and runs it as above, and once more with
+a `stop` or `run` test is compared, not whether it is. The external functions that such a program declares are all functions of the C library, and each one that it calls returns. The compiler builds and runs it as above, and once more with
 `--record` too, with the same pass conditions.
 
 - The compiler and the interpreter each run it with `--replay` of this record, without `--virtual-clock`, with the same pass conditions.
