@@ -5,12 +5,12 @@ head and its body, an external function, a struct, a union, a distinct type or a
 error belongs to the declaration in which its anchor (13.3) stands.
 
 1. If the program has an error of phases 1 to 3 (13.3), only one is reported.
-2. Otherwise, if it has errors of phases 4 and 5, one is reported for each declaration that
+2. Otherwise, if it has errors of phase 4 or 5 or both, one is reported for each declaration that
    has any. A missing `main` (E3006 at line 1, column 1) belongs to no declaration and is reported too.
 3. Otherwise, one error of phase 6 is reported for each function that has any.
 
 Constants that all depend on each other, directly or not, form one cycle together, with one E7003 (6.10), and structs and
-unions that all contain each other one cycle with one E4011 (5.4), whatever other errors they have.
+unions that all contain each other form one cycle with one E4011 (5.4), whatever other errors they have.
 
 Section 13.3 says which error of a declaration it is. The errors are reported in the order of
 their anchors.
@@ -40,7 +40,7 @@ With a second error in `main`, such as `print(unknown)`, either of the two may b
 **17.2** Errors that only follow. A name is **doubtful** if
 
 - a top-level declaration of this name has an error of phase 4 other than E9001, also when another declaration
-  of the name has none, and also when the name is predeclared (2.6); or
+  of the name has none; this includes a predeclared name (2.6) that such a declaration tries to take; or
 - it is the name of a struct, union or constant in a cycle (5.4, 6.10), wherever the cycle is reported; or
 - it is `main`, and no declaration has this name.
 
