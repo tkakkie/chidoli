@@ -202,13 +202,16 @@ func (ev *evaluator) exec() {
 					ev.checkMutReadRec(borrowRec{arenaID: ar.id})
 				}
 				ev.pushOp(Value{ref: ar})
-			default:
+			case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
+				TyStruct, TyArray, TyUnion, TyOption, TyResult, TyDistinct:
 				checkArena(s.mem)
 				if ev.mutBorrows.count > 0 {
 					ev.checkMutReadMem(s.mem, s.off, s.off+ins.typ.Size)
 				}
 				checkInit(s.mem)
 				ev.pushOp(readVal(s.mem.buf, s.off, ins.typ))
+			default:
+				panic(fmt.Sprintf("unexpected type kind: %d", ins.typ.Kind))
 			}
 
 		case opStoreNewLocal:
@@ -553,6 +556,26 @@ func (ev *evaluator) exec() {
 		case opBuiltin:
 			ev.execBuiltin(ins)
 
+		case opMakeCase:
+			var v Value
+			if ins.typ.Cases[ins.arg].Payload != nil {
+				v = ev.popOp()
+			}
+			ev.pushOp(makeCase(ins.typ, ins.arg, v))
+
+		case opMatch:
+			b := ev.popOp().bytes()
+			tag := caseTag(ins.typ, b)
+			t := ins.arms[tag]
+			if t.pc < 0 {
+				internalf("match has no arm for case %s", ins.typ.Cases[tag].Name)
+			}
+			if t.slot >= 0 {
+				// The payload name is a new local with a copy of the payload.
+				fr.locals[t.slot] = ev.newValueSlot(ins.typ.Cases[tag].Payload, payloadOf(ins.typ, tag, b))
+			}
+			fr.pc = t.pc
+
 		default:
 			panic(fmt.Sprintf("unexpected opKind: %d", ins.op))
 		}
@@ -576,23 +599,21 @@ func (ev *evaluator) popBorrows(n int) {
 	ev.pendingBorrows = ev.pendingBorrows[:newLen]
 }
 
+// execBuiltin runs a built-in lowered by lowerBuiltin: ins.typ is the type of
+// the call, ins.typ2 that of its first argument, and ins.arg the number of
+// pending borrows of its arguments, which end before it runs.
 func (ev *evaluator) execBuiltin(ins instr) {
+	if ins.arg > 0 {
+		ev.popBorrows(ins.arg)
+	}
 	switch ins.callKind {
 	case CallPrint:
-		if ins.typ.Kind == TyStr {
-			var sv *strView
-			if ins.flag {
-				p := ev.popPlace()
-				slot, rec := ev.makeBorrow(p, TypeStr, false)
-				ev.checkBorrowConflict(rec, "print")
-				sv = slot.ref.(*strView)
-			} else {
-				sv, _ = ev.popOp().ref.(*strView)
-				if sv == nil {
-					internalf("access through uninitialized string")
-				}
-				checkArena(sv.mem)
+		if ins.typ2.Kind == TyStr {
+			sv, _ := ev.popArg().ref.(*strView)
+			if sv == nil {
+				internalf("access through uninitialized string")
 			}
+			checkArena(sv.mem)
 			if ev.writeLine != nil {
 				line := make([]byte, sv.length+1)
 				copy(line, sv.mem.buf[sv.off:sv.off+sv.length])
@@ -605,7 +626,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		}
 		v := ev.popOp()
 		if ev.writeLine != nil {
-			if err := ev.writeLine([]byte(formatPrint(ins.typ, v) + "\n")); err != nil {
+			if err := ev.writeLine([]byte(formatPrint(ins.typ2, v) + "\n")); err != nil {
 				panic(&StopError{IsWriteErr: true})
 			}
 		}
@@ -624,6 +645,9 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		} else {
 			ev.pushOp(bv)
 		}
+
+	case CallCopy:
+		// The place was read whole as the argument: that is the copy.
 
 	case CallZeroed:
 		ev.pushOp(zeroVal(ins.typ))
@@ -679,10 +703,30 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		}
 		ev.pushOp(truncateInt(ins.typ, av.u<<nv.u))
 
+	case CallCheckedAdd, CallCheckedSub, CallCheckedMul, CallCheckedDiv, CallCheckedRem:
+		bv := ev.popOp()
+		av := ev.popOp()
+		ev.pushOp(checkedArith(arithOp(ins.callKind), ins.typ, av, bv))
+
+	case CallSaturatingAdd, CallSaturatingSub, CallSaturatingMul:
+		bv := ev.popOp()
+		av := ev.popOp()
+		ev.pushOp(saturatingArith(arithOp(ins.callKind), ins.typ, av, bv))
+
+	case CallOkOr:
+		// ok_or(o, e): Ok(v) if o is Some(v), otherwise Err(e) (5.14).
+		ev2 := ev.popOp()
+		ov := ev.popOp()
+		ob := ov.bytes()
+		if caseTag(ins.typ2, ob) == 1 {
+			ev.pushOp(makeCase(ins.typ, 0, payloadOf(ins.typ2, 1, ob)))
+		} else {
+			ev.pushOp(makeCase(ins.typ, 1, ev2))
+		}
+
 	case CallAllocZeroed:
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
-		ev.popBorrows(1)
 		elem := ins.typ.Elem
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
 		if total := n * elem.Size; total > 0 {
@@ -694,7 +738,6 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		v := ev.popOp()
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
-		ev.popBorrows(1)
 		elem := ins.typ.Elem
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
 		if n > 0 {
@@ -713,7 +756,6 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallAllocList:
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
-		ev.popBorrows(1)
 		elem := ins.typ.Elem
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
 		ev.pushOp(Value{ref: &listHeader{mem: mem, off: start, elemSize: elem.Size, length: 0, capacity: n}})
@@ -721,25 +763,20 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallAppend:
 		v := ev.popOp()
 		slot := ev.popArg()
-		ev.popBorrows(1)
 		lh := slot.ref.(*listHeader)
 		checkArena(lh.mem)
 		if lh.length >= lh.capacity {
 			stopf("R0504", ins.pos, "append to full list")
 		}
-		writeVal(lh.mem.buf, lh.off+lh.length*lh.elemSize, ins.typ, v)
+		writeVal(lh.mem.buf, lh.off+lh.length*lh.elemSize, ins.typ2.Elem, v)
 		lh.length++
 
 	case CallClear:
-		p := ev.popPlace()
-		slot, rec := ev.makeBorrow(p, ins.typ, true)
-		ev.checkBorrowConflict(rec, "clear")
-		slot.ref.(*listHeader).length = 0
+		ev.popArg().ref.(*listHeader).length = 0
 
 	case CallCopyString:
 		slot1 := ev.popArg()
 		slot0 := ev.popArg()
-		ev.popBorrows(ins.arg)
 		sv := slot1.ref.(*sliceView)
 		checkArena(sv.mem)
 		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
@@ -753,31 +790,30 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		ev.pushOp(Value{ref: &strView{mem: mem, off: start, length: sv.length}})
 
 	case CallIsUTF8:
-		var sv *sliceView
-		if ins.flag {
-			p := ev.popPlace()
-			slot, rec := ev.makeBorrow(p, sliceU8Type, false)
-			ev.checkBorrowConflict(rec, "is_utf8")
-			sv = slot.ref.(*sliceView)
-		} else {
-			v := ev.popOp()
-			switch ins.typ.Kind {
-			case TyArray:
-				sv = &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
-			case TySlice:
-				sv, _ = v.ref.(*sliceView)
-				if sv == nil {
-					internalf("access through uninitialized slice")
-				}
-				checkArena(sv.mem)
-			default:
-				internalf("expected slice or array literal argument")
-			}
-		}
+		sv := ev.popArg().ref.(*sliceView)
+		checkArena(sv.mem)
 		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
 		ev.pushOp(boolVal(isValidUTF8(bytes)))
 
 	default:
 		panic(fmt.Sprintf("unexpected CallKind: %d", ins.callKind))
+	}
+}
+
+// arithOp is the operator of a checked_ or saturating_ function.
+func arithOp(k CallKind) TokenKind {
+	switch k {
+	case CallCheckedAdd, CallSaturatingAdd:
+		return TokPlus
+	case CallCheckedSub, CallSaturatingSub:
+		return TokMinus
+	case CallCheckedMul, CallSaturatingMul:
+		return TokStar
+	case CallCheckedDiv:
+		return TokSlash
+	case CallCheckedRem:
+		return TokPercent
+	default:
+		panic(fmt.Sprintf("unexpected arithmetic CallKind: %d", k))
 	}
 }

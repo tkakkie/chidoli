@@ -44,7 +44,16 @@ const (
 	opReturnVal
 	opReturnVoid
 	opBuiltin
+	opMatch
+	opMakeCase
 )
+
+// matchTarget is where opMatch goes for one case: the first instruction of
+// its arm, and the slot of the payload name, or -1.
+type matchTarget struct {
+	pc   int
+	slot int
+}
 
 type instr struct {
 	op       opKind
@@ -60,6 +69,7 @@ type instr struct {
 	val      Value
 	bytes    []byte
 	name     string
+	arms     []matchTarget
 }
 
 type loopTarget struct {
@@ -215,6 +225,27 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		} else {
 			l.emit(instr{op: opReturnVoid})
 		}
+	case *MatchStmt:
+		// opMatch pops the value and jumps to the arm of its case, which
+		// leaves nothing on the operand stack, so break, continue and return
+		// leave an arm as they leave any block.
+		l.lowerExpr(s.Subject)
+		st := s.Subject.GetType()
+		targets := make([]matchTarget, len(st.Cases))
+		for i := range targets {
+			targets[i] = matchTarget{pc: -1, slot: -1}
+		}
+		matchPC := l.emit(instr{op: opMatch, typ: st})
+		var ends []int
+		for _, arm := range s.Arms {
+			targets[arm.CaseIdx] = matchTarget{pc: len(l.code), slot: arm.Slot}
+			l.lowerBlock(arm.Body)
+			ends = append(ends, l.emit(instr{op: opJump}))
+		}
+		l.code[matchPC].arms = targets
+		for _, j := range ends {
+			l.patch(j, len(l.code))
+		}
 	default:
 		panic(fmt.Sprintf("unexpected Stmt: %T", st))
 	}
@@ -325,6 +356,11 @@ func (l *lowerer) lowerExpr(e Expr) {
 			l.lowerExpr(el)
 			l.emit(instr{op: opStorePart, arg: i * int(x.Typ.Elem.Size), typ: x.Typ.Elem})
 		}
+	case *CaseValueExpr:
+		for _, a := range x.Args {
+			l.lowerExpr(a)
+		}
+		l.emit(instr{op: opMakeCase, typ: x.Typ, arg: x.CaseIdx})
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}
@@ -355,87 +391,53 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 	case CallConv:
 		l.lowerExpr(call.Args[0])
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})
-	case CallPrint:
-		arg := call.Args[0]
-		if arg.GetType().Kind == TyStr && isPlace(arg, l.placeVisits) {
-			l.lowerPlace(arg)
-			l.emit(instr{op: opBuiltin, callKind: CallPrint, typ: TypeStr, flag: true})
-		} else {
-			l.lowerExpr(arg)
-			l.emit(instr{op: opBuiltin, callKind: CallPrint, typ: arg.GetType(), flag: false})
-		}
-	case CallAssert:
-		l.lowerExpr(call.Args[0])
-		l.emit(instr{op: opBuiltin, callKind: CallAssert, pos: call.NamePos})
-	case CallSelect:
-		l.lowerExpr(call.Args[0])
-		l.lowerExpr(call.Args[1])
-		l.lowerExpr(call.Args[2])
-		l.emit(instr{op: opBuiltin, callKind: CallSelect})
-	case CallCopy:
-		l.lowerPlace(call.Args[0])
-		l.emit(instr{op: opReadPlace})
-	case CallZeroed:
-		l.emit(instr{op: opBuiltin, callKind: CallZeroed, typ: call.Typ})
-	case CallFilled:
-		l.lowerExpr(call.Args[0])
-		l.emit(instr{op: opBuiltin, callKind: CallFilled, typ: call.Typ})
-	case CallClockNs:
-		l.emit(instr{op: opBuiltin, callKind: CallClockNs})
-	case CallWrappingAdd, CallWrappingSub, CallWrappingMul, CallWrappingShl:
-		l.lowerExpr(call.Args[0])
-		l.lowerExpr(call.Args[1])
-		l.emit(instr{op: opBuiltin, callKind: call.Kind, typ: call.Typ, pos: call.NamePos})
-	case CallWrappingNeg:
-		l.lowerExpr(call.Args[0])
-		l.emit(instr{op: opBuiltin, callKind: CallWrappingNeg, typ: call.Typ, pos: call.NamePos})
-	case CallAllocZeroed:
-		l.lowerPlace(call.Args[0])
-		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, name: "alloc_zeroed"})
-		l.lowerExpr(call.Args[1])
-		l.emit(instr{op: opBuiltin, callKind: CallAllocZeroed, typ: call.Typ, pos: call.NamePos})
-	case CallAllocFilled:
-		l.lowerPlace(call.Args[0])
-		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, name: "alloc_filled"})
-		l.lowerExpr(call.Args[1])
-		l.lowerExpr(call.Args[2])
-		l.emit(instr{op: opBuiltin, callKind: CallAllocFilled, typ: call.Typ, pos: call.NamePos})
-	case CallAllocList:
-		l.lowerPlace(call.Args[0])
-		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, name: "alloc_list"})
-		l.lowerExpr(call.Args[1])
-		l.emit(instr{op: opBuiltin, callKind: CallAllocList, typ: call.Typ, pos: call.NamePos})
-	case CallAppend:
-		l.lowerPlace(call.Args[0])
-		l.emit(instr{op: opPushArgBorrow, typ: call.Args[0].GetType(), flag: true, name: "append"})
-		l.lowerExpr(call.Args[1])
-		l.emit(instr{op: opBuiltin, callKind: CallAppend, typ: call.Args[0].GetType().Elem, pos: call.NamePos})
-	case CallClear:
-		l.lowerPlace(call.Args[0])
-		l.emit(instr{op: opBuiltin, callKind: CallClear, typ: call.Args[0].GetType()})
-	case CallCopyString:
-		l.lowerPlace(call.Args[0])
-		l.emit(instr{op: opPushArgBorrow, typ: TypeArena, flag: true, name: "copy_string"})
-		borrows := 1
-		if isPlace(call.Args[1], l.placeVisits) {
-			l.lowerPlace(call.Args[1])
-			l.emit(instr{op: opPushArgBorrow, typ: sliceU8Type, flag: false, name: "copy_string"})
-			borrows = 2
-		} else {
-			l.lowerExpr(call.Args[1])
-			l.emit(instr{op: opPushArgRefSlice, typ: call.Args[1].GetType()})
-		}
-		l.emit(instr{op: opBuiltin, callKind: CallCopyString, pos: call.NamePos, arg: borrows})
-	case CallIsUTF8:
-		arg := call.Args[0]
-		if isPlace(arg, l.placeVisits) {
-			l.lowerPlace(arg)
-			l.emit(instr{op: opBuiltin, callKind: CallIsUTF8, flag: true})
-		} else {
-			l.lowerExpr(arg)
-			l.emit(instr{op: opBuiltin, callKind: CallIsUTF8, typ: arg.GetType(), flag: false})
-		}
+	case CallUnresolved:
+		panic("unresolved call: " + call.Name)
 	default:
-		panic(fmt.Sprintf("unexpected CallKind: %d", call.Kind))
+		l.lowerBuiltin(call)
 	}
+}
+
+// lowerBuiltin lowers the arguments of a built-in by their modes: values go
+// to the operand stack, copied places are read whole, and borrowed arguments
+// go to the call arguments, a place as a pending borrow. opBuiltin then pops
+// them, with ins.arg the number of pending borrows, ins.typ the type of the
+// call and ins.typ2 the type of the first argument.
+func (l *lowerer) lowerBuiltin(call *CallExpr) {
+	// Looked up before the arguments, so that a call without arguments of a
+	// kind that is not a built-in fails too.
+	if _, ok := builtinTable[call.Kind]; !ok {
+		panic(fmt.Sprintf("unexpected CallKind %d: %s", call.Kind, call.Name))
+	}
+	borrows := 0
+	for i, arg := range call.Args {
+		p := builtinArg(call, i)
+		switch p.mode {
+		case argValue:
+			l.lowerExpr(arg)
+		case argPlaceRead:
+			l.lowerPlace(arg)
+			l.emit(instr{op: opReadPlace})
+		case argMut, argRef:
+			switch {
+			case p.mode == argMut || isPlace(arg, l.placeVisits):
+				l.lowerPlace(arg)
+				l.emit(instr{op: opPushArgBorrow, typ: p.typ, flag: p.mode == argMut, name: call.Name})
+				borrows++
+			case p.typ.Kind == TySlice:
+				l.lowerExpr(arg)
+				l.emit(instr{op: opPushArgRefSlice, typ: arg.GetType()})
+			default:
+				l.lowerExpr(arg)
+				l.emit(instr{op: opPushArgRefVal, typ: p.typ, typ2: arg.GetType()})
+			}
+		default:
+			panic(fmt.Sprintf("unexpected argMode: %d", p.mode))
+		}
+	}
+	var argTyp *Type
+	if len(call.Args) > 0 {
+		argTyp = call.Args[0].GetType()
+	}
+	l.emit(instr{op: opBuiltin, callKind: call.Kind, typ: call.Typ, typ2: argTyp, pos: call.NamePos, arg: borrows})
 }
