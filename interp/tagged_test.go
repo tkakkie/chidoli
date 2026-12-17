@@ -1,7 +1,6 @@
 package interp
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -592,35 +591,5 @@ fn main() {
 				t.Fatalf("stop = %+v, want internal %q", stop, wantMsg)
 			}
 		})
-	}
-}
-
-func TestNotImplementedRunsNothing(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		src, what string
-		pos       Pos
-	}{
-		{"fn f() -> Option[i64] {\n    let x = Some(1)?\n    return Some(x)\n}\n\nfn main() {\n    print(1)\n}\n", "?", Pos{2, 20}},
-		{"fn main() {\n    print(1)\n    defer print(2)\n}\n", "defer", Pos{3, 5}},
-		{"fn main() {\n    print(1)\n}\n\nextern \"abs\" fn absolute(x: i32) -> i32\n", "extern", Pos{5, 1}},
-	}
-	for _, tc := range cases {
-		toks, err := Lex([]byte(tc.src))
-		if err != nil {
-			t.Fatalf("Lex: %v", err)
-		}
-		prog, err := Parse(toks)
-		if err != nil {
-			t.Fatalf("Parse: %v", err)
-		}
-		_, err = Check(prog)
-		var ni *NotImplementedError
-		if !errors.As(err, &ni) || ni.What != tc.what || ni.Pos != tc.pos {
-			t.Errorf("%s: err %v, want not implemented at %v", tc.what, err, tc.pos)
-		}
-		if err != nil && !strings.HasPrefix(err.Error(), "not implemented yet: ") {
-			t.Errorf("%s: message %q", tc.what, err.Error())
-		}
 	}
 }

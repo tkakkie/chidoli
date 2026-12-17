@@ -126,6 +126,7 @@ type StopError struct {
 	Msg        string
 	IsWriteErr bool
 	IsMemErr   bool
+	IsExtern   bool // a call of an external function, which the interpreter cannot make (12.5)
 	IsInternal bool
 }
 
@@ -137,12 +138,19 @@ type RunOptions struct {
 }
 
 type frame struct {
-	fn         *FnDecl
-	code       []instr
-	pc         int
-	locals     []localSlot
+	fn     *FnDecl
+	code   []instr
+	pc     int
+	locals []localSlot
+	// item is the innermost thing still to do when the function is left: the
+	// index in code of an opDefer or opOpenArena, which names the one to do
+	// after it, or noItem. So a frame needs no memory for each registered call.
+	item int
+	// resumePC is the opLeave that started the registered call that runs.
+	resumePC   int
 	opBase     int
-	arenaBase  int
+	placeBase  int
+	argBase    int
 	borrowBase int
 }
 
@@ -489,7 +497,10 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowC
 	}
 	defer func() {
 		borrowChecks = ev.borrowChecks
-		ev.closeArenasTo(0)
+		// A stop runs no registered call (7.12); the memory goes back.
+		for len(ev.openArenas) > 0 {
+			ev.closeLastArena()
+		}
 		if r := recover(); r != nil {
 			if se, ok := r.(*StopError); ok {
 				stop = se
