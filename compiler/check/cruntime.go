@@ -31,6 +31,9 @@ const cRuntime = `
 #define CHD_ASAN 0
 #endif
 
+#define chd_stringify_raw(x) #x
+#define chd_stringify(x) chd_stringify_raw(x)
+
 static uint64_t chd_used;
 
 typedef struct { const uint8_t *p; int64_t len; } chd_str;
@@ -223,7 +226,8 @@ static int64_t chd_clock_ns(void) {
 #endif
 }
 
-const char *__ubsan_default_options(void) { return "halt_on_error=1:exitcode=102"; }
+// On macOS UBSan otherwise aborts instead of using its configured exit code.
+const char *__ubsan_default_options(void) { return "halt_on_error=1:exitcode=102:abort_on_error=0"; }
 `
 
 const cEntry = `
@@ -280,12 +284,6 @@ static void *chd_start(void *chd_unused) {
 int main(void) {
     if (signal(SIGPIPE, SIG_IGN) == SIG_ERR || signal(SIGXFSZ, SIG_IGN) == SIG_ERR)
         chd_fail("internal error: could not ignore output signals\n");
-
-#if CHD_ASAN
-    size_t chd_stack_size = (size_t)8 << 30;
-#else
-    size_t chd_stack_size = (size_t)257 << 20;
-#endif
 #ifdef __APPLE__
     size_t chd_guard_size = (size_t)64 << 20;
 #else
@@ -293,11 +291,27 @@ int main(void) {
     if (chd_page <= 0) chd_fail("internal error: could not read page size\n");
     size_t chd_guard_size = (size_t)chd_page;
 #endif
+
+#if defined(__APPLE__) && !CHD_ASAN
+    size_t chd_total = (size_t)328 << 20;
+    if (pthread_get_stacksize_np(pthread_self()) != chd_total)
+        chd_fail("internal error: unexpected main stack size\n");
+    uintptr_t chd_top_address = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
+    char *chd_mapping = (char *)(chd_top_address - chd_total);
+    if (mprotect(chd_mapping, chd_guard_size, PROT_NONE) != 0)
+        chd_fail("internal error: could not protect program stack\n");
+#else
+#if CHD_ASAN
+    size_t chd_stack_size = (size_t)8 << 30;
+#else
+    size_t chd_stack_size = (size_t)264 << 20;
+#endif
     size_t chd_mapping_size = chd_guard_size + chd_stack_size;
     char *chd_mapping = mmap(NULL, chd_mapping_size, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (chd_mapping == MAP_FAILED ||
         mprotect(chd_mapping + chd_guard_size, chd_stack_size, PROT_READ | PROT_WRITE) != 0)
         chd_fail("internal error: could not allocate program stack\n");
+#endif
 
 #if !CHD_ASAN
     if (!atomic_is_lock_free(&chd_guard_low) || !atomic_is_lock_free(&chd_guard_high) ||
@@ -306,6 +320,10 @@ int main(void) {
     atomic_store_explicit(&chd_guard_low, (uintptr_t)chd_mapping, memory_order_relaxed);
     atomic_store_explicit(&chd_guard_high, (uintptr_t)(chd_mapping + chd_guard_size), memory_order_relaxed);
 #endif
+
+#if defined(__APPLE__) && !CHD_ASAN
+    chd_start(NULL);
+#else
     pthread_t chd_thread;
     pthread_attr_t chd_attr;
     if (pthread_attr_init(&chd_attr) != 0 ||
@@ -318,6 +336,7 @@ int main(void) {
         chd_fail("internal error: could not join program thread\n");
     int chd_unmapped = munmap(chd_mapping, chd_mapping_size);
     (void)chd_unmapped;
+#endif
     return 0;
 }
 `

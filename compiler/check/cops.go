@@ -345,7 +345,10 @@ func (g *cGenerator) conversion(to, from *checkedType, at lexer.Position, a stri
 func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	at, name := n.Callee.Position, n.Callee.Text
 	if fn, ok := g.names[name].(*ast.Function); ok {
-		return g.userCall(fn, t, at, n.Args)
+		return g.userCall(fn, t, at, n.Args, false)
+	}
+	if ext, ok := g.names[name].(*ast.Extern); ok {
+		return g.userCall(externalHead(ext), t, at, n.Args, true)
 	}
 	b := builtins[name]
 	args := make([]string, len(n.Args))
@@ -528,7 +531,7 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) stri
 	}
 }
 
-func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Position, args []ast.Argument) string {
+func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Position, args []ast.Argument, external bool) string {
 	var arg string
 	if len(args) != 0 {
 		values := make([]string, len(args))
@@ -541,16 +544,22 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 			}
 		}
 		params := g.temp()
-		g.emit(at, "%s %s;", paramsType(fn), params)
-		for i, value := range values {
-			p := fn.Params[i]
-			g.emit(at, "%s.%s = %s;", params, user(p.Name.Text), value)
+		if external {
+			g.emit(at, "const %s %s = {%s};", paramsType(fn), params, strings.Join(values, ", "))
+		} else {
+			g.emit(at, "%s %s;", paramsType(fn), params)
+			for i, value := range values {
+				p := fn.Params[i]
+				g.emit(at, "%s.%s = %s;", params, user(p.Name.Text), value)
+			}
 		}
 		arg = "&" + params
 	}
 	cost := costName(fn)
-	g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
-	g.emit(at, "chd_used += %s;", cost)
+	if !external {
+		g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
+		g.emit(at, "chd_used += %s;", cost)
+	}
 	call := fmt.Sprintf("%s(%s)", user(fn.Name.Text), arg)
 	var r string
 	if t == nil {
@@ -558,7 +567,9 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 	} else {
 		r = g.storage(at, t, call)
 	}
-	g.emit(at, "chd_used -= %s;", cost)
+	if !external {
+		g.emit(at, "chd_used -= %s;", cost)
+	}
 	return r
 }
 

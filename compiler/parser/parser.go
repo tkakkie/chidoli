@@ -45,7 +45,6 @@ type parser struct {
 	indexDepth   int
 	layout       []Layout
 	externParams bool
-	pending      lexer.Position
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -70,7 +69,6 @@ func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic
 	p := parser{tokens: tokens, layout: layout}
 	program := p.program()
 	program.ExprCount = p.exprCount
-	program.PendingSyntax = p.pending
 	return program, nil
 }
 
@@ -81,13 +79,6 @@ func (p *parser) take() lexer.Token {
 	t := p.peek()
 	p.next++
 	return t
-}
-
-func (p *parser) recordPending(t lexer.Token) {
-	prev := p.pending
-	if prev.Line == 0 || t.Line < prev.Line || t.Line == prev.Line && t.Column < prev.Column {
-		p.pending = t.Position
-	}
 }
 
 func (p *parser) accept(kind lexer.Kind) bool {
@@ -263,7 +254,6 @@ func (p *parser) distinct() *ast.Distinct {
 
 func (p *parser) extern() *ast.Extern {
 	start := p.take()
-	p.recordPending(start)
 	if p.peek().Kind != lexer.String {
 		p.expectedWithHelp("expected external symbol string", helpExtern)
 	}

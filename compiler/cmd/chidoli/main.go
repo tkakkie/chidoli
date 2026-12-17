@@ -125,7 +125,7 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		}
 	}
 	exe := filepath.Join(dir, "program")
-	interrupted, err := signals.compileC(cFile, exe, options.sanitize, stderr)
+	interrupted, err := signals.compileC(cFile, exe, options.sanitize, stderr, options.links...)
 	if interrupted != 0 {
 		return interrupted
 	}
@@ -210,6 +210,7 @@ func (w *cOutput) Write(p []byte) (int, error) {
 }
 
 type options struct {
+	links                                []string
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
 	formatCheck                          bool
@@ -227,6 +228,19 @@ func parseOptions(args []string) (options, error) {
 		arg := args[0]
 		args = args[1:]
 		switch {
+		case translates && arg == "--link":
+			if len(args) == 0 {
+				return opts, errors.New("missing value for --link")
+			}
+			path := args[0]
+			args = args[1:]
+			if err := validateLink(path); err != nil {
+				return opts, err
+			}
+			opts.links = append(opts.links, path)
+			continue
+		case translates && arg == "--no-cache":
+			// Every build already compiles and links from scratch.
 		case opts.command == "build" && (arg == "-o" || arg == "--emit-c"):
 			if len(args) == 0 {
 				return opts, fmt.Errorf("missing value for %s", arg)
@@ -268,26 +282,48 @@ func parseOptions(args []string) (options, error) {
 	return opts, nil
 }
 
-func readSource(path string) ([]byte, os.FileInfo, error) {
+func validateLink(path string) error {
+	switch filepath.Ext(path) {
+	case ".c", ".o", ".a", ".so", ".dylib", ".tbd":
+	default:
+		return fmt.Errorf("invalid --link file name %q", path)
+	}
+	file, _, err := openRegular(path)
+	if err != nil {
+		return fmt.Errorf("cannot read --link file %q: %w", path, err)
+	}
+	return file.Close()
+}
+
+func openRegular(path string) (*os.File, os.FileInfo, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("source must be a regular file")
+		return nil, nil, errors.New("expected a regular file")
 	}
-	file, err := os.Open(path)
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err = file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("expected a regular file")
+	}
+	if err != nil {
+		file.Close()
+		return nil, nil, err
+	}
+	return file, info, nil
+}
+
+func readSource(path string) ([]byte, os.FileInfo, error) {
+	file, info, err := openRegular(path)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer file.Close()
-	info, err = file.Stat()
-	if err != nil {
-		return nil, nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, errors.New("source must be a regular file")
-	}
 	source, err := io.ReadAll(io.LimitReader(file, lexer.MaxSourceBytes+1))
 	return source, info, err
 }

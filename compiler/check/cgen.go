@@ -14,6 +14,7 @@ import (
 
 // Translate checks program and, on success, writes its standalone C translation.
 // The returned costs are keyed by the C symbols checked against -fstack-usage.
+// Zero denotes an external wrapper with a fixed frame limit (19.2).
 func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *lexer.Diagnostic, error) {
 	c, diagnostic := analyze(program)
 	if diagnostic != nil {
@@ -26,8 +27,10 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	}
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
-		// exhaustiveness: omit *Extern
 		switch n := decl.(type) {
+		case *ast.Extern:
+			costs[user(n.Name.Text)] = 0
+			g.externalDecl(n)
 		case *ast.Struct, *ast.Union, *ast.Distinct:
 			g.cType(c.records[n])
 		case *ast.Binding:
@@ -453,10 +456,11 @@ func (g *cGenerator) signature(fn *ast.Function) string {
 	if len(fn.Params) != 0 {
 		params = "const " + paramsType(fn) + " *chd_args"
 	}
-	return fmt.Sprintf("__attribute__((noinline)) %s %s(%s)", g.cType(g.resolve(fn.Result)), user(fn.Name.Text), params)
+	// Keep even uncalled static functions in the stack report.
+	return fmt.Sprintf("static __attribute__((used)) __attribute__((noinline)) %s %s(%s)", g.cType(g.resolve(fn.Result)), user(fn.Name.Text), params)
 }
 
-func (g *cGenerator) functionDecl(fn *ast.Function) {
+func (g *cGenerator) parameterStruct(fn *ast.Function) {
 	if len(fn.Params) != 0 {
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
@@ -464,7 +468,38 @@ func (g *cGenerator) functionDecl(fn *ast.Function) {
 		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn))
 	}
+}
+
+func (g *cGenerator) functionDecl(fn *ast.Function) {
+	g.parameterStruct(fn)
 	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn), g.bodyInfo.frameCosts[fn], g.signature(fn))
+}
+
+func externalHead(e *ast.Extern) *ast.Function {
+	return &ast.Function{Name: e.Name, Params: e.Params, Result: e.Result}
+}
+
+func (g *cGenerator) externalDecl(e *ast.Extern) {
+	fn := externalHead(e)
+	g.parameterStruct(fn)
+	types, args := []string{}, []string{}
+	for _, p := range fn.Params {
+		types = append(types, g.cType(g.resolve(p.Type)))
+		args = append(args, "chd_args->"+user(p.Name.Text))
+	}
+	if len(types) == 0 {
+		types = append(types, "void")
+	}
+	result, params := g.cType(g.resolve(fn.Result)), strings.Join(types, ", ")
+	symbol := string(e.Symbol.Value)
+	out := &g.declarations
+	fmt.Fprintf(out, "extern %s chdx_%s(%s) __asm__(chd_stringify(__USER_LABEL_PREFIX__) %q);\n", result, symbol, params, symbol)
+	fmt.Fprintf(out, "static %s (*const chd_keep_%s)(%s) __attribute__((used)) = &chdx_%s;\n", result, symbol, params, symbol)
+	ret := ""
+	if fn.Result != nil {
+		ret = "return "
+	}
+	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn), ret, symbol, strings.Join(args, ", "))
 }
 
 func (g *cGenerator) function(fn *ast.Function) {

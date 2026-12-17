@@ -1,7 +1,6 @@
 package check
 
 import (
-	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -10,29 +9,6 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
-
-func TestPendingV003Syntax(t *testing.T) {
-	for _, source := range []string{
-		"@extern \"f\" fn f()\nfn main() {}",
-		"fn f() -> Option[i64] {\n    return Some(checked_add(1, 2)?)\n}\n@extern \"g\" fn g()\nfn main() {\n    defer print(1)\n}",
-	} {
-		t.Run(source, func(t *testing.T) {
-			source, at := marked(t, source)
-			tree := parse(t, source)
-			want := lexer.Diagnostic{Position: at, Code: "E2001", Message: "syntax not implemented yet"}
-			if d := Check(tree); d == nil || *d != want {
-				t.Fatalf("Check gave %+v, want %+v", d, want)
-			}
-			if copies, d := Copies(tree); copies != nil || d == nil || *d != want {
-				t.Fatalf("Copies gave %v, %+v, want no copies and %+v", copies, d, want)
-			}
-			var c bytes.Buffer
-			if costs, d, err := Translate(tree, "test.chi", false, &c); costs != nil || d == nil || *d != want || err != nil || c.Len() != 0 {
-				t.Fatalf("Translate gave %v, %+v, %v and %d C bytes", costs, d, err, c.Len())
-			}
-		})
-	}
-}
 
 func parse(t *testing.T, source string) *ast.Program {
 	t.Helper()
