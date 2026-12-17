@@ -230,7 +230,7 @@ The additions name `run --record <file>`, `run --replay <file>` and
 
 An arm for all other cases, conditions in arms, patterns inside patterns,
 comparing unions with `==`, a `Result` without a value, and strings as
-parameters or results of C functions. Samples decide which of them come (D14). Whether checked index types come
+parameters or results of C functions. Samples decide which of them come (D14). Whether checked index types are included
 is decided in v0.0.4 (#274).
 
 ## Alternatives not taken

@@ -1,6 +1,6 @@
 # Additions planned for v0.0.3
 
-Five additions that the [roadmap](roadmap.md) did not have; 3 has since moved to v0.0.4. The maintainer
+Five additions that the [roadmap](roadmap.md) did not have; addition 3 has since moved to v0.0.4. The maintainer
 approved their direction on 2026-12-16, with the conditions below. "Approved"
 lists those conditions; "Open" lists what the specification of v0.0.3 (for 3, v0.0.4) has to
 settle and is not decided. Messages and file names in the examples are
