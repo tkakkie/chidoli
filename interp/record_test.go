@@ -349,9 +349,20 @@ extern "put" fn put(x: i64)
 		{"loop one short", "fn main() {\n    for i in 0..3 {\n        put(i)\n    }\n}\n", "call put 0 =\ncall put 1 =\n", "", "R0601 7:9"},
 		{"declared, not called", "fn main() {\n    print(1)\n}\n", "", "1\n", ""},
 	}
+	// A stop runs no registered call (7.12), also one of the replay.
+	cases = append(cases,
+		replayCase{"misfit with calls registered", "fn main() {\n    defer print(99)\n    defer put(1)\n    print(clock_ns())\n}\n", "call put 1 =\ncall put 1 =\n", "", "R0601 8:11"},
+		replayCase{"misfit in a registered call", "fn main() {\n    defer print(99)\n    defer put(1)\n    print(8)\n}\n", "call put 2 =\n", "8\n", "R0601 7:11"},
+	)
 	for i := range cases {
 		cases[i].src = decls + cases[i].src
 	}
+	// Two arguments that each take a line, from left to right (10.9).
+	const pair = "extern \"pair\" fn pair(a: i64, b: i64)\n\nfn main() {\n    pair(clock_ns(), clock_ns())\n}\n"
+	cases = append(cases,
+		replayCase{"two clocks", pair, "clock 1\nclock 2\ncall pair 1 2 =\n", "", ""},
+		replayCase{"two clocks, other order", pair, "clock 1\nclock 2\ncall pair 2 1 =\n", "", "R0601 4:5"},
+	)
 	// Programs that take nothing from outside.
 	const plain = "fn main() {\n    print(1)\n}\n"
 	cases = append(cases,
@@ -648,6 +659,34 @@ func TestRecordMemory(t *testing.T) {
 		if first == 0 || most > first+1<<20 {
 			t.Errorf("%s: the heap grew from %d to %d bytes", name, first, most)
 		}
+	}
+}
+
+// TestOpenRecordMemory checks the same for the check and the copy together
+// (18.1). A long incomplete line of one part needs no memory at all for what it
+// holds, so the sum of all requests tells, whatever the collector does.
+func TestOpenRecordMemory(t *testing.T) {
+	const size = 8 << 20
+	path := filepath.Join(t.TempDir(), "a.rec")
+	if err := os.WriteFile(path, []byte(testHead), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(path, size); err != nil { // the rest is zero bytes
+		t.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rec, err := OpenRecord(path, nil)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rec.Close()
+	if info, err := rec.file.Stat(); err != nil || info.Size() != size {
+		t.Errorf("the copy is not whole: %v, %v", info, err)
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 1<<20 {
+		t.Errorf("OpenRecord asked for %d bytes for a record of %d", got, size)
 	}
 }
 

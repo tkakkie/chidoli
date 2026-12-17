@@ -135,11 +135,23 @@ fn main() {
 		os.Symlink("a.rec", "link.rec"),
 		os.Symlink("dir.rec", "dirlink.rec"),
 		os.Symlink("loop.rec", "loop.rec"),
-		syscall.Mkfifo("fifo.rec", 0o644), // opening it would wait forever
+		syscall.Mkfifo("fifo.rec", 0o644),
 		os.Chmod("secret.rec", 0),
 	); err != nil {
 		t.Fatal(err)
 	}
+	// Opening the FIFO must not happen (18.1). If it does, it gives a good
+	// record, so that its case fails at once; otherwise this waits to the end.
+	fifo, err := filepath.Abs("fifo.rec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		if f, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
+			f.WriteString(head + "call abs -3 = 3\n")
+			f.Close()
+		}
+	}()
 	const usage = "usage error"
 	cases := []struct {
 		args           string
