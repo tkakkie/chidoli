@@ -62,9 +62,13 @@ fn main() {
 | `run` | Building succeeds, the program exits 0, standard error is empty, and standard output matches |
 
 `stop` and `run` tests are also run on the reference interpreter with the same
-pass conditions. `compile-error` tests are not run on the interpreter. A `stop` or `run` test whose program
-declares an external function uses only functions of the C library, and is not run on the interpreter as above. The compiler builds and runs it once as
-above and once more with `--record`; then the compiler and the interpreter each run it with `--replay` and without `--virtual-clock`. All four have the same pass conditions.
+pass conditions. `compile-error` tests are not run on the interpreter. External functions change how
+a `stop` or `run` test is compared, not whether it is. A program that declares some uses only functions of the C library. The compiler builds and runs it as above, and once more with
+`--record` too, with the same pass conditions.
+
+- If the record has no `call` line, the run called no external function, and the interpreter runs the test as every other.
+- If it has one, the interpreter runs the test as above too, but must exit with code 2 at the first such call, with the beginning of the expected standard output that 12.5 asks for. Then the
+  compiler and the interpreter each run it with `--replay` of this record, without `--virtual-clock`, with the same pass conditions as the first run.
 
 **15.4** A `compile-error` test contains exactly one error, except a test
 of how 13.3 chooses (by anchor, by code at a shared anchor, or by phase) or of section 17:
@@ -162,10 +166,14 @@ pairs of files in `tests/v0.0.3/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
 
-The compiler's own tests cover what these programs cannot: external functions in C files of the tests, with every type as a parameter and as a
-result, with 127 parameters, and with names that the runtime uses itself; a missing one, called and not called; each end of a `--link` file; and every
+The compiler's own tests cover what these programs cannot, above all the calls of C functions (10.9, 19), which no comparison with the interpreter sees. External functions in C files of the
+tests check every argument that they get and return values that the program checks, at the limits of each type, with Clang, with GCC and with `--sanitize`: every type as a parameter and as a
+result, mixed types in one call, no parameters and 127, no result, and names that the runtime uses itself; a missing one, called and not called; each end of a `--link` file; and every
 usage error and C compiler failure of section 12, with exit code 2.
 
 **15.8** Recording and replaying (section 18) is tested with functions of the C library. The compiler makes the record; the compiler and
-the interpreter replay it, without the `--virtual-clock` of 15.3. The run and both replays agree, for a normal end and for a stop; each way to differ from the record gives its
-code; and NaN, negative zero and the limits of every type come back unchanged.
+the interpreter replay it, without the `--virtual-clock` of 15.3. The run and both replays agree, for a normal end and for a stop; and NaN, negative zero and the limits of every type come back unchanged.
+
+Records that do not fit are compared as strictly, on the compiler and the interpreter: no line left at a call; lines left at the end of `main`; another kind of line, another name, another argument, another number
+of arguments, a result of another type, missing or not wanted; an incomplete last line; and a stop of the program with lines left. Both give the same standard output, exit code, stop code and place. A record that 18.4 refuses gives exit code 2 and no standard
+output on both.

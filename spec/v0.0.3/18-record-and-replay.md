@@ -56,7 +56,7 @@ A hash that differs from that of the source is no error, so that a corrected pro
 such a replay stops with R0601 or R0602, the message (13.2) says that the program is not the one that was recorded.
 
 **18.5** What a replay reproduces. If the external functions keep to 10.9, a replay of a run of the same program gives
-the same output of `print`, the same exit code and the same stop, in the compiler and in the interpreter (12.5). This leaves out runs that ended with the exit codes 103 and 104,
+the same output of `print`, the same exit code and the same stop as that run. With any program and any record, the compiler and the interpreter agree as 12.5 says. This leaves out runs that ended with the exit codes 103 and 104,
 from outside, or in an external function; a replay of the last one stops with R0601 at that call. What external functions write or show themselves does not
 appear in a replay.
 

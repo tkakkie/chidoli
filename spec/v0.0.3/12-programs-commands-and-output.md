@@ -107,12 +107,17 @@ retrying only the part not yet written.
   are usage errors too, and a usage error exits with code 2 before the
   program runs. It need not detect compile errors;
   its behavior on a program the compiler rejects is unspecified.
-- For an accepted program that calls no external function in this run, with `--virtual-clock`, the two must agree
+- For an accepted program run with `--virtual-clock` that calls no external function in this run, whether it declares some or not, the two must agree
   exactly on: the exit code, standard output, and the first line of standard
   error (stop code, path, line and column). The message text after the column
   may differ.
-- The same holds for an accepted program and a record that are both run with `--replay` (section 18).
-- Apart from that, what an external function does, and everything that depends on it, is outside the agreement.
+- A run that calls external functions is compared by its record: for an accepted program and the same record, both run with `--replay` (section 18), the two must agree exactly on
+  the same things. This includes a record that ends too early, has lines left or does not fit a call (R0601, R0602), and one that 18.4 refuses before the program
+  starts, with exit code 2 from both.
+- Without `--replay`, such a run with `--virtual-clock` agrees up to the first call of an external function: what the interpreter has written to standard output by then is
+  what the compiled program has written when it calls the function.
+- Outside the agreement is only what an external function itself does, with its side effects. That the compiled program passes it the right arguments
+  and takes its result rightly is tested on its own (15.7).
 - Without `--virtual-clock` and without `--replay`, results that depend on `clock_ns()` values may
   differ.
 - With or without it, whether and where a program ends with exit code 103
