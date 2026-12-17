@@ -54,6 +54,8 @@ type Program struct {
 	Decls []Decl
 	// ExprCount is the number of expressions, with IDs starting at zero.
 	ExprCount int
+	// TokenCount includes line endings and EOF.
+	TokenCount int
 }
 
 type Function struct {

@@ -70,6 +70,179 @@ fn main() {
 	}
 }
 
+func translateConstantData(t *testing.T, source string) string {
+	t.Helper()
+	var out strings.Builder
+	_, diagnostic, err := Translate(parse(t, source), "constants.chi", false, &out)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	return out.String()
+}
+
+func checkConstantStorage(t *testing.T, code, name string, static, startup bool) {
+	t.Helper()
+	if got := strings.Contains(code, " chdu_"+name+" = {"); got != static {
+		t.Errorf("%s has static initializer = %t, want %t", name, got, static)
+	}
+	if !static && !strings.Contains(code, " chdu_"+name+";\n") {
+		t.Errorf("%s has no uninitialized declaration", name)
+	}
+	if got := strings.Contains(code, "(&chdu_"+name+");"); got != startup {
+		t.Errorf("%s has startup initializer = %t, want %t", name, got, startup)
+	}
+}
+
+func TestCConstantEntryLimit(t *testing.T) {
+	const source = `let nested: [2][8]bool = filled(filled(true))
+let wide: [3][8]bool = [filled(true), filled(true), zeroed()]
+let at_limit: Option[[15]bool] = Some(filled(true))
+let over_limit: Option[[16]bool] = Some(filled(true))
+
+fn main() {}
+`
+	code := translateConstantData(t, source)
+	for _, name := range []string{"nested", "at_limit"} {
+		checkConstantStorage(t, code, name, true, false)
+	}
+	for _, name := range []string{"wide", "over_limit"} {
+		checkConstantStorage(t, code, name, false, true)
+	}
+}
+
+func TestCConstantInitializerByteLimit(t *testing.T) {
+	field := strings.Repeat("f", 255)
+	const suffix = " = (uint8_t)UINT64_C(1), }"
+	nameBytes := 1024 - len("{") - 3*len(".chdu_"+field) - len(".chdu_") - len(suffix)
+	for _, extra := range []int{0, 1} {
+		leaf := strings.Repeat("f", nameBytes+extra)
+		source := fmt.Sprintf(`struct Leaf {
+    %s: u8
+}
+struct First {
+    %[2]s: Leaf
+}
+struct Second {
+    %[2]s: First
+}
+struct Third {
+    %[2]s: Second
+}
+
+let data = Third{%[2]s: Second{%[2]s: First{%[2]s: Leaf{%[1]s: 1}}}}
+
+fn main() {
+    let result = data.%[2]s.%[2]s.%[2]s.%[1]s
+    print(result == 1)
+}
+`, leaf, field)
+		code := translateConstantData(t, source)
+		checkConstantStorage(t, code, "data", extra == 0, extra != 0)
+		if extra == 0 {
+			want := " chdu_data = {" + strings.Repeat(".chdu_"+field, 3) + ".chdu_" + leaf + suffix
+			if !strings.Contains(code, want+";\n") {
+				t.Fatal("missing the 1024-byte initializer")
+			}
+		}
+	}
+}
+
+func TestCConstantProgramByteLimit(t *testing.T) {
+	for _, last := range []string{"1000000000", "10000000000"} {
+		source := fmt.Sprintf(`let a: [16]i64 = filled(7000)
+let b: [16]bool = filled(true)
+let c: [1]i64 = [%s]
+let d: [1]i64 = [9]
+
+fn main() {
+    print(a[0])
+}
+`, last)
+		// The 66 tokens give a 792-byte budget. The tables cost 520
+		// and 232 bytes, leaving 40 bytes for c's 40- or 41-byte initializer.
+		code := translateConstantData(t, source)
+		checkConstantStorage(t, code, "a", true, false)
+		checkConstantStorage(t, code, "b", true, false)
+		fits := last == "1000000000"
+		checkConstantStorage(t, code, "c", fits, !fits)
+		checkConstantStorage(t, code, "d", !fits, fits)
+	}
+}
+
+func TestCConstantObjectByteLimit(t *testing.T) {
+	const source = `struct Small {
+    head: u8
+    tail: [4095]u8
+}
+struct Large {
+    head: u8
+    tail: [4096]u8
+}
+
+let small = Small{head: 7, tail: zeroed()}
+let large = Large{head: 8, tail: zeroed()}
+let zeros: [16000000]u8 = zeroed()
+let nested_zeros = Large{head: 0, tail: filled(0)}
+let negative_zero = [-0.0]
+let some_zero: Option[u8] = Some(0)
+
+fn main() {}
+`
+	code := translateConstantData(t, source)
+	for _, name := range []string{"small", "negative_zero", "some_zero"} {
+		checkConstantStorage(t, code, name, true, false)
+	}
+	checkConstantStorage(t, code, "large", false, true)
+	for _, name := range []string{"zeros", "nested_zeros"} {
+		checkConstantStorage(t, code, name, false, false)
+	}
+	for _, declaration := range []string{"static chd_arr_2 chdu_zeros;", "static chdu_Large chdu_nested_zeros;"} {
+		if !strings.Contains(code, declaration) {
+			t.Errorf("missing %q", declaration)
+		}
+	}
+}
+
+func TestCConstantCopyExpansion(t *testing.T) {
+	var deep strings.Builder
+	deep.WriteString("let b0: [16]i64 = filled(7)\n")
+	field := strings.Repeat("f", 60)
+	memberType := "[16]i64"
+	for i := 1; i <= 100; i++ {
+		record := fmt.Sprintf("B%d", i)
+		fmt.Fprintf(&deep, "struct %s {\n    %s: %s\n}\nlet b%d = %s{%s: copy(b%d)}\n",
+			record, field, memberType, i, record, field, i-1)
+		memberType = record
+	}
+	const arrays = `let row: [2]i64 = filled(7)
+let square: [2][2]i64 = filled(copy(row))
+let cube: [2][2][2]i64 = filled(copy(square))
+let a: [2][2][2][2]i64 = filled(copy(cube))
+`
+	const main = "\nfn main() {}\n"
+	empty := translateConstantData(t, main)
+	for _, test := range []struct{ name, source, copyOf string }{
+		{"deep", deep.String(), "b100"},
+		{"arrays", arrays, "a"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString(test.source)
+			for i := range 500 {
+				fmt.Fprintf(&source, "let c%d = copy(%s)\n", i, test.copyOf)
+			}
+			source.WriteString(main)
+			code := translateConstantData(t, source.String())
+			if size := len(code) - len(empty); size >= 25*source.Len() {
+				t.Errorf("generated %d bytes beyond the runtime for %d bytes of source", size, source.Len())
+			}
+			if code != translateConstantData(t, source.String()) {
+				t.Fatal("C output differs across translations")
+			}
+		})
+	}
+}
+
 func TestCBodyTypedefs(t *testing.T) {
 	const source = `fn first() {
     var local: [2][0]u8

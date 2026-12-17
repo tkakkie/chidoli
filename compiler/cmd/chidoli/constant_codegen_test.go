@@ -1,11 +1,51 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// 14.5. A shallow nonzero field isolates the type-depth limit from
+// the initializer's designator length.
+func TestConstantDataDepth(t *testing.T) {
+	for _, depth := range []int{256, 257} {
+		t.Run(fmt.Sprint(depth), func(t *testing.T) {
+			source := fmt.Sprintf(`struct Deep {
+    number: u8
+    nested: %su8
+}
+
+let data = Deep{number: 7, nested: zeroed()}
+let zeros = Deep{number: 0, nested: zeroed()}
+
+fn main() {
+    print(data.number)
+    print(data.nested.len)
+    print(zeros.number)
+}
+`, strings.Repeat("[1]", depth-1))
+			cFile := filepath.Join(t.TempDir(), "depth.c")
+			runProgram(t, source, "7\n1\n0\n", "", "--emit-c", cFile)
+			c, err := os.ReadFile(cFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code := string(c)
+			if got := strings.Contains(code, "static const chdu_Deep chdu_data = {"); got != (depth == 256) {
+				t.Errorf("depth %d has static initializer = %t", depth, got)
+			}
+			if got := strings.Contains(code, "(&chdu_data);"); got != (depth == 257) {
+				t.Errorf("depth %d has startup initializer = %t", depth, got)
+			}
+			if !strings.Contains(code, "\nstatic chdu_Deep chdu_zeros;\n") || strings.Contains(code, "(&chdu_zeros);") {
+				t.Errorf("depth %d did not use implicit zero storage", depth)
+			}
+		})
+	}
+}
 
 // 5.5, 6.9, 14.3, 14.14. The named values fit in static initializers.
 // Repeating each value 17 times exercises the same values at startup.

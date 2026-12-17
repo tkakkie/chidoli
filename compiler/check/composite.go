@@ -129,6 +129,9 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin, want *checkedType)
 			elem = want.elem
 		}
 		return computed(want, []expression{c.builtinArgument(n, b, 0, elem, true)}, func(v []*value) *value {
+			if want.length == 0 || v[0].isZero() {
+				return &value{}
+			}
 			return &value{repeated: v[0]}
 		})
 	default:
@@ -219,8 +222,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 }
 
 func composite(t *checkedType, args []expression) expression {
-	// Clone the operands because execute reuses their backing slice.
-	return computed(t, args, func(v []*value) *value { return &value{elements: slices.Clone(v)} })
+	return taggedValue(t, 0, args...)
 }
 
 func (c *checker) caseValue(n *ast.CaseValue) expression {
@@ -265,6 +267,17 @@ func (c *checker) caseValue(n *ast.CaseValue) expression {
 
 func taggedValue(t *checkedType, tag int, args ...expression) expression {
 	return computed(t, args, func(v []*value) *value {
+		// Clone stored operands because execute reuses their backing slice.
+		if tag == 0 {
+			// Preserve implicit storage initialization even when the source
+			// builds a zero value through several layers of composites.
+			for _, child := range v {
+				if !child.isZero() {
+					return &value{elements: slices.Clone(v)}
+				}
+			}
+			return &value{}
+		}
 		return &value{tag: tag, elements: slices.Clone(v)}
 	})
 }
