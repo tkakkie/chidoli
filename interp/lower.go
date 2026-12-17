@@ -21,7 +21,9 @@ const (
 	opForRangeCheck
 	opForRangeNext
 	opOpenArena
-	opCloseArenas
+	opDefer
+	opEndDefer
+	opLeave
 	opPlaceIdent
 	opPlaceField
 	opCheckPlaceIndexBase
@@ -41,6 +43,8 @@ const (
 	opPushArgBorrow
 	opPushArgRefSlice
 	opCallUser
+	opCallExtern
+	opQuestion
 	opReturnVal
 	opReturnVoid
 	opBuiltin
@@ -73,20 +77,25 @@ type instr struct {
 }
 
 type loopTarget struct {
-	arenaDepth    int
+	leaveDepth    int
 	breakJumps    []int
 	continueJumps []int
 }
 
 type lowerer struct {
-	code        []instr
-	arenaDepth  int
+	code []instr
+	fn   *FnDecl // nil for a constant expression
+	// leaveDepth is the number of things to do on leaving (leaveItem) of all
+	// blocks around the current place. The source tells it: a defer stands
+	// directly in its block, and a statement that no path reaches is an error
+	// (8.6).
+	leaveDepth  int
 	loops       []loopTarget
 	placeVisits *uint64
 }
 
 func lowerFunc(fn *FnDecl, placeVisits *uint64) []instr {
-	l := lowerer{placeVisits: placeVisits}
+	l := lowerer{fn: fn, placeVisits: placeVisits}
 	l.lowerBlock(fn.Body)
 	l.emit(instr{op: opReturnVoid})
 	return l.code
@@ -109,10 +118,28 @@ func (l *lowerer) patch(idx, target int) {
 	l.code[idx].arg = target
 }
 
+// leaveTo leaves the blocks inside the place where the depth was depth. Every
+// way out of a block comes here: its end, break, continue, return and `?`.
+func (l *lowerer) leaveTo(depth int) {
+	if l.leaveDepth > depth {
+		l.emit(instr{op: opLeave, arg: depth})
+	}
+}
+
+// lowerReturn leaves the function. The value it returns, if any, is on the
+// operand stack already, so no registered call can change it (7.12).
+func (l *lowerer) lowerReturn(op opKind) {
+	l.leaveTo(0)
+	l.emit(instr{op: op})
+}
+
 func (l *lowerer) lowerBlock(b *Block) {
+	depth := l.leaveDepth
 	for _, st := range b.Stmts {
 		l.lowerStmt(st)
 	}
+	l.leaveTo(depth)
+	l.leaveDepth = depth
 }
 
 func (l *lowerer) lowerStmt(st Stmt) {
@@ -145,6 +172,12 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		if s.Call.Typ != nil {
 			l.emit(instr{op: opPopN, arg: 1})
 		}
+	case *DeferStmt:
+		idx := l.emit(instr{op: opDefer})
+		l.lowerCall(s.Call)
+		l.emit(instr{op: opEndDefer})
+		l.patch(idx, len(l.code))
+		l.leaveDepth++
 	case *IfStmt:
 		l.lowerExpr(s.Cond)
 		jFalse := l.emit(instr{op: opJumpIfFalse})
@@ -162,7 +195,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		l.lowerExpr(s.End)
 		checkPC := len(l.code)
 		jExit := l.emit(instr{op: opForRangeCheck, arg2: s.Slot, typ: s.IterType})
-		l.loops = append(l.loops, loopTarget{arenaDepth: l.arenaDepth})
+		l.loops = append(l.loops, loopTarget{leaveDepth: l.leaveDepth})
 		l.lowerBlock(s.Body)
 		lt := l.loops[len(l.loops)-1]
 		l.loops = l.loops[:len(l.loops)-1]
@@ -184,7 +217,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 			l.lowerExpr(s.Cond)
 			jExit = l.emit(instr{op: opJumpIfFalse})
 		}
-		l.loops = append(l.loops, loopTarget{arenaDepth: l.arenaDepth})
+		l.loops = append(l.loops, loopTarget{leaveDepth: l.leaveDepth})
 		l.lowerBlock(s.Body)
 		lt := l.loops[len(l.loops)-1]
 		l.loops = l.loops[:len(l.loops)-1]
@@ -202,28 +235,25 @@ func (l *lowerer) lowerStmt(st Stmt) {
 	case *ArenaStmt:
 		l.lowerExpr(s.Capacity)
 		l.emit(instr{op: opOpenArena, arg: s.Slot, pos: s.Pos})
-		l.arenaDepth++
+		depth := l.leaveDepth
+		l.leaveDepth++
 		l.lowerBlock(s.Body)
-		l.arenaDepth--
-		l.emit(instr{op: opCloseArenas, arg: 1})
+		l.leaveTo(depth)
+		l.leaveDepth = depth
 	case *BreakStmt:
 		lt := &l.loops[len(l.loops)-1]
-		if n := l.arenaDepth - lt.arenaDepth; n > 0 {
-			l.emit(instr{op: opCloseArenas, arg: n})
-		}
+		l.leaveTo(lt.leaveDepth)
 		lt.breakJumps = append(lt.breakJumps, l.emit(instr{op: opJump}))
 	case *ContinueStmt:
 		lt := &l.loops[len(l.loops)-1]
-		if n := l.arenaDepth - lt.arenaDepth; n > 0 {
-			l.emit(instr{op: opCloseArenas, arg: n})
-		}
+		l.leaveTo(lt.leaveDepth)
 		lt.continueJumps = append(lt.continueJumps, l.emit(instr{op: opJump}))
 	case *ReturnStmt:
 		if s.Value != nil {
 			l.lowerExpr(s.Value)
-			l.emit(instr{op: opReturnVal})
+			l.lowerReturn(opReturnVal)
 		} else {
-			l.emit(instr{op: opReturnVoid})
+			l.lowerReturn(opReturnVoid)
 		}
 	case *MatchStmt:
 		// opMatch pops the value and jumps to the arm of its case, which
@@ -361,6 +391,11 @@ func (l *lowerer) lowerExpr(e Expr) {
 			l.lowerExpr(a)
 		}
 		l.emit(instr{op: opMakeCase, typ: x.Typ, arg: x.CaseIdx})
+	case *QuestionExpr:
+		l.lowerExpr(x.Operand)
+		idx := l.emit(instr{op: opQuestion, typ: x.Operand.GetType(), typ2: l.fn.ReturnType})
+		l.lowerReturn(opReturnVal)
+		l.patch(idx, len(l.code))
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}
@@ -388,6 +423,11 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 			}
 		}
 		l.emit(instr{op: opCallUser, fn: call.Fn, pos: call.NamePos, arg: borrows})
+	case CallExtern:
+		for _, arg := range call.Args {
+			l.lowerExpr(arg)
+		}
+		l.emit(instr{op: opCallExtern, name: call.Name, pos: call.NamePos})
 	case CallConv:
 		l.lowerExpr(call.Args[0])
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})

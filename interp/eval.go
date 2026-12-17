@@ -126,6 +126,7 @@ type StopError struct {
 	Msg        string
 	IsWriteErr bool
 	IsMemErr   bool
+	IsExtern   bool // a call of an external function, which the interpreter cannot make (12.5)
 	IsInternal bool
 }
 
@@ -136,14 +137,25 @@ type RunOptions struct {
 	FreeArena    func([]byte)
 }
 
+// leaveItem is one thing to do when a block is left (7.12, 7.9): the end of an
+// arena, or, if arena is nil, the registered call whose code is at callPC.
+type leaveItem struct {
+	arena  *arenaObj
+	callPC int
+}
+
 type frame struct {
-	fn         *FnDecl
-	code       []instr
-	pc         int
-	locals     []localSlot
+	fn     *FnDecl
+	code   []instr
+	pc     int
+	locals []localSlot
+	// resumePC is where the code goes on after the registered call that runs.
+	resumePC   int
 	opBase     int
-	arenaBase  int
+	placeBase  int
+	argBase    int
 	borrowBase int
+	leaveBase  int
 }
 
 type evaluator struct {
@@ -152,7 +164,7 @@ type evaluator struct {
 	operands        []Value
 	places          []placeRef
 	callArgs        []localSlot
-	openArenas      []*arenaObj
+	leaveItems      []leaveItem // of all blocks that are entered, the innermost last
 	virtualClock    bool
 	clockCalls      uint64
 	startTime       time.Time
@@ -489,7 +501,12 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowC
 	}
 	defer func() {
 		borrowChecks = ev.borrowChecks
-		ev.closeArenasTo(0)
+		// A stop runs no registered call (7.12); the memory goes back.
+		for _, it := range ev.leaveItems {
+			if it.arena != nil {
+				ev.closeArena(it.arena)
+			}
+		}
 		if r := recover(); r != nil {
 			if se, ok := r.(*StopError); ok {
 				stop = se
@@ -538,7 +555,7 @@ func (ev *evaluator) evalConstExpr(e Expr) (val Value, stop *StopError) {
 	ev.operands = ev.operands[:0]
 	ev.places = ev.places[:0]
 	ev.callArgs = ev.callArgs[:0]
-	ev.openArenas = ev.openArenas[:0]
+	ev.leaveItems = ev.leaveItems[:0]
 	ev.popBorrows(len(ev.pendingBorrows))
 	ev.pushFrame(nil, lowerExpr(e), 0)
 	ev.exec()

@@ -58,8 +58,10 @@ func (ev *evaluator) pushFrame(fn *FnDecl, code []instr, numArgs int) {
 		pc:         0,
 		locals:     locals,
 		opBase:     len(ev.operands),
-		arenaBase:  len(ev.openArenas),
+		placeBase:  len(ev.places),
+		argBase:    len(ev.callArgs),
 		borrowBase: len(ev.pendingBorrows),
+		leaveBase:  len(ev.leaveItems),
 	})
 }
 
@@ -73,31 +75,54 @@ func (ev *evaluator) closeArena(ar *arenaObj) {
 	ev.arenaBudgetUsed -= ar.capacity
 }
 
-func (ev *evaluator) closeArenasCount(n int) {
-	for i := 0; i < n; i++ {
-		last := len(ev.openArenas) - 1
-		ar := ev.openArenas[last]
-		ev.openArenas[last] = nil
-		ev.openArenas = ev.openArenas[:last]
-		ev.closeArena(ar)
+// leaveBlocks leaves blocks of the function from the inside out until only the
+// first keep things to do on leaving are left: it runs each registered call,
+// the last one first, and ends each arena (7.12). A registered call is code of
+// the function itself: opEndDefer goes on with the opLeave that started it.
+func (ev *evaluator) leaveBlocks(fr *frame, keep int) {
+	// What a statement borrowed has ended before its block is left, so a
+	// registered call is watched for its own borrows only.
+	if len(ev.pendingBorrows) != fr.borrowBase {
+		internalf("block left with pending borrows")
+	}
+	base := fr.leaveBase + keep
+	if len(ev.leaveItems) < base {
+		internalf("block left twice")
+	}
+	for len(ev.leaveItems) > base {
+		last := len(ev.leaveItems) - 1
+		it := ev.leaveItems[last]
+		ev.leaveItems[last] = leaveItem{}
+		ev.leaveItems = ev.leaveItems[:last]
+		if it.arena == nil {
+			fr.resumePC = fr.pc - 1
+			fr.pc = it.callPC
+			return
+		}
+		ev.closeArena(it.arena)
 	}
 }
 
-func (ev *evaluator) closeArenasTo(base int) {
-	if n := len(ev.openArenas) - base; n > 0 {
-		ev.closeArenasCount(n)
-	}
+// truncate cuts s to n elements and clears the rest.
+func truncate[T any](s []T, n int) []T {
+	clear(s[n:])
+	return s[:n]
 }
 
-func (ev *evaluator) unwindFrame(fr frame) {
-	ev.closeArenasTo(fr.arenaBase)
-	if len(ev.operands) > fr.opBase {
-		clear(ev.operands[fr.opBase:])
-		ev.operands = ev.operands[:fr.opBase]
+// dropTemporaries forgets what the statements of a function have evaluated so
+// far but not used yet.
+func (ev *evaluator) dropTemporaries(fr *frame) {
+	ev.operands = truncate(ev.operands, fr.opBase)
+	ev.places = truncate(ev.places, fr.placeBase)
+	ev.callArgs = truncate(ev.callArgs, fr.argBase)
+	ev.popBorrows(len(ev.pendingBorrows) - fr.borrowBase)
+}
+
+func (ev *evaluator) unwindFrame(fr *frame) {
+	if len(ev.leaveItems) != fr.leaveBase {
+		internalf("function left before its blocks")
 	}
-	if n := len(ev.pendingBorrows) - fr.borrowBase; n > 0 {
-		ev.popBorrows(n)
-	}
+	ev.dropTemporaries(fr)
 	if fr.fn != nil {
 		ev.stackUsed -= fr.fn.FrameCost
 	}
@@ -301,10 +326,18 @@ func (ev *evaluator) exec() {
 			ar := &arenaObj{id: ev.nextID(), capacity: capVal}
 			ar.mem = &memObj{id: ev.nextID(), arena: ar, buf: buf}
 			fr.locals[ins.arg] = localSlot{ref: ar}
-			ev.openArenas = append(ev.openArenas, ar)
+			ev.leaveItems = append(ev.leaveItems, leaveItem{arena: ar})
 
-		case opCloseArenas:
-			ev.closeArenasCount(ins.arg)
+		case opDefer:
+			// The code of the call follows; it runs only on leaving.
+			ev.leaveItems = append(ev.leaveItems, leaveItem{callPC: fr.pc})
+			fr.pc = ins.arg
+
+		case opEndDefer:
+			fr.pc = fr.resumePC
+
+		case opLeave:
+			ev.leaveBlocks(fr, ins.arg)
 
 		case opPlaceIdent:
 			var s localSlot
@@ -545,13 +578,34 @@ func (ev *evaluator) exec() {
 			ev.stackUsed += ins.fn.FrameCost
 			ev.pushFrame(ins.fn, ins.fn.code, len(ins.fn.Params))
 
+		case opCallExtern:
+			panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: "call of the external function " + ins.name})
+
+		case opQuestion:
+			// Some or Ok gives its payload and jumps on. None or Err makes the
+			// value that the function returns, of its own result type, and drops
+			// the rest of the statement; the code that returns it follows (7.11).
+			b := ev.popOp().bytes()
+			goesOn, leaves := questionCases(ins.typ)
+			if caseTag(ins.typ, b) == goesOn {
+				ev.pushOp(payloadOf(ins.typ, goesOn, b))
+				fr.pc = ins.arg
+				break
+			}
+			var v Value
+			if ins.typ.Cases[leaves].Payload != nil {
+				v = payloadOf(ins.typ, leaves, b)
+			}
+			ev.dropTemporaries(fr)
+			ev.pushOp(makeCase(ins.typ2, leaves, v))
+
 		case opReturnVal:
 			retVal := ev.popOp()
-			ev.unwindFrame(*fr)
+			ev.unwindFrame(fr)
 			ev.pushOp(retVal)
 
 		case opReturnVoid:
-			ev.unwindFrame(*fr)
+			ev.unwindFrame(fr)
 
 		case opBuiltin:
 			ev.execBuiltin(ins)
