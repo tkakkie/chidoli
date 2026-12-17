@@ -22,7 +22,8 @@
 # Antigravity runs with JSON output: its "response" becomes report.md and
 # its usage.total_tokens the tokens; output that is not such JSON is kept
 # as report.md unchanged.
-# Exits with the agent's status; 3 if a review changed files or commits;
+# Exits with the agent's status; 2 on a usage error or if scripts/tool
+# cannot be built; 3 if a review changed files or commits;
 # 4 if an earlier run's output cannot be removed (the agent does not run)
 # or the agent succeeded but report.md could not be written.
 set -euo pipefail
@@ -30,7 +31,8 @@ set -euo pipefail
 # A shell that starts this in the background makes it ignore SIGINT, which
 # bash cannot undo; start again with default signal handling.
 if [ -z "${CHIDOLI_SIGNALS_RESET:-}" ]; then
-  CHIDOLI_SIGNALS_RESET=1 exec perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$BASH" "$0" "$@"
+  tool=$("$(dirname "$0")/build-tool.sh") || exit 2
+  CHIDOLI_SIGNALS_RESET=1 exec "$tool" default-signals "$BASH" "$0" "$@"
 fi
 unset CHIDOLI_SIGNALS_RESET
 
@@ -38,7 +40,7 @@ unset CHIDOLI_SIGNALS_RESET
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
-  sed -n '2,27p' "$0" >&2
+  sed -n '2,28p' "$0" >&2
   exit 2
 fi
 
