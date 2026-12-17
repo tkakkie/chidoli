@@ -9,6 +9,35 @@ import (
 	"testing"
 )
 
+// 14.2. User names can collide with C header names and keywords.
+func TestTaggedCNameCollisions(t *testing.T) {
+	runProgram(t, `type EOF = distinct i64
+
+union FILE {
+    Value(EOF)
+}
+
+union NULL {
+    Value(i64)
+}
+
+fn main() {
+    let file = FILE.Value(EOF(7))
+    let number = NULL.Value(9)
+    match file {
+        FILE.Value(int) {
+            print(i64(int))
+        }
+    }
+    match number {
+        NULL.Value(value) {
+            print(value)
+        }
+    }
+}
+`, "7\n9\n", "")
+}
+
 // 5.16, 6.9. Both zeroed() and Second have no children in the checker.
 func TestPayloadlessGlobalTags(t *testing.T) {
 	runProgram(t, `union U {
