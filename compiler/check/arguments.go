@@ -2,10 +2,7 @@ package check
 
 import "github.com/tkakkie/chidoli/compiler/ast"
 
-var (
-	anyList   = &checkedType{kind: listKind}
-	byteSlice = &checkedType{kind: sliceKind, elem: primitives["u8"], size: 16}
-)
+var anyList = &checkedType{kind: listKind}
 
 func (c *checker) uncheckedArguments(n *ast.Call) {
 	for _, arg := range n.Args {
@@ -46,8 +43,8 @@ func (c *checker) unmarkedArgument(arg ast.Argument, want *checkedType, copyValu
 	return c.expr(arg.Value, want)
 }
 
-func (c *checker) borrowArgument(arg ast.Argument, want *checkedType, mutable bool) expression {
-	e := c.checkBorrow(arg, want, mutable)
+func (c *checker) borrowArgument(arg ast.Argument, want *checkedType, mutable, utf8Bytes bool) expression {
+	e := c.checkBorrow(arg, want, mutable, utf8Bytes)
 	c.recordBorrow(arg)
 	return e
 }
@@ -56,7 +53,7 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 	c.bodyInfo.expressions[ungroup(arg.Value).ExprID()].borrowed = true
 }
 
-func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable bool) expression {
+func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable, utf8Bytes bool) expression {
 	if !c.argumentMode(arg, mutable) {
 		return invalid()
 	}
@@ -78,7 +75,13 @@ func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable bool)
 		}
 		return c.expr(node, array)
 	}
-	e := c.borrowType(node, c.exprType(node, want), want)
+	e := c.exprType(node, want)
+	if utf8Bytes && e.known() && e.typ.kind == stringKind {
+		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take a slice, list or array of `u8`.")
+		e = invalid()
+	} else {
+		e = c.borrowType(node, e, want)
+	}
 	return c.recordBodyExpr(ungroup(node), e)
 }
 
@@ -90,13 +93,11 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 		return e
 	}
 	if want.kind == sliceKind && e.place() && (e.typ.array() || e.typ.kind == listKind) {
-		adapted := *want
-		adapted.kind, adapted.length = e.typ.kind, e.typ.length
-		return c.require(node, e, &adapted)
-	}
-	if want == byteSlice && e.typ.kind == stringKind {
-		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take a slice, list or array of `u8`.")
-		return invalid()
+		match := matchTypes(e.typ.elem, want.elem)
+		if match == matching && e.typ.array() && e.typ.length < 0 {
+			match = undetermined
+		}
+		return c.requireMatch(node, e, match)
 	}
 	return c.require(node, e, want)
 }
