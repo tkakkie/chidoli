@@ -9,9 +9,10 @@ func failf(format string, args ...any) {
 }
 
 type parser struct {
-	tokens      []Token
-	pos         int
-	noStructLit bool
+	tokens         []Token
+	pos            int
+	noStructLit    bool
+	notImplemented *NotImplementedError
 }
 
 func Parse(tokens []Token) (prog *Program, err error) {
@@ -25,7 +26,16 @@ func Parse(tokens []Token) (prog *Program, err error) {
 		}
 	}()
 	p := &parser{tokens: tokens}
-	return p.parseProgram(), nil
+	prog = p.parseProgram()
+	prog.NotImplemented = p.notImplemented
+	return prog, nil
+}
+
+// noteNotImplemented records the first construct that is not run yet.
+func (p *parser) noteNotImplemented(what string, pos Pos) {
+	if p.notImplemented == nil {
+		p.notImplemented = &NotImplementedError{What: what, Pos: pos}
+	}
 }
 
 func (p *parser) peek() Token {
@@ -74,6 +84,12 @@ func (p *parser) parseProgram() *Program {
 			prog.Funcs = append(prog.Funcs, p.parseFnDecl())
 		case TokStruct:
 			prog.Structs = append(prog.Structs, p.parseStructDecl())
+		case TokUnion:
+			prog.Unions = append(prog.Unions, p.parseUnionDecl())
+		case TokType:
+			prog.Distincts = append(prog.Distincts, p.parseDistinctDecl())
+		case TokExtern:
+			prog.Externs = append(prog.Externs, p.parseExternDecl())
 		case TokLet:
 			gl := p.parseLetDecl(false)
 			gl.IsGlobal = true
@@ -95,6 +111,16 @@ func (p *parser) parseProgram() *Program {
 func (p *parser) parseFnDecl() *FnDecl {
 	p.expect(TokFn)
 	nameTok := p.expect(TokIdent)
+	params := p.parseParams()
+	var retType TypeExpr
+	if p.peek().Kind == TokArrow {
+		p.next()
+		retType = p.parseType()
+	}
+	return &FnDecl{Name: nameTok.Text, Pos: nameTok.Pos, Params: params, RetType: retType, Body: p.parseBlock()}
+}
+
+func (p *parser) parseParams() []Param {
 	p.expect(TokLParen)
 	var params []Param
 	for p.peek().Kind != TokRParen {
@@ -115,12 +141,56 @@ func (p *parser) parseFnDecl() *FnDecl {
 		p.next()
 	}
 	p.expect(TokRParen)
+	return params
+}
+
+func (p *parser) parseExternDecl() *ExternDecl {
+	kw := p.expect(TokExtern)
+	p.noteNotImplemented("extern", kw.Pos)
+	cName := p.expect(TokString)
+	p.expect(TokFn)
+	nameTok := p.expect(TokIdent)
+	params := p.parseParams()
 	var retType TypeExpr
 	if p.peek().Kind == TokArrow {
 		p.next()
 		retType = p.parseType()
 	}
-	return &FnDecl{Name: nameTok.Text, Pos: nameTok.Pos, Params: params, RetType: retType, Body: p.parseBlock()}
+	return &ExternDecl{CName: cName.Text, Name: nameTok.Text, Pos: nameTok.Pos, Params: params, RetType: retType}
+}
+
+func (p *parser) parseUnionDecl() *UnionDecl {
+	p.expect(TokUnion)
+	nameTok := p.expect(TokIdent)
+	p.expect(TokLBrace)
+	p.skipNL()
+	var cases []CaseDecl
+	for p.peek().Kind != TokRBrace {
+		cName := p.expect(TokIdent)
+		var payload TypeExpr
+		if p.peek().Kind == TokLParen {
+			p.next()
+			payload = p.parseType()
+			p.expect(TokRParen)
+		}
+		cases = append(cases, CaseDecl{Name: cName.Text, Pos: cName.Pos, Payload: payload})
+		if p.peek().Kind == TokNL {
+			p.skipNL()
+		} else if p.peek().Kind != TokRBrace {
+			tok := p.peek()
+			failf("syntax error at %d:%d: expected newline after case, got %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
+		}
+	}
+	p.expect(TokRBrace)
+	return &UnionDecl{Name: nameTok.Text, Pos: nameTok.Pos, Cases: cases}
+}
+
+func (p *parser) parseDistinctDecl() *DistinctDecl {
+	p.expect(TokType)
+	nameTok := p.expect(TokIdent)
+	p.expect(TokEq)
+	p.expect(TokDistinct)
+	return &DistinctDecl{Name: nameTok.Text, Pos: nameTok.Pos, Base: p.parseType()}
 }
 
 func (p *parser) parseStructDecl() *StructDecl {
@@ -156,11 +226,22 @@ func (p *parser) parseType() TypeExpr {
 		return &ArrayTypeExpr{Len: lenExpr, Elem: p.parseType(), Pos: lbr.Pos}
 	}
 	tok := p.expect(TokIdent)
-	if tok.Text == "List" {
+	switch tok.Text {
+	case "List", "Option":
 		p.expect(TokLBracket)
 		elem := p.parseType()
 		p.expect(TokRBracket)
-		return &ListTypeExpr{Elem: elem, Pos: tok.Pos}
+		if tok.Text == "List" {
+			return &ListTypeExpr{Elem: elem, Pos: tok.Pos}
+		}
+		return &OptionTypeExpr{Elem: elem, Pos: tok.Pos}
+	case "Result":
+		p.expect(TokLBracket)
+		ok := p.parseType()
+		p.expect(TokComma)
+		err := p.parseType()
+		p.expect(TokRBracket)
+		return &ResultTypeExpr{Ok: ok, Err: err, Pos: tok.Pos}
 	}
 	return &NamedTypeExpr{Name: tok.Text, Pos: tok.Pos}
 }
@@ -194,6 +275,16 @@ func (p *parser) parseStmt() Stmt {
 		return p.parseForStmt()
 	case TokArena:
 		return p.parseArenaStmt()
+	case TokMatch:
+		return p.parseMatchStmt()
+	case TokDefer:
+		kw := p.next()
+		p.noteNotImplemented("defer", kw.Pos)
+		call, ok := p.parseExpr().(*CallExpr)
+		if !ok {
+			failf("syntax error at %d:%d: defer needs a call", kw.Pos.Line, kw.Pos.Col)
+		}
+		return &DeferStmt{Pos: kw.Pos, Call: call}
 	case TokBreak:
 		return &BreakStmt{Pos: p.next().Pos}
 	case TokContinue:
@@ -294,6 +385,41 @@ func (p *parser) parseArenaStmt() *ArenaStmt {
 	return &ArenaStmt{Name: nameTok.Text, Pos: arenaTok.Pos, Capacity: capExpr, Body: p.parseBlock()}
 }
 
+// parseMatchStmt reads `match e {` and its arms (3.18): each a pattern
+// `[Union.]Case[(name)]` and a block, on its own line.
+func (p *parser) parseMatchStmt() *MatchStmt {
+	kw := p.expect(TokMatch)
+	subject := p.parseExprNoStructLit()
+	p.expect(TokLBrace)
+	p.skipNL()
+	var arms []*MatchArm
+	for p.peek().Kind != TokRBrace {
+		first := p.expect(TokIdent)
+		arm := &MatchArm{Case: first.Text, CasePos: first.Pos, Slot: -1}
+		if p.peek().Kind == TokDot {
+			p.next()
+			c := p.expect(TokIdent)
+			arm.Union, arm.Case = first.Text, c.Text
+		}
+		if p.peek().Kind == TokLParen {
+			p.next()
+			b := p.expect(TokIdent)
+			arm.Binding, arm.BindingPos = b.Text, b.Pos
+			p.expect(TokRParen)
+		}
+		arm.Body = p.parseBlock()
+		arms = append(arms, arm)
+		if p.peek().Kind == TokNL {
+			p.skipNL()
+		} else if p.peek().Kind != TokRBrace {
+			tok := p.peek()
+			failf("syntax error at %d:%d: expected newline after arm, got %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
+		}
+	}
+	p.expect(TokRBrace)
+	return &MatchStmt{Pos: kw.Pos, Subject: subject, Arms: arms}
+}
+
 func isAssignOp(k TokenKind) bool {
 	switch k {
 	case TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq,
@@ -302,9 +428,11 @@ func isAssignOp(k TokenKind) bool {
 	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
 		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
+		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
-		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow:
+		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow,
+		TokQuestion:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected token kind: %d", k))
@@ -387,10 +515,40 @@ func (p *parser) parsePostfix() Expr {
 			idx := p.parseExprAllowStructLit()
 			p.expect(TokRBracket)
 			base = &IndexExpr{Base: base, Index: idx, LBracket: lbr.Pos}
+		} else if p.peek().Kind == TokQuestion {
+			q := p.next()
+			p.noteNotImplemented("?", q.Pos)
+			return &QuestionExpr{Operand: base, Pos: q.Pos}
 		} else {
 			return base
 		}
 	}
+}
+
+// parseArgs reads the arguments of a call or case value after its `(`,
+// with `mut` where a call has it, up to and including the `)`.
+func (p *parser) parseArgs() ([]Expr, []bool) {
+	var args []Expr
+	var argMut []bool
+	for p.peek().Kind != TokRParen {
+		isMut := false
+		if p.peek().Kind == TokMut {
+			p.next()
+			isMut = true
+		}
+		args = append(args, p.parseExprAllowStructLit())
+		argMut = append(argMut, isMut)
+		if p.peek().Kind != TokComma {
+			break
+		}
+		p.next()
+	}
+	p.expect(TokRParen)
+	return args, argMut
+}
+
+func isUpper(s string) bool {
+	return len(s) > 0 && s[0] >= 'A' && s[0] <= 'Z'
 }
 
 func (p *parser) parsePrimary() Expr {
@@ -430,27 +588,31 @@ func (p *parser) parsePrimary() Expr {
 		return &ArrayLitExpr{Pos: tok.Pos, Elems: elems}
 	case TokIdent:
 		p.next()
+		// An upper-case name followed by `.` begins a case value (3.6).
+		if isUpper(tok.Text) && p.peek().Kind == TokDot {
+			p.next()
+			c := p.expect(TokIdent)
+			cv := &CaseValueExpr{Union: tok.Text, Case: c.Text, Pos: tok.Pos}
+			if p.peek().Kind == TokLParen {
+				p.next()
+				cv.Args, _ = p.parseArgs()
+			}
+			return cv
+		}
+		// None, Some, Ok and Err are predeclared and never rebound (2.6).
+		if tok.Text == "None" {
+			return &CaseValueExpr{Case: tok.Text, Pos: tok.Pos}
+		}
 		if p.peek().Kind == TokLParen {
 			p.next()
-			var args []Expr
-			var argMut []bool
-			for p.peek().Kind != TokRParen {
-				isMut := false
-				if p.peek().Kind == TokMut {
-					p.next()
-					isMut = true
-				}
-				args = append(args, p.parseExprAllowStructLit())
-				argMut = append(argMut, isMut)
-				if p.peek().Kind != TokComma {
-					break
-				}
-				p.next()
+			args, argMut := p.parseArgs()
+			switch tok.Text {
+			case "Some", "Ok", "Err":
+				return &CaseValueExpr{Case: tok.Text, Pos: tok.Pos, Args: args}
 			}
-			p.expect(TokRParen)
 			return &CallExpr{Name: tok.Text, NamePos: tok.Pos, Args: args, ArgMut: argMut}
 		}
-		if !p.noStructLit && len(tok.Text) > 0 && tok.Text[0] >= 'A' && tok.Text[0] <= 'Z' && p.peek().Kind == TokLBrace {
+		if !p.noStructLit && isUpper(tok.Text) && p.peek().Kind == TokLBrace {
 			p.next()
 			var fields []FieldInit
 			for p.peek().Kind != TokRBrace {

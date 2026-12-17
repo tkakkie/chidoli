@@ -12,6 +12,10 @@ import (
 	"github.com/tkakkie/chidoli/interp"
 )
 
+// exitNotImplemented is the exit code of a program that uses `?`, `defer` or
+// `extern`, which this interpreter does not run yet. It runs nothing of it.
+const exitNotImplemented = 4
+
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
 }
@@ -79,6 +83,11 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 	}
 	checked, err := interp.Check(prog)
 	if err != nil {
+		var ni *interp.NotImplementedError
+		if errors.As(err, &ni) {
+			fmt.Fprintf(stderr, "interp: %v\n", err)
+			return exitNotImplemented
+		}
 		fmt.Fprintf(stderr, "check error: %v\n", err)
 		return 1
 	}

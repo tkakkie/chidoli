@@ -1,9 +1,27 @@
 package interp
 
+import "fmt"
+
 type Program struct {
-	Funcs   []*FnDecl
-	Structs []*StructDecl
-	Globals []*LetDecl
+	Funcs     []*FnDecl
+	Structs   []*StructDecl
+	Unions    []*UnionDecl
+	Distincts []*DistinctDecl
+	Externs   []*ExternDecl
+	Globals   []*LetDecl
+	// NotImplemented is the first use of `?`, `defer` or `extern`, which this
+	// interpreter does not run yet; nil if there is none.
+	NotImplemented *NotImplementedError
+}
+
+// NotImplementedError reports a construct the interpreter does not run yet.
+type NotImplementedError struct {
+	What string
+	Pos  Pos
+}
+
+func (e *NotImplementedError) Error() string {
+	return fmt.Sprintf("not implemented yet: %s at %d:%d", e.What, e.Pos.Line, e.Pos.Col)
 }
 
 type FnDecl struct {
@@ -47,6 +65,35 @@ type FieldDecl struct {
 	Type TypeExpr
 }
 
+type UnionDecl struct {
+	Name     string
+	Pos      Pos
+	Cases    []CaseDecl
+	Resolved *Type
+}
+
+// CaseDecl is a case of a union; Payload is nil for a case without one.
+type CaseDecl struct {
+	Name    string
+	Pos     Pos
+	Payload TypeExpr
+}
+
+type DistinctDecl struct {
+	Name     string
+	Pos      Pos
+	Base     TypeExpr
+	Resolved *Type
+}
+
+type ExternDecl struct {
+	CName   string
+	Name    string
+	Pos     Pos
+	Params  []Param
+	RetType TypeExpr
+}
+
 type TypeExpr interface{ typeExprNode() }
 
 type NamedTypeExpr struct {
@@ -66,11 +113,21 @@ type ListTypeExpr struct {
 	Elem TypeExpr
 	Pos  Pos
 }
+type OptionTypeExpr struct {
+	Elem TypeExpr
+	Pos  Pos
+}
+type ResultTypeExpr struct {
+	Ok, Err TypeExpr
+	Pos     Pos
+}
 
-func (*NamedTypeExpr) typeExprNode() {}
-func (*ArrayTypeExpr) typeExprNode() {}
-func (*SliceTypeExpr) typeExprNode() {}
-func (*ListTypeExpr) typeExprNode()  {}
+func (*NamedTypeExpr) typeExprNode()  {}
+func (*ArrayTypeExpr) typeExprNode()  {}
+func (*SliceTypeExpr) typeExprNode()  {}
+func (*ListTypeExpr) typeExprNode()   {}
+func (*OptionTypeExpr) typeExprNode() {}
+func (*ResultTypeExpr) typeExprNode() {}
 
 type Stmt interface{ stmtNode() }
 
@@ -124,6 +181,34 @@ type ReturnStmt struct {
 	Value Expr
 }
 
+// MatchStmt is `match e { arms }` (7.10).
+type MatchStmt struct {
+	Pos     Pos
+	Subject Expr
+	Arms    []*MatchArm
+}
+
+// MatchArm is one arm. Union is empty for Some, None, Ok and Err. Binding is
+// the payload name, empty if there is none.
+type MatchArm struct {
+	Union      string
+	Case       string
+	CasePos    Pos
+	Binding    string
+	BindingPos Pos
+	Body       *Block
+	// Set by the checker.
+	CaseIdx     int
+	Slot        int
+	PayloadType *Type
+}
+
+// DeferStmt is `defer call` (7.12); not run yet.
+type DeferStmt struct {
+	Pos  Pos
+	Call *CallExpr
+}
+
 func (*Block) stmtNode()        {}
 func (*LetDecl) stmtNode()      {}
 func (*AssignStmt) stmtNode()   {}
@@ -135,6 +220,8 @@ func (*ArenaStmt) stmtNode()    {}
 func (*BreakStmt) stmtNode()    {}
 func (*ContinueStmt) stmtNode() {}
 func (*ReturnStmt) stmtNode()   {}
+func (*MatchStmt) stmtNode()    {}
+func (*DeferStmt) stmtNode()    {}
 
 type Expr interface {
 	exprNode()
@@ -232,6 +319,15 @@ const (
 	CallClear
 	CallCopyString
 	CallIsUTF8
+	CallOkOr
+	CallCheckedAdd
+	CallCheckedSub
+	CallCheckedMul
+	CallCheckedDiv
+	CallCheckedRem
+	CallSaturatingAdd
+	CallSaturatingSub
+	CallSaturatingMul
 )
 
 type CallExpr struct {
@@ -261,6 +357,25 @@ type ArrayLitExpr struct {
 	Typ   *Type
 }
 
+// CaseValueExpr is a value of a case (3.6, 5.13): `Shape.Circle(r)`,
+// `Shape.Nothing`, or, with Union empty, `Some(x)`, `None`, `Ok(x)` and
+// `Err(x)` (5.14).
+type CaseValueExpr struct {
+	Union   string
+	Case    string
+	Pos     Pos
+	Args    []Expr
+	Typ     *Type
+	CaseIdx int
+}
+
+// QuestionExpr is `e?` (7.11); not run yet.
+type QuestionExpr struct {
+	Operand Expr
+	Pos     Pos
+	Typ     *Type
+}
+
 func (*IntLitExpr) exprNode()    {}
 func (*FloatLitExpr) exprNode()  {}
 func (*BoolLitExpr) exprNode()   {}
@@ -274,6 +389,8 @@ func (*IndexExpr) exprNode()     {}
 func (*CallExpr) exprNode()      {}
 func (*StructLitExpr) exprNode() {}
 func (*ArrayLitExpr) exprNode()  {}
+func (*CaseValueExpr) exprNode() {}
+func (*QuestionExpr) exprNode()  {}
 
 func (e *IntLitExpr) GetType() *Type    { return e.Typ }
 func (e *FloatLitExpr) GetType() *Type  { return e.Typ }
@@ -288,3 +405,5 @@ func (e *IndexExpr) GetType() *Type     { return e.Typ }
 func (e *CallExpr) GetType() *Type      { return e.Typ }
 func (e *StructLitExpr) GetType() *Type { return e.Typ }
 func (e *ArrayLitExpr) GetType() *Type  { return e.Typ }
+func (e *CaseValueExpr) GetType() *Type { return e.Typ }
+func (e *QuestionExpr) GetType() *Type  { return e.Typ }
