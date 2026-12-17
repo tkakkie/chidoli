@@ -1,0 +1,33 @@
+// rule: 18.2, 18.5
+// expect: run
+// stdout:
+// nan
+// nan
+// -0
+// 0
+// inf
+// -inf
+// 1.40129846e-45
+// 1.17549421e-38
+// 3.40282347e+38
+// -3.40282347e+38
+// end
+extern "copysignf" fn with_sign(x: f32, y: f32) -> f32
+
+extern "nextafterf" fn next_after(x: f32, y: f32) -> f32
+
+fn main() {
+    let zero: f32 = 0.0
+    let infinite: f32 = 1.0 / zero
+    let least_normal: f32 = 1.17549435e-38
+    print(with_sign(zero / zero, 1.0))
+    print(with_sign(zero / zero, -1.0))
+    print(with_sign(zero, -zero))
+    print(with_sign(-zero, zero))
+    print(with_sign(-infinite, zero))
+    print(with_sign(infinite, -zero))
+    print(next_after(zero, infinite))
+    print(next_after(least_normal, zero))
+    print(next_after(infinite, zero))
+    print(next_after(-infinite, zero))
+}

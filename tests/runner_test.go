@@ -483,34 +483,10 @@ func TestMissingConformanceHelpers(t *testing.T) {
 	}
 
 	if err := reportMissingConformance("interp/conformance.txt", implInterp, interpMissing, false, &buf); err == nil {
-		t.Fatal("interpreter should fail when run/stop entries of an earlier version are missing")
+		t.Fatal("interpreter should fail when run/stop entries are missing")
 	}
 	if err := reportMissingConformance("interp/conformance.txt", implInterp, interpMissing, true, &buf); err == nil {
 		t.Fatal("interpreter with CHIDOLI_REQUIRE_ALL=1 should fail when entries are missing")
-	}
-
-	inWork := []string{interpVersionInWork + "/06/run.chi", interpVersionInWork + "/06/stop.chi"}
-	buf.Reset()
-	if err := reportMissingConformance("interp/conformance.txt", implInterp, inWork, false, &buf); err != nil {
-		t.Fatalf("interpreter should not fail for missing entries of %s, got %v", interpVersionInWork, err)
-	}
-	for _, m := range inWork {
-		if !strings.Contains(buf.String(), m) {
-			t.Fatalf("interpreter missing output did not list %s: %q", m, buf.String())
-		}
-	}
-	if err := reportMissingConformance("interp/conformance.txt", implInterp, inWork, true, &buf); err == nil {
-		t.Fatalf("interpreter with CHIDOLI_REQUIRE_ALL=1 should fail for missing entries of %s", interpVersionInWork)
-	}
-
-	mixed := append([]string{"v0.0.2/06/stop.chi"}, inWork...)
-	buf.Reset()
-	err = reportMissingConformance("interp/conformance.txt", implInterp, mixed, false, &buf)
-	if err == nil || !strings.Contains(err.Error(), "v0.0.2/06/stop.chi") || strings.Contains(err.Error(), interpVersionInWork+"/") {
-		t.Fatalf("interpreter should fail only for the v0.0.2 entry, got %v", err)
-	}
-	if !strings.Contains(buf.String(), inWork[0]) {
-		t.Fatalf("entries of %s should still be printed, got %q", interpVersionInWork, buf.String())
 	}
 
 	if got := findMissingFmtPairs("v0.0.2/16/", []string{"b", "a"}, true); len(got) != 0 {
@@ -823,7 +799,7 @@ func TestRunnerMultiError(t *testing.T) {
 	checkErrSubstr(t, rFail.runTest(t.TempDir(), "v0.0.3/17/sample.chi", src, hdr), "missing error 2")
 }
 
-func TestDeclaresExternAndRunner(t *testing.T) {
+func TestDeclaresExtern(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
@@ -849,18 +825,9 @@ func TestDeclaresExternAndRunner(t *testing.T) {
 	}
 
 	bin := makeFakeBin(t)
-	runExternSrc := []byte("// rule: 4.8\n// expect: run\nextern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n")
-	runExternHdr, _ := parseTestHeader(runExternSrc)
-	stopExternSrc := []byte("// rule: 4.8\n// expect: stop R0101 line 5 column 5\nextern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n")
-	stopExternHdr, _ := parseTestHeader(stopExternSrc)
 	ceExternSrc := []byte("// rule: 4.8\n// expect: compile-error E3007 line 3 column 8\nextern \"\" fn f()\nfn main() {}\n")
 	ceExternHdr, _ := parseTestHeader(ceExternSrc)
 
-	for _, kind := range []implKind{implCompiler, implInterp} {
-		r := testRunner{kind: kind, bin: bin, env: fakeEnv("0", "", "0", "", "")}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/04/ext_run.chi", runExternSrc, runExternHdr), "external function tests")
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/04/ext_stop.chi", stopExternSrc, stopExternHdr), "external function tests")
-	}
 	rCE := testRunner{kind: implCompiler, bin: bin, env: fakeEnv("1", "error[E3007] ext_err.chi:3:8: bad C name\n", "", "", "")}
 	checkErrSubstr(t, rCE.runTest(t.TempDir(), "v0.0.3/04/ext_err.chi", ceExternSrc, ceExternHdr), "")
 }

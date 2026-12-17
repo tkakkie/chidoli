@@ -20,12 +20,6 @@ import (
 
 var testVersions = []string{"v0.0.2", "v0.0.3"}
 
-// interpVersionInWork is the version the interpreter does not know yet. Run and
-// stop tests of this version that are missing from interp/conformance.txt are
-// printed and do not fail, as for the compiler. This constant goes away once the
-// interpreter's list is complete: then every missing entry fails again.
-const interpVersionInWork = "v0.0.3"
-
 // processTimeout only stops programs that hang and must be long enough for a slow, busy machine.
 const processTimeout = 60 * time.Second
 
@@ -198,6 +192,9 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	}
 
 	runner := testRunner{kind: cfg.kind, bin: bin, timeout: processTimeout, sanitize: sanitize}
+	if cfg.kind == implCompiler {
+		runner.interp = buildInterp(t)
+	}
 
 	for _, relPath := range allTests {
 		listed := required[relPath]
@@ -329,6 +326,17 @@ func buildImpl(t *testing.T, cmdDir, binName string) string {
 	return binPath
 }
 
+// buildInterp builds the interpreter for tests that compare it with the compiler.
+// Without one it gives an empty path.
+func buildInterp(t *testing.T) string {
+	t.Helper()
+	const cmdDir = "../interp/cmd/interp"
+	if !hasImplDir(t, "interpreter", cmdDir) {
+		return ""
+	}
+	return buildImpl(t, cmdDir, "interp")
+}
+
 func discoverTests(roots ...string) ([]string, error) {
 	var paths []string
 	for _, root := range roots {
@@ -442,45 +450,29 @@ func findMissingConformance(allTests []string, kind implKind, headerKind func(st
 	return missing, nil
 }
 
-// reportMissingConformance reports entries missing from listFile. Missing
-// entries fail when requireAll is true. Without it, missing compiler entries and
-// missing interpreter entries of interpVersionInWork are printed to out and do
-// not fail; any other missing interpreter entry fails.
+// reportMissingConformance reports entries missing from listFile. They fail,
+// except that those missing from the list of the compiler are only printed to
+// out unless requireAll is true.
 func reportMissingConformance(listFile string, kind implKind, missing []string, requireAll bool, out io.Writer) error {
 	if len(missing) == 0 {
 		return nil
 	}
-	var failing, tolerated []string
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s is missing %d conformance entries:\n", listFile, len(missing))
 	for _, m := range missing {
-		switch {
-		case requireAll:
-			failing = append(failing, m)
-		case kind == implInterp && !strings.HasPrefix(m, interpVersionInWork+"/"):
-			failing = append(failing, m)
-		default:
-			tolerated = append(tolerated, m)
-		}
+		fmt.Fprintf(&b, "  - %s\n", m)
 	}
-	format := func(list []string) string {
-		var b strings.Builder
-		fmt.Fprintf(&b, "%s is missing %d conformance entries:\n", listFile, len(list))
-		for _, m := range list {
-			fmt.Fprintf(&b, "  - %s\n", m)
-		}
-		return b.String()
+	if requireAll || kind == implInterp {
+		return errors.New(strings.TrimSuffix(b.String(), "\n"))
 	}
-	if len(tolerated) > 0 {
-		fmt.Fprint(out, format(tolerated))
-	}
-	if len(failing) > 0 {
-		return errors.New(strings.TrimSuffix(format(failing), "\n"))
-	}
+	fmt.Fprint(out, b.String())
 	return nil
 }
 
 type testRunner struct {
 	kind     implKind
 	bin      string
+	interp   string // the interpreter that replays the records of the compiler; may be empty
 	cc       string
 	timeout  time.Duration
 	sanitize sanitizeMode
@@ -531,16 +523,18 @@ func declaresExtern(src []byte) bool {
 }
 
 func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader) error {
-	if hdr.kind != expectCompileError && strings.HasPrefix(relPath, "v0.0.3/") && declaresExtern(raw) {
-		return fmt.Errorf("%s: external function tests (--record/--replay, rule 15.3) are not supported by the runner yet", relPath)
-	}
 	baseName := filepath.Base(relPath)
+	// In v0.0.2 the word is an ordinary name.
+	extern := strings.HasPrefix(relPath, "v0.0.3/") && declaresExtern(raw)
 	if err := os.WriteFile(filepath.Join(workDir, baseName), raw, 0o644); err != nil {
 		return fmt.Errorf("copying %s: %w", relPath, err)
 	}
 	if r.kind == implInterp {
 		if hdr.kind == expectCompileError {
 			return nil
+		}
+		if extern {
+			return r.runExternInterp(workDir, baseName, hdr)
 		}
 		return r.checkRuntime(r.execCmd(workDir, r.bin, baseName, "--virtual-clock"), baseName, hdr)
 	}
@@ -558,7 +552,14 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 	if err != nil {
 		return err
 	}
-	return r.checkRuntime(r.runCompiledExe(workDir, exePath), baseName, hdr)
+	if err := r.checkRuntime(r.runCompiledExe(workDir, exePath), baseName, hdr); err != nil {
+		return err
+	}
+	// The AddressSanitizer build is made from the C of build, which has no --record.
+	if !extern || r.sanitize == sanitizeAddress {
+		return nil
+	}
+	return r.runExternReplays(workDir, baseName, raw, hdr)
 }
 
 func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {

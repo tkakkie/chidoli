@@ -1,0 +1,10 @@
+// rule: 18.2, 18.4, 15.3
+// expect: run
+// stdout:
+// 1
+// end
+extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    print(1)
+}
