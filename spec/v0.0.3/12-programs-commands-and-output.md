@@ -235,16 +235,19 @@ every output, `--emit-c` included, the exit code and the program are the same.
 - Section 13 is checked, and the C made, every time. Only the C compiler, the linker and the check of frames (14.7) can be
   left out, and only a build that ends with exit code 0 stores a result.
 - A result is used only if everything that it depends on is the same as when it was made: the C; the version of Chidoli; the
-  options; the system and its version; the C compiler, the linker and the other programs that they run; the variables of the
+  options; the target; the system and its version; the C compiler, the linker and the other programs that they run; the variables of the
   environment that these read; the files of `--link`; and every other file that compiling and linking read, such as headers and
-  libraries, or looked for and did not find. If the compiler cannot tell one of these for a build, it uses and stores nothing for it.
+  libraries, or looked for and did not find. If the compiler cannot tell one of these for a build, or the build depends on anything else,
+  such as the time through `__TIME__` in a file of `--link`, it uses and stores nothing for it.
 - The files of `--link` and the files that they include are compared by their contents. Programs, and files that belong to the
-  system or to the C compiler, may be compared by path, size and time of the last change instead.
+  system or to the C compiler, may instead be compared by path, file number, size and both times that the system keeps: of the last change
+  of the contents and of the last change of the file's status, which no program can set.
 - With `--no-cache` a build uses and stores nothing.
 
 Stored results are kept in `chidoli` in the directory that the variable `XDG_CACHE_HOME` names by an absolute path, otherwise in
 `$HOME/Library/Caches/chidoli` on macOS and `$HOME/.cache/chidoli` on Linux. The compiler creates this directory for its user
-alone, and does not use one that belongs to another user or that others can write to. Together the results take at most 1 GiB; those not used for the longest time
+alone. It uses neither this directory nor anything in it that belongs to another user, that others can write to or that is a symbolic link.
+It stores the file that it made for itself, before that becomes an output, so nothing that happens to an output changes a stored result. Together the results take at most 1 GiB; those not used for the longest time
 are removed first. A stored result that is not exactly what was stored is not used. If results cannot be found, read or stored for
 any reason, the build goes on without them and reports nothing.
 
@@ -265,13 +268,13 @@ There is one line for each place in the file and each code with which the progra
 for two codes at one place the lower one comes first. The position is that of the stop. Functions that are never called count; expressions in a constant
 context (6.9) do not, because they are evaluated at compile time. Other stops are not listed.
 
-A check that cannot fail whatever the values of the operands are, by their types alone, does not exist: R0101 for `/` and `%` of unsigned types and for `>>`, and
-R0104 for a conversion to a float type or to an integer type that has every value of the other one. The compiler also proves the following, and leaves these
+Some checks do not exist, because of the types alone: R0101 for `/` and `%` of unsigned types and for `>>`, and
+R0104 for a conversion to a float type or to an integer type that has every value of the other one. These are all. The compiler also proves the following, and leaves these
 checks out of the C and the list. A **known number** is here an integer literal, with its folded sign (6.3), or the name of a global constant of an integer type.
 
 1. R0201 in `a[k]`, if `a` has an array type of length `N` and `k` is a known number from 0 to `N - 1`.
 2. R0201 in `a[i]`, if `i` is the loop variable of a `for i in k..e` around it, `k` is a known number that is not negative, and
-   - `a` has an array type of length `N`, and `e` is a known number that is at most `N`, or the `.len` of an expression with an array type of a length of at most `N`; or
+   - `a` has an array type of a length `N` greater than 0, and `e` is a known number that is at most `N`, or the `.len` of an expression with an array type of a length of at most `N`; or
    - `a` is the name of a slice, list or string, `e` is `a.len`, and if `a` is a list, the body of the `for` has no `mut` argument that is `a`.
 3. For `a / k` and `a % k`, also as `/=` and `%=`, with a known number `k`: R0102 if `k` is not 0, and R0101 if `k` is not -1.
 4. R0103 for a shift, `<<=`, `>>=` and `wrapping_shl` included, by a known number less than the bit width.
