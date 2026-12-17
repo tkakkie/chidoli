@@ -1,0 +1,7 @@
+// rule: 4.2, 15.5
+// expect: compile-error E3002 line 5 column 4
+extern "abs" fn absolute(x: i32) -> i32
+
+fn absolute() {}
+
+fn main() {}

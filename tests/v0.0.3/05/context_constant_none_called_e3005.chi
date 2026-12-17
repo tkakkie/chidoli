@@ -1,0 +1,5 @@
+// rule: 5.16, 4.6, 15.5
+// expect: compile-error E3005 line 3 column 22
+let a: Option[i64] = None(1)
+
+fn main() {}

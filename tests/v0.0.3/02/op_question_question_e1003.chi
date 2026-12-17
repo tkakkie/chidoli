@@ -1,0 +1,9 @@
+// rule: 2.10, 15.5
+// expect: compile-error E1003 line 8 column 21
+fn read(n: i64) -> Option[i64] {
+    return Some(n)
+}
+
+fn main() {
+    let c = read(1) ?? 0
+}

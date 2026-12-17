@@ -231,45 +231,6 @@ func TestParseConformanceList(t *testing.T) {
 	}
 }
 
-func TestAnyVersionSectionListed(t *testing.T) {
-	t.Parallel()
-	all := []string{
-		"v0.0.1/12/a.chi",
-		"v0.0.1/12/b.chi",
-		"v0.0.2/12/a.chi",
-		"v0.0.2/12/b.chi",
-	}
-	versions := []string{"v0.0.1", "v0.0.2"}
-
-	cases := []struct {
-		name     string
-		required map[string]bool
-		want     bool
-	}{
-		{"neither", map[string]bool{}, false},
-		{"partial_v001", map[string]bool{"v0.0.1/12/a.chi": true}, false},
-		{"partial_both", map[string]bool{"v0.0.1/12/a.chi": true, "v0.0.2/12/a.chi": true}, false},
-		{"full_v001", map[string]bool{"v0.0.1/12/a.chi": true, "v0.0.1/12/b.chi": true}, true},
-		{"full_v002", map[string]bool{"v0.0.2/12/a.chi": true, "v0.0.2/12/b.chi": true}, true},
-		{
-			"full_both",
-			map[string]bool{
-				"v0.0.1/12/a.chi": true, "v0.0.1/12/b.chi": true,
-				"v0.0.2/12/a.chi": true, "v0.0.2/12/b.chi": true,
-			},
-			true,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := anyVersionSectionListed(all, tc.required, versions, "12"); got != tc.want {
-				t.Fatalf("anyVersionSectionListed = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestDiscoverTestsMultipleVersions(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -522,7 +483,34 @@ func TestMissingConformanceHelpers(t *testing.T) {
 	}
 
 	if err := reportMissingConformance("interp/conformance.txt", implInterp, interpMissing, false, &buf); err == nil {
-		t.Fatal("interpreter should always fail when run/stop entries are missing")
+		t.Fatal("interpreter should fail when run/stop entries of an earlier version are missing")
+	}
+	if err := reportMissingConformance("interp/conformance.txt", implInterp, interpMissing, true, &buf); err == nil {
+		t.Fatal("interpreter with CHIDOLI_REQUIRE_ALL=1 should fail when entries are missing")
+	}
+
+	inWork := []string{interpVersionInWork + "/06/run.chi", interpVersionInWork + "/06/stop.chi"}
+	buf.Reset()
+	if err := reportMissingConformance("interp/conformance.txt", implInterp, inWork, false, &buf); err != nil {
+		t.Fatalf("interpreter should not fail for missing entries of %s, got %v", interpVersionInWork, err)
+	}
+	for _, m := range inWork {
+		if !strings.Contains(buf.String(), m) {
+			t.Fatalf("interpreter missing output did not list %s: %q", m, buf.String())
+		}
+	}
+	if err := reportMissingConformance("interp/conformance.txt", implInterp, inWork, true, &buf); err == nil {
+		t.Fatalf("interpreter with CHIDOLI_REQUIRE_ALL=1 should fail for missing entries of %s", interpVersionInWork)
+	}
+
+	mixed := append([]string{"v0.0.2/06/stop.chi"}, inWork...)
+	buf.Reset()
+	err = reportMissingConformance("interp/conformance.txt", implInterp, mixed, false, &buf)
+	if err == nil || !strings.Contains(err.Error(), "v0.0.2/06/stop.chi") || strings.Contains(err.Error(), interpVersionInWork+"/") {
+		t.Fatalf("interpreter should fail only for the v0.0.2 entry, got %v", err)
+	}
+	if !strings.Contains(buf.String(), inWork[0]) {
+		t.Fatalf("entries of %s should still be printed, got %q", interpVersionInWork, buf.String())
 	}
 
 	if got := findMissingFmtPairs("v0.0.2/16/", []string{"b", "a"}, true); len(got) != 0 {
@@ -875,4 +863,36 @@ func TestDeclaresExternAndRunner(t *testing.T) {
 	}
 	rCE := testRunner{kind: implCompiler, bin: bin, env: fakeEnv("1", "error[E3007] ext_err.chi:3:8: bad C name\n", "", "", "")}
 	checkErrSubstr(t, rCE.runTest(t.TempDir(), "v0.0.3/04/ext_err.chi", ceExternSrc, ceExternHdr), "")
+}
+
+func TestAnySectionTestListed(t *testing.T) {
+	t.Parallel()
+	all := []string{
+		"v0.0.2/05/a.chi",
+		"v0.0.2/05/b.chi",
+		"v0.0.3/05/a.chi",
+		"v0.0.3/05/new.chi",
+		"v0.0.3/12/a.chi",
+	}
+	versions := []string{"v0.0.2", "v0.0.3"}
+
+	cases := []struct {
+		name     string
+		required map[string]bool
+		want     bool
+	}{
+		{"none", map[string]bool{}, false},
+		{"other_section_only", map[string]bool{"v0.0.3/12/a.chi": true}, false},
+		{"one_test", map[string]bool{"v0.0.3/05/a.chi": true}, true},
+		{"all_but_new", map[string]bool{"v0.0.3/05/a.chi": true, "v0.0.2/05/a.chi": true, "v0.0.2/05/b.chi": true}, true},
+		{"unknown_version", map[string]bool{"v0.0.1/05/a.chi": true}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := anySectionTestListed(all, tc.required, versions, "05"); got != tc.want {
+				t.Fatalf("anySectionTestListed = %v, want %v", got, tc.want)
+			}
+		})
+	}
 }

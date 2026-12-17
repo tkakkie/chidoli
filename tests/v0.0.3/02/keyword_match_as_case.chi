@@ -1,0 +1,7 @@
+// rule: 2.4, 3.10, 15.5
+// expect: compile-error E2001 line 4 column 5
+union Pick {
+    match
+}
+
+fn main() {}

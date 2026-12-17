@@ -225,15 +225,24 @@ func (r testRunner) runLimitCase(workDir string, tc limitCase) error {
 		if err := r.checkExecOK(buildRes, 1, "compile", nil); err != nil {
 			return err
 		}
-		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", tc.code, tc.fileName, tc.line, tc.col)
-		if !strings.HasPrefix(firstLine(buildRes.stderr), wantPrefix) {
-			return errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), buildRes, nil))
-		}
-		return nil
+		return checkLimitDiagnostics(buildRes, tc)
 	}
 	return r.checkExecOK(buildRes, 0, "build", nil)
 }
 
+// checkLimitDiagnostics compares the whole standard error of a limit case that
+// expects an error (17.3): exactly the one expected error, with an optional help
+// line, and nothing else. Every generated program has errors in one declaration
+// only, so a second error is a failure.
+func checkLimitDiagnostics(res execResult, tc limitCase) error {
+	hdr := testHeader{errors: []expectedError{{code: tc.code, line: tc.line, column: tc.col}}}
+	if err := checkCompileErrorDiagnostics(res.stderr, tc.fileName, hdr); err != nil {
+		return errors.New(formatFailure(err.Error(), res, nil))
+	}
+	return nil
+}
+
+// sectionListed reports whether the section has tests and all of them are listed.
 func sectionListed(allTests []string, required map[string]bool, prefix string) bool {
 	found := false
 	for _, p := range allTests {
@@ -247,10 +256,16 @@ func sectionListed(allTests []string, required map[string]bool, prefix string) b
 	return found
 }
 
-func anyVersionSectionListed(allTests []string, required map[string]bool, versions []string, section string) bool {
+// anySectionTestListed reports whether at least one test of the section of any
+// of the versions is listed. Tests of the section that are not listed yet
+// (new ones) do not switch it off.
+func anySectionTestListed(allTests []string, required map[string]bool, versions []string, section string) bool {
 	for _, v := range versions {
-		if sectionListed(allTests, required, v+"/"+section+"/") {
-			return true
+		prefix := v + "/" + section + "/"
+		for _, p := range allTests {
+			if strings.HasPrefix(p, prefix) && required[p] {
+				return true
+			}
 		}
 	}
 	return false
@@ -278,10 +293,10 @@ func TestCompilerLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anyVersionSectionListed(allTests, required, testVersions, "12")
+	listed := anySectionTestListed(allTests, required, testVersions, "12")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("no version's 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("no test of a 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
@@ -625,11 +640,7 @@ func (r testRunner) runLimitCheckCase(workDir string, tc limitCase) error {
 		if err := r.checkExecOK(res, 1, "check", nil); err != nil {
 			return err
 		}
-		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", tc.code, tc.fileName, tc.line, tc.col)
-		if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-			return errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil))
-		}
-		return nil
+		return checkLimitDiagnostics(res, tc)
 	}
 	if err := r.checkExecOK(res, 0, "check", nil); err != nil {
 		return err
@@ -641,7 +652,7 @@ func (r testRunner) runLimitCheckCase(workDir string, tc limitCase) error {
 }
 
 // TestCompilerLimitsV2 checks the rule 12.6 limits with v0.0.2 constructs using
-// chidoli check, gated on v0.0.2/12/ and check in compiler/conformance.txt (or CHIDOLI_ALL=1).
+// chidoli check, gated on any test of a 12/ section and check in compiler/conformance.txt (or CHIDOLI_ALL=1).
 func TestCompilerLimitsV2(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping generated v0.0.2 12.6 limit tests in -short mode")
@@ -661,10 +672,10 @@ func TestCompilerLimitsV2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anyVersionSectionListed(allTests, required, testVersions, "12") && required[checkSectionEntry]
+	listed := anySectionTestListed(allTests, required, testVersions, "12") && required[checkSectionEntry]
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("12/ and %q not both listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
+		t.Skipf("no test of a 12/ section or %q not listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
@@ -991,10 +1002,10 @@ func TestCompilerTypeDepthLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anyVersionSectionListed(allTests, required, testVersions, "05")
+	listed := anySectionTestListed(allTests, required, testVersions, "05")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("no test of a 05/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
@@ -1256,10 +1267,10 @@ func TestCompilerCBracketDepth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anyVersionSectionListed(allTests, required, testVersions, "12")
+	listed := anySectionTestListed(allTests, required, testVersions, "12")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("no version's 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("no test of a 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
@@ -1314,6 +1325,171 @@ func TestCompilerCBracketDepth(t *testing.T) {
 					t.Skip(msg)
 				}
 				t.Fatal(msg)
+			}
+		})
+	}
+}
+
+// genTypeDepthV3 generates the structs S1..S1000 followed by tail, a program of
+// v0.0.3 constructs for rule 5.6 (unions, Option, Result, Some). The anchor is
+// the byte offset of the first occurrence of mark in tail, or -1 when mark is
+// empty.
+func genTypeDepthV3(tail, mark string) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.Grow(limitTypeDepth*32 + len(tail) + 64)
+	buf.WriteString("// rule: 5.6\n")
+	writeStructChain(&buf, limitTypeDepth, false)
+	anchor := -1
+	if mark != "" {
+		i := strings.Index(tail, mark)
+		if i < 0 {
+			panic("genTypeDepthV3: mark not in tail")
+		}
+		anchor = buf.Len() + i
+	}
+	buf.WriteString(tail)
+	return buf.Bytes(), anchor
+}
+
+const (
+	typeDepthV3ValidTail = "union Deep {\n    Data(S999)\n}\n\n" +
+		"fn probe(s: ref S999, o: ref Option[S999], r: ref Result[S999, i32], d: ref Deep) {\n    let a = Some(s)\n}\n\n" +
+		"fn main() {}\n"
+	typeDepthV3OptionTail = "fn probe(o: ref Option[S1000]) {}\n\nfn main() {}\n"
+	typeDepthV3SomeTail   = "fn probe(s: ref S1000) {\n    let a = Some(s)\n}\n\nfn main() {}\n"
+	typeDepthV3UnionTail  = "union Deep {\n    Data(S1000)\n}\n\nfn main() {}\n"
+)
+
+// generateTypeDepthV3LimitCases returns the rule 5.6 depth cases that need
+// v0.0.3 (they run when a section 05 of v0.0.3/ is listed for the compiler):
+// the examples of 5.6 with S1001 and [1]S1000, and the depth of unions, Option,
+// Result and Some.
+func generateTypeDepthV3LimitCases() []limitCase {
+	const code = "E4012"
+	src, anchor := genTypeDepthChain(limitTypeDepth+1, false)
+	c1 := makeLimitCaseWithCode("rule_5_6/v3_struct_s1001_over_limit", "limit_type_depth_v3_s1001_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthArrayField()
+	c2 := makeLimitCaseWithCode("rule_5_6/v3_array_of_s1000_over_limit", "limit_type_depth_v3_array_s1000_over.chi", code, src, anchor)
+
+	src, anchor = genTypeDepthV3(typeDepthV3ValidTail, "")
+	c3 := makeLimitCaseWithCode("rule_5_6/v3_depth_at_limit_valid", "limit_type_depth_v3_ok.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV3OptionTail, "Option[S1000]")
+	c4 := makeLimitCaseWithCode("rule_5_6/v3_option_over_limit", "limit_type_depth_v3_option_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV3SomeTail, "Some(s)")
+	c5 := makeLimitCaseWithCode("rule_5_6/v3_some_over_limit", "limit_type_depth_v3_some_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV3UnionTail, "Deep")
+	c6 := makeLimitCaseWithCode("rule_5_6/v3_union_over_limit", "limit_type_depth_v3_union_over.chi", code, src, anchor)
+
+	return []limitCase{c1, c2, c3, c4, c5, c6}
+}
+
+func TestCheckLimitDiagnostics(t *testing.T) {
+	t.Parallel()
+	tc := limitCase{fileName: "a.chi", expectErr: true, code: "E4012", line: 3, col: 5}
+	first := "error[E4012] a.chi:3:5: type nesting too deep\n"
+	cases := []struct {
+		name   string
+		stderr string
+		ok     bool
+	}{
+		{"one_error", first, true},
+		{"one_error_with_help", first + "help: shorten the chain\n", true},
+		{"second_error", first + "error[E4012] a.chi:4:1: type nesting too deep\n", false},
+		{"second_error_other_code", first + "error[E4001] a.chi:9:1: unknown type\n", false},
+		{"second_error_after_help", first + "help: shorten the chain\nerror[E4012] a.chi:4:1: x\n", false},
+		{"more_errors_line", first + "more errors: 1\n", false},
+		{"wrong_position", "error[E4012] a.chi:3:6: x\n", false},
+		{"wrong_code", "error[E4013] a.chi:3:5: x\n", false},
+		{"empty", "", false},
+	}
+	for _, c := range cases {
+		err := checkLimitDiagnostics(execResult{stderr: c.stderr}, tc)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: got err=%v, want ok=%v", c.name, err, c.ok)
+		}
+	}
+}
+
+func TestLimitGeneratorsV3(t *testing.T) {
+	t.Parallel()
+
+	cases := generateTypeDepthV3LimitCases()
+	if len(cases) != 6 {
+		t.Fatalf("got %d cases, want 6", len(cases))
+	}
+	byName := map[string]limitCase{}
+	for _, c := range cases {
+		byName[c.name] = c
+	}
+	for _, name := range []string{"v3_depth_at_limit_valid"} {
+		c := byName["rule_5_6/"+name]
+		if c.expectErr || bytes.Count(c.src, []byte("struct S")) != limitTypeDepth || !bytes.Contains(c.src, []byte("Option[S999]")) {
+			t.Fatalf("%s: unexpected case", name)
+		}
+	}
+	const base = 2 + 4*limitTypeDepth // first line after the chain
+	over := []struct {
+		name, at  string
+		line, col int // 0: only the anchor text is checked
+	}{
+		{"v3_struct_s1001_over_limit", "S1001 {", base, 8},
+		{"v3_array_of_s1000_over_limit", "[1]S1000", 0, 0},
+		{"v3_option_over_limit", "Option[S1000]", base, 17},
+		{"v3_some_over_limit", "Some(s)", base + 1, 13},
+		{"v3_union_over_limit", "Deep", base, 7},
+	}
+	for _, w := range over {
+		c := byName["rule_5_6/"+w.name]
+		if !c.expectErr || c.code != "E4012" || (w.line != 0 && (c.line != w.line || c.col != w.col)) {
+			t.Fatalf("%s: expectErr=%v code=%s at %d:%d, want %d:%d", w.name, c.expectErr, c.code, c.line, c.col, w.line, w.col)
+		}
+		lines := bytes.Split(c.src, []byte("\n"))
+		if !bytes.HasPrefix(lines[c.line-1][c.col-1:], []byte(w.at)) {
+			t.Fatalf("%s: anchor %d:%d does not start with %q", w.name, c.line, c.col, w.at)
+		}
+	}
+}
+
+// TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases of v0.0.3. It
+// runs only when every test of a section 05 of v0.0.3/ is listed in
+// compiler/conformance.txt (or with CHIDOLI_ALL=1).
+func TestCompilerTypeDepthLimitsV3(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping generated v0.0.3 5.6 type depth limit tests in -short mode")
+	}
+
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	requireImplDir(t, "compiler", cmdDir)
+
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	listed := sectionListed(allTests, required, "v0.0.3/05/")
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	if !listed && !runAll {
+		t.Skipf("v0.0.3/05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	}
+
+	bin := buildImpl(t, cmdDir, "chidoli")
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
+
+	for _, tc := range generateTypeDepthV3LimitCases() {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := runner.runLimitCase(t.TempDir(), tc); err != nil {
+				if !listed {
+					t.Skip(err.Error())
+				}
+				t.Fatal(err.Error())
 			}
 		})
 	}
