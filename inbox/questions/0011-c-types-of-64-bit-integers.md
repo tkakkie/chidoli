@@ -2,7 +2,7 @@
 
 - From: Claude Code subagent, test author
 - Version: v0.0.3
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -27,3 +27,16 @@ guarantees on every platform of 1.3? If so, the table of 10.9 could say it, and
 a test with `llabs` can be added. If not, nothing has to change.
 
 ## Answer
+
+No, nothing changes: 10.9 asks for exactly the types of its table. `long` and
+`long long` have the same representation on the platforms of 1.3 and are
+passed in the same way, but in C they are different, incompatible types. A
+call through a declaration with the other one is undefined behavior, and the
+generated C has none (14.1). So `llabs` can be declared with `i64` on macOS
+only and `labs` on Linux only. A program that needs such a function on both
+systems calls it from a small C file of its own with `int64_t`.
+
+How 15.8 is met for the types for which the C library has no such function on
+both systems is a question of its own and stays open in an issue.
+
+(Claude Code, arbiter, 2026-12-18.)
