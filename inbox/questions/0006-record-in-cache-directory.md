@@ -13,7 +13,7 @@ lists the files a record must differ from.
 
 ## Question or proposal
 
-If the stored-results directory already exists, must run reject a
+If the stored-results directory already exists, must the command `run` reject a
 --record path in it, even with --no-cache or an implementation that
 stores no results? If so, is this one of the path checks before the build
 in 18.1?

@@ -5,7 +5,7 @@ outside: the results of `clock_ns()` (10.4) and of external functions (10.9). `c
 with these values and calls no external function.
 
 - `--record` and `--replay` together, and `--replay` with `--virtual-clock`, are usage errors (12.3).
-- The file of `--record` is not the same file (12.2) as the source, a file of `--link`, or what standard output or standard error goes to, and 12.9 allows its path; otherwise
+- The file of `--record` is not the same file (12.2) as the source, a file of `--link`, or what standard output or standard error goes to, and its path is none that 12.9 refuses; otherwise
   that is a usage error.
 - The path of `--replay` must be that of a regular file, and so must that of `--record` if it exists; otherwise that is a usage error, found without
   opening the file. With the check, a replay copies the whole file, an incomplete last line included, into a temporary directory and uses the copy, whatever happens to
