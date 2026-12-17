@@ -153,9 +153,10 @@ let b = Shape.Nothing
 **The payload is a value, never a reference into the matched place** (#210).
 Its name can be read but not changed, and an arm may give the matched variable
 a new value without touching it. The expression after `match` is used as a
-value, as after `let x =`, so the copy rules hold: a variable, field or element
-whose type contains a fixed-size array needs `match copy(shape) {`, whichever
-case it has; the result of a call needs no `copy`. The same holds for what
+value, as after `let x =`, so the copy rules hold: a place (a variable or
+global constant, with any fields or indices after it) whose type contains a
+fixed-size array needs `match copy(shape) {`, whichever case it has; the result
+of a call needs no `copy`. The same holds for what
 stands before `?`, in a constructor such as `Some(x)`, and in `ok_or`. A payload is changed by giving the variable a new
 value, as in `shape = Shape.Circle(r * 2.0)`.
 
@@ -171,7 +172,8 @@ let nothing: Option[i64] = None
 
 - `?` stands after an expression: `let tile = read_tile(text, at)?`. It binds
   as tightly as `.field` and `[index]`, so `a + b?` means `a + (b?)`, and a
-  statement can end with it at the end of a line. `?.` and `??` stay errors:
+  statement can end with it at the end of a line. An operand is complete after
+  it, also for the rules on `&` (2.10) and on line ends (2.12). `?.` and `??` stay errors:
   give the value a name first. What `?` does is in [`runtime.md`](runtime.md).
 - `Some`, `None`, `Ok`, `Err` and `ok_or` are predeclared names, as `List` and
   `print` are: no type, function or variable can have them. A case can, because
