@@ -68,8 +68,10 @@ func run(args []string) (int, error) {
 		return 0, nil
 	}
 	if len(args) == 1 && args[0] == "ready" {
-		_, err := fmt.Println("ready")
-		return 0, err
+		if _, err := fmt.Println("ready"); err != nil {
+			return 2, err
+		}
+		return 0, nil
 	}
 	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid>")
 }

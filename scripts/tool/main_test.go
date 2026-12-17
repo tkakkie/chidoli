@@ -163,3 +163,20 @@ func TestKillAfter(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReady(t *testing.T) {
+	out, err := tool("ready").Output()
+	if err != nil || string(out) != "ready\n" {
+		t.Fatalf("%q, %v", out, err)
+	}
+	null, err := os.Open(os.DevNull) // for reading, so nothing can be written
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	cmd := tool("ready")
+	cmd.Stdout = null
+	if got := status(t, cmd.Run()); got != 2 {
+		t.Fatalf("exit %d without an output, want 2", got)
+	}
+}
