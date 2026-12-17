@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"testing"
 
 	chidoliast "github.com/tkakkie/chidoli/compiler/ast"
@@ -22,9 +21,7 @@ func TestBuiltinSwitches(t *testing.T) {
 	}{
 		{"body_calls.go", "builtinCall", func(name string, b builtin) bool { return !b.constant }},
 		{"composite.go", "constantBuiltinCall", func(name string, b builtin) bool { return b.constant }},
-		{"cops.go", "callCode", func(name string, b builtin) bool {
-			return b.constructor == unknownKind && !strings.HasPrefix(name, "checked_") && !strings.HasPrefix(name, "saturating_")
-		}},
+		{"cops.go", "callCode", func(string, builtin) bool { return true }},
 	} {
 		t.Run(test.function, func(t *testing.T) {
 			source, err := parser.ParseFile(token.NewFileSet(), test.file, nil, parser.SkipObjectResolution)

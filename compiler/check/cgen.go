@@ -26,9 +26,9 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	}
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
-		// exhaustiveness: omit *Union *Distinct *Extern
+		// exhaustiveness: omit *Extern
 		switch n := decl.(type) {
-		case *ast.Struct:
+		case *ast.Struct, *ast.Union, *ast.Distinct:
 			g.cType(c.records[n])
 		case *ast.Binding:
 			g.emitGlobal(n)
@@ -39,7 +39,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 			panic("unexpected declaration")
 		}
 	}
-	// Register arrays, slices and lists constructed in function bodies in
+	// Register composite types constructed in function bodies in
 	// construction order so their typedefs precede all function bodies.
 	for _, t := range c.bodyInfo.compositeTypes {
 		g.cType(t)
@@ -79,7 +79,7 @@ type cGenerator struct {
 	path                                          string
 	next                                          int
 	typeNames                                     map[*checkedType]string
-	arrayCount, viewCount                         int
+	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string
 	paramAccess                                   map[string]string
 	arenaMarks                                    []string
@@ -166,8 +166,20 @@ func (g *cGenerator) cType(t *checkedType) string {
 		i := len(stack) - 1
 		f := &stack[i]
 		var child *checkedType
-		// exhaustiveness: omit unknownKind unionKind distinctKind optionKind resultKind
+		// exhaustiveness: omit unknownKind
 		switch f.typ.kind {
+		case unionKind, optionKind, resultKind:
+			for f.next < f.typ.caseCount() {
+				child = g.payload(f.typ, f.next)
+				if child != nil {
+					break
+				}
+				f.next++
+			}
+		case distinctKind:
+			if f.next == 0 {
+				child = f.typ.base
+			}
 		case structKind:
 			fields := g.fields[f.typ.record]
 			if f.next < len(fields) {
@@ -200,8 +212,14 @@ func (g *cGenerator) emitType(t *checkedType) {
 		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
 			name, t.size, name, align, name)
 	}
-	// exhaustiveness: omit unknownKind unionKind distinctKind optionKind resultKind
+	// exhaustiveness: omit unknownKind
 	switch t.kind {
+	case distinctKind:
+		name = g.typeNames[t.base]
+		assertLayout(t.align)
+	case unionKind, optionKind, resultKind:
+		name = g.taggedType(t)
+		assertLayout(t.align)
 	case stringKind:
 		name = "chd_str" // Defined and checked by the runtime.
 	case arenaKind:
@@ -267,11 +285,11 @@ func (g *cGenerator) emitType(t *checkedType) {
 }
 
 func (t *checkedType) scalarConstant() bool {
-	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
-	switch t.kind {
+	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind distinctKind
+	switch t.underlying().kind {
 	case boolKind, integerKind, floatKind:
 		return true
-	case structKind, arrayKind:
+	case structKind, arrayKind, unionKind, optionKind, resultKind:
 		return false
 	default:
 		panic("unexpected constant type")
@@ -279,6 +297,7 @@ func (t *checkedType) scalarConstant() bool {
 }
 
 func (g *cGenerator) formatScalarConstant(t *checkedType, v *value) string {
+	t = t.underlying()
 	// exhaustiveness: omit unknownKind structKind arrayKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case integerKind:
@@ -296,6 +315,7 @@ func (g *cGenerator) formatScalarConstant(t *checkedType, v *value) string {
 }
 
 func (g *cGenerator) scalar(t *checkedType, bits uint64) string {
+	t = t.underlying()
 	// exhaustiveness: omit unknownKind boolKind structKind arrayKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case integerKind:
@@ -357,14 +377,19 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 		if t.scalarConstant() {
 			return fmt.Appendf(out, "%s = %s;\n", place, g.formatScalarConstant(t, v))
 		}
-		if len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
+		// A payloadless case can still have a nonzero tag.
+		if v.tag == 0 && len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
 			return out
 		}
 		name := g.constants[v]
 		if name == "" {
 			name = fmt.Sprintf("chd_init_%d", len(g.constants))
 			g.constants[v] = name
-			stack = append(stack, frame{typ: t, val: v})
+			f := frame{typ: t, val: v}
+			if v.tag != 0 {
+				f.body = fmt.Appendf(nil, "chd_out->tag = %d;\n", v.tag)
+			}
+			stack = append(stack, f)
 		}
 		return fmt.Appendf(out, "%s(&%s);\n", name, place)
 	}
@@ -388,6 +413,9 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 		case t.kind == arrayKind:
 			body := add(t.elem, v.elements[next], fmt.Sprintf("chd_out->e[%d]", next), f.body)
 			stack[i].body = body
+		case t.kind == unionKind || t.kind == optionKind || t.kind == resultKind:
+			body := add(g.payload(t, v.tag), v.elements[0], fmt.Sprintf("chd_out->u.e%d", v.tag), f.body)
+			stack[i].body = body
 		default:
 			panic("unexpected composite constant")
 		}
@@ -398,11 +426,10 @@ func paramsType(fn *ast.Function) string { return "chd_params_" + fn.Name.Text }
 func costName(fn *ast.Function) string   { return "chd_cost_" + fn.Name.Text }
 
 func pointerParam(mode lexer.Kind, t *checkedType) bool {
-	// exhaustiveness: omit unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case sliceKind, stringKind:
 		return false
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, listKind, arenaKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, listKind, arenaKind, unionKind, distinctKind, optionKind, resultKind:
 		return mode != ""
 	default:
 		panic("unexpected parameter type")
@@ -461,9 +488,9 @@ func (g *cGenerator) copyParams(fn *ast.Function) {
 	for _, p := range fn.Params {
 		t, name := g.resolve(p.Type), user(p.Name.Text)
 		member := "chd_args->" + name
-		// exhaustiveness: omit unionKind distinctKind optionKind resultKind
-		switch t.kind {
-		case boolKind, arrayKind, structKind:
+		// exhaustiveness: omit distinctKind
+		switch t.underlying().kind {
+		case boolKind, arrayKind, structKind, unionKind, optionKind, resultKind:
 			if !pointerParam(p.Mode.Kind, t) {
 				g.paramAccess[p.Name.Text] = member
 				continue
@@ -517,8 +544,10 @@ func (g *cGenerator) info(e ast.Expr) bodyExpression {
 func (g *cGenerator) blockCode(block *ast.Block) {
 	for _, stmt := range block.Stmts {
 		at := stmt.Position()
-		// exhaustiveness: omit *Match *Defer
+		// exhaustiveness: omit *Defer
 		switch n := stmt.(type) {
+		case *ast.Match:
+			g.matchCode(n)
 		case *ast.Binding:
 			var init string
 			if n.Value != nil {

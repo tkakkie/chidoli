@@ -221,7 +221,6 @@ func (p *parser) arenaStmt() *ast.Arena {
 
 func (p *parser) matchStmt() ast.Stmt {
 	start := p.take()
-	p.recordPending(start)
 	m := &ast.Match{At: ast.At(start.Position), Value: p.expression(true, false)}
 	open := p.openBody(matchBody)
 	p.firstInBody(open, matchBody)

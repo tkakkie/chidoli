@@ -13,20 +13,9 @@ import (
 
 func TestPendingV003Syntax(t *testing.T) {
 	for _, source := range []string{
-		"@union U {\nC\n}\nfn main() {}",
-		"@type Meters = distinct i32\nfn main() {}",
 		"@extern \"f\" fn f()\nfn main() {}",
-		"fn f() -> @Option[i32] {\nreturn None\n}\nfn main() {}",
-		"fn f(x: ref List[@Result[i32, bool]]) {}\nfn main() {}",
-		"fn main() {\nif true {\n@match Some(1) {\nSome(x) {}\nNone {}\n}\n}\n}",
-		"fn main() {\n@defer print(1)\n}",
-		"fn main() {\nlet x = @Some(1)\n}",
-		"fn main() {\nlet x = @U.C(1)\n}\nunion U {\nC(i32)\n}",
-		"let x = @Some(1)\nfn main() {}",
-		"fn main() {\nlet x = @ok_or(Some(1), true)\n}",
-		"fn main() {\nlet x = @checked_add(1, 2)\n}",
-		"fn main() {\nlet x = @saturating_add(1, 2)\n}",
-		"let x = @Count(1)\ntype Count = distinct i32\nfn main() {}",
+		"fn main() {\nlet x = Some(1)\n@defer print(1)\n}",
+		"fn f() -> Option[i64] {\nreturn Some(checked_add(1, 2)@?)\n}\nfn main() {\ndefer print(1)\n}",
 	} {
 		t.Run(source, func(t *testing.T) {
 			source, at := marked(t, source)
