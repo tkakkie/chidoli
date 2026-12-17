@@ -228,3 +228,92 @@ Rejected, in `show`: the same without the arm for `Shape.Nothing` (E4026 at
 `match`), with a second arm `Shape.Circle(q) {}` (E4025), with `Circle(r) {` or
 `Some(r) {` (E4024), with `Shape.Circle {` (E4007), and `r = 1.0` in the arm of
 `Shape.Circle(r)` (E5003). Rejected: `match 1 {}` (E4023).
+
+**7.11** `e?` takes the value out of an `Option` or a `Result`, or leaves the function.
+`e` is evaluated and used as a value (9.3), with no expected type; its type must be an
+`Option` or a `Result`, otherwise error **E4027** at the `?`. If `e` is `Some(v)` or `Ok(v)`, the value of
+`e?` is `v`. If it is `None`, the function returns `None`, and if it is `Err(x)`, it
+returns `Err(x)`, as by `return`: nothing else of the statement is evaluated, and
+what was already evaluated or written stays as it is.
+
+The function must therefore have the result type `Option[U]` for an `Option`, with any `U`, and
+`Result[U, E]` for a `Result[T, E]`, with any `U` and the same `E`; otherwise error **E4028**
+at the `?`. If the type of `e` is unknown (13.3), neither is checked, and the type of `e?` is unknown, as after E4027. `main` has no result, so it has no `?`. Nothing is converted: `ok_or` makes a `Result` of an `Option`
+first. A `?` in a constant context is **E7002** at the `?`.
+
+Accepted, prints `3`, `1` and `0`:
+
+```text
+fn half(n: i64) -> Option[i64] {
+    if n % 2 != 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn quarter(n: i64) -> Option[i64] {
+    let h = half(n)?
+    print(h)
+    return half(h)
+}
+
+fn main() {
+    match quarter(6) {
+        Some(q) {
+            print(q)
+        }
+        None {
+            print(1)
+        }
+    }
+    match quarter(5) {
+        Some(q) {
+            print(q)
+        }
+        None {
+            print(0)
+        }
+    }
+}
+```
+
+Rejected: `let n = 1?` (E4027), `half(4)?` as the value of a `let` in `main` (E4028),
+and `half(4)?` in a function with the result `Result[i64, i64]` (E4028).
+
+**7.12** `defer f(x)` puts off a call until the block it stands in is left. The
+call is checked like a call statement in its place (7.4), and a `?` anywhere in it is error **E5010**
+at the `?`.
+
+When the statement runs, it evaluates nothing and registers the call with the
+innermost block around it. When that block is left, at its end or by `break`,
+`continue`, `return` or `?`, its registered calls run, the last one registered
+first; each evaluates its arguments only then. A body of a `for` is left at the
+end of each iteration. If several blocks are left at once, the inner one's calls
+run before the outer one's. The order on leaving is:
+
+1. The value of a `return` is evaluated, or that of the `e` in `e?`.
+2. For each block from the inside out: its registered calls, then the end of the arena
+   if it is the block of an `arena`.
+3. The function returns that value, which no registered call can change.
+
+A stop (section 11) runs no registered call.
+
+Accepted, prints `1`, `3`, `2` and `9`:
+
+```text
+fn work() -> i64 {
+    var n: i64 = 1
+    defer print(n)
+    defer print(3)
+    print(n)
+    n = 2
+    return n + 7
+}
+
+fn main() {
+    print(work())
+}
+```
+
+Rejected: `defer half(4)` (E4017), `defer print(half(4)?)` in a function with the
+result `Option[i64]` (E5010).

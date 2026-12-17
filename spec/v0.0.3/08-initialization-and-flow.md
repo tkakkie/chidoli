@@ -5,7 +5,7 @@ never evaluated at compile time: both branches of every `if` are possible
 (even `if true`), as is the right operand of every `and` and `or` (even
 in `false and x`, which reads `x`), and the body of a range or condition `for` may run zero or
 more times. A condition-less `for` is left only through `break` or `return`.
-`return` ends a path. Calls, including `assert`, do not end paths. The paths
+A `match` runs exactly one of its arms, and each is possible. `return` ends a path. At a `?` one path goes on and one leaves the function. Calls, including `assert`, do not end paths. The paths
 of a local start at its declaration: each time the declaration runs, the
 local starts again unassigned, so a `let` declared inside a `for` body may
 be assigned once in each iteration.
@@ -14,7 +14,9 @@ be assigned once in each iteration.
 of its fields or elements) requires that every path from its declaration to
 the read assigns it. Otherwise error **E5001**. `x op= e` reads `x`, and so
 does passing a place rooted in `x` to a parameter with a mode (6.20), `mut`
-included: a call never initializes its argument.
+included: a call never initializes its argument. The call of a `defer` reads its variables where the
+`defer` stands, and again where it runs, which needs no check of its own: a variable
+stays initialized.
 
 Rejected (E5001):
 
@@ -172,7 +174,7 @@ fn pick(c: bool) -> i32 {
 
 **8.6** Unreachable code. A statement that no path reaches — for example one
 after `return`, `break` or `continue` in the same block, after an `if`/`else`
-whose every branch returns, or after a `for {}` with no `break` — is error
+or a `match` whose every branch or arm leaves the block, or after a `for {}` with no `break` — is error
 **E5006**. An unreachable statement is not checked for 8.1, 8.2 or 8.4.
 
 Accepted:
@@ -207,8 +209,8 @@ the same statement may use it:
   taken as long as it goes. Parentheses change nothing
   (3.9): `(p).armor` is the place `p.armor`. The length `a.len` of an array,
   slice, list or string is not a place (6.11), so there the place is `a`.
-- For `if`, `for` and `arena`, only the condition, the bounds or the capacity
-  belong to the statement, not the blocks, and an `else if` is a statement of
+- For `if`, `for`, `arena` and `match`, only the condition, the bounds, the capacity or
+  the expression belong to the statement, not the blocks, and an `else if` is a statement of
   its own.
 - The **path** of a place is its name followed by its `.field` and `[index]`
   steps. Two paths **overlap** if they begin with the same name and the steps
