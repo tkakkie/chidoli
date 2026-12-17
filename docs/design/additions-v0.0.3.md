@@ -54,8 +54,8 @@ chidoli run game.chi --replay bug.rec    # runs again with the saved values
 its replay agree in the output of `print`, the exit code, and the code and
 place of the stop, and the interpreter can replay the same record, so that
 programs with external functions can be compared as D23 compares the others.
-Stops that depend on the machine (103 and 104) are left out, as without a
-replay.
+Stops that depend on the machine (103 and 104) are not part of this
+comparison.
 
 **Open**
 
@@ -127,9 +127,11 @@ type BulletIndex = distinct i64 in 0..5000
 
 var enemies: [EnemyIndex]Enemy = zeroed()
 
+let n = 5
 let e = EnemyIndex(n)     // checked once here; stops when out of range
+let b = BulletIndex(n)
 enemies[e].hp -= 10       // needs no bounds check
-enemies[b].hp -= 10       // compile error when b is a BulletIndex
+enemies[b].hp -= 10       // compile error: b is a BulletIndex
 ```
 
 **Approved**
