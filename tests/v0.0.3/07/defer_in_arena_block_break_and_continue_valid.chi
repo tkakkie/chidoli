@@ -1,0 +1,27 @@
+// rule: 7.12, 7.9
+// expect: run
+// stdout:
+// 2
+// 10
+// 3
+// 11
+// after
+// end
+fn main() {
+    for i in 0..3 {
+        arena frame(64) {
+            var xs: List[i64] = alloc_list(mut frame, 4)
+            defer print(xs[0])
+            defer print(xs.len)
+            append(mut xs, i + 10)
+            if i == 0 {
+                append(mut xs, 20)
+                continue
+            }
+            append(mut xs, 30)
+            append(mut xs, 40)
+            break
+        }
+    }
+    print("after")
+}
