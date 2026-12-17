@@ -71,6 +71,7 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 		bodyInfo: c.bodyInfo,
 	}
 	for _, decl := range program.Decls {
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch n := decl.(type) {
 		case *ast.Function:
 			count := f.bindingCounts[n]
@@ -145,6 +146,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 	if !path.reachable {
 		f.error(stmt.Position(), "E5006", "unreachable statement")
 	}
+	// exhaustiveness: omit *Match *Defer
 	switch n := stmt.(type) {
 	case *ast.Binding:
 		b := f.bindings[n]
@@ -286,6 +288,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			f.frameCost += info.typ.size
 		}
 		// exhaustiveness: omit *Group
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := node.(type) {
 		case *ast.Name:
 			if b := info.binding; read && path.reachable && b != nil &&

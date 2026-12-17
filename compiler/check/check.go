@@ -175,6 +175,9 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 }
 
 func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *lexer.Diagnostic) {
+	if program.PendingSyntax.Line != 0 {
+		return nil, &lexer.Diagnostic{Position: program.PendingSyntax, Code: "E2001", Message: "syntax not implemented yet"}
+	}
 	var first *lexer.Diagnostic
 	c := newChecker(program, func(d lexer.Diagnostic) {
 		if first == nil {
@@ -228,6 +231,7 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 func (c *checker) sizeDeclarations(program *ast.Program) {
 	var total int64
 	for _, decl := range program.Decls {
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Struct:
 			c.layout(c.records[d])
@@ -268,6 +272,7 @@ func (c *checker) prepare(order []ast.Decl) {
 	for _, decl := range order {
 		c.captured = nil
 		// exhaustiveness: omit *Function
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Struct:
 			t := c.records[d]
@@ -366,6 +371,7 @@ func (c *checker) declare(program *ast.Program) {
 	for _, decl := range program.Decls {
 		var name lexer.Token
 		var mainSignature bool
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Struct:
 			name = d.Name
@@ -398,6 +404,7 @@ func (c *checker) declare(program *ast.Program) {
 		c.error(lexer.Position{Line: 1, Column: 1}, "E3006", "missing fn main()", "")
 	}
 	for _, decl := range program.Decls {
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Function:
 			c.members(d.Params, nil)
@@ -500,6 +507,7 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 	}
 	c.types[node] = unknown // A length may refer back to this declaration.
 	t := unknown
+	// exhaustiveness: omit *OptionType *ResultType
 	switch n := node.(type) {
 	case *ast.NamedType:
 		if primitive := primitives[n.Name.Text]; primitive != nil {
