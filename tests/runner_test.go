@@ -231,45 +231,6 @@ func TestParseConformanceList(t *testing.T) {
 	}
 }
 
-func TestAnyVersionSectionListed(t *testing.T) {
-	t.Parallel()
-	all := []string{
-		"v0.0.1/12/a.chi",
-		"v0.0.1/12/b.chi",
-		"v0.0.2/12/a.chi",
-		"v0.0.2/12/b.chi",
-	}
-	versions := []string{"v0.0.1", "v0.0.2"}
-
-	cases := []struct {
-		name     string
-		required map[string]bool
-		want     bool
-	}{
-		{"neither", map[string]bool{}, false},
-		{"partial_v001", map[string]bool{"v0.0.1/12/a.chi": true}, false},
-		{"partial_both", map[string]bool{"v0.0.1/12/a.chi": true, "v0.0.2/12/a.chi": true}, false},
-		{"full_v001", map[string]bool{"v0.0.1/12/a.chi": true, "v0.0.1/12/b.chi": true}, true},
-		{"full_v002", map[string]bool{"v0.0.2/12/a.chi": true, "v0.0.2/12/b.chi": true}, true},
-		{
-			"full_both",
-			map[string]bool{
-				"v0.0.1/12/a.chi": true, "v0.0.1/12/b.chi": true,
-				"v0.0.2/12/a.chi": true, "v0.0.2/12/b.chi": true,
-			},
-			true,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := anyVersionSectionListed(all, tc.required, versions, "12"); got != tc.want {
-				t.Fatalf("anyVersionSectionListed = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestDiscoverTestsMultipleVersions(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

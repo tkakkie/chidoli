@@ -234,6 +234,7 @@ func (r testRunner) runLimitCase(workDir string, tc limitCase) error {
 	return r.checkExecOK(buildRes, 0, "build", nil)
 }
 
+// sectionListed reports whether the section has tests and all of them are listed.
 func sectionListed(allTests []string, required map[string]bool, prefix string) bool {
 	found := false
 	for _, p := range allTests {
@@ -247,18 +248,9 @@ func sectionListed(allTests []string, required map[string]bool, prefix string) b
 	return found
 }
 
-func anyVersionSectionListed(allTests []string, required map[string]bool, versions []string, section string) bool {
-	for _, v := range versions {
-		if sectionListed(allTests, required, v+"/"+section+"/") {
-			return true
-		}
-	}
-	return false
-}
-
 // anySectionTestListed reports whether at least one test of the section of any
-// of the versions is listed. Unlike anyVersionSectionListed, tests of the
-// section that are not listed yet (new ones) do not switch it off.
+// of the versions is listed. Tests of the section that are not listed yet
+// (new ones) do not switch it off.
 func anySectionTestListed(allTests []string, required map[string]bool, versions []string, section string) bool {
 	for _, v := range versions {
 		prefix := v + "/" + section + "/"

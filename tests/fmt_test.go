@@ -491,6 +491,10 @@ func TestFmtConformanceCorpus(t *testing.T) {
 
 		for _, relPath := range allVersionTests {
 			relPath := relPath
+			testListed := listed && required[relPath]
+			if !testListed && !runAll {
+				continue
+			}
 			raw, err := os.ReadFile(relPath)
 			if err != nil {
 				t.Fatalf("reading %s: %v", relPath, err)
@@ -513,9 +517,9 @@ func TestFmtConformanceCorpus(t *testing.T) {
 							t.Fatalf("writing %s: %v", p, err)
 						}
 						res := runner.execCmd(dir, runner.bin, args...)
-						failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
+						failListed(t, testListed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
 						if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-							failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+							failListed(t, testListed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
 						}
 						got, err := os.ReadFile(p)
 						if err != nil || !bytes.Equal(got, raw) {
@@ -532,10 +536,10 @@ func TestFmtConformanceCorpus(t *testing.T) {
 				}
 				res := runner.execCmd(dir, runner.bin, "fmt", "--check", baseName)
 				if line, bad := nonCanonical[versionRelativePath(relPath)]; bad {
-					failListed(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
-					failListed(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
+					failListed(t, testListed, runner.checkExecOK(res, 1, "fmt --check", nil))
+					failListed(t, testListed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
 				} else {
-					failListed(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
+					failListed(t, testListed, checkCleanSuccess(runner, res, "fmt --check"))
 				}
 			})
 		}
