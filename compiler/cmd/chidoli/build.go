@@ -40,8 +40,14 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 	}
 	resolved := make(map[string]bool, len(paths))
 	names := make([]string, len(paths))
+	results := findResultsDirectory()
 	for i, path := range paths {
 		name, err := resolvePath(path)
+		if i != 0 {
+			if conflict := results.checkOutput(path, name); conflict != nil {
+				return nil, conflict
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -98,6 +104,10 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 // Resolve components in lookup order, including dangling symlinks. Cleaning
 // the path first would let a '..' erase a symlink before following its target.
 func resolvePath(path string) (string, error) {
+	return resolvePathComponents(path, false)
+}
+
+func resolvePathComponents(path string, allowMissingParents bool) (string, error) {
 	if path == "" {
 		return "", errors.New("empty output path")
 	}
@@ -128,10 +138,11 @@ func resolvePath(path string) (string, error) {
 		name := filepath.Join(resolved, part)
 		info, err := os.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
-			if len(remaining) != 0 {
+			if !allowMissingParents && len(remaining) != 0 {
 				return "", err
 			}
-			return name, nil
+			resolved = name
+			continue
 		}
 		if err != nil {
 			return "", err

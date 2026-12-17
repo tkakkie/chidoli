@@ -2,6 +2,7 @@ package check
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"math"
@@ -69,9 +70,34 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 	g.initializers.Reset()
 	g.globalInit.Reset()
 	g.code = bufio.NewWriterSize(out, 32<<10)
+	var body functionBuffer
+	buffered := bufio.NewWriter(&body)
 	for _, decl := range program.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
-			g.function(fn)
+			g.emit(fn.Position(), "%s {", g.signature(fn))
+			// Buffer one body to learn the peak number of live addresses.
+			output, line, next := g.code, g.nextSourceLine, g.next
+			g.code, g.peak = buffered, placeSlots{}
+			g.functionBody(fn)
+			overflow := buffered.Flush() != nil
+			end := g.nextSourceLine
+			g.code, g.nextSourceLine = output, line
+			if g.peak.mut != 0 {
+				g.emit(fn.Position(), "void *volatile chd_mut[%d];", g.peak.mut)
+			}
+			if g.peak.ref != 0 {
+				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", g.peak.ref)
+			}
+			if overflow {
+				// Stream large bodies now that their array sizes are known.
+				buffered.Reset(&body)
+				g.next = next
+				g.functionBody(fn)
+			} else {
+				g.code.Write(body.Bytes())
+				g.nextSourceLine = end
+			}
+			body.Reset()
 		}
 	}
 	if err := g.code.Flush(); err != nil {
@@ -87,6 +113,8 @@ type cGenerator struct {
 	nextSourceLine                                int
 	path                                          string
 	next                                          int
+	calls                                         int
+	live, peak                                    placeSlots
 	typeNames                                     map[*checkedType]string
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string
@@ -514,8 +542,21 @@ func (g *cGenerator) externalDecl(e *ast.Extern) {
 	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn), ret, symbol, strings.Join(args, ", "))
 }
 
-func (g *cGenerator) function(fn *ast.Function) {
-	g.emit(fn.Position(), "%s {", g.signature(fn))
+// Keep generated C within a fixed memory budget even for a single huge
+// expression. On overflow bufio stops writing, but generation continues
+// to count the remaining live addresses.
+type functionBuffer struct{ bytes.Buffer }
+
+func (b *functionBuffer) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > 1<<20 {
+		return 0, io.ErrShortBuffer
+	}
+	return b.Buffer.Write(p)
+}
+
+type placeSlots struct{ ref, mut int }
+
+func (g *cGenerator) functionBody(fn *ast.Function) {
 	clear(g.paramAccess)
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
@@ -613,7 +654,8 @@ func (g *cGenerator) blockCode(block *ast.Block, mark string) {
 			}
 			g.emit(at, "%s %s%s;", g.cType(g.bodyInfo.bindings[n].typ), user(n.Name.Text), init)
 		case *ast.Assign:
-			place := g.access(n.Target)
+			live := g.live
+			place := g.access(n.Target, "mut")
 			right := g.expression(n.Value)
 			if n.Op.Kind != "=" {
 				t := g.info(n.Target).typ
@@ -623,6 +665,7 @@ func (g *cGenerator) blockCode(block *ast.Block, mark string) {
 				right = g.binaryCode(op, t, left, right)
 			}
 			g.emit(at, "%s = %s;", place, right)
+			g.live = live
 		case *ast.CallStmt:
 			g.callCode(n.Call, nil)
 		case *ast.If:

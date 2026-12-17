@@ -9,10 +9,9 @@ func failf(format string, args ...any) {
 }
 
 type parser struct {
-	tokens         []Token
-	pos            int
-	noStructLit    bool
-	notImplemented *NotImplementedError
+	tokens      []Token
+	pos         int
+	noStructLit bool
 }
 
 func Parse(tokens []Token) (prog *Program, err error) {
@@ -26,16 +25,7 @@ func Parse(tokens []Token) (prog *Program, err error) {
 		}
 	}()
 	p := &parser{tokens: tokens}
-	prog = p.parseProgram()
-	prog.NotImplemented = p.notImplemented
-	return prog, nil
-}
-
-// noteNotImplemented records the first construct that is not run yet.
-func (p *parser) noteNotImplemented(what string, pos Pos) {
-	if p.notImplemented == nil {
-		p.notImplemented = &NotImplementedError{What: what, Pos: pos}
-	}
+	return p.parseProgram(), nil
 }
 
 func (p *parser) peek() Token {
@@ -145,8 +135,7 @@ func (p *parser) parseParams() []Param {
 }
 
 func (p *parser) parseExternDecl() *ExternDecl {
-	kw := p.expect(TokExtern)
-	p.noteNotImplemented("extern", kw.Pos)
+	p.expect(TokExtern)
 	cName := p.expect(TokString)
 	p.expect(TokFn)
 	nameTok := p.expect(TokIdent)
@@ -279,7 +268,6 @@ func (p *parser) parseStmt() Stmt {
 		return p.parseMatchStmt()
 	case TokDefer:
 		kw := p.next()
-		p.noteNotImplemented("defer", kw.Pos)
 		call, ok := p.parseExpr().(*CallExpr)
 		if !ok {
 			failf("syntax error at %d:%d: defer needs a call", kw.Pos.Line, kw.Pos.Col)
@@ -517,7 +505,6 @@ func (p *parser) parsePostfix() Expr {
 			base = &IndexExpr{Base: base, Index: idx, LBracket: lbr.Pos}
 		} else if p.peek().Kind == TokQuestion {
 			q := p.next()
-			p.noteNotImplemented("?", q.Pos)
 			return &QuestionExpr{Operand: base, Pos: q.Pos}
 		} else {
 			return base

@@ -24,6 +24,7 @@ type checker struct {
 	unions     map[string]*UnionDecl
 	distincts  map[string]*DistinctDecl
 	funcs      map[string]*FnDecl
+	externs    map[string]*ExternDecl
 	globals    map[string]*LetDecl
 	globalVals []Value
 	globalDone []bool
@@ -49,15 +50,13 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 			panic(r)
 		}
 	}()
-	if prog.NotImplemented != nil {
-		return nil, stats, prog.NotImplemented
-	}
 	c := &checker{
 		prog:       prog,
 		structs:    make(map[string]*StructDecl, len(prog.Structs)),
 		unions:     make(map[string]*UnionDecl, len(prog.Unions)),
 		distincts:  make(map[string]*DistinctDecl, len(prog.Distincts)),
 		funcs:      make(map[string]*FnDecl, len(prog.Funcs)),
+		externs:    make(map[string]*ExternDecl, len(prog.Externs)),
 		globals:    make(map[string]*LetDecl, len(prog.Globals)),
 		globalVals: make([]Value, len(prog.Globals)),
 		globalDone: make([]bool, len(prog.Globals)),
@@ -74,6 +73,9 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	}
 	for _, f := range prog.Funcs {
 		c.funcs[f.Name] = f
+	}
+	for _, x := range prog.Externs {
+		c.externs[x.Name] = x
 	}
 	for i, g := range prog.Globals {
 		g.Slot, g.IsGlobal = i, true
@@ -92,13 +94,10 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		c.resolveGlobal(g)
 	}
 	for _, f := range prog.Funcs {
-		f.ParamTypes = make([]*Type, len(f.Params))
-		for i, p := range f.Params {
-			f.ParamTypes[i] = c.resolveType(p.Type)
-		}
-		if f.RetType != nil {
-			f.ReturnType = c.resolveType(f.RetType)
-		}
+		f.ParamTypes, f.ReturnType = c.resolveSignature(f.Params, f.RetType)
+	}
+	for _, x := range prog.Externs {
+		x.ParamTypes, x.ReturnType = c.resolveSignature(x.Params, x.RetType)
 	}
 	for _, f := range prog.Funcs {
 		c.checkFunc(f)
@@ -112,6 +111,19 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		failf("missing main function")
 	}
 	return &CheckedProgram{Program: prog, Main: mainFn, GlobalVals: c.globalVals}, c.stats, nil
+}
+
+// resolveSignature gives the types of the parameters and of the result, which
+// is nil if there is none.
+func (c *checker) resolveSignature(params []Param, ret TypeExpr) ([]*Type, *Type) {
+	types := make([]*Type, len(params))
+	for i, p := range params {
+		types[i] = c.resolveType(p.Type)
+	}
+	if ret == nil {
+		return types, nil
+	}
+	return types, c.resolveType(ret)
 }
 
 func (c *checker) resolveStruct(sd *StructDecl) *Type {
@@ -296,6 +308,8 @@ func (c *checker) checkStmt(st Stmt) {
 		}
 	case *CallStmt:
 		c.checkCall(s.Call, nil)
+	case *DeferStmt:
+		c.checkCall(s.Call, nil)
 	case *IfStmt:
 		c.checkDefaultExpected(s.Cond, TypeBool)
 		c.checkBlock(s.Then)
@@ -391,7 +405,7 @@ func (c *checker) isLiteralExpr(e Expr) bool {
 		x.litState = boolToMemo(res)
 		return res
 	case *BoolLitExpr, *StringLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
-		*CaseValueExpr:
+		*CaseValueExpr, *QuestionExpr:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
@@ -608,8 +622,29 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		return x.Typ
 	case *CaseValueExpr:
 		return c.checkCaseValue(x, expected)
+	case *QuestionExpr:
+		// e has no expected type (5.16); the type of e? is that of the payload
+		// of Some or Ok (7.11).
+		t := c.checkExpr(x.Operand, nil)
+		goesOn, _ := questionCases(t)
+		x.Typ = t.Cases[goesOn].Payload
+		return x.Typ
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
+}
+
+// questionCases gives, for the type of e in `e?`, the number of the case whose
+// payload is the value of `e?`, and of the one that leaves the function (7.11).
+func questionCases(t *Type) (goesOn, leaves int) {
+	switch t.Kind {
+	case TyOption:
+		return 1, 0
+	case TyResult:
+		return 0, 1
+	default:
+		failf("? after a value that is no Option or Result, but of type kind %d", t.Kind)
+		return 0, 0
 	}
 }
 
@@ -697,6 +732,14 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	}
 	if kind, ok := builtinByName[call.Name]; ok {
 		return c.checkBuiltin(call, kind, expected)
+	}
+	if x, ok := c.externs[call.Name]; ok {
+		requireArgs(call, len(x.Params))
+		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType
+		for i, arg := range call.Args {
+			c.checkExpr(arg, x.ParamTypes[i])
+		}
+		return x.ReturnType
 	}
 	fn, ok := c.funcs[call.Name]
 	if !ok {
@@ -843,7 +886,7 @@ func isPlace(e Expr, visits *uint64) bool {
 		x.placeState = boolToMemo(res)
 		return res
 	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
-		*CaseValueExpr:
+		*CaseValueExpr, *QuestionExpr:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
@@ -883,6 +926,8 @@ func stmtCost(st Stmt, placeVisits *uint64) int64 {
 	case *AssignStmt:
 		return exprCost(s.Target, true, placeVisits) + exprCost(s.Value, false, placeVisits)
 	case *CallStmt:
+		return exprCost(s.Call, false, placeVisits)
+	case *DeferStmt:
 		return exprCost(s.Call, false, placeVisits)
 	case *IfStmt:
 		cost := exprCost(s.Cond, false, placeVisits) + stmtCost(s.Then, placeVisits)
@@ -972,6 +1017,8 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 			cost += exprCost(a, false, placeVisits)
 		}
 		return cost
+	case *QuestionExpr:
+		return self + exprCost(x.Operand, false, placeVisits)
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}
