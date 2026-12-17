@@ -442,21 +442,27 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 }
 
 func (ev *evaluator) newValueSlot(typ *Type, v Value) localSlot {
-	switch typ.Kind {
-	case TySlice, TyList, TyStr, TyArena:
+	switch typ.storage() {
+	case storeRef:
 		return localSlot{ref: v.ref}
-	default:
+	case storeScalar, storeBytes:
 		buf := make([]byte, typ.Size)
 		writeVal(buf, 0, typ, v)
 		return localSlot{mem: &memObj{id: ev.nextID(), buf: buf}, off: 0}
+	default:
+		panic(fmt.Sprintf("unexpected storage of type kind %d", typ.Kind))
 	}
 }
 
 func (ev *evaluator) newUninitSlot(typ *Type) localSlot {
-	if typ.IsValue() {
+	switch typ.storage() {
+	case storeRef:
+		return localSlot{}
+	case storeScalar, storeBytes:
 		return localSlot{mem: &memObj{id: ev.nextID(), buf: make([]byte, typ.Size), uninit: true}, off: 0}
+	default:
+		panic(fmt.Sprintf("unexpected storage of type kind %d", typ.Kind))
 	}
-	return localSlot{}
 }
 
 func Run(cp *CheckedProgram, opts RunOptions) *StopError {
@@ -539,53 +545,106 @@ func (ev *evaluator) evalConstExpr(e Expr) (val Value, stop *StopError) {
 	return ev.popOp(), nil
 }
 
+// zeroVal is the zero value of a value type (10.1, 5.16): all bytes zero,
+// which is also the first case of every union, Option and Result.
 func zeroVal(typ *Type) Value {
-	if typ.IsComposite() {
+	switch typ.storage() {
+	case storeBytes:
 		return Value{ref: make([]byte, typ.Size)}
+	case storeScalar:
+		return Value{}
+	default:
+		panic(fmt.Sprintf("zero value of type kind %d", typ.Kind))
 	}
-	return Value{}
 }
 
 func readVal(buf []byte, off int64, typ *Type) Value {
-	switch typ.Kind {
-	case TyI8:
-		return Value{u: uint64(int64(int8(buf[off])))}
-	case TyU8, TyBool:
-		return Value{u: uint64(buf[off])}
-	case TyI16:
-		return Value{u: uint64(int64(int16(binary.LittleEndian.Uint16(buf[off:]))))}
-	case TyU16:
-		return Value{u: uint64(binary.LittleEndian.Uint16(buf[off:]))}
-	case TyI32:
-		return Value{u: uint64(int64(int32(binary.LittleEndian.Uint32(buf[off:]))))}
-	case TyU32, TyF32:
-		return Value{u: uint64(binary.LittleEndian.Uint32(buf[off:]))}
-	case TyI64, TyU64, TyF64:
-		return Value{u: binary.LittleEndian.Uint64(buf[off:])}
-	case TyStruct, TyArray:
+	switch typ.storage() {
+	case storeScalar:
+		var u uint64
+		switch typ.Size {
+		case 1:
+			u = uint64(buf[off])
+		case 2:
+			u = uint64(binary.LittleEndian.Uint16(buf[off:]))
+		case 4:
+			u = uint64(binary.LittleEndian.Uint32(buf[off:]))
+		case 8:
+			u = binary.LittleEndian.Uint64(buf[off:])
+		default:
+			panic(fmt.Sprintf("unexpected scalar size %d of type kind %d", typ.Size, typ.Kind))
+		}
+		if typ.IsSigned() {
+			return truncateInt(typ, u)
+		}
+		return Value{u: u}
+	case storeBytes:
 		cp := make([]byte, typ.Size)
 		copy(cp, buf[off:off+typ.Size])
 		return Value{ref: cp}
 	default:
-		panic(fmt.Sprintf("unexpected type kind: %d", typ.Kind))
+		panic(fmt.Sprintf("read of type kind %d from memory", typ.Kind))
 	}
 }
 
 func writeVal(buf []byte, off int64, typ *Type, v Value) {
-	switch typ.Kind {
-	case TyI8, TyU8, TyBool:
-		buf[off] = byte(v.u)
-	case TyI16, TyU16:
-		binary.LittleEndian.PutUint16(buf[off:], uint16(v.u))
-	case TyI32, TyU32, TyF32:
-		binary.LittleEndian.PutUint32(buf[off:], uint32(v.u))
-	case TyI64, TyU64, TyF64:
-		binary.LittleEndian.PutUint64(buf[off:], v.u)
-	case TyStruct, TyArray:
-		copy(buf[off:off+typ.Size], v.bytes())
+	switch typ.storage() {
+	case storeScalar:
+		switch typ.Size {
+		case 1:
+			buf[off] = byte(v.u)
+		case 2:
+			binary.LittleEndian.PutUint16(buf[off:], uint16(v.u))
+		case 4:
+			binary.LittleEndian.PutUint32(buf[off:], uint32(v.u))
+		case 8:
+			binary.LittleEndian.PutUint64(buf[off:], v.u)
+		default:
+			panic(fmt.Sprintf("unexpected scalar size %d of type kind %d", typ.Size, typ.Kind))
+		}
+	case storeBytes:
+		b, ok := v.ref.([]byte)
+		if !ok || int64(len(b)) != typ.Size {
+			panic(fmt.Sprintf("value of %d bytes stored as type kind %d of size %d", len(b), typ.Kind, typ.Size))
+		}
+		copy(buf[off:off+typ.Size], b)
 	default:
-		panic(fmt.Sprintf("unexpected type kind: %d", typ.Kind))
+		panic(fmt.Sprintf("write of type kind %d to memory", typ.Kind))
 	}
+}
+
+// caseTag reads the tag of a union, Option or Result value (5.5). A tag that
+// names no case can only come from memory never written as such a value.
+func caseTag(typ *Type, b []byte) int {
+	tag := binary.LittleEndian.Uint32(b)
+	if uint64(tag) >= uint64(len(typ.Cases)) {
+		internalf("invalid tag %d of a value of %s", tag, typ.Name)
+	}
+	return int(tag)
+}
+
+// makeCase builds a value of case idx of a union, Option or Result, with the
+// payload v if the case has one.
+func makeCase(typ *Type, idx int, v Value) Value {
+	b := make([]byte, typ.Size)
+	binary.LittleEndian.PutUint32(b, uint32(idx))
+	if pt := typ.Cases[idx].Payload; pt != nil {
+		writeVal(b, typ.PayloadOff, pt, v)
+	}
+	return Value{ref: b}
+}
+
+// payloadOf reads a copy of the payload of case idx. It never reads the
+// payload of another case than the one the value has.
+func payloadOf(typ *Type, idx int, b []byte) Value {
+	if tag := caseTag(typ, b); tag != idx {
+		internalf("read of the payload of case %s of a value of case %s", typ.Cases[idx].Name, typ.Cases[tag].Name)
+	}
+	pt := typ.Cases[idx].Payload
+	if pt == nil {
+		internalf("read of the payload of case %s, which has none", typ.Cases[idx].Name)
+	}
+	return readVal(b, typ.PayloadOff, pt)
 }
 
 func assignToBinaryOp(op TokenKind) TokenKind {
@@ -686,7 +745,8 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			arenaID: ar.id,
 		}
 		return localSlot{ref: ar}, rec
-	default:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
+		TyStruct, TyArray, TyUnion, TyOption, TyResult, TyDistinct:
 		checkArena(p.mem)
 		checkInit(p.mem)
 		rec := borrowRec{
@@ -696,6 +756,8 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			end:   p.off + p.typ.Size,
 		}
 		return localSlot{mem: p.mem, off: p.off}, rec
+	default:
+		panic(fmt.Sprintf("unexpected borrowed type kind %d", pt.Kind))
 	}
 }
 
@@ -775,7 +837,7 @@ func evalFloatLit(e *FloatLitExpr) Value {
 	if e.Neg {
 		clean = "-" + clean
 	}
-	switch e.Typ.Kind {
+	switch e.Typ.Prim().Kind {
 	case TyF32:
 		f, err := strconv.ParseFloat(clean, 32)
 		if err != nil {
@@ -795,7 +857,7 @@ func evalFloatLit(e *FloatLitExpr) Value {
 }
 
 func truncateInt(typ *Type, u uint64) Value {
-	switch typ.Kind {
+	switch typ.Prim().Kind {
 	case TyI8:
 		return Value{u: uint64(int64(int8(u)))}
 	case TyI16:
@@ -816,6 +878,7 @@ func truncateInt(typ *Type, u uint64) Value {
 }
 
 func evalUnaryOp(op TokenKind, pos Pos, typ *Type, v Value) Value {
+	typ = typ.Prim()
 	switch op {
 	case TokNot:
 		return boolVal(v.u == 0)
@@ -868,7 +931,126 @@ func evalFloatBin[T float32 | float64](op TokenKind, a, b T, toBits func(T) uint
 	}
 }
 
+// intArith computes a + b, a - b, a * b, a / b or a % b of an integer type
+// (6.5). It gives the stop code instead of the value where the operator stops.
+func intArith(op TokenKind, typ *Type, lv, rv Value) (Value, string) {
+	if typ.IsSigned() {
+		a, b := int64(lv.u), int64(rv.u)
+		minV, maxV := typ.MinSigned(), typ.MaxSigned()
+		switch op {
+		case TokPlus:
+			if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) || a+b < minV || a+b > maxV {
+				return Value{}, "R0101"
+			}
+			return Value{u: uint64(a + b)}, ""
+		case TokMinus:
+			if (b < 0 && a > math.MaxInt64+b) || (b > 0 && a < math.MinInt64+b) || a-b < minV || a-b > maxV {
+				return Value{}, "R0101"
+			}
+			return Value{u: uint64(a - b)}, ""
+		case TokStar:
+			if a == 0 || b == 0 {
+				return Value{u: 0}, ""
+			}
+			if (a == math.MinInt64 && b == -1) || (b == math.MinInt64 && a == -1) {
+				return Value{}, "R0101"
+			}
+			res := a * b
+			if res/a != b || res < minV || res > maxV {
+				return Value{}, "R0101"
+			}
+			return Value{u: uint64(res)}, ""
+		case TokSlash, TokPercent:
+			if b == 0 {
+				return Value{}, "R0102"
+			}
+			if a == minV && b == -1 {
+				return Value{}, "R0101"
+			}
+			if op == TokSlash {
+				return Value{u: uint64(a / b)}, ""
+			}
+			return Value{u: uint64(a % b)}, ""
+		default:
+			panic(fmt.Sprintf("unexpected integer arithmetic op: %d", op))
+		}
+	}
+	a, b, maxV := lv.u, rv.u, typ.MaxUnsigned()
+	switch op {
+	case TokPlus:
+		res, carry := bits.Add64(a, b, 0)
+		if carry != 0 || res > maxV {
+			return Value{}, "R0101"
+		}
+		return Value{u: res}, ""
+	case TokMinus:
+		if a < b {
+			return Value{}, "R0101"
+		}
+		return Value{u: a - b}, ""
+	case TokStar:
+		hi, lo := bits.Mul64(a, b)
+		if hi != 0 || lo > maxV {
+			return Value{}, "R0101"
+		}
+		return Value{u: lo}, ""
+	case TokSlash, TokPercent:
+		if b == 0 {
+			return Value{}, "R0102"
+		}
+		if op == TokSlash {
+			return Value{u: a / b}, ""
+		}
+		return Value{u: a % b}, ""
+	default:
+		panic(fmt.Sprintf("unexpected integer arithmetic op: %d", op))
+	}
+}
+
+// checkedArith is a checked_ function (10.8): Some of the result, or None
+// where the operator would stop.
+func checkedArith(op TokenKind, optTyp *Type, lv, rv Value) Value {
+	elem := optTyp.Cases[1].Payload
+	res, stop := intArith(op, elem, lv, rv)
+	if stop != "" {
+		return makeCase(optTyp, 0, Value{})
+	}
+	return makeCase(optTyp, 1, res)
+}
+
+// saturatingArith is a saturating_ function (10.8): the result, or the limit
+// of the type nearest to it.
+func saturatingArith(op TokenKind, typ *Type, lv, rv Value) Value {
+	res, stop := intArith(op, typ, lv, rv)
+	if stop == "" {
+		return res
+	}
+	if typ.IsUnsigned() {
+		if op == TokMinus {
+			return Value{u: 0}
+		}
+		return Value{u: typ.MaxUnsigned()}
+	}
+	a, b := int64(lv.u), int64(rv.u)
+	var tooLarge bool
+	switch op {
+	case TokPlus:
+		tooLarge = a > 0
+	case TokMinus:
+		tooLarge = b < 0
+	case TokStar:
+		tooLarge = (a < 0) == (b < 0)
+	default:
+		panic(fmt.Sprintf("unexpected saturating op: %d", op))
+	}
+	if tooLarge {
+		return Value{u: uint64(typ.MaxSigned())}
+	}
+	return Value{u: uint64(typ.MinSigned())}
+}
+
 func evalBinaryOp(op TokenKind, pos Pos, typ *Type, lv, rv Value) Value {
+	typ = typ.Prim()
 	switch {
 	case typ.Kind == TyBool:
 		switch op {
@@ -884,43 +1066,20 @@ func evalBinaryOp(op TokenKind, pos Pos, typ *Type, lv, rv Value) Value {
 			func(f float32) uint64 { return uint64(math.Float32bits(f)) })
 	case typ.Kind == TyF64:
 		return evalFloatBin(op, math.Float64frombits(lv.u), math.Float64frombits(rv.u), math.Float64bits)
-	case typ.IsSigned():
-		a, b := int64(lv.u), int64(rv.u)
-		minV, maxV := typ.MinSigned(), typ.MaxSigned()
+	case typ.IsInt():
 		switch op {
-		case TokPlus:
-			if (b > 0 && a > math.MaxInt64-b) || (b < 0 && a < math.MinInt64-b) || a+b < minV || a+b > maxV {
-				stopf("R0101", pos, "integer overflow")
+		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent:
+			res, stop := intArith(op, typ, lv, rv)
+			if stop == "R0101" {
+				stopf(stop, pos, "integer overflow")
 			}
-			return Value{u: uint64(a + b)}
-		case TokMinus:
-			if (b < 0 && a > math.MaxInt64+b) || (b > 0 && a < math.MinInt64+b) || a-b < minV || a-b > maxV {
-				stopf("R0101", pos, "integer overflow")
+			if stop != "" {
+				stopf(stop, pos, "division by zero")
 			}
-			return Value{u: uint64(a - b)}
-		case TokStar:
-			if a == 0 || b == 0 {
-				return Value{u: 0}
-			}
-			if (a == math.MinInt64 && b == -1) || (b == math.MinInt64 && a == -1) {
-				stopf("R0101", pos, "integer overflow")
-			}
-			res := a * b
-			if res/a != b || res < minV || res > maxV {
-				stopf("R0101", pos, "integer overflow")
-			}
-			return Value{u: uint64(res)}
-		case TokSlash, TokPercent:
-			if b == 0 {
-				stopf("R0102", pos, "division by zero")
-			}
-			if a == minV && b == -1 {
-				stopf("R0101", pos, "integer overflow")
-			}
-			if op == TokSlash {
-				return Value{u: uint64(a / b)}
-			}
-			return Value{u: uint64(a % b)}
+			return res
+		}
+		signed := typ.IsSigned()
+		switch op {
 		case TokAmp:
 			return truncateInt(typ, lv.u&rv.u)
 		case TokPipe:
@@ -931,96 +1090,63 @@ func evalBinaryOp(op TokenKind, pos Pos, typ *Type, lv, rv Value) Value {
 			if rv.u >= uint64(typ.BitWidth()) {
 				stopf("R0103", pos, "shift amount out of range")
 			}
-			res := int64(truncateInt(typ, lv.u<<rv.u).u)
-			if res>>rv.u != a {
+			if signed {
+				res := int64(truncateInt(typ, lv.u<<rv.u).u)
+				if res>>rv.u != int64(lv.u) {
+					stopf("R0101", pos, "shift overflow")
+				}
+				return Value{u: uint64(res)}
+			}
+			res := (lv.u << rv.u) & typ.MaxUnsigned()
+			if res>>rv.u != lv.u {
 				stopf("R0101", pos, "shift overflow")
 			}
-			return Value{u: uint64(res)}
+			return Value{u: res}
 		case TokShr:
 			if rv.u >= uint64(typ.BitWidth()) {
 				stopf("R0103", pos, "shift amount out of range")
 			}
-			return Value{u: uint64(a >> rv.u)}
+			if signed {
+				return Value{u: uint64(int64(lv.u) >> rv.u)}
+			}
+			return Value{u: lv.u >> rv.u}
 		case TokEqEq:
-			return boolVal(a == b)
+			return boolVal(lv.u == rv.u)
 		case TokNotEq:
-			return boolVal(a != b)
-		case TokLt:
-			return boolVal(a < b)
-		case TokLtEq:
-			return boolVal(a <= b)
-		case TokGt:
-			return boolVal(a > b)
-		case TokGtEq:
-			return boolVal(a >= b)
+			return boolVal(lv.u != rv.u)
+		case TokLt, TokLtEq, TokGt, TokGtEq:
+			var c int
+			if signed {
+				c = cmpOrdered(int64(lv.u), int64(rv.u))
+			} else {
+				c = cmpOrdered(lv.u, rv.u)
+			}
+			switch op {
+			case TokLt:
+				return boolVal(c < 0)
+			case TokLtEq:
+				return boolVal(c <= 0)
+			case TokGt:
+				return boolVal(c > 0)
+			default:
+				return boolVal(c >= 0)
+			}
 		default:
-			panic(fmt.Sprintf("unexpected signed binary op: %d", op))
-		}
-	case typ.IsUnsigned():
-		a, b, maxV := lv.u, rv.u, typ.MaxUnsigned()
-		switch op {
-		case TokPlus:
-			res, carry := bits.Add64(a, b, 0)
-			if carry != 0 || res > maxV {
-				stopf("R0101", pos, "integer overflow")
-			}
-			return Value{u: res}
-		case TokMinus:
-			if a < b {
-				stopf("R0101", pos, "integer overflow")
-			}
-			return Value{u: a - b}
-		case TokStar:
-			hi, lo := bits.Mul64(a, b)
-			if hi != 0 || lo > maxV {
-				stopf("R0101", pos, "integer overflow")
-			}
-			return Value{u: lo}
-		case TokSlash, TokPercent:
-			if b == 0 {
-				stopf("R0102", pos, "division by zero")
-			}
-			if op == TokSlash {
-				return Value{u: a / b}
-			}
-			return Value{u: a % b}
-		case TokAmp:
-			return Value{u: a & b}
-		case TokPipe:
-			return Value{u: a | b}
-		case TokCaret:
-			return Value{u: a ^ b}
-		case TokShl:
-			if b >= uint64(typ.BitWidth()) {
-				stopf("R0103", pos, "shift amount out of range")
-			}
-			res := (a << b) & maxV
-			if res>>b != a {
-				stopf("R0101", pos, "shift overflow")
-			}
-			return Value{u: res}
-		case TokShr:
-			if b >= uint64(typ.BitWidth()) {
-				stopf("R0103", pos, "shift amount out of range")
-			}
-			return Value{u: a >> b}
-		case TokEqEq:
-			return boolVal(a == b)
-		case TokNotEq:
-			return boolVal(a != b)
-		case TokLt:
-			return boolVal(a < b)
-		case TokLtEq:
-			return boolVal(a <= b)
-		case TokGt:
-			return boolVal(a > b)
-		case TokGtEq:
-			return boolVal(a >= b)
-		default:
-			panic(fmt.Sprintf("unexpected unsigned binary op: %d", op))
+			panic(fmt.Sprintf("unexpected integer binary op: %d", op))
 		}
 	default:
 		panic(fmt.Sprintf("unexpected binary op type kind: %d", typ.Kind))
+	}
+}
+
+func cmpOrdered[T int64 | uint64](a, b T) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	default:
+		return 0
 	}
 }
 
@@ -1032,6 +1158,11 @@ func boolVal(b bool) Value {
 }
 
 func evalConv(from, to *Type, v Value, pos Pos) Value {
+	// A conversion between a distinct type and its base type keeps the value
+	// and never stops (5.15).
+	if from.Prim() == to.Prim() {
+		return v
+	}
 	if from.IsInt() && to.IsInt() {
 		if from.IsSigned() && to.IsSigned() {
 			x := int64(v.u)
