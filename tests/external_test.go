@@ -45,13 +45,15 @@ func (r testRunner) replay(p replayer, workDir, source, record string) execResul
 	return r.execCmd(workDir, p.bin, args...)
 }
 
-// recordRun runs the program on the compiler with --record into workDir/run.rec.
-func (r testRunner) recordRun(workDir, source string) execResult {
+// recordRun runs the program on the compiler with --record into workDir/run.rec,
+// and with the options in extra after the others.
+func (r testRunner) recordRun(workDir, source string, extra ...string) execResult {
 	args := []string{"run"}
 	if r.sanitize == sanitizeUBSan {
 		args = append(args, "--sanitize")
 	}
-	return r.execCmd(workDir, r.bin, append(args, source, "--virtual-clock", "--record", recordName)...)
+	args = append(args, source, "--virtual-clock", "--record", recordName)
+	return r.execCmd(workDir, r.bin, append(args, extra...)...)
 }
 
 // recordLineRe matches the lines that 18.2 writes after the first two. Every
