@@ -64,7 +64,7 @@ func run(args []string, stderr io.Writer) int {
 		return 2
 	}
 	if options.command == "check" {
-		return checkSource(path, source, os.Stdout, stderr)
+		return checkSource(options, source, os.Stdout, stderr)
 	}
 	if options.command == "fmt" {
 		return formatSource(options, source, info, stderr, signals)
@@ -200,18 +200,18 @@ func sourceToC(options options, source []byte, openC func() (io.Writer, error)) 
 	return trace.Translate(tree, options.source, options.virtualClock, &cOutput{open: openC})
 }
 
-func checkSource(path string, source []byte, stdout, stderr io.Writer) int {
-	tree, diagnostic := parseSource(source)
-	var copies []check.Copy
+func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {
+	tree, tokens, diagnostic := sourceTokens(source)
+	var notices []check.Notice
 	if diagnostic == nil {
-		copies, diagnostic = check.Copies(tree)
+		notices, diagnostic = check.Notices(tree, tokens, opts.checks)
 	}
 	if diagnostic != nil {
-		fmt.Fprintln(stderr, diagnostic.Format(path))
+		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
 		return 1
 	}
-	for _, call := range copies {
-		if _, err := fmt.Fprintf(stdout, "%s:%d:%d: copy of %d bytes\n", path, call.Line, call.Column, call.Size); err != nil {
+	for _, notice := range notices {
+		if _, err := fmt.Fprintf(stdout, "%s:%d:%d: %s\n", opts.source, notice.Line, notice.Column, notice.Text); err != nil {
 			return usage(stderr, fmt.Errorf("cannot write standard output: %w", err))
 		}
 	}
@@ -219,15 +219,20 @@ func checkSource(path string, source []byte, stdout, stderr io.Writer) int {
 }
 
 func parseSource(source []byte) (*ast.Program, *check.Diagnostics) {
+	tree, _, diagnostic := sourceTokens(source)
+	return tree, diagnostic
+}
+
+func sourceTokens(source []byte) (*ast.Program, []lexer.Token, *check.Diagnostics) {
 	tokens, diagnostic := lexer.Scan(source)
 	if diagnostic != nil {
-		return nil, &check.Diagnostics{Diagnostic: *diagnostic}
+		return nil, nil, &check.Diagnostics{Diagnostic: *diagnostic}
 	}
 	tree, diagnostic := parser.Parse(tokens)
 	if diagnostic != nil {
-		return nil, &check.Diagnostics{Diagnostic: *diagnostic}
+		return nil, nil, &check.Diagnostics{Diagnostic: *diagnostic}
 	}
-	return tree, nil
+	return tree, tokens, nil
 }
 
 type cOutput struct {
@@ -251,7 +256,7 @@ type options struct {
 	links                                []string
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
-	formatCheck                          bool
+	formatCheck, checks                  bool
 }
 
 func parseOptions(args []string) (options, error) {
@@ -301,6 +306,8 @@ func parseOptions(args []string) (options, error) {
 			args = args[1:]
 		case opts.command == "fmt" && arg == "--check":
 			opts.formatCheck = true
+		case opts.command == "check" && arg == "--checks":
+			opts.checks = true
 		case translates && arg == "--sanitize":
 			opts.sanitize = true
 		case translates && arg == "--virtual-clock":

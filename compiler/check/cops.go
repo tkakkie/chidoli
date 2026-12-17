@@ -47,7 +47,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		case "~":
 			return g.storage(at, t, fmt.Sprintf("(%s)(~(uint64_t)%s)", g.cType(t), a))
 		case "-":
-			if t.underlying().integer() {
+			if g.checks[at]&overflowCheck != 0 {
 				return g.checkedArithmetic(t, at, "sub", "0", a)
 			}
 			return g.storage(at, t, "-"+a)
@@ -261,7 +261,8 @@ func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Buil
 func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 	i := g.expression(n.Index)
 	base := g.info(n.Base).typ
-	if base.array() && base.length == 0 {
+	check := g.checks[n.Open]&boundsCheck != 0
+	if check && base.array() && base.length == 0 {
 		g.stop("R0201", n.Open, "index out of bounds")
 		// Supply a designator for subsequent dead C without accessing a
 		// member absent from the zero-length representation.
@@ -269,7 +270,7 @@ func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.info(n).typ))
 		return
 	}
-	if !g.info(n.Index).typ.unsigned {
+	if check && !g.info(n.Index).typ.unsigned {
 		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
 	}
 	var length, elements string
@@ -278,11 +279,16 @@ func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 	case arrayKind:
 		length, elements = strconv.FormatInt(base.length, 10), ".e["
 	case stringKind, sliceKind, listKind:
-		length, elements = "(uint64_t)"+designator.String()+".len", ".p["
+		elements = ".p["
+		if check {
+			length = "(uint64_t)" + designator.String() + ".len"
+		}
 	default:
 		panic("unexpected index receiver type")
 	}
-	g.guard(fmt.Sprintf("(uint64_t)%s >= %s", i, length), "R0201", n.Open, "index out of bounds")
+	if check {
+		g.guard(fmt.Sprintf("(uint64_t)%s >= %s", i, length), "R0201", n.Open, "index out of bounds")
+	}
 	designator.WriteString(elements)
 	designator.WriteString(i)
 	designator.WriteByte(']')
@@ -300,19 +306,20 @@ func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) str
 	at := op.Position
 	switch op.Kind {
 	case "+", "-", "*":
-		if t.integer() {
+		if g.checks[at]&overflowCheck != 0 {
 			arithmeticOp := map[lexer.Kind]string{"+": "add", "-": "sub", "*": "mul"}[op.Kind]
 			return g.checkedArithmetic(t, at, arithmeticOp, a, b)
 		}
 	case "/", "%":
-		if t.integer() {
+		checks := g.checks[at]
+		if checks&zeroCheck != 0 {
 			g.guard(b+" == 0", "R0102", at, "division by zero")
-			if !t.unsigned {
-				g.guard(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.bits, b), "R0101", at, "integer overflow")
-			}
+		}
+		if checks&overflowCheck != 0 {
+			g.guard(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.bits, b), "R0101", at, "integer overflow")
 		}
 	case "<<", ">>":
-		return g.shiftCode(t, at, a, b, op.Kind == ">>", false)
+		return g.shiftCode(t, at, a, b, op.Kind == ">>")
 	case "&", "|", "^":
 		return g.storage(at, t, fmt.Sprintf("(%s)(%s %s %s)", g.cType(t), a, op.Kind, b))
 	case "==", "!=", "<", "<=", ">", ">=":
@@ -323,14 +330,17 @@ func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) str
 	return g.storage(at, t, fmt.Sprintf("%s %s %s", a, op.Kind, b))
 }
 
-func (g *cGenerator) shiftCode(t *checkedType, at lexer.Position, a, b string, right, wrapping bool) string {
+func (g *cGenerator) shiftCode(t *checkedType, at lexer.Position, a, b string, right bool) string {
 	t = t.underlying()
-	g.guard(fmt.Sprintf("%s >= %d", b, t.bits), "R0103", at, "shift amount out of range")
+	checks := g.checks[at]
+	if checks&shiftCheck != 0 {
+		g.guard(fmt.Sprintf("%s >= %d", b, t.bits), "R0103", at, "shift amount out of range")
+	}
 	if right {
 		return g.storage(at, t, fmt.Sprintf("%s >> (int)%s", a, b))
 	}
 	r := g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s << (int)%s)", g.cType(t), a, b))
-	if !wrapping {
+	if checks&overflowCheck != 0 {
 		cond := fmt.Sprintf("(%s >> (int)%s) != %s", r, b, a)
 		if t.unsigned {
 			cond = fmt.Sprintf("%s > 0 && ((uint64_t)%s >> (%d - (int)%s)) != 0", b, a, t.bits, b)
@@ -341,7 +351,10 @@ func (g *cGenerator) shiftCode(t *checkedType, at lexer.Position, a, b string, r
 }
 
 func (g *cGenerator) conversion(to, from *checkedType, at lexer.Position, a string) string {
-	if to.integer() && from.kind == floatKind {
+	if g.checks[at]&conversionCheck == 0 {
+		return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
+	}
+	if from.kind == floatKind {
 		trunc := "trunc"
 		if from.bits == 32 {
 			trunc = "truncf"
@@ -358,15 +371,14 @@ func (g *cGenerator) conversion(to, from *checkedType, at lexer.Position, a stri
 		}
 		g.guard(fmt.Sprintf("isnan(%s) || !(%s <= %s && %s < %s)", a, lo, a, a, hi),
 			"R0104", at, "conversion out of range")
-	}
-	if to.integer() && from.integer() {
-		if !from.unsigned && to.unsigned {
+	} else {
+		low, high := integerConversionLimits(to, from)
+		if low && to.unsigned {
 			g.guard(a+" < 0", "R0104", at, "conversion out of range")
-		} else if !to.unsigned && !from.unsigned && from.bits > to.bits {
+		} else if low {
 			g.guard(fmt.Sprintf("%s < INT%d_MIN", a, to.bits), "R0104", at, "conversion out of range")
 		}
-		maxBits := to.bits - boolNumber(!to.unsigned)
-		if from.bits-boolNumber(!from.unsigned) > maxBits {
+		if high {
 			limit := fmt.Sprintf("INT%d_MAX", to.bits)
 			if to.unsigned {
 				limit = fmt.Sprintf("UINT%d_MAX", to.bits)
@@ -483,7 +495,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		op := map[string]string{"wrapping_add": "+", "wrapping_sub": "-", "wrapping_mul": "*"}[name]
 		return g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], op, args[1]))
 	case "wrapping_shl":
-		return g.shiftCode(t, at, args[0], args[1], false, true)
+		return g.shiftCode(t, at, args[0], args[1], false)
 	default:
 		panic("unexpected builtin: " + name)
 	}

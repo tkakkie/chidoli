@@ -17,7 +17,7 @@ fn main() {}
 
 func TestCheckNestedGlobalCopy(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := checkSource("a.chi", []byte(nestedGlobalCopy), &stdout, &stderr)
+	code := checkSource(options{source: "a.chi"}, []byte(nestedGlobalCopy), &stdout, &stderr)
 	if want := "a.chi:1:32: copy of 8 bytes\n"; code != 0 || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want exit 0 and stdout %q", code, &stdout, &stderr, want)
 	}

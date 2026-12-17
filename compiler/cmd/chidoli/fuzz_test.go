@@ -58,7 +58,7 @@ func FuzzSourceToC(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, source []byte) {
-		opts := options{command: "build", source: "fuzz.chi"}
+		opts := options{command: "build", source: "a.chi"}
 		var output [2]bytes.Buffer
 		var diagnostics [2]string
 		for i := range output {
@@ -99,6 +99,9 @@ func FuzzSourceToC(f *testing.F) {
 		}
 		if diagnostics[0] == "" && !bytes.Equal(output[0].Bytes(), output[1].Bytes()) {
 			t.Fatal("nondeterministic generated C")
+		}
+		if diagnostics[0] == "" {
+			compareChecksWithC(t, listedChecks(t, string(source)), output[0].Bytes())
 		}
 	})
 }

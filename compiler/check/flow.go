@@ -53,6 +53,9 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 		if e.local != nil {
 			info.binding = e.local.binding
 		}
+		if c.checks != nil && e.known() && e.typ != nil {
+			c.planExpression(node, e.typ)
+		}
 	}
 	return e
 }
