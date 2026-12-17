@@ -28,9 +28,9 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		if n.Token.Text == "None" {
 			return g.caseCode(at, t, "None", "")
 		}
-		return g.storage(at, t, g.access(n))
+		return g.storage(at, t, g.nameAccess(n))
 	case *ast.Index, *ast.Field:
-		return g.postfix(n, true)
+		return g.postfix(n, "")
 	case *ast.Literal:
 		return g.literal(at, t, n.Token, info.number)
 	case *ast.Unary:
@@ -128,15 +128,18 @@ func (g *cGenerator) literal(at lexer.Position, t *checkedType, token lexer.Toke
 
 // access emits a C designator. Each index is evaluated and checked once.
 // When the receiver is already a place, forming the designator reads no value.
-func (g *cGenerator) access(e ast.Expr) string {
+func (g *cGenerator) access(e ast.Expr, mode lexer.Kind) string {
 	e = ungroup(e)
 	if n, ok := e.(*ast.Name); ok {
 		return g.nameAccess(n)
 	}
-	return g.postfix(e, false)
+	return g.postfix(e, mode)
 }
 
 func (g *cGenerator) nameAccess(n *ast.Name) string {
+	if _, global := g.names[n.Token.Text].(*ast.Binding); !global {
+		g.localUses++
+	}
 	if access := g.paramAccess[n.Token.Text]; access != "" {
 		return access
 	}
@@ -145,7 +148,13 @@ func (g *cGenerator) nameAccess(n *ast.Name) string {
 
 // Each step either extends a designator or loads a value from it. Keep the
 // designator in a builder so extending a deep place does not copy its prefix.
-func (g *cGenerator) postfix(e ast.Expr, load bool) string {
+func (g *cGenerator) postfix(e ast.Expr, mode lexer.Kind) string {
+	load := mode == ""
+	if load {
+		mode = "ref"
+	}
+	lastIndex := -1
+	var address string
 	type step struct {
 		node ast.Expr
 		load bool
@@ -162,6 +171,9 @@ descend:
 		case *ast.Field:
 			base = n.Base
 		case *ast.Index:
+			if lastIndex < 0 {
+				lastIndex = len(stack)
+			}
 			base = n.Base
 		case *ast.Propagate, *ast.CaseValue, *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
 			if load {
@@ -201,7 +213,12 @@ descend:
 			}
 		case *ast.Index:
 			at = n.Open
+			calls, uses := g.calls, g.localUses
 			g.indexCode(n, &designator)
+			// Constants need no storage. Leave the final index in the designator.
+			if !step.load && i > lastIndex && (calls != g.calls || uses != g.localUses) {
+				g.indexAddress(n, mode, &designator, &address, calls != g.calls)
+			}
 		default:
 			panic("unexpected postfix syntax")
 		}
@@ -215,6 +232,33 @@ descend:
 		}
 	}
 	return designator.String()
+}
+
+// Keep only the address of the checked element across the next index.
+// Taking its address reads no element, even through a ref or a list.
+func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string, called bool) {
+	typ := g.paramType(mode, g.info(n).typ)
+	if !called {
+		p := g.temp()
+		g.emit(n.Open, "%s %s = &%s;", typ, p, d.String())
+		d.Reset()
+		fmt.Fprintf(d, "(*%s)", p)
+		return
+	}
+	// Clang can defer even typed address calculations past calls, spilling
+	// each small result in a full register slot (14.7). Reuse one volatile
+	// pointer per place for call results. The pointed-to data stays ordinary.
+	if *address == "" {
+		*address = g.temp()
+		base := "void"
+		if mode == "ref" {
+			base = "const void"
+		}
+		g.emit(n.Open, "%s *volatile %s;", base, *address)
+	}
+	g.emit(n.Open, "%s = &%s;", *address, d.String())
+	d.Reset()
+	fmt.Fprintf(d, "(*(%s)%s)", typ, *address)
 }
 
 func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
@@ -431,6 +475,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.length, i, r, i, args[0])
 		return r
 	case "clock_ns":
+		g.calls++
 		return g.storage(at, t, "chd_clock_ns()")
 	case "wrapping_neg":
 		return g.storage(at, t, fmt.Sprintf("(%s)(UINT64_C(0) - (uint64_t)%s)", g.cType(t), args[0]))
@@ -501,7 +546,7 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) stri
 	info := g.info(e)
 	var base string
 	if info.place {
-		base = g.access(e)
+		base = g.access(e, mode)
 	} else {
 		base = g.expression(e)
 	}
@@ -532,6 +577,7 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) stri
 }
 
 func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Position, args []ast.Argument, external bool) string {
+	g.calls++
 	var arg string
 	if len(args) != 0 {
 		// Store each argument immediately so earlier results need no

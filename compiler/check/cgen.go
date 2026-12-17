@@ -81,6 +81,7 @@ type cGenerator struct {
 	nextSourceLine                                int
 	path                                          string
 	next                                          int
+	calls, localUses                              int
 	typeNames                                     map[*checkedType]string
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string
@@ -601,7 +602,7 @@ func (g *cGenerator) blockCode(block *ast.Block, mark string) {
 			}
 			g.emit(at, "%s %s%s;", g.cType(g.bodyInfo.bindings[n].typ), user(n.Name.Text), init)
 		case *ast.Assign:
-			place := g.access(n.Target)
+			place := g.access(n.Target, "mut")
 			right := g.expression(n.Value)
 			if n.Op.Kind != "=" {
 				t := g.info(n.Target).typ
