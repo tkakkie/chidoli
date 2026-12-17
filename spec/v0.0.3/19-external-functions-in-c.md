@@ -12,11 +12,14 @@ extern int32_t chdx_abs(int32_t) __asm__(<symbol of abs>);
 The symbol is the value of `__USER_LABEL_PREFIX__` followed by the name. So the C has no identifier `f`, and a name that a header of the C
 library declares with other types, defines as a macro or that is a keyword causes no error. Clang and GCC both define this.
 
-**19.2** Calls. The arguments are evaluated into temporaries (14.6), then `chdx_f` is called with them, and its result goes into a temporary. There is no check of the
-stack budget, and the check of frames (14.7) covers Chidoli functions only, not the C of `--link`.
+**19.2** Calls. The arguments are evaluated into temporaries (14.6), which are members of a `const` struct as in 14.7, and a `static` `noinline` C function
+made for `f` is called with the address of that struct. It calls `chdx_f` with the members and returns its result. So the frame of a Chidoli function holds no
+arguments of a C call, whose size the C calling convention sets. There is no check of the
+stack budget, and the check of frames (14.7) covers Chidoli functions only, not these functions and not the C of `--link`: they use the 8 MiB of 14.7,
+of which 10.9 leaves 7 MiB to the C function. A function made for 65,536 parameters (12.6) needs less than the rest.
 
 **19.3** Every declared external function is looked for, called or not (10.9): a `static` object marked `__attribute__((used))` holds the address of each, so
-the C compiler cannot drop any.
+the C compiler cannot drop any. This finds out only whether the symbol exists; that it is a function with the right types is for the C code to keep (10.9).
 
 **19.4** Files of `--link` (12.8) are handed to the C compiler by a path that begins with `/` or `./`, so that none is taken as an option. A C source among them is compiled on
 its own, not as a part of the generated file.

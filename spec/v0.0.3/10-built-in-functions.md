@@ -209,6 +209,7 @@ The declaration stands for a C function with these types, in the order of the pa
 
 Every external function that the file declares, called or not, must be defined in a file of `--link` (12.8) or in
 the C library, its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
+The build looks only for the name.
 With `--replay` none is called or looked for: a call gives what was recorded (section 18).
 
 **The guarantees of this specification end at an external function.** The compiler cannot check C

@@ -82,10 +82,10 @@ translation. The checks that 12.10 leaves out are not in the C.
 | `checked_add` / `_sub` / `_mul` | The same `__builtin_*_overflow` into a temporary; `None` on overflow, otherwise `Some` of it |
 | `checked_div`, `checked_rem` | The checks of `/` and `%`; `None` where one fails, otherwise `Some` of C `/` or `%` |
 | `saturating_add` / `_sub` / `_mul` | The same `__builtin_*_overflow`. On overflow the result is, for unsigned types, 0 for `_sub` and the maximum for the others; for signed types the minimum if `a < 0` (for `_mul`, if exactly one of `a` and `b` is negative), otherwise the maximum |
-| `Shape.Circle(x)`, `Some(x)`, `Ok(x)`, `Err(x)`, `None` | Evaluate `x` into a temporary, then set `tag` and the member of the case |
+| `Shape.Circle(x)`, `Some(x)`, `Ok(x)`, `Err(x)`, `None` | Evaluate `x`, if the case has a payload, into a temporary, then set `tag` and, for a payload, the member of the case |
 | `ok_or(o, e)` | Evaluate `o` and `e` into temporaries, then build `Ok` or `Err` by the `tag` of `o` |
 | `Meters(x)`, `f32(m)` for a distinct type | The value itself |
-| `match e { ... }` | Evaluate `e` into a temporary; a `switch` on its `tag` has only a `goto` for each case, the last one as `default`; each arm is a C block after it, which first copies the member of its case into a `const` local and ends with a `goto` to the end. So a C `break` or `continue` in an arm belongs to the loop around the `match` |
+| `match e { ... }` | Evaluate `e` into a temporary; a `switch` on its `tag` has only a `goto` for each case, the last one as `default`; each arm is a C block after it, which first copies the member of its case, if the case has a payload, into a `const` local and ends with a `goto` to the end. So a C `break` or `continue` in an arm belongs to the loop around the `match` |
 | `e?` | Evaluate `e` into a temporary. For `None` or `Err`, build the value that the function returns in a temporary and leave as 14.15 says; otherwise read the member of `Some` or `Ok` |
 | A call of an external function | 19.2 |
 | `select(c, a, b)` | Evaluate `c`, `a`, `b` into temporaries in order, then `c ? a : b` |
@@ -141,8 +141,8 @@ always reached first (11.4):
   each member that is an integer, a float, a pointer (14.14), a slice or a
   string into a `const` local of the same type and uses that from then on, so
   that C can see that no write through another pointer changes it; it reads
-  a `bool`, a struct or an array that is passed by value through the pointer
-  at each use. The members for
+  a `bool`, a struct, a union, an `Option`, a `Result` or an array that is passed by value through the pointer
+  at each use. A distinct type is treated as its base type. The members for
   parameters with a mode are those of 14.14. So arguments never use the C argument area, whose
   size the C calling convention sets, not the frame cost (with 4,096 `i8`
   parameters it would hold 4,096 slots of 8 bytes on x86-64).
@@ -174,7 +174,7 @@ always reached first (11.4):
   when compiled with it (`__SANITIZE_ADDRESS__` is defined, or Clang's
   `__has_feature(address_sanitizer)` is true), and the tests that stop
   with R0401 are not run in that build. Its frames are larger and not
-  bounded by the check above, so there `chdu_main` runs on a new thread on both systems, with a stack of
+  bounded by the check above, so there `chdu_main` runs on a new thread on both systems (tests of functions that need the main thread are not run in that build), with a stack of
   8 GiB (address space; only touched pages are used); a stack overflow in
   that build is a fault of the CI build, not a compiler bug.
 
@@ -292,8 +292,8 @@ subtracted from it.
 **14.15** Leaving blocks. The call of a `defer` is in the C once, at the end of the C of its block, after the calls of all later `defer`s of the block.
 Because a `defer` stands directly in its block, the source tells at every place which calls are registered. So a way out (the end of the
 block, `break`, `continue`, `return` or `?`) stores in one `int` variable of the function where it goes on, and jumps to the call that was registered last at its place.
-After the calls of the block and the end of its arena (14.13), the C goes on in the same way in the next block that is left, and at last, by a `switch` on the variable,
-at the target. Nothing in a registered call changes the variable or the temporary with the returned value. A block without a `defer` around a way out needs
+After the calls of the block and the end of its arena (14.13), the C goes on in the same way in the next block that is left, and at last
+at the target. Where more than one target is possible, a `switch` on the variable has only a `goto` for each, also for the end of a loop and its next iteration. Nothing in a registered call changes the variable or the temporary with the returned value. A block without a `defer` around a way out needs
 none of this. So the size of the C stays linear in the source, however many ways out and `defer`s a block has.
 
 The examples of 7.10 to 7.12 apply to this translation.
