@@ -107,7 +107,7 @@ A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion, and the parentheses of a `case_value` (5.13) (E4007; with a wrong count, the
 call has no other shape error), the field list of a struct literal (E4008), an expected type that
 is not an array type for an array literal or `filled`, or not a value type for `zeroed` (E4001), no expected
-type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err` or `ok_or` (E4001), an expected type that 10.2 does not allow for an
+type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err`, `ok_or` or a `checked_` function (E4001), an expected type that 10.2 does not allow for an
 `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
 argument against a parameter, a field against its type, an element against
@@ -145,6 +145,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E3002 | For 2.6, the name in the declaration; for 4.4, the name in the local declaration (also when the other name is declared later in the file); otherwise the name in the later declaration |
 | E3003, E3004 | The name in the declaration |
 | E3006 | The name of the first top-level declaration named `main` that is not a valid `fn main` (`let main = 2` included), or line 1, column 1 if there is none |
+| E3007 | The string with the name in C |
 | E4001 | The first token of the expression whose type is wrong (of a `mut` argument, the token after `mut`). When the two operands of a pair (6.2) have different types, the operand typed second: `b` in `a + b` with `a: i32` and `b: i64`, `1` in `1 + p`. A literal that cannot take its type (6.1) is itself the anchor, including a folded `-` (6.3): `1` in `let x: f64 = 1 + 2.0` |
 | E4002, E4015 | The operator token, or the name of the built-in |
 | E4003 | The first token of the condition |
@@ -219,7 +220,8 @@ are not such cases.
 | E3004 | 4.1 | Bad type or case name |
 | E3005 | 4.6 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
-| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2 | Type mismatch |
+| E3007 | 4.8 | Bad or repeated name in C |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2, 10.8 | Type mismatch |
 | E4002 | 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |

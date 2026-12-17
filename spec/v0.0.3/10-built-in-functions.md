@@ -1,4 +1,4 @@
-# 10. Built-in functions
+# 10. Built-in and external functions
 
 **10.1** The built-ins are:
 
@@ -20,6 +20,8 @@
 | `is_utf8(b)` | `b: ref []u8` → `bool` | Whether the bytes of `b` are valid UTF-8 (5.12) |
 | `clock_ns()` | → `i64` | Nanoseconds from a monotonic clock (10.4) |
 | `wrapping_add(a, b)`, `wrapping_sub(a, b)`, `wrapping_mul(a, b)` | `a`, `b`: same integer type `T` → `T` | The mathematical result modulo 2^bits, as a `T`; never stops |
+| `checked_add(a, b)`, `checked_sub(a, b)`, `checked_mul(a, b)`, `checked_div(a, b)`, `checked_rem(a, b)` | `a`, `b`: same integer type `T` → `Option[T]` | `Some` of the result, or `None` if there is none (10.8) |
+| `saturating_add(a, b)`, `saturating_sub(a, b)`, `saturating_mul(a, b)` | `a`, `b`: same integer type `T` → `T` | The result, or the limit of `T` nearest to it (10.8) |
 | `wrapping_neg(a)` | integer `T` → `T` | `0 - a` modulo 2^bits; never stops |
 | `wrapping_shl(a, n)` | integer `T`, unsigned `n` → `T` | `a × 2^n` modulo 2^bits; stops with **R0103** if `n` ≥ bit width |
 
@@ -147,3 +149,92 @@ fn main() {
 Stops with R0505 at `copy_string`: `let bad = copy_string(mut frame, text)` after
 `text[0] = 255`. Stops with R0503 at the `copy_string` of
 `word`: the program above with `arena frame(9) {`. Rejected: `is_utf8("Hi")` (E4001, a string is not a slice).
+
+**10.8** Checked and saturating arithmetic. These functions evaluate `a`, then `b`, and never stop.
+
+- `checked_add`, `checked_sub`, `checked_mul`, `checked_div` and `checked_rem` give `Some(r)`, where `r` is
+  the value of `a + b`, `a - b`, `a * b`, `a / b` or `a % b`, and `None` where that operator
+  would stop (6.5).
+- `saturating_add`, `saturating_sub` and `saturating_mul` give the mathematical result if `T` can
+  represent it, otherwise the largest value of `T` if the result is larger than that, and the smallest one
+  if it is smaller.
+
+A `checked_` function whose expected type is not an `Option` is error **E4001** at its name, a wrong
+shape (13.3), as for `Some` (5.14).
+
+Accepted, prints `255`, `-128`, `127`, `7` and `no result`:
+
+```text
+fn show(result: Option[i8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("no result")
+        }
+    }
+}
+
+fn main() {
+    let high: u8 = 250
+    let low: i8 = -128
+    print(saturating_add(high, 10))
+    print(saturating_sub(low, 1))
+    print(saturating_mul(low, -1))
+    show(checked_sub(10, 3))
+    show(checked_div(low, -1))
+}
+```
+
+Accepted: `return Some(checked_add(a, b)? / 2)` in a function with the result `Option[i64]` and `a, b: i64`.
+Rejected, with `a: i64`: `let n: i64 = checked_add(a, 1)` (E4001 at `checked_add`),
+`saturating_add(a, 1.0)` (E4001 at `1.0`), `checked_div(1.0, 2.0)` (E4001 at `1.0`), `checked_add(a)` (E4007),
+and `let top = saturating_add(1, 2)` at top level (E7002).
+
+**10.9** External functions. A call of an external function (3.21) is checked like a call of a user
+function (6.19, 7.4). At run time its arguments are evaluated from left to right, then the C function
+is called with them. There is no stack check (11.3).
+
+The declaration stands for a C function with these types, in the order of the parameters:
+
+| Chidoli | C |
+| --- | --- |
+| `i8` … `i64`, `u8` … `u64` | `int8_t` … `int64_t`, `uint8_t` … `uint64_t` |
+| `f32`, `f64` | `float`, `double` |
+| `bool` | `bool` (`_Bool`) |
+| No result type | `void` |
+
+Every external function that the file declares, called or not, must be defined in a file of `--link` (12.8) or in
+the C library, its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
+
+**The guarantees of this specification end at an external function.** The compiler cannot check what
+it does, so they hold for a program only as long as each one that it calls:
+
+- is defined in C with exactly the types above, and not with a variable number of arguments;
+- has no undefined behavior, and changes no memory that belongs to the program;
+- either returns to its caller or ends the process; the exit code is then the one it chose;
+- leaves the floating-point environment of the thread (rounding, subnormal values), the handling of the
+  signals that the program uses (12.4, 14.7) and the file descriptors 1 and 2 as they were;
+- needs no more of the stack than 14.7 leaves for it.
+
+What it writes to standard output or standard error itself is not output of the program in the sense of 11.1, 12.4 and
+12.5. If it holds such output back, as C `printf` may, a stop can lose it.
+
+Accepted, prints `3` and `1.5`, without `--link`:
+
+```text
+extern "abs" fn absolute(x: i32) -> i32
+
+extern "sqrt" fn root(x: f64) -> f64
+
+fn main() {
+    print(absolute(-3))
+    print(root(2.25))
+}
+```
+
+Rejected, in that `main`: `absolute(-3)` as a statement (E4017), `print(absolute(1.0))` (E4001),
+`print(absolute())` (E4007), `print(absolute(mut x))` with `var x: i32 = 1` (E4021). Rejected:
+`let size = absolute(-3)` at top level (E7002), and `extern "show" fn show(text: ref str)` (E2010) and
+`extern "show" fn show(text: str)` (E4020).
