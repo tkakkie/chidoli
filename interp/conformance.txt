@@ -1053,6 +1053,7 @@ v0.0.3/10/checked_mul_u16_limits_valid.chi
 v0.0.3/10/checked_mul_u32_limits_valid.chi
 v0.0.3/10/checked_mul_u64_limits_valid.chi
 v0.0.3/10/checked_mul_u8_limits_valid.chi
+v0.0.3/10/checked_ok_or_expected_type_valid.chi
 v0.0.3/10/checked_rem_i16_limits_valid.chi
 v0.0.3/10/checked_rem_i32_limits_valid.chi
 v0.0.3/10/checked_rem_i64_limits_valid.chi

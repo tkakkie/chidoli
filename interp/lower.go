@@ -404,6 +404,11 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 // them, with ins.arg the number of pending borrows, ins.typ the type of the
 // call and ins.typ2 the type of the first argument.
 func (l *lowerer) lowerBuiltin(call *CallExpr) {
+	// Looked up before the arguments, so that a call without arguments of a
+	// kind that is not a built-in fails too.
+	if _, ok := builtinTable[call.Kind]; !ok {
+		panic(fmt.Sprintf("unexpected CallKind %d: %s", call.Kind, call.Name))
+	}
 	borrows := 0
 	for i, arg := range call.Args {
 		p := builtinArg(call, i)

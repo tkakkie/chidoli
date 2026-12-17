@@ -243,6 +243,11 @@ func TestUnexpectedKindFailsLoudly(t *testing.T) {
 	// A value of the wrong size is never stored as a composite.
 	mustPanic(t, "writeVal short", func() { writeVal(buf, 0, NewOptionType(TypeI64), Value{ref: make([]byte, 8)}) })
 	mustPanic(t, "writeVal scalar as bytes", func() { writeVal(buf, 0, NewArrayType(TypeU8, 2), Value{u: 1}) })
+	// A call of a kind that is not a built-in is not lowered, even without
+	// arguments.
+	mustPanic(t, "lowerCall unknown kind", func() {
+		lowerExpr(&CallExpr{Name: "nothing", Kind: CallKind(250)})
+	})
 }
 
 func TestTaggedFrameCosts(t *testing.T) {
@@ -367,7 +372,7 @@ func recursionSrc(n int) string {
 }
 
 fn down(n: i64, b: Big) {
-    match b {
+    match copy(b) {
         Big.Data(d) {}
         Big.Empty {}
     }
@@ -482,6 +487,111 @@ fn main() {
 	bad[0] = 2
 	if s := catchStop(func() { caseTag(opt, bad) }); s == nil || !s.IsInternal || !strings.Contains(s.Msg, "invalid tag 2") {
 		t.Fatalf("invalid tag: %+v", s)
+	}
+}
+
+// TestTagBytes checks the four bytes of the tag of values built by the
+// program against the order of the cases (5.5): 0 for the first case
+// declared, then 1 and so on; None before Some, Ok before Err. The
+// interpreter keeps its memory in little-endian order.
+func TestTagBytes(t *testing.T) {
+	t.Parallel()
+	cp := mustCheck(t, `union Pick {
+    First
+    Second(u8)
+    Third
+}
+
+fn main() {
+    let a = Pick.First
+    let b = Pick.Second(7)
+    let c = Pick.Third
+    let d: Option[u8] = None
+    let e: Option[u8] = Some(5)
+    let f: Result[u8, i64] = Ok(1)
+    let g: Result[u8, i64] = Err(9)
+}
+`)
+	want := [][4]byte{{0, 0, 0, 0}, {1, 0, 0, 0}, {2, 0, 0, 0}, {0, 0, 0, 0}, {1, 0, 0, 0}, {0, 0, 0, 0}, {1, 0, 0, 0}}
+	stmts := cp.Main.Body.Stmts
+	if len(stmts) != len(want) {
+		t.Fatalf("%d statements, want %d", len(stmts), len(want))
+	}
+	for i, st := range stmts {
+		ld := st.(*LetDecl)
+		ev := &evaluator{}
+		v, stop := ev.evalConstExpr(ld.Init)
+		if stop != nil {
+			t.Fatalf("%s: stop %+v", ld.Name, stop)
+		}
+		b := v.bytes()
+		if len(b) < 4 || [4]byte(b[:4]) != want[i] {
+			t.Errorf("%s: tag bytes %v, want %v", ld.Name, b, want[i])
+		}
+	}
+}
+
+// TestTaggedPendingMutRead checks that a place of a union, Option or Result
+// lent as mut is not read again while the call's arguments are evaluated,
+// as for the other types.
+func TestTaggedPendingMutRead(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ name, src string }{
+		{
+			name: "union",
+			src: `union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn take(a: mut Shape, b: Shape) {
+    a = b
+}
+
+fn main() {
+    var s = Shape.Circle(1.0)
+    take(mut s, copy(s))
+}
+`,
+		},
+		{
+			name: "option",
+			src: `fn take(a: mut Option[i64], b: Option[i64]) {
+    a = b
+}
+
+fn main() {
+    var o: Option[i64] = Some(1)
+    take(mut o, copy(o))
+}
+`,
+		},
+		{
+			name: "result_field_of_struct",
+			src: `struct Box {
+    r: Result[i64, bool]
+}
+
+fn take(a: mut Result[i64, bool], b: Box) {
+    a = b.r
+}
+
+fn main() {
+    var x = Box{r: Ok(1)}
+    take(mut x.r, copy(x))
+}
+`,
+		},
+	}
+	const wantMsg = "read of place with pending mut borrow"
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal || stop.Msg != wantMsg {
+				t.Fatalf("stop = %+v, want internal %q", stop, wantMsg)
+			}
+		})
 	}
 }
 
