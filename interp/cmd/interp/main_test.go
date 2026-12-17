@@ -140,16 +140,30 @@ fn main() {
 	); err != nil {
 		t.Fatal(err)
 	}
-	// Opening the FIFO must not happen (18.1). If it does, it gives a good
-	// record, so that its case fails at once; otherwise this waits to the end.
+	// Opening the FIFO must not happen (18.1). This writer waits until someone
+	// does, so a run that opens it does not hang.
 	fifo, err := filepath.Abs("fifo.rec")
 	if err != nil {
 		t.Fatal(err)
 	}
+	opened := make(chan struct{})
 	go func() {
+		defer close(opened)
 		if f, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
 			f.WriteString(head + "call abs -3 = 3\n")
 			f.Close()
+		}
+	}()
+	defer func() {
+		select {
+		case <-opened:
+			t.Error("the interpreter opened the FIFO")
+		default:
+			// Let the writer end.
+			if f, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+				<-opened
+				f.Close()
+			}
 		}
 	}()
 	const usage = "usage error"
