@@ -11,6 +11,35 @@ import (
 	"testing"
 )
 
+func TestImplicitByteSliceAllocation(t *testing.T) {
+	for _, tc := range []struct{ name, source, stdout string }{
+		{"is_utf8/zeroed", `fn main() {
+    arena a(1024) {
+        print(is_utf8(alloc_zeroed(mut a, 4)))
+    }
+}
+`, "true\n"},
+		{"is_utf8/filled", `fn main() {
+    arena a(1024) {
+        print(is_utf8(alloc_filled(mut a, 4, 65)))
+    }
+}
+`, "true\n"},
+		{"copy_string/filled", `fn main() {
+    arena a(1024) {
+        arena b(1024) {
+            print(copy_string(mut a, alloc_filled(mut b, 4, 65)))
+        }
+    }
+}
+`, "AAAA\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, tc.source, tc.stdout, "")
+		})
+	}
+}
+
 func TestArenaAddressSpaceLimit(t *testing.T) {
 	exe, _ := buildProgram(t, `fn main() {
     print("ready")

@@ -43,7 +43,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	for _, t := range c.bodyInfo.compositeTypes {
 		g.cType(t)
 	}
-	g.cType(c.internComposite(*byteSliceParam))
+	g.cType(c.byteSliceType())
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
 		stackBudget, costs["chdu_main"], boolNumber(virtualClock), g.path)
 	if err != nil {

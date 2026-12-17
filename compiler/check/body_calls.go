@@ -6,8 +6,9 @@ import (
 )
 
 type builtinParam struct {
-	mode lexer.Kind
-	typ  *checkedType
+	mode      lexer.Kind
+	typ       *checkedType
+	utf8Bytes bool
 }
 
 type builtin struct {
@@ -33,25 +34,33 @@ var builtins = map[string]builtin{
 	"wrapping_mul": {arity: 2},
 	"wrapping_neg": {arity: 1},
 	"wrapping_shl": {arity: 2},
-	"alloc_zeroed": {arity: 2, viewContext: sliceKind, params: []builtinParam{{"mut", arenaType}}},
-	"alloc_filled": {arity: 3, viewContext: sliceKind, params: []builtinParam{{"mut", arenaType}}},
-	"alloc_list":   {arity: 2, viewContext: listKind, params: []builtinParam{{"mut", arenaType}}},
-	"append":       {arity: 2, noResult: true, params: []builtinParam{{"mut", anyList}}},
-	"clear":        {arity: 1, noResult: true, params: []builtinParam{{"mut", anyList}}},
-	"copy_string":  {arity: 2, params: []builtinParam{{"mut", arenaType}, {"ref", byteSliceParam}}},
-	"is_utf8":      {arity: 1, params: []builtinParam{{"ref", byteSliceParam}}},
+	"alloc_zeroed": {arity: 2, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"alloc_filled": {arity: 3, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"alloc_list":   {arity: 2, viewContext: listKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"append":       {arity: 2, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
+	"clear":        {arity: 1, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
+	"copy_string":  {arity: 2, params: []builtinParam{{mode: "mut", typ: arenaType}, {mode: "ref", utf8Bytes: true}}},
+	"is_utf8":      {arity: 1, params: []builtinParam{{mode: "ref", utf8Bytes: true}}},
 }
 
-func (b builtin) param(i int) builtinParam {
-	if i < len(b.params) {
-		return b.params[i]
+func (c *checker) byteSliceType() *checkedType {
+	return c.internComposite(checkedType{kind: sliceKind, elem: primitives["u8"], size: 16})
+}
+
+func (c *checker) builtinParam(b builtin, i int) builtinParam {
+	if i >= len(b.params) {
+		return builtinParam{}
 	}
-	return builtinParam{}
+	p := b.params[i]
+	if p.utf8Bytes {
+		p.typ = c.byteSliceType()
+	}
+	return p
 }
 
 // builtinArgument uses want and copyValue only for parameters without a mode.
 func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedType, copyValue bool) expression {
-	arg, p := n.Args[i], b.param(i)
+	arg, p := n.Args[i], c.builtinParam(b, i)
 	switch p.mode {
 	case "":
 		e := c.unmarkedArgument(arg, want, copyValue)
@@ -60,9 +69,9 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedTy
 		}
 		return e
 	case "ref":
-		return c.borrowArgument(arg, p.typ, false)
+		return c.borrowArgument(arg, p.typ, false, p.utf8Bytes)
 	case "mut":
-		return c.borrowArgument(arg, p.typ, true)
+		return c.borrowArgument(arg, p.typ, true, false)
 	default:
 		panic("unexpected builtin parameter mode")
 	}
@@ -106,7 +115,7 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 			if param.Mode.Kind == "" {
 				arg = c.unmarkedArgument(node, want, true)
 			} else {
-				arg = c.borrowArgument(node, want, param.Mode.Kind == "mut")
+				arg = c.borrowArgument(node, want, param.Mode.Kind == "mut", false)
 			}
 			if !arg.known() {
 				t = unknown
