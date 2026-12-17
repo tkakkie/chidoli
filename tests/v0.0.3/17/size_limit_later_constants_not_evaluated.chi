@@ -1,0 +1,11 @@
+// rule: 17.1, 13.3, 12.6
+// expect: compile-error E7001 line 4 column 20
+// expect: compile-error E9001 line 8 column 5
+let early: i64 = 1 / 0
+let a: [16777216]u8 = zeroed()
+let b: [16777216]u8 = zeroed()
+let c: [16777216]u8 = zeroed()
+let d: [16777216]u8 = filled(1 / 0)
+let late: i64 = 1 / 0
+
+fn main() {}
