@@ -980,9 +980,10 @@ expect 1 "languages: a script of another language among the pairs" $C
 rm $pairs/b.in
 expect 0 "languages: only the pairs are left" $C
 later=tests/v0.0.3/16
-mkdir -p $later/sub tests/v0.0.3/15; cp $pairs/a.in $later/a.in; cp $pairs/a.in $later/a.out
+mkdir -p $later/sub tests/v0.0.3/15 tests/v0.0.3/160 x/$later; cp $pairs/a.in $later/a.in; cp $pairs/a.in $later/a.out
 expect 0 "languages: the pairs of the next version" $C
-for ll in $later/sub/a.in tests/v0.0.3/15/a.out tests/v0.0.3/a.in; do
+for ll in $later/sub/a.in $later/sub/a.out tests/v0.0.3/15/a.out tests/v0.0.3/a.in tests/v0.0.3/a.out \
+  tests/v0.0.3/160/a.in tests/v0.0.3/160/a.out x/$later/a.in x/$later/a.out; do
   cp $pairs/a.in "$ll"
   expect 1 "languages: a pair's ending elsewhere ($ll)" $C
   rm "$ll"

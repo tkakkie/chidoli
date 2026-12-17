@@ -111,8 +111,8 @@ retrying only the part not yet written.
   exactly on: the exit code, standard output, and the first line of standard
   error (stop code, path, line and column). The message text after the column
   may differ.
-- A run that calls external functions is compared by its record: for an accepted program and the same record, both run with `--replay` (section 18), the two must agree exactly on
-  the same things. This includes a record that ends too early, has lines left or does not fit a call (R0601, R0602), and one that 18.4 refuses before the program
+- A run that calls external functions is compared by its record. For every accepted program and every record, also if the program calls only `clock_ns()` or nothing from outside, the two must agree exactly on
+  the same things when both run with `--replay` of the same record (section 18). This includes a record that ends too early, has lines left or does not fit a call (R0601, R0602), and one that 18.4 refuses before the program
   starts, with exit code 2 from both.
 - Without `--replay`, such a run with `--virtual-clock` agrees up to the first call of an external function: what the interpreter has written to standard output by then is
   what the compiled program has written when it calls the function.

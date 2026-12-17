@@ -63,12 +63,13 @@ fn main() {
 
 `stop` and `run` tests are also run on the reference interpreter with the same
 pass conditions. `compile-error` tests are not run on the interpreter. External functions change how
-a `stop` or `run` test is compared, not whether it is. A program that declares some uses only functions of the C library. The compiler builds and runs it as above, and once more with
+a `stop` or `run` test is compared, not whether it is. A program that declares some uses only functions of the C library, and those that it calls return. The compiler builds and runs it as above, and once more with
 `--record` too, with the same pass conditions.
 
-- If the record has no `call` line, the run called no external function, and the interpreter runs the test as every other.
-- If it has one, the interpreter runs the test as above too, but must exit with code 2 at the first such call, with the beginning of the expected standard output that 12.5 asks for. Then the
-  compiler and the interpreter each run it with `--replay` of this record, without `--virtual-clock`, with the same pass conditions as the first run.
+- The compiler and the interpreter each run it with `--replay` of this record, without `--virtual-clock`, with the same pass conditions.
+- If the record has no `call` line, the run called no external function, and the interpreter also runs the test as every other.
+- If it has one, both also replay the record cut off before its first `call` line, and must stop with R0601 at that call with the same standard output. The interpreter without `--replay` must
+  exit with code 2 with exactly this standard output.
 
 **15.4** A `compile-error` test contains exactly one error, except a test
 of how 13.3 chooses (by anchor, by code at a shared anchor, or by phase) or of section 17:
@@ -174,6 +175,7 @@ usage error and C compiler failure of section 12, with exit code 2.
 **15.8** Recording and replaying (section 18) is tested with functions of the C library. The compiler makes the record; the compiler and
 the interpreter replay it, without the `--virtual-clock` of 15.3. The run and both replays agree, for a normal end and for a stop; and NaN, negative zero and the limits of every type come back unchanged.
 
-Records that do not fit are compared as strictly, on the compiler and the interpreter: no line left at a call; lines left at the end of `main`; another kind of line, another name, another argument, another number
-of arguments, a result of another type, missing or not wanted; an incomplete last line; and a stop of the program with lines left. Both give the same standard output, exit code, stop code and place. A record that 18.4 refuses gives exit code 2 and no standard
-output on both.
+Records that do not fit are made by changing one that the compiler wrote, and are compared as strictly, on the compiler and the interpreter: no line left at a call; lines left at the end of `main`; another kind of line, another name, another argument, another number
+of arguments, a result of another type, missing or not wanted; an incomplete last line; and a stop of the program with lines left,
+which stays the stop that is reported. For each, the test states the standard output, exit code, stop code and place that 11.2 and 18.4 ask for, and both must give exactly these. A record that 18.4 refuses gives exit code 2 and no standard
+output on both. A function that ends the process is tested on its own: the record ends in an incomplete line, and both replays stop with R0601 at that call.
