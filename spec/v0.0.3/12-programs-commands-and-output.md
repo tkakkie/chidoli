@@ -130,6 +130,7 @@ size, that exceeds the limit:
 | Identifier length | 255 characters | Lexically, over the whole file |
 | Brackets `(`, `[`, `{` open at the same time | 256 | Lexically, over the whole file |
 | Fields in a struct, cases in a union, arms in a `match`, parameters of a function, elements in an array literal | 65,536 each | While parsing |
+| Parameters of an external function | 127 | While parsing |
 | Unary operators (`-`, `~`, `not`) applied directly one to another | 256 | While parsing |
 | Total size of the types of all global constants | 64 MiB | With the declarations (13.3 phase 4), at the name of the first constant in the file that makes the total exceed it |
 

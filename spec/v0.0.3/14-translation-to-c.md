@@ -13,12 +13,13 @@ whatever the signs), `FLT_EVAL_METHOD == 0`, and the layout of 5.5. It must
 not rely on anything else the C standard leaves undefined. (`--sanitize`
 does not check floating-point division by zero, 14.10.)
 
-**14.2** Names. Every user identifier — functions, structs, fields, global
-constants, parameters, locals, loop variables and arenas — is emitted with the prefix
+**14.2** Names. Every user identifier — functions, structs, unions, distinct types, fields, global
+constants, parameters, locals, loop variables, payload names and arenas — is emitted with the prefix
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
 keyword, a C library name, a runtime name or a temporary. Runtime identifiers use the prefix `chd_`.
 Temporaries use `chdt_<n>`. (A plain `u_` prefix would collide with system
-typedefs such as `u_int` and `u_char`.)
+typedefs such as `u_int` and `u_char`.) External functions are in 19.1. Every function and object that the C defines is
+`static`, except `main` and what the sanitizers look up by name (14.10), so no name clashes with one in a file of `--link`.
 
 **14.3** Types:
 
@@ -30,12 +31,15 @@ typedefs such as `u_int` and `u_char`.)
 | `struct S` | `typedef struct chdu_S { ... } chdu_S;` with fields in declaration order |
 | `[N]T`, N > 0 | `typedef struct { T e[N]; } chd_arr_<k>;` one typedef per distinct array type |
 | `[0]T` | `typedef struct { char unused; } chd_arr_<k>;` every index stops |
+| `union U` | `typedef struct { uint32_t tag; union { T1 e1; T2 e2; ... } u; } chdu_U;` where `tag` is the number of the case (5.5) and `u` has a member `e<n>` for every case `n` with a payload; without any payload there is no `u` |
+| `Option[T]`, `Result[T, E]` | The same for the cases of 5.5, as `chd_opt_<k>` and `chd_res_<k>`, one typedef per distinct type |
+| A distinct type | The C type of its base type |
 | `[]T` | `typedef struct { T *p; int64_t len; } chd_slice_<k>;` one typedef per distinct element type |
 | `List[T]` | `typedef struct { T *p; int64_t len; int64_t cap; } chd_list_<k>;` one typedef per distinct element type |
 | `str` | `typedef struct { const uint8_t *p; int64_t len; } chd_str;` |
 | `Arena` | `chd_arena`, a struct of the runtime: the address `base` of its first byte and the `int64_t` numbers `cap` and `used` (14.13) |
 
-For every struct, array, slice, list and string type, the C contains
+For every struct, union, `Option`, `Result`, array, slice, list and string type, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
 values from 5.5, and for slices, lists and strings the size of 5.11 and the alignment 8.
 
@@ -75,8 +79,17 @@ translation. The checks that 12.10 leaves out are not in the C.
 | Integer → float, `f64` → `f32`, `f32` → `f64` | C cast |
 | `wrapping_add` / `_sub` / `_mul` / `_neg` | Compute in `uint64_t`, convert to the operand type |
 | `wrapping_shl(a, n)` | Check `n < width` (R0103); `(uint64_t)a << (int)n` converted to the operand type |
+| `checked_add` / `_sub` / `_mul` | The same `__builtin_*_overflow` into a temporary; `None` on overflow, otherwise `Some` of it |
+| `checked_div`, `checked_rem` | The checks of `/` and `%`; `None` where one fails, otherwise `Some` of C `/` or `%` |
+| `saturating_add` / `_sub` / `_mul` | The same `__builtin_*_overflow`. On overflow the result is, for unsigned types, 0 for `_sub` and the maximum for the others; for signed types the minimum if `a < 0` (for `_mul`, if exactly one of `a` and `b` is negative), otherwise the maximum |
+| `Shape.Circle(x)`, `Some(x)`, `Ok(x)`, `Err(x)`, `None` | Evaluate `x`, if the case has a payload, into a temporary, then set `tag` and, for a payload, the member of the case |
+| `ok_or(o, e)` | Evaluate `o` and `e` into temporaries, then build `Ok` or `Err` by the `tag` of `o` |
+| `Meters(x)`, `f32(m)` for a distinct type | The value itself |
+| `match e { ... }` | Evaluate `e` into a temporary; a `switch` on its `tag` has only a `goto` for each case, the last one as `default`; each arm is a C block after it, which first copies the member of its case, if the case has a payload, into a `const` local and ends with a `goto` to the end. So a C `break` or `continue` in an arm belongs to the loop around the `match` |
+| `e?` | Evaluate `e` into a temporary. For `None` or `Err`, build the value that the function returns in a temporary and leave as 14.15 says; otherwise read the member of `Some` or `Ok` |
+| A call of an external function | 19.2 |
 | `select(c, a, b)` | Evaluate `c`, `a`, `b` into temporaries in order, then `c ? a : b` |
-| `zeroed()` | For an integer `0`, for a float `0.0`, for `bool` `false`; for a struct or an array a temporary whose bytes are all set to zero with `memset`. A global constant may instead keep the zero bytes that C gives an object of static storage without an initializer |
+| `zeroed()` | For an integer `0`, for a float `0.0`, for `bool` `false`; for any other type a temporary whose bytes are all set to zero with `memset` (the first case has the tag 0, 5.5). A global constant may instead keep the zero bytes that C gives an object of static storage without an initializer |
 | `filled(v)` | Evaluate `v` once into a temporary (also when `N` is 0), then copy it into each element |
 | `copy(x)` | Plain C assignment |
 | `alloc_zeroed`, `alloc_filled`, `alloc_list` | Evaluate the arguments into temporaries, then allocate as 14.13 says, which gives the address `p`. For a slice write every element (all bytes zero, or `v` from its temporary); the result is `{p, n}`. For a list write nothing; the result is `{p, 0, n}` |
@@ -128,22 +141,23 @@ always reached first (11.4):
   each member that is an integer, a float, a pointer (14.14), a slice or a
   string into a `const` local of the same type and uses that from then on, so
   that C can see that no write through another pointer changes it; it reads
-  a `bool`, a struct or an array that is passed by value through the pointer
-  at each use. The members for
+  a `bool`, a struct, a union, an `Option`, a `Result` or an array that is passed by value through the pointer
+  at each use. A distinct type is treated as its base type. The members for
   parameters with a mode are those of 14.14. So arguments never use the C argument area, whose
   size the C calling convention sets, not the frame cost (with 4,096 `i8`
   parameters it would hold 4,096 slots of 8 bytes on x86-64).
-- `int main(void)` creates a thread whose stack is 256 MiB plus 1 MiB for
-  the runtime and C library calls made from the deepest frame, with a guard
-  region below it (one page on Linux, with stack-clash protection (14.9);
-  64 MiB on macOS), runs `chdu_main` on it, waits for it and returns 0
-  (every `print` has already written its line, 14.8).
+- `int main(void)` runs `chdu_main` on a stack of 256 MiB plus 8 MiB for
+  the runtime, the C library and external functions called from the deepest frame, with a guard
+  region below it, and then returns 0 (every `print` has already written its line, 14.8).
+  - On Linux this is the stack of a new thread, which `main` waits for. The guard region is one page, with stack-clash protection (14.9).
+  - On macOS it is the stack of the main thread, because functions that open windows may be called only there. The linker sets its size to 328 MiB
+    (14.9). `main` checks that it has this size, or exits with code 3, and takes all access from its lowest 64 MiB with `mprotect`: they are the guard region.
 - C sibling-call optimization is disabled (14.9), so C frames match Chidoli
   calls one to one.
 - A `SIGSEGV`/`SIGBUS` handler on an alternate signal stack writes, with the
   `write` system call, `internal error: stack overflow` if the fault address
   is in the guard region (compared with its bounds as `uintptr_t` values,
-  stored before the thread starts in `_Atomic uintptr_t` objects that the
+  stored before `chdu_main` starts in `_Atomic uintptr_t` objects that the
   runtime checks are lock-free (otherwise it exits with code 3 at start) and
   that the handler reads with
   `atomic_load_explicit`), and otherwise `internal error: unexpected signal`, to
@@ -160,7 +174,7 @@ always reached first (11.4):
   when compiled with it (`__SANITIZE_ADDRESS__` is defined, or Clang's
   `__has_feature(address_sanitizer)` is true), and the tests that stop
   with R0401 are not run in that build. Its frames are larger and not
-  bounded by the check above, so there the thread stack of `int main` is
+  bounded by the check above, so there `chdu_main` runs on a new thread on both systems (tests of functions that need the main thread are not run in that build), with a stack of
   8 GiB (address space; only touched pages are used); a stack overflow in
   that build is a fault of the CI build, not a compiler bug.
 
@@ -187,7 +201,8 @@ printing uses `snprintf` with `%.9g` (f32, converted to `double`) or `%.17g`
 On x86-64, `-mno-red-zone` is added, so no function uses stack below the
 stack pointer outside its reported frame (14.7). On AArch64 macOS, a
 function that calls no other may use up to 128 bytes below the stack
-pointer; this never adds up across calls and fits in the 1 MiB of 14.7.
+pointer; this never adds up across calls and fits in the 8 MiB of 14.7. On macOS, `-Wl,-stack_size,0x14800000`
+is added for the linker, except with AddressSanitizer.
 On Linux,
 `-fstack-clash-protection` is added. The C compiler of macOS
 ignores it, so there the guard region of 14.7 is larger instead.
@@ -227,8 +242,8 @@ arenas (11.6), and `chd_top`, the first free byte of the region.
   region's address plus `chd_top` rounded up to a multiple of 8, `cap` is the
   capacity and `used` is 0. Add the capacity to `chd_open` and set `chd_top`
   to the byte after the arena.
-- On every way out of the block (its end, and each `break`, `continue` and `return`
-  that leaves it, after the value of the `return` is in a temporary), set
+- On every way out of the block (its end, and each `break`, `continue`, `return` and `?`
+  that leaves it, after the returned value is in a temporary and the registered calls have run, 14.15), set
   `chd_open` and `chd_top` back to their values before the statement.
 - Allocation of `n` elements of type `T` in the arena `a`: check that `n` is not
   negative (R0501). `start` is `a->used` rounded up to a multiple of
@@ -273,3 +288,12 @@ is never written (8.3). Likewise the `p` of a string is cast to `void *` for `wr
 (14.8), which only reads. `const` is cast away nowhere else. The C never uses
 `restrict`, and no pointer to a Chidoli value is compared with another one, or
 subtracted from it.
+
+**14.15** Leaving blocks. The call of a `defer` is in the C once, at the end of the C of its block, after the calls of all later `defer`s of the block.
+Because a `defer` stands directly in its block, the source tells at every place which calls are registered. So a way out (the end of the
+block, `break`, `continue`, `return` or `?`) stores in one `int` variable of the function where it goes on, and jumps to the call that was registered last at its place.
+After the calls of the block and the end of its arena (14.13), the C goes on in the same way in the next block that is left, and at last
+at the target. Where more than one target is possible, a `switch` on the variable has only a `goto` for each, also for the end of a loop and its next iteration. Nothing in a registered call changes the variable or the temporary with the returned value. A block without a `defer` around a way out needs
+none of this. So the size of the C stays linear in the source, however many ways out and `defer`s a block has.
+
+The examples of 7.10 to 7.12 apply to this translation.

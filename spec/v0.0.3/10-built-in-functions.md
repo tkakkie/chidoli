@@ -196,6 +196,7 @@ and `let top = saturating_add(1, 2)` at top level (E7002).
 **10.9** External functions. A call of an external function (3.21) is checked like a call of a user
 function (6.19, 7.4). At run time its arguments are evaluated from left to right, then the C function
 is called with them. There is no stack check (11.3).
+All calls come from one thread, on macOS the main thread of the process (14.7; not in the AddressSanitizer build of the development CI, which is no option of the compiler).
 
 The declaration stands for a C function with these types, in the order of the parameters:
 
@@ -206,16 +207,17 @@ The declaration stands for a C function with these types, in the order of the pa
 | `bool` | `bool` (`_Bool`) |
 | No result type | `void` |
 
-Every external function that the file declares, called or not, must be defined in a file of `--link` (12.8) or in
-the C library, its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
+Every external function that the file declares, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
+C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
+The linker looks only for the name.
 With `--replay` none is called or looked for: a call gives what was recorded (section 18).
 
 **The guarantees of this specification end at an external function.** The compiler cannot check C
 code, so for a run without `--replay` they hold only as long as:
 
-- every external function that it declares, called or not, is defined in C with exactly the types above, and not with a variable
+- every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with exactly the types above, and not with a variable
   number of arguments;
-- the C code has no undefined behavior, and needs no more of the stack than 14.7 leaves for it;
+- the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
 - the C code changes what the program does in no other way than by the results of these calls and by ending the process during one. It leaves
   alone all else that the program depends on: its memory, the floating-point environment
