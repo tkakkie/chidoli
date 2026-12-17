@@ -989,7 +989,7 @@ func TestReplayPrograms(t *testing.T) {
 			}
 			for _, call := range p.calls {
 				name := strings.Fields(call.line)[1]
-				def := regexp.MustCompile(`(?m)^[a-z0-9_]+ ` + regexp.QuoteMeta(name) + `\([^)]*\) \{`)
+				def := regexp.MustCompile(`(?m)^[a-z0-9_]+ ` + regexp.QuoteMeta(name) + `\([^)]*\)\s*\{`)
 				if !def.Match(c) || !strings.Contains(p.source, "extern \""+name+"\"") {
 					t.Errorf("%s: %s is not defined in %s or not declared", p.name, name, p.link)
 				}
