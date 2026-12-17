@@ -239,7 +239,7 @@ of `o`. `Some`, `Ok` and `Err` take one argument and `ok_or` two (**E4007**).
 
 A type in the brackets is always a value type, also when nothing writes it: if the type of `x` in
 `Some(x)` or of `e` in `ok_or(o, e)`, typed without an expected type, is another
-one, that is error **E4020** at `Some` or `ok_or`. So no slice, list or string gets into an
+one, that is error **E4020** at `Some` or `ok_or`. A place of such a type has no E6003 (9.6) then, as in 6.16. So no slice, list or string gets into an
 `Option` or a `Result`.
 
 `ok_or(o, e)` evaluates `o`, then `e`, and gives `Ok(v)` if `o` is `Some(v)`, otherwise
@@ -300,7 +300,7 @@ Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
 What 6.2 says about a pair in `wrapping_add` holds for these functions too.
 
 In a constant expression (6.9) a `case_value`, `Some`, `None`, `Ok`, `Err` and
-the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002).
+the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002), and `None(1)` is E3005 as anywhere else.
 The zero value of a union, for `zeroed()` and `alloc_zeroed`, is its first
 declared case, with the zero value of the payload if it has one. So the zero value of an `Option` is `None`, and that of
 a `Result[T, E]` is `Ok` with the zero value of `T`. The zero value of a distinct type is that of its base type.

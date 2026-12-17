@@ -73,7 +73,7 @@ unknown and gives no error (its other parts are still checked):
   none: a declaration with a declared type keeps it, one without takes its
   initializer's type, so `x` is unknown after `let x = unknown`.
 - The expected type of a part whose expected type would come from a wrong
-  shape (below), from an unknown type, or from a callee or struct name with
+  shape (below), from an unknown type, or from a callee, struct or union name with
   an error. It is passed down as 6.2 says: to the elements of an array
   literal, to the argument of `filled`, to the `v` of `alloc_filled`, and to every operand that gets the
   expected type of the whole. A literal expression without a typed partner,
@@ -283,7 +283,7 @@ row).
 | `?.` | E1003 | Give the value a name first: `let x = a?`, then `x.f`. |
 | `??` | E1003 | There is no operator for a default. Write a `match` with an arm for `None`. |
 | An operand right after `?` (`c ? a : b`) | E2001 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
-| A case without an arm | E4026 | Write an arm for each case that is missing: they are named in the order of the declaration. |
+| A case without an arm | E4026 | Write an arm for each case that is missing: they are named in the order of 5.5. |
 | `?` in a function whose result does not fit | E4028 | Give the function a result that fits, make a `Result` of an `Option` with `ok_or`, or write a `match`. |
 | A pattern without the name of its union | E4024 | Write the case as its value is written: `Shape.Circle(r) {`. |
 | `type` without `distinct` | E2001 | Write `type Name = distinct T`. There are no second names for a type. |
@@ -316,12 +316,13 @@ row).
 | `x` or `a + b` as a statement | E2008 | A value cannot stand alone. To return it, write `return x`. |
 | `if` where an expression is expected (`let x = if c {`, `return if c {`) | E2009 | `if` is a statement. Use `select(c, a, b)`, or assign or return in both branches. |
 | `match` where an expression is expected (`let x = match s {`) | E2009 | `match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm. |
-| Bad snake_case name | E3003 | Names of functions, variables and fields are snake_case. Write `update_particles`. (The suggestion is the name converted to snake_case, below.) |
-| Bad type name | E3004 | Type names are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, below.) |
+| Bad snake_case name | E3003 | Names other than those of types and cases are snake_case. Write `update_particles`. (The suggestion is the name converted to snake_case, below.) |
+| Bad type or case name | E3004 | Names of types and cases are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, below.) |
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
+| A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
 | A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
@@ -329,7 +330,7 @@ row).
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
 | A slice or list declared without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`. (For a list, `var x: List[T] = alloc_list(mut a, n)`.) |
 | A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
-| An integer literal that is E4001 because it has to take `f32` or `f64` (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
+| An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
 
 E3003 and E3004 convert the name in words, split at each `_`, after a
 lower-case letter or digit followed by an upper-case one, and before the
