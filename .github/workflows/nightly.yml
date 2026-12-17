@@ -86,6 +86,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Fuzz the compiler for five minutes
+        id: compiler
         run: |
           status=0
           go test -run '^$' -fuzz '^FuzzSourceToC$' -fuzztime 5m ./compiler/cmd/chidoli || status=$?
@@ -95,7 +96,8 @@ jobs:
           fi
           exit "$status"
       - name: Fuzz the formatter for two minutes
-        if: ${{ !cancelled() }}
+        # Also when the compiler failed, but not when the setup did.
+        if: ${{ !cancelled() && steps.compiler.outcome != 'skipped' }}
         run: |
           status=0
           go test -run '^$' -fuzz '^FuzzFormat$' -fuzztime 2m ./compiler/format || status=$?
