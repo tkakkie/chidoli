@@ -63,8 +63,8 @@ fn main() {
 
 `stop` and `run` tests are also run on the reference interpreter with the same
 pass conditions. `compile-error` tests are not run on the interpreter. A `stop` or `run` test whose program
-declares an external function uses only functions of the C library. The compiler runs it once as above and once more with `--record`; then
-the compiler and the interpreter each run it with `--replay` and without `--virtual-clock`, with the same pass conditions.
+declares an external function uses only functions of the C library, and is not run on the interpreter as above. The compiler builds and runs it once as
+above and once more with `--record`; then the compiler and the interpreter each run it with `--replay` and without `--virtual-clock`. All four have the same pass conditions.
 
 **15.4** A `compile-error` test contains exactly one error, except a test
 of how 13.3 chooses (by anchor, by code at a shared anchor, or by phase) or of section 17:
@@ -114,7 +114,7 @@ is accepted ("success" tests catch rules that are too strict).
   and just over each limit of 12.6 and 5.6, deeply nested syntax.
 - Layout: each of the five cases of 3.10 and the three cases of 3.11 (including a multi-line empty list), empty
   blocks in every accepted form, `} else if`, multi-line argument lists,
-  parameter lists, struct literals and array literals with and without the
+  parameter lists, struct literals, array literals and the values in the parentheses of a case with and without the
   final `,`, comments at the end of lines that do and do not end a
   statement, and comment-only lines between `}` and `else` (E2003).
 - Every trigger in 13.5: the syntax that agents bring from other languages
@@ -127,7 +127,7 @@ is accepted ("success" tests catch rules that are too strict).
   at `1.0`; indexing with a variable of a float type is E4006 at `[`;
   `a[true]` is E4006 at `[`; `x << 1.0` is E4001 at `1.0`.
 - A missing final `,` in each kind of multi-line list (arguments,
-  parameters, array literal, struct literal) is E2007 at the closing bracket.
+  parameters, array literal, struct literal, case value) is E2007 at the closing bracket.
 - `Option` and `Result` in a type without their brackets are E2001, and as the
   name of a declaration E3002.
 
@@ -138,8 +138,7 @@ is accepted ("success" tests catch rules that are too strict).
   print; `?` inside arguments, conditions and indices; a stop in a registered call and before one; what a registered call reads after it has changed.
 - Distinct types of every base type with every operator, conversion and `print`, and mixed with each other and with the base type.
 - `checked_*` and `saturating_*` at, just inside and just outside every limit of every integer type, zero divisors and -1 included.
-- External functions with every type as a parameter and as a result, with many parameters, and with names that the runtime uses itself; a missing
-  one, called and not called; each end of a `--link` file, and the errors of 12.8.
+- External functions of the C library with different types, and the errors of 4.8.
 - Several errors (section 17): each way in which a name becomes doubtful, with a use in another declaration that
   gives no error and an independent error next to it that is reported; 20 and 21 errors; errors of phases 4, 5
   and 6 in one program.
@@ -162,6 +161,10 @@ other test written in the canonical layout (15.2) exit code 0. What `fmt` writes
 pairs of files in `tests/v0.0.3/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
+
+The compiler's own tests cover what these programs cannot: external functions in C files of the tests, with every type as a parameter and as a
+result, with 127 parameters, and with names that the runtime uses itself; a missing one, called and not called; each end of a `--link` file; and every
+usage error and C compiler failure of section 12, with exit code 2.
 
 **15.8** Recording and replaying (section 18) is tested with functions of the C library. The compiler makes the record; the compiler and
 the interpreter replay it, without the `--virtual-clock` of 15.3. The run and both replays agree, for a normal end and for a stop; each way to differ from the record gives its
