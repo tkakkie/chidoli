@@ -445,11 +445,6 @@ func (c *checker) declare(program *ast.Program) {
 			name = d.Name
 		case *ast.Extern:
 			name, typeName = d.Name, false
-			s := string(d.Symbol.Value)
-			if !validSymbol(s) || symbols[s] {
-				c.error(d.Symbol.Position, "E3007", "invalid or repeated C function name", "")
-			}
-			symbols[s] = true
 		case *ast.Struct:
 			name = d.Name
 			c.records[d] = &checkedType{kind: structKind, record: d}
@@ -463,6 +458,13 @@ func (c *checker) declare(program *ast.Program) {
 			panic("unexpected declaration")
 		}
 		c.declared[decl] = name.Text
+		if ext, ok := decl.(*ast.Extern); ok {
+			s := string(ext.Symbol.Value)
+			if !validSymbol(s) || symbols[s] {
+				c.error(ext.Symbol.Position, "E3007", "invalid or repeated C function name", "")
+			}
+			symbols[s] = true
+		}
 		if name.Text == "main" {
 			hasMain = true
 			if !mainSignature && !wrongMain {
@@ -661,16 +663,17 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	t := unknown
 	if position == externalType || position == distinctBase {
 		if n, ok := node.(*ast.NamedType); ok {
-			if p := primitives[n.Name.Text]; p != nil {
-				if c.hidden(n.Name.Text) {
+			name := n.Name.Text
+			decl := c.names[name]
+			if c.hidden(name) {
+				// Only a declaration rules out a primitive even when doubtful.
+				if decl == nil {
 					return unknown
 				}
+			} else if p := primitives[name]; p != nil {
 				c.types[node] = p
 				return p
-			}
-			_, distinct := c.names[n.Name.Text].(*ast.Distinct)
-			if n.Name.Text != "str" && n.Name.Text != "Arena" && !distinct && c.records[c.names[n.Name.Text]] == nil &&
-				!(c.hidden(n.Name.Text) && c.names[n.Name.Text] != nil) {
+			} else if _, distinct := decl.(*ast.Distinct); !distinct && name != "str" && name != "Arena" && c.records[decl] == nil {
 				c.wrongName(n.Name)
 				return unknown
 			}

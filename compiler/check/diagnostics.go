@@ -84,6 +84,7 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 	// Freeze the set before rechecking any use (17.2). Only phase 4
 	// contributes names, but a body may supply the fallback diagnostic.
 	doubtful := make(map[string]bool)
+	var neededStops []*ast.Binding
 	var fallback *Diagnostics
 	for {
 		c := newChecker(p, nil)
@@ -105,6 +106,9 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 			}
 		}
 		c.declare(p)
+		for _, d := range neededStops {
+			c.globals[d].needed = true
+		}
 		order := c.cycles(p.Decls)
 		c.prepare(order)
 		c.sizeDeclarations(p)
@@ -112,6 +116,13 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 		c.checkBodies(p)
 		c.reportStops(order)
 		if fallback == nil && len(doubtful) > 0 {
+			// Hiding a stopped constant can erase the length's dependency
+			// on it. Keep that need, but recheck the stop itself (13.3).
+			for d, g := range c.globals {
+				if g.needed && g.stop != nil {
+					neededStops = append(neededStops, d)
+				}
+			}
 			for decl := range c.cyclic {
 				doubtful[c.declared[decl]] = true
 			}

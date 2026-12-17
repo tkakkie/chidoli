@@ -72,7 +72,6 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 	})
 	order := make([]ast.Decl, 0, len(nodes))
-	reorder := false
 	components(nodes, dependencies, func(component []ast.Decl, cyclic bool) {
 		order = append(order, component...)
 		if !cyclic {
@@ -94,29 +93,43 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 			}
 		}
 		if first != nil {
-			reorder = true
 			c.current = first
 			c.error(first.Name.Position, "E7003", "cycle among global constants", "")
+			// A length can close a cycle through several records. Prepare
+			// those records in containment order before the constants.
+			// Outside this component, users still need the declared types
+			// of cyclic constants (6.10).
+			if len(component) > 1 {
+				order = order[:len(order)-len(component)]
+				order = appendCycle(order, component, containment)
+			}
 		}
 	})
-	if reorder {
-		// A length can close a cycle through many records. With the
-		// cyclic values unknown, lay those records out bottom up again.
-		for d, edges := range dependencies {
-			kept := edges[:0]
-			for _, target := range edges {
-				if _, global := target.(*ast.Binding); !global || !c.cyclic[target] {
-					kept = append(kept, target)
-				}
-			}
-			dependencies[d] = kept
-		}
-		order = order[:0]
-		components(nodes, dependencies, func(group []ast.Decl, _ bool) {
-			order = append(order, group...)
-		})
-	}
 	return order
+}
+
+func appendCycle(order, group []ast.Decl, containment map[ast.Decl][]ast.Decl) []ast.Decl {
+	edges := make(map[ast.Decl][]ast.Decl)
+	var records, constants []ast.Decl
+	for _, d := range group {
+		if _, ok := d.(*ast.Binding); ok {
+			constants = append(constants, d)
+		} else {
+			records = append(records, d)
+			edges[d] = nil
+		}
+	}
+	for _, d := range records {
+		for _, target := range containment[d] {
+			if _, inside := edges[target]; inside {
+				edges[d] = append(edges[d], target)
+			}
+		}
+	}
+	components(records, edges, func(group []ast.Decl, _ bool) {
+		order = append(order, group...)
+	})
+	return append(order, constants...)
 }
 
 func earlier(a, b ast.Node) bool {

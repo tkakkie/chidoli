@@ -12,20 +12,21 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if !c.constantContext() {
 		return c.bodyCall(n, want, false)
 	}
-	if c.hidden(name) {
-		c.uncheckedArguments(n)
-		return invalid()
-	}
-	if t := c.conversionType(name); t != nil {
-		return c.conversionCall(n, t)
-	}
 	if name == "None" {
 		c.wrongName(n.Callee)
 		return invalid()
 	}
 	b := builtins[name]
-	if !b.constant {
+	t := c.conversionType(name)
+	if !b.constant && t == nil {
 		return c.forbidden(n.Callee.Position)
+	}
+	if c.hidden(name) {
+		c.uncheckedArguments(n)
+		return invalid()
+	}
+	if t != nil {
+		return c.conversionCall(n, t)
 	}
 	if !c.arity(n, b.arity) {
 		return invalid()

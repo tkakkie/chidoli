@@ -138,7 +138,7 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 			} else {
 				arg = c.borrowArgument(node, want, param.Mode.Kind == "mut", false)
 			}
-			if !arg.known() {
+			if want != unknown && !arg.known() {
 				t = unknown
 			}
 		}

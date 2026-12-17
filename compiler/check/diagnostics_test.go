@@ -8,6 +8,126 @@ import (
 
 func TestSeveralErrors(t *testing.T) {
 	for _, tt := range []struct{ name, source, want string }{
+		{"17.2 invalid and repeated external symbols", `extern "a-b" fn f(x: i32) -> i32
+
+extern "sym" fn first()
+
+extern "sym" fn second()
+
+fn main() {
+    let x: i32 = f(true)
+}
+
+fn call() {
+    second(1)
+}
+`, "E3007@1:8 E3007@5:8"},
+		{"13.3 lengths beyond cutoff", `let a: [16777216]u8 = zeroed()
+let b = copy(a)
+let c = copy(b)
+let d = copy(c)
+let e = 0
+let n = 1 / 0
+let m = 2 / 0
+let total = m + 1
+let unused = 3 / 0
+
+fn main() {
+    var x: [n][total]u8
+}
+`, "E9001@5:5 E7001@6:11 E7001@7:11"},
+		{"6.9 forbidden doubtful calls", `fn f(x: Zz) {}
+
+extern "bad-name" fn ext()
+
+let a = f(yyy)
+let b = ext(zzz)
+let c = main(missing)
+
+fn use() {
+    var x: [f(other)]u8
+}
+`, "E3006@1:1 E3001@1:9 E3007@3:8 E7002@5:9 E7002@6:9 E7002@7:9 E7002@10:13"},
+		{"5.16 doubtful conversion", `type Unit = distinct Missing
+
+let a = Unit(1)
+let b = Unit(other)
+
+fn main() {}
+`, "E3001@1:22 E3001@4:14"},
+		{"13.3 unknown parameter", `fn i32() {}
+
+fn k(n: i32) -> i64 {
+    return 1
+}
+
+extern "ext" fn ext(n: i32) -> i64
+
+fn call() {
+    let a: bool = k(1)
+}
+
+fn main() {
+    let b: bool = ext(1)
+}
+`, "E3002@1:4 E4001@10:19 E4001@14:19"},
+		{"17.2 primitive positions", `struct str {
+    field: i32
+}
+
+fn f(x: Missing) {}
+
+let g = missing
+type M = distinct str
+type N = distinct f
+type P = distinct main
+
+extern "ext" fn ext(x: str) -> main
+
+extern "get" fn get() -> g
+`, "E3006@1:1 E3002@1:8 E3001@5:9 E3001@7:9 E4020@9:19 E4020@14:26"},
+		{"17.2 self and independent error", `fn f(x: f) {
+    print(missing)
+}
+
+fn main() {
+    f()
+    print(other)
+}
+`, "E3005@1:9 E3001@7:11"},
+		{"17.2 doubtful literal and case", `struct Box {
+    item: Missing
+}
+
+union Kind {
+    Value(Missing)
+}
+
+fn main() {
+    let a = Box{wrong: 1}
+    let b = Kind.Wrong(true)
+}
+
+fn use() {
+    let a = Box{item: missing}
+}
+
+fn other() {
+    let b = Kind.Value(missing)
+}
+`, "E3001@2:11 E3001@6:11 E3001@15:23 E3001@19:24"},
+		{"17.2 bracketed names", `fn List() {}
+
+fn Option() {}
+
+fn Result() {}
+
+fn main() {
+    let a: List[i32] = true
+    let b: Option[i32] = true
+    let c: Result[i32, bool] = true
+}
+`, "E3002@1:4 E3002@3:4 E3002@5:4"},
 		{"17.1 example", `struct Point {
     x: f32
     y: f32
@@ -247,5 +367,56 @@ func TestDiagnosticLimit(t *testing.T) {
 		if ds == nil || ds.Format("p.chi")+"\n" != want.String() {
 			t.Errorf("17.3: wrong report for %d errors: %+v", n, ds)
 		}
+	}
+}
+
+// Each declaration has at most one reportable error (13.3). Compare
+// anchors relative to their declarations for all six source orders.
+func TestDiagnosticDeclarationOrder(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		decls [3]string
+		want  [3]string
+	}{
+		{"6.10 typed constant", [3]string{"let a: f32 = b", "let b: i64 = b", `fn main() {
+    let x: bool = a
+}`}, [3]string{"", "E7003@1:5", ""}},
+		{"6.10 length", [3]string{`struct S {
+    x: [g]u8
+}`, "let g: bool = g", `fn main() {
+    let x: S = true
+}`}, [3]string{"", "E7003@1:5", ""}},
+		{"17.1 record in constant cycle", [3]string{`struct Outer {
+    inner: Inner
+}`, `struct Inner {
+    data: [n]u8
+    x: Missing
+}`, "let n = Outer{inner: zeroed()}"}, [3]string{"", "E3001@3:8", "E7003@1:5"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+				source := ""
+				for _, i := range order {
+					source += tt.decls[i] + "\n\n"
+				}
+				if !strings.Contains(source, "fn main") {
+					source += "fn main() {\n    let x: Inner = true\n}\n"
+				}
+				p := parse(t, source)
+				c, ds := analyzeAll(p, nil)
+				var got [3]string
+				count := 0
+				for j, i := range order {
+					decl := p.Decls[j]
+					if d, ok := c.problems[decl]; ok {
+						count++
+						got[i] = fmt.Sprintf("%s@%d:%d", d.Code, d.Line-decl.Position().Line+1, d.Column)
+					}
+				}
+				if ds == nil || len(ds.Rest)+1 != count || got != tt.want {
+					t.Errorf("order %v: got %q, want %q, report %+v", order, got, tt.want, ds)
+				}
+			}
+		})
 	}
 }
