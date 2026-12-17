@@ -12,9 +12,12 @@ import (
 	"syscall"
 )
 
-// Check without opening before the build. Repeat on the open file before
-// truncating, since the C compiler ran between these two steps.
+// Check without opening before the build. Repeat the path check before opening
+// and the file check before truncating, since the C compiler ran in between.
 func (o options) prepareRecord(create bool) error {
+	if err := findResultsDirectory().checkOutput(o.record, ""); err != nil {
+		return err
+	}
 	if !create {
 		info, err := os.Stat(o.record)
 		if errors.Is(err, os.ErrNotExist) {
