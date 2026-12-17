@@ -1,7 +1,7 @@
 # 13. Diagnostics
 
-**13.1** A compile error writes exactly one diagnostic to standard error and
-exits with code 1. Its first line is:
+**13.1** When a program has compile errors, the compiler writes one or more diagnostics (section 17) to standard error and
+exits with code 1. The first line of each is:
 
 ```text
 error[<code>] <path>:<line>:<column>: <message>
@@ -11,7 +11,7 @@ It may be followed by one line `help: <text>`. `<path>` is the path given on
 the command line; a `<file.chi>` path with a byte below 0x20 is a usage error (12.3) for every
 command, before the file is read. Lines and columns start at 1; columns count bytes.
 For the same file, command line and options, the compiler writes the same
-diagnostic every time, including where this specification leaves the
+diagnostics in the same order every time, including where this specification leaves the
 choice open.
 
 **13.2** A run-time stop writes one line to standard error:
@@ -22,8 +22,8 @@ stop[<code>] <path>:<line>:<column>: <message>
 
 The location is the one given in 11.2.
 
-**13.3** When a program has several errors, exactly one is reported, chosen
-by phase and then as below:
+**13.3** Errors belong to these phases. Section 17 says how many are reported, and from which declarations;
+within a declaration one is chosen by phase and then as below:
 
 1. Limits checked before or during lexing (12.6). The file size comes
    first: a file over the limit is not lexed, and that is the error.
@@ -47,9 +47,9 @@ by phase and then as below:
    E5002, E5004–E5007, E5009, E4019.
    This phase runs only on a program with no error in the earlier phases.
 
-In phases 4 and 5, any one error of the earliest phase that has one may be
-reported. In the other phases, the error whose anchor comes first in the
-file (by line, then column) is reported; if two errors share an anchor, the
+In phases 4 and 5, any one error of the earliest phase in which the declaration has one may be
+reported. In the other phases, the error whose anchor comes first (by line, then column) is
+reported, in the file in phases 1 to 3 and in the function in phase 6; if two errors share an anchor, the
 one with the lower code: `a[0] += 1` after `var a: [2]i32` has E5001 and
 E5004 at `a`, so it is E5001 (8.2). `x += 1` on an unassigned `let x: i32`
 is E5003 (phase 5), not E5001 (phase 6).
@@ -86,7 +86,7 @@ unknown and gives no error (its other parts are still checked):
   E7001, E7002): it is an array of its element type, of unknown length and
   size, so 5.6 does not apply to it.
 - A type written with a name that has an error (E3001, E3005), and a type with
-  E4020, is unknown, and so is its size. So are an `Option` or `Result` with an unknown type in its brackets and a distinct type with an unknown base type. One with E4012 or with a type
+  E4020, is unknown, and so is its size. So are an array, slice, list, `Option` or `Result` type with an unknown type in it and a distinct type with an unknown base type. One with E4012 or with a type
   of unknown size in its brackets has an unknown size. An array type with E4012 is an array of its element
   type, of unknown length and size; an array type whose element type has
   an unknown size, and a struct or union with E4011, E4012 or E4013 or with a field
