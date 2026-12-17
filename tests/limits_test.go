@@ -225,13 +225,21 @@ func (r testRunner) runLimitCase(workDir string, tc limitCase) error {
 		if err := r.checkExecOK(buildRes, 1, "compile", nil); err != nil {
 			return err
 		}
-		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", tc.code, tc.fileName, tc.line, tc.col)
-		if !strings.HasPrefix(firstLine(buildRes.stderr), wantPrefix) {
-			return errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), buildRes, nil))
-		}
-		return nil
+		return checkLimitDiagnostics(buildRes, tc)
 	}
 	return r.checkExecOK(buildRes, 0, "build", nil)
+}
+
+// checkLimitDiagnostics compares the whole standard error of a limit case that
+// expects an error (17.3): exactly the one expected error, with an optional help
+// line, and nothing else. Every generated program has errors in one declaration
+// only, so a second error is a failure.
+func checkLimitDiagnostics(res execResult, tc limitCase) error {
+	hdr := testHeader{errors: []expectedError{{code: tc.code, line: tc.line, column: tc.col}}}
+	if err := checkCompileErrorDiagnostics(res.stderr, tc.fileName, hdr); err != nil {
+		return errors.New(formatFailure(err.Error(), res, nil))
+	}
+	return nil
 }
 
 // sectionListed reports whether the section has tests and all of them are listed.
@@ -632,11 +640,7 @@ func (r testRunner) runLimitCheckCase(workDir string, tc limitCase) error {
 		if err := r.checkExecOK(res, 1, "check", nil); err != nil {
 			return err
 		}
-		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", tc.code, tc.fileName, tc.line, tc.col)
-		if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-			return errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil))
-		}
-		return nil
+		return checkLimitDiagnostics(res, tc)
 	}
 	if err := r.checkExecOK(res, 0, "check", nil); err != nil {
 		return err
@@ -1377,6 +1381,33 @@ func generateTypeDepthV3LimitCases() []limitCase {
 	c6 := makeLimitCaseWithCode("rule_5_6/v3_union_over_limit", "limit_type_depth_v3_union_over.chi", code, src, anchor)
 
 	return []limitCase{c1, c2, c3, c4, c5, c6}
+}
+
+func TestCheckLimitDiagnostics(t *testing.T) {
+	t.Parallel()
+	tc := limitCase{fileName: "a.chi", expectErr: true, code: "E4012", line: 3, col: 5}
+	first := "error[E4012] a.chi:3:5: type nesting too deep\n"
+	cases := []struct {
+		name   string
+		stderr string
+		ok     bool
+	}{
+		{"one_error", first, true},
+		{"one_error_with_help", first + "help: shorten the chain\n", true},
+		{"second_error", first + "error[E4012] a.chi:4:1: type nesting too deep\n", false},
+		{"second_error_other_code", first + "error[E4001] a.chi:9:1: unknown type\n", false},
+		{"second_error_after_help", first + "help: shorten the chain\nerror[E4012] a.chi:4:1: x\n", false},
+		{"more_errors_line", first + "more errors: 1\n", false},
+		{"wrong_position", "error[E4012] a.chi:3:6: x\n", false},
+		{"wrong_code", "error[E4013] a.chi:3:5: x\n", false},
+		{"empty", "", false},
+	}
+	for _, c := range cases {
+		err := checkLimitDiagnostics(execResult{stderr: c.stderr}, tc)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: got err=%v, want ok=%v", c.name, err, c.ok)
+		}
+	}
 }
 
 func TestLimitGeneratorsV3(t *testing.T) {
