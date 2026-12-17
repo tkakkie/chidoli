@@ -207,15 +207,15 @@ The declaration stands for a C function with these types, in the order of the pa
 | `bool` | `bool` (`_Bool`) |
 | No result type | `void` |
 
-Every external function that the file declares, called or not, must be defined in a file of `--link` (12.8) or in
-the C library, its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
-The build looks only for the name.
+Every external function that the file declares, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
+C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
+The linker looks only for the name.
 With `--replay` none is called or looked for: a call gives what was recorded (section 18).
 
 **The guarantees of this specification end at an external function.** The compiler cannot check C
 code, so for a run without `--replay` they hold only as long as:
 
-- every external function that it declares, called or not, is defined in C with exactly the types above, and not with a variable
+- every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with exactly the types above, and not with a variable
   number of arguments;
 - the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
