@@ -1,7 +1,7 @@
 # 12. Programs, commands and output
 
 **12.1** A program is one `.chi` file. Execution starts with a call of `main`. When
-that first call returns, standard output is flushed and the program exits
+that first call returns (and nothing is left of a record, 18.4), standard output is flushed and the program exits
 with code **0**. Later calls of `main` are ordinary.
 
 **12.2** Commands:
@@ -113,7 +113,7 @@ retrying only the part not yet written.
   may differ.
 - The same holds for an accepted program and a record that are both run with `--replay` (section 18).
 - Apart from that, what an external function does, and everything that depends on it, is outside the agreement.
-- Without `--virtual-clock`, results that depend on `clock_ns()` values may
+- Without `--virtual-clock` and without `--replay`, results that depend on `clock_ns()` values may
   differ.
 - With or without it, whether and where a program ends with exit code 103
   (12.4) or 104 (11.7) depends on the machine, and so does what it has written
