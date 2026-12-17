@@ -67,7 +67,7 @@ arbitrary origin; its values, and any output that depends on them, are not
 reproducible. When the program is built or run with `--virtual-clock`
 (12.2), the n-th call to `clock_ns()` (counting from 0) returns `n × 1000`
 (modulo 2^64, as an `i64`; it never stops), so a program that calls no external function (10.9) is fully deterministic. The compiler and the interpreter
-implement the virtual clock identically.
+implement the virtual clock identically. With `--replay` it returns the recorded values (section 18).
 
 **10.5** Allocation. An arena has a capacity (7.9) and a number `used`, 0 when it
 opens. `alloc_zeroed`, `alloc_filled` and `alloc_list` evaluate all their

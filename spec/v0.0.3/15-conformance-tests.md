@@ -151,3 +151,7 @@ other test written in the canonical layout (15.2) exit code 0. What `fmt` writes
 pairs of files in `tests/v0.0.2/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
+
+**15.8** Recording and replaying (section 18) is tested with functions of the C library: a record and its replay
+by the compiler and by the interpreter agree, for a normal end and for a stop; each way to differ from the record gives its
+code; and NaN, negative zero and the limits of every type come back unchanged.

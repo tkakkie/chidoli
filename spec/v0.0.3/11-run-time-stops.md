@@ -20,6 +20,8 @@ error (13.2), and exits with code **101**. No further code runs.
 | R0503 | A request does not fit in the arena (10.5, 10.7) | The name of the built-in |
 | R0504 | `append` to a full list (10.6) | The name `append` |
 | R0505 | Bytes that are not valid UTF-8 (10.7) | The name `copy_string` |
+| R0601 | A call that differs from the record (18.4) | The name of the function at the call, or the name `clock_ns` |
+| R0602 | A record that is not used up (18.4) | The name `main` in its declaration |
 
 **11.3** Stack budget. Each function `f` has a **frame cost**, computed from
 the source:
