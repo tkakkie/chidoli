@@ -22,12 +22,23 @@ const (
 	TyList
 	TyStr
 	TyArena
+	TyUnion
+	TyOption
+	TyResult
+	TyDistinct
 )
 
 type StructField struct {
 	Name   string
 	Type   *Type
 	Offset int64
+}
+
+// UnionCase is one case of a union, Option or Result (5.5, 5.13, 5.14).
+// Payload is nil for a case without a payload.
+type UnionCase struct {
+	Name    string
+	Payload *Type
 }
 
 type Type struct {
@@ -38,6 +49,12 @@ type Type struct {
 	Fields []StructField
 	Elem   *Type
 	Len    int64
+	// Cases and PayloadOff describe a union, Option or Result: the tag is
+	// 4 bytes at offset 0, every payload starts at PayloadOff (5.5).
+	Cases      []UnionCase
+	PayloadOff int64
+	// Base is the type after `distinct` (5.15).
+	Base *Type
 }
 
 var (
@@ -89,6 +106,13 @@ func NewListType(elem *Type) *Type {
 	return &Type{Kind: TyList, Elem: elem, Size: 24, Align: 1}
 }
 
+func roundUp(n, align int64) int64 {
+	if rem := n % align; rem != 0 {
+		return n + align - rem
+	}
+	return n
+}
+
 func ComputeStructLayout(name string, fields []StructField) *Type {
 	var offset int64
 	var maxAlign int64 = 1
@@ -98,24 +122,103 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		if a > maxAlign {
 			maxAlign = a
 		}
-		if rem := offset % a; rem != 0 {
-			offset += a - rem
-		}
+		offset = roundUp(offset, a)
 		laid[i] = StructField{Name: f.Name, Type: f.Type, Offset: offset}
 		offset += f.Type.Size
 	}
-	if rem := offset % maxAlign; rem != 0 {
-		offset += maxAlign - rem
+	return &Type{Kind: TyStruct, Name: name, Size: roundUp(offset, maxAlign), Align: maxAlign, Fields: laid}
+}
+
+// newTaggedType lays out a union, Option or Result as 5.5 says: a 4-byte tag,
+// then every payload at the first offset from 4 on that is a multiple of the
+// largest payload alignment.
+func newTaggedType(kind TypeKind, name string, cases []UnionCase) *Type {
+	var payAlign, paySize int64 = 1, 0
+	hasPayload := false
+	for _, c := range cases {
+		if c.Payload == nil {
+			continue
+		}
+		hasPayload = true
+		payAlign = max(payAlign, c.Payload.Align)
+		paySize = max(paySize, c.Payload.Size)
 	}
-	return &Type{Kind: TyStruct, Name: name, Size: offset, Align: maxAlign, Fields: laid}
+	align := max(4, payAlign)
+	off := roundUp(4, payAlign)
+	size := int64(4)
+	if hasPayload {
+		size = off + paySize
+	}
+	return &Type{Kind: kind, Name: name, Size: roundUp(size, align), Align: align, Cases: cases, PayloadOff: off}
+}
+
+func NewUnionType(name string, cases []UnionCase) *Type {
+	return newTaggedType(TyUnion, name, cases)
+}
+
+// NewOptionType is laid out as a union with the cases None and Some(T).
+func NewOptionType(elem *Type) *Type {
+	t := newTaggedType(TyOption, "Option", []UnionCase{{Name: "None"}, {Name: "Some", Payload: elem}})
+	t.Elem = elem
+	return t
+}
+
+// NewResultType is laid out as a union with the cases Ok(T) and Err(E).
+func NewResultType(ok, err *Type) *Type {
+	return newTaggedType(TyResult, "Result", []UnionCase{{Name: "Ok", Payload: ok}, {Name: "Err", Payload: err}})
+}
+
+func NewDistinctType(name string, base *Type) *Type {
+	return &Type{Kind: TyDistinct, Name: name, Size: base.Size, Align: base.Align, Base: base}
+}
+
+// Prim returns the base type of a distinct type, which sets how its values are
+// stored and computed (5.15), and t itself for every other type.
+func (t *Type) Prim() *Type {
+	if t.Kind == TyDistinct {
+		return t.Base
+	}
+	return t
+}
+
+// storage is how a value of a type is held, apart from what the type is.
+type storage int
+
+const (
+	// storeScalar: Value.u, stored in Size bytes, little endian; signed
+	// integers are sign-extended when read.
+	storeScalar storage = iota + 1
+	// storeBytes: Value.ref is a []byte of exactly Size bytes.
+	storeBytes
+	// storeRef: Value.ref is a *sliceView, *listHeader, *strView or
+	// *arenaObj; nothing is stored in bytes.
+	storeRef
+)
+
+func (t *Type) storage() storage {
+	switch t.Kind {
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool:
+		return storeScalar
+	case TyStruct, TyArray, TyUnion, TyOption, TyResult:
+		return storeBytes
+	case TySlice, TyList, TyStr, TyArena:
+		return storeRef
+	case TyDistinct:
+		return t.Base.storage()
+	default:
+		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
+	}
 }
 
 func (t *Type) IsSigned() bool {
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64:
 		return true
-	case TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena:
+	case TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
+		TyUnion, TyOption, TyResult:
 		return false
+	case TyDistinct:
+		return t.Base.IsSigned()
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
 	}
@@ -125,8 +228,11 @@ func (t *Type) IsUnsigned() bool {
 	switch t.Kind {
 	case TyU8, TyU16, TyU32, TyU64:
 		return true
-	case TyI8, TyI16, TyI32, TyI64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena:
+	case TyI8, TyI16, TyI32, TyI64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
+		TyUnion, TyOption, TyResult:
 		return false
+	case TyDistinct:
+		return t.Base.IsUnsigned()
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
 	}
@@ -140,44 +246,40 @@ func (t *Type) IsFloat() bool {
 	switch t.Kind {
 	case TyF32, TyF64:
 		return true
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
+		TyUnion, TyOption, TyResult:
 		return false
+	case TyDistinct:
+		return t.Base.IsFloat()
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
 	}
 }
 
+// IsNumeric includes a distinct type with a numeric base type (5.15).
 func (t *Type) IsNumeric() bool {
 	return t.IsInt() || t.IsFloat()
-}
-
-func (t *Type) IsComposite() bool {
-	switch t.Kind {
-	case TyStruct, TyArray:
-		return true
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TySlice, TyList, TyStr, TyArena:
-		return false
-	default:
-		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
-	}
 }
 
 func (t *Type) IsView() bool {
 	switch t.Kind {
 	case TySlice, TyList, TyStr:
 		return true
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TyArena:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TyArena,
+		TyUnion, TyOption, TyResult, TyDistinct:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
 	}
 }
 
-func (t *Type) IsValue() bool {
+// IsTagged reports a union, Option or Result.
+func (t *Type) IsTagged() bool {
 	switch t.Kind {
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray:
+	case TyUnion, TyOption, TyResult:
 		return true
-	case TySlice, TyList, TyStr, TyArena:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray,
+		TySlice, TyList, TyStr, TyArena, TyDistinct:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -185,7 +287,7 @@ func (t *Type) IsValue() bool {
 }
 
 func (t *Type) BitWidth() uint {
-	switch t.Kind {
+	switch t.Prim().Kind {
 	case TyI8, TyU8:
 		return 8
 	case TyI16, TyU16:
@@ -200,7 +302,7 @@ func (t *Type) BitWidth() uint {
 }
 
 func (t *Type) MinSigned() int64 {
-	switch t.Kind {
+	switch t.Prim().Kind {
 	case TyI8:
 		return -128
 	case TyI16:
@@ -215,7 +317,7 @@ func (t *Type) MinSigned() int64 {
 }
 
 func (t *Type) MaxSigned() int64 {
-	switch t.Kind {
+	switch t.Prim().Kind {
 	case TyI8:
 		return 127
 	case TyI16:
@@ -230,7 +332,7 @@ func (t *Type) MaxSigned() int64 {
 }
 
 func (t *Type) MaxUnsigned() uint64 {
-	switch t.Kind {
+	switch t.Prim().Kind {
 	case TyU8:
 		return 0xFF
 	case TyU16:
@@ -247,6 +349,16 @@ func (t *Type) MaxUnsigned() uint64 {
 func (t *Type) FieldIndex(name string) int {
 	for i, f := range t.Fields {
 		if f.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// CaseIndex is the number of a case of a union, Option or Result, or -1.
+func (t *Type) CaseIndex(name string) int {
+	for i, c := range t.Cases {
+		if c.Name == name {
 			return i
 		}
 	}
