@@ -162,7 +162,7 @@ fn main() {
 	for _, want := range []string{
 		"#define CHD_MAIN_COST 264\n", "extern int32_t chdx_switch(int32_t) __asm__(",
 		"__USER_LABEL_PREFIX__", "chdx_EOF(void)", "const chd_params_next *chd_args",
-		"const chd_params_next chdt_", "__attribute__((noinline)) int32_t chdu_next",
+		"chd_params_next chdt_", ".chdu_x = ", "__attribute__((noinline)) int32_t chdu_next",
 		"__attribute__((used)) = &chdx_write;",
 	} {
 		if !strings.Contains(text, want) {

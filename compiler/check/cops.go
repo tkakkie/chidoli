@@ -534,24 +534,19 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) stri
 func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Position, args []ast.Argument, external bool) string {
 	var arg string
 	if len(args) != 0 {
-		values := make([]string, len(args))
+		// Store each argument immediately so earlier results need no
+		// spill slots alongside the parameter struct (14.7, 19.2).
+		params := g.temp()
+		g.emit(at, "%s %s;", paramsType(fn), params)
 		for i, a := range args {
 			p := fn.Params[i]
+			var value string
 			if p.Mode.Kind == "" {
-				values[i] = g.expression(a.Value)
+				value = g.expression(a.Value)
 			} else {
-				values[i] = g.borrow(a.Value, p.Mode.Kind, g.resolve(p.Type))
+				value = g.borrow(a.Value, p.Mode.Kind, g.resolve(p.Type))
 			}
-		}
-		params := g.temp()
-		if external {
-			g.emit(at, "const %s %s = {%s};", paramsType(fn), params, strings.Join(values, ", "))
-		} else {
-			g.emit(at, "%s %s;", paramsType(fn), params)
-			for i, value := range values {
-				p := fn.Params[i]
-				g.emit(at, "%s.%s = %s;", params, user(p.Name.Text), value)
-			}
+			g.emit(at, "%s.%s = %s;", params, user(p.Name.Text), value)
 		}
 		arg = "&" + params
 	}
