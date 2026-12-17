@@ -283,7 +283,7 @@ Rejected: `let n = 1?` (E4027), `half(4)?` as the value of a `let` in `main` (E4
 and `half(4)?` in a function with the result `Result[i64, i64]` (E4028).
 
 **7.12** `defer f(x)` puts off a call until the block it stands in is left. The
-call is checked like a call statement in its place (7.4). If 7.4 checks its arguments, a `?` anywhere in them is error **E5010** at the
+call is checked like a call statement in its place (7.4). A `?` in any part of its arguments that is checked is error **E5010** at the
 `?` and is not checked for 7.11; its `e` is checked as usual.
 
 When the statement runs, it evaluates nothing and registers the call for
@@ -299,7 +299,7 @@ run before the outer one's. The order on leaving is:
    if it is the block of an `arena`.
 3. The function returns that value, which no registered call can change.
 
-At the end of a block and after a `break` or `continue`, only step 2 applies, to the blocks that are left.
+At the end of a block and after a `break`, a `continue` or a `return` without a value, only step 2 applies, to the blocks that are left.
 
 A stop (section 11) runs no registered call.
 
