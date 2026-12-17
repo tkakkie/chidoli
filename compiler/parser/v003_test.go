@@ -45,6 +45,9 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		stmtHelp     = "Put each statement on its own line."
 		openHelp     = "Put `{` at the end of the previous line."
 		ternaryHelp  = "There is no ternary operator. Use `select(c, a, b)` or `if`."
+		distinctHelp = "Write `type Name = distinct T`. There are no second names for a type."
+		methodHelp   = "There is no method syntax. Write `f(x, ...)`."
+		lenHelp      = "`len` is not a function. Write `a.len`."
 	)
 	for _, tc := range []struct{ source, code, help string }{
 		{"fn f(near: mut List@) {}", "E2001", typeHelp},
@@ -59,7 +62,10 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{"let x: Option[i32\n// comment\n@]", "E2007", listHelp},
 		{"union Shape {\n    Circle(f32)@,\n}", "E2006", ""},
 		{"union Shape {\n    Box(f32@, f32)\n}", "E2001", ""},
-		{"type Meters = @f32", "E2001", "Write `type Name = distinct T`. There are no second names for a type."},
+		// 3.17 and 13.5: absent distinct and absent equals.
+		{"type Meters = @f32", "E2001", distinctHelp},
+		{"type Meters @f32", "E2001", distinctHelp},
+		{"type Meters @distinct f32", "E2001", ""},
 		{"let x: @distinct f32 = 0.0", "E2001", ""},
 		{body("@type Meters = distinct f32"), "E2001", ""},
 		{body("@union U {}"), "E2001", ""},
@@ -77,8 +83,13 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("defer @{\n}"), "E2001", ""},
 		{body("defer x @= 1"), "E2001", ""},
 		{body("defer ok_or(a, b)@?"), "E2001", ""},
-		{body("defer file@.close()"), "E2002", "There is no method syntax. Write `f(x, ...)`."},
-		{body("defer file@.len()"), "E2002", "`len` is not a function. Write `a.len`."},
+		// 3.2 and 3.19: method syntax after defer.
+		{body("defer file@.close()"), "E2002", methodHelp},
+		{body("defer file@.len()"), "E2002", lenHelp},
+		{body("defer f()@.close()"), "E2002", methodHelp},
+		{body("defer f()@.len()"), "E2002", lenHelp},
+		{body("defer a@.b.close()"), "E2001", ""},
+		{body("defer a@[0].close()"), "E2001", ""},
 		{body("defer Shape@.Circle(1)"), "E2001", ""},
 		{body("let n = find(a)?@[0]"), "E2001", ""},
 		{body("let n = find(a)? @.count"), "E2001", ""},

@@ -196,6 +196,8 @@ func closing(k lexer.Kind) bool { return k == ")" || k == "]" || k == "}" }
 
 func space(a, b lexer.Token, left, right parser.Layout) bool {
 	switch {
+	case a.Kind == "?" && b.Kind == "..":
+		return true // Joining them would start the forbidden token ?.
 	case b.Kind == "." && (a.Kind == lexer.Integer || a.Kind == lexer.Float):
 		return true // A dot would become part of the number.
 	case left&parser.TightAfter != 0 && a.Kind == "-" && b.Kind == "-":

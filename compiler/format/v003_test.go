@@ -2,8 +2,19 @@ package format
 
 import "testing"
 
+const propagatedRange = `fn count() -> Option[i64] {
+    for i in start()? .. 3 {}
+    return Some(0)
+}
+`
+
 func TestV003Format(t *testing.T) {
 	for _, tc := range []struct{ name, source, want string }{
+		{"16.2 propagation before a range", propagatedRange, `fn count() -> Option[i64] {
+    for i in start()? ..3 {}
+    return Some(0)
+}
+`},
 		{"declarations", `//before union
 union    //union name follows
 Shape{ //body

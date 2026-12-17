@@ -250,7 +250,13 @@ func (p *parser) distinct() *ast.Distinct {
 	start := p.take()
 	p.recordPending(start)
 	name := p.expect(lexer.Identifier)
-	p.expect("=")
+	if !p.accept("=") {
+		help := helpDistinct
+		if p.afterNL().Kind == "distinct" {
+			help = ""
+		}
+		p.expectedWithHelp("expected =", help)
+	}
 	if !p.accept("distinct") {
 		p.expectedWithHelp("expected distinct", helpDistinct)
 	}

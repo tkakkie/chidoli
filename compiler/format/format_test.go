@@ -82,6 +82,7 @@ func FuzzFormat(f *testing.F) {
 	for _, source := range []string{
 		"", "☃", "let x = f(1, 2, // two\n3,\n)\n", "let x = f(1, 2,)\n",
 		"fn main() {\r\n//x\r\n}\n", "let x = a[1 .foo] - -2\n", "let x = 1.0 .foo\n",
+		propagatedRange,
 	} {
 		f.Add([]byte(source))
 	}

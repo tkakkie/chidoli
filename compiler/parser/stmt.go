@@ -254,13 +254,21 @@ func (p *parser) deferStmt() ast.Stmt {
 	start := p.take()
 	p.recordPending(start)
 	name := p.expect(lexer.Identifier)
-	if p.peek().Kind == "." && !typeName(name) {
+	if !typeName(name) {
+		p.checkMethodSuffix()
+	}
+	call := p.call(name, p.exprAt(name.Position))
+	p.checkMethodSuffix()
+	return &ast.Defer{At: ast.At(start.Position), Call: call}
+}
+
+func (p *parser) checkMethodSuffix() {
+	if p.peek().Kind == "." {
 		field := p.tokens[p.next+1]
 		if field.Kind == lexer.Identifier && p.tokens[p.next+2].Kind == "(" {
 			methodSyntax(p.peek(), field)
 		}
 	}
-	return &ast.Defer{At: ast.At(start.Position), Call: p.call(name, p.exprAt(name.Position))}
 }
 
 func (p *parser) exprStmt() ast.Stmt {
