@@ -102,25 +102,21 @@ record() {
 # Output that is not JSON with a text response is copied as it is.
 # Returns 1 if report.md could not be written (a partial one is removed).
 split_agy() {
-  local t st=0
+  local st=0
   agy_tokens=""
   [ -s "$out/agy.json" ] || return 0
-  # Prints the tokens if any; exits 1 if there is no text response,
-  # 2 if report.md could not be written.
-  t=$(perl -MJSON::PP -0777 -e '
-    my $j = eval { decode_json(scalar <STDIN>) };
-    exit 1 unless ref $j eq "HASH";
-    my $t = ref $j->{usage} eq "HASH" ? $j->{usage}{total_tokens} : undef;
-    print "$t\n" if defined $t && !ref $t && $t =~ /^[0-9]+$/;
-    my $r = $j->{response};
-    exit 1 unless defined $r && !ref $r
-      && JSON::PP->new->allow_nonref->encode($r) =~ /^"/;
-    open my $o, ">:encoding(UTF-8)", $ARGV[0] or exit 2;
-    print $o $r or exit 2; close $o or exit 2;
-  ' "$out/report.md" < "$out/agy.json") || st=$?
-  case "$t" in ''|*[!0-9]*) ;; *) agy_tokens="$t" ;; esac
-  [ "$st" -eq 1 ] && { cp "$out/agy.json" "$out/report.md" || st=2; }
-  if [ "$st" -ne 0 ] && [ "$st" -ne 1 ]; then
+  # A number not written in digits alone is normalized, as 1E+3 to 1000.
+  agy_tokens=$(jq -rs 'if length == 1 then .[0].usage.total_tokens else empty end
+    | (numbers | (tostring | select(test("^[0-9]+$"))) // (. + 0 | tostring)), strings
+    | select(test("\\A[0-9]+$"))' < "$out/agy.json" 2>/dev/null) || agy_tokens=""
+  # jq -e: 0 a text response, 1 none, 2, 4 (jq 1.6) or 5 not one JSON object.
+  jq -es 'length == 1 and (.[0].response | type == "string")' \
+    < "$out/agy.json" > /dev/null 2>&1 || st=$?
+  case "$st" in
+    0) jq -js '.[0].response' < "$out/agy.json" > "$out/report.md" || st=1 ;;
+    1 | 2 | 4 | 5) st=0; cp "$out/agy.json" "$out/report.md" || st=1 ;;
+  esac
+  if [ "$st" -ne 0 ]; then
     rm -f "$out/report.md" 2>/dev/null || true
     return 1
   fi
