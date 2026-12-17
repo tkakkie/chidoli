@@ -172,8 +172,8 @@ func NewDistinctType(name string, base *Type) *Type {
 	return &Type{Kind: TyDistinct, Name: name, Size: base.Size, Align: base.Align, Base: base}
 }
 
-// Prim is the type whose values and arithmetic t has: the base type of a
-// distinct type, t itself otherwise (5.15).
+// Prim returns the base type of a distinct type, which sets how its values are
+// stored and computed (5.15), and t itself for every other type.
 func (t *Type) Prim() *Type {
 	if t.Kind == TyDistinct {
 		return t.Base
