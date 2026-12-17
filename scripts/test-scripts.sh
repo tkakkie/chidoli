@@ -62,8 +62,14 @@ echo '// changed' >> scripts/tool/main.go
 bt2=$(scripts/build-tool.sh)
 [ -x "$bt2" ] && [ "$bt2" != "$bt" ] && ok "a changed source is built again" || bad "a changed source is built again"
 rm -rf "$tmp/.git/chidoli-tool"
-for i in 1 2 3 4; do scripts/build-tool.sh > "$tmp/bt$i" & done; wait
-[ "$(cat "$tmp"/bt[1-4] | sort -u)" = "$bt2" ] && [ "$(kept)" = 1 ] && "$bt2" default-signals true && ok "four builds at once leave one tool" || bad "four builds at once leave one tool"
+for i in 1 2 3 4; do { scripts/build-tool.sh > "$tmp/bt$i" && echo built >> "$tmp/bt$i"; } & done; wait
+n=0; for i in 1 2 3 4; do [ "$(cat "$tmp/bt$i")" = "$bt2"$'\n'built ] && n=$((n + 1)); done
+[ "$n" -eq 4 ] && [ "$(kept)" = 1 ] && "$bt2" default-signals true && ok "four builds at once leave one tool" || bad "four builds at once leave one tool"
+: > "$bt2"
+[ "$(scripts/build-tool.sh)" = "$bt2" ] && [ -s "$bt2" ] && ok "an empty program is built again" || bad "an empty program is built again"
+mv go.mod go.mod.gone
+expect 2 "no go.mod: no path" scripts/build-tool.sh
+mv go.mod.gone go.mod
 echo 'broken' >> scripts/tool/main.go
 expect 2 "a tool that cannot be built: no path" scripts/build-tool.sh
 expect 2 "a tool that cannot be built: no lock" $L acquire
@@ -128,8 +134,8 @@ gone "$tmp/child" "its child was killed with the lost wait"
 echo "$t1" > "$lock/token"
 
 # A guard held by another process: commands wait, then say busy (122).
-( exec 9>>"$lock.guard"; "$(scripts/build-tool.sh)" lock 9 0 && exec sleep 30 ) &
-gp=$!; sleep 0.5
+( exec 9>>"$lock.guard"; "$(scripts/build-tool.sh)" lock 9 0 && echo held > "$tmp/held" && exec sleep 30 ) &
+gp=$!; waitfile "$tmp/held" || bad "the guard is held"
 expect 122 "a busy guard: check says try again" $L check "$t1"
 expect 122 "a busy guard: run runs nothing" $L run "$t1" -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "nothing ran while busy" || ok "nothing ran while busy"

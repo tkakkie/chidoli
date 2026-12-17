@@ -5,15 +5,16 @@
 # Usage: scripts/build-tool.sh
 # The program is kept in the repository's common git directory, so every
 # worktree uses the same one, under a name made from its source and the
-# system. It is moved there in one step: two builds at once do no harm.
+# system. It is moved there in one step: two builds at once do no harm. One
+# that does not answer, such as an empty file, is built again.
 # Exit status: 2 if it cannot be built.
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
-kept="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)/chidoli-tool"
-key=$({ uname -sm; cat "$root/go.mod" "$root"/scripts/tool/*.go; } | git hash-object --stdin)
-if [ ! -x "$kept/$key" ]; then
-  fail() { echo "Could not build scripts/tool." >&2; exit 2; }
+fail() { echo "Could not build scripts/tool." >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd) || fail
+kept=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)/chidoli-tool || fail
+key=$({ uname -sm && cat "$root/go.mod" "$root"/scripts/tool/*.go; } | git hash-object --stdin) || fail
+if [ "$("$kept/$key" ready 2>/dev/null)" != ready ]; then
   mkdir -p "$kept" && new=$(mktemp -d "$kept/new.XXXXXX") || fail
   trap 'rm -rf "$new"' EXIT
   (cd "$root" && GOFLAGS='' GOWORK=off GOOS='' GOARCH='' go build -o "$new/tool" ./scripts/tool) >&2 || fail

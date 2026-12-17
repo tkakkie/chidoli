@@ -7,6 +7,7 @@
 //	tool default-signals <command> ...  become the command, with HUP, INT,
 //	                                    QUIT and TERM no longer ignored
 //	tool kill-after <seconds> <pid>     sleep, then kill the process
+//	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
 // 2 anything else that failed.
@@ -66,7 +67,11 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid>")
+	if len(args) == 1 && args[0] == "ready" {
+		_, err := fmt.Println("ready")
+		return 0, err
+	}
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid>")
 }
 
 func numbers(args []string) ([]int, error) {
@@ -110,12 +115,17 @@ func flock(fd, how int) error {
 
 // defaultSignals replaces this process with the command. An ignored signal
 // stays ignored in a new program, but one with a handler gets its default
-// handling, so each gets a handler first.
+// handling, so each ignored one gets a handler first. The others are left
+// alone: they end this process at any moment, as they would end the command.
 func defaultSignals(command []string) error {
 	path, err := exec.LookPath(command[0])
 	if err != nil {
 		return err
 	}
-	signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM)
+	for _, sig := range []os.Signal{syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM} {
+		if signal.Ignored(sig) {
+			signal.Notify(make(chan os.Signal, 1), sig)
+		}
+	}
 	return syscall.Exec(path, command, os.Environ())
 }
