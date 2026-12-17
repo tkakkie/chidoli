@@ -2,7 +2,7 @@
 
 Five additions that the [roadmap](roadmap.md) did not have; 3 has since moved to v0.0.4. The maintainer
 approved their direction on 2026-12-16, with the conditions below. "Approved"
-lists those conditions; "Open" lists what the specification of v0.0.3 has to
+lists those conditions; "Open" lists what the specification of v0.0.3 (for 3, v0.0.4) has to
 settle and is not decided. Messages and file names in the examples are
 provisional.
 
@@ -139,7 +139,8 @@ enemies[b].hp -= 10       // compile error: b is a BulletIndex
 **Approved**
 
 - `distinct i64 in 0..1000` and `[EnemyIndex]Enemy` are approved
-  provisionally. **The final syntax needs the maintainer's confirmation** (D14).
+  provisionally. **The final syntax needs the maintainer's confirmation**,
+  after the code shapes in the sample of v0.0.4 are counted (D14).
 - Ordinary arrays such as `[1000]Enemy` stay.
 - An array with an index type does not take an ordinary `i64` as its index.
 - Whether `for e in EnemyIndex` exists is decided after the sample.
