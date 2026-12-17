@@ -1,0 +1,142 @@
+# 15. Conformance tests
+
+**15.1** Location: `tests/v0.0.2/<section>/<name>.chi`, where `<section>` is
+the two-digit section number of the main rule tested (`06`, `08`, ...) and
+`<name>` is lower case words joined by `_`.
+
+**15.2** Each test is one program that begins with header comments, before
+any code. Header lines count toward line numbers. Tests are written in the
+canonical layout of section 16, except where the point of a test needs other
+source text: layout (2.12, 3.10, 3.11), encoding and line endings (2.1),
+lexical errors, and limits (12.6). The first and third examples below show
+only the header.
+
+```text
+// rule: 8.1
+// expect: compile-error E5001 line 6 column 5
+```
+
+```text
+// rule: 6.12, 11.2
+// expect: stop R0201 line 9 column 12
+// stdout:
+// 1
+// end
+fn main() {
+    let a: [2]i32 = [1, 2]
+    print(1)
+    print(a[2])
+}
+```
+
+```text
+// rule: 7.6
+// expect: run
+// stdout:
+// 0
+// 1
+// 2
+// end
+```
+
+- `rule:` lists one or more rule numbers.
+- `expect:` is one of `compile-error <code> line <n> column <c>`,
+  `stop <code> line <n> column <c>`, `run`. The line and column are the
+  anchor of the error (13.3) or the location of the stop (11.2).
+- `stdout:` ... `end` gives the exact expected standard output, one line per
+  comment line. Each line is written after `// `; an empty output line is
+  written as `//` alone. If `stdout:` is absent, standard output must be
+  empty. No line of that output is `end`, ends with a space, or contains an ASCII
+  control character other than a tab, because a header in the canonical layout
+  cannot show it. The compiler and the interpreter each test such output in their
+  own tests, the cases that 15.5 lists among it.
+
+**15.3** Every test is built and run with `--virtual-clock`. Pass conditions:
+
+| Expectation | Passes when |
+| --- | --- |
+| `compile-error` | The compiler exits 1, and the first line of standard error starts with `error[<code>] <path>:<line>:<column>:` |
+| `stop` | Building succeeds, the program exits 101, the first line of standard error starts with `stop[<code>] <path>:<line>:<column>:`, and standard output matches |
+| `run` | Building succeeds, the program exits 0, standard error is empty, and standard output matches |
+
+`stop` and `run` tests are also run on the reference interpreter with the same
+pass conditions. `compile-error` tests are not run on the interpreter.
+
+**15.4** A `compile-error` test contains exactly one error, except a test
+of how 13.3 chooses (by anchor, by code at a shared anchor, or by phase):
+it may contain several errors. In every `compile-error` test, with one
+error or several, the rules allow only the expected code and anchor, so
+never two errors in phase 4 or 5 when that is the earliest phase with an
+error. `a[0] += 1` after `var a: [2]i32` is such a test (E5001). Coverage
+required here or in 15.5 that depends on an unsettled code or anchor is
+added once a revision settles it. Every rule that
+has an error or stop code has at least one test that triggers it and one that
+is accepted ("success" tests catch rules that are too strict).
+
+**15.5** Required coverage, in addition to 15.4:
+
+- Maximum, minimum and neighboring values of every integer type, for every
+  operator, conversion and `wrapping_*` function.
+- Shifts of signed and unsigned values, with amounts `0`, `width - 1`,
+  `width` and larger.
+- NaN, infinities, negative zero and subnormals in arithmetic, comparison,
+  printing and conversion; float-to-integer conversion just inside and just
+  outside every integer type's range.
+- Deferred initialization through branches and loops; compound assignment to
+  uninitialized variables and to `let`.
+- Copy rules with parentheses, nested arrays and structs, and non-place
+  values.
+- Forward references and cycles of global constants; the difference between
+  compile-time evaluation (6.9) and run-time evaluation.
+- `mut` and `ref` arguments of every kind of place and type; arrays, lists and
+  literals passed as slices; overlapping and disjoint paths (8.7) in every position of a
+  statement; E5001 for a `ref` and a `mut` argument without a value, whole, as a
+  field or element, and as an array passed as a slice.
+- Views that would leave their arena: as a result, in a variable outside its
+  block, in a struct, an array, a list or an array literal without a written type.
+- Requests that fill an arena exactly or by one byte too much, with every
+  alignment, with counts of 0, -1 and the maximum of `i64`; a full list; the
+  arena budget, also after arenas close by `break`, `continue` and `return`.
+- `copy_string` and `is_utf8` with the first and last sequence of every row of 5.12,
+  and with overlong forms, surrogates, values above 10FFFF, cut-off sequences and lone
+  continuation bytes; no bytes at all. `print` of strings with line feeds, zero bytes and
+  no bytes. Later changes to the bytes a string was copied from.
+- Zero-length arrays; negative indices; `u64` indices at the type's maximum.
+- Deep recursion stopping with R0401 at the same call on both
+  implementations; large parameters, results, locals and temporaries; E4019.
+- Evaluation order of expressions whose operands print or stop.
+- `clock_ns()` under the virtual clock.
+- Invalid UTF-8, CRLF and lone CR, files without a final newline, inputs at
+  and just over each limit of 12.6 and 5.6, deeply nested syntax.
+- Layout: each of the five cases of 3.10 and the three cases of 3.11 (including a multi-line empty list), empty
+  blocks in every accepted form, `} else if`, multi-line argument lists,
+  parameter lists, struct literals and array literals with and without the
+  final `,`, comments at the end of lines that do and do not end a
+  statement, and comment-only lines between `}` and `else` (E2003).
+- Every trigger in 13.5: the syntax that agents bring from other languages
+  must fail with the listed code.
+- Naming: E3003 and E3004 for every kind of name in 4.1, including loop
+  variables and fields, and a field named like a predeclared name (accepted if it is
+  snake_case, such as `copy`; `Arena` is E3003).
+- Expression statements (E2008) and `if` in expression position (E2009).
+- Literal typing against other checks, each at its anchor: `a[1.0]` is E4001
+  at `1.0`; indexing with a variable of a float type is E4006 at `[`;
+  `a[true]` is E4006 at `[`; `x << 1.0` is E4001 at `1.0`.
+- A missing final `,` in each kind of multi-line list (arguments,
+  parameters, array literal, struct literal) is E2007 at the closing bracket.
+- `Option` and `Result` used as a type, a name and an expression are E1004.
+
+**15.6** Beyond the conformance suite, the compiler is fuzzed with Go's native
+fuzzing on random and mutated source files, checking 12.3: it always exits 0,
+1 or 2, never 3, never crashes and never exceeds the limits of 12.6.
+
+**15.7** The commands are tested with the same programs. `chidoli check` gives, for a
+`compile-error` test, the first line that 15.3 expects and exit code 1, and for a
+`stop` or `run` test exit code 0. What `check` lists is tested with several copies on
+one line, in global constants and in functions that are never called, of
+different sizes, and with none. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
+to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
+other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
+pairs of files in `tests/v0.0.2/16/`: formatting `<name>.in` gives
+`<name>.out`, and formatting that changes nothing. These files are copied to a name that
+ends in `.chi` first.
