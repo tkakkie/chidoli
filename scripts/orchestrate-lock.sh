@@ -23,7 +23,8 @@
 #        time given (seconds since 1970) had come; nothing was run
 #   122  the lock is busy for a moment; nothing was done; try again
 #   1    acquire: another session holds the lock
-#   2    usage error, or the guard file could not be opened or locked
+#   2    usage error, the guard file could not be opened or locked, or
+#        scripts/tool could not be built
 # pass counts a pass, start only checks; neither does anything else, but
 # the first refusal at the checkpoint marks it, so all new work stays refused.
 # check, and run without --budget, still work past the checkpoint and the
@@ -46,7 +47,7 @@
 # The lock is a directory in the repository's common git directory, so
 # every worktree sees the same one. A lock not refreshed for an hour is
 # left over from a session that died. Every change to it happens under an
-# OS file lock (flock, through perl) on a guard file, held on a descriptor
+# OS file lock (flock, through scripts/tool) on a guard file, held on a descriptor
 # of this script: the system releases it when every process holding the
 # descriptor has exited, so a crash never leaves the guard taken.
 set -euo pipefail
@@ -62,23 +63,18 @@ budget_sec=$((10 * 3600))
 checkpoint_sec=$((2 * 3600))
 checkpoint_passes=5
 
+tool=$("$(dirname "$0")/build-tool.sh") || exit 2
+
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' >&2; exit 2; }
 
 # Takes the guard on descriptor 9, waiting up to $1 seconds.
 # Returns 122 if it stays busy, 2 on any other failure.
 take() {
   exec 9>>"$guard" || return 2
-  perl -MFcntl=:flock -e '
-    open(my $f, ">&=", 9) or exit 2;
-    my $wait = shift;
-    for my $i (0 .. $wait) {
-      exit 0 if flock($f, LOCK_EX | LOCK_NB);
-      sleep 1 if $i < $wait;
-    }
-    exit 122;' "$1" || { local st=$?; exec 9>&-; return "$st"; }
+  "$tool" lock 9 "$1" || { local st=$?; exec 9>&-; return "$st"; }
 }
 drop() {
-  perl -MFcntl=:flock -e 'open(my $f, ">&=", 9) and flock($f, LOCK_UN)' || true
+  "$tool" unlock 9 || true
   exec 9>&-
 }
 busy() { echo "The lock is busy; nothing was done. Try again." >&2; exit 122; }
@@ -212,7 +208,7 @@ case "${1:-}" in
     # A shell that starts hold in the background makes it ignore SIGINT,
     # which bash cannot undo; start again with default signal handling.
     if [ -z "${CHIDOLI_SIGNALS_RESET:-}" ]; then
-      CHIDOLI_SIGNALS_RESET=1 exec perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT QUIT TERM); exec @ARGV' "$BASH" "$0" "$@"
+      CHIDOLI_SIGNALS_RESET=1 exec "$tool" default-signals "$BASH" "$0" "$@"
     fi
     unset CHIDOLI_SIGNALS_RESET
     [ $# -ge 5 ] && [ "$4" = "--" ] || usage
@@ -229,7 +225,7 @@ case "${1:-}" in
       [ -n "$pid" ] || return 0
       kill -TERM "$pid" 2>/dev/null || return 0
       # One process that kills the supervisor if it takes over 20 seconds.
-      perl -e 'sleep 20; kill "KILL", $ARGV[0]' "$pid" > /dev/null 2>&1 &
+      "$tool" kill-after 20 "$pid" > /dev/null 2>&1 &
       local killer=$!
       wait "$pid" 2>/dev/null || true
       kill -KILL "$killer" 2>/dev/null || true
