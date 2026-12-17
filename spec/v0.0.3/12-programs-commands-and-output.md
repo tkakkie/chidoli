@@ -20,8 +20,8 @@ each only with a command that lists it.
 `-o`, `--emit-c` and `--link` take the next argument as their value, whatever it is
 (`-o --sanitize` writes a file named `--sanitize`); there are no `=` forms.
 Every other argument that starts with `-` is an option (`--emit-c=out.c`
-and `-app.chi` are unknown options; write `./-app.chi`). A repeated or unknown
-option, an option without its value, no file or more than one file is a
+and `-app.chi` are unknown options; write `./-app.chi`). A repeated option other than
+`--link`, an unknown option, an option without its value, no file or more than one file is a
 usage error (exit code 2). So is a build where any two of the source, the
 executable (the default one included) and the C file would be the same
 file, or one of the two outputs and a file of `--link`: the same existing file, or the same path once resolved as the system
@@ -48,7 +48,7 @@ holds for them too: when a build ends with exit code 0, each of its outputs
 that it does not share is there and complete, and no build changes its source
 or any other file that is not one of its outputs. The caller must not name a
 file as an output of one build that is, in the same sense, the source or a file of `--link` of an
-overlapping one: no build detects this, and it writes the file like any output.
+overlapping one, or a file that these include or that its linking reads: no build detects this, and it writes the file like any output.
 Apart from that, overlapping builds that share no output do not affect each
 other.
 

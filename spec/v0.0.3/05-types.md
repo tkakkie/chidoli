@@ -264,7 +264,7 @@ a primitive type (5.10).
   **E4014**, as in 6.14.
 - The operators of 6.4 and the `wrapping_`, `checked_` and `saturating_` functions treat an operand of type `Meters` as an `f32`
   in their checks and their arithmetic, and give a `Meters` where they would give
-  the type of that operand; comparisons give a `bool`. So `==` applies to two values of one distinct
+  the type of that operand, an `Option[Meters]` where they would give an `Option` of it; comparisons give a `bool`. So `==` applies to two values of one distinct
   type with the base type `bool`, and `b << 2` has the type of `b`. The two operands of a
   pair must still have the same type (6.2), `and`, `or` and `not` take only `bool`, and a
   shift amount is never of a distinct type (E4015).
@@ -293,7 +293,7 @@ Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
 | `Meters(x)` with a distinct type | `x` expects the base type |
 | The expression after `match` and before `?` | No expected type |
 | `saturating_add`/`_sub`/`_mul(a, b)` | `a` and `b` are a pair with the expected type of the whole |
-| `checked_add`/`_sub`/`_mul`/`_div`/`_rem(a, b)` | `a` and `b` are a pair; with the expected type `Option[T]` of the whole, `T` is expected for both |
+| `checked_add`/`_sub`/`_mul`/`_div`/`_rem(a, b)` | `a` and `b` are a pair; with the expected type `Option[T]` of the whole, `T` is expected for both, and with an unknown one (13.3) both have an unknown expected type |
 | Argument of an external function | Expected type is the parameter type |
 
 What 6.2 says about a pair in `wrapping_add` holds for these functions too.

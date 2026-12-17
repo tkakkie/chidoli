@@ -135,7 +135,8 @@ not `main`, does not begin with `chd_`, `chdu_` or `chdt_` (14.2), and is not th
 an earlier external function in the file. Otherwise error **E3007**, at the string. A function with
 E3007 is otherwise declared and checked like any other.
 
-The name may also be one that the C library or the translation to C uses itself, such as `write`. The name after
+The name may also be one that the C library or the translation to C uses itself, such as `write`: the translation keeps
+the names apart, so that a declaration of one never makes the build fail. The name after
 `fn` is an ordinary name (4.1 to 4.7), and may be the same as the one in C.
 
 Accepted: `extern "abs" fn abs(x: i32) -> i32`, `extern "InitWindow" fn init_window(width: i32, height: i32)`.

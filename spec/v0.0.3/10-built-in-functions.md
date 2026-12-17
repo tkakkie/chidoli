@@ -66,7 +66,7 @@ fn main() {
 arbitrary origin; its values, and any output that depends on them, are not
 reproducible. When the program is built or run with `--virtual-clock`
 (12.2), the n-th call to `clock_ns()` (counting from 0) returns `n × 1000`
-(modulo 2^64, as an `i64`; it never stops), so the program is fully deterministic. The compiler and the interpreter
+(modulo 2^64, as an `i64`; it never stops), so a program that calls no external function (10.9) is fully deterministic. The compiler and the interpreter
 implement the virtual clock identically.
 
 **10.5** Allocation. An arena has a capacity (7.9) and a number `used`, 0 when it
@@ -189,7 +189,8 @@ fn main() {
 
 Accepted: `return Some(checked_add(a, b)? / 2)` in a function with the result `Option[i64]` and `a, b: i64`.
 Rejected, with `a: i64`: `let n: i64 = checked_add(a, 1)` (E4001 at `checked_add`),
-`saturating_add(a, 1.0)` (E4001 at `1.0`), `checked_div(1.0, 2.0)` (E4001 at `1.0`), `checked_add(a)` (E4007),
+`let n = saturating_add(a, 1.0)` (E4001 at `1.0`),
+`let n = checked_div(1.0, 2.0)` (E4001 at `1.0`), `let n = checked_add(a)` (E4007),
 and `let top = saturating_add(1, 2)` at top level (E7002).
 
 **10.9** External functions. A call of an external function (3.21) is checked like a call of a user
@@ -208,15 +209,19 @@ The declaration stands for a C function with these types, in the order of the pa
 Every external function that the file declares, called or not, must be defined in a file of `--link` (12.8) or in
 the C library, its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
 
-**The guarantees of this specification end at an external function.** The compiler cannot check what
-it does, so they hold for a program only as long as each one that it calls:
+**The guarantees of this specification end at an external function.** The compiler cannot check C
+code, so they hold for a program only as long as:
 
-- is defined in C with exactly the types above, and not with a variable number of arguments;
-- has no undefined behavior, and changes no memory that belongs to the program;
-- either returns to its caller or ends the process; the exit code is then the one it chose;
-- leaves the floating-point environment of the thread (rounding, subnormal values), the handling of the
-  signals that the program uses (12.4, 14.7) and the file descriptors 1 and 2 as they were;
-- needs no more of the stack than 14.7 leaves for it.
+- every external function that it declares, called or not, is defined in C with exactly the types above, and not with a variable
+  number of arguments;
+- the C code has no undefined behavior, and needs no more of the stack than 14.7 leaves for it;
+- a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
+- the C code changes what the program does in no other way than by the results of these calls and by ending the process during one. It leaves
+  alone all else that the program depends on: its memory, the floating-point environment
+  (rounding, subnormal values) and the locale of its thread, the handling of the signals it uses (12.4, 14.7), what the file
+  descriptors 1 and 2 refer to, its exit code, and the functions of the C library, which it does not replace.
+
+This is about all C code that linking adds, also what runs before `main`, on other threads or when the process ends.
 
 What it writes to standard output or standard error itself is not output of the program in the sense of 11.1, 12.4 and
 12.5. If it holds such output back, as C `printf` may, a stop can lose it.
