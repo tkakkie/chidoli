@@ -1,0 +1,16 @@
+// rule: 17.2, 2.6
+// expect: compile-error E3002 line 4 column 5
+// expect: compile-error E3001 line 15 column 18
+let i32: i64 = 1
+
+fn typed() {
+    let a: i32 = true
+}
+
+fn converted() {
+    let a = i32(1, 2)
+}
+
+fn main() {
+    let a: i32 = unknown
+}

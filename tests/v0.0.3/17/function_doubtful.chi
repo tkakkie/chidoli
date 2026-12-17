@@ -1,0 +1,18 @@
+// rule: 17.2, 6.19
+// expect: compile-error E3001 line 4 column 12
+// expect: compile-error E3001 line 17 column 16
+fn make(n: Missing) -> i64 {
+    return 1
+}
+
+fn count() {
+    make(1, 2)
+}
+
+fn result() {
+    let a: bool = make(1)
+}
+
+fn main() {
+    print(make(unknown))
+}
