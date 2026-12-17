@@ -77,18 +77,20 @@ unknown and gives no error (its other parts are still checked):
   an error. It is passed down as 6.2 says: to the elements of an array
   literal, to the argument of `filled`, to the `v` of `alloc_filled`, and to every operand that gets the
   expected type of the whole. A literal expression without a typed partner,
-  `zeroed()`, `filled(...)`, the `alloc_` functions and an array literal with an unknown expected
-  type are not typed: their types are unknown.
+  `zeroed()`, `filled(...)`, the `alloc_` functions, an array literal, `Some`, `None`, `Ok`, `Err` and
+  `ok_or` with an unknown expected type are not typed: their types are unknown, and so are the
+  expected types of those parts that come from it. An unknown expected type is not the same as none.
 - The value of a global constant whose declaration has an error or that
   needs an unknown value, and the length of an array type whose length
   expression has an error, needs an unknown value or fails 5.3 (E4010,
   E7001, E7002): it is an array of its element type, of unknown length and
   size, so 5.6 does not apply to it.
 - A type written with a name that has an error (E3001, E3005), and a type with
-  E4020, is unknown, and so is its size. An array type with E4012 is an array of its element
+  E4020, is unknown, and so is its size. So are an `Option` or `Result` with an unknown type in its brackets and a distinct type with an unknown base type. One with E4012 or with a type
+  of unknown size in its brackets has an unknown size. An array type with E4012 is an array of its element
   type, of unknown length and size; an array type whose element type has
-  an unknown size, and a struct with E4011, E4012 or E4013 or with a field
-  of unknown size, have an unknown size (5.6 does not apply to them). A
+  an unknown size, and a struct or union with E4011, E4012 or E4013 or with a field
+  or payload of unknown size, have an unknown size (5.6 does not apply to them). A
   constant expression whose type, or the type of a part, has an unknown
   size is not evaluated, and a global constant of unknown size does not
   count toward the limit of 12.6. That limit is applied to sizes computed
@@ -102,10 +104,10 @@ So `take(1 << 2, 0)` with `fn take(x: i32)` is E4007 only, and after
 `let x = unknown`, `let y: i32 = x + 1` has no further error.
 
 A wrong shape of a call or literal does not depend on its parts: the
-argument count of a call or conversion (E4007; with a wrong count, the
-call has no other shape error), a conversion to `bool` (E4014), the field list of a struct literal (E4008), an expected type that
+argument count of a call or conversion, and the parentheses of a `case_value` (5.13) (E4007; with a wrong count, the
+call has no other shape error), the field list of a struct literal (E4008), an expected type that
 is not an array type for an array literal or `filled`, or not a value type for `zeroed` (E4001), no expected
-type for `filled` or `zeroed` (E4009), an expected type that 10.2 does not allow for an
+type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err` or `ok_or` (E4001), an expected type that 10.2 does not allow for an
 `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
 argument against a parameter, a field against its type, an element against
@@ -147,20 +149,23 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4002, E4015 | The operator token, or the name of the built-in |
 | E4003 | The first token of the condition |
 | E4004 | The first token of the literal, including a folded `-` |
-| E4005 | The field name after `.` |
+| E4005 | The field or case name after `.` |
 | E4006, E4018 | The `[` |
-| E4007, E4017 | The name of the function, built-in or conversion type at the call |
+| E4007, E4017 | The name of the function, built-in or conversion type at the call, or the name of the case |
 | E4008 | The name of the struct in the literal |
 | E4009 | The first token of the expression whose type cannot be found, or the declared name for `let x` / `var x` alone |
 | E4010 | The first token of the length expression |
-| E4011 | The name, in its declaration, of the struct of the cycle declared first in the file |
-| E4012, E4013 | The struct's name in its declaration (for E4012 on an array type or array literal, the `[`) |
+| E4011 | The name, in its declaration, of the struct or union of the cycle declared first in the file |
+| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise `Some` or `ok_or`) |
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
-| E4020 | The first token of the type that may not stand there, or the `[` of the array literal (6.16) |
+| E4020 | The first token of the type that may not stand there, the `[` of the array literal (6.16), or the name `Some` or `ok_or` (5.14) |
 | E4021 | The first token of the argument, the `mut` included |
 | E4022 | The declared name |
+| E4023 | The first token of the expression after `match` |
+| E4024, E4025 | The first token of the pattern |
+| E4026 | The `match` |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
 | E5009 | The `mut` of the argument |
@@ -208,33 +213,37 @@ are not such cases.
 | E2009 | 3.13 | `if` used as an expression |
 | E2010 | 3.14 | `ref` or `mut` in the wrong place |
 | E3001 | 4.5 | Undefined name |
-| E3002 | 2.6, 4.2, 4.4, 5.2 | Redeclared name |
-| E3003 | 4.1 | Bad function, variable, parameter, field, constant or arena name |
-| E3004 | 4.1 | Bad type name |
+| E3002 | 2.6, 4.2, 4.4, 5.2, 5.13 | Redeclared name |
+| E3003 | 4.1 | Bad function, variable, parameter, field, constant, payload or arena name |
+| E3004 | 4.1 | Bad type or case name |
 | E3005 | 4.6 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
-| E4001 | 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2 | Type mismatch |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2 | Type mismatch |
 | E4002 | 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
-| E4005 | 6.11 | Unknown field |
+| E4005 | 5.13, 6.11, 7.10 | Unknown field or case |
 | E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
-| E4007 | 6.14, 6.19, 10.2 | Wrong number of arguments |
+| E4007 | 5.13–5.15, 6.14, 6.19, 7.10, 10.2 | Wrong number of arguments, or a payload missing or not wanted |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |
-| E4009 | 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
+| E4009 | 5.14, 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
-| E4011 | 5.4 | Recursive struct |
+| E4011 | 5.4 | Recursive struct or union |
 | E4012 | 5.6, 6.20 | Type larger than 16 MiB, or more than 1,000 types deep |
-| E4013 | 5.2 | Struct with no fields |
-| E4014 | 6.14 | Invalid conversion |
+| E4013 | 5.2, 5.13 | Struct with no fields, or union with no cases |
+| E4014 | 5.15, 6.14 | Invalid conversion |
 | E4015 | 6.6, 10.2 | Shift amount is not unsigned |
 | E4016 | 7.8 | `return` with or without a value in the wrong function |
 | E4017 | 7.4 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
-| E4020 | 5.10, 6.16 | Type not allowed in this position |
+| E4020 | 5.10, 5.14, 6.16 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
 | E4022 | 7.1 | Slice, list or string declared without an initializer |
+| E4023 | 7.10 | `match` on a type without cases |
+| E4024 | 7.10 | Pattern that does not belong to the type |
+| E4025 | 7.10 | Second arm for a case |
+| E4026 | 7.10 | Case without an arm |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
 | E5003 | 6.20, 7.3, 8.3 | Assignment to something immutable, or passing it as `mut` |
@@ -248,7 +257,7 @@ are not such cases.
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a slice, list, string or arena |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
-| E7002 | 5.3, 5.12, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
+| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
@@ -268,6 +277,8 @@ row).
 | `?.` | E1003 | Give the value a name first: `let x = a?`, then `x.f`. |
 | `??` | E1003 | There is no operator for a default. Write a `match` with an arm for `None`. |
 | An operand right after `?` (`c ? a : b`) | E2001 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
+| A case without an arm | E4026 | Write an arm for each case that is missing: they are named in the order of the declaration. |
+| A pattern without the name of its union | E4024 | Write the case as its value is written: `Shape.Circle(r) {`. |
 | `type` without `distinct` | E2001 | Write `type Name = distinct T`. There are no second names for a type. |
 | `extern` without a string | E2001 | Write the name in C first: `extern "InitWindow" fn init_window()`. |
 | `else` where an arm is expected | E2001 | `match` has no arm for all other cases. Write an arm for each case. |

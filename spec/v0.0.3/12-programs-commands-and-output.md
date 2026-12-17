@@ -126,7 +126,7 @@ size, that exceeds the limit:
 | Tokens in a file, not counting `NL` and the end of the file | 1,000,000 | Lexically, over the whole file |
 | Identifier length | 255 characters | Lexically, over the whole file |
 | Brackets `(`, `[`, `{` open at the same time | 256 | Lexically, over the whole file |
-| Fields in a struct, parameters of a function, elements in an array literal | 65,536 each | While parsing |
+| Fields in a struct, cases in a union, arms in a `match`, parameters of a function, elements in an array literal | 65,536 each | While parsing |
 | Unary operators (`-`, `~`, `not`) applied directly one to another | 256 | While parsing |
 | Total size of the types of all global constants | 64 MiB | With the declarations (13.3 phase 4), at the name of the first constant in the file that makes the total exceed it |
 

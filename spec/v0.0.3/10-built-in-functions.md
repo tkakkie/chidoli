@@ -8,7 +8,8 @@
 | `assert(c)` | `c: bool` | Stops with **R0301** if `c` is `false` |
 | `select(c, a, b)` | `c: bool`; `a`, `b`: same value type `T` (5.9) | Evaluates `c`, `a`, `b` in order, then returns `a` if `c` is `true`, else `b` |
 | `copy(x)` | see 9.4 | A copy of `x` |
-| `zeroed()` | expected type `T`, a value type (5.9) | A value of `T` with every integer `0`, every float `+0.0`, every `bool` `false` |
+| `zeroed()` | expected type `T`, a value type (5.9) | A value of `T` with every integer `0`, every float `+0.0`, every `bool` `false`, and the first case of every union, `Option` and `Result` (5.16) |
+| `Some(x)`, `None`, `Ok(x)`, `Err(x)`, `ok_or(o, e)` | see 5.14 | The values of `Option` and `Result` |
 | `filled(v)` | expected type `[N]E`, `v: E` | Evaluates `v` once, also when `N` is 0, then returns an array whose every element is `v` |
 | `alloc_zeroed(mut a, n)` | expected type `[]E`; `a: mut Arena`, `n: i64` | A slice of `n` new elements, each the `zeroed()` of `E` (10.5) |
 | `alloc_filled(mut a, n, v)` | expected type `[]E`; `a: mut Arena`, `n: i64`, `v: E` | Evaluates `v` once, also when `n` is 0, then gives a slice of `n` new elements that are all `v` (10.5) |

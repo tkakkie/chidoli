@@ -100,11 +100,11 @@ fn main() {
 ```
 
 **8.3** Immutability. These are error **E5003**: assigning to a parameter that is
-not `mut`, a loop variable or a global constant; assigning to a `let` that has an
+not `mut`, a loop variable, a payload name (7.10) or a global constant; assigning to a `let` that has an
 initializer; any `op=` on a `let`; assigning to a field or element of a
-parameter that is not `mut`, loop variable, global constant or `let` (so the
+parameter that is not `mut`, loop variable, payload name, global constant or `let` (so the
 elements of a slice or list declared with `let` never change); passing such a
-parameter, loop variable, global constant or `let`, or a field or element of
+parameter, loop variable, payload name, global constant or `let`, or a field or element of
 one, as `mut` (6.20). Assigning to a slice, list, string or arena as a whole, or
 to an element of a `str`, is E5003 too (7.3), whatever it is rooted in.
 
