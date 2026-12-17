@@ -71,7 +71,7 @@ type flowCheck struct {
 	localDepth  []int
 	places      []ast.Expr
 	muts        []ast.Argument
-	borrowSteps int
+	borrowSteps int // Counts borrow analysis work for borrow_flow_test.go.
 }
 
 type flowPath struct {
@@ -295,6 +295,7 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 }
 
 func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
+	reuseArgSlot := builtins[call.Callee.Text].reuseArgSlot
 	for _, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
@@ -303,7 +304,7 @@ func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
 		}
-		count := call.Callee.Text != "copy" && !(info.borrowed && info.place)
+		count := !reuseArgSlot && !(info.borrowed && info.place)
 		f.expr(arg.Value, path, count, true)
 	}
 }

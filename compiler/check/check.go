@@ -123,6 +123,11 @@ var primitives = func() map[string]*checkedType {
 var stringType = &checkedType{kind: stringKind, elem: primitives["u8"], size: 16}
 var arenaType = &checkedType{kind: arenaKind}
 
+var namedBuiltinTypes = map[string]*checkedType{
+	ast.StringName: stringType,
+	ast.ArenaName:  arenaType,
+}
+
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var cIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -180,13 +185,6 @@ type checker struct {
 	checks        map[lexer.Position]runtimeChecks
 }
 
-// Check stops at the first failing phase. Commands use the section 17
-// report returned by Copies and Translate.
-func Check(program *ast.Program) *lexer.Diagnostic {
-	_, first := analyze(program)
-	return first
-}
-
 // Copy is a call to copy and the layout size of its operand in bytes.
 type Copy struct {
 	lexer.Position
@@ -208,46 +206,6 @@ func Copies(program *ast.Program) ([]Copy, *Diagnostics) {
 		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
 	})
 	return copies, nil
-}
-
-func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
-	return analyzeProgram(program, nil)
-}
-
-func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *lexer.Diagnostic) {
-	var first *lexer.Diagnostic
-	c := newChecker(program, func(d lexer.Diagnostic) {
-		if first == nil {
-			first = &d
-		}
-	})
-	c.copies = copies
-	c.declare(program)
-	if first != nil {
-		return c, first
-	}
-	order := c.cycles(program.Decls)
-	if first != nil {
-		return c, first
-	}
-	c.prepare(order)
-	c.sizeDeclarations(program)
-	if first != nil {
-		return c, first
-	}
-	c.evaluateGlobals(program)
-	if first == nil {
-		c.bodyInfo = newBodyInfo(program)
-		c.checkBodies(program)
-		if first != nil && first.Code == "E4026" {
-			first.Help = c.missingHelp()
-		}
-	}
-	if first == nil {
-		c.literals = nil
-		first = c.checkFlow(program)
-	}
-	return c, first
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
@@ -428,11 +386,11 @@ func (c *checker) naming(name lexer.Token, structure bool) {
 
 func predeclared(name string) bool {
 	switch name {
-	case "str", "Arena", "List", "Option", "Result", "None":
+	case ast.ListName, ast.OptionName, ast.ResultName, "None":
 		return true
 	}
 	_, isBuiltin := builtins[name]
-	return primitives[name] != nil || isBuiltin
+	return primitives[name] != nil || namedBuiltinTypes[name] != nil || isBuiltin
 }
 
 func (c *checker) declare(program *ast.Program) {
@@ -659,15 +617,15 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 func (c *checker) hiddenArguments(node ast.Type) (ast.Type, ast.Type) {
 	switch n := node.(type) {
 	case *ast.ListType:
-		if c.hidden("List") {
+		if c.hidden(ast.ListName) {
 			return n.Elem, nil
 		}
 	case *ast.OptionType:
-		if c.hidden("Option") {
+		if c.hidden(ast.OptionName) {
 			return n.Elem, nil
 		}
 	case *ast.ResultType:
-		if c.hidden("Result") {
+		if c.hidden(ast.ResultName) {
 			return n.Elem, n.Error
 		}
 	case *ast.NamedType, *ast.ArrayType, *ast.SliceType:
@@ -717,7 +675,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			} else if p := primitives[name]; p != nil {
 				c.types[node] = p
 				return p
-			} else if _, distinct := decl.(*ast.Distinct); !distinct && name != "str" && name != "Arena" && c.records[decl] == nil {
+			} else if _, distinct := decl.(*ast.Distinct); !distinct && namedBuiltinTypes[name] == nil && c.records[decl] == nil {
 				c.wrongName(n.Name)
 				return unknown
 			}
@@ -736,10 +694,8 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 		if primitive := primitives[n.Name.Text]; primitive != nil {
 			t = primitive
-		} else if n.Name.Text == "str" {
-			t = stringType
-		} else if n.Name.Text == "Arena" {
-			t = arenaType
+		} else if builtin := namedBuiltinTypes[n.Name.Text]; builtin != nil {
+			t = builtin
 		} else if named := c.records[c.names[n.Name.Text]]; named != nil {
 			t = named
 		} else {

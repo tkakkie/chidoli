@@ -304,7 +304,9 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
-	if name.Text != "List" && name.Text != "Option" && name.Text != "Result" {
+	switch name.Text {
+	case ast.ListName, ast.OptionName, ast.ResultName:
+	default:
 		*tail = &ast.NamedType{At: at, Name: name}
 		return root
 	}
@@ -317,11 +319,11 @@ func (p *parser) parseType(inside bool) ast.Type {
 	p.mark(p.next-1, TightBefore)
 	elem := p.parseType(true)
 	switch name.Text {
-	case "List":
+	case ast.ListName:
 		*tail = &ast.ListType{At: at, Elem: elem}
-	case "Option":
+	case ast.OptionName:
 		*tail = &ast.OptionType{At: at, Elem: elem}
-	case "Result":
+	case ast.ResultName:
 		p.expectInside(",")
 		*tail = &ast.ResultType{At: at, Elem: elem, Error: p.parseType(true)}
 	default:
