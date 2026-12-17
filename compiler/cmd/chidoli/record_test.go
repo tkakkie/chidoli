@@ -181,6 +181,76 @@ fn main() {
 	recordRun(t, bin, nested, 0, "2\n", "", "--replay", "r")
 }
 
+// 18.4, 11.2. Each result is a valid record value for some other type.
+func TestReplayResultType(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	for _, tc := range []struct{ typ, value string }{
+		{"u8", "-1"}, {"u8", "256"},
+		{"u16", "-1"}, {"u16", "65536"},
+		{"u32", "-1"}, {"u32", "4294967296"},
+		{"u64", "-1"}, {"u64", "-9223372036854775808"},
+		{"i8", "-129"}, {"i8", "128"},
+		{"i16", "-32769"}, {"i16", "32768"},
+		{"i32", "-2147483649"}, {"i32", "2147483648"},
+		{"i64", "9223372036854775808"}, {"i64", "18446744073709551615"},
+		{"f32", "0x0000000000000000"}, {"f32", "1000000000"},
+		{"f64", "0x00000000"}, {"f64", "100000000000000000"},
+		{"bool", "0"},
+		{"i64", "true"}, {"i64", "nan"}, {"i64", "0x00000000"},
+		{"u64", "true"}, {"u64", "nan"}, {"u64", "0x0000000000000000"},
+	} {
+		t.Run(tc.typ+"/"+tc.value, func(t *testing.T) {
+			src := "extern \"f\" fn f() -> " + tc.typ + "\n\nfn main() {\n    print(f())\n}\n"
+			testFile(t, "r", header(src)+"call f = "+tc.value+"\n", 0600)
+			recordRun(t, bin, src, 101, "", "stop[R0601] p.chi:4:11: ", "--replay", "r")
+		})
+	}
+}
+
+// 18.4, 11.2. The argument matches, but the outer call does not.
+func TestReplayNestedLocation(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `extern "f" fn f(x: i64) -> i64
+
+fn main() {
+    print(f(clock_ns()))
+}
+`
+	testFile(t, "r", header(src)+"clock 0\ncall f 1 = 2\n", 0600)
+	recordRun(t, bin, src, 101, "", "stop[R0601] p.chi:4:11: ", "--replay", "r")
+}
+
+// 18.3, 19.5. No later call can flush the clock line.
+func TestRecordClockStop(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = "fn main() {\n    assert(clock_ns() != 0)\n}\n"
+	recordRun(t, bin, src, 101, "", "stop[R0301] p.chi:2:5: ", "--record", "r", "--virtual-clock")
+	requireFileContents(t, "r", header(src)+"clock 0\n")
+}
+
+// 12.4, 19.5. A failed print still ends the program while recording.
+func TestRecordBrokenPipe(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = "fn main() {\n    print(1)\n}\n"
+	testFile(t, "p.chi", src, 0600)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := testCommand(t, bin, "run", "p.chi", "--record", "r")
+	cmd.Stdout = w
+	checkExit(t, cmd.Run(), 103)
+	requireFileContents(t, "r", header(src))
+}
+
 // 18.3, 18.5. Disable core files and use the file size limit to force a write error.
 func TestRecordStops(t *testing.T) {
 	bin := testCLI(t)
@@ -328,10 +398,8 @@ func TestRecordPaths(t *testing.T) {
 	requireFileContents(t, "--sanitize", header("fn main() {}\n"))
 }
 
-// 18.1, 19.5. Change the original after validation, then remove the copy
-// on a separate run. The path used by the executable must be the copy.
-func TestReplayCopy(t *testing.T) {
-	bin := testCLI(t)
+func recordCC(t *testing.T) {
+	t.Helper()
 	dir := linkDir(t)
 	cc := os.Getenv("CC")
 	if cc == "" {
@@ -339,6 +407,25 @@ func TestReplayCopy(t *testing.T) {
 	}
 	t.Setenv("REAL_CC", cc)
 	t.Setenv("CC", dir+"/cc")
+}
+
+// 18.1. Recheck the opened record before truncating it.
+func TestRecordSourceLink(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const src = "fn main() {}\n"
+	testFile(t, "r", "old", 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\nrm r\nln p.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	recordRun(t, bin, src, 2, "", "usage error:", "--record", "r")
+	requireFileContents(t, "p.chi", src)
+	requireFileContents(t, "r", src)
+}
+
+// 18.1, 19.5. Change the original after validation, then remove the copy
+// on a separate run. The path used by the executable must be the copy.
+func TestReplayCopy(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
 	const src = "fn main() {\n    print(clock_ns())\n}\n"
 	for _, tc := range []struct {
 		action, out string
