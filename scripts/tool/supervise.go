@@ -40,8 +40,8 @@ import (
 //     supervisor exits with the command's status (128 + signal if killed);
 //   - when the anchor (below) does not start within ten seconds: 2.
 //
-// It looks at all of this five times a second, but for a process scan that
-// takes long. A command that cannot be started gives 127.
+// It checks for all of this five times a second, except while a process scan
+// takes longer than that. A command that cannot be started gives 127.
 // If a process scan fails, the command's process group is still stopped. A
 // scan that takes longer than two seconds counts as failed: its ps is killed,
 // and until that has really ended, no other one is started.
@@ -74,6 +74,7 @@ const (
 
 	anchorWait = 10 * time.Second
 	scanWait   = 2 * time.Second
+	pipeWait   = 200 * time.Millisecond // for output after ps itself has ended
 )
 
 func supervise(args []string) (int, error) {
@@ -272,11 +273,20 @@ func (s *scanner) run(ps *exec.Cmd, until time.Time) (string, int, error) {
 	}
 	var out bytes.Buffer // read only once ps has ended
 	ps.Stdout = &out
+	// A child of ps may keep its standard output open. Without this, Wait
+	// would not return before that child ends.
+	ps.WaitDelay = pipeWait
 	if err := ps.Start(); err != nil {
 		return "", 0, err
 	}
 	ended := make(chan error, 1)
-	go func() { ended <- ps.Wait() }()
+	go func() {
+		err := ps.Wait()
+		if errors.Is(err, exec.ErrWaitDelay) {
+			err = nil // ps itself has succeeded, and all it wrote is there
+		}
+		ended <- err
+	}()
 	err, ok := within(ended, left)
 	if !ok {
 		_ = ps.Process.Kill()
