@@ -125,6 +125,7 @@ type StopError struct {
 	Pos        Pos
 	Msg        string
 	IsWriteErr bool
+	IsReadErr  bool // the copy of the record cannot be read (19.5)
 	IsMemErr   bool
 	IsExtern   bool // a call of an external function, which the interpreter cannot make (12.5)
 	IsInternal bool
@@ -132,6 +133,7 @@ type StopError struct {
 
 type RunOptions struct {
 	VirtualClock bool
+	Replay       *Record // nil for a run without --replay (18)
 	WriteLine    func([]byte) error
 	AllocArena   func(size int64) ([]byte, error)
 	FreeArena    func([]byte)
@@ -162,6 +164,7 @@ type evaluator struct {
 	callArgs        []localSlot
 	openArenas      []*arenaObj
 	virtualClock    bool
+	replay          *Record
 	clockCalls      uint64
 	startTime       time.Time
 	stackUsed       int64
@@ -489,6 +492,7 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowC
 	ev := &evaluator{
 		globals:       make([]localSlot, len(cp.Program.Globals)),
 		virtualClock:  opts.VirtualClock,
+		replay:        opts.Replay,
 		startTime:     time.Now(),
 		stackUsed:     cp.Main.FrameCost,
 		writeLine:     opts.WriteLine,
@@ -520,6 +524,9 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowC
 	}
 	ev.pushFrame(cp.Main, cp.Main.code, 0)
 	ev.exec()
+	if ev.replay != nil {
+		ev.replay.finish(cp.Main.Pos)
+	}
 	return nil, ev.borrowChecks
 }
 

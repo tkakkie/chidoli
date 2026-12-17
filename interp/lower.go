@@ -70,6 +70,7 @@ type instr struct {
 	typ      *Type
 	typ2     *Type
 	fn       *FnDecl
+	ext      *ExternDecl
 	val      Value
 	bytes    []byte
 	name     string
@@ -430,7 +431,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		for _, arg := range call.Args {
 			l.lowerExpr(arg)
 		}
-		l.emit(instr{op: opCallExtern, name: call.Name, pos: call.NamePos})
+		l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos})
 	case CallConv:
 		l.lowerExpr(call.Args[0])
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})
