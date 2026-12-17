@@ -13,10 +13,10 @@ tokens and other comments, on a line of its own or at the end of one.
 | Item | Canonical form |
 | --- | --- |
 | Line endings | LF. A file with a token or a comment ends with exactly one newline; any other file has no bytes. No line ends with a space, a blank line has no characters, and there is no tab outside comments |
-| Indentation | 4 spaces per block level, never tabs. A continuation line (2.12) is indented 4 more spaces than the line that starts the innermost statement, top-level declaration, struct field or element of a multi-line list it belongs to; each element line of a multi-line list is indented 4 more spaces than the line with the opening bracket, and the closing bracket is back at that line's indentation. A line with only a comment is indented like the next line with code, or 4 more spaces if that line starts with `}`, `)` or `]`; with no code after it, not at all |
-| Block braces | For blocks and struct bodies: `{` at the end of the line, after one space. A non-empty body's `}` on its own line, except `} else {` and `} else if c {`. A body with no statements, fields or comments is `{}`; a body with only comments is laid out like a non-empty one. A comment between the `{` and the `}`, also one on the line of the `{`, is in the body |
+| Indentation | 4 spaces per block level, never tabs. A continuation line (2.12) is indented 4 more spaces than the line that starts the innermost statement, top-level declaration, struct field, case, arm or element of a multi-line list it belongs to; the first line of each element of a multi-line list is indented 4 more spaces than the line with the opening bracket (its other lines are continuation lines), and the closing bracket is back at that line's indentation, which comes before the other rules. A line with only a comment is indented like the next line with code, or 4 more spaces if that line starts with `}`, `)` or `]`; with no code after it, not at all |
+| Block braces | For blocks and the bodies of a struct, a union and a `match`: `{` at the end of the line, after one space. A non-empty body's `}` on its own line, except `} else {` and `} else if c {`. A body with no statements, fields, cases, arms or comments is `{}`; a body with only comments is laid out like a non-empty one. A comment between the `{` and the `}`, also one on the line of the `{`, is in the body |
 | Blank lines | Between two consecutive top-level declarations, also when comments stand there, only the first blank line is kept; if there is none, one is added after the earlier declaration's last line, unless both are global `let`s. Anywhere else, several in a row become one, one stays, and none is added. None at the start of the file, directly after a line whose last token is `{`, `(` or `[` (a comment may follow it), or directly before a line whose first token is `}`, `)` or `]` |
-| Spaces | These apply between two tokens on the same line; a line never ends with a space. One space on each side of binary operators, `and`, `or`, `=`, `op=` and `->`. None around `..` (`0..n`) and `.`. One space after `,` and `:`, none before them. None just inside `( )`, `[ ]` and the `{ }` of a struct literal. None between a name and the `(` of a call, conversion, function declaration (`fn f()`) or `arena` statement (`arena frame(64) {`) or the `{` of a struct literal. None after unary `-` and `~`. Wherever removing a space would make two tokens lex differently, one space is kept (`- -1`, never `--1`; `1 .foo`, never `1.foo`); one after `not`. One space after a keyword other than `true` and `false` when a token follows it on the same line, and one before `in` and `else`; the rules for `,`, `)` and `]` above take precedence. None between `]` and the element type in `[N]T` and `[]T`, nor before the `[` of an index (`a[i]`) or of `List[T]` |
+| Spaces | These apply between two tokens on the same line; a line never ends with a space. One space on each side of binary operators, `and`, `or`, `=`, `op=` and `->`. None around `..` (`0..n`) and `.`. One space after `,` and `:`, none before them. None just inside `( )`, `[ ]` and the `{ }` of a struct literal. None before `?`, and after it as after a name. None between a name and the `(` of a call, conversion, payload (`Circle(f32)`, `Shape.Circle(r) {`), function declaration (`fn f()`) or `arena` statement (`arena frame(64) {`) or the `{` of a struct literal. None after unary `-` and `~`. Wherever removing a space would make two tokens lex differently, one space is kept (`- -1`, never `--1`; `1 .foo`, never `1.foo`); one after `not`. One space after a keyword other than `true` and `false` when a token follows it on the same line, and one before `in`, `else` and the `fn` of an external function; the rules for `,`, `)` and `]` above take precedence. None between `]` and the element type in `[N]T` and `[]T`, nor before the `[` of an index (`a[i]`) or of `List[T]`, `Option[T]` and `Result[T, E]` |
 | Lists | A list on one line has no final `,`. In a list that spans lines, each element starts on its own line, and there is a final `,` |
 | Comments | Spaces at the end of a comment are removed, but not tabs. If anything is then left after `//` and it does not start with a space, one is inserted. The text is otherwise kept as written, with any further spaces at its start. An end-of-line comment stays after the token it follows, separated from it by two spaces |
 | Literals and names | Kept exactly as written |
@@ -40,7 +40,32 @@ fn
 }
 ```
 
-Rejected: the same file with `i32` indented by 4 or by 12 spaces, or with
+Accepted too:
+
+```text
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+extern "draw" fn draw(size: f32)
+
+fn show(shape: Option[Shape]) -> Option[f32] {
+    defer print("shown")
+    match shape? {
+        Shape.Circle(r) {
+            draw(r)
+            return Some(r)
+        }
+        Shape.Nothing {}
+    }
+    return None
+}
+
+fn main() {}
+```
+
+Rejected: in this file `Circle (f32)`, `shape ?`, `match shape?{` or `Option [f32]`. Rejected: the first file with `i32` indented by 4 or by 12 spaces, or with
 `main` not indented, with a blank first line, or with a tab after a `}`.
 
 **16.3** Guarantees of `chidoli fmt`:
@@ -58,7 +83,7 @@ Rejected: the same file with `i32` indented by 4 or by 12 spaces, or with
 - It is idempotent: formatting its own output changes nothing.
 - It never joins or splits lines of code, except to put the elements of a
   multi-line list each on its own line and to join a body `{` … `}` with no
-  statements, fields or comments into
+  statements, fields, cases, arms or comments into
   `{}`.
 
 Take a file of 1,048,570 lines `//x` followed by a line `fn main() {}`, all
