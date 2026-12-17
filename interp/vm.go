@@ -597,7 +597,15 @@ func (ev *evaluator) exec() {
 			ev.pushFrame(ins.fn, ins.fn.code, len(ins.fn.Params))
 
 		case opCallExtern:
-			panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: "call of the external function " + ins.name})
+			if ev.replay == nil {
+				panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: "call of the external function " + ins.ext.Name})
+			}
+			args := len(ev.operands) - len(ins.ext.Params)
+			res := ev.replay.call(ins.pos, ins.ext, ev.operands[args:])
+			ev.operands = truncate(ev.operands, args)
+			if ins.ext.ReturnType != nil {
+				ev.pushOp(res)
+			}
 
 		case opQuestion:
 			// Some or Ok gives its payload and jumps on. None or Err makes the
@@ -740,7 +748,9 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		ev.pushOp(Value{ref: buf})
 
 	case CallClockNs:
-		if ev.virtualClock {
+		if ev.replay != nil {
+			ev.pushOp(ev.replay.clockNs(ins.pos))
+		} else if ev.virtualClock {
 			val := ev.clockCalls * 1000
 			ev.clockCalls++
 			ev.pushOp(Value{u: val})

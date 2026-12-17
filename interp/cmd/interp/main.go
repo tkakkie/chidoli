@@ -26,7 +26,10 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 	var filePath string
 	var hasFile bool
 	var virtualClock bool
-	for _, arg := range args {
+	var recordPath string
+	var replay bool
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
 			if arg == "--virtual-clock" {
 				if virtualClock {
@@ -34,6 +37,20 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 					return 2
 				}
 				virtualClock = true
+				continue
+			}
+			if arg == "--replay" {
+				if replay {
+					fmt.Fprintf(stderr, "usage error: repeated option %s\n", arg)
+					return 2
+				}
+				// The next argument is the value, whatever it is (12.2).
+				i++
+				if i == len(args) {
+					fmt.Fprintf(stderr, "usage error: option %s without its value\n", arg)
+					return 2
+				}
+				replay, recordPath = true, args[i]
 				continue
 			}
 			fmt.Fprintf(stderr, "usage error: unknown option %s\n", arg)
@@ -47,6 +64,10 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		hasFile = true
 	}
 
+	if replay && virtualClock {
+		fmt.Fprintf(stderr, "usage error: --replay together with --virtual-clock\n")
+		return 2
+	}
 	if !hasFile {
 		fmt.Fprintf(stderr, "usage error: missing source file\n")
 		return 2
@@ -67,6 +88,16 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		return 2
 	}
 
+	if replay {
+		rec, err := interp.OpenRecord(recordPath, src)
+		if err != nil {
+			fmt.Fprintf(stderr, "usage error: cannot replay %q: %v\n", recordPath, err)
+			return 2
+		}
+		defer rec.Close()
+		opts.Replay = rec
+	}
+
 	tokens, err := interp.Lex(src)
 	if err != nil {
 		fmt.Fprintf(stderr, "lex error: %v\n", err)
@@ -84,28 +115,32 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 	}
 
 	opts.VirtualClock = virtualClock
-	stop := interp.Run(checked, opts)
-	if stop != nil {
-		if stop.IsWriteErr {
-			return 103
-		}
-		if stop.IsMemErr {
-			return 104
-		}
-		if stop.IsExtern {
-			_, _ = fmt.Fprintf(stderr, "interp: %s:%d:%d: %s: the interpreter calls no C function\n",
-				filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
-			return 2
-		}
-		if stop.IsInternal {
-			_, _ = fmt.Fprintf(stderr, "internal: %s\n", stop.Msg)
-			return 3
-		}
-		_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
-			stop.Code, filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
-		return 101
+	return exitCode(interp.Run(checked, opts), filePath, stderr)
+}
+
+// exitCode reports how the run ended and gives the exit code for it.
+func exitCode(stop *interp.StopError, filePath string, stderr io.Writer) int {
+	if stop == nil {
+		return 0
 	}
-	return 0
+	if stop.IsWriteErr || stop.IsReadErr {
+		return 103
+	}
+	if stop.IsMemErr {
+		return 104
+	}
+	if stop.IsExtern {
+		_, _ = fmt.Fprintf(stderr, "interp: %s:%d:%d: %s: the interpreter calls no C function\n",
+			filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+		return 2
+	}
+	if stop.IsInternal {
+		_, _ = fmt.Fprintf(stderr, "internal: %s\n", stop.Msg)
+		return 3
+	}
+	_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
+		stop.Code, filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+	return 101
 }
 
 func validSourcePath(p string) bool {
