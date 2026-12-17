@@ -345,6 +345,20 @@ done
 fresh
 expect 0 "an agent whose usage is not an object" env DUMMY_JSON='{"response":"a\u0000\\b\n\n","usage":3}' "${RA[@]}"
 printf 'a\0\\b\n\n' | cmp -s - "$aux/out/report.md" && ok "its report is the response, byte for byte" || bad "its report is the response, byte for byte"
+for j in '1.0 1' '1E+3 1000' '"12" 12' '"1\u00002" missing' '"12\n\n" missing' '1.5 missing' '-1 missing'; do
+  fresh
+  expect 0 "an agent whose tokens are ${j% *}" env DUMMY_JSON='{"response":"r","usage":{"total_tokens":'"${j% *}}}" "${RA[@]}"
+  [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = "${j##* }" ] && ok "records ${j##* }" || bad "records ${j##* }"
+done
+fresh
+expect 4 "an agent whose response is empty" env DUMMY_JSON='{"response":"","usage":{"total_tokens":7}}' "${RA[@]}"
+[ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = 7 ] && ok "its tokens are still recorded" || bad "its tokens are still recorded"
+# A jq that fails after writing a part of the response.
+mkdir "$aux/jq"
+printf '%s\n' '#!/bin/sh' '[ "$1" = -js ] || exec "$REAL_JQ" "$@"' 'printf part; exit 2' > "$aux/jq/jq"; chmod +x "$aux/jq/jq"
+fresh
+expect 4 "a report that can be written only in part fails the run" env REAL_JQ="$(command -v jq)" PATH="$aux/jq:$aux/bin:$PATH" scripts/run-agent.sh agy dummy review "$aux/wt" "$aux/prompt" "$aux/out"
+[ ! -e "$aux/out/report.md" ] && ok "and the part is removed" || bad "and the part is removed"
 
 # No earlier run's output passes for this run's, and a report that cannot
 # be written fails the run (4) even when the agent succeeded.
