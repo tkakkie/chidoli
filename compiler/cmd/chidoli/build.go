@@ -219,7 +219,7 @@ func (outputs *buildOutputs) cleanup() {
 	}
 }
 
-func (out *outputFile) write(input string, executable bool) error {
+func (out *outputFile) write(input string, executable bool) (err error) {
 	from, err := os.Open(input)
 	if err != nil {
 		return err
@@ -252,7 +252,22 @@ func (out *outputFile) write(input string, executable bool) error {
 	if err != nil {
 		return err
 	}
-	defer to.Close()
+	refreshReservation := false
+	defer func() {
+		if refreshReservation {
+			// A failed write can change the inode of an empty ExFAT file.
+			// Take its identity from the verified descriptor before closing it.
+			if latest, statErr := to.Stat(); statErr == nil {
+				out.info = latest
+			}
+		}
+		if closeErr := to.Close(); err == nil {
+			err = closeErr
+		}
+		if err == nil {
+			out.created = false
+		}
+	}()
 	info, err := to.Stat()
 	if err != nil {
 		return err
@@ -269,6 +284,8 @@ func (out *outputFile) write(input string, executable bool) error {
 	if !info.Mode().IsRegular() || !os.SameFile(info, current) {
 		return out.changed()
 	}
+	// The executable fallback can also open another build's output.
+	refreshReservation = out.created && os.SameFile(info, out.info)
 	if err := to.Truncate(0); err != nil {
 		return err
 	}
@@ -288,10 +305,6 @@ func (out *outputFile) write(input string, executable bool) error {
 			return err
 		}
 	}
-	if err := to.Close(); err != nil {
-		return err
-	}
-	out.created = false
 	return nil
 }
 
