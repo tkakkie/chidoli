@@ -46,9 +46,6 @@ func (c *checker) conversionType(name string) *checkedType {
 }
 
 func (c *checker) conversionCall(n *ast.Call, t *checkedType) expression {
-	if t.kind == distinctKind {
-		c.markPending(n.Position())
-	}
 	if !c.arity(n, 1) {
 		return invalid()
 	}
@@ -221,13 +218,6 @@ func composite(t *checkedType, args []expression) expression {
 	return computed(t, args, func(v []*value) *value { return &value{elements: slices.Clone(v)} })
 }
 
-func (c *checker) markPending(at lexer.Position) {
-	prev := c.pending
-	if prev.Line == 0 || at.Line < prev.Line || at.Line == prev.Line && at.Column < prev.Column {
-		c.pending = at
-	}
-}
-
 func (c *checker) caseValue(n *ast.CaseValue) expression {
 	u, ok := c.names[n.Union.Text].(*ast.Union)
 	t := unknown
@@ -275,7 +265,6 @@ func taggedValue(t *checkedType, tag int, args ...expression) expression {
 
 // Arity is checked by the caller. Only Some and ok_or infer bracket types.
 func (c *checker) constructor(name lexer.Token, args []ast.Argument, want *checkedType) expression {
-	c.markPending(name.Position)
 	kind := builtins[name.Text].constructor
 	if name.Text == "None" {
 		kind = optionKind

@@ -177,13 +177,9 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) exp
 		if cond.known() && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
-	case "saturating_add", "saturating_sub", "saturating_mul":
-		c.markPending(n.Position())
-		fallthrough
-	case "wrapping_add", "wrapping_sub", "wrapping_mul":
+	case "saturating_add", "saturating_sub", "saturating_mul", "wrapping_add", "wrapping_sub", "wrapping_mul":
 		return c.integerPair(n, want)
 	case "checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem":
-		c.markPending(n.Position())
 		if want != nil && want != unknown {
 			if want.kind != optionKind {
 				c.error(n.Position(), "E4001", "checked arithmetic requires an Option result", "")

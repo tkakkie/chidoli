@@ -9,12 +9,13 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// A successful semantic check must reach the C output guard.
+// Only syntax awaiting C output may leave a diagnostic after semantic checks.
 func checkedV003(t *testing.T, source string) *checker {
 	t.Helper()
-	c, d := analyze(parse(t, source))
-	if d == nil || d.Code != "E2001" || !strings.Contains(d.Message, "not implemented yet") || c.bodyInfo == nil {
-		t.Fatalf("expected completed checks and pending translation, got %+v", d)
+	tree := parse(t, source)
+	c, d := analyze(tree)
+	if c.bodyInfo == nil || (tree.PendingSyntax.Line == 0 && d != nil) || (tree.PendingSyntax.Line != 0 && (d == nil || d.Code != "E2001")) {
+		t.Fatalf("expected completed checks, got %+v", d)
 	}
 	return c
 }

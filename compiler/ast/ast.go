@@ -54,7 +54,7 @@ type Program struct {
 	Decls []Decl
 	// ExprCount is the number of expressions, with IDs starting at zero.
 	ExprCount int
-	// PendingSyntax is the first use of syntax that has no checker support yet.
+	// PendingSyntax is the first use of syntax that has no C translation yet.
 	PendingSyntax lexer.Position
 }
 

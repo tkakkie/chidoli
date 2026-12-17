@@ -147,7 +147,6 @@ type global struct {
 type checker struct {
 	names         map[string]ast.Decl
 	records       map[ast.Decl]*checkedType
-	pending       lexer.Position
 	result        *checkedType
 	inDefer       bool
 	missingHelp   func() string
@@ -235,16 +234,15 @@ func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType
 		c.literals = nil
 		first = c.checkFlow(program)
 	}
-	if first == nil && c.pending.Line != 0 {
-		first = &lexer.Diagnostic{Position: c.pending, Code: "E2001", Message: "syntax not implemented yet"}
+	if first == nil && program.PendingSyntax.Line != 0 {
+		first = &lexer.Diagnostic{Position: program.PendingSyntax, Code: "E2001", Message: "syntax not implemented yet"}
 	}
 	return c, first
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
-		pending: program.PendingSyntax,
-		names:   make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
+		names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
 		composites:  make(map[typeKey]*checkedType),
@@ -881,5 +879,9 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 		l.add(c, errType)
 	}
 	l.finish(c, &t, at)
-	return c.internComposite(t)
+	result := c.internComposite(t)
+	if c.bodyInfo != nil {
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, result)
+	}
+	return result
 }

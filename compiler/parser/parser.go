@@ -225,7 +225,6 @@ func (p *parser) structure() *ast.Struct {
 
 func (p *parser) union() *ast.Union {
 	start := p.take()
-	p.recordPending(start)
 	u := &ast.Union{At: ast.At(start.Position), Name: p.expect(lexer.Identifier)}
 	open := p.openBody(unionBody)
 	p.firstInBody(open, unionBody)
@@ -248,7 +247,6 @@ func (p *parser) union() *ast.Union {
 
 func (p *parser) distinct() *ast.Distinct {
 	start := p.take()
-	p.recordPending(start)
 	name := p.expect(lexer.Identifier)
 	if !p.accept("=") {
 		help := helpDistinct
@@ -327,9 +325,6 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.expectedWithHelp("expected [ after "+name.Text, helpType)
 	}
 	p.mark(p.next-1, TightBefore)
-	if name.Text != "List" {
-		p.recordPending(name)
-	}
 	elem := p.parseType(true)
 	switch name.Text {
 	case "List":

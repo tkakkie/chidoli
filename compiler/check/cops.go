@@ -15,9 +15,18 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	t := info.typ
 	at := e.Position()
 	// exhaustiveness: omit *Group
-	// exhaustiveness: omit *CaseValue *Propagate
+	// exhaustiveness: omit *Propagate
 	switch n := e.(type) {
+	case *ast.CaseValue:
+		var payload string
+		if len(n.Args) != 0 {
+			payload = g.expression(n.Args[0])
+		}
+		return g.caseCode(at, t, n.Case.Text, payload)
 	case *ast.Name:
+		if n.Token.Text == "None" {
+			return g.caseCode(at, t, "None", "")
+		}
 		return g.storage(at, t, g.access(n))
 	case *ast.Index, *ast.Field:
 		return g.postfix(n, true)
@@ -34,7 +43,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		case "~":
 			return g.storage(at, t, fmt.Sprintf("(%s)(~(uint64_t)%s)", g.cType(t), a))
 		case "-":
-			if t.integer() {
+			if t.underlying().integer() {
 				return g.checkedArithmetic(t, at, "sub", "0", a)
 			}
 			return g.storage(at, t, "-"+a)
@@ -246,6 +255,7 @@ func (g *cGenerator) checkedArithmetic(t *checkedType, at lexer.Position, op, a,
 }
 
 func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) string {
+	t = t.underlying()
 	at := op.Position
 	switch op.Kind {
 	case "+", "-", "*":
@@ -273,6 +283,7 @@ func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) str
 }
 
 func (g *cGenerator) shiftCode(t *checkedType, at lexer.Position, a, b string, right, wrapping bool) string {
+	t = t.underlying()
 	g.guard(fmt.Sprintf("%s >= %d", b, t.bits), "R0103", at, "shift amount out of range")
 	if right {
 		return g.storage(at, t, fmt.Sprintf("%s >> (int)%s", a, b))
@@ -356,10 +367,25 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		}
 		args[i] = g.borrow(e.Value, p.mode, p.typ)
 	}
-	if primitives[name] != nil {
-		return g.conversion(t, g.info(n.Args[0].Value).typ, at, args[0])
+	if g.conversionType(name) != nil {
+		from := g.info(n.Args[0].Value).typ
+		if t.kind == distinctKind || from.kind == distinctKind {
+			return args[0]
+		}
+		return g.conversion(t, from, at, args[0])
 	}
 	switch name {
+	case "Some", "Ok", "Err":
+		return g.caseCode(at, t, name, args[0])
+	case "ok_or":
+		r := g.storage(at, t, "")
+		g.emit(at, "%s.tag = !%s.tag;", r, args[0])
+		g.emit(at, "if (%s.tag) %s.u.e1 = %s; else %s.u.e0 = %s.u.e1;", r, r, args[1], r, args[0])
+		return r
+	case "checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem":
+		return g.checkedOption(at, t, strings.TrimPrefix(name, "checked_"), args[0], args[1])
+	case "saturating_add", "saturating_sub", "saturating_mul":
+		return g.saturating(at, t.underlying(), strings.TrimPrefix(name, "saturating_"), args[0], args[1])
 	case "print":
 		argType := g.info(n.Args[0].Value).typ
 		if argType.kind == stringKind {
@@ -417,7 +443,8 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 }
 
 func (g *cGenerator) zeroed(at lexer.Position, t *checkedType) string {
-	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
+	t = t.underlying()
+	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind distinctKind
 	switch t.kind {
 	case boolKind:
 		return g.storage(at, t, "false")
@@ -425,7 +452,7 @@ func (g *cGenerator) zeroed(at lexer.Position, t *checkedType) string {
 		return g.storage(at, t, "0.0")
 	case integerKind:
 		return g.storage(at, t, "0")
-	case arrayKind, structKind:
+	case arrayKind, structKind, unionKind, optionKind, resultKind:
 		r := g.storage(at, t, "")
 		g.emit(at, "memset(&%s, 0, sizeof %s);", r, r)
 		return r
@@ -532,5 +559,49 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 		r = g.storage(at, t, call)
 	}
 	g.emit(at, "chd_used -= %s;", cost)
+	return r
+}
+
+// The destination width of the overflow builtin is the operand width,
+// including for types that C would promote before the operation.
+func (g *cGenerator) checkedOption(at lexer.Position, option *checkedType, op, a, b string) string {
+	t := option.elem.underlying()
+	r := g.storage(at, option, "")
+	var value string
+	switch op {
+	case "add", "sub", "mul":
+		value = g.storage(at, t, "")
+		g.emit(at, "%s.tag = !__builtin_%s_overflow(%s, %s, &%s);", r, op, a, b, value)
+	case "div", "rem":
+		valid := b + " != 0"
+		if !t.unsigned {
+			valid += fmt.Sprintf(" && !(%s == INT%d_MIN && %s == -1)", a, t.bits, b)
+		}
+		g.emit(at, "%s.tag = %s;", r, valid)
+		operator := "/"
+		if op == "rem" {
+			operator = "%"
+		}
+		value = a + " " + operator + " " + b
+	default:
+		panic("unexpected checked operation")
+	}
+	g.emit(at, "if (%s.tag) %s.u.e1 = %s;", r, r, value)
+	return r
+}
+
+func (g *cGenerator) saturating(at lexer.Position, t *checkedType, op, a, b string) string {
+	r := g.storage(at, t, "")
+	limit := "0"
+	if !t.unsigned {
+		negative := a + " < 0"
+		if op == "mul" {
+			negative = fmt.Sprintf("(%s < 0) != (%s < 0)", a, b)
+		}
+		limit = fmt.Sprintf("%s ? INT%d_MIN : INT%d_MAX", negative, t.bits, t.bits)
+	} else if op != "sub" {
+		limit = fmt.Sprintf("UINT%d_MAX", t.bits)
+	}
+	g.emit(at, "if (__builtin_%s_overflow(%s, %s, &%s)) %s = %s;", op, a, b, r, r, limit)
 	return r
 }

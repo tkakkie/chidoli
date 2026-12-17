@@ -105,7 +105,7 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 		if startsExpr(next.Kind) && next.Kind != "-" {
 			fail(next, "E2001", "unexpected operand after ?", helpTernary)
 		}
-		p.recordPending(t)
+		p.recordPending(question)
 		e = &ast.Propagate{ExprAt: p.exprAt(e.Position()), Value: e, Question: question.Position}
 	}
 	return e
@@ -170,7 +170,6 @@ func (p *parser) call(name lexer.Token, at ast.ExprAt) *ast.Call {
 }
 
 func (p *parser) caseValue(union lexer.Token, at ast.ExprAt, inside bool) *ast.CaseValue {
-	p.recordPending(union)
 	p.take() // .
 	if inside {
 		p.inside()
