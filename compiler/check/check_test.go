@@ -10,6 +10,53 @@ import (
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
+// Check stops at the first failing phase. Commands use the section 17
+// report returned by Copies and Translate.
+func Check(program *ast.Program) *lexer.Diagnostic {
+	_, first := analyze(program)
+	return first
+}
+
+func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
+	return analyzeProgram(program, nil)
+}
+
+func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *lexer.Diagnostic) {
+	var first *lexer.Diagnostic
+	c := newChecker(program, func(d lexer.Diagnostic) {
+		if first == nil {
+			first = &d
+		}
+	})
+	c.copies = copies
+	c.declare(program)
+	if first != nil {
+		return c, first
+	}
+	order := c.cycles(program.Decls)
+	if first != nil {
+		return c, first
+	}
+	c.prepare(order)
+	c.sizeDeclarations(program)
+	if first != nil {
+		return c, first
+	}
+	c.evaluateGlobals(program)
+	if first == nil {
+		c.bodyInfo = newBodyInfo(program)
+		c.checkBodies(program)
+		if first != nil && first.Code == "E4026" {
+			first.Help = c.missingHelp()
+		}
+	}
+	if first == nil {
+		c.literals = nil
+		first = c.checkFlow(program)
+	}
+	return c, first
+}
+
 func parse(t *testing.T, source string) *ast.Program {
 	t.Helper()
 	tokens, diagnostic := lexer.Scan([]byte(source))
@@ -123,6 +170,7 @@ func TestDeclarationDiagnostics(t *testing.T) {
 		{"wrong main result", "E3006", "fn @main() -> i32 {}", ""},
 		{"wrong main declaration", "E3006", "let @main = 1\nfn main() {}", ""},
 		{"integer literal needs float", "E4001", "let x: f32 = (@-0x10)\nfn main() {}", "Write `-16.0` for a float."},
+		{"integer negative zero needs float", "E4001", "let x: f32 = @-0\nfn main() {}", "Write `0.0` for a float."},
 		{"mixed literal expression", "E4001", "let x = @1 + 2.0\nfn main() {}", "Write `1.0` for a float."},
 		{"typed partner takes priority", "E4001", "let n: i64 = 0\nlet x: i32 = 1 + (@n)\nfn main() {}", ""},
 		{"comparison types", "E4001", "let x = 1 == @2.0\nfn main() {}", ""},
