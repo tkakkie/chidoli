@@ -211,7 +211,7 @@ the C library, its mathematical functions included; otherwise the build fails wi
 With `--replay` none is called or looked for: a call gives what was recorded (section 18).
 
 **The guarantees of this specification end at an external function.** The compiler cannot check C
-code, so they hold for a program only as long as:
+code, so for a run without `--replay` they hold only as long as:
 
 - every external function that it declares, called or not, is defined in C with exactly the types above, and not with a variable
   number of arguments;

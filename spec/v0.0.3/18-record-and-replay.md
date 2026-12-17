@@ -7,6 +7,8 @@ with these values and calls no external function.
 - `--record` and `--replay` together, and `--replay` with `--virtual-clock`, are usage errors (12.3).
 - The file of `--record` is not the same file (12.2) as the source, a file of `--link`, or what standard output or standard error goes to; otherwise
   that is a usage error.
+- The path of `--replay` must be that of a regular file, and so must that of `--record` if it exists; otherwise that is a usage error, found without
+  opening the file. A replay uses the bytes that were checked before the build, whatever happens to the file later.
 - With `--replay`, files of `--link` may be given, so that the rest of the command can stay as it is. Their ends are checked, and that they are regular
   files that can be read (12.8), but they are neither compiled nor linked, and external functions are not looked for.
 - The steps have this order: the checks of options, paths and same files; with `--replay`, the check of the record (18.4); the build; with `--record`, the file is created, or emptied if
