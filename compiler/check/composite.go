@@ -12,6 +12,10 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if !c.constantContext() {
 		return c.bodyCall(n, want, false)
 	}
+	if c.hidden(name) {
+		c.uncheckedArguments(n)
+		return invalid()
+	}
 	if t := c.conversionType(name); t != nil {
 		return c.conversionCall(n, t)
 	}
@@ -180,7 +184,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	t := unknown
 	var fields []*ast.Member
-	if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+	if record, ok := c.names[n.Name.Text].(*ast.Struct); ok && !c.hidden(n.Name.Text) {
 		t, fields = c.records[record], c.fields[record]
 		match := len(fields) == len(n.Fields)
 		for i := 0; match && i < len(fields); i++ {
@@ -220,6 +224,7 @@ func composite(t *checkedType, args []expression) expression {
 
 func (c *checker) caseValue(n *ast.CaseValue) expression {
 	u, ok := c.names[n.Union.Text].(*ast.Union)
+	ok = ok && !c.hidden(n.Union.Text)
 	t := unknown
 	payload := unknown
 	tag := 0

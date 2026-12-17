@@ -899,6 +899,7 @@ v0.0.3/06/operator_struct_eq_rejected.chi
 v0.0.3/06/operator_unsigned_neg_rejected.chi
 v0.0.3/06/operators_type_mismatch.chi
 v0.0.3/06/pair_no_backwards_inference.chi
+v0.0.3/06/phase4_global_type_and_phase5.chi
 v0.0.3/06/phase5_body_error_after_valid_globals.chi
 v0.0.3/06/required_expected_literal_expr_op_err.chi
 v0.0.3/06/required_expected_literal_expr_tilde.chi
@@ -1558,6 +1559,7 @@ v0.0.3/08/match_let_assigned_in_arms_then_again_e5002.chi
 v0.0.3/08/match_let_assigned_in_one_arm_then_again_e5002.chi
 v0.0.3/08/match_let_assigned_once_per_arm_valid.chi
 v0.0.3/08/match_one_arm_falls_through_statement_after_valid.chi
+v0.0.3/08/phase6_each_fn_reported.chi
 v0.0.3/08/phase6_first_column_wins.chi
 v0.0.3/08/phase6_first_line_wins.chi
 v0.0.3/08/reachable_after_assert_ok.chi
@@ -1624,6 +1626,7 @@ v0.0.3/09/not_e6001_select_wrong_expected.chi
 v0.0.3/09/not_e6001_wrong_arg_count.chi
 v0.0.3/09/not_e6001_wrong_array_len.chi
 v0.0.3/09/not_e6001_wrong_type_let.chi
+v0.0.3/09/phase4_global_copy_and_phase5.chi
 v0.0.3/09/read_through_explicit_copy_and_len_valid.chi
 v0.0.3/09/unnecessary_copy_array_elem_primitive.chi
 v0.0.3/09/unnecessary_copy_array_literal.chi

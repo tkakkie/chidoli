@@ -105,6 +105,9 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.CaseValue:
 		return c.caseValue(n)
 	case *ast.Name:
+		if c.hidden(n.Token.Text) {
+			return invalid()
+		}
 		if n.Token.Text == "None" {
 			return c.constructor(n.Token, nil, want)
 		}

@@ -137,14 +137,24 @@ var wordBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 var acronymBoundary = regexp.MustCompile(`([A-Z])([A-Z][a-z])`)
 
 type global struct {
-	typing, typed bool
-	initializer   expression
-	typ           *checkedType
-	evaluated     bool
-	value         *value
+	inputs          []*global
+	needed, blocked bool
+	stop            *lexer.Diagnostic
+	typing, typed   bool
+	initializer     expression
+	typ             *checkedType
+	evaluated       bool
+	value           *value
 }
 
 type checker struct {
+	evaluating    *global
+	current       ast.Decl
+	doubtful      map[string]bool
+	problems      map[ast.Decl]lexer.Diagnostic
+	cyclic        map[ast.Decl]bool
+	declared      map[ast.Decl]string
+	limitHelp     int
 	names         map[string]ast.Decl
 	records       map[ast.Decl]*checkedType
 	result        *checkedType
@@ -168,7 +178,8 @@ type checker struct {
 	copies        map[lexer.Position]*checkedType
 }
 
-// Check returns the first diagnostic for C translation, or nil.
+// Check stops at the first failing phase. Commands use the section 17
+// report returned by Copies and Translate.
 func Check(program *ast.Program) *lexer.Diagnostic {
 	_, first := analyze(program)
 	return first
@@ -181,9 +192,9 @@ type Copy struct {
 }
 
 // Copies checks all language phases and returns the copy calls in source order.
-func Copies(program *ast.Program) ([]Copy, *lexer.Diagnostic) {
+func Copies(program *ast.Program) ([]Copy, *Diagnostics) {
 	recorded := make(map[lexer.Position]*checkedType)
-	_, diagnostic := analyzeProgram(program, recorded)
+	_, diagnostic := analyzeAll(program, recorded)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
@@ -239,6 +250,7 @@ func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
+		cyclic: make(map[ast.Decl]bool), declared: make(map[ast.Decl]string),
 		names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
 		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
@@ -252,6 +264,7 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 func (c *checker) sizeDeclarations(program *ast.Program) {
 	var total int64
 	for _, decl := range program.Decls {
+		c.current = decl
 		switch d := decl.(type) {
 		case *ast.Struct:
 			c.layout(c.records[d])
@@ -275,8 +288,10 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			c.resolveIn(d.Result, externalType)
 		case *ast.Binding:
 			g := c.typeGlobal(d)
+			previous := total
 			total += c.layout(g.typ)
-			if total > maxGlobalSize {
+			g.blocked = total > maxGlobalSize
+			if g.blocked && previous <= maxGlobalSize {
 				c.error(d.Name.Position, "E9001", "global constants exceed 64 MiB", "")
 			}
 		case *ast.Function:
@@ -293,28 +308,38 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 func (c *checker) evaluateGlobals(program *ast.Program) {
 	// Array lengths have already pulled in all values needed for sizing.
 	for _, decl := range program.Decls {
+		c.current = decl
 		if d, ok := decl.(*ast.Binding); ok {
 			c.globalValue(d)
 		}
 	}
 }
 
-// The cycle pass rejects cyclic components before prepare runs. Dependencies
-// are prepared before their consumers.
-// Each operation keeps its first diagnostic, including diagnostics from
-// cache hits it needed. The source-order passes replay those diagnostics
-// where they are needed, with sizing before standalone initializer values.
+// Prepare dependencies before their consumers. Only the single-error API
+// replays cached failures. Section 17 records them at their origin.
 func (c *checker) prepare(order []ast.Decl) {
-	c.preparing = true
+	c.preparing = c.problems == nil
 	for _, decl := range order {
+		c.current = decl
 		c.captured = nil
 		// exhaustiveness: omit *Function *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
 			t := c.records[d]
+			if c.cyclic[d] {
+				// The layout is unknown. Still check each member in isolation.
+				for _, field := range c.fields[t.record] {
+					c.resolve(field.Type)
+				}
+				for _, item := range t.cases {
+					c.resolve(item.Payload)
+				}
+				continue
+			}
 			c.layout(t)
 			c.copyClass(t)
 		case *ast.Binding:
+			c.globals[d].typing = false
 			c.globalValue(d)
 		default:
 			panic("unexpected dependency")
@@ -357,6 +382,10 @@ func (c *checker) note(d *lexer.Diagnostic) {
 }
 
 func (c *checker) error(at lexer.Position, code, message, help string) {
+	if c.evaluating != nil && code == "E7001" {
+		c.evaluating.stop = &lexer.Diagnostic{Position: at, Code: code, Message: message}
+		return
+	}
 	c.note(&lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
 }
 
@@ -401,9 +430,10 @@ func predeclared(name string) bool {
 }
 
 func (c *checker) declare(program *ast.Program) {
-	hasMain := false
+	hasMain, wrongMain := false, false
 	symbols := make(map[string]bool)
 	for _, decl := range program.Decls {
+		c.current = decl
 		var name lexer.Token
 		var mainSignature bool
 		typeName := true
@@ -432,10 +462,11 @@ func (c *checker) declare(program *ast.Program) {
 		default:
 			panic("unexpected declaration")
 		}
+		c.declared[decl] = name.Text
 		if name.Text == "main" {
-			if mainSignature {
-				hasMain = true
-			} else {
+			hasMain = true
+			if !mainSignature && !wrongMain {
+				wrongMain = true
 				c.error(name.Position, "E3006", "main must be declared as fn main()", "")
 			}
 		}
@@ -449,9 +480,11 @@ func (c *checker) declare(program *ast.Program) {
 		}
 	}
 	if !hasMain {
+		c.current = nil
 		c.error(lexer.Position{Line: 1, Column: 1}, "E3006", "missing fn main()", "")
 	}
 	for _, decl := range program.Decls {
+		c.current = decl
 		switch d := decl.(type) {
 		case *ast.Extern:
 			c.members(d.Params, nil)
@@ -525,6 +558,9 @@ func (c *checker) typeGlobal(d *ast.Binding) *global {
 	g.typing = true
 	g.typ = c.resolve(d.Type)
 	if d.Value == nil {
+		if g.typ == nil {
+			g.typ = unknown
+		}
 		c.error(d.Name.Position, "E7002", "global constant needs an initializer", "")
 	} else {
 		// An invalid view element can lead from an array length to a global
@@ -535,6 +571,9 @@ func (c *checker) typeGlobal(d *ast.Binding) *global {
 		c.lengthLiteral = lengthLiteral
 		if d.Type == nil {
 			g.typ = g.initializer.typ
+			if c.cyclic[d] {
+				g.typ = unknown
+			}
 		}
 	}
 	g.typing, g.typed = false, true
@@ -592,6 +631,9 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		if a, ok := inner.(*ast.ArrayType); ok {
 			inner = a.Elem
 		} else if s, ok := inner.(*ast.SliceType); ok {
+			if c.problems != nil && (inner != node || position == valueTypeOnly) {
+				break
+			}
 			inner = s.Elem
 		} else {
 			break
@@ -620,11 +662,15 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	if position == externalType || position == distinctBase {
 		if n, ok := node.(*ast.NamedType); ok {
 			if p := primitives[n.Name.Text]; p != nil {
+				if c.hidden(n.Name.Text) {
+					return unknown
+				}
 				c.types[node] = p
 				return p
 			}
 			_, distinct := c.names[n.Name.Text].(*ast.Distinct)
-			if n.Name.Text != "str" && n.Name.Text != "Arena" && !distinct && c.records[c.names[n.Name.Text]] == nil {
+			if n.Name.Text != "str" && n.Name.Text != "Arena" && !distinct && c.records[c.names[n.Name.Text]] == nil &&
+				!(c.hidden(n.Name.Text) && c.names[n.Name.Text] != nil) {
 				c.wrongName(n.Name)
 				return unknown
 			}
@@ -638,6 +684,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	switch n := node.(type) {
 	case *ast.NamedType:
+		if c.hidden(n.Name.Text) {
+			return unknown
+		}
 		if primitive := primitives[n.Name.Text]; primitive != nil {
 			t = primitive
 		} else if n.Name.Text == "str" {
@@ -671,12 +720,33 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 		t = c.array(node.Position(), length, elem)
 	case *ast.SliceType:
+		if position == valueTypeOnly && c.problems != nil {
+			c.error(n.Position(), "E4020", "type is not allowed here", "")
+			return unknown
+		}
 		t = &checkedType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
 	case *ast.ListType:
+		if c.hidden("List") {
+			c.resolve(n.Elem)
+			return unknown
+		}
+		if position == valueTypeOnly && c.problems != nil {
+			c.error(n.Position(), "E4020", "type is not allowed here", "")
+			return unknown
+		}
 		t = &checkedType{kind: listKind, elem: c.resolve(n.Elem), size: 24}
 	case *ast.OptionType:
+		if c.hidden("Option") {
+			c.resolve(n.Elem)
+			return unknown
+		}
 		t = c.tagged(n.Position(), c.resolve(n.Elem), nil)
 	case *ast.ResultType:
+		if c.hidden("Result") {
+			c.resolve(n.Elem)
+			c.resolve(n.Error)
+			return unknown
+		}
 		t = c.tagged(n.Position(), c.resolve(n.Elem), c.resolve(n.Error))
 	default:
 		panic("unexpected type syntax")
@@ -710,6 +780,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 }
 
 func (c *checker) wrongName(name lexer.Token) {
+	if c.hidden(name.Text) {
+		return
+	}
 	if predeclared(name.Text) || c.names[name.Text] != nil || c.locals[name.Text] != nil {
 		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Text, "")
 	} else {
@@ -776,6 +849,9 @@ func (c *checker) layout(t *checkedType) int64 {
 	}
 	t.layoutStarted = true
 	if t.union != nil {
+		if len(t.cases) == 0 {
+			return 0
+		}
 		var layout taggedLayout
 		for _, item := range t.cases {
 			if item.Payload != nil {

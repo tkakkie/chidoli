@@ -12,6 +12,9 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	for _, decl := range decls {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
 		element := func(target ast.Decl, view ast.Type) {
+			if view != nil && c.problems != nil {
+				return // A forbidden view cannot contribute containment.
+			}
 			add(target)
 			if view != nil {
 				views[decl] = view
@@ -54,10 +57,14 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 		var first ast.Decl
 		for _, d := range component {
+			c.cyclic[d] = true
+			t := c.records[d]
+			t.layoutStarted, t.copyKind = true, copyUnknown
 			if first == nil || earlier(d, first) {
 				first = d
 			}
 		}
+		c.current = first
 		if u, ok := first.(*ast.Union); ok {
 			c.error(u.Name.Position, "E4011", "recursive union", "")
 		} else {
@@ -65,6 +72,7 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 	})
 	order := make([]ast.Decl, 0, len(nodes))
+	reorder := false
 	components(nodes, dependencies, func(component []ast.Decl, cyclic bool) {
 		order = append(order, component...)
 		if !cyclic {
@@ -72,20 +80,42 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 		var first *ast.Binding
 		for _, d := range component {
+			c.current = d
 			if view := views[d]; view != nil {
 				c.error(view.Position(), "E4020", "type is not allowed here", "")
 				return
 			}
 			if g, ok := d.(*ast.Binding); ok {
+				c.cyclic[g] = true
+				c.globals[g].typing, c.globals[g].evaluated = true, true
 				if first == nil || earlier(g, first) {
 					first = g
 				}
 			}
 		}
 		if first != nil {
+			reorder = true
+			c.current = first
 			c.error(first.Name.Position, "E7003", "cycle among global constants", "")
 		}
 	})
+	if reorder {
+		// A length can close a cycle through many records. With the
+		// cyclic values unknown, lay those records out bottom up again.
+		for d, edges := range dependencies {
+			kept := edges[:0]
+			for _, target := range edges {
+				if _, global := target.(*ast.Binding); !global || !c.cyclic[target] {
+					kept = append(kept, target)
+				}
+			}
+			dependencies[d] = kept
+		}
+		order = order[:0]
+		components(nodes, dependencies, func(group []ast.Decl, _ bool) {
+			order = append(order, group...)
+		})
+	}
 	return order
 }
 
