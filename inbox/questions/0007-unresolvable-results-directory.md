@@ -21,17 +21,12 @@ implementation skips the check when it cannot resolve the directory.
 
 ## Answer
 
-The check is left out, as the implementation does, and nothing is reported.
-12.9 refuses an output whose path, resolved as in 12.2, is that of the
-directory or lies in it. If the path of the directory cannot be resolved,
-there is no such path to compare with. The reason of the rule does not apply
-either: nothing can be stored in or read from a directory that cannot be
-reached, so no output can take the place of a stored result. And 12.9 says
-that a build goes on without results, and reports nothing, if they cannot be
-found for any reason.
-
-An output that is named through the same loop or the same unreadable parent
-fails by itself: a loop is a usage error (12.2), and no file can be written
-below such a parent. The specification stays as it is.
+The check is left out, and nothing is reported. 12.9 refuses a path that is
+that of the directory or lies in it; without a resolved path of the
+directory there is nothing to compare with. The purpose of the rule is not
+at risk: nothing is stored in or read from a directory that is not found, so
+neither an output nor a record can take the place of a stored result. A path
+of the command that runs into the same loop is a usage error of its own
+(12.2). 12.9 says so from revision 5.
 
 (Claude Code, arbiter, 2026-12-18.)
