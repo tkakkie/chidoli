@@ -42,7 +42,7 @@ by phase and then as below:
    struct fields, array lengths, global constants, `main` (E3006), and the
    limit on global constants of 12.6.
 5. Names, types and copies in function bodies: E3xxx, E4xxx (except
-   E4019), E5003, E5008 for a length (`.len`), E6xxx, E7xxx.
+   E4019), E5003, E5010, E5008 for a length (`.len`), E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E5009, E4019.
    This phase runs only on a program with no error in the earlier phases.
@@ -166,6 +166,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4023 | The first token of the expression after `match` |
 | E4024, E4025 | The first token of the pattern |
 | E4026 | The `match` |
+| E4027, E4028, E5010 | The `?` |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
 | E5009 | The `mut` of the argument |
@@ -175,7 +176,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E6001, E6003 | The first token of the place |
 | E6002 | The name `copy` |
 | E7001 | The location the stop would have (11.2) |
-| E7002 | The first token of the part that is not allowed (the `.` of a field access or `.len`, the `[` of an index, the name of a call), or the name of a global `let` without an initializer |
+| E7002 | The first token of the part that is not allowed (the `.` of a field access or `.len`, the `[` of an index, the `?`, the name of a call), or the name of a global `let` without an initializer |
 | E7003 | The name, in its declaration, of the constant of the cycle declared first in the file |
 | E9001 | See 12.6 and 16.3 |
 
@@ -244,6 +245,8 @@ are not such cases.
 | E4024 | 7.10 | Pattern that does not belong to the type |
 | E4025 | 7.10 | Second arm for a case |
 | E4026 | 7.10 | Case without an arm |
+| E4027 | 7.11 | `?` on a type without it |
+| E4028 | 7.11 | `?` that does not fit the result type of the function |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
 | E5003 | 6.20, 7.3, 8.3 | Assignment to something immutable, or passing it as `mut` |
@@ -253,11 +256,12 @@ are not such cases.
 | E5007 | 7.7 | `break` or `continue` outside a loop |
 | E5008 | 3.7, 3.14 | Invalid assignment target or `mut` argument |
 | E5009 | 8.7 | A place passed as `mut` is used elsewhere in the statement |
+| E5010 | 7.12 | `?` in the call of a `defer` |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a slice, list, string or arena |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
-| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10 | Global constant without an initializer, or not a constant expression |
+| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
@@ -278,6 +282,7 @@ row).
 | `??` | E1003 | There is no operator for a default. Write a `match` with an arm for `None`. |
 | An operand right after `?` (`c ? a : b`) | E2001 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
 | A case without an arm | E4026 | Write an arm for each case that is missing: they are named in the order of the declaration. |
+| `?` in a function whose result does not fit | E4028 | Give the function a result that fits, make a `Result` of an `Option` with `ok_or`, or write a `match`. |
 | A pattern without the name of its union | E4024 | Write the case as its value is written: `Shape.Circle(r) {`. |
 | `type` without `distinct` | E2001 | Write `type Name = distinct T`. There are no second names for a type. |
 | `extern` without a string | E2001 | Write the name in C first: `extern "InitWindow" fn init_window()`. |

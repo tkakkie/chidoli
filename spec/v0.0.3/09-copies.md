@@ -11,7 +11,7 @@ is a field or element of something that is not a place (6.13).
 **9.3** Using a place of an explicit-copy type as a value — as an initializer,
 the right side of `=`, an argument for a parameter without a mode, a `return` value, a struct
 literal field, an array literal element, a payload, an argument of `Some`, `Ok`, `Err` or
-`ok_or`, the expression after `match`, or an argument of `select`,
+`ok_or`, the expression after `match` or before `?`, or an argument of `select`,
 `filled`, `alloc_filled` (its `v`) or `append` (its `v`) — is error **E6001**, with the help "Write `copy(x)` to copy it."
 Parentheses change nothing: `let b = (a)` is E6001 just like `let b = a`.
 The operand of `copy` (9.4) is not such a use, nor is a place whose
@@ -65,7 +65,8 @@ elements of those — are used without `copy`.
 **9.6** Views and arenas are never copied. Using a place of a view type or of
 type `Arena` as a value is error **E6003**, in the positions of 9.3 and with
 its exceptions, and as the operand of `copy`: a place whose type does not fit
-is E4001 (`print(now)` with a slice too), and one whose expected type is unknown
+has the error of its position (E4001 for `print(now)` with a slice, E4023 after
+`match`, E4027 before `?`), and one whose expected type is unknown
 has no error. It keeps its type there, as with E6001.
 Passing it to a parameter with a mode is not such a use (6.20), nor is reading
 an element or the length.

@@ -317,7 +317,7 @@ an assignment nor a call (`x`, `a + b`, `x == 1`, `(f(x))`, `f(x)?`,
 statement followed by `NL` or the end of the file; otherwise the error at
 the token after it is reported (3.10 case 3), so `a[0](1)` is E2001 at `(`
 (3.2). There is no implicit return of a last expression: a value leaves a
-function only through `return`. A call whose result is unused is E4017 (7.4).
+function only through `return` or `?` (7.11). A call whose result is unused is E4017 (7.4).
 
 Accepted: `print(a + b)`, `return x`.
 Rejected: `a + b` (E2008), `(f(x))` (E2008).

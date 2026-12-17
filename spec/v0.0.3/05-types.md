@@ -291,7 +291,7 @@ Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
 | Payload of a `case_value` | Expected type is the payload's type |
 | Arguments of `Some`, `Ok`, `Err` and `ok_or` | As 5.14 says |
 | `Meters(x)` with a distinct type | `x` expects the base type |
-| The expression after `match` | No expected type |
+| The expression after `match` and before `?` | No expected type |
 
 In a constant expression (6.9) a `case_value`, `Some`, `None`, `Ok`, `Err` and
 the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002).
