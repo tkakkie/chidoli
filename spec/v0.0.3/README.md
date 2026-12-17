@@ -9,13 +9,13 @@ of its own so that a task loads only the sections it needs.
 The specification states rules only; reasons live in
 [`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
 tests refer to them by number. Each rule that can be violated names the error
-code a conforming compiler reports. This draft starts with the rules and
-numbers of [v0.0.2](../v0.0.2/README.md), revision 7: until a section is
-changed for v0.0.3, its text is the one of v0.0.2 and names that version.
+code a conforming compiler reports. The numbers of the rules that [v0.0.2](../v0.0.2/README.md)
+has too are the same there.
+
+A [quick reference](../v0.0.3-quick-reference.md) for writing programs sums it up.
 
 The new syntax is confirmed, apart from that of the checked index types. Its
-design is in [`docs/design/syntax-v0.0.3.md`](../../docs/design/syntax-v0.0.3.md);
-the sections take it up one after the other.
+design is in [`docs/design/syntax-v0.0.3.md`](../../docs/design/syntax-v0.0.3.md).
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
@@ -50,3 +50,4 @@ each must do and where they must agree.
 | [19. External functions in C](19-external-functions-in-c.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
+| [Appendix C. Room sample](appendix-c-room-sample.md) |
