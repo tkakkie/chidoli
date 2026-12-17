@@ -79,6 +79,16 @@ func TestStoredResultsRejectsOutputs(t *testing.T) {
 	}
 }
 
+func TestStoredResultsAllowsSource(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv("TMPDIR", dir)
+	cache := filepath.Join(dir, "chidoli")
+	makeResultsTestDir(t, cache)
+	source := testFile(t, filepath.Join(cache, "program.chi"), "let x = ;\n", 0600)
+	checkStoredResultsAllowed(t, source, filepath.Join(dir, "program"))
+}
+
 func TestStoredResultsDirectorySelection(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -100,6 +110,12 @@ func TestStoredResultsDirectorySelection(t *testing.T) {
 		checkAbsent(t, "chidoli")
 		makeResultsTestDir(t, cacheBase)
 		checkStoredResultsAllowed(t, source, cache)
+	})
+	t.Run("absolute XDG with missing parent", func(t *testing.T) {
+		missingBase := filepath.Join(dir, "missing-cache-base")
+		t.Setenv("XDG_CACHE_HOME", missingBase)
+		checkStoredResultsError(t, "run", source, "--record", filepath.Join(missingBase, "chidoli", "x.rec"))
+		checkAbsent(t, missingBase)
 	})
 	t.Run("relative XDG uses HOME", func(t *testing.T) {
 		t.Setenv("XDG_CACHE_HOME", "relative")
