@@ -8,9 +8,11 @@ import (
 )
 
 type local struct {
-	typ     *checkedType
-	binding *ast.Binding // nil for a parameter, range counter, payload or arena
-	mutable bool
+	typ        *checkedType
+	binding    *ast.Binding // nil for a parameter, range counter, payload or arena
+	mutable    bool
+	rangeProof *rangeProof
+	mutUses    int
 }
 
 func (c *checker) checkBodies(program *ast.Program) {
@@ -123,6 +125,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 		}
 	case *ast.For:
 		mark := len(c.localNames)
+		var proof *rangeProof
 		if n.Start != nil {
 			start, end := c.pair(n.Start, n.End, nil, false)
 			t := unknown
@@ -133,12 +136,23 @@ func (c *checker) statement(stmt ast.Stmt) {
 					c.error(anchor(n.Start), "E4001", "range bounds must be integers", "")
 				}
 			}
+			if c.checks != nil && t != unknown {
+				proof = c.rangeBounds(n)
+			}
 			c.declareLocal(n.Counter, t, nil)
+			if counter := c.locals[n.Counter.Text]; counter != nil && len(c.localNames) > mark {
+				counter.rangeProof = proof
+			}
 			c.bodyInfo.counters[n] = t
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}
 		c.block(n.Body)
+		if proof != nil && proof.view != nil && proof.view.mutUses == proof.mutUses {
+			for _, at := range proof.listIndices {
+				delete(c.checks, at)
+			}
+		}
 		c.leaveScope(mark)
 	case *ast.Jump:
 		switch n.Keyword {
@@ -248,6 +262,9 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 	if !base.known() || !i.known() {
 		return invalid()
 	}
+	if c.checks != nil {
+		c.planIndex(n, base, i)
+	}
 	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ.kind == stringKind}
 }
 
@@ -284,6 +301,10 @@ func (c *checker) assignment(n *ast.Assign) {
 		c.numericOperator(op, left, right)
 	default:
 		panic("unexpected assignment operator")
+	}
+	if c.checks != nil && left.known() && n.Op.Kind != "=" {
+		op := lexer.Kind(strings.TrimSuffix(string(n.Op.Kind), "="))
+		c.planArithmetic(n.Op.Position, op, left.typ, n.Value)
 	}
 }
 

@@ -176,6 +176,7 @@ type checker struct {
 	lengthLiteral *bool // Set by a struct literal or case value while typing a length.
 	bodyInfo      *bodyInfo
 	copies        map[lexer.Position]*checkedType
+	checks        map[lexer.Position]runtimeChecks
 }
 
 // Check stops at the first failing phase. Commands use the section 17
