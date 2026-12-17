@@ -32,6 +32,7 @@ func ungroup(e ast.Expr) ast.Expr {
 func anchor(e ast.Expr) lexer.Position {
 	for {
 		// exhaustiveness: omit *Group
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := ungroup(e).(type) {
 		case *ast.Binary:
 			e = n.Left
@@ -71,6 +72,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	}
 	var result expression
 	// exhaustiveness: omit *Group
+	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := ungroup(e).(type) {
 	case *ast.Name:
 		if local := c.locals[n.Token.Text]; local != nil {
@@ -277,6 +279,7 @@ func (c *checker) defaultExpr(e ast.Expr, want *checkedType) expression {
 
 func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 	// exhaustiveness: omit *Group
+	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := ungroup(e).(type) {
 	case *ast.ArrayLiteral:
 		if len(n.Elems) == 0 {

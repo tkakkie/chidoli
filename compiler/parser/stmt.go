@@ -6,8 +6,40 @@ import (
 )
 
 func stmtStart(kind lexer.Kind) bool {
-	return hasKind(kind, lexer.Identifier, "let", "var", "if", "for", "arena", "break", "continue", "return")
+	return statementParser(kind) != nil
 }
+
+func statementParser(kind lexer.Kind) func(*parser) ast.Stmt {
+	switch kind {
+	case lexer.Identifier:
+		return (*parser).exprStmt
+	case "let", "var":
+		return func(p *parser) ast.Stmt { return p.binding() }
+	case "if":
+		return func(p *parser) ast.Stmt { return p.ifStmt() }
+	case "for":
+		return func(p *parser) ast.Stmt { return p.forStmt() }
+	case "arena":
+		return func(p *parser) ast.Stmt { return p.arenaStmt() }
+	case "match":
+		return (*parser).matchStmt
+	case "defer":
+		return (*parser).deferStmt
+	case "break", "continue", "return":
+		return (*parser).jumpStmt
+	default:
+		return nil
+	}
+}
+
+type bodyKind uint8
+
+const (
+	blockBody bodyKind = iota
+	structBody
+	unionBody
+	matchBody
+)
 
 func hasKind(kind lexer.Kind, choices ...lexer.Kind) bool {
 	for _, choice := range choices {
@@ -20,12 +52,15 @@ func hasKind(kind lexer.Kind, choices ...lexer.Kind) bool {
 
 func (p *parser) checkLeadingOperator() {
 	t := p.peek()
+	if t.Kind == "?" {
+		fail(t, "E2007", "line starts with ?", helpQuestion)
+	}
 	if binaryPrecedence[t.Kind] != 0 || hasKind(t.Kind, "~", ".") {
 		fail(t, "E2007", "statement starts with an operator", helpOperator)
 	}
 }
 
-func (p *parser) openBody(fields bool) lexer.Token {
+func (p *parser) openBody(kind bodyKind) lexer.Token {
 	t := p.afterNL()
 	if t.Kind == "{" {
 		if p.peek().Kind == lexer.NL || p.prev().Line != t.Line {
@@ -34,33 +69,35 @@ func (p *parser) openBody(fields bool) lexer.Token {
 		p.mark(p.next, BodyOpen)
 		return p.take()
 	}
-	if !fields && stmtStart(t.Kind) {
+	if kind == blockBody && stmtStart(t.Kind) {
 		fail(t, "E2004", "expected a block", "")
 	}
 	p.expected("expected {")
 	panic("unreachable")
 }
 
-func (p *parser) firstInBody(open lexer.Token, fields bool) {
+func (p *parser) firstInBody(open lexer.Token, kind bodyKind) {
 	next := p.peek()
 	if next.Line != open.Line || hasKind(next.Kind, "}", lexer.EOF) {
 		return
 	}
 	switch {
-	case fields && next.Kind == ",":
+	case kind == structBody && next.Kind == ",":
 		fail(next, "E2006", "unexpected comma in struct body", helpField)
-	case fields && next.Kind == lexer.Identifier:
-		fail(next, "E2006", "field must start on a new line", "")
-	case !fields && stmtStart(next.Kind):
+	case kind != blockBody && hasKind(next.Kind, lexer.Identifier, ","):
+		fail(next, "E2006", "body item must start on a new line", "")
+	case kind == blockBody && stmtStart(next.Kind):
 		fail(next, "E2006", "statement must start on a new line", helpStmt)
-	case !fields && next.Kind == "else":
+	case kind == blockBody && next.Kind == "else":
 		fail(next, "E2003", "unexpected else", helpElse)
+	case kind == matchBody && next.Kind == "else":
+		fail(next, "E2001", "expected a match arm", helpArm)
 	default:
 		p.expected("expected a new line after {")
 	}
 }
 
-func (p *parser) endItem(fields bool) {
+func (p *parser) endItem(kind bodyKind) {
 	if p.accept(lexer.NL) {
 		return
 	}
@@ -68,11 +105,11 @@ func (p *parser) endItem(fields bool) {
 	switch {
 	case t.Kind == "}":
 		fail(t, "E2006", "closing brace must start its line", "")
-	case fields && t.Kind == ",":
+	case kind == structBody && t.Kind == ",":
 		fail(t, "E2006", "unexpected comma after field", helpField)
-	case fields && t.Kind == lexer.Identifier:
-		fail(t, "E2006", "field must start on a new line", "")
-	case !fields && stmtStart(t.Kind):
+	case (kind == structBody || kind == unionBody) && hasKind(t.Kind, lexer.Identifier, ","):
+		fail(t, "E2006", "body item must start on a new line", "")
+	case kind == blockBody && stmtStart(t.Kind) && p.prev().Kind != "?":
 		fail(t, "E2006", "statement must start on a new line", helpStmt)
 	default:
 		p.expected("expected a statement terminator")
@@ -84,19 +121,18 @@ func (p *parser) closeBody(allowElse bool) lexer.Token {
 	close := p.expect("}")
 	next := p.peek()
 	if next.Line == close.Line && !hasKind(next.Kind, lexer.NL, lexer.EOF) && !(allowElse && next.Kind == "else") {
-		rejectUnsupportedToken(next)
 		fail(next, "E2006", "unexpected token after closing brace", "")
 	}
 	return close
 }
 
 func (p *parser) block(allowElse bool) *ast.Block {
-	open := p.openBody(false)
+	open := p.openBody(blockBody)
 	b := &ast.Block{At: ast.At(open.Position)}
-	p.firstInBody(open, false)
+	p.firstInBody(open, blockBody)
 	for p.peek().Kind != "}" {
 		b.Stmts = append(b.Stmts, p.statement())
-		p.endItem(false)
+		p.endItem(blockBody)
 	}
 	b.Close = p.closeBody(allowElse).Position
 	return b
@@ -106,29 +142,22 @@ func (p *parser) statement() ast.Stmt {
 	p.mark(p.next, Item)
 	p.checkLeadingOperator()
 	t := p.peek()
-	at := ast.At(t.Position)
-	switch t.Kind {
-	case "let", "var":
-		return p.binding()
-	case "if":
-		return p.ifStmt()
-	case "for":
-		return p.forStmt()
-	case "arena":
-		return p.arenaStmt()
-	case "break", "continue", "return":
-		p.take()
-		jump := &ast.Jump{At: at, Keyword: t.Kind}
-		if t.Kind == "return" && (startsExpr(p.peek().Kind) || p.peek().Kind == "if") {
-			jump.Value = p.expression(false, false)
-		}
-		return jump
-	case "else":
+	if t.Kind == "else" {
 		fail(t, "E2003", "unexpected else", helpElse)
-	default:
-		return p.exprStmt()
 	}
-	panic("unreachable")
+	if parse := statementParser(t.Kind); parse != nil {
+		return parse(p)
+	}
+	return p.exprStmt()
+}
+
+func (p *parser) jumpStmt() ast.Stmt {
+	t := p.take()
+	jump := &ast.Jump{At: ast.At(t.Position), Keyword: t.Kind}
+	if next := p.peek().Kind; t.Kind == "return" && (startsExpr(next) || hasKind(next, "if", "match")) {
+		jump.Value = p.expression(false, false)
+	}
+	return jump
 }
 
 func (p *parser) ifStmt() *ast.If {
@@ -190,6 +219,58 @@ func (p *parser) arenaStmt() *ast.Arena {
 	return a
 }
 
+func (p *parser) matchStmt() ast.Stmt {
+	start := p.take()
+	p.recordPending(start)
+	m := &ast.Match{At: ast.At(start.Position), Value: p.expression(true, false)}
+	open := p.openBody(matchBody)
+	p.firstInBody(open, matchBody)
+	for p.peek().Kind != "}" {
+		p.mark(p.next, Item)
+		if p.peek().Kind == "else" {
+			fail(p.peek(), "E2001", "expected a match arm", helpArm)
+		}
+		name := p.expect(lexer.Identifier)
+		checkCount(name, len(m.Arms), maxMembers, "arms")
+		pattern := ast.Pattern{At: ast.At(name.Position), Case: name}
+		if p.accept(".") {
+			pattern.Union = name
+			pattern.Case = p.expect(lexer.Identifier)
+		}
+		if p.accept("(") {
+			p.mark(p.next-1, TightBefore)
+			p.inside()
+			pattern.Binding = p.expect(lexer.Identifier)
+			p.expectInside(")")
+		}
+		m.Arms = append(m.Arms, ast.Arm{Pattern: pattern, Body: p.block(false)})
+		p.expect(lexer.NL)
+	}
+	p.closeBody(false)
+	return m
+}
+
+func (p *parser) deferStmt() ast.Stmt {
+	start := p.take()
+	p.recordPending(start)
+	name := p.expect(lexer.Identifier)
+	if !typeName(name) {
+		p.checkMethodSuffix()
+	}
+	call := p.call(name, p.exprAt(name.Position))
+	p.checkMethodSuffix()
+	return &ast.Defer{At: ast.At(start.Position), Call: call}
+}
+
+func (p *parser) checkMethodSuffix() {
+	if p.peek().Kind == "." {
+		field := p.tokens[p.next+1]
+		if field.Kind == lexer.Identifier && p.tokens[p.next+2].Kind == "(" {
+			methodSyntax(p.peek(), field)
+		}
+	}
+}
+
 func (p *parser) exprStmt() ast.Stmt {
 	start := p.peek()
 	e := p.expression(false, false)
@@ -205,7 +286,7 @@ func (p *parser) exprStmt() ast.Stmt {
 	if hasKind(p.peek().Kind, lexer.NL, lexer.EOF) {
 		fail(start, "E2008", "expression used as a statement", helpValue)
 	}
-	p.endItem(false)
+	p.endItem(blockBody)
 	panic("unreachable")
 }
 
@@ -223,7 +304,8 @@ func isTarget(e ast.Expr) bool {
 			e = n.Base
 		case *ast.Index:
 			e = n.Base
-		case *ast.Literal, *ast.Group, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral:
+		case *ast.Literal, *ast.Group, *ast.Unary, *ast.Binary, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral,
+			*ast.CaseValue, *ast.Propagate:
 			return false
 		default:
 			panic("unexpected assignment target node")

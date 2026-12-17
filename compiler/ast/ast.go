@@ -54,6 +54,8 @@ type Program struct {
 	Decls []Decl
 	// ExprCount is the number of expressions, with IDs starting at zero.
 	ExprCount int
+	// PendingSyntax is the first use of syntax that has no checker support yet.
+	PendingSyntax lexer.Position
 }
 
 type Function struct {
@@ -68,6 +70,32 @@ type Struct struct {
 	At
 	Name   lexer.Token
 	Fields []Member
+}
+
+type Union struct {
+	At
+	Name  lexer.Token
+	Cases []UnionCase
+}
+
+type UnionCase struct {
+	At
+	Name    lexer.Token
+	Payload Type
+}
+
+type Distinct struct {
+	At
+	Name lexer.Token
+	Base Type
+}
+
+type Extern struct {
+	At
+	Symbol lexer.Token
+	Name   lexer.Token
+	Params []Member
+	Result Type
 }
 
 // Member is a parameter or a declared struct field.
@@ -89,6 +117,9 @@ type Binding struct {
 
 func (*Function) decl() {}
 func (*Struct) decl()   {}
+func (*Union) decl()    {}
+func (*Distinct) decl() {}
+func (*Extern) decl()   {}
 func (*Binding) decl()  {}
 func (*Binding) stmt()  {}
 
@@ -113,10 +144,22 @@ type ListType struct {
 	Elem Type
 }
 
-func (*NamedType) typ() {}
-func (*ArrayType) typ() {}
-func (*SliceType) typ() {}
-func (*ListType) typ()  {}
+type OptionType struct {
+	At
+	Elem Type
+}
+
+type ResultType struct {
+	At
+	Elem, Error Type
+}
+
+func (*NamedType) typ()  {}
+func (*ArrayType) typ()  {}
+func (*SliceType) typ()  {}
+func (*ListType) typ()   {}
+func (*OptionType) typ() {}
+func (*ResultType) typ() {}
 
 type Block struct {
 	At
@@ -159,6 +202,28 @@ type Arena struct {
 	Body     *Block
 }
 
+type Match struct {
+	At
+	Value Expr
+	Arms  []Arm
+}
+
+type Arm struct {
+	Pattern
+	Body *Block
+}
+
+type Pattern struct {
+	At
+	Union, Case lexer.Token // Union is zero for an unqualified case.
+	Binding     lexer.Token // Zero for a pattern without a payload binding.
+}
+
+type Defer struct {
+	At
+	Call *Call
+}
+
 type Jump struct {
 	At
 	Keyword lexer.Kind // break, continue or return.
@@ -170,6 +235,8 @@ func (*CallStmt) stmt() {}
 func (*If) stmt()       {}
 func (*For) stmt()      {}
 func (*Arena) stmt()    {}
+func (*Match) stmt()    {}
+func (*Defer) stmt()    {}
 func (*Jump) stmt()     {}
 
 type Name struct {
@@ -248,6 +315,19 @@ type Index struct {
 	Index Expr
 }
 
+type CaseValue struct {
+	ExprAt
+	Union, Case lexer.Token
+	Open        lexer.Position // Zero when no parentheses were written.
+	Args        []Expr
+}
+
+type Propagate struct {
+	ExprAt
+	Value    Expr
+	Question lexer.Position
+}
+
 func (*Name) expr()          {}
 func (*Literal) expr()       {}
 func (*Group) expr()         {}
@@ -258,3 +338,5 @@ func (*ArrayLiteral) expr()  {}
 func (*StructLiteral) expr() {}
 func (*Field) expr()         {}
 func (*Index) expr()         {}
+func (*CaseValue) expr()     {}
+func (*Propagate) expr()     {}

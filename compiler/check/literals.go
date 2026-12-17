@@ -29,6 +29,7 @@ func foldedLiteral(n *ast.Unary) *ast.Literal {
 }
 
 func (c *checker) literalKind(e ast.Expr) literalClass {
+	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := e.(type) {
 	case *ast.Literal:
 		switch n.Token.Kind {
@@ -76,6 +77,7 @@ walk:
 			kind = cached
 			break
 		}
+		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := e.(type) {
 		case *ast.Group:
 			stack = append(stack, n)
@@ -123,6 +125,7 @@ walk:
 
 func (c *checker) literalExpr(e ast.Expr, t *checkedType) expression {
 	// exhaustiveness: omit *ArrayLiteral *Call *Field *Index *Name *StructLiteral
+	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := e.(type) {
 	case *ast.Group:
 		return c.literalExpr(n.Value, t)
