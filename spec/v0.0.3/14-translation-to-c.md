@@ -18,7 +18,7 @@ constants, parameters, locals, loop variables, payload names and arenas — is e
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
 keyword, a C library name, a runtime name or a temporary. Runtime identifiers use the prefix `chd_`.
 Temporaries use `chdt_<n>`. (A plain `u_` prefix would collide with system
-typedefs such as `u_int` and `u_char`.) External functions are in 19.1. Every function and object of the C is
+typedefs such as `u_int` and `u_char`.) External functions are in 19.1. Every function and object that the C defines is
 `static`, except `main` and what the sanitizers look up by name (14.10), so no name clashes with one in a file of `--link`.
 
 **14.3** Types:

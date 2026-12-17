@@ -196,7 +196,7 @@ and `let top = saturating_add(1, 2)` at top level (E7002).
 **10.9** External functions. A call of an external function (3.21) is checked like a call of a user
 function (6.19, 7.4). At run time its arguments are evaluated from left to right, then the C function
 is called with them. There is no stack check (11.3).
-All calls come from one thread, on macOS the main thread of the process (14.7).
+All calls come from one thread, on macOS the main thread of the process (14.7; not in the AddressSanitizer build of the development CI, which is no option of the compiler).
 
 The declaration stands for a C function with these types, in the order of the parameters:
 
