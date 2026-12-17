@@ -13,8 +13,9 @@ code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.0.2](../v0.0.2/README.md), revision 7: until a section is
 changed for v0.0.3, its text is the one of v0.0.2 and names that version.
 
-The syntax is confirmed, apart from that of the checked index types; its forms are in
-[`docs/design/syntax-v0.0.3.md`](../../docs/design/syntax-v0.0.3.md).
+The new syntax is confirmed, apart from that of the checked index types. Its
+design is in [`docs/design/syntax-v0.0.3.md`](../../docs/design/syntax-v0.0.3.md);
+the sections take it up one after the other.
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
