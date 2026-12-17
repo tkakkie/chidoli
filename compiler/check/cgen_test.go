@@ -52,6 +52,31 @@ fn main() {
 	}
 }
 
+func TestCDedicatedParameterSlots(t *testing.T) {
+	const source = `fn one(x: i64) -> i64 {
+    return x
+}
+
+fn pair(x: i64, y: i64) -> i64 {
+    return x + y
+}
+
+fn main() {
+    print(pair(one(one(1)), pair(2, 3)))
+}
+`
+	var out strings.Builder
+	_, diagnostic, err := Translate(parse(t, source), "slots.chi", false, &out)
+	if err != nil || diagnostic != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	for _, callee := range []string{"one", "pair"} {
+		if got := strings.Count(out.String(), "\nchd_params_"+callee+" chdt_"); got != 2 {
+			t.Errorf("found %d %s structs, want one for each of the two calls", got, callee)
+		}
+	}
+}
+
 type cWriteFunc func([]byte) (int, error)
 
 func (write cWriteFunc) Write(p []byte) (int, error) { return write(p) }

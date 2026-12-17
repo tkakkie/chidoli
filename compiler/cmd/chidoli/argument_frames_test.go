@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -120,5 +123,151 @@ fn main() {
 }
 `, tc.middle), tc.want, tc.stop)
 		})
+	}
+}
+
+const dedicatedCallCount = 64
+
+func TestParameterSlotLifetimes(t *testing.T) {
+	// Rules 6.19, 14.6, 14.7 and 14.15.
+	const prelude = "fn warm() {}\n\n"
+	// Consume the dedicated calls in the function under test.
+	warmup := strings.Repeat("    warm()\n", dedicatedCallCount)
+	for _, tc := range []struct{ name, source, want string }{
+		{"nested", `fn f(x: i64, y: i64) -> i64 {
+    return x * 10 + y
+}
+
+fn main() {
+%s    print(f(f(1, 2), f(3, 4)))
+}
+`, "154\n"},
+		{"call in a borrowed index", `fn f(x: i64, y: ref i64) -> i64 {
+    return x + y
+}
+
+fn main() {
+%s    let zero = 0
+    let values = [7, 8]
+    print(f(10, values[f(0, zero)]))
+}
+`, "17\n"},
+		{"defer", `fn f(x: i64, y: i64) -> i64 {
+    return x * 10 + y
+}
+
+fn show(x: i64) {
+    print(x)
+}
+
+fn main() {
+%s    var x: i64 = 1
+    defer show(f(x, f(2, 3)))
+    defer show(f(4, 5))
+    show(f(6, 7))
+    x = 8
+}
+`, "67\n45\n103\n"},
+		{"loop", `fn f(x: i64, y: i64) -> i64 {
+    return x + y
+}
+
+fn main() {
+%s    for i in f(0, 0)..f(1, f(2, 0)) {
+        print(f(i, f(2, i)))
+    }
+}
+`, "2\n4\n6\n"},
+		{"propagation", `fn f(x: i64, y: i64) -> Option[i64] {
+    if y < 0 {
+        return None
+    }
+    return Some(x * 10 + y)
+}
+
+fn show(x: Option[i64]) {
+    match x {
+        None {
+            print("none")
+        }
+        Some(value) {
+            print(value)
+        }
+    }
+}
+
+fn attempt(y: i64) -> Option[i64] {
+%s    defer show(f(4, 5))
+    return f(1, f(2, y)?)
+}
+
+fn main() {
+    show(attempt(3))
+    show(attempt(-1))
+}
+`, "45\n33\n45\nnone\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, prelude+fmt.Sprintf(tc.source, warmup), tc.want, "")
+		})
+	}
+}
+
+func TestStreamedParameterSlots(t *testing.T) {
+	const prelude = `fn warm() {}
+
+fn f(x: i64, y: i64) -> i64 {
+    return x * 10 + y
+}
+
+`
+	cases := []struct {
+		name       string
+		statements int
+	}{{"first", 4000}, {"second", 100}}
+	var source strings.Builder
+	source.WriteString(prelude)
+	for _, tc := range cases {
+		fmt.Fprintf(&source, "fn %s() -> i64 {\n    var sum = 0\n", tc.name)
+		source.WriteString(strings.Repeat("    warm()\n", dedicatedCallCount-1))
+		source.WriteString(strings.Repeat("    sum += f(f(1, 2), f(3, 4))\n", tc.statements))
+		source.WriteString("    return sum\n}\n\n")
+	}
+	source.WriteString("fn main() {\n    print(first())\n    print(second())\n}\n")
+	path := filepath.Join(t.TempDir(), "streamed.c")
+	runProgram(t, source.String(), "616000\n15400\n", "", "--emit-c", path)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration := regexp.MustCompile(`(?m)^chd_params_f (chdt_[0-9]+);$`)
+	call := regexp.MustCompile(`chdu_f\(&(chdt_[0-9]+)\)`)
+	code := string(raw)
+	for _, tc := range cases {
+		_, rest, found := strings.Cut(code, " chdu_"+tc.name+"(void) {\n")
+		body, _, ended := strings.Cut(rest, "\n}\n")
+		if !found || !ended {
+			t.Fatalf("missing body of %s", tc.name)
+		}
+		if got, want := len(body) > 1<<20, tc.name == "first"; got != want {
+			t.Fatalf("%s: body has %d bytes, want streamed = %t", tc.name, len(body), want)
+		}
+		declared, used := make(map[string]bool), make(map[string]bool)
+		for _, match := range declaration.FindAllStringSubmatch(body, -1) {
+			declared[match[1]] = true
+		}
+		calls := call.FindAllStringSubmatch(body, -1)
+		for _, match := range calls {
+			used[match[1]] = true
+		}
+		if len(declared) != 3 || len(calls) != tc.statements*3 || !maps.Equal(declared, used) {
+			t.Fatalf("%s: got %d declarations and %d calls, declared %v, used %v", tc.name, len(declared), len(calls), declared, used)
+		}
+		// Call 64 is the outer call, emitted after calls 65 and 66.
+		// Its dedicated struct lets both inner calls use the same shared slot.
+		firstInner, secondInner, outer := calls[0][1], calls[1][1], calls[2][1]
+		if firstInner != secondInner || strings.Count(body, "&"+outer+")") != 1 {
+			t.Errorf("%s: wrong slots across the cutoff: %s, %s, %s", tc.name, firstInner, secondInner, outer)
+		}
 	}
 }
