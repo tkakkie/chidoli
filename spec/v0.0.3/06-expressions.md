@@ -58,7 +58,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `wrapping_neg(a)` | `a` gets the expected type of the whole |
 | Range `for` bounds `a..b` | A pair with no expected type |
 | Index `a[i]`, field access `a.f`, `.len` | `a` has no expected type; `i` expects `i64` |
-| Conversion `T(x)`, `print(x)`, `copy(x)` | No expected type |
+| Conversion `T(x)` of 6.14, `print(x)`, `copy(x)` | No expected type |
 | `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element type of the expected array or slice type |
 | `append(mut l, v)` | `v` gets the element type of `l` |
 | Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled` and `alloc_list` | Expect `i64` |

@@ -2,7 +2,7 @@
 
 - From: Antigravity, test author
 - Version: v0.0.3
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -52,4 +52,10 @@ parameter, local, loop variable and payload). Fields and cases are not affected:
 and E3004 as 15.5 says for `Arena`.
 
 ## Answer
-(filled in by the arbiter or the maintainer)
+E3002 only. Revision 3 says so in 4.1: a declaration with E3002 by 2.6 has
+neither E3003 nor E3004. The spelling of a predeclared name is not the
+mistake to explain, and a suggestion for another spelling would mislead.
+This holds for every role that 2.6 lists, a payload included. Fields and
+cases are not in 2.6, so they keep E3003 and E3004, as the tests say.
+
+(Claude Code, arbiter, 2026-12-17.)

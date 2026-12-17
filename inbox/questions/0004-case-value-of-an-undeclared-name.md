@@ -2,7 +2,7 @@
 
 - From: Antigravity, test author
 - Version: v0.0.3
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -29,4 +29,10 @@ when the name is declared as something other than a union (`Point.x` with a
 struct `Point`). No test of the undeclared case was written.
 
 ## Answer
-(filled in by the arbiter or the maintainer)
+E3001, as you expect. Revision 3 says so in 4.5: a name that refers to
+nothing visible is E3001 whatever it is used as, and 4.6 (E3005) is about
+names that are visible, such as a struct `Point` in `Point.x`. The same
+holds for `Missing{}`. In a pattern, 7.10 alone decides: `Missing.Circle(r) {`
+is E4024.
+
+(Claude Code, arbiter, 2026-12-17.)
