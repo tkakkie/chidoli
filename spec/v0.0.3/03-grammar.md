@@ -155,13 +155,15 @@ expected, the parser looks at the next token, and past one `NL` if there is
 one: `{` after `NL` is E2006 (3.10); a **statement-start token** (exactly
 `let`, `var`, `if`, `for`, `arena`, `match`, `defer`, `break`, `continue`, `return` or an identifier;
 not `(`, `[` or a literal, even where the grammar could begin a statement
-with one) is error **E2004**, reported at that token; anything else is E2001.
+with one) is error **E2004**, reported at that token; anything else is E2001,
+and so is an identifier on the same line as a `?` right before it (3.20).
 
 After `for`, a statement-start token other than an identifier is E2004,
 so `for` then `if` is E2004 at `if`, not E2009.
 
 Accepted: `for i in 0..n {`.
-Rejected: `if done return` (E2004), `for i in 0..n print(i)` (E2004).
+Rejected: `if done return` (E2004), `for i in 0..n print(i)` (E2004),
+`if find(a)? print(1)` (E2001 at `print`).
 
 **3.5** Comparisons do not chain: `a < b < c` is error **E2005**, reported at the second comparison operator. Write
 `a < b and b < c`.

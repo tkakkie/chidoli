@@ -5,13 +5,15 @@ Functions (external ones too), global constants, parameters, locals, loop variab
 match `[a-z][a-z0-9]*(_[a-z0-9]+)*` (snake_case: lower case words joined by
 single underscores) — otherwise **E3003**. The names of structs, unions, distinct types and the cases of a union match
 `[A-Z][A-Za-z0-9]*` (PascalCase) — otherwise **E3004**. The names in 2.6 are
-predeclared and keep their spelling. Field names live only inside their
+predeclared and keep their spelling: a declaration with E3002 by 2.6 has
+neither E3003 nor E3004. Field names live only inside their
 struct, and case names only inside their union: they must be distinct within it
 (5.2, 5.13) but may equal any other name, including a predeclared one.
 
 Accepted: `fn update_particles()`, `struct ParticleSet`, `let max_speed = 2.0`.
 Rejected: `fn updateParticles()` (E3003), `struct particle_set` and a case `none` (E3004),
-`let MAX_SPEED = 2.0` (E3003), `var x__y = 0` (E3003).
+`let MAX_SPEED = 2.0` (E3003), `var x__y = 0` (E3003),
+`let Some = 1` and `struct ok_or {` (E3002 only).
 
 **4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, global `let`s) are visible
 in the whole file, regardless of order. Two top-level declarations with the
@@ -105,10 +107,14 @@ fn main() {
 }
 ```
 
-**4.5** A name that refers to nothing visible is error **E3001**.
+**4.5** A name that refers to nothing visible is error **E3001**, whatever it
+is used as; 4.6 is about names that are visible. The case in a pattern
+follows 7.10 alone, and a field or case after a `.` is looked up in its type
+(E4005: 5.13, 6.11).
 
 Accepted: `print(count)` after `let count = 1`.
-Rejected: `print(count)` with no `count` declared (E3001), `prnt(1)` (E3001).
+Rejected: `print(count)` with no `count` declared (E3001), `prnt(1)` (E3001),
+`Missing.Circle(1.0)` and `Missing{}` with no `Missing` declared (E3001).
 
 **4.6** A name used in the wrong role — the name of a type used
 as a value, a variable, function or built-in name used as a type, a function

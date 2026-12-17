@@ -280,7 +280,7 @@ row).
 | `++`, `--` | E1003 | Write `x += 1` or `x -= 1`. |
 | `:=` | E1003 | Write `let x = ...` or `var x = ...`. |
 | `..=` | E1003 | Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow. |
-| `?.` | E1003 | Give the value a name first: `let x = a?`, then `x.f`. |
+| `?.` | E1003 | Give the value a name first: `let x = a?`, then `x.f`. Before the `..` of a range, write a space: `a? ..n`. |
 | `??` | E1003 | There is no operator for a default. Write a `match` with an arm for `None`. |
 | An operand right after `?` (`c ? a : b`) | E2001 | There is no ternary operator. Use `select(c, a, b)` or `if`. |
 | A case without an arm | E4026 | Write an arm for each case that is missing: they are named in the order of the declaration, `None` before `Some` and `Ok` before `Err`. |
