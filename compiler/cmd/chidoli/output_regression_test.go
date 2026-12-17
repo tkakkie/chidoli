@@ -274,6 +274,21 @@ func TestBuildRejectsOutputSwappedAfterReservation(t *testing.T) {
 	}
 }
 
+func TestWriteCRemovesReservationAfterCopyError(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "out.c")
+	out := &outputFile{path: path, resolved: path}
+	if err := out.reserve(); err != nil {
+		t.Fatal(err)
+	}
+	outputs := buildOutputs{c: out}
+	if err := out.write(dir, false); !errors.Is(err, syscall.EISDIR) {
+		t.Fatalf("write returned %v, want a directory read error", err)
+	}
+	outputs.cleanup()
+	checkAbsent(t, path)
+}
+
 type readFunc func([]byte) (int, error)
 
 func (read readFunc) Read(p []byte) (int, error) { return read(p) }

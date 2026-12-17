@@ -121,6 +121,15 @@ func (*Extern) decl()   {}
 func (*Binding) decl()  {}
 func (*Binding) stmt()  {}
 
+// Built-in type names with special syntax or type rules.
+const (
+	StringName = "str"
+	ArenaName  = "Arena"
+	ListName   = "List"
+	OptionName = "Option"
+	ResultName = "Result"
+)
+
 type NamedType struct {
 	At
 	Name lexer.Token

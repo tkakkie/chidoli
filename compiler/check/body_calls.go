@@ -19,6 +19,7 @@ type builtin struct {
 	valueContext bool     // Preserve the expected type when defaulting a value.
 	viewContext  typeKind // Required result kind of an allocation.
 	borrowString bool     // Borrow string arguments and pass other arguments by value.
+	reuseArgSlot bool     // The argument's temporary also holds the result.
 	params       []builtinParam
 }
 
@@ -38,7 +39,7 @@ var builtins = map[string]builtin{
 	"print":          {arity: 1, noResult: true, borrowString: true},
 	"assert":         {arity: 1, noResult: true},
 	"select":         {arity: 3},
-	"copy":           {arity: 1, constant: true},
+	"copy":           {arity: 1, constant: true, reuseArgSlot: true},
 	"zeroed":         {constant: true, valueContext: true},
 	"filled":         {arity: 1, constant: true, valueContext: true},
 	"clock_ns":       {},
