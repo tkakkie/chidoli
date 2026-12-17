@@ -1,0 +1,389 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// The supervisor runs a command so that neither it nor anything it starts
+// outlives the supervisor's caller. orchestrate-lock.sh hold and
+// run-agent.sh use it:
+//
+//	tool supervise <caller-pid> <limit-seconds|0> <grace-seconds> -- <command> ...
+//
+// <caller-pid> is the PID of the script that starts it ($$); if that is not
+// the supervisor's parent any more, nothing is started (exit 125). The times
+// are whole numbers below 2^31.
+// The supervisor puts itself in a process group of its own and the command
+// in another, with default signal handling. While the command runs, it
+// notes every process that belongs to it, by PID and start time, about every
+// half second: the command's process group and every descendant, so it still
+// knows a process that later moves to another process group or is left as
+// an orphan. On Linux it also finds every process carrying an environment
+// mark (CHIDOLI_SUPERVISED_<id>=1) that the command's descendants inherit.
+// It stops all of them:
+//   - when the time limit is reached: exit 124;
+//   - when the supervisor gets HUP, INT or TERM: exit 128 + the signal;
+//   - within a fifth of a second after its caller dies, even by SIGKILL and
+//     even if nobody reaps the caller (the supervisor is re-parented): 125;
+//   - when the command exits: whatever it left behind is stopped, and the
+//     supervisor exits with the command's status (128 + signal if killed);
+//   - when the anchor (below) does not start within ten seconds: 2.
+//
+// A command that cannot be started gives 127.
+// If a process scan fails, the command's process group is still stopped.
+// The command's process group is kept by an anchor process until the end,
+// so its number is never reused while it may be signalled; processes are
+// known by PID and start time (on Linux in clock ticks).
+// Stopping: everything found is frozen (SIGSTOP), sent TERM and CONT, given
+// <grace> seconds, then killed (KILL). Works on Linux and macOS.
+//
+// One kind of process can be missed: one that leaves the command's process
+// group and loses its parent before the first scan after its start, which
+// takes about half a second. On Linux it must also have cleared its
+// environment. Catching those needs containment by the system.
+type supervisor struct {
+	pid    int            // the command, and its process group
+	anchor int            // keeps the process group; 0 if it did not start
+	mark   string         // the environment variable of the command
+	known  map[int]string // PID and start time of every process seen as ours
+	scanOK bool           // the last scan worked
+	warned bool
+}
+
+const (
+	callerGone = 125
+	timeLimit  = 124
+	notFound   = 127
+
+	anchorWait = 10 * time.Second
+)
+
+func supervise(args []string) (int, error) {
+	if len(args) < 5 || args[3] != "--" {
+		return 2, errors.New("usage: supervise <caller-pid> <limit-seconds|0> <grace-seconds> -- <command> ...")
+	}
+	n, err := numbers(args[:3])
+	if err != nil {
+		return 2, err
+	}
+	caller, limit, grace, command := n[0], n[1], time.Duration(n[2])*time.Second, args[4:]
+	if args[0][0] == '0' {
+		return 2, errors.New("not a PID: " + args[0])
+	}
+	if syscall.Getppid() != caller { // it died before we started
+		return callerGone, nil
+	}
+	signals := make(chan os.Signal, 1) // keeps the first
+	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	// No error matters here: a group leader stays one.
+	_ = syscall.Setpgid(0, 0)
+
+	s := &supervisor{
+		mark:  fmt.Sprintf("CHIDOLI_SUPERVISED_%d_%d", os.Getpid(), time.Now().UnixNano()),
+		known: map[int]string{},
+	}
+	path, err := exec.LookPath(command[0])
+	if err != nil && !errors.Is(err, exec.ErrDot) { // a relative entry of PATH is fine
+		return notFound, err
+	}
+	// Signals with a handler, and those the Go runtime handles, get their
+	// default handling in the command. QUIT may still be ignored.
+	if signal.Ignored(syscall.SIGQUIT) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGQUIT)
+	}
+	s.pid, err = syscall.ForkExec(path, command, &syscall.ProcAttr{
+		Env:   append(os.Environ(), s.mark+"=1"),
+		Files: []uintptr{0, 1, 2},
+		Sys:   &syscall.SysProcAttr{Setpgid: true},
+	})
+	if err != nil {
+		return notFound, fmt.Errorf("%s: %w", command[0], err)
+	}
+	// The command is not reaped yet, so its process group still exists even
+	// if it has ended already.
+	release, err := s.startAnchor()
+	if err != nil {
+		s.stopAll(grace)
+		s.reap(0)
+		return 2, fmt.Errorf("anchor: %w", err)
+	}
+	defer release()
+
+	var status syscall.WaitStatus
+	why, ended := 0, false
+	start := time.Now()
+	var scanned time.Time
+	for {
+		if status, ended = s.reap(syscall.WNOHANG); ended {
+			break
+		}
+		select {
+		case got := <-signals:
+			why = 128 + int(got.(syscall.Signal))
+		default:
+		}
+		if why != 0 {
+			break
+		}
+		if syscall.Getppid() != caller {
+			why = callerGone
+			break
+		}
+		if limit > 0 && time.Since(start) >= time.Duration(limit)*time.Second {
+			fmt.Fprintf(os.Stderr, "Reached the time limit of %d seconds; stopped the command.\n", limit)
+			why = timeLimit
+			break
+		}
+		if time.Since(scanned) >= 500*time.Millisecond {
+			s.members()
+			scanned = time.Now()
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	s.stopAll(grace)
+	if !ended {
+		status, _ = s.reap(0)
+	}
+	switch {
+	case why != 0:
+		return why, nil
+	case status.Signaled():
+		return 128 + int(status.Signal()), nil
+	}
+	return status.ExitStatus(), nil
+}
+
+// reap waits for the command; with WNOHANG it only looks. It reports whether
+// the command has ended.
+func (s *supervisor) reap(options int) (syscall.WaitStatus, bool) {
+	var status syscall.WaitStatus
+	for {
+		pid, err := syscall.Wait4(s.pid, &status, options, nil)
+		if err != syscall.EINTR {
+			return status, pid == s.pid
+		}
+	}
+}
+
+// startAnchor starts this program again as "tool anchor", which joins the
+// command's process group, so the group's number cannot be reused while it
+// may still be signalled. It returns once the anchor has joined. The anchor
+// ends when release is called, or by itself when the supervisor dies,
+// because that closes the pipe it reads.
+func (s *supervisor) startAnchor() (release func(), err error) {
+	self, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(self, "anchor", strconv.Itoa(s.pid))
+	cmd.Stderr = os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	s.anchor = cmd.Process.Pid
+	release = func() {
+		_ = cmd.Process.Kill()
+		_ = in.Close()
+		_ = cmd.Wait()
+	}
+	// A group-wide STOP from the command could keep the anchor from answering.
+	late := time.AfterFunc(anchorWait, func() { _ = cmd.Process.Kill() })
+	defer late.Stop()
+	if _, err := io.ReadFull(out, make([]byte, 1)); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// anchor joins the process group, says so with one byte, and keeps the
+// group in use until its input ends. It ignores the signals first: the
+// command may send them to its own group at any moment.
+func anchor(group string) (int, error) {
+	n, err := numbers([]string{group})
+	if err != nil {
+		return 2, err
+	}
+	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	if err := syscall.Setpgid(0, n[0]); err != nil {
+		return 2, err
+	}
+	if _, err := os.Stdout.Write([]byte{'\n'}); err != nil {
+		return 2, err
+	}
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+		return 2, err
+	}
+	return 0, nil
+}
+
+type process struct {
+	pid, parent, group int
+	start              string
+}
+
+// list returns the live processes, without the ps that lists them.
+func list() ([]process, error) {
+	ps := exec.Command("ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart=")
+	ps.Env = append(os.Environ(), "LC_ALL=C")
+	ps.Stderr = os.Stderr
+	out, err := ps.Output()
+	if err != nil {
+		return nil, err
+	}
+	var all []process
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 || strings.HasPrefix(f[3], "Z") {
+			continue
+		}
+		n, err := numbers(f[:3])
+		if err != nil || n[0] == ps.Process.Pid {
+			continue
+		}
+		// ps gives start times in seconds; Linux also gives clock ticks.
+		all = append(all, process{n[0], n[1], n[2], strings.Join(f[4:], " ") + ticks(n[0])})
+	}
+	if len(all) == 0 {
+		return nil, errors.New("ps listed nothing")
+	}
+	return all, nil
+}
+
+// ticks returns the start time in /proc/<pid>/stat, or "" without one.
+func ticks(pid int) string {
+	stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return ""
+	}
+	// The name, in parentheses, may hold anything; the start time is the
+	// 20th field after it.
+	f := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
+	if len(f) < 20 {
+		return ""
+	}
+	return " " + f[19]
+}
+
+// marked reports whether the process carries the mark (only on Linux).
+func (s *supervisor) marked(pid int) bool {
+	env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
+	return err == nil && strings.Contains("\x00"+string(env), "\x00"+s.mark+"=1\x00")
+}
+
+// members returns the live processes that are ours, and notes them: the
+// command's process group, processes noted before (same PID and start
+// time), on Linux those with the mark, and the descendants of all of them
+// and of the supervisor (one that was orphaned keeps its children).
+func (s *supervisor) members() []int {
+	all, err := list()
+	s.scanOK = err == nil
+	if err != nil {
+		if !s.warned {
+			fmt.Fprintln(os.Stderr, "supervise: could not list processes; stopping the process group only.")
+			s.warned = true
+		}
+		return nil
+	}
+	self := os.Getpid()
+	children := map[int][]int{}
+	start := map[int]string{}
+	queue := []int{self}
+	for _, p := range all {
+		children[p.parent] = append(children[p.parent], p.pid)
+		start[p.pid] = p.start
+		if p.group == s.pid || s.known[p.pid] == p.start || s.marked(p.pid) {
+			queue = append(queue, p.pid)
+		}
+	}
+	seen := map[int]bool{}
+	var ours []int
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		if seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		queue = append(queue, children[pid]...)
+		if pid != self && pid != s.anchor {
+			s.known[pid] = start[pid]
+			ours = append(ours, pid)
+		}
+	}
+	return ours
+}
+
+// toGroup sends the signal to the command's process group, so that a failed
+// scan still stops it. A process that is gone is no error, here and below.
+func (s *supervisor) toGroup(sig syscall.Signal) { _ = syscall.Kill(-s.pid, sig) }
+
+func toEach(sig syscall.Signal, pids []int) {
+	for _, pid := range pids {
+		_ = syscall.Kill(pid, sig)
+	}
+}
+
+// left returns the processes that are still there, and whether there may be
+// any: without a scan, whether the process group still exists.
+func (s *supervisor) left() ([]int, bool) {
+	pids := s.members()
+	return pids, len(pids) > 0 || (!s.scanOK && syscall.Kill(-s.pid, 0) == nil)
+}
+
+func (s *supervisor) stopAll(grace time.Duration) {
+	s.toGroup(syscall.SIGSTOP)
+	frozen := map[int]bool{}
+	var all []int
+	for range 3 { // freeze, and look again for anything just forked
+		var found []int
+		for _, pid := range s.members() {
+			if !frozen[pid] {
+				frozen[pid] = true
+				found = append(found, pid)
+			}
+		}
+		if len(found) == 0 {
+			break
+		}
+		toEach(syscall.SIGSTOP, found)
+		all = append(all, found...)
+	}
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGCONT} {
+		s.toGroup(sig)
+		toEach(sig, all)
+	}
+	// Zombies do not count as left.
+	for end := time.Now().Add(grace); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if _, some := s.left(); !some {
+			break // and look once more below
+		}
+	}
+	for range 5 {
+		pids, some := s.left()
+		if !some {
+			return
+		}
+		toEach(syscall.SIGKILL, pids)
+		s.toGroup(syscall.SIGKILL)
+		time.Sleep(50 * time.Millisecond)
+	}
+}

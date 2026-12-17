@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests scripts/build-tool.sh, scripts/orchestrate-lock.sh, scripts/supervise.pl,
+# Tests scripts/build-tool.sh, scripts/orchestrate-lock.sh,
 # scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh and
 # scripts/as-app.sh (with a stub gh) and scripts/check-inbox.sh in a
 # throw-away repository, and runs scripts/test-nightly-history.sh. Run by
@@ -13,7 +13,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/supervise.pl" "$src/wait-merge.sh" "$src/as-app.sh" "$src/build-tool.sh" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/wait-merge.sh" "$src/as-app.sh" "$src/build-tool.sh" scripts/
 cp -R "$src/tool" scripts/; cp "$src/../go.mod" .
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
@@ -303,7 +303,7 @@ mkdir -p "$aux/bin" "$aux/wt"
 git -C "$aux/wt" init -q
 git -C "$aux/wt" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x
 cat > "$aux/bin/agy" <<EOF
-#!/bin/sh
+#!/usr/bin/env bash
 # Dummy agent: records its PID and its child's, then waits for the child.
 # DUMMY_SETSID: the child gets a process group of its own.
 # DUMMY_DOUBLE: an orphaned helper starts the child, in its own group.
@@ -319,12 +319,13 @@ cat > "$aux/bin/agy" <<EOF
 echo \$\$ > "$aux/agent"
 if [ -n "\${DUMMY_DOUBLE:-}" ]; then
   # An orphaned helper (double fork) later starts a child in its own group.
-  ( ( sleep 1; perl -e 'setpgrp(0, 0); open(my \$f, ">", shift) or die; print \$f "\$\$\\n"; close \$f; exec @ARGV' "$aux/child" sleep 300 & wait ) & )
+  ( ( sleep 1; set -m; sleep 300 & echo \$! > "$aux/child"; wait ) & )
   while [ ! -s "$aux/child" ]; do sleep 0.05; done
 elif [ -n "\${DUMMY_SETSID:-}" ]; then
-  # The PID is written only once the child has its own process group.
-  perl -e 'setpgrp(0, 0); open(my \$f, ">", shift) or die; print \$f "\$\$\\n"; close \$f; exec @ARGV' "$aux/child" sleep "\${DUMMY_SLEEP:-0}" &
-  while [ ! -s "$aux/child" ]; do sleep 0.05; done
+  set -m    # the shell moves the child before it goes on
+  sleep "\${DUMMY_SLEEP:-0}" &
+  echo \$! > "$aux/child"
+  set +m
 else
   sleep "\${DUMMY_SLEEP:-0}" &
   echo \$! > "$aux/child"
@@ -535,7 +536,7 @@ gone_now "$aux/child" "and its child"
 $L release "$t3"
 
 # --- The supervisor on its own ---
-S=scripts/supervise.pl
+S="$(scripts/build-tool.sh) supervise"
 expect 125 "the supervisor starts nothing for a caller that is gone" $S 1 0 1 -- touch "$tmp/ran"
 [ -e "$tmp/ran" ] && bad "nothing started for a gone caller" || ok "nothing started for a gone caller"
 rm -f "$tmp/pg"
@@ -944,14 +945,9 @@ expect 2 "a bad version argument is refused" $I --freeze 0.0.1
 expect 0 "all clean at the end" $I --freeze v0.0.1
 
 # scripts/check-languages.sh, in a repository of its own.
-mkdir "$tmp/lang"; cd "$tmp/lang"; git init -q .; mkdir scripts
+mkdir "$tmp/lang"; cd "$tmp/lang"; git init -q .
 git config core.excludesFile /dev/null
-# The exceptions until #117, so that none is reported as gone.
 sq="'" dq='"' in='<<'    # keep the programs below from counting in this file
-lc="other -e ${sq}x$sq"
-uses() { local i; echo '#!/bin/sh'; for i in $(seq 1 "$1"); do echo "$lc"; done; }
-touch scripts/supervise.pl
-uses 2 > scripts/test-scripts.sh
 C="$src/check-languages.sh"
 printf 'package x\n' > a.go; printf '#!/bin/sh\necho ok\n' > run; mv run run.sh
 expect 0 "languages: Go and shell" $C
@@ -1003,15 +999,6 @@ printf '%s\n' '#!/bin/sh' "# other -e ${sq}x$sq" "sh -c ${sq}x$sq; grep -e ${sq}
 expect 0 "languages: patterns, shell text and comments are fine" $C
 printf '#!/usr/bin/env other\n' > c.chi
 expect 0 "languages: text of a test that looks like a script" $C
-uses 3 > scripts/test-scripts.sh
-expect 1 "languages: one more than the exception" $C
-uses 1 > scripts/test-scripts.sh
-expect 1 "languages: an exception that is too high" $C
-rm scripts/test-scripts.sh
-expect 1 "languages: an exception for a file that is gone" $C
-rm scripts/*
-sed '/^inline=(/,/^)/s/^  .*//' "$C" | sed 's/^other_files=.*/other_files=""/' > scripts/check-languages.sh
-expect 0 "languages: no exceptions left" bash scripts/check-languages.sh
 cd "$tmp"
 
 "$src/test-nightly-history.sh" || failed=1
