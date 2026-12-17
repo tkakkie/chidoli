@@ -45,10 +45,12 @@ import (
 // so its number is never reused while it may be signalled; processes are
 // known by PID and start time (on Linux in clock ticks).
 // Stopping: everything found is frozen (SIGSTOP), sent TERM and CONT, given
-// <grace> seconds, then killed (KILL). Works on Linux and macOS. A process
-// that leaves the command's process group and is orphaned before a scan has
-// seen it, so within about half a second of starting, can be missed (on Linux only if it also clears its
-// environment); catching those needs containment by the system.
+// <grace> seconds, then killed (KILL). Works on Linux and macOS.
+//
+// One kind of process can be missed: one that leaves the command's process
+// group and loses its parent before the first scan after its start, which
+// takes about half a second. On Linux it must also have cleared its
+// environment. Catching those needs containment by the system.
 type supervisor struct {
 	pid    int            // the command, and its process group
 	anchor int            // keeps the process group; 0 if it did not start
