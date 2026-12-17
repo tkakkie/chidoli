@@ -81,7 +81,7 @@ type cGenerator struct {
 	nextSourceLine                                int
 	path                                          string
 	next                                          int
-	calls, localUses                              int
+	calls                                         int
 	typeNames                                     map[*checkedType]string
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string

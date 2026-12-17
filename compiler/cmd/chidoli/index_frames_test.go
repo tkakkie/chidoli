@@ -106,6 +106,59 @@ fn main() {
 	}
 }
 
+// Rules 11.3 and 14.7. A deferred index after a call can cost another
+// register spill at every level, even when the index is only one byte.
+func TestMixedIndexFrames(t *testing.T) {
+	linkDir(t)
+	testFile(t, "nx.c", indexLink, 0600)
+	for _, tc := range []struct {
+		prefix, params, args string
+		levels               int
+	}{
+		{"[nx()][m]", ", m: mut i8", ", mut m", 250},
+		{"[nx()][v]", "", "", 250},
+		{"[nx()][p.x]", ", p: Pair", ", p", 120},
+		{"[nx()][p.x][p.y]", ", p: Pair", ", p", 245},
+		{"[f(m)][nx()][p.x]", ", m: mut i8, p: Pair", ", mut m, p", 120},
+		{"[nx()][m][m]", ", m: mut i8", ", mut m", 245},
+		{"[m][p.x][p.y][nx()]", ", m: mut i8, p: Pair", ", mut m, p", 120},
+	} {
+		t.Run(tc.prefix, func(t *testing.T) {
+			dims := strings.Count(tc.prefix, "[") + 1
+			typ := strings.Repeat("[2]", dims) + "i8"
+			init := strings.Repeat("filled(", dims) + "1" + strings.Repeat(")", dims)
+			place := strings.Repeat("a"+tc.prefix+"[", tc.levels) + "nx()" + strings.Repeat("]", tc.levels)
+			local := ""
+			if strings.Contains(tc.prefix, "[v]") {
+				local = "    let v = nx()\n"
+			}
+			source := fmt.Sprintf(`extern "nx" fn nx() -> i8
+
+struct Pair {
+    x: i8
+    y: i8
+}
+
+fn f(x: i8) -> i8 {
+    return x + nx()
+}
+
+fn go(a: ref %s%s) -> i8 {
+%s    return %s
+}
+
+fn main() {
+    var m: i8 = 0
+    let p = Pair{x: 0, y: 1}
+    let a: %s = %s
+    print(go(a%s))
+}
+`, typ, tc.params, local, place, typ, init, tc.args)
+			runProgram(t, source, "1\n", "", "--link", "nx.c")
+		})
+	}
+}
+
 // Rules 6.18, 6.20, 6.21 and 14.14. Keep the same element through
 // field selection, a compound assignment and a mutable borrow.
 func TestIndexBorrow(t *testing.T) {
@@ -137,7 +190,49 @@ fn main() {
         print(rows[0].cells[0])
     }
 }
-`, "9\n0\n", "", "--link", "nx.c")
+`, "9\n0\n", "", "--link", "nx.c", "--emit-c", "out.c")
+	// The assignment and mut borrow need writable pointers. The ref
+	// borrow and ordinary read must retain const through the cast.
+	raw, err := os.ReadFile("out.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(raw)
+	var types []string
+	for _, line := range strings.Split(code, "\n") {
+		base, name, ok := strings.Cut(line, " *volatile ")
+		if !ok {
+			continue
+		}
+		types = append(types, base)
+		before, _, found := strings.Cut(code, " *)"+strings.TrimSuffix(name, ";")+")")
+		cast := before[strings.LastIndex(before, "(")+1:]
+		if !found || strings.HasPrefix(cast, "const ") != (base == "const void") {
+			t.Errorf("inconsistent cast for %s", line)
+		}
+	}
+	if got := strings.Join(types, ", "); got != "void, void, const void, const void" {
+		t.Fatalf("pointer types for assignment, mut, ref and read: %s", got)
+	}
+}
+
+// Rule 14.7. The virtual clock starts at zero. Its call alone must
+// cause the first checked address to be saved.
+func TestClockIndexAddress(t *testing.T) {
+	linkDir(t)
+	runProgram(t, `fn main() {
+    let a: [2][2]i8 = [[1, 2], [3, 4]]
+    print(a[clock_ns()][1])
+}
+`, "2\n", "", "--emit-c", "out.c")
+	raw, err := os.ReadFile("out.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(raw), " = chd_clock_ns();")
+	if !ok || !strings.Contains(after, " = &chdu_a.e[") {
+		t.Fatal("missing saved address after clock_ns")
+	}
 }
 
 // Rules 6.18 and 11.2. Stop at the second bracket before either later call.

@@ -137,9 +137,6 @@ func (g *cGenerator) access(e ast.Expr, mode lexer.Kind) string {
 }
 
 func (g *cGenerator) nameAccess(n *ast.Name) string {
-	if _, global := g.names[n.Token.Text].(*ast.Binding); !global {
-		g.localUses++
-	}
 	if access := g.paramAccess[n.Token.Text]; access != "" {
 		return access
 	}
@@ -213,11 +210,11 @@ descend:
 			}
 		case *ast.Index:
 			at = n.Open
-			calls, uses := g.calls, g.localUses
+			calls := g.calls
 			g.indexCode(n, &designator)
-			// Constants need no storage. Leave the final index in the designator.
-			if !step.load && i > lastIndex && (calls != g.calls || uses != g.localUses) {
-				g.indexAddress(n, mode, &designator, &address, calls != g.calls)
+			// After the first call, fold each later index into the same pointer.
+			if !step.load && i > lastIndex && (calls != g.calls || address != "") {
+				g.indexAddress(n, mode, &designator, &address)
 			}
 		default:
 			panic("unexpected postfix syntax")
@@ -236,15 +233,8 @@ descend:
 
 // Keep only the address of the checked element across the next index.
 // Taking its address reads no element, even through a ref or a list.
-func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string, called bool) {
+func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string) {
 	typ := g.paramType(mode, g.info(n).typ)
-	if !called {
-		p := g.temp()
-		g.emit(n.Open, "%s %s = &%s;", typ, p, d.String())
-		d.Reset()
-		fmt.Fprintf(d, "(*%s)", p)
-		return
-	}
 	// Clang can defer even typed address calculations past calls, spilling
 	// each small result in a full register slot (14.7). Reuse one volatile
 	// pointer per place for call results. The pointed-to data stays ordinary.
