@@ -14,7 +14,8 @@ import (
 
 // The test binary is the tool when this variable is set.
 func TestMain(m *testing.M) {
-	if os.Getenv("CHIDOLI_TOOL_TEST") != "" {
+	// supervise starts its own program again as the anchor.
+	if os.Getenv("CHIDOLI_TOOL_TEST") != "" || len(os.Args) == 2 && os.Args[1] == "anchor" {
 		os.Unsetenv("CHIDOLI_TOOL_TEST")
 		main()
 	}

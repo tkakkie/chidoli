@@ -41,3 +41,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-16 | v0.0.3 | judgment | Chose "Chidoli" as the official name of the language in prose, with everything typed staying lowercase (#224), and #117 as the first other work of v0.0.3; both start once v0.0.2 is accepted |
 | 2026-12-17 | — | judgment | Decided the fifth workflow review (#251: 1 yes, 2a, 3 yes): new tests are seen to fail in review, the App turns on the merge once the maintainer has approved and removed `needs-human`, and `scripts/wait-merge.sh` counts only the newest run of a job |
 | 2026-12-17 | — | judgment | Asked for a `human/` branch that changes `.github/workflows/labels.yml`, so that adding the role label no longer removes others such as `needs-human` (#253, A) |
+| 2026-12-17 | v0.0.3 | judgment | Confirmed the syntax of v0.0.3 (#257, A) by asking in the orchestration session for its merge, and approved #256 (the file lock and signals in Go) and #258 (the role label) |

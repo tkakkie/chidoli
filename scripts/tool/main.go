@@ -1,16 +1,19 @@
 // Command tool does what the development scripts cannot do in shell: lock a
 // file that the script has open, restore the default handling of signals,
-// and kill a process after a time. scripts/build-tool.sh builds it.
+// kill a process after a time, and run a command so that nothing it starts
+// is left behind. scripts/build-tool.sh builds it.
 //
 //	tool lock <fd> <seconds>            lock the open file, waiting that long
 //	tool unlock <fd>                    release it
 //	tool default-signals <command> ...  become the command, with HUP, INT,
 //	                                    QUIT and TERM no longer ignored
 //	tool kill-after <seconds> <pid>     sleep, then kill the process
+//	tool supervise ...                  run a command; see supervise.go
+//	tool anchor                         for supervise only
 //	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
-// 2 anything else that failed.
+// 2 anything else that failed. supervise has its own.
 package main
 
 import (
@@ -53,6 +56,10 @@ func run(args []string) (int, error) {
 		return 0, nil
 	case len(args) >= 2 && args[0] == "default-signals":
 		return 2, defaultSignals(args[1:])
+	case len(args) >= 1 && args[0] == "supervise":
+		return supervise(args[1:])
+	case len(args) == 1 && args[0] == "anchor":
+		return anchor()
 	case len(args) == 3 && args[0] == "kill-after":
 		n, err := numbers(args[1:])
 		if err != nil {
@@ -73,7 +80,7 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid>")
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ...")
 }
 
 func numbers(args []string) ([]int, error) {

@@ -9,6 +9,7 @@
 # that does not answer, such as an empty file, is built again.
 # Exit status: 2 if it cannot be built.
 set -euo pipefail
+export LC_ALL=C    # every shell lists the source in the same order
 
 fail() { echo "Could not build scripts/tool." >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd) || fail
