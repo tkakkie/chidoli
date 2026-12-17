@@ -240,9 +240,11 @@ func (s *supervisor) startAnchor(told func() int) (release func(), why int, err 
 }
 
 // await waits for the anchor's answer. Meanwhile and once it is there, a
-// reason to stop goes first.
+// reason to stop goes first. An answer given in time counts, however late it
+// is seen.
 func await(answer <-chan error, told func() int, wait time.Duration) (why int, err error) {
 	for end := time.Now().Add(wait); ; {
+		late := !time.Now().Before(end)
 		err, ok := within(answer, min(checkEvery, time.Until(end)))
 		if why := told(); why != 0 {
 			return why, nil
@@ -250,7 +252,7 @@ func await(answer <-chan error, told func() int, wait time.Duration) (why int, e
 		if ok {
 			return 0, err
 		}
-		if !time.Now().Before(end) {
+		if late {
 			return 0, fmt.Errorf("no answer within %v", wait)
 		}
 	}

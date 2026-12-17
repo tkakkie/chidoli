@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -295,49 +296,68 @@ func TestSuperviseWithoutAnchor(t *testing.T) {
 	}
 }
 
-// What ends the wait for the anchor: a reason to stop first, then the answer,
-// then the time.
+// What ends the wait for the anchor, and when: a reason to stop first, looked
+// for five times a second, then the answer, then ten seconds. The time here is
+// that of the test alone.
 func TestAwait(t *testing.T) {
-	if anchorWait != 10*time.Second {
-		t.Errorf("the anchor gets %v, want 10s", anchorWait)
-	}
+	const never = time.Hour
 	failed := errors.New("failed")
 	for _, c := range []struct {
-		name    string
-		answer  []error
-		toldAt  int // the look at which there is a reason to stop; 0 for never
-		wait    time.Duration
-		why     int
-		message string
+		name         string
+		answer, told time.Duration // when they come
+		err          error         // the answer
+		ends         time.Duration
+		why          int
+		message      string
 	}{
-		{"answer", []error{nil}, 0, time.Minute, 0, ""},
-		{"failure", []error{failed}, 0, time.Minute, 0, "failed"},
-		{"told at once", nil, 1, time.Minute, 143, ""},
-		{"told later", nil, 3, time.Minute, 143, ""},
-		{"told and answer", []error{nil}, 1, time.Minute, 143, ""},
-		{"told and failure", []error{failed}, 1, time.Minute, 143, ""},
-		{"told and time up", nil, 1, 0, 143, ""},
-		{"time up", nil, 0, 0, 0, "no answer within 0s"},
-		{"time up after some looks", nil, 0, checkEvery * 3 / 2, 0, "no answer within 300ms"},
+		{"answer", 50 * time.Millisecond, never, nil, 50 * time.Millisecond, 0, ""},
+		{"failure", 3 * time.Second, never, failed, 3 * time.Second, 0, "failed"},
+		{"answer at the end", 9990 * time.Millisecond, never, nil, 9990 * time.Millisecond, 0, ""},
+		{"told", never, 10 * time.Millisecond, nil, 200 * time.Millisecond, 143, ""},
+		{"told later", never, 5010 * time.Millisecond, nil, 5200 * time.Millisecond, 143, ""},
+		{"told, then answer", 120 * time.Millisecond, 110 * time.Millisecond, nil, 120 * time.Millisecond, 143, ""},
+		{"told, then failure", 120 * time.Millisecond, 110 * time.Millisecond, failed, 120 * time.Millisecond, 143, ""},
+		{"told at the end", never, 9990 * time.Millisecond, nil, 10 * time.Second, 143, ""},
+		{"nothing", never, never, nil, 10 * time.Second, 0, "no answer within 10s"},
 	} {
-		answer, looks := make(chan error, 1), 0
-		for _, err := range c.answer {
-			answer <- err
-		}
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start, answer := time.Now(), make(chan error, 1)
+				timer := time.AfterFunc(c.answer, func() { answer <- c.err })
+				defer timer.Stop()
+				why, err := await(answer, func() int {
+					if time.Since(start) >= c.told {
+						return 143
+					}
+					return 0
+				}, anchorWait)
+				message := ""
+				if err != nil {
+					message = err.Error()
+				}
+				if d := time.Since(start); d != c.ends || why != c.why || message != c.message {
+					t.Errorf("after %v: %d, %q; want after %v: %d, %q", d, why, message, c.ends, c.why, c.message)
+				}
+			})
+		})
+	}
+}
+
+// An answer that comes in time, but just after the last look before the end,
+// counts; the end is not a multiple of the time between two looks.
+func TestAwaitLastMoment(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start, answer := time.Now(), make(chan error, 1)
 		why, err := await(answer, func() int {
-			if looks++; looks == c.toldAt {
-				return 143
+			if time.Since(start) == 500*time.Millisecond && len(answer) == 0 {
+				answer <- nil
 			}
 			return 0
-		}, c.wait)
-		message := ""
-		if err != nil {
-			message = err.Error()
+		}, 500*time.Millisecond)
+		if d := time.Since(start); why != 0 || err != nil || d != 500*time.Millisecond {
+			t.Errorf("%d, %v after %v; want the answer after 500ms", why, err, d)
 		}
-		if why != c.why || message != c.message {
-			t.Errorf("%s: %d, %q; want %d, %q", c.name, why, message, c.why, c.message)
-		}
-	}
+	})
 }
 
 // While the supervisor waits for an anchor that does not answer, a signal
