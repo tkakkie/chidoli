@@ -345,7 +345,7 @@ done
 fresh
 expect 0 "an agent whose usage is not an object" env DUMMY_JSON='{"response":"a\u0000\\b\n\n","usage":3}' "${RA[@]}"
 printf 'a\0\\b\n\n' | cmp -s - "$aux/out/report.md" && ok "its report is the response, byte for byte" || bad "its report is the response, byte for byte"
-for j in '1.0 1' '1E+3 1000' '"12" 12' '"1\u00002" missing' '"12\n\n" missing' '1.5 missing' '-1 missing'; do
+for j in '1.0 1' '1E+3 1000' '10000000000000000 10000000000000000' '"12" 12' '"1\u00002" missing' '"12\n\n" missing' '1.5 missing' '-1 missing'; do
   fresh
   expect 0 "an agent whose tokens are ${j% *}" env DUMMY_JSON='{"response":"r","usage":{"total_tokens":'"${j% *}}}" "${RA[@]}"
   [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = "${j##* }" ] && ok "records ${j##* }" || bad "records ${j##* }"
