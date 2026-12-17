@@ -43,8 +43,9 @@ import (
 // It checks for all of this five times a second, except while a process scan
 // takes longer than that. While it waits for the anchor, it looks only for the
 // signals and its caller: the time limit counts from the end of that wait, and
-// a signal then counts even if the command has ended meanwhile. A command that
-// cannot be started gives 127.
+// a signal or a dead caller seen in it goes before everything else, also if the
+// command has ended or the anchor has failed meanwhile. A command that cannot
+// be started gives 127.
 // If a process scan fails, the command's process group is still stopped. A
 // scan that takes longer than two seconds counts as failed: its ps is killed,
 // and until that has really ended, no other one is started.
@@ -76,10 +77,11 @@ const (
 	notFound   = 127
 
 	checkEvery = 200 * time.Millisecond
-	anchorWait = 10 * time.Second
 	scanWait   = 2 * time.Second
 	pipeWait   = 200 * time.Millisecond // for output after ps itself has ended
 )
+
+var anchorWait = 10 * time.Second // changed only by tests
 
 func supervise(args []string) (int, error) {
 	if len(args) < 5 || args[3] != "--" {
@@ -230,21 +232,26 @@ func (s *supervisor) startAnchor(told func() int) (release func(), why int, err 
 		joined <- err
 	}()
 	// A group-wide STOP from the command could keep the anchor from answering.
-	for end := time.Now().Add(anchorWait); ; {
-		if err, ok := within(joined, checkEvery); ok {
-			if err != nil {
-				release()
-				return nil, 0, err
-			}
-			return release, 0, nil
-		}
+	if why, err = await(joined, told, anchorWait); why != 0 || err != nil {
+		release()
+		return nil, why, err
+	}
+	return release, 0, nil
+}
+
+// await waits for the anchor's answer. Meanwhile and once it is there, a
+// reason to stop goes first.
+func await(answer <-chan error, told func() int, wait time.Duration) (why int, err error) {
+	for end := time.Now().Add(wait); ; {
+		err, ok := within(answer, min(checkEvery, time.Until(end)))
 		if why := told(); why != 0 {
-			release()
-			return nil, why, nil
+			return why, nil
 		}
-		if time.Now().After(end) {
-			release()
-			return nil, 0, fmt.Errorf("no answer within %v", anchorWait)
+		if ok {
+			return 0, err
+		}
+		if !time.Now().Before(end) {
+			return 0, fmt.Errorf("no answer within %v", wait)
 		}
 	}
 }

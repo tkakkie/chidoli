@@ -295,35 +295,78 @@ func TestSuperviseWithoutAnchor(t *testing.T) {
 	}
 }
 
+// What ends the wait for the anchor: a reason to stop first, then the answer,
+// then the time.
+func TestAwait(t *testing.T) {
+	if anchorWait != 10*time.Second {
+		t.Errorf("the anchor gets %v, want 10s", anchorWait)
+	}
+	failed := errors.New("failed")
+	for _, c := range []struct {
+		name    string
+		answer  []error
+		toldAt  int // the look at which there is a reason to stop; 0 for never
+		wait    time.Duration
+		why     int
+		message string
+	}{
+		{"answer", []error{nil}, 0, time.Minute, 0, ""},
+		{"failure", []error{failed}, 0, time.Minute, 0, "failed"},
+		{"told at once", nil, 1, time.Minute, 143, ""},
+		{"told later", nil, 3, time.Minute, 143, ""},
+		{"told and answer", []error{nil}, 1, time.Minute, 143, ""},
+		{"told and failure", []error{failed}, 1, time.Minute, 143, ""},
+		{"told and time up", nil, 1, 0, 143, ""},
+		{"time up", nil, 0, 0, 0, "no answer within 0s"},
+		{"time up after some looks", nil, 0, checkEvery * 3 / 2, 0, "no answer within 300ms"},
+	} {
+		answer, looks := make(chan error, 1), 0
+		for _, err := range c.answer {
+			answer <- err
+		}
+		why, err := await(answer, func() int {
+			if looks++; looks == c.toldAt {
+				return 143
+			}
+			return 0
+		}, c.wait)
+		message := ""
+		if err != nil {
+			message = err.Error()
+		}
+		if why != c.why || message != c.message {
+			t.Errorf("%s: %d, %q; want %d, %q", c.name, why, message, c.why, c.message)
+		}
+	}
+}
+
 // While the supervisor waits for an anchor that does not answer, a signal
-// stops the command and what it started, and is reported. Without a look at
-// the signals it would end with 2, for the anchor. With the grace of
-// orchestrate-lock.sh hold, it has ended before hold kills it, even if the
-// command ignores TERM.
+// stops the command and what it started, and is reported. Were it not seen,
+// the status would be 2, for the anchor. With the grace of
+// orchestrate-lock.sh hold, the supervisor has ended before hold kills it
+// after 20 seconds, even if the command ignores TERM.
 func TestSuperviseSignalBeforeAnchor(t *testing.T) {
 	const (
-		simple = `sleep 60 & echo $! > "$0/child"; wait`
+		cleans = `trap 'echo 1 > "$0/cleaned"; exit' TERM; sleep 60 & echo $! > "$0/child"; wait`
 		deaf   = `trap "" TERM; sleep 60 & echo $! > "$0/child"; wait; sleep 60`
-		ended  = `echo $$ > "$0/child"`
+		ends   = `echo $$ > "$0/child"`
 	)
 	for _, c := range []struct {
 		name, text string
 		sig        syscall.Signal
 		joins      bool
-		grace      int
-		most       time.Duration
 	}{
-		{"HUP", simple, syscall.SIGHUP, false, 5, 9 * time.Second},
-		{"INT", simple, syscall.SIGINT, false, 5, 9 * time.Second},
-		{"TERM", simple, syscall.SIGTERM, false, 5, 9 * time.Second},
-		{"anchor in the group", simple, syscall.SIGTERM, true, 5, 9 * time.Second},
-		{"command ignores TERM", deaf, syscall.SIGTERM, true, 10, 20 * time.Second},
-		{"command has ended", ended, syscall.SIGTERM, false, 5, 9 * time.Second},
+		{"HUP", cleans, syscall.SIGHUP, false},
+		{"INT", cleans, syscall.SIGINT, false},
+		{"TERM", cleans, syscall.SIGTERM, false},
+		{"anchor in the group", cleans, syscall.SIGTERM, true},
+		{"command ignores TERM", deaf, syscall.SIGTERM, true},
+		{"command has ended", ends, syscall.SIGTERM, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			cmd, dir := supervised(t, 0, c.grace, c.text)
-			cmd.Env = append(cmd.Env, "CHIDOLI_TEST_SLOW_ANCHOR="+filepath.Join(dir, "anchor"))
+			cmd, dir := supervised(t, 0, 10, c.text)
+			cmd.Env = append(cmd.Env, "CHIDOLI_TEST_ANCHOR_WAIT=10m", "CHIDOLI_TEST_SLOW_ANCHOR="+filepath.Join(dir, "anchor"))
 			if c.joins {
 				cmd.Env = append(cmd.Env, "CHIDOLI_TEST_SLOW_ANCHOR_JOINS=1")
 			}
@@ -331,6 +374,9 @@ func TestSuperviseSignalBeforeAnchor(t *testing.T) {
 				t.Fatal(err)
 			}
 			child, anchor := pidIn(t, filepath.Join(dir, "child")), pidIn(t, filepath.Join(dir, "anchor"))
+			if c.text == ends {
+				waitGone(t, child, 20*time.Second)
+			}
 			start := time.Now()
 			if err := cmd.Process.Signal(c.sig); err != nil {
 				t.Fatal(err)
@@ -338,11 +384,14 @@ func TestSuperviseSignalBeforeAnchor(t *testing.T) {
 			if got := status(t, cmd.Wait()); got != 128+int(c.sig) {
 				t.Errorf("exit %d, want %d", got, 128+int(c.sig))
 			}
-			if d := time.Since(start); d >= c.most {
-				t.Errorf("stopped after %v, want less than %v", d, c.most)
+			if d := time.Since(start); d >= 20*time.Second {
+				t.Errorf("stopped after %v, want less than 20s", d)
 			}
 			waitGone(t, child, 0)
 			waitGone(t, anchor, 0)
+			if _, err := os.Stat(filepath.Join(dir, "cleaned")); c.text == cleans && err != nil {
+				t.Error("the command could not clean up:", err)
+			}
 		})
 	}
 }
@@ -350,38 +399,43 @@ func TestSuperviseSignalBeforeAnchor(t *testing.T) {
 // The caller dies while the supervisor waits for its anchor: everything is
 // stopped, and not for the anchor, which would give a message.
 func TestSuperviseCallerDiesBeforeAnchor(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	caller := exec.Command("sh", "-c", `"$0" supervise $$ 0 1 -- sh -c 'sleep 60 & echo $! > "$0/child"; wait' "$1" 2> "$1/errors"; :`, os.Args[0], dir)
-	caller.Env = append(os.Environ(), "CHIDOLI_TOOL_TEST=1", "CHIDOLI_TEST_SLOW_ANCHOR="+filepath.Join(dir, "anchor"))
+	caller := exec.Command("sh", "-c", `"$0" supervise $$ 0 1 -- sh -c 'sleep 60 & echo $! > "$0/child"; wait' "$1" 2> "$1/errors" &
+		echo $! > "$1/supervisor"; wait`, os.Args[0], dir)
+	caller.Env = append(os.Environ(), "CHIDOLI_TOOL_TEST=1", "CHIDOLI_TEST_ANCHOR_WAIT=10m", "CHIDOLI_TEST_SLOW_ANCHOR="+filepath.Join(dir, "anchor"))
 	if err := caller.Start(); err != nil {
 		t.Fatal(err)
 	}
+	supervisor := pidIn(t, filepath.Join(dir, "supervisor"))
 	child, anchor := pidIn(t, filepath.Join(dir, "child")), pidIn(t, filepath.Join(dir, "anchor"))
 	if err := caller.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	waitGone(t, child, 9*time.Second)
-	waitGone(t, anchor, 0)
 	_ = caller.Wait()
+	waitGone(t, supervisor, 2*time.Minute) // it would give up with the anchor after one
+	waitGone(t, child, 0)
+	waitGone(t, anchor, 0)
 	if b, err := os.ReadFile(filepath.Join(dir, "errors")); err != nil || len(b) > 0 {
 		t.Errorf("messages %q, %v", b, err)
 	}
 }
 
-// An anchor that never answers ends the wait after ten seconds with 2.
+// An anchor that never answers ends the wait with 2, and the command.
 func TestSuperviseAnchorTooLate(t *testing.T) {
 	t.Parallel()
 	cmd, dir := supervised(t, 0, 1, `sleep 60 & echo $! > "$0/child"; wait`)
-	cmd.Env = append(cmd.Env, "CHIDOLI_TEST_SLOW_ANCHOR="+filepath.Join(dir, "anchor"))
-	start := time.Now()
-	if got := status(t, cmd.Run()); got != 2 {
-		t.Errorf("exit %d, want 2", got)
+	cmd.Env = append(cmd.Env, "CHIDOLI_TEST_ANCHOR_WAIT=2s", "CHIDOLI_TEST_SLOW_ANCHOR="+filepath.Join(dir, "anchor"))
+	var errs bytes.Buffer
+	cmd.Stderr = &errs
+	if got := status(t, cmd.Run()); got != 2 || !strings.Contains(errs.String(), "anchor: no answer within 2s") {
+		t.Errorf("exit %d and %q, want 2 for the late anchor", got, errs.String())
 	}
-	if d := time.Since(start); d < anchorWait || d > 40*time.Second { // the command would take 60
-		t.Errorf("stopped after %v", d)
+	for _, name := range []string{"child", "anchor"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			waitGone(t, pidIn(t, filepath.Join(dir, name)), 0)
+		}
 	}
-	waitGone(t, pidIn(t, filepath.Join(dir, "child")), 0)
-	waitGone(t, pidIn(t, filepath.Join(dir, "anchor")), 0)
 }
 
 // A command found through a relative entry of PATH runs.

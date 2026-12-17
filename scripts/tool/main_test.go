@@ -23,6 +23,9 @@ func TestMain(m *testing.M) {
 	if path := os.Getenv("CHIDOLI_TEST_SLOW_ANCHOR"); anchor && path != "" {
 		slowAnchor(path, os.Getenv("CHIDOLI_TEST_SLOW_ANCHOR_JOINS") != "")
 	}
+	if wait, err := time.ParseDuration(os.Getenv("CHIDOLI_TEST_ANCHOR_WAIT")); err == nil {
+		anchorWait = wait
+	}
 	if anchor || os.Getenv("CHIDOLI_TOOL_TEST") != "" {
 		os.Unsetenv("CHIDOLI_TOOL_TEST")
 		main()
@@ -31,7 +34,8 @@ func TestMain(m *testing.M) {
 }
 
 // slowAnchor is an anchor that never answers, in the command's process group
-// or still outside it. It writes its PID to the file.
+// or still outside it. It writes its PID to the file. After a minute it fails,
+// and the supervisor with it (2), if nothing else has ended the wait.
 func slowAnchor(path string, joins bool) {
 	signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
 	if joins {
