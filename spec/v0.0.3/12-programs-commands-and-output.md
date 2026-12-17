@@ -240,14 +240,15 @@ every output, `--emit-c` included, the exit code and the program are the same.
   libraries, or looked for and did not find. If the compiler cannot tell one of these for a build, or the build depends on anything else,
   such as the time through `__TIME__` in a file of `--link`, it uses and stores nothing for it.
 - The files of `--link` and the files that they include are compared by their contents. Programs, and files that belong to the
-  system or to the C compiler, may instead be compared by path, file number, size and both times that the system keeps: of the last change
-  of the contents and of the last change of the file's status, which no program can set.
+  system or to the C compiler, may instead be compared by path, device, file number, size and both times that the system keeps: of the last change
+  of the contents and of the last change of the file's status, which no program can set. A result for which one of these times is less than 10 seconds before the start
+  of its build is not stored, so a later change always shows in them.
 - With `--no-cache` a build uses and stores nothing.
 
 Stored results are kept in `chidoli` in the directory that the variable `XDG_CACHE_HOME` names by an absolute path, otherwise in
 `$HOME/Library/Caches/chidoli` on macOS and `$HOME/.cache/chidoli` on Linux. The compiler creates this directory for its user
 alone. It uses neither this directory nor anything in it that belongs to another user, that others can write to or that is a symbolic link.
-It stores the file that it made for itself, before that becomes an output, so nothing that happens to an output changes a stored result. Together the results take at most 1 GiB; those not used for the longest time
+It stores a copy that it made for itself before the outputs were written, and others can use it only once the build has ended all else with success, so nothing that happens to an output changes a stored result. Together the results take at most 1 GiB; those not used for the longest time
 are removed first. A stored result that is not exactly what was stored is not used. If results cannot be found, read or stored for
 any reason, the build goes on without them and reports nothing.
 
