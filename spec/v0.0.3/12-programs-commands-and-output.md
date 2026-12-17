@@ -48,7 +48,7 @@ holds for them too: when a build ends with exit code 0, each of its outputs
 that it does not share is there and complete, and no build changes its source
 or any other file that is not one of its outputs. The caller must not name a
 file as an output of one build that is, in the same sense, the source or a file of `--link` of an
-overlapping one, or a file that these include or that its linking reads: no build detects this, and it writes the file like any output.
+overlapping one, or any other path that compiling and linking those files reads or looks for: no build detects this, and it writes the file like any output.
 Apart from that, overlapping builds that share no output do not affect each
 other.
 
