@@ -1,0 +1,38 @@
+// rule: 10.9, 7.6
+// expect: run
+// stdout:
+// -5
+// 14
+// 6
+// 3
+// end
+extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    var i: i32 = -3
+    for absolute(i) != 5 {
+        i -= 1
+    }
+    print(i)
+
+    var sum: i32 = 0
+    for k in absolute(-2)..absolute(-6) {
+        sum += absolute(-k)
+    }
+    print(sum)
+
+    var rest: i32 = 10
+    for {
+        rest -= absolute(-1)
+        if rest > 8 {
+            continue
+        }
+        if absolute(rest) == 6 {
+            break
+        }
+    }
+    print(rest)
+
+    let values: [3]i32 = [1, 2, 3]
+    print(values[absolute(-2)])
+}

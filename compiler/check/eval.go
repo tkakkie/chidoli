@@ -73,10 +73,10 @@ func (c *checker) globalValue(d *ast.Binding) *value {
 			g.evaluated = true
 			return nil
 		}
+		defer func(outer *global) { c.evaluating = outer }(c.evaluating)
 		c.evaluating = g
 	}
 	g.value = c.evaluate(g.initializer)
-	c.evaluating = nil
 	g.initializer = expression{}
 	g.evaluated = true
 	return g.value

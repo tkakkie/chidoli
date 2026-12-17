@@ -26,20 +26,18 @@ this tree:
   listed, the `chidoli check` tests in `check_test.go` when
   `compiler/conformance.txt` lists `check`, and the `chidoli fmt` /
   `fmt --check` tests in `fmt_test.go` for each version whose `<version>/16/`
-  is listed in `compiler/conformance.txt`.
+  is listed in `compiler/conformance.txt`. The tests of records in `replay_test.go`
+  (rule 15.8) always run on the interpreter, and on the compiler when at least one
+  test of `v0.0.3/18/` is listed.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
-  generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, and the
-  formatter tests, skipping any unlisted case that does not pass yet.
+  generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
+  records on the compiler, and the formatter tests, skipping any unlisted case that
+  does not pass yet.
 - `CHIDOLI_REQUIRE_ALL=1 go test ./tests/...` fails if any conformance test or
   formatter section is missing from `compiler/conformance.txt` (without this
   variable, missing compiler entries are printed without failing, which requires
   `-v` to see on a passing run: `go test -v ./tests/...`). Run and stop tests
-  missing from `interp/conformance.txt` fail, except those of the version in
-  work (`interpVersionInWork` in `conformance_test.go`, now v0.0.3), which are
-  printed and do not fail, as for the compiler, because the interpreter does not
-  know that version yet. A missing entry of v0.0.2 fails, and so does any
-  missing entry with `CHIDOLI_REQUIRE_ALL=1`. The constant goes away once the
-  interpreter's list is complete.
+  missing from `interp/conformance.txt` always fail.
 - `go test -short ./tests/...` skips the generated rule 5.6 and 12.6 limit tests, the
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop
@@ -50,8 +48,32 @@ this tree:
   rule 14.9 flags (without `-fstack-usage`), and `-fsanitize=address` (rules
   14.7 and 14.10), skipping `R0401` stop tests per rule 14.7 and running with
   `ASAN_OPTIONS=detect_leaks=0`. Any AddressSanitizer report fails the test.
+  `build` has no `--record`, so nothing is recorded or replayed in this mode.
 - Values of `CHIDOLI_SANITIZE` other than empty, `0`, `1`, or `address` fail
   the test. Set `CC` to choose the C compiler (rule 14.9).
+
+## External functions and records
+
+A run or stop test of v0.0.3 that declares external functions is run as rule 15.3
+says (`external_test.go`):
+
+- `TestCompilerConformance` builds and runs it as every other test, records a run with
+  `--record`, checks the form and the hash of the record (18.2), and replays it on the
+  compiler and on the interpreter. If the record has a `call` line, both also replay it
+  cut off before the first one and must stop with R0601 at the same call of that
+  function, and the interpreter without `--replay` must exit with code 2 after the same
+  output. Otherwise the interpreter also runs the test as every other.
+- `TestInterpConformance` has no record, so it accepts exit code 2 with a message and the
+  start of the expected output. Whether the interpreter was right to end there is checked
+  by `TestCompilerConformance`.
+
+Such a test uses only functions of the C library that macOS and Linux both have with
+exactly the declared types, that return, and that give the same result everywhere.
+
+`replay_test.go` has the tests of rule 15.8. Its programs stand next to the records that
+18.2 gives for them: `TestCompilerRecord` checks that the compiler writes exactly these,
+and `TestCompilerReplay` and `TestInterpReplay` replay them unchanged, changed, and in
+forms that 18.4 refuses.
 
 ## Random differential tests
 
