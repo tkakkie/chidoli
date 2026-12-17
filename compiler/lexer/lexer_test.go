@@ -115,6 +115,7 @@ func TestDiagnostics(t *testing.T) {
 	const ampHelp = "There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`."
 	const loopHelp = "Write `for cond {` or `for {`."
 	const globalHelp = "Write a top-level `let`."
+	const questionDotHelp = "Give the value a name first: `let x = a?`, then `x.f`. Before the `..` of a range, write a space: `a? ..n`."
 	for _, tc := range []struct {
 		name, source, code string
 		line, column       int
@@ -136,7 +137,8 @@ func TestDiagnostics(t *testing.T) {
 		{"logical negation", "!x", "E1003", 1, 1, "Write `not`."},
 		{"increment", "x++", "E1003", 1, 2, "Write `x += 1`."},
 		{"short declaration", "x := 1", "E1003", 1, 3, "Write `let x = ...` or `var x = ...`."},
-		{"question dot", "a?.b", "E1003", 1, 2, "Give the value a name first: `let x = a?`, then `x.f`."},
+		{"question dot", "a?.b", "E1003", 1, 2, questionDotHelp},
+		{"question before range", "a?..n", "E1003", 1, 2, questionDotHelp},
 		{"double question", "a??b", "E1003", 1, 2, "There is no operator for a default. Write a `match` with an arm for `None`."},
 		{"while", "while", "E1004", 1, 1, loopHelp},
 		{"loop", "loop", "E1004", 1, 1, loopHelp},

@@ -52,6 +52,10 @@ func (c *checker) conversionCall(n *ast.Call, t *checkedType) expression {
 	if !c.arity(n, 1) {
 		return invalid()
 	}
+	if t == unknown {
+		c.unmarkedArgument(n.Args[0], unknown, false)
+		return invalid()
+	}
 	arg := c.unmarkedArgument(n.Args[0], t.base, false)
 	if !arg.known() {
 		return invalid()
@@ -233,12 +237,12 @@ func (c *checker) caseValue(n *ast.CaseValue) expression {
 		c.wrongName(n.Union)
 	} else {
 		t = c.records[u]
-		tag, ok = t.cases[n.Case.Text]
+		tag, ok = t.caseByName[n.Case.Text]
 		if !ok {
 			c.error(n.Case.Position, "E4005", "unknown case "+n.Case.Text, "")
 			t = unknown
 		} else {
-			p := u.Cases[tag].Payload
+			p := t.cases[tag].Payload
 			if p == nil && n.Open.Line != 0 || p != nil && len(n.Args) != 1 {
 				c.error(n.Case.Position, "E4007", "wrong case payload", "")
 				t = unknown
@@ -247,9 +251,14 @@ func (c *checker) caseValue(n *ast.CaseValue) expression {
 			}
 		}
 	}
-	// As for struct literals, never descend into a declaration through a length.
+	// As for struct literals, check the operands without resolving their
+	// expected types. The case's union type is enough for enclosing checks.
 	if c.lengthLiteral != nil {
 		*c.lengthLiteral = true
+		for _, arg := range n.Args {
+			c.useValue(arg, unknown)
+		}
+		return expression{typ: t}
 	}
 	var args []expression
 	for _, arg := range n.Args {

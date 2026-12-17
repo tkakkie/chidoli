@@ -25,7 +25,8 @@ type checkedType struct {
 	errType       *checkedType // Second argument of Result.
 	base          *checkedType // Primitive underlying a distinct type.
 	union         *ast.Union
-	cases         map[string]int
+	cases         []*ast.UnionCase
+	caseByName    map[string]int
 	length        int64 // -1 means unknown
 	record        *ast.Struct
 	size, align   int64 // size 0 means unknown
@@ -161,7 +162,7 @@ type checker struct {
 	locals        map[string]*local
 	localNames    []string
 	nextBindingID int
-	lengthLiteral *bool // Set by a struct literal while typing a length.
+	lengthLiteral *bool // Set by a struct literal or case value while typing a length.
 	bodyInfo      *bodyInfo
 	copies        map[lexer.Position]*checkedType
 }
@@ -258,8 +259,20 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 	var total int64
 	for _, decl := range program.Decls {
 		switch d := decl.(type) {
-		case *ast.Struct, *ast.Union:
+		case *ast.Struct:
 			c.layout(c.records[d])
+		case *ast.Union:
+			t := c.records[d]
+			c.layout(t)
+			if len(t.cases) != len(d.Cases) {
+				// Check discarded payload types after laying out the union.
+				for i := range d.Cases {
+					item := &d.Cases[i]
+					if item != t.cases[t.caseByName[item.Name.Text]] {
+						c.resolve(item.Payload)
+					}
+				}
+			}
 		case *ast.Distinct: // Resolved during declaration.
 		case *ast.Extern:
 			for _, p := range d.Params {
@@ -403,7 +416,7 @@ func (c *checker) declare(program *ast.Program) {
 		switch d := decl.(type) {
 		case *ast.Union:
 			name = d.Name
-			c.records[d] = &checkedType{kind: unionKind, union: d, cases: make(map[string]int)}
+			c.records[d] = &checkedType{kind: unionKind, union: d, caseByName: make(map[string]int)}
 		case *ast.Distinct:
 			name = d.Name
 		case *ast.Extern:
@@ -459,12 +472,14 @@ func (c *checker) declare(program *ast.Program) {
 			if len(d.Cases) == 0 {
 				c.error(d.Name.Position, "E4013", "union has no cases", "")
 			}
-			cases := c.records[d].cases
-			for i, item := range d.Cases {
-				if _, exists := cases[item.Name.Text]; exists {
+			t := c.records[d]
+			for i := range d.Cases {
+				item := &d.Cases[i]
+				if _, exists := t.caseByName[item.Name.Text]; exists {
 					c.error(item.Name.Position, "E3002", "redeclared case "+item.Name.Text, "")
 				} else {
-					cases[item.Name.Text] = i
+					t.caseByName[item.Name.Text] = len(t.cases)
+					t.cases = append(t.cases, item)
 				}
 				c.naming(item.Name, true)
 			}
@@ -644,14 +659,14 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		elem := c.resolve(n.Elem)
 		length := int64(-1)
 		outerLength := c.lengthLiteral
-		hasStructLiteral := false
-		c.lengthLiteral = &hasStructLiteral
+		skipEvaluation := false
+		c.lengthLiteral = &skipEvaluation
 		e := c.expr(n.Length, nil)
 		c.lengthLiteral = outerLength
 		if !e.bad && e.typ != unknown && !e.typ.integer() {
 			c.error(anchor(n.Length), "E4010", "array length must be an integer", "")
 		}
-		if !hasStructLiteral {
+		if !skipEvaluation {
 			if v := c.evaluate(e); v != nil && e.typ.integer() {
 				if v.integer.Sign() < 0 || v.integer.BitLen() > 31 {
 					c.error(anchor(n.Length), "E4010", "array length is out of range", "")
@@ -768,7 +783,7 @@ func (c *checker) layout(t *checkedType) int64 {
 	t.layoutStarted = true
 	if t.union != nil {
 		var layout taggedLayout
-		for _, item := range t.union.Cases {
+		for _, item := range t.cases {
 			if item.Payload != nil {
 				layout.add(c, c.resolve(item.Payload))
 			}

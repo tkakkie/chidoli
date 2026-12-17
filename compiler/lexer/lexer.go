@@ -69,7 +69,7 @@ var (
 		"++": "Write `x += 1`.", "--": "Write `x -= 1`.",
 		":=":  "Write `let x = ...` or `var x = ...`.",
 		"..=": "Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow.",
-		"?.":  "Give the value a name first: `let x = a?`, then `x.f`.",
+		"?.":  "Give the value a name first: `let x = a?`, then `x.f`. Before the `..` of a range, write a space: `a? ..n`.",
 		"??":  "There is no operator for a default. Write a `match` with an arm for `None`.",
 		"'":   "Write a string as `\"...\"`. There are no character literals.",
 		"@":   "", "$": "", "#": "", "`": "", "\\": "",

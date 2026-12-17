@@ -22,14 +22,14 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
 			nodes = append(nodes, d)
-			// Lengths check literal shapes without resolving their struct fields.
+			// Lengths check literal shapes without resolving their fields or payloads.
 			length := func(target ast.Decl) {
 				if _, ok := target.(*ast.Binding); ok {
 					add(target)
 				}
 			}
 			if u, ok := d.(*ast.Union); ok {
-				for _, item := range u.Cases {
+				for _, item := range c.records[u].cases {
 					c.typeReferences(item.Payload, nil, length, element)
 				}
 			} else {

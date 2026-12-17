@@ -108,6 +108,78 @@ func TestTaggedDiagnostics(t *testing.T) {
 	}
 }
 
+func TestCaseValueInArrayLength(t *testing.T) {
+	// Rule 5.3 still checks the length when the case payload has no type context.
+	for _, tt := range []struct{ length, code string }{
+		{"@U.V(1)", "E4010"},
+		{"@i64(U.V(1))", "E4014"},
+		{"@1 + U.V(1)", "E4001"},
+		{"copy(@U.V(1))", "E7002"},
+		{"@U.V(None)", "E4010"},
+	} {
+		t.Run(tt.length, func(t *testing.T) {
+			source, at := marked(t, "union U {\n    V(i32)\n}\nlet x: ["+tt.length+"]u8 = zeroed()\nfn main() {}")
+			if d := Check(parse(t, source)); d == nil || d.Code != tt.code || d.Position != at {
+				t.Errorf("got %+v, want %s at %v", d, tt.code, at)
+			}
+		})
+	}
+}
+
+func TestDistinctZeroConstant(t *testing.T) {
+	// Rules 5.3 and 5.15 allow the zero value to feed distinct arithmetic
+	// and, after conversion to the base type, an array length.
+	c := checkedV003(t, `type Count = distinct i16
+let z: Count = zeroed()
+let n = z + 1
+let data: [i16(n)]u8 = zeroed()
+fn main() {}
+`)
+	count := c.records[c.names["Count"]]
+	for _, tt := range []struct {
+		name string
+		want int64
+	}{{"z", 0}, {"n", 1}} {
+		g := c.globals[c.names[tt.name].(*ast.Binding)]
+		if g.typ != count || g.value == nil || g.value.integer == nil || g.value.integer.Int64() != tt.want {
+			t.Errorf("%s: want constant %d of type Count, got type %+v and value %+v", tt.name, tt.want, g.typ, g.value)
+		}
+	}
+	data := c.globals[c.names["data"].(*ast.Binding)]
+	if data.typ.length != 1 || data.value == nil {
+		t.Errorf("data: want a constant array of length 1, got length %d and value %+v", data.typ.length, data.value)
+	}
+}
+
+func TestRedeclaredCasePayload(t *testing.T) {
+	// Rule 5.13 excludes redeclared cases while still checking their types.
+	p := parse(t, `union D {
+    A
+    A(D)
+}
+union U {
+    A
+    A([1]i64)
+    A(Missing)
+}
+fn main() {}
+`)
+	var codes []string
+	c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+	c.declare(p)
+	c.prepare(c.cycles(p.Decls))
+	c.sizeDeclarations(p)
+	if got := strings.Join(codes, ","); got != "E3002,E3002,E3002,E3001" {
+		t.Errorf("got %s, want three redeclaration errors and one undefined payload type error", got)
+	}
+	for _, name := range []string{"D", "U"} {
+		typ := c.records[c.names[name]]
+		if typ.size != 4 || typ.align != 4 || typ.copyKind != copyOrdinary {
+			t.Errorf("%s: got size %d, alignment %d and copy class %v, want an ordinary 4-byte tag", name, typ.size, typ.align, typ.copyKind)
+		}
+	}
+}
+
 func TestTaggedLimits(t *testing.T) {
 	const main = "\nfn main() {}"
 	for _, tt := range []struct {
@@ -193,5 +265,22 @@ func TestConstructorUnknownContext(t *testing.T) {
 		if len(codes) != 1 || codes[0] != tt.code {
 			t.Errorf("%s: got %v, want only %s", tt.statement, codes, tt.code)
 		}
+	}
+}
+
+func TestConversionUnknownBase(t *testing.T) {
+	// Rule 13.3 gives the conversion and its operand unknown types.
+	for _, arg := range []string{"1", "None", "true"} {
+		t.Run(arg, func(t *testing.T) {
+			p := parse(t, "type A = distinct Missing\nlet x = A("+arg+")\nfn main() {}")
+			var codes []string
+			c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+			c.declare(p)
+			c.sizeDeclarations(p)
+			g := c.globals[c.names["x"].(*ast.Binding)]
+			if len(codes) != 1 || codes[0] != "E3001" || g.typ != unknown {
+				t.Errorf("got diagnostics %v and type %+v, want only E3001 and an unknown type", codes, g.typ)
+			}
+		})
 	}
 }
