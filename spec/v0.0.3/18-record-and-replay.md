@@ -8,7 +8,7 @@ with these values and calls no external function.
 - The file of `--record` is not the same file (12.2) as the source, a file of `--link`, or what standard output or standard error goes to; otherwise
   that is a usage error.
 - The path of `--replay` must be that of a regular file, and so must that of `--record` if it exists; otherwise that is a usage error, found without
-  opening the file. A replay copies the bytes that it checks into a temporary directory and uses the copy, whatever happens to
+  opening the file. With the check, a replay copies the whole file, an incomplete last line included, into a temporary directory and uses the copy, whatever happens to
   the file later; if it cannot be copied, the exit code is 2.
 - With `--replay`, files of `--link` may be given, so that the rest of the command can stay as it is. Their ends are checked, and that they are regular
   files that can be read (12.8), but they are neither compiled nor linked, and external functions are not looked for.

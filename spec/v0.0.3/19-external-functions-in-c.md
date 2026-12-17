@@ -28,6 +28,6 @@ its own, not as a part of the generated file.
 with the `write` system call, as 14.8 does for `print`, without holding it back; a failure calls `_Exit(103)`. With `--replay` the C
 declares no external function and has none of 19.3. It reads the copy of the record (18.1) as the calls need it, never the whole at once, and a call compares its arguments as 18.4 says. If the
 copy cannot be read, it calls `_Exit(103)`.
-`run` passes the path of the record, or of its copy, as an argument when it starts the program, so the C does not depend on it.
+`run` passes the path of the record, or of its copy, as the only argument when it starts the program, so the C does not depend on it; with `--record` and `--replay`, `main` of 14.7 is therefore `int main(int argc, char **argv)`.
 
 The examples of 10.9 and 18.5 apply to this translation.
