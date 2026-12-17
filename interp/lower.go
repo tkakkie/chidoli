@@ -76,8 +76,11 @@ type instr struct {
 	arms     []matchTarget
 }
 
+// noItem stands for no opDefer or opOpenArena: nothing to do on leaving.
+const noItem = -1
+
 type loopTarget struct {
-	leaveDepth    int
+	item          int
 	breakJumps    []int
 	continueJumps []int
 }
@@ -85,24 +88,25 @@ type loopTarget struct {
 type lowerer struct {
 	code []instr
 	fn   *FnDecl // nil for a constant expression
-	// leaveDepth is the number of things to do on leaving (leaveItem) of all
-	// blocks around the current place. The source tells it: a defer stands
-	// directly in its block, and a statement that no path reaches is an error
-	// (8.6).
-	leaveDepth  int
+	// item is the first thing to do on leaving at the current place: the index
+	// of the last opDefer or opOpenArena of the blocks around it, or noItem.
+	// Each of them has the one before it as arg2. The source tells this order:
+	// a defer stands directly in its block, and a statement that no path
+	// reaches is an error (8.6).
+	item        int
 	loops       []loopTarget
 	placeVisits *uint64
 }
 
 func lowerFunc(fn *FnDecl, placeVisits *uint64) []instr {
-	l := lowerer{fn: fn, placeVisits: placeVisits}
+	l := lowerer{fn: fn, item: noItem, placeVisits: placeVisits}
 	l.lowerBlock(fn.Body)
 	l.emit(instr{op: opReturnVoid})
 	return l.code
 }
 
 func lowerExpr(e Expr) []instr {
-	var l lowerer
+	l := lowerer{item: noItem}
 	l.lowerExpr(e)
 	l.emit(instr{op: opReturnVal})
 	return l.code
@@ -118,28 +122,28 @@ func (l *lowerer) patch(idx, target int) {
 	l.code[idx].arg = target
 }
 
-// leaveTo leaves the blocks inside the place where the depth was depth. Every
-// way out of a block comes here: its end, break, continue, return and `?`.
-func (l *lowerer) leaveTo(depth int) {
-	if l.leaveDepth > depth {
-		l.emit(instr{op: opLeave, arg: depth})
+// leaveTo leaves the blocks inside the place where the item was item. Every way
+// out of a block comes here: its end, break, continue, return and `?`.
+func (l *lowerer) leaveTo(item int) {
+	if l.item != item {
+		l.emit(instr{op: opLeave, arg: item})
 	}
 }
 
 // lowerReturn leaves the function. The value it returns, if any, is on the
 // operand stack already, so no registered call can change it (7.12).
 func (l *lowerer) lowerReturn(op opKind) {
-	l.leaveTo(0)
+	l.leaveTo(noItem)
 	l.emit(instr{op: op})
 }
 
 func (l *lowerer) lowerBlock(b *Block) {
-	depth := l.leaveDepth
+	item := l.item
 	for _, st := range b.Stmts {
 		l.lowerStmt(st)
 	}
-	l.leaveTo(depth)
-	l.leaveDepth = depth
+	l.leaveTo(item)
+	l.item = item
 }
 
 func (l *lowerer) lowerStmt(st Stmt) {
@@ -173,11 +177,11 @@ func (l *lowerer) lowerStmt(st Stmt) {
 			l.emit(instr{op: opPopN, arg: 1})
 		}
 	case *DeferStmt:
-		idx := l.emit(instr{op: opDefer})
+		idx := l.emit(instr{op: opDefer, arg2: l.item})
 		l.lowerCall(s.Call)
 		l.emit(instr{op: opEndDefer})
 		l.patch(idx, len(l.code))
-		l.leaveDepth++
+		l.item = idx
 	case *IfStmt:
 		l.lowerExpr(s.Cond)
 		jFalse := l.emit(instr{op: opJumpIfFalse})
@@ -195,7 +199,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		l.lowerExpr(s.End)
 		checkPC := len(l.code)
 		jExit := l.emit(instr{op: opForRangeCheck, arg2: s.Slot, typ: s.IterType})
-		l.loops = append(l.loops, loopTarget{leaveDepth: l.leaveDepth})
+		l.loops = append(l.loops, loopTarget{item: l.item})
 		l.lowerBlock(s.Body)
 		lt := l.loops[len(l.loops)-1]
 		l.loops = l.loops[:len(l.loops)-1]
@@ -217,7 +221,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 			l.lowerExpr(s.Cond)
 			jExit = l.emit(instr{op: opJumpIfFalse})
 		}
-		l.loops = append(l.loops, loopTarget{leaveDepth: l.leaveDepth})
+		l.loops = append(l.loops, loopTarget{item: l.item})
 		l.lowerBlock(s.Body)
 		lt := l.loops[len(l.loops)-1]
 		l.loops = l.loops[:len(l.loops)-1]
@@ -234,19 +238,18 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		}
 	case *ArenaStmt:
 		l.lowerExpr(s.Capacity)
-		l.emit(instr{op: opOpenArena, arg: s.Slot, pos: s.Pos})
-		depth := l.leaveDepth
-		l.leaveDepth++
+		item := l.item
+		l.item = l.emit(instr{op: opOpenArena, arg: s.Slot, arg2: item, pos: s.Pos})
 		l.lowerBlock(s.Body)
-		l.leaveTo(depth)
-		l.leaveDepth = depth
+		l.leaveTo(item)
+		l.item = item
 	case *BreakStmt:
 		lt := &l.loops[len(l.loops)-1]
-		l.leaveTo(lt.leaveDepth)
+		l.leaveTo(lt.item)
 		lt.breakJumps = append(lt.breakJumps, l.emit(instr{op: opJump}))
 	case *ContinueStmt:
 		lt := &l.loops[len(l.loops)-1]
-		l.leaveTo(lt.leaveDepth)
+		l.leaveTo(lt.item)
 		lt.continueJumps = append(lt.continueJumps, l.emit(instr{op: opJump}))
 	case *ReturnStmt:
 		if s.Value != nil {

@@ -137,25 +137,21 @@ type RunOptions struct {
 	FreeArena    func([]byte)
 }
 
-// leaveItem is one thing to do when a block is left (7.12, 7.9): the end of an
-// arena, or, if arena is nil, the registered call whose code is at callPC.
-type leaveItem struct {
-	arena  *arenaObj
-	callPC int
-}
-
 type frame struct {
 	fn     *FnDecl
 	code   []instr
 	pc     int
 	locals []localSlot
-	// resumePC is where the code goes on after the registered call that runs.
+	// item is the innermost thing still to do when the function is left: the
+	// index in code of an opDefer or opOpenArena, which names the one to do
+	// after it, or noItem. So a frame needs no memory for each registered call.
+	item int
+	// resumePC is the opLeave that started the registered call that runs.
 	resumePC   int
 	opBase     int
 	placeBase  int
 	argBase    int
 	borrowBase int
-	leaveBase  int
 }
 
 type evaluator struct {
@@ -164,7 +160,7 @@ type evaluator struct {
 	operands        []Value
 	places          []placeRef
 	callArgs        []localSlot
-	leaveItems      []leaveItem // of all blocks that are entered, the innermost last
+	openArenas      []*arenaObj
 	virtualClock    bool
 	clockCalls      uint64
 	startTime       time.Time
@@ -502,10 +498,8 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowC
 	defer func() {
 		borrowChecks = ev.borrowChecks
 		// A stop runs no registered call (7.12); the memory goes back.
-		for _, it := range ev.leaveItems {
-			if it.arena != nil {
-				ev.closeArena(it.arena)
-			}
+		for len(ev.openArenas) > 0 {
+			ev.closeLastArena()
 		}
 		if r := recover(); r != nil {
 			if se, ok := r.(*StopError); ok {
@@ -555,7 +549,7 @@ func (ev *evaluator) evalConstExpr(e Expr) (val Value, stop *StopError) {
 	ev.operands = ev.operands[:0]
 	ev.places = ev.places[:0]
 	ev.callArgs = ev.callArgs[:0]
-	ev.leaveItems = ev.leaveItems[:0]
+	ev.openArenas = ev.openArenas[:0]
 	ev.popBorrows(len(ev.pendingBorrows))
 	ev.pushFrame(nil, lowerExpr(e), 0)
 	ev.exec()

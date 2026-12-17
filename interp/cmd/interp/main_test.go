@@ -55,6 +55,8 @@ func TestCLIExternal(t *testing.T) {
 
 extern "srand" fn seed(x: u32)
 
+extern "ldexp" fn scale(x: f64, by: i32) -> f64
+
 fn show(n: i32) -> i32 {
     print(n)
     return n
@@ -68,6 +70,8 @@ fn show(n: i32) -> i32 {
 		{"value", "    print(1)\n    print(show(2) + absolute(show(3)))\n    print(4)\n", "1\n2\n3\n", "absolute", 2},
 		{"statement", "    defer print(1)\n    seed(5)\n", "", "seed", 2},
 		{"registered", "    defer print(1)\n    defer seed(5)\n    defer print(2)\n    print(3)\n", "3\n2\n", "seed", 2},
+		{"argument_order", "    print(scale(f64(show(1)), show(2)))\n", "1\n2\n", "scale", 2},
+		{"stop_in_second_argument", "    print(scale(f64(show(1)), show(2) / 0))\n", "1\n2\n", "stop[R0102]", 101},
 		{"not_called", "    if show(1) == 2 {\n        seed(5)\n    }\n    defer print(2)\n", "1\n2\n", "", 0},
 		{"stop_in_argument", "    print(absolute(show(1) / 0))\n", "1\n", "stop[R0102]", 101},
 	}

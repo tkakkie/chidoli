@@ -1,6 +1,8 @@
 package interp
 
 import (
+	"fmt"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -255,6 +257,39 @@ fn main() {
 			want: "70 1129 70 1129 70 1129 70 1129 171 70 1120",
 		},
 		{
+			// Both the caller and the function that ? leaves have an assignment
+			// target waiting; the caller's must be the one that is written.
+			name: "question_with_waiting_targets",
+			src: `fn leave(o: Option[i64]) -> Option[i64] {
+    var a: [2]i64 = [1, 2]
+    defer print(a[0])
+    a[0] = o?
+    return Some(a[0])
+}
+
+fn value(o: Option[i64]) -> i64 {
+    match o {
+        Some(n) {
+            return n
+        }
+        None {
+            return 9
+        }
+    }
+}
+
+fn main() {
+    var a: [2]i64 = [3, 4]
+    a[0] = value(leave(None))
+    print(a[0])
+    a[1] += value(leave(Some(5)))
+    print(a[0])
+    print(a[1])
+}
+`,
+			want: "1 9 5 9 9",
+		},
+		{
 			name: "result_error_keeps_its_value",
 			src: `struct Why {
     at: [2]i64
@@ -493,5 +528,102 @@ fn main() {
 	}
 	if stop := Run(cp, RunOptions{}); stop == nil || !stop.IsInternal || stop.Msg != "function left before its blocks" {
 		t.Errorf("without opLeave: stop %+v, want an internal error", stop)
+	}
+}
+
+// TestRegisteredCallsTakeNoMemory checks that a frame takes the same memory
+// however many calls its function registers: their cost is 0 (11.3), so they
+// must not use up the memory before R0401. It is not parallel, so nothing else
+// allocates.
+func TestRegisteredCallsTakeNoMemory(t *testing.T) {
+	allocated := func(defers int) uint64 {
+		cp := mustCheck(t, `fn nothing() {}
+
+fn down(n: i64) {
+`+strings.Repeat("    defer nothing()\n", defers)+`    assert(n > 0)
+    down(n - 1)
+}
+
+fn main() {
+    down(5000)
+}
+`)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		stop := Run(cp, RunOptions{})
+		runtime.ReadMemStats(&after)
+		if stop == nil || stop.Code != "R0301" {
+			t.Fatalf("%d defers: stop %+v, want R0301", defers, stop)
+		}
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	// One byte for each registered call would add more than half as much again.
+	few, many := allocated(1), allocated(2048)
+	if many > few+few/2 {
+		t.Errorf("allocated %d bytes with 2048 registered calls in each frame, %d with 1", many, few)
+	}
+}
+
+// TestLeavingCodeIsLinear checks that a function with n defers and n ways out
+// has code linear in n.
+func TestLeavingCodeIsLinear(t *testing.T) {
+	t.Parallel()
+	size := func(n int) int {
+		step := "    defer print(1)\n    if way == 1 {\n        return None\n    }\n    print(o?)\n"
+		cp := mustCheck(t, "fn f(way: i64, o: Option[i64]) -> Option[i64] {\n"+strings.Repeat(step, n)+
+			"    return None\n}\n\nfn main() {}\n")
+		return len(cp.Program.Funcs[0].code)
+	}
+	if a, b, c := size(100), size(200), size(300); c-b != b-a {
+		t.Errorf("code sizes for 100, 200 and 300 steps: %d, %d and %d", a, b, c)
+	}
+}
+
+// TestArenasGivenBackOnce counts how often the memory of each of two nested
+// arenas is given back, with calls registered in both blocks.
+func TestArenasGivenBackOnce(t *testing.T) {
+	t.Parallel()
+	const src = `fn check(at: i64, stop: i64) {
+    print(at)
+    assert(at != stop)
+}
+
+fn main() {
+    arena a(8) {
+        defer check(1, STOP)
+        defer check(2, STOP)
+        arena b(16) {
+            defer check(3, STOP)
+            defer check(4, STOP)
+        }
+    }
+}
+`
+	for _, tc := range []struct {
+		stop int
+		want string
+	}{
+		// What is printed, and "f" with the size where an arena is given back.
+		{0, "4 3 f16 2 1 f8"},
+		{4, "4 f16 f8"},
+		{3, "4 3 f16 f8"},
+		{2, "4 3 f16 2 f8"},
+		{1, "4 3 f16 2 1 f8"},
+	} {
+		var events []string
+		stop := Run(mustCheck(t, strings.ReplaceAll(src, "STOP", strconv.Itoa(tc.stop))), RunOptions{
+			WriteLine: func(b []byte) error {
+				events = append(events, strings.TrimSpace(string(b)))
+				return nil
+			},
+			AllocArena: func(size int64) ([]byte, error) { return make([]byte, size), nil },
+			FreeArena:  func(b []byte) { events = append(events, fmt.Sprintf("f%d", len(b))) },
+		})
+		if (stop != nil) != (tc.stop != 0) || stop != nil && stop.Code != "R0301" {
+			t.Errorf("stop at %d: stop = %+v", tc.stop, stop)
+		}
+		if got := strings.Join(events, " "); got != tc.want {
+			t.Errorf("stop at %d: got %q, want %q", tc.stop, got, tc.want)
+		}
 	}
 }

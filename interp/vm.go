@@ -61,11 +61,16 @@ func (ev *evaluator) pushFrame(fn *FnDecl, code []instr, numArgs int) {
 		placeBase:  len(ev.places),
 		argBase:    len(ev.callArgs),
 		borrowBase: len(ev.pendingBorrows),
-		leaveBase:  len(ev.leaveItems),
+		item:       noItem,
 	})
 }
 
-func (ev *evaluator) closeArena(ar *arenaObj) {
+// closeLastArena ends the arena that was opened last.
+func (ev *evaluator) closeLastArena() {
+	last := len(ev.openArenas) - 1
+	ar := ev.openArenas[last]
+	ev.openArenas[last] = nil
+	ev.openArenas = ev.openArenas[:last]
 	ar.closed = true
 	if ar.mem != nil && ar.mem.buf != nil {
 		buf := ar.mem.buf
@@ -75,31 +80,43 @@ func (ev *evaluator) closeArena(ar *arenaObj) {
 	ev.arenaBudgetUsed -= ar.capacity
 }
 
-// leaveBlocks leaves blocks of the function from the inside out until only the
-// first keep things to do on leaving are left: it runs each registered call,
-// the last one first, and ends each arena (7.12). A registered call is code of
-// the function itself: opEndDefer goes on with the opLeave that started it.
-func (ev *evaluator) leaveBlocks(fr *frame, keep int) {
+// enterItem notes that ins, the opDefer or opOpenArena that runs, is now the
+// first thing to do on leaving.
+func (fr *frame) enterItem(ins instr) {
+	if fr.item != ins.arg2 {
+		internalf("block entered before another was left")
+	}
+	fr.item = fr.pc - 1
+}
+
+// leaveBlocks leaves blocks of the function from the inside out until item is
+// the next thing to do on leaving: it runs each registered call, the last one
+// first, and ends each arena (7.12). The order is in the code: each opDefer and
+// opOpenArena names the one before it. A registered call is code of the
+// function itself, after its opDefer: opEndDefer goes back to the opLeave.
+func (ev *evaluator) leaveBlocks(fr *frame, item int) {
 	// What a statement borrowed has ended before its block is left, so a
 	// registered call is watched for its own borrows only.
 	if len(ev.pendingBorrows) != fr.borrowBase {
 		internalf("block left with pending borrows")
 	}
-	base := fr.leaveBase + keep
-	if len(ev.leaveItems) < base {
-		internalf("block left twice")
-	}
-	for len(ev.leaveItems) > base {
-		last := len(ev.leaveItems) - 1
-		it := ev.leaveItems[last]
-		ev.leaveItems[last] = leaveItem{}
-		ev.leaveItems = ev.leaveItems[:last]
-		if it.arena == nil {
-			fr.resumePC = fr.pc - 1
-			fr.pc = it.callPC
-			return
+	for fr.item != item {
+		if fr.item == noItem {
+			internalf("block left twice")
 		}
-		ev.closeArena(it.arena)
+		pc := fr.item
+		ins := &fr.code[pc]
+		fr.item = ins.arg2
+		switch ins.op {
+		case opDefer:
+			fr.resumePC = fr.pc - 1
+			fr.pc = pc + 1
+			return
+		case opOpenArena:
+			ev.closeLastArena()
+		default:
+			panic(fmt.Sprintf("unexpected opKind to leave: %d", ins.op))
+		}
 	}
 }
 
@@ -119,7 +136,7 @@ func (ev *evaluator) dropTemporaries(fr *frame) {
 }
 
 func (ev *evaluator) unwindFrame(fr *frame) {
-	if len(ev.leaveItems) != fr.leaveBase {
+	if fr.item != noItem {
 		internalf("function left before its blocks")
 	}
 	ev.dropTemporaries(fr)
@@ -326,11 +343,12 @@ func (ev *evaluator) exec() {
 			ar := &arenaObj{id: ev.nextID(), capacity: capVal}
 			ar.mem = &memObj{id: ev.nextID(), arena: ar, buf: buf}
 			fr.locals[ins.arg] = localSlot{ref: ar}
-			ev.leaveItems = append(ev.leaveItems, leaveItem{arena: ar})
+			ev.openArenas = append(ev.openArenas, ar)
+			fr.enterItem(ins)
 
 		case opDefer:
 			// The code of the call follows; it runs only on leaving.
-			ev.leaveItems = append(ev.leaveItems, leaveItem{callPC: fr.pc})
+			fr.enterItem(ins)
 			fr.pc = ins.arg
 
 		case opEndDefer:
