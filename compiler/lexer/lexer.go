@@ -4,8 +4,6 @@ package lexer
 import (
 	"bytes"
 	"fmt"
-	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -51,44 +49,6 @@ func (d Diagnostic) Format(path string) string {
 		message += "\nhelp: " + d.Help
 	}
 	return message
-}
-
-var (
-	keywords = wordSet("fn struct let var if else for in break continue return and or not true false ref mut arena " +
-		"match type distinct defer union extern")
-	reserved = wordSet("enum pub import module soa " +
-		"while loop do switch case null nil self impl trait const static")
-	punctuation = wordSet("+ - * / % & | ^ ~ << >> == != < <= > >= " +
-		"= += -= *= /= %= &= |= ^= <<= >>= ( ) [ ] { } , : . .. -> ?")
-	operandEnd   = wordSet("identifier integer float string true false ) ] } ?")
-	statementEnd = wordSet("break continue return")
-	opens        = wordSet("( [ {")
-	closes       = wordSet(") ] }")
-	forbidden    = map[string]string{
-		"&&": "Write `and`.", "||": "Write `or`.", "!": "Write `not`.",
-		"++": "Write `x += 1`.", "--": "Write `x -= 1`.",
-		":=":  "Write `let x = ...` or `var x = ...`.",
-		"..=": "Ranges exclude the end. Write the end one higher, `a..(b + 1)`, or use a condition `for` if `b + 1` can overflow.",
-		"?.":  "Give the value a name first: `let x = a?`, then `x.f`. Before the `..` of a range, write a space: `a? ..n`.",
-		"??":  "There is no operator for a default. Write a `match` with an arm for `None`.",
-		"'":   "Write a string as `\"...\"`. There are no character literals.",
-		"@":   "", "$": "", "#": "", "`": "", "\\": "",
-	}
-	reservedHelp = map[string]string{
-		"while":  "Write `for cond {` or `for {`.",
-		"loop":   "Write `for cond {` or `for {`.",
-		"do":     "Write `for cond {` or `for {`.",
-		"const":  "Write a top-level `let`.",
-		"static": "Write a top-level `let`.",
-	}
-)
-
-func wordSet(words string) map[string]bool {
-	set := make(map[string]bool)
-	for _, word := range strings.Fields(words) {
-		set[word] = true
-	}
-	return set
 }
 
 // Scan returns tokens through EOF, or the first diagnostic in phase order.
@@ -200,14 +160,14 @@ func (s *scanner) scanToken() *Diagnostic {
 		kind = Identifier
 		if c == '_' {
 			s.fail("E1001", "identifier starts with an underscore", "")
-		} else if reserved[word] {
-			s.fail("E1004", "reserved word "+word, reservedHelp[word])
-		} else if keywords[word] {
-			kind = Kind(word)
+		} else if entry, ok := words[word]; ok {
+			kind = entry.kind
+			if kind == Identifier {
+				s.fail("E1004", "reserved word "+word, entry.help)
+			}
 		}
 	case digit(c) || (c == '.' && len(text) > 1 && digit(text[1])):
-		width = numberWidth(text)
-		kind = s.number(text[:width])
+		kind, width = s.number(text)
 	case c == '"':
 		kind = String
 		width, value = s.stringLiteral(text)
@@ -217,10 +177,13 @@ func (s *scanner) scanToken() *Diagnostic {
 	}
 
 	s.count++
-	if opens[string(kind)] {
+	switch kind {
+	case "(", "[", "{":
 		s.depth++
-	} else if closes[string(kind)] && s.depth > 0 {
-		s.depth--
+	case ")", "]", "}":
+		if s.depth > 0 {
+			s.depth--
+		}
 	}
 	message := ""
 	switch {
@@ -240,39 +203,23 @@ func (s *scanner) scanToken() *Diagnostic {
 	return nil
 }
 
-func (s *scanner) symbol(text string) Kind {
-	for width := min(3, len(text)); width > 0; width-- {
-		symbol := text[:width]
-		if help, bad := forbidden[symbol]; bad {
-			s.fail("E1003", "disallowed token "+strconv.Quote(symbol), help)
-			return Kind(symbol)
-		}
-		if punctuation[symbol] {
-			if symbol == "&" && !operandEnd[string(s.previous)] {
-				s.fail("E1003", "unexpected unary `&`", "There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`.")
-			}
-			return Kind(symbol)
-		}
-		if symbol == ";" {
-			s.fail("E1005", "semicolon", "Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`.")
-			return Kind(symbol)
-		}
-		if symbol == "/*" {
-			s.fail("E1006", "block comment", "There are no block comments. Start each line with `//`.")
-			return Kind(symbol)
-		}
-	}
-	panic("unclassified ASCII character")
-}
-
 func (s *scanner) advance(width int) {
 	s.rest = s.rest[width:]
 	s.pos.Column += width
 }
 
 func (s *scanner) endLine() {
-	if operandEnd[string(s.previous)] || statementEnd[string(s.previous)] {
+	if operandEnd(s.previous) || s.previous == "break" || s.previous == "continue" || s.previous == "return" {
 		s.emit(NL, "", nil)
+	}
+}
+
+func operandEnd(kind Kind) bool {
+	switch kind {
+	case Identifier, Integer, Float, String, "true", "false", ")", "]", "}", "?":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -301,45 +248,3 @@ func (s *scanner) failAt(offset int, code, message, help string) {
 func letter(c byte) bool   { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
 func digit(c byte) bool    { return '0' <= c && c <= '9' }
 func wordByte(c byte) bool { return letter(c) || digit(c) || c == '_' }
-
-func numberWidth(text string) int {
-	hex := strings.HasPrefix(text, "0x")
-	for i := 1; i < len(text); i++ {
-		c, prev := text[i], text[i-1]
-		switch {
-		case wordByte(c):
-		case c == '.' && !strings.HasPrefix(text[i:], ".."):
-		case !hex && (c == '+' || c == '-') && (prev == 'e' || prev == 'E'):
-		default:
-			return i
-		}
-	}
-	return len(text)
-}
-
-const (
-	digits  = `[0-9](_?[0-9])*`
-	decimal = `(0|[1-9](_?[0-9])*)`
-)
-
-var (
-	floatSyntax = regexp.MustCompile(`^` + decimal + `\.` + digits + `([eE][+-]?` + digits + `)?$`)
-	intSyntax   = regexp.MustCompile(`^(` + decimal + `|0x[0-9a-fA-F](_?[0-9a-fA-F])*|0b[01](_?[01])*)$`)
-)
-
-func (s *scanner) number(text string) Kind {
-	if s.first != nil {
-		return Integer // Only the token's contribution to limits still matters.
-	}
-	if floatSyntax.MatchString(text) {
-		return Float
-	}
-	if !intSyntax.MatchString(text) {
-		s.fail("E1002", "malformed number", "")
-		return Integer
-	}
-	if _, err := strconv.ParseUint(text, 0, 64); err != nil {
-		s.fail("E1007", "integer exceeds 2^64 - 1", "")
-	}
-	return Integer
-}
