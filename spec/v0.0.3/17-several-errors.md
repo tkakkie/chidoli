@@ -11,7 +11,7 @@ error belongs to the declaration in which its anchor (13.3) stands.
 
 Constants that all depend on each other, directly or not, form one cycle together, with one E7003 (6.10), and structs and
 unions that all contain each other form one cycle with one E4011 (5.4). It is an error of the
-declaration at which it is reported. The other errors of all these declarations are reported as usual, still one for each declaration.
+declaration at which it is reported. A cycle is found from the names as they are written, so 17.2 never removes its error. The other errors of all these declarations are reported as usual, still one for each declaration.
 
 Section 13.3 says which error of a declaration it is. The errors are reported in the order of
 their anchors, a missing `main` first.
@@ -42,7 +42,8 @@ With a second error in `main`, such as `print(unknown)`, either of the two may b
 
 - a top-level declaration of this name has an error of phase 4 other than E9001, also when another declaration
   of the name has none; this includes a predeclared name (2.6) that such a declaration tries to take; or
-- it is the name of a struct, union or constant in a cycle (5.4, 6.10), wherever the cycle is reported; or
+- it is the name of a struct or union in a cycle of 5.4 or of a constant in a cycle of 6.10, wherever the cycle is reported (a struct or union
+  through which the constants depend on each other, such as `Grid` in 6.10, is not in their cycle); or
 - it is `main`, and no declaration has this name.
 
 Which errors a declaration has is decided here as 13.3 says, before any name counts as doubtful. Then the following applies to all doubtful names at once. If no
@@ -52,7 +53,8 @@ Wherever a declaration uses a doubtful name where a top-level or predeclared nam
 a local, and does not mean itself, the name counts as one that has an
 error there (13.3), but that error is not reported, and the declaration does not have an error because of it. So what the name gives
 is unknown: a type, the parameters and result of a function, the fields or cases, a value. What does not
-need it is still checked. So a declared name after `distinct` or in an external function is E4020 (5.10) also if it is doubtful, because no declaration makes a primitive type.
+need it is still checked. So a doubtful name after `distinct` or in an external function is E4020 (5.10) if a declaration gives it, whatever declares it, because no declaration makes a primitive type.
+A doubtful predeclared name (2.6) and a missing `main` are unknown there too, and give no error.
 
 An error in the body of a function is of phase 5 or 6 and makes no name doubtful: its head is right, so
 calls of the function are checked as usual.

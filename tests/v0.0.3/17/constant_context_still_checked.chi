@@ -1,0 +1,10 @@
+// rule: 17.2, 6.9
+// expect: compile-error E3001 line 4 column 12
+// expect: compile-error E7002 line 8 column 13
+fn size(n: Missing) -> i64 {
+    return 1
+}
+
+let limit = size(1)
+
+fn main() {}

@@ -1,0 +1,14 @@
+// rule: 17.2, 5.4
+// expect: compile-error E4011 line 3 column 7
+union Tree {
+    Leaf
+    Branch(Pair)
+}
+
+struct Pair {
+    left: Tree
+}
+
+fn main() {
+    let p = Pair{}
+}

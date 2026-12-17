@@ -1,0 +1,20 @@
+// rule: 17.2, 4.1, 5.15
+// expect: compile-error E3004 line 4 column 6
+// expect: compile-error E3001 line 19 column 20
+type meters = distinct f32
+
+fn literal() {
+    let m: meters = true
+}
+
+fn count() {
+    let m = meters(1.0, 2.0)
+}
+
+fn mixed() {
+    let x: f32 = meters(1.0)
+}
+
+fn main() {
+    let m = meters(unknown)
+}
