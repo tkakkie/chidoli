@@ -12,7 +12,7 @@ error belongs to the declaration in which its anchor (13.3) stands.
 Section 13.3 says which error of a declaration it is. The errors are reported in the order of
 their anchors.
 
-Accepted by no compiler; reported are E4005 at `z`, E3001 at `cuont` and E4001 at `true`, in this order:
+Rejected. Reported are E4005 at `z`, E3001 at `cuont` and E4001 at `true`, in this order:
 
 ```text
 struct Point {
@@ -49,7 +49,7 @@ need it is still checked.
 An error in the body of a function is of phase 5 or 6 and makes no name doubtful: its head is right, so
 calls of the function are checked as usual.
 
-Reported are only E3001 at `Itme` and E4001 at `1.5`, nothing in `show` or at `take(1)`:
+Rejected. Reported are only E3001 at `Itme` and E4001 at `1.5`, nothing in `show` or at `take(1)`:
 
 ```text
 struct Box {
