@@ -26,6 +26,7 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	}
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
+		// exhaustiveness: omit *Union *Distinct *Extern
 		switch n := decl.(type) {
 		case *ast.Struct:
 			g.cType(c.records[n])
@@ -514,6 +515,7 @@ func (g *cGenerator) info(e ast.Expr) bodyExpression {
 func (g *cGenerator) blockCode(block *ast.Block) {
 	for _, stmt := range block.Stmts {
 		at := stmt.Position()
+		// exhaustiveness: omit *Match *Defer
 		switch n := stmt.(type) {
 		case *ast.Binding:
 			var init string

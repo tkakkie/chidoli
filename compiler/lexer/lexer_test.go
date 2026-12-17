@@ -184,7 +184,7 @@ func TestLimits(t *testing.T) {
 		over                 Position
 	}{
 		{"source size", "\r\n" + strings.Repeat(" ", (4<<20)-2), ";", Position{2, (4 << 20) - 1}},
-		{"tokens", strings.Repeat("x\n", 1_000_000), "x", Position{1_000_001, 1}},
+		{"tokens", strings.Repeat("x?\n", 499_998) + "union U{}\n", "extern", Position{500_000, 1}},
 		{"identifier", strings.Repeat("a", 255), "b", Position{1, 1}},
 		{"brackets", "))(]" + strings.Repeat("(", 256), "[", Position{1, 261}},
 	} {

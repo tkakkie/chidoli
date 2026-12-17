@@ -73,6 +73,7 @@ func TestOutputLimit(t *testing.T) {
 			if out != nil || d == nil || d.Code != "E9001" || d.Line != 1 || d.Column != 1 {
 				t.Fatalf("got %d bytes and %v; want E9001 at 1:1", len(out), d)
 			}
+			checkFormat(t, []byte(tc.source))
 		})
 	}
 }
@@ -106,7 +107,7 @@ func FuzzFormat(f *testing.F) {
 func checkFormat(t *testing.T, source []byte) {
 	t.Helper()
 	out, got := Format(source)
-	original, _, want := lexer.ScanWithComments(source)
+	original, comments, want := lexer.ScanWithComments(source)
 	if want == nil {
 		_, want = parser.Parse(original)
 	}
@@ -117,7 +118,7 @@ func checkFormat(t *testing.T, source []byte) {
 		return
 	}
 	if got != nil {
-		if got.Code != "E9001" || got.Line != 1 || got.Column != 1 || out != nil {
+		if !validOutputLimit(original, comments, out, got) {
 			t.Fatalf("unexpected formatter diagnostic %v", got)
 		}
 		return
@@ -128,6 +129,27 @@ func checkFormat(t *testing.T, source []byte) {
 	}
 	if !slices.Equal(signature(t, source, true), signature(t, out, false)) {
 		t.Fatalf("tokens or comments changed between %q and %q", source, out)
+	}
+}
+
+func validOutputLimit(tokens []lexer.Token, comments []lexer.Comment, out []byte, d *lexer.Diagnostic) bool {
+	if d.Code != "E9001" || d.Line != 1 || d.Column != 1 || out != nil {
+		return false
+	}
+	// Layout can change the byte count, but cannot increase any of the
+	// other limits checked by the lexer or parser.
+	layout, syntax := parser.ParseLayout(tokens)
+	return syntax == nil && len(render(tokens, comments, layout)) > lexer.MaxSourceBytes
+}
+
+func TestUnexpectedOutputLimit(t *testing.T) {
+	tokens, comments, d := lexer.ScanWithComments([]byte("fn main() {}\n"))
+	if d != nil {
+		t.Fatal(d)
+	}
+	d = &lexer.Diagnostic{Code: "E9001", Position: lexer.Position{Line: 1, Column: 1}}
+	if validOutputLimit(tokens, comments, nil, d) {
+		t.Fatal("accepted E9001 for a small valid input")
 	}
 }
 
