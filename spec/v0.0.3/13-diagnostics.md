@@ -301,7 +301,7 @@ row).
 | `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`), not of an external function | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
 | `ref` or `mut` in the parameters of an external function | E2010 | A C function takes only values. Write the parameter without `ref` or `mut`. |
 | `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
-| `List` without `[` in a type (`List<T>`, `List`) | E2001 | Write the type of the elements in square brackets: `List[T]`. |
+| `List`, `Option` or `Result` without `[` in a type (`List<T>`, `List`) | E2001 | Write the types in square brackets: `List[T]`, `Option[T]` or `Result[T, E]`. |
 | `arena name {` | E2001 | Write the capacity in bytes: `arena name(65536) {`. |
 | `const`, `static` | E1004 | Write a top-level `let`. |
 | `fn f(): T` | E2001 | Write the result type after `->`: `fn f() -> T`. |
@@ -330,7 +330,7 @@ row).
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
 | A slice or list declared without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`. (For a list, `var x: List[T] = alloc_list(mut a, n)`.) |
 | A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
-| An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
+| An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
 
 E3003 and E3004 convert the name in words, split at each `_`, after a
 lower-case letter or digit followed by an upper-case one, and before the

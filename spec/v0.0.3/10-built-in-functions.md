@@ -34,14 +34,14 @@ built-in and conversion call that is checked (a discarded one is only E4017,
 7.4); the call then gives no other shape or argument-type error (its
 arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
-error **E4001** (of a conversion, E4014, 6.14), except that a shift amount of `wrapping_shl` that is not an
+error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
 unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)` or `alloc_list(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is not an array is error
 **E4001**, as is `select` with one that is a view type, and one of the `alloc_`
 functions whose expected type is not the kind of view it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
 place of a view type among the operands of `select` is E6003 where its type fits
-(9.6): `let x = select(true, now, now)`. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
+(9.6), and an operand that is no place has no error for its view type then: `let x = select(true, now, now)` is E6003 at the first `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
 `let x = select(true, "a", "b")`.
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
