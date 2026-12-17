@@ -234,8 +234,8 @@ Each violation is error **E2006**, reported at the token named:
    `print(1) print(2)`). A `}` there is case 4. After a statement that ends
    with the `}` of a block, case 5 applies instead (`if true {} + 1` is
    E2006 at `+`). `return` followed by `if` or `match`
-   on the same line is E2009 (3.13), not E2006, and any token after a
-   statement that ends with `?` is E2001 (3.20). Any other token there is
+   on the same line is E2009 (3.13), not E2006, and a
+   statement-start token after a statement that ends with `?` is E2001 (3.20). Any other token there is
    E2001 (`return 1, 2`, `let r = 0..10`, `a = b = 1`, `print(1) (2)`).
 4. If the body is not empty, the closing `}` is the first token on its line.
    (Reported at the `}`.)

@@ -280,7 +280,7 @@ row).
 | `while`, `loop`, `do` | E1004 | Write `for cond {` or `for {`. |
 | `let mut` | E2010 | Write `var x = ...` or `var x: T` for a variable that changes. |
 | `ref` before an argument (`f(ref x)`) | E2010 | An argument for a `ref` parameter has no mark. Write `f(x)`. |
-| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`) | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
+| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`), not of an external function | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
 | `ref` or `mut` in the parameters of an external function | E2010 | A C function takes only values. Write the parameter without `ref` or `mut`. |
 | `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
 | `List` without `[` in a type (`List<T>`, `List`) | E2001 | Write the type of the elements in square brackets: `List[T]`. |
@@ -293,7 +293,7 @@ row).
 | `if x { return }` | E2006 | Put each statement on its own line. |
 | `{` on its own line | E2006 | Put `{` at the end of the previous line. |
 | A statement or top-level declaration starting with an operator token or `.` (3.11 case 1) | E2007 | Break the line after the operator, not before it. |
-| A line that starts with `?` | E2007 | Put `?` on the same line as the operand it belongs to. |
+| A line that starts with `?`, also inside `( )` or `[ ]` (this row before the next ones) | E2007 | Put `?` on the same line as the operand it belongs to. |
 | An `NL` inside `( )`, `[ ]` or a struct literal's `{ }` (3.11 case 2), or a multi-line list that breaks 3.11 case 3 | E2007 | In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator. |
 | `x` or `a + b` as a statement | E2008 | A value cannot stand alone. To return it, write `return x`. |
 | `if` where an expression is expected (`let x = if c {`, `return if c {`) | E2009 | `if` is a statement. Use `select(c, a, b)`, or assign or return in both branches. |
