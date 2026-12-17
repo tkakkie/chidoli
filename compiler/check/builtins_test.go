@@ -94,7 +94,7 @@ fn main() {}
 			}
 			g := cGenerator{
 				checker:   c,
-				typeNames: make(map[*checkedType]string), views: make(map[cView]string),
+				typeNames: make(map[*checkedType]string),
 			}
 			g.cType(info.typ)
 			g.code = bufio.NewWriter(io.Discard)

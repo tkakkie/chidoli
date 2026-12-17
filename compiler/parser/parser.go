@@ -20,12 +20,14 @@ const (
 	helpList     = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
 	helpValue    = "A value cannot stand alone. To return it, write `return x`."
 	helpIf       = "`if` is a statement. Use `select(c, a, b)`, or assign or return in both branches."
+	helpTernary  = "There is no ternary operator. Use `select(c, a, b)` or `if`."
 	helpMethod   = "There is no method syntax. Write `f(x, ...)`."
 	helpLen      = "`len` is not a function. Write `a.len`."
 	helpLetMut   = "Write `var x = ...` or `var x: T` for a variable that changes."
 	helpRefArg   = "An argument for a `ref` parameter has no mark. Write `f(x)`."
 	helpMode     = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
 	helpListType = "Write the type of the elements in square brackets: `List[T]`."
+	helpSumType  = "Write the types in square brackets: `Option[T]` or `Result[T, E]`."
 	helpArena    = "Write the capacity in bytes: `arena name(65536) {`."
 	helpIndex    = "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."
 )
@@ -119,7 +121,15 @@ func (p *parser) expectedWithHelp(message, help string) {
 
 func (p *parser) inside() {
 	if p.peek().Kind == lexer.NL {
-		fail(p.afterNL(), "E2007", "line break inside delimiters", helpList)
+		next := p.afterNL()
+		rejectUnsupportedToken(next)
+		fail(next, "E2007", "line break inside delimiters", helpList)
+	}
+}
+
+func rejectUnsupportedToken(t lexer.Token) {
+	if hasKind(t.Kind, "match", "type", "distinct", "defer", "union", "extern", "?") {
+		fail(t, "E2001", "unexpected token "+t.Text, "")
 	}
 }
 
@@ -219,7 +229,14 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
-	if name.Text == "List" {
+	switch name.Text {
+	case "Option", "Result":
+		next := p.afterNL()
+		if next.Kind != "[" {
+			fail(next, "E2001", "expected [ after "+name.Text, helpSumType)
+		}
+		fail(next, "E2001", name.Text+" types are not supported yet", "")
+	case "List":
 		if inside {
 			p.inside()
 		}
@@ -229,7 +246,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.mark(p.next-1, TightBefore)
 		*tail = &ast.ListType{At: at, Elem: p.parseType(true)}
 		p.expectInside("]")
-	} else {
+	default:
 		*tail = &ast.NamedType{At: at, Name: name}
 	}
 	return root
