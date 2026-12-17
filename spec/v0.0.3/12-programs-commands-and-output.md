@@ -185,7 +185,8 @@ character): an identifier of 256 characters.
 With these limits, constant evaluation, type sizes and frame costs are
 computed in time and memory linear in the source size. The compiler's own
 resource use (excluding the C compiler) must stay below 1 GiB of memory and
-60 seconds for any input within the limits.
+60 seconds for any input within the limits. A record (18) has no limit of its own: checking and copying it takes memory that does not grow with
+its size and time linear in it, which comes on top of the 60 seconds, for the compiler and the interpreter.
 
 **12.7** `chidoli check` looks for the errors of all phases of 13.3. It has no
 output files, so the checks of 12.2 on those do not apply, and it neither runs nor needs a C
@@ -250,7 +251,9 @@ every output, `--emit-c` included, the exit code and the program are the same.
 - The files of `--link` and the files that they include are compared by their contents. Programs, and files that belong to the
   system or to the C compiler, may instead be compared by path, device, file number, size and both times that the system keeps: of the last change
   of the contents and of the last change of the file's status, which no program can set. A result for which one of these times is less than 10 seconds before the start
-  of its build is not stored, so a later change always shows in them.
+  of its build is not stored, so a later change shows in them. This takes for granted that the clock of the system is not set back so that a changed file gets
+  exactly its old times again; whoever sets it back, or changes such files without the system noticing, deletes the stored results
+  afterwards, when no build is running, and before the next build without `--no-cache`.
 - With `--no-cache` a build uses and stores nothing.
 
 Stored results are kept in `chidoli` in the directory that the variable `XDG_CACHE_HOME` names by an absolute path, otherwise in
