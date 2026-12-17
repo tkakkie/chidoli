@@ -424,10 +424,11 @@ const (
 	staticConstantEntries  = 16
 	staticInitializerBytes = 1 << 10
 	staticObjectBytes      = 4 << 10
+	staticZeroPayloadDepth = 16
 	// Each token occupies at least one source byte, except EOF and a
-	// possible final synthetic line ending. This caps expanded initializer
-	// text at 12 bytes per source byte plus 24, leaving room for the rest
-	// of the generated C under the 25x size target.
+	// possible final synthetic line ending. This caps the combined size of
+	// composite static objects and their initializer text at 12 bytes per
+	// source byte plus 24.
 	staticBytesPerToken = 12
 )
 
@@ -435,7 +436,7 @@ func (g *cGenerator) staticConstant(t *checkedType, v *value) string {
 	// Keep zeros in implicit storage and keep sparse objects from filling
 	// the executable. C compilers can recurse through types even with flat
 	// designators, so also bound type depth (14.5).
-	limit := min(staticInitializerBytes, g.staticBytes)
+	limit := min(staticInitializerBytes, g.staticBytes-int(t.size))
 	if v.isZero() || t.size > staticObjectBytes || t.depth > 256 || limit < 2 {
 		return ""
 	}
@@ -473,7 +474,8 @@ func (g *cGenerator) staticConstant(t *checkedType, v *value) string {
 			return entry(path, g.formatScalarConstant(t, v))
 		}
 		if v.isZero() {
-			return entry(path, "{0}")
+			// Only tagged payloads need an explicit zero initializer.
+			return t.depth <= staticZeroPayloadDepth && entry(path, "{0}")
 		}
 		// Each child costs at least one entry, even when a fill shares it.
 		// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind
@@ -483,6 +485,13 @@ func (g *cGenerator) staticConstant(t *checkedType, v *value) string {
 				return false
 			}
 			for i, child := range v.elements {
+				if entries == 0 {
+					return false
+				}
+				if child.isZero() {
+					entries--
+					continue
+				}
 				field := g.fields[t.record][i]
 				if !walk(g.resolve(field.Type), child, extend(path, "."+userPrefix, field.Name.Text)) {
 					return false
@@ -493,9 +502,16 @@ func (g *cGenerator) staticConstant(t *checkedType, v *value) string {
 				return false
 			}
 			for i := range int(t.length) {
+				if entries == 0 {
+					return false
+				}
 				child := v.repeated
 				if child == nil {
 					child = v.elements[i]
+				}
+				if child.isZero() {
+					entries--
+					continue
 				}
 				if !walk(t.elem, child, extend(path, ".e[", strconv.Itoa(i)+"]")) {
 					return false
@@ -519,8 +535,8 @@ func (g *cGenerator) staticConstant(t *checkedType, v *value) string {
 		return ""
 	}
 	out = append(out, '}')
-	// Only emitted initializers spend the program budget, in declaration order.
-	g.staticBytes -= len(out)
+	// Only emitted objects and their initializers spend the program budget.
+	g.staticBytes -= int(t.size) + len(out)
 	return string(out)
 }
 

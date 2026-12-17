@@ -148,22 +148,27 @@ fn main() {
 }
 
 func TestCConstantProgramByteLimit(t *testing.T) {
-	for _, last := range []string{"1000000000", "10000000000"} {
-		source := fmt.Sprintf(`let a: [16]i64 = filled(7000)
+	for _, tail := range []int{98, 99} {
+		source := fmt.Sprintf(`struct Data {
+    head: u8
+    tail: [%d]u8
+}
+
+let a: [16]i64 = filled(7000)
 let b: [16]bool = filled(true)
-let c: [1]i64 = [%s]
+let c = Data{head: 7, tail: zeroed()}
 let d: [1]i64 = [9]
 
 fn main() {
     print(a[0])
 }
-`, last)
-		// The 66 tokens give a 792-byte budget. The tables cost 520
-		// and 232 bytes, leaving 40 bytes for c's 40- or 41-byte initializer.
+`, tail)
+		// The 1032-byte budget leaves 136 bytes after a and b.
+		// c uses 37 bytes of initializer text and 99 or 100 of storage.
 		code := translateConstantData(t, source)
 		checkConstantStorage(t, code, "a", true, false)
 		checkConstantStorage(t, code, "b", true, false)
-		fits := last == "1000000000"
+		fits := tail == 98
 		checkConstantStorage(t, code, "c", fits, !fits)
 		checkConstantStorage(t, code, "d", !fits, fits)
 	}
@@ -186,9 +191,11 @@ let nested_zeros = Large{head: 0, tail: filled(0)}
 let negative_zero = [-0.0]
 let some_zero: Option[u8] = Some(0)
 
-fn main() {}
+fn main() {
+%s}
 `
-	code := translateConstantData(t, source)
+	// Supply enough tokens for the full 4096-byte object and its initializer.
+	code := translateConstantData(t, fmt.Sprintf(source, strings.Repeat("    assert(true)\n", 60)))
 	for _, name := range []string{"small", "negative_zero", "some_zero"} {
 		checkConstantStorage(t, code, name, true, false)
 	}
@@ -200,6 +207,29 @@ fn main() {}
 		if !strings.Contains(code, declaration) {
 			t.Errorf("missing %q", declaration)
 		}
+	}
+}
+
+func TestCConstantZeroPayloadDepth(t *testing.T) {
+	const source = `struct Record {
+    deep: %[2]su8
+    head: u8
+}
+
+let at_limit: Option[%[1]su8] = Some(zeroed())
+let over_limit: Option[%[2]su8] = Some(zeroed())
+let record = Record{deep: zeroed(), head: 7}
+
+fn main() {}
+`
+	code := translateConstantData(t, fmt.Sprintf(source, strings.Repeat("[1]", 16), strings.Repeat("[1]", 17)))
+	checkConstantStorage(t, code, "at_limit", true, false)
+	checkConstantStorage(t, code, "over_limit", false, true)
+	if !strings.Contains(code, " chdu_at_limit = {.tag = 1, .u.e1 = {0}, };") {
+		t.Error("missing the explicit zero payload")
+	}
+	if !strings.Contains(code, "static const chdu_Record chdu_record = {.chdu_head = (uint8_t)UINT64_C(7), };") {
+		t.Error("expected a static record initializer that omits the deep zero field")
 	}
 }
 
