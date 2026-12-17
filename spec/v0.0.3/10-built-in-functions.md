@@ -219,7 +219,7 @@ code, so they hold for a program only as long as:
 - the C code changes what the program does in no other way than by the results of these calls and by ending the process during one. It leaves
   alone all else that the program depends on: its memory, the floating-point environment
   (rounding, subnormal values) and the locale of its thread, the handling of the signals it uses (12.4, 14.7), what the file
-  descriptors 1 and 2 refer to, its exit code, and the functions of the C library, which it does not replace.
+  descriptors 1 and 2 refer to, its exit code when no call ends the process, and the functions of the C library, which it does not replace.
 
 This is about all C code that linking adds, also what runs before `main`, on other threads or when the process ends.
 

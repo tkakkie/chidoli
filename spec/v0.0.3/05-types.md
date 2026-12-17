@@ -281,7 +281,8 @@ a primitive type (5.10).
 Accepted: `let d: Meters = 1.5`, `let e = d * 2.0` (a `Meters`), `let ok = d < e`,
 `print(f32(d))`.
 Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
-`p`), `let x: f32 = d` (E4001), `Meters(p)` (E4001), `f64(d)` (E4014), `print(d)` (E4001),
+`p`), `let x: f32 = d` (E4001), `Meters(p)` (E4001), `f64(d)` (E4014), `print(d)` (E4001), `wrapping_add(d, d)` and
+`checked_add(d, d)` (E4001 at the first `d`, as with an `f32`),
 `type Grid = distinct [4]i32` (E4020).
 
 **5.16** Contexts of the new expressions. The table of 6.2 goes on:
