@@ -77,7 +77,7 @@ fn draw_map(text: ref str) -> Result[i64, MapError] {
     var count: i64 = 0
     for at < text.len {
         let tile = read_tile(text, at)?
-        let x = Pixels(count) * tile_size
+        let x = Pixels(i32(count)) * tile_size
         match tile {
             Tile.Floor {}
             Tile.Wall {
@@ -131,6 +131,9 @@ let b = Shape.Nothing
   `PascalCase`. There is at least one case.
 - A case has no payload or exactly one, whose type stands in parentheses. For
   several values the payload is a struct, as for results (D10).
+- A payload is a value type ([`safety.md`](safety.md)), as are the types in
+  `Option[T]`, `Result[T, E]` and `distinct`: no slice, list, string or arena,
+  at any depth. So none of them can carry a view out of its arena.
 - A value is always written with the name of its union. `Shape.Circle(2.0)` is
   not method syntax: a name that starts with an upper-case letter is a type.
 
@@ -145,13 +148,15 @@ let b = Shape.Nothing
   new one, as from `let`.
 - `match` is a statement and has no value. As with `if`, a `let` can be assigned or
   a value returned in every arm.
-- As after `if`, a struct literal in the expression stands in parentheses.
+- In the expression, struct literals follow rule 3.6, as after `if`.
 
 **The payload is a value, never a reference into the matched place** (#210).
 Its name can be read but not changed, and an arm may give the matched variable
-a new value without touching it. The copy rules hold as for `let`: if the union
-contains a fixed-size array, the copy is written out, as in
-`match copy(shape) {`. A payload is changed by giving the variable a new
+a new value without touching it. The expression after `match` is used as a
+value, as after `let x =`, so the copy rules hold: a variable, field or element
+whose type contains a fixed-size array needs `match copy(shape) {`, whichever
+case it has; the result of a call needs no `copy`. The same holds for what
+stands before `?`, in a constructor such as `Some(x)`, and in `ok_or`. A payload is changed by giving the variable a new
 value, as in `shape = Shape.Circle(r * 2.0)`.
 
 ### 3. `Option` and `Result`
@@ -164,8 +169,13 @@ value, as in `shape = Shape.Circle(r * 2.0)`.
 let nothing: Option[i64] = None
 ```
 
-- `?` stands after an expression: `let tile = read_tile(text, at)?`. Its rules
-  are in [`runtime.md`](runtime.md).
+- `?` stands after an expression: `let tile = read_tile(text, at)?`. It binds
+  as tightly as `.field` and `[index]`, so `a + b?` means `a + (b?)`, and a
+  statement can end with it at the end of a line. `?.` and `??` stay errors:
+  give the value a name first. What `?` does is in [`runtime.md`](runtime.md).
+- `Some`, `None`, `Ok`, `Err` and `ok_or` are predeclared names, as `List` and
+  `print` are: no type, function or variable can have them. A case can, because
+  it is always written with its union: `Key.None`.
 - `ok_or(option, error)` makes a `Result` of an `Option`. Every other
   conversion is written with `match`.
 
@@ -173,8 +183,11 @@ let nothing: Option[i64] = None
 
 - `type Meters = distinct f32`, only outside functions. `type` without
   `distinct` is an error: a second name for the same type would be a synonym.
-- `Meters(x)` and `f32(m)` convert. Operators work on two values of the same
-  distinct type and give that type.
+- `Meters(x)` takes an `f32`, the type after `distinct`, and `f32(m)` gives it
+  back. Any other number is converted to that type first:
+  `Pixels(i32(count))`.
+- Arithmetic works on two values of the same distinct type and gives that
+  type; comparisons give a `bool`. Shifts keep their rule for the count.
 - A literal takes a distinct type from its context, as it does every other
   numeric type: `let d: Meters = 1.5` and `d * 2.0`.
 
@@ -182,7 +195,9 @@ let nothing: Option[i64] = None
 
 `defer` stands before a call: `defer print("map done")`. The call, its
 arguments included, is evaluated when the block is left. For more than one
-call, write a function or several `defer`s.
+call, write a function or several `defer`s. What it reads must have a value
+where the `defer` stands, and `?` cannot appear in it ([`runtime.md`](runtime.md),
+"Rules from the start").
 
 ### 6. External functions
 
@@ -212,9 +227,9 @@ The additions name `run --record <file>`, `run --replay <file>` and
 ## Not in v0.0.3
 
 An arm for all other cases, conditions in arms, patterns inside patterns,
-comparing unions with `==`, a `Result` without a value, text for a C function,
-and the checked index types, whose syntax is confirmed later. Samples decide
-which of them come (D14).
+comparing unions with `==`, a `Result` without a value, and text for a C
+function. Samples decide which of them come (D14). The checked index types
+belong to v0.0.3, but their syntax is confirmed separately.
 
 ## Alternatives not taken
 
@@ -224,7 +239,7 @@ which of them come (D14).
 | `Shape.Circle(r) {` as an arm | `case Circle(r):`, `Circle(r) => ...` | A second way to write a case, and a new symbol or a block without braces |
 | No arm for all others | `else {` | It hides cases that are added later |
 | The payload as a value | A name for the place itself | Giving the variable another case inside the arm would change what the name means |
-| `Some(x)`, `Ok(x)` | `Option.Some(x)`, `Result.Ok(x)` | They are written very often, and no other name can be spelled like them |
+| `Some(x)`, `Ok(x)` | `Option.Some(x)`, `Result.Ok(x)` | They are written very often; the price is four more predeclared names |
 | A literal takes a distinct type | Only `Meters(1.5)` | An exception to the rule for literals |
 | `defer` before a call | `defer {` and a block | Two ways to write one call |
 | The C name always as a string | Only when the names differ | Two ways to write one thing; C names often break the naming rules |
