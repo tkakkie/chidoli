@@ -1,0 +1,929 @@
+package tests
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+// Tests of rule 15.8. Every expectation is derived from the specification, the
+// records of 18.2 included, so that TestInterpReplay runs without a compiler.
+// TestCompilerRecord checks that the compiler writes exactly these records, and
+// TestCompilerReplay replays the same ones.
+
+// replayCall is one call in a run of a replayProgram.
+type replayCall struct {
+	line   string // the line of the record (18.2)
+	place  string // where a stop at this call is reported (11.2), line:column
+	before string // what the program has printed when the call is made, after its arguments
+}
+
+// replayProgram is a program with the run that it has under the virtual clock.
+type replayProgram struct {
+	name, source string
+	calls        []replayCall
+	stdout       string
+	stop         string // how the run ends: "R0102 11:22", or empty if main returns
+	mainPlace    string // the name main in its declaration (11.2)
+	replayOnly   bool   // the program declares functions that do not exist
+	cases        []replayCase
+}
+
+// replayCase is a replay of a program with a changed record.
+type replayCase struct {
+	name, body string // body is the record without its first two lines
+	stdout     string
+	stop       string
+}
+
+// body gives the lines first to last-1 of the record.
+func (p *replayProgram) body(first, last int) string {
+	var b strings.Builder
+	for _, c := range p.calls[first:last] {
+		b.WriteString(c.line + "\n")
+	}
+	return b.String()
+}
+
+func (p *replayProgram) whole() string { return p.body(0, len(p.calls)) }
+
+func (p *replayProgram) add(name, body, stdout, stop string) {
+	p.cases = append(p.cases, replayCase{name, body, stdout, stop})
+}
+
+// stopsAt adds a record with which the program stops at call i.
+func (p *replayProgram) stopsAt(i int, name, body string) {
+	c := p.calls[i]
+	p.add(fmt.Sprintf("call_%d/%s", i, name), body, c.before, "R0601 "+c.place)
+}
+
+// changed adds records with another line in place of line i, which call i refuses.
+func (p *replayProgram) changed(i int, lines ...string) {
+	for _, line := range lines {
+		p.stopsAt(i, line, p.body(0, i)+line+"\n"+p.body(i+1, len(p.calls)))
+	}
+}
+
+// addCommonCases adds the cases that every program has: no line left at each
+// call, a line that is incomplete, and lines left at the end.
+func (p *replayProgram) addCommonCases() {
+	p.add("unchanged", p.whole(), p.stdout, p.stop)
+	for i, c := range p.calls {
+		p.stopsAt(i, "no_line", p.body(0, i))
+		p.stopsAt(i, "incomplete_line", p.body(0, i)+c.line)
+	}
+	// Lines that are left stop the program where main returns, but do not
+	// replace another stop.
+	end := p.stop
+	if end == "" {
+		end = "R0602 " + p.mainPlace
+	}
+	p.add("left/clock", p.whole()+"clock 0\n", p.stdout, end)
+	p.add("left/call", p.whole()+"call abs -3 = 3\n", p.stdout, end)
+	p.add("left/two_lines", p.whole()+"clock 0\nclock 0\n", p.stdout, end)
+	p.add("left/incomplete", p.whole()+"clock 0", p.stdout, end)
+	p.add("left/incomplete_and_unchecked", p.whole()+"call abs -03 +", p.stdout, end)
+}
+
+// fitProgram calls functions with and without a result and with one and two arguments.
+func fitProgram() *replayProgram {
+	p := &replayProgram{
+		name: "fit",
+		source: `extern "abs" fn absolute(x: i32) -> i32
+
+extern "sqrt" fn root(x: f64) -> f64
+
+extern "srand" fn seed(x: u32)
+
+extern "ldexp" fn scale(x: f64, power: i32) -> f64
+
+fn main() {
+    print(absolute(-3))
+    print(clock_ns())
+    seed(7)
+    print(scale(1.5, 4))
+    print(root(2.25))
+    print("end")
+}
+`,
+		calls: []replayCall{
+			{"call abs -3 = 3", "10:11", ""},
+			{"clock 0", "11:11", "3\n"},
+			{"call srand 7 =", "12:5", "3\n0\n"},
+			{"call ldexp 0x3ff8000000000000 4 = 0x4038000000000000", "13:11", "3\n0\n"},
+			{"call sqrt 0x4002000000000000 = 0x3ff8000000000000", "14:11", "3\n0\n24\n"},
+		},
+		stdout:    "3\n0\n24\n1.5\nend\n",
+		mainPlace: "9:4",
+	}
+	p.addCommonCases()
+
+	p.changed(0,
+		"clock 3",           // another kind of line
+		"call labs -3 = 3",  // another name
+		"call ab -3 = 3",    // a start of the name
+		"call main -3 = 3",  // passes the check of 18.4
+		"call abs -4 = 3",   // another argument
+		"call abs 3 = 3",    //
+		"call abs true = 3", //
+		"call abs 4294967293 = 3",
+		"call abs = 3", // another number of arguments
+		"call abs -3 -3 = 3",
+		"call abs -3 = true", // a result of another type
+		"call abs -3 = 0x00000003",
+		"call abs -3 = 0x0000000000000003",
+		"call abs -3 = nan",
+		"call abs -3 = 2147483648",
+		"call abs -3 = -2147483649",
+		"call abs -3 =", // no result
+		"call "+strings.Repeat("a", 255)+" -3 = 3",
+	)
+	p.changed(1,
+		"call clock = 0",
+		"call clock_ns = 0",
+		"call abs -3 = 3",
+		"clock true", // passes the check of 18.4
+		"clock nan",
+		"clock 0x0000000000000000",
+		"clock 9223372036854775808",
+		"clock 18446744073709551615",
+	)
+	p.changed(2,
+		"clock 1000",
+		"call srandom 7 =",
+		"call srand 8 =",
+		"call srand =",
+		"call srand 7 7 =",
+		"call srand 7 = 7", // a result that is not wanted
+		"call srand 7 = 0x00000000",
+	)
+	p.changed(3,
+		"call ldexp 4 0x3ff8000000000000 = 0x4038000000000000",
+		"call ldexp 0x3ff8000000000001 4 = 0x4038000000000000",
+		"call ldexp 0xbff8000000000000 4 = 0x4038000000000000",
+		"call ldexp 0x3fc00000 4 = 0x4038000000000000",
+		"call ldexp nan 4 = 0x4038000000000000",
+		"call ldexp 0x3ff8000000000000 5 = 0x4038000000000000",
+		"call ldexp 0x3ff8000000000000 = 0x4038000000000000",
+		"call ldexp 0x3ff8000000000000 4 4 = 0x4038000000000000",
+		"call ldexp 0x3ff8000000000000 4 = 0x41c00000",
+		"call ldexp 0x3ff8000000000000 4 = 24",
+		"call ldexp 0x3ff8000000000000 4 = false",
+		"call ldexp 0x3ff8000000000000 4 =",
+	)
+	p.stopsAt(0, "line_left_out", p.body(1, 5))
+	p.stopsAt(1, "line_twice", p.body(0, 1)+p.whole())
+	p.stopsAt(0, "incomplete_at_equals", "call abs -3 =")
+	p.stopsAt(0, "incomplete_start", "call ab")
+	p.stopsAt(2, "incomplete_and_unchecked", p.body(0, 2)+"no line\tof a record")
+
+	// The results of the record are given, not those of the functions.
+	p.add("other_results",
+		"call abs -3 = -2147483648\nclock 9223372036854775807\ncall srand 7 =\n"+
+			"call ldexp 0x3ff8000000000000 4 = nan\ncall sqrt 0x4002000000000000 = 0x8000000000000000\n",
+		"-2147483648\n9223372036854775807\nnan\n-0\nend\n", "")
+	p.add("least_clock", p.body(0, 1)+"clock -9223372036854775808\n"+p.body(2, 5),
+		"3\n-9223372036854775808\n24\n1.5\nend\n", "")
+	return p
+}
+
+// stopProgram stops by itself, in an argument. Its arguments print, so a test
+// sees that they are evaluated before the next line of the record is taken.
+func stopProgram() *replayProgram {
+	p := &replayProgram{
+		name: "stop",
+		source: `extern "abs" fn absolute(x: i32) -> i32
+
+fn noted(x: i32) -> i32 {
+    print(x)
+    return x
+}
+
+fn main() {
+    print(absolute(noted(-2)))
+    let left = 2 - absolute(noted(-1)) * 2
+    print(absolute(8 / left))
+    print(clock_ns())
+}
+`,
+		calls: []replayCall{
+			{"call abs -2 = 2", "9:11", "-2\n"},
+			{"call abs -1 = 1", "10:20", "-2\n2\n-1\n"},
+		},
+		stdout:    "-2\n2\n-1\n",
+		stop:      "R0102 11:22",
+		mainPlace: "8:4",
+	}
+	p.addCommonCases()
+	p.changed(0, "call abs 2 = 2")
+	p.changed(1, "clock 0")
+	p.add("other_result_goes_on", "call abs -2 = 5\ncall abs -1 = 0\n", "-2\n5\n-1\n", "R0601 11:11")
+	p.add("other_result_to_the_end", "call abs -2 = 2\ncall abs -1 = 0\ncall abs 4 = 4\nclock 6\n", "-2\n2\n-1\n4\n6\n", "")
+	return p
+}
+
+// deferProgram calls functions while main returns.
+func deferProgram() *replayProgram {
+	p := &replayProgram{
+		name: "defer",
+		source: `extern "srand" fn seed(x: u32)
+
+fn main() {
+    defer seed(2)
+    defer seed(1)
+    print(clock_ns())
+}
+`,
+		calls: []replayCall{
+			{"clock 0", "6:11", ""},
+			{"call srand 1 =", "5:11", "0\n"},
+			{"call srand 2 =", "4:11", "0\n"},
+		},
+		stdout:    "0\n",
+		mainPlace: "3:4",
+	}
+	p.addCommonCases()
+	p.stopsAt(1, "other_order", "clock 0\ncall srand 2 =\ncall srand 1 =\n")
+	return p
+}
+
+// floatProgram passes and returns NaN and both zeros.
+func floatProgram() *replayProgram {
+	p := &replayProgram{
+		name: "float",
+		source: `extern "copysign" fn with_sign(x: f64, y: f64) -> f64
+
+extern "copysignf" fn with_sign_small(x: f32, y: f32) -> f32
+
+fn main() {
+    let zero = 0.0
+    let small: f32 = 0.0
+    print(with_sign(zero / zero, -1.0))
+    print(with_sign(-(zero / zero), 1.0))
+    print(with_sign(zero, -zero))
+    print(with_sign_small(small / small, 1.0))
+    print(with_sign_small(-small, small))
+}
+`,
+		calls: []replayCall{
+			{"call copysign nan 0xbff0000000000000 = nan", "8:11", ""},
+			{"call copysign nan 0x3ff0000000000000 = nan", "9:11", "nan\n"},
+			{"call copysign 0x0000000000000000 0x8000000000000000 = 0x8000000000000000", "10:11", "nan\nnan\n"},
+			{"call copysignf nan 0x3f800000 = nan", "11:11", "nan\nnan\n-0\n"},
+			{"call copysignf 0x80000000 0x00000000 = 0x00000000", "12:11", "nan\nnan\n-0\nnan\n"},
+		},
+		stdout:    "nan\nnan\n-0\nnan\n0\n",
+		mainPlace: "5:4",
+	}
+	p.addCommonCases()
+	p.changed(0, "call copysign 0x7ff0000000000000 0xbff0000000000000 = nan")
+	p.changed(2,
+		"call copysign 0x8000000000000000 0x8000000000000000 = 0x8000000000000000",
+		"call copysign 0x0000000000000000 0x0000000000000000 = 0x8000000000000000",
+	)
+	p.changed(3, "call copysignf nan 0x3f800000 = 0x7ff0000000000000")
+	p.changed(4,
+		"call copysignf 0x00000000 0x00000000 = 0x00000000",
+		"call copysignf 0x80000000 0x80000000 = 0x00000000",
+		"call copysignf 0x8000000000000000 0x0000000000000000 = 0x00000000",
+	)
+	return p
+}
+
+// exitProgram ends in a function that does not return, so its record ends with
+// an incomplete line (18.3) and a replay stops there.
+func exitProgram() *replayProgram {
+	p := &replayProgram{
+		name: "exit",
+		source: `extern "_exit" fn leave(code: i32)
+
+extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    defer print(5)
+    print(absolute(-3))
+    leave(7)
+    print(4)
+}
+`,
+		calls: []replayCall{
+			{"call abs -3 = 3", "7:11", ""},
+			{"call _exit 7 =", "8:5", "3\n"},
+		},
+	}
+	p.stopsAt(1, "as_recorded", "call abs -3 = 3\ncall _exit 7 =")
+	p.add("line_completed", p.whole(), "3\n4\n5\n", "")
+	return p
+}
+
+// limitProgram declares functions that do not exist, which a replay does not look
+// for (10.9), to give and take the limits of every type: the C library has no
+// function for some of them.
+func limitProgram() *replayProgram {
+	rows := []struct{ typ, arg, argText, result, printed string }{
+		{"i8", "-128", "-128", "127", "127"},
+		{"i8", "127", "127", "-128", "-128"},
+		{"i16", "-32768", "-32768", "32767", "32767"},
+		{"i16", "32767", "32767", "-32768", "-32768"},
+		{"i32", "-2147483648", "-2147483648", "2147483647", "2147483647"},
+		{"i32", "2147483647", "2147483647", "-2147483648", "-2147483648"},
+		{"i64", "-9223372036854775808", "-9223372036854775808", "9223372036854775807", "9223372036854775807"},
+		{"i64", "9223372036854775807", "9223372036854775807", "-9223372036854775808", "-9223372036854775808"},
+		{"u8", "0", "0", "255", "255"},
+		{"u8", "255", "255", "0", "0"},
+		{"u16", "0", "0", "65535", "65535"},
+		{"u16", "65535", "65535", "0", "0"},
+		{"u32", "0", "0", "4294967295", "4294967295"},
+		{"u32", "4294967295", "4294967295", "0", "0"},
+		{"u64", "0", "0", "18446744073709551615", "18446744073709551615"},
+		{"u64", "18446744073709551615", "18446744073709551615", "9223372036854775808", "9223372036854775808"},
+		{"bool", "true", "true", "false", "false"},
+		{"bool", "false", "false", "true", "true"},
+		{"f32", "0.0", "0x00000000", "0x7f7fffff", "3.40282347e+38"},
+		{"f32", "-0.0", "0x80000000", "0x00000001", "1.40129846e-45"},
+		{"f32", "0.1", "0x3dcccccd", "0x80000000", "-0"},
+		{"f32", "-1.5", "0xbfc00000", "0xff800000", "-inf"},
+		{"f32", "1.0", "0x3f800000", "nan", "nan"},
+		{"f64", "0.0", "0x0000000000000000", "0x7fefffffffffffff", "1.7976931348623157e+308"},
+		{"f64", "-0.0", "0x8000000000000000", "0x0000000000000001", "4.9406564584124654e-324"},
+		{"f64", "0.1", "0x3fb999999999999a", "0x8000000000000000", "-0"},
+		{"f64", "-1.5", "0xbff8000000000000", "0xfff0000000000000", "-inf"},
+		{"f64", "1.0", "0x3ff0000000000000", "nan", "nan"},
+	}
+	// Results of the type that do not fit, the nearest ones for integers.
+	misfits := map[string][]string{
+		"i8":   {"-129", "128", "true"},
+		"i16":  {"-32769", "32768"},
+		"i32":  {"-2147483649", "2147483648"},
+		"i64":  {"9223372036854775808"},
+		"u8":   {"-1", "256"},
+		"u16":  {"-1", "65536"},
+		"u32":  {"-1", "4294967296"},
+		"u64":  {"-1", "0x0000000000000000"},
+		"bool": {"1", "0", "nan"},
+		"f32":  {"0x3ff0000000000000", "0"},
+		"f64":  {"0x3f800000", "0"},
+	}
+
+	p := &replayProgram{name: "limits", replayOnly: true}
+	longName := "_" + strings.Repeat("x", 254)
+	const parameters = 127
+	var src, body strings.Builder
+	lineNo := 1
+	last := ""
+	for _, row := range rows {
+		if row.typ != last {
+			fmt.Fprintf(&src, "extern \"no_such_%s\" fn give_%s(x: %s) -> %s\n\n", row.typ, row.typ, row.typ, row.typ)
+			lineNo += 2
+			last = row.typ
+		}
+	}
+	// The longest line that fits a call: name, number of arguments and values (4.8, 12.6, 18.2).
+	fmt.Fprintf(&src, "extern \"%s\" fn take(", longName)
+	for i := range parameters {
+		if i > 0 {
+			src.WriteString(", ")
+		}
+		fmt.Fprintf(&src, "x%d: u64", i)
+	}
+	src.WriteString(") -> i64\n\nfn main() {\n")
+	lineNo += 2
+	p.mainPlace = fmt.Sprintf("%d:4", lineNo)
+	for _, row := range rows {
+		lineNo++
+		fmt.Fprintf(&src, "    print(give_%s(%s))\n", row.typ, row.arg)
+		p.calls = append(p.calls, replayCall{
+			line:   fmt.Sprintf("call no_such_%s %s = %s", row.typ, row.argText, row.result),
+			place:  fmt.Sprintf("%d:11", lineNo),
+			before: body.String(),
+		})
+		body.WriteString(row.printed + "\n")
+	}
+	lineNo++
+	const greatest = "18446744073709551615"
+	fmt.Fprintf(&src, "    print(take(%s%s))\n}\n", strings.Repeat(greatest+", ", parameters-1), greatest)
+	p.calls = append(p.calls, replayCall{
+		line:   "call " + longName + strings.Repeat(" "+greatest, parameters) + " = -9223372036854775808",
+		place:  fmt.Sprintf("%d:11", lineNo),
+		before: body.String(),
+	})
+	p.source = src.String()
+	p.stdout = body.String() + "-9223372036854775808\n"
+
+	p.add("unchanged", p.whole(), p.stdout, "")
+	for i, row := range rows {
+		if i > 0 && rows[i-1].typ == row.typ {
+			continue
+		}
+		for _, result := range misfits[row.typ] {
+			p.changed(i, fmt.Sprintf("call no_such_%s %s = %s", row.typ, row.argText, result))
+		}
+	}
+	// A wrong last argument of the longest line, and one too many.
+	n := len(p.calls) - 1
+	start := "call " + longName + strings.Repeat(" "+greatest, parameters-1)
+	p.stopsAt(n, "last_argument", p.body(0, n)+start+" 1844674407370955161 = 0\n")
+	p.stopsAt(n, "one_argument_more", p.body(0, n)+start+" "+greatest+" "+greatest+" = 0\n")
+	return p
+}
+
+func replayPrograms() []*replayProgram {
+	return []*replayProgram{fitProgram(), stopProgram(), deferProgram(), floatProgram(), exitProgram(), limitProgram()}
+}
+
+// replayHeader turns an expectation into the form that the runner compares with.
+func replayHeader(stdout, stop string) (testHeader, error) {
+	if stop == "" {
+		return testHeader{kind: expectRun, stdout: stdout}, nil
+	}
+	hdr := testHeader{kind: expectStop, stdout: stdout}
+	if _, err := fmt.Sscanf(stop, "%5s %d:%d", &hdr.code, &hdr.line, &hdr.column); err != nil {
+		return hdr, fmt.Errorf("bad expectation %q: %w", stop, err)
+	}
+	return hdr, nil
+}
+
+// checkReplay replays a record with p and compares exit code, standard output,
+// stop code and place.
+func (r testRunner) checkReplay(p replayer, dir, source, record, stdout, stop string) error {
+	hdr, err := replayHeader(stdout, stop)
+	if err != nil {
+		return err
+	}
+	if err := writeReplayFiles(dir, source, record); err != nil {
+		return err
+	}
+	return r.checkRuntime(r.replay(p, dir, "a.chi", "a.rec"), "a.chi", hdr)
+}
+
+func writeReplayFiles(dir, source, record string) error {
+	if err := os.WriteFile(filepath.Join(dir, "a.chi"), []byte(source), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "a.rec"), []byte(record), 0o644)
+}
+
+// replaySuite is what the tests of one implementation share. Failures of a
+// compiler whose list has no test of section 18 yet only skip.
+type replaySuite struct {
+	runner testRunner
+	impl   replayer
+	listed bool
+}
+
+func (s replaySuite) check(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		return
+	}
+	if !s.listed {
+		t.Skip(err.Error())
+	}
+	t.Fatal(err)
+}
+
+func setupInterpReplay(t *testing.T) replaySuite {
+	t.Helper()
+	runner := setupCLITest(t, implConfig{
+		name: "interpreter", kind: implInterp,
+		cmdDir: "../interp/cmd/interp", binName: "interp",
+	})
+	return replaySuite{runner: runner, impl: replayer{name: "interpreter", bin: runner.bin}, listed: true}
+}
+
+// setupCompilerReplay skips the test if the compiler is not there, or if it lists
+// no test of section 18 and CHIDOLI_ALL=1 is not set.
+func setupCompilerReplay(t *testing.T) replaySuite {
+	t.Helper()
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	sanitize, err := parseSanitizeEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireImplDir(t, "compiler", cmdDir)
+	if sanitize == sanitizeAddress {
+		t.Skip("CHIDOLI_SANITIZE=address compiles the C of build, which has no --record and no --replay")
+	}
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	listed := anySectionTestListed(allTests, required, testVersions, "18")
+	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
+		t.Skipf("no test of a 18/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	}
+	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout, sanitize: sanitize}
+	return replaySuite{runner: runner, impl: runner.replayers()[0], listed: listed}
+}
+
+func TestInterpReplay(t *testing.T) {
+	runReplaySuite(t, setupInterpReplay(t))
+}
+
+func TestCompilerReplay(t *testing.T) {
+	runReplaySuite(t, setupCompilerReplay(t))
+}
+
+func runReplaySuite(t *testing.T, s replaySuite) {
+	for _, p := range replayPrograms() {
+		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
+			head := recordHead([]byte(p.source))
+			for i, tc := range p.cases {
+				name := tc.name
+				if len(name) > 100 {
+					name = name[:100]
+				}
+				t.Run(name, func(t *testing.T) {
+					// The first case is not parallel, so that the compiler can
+					// use its stored result (12.9) for the others.
+					if i > 0 {
+						t.Parallel()
+					}
+					s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, head+tc.body, tc.stdout, tc.stop))
+				})
+			}
+		})
+	}
+	t.Run("other_hash", func(t *testing.T) {
+		t.Parallel()
+		checkOtherHash(t, s)
+	})
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		checkRefusedRecords(t, s)
+	})
+}
+
+// checkOtherHash replays records of another program (18.4): the hash alone is no
+// error, and the message of R0601 and R0602 says that the program is another one,
+// so it is not the message that the right hash gives.
+func checkOtherHash(t *testing.T, s replaySuite) {
+	p := fitProgram()
+	right := recordHead([]byte(p.source))
+	other := recordHead([]byte(p.source + "\n"))
+	s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, other+p.whole(), p.stdout, ""))
+	for _, tc := range []struct{ body, stdout, stop string }{
+		{p.body(0, 1), p.calls[1].before, "R0601 " + p.calls[1].place},
+		{p.whole() + "clock 0\n", p.stdout, "R0602 " + p.mainPlace},
+	} {
+		var messages []string
+		for _, head := range []string{right, other} {
+			dir := t.TempDir()
+			s.check(t, s.runner.checkReplay(s.impl, dir, p.source, head+tc.body, tc.stdout, tc.stop))
+			messages = append(messages, s.runner.replay(s.impl, dir, "a.chi", "a.rec").stderr)
+		}
+		if messages[0] == messages[1] {
+			s.check(t, fmt.Errorf("the message does not say that the program is another one (18.4): %q", messages[1]))
+		}
+	}
+}
+
+// refusedRecords gives records that 18.4 refuses before the program starts. A
+// wrong line comes after all that the program takes, so an implementation that
+// does not check the record first prints something.
+func refusedRecords(p *replayProgram) map[string]string {
+	head := recordHead([]byte(p.source))
+	hash := strings.TrimSuffix(strings.TrimPrefix(head, "chidoli-record v0.0.3\nprogram "), "\n")
+	start := "chidoli-record v0.0.3\n"
+	body := p.whole()
+	refused := map[string]string{
+		"empty":                 "",
+		"first_line_only":       start,
+		"no_first_line":         "program " + hash + "\n" + body,
+		"no_second_line":        start + body,
+		"second_incomplete":     strings.TrimSuffix(head, "\n"),
+		"first_twice":           start + head + body,
+		"second_twice":          head + "program " + hash + "\n" + body,
+		"version_before":        strings.Replace(head, "v0.0.3", "v0.0.2", 1) + body,
+		"version_longer":        strings.Replace(head, "v0.0.3", "v0.0.30", 1) + body,
+		"first_line_space":      "chidoli-record v0.0.3 \nprogram " + hash + "\n" + body,
+		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
+		"carriage_returns":      strings.ReplaceAll(head+body, "\n", "\r\n"),
+		"blank_first_line":      "\n" + head + body,
+		"hash_short":            start + "program " + hash[1:] + "\n" + body,
+		"hash_long":             start + "program " + hash + "0\n" + body,
+		"hash_upper_case":       start + "program " + strings.Repeat("A", 64) + "\n" + body,
+		"hash_no_digit":         start + "program " + hash[1:] + "g\n" + body,
+		"hash_missing":          start + "program \n" + body,
+		"hash_two_spaces":       start + "program  " + hash + "\n" + body,
+		"wrong_line_is_first":   head + "other\n" + body,
+		"wrong_line_is_between": head + p.body(0, 2) + "\n" + p.body(2, len(p.calls)),
+	}
+	for _, line := range []string{
+		"", " ", "clock", "clock ", "clock 0 0", "clock  0", " clock 0", "clock 0 ", "clock\t0", "clock 0\r", "Clock 0", "clocks 0", "clock =", "clock = 0",
+		"call", "call =", "call abs", "call abs -3", "call abs -3 3", "call abs -3 = 3 3", "call abs -3 = = 3", "call abs -3 = 3 =",
+		"call abs -3 = ", "call abs -3  = 3", "call abs  -3 = 3", "call abs -3 =  3", "call abs -3 = 3 ", "call abs -3= 3", "call abs -3 =3",
+		"call  abs -3 = 3", "call \"abs\" -3 = 3", "call 2abs -3 = 3", "call a-b -3 = 3", "call \xc3\xa4 -3 = 3", "call " + strings.Repeat("a", 256) + " -3 = 3",
+		"call abs -03 = 3", "call abs 00 = 3", "call abs -0 = 3", "call abs +3 = 3", "call abs - = 3", "call abs 3.0 = 3", "call abs 1e3 = 3", "call abs 1_0 = 3",
+		"clock 18446744073709551616", "clock -9223372036854775809", "clock 100000000000000000000000000000",
+		"clock True", "clock TRUE", "clock NaN", "clock -nan", "clock inf", "clock none",
+		"clock 0x0", "clock 0x0000000", "clock 0x000000000", "clock 0x000000000000000", "clock 0x00000000000000000", "clock 0X00000000", "clock 0x3F800000", "clock -0x00000000", "clock 00000000",
+		"clock 0x7fc00000", "clock 0x7f800001", "clock 0xffffffff", "clock 0x7ff8000000000000", "clock 0x7ff0000000000001", "clock 0xffffffffffffffff",
+		"other", "# text", "stop R0601",
+	} {
+		refused[fmt.Sprintf("line/%q", line)] = head + body + line + "\n"
+	}
+	return refused
+}
+
+// acceptedLines have a form of 18.4, but fit no call of fitProgram: the program
+// runs, and they are left when main returns.
+var acceptedLines = []string{
+	"clock 18446744073709551615", "clock -9223372036854775808", "clock true", "clock nan",
+	"clock 0x7f800000", "clock 0xff800000", "clock 0x7ff0000000000000", "clock 0xfff0000000000000", "clock 0x7f7fffff",
+	"call main -3 = 3", "call __x =", "call chd_x =", "call X9 0 = 0", "call f" + strings.Repeat(" 0", 200) + " =",
+}
+
+func checkRefusal(r testRunner, res execResult) error {
+	if err := r.checkExecOK(res, 2, "replay", nil); err != nil {
+		return err
+	}
+	if res.stdout != "" {
+		return errors.New(formatFailure("a refused record gives no standard output (15.8)", res, nil))
+	}
+	return nil
+}
+
+func checkRefusedRecords(t *testing.T, s replaySuite) {
+	p := fitProgram()
+	for name, record := range refusedRecords(p) {
+		t.Run(strings.ReplaceAll(name[:min(len(name), 60)], "/", "_"), func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			s.check(t, writeReplayFiles(dir, p.source, record))
+			s.check(t, checkRefusal(s.runner, s.runner.replay(s.impl, dir, "a.chi", "a.rec")))
+		})
+	}
+	t.Run("accepted_forms", func(t *testing.T) {
+		t.Parallel()
+		body := p.whole() + strings.Join(acceptedLines, "\n") + "\n"
+		s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, recordHead([]byte(p.source))+body, p.stdout, "R0602 "+p.mainPlace))
+	})
+
+	// 18.1: what the path of --replay must be, found without opening the file.
+	paths := map[string]func(path string) error{
+		"missing":   func(string) error { return nil },
+		"directory": func(path string) error { return os.Mkdir(path, 0o755) },
+		"pipe":      func(path string) error { return syscall.Mkfifo(path, 0o644) },
+	}
+	if os.Geteuid() != 0 {
+		paths["unreadable"] = func(path string) error {
+			return os.WriteFile(path, []byte(recordHead([]byte(p.source))+p.whole()), 0o000)
+		}
+	}
+	for name, create := range paths {
+		t.Run("path_"+name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), p.source)
+			if err := create(filepath.Join(dir, "a.rec")); err != nil {
+				t.Fatal(err)
+			}
+			s.check(t, checkRefusal(s.runner, s.runner.replay(s.impl, dir, "a.chi", "a.rec")))
+		})
+	}
+	t.Run("with_virtual_clock", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		s.check(t, writeReplayFiles(dir, p.source, recordHead([]byte(p.source))+p.whole()))
+		args := append(append([]string{}, s.impl.args...), "a.chi", "--replay", "a.rec", "--virtual-clock")
+		s.check(t, checkRefusal(s.runner, s.runner.execCmd(dir, s.impl.bin, args...)))
+	})
+}
+
+// TestCompilerRecord checks what the compiler writes into a record.
+func TestCompilerRecord(t *testing.T) {
+	s := setupCompilerReplay(t)
+	r := s.runner
+	r.interp = buildInterp(t)
+
+	// The whole file is what 18.2 gives, so the records of runReplaySuite are
+	// changes of records that the compiler wrote.
+	for _, p := range replayPrograms() {
+		if p.replayOnly {
+			continue
+		}
+		t.Run("exact/"+p.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), p.source)
+			// A file that exists is emptied first (18.1).
+			writeCLIFile(t, filepath.Join(dir, recordName), strings.Repeat("old text\n", 1000))
+			want := recordHead([]byte(p.source)) + p.whole()
+			res := r.recordRun(dir, "a.chi")
+			if p.name == "exit" {
+				// The C code chose the exit code (10.9), and the last call did not return (18.3).
+				want = strings.TrimSuffix(want, "\n")
+				s.check(t, r.checkExecOK(res, 7, "run", nil))
+				if res.stdout != "3\n" || res.stderr != "" {
+					s.check(t, errors.New(formatFailure("stdout is not \"3\\n\" or stderr is not empty", res, nil)))
+				}
+			} else {
+				hdr, err := replayHeader(p.stdout, p.stop)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.check(t, r.checkRuntime(res, "a.chi", hdr))
+			}
+			got, err := os.ReadFile(filepath.Join(dir, recordName))
+			s.check(t, err)
+			if string(got) != want {
+				s.check(t, fmt.Errorf("the record is not as 18.2 says:\n%s", diffOutput(want, string(got))))
+			}
+		})
+	}
+
+	// 18.5: without the virtual clock a replay gives the same times as the run.
+	t.Run("real_clock", func(t *testing.T) {
+		t.Parallel()
+		const source = `extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    let start = clock_ns()
+    for i in 0..3 {
+        print(clock_ns())
+    }
+    assert(clock_ns() >= start)
+    print(absolute(-3))
+    assert(clock_ns() < start)
+}
+`
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), source)
+		args := append(append([]string{}, s.impl.args...), "a.chi", "--record", recordName)
+		res := r.execCmd(dir, r.bin, args...)
+		hdr := testHeader{kind: expectStop, code: "R0301", line: 10, column: 5, stdout: res.stdout}
+		s.check(t, r.checkRuntime(res, "a.chi", hdr))
+		lines := strings.Split(res.stdout, "\n")
+		if len(lines) != 5 || lines[3] != "3" {
+			s.check(t, errors.New(formatFailure("stdout is not three times and 3", res, nil)))
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, recordName))
+		s.check(t, err)
+		s.check(t, checkRecordForm(string(raw), []byte(source)))
+		for _, p := range r.replayers() {
+			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
+				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
+			}
+		}
+	})
+
+	run := func(dir string, args ...string) execResult {
+		return r.execCmd(dir, r.bin, append([]string{"run", "a.chi"}, args...)...)
+	}
+	const wrongSource = "fn main() {\n    print(unknown_name)\n}\n"
+	p := fitProgram()
+	good := recordHead([]byte(p.source)) + p.whole()
+
+	// 18.1: the order of the steps.
+	t.Run("record_kept_if_build_fails", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		s.check(t, writeReplayFiles(dir, wrongSource, "old text\n"))
+		s.check(t, r.checkExecOK(run(dir, "--record", "a.rec"), 1, "run", nil))
+		got, err := os.ReadFile(filepath.Join(dir, "a.rec"))
+		if err != nil || string(got) != "old text\n" {
+			s.check(t, fmt.Errorf("the record changed although the build failed (18.1): %q, %v", got, err))
+		}
+	})
+	t.Run("record_checked_before_build", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		s.check(t, writeReplayFiles(dir, wrongSource, "no record\n"))
+		s.check(t, checkRefusal(r, run(dir, "--replay", "a.rec")))
+		s.check(t, writeReplayFiles(dir, wrongSource, good))
+		s.check(t, r.checkExecOK(run(dir, "--replay", "a.rec"), 1, "run", nil))
+	})
+	t.Run("record_and_replay", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		s.check(t, writeReplayFiles(dir, p.source, good))
+		s.check(t, checkRefusal(r, run(dir, "--replay", "a.rec", "--record", "b.rec")))
+		if fileExists(filepath.Join(dir, "b.rec")) {
+			s.check(t, errors.New("a usage error created the file of --record"))
+		}
+	})
+	// 18.1: with --replay, files of --link are checked but not compiled.
+	t.Run("replay_with_link", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		s.check(t, writeReplayFiles(dir, p.source, good))
+		writeCLIFile(t, filepath.Join(dir, "bad.c"), "this is not C\n")
+		writeCLIFile(t, filepath.Join(dir, "bad.cpp"), "")
+		hdr := testHeader{kind: expectRun, stdout: p.stdout}
+		s.check(t, r.checkRuntime(run(dir, "--replay", "a.rec", "--link", "bad.c"), "a.chi", hdr))
+		s.check(t, checkRefusal(r, run(dir, "--replay", "a.rec", "--link", "bad.cpp")))
+		s.check(t, checkRefusal(r, run(dir, "--replay", "a.rec", "--link", "missing.c")))
+	})
+}
+
+// TestReplayPrograms checks the expectations themselves: each place is where the
+// name of the called function, clock_ns or main stands, and the records have the
+// form of 18.2 or not, as the test means.
+func TestReplayPrograms(t *testing.T) {
+	t.Parallel()
+	for _, p := range replayPrograms() {
+		lines := strings.Split(p.source, "\n")
+		at := func(place string) string {
+			l, c, _ := strings.Cut(place, ":")
+			line, _ := strconv.Atoi(l)
+			column, _ := strconv.Atoi(c)
+			if line < 1 || line > len(lines) || column < 1 || column > len(lines[line-1]) {
+				t.Fatalf("%s: no place %q", p.name, place)
+			}
+			return lines[line-1][column-1:]
+		}
+		if p.mainPlace != "" && !strings.HasPrefix(at(p.mainPlace), "main() {") {
+			t.Errorf("%s: main is not at %s", p.name, p.mainPlace)
+		}
+		for _, c := range p.calls {
+			if !strings.HasPrefix(p.stdout, c.before) && p.stdout != "" {
+				t.Errorf("%s: %q is not a start of the output", p.name, c.before)
+			}
+			if strings.HasPrefix(c.line, "clock ") {
+				if !strings.HasPrefix(at(c.place), "clock_ns()") {
+					t.Errorf("%s: no clock_ns() at %s", p.name, c.place)
+				}
+				continue
+			}
+			cName := strings.Fields(c.line)[1]
+			if _, err := checkStopAtCall("stop[R0601] a.chi:"+c.place+": x\n", "a.chi", []byte(p.source), cName); err != nil {
+				t.Errorf("%s: %s: %v", p.name, c.line, err)
+			}
+		}
+		head := recordHead([]byte(p.source))
+		if err := checkRecordForm(head+p.whole(), []byte(p.source)); err != nil {
+			t.Errorf("%s: %v", p.name, err)
+		}
+		seen := map[string]string{}
+		for _, tc := range p.cases {
+			if _, err := replayHeader(tc.stdout, tc.stop); err != nil {
+				t.Errorf("%s/%s: %v", p.name, tc.name, err)
+			}
+			if other, ok := seen[tc.body]; ok {
+				t.Errorf("%s: %s and %s have the same record", p.name, other, tc.name)
+			}
+			seen[tc.body] = tc.name
+		}
+	}
+	p := fitProgram()
+	if err := checkRecordForm(recordHead([]byte(p.source))+p.whole()+strings.Join(acceptedLines, "\n")+"\n", []byte(p.source)); err == nil {
+		t.Error("checkRecordForm accepts clock lines that no call writes")
+	}
+}
+
+// TestReplayChecks sees that checkReplay and checkRefusal refuse a wrong run.
+func TestReplayChecks(t *testing.T) {
+	t.Parallel()
+	bin := makeReplayFake(t)
+	for _, tc := range []struct{ name, exit, stdout, stderr, stop, wantErr string }{
+		{"stop", "101", "1\n", "stop[R0601] a.chi:2:5: x\n", "R0601 2:5", ""},
+		{"end", "0", "1\n", "", "", ""},
+		{"exit_code", "0", "1\n", "stop[R0601] a.chi:2:5: x\n", "R0601 2:5", "exited with 0, want 101"},
+		{"code", "101", "1\n", "stop[R0602] a.chi:2:5: x\n", "R0601 2:5", "does not start with"},
+		{"column", "101", "1\n", "stop[R0601] a.chi:2:55: x\n", "R0601 2:5", "does not start with"},
+		{"stdout", "101", "1\n2\n", "stop[R0601] a.chi:2:5: x\n", "R0601 2:5", "stdout mismatch"},
+		{"stop_not_wanted", "101", "1\n", "stop[R0602] a.chi:2:5: x\n", "", "exited with 101, want 0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := testRunner{env: []string{"FAKE_EXIT=" + tc.exit, "FAKE_OUT=" + tc.stdout, "FAKE_ERR=" + tc.stderr}}
+			err := r.checkReplay(replayer{name: "fake", bin: bin}, t.TempDir(), "fn main() {}\n", "", "1\n", tc.stop)
+			checkErrSubstr(t, err, tc.wantErr)
+		})
+	}
+	var r testRunner
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "usage\n"}), "")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 101}), "exited with 101, want 2")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stdout: "3\n"}), "no standard output")
+}
+
+// makeReplayFake writes a program that accepts only the arguments of a replay on
+// the interpreter and ends as its environment says.
+func makeReplayFake(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "fake-replay")
+	const script = "#!/bin/sh\n[ \"$*\" = 'a.chi --replay a.rec' ] && [ -f a.chi ] && [ -f a.rec ] || exit 99\n" +
+		"printf %s \"$FAKE_OUT\"\nprintf %s \"$FAKE_ERR\" >&2\nexit \"$FAKE_EXIT\"\n"
+	// See makeFakeBin for the lock.
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
