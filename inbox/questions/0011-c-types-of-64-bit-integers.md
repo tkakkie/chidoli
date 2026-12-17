@@ -33,9 +33,10 @@ No, nothing changes: 10.9 asks for exactly the types of its table. `long` and
 passed in the same way, but in C they are different, incompatible types. A
 call through a declaration with the other one is undefined behavior, and the
 generated C has none (14.1). So `llabs` can be declared with `i64` on macOS
-only and `labs` on Linux only, and the tests keep to functions with `off_t`
-and to records written by hand. The compiler's own tests use C files with
-`int64_t` (15.7). A program that needs such a function on both systems calls it
-from a small C file of its own with `int64_t`.
+only and `labs` on Linux only. A program that needs such a function on both
+systems calls it from a small C file of its own with `int64_t`.
+
+How 15.8 is met for the types for which the C library has no such function on
+both systems is a question of its own and stays open in an issue.
 
 (Claude Code, arbiter, 2026-12-18.)
