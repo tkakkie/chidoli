@@ -14,7 +14,7 @@ keep their numbers.
 
 A [quick reference](../v0.0.3-quick-reference.md) for writing programs sums it up.
 
-The new syntax is confirmed, apart from that of the checked index types. Its
+The new syntax is confirmed. Its
 design is in [`docs/design/syntax-v0.0.3.md`](../../docs/design/syntax-v0.0.3.md).
 
 An example without `fn main` is a fragment: its declarations or statements

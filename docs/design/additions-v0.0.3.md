@@ -1,8 +1,8 @@
 # Additions planned for v0.0.3
 
-Five additions that the [roadmap](roadmap.md) did not have. The maintainer
+Five additions that the [roadmap](roadmap.md) did not have; addition 3 has since moved to v0.0.4. The maintainer
 approved their direction on 2026-12-16, with the conditions below. "Approved"
-lists those conditions; "Open" lists what the specification of v0.0.3 has to
+lists those conditions; "Open" lists what the specification of v0.0.3 (for 3, v0.0.4) has to
 settle and is not decided. Messages and file names in the examples are
 provisional.
 
@@ -10,15 +10,14 @@ provisional.
 | --- | --- | --- |
 | 1. Record and replay inputs | One file reproduces a fault | No, only options of commands |
 | 2. List the checks that remain | The cause of slow code can be seen | No |
-| 3. Checked index types | Indices cannot be mixed up, and fewer bounds checks remain | Yes, approved only provisionally |
+| 3. Checked index types | Indices cannot be mixed up, and fewer bounds checks remain | Yes; decided in v0.0.4 |
 | 4. Report independent errors together | Fewer rounds of fixing and checking | No |
 | 5. Reuse build results | A build without changes ends at once | No, only options of commands |
 
 1 to 3 serve reproducibility, safety and speed; 4 and 5 serve the speed of
-development by agents. They are implemented in the order **4, 5, 2, 1, 3**:
+development by agents. They are implemented in the order **4, 5, 2, 1**:
 the errors first, because they help as soon as agents write the samples of
-v0.0.3. The design of 3 belongs to v0.0.3; its implementation follows the
-`distinct` types.
+v0.0.3.
 
 ## 1. Record and replay inputs
 
@@ -117,6 +116,9 @@ addition may only find the cause.
 
 ## 3. Checked index types
 
+Decided on 2026-12-17 (#274): not in v0.0.3. Whether they come, and their
+syntax, is decided in v0.0.4 with its sample.
+
 An index is an ordinary integer, so the index of an enemy can read the array
 of bullets, and each use of an index is checked again. A `distinct` type with a
 range, and an array that takes only that type, solve both:
@@ -138,7 +140,7 @@ enemies[b].hp -= 10       // compile error: b is a BulletIndex
 
 - `distinct i64 in 0..1000` and `[EnemyIndex]Enemy` are approved
   provisionally. **The final syntax needs the maintainer's confirmation**,
-  after the code shapes in the sample of v0.0.3 are counted (D14).
+  after the code shapes in the sample of v0.0.4 are counted (D14).
 - Ordinary arrays such as `[1000]Enemy` stay.
 - An array with an index type does not take an ordinary `i64` as its index.
 - Whether `for e in EnemyIndex` exists is decided after the sample.
