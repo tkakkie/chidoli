@@ -62,10 +62,9 @@ breaks what they protect and sees them fail:
 A fault that no such test notices is a blocking finding if a program shows
 that it breaks the rule; it names the rule and the test, never `compiler/`
 code. Faults are never committed. What nothing implements yet is checked in
-round 1 of the pull request that brings it; tests changed after round 1 are
-checked again. On `spec/` and `human/`, the reviewer names the faults and
-judges the results; Claude Code only applies them. The answer comment has
-one line before its `Tally:` lines:
+round 1 of the pull request that brings it. On `spec/` and `human/`, the
+reviewer names the faults and judges the results; Claude Code only applies
+them. The answer comment has one line before its `Tally:` lines:
 
 ```text
 Faults: 12 tried, 11 noticed, 1 not (finding 2); later: 8.7
