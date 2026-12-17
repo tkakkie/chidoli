@@ -1,0 +1,16 @@
+struct S {
+    // in struct
+    x: i32  // zero
+}
+
+fn f(
+    a: i32,
+    // before paren
+) {
+    // before stmt
+    let x = 1 +  // one
+        // before cont
+        2  // five
+    // before brace
+}
+// after last
