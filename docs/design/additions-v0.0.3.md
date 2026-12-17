@@ -52,7 +52,7 @@ chidoli run game.chi --replay bug.rec    # runs again with the saved values
 **Done when** a recorded run that ends normally or with a stop of Chidoli and
 its replay agree in the output of `print`, the exit code, and the code and
 place of the stop, and the interpreter can replay the same record, so that
-programs with external functions can be compared as D23 compares the others.
+programs with external functions are compared as strictly as D23 asks for the others.
 Stops that depend on the machine (103 and 104) are not part of this
 comparison.
 
