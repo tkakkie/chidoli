@@ -89,6 +89,28 @@ func TestStoredResultsAllowsSource(t *testing.T) {
 	checkStoredResultsAllowed(t, source, filepath.Join(dir, "program"))
 }
 
+// The C compiler runs between the two checks and may change the path (12.9, 18.1).
+func TestStoredResultsRechecksRecord(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	makeResultsTestDir(t, "chidoli")
+	makeResultsTestDir(t, "outside")
+	linkResultsTestPath(t, "outside", "link")
+	opts := options{source: testFile(t, "program.chi", "fn main() {}\n", 0600), record: "link/x.rec"}
+	if err := opts.prepareRecord(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove("link"); err != nil {
+		t.Fatal(err)
+	}
+	linkResultsTestPath(t, "chidoli", "link")
+	if err := opts.prepareRecord(true); err == nil || !strings.Contains(err.Error(), "is in the stored-results directory") {
+		t.Fatalf("got %v, want a stored-results error", err)
+	}
+	checkAbsent(t, "chidoli/x.rec")
+}
+
 func TestStoredResultsDirectorySelection(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
