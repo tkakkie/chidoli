@@ -71,7 +71,7 @@ q='[(.state // "-"), (.mergeStateStatus // "-"),
     ([[.statusCheckRollup[]?] | to_entries
       | map(.key as $i | .value | . + {done: ((.conclusion // "") != "")}
         | . + {group: (if .__typename == "CheckRun"
-            and ((.detailsUrl // "") | test("^https://github[.]com/[^/]+/[^/]+/actions/runs/[0-9]+/job/[0-9]+"))
+            and ((.detailsUrl // "") | test("^https://github[.]com/[^/]+/[^/]+/actions/runs/[0-9]+/job/[0-9]+([/?#]|$)"))
             and (.workflowName // "") != "" and (.name // "") != ""
             and ((.done | not) or (.startedAt // "") != "")
           then [.workflowName, .name] else [$i] end)})
@@ -83,7 +83,7 @@ q='[(.state // "-"), (.mergeStateStatus // "-"),
        if .__typename == "StatusContext"
        then (.state // "") | test("^(FAILURE|ERROR)$")
        else (.conclusion // "") | test("^(FAILURE|CANCELLED|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE|STALE)$")
-       end) | (.name // .context // "?")] | join(",") | if . == "" then "-" else . end)
+       end) | ([.name, .context] | map(select((. // "") != ""))[0] // "?")] | join(",") | if . == "" then "-" else . end)
    ] | join("\t")'
 
 # The token goes to gh through the environment, never on a command line.

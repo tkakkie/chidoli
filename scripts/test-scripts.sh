@@ -583,6 +583,7 @@ expect 0 "wait-merge: a failure of a job that waits to run again" run_w "$tw" 7
 nostart() { job "$@" | sed 's/"startedAt":"[^"]*",//'; }
 ext() { printf '{"__typename":"StatusContext","context":"ext","state":"%s","startedAt":"2026-01-01T00:00:%sZ"}' "$1" "$2"; }
 wu=https://example.com/o/r/actions/runs/1/job/1
+gh=https://github.com/o/r/actions/runs/1/job/
 for wc in "a newer failure|$(job $hg 10 SUCCESS),$(job $hg 20 FAILURE)" \
   "started together|$(job $hg 20 FAILURE),$(job $hg 20 SUCCESS)" \
   "another workflow|$(job CI go 10 FAILURE),$(job nightly go 20 SUCCESS)" \
@@ -590,6 +591,8 @@ for wc in "a newer failure|$(job $hg 10 SUCCESS),$(job $hg 20 FAILURE)" \
   "another site|$(job CI go 10 FAILURE $wu),$(job CI go 20 SUCCESS $wu)" \
   "no address|$(job CI go 10 FAILURE ""),$(job CI go 20 SUCCESS "")" \
   "no workflow name|$(job "" go 10 FAILURE),$(job "" go 20 SUCCESS)" \
+  "no job name|$(job CI "" 10 FAILURE),$(job CI "" 20 SUCCESS)" \
+  "not a job address|$(job CI go 10 FAILURE "${gh}1x"),$(job CI go 20 SUCCESS "${gh}2x")" \
   "no start|$(nostart CI go 10 FAILURE),$(job CI go 20 SUCCESS)" \
   "commit statuses|$(ext FAILURE 10),$(ext SUCCESS 20)"; do
   plays "OPEN BLOCKED on '${wc#*|}'"
