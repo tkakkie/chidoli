@@ -1,0 +1,9 @@
+// rule: 7.12, 6.19
+// expect: compile-error E4001 line 8 column 16
+fn show(n: i64) {
+    print(n)
+}
+
+fn main() {
+    defer show(true)
+}

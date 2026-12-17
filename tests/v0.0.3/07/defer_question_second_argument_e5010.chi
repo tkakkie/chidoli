@@ -1,0 +1,19 @@
+// rule: 7.12
+// expect: compile-error E5010 line 15 column 26
+fn half(n: i64) -> Option[i64] {
+    if n % 2 != 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn show(a: i64, b: i64) {
+    print(a + b)
+}
+
+fn run() -> Option[i64] {
+    defer show(1, half(4)?)
+    return None
+}
+
+fn main() {}

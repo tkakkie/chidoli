@@ -1,0 +1,18 @@
+// rule: 7.11
+// expect: run
+// stdout:
+// 4
+// end
+fn four() -> Option[i64] {
+    let n = Some(4)?
+    return Some(n)
+}
+
+fn main() {
+    match four() {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+}
