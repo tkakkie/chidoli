@@ -118,13 +118,14 @@ is accepted ("success" tests catch rules that are too strict).
 - Naming: E3003 and E3004 for every kind of name in 4.1, including loop
   variables and fields, and a field named like a predeclared name (accepted if it is
   snake_case, such as `copy`; `Arena` is E3003).
-- Expression statements (E2008) and `if` in expression position (E2009).
+- Expression statements (E2008), and `if` and `match` in expression position (E2009).
 - Literal typing against other checks, each at its anchor: `a[1.0]` is E4001
   at `1.0`; indexing with a variable of a float type is E4006 at `[`;
   `a[true]` is E4006 at `[`; `x << 1.0` is E4001 at `1.0`.
 - A missing final `,` in each kind of multi-line list (arguments,
   parameters, array literal, struct literal) is E2007 at the closing bracket.
-- `Option` and `Result` used as a type, a name and an expression are E1004.
+- `Option` and `Result` in a type without their brackets are E2001, and as the
+  name of a declaration E3002.
 
 **15.6** Beyond the conformance suite, the compiler is fuzzed with Go's native
 fuzzing on random and mutated source files, checking 12.3: it always exits 0,
