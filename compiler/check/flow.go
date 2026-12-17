@@ -13,9 +13,21 @@ type bodyInfo struct {
 	expressions    []bodyExpression
 	bindings       map[*ast.Binding]bodyBinding
 	counters       map[*ast.For]*checkedType
+	payloads       map[*ast.Block]*checkedType
 	bindingCounts  map[*ast.Function]int
 	frameCosts     map[*ast.Function]int64
 	compositeTypes []*checkedType
+}
+
+func newBodyInfo(program *ast.Program) *bodyInfo {
+	return &bodyInfo{
+		expressions:   make([]bodyExpression, program.ExprCount),
+		bindings:      make(map[*ast.Binding]bodyBinding),
+		counters:      make(map[*ast.For]*checkedType),
+		payloads:      make(map[*ast.Block]*checkedType),
+		bindingCounts: make(map[*ast.Function]int),
+		frameCosts:    make(map[*ast.Function]int64),
+	}
 }
 
 type bodyExpression struct {
@@ -54,16 +66,25 @@ type flowCheck struct {
 	borrowSteps int
 }
 
+// A stack position is a saved depth. Sibling paths share the prefix
+// without copying it on the first registration in each arm.
+type closer struct {
+	stmt  ast.Stmt // *ast.Arena or *ast.Defer
+	outer *closer
+}
+
 type flowPath struct {
 	reachable bool
+	closers   *closer
 	definite  *initSet
 	possible  *initSet // Only tracked for let declarations without an initializer.
 }
 
 type flowLoop struct {
-	depth   int
-	maySkip bool
-	breaks  flowPath
+	depth      int
+	outerDepth *closer
+	maySkip    bool
+	breaks     flowPath
 }
 
 func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
@@ -123,21 +144,35 @@ func (f *flowCheck) join(a, b flowPath) flowPath {
 	if !b.reachable {
 		return a
 	}
+	if a.closers != b.closers {
+		panic("joining paths before leaving their blocks")
+	}
 	return flowPath{
 		reachable: true,
+		closers:   a.closers,
 		definite:  mergeInit(a.definite, b.definite, false),
 		possible:  mergeInit(a.possible, b.possible, true),
 	}
 }
 
+// Only a shared prefix survives a block exit. Deferred reads were checked
+// at registration, so leaving costs constant time even with many exits.
+// Paths leaving the function (including the failure side of ?) have no
+// successor and discard the entire stack.
+func (path flowPath) leaveTo(depth *closer) flowPath {
+	path.closers = depth
+	return path
+}
+
 func (f *flowCheck) block(block *ast.Block, path flowPath, loop *flowLoop) flowPath {
+	depth := path.closers
 	// A header (including each else if) ends before its block, even if empty.
 	f.checkBorrows()
 	for _, stmt := range block.Stmts {
 		path = f.statement(stmt, path, loop)
 		f.checkBorrows()
 	}
-	return path
+	return path.leaveTo(depth)
 }
 
 func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flowPath {
@@ -145,8 +180,20 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 	if !path.reachable {
 		f.error(stmt.Position(), "E5006", "unreachable statement")
 	}
-	// exhaustiveness: omit *Match *Defer
 	switch n := stmt.(type) {
+	case *ast.Match:
+		f.expr(n.Value, path, true, true)
+		var end flowPath
+		for _, arm := range n.Arms {
+			if payload := f.payloads[arm.Body]; payload != nil {
+				f.frameCost += payload.size
+			}
+			end = f.join(end, f.block(arm.Body, path, loop))
+		}
+		return end
+	case *ast.Defer:
+		f.arguments(n.Call, path)
+		path.closers = &closer{n, path.closers}
 	case *ast.Binding:
 		b := f.bindings[n]
 		f.frameCost += b.typ.size
@@ -182,7 +229,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		} else if n.Cond != nil {
 			f.expr(n.Cond, path, true, true)
 		}
-		inner := flowLoop{depth: 1, maySkip: n.Start != nil || n.Cond != nil}
+		inner := flowLoop{depth: 1, outerDepth: path.closers, maySkip: n.Start != nil || n.Cond != nil}
 		if loop != nil {
 			inner.depth += loop.depth
 		}
@@ -203,7 +250,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 			if loop == nil {
 				f.error(n.Position(), "E5007", string(n.Keyword)+" outside a loop")
 			} else if n.Keyword == "break" && !loop.maySkip {
-				loop.breaks = f.join(loop.breaks, path)
+				loop.breaks = f.join(loop.breaks, path.leaveTo(loop.outerDepth))
 			}
 		default:
 			panic("unexpected jump keyword")
@@ -212,7 +259,8 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 	case *ast.Arena:
 		f.frameCost += 24
 		f.expr(n.Capacity, path, true, true)
-		return f.block(n.Body, path, loop)
+		path.closers = &closer{n, path.closers}
+		return f.block(n.Body, path, loop).leaveTo(path.closers.outer)
 	default:
 		panic("unexpected statement syntax")
 	}
@@ -287,8 +335,11 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			f.frameCost += info.typ.size
 		}
 		// exhaustiveness: omit *Group
-		// exhaustiveness: omit *Propagate
 		switch n := node.(type) {
+		case *ast.Propagate:
+			// Only the success path continues, with unchanged initialization.
+			node, count, read = n.Value, true, true
+			continue
 		case *ast.CaseValue:
 			for _, arg := range n.Args {
 				f.expr(arg, path, true, true)

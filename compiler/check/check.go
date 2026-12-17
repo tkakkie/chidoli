@@ -148,7 +148,9 @@ type checker struct {
 	names         map[string]ast.Decl
 	records       map[ast.Decl]*checkedType
 	pending       lexer.Position
-	unsupported   bool
+	result        *checkedType
+	inDefer       bool
+	missingHelp   func() string
 	fields        map[*ast.Struct][]*ast.Member
 	fieldByName   map[*ast.Struct]map[string]*ast.Member
 	types         map[ast.Type]*checkedType
@@ -223,16 +225,13 @@ func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType
 	}
 	c.evaluateGlobals(program)
 	if first == nil {
-		c.bodyInfo = &bodyInfo{
-			expressions:   make([]bodyExpression, program.ExprCount),
-			bindings:      make(map[*ast.Binding]bodyBinding),
-			counters:      make(map[*ast.For]*checkedType),
-			bindingCounts: make(map[*ast.Function]int),
-			frameCosts:    make(map[*ast.Function]int64),
-		}
+		c.bodyInfo = newBodyInfo(program)
 		c.checkBodies(program)
+		if first != nil && first.Code == "E4026" {
+			first.Help = c.missingHelp()
+		}
 	}
-	if first == nil && !c.unsupported {
+	if first == nil {
 		c.literals = nil
 		first = c.checkFlow(program)
 	}

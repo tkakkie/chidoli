@@ -77,11 +77,30 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	// exhaustiveness: omit *Group
 	switch n := ungroup(e).(type) {
 	case *ast.Propagate:
+		value := c.expr(n.Value, nil)
 		if c.constantContext() {
 			return c.forbidden(n.Question)
 		}
-		c.pendingOperand(n.Value, false)
-		return invalid()
+		if c.inDefer {
+			c.error(n.Question, "E5010", "cannot propagate from a deferred call", "")
+			return invalid()
+		}
+		if !value.known() {
+			return invalid()
+		}
+		t := value.typ
+		if t.kind != optionKind && t.kind != resultKind {
+			c.error(n.Question, "E4027", "expected Option or Result before ?", "")
+			return invalid()
+		}
+		c.checkCopy(n.Value, value, nil)
+		if c.result == nil || c.result.kind != t.kind ||
+			t.kind == resultKind && matchTypes(t.errType, c.result.errType) != matching {
+			c.error(n.Question, "E4028", "cannot propagate to this function's result",
+				"Give the function a result that fits, make a `Result` of an `Option` with `ok_or`, or write a `match`.")
+			return invalid()
+		}
+		return expression{typ: t.elem}
 	case *ast.CaseValue:
 		return c.caseValue(n)
 	case *ast.Name:
@@ -138,16 +157,6 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 }
 
 func (c *checker) constantContext() bool { return c.locals == nil || c.lengthLiteral != nil }
-
-// The operand has no expected type (5.16). Check copies only where it
-// fits (9.3), leaving arms and propagation to the next checker step.
-func (c *checker) pendingOperand(node ast.Expr, allowUnion bool) {
-	c.unsupported = true
-	e := c.expr(node, nil)
-	if e.typ.kind == optionKind || e.typ.kind == resultKind || allowUnion && e.typ.kind == unionKind {
-		c.checkCopy(node, e, nil)
-	}
-}
 
 func (c *checker) forbidden(at lexer.Position) expression {
 	c.error(at, "E7002", "not allowed in a constant expression", "")

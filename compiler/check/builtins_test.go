@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	chidoliast "github.com/tkakkie/chidoli/compiler/ast"
@@ -17,11 +18,13 @@ import (
 func TestBuiltinSwitches(t *testing.T) {
 	for _, test := range []struct {
 		file, function string
-		includes       func(builtin) bool
+		includes       func(string, builtin) bool
 	}{
-		{"body_calls.go", "builtinCall", func(b builtin) bool { return !b.constant && !b.pending }},
-		{"composite.go", "constantBuiltinCall", func(b builtin) bool { return b.constant }},
-		{"cops.go", "callCode", func(b builtin) bool { return !b.pending && b.constructor == unknownKind }},
+		{"body_calls.go", "builtinCall", func(name string, b builtin) bool { return !b.constant }},
+		{"composite.go", "constantBuiltinCall", func(name string, b builtin) bool { return b.constant }},
+		{"cops.go", "callCode", func(name string, b builtin) bool {
+			return b.constructor == unknownKind && !strings.HasPrefix(name, "checked_") && !strings.HasPrefix(name, "saturating_")
+		}},
 	} {
 		t.Run(test.function, func(t *testing.T) {
 			source, err := parser.ParseFile(token.NewFileSet(), test.file, nil, parser.SkipObjectResolution)
@@ -55,12 +58,12 @@ func TestBuiltinSwitches(t *testing.T) {
 				}
 			}
 			for _, name := range slices.Sorted(maps.Keys(builtins)) {
-				if test.includes(builtins[name]) && !handled[name] {
+				if test.includes(name, builtins[name]) && !handled[name] {
 					t.Errorf("%q has no switch case", name)
 				}
 			}
 			for _, name := range slices.Sorted(maps.Keys(handled)) {
-				if b, ok := builtins[name]; !ok || !test.includes(b) {
+				if b, ok := builtins[name]; !ok || !test.includes(name, b) {
 					t.Errorf("%q has no matching table entry", name)
 				}
 			}

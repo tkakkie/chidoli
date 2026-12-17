@@ -13,7 +13,7 @@ import (
 func checkedV003(t *testing.T, source string) *checker {
 	t.Helper()
 	c, d := analyze(parse(t, source))
-	if d == nil || d.Code != "E2001" || !strings.Contains(d.Message, "not implemented yet") || c.unsupported || c.bodyInfo == nil {
+	if d == nil || d.Code != "E2001" || !strings.Contains(d.Message, "not implemented yet") || c.bodyInfo == nil {
 		t.Fatalf("expected completed checks and pending translation, got %+v", d)
 	}
 	return c
@@ -260,7 +260,7 @@ func TestConstructorUnknownContext(t *testing.T) {
 		var codes []string
 		c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
 		c.declare(p)
-		c.bodyInfo = &bodyInfo{expressions: make([]bodyExpression, p.ExprCount), bindings: make(map[*ast.Binding]bodyBinding), bindingCounts: make(map[*ast.Function]int)}
+		c.bodyInfo = newBodyInfo(p)
 		c.checkBodies(p)
 		if len(codes) != 1 || codes[0] != tt.code {
 			t.Errorf("%s: got %v, want only %s", tt.statement, codes, tt.code)
