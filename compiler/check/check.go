@@ -351,9 +351,14 @@ func (c *checker) naming(name lexer.Token, structure bool) {
 }
 
 func predeclared(name string) bool {
+	switch name {
+	case "str", "Arena", "List", "Option", "Result", "Some", "None", "Ok", "Err", "ok_or",
+		"checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem",
+		"saturating_add", "saturating_sub", "saturating_mul":
+		return true
+	}
 	_, isBuiltin := builtins[name]
-	return primitives[name] != nil || isBuiltin || name == "str" || name == "Arena" ||
-		name == "List"
+	return primitives[name] != nil || isBuiltin
 }
 
 func (c *checker) declare(program *ast.Program) {

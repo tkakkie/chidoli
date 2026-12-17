@@ -47,6 +47,34 @@ func rejected(t *testing.T, marked, code, help string) {
 	}
 }
 
+func TestUnsupportedV003Syntax(t *testing.T) {
+	const ternary = "There is no ternary operator. Use `select(c, a, b)` or `if`."
+	const typeHelp = "Write the types in square brackets: `Option[T]` or `Result[T, E]`."
+	for _, tc := range []struct{ name, source, help string }{
+		{"match", "fn main() {\n    @match x {}\n}", ""},
+		{"match in expression", "let x = @match y {}", ""},
+		{"type", "@type Meters = distinct f32", ""},
+		{"distinct", "let x: @distinct f32 = 0.0", ""},
+		{"defer", "fn main() {\n    @defer print(1)\n}", ""},
+		{"union", "@union Fault {\n    Bad\n}", ""},
+		{"extern", `@extern "f" fn f()`, ""},
+		{"ternary", "let x = c ? @a : b", ternary},
+		{"postfix before newline", "fn main() {\n    let x = a@?\n    print(x)\n}", ""},
+		{"postfix before ampersand", "let x = a@? & b", ""},
+		{"leading question", "let a = 1\n@? b", ""},
+		{"question inside delimiters", "let a = (b\n    @?\n)", ""},
+		{"question after body", "fn main() {}@?", ""},
+		{"bare Option", "let x: Option @= 0", typeHelp},
+		{"bare Result", "fn f(p: Result@) {}", typeHelp},
+		{"option type", "fn f() -> Option@[i32] {}", ""},
+		{"result type", "fn f(p: Result@[i32, bool]) {}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rejected(t, tc.source, "E2001", tc.help)
+		})
+	}
+}
+
 func TestSyntaxDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ name, source, code, help string }{
 		{"return type colon", "fn add(a: i32)@: i32 {}", "E2001", "Write the result type after `->`: `fn f() -> T`."},
