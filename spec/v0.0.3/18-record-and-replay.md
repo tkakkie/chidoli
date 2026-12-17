@@ -47,10 +47,17 @@ cannot be written, with exit code **103**.
   Then the call gives the recorded result. Arguments are the same if they are written in the same way: every
   NaN equals every other, and `-0.0` differs from `0.0`.
 - Otherwise, or if there is no line left, the program stops with **R0601** at the call.
-- If `main` returns from its first call (12.1) and lines are left, the program stops with **R0602**.
+- If `main` returns from its first call (12.1) and lines are left, the program stops with **R0602** (examples of both in 18.5).
 
-The check of the record before the build does not look at the program: a file that cannot be read, that does not begin with the two complete first lines, or that has a later complete line that
-is not in the form of 18.2, with values of any types, is a usage error. What an incomplete line holds is not checked. A record of another version of Chidoli is
+The check of the record before the build does not look at the program: a file that cannot be read, that does not begin with the two first lines of 18.2, complete and with a `<hash>` of that form, or that has a later complete line that
+is not in one of these forms, is a usage error:
+
+- `clock` and one value;
+- `call`, a name that matches `[A-Za-z_][A-Za-z0-9_]*` and has at most 255 characters, any number of values, `=`, and at most one value.
+
+A value here is anything that the table of 18.2 writes for some type. Digits after `0x` that are the bits of a NaN are none. Nothing else is checked: not whether the value after `clock` is an `i64`, nor the other
+conditions of 4.8 on the name, nor a number of values that no function can have (12.6).
+For example, `clock true` and `call main -3 = 3` pass this check, and `call abs -03 = 3` does not. What an incomplete line holds is not checked. A record of another version of Chidoli is
 therefore refused, and a well-formed line that does not fit the program is found at its call (R0601).
 
 A hash that differs from that of the source is no error, so that a corrected program can be tried with an old record. But if

@@ -10,7 +10,8 @@ error belongs to the declaration in which its anchor (13.3) stands.
 3. Otherwise, one error of phase 6 is reported for each function that has any.
 
 Constants that all depend on each other, directly or not, form one cycle together, with one E7003 (6.10), and structs and
-unions that all contain each other form one cycle with one E4011 (5.4), whatever other errors they have.
+unions that all contain each other form one cycle with one E4011 (5.4). It is an error of the
+declaration at which it is reported. The other errors of all these declarations are reported as usual, still one for each declaration.
 
 Section 13.3 says which error of a declaration it is. The errors are reported in the order of
 their anchors, a missing `main` first.
@@ -51,7 +52,7 @@ Wherever a declaration uses a doubtful name where a top-level or predeclared nam
 a local, and does not mean itself, the name counts as one that has an
 error there (13.3), but that error is not reported, and the declaration does not have an error because of it. So what the name gives
 is unknown: a type, the parameters and result of a function, the fields or cases, a value. What does not
-need it is still checked.
+need it is still checked. So a declared name after `distinct` or in an external function is E4020 (5.10) also if it is doubtful, because no declaration makes a primitive type.
 
 An error in the body of a function is of phase 5 or 6 and makes no name doubtful: its head is right, so
 calls of the function are checked as usual.

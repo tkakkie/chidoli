@@ -67,7 +67,7 @@ cannot write, C compiler failure);
 these within the limits of 12.6; the compiler never crashes, hangs, or exits
 otherwise. This covers `chidoli build`, `check`, `fmt` and the build step of `chidoli run`;
 once `run` has built the program, it exits as the program does (12.1, 11.1, 11.7,
-12.4, 14.10), and a program may run forever. If the built program cannot be
+12.4, 14.10, 18.3), and a program may run forever. If the built program cannot be
 started, `run` exits with code 2.
 
 **12.4** `print` formats:
@@ -121,7 +121,7 @@ retrying only the part not yet written.
 - Without `--virtual-clock` and without `--replay`, results that depend on `clock_ns()` values may
   differ.
 - With or without it, whether and where a program ends with exit code 103
-  (12.4) or 104 (11.7) depends on the machine, and so does what it has written
+  (12.4, 18.3, 19.5) or 104 (11.7) depends on the machine, and so does what it has written
   by then. Nothing else may differ.
 
 **12.6** Implementation limits. Exceeding any of these is error **E9001**
