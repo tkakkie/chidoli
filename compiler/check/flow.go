@@ -71,7 +71,6 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 		bodyInfo: c.bodyInfo,
 	}
 	for _, decl := range program.Decls {
-		// exhaustiveness: omit *Union *Distinct *Extern
 		switch n := decl.(type) {
 		case *ast.Function:
 			count := f.bindingCounts[n]
@@ -98,7 +97,7 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 			if f.frameCost > stackBudget {
 				f.error(n.Name.Position, "E4019", "function frame cost exceeds the stack budget")
 			}
-		case *ast.Struct, *ast.Binding:
+		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Distinct, *ast.Extern:
 		default:
 			panic("unexpected declaration")
 		}
@@ -288,8 +287,12 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			f.frameCost += info.typ.size
 		}
 		// exhaustiveness: omit *Group
-		// exhaustiveness: omit *CaseValue *Propagate
+		// exhaustiveness: omit *Propagate
 		switch n := node.(type) {
+		case *ast.CaseValue:
+			for _, arg := range n.Args {
+				f.expr(arg, path, true, true)
+			}
 		case *ast.Name:
 			if b := info.binding; read && path.reachable && b != nil &&
 				!path.definite.has(f.bindings[b].id, f.setDepth) {

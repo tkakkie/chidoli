@@ -29,7 +29,6 @@ func foldedLiteral(n *ast.Unary) *ast.Literal {
 }
 
 func (c *checker) literalKind(e ast.Expr) literalClass {
-	// exhaustiveness: omit *CaseValue *Propagate
 	switch n := e.(type) {
 	case *ast.Literal:
 		switch n.Token.Kind {
@@ -46,7 +45,7 @@ func (c *checker) literalKind(e ast.Expr) literalClass {
 			return kind
 		}
 		return c.literalChainKind(e)
-	case *ast.Name, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.Field, *ast.Index:
+	case *ast.Name, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.Field, *ast.Index, *ast.CaseValue, *ast.Propagate:
 	default:
 		panic("unexpected expression syntax")
 	}
@@ -77,7 +76,6 @@ walk:
 			kind = cached
 			break
 		}
-		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := e.(type) {
 		case *ast.Group:
 			stack = append(stack, n)
@@ -100,7 +98,7 @@ walk:
 			}
 			stack = append(stack, n)
 			e = n.Left
-		case *ast.Name, *ast.Literal, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.Field, *ast.Index:
+		case *ast.Name, *ast.Literal, *ast.Call, *ast.ArrayLiteral, *ast.StructLiteral, *ast.Field, *ast.Index, *ast.CaseValue, *ast.Propagate:
 			kind = c.literalKind(n)
 			break walk
 		default:
@@ -169,6 +167,7 @@ func (c *checker) literalExpr(e ast.Expr, t *checkedType) expression {
 
 func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negative bool) expression {
 	at := node.Position()
+	base := t.underlying()
 	var bits uint64
 	var fits bool
 	switch token.Kind {
@@ -177,30 +176,34 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 		if err != nil {
 			panic("invalid integer token")
 		}
-		if t.kind == floatKind {
+		if base.kind == floatKind {
 			text := strconv.FormatUint(magnitude, 10)
 			if negative && magnitude != 0 {
 				text = "-" + text
 			}
-			c.error(at, "E4001", "integer literal requires an integer type", "Write `"+text+".0` for a float.")
+			help := "Write `" + text + ".0` for a float"
+			if t.kind == distinctKind {
+				help += " or a distinct type of one"
+			}
+			c.error(at, "E4001", "integer literal requires an integer type", help+".")
 			return invalid()
 		}
 		bits = magnitude
-		if t.unsigned {
-			fits = magnitude>>t.bits == 0
+		if base.unsigned {
+			fits = magnitude>>base.bits == 0
 		} else {
-			limit := uint64(1) << (t.bits - 1)
+			limit := uint64(1) << (base.bits - 1)
 			fits = magnitude < limit || negative && magnitude == limit
 		}
 		if negative {
 			bits = -bits
 		}
 	case lexer.Float:
-		if t.kind != floatKind {
+		if base.kind != floatKind {
 			c.error(at, "E4001", "float literal requires a float type", "")
 			return invalid()
 		}
-		f, _ := strconv.ParseFloat(strings.ReplaceAll(token.Text, "_", ""), t.bits)
+		f, _ := strconv.ParseFloat(strings.ReplaceAll(token.Text, "_", ""), base.bits)
 		if negative {
 			f = -f
 		}
@@ -209,7 +212,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 	default:
 		panic("unexpected numeric literal token")
 	}
-	if negative && t.unsigned {
+	if negative && base.unsigned {
 		c.error(at, "E4002", "unary minus requires a signed type", "")
 		return invalid()
 	}
@@ -221,10 +224,10 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 		c.bodyInfo.expressions[node.ExprID()].number = bits
 		return expression{typ: t}
 	}
-	if t.kind == floatKind {
+	if base.kind == floatKind {
 		return immediate(t, &value{float: math.Float64frombits(bits)})
 	}
-	if t.unsigned {
+	if base.unsigned {
 		return immediate(t, &value{integer: new(big.Int).SetUint64(bits)})
 	}
 	return immediate(t, &value{integer: big.NewInt(int64(bits))})

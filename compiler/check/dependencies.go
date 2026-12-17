@@ -5,12 +5,22 @@ import "github.com/tkakkie/chidoli/compiler/ast"
 func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	containment := make(map[ast.Decl][]ast.Decl)
 	dependencies := make(map[ast.Decl][]ast.Decl)
+	// Forbidden views are not containment edges. Order their elements too,
+	// so recovery never has to recurse down an unbounded declaration chain.
+	views := make(map[ast.Decl]ast.Type)
 	var nodes []ast.Decl
 	for _, decl := range decls {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
-		// exhaustiveness: omit *Union *Distinct *Extern
+		element := func(target ast.Decl, view ast.Type) {
+			add(target)
+			if view != nil {
+				views[decl] = view
+			} else if _, global := decl.(*ast.Binding); !global {
+				containment[decl] = append(containment[decl], target)
+			}
+		}
 		switch d := decl.(type) {
-		case *ast.Struct:
+		case *ast.Struct, *ast.Union:
 			nodes = append(nodes, d)
 			// Lengths check literal shapes without resolving their struct fields.
 			length := func(target ast.Decl) {
@@ -18,19 +28,22 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 					add(target)
 				}
 			}
-			for _, field := range c.fields[d] {
-				c.typeReferences(field.Type, length, func(target ast.Decl) {
-					add(target)
-					containment[d] = append(containment[d], target)
-				})
+			if u, ok := d.(*ast.Union); ok {
+				for _, item := range u.Cases {
+					c.typeReferences(item.Payload, nil, length, element)
+				}
+			} else {
+				for _, field := range c.fields[d.(*ast.Struct)] {
+					c.typeReferences(field.Type, nil, length, element)
+				}
 			}
 		case *ast.Binding:
 			nodes = append(nodes, d)
-			c.typeReferences(d.Type, add, add)
+			c.typeReferences(d.Type, nil, add, element)
 			if d.Value != nil {
 				c.references(d.Value, add)
 			}
-		case *ast.Function:
+		case *ast.Function, *ast.Extern, *ast.Distinct:
 		default:
 			panic("unexpected declaration")
 		}
@@ -39,14 +52,17 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		if !cyclic {
 			return
 		}
-		var first *ast.Struct
+		var first ast.Decl
 		for _, d := range component {
-			record := d.(*ast.Struct)
-			if first == nil || earlier(record, first) {
-				first = record
+			if first == nil || earlier(d, first) {
+				first = d
 			}
 		}
-		c.error(first.Name.Position, "E4011", "recursive struct", "")
+		if u, ok := first.(*ast.Union); ok {
+			c.error(u.Name.Position, "E4011", "recursive union", "")
+		} else {
+			c.error(first.(*ast.Struct).Name.Position, "E4011", "recursive struct", "")
+		}
 	})
 	order := make([]ast.Decl, 0, len(nodes))
 	components(nodes, dependencies, func(component []ast.Decl, cyclic bool) {
@@ -56,6 +72,10 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 		var first *ast.Binding
 		for _, d := range component {
+			if view := views[d]; view != nil {
+				c.error(view.Position(), "E4020", "type is not allowed here", "")
+				return
+			}
 			if g, ok := d.(*ast.Binding); ok {
 				if first == nil || earlier(g, first) {
 					first = g
@@ -74,23 +94,32 @@ func earlier(a, b ast.Node) bool {
 	return x.Line < y.Line || x.Line == y.Line && x.Column < y.Column
 }
 
-func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
-	// exhaustiveness: omit *OptionType *ResultType
-	switch n := t.(type) {
-	case nil:
-	case *ast.NamedType:
-		if record, ok := c.names[n.Name.Text].(*ast.Struct); ok && element != nil {
-			element(record)
+func (c *checker) typeReferences(t, view ast.Type, length func(ast.Decl), element func(ast.Decl, ast.Type)) {
+	for {
+		switch n := t.(type) {
+		case nil:
+			return
+		case *ast.NamedType:
+			d := c.names[n.Name.Text]
+			if typ := c.records[d]; typ != nil && (typ.record != nil || typ.union != nil) {
+				element(d, view)
+			}
+			return
+		case *ast.ArrayType:
+			c.references(n.Length, length)
+			t = n.Elem
+		case *ast.SliceType:
+			t, view = n.Elem, n
+		case *ast.ListType:
+			t, view = n.Elem, n
+		case *ast.OptionType:
+			t = n.Elem
+		case *ast.ResultType:
+			c.typeReferences(n.Elem, view, length, element)
+			t = n.Error
+		default:
+			panic("unexpected type syntax")
 		}
-	case *ast.ArrayType:
-		c.references(n.Length, length)
-		c.typeReferences(n.Elem, length, element)
-	case *ast.SliceType:
-		c.typeReferences(n.Elem, length, nil)
-	case *ast.ListType:
-		c.typeReferences(n.Elem, length, nil)
-	default:
-		panic("unexpected type syntax")
 	}
 }
 
@@ -99,8 +128,17 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 	var inline [8]ast.Expr
 	stack := inline[:0]
 	for {
-		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := e.(type) {
+		case *ast.Propagate:
+			e = n.Value
+			continue
+		case *ast.CaseValue:
+			if u, ok := c.names[n.Union.Text].(*ast.Union); ok {
+				add(u)
+			}
+			for _, arg := range n.Args {
+				c.references(arg, add)
+			}
 		case *ast.Name:
 			if g, ok := c.names[n.Token.Text].(*ast.Binding); ok {
 				add(g)

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 func (c *checker) call(n *ast.Call, want *checkedType) expression {
@@ -11,8 +12,12 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if !c.constantContext() {
 		return c.bodyCall(n, want, false)
 	}
-	if primitives[name] != nil {
-		return c.conversionCall(n)
+	if t := c.conversionType(name); t != nil {
+		return c.conversionCall(n, t)
+	}
+	if name == "None" {
+		c.wrongName(n.Callee)
+		return invalid()
 	}
 	b := builtins[name]
 	if !b.constant {
@@ -33,18 +38,28 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	return false
 }
 
-func (c *checker) conversionCall(n *ast.Call) expression {
-	t := primitives[n.Callee.Text]
+func (c *checker) conversionType(name string) *checkedType {
+	if d, ok := c.names[name].(*ast.Distinct); ok {
+		return c.records[d]
+	}
+	return primitives[name]
+}
+
+func (c *checker) conversionCall(n *ast.Call, t *checkedType) expression {
+	if t.kind == distinctKind {
+		c.markPending(n.Position())
+	}
 	if !c.arity(n, 1) {
 		return invalid()
 	}
-	if t.kind == boolKind {
-		c.error(n.Callee.Position, "E4014", "invalid conversion", "")
-		c.uncheckedArguments(n)
+	arg := c.unmarkedArgument(n.Args[0], t.base, false)
+	if !arg.known() {
 		return invalid()
 	}
-	arg := c.unmarkedArgument(n.Args[0], nil, false)
-	if arg.known() && (!arg.typ.numeric() || arg.typ == t) {
+	if t.kind == distinctKind || arg.typ.base == t {
+		return computed(t, []expression{arg}, func(v []*value) *value { return v[0] })
+	}
+	if !t.numeric() || !arg.typ.numeric() || arg.typ == t {
 		c.error(n.Callee.Position, "E4014", "invalid conversion", "")
 		return invalid()
 	}
@@ -56,6 +71,8 @@ func (c *checker) conversionCall(n *ast.Call) expression {
 func (c *checker) constantBuiltinCall(n *ast.Call, b builtin, want *checkedType) expression {
 	name := n.Callee.Text
 	switch name {
+	case "Some", "Ok", "Err":
+		return c.constructor(n.Callee, n.Args, want)
 	case "copy":
 		arg := c.builtinArgument(n, b, 0, nil, false)
 		if !arg.known() {
@@ -198,4 +215,131 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 func composite(t *checkedType, args []expression) expression {
 	// Clone the operands because execute reuses their backing slice.
 	return computed(t, args, func(v []*value) *value { return &value{elements: slices.Clone(v)} })
+}
+
+func (c *checker) markPending(at lexer.Position) {
+	prev := c.pending
+	if prev.Line == 0 || at.Line < prev.Line || at.Line == prev.Line && at.Column < prev.Column {
+		c.pending = at
+	}
+}
+
+func (c *checker) caseValue(n *ast.CaseValue) expression {
+	u, ok := c.names[n.Union.Text].(*ast.Union)
+	t := unknown
+	payload := unknown
+	tag := 0
+	if !ok {
+		c.wrongName(n.Union)
+	} else {
+		t = c.records[u]
+		tag, ok = t.cases[n.Case.Text]
+		if !ok {
+			c.error(n.Case.Position, "E4005", "unknown case "+n.Case.Text, "")
+			t = unknown
+		} else {
+			p := u.Cases[tag].Payload
+			if p == nil && n.Open.Line != 0 || p != nil && len(n.Args) != 1 {
+				c.error(n.Case.Position, "E4007", "wrong case payload", "")
+				t = unknown
+			} else if c.lengthLiteral == nil {
+				payload = c.resolve(p)
+			}
+		}
+	}
+	// As for struct literals, never descend into a declaration through a length.
+	if c.lengthLiteral != nil {
+		*c.lengthLiteral = true
+	}
+	var args []expression
+	for _, arg := range n.Args {
+		args = append(args, c.useValue(arg, payload))
+	}
+	return taggedValue(t, tag, args...)
+}
+
+func taggedValue(t *checkedType, tag int, args ...expression) expression {
+	return computed(t, args, func(v []*value) *value {
+		return &value{tag: tag, elements: slices.Clone(v)}
+	})
+}
+
+// Arity is checked by the caller. Only Some and ok_or infer bracket types.
+func (c *checker) constructor(name lexer.Token, args []ast.Argument, want *checkedType) expression {
+	c.markPending(name.Position)
+	kind := builtins[name.Text].constructor
+	if name.Text == "None" {
+		kind = optionKind
+	}
+	if want == nil && name.Text != "Some" && name.Text != "ok_or" {
+		c.error(name.Position, "E4009", "cannot determine constructor type", "")
+		want = unknown
+	} else if want != nil && want != unknown && want.kind != kind {
+		c.error(name.Position, "E4001", "constructor does not match expected type", "")
+		want = unknown
+	}
+	if want == unknown {
+		for _, a := range args {
+			c.uncheckedArgument(a)
+		}
+		return invalid()
+	}
+	if want != nil {
+		switch name.Text {
+		case "None":
+			return taggedValue(want, 0)
+		case "Some":
+			return taggedValue(want, 1, c.unmarkedArgument(args[0], want.elem, true))
+		case "Ok":
+			return taggedValue(want, 0, c.unmarkedArgument(args[0], want.elem, true))
+		case "Err":
+			return taggedValue(want, 1, c.unmarkedArgument(args[0], want.errType, true))
+		case "ok_or":
+			o := c.unmarkedArgument(args[0], c.tagged(name.Position, want.elem, nil), true)
+			e := c.unmarkedArgument(args[1], want.errType, true)
+			if !o.known() || !e.known() {
+				return invalid()
+			}
+			return expression{typ: want}
+		default:
+			panic("unexpected constructor")
+		}
+	}
+	var elem *checkedType
+	if name.Text == "ok_or" {
+		o := c.unmarkedArgument(args[0], nil, false)
+		if o.known() && o.typ.kind != optionKind {
+			c.error(anchor(args[0].Value), "E4001", "expected an Option", "")
+		} else if c.checkCopy(args[0].Value, o, nil).known() {
+			elem = o.typ.elem
+		}
+	}
+	arg := args[len(args)-1]
+	x := c.unmarkedArgument(arg, nil, false)
+	if !x.known() {
+		return invalid()
+	}
+	if !x.typ.valueOrUnknown() {
+		c.error(name.Position, "E4020", "payload must have a value type", "")
+		return invalid()
+	}
+	x = c.checkCopy(arg.Value, x, nil)
+	if !x.known() {
+		return invalid()
+	}
+	if name.Text == "Some" {
+		t := c.tagged(name.Position, x.typ, nil)
+		if t.size == 0 && c.lengthLiteral == nil {
+			return invalid()
+		}
+		return taggedValue(t, 1, x)
+	}
+	if elem == nil {
+		return invalid()
+	}
+	t := c.tagged(name.Position, elem, x.typ)
+	if t.size == 0 {
+		return invalid()
+	}
+	return expression{typ: t}
 }

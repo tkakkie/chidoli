@@ -177,7 +177,7 @@ descend:
 		case *ast.Field:
 			at = n.Dot
 			base := g.info(n.Base).typ
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind arenaKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind arenaKind unionKind distinctKind optionKind resultKind
 			switch base.kind {
 			case arrayKind:
 				designator.Reset()
@@ -223,7 +223,7 @@ func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
 	}
 	var length, elements string
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arenaKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arenaKind unionKind distinctKind optionKind resultKind
 	switch base.kind {
 	case arrayKind:
 		length, elements = strconv.FormatInt(base.length, 10), ".e["
@@ -417,7 +417,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 }
 
 func (g *cGenerator) zeroed(at lexer.Position, t *checkedType) string {
-	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind
+	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind unionKind distinctKind optionKind resultKind
 	switch t.kind {
 	case boolKind:
 		return g.storage(at, t, "false")

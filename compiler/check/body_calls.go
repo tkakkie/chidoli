@@ -12,6 +12,8 @@ type builtinParam struct {
 }
 
 type builtin struct {
+	pending      bool
+	constructor  typeKind
 	arity        int
 	noResult     bool
 	constant     bool
@@ -22,25 +24,37 @@ type builtin struct {
 }
 
 var builtins = map[string]builtin{
-	"print":        {arity: 1, noResult: true, borrowString: true},
-	"assert":       {arity: 1, noResult: true},
-	"select":       {arity: 3},
-	"copy":         {arity: 1, constant: true},
-	"zeroed":       {constant: true, valueContext: true},
-	"filled":       {arity: 1, constant: true, valueContext: true},
-	"clock_ns":     {},
-	"wrapping_add": {arity: 2},
-	"wrapping_sub": {arity: 2},
-	"wrapping_mul": {arity: 2},
-	"wrapping_neg": {arity: 1},
-	"wrapping_shl": {arity: 2},
-	"alloc_zeroed": {arity: 2, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
-	"alloc_filled": {arity: 3, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
-	"alloc_list":   {arity: 2, viewContext: listKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
-	"append":       {arity: 2, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
-	"clear":        {arity: 1, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
-	"copy_string":  {arity: 2, params: []builtinParam{{mode: "mut", typ: arenaType}, {mode: "ref", utf8Bytes: true}}},
-	"is_utf8":      {arity: 1, params: []builtinParam{{mode: "ref", utf8Bytes: true}}},
+	"Some":           {constructor: optionKind, arity: 1, constant: true},
+	"Ok":             {constructor: resultKind, arity: 1, constant: true},
+	"Err":            {constructor: resultKind, arity: 1, constant: true},
+	"ok_or":          {constructor: resultKind, arity: 2},
+	"checked_add":    {pending: true},
+	"checked_sub":    {pending: true},
+	"checked_mul":    {pending: true},
+	"checked_div":    {pending: true},
+	"checked_rem":    {pending: true},
+	"saturating_add": {pending: true},
+	"saturating_sub": {pending: true},
+	"saturating_mul": {pending: true},
+	"print":          {arity: 1, noResult: true, borrowString: true},
+	"assert":         {arity: 1, noResult: true},
+	"select":         {arity: 3},
+	"copy":           {arity: 1, constant: true},
+	"zeroed":         {constant: true, valueContext: true},
+	"filled":         {arity: 1, constant: true, valueContext: true},
+	"clock_ns":       {},
+	"wrapping_add":   {arity: 2},
+	"wrapping_sub":   {arity: 2},
+	"wrapping_mul":   {arity: 2},
+	"wrapping_neg":   {arity: 1},
+	"wrapping_shl":   {arity: 2},
+	"alloc_zeroed":   {arity: 2, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"alloc_filled":   {arity: 3, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"alloc_list":     {arity: 2, viewContext: listKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"append":         {arity: 2, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
+	"clear":          {arity: 1, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
+	"copy_string":    {arity: 2, params: []builtinParam{{mode: "mut", typ: arenaType}, {mode: "ref", utf8Bytes: true}}},
+	"is_utf8":        {arity: 1, params: []builtinParam{{mode: "ref", utf8Bytes: true}}},
 }
 
 func (c *checker) byteSliceType() *checkedType {
@@ -79,10 +93,19 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedTy
 
 func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expression {
 	name := n.Callee.Text
-	fn, userFunction := c.names[name].(*ast.Function)
+	decl := c.names[name]
+	fn, userFunction := decl.(*ast.Function)
+	if ext, ok := decl.(*ast.Extern); ok {
+		fn, userFunction = &ast.Function{Params: ext.Params, Result: ext.Result}, true
+	}
 	b, isBuiltin := builtins[name]
-	conversion := primitives[name] != nil
-	if !userFunction && !isBuiltin && !conversion {
+	if b.pending {
+		c.markPending(n.Position())
+		c.unsupported = true
+		return invalid()
+	}
+	conversion := c.conversionType(name)
+	if !userFunction && !isBuiltin && conversion == nil {
 		c.wrongName(n.Callee)
 		c.uncheckedArguments(n)
 		return invalid()
@@ -97,8 +120,8 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		c.error(n.Callee.Position, "E4017", "call does not return a value", "")
 	}
 
-	if conversion {
-		return c.conversionCall(n)
+	if conversion != nil {
+		return c.conversionCall(n, conversion)
 	}
 	if userFunction {
 		if !c.arity(n, len(fn.Params)) {
@@ -134,6 +157,8 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 
 func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) expression {
 	switch n.Callee.Text {
+	case "ok_or":
+		return c.constructor(n.Callee, n.Args, want)
 	case "print":
 		arg := c.builtinArgument(n, entry, 0, nil, false)
 		if arg.known() && !arg.typ.numeric() && arg.typ.kind != boolKind && arg.typ.kind != stringKind {
@@ -233,7 +258,7 @@ func (c *checker) integerArgument(node ast.Expr, e expression) expression {
 	if !e.known() {
 		return invalid()
 	}
-	if !e.typ.integer() {
+	if !e.typ.underlying().integer() {
 		c.error(anchor(node), "E4001", "argument must have an integer type", "")
 		return invalid()
 	}

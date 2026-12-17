@@ -11,6 +11,7 @@ import (
 // Composite constants share subvalues. A zero composite has no children;
 // a filled array stores one child, irrespective of its length.
 type value struct {
+	tag      int
 	integer  *big.Int
 	float    float64
 	boolean  bool
@@ -42,7 +43,9 @@ func zero(t *checkedType) *value {
 	switch t.kind {
 	case integerKind:
 		return &value{integer: new(big.Int)}
-	case unknownKind, boolKind, floatKind, arrayKind, structKind:
+	case distinctKind:
+		return zero(t.base)
+	case unknownKind, boolKind, floatKind, arrayKind, structKind, unionKind, optionKind, resultKind:
 		return &value{}
 	default:
 		panic("unexpected zero value type")
@@ -219,7 +222,7 @@ func operationExpr(t *checkedType, op lexer.Token, args ...expression) expressio
 		if op.Kind == "not" {
 			return &value{boolean: !left.boolean}
 		}
-		operandType := args[0].typ
+		operandType := args[0].typ.underlying()
 		if len(v) == 1 {
 			if operandType.kind == floatKind {
 				return &value{float: -left.float}
@@ -243,7 +246,7 @@ func operationExpr(t *checkedType, op lexer.Token, args ...expression) expressio
 			if t.kind == boolKind {
 				return &value{boolean: compare(op.Kind, left.float, right.float)}
 			}
-			if t.bits == 32 {
+			if operandType.bits == 32 {
 				return &value{float: float64(floatOp(op.Kind, float32(left.float), float32(right.float)))}
 			}
 			return &value{float: floatOp(op.Kind, left.float, right.float)}

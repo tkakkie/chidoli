@@ -19,9 +19,9 @@ func TestBuiltinSwitches(t *testing.T) {
 		file, function string
 		includes       func(builtin) bool
 	}{
-		{"body_calls.go", "builtinCall", func(b builtin) bool { return !b.constant }},
+		{"body_calls.go", "builtinCall", func(b builtin) bool { return !b.constant && !b.pending }},
 		{"composite.go", "constantBuiltinCall", func(b builtin) bool { return b.constant }},
-		{"cops.go", "callCode", func(builtin) bool { return true }},
+		{"cops.go", "callCode", func(b builtin) bool { return !b.pending && b.constructor == unknownKind }},
 	} {
 		t.Run(test.function, func(t *testing.T) {
 			source, err := parser.ParseFile(token.NewFileSet(), test.file, nil, parser.SkipObjectResolution)
