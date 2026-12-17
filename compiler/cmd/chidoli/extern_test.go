@@ -326,6 +326,37 @@ ssize_t write(int fd, const void *data, size_t n) {
 	checkExit(t, exec.Command(exe).Run(), 42)
 }
 
+// 14.7, 14.9. Rebuild without the main stack size linker flag.
+func TestMainStackSize(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS main stack")
+	}
+	linkDir(t)
+	buildProgram(t, "fn main() {\n    print(true)\n}\n", "--emit-c", "generated.c")
+	cc := os.Getenv("CC")
+	if cc == "" {
+		cc = "clang"
+	}
+	args := []string{
+		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage", "-pthread",
+	}
+	if runtime.GOARCH == "amd64" {
+		args = append(args, "-mno-red-zone")
+	}
+	args = append(args, "generated.c", "-o", "rebuilt", "-lm")
+	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+		t.Fatalf("rebuild: %v: %s", err, out)
+	}
+	cmd := exec.Command("./rebuilt")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	checkExit(t, cmd.Run(), 3)
+	if stdout.Len() != 0 || stderr.String() != "internal error: unexpected main stack size\n" {
+		t.Errorf("unexpected output: stdout %q, stderr %q", stdout.String(), stderr.String())
+	}
+}
+
 // 14.7. Bypass the Chidoli stack budget to reach the guard region.
 func TestExternalStackOverflow(t *testing.T) {
 	linkDir(t)
