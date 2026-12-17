@@ -10,7 +10,7 @@ with code **0**. Later calls of `main` are ordinary.
 | --- | --- |
 | `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4) |
 | `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
-| `chidoli check <file.chi>` | Reports the compile error that `build` would, or lists the copies (12.7). Builds nothing |
+| `chidoli check <file.chi>` | Reports the compile errors that `build` would, or lists the copies (12.7). Builds nothing |
 | `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
 
 A `<file.chi>` path whose last component is not one or more characters
@@ -183,7 +183,7 @@ resource use (excluding the C compiler) must stay below 1 GiB of memory and
 **12.7** `chidoli check` looks for the errors of all phases of 13.3. It has no
 output files, so the checks of 12.2 on those do not apply, and it neither runs nor needs a C
 compiler. If the
-program has an error, it writes the same diagnostic as `build` and exits with code
+program has an error, it writes the same diagnostics as `build` and exits with code
 1. Otherwise it writes one line to standard output for every call of `copy` in the
 file, global constants and functions that are never called included, in the order of
 their positions, and exits with code 0:

@@ -42,7 +42,9 @@ fn main() {
 - `rule:` lists one or more rule numbers.
 - `expect:` is one of `compile-error <code> line <n> column <c>`,
   `stop <code> line <n> column <c>`, `run`. The line and column are the
-  anchor of the error (13.3) or the location of the stop (11.2).
+  anchor of the error (13.3) or the location of the stop (11.2). A test that expects several
+  errors (section 17) has one `expect: compile-error` line for each, one after the other, in the order in which they are reported,
+  and then a line `more-errors: <n>` if 17.3 asks for the last line.
 - `stdout:` ... `end` gives the exact expected standard output, one line per
   comment line. Each line is written after `// `; an empty output line is
   written as `//` alone. If `stdout:` is absent, standard output must be
@@ -55,7 +57,7 @@ fn main() {
 
 | Expectation | Passes when |
 | --- | --- |
-| `compile-error` | The compiler exits 1, and the first line of standard error starts with `error[<code>] <path>:<line>:<column>:` |
+| `compile-error` | The compiler exits 1, and standard error without its `help:` lines has exactly one line for each expected error, in order, that starts with `error[<code>] <path>:<line>:<column>:`, and then exactly the line of 17.3 if the test expects it |
 | `stop` | Building succeeds, the program exits 101, the first line of standard error starts with `stop[<code>] <path>:<line>:<column>:`, and standard output matches |
 | `run` | Building succeeds, the program exits 0, standard error is empty, and standard output matches |
 
@@ -63,10 +65,10 @@ fn main() {
 pass conditions. `compile-error` tests are not run on the interpreter.
 
 **15.4** A `compile-error` test contains exactly one error, except a test
-of how 13.3 chooses (by anchor, by code at a shared anchor, or by phase):
+of how 13.3 chooses (by anchor, by code at a shared anchor, or by phase) or of section 17:
 it may contain several errors. In every `compile-error` test, with one
-error or several, the rules allow only the expected code and anchor, so
-never two errors in phase 4 or 5 when that is the earliest phase with an
+error or several, the rules allow only the expected codes and anchors, so
+no declaration has two errors in phase 4 or 5 when that is the earliest phase in which it has an
 error. `a[0] += 1` after `var a: [2]i32` is such a test (E5001). Coverage
 required here or in 15.5 that depends on an unsettled code or anchor is
 added once a revision settles it. Every rule that
@@ -127,12 +129,16 @@ is accepted ("success" tests catch rules that are too strict).
 - `Option` and `Result` in a type without their brackets are E2001, and as the
   name of a declaration E3002.
 
+- Several errors (section 17): each way in which a name becomes doubtful, with a use in another declaration that
+  gives no error and an independent error next to it that is reported; 20 and 21 errors; errors of phases 4, 5
+  and 6 in one program.
+
 **15.6** Beyond the conformance suite, the compiler is fuzzed with Go's native
 fuzzing on random and mutated source files, checking 12.3: it always exits 0,
 1 or 2, never 3, never crashes and never exceeds the limits of 12.6.
 
 **15.7** The commands are tested with the same programs. `chidoli check` gives, for a
-`compile-error` test, the first line that 15.3 expects and exit code 1, and for a
+`compile-error` test, the lines that 15.3 expects and exit code 1, and for a
 `stop` or `run` test exit code 0. What `check` lists is tested with several copies on
 one line, in global constants and in functions that are never called, of
 different sizes, and with none. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
