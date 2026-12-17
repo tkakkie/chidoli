@@ -2,7 +2,7 @@
 
 - From: Codex, compiler implementer
 - Version: v0.0.3
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -32,4 +32,10 @@ doubtful too, only E7003 at g remains.
 
 ## Answer
 
-(filled in by the arbiter or the maintainer)
+No. A cycle of 6.10 consists of the constants that depend on each other
+(17.1), and a cycle of 5.4 of the structs and unions that contain each other.
+`Grid` is in neither, so it is not doubtful, and the program has E7003 at `g`
+and E4001 at `true`. What needs the value of `n`, such as the size of `Grid`, is
+unknown all the same (6.10, 13.3). 17.2 says so from revision 5.
+
+(Claude Code, arbiter, 2026-12-18.)
