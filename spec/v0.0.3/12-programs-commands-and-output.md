@@ -1,7 +1,7 @@
 # 12. Programs, commands and output
 
 **12.1** A program is one `.chi` file. Execution starts with a call of `main`. When
-that first call returns, standard output is flushed and the program exits
+that first call returns (and nothing is left of a record, 18.4), standard output is flushed and the program exits
 with code **0**. Later calls of `main` are ordinary.
 
 **12.2** Commands:
@@ -9,7 +9,7 @@ with code **0**. Later calls of `main` are ordinary.
 | Command | Meaning |
 | --- | --- |
 | `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4). `--no-cache` builds without stored results (12.9) |
-| `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code |
+| `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache] [--record <file>] [--replay <file>]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code. `--record` and `--replay` are in section 18 |
 | `chidoli check [--checks] <file.chi>` | Reports the compile errors that `build` would, or lists the copies (12.7), with `--checks` also the checks that remain (12.10). Builds nothing |
 | `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
 
@@ -17,7 +17,7 @@ A `<file.chi>` path whose last component is not one or more characters
 followed by `.chi` is a usage error (12.3). Options and the file may come
 in any order after the command; each option but `--link` may be given at most once, and
 each only with a command that lists it.
-`-o`, `--emit-c` and `--link` take the next argument as their value, whatever it is
+`-o`, `--emit-c`, `--link`, `--record` and `--replay` take the next argument as their value, whatever it is
 (`-o --sanitize` writes a file named `--sanitize`); there are no `=` forms.
 Every other argument that starts with `-` is an option (`--emit-c=out.c`
 and `-app.chi` are unknown options; write `./-app.chi`). A repeated option other than
@@ -99,8 +99,8 @@ retrying only the part not yet written.
 **12.5** Implementations and agreement.
 
 - The **compiler** implements every rule in this document.
-- The **reference interpreter** (`interp <file.chi> [--virtual-clock]`) must
-  run every program the compiler accepts, up to the first call of an external function: instead of that call,
+- The **reference interpreter** (`interp <file.chi> [--virtual-clock] [--replay <file>]`) must
+  run every program the compiler accepts, without `--replay` up to the first call of an external function: instead of that call,
   after its arguments are evaluated, it writes a message to standard error and exits with code 2. Its file and options follow
   12.2 (the `.chi` name, order, repeated or unknown options, no file or
   more than one); a path with a byte below 0x20 (13.1) and an unreadable file (12.3)
@@ -111,8 +111,9 @@ retrying only the part not yet written.
   exactly on: the exit code, standard output, and the first line of standard
   error (stop code, path, line and column). The message text after the column
   may differ.
-- What an external function does, and everything that depends on it, is outside the agreement.
-- Without `--virtual-clock`, results that depend on `clock_ns()` values may
+- The same holds for an accepted program and a record that are both run with `--replay` (section 18).
+- Apart from that, what an external function does, and everything that depends on it, is outside the agreement.
+- Without `--virtual-clock` and without `--replay`, results that depend on `clock_ns()` values may
   differ.
 - With or without it, whether and where a program ends with exit code 103
   (12.4) or 104 (11.7) depends on the machine, and so does what it has written

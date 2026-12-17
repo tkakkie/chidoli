@@ -46,5 +46,6 @@ each must do and where they must agree.
 | [15. Conformance tests](15-conformance-tests.md) |
 | [16. Canonical layout](16-canonical-layout.md) |
 | [17. Several errors](17-several-errors.md) |
+| [18. Recording and replaying a run](18-record-and-replay.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
