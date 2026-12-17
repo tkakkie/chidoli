@@ -19,6 +19,11 @@ type value struct {
 	repeated *value
 }
 
+func (v *value) isZero() bool {
+	return v.tag == 0 && len(v.elements) == 0 && v.repeated == nil &&
+		(v.integer == nil || v.integer.Sign() == 0) && math.Float64bits(v.float) == 0 && !v.boolean
+}
+
 type operation struct {
 	args         []expression
 	apply        func([]*value) *value

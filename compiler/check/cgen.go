@@ -29,9 +29,10 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 	}
 	g := cGenerator{
 		checker: c, path: cString(path), Recording: trace,
-		typeNames: make(map[*checkedType]string),
-		constants: make(map[*value]string),
-		callSlots: make(map[string]*parameterSlots),
+		typeNames:   make(map[*checkedType]string),
+		constants:   make(map[*value]string),
+		callSlots:   make(map[string]*parameterSlots),
+		staticBytes: staticBytesPerToken * program.TokenCount,
 	}
 	costs := make(map[string]int64)
 	for _, decl := range program.Decls {
@@ -129,6 +130,7 @@ type cGenerator struct {
 	typeNames                                     map[*checkedType]string
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[*value]string
+	staticBytes                                   int
 	paramAccess                                   map[string]string
 	blocks                                        []exitBlock
 	destination, returnValue                      string
@@ -137,7 +139,9 @@ type cGenerator struct {
 	code                                          *bufio.Writer
 }
 
-func user(name string) string { return "chdu_" + name }
+const userPrefix = "chdu_"
+
+func user(name string) string { return userPrefix + name }
 
 func boolNumber(b bool) int {
 	if b {
@@ -406,10 +410,134 @@ func (g *cGenerator) emitGlobal(n *ast.Binding) {
 		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
 		return
 	}
+	if data := g.staticConstant(t, v); data != "" {
+		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, data)
+		return
+	}
 	// Composite globals have static zero initialization. Populate nonzero
 	// values before entering user code, without expanding a filled array.
 	fmt.Fprintf(&g.declarations, "static %s %s;\n", g.cType(t), name)
 	g.initialize(t, v, name)
+}
+
+const (
+	staticConstantEntries  = 16
+	staticInitializerBytes = 1 << 10
+	staticObjectBytes      = 4 << 10
+	staticZeroPayloadDepth = 16
+	// Each token occupies at least one source byte, except EOF and a
+	// possible final synthetic line ending. This caps the combined size of
+	// composite static objects and their initializer text at 12 bytes per
+	// source byte plus 24.
+	staticBytesPerToken = 12
+)
+
+func (g *cGenerator) staticConstant(t *checkedType, v *value) string {
+	// Keep zeros in implicit storage and keep sparse objects from filling
+	// the executable. C compilers can recurse through types even with flat
+	// designators, so also bound type depth (14.5).
+	limit := min(staticInitializerBytes, g.staticBytes-int(t.size))
+	if v.isZero() || t.size > staticObjectBytes || t.depth > 256 || limit < 2 {
+		return ""
+	}
+	var data, designator [staticInitializerBytes]byte
+	out := append(data[:0], '{')
+	limit-- // Leave room for the closing brace.
+	entries := staticConstantEntries
+	const assign, separator = " = ", ", "
+	const entryOverhead = len(assign) + len(separator)
+	// Check before extending a path. Flat designators avoid nesting C braces
+	// but can otherwise expand both deeply nested values and repeated copies.
+	extend := func(path []byte, prefix, suffix string) []byte {
+		if len(path)+len(prefix)+len(suffix)+entryOverhead+1 > limit-len(out) {
+			return nil
+		}
+		return append(append(path, prefix...), suffix...)
+	}
+	entry := func(path []byte, literal string) bool {
+		if len(path)+entryOverhead+len(literal) > limit-len(out) {
+			return false
+		}
+		out = append(out, path...)
+		out = append(out, assign...)
+		out = append(out, literal...)
+		out = append(out, separator...)
+		entries--
+		return true
+	}
+	var walk func(*checkedType, *value, []byte) bool
+	walk = func(t *checkedType, v *value, path []byte) bool {
+		if path == nil || entries == 0 {
+			return false
+		}
+		if t.scalarConstant() {
+			return entry(path, g.formatScalarConstant(t, v))
+		}
+		if v.isZero() {
+			// Only tagged payloads need an explicit zero initializer.
+			return t.depth <= staticZeroPayloadDepth && entry(path, "{0}")
+		}
+		// Each child costs at least one entry, even when a fill shares it.
+		// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind
+		switch t.kind {
+		case structKind:
+			if len(v.elements) > entries {
+				return false
+			}
+			for i, child := range v.elements {
+				if entries == 0 {
+					return false
+				}
+				if child.isZero() {
+					entries--
+					continue
+				}
+				field := g.fields[t.record][i]
+				if !walk(g.resolve(field.Type), child, extend(path, "."+userPrefix, field.Name.Text)) {
+					return false
+				}
+			}
+		case arrayKind:
+			if t.length > int64(entries) {
+				return false
+			}
+			for i := range int(t.length) {
+				if entries == 0 {
+					return false
+				}
+				child := v.repeated
+				if child == nil {
+					child = v.elements[i]
+				}
+				if child.isZero() {
+					entries--
+					continue
+				}
+				if !walk(t.elem, child, extend(path, ".e[", strconv.Itoa(i)+"]")) {
+					return false
+				}
+			}
+		case unionKind, optionKind, resultKind:
+			tag := strconv.Itoa(v.tag)
+			tagPath := extend(path, ".tag", "")
+			if tagPath == nil || !entry(tagPath, tag) {
+				return false
+			}
+			if len(v.elements) != 0 {
+				return walk(g.payload(t, v.tag), v.elements[0], extend(path, ".u.e", tag))
+			}
+		default:
+			panic("unexpected composite constant")
+		}
+		return true
+	}
+	if !walk(t, v, designator[:0]) {
+		return ""
+	}
+	out = append(out, '}')
+	// Only emitted objects and their initializers spend the program budget.
+	g.staticBytes -= int(t.size) + len(out)
+	return string(out)
 }
 
 func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
@@ -426,8 +554,7 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 		if t.scalarConstant() {
 			return fmt.Appendf(out, "%s = %s;\n", place, g.formatScalarConstant(t, v))
 		}
-		// A payloadless case can still have a nonzero tag.
-		if v.tag == 0 && len(v.elements) == 0 && (v.repeated == nil || t.length == 0) {
+		if v.isZero() {
 			return out
 		}
 		name := g.constants[v]

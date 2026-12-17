@@ -69,6 +69,7 @@ func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic
 	p := parser{tokens: tokens, layout: layout}
 	program := p.program()
 	program.ExprCount = p.exprCount
+	program.TokenCount = len(p.tokens)
 	return program, nil
 }
 
