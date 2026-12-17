@@ -31,6 +31,7 @@ type replayProgram struct {
 	stop         string // how the run ends: "R0102 11:22", or empty if main returns
 	mainPlace    string // the name main in its declaration (11.2)
 	replayOnly   bool   // the program declares functions that do not exist
+	link         string // a C file in testdata that the run gives with --link (15.8)
 	cases        []replayCase
 }
 
@@ -321,9 +322,86 @@ fn main() {
 	return p
 }
 
+// flipProgram passes the limits of every integer type and of bool to functions of
+// testdata/replay_flip.c, which give them back at the other end of the range: no
+// single function of the C library takes and gives them with exactly the types of
+// 10.9 on all platforms of 1.3, so 15.8 lets the tests use a C file of their own.
+// The compiler makes the record (TestCompilerRecord), and both implementations
+// replay it. Each limit of f32 and f64, NaN and negative zero included, is passed
+// and returned by copysign and copysignf in the tests of tests/v0.0.3/18/.
+func flipProgram() *replayProgram {
+	rows := []struct {
+		typ   string
+		args  []string // the arguments, each an argument and the result of another
+		other []string // a neighboring argument for each, which the call refuses
+	}{
+		{"i8", []string{"-128", "127", "-1"}, []string{"-127", "126", "0"}},
+		{"i16", []string{"-32768", "32767", "-1"}, []string{"-32767", "32766", "0"}},
+		{"i32", []string{"-2147483648", "2147483647", "-1"}, []string{"-2147483647", "2147483646", "0"}},
+		{"i64", []string{"-9223372036854775808", "9223372036854775807", "-1"},
+			[]string{"-9223372036854775807", "9223372036854775806", "0"}},
+		{"u8", []string{"0", "255", "1"}, []string{"1", "254", "0"}},
+		{"u16", []string{"0", "65535", "1"}, []string{"1", "65534", "0"}},
+		{"u32", []string{"0", "4294967295", "1"}, []string{"1", "4294967294", "0"}},
+		{"u64", []string{"0", "18446744073709551615", "1"}, []string{"1", "18446744073709551614", "0"}},
+		{"bool", []string{"true", "false"}, []string{"false", "true"}},
+	}
+	flip := func(typ, arg string) string {
+		switch {
+		case typ == "bool":
+			return strconv.FormatBool(arg != "true")
+		case typ[0] == 'i':
+			n, _ := strconv.ParseInt(arg, 10, 64)
+			return strconv.FormatInt(-1-n, 10)
+		}
+		bits, _ := strconv.Atoi(typ[1:])
+		n, _ := strconv.ParseUint(arg, 10, 64)
+		return strconv.FormatUint(^uint64(0)>>(64-bits)-n, 10)
+	}
+
+	p := &replayProgram{name: "flip", link: "replay_flip.c"}
+	var src, out strings.Builder
+	lineNo := 1
+	for _, row := range rows {
+		fmt.Fprintf(&src, "extern \"test_flip_%s\" fn flip_%s(x: %s) -> %s\n\n", row.typ, row.typ, row.typ, row.typ)
+		lineNo += 2
+	}
+	src.WriteString("fn main() {\n")
+	p.mainPlace = fmt.Sprintf("%d:4", lineNo)
+	type change struct {
+		call int
+		line string
+	}
+	var changes []change
+	for _, row := range rows {
+		for j, arg := range row.args {
+			lineNo++
+			result := flip(row.typ, arg)
+			fmt.Fprintf(&src, "    print(flip_%s(%s))\n", row.typ, arg)
+			p.calls = append(p.calls, replayCall{
+				line:   fmt.Sprintf("call test_flip_%s %s = %s", row.typ, arg, result),
+				place:  fmt.Sprintf("%d:11", lineNo),
+				before: out.String(),
+			})
+			changes = append(changes, change{len(p.calls) - 1,
+				fmt.Sprintf("call test_flip_%s %s = %s", row.typ, row.other[j], result)})
+			out.WriteString(result + "\n")
+		}
+	}
+	src.WriteString("}\n")
+	p.source = src.String()
+	p.stdout = out.String()
+	p.addCommonCases()
+	for _, c := range changes {
+		p.changed(c.call, c.line)
+	}
+	return p
+}
+
 // limitProgram declares functions that do not exist, which a replay does not look
-// for (10.9), to give and take the limits of every type: the C library has no
-// function for some of them.
+// for (10.9), to give and take the limits of every type in records written by hand,
+// and to change the results into ones that do not fit (18.4). flipProgram has the
+// same values of the integer types and bool in a record that the compiler makes.
 func limitProgram() *replayProgram {
 	rows := []struct{ typ, arg, argText, result, printed string }{
 		{"i8", "-128", "-128", "127", "127"},
@@ -440,7 +518,7 @@ func limitProgram() *replayProgram {
 }
 
 func replayPrograms() []*replayProgram {
-	return []*replayProgram{fitProgram(), stopProgram(), deferProgram(), floatProgram(), exitProgram(), limitProgram()}
+	return []*replayProgram{fitProgram(), stopProgram(), deferProgram(), floatProgram(), exitProgram(), flipProgram(), limitProgram()}
 }
 
 // replayHeader turns an expectation into the form that the runner compares with.
@@ -736,7 +814,19 @@ func TestCompilerRecord(t *testing.T) {
 			// A file that exists is emptied first (18.1).
 			writeCLIFile(t, filepath.Join(dir, recordName), strings.Repeat("old text\n", 1000))
 			want := recordHead([]byte(p.source)) + p.whole()
-			res := r.recordRun(dir, "a.chi")
+			var extra []string
+			if p.link != "" {
+				link, err := filepath.Abs(filepath.Join("testdata", p.link))
+				if err != nil {
+					t.Fatal(err)
+				}
+				extra = []string{"--link", link}
+			}
+			res := r.recordRun(dir, "a.chi", extra...)
+			hdr, err := replayHeader(p.stdout, p.stop)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if p.name == "exit" {
 				// The C code chose the exit code (10.9), and the last call did not return (18.3).
 				want = strings.TrimSuffix(want, "\n")
@@ -745,16 +835,22 @@ func TestCompilerRecord(t *testing.T) {
 					s.check(t, errors.New(formatFailure("stdout is not \"3\\n\" or stderr is not empty", res, nil)))
 				}
 			} else {
-				hdr, err := replayHeader(p.stdout, p.stop)
-				if err != nil {
-					t.Fatal(err)
-				}
 				s.check(t, r.checkRuntime(res, "a.chi", hdr))
 			}
 			got, err := os.ReadFile(filepath.Join(dir, recordName))
 			s.check(t, err)
 			if string(got) != want {
 				s.check(t, fmt.Errorf("the record is not as 18.2 says:\n%s", diffOutput(want, string(got))))
+			}
+			if p.name == "exit" {
+				return
+			}
+			// 15.8: both implementations replay the record that the compiler wrote
+			// and agree with the run.
+			for _, rp := range r.replayers() {
+				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
+					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
+				}
 			}
 		})
 	}
@@ -875,6 +971,19 @@ func TestReplayPrograms(t *testing.T) {
 			cName := strings.Fields(c.line)[1]
 			if _, err := checkStopAtCall("stop[R0601] a.chi:"+c.place+": x\n", "a.chi", []byte(p.source), cName); err != nil {
 				t.Errorf("%s: %s: %v", p.name, c.line, err)
+			}
+		}
+		if p.link != "" {
+			// Every C name that the record has is defined in the C file (15.8).
+			c, err := os.ReadFile(filepath.Join("testdata", p.link))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, call := range p.calls {
+				name := strings.Fields(call.line)[1]
+				if !strings.Contains(string(c), " "+name+"(") || !strings.Contains(p.source, "extern \""+name+"\"") {
+					t.Errorf("%s: %s is not defined in %s or not declared", p.name, name, p.link)
+				}
 			}
 		}
 		head := recordHead([]byte(p.source))
