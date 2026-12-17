@@ -30,7 +30,10 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		}
 		return g.storage(at, t, g.nameAccess(n))
 	case *ast.Index, *ast.Field:
-		return g.postfix(n, "")
+		live := g.live
+		value := g.postfix(n, "")
+		g.live = live // The load is now in a temporary.
+		return value
 	case *ast.Literal:
 		return g.literal(at, t, n.Token, info.number)
 	case *ast.Unary:
@@ -128,6 +131,7 @@ func (g *cGenerator) literal(at lexer.Position, t *checkedType, token lexer.Toke
 
 // access emits a C designator. Each index is evaluated and checked once.
 // When the receiver is already a place, forming the designator reads no value.
+// The caller restores g.live only after emitting the last use of the designator.
 func (g *cGenerator) access(e ast.Expr, mode lexer.Kind) string {
 	e = ungroup(e)
 	if n, ok := e.(*ast.Name); ok {
@@ -237,14 +241,17 @@ func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Buil
 	typ := g.paramType(mode, g.info(n).typ)
 	// Clang can defer even typed address calculations past calls, spilling
 	// each small result in a full register slot (14.7). Reuse one volatile
-	// pointer per place for call results. The pointed-to data stays ordinary.
+	// slot per live place. The pointed-to data stays ordinary.
 	if *address == "" {
-		*address = g.temp()
-		base := "void"
 		if mode == "ref" {
-			base = "const void"
+			*address = fmt.Sprintf("chd_ref[%d]", g.live.ref)
+			g.live.ref++
+			g.peak.ref = max(g.peak.ref, g.live.ref)
+		} else {
+			*address = fmt.Sprintf("chd_mut[%d]", g.live.mut)
+			g.live.mut++
+			g.peak.mut = max(g.peak.mut, g.live.mut)
 		}
-		g.emit(n.Open, "%s *volatile %s;", base, *address)
 	}
 	g.emit(n.Open, "%s = &%s;", *address, d.String())
 	d.Reset()
@@ -533,6 +540,9 @@ func (g *cGenerator) allocationCode(at lexer.Position, name string, t *checkedTy
 }
 
 func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) string {
+	// All paths materialize the pointer or view before the next argument.
+	live := g.live
+	defer func() { g.live = live }()
 	info := g.info(e)
 	var base string
 	if info.place {
