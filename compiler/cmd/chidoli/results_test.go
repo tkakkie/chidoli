@@ -1,0 +1,164 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestStoredResultsRejectsOutputs(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("HOME", filepath.Join(dir, "home"))
+	t.Setenv("TMPDIR", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	cache := filepath.Join(dir, "chidoli")
+	makeResultsTestDir(t, filepath.Join(cache, "nested"))
+	// A bad source distinguishes a path error from one after compilation starts.
+	source := testFile(t, filepath.Join(dir, "program.chi"), "let x = ;\n", 0600)
+	record := testFile(t, filepath.Join(cache, "existing.rec"), "keep this record\n", 0600)
+	generated := testFile(t, filepath.Join(cache, "nested", "existing.c"), "keep this C output\n", 0600)
+	linkResultsTestPath(t, filepath.Join(cache, "nested"), "into-cache")
+	linkResultsTestPath(t, filepath.Join(cache, "missing-target"), "dangling")
+
+	for _, tc := range []struct {
+		name, command string
+		args          []string
+	}{
+		{"directory itself", "build", []string{"-o", cache}},
+		{"direct child", "build", []string{"-o", filepath.Join(cache, "new"), "--no-cache"}},
+		{"symlink and dot components", "build", []string{"-o", "into-cache/.././new"}},
+		{"dangling symlink", "build", []string{"-o", "dangling"}},
+		{"emit C below directory", "build", []string{"-o", "outside", "--emit-c", filepath.Join(cache, "nested", "out.c")}},
+		{"existing C output", "build", []string{"-o", "outside", "--emit-c", generated}},
+		{"record directory itself", "run", []string{"--record", cache}},
+		{"existing record before build", "run", []string{"--record", record, "--no-cache"}},
+		{"missing record", "run", []string{"--record", filepath.Join(cache, "nested", "new.rec")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkStoredResultsError(t, append([]string{tc.command, source}, tc.args...)...)
+		})
+	}
+	t.Run("default executable", func(t *testing.T) {
+		t.Chdir(filepath.Join(cache, "nested"))
+		checkStoredResultsError(t, "build", source)
+		checkAbsent(t, "program")
+	})
+	t.Run("existing directory alias by case", func(t *testing.T) {
+		alias := filepath.Join(dir, "CHIDOLI")
+		if _, err := os.Stat(alias); os.IsNotExist(err) {
+			t.Skip("test directory is on a case-sensitive file system")
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		checkStoredResultsError(t, "build", source, "-o", filepath.Join(alias, "new"))
+	})
+	t.Run("record preservation after a valid source", func(t *testing.T) {
+		valid := testFile(t, filepath.Join(dir, "valid.chi"), "fn main() {}\n", 0600)
+		checkStoredResultsError(t, "run", valid, "--record", record)
+		requireFileContents(t, record, "keep this record\n")
+	})
+	for _, path := range []string{"outside", "chidoli/new", "chidoli/missing-target", "chidoli/nested/out.c", "chidoli/nested/new.rec"} {
+		checkAbsent(t, path)
+	}
+	requireFileContents(t, generated, "keep this C output\n")
+
+	// The executable destination would fail reservation. The cache check for
+	// the C output must happen before reservation of either output.
+	makeResultsTestDir(t, "outside")
+	checkStoredResultsError(t, "build", source, "-o", "outside", "--emit-c", "chidoli/out.c")
+	checkAbsent(t, "chidoli/out.c")
+
+	makeResultsTestDir(t, "chidoli2")
+	linkResultsTestPath(t, filepath.Join(dir, "chidoli2"), "chidoli/outside-link")
+	for _, path := range []string{"chidoli2/out", "chidoli/outside-link/out"} {
+		checkStoredResultsAllowed(t, source, path)
+	}
+}
+
+func TestStoredResultsDirectorySelection(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("TMPDIR", dir)
+	home := filepath.Join(dir, "home")
+	t.Setenv("HOME", home)
+	source := testFile(t, filepath.Join(dir, "program.chi"), "let x = ;\n", 0600)
+	cacheBase := filepath.Join(home, ".cache")
+	if runtime.GOOS == "darwin" {
+		cacheBase = filepath.Join(home, "Library", "Caches")
+	}
+	cache := filepath.Join(cacheBase, "chidoli")
+	makeResultsTestDir(t, "relative")
+	t.Run("absolute XDG with missing directory", func(t *testing.T) {
+		t.Setenv("XDG_CACHE_HOME", dir)
+		checkStoredResultsError(t, "build", source, "-o", "chidoli")
+		checkStoredResultsError(t, "build", source, "-o", "chidoli/new")
+		checkStoredResultsError(t, "run", source, "--record", "chidoli/deeper/new.rec")
+		checkAbsent(t, "chidoli")
+		makeResultsTestDir(t, cacheBase)
+		checkStoredResultsAllowed(t, source, cache)
+	})
+	t.Run("relative XDG uses HOME", func(t *testing.T) {
+		t.Setenv("XDG_CACHE_HOME", "relative")
+		checkStoredResultsError(t, "build", source, "-o", filepath.Join(cache, "deeper", "new"))
+		checkStoredResultsAllowed(t, source, "relative/chidoli")
+		checkAbsent(t, cache)
+	})
+	t.Run("unset XDG uses HOME", func(t *testing.T) {
+		t.Setenv("XDG_CACHE_HOME", "")
+		if err := os.Unsetenv("XDG_CACHE_HOME"); err != nil {
+			t.Fatal(err)
+		}
+		checkStoredResultsError(t, "run", source, "--record", filepath.Join(cache, "new.rec"))
+		checkAbsent(t, cache)
+	})
+	t.Run("no cache base", func(t *testing.T) {
+		t.Setenv("HOME", "")
+		t.Setenv("XDG_CACHE_HOME", "relative")
+		checkStoredResultsAllowed(t, source, "chidoli")
+		checkStoredResultsAllowed(t, source, "relative/chidoli")
+	})
+	t.Run("resolve the configured path before comparing", func(t *testing.T) {
+		makeResultsTestDir(t, "real/base/nested")
+		linkResultsTestPath(t, "real/base/nested", "jump")
+		linkResultsTestPath(t, "../../missing", "real/base/chidoli")
+		t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "jump")+"/../.")
+		checkStoredResultsError(t, "build", source, "-o", "missing/deeper/new")
+		checkStoredResultsAllowed(t, source, "chidoli")
+		checkAbsent(t, "missing")
+	})
+}
+
+func makeResultsTestDir(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func linkResultsTestPath(t *testing.T, target, path string) {
+	t.Helper()
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkStoredResultsError(t *testing.T, args ...string) {
+	t.Helper()
+	var stderr bytes.Buffer
+	if code := run(args, &stderr); code != 2 || !strings.Contains(stderr.String(), "is in the stored-results directory") {
+		t.Fatalf("%q: exit %d, stderr %q, want a stored-results usage error", args, code, stderr.String())
+	}
+}
+
+func checkStoredResultsAllowed(t *testing.T, source, path string) {
+	t.Helper()
+	var stderr bytes.Buffer
+	if code := run([]string{"build", source, "-o", path}, &stderr); code != 1 || !strings.Contains(stderr.String(), "error[E1005]") {
+		t.Fatalf("%q: exit %d, stderr %q, want the source diagnostic", path, code, stderr.String())
+	}
+	checkAbsent(t, path)
+}

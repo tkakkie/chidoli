@@ -16,6 +16,9 @@ import (
 // truncating, since the C compiler ran between these two steps.
 func (o options) prepareRecord(create bool) error {
 	if !create {
+		if err := findResultsDirectory().checkOutput(o.record, ""); err != nil {
+			return err
+		}
 		info, err := os.Stat(o.record)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
