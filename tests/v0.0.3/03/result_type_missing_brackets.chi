@@ -1,0 +1,6 @@
+// rule: 3.15, 3.1, 15.5
+// expect: compile-error E2001 line 4 column 19
+fn main() {
+    let x: Result = 0
+    print(x)
+}

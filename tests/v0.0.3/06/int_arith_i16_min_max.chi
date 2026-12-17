@@ -1,0 +1,29 @@
+// rule: 6.5
+// expect: run
+// stdout:
+// -32768
+// 32767
+// -32768
+// 32767
+// -32768
+// 32767
+// 32767
+// 32767
+// end
+fn main() {
+    let min_v: i16 = -32768
+    let max_v: i16 = 32767
+    let neg_max: i16 = -32767
+    let neg_one: i16 = -1
+    let one: i16 = 1
+    let m128: i16 = -128
+    let p256: i16 = 256
+    print(neg_max + neg_one)
+    print((max_v - one) - neg_one)
+    print(m128 * p256)
+    print(neg_max * neg_one)
+    print(min_v / one)
+    print(neg_max / neg_one)
+    print(max_v % min_v)
+    print(-neg_max)
+}

@@ -1,0 +1,25 @@
+// rule: 6.13
+// expect: run
+// stdout:
+// 100
+// 4
+// 30
+// end
+struct Bag {
+    items: [2]i32
+}
+
+struct Point {
+    x: i32
+    y: i32
+}
+
+fn make_bag() -> Bag {
+    return Bag{items: [100, 200]}
+}
+
+fn main() {
+    print(make_bag().items[0])
+    print(Point{x: 3, y: 4}.y)
+    print([10, 20, 30][2])
+}

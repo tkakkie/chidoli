@@ -161,13 +161,22 @@ fn main() {
 func TestCheckConformanceCorpus(t *testing.T) {
 	runner, listed := setupListedTest(t, checkSectionEntry)
 
-	allV2, err := discoverTests("v0.0.2")
+	allTests, err := discoverTests(testVersions...)
 	if err != nil {
-		t.Fatalf("discovering v0.0.2 tests: %v", err)
+		t.Fatalf("discovering tests: %v", err)
 	}
+	required, err := loadCompilerConformanceList("../compiler/conformance.txt", allTests)
+	if err != nil {
+		t.Fatalf("../compiler/conformance.txt: %v", err)
+	}
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 
-	for _, relPath := range allV2 {
+	for _, relPath := range allTests {
 		relPath := relPath
+		if !required[relPath] && !runAll {
+			continue
+		}
+		testListed := listed && required[relPath]
 		raw, err := os.ReadFile(relPath)
 		if err != nil {
 			t.Fatalf("reading %s: %v", relPath, err)
@@ -187,20 +196,19 @@ func TestCheckConformanceCorpus(t *testing.T) {
 
 			res := runner.execCmd(dir, runner.bin, "check", baseName)
 			if hdr.kind == expectCompileError {
-				failListed(t, listed, runner.checkExecOK(res, 1, "check", nil))
+				failListed(t, testListed, runner.checkExecOK(res, 1, "check", nil))
 				if res.stdout != "" {
-					failListed(t, listed, errors.New(formatFailure("expected empty stdout", res, nil)))
+					failListed(t, testListed, errors.New(formatFailure("expected empty stdout", res, nil)))
 				}
-				wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
-				if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-					failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+				if err := checkCompileErrorDiagnostics(res.stderr, baseName, hdr); err != nil {
+					failListed(t, testListed, errors.New(formatFailure(err.Error(), res, nil)))
 				}
 				return
 			}
 
-			failListed(t, listed, runner.checkExecOK(res, 0, "check", nil))
+			failListed(t, testListed, runner.checkExecOK(res, 0, "check", nil))
 			wantCopies := findCopyCalls(raw)
-			failListed(t, listed, checkCopyOutput(res, baseName, wantCopies))
+			failListed(t, testListed, checkCopyOutput(res, baseName, wantCopies))
 		})
 	}
 }

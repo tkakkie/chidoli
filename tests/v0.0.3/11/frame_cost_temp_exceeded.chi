@@ -1,0 +1,22 @@
+// rule: 11.3, 11.5
+// expect: compile-error E4019 line 15 column 4
+// cost(chunk) = 256 + 16,777,143 * 2 = 33,554,542
+// cost(chunk_plus) = 256 + 16,777,144 * 2 = 33,554,544
+// cost(big_temps) = 256 + 3 * (16,777,143 + 8 + 1) + (16,777,144 + 8 + 1)
+//                 = 67,108,865 (> 64 MiB)
+fn chunk() -> [16777143]u8 {
+    return zeroed()
+}
+
+fn chunk_plus() -> [16777144]u8 {
+    return zeroed()
+}
+
+fn big_temps() {
+    print(chunk()[0])
+    print(chunk()[0])
+    print(chunk()[0])
+    print(chunk_plus()[0])
+}
+
+fn main() {}
