@@ -41,8 +41,8 @@ Rejected: `[-1]i32` (E4010), `[true]i32` (E4010), `[1 / 0]i32` (E7001), `[1 / 0 
 `var a: [n]i32` after `let n = 4` in the same function (E7002 at `n`, see
 6.9).
 
-**5.4** A struct may not contain itself, directly or through arrays or other
-structs: error **E4011**. (A cycle that passes through a global constant is
+**5.4** A struct or union may not contain itself, directly or through fields,
+payloads, array elements and the types in `Option` and `Result`: error **E4011**. (A cycle that passes through a global constant is
 E7003, see 6.10.)
 
 Accepted:
@@ -85,16 +85,29 @@ way:
 | `[N]T`, N > 0 | N × size(T) | align(T) |
 | `[0]T` | 1 | 1 |
 | struct | see below | largest field alignment |
+| union, `Option[T]`, `Result[T, E]` | see below | the larger of 4 and the largest payload alignment |
+| distinct type | as the type after `distinct` | the same |
 
 A struct's fields are placed in declaration order; each field starts at the
 smallest offset at or after the end of the previous field that is a multiple
 of its alignment. The struct's size is the end of its last field rounded up
 to a multiple of its alignment.
 
+A union starts with its **tag**, 4 bytes that hold the number of the case: 0 for
+the first one declared, then 1, and so on. The payload of every case starts at
+the smallest offset from 4 on that is a multiple of the largest payload
+alignment. The union's size is that offset plus the largest payload size, or 4
+if no case has a payload, rounded up to a multiple of its alignment. `Option[T]`
+is laid out as a union with the cases `None` and `Some(T)`, `Result[T, E]` as one
+with `Ok(T)` and `Err(E)`, in this order.
+
+So `Option[u8]` has the size 8 and the alignment 4, and `Option[f64]` 16 and 8.
+
 **5.6** Size and depth limits. A value type (5.9) whose size exceeds 16 MiB (16,777,216
 bytes), or whose depth exceeds 1,000, is error **E4012**. The depth of a primitive type
-is 0, that of an array type one more than the depth of its element type, and
-that of a struct one more than the largest depth among the types of its fields.
+or a distinct type is 0, that of an array type one more than the depth of its element type, and
+that of a struct, a union, an `Option` or a `Result` one more than the largest depth among the types of its fields
+or payloads (1 for a union without payloads).
 The other types have no such limit, but the element type of a slice or list does, as a
 value type.
 
@@ -112,14 +125,16 @@ with a field of type `S1000` (at its name), and `[1]S1000` (at the `[`). A
 parameter of type `ref []S1000` is accepted.
 
 **5.7** Explicit-copy types. A type is an **explicit-copy type** if it is an
-array type, or a struct with a field of an explicit-copy type. Copying rules
+array type, a struct with a field of an explicit-copy type, or a union, `Option`
+or `Result` with a payload of one, whichever case a value has. Copying rules
 are in section 9.
 
-**5.8** Two types are the same only if they have the same name (structs,
+**5.8** Two types are the same only if they have the same name (structs, unions, distinct types,
 primitives, `str` and `Arena`), are both arrays with the same length and the same element
-type, or are both slices or both lists with the same element type. There are no implicit conversions between any two types.
+type, are both slices or both lists with the same element type, or are both `Option` or both `Result` with
+the same types in the brackets. There are no implicit conversions between any two types.
 
-**5.9** Kinds of types. The primitive types, structs and arrays are **value
+**5.9** Kinds of types. The primitive types, structs, arrays, unions, distinct types, `Option[T]` and `Result[T, E]` are **value
 types**. Slices, lists and `str` are **view types**: a value of one refers to
 elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
 a call, in an array (6.20).
@@ -138,7 +153,8 @@ statement (7.9) and is passed on as `mut`.
 
 | Position | Types allowed |
 | --- | --- |
-| Element of an array, slice or list; struct field; result of a function; global constant; parameter without a mode | Value types |
+| Element of an array, slice or list; struct field; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; result of a function; global constant; parameter without a mode | Value types |
+| After `distinct`; parameter or result of an external function | Primitive types |
 | `let` or `var` in a function | Value types and view types |
 | Parameter with `ref` | Value types and view types |
 | Parameter with `mut` | Value types, slices, lists and `Arena` |
@@ -180,3 +196,94 @@ one after the other, each of one of these forms:
 Accepted: `let title = "flock"`, `let size = "±".len` (which is `2`).
 Rejected: `let title = "flock"` at top level (E7002), `let n: i32 = "1"`
 (E4001).
+
+**5.13** Unions. A value of a union has exactly one of its cases, and the payload
+of that case if it has one. A union has at least one case (**E4013**), and the
+names of its cases are distinct (**E3002**). A case with E3002 is not a case of
+the union, as for a field in 5.2.
+
+A value is written as a `case_value` (3.6): the union, `.` and the case, then, if
+the case has a payload, the payload's value in parentheses. A name after the `.`
+that is no case of the union is error **E4005**. A case with a
+payload takes parentheses with exactly one value, and a case without one takes no
+parentheses, not even empty ones; otherwise error **E4007**, a wrong shape (13.3). The payload's
+value is evaluated and has the payload's type (**E4001**).
+
+The payload is read with `match` only (7.10); a union has no fields, so
+`shape.radius` is E4005. No operator applies to unions, `==` included (E4002).
+
+Accepted, with `Shape` of 3.17: `let a = Shape.Circle(2.0)`, `let b = Shape.Nothing`.
+Rejected: `Shape.Square` (E4005), `Shape.Circle`, `Shape.Circle(1.0, 2.0)` and
+`Shape.Nothing()` (E4007), `Shape.Circle(true)` (E4001), `union Empty {}`
+(E4013), `Text(str)` as a case (E4020).
+
+**5.14** `Option[T]` and `Result[T, E]`. An `Option[T]` is `None` or has a `T`, a
+`Result[T, E]` has a `T` or an error of type `E`. Their values are written with
+predeclared names alone (2.6):
+
+| Value | Its type |
+| --- | --- |
+| `Some(x)` | The expected `Option[T]`, where `x` expects `T`; without an expected type, `Option` of the type of `x` |
+| `None` | The expected `Option[T]` |
+| `Ok(x)` | The expected `Result[T, E]`, where `x` expects `T` |
+| `Err(x)` | The expected `Result[T, E]`, where `x` expects `E` |
+| `ok_or(o, e)` | The expected `Result[T, E]`, where `o` expects `Option[T]` and `e` expects `E`; without an expected type, `Result[T, E]`, where `o` has the type `Option[T]` and `e` the type `E` |
+
+`None`, `Ok` and `Err` without an expected type are error **E4009**, and each of the
+five with an expected type of another kind is error **E4001**, both at the
+name and both wrong shapes (13.3). So is, for `ok_or` without an expected type, an `o`
+whose type is not an `Option`: E4001 at `o`. `Some`, `Ok` and `Err` take one argument and `ok_or` two (**E4007**).
+`None` is a value and not a call. If `x` without an expected type has a view type, `Some(x)`
+is **E4020** at `Some`.
+
+`ok_or(o, e)` evaluates `o`, then `e`, and gives `Ok(v)` if `o` is `Some(v)`, otherwise
+`Err(e)`.
+
+Accepted: `let a = Some(1)` (an `Option[i64]`), `let b: Option[u8] = Some(1)`,
+`let c: Option[u8] = None`, `return Err(MapError.MissingNumber)` in a function with
+the result `Result[i64, MapError]`.
+Rejected: `let a = None` and `let a = Ok(1)` (E4009), `let a: i64 = Some(1)`
+(E4001 at `Some`), `let a: Option[i64] = 1` (E4001 at `1`), `let a = None()`
+(E3005), `let a: Option[i64] = Some()` (E4007).
+
+**5.15** Distinct types. `type Meters = distinct f32` makes a type with the values
+of `f32`, its **base type**, that is the same as no other type. The base type is
+a primitive type (5.10).
+
+- `Meters(x)` makes a `Meters` of a value `x` with the expected type `f32`; `f32(m)`
+  gives the value of a `Meters` `m` back. Both take one argument (**E4007**) and
+  never stop. A `Meters` converts to nothing else: `i32(m)` is error **E4014**,
+  as in 6.14.
+- The operators of 6.4 and the functions of 10.1 whose operands or arguments are
+  integers or floats of one type `T` treat a `Meters` as an `f32` in their checks and their
+  arithmetic, and give a `Meters` where they give a `T`. The two operands of a
+  pair must still have the same type (6.2), and `and`, `or` and `not` take only `bool`.
+- In 6.1 to 6.3, a distinct type with a numeric base type is a numeric type, and
+  a literal of it must be representable in the base type.
+- Everywhere else a `Meters` is not an `f32`, nor a distinct type with an integer base type an
+  integer type: not as an index (E4006), a shift amount (E4015), a bound of a range `for`, an argument of
+  `print` (E4001), or a condition (E4003).
+
+Accepted: `let d: Meters = 1.5`, `let e = d * 2.0` (a `Meters`), `let ok = d < e`,
+`print(f32(d))`.
+Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
+`p`), `let x: f32 = d` (E4001), `Meters(p)` (E4001), `f64(d)` (E4014), `print(d)` (E4001),
+`type Grid = distinct [4]i32` (E4020).
+
+**5.16** Contexts of the new expressions. The table of 6.2 goes on:
+
+| Context | How operands are typed |
+| --- | --- |
+| Payload of a `case_value` | Expected type is the payload's type |
+| Arguments of `Some`, `Ok`, `Err` and `ok_or` | As 5.14 says |
+| `Meters(x)` with a distinct type | `x` expects the base type |
+| The expression after `match` | No expected type |
+
+In a constant expression (6.9) a `case_value`, `Some`, `None`, `Ok`, `Err` and
+the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002).
+The zero value of a union, for `zeroed()` and `alloc_zeroed`, is its first
+declared case, with the zero value of the payload if it has one. So the zero value of an `Option` is `None`, and that of
+a `Result[T, E]` is `Ok` with the zero value of `T`. The zero value of a distinct type is that of its base type.
+
+Accepted: `let start: Option[i64] = None` and `let unit: Meters = 1.0` at top
+level.

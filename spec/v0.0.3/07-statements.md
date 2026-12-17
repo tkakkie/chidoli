@@ -179,3 +179,50 @@ fn main() {
 
 Rejected: `arena frame(1.5) {` (E4001). Stops with R0501 at `arena`:
 `arena frame(0 - 1) {`.
+
+**7.10** `match e {}` evaluates `e` once and runs the block of the arm for the case
+it has. `e` has no expected type and is used as a value (9.3). Its type must be a
+union, an `Option` or a `Result`; otherwise error **E4023**, at the first token of
+`e`.
+
+- The patterns for a union `Shape` are `Shape.Circle(r)` and `Shape.Nothing`, for an
+  `Option` `Some(x)` and `None`, and for a `Result` `Ok(x)` and `Err(x)`. A pattern without
+  the name of the union, or with the name of another type or case of another
+  kind, is error **E4024**, at its first token. A name after `Shape.` that is no case of
+  `Shape` is error **E4005**.
+- A name for the payload stands in a pattern exactly if the case has a payload;
+  otherwise error **E4007**, at the name of the case.
+- Every case has exactly one arm, in any order. A second arm for a case is error **E4025**, at
+  the first token of its pattern. A case without an arm is error **E4026**, at the
+  `match`; it is reported only if no pattern of the `match` has E4024 or
+  E4005.
+
+The name of the payload is a new local (4.3, 4.4) with the type and the value of the payload, like a
+`let` with an initializer: it cannot be assigned (8.3), and nothing that the arm
+does to a variable named in `e` changes it. If the type of `e` is unknown (13.3), the
+patterns are not checked and the types of the payloads are unknown.
+
+Accepted, prints `2.5` and `0`, with `Shape` of 3.17:
+
+```text
+fn show(shape: Shape) {
+    match shape {
+        Shape.Nothing {
+            print(0)
+        }
+        Shape.Circle(r) {
+            print(r)
+        }
+    }
+}
+
+fn main() {
+    show(Shape.Circle(2.5))
+    show(Shape.Nothing)
+}
+```
+
+Rejected, in `show`: the same without the arm for `Shape.Nothing` (E4026 at
+`match`), with a second arm `Shape.Circle(q) {}` (E4025), with `Circle(r) {` or
+`Some(r) {` (E4024), with `Shape.Circle {` (E4007), and `r = 1.0` in the arm of
+`Shape.Circle(r)` (E5003). Rejected: `match 1 {}` (E4023).

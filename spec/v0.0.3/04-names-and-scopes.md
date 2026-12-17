@@ -1,19 +1,19 @@
 # 4. Names and scopes
 
 **4.1** Naming. The compiler enforces naming; it is not a convention.
-Functions, global constants, parameters, locals, loop variables, arenas and fields
+Functions (external ones too), global constants, parameters, locals, loop variables, payloads, arenas and fields
 match `[a-z][a-z0-9]*(_[a-z0-9]+)*` (snake_case: lower case words joined by
-single underscores) — otherwise **E3003**. Struct names match
+single underscores) — otherwise **E3003**. The names of structs, unions, distinct types and the cases of a union match
 `[A-Z][A-Za-z0-9]*` (PascalCase) — otherwise **E3004**. The names in 2.6 are
 predeclared and keep their spelling. Field names live only inside their
-struct: they must be distinct within it (5.2) but may equal any other name,
-including a predeclared one.
+struct, and case names only inside their union: they must be distinct within it
+(5.2, 5.13) but may equal any other name, including a predeclared one.
 
 Accepted: `fn update_particles()`, `struct ParticleSet`, `let max_speed = 2.0`.
-Rejected: `fn updateParticles()` (E3003), `struct particle_set` (E3004),
+Rejected: `fn updateParticles()` (E3003), `struct particle_set` and a case `none` (E3004),
 `let MAX_SPEED = 2.0` (E3003), `var x__y = 0` (E3003).
 
-**4.2** Top-level declarations (functions, structs, global `let`s) are visible
+**4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, global `let`s) are visible
 in the whole file, regardless of order. Two top-level declarations with the
 same name are error **E3002**; a use of such a name refers to the first of
 them in the file, for every check and for 6.10. A top-level declaration of
@@ -43,13 +43,14 @@ fn size() {}
 fn main() {}
 ```
 
-**4.3** A local name (parameter, `let`, `var`, loop variable, arena) is visible from
+**4.3** A local name (parameter, `let`, `var`, loop variable, payload, arena) is visible from
 the end of its declaration statement to the end of the enclosing block; it is
 not visible in its own type or initializer, so `let x: i64 = x` is E3001 when
 no other `x` is visible. Parameters are visible in
 the whole function body. The loop variable of a range `for` is visible in the
-loop body only, not in its bounds, and the name of an arena in the block of its
-`arena` statement only, not in its capacity.
+loop body only, not in its bounds, the name of an arena in the block of its
+`arena` statement only, not in its capacity, and the name of a payload (7.10) in
+the block of its arm only.
 
 Accepted: `let x: i64 = 1` followed by `let y = x + 1`.
 Rejected: `let x: i64 = x` (E3001, no other `x`), and:
@@ -112,8 +113,8 @@ Rejected: `print(count)` with no `count` declared (E3001), `prnt(1)` (E3001).
 **4.6** A name used in the wrong role — the name of a type used
 as a value, a variable, function or built-in name used as a type, a function
 or built-in name used as a value (`let f = helper`), calling something that
-is not a function, a built-in or a primitive type (`str(x)`, `Arena(64)`), a struct literal of
-a name that is not a struct (`Arena{}`) — is error **E3005**.
+is not a function, a built-in, a primitive type or a distinct type (`str(x)`, `Arena(64)`, `None(1)`), a struct literal of
+a name that is not a struct (`Arena{}`), a `case_value` (3.6) whose first name is not a union (`Point.x`) — is error **E3005**.
 
 Accepted: `let n = i64(k)` where `k: i32`, `let p: Point = zeroed()`.
 Rejected: `let t = i32` (E3005), `n(1)` where `n` is a local (E3005).

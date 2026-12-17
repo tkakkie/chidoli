@@ -28,8 +28,8 @@ the source:
 cost(f) = 256
         + sum of sizes of f's parameter types, 16 for a parameter with a mode
         + size of f's result type (0 if none)
-        + sum of sizes of the types of every let, var and loop variable
-          declared anywhere in f, and 24 for every arena statement
+        + sum of sizes of the types of every let, var, loop variable and
+          payload name declared anywhere in f, and 24 for every arena statement
         + sum of sizes of the types of every expression in f, except
           assignment targets, the operand of copy, and a place that is the
           receiver of .field, .len or [index] (index expressions always
