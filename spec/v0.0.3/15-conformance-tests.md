@@ -172,8 +172,10 @@ tests check every argument that they get and return values that the program chec
 result, mixed types in one call, no parameters and 127, no result, and names that the runtime uses itself; a missing one, called and not called; each end of a `--link` file; and every
 usage error and C compiler failure of section 12, with exit code 2.
 
-**15.8** Recording and replaying (section 18) is tested with functions of the C library. The compiler makes the record; the compiler and
-the interpreter replay it, without the `--virtual-clock` of 15.3. The run and both replays agree, for a normal end and for a stop; and NaN, negative zero and the limits of every type come back unchanged.
+**15.8** Recording and replaying (section 18) is tested with functions of the C library and, for a type of 10.9 that no function there has on every platform of 1.3, or that none gives back at its
+limits, with functions in a C file of the tests, given with `--link`. The compiler makes the record; the compiler and
+the interpreter replay it, without the `--virtual-clock` of 15.3. The run and both replays agree, for a normal end and for a stop; and NaN, negative zero and the limits of every type come back unchanged,
+each as an argument and as a result.
 
 Records that do not fit are made by changing one that the compiler wrote, and are compared as strictly, on the compiler and the interpreter: no line left at a call; lines left at the end of `main`; another kind of line, another name, another argument, another number
 of arguments, a result of another type, missing or not wanted; an incomplete last line; and a stop of the program with lines left,
