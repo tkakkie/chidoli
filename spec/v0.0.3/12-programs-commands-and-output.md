@@ -259,7 +259,8 @@ every output, `--emit-c` included, the exit code and the program are the same.
 Stored results are kept in `chidoli` in the directory that the variable `XDG_CACHE_HOME` names by an absolute path, otherwise in
 `$HOME/Library/Caches/chidoli` on macOS and `$HOME/.cache/chidoli` on Linux. The compiler creates this directory for its user
 alone. It uses neither this directory nor anything in it that belongs to another user, that others can write to or that is a symbolic link.
-It stores a copy that it made for itself before the outputs were written, and other builds can use it only after the build has succeeded. An output in this directory is a usage error (12.3). So nothing that happens to an output changes a stored result. Together the results take at most 1 GiB; those not used for the longest time
+It stores a copy that it made for itself before the outputs were written, and other builds can use it only after the build has succeeded. An output (12.2) or a file of `--record` (18.1) whose path, resolved as in 12.2, lies in this directory
+is a usage error (12.3), also with `--no-cache` and if the compiler stores no results. So nothing that happens to an output or a record changes a stored result. Together the results take at most 1 GiB; those not used for the longest time
 are removed first. A stored result that is not exactly what was stored is not used. If results cannot be found, read or stored for
 any reason, the build goes on without them and reports nothing.
 
