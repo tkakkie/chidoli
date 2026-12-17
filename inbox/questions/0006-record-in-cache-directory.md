@@ -20,8 +20,9 @@ in 18.1?
 
 ## Answer
 
-Yes. A record that overwrote a file there would change a stored result, which
-12.9 rules out for every output. The rule does not depend on whether this
+Yes, for a path in that directory and for that of the directory itself. A
+record must not take the place of a stored result, as 12.9 already says for
+every output. The rule does not depend on whether this
 build, or this compiler, uses stored results, so it holds with `--no-cache`
 too, and for the outputs of `build` in the same way. It is one of the checks
 of paths of 18.1, so it comes before the check of a record and the build.
