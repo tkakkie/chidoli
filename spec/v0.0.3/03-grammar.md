@@ -181,10 +181,10 @@ Accepted: `let s = Shape.Circle(2.0)`, `match Shape.Nothing {`,
 body, so E2006 at `id`, 3.10 case 2).
 
 **3.7** An assignment target must be an identifier followed by any number of
-`.field` and `[index]`. No parenthesis may enclose the identifier or any
+`.field` and `[index]`; a `case_value` (3.6) is none. No parenthesis may enclose the identifier or any
 prefix of that chain; expressions inside `[ ]` are ordinary expressions, so
 `a[(i + 1)] = v` is accepted. Any other target — a call, a literal, an
-operator expression such as `a + b`, a parenthesized expression such as
+operator expression such as `a + b`, a `case_value` such as `Shape.Nothing`, a parenthesized expression such as
 `(a) = v` or `(a)[0] = v` — is error **E5008**, reported at the first token of
 the target; this is a syntax error (13.3). The length `.len` of an array, slice, list or string
 cannot be assigned either, nor anything reached through it: a target whose
@@ -233,8 +233,9 @@ Each violation is error **E2006**, reported at the token named:
    is an identifier or `,`, reported at that token (the second `print` in
    `print(1) print(2)`). A `}` there is case 4. After a statement that ends
    with the `}` of a block, case 5 applies instead (`if true {} + 1` is
-   E2006 at `+`). `return` followed by `if`
-   on the same line is E2009 (3.13), not E2006. Any other token there is
+   E2006 at `+`). `return` followed by `if` or `match`
+   on the same line is E2009 (3.13), not E2006, and any token after a
+   statement that ends with `?` is E2001 (3.20). Any other token there is
    E2001 (`return 1, 2`, `let r = 0..10`, `a = b = 1`, `print(1) (2)`).
 4. If the body is not empty, the closing `}` is the first token on its line.
    (Reported at the `}`.)
@@ -335,7 +336,7 @@ Rejected: `let x = if c {`, `return if c {` and `let x = match s {` (E2009).
 argument for a `ref` parameter has no mark. Where E2001 would be reported at
 a token `ref` or `mut`, the error is **E2010** instead, at the same token.
 
-What follows `mut` in a call has the shape of an assignment target (3.7): an
+What follows `mut` in a call has the shape of an assignment target (3.7), so it is no `case_value`: an
 identifier followed by any number of `.field` and `[index]`, with no
 parentheses around the identifier or any prefix of the chain. Any other
 expression is error **E5008**, reported at the first token after `mut`; this is a syntax
@@ -450,7 +451,8 @@ given a name or stands in parentheses.
 Accepted: `let tile = read_tile(text, at)?`, `let n = a + b?` (which is
 `a + (b?)`), `let n = (find(a)?).count`.
 Rejected: `let n = find(a)?[0]` (E2001 at the `[`), `let n = find(a)?.count`
-(E1003, 2.10), `let n = c ? 1 : 2` (E2001 at the `1`).
+(E1003, 2.10), `let n = c ? 1 : 2` (E2001 at the `1`) and `let n = c ? a : b`
+(E2001 at the `a`, 3.10 case 3).
 
 **3.21** An external function is declared outside functions by `extern`, its
 name in C as a string literal, and the head of a function without a body. Its
