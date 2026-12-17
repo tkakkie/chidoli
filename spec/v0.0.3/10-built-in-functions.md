@@ -196,6 +196,7 @@ and `let top = saturating_add(1, 2)` at top level (E7002).
 **10.9** External functions. A call of an external function (3.21) is checked like a call of a user
 function (6.19, 7.4). At run time its arguments are evaluated from left to right, then the C function
 is called with them. There is no stack check (11.3).
+All calls come from one thread, on macOS the main thread of the process (14.7).
 
 The declaration stands for a C function with these types, in the order of the parameters:
 
@@ -215,7 +216,7 @@ code, so for a run without `--replay` they hold only as long as:
 
 - every external function that it declares, called or not, is defined in C with exactly the types above, and not with a variable
   number of arguments;
-- the C code has no undefined behavior, and needs no more of the stack than 14.7 leaves for it;
+- the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
 - the C code changes what the program does in no other way than by the results of these calls and by ending the process during one. It leaves
   alone all else that the program depends on: its memory, the floating-point environment

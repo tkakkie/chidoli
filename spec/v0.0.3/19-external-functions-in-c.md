@@ -1,0 +1,28 @@
+# 19. External functions in C
+
+This section continues section 14 and is as binding.
+
+**19.1** Declarations. For an external function with the name `f` in C (4.8), the C declares a function `chdx_f` with the types of
+10.9 (`void` for no parameters and for no result) and gives it the symbol of `f` with an `__asm__` label:
+
+```text
+extern int32_t chdx_abs(int32_t) __asm__(<symbol of abs>);
+```
+
+The symbol is the value of `__USER_LABEL_PREFIX__` followed by the name. So the C has no identifier `f`, and a name that a header of the C
+library declares with other types, defines as a macro or that is a keyword causes no error. Clang and GCC both define this.
+
+**19.2** Calls. The arguments are evaluated into temporaries (14.6), then `chdx_f` is called with them, and its result goes into a temporary. There is no check of the
+stack budget, and the check of frames (14.7) covers Chidoli functions only, not the C of `--link`.
+
+**19.3** Every declared external function is looked for, called or not (10.9): a `static` object marked `__attribute__((used))` holds the address of each, so
+the C compiler cannot drop any.
+
+**19.4** Files of `--link` (12.8) are handed to the C compiler by a path that begins with `/` or `./`, so that none is taken as an option. A C source among them is compiled on
+its own, not as a part of the generated file.
+
+**19.5** Recording and replaying (section 18). With `--record` the C contains the path of the record and the hash, and writes each part of a line
+with the `write` system call, as 14.8 does for `print`, without holding it back; a failure calls `_Exit(103)`. With `--replay` the C
+contains the lines of the record as constant data, declares no external function and has none of 19.3. A call compares its arguments as 18.4 says and reads its result from that data.
+
+The examples of 10.9 and 18.5 apply to this translation.
