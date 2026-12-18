@@ -72,8 +72,12 @@ exactly the declared types, that return, and that give the same result everywher
 
 `replay_test.go` has the tests of rule 15.8. Its programs stand next to the records that
 18.2 gives for them: `TestCompilerRecord` checks that the compiler writes exactly these,
-and `TestCompilerReplay` and `TestInterpReplay` replay them unchanged, changed, and in
-forms that 18.4 refuses.
+and that the compiler and the interpreter replay what it wrote, and `TestCompilerReplay`
+and `TestInterpReplay` replay them unchanged, changed, and in forms that 18.4 refuses.
+For the limits of the integer types and `bool`, which no single function of the C library
+takes and gives with exactly the types of 10.9 on all platforms of 1.3, the program
+`flip` calls the functions of `testdata/replay_flip.c`, which `TestCompilerRecord` gives
+with `--link`.
 
 ## Random differential tests
 
