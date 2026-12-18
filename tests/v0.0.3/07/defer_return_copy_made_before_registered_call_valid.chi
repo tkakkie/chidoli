@@ -1,10 +1,12 @@
 // rule: 7.12, 9.4
 // expect: run
 // stdout:
+// 0
 // 4
 // end
 fn zap(a: mut [4]i64) {
     a = zeroed()
+    print(a[3])
 }
 
 fn get() -> [4]i64 {

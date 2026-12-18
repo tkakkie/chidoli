@@ -1,11 +1,11 @@
 // rule: 11.3, 7.10, 7.12, 5.5
 // expect: stop R0401 line 27 column 17
-// cost(main) = 256 + 8 (151486) + 16 (Shape.Circle(0.5)) + 8 (0.5) = 288.
+// cost(main) = 256 + 8 (151486) + 16 (Shape.Circle(0.5)) + 8 (0.5) + 8 (1) = 296.
 // cost(down) = 256 + 8 (n) + 16 (s) + 8 (r)
 //   + 17 (Meters(1.0) < Meters(2.0): 4 + 4 + 4 + 4 + 1) + 16 (s after match)
 //   + 2 * 17 (n > 0) + 24 (n - 1) + 16 (Shape.Nothing)
 //   + 24 (n - 1) + 16 (Shape.Circle(1.5)) + 8 (1.5) = 443.
-// 288 + 151486 * 443 = 67108586 fits; the next call, the 151487th, stops.
+// 296 + 151486 * 443 = 67108594 fits; the next call, the 151487th, stops.
 // It is made by a call whose shape is Nothing. A stop runs no registered call.
 type Meters = distinct f32
 

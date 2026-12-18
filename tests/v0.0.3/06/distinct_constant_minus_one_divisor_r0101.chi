@@ -1,4 +1,4 @@
-// rule: 12.10, 5.15, 6.5
+// rule: 6.5, 5.15
 // expect: stop R0101 line 13 column 15
 // stdout:
 // 0

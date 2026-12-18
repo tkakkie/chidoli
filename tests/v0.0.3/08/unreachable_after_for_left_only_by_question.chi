@@ -10,7 +10,6 @@ fn spin() -> Option[i64] {
         n = next(n)?
     }
     print(n)
-    return None
 }
 
 fn main() {
