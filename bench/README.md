@@ -114,17 +114,17 @@ reproduced regression, and `2` on invalid usage, unreadable or invalid
 `-previous` files, `-scale` with a zero reference, or a current-version
 measurement failure. Precedence is `2` over `3` over `1`.
 
-`go run ./bench/runtime` (single run) exits with code `0` if every workload
-could be measured and all checksums matched (even if a ratio is above its
-figure; a single run is informational only), and `2` on measurement failure,
-checksum mismatch, or invalid usage.
+The built `bench/runtime` (`go run` itself exits `1`), in a single run, exits
+with code `0` if every workload could be measured and all checksums matched
+(even if a ratio is above its figure; a single run is informational only), and
+`2` on measurement failure, checksum mismatch, or invalid usage.
 
-`go run ./bench/runtime -accept` runs five separate benchmark processes (fixed
-by D19; `-accept` cannot be combined with `-runs`) and compares the unrounded
-median of the five ratios against each figure. It exits with code `0` if every
-binding target is met (including when a goal is missed), `1` if any binding
-target is missed, and `2` on measurement failure, checksum mismatch, or invalid
-usage.
+With `-accept`, the built `bench/runtime` runs five separate benchmark
+processes (fixed by D19; `-accept` cannot be combined with `-runs`) and
+compares the unrounded median of the five ratios against each figure. It exits
+with code `0` if every binding target is met (including when a goal is
+missed), `1` if any binding target is missed, and `2` on measurement failure,
+checksum mismatch, or invalid usage.
 
 ## Compile-time items
 
