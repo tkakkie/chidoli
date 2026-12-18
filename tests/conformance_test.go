@@ -596,7 +596,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 			return nil
 		}
 		if extern {
-			return r.runExternInterp(workDir, baseName, hdr)
+			return r.runExternInterp(workDir, relPath, hdr)
 		}
 		return r.checkRuntime(r.execCmd(workDir, r.bin, baseName, "--virtual-clock"), baseName, hdr)
 	}
