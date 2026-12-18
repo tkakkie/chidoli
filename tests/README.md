@@ -92,7 +92,7 @@ on the same relative file name, and compares exit code, standard output, and
 the first line of standard error (rule 12.5).
 Both generators take the type rules from `random_types_test.go`: one
 Go type for a generated type, its name, sameness (5.8) and whether a place of it
-needs `copy` (5.7, 9.3); a kind a rule does not handle panics.
+needs `copy` (5.7, 9.3). A rule given a kind it does not handle panics.
 
 Each index also gets a program of `random_checks_test.go` (subtest
 `checks_<index>`, rule 15.7): indices, ranges, divisors and shift amounts on
