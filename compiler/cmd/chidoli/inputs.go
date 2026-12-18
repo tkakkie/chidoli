@@ -40,7 +40,7 @@ type buildTools struct {
 }
 
 func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKey, bool) {
-	if o.noCache || o.sanitize || tools.executable == nil {
+	if o.noCache || o.sanitize || len(o.links) != 0 || tools.executable == nil {
 		return resultKey{}, false
 	}
 	cc := tools.cc

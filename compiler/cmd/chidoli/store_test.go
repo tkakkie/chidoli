@@ -516,11 +516,13 @@ func TestResultACL(t *testing.T) {
 
 func TestResultKey(t *testing.T) {
 	setupResults(t)
-	c, err := filepath.Abs(testFile(t, "program.c", "int main(void) {}", 0600))
+	const cSource = "int main(void) {}"
+	const compilerImage = "old"
+	c, err := filepath.Abs(testFile(t, "program.c", cSource, 0600))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", "old", 0700)), "darwin/arm64"}
+	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", compilerImage, 0700)), "darwin/arm64"}
 	start := processStart
 	key := func(tools buildTools, o options) resultKey {
 		t.Helper()
@@ -536,6 +538,35 @@ func TestResultKey(t *testing.T) {
 	if base != key(tools, options{}) {
 		t.Fatal("unstable key")
 	}
+	t.Run("linked", func(t *testing.T) {
+		if _, ok := tools.buildKey(options{links: []string{"link.c"}}, c, start); ok {
+			t.Fatal("build with link input was eligible for a stored result")
+		}
+	})
+	t.Run("legacy unlinked key", func(t *testing.T) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := tools.executable.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := sha256.New()
+		fmt.Fprintf(h, "Chidoli v0.0.3/2 %s %q %q %q %t %t %t %q",
+			tools.target, tools.cc, cwd, os.Environ(), false, false, false, options{}.links)
+		h.Write(fileStamp(nil, tools.executable.Name(), st, changed(st)))
+		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {
+			t.Fatal("fixture inventory failed")
+		}
+		binary, source := sha256.Sum256([]byte(compilerImage)), sha256.Sum256([]byte(cSource))
+		fmt.Fprint(h, " 755 ")
+		h.Write(binary[:])
+		h.Write(source[:])
+		if want := resultKey(h.Sum(nil)); base != want {
+			t.Errorf("unlinked key = %x, want legacy key %x", base, want)
+		}
+	})
 	record, replay := key(tools, options{record: "trace"}), key(tools, options{replay: "trace"})
 	if record == base || replay == base || record == replay {
 		t.Error("record/replay collision")
