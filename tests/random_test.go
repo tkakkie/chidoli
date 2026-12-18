@@ -161,40 +161,59 @@ func TestRandomDifferential(t *testing.T) {
 			indices[i] = i
 		}
 	}
-	for _, idx := range indices {
-		idx := idx
-		t.Run(fmt.Sprintf("seed_%d/idx_%d", cfg.seed, idx), func(t *testing.T) {
-			t.Parallel()
-			src := generateRandomProgram(cfg.seed, idx)
-			fileName := fmt.Sprintf("rand_%d.chi", idx)
-			workDir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(workDir, fileName), []byte(src), 0o644); err != nil {
-				t.Fatalf("writing %s: %v", fileName, err)
-			}
-			repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run TestRandomDifferential ./tests/",
-				os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, idx)
-			exePath, err := compRunner.buildCompiledExe(workDir, fileName)
-			if err != nil {
-				t.Fatalf("compiler rejected generated program (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
-					cfg.seed, idx, repro, err, src)
-			}
-			cRes := compRunner.runCompiledExe(workDir, exePath)
-			iRes := interpRunner.execCmd(workDir, interpRunner.bin, fileName, "--virtual-clock")
-			if _, err := validateRandomRun("compiler", cRes, fileName); err != nil {
-				t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
-					cfg.seed, idx, repro, err, src)
-			}
-			if _, err := validateRandomRun("interp", iRes, fileName); err != nil {
-				t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
-					cfg.seed, idx, repro, err, src)
-			}
-			if cRes.exitCode != iRes.exitCode || cRes.stdout != iRes.stdout ||
-				normalizeStderrFirstLine(cRes.stderr) != normalizeStderrFirstLine(iRes.stderr) {
-				t.Fatalf("mismatch (seed=%d, index=%d)\nreproduce: %s\ncompiler: exit=%d stderr[1]=%q\ninterp:   exit=%d stderr[1]=%q\nstdout diff (want=interp, got=compiler):\n%s\nprogram:\n%s",
-					cfg.seed, idx, repro, cRes.exitCode, firstLine(cRes.stderr),
-					iRes.exitCode, firstLine(iRes.stderr), diffOutput(iRes.stdout, cRes.stdout), src)
-			}
-		})
+	// The programs of random_checks_test.go reach checks of 12.10 that a compiler
+	// may leave out or must keep (15.7): one per index, and at least one for
+	// every required case.
+	checks := indices
+	if !cfg.hasOnly {
+		checks = make([]int, checksProgramCount(cfg.count))
+		for i := range checks {
+			checks[i] = i
+		}
+	}
+	for _, kind := range []string{"idx", "checks"} {
+		for _, idx := range map[string][]int{"idx": indices, "checks": checks}[kind] {
+			t.Run(fmt.Sprintf("seed_%d/%s_%d", cfg.seed, kind, idx), func(t *testing.T) {
+				t.Parallel()
+				src, fileName := generateRandomProgram(cfg.seed, idx), fmt.Sprintf("rand_%d.chi", idx)
+				if kind == "checks" {
+					src, fileName = generateChecksProgram(cfg.seed, idx), fmt.Sprintf("checks_%d.chi", idx)
+				}
+				runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
+			})
+		}
+	}
+}
+
+// runRandomDifferential builds and runs one generated program with the
+// compiler and the interpreter and compares them (rule 12.5).
+func runRandomDifferential(t *testing.T, cfg randomConfig, compRunner, interpRunner testRunner, idx int, src, fileName string) {
+	workDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workDir, fileName), []byte(src), 0o644); err != nil {
+		t.Fatalf("writing %s: %v", fileName, err)
+	}
+	repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run %q ./tests/",
+		os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, idx, t.Name())
+	exePath, err := compRunner.buildCompiledExe(workDir, fileName)
+	if err != nil {
+		t.Fatalf("compiler rejected generated program (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+			cfg.seed, idx, repro, err, src)
+	}
+	cRes := compRunner.runCompiledExe(workDir, exePath)
+	iRes := interpRunner.execCmd(workDir, interpRunner.bin, fileName, "--virtual-clock")
+	if _, err := validateRandomRun("compiler", cRes, fileName); err != nil {
+		t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+			cfg.seed, idx, repro, err, src)
+	}
+	if _, err := validateRandomRun("interp", iRes, fileName); err != nil {
+		t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+			cfg.seed, idx, repro, err, src)
+	}
+	if cRes.exitCode != iRes.exitCode || cRes.stdout != iRes.stdout ||
+		normalizeStderrFirstLine(cRes.stderr) != normalizeStderrFirstLine(iRes.stderr) {
+		t.Fatalf("mismatch (seed=%d, index=%d)\nreproduce: %s\ncompiler: exit=%d stderr[1]=%q\ninterp:   exit=%d stderr[1]=%q\nstdout diff (want=interp, got=compiler):\n%s\nprogram:\n%s",
+			cfg.seed, idx, repro, cRes.exitCode, firstLine(cRes.stderr),
+			iRes.exitCode, firstLine(iRes.stderr), diffOutput(iRes.stdout, cRes.stdout), src)
 	}
 }
 
