@@ -668,27 +668,28 @@ func TestSuperviseHangingScan(t *testing.T) {
 	}
 }
 
-// blockedReads gives a scanner whose reads of /proc wait until release is
-// called, and counts them.
-func blockedReads(t *testing.T) (s *scanner, calls *atomic.Int64, release func()) {
+// blockedReads gives reads of /proc that wait until release is called, and
+// counts them.
+func blockedReads(t *testing.T) (read func(string) ([]byte, error), calls *atomic.Int64, release func()) {
 	t.Helper()
 	gate := make(chan struct{})
 	calls = new(atomic.Int64)
-	s = &scanner{read: func(name string) ([]byte, error) {
+	read = func(name string) ([]byte, error) {
 		calls.Add(1)
 		<-gate
 		return os.ReadFile(name)
-	}}
+	}
 	var once sync.Once
 	release = func() { once.Do(func() { close(gate) }) }
 	t.Cleanup(release)
-	return s, calls, release
+	return read, calls, release
 }
 
-// ended waits until the scan that took too long has given its result.
+// ended waits until the scan that took too long has given its result; a scan
+// that gave up in time has nothing left.
 func ended(t *testing.T, s *scanner, within time.Duration) {
 	t.Helper()
-	for end := time.Now().Add(within); len(s.busy) == 0; time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(within); s.busy != nil && len(s.busy) == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the scan that took too long never ends")
 		}
@@ -698,7 +699,8 @@ func ended(t *testing.T, s *scanner, within time.Duration) {
 // The deadline covers the reads in /proc, not only ps: a read that hangs
 // fails the scan after scanWait, and no other scan starts until it ends.
 func TestScanDeadlineCoversReads(t *testing.T) {
-	s, calls, release := blockedReads(t)
+	read, calls, release := blockedReads(t)
+	s := &scanner{read: read}
 	start := time.Now()
 	if r := s.scan("M", start.Add(time.Minute)); r.err != errHung || r.all != nil {
 		t.Fatalf("%v, %d processes; want %v", r.err, len(r.all), errHung)
@@ -728,12 +730,14 @@ func TestScanDeadlineCoversReads(t *testing.T) {
 }
 
 // Reads that are each slow but end stop at the deadline: the scan fails in
-// time, and its work ends soon after, not after all the reads.
+// time, and its work ends soon after, not after all the reads. Each read
+// takes a third of the time, so any list of two processes or more is too slow.
 func TestScanSlowReadsStopAtDeadline(t *testing.T) {
+	const each = scanWait / 3
 	var calls atomic.Int64
 	s := &scanner{read: func(name string) ([]byte, error) {
 		calls.Add(1)
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(each)
 		return os.ReadFile(name)
 	}}
 	start := time.Now()
@@ -744,11 +748,23 @@ func TestScanSlowReadsStopAtDeadline(t *testing.T) {
 		t.Errorf("gave up after %v, want %v", d, scanWait)
 	}
 	ended(t, s, 3*time.Second)
-	if n := calls.Load(); n > int64(scanWait/(300*time.Millisecond))+2 {
-		t.Errorf("%d reads after the deadline began, want the work to stop there", n)
+	if n := calls.Load(); n > int64(scanWait/each)+2 {
+		t.Errorf("%d reads, want the work to stop at the deadline", n)
+	}
+	// Work that ends after the deadline does not count, also the last read.
+	var once sync.Once
+	s1 := &scanner{}
+	s1.read = func(name string) ([]byte, error) {
+		once.Do(func() { time.Sleep(scanWait / 2) })
+		return os.ReadFile(name)
+	}
+	one := []process{{pid: os.Getpid(), parent: os.Getppid(), group: syscall.Getpgrp(), start: "x"}}
+	if r := s1.inspect(one, "M", time.Now().Add(scanWait/4)); r.err != errHung {
+		t.Fatalf("a read that ends after the deadline: %v, %d processes; want %v", r.err, len(r.all), errHung)
 	}
 	// An earlier time of the caller counts too.
-	s2, _, _ := blockedReads(t)
+	read, _, _ := blockedReads(t)
+	s2 := &scanner{read: read}
 	start = time.Now()
 	if r := s2.scan("M", start.Add(500*time.Millisecond)); r.err != errHung {
 		t.Fatalf("%v, want %v", r.err, errHung)
@@ -765,8 +781,8 @@ func TestLateScanChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
-	scans, _, release := blockedReads(t)
-	s := &supervisor{pid: -1, known: map[int]string{}, mark: "M", scans: *scans}
+	read, _, release := blockedReads(t)
+	s := &supervisor{pid: -1, known: map[int]string{}, mark: "M", scans: scanner{read: read}}
 	if got := s.members(time.Now().Add(time.Minute)); got != nil || s.scanOK {
 		t.Fatalf("%v, scanOK %v; want none and a failed scan", got, s.scanOK)
 	}
@@ -796,17 +812,19 @@ func TestLateScanChangesNothing(t *testing.T) {
 // While every scan hangs, stopping still ends the command's process group,
 // within the grace and the time of the scans that hang.
 func TestStopAllWhileScansHang(t *testing.T) {
-	cmd := exec.Command("sh", "-c", `trap "" TERM; sleep 600 & wait; wait`)
+	ready := filepath.Join(t.TempDir(), "ready")
+	cmd := exec.Command("sh", "-c", `trap "" TERM; sleep 600 & echo $! > "$0"; wait; wait`, ready)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	group := cmd.Process.Pid
+	sleeper := pidIn(t, ready) // TERM is ignored by now, so only KILL ends them
 	t.Cleanup(func() { _ = syscall.Kill(-group, syscall.SIGKILL) })
 	waited := make(chan error, 1)
 	go func() { waited <- cmd.Wait() }()
-	scans, _, _ := blockedReads(t)
-	s := &supervisor{pid: group, known: map[int]string{}, mark: "M", scans: *scans}
+	read, _, _ := blockedReads(t)
+	s := &supervisor{pid: group, known: map[int]string{}, mark: "M", scans: scanner{read: read}}
 	const grace = time.Second
 	start := time.Now()
 	s.stopAll(grace)
@@ -819,4 +837,5 @@ func TestStopAllWhileScansHang(t *testing.T) {
 		t.Fatal("the command was not stopped")
 	}
 	waitGone(t, -group, 5*time.Second)
+	waitGone(t, sleeper, 5*time.Second)
 }

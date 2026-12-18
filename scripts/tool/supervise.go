@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -60,12 +61,13 @@ import (
 // stop has ended after <grace> and about six seconds. Works on Linux and macOS.
 //
 // One kind of process can be missed: one that leaves the command's process
-// group and loses its parent before the first scan after its start. That
-// scan comes about half a second later; at the start of the command, only
-// once the anchor has answered, so up to ten seconds; and after a scan that
-// failed, up to two seconds later or, while a scan hangs, not at all. On
-// Linux it must also have cleared its environment. Catching those needs
-// containment by the system.
+// group and loses its parent before a scan sees it. A scan starts about half
+// a second after the previous one ended, and a scan may take two seconds, so
+// one that has just started may miss it and the next one see it up to about
+// three seconds later. At the start of the command, the first scan comes only
+// once the anchor has answered, so up to ten seconds; while a scan hangs, none
+// comes. On Linux it must also have cleared its environment. Catching those
+// needs containment by the system.
 type supervisor struct {
 	pid    int            // the command, and its process group
 	anchor int            // keeps the process group; 0 if it did not start
@@ -291,7 +293,8 @@ type process struct {
 
 // A scanner runs one process scan at a time.
 type scanner struct {
-	hung chan error // of a killed ps that has not ended yet; nil if none
+	hung chan error                 // of a killed ps that has not ended yet; nil if none
+	ps   atomic.Pointer[os.Process] // the ps that runs, so that it can be killed
 	// busy gives the result of a scan that took too long, once it has ended;
 	// nil if none. The result is dropped.
 	busy chan scanned
@@ -332,6 +335,10 @@ func (s *scanner) scan(mark string, until time.Time) scanned {
 	go func() { done <- s.collect(mark, until) }()
 	r, ok := within(done, left)
 	if !ok {
+		// Its own deadline is the same, but the supervisor may end first.
+		if ps := s.ps.Load(); ps != nil {
+			_ = ps.Kill()
+		}
 		s.busy = done
 		return scanned{err: errHung}
 	}
@@ -352,15 +359,25 @@ func (s *scanner) collect(mark string, until time.Time) scanned {
 	if err != nil {
 		return scanned{err: err}
 	}
+	return s.inspect(all, mark, until)
+}
+
+// inspect reads /proc for each process listed. Only work that ended before
+// until counts, also the last read.
+func (s *scanner) inspect(all []process, mark string, until time.Time) scanned {
+	late := func() bool { return !time.Now().Before(until) }
+	if late() {
+		return scanned{err: errHung}
+	}
 	marked := map[int]bool{}
 	for i, p := range all {
-		if !time.Now().Before(until) {
-			return scanned{err: errHung}
-		}
 		// ps gives start times in seconds; Linux also gives clock ticks.
 		all[i].start += s.ticks(p.pid)
 		if s.marked(p.pid, mark) {
 			marked[p.pid] = true
+		}
+		if late() {
+			return scanned{err: errHung}
 		}
 	}
 	return scanned{all: all, marked: marked}
@@ -390,9 +407,12 @@ func (s *scanner) run(ps *exec.Cmd, until time.Time) (string, int, error) {
 	if err := ps.Start(); err != nil {
 		return "", 0, err
 	}
+	s.ps.Store(ps.Process)
+	defer s.ps.Store(nil)
 	ended := make(chan error, 1)
 	go func() { ended <- ps.Wait() }()
-	err, ok := within(ended, left)
+	// Starting it may have taken some of the time.
+	err, ok := within(ended, min(time.Until(until), left))
 	if !ok {
 		_ = ps.Process.Kill()
 		s.hung = ended
