@@ -1,14 +1,16 @@
 package main
 
 import (
-	"fmt"
+	"encoding/binary"
 	"hash"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -17,7 +19,7 @@ import (
 // The native Apple driver uses its integrated assembler and sibling ld.
 // Cover the search trees, including directories, so a previously missing
 // header or library appearing earlier in the search invalidates the key.
-func toolchain(h hash.Hash, cc string, cutoff time.Time) bool {
+func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
@@ -66,24 +68,6 @@ func toolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 		return false
 	}
 	h.Write(version)
-	for _, path := range []string{
-		"/usr/local/include", "/usr/local/lib", sdk + "/usr/local/include", sdk + "/usr/local/lib",
-		os.Getenv("HOME") + "/.config/clang", "/etc/clang", usr + "/etc/clang", usr + "/bin/clang.cfg",
-		sdk + "/usr/lib/libSystem.dylib", sdk + "/usr/lib/libm.dylib",
-	} {
-		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			return false
-		}
-	}
-	stamp := func(path string, st fs.FileInfo) bool {
-		s := st.Sys().(*syscall.Stat_t)
-		ctime := changed(st)
-		if s.Uid != 0 || st.ModTime().After(cutoff) || time.Unix(0, ctime).After(cutoff) {
-			return false
-		}
-		fmt.Fprintf(h, "%q %d %d %d %d %d ", path, s.Dev, s.Ino, s.Size, st.ModTime().UnixNano(), ctime)
-		return true
-	}
 	tools = append(tools, cc, "/System/Library/CoreServices/SystemVersion.plist", "/System/Library/Kernels/kernel",
 		"/usr/lib/dyld", usr+"/bin", usr+"/bin/clang", usr+"/bin/ld", usr+"/lib",
 		sdk+"/SDKSettings.json", sdk+"/usr/lib", sdk+"/usr/lib/libSystem.tbd", sdk+"/usr/lib/libm.tbd")
@@ -91,31 +75,117 @@ func toolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 	if err != nil || len(libs) == 0 {
 		return false
 	}
-	for _, path := range append(tools, libs...) {
+	roots := toolchainRoots{
+		files: append(tools, libs...),
+		trees: []string{usr + "/lib/clang", usr + "/include", sdk + "/usr/include", sdk + "/usr/lib/system"},
+		absent: []string{
+			"/usr/local/include", "/usr/local/lib", sdk + "/usr/local/include", sdk + "/usr/local/lib",
+			os.Getenv("HOME") + "/.config/clang", "/etc/clang", usr + "/etc/clang", usr + "/bin/clang.cfg",
+			sdk + "/usr/lib/libSystem.dylib", sdk + "/usr/lib/libm.dylib",
+		},
+	}
+	if cc == "/usr/bin/clang" {
+		temp, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
+		if err != nil || !filepath.IsAbs(string(temp)) {
+			return false
+		}
+		roots.addShim(sdk, strings.TrimSuffix(string(temp), "\n"))
+	}
+	return toolchain(h, roots, rootOwner, cutoff)
+}
+
+type toolchainRoots struct {
+	files, trees, absent []string
+	database             string
+}
+
+func (r *toolchainRoots) addShim(sdk, temp string) {
+	r.files = append(r.files, filepath.Dir(sdk))
+	r.database = filepath.Join(temp, "xcrun_db")
+}
+
+func rootOwner(uid uint32) bool { return uid == 0 }
+
+func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutoff time.Time) bool {
+	for _, path := range roots.absent {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	var buf []byte
+	stamp := func(path string, st fs.FileInfo) bool {
+		s := st.Sys().(*syscall.Stat_t)
+		ctime := changed(st)
+		if path == roots.database {
+			if !st.Mode().IsRegular() || !private(st) {
+				return false
+			}
+		} else if !owner(s.Uid) {
+			return false
+		}
+		if st.ModTime().After(cutoff) || time.Unix(0, ctime).After(cutoff) {
+			return false
+		}
+		// Paths cannot contain NUL. Use fixed-width fields for the many SDK entries.
+		buf = append(buf[:0], path...)
+		buf = append(buf, 0)
+		for _, n := range [...]uint64{uint64(s.Dev), s.Ino, uint64(s.Size), uint64(st.ModTime().UnixNano()), uint64(ctime)} {
+			buf = binary.LittleEndian.AppendUint64(buf, n)
+		}
+		h.Write(buf)
+		return true
+	}
+	if roots.database != "" {
+		st, err := os.Lstat(roots.database)
+		if err != nil || !stamp(roots.database, st) {
+			return false
+		}
+	}
+	for _, path := range roots.files {
 		st, err := os.Stat(path)
 		if err != nil || !stamp(path, st) {
 			return false
 		}
 	}
-	for _, root := range []string{usr + "/lib/clang", usr + "/include", sdk + "/usr/include", sdk + "/usr/lib/system"} {
+	// Read independent file metadata concurrently, then hash in walk order.
+	type entry struct {
+		path string
+		d    fs.DirEntry
+		info fs.FileInfo
+	}
+	var entries []entry
+	for _, root := range roots.trees {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
+			if err == nil {
+				entries = append(entries, entry{path: path, d: d})
 			}
-			st, err := d.Info()
-			if err != nil || !stamp(path, st) {
-				return fs.ErrInvalid
-			}
-			if d.Type()&os.ModeSymlink != 0 {
-				target, err := os.Stat(path)
-				if err != nil && !os.IsNotExist(err) || err == nil && !stamp(path, target) {
-					return fs.ErrInvalid
-				}
-			}
-			return nil
+			return err
 		})
 		if err != nil {
 			return false
+		}
+	}
+	const workers = 4
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Go(func() {
+			for j := i; j < len(entries); j += workers {
+				if st, err := entries[j].d.Info(); err == nil {
+					entries[j].info = st
+				}
+			}
+		})
+	}
+	wg.Wait()
+	for _, e := range entries {
+		if e.info == nil || !stamp(e.path, e.info) {
+			return false
+		}
+		if e.d.Type()&os.ModeSymlink != 0 {
+			target, err := os.Stat(e.path)
+			if err != nil && !os.IsNotExist(err) || err == nil && !stamp(e.path, target) {
+				return false
+			}
 		}
 	}
 	return true

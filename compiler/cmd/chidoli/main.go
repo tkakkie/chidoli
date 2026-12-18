@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -141,13 +143,22 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		return usage(stderr, err)
 	}
 	exe := filepath.Join(dir, "program")
-	key, eligible := buildKey(options, cFile, started)
-	hit := eligible && key.load(exe)
+	cc, lookupErr := exec.LookPath(compilerName())
+	executable, executableErr := os.Executable()
+	tools := buildTools{cc, executable, runtime.GOOS + "/" + runtime.GOARCH}
+	var key resultKey
+	var eligible bool
+	if lookupErr == nil && executableErr == nil {
+		key, eligible = tools.buildKey(options, cFile, started)
+	}
+	hit := eligible && key.load(exe, signals)
 	var image []byte
 	var interrupted int
-	if !hit {
+	if lookupErr != nil {
+		err = fmt.Errorf("C compiler %q: %w", compilerName(), lookupErr)
+	} else if !hit {
 		diagnostics := &compilerDiagnostics{Writer: stderr}
-		interrupted, err = signals.compileC(cFile, exe, options.sanitize, diagnostics, options.links...)
+		interrupted, err = signals.compileC(cc, cFile, exe, options.sanitize, diagnostics, options.links...)
 		if eligible && !diagnostics.written && interrupted == 0 && err == nil {
 			image = key.capture(exe)
 		}
@@ -183,9 +194,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	} else {
 		code = signals.finishBuild(stderr, func() error { return outputs.exe.write(exe, true) })
 	}
+	// Conservatively, run stores a result only when the program exits with 0.
 	if code == 0 && image != nil {
-		if after, ok := buildKey(options, cFile, started); ok && after == key {
-			key.publish(image)
+		if after, ok := tools.buildKey(options, cFile, started); ok && after == key {
+			key.publish(image, signals)
+			return signals.pending()
 		}
 	}
 	return code

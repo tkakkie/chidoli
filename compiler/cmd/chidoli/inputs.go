@@ -6,10 +6,8 @@ import (
 	"hash"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 )
@@ -24,25 +22,22 @@ func (w *compilerDiagnostics) Write(b []byte) (int, error) {
 	return w.Writer.Write(b)
 }
 
-var inventory = toolchain
+var inventory = appleToolchain
 
-// A compiler wrapper can consult arbitrary state. Only cache a driver
-// whose search paths, tools and file inputs we can enumerate.
-func buildKey(o options, c string, start time.Time) (resultKey, bool) {
-	if o.noCache || o.sanitize {
+type buildTools struct{ cc, executable, target string }
+
+func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKey, bool) {
+	if o.noCache || o.sanitize || tools.executable == "" {
 		return resultKey{}, false
 	}
-	cc, err := exec.LookPath(compilerName())
-	if err != nil {
-		return resultKey{}, false
-	}
+	cc := tools.cc
 	cwd, err := os.Getwd()
 	if err != nil {
 		return resultKey{}, false
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "Chidoli v0.0.3/1 %s %s %q %q %q %t %t %t %q",
-		runtime.GOOS, runtime.GOARCH, cc, cwd, os.Environ(),
+	fmt.Fprintf(h, "Chidoli v0.0.3/1 %s %q %q %q %t %t %t %q",
+		tools.target, cc, cwd, os.Environ(),
 		o.virtualClock, o.record != "", o.replay != "", o.links)
 	if !inventory(h, cc, start.Add(-10*time.Second)) {
 		return resultKey{}, false
@@ -58,16 +53,18 @@ func buildKey(o options, c string, start time.Time) (resultKey, bool) {
 		return resultKey{}, false
 	}
 	fmt.Fprintf(h, " %o ", mode.Mode().Perm())
-	f, err := os.Open(c)
-	if err != nil {
-		return resultKey{}, false
+	for _, path := range []string{tools.executable, c} {
+		f, _, err := openRegular(path)
+		if err != nil {
+			return resultKey{}, false
+		}
+		digest := sha256.New()
+		_, err = io.Copy(digest, f)
+		if f.Close() != nil || err != nil {
+			return resultKey{}, false
+		}
+		h.Write(digest.Sum(nil))
 	}
-	digest := sha256.New()
-	_, err = io.Copy(digest, f)
-	if f.Close() != nil || err != nil {
-		return resultKey{}, false
-	}
-	h.Write(digest.Sum(nil))
 	seen := map[string]bool{}
 	for _, path := range o.links {
 		if filepath.Ext(path) != ".c" || !linkInput(h, path, seen) {

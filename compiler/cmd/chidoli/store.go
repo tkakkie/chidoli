@@ -29,7 +29,7 @@ func safeResult(info os.FileInfo) bool {
 
 // Lock only while copying or publishing. Anchor every operation to the
 // directory we checked, even if its parent is renamed.
-func withResults(action func(*os.Root)) {
+func (signals interrupts) withResults(action func(*os.Root)) {
 	d := findResultsDirectory()
 	if d.path == "" || os.MkdirAll(strings.TrimSuffix(d.configured, "/chidoli"), 0700) != nil {
 		return
@@ -52,17 +52,28 @@ func withResults(action func(*os.Root)) {
 	}
 	defer lock.Close()
 	current, err := lock.Stat()
-	if err != nil || !os.SameFile(info, current) || !private(current) || !noACL(lock) || syscall.Flock(int(lock.Fd()), syscall.LOCK_EX) != nil {
+	if err != nil || !os.SameFile(info, current) || !private(current) || !noACL(lock) {
 		return
 	}
-	action(root)
+	// Leave any signal queued for the caller to report.
+	for attempt := 0; attempt < 10 && len(signals) == 0; attempt++ {
+		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			action(root)
+			return
+		}
+		if err != syscall.EWOULDBLOCK {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 // Bind the execute bits and the complete image to the input digest.
 // Verify the private copy, never reopen a checked entry to execute it.
-func (k resultKey) load(exe string) bool {
+func (k resultKey) load(exe string, signals interrupts) bool {
 	var data []byte
-	withResults(func(root *os.Root) {
+	signals.withResults(func(root *os.Root) {
 		before, err := root.Lstat(k.name())
 		if err != nil || !safeResult(before) {
 			return
@@ -128,8 +139,8 @@ func (k resultKey) capture(exe string) []byte {
 	return b
 }
 
-func (k resultKey) publish(data []byte) {
-	withResults(func(root *os.Root) {
+func (k resultKey) publish(data []byte, signals interrupts) {
+	signals.withResults(func(root *os.Root) {
 		if !makeRoom(root, k.name(), int64(len(data)), resultLimit) {
 			return
 		}
@@ -169,8 +180,15 @@ func makeRoom(root *os.Root, name string, size, limit int64) bool {
 			continue
 		}
 		st, err := root.Lstat(n)
-		if err != nil || !safeResult(st) {
+		if err != nil {
 			return false
+		}
+		if !safeResult(st) {
+			if n == name || st.Size() > limit {
+				return false
+			}
+			limit -= st.Size()
+			continue
 		}
 		if n == name {
 			if root.Remove(n) != nil {

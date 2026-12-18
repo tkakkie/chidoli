@@ -10,6 +10,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -224,18 +225,18 @@ func TestResultLimit(t *testing.T) {
 	dir := setupResults(t)
 	old, recent, next := resultKey{1}, resultKey{2}, resultKey{3}
 	exe := testFile(t, "image", "binary", 0700)
-	old.publish(old.capture(exe))
-	recent.publish(recent.capture(exe))
+	old.publish(old.capture(exe), nil)
+	recent.publish(recent.capture(exe), nil)
 	for i, k := range []resultKey{old, recent} {
 		stamp := time.Unix(int64(i+1), 0)
 		if err := os.Chtimes(dir+"/"+k.name(), stamp, stamp); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if !old.load("hit") {
+	if !old.load("hit", nil) {
 		t.Fatal("expected hit")
 	}
-	withResults(func(root *os.Root) {
+	interrupts(nil).withResults(func(root *os.Root) {
 		if !makeRoom(root, next.name(), 1<<30-39, resultLimit) {
 			t.Fatal("could not make room")
 		}
@@ -244,4 +245,195 @@ func TestResultLimit(t *testing.T) {
 	if filepath.Base(paths[0]) != old.name() {
 		t.Fatal("most recently used entry evicted")
 	}
+}
+
+func TestResultCacheIsolation(t *testing.T) {
+	if !strings.HasPrefix(filepath.Base(os.Getenv("XDG_CACHE_HOME")), "chidoli-test-cache-") {
+		t.Fatal("tests inherited the caller's cache")
+	}
+}
+
+func TestResultDriverLookup(t *testing.T) {
+	setupResults(t)
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := t.TempDir()
+	t.Setenv("CC", "cc")
+	t.Setenv("PATH", first+":"+dir+":"+os.Getenv("PATH"))
+	original := inventory
+	inventory = func(h hash.Hash, cc string, cutoff time.Time) bool {
+		testFile(t, first+"/cc", "#!/bin/sh\nexit 42\n", 0700)
+		return original(h, cc, cutoff)
+	}
+	buildResult(t, "out")
+	requireFileContents(t, "calls", "x")
+}
+
+func TestResultHeldLock(t *testing.T) {
+	dir := setupResults(t)
+	buildResult(t, "first")
+	lock, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		buildResult(t, "second")
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		lock.Close()
+		<-done
+		t.Fatal("blocked on held lock")
+	}
+	requireFileContents(t, "calls", "xx")
+	synctest.Test(t, func(t *testing.T) {
+		ch := make(chan os.Signal, 1)
+		exit := make(chan int, 1)
+		var stderr bytes.Buffer
+		go func() {
+			exit <- compileSource(options{command: "run", source: "p.chi"}, []byte("fn main() {}\n"), nil, &stderr, ch)
+		}()
+		synctest.Wait() // The build is sleeping between lock attempts.
+		ch <- syscall.SIGTERM
+		start := time.Now()
+		if code := <-exit; code != 143 || stderr.Len() != 0 || time.Since(start) > 2*time.Millisecond {
+			t.Fatal(code, stderr.String(), time.Since(start))
+		}
+	})
+	requireFileContents(t, "calls", "xx")
+}
+
+func TestResultUnsafeSpace(t *testing.T) {
+	dir := setupResults(t)
+	buildResult(t, "out")
+	path := resultEntries(t, dir, 1)[0]
+	if err := os.Link(path, "alias"); err != nil {
+		t.Fatal(err)
+	}
+	buildResult(t, "other", "--virtual-clock")
+	resultEntries(t, dir, 2)
+	st, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interrupts(nil).withResults(func(root *os.Root) {
+		if makeRoom(root, resultKey{1}.name(), resultLimit-st.Size()+1, resultLimit) {
+			t.Fatal("ignored hard link size")
+		}
+		if !makeRoom(root, resultKey{1}.name(), resultLimit-st.Size(), resultLimit) {
+			t.Fatal("cannot use remaining space")
+		}
+	})
+	resultEntries(t, dir, 1)
+}
+
+func TestResultACL(t *testing.T) {
+	for _, kind := range []string{"directory", "entry"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := setupResults(t)
+			k := resultKey{1}
+			k.publish(k.capture(testFile(t, "image", "binary", 0700)), nil)
+			if !k.load("before", nil) {
+				t.Fatal("expected hit")
+			}
+			path := dir
+			if kind == "entry" {
+				path += "/" + k.name()
+			}
+			setTestACL(t, path, "everyone allow write")
+			if k.load("after", nil) {
+				t.Fatal("used result with ACL")
+			}
+		})
+	}
+}
+
+func TestResultKey(t *testing.T) {
+	setupResults(t)
+	c, err := filepath.Abs(testFile(t, "program.c", "int main(void) {}", 0600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := buildTools{os.Getenv("CC"), testFile(t, "compiler", "old", 0700), "darwin/arm64"}
+	start := time.Now()
+	key := func(tools buildTools, o options) resultKey {
+		t.Helper()
+		k, ok := tools.buildKey(o, c, start)
+		if !ok {
+			t.Fatal("unexpectedly ineligible")
+		}
+		return k
+	}
+	old := syscall.Umask(0022)
+	defer syscall.Umask(old)
+	base := key(tools, options{})
+	if base != key(tools, options{}) {
+		t.Fatal("unstable key")
+	}
+	record, replay := key(tools, options{record: "trace"}), key(tools, options{replay: "trace"})
+	if record == base || replay == base || record == replay {
+		t.Error("record/replay collision")
+	}
+	other := tools
+	other.target = "darwin/amd64"
+	if key(other, options{}) == base {
+		t.Error("target ignored")
+	}
+	syscall.Umask(0077)
+	if key(tools, options{}) == base {
+		t.Error("umask ignored")
+	}
+	syscall.Umask(0022)
+	t.Run("cwd", func(t *testing.T) {
+		pwd := os.Getenv("PWD")
+		dir := t.TempDir()
+		for _, name := range []string{"ld", "compiler"} {
+			if err := os.Link(name, filepath.Join(dir, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Chdir(dir)
+		t.Setenv("PWD", pwd)
+		if key(tools, options{}) == base {
+			t.Error("cwd ignored")
+		}
+	})
+	testFile(t, "compiler", "new", 0700)
+	if key(tools, options{}) == base {
+		t.Error("compiler contents ignored")
+	}
+	tools.executable = "absent"
+	if _, ok := tools.buildKey(options{}, c, start); ok {
+		t.Error("missing compiler accepted")
+	}
+}
+
+func TestMain(m *testing.M) {
+	// Signal helpers inherit the test cache and can die without running defers.
+	if os.Getenv("CHIDOLI_SIGNAL_HELPER") != "" {
+		m.Run()
+		return
+	}
+	dir, err := os.MkdirTemp("", "chidoli-test-cache-")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	base, err := filepath.Abs(dir)
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("XDG_CACHE_HOME", base); err != nil {
+		panic(err)
+	}
+	m.Run()
 }
