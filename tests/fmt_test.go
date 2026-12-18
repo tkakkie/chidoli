@@ -158,6 +158,9 @@ func setupFmtVersions(t *testing.T) (runner testRunner, required map[string]bool
 			anyListed = true
 			continue
 		}
+		if v != currentVersion().dir {
+			continue // see findMissingConformance
+		}
 		pairs, pErr := discoverFmtPairs(entry)
 		if pErr != nil && !errors.Is(pErr, os.ErrNotExist) {
 			t.Fatalf("discovering fmt pairs in %s: %v", entry, pErr)
@@ -366,9 +369,14 @@ func TestFirstDiffLine(t *testing.T) {
 
 func TestParseConformanceListFmtSection(t *testing.T) {
 	t.Parallel()
-	all := []string{"v0.0.2/02/a.chi", "v0.0.3/02/a.chi"}
+	var all []string
+	for _, v := range testVersions {
+		all = append(all, v+"/02/a.chi")
+	}
 
-	for _, entry := range []string{"v0.0.2/16/", "v0.0.3/16/"} {
+	// Every version of suiteVersions has its line.
+	for _, v := range testVersions {
+		entry := fmtSectionEntryFor(v)
 		got, err := parseConformanceListMode(entry+"\n", all, true)
 		if err != nil || !got[entry] {
 			t.Fatalf("compiler list with %s: got (%v, %v), want %s listed", entry, got, err, entry)
@@ -505,7 +513,6 @@ func TestFmtConformanceCorpus(t *testing.T) {
 				baseName := filepath.Base(relPath)
 
 				if isPhase1To3Error(relPath, hdr) {
-					wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
 					for _, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
 						dir := t.TempDir()
 						p := filepath.Join(dir, baseName)
@@ -514,8 +521,8 @@ func TestFmtConformanceCorpus(t *testing.T) {
 						}
 						res := runner.execCmd(dir, runner.bin, args...)
 						failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
-						if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-							failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
+						if err := checkCompileErrorDiagnostics(res.stderr, baseName, hdr); err != nil {
+							failListed(t, listed, errors.New(formatFailure(err.Error(), res, nil)))
 						}
 						got, err := os.ReadFile(p)
 						if err != nil || !bytes.Equal(got, raw) {
