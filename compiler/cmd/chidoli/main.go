@@ -86,7 +86,6 @@ func run(args []string, stderr io.Writer) int {
 }
 
 func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
-	started := time.Now()
 	var dir, cFile string
 	var generated *os.File
 	defer func() {
@@ -144,12 +143,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	}
 	exe := filepath.Join(dir, "program")
 	cc, lookupErr := exec.LookPath(compilerName())
-	executable, executableErr := os.Executable()
-	tools := buildTools{cc, executable, runtime.GOOS + "/" + runtime.GOARCH}
+	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH}
 	var key resultKey
 	var eligible bool
-	if lookupErr == nil && executableErr == nil {
-		key, eligible = tools.buildKey(options, cFile, started)
+	if lookupErr == nil {
+		key, eligible = tools.buildKey(options, cFile, processStart)
 	}
 	hit := eligible && key.load(exe, signals)
 	var image []byte
@@ -196,9 +194,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	}
 	// Conservatively, run stores a result only when the program exits with 0.
 	if code == 0 && image != nil {
-		if after, ok := tools.buildKey(options, cFile, started); ok && after == key {
+		if after, ok := tools.buildKey(options, cFile, processStart); ok && after == key {
 			key.publish(image, signals)
-			return signals.pending()
+			if outputs != nil {
+				return signals.pending()
+			}
 		}
 	}
 	return code

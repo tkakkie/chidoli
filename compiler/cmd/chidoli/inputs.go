@@ -24,10 +24,26 @@ func (w *compilerDiagnostics) Write(b []byte) (int, error) {
 
 var inventory = appleToolchain
 
-type buildTools struct{ cc, executable, target string }
+// Pin the image before reading the source. A concurrent install can replace
+// the path while this process is still generating C.
+var processStart = time.Now()
+var runningCompiler = func() *os.File {
+	path, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	f, _, _ := openRegular(path)
+	return f
+}()
+
+type buildTools struct {
+	cc         string
+	executable *os.File
+	target     string
+}
 
 func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKey, bool) {
-	if o.noCache || o.sanitize || tools.executable == "" {
+	if o.noCache || o.sanitize || tools.executable == nil {
 		return resultKey{}, false
 	}
 	cc := tools.cc
@@ -39,7 +55,18 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 	fmt.Fprintf(h, "Chidoli v0.0.3/1 %s %q %q %q %t %t %t %q",
 		tools.target, cc, cwd, os.Environ(),
 		o.virtualClock, o.record != "", o.replay != "", o.links)
-	if !inventory(h, cc, start.Add(-10*time.Second)) {
+	cutoff := start.Add(-10 * time.Second)
+	f := tools.executable
+	st, err := f.Stat()
+	if err != nil {
+		return resultKey{}, false
+	}
+	ctime := changed(st)
+	if !st.ModTime().Before(cutoff) || ctime >= cutoff.UnixNano() {
+		return resultKey{}, false
+	}
+	h.Write(fileStamp(nil, f.Name(), st, ctime))
+	if !inventory(h, cc, cutoff) {
 		return resultKey{}, false
 	}
 	// The linker creates an executable subject to the process umask.
@@ -53,14 +80,15 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 		return resultKey{}, false
 	}
 	fmt.Fprintf(h, " %o ", mode.Mode().Perm())
-	for _, path := range []string{tools.executable, c} {
-		f, _, err := openRegular(path)
-		if err != nil {
-			return resultKey{}, false
-		}
+	source, _, err := openRegular(c)
+	if err != nil {
+		return resultKey{}, false
+	}
+	defer source.Close()
+	// Concurrent builds share the descriptor, never its seek position.
+	for _, input := range []io.Reader{io.NewSectionReader(f, 0, st.Size()), source} {
 		digest := sha256.New()
-		_, err = io.Copy(digest, f)
-		if f.Close() != nil || err != nil {
+		if _, err := io.Copy(digest, input); err != nil {
 			return resultKey{}, false
 		}
 		h.Write(digest.Sum(nil))
@@ -70,6 +98,11 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 		if filepath.Ext(path) != ".c" || !linkInput(h, path, seen) {
 			return resultKey{}, false
 		}
+	}
+	current, err := os.Stat(f.Name())
+	if err != nil || !os.SameFile(st, current) || current.Size() != st.Size() ||
+		!current.ModTime().Equal(st.ModTime()) || changed(current) != ctime {
+		return resultKey{}, false
 	}
 	return resultKey(h.Sum(nil)), true
 }

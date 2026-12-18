@@ -56,7 +56,8 @@ func (signals interrupts) withResults(action func(*os.Root)) {
 		return
 	}
 	// Leave any signal queued for the caller to report.
-	for attempt := 0; attempt < 10 && len(signals) == 0; attempt++ {
+	deadline := time.Now().Add(time.Second)
+	for len(signals) == 0 && time.Now().Before(deadline) {
 		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
 			action(root)

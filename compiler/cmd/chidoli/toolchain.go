@@ -23,6 +23,16 @@ func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
+	version, err := os.ReadFile("/System/Library/CoreServices/SystemVersion.plist")
+	if err != nil {
+		return false
+	}
+	h.Write(version)
+	roots, ok := appleRoots(cc)
+	return ok && toolchain(h, roots, rootOwner, cutoff)
+}
+
+func appleRoots(cc string) (toolchainRoots, bool) {
 	const xcode = "/Applications/Xcode.app/Contents/Developer"
 	const clt = "/Library/Developer/CommandLineTools"
 	dev := xcode
@@ -30,7 +40,7 @@ func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 	if cc == "/usr/bin/clang" {
 		selected, err := os.Readlink("/var/db/xcode_select_link")
 		if err != nil || selected != xcode && selected != clt {
-			return false
+			return toolchainRoots{}, false
 		}
 		dev = selected
 		tools = append(tools, "/var/db/xcode_select_link", "/usr/bin/xcrun", "/usr/bin/xcode-select", "/usr/bin/xcodebuild")
@@ -46,10 +56,10 @@ func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 		sdk = dev + "/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 	}
 	if cc != "/usr/bin/clang" && cc != usr+"/bin/clang" {
-		return false
+		return toolchainRoots{}, false
 	}
 	if root := os.Getenv("SDKROOT"); root != sdk && (root != "" || cc != "/usr/bin/clang") {
-		return false
+		return toolchainRoots{}, false
 	}
 	for _, e := range os.Environ() {
 		name, _, _ := strings.Cut(e, "=")
@@ -59,21 +69,17 @@ func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 			"MACOSX_DEPLOYMENT_TARGET", "DEPENDENCIES_OUTPUT", "RC_", "SDK_VARIANT", "XDG_CONFIG_HOME",
 		} {
 			if strings.HasPrefix(name, prefix) {
-				return false
+				return toolchainRoots{}, false
 			}
 		}
 	}
-	version, err := os.ReadFile("/System/Library/CoreServices/SystemVersion.plist")
-	if err != nil {
-		return false
-	}
-	h.Write(version)
 	tools = append(tools, cc, "/System/Library/CoreServices/SystemVersion.plist", "/System/Library/Kernels/kernel",
 		"/usr/lib/dyld", usr+"/bin", usr+"/bin/clang", usr+"/bin/ld", usr+"/lib",
+		sdk+"/System/Library/Frameworks", sdk+"/System/Library/SubFrameworks", sdk+"/usr/lib/swift",
 		sdk+"/SDKSettings.json", sdk+"/usr/lib", sdk+"/usr/lib/libSystem.tbd", sdk+"/usr/lib/libm.tbd")
 	libs, err := filepath.Glob(usr + "/lib/*.dylib")
 	if err != nil || len(libs) == 0 {
-		return false
+		return toolchainRoots{}, false
 	}
 	roots := toolchainRoots{
 		files: append(tools, libs...),
@@ -87,11 +93,11 @@ func appleToolchain(h hash.Hash, cc string, cutoff time.Time) bool {
 	if cc == "/usr/bin/clang" {
 		temp, err := exec.Command("/usr/bin/getconf", "DARWIN_USER_TEMP_DIR").Output()
 		if err != nil || !filepath.IsAbs(string(temp)) {
-			return false
+			return toolchainRoots{}, false
 		}
 		roots.addShim(sdk, strings.TrimSuffix(string(temp), "\n"))
 	}
-	return toolchain(h, roots, rootOwner, cutoff)
+	return roots, true
 }
 
 type toolchainRoots struct {
@@ -105,6 +111,17 @@ func (r *toolchainRoots) addShim(sdk, temp string) {
 }
 
 func rootOwner(uid uint32) bool { return uid == 0 }
+
+func fileStamp(buf []byte, path string, st fs.FileInfo, ctime int64) []byte {
+	s := st.Sys().(*syscall.Stat_t)
+	// Paths cannot contain NUL. Use fixed-width fields for the many SDK entries.
+	buf = append(buf[:0], path...)
+	buf = append(buf, 0)
+	for _, n := range [...]uint64{uint64(s.Dev), s.Ino, uint64(s.Size), uint64(st.ModTime().UnixNano()), uint64(ctime)} {
+		buf = binary.LittleEndian.AppendUint64(buf, n)
+	}
+	return buf
+}
 
 func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutoff time.Time) bool {
 	for _, path := range roots.absent {
@@ -126,12 +143,7 @@ func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutof
 		if st.ModTime().After(cutoff) || time.Unix(0, ctime).After(cutoff) {
 			return false
 		}
-		// Paths cannot contain NUL. Use fixed-width fields for the many SDK entries.
-		buf = append(buf[:0], path...)
-		buf = append(buf, 0)
-		for _, n := range [...]uint64{uint64(s.Dev), s.Ino, uint64(s.Size), uint64(st.ModTime().UnixNano()), uint64(ctime)} {
-			buf = binary.LittleEndian.AppendUint64(buf, n)
-		}
+		buf = fileStamp(buf, path, st, ctime)
 		h.Write(buf)
 		return true
 	}

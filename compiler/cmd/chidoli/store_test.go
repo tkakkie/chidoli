@@ -29,6 +29,10 @@ printf 'p.chi:1:chdu_main\t16\tstatic\n' > "$TMPDIR/program.su"
 
 func setupResults(t *testing.T) string {
 	t.Helper()
+	// The test executable has just been linked. Age all fixture inputs together.
+	start := processStart
+	processStart = time.Now().Add(time.Hour)
+	t.Cleanup(func() { processStart = start })
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
@@ -289,7 +293,7 @@ func TestResultHeldLock(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(4 * time.Second):
 		lock.Close()
 		<-done
 		t.Fatal("blocked on held lock")
@@ -363,8 +367,8 @@ func TestResultKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := buildTools{os.Getenv("CC"), testFile(t, "compiler", "old", 0700), "darwin/arm64"}
-	start := time.Now()
+	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", "old", 0700)), "darwin/arm64"}
+	start := processStart
 	key := func(tools buildTools, o options) resultKey {
 		t.Helper()
 		k, ok := tools.buildKey(o, c, start)
@@ -411,7 +415,7 @@ func TestResultKey(t *testing.T) {
 	if key(tools, options{}) == base {
 		t.Error("compiler contents ignored")
 	}
-	tools.executable = "absent"
+	tools.executable = nil
 	if _, ok := tools.buildKey(options{}, c, start); ok {
 		t.Error("missing compiler accepted")
 	}
@@ -436,4 +440,101 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	m.Run()
+}
+
+func TestResultDelayedLock(t *testing.T) {
+	dir := setupResults(t)
+	buildResult(t, "first")
+	lock, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			time.Sleep(100 * time.Millisecond)
+			if err := lock.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		start := time.Now()
+		var acquired bool
+		interrupts(nil).withResults(func(*os.Root) { acquired = true })
+		if !acquired {
+			t.Error("gave up before lock release", time.Since(start))
+		}
+		<-done
+	})
+}
+
+func TestResultLateSignal(t *testing.T) {
+	dir := setupResults(t)
+	ch := make(chan os.Signal, 1)
+	check := inventory
+	calls := 0
+	inventory = func(h hash.Hash, cc string, cutoff time.Time) bool {
+		calls++
+		if calls == 2 {
+			ch <- syscall.SIGTERM
+		}
+		return check(h, cc, cutoff)
+	}
+	var stderr bytes.Buffer
+	code := compileSource(options{command: "run", source: "p.chi"}, []byte("fn main() {}\n"), nil, &stderr, ch)
+	if calls != 2 || code != 0 || stderr.Len() != 0 {
+		t.Fatalf("checks %d, run exited %d: %s", calls, code, &stderr)
+	}
+	resultEntries(t, dir, 0)
+}
+
+func TestResultCompilerReplacement(t *testing.T) {
+	setupResults(t)
+	c := testFile(t, "program.c", "int main(void) {}", 0600)
+	path := testFile(t, "compiler", "old", 0700)
+	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, path), "darwin/arm64"}
+	if _, ok := tools.buildKey(options{}, c, time.Now()); ok {
+		t.Error("accepted newly installed compiler")
+	}
+	old := time.Unix(1, 0)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tools.buildKey(options{}, c, time.Now()); ok {
+		t.Error("accepted recent compiler status change")
+	}
+	start := time.Now().Add(time.Hour)
+	if _, ok := tools.buildKey(options{}, c, start); !ok {
+		t.Fatal("stable compiler rejected")
+	}
+	future := start.Add(time.Hour)
+	if err := os.Chtimes(path, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tools.buildKey(options{}, c, start); ok {
+		t.Error("accepted recent compiler mtime")
+	}
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(testFile(t, "next", "new", 0700), path); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tools.buildKey(options{}, c, start); ok {
+		t.Error("accepted replacement at compiler path")
+	}
+}
+
+func openTestCompiler(t *testing.T, path string) *os.File {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	return f
 }
