@@ -56,6 +56,7 @@ type probeCode struct {
 	pre     []string // statements of the probe
 	expr    string   // printed after pre, or "" when pre does everything
 	noDefer bool
+	opInPre bool // the checked operation is in pre, so the defer context defers a call
 	probe   checkProbe
 }
 
@@ -385,7 +386,7 @@ func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
 	idx := g.number(k, g.indexType(k), "i64", f, &p.pre)
 	if assign {
 		p.pre = append(p.pre, fmt.Sprintf("%s[%s] = 7", a, idx))
-		p.expr = a + "[0]"
+		p.expr, p.opInPre = a+"[0]", true
 	} else {
 		p.expr = fmt.Sprintf("%s[%s]", a, idx)
 	}
@@ -566,7 +567,7 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 	v := g.name("x")
 	if strings.HasSuffix(op, "=") {
 		p.pre = append(p.pre, fmt.Sprintf("var %s: %s = %s", v, typ, x), fmt.Sprintf("%s %s %s", v, op, k))
-		p.expr = fmt.Sprintf(wrap, v)
+		p.expr, p.opInPre = fmt.Sprintf(wrap, v), true
 	} else {
 		p.pre = append(p.pre, fmt.Sprintf("let %s: %s = %s", v, typ, x))
 		p.expr = fmt.Sprintf(wrap, v+" "+op+" "+k)
@@ -601,7 +602,7 @@ func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeC
 		p.expr = v + " " + op + " " + amt
 	default:
 		p.pre = append(p.pre, fmt.Sprintf("var %s: %s = %s", v, pi.name, x), fmt.Sprintf("%s %s %s", v, op, amt))
-		p.expr = v
+		p.expr, p.opInPre = v, true
 	}
 	w := pi.bits
 	aLabel := fmt.Sprint(av)
@@ -673,7 +674,7 @@ func (g *checksGen) emitProbe(p probeCode, ctx int) {
 	default:
 		g.mainB = append(g.mainB, fmt.Sprintf("for %s in 0..1 {", o))
 		mutArg := strings.Contains(strings.Join(p.args, ","), "mut ")
-		if p.expr != "" && (mutArg || g.rng.chance(1, 2)) {
+		if p.expr != "" && !p.opInPre && (mutArg || g.rng.chance(1, 2)) {
 			g.mainB = append(g.mainB, indent(p.pre, "    ")...)
 			g.mainB = append(g.mainB, "    defer print("+p.expr+")")
 		} else {
