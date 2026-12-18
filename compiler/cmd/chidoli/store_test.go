@@ -39,7 +39,13 @@ if [ "$2" = "$TMPDIR/link/0.o" ]; then
     esac
 fi
 if [ "$WARN" = yes ]; then echo warning >&2; fi
-printf '#!/bin/sh\nexit %s\n' "$STATUS" > "$2"
+{
+    printf '#!/bin/sh\n'
+    if [ "$CREATE_RUNTIME_FILE" = yes ]; then
+        printf '%s\n' 'echo ran > runtime-file || exit 1'
+    fi
+    printf 'exit %s\n' "$STATUS"
+} > "$2"
 chmod 755 "$2"
 printf 'p.chi:1:chdu_main\t16\tstatic\n' > "$TMPDIR/program.su"
 `
@@ -54,7 +60,7 @@ func setupResults(t *testing.T) string {
 	t.Chdir(dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("CC", testFile(t, dir+"/cc", fixtureCC, 0700))
-	for _, name := range []string{"WARN", "FAIL", "CHANGE", "RESTORE_HEADER"} {
+	for _, name := range []string{"WARN", "FAIL", "CHANGE", "RESTORE_HEADER", "CREATE_RUNTIME_FILE"} {
 		t.Setenv(name, "no")
 	}
 	t.Setenv("STATUS", "0")
@@ -213,12 +219,18 @@ func TestResultDependencies(t *testing.T) {
 // 12.9. The driver can see a different header even if its original bytes
 // and file identity are back in place by the time the build finishes.
 func TestResultRestoredHeader(t *testing.T) {
-	for _, change := range []string{"symlink", "contents"} {
-		t.Run(change, func(t *testing.T) {
+	for _, tc := range []struct{ command, change string }{
+		{"build", "symlink"},
+		{"build", "contents"},
+		{"run", "symlink"},
+	} {
+		t.Run(tc.command+"/"+tc.change, func(t *testing.T) {
 			dir := setupResults(t)
 			const original = "#define VALUE 1\n"
 			const other = "#define VALUE 2\n"
-			if change == "symlink" {
+			// The header's status time covers contents changes. Only the
+			// symlink case needs path stamps.
+			if tc.change == "symlink" {
 				if err := os.Rename("value.h", "original.h"); err != nil {
 					t.Fatal(err)
 				}
@@ -226,13 +238,33 @@ func TestResultRestoredHeader(t *testing.T) {
 				testFile(t, "other.h", other, 0600)
 			}
 			testFile(t, "used-header", "", 0600)
-			t.Setenv("RESTORE_HEADER", change)
-			buildResult(t, "out", "--link", "link.c")
+			t.Setenv("RESTORE_HEADER", tc.change)
+			if tc.command == "build" {
+				buildResult(t, "out", "--link", "link.c")
+			} else {
+				var stderr bytes.Buffer
+				if code := run([]string{"run", "p.chi", "--link", "link.c"}, &stderr); code != 0 || stderr.Len() != 0 {
+					t.Fatal(code, stderr.String())
+				}
+			}
 			requireFileContents(t, "used-header", other)
 			requireFileContents(t, "value.h", original)
 			resultEntries(t, dir, 0)
 		})
 	}
+}
+
+// 12.9. A directory change during execution does not affect the compiled result.
+func TestResultRunCreatesFile(t *testing.T) {
+	dir := setupResults(t)
+	t.Setenv("CREATE_RUNTIME_FILE", "yes")
+
+	var stderr bytes.Buffer
+	if code := run([]string{"run", "p.chi", "--link", "link.c"}, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatal(code, stderr.String())
+	}
+	requireFileContents(t, "runtime-file", "ran\n")
+	resultEntries(t, dir, 1)
 }
 
 // 12.9. The inventory accepts 128 files, including the --link input.

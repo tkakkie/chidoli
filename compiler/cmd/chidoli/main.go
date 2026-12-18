@@ -193,6 +193,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 			return 3
 		}
 	}
+	// Running the program or publishing an output can change an input
+	// directory's status time after compilation.
+	if image != nil && len(options.links) != 0 && !unchanged() {
+		image = nil
+	}
 	if outputs == nil {
 		if options.record != "" {
 			if code := signals.pending(); code != 0 {
@@ -205,17 +210,12 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		}
 		code = signals.execute(exe, stderr, args...)
 	} else {
-		// Publishing the executable can itself change an input directory's
-		// status time when both are in the same directory.
-		if image != nil && len(options.links) != 0 && !unchanged() {
-			image = nil
-		}
 		code = signals.finishBuild(stderr, func() error { return outputs.exe.write(exe, true) })
 	}
 	// Conservatively, run stores a result only when the program exits with 0.
 	if code == 0 && image != nil {
 		after, ok := tools.buildKey(options, cFile, processStart)
-		if ok && after.key == inputs.key && (outputs != nil || after.paths == inputs.paths) {
+		if ok && after.key == inputs.key {
 			inputs.key.publish(image, signals)
 			if outputs != nil {
 				return signals.pending()
