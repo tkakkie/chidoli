@@ -814,6 +814,8 @@ v0.0.3/06/conv_to_bool_wrong_arg_count.chi
 v0.0.3/06/conv_wrong_arg_count_two.chi
 v0.0.3/06/default_expected_if_non_bool.chi
 v0.0.3/06/default_expected_index_array.chi
+v0.0.3/06/distinct_constant_minus_one_divisor_r0101.chi
+v0.0.3/06/distinct_constant_zero_divisor_r0102.chi
 v0.0.3/06/eval_order_assign_index_stop_before_rhs.chi
 v0.0.3/06/eval_order_assign_nested_index_stop.chi
 v0.0.3/06/eval_order_assign_valid.chi
@@ -1230,11 +1232,13 @@ v0.0.3/07/decl_var_type_mismatch.chi
 v0.0.3/07/defer_after_break_not_registered_valid.chi
 v0.0.3/07/defer_after_question_leave_not_registered_valid.chi
 v0.0.3/07/defer_after_return_e5006.chi
+v0.0.3/07/defer_append_fills_list_last_first_r0504.chi
 v0.0.3/07/defer_argument_order_on_leaving_valid.chi
 v0.0.3/07/defer_arguments_evaluated_on_leaving_valid.chi
 v0.0.3/07/defer_assert_and_clear_statements_valid.chi
 v0.0.3/07/defer_break_leaves_two_blocks_valid.chi
 v0.0.3/07/defer_builtin_wrong_argument_count_e4007.chi
+v0.0.3/07/defer_clear_after_return_value_r0201.chi
 v0.0.3/07/defer_conversion_e4017.chi
 v0.0.3/07/defer_error_value_made_before_calls_valid.chi
 v0.0.3/07/defer_in_arena_block_break_and_continue_valid.chi
@@ -1253,6 +1257,7 @@ v0.0.3/07/defer_leave_by_end_valid.chi
 v0.0.3/07/defer_leave_by_question_valid.chi
 v0.0.3/07/defer_leave_by_return_value_valid.chi
 v0.0.3/07/defer_leaves_loop_arm_and_function_valid.chi
+v0.0.3/07/defer_mut_index_evaluated_on_leaving_r0201.chi
 v0.0.3/07/defer_not_reached_does_not_run_valid.chi
 v0.0.3/07/defer_order_last_first_valid.chi
 v0.0.3/07/defer_question_deeper_in_argument_e5010.chi
@@ -1264,6 +1269,8 @@ v0.0.3/07/defer_question_not_option_e5010.chi
 v0.0.3/07/defer_question_second_argument_e5010.chi
 v0.0.3/07/defer_read_assigned_before_valid.chi
 v0.0.3/07/defer_reads_unassigned_variable_e5001.chi
+v0.0.3/07/defer_ref_list_read_after_clear_r0201.chi
+v0.0.3/07/defer_return_copy_made_before_registered_call_valid.chi
 v0.0.3/07/defer_return_value_made_before_calls_valid.chi
 v0.0.3/07/defer_several_blocks_left_at_once_valid.chi
 v0.0.3/07/defer_several_calls_two_blocks_question_valid.chi
@@ -1289,6 +1296,7 @@ v0.0.3/07/filled_non_array_expected.chi
 v0.0.3/07/filled_zero_len_evaluates_once.chi
 v0.0.3/07/for_cond_int_expr.chi
 v0.0.3/07/for_cond_int_literal.chi
+v0.0.3/07/for_endless_left_only_by_question_valid.chi
 v0.0.3/07/for_infinite_valid.chi
 v0.0.3/07/for_range_basic_and_types_valid.chi
 v0.0.3/07/for_range_bounds_bool.chi
@@ -1368,6 +1376,7 @@ v0.0.3/07/match_option_some_payload_missing_e4007.chi
 v0.0.3/07/match_other_union_pattern_e4024.chi
 v0.0.3/07/match_parenthesized_place_e6001.chi
 v0.0.3/07/match_pattern_without_union_e4024.chi
+v0.0.3/07/match_payload_array_element_replaced_in_loop_valid.chi
 v0.0.3/07/match_payload_array_valid.chi
 v0.0.3/07/match_payload_as_mut_argument_e5003.chi
 v0.0.3/07/match_payload_distinct_valid.chi
@@ -1378,6 +1387,7 @@ v0.0.3/07/match_payload_is_copy_field_valid.chi
 v0.0.3/07/match_payload_is_copy_mut_call_valid.chi
 v0.0.3/07/match_payload_is_copy_option_valid.chi
 v0.0.3/07/match_payload_is_copy_union_valid.chi
+v0.0.3/07/match_payload_list_element_cleared_in_arm_valid.chi
 v0.0.3/07/match_payload_missing_e4007.chi
 v0.0.3/07/match_payload_names_scope_valid.chi
 v0.0.3/07/match_payload_not_wanted_e4007.chi
@@ -1421,6 +1431,7 @@ v0.0.3/07/question_in_index_valid.chi
 v0.0.3/07/question_in_main_e4028.chi
 v0.0.3/07/question_in_main_result_e4028.chi
 v0.0.3/07/question_in_nested_loops_valid.chi
+v0.0.3/07/question_leaves_before_later_checks_valid.chi
 v0.0.3/07/question_leaves_nothing_after_runs_valid.chi
 v0.0.3/07/question_let_valid.chi
 v0.0.3/07/question_loop_condition_valid.chi
@@ -1602,6 +1613,7 @@ v0.0.3/08/return_missing_if_true_no_else.chi
 v0.0.3/08/unreachable_after_break.chi
 v0.0.3/08/unreachable_after_continue.chi
 v0.0.3/08/unreachable_after_for_infinite.chi
+v0.0.3/08/unreachable_after_for_left_only_by_question.chi
 v0.0.3/08/unreachable_after_if_else_break.chi
 v0.0.3/08/unreachable_after_if_else_return.chi
 v0.0.3/08/unreachable_after_return.chi
@@ -1670,6 +1682,7 @@ v0.0.3/09/view_e6003_let_slice.chi
 v0.0.3/09/view_e6003_let_str.chi
 v0.0.3/09/view_e6003_select_no_expected.chi
 v0.0.3/10/alloc_different_arenas.chi
+v0.0.3/10/alloc_distinct_short_one_byte_over_r0503.chi
 v0.0.3/10/alloc_exact_fit_align1_2_4_8.chi
 v0.0.3/10/alloc_exact_fit_struct_padding.chi
 v0.0.3/10/alloc_example.chi
@@ -1677,6 +1690,12 @@ v0.0.3/10/alloc_filled_eval_once.chi
 v0.0.3/10/alloc_filled_no_expected_type.chi
 v0.0.3/10/alloc_list_no_expected_type.chi
 v0.0.3/10/alloc_list_slice_expected_type.chi
+v0.0.3/10/alloc_option_empty_array_one_byte_over_r0503.chi
+v0.0.3/10/alloc_option_nested_wide_one_byte_over_r0503.chi
+v0.0.3/10/alloc_option_u8_one_byte_over_r0503.chi
+v0.0.3/10/alloc_union_layout_one_byte_over_r0503.chi
+v0.0.3/10/alloc_union_layouts_exact_fit_valid.chi
+v0.0.3/10/alloc_union_mixed_one_byte_over_r0503.chi
 v0.0.3/10/alloc_zero_elements_full_arena.chi
 v0.0.3/10/alloc_zeroed_float_count.chi
 v0.0.3/10/alloc_zeroed_list_expected_type.chi
@@ -1955,6 +1974,8 @@ v0.0.3/11/stack_mut_ref_arena_accepted.chi
 v0.0.3/11/stack_mutual_recursion_stop.chi
 v0.0.3/11/stack_no_tail_call_elim.chi
 v0.0.3/11/stack_non_place_chain_cost_stop.chi
+v0.0.3/11/stack_option_question_boundary_valid.chi
+v0.0.3/11/stack_option_question_one_over_r0401.chi
 v0.0.3/11/stack_place_and_copy_exclusions.chi
 v0.0.3/11/stack_r0401_arena_stmt.chi
 v0.0.3/11/stack_r0401_mut_param.chi
@@ -1963,6 +1984,8 @@ v0.0.3/11/stack_r0401_ref_slice_param.chi
 v0.0.3/11/stack_recursion_small_frame_stop.chi
 v0.0.3/11/stack_recursion_within_budget.chi
 v0.0.3/11/stack_shrinks_on_return.chi
+v0.0.3/11/stack_union_match_defer_boundary_valid.chi
+v0.0.3/11/stack_union_match_defer_one_over_r0401.chi
 v0.0.3/11/stop_before_any_output.chi
 v0.0.3/11/stop_flushes_prior_output.chi
 v0.0.3/11/stop_in_callee_keeps_caller_output.chi
@@ -1978,6 +2001,12 @@ v0.0.3/11/stop_r0501_arena_neg_capacity.chi
 v0.0.3/11/stop_r0502_arena_budget_i64_max_overflow.chi
 v0.0.3/11/stop_r0502_one_arena_over_1gib.chi
 v0.0.3/11/stop_r0502_two_arenas_over_1gib.chi
+v0.0.3/12/checks_array_index_slice_len_bound_r0201.chi
+v0.0.3/12/checks_distinct_shift_by_constant_width_r0103.chi
+v0.0.3/12/checks_list_loop_kept_for_clear_before_question_r0201.chi
+v0.0.3/12/checks_list_loop_kept_for_clear_in_arena_capacity_r0201.chi
+v0.0.3/12/checks_list_loop_kept_for_clear_in_match_operand_r0201.chi
+v0.0.3/12/checks_list_loop_kept_for_deferred_clear_r0201.chi
 v0.0.3/12/limit_brackets_256_accepted.chi
 v0.0.3/12/limit_brackets_257_exceeded.chi
 v0.0.3/12/limit_brackets_leading_close_then_257.chi
