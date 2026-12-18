@@ -108,8 +108,9 @@ go test ./bench/...
   status; unreadable or invalid files exit `2`.
 
 `go run ./bench/compiletime` exits with code `0` if every target is met (and no
-regression), `1` if any target is missed, `3` on a regression or (with
-`-baseline`) a missed item 4 linearity target, and `2` on invalid usage,
+regression), `1` if any target is missed (the linearity of item 1 and of
+item 4 included, with or without `-baseline`), `3` on a reproduced
+regression, and `2` on invalid usage,
 unreadable `-previous` files, `-scale` with a zero reference, or a
 current-version measurement failure. Precedence is `2` over `3` over `1`.
 
@@ -135,7 +136,7 @@ usage.
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
 | 3 | Full `chidoli build` (including C compilation) of Appendix A, Appendix B, Appendix C (the sample of v0.0.3, with its C file given by `--link`), 1,000 lines, and 10,000 lines | 300 ms; 300 ms; 300 ms; 500 ms; 5 s |
 | 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendix A, Appendix B, Appendix C, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
-| 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
+| 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family; a miss is an ordinary target miss (exit `1`) | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |
 
