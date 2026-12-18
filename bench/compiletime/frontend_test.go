@@ -203,7 +203,10 @@ func TestFrontEndLinearityAndThroughput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	timeLin, bytesLin := frontEndLinearity(cur)
+	timeLin, bytesLin, err := frontEndLinearity(cur)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if timeLin != 1 || bytesLin != 1 {
 		t.Fatalf("linearity = %v, %v; want 1, 1", timeLin, bytesLin)
 	}
@@ -222,14 +225,65 @@ func TestFrontEndLinearityAndThroughput(t *testing.T) {
 	for i := range cur {
 		switch {
 		case cur[i].bench.name == "Program/50000" && !cur[i].bytes:
-			cur[i].s.med *= 2
+			cur[i].med *= 2
 		case cur[i].bench.name == "LongFunction/300" && cur[i].bytes:
-			cur[i].s.med /= 3
+			cur[i].med /= 3
 		}
 	}
-	timeLin, bytesLin = frontEndLinearity(cur)
+	timeLin, bytesLin, err = frontEndLinearity(cur)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if math.Abs(timeLin-2) > 1e-3 || math.Abs(bytesLin-3) > 1e-3 {
 		t.Fatalf("linearity = %v, %v; want 2, 3", timeLin, bytesLin)
+	}
+
+	// Zero allocated bytes: zero to zero meets the target; zero to 1,000
+	// has no finite growth and is a measurement failure, whose message the
+	// reports can hold.
+	_, lin, _, err := measureFrontEnd(1, true, nil, feConst(1000, 50, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setBytes := func(name string, b time.Duration) {
+		for i := range lin {
+			if lin[i].bench.name == name && lin[i].bytes {
+				lin[i].s.med, lin[i].med = b, float64(b)
+			}
+		}
+	}
+	setBytes("LongFunction/300", 0)
+	setBytes("LongFunction/3000", 0)
+	if timeLin, bytesLin, err := frontEndLinearity(lin); err != nil || timeLin != 1 || bytesLin != 1 {
+		t.Fatalf("zero to zero: linearity = %v, %v, %v; want 1, 1, no error", timeLin, bytesLin, err)
+	}
+	setBytes("LongFunction/3000", 1000)
+	if _, _, err := frontEndLinearity(lin); err == nil || !strings.Contains(err.Error(), "LongFunction/3000") {
+		t.Fatalf("zero to 1,000 bytes: error %v, want a failure naming LongFunction/3000", err)
+	}
+	if _, _, _, err := frontEndResults(lin, target1LinesPerSec); err == nil {
+		t.Fatal("zero to 1,000 bytes: frontEndResults has no error")
+	}
+
+	// With -runs 2, LongFunction/300 allocating 0 and 1 bytes has the median
+	// 0.5, not 0: its growth to LongFunction/3000 (5 and 15 bytes, median 10)
+	// is a finite ratio, 20/r, not a failure.
+	call := 0
+	twoRuns := func(int) (feSample, error) {
+		s, err := feConst(1000, 50, &calls)(0)
+		lo, hi := s["LongFunction/300"], s["LongFunction/3000"]
+		lo.bytes, hi.bytes = float64(call%2), float64(5+10*(call%2))
+		s["LongFunction/300"], s["LongFunction/3000"] = lo, hi
+		call++
+		return s, err
+	}
+	_, frac, _, err := measureFrontEnd(2, true, nil, twoRuns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := float64(feBenches[5].lines) / float64(feBenches[4].lines)
+	if _, bytesLin, err := frontEndLinearity(frac); err != nil || math.Abs(bytesLin-20/r) > 1e-9 {
+		t.Fatalf("bytes 0 and 1, then 5 and 15: linearity %v, %v; want %v, no error", bytesLin, err, 20/r)
 	}
 }
 
@@ -365,7 +419,7 @@ func TestFrontEndResults(t *testing.T) {
 	}
 	for i := range cur {
 		if cur[i].bench.name == "Program/50000" && !cur[i].bytes {
-			cur[i].s.med *= 2
+			cur[i].med *= 2
 		}
 		if cur[i].bench.name == "Program/1000" && !cur[i].bytes {
 			// 1,000 lines in 2, 4, 5 and 10 ms: 500,000, 250,000, 200,000 and
@@ -401,6 +455,44 @@ func TestFrontEndResults(t *testing.T) {
 	for _, r := range rows {
 		if r.item == "1: Front end (Program/1000)" && (r.median != "225000 lines/s" || r.iqr != "137500 lines/s") {
 			t.Errorf("row %+v, want median 225000 lines/s and IQR 137500 lines/s", r)
+		}
+	}
+
+	// The allocated bytes of every sub-benchmark are recorded without a
+	// target, in the text and the JSON report, with their median and IQR,
+	// and never count as a miss: every target of this fixture is met.
+	_, ok, _, err := measureFrontEnd(1, true, nil, feConst(1000, 50, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok[1].s.iqr = 2500 // Program/1000, bytes
+	if !ok[1].bytes || ok[1].bench.name != "Program/1000" {
+		t.Fatalf("ok[1] = %s, want the bytes of Program/1000", ok[1].label())
+	}
+	rows, items, missed, err = frontEndResults(ok, target1LinesPerSec)
+	if err != nil || missed {
+		t.Fatalf("missed %v, error %v; want neither", missed, err)
+	}
+	byItem := map[string]jsonItem{}
+	for _, it := range items {
+		byItem[it.Name] = it
+	}
+	byRow := map[string]row{}
+	for _, r := range rows {
+		byRow[r.item] = r
+	}
+	for _, b := range feBenches {
+		name := "1: Front-end bytes (" + b.name + ")"
+		want := jsonItem{Name: name, Unit: "B", Median: 50 * float64(b.lines), Status: "recorded"}
+		if b.name == "Program/1000" {
+			want.IQR = 2500
+		}
+		if got := byItem[name]; got != want {
+			t.Errorf("JSON item %+v, want %+v", got, want)
+		}
+		wantRow := row{name, fmtBytes(time.Duration(want.Median)), fmtBytes(time.Duration(want.IQR)), "none", "recorded"}
+		if got := byRow[name]; got != wantRow {
+			t.Errorf("row %+v, want %+v", got, wantRow)
 		}
 	}
 }

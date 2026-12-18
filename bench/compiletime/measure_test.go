@@ -261,4 +261,31 @@ func TestBuiltWorkloads(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads = %q, want %q", got, want)
 	}
+
+	// Selection follows the labels, not positions, and keeps the order given:
+	// untimed workloads first, between and after the timed ones.
+	ws := buildWorkloads()
+	byName := map[string]*workload{}
+	for _, w := range ws {
+		byName[w.name] = w
+	}
+	order := []string{"Program 50,000", "Program 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "Appendix C", "Program 1,000", "Appendix A"}
+	if len(order) != len(ws) {
+		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
+	}
+	reordered := make([]*workload, len(order))
+	for i, name := range order {
+		if reordered[i] = byName[name]; reordered[i] == nil {
+			t.Fatalf("no workload %q", name)
+		}
+	}
+	got = nil
+	for _, w := range builtWorkloads(reordered) {
+		got = append(got, w.name)
+	}
+	want = []string{"Program 10,000", "Appendix B", "LateError 10,000", "Appendix C", "Program 1,000", "Appendix A"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
+	}
 }
