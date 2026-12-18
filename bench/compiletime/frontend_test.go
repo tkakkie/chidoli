@@ -381,7 +381,7 @@ func TestFrontEndResults(t *testing.T) {
 	if !missed {
 		t.Fatal("linearity miss not reported as a missed target")
 	}
-	if code := exitCode(false, true, false, false, missed); code != 1 {
+	if code := exitCode(false, false, missed); code != 1 {
 		t.Fatalf("exit code %d, want 1", code)
 	}
 	status := map[string]string{}

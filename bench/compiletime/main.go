@@ -17,6 +17,8 @@ import (
 // workload is one source file of the compile-time report. A workload with a
 // build target is built and timed (item 2b or 3) under buildLabel and must
 // exit with wantExit and, if set, a standard error starting with wantErr.
+// A zero buildTarget is a build that is reported but binds no target: D26
+// item 3 binds 300 ms to the sample of the version measured, Appendix C, only.
 // A workload with measureC is part of item 4.
 type workload struct {
 	name, file, group string
@@ -46,8 +48,8 @@ func buildWorkloads() []*workload {
 	late.wantExit, late.wantErr = 1, "error[E4001] late10k.chi:"
 	return []*workload{
 		late,
-		timed(mk("Appendix A", "appa.chi", "", true, gen.AppendixA()), "3: Build Appendix A", target3Sample),
-		timed(mk("Appendix B", "appb.chi", "", true, gen.AppendixB()), "3: Build Appendix B", target3Sample),
+		timed(mk("Appendix A", "appa.chi", "", true, gen.AppendixA()), "3: Build Appendix A", 0),
+		timed(mk("Appendix B", "appb.chi", "", true, gen.AppendixB()), "3: Build Appendix B", 0),
 		timed(appC, "3: Build Appendix C", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
@@ -178,7 +180,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	var rows []row
 	var jsonItems []jsonItem
 	var cmpRows []compareRow
-	missed, hasRegression, linearityMissed := false, false, false
+	missed, hasRegression := false, false
 	cmpIdx := 0
 
 	addDur := func(displayName, stableName string, s stats, target time.Duration) {
@@ -294,7 +296,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		return 2, fmt.Errorf("item 2a: %w", err)
 	}
 	for _, w := range workloads {
-		if w.buildTarget == 0 {
+		if w.buildLabel == "" {
 			continue
 		}
 		if err := measureBuild(w.buildLabel, w.file, w.src, w.link, w.wantExit, w.wantErr, w.buildTarget); err != nil {
@@ -330,7 +332,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	maxLin := maxCLinearity(workloads)
 	linStatus := "pass"
 	if maxLin > target4Linear {
-		linStatus, missed, linearityMissed = "miss", true, true
+		linStatus, missed = "miss", true
 	}
 	linName := "4: C linearity (max growth/r)"
 	rows = append(rows, row{linName, fmt.Sprintf("%.3fx", maxLin), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
@@ -395,7 +397,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		hasPrevious: len(prevPaths) == 2,
 		missedThree: missedThree,
 	})
-	return exitCode(false, cfg.baseline != "", hasRegression, linearityMissed, missed), nil
+	return exitCode(false, hasRegression, missed), nil
 }
 
 func printReport(rd reportData) {

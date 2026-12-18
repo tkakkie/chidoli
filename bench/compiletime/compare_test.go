@@ -190,24 +190,20 @@ func TestMissedThreeInARow(t *testing.T) {
 
 func TestExitCodePrecedence(t *testing.T) {
 	tests := []struct {
-		name                                          string
-		hasErr, hasBase, hasReg, linMissed, anyMissed bool
-		want                                          int
+		name                      string
+		hasErr, hasReg, anyMissed bool
+		want                      int
 	}{
-		{"all pass without baseline", false, false, false, false, false, 0},
-		{"target missed without baseline", false, false, false, false, true, 1},
-		{"linearity missed without baseline is 1", false, false, false, true, true, 1},
-		{"all pass with baseline", false, true, false, false, false, 0},
-		{"target missed with baseline is 1", false, true, false, false, true, 1},
-		{"regression wins over target miss", false, true, true, false, true, 3},
-		{"regression alone is 3", false, true, true, false, false, 3},
-		{"linearity missed with baseline wins over 1", false, true, false, true, true, 3},
-		{"error wins over regression", true, true, true, true, true, 2},
-		{"error wins over target miss", true, false, false, false, true, 2},
+		{"all pass", false, false, false, 0},
+		{"target missed, linearity of the generated C and of the front end included, is 1", false, false, true, 1},
+		{"regression wins over target miss", false, true, true, 3},
+		{"regression alone is 3", false, true, false, 3},
+		{"error wins over regression", true, true, true, 2},
+		{"error wins over target miss", true, false, true, 2},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := exitCode(tc.hasErr, tc.hasBase, tc.hasReg, tc.linMissed, tc.anyMissed)
+			got := exitCode(tc.hasErr, tc.hasReg, tc.anyMissed)
 			if got != tc.want {
 				t.Fatalf("exitCode = %d, want %d", got, tc.want)
 			}
