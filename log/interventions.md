@@ -45,3 +45,9 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-17 | v0.0.3 | judgment | Decided #211 (A): the safety checks stay on the syntax tree with a table of facts, without a separate IR. Added three conditions: the need is judged again before moves in v0.0.6, an earlier proposal is possible once a concrete need shows, and the design must not prevent a later IR or LLVM backend. Asked for the `human/` branch |
 | 2026-12-17 | — | judgment | Approved #259 (the supervision of agent runs in Go) |
 | 2026-12-17 | v0.0.3 | judgment | Approved #265. Decided #274 (B): checked index types are decided in v0.0.4, with its sample. Extended D23 to external functions (#278, A, with five conditions): compared by replay, not exempt. Asked for the `human/` branch with D28, the pairs of the formatter in `tests/v0.0.3/16` and the quick reference in `AGENTS.md` |
+| 2026-12-17 | v0.0.3 | judgment | Decided the workflow review #289 (1); approved #292 (nightly fuzzing of the formatter, then started the nightly run by hand) and #291 (a hanging process scan) |
+| 2026-12-17 | v0.0.3 | judgment | Let Antigravity write tests with Claude models until 2026-12-20, each change also reviewed by Codex |
+| 2026-12-17 | v0.0.3 | judgment | Decided #293 (A) and approved #304: the supervisor watches signals and its caller while it waits for its anchor |
+| 2026-12-18 | v0.0.3 | judgment | Let Claude Code subagents stand in for Antigravity until 2026-12-20, first on #215 and the tests of 10.9 and 17 to 19, then on all its work; each change also reviewed by Codex |
+| 2026-12-18 | v0.0.3 | judgment | Decided #329 (1): the slower compiler build accepted once, D26 and the slowdown rule unchanged, no package split for it; started the nightly run by hand with `compare` off |
+| 2026-12-18 | v0.0.3 | judgment | Decided that #216 waits for the codebase review; approved the fix of #306 on a `human/` branch with conditions; asked for this log to be brought up to date |
