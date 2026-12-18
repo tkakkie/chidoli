@@ -82,6 +82,24 @@ func TestResultInventory(t *testing.T) {
 	}
 }
 
+// Rule 12.9. A target outside the searched tree can appear without changing
+// the tree or the link itself.
+func TestResultInventoryDanglingSymlink(t *testing.T) {
+	dir := setupResults(t)
+	tree := t.TempDir()
+	target := filepath.Join(t.TempDir(), "missing.h")
+	linkResultsTestPath(t, target, filepath.Join(tree, "header.h"))
+	roots := toolchainRoots{trees: []string{tree}}
+	inventory = func(h hash.Hash, _ string, cutoff time.Time) bool {
+		return toolchain(h, roots, func(uid uint32) bool { return uid == uint32(os.Geteuid()) }, cutoff)
+	}
+
+	buildResult(t, "first")
+	buildResult(t, "second")
+	requireFileContents(t, "calls", "xx")
+	resultEntries(t, dir, 0)
+}
+
 func TestResultRecentStatus(t *testing.T) {
 	path := testFile(t, filepath.Join(t.TempDir(), "clang"), "driver", 0700)
 	old := time.Unix(1, 0)

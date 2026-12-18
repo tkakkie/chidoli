@@ -85,6 +85,8 @@ func run(args []string, stderr io.Writer) int {
 	return compileSource(options, source, nil, stderr, signals)
 }
 
+var loadStoredResult = resultKey.load
+
 func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
 	var dir, cFile string
 	var generated *os.File
@@ -149,7 +151,17 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	if lookupErr == nil {
 		key, eligible = tools.buildKey(options, cFile, processStart)
 	}
-	hit := eligible && key.load(exe, signals)
+	hit := eligible && loadStoredResult(key, exe, signals)
+	if hit {
+		// Inputs can change while the stored executable is being copied.
+		after, ok := tools.buildKey(options, cFile, processStart)
+		if !ok || after != key {
+			hit, eligible = false, false
+			if err := os.Remove(exe); err != nil {
+				exe = filepath.Join(dir, "rebuilt")
+			}
+		}
+	}
 	var image []byte
 	var interrupted int
 	if lookupErr != nil {

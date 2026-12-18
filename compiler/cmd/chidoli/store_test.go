@@ -131,6 +131,34 @@ func TestResultReuse(t *testing.T) {
 	requireFileContents(t, "calls", "xxx")
 }
 
+// Rule 12.9. A header changed during a hit must force a rebuild and prevent
+// that build from publishing a result.
+func TestResultRechecksInputsAfterLoad(t *testing.T) {
+	dir := setupResults(t)
+	buildResult(t, "first", "--link", "link.c")
+	entry := resultEntries(t, dir, 1)[0]
+	requireFileContents(t, "calls", "xx")
+
+	loader := loadStoredResult
+	t.Cleanup(func() { loadStoredResult = loader })
+	loaded := false
+	loadStoredResult = func(key resultKey, exe string, signals interrupts) bool {
+		loaded = loader(key, exe, signals)
+		if loaded {
+			testFile(t, "value.h", "#define VALUE 2\n", 0600)
+		}
+		return loaded
+	}
+	buildResult(t, "second", "--link", "link.c")
+	if !loaded {
+		t.Fatal("expected a stored result to load before changing the header")
+	}
+	requireFileContents(t, "calls", "xxxx")
+	if got := resultEntries(t, dir, 1)[0]; got != entry {
+		t.Fatalf("stored %q after the header changed, want only %q", got, entry)
+	}
+}
+
 func TestResultDependencies(t *testing.T) {
 	setupResults(t)
 	flags := []string{"--link", "link.c"}

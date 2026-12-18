@@ -195,7 +195,7 @@ func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutof
 		}
 		if e.d.Type()&os.ModeSymlink != 0 {
 			target, err := os.Stat(e.path)
-			if err != nil && !os.IsNotExist(err) || err == nil && !stamp(e.path, target) {
+			if err != nil || !stamp(e.path, target) {
 				return false
 			}
 		}
