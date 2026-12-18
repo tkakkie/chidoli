@@ -2,10 +2,8 @@
 package check
 
 import (
-	"cmp"
 	"fmt"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -172,10 +170,7 @@ type checker struct {
 	literals      []literalClass
 	globals       map[*ast.Binding]*global
 	report        func(lexer.Diagnostic)
-	preparing     bool
 	afterPrepare  []func()
-	failures      map[any]*lexer.Diagnostic
-	captured      *lexer.Diagnostic
 	locals        map[string]*local
 	localNames    []string
 	nextBindingID int
@@ -183,29 +178,6 @@ type checker struct {
 	bodyInfo      *bodyInfo
 	copies        map[lexer.Position]*checkedType
 	checks        map[lexer.Position]runtimeChecks
-}
-
-// Copy is a call to copy and the layout size of its operand in bytes.
-type Copy struct {
-	lexer.Position
-	Size int64
-}
-
-// Copies checks all language phases and returns the copy calls in source order.
-func Copies(program *ast.Program) ([]Copy, *Diagnostics) {
-	recorded := make(map[lexer.Position]*checkedType)
-	_, diagnostic := analyzeAll(program, recorded)
-	if diagnostic != nil {
-		return nil, diagnostic
-	}
-	copies := make([]Copy, 0, len(recorded))
-	for at, typ := range recorded {
-		copies = append(copies, Copy{Position: at, Size: typ.size})
-	}
-	slices.SortFunc(copies, func(a, b Copy) int {
-		return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column))
-	})
-	return copies, nil
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
@@ -228,6 +200,16 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 		switch d := decl.(type) {
 		case *ast.Struct:
 			c.layout(c.records[d])
+			// Even cyclic structs reach this pass. Check duplicate fields
+			// here so they never contribute to layout or containment (5.2).
+			if len(c.fields[d]) != len(d.Fields) {
+				for i := range d.Fields {
+					field := &d.Fields[i]
+					if field != c.fieldByName[d][field.Name.Text] {
+						c.resolve(field.Type)
+					}
+				}
+			}
 		case *ast.Union:
 			t := c.records[d]
 			c.layout(t)
@@ -265,23 +247,10 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 	}
 }
 
-func (c *checker) evaluateGlobals(program *ast.Program) {
-	// Array lengths have already pulled in all values needed for sizing.
-	for _, decl := range program.Decls {
-		c.current = decl
-		if d, ok := decl.(*ast.Binding); ok {
-			c.globalValue(d)
-		}
-	}
-}
-
-// Prepare dependencies before their consumers. Only the single-error API
-// replays cached failures. Section 17 records them at their origin.
+// Prepare dependencies before their consumers.
 func (c *checker) prepare(order []ast.Decl) {
-	c.preparing = c.problems == nil
 	for _, decl := range order {
 		c.current = decl
-		c.captured = nil
 		// exhaustiveness: omit *Function *Distinct *Extern
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
@@ -305,44 +274,10 @@ func (c *checker) prepare(order []ast.Decl) {
 			panic("unexpected dependency")
 		}
 	}
-	c.preparing = false
-	c.captured = nil
 	for _, check := range c.afterPrepare {
 		check()
 	}
 	c.afterPrepare = nil
-}
-
-func (c *checker) startCapture() *lexer.Diagnostic {
-	parent := c.captured
-	c.captured = nil
-	return parent
-}
-
-func (c *checker) finishCapture(key any, parent *lexer.Diagnostic) {
-	if c.captured != nil {
-		if c.failures == nil {
-			c.failures = make(map[any]*lexer.Diagnostic)
-		}
-		c.failures[key] = c.captured
-	}
-	if parent != nil {
-		c.captured = parent
-	}
-}
-
-func (c *checker) replay(key any) {
-	if d := c.failures[key]; d != nil {
-		c.note(d)
-	}
-}
-
-func (c *checker) note(d *lexer.Diagnostic) {
-	if !c.preparing {
-		c.report(*d)
-	} else if c.captured == nil {
-		c.captured = d
-	}
 }
 
 func (c *checker) error(at lexer.Position, code, message, help string) {
@@ -350,7 +285,7 @@ func (c *checker) error(at lexer.Position, code, message, help string) {
 		c.evaluating.stop = &lexer.Diagnostic{Position: at, Code: code, Message: message}
 		return
 	}
-	c.note(&lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
+	c.report(lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help})
 }
 
 func (c *checker) naming(name lexer.Token, structure bool) {
@@ -515,11 +450,7 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 func (c *checker) typeGlobal(d *ast.Binding) *global {
 	g := c.globals[d]
 	if g.typed || g.typing {
-		c.replay(g)
 		return g
-	}
-	if c.preparing {
-		defer c.finishCapture(g, c.startCapture())
 	}
 	g.typing = true
 	g.typ = c.resolve(d.Type)
@@ -597,7 +528,7 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		if a, ok := inner.(*ast.ArrayType); ok {
 			inner = a.Elem
 		} else if s, ok := inner.(*ast.SliceType); ok {
-			if c.problems != nil && (inner != node || position == valueTypeOnly) {
+			if inner != node || position == valueTypeOnly {
 				break
 			}
 			inner = s.Elem
@@ -640,11 +571,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		return nil
 	}
 	if t := c.types[node]; t != nil {
-		c.replay(node)
 		return t
-	}
-	if c.preparing {
-		defer c.finishCapture(node, c.startCapture())
 	}
 	c.types[node] = unknown // A length may refer back to this declaration.
 	t := unknown
@@ -705,13 +632,13 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		elem := c.resolve(n.Elem)
 		t = c.array(node.Position(), c.arrayLength(n.Length), elem)
 	case *ast.SliceType:
-		if position == valueTypeOnly && c.problems != nil {
+		if position == valueTypeOnly {
 			c.error(n.Position(), "E4020", "type is not allowed here", "")
 			return unknown
 		}
 		t = &checkedType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
 	case *ast.ListType:
-		if position == valueTypeOnly && c.problems != nil {
+		if position == valueTypeOnly {
 			c.error(n.Position(), "E4020", "type is not allowed here", "")
 			return unknown
 		}
@@ -856,11 +783,7 @@ func (c *checker) layout(t *checkedType) int64 {
 	}
 	record := t.record
 	if t.layoutStarted {
-		c.replay(t)
 		return t.size
-	}
-	if c.preparing {
-		defer c.finishCapture(t, c.startCapture())
 	}
 	t.layoutStarted = true
 	if t.union != nil {

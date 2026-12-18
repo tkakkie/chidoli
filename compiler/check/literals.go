@@ -203,7 +203,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 			c.error(at, "E4001", "float literal requires a float type", "")
 			return invalid()
 		}
-		f, _ := strconv.ParseFloat(strings.ReplaceAll(token.Text, "_", ""), base.bits)
+		f := floatLiteralValue(token.Text, base.bits)
 		if negative {
 			f = -f
 		}
@@ -231,4 +231,27 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 		return immediate(t, &value{integer: new(big.Int).SetUint64(bits)})
 	}
 	return immediate(t, &value{integer: big.NewInt(int64(bits))})
+}
+
+// Normalize before ParseFloat limits the exponent. A long run of zeros can
+// cancel a large exponent in either direction. Keep all significant digits
+// so ParseFloat rounds just once, at the requested width (6.3).
+func floatLiteralValue(text string, width int) float64 {
+	s := strings.ReplaceAll(text, "_", "")
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		whole, fraction, _ := strings.Cut(s[:i], ".")
+		digits := strings.TrimLeft(whole+fraction, "0")
+		if digits == "" {
+			return 0
+		}
+		// Atoi saturates on overflow. Beyond this bound even moving
+		// the point across the entire token cannot bring the value
+		// back into the f64 range.
+		exp, _ := strconv.Atoi(s[i+1:])
+		limit := len(s) + 400
+		exp = max(-limit, min(limit, exp)) + len(digits) - len(fraction) - 1
+		s = digits[:1] + "." + digits[1:] + "e" + strconv.Itoa(exp)
+	}
+	f, _ := strconv.ParseFloat(s, width)
+	return f
 }

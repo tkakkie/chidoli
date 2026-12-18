@@ -475,3 +475,13 @@ func TestRecordMaximumCall(t *testing.T) {
 		}
 	}
 }
+
+// 18.1. An input removed during the build cannot alias the new record.
+func TestRecordRemovedSource(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const src = "fn main() {\n    print(1)\n}\n"
+	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nrm p.chi\n", 0700)
+	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--no-cache")
+	requireFileContents(t, "r", header(src))
+}

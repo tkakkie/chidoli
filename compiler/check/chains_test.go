@@ -305,14 +305,14 @@ func assertChainDiagnostic(t *testing.T, source, code, message string) {
 
 func TestDeclarationDependencyDiagnosticOrder(t *testing.T) {
 	for _, tt := range []struct{ source, code, message string }{
-		{"let a = A{x: 1 / 0, y: missing}\nstruct A {\n    x: @Missing\n    y: i64\n}\n", "E3001", "undefined name Missing"},
+		{"let a = A{x: 1 / 0, y: @missing}\nstruct A {\n    x: Missing\n    y: i64\n}\n", "E3001", "undefined name missing"},
 		{"let b = a\nlet a: A = zeroed()\nstruct A {\n    x: @Missing\n    y: [1]i64\n}\n", "E3001", "undefined name Missing"},
 		{"struct S0 {\n    f0: @Missing\n    f1: i64\n    f2: Missing\n}\nlet c0: u8 = 1\n", "E3001", "undefined name Missing"},
 		{"let a = @clock_ns(b)\nlet b = missing\n", "E7002", "not allowed in a constant expression"},
-		{"let a = 1 / 0\nlet b = @missing\n", "E3001", "undefined name missing"},
+		{"let a = 1 @/ 0\nlet b = missing\n", "E7001", "constant evaluation stops: integer division by zero"},
 		{"let a: [b]i64 = zeroed()\nlet b = 1 @/ 0\nlet c = missing\n", "E7001", "constant evaluation stops: integer division by zero"},
-		{"let a = b + other\nlet c = another\nlet b = @missing\n", "E3001", "undefined name missing"},
-		{"let a = @A{y: b}\nstruct A {\n    x: Missing\n}\nlet b = other\n", "E4008", "struct literal must list all fields in declaration order"},
+		{"let a = b + @other\nlet c = another\nlet b = missing\n", "E3001", "undefined name other"},
+		{"let a = A{y: b}\nstruct A {\n    x: @Missing\n}\nlet b = other\n", "E3001", "undefined name Missing"},
 		{"let a: [16777216]u8 = zeroed()\nlet b = copy(a)\nlet c = copy(b)\nlet d = copy(c)\nlet @e = 1 / 0\n", "E9001", "global constants exceed 64 MiB"},
 	} {
 		assertChainDiagnostic(t, tt.source+"fn main() {}\n", tt.code, tt.message)
@@ -320,7 +320,7 @@ func TestDeclarationDependencyDiagnosticOrder(t *testing.T) {
 }
 
 func TestInvalidViewElementDeclarationDependencies(t *testing.T) {
-	// Layout descends through an array nested in a forbidden view type.
+	// The forbidden view breaks the apparent cycle through Box.
 	assertChainDiagnostic(t, `let n: @[][1]Box = zeroed()
 struct Box {
     data: [n]u8
@@ -328,7 +328,7 @@ struct Box {
 fn main() {}
 `, "E4020", "type is not allowed here")
 
-	// Re-entering n while resolving its type must defer its initializer.
+	// An invalid initializer does not displace the view error.
 	assertChainDiagnostic(t, `let n: @[][1]Box = zeroed(1)
 struct Box {
     data: [n]u8
@@ -336,20 +336,19 @@ struct Box {
 fn main() {}
 `, "E4020", "type is not allowed here")
 
-	// Reaching n through a length still checks its initializer in the usual
-	// context, including the type of the struct literal's field.
+	// The forbidden view precedes the error in the length dependency.
 	assertChainDiagnostic(t, `struct Owner {
-    bad: [][1]Box
+    bad: @[][1]Box
 }
 struct Box {
     data: [n]u8
 }
-let n = Payload{data: @true}
+let n = Payload{data: true}
 struct Payload {
     data: i64
 }
 fn main() {}
-`, "E4001", "type mismatch")
+`, "E4020", "type is not allowed here")
 }
 
 func TestUnknownCopyKindChain(t *testing.T) {
@@ -417,8 +416,8 @@ func TestStructLiteralLengths(t *testing.T) {
 	}
 	assertChainDiagnostic(t, "struct A {\n    x: [@i64(A{x: 1})]i64\n}\nlet a: A = zeroed()\nfn main() {}\n",
 		"E4014", "invalid conversion")
-	assertChainDiagnostic(t, "struct A {\n    x: [select(true, 1, A{x: a})]i64\n}\nlet @a: A = zeroed()\nfn main() {}\n",
-		"E7003", "cycle among global constants")
+	assertChainDiagnostic(t, "struct A {\n    x: [@select(true, 1, A{x: a})]i64\n}\nlet a: A = zeroed()\nfn main() {}\n",
+		"E7002", "not allowed in a constant expression")
 	assertChainDiagnostic(t, "struct A {\n    x: i64\n}\nlet @a: [A{x: b}]i64 = zeroed()\nlet b = a\nfn main() {}\n",
 		"E7003", "cycle among global constants")
 	assertChainDiagnostic(t, "struct A {\n    x: [@B{y: b}]u8\n}\nstruct B {\n    y: [a]u8\n}\nlet a: A = zeroed()\nlet b = 1\nfn main() {}\n",

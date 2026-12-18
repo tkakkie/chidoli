@@ -86,7 +86,7 @@ type flowLoop struct {
 	breaks  flowPath
 }
 
-func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
+func (c *checker) checkFlow(program *ast.Program) {
 	f := flowCheck{
 		bodyInfo: c.bodyInfo,
 	}
@@ -119,7 +119,7 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 			if f.frameCost > stackBudget {
 				f.error(n.Name.Position, "E4019", "function frame cost exceeds the stack budget")
 			}
-			if f.first != nil && c.problems != nil {
+			if f.first != nil {
 				c.problems[n] = *f.first
 				f.first = nil
 			}
@@ -128,7 +128,6 @@ func (c *checker) checkFlow(program *ast.Program) *lexer.Diagnostic {
 			panic("unexpected declaration")
 		}
 	}
-	return f.first
 }
 
 func (f *flowCheck) error(at lexer.Position, code, message string) {
