@@ -853,3 +853,28 @@ func predeclaredDecls(src string) []string {
 	}
 	return bad
 }
+
+// TestChecksStoreProbe checks the required probe that stores 7 at index 3 of
+// [10, 20, 30, 40] (rule 12.10, item 1): it prints that element, which is 7, or 40
+// if the store is lost. An element that the store does not touch prints the same
+// either way.
+func TestChecksStoreProbe(t *testing.T) {
+	t.Parallel()
+	stores := 0
+	for _, m := range checksQuiet {
+		p := m(&checksGen{rng: newRNG(0, 0), uses: map[string]bool{}})
+		if p.probe.item != "1" || len(p.pre) != 2 || !strings.HasSuffix(p.pre[1], "] = 7") {
+			continue
+		}
+		stores++
+		a, _, _ := strings.Cut(strings.TrimPrefix(p.pre[0], "var "), ":")
+		if !strings.HasPrefix(p.pre[0], "var "+a+": [4]") || !strings.HasSuffix(p.pre[0], " = [10, 20, 30, 40]") ||
+			p.pre[1] != a+"[3] = 7" || p.expr != a+"[3]" {
+			t.Errorf("store probe %s: %q, then print(%s), want the store of 7 at index 3 of [10, 20, 30, 40], then print(%s[3])",
+				p.probe.key, p.pre, p.expr, a)
+		}
+	}
+	if stores != 1 {
+		t.Errorf("found %d required store probes, want 1", stores)
+	}
+}

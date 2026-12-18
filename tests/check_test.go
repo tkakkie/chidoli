@@ -390,16 +390,47 @@ func TestCheckExactOutput(t *testing.T) {
 			"    print(b[0])\n" +
 			"}\n"
 		writeCLIFile(t, filepath.Join(dir, "a.chi"), src)
-		res := runner.execCmd(dir, runner.bin, "check", "a.chi")
-		failListed(t, listed, runner.checkExecOK(res, 1, "check", nil))
-		if res.stdout != "" {
-			failListed(t, listed, errors.New(formatFailure("expected empty stdout", res, nil)))
-		}
-		const wantPrefix = "error[E6002] a.chi:3:13:"
-		if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-			failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
-		}
+		failListed(t, listed, checkCopyOfElementResult(runner, runner.execCmd(dir, runner.bin, "check", "a.chi")))
 	})
+}
+
+// checkCopyOfElementResult checks what check gives for the copy of an element in
+// TestCheckExactOutput: exit code 1, no standard output and exactly the E6002
+// diagnostic, with its message (13.1) and at most a help line.
+func checkCopyOfElementResult(r testRunner, res execResult) error {
+	if err := r.checkExecOK(res, 1, "check", nil); err != nil {
+		return err
+	}
+	if res.stdout != "" {
+		return errors.New(formatFailure("expected empty stdout", res, nil))
+	}
+	if err := checkCompileErrorDiagnostic(res.stderr, "error[E6002] a.chi:3:13:", false); err != nil {
+		return errors.New(formatFailure(err.Error(), res, nil))
+	}
+	return nil
+}
+
+// TestCheckCopyOfElementResult sees the faults of checkCopyOfElementResult.
+func TestCheckCopyOfElementResult(t *testing.T) {
+	t.Parallel()
+	var r testRunner
+	for _, tc := range []struct {
+		name    string
+		res     execResult
+		wantErr string
+	}{
+		{"ok", execResult{exitCode: 1, stderr: "error[E6002] a.chi:3:13: no array\n"}, ""},
+		{"ok_help", execResult{exitCode: 1, stderr: "error[E6002] a.chi:3:13: no array\nhelp: remove copy\n"}, ""},
+		{"no_message", execResult{exitCode: 1, stderr: "error[E6002] a.chi:3:13:\n"}, "no space and message"},
+		{"blank_message", execResult{exitCode: 1, stderr: "error[E6002] a.chi:3:13: \n"}, "no space and message"},
+		{"exit", execResult{exitCode: 0}, "exited with 0, want 1"},
+		{"stdout", execResult{exitCode: 1, stdout: "x\n", stderr: "error[E6002] a.chi:3:13: no array\n"}, "expected empty stdout"},
+		{"anchor", execResult{exitCode: 1, stderr: "error[E6002] a.chi:3:12: no array\n"}, "does not start with"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkErrSubstr(t, checkCopyOfElementResult(r, tc.res), tc.wantErr)
+		})
+	}
 }
 
 func TestCheckCLI(t *testing.T) {

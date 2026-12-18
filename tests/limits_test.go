@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -217,9 +218,15 @@ func generateLimitCases() []limitCase {
 	src, anchor = genArrayElements(limitArrayElements + 1)
 	c10 := makeLimitCase("rule_12_6/array_elements_over_limit", "limit_array_elements_over.chi", src, anchor)
 
-	cases := []limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9, c10}
+	return append([]limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9, c10}, generateParseLimitCases()...)
+}
+
+// generateParseLimitCases gives the cases of moreLimitGens, at and just past each
+// limit.
+func generateParseLimitCases() []limitCase {
+	var cases []limitCase
 	for _, g := range moreLimitGens {
-		src, anchor = g.gen(g.limit)
+		src, anchor := g.gen(g.limit)
 		cases = append(cases, makeLimitCase("rule_12_6/"+g.name+"_at_limit", "limit_"+g.name+"_ok.chi", src, anchor))
 		if g.name == "extern_params" {
 			cases[len(cases)-1].link = externParamsC(g.limit)
@@ -228,6 +235,33 @@ func generateLimitCases() []limitCase {
 		cases = append(cases, makeLimitCase("rule_12_6/"+g.name+"_over_limit", "limit_"+g.name+"_over.chi", src, anchor))
 	}
 	return cases
+}
+
+// limitCommands are the commands that 15.7 tests with the programs of a limit
+// besides build: each must accept the program at the limit and give exactly the
+// error of the one past it (13.3: the parsing limits are of phase 3, which fmt --check
+// reports too).
+var limitCommands = [][]string{{"check"}, {"fmt", "--check"}}
+
+// runLimitCommandCase runs a command of limitCommands on the program of tc. The
+// programs at a limit list no copy and are in the canonical layout, so a success
+// writes nothing.
+func (r testRunner) runLimitCommandCase(workDir string, tc limitCase, command []string) error {
+	if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", tc.fileName, err)
+	}
+	name := strings.Join(command, " ")
+	res := r.execCmd(workDir, r.bin, append(append([]string{}, command...), tc.fileName)...)
+	if !tc.expectErr {
+		return checkCleanSuccess(r, res, name)
+	}
+	if err := r.checkExecOK(res, 1, name, nil); err != nil {
+		return err
+	}
+	if res.stdout != "" {
+		return errors.New(formatFailure("expected empty stdout", res, nil))
+	}
+	return checkLimitDiagnostics(res, tc)
 }
 
 // moreLimitGens are the generators of the limits of 12.6 on unions, match and
@@ -406,6 +440,48 @@ func TestCompilerLimits(t *testing.T) {
 	}
 }
 
+// TestCompilerLimitCommands runs the parsing limits of 12.6 on unions, match and
+// external functions with check and fmt --check (15.7), each when a test of a 12/
+// section and the entry of the command are listed (or CHIDOLI_ALL=1).
+func TestCompilerLimitCommands(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping generated 12.6 limit tests in -short mode")
+	}
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	requireImplDir(t, "compiler", cmdDir)
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	limitsListed := anySectionTestListed(allTests, required, testVersions, "12")
+	entries := []string{checkSectionEntry, fmtSectionEntryFor(currentVersion().dir)}
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	if !runAll && !(limitsListed && (required[entries[0]] || required[entries[1]])) {
+		t.Skipf("no test of a 12/ section, or neither %q nor %q, listed in %s; set CHIDOLI_ALL=1 to run", entries[0], entries[1], listFile)
+	}
+
+	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout}
+	for i, command := range limitCommands {
+		listed := limitsListed && required[entries[i]]
+		if !listed && !runAll {
+			continue
+		}
+		for _, tc := range generateParseLimitCases() {
+			t.Run(strings.Join(command, "_")+"/"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				failListed(t, listed, runner.runLimitCommandCase(t.TempDir(), tc, command))
+			})
+		}
+	}
+}
+
 func TestLimitGenerators(t *testing.T) {
 	t.Parallel()
 
@@ -502,6 +578,65 @@ func TestRunLimitCase(t *testing.T) {
 			checkErrSubstr(t, r.runLimitCase(t.TempDir(), c.tc), c.wantErr)
 		})
 	}
+}
+
+// TestRunLimitCommandCase checks that runLimitCommandCase accepts a command that
+// does what 15.7 asks for with each program of generateParseLimitCases and sees each
+// fault: a program at the limit refused, the first case, arm or parameter past it
+// accepted, the error at another anchor or with no message (13.1), and output.
+func TestRunLimitCommandCase(t *testing.T) {
+	t.Parallel()
+	bin := makeArgsFake(t)
+	cases := generateParseLimitCases()
+	if len(cases) != 6 {
+		t.Fatalf("generateParseLimitCases gives %d cases, want 6", len(cases))
+	}
+	for _, command := range limitCommands {
+		for _, tc := range cases {
+			diag := fmt.Sprintf("error[E9001] %s:%d:%d:", tc.fileName, tc.line, tc.col)
+			faults := []struct{ name, exit, stdout, stderr, wantErr string }{
+				{"ok", "0", "", "", ""},
+				{"refused", "1", "", "error[E9001] " + tc.fileName + ":1:1: too many\n", "exited with 1, want 0"},
+				{"stdout", "0", "x\n", "", "expected empty stdout"},
+			}
+			if tc.expectErr {
+				faults = []struct{ name, exit, stdout, stderr, wantErr string }{
+					{"ok", "1", "", diag + " too many\n", ""},
+					{"ok_help", "1", "", diag + " too many\nhelp: use fewer\n", ""},
+					{"accepted", "0", "", "", "exited with 0, want 1"},
+					{"other_anchor", "1", "", fmt.Sprintf("error[E9001] %s:%d:%d: too many\n", tc.fileName, tc.line, tc.col+1), "does not start with"},
+					{"other_code", "1", "", strings.Replace(diag, "E9001", "E2001", 1) + " too many\n", "does not start with"},
+					{"no_message", "1", "", diag + "\n", "no space and message"},
+					{"stdout", "1", "x\n", diag + " too many\n", "expected empty stdout"},
+				}
+			}
+			for _, f := range faults {
+				t.Run(strings.Join(command, "_")+"/"+tc.name+"/"+f.name, func(t *testing.T) {
+					t.Parallel()
+					args := strings.Join(append(append([]string{}, command...), tc.fileName), " ")
+					r := testRunner{bin: bin, env: []string{"FAKE_ARGS=" + args, "FAKE_EXIT=" + f.exit, "FAKE_OUT=" + f.stdout, "FAKE_ERR=" + f.stderr}}
+					checkErrSubstr(t, r.runLimitCommandCase(t.TempDir(), tc, command), f.wantErr)
+				})
+			}
+		}
+	}
+}
+
+// makeArgsFake writes a program that accepts only the arguments in FAKE_ARGS and a
+// last one that is a file, and ends as FAKE_OUT, FAKE_ERR and FAKE_EXIT say.
+func makeArgsFake(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "fake-args")
+	const script = "#!/bin/sh\n[ \"$*\" = \"$FAKE_ARGS\" ] || exit 99\neval \"last=\\${$#}\"\n[ -f \"$last\" ] || exit 98\n" +
+		"printf %s \"$FAKE_OUT\"\nprintf %s \"$FAKE_ERR\" >&2\nexit \"$FAKE_EXIT\"\n"
+	// See makeFakeBin for the lock.
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(bin, []byte(script), 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin
 }
 
 // countSimpleTokens counts tokens (excluding NL and EOF) in sources produced by genTokens.

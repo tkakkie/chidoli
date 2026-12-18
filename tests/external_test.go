@@ -226,6 +226,57 @@ func checkOutputStart(res execResult, hdr testHeader) error {
 	return nil
 }
 
+// firstExternCall is where the first call of an external function that a test makes
+// stands, line:column of its name, and what the test prints before it (15.3). Both
+// come from the specification, not from a run: the record cut off before its first
+// call line stops every replay there (18.4).
+type firstExternCall struct{ place, stdout string }
+
+// firstExternCalls gives the first external call of every test whose run calls one.
+// A later call of the same function stops the replays of the record cut off and of
+// the record whose first call line does not fit alike, so only this tells it apart.
+var firstExternCalls = map[string]firstExternCall{
+	"v0.0.3/10/extern_arguments_left_to_right_valid.chi": {"30:11", "2\n3\n0.5\n"},
+	"v0.0.3/10/extern_f32_valid.chi":                     {"25:11", ""},
+	"v0.0.3/10/extern_f64_valid.chi":                     {"25:11", ""},
+	"v0.0.3/10/extern_i32_valid.chi":                     {"24:11", ""},
+	"v0.0.3/10/extern_i64_valid.chi":                     {"17:11", ""},
+	"v0.0.3/10/extern_in_defer_valid.chi":                {"28:16", ""},
+	"v0.0.3/10/extern_in_expressions_valid.chi":          {"46:28", ""},
+	"v0.0.3/10/extern_in_loops_valid.chi":                {"13:9", ""},
+	"v0.0.3/10/extern_many_calls_valid.chi":              {"14:16", ""},
+	"v0.0.3/10/extern_mixed_types_valid.chi":             {"22:11", ""},
+	"v0.0.3/10/extern_name_escape_valid.chi":             {"9:11", ""},
+	"v0.0.3/10/extern_names_valid.chi":                   {"10:11", ""},
+	"v0.0.3/10/extern_no_parameters_valid.chi":           {"12:11", ""},
+	"v0.0.3/10/extern_no_result_valid.chi":               {"14:5", "1\n"},
+	"v0.0.3/10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
+	"v0.0.3/10/extern_u32_u16_valid.chi":                 {"20:11", ""},
+	"v0.0.3/10/extern_with_clock_valid.chi":              {"18:11", "0\n"},
+	"v0.0.3/10/stop_extern_argument_in_defer.chi":        {"21:11", ""},
+	"v0.0.3/10/stop_extern_in_defer_not_run.chi":         {"13:11", ""},
+	"v0.0.3/10/stop_extern_index_after_calls.chi":        {"12:18", ""},
+	"v0.0.3/10/stop_extern_result_overflow.chi":          {"10:11", ""},
+	"v0.0.3/10/stop_extern_second_argument.chi":          {"13:17", "1\n"},
+	"v0.0.3/18/record_after_inner_main_valid.chi":        {"16:11", ""},
+	"v0.0.3/18/record_call_as_main_returns_valid.chi":    {"13:17", "1\n"},
+	"v0.0.3/18/record_clock_before_call_valid.chi":       {"16:11", "0\n1000\n"},
+	"v0.0.3/18/record_example_valid.chi":                 {"12:11", ""},
+	"v0.0.3/18/record_f32_values_valid.chi":              {"26:11", ""},
+	"v0.0.3/18/record_f64_values_valid.chi":              {"27:11", ""},
+	"v0.0.3/18/stop_record_after_calls.chi":              {"17:48", ""},
+}
+
+// firstCall gives the first external call of the test at relPath.
+func (r testRunner) firstCall(relPath string) (firstExternCall, bool) {
+	table := r.firstCalls
+	if table == nil {
+		table = firstExternCalls
+	}
+	c, ok := table[relPath]
+	return c, ok
+}
+
 // runExternInterp runs a test that declares external functions on the interpreter
 // alone. Whether the run calls one is seen from the record only, so runExternReplays,
 // which has one, checks that the interpreter was right to end early.
@@ -239,7 +290,8 @@ func (r testRunner) runExternInterp(workDir, baseName string, hdr testHeader) er
 
 // runExternReplays does what 15.3 asks for, beyond the run of every test, for a
 // test that declares external functions.
-func (r testRunner) runExternReplays(workDir, baseName string, source []byte, hdr testHeader) error {
+func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr testHeader) error {
+	baseName := filepath.Base(relPath)
 	if err := r.checkRuntime(r.recordRun(workDir, baseName), baseName, hdr); err != nil {
 		return fmt.Errorf("compiler with --record: %w", err)
 	}
@@ -313,6 +365,15 @@ func (r testRunner) runExternReplays(workDir, baseName string, source []byte, hd
 			return fail(errors.New(formatFailure("stdout differs from the compiler's", res, &firstOut)))
 		}
 	}
+	// Both replays above can agree on the same later call; the first one is known.
+	want, ok := r.firstCall(relPath)
+	if !ok {
+		return fmt.Errorf("%s calls %s, but firstExternCalls gives no first external call for it (15.3)", relPath, cName)
+	}
+	if firstPlace != want.place || firstOut != want.stdout {
+		return fmt.Errorf("the replays of the record cut off stop at %s after %q, but the first external call is at %s after %q (15.3)",
+			firstPlace, firstOut, want.place, want.stdout)
+	}
 	if r.interp == "" {
 		return nil
 	}
@@ -344,6 +405,11 @@ func TestExternHelperProcess(t *testing.T) {
 	if os.Getenv("CHIDOLI_FAKE_HELPER") != "extern" {
 		return
 	}
+	// The later version of TestRunnerExternalLaterVersion, which this process does not
+	// get from its parent.
+	if later := os.Getenv("CHIDOLI_FAKE_LATER_VERSION"); later != "" {
+		suiteVersions = append(suiteVersions, suiteVersion{dir: later, externs: true, record: later})
+	}
 	_, args, _ := strings.Cut(strings.Join(os.Args, " "), " -- ")
 	end := func(code int, stdout, stderr string) {
 		fmt.Fprint(os.Stdout, stdout)
@@ -374,6 +440,8 @@ func TestExternHelperProcess(t *testing.T) {
 			record = strings.TrimSuffix(record, "\n")
 		case "record_form":
 			record += "clock +1\n"
+		case "record_version_before":
+			record = strings.Replace(record, currentVersion().record, "v0.0.3", 1)
 		}
 		if !is("record_missing") {
 			if err := os.WriteFile("run.rec", []byte(record), 0o644); err != nil {
@@ -411,8 +479,10 @@ func TestExternHelperProcess(t *testing.T) {
 			stop = strings.Replace(stop, "13:11", "7:17", 1)
 		case is("cut_other_function"):
 			stop = strings.Replace(stop, "13:11", "14:5", 1)
-		case is("cut_later_call"):
+		case is("cut_later_call") || is("later_call_both"):
 			stop = strings.Replace(stop, "13:11", "14:11", 1)
+		case is("no_output_both"):
+			end(101, "", stop)
 		case is("cut_no_message"):
 			stop = strings.Replace(stop, " no line left", "", 1)
 		case is(impl + "_cut_stdout"):
@@ -425,8 +495,11 @@ func TestExternHelperProcess(t *testing.T) {
 		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != recordHead(source)+"clock 0\n"+misfitLine {
 			end(3, "", "the first call line is not replaced")
 		}
-		if is("misfit_stdout") {
+		if is("misfit_stdout") || is("no_output_both") {
 			end(101, "", "stop[R0601] sample.chi:13:11: does not fit\n")
+		}
+		if is("later_call_both") {
+			end(101, "0\n", "stop[R0601] sample.chi:14:11: does not fit\n")
 		}
 		end(101, "0\n", "stop[R0601] sample.chi:13:11: does not fit\n")
 	case "sample.chi --virtual-clock":
@@ -436,7 +509,7 @@ func TestExternHelperProcess(t *testing.T) {
 				end(1, "0\n", "external call\n")
 			case "plain_silent":
 				end(2, "0\n", "")
-			case "plain_stdout":
+			case "plain_stdout", "no_output_both":
 				end(2, "", "external call\n")
 			case "plain_more_stdout":
 				end(2, "0\n5\n", "external call\n")
@@ -524,6 +597,8 @@ func TestRunnerExternal(t *testing.T) {
 		{"cut_place", "is not one of the external function", onCompiler},
 		{"cut_other_function", "is not one of the external function", onCompiler},
 		{"cut_later_call", "not at the first call", onCompiler},
+		{"later_call_both", "the first external call is at 13:11", onCompiler},
+		{"no_output_both", "the first external call is at 13:11", onCompiler},
 		{"misfit_stdout", "where the first call line does not fit", onCompiler},
 		{"cut_no_message", "no space and message", onCompiler},
 		{"compiler_cut_declaration", "no call begins", onCompiler},
@@ -555,7 +630,7 @@ func TestRunnerExternal(t *testing.T) {
 				}
 				t.Run("compiler/"+mode+"/"+name, func(t *testing.T) {
 					t.Parallel()
-					r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, sanitize: sanitize, env: env}
+					r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, sanitize: sanitize, env: env, firstCalls: fakeFirstCalls}
 					checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", source, hdr), tc.wantErr)
 				})
 			}
@@ -563,7 +638,7 @@ func TestRunnerExternal(t *testing.T) {
 		if tc.where&onInterp != 0 {
 			t.Run("interp/"+name, func(t *testing.T) {
 				t.Parallel()
-				r := testRunner{kind: implInterp, bin: interpreter, env: env}
+				r := testRunner{kind: implInterp, bin: interpreter, env: env, firstCalls: fakeFirstCalls}
 				checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", source, hdr), tc.wantErr)
 			})
 		}
@@ -571,10 +646,98 @@ func TestRunnerExternal(t *testing.T) {
 
 	// Without an interpreter the compiler is still tested alone.
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
-	for fault, wantErr := range map[string]string{"": "", "compiler_cut_place": "is not one of the external function"} {
+	for fault, wantErr := range map[string]string{
+		"": "", "compiler_cut_place": "is not one of the external function", "later_call_both": "the first external call is at",
+	} {
 		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault}
-		r := testRunner{kind: implCompiler, bin: compiler, env: env}
+		r := testRunner{kind: implCompiler, bin: compiler, env: env, firstCalls: fakeFirstCalls}
 		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), wantErr)
+	}
+
+	// A test that calls an external function and has no first call given fails.
+	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT="}
+	r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: map[string]firstExternCall{}}
+	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), "gives no first external call")
+}
+
+// fakeFirstCalls gives the first external call of fakeCallSource, in the current
+// version and in the later one of TestRunnerExternalLaterVersion.
+var fakeFirstCalls = map[string]firstExternCall{
+	"v0.0.3/10/sample.chi":             {"13:11", "0\n"},
+	laterVersionDir + "/10/sample.chi": {"13:11", "0\n"},
+}
+
+// laterVersionDir is a version after all others, which has external functions and
+// records of its own.
+const laterVersionDir = "v0.9.0"
+
+// TestRunnerExternalLaterVersion checks that what the runner does for external
+// functions comes from suiteVersions, not from the version of today: with a later
+// version added, its tests take the path of 15.3 and its records begin with its own
+// version (18.2). It changes suiteVersions, so it is not parallel: no parallel test
+// runs before it ends.
+func TestRunnerExternalLaterVersion(t *testing.T) {
+	saved := suiteVersions
+	suiteVersions = append(append([]suiteVersion{}, saved...), suiteVersion{dir: laterVersionDir, externs: true, record: laterVersionDir})
+	defer func() { suiteVersions = saved }()
+
+	const wantHead = "chidoli-record v0.9.0\nprogram 536e506bb90914c243a12b397b9a998f85ae2cbd9ba02dfd03a9e155ca5ca0f4\n"
+	if got := recordHead([]byte("fn main() {}\n")); got != wantHead {
+		t.Errorf("recordHead = %q, want %q", got, wantHead)
+	}
+
+	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
+	hdr, _ := parseTestHeader([]byte(fakeCallSource))
+	for _, tc := range []struct{ fault, wantErr string }{
+		{"", ""},
+		// Only the replays of 15.3 see these.
+		{"later_call_both", "the first external call is at 13:11"},
+		{"cut_later_call", "not at the first call"},
+		{"record_version_before", "does not begin with"},
+	} {
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault, "CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		err := r.runTest(t.TempDir(), laterVersionDir+"/10/sample.chi", []byte(fakeCallSource), hdr)
+		if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+			t.Errorf("compiler, fault %q: got error %v, want %q", tc.fault, err, tc.wantErr)
+		}
+	}
+	// The interpreter alone accepts the end at the first external call only there.
+	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=", "CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir}
+	r := testRunner{kind: implInterp, bin: interpreter, env: env}
+	if err := r.runTest(t.TempDir(), laterVersionDir+"/10/sample.chi", []byte(fakeCallSource), hdr); err != nil {
+		t.Errorf("interpreter: %v", err)
+	}
+}
+
+// TestFirstExternCalls checks every entry of firstExternCalls against its test: a
+// run or stop test, a call of one of its external functions at the place, and a
+// start of its expected output before it.
+func TestFirstExternCalls(t *testing.T) {
+	t.Parallel()
+	for relPath, want := range firstExternCalls {
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Errorf("%s: %v", relPath, err)
+			continue
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 || hdr.kind == expectCompileError || !versionOf(relPath).externs || !declaresExtern(raw) {
+			t.Errorf("%s: not a run or stop test that declares external functions", relPath)
+			continue
+		}
+		base := filepath.Base(relPath)
+		found := false
+		for _, decl := range externDeclRe.FindAllStringSubmatch(string(raw), -1) {
+			place, err := checkStopAtCall(fmt.Sprintf("stop[R0601] %s:%s: no line left\n", base, want.place), base, raw, decodeEscapes(decl[1]))
+			found = found || err == nil && place == want.place
+		}
+		if !found {
+			t.Errorf("%s: no external call begins at %s", relPath, want.place)
+		}
+		if err := checkOutputStart(execResult{stdout: want.stdout}, hdr); err != nil {
+			t.Errorf("%s: %q is no start of the expected output: %v", relPath, want.stdout, err)
+		}
 	}
 }
 
