@@ -622,6 +622,28 @@ func TestRunLimitCommandCase(t *testing.T) {
 	}
 }
 
+// TestRunLimitCheckCase checks that runLimitCheckCase accepts a program at a limit
+// that chidoli check passes in silence (12.7, 15.7) and sees each fault: a refusal,
+// and output on stdout or stderr.
+func TestRunLimitCheckCase(t *testing.T) {
+	t.Parallel()
+	bin := makeArgsFake(t)
+	tc := limitCase{name: "ok", fileName: "limit_ok.chi", src: []byte("fn main() {}\n")}
+	faults := []struct{ name, exit, stdout, stderr, wantErr string }{
+		{"ok", "0", "", "", ""},
+		{"refused", "1", "", "error[E9001] limit_ok.chi:1:1: too many\n", "exited with 1, want 0"},
+		{"stdout", "0", "x\n", "", "expected empty stdout"},
+		{"stderr", "0", "", "warning\n", "expected empty stderr"},
+	}
+	for _, f := range faults {
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			r := testRunner{bin: bin, env: []string{"FAKE_ARGS=check " + tc.fileName, "FAKE_EXIT=" + f.exit, "FAKE_OUT=" + f.stdout, "FAKE_ERR=" + f.stderr}}
+			checkErrSubstr(t, r.runLimitCheckCase(t.TempDir(), tc), f.wantErr)
+		})
+	}
+}
+
 // makeArgsFake writes a program that accepts only the arguments in FAKE_ARGS and a
 // last one that is a file, and ends as FAKE_OUT, FAKE_ERR and FAKE_EXIT say.
 func makeArgsFake(t *testing.T) string {
@@ -877,13 +899,7 @@ func (r testRunner) runLimitCheckCase(workDir string, tc limitCase) error {
 		}
 		return checkLimitDiagnostics(res, tc)
 	}
-	if err := r.checkExecOK(res, 0, "check", nil); err != nil {
-		return err
-	}
-	if res.stderr != "" {
-		return errors.New(formatFailure("expected empty stderr", res, nil))
-	}
-	return nil
+	return checkCleanSuccess(r, res, "check")
 }
 
 // TestCompilerLimitsV2 checks the rule 12.6 limits with v0.0.2 constructs using
