@@ -104,10 +104,10 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 // Resolve components in lookup order, including dangling symlinks. Cleaning
 // the path first would let a '..' erase a symlink before following its target.
 func resolvePath(path string) (string, error) {
-	return resolvePathComponents(path, false, nil)
+	return resolvePathComponents(path, false)
 }
 
-func resolvePathComponents(path string, allowMissingParents bool, visit func(string, os.FileInfo)) (string, error) {
+func resolvePathComponents(path string, allowMissingParents bool) (string, error) {
 	if path == "" {
 		return "", errors.New("empty output path")
 	}
@@ -123,19 +123,6 @@ func resolvePathComponents(path string, allowMissingParents bool, visit func(str
 			return "", err
 		}
 	}
-	visitDirectory := func() error {
-		if visit == nil {
-			return nil
-		}
-		info, err := os.Lstat(resolved)
-		if err == nil {
-			visit(resolved, info)
-		}
-		return err
-	}
-	if err := visitDirectory(); err != nil {
-		return "", err
-	}
 	remaining := strings.Split(path, string(filepath.Separator))
 	links := 0
 	for len(remaining) > 0 {
@@ -146,9 +133,6 @@ func resolvePathComponents(path string, allowMissingParents bool, visit func(str
 			continue
 		case "..":
 			resolved = filepath.Dir(resolved)
-			if err := visitDirectory(); err != nil {
-				return "", err
-			}
 			continue
 		}
 		name := filepath.Join(resolved, part)
@@ -162,9 +146,6 @@ func resolvePathComponents(path string, allowMissingParents bool, visit func(str
 		}
 		if err != nil {
 			return "", err
-		}
-		if visit != nil {
-			visit(name, info)
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			if len(remaining) != 0 && !info.IsDir() {
@@ -183,9 +164,6 @@ func resolvePathComponents(path string, allowMissingParents bool, visit func(str
 		}
 		if filepath.IsAbs(target) {
 			resolved = string(filepath.Separator)
-			if err := visitDirectory(); err != nil {
-				return "", err
-			}
 		}
 		remaining = append(strings.Split(target, string(filepath.Separator)), remaining...)
 	}
