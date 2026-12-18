@@ -157,6 +157,38 @@ fn main() {}
 `)
 }
 
+// Rules 12.10 item 3 and 5.15 govern checks for global constant divisors.
+func TestRemainingChecksGlobalConstantDivisors(t *testing.T) {
+	t.Run("distinct", func(t *testing.T) {
+		checkAnchors(t, `type Count = distinct i64
+
+let divisor: Count = 2
+
+fn divide(x: Count) {
+    let quotient = x |/ divisor // overflow check, zero check
+    let remainder = x |% divisor // overflow check, zero check
+    var value = x
+    value |%= divisor // overflow check, zero check
+}
+
+fn main() {}
+`)
+	})
+	t.Run("plain", func(t *testing.T) {
+		checkAnchors(t, `let divisor: i64 = 2
+
+fn divide(x: i64) {
+    let quotient = x / divisor
+    let remainder = x % divisor
+    var value = x
+    value %= divisor
+}
+
+fn main() {}
+`)
+	})
+}
+
 func TestRangeCheckProofs(t *testing.T) {
 	checkAnchors(t, `fn pair() -> [2]i64 {
     return zeroed()
