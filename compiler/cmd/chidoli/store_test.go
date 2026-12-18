@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"hash"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -21,29 +23,10 @@ const fixtureCC = `#!/bin/sh
 printf x >> calls
 while [ "$1" != -o ]; do shift; done
 if [ "$FAIL" = yes ]; then exit 1; fi
-if [ "$CHANGE" = yes ]; then printf '\n' >> value.h; fi
-if [ "$2" = "$TMPDIR/link/0.o" ]; then
-    set -e
-    case "$RESTORE_HEADER" in
-    symlink)
-        mv value.h saved-link
-        ln -s other.h value.h
-        cat value.h > used-header
-        mv -f saved-link value.h
-        ;;
-    contents)
-        printf '#define VALUE 2\n' > value.h
-        cat value.h > used-header
-        printf '#define VALUE 1\n' > value.h
-        ;;
-    esac
-fi
+if [ "$CHANGE" = yes ]; then printf '\n' >> ld; fi
 if [ "$WARN" = yes ]; then echo warning >&2; fi
 {
     printf '#!/bin/sh\n'
-    if [ "$CREATE_RUNTIME_FILE" = yes ]; then
-        printf '%s\n' 'echo ran > runtime-file || exit 1'
-    fi
     printf 'exit %s\n' "$STATUS"
 } > "$2"
 chmod 755 "$2"
@@ -60,7 +43,7 @@ func setupResults(t *testing.T) string {
 	t.Chdir(dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("CC", testFile(t, dir+"/cc", fixtureCC, 0700))
-	for _, name := range []string{"WARN", "FAIL", "CHANGE", "RESTORE_HEADER", "CREATE_RUNTIME_FILE"} {
+	for _, name := range []string{"WARN", "FAIL", "CHANGE"} {
 		t.Setenv(name, "no")
 	}
 	t.Setenv("STATUS", "0")
@@ -155,13 +138,140 @@ func TestResultReuse(t *testing.T) {
 	requireFileContents(t, "calls", "xxx")
 }
 
-// Rule 12.9. A header changed during a hit must force a rebuild and prevent
-// that build from publishing a result.
+// Rule 12.9 permits compiling both the link input and the generated C on every invocation.
+func TestLinkedBuildAndRunSkipStoredResults(t *testing.T) {
+	for _, command := range []string{"build", "run", "replay"} {
+		t.Run(command, func(t *testing.T) {
+			dir := setupResults(t)
+			args := []string{command, "p.chi", "--link", "link.c"}
+			wantCalls := "xxxx"
+			if command == "replay" {
+				testFile(t, "trace", header("fn main() {}\n"), 0600)
+				args[0] = "run"
+				args = append(args, "--replay", "trace")
+				wantCalls = "xx" // Replay compiles only the generated C.
+			}
+			for range 2 {
+				var stderr bytes.Buffer
+				if code := run(args, &stderr); code != 0 || stderr.Len() != 0 {
+					t.Fatalf("%q exited %d: %s", args, code, &stderr)
+				}
+			}
+			requireFileContents(t, "calls", wantCalls)
+			checkAbsent(t, dir)
+		})
+	}
+}
+
+// Rule 12.9. An otherwise usable entry from the old link-key scheme is ignored.
+func TestLinkedBuildIgnoresLegacyResult(t *testing.T) {
+	dir := setupResults(t)
+	mask := syscall.Umask(0022)
+	defer syscall.Umask(mask)
+	key := legacyLinkedResultKey(t)
+	image := key.capture(testFile(t, "legacy", "#!/bin/sh\nexit 19\n", 0700))
+	key.publish(image, nil)
+	entry := resultEntries(t, dir, 1)[0]
+	if filepath.Base(entry) != key.name() {
+		t.Fatalf("entry %q, want %q", entry, key.name())
+	}
+	stat := func(path string) syscall.Stat_t {
+		t.Helper()
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *info.Sys().(*syscall.Stat_t)
+	}
+	before := make(map[string]syscall.Stat_t)
+	for _, path := range []string{dir, entry} {
+		stamp := time.Unix(1, 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		before[path] = stat(path)
+	}
+	t.Run("linked", func(t *testing.T) {
+		loader := loadStoredResult
+		t.Cleanup(func() { loadStoredResult = loader })
+		loadStoredResult = func(key resultKey, exe string, signals interrupts) bool {
+			t.Error("linked build attempted a stored-result lookup")
+			return loader(key, exe, signals)
+		}
+		buildResult(t, "linked", "--link", "link.c")
+		requireFileContents(t, "calls", "xx")
+		for path, want := range before {
+			if got := stat(path); got != want {
+				t.Errorf("metadata changed for %s", path)
+			}
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 1 || entries[0].Name() != key.name() {
+			t.Errorf("directory contents changed: %v, %v", entries, err)
+		}
+		requireFileContents(t, entry, string(image))
+	})
+	t.Run("unlinked", func(t *testing.T) {
+		testFile(t, "calls", "", 0600)
+		buildResult(t, "first")
+		resultEntries(t, dir, 2)
+		buildResult(t, "second")
+		requireFileContents(t, "calls", "x")
+	})
+}
+
+// Reproduce the old digest for this fixture, including link.c and its one
+// header. The path stamps were used only for rechecks, outside the digest.
+func legacyLinkedResultKey(t *testing.T) resultKey {
+	t.Helper()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := os.Getenv("CC")
+	h := sha256.New()
+	fmt.Fprintf(h, "Chidoli v0.0.3/2 %s %q %q %q false false false [\"link.c\"]",
+		runtime.GOOS+"/"+runtime.GOARCH, cc, cwd, os.Environ())
+	st, err := runningCompiler.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Write(fileStamp(nil, runningCompiler.Name(), st, changed(st)))
+	if !inventory(h, cc, processStart.Add(-10*time.Second)) {
+		t.Fatal("fixture inventory failed")
+	}
+	fmt.Fprint(h, " 755 ")
+	binary := sha256.New()
+	if _, err := io.Copy(binary, io.NewSectionReader(runningCompiler, 0, st.Size())); err != nil {
+		t.Fatal(err)
+	}
+	h.Write(binary.Sum(nil))
+	var c bytes.Buffer
+	if _, diag, err := sourceToC(options{command: "build", source: "p.chi", links: []string{"link.c"}},
+		[]byte("fn main() {}\n"), func() (io.Writer, error) { return &c, nil }); diag != nil || err != nil {
+		t.Fatal(diag, err)
+	}
+	digest := sha256.Sum256(c.Bytes())
+	h.Write(digest[:])
+	for _, path := range []string{"link.c", "value.h"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(h, "%q %x %d ", path, sha256.Sum256(data), changed(info))
+	}
+	return resultKey(h.Sum(nil))
+}
+
+// Rule 12.9. An input changed during a hit forces a rebuild and prevents publication.
 func TestResultRechecksInputsAfterLoad(t *testing.T) {
 	dir := setupResults(t)
-	buildResult(t, "first", "--link", "link.c")
+	buildResult(t, "first")
 	entry := resultEntries(t, dir, 1)[0]
-	requireFileContents(t, "calls", "xx")
 
 	loader := loadStoredResult
 	t.Cleanup(func() { loadStoredResult = loader })
@@ -169,28 +279,28 @@ func TestResultRechecksInputsAfterLoad(t *testing.T) {
 	loadStoredResult = func(key resultKey, exe string, signals interrupts) bool {
 		loaded = loader(key, exe, signals)
 		if loaded {
-			testFile(t, "value.h", "#define VALUE 2\n", 0600)
+			testFile(t, "ld", "new linker", 0600)
 		}
 		return loaded
 	}
-	buildResult(t, "second", "--link", "link.c")
+	buildResult(t, "second")
 	if !loaded {
-		t.Fatal("expected a stored result to load before changing the header")
+		t.Fatal("expected a stored result to load before changing the linker")
 	}
-	requireFileContents(t, "calls", "xxxx")
+	requireFileContents(t, "calls", "xx")
 	if got := resultEntries(t, dir, 1)[0]; got != entry {
-		t.Fatalf("stored %q after the header changed, want only %q", got, entry)
+		t.Fatalf("stored %q after the linker changed, want only %q", got, entry)
 	}
 }
 
 func TestResultDependencies(t *testing.T) {
 	setupResults(t)
-	flags := []string{"--link", "link.c"}
+	var flags []string
 	calls := ""
 	check := func() {
 		t.Helper()
 		buildResult(t, "out", flags...)
-		calls += "xx" // The .c file and the generated program.
+		calls += "x"
 		buildResult(t, "out", flags...)
 		requireFileContents(t, "calls", calls)
 	}
@@ -199,91 +309,12 @@ func TestResultDependencies(t *testing.T) {
 	check()
 	flags = append(flags, "--virtual-clock")
 	check()
-	testFile(t, "link.c", "#include \"value.h\"\nint value(void) { return VALUE+1; }\n", 0600)
-	check()
-	testFile(t, "value.h", "#define VALUE 2\n", 0600)
-	check()
 	testFile(t, "cc", fixtureCC+"# new driver\n", 0700)
 	check()
 	testFile(t, "ld", "new linker", 0600)
 	check()
 	t.Setenv("STATUS", "8")
 	check()
-	testFile(t, "value.h", "#define VALUE __TIME__\n", 0600)
-	for range 2 {
-		buildResult(t, "out", flags...)
-	}
-	requireFileContents(t, "calls", calls+"xxxx")
-}
-
-// 12.9. The driver can see a different header even if its original bytes
-// and file identity are back in place by the time the build finishes.
-func TestResultRestoredHeader(t *testing.T) {
-	for _, tc := range []struct{ command, change string }{
-		{"build", "symlink"},
-		{"build", "contents"},
-		{"run", "symlink"},
-	} {
-		t.Run(tc.command+"/"+tc.change, func(t *testing.T) {
-			dir := setupResults(t)
-			const original = "#define VALUE 1\n"
-			const other = "#define VALUE 2\n"
-			// The header's status time covers contents changes. Only the
-			// symlink case needs path stamps.
-			if tc.change == "symlink" {
-				if err := os.Rename("value.h", "original.h"); err != nil {
-					t.Fatal(err)
-				}
-				linkResultsTestPath(t, "original.h", "value.h")
-				testFile(t, "other.h", other, 0600)
-			}
-			testFile(t, "used-header", "", 0600)
-			t.Setenv("RESTORE_HEADER", tc.change)
-			if tc.command == "build" {
-				buildResult(t, "out", "--link", "link.c")
-			} else {
-				var stderr bytes.Buffer
-				if code := run([]string{"run", "p.chi", "--link", "link.c"}, &stderr); code != 0 || stderr.Len() != 0 {
-					t.Fatal(code, stderr.String())
-				}
-			}
-			requireFileContents(t, "used-header", other)
-			requireFileContents(t, "value.h", original)
-			resultEntries(t, dir, 0)
-		})
-	}
-}
-
-// 12.9. A directory change during execution does not affect the compiled result.
-func TestResultRunCreatesFile(t *testing.T) {
-	dir := setupResults(t)
-	t.Setenv("CREATE_RUNTIME_FILE", "yes")
-
-	var stderr bytes.Buffer
-	if code := run([]string{"run", "p.chi", "--link", "link.c"}, &stderr); code != 0 || stderr.Len() != 0 {
-		t.Fatal(code, stderr.String())
-	}
-	requireFileContents(t, "runtime-file", "ran\n")
-	resultEntries(t, dir, 1)
-}
-
-// 12.9. The inventory accepts 128 files, including the --link input.
-func TestResultLinkInputLimit(t *testing.T) {
-	setupResults(t)
-	for i := range 127 {
-		name := fmt.Sprintf("header%d.h", i)
-		testFile(t, name, fmt.Sprintf("#include \"header%d.h\"\n", i+1), 0600)
-	}
-	testFile(t, "link.c", "#include \"header0.h\"\n", 0600)
-	testFile(t, "header126.h", "#define VALUE 1\n", 0600)
-	if !linkInput(sha256.New(), sha256.New(), "link.c", map[string]bool{}) {
-		t.Fatal("128 input files rejected")
-	}
-	testFile(t, "header126.h", "#include \"header127.h\"\n", 0600)
-	testFile(t, "header127.h", "#define VALUE 1\n", 0600)
-	if linkInput(sha256.New(), sha256.New(), "link.c", map[string]bool{}) {
-		t.Fatal("129 input files accepted")
-	}
 }
 
 func TestResultNotPublished(t *testing.T) {
@@ -294,8 +325,8 @@ func TestResultNotPublished(t *testing.T) {
 		t.Run(flag, func(t *testing.T) {
 			t.Setenv(flag, "yes")
 			var stderr bytes.Buffer
-			code := run([]string{"build", "p.chi", "--link", "link.c", "-o", "out"}, &stderr)
-			if flag == "FAIL" && code != 2 || flag != "FAIL" && code != 0 || flag == "WARN" && stderr.String() != "warning\nwarning\n" {
+			code := run([]string{"build", "p.chi", "-o", "out"}, &stderr)
+			if flag == "FAIL" && code != 2 || flag != "FAIL" && code != 0 || flag == "WARN" && stderr.String() != "warning\n" {
 				t.Fatal(code, stderr.String())
 			}
 			resultEntries(t, dir, 0)
@@ -485,11 +516,13 @@ func TestResultACL(t *testing.T) {
 
 func TestResultKey(t *testing.T) {
 	setupResults(t)
-	c, err := filepath.Abs(testFile(t, "program.c", "int main(void) {}", 0600))
+	const cSource = "int main(void) {}"
+	const compilerImage = "old"
+	c, err := filepath.Abs(testFile(t, "program.c", cSource, 0600))
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", "old", 0700)), "darwin/arm64"}
+	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", compilerImage, 0700)), "darwin/arm64"}
 	start := processStart
 	key := func(tools buildTools, o options) resultKey {
 		t.Helper()
@@ -497,7 +530,7 @@ func TestResultKey(t *testing.T) {
 		if !ok {
 			t.Fatal("unexpectedly ineligible")
 		}
-		return k.key
+		return k
 	}
 	old := syscall.Umask(0022)
 	defer syscall.Umask(old)
@@ -505,6 +538,35 @@ func TestResultKey(t *testing.T) {
 	if base != key(tools, options{}) {
 		t.Fatal("unstable key")
 	}
+	t.Run("linked", func(t *testing.T) {
+		if _, ok := tools.buildKey(options{links: []string{"link.c"}}, c, start); ok {
+			t.Fatal("build with link input was eligible for a stored result")
+		}
+	})
+	t.Run("legacy unlinked key", func(t *testing.T) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := tools.executable.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := sha256.New()
+		fmt.Fprintf(h, "Chidoli v0.0.3/2 %s %q %q %q %t %t %t %q",
+			tools.target, tools.cc, cwd, os.Environ(), false, false, false, options{}.links)
+		h.Write(fileStamp(nil, tools.executable.Name(), st, changed(st)))
+		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {
+			t.Fatal("fixture inventory failed")
+		}
+		binary, source := sha256.Sum256([]byte(compilerImage)), sha256.Sum256([]byte(cSource))
+		fmt.Fprint(h, " 755 ")
+		h.Write(binary[:])
+		h.Write(source[:])
+		if want := resultKey(h.Sum(nil)); base != want {
+			t.Errorf("unlinked key = %x, want legacy key %x", base, want)
+		}
+	})
 	record, replay := key(tools, options{record: "trace"}), key(tools, options{replay: "trace"})
 	if record == base || replay == base || record == replay {
 		t.Error("record/replay collision")
