@@ -662,6 +662,7 @@ v0.0.3/06/eval_order_stop_left_before_right.chi
 v0.0.3/06/expected_type_default_contexts_valid.chi
 v0.0.3/06/expected_types_table_valid.chi
 v0.0.3/06/field_access_and_len_valid.chi
+v0.0.3/06/float_literal_long_mantissa_valid.chi
 v0.0.3/06/float_nan_inf_comparisons.chi
 v0.0.3/06/float_print_and_specials.chi
 v0.0.3/06/float_subnormal_and_no_fma.chi

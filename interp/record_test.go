@@ -770,12 +770,16 @@ func wantRecord(record string) bool {
 }
 
 // FuzzRecord checks that the reader accepts exactly the records of 18.2, and
-// that a replay of an accepted one ends as 18.4 says.
+// that a replay of an accepted one gives the output and stop of 18.4.
 func FuzzRecord(f *testing.F) {
 	for _, body := range []string{
 		"", "clock 2\ncall f2 5 true = 3\ncall done =\n", "clock 2\ncall f2 5 true = 3\ncall done =\nclock", "clock 2\ncall f2 5 true",
 		"clock -0\n", "clock 18446744073709551616\n", "clock -9223372036854775809\n", "call f = 0x7f800001\n", "call f 0xfff0000000000000 nan = false\n",
 		"call f = 1 2\n", "call f  =\n", "call 1 =\n", "\n", "clock 1\r\n", "call f 1\n", "clock 1\nprogram " + testHash + "\n",
+		// Replays that end in each way of 18.4.
+		"clock -9223372036854775808\ncall f2 5 true = 255\ncall done =\n", "clock 9223372036854775808\n", "clock 0x0000000000000002\n",
+		"clock 2\ncall f2 5 true = 256\n", "clock 2\ncall f2 5 true = -1\n", "clock 2\ncall f2 5 true =\n", "clock 2\ncall f2 5 false = 3\n",
+		"clock 2\ncall f2 5 true = 3\ncall done = 0\n", "clock 2\ncall f2 5 true = 3\ncall done =\nclock 2\n", "clock 2\ncall f2 5 true = 3\ncall done =",
 	} {
 		f.Add(testHead + body)
 	}
@@ -794,8 +798,49 @@ func FuzzRecord(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stop := Run(cp, RunOptions{Replay: rec}); stop != nil && stop.Code != "R0601" && stop.Code != "R0602" {
-			t.Fatalf("stop %s: %q", place(stop), record)
+		var out strings.Builder
+		stop := Run(cp, RunOptions{Replay: rec, WriteLine: func(b []byte) error {
+			out.Write(b)
+			return nil
+		}})
+		wantOut, wantStop := replayMixedOracle(record)
+		if out.String() != wantOut || place(stop) != wantStop {
+			t.Fatalf("output %q, stop %q, want %q, %q: %q", out.String(), place(stop), wantOut, wantStop, record)
 		}
 	})
+}
+
+// replayMixedOracle gives what a replay of record, which passed the check of
+// 18.4, gives for replayMixedSrc: the output and the stop (18.4).
+func replayMixedOracle(record string) (out, stop string) {
+	_, rest, _ := strings.Cut(record, "\n")
+	_, rest, _ = strings.Cut(rest, "\n")
+	// next takes the next line; it is false if there is none or the line is
+	// incomplete.
+	next := func() (string, bool) {
+		line, after, complete := strings.Cut(rest, "\n")
+		rest = after
+		return line, complete
+	}
+	out = "1\n"
+	line, ok := next()
+	value, isClock := strings.CutPrefix(line, "clock ")
+	if _, err := strconv.ParseInt(value, 10, 64); !ok || !isClock || err != nil {
+		return out, "R0601 7:13"
+	}
+	out += value + "\n"
+	line, ok = next()
+	value, isTwo := strings.CutPrefix(line, "call f2 5 true = ")
+	if _, err := strconv.ParseUint(value, 10, 8); !ok || !isTwo || err != nil {
+		return out, "R0601 9:13"
+	}
+	out += value + "\n"
+	if line, ok = next(); !ok || line != "call done =" {
+		return out, "R0601 11:5"
+	}
+	out += "4\n"
+	if rest != "" {
+		return out, "R0602 5:4"
+	}
+	return out, ""
 }
