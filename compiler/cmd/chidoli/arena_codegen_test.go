@@ -114,7 +114,7 @@ int main(int chd_argc, char **chd_argv) {
 	}
 	exe := filepath.Join(dir, "instrumented")
 	var stderr bytes.Buffer
-	if _, err := interrupts(nil).compileC(cFile, exe, false, &stderr); err != nil {
+	if _, err := interrupts(nil).compileC(compilerName(), cFile, exe, false, &stderr); err != nil {
 		t.Fatalf("instrumented build failed: %v\n%s", err, &stderr)
 	}
 	for _, tc := range []struct {

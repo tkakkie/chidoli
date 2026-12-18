@@ -190,24 +190,20 @@ func TestMissedThreeInARow(t *testing.T) {
 
 func TestExitCodePrecedence(t *testing.T) {
 	tests := []struct {
-		name                                          string
-		hasErr, hasBase, hasReg, linMissed, anyMissed bool
-		want                                          int
+		name                      string
+		hasErr, hasReg, anyMissed bool
+		want                      int
 	}{
-		{"all pass without baseline", false, false, false, false, false, 0},
-		{"target missed without baseline", false, false, false, false, true, 1},
-		{"linearity missed without baseline is 1", false, false, false, true, true, 1},
-		{"all pass with baseline", false, true, false, false, false, 0},
-		{"target missed with baseline is 1", false, true, false, false, true, 1},
-		{"regression wins over target miss", false, true, true, false, true, 3},
-		{"regression alone is 3", false, true, true, false, false, 3},
-		{"linearity missed with baseline wins over 1", false, true, false, true, true, 3},
-		{"error wins over regression", true, true, true, true, true, 2},
-		{"error wins over target miss", true, false, false, false, true, 2},
+		{"all pass", false, false, false, 0},
+		{"target missed, linearity of the generated C and of the front end included, is 1", false, false, true, 1},
+		{"regression wins over target miss", false, true, true, 3},
+		{"regression alone is 3", false, true, false, 3},
+		{"error wins over regression", true, true, true, 2},
+		{"error wins over target miss", true, false, true, 2},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := exitCode(tc.hasErr, tc.hasBase, tc.hasReg, tc.linMissed, tc.anyMissed)
+			got := exitCode(tc.hasErr, tc.hasReg, tc.anyMissed)
 			if got != tc.want {
 				t.Fatalf("exitCode = %d, want %d", got, tc.want)
 			}
@@ -434,5 +430,27 @@ func TestJSONReadWrite(t *testing.T) {
 	}
 	if _, err := readJSON(emptyObj); err == nil {
 		t.Fatal("expected error for JSON missing items")
+	}
+}
+
+// TestCLinearityMissExitStatus follows a miss of the linearity of the
+// generated C, with and without -baseline, to the exit status: it is a missed
+// target, 1, and never a regression, 3.
+func TestCLinearityMissExitStatus(t *testing.T) {
+	for _, baseline := range []bool{false, true} {
+		status, missed, regression := cLinearityOutcome(target4Linear+0.01, baseline)
+		if status != "miss" || !missed || regression {
+			t.Fatalf("baseline=%v: over the target: status %q, missed %v, regression %v; want miss, true, false", baseline, status, missed, regression)
+		}
+		if got := exitCode(false, regression, missed); got != 1 {
+			t.Fatalf("baseline=%v: exit status %d for a linearity miss, want 1", baseline, got)
+		}
+		status, missed, regression = cLinearityOutcome(target4Linear, baseline)
+		if status != "pass" || missed || regression {
+			t.Fatalf("baseline=%v: at the target: status %q, missed %v, regression %v; want pass, false, false", baseline, status, missed, regression)
+		}
+		if got := exitCode(false, regression, missed); got != 0 {
+			t.Fatalf("baseline=%v: exit status %d at the target, want 0", baseline, got)
+		}
 	}
 }

@@ -228,17 +228,17 @@ func TestWorkloadBuildTargets(t *testing.T) {
 	}
 	want := map[string]timed{
 		"LateError 10,000": {"2b: 10,000-line late error", target2b, 1, "error[E4001] late10k.chi:", false},
-		"Appendix A":       {"3: Build Appendix A", target3Sample, 0, "", false},
-		"Appendix B":       {"3: Build Appendix B", target3Sample, 0, "", false},
+		"Appendix A":       {"3: Build Appendix A", 0, 0, "", false},
+		"Appendix B":       {"3: Build Appendix B", 0, 0, "", false},
 		"Appendix C":       {"3: Build Appendix C", target3Sample, 0, "", true},
 		"Program 1,000":    {"3: Build 1,000 lines", target3_1k, 0, "", false},
 		"Program 10,000":   {"3: Build 10,000 lines", target3_10k, 0, "", false},
 	}
 	got := map[string]timed{}
 	for _, w := range buildWorkloads() {
-		if w.buildTarget == 0 {
-			if w.buildLabel != "" || w.wantExit != 0 || w.wantErr != "" {
-				t.Errorf("%s: no build target but label %q, exit %d, error %q", w.name, w.buildLabel, w.wantExit, w.wantErr)
+		if w.buildLabel == "" {
+			if w.buildTarget != 0 || w.wantExit != 0 || w.wantErr != "" {
+				t.Errorf("%s: no build label but target %v, exit %d, error %q", w.name, w.buildTarget, w.wantExit, w.wantErr)
 			}
 			continue
 		}
@@ -246,5 +246,19 @@ func TestWorkloadBuildTargets(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("timed builds:\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// TestBuiltWorkloads checks that the build loop of the report reaches every
+// workload with a build label, including Appendix A and B, which bind no
+// target, and none without one.
+func TestBuiltWorkloads(t *testing.T) {
+	var got []string
+	for _, w := range builtWorkloads(buildWorkloads()) {
+		got = append(got, w.name)
+	}
+	want := []string{"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Program 1,000", "Program 10,000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("built workloads = %q, want %q", got, want)
 	}
 }
