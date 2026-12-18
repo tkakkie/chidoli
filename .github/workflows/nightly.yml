@@ -107,14 +107,15 @@ jobs:
           exit "$status"
 
   # A shared runner is not the reference machine (D19, D26), so compile-time
-  # targets are scaled by its speed and a missed one (status 1), the
-  # linearity of the front end and of the generated C included, is only
-  # shown, until it is missed in three nightly runs in a row; a pull request
-  # has no earlier runs, so it only shows. The compile time is also measured
-  # in turns with that of the last passing nightly (a pull request: with
-  # main); a reproduced slowdown fails (status 3), and so does a benchmark
-  # that cannot measure (status 2). See docs/design/compile-time.md and
-  # bench/README.md. The run-time benchmark only reports.
+  # targets are scaled by its speed. A missed target (status 1), the
+  # linearity of the front end and of the generated C included, is reported
+  # in the summary and fails only when missed in three nightly runs in a
+  # row; a pull request has no earlier runs, so there it is only reported.
+  # The compile time is also measured in turns with that of the last passing
+  # nightly (a pull request: with main); a reproduced slowdown fails
+  # (status 3), and so does a benchmark that cannot measure (status 2). See
+  # docs/design/compile-time.md and bench/README.md. The run-time benchmark
+  # only reports.
   bench:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
