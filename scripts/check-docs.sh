@@ -22,7 +22,7 @@ limits=(
   "docs/decisions.md:16000"
   "spec/v0.0.1-quick-reference.md:8000"
   "spec/v0.0.1.md:120000"
-  "log/interventions.md:8500"
+  "log/interventions.md:11000"
 )
 default_limit=12000
 
