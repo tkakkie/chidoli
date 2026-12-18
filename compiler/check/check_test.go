@@ -10,8 +10,6 @@ import (
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
-// Check stops at the first failing phase. Commands use the section 17
-// report returned by Copies and Translate.
 func Check(program *ast.Program) *lexer.Diagnostic {
 	_, first := analyze(program)
 	return first
@@ -22,39 +20,11 @@ func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 }
 
 func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *lexer.Diagnostic) {
-	var first *lexer.Diagnostic
-	c := newChecker(program, func(d lexer.Diagnostic) {
-		if first == nil {
-			first = &d
-		}
-	})
-	c.copies = copies
-	c.declare(program)
-	if first != nil {
-		return c, first
+	c, ds := analyzeAll(program, copies)
+	if ds != nil {
+		return c, &ds.Diagnostic
 	}
-	order := c.cycles(program.Decls)
-	if first != nil {
-		return c, first
-	}
-	c.prepare(order)
-	c.sizeDeclarations(program)
-	if first != nil {
-		return c, first
-	}
-	c.evaluateGlobals(program)
-	if first == nil {
-		c.bodyInfo = newBodyInfo(program)
-		c.checkBodies(program)
-		if first != nil && first.Code == "E4026" {
-			first.Help = c.missingHelp()
-		}
-	}
-	if first == nil {
-		c.literals = nil
-		first = c.checkFlow(program)
-	}
-	return c, first
+	return c, nil
 }
 
 func parse(t *testing.T, source string) *ast.Program {
@@ -352,20 +322,11 @@ func TestFirstDeclarationDiagnostic(t *testing.T) {
 	}
 }
 
-func TestDeclarationErrorsPrecedeBodyErrors(t *testing.T) {
-	for _, tc := range []struct{ declaration, code string }{
-		{"let x: i32 = @true", "E4001"},
-		{"let a: [2]i32 = zeroed()\nlet b = @a", "E6001"},
-		{"fn f(x: [1 @/ 0]i32) {}", "E7001"},
-	} {
-		t.Run(tc.code, func(t *testing.T) {
-			source, at := marked(t, "fn main() {\n    print(missing)\n}\n"+tc.declaration)
-			got := Check(parse(t, source))
-			if got == nil || got.Code != tc.code || got.Position != at {
-				t.Errorf("got %#v, want %s at %v", got, tc.code, at)
-			}
-		})
-	}
+func TestBodyErrorsBeforeLaterDeclarations(t *testing.T) {
+	const body = "fn main() {\n    print(missing)\n}\n"
+	checkDiagnostics(t, body+"let x: i32 = true", "E3001@2:11 E4001@4:14")
+	checkDiagnostics(t, body+"let a: [2]i32 = zeroed()\nlet b = a", "E3001@2:11 E6001@5:9")
+	checkDiagnostics(t, body+"fn f(x: [1 / 0]i32) {}", "E3001@2:11 E7001@4:12")
 }
 
 func TestAcceptedDeclarations(t *testing.T) {

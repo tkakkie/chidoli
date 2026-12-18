@@ -66,21 +66,15 @@ func (c *checker) globalValue(d *ast.Binding) *value {
 	}
 	if g.evaluated {
 		g.initializer = expression{}
-		c.replay(d)
 		return g.value
 	}
-	if c.preparing {
-		defer c.finishCapture(d, c.startCapture())
+	if _, bad := c.problems[d]; bad || c.layout(g.typ) == 0 {
+		g.initializer = expression{}
+		g.evaluated = true
+		return nil
 	}
-	if c.problems != nil {
-		if _, bad := c.problems[d]; bad || c.layout(g.typ) == 0 {
-			g.initializer = expression{}
-			g.evaluated = true
-			return nil
-		}
-		defer func(outer *global) { c.evaluating = outer }(c.evaluating)
-		c.evaluating = g
-	}
+	defer func(outer *global) { c.evaluating = outer }(c.evaluating)
+	c.evaluating = g
 	g.value = c.evaluate(g.initializer)
 	g.initializer = expression{}
 	g.evaluated = true
@@ -97,18 +91,13 @@ func (c *checker) ready(e expression) bool {
 			return false
 		}
 		if e.global != nil {
-			if c.problems != nil {
-				input := c.globals[e.global]
-				if c.evaluating == nil {
-					input.needed = true // array length
-				} else {
-					c.evaluating.inputs = append(c.evaluating.inputs, input)
-				}
+			input := c.globals[e.global]
+			if c.evaluating == nil {
+				input.needed = true // array length
+			} else {
+				c.evaluating.inputs = append(c.evaluating.inputs, input)
 			}
 			if c.globalValue(e.global) == nil {
-				if c.problems == nil {
-					return false
-				}
 				// Still record every other input needed by this length.
 				ready = false
 			}

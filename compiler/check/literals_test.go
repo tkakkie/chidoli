@@ -71,3 +71,45 @@ func TestLiteralKindCachesNestedExpressions(t *testing.T) {
 		}
 	}
 }
+
+// 6.3. Cancel the decimal shift before rounding, including a nonzero
+// digit far beyond the midpoint between 1 and its successor.
+func TestLongFloatLiteral(t *testing.T) {
+	zeros := strings.Repeat("0", 99999)
+	for _, tc := range []struct {
+		width, midpoint string
+		next            float64
+	}{
+		{"f32", "1.000000059604644775390625", 1 + 0x1p-23},
+		{"f64", "1.00000000000000011102230246251565404236316680908203125", 1 + 0x1p-52},
+	} {
+		for _, test := range []struct {
+			name, literal string
+			want          float64
+		}{
+			{"fraction", "0." + zeros + "1e100000", 1},
+			{"integer", "10" + zeros + ".0E-100_000", 1},
+			{"tie", tc.midpoint + zeros + "e0", 1},
+			{"above", tc.midpoint + zeros + "1e0", tc.next},
+			{"underflow", "1.0e-" + strings.Repeat("9", 100), 0},
+			{"zero", "0.0e" + strings.Repeat("9", 100), 0},
+		} {
+			t.Run(tc.width+"/"+test.name, func(t *testing.T) {
+				p := parse(t, "let x: "+tc.width+" = "+test.literal+"\n\nfn main() {}\n")
+				c, ds := analyzeAll(p, nil)
+				if ds != nil {
+					t.Fatal(ds.Format("test.chi"))
+				}
+				if got := c.globals[p.Decls[0].(*ast.Binding)].value.float; got != test.want {
+					t.Errorf("got %g, want %g", got, test.want)
+				}
+			})
+		}
+		t.Run(tc.width+"/overflow", func(t *testing.T) {
+			d := Check(parse(t, "let x: "+tc.width+" = 0."+zeros+"1e100400\n\nfn main() {}\n"))
+			if d == nil || d.Code != "E4004" {
+				t.Errorf("got %v, want E4004", d)
+			}
+		})
+	}
+}

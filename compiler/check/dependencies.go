@@ -5,20 +5,12 @@ import "github.com/tkakkie/chidoli/compiler/ast"
 func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	containment := make(map[ast.Decl][]ast.Decl)
 	dependencies := make(map[ast.Decl][]ast.Decl)
-	// Forbidden views are not containment edges. Order their elements too,
-	// so recovery never has to recurse down an unbounded declaration chain.
-	views := make(map[ast.Decl]ast.Type)
 	var nodes []ast.Decl
 	for _, decl := range decls {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
-		element := func(target ast.Decl, view ast.Type) {
-			if view != nil && c.problems != nil {
-				return // A forbidden view cannot contribute containment.
-			}
+		element := func(target ast.Decl) {
 			add(target)
-			if view != nil {
-				views[decl] = view
-			} else if _, global := decl.(*ast.Binding); !global {
+			if _, global := decl.(*ast.Binding); !global {
 				containment[decl] = append(containment[decl], target)
 			}
 		}
@@ -33,16 +25,16 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 			}
 			if u, ok := d.(*ast.Union); ok {
 				for _, item := range c.records[u].cases {
-					c.typeReferences(item.Payload, nil, length, element)
+					c.typeReferences(item.Payload, length, element)
 				}
 			} else {
 				for _, field := range c.fields[d.(*ast.Struct)] {
-					c.typeReferences(field.Type, nil, length, element)
+					c.typeReferences(field.Type, length, element)
 				}
 			}
 		case *ast.Binding:
 			nodes = append(nodes, d)
-			c.typeReferences(d.Type, nil, add, element)
+			c.typeReferences(d.Type, add, element)
 			if d.Value != nil {
 				c.references(d.Value, add)
 			}
@@ -79,11 +71,6 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		}
 		var first *ast.Binding
 		for _, d := range component {
-			c.current = d
-			if view := views[d]; view != nil {
-				c.error(view.Position(), "E4020", "type is not allowed here", "")
-				return
-			}
 			if g, ok := d.(*ast.Binding); ok {
 				c.cyclic[g] = true
 				c.globals[g].typing, c.globals[g].evaluated = true, true
@@ -137,28 +124,30 @@ func earlier(a, b ast.Node) bool {
 	return x.Line < y.Line || x.Line == y.Line && x.Column < y.Column
 }
 
-func (c *checker) typeReferences(t, view ast.Type, length func(ast.Decl), element func(ast.Decl, ast.Type)) {
+// A forbidden view still has syntactic length dependencies, but its
+// elements cannot contribute containment edges.
+func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
 	for {
 		switch n := t.(type) {
 		case nil:
 			return
 		case *ast.NamedType:
 			d := c.names[n.Name.Text]
-			if typ := c.records[d]; typ != nil && (typ.record != nil || typ.union != nil) {
-				element(d, view)
+			if typ := c.records[d]; element != nil && typ != nil && (typ.record != nil || typ.union != nil) {
+				element(d)
 			}
 			return
 		case *ast.ArrayType:
 			c.references(n.Length, length)
 			t = n.Elem
 		case *ast.SliceType:
-			t, view = n.Elem, n
+			t, element = n.Elem, nil
 		case *ast.ListType:
-			t, view = n.Elem, n
+			t, element = n.Elem, nil
 		case *ast.OptionType:
 			t = n.Elem
 		case *ast.ResultType:
-			c.typeReferences(n.Elem, view, length, element)
+			c.typeReferences(n.Elem, length, element)
 			t = n.Error
 		default:
 			panic("unexpected type syntax")

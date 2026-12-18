@@ -466,7 +466,7 @@ func TestDiagnosticLimit(t *testing.T) {
 		if n > 20 {
 			fmt.Fprintf(&want, "more errors: %d\n", n-20)
 		}
-		_, ds := Copies(parse(t, source.String()))
+		_, ds := Notices(parse(t, source.String()), nil, false)
 		if ds == nil || ds.Format("p.chi")+"\n" != want.String() {
 			t.Errorf("17.3: wrong report for %d errors: %+v", n, ds)
 		}
@@ -589,5 +589,25 @@ fn main() {
 `
 			checkDiagnostics(t, source, "E9001@5:5 E7001@6:16 E7001@7:16")
 		}
+	}
+}
+
+// 5.2. A discarded field still needs its length after the global size cutoff.
+func TestDiscardedFieldLength(t *testing.T) {
+	for _, typ := range []string{"i32", "S"} {
+		checkDiagnostics(t, `let big1: [16777216]u8 = zeroed()
+let big2: [16777216]u8 = zeroed()
+let big3: [16777216]u8 = zeroed()
+let big4: [16777216]u8 = zeroed()
+let big5: [1]u8 = zeroed()
+let n: i64 = 1 / 0
+
+struct S {
+    x: `+typ+`
+    x: [n]u8
+}
+
+fn main() {}
+`, "E9001@5:5 E7001@6:16 E3002@10:5")
 	}
 }

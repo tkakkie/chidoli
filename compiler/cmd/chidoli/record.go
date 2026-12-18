@@ -49,6 +49,9 @@ func (o options) checkRecordTarget(info os.FileInfo) error {
 	conflict := errors.New("--record must be distinct from inputs and standard output and error")
 	for _, path := range append([]string{o.source}, o.links...) {
 		other, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
