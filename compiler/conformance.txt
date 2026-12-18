@@ -830,6 +830,7 @@ v0.0.3/06/field_len_on_struct.chi
 v0.0.3/06/field_on_primitive.chi
 v0.0.3/06/field_unknown_array.chi
 v0.0.3/06/field_unknown_struct.chi
+v0.0.3/06/float_literal_long_mantissa_valid.chi
 v0.0.3/06/float_nan_inf_comparisons.chi
 v0.0.3/06/float_print_and_specials.chi
 v0.0.3/06/float_subnormal_and_no_fma.chi
