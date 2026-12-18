@@ -15,8 +15,12 @@ import (
 )
 
 const (
-	recordName    = "run.rec"
-	cutRecordName = "cut.rec"
+	recordName       = "run.rec"
+	cutRecordName    = "cut.rec"
+	misfitRecordName = "misfit.rec"
+	// misfitLine stands for the first call line in misfit.rec. No program declares
+	// a function of that name (4.8), so the call that takes it stops (18.4).
+	misfitLine = "call chd_not_recorded =\n"
 )
 
 // replayer is an implementation that replays records.
@@ -99,7 +103,7 @@ func recordValuesFit(line string) bool {
 
 // recordHead gives the first two lines of a record of the source (18.2).
 func recordHead(source []byte) string {
-	return fmt.Sprintf("chidoli-record v0.0.3\nprogram %x\n", sha256.Sum256(source))
+	return fmt.Sprintf("chidoli-record %s\nprogram %x\n", currentVersion().record, sha256.Sum256(source))
 }
 
 // checkRecordForm checks that the compiler wrote the record of the source as 18.2 says.
@@ -135,20 +139,51 @@ func cutBeforeFirstCall(record string) (cut, name string) {
 }
 
 var (
-	externDeclRe = regexp.MustCompile(`(?m)^extern "([^"]*)" fn ([a-z0-9_]+)\(`)
+	externDeclRe = regexp.MustCompile(`(?m)^extern "((?:[^"\\]|\\.)*)" fn ([a-z0-9_]+)\(`)
 	callStartRe  = regexp.MustCompile(`^([a-z0-9_]+)\(`)
 )
+
+// decodeEscapes gives the value of the text of a valid string literal (2.14),
+// which is the name in C that 4.8 compares.
+func decodeEscapes(text string) string {
+	var b strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' || i+1 == len(text) {
+			b.WriteByte(text[i])
+			continue
+		}
+		i++
+		switch text[i] {
+		case 'n':
+			b.WriteByte('\n')
+		case 't':
+			b.WriteByte('\t')
+		case 'u':
+			digits, _, _ := strings.Cut(text[i+1:], "}") // "{" and the digits
+			code, _ := strconv.ParseUint(strings.TrimPrefix(digits, "{"), 16, 32)
+			b.WriteRune(rune(code))
+			i += len(digits) + 1
+		default: // \\ and \"
+			b.WriteByte(text[i])
+		}
+	}
+	return b.String()
+}
 
 // checkStopAtCall checks that stderr is one stop line with R0601 (18.4) at a call
 // of the external function that has the given name in C, and gives its place.
 func checkStopAtCall(stderr, baseName string, source []byte, cName string) (string, error) {
 	prefix := fmt.Sprintf("stop[R0601] %s:", baseName)
-	if err := checkStopDiagnostic(stderr, prefix); err != nil {
-		return "", err
+	first := firstLine(stderr)
+	if !strings.HasPrefix(first, prefix) {
+		return "", fmt.Errorf("stderr first line does not start with %q", prefix)
 	}
-	parts := strings.SplitN(strings.TrimPrefix(stderr, prefix), ":", 3)
+	parts := strings.SplitN(strings.TrimPrefix(first, prefix), ":", 3)
 	if len(parts) != 3 {
 		return "", errors.New("the stop line has no line and column (13.2)")
+	}
+	if err := checkStopDiagnostic(stderr, prefix+parts[0]+":"+parts[1]+":"); err != nil {
+		return "", err
 	}
 	line, err1 := strconv.Atoi(parts[0])
 	column, err2 := strconv.Atoi(parts[1])
@@ -162,7 +197,7 @@ func checkStopAtCall(stderr, baseName string, source []byte, cName string) (stri
 		return "", fmt.Errorf("no call begins at %d:%d", line, column)
 	}
 	for _, decl := range externDeclRe.FindAllStringSubmatch(string(source), -1) {
-		if decl[1] == cName && decl[2] == called[1] {
+		if decodeEscapes(decl[1]) == cName && decl[2] == called[1] {
 			return parts[0] + ":" + parts[1], nil
 		}
 	}
@@ -239,6 +274,9 @@ func (r testRunner) runExternReplays(workDir, baseName string, source []byte, hd
 	if err := os.WriteFile(filepath.Join(workDir, cutRecordName), []byte(cut), 0o644); err != nil {
 		return err
 	}
+	if err := os.WriteFile(filepath.Join(workDir, misfitRecordName), []byte(cut+misfitLine), 0o644); err != nil {
+		return err
+	}
 	var firstPlace, firstOut string
 	for i, p := range r.replayers() {
 		res := r.replay(p, workDir, baseName, cutRecordName)
@@ -254,6 +292,18 @@ func (r testRunner) runExternReplays(workDir, baseName string, source []byte, hd
 		}
 		if err := checkOutputStart(res, hdr); err != nil {
 			return fail(err)
+		}
+		// A call of that name can come later too: the first one is where the line
+		// that stands for it does not fit (18.4).
+		misfit := r.replay(p, workDir, baseName, misfitRecordName)
+		if err := r.checkExecOK(misfit, 101, "run with a first call line that does not fit", nil); err != nil {
+			return fail(err)
+		}
+		if first, _ := checkStopAtCall(misfit.stderr, baseName, source, cName); first != place {
+			return fail(errors.New(formatFailure(fmt.Sprintf("it stops at %s, not at the first call, where a line that does not fit stops it", place), misfit, nil)))
+		}
+		if misfit.stdout != res.stdout {
+			return fail(errors.New(formatFailure("stdout differs from that of the replay where the first call line does not fit", misfit, &res.stdout)))
 		}
 		if i == 0 {
 			firstPlace, firstOut = place, res.stdout
@@ -280,7 +330,7 @@ func (r testRunner) runExternReplays(workDir, baseName string, source []byte, hd
 const (
 	fakeCallSource = "// rule: 10.9\n// expect: run\n// stdout:\n// 0\n// 3\n// end\n" +
 		"extern \"abs\" fn absolute(x: i32) -> i32\n\nextern \"labs\" fn other(x: i32)\n\n" +
-		"fn main() {\n    print(clock_ns())\n    print(absolute(-3))\n    other(1)\n}\n"
+		"fn main() {\n    print(clock_ns())\n    print(absolute(-3))\n    other(absolute(-4))\n}\n"
 	fakeNoCallSource = "// rule: 10.9\n// expect: run\n// stdout:\n// 0\n// end\n" +
 		"extern \"abs\" fn absolute(x: i32) -> i32\n\nfn main() {\n    print(clock_ns())\n}\n"
 )
@@ -361,12 +411,24 @@ func TestExternHelperProcess(t *testing.T) {
 			stop = strings.Replace(stop, "13:11", "7:17", 1)
 		case is("cut_other_function"):
 			stop = strings.Replace(stop, "13:11", "14:5", 1)
+		case is("cut_later_call"):
+			stop = strings.Replace(stop, "13:11", "14:11", 1)
+		case is("cut_no_message"):
+			stop = strings.Replace(stop, " no line left", "", 1)
 		case is(impl + "_cut_stdout"):
 			end(101, "", stop)
 		case is("cut_stdout"):
 			end(101, "0\n4\n", stop)
 		}
 		end(101, "0\n", stop)
+	case "sample.chi --replay misfit.rec":
+		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != recordHead(source)+"clock 0\n"+misfitLine {
+			end(3, "", "the first call line is not replaced")
+		}
+		if is("misfit_stdout") {
+			end(101, "", "stop[R0601] sample.chi:13:11: does not fit\n")
+		}
+		end(101, "0\n", "stop[R0601] sample.chi:13:11: does not fit\n")
 	case "sample.chi --virtual-clock":
 		if calls && !is("plain_goes_on") {
 			switch fault {
@@ -461,6 +523,9 @@ func TestRunnerExternal(t *testing.T) {
 		{"interpreter_cut_place", "is not one of the external function", onCompiler},
 		{"cut_place", "is not one of the external function", onCompiler},
 		{"cut_other_function", "is not one of the external function", onCompiler},
+		{"cut_later_call", "not at the first call", onCompiler},
+		{"misfit_stdout", "where the first call line does not fit", onCompiler},
+		{"cut_no_message", "no space and message", onCompiler},
 		{"compiler_cut_declaration", "no call begins", onCompiler},
 		{"compiler_cut_stdout", "stdout differs", onCompiler},
 		{"interpreter_cut_stdout", "stdout differs", onCompiler},
@@ -548,6 +613,15 @@ func TestRecordHelpers(t *testing.T) {
 	}
 	if err := checkRecordForm(head, []byte("fn main() { }\n")); err == nil {
 		t.Error("checkRecordForm accepted the hash of another program")
+	}
+
+	// 4.8 compares the value of the string, so escapes are decoded.
+	if got, want := decodeEscapes(`a\\b\"c\n\t\u{61}\u{1F600}d`), "a\\b\"c\n\ta\U0001F600d"; got != want {
+		t.Errorf("decodeEscapes = %q, want %q", got, want)
+	}
+	escaped := []byte("extern \"\\u{61}b\\u{73}\" fn absolute(x: i32) -> i32\n\nfn main() {\n    print(absolute(-3))\n}\n")
+	if place, err := checkStopAtCall("stop[R0601] e.chi:4:11: no line left\n", "e.chi", escaped, "abs"); err != nil || place != "4:11" {
+		t.Errorf("checkStopAtCall with an escape in the name in C = (%q, %v), want 4:11", place, err)
 	}
 
 	for _, tc := range []struct{ body, wantCut, wantName string }{

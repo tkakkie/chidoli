@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -47,8 +48,10 @@ import (
 // command has ended or the anchor has failed meanwhile. A command that cannot
 // be started gives 127.
 // If a process scan fails, the command's process group is still stopped. A
-// scan that takes longer than two seconds counts as failed: its ps is killed,
-// and until that has really ended, no other one is started.
+// scan is ps, reading its list and, on Linux, files in /proc, under one
+// deadline of two seconds at most. One that takes longer counts as failed:
+// its ps is killed, what it finds later is dropped, and until it has really
+// ended, no other one is started.
 // The command's process group is kept by an anchor process until the end,
 // so its number is never reused while it may be signalled; processes are
 // known by PID and start time (on Linux in clock ticks).
@@ -58,9 +61,13 @@ import (
 // stop has ended after <grace> and about six seconds. Works on Linux and macOS.
 //
 // One kind of process can be missed: one that leaves the command's process
-// group and loses its parent before the first scan after its start, which
-// takes about half a second. On Linux it must also have cleared its
-// environment. Catching those needs containment by the system.
+// group and loses its parent before a scan sees it. A scan starts about half
+// a second after the previous one ended, and a scan may take two seconds, so
+// one that has just started may miss it and the next one see it up to about
+// three seconds later. At the start of the command, the first scan comes only
+// once the anchor has answered, so up to ten seconds; while a scan hangs, none
+// comes. On Linux it must also have cleared its environment. Catching those
+// needs containment by the system.
 type supervisor struct {
 	pid    int            // the command, and its process group
 	anchor int            // keeps the process group; 0 if it did not start
@@ -284,12 +291,118 @@ type process struct {
 	start              string
 }
 
-// A scanner runs ps, one at a time.
+// A scanner runs one process scan at a time.
 type scanner struct {
 	hung chan error // of a killed ps that has not ended yet; nil if none
+	// mu is held while ps starts, so that a scan given up on is not missed
+	// at that moment; running is the ps of the scan, while it runs.
+	mu      sync.Mutex
+	running *os.Process
+	// busy gives the result of a scan that took too long, once it has ended;
+	// nil if none. The result is dropped.
+	busy chan scanned
+	read func(string) ([]byte, error) // os.ReadFile; changed only by tests
 }
 
-var errHung = errors.New("ps took too long")
+// scanned is what one scan found: the live processes and, on Linux, those
+// that carry the mark.
+type scanned struct {
+	all    []process
+	marked map[int]bool
+	err    error
+}
+
+var errHung = errors.New("the process scan took too long")
+
+// scan lists the live processes and those that carry mark. All its work
+// (running ps, reading its list and reading the files in /proc) must end
+// before until, and at most scanWait after the scan starts; otherwise the
+// scan counts as failed (errHung). The work runs apart from the caller, so
+// that a read that hangs cannot hold the caller: while one that took too
+// long has not ended, no other one starts, and its result is dropped. Only
+// the caller changes what the supervisor knows.
+func (s *scanner) scan(mark string, until time.Time) scanned {
+	if s.busy != nil {
+		select {
+		case <-s.busy:
+			s.busy = nil
+		default:
+			return scanned{err: errHung}
+		}
+	}
+	until = earliest(until, time.Now().Add(scanWait))
+	left := time.Until(until)
+	if left <= 0 {
+		return scanned{err: errHung}
+	}
+	done := make(chan scanned, 1)
+	go func() { done <- s.collect(mark, until) }()
+	r, ok := within(done, left)
+	if !ok {
+		s.giveUp()
+		s.busy = done
+		return scanned{err: errHung}
+	}
+	return r
+}
+
+// giveUp kills the ps of a scan that took too long. Its own deadline is the
+// same, but the supervisor may end before that is seen. A ps that is still
+// starting gets pipeWait to start; one that takes longer is killed by its
+// scan once it has started, if the supervisor still runs.
+func (s *scanner) giveUp() {
+	for end := time.Now().Add(pipeWait); !s.mu.TryLock(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			return
+		}
+	}
+	defer s.mu.Unlock()
+	if s.running != nil {
+		_ = s.running.Kill()
+	}
+}
+
+func earliest(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// collect does the work of one scan; nothing else runs it meanwhile. It
+// gives up once until has come.
+func (s *scanner) collect(mark string, until time.Time) scanned {
+	all, err := s.list(until)
+	if err != nil {
+		return scanned{err: err}
+	}
+	return s.inspect(all, mark, until)
+}
+
+// inspect reads /proc for each process listed. It checks the time after
+// every read, so that at most one read runs past until, and only work that
+// ended before until counts.
+func (s *scanner) inspect(all []process, mark string, until time.Time) scanned {
+	late := func() bool { return !time.Now().Before(until) }
+	if late() {
+		return scanned{err: errHung}
+	}
+	marked := map[int]bool{}
+	for i, p := range all {
+		// ps gives start times in seconds; Linux also gives clock ticks.
+		all[i].start += s.ticks(p.pid)
+		if late() {
+			return scanned{err: errHung}
+		}
+		if s.marked(p.pid, mark) {
+			marked[p.pid] = true
+		}
+		if late() {
+			return scanned{err: errHung}
+		}
+	}
+	return scanned{all: all, marked: marked}
+}
 
 // run returns the output of ps and its PID, or errHung if it has not ended
 // at that time or after scanWait.
@@ -312,12 +425,24 @@ func (s *scanner) run(ps *exec.Cmd, until time.Time) (string, int, error) {
 	// would not return before that child ends. With it, Wait gives
 	// ErrWaitDelay: the list may be cut off, so the scan has failed.
 	ps.WaitDelay = pipeWait
-	if err := ps.Start(); err != nil {
+	s.mu.Lock()
+	err := ps.Start()
+	if err == nil {
+		s.running = ps.Process
+	}
+	s.mu.Unlock()
+	if err != nil {
 		return "", 0, err
 	}
+	defer func() {
+		s.mu.Lock()
+		s.running = nil
+		s.mu.Unlock()
+	}()
 	ended := make(chan error, 1)
 	go func() { ended <- ps.Wait() }()
-	err, ok := within(ended, left)
+	// Starting it may have taken some of the time.
+	err, ok := within(ended, min(time.Until(until), left))
 	if !ok {
 		_ = ps.Process.Kill()
 		s.hung = ended
@@ -330,19 +455,20 @@ func (s *scanner) run(ps *exec.Cmd, until time.Time) (string, int, error) {
 }
 
 // within waits for a result, which counts also if it comes just at the end.
-func within(ended <-chan error, wait time.Duration) (error, bool) {
+func within[T any](ended <-chan T, wait time.Duration) (T, bool) {
 	late := time.NewTimer(wait)
 	defer late.Stop()
 	select {
-	case err := <-ended:
-		return err, true
+	case r := <-ended:
+		return r, true
 	case <-late.C:
 	}
 	select {
-	case err := <-ended:
-		return err, true
+	case r := <-ended:
+		return r, true
 	default:
-		return nil, false
+		var none T
+		return none, false
 	}
 }
 
@@ -365,8 +491,7 @@ func (s *scanner) list(until time.Time) ([]process, error) {
 		if err != nil || n[0] == self {
 			continue
 		}
-		// ps gives start times in seconds; Linux also gives clock ticks.
-		all = append(all, process{n[0], n[1], n[2], strings.Join(f[4:], " ") + ticks(n[0])})
+		all = append(all, process{n[0], n[1], n[2], strings.Join(f[4:], " ")})
 	}
 	if len(all) == 0 {
 		return nil, errors.New("ps listed nothing")
@@ -374,9 +499,16 @@ func (s *scanner) list(until time.Time) ([]process, error) {
 	return all, nil
 }
 
+func (s *scanner) readFile(name string) ([]byte, error) {
+	if s.read != nil {
+		return s.read(name)
+	}
+	return os.ReadFile(name)
+}
+
 // ticks returns the start time in /proc/<pid>/stat, or "" without one.
-func ticks(pid int) string {
-	stat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
+func (s *scanner) ticks(pid int) string {
+	stat, err := s.readFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return ""
 	}
@@ -390,9 +522,9 @@ func ticks(pid int) string {
 }
 
 // marked reports whether the process carries the mark (only on Linux).
-func (s *supervisor) marked(pid int) bool {
-	env, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
-	return err == nil && strings.Contains("\x00"+string(env), "\x00"+s.mark+"=1\x00")
+func (s *scanner) marked(pid int, mark string) bool {
+	env, err := s.readFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
+	return err == nil && strings.Contains("\x00"+string(env), "\x00"+mark+"=1\x00")
 }
 
 // members returns the live processes that are ours, and notes them: the
@@ -401,7 +533,8 @@ func (s *supervisor) marked(pid int) bool {
 // and of the supervisor (one that was orphaned keeps its children). It
 // returns none if the scan fails or has not ended at that time.
 func (s *supervisor) members(until time.Time) []int {
-	all, err := s.scans.list(until)
+	found := s.scans.scan(s.mark, until)
+	all, err := found.all, found.err
 	s.scanOK = err == nil
 	if err != nil {
 		if !s.warned {
@@ -417,7 +550,7 @@ func (s *supervisor) members(until time.Time) []int {
 	for _, p := range all {
 		children[p.parent] = append(children[p.parent], p.pid)
 		start[p.pid] = p.start
-		if p.group == s.pid || s.known[p.pid] == p.start || s.marked(p.pid) {
+		if p.group == s.pid || s.known[p.pid] == p.start || found.marked[p.pid] {
 			queue = append(queue, p.pid)
 		}
 	}

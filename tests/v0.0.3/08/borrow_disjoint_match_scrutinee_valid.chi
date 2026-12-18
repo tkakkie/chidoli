@@ -1,0 +1,33 @@
+// rule: 8.7, 15.5
+// expect: run
+// stdout:
+// 11
+// 11
+// 10
+// end
+union Shape {
+    Dot
+    Size(i32)
+}
+
+struct Pair {
+    a: i32
+    b: i32
+}
+
+fn grow(n: mut i32, by: i32) -> Shape {
+    n += by
+    return Shape.Size(n)
+}
+
+fn main() {
+    var p = Pair{a: 1, b: 10}
+    match grow(mut p.a, p.b) {
+        Shape.Dot {}
+        Shape.Size(s) {
+            print(s)
+        }
+    }
+    print(p.a)
+    print(p.b)
+}
