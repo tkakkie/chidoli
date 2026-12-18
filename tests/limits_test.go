@@ -605,6 +605,21 @@ func TestRunLimitCase(t *testing.T) {
 	}
 }
 
+// TestFmtReports pins, apart from the runner, which codes of the limit programs
+// fmt --check gives (13.3, 16.3): those of phases 1 to 3, not the E4020 of phase 4
+// that the nested type brackets at the limit give under check.
+func TestFmtReports(t *testing.T) {
+	t.Parallel()
+	for code, want := range map[string]bool{"E9001": true, "E1001": true, "E2001": true, "E2010": true, "E4020": false, "E3001": false, "E7001": false} {
+		if got := fmtReports(code); got != want {
+			t.Errorf("fmtReports(%q) = %v, want %v", code, got, want)
+		}
+	}
+	if tc := genNestedTypeBrackets(limitBrackets); tc.code != "E4020" || fmtReports(tc.code) {
+		t.Errorf("%s: code %s, want E4020, which fmt --check does not give", tc.name, tc.code)
+	}
+}
+
 // TestRunLimitCommandCase checks that runLimitCommandCase accepts a command that
 // does what 15.7 asks for with each program of generateLimitCases and sees each
 // fault: a program at the limit refused, the first case, arm or parameter past it
