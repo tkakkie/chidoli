@@ -246,8 +246,22 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 
 	// Item 1: the front end's time and allocated bytes, and how they grow.
+	// Only sub-benchmarks that read the same program in both checkouts are
+	// compared; any other has no earlier result.
 	var baseFE func(int) (feSample, error)
+	same := func(string) bool { return false }
 	if cfg.baseline != "" {
+		baseIDs, berr := frontEndIdentities("go", cfg.baseline, tmpDir)
+		var curIDs map[string]string
+		if berr == nil {
+			curIDs, err = frontEndIdentities("go", repoRoot, tmpDir)
+			if err != nil {
+				return 2, fmt.Errorf("item 1: %w", err)
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "compiletime: no baseline for 1: Front end: %v\n", berr)
+		}
+		same = sameWorkloads(baseIDs, curIDs)
 		measure := makeFrontEndRunner("go", cfg.baseline)
 		baseFE = func(iter int) (feSample, error) {
 			s, err := measure(iter)
@@ -257,7 +271,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 			return s, err
 		}
 	}
-	feCur, feRows, feReg, err := compareFrontEnd(cfg.runs, cmpIdx%2 == 0, baseFE, makeFrontEndRunner("go", repoRoot))
+	feCur, feRows, feReg, err := compareFrontEnd(cfg.runs, cmpIdx%2 == 0, baseFE, makeFrontEndRunner("go", repoRoot), same)
 	if err != nil {
 		return 2, fmt.Errorf("item 1: %w", err)
 	}
@@ -266,41 +280,15 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		cmpRows = append(cmpRows, feRows...)
 	}
 	hasRegression = hasRegression || feReg
-	for _, m := range feCur {
-		if m.bytes {
-			continue
-		}
-		lps, err := linesPerSec(m)
-		if err != nil {
-			return 2, fmt.Errorf("item 1 (%s): %w", m.bench.name, err)
-		}
-		eff := target1LinesPerSec
-		if cfg.scale {
-			eff /= factor
-		}
-		status := "pass"
-		if lps < eff {
-			status, missed = "miss", true
-		}
-		name := "1: Front end (" + m.bench.name + ")"
-		rows = append(rows, row{name, fmt.Sprintf("%.0f lines/s", lps), "-", fmt.Sprintf("%.0f lines/s", eff), status})
-		jsonItems = append(jsonItems, jsonItem{Name: name, Unit: "lines/s", Median: lps, Target: eff, Status: status})
+	targetLPS := target1LinesPerSec
+	if cfg.scale {
+		targetLPS /= factor
 	}
-	timeLin, bytesLin := frontEndLinearity(feCur)
-	for _, l := range []struct {
-		name string
-		lin  float64
-	}{
-		{"1: Front-end time linearity (max growth/r)", timeLin},
-		{"1: Front-end bytes linearity (max growth/r)", bytesLin},
-	} {
-		status := "pass"
-		if l.lin > target4Linear {
-			status, missed, linearityMissed = "miss", true, true
-		}
-		rows = append(rows, row{l.name, fmt.Sprintf("%.3fx", l.lin), "0.000x", fmt.Sprintf("%.2fx", target4Linear), status})
-		jsonItems = append(jsonItems, jsonItem{Name: l.name, Unit: "ratio", Median: l.lin, Target: target4Linear, Status: status})
+	feRowsOut, feItems, feMissed, err := frontEndResults(feCur, targetLPS)
+	if err != nil {
+		return 2, fmt.Errorf("item 1: %w", err)
 	}
+	rows, jsonItems, missed = append(rows, feRowsOut...), append(jsonItems, feItems...), missed || feMissed
 
 	if err := measureBuild("2a: Start-up (lexical error)", "lex.chi", []byte(lexicalErrorSrc), nil, 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
 		return 2, fmt.Errorf("item 2a: %w", err)

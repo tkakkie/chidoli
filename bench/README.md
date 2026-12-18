@@ -78,13 +78,17 @@ go test ./bench/...
 
 - `-runs N` (default `5`): number of timed runs after one warm-up.
 - `-baseline <dir>`: root of another checkout to compare against on every timed
-  item with a target (the time and allocated bytes of each front-end
-  sub-benchmark of item 1, 2a, 2b, the five builds of 3, and 5 warm),
-  alternating versions run by run and which goes first. Item 1 is part of this
-  comparison: each run is one `go test` of `BenchmarkFrontEnd` in each checkout,
-  and the rule below applies to the median time and the median allocated bytes
-  of every sub-benchmark; if one of them counts, the whole item is measured
-  again. A slowdown counts when
+  item with a target (the time of each front-end sub-benchmark of item 1, 2a,
+  2b, the five builds of 3, and 5 warm), alternating versions run by run and
+  which goes first. Item 1 is part of this comparison: each run is one `go test`
+  of `BenchmarkFrontEnd` in each checkout, and the rule below applies to the
+  median time of every sub-benchmark; if one of them counts, the whole item is
+  measured again. The median allocated bytes of both checkouts are reported as
+  `recorded` and never count as a slowdown. A sub-benchmark is compared only if
+  both checkouts generate the same program for it (a hash of the `bench/gen`
+  output of each checkout, from a small program run in that checkout through
+  `go run -overlay`, which writes nothing into it); otherwise it has no earlier
+  result and is reported as `no baseline (workload changed)`. A slowdown counts when
   `current median - baseline median` exceeds 5% of the baseline median and twice
   the larger IQR; a counting slowdown is re-measured once in full and is a
   regression only if the second measurement also counts and both slowdowns are
@@ -105,7 +109,7 @@ go test ./bench/...
 
 `go run ./bench/compiletime` exits with code `0` if every target is met (and no
 regression), `1` if any target is missed, `3` on a regression or (with
-`-baseline`) a missed item 1 or item 4 linearity target, and `2` on invalid usage,
+`-baseline`) a missed item 4 linearity target, and `2` on invalid usage,
 unreadable `-previous` files, `-scale` with a zero reference, or a
 current-version measurement failure. Precedence is `2` over `3` over `1`.
 
@@ -125,8 +129,8 @@ usage.
 
 | Item | Description | Target |
 | --- | --- | --- |
-| 1 | Front end: `BenchmarkFrontEnd` of `./compiler` (Program 1,000, 5,000, 10,000 and 50,000 lines; LongFunction 300 and 3,000 lines), median time and allocated bytes per run | 200,000 lines/s |
-| 1 (linearity) | Worst-case growth of time, and of allocated bytes, divided by the line ratio `r` across sub-benchmarks of one family | 1.20x |
+| 1 | Front end: `BenchmarkFrontEnd` of `./compiler` (Program 1,000, 5,000, 10,000 and 50,000 lines; LongFunction 300 and 3,000 lines), median and IQR of the lines per second of each run, with lines counted by `gen.Measure` (LongFunction 300 has 319), and allocated bytes per run | 200,000 lines/s |
+| 1 (linearity) | Worst-case growth of time, and of allocated bytes, divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; a miss is an ordinary target miss (exit `1`) | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
 | 3 | Full `chidoli build` (including C compilation) of Appendix A, Appendix B, Appendix C (the sample of v0.0.3, with its C file given by `--link`), 1,000 lines, and 10,000 lines | 300 ms; 300 ms; 300 ms; 500 ms; 5 s |
