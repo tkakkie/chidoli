@@ -239,13 +239,16 @@ func generateParseLimitCases() []limitCase {
 
 // limitCommands are the commands that 15.7 tests with the programs of a limit
 // besides build: each must accept the program at the limit and give exactly the
-// error of the one past it (13.3: the parsing limits are of phase 3, which fmt --check
-// reports too).
+// error of the one past it. The limits tested here are of phase 1 (file size, tokens)
+// and phase 3 (fields, parameters, elements, cases, arms) of 13.3, which check and
+// fmt --check both reach (15.7, 16.3), and the programs at a limit are in the
+// canonical layout (16.2) and list no copy (12.7).
 var limitCommands = [][]string{{"check"}, {"fmt", "--check"}}
 
 // runLimitCommandCase runs a command of limitCommands on the program of tc. The
 // programs at a limit list no copy and are in the canonical layout, so a success
-// writes nothing.
+// writes nothing. The C file of an external-parameter program is not given: check has
+// no --link (12.8).
 func (r testRunner) runLimitCommandCase(workDir string, tc limitCase, command []string) error {
 	if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", tc.fileName, err)
@@ -440,9 +443,9 @@ func TestCompilerLimits(t *testing.T) {
 	}
 }
 
-// TestCompilerLimitCommands runs the parsing limits of 12.6 on unions, match and
-// external functions with check and fmt --check (15.7), each when a test of a 12/
-// section and the entry of the command are listed (or CHIDOLI_ALL=1).
+// TestCompilerLimitCommands runs every limit program of 12.6 (generateLimitCases)
+// with check and fmt --check (15.7), each when a test of a 12/ section and the
+// entry of the command are listed (or CHIDOLI_ALL=1).
 func TestCompilerLimitCommands(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping generated 12.6 limit tests in -short mode")
@@ -468,12 +471,13 @@ func TestCompilerLimitCommands(t *testing.T) {
 	}
 
 	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout}
+	cases := generateLimitCases()
 	for i, command := range limitCommands {
 		listed := limitsListed && required[entries[i]]
 		if !listed && !runAll {
 			continue
 		}
-		for _, tc := range generateParseLimitCases() {
+		for _, tc := range cases {
 			t.Run(strings.Join(command, "_")+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				failListed(t, listed, runner.runLimitCommandCase(t.TempDir(), tc, command))
@@ -581,15 +585,15 @@ func TestRunLimitCase(t *testing.T) {
 }
 
 // TestRunLimitCommandCase checks that runLimitCommandCase accepts a command that
-// does what 15.7 asks for with each program of generateParseLimitCases and sees each
+// does what 15.7 asks for with each program of generateLimitCases and sees each
 // fault: a program at the limit refused, the first case, arm or parameter past it
 // accepted, the error at another anchor or with no message (13.1), and output.
 func TestRunLimitCommandCase(t *testing.T) {
 	t.Parallel()
 	bin := makeArgsFake(t)
-	cases := generateParseLimitCases()
-	if len(cases) != 6 {
-		t.Fatalf("generateParseLimitCases gives %d cases, want 6", len(cases))
+	cases := generateLimitCases()
+	if len(cases) != 16 {
+		t.Fatalf("generateLimitCases gives %d cases, want 16", len(cases))
 	}
 	for _, command := range limitCommands {
 		for _, tc := range cases {
