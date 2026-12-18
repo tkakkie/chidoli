@@ -41,7 +41,10 @@ Pass rules:
   by more than twice the larger interquartile range; one that counts is
   re-run, and a reproduced 10% fails. Linear: for workloads whose sizes
   differ by a factor r, (1)'s time and allocated bytes and the generated C
-  grow at most 1.2 r times.
+  grow at most 1.2 r times. These three are absolute targets (below), not
+  regressions: a miss fails a nightly only when missed in three nightly
+  runs in a row, and in a `bench` pull request it only shows in the
+  summary.
 - **No earlier result.** The first run of a measurement, or the first after
   its workload or the runner changes, records a baseline and does not
   fail on comparison. The smoke check's limits still apply.
@@ -54,7 +57,8 @@ Pass rules:
 - **Version acceptance.** Before a version is offered to the maintainer
   for acceptance, the orchestrator runs every measurement that has started
   on the reference machine, medians of five, and posts the results with
-  each target in the acceptance pull request. A missed target blocks the
+  each target, the linearity targets included, in the acceptance pull
+  request. A missed target blocks the
   acceptance unless the maintainer loosens it (a decision change).
 - **Shape of the generated C.** GCC's parser spends time on every forward
   `goto` still open when a block closes. A `match` whose `switch` came
