@@ -432,3 +432,25 @@ func TestJSONReadWrite(t *testing.T) {
 		t.Fatal("expected error for JSON missing items")
 	}
 }
+
+// TestCLinearityMissExitStatus follows a miss of the linearity of the
+// generated C, with and without -baseline, to the exit status: it is a missed
+// target, 1, and never a regression, 3.
+func TestCLinearityMissExitStatus(t *testing.T) {
+	for _, baseline := range []bool{false, true} {
+		status, missed, regression := cLinearityOutcome(target4Linear+0.01, baseline)
+		if status != "miss" || !missed || regression {
+			t.Fatalf("baseline=%v: over the target: status %q, missed %v, regression %v; want miss, true, false", baseline, status, missed, regression)
+		}
+		if got := exitCode(false, regression, missed); got != 1 {
+			t.Fatalf("baseline=%v: exit status %d for a linearity miss, want 1", baseline, got)
+		}
+		status, missed, regression = cLinearityOutcome(target4Linear, baseline)
+		if status != "pass" || missed || regression {
+			t.Fatalf("baseline=%v: at the target: status %q, missed %v, regression %v; want pass, false, false", baseline, status, missed, regression)
+		}
+		if got := exitCode(false, regression, missed); got != 0 {
+			t.Fatalf("baseline=%v: exit status %d at the target, want 0", baseline, got)
+		}
+	}
+}

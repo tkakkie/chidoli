@@ -248,3 +248,17 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		t.Fatalf("timed builds:\n got %+v\nwant %+v", got, want)
 	}
 }
+
+// TestBuiltWorkloads checks that the build loop of the report reaches every
+// workload with a build label, including Appendix A and B, which bind no
+// target, and none without one.
+func TestBuiltWorkloads(t *testing.T) {
+	var got []string
+	for _, w := range builtWorkloads(buildWorkloads()) {
+		got = append(got, w.name)
+	}
+	want := []string{"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Program 1,000", "Program 10,000"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("built workloads = %q, want %q", got, want)
+	}
+}
