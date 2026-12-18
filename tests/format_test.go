@@ -58,6 +58,25 @@ func isStrayHeaderDirective(line string) bool {
 		strings.HasPrefix(line, "// stdout:")
 }
 
+// stdoutLineIssue checks the text after "// " of one expected-output line
+// against 15.2 and returns a message, or "" if the line is allowed. The line
+// "end" needs no check here: "// end" closes the block, so it cannot reach
+// this function.
+func stdoutLineIssue(text string) string {
+	for k := 0; k < len(text); k++ {
+		if b := text[k]; (b < 0x20 && b != '\t') || b == 0x7f {
+			return fmt.Sprintf("stdout line contains control character 0x%02x (15.2)", b)
+		}
+	}
+	if text == "" {
+		return `empty stdout line must be written as "//" alone (15.2)`
+	}
+	if strings.HasSuffix(text, " ") {
+		return "stdout line must not end with a space (15.2)"
+	}
+	return ""
+}
+
 func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 	var hdr testHeader
 	var issues []headerIssue
@@ -185,6 +204,9 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 				if sl == "//" {
 					sb.WriteByte('\n')
 				} else if strings.HasPrefix(sl, "// ") {
+					if msg := stdoutLineIssue(sl[3:]); msg != "" {
+						issues = append(issues, headerIssue{j + 1, msg})
+					}
 					sb.WriteString(sl[3:])
 					sb.WriteByte('\n')
 				} else {
@@ -283,5 +305,61 @@ func checkTestFile(t *testing.T, root, path string) {
 		if sectionDir != wantDir {
 			t.Errorf("%s:1: section directory %q does not match main rule section %q", disp, sectionDir, wantDir)
 		}
+	}
+}
+
+// TestParseTestHeaderStdoutLines checks that the header parser itself refuses
+// the expected-output lines that 15.2 rules out, each on its own line, and
+// accepts their valid neighbours.
+func TestParseTestHeaderStdoutLines(t *testing.T) {
+	t.Parallel()
+
+	const head = "// rule: 15.2\n// expect: run\n// stdout:\n"
+	const tail = "// end\nfn main() {}\n"
+
+	// Output lines start on line 4. wantLines are the 1-based lines that
+	// must carry an issue; none means the header is valid.
+	cases := []struct {
+		name      string
+		body      string
+		wantLines []int
+	}{
+		{"valid_plain", "// one\n// two\n", nil},
+		{"valid_empty_line_alone", "// one\n//\n// two\n", nil},
+		{"valid_tab_inside", "// a\tb\n", nil},
+		{"valid_tab_at_end", "// a\t\n", nil},
+		{"valid_tab_at_start", "// \ta\n", nil},
+		{"valid_space_inside_and_leading", "//  a b\n", nil},
+		{"valid_cr_before_line_feed", "// one\r\n//\r\n", nil},
+		{"reject_empty_with_space", "// one\n// \n// two\n", []int{5}},
+		{"reject_trailing_space", "// one\n// two \n", []int{5}},
+		{"reject_trailing_spaces_after_tab", "// a\t \n", []int{4}},
+		{"reject_control_nul", "// a\x00b\n", []int{4}},
+		{"reject_control_bell", "// one\n// a\x07\n", []int{5}},
+		{"reject_control_escape", "// \x1b[0m\n", []int{4}},
+		{"reject_control_cr_inside", "// a\rb\n", []int{4}},
+		{"reject_control_cr_twice_at_end", "// a\r\r\n", []int{4}},
+		{"reject_control_vertical_tab", "// a\vb\n", []int{4}},
+		{"reject_control_delete", "// a\x7fb\n", []int{4}},
+		{"reject_each_bad_line", "// ok\n// \n// ok\n// x \n// \x01\n//\n", []int{5, 7, 8}},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, issues := parseTestHeader([]byte(head + tc.body + tail))
+			var got []int
+			for _, iss := range issues {
+				got = append(got, iss.line)
+			}
+			if len(got) != len(tc.wantLines) {
+				t.Fatalf("issue lines = %v (%v), want %v", got, issues, tc.wantLines)
+			}
+			for k := range got {
+				if got[k] != tc.wantLines[k] {
+					t.Fatalf("issue lines = %v (%v), want %v", got, issues, tc.wantLines)
+				}
+			}
+		})
 	}
 }
