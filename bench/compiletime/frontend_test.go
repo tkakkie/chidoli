@@ -465,7 +465,7 @@ func TestFrontEndResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok[1].s.iqr = 2500 // Program/1000, bytes
+	ok[1].s.iqr = 1250000 // Program/1000, bytes: prints as 1.25 MB, its median 50,000 as 0.05 MB
 	if !ok[1].bytes || ok[1].bench.name != "Program/1000" {
 		t.Fatalf("ok[1] = %s, want the bytes of Program/1000", ok[1].label())
 	}
@@ -485,7 +485,7 @@ func TestFrontEndResults(t *testing.T) {
 		name := "1: Front-end bytes (" + b.name + ")"
 		want := jsonItem{Name: name, Unit: "B", Median: 50 * float64(b.lines), Status: "recorded"}
 		if b.name == "Program/1000" {
-			want.IQR = 2500
+			want.IQR = 1250000
 		}
 		if got := byItem[name]; got != want {
 			t.Errorf("JSON item %+v, want %+v", got, want)
