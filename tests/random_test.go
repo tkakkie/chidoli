@@ -605,15 +605,15 @@ func TestValidateRandomRun(t *testing.T) {
 func TestViewsWalkerSiblingFields(t *testing.T) {
 	t.Parallel()
 	i32T := vPrim(intPrims[2])
-	arrT := vType{kind: vkArray, elem: ptrType(i32T), arrLen: 2, arrLenStr: "2"}
+	arrT := genType{kind: gkArray, elem: ptrType(i32T), arrLen: 2, arrLenStr: "2"}
 	g := &viewsGen{
 		rng: newRNG(1, 0),
-		structs: []vStruct{
-			{name: "Pair", fields: []vField{
+		structs: []genStruct{
+			{name: "Pair", fields: []genField{
 				{name: "x", typ: i32T},
 				{name: "y", typ: i32T},
 			}},
-			{name: "ArrPair", fields: []vField{
+			{name: "ArrPair", fields: []genField{
 				{name: "a", typ: arrT},
 				{name: "b", typ: arrT},
 			}},
@@ -622,8 +622,8 @@ func TestViewsWalkerSiblingFields(t *testing.T) {
 		nonEmptySeqs: map[string]string{},
 		sb:           &stmtBorrows{},
 	}
-	pairT := vType{kind: vkStruct, structIdx: 0}
-	arrPairT := vType{kind: vkStruct, structIdx: 1}
+	pairT := genType{kind: gkStruct, structIdx: 0}
+	arrPairT := genType{kind: gkStruct, structIdx: 1}
 	scope := []vVar{
 		{name: "p", typ: pairT, mutable: true, listCap: -1},
 		{name: "q", typ: arrPairT, mutable: true, listCap: -1},
