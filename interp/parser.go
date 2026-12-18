@@ -513,25 +513,22 @@ func (p *parser) parsePostfix() Expr {
 }
 
 // parseArgs reads the arguments of a call or case value after its `(`,
-// with `mut` where a call has it, up to and including the `)`.
-func (p *parser) parseArgs() ([]Expr, []bool) {
+// skipping `mut` where a call has it (the modes come from the parameters),
+// up to and including the `)`.
+func (p *parser) parseArgs() []Expr {
 	var args []Expr
-	var argMut []bool
 	for p.peek().Kind != TokRParen {
-		isMut := false
 		if p.peek().Kind == TokMut {
 			p.next()
-			isMut = true
 		}
 		args = append(args, p.parseExprAllowStructLit())
-		argMut = append(argMut, isMut)
 		if p.peek().Kind != TokComma {
 			break
 		}
 		p.next()
 	}
 	p.expect(TokRParen)
-	return args, argMut
+	return args
 }
 
 func isUpper(s string) bool {
@@ -582,7 +579,7 @@ func (p *parser) parsePrimary() Expr {
 			cv := &CaseValueExpr{Union: tok.Text, Case: c.Text, Pos: tok.Pos}
 			if p.peek().Kind == TokLParen {
 				p.next()
-				cv.Args, _ = p.parseArgs()
+				cv.Args = p.parseArgs()
 			}
 			return cv
 		}
@@ -592,12 +589,12 @@ func (p *parser) parsePrimary() Expr {
 		}
 		if p.peek().Kind == TokLParen {
 			p.next()
-			args, argMut := p.parseArgs()
+			args := p.parseArgs()
 			switch tok.Text {
 			case "Some", "Ok", "Err":
 				return &CaseValueExpr{Case: tok.Text, Pos: tok.Pos, Args: args}
 			}
-			return &CallExpr{Name: tok.Text, NamePos: tok.Pos, Args: args, ArgMut: argMut}
+			return &CallExpr{Name: tok.Text, NamePos: tok.Pos, Args: args}
 		}
 		if !p.noStructLit && isUpper(tok.Text) && p.peek().Kind == TokLBrace {
 			p.next()

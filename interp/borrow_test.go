@@ -488,7 +488,7 @@ func select64(c bool, a, b int64) int64 {
 func TestDuplicateRefSpan(t *testing.T) {
 	t.Parallel()
 	ev := &evaluator{}
-	mem := &memObj{id: 1}
+	mem := &memObj{}
 	ref := borrowRec{mem: mem, start: 0, end: 8}
 	mut := borrowRec{isMut: true, mem: mem, start: 4, end: 12}
 	ev.pushPendingBorrow(ref, "f")

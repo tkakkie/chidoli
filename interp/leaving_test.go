@@ -422,6 +422,7 @@ func TestLeavingStackBudget(t *testing.T) {
 	t.Parallel()
 	const src = `fn big() {
     let a: [LEN]u8 = zeroed()
+    let b: [LEN]u8 = zeroed()
 }
 
 fn down(n: i64) -> Option[i64] {
@@ -446,20 +447,25 @@ fn main() {
 	const down, main = 256 + 8 + 16 + 17 + 16 + 16 + 8 + 16 + 24, 256 + 16 + 8 + 8 + 8
 	const room = 64*1024*1024 - main - 11*down - 256
 	for _, tc := range []struct {
-		length string
+		length int
 		stops  bool
 	}{
-		// big costs 256 and twice the size of its array.
-		{strconv.Itoa(room / 2), false},
-		{strconv.Itoa(room/2 + 1), true},
+		// big costs 256 and twice the size of each array. Two arrays keep
+		// each within the 16 MiB of 5.6, so that the program is accepted
+		// (D23).
+		{room / 4, false},
+		{room/4 + 1, true},
 	} {
-		out, stop, _ := runCollect(t, strings.Replace(src, "LEN", tc.length, 1))
+		if tc.length > 16*1024*1024 {
+			t.Fatalf("length %d: an array over 16 MiB is E4012 (5.6)", tc.length)
+		}
+		out, stop, _ := runCollect(t, strings.ReplaceAll(src, "LEN", strconv.Itoa(tc.length)))
 		if tc.stops {
-			if stop == nil || stop.Code != "R0401" || stop.Pos != (Pos{7, 15}) || out != "" {
-				t.Errorf("length %s: output %q, stop %+v, want R0401 at 7:15", tc.length, out, stop)
+			if stop == nil || stop.Code != "R0401" || stop.Pos != (Pos{8, 15}) || out != "" {
+				t.Errorf("length %d: output %q, stop %+v, want R0401 at 8:15", tc.length, out, stop)
 			}
 		} else if stop != nil || out != "1\n" {
-			t.Errorf("length %s: output %q, stop %+v, want 1 and no stop", tc.length, out, stop)
+			t.Errorf("length %d: output %q, stop %+v, want 1 and no stop", tc.length, out, stop)
 		}
 	}
 }

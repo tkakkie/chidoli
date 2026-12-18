@@ -16,7 +16,7 @@ func TestPendingMutBorrowsNoQuadraticWork(t *testing.T) {
 	const maxHeight = 25 // 1.44 log2(n+2) for an AVL tree
 	for _, descending := range []bool{false, true} {
 		ev := &evaluator{}
-		mem := &memObj{id: 1}
+		mem := &memObj{}
 		for i := int64(0); i < n; i++ {
 			at := i
 			if descending {

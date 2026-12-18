@@ -16,7 +16,6 @@ const (
 )
 
 type arenaObj struct {
-	id       uint64
 	capacity int64
 	used     int64
 	closed   bool
@@ -24,7 +23,6 @@ type arenaObj struct {
 }
 
 type memObj struct {
-	id     uint64
 	arena  *arenaObj
 	buf    []byte
 	uninit bool // false means all bytes in buf are initialized
@@ -60,15 +58,13 @@ type sliceView struct {
 	off      int64
 	elemSize int64
 	length   int64
-	viewID   uint64
-	listPtr  *listHeader
+	listPtr  *listHeader // non-nil for a list seen as a slice, which is borrowed as the list
 }
 
 type strView struct {
 	mem    *memObj
 	off    int64
 	length int64
-	viewID uint64 // so that an empty string is watched too
 }
 
 type Value struct {
@@ -99,9 +95,9 @@ type placeRef struct {
 
 type borrowRec struct {
 	isMut   bool
-	arenaID uint64
+	arena   *arenaObj
 	listPtr *listHeader
-	viewID  uint64
+	view    any // *sliceView or *strView, so that an empty one is watched too
 	mem     *memObj
 	start   int64
 	end     int64
@@ -112,9 +108,9 @@ type borrowRec struct {
 // each memory.
 type borrowIndex struct {
 	count  int
-	arenas map[uint64]int
+	arenas map[*arenaObj]int
 	lists  map[*listHeader]int
-	views  map[uint64]int
+	views  map[any]int
 	spans  map[*memObj]*spanNode
 }
 
@@ -167,7 +163,6 @@ type evaluator struct {
 	startTime       time.Time
 	stackUsed       int64
 	arenaBudgetUsed int64
-	nextObjID       uint64
 	pendingBorrows  []borrowRec
 	mutBorrows      borrowIndex
 	refBorrows      borrowIndex
@@ -176,11 +171,6 @@ type evaluator struct {
 	writeLine       func([]byte) error
 	allocArenaMem   func(int64) ([]byte, error)
 	freeArenaMem    func([]byte)
-}
-
-func (ev *evaluator) nextID() uint64 {
-	ev.nextObjID++
-	return ev.nextObjID
 }
 
 func stopf(code string, pos Pos, msg string) {
@@ -233,11 +223,11 @@ func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos 
 // add notes rec as pending; steps counts the tree nodes visited.
 func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 	idx.count++
-	if rec.arenaID != 0 {
+	if rec.arena != nil {
 		if idx.arenas == nil {
-			idx.arenas = make(map[uint64]int)
+			idx.arenas = make(map[*arenaObj]int)
 		}
-		idx.arenas[rec.arenaID]++
+		idx.arenas[rec.arena]++
 	}
 	if rec.listPtr != nil {
 		if idx.lists == nil {
@@ -245,11 +235,11 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		}
 		idx.lists[rec.listPtr]++
 	}
-	if rec.viewID != 0 {
+	if rec.view != nil {
 		if idx.views == nil {
-			idx.views = make(map[uint64]int)
+			idx.views = make(map[any]int)
 		}
-		idx.views[rec.viewID]++
+		idx.views[rec.view]++
 	}
 	if rec.mem != nil && rec.start < rec.end {
 		if idx.spans == nil {
@@ -262,11 +252,11 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 // remove ends rec; steps counts the tree nodes visited.
 func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 	idx.count--
-	if rec.arenaID != 0 {
-		if n := idx.arenas[rec.arenaID] - 1; n <= 0 {
-			delete(idx.arenas, rec.arenaID)
+	if rec.arena != nil {
+		if n := idx.arenas[rec.arena] - 1; n <= 0 {
+			delete(idx.arenas, rec.arena)
 		} else {
-			idx.arenas[rec.arenaID] = n
+			idx.arenas[rec.arena] = n
 		}
 	}
 	if rec.listPtr != nil {
@@ -276,11 +266,11 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 			idx.lists[rec.listPtr] = n
 		}
 	}
-	if rec.viewID != 0 {
-		if n := idx.views[rec.viewID] - 1; n <= 0 {
-			delete(idx.views, rec.viewID)
+	if rec.view != nil {
+		if n := idx.views[rec.view] - 1; n <= 0 {
+			delete(idx.views, rec.view)
 		} else {
-			idx.views[rec.viewID] = n
+			idx.views[rec.view] = n
 		}
 	}
 	if rec.mem != nil && rec.start < rec.end {
@@ -293,7 +283,7 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 }
 
 func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
-	if rec.arenaID != 0 && idx.arenas[rec.arenaID] > 0 {
+	if rec.arena != nil && idx.arenas[rec.arena] > 0 {
 		*comparisons++
 		return true
 	}
@@ -301,7 +291,7 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 		*comparisons++
 		return true
 	}
-	if rec.viewID != 0 && idx.views[rec.viewID] > 0 {
+	if rec.view != nil && idx.views[rec.view] > 0 {
 		*comparisons++
 		return true
 	}
@@ -315,7 +305,7 @@ func sliceBorrowRec(sv *sliceView, isMut bool) borrowRec {
 	return borrowRec{
 		isMut:   isMut,
 		listPtr: sv.listPtr,
-		viewID:  sv.viewID,
+		view:    sliceViewKey(sv),
 		mem:     sv.mem,
 		start:   sv.off,
 		end:     sv.off + sv.length*sv.elemSize,
@@ -334,11 +324,11 @@ func listBorrowRec(lh *listHeader, isMut bool) borrowRec {
 
 func strBorrowRec(sv *strView, isMut bool) borrowRec {
 	return borrowRec{
-		isMut:  isMut,
-		viewID: sv.viewID,
-		mem:    sv.mem,
-		start:  sv.off,
-		end:    sv.off + sv.length,
+		isMut: isMut,
+		view:  sv,
+		mem:   sv.mem,
+		start: sv.off,
+		end:   sv.off + sv.length,
 	}
 }
 
@@ -381,7 +371,7 @@ func (ev *evaluator) newValueSlot(typ *Type, v Value) localSlot {
 	case storeScalar, storeBytes:
 		buf := make([]byte, typ.Size)
 		writeVal(buf, 0, typ, v)
-		return localSlot{mem: &memObj{id: ev.nextID(), buf: buf}, off: 0}
+		return localSlot{mem: &memObj{buf: buf}, off: 0}
 	default:
 		panic(fmt.Sprintf("unexpected storage of type kind %d", typ.Kind))
 	}
@@ -392,7 +382,7 @@ func (ev *evaluator) newUninitSlot(typ *Type) localSlot {
 	case storeRef:
 		return localSlot{}
 	case storeScalar, storeBytes:
-		return localSlot{mem: &memObj{id: ev.nextID(), buf: make([]byte, typ.Size), uninit: true}, off: 0}
+		return localSlot{mem: &memObj{buf: make([]byte, typ.Size), uninit: true}, off: 0}
 	default:
 		panic(fmt.Sprintf("unexpected storage of type kind %d", typ.Kind))
 	}
@@ -648,14 +638,13 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				off:      p.off,
 				elemSize: p.typ.Elem.Size,
 				length:   p.typ.Len,
-				viewID:   ev.nextID(),
 			}
 			rec := borrowRec{
-				isMut:  isMut,
-				viewID: sv.viewID,
-				mem:    p.mem,
-				start:  p.off,
-				end:    p.off + p.typ.Size,
+				isMut: isMut,
+				view:  sv,
+				mem:   p.mem,
+				start: p.off,
+				end:   p.off + p.typ.Size,
 			}
 			return localSlot{ref: sv}, rec
 		case TyList:
@@ -694,8 +683,8 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		ar, _ := p.ref.(*arenaObj)
 		checkArenaObj(ar)
 		rec := borrowRec{
-			isMut:   isMut,
-			arenaID: ar.id,
+			isMut: isMut,
+			arena: ar,
 		}
 		return localSlot{ref: ar}, rec
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
@@ -786,27 +775,78 @@ func evalIntLit(e *IntLitExpr) Value {
 }
 
 func evalFloatLit(e *FloatLitExpr) Value {
-	clean := strings.ReplaceAll(e.Text, "_", "")
-	if e.Neg {
-		clean = "-" + clean
-	}
 	switch e.Typ.Prim().Kind {
 	case TyF32:
-		f, err := strconv.ParseFloat(clean, 32)
-		if err != nil {
-			failf("bad f32 literal %q: %v", e.Text, err)
+		f, ok := parseFloatLit(e.Text, e.Neg, 32)
+		if !ok {
+			failf("f32 literal %q is infinite", e.Text)
 		}
 		return Value{u: uint64(math.Float32bits(float32(f)))}
 	case TyF64:
-		f, err := strconv.ParseFloat(clean, 64)
-		if err != nil {
-			failf("bad f64 literal %q: %v", e.Text, err)
+		f, ok := parseFloatLit(e.Text, e.Neg, 64)
+		if !ok {
+			failf("f64 literal %q is infinite", e.Text)
 		}
 		return Value{u: math.Float64bits(f)}
 	default:
 		failf("unexpected float literal type kind: %d", e.Typ.Kind)
 		return Value{}
 	}
+}
+
+// parseFloatLit rounds a float literal of 2.8 (with its folded sign) to the
+// nearest value of a float of bitSize bits, ties to even (6.3). It returns
+// false when the result is infinite. strconv.ParseFloat alone is not enough:
+// it stops reading exponent digits past a few, so a long mantissa with a
+// large exponent comes out wrong. The literal is first brought to the form
+// 0.D * 10^E, with D starting with a nonzero digit, at most 801 digits of
+// it (the 801st standing for all those cut off, so a tie is still seen as
+// one, as ParseFloat keeps 800), and E clamped where the result is surely
+// zero or infinite.
+func parseFloatLit(text string, neg bool, bitSize int) (float64, bool) {
+	clean := strings.ReplaceAll(text, "_", "")
+	mant, expText := clean, ""
+	if i := strings.IndexAny(clean, "eE"); i >= 0 {
+		mant, expText = clean[:i], clean[i+1:]
+	}
+	intPart, fracPart, _ := strings.Cut(mant, ".")
+	digits := intPart + fracPart
+	first := strings.IndexFunc(digits, func(r rune) bool { return r != '0' })
+	sign, zero := "", 0.0
+	if neg {
+		sign, zero = "-", math.Copysign(0, -1)
+	}
+	if first < 0 {
+		return zero, true
+	}
+	sig := strings.TrimRight(digits[first:], "0")
+	if len(sig) > 800 {
+		sig = sig[:800] + "1"
+	}
+	// The value is 0.sig * 10^(len(intPart) - first + exp).
+	const limit = 1 << 40 // far beyond any exponent that is not zero or infinite
+	exp := int64(0)
+	expNeg := strings.HasPrefix(expText, "-")
+	for _, c := range strings.TrimLeft(expText, "+-") {
+		if exp < limit {
+			exp = exp*10 + int64(c-'0')
+		}
+	}
+	if expNeg {
+		exp = -exp
+	}
+	e10 := int64(len(intPart)-first) + exp
+	switch {
+	case e10 > 400: // at least 10^400
+		return math.Inf(1), false
+	case e10 < -400: // below 10^-401, under half the smallest subnormal
+		return zero, true
+	}
+	f, err := strconv.ParseFloat(sign+"0."+sig+"e"+strconv.FormatInt(e10, 10), bitSize)
+	if err != nil {
+		return f, false
+	}
+	return f, true
 }
 
 func truncateInt(typ *Type, u uint64) Value {
@@ -1236,4 +1276,13 @@ func formatFloat(f float64, prec int) string {
 		return "0"
 	}
 	return strconv.FormatFloat(f, 'g', prec, 64)
+}
+
+// sliceViewKey is the identity of a slice view in the borrow checks: the
+// view itself, except for a list seen as a slice, which counts as the list.
+func sliceViewKey(sv *sliceView) any {
+	if sv.listPtr != nil {
+		return nil
+	}
+	return sv
 }
