@@ -255,6 +255,7 @@ func TestParseArgs(t *testing.T) {
 		{"runs", []string{"-runs", "3"}, cliConfig{runs: 3}},
 		{"accept", []string{"-accept"}, cliConfig{runs: 5, accept: true}},
 		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: 5, ratiosOut: "/tmp/r.json"}},
+		{"offset", []string{"-ratios-out", "/tmp/r.json", "-offset", "2"}, cliConfig{runs: 5, ratiosOut: "/tmp/r.json", offset: 2}},
 	}
 	for _, tc := range valid {
 		t.Run(tc.name, func(t *testing.T) {
@@ -275,6 +276,7 @@ func TestParseArgs(t *testing.T) {
 		{"accept with runs default", []string{"-accept", "-runs", "5"}},
 		{"accept with runs other", []string{"-accept", "-runs", "3"}},
 		{"accept with ratios-out", []string{"-accept", "-ratios-out", "/tmp/r.json"}},
+		{"accept with offset", []string{"-accept", "-offset", "1"}},
 		{"runs zero", []string{"-runs", "0"}},
 		{"runs negative", []string{"-runs", "-2"}},
 		{"extra arg", []string{"extra"}},

@@ -24,6 +24,7 @@ type stats struct {
 
 type compareRow struct {
 	item    string
+	bytes   bool // medians and IQRs are bytes, not durations
 	hasBase bool
 	base    stats
 	cur     stats
@@ -98,11 +99,13 @@ func isRegression(firstBase, firstCur, secondBase, secondCur stats) bool {
 		atLeastTenPercent(secondBase, secondCur)
 }
 
-func exitCode(hasErr, hasBaseline, hasRegression, linearityMissed, anyTargetMissed bool) int {
+// exitCode is 2 for an error, 3 for a reproduced regression and 1 for a missed
+// target, the linearity of the generated C and of the front end included.
+func exitCode(hasErr, hasRegression, anyTargetMissed bool) int {
 	if hasErr {
 		return 2
 	}
-	if hasRegression || (hasBaseline && linearityMissed) {
+	if hasRegression {
 		return 3
 	}
 	if anyTargetMissed {
@@ -120,8 +123,26 @@ func measureAlternating(
 	startBaseFirst bool,
 	runBase, runCur func(iter int) (time.Duration, error),
 ) (base, cur stats, hasBase bool, err error) {
+	bs, cs, hasBase, err := alternate(runs, startBaseFirst, runBase, runCur)
+	if err != nil {
+		return stats{}, stats{}, false, err
+	}
+	cur = summarizeDurations(cs)
+	if !hasBase {
+		return stats{}, cur, false, nil
+	}
+	return summarizeDurations(bs), cur, true, nil
+}
+
+// alternate is measureAlternating for any kind of sample: it returns the
+// samples of the timed runs.
+func alternate[T any](
+	runs int,
+	startBaseFirst bool,
+	runBase, runCur func(iter int) (T, error),
+) (baseSamples, curSamples []T, hasBase bool, err error) {
 	baseOK := runBase != nil
-	runPair := func(iter int, baseFirst bool) (bd, cd time.Duration, curErr error) {
+	runPair := func(iter int, baseFirst bool) (bd, cd T, curErr error) {
 		stepBase := func() {
 			if !baseOK {
 				return
@@ -149,10 +170,10 @@ func measureAlternating(
 	}
 
 	if _, _, curErr := runPair(-1, startBaseFirst); curErr != nil {
-		return stats{}, stats{}, false, fmt.Errorf("warm-up: %w", curErr)
+		return nil, nil, false, fmt.Errorf("warm-up: %w", curErr)
 	}
-	baseSamples := make([]time.Duration, runs)
-	curSamples := make([]time.Duration, runs)
+	baseSamples = make([]T, runs)
+	curSamples = make([]T, runs)
 	for i := 0; i < runs; i++ {
 		baseFirst := startBaseFirst
 		if i%2 == 1 {
@@ -160,18 +181,17 @@ func measureAlternating(
 		}
 		bd, cd, curErr := runPair(i, baseFirst)
 		if curErr != nil {
-			return stats{}, stats{}, false, fmt.Errorf("run %d: %w", i+1, curErr)
+			return nil, nil, false, fmt.Errorf("run %d: %w", i+1, curErr)
 		}
 		if baseOK {
 			baseSamples[i] = bd
 		}
 		curSamples[i] = cd
 	}
-	cur = summarizeDurations(curSamples)
 	if !baseOK {
-		return stats{}, cur, false, nil
+		return nil, curSamples, false, nil
 	}
-	return summarizeDurations(baseSamples), cur, true, nil
+	return baseSamples, curSamples, true, nil
 }
 
 func compareItem(

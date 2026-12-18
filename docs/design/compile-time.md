@@ -56,3 +56,9 @@ Pass rules:
   on the reference machine, medians of five, and posts the results with
   each target in the acceptance pull request. A missed target blocks the
   acceptance unless the maintainer loosens it (a decision change).
+- **Shape of the generated C.** GCC's parser spends time on every forward
+  `goto` still open when a block closes. A `match` whose `switch` came
+  first left one per arm open across every arm's block: 65,536 arms took
+  72 s with GCC 15.2 and a few seconds with Clang. So 14.5 puts the
+  `switch` after the arms and has each arm jump backward to a shared
+  label: two forward jumps per `match`, 6.5 s for the same program (#350).

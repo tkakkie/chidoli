@@ -19,24 +19,25 @@ fn smooth3(src: ref []f32, dst: mut []f32) {
 }
 
 fn main() {
-    let cap_bytes = count * 12 + 64
+    let cap_bytes = count * 8 + 64
     var times: [measured_frames]i64 = zeroed()
     var sum: f64 = 0.0
     arena mem(cap_bytes) {
         var xs: []f32 = alloc_zeroed(mut mem, count)
         var ys: []f32 = alloc_zeroed(mut mem, count)
-        var zs: []f32 = alloc_zeroed(mut mem, count)
         let bias: i64 = select(clock_ns() < 0, 1, 0)
         for i in 0..xs.len {
             xs[i] = f32(i % 1024 + bias) * 0.25 + 0.1
             ys[i] = f32(i % 512 + bias) * 0.125
         }
 
+        // Each frame smooths ys back into xs, which the next frame adds to ys:
+        // every frame's result is used.
         let k: f32 = 0.001
         for frame in 0..(warmup_frames + measured_frames) {
             let t0 = clock_ns()
             axpy(xs, mut ys, k)
-            smooth3(ys, mut zs)
+            smooth3(ys, mut xs)
             let t1 = clock_ns()
             if frame >= warmup_frames {
                 times[frame - warmup_frames] = t1 - t0
@@ -44,7 +45,7 @@ fn main() {
         }
 
         for i in 0..ys.len {
-            sum += f64(ys[i]) + f64(zs[i])
+            sum += f64(ys[i]) + f64(xs[i])
         }
     }
 

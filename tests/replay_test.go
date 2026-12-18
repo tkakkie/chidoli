@@ -695,8 +695,9 @@ func checkOtherHash(t *testing.T, s replaySuite) {
 // does not check the record first prints something.
 func refusedRecords(p *replayProgram) map[string]string {
 	head := recordHead([]byte(p.source))
-	hash := strings.TrimSuffix(strings.TrimPrefix(head, "chidoli-record v0.0.3\nprogram "), "\n")
-	start := "chidoli-record v0.0.3\n"
+	version := currentVersion().record
+	start := "chidoli-record " + version + "\n"
+	hash := strings.TrimSuffix(strings.TrimPrefix(head, start+"program "), "\n")
 	body := p.whole()
 	refused := map[string]string{
 		"empty":                 "",
@@ -706,9 +707,9 @@ func refusedRecords(p *replayProgram) map[string]string {
 		"second_incomplete":     strings.TrimSuffix(head, "\n"),
 		"first_twice":           start + head + body,
 		"second_twice":          head + "program " + hash + "\n" + body,
-		"version_before":        strings.Replace(head, "v0.0.3", "v0.0.2", 1) + body,
-		"version_longer":        strings.Replace(head, "v0.0.3", "v0.0.30", 1) + body,
-		"first_line_space":      "chidoli-record v0.0.3 \nprogram " + hash + "\n" + body,
+		"version_before":        strings.Replace(head, version, suiteVersions[len(suiteVersions)-2].dir, 1) + body,
+		"version_longer":        strings.Replace(head, version, version+"0", 1) + body,
+		"first_line_space":      strings.TrimSuffix(start, "\n") + " \nprogram " + hash + "\n" + body,
 		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
 		"carriage_returns":      strings.ReplaceAll(head+body, "\n", "\r\n"),
 		"blank_first_line":      "\n" + head + body,
@@ -1008,6 +1009,14 @@ func TestReplayPrograms(t *testing.T) {
 				t.Errorf("%s: %s and %s have the same record", p.name, other, tc.name)
 			}
 			seen[tc.body] = tc.name
+		}
+	}
+	// What 18.4 refuses is no record that the compiler writes, whatever the version.
+	for _, p := range replayPrograms() {
+		for name, record := range refusedRecords(p) {
+			if checkRecordForm(record, []byte(p.source)) == nil {
+				t.Errorf("%s: the refused record %s has the form of 18.2", p.name, name)
+			}
 		}
 	}
 	p := fitProgram()
