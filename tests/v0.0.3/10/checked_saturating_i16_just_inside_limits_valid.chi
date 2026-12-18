@@ -31,6 +31,46 @@
 // -32766
 // -32768
 // none
+// 32767
+// 16383
+// 1
+// 0
+// 0
+// 1
+// none
+// 0
+// none
+// -32768
+// -32767
+// 32767
+// -16384
+// -1
+// 0
+// 0
+// 0
+// none
+// 1
+// 1
+// 0
+// 1
+// 1
+// 32766
+// 1
+// 0
+// none
+// 0
+// none
+// 0
+// 0
+// 0
+// 0
+// -1
+// 32767
+// -32767
+// -1
+// none
+// -1
+// 0
 // 32766
 // 32766
 // 32766
@@ -108,6 +148,46 @@ fn main() {
     show_option(checked_mul(-16383, 2))
     show_option(checked_mul(-16384, 2))
     show_option(checked_mul(-16385, 2))
+    show_option(checked_div(32767, 1))
+    show_option(checked_div(32767, 2))
+    show_option(checked_div(32767, 32766))
+    show_option(checked_div(32766, 32767))
+    show_option(checked_div(1, 32767))
+    show_option(checked_div(32767, 32767))
+    show_option(checked_div(32767, 0))
+    show_option(checked_div(0, 32767))
+    show_option(checked_div(-32768, -1))
+    show_option(checked_div(-32768, 1))
+    show_option(checked_div(32767, -1))
+    show_option(checked_div(-32767, -1))
+    show_option(checked_div(-32768, 2))
+    show_option(checked_div(-32768, 32767))
+    show_option(checked_div(32767, -32768))
+    show_option(checked_div(-32767, -32768))
+    show_option(checked_div(-1, -32768))
+    show_option(checked_div(-32768, 0))
+    show_option(checked_div(-32768, -32767))
+    show_option(checked_div(-32768, -32768))
+    show_option(checked_rem(32767, 1))
+    show_option(checked_rem(32767, 2))
+    show_option(checked_rem(32767, 32766))
+    show_option(checked_rem(32766, 32767))
+    show_option(checked_rem(1, 32767))
+    show_option(checked_rem(32767, 32767))
+    show_option(checked_rem(32767, 0))
+    show_option(checked_rem(0, 32767))
+    show_option(checked_rem(-32768, -1))
+    show_option(checked_rem(-32768, 1))
+    show_option(checked_rem(32767, -1))
+    show_option(checked_rem(-32767, -1))
+    show_option(checked_rem(-32768, 2))
+    show_option(checked_rem(-32768, 32767))
+    show_option(checked_rem(32767, -32768))
+    show_option(checked_rem(-32767, -32768))
+    show_option(checked_rem(-1, -32768))
+    show_option(checked_rem(-32768, 0))
+    show_option(checked_rem(-32768, -32767))
+    show_option(checked_rem(-32768, -32768))
     show_value(saturating_add(32765, 1))
     show_value(saturating_add(1, 32765))
     show_value(saturating_add(32766, 0))

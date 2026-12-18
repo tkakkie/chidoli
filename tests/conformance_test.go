@@ -52,6 +52,28 @@ func versionOf(relPath string) suiteVersion {
 	return suiteVersion{}
 }
 
+// cacheHome is the XDG_CACHE_HOME of every program that the tests start, made for
+// this run and removed after it, so that stored build results (12.9) neither come
+// from nor go into the user's own directory. "go build" keeps its own cache.
+var cacheHome string
+
+func TestMain(m *testing.M) {
+	if os.Getenv("CHIDOLI_FAKE_HELPER") != "" {
+		os.Exit(m.Run()) // a stand-in for an implementation, started by a test
+	}
+	dir, err := os.MkdirTemp("", "chidoli-cache-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	cacheHome = dir
+	code := m.Run()
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+	os.Exit(code)
+}
+
 // processTimeout only stops programs that hang and must be long enough for a slow, busy machine.
 const processTimeout = 60 * time.Second
 
@@ -388,11 +410,13 @@ func discoverTests(roots ...string) ([]string, error) {
 
 // compilerSpecialEntries are the lines of the compiler's list that name no test file
 // but switch on tests written in Go.
-var compilerSpecialEntries = map[string]bool{
-	"v0.0.2/16/": true,
-	"v0.0.3/16/": true,
-	"check":      true,
-}
+var compilerSpecialEntries = func() map[string]bool {
+	entries := map[string]bool{checkSectionEntry: true}
+	for _, v := range suiteVersions {
+		entries[fmtSectionEntryFor(v.dir)] = true
+	}
+	return entries
+}()
 
 func loadConformanceList(listPath string, allTests []string) (map[string]bool, error) {
 	return loadConformanceListMode(listPath, allTests, false)
@@ -675,12 +699,10 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	if len(r.env) > 0 || len(extraEnv) > 0 {
-		env := append([]string{}, os.Environ()...)
-		env = append(env, r.env...)
-		env = append(env, extraEnv...)
-		cmd.Env = env
-	}
+	env := append([]string{}, os.Environ()...)
+	env = append(env, r.env...)
+	env = append(env, extraEnv...)
+	cmd.Env = append(env, "XDG_CACHE_HOME="+cacheHome)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

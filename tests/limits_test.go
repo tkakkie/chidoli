@@ -339,18 +339,11 @@ func checkLimitDiagnostics(res execResult, tc limitCase) error {
 	return nil
 }
 
-// sectionListed reports whether the section has tests and all of them are listed.
-func sectionListed(allTests []string, required map[string]bool, prefix string) bool {
-	found := false
-	for _, p := range allTests {
-		if strings.HasPrefix(p, prefix) {
-			found = true
-			if !required[p] {
-				return false
-			}
-		}
-	}
-	return found
+// typeDepthV3Listed reports whether the cases of 5.6 for the types of the current
+// version run: when the compiler lists a test of its section 05. A new test that is
+// not listed yet does not switch them off.
+func typeDepthV3Listed(allTests []string, required map[string]bool) bool {
+	return anySectionTestListed(allTests, required, []string{currentVersion().dir}, "05")
 }
 
 // anySectionTestListed reports whether at least one test of the section of any
@@ -1558,7 +1551,7 @@ func TestLimitGeneratorsV3(t *testing.T) {
 }
 
 // TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases of v0.0.3. It
-// runs only when every test of a section 05 of v0.0.3/ is listed in
+// runs when a test of v0.0.3/05/ is listed in
 // compiler/conformance.txt (or with CHIDOLI_ALL=1).
 func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	if testing.Short() {
@@ -1579,7 +1572,7 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := sectionListed(allTests, required, "v0.0.3/05/")
+	listed := typeDepthV3Listed(allTests, required)
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("v0.0.3/05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)

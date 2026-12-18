@@ -20,6 +20,22 @@
 // none
 // none
 // 1
+// 65535
+// 32767
+// 1
+// 0
+// 0
+// 1
+// none
+// 0
+// 0
+// 1
+// 1
+// 65534
+// 1
+// 0
+// none
+// 0
 // 65534
 // 65534
 // 65534
@@ -75,6 +91,22 @@ fn main() {
     show_option(checked_sub(1, 2))
     show_option(checked_sub(65534, 65535))
     show_option(checked_mul(1, 1))
+    show_option(checked_div(65535, 1))
+    show_option(checked_div(65535, 2))
+    show_option(checked_div(65535, 65534))
+    show_option(checked_div(65534, 65535))
+    show_option(checked_div(1, 65535))
+    show_option(checked_div(65535, 65535))
+    show_option(checked_div(65535, 0))
+    show_option(checked_div(0, 65535))
+    show_option(checked_rem(65535, 1))
+    show_option(checked_rem(65535, 2))
+    show_option(checked_rem(65535, 65534))
+    show_option(checked_rem(65534, 65535))
+    show_option(checked_rem(1, 65535))
+    show_option(checked_rem(65535, 65535))
+    show_option(checked_rem(65535, 0))
+    show_option(checked_rem(0, 65535))
     show_value(saturating_add(65533, 1))
     show_value(saturating_add(1, 65533))
     show_value(saturating_add(65534, 0))

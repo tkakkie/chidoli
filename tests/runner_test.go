@@ -38,6 +38,10 @@ func TestHelperProcess(t *testing.T) {
 			fmt.Fprintf(os.Stderr, "unexpected build args: %v\n", args)
 			os.Exit(2)
 		}
+		if want := os.Getenv("CHIDOLI_FAKE_EXPECT_CACHE"); want != "" && os.Getenv("XDG_CACHE_HOME") != want {
+			fmt.Fprintf(os.Stderr, "XDG_CACHE_HOME=%q, want %q\n", os.Getenv("XDG_CACHE_HOME"), want)
+			os.Exit(2)
+		}
 		if want := os.Getenv("CHIDOLI_FAKE_EXPECT_SANITIZE"); want != "" {
 			if (want == "1") != gotSanitize {
 				fmt.Fprintf(os.Stderr, "sanitize=%v, want %s\n", gotSanitize, want)
@@ -886,4 +890,31 @@ func TestAnySectionTestListed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTypeDepthV3Listed checks that a new test of section 05 that the compiler
+// does not list yet leaves the generated cases of 5.6 on.
+func TestTypeDepthV3Listed(t *testing.T) {
+	t.Parallel()
+	cur := currentVersion().dir
+	all := []string{cur + "/05/a.chi", cur + "/05/distinct_print_i8_e4001.chi", "v0.0.2/05/a.chi"}
+	if !typeDepthV3Listed(all, map[string]bool{cur + "/05/a.chi": true}) {
+		t.Error("an unlisted new test switches the cases off")
+	}
+	if typeDepthV3Listed(all, map[string]bool{"v0.0.2/05/a.chi": true}) {
+		t.Error("a test of an older version switches the cases on")
+	}
+}
+
+// TestRunnerCacheHome checks that the compiler gets the XDG_CACHE_HOME of this
+// run (12.9), not the user's own.
+func TestRunnerCacheHome(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(t.TempDir(), "user"))
+	if info, err := os.Stat(cacheHome); err != nil || !info.IsDir() {
+		t.Fatalf("no directory for stored build results of this run: %q (%v)", cacheHome, err)
+	}
+	src := []byte("// rule: 7.6\n// expect: run\nfn main() {}\n")
+	hdr, _ := parseTestHeader(src)
+	r := testRunner{kind: implCompiler, bin: makeFakeBin(t), env: append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_CACHE="+cacheHome)}
+	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/07/sample.chi", src, hdr), "")
 }

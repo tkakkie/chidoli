@@ -302,6 +302,9 @@ func (r testRunner) runExternReplays(workDir, baseName string, source []byte, hd
 		if first, _ := checkStopAtCall(misfit.stderr, baseName, source, cName); first != place {
 			return fail(errors.New(formatFailure(fmt.Sprintf("it stops at %s, not at the first call, where a line that does not fit stops it", place), misfit, nil)))
 		}
+		if misfit.stdout != res.stdout {
+			return fail(errors.New(formatFailure("stdout differs from that of the replay where the first call line does not fit", misfit, &res.stdout)))
+		}
 		if i == 0 {
 			firstPlace, firstOut = place, res.stdout
 		} else if place != firstPlace {
@@ -422,6 +425,9 @@ func TestExternHelperProcess(t *testing.T) {
 		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != recordHead(source)+"clock 0\n"+misfitLine {
 			end(3, "", "the first call line is not replaced")
 		}
+		if is("misfit_stdout") {
+			end(101, "", "stop[R0601] sample.chi:13:11: does not fit\n")
+		}
 		end(101, "0\n", "stop[R0601] sample.chi:13:11: does not fit\n")
 	case "sample.chi --virtual-clock":
 		if calls && !is("plain_goes_on") {
@@ -518,6 +524,7 @@ func TestRunnerExternal(t *testing.T) {
 		{"cut_place", "is not one of the external function", onCompiler},
 		{"cut_other_function", "is not one of the external function", onCompiler},
 		{"cut_later_call", "not at the first call", onCompiler},
+		{"misfit_stdout", "where the first call line does not fit", onCompiler},
 		{"cut_no_message", "no space and message", onCompiler},
 		{"compiler_cut_declaration", "no call begins", onCompiler},
 		{"compiler_cut_stdout", "stdout differs", onCompiler},

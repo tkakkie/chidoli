@@ -20,6 +20,22 @@
 // none
 // none
 // 1
+// 18446744073709551615
+// 9223372036854775807
+// 1
+// 0
+// 0
+// 1
+// none
+// 0
+// 0
+// 1
+// 1
+// 18446744073709551614
+// 1
+// 0
+// none
+// 0
 // 18446744073709551614
 // 18446744073709551614
 // 18446744073709551614
@@ -75,6 +91,22 @@ fn main() {
     show_option(checked_sub(1, 2))
     show_option(checked_sub(18446744073709551614, 18446744073709551615))
     show_option(checked_mul(1, 1))
+    show_option(checked_div(18446744073709551615, 1))
+    show_option(checked_div(18446744073709551615, 2))
+    show_option(checked_div(18446744073709551615, 18446744073709551614))
+    show_option(checked_div(18446744073709551614, 18446744073709551615))
+    show_option(checked_div(1, 18446744073709551615))
+    show_option(checked_div(18446744073709551615, 18446744073709551615))
+    show_option(checked_div(18446744073709551615, 0))
+    show_option(checked_div(0, 18446744073709551615))
+    show_option(checked_rem(18446744073709551615, 1))
+    show_option(checked_rem(18446744073709551615, 2))
+    show_option(checked_rem(18446744073709551615, 18446744073709551614))
+    show_option(checked_rem(18446744073709551614, 18446744073709551615))
+    show_option(checked_rem(1, 18446744073709551615))
+    show_option(checked_rem(18446744073709551615, 18446744073709551615))
+    show_option(checked_rem(18446744073709551615, 0))
+    show_option(checked_rem(0, 18446744073709551615))
     show_value(saturating_add(18446744073709551613, 1))
     show_value(saturating_add(1, 18446744073709551613))
     show_value(saturating_add(18446744073709551614, 0))

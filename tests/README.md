@@ -13,13 +13,19 @@ this tree:
 
 ## Running
 
+Every program that the tests start, the compiler above all, gets an `XDG_CACHE_HOME`
+of its own: a temporary directory made for the test run and removed after it. So
+stored build results (rule 12.9) never come from or go into the user's own
+directory, and builds reuse only what this run stored. Tests that need a fresh
+build say `--no-cache` themselves.
+
 - `go test ./tests/...` runs format checks (also of the pairs of files in
   `tests/v0.0.2/16/` and `tests/v0.0.3/16/`), runner unit tests, and every test
   listed in each implementation's `conformance.txt`. This includes the generated
   rule 5.6 type depth limit tests in `limits_test.go`, which run when at least
   one test of a `05/` section of any version is listed, because the compiler
   keeps that limit from v0.0.2 on. The v0.0.3 ones, for unions, `Option`,
-  `Result` and `Some`, run only when every test of `v0.0.3/05/` is listed. It
+  `Result` and `Some`, run when at least one test of `v0.0.3/05/` is listed. It
   includes the generated rule 12.6 limit tests in `limits_test.go` when at
   least one test of a `12/` section of any version is listed, the `chidoli
   check` limit tests in `limits_test.go` when such a test and `check` are both
