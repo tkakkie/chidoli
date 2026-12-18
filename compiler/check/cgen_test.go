@@ -482,6 +482,56 @@ fn main() {
 	}
 }
 
+func TestCMatchJumps(t *testing.T) {
+	const arms = 1024
+	var source strings.Builder
+	source.WriteString("union Big {\n")
+	for i := range arms {
+		fmt.Fprintf(&source, "    C%d\n", i)
+	}
+	source.WriteString("}\n\nfn main() {\n    let b: Big = Big.C1\n    match b {\n")
+	for i := range arms {
+		fmt.Fprintf(&source, "        Big.C%d {}\n", i)
+	}
+	source.WriteString("    }\n}\n")
+
+	var output strings.Builder
+	_, diagnostic, err := Translate(parse(t, source.String()), "match.chi", false, &output)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	labels := make(map[string]bool)
+	var entries, forwardEntries, forwardJumps int
+	for line := range strings.Lines(output.String()) {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if label, ok := strings.CutSuffix(fields[0], ":"); ok {
+			labels[label] = true
+		}
+		for i, field := range fields[:len(fields)-1] {
+			if field != "goto" || !strings.HasPrefix(fields[i+1], "chdt_") {
+				continue
+			}
+			forward := !labels[strings.TrimSuffix(fields[i+1], ";")]
+			if forward {
+				forwardJumps++
+			}
+			if fields[0] == "case" || fields[0] == "default:" {
+				entries++
+				if forward {
+					forwardEntries++
+				}
+			}
+		}
+	}
+	if entries != arms || forwardEntries != 0 || forwardJumps > 2 {
+		t.Fatalf("match emits %d dispatch jumps (%d forward) and %d total forward jumps, want %d backward dispatch jumps and at most two forward jumps",
+			entries, forwardEntries, forwardJumps, arms)
+	}
+}
+
 func TestCBracketDepth(t *testing.T) {
 	nest := func(header func(int) string, levels int, body string) string {
 		var source strings.Builder
