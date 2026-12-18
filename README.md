@@ -5,16 +5,17 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.0.2 is complete: single-file
-> programs of numbers, booleans, structs, fixed-size arrays, slices, lists and
-> strings compile and run. Slices, lists and strings cannot be stored in a
-> struct or returned from a function. The
+> **Status:** early and experimental. v0.0.3 is complete: single-file
+> programs of numbers, booleans, structs, fixed-size arrays, slices, lists,
+> strings, tagged unions, `Option` and `Result` compile and run, and they can
+> call C functions that take and return only numbers and `bool`. Slices, lists
+> and strings cannot be stored in a struct or returned from a function. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
 > everything may still change.
 
 ## What it aims for
 
-These are the goals; v0.0.2 has only some of them.
+These are the goals; v0.0.3 has only some of them.
 
 - **Memory safety without lifetime annotations and without a GC.** Borrows are
   argument modes (`ref`, `mut`) that end with the call. Temporary data lives in
@@ -63,10 +64,15 @@ go run ./compiler/cmd/chidoli run particles.chi
 It prints `0`, because every position and velocity starts at zero.
 
 The other commands are `build`, which writes an executable, `check`, which
-reports errors without building, and `fmt`, which writes the one canonical
-layout (`fmt --check` only says whether a file has it). A longer program, with
-slices, a list and an arena, is the
-[flocking sample](spec/v0.0.2/appendix-b-flocking-sample.md).
+reports errors without building (with `--checks` it also lists the checks
+left in the program), and `fmt`, which writes the one canonical layout
+(`fmt --check` only says whether a file has it). `run` and `build` take C
+files of external functions with `--link`; `run --record` saves what came
+from outside, and `run --replay` runs the program again with it. Builds
+reuse stored results unless `--no-cache` is given. Longer programs are the
+[flocking sample](spec/v0.0.2/appendix-b-flocking-sample.md) and the
+[room sample](spec/v0.0.3/appendix-c-room-sample.md), which needs a C file
+that defines `draw_tile`.
 
 ## An AI-built language
 
