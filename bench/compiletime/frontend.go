@@ -48,12 +48,14 @@ type feValue struct{ ns, bytes float64 }
 
 // feMetric is the summary of one metric of one sub-benchmark. Bytes are kept
 // in stats as plain numbers so that the rules of compare.go apply unchanged.
-// obs are the observations of the timed runs.
+// obs are the observations of the timed runs. med is their median, not
+// rounded to a whole number, which the linearity uses.
 type feMetric struct {
 	bench feBench
 	bytes bool
 	s     stats
 	obs   []time.Duration
+	med   float64
 }
 
 // frontEndArgs are the arguments of one run of the front-end benchmark: one
@@ -139,15 +141,33 @@ func summarizeFrontEnd(samples []feSample) []feMetric {
 	for _, b := range feBenches {
 		ns := make([]time.Duration, len(samples))
 		by := make([]time.Duration, len(samples))
+		nsF := make([]float64, len(samples))
+		byF := make([]float64, len(samples))
 		for i, s := range samples {
-			ns[i] = time.Duration(s[b.name].ns)
-			by[i] = time.Duration(s[b.name].bytes)
+			nsF[i], byF[i] = s[b.name].ns, s[b.name].bytes
+			ns[i], by[i] = time.Duration(nsF[i]), time.Duration(byF[i])
 		}
 		out = append(out,
-			feMetric{bench: b, s: summarizeDurations(ns), obs: ns},
-			feMetric{bench: b, bytes: true, s: summarizeDurations(by), obs: by})
+			feMetric{bench: b, s: summarizeDurations(ns), obs: ns, med: medianFloat(nsF)},
+			feMetric{bench: b, bytes: true, s: summarizeDurations(by), obs: by, med: medianFloat(byF)})
 	}
 	return out
+}
+
+// medianFloat returns the median of xs, interpolated as percentile does but
+// not rounded.
+func medianFloat(xs []float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	cp := append([]float64(nil), xs...)
+	sort.Float64s(cp)
+	pos := 0.5 * float64(len(cp)-1)
+	lo := int(pos)
+	if lo+1 >= len(cp) {
+		return cp[lo]
+	}
+	return cp[lo] + (pos-float64(lo))*(cp[lo+1]-cp[lo])
 }
 
 func (m feMetric) label() string {
@@ -239,16 +259,25 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 
 // frontEndLinearity returns the largest growth of time and of allocated
 // bytes divided by the size ratio r, over every pair of sub-benchmarks of one
-// family (docs/design/compile-time.md: at most 1.2).
-func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64) {
+// family (docs/design/compile-time.md: at most 1.2). A smaller sub-benchmark
+// with a zero median meets the target if the larger one's median is zero too;
+// if the larger one's is positive, its growth has no finite ratio and is a
+// measurement failure.
+func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64, err error) {
 	for i := range ms {
 		for j := range ms {
 			a, b := ms[i], ms[j]
-			if a.bytes != b.bytes || a.bench.family != b.bench.family || a.bench.lines >= b.bench.lines || a.s.med <= 0 {
+			if a.bytes != b.bytes || a.bench.family != b.bench.family || a.bench.lines >= b.bench.lines {
+				continue
+			}
+			if a.med <= 0 {
+				if b.med > 0 {
+					return 0, 0, fmt.Errorf("%s: growth from zero to %g", b.label(), b.med)
+				}
 				continue
 			}
 			r := float64(b.bench.lines) / float64(a.bench.lines)
-			lin := float64(b.s.med) / float64(a.s.med) / r
+			lin := b.med / a.med / r
 			if a.bytes {
 				bytesLin = max(bytesLin, lin)
 			} else {
@@ -256,7 +285,7 @@ func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64) {
 			}
 		}
 	}
-	return timeLin, bytesLin
+	return timeLin, bytesLin, nil
 }
 
 // throughput returns the median and interquartile range of the lines per
@@ -286,11 +315,14 @@ func throughput(m feMetric) (med, iqr float64, err error) {
 
 // frontEndResults reports item 1 against its absolute targets: the
 // throughput of every sub-benchmark against targetLPS, and the linearity of
-// time and of allocated bytes against 1.2. A miss is an ordinary target miss;
-// only a reproduced slowdown (compareFrontEnd) is a regression.
+// time and of allocated bytes against 1.2. The allocated bytes of every
+// sub-benchmark are recorded without a target. A miss is an ordinary target
+// miss; only a reproduced slowdown (compareFrontEnd) is a regression.
 func frontEndResults(cur []feMetric, targetLPS float64) (rows []row, items []jsonItem, missed bool, err error) {
 	for _, m := range cur {
 		if m.bytes {
+			rows = append(rows, row{m.label(), fmtBytes(m.s.med), fmtBytes(m.s.iqr), "none", "recorded"})
+			items = append(items, jsonItem{Name: m.label(), Unit: "B", Median: float64(m.s.med), IQR: float64(m.s.iqr), Status: "recorded"})
 			continue
 		}
 		lps, iqr, err := throughput(m)
@@ -305,7 +337,10 @@ func frontEndResults(cur []feMetric, targetLPS float64) (rows []row, items []jso
 		rows = append(rows, row{name, fmt.Sprintf("%.0f lines/s", lps), fmt.Sprintf("%.0f lines/s", iqr), fmt.Sprintf("%.0f lines/s", targetLPS), status})
 		items = append(items, jsonItem{Name: name, Unit: "lines/s", Median: lps, IQR: iqr, Target: targetLPS, Status: status})
 	}
-	timeLin, bytesLin := frontEndLinearity(cur)
+	timeLin, bytesLin, err := frontEndLinearity(cur)
+	if err != nil {
+		return nil, nil, false, err
+	}
 	for _, l := range []struct {
 		name string
 		lin  float64
