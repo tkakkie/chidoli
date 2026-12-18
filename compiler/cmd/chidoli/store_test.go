@@ -108,9 +108,15 @@ func TestResultReuse(t *testing.T) {
 			requireFileContents(t, out+suffix, string(want))
 		}
 	}
-	for _, name := range []string{path, "left", "right"} {
+	stored, err := os.Lstat(path)
+	if err != nil || !safeResult(stored) {
+		t.Fatalf("unsafe stored result %s: %v", path, err)
+	}
+	// Output permissions follow the caller's umask. Check that each
+	// output has its own file without applying the cache's mode rule.
+	for _, name := range []string{"left", "right"} {
 		st, err := os.Lstat(name)
-		if err != nil || !safeResult(st) {
+		if err != nil || !st.Mode().IsRegular() || st.Sys().(*syscall.Stat_t).Nlink != 1 {
 			t.Fatalf("not independent: %s %v", name, err)
 		}
 	}
