@@ -239,12 +239,21 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 
 // frontEndLinearity returns the largest growth of time and of allocated
 // bytes divided by the size ratio r, over every pair of sub-benchmarks of one
-// family (docs/design/compile-time.md: at most 1.2).
-func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64) {
+// family (docs/design/compile-time.md: at most 1.2). A smaller sub-benchmark
+// with a zero median meets the target if the larger one's median is zero too;
+// if the larger one's is positive, its growth has no finite ratio and is a
+// measurement failure.
+func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64, err error) {
 	for i := range ms {
 		for j := range ms {
 			a, b := ms[i], ms[j]
-			if a.bytes != b.bytes || a.bench.family != b.bench.family || a.bench.lines >= b.bench.lines || a.s.med <= 0 {
+			if a.bytes != b.bytes || a.bench.family != b.bench.family || a.bench.lines >= b.bench.lines {
+				continue
+			}
+			if a.s.med <= 0 {
+				if b.s.med > 0 {
+					return 0, 0, fmt.Errorf("%s: growth from zero to %d", b.label(), int64(b.s.med))
+				}
 				continue
 			}
 			r := float64(b.bench.lines) / float64(a.bench.lines)
@@ -256,7 +265,7 @@ func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64) {
 			}
 		}
 	}
-	return timeLin, bytesLin
+	return timeLin, bytesLin, nil
 }
 
 // throughput returns the median and interquartile range of the lines per
@@ -286,11 +295,14 @@ func throughput(m feMetric) (med, iqr float64, err error) {
 
 // frontEndResults reports item 1 against its absolute targets: the
 // throughput of every sub-benchmark against targetLPS, and the linearity of
-// time and of allocated bytes against 1.2. A miss is an ordinary target miss;
-// only a reproduced slowdown (compareFrontEnd) is a regression.
+// time and of allocated bytes against 1.2. The allocated bytes of every
+// sub-benchmark are recorded without a target. A miss is an ordinary target
+// miss; only a reproduced slowdown (compareFrontEnd) is a regression.
 func frontEndResults(cur []feMetric, targetLPS float64) (rows []row, items []jsonItem, missed bool, err error) {
 	for _, m := range cur {
 		if m.bytes {
+			rows = append(rows, row{m.label(), fmtBytes(m.s.med), fmtBytes(m.s.iqr), "none", "recorded"})
+			items = append(items, jsonItem{Name: m.label(), Unit: "B", Median: float64(m.s.med), IQR: float64(m.s.iqr), Status: "recorded"})
 			continue
 		}
 		lps, iqr, err := throughput(m)
@@ -305,7 +317,10 @@ func frontEndResults(cur []feMetric, targetLPS float64) (rows []row, items []jso
 		rows = append(rows, row{name, fmt.Sprintf("%.0f lines/s", lps), fmt.Sprintf("%.0f lines/s", iqr), fmt.Sprintf("%.0f lines/s", targetLPS), status})
 		items = append(items, jsonItem{Name: name, Unit: "lines/s", Median: lps, IQR: iqr, Target: targetLPS, Status: status})
 	}
-	timeLin, bytesLin := frontEndLinearity(cur)
+	timeLin, bytesLin, err := frontEndLinearity(cur)
+	if err != nil {
+		return nil, nil, false, err
+	}
 	for _, l := range []struct {
 		name string
 		lin  float64
