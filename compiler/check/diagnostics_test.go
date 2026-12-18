@@ -592,9 +592,34 @@ fn main() {
 	}
 }
 
-// 5.2. A discarded field still needs its length after the global size cutoff.
-func TestDiscardedFieldLength(t *testing.T) {
-	const globals = `let big1: [16777216]u8 = zeroed()
+// 13.3. Resolving the forbidden list element needs Box's layout. The
+// mismatch in n must still be found using Payload's field type.
+func TestForbiddenListElementAfterPreparation(t *testing.T) {
+	checkDiagnostics(t, `struct Owner {
+    bad: List[[1]Box]
+}
+struct Box {
+    data: [n]u8
+}
+let n = Payload{data: true}
+struct Payload {
+    data: i64
+}
+fn main() {}
+`, "E4020@2:10 E4001@7:23")
+}
+
+// 17.1. The forbidden slice and its undefined element both belong to S.
+func TestDeferredViewElementDiagnosticOwner(t *testing.T) {
+	checkDiagnostics(t, `struct S {
+    x: [][1]Missing
+}
+let k: i64 = 1
+fn main() {}
+`, "E4020@2:8")
+}
+
+const globalsPastSizeLimit = `let big1: [16777216]u8 = zeroed()
 let big2: [16777216]u8 = zeroed()
 let big3: [16777216]u8 = zeroed()
 let big4: [16777216]u8 = zeroed()
@@ -602,8 +627,11 @@ let big5: [1]u8 = zeroed()
 let n: i64 = 1 / 0
 
 `
+
+// 5.2. A discarded field still needs its length after the global size cutoff.
+func TestDiscardedFieldLength(t *testing.T) {
 	for _, typ := range []string{"i32", "S"} {
-		checkDiagnostics(t, globals+`struct S {
+		checkDiagnostics(t, globalsPastSizeLimit+`struct S {
     x: `+typ+`
     x: [n]u8
 }
@@ -613,7 +641,7 @@ fn main() {}
 	}
 	for _, view := range []string{"[][n]u8", "List[[n]u8]"} {
 		t.Run(view, func(t *testing.T) {
-			checkDiagnostics(t, globals+`struct S {
+			checkDiagnostics(t, globalsPastSizeLimit+`struct S {
     y: `+view+`
 }
 
@@ -621,4 +649,23 @@ fn main() {}
 `, "E9001@5:5 E7001@6:16 E4020@9:8")
 		})
 	}
+}
+
+// 13.3. A forbidden slice checked after preparation still needs its length input.
+func TestSliceElementOutsidePreparation(t *testing.T) {
+	t.Run("discarded slice field", func(t *testing.T) {
+		checkDiagnostics(t, globalsPastSizeLimit+`struct S {
+    x: i32
+    x: [][n]u8
+}
+
+fn main() {}
+`, "E9001@5:5 E7001@6:16 E3002@10:5")
+	})
+	t.Run("slice nested in parameter type", func(t *testing.T) {
+		checkDiagnostics(t, globalsPastSizeLimit+`fn f(p: [2][][n]u8) {}
+
+fn main() {}
+`, "E9001@5:5 E7001@6:16 E4020@8:12")
+	})
 }
