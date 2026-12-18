@@ -84,6 +84,7 @@ func run(args []string, stderr io.Writer) int {
 }
 
 func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
+	started := time.Now()
 	var dir, cFile string
 	var generated *os.File
 	defer func() {
@@ -139,22 +140,34 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	if err := generated.Close(); err != nil {
 		return usage(stderr, err)
 	}
-	if outputs != nil && outputs.c != nil {
-		if err := outputs.c.write(cFile, false); err != nil {
-			return usage(stderr, err)
+	exe := filepath.Join(dir, "program")
+	key, eligible := buildKey(options, cFile, started)
+	hit := eligible && key.load(exe)
+	var image []byte
+	var interrupted int
+	if !hit {
+		diagnostics := &compilerDiagnostics{Writer: stderr}
+		interrupted, err = signals.compileC(cFile, exe, options.sanitize, diagnostics, options.links...)
+		if eligible && !diagnostics.written && interrupted == 0 && err == nil {
+			image = key.capture(exe)
 		}
 	}
-	exe := filepath.Join(dir, "program")
-	interrupted, err := signals.compileC(cFile, exe, options.sanitize, stderr, options.links...)
+	if outputs != nil && outputs.c != nil {
+		if writeErr := outputs.c.write(cFile, false); writeErr != nil {
+			return usage(stderr, writeErr)
+		}
+	}
 	if interrupted != 0 {
 		return interrupted
 	}
 	if err != nil {
 		return usage(stderr, err)
 	}
-	if err := checkStackReports(dir, costs); err != nil {
-		fmt.Fprintln(stderr, "internal error:", err)
-		return 3
+	if !hit {
+		if err := checkStackReports(dir, costs); err != nil {
+			fmt.Fprintln(stderr, "internal error:", err)
+			return 3
+		}
 	}
 	if outputs == nil {
 		if options.record != "" {
@@ -166,9 +179,16 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 			}
 			args = append(args, options.record)
 		}
-		return signals.execute(exe, stderr, args...)
+		code = signals.execute(exe, stderr, args...)
+	} else {
+		code = signals.finishBuild(stderr, func() error { return outputs.exe.write(exe, true) })
 	}
-	return signals.finishBuild(stderr, func() error { return outputs.exe.write(exe, true) })
+	if code == 0 && image != nil {
+		if after, ok := buildKey(options, cFile, started); ok && after == key {
+			key.publish(image)
+		}
+	}
+	return code
 }
 
 func removeBuildDir(remove func() error, interrupted bool) {
@@ -256,7 +276,7 @@ type options struct {
 	links                                []string
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
-	formatCheck, checks                  bool
+	formatCheck, checks, noCache         bool
 }
 
 func parseOptions(args []string) (options, error) {
@@ -293,7 +313,7 @@ func parseOptions(args []string) (options, error) {
 			opts.links = append(opts.links, path)
 			continue
 		case translates && arg == "--no-cache":
-			// Every build already compiles and links from scratch.
+			opts.noCache = true
 		case opts.command == "build" && (arg == "-o" || arg == "--emit-c"):
 			if len(args) == 0 {
 				return opts, fmt.Errorf("missing value for %s", arg)
