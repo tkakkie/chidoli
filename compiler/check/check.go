@@ -171,6 +171,7 @@ type checker struct {
 	globals       map[*ast.Binding]*global
 	report        func(lexer.Diagnostic)
 	afterPrepare  []func()
+	preparing     bool
 	locals        map[string]*local
 	localNames    []string
 	nextBindingID int
@@ -249,6 +250,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 
 // Prepare dependencies before their consumers.
 func (c *checker) prepare(order []ast.Decl) {
+	c.preparing = true
 	for _, decl := range order {
 		c.current = decl
 		// exhaustiveness: omit *Function *Distinct *Extern
@@ -274,6 +276,7 @@ func (c *checker) prepare(order []ast.Decl) {
 			panic("unexpected dependency")
 		}
 	}
+	c.preparing = false
 	for _, check := range c.afterPrepare {
 		check()
 	}
@@ -528,8 +531,13 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		if a, ok := inner.(*ast.ArrayType); ok {
 			inner = a.Elem
 		} else if s, ok := inner.(*ast.SliceType); ok {
-			if inner != node || position == valueTypeOnly {
-				break
+			if (inner != node || position == valueTypeOnly) && c.types[inner] == nil {
+				// Report the forbidden slice before checking its element.
+				c.error(s.Position(), "E4020", "type is not allowed here", "")
+				c.types[inner] = unknown
+				if c.deferViewElement(s.Elem) {
+					break
+				}
 			}
 			inner = s.Elem
 		} else {
@@ -541,6 +549,20 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		c.resolveOne(dims[i], valueTypeOnly)
 	}
 	return c.resolveOne(node, position)
+}
+
+// A forbidden view contributes no containment edges. Check its element
+// after preparation so that any record layout it needs is already available.
+func (c *checker) deferViewElement(elem ast.Type) bool {
+	if !c.preparing {
+		return false
+	}
+	decl := c.current
+	c.afterPrepare = append(c.afterPrepare, func() {
+		c.current = decl
+		c.resolve(elem)
+	})
+	return true
 }
 
 // A doubtful bracketed name supplies no type, even in primitive-only
@@ -632,14 +654,13 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		elem := c.resolve(n.Elem)
 		t = c.array(node.Position(), c.arrayLength(n.Length), elem)
 	case *ast.SliceType:
-		if position == valueTypeOnly {
-			c.error(n.Position(), "E4020", "type is not allowed here", "")
-			return unknown
-		}
 		t = &checkedType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
 	case *ast.ListType:
 		if position == valueTypeOnly {
 			c.error(n.Position(), "E4020", "type is not allowed here", "")
+			if !c.deferViewElement(n.Elem) {
+				c.resolve(n.Elem)
+			}
 			return unknown
 		}
 		t = &checkedType{kind: listKind, elem: c.resolve(n.Elem), size: 24}

@@ -499,3 +499,21 @@ func TestRecordReplacedLinkDirectory(t *testing.T) {
 	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--link", "inputs/helper.c", "--no-cache")
 	requireFileContents(t, "r", header(src))
 }
+
+// 18.1. A link input that becomes a symlink loop cannot alias the record.
+func TestRecordLinkBecomesSymlinkLoop(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	testFile(t, "helper.c", "int helper(void) { return 1; }\n", 0600)
+	testFile(t, "cc", `#!/bin/sh
+set -e
+"$REAL_CC" "$@"
+if [ ! -L helper.c ]; then
+    rm helper.c
+    ln -s helper.c helper.c
+fi
+`, 0700)
+	const src = "fn main() {\n    print(1)\n}\n"
+	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--link", "helper.c", "--no-cache")
+	requireFileContents(t, "r", header(src))
+}

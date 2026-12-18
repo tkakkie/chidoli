@@ -10,9 +10,7 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
 		element := func(target ast.Decl) {
 			add(target)
-			if _, global := decl.(*ast.Binding); !global {
-				containment[decl] = append(containment[decl], target)
-			}
+			containment[decl] = append(containment[decl], target)
 		}
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
@@ -25,16 +23,16 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 			}
 			if u, ok := d.(*ast.Union); ok {
 				for _, item := range c.records[u].cases {
-					c.typeReferences(item.Payload, length, element)
+					c.typeReferences(item.Payload, length, element, nil)
 				}
 			} else {
 				for _, field := range c.fields[d.(*ast.Struct)] {
-					c.typeReferences(field.Type, length, element)
+					c.typeReferences(field.Type, length, element, nil)
 				}
 			}
 		case *ast.Binding:
 			nodes = append(nodes, d)
-			c.typeReferences(d.Type, add, element)
+			c.typeReferences(d.Type, add, add, add)
 			if d.Value != nil {
 				c.references(d.Value, add)
 			}
@@ -124,9 +122,9 @@ func earlier(a, b ast.Node) bool {
 	return x.Line < y.Line || x.Line == y.Line && x.Column < y.Column
 }
 
-// A forbidden view still has syntactic length dependencies, but its
-// elements cannot contribute containment edges.
-func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
+// Length dependencies and names in a global's declared type follow the
+// written syntax through forbidden views. Record containment stops at views.
+func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(ast.Decl)) {
 	for {
 		switch n := t.(type) {
 		case nil:
@@ -141,13 +139,13 @@ func (c *checker) typeReferences(t ast.Type, length, element func(ast.Decl)) {
 			c.references(n.Length, length)
 			t = n.Elem
 		case *ast.SliceType:
-			t, element = n.Elem, nil
+			t, element = n.Elem, viewElement
 		case *ast.ListType:
-			t, element = n.Elem, nil
+			t, element = n.Elem, viewElement
 		case *ast.OptionType:
 			t = n.Elem
 		case *ast.ResultType:
-			c.typeReferences(n.Elem, length, element)
+			c.typeReferences(n.Elem, length, element, viewElement)
 			t = n.Error
 		default:
 			panic("unexpected type syntax")

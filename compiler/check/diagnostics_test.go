@@ -594,20 +594,31 @@ fn main() {
 
 // 5.2. A discarded field still needs its length after the global size cutoff.
 func TestDiscardedFieldLength(t *testing.T) {
-	for _, typ := range []string{"i32", "S"} {
-		checkDiagnostics(t, `let big1: [16777216]u8 = zeroed()
+	const globals = `let big1: [16777216]u8 = zeroed()
 let big2: [16777216]u8 = zeroed()
 let big3: [16777216]u8 = zeroed()
 let big4: [16777216]u8 = zeroed()
 let big5: [1]u8 = zeroed()
 let n: i64 = 1 / 0
 
-struct S {
+`
+	for _, typ := range []string{"i32", "S"} {
+		checkDiagnostics(t, globals+`struct S {
     x: `+typ+`
     x: [n]u8
 }
 
 fn main() {}
 `, "E9001@5:5 E7001@6:16 E3002@10:5")
+	}
+	for _, view := range []string{"[][n]u8", "List[[n]u8]"} {
+		t.Run(view, func(t *testing.T) {
+			checkDiagnostics(t, globals+`struct S {
+    y: `+view+`
+}
+
+fn main() {}
+`, "E9001@5:5 E7001@6:16 E4020@9:8")
+		})
 	}
 }
