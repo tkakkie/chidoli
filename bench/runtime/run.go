@@ -131,7 +131,7 @@ func buildWorkload(compilerBin, cc, tmpDir string, w workloadSpec) ([3]string, e
 			args = append(args, "-o", outPath, srcPath)
 			cmd = exec.Command(cc, args...)
 		} else {
-			cmd = exec.Command(compilerBin, "build", srcPath, "-o", outPath)
+			cmd = exec.Command(compilerBin, chidoliBuildArgs(srcPath, outPath)...)
 		}
 		cmd.Dir = tmpDir
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -175,7 +175,7 @@ func runBinary(bin string, wantFrames int) ([]int64, string, int64, error) {
 	return frames, checksum, peakRSS, nil
 }
 
-func measureWorkload(bins [3]string, w workloadSpec, runs int) (workloadResult, error) {
+func measureWorkload(bins [3]string, w workloadSpec, runs, offset int) (workloadResult, error) {
 	var res workloadResult
 	res.spec = w
 	var allFrames [3][]int64
@@ -183,7 +183,7 @@ func measureWorkload(bins [3]string, w workloadSpec, runs int) (workloadResult, 
 	var wantChecksum string
 
 	for r := 0; r < runs; r++ {
-		for v := 0; v < 3; v++ {
+		for _, v := range runOrder(r, offset) {
 			frames, sum, rss, err := runBinary(bins[v], w.measured)
 			if err != nil {
 				return res, err
@@ -236,4 +236,21 @@ func percentileNs(sorted []int64, p float64) float64 {
 		return float64(sorted[lo])
 	}
 	return float64(sorted[lo]) + (pos-float64(lo))*float64(sorted[lo+1]-sorted[lo])
+}
+
+// chidoliBuildArgs returns the arguments of the build of a workload's .chi
+// version. It has --no-cache (15.7): the program is measured as built from
+// scratch, never from a stored result.
+func chidoliBuildArgs(srcPath, outPath string) []string {
+	return []string{"build", srcPath, "-o", outPath, "--no-cache"}
+}
+
+// runOrder returns the order in which repetition r of a benchmark process
+// runs the three versions. The first version rotates from one repetition to
+// the next, and offset shifts the rotation, so that separate processes of
+// -accept start on different versions (D19). Every repetition runs each
+// version once.
+func runOrder(r, offset int) [3]int {
+	start := ((r+offset)%3 + 3) % 3
+	return [3]int{start, (start + 1) % 3, (start + 2) % 3}
 }

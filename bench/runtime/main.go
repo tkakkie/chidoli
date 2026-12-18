@@ -33,13 +33,13 @@ func main() {
 		}
 		os.Exit(code)
 	}
-	if err := runAll(cfg.runs, cfg.ratiosOut); err != nil {
+	if err := runAll(cfg.runs, cfg.ratiosOut, cfg.offset); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
 		os.Exit(2)
 	}
 }
 
-func runAll(runs int, ratiosOut string) error {
+func runAll(runs int, ratiosOut string, offset int) error {
 	repoRoot, err := benchutil.FindRepoRoot()
 	if err != nil {
 		return err
@@ -65,7 +65,7 @@ func runAll(runs int, ratiosOut string) error {
 		if err != nil {
 			return err
 		}
-		res, err := measureWorkload(bins, w, runs)
+		res, err := measureWorkload(bins, w, runs, offset)
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- Go: %s\n", benchutil.CmdFirstLine("go", "version"))
 	fmt.Fprintf(w, "- C compiler: %s\n", benchutil.CmdFirstLine(cc, "--version"))
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
-	fmt.Fprintf(w, "- Runs per version: %d (alternating Chidoli, checked C, unchecked C)\n", runs)
+	fmt.Fprintf(w, "- Runs per version: %d (the three versions in turn, the first rotating between repetitions)\n", runs)
 	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only (no slices, lists, arenas, or strings); slices uses an arena\n")
 }
 

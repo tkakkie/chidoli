@@ -72,7 +72,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 	})
 
 	// 4: C expansion ratio on 1,000 and 10,000 lines.
-	baseC, err := emitCSize(bin, tmpDir, "empty.chi", []byte(emptyMainSrc))
+	baseC, err := emitCSize(bin, tmpDir, "empty.chi", []byte(emptyMainSrc), nil)
 	if err != nil {
 		t.Fatalf("4 baseline: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		{"4 C ratio 1k", "c1k.chi", p1k},
 		{"4 C ratio 10k", "c10k.chi", p10k},
 	} {
-		cBytes, err := emitCSize(bin, tmpDir, tc.file, tc.src)
+		cBytes, err := emitCSize(bin, tmpDir, tc.file, tc.src, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
