@@ -194,7 +194,7 @@ fn main() {
 	// 12.2. The emitted file can be rebuilt with just its link inputs.
 	var stderr bytes.Buffer
 	exe := filepath.Join(dir, "rebuilt")
-	if _, err := interrupts(nil).compileC(filepath.Join(dir, "generated.c"), exe, false, &stderr, "names.c"); err != nil {
+	if _, err := interrupts(nil).compileC(compilerName(), filepath.Join(dir, "generated.c"), exe, false, &stderr, "names.c"); err != nil {
 		t.Fatalf("rebuild: %v: %s", err, &stderr)
 	}
 	if out, err := exec.Command(exe).CombinedOutput(); err != nil || string(out) != "43\n" {

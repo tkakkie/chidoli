@@ -454,11 +454,15 @@ func removeCreatedFileWithACL(path string, reservation os.FileInfo, clearACL fun
 	return err
 }
 
-func (signals interrupts) compileC(source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
+func compilerName() string {
 	cc := os.Getenv("CC")
 	if cc == "" {
 		cc = "clang"
 	}
+	return cc
+}
+
+func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
 	args := []string{
 		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
 		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage", "-pthread",

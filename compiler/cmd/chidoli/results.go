@@ -8,8 +8,9 @@ import (
 )
 
 type resultsDirectory struct {
-	path string
-	info os.FileInfo
+	configured string
+	path       string
+	info       os.FileInfo
 }
 
 func findResultsDirectory() resultsDirectory {
@@ -34,7 +35,7 @@ func findResultsDirectory() resultsDirectory {
 		return resultsDirectory{}
 	}
 	info, _ := os.Stat(path)
-	return resultsDirectory{path: path, info: info}
+	return resultsDirectory{path: path, info: info, configured: base + "/chidoli"}
 }
 
 func (d resultsDirectory) checkOutput(path, resolved string) error {
