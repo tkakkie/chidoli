@@ -92,29 +92,34 @@ func (g *cGenerator) caseCode(at lexer.Position, t *checkedType, name, value str
 	return r
 }
 
-// Only the dispatch is inside the switch so break still targets the loop.
+// Put the dispatch and arm exits after their targets so the C compiler
+// has only two forward jumps pending across the arm scopes. The arms stay
+// outside the switch so break still targets the enclosing loop.
 func (g *cGenerator) matchCode(n *ast.Match) {
 	x := g.expression(n.Value)
 	t := g.info(n.Value).typ
-	end := g.temp()
+	dispatch, exit, end := g.temp(), g.temp(), g.temp()
+	close := n.Arms[len(n.Arms)-1].Body.Close
 	labels := make([]string, len(n.Arms))
-	g.emit(n.Position(), "switch (%s.tag) {", x)
+	g.emit(n.Position(), "goto %s;", dispatch)
+	g.emit(n.Position(), "%s: goto %s;", exit, end)
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
+		g.emit(arm.Position(), "%s: {", labels[i])
+		if p := g.bodyInfo.payloads[arm.Body]; p != nil {
+			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.caseTag(arm.Case.Text))
+		}
+		g.blockCode(arm.Body, "")
+		g.emit(arm.Body.Close, "goto %s; }", exit)
+	}
+	g.emit(n.Position(), "%s: switch (%s.tag) {", dispatch, x)
+	for i, arm := range n.Arms {
 		if i == len(n.Arms)-1 {
 			g.emit(arm.Position(), "default: goto %s;", labels[i])
 		} else {
 			g.emit(arm.Position(), "case %d: goto %s;", t.caseTag(arm.Case.Text), labels[i])
 		}
 	}
-	g.emit(n.Position(), "}")
-	for i, arm := range n.Arms {
-		g.emit(arm.Position(), "%s: {", labels[i])
-		if p := g.bodyInfo.payloads[arm.Body]; p != nil {
-			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.caseTag(arm.Case.Text))
-		}
-		g.blockCode(arm.Body, "")
-		g.emit(arm.Body.Close, "goto %s; }", end)
-	}
-	g.emit(n.Arms[len(n.Arms)-1].Body.Close, "%s: ;", end)
+	g.emit(close, "}")
+	g.emit(close, "%s: ;", end)
 }
