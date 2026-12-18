@@ -5,18 +5,6 @@ import (
 	"strings"
 )
 
-type vTypeKind int
-
-const (
-	vkPrim vTypeKind = iota
-	vkArray
-	vkStruct
-	vkSlice
-	vkList
-	vkStr
-	vkArena
-)
-
 type vParamMode int
 
 const (
@@ -26,24 +14,9 @@ const (
 )
 
 type (
-	vType struct {
-		kind              vTypeKind
-		prim              primInfo
-		elem              *vType
-		arrLen, structIdx int
-		arrLenStr         string
-	}
-	vField struct {
-		name string
-		typ  vType
-	}
-	vStruct struct {
-		name   string
-		fields []vField
-	}
 	vVar struct {
 		name    string
-		typ     vType
+		typ     genType
 		mutable bool
 		isParam bool
 		mode    vParamMode
@@ -51,14 +24,14 @@ type (
 	}
 	vParam struct {
 		name string
-		typ  vType
+		typ  genType
 		mode vParamMode
 	}
 	vFunc struct {
 		name   string
 		params []vParam
 		hasRet bool
-		retTyp vType
+		retTyp genType
 	}
 	pathStep struct {
 		isIndex bool
@@ -70,7 +43,7 @@ type (
 	}
 	vPlace struct {
 		code    string
-		typ     vType
+		typ     genType
 		path    placePath
 		mutable bool
 	}
@@ -130,67 +103,6 @@ var (
 		{65, 254, 66},
 	}
 )
-
-func (t vType) isValue() bool     { return t.kind == vkPrim || t.kind == vkArray || t.kind == vkStruct }
-func (t vType) isView() bool      { return t.kind == vkSlice || t.kind == vkList || t.kind == vkStr }
-func (t vType) isBool() bool      { return t.kind == vkPrim && t.prim.name == "bool" }
-func (t vType) isFloat() bool     { return t.kind == vkPrim && t.prim.isFloat }
-func (t vType) isInt() bool       { return t.kind == vkPrim && !t.prim.isFloat && t.prim.name != "bool" }
-func (t vType) isSignedInt() bool { return t.isInt() && t.prim.signed }
-func (t vType) isNumeric() bool   { return t.isInt() || t.isFloat() }
-
-func (t vType) equal(o vType) bool {
-	if t.kind != o.kind {
-		return false
-	}
-	switch t.kind {
-	case vkPrim:
-		return t.prim.name == o.prim.name
-	case vkArray:
-		return t.arrLen == o.arrLen && t.elem.equal(*o.elem)
-	case vkStruct:
-		return t.structIdx == o.structIdx
-	case vkSlice, vkList:
-		return t.elem.equal(*o.elem)
-	default:
-		return true
-	}
-}
-
-func (t vType) name(structs []vStruct) string {
-	switch t.kind {
-	case vkPrim:
-		return t.prim.name
-	case vkArray:
-		return fmt.Sprintf("[%s]%s", t.arrLenStr, t.elem.name(structs))
-	case vkStruct:
-		return structs[t.structIdx].name
-	case vkSlice:
-		return "[]" + t.elem.name(structs)
-	case vkList:
-		return "List[" + t.elem.name(structs) + "]"
-	case vkStr:
-		return "str"
-	case vkArena:
-		return "Arena"
-	default:
-		return "i64"
-	}
-}
-
-func (t vType) explicitCopy(structs []vStruct) bool {
-	if t.kind == vkArray {
-		return true
-	}
-	if t.kind == vkStruct {
-		for _, f := range structs[t.structIdx].fields {
-			if f.typ.explicitCopy(structs) {
-				return true
-			}
-		}
-	}
-	return false
-}
 
 func pathsOverlap(a, b placePath) bool {
 	if a.root != b.root {
@@ -300,10 +212,10 @@ func (p placePath) withIndex() placePath {
 type viewsGen struct {
 	rng                    *splitMix64
 	buf                    strings.Builder
-	structs                []vStruct
+	structs                []genStruct
 	globals                []vVar
 	funcs                  []vFunc
-	palette                []vType // shared value types for high call/forwarding density
+	palette                []genType // shared value types for high call/forwarding density
 	gLen, hazard, varSeq   int
 	curFn                  int
 	hazDone, inLoop, inHdr bool
@@ -335,17 +247,17 @@ func (g *viewsGen) wf(f string, args ...any) { fmt.Fprintf(&g.buf, f, args...) }
 func (g *viewsGen) freshVar() string         { g.varSeq++; return fmt.Sprintf("v%d", g.varSeq) }
 func (g *viewsGen) resetStmt()               { g.sb = &stmtBorrows{} }
 
-func ptrType(t vType) *vType       { return &t }
-func vPrim(p primInfo) vType       { return vType{kind: vkPrim, prim: p} }
-func vSlice(e vType) vType         { return vType{kind: vkSlice, elem: &e} }
-func vList(e vType) vType          { return vType{kind: vkList, elem: &e} }
-func vStrType() vType              { return vType{kind: vkStr} }
-func vArenaType() vType            { return vType{kind: vkArena} }
-func vU8Type() vType               { return vPrim(intPrims[4]) }
-func vI64Type() vType              { return vPrim(intPrims[3]) }
-func vBoolType() vType             { return vPrim(boolPrim) }
-func (g *viewsGen) randInt() vType { return vPrim(intPrims[g.rng.intn(len(intPrims))]) }
-func (g *viewsGen) randPrim() vType {
+func ptrType(t genType) *genType     { return &t }
+func vPrim(p primInfo) genType       { return genType{kind: gkPrim, prim: p} }
+func vSlice(e genType) genType       { return genType{kind: gkSlice, elem: &e} }
+func vList(e genType) genType        { return genType{kind: gkList, elem: &e} }
+func vStrType() genType              { return genType{kind: gkStr} }
+func vArenaType() genType            { return genType{kind: gkArena} }
+func vU8Type() genType               { return vPrim(intPrims[4]) }
+func vI64Type() genType              { return vPrim(intPrims[3]) }
+func vBoolType() genType             { return vPrim(boolPrim) }
+func (g *viewsGen) randInt() genType { return vPrim(intPrims[g.rng.intn(len(intPrims))]) }
+func (g *viewsGen) randPrim() genType {
 	p := g.rng.intn(11)
 	if p < 8 {
 		return vPrim(intPrims[p])
@@ -356,13 +268,13 @@ func (g *viewsGen) randPrim() vType {
 	return vBoolType()
 }
 
-func (g *viewsGen) randValueType(maxStruct, arrDepth int) vType {
+func (g *viewsGen) randValueType(maxStruct, arrDepth int) genType {
 	c := g.rng.intn(10)
 	if c < 5 || (maxStruct == 0 && arrDepth == 0) {
 		return g.randPrim()
 	}
 	if c < 8 && maxStruct > 0 {
-		return vType{kind: vkStruct, structIdx: g.rng.intn(maxStruct)}
+		return genType{kind: gkStruct, structIdx: g.rng.intn(maxStruct)}
 	}
 	if arrDepth > 0 {
 		elem := g.randValueType(maxStruct, arrDepth-1)
@@ -371,12 +283,12 @@ func (g *viewsGen) randValueType(maxStruct, arrDepth int) vType {
 		if n == g.gLen && g.rng.chance(1, 2) {
 			nStr = "g_len"
 		}
-		return vType{kind: vkArray, elem: &elem, arrLen: n, arrLenStr: nStr}
+		return genType{kind: gkArray, elem: &elem, arrLen: n, arrLenStr: nStr}
 	}
 	return g.randPrim()
 }
 
-func (g *viewsGen) pickPalette() vType {
+func (g *viewsGen) pickPalette() genType {
 	return g.palette[g.rng.intn(len(g.palette))]
 }
 
@@ -386,39 +298,39 @@ func (g *viewsGen) buildDecls() {
 
 	// Struct S0 has >= 2 fields (featPrim, featPrim2) so same-root different-field
 	// borrows like fn0(mut s.f0, s.f1, ...) work directly.
-	s0Fields := []vField{
+	s0Fields := []genField{
 		{"f0", featPrim},
 		{"f1", featPrim2},
 	}
 	if g.rng.chance(1, 2) {
-		s0Fields = append(s0Fields, vField{"f2", g.randPrim()})
+		s0Fields = append(s0Fields, genField{"f2", g.randPrim()})
 	}
-	g.structs = append(g.structs, vStruct{"S0", s0Fields})
+	g.structs = append(g.structs, genStruct{"S0", s0Fields})
 
 	// Struct S1 contains an array field (explicit-copy struct) and an S0 or primitive field.
 	arrElem := featPrim
 	if g.rng.chance(1, 2) {
 		arrElem = g.randPrim()
 	}
-	s1Arr := vType{kind: vkArray, elem: ptrType(arrElem), arrLen: 2, arrLenStr: "2"}
-	g.structs = append(g.structs, vStruct{"S1", []vField{
+	s1Arr := genType{kind: gkArray, elem: ptrType(arrElem), arrLen: 2, arrLenStr: "2"}
+	g.structs = append(g.structs, genStruct{"S1", []genField{
 		{"f0", s1Arr},
-		{"f1", vType{kind: vkStruct, structIdx: 0}},
+		{"f1", genType{kind: gkStruct, structIdx: 0}},
 	}})
 
 	if g.rng.chance(1, 2) {
-		g.structs = append(g.structs, vStruct{"S2", []vField{
+		g.structs = append(g.structs, genStruct{"S2", []genField{
 			{"f0", g.randValueType(2, 1)},
 			{"f1", g.randPrim()},
 		}})
 	}
 
-	featArr := vType{kind: vkArray, elem: ptrType(featPrim), arrLen: g.gLen, arrLenStr: "g_len"}
-	g.palette = []vType{
+	featArr := genType{kind: gkArray, elem: ptrType(featPrim), arrLen: g.gLen, arrLenStr: "g_len"}
+	g.palette = []genType{
 		featPrim,
-		{kind: vkStruct, structIdx: 0},
+		{kind: gkStruct, structIdx: 0},
 		featArr,
-		{kind: vkStruct, structIdx: 1},
+		{kind: gkStruct, structIdx: 1},
 	}
 
 	g.globals = []vVar{
@@ -469,7 +381,7 @@ func (g *viewsGen) buildDecls() {
 		case 3:
 			// Parameter-forwarding function: receives mut S0, mut []featPrim, ref str, mut Arena
 			fn.params = []vParam{
-				{"p0", vType{kind: vkStruct, structIdx: 0}, pmMut},
+				{"p0", genType{kind: gkStruct, structIdx: 0}, pmMut},
 				{"p1", vSlice(featPrim), pmMut},
 				{"p2", vStrType(), pmRef},
 				{"p3", vArenaType(), pmMut},
@@ -496,16 +408,16 @@ func (g *viewsGen) buildDecls() {
 	}
 }
 
-func (g *viewsGen) constExpr(t vType) string {
+func (g *viewsGen) constExpr(t genType) string {
 	switch t.kind {
-	case vkPrim:
+	case gkPrim:
 		return t.prim.safe[g.rng.intn(len(t.prim.safe))]
-	case vkArray:
+	case gkArray:
 		if g.rng.chance(1, 2) {
 			return "zeroed()"
 		}
 		return fmt.Sprintf("filled(%s)", g.constExpr(*t.elem))
-	default:
+	case gkStruct:
 		if g.rng.chance(1, 3) {
 			return "zeroed()"
 		}
@@ -516,9 +428,11 @@ func (g *viewsGen) constExpr(t vType) string {
 		}
 		return fmt.Sprintf("%s{%s}", st.name, strings.Join(parts, ", "))
 	}
+	unhandledKind("constExpr", t.kind)
+	return ""
 }
 
-func formatParam(p vParam, structs []vStruct) string {
+func formatParam(p vParam, structs []genStruct) string {
 	switch p.mode {
 	case pmRef:
 		return fmt.Sprintf("%s: ref %s", p.name, p.typ.name(structs))
@@ -601,15 +515,15 @@ func (g *viewsGen) emitFnBody(scope []vVar, fn vFunc) []vVar {
 		switch {
 		case p.mode == pmMut && p.typ.isValue():
 			g.emitMutValueAction(scope, p.name, p.typ, "    ")
-		case p.mode == pmMut && p.typ.kind == vkSlice:
+		case p.mode == pmMut && p.typ.kind == gkSlice:
 			g.emitSliceMutLoop(scope, p.name, *p.typ.elem, "    ")
-		case p.mode == pmMut && p.typ.kind == vkList:
+		case p.mode == pmMut && p.typ.kind == gkList:
 			g.emitListParamAction(scope, p.name, *p.typ.elem, "    ")
-		case p.mode == pmMut && p.typ.kind == vkArena:
+		case p.mode == pmMut && p.typ.kind == gkArena:
 			scope = g.emitArenaUse(scope, p.name, "    ")
-		case p.mode == pmRef && p.typ.kind == vkStr:
+		case p.mode == pmRef && p.typ.kind == gkStr:
 			g.emitStrInspect(p.name, "    ")
-		case p.mode == pmRef && (p.typ.kind == vkSlice || p.typ.kind == vkList):
+		case p.mode == pmRef && (p.typ.kind == gkSlice || p.typ.kind == gkList):
 			g.emitSeqRead(p.name, *p.typ.elem, "    ")
 		}
 	}
@@ -645,12 +559,12 @@ func (g *viewsGen) emitMainBody() {
 	scope := append([]vVar{}, g.globals...)
 
 	// Declare value locals matching palette + a [3]u8 byte array.
-	initTypes := []vType{
+	initTypes := []genType{
 		g.palette[0], // featPrim
 		g.palette[1], // S0
 		g.palette[2], // [g_len]featPrim
 		g.palette[3], // S1 (struct containing array)
-		{kind: vkArray, elem: ptrType(vU8Type()), arrLen: 3, arrLenStr: "3"},
+		{kind: gkArray, elem: ptrType(vU8Type()), arrLen: 3, arrLenStr: "3"},
 	}
 	for i, t := range initTypes {
 		vn := g.freshVar()
@@ -778,14 +692,14 @@ func (g *viewsGen) emitMainBody() {
 	g.wf("        arena %s(%d) {\n", innerA, 512+g.rng.intn(512))
 	inScope := append(append([]vVar{}, aScope...), vVar{name: innerA, typ: vArenaType(), mutable: true, listCap: -1})
 	inScope = g.emitArenaUse(inScope, innerA, "            ")
-	inScope = g.emitBlockStmts(inScope, 3, 2+g.rng.intn(2), false, vType{})
+	inScope = g.emitBlockStmts(inScope, 3, 2+g.rng.intn(2), false, genType{})
 	g.wf("        }\n")
 
 	// Loop with arena left by break / continue
 	g.emitLoopWithArena(aScope, "        ")
 
 	// Emit general statements (calls with all argument forms, assignments, op=, etc.)
-	aScope = g.emitBlockStmts(aScope, 2, 4+g.rng.intn(3), false, vType{})
+	aScope = g.emitBlockStmts(aScope, 2, 4+g.rng.intn(3), false, genType{})
 
 	// Emit intentional v0.0.2 hazard if chosen (guaranteed after output above!)
 	if g.hazard != 0 && !g.hazDone {
@@ -798,17 +712,20 @@ func (g *viewsGen) emitMainBody() {
 	// Final prints depending on what main did
 	for _, v := range scope[len(g.globals):] {
 		switch v.typ.kind {
-		case vkPrim, vkStr:
+		case gkPrim, gkStr:
 			g.wf("    print(%s)\n", v.name)
-		case vkStruct:
+		case gkStruct:
 			st := g.structs[v.typ.structIdx]
-			if st.fields[0].typ.kind == vkPrim {
+			if st.fields[0].typ.kind == gkPrim {
 				g.wf("    print(%s.%s)\n", v.name, st.fields[0].name)
 			}
-		case vkArray:
-			if v.typ.arrLen > 0 && v.typ.elem.kind == vkPrim {
+		case gkArray:
+			if v.typ.arrLen > 0 && v.typ.elem.kind == gkPrim {
 				g.wf("    print(%s[0])\n", v.name)
 			}
+		case gkSlice, gkList, gkArena:
+		default:
+			unhandledKind("final prints", v.typ.kind)
 		}
 	}
 	g.wf("    print(clock_ns())\n")
@@ -828,28 +745,28 @@ func (g *viewsGen) emitStrInspect(name, ind string) {
 		ind, name, ind, name, ind, name, name, ind)
 }
 
-func (g *viewsGen) emitSeqRead(name string, elem vType, ind string) {
+func (g *viewsGen) emitSeqRead(name string, elem genType, ind string) {
 	g.wf("%sprint(%s.len)\n", ind, name)
-	if elem.kind == vkPrim {
+	if elem.kind == gkPrim {
 		g.wf("%sif %s.len > 0 {\n%s    print(%s[0])\n%s}\n", ind, name, ind, name, ind)
-	} else if elem.kind == vkStruct && g.structs[elem.structIdx].fields[0].typ.kind == vkPrim {
+	} else if elem.kind == gkStruct && g.structs[elem.structIdx].fields[0].typ.kind == gkPrim {
 		f0 := g.structs[elem.structIdx].fields[0].name
 		g.wf("%sif %s.len > 0 {\n%s    print(%s[0].%s)\n%s}\n", ind, name, ind, name, f0, ind)
 	}
 }
 
-func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t vType, ind string) {
+func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t genType, ind string) {
 	g.resetStmt()
 	p := placePath{root: name}
 	g.sb.use(p)
 	switch t.kind {
-	case vkPrim:
+	case gkPrim:
 		if t.isNumeric() {
 			g.emitCompoundAssign(scope, name, t, ind)
 		} else {
 			g.wf("%s%s = not %s\n", ind, name, name)
 		}
-	case vkStruct:
+	case gkStruct:
 		st := g.structs[t.structIdx]
 		f := st.fields[g.rng.intn(len(st.fields))]
 		fp := name + "." + f.name
@@ -858,7 +775,7 @@ func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t vType, ind st
 		} else {
 			g.wf("%s%s = %s\n", ind, fp, g.genValExpr(scope, f.typ, 1, true).code)
 		}
-	case vkArray:
+	case gkArray:
 		if t.arrLen > 0 {
 			ep := fmt.Sprintf("%s[%d]", name, g.rng.intn(t.arrLen))
 			if t.elem.isNumeric() && g.rng.chance(2, 3) {
@@ -867,10 +784,12 @@ func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t vType, ind st
 				g.wf("%s%s = %s\n", ind, ep, g.genValExpr(scope, *t.elem, 1, true).code)
 			}
 		}
+	default:
+		unhandledKind("emitMutValueAction", t.kind)
 	}
 }
 
-func (g *viewsGen) emitSliceMutLoop(scope []vVar, name string, elem vType, ind string) {
+func (g *viewsGen) emitSliceMutLoop(scope []vVar, name string, elem genType, ind string) {
 	iv := g.freshVar()
 	g.wf("%sfor %s in 0..%s.len {\n", ind, iv, name)
 	lScope := append(append([]vVar{}, scope...), vVar{name: iv, typ: vI64Type(), listCap: -1})
@@ -879,7 +798,7 @@ func (g *viewsGen) emitSliceMutLoop(scope []vVar, name string, elem vType, ind s
 	g.sb.use(placePath{root: name, steps: []pathStep{{isIndex: true}}})
 	if elem.isNumeric() && g.rng.chance(2, 3) {
 		g.emitCompoundAssign(lScope, ep, elem, ind+"    ")
-	} else if elem.kind == vkStruct && g.structs[elem.structIdx].fields[0].typ.isNumeric() && g.rng.chance(1, 2) {
+	} else if elem.kind == gkStruct && g.structs[elem.structIdx].fields[0].typ.isNumeric() && g.rng.chance(1, 2) {
 		f0 := g.structs[elem.structIdx].fields[0]
 		g.emitCompoundAssign(lScope, ep+"."+f0.name, f0.typ, ind+"    ")
 	} else {
@@ -888,7 +807,7 @@ func (g *viewsGen) emitSliceMutLoop(scope []vVar, name string, elem vType, ind s
 	g.wf("%s}\n", ind)
 }
 
-func (g *viewsGen) emitListParamAction(scope []vVar, name string, elem vType, ind string) {
+func (g *viewsGen) emitListParamAction(scope []vVar, name string, elem genType, ind string) {
 	g.wf("%sif %s.len > 0 {\n", ind, name)
 	if g.rng.chance(1, 2) {
 		// Safe clear + append: since len > 0, capacity >= 1.
@@ -1020,10 +939,10 @@ func (g *viewsGen) emitViewsHazard(scope []vVar, arenaName, ind string) {
 	}
 }
 
-func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxDepth int, forMutArg bool) []vPlace {
+func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *genType, maxDepth int, forMutArg bool) []vPlace {
 	var out []vPlace
-	var walk func(code string, t vType, path placePath, mut bool, depth int)
-	walk = func(code string, t vType, path placePath, mut bool, depth int) {
+	var walk func(code string, t genType, path placePath, mut bool, depth int)
+	walk = func(code string, t genType, path placePath, mut bool, depth int) {
 		allowed := g.sb.canUse(path)
 		canDescend := g.sb.canDescendUse(path)
 		if forMutArg {
@@ -1039,11 +958,11 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxD
 			return
 		}
 		switch t.kind {
-		case vkStruct:
+		case gkStruct:
 			for _, f := range g.structs[t.structIdx].fields {
 				walk(code+"."+f.name, f.typ, path.withField(f.name), mut, depth-1)
 			}
-		case vkArray:
+		case gkArray:
 			if t.arrLen > 0 {
 				ip := path.withIndex()
 				idxDescend := g.sb.canDescendUse(ip)
@@ -1055,7 +974,7 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxD
 					walk(fmt.Sprintf("%s[%d]", code, idx), *t.elem, ip, mut, depth-1)
 				}
 			}
-		case vkSlice, vkList:
+		case gkSlice, gkList:
 			if idxExpr, ok := g.nonEmptySeqs[code]; ok {
 				ip := path.withIndex()
 				idxDescend := g.sb.canDescendUse(ip)
@@ -1067,13 +986,16 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxD
 					walk(fmt.Sprintf("%s[%s]", code, idxExpr), *t.elem, ip, mut, depth-1)
 				}
 			}
+		case gkPrim, gkStr, gkArena:
+		default:
+			unhandledKind("collectPlaces walk", t.kind)
 		}
 	}
 	for _, v := range scope {
 		if mutOnly && !v.mutable {
 			continue
 		}
-		if forMutArg && g.lockedLists[v.name] && v.typ.kind == vkList {
+		if forMutArg && g.lockedLists[v.name] && v.typ.kind == gkList {
 			continue
 		}
 		walk(v.name, v.typ, placePath{root: v.name}, v.mutable, maxDepth)
@@ -1082,19 +1004,19 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *vType, maxD
 }
 
 // collectSliceArgPlaces returns places valid for `ref []E` or `mut []E` (slices, arrays, lists).
-func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem vType, mutOnly bool) []vPlace {
+func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem genType, mutOnly bool) []vPlace {
 	var out []vPlace
-	var walk func(code string, t vType, path placePath, mut bool, depth int)
-	walk = func(code string, t vType, path placePath, mut bool, depth int) {
+	var walk func(code string, t genType, path placePath, mut bool, depth int)
+	walk = func(code string, t genType, path placePath, mut bool, depth int) {
 		allowed := g.sb.canUse(path)
 		canDescend := g.sb.canDescendUse(path)
 		if mutOnly {
 			allowed = g.sb.canMut(path)
 			canDescend = g.sb.canDescendMut(path)
 		}
-		isSeq := (t.kind == vkSlice && t.elem.equal(elem)) ||
-			(t.kind == vkList && t.elem.equal(elem)) ||
-			(t.kind == vkArray && t.elem.equal(elem))
+		isSeq := (t.kind == gkSlice && t.elem.equal(elem)) ||
+			(t.kind == gkList && t.elem.equal(elem)) ||
+			(t.kind == gkArray && t.elem.equal(elem))
 		if allowed && isSeq && (!mutOnly || mut) {
 			out = append(out, vPlace{code: code, typ: t, path: path, mutable: mut})
 		}
@@ -1102,11 +1024,11 @@ func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem vType, mutOnly bool)
 			return
 		}
 		switch t.kind {
-		case vkStruct:
+		case gkStruct:
 			for _, f := range g.structs[t.structIdx].fields {
 				walk(code+"."+f.name, f.typ, path.withField(f.name), mut, depth-1)
 			}
-		case vkArray:
+		case gkArray:
 			if t.arrLen > 0 {
 				ip := path.withIndex()
 				idxDescend := g.sb.canDescendUse(ip)
@@ -1117,7 +1039,7 @@ func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem vType, mutOnly bool)
 					walk(fmt.Sprintf("%s[%d]", code, g.rng.intn(t.arrLen)), *t.elem, ip, mut, depth-1)
 				}
 			}
-		case vkSlice, vkList:
+		case gkSlice, gkList:
 			if idxExpr, ok := g.nonEmptySeqs[code]; ok {
 				ip := path.withIndex()
 				idxDescend := g.sb.canDescendUse(ip)
@@ -1128,6 +1050,9 @@ func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem vType, mutOnly bool)
 					walk(fmt.Sprintf("%s[%s]", code, idxExpr), *t.elem, ip, mut, depth-1)
 				}
 			}
+		case gkPrim, gkStr, gkArena:
+		default:
+			unhandledKind("collectSliceArgPlaces walk", t.kind)
 		}
 	}
 	for _, v := range scope {
@@ -1170,7 +1095,7 @@ func (g *viewsGen) tryGenCall(scope []vVar, fnIdx, depth int) (rExpr, bool) {
 			continue
 		}
 		var cands []vPlace
-		if p.typ.kind == vkSlice {
+		if p.typ.kind == gkSlice {
 			cands = g.collectSliceArgPlaces(scope, *p.typ.elem, true)
 		} else {
 			cands = g.collectPlaces(scope, true, &p.typ, 2, true)
@@ -1207,9 +1132,9 @@ func (g *viewsGen) tryGenCall(scope []vVar, fnIdx, depth int) (rExpr, bool) {
 	return rExpr{fmt.Sprintf("%s(%s)", fn.name, strings.Join(args, ", ")), precAtom, true}, true
 }
 
-func (g *viewsGen) genRefArg(scope []vVar, t vType, depth int) (string, bool) {
+func (g *viewsGen) genRefArg(scope []vVar, t genType, depth int) (string, bool) {
 	switch t.kind {
-	case vkSlice:
+	case gkSlice:
 		elem := *t.elem
 		cands := g.collectSliceArgPlaces(scope, elem, false)
 		pick := g.rng.intn(4)
@@ -1245,7 +1170,7 @@ func (g *viewsGen) genRefArg(scope []vVar, t vType, depth int) (string, bool) {
 		}
 		return "[]", true
 
-	case vkList:
+	case gkList:
 		cands := g.collectPlaces(scope, false, &t, 0, false)
 		if len(cands) == 0 {
 			return "", false
@@ -1254,7 +1179,7 @@ func (g *viewsGen) genRefArg(scope []vVar, t vType, depth int) (string, bool) {
 		g.sb.use(ch.path)
 		return ch.code, true
 
-	case vkStr:
+	case gkStr:
 		cands := g.collectPlaces(scope, false, &t, 0, false)
 		switch g.rng.intn(3) {
 		case 0:
@@ -1274,7 +1199,7 @@ func (g *viewsGen) genRefArg(scope []vVar, t vType, depth int) (string, bool) {
 		}
 		return strLitPool[g.rng.intn(len(strLitPool))].lit, true
 
-	default:
+	case gkPrim, gkArray, gkStruct:
 		// Value type passed to ref T: place (no copy!), literal, or call result
 		cands := g.collectPlaces(scope, false, &t, 2, false)
 		if len(cands) > 0 && g.rng.chance(2, 3) {
@@ -1285,6 +1210,8 @@ func (g *viewsGen) genRefArg(scope []vVar, t vType, depth int) (string, bool) {
 		}
 		return g.genValExpr(scope, t, depth, true).code, true
 	}
+	unhandledKind("genRefArg", t.kind)
+	return "", false
 }
 
 func (g *viewsGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
@@ -1309,7 +1236,7 @@ func (g *viewsGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
 	return rExpr{lit, prec, isDefault}
 }
 
-func (g *viewsGen) genValExpr(scope []vVar, t vType, depth int, hasExp bool) rExpr {
+func (g *viewsGen) genValExpr(scope []vVar, t genType, depth int, hasExp bool) rExpr {
 	if depth <= 0 {
 		return g.genValLeaf(scope, t, hasExp)
 	}
@@ -1326,14 +1253,18 @@ func (g *viewsGen) genValExpr(scope []vVar, t vType, depth int, hasExp bool) rEx
 			}
 		}
 	}
-	if t.kind != vkPrim {
+	switch t.kind {
+	case gkPrim:
+	case gkArray, gkStruct:
 		if hasExp && g.rng.chance(1, 3) {
-			if t.kind == vkArray && g.rng.chance(1, 2) {
+			if t.kind == gkArray && g.rng.chance(1, 2) {
 				return rExpr{fmt.Sprintf("filled(%s)", g.genValExpr(scope, *t.elem, depth-1, true).code), precAtom, true}
 			}
 			return rExpr{"zeroed()", precAtom, true}
 		}
 		return g.genValLeaf(scope, t, hasExp)
+	default:
+		unhandledKind("genValExpr", t.kind)
 	}
 	if t.isBool() {
 		return g.genBoolExpr(scope, depth)
@@ -1388,22 +1319,19 @@ func (g *viewsGen) genBoolExpr(scope []vVar, depth int) rExpr {
 	return g.genValLeaf(scope, vBoolType(), true)
 }
 
-func (g *viewsGen) genValLeaf(scope []vVar, t vType, hasExp bool) rExpr {
+func (g *viewsGen) genValLeaf(scope []vVar, t genType, hasExp bool) rExpr {
 	if places := g.collectPlaces(scope, false, &t, 2, false); len(places) > 0 && g.rng.chance(2, 3) {
 		p := places[g.rng.intn(len(places))]
 		g.sb.use(p.path)
 		g.recordIndexIfVar(p.code)
-		if t.explicitCopy(g.structs) {
-			return rExpr{fmt.Sprintf("copy(%s)", p.code), precAtom, true}
-		}
-		return rExpr{p.code, precAtom, true}
+		return rExpr{t.placeAsValue(p.code, g.structs), precAtom, true}
 	}
 	switch t.kind {
-	case vkPrim:
+	case gkPrim:
 		if t.prim.name == "i64" && g.rng.chance(1, 3) {
 			var lenCands []vVar
 			for _, v := range scope {
-				if (v.typ.kind == vkArray || v.typ.isView()) && g.sb.canUse(placePath{root: v.name}) {
+				if (v.typ.kind == gkArray || v.typ.isView()) && g.sb.canUse(placePath{root: v.name}) {
 					lenCands = append(lenCands, v)
 				}
 			}
@@ -1419,7 +1347,7 @@ func (g *viewsGen) genValLeaf(scope []vVar, t vType, hasExp bool) rExpr {
 			return rExpr{fmt.Sprintf("%s[%d]", sl.lit, g.rng.intn(sl.byteLen)), precAtom, true}
 		}
 		return g.primLit(t.prim, g.rng.chance(1, 4), !hasExp)
-	case vkArray:
+	case gkArray:
 		if hasExp && g.rng.chance(1, 2) {
 			if g.rng.chance(1, 2) {
 				return rExpr{"zeroed()", precAtom, true}
@@ -1431,7 +1359,7 @@ func (g *viewsGen) genValLeaf(scope []vVar, t vType, hasExp bool) rExpr {
 			els[i] = g.genValLeaf(scope, *t.elem, hasExp || i > 0).code
 		}
 		return rExpr{"[" + strings.Join(els, ", ") + "]", precAtom, true}
-	default:
+	case gkStruct:
 		if hasExp && g.rng.chance(1, 3) {
 			return rExpr{"zeroed()", precAtom, true}
 		}
@@ -1446,6 +1374,8 @@ func (g *viewsGen) genValLeaf(scope []vVar, t vType, hasExp bool) rExpr {
 		}
 		return rExpr{lit, precAtom, true}
 	}
+	unhandledKind("genValLeaf", t.kind)
+	return rExpr{}
 }
 
 func (g *viewsGen) genHeaderCond(scope []vVar, depth int) string {
@@ -1455,7 +1385,7 @@ func (g *viewsGen) genHeaderCond(scope []vVar, depth int) string {
 	return c
 }
 
-func (g *viewsGen) emitCompoundAssign(scope []vVar, lhs string, t vType, ind string) {
+func (g *viewsGen) emitCompoundAssign(scope []vVar, lhs string, t genType, ind string) {
 	if t.isFloat() {
 		g.wf("%s%s %s %s\n", ind, lhs, []string{"+=", "-=", "*="}[g.rng.intn(3)], g.primLit(t.prim, false, false).code)
 		return
@@ -1474,7 +1404,7 @@ func (g *viewsGen) emitCompoundAssign(scope []vVar, lhs string, t vType, ind str
 	}
 }
 
-func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, retTyp vType) []vVar {
+func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, retTyp genType) []vVar {
 	ind := strings.Repeat("    ", depth)
 	for i := 0; i < count; i++ {
 		pick := g.rng.intn(8)
@@ -1518,7 +1448,7 @@ func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, r
 		case 3:
 			var lists []vVar
 			for _, v := range scope {
-				if v.typ.kind == vkList && v.mutable && v.listCap > 0 && !g.lockedLists[v.name] {
+				if v.typ.kind == gkList && v.mutable && v.listCap > 0 && !g.lockedLists[v.name] {
 					lists = append(lists, v)
 				}
 			}
@@ -1531,7 +1461,7 @@ func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, r
 			} else {
 				var seqs []vVar
 				for _, v := range scope {
-					if (v.typ.kind == vkSlice || v.typ.kind == vkList) && v.mutable {
+					if (v.typ.kind == gkSlice || v.typ.kind == gkList) && v.mutable {
 						seqs = append(seqs, v)
 					}
 				}
@@ -1571,7 +1501,7 @@ func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, r
 		case 6:
 			var seqs []vVar
 			for _, v := range scope {
-				if v.typ.kind == vkSlice || v.typ.kind == vkList {
+				if v.typ.kind == gkSlice || v.typ.kind == gkList {
 					seqs = append(seqs, v)
 				}
 			}
@@ -1581,13 +1511,13 @@ func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, r
 				g.wf("%sfor %s in 0..%s.len {\n", ind, iv, sv.name)
 				prevLocked := g.lockedLists[sv.name]
 				prevNonEmpty, hadNonEmpty := g.nonEmptySeqs[sv.name]
-				if sv.typ.kind == vkList {
+				if sv.typ.kind == gkList {
 					g.lockedLists[sv.name] = true
 				}
 				g.nonEmptySeqs[sv.name] = iv
 				lScope := append(append([]vVar{}, scope...), vVar{name: iv, typ: vI64Type(), listCap: -1})
 				g.emitBlockStmts(lScope, depth+1, 1, hasRet, retTyp)
-				if sv.typ.kind == vkList && !prevLocked {
+				if sv.typ.kind == gkList && !prevLocked {
 					delete(g.lockedLists, sv.name)
 				}
 				if hadNonEmpty {
