@@ -99,11 +99,13 @@ func isRegression(firstBase, firstCur, secondBase, secondCur stats) bool {
 		atLeastTenPercent(secondBase, secondCur)
 }
 
-func exitCode(hasErr, hasBaseline, hasRegression, linearityMissed, anyTargetMissed bool) int {
+// exitCode is 2 for an error, 3 for a reproduced regression and 1 for a missed
+// target, the linearity of the generated C and of the front end included.
+func exitCode(hasErr, hasRegression, anyTargetMissed bool) int {
 	if hasErr {
 		return 2
 	}
-	if hasRegression || (hasBaseline && linearityMissed) {
+	if hasRegression {
 		return 3
 	}
 	if anyTargetMissed {
