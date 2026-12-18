@@ -1100,12 +1100,17 @@ v0.0.3/09/implicit_copy_struct_valid.chi
 v0.0.3/09/non_places_without_copy_valid.chi
 v0.0.3/09/read_through_explicit_copy_and_len_valid.chi
 v0.0.3/10/alloc_different_arenas.chi
+v0.0.3/10/alloc_distinct_short_one_byte_over_r0503.chi
 v0.0.3/10/alloc_exact_fit_align1_2_4_8.chi
 v0.0.3/10/alloc_exact_fit_struct_padding.chi
 v0.0.3/10/alloc_example.chi
 v0.0.3/10/alloc_filled_eval_once.chi
+v0.0.3/10/alloc_option_empty_array_one_byte_over_r0503.chi
+v0.0.3/10/alloc_option_nested_wide_one_byte_over_r0503.chi
+v0.0.3/10/alloc_option_u8_one_byte_over_r0503.chi
 v0.0.3/10/alloc_union_layout_one_byte_over_r0503.chi
 v0.0.3/10/alloc_union_layouts_exact_fit_valid.chi
+v0.0.3/10/alloc_union_mixed_one_byte_over_r0503.chi
 v0.0.3/10/alloc_zero_elements_full_arena.chi
 v0.0.3/10/alloc_zeroed_struct_f64_bool.chi
 v0.0.3/10/assert_true_valid.chi
