@@ -1,0 +1,390 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/tkakkie/chidoli/bench/gen"
+)
+
+// Item 1 of D26: the front end's time and allocated bytes, measured by the
+// compiler's own in-process Go benchmark, run as a black box with go test.
+
+const target1LinesPerSec = 200000.0
+
+// feBench is one sub-benchmark of BenchmarkFrontEnd. Sub-benchmarks of one
+// family differ only in size. lines is what gen.Measure counts in the
+// program that the sub-benchmark reads, not the number in its name.
+type feBench struct {
+	name, family string
+	lines        int
+}
+
+var feBenches = func() []feBench {
+	var out []feBench
+	for _, n := range []int{1000, 5000, 10000, 50000} {
+		out = append(out, feBench{fmt.Sprintf("Program/%d", n), "Program", gen.Measure(gen.Program(n)).Lines})
+	}
+	for _, n := range []int{300, 3000} {
+		out = append(out, feBench{fmt.Sprintf("LongFunction/%d", n), "LongFunction", gen.Measure(gen.LongFunction(n)).Lines})
+	}
+	return out
+}()
+
+// feSample is one result of each sub-benchmark: nanoseconds and allocated
+// bytes per operation.
+type feSample map[string]feValue
+
+type feValue struct{ ns, bytes float64 }
+
+// feMetric is the summary of one metric of one sub-benchmark. Bytes are kept
+// in stats as plain numbers so that the rules of compare.go apply unchanged.
+// obs are the observations of the timed runs.
+type feMetric struct {
+	bench feBench
+	bytes bool
+	s     stats
+	obs   []time.Duration
+}
+
+// frontEndArgs are the arguments of one run of the front-end benchmark: one
+// count, so that the two checkouts alternate run by run.
+func frontEndArgs() []string {
+	return []string{"test", "-run", "^$", "-bench", "FrontEnd", "-benchmem", "-count", "1", "./compiler"}
+}
+
+// makeFrontEndRunner returns a function that runs the front-end benchmark of
+// the checkout at dir with goCmd and parses its output.
+func makeFrontEndRunner(goCmd, dir string) func(int) (feSample, error) {
+	return func(_ int) (feSample, error) {
+		cmd := exec.Command(goCmd, frontEndArgs()...)
+		cmd.Dir = dir
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Run(); err != nil {
+			return nil, fmt.Errorf("go %s in %s: %v\n%s%s", strings.Join(frontEndArgs(), " "), dir, err, stdout.String(), stderr.String())
+		}
+		return parseFrontEnd(stdout.Bytes())
+	}
+}
+
+// parseFrontEnd reads lines such as
+//
+//	BenchmarkFrontEnd/Program/10000-10  5  31684483 ns/op  315612 lines/s  29795041 B/op  550369 allocs/op
+//
+// and returns ns/op and B/op of every sub-benchmark in feBenches. Every
+// value must be a finite number that a time.Duration can hold, ns/op
+// positive and B/op not negative.
+func parseFrontEnd(out []byte) (feSample, error) {
+	got := feSample{}
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.HasPrefix(fields[0], "BenchmarkFrontEnd/") {
+			continue
+		}
+		name := strings.TrimPrefix(fields[0], "BenchmarkFrontEnd/")
+		if i := strings.LastIndexByte(name, '-'); i >= 0 {
+			if _, err := strconv.Atoi(name[i+1:]); err == nil {
+				name = name[:i]
+			}
+		}
+		if _, dup := got[name]; dup {
+			return nil, fmt.Errorf("front end: %s reported twice", name)
+		}
+		if n, err := strconv.ParseInt(fields[1], 10, 64); err != nil || n < 1 {
+			return nil, fmt.Errorf("front end: %s: bad number of iterations %q", name, fields[1])
+		}
+		if len(fields)%2 != 0 {
+			return nil, fmt.Errorf("front end: %s: a value without a unit in %q", name, line)
+		}
+		v := feValue{ns: -1, bytes: -1}
+		for i := 2; i+1 < len(fields); i += 2 {
+			x, err := strconv.ParseFloat(fields[i], 64)
+			if err != nil || math.IsNaN(x) || math.IsInf(x, 0) || x < 0 || x >= math.MaxInt64 {
+				return nil, fmt.Errorf("front end: %s: bad value %q", name, fields[i])
+			}
+			switch fields[i+1] {
+			case "ns/op":
+				v.ns = x
+			case "B/op":
+				v.bytes = x
+			}
+		}
+		if v.ns <= 0 || v.bytes < 0 {
+			return nil, fmt.Errorf("front end: %s: missing ns/op or B/op in %q", name, line)
+		}
+		got[name] = v
+	}
+	for _, b := range feBenches {
+		if _, ok := got[b.name]; !ok {
+			return nil, fmt.Errorf("front end: no result for BenchmarkFrontEnd/%s", b.name)
+		}
+	}
+	return got, nil
+}
+
+// summarizeFrontEnd returns, for each sub-benchmark, the time and the bytes
+// metric in that order.
+func summarizeFrontEnd(samples []feSample) []feMetric {
+	out := make([]feMetric, 0, 2*len(feBenches))
+	for _, b := range feBenches {
+		ns := make([]time.Duration, len(samples))
+		by := make([]time.Duration, len(samples))
+		for i, s := range samples {
+			ns[i] = time.Duration(s[b.name].ns)
+			by[i] = time.Duration(s[b.name].bytes)
+		}
+		out = append(out,
+			feMetric{bench: b, s: summarizeDurations(ns), obs: ns},
+			feMetric{bench: b, bytes: true, s: summarizeDurations(by), obs: by})
+	}
+	return out
+}
+
+func (m feMetric) label() string {
+	if m.bytes {
+		return "1: Front-end bytes (" + m.bench.name + ")"
+	}
+	return "1: Front-end time (" + m.bench.name + ")"
+}
+
+// measureFrontEnd measures both checkouts as measureAlternating does and
+// returns the summaries, or hasBase false if the baseline failed or is nil.
+func measureFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (feSample, error)) (base, cur []feMetric, hasBase bool, err error) {
+	bs, cs, hasBase, err := alternate(runs, startBaseFirst, runBase, runCur)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	cur = summarizeFrontEnd(cs)
+	if !hasBase {
+		return nil, cur, false, nil
+	}
+	return summarizeFrontEnd(bs), cur, true, nil
+}
+
+// compareFrontEnd applies the rule of compareItem to the median time of
+// every sub-benchmark whose workload is the same in both checkouts
+// (sameWorkload): when one slowdown counts, everything is measured once more
+// in full, and each time whose slowdown counted is judged on both
+// measurements. Allocated bytes are only recorded: a rise in them alone is
+// never a slowdown. A sub-benchmark whose workload changed has no baseline.
+func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (feSample, error), sameWorkload func(string) bool) (cur []feMetric, rows []compareRow, reg bool, err error) {
+	b1, c1, hasBase, err := measureFrontEnd(runs, startBaseFirst, runBase, runCur)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	noBase := func(c feMetric, result string) compareRow {
+		return compareRow{item: c.label(), bytes: c.bytes, cur: c.s, result: result}
+	}
+	if !hasBase {
+		for _, c := range c1 {
+			rows = append(rows, noBase(c, "no baseline"))
+		}
+		return c1, rows, false, nil
+	}
+	counts := func(i int, b, c []feMetric) bool {
+		return !c[i].bytes && sameWorkload(c[i].bench.name) && slowdownCounts(b[i].s, c[i].s)
+	}
+	anyCounts := false
+	for i := range c1 {
+		anyCounts = anyCounts || counts(i, b1, c1)
+	}
+	var b2, c2 []feMetric
+	if anyCounts {
+		var hasBase2 bool
+		b2, c2, hasBase2, err = measureFrontEnd(runs, !startBaseFirst, runBase, runCur)
+		if err != nil {
+			return nil, nil, false, err
+		}
+		if !hasBase2 {
+			for _, c := range c1 {
+				rows = append(rows, noBase(c, "no baseline"))
+			}
+			return c1, rows, false, nil
+		}
+	}
+	for i, c := range c1 {
+		if !sameWorkload(c.bench.name) {
+			rows = append(rows, noBase(c, "no baseline (workload changed)"))
+			continue
+		}
+		row := compareRow{item: c.label(), bytes: c.bytes, hasBase: true, base: b1[i].s, cur: c.s, result: "ok"}
+		switch {
+		case c.bytes:
+			row.result = "recorded"
+		case counts(i, b1, c1):
+			row.base, row.cur = b2[i].s, c2[i].s
+			switch {
+			case isRegression(b1[i].s, c.s, b2[i].s, c2[i].s):
+				row.result, reg = "regression", true
+			case slowdownCounts(b2[i].s, c2[i].s):
+				row.result = "slowdown"
+			default:
+				row.result = "slowdown (not reproduced)"
+			}
+		}
+		rows = append(rows, row)
+	}
+	return c1, rows, reg, nil
+}
+
+// frontEndLinearity returns the largest growth of time and of allocated
+// bytes divided by the size ratio r, over every pair of sub-benchmarks of one
+// family (docs/design/compile-time.md: at most 1.2).
+func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64) {
+	for i := range ms {
+		for j := range ms {
+			a, b := ms[i], ms[j]
+			if a.bytes != b.bytes || a.bench.family != b.bench.family || a.bench.lines >= b.bench.lines || a.s.med <= 0 {
+				continue
+			}
+			r := float64(b.bench.lines) / float64(a.bench.lines)
+			lin := float64(b.s.med) / float64(a.s.med) / r
+			if a.bytes {
+				bytesLin = max(bytesLin, lin)
+			} else {
+				timeLin = max(timeLin, lin)
+			}
+		}
+	}
+	return timeLin, bytesLin
+}
+
+// throughput returns the median and interquartile range of the lines per
+// second of a time metric's observations.
+func throughput(m feMetric) (med, iqr float64, err error) {
+	if m.bytes || len(m.obs) == 0 {
+		return 0, 0, errors.New("no times")
+	}
+	lps := make([]float64, len(m.obs))
+	for i, d := range m.obs {
+		if d <= 0 {
+			return 0, 0, errors.New("not a positive time")
+		}
+		lps[i] = float64(m.bench.lines) * float64(time.Second) / float64(d)
+	}
+	sort.Float64s(lps)
+	pct := func(p float64) float64 {
+		pos := p * float64(len(lps)-1)
+		lo := int(pos)
+		if lo+1 >= len(lps) {
+			return lps[lo]
+		}
+		return lps[lo] + (pos-float64(lo))*(lps[lo+1]-lps[lo])
+	}
+	return pct(0.5), pct(0.75) - pct(0.25), nil
+}
+
+// frontEndResults reports item 1 against its absolute targets: the
+// throughput of every sub-benchmark against targetLPS, and the linearity of
+// time and of allocated bytes against 1.2. A miss is an ordinary target miss;
+// only a reproduced slowdown (compareFrontEnd) is a regression.
+func frontEndResults(cur []feMetric, targetLPS float64) (rows []row, items []jsonItem, missed bool, err error) {
+	for _, m := range cur {
+		if m.bytes {
+			continue
+		}
+		lps, iqr, err := throughput(m)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("%s: %w", m.bench.name, err)
+		}
+		status := "pass"
+		if lps < targetLPS {
+			status, missed = "miss", true
+		}
+		name := "1: Front end (" + m.bench.name + ")"
+		rows = append(rows, row{name, fmt.Sprintf("%.0f lines/s", lps), fmt.Sprintf("%.0f lines/s", iqr), fmt.Sprintf("%.0f lines/s", targetLPS), status})
+		items = append(items, jsonItem{Name: name, Unit: "lines/s", Median: lps, IQR: iqr, Target: targetLPS, Status: status})
+	}
+	timeLin, bytesLin := frontEndLinearity(cur)
+	for _, l := range []struct {
+		name string
+		lin  float64
+	}{
+		{"1: Front-end time linearity (max growth/r)", timeLin},
+		{"1: Front-end bytes linearity (max growth/r)", bytesLin},
+	} {
+		status := "pass"
+		if l.lin > target4Linear {
+			status, missed = "miss", true
+		}
+		rows = append(rows, row{l.name, fmt.Sprintf("%.3fx", l.lin), "0.000x", fmt.Sprintf("%.2fx", target4Linear), status})
+		items = append(items, jsonItem{Name: l.name, Unit: "ratio", Median: l.lin, Target: target4Linear, Status: status})
+	}
+	return rows, items, missed, nil
+}
+
+// feIDProgram prints a hash of the program of every sub-benchmark, as the
+// checkout it runs in generates it.
+const feIDProgram = `package main
+
+import (
+	"crypto/sha256"
+	"fmt"
+
+	"github.com/tkakkie/chidoli/bench/gen"
+)
+
+func main() {
+	for _, n := range []int{1000, 5000, 10000, 50000} {
+		fmt.Printf("Program/%d %x\n", n, sha256.Sum256(gen.Program(n)))
+	}
+	for _, n := range []int{300, 3000} {
+		fmt.Printf("LongFunction/%d %x\n", n, sha256.Sum256(gen.LongFunction(n)))
+	}
+}
+`
+
+// frontEndIdentities runs feIDProgram in the checkout at dir, through an
+// overlay so that nothing is written into the checkout, and returns the hash
+// of each sub-benchmark's program.
+func frontEndIdentities(goCmd, dir, tmpDir string) (map[string]string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	src := filepath.Join(tmpDir, "feid.go")
+	if err := os.WriteFile(src, []byte(feIDProgram), 0o644); err != nil {
+		return nil, err
+	}
+	virtual := filepath.Join(abs, "bench", "chidolifeid", "main.go")
+	overlay := filepath.Join(tmpDir, "feid-overlay.json")
+	ov := fmt.Sprintf(`{"Replace":{%s:%s}}`, strconv.Quote(virtual), strconv.Quote(src))
+	if err := os.WriteFile(overlay, []byte(ov), 0o644); err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(goCmd, "run", "-overlay", overlay, "./bench/chidolifeid")
+	cmd.Dir = abs
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("workload identities in %s: %v\n%s", dir, err, stderr.String())
+	}
+	ids := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(stdout.String()), "\n") {
+		name, hash, ok := strings.Cut(line, " ")
+		if !ok || hash == "" {
+			return nil, fmt.Errorf("workload identities in %s: bad line %q", dir, line)
+		}
+		ids[name] = hash
+	}
+	return ids, nil
+}
+
+// sameWorkloads returns whether a sub-benchmark reads the same program in
+// both checkouts. Without both identities nothing is the same.
+func sameWorkloads(base, cur map[string]string) func(string) bool {
+	return func(name string) bool {
+		b, ok := base[name]
+		return ok && b == cur[name]
+	}
+}

@@ -27,13 +27,12 @@ static __attribute__((noinline)) void smooth3(f32_slice src, f32_slice dst) {
 
 static void *bench_main(void *arg) {
     (void)arg;
-    float *buf = (float *)calloc((size_t)COUNT * 3u, sizeof(float));
+    float *buf = (float *)calloc((size_t)COUNT * 2u, sizeof(float));
     if (buf == NULL) {
         stop_now();
     }
     f32_slice xs = {buf, COUNT};
     f32_slice ys = {buf + COUNT, COUNT};
-    f32_slice zs = {buf + 2 * COUNT, COUNT};
 
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < xs.len; i++) {
@@ -41,13 +40,15 @@ static void *bench_main(void *arg) {
         ys.ptr[i] = (float)(i % 512 + bias) * 0.125f;
     }
 
+    // Each frame smooths ys back into xs, which the next frame adds to ys:
+    // every frame's result is used.
     const float k = 0.001f;
     int64_t times[MEASURED_FRAMES];
     memset(times, 0, sizeof(times));
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t t0 = clock_ns();
         axpy(xs, ys, k);
-        smooth3(ys, zs);
+        smooth3(ys, xs);
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[frame - WARMUP_FRAMES] = t1 - t0;
@@ -56,7 +57,7 @@ static void *bench_main(void *arg) {
 
     double sum = 0.0;
     for (int64_t i = 0; i < ys.len; i++) {
-        sum += (double)ys.ptr[i] + (double)zs.ptr[i];
+        sum += (double)ys.ptr[i] + (double)xs.ptr[i];
     }
     free(buf);
 

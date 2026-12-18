@@ -93,31 +93,57 @@ func percentile(sorted []time.Duration, p float64) time.Duration {
 	return sorted[lo] + time.Duration((pos-float64(lo))*float64(sorted[lo+1]-sorted[lo]))
 }
 
-func makeBuildRunner(bin, workDir, name string, src []byte, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
-	if err := os.WriteFile(filepath.Join(workDir, name), src, 0o644); err != nil {
+// buildArgs returns the arguments of a timed or measured `chidoli build`.
+// Every one has --no-cache (15.7): times are measured without stored
+// results, on both sides of a comparison. link is the --link file or "".
+func buildArgs(name, exe, link string, extra ...string) []string {
+	args := []string{"build", name, "-o", exe, "--no-cache"}
+	if link != "" {
+		args = append(args, "--link", link)
+	}
+	return append(args, extra...)
+}
+
+// writeSources writes a workload's source and its --link file, if any, into
+// dir and returns the name of the --link file or "".
+func writeSources(dir, name string, src, link []byte) (string, error) {
+	if err := os.WriteFile(filepath.Join(dir, name), src, 0o644); err != nil {
+		return "", err
+	}
+	if link == nil {
+		return "", nil
+	}
+	linkName := strings.TrimSuffix(name, ".chi") + "_link.c"
+	return linkName, os.WriteFile(filepath.Join(dir, linkName), link, 0o644)
+}
+
+func makeBuildRunner(bin, workDir, name string, src, link []byte, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
+	linkName, err := writeSources(workDir, name, src, link)
+	if err != nil {
 		return nil, err
 	}
-	exe := strings.TrimSuffix(name, ".chi") + ".out"
+	args := buildArgs(name, strings.TrimSuffix(name, ".chi")+".out", linkName)
 	return func(_ int) (time.Duration, error) {
-		return runTimed(workDir, bin, []string{"build", name, "-o", exe}, nil, wantExit, wantErrPrefix)
+		return runTimed(workDir, bin, args, nil, wantExit, wantErrPrefix)
 	}, nil
 }
 
 func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (time.Duration, time.Duration, error) {
-	fn, err := makeBuildRunner(bin, tmpDir, name, src, wantExit, wantErrPrefix)
+	fn, err := makeBuildRunner(bin, tmpDir, name, src, nil, wantExit, wantErrPrefix)
 	if err != nil {
 		return 0, 0, err
 	}
 	return measureDurations(runs, fn)
 }
 
-func emitCSize(bin, tmpDir, name string, src []byte) (int, error) {
-	if err := os.WriteFile(filepath.Join(tmpDir, name), src, 0o644); err != nil {
+func emitCSize(bin, tmpDir, name string, src, link []byte) (int, error) {
+	linkName, err := writeSources(tmpDir, name, src, link)
+	if err != nil {
 		return 0, err
 	}
 	base := strings.TrimSuffix(name, ".chi")
 	cFile := base + ".c"
-	if _, err := runTimed(tmpDir, bin, []string{"build", name, "-o", base + ".out", "--emit-c", cFile}, nil, 0, ""); err != nil {
+	if _, err := runTimed(tmpDir, bin, buildArgs(name, base+".out", linkName, "--emit-c", cFile), nil, 0, ""); err != nil {
 		return 0, err
 	}
 	info, err := os.Stat(filepath.Join(tmpDir, cFile))
