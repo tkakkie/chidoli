@@ -238,18 +238,33 @@ func generateParseLimitCases() []limitCase {
 }
 
 // limitCommands are the commands that 15.7 tests with the programs of a limit
-// besides build: each must accept the program at the limit and give exactly the
-// error of the one past it. The limits tested here are of phase 1 (file size, tokens)
-// and phase 3 (fields, parameters, elements, cases, arms) of 13.3, which check and
-// fmt --check both reach (15.7, 16.3), and the programs at a limit are in the
-// canonical layout (16.2) and list no copy (12.7).
+// besides build. Covered: with check, the programs of generateLimitCases (the
+// limits of 12.6 of file size, tokens, struct fields, function parameters, array
+// elements, union cases, match arms and external parameters, at and past each); with
+// fmt --check, those and the programs of generateV2LimitCases (strings, brackets,
+// ref slice parameters, nested type brackets). check gives the error of the case
+// at its anchor, or nothing at the limit. fmt --check gives only an error of phases
+// 1 to 3 of 13.3 (15.7, 16.3), here E9001, and exit 0 for any other program in the
+// canonical layout (16.2, 16.4), so for the nested type brackets at the limit, whose
+// E4020 is of phase 4, it gives exit 0. The programs at a limit are in the canonical
+// layout and list no copy (12.7).
 var limitCommands = [][]string{{"check"}, {"fmt", "--check"}}
+
+// fmtReports reports whether fmt --check gives the error with this code: only one of
+// phases 1 to 3 of 13.3 among the codes the limit programs give (E9001 for a limit,
+// E1xxx, E2001 to E2010; none gives the E5008 of phase 3).
+func fmtReports(code string) bool {
+	return code == "E9001" || strings.HasPrefix(code, "E1") || strings.HasPrefix(code, "E20")
+}
 
 // runLimitCommandCase runs a command of limitCommands on the program of tc. The
 // programs at a limit list no copy and are in the canonical layout, so a success
 // writes nothing. The C file of an external-parameter program is not given: check has
 // no --link (12.8).
 func (r testRunner) runLimitCommandCase(workDir string, tc limitCase, command []string) error {
+	if command[0] == "fmt" && tc.expectErr && !fmtReports(tc.code) {
+		tc.expectErr = false
+	}
 	if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", tc.fileName, err)
 	}
@@ -443,9 +458,10 @@ func TestCompilerLimits(t *testing.T) {
 	}
 }
 
-// TestCompilerLimitCommands runs every limit program of 12.6 (generateLimitCases)
-// with check and fmt --check (15.7), each when a test of a 12/ section and the
-// entry of the command are listed (or CHIDOLI_ALL=1).
+// TestCompilerLimitCommands runs the programs of generateLimitCases with check and
+// fmt --check, and those of generateV2LimitCases with fmt --check (check runs them in
+// TestCompilerLimitsV2), as limitCommands says (15.7). Each command runs when a test
+// of a 12/ section and its entry are listed (or CHIDOLI_ALL=1).
 func TestCompilerLimitCommands(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping generated 12.6 limit tests in -short mode")
@@ -472,12 +488,17 @@ func TestCompilerLimitCommands(t *testing.T) {
 
 	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout}
 	cases := generateLimitCases()
+	fmtCases := append(append([]limitCase{}, cases...), generateV2LimitCases()...)
 	for i, command := range limitCommands {
 		listed := limitsListed && required[entries[i]]
 		if !listed && !runAll {
 			continue
 		}
-		for _, tc := range cases {
+		cs := cases
+		if command[0] == "fmt" {
+			cs = fmtCases
+		}
+		for _, tc := range cs {
 			t.Run(strings.Join(command, "_")+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				failListed(t, listed, runner.runLimitCommandCase(t.TempDir(), tc, command))
@@ -595,21 +616,40 @@ func TestRunLimitCommandCase(t *testing.T) {
 	if len(cases) != 16 {
 		t.Fatalf("generateLimitCases gives %d cases, want 16", len(cases))
 	}
+	v2 := generateV2LimitCases()
+	if len(v2) != 10 {
+		t.Fatalf("generateV2LimitCases gives %d cases, want 10", len(v2))
+	}
+	// The fake needs no big program: a small one with the same name, code and anchor
+	// shows the runner's handling of each fault (the real compiler runs the real ones).
+	small := func(cs []limitCase) []limitCase {
+		out := make([]limitCase, len(cs))
+		for i, c := range cs {
+			c.src, c.link = []byte("fn main() {}\n"), nil
+			out[i] = c
+		}
+		return out
+	}
 	for _, command := range limitCommands {
-		for _, tc := range cases {
-			diag := fmt.Sprintf("error[E9001] %s:%d:%d:", tc.fileName, tc.line, tc.col)
+		cs := small(cases)
+		if command[0] == "fmt" {
+			cs = append(cs, small(v2)...)
+		}
+		for _, tc := range cs {
+			wantErr := tc.expectErr && (command[0] != "fmt" || fmtReports(tc.code))
+			diag := fmt.Sprintf("error[%s] %s:%d:%d:", tc.code, tc.fileName, tc.line, tc.col)
 			faults := []struct{ name, exit, stdout, stderr, wantErr string }{
 				{"ok", "0", "", "", ""},
 				{"refused", "1", "", "error[E9001] " + tc.fileName + ":1:1: too many\n", "exited with 1, want 0"},
 				{"stdout", "0", "x\n", "", "expected empty stdout"},
 			}
-			if tc.expectErr {
+			if wantErr {
 				faults = []struct{ name, exit, stdout, stderr, wantErr string }{
 					{"ok", "1", "", diag + " too many\n", ""},
 					{"ok_help", "1", "", diag + " too many\nhelp: use fewer\n", ""},
 					{"accepted", "0", "", "", "exited with 0, want 1"},
-					{"other_anchor", "1", "", fmt.Sprintf("error[E9001] %s:%d:%d: too many\n", tc.fileName, tc.line, tc.col+1), "does not start with"},
-					{"other_code", "1", "", strings.Replace(diag, "E9001", "E2001", 1) + " too many\n", "does not start with"},
+					{"other_anchor", "1", "", fmt.Sprintf("error[%s] %s:%d:%d: too many\n", tc.code, tc.fileName, tc.line, tc.col+1), "does not start with"},
+					{"other_code", "1", "", strings.Replace(diag, tc.code, "E2001", 1) + " too many\n", "does not start with"},
 					{"no_message", "1", "", diag + "\n", "no space and message"},
 					{"stdout", "1", "x\n", diag + " too many\n", "expected empty stdout"},
 				}
