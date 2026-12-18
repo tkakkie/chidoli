@@ -24,9 +24,9 @@ list of `chidoli check --checks`? Or is only an argument that is the whole of
 
 ## Answer
 
-Only an argument that is the whole of `l` is meant: `mut l` or `mut (l)`,
-since parentheses change nothing (12.10). In 12.10 an argument "that is `a`"
-is the expression `a` itself, as `e` "is `a.len`" means that expression.
+Only an argument that is the whole of `l` is meant: `mut l` (3.14 allows no
+parentheses after `mut`). In 12.10 an argument "that is `a`" is the
+expression `a` itself, as `e` "is `a.len`" means that expression.
 `mut l[j]` is an argument `l[j]`: an element of `l`, which cannot change the
 length of `l`. In `for i in 0..l.len { f(mut l[j]) print(l[i]) }` the check
 of `l[i]` is left out of the C and the list, and R0201 cannot happen there.
