@@ -323,19 +323,10 @@ func TestFirstDeclarationDiagnostic(t *testing.T) {
 }
 
 func TestBodyErrorsBeforeLaterDeclarations(t *testing.T) {
-	for _, tc := range []struct{ declaration, code string }{
-		{"let x: i32 = true", "E4001"},
-		{"let a: [2]i32 = zeroed()\nlet b = a", "E6001"},
-		{"fn f(x: [1 / 0]i32) {}", "E7001"},
-	} {
-		t.Run(tc.code, func(t *testing.T) {
-			source, at := marked(t, "fn main() {\n    print(@missing)\n}\n"+tc.declaration)
-			got := Check(parse(t, source))
-			if got == nil || got.Code != "E3001" || got.Position != at {
-				t.Errorf("got %#v, want E3001 at %v", got, at)
-			}
-		})
-	}
+	const body = "fn main() {\n    print(missing)\n}\n"
+	checkDiagnostics(t, body+"let x: i32 = true", "E3001@2:11 E4001@4:14")
+	checkDiagnostics(t, body+"let a: [2]i32 = zeroed()\nlet b = a", "E3001@2:11 E6001@5:9")
+	checkDiagnostics(t, body+"fn f(x: [1 / 0]i32) {}", "E3001@2:11 E7001@4:12")
 }
 
 func TestAcceptedDeclarations(t *testing.T) {
