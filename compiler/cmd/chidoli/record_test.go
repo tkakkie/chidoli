@@ -475,3 +475,27 @@ func TestRecordMaximumCall(t *testing.T) {
 		}
 	}
 }
+
+// 18.1. An input removed during the build cannot alias the new record.
+func TestRecordRemovedSource(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const src = "fn main() {\n    print(1)\n}\n"
+	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nrm p.chi\n", 0700)
+	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--no-cache")
+	requireFileContents(t, "r", header(src))
+}
+
+// 18.1. A link input becomes unreachable if its directory becomes a file.
+func TestRecordReplacedLinkDirectory(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	if err := os.Mkdir("inputs", 0700); err != nil {
+		t.Fatal(err)
+	}
+	testFile(t, "inputs/helper.c", "int helper(void) { return 1; }\n", 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nmv inputs saved\n: > inputs\n", 0700)
+	const src = "fn main() {\n    print(1)\n}\n"
+	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--link", "inputs/helper.c", "--no-cache")
+	requireFileContents(t, "r", header(src))
+}

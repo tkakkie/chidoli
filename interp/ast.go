@@ -323,7 +323,6 @@ type CallExpr struct {
 	Name     string
 	NamePos  Pos
 	Args     []Expr
-	ArgMut   []bool
 	Typ      *Type
 	Kind     CallKind
 	Fn       *FnDecl

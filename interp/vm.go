@@ -197,7 +197,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(ins.val)
 
 		case opPushString:
-			ev.pushOp(Value{ref: &strView{mem: &memObj{id: ev.nextID(), buf: ins.bytes}, off: 0, length: int64(len(ins.bytes)), viewID: ev.nextID()}})
+			ev.pushOp(Value{ref: &strView{mem: &memObj{buf: ins.bytes}, off: 0, length: int64(len(ins.bytes))}})
 
 		case opLoadIdent:
 			var s localSlot
@@ -241,7 +241,7 @@ func (ev *evaluator) exec() {
 				ar, _ := s.ref.(*arenaObj)
 				checkArenaObj(ar)
 				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(borrowRec{arenaID: ar.id})
+					ev.checkMutReadRec(borrowRec{arena: ar})
 				}
 				ev.pushOp(Value{ref: ar})
 			case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
@@ -340,8 +340,8 @@ func (ev *evaluator) exec() {
 				}
 			}
 			ev.arenaBudgetUsed += capVal
-			ar := &arenaObj{id: ev.nextID(), capacity: capVal}
-			ar.mem = &memObj{id: ev.nextID(), arena: ar, buf: buf}
+			ar := &arenaObj{capacity: capVal}
+			ar.mem = &memObj{arena: ar, buf: buf}
 			fr.locals[ins.arg] = localSlot{ref: ar}
 			ev.openArenas = append(ev.openArenas, ar)
 			fr.enterItem(ins)
@@ -557,8 +557,8 @@ func (ev *evaluator) exec() {
 		case opPushArgRefVal:
 			v := ev.popOp()
 			if ins.typ.Kind == TySlice && ins.typ2.Kind == TyArray {
-				mem := &memObj{id: ev.nextID(), buf: v.bytes()}
-				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len, viewID: ev.nextID()}})
+				mem := &memObj{buf: v.bytes()}
+				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len}})
 			} else {
 				ev.pushArg(ev.newValueSlot(ins.typ, v))
 			}
@@ -573,7 +573,7 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			switch ins.typ.Kind {
 			case TyArray:
-				sv := &sliceView{mem: &memObj{id: ev.nextID(), buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len, viewID: ev.nextID()}
+				sv := &sliceView{mem: &memObj{buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
 				ev.pushArg(localSlot{ref: sv})
 			case TySlice:
 				sv, _ := v.ref.(*sliceView)
@@ -814,7 +814,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if total := n * elem.Size; total > 0 {
 			clear(mem.buf[start : start+total])
 		}
-		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n}})
 
 	case CallAllocFilled:
 		v := ev.popOp()
@@ -833,7 +833,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 				filled += chunk
 			}
 		}
-		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n, viewID: ev.nextID()}})
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n}})
 
 	case CallAllocList:
 		n := int64(ev.popOp().u)
@@ -869,7 +869,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if sv.length > 0 {
 			copy(mem.buf[start:start+sv.length], bytes)
 		}
-		ev.pushOp(Value{ref: &strView{mem: mem, off: start, length: sv.length, viewID: ev.nextID()}})
+		ev.pushOp(Value{ref: &strView{mem: mem, off: start, length: sv.length}})
 
 	case CallIsUTF8:
 		sv := ev.popArg().ref.(*sliceView)

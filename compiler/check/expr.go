@@ -299,11 +299,7 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		panic("unexpected copy type")
 	}
 	if t.copyKind != copyUnchecked {
-		c.replay(t.record)
 		return t.copyKind
-	}
-	if c.preparing {
-		defer c.finishCapture(t.record, c.startCapture())
 	}
 	result := copyOrdinary
 	for _, f := range c.fields[t.record] {

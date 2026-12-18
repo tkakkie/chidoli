@@ -22,9 +22,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 			continue
 		}
 		c.current = fn
-		if c.problems != nil {
-			c.missingHelp = nil
-		}
+		c.missingHelp = nil
 		c.locals = make(map[string]*local)
 		c.nextBindingID = 0
 		for _, param := range fn.Params {
