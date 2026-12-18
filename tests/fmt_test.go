@@ -789,11 +789,7 @@ func TestFmtCLI(t *testing.T) {
 				t.Fatalf("writing big.chi: %v", err)
 			}
 			res := runner.execCmd(dir, runner.bin, args...)
-			failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
-			const wantPrefix = "error[E9001] big.chi:1:1:"
-			if !strings.HasPrefix(firstLine(res.stderr), wantPrefix) {
-				failListed(t, listed, errors.New(formatFailure(fmt.Sprintf("stderr first line does not start with %q", wantPrefix), res, nil)))
-			}
+			failListed(t, listed, checkCommentLimitResult(runner, res, strings.Join(args, " ")))
 			got, err := os.ReadFile(p)
 			if err != nil || !bytes.Equal(got, src) {
 				t.Fatalf("%s modified big.chi (err=%v)", strings.Join(args, " "), err)
@@ -816,4 +812,40 @@ func TestFmtCLI(t *testing.T) {
 		checkRes := runner.execCmd(dir, runner.bin, "fmt", "--check", "small.chi")
 		failListed(t, listed, checkCleanSuccess(runner, checkRes, "fmt --check"))
 	})
+}
+
+// checkCommentLimitResult checks what fmt and fmt --check give for the file over the
+// limit of 16.3 in TestFmtCLI: exit code 1 and exactly the E9001 diagnostic at 1:1,
+// with its message (13.1) and at most a help line.
+func checkCommentLimitResult(r testRunner, res execResult, command string) error {
+	if err := r.checkExecOK(res, 1, command, nil); err != nil {
+		return err
+	}
+	if err := checkCompileErrorDiagnostic(res.stderr, "error[E9001] big.chi:1:1:", false); err != nil {
+		return errors.New(formatFailure(err.Error(), res, nil))
+	}
+	return nil
+}
+
+// TestCheckCommentLimitResult sees the faults of checkCommentLimitResult.
+func TestCheckCommentLimitResult(t *testing.T) {
+	t.Parallel()
+	var r testRunner
+	for _, tc := range []struct {
+		name    string
+		res     execResult
+		wantErr string
+	}{
+		{"ok", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1: too many lines\n"}, ""},
+		{"ok_help", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1: too many lines\nhelp: split the file\n"}, ""},
+		{"no_message", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1:\n"}, "no space and message"},
+		{"blank_message", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1:  \n"}, "no space and message"},
+		{"exit", execResult{exitCode: 0}, "exited with 0, want 1"},
+		{"anchor", execResult{exitCode: 1, stderr: "error[E9001] big.chi:2:1: too many lines\n"}, "does not start with"},
+		{"second_error", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1: x\nerror[E9001] big.chi:1:1: x\n"}, "wrote 2 lines"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkErrSubstr(t, checkCommentLimitResult(r, tc.res, "fmt --check"), tc.wantErr)
+		})
+	}
 }
