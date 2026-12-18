@@ -538,6 +538,8 @@ type testRunner struct {
 	timeout  time.Duration
 	sanitize sanitizeMode
 	env      []string
+	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
+	firstCalls map[string]firstExternCall
 }
 
 type execResult struct {
@@ -594,7 +596,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 			return nil
 		}
 		if extern {
-			return r.runExternInterp(workDir, baseName, hdr)
+			return r.runExternInterp(workDir, relPath, hdr)
 		}
 		return r.checkRuntime(r.execCmd(workDir, r.bin, baseName, "--virtual-clock"), baseName, hdr)
 	}
@@ -619,7 +621,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 	if !extern || r.sanitize == sanitizeAddress {
 		return nil
 	}
-	return r.runExternReplays(workDir, baseName, raw, hdr)
+	return r.runExternReplays(workDir, relPath, raw, hdr)
 }
 
 func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
