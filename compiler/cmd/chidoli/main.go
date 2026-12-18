@@ -146,16 +146,19 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	exe := filepath.Join(dir, "program")
 	cc, lookupErr := exec.LookPath(compilerName())
 	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH}
-	var key resultKey
+	var inputs buildInputs
 	var eligible bool
 	if lookupErr == nil {
-		key, eligible = tools.buildKey(options, cFile, processStart)
+		inputs, eligible = tools.buildKey(options, cFile, processStart)
 	}
-	hit := eligible && loadStoredResult(key, exe, signals)
+	unchanged := func() bool {
+		after, ok := tools.buildKey(options, cFile, processStart)
+		return ok && after == inputs
+	}
+	hit := eligible && loadStoredResult(inputs.key, exe, signals)
 	if hit {
 		// Inputs can change while the stored executable is being copied.
-		after, ok := tools.buildKey(options, cFile, processStart)
-		if !ok || after != key {
+		if !unchanged() {
 			hit, eligible = false, false
 			if err := os.Remove(exe); err != nil {
 				exe = filepath.Join(dir, "rebuilt")
@@ -170,7 +173,7 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		diagnostics := &compilerDiagnostics{Writer: stderr}
 		interrupted, err = signals.compileC(cc, cFile, exe, options.sanitize, diagnostics, options.links...)
 		if eligible && !diagnostics.written && interrupted == 0 && err == nil {
-			image = key.capture(exe)
+			image = inputs.key.capture(exe)
 		}
 	}
 	if outputs != nil && outputs.c != nil {
@@ -190,6 +193,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 			return 3
 		}
 	}
+	// Running the program or publishing an output can change an input
+	// directory's status time after compilation.
+	if image != nil && len(options.links) != 0 && !unchanged() {
+		image = nil
+	}
 	if outputs == nil {
 		if options.record != "" {
 			if code := signals.pending(); code != 0 {
@@ -206,8 +214,9 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	}
 	// Conservatively, run stores a result only when the program exits with 0.
 	if code == 0 && image != nil {
-		if after, ok := tools.buildKey(options, cFile, processStart); ok && after == key {
-			key.publish(image, signals)
+		after, ok := tools.buildKey(options, cFile, processStart)
+		if ok && after.key == inputs.key {
+			inputs.key.publish(image, signals)
 			if outputs != nil {
 				return signals.pending()
 			}

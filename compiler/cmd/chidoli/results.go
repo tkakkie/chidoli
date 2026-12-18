@@ -30,7 +30,7 @@ func findResultsDirectory() resultsDirectory {
 		}
 	}
 	// Preserve the order of symlink lookup and '..' in the environment path.
-	path, err := resolvePathComponents(base+"/chidoli", true)
+	path, err := resolvePathComponents(base+"/chidoli", true, nil)
 	if err != nil {
 		return resultsDirectory{}
 	}
@@ -45,7 +45,7 @@ func (d resultsDirectory) checkOutput(path, resolved string) error {
 	if resolved == "" {
 		// The comparison also covers outputs whose parent does not exist yet.
 		var err error
-		resolved, err = resolvePathComponents(path, true)
+		resolved, err = resolvePathComponents(path, true, nil)
 		if err != nil {
 			return nil // The caller's ordinary path checks report the error.
 		}

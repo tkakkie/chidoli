@@ -42,69 +42,77 @@ type buildTools struct {
 	target     string
 }
 
-func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKey, bool) {
+type buildInputs struct {
+	key resultKey
+	// Path components detect changes during this build. Directory metadata
+	// can also change between builds without affecting any input contents.
+	paths [sha256.Size]byte
+}
+
+func (tools buildTools) buildKey(o options, c string, start time.Time) (buildInputs, bool) {
 	if o.noCache || o.sanitize || tools.executable == nil {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	cc := tools.cc
 	cwd, err := os.Getwd()
 	if err != nil {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "Chidoli v0.0.3/1 %s %q %q %q %t %t %t %q",
+	fmt.Fprintf(h, "Chidoli v0.0.3/2 %s %q %q %q %t %t %t %q",
 		tools.target, cc, cwd, os.Environ(),
 		o.virtualClock, o.record != "", o.replay != "", o.links)
 	cutoff := start.Add(-10 * time.Second)
 	f := tools.executable
 	st, err := f.Stat()
 	if err != nil {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	ctime := changed(st)
 	if !st.ModTime().Before(cutoff) || ctime >= cutoff.UnixNano() {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	h.Write(fileStamp(nil, f.Name(), st, ctime))
 	if !inventory(h, cc, cutoff) {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	// The linker creates an executable subject to the process umask.
 	// Observe it without changing the process-wide mask.
 	probe, err := os.OpenFile(filepath.Join(filepath.Dir(c), "mode"), os.O_CREATE|os.O_EXCL, 0777)
 	if err != nil {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	mode, err := probe.Stat()
 	if probe.Close() != nil || os.Remove(probe.Name()) != nil || err != nil {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	fmt.Fprintf(h, " %o ", mode.Mode().Perm())
 	source, _, err := openRegular(c)
 	if err != nil {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
 	defer source.Close()
 	// Concurrent builds share the descriptor, never its seek position.
 	for _, input := range []io.Reader{io.NewSectionReader(f, 0, st.Size()), source} {
 		digest := sha256.New()
 		if _, err := io.Copy(digest, input); err != nil {
-			return resultKey{}, false
+			return buildInputs{}, false
 		}
 		h.Write(digest.Sum(nil))
 	}
 	seen := map[string]bool{}
+	paths := sha256.New()
 	for _, path := range o.links {
-		if filepath.Ext(path) != ".c" || !linkInput(h, path, seen) {
-			return resultKey{}, false
+		if filepath.Ext(path) != ".c" || !linkInput(h, paths, path, seen) {
+			return buildInputs{}, false
 		}
 	}
 	current, err := os.Stat(f.Name())
 	if err != nil || !os.SameFile(st, current) || current.Size() != st.Size() ||
 		!current.ModTime().Equal(st.ModTime()) || changed(current) != ctime {
-		return resultKey{}, false
+		return buildInputs{}, false
 	}
-	return resultKey(h.Sum(nil)), true
+	return buildInputs{key: resultKey(h.Sum(nil)), paths: [sha256.Size]byte(paths.Sum(nil))}, true
 }
 
 // Accept only ordinary C with local literal includes and simple defines.
@@ -113,7 +121,7 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 var localInclude = regexp.MustCompile(`^#\s*include\s*"([a-zA-Z0-9_.-]+)"\s*$`)
 var simpleDefine = regexp.MustCompile(`^#\s*define\s+[a-zA-Z_][a-zA-Z_0-9]*\s+[0-9]+\s*$`)
 
-func linkInput(h hash.Hash, path string, seen map[string]bool) bool {
+func linkInput(h, paths hash.Hash, path string, seen map[string]bool) bool {
 	if seen[path] {
 		return true
 	}
@@ -121,6 +129,14 @@ func linkInput(h hash.Hash, path string, seen map[string]bool) bool {
 		return false
 	}
 	seen[path] = true
+	_, err := resolvePathComponents(path, false, func(name string, info os.FileInfo) {
+		if info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			paths.Write(fileStamp(nil, name, info, changed(info)))
+		}
+	})
+	if err != nil {
+		return false
+	}
 	f, st, err := openRegular(path)
 	if err != nil {
 		return false
@@ -148,7 +164,7 @@ func linkInput(h hash.Hash, path string, seen map[string]bool) bool {
 		}
 		match := localInclude.FindStringSubmatch(line)
 		dir, _ := filepath.Split(path)
-		if match == nil || !linkInput(h, dir+match[1], seen) {
+		if match == nil || !linkInput(h, paths, dir+match[1], seen) {
 			return false
 		}
 	}

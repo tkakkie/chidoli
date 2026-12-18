@@ -29,13 +29,18 @@ func safeResult(info os.FileInfo) bool {
 
 // Lock only while copying or publishing. Anchor every operation to the
 // directory we checked, even if its parent is renamed.
-func (signals interrupts) withResults(action func(*os.Root)) {
+func (signals interrupts) withResults(create bool, action func(*os.Root)) {
 	d := findResultsDirectory()
-	if d.path == "" || os.MkdirAll(strings.TrimSuffix(d.configured, "/chidoli"), 0700) != nil {
+	if d.path == "" {
 		return
 	}
-	if err := os.Mkdir(d.configured, 0700); err != nil && !os.IsExist(err) {
-		return
+	if create {
+		if os.MkdirAll(strings.TrimSuffix(d.configured, "/chidoli"), 0700) != nil {
+			return
+		}
+		if err := os.Mkdir(d.configured, 0700); err != nil && !os.IsExist(err) {
+			return
+		}
 	}
 	info, err := os.Lstat(d.configured)
 	if err != nil || !info.IsDir() || !private(info) {
@@ -74,7 +79,7 @@ func (signals interrupts) withResults(action func(*os.Root)) {
 // Verify the private copy, never reopen a checked entry to execute it.
 func (k resultKey) load(exe string, signals interrupts) bool {
 	var data []byte
-	signals.withResults(func(root *os.Root) {
+	signals.withResults(false, func(root *os.Root) {
 		before, err := root.Lstat(k.name())
 		if err != nil || !safeResult(before) {
 			return
@@ -141,7 +146,7 @@ func (k resultKey) capture(exe string) []byte {
 }
 
 func (k resultKey) publish(data []byte, signals interrupts) {
-	signals.withResults(func(root *os.Root) {
+	signals.withResults(true, func(root *os.Root) {
 		if !makeRoom(root, k.name(), int64(len(data)), resultLimit) {
 			return
 		}

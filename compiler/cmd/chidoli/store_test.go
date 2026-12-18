@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"hash"
 	"os"
@@ -21,8 +22,30 @@ printf x >> calls
 while [ "$1" != -o ]; do shift; done
 if [ "$FAIL" = yes ]; then exit 1; fi
 if [ "$CHANGE" = yes ]; then printf '\n' >> value.h; fi
+if [ "$2" = "$TMPDIR/link/0.o" ]; then
+    set -e
+    case "$RESTORE_HEADER" in
+    symlink)
+        mv value.h saved-link
+        ln -s other.h value.h
+        cat value.h > used-header
+        mv -f saved-link value.h
+        ;;
+    contents)
+        printf '#define VALUE 2\n' > value.h
+        cat value.h > used-header
+        printf '#define VALUE 1\n' > value.h
+        ;;
+    esac
+fi
 if [ "$WARN" = yes ]; then echo warning >&2; fi
-printf '#!/bin/sh\nexit %s\n' "$STATUS" > "$2"
+{
+    printf '#!/bin/sh\n'
+    if [ "$CREATE_RUNTIME_FILE" = yes ]; then
+        printf '%s\n' 'echo ran > runtime-file || exit 1'
+    fi
+    printf 'exit %s\n' "$STATUS"
+} > "$2"
 chmod 755 "$2"
 printf 'p.chi:1:chdu_main\t16\tstatic\n' > "$TMPDIR/program.su"
 `
@@ -37,7 +60,7 @@ func setupResults(t *testing.T) string {
 	t.Chdir(dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("CC", testFile(t, dir+"/cc", fixtureCC, 0700))
-	for _, name := range []string{"WARN", "FAIL", "CHANGE"} {
+	for _, name := range []string{"WARN", "FAIL", "CHANGE", "RESTORE_HEADER", "CREATE_RUNTIME_FILE"} {
 		t.Setenv(name, "no")
 	}
 	t.Setenv("STATUS", "0")
@@ -45,6 +68,7 @@ func setupResults(t *testing.T) string {
 	testFile(t, "link.c", "#include \"value.h\"\nint value(void) { return VALUE; }\n", 0600)
 	testFile(t, "value.h", "#define VALUE 1\n", 0600)
 	testFile(t, "ld", "linker", 0600)
+	testFile(t, "calls", "", 0600)
 	prior := inventory
 	t.Cleanup(func() { inventory = prior })
 	inventory = func(h hash.Hash, cc string, _ time.Time) bool {
@@ -192,6 +216,76 @@ func TestResultDependencies(t *testing.T) {
 	requireFileContents(t, "calls", calls+"xxxx")
 }
 
+// 12.9. The driver can see a different header even if its original bytes
+// and file identity are back in place by the time the build finishes.
+func TestResultRestoredHeader(t *testing.T) {
+	for _, tc := range []struct{ command, change string }{
+		{"build", "symlink"},
+		{"build", "contents"},
+		{"run", "symlink"},
+	} {
+		t.Run(tc.command+"/"+tc.change, func(t *testing.T) {
+			dir := setupResults(t)
+			const original = "#define VALUE 1\n"
+			const other = "#define VALUE 2\n"
+			// The header's status time covers contents changes. Only the
+			// symlink case needs path stamps.
+			if tc.change == "symlink" {
+				if err := os.Rename("value.h", "original.h"); err != nil {
+					t.Fatal(err)
+				}
+				linkResultsTestPath(t, "original.h", "value.h")
+				testFile(t, "other.h", other, 0600)
+			}
+			testFile(t, "used-header", "", 0600)
+			t.Setenv("RESTORE_HEADER", tc.change)
+			if tc.command == "build" {
+				buildResult(t, "out", "--link", "link.c")
+			} else {
+				var stderr bytes.Buffer
+				if code := run([]string{"run", "p.chi", "--link", "link.c"}, &stderr); code != 0 || stderr.Len() != 0 {
+					t.Fatal(code, stderr.String())
+				}
+			}
+			requireFileContents(t, "used-header", other)
+			requireFileContents(t, "value.h", original)
+			resultEntries(t, dir, 0)
+		})
+	}
+}
+
+// 12.9. A directory change during execution does not affect the compiled result.
+func TestResultRunCreatesFile(t *testing.T) {
+	dir := setupResults(t)
+	t.Setenv("CREATE_RUNTIME_FILE", "yes")
+
+	var stderr bytes.Buffer
+	if code := run([]string{"run", "p.chi", "--link", "link.c"}, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatal(code, stderr.String())
+	}
+	requireFileContents(t, "runtime-file", "ran\n")
+	resultEntries(t, dir, 1)
+}
+
+// 12.9. The inventory accepts 128 files, including the --link input.
+func TestResultLinkInputLimit(t *testing.T) {
+	setupResults(t)
+	for i := range 127 {
+		name := fmt.Sprintf("header%d.h", i)
+		testFile(t, name, fmt.Sprintf("#include \"header%d.h\"\n", i+1), 0600)
+	}
+	testFile(t, "link.c", "#include \"header0.h\"\n", 0600)
+	testFile(t, "header126.h", "#define VALUE 1\n", 0600)
+	if !linkInput(sha256.New(), sha256.New(), "link.c", map[string]bool{}) {
+		t.Fatal("128 input files rejected")
+	}
+	testFile(t, "header126.h", "#include \"header127.h\"\n", 0600)
+	testFile(t, "header127.h", "#define VALUE 1\n", 0600)
+	if linkInput(sha256.New(), sha256.New(), "link.c", map[string]bool{}) {
+		t.Fatal("129 input files accepted")
+	}
+}
+
 func TestResultNotPublished(t *testing.T) {
 	dir := setupResults(t)
 	buildResult(t, "out", "--no-cache")
@@ -268,7 +362,7 @@ func TestResultLimit(t *testing.T) {
 	if !old.load("hit", nil) {
 		t.Fatal("expected hit")
 	}
-	interrupts(nil).withResults(func(root *os.Root) {
+	interrupts(nil).withResults(true, func(root *os.Root) {
 		if !makeRoom(root, next.name(), 1<<30-39, resultLimit) {
 			t.Fatal("could not make room")
 		}
@@ -357,7 +451,7 @@ func TestResultUnsafeSpace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	interrupts(nil).withResults(func(root *os.Root) {
+	interrupts(nil).withResults(true, func(root *os.Root) {
 		if makeRoom(root, resultKey{1}.name(), resultLimit-st.Size()+1, resultLimit) {
 			t.Fatal("ignored hard link size")
 		}
@@ -403,7 +497,7 @@ func TestResultKey(t *testing.T) {
 		if !ok {
 			t.Fatal("unexpectedly ineligible")
 		}
-		return k
+		return k.key
 	}
 	old := syscall.Umask(0022)
 	defer syscall.Umask(old)
@@ -492,7 +586,7 @@ func TestResultDelayedLock(t *testing.T) {
 		}()
 		start := time.Now()
 		var acquired bool
-		interrupts(nil).withResults(func(*os.Root) { acquired = true })
+		interrupts(nil).withResults(true, func(*os.Root) { acquired = true })
 		if !acquired {
 			t.Error("gave up before lock release", time.Since(start))
 		}

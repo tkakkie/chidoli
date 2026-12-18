@@ -322,21 +322,21 @@ func TestDeclarationDependencyDiagnosticOrder(t *testing.T) {
 }
 
 func TestInvalidViewElementDeclarationDependencies(t *testing.T) {
-	// The forbidden view breaks the apparent cycle through Box.
-	assertChainDiagnostic(t, `let n: @[][1]Box = zeroed()
+	// A name beneath a forbidden view can close a global constant cycle.
+	assertChainDiagnostic(t, `let @n: [][1]Box = zeroed()
 struct Box {
     data: [n]u8
 }
 fn main() {}
-`, "E4020", "type is not allowed here")
+`, "E7003", "cycle among global constants")
 
-	// An invalid initializer does not displace the view error.
-	assertChainDiagnostic(t, `let n: @[][1]Box = zeroed(1)
+	// An invalid initializer does not hide the cycle.
+	assertChainDiagnostic(t, `let @n: [][1]Box = zeroed(1)
 struct Box {
     data: [n]u8
 }
 fn main() {}
-`, "E4020", "type is not allowed here")
+`, "E7003", "cycle among global constants")
 
 	// The forbidden view precedes the error in the length dependency.
 	checkDiagnostics(t, `struct Owner {
@@ -351,6 +351,22 @@ struct Payload {
 }
 fn main() {}
 `, "E4020@2:10 E4001@7:23")
+}
+
+func TestGlobalCycleThroughInvalidView(t *testing.T) {
+	for _, view := range []string{"[][1]Box", "List[Box]"} {
+		t.Run(view, func(t *testing.T) {
+			checkDiagnostics(t, `let b: i64 = copy(a)
+let a: `+view+` = zeroed()
+
+struct Box {
+    data: [b]u8
+}
+
+fn main() {}
+`, "E7003@1:5 E4020@2:8")
+		})
+	}
 }
 
 func TestUnknownCopyKindChain(t *testing.T) {
