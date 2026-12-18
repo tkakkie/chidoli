@@ -314,12 +314,13 @@ type scanned struct {
 
 var errHung = errors.New("the process scan took too long")
 
-// scan lists the live processes and those that carry mark. Everything it
-// does, ps, reading its list and the files in /proc, ends by until or
-// within scanWait, or the scan counts as failed (errHung). It runs apart
-// from the caller, so that a read that hangs cannot hold the caller: while
-// one that took too long has not ended, no other one starts, and its result
-// is dropped. Only the caller changes what the supervisor knows.
+// scan lists the live processes and those that carry mark. All its work
+// (running ps, reading its list and reading the files in /proc) must end
+// before until, and at most scanWait after the scan starts; otherwise the
+// scan counts as failed (errHung). The work runs apart from the caller, so
+// that a read that hangs cannot hold the caller: while one that took too
+// long has not ended, no other one starts, and its result is dropped. Only
+// the caller changes what the supervisor knows.
 func (s *scanner) scan(mark string, until time.Time) scanned {
 	if s.busy != nil {
 		select {
@@ -378,8 +379,9 @@ func (s *scanner) collect(mark string, until time.Time) scanned {
 	return s.inspect(all, mark, until)
 }
 
-// inspect reads /proc for each process listed. Only work that ended before
-// until counts, also the last read.
+// inspect reads /proc for each process listed. It checks the time after
+// every read, so that at most one read runs past until, and only work that
+// ended before until counts.
 func (s *scanner) inspect(all []process, mark string, until time.Time) scanned {
 	late := func() bool { return !time.Now().Before(until) }
 	if late() {
@@ -389,6 +391,9 @@ func (s *scanner) inspect(all []process, mark string, until time.Time) scanned {
 	for i, p := range all {
 		// ps gives start times in seconds; Linux also gives clock ticks.
 		all[i].start += s.ticks(p.pid)
+		if late() {
+			return scanned{err: errHung}
+		}
 		if s.marked(p.pid, mark) {
 			marked[p.pid] = true
 		}
