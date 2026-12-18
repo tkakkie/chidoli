@@ -1,0 +1,41 @@
+// rule: 7.11, 10.5, 10.6, 6.18
+// expect: run
+// stdout:
+// 5
+// 0
+// 5
+// 5
+// end
+fn none() -> Option[i64] {
+    print(5)
+    return None
+}
+
+fn add(l: mut List[i64]) -> Option[i64] {
+    append(mut l, none()?)
+    return Some(1)
+}
+
+fn make() -> Option[i64] {
+    arena a(8) {
+        let s: []i64 = alloc_filled(mut a, -1, none()?)
+    }
+    return Some(2)
+}
+
+fn store() -> Option[i64] {
+    var m: [2][2]i64 = zeroed()
+    m[1][none()?] = 4
+    m[5][none()?] = 4
+    return Some(3)
+}
+
+fn main() {
+    arena a(64) {
+        var l: List[i64] = alloc_list(mut a, 0)
+        let r = add(mut l)
+        print(l.len)
+    }
+    let s = make()
+    let t = store()
+}

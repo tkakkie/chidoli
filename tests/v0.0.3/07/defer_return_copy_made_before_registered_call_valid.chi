@@ -1,0 +1,19 @@
+// rule: 7.12, 9.4
+// expect: run
+// stdout:
+// 4
+// end
+fn zap(a: mut [4]i64) {
+    a = zeroed()
+}
+
+fn get() -> [4]i64 {
+    var a: [4]i64 = [1, 2, 3, 4]
+    defer zap(mut a)
+    return copy(a)
+}
+
+fn main() {
+    let r = get()
+    print(r[3])
+}

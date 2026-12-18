@@ -1,0 +1,15 @@
+// rule: 12.10, 5.15, 6.5
+// expect: stop R0101 line 13 column 15
+// stdout:
+// 0
+// end
+type Count = distinct i8
+
+let minus: Count = -1
+
+fn main() {
+    let c: Count = -128
+    print(i8(c % 2))
+    let d = c % minus
+    print(3)
+}
