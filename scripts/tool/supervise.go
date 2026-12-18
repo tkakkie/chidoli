@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -293,8 +293,11 @@ type process struct {
 
 // A scanner runs one process scan at a time.
 type scanner struct {
-	hung chan error                 // of a killed ps that has not ended yet; nil if none
-	ps   atomic.Pointer[os.Process] // the ps that runs, so that it can be killed
+	hung chan error // of a killed ps that has not ended yet; nil if none
+	// mu is held while ps starts, so that a scan given up on is not missed
+	// at that moment; running is the ps of the scan, while it runs.
+	mu      sync.Mutex
+	running *os.Process
 	// busy gives the result of a scan that took too long, once it has ended;
 	// nil if none. The result is dropped.
 	busy chan scanned
@@ -335,14 +338,27 @@ func (s *scanner) scan(mark string, until time.Time) scanned {
 	go func() { done <- s.collect(mark, until) }()
 	r, ok := within(done, left)
 	if !ok {
-		// Its own deadline is the same, but the supervisor may end first.
-		if ps := s.ps.Load(); ps != nil {
-			_ = ps.Kill()
-		}
+		s.giveUp()
 		s.busy = done
 		return scanned{err: errHung}
 	}
 	return r
+}
+
+// giveUp kills the ps of a scan that took too long. Its own deadline is the
+// same, but the supervisor may end before that is seen. A ps that is still
+// starting gets pipeWait to start; one that takes longer is killed by its
+// scan once it has started, if the supervisor still runs.
+func (s *scanner) giveUp() {
+	for end := time.Now().Add(pipeWait); !s.mu.TryLock(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			return
+		}
+	}
+	defer s.mu.Unlock()
+	if s.running != nil {
+		_ = s.running.Kill()
+	}
 }
 
 func earliest(a, b time.Time) time.Time {
@@ -404,11 +420,20 @@ func (s *scanner) run(ps *exec.Cmd, until time.Time) (string, int, error) {
 	// would not return before that child ends. With it, Wait gives
 	// ErrWaitDelay: the list may be cut off, so the scan has failed.
 	ps.WaitDelay = pipeWait
-	if err := ps.Start(); err != nil {
+	s.mu.Lock()
+	err := ps.Start()
+	if err == nil {
+		s.running = ps.Process
+	}
+	s.mu.Unlock()
+	if err != nil {
 		return "", 0, err
 	}
-	s.ps.Store(ps.Process)
-	defer s.ps.Store(nil)
+	defer func() {
+		s.mu.Lock()
+		s.running = nil
+		s.mu.Unlock()
+	}()
 	ended := make(chan error, 1)
 	go func() { ended <- ps.Wait() }()
 	// Starting it may have taken some of the time.

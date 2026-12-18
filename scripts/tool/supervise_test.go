@@ -733,6 +733,11 @@ func TestScanDeadlineCoversReads(t *testing.T) {
 // time, and its work ends soon after, not after all the reads. Each read
 // takes a third of the time, so any list of two processes or more is too slow.
 func TestScanSlowReadsStopAtDeadline(t *testing.T) {
+	other := exec.Command("sleep", "60") // this test and it: two at least
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
 	const each = scanWait / 3
 	var calls atomic.Int64
 	s := &scanner{read: func(name string) ([]byte, error) {
@@ -819,8 +824,8 @@ func TestStopAllWhileScansHang(t *testing.T) {
 		t.Fatal(err)
 	}
 	group := cmd.Process.Pid
-	sleeper := pidIn(t, ready) // TERM is ignored by now, so only KILL ends them
 	t.Cleanup(func() { _ = syscall.Kill(-group, syscall.SIGKILL) })
+	sleeper := pidIn(t, ready) // TERM is ignored by now, so only KILL ends them
 	waited := make(chan error, 1)
 	go func() { waited <- cmd.Wait() }()
 	read, _, _ := blockedReads(t)
