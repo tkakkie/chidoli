@@ -1,0 +1,13 @@
+// rule: 6.6, 11.1, 11.2, 15.5
+// expect: stop R0101 line 12 column 15
+// stdout:
+// 2147483648
+// 2147483648
+// end
+fn main() {
+    let one: u32 = 1
+    let two: u32 = 2
+    print(one << 31)
+    print(two << 30)
+    print(two << 31)
+}

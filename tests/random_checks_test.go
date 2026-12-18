@@ -386,7 +386,11 @@ func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
 	idx := g.number(k, g.indexType(k), "i64", f, &p.pre)
 	if assign {
 		p.pre = append(p.pre, fmt.Sprintf("%s[%s] = 7", a, idx))
+		// The element stored, if it is one, so that a store left out or misplaced shows.
 		p.expr, p.opInPre = a+"[0]", true
+		if k >= 0 && k < n {
+			p.expr = fmt.Sprintf("%s[%d]", a, k)
+		}
 	} else {
 		p.expr = fmt.Sprintf("%s[%s]", a, idx)
 	}
