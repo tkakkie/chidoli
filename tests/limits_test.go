@@ -622,9 +622,10 @@ func TestRunLimitCommandCase(t *testing.T) {
 	}
 }
 
-// TestRunLimitCheckCase checks that runLimitCheckCase accepts a program at a limit
-// that chidoli check passes in silence (12.7, 15.7) and sees each fault: a refusal,
-// and output on stdout or stderr.
+// TestRunLimitCheckCase checks how runLimitCheckCase handles the result of check
+// for a program at a limit, with a fake command: a silent success passes (12.7,
+// 15.7); a refusal and output on stdout or stderr fail. The generated programs
+// themselves run in TestCompilerLimitsV2.
 func TestRunLimitCheckCase(t *testing.T) {
 	t.Parallel()
 	bin := makeArgsFake(t)
