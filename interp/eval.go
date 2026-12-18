@@ -68,6 +68,7 @@ type strView struct {
 	mem    *memObj
 	off    int64
 	length int64
+	viewID uint64 // so that an empty string is watched too
 }
 
 type Value struct {
@@ -106,18 +107,16 @@ type borrowRec struct {
 	end     int64
 }
 
-type memSpan struct {
-	start int64
-	end   int64
-}
-
+// borrowIndex holds the pending borrows of one kind (mut or ref) for overlap
+// queries: counts of arenas, lists and views, and a tree of byte spans for
+// each memory.
 type borrowIndex struct {
-	count      int
-	arenas     map[uint64]int
-	lists      map[*listHeader]int
-	views      map[uint64]int
-	sortedMems map[*memObj][]memSpan // disjoint sorted spans for pending mut borrows
-	mems       map[*memObj]map[memSpan]int
+	count  int
+	arenas map[uint64]int
+	lists  map[*listHeader]int
+	views  map[uint64]int
+	spans  map[*memObj]*spanNode
+	seed   uint64 // of the tree priorities
 }
 
 type StopError struct {
@@ -174,6 +173,7 @@ type evaluator struct {
 	mutBorrows      borrowIndex
 	refBorrows      borrowIndex
 	borrowChecks    uint64
+	indexSteps      uint64 // tree nodes visited adding and removing borrows
 	writeLine       func([]byte) error
 	allocArenaMem   func(int64) ([]byte, error)
 	freeArenaMem    func([]byte)
@@ -231,7 +231,8 @@ func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos 
 	return ar.mem, start
 }
 
-func (idx *borrowIndex) add(rec borrowRec) {
+// add notes rec as pending; steps counts the tree nodes visited.
+func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 	idx.count++
 	if rec.arenaID != 0 {
 		if idx.arenas == nil {
@@ -252,40 +253,15 @@ func (idx *borrowIndex) add(rec borrowRec) {
 		idx.views[rec.viewID]++
 	}
 	if rec.mem != nil && rec.start < rec.end {
-		sp := memSpan{start: rec.start, end: rec.end}
-		if rec.isMut {
-			if idx.sortedMems == nil {
-				idx.sortedMems = make(map[*memObj][]memSpan)
-			}
-			spans := idx.sortedMems[rec.mem]
-			lo, hi := 0, len(spans)
-			for lo < hi {
-				mid := lo + (hi-lo)/2
-				if spans[mid].start < sp.start {
-					lo = mid + 1
-				} else {
-					hi = mid
-				}
-			}
-			spans = append(spans, memSpan{})
-			copy(spans[lo+1:], spans[lo:])
-			spans[lo] = sp
-			idx.sortedMems[rec.mem] = spans
-		} else {
-			if idx.mems == nil {
-				idx.mems = make(map[*memObj]map[memSpan]int)
-			}
-			spans := idx.mems[rec.mem]
-			if spans == nil {
-				spans = make(map[memSpan]int)
-				idx.mems[rec.mem] = spans
-			}
-			spans[sp]++
+		if idx.spans == nil {
+			idx.spans = make(map[*memObj]*spanNode)
 		}
+		idx.spans[rec.mem] = spanInsert(idx.spans[rec.mem], rec.start, rec.end, idx.nextPrio(), steps)
 	}
 }
 
-func (idx *borrowIndex) remove(rec borrowRec) {
+// remove ends rec; steps counts the tree nodes visited.
+func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 	idx.count--
 	if rec.arenaID != 0 {
 		if n := idx.arenas[rec.arenaID] - 1; n <= 0 {
@@ -309,37 +285,10 @@ func (idx *borrowIndex) remove(rec borrowRec) {
 		}
 	}
 	if rec.mem != nil && rec.start < rec.end {
-		sp := memSpan{start: rec.start, end: rec.end}
-		if rec.isMut {
-			if spans := idx.sortedMems[rec.mem]; len(spans) > 0 {
-				lo, hi := 0, len(spans)
-				for lo < hi {
-					mid := lo + (hi-lo)/2
-					if spans[mid].start < sp.start {
-						lo = mid + 1
-					} else {
-						hi = mid
-					}
-				}
-				if lo < len(spans) && spans[lo] == sp {
-					copy(spans[lo:], spans[lo+1:])
-					spans = spans[:len(spans)-1]
-					if len(spans) == 0 {
-						delete(idx.sortedMems, rec.mem)
-					} else {
-						idx.sortedMems[rec.mem] = spans
-					}
-				}
-			}
-		} else if spans := idx.mems[rec.mem]; spans != nil {
-			if n := spans[sp] - 1; n <= 0 {
-				delete(spans, sp)
-				if len(spans) == 0 {
-					delete(idx.mems, rec.mem)
-				}
-			} else {
-				spans[sp] = n
-			}
+		if root := spanRemove(idx.spans[rec.mem], rec.start, rec.end, steps); root != nil {
+			idx.spans[rec.mem] = root
+		} else {
+			delete(idx.spans, rec.mem)
 		}
 	}
 }
@@ -357,31 +306,8 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 		*comparisons++
 		return true
 	}
-	if rec.mem != nil && rec.start < rec.end {
-		if spans := idx.sortedMems[rec.mem]; len(spans) > 0 {
-			lo, hi := 0, len(spans)
-			for lo < hi {
-				*comparisons++
-				mid := lo + (hi-lo)/2
-				if spans[mid].end <= rec.start {
-					lo = mid + 1
-				} else {
-					hi = mid
-				}
-			}
-			if lo < len(spans) {
-				*comparisons++
-				if spans[lo].start < rec.end {
-					return true
-				}
-			}
-		}
-		for sp := range idx.mems[rec.mem] {
-			*comparisons++
-			if spansOverlap(sp.start, sp.end, rec.start, rec.end) {
-				return true
-			}
-		}
+	if rec.mem != nil && rec.start < rec.end && spanOverlaps(idx.spans[rec.mem], rec.start, rec.end, comparisons) {
+		return true
 	}
 	return false
 }
@@ -409,15 +335,12 @@ func listBorrowRec(lh *listHeader, isMut bool) borrowRec {
 
 func strBorrowRec(sv *strView, isMut bool) borrowRec {
 	return borrowRec{
-		isMut: isMut,
-		mem:   sv.mem,
-		start: sv.off,
-		end:   sv.off + sv.length,
+		isMut:  isMut,
+		viewID: sv.viewID,
+		mem:    sv.mem,
+		start:  sv.off,
+		end:    sv.off + sv.length,
 	}
-}
-
-func spansOverlap(aStart, aEnd, bStart, bEnd int64) bool {
-	return aStart < aEnd && bStart < bEnd && aStart < bEnd && bStart < aEnd
 }
 
 func (ev *evaluator) checkBorrowConflict(rec borrowRec, callName string) {
@@ -446,9 +369,9 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	ev.checkBorrowConflict(rec, callName)
 	ev.pendingBorrows = append(ev.pendingBorrows, rec)
 	if rec.isMut {
-		ev.mutBorrows.add(rec)
+		ev.mutBorrows.add(rec, &ev.indexSteps)
 	} else {
-		ev.refBorrows.add(rec)
+		ev.refBorrows.add(rec, &ev.indexSteps)
 	}
 }
 
@@ -481,7 +404,20 @@ func Run(cp *CheckedProgram, opts RunOptions) *StopError {
 	return stop
 }
 
-func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowChecks uint64) {
+func runWithStats(cp *CheckedProgram, opts RunOptions) (*StopError, uint64) {
+	stop, st := runWithAllStats(cp, opts)
+	return stop, st.borrowChecks
+}
+
+// runStats counts the work of the run-time watcher of borrows: borrowChecks
+// the pending borrows compared in overlap queries, indexSteps the work of
+// adding and removing them.
+type runStats struct {
+	borrowChecks uint64
+	indexSteps   uint64
+}
+
+func runWithAllStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, st runStats) {
 	allocFn, freeFn := opts.AllocArena, opts.FreeArena
 	if allocFn == nil {
 		allocFn, freeFn = osAllocArena, osFreeArena
@@ -500,7 +436,7 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowC
 		freeArenaMem:  freeFn,
 	}
 	defer func() {
-		borrowChecks = ev.borrowChecks
+		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps}
 		// A stop runs no registered call (7.12); the memory goes back.
 		for len(ev.openArenas) > 0 {
 			ev.closeLastArena()
@@ -527,7 +463,7 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, borrowC
 	if ev.replay != nil {
 		ev.replay.finish(cp.Main.Pos)
 	}
-	return nil, ev.borrowChecks
+	return nil, runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps}
 }
 
 func newConstEvaluator(numGlobals int) *evaluator {

@@ -197,7 +197,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(ins.val)
 
 		case opPushString:
-			ev.pushOp(Value{ref: &strView{mem: &memObj{id: ev.nextID(), buf: ins.bytes}, off: 0, length: int64(len(ins.bytes))}})
+			ev.pushOp(Value{ref: &strView{mem: &memObj{id: ev.nextID(), buf: ins.bytes}, off: 0, length: int64(len(ins.bytes)), viewID: ev.nextID()}})
 
 		case opLoadIdent:
 			var s localSlot
@@ -667,12 +667,12 @@ func (ev *evaluator) popBorrows(n int) {
 		return
 	}
 	newLen := len(ev.pendingBorrows) - n
-	for i := newLen; i < len(ev.pendingBorrows); i++ {
+	for i := len(ev.pendingBorrows) - 1; i >= newLen; i-- {
 		rec := ev.pendingBorrows[i]
 		if rec.isMut {
-			ev.mutBorrows.remove(rec)
+			ev.mutBorrows.remove(rec, &ev.indexSteps)
 		} else {
-			ev.refBorrows.remove(rec)
+			ev.refBorrows.remove(rec, &ev.indexSteps)
 		}
 		ev.pendingBorrows[i] = borrowRec{}
 	}
@@ -869,7 +869,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if sv.length > 0 {
 			copy(mem.buf[start:start+sv.length], bytes)
 		}
-		ev.pushOp(Value{ref: &strView{mem: mem, off: start, length: sv.length}})
+		ev.pushOp(Value{ref: &strView{mem: mem, off: start, length: sv.length, viewID: ev.nextID()}})
 
 	case CallIsUTF8:
 		sv := ev.popArg().ref.(*sliceView)
