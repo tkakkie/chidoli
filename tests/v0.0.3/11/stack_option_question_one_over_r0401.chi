@@ -1,0 +1,18 @@
+// rule: 11.3, 7.11, 5.5
+// expect: stop R0401 line 11 column 13
+// cost(main) = 256 + 16 (r) + 16 (call) + 8 (argument) + 8 (1) = 304.
+// cost(down) = 256 + 8 (n) + 16 (result) + 8 (m) + 17 (n == 0)
+//   + 16 (None) + 16 (call) + 24 (n - 1) + 8 (?) + 8 (m) + 16 (Some(m)) = 393.
+// 304 + 170759 * 393 = 67108591 fits; the next call, the 170760th, stops.
+fn down(n: i64) -> Option[i64] {
+    if n == 0 {
+        return None
+    }
+    let m = down(n - 1)?
+    return Some(m)
+}
+
+fn main() {
+    let r = down(170759)
+    print(1)
+}
