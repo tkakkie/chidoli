@@ -1027,6 +1027,93 @@ fn main() {
 }
 `,
 		},
+		// Rule 8.7 rejects these (E5009, s.len uses the place s); the
+		// watcher catches them although the view holds no bytes.
+		{
+			name: "empty_str_literal_mut_len_read",
+			src: `fn take(s: mut str, n: i64) {
+    print(n)
+}
+
+fn main() {
+    var s: str = ""
+    take(mut s, s.len)
+}
+`,
+		},
+		{
+			name: "empty_copied_str_mut_len_read",
+			src: `fn take(s: mut str, n: i64) {
+    print(n)
+}
+
+fn main() {
+    arena a(16) {
+        let none: []u8 = alloc_zeroed(mut a, 0)
+        var s: str = copy_string(mut a, none)
+        take(mut s, s.len)
+    }
+}
+`,
+		},
+		{
+			name: "empty_str_param_mut_len_read",
+			src: `fn take(s: mut str, n: i64) {
+    print(n)
+}
+
+fn pass(s: mut str) {
+    take(mut s, s.len)
+}
+
+fn main() {
+    var s: str = ""
+    pass(mut s)
+}
+`,
+		},
+		{
+			name: "empty_slice_mut_len_read",
+			src: `fn take(s: mut []i64, n: i64) {
+    print(n)
+}
+
+fn main() {
+    arena a(16) {
+        var s: []i64 = alloc_zeroed(mut a, 0)
+        take(mut s, s.len)
+    }
+}
+`,
+		},
+		{
+			name: "empty_list_mut_len_read",
+			src: `fn take(l: mut List[i64], n: i64) {
+    print(n)
+}
+
+fn main() {
+    arena a(16) {
+        var xs: List[i64] = alloc_list(mut a, 0)
+        take(mut xs, xs.len)
+    }
+}
+`,
+		},
+		{
+			name: "empty_list_as_slice_mut_len_read",
+			src: `fn take(s: mut []i64, n: i64) {
+    print(n)
+}
+
+fn main() {
+    arena a(16) {
+        var xs: List[i64] = alloc_list(mut a, 0)
+        take(mut xs, xs.len)
+    }
+}
+`,
+		},
 	}
 
 	const wantReadConflict = "read of place with pending mut borrow"
@@ -1126,6 +1213,52 @@ fn main() {
 }
 `,
 			want: "22\n",
+		},
+		{
+			// Rule 8.7: two empty strings are different places, and a
+			// length bound with let first is not a use of the string.
+			name: "empty_strings_mut_and_ref",
+			src: `fn pair(s: mut str, t: ref str) {
+    print(s.len + t.len)
+}
+
+fn take(s: mut str, n: i64) {
+    print(n)
+}
+
+fn main() {
+    arena a(16) {
+        let none: []u8 = alloc_zeroed(mut a, 0)
+        var s: str = copy_string(mut a, none)
+        var t: str = ""
+        let u: str = ""
+        pair(mut s, t)
+        pair(mut t, u)
+        let n = s.len
+        take(mut s, n)
+    }
+}
+`,
+			want: "0\n0\n0\n",
+		},
+		{
+			name: "empty_slice_and_list_bound_first",
+			src: `fn take(s: mut []i64, n: i64) {
+    print(n)
+}
+
+fn main() {
+    arena a(16) {
+        var s: []i64 = alloc_zeroed(mut a, 0)
+        var t: []i64 = alloc_zeroed(mut a, 0)
+        var xs: List[i64] = alloc_list(mut a, 0)
+        let n = s.len + xs.len
+        take(mut s, t.len)
+        take(mut xs, n)
+    }
+}
+`,
+			want: "0\n0\n",
 		},
 	}
 
