@@ -18,7 +18,39 @@ import (
 	"time"
 )
 
-var testVersions = []string{"v0.0.2", "v0.0.3"}
+// suiteVersion is what the runner needs to know of one version of the suite.
+type suiteVersion struct {
+	dir     string // the tests are in tests/<dir>/
+	externs bool   // "extern" declares external functions (15.3); before, it is an ordinary name
+	record  string // the version in the first line of a record (18.2), empty without records
+}
+
+// suiteVersions lists the versions in the tree, the current one last.
+var suiteVersions = []suiteVersion{
+	{dir: "v0.0.2"},
+	{dir: "v0.0.3", externs: true, record: "v0.0.3"},
+}
+
+var testVersions = func() []string {
+	dirs := make([]string, len(suiteVersions))
+	for i, v := range suiteVersions {
+		dirs[i] = v.dir
+	}
+	return dirs
+}()
+
+// currentVersion is the version whose behaviour the compiler has.
+func currentVersion() suiteVersion { return suiteVersions[len(suiteVersions)-1] }
+
+// versionOf gives the version of a test path; a path of no version gets the zero value.
+func versionOf(relPath string) suiteVersion {
+	for _, v := range suiteVersions {
+		if strings.HasPrefix(relPath, v.dir+"/") {
+			return v
+		}
+	}
+	return suiteVersion{}
+}
 
 // processTimeout only stops programs that hang and must be long enough for a slow, busy machine.
 const processTimeout = 60 * time.Second
@@ -428,11 +460,16 @@ func readTestHeaderKind(relPath string) (expectKind, error) {
 }
 
 // findMissingConformance returns the test paths from allTests that the given
-// implementation's conformance list should contain (for the interpreter, only
-// run and stop tests) but does not.
+// implementation's conformance list should contain but does not: for the
+// interpreter every run and stop test, for the compiler every test of the current
+// version. The compiler has the behaviour of the current version only, so a test of
+// an older one whose meaning has changed since is not required of it.
 func findMissingConformance(allTests []string, kind implKind, headerKind func(string) (expectKind, error), required map[string]bool) ([]string, error) {
 	var missing []string
 	for _, relPath := range allTests {
+		if kind == implCompiler && versionOf(relPath).dir != currentVersion().dir {
+			continue
+		}
 		if kind == implInterp {
 			k, err := headerKind(relPath)
 			if err != nil {
@@ -524,8 +561,7 @@ func declaresExtern(src []byte) bool {
 
 func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader) error {
 	baseName := filepath.Base(relPath)
-	// In v0.0.2 the word is an ordinary name.
-	extern := strings.HasPrefix(relPath, "v0.0.3/") && declaresExtern(raw)
+	extern := versionOf(relPath).externs && declaresExtern(raw)
 	if err := os.WriteFile(filepath.Join(workDir, baseName), raw, 0o644); err != nil {
 		return fmt.Errorf("copying %s: %w", relPath, err)
 	}
@@ -587,7 +623,7 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 		}
 		ccArgs := []string{
 			"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
-			"-fno-optimize-sibling-calls", "-fno-finite-loops",
+			"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage",
 			"-fsanitize=address",
 		}
 		if runtime.GOARCH == "amd64" {
@@ -743,7 +779,7 @@ func splitStderrLines(stderr string) ([]string, error) {
 // helpAlwaysDue lists the codes of which every trigger has a row in 13.5. For
 // the others the code alone does not say whether a help line is due.
 var helpAlwaysDue = map[string]bool{
-	"E1005": true, "E1006": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true,
+	"E1005": true, "E1006": true, "E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true,
 	"E2010": true, "E4021": true, "E4022": true, "E4026": true, "E4028": true,
 	"E5009": true, "E6001": true, "E6003": true,
 }
@@ -773,6 +809,9 @@ func checkCompileErrorDiagnostics(stderr, baseName string, hdr testHeader) error
 		}
 		if !strings.HasPrefix(lines[idx], wantPrefix) {
 			return fmt.Errorf("stderr line %d (error %d) does not start with %q: got %q", idx+1, i+1, wantPrefix, lines[idx])
+		}
+		if err := checkMessage(lines[idx], wantPrefix); err != nil {
+			return err
 		}
 		idx++
 		if idx < len(lines) && strings.HasPrefix(lines[idx], "help: ") {
@@ -814,6 +853,9 @@ func checkCompileErrorDiagnostic(stderr, wantPrefix string, requireHelp bool) er
 	if !strings.HasPrefix(lines[0], wantPrefix) {
 		return fmt.Errorf("stderr first line does not start with %q", wantPrefix)
 	}
+	if err := checkMessage(lines[0], wantPrefix); err != nil {
+		return err
+	}
 	if len(lines) == 1 {
 		if requireHelp {
 			return fmt.Errorf("compile error missing required help line (13.5): %q", stderr)
@@ -829,6 +871,15 @@ func checkCompileErrorDiagnostic(stderr, wantPrefix string, requireHelp bool) er
 	return fmt.Errorf("compile error wrote %d lines (expected 1 error line and at most 1 help line): %q", len(lines), stderr)
 }
 
+// checkMessage checks that a diagnostic line that starts with prefix, which ends
+// with the anchor and its ":", goes on with a space and a message (13.1, 13.2).
+func checkMessage(line, prefix string) error {
+	if rest := strings.TrimPrefix(line, prefix); !strings.HasPrefix(rest, " ") || strings.TrimSpace(rest) == "" {
+		return fmt.Errorf("no space and message after the anchor (13.1, 13.2): %q", line)
+	}
+	return nil
+}
+
 // checkStopDiagnostic verifies rule 13.2: exactly one stop line starting with
 // wantPrefix.
 func checkStopDiagnostic(stderr, wantPrefix string) error {
@@ -838,6 +889,9 @@ func checkStopDiagnostic(stderr, wantPrefix string) error {
 	}
 	if !strings.HasPrefix(lines[0], wantPrefix) {
 		return fmt.Errorf("stderr first line does not start with %q", wantPrefix)
+	}
+	if err := checkMessage(lines[0], wantPrefix); err != nil {
+		return err
 	}
 	if len(lines) != 1 {
 		return fmt.Errorf("stop wrote %d lines (expected 1 stop line): %q", len(lines), stderr)

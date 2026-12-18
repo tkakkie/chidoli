@@ -72,7 +72,7 @@ func TestHelperProcess(t *testing.T) {
 		}
 		os.Exit(code)
 	case "fake-cc":
-		hasASan, hasC11 := false, false
+		hasASan, hasC11, hasStackUsage := false, false, false
 		var outPath, cPath string
 		for i := 1; i < len(args); i++ {
 			switch args[i] {
@@ -80,6 +80,8 @@ func TestHelperProcess(t *testing.T) {
 				hasASan = true
 			case "-std=c11":
 				hasC11 = true
+			case "-fstack-usage": // 14.7, 14.9
+				hasStackUsage = true
 			case "-o":
 				if i+1 < len(args) {
 					outPath = args[i+1]
@@ -91,7 +93,7 @@ func TestHelperProcess(t *testing.T) {
 				}
 			}
 		}
-		if !hasASan || !hasC11 || outPath == "" || cPath == "" {
+		if !hasASan || !hasC11 || !hasStackUsage || outPath == "" || cPath == "" {
 			fmt.Fprintf(os.Stderr, "unexpected cc args: %v\n", args)
 			os.Exit(2)
 		}
@@ -277,6 +279,7 @@ func TestRunnerCompileError(t *testing.T) {
 		{"wrong_code", "1", "error[E1005] sample.chi:4:15: wrong\n", "does not start with"},
 		{"wrong_path", "1", "error[E3001] other.chi:4:15: wrong\n", "does not start with"},
 		{"wrong_col", "1", "error[E3001] sample.chi:4:16: wrong\n", "does not start with"},
+		{"no_message", "1", "error[E3001] sample.chi:4:15:\n", "no space and message"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -305,6 +308,7 @@ func TestRunnerStopAndRun(t *testing.T) {
 		{"stop_second_line", stopSrc, stopHdr, "101", "1\n", "stop[R0201] sample.chi:9:12: bounds\nstop[R0201] sample.chi:9:12: extra\n", "expected 1 stop line"},
 		{"stop_wrong_exit", stopSrc, stopHdr, "0", "1\n", "stop[R0201] sample.chi:9:12: bounds\n", "exited with 0, want 101"},
 		{"stop_bad_prefix", stopSrc, stopHdr, "101", "1\n", "stop[R0101] sample.chi:9:12: wrong\n", "does not start with"},
+		{"stop_no_message", stopSrc, stopHdr, "101", "1\n", "stop[R0201] sample.chi:9:12:\n", "no space and message"},
 		{"stop_stdout_mismatch", stopSrc, stopHdr, "101", "2\n", "stop[R0201] sample.chi:9:12: bounds\n", "stdout diff:"},
 		{"run_pass", runSrc, runHdr, "0", "a\n\nb\n", "", ""},
 		{"run_nonempty_stderr", runSrc, runHdr, "0", "a\n\nb\n", "warning\n", "expected empty stderr"},
@@ -441,24 +445,28 @@ func checkErrSubstr(t *testing.T, err error, want string) {
 
 func TestMissingConformanceHelpers(t *testing.T) {
 	t.Parallel()
+	cur := currentVersion().dir
 	all := []string{
-		"v0.0.2/02/err.chi",
-		"v0.0.2/06/run.chi",
-		"v0.0.2/06/stop.chi",
+		"v0.0.2/06/old.chi",
+		cur + "/02/err.chi",
+		cur + "/06/run.chi",
+		cur + "/06/stop.chi",
 	}
 	kinds := map[string]expectKind{
-		"v0.0.2/02/err.chi":  expectCompileError,
-		"v0.0.2/06/run.chi":  expectRun,
-		"v0.0.2/06/stop.chi": expectStop,
+		"v0.0.2/06/old.chi":  expectRun,
+		cur + "/02/err.chi":  expectCompileError,
+		cur + "/06/run.chi":  expectRun,
+		cur + "/06/stop.chi": expectStop,
 	}
 	headerKind := func(p string) (expectKind, error) { return kinds[p], nil }
-	required := map[string]bool{"v0.0.2/06/run.chi": true}
+	required := map[string]bool{cur + "/06/run.chi": true}
 
 	compMissing, err := findMissingConformance(all, implCompiler, headerKind, required)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"v0.0.2/02/err.chi", "v0.0.2/06/stop.chi"}; !reflect.DeepEqual(compMissing, want) {
+	// A test of an older version is not required of the compiler.
+	if want := []string{cur + "/02/err.chi", cur + "/06/stop.chi"}; !reflect.DeepEqual(compMissing, want) {
 		t.Fatalf("compiler missing = %v, want %v", compMissing, want)
 	}
 
@@ -466,7 +474,7 @@ func TestMissingConformanceHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"v0.0.2/06/stop.chi"}; !reflect.DeepEqual(interpMissing, want) {
+	if want := []string{"v0.0.2/06/old.chi", cur + "/06/stop.chi"}; !reflect.DeepEqual(interpMissing, want) {
 		t.Fatalf("interp missing = %v, want %v", interpMissing, want)
 	}
 
@@ -474,7 +482,7 @@ func TestMissingConformanceHelpers(t *testing.T) {
 	if err := reportMissingConformance("compiler/conformance.txt", implCompiler, compMissing, false, &buf); err != nil {
 		t.Fatalf("compiler without CHIDOLI_REQUIRE_ALL should not fail, got %v", err)
 	}
-	if !strings.Contains(buf.String(), "v0.0.2/02/err.chi") || !strings.Contains(buf.String(), "v0.0.2/06/stop.chi") {
+	if !strings.Contains(buf.String(), cur+"/02/err.chi") || !strings.Contains(buf.String(), cur+"/06/stop.chi") {
 		t.Fatalf("compiler missing output did not list missing entries: %q", buf.String())
 	}
 
@@ -526,6 +534,18 @@ func TestDiagnosticLineCountHelpers(t *testing.T) {
 		if err := checkCompileErrorDiagnostic(bad, optHelpPrefix, false); err == nil {
 			t.Errorf("checkCompileErrorDiagnostic(%q) unexpectedly passed", bad)
 		}
+	}
+	// 13.1 and 13.2: a space and a message follow the anchor.
+	for _, bad := range []string{
+		"error[E3001] a.chi:1:1:\n", "error[E3001] a.chi:1:1: \n", "error[E3001] a.chi:1:1:undefined\n",
+		"error[E3001] a.chi:1:1:\nhelp: check spelling\n",
+	} {
+		checkErrSubstr(t, checkCompileErrorDiagnostic(bad, optHelpPrefix, false), "no space and message")
+		one := testHeader{errors: []expectedError{{code: "E3001", line: 1, column: 1}}}
+		checkErrSubstr(t, checkCompileErrorDiagnostics(bad, "a.chi", one), "no space and message")
+	}
+	for _, bad := range []string{"stop[R0102] a.chi:2:13:\n", "stop[R0102] a.chi:2:13:  \n", "stop[R0102] a.chi:2:13:division\n"} {
+		checkErrSubstr(t, checkStopDiagnostic(bad, "stop[R0102] a.chi:2:13:"), "no space and message")
 	}
 
 	const stopPrefix = "stop[R0102] a.chi:2:13:"
@@ -755,6 +775,10 @@ func TestCheckCompileErrorDiagnosticsMulti(t *testing.T) {
 		{"wrong_more_errors_count", twentyStderr.String() + "more errors: 3\n", twentyHdr},
 		{"trailing_junk_on_more_errors", twentyStderr.String() + "more errors: 2!\n", twentyHdr},
 		{"extra_line_after_more_errors", twentyStderr.String() + "more errors: 2\nhelp: extra\n", twentyHdr},
+		{
+			"missing_required_help_e2002", "error[E2002] a.chi:4:11: method syntax\n",
+			testHeader{kind: expectCompileError, errors: []expectedError{{code: "E2002", line: 4, column: 11}}},
+		},
 		{
 			"missing_required_help_in_second_error",
 			"error[E3001] a.chi:4:11: unknown\nerror[E6001] a.chi:7:14: copy\n",

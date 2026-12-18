@@ -158,6 +158,9 @@ func setupFmtVersions(t *testing.T) (runner testRunner, required map[string]bool
 			anyListed = true
 			continue
 		}
+		if v != currentVersion().dir {
+			continue // see findMissingConformance
+		}
 		pairs, pErr := discoverFmtPairs(entry)
 		if pErr != nil && !errors.Is(pErr, os.ErrNotExist) {
 			t.Fatalf("discovering fmt pairs in %s: %v", entry, pErr)

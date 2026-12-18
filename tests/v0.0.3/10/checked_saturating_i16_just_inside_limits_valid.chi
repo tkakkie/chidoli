@@ -1,0 +1,141 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 32766
+// 32766
+// 32766
+// 32767
+// none
+// 32766
+// 32766
+// 32765
+// 32766
+// 32766
+// none
+// -32767
+// -32767
+// -32768
+// none
+// -1
+// -32767
+// -32767
+// -32768
+// none
+// none
+// 32767
+// none
+// -32767
+// -32767
+// -32767
+// 32767
+// -32766
+// -32768
+// none
+// 32766
+// 32766
+// 32766
+// 32767
+// 32767
+// 32766
+// 32766
+// 32765
+// 32766
+// 32766
+// 32767
+// -32767
+// -32767
+// -32768
+// -32768
+// -1
+// -32767
+// -32767
+// -32768
+// -32768
+// -32768
+// 32767
+// 32767
+// -32767
+// -32767
+// -32767
+// 32767
+// -32766
+// -32768
+// -32768
+// end
+fn show_option(result: Option[i16]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_value(value: i16) {
+    print(value)
+}
+
+fn main() {
+    show_option(checked_add(32765, 1))
+    show_option(checked_add(1, 32765))
+    show_option(checked_add(32766, 0))
+    show_option(checked_add(32766, 1))
+    show_option(checked_add(32766, 2))
+    show_option(checked_sub(32767, 1))
+    show_option(checked_sub(32766, 0))
+    show_option(checked_sub(32766, 1))
+    show_option(checked_mul(16383, 2))
+    show_option(checked_mul(32766, 1))
+    show_option(checked_mul(16384, 2))
+    show_option(checked_add(-32766, -1))
+    show_option(checked_add(-32767, 0))
+    show_option(checked_add(-32767, -1))
+    show_option(checked_add(-32767, -2))
+    show_option(checked_add(32766, -32767))
+    show_option(checked_sub(-32768, -1))
+    show_option(checked_sub(0, 32767))
+    show_option(checked_sub(-32767, 1))
+    show_option(checked_sub(-32767, 2))
+    show_option(checked_sub(-2, 32767))
+    show_option(checked_sub(32766, -1))
+    show_option(checked_sub(32766, -2))
+    show_option(checked_mul(32767, -1))
+    show_option(checked_mul(-1, 32767))
+    show_option(checked_mul(-32767, 1))
+    show_option(checked_mul(-32767, -1))
+    show_option(checked_mul(-16383, 2))
+    show_option(checked_mul(-16384, 2))
+    show_option(checked_mul(-16385, 2))
+    show_value(saturating_add(32765, 1))
+    show_value(saturating_add(1, 32765))
+    show_value(saturating_add(32766, 0))
+    show_value(saturating_add(32766, 1))
+    show_value(saturating_add(32766, 2))
+    show_value(saturating_sub(32767, 1))
+    show_value(saturating_sub(32766, 0))
+    show_value(saturating_sub(32766, 1))
+    show_value(saturating_mul(16383, 2))
+    show_value(saturating_mul(32766, 1))
+    show_value(saturating_mul(16384, 2))
+    show_value(saturating_add(-32766, -1))
+    show_value(saturating_add(-32767, 0))
+    show_value(saturating_add(-32767, -1))
+    show_value(saturating_add(-32767, -2))
+    show_value(saturating_add(32766, -32767))
+    show_value(saturating_sub(-32768, -1))
+    show_value(saturating_sub(0, 32767))
+    show_value(saturating_sub(-32767, 1))
+    show_value(saturating_sub(-32767, 2))
+    show_value(saturating_sub(-2, 32767))
+    show_value(saturating_sub(32766, -1))
+    show_value(saturating_sub(32766, -2))
+    show_value(saturating_mul(32767, -1))
+    show_value(saturating_mul(-1, 32767))
+    show_value(saturating_mul(-32767, 1))
+    show_value(saturating_mul(-32767, -1))
+    show_value(saturating_mul(-16383, 2))
+    show_value(saturating_mul(-16384, 2))
+    show_value(saturating_mul(-16385, 2))
+}

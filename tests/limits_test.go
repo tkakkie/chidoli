@@ -18,6 +18,9 @@ const (
 	limitFnParams      = 65_536
 	limitArrayElements = 65_536
 	limitTypeDepth     = 1_000
+	limitUnionCases    = 65_536
+	limitMatchArms     = 65_536
+	limitExternParams  = 127
 )
 
 type limitCase struct {
@@ -28,6 +31,7 @@ type limitCase struct {
 	code      string
 	line      int
 	col       int
+	link      []byte // a C file given with --link, if not nil
 }
 
 // lineColAt returns the 1-based line and byte column of byte offset pos in src (13.1).
@@ -213,14 +217,107 @@ func generateLimitCases() []limitCase {
 	src, anchor = genArrayElements(limitArrayElements + 1)
 	c10 := makeLimitCase("rule_12_6/array_elements_over_limit", "limit_array_elements_over.chi", src, anchor)
 
-	return []limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9, c10}
+	cases := []limitCase{c1, c2, c3, c4, c5, c6, c7, c8, c9, c10}
+	for _, g := range moreLimitGens {
+		src, anchor = g.gen(g.limit)
+		cases = append(cases, makeLimitCase("rule_12_6/"+g.name+"_at_limit", "limit_"+g.name+"_ok.chi", src, anchor))
+		if g.name == "extern_params" {
+			cases[len(cases)-1].link = externParamsC(g.limit)
+		}
+		src, anchor = g.gen(g.limit + 1)
+		cases = append(cases, makeLimitCase("rule_12_6/"+g.name+"_over_limit", "limit_"+g.name+"_over.chi", src, anchor))
+	}
+	return cases
+}
+
+// moreLimitGens are the generators of the limits of 12.6 on unions, match and
+// external functions; last is what the anchor past the limit begins.
+var moreLimitGens = []struct {
+	name, last, each string // each: what every case, arm or parameter has once
+	limit            int
+	gen              func(int) ([]byte, int)
+}{
+	{"union_cases", "C65536\n}", "\n    C", limitUnionCases, genUnionCases},
+	{"match_arms", "Big.C0 {}\n    }", "\n        Big.C", limitMatchArms, genMatchArms},
+	{"extern_params", "p127: u8,\n)", ": u8,\n", limitExternParams, genExternParams},
+}
+
+// genUnionCases generates a program with a union of n cases (rule 12.6).
+// When n > limitUnionCases, anchorOffset is the start of the (limitUnionCases+1)th case.
+func genUnionCases(n int) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.WriteString("// rule: 12.6\nunion Big {\n")
+	anchor := -1
+	for i := 0; i < n; i++ {
+		if i == limitUnionCases {
+			anchor = buf.Len() + 4
+		}
+		fmt.Fprintf(&buf, "    C%d\n", i)
+	}
+	buf.WriteString("}\n\nfn main() {}\n")
+	return buf.Bytes(), anchor
+}
+
+// genMatchArms generates a program with a match of n arms over a union of
+// limitUnionCases cases (rule 12.6), arm i for case i modulo that number. Past the
+// limit an arm repeats a case, an error of phase 5 that the limit (phase 3) hides
+// (13.3). When n > limitMatchArms, anchorOffset is the start of the
+// (limitMatchArms+1)th arm.
+func genMatchArms(n int) ([]byte, int) {
+	union, _ := genUnionCases(limitUnionCases)
+	buf := bytes.NewBuffer(bytes.TrimSuffix(union, []byte("fn main() {}\n")))
+	buf.WriteString("fn main() {\n    let b: Big = Big.C1\n    match b {\n")
+	anchor := -1
+	for i := 0; i < n; i++ {
+		if i == limitMatchArms {
+			anchor = buf.Len() + 8
+		}
+		fmt.Fprintf(buf, "        Big.C%d {}\n", i%limitUnionCases)
+	}
+	buf.WriteString("    }\n}\n")
+	return buf.Bytes(), anchor
+}
+
+// genExternParams generates a program with an external function of n u8
+// parameters that is never called (rule 12.6). When n > limitExternParams,
+// anchorOffset is the start of the (limitExternParams+1)th parameter name.
+func genExternParams(n int) ([]byte, int) {
+	var buf bytes.Buffer
+	buf.WriteString("// rule: 12.6\nextern \"chidoli_limit_many\" fn many(\n")
+	anchor := -1
+	for i := 0; i < n; i++ {
+		if i == limitExternParams {
+			anchor = buf.Len() + 4
+		}
+		fmt.Fprintf(&buf, "    p%d: u8,\n", i)
+	}
+	buf.WriteString(")\n\nfn main() {}\n")
+	return buf.Bytes(), anchor
+}
+
+// externParamsC defines the function of genExternParams with n parameters, so that
+// the program links (12.8).
+func externParamsC(n int) []byte {
+	params := make([]string, n)
+	for i := range params {
+		params[i] = fmt.Sprintf("uint8_t p%d", i)
+	}
+	return []byte("#include <stdint.h>\n\nvoid chidoli_limit_many(" + strings.Join(params, ", ") + ") {}\n")
 }
 
 func (r testRunner) runLimitCase(workDir string, tc limitCase) error {
 	if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", tc.fileName, err)
 	}
-	buildRes := r.execCmd(workDir, r.bin, "build", tc.fileName, "--virtual-clock")
+	args := []string{"build", tc.fileName, "--virtual-clock"}
+	if tc.link != nil {
+		cFile := strings.TrimSuffix(tc.fileName, ".chi") + ".c"
+		if err := os.WriteFile(filepath.Join(workDir, cFile), tc.link, 0o644); err != nil {
+			return fmt.Errorf("writing %s: %w", cFile, err)
+		}
+		args = append(args, "--link", cFile)
+	}
+	buildRes := r.execCmd(workDir, r.bin, args...)
 	if tc.expectErr {
 		if err := r.checkExecOK(buildRes, 1, "compile", nil); err != nil {
 			return err
@@ -368,6 +465,16 @@ func TestLimitGenerators(t *testing.T) {
 	src, anchor = genArrayElements(limitArrayElements + 1)
 	if !bytes.HasPrefix(src[anchor:], []byte("0,\n    ]\n")) {
 		t.Fatalf("array_elements_over_limit: bad anchor at %d", anchor)
+	}
+
+	for _, g := range moreLimitGens {
+		if src, anchor := g.gen(g.limit); anchor != -1 || len(src) > limitFileSize || bytes.Count(src, []byte(g.each)) != g.limit {
+			t.Fatalf("%s_at_limit: anchor %d, size %d", g.name, anchor, len(src))
+		}
+		src, anchor := g.gen(g.limit + 1)
+		if anchor < 0 || len(src) > limitFileSize || !bytes.HasPrefix(src[anchor:], []byte(g.last)) {
+			t.Fatalf("%s_over_limit: bad anchor at %d or size %d", g.name, anchor, len(src))
+		}
 	}
 }
 

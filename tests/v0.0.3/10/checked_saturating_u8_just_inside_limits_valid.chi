@@ -1,0 +1,97 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 254
+// 254
+// 254
+// 255
+// none
+// 254
+// 254
+// 253
+// 254
+// 254
+// none
+// 1
+// 1
+// 1
+// 1
+// 1
+// none
+// none
+// 1
+// 254
+// 254
+// 254
+// 255
+// 255
+// 254
+// 254
+// 253
+// 254
+// 254
+// 255
+// 1
+// 1
+// 1
+// 1
+// 1
+// 0
+// 0
+// 1
+// end
+fn show_option(result: Option[u8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_value(value: u8) {
+    print(value)
+}
+
+fn main() {
+    show_option(checked_add(253, 1))
+    show_option(checked_add(1, 253))
+    show_option(checked_add(254, 0))
+    show_option(checked_add(254, 1))
+    show_option(checked_add(254, 2))
+    show_option(checked_sub(255, 1))
+    show_option(checked_sub(254, 0))
+    show_option(checked_sub(254, 1))
+    show_option(checked_mul(127, 2))
+    show_option(checked_mul(254, 1))
+    show_option(checked_mul(128, 2))
+    show_option(checked_add(0, 1))
+    show_option(checked_add(1, 0))
+    show_option(checked_sub(2, 1))
+    show_option(checked_sub(255, 254))
+    show_option(checked_sub(1, 0))
+    show_option(checked_sub(1, 2))
+    show_option(checked_sub(254, 255))
+    show_option(checked_mul(1, 1))
+    show_value(saturating_add(253, 1))
+    show_value(saturating_add(1, 253))
+    show_value(saturating_add(254, 0))
+    show_value(saturating_add(254, 1))
+    show_value(saturating_add(254, 2))
+    show_value(saturating_sub(255, 1))
+    show_value(saturating_sub(254, 0))
+    show_value(saturating_sub(254, 1))
+    show_value(saturating_mul(127, 2))
+    show_value(saturating_mul(254, 1))
+    show_value(saturating_mul(128, 2))
+    show_value(saturating_add(0, 1))
+    show_value(saturating_add(1, 0))
+    show_value(saturating_sub(2, 1))
+    show_value(saturating_sub(255, 254))
+    show_value(saturating_sub(1, 0))
+    show_value(saturating_sub(1, 2))
+    show_value(saturating_sub(254, 255))
+    show_value(saturating_mul(1, 1))
+}

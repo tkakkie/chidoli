@@ -1,0 +1,141 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 126
+// 126
+// 126
+// 127
+// none
+// 126
+// 126
+// 125
+// 126
+// 126
+// none
+// -127
+// -127
+// -128
+// none
+// -1
+// -127
+// -127
+// -128
+// none
+// none
+// 127
+// none
+// -127
+// -127
+// -127
+// 127
+// -126
+// -128
+// none
+// 126
+// 126
+// 126
+// 127
+// 127
+// 126
+// 126
+// 125
+// 126
+// 126
+// 127
+// -127
+// -127
+// -128
+// -128
+// -1
+// -127
+// -127
+// -128
+// -128
+// -128
+// 127
+// 127
+// -127
+// -127
+// -127
+// 127
+// -126
+// -128
+// -128
+// end
+fn show_option(result: Option[i8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_value(value: i8) {
+    print(value)
+}
+
+fn main() {
+    show_option(checked_add(125, 1))
+    show_option(checked_add(1, 125))
+    show_option(checked_add(126, 0))
+    show_option(checked_add(126, 1))
+    show_option(checked_add(126, 2))
+    show_option(checked_sub(127, 1))
+    show_option(checked_sub(126, 0))
+    show_option(checked_sub(126, 1))
+    show_option(checked_mul(63, 2))
+    show_option(checked_mul(126, 1))
+    show_option(checked_mul(64, 2))
+    show_option(checked_add(-126, -1))
+    show_option(checked_add(-127, 0))
+    show_option(checked_add(-127, -1))
+    show_option(checked_add(-127, -2))
+    show_option(checked_add(126, -127))
+    show_option(checked_sub(-128, -1))
+    show_option(checked_sub(0, 127))
+    show_option(checked_sub(-127, 1))
+    show_option(checked_sub(-127, 2))
+    show_option(checked_sub(-2, 127))
+    show_option(checked_sub(126, -1))
+    show_option(checked_sub(126, -2))
+    show_option(checked_mul(127, -1))
+    show_option(checked_mul(-1, 127))
+    show_option(checked_mul(-127, 1))
+    show_option(checked_mul(-127, -1))
+    show_option(checked_mul(-63, 2))
+    show_option(checked_mul(-64, 2))
+    show_option(checked_mul(-65, 2))
+    show_value(saturating_add(125, 1))
+    show_value(saturating_add(1, 125))
+    show_value(saturating_add(126, 0))
+    show_value(saturating_add(126, 1))
+    show_value(saturating_add(126, 2))
+    show_value(saturating_sub(127, 1))
+    show_value(saturating_sub(126, 0))
+    show_value(saturating_sub(126, 1))
+    show_value(saturating_mul(63, 2))
+    show_value(saturating_mul(126, 1))
+    show_value(saturating_mul(64, 2))
+    show_value(saturating_add(-126, -1))
+    show_value(saturating_add(-127, 0))
+    show_value(saturating_add(-127, -1))
+    show_value(saturating_add(-127, -2))
+    show_value(saturating_add(126, -127))
+    show_value(saturating_sub(-128, -1))
+    show_value(saturating_sub(0, 127))
+    show_value(saturating_sub(-127, 1))
+    show_value(saturating_sub(-127, 2))
+    show_value(saturating_sub(-2, 127))
+    show_value(saturating_sub(126, -1))
+    show_value(saturating_sub(126, -2))
+    show_value(saturating_mul(127, -1))
+    show_value(saturating_mul(-1, 127))
+    show_value(saturating_mul(-127, 1))
+    show_value(saturating_mul(-127, -1))
+    show_value(saturating_mul(-63, 2))
+    show_value(saturating_mul(-64, 2))
+    show_value(saturating_mul(-65, 2))
+}

@@ -34,7 +34,9 @@ this tree:
   records on the compiler, and the formatter tests, skipping any unlisted case that
   does not pass yet.
 - `CHIDOLI_REQUIRE_ALL=1 go test ./tests/...` fails if any conformance test or
-  formatter section is missing from `compiler/conformance.txt` (without this
+  formatter section of the current version (the last in `suiteVersions`) is missing
+  from `compiler/conformance.txt`; the compiler has that version's behaviour only,
+  so tests of older versions are not required of it (without this
   variable, missing compiler entries are printed without failing, which requires
   `-v` to see on a passing run: `go test -v ./tests/...`). Run and stop tests
   missing from `interp/conformance.txt` always fail.
@@ -45,7 +47,7 @@ this tree:
   a longer per-process timeout.
 - `CHIDOLI_SANITIZE=address go test ./tests/...` emits C with
   `chidoli build --emit-c` and compiles it with `$CC` (default `clang`), the
-  rule 14.9 flags (without `-fstack-usage`), and `-fsanitize=address` (rules
+  rule 14.9 flags, and `-fsanitize=address` (rules
   14.7 and 14.10), skipping `R0401` stop tests per rule 14.7 and running with
   `ASAN_OPTIONS=detect_leaks=0`. Any AddressSanitizer report fails the test.
   `build` has no `--record`, so nothing is recorded or replayed in this mode.
@@ -61,8 +63,10 @@ says (`external_test.go`):
   `--record`, checks the form and the hash of the record (18.2), and replays it on the
   compiler and on the interpreter. If the record has a `call` line, both also replay it
   cut off before the first one and must stop with R0601 at the same call of that
-  function, and the interpreter without `--replay` must exit with code 2 after the same
-  output. Otherwise the interpreter also runs the test as every other.
+  function (its name in C compared after escapes, 4.8), where they also stop when that
+  line is replaced by one that fits no call, so not at a later call; and the
+  interpreter without `--replay` must exit with code 2 after the same output.
+  Otherwise the interpreter also runs the test as every other.
 - `TestInterpConformance` has no record, so it accepts exit code 2 with a message and the
   start of the expected output. Whether the interpreter was right to end there is checked
   by `TestCompilerConformance`.

@@ -1,0 +1,97 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 4294967294
+// 4294967294
+// 4294967294
+// 4294967295
+// none
+// 4294967294
+// 4294967294
+// 4294967293
+// 4294967294
+// 4294967294
+// none
+// 1
+// 1
+// 1
+// 1
+// 1
+// none
+// none
+// 1
+// 4294967294
+// 4294967294
+// 4294967294
+// 4294967295
+// 4294967295
+// 4294967294
+// 4294967294
+// 4294967293
+// 4294967294
+// 4294967294
+// 4294967295
+// 1
+// 1
+// 1
+// 1
+// 1
+// 0
+// 0
+// 1
+// end
+fn show_option(result: Option[u32]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_value(value: u32) {
+    print(value)
+}
+
+fn main() {
+    show_option(checked_add(4294967293, 1))
+    show_option(checked_add(1, 4294967293))
+    show_option(checked_add(4294967294, 0))
+    show_option(checked_add(4294967294, 1))
+    show_option(checked_add(4294967294, 2))
+    show_option(checked_sub(4294967295, 1))
+    show_option(checked_sub(4294967294, 0))
+    show_option(checked_sub(4294967294, 1))
+    show_option(checked_mul(2147483647, 2))
+    show_option(checked_mul(4294967294, 1))
+    show_option(checked_mul(2147483648, 2))
+    show_option(checked_add(0, 1))
+    show_option(checked_add(1, 0))
+    show_option(checked_sub(2, 1))
+    show_option(checked_sub(4294967295, 4294967294))
+    show_option(checked_sub(1, 0))
+    show_option(checked_sub(1, 2))
+    show_option(checked_sub(4294967294, 4294967295))
+    show_option(checked_mul(1, 1))
+    show_value(saturating_add(4294967293, 1))
+    show_value(saturating_add(1, 4294967293))
+    show_value(saturating_add(4294967294, 0))
+    show_value(saturating_add(4294967294, 1))
+    show_value(saturating_add(4294967294, 2))
+    show_value(saturating_sub(4294967295, 1))
+    show_value(saturating_sub(4294967294, 0))
+    show_value(saturating_sub(4294967294, 1))
+    show_value(saturating_mul(2147483647, 2))
+    show_value(saturating_mul(4294967294, 1))
+    show_value(saturating_mul(2147483648, 2))
+    show_value(saturating_add(0, 1))
+    show_value(saturating_add(1, 0))
+    show_value(saturating_sub(2, 1))
+    show_value(saturating_sub(4294967295, 4294967294))
+    show_value(saturating_sub(1, 0))
+    show_value(saturating_sub(1, 2))
+    show_value(saturating_sub(4294967294, 4294967295))
+    show_value(saturating_mul(1, 1))
+}

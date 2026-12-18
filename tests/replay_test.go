@@ -695,8 +695,8 @@ func checkOtherHash(t *testing.T, s replaySuite) {
 // does not check the record first prints something.
 func refusedRecords(p *replayProgram) map[string]string {
 	head := recordHead([]byte(p.source))
-	hash := strings.TrimSuffix(strings.TrimPrefix(head, "chidoli-record v0.0.3\nprogram "), "\n")
-	start := "chidoli-record v0.0.3\n"
+	start := "chidoli-record " + currentVersion().record + "\n"
+	hash := strings.TrimSuffix(strings.TrimPrefix(head, start+"program "), "\n")
 	body := p.whole()
 	refused := map[string]string{
 		"empty":                 "",

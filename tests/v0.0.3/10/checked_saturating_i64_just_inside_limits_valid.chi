@@ -1,0 +1,141 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 9223372036854775806
+// 9223372036854775806
+// 9223372036854775806
+// 9223372036854775807
+// none
+// 9223372036854775806
+// 9223372036854775806
+// 9223372036854775805
+// 9223372036854775806
+// 9223372036854775806
+// none
+// -9223372036854775807
+// -9223372036854775807
+// -9223372036854775808
+// none
+// -1
+// -9223372036854775807
+// -9223372036854775807
+// -9223372036854775808
+// none
+// none
+// 9223372036854775807
+// none
+// -9223372036854775807
+// -9223372036854775807
+// -9223372036854775807
+// 9223372036854775807
+// -9223372036854775806
+// -9223372036854775808
+// none
+// 9223372036854775806
+// 9223372036854775806
+// 9223372036854775806
+// 9223372036854775807
+// 9223372036854775807
+// 9223372036854775806
+// 9223372036854775806
+// 9223372036854775805
+// 9223372036854775806
+// 9223372036854775806
+// 9223372036854775807
+// -9223372036854775807
+// -9223372036854775807
+// -9223372036854775808
+// -9223372036854775808
+// -1
+// -9223372036854775807
+// -9223372036854775807
+// -9223372036854775808
+// -9223372036854775808
+// -9223372036854775808
+// 9223372036854775807
+// 9223372036854775807
+// -9223372036854775807
+// -9223372036854775807
+// -9223372036854775807
+// 9223372036854775807
+// -9223372036854775806
+// -9223372036854775808
+// -9223372036854775808
+// end
+fn show_option(result: Option[i64]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_value(value: i64) {
+    print(value)
+}
+
+fn main() {
+    show_option(checked_add(9223372036854775805, 1))
+    show_option(checked_add(1, 9223372036854775805))
+    show_option(checked_add(9223372036854775806, 0))
+    show_option(checked_add(9223372036854775806, 1))
+    show_option(checked_add(9223372036854775806, 2))
+    show_option(checked_sub(9223372036854775807, 1))
+    show_option(checked_sub(9223372036854775806, 0))
+    show_option(checked_sub(9223372036854775806, 1))
+    show_option(checked_mul(4611686018427387903, 2))
+    show_option(checked_mul(9223372036854775806, 1))
+    show_option(checked_mul(4611686018427387904, 2))
+    show_option(checked_add(-9223372036854775806, -1))
+    show_option(checked_add(-9223372036854775807, 0))
+    show_option(checked_add(-9223372036854775807, -1))
+    show_option(checked_add(-9223372036854775807, -2))
+    show_option(checked_add(9223372036854775806, -9223372036854775807))
+    show_option(checked_sub(-9223372036854775808, -1))
+    show_option(checked_sub(0, 9223372036854775807))
+    show_option(checked_sub(-9223372036854775807, 1))
+    show_option(checked_sub(-9223372036854775807, 2))
+    show_option(checked_sub(-2, 9223372036854775807))
+    show_option(checked_sub(9223372036854775806, -1))
+    show_option(checked_sub(9223372036854775806, -2))
+    show_option(checked_mul(9223372036854775807, -1))
+    show_option(checked_mul(-1, 9223372036854775807))
+    show_option(checked_mul(-9223372036854775807, 1))
+    show_option(checked_mul(-9223372036854775807, -1))
+    show_option(checked_mul(-4611686018427387903, 2))
+    show_option(checked_mul(-4611686018427387904, 2))
+    show_option(checked_mul(-4611686018427387905, 2))
+    show_value(saturating_add(9223372036854775805, 1))
+    show_value(saturating_add(1, 9223372036854775805))
+    show_value(saturating_add(9223372036854775806, 0))
+    show_value(saturating_add(9223372036854775806, 1))
+    show_value(saturating_add(9223372036854775806, 2))
+    show_value(saturating_sub(9223372036854775807, 1))
+    show_value(saturating_sub(9223372036854775806, 0))
+    show_value(saturating_sub(9223372036854775806, 1))
+    show_value(saturating_mul(4611686018427387903, 2))
+    show_value(saturating_mul(9223372036854775806, 1))
+    show_value(saturating_mul(4611686018427387904, 2))
+    show_value(saturating_add(-9223372036854775806, -1))
+    show_value(saturating_add(-9223372036854775807, 0))
+    show_value(saturating_add(-9223372036854775807, -1))
+    show_value(saturating_add(-9223372036854775807, -2))
+    show_value(saturating_add(9223372036854775806, -9223372036854775807))
+    show_value(saturating_sub(-9223372036854775808, -1))
+    show_value(saturating_sub(0, 9223372036854775807))
+    show_value(saturating_sub(-9223372036854775807, 1))
+    show_value(saturating_sub(-9223372036854775807, 2))
+    show_value(saturating_sub(-2, 9223372036854775807))
+    show_value(saturating_sub(9223372036854775806, -1))
+    show_value(saturating_sub(9223372036854775806, -2))
+    show_value(saturating_mul(9223372036854775807, -1))
+    show_value(saturating_mul(-1, 9223372036854775807))
+    show_value(saturating_mul(-9223372036854775807, 1))
+    show_value(saturating_mul(-9223372036854775807, -1))
+    show_value(saturating_mul(-4611686018427387903, 2))
+    show_value(saturating_mul(-4611686018427387904, 2))
+    show_value(saturating_mul(-4611686018427387905, 2))
+}

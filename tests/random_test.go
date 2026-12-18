@@ -264,7 +264,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		"0.0 / 0.0", "1.0 / 0.0", "-1.0 / 0.0", "-0.0",
 		"arena ", "alloc_zeroed(", "alloc_filled(", "alloc_list(",
 		"append(", "clear(", "copy_string(", "is_utf8(",
-		"ref ", "mut ", "ref [][g_len]", "List[", "[]", "str", `\u{`, `""`,
+		"ref ", "mut ", "ref [][g_len]", "List[", "[]", ": str ", `\u{`, `""`, // ": str ", not "struct"
 	}
 	seen := make([]bool, len(required))
 	progs := make([]string, sampleN)
@@ -580,24 +580,24 @@ func TestValidateRandomRun(t *testing.T) {
 	badCases := []struct {
 		name string
 		res  execResult
+		want string // the cause that the error names
 	}{
-		{"crash_sigsegv_empty", execResult{exitCode: 139}},
-		{"exit_1_error", execResult{exitCode: 1, stderr: "error[E3001] rand_0.chi:1:1: bad\n"}},
-		{"exit_0_nonempty_stderr", execResult{exitCode: 0, stderr: "warning\n"}},
-		{"exit_101_empty_stderr", execResult{exitCode: 101}},
-		{"exit_101_two_stop_lines", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: a\nstop[R0102] rand_0.chi:4:12: b\n"}},
-		{"exit_101_wrong_file", execResult{exitCode: 101, stderr: "stop[R0102] other.chi:4:12: a\n"}},
-		{"exit_101_unknown_code", execResult{exitCode: 101, stderr: "stop[R9999] rand_0.chi:4:12: unknown\n"}},
-		{"exit_101_malformed", execResult{exitCode: 101, stderr: "fatal: boom\n"}},
-		{"timed_out", execResult{exitCode: -1, timedOut: true}},
-		{"asan_report", execResult{exitCode: 1, stderr: "==1==ERROR: AddressSanitizer: boom\n"}},
+		{"crash_sigsegv_empty", execResult{exitCode: 139}, "unexpected exit code 139"},
+		{"exit_1_error", execResult{exitCode: 1, stderr: "error[E3001] rand_0.chi:1:1: bad\n"}, "unexpected exit code 1"},
+		{"exit_0_nonempty_stderr", execResult{exitCode: 0, stderr: "warning\n"}, "non-empty stderr"},
+		{"exit_101_empty_stderr", execResult{exitCode: 101}, "invalid stderr"},
+		{"exit_101_two_stop_lines", execResult{exitCode: 101, stderr: "stop[R0102] rand_0.chi:4:12: a\nstop[R0102] rand_0.chi:4:12: b\n"}, "wrote 2 stderr lines"},
+		{"exit_101_wrong_file", execResult{exitCode: 101, stderr: "stop[R0102] other.chi:4:12: a\n"}, "not a valid 13.2 stop line"},
+		{"exit_101_unknown_code", execResult{exitCode: 101, stderr: "stop[R9999] rand_0.chi:4:12: unknown\n"}, "unknown stop code"},
+		{"exit_101_malformed", execResult{exitCode: 101, stderr: "fatal: boom\n"}, "not a valid 13.2 stop line"},
+		{"timed_out", execResult{exitCode: -1, timedOut: true}, "timed out"},
+		{"asan_report", execResult{exitCode: 1, stderr: "==1==ERROR: AddressSanitizer: boom\n"}, "AddressSanitizer report"},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := validateRandomRun("compiler", tc.res, fn); err == nil {
-				t.Fatalf("validateRandomRun(%+v) unexpectedly passed", tc.res)
-			}
+			_, err := validateRandomRun("compiler", tc.res, fn)
+			checkErrSubstr(t, err, tc.want)
 		})
 	}
 }
