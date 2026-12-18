@@ -87,6 +87,16 @@ when `CHIDOLI_SANITIZE=address`), runs the binary and `interp --virtual-clock`
 on the same relative file name, and compares exit code, standard output, and
 the first line of standard error (rule 12.5).
 
+Each index also gets a program of `random_checks_test.go` (subtest
+`checks_<index>`, rule 15.7): indices, ranges, divisors and shift amounts on
+both sides of each item of rule 12.10, in `main`, a function, an inner loop and
+a `defer`, so that a check the compiler leaves out wrongly changes the result.
+Program `i` ends with the `i`-th required case that must stop, so a run has at
+least as many of these programs as required cases (91), whatever
+`CHIDOLI_RANDOM_COUNT` says. `TestChecksGeneratorModel` fails if the default run
+misses a required case, and, with the interpreter alone, checks that every
+program stops as its model says.
+
 - `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
 - `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).
 - `CHIDOLI_RANDOM_ONLY`: non-negative index to repeat a single program.
