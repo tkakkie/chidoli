@@ -17,23 +17,36 @@ import (
 // 12.10 lets it leave out, the interpreter makes all of them, so a check that
 // the compiler leaves out wrongly shows as a different stop, place or output
 // in TestRandomDifferential. Every probe reaches one place of 12.10, either on
-// the side where the check may be left out or just past it, where it must stay;
+// the side where a check may be left out or just past it, where it must stay;
 // most of the latter fail there (11.2), directly in main, in a function, in an
 // inner loop or in a `defer` (7.12).
 //
 // Program i < len(checksStops) ends with the required case checksStops[i],
-// which must stop, and begins with the quiet case checksQuiet[i % len], so the
-// default run reaches all of them; random quiet probes go between. Later
-// programs are random throughout.
+// which must stop in the context the case names; each group of these cases
+// has one in every context that applies. The program begins with two quiet
+// required cases, which go round all contexts over the run; random quiet
+// probes go between. Later programs are random throughout.
 
-// checkProbe is the generator's model of one probe: the item of the list of
-// 12.10 it reaches ("1" to "4"; "2-list" and "2-other" for the list and
-// other-loop cases of item 2), a key naming its case, whether 12.10 lets every
-// check at that place be left out, the context, and the stop it must make
-// (11.2), "" for none.
+// checkProbe is the generator's model of one probe: the item of 12.10 it
+// reaches ("1", "1-view" for an index into no array, "2", "2-derived" for an
+// index computed from the loop variable, "2-list", "2-other" for the variable
+// of another loop, "3", "4"), a key naming its case, the group of a required
+// case, its context and marker number, the stop codes at its place that 12.10
+// lets the compiler leave out and those it must keep, and the stop it must
+// make (11.2), "" for none.
 type checkProbe struct {
-	item, key, ctx, stop string
-	omit                 bool
+	item, key, group, ctx, stop string
+	seq                         int
+	omitted, kept               []string
+}
+
+// code records that a check with stop code c is at the probe's place.
+func (p *checkProbe) code(c string, leftOut bool) {
+	if leftOut {
+		p.omitted = append(p.omitted, c)
+	} else {
+		p.kept = append(p.kept, c)
+	}
 }
 
 type probeCode struct {
@@ -50,7 +63,7 @@ type checksGen struct {
 	rng                 *splitMix64
 	seq                 int
 	globals, fns, mainB []string
-	usesDv, usesWipe    bool
+	uses                map[string]bool
 	probes              []checkProbe
 }
 
@@ -73,62 +86,92 @@ var (
 	ctxNames   = []string{"main", "fn", "inner", "defer"}
 	divOps     = []string{"/", "%", "/=", "%="}
 	shiftOps   = []string{"<<", ">>", "<<=", ">>=", "wrapping_shl"}
+	// helperFns are declared when a probe uses them.
+	helperFns = map[string]string{
+		"Dv":     "type Dv = distinct i32",
+		"wipe":   "fn wipe(x: mut List[i64]) {\n    clear(mut x)\n}",
+		"shrink": "fn shrink(x: mut List[i64]) -> bool {\n    clear(mut x)\n    return true\n}",
+	}
 )
 
-type checkCase func(g *checksGen) probeCode
+type makeProbe func(g *checksGen) probeCode
+
+// checkCase is a required case: its group, its context and how to make it.
+type checkCase struct {
+	group string
+	ctx   int
+	make  makeProbe
+}
 
 var checksStops, checksQuiet = buildCheckCases()
 
 // buildCheckCases lists the required cases: those that must stop, just past
 // each limit of 12.10 with each form, and quiet ones where 12.10 lets the
-// check be left out.
-func buildCheckCases() (stops, quiet []checkCase) {
-	s := func(c checkCase) { stops = append(stops, c) }
-	q := func(c checkCase) { quiet = append(quiet, c) }
+// check be left out. A group of stopping cases is repeated until it has one
+// case in each context that applies to it.
+func buildCheckCases() (stops []checkCase, quiet []makeProbe) {
+	var groups []string
+	byGroup := map[string][]makeProbe{}
+	s := func(group string, m makeProbe) {
+		if byGroup[group] == nil {
+			groups = append(groups, group)
+		}
+		byGroup[group] = append(byGroup[group], m)
+	}
+	q := func(m makeProbe) { quiet = append(quiet, m) }
 	for i, f := range knownForms {
-		s(func(g *checksGen) probeCode { return g.probeConstIndex(3, 3, f, i == 1) })
-		s(func(g *checksGen) probeCode { return g.probeConstIndex(2, -1, f, i == 2) })
-		s(func(g *checksGen) probeCode { return g.probeLoop("a", 3, -1, f, eSelf, 3, fLit) })
-		s(func(g *checksGen) probeCode { return g.probeLoop("a", 2, 0, fLit, eNumber, 3, f) })
+		s("1/array", func(g *checksGen) probeCode { return g.probeConstIndex(3, 3, f, i == 1) })
+		s("1/array", func(g *checksGen) probeCode { return g.probeConstIndex(2, -1, f, i == 2) })
+		s("2/start<0", func(g *checksGen) probeCode { return g.probeLoop("a", 3, -1, f, eSelf, 3, fLit) })
+		s("2/end>N", func(g *checksGen) probeCode { return g.probeLoop("a", 2, 0, fLit, eNumber, 3, f) })
 		q(func(g *checksGen) probeCode { return g.probeConstIndex(4, 3, f, i == 0) })
 		q(func(g *checksGen) probeCode { return g.probeLoop("a", 3, 0, f, eNumber, 3, f) })
 	}
-	s(func(g *checksGen) probeCode { return g.probeConstIndex(3, 4, fLit, false) })
-	s(func(g *checksGen) probeCode { return g.probeConstIndex(3, 3, fLocal, false) })
-	s(func(g *checksGen) probeCode { return g.probeLoop("a", 3, -1, fLocal, eSelf, 3, fLit) })
-	s(func(g *checksGen) probeCode { return g.probeLoop("a", 3, 0, fLit, eNumber, 4, fLocal) })
+	s("1/array", func(g *checksGen) probeCode { return g.probeConstIndex(3, 4, fLit, false) })
+	s("1/array", func(g *checksGen) probeCode { return g.probeConstIndex(3, 3, fLocal, false) })
+	s("2/start<0", func(g *checksGen) probeCode { return g.probeLoop("a", 3, -1, fLocal, eSelf, 3, fLit) })
+	s("2/end>N", func(g *checksGen) probeCode { return g.probeLoop("a", 3, 0, fLit, eNumber, 4, fLocal) })
+	for _, kind := range []string{"s", "t", "l"} {
+		s("1/view", func(g *checksGen) probeCode { return g.probeViewIndex(kind, 2, 2, fLit) })
+		s("1/view", func(g *checksGen) probeCode { return g.probeViewIndex(kind, 3, 3, fGlobal) })
+	}
+	s("1/view", func(g *checksGen) probeCode { return g.probeViewIndex("t", 2, -1, fParen) })
 	for _, kind := range []string{"a", "s", "t"} {
-		s(func(g *checksGen) probeCode { return g.probeLoop(kind, 2, 0, fLit, eOther, 3, fLit) })
-		s(func(g *checksGen) probeCode { return g.probeLoop(kind, 2, -1, fLit, eSelf, 2, fLit) })
+		s("2/other.len", func(g *checksGen) probeCode { return g.probeLoop(kind, 2, 0, fLit, eOther, 3, fLit) })
+		s("2/start<0", func(g *checksGen) probeCode { return g.probeLoop(kind, 2, -1, fLit, eSelf, 2, fLit) })
+		for _, off := range []int{1, -1} {
+			s("2/derived", func(g *checksGen) probeCode { return g.probeDerived(kind, 3, off) })
+		}
 		q(func(g *checksGen) probeCode { return g.probeLoop(kind, 3, 0, fLit, eSelf, 3, fParen) })
 		q(func(g *checksGen) probeCode { return g.probeLoop(kind, 3, 1, fGlobal, eSelf, 3, fLit) })
 	}
 	q(func(g *checksGen) probeCode { return g.probeLoop("a", 3, 0, fLit, eOther, 3, fLit) })
-	s(func(g *checksGen) probeCode { return g.probeLoop("s", 2, 0, fLit, eSelfPlus1, 3, fLit) })
-	s(func(g *checksGen) probeCode { return g.probeLoop("t", 2, 0, fGlobal, eSelfPlus1, 3, fLit) })
-	s(func(g *checksGen) probeCode { return g.probeLoop("s", 2, 0, fLit, eNumber, 3, fLit) })
+	s("2/end>N", func(g *checksGen) probeCode { return g.probeLoop("s", 2, 0, fLit, eSelfPlus1, 3, fLit) })
+	s("2/end>N", func(g *checksGen) probeCode { return g.probeLoop("t", 2, 0, fGlobal, eSelfPlus1, 3, fLit) })
+	s("2/end>N", func(g *checksGen) probeCode { return g.probeLoop("s", 2, 0, fLit, eNumber, 3, fLit) })
 	for _, kind := range []string{"a", "s"} {
-		s(func(g *checksGen) probeCode { return g.probeOtherLoop(kind, 2, 3) })
+		s("2/other-loop", func(g *checksGen) probeCode { return g.probeOtherLoop(kind, 2, 3) })
 		q(func(g *checksGen) probeCode { return g.probeOtherLoop(kind, 3, 3) })
 	}
-	for v := 0; v < 5; v++ {
-		c := func(g *checksGen) probeCode { return g.probeList(v, 3, 1) }
+	for v := range listVariants {
+		m := func(g *checksGen) probeCode { return g.probeList(v, 3, 1) }
 		if v == listOther {
-			q(c)
+			q(m)
 		} else {
-			s(c)
+			s("2-list", m)
 		}
 	}
 	// Item 3: a known 0 and a known -1 into the minimum of every signed type,
 	// with each operator; 0 into every unsigned type; locals and distinct ones.
+	i32 := intPrims[2]
 	for ti, pi := range intPrims {
 		for oi, op := range divOps {
 			f := knownForms[(ti+oi)%3]
 			if pi.signed {
-				s(func(g *checksGen) probeCode { return g.probeDiv(pi, false, pi.minLit, -1, f, op) })
-				s(func(g *checksGen) probeCode { return g.probeDiv(pi, false, pi.minLit, 0, knownForms[(ti+oi+1)%3], op) })
+				s("3/-1", func(g *checksGen) probeCode { return g.probeDiv(pi, false, pi.minLit, -1, f, op) })
+				s("3/0", func(g *checksGen) probeCode { return g.probeDiv(pi, false, pi.minLit, 0, knownForms[(ti+oi+1)%3], op) })
 			} else if oi == ti%4 {
-				s(func(g *checksGen) probeCode { return g.probeDiv(pi, false, "7", 0, f, op) })
+				s("3/0", func(g *checksGen) probeCode { return g.probeDiv(pi, false, "7", 0, f, op) })
 			}
 		}
 		if pi.signed {
@@ -140,28 +183,42 @@ func buildCheckCases() (stops, quiet []checkCase) {
 			})
 		}
 	}
-	i32 := intPrims[2]
 	for _, c := range []struct {
+		group    string
 		distinct bool
 		kv       int
 		f        form
 		op       string
-	}{{true, -1, fDGlobal, "/="}, {true, 0, fDGlobal, "%"}, {true, -1, fLit, "%="}, {true, 0, fParen, "/"}, {false, -1, fLocal, "/"}, {false, 0, fLocal, "%="}} {
-		s(func(g *checksGen) probeCode { return g.probeDiv(i32, c.distinct, i32.minLit, c.kv, c.f, c.op) })
+	}{
+		{"3/-1", true, -1, fLit, "%="}, {"3/0", true, 0, fParen, "/"},
+		{"3/not-known", true, -1, fDGlobal, "/="}, {"3/not-known", true, 0, fDGlobal, "%"},
+		{"3/not-known", false, -1, fLocal, "/"}, {"3/not-known", false, 0, fLocal, "%="},
+	} {
+		s(c.group, func(g *checksGen) probeCode { return g.probeDiv(i32, c.distinct, i32.minLit, c.kv, c.f, c.op) })
 	}
 	q(func(g *checksGen) probeCode { return g.probeDiv(i32, true, "7", -1, fLit, "/") })
 	// Item 4: known amounts W and W + 1 for every type, W - 1 quiet.
 	for ti, pi := range intPrims {
-		s(func(g *checksGen) probeCode { return g.probeShift(pi, pi.bits, "1", shiftOps[ti%5], knownForms[ti%3]) })
-		s(func(g *checksGen) probeCode {
+		s("4/W", func(g *checksGen) probeCode { return g.probeShift(pi, pi.bits, "1", shiftOps[ti%5], knownForms[ti%3]) })
+		s("4/W+1", func(g *checksGen) probeCode {
 			return g.probeShift(pi, pi.bits+1, "1", shiftOps[(ti+2)%5], knownForms[(ti+1)%3])
 		})
 		q(func(g *checksGen) probeCode {
 			return g.probeShift(pi, pi.bits-1, "1", []string{">>", ">>=", "wrapping_shl"}[ti%3], knownForms[(ti+2)%3])
 		})
 	}
-	s(func(g *checksGen) probeCode { return g.probeShift(i32, 32, "1", "<<", fLocal) })
-	s(func(g *checksGen) probeCode { return g.probeShift(i32, 31, "1", "<<", fLit) })
+	s("4/kept", func(g *checksGen) probeCode { return g.probeShift(i32, 32, "1", "<<", fLocal) })
+	s("4/kept", func(g *checksGen) probeCode { return g.probeShift(i32, 31, "1", "<<", fLit) })
+	for _, group := range groups {
+		ms := byGroup[group]
+		n := len(ctxNames)
+		if ms[0](&checksGen{rng: newRNG(0, 0), uses: map[string]bool{}}).noDefer {
+			n--
+		}
+		for j := 0; j < max(len(ms), n); j++ {
+			stops = append(stops, checkCase{group, j % n, ms[j%len(ms)]})
+		}
+	}
 	return stops, quiet
 }
 
@@ -173,29 +230,38 @@ func generateChecksProgram(seed uint64, index int) string {
 // generateChecksModel returns a program and its probes in order. Only the last
 // probe may stop: generation ends at the first one that does.
 func generateChecksModel(seed uint64, index int) (string, []checkProbe) {
-	g := &checksGen{rng: newRNG(seed^0x12a0c4ec5, index)}
-	n := 2 + g.rng.intn(5)
+	g := &checksGen{rng: newRNG(seed^0x12a0c4ec5, index), uses: map[string]bool{}}
+	n := 3 + g.rng.intn(5)
 	if index < len(checksStops) {
-		g.emit(checksQuiet[index%len(checksQuiet)], (index+1)%4)
+		for k := 2 * index; k < 2*index+2; k++ {
+			g.seq++
+			g.emitProbe(checksQuiet[k%len(checksQuiet)](g), k/len(checksQuiet))
+		}
 		for tries := 0; tries < 20 && len(g.probes) < n-1; tries++ {
 			if p := g.randProbe(); p.probe.stop == "" {
 				g.emitProbe(p, -1)
 			}
 		}
-		g.emit(checksStops[index], index%4)
+		c := checksStops[index]
+		g.seq++
+		p := c.make(g)
+		p.probe.group = c.group
+		g.emitProbe(p, c.ctx)
 	}
 	for len(g.probes) < n && (len(g.probes) == 0 || g.probes[len(g.probes)-1].stop == "") {
 		g.emitProbe(g.randProbe(), -1)
 	}
 	var b strings.Builder
-	if g.usesDv {
-		b.WriteString("type Dv = distinct i32\n\n")
+	if g.uses["Dv"] {
+		b.WriteString(helperFns["Dv"] + "\n\n")
 	}
 	for _, l := range g.globals {
 		b.WriteString(l + "\n")
 	}
-	if g.usesWipe {
-		g.fns = append(g.fns, "fn wipe(x: mut List[i64]) {\n    clear(mut x)\n}")
+	for _, h := range []string{"wipe", "shrink"} {
+		if g.uses[h] {
+			g.fns = append(g.fns, helperFns[h])
+		}
 	}
 	for _, f := range g.fns {
 		b.WriteString("\n" + f + "\n")
@@ -206,11 +272,6 @@ func generateChecksModel(seed uint64, index int) (string, []checkProbe) {
 	}
 	b.WriteString("    }\n    print(\"end\")\n}\n")
 	return b.String(), g.probes
-}
-
-func (g *checksGen) emit(c checkCase, ctx int) {
-	g.seq++
-	g.emitProbe(c(g), ctx)
 }
 
 // name gives prefix_<probe number>: with the underscore no name can spell a
@@ -262,20 +323,18 @@ func relLabel(v, n int) string {
 func (g *checksGen) randProbe() probeCode {
 	g.seq++
 	r := g.rng
-	switch r.intn(7) {
+	n := 1 + r.intn(4)
+	switch r.intn(9) {
 	case 0:
-		n := 1 + r.intn(5)
+		n++
 		return g.probeConstIndex(n, []int{r.intn(n), n - 1, 0, n, -1, n + 1}[r.intn(6)], g.randForm(), r.chance(1, 3))
 	case 1, 2:
-		n := 1 + r.intn(4)
 		mode := []int{eSelf, eSelf, eOther, eSelfPlus1, eNumber}[r.intn(5)]
 		return g.probeLoop(g.pick("a", "a", "s", "t"), n, []int{0, 0, 1, -1}[r.intn(4)], g.randForm(),
 			mode, max(1, n-1+r.intn(3)), g.randForm())
 	case 3:
-		n := 1 + r.intn(4)
-		return g.probeList(r.intn(5), n, r.intn(n))
+		return g.probeList(r.intn(len(listVariants)), n, r.intn(n))
 	case 4:
-		n := 1 + r.intn(4)
 		return g.probeOtherLoop(g.pick("a", "s"), n, max(1, n-1+r.intn(3)))
 	case 5:
 		pi, distinct := intPrims[r.intn(len(intPrims))], r.chance(1, 6)
@@ -291,6 +350,10 @@ func (g *checksGen) randProbe() probeCode {
 			f = fDGlobal
 		}
 		return g.probeDiv(pi, distinct, g.pick(xs...), ks[r.intn(len(ks))], f, g.pick(divOps...))
+	case 6:
+		return g.probeViewIndex(g.pick("s", "t", "l"), n, []int{0, n - 1, n, -1}[r.intn(4)], g.randForm())
+	case 7:
+		return g.probeDerived(g.pick("a", "s", "t"), n, []int{1, -1}[r.intn(2)])
 	default:
 		pi := intPrims[r.intn(len(intPrims))]
 		w := pi.bits
@@ -302,6 +365,16 @@ func (g *checksGen) randProbe() probeCode {
 	}
 }
 
+// boundsProbe models one index: R0201 left out if leftOut, and a stop if stops.
+func boundsProbe(item, key string, leftOut, stops bool) checkProbe {
+	p := checkProbe{item: item, key: key}
+	p.code("R0201", leftOut)
+	if stops {
+		p.stop = "R0201"
+	}
+	return p
+}
+
 // probeConstIndex: item 1, a[k] with an array of length n and k from 0 to
 // n - 1, or just outside (-1, n, n + 1), or a local that is no known number.
 func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
@@ -309,21 +382,40 @@ func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
 	a := g.name("a")
 	p.pre = append(p.pre, fmt.Sprintf("%s %s: [%d]%s = %s", map[bool]string{false: "let", true: "var"}[assign], a, n,
 		g.pick("i64", "i32", "u8"), elems(n)))
-	typ := g.pick("i64", "i32", "u8")
-	if k < 0 {
-		typ = g.pick("i64", "i8")
-	}
-	idx := g.number(k, typ, "i64", f, &p.pre)
+	idx := g.number(k, g.indexType(k), "i64", f, &p.pre)
 	if assign {
 		p.pre = append(p.pre, fmt.Sprintf("%s[%s] = 7", a, idx))
 		p.expr = a + "[0]"
 	} else {
 		p.expr = fmt.Sprintf("%s[%s]", a, idx)
 	}
-	p.probe = checkProbe{item: "1", key: fmt.Sprintf("1/%s/%s", relLabel(k, n), formNames[f]), omit: f < fLocal && k >= 0 && k < n}
-	if k < 0 || k >= n {
-		p.probe.stop = "R0201"
+	p.probe = boundsProbe("1", fmt.Sprintf("1/%s/%s", relLabel(k, n), formNames[f]), f < fLocal && k >= 0 && k < n, k < 0 || k >= n)
+	return p
+}
+
+func (g *checksGen) indexType(k int) string {
+	if k < 0 {
+		return g.pick("i64", "i8")
 	}
+	return g.pick("i64", "i32", "u8")
+}
+
+// probeViewIndex: a known index into a slice, string or list (kind s, t, l),
+// to which item 1 does not apply: the check stays.
+func (g *checksGen) probeViewIndex(kind string, n, k int, f form) probeCode {
+	var p probeCode
+	name := g.name("l")
+	if kind == "l" {
+		p.setup = append(p.setup, fmt.Sprintf("var %s: List[i64] = alloc_list(mut ar, %d)", name, n+1))
+		for j := 0; j < n; j++ {
+			p.setup = append(p.setup, fmt.Sprintf("append(mut %s, %d)", name, 3*j+1))
+		}
+		p.params, p.args = []string{name + ": mut List[i64]"}, []string{"mut " + name}
+	} else {
+		name = g.seqOf(kind, n, &p).name
+	}
+	p.expr = fmt.Sprintf("%s[%s]", name, g.number(k, g.indexType(k), "i64", f, &p.pre))
+	p.probe = boundsProbe("1-view", fmt.Sprintf("1v/%s/%s/%s", kind, relLabel(k, n), formNames[f]), false, k < 0 || k >= n)
 	return p
 }
 
@@ -390,20 +482,31 @@ func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef 
 		access = fmt.Sprintf("for %s in 0..1 {\n        %s\n    }", g.name("j"), access)
 	}
 	p.pre = append(p.pre, fmt.Sprintf("for %s in %s..%s {\n    %s\n}", i, k, e, access))
-	p.probe = checkProbe{item: "2", key: fmt.Sprintf("2/%s/k%d/%s/%s/%s", kind, kv, formNames[kf], eLabel, formNames[ef]),
-		omit: kf < fLocal && kv >= 0 && eOK}
-	if kv < ev && (kv < 0 || ev > n) {
-		p.probe.stop = "R0201"
-	}
+	p.probe = boundsProbe("2", fmt.Sprintf("2/%s/k%d/%s/%s/%s", kind, kv, formNames[kf], eLabel, formNames[ef]),
+		kf < fLocal && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
+	return p
+}
+
+// probeDerived: a[i + 1] or a[i - 1] in `for i in 0..a.len`: the index is not
+// the loop variable, so item 2 does not apply; it stops at one end.
+func (g *checksGen) probeDerived(kind string, n, off int) probeCode {
+	var p probeCode
+	a, i := g.seqOf(kind, n, &p), g.name("i")
+	sign := map[bool]string{true: "+", false: "-"}[off > 0]
+	p.pre = append(p.pre, fmt.Sprintf("for %s in 0..%s.len {\n    print(%s[%s %s 1])\n}", i, a.name, a.name, i, sign))
+	p.probe = boundsProbe("2-derived", fmt.Sprintf("2d/%s/%s1", kind, sign), false, n > 0)
 	return p
 }
 
 const listOther = 0
 
+var listVariants = []string{"other", "clear", "defer", "wipe", "inner", "shrink"}
+
 // probeList: item 2 for a list, whose check may be left out only if the body
 // has no mut argument that is the list. Variant listOther changes another
-// list; the others clear it directly, in a defer, through a function or in an
-// inner loop when i == at. `mut l[j]` is left out: see inbox/questions/0012.
+// list; the others clear it directly, in a defer, through a function, in an
+// inner loop when i == at, or in a call inside print (shrink, before l[i]).
+// `mut l[j]` is left out: see inbox/questions/0012.
 func (g *checksGen) probeList(variant, n, at int) probeCode {
 	p := probeCode{noDefer: true}
 	l, m, i := g.name("l"), g.name("m"), g.name("i")
@@ -414,29 +517,27 @@ func (g *checksGen) probeList(variant, n, at int) probeCode {
 	p.params, p.args = []string{l + ": mut List[i64]"}, []string{"mut " + l}
 	clearAt := fmt.Sprintf("if %s == %d {\n        clear(mut %s)\n    }", i, at, l)
 	var body string
-	p.probe = checkProbe{item: "2-list", key: "2-list/" + []string{"other", "clear", "defer", "wipe", "inner"}[variant]}
-	switch variant {
-	case listOther:
+	switch listVariants[variant] {
+	case "other":
 		p.setup = append(p.setup, fmt.Sprintf("var %s: List[i64] = alloc_list(mut ar, %d)", m, n))
 		p.params, p.args = append(p.params, m+": mut List[i64]"), append(p.args, "mut "+m)
-		body = fmt.Sprintf("append(mut %s, %s[%s])\n    print(%s.len)", m, l, i, m)
-		p.probe.omit = true
-	case 1:
+		body, at = fmt.Sprintf("append(mut %s, %s[%s])\n    print(%s.len)", m, l, i, m), n-1
+	case "clear":
 		body = fmt.Sprintf("print(%s[%s])\n    %s", l, i, clearAt)
-	case 2:
-		body = fmt.Sprintf("defer clear(mut %s)\n    print(%s[%s])", l, l, i)
-		at = 0
-	case 3:
-		g.usesWipe = true
+	case "defer":
+		body, at = fmt.Sprintf("defer clear(mut %s)\n    print(%s[%s])", l, l, i), 0
+	case "wipe":
+		g.uses["wipe"] = true
 		body = fmt.Sprintf("print(%s[%s])\n    if %s == %d {\n        wipe(mut %s)\n    }", l, i, i, at, l)
-	default:
+	case "inner":
 		body = fmt.Sprintf("print(%s[%s])\n    for %s in 0..1 {\n        %s\n    }", l, i, g.name("j"),
 			strings.ReplaceAll(clearAt, "\n", "\n    "))
+	default:
+		g.uses["shrink"] = true
+		body, at = fmt.Sprintf("print(shrink(mut %s))\n    print(%s[%s])", l, l, i), -1
 	}
 	p.pre = []string{fmt.Sprintf("for %s in 0..%s.len {\n    %s\n}", i, l, body)}
-	if !p.probe.omit && at+1 < n {
-		p.probe.stop = "R0201"
-	}
+	p.probe = boundsProbe("2-list", "2-list/"+listVariants[variant], variant == listOther, variant != listOther && at+1 < n)
 	return p
 }
 
@@ -448,20 +549,18 @@ func (g *checksGen) probeOtherLoop(kind string, n, m int) probeCode {
 	i, j := g.name("i"), g.name("j")
 	p.pre = append(p.pre, fmt.Sprintf("for %s in 0..%s.len {\n    print(%s[%s])\n    for %s in 0..%s.len {\n        print(%s[%s])\n    }\n}",
 		i, a.name, a.name, i, j, b.name, a.name, j))
-	p.probe = checkProbe{item: "2-other", key: fmt.Sprintf("2-other/%s/%v", kind, m > n), omit: kind == "a" && m <= n}
-	if m > n {
-		p.probe.stop = "R0201"
-	}
+	p.probe = boundsProbe("2-other", fmt.Sprintf("2-other/%s/%v", kind, m > n), kind == "a" && m <= n, m > n)
 	return p
 }
 
 // probeDiv: item 3, x op k for op in /, %, /=, %=. With distinct, the type is
-// Dv, whose base type is pi.
+// Dv, whose base type is pi. R0102 may go if k is known and not 0, R0101 if
+// k is known and not -1.
 func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f form, op string) probeCode {
 	var p probeCode
 	typ, wrap := pi.name, "%s"
 	if distinct {
-		g.usesDv, typ, wrap = true, "Dv", "i32(%s)"
+		g.uses["Dv"], typ, wrap = true, "Dv", "i32(%s)"
 	}
 	k := g.number(kv, typ, typ, f, &p.pre)
 	v := g.name("x")
@@ -473,8 +572,12 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 		p.expr = fmt.Sprintf(wrap, v+" "+op+" "+k)
 	}
 	xl := map[bool]string{false: "x", true: "min"}[pi.signed && x == pi.minLit]
-	p.probe = checkProbe{item: "3", key: fmt.Sprintf("3/%s/%s/%d/%s/%s", typ, op, kv, xl, formNames[f]),
-		omit: f < fLocal && kv != 0 && kv != -1}
+	p.probe = checkProbe{item: "3", key: fmt.Sprintf("3/%s/%s/%d/%s/%s", typ, op, kv, xl, formNames[f])}
+	known := f < fLocal
+	if pi.signed {
+		p.probe.code("R0101", known && kv != -1)
+	}
+	p.probe.code("R0102", known && kv != 0)
 	if kv == 0 {
 		p.probe.stop = "R0102"
 	} else if kv == -1 && xl == "min" {
@@ -483,7 +586,8 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 	return p
 }
 
-// probeShift: item 4, x op av; R0101 of << stays in any case (6.6).
+// probeShift: item 4, x op av; R0103 may go if av is known and below the bit
+// width, R0101 of << stays in any case (6.6).
 func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeCode {
 	var p probeCode
 	amt := g.number(av, g.pick("u32", "u8"), "u32", f, &p.pre)
@@ -504,10 +608,15 @@ func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeC
 	if av >= w-1 {
 		aLabel = []string{"W-1", "W", "W+1"}[av-w+1]
 	}
-	p.probe = checkProbe{item: "4", key: fmt.Sprintf("4/%s/%s/%s/%s", pi.name, op, aLabel, formNames[f]), omit: f < fLocal && av < w}
+	p.probe = checkProbe{item: "4", key: fmt.Sprintf("4/%s/%s/%s/%s", pi.name, op, aLabel, formNames[f])}
+	shl := strings.HasPrefix(op, "<<")
+	if shl {
+		p.probe.code("R0101", false)
+	}
+	p.probe.code("R0103", f < fLocal && av < w)
 	if av >= w {
 		p.probe.stop = "R0103"
-	} else if strings.HasPrefix(op, "<<") && shiftOverflows(x, av, pi) {
+	} else if shl && shiftOverflows(x, av, pi) {
 		p.probe.stop = "R0101"
 	}
 	return p
@@ -532,7 +641,8 @@ func indent(lines []string, ind string) []string {
 }
 
 // emitProbe puts a probe in main, a function, an inner loop or a defer:
-// ctxNames[ctx], or a random one if ctx < 0. A list probe has no defer context.
+// ctxNames[ctx], or a random one if ctx < 0. A list loop has no defer context;
+// a probe with a mut argument is deferred as `defer print(expr)`.
 func (g *checksGen) emitProbe(p probeCode, ctx int) {
 	n := len(ctxNames)
 	if p.noDefer {
@@ -541,7 +651,7 @@ func (g *checksGen) emitProbe(p probeCode, ctx int) {
 	if ctx < 0 {
 		ctx = g.rng.intn(n)
 	}
-	p.probe.ctx = ctxNames[ctx%n]
+	p.probe.ctx, p.probe.seq = ctxNames[ctx%n], g.seq
 	g.probes = append(g.probes, p.probe)
 	g.mainB = append(g.mainB, fmt.Sprintf("print(\"p%d\")", g.seq))
 	g.mainB = append(g.mainB, p.setup...)
@@ -562,7 +672,8 @@ func (g *checksGen) emitProbe(p probeCode, ctx int) {
 		g.mainB = append(g.mainB, fmt.Sprintf("%s(%s)", g.name("pf"), strings.Join(p.args, ", ")))
 	default:
 		g.mainB = append(g.mainB, fmt.Sprintf("for %s in 0..1 {", o))
-		if p.expr != "" && g.rng.chance(1, 2) {
+		mutArg := strings.Contains(strings.Join(p.args, ","), "mut ")
+		if p.expr != "" && (mutArg || g.rng.chance(1, 2)) {
 			g.mainB = append(g.mainB, indent(p.pre, "    ")...)
 			g.mainB = append(g.mainB, "    defer print("+p.expr+")")
 		} else {
@@ -592,14 +703,17 @@ func checksRequiredKeys() (stops, quiet []string) {
 		quiet = append(quiet, "1/N-1/"+f, "2/a/k0/"+f+"/N/"+f)
 	}
 	stops = append(stops, "1/N+1/lit", "1/N/local", "2/a/k-1/local/len/lit", "2/a/k0/lit/N+1/local",
-		"2/s/k0/lit/len+1/lit", "2/t/k0/global/len+1/lit", "2/s/k0/lit/N+1/lit",
-		"2-other/a/true", "2-other/s/true", "2-list/clear", "2-list/defer", "2-list/wipe", "2-list/inner",
+		"2/s/k0/lit/len+1/lit", "2/t/k0/global/len+1/lit", "2/s/k0/lit/N+1/lit", "1v/t/-1/paren",
+		"2-other/a/true", "2-other/s/true", "2-list/clear", "2-list/defer", "2-list/wipe", "2-list/inner", "2-list/shrink",
 		"3/Dv//=/-1/min/dglobal", "3/Dv/%/0/min/dglobal", "3/Dv/%=/-1/min/lit", "3/Dv///0/min/paren",
 		"3/i32///-1/min/local", "3/i32/%=/0/min/local", "4/i32/<</W/local", "4/i32/<</W-1/lit")
 	quiet = append(quiet, "2-other/a/false", "2-other/s/false", "2-list/other", "3/Dv///-1/x/lit")
 	for _, kind := range []string{"a", "s", "t"} {
-		stops = append(stops, "2/"+kind+"/k0/lit/other>/lit", "2/"+kind+"/k-1/lit/len/lit")
+		stops = append(stops, "2/"+kind+"/k0/lit/other>/lit", "2/"+kind+"/k-1/lit/len/lit", "2d/"+kind+"/+1", "2d/"+kind+"/-1")
 		quiet = append(quiet, "2/"+kind+"/k0/lit/len/paren", "2/"+kind+"/k1/global/len/lit")
+	}
+	for _, kind := range []string{"s", "t", "l"} {
+		stops = append(stops, "1v/"+kind+"/N/lit", "1v/"+kind+"/N/global")
 	}
 	for ti, pi := range intPrims {
 		for oi, op := range divOps {
@@ -622,58 +736,70 @@ func checksRequiredKeys() (stops, quiet []string) {
 	return stops, quiet
 }
 
-// TestChecksGeneratorModel checks that the programs are deterministic; that
-// the default run (seed 1, defaultRandomCount indices) reaches every required
-// case of 12.10, each stop as the last probe of a program; that 200 programs
-// reach every item on both sides in every context; and, with the interpreter
-// (which makes every check), that each program stops as the model says.
+// TestChecksGeneratorModel checks, over the programs of the default run (seed
+// 1, defaultRandomCount indices), that they are deterministic and declare no
+// predeclared name; that each stop is one the model keeps; that every
+// required case of 12.10 is reached, each stop as the last probe of a
+// program; that every group of required stops ends a program in every
+// context that applies; that every item is reached on the side where a check
+// may be left out in every context; and, with the interpreter (which makes
+// every check), that each program stops as the model says, in its last probe.
 func TestChecksGeneratorModel(t *testing.T) {
 	if generateChecksProgram(7, 3) != generateChecksProgram(7, 3) {
 		t.Fatal("non-deterministic checks program")
 	}
-	sampleN := max(200, checksProgramCount(defaultRandomCount))
-	seen, stopKeys, quietKeys := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	srcs := make([]string, sampleN)
-	want := make([]string, sampleN)
+	runN := checksProgramCount(defaultRandomCount)
+	seen := map[string]bool{}
+	srcs := make([]string, runN)
+	lasts := make([]checkProbe, runN)
 	for i := range srcs {
 		var probes []checkProbe
 		srcs[i], probes = generateChecksModel(1, i)
 		if bad := predeclaredDecls(srcs[i]); len(bad) > 0 {
 			t.Errorf("index %d declares predeclared names %v (E3002)", i, bad)
 		}
-		last := probes[len(probes)-1]
+		lasts[i] = probes[len(probes)-1]
 		for _, p := range probes {
-			seen[fmt.Sprintf("%s/%v/%s", p.item, p.omit, p.ctx)] = true
-			seen[fmt.Sprintf("%s/%v/%s", p.item, p.omit, p.stop)] = true
-			if i < checksProgramCount(defaultRandomCount) && p.stop == "" {
-				quietKeys[p.key] = true
+			if p.stop != "" && !slices.Contains(p.kept, p.stop) {
+				t.Errorf("index %d: probe %s stops with %s, a check the model leaves out", i, p.key, p.stop)
+			}
+			if p.stop == "" {
+				seen["quiet/"+p.key] = true
+				if len(p.omitted) > 0 {
+					seen["omit/"+p.item+"/"+p.ctx] = true
+				}
 			}
 		}
-		if i < checksProgramCount(defaultRandomCount) && last.stop != "" {
-			stopKeys[last.key] = true
+		if l := lasts[i]; l.stop != "" {
+			seen["stop/"+l.key] = true
+			seen["stay/"+l.item+"/"+l.ctx] = true
+			seen["group/"+l.group+"/"+l.ctx] = true
 		}
-		want[i] = last.stop
 	}
 	stops, quiet := checksRequiredKeys()
 	for _, k := range stops {
-		if !stopKeys[k] {
+		if !seen["stop/"+k] {
 			t.Errorf("default run: required case %s of 12.10 never stops a program", k)
 		}
 	}
 	for _, k := range quiet {
-		if !quietKeys[k] {
+		if !seen["quiet/"+k] {
 			t.Errorf("default run: required quiet case %s of 12.10 never reached", k)
 		}
 	}
-	for _, item := range []string{"1", "2", "2-list", "2-other", "3", "4"} {
-		ctxs := ctxNames
-		if item == "2-list" {
-			ctxs = ctxs[:3]
+	for _, c := range checksStops {
+		if !seen["group/"+c.group+"/"+ctxNames[c.ctx]] {
+			t.Errorf("default run: group %s never stops in context %s", c.group, ctxNames[c.ctx])
 		}
-		for _, ctx := range ctxs {
-			for _, omit := range []bool{true, false} {
-				if !seen[fmt.Sprintf("%s/%v/%s", item, omit, ctx)] {
-					t.Errorf("item %s of 12.10, omit=%v, never in context %s", item, omit, ctx)
+	}
+	for _, item := range []string{"1", "1-view", "2", "2-derived", "2-list", "2-other", "3", "4"} {
+		for ci, ctx := range ctxNames {
+			if ci < 3 || item != "2-list" {
+				if !seen["stay/"+item+"/"+ctx] {
+					t.Errorf("default run: item %s never stops just past its limit in context %s", item, ctx)
+				}
+				if !strings.Contains(item, "-view") && !strings.Contains(item, "-derived") && !seen["omit/"+item+"/"+ctx] {
+					t.Errorf("default run: item %s never reached where a check may be left out in context %s", item, ctx)
 				}
 			}
 		}
@@ -691,9 +817,13 @@ func TestChecksGeneratorModel(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, fn), []byte(srcs[i]), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			code, err := validateRandomRun("interp", runner.execCmd(dir, runner.bin, fn, "--virtual-clock"), fn)
-			if err != nil || code != want[i] {
-				t.Fatalf("index %d: stop %q, model %q, err %v\nprogram:\n%s", i, code, want[i], err, srcs[i])
+			res := runner.execCmd(dir, runner.bin, fn, "--virtual-clock")
+			code, err := validateRandomRun("interp", res, fn)
+			// The marker of the last probe shows that no earlier probe stopped (11.1).
+			marker := fmt.Sprintf("\np%d\n", lasts[i].seq)
+			if err != nil || code != lasts[i].stop || !strings.Contains("\n"+res.stdout, marker) {
+				t.Fatalf("index %d: stop %q, model %q, err %v, marker %q in stdout: %v\nprogram:\n%s",
+					i, code, lasts[i].stop, err, marker[1:len(marker)-1], strings.Contains("\n"+res.stdout, marker), srcs[i])
 			}
 		})
 	}
