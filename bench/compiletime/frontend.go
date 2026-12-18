@@ -48,12 +48,14 @@ type feValue struct{ ns, bytes float64 }
 
 // feMetric is the summary of one metric of one sub-benchmark. Bytes are kept
 // in stats as plain numbers so that the rules of compare.go apply unchanged.
-// obs are the observations of the timed runs.
+// obs are the observations of the timed runs. med is their median, not
+// rounded to a whole number, which the linearity uses.
 type feMetric struct {
 	bench feBench
 	bytes bool
 	s     stats
 	obs   []time.Duration
+	med   float64
 }
 
 // frontEndArgs are the arguments of one run of the front-end benchmark: one
@@ -139,15 +141,33 @@ func summarizeFrontEnd(samples []feSample) []feMetric {
 	for _, b := range feBenches {
 		ns := make([]time.Duration, len(samples))
 		by := make([]time.Duration, len(samples))
+		nsF := make([]float64, len(samples))
+		byF := make([]float64, len(samples))
 		for i, s := range samples {
-			ns[i] = time.Duration(s[b.name].ns)
-			by[i] = time.Duration(s[b.name].bytes)
+			nsF[i], byF[i] = s[b.name].ns, s[b.name].bytes
+			ns[i], by[i] = time.Duration(nsF[i]), time.Duration(byF[i])
 		}
 		out = append(out,
-			feMetric{bench: b, s: summarizeDurations(ns), obs: ns},
-			feMetric{bench: b, bytes: true, s: summarizeDurations(by), obs: by})
+			feMetric{bench: b, s: summarizeDurations(ns), obs: ns, med: medianFloat(nsF)},
+			feMetric{bench: b, bytes: true, s: summarizeDurations(by), obs: by, med: medianFloat(byF)})
 	}
 	return out
+}
+
+// medianFloat returns the median of xs, interpolated as percentile does but
+// not rounded.
+func medianFloat(xs []float64) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	cp := append([]float64(nil), xs...)
+	sort.Float64s(cp)
+	pos := 0.5 * float64(len(cp)-1)
+	lo := int(pos)
+	if lo+1 >= len(cp) {
+		return cp[lo]
+	}
+	return cp[lo] + (pos-float64(lo))*(cp[lo+1]-cp[lo])
 }
 
 func (m feMetric) label() string {
@@ -250,14 +270,14 @@ func frontEndLinearity(ms []feMetric) (timeLin, bytesLin float64, err error) {
 			if a.bytes != b.bytes || a.bench.family != b.bench.family || a.bench.lines >= b.bench.lines {
 				continue
 			}
-			if a.s.med <= 0 {
-				if b.s.med > 0 {
-					return 0, 0, fmt.Errorf("%s: growth from zero to %d", b.label(), int64(b.s.med))
+			if a.med <= 0 {
+				if b.med > 0 {
+					return 0, 0, fmt.Errorf("%s: growth from zero to %g", b.label(), b.med)
 				}
 				continue
 			}
 			r := float64(b.bench.lines) / float64(a.bench.lines)
-			lin := float64(b.s.med) / float64(a.s.med) / r
+			lin := b.med / a.med / r
 			if a.bytes {
 				bytesLin = max(bytesLin, lin)
 			} else {
