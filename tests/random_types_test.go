@@ -66,6 +66,11 @@ func (t genType) isNumeric() bool   { return t.isInt() || t.isFloat() }
 
 // equal reports whether t and o are the same type (5.8).
 func (t genType) equal(o genType) bool {
+	for _, k := range []genKind{t.kind, o.kind} {
+		if k < gkPrim || k > gkArena {
+			unhandledKind("equal", k)
+		}
+	}
 	if t.kind != o.kind {
 		return false
 	}
@@ -187,9 +192,28 @@ func TestRandomTypeRules(t *testing.T) {
 		}
 	}
 
+	// 5.8: an array's length is its value, not its spelling (g_len == 2 here).
+	i64 := genType{kind: gkPrim, prim: intPrims[3]}
+	arr2 := genType{kind: gkArray, elem: &i32, arrLen: 2, arrLenStr: "2"}
+	if !arr.equal(arr2) || !arr2.equal(arr) {
+		t.Errorf("5.8: [g_len]i32 and [2]i32 with g_len == 2 do not compare as the same")
+	}
+	// 5.8: two lists built separately with the same element type are the same.
+	if ls2 := (genType{kind: gkList, elem: &genType{kind: gkPrim, prim: intPrims[2]}}); !ls.equal(ls2) {
+		t.Errorf("5.8: two List[i32] do not compare as the same")
+	}
+	// 5.7, 9.3: an array nested in the second field still makes an explicit-copy type.
+	nested := append(structs, genStruct{name: "R", fields: []genField{{"n", i32}, {"q", q}}})
+	r := genType{kind: gkStruct, structIdx: 2}
+	if got := r.placeAsValue("v", nested); got != "copy(v)" {
+		t.Errorf("9.3: place of R (second field Q has an array) used as %q, want %q", got, "copy(v)")
+	}
+
 	arr3 := arr
 	arr3.arrLen, arr3.arrLenStr = 3, "3"
-	for _, d := range [][2]genType{{i32, genType{kind: gkPrim, prim: intPrims[3]}}, {arr, arr3}, {p, q}, {sl, genType{kind: gkSlice, elem: &p}}, {ls, sl}, {str, arena}} {
+	for _, d := range [][2]genType{{i32, genType{kind: gkPrim, prim: intPrims[3]}}, {arr, arr3}, {p, q}, {sl, genType{kind: gkSlice, elem: &p}}, {ls, sl}, {str, arena},
+		{arr2, genType{kind: gkArray, elem: &i64, arrLen: 2, arrLenStr: "2"}},
+		{ls, genType{kind: gkList, elem: &i64}}} {
 		if d[0].equal(d[1]) {
 			t.Errorf("5.8: %s and %s compare as the same", d[0].name(structs), d[1].name(structs))
 		}
@@ -198,6 +222,8 @@ func TestRandomTypeRules(t *testing.T) {
 	bad := genType{kind: gkArena + 1}
 	expectKindPanic(t, "name", "genKind(7)", func() { bad.name(structs) })
 	expectKindPanic(t, "equal", "genKind(7)", func() { bad.equal(bad) })
+	expectKindPanic(t, "equal", "genKind(7)", func() { bad.equal(i32) })
+	expectKindPanic(t, "equal", "genKind(7)", func() { i32.equal(bad) })
 	expectKindPanic(t, "explicitCopy", "genKind(7)", func() { bad.explicitCopy(structs) })
 }
 

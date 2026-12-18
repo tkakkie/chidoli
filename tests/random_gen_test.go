@@ -775,7 +775,9 @@ func (g *structGen) genExpr(scope []rVar, t genType, depth int, hasExp bool) rEx
 		a, b := g.genPair(scope, t, depth-1, hasExp)
 		return rExpr{fmt.Sprintf("select(%s, %s, %s)", c.code, a.code, b.code), precAtom, true}
 	}
-	if t.kind != gkPrim {
+	switch t.kind {
+	case gkPrim:
+	case gkArray, gkStruct:
 		if hasExp && g.rng.chance(1, 3) {
 			if t.kind == gkArray && g.rng.chance(1, 2) {
 				return rExpr{fmt.Sprintf("filled(%s)", g.genExpr(scope, *t.elem, depth-1, true).code), precAtom, true}
@@ -783,6 +785,8 @@ func (g *structGen) genExpr(scope []rVar, t genType, depth int, hasExp bool) rEx
 			return rExpr{"zeroed()", precAtom, true}
 		}
 		return g.genLeaf(scope, t, hasExp)
+	default:
+		unhandledKind("genExpr", t.kind)
 	}
 	if t.isBool() {
 		return g.genBoolExpr(scope, depth)

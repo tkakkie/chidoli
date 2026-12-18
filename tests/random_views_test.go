@@ -723,6 +723,9 @@ func (g *viewsGen) emitMainBody() {
 			if v.typ.arrLen > 0 && v.typ.elem.kind == gkPrim {
 				g.wf("    print(%s[0])\n", v.name)
 			}
+		case gkSlice, gkList, gkArena:
+		default:
+			unhandledKind("final prints", v.typ.kind)
 		}
 	}
 	g.wf("    print(clock_ns())\n")
@@ -983,6 +986,9 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *genType, ma
 					walk(fmt.Sprintf("%s[%s]", code, idxExpr), *t.elem, ip, mut, depth-1)
 				}
 			}
+		case gkPrim, gkStr, gkArena:
+		default:
+			unhandledKind("collectPlaces walk", t.kind)
 		}
 	}
 	for _, v := range scope {
@@ -1044,6 +1050,9 @@ func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem genType, mutOnly boo
 					walk(fmt.Sprintf("%s[%s]", code, idxExpr), *t.elem, ip, mut, depth-1)
 				}
 			}
+		case gkPrim, gkStr, gkArena:
+		default:
+			unhandledKind("collectSliceArgPlaces walk", t.kind)
 		}
 	}
 	for _, v := range scope {
@@ -1244,7 +1253,9 @@ func (g *viewsGen) genValExpr(scope []vVar, t genType, depth int, hasExp bool) r
 			}
 		}
 	}
-	if t.kind != gkPrim {
+	switch t.kind {
+	case gkPrim:
+	case gkArray, gkStruct:
 		if hasExp && g.rng.chance(1, 3) {
 			if t.kind == gkArray && g.rng.chance(1, 2) {
 				return rExpr{fmt.Sprintf("filled(%s)", g.genValExpr(scope, *t.elem, depth-1, true).code), precAtom, true}
@@ -1252,6 +1263,8 @@ func (g *viewsGen) genValExpr(scope []vVar, t genType, depth int, hasExp bool) r
 			return rExpr{"zeroed()", precAtom, true}
 		}
 		return g.genValLeaf(scope, t, hasExp)
+	default:
+		unhandledKind("genValExpr", t.kind)
 	}
 	if t.isBool() {
 		return g.genBoolExpr(scope, depth)
