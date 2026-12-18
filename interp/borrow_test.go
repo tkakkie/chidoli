@@ -207,10 +207,11 @@ fn main() {
 			t.Fatalf("got %q, want %q", out, want)
 		}
 		// A linear search compares about depth*depth/2 = 312,500,000 spans;
-		// the tree about 260,000.
+		// the tree about 260,000. Each of the depth mut borrows is compared
+		// with at least one pending span, so fewer means they were not counted.
 		const maxChecks = 3_000_000
-		if checks > maxChecks {
-			t.Fatalf("borrow comparisons = %d, want <= %d", checks, maxChecks)
+		if checks < depth || checks > maxChecks {
+			t.Fatalf("borrow comparisons = %d, want %d to %d", checks, depth, maxChecks)
 		}
 	})
 
@@ -278,10 +279,12 @@ func manyMutArgsSrc(n int, reverse bool) string {
 	return b.String()
 }
 
-// An empty string has an identity like slices and lists (issue 231), so
-// borrowing it twice in one call conflicts although it holds no bytes. Rule
-// 8.7 rejects these programs (E5009); the interpreter's check.go does not.
-func TestEmptyViewBorrowConflicts(t *testing.T) {
+// Conflicting borrows in one call (issue 231). An empty string has an
+// identity like slices and lists, so borrowing it twice conflicts although it
+// holds no bytes; a long ref span below shorter ones in the tree is still
+// found. Rule 8.7 rejects these programs (E5009); the interpreter's check.go
+// does not.
+func TestBorrowConflictsInCall(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
@@ -339,6 +342,40 @@ fn main() {
 `,
 		},
 		{
+			// Rule 8.7 rejects it (mut big[3] overlaps big). The pending ref
+			// spans are bytes 8 to 16 (big[1]) and, before them in the tree,
+			// 0 to 32 (big): only the largest end of the left subtree shows
+			// that bytes 24 to 32 (big[3]) are borrowed.
+			name: "long_ref_span_in_left_subtree",
+			src: `fn pair(x: ref i64, all: ref []i64, last: mut i64) {
+    last += x + all[0]
+}
+
+fn main() {
+    arena a(32) {
+        var big: []i64 = alloc_zeroed(mut a, 4)
+        pair(big[1], big, mut big[3])
+    }
+}
+`,
+		},
+		{
+			// The same deeper: big (bytes 0 to 64) is in the left subtree of
+			// a left child, below the shorter spans of big[1] to big[6].
+			name: "long_ref_span_deep_in_left_subtree",
+			src: `fn pair(x1: ref i64, x2: ref i64, x3: ref i64, x4: ref i64, x5: ref i64, x6: ref i64, all: ref []i64, last: mut i64) {
+    last += x1 + x2 + x3 + x4 + x5 + x6 + all[0]
+}
+
+fn main() {
+    arena a(64) {
+        var big: []i64 = alloc_zeroed(mut a, 8)
+        pair(big[1], big[2], big[3], big[4], big[5], big[6], big, mut big[7])
+    }
+}
+`,
+		},
+		{
 			name: "empty_list_mut_and_ref",
 			src: `fn pair(s: mut List[i64], t: ref List[i64]) {
     print(s.len + t.len)
@@ -362,5 +399,110 @@ fn main() {
 				t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, wantMsg)
 			}
 		})
+	}
+}
+
+func TestSpanTree(t *testing.T) {
+	t.Parallel()
+
+	t.Run("overlap_seen_only_in_left_subtree", func(t *testing.T) {
+		t.Parallel()
+		var steps, checks uint64
+		root := spanInsert(nil, 8, 16, &steps)
+		root = spanInsert(root, 0, 32, &steps)
+		if root.start != 8 || root.left == nil || root.left.start != 0 {
+			t.Fatalf("want root [8,16) with left child [0,32)")
+		}
+		if !spanOverlaps(root, 24, 28, &checks) {
+			t.Fatalf("[24,28) does not overlap, want the overlap with [0,32)")
+		}
+		if spanOverlaps(root, 32, 40, &checks) {
+			t.Fatalf("[32,40) overlaps, want none")
+		}
+	})
+
+	t.Run("overlap_seen_only_in_left_subtree_of_left_child", func(t *testing.T) {
+		t.Parallel()
+		// Ascending, the seven spans make the tree [24,28) over [8,12) and
+		// [40,44), with [0,100) to the left of [8,12): the largest end of
+		// [8,12)'s subtree must include that of its own left child.
+		var steps, checks uint64
+		var root *spanNode
+		root = spanInsert(root, 0, 100, &steps)
+		for at := int64(8); at <= 48; at += 8 {
+			root = spanInsert(root, at, at+4, &steps)
+		}
+		if root.start != 24 || root.left.start != 8 || root.left.left.start != 0 {
+			t.Fatalf("want root [24,28), left [8,12), its left [0,100)")
+		}
+		if !spanOverlaps(root, 60, 64, &checks) {
+			t.Fatalf("[60,64) does not overlap, want the overlap with [0,100)")
+		}
+		if spanOverlaps(root, 100, 104, &checks) {
+			t.Fatalf("[100,104) overlaps, want none")
+		}
+	})
+
+	t.Run("height_stays_logarithmic", func(t *testing.T) {
+		t.Parallel()
+		// An AVL tree of n nodes is at most 1.44 log2(n+2) high: 25 for
+		// 100,000. A tree that degrades to a chain is 100,000 high.
+		const n = 100_000
+		const maxHeight = 25
+		orders := map[string]func(i int64) int64{
+			"ascending":   func(i int64) int64 { return i },
+			"descending":  func(i int64) int64 { return n - 1 - i },
+			"alternating": func(i int64) int64 { return select64(i%2 == 0, i/2, n-1-i/2) },
+		}
+		for name, at := range orders {
+			var steps uint64
+			var root *spanNode
+			for i := int64(0); i < n; i++ {
+				root = spanInsert(root, at(i)*8, at(i)*8+8, &steps)
+			}
+			if h := spanHeight(root); h > maxHeight {
+				t.Fatalf("%s: height %d after adding %d spans, want <= %d", name, h, n, maxHeight)
+			}
+			for i := int64(0); i < n; i += 2 {
+				root = spanRemove(root, at(i)*8, at(i)*8+8, &steps)
+			}
+			if h := spanHeight(root); h > maxHeight {
+				t.Fatalf("%s: height %d after removing half, want <= %d", name, h, maxHeight)
+			}
+			if steps > 2*n*maxHeight {
+				t.Fatalf("%s: %d steps, want <= %d", name, steps, 2*n*maxHeight)
+			}
+		}
+	})
+}
+
+func select64(c bool, a, b int64) int64 {
+	if c {
+		return a
+	}
+	return b
+}
+
+// The same ref span held twice stays pending until both borrows end (8.7:
+// several ref arguments may name the same place).
+func TestDuplicateRefSpan(t *testing.T) {
+	t.Parallel()
+	ev := &evaluator{}
+	mem := &memObj{id: 1}
+	ref := borrowRec{mem: mem, start: 0, end: 8}
+	mut := borrowRec{isMut: true, mem: mem, start: 4, end: 12}
+	ev.pushPendingBorrow(ref, "f")
+	ev.pushPendingBorrow(ref, "f")
+	ev.popBorrows(1)
+	var checks uint64
+	if !ev.refBorrows.conflicts(mut, &checks) {
+		t.Fatalf("one of two equal ref spans ended: the mut borrow does not conflict, want a conflict")
+	}
+	ev.popBorrows(1)
+	if ev.refBorrows.conflicts(mut, &checks) {
+		t.Fatalf("both equal ref spans ended: the mut borrow conflicts, want none")
+	}
+	if len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("%d memories still hold spans, want 0", len(ev.refBorrows.spans))
 	}
 }

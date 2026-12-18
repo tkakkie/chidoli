@@ -116,7 +116,6 @@ type borrowIndex struct {
 	lists  map[*listHeader]int
 	views  map[uint64]int
 	spans  map[*memObj]*spanNode
-	seed   uint64 // of the tree priorities
 }
 
 type StopError struct {
@@ -256,7 +255,7 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		if idx.spans == nil {
 			idx.spans = make(map[*memObj]*spanNode)
 		}
-		idx.spans[rec.mem] = spanInsert(idx.spans[rec.mem], rec.start, rec.end, idx.nextPrio(), steps)
+		idx.spans[rec.mem] = spanInsert(idx.spans[rec.mem], rec.start, rec.end, steps)
 	}
 }
 
