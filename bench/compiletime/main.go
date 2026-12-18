@@ -14,28 +14,47 @@ import (
 	"github.com/tkakkie/chidoli/bench/gen"
 )
 
+// workload is one source file of the compile-time report. A workload with a
+// build target is built and timed (item 2b or 3) under buildLabel and must
+// exit with wantExit and, if set, a standard error starting with wantErr.
+// A workload with measureC is part of item 4.
 type workload struct {
 	name, file, group string
 	measureC          bool
 	src               []byte
+	link              []byte // C file given with --link, if any
 	stats             gen.Stats
 	netC              int
+
+	buildLabel  string
+	buildTarget time.Duration
+	wantExit    int
+	wantErr     string
 }
 
 func buildWorkloads() []*workload {
 	mk := func(name, file, group string, measureC bool, src []byte) *workload {
 		return &workload{name: name, file: file, group: group, measureC: measureC, src: src, stats: gen.Measure(src)}
 	}
+	timed := func(w *workload, label string, target time.Duration) *workload {
+		w.buildLabel, w.buildTarget = label, target
+		return w
+	}
+	appC := mk("Appendix C", "appc.chi", "", true, gen.AppendixC())
+	appC.link = gen.AppendixCLink()
+	late := timed(mk("LateError 10,000", "late10k.chi", "", false, gen.LateError(10000)), "2b: 10,000-line late error", target2b)
+	late.wantExit, late.wantErr = 1, "error[E4001] late10k.chi:"
 	return []*workload{
-		mk("Appendix A", "appa.chi", "", true, gen.AppendixA()),
-		mk("Appendix B", "appb.chi", "", true, gen.AppendixB()),
-		mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)),
+		late,
+		timed(mk("Appendix A", "appa.chi", "", true, gen.AppendixA()), "3: Build Appendix A", target3Sample),
+		timed(mk("Appendix B", "appb.chi", "", true, gen.AppendixB()), "3: Build Appendix B", target3Sample),
+		timed(appC, "3: Build Appendix C", target3Sample),
+		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
-		mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)),
+		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
 		mk("Program 50,000", "p50k.chi", "prog", true, gen.Program(50000)),
 		mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)),
 		mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)),
-		mk("LateError 10,000", "late10k.chi", "", false, gen.LateError(10000)),
 	}
 }
 
@@ -155,7 +174,6 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 
 	workloads := buildWorkloads()
-	appA, appB, p1k, p10k, late10k := workloads[0], workloads[1], workloads[2], workloads[4], workloads[8]
 
 	var rows []row
 	var jsonItems []jsonItem
@@ -207,14 +225,14 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		return cur, nil
 	}
 
-	measureBuild := func(label, name string, src []byte, wantExit int, wantErrPrefix string, target time.Duration) error {
-		curFn, err := makeBuildRunner(bin, curDir, name, src, wantExit, wantErrPrefix)
+	measureBuild := func(label, name string, src, link []byte, wantExit int, wantErrPrefix string, target time.Duration) error {
+		curFn, err := makeBuildRunner(bin, curDir, name, src, link, wantExit, wantErrPrefix)
 		if err != nil {
 			return err
 		}
 		var baseFn func(int) (time.Duration, error)
 		if baseBin != "" {
-			baseFn, err = makeBuildRunner(baseBin, baseDir, name, src, wantExit, wantErrPrefix)
+			baseFn, err = makeBuildRunner(baseBin, baseDir, name, src, link, wantExit, wantErrPrefix)
 			if err != nil {
 				return err
 			}
@@ -227,28 +245,64 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		return nil
 	}
 
-	if err := measureBuild("2a: Start-up (lexical error)", "lex.chi", []byte(lexicalErrorSrc), 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
+	// Item 1: the front end's time and allocated bytes, and how they grow.
+	// Only sub-benchmarks that read the same program in both checkouts are
+	// compared; any other has no earlier result.
+	var baseFE func(int) (feSample, error)
+	same := func(string) bool { return false }
+	if cfg.baseline != "" {
+		baseIDs, berr := frontEndIdentities("go", cfg.baseline, tmpDir)
+		var curIDs map[string]string
+		if berr == nil {
+			curIDs, err = frontEndIdentities("go", repoRoot, tmpDir)
+			if err != nil {
+				return 2, fmt.Errorf("item 1: %w", err)
+			}
+		} else {
+			fmt.Fprintf(os.Stderr, "compiletime: no baseline for 1: Front end: %v\n", berr)
+		}
+		same = sameWorkloads(baseIDs, curIDs)
+		measure := makeFrontEndRunner("go", cfg.baseline)
+		baseFE = func(iter int) (feSample, error) {
+			s, err := measure(iter)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "compiletime: no baseline for 1: Front end: %v\n", err)
+			}
+			return s, err
+		}
+	}
+	feCur, feRows, feReg, err := compareFrontEnd(cfg.runs, cmpIdx%2 == 0, baseFE, makeFrontEndRunner("go", repoRoot), same)
+	if err != nil {
+		return 2, fmt.Errorf("item 1: %w", err)
+	}
+	cmpIdx++
+	if cfg.baseline != "" {
+		cmpRows = append(cmpRows, feRows...)
+	}
+	hasRegression = hasRegression || feReg
+	targetLPS := target1LinesPerSec
+	if cfg.scale {
+		targetLPS /= factor
+	}
+	feRowsOut, feItems, feMissed, err := frontEndResults(feCur, targetLPS)
+	if err != nil {
+		return 2, fmt.Errorf("item 1: %w", err)
+	}
+	rows, jsonItems, missed = append(rows, feRowsOut...), append(jsonItems, feItems...), missed || feMissed
+
+	if err := measureBuild("2a: Start-up (lexical error)", "lex.chi", []byte(lexicalErrorSrc), nil, 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
 		return 2, fmt.Errorf("item 2a: %w", err)
 	}
-	if err := measureBuild("2b: 10,000-line late error", late10k.file, late10k.src, 1, "error[E4001] late10k.chi:", target2b); err != nil {
-		return 2, fmt.Errorf("item 2b: %w", err)
-	}
-	for _, tc := range []struct {
-		label  string
-		w      *workload
-		target time.Duration
-	}{
-		{"3: Build Appendix A", appA, target3Sample},
-		{"3: Build Appendix B", appB, target3Sample},
-		{"3: Build 1,000 lines", p1k, target3_1k},
-		{"3: Build 10,000 lines", p10k, target3_10k},
-	} {
-		if err := measureBuild(tc.label, tc.w.file, tc.w.src, 0, "", tc.target); err != nil {
-			return 2, fmt.Errorf("%s: %w", tc.label, err)
+	for _, w := range workloads {
+		if w.buildTarget == 0 {
+			continue
+		}
+		if err := measureBuild(w.buildLabel, w.file, w.src, w.link, w.wantExit, w.wantErr, w.buildTarget); err != nil {
+			return 2, fmt.Errorf("%s: %w", w.buildLabel, err)
 		}
 	}
 
-	baseC, err := emitCSize(bin, curDir, "empty.chi", []byte(emptyMainSrc))
+	baseC, err := emitCSize(bin, curDir, "empty.chi", []byte(emptyMainSrc), nil)
 	if err != nil {
 		return 2, fmt.Errorf("item 4 baseline: %w", err)
 	}
@@ -256,7 +310,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		if !w.measureC {
 			continue
 		}
-		cBytes, err := emitCSize(bin, curDir, w.file, w.src)
+		cBytes, err := emitCSize(bin, curDir, w.file, w.src, w.link)
 		if err != nil {
 			return 2, fmt.Errorf("item 4 (%s): %w", w.name, err)
 		}
@@ -365,8 +419,12 @@ func printReport(rd reportData) {
 	if len(rd.cmpRows) > 0 {
 		fmt.Println("\n## Comparison\n\n| Item | Baseline median | Current median | Change | Larger IQR | Result |\n| --- | ---: | ---: | ---: | ---: | --- |")
 		for _, c := range rd.cmpRows {
+			fmtV := fmtDur
+			if c.bytes {
+				fmtV = fmtBytes
+			}
 			if !c.hasBase {
-				fmt.Printf("| %s | - | %s | - | - | %s |\n", c.item, fmtDur(c.cur.med), c.result)
+				fmt.Printf("| %s | - | %s | - | - | %s |\n", c.item, fmtV(c.cur.med), c.result)
 				continue
 			}
 			pct := 0.0
@@ -374,7 +432,7 @@ func printReport(rd reportData) {
 				pct = 100 * float64(c.cur.med-c.base.med) / float64(c.base.med)
 			}
 			fmt.Printf("| %s | %s | %s | %+.1f%% | %s | %s |\n",
-				c.item, fmtDur(c.base.med), fmtDur(c.cur.med), pct, fmtDur(maxDuration(c.base.iqr, c.cur.iqr)), c.result)
+				c.item, fmtV(c.base.med), fmtV(c.cur.med), pct, fmtV(maxDuration(c.base.iqr, c.cur.iqr)), c.result)
 		}
 	}
 	if rd.hasPrevious {
@@ -394,4 +452,9 @@ func fmtDur(d time.Duration) string {
 		return fmt.Sprintf("%.2fs", d.Seconds())
 	}
 	return fmt.Sprintf("%.1fms", float64(d)/float64(time.Millisecond))
+}
+
+// fmtBytes formats a byte count kept in a time.Duration (see feMetric).
+func fmtBytes(b time.Duration) string {
+	return fmt.Sprintf("%.2f MB", float64(b)/1e6)
 }

@@ -1,0 +1,22 @@
+// rule: 8.7, 15.5
+// expect: run
+// stdout:
+// 1
+// 21
+// end
+struct Pair {
+    a: i32
+    b: i32
+}
+
+fn update(n: mut i32, by: i32) {
+    n += by
+    print(n)
+}
+
+fn main() {
+    var p = Pair{a: 1, b: 10}
+    defer update(mut p.a, p.b)
+    print(p.a)
+    p.b = 20
+}

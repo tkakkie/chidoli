@@ -41,7 +41,27 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-16 | v0.0.3 | judgment | Chose "Chidoli" as the official name of the language in prose, with everything typed staying lowercase (#224), and #117 as the first other work of v0.0.3; both start once v0.0.2 is accepted |
 | 2026-12-17 | — | judgment | Decided the fifth workflow review (#251: 1 yes, 2a, 3 yes): new tests are seen to fail in review, the App turns on the merge once the maintainer has approved and removed `needs-human`, and `scripts/wait-merge.sh` counts only the newest run of a job |
 | 2026-12-17 | — | judgment | Asked for a `human/` branch that changes `.github/workflows/labels.yml`, so that adding the role label no longer removes others such as `needs-human` (#253, A) |
-| 2026-12-17 | v0.0.3 | judgment | Confirmed the syntax of v0.0.3 (#257, A) by asking in the orchestration session for its merge, and approved #256 (the file lock and signals in Go) and #258 (the role label) |
+| 2026-12-17 | v0.0.3 | judgment | Confirmed the syntax of v0.0.3 (#257, A) by asking in the orchestration session for its merge |
+| 2026-12-17 | v0.0.3 | judgment | Approved #256 (the file lock and signals in Go) |
+| 2026-12-17 | v0.0.3 | judgment | Approved #258 (the role label) |
 | 2026-12-17 | v0.0.3 | judgment | Decided #211 (A): the safety checks stay on the syntax tree with a table of facts, without a separate IR. Added three conditions: the need is judged again before moves in v0.0.6, an earlier proposal is possible once a concrete need shows, and the design must not prevent a later IR or LLVM backend. Asked for the `human/` branch |
 | 2026-12-17 | — | judgment | Approved #259 (the supervision of agent runs in Go) |
-| 2026-12-17 | v0.0.3 | judgment | Approved #265. Decided #274 (B): checked index types are decided in v0.0.4, with its sample. Extended D23 to external functions (#278, A, with five conditions): compared by replay, not exempt. Asked for the `human/` branch with D28, the pairs of the formatter in `tests/v0.0.3/16` and the quick reference in `AGENTS.md` |
+| 2026-12-17 | v0.0.3 | judgment | Approved #265 |
+| 2026-12-17 | v0.0.3 | judgment | Decided #274 (B): checked index types are decided in v0.0.4, with its sample |
+| 2026-12-17 | v0.0.3 | judgment | Extended D23 to external functions (#278, A, with five conditions): compared by replay, not exempt. Asked for the `human/` branch with D28, the pairs of the formatter in `tests/v0.0.3/16` and the quick reference in `AGENTS.md` |
+| 2026-12-17 | v0.0.3 | judgment | Decided the workflow review #289 (1): #212 and #261 in two `human/` pull requests |
+| 2026-12-17 | v0.0.3 | judgment | Approved #292 (A, nightly fuzzing of the formatter): Claude Code starts the nightly run by hand, and #294 is fixed before v0.0.3 is proposed for acceptance |
+| 2026-12-17 | v0.0.3 | judgment | Decided #291 (B): three changes before approval (no endless wait on inherited output, a test of stopping within 20 seconds, a comment) |
+| 2026-12-17 | v0.0.3 | judgment | Decided #291 (C): the three changes accepted, and a list that may be cut off (`ErrWaitDelay`) counts as a failed scan |
+| 2026-12-17 | v0.0.3 | judgment | Decided #291 (A) and approved it at 60cd228: merged without another review or change |
+| 2026-12-17 | v0.0.3 | judgment | Let Antigravity write tests with Claude models until 2026-12-20, each change also reviewed by Codex |
+| 2026-12-17 | v0.0.3 | judgment | Decided #293 (A): the wait for the anchor is not shortened; the supervisor watches signals and its caller during it |
+| 2026-12-17 | v0.0.3 | judgment | Approved #304, which carries out #293 |
+| 2026-12-18 | v0.0.3 | judgment | Let Claude Code subagents stand in for Antigravity until 2026-12-20 on #215 and the tests of 10.9 and 17 to 19; each change also reviewed by Codex |
+| 2026-12-18 | v0.0.3 | judgment | Widened the stand-in to all of Antigravity's work until 2026-12-20, under the same conditions |
+| 2026-12-18 | v0.0.3 | judgment | Decided #329 (1): the slower compiler build accepted once, D26 and the slowdown rule unchanged, no package split for it |
+| 2026-12-18 | v0.0.3 | dispatch | Started the nightly run on d4b3f0d by hand with `compare` on (#329) |
+| 2026-12-18 | v0.0.3 | dispatch | Started the nightly run on d4b3f0d by hand with `compare` off, which set the baseline (#329) |
+| 2026-12-18 | v0.0.3 | judgment | Decided that #216 waits for the codebase review |
+| 2026-12-18 | v0.0.3 | judgment | Approved the fix of #306 on a `human/` branch with conditions (one deadline for the whole scan, no redesign of the anchor) |
+| 2026-12-18 | — | judgment | Asked for this log to be brought up to date, with a larger size limit for it |

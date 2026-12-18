@@ -61,34 +61,59 @@ func TestLineCountsAndLimits(t *testing.T) {
 
 	checkCanonicalLayout(t, "AppendixA", AppendixA())
 	checkCanonicalLayout(t, "AppendixB", AppendixB())
+	checkCanonicalLayout(t, "AppendixC", AppendixC())
 }
 
 func TestAppendixBMatchesSpec(t *testing.T) {
 	specPath := filepath.Join("..", "..", "spec", "v0.0.2", "appendix-b-flocking-sample.md")
-	data, err := os.ReadFile(specPath)
-	if err != nil {
-		t.Fatalf("read %s: %v", specPath, err)
-	}
-	lines := strings.Split(string(data), "\n")
-	start, end := -1, -1
-	for i, line := range lines {
-		if strings.HasPrefix(line, "```") {
-			if start == -1 {
-				start = i + 1
-			} else {
-				end = i
-				break
-			}
-		}
-	}
-	if start == -1 || end == -1 {
-		t.Fatalf("%s: first fenced code block not found", specPath)
-	}
-	want := []byte(strings.Join(lines[start:end], "\n") + "\n")
-	got := AppendixB()
-	if !bytes.Equal(got, want) {
+	blocks := fencedBlocks(t, specPath)
+	if !bytes.Equal(AppendixB(), blocks[0]) {
 		t.Fatalf("AppendixB() differs from first code block in %s", specPath)
 	}
+}
+
+// TestAppendixCMatchesSpec checks that the sample of v0.0.3 and its C file
+// are the two code blocks of Appendix C.
+func TestAppendixCMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.0.3", "appendix-c-room-sample.md")
+	blocks := fencedBlocks(t, specPath)
+	if len(blocks) != 2 {
+		t.Fatalf("%s: %d code blocks, want 2", specPath, len(blocks))
+	}
+	if !bytes.Equal(AppendixC(), blocks[0]) {
+		t.Fatalf("AppendixC() differs from first code block in %s", specPath)
+	}
+	if !bytes.Equal(AppendixCLink(), blocks[1]) {
+		t.Fatalf("AppendixCLink() differs from second code block in %s", specPath)
+	}
+}
+
+// fencedBlocks returns the contents of the fenced code blocks of a
+// specification file, each ending with a newline.
+func fencedBlocks(t *testing.T, path string) [][]byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var blocks [][]byte
+	start := -1
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "```") {
+			continue
+		}
+		if start == -1 {
+			start = i + 1
+			continue
+		}
+		blocks = append(blocks, []byte(strings.Join(lines[start:i], "\n")+"\n"))
+		start = -1
+	}
+	if len(blocks) == 0 {
+		t.Fatalf("%s: no fenced code block found", path)
+	}
+	return blocks
 }
 
 func checkCanonicalLayout(t *testing.T, name string, src []byte) {
@@ -282,6 +307,29 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("appendix_c.chi", func(t *testing.T) {
+		for name, src := range map[string][]byte{"appendix_c.chi": AppendixC(), "appendix_c_link.c": AppendixCLink()} {
+			if err := os.WriteFile(filepath.Join(tmp, name), src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exePath := filepath.Join(tmp, "appendix_c")
+		cmd := exec.Command(bin, "build", "appendix_c.chi", "-o", exePath, "--link", "appendix_c_link.c")
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build appendix_c.chi failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_c failed: %v\n%s", err, out)
+		}
+		// The output that Appendix C gives.
+		want := "room read\n8\n200\nroom read\na door without a number\nroom read\n120\n"
+		if string(out) != want {
+			t.Fatalf("appendix_c printed %q, want %q", out, want)
+		}
+	})
 
 	for _, n := range []int{1000, 10000} {
 		t.Run(fmt.Sprintf("late_error_%d", n), func(t *testing.T) {

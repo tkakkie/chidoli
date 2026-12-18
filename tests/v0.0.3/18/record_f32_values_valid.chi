@@ -11,6 +11,8 @@
 // 1.17549421e-38
 // 3.40282347e+38
 // -3.40282347e+38
+// -3.40282347e+38
+// 3.40282347e+38
 // end
 extern "copysignf" fn with_sign(x: f32, y: f32) -> f32
 
@@ -20,6 +22,7 @@ fn main() {
     let zero: f32 = 0.0
     let infinite: f32 = 1.0 / zero
     let least_normal: f32 = 1.17549435e-38
+    let greatest: f32 = 3.40282347e38
     print(with_sign(zero / zero, 1.0))
     print(with_sign(zero / zero, -1.0))
     print(with_sign(zero, -zero))
@@ -30,4 +33,6 @@ fn main() {
     print(next_after(least_normal, zero))
     print(next_after(infinite, zero))
     print(next_after(-infinite, zero))
+    print(with_sign(greatest, -1.0))
+    print(with_sign(-greatest, greatest))
 }

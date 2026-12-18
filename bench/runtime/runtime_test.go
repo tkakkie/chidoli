@@ -34,7 +34,7 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", w.name, err)
 		}
-		res, err := measureWorkload(bins, small, 1)
+		res, err := measureWorkload(bins, small, 1, 0)
 		if err != nil {
 			t.Fatalf("%s: %v", w.name, err)
 		}

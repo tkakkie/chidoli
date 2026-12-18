@@ -12,6 +12,8 @@
 // 1.7976931348623157e+308
 // -1.7976931348623157e+308
 // true
+// -1.7976931348623157e+308
+// 1.7976931348623157e+308
 // end
 extern "copysign" fn with_sign(x: f64, y: f64) -> f64
 
@@ -21,6 +23,7 @@ fn main() {
     let zero = 0.0
     let infinite = 1.0 / zero
     let least_normal = 2.2250738585072014e-308
+    let greatest = 1.7976931348623157e308
     print(with_sign(zero / zero, 1.0))
     print(with_sign(zero / zero, -1.0))
     print(with_sign(zero, -zero))
@@ -32,4 +35,6 @@ fn main() {
     print(next_after(infinite, zero))
     print(next_after(-infinite, zero))
     print(1.0 / with_sign(zero, -1.0) == -infinite)
+    print(with_sign(greatest, -1.0))
+    print(with_sign(-greatest, greatest))
 }
