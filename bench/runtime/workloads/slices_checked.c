@@ -5,7 +5,7 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-#define COST_MAIN ((int64_t)(1054 + 16 * MEASURED_FRAMES))
+#define COST_MAIN ((int64_t)(998 + 16 * MEASURED_FRAMES))
 #define COST_AXPY ((int64_t)344)
 #define COST_SMOOTH3 ((int64_t)453)
 
@@ -39,13 +39,12 @@ static __attribute__((noinline)) void smooth3(f32_slice src, f32_slice dst) {
 static void *bench_main(void *arg) {
     (void)arg;
     chd_used = COST_MAIN;
-    float *buf = (float *)calloc((size_t)COUNT * 3u, sizeof(float));
+    float *buf = (float *)calloc((size_t)COUNT * 2u, sizeof(float));
     if (buf == NULL) {
         stop_now();
     }
     f32_slice xs = {buf, COUNT};
     f32_slice ys = {buf + COUNT, COUNT};
-    f32_slice zs = {buf + 2 * COUNT, COUNT};
 
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < xs.len; i++) {
@@ -53,6 +52,8 @@ static void *bench_main(void *arg) {
         ys.ptr[chk_idx(i, ys.len)] = (float)chk_add_i64(chk_rem_i64(i, 512), bias) * 0.125f;
     }
 
+    // Each frame smooths ys back into xs, which the next frame adds to ys:
+    // every frame's result is used.
     const float k = 0.001f;
     int64_t times[MEASURED_FRAMES];
     memset(times, 0, sizeof(times));
@@ -68,7 +69,7 @@ static void *bench_main(void *arg) {
             stop_now();
         }
         chd_used += COST_SMOOTH3;
-        smooth3(ys, zs);
+        smooth3(ys, xs);
         chd_used -= COST_SMOOTH3;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
@@ -78,7 +79,7 @@ static void *bench_main(void *arg) {
 
     double sum = 0.0;
     for (int64_t i = 0; i < ys.len; i++) {
-        sum += (double)ys.ptr[chk_idx(i, ys.len)] + (double)zs.ptr[chk_idx(i, zs.len)];
+        sum += (double)ys.ptr[chk_idx(i, ys.len)] + (double)xs.ptr[chk_idx(i, xs.len)];
     }
     free(buf);
 

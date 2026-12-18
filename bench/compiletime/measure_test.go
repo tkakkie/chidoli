@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/tkakkie/chidoli/bench/gen"
 )
 
 func TestTouchNextUniqueAcrossCalls(t *testing.T) {
@@ -45,13 +49,15 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, late *workload
+	var appA, appB, appC, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
 			appA = w
 		case "Appendix B":
 			appB = w
+		case "Appendix C":
+			appC = w
 		case "LateError 10,000":
 			late = w
 		}
@@ -62,6 +68,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	}{
 		{"Appendix A", appA},
 		{"Appendix B", appB},
+		{"Appendix C", appC},
 	} {
 		if tc.w == nil {
 			t.Fatalf("%s workload missing", tc.name)
@@ -78,7 +85,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	}
 
 	// Set linear netC for grouped workloads and an unusually small netC for
-	// Appendix A and Appendix B: if either accidentally enters a linearity group
+	// the samples: if one accidentally enters a linearity group
 	// (as the smaller workload), its small denominator raises maxCLinearity well
 	// above 1.0.
 	for _, w := range ws {
@@ -86,6 +93,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	}
 	appA.netC = len(appA.src)
 	appB.netC = len(appB.src)
+	appC.netC = len(appC.src)
 	if got := maxCLinearity(ws); got < 0.99 || got > 1.01 {
 		t.Fatalf("maxCLinearity = %.3f, want 1.000 (sample leaked into linearity)", got)
 	}
@@ -124,5 +132,119 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	wantPkg := filepath.Join("compiler", "bigpkg")
 	if got.pkgRel != wantPkg {
 		t.Fatalf("setupGoBuildCopy chose %q, want %q (must choose only among deps of ./compiler/cmd/chidoli and ignore _test.go and excluded files)", got.pkgRel, wantPkg)
+	}
+}
+
+// fakeCompiler writes a script that logs its arguments, one per line and a
+// "---" after each call, to the file named by $FAKE_LOG, and creates the file
+// of --emit-c. It returns the script's path.
+func fakeCompiler(t *testing.T) (bin, log string) {
+	t.Helper()
+	dir := t.TempDir()
+	bin = filepath.Join(dir, "chidoli")
+	log = filepath.Join(dir, "args.log")
+	script := "#!/bin/sh\nprev=\nfor a in \"$@\"; do\n    printf '%s\\n' \"$a\" >> \"$FAKE_LOG\"\n" +
+		"    if [ \"$prev\" = --emit-c ]; then : > \"$a\"; fi\n    prev=$a\ndone\necho --- >> \"$FAKE_LOG\"\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_LOG", log)
+	return bin, log
+}
+
+func loggedCalls(t *testing.T, log string) [][]string {
+	t.Helper()
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls [][]string
+	var cur []string
+	for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		if line == "---" {
+			calls = append(calls, cur)
+			cur = nil
+			continue
+		}
+		cur = append(cur, line)
+	}
+	return calls
+}
+
+// TestBuildRunnersPassNoCache checks the arguments of every timed or
+// measured build: each has --no-cache (15.7), and a workload with a C file
+// passes it with --link.
+func TestBuildRunnersPassNoCache(t *testing.T) {
+	bin, log := fakeCompiler(t)
+	dir := t.TempDir()
+	plain, err := makeBuildRunner(bin, dir, "p.chi", []byte("fn main() {}\n"), nil, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked, err := makeBuildRunner(bin, dir, "appc.chi", gen.AppendixC(), gen.AppendixCLink(), 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []func(int) (time.Duration, error){plain, linked} {
+		if _, err := fn(0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := measureBuildFile(bin, dir, "s.chi", []byte("fn main() {}\n"), 1, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emitCSize(bin, dir, "e.chi", []byte("fn main() {}\n"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emitCSize(bin, dir, "appc.chi", gen.AppendixC(), gen.AppendixCLink()); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"build", "p.chi", "-o", "p.out", "--no-cache"},
+		{"build", "appc.chi", "-o", "appc.out", "--no-cache", "--link", "appc_link.c"},
+		{"build", "s.chi", "-o", "s.out", "--no-cache"}, // warm-up
+		{"build", "s.chi", "-o", "s.out", "--no-cache"},
+		{"build", "e.chi", "-o", "e.out", "--no-cache", "--emit-c", "e.c"},
+		{"build", "appc.chi", "-o", "appc.out", "--no-cache", "--link", "appc_link.c", "--emit-c", "appc.c"},
+	}
+	if got := loggedCalls(t, log); !reflect.DeepEqual(got, want) {
+		t.Fatalf("compiler calls:\n got %q\nwant %q", got, want)
+	}
+	link, err := os.ReadFile(filepath.Join(dir, "appc_link.c"))
+	if err != nil || !bytes.Equal(link, gen.AppendixCLink()) {
+		t.Fatalf("appc_link.c = %q, %v; want the C file of Appendix C", link, err)
+	}
+}
+
+// TestWorkloadBuildTargets checks which workloads are built and timed, under
+// which item and target, and how each must exit.
+func TestWorkloadBuildTargets(t *testing.T) {
+	type timed struct {
+		label    string
+		target   time.Duration
+		wantExit int
+		wantErr  string
+		link     bool
+	}
+	want := map[string]timed{
+		"LateError 10,000": {"2b: 10,000-line late error", target2b, 1, "error[E4001] late10k.chi:", false},
+		"Appendix A":       {"3: Build Appendix A", target3Sample, 0, "", false},
+		"Appendix B":       {"3: Build Appendix B", target3Sample, 0, "", false},
+		"Appendix C":       {"3: Build Appendix C", target3Sample, 0, "", true},
+		"Program 1,000":    {"3: Build 1,000 lines", target3_1k, 0, "", false},
+		"Program 10,000":   {"3: Build 10,000 lines", target3_10k, 0, "", false},
+	}
+	got := map[string]timed{}
+	for _, w := range buildWorkloads() {
+		if w.buildTarget == 0 {
+			if w.buildLabel != "" || w.wantExit != 0 || w.wantErr != "" {
+				t.Errorf("%s: no build target but label %q, exit %d, error %q", w.name, w.buildLabel, w.wantExit, w.wantErr)
+			}
+			continue
+		}
+		got[w.name] = timed{w.buildLabel, w.buildTarget, w.wantExit, w.wantErr, w.link != nil}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("timed builds:\n got %+v\nwant %+v", got, want)
 	}
 }

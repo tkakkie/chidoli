@@ -25,6 +25,7 @@ type cliConfig struct {
 	runs      int
 	accept    bool
 	ratiosOut string
+	offset    int
 }
 
 type runRatios struct {
@@ -55,6 +56,7 @@ func parseArgs(args []string) (cliConfig, error) {
 	fs.IntVar(&cfg.runs, "runs", 5, "number of runs per version")
 	fs.BoolVar(&cfg.accept, "accept", false, "run five separate benchmark processes and evaluate D19 targets")
 	fs.StringVar(&cfg.ratiosOut, "ratios-out", "", "internal: write unrounded ratios to path")
+	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version each repetition runs first")
 
 	if err := fs.Parse(args); err != nil {
 		return cliConfig{}, err
@@ -74,6 +76,9 @@ func parseArgs(args []string) (cliConfig, error) {
 	}
 	if cfg.accept && cfg.ratiosOut != "" {
 		return cliConfig{}, errors.New("-accept cannot be combined with -ratios-out")
+	}
+	if cfg.accept && cfg.offset != 0 {
+		return cliConfig{}, errors.New("-accept cannot be combined with -offset")
 	}
 	if cfg.runs < 1 {
 		return cliConfig{}, fmt.Errorf("-runs must be at least 1, got %d", cfg.runs)
@@ -230,7 +235,7 @@ func runAccept(cc string) (int, error) {
 	runs := make([]runRatios, 0, acceptRuns)
 	for i := 0; i < acceptRuns; i++ {
 		outPath := filepath.Join(tmpDir, fmt.Sprintf("run-%d.json", i+1))
-		cmd := exec.Command(exe, "-ratios-out", outPath)
+		cmd := exec.Command(exe, acceptArgs(i, outPath)...)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
@@ -302,4 +307,11 @@ func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) error {
 
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+// acceptArgs returns the arguments of acceptance process i (from 0). Each
+// process starts its rotation of the three versions on a different one, so
+// that no version is always run first (D19).
+func acceptArgs(i int, outPath string) []string {
+	return []string{"-ratios-out", outPath, "-offset", strconv.Itoa(i)}
 }
