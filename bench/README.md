@@ -107,11 +107,12 @@ go test ./bench/...
   runs in a row" and in JSON `missed_three_in_a_row` without changing the exit
   status; unreadable or invalid files exit `2`.
 
-`go run ./bench/compiletime` exits with code `0` if every target is met (and no
-regression), `1` if any target is missed, `3` on a regression or (with
-`-baseline`) a missed item 4 linearity target, and `2` on invalid usage,
-unreadable `-previous` files, `-scale` with a zero reference, or a
-current-version measurement failure. Precedence is `2` over `3` over `1`.
+The built `bench/compiletime` (`go run` itself exits `1`) exits with code `0`
+if every target is met (and no regression), `1` if any target is missed (the
+linearity of items 1 and 4 included, with or without `-baseline`), `3` on a
+reproduced regression, and `2` on invalid usage, unreadable `-previous`
+files, `-scale` with a zero reference, or a current-version measurement
+failure. Precedence is `2` over `3` over `1`.
 
 `go run ./bench/runtime` (single run) exits with code `0` if every workload
 could be measured and all checksums matched (even if a ratio is above its
