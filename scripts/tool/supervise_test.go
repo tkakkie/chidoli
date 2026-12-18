@@ -753,7 +753,7 @@ func TestScanSlowReadsStopAtDeadline(t *testing.T) {
 	if r := s2.scan("M", start.Add(500*time.Millisecond)); r.err != errHung {
 		t.Fatalf("%v, want %v", r.err, errHung)
 	}
-	if d := time.Since(start); d > 400*time.Millisecond+scanWait {
+	if d := time.Since(start); d > scanWait*3/4 {
 		t.Errorf("gave up after %v, want the caller's 500ms", d)
 	}
 }
@@ -775,9 +775,21 @@ func TestLateScanChangesNothing(t *testing.T) {
 	if len(s.known) != 0 {
 		t.Fatalf("the late scan noted %v", s.known)
 	}
+	// The late scan saw the child; the next one, after its end, must not.
+	gone := child.Process.Pid
+	_ = child.Process.Kill()
+	_ = child.Wait()
 	got := s.members(time.Now().Add(time.Minute))
-	if !s.scanOK || !slices.Contains(got, child.Process.Pid) || s.known[child.Process.Pid] == "" {
-		t.Fatalf("the next scan: %v, scanOK %v, known %v; want the child %d", got, s.scanOK, s.known, child.Process.Pid)
+	if !s.scanOK || slices.Contains(got, gone) || s.known[gone] != "" {
+		t.Fatalf("the next scan: %v, scanOK %v, known %v; want nothing of the ended child %d", got, s.scanOK, s.known, gone)
+	}
+	other := exec.Command("sleep", "60")
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Process.Kill(); _ = other.Wait() })
+	if got := s.members(time.Now().Add(time.Minute)); !s.scanOK || !slices.Contains(got, other.Process.Pid) || s.known[other.Process.Pid] == "" {
+		t.Fatalf("a scan in time: %v, known %v; want the child %d noted", got, s.known, other.Process.Pid)
 	}
 }
 
