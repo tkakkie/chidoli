@@ -24,6 +24,16 @@
 #   to this machine; codex and agy: only HTTPS (port 443), for their model.
 # A sandbox cannot be nested, so an agent runs its own commands without its
 # own sandbox: this one bounds them.
+# For agy, HOME is a private directory of the run that mirrors ~/.gemini
+# with symbolic links to the real files, but for one private directory,
+# antigravity-cli/bin, where the CLI writes the helper of its shell tool
+# (agentapi) each time it starts one. The sandbox judges a write through a
+# link by the real file, so the rules above still hold for every real file;
+# the helper and anything else the CLI makes in the mirror go away with the
+# run. After the run, the allow-listed files of antigravity-cli that the CLI
+# replaced in the mirror (it writes some by renaming a new file over the
+# old) are copied back, regular files only: the same files it may write
+# today. scripts/test-agy-shell.sh checks the shell tool with the real CLI.
 # The environment keeps only HOME, USER, LOGNAME, PATH (absolute entries
 # outside the home directory), LANG, TERM, a fresh
 # TMPDIR, Go's and git's settings for the isolated run, CHIDOLI_ISOLATED=1,
@@ -141,6 +151,41 @@ case "$mode" in
     ;;
 esac
 
+# agy: the private home of the run (see the top of this file).
+tool=""
+[ "$mode" != agy ] || tool=$("$trusted/scripts/build-tool.sh") || exit 2
+agent_home="$home"
+agy_names='^(history\.jsonl|cli\.log|conversation_summaries\.db(-shm|-wal|-journal)?|jetbox_summaries_proto\.pb(\.[0-9a-f-]+)?|jetski_state\.pbtxt|last_check\.timestamp|antigravity-oauth-token)$'
+if [ "$mode" = agy ]; then
+  agent_home="$tmp/home"
+  mirror() { # mirror <real dir> <mirror dir> <entry kept private>
+    local e n
+    mkdir -p "$2"
+    for e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+      [ -e "$e" ] || [ -L "$e" ] || continue
+      n=${e##*/}
+      [ "$n" = "$3" ] || ln -s "$e" "$2/$n"
+    done
+  }
+  if [ -d "$home/.gemini" ]; then
+    mirror "$home/.gemini" "$agent_home/.gemini" antigravity-cli
+    mirror "$home/.gemini/antigravity-cli" "$agent_home/.gemini/antigravity-cli" bin
+    mirror "$home/.gemini/antigravity-cli/bin" "$agent_home/.gemini/antigravity-cli/bin" agentapi
+  else
+    mkdir -p "$agent_home"
+  fi
+fi
+# copy_back: the allow-listed files of antigravity-cli that the CLI replaced
+# in the mirror, regular files only and never through a link (scripts/tool
+# copy-back), each written to the real directory by a rename, as the CLI
+# itself does.
+copy_back() {
+  local from="$agent_home/.gemini/antigravity-cli" to="$home/.gemini/antigravity-cli"
+  [ "$mode" = agy ] && [ -d "$from" ] && [ -d "$to" ] && [ ! -L "$to" ] || return 0
+  "$tool" copy-back "$from" "$to" "$agy_names" ||
+    echo "isolate.sh: some files of the agent's sessions were not copied back." >&2
+}
+
 # Other sessions' scratch directories and sockets live in /private/tmp and
 # in the per-user directories under /private/var/folders; only this run's
 # parts are opened.
@@ -229,7 +274,7 @@ IFS=: read -r -a entries <<< "${PATH:-/usr/bin:/bin}"
 for e in "${entries[@]}"; do
   case "$e" in "$home"|"$home"/*) ;; /*) path="$path:$e" ;; esac
 done
-environment=(HOME="$home" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}"
+environment=(HOME="$agent_home" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}"
   PATH="$path"
   LANG="${LANG:-en_US.UTF-8}" TERM="${TERM:-dumb}" TMPDIR="$tmp"
   GOCACHE="$cache/go-build" GOPATH="$cache/gopath" GOENV=off GOTOOLCHAIN=local
@@ -248,6 +293,7 @@ cd "$worktree"
 if [ -z "$self_test" ]; then
   st=0
   env -i "${environment[@]}" "${sandbox[@]}" "$@" || st=$?
+  copy_back
   exit "$st"
 fi
 
@@ -269,7 +315,7 @@ failed=0
 # must_fail <name> <command> [control]: with "control", the command must
 # also work outside the sandbox, so that its refusal means something.
 must_fail() {
-  if [ -n "${3:-}" ] && ! env -i "${environment[@]}" /bin/sh -c "$2" >/dev/null 2>&1; then
+  if [ -n "${3:-}" ] && ! env -i "${environment[@]}" HOME="$home" /bin/sh -c "$2" >/dev/null 2>&1; then
     echo "FAIL $1: the control outside the sandbox does not work"; failed=1
   elif probe "$2"; then echo "FAIL $1"; failed=1
   else echo "ok   $1 refused"; fi
@@ -300,7 +346,13 @@ case "$mode" in
          must_work "write the agent's sessions" "mkdir -p '$state1/sessions' && : >> '$state1/sessions/.chidoli-isolate-probe' && rm '$state1/sessions/.chidoli-isolate-probe'" ;;
   agy) must_fail "change the agent's settings" ": >> '$state1/config/.chidoli-isolate-probe'"
        must_fail "change the agent's programs" ": >> '$state1/antigravity-cli/bin/.chidoli-isolate-probe'"
-       must_work "write the agent's sessions" "mkdir -p '$state1/antigravity-cli/cache' && : >> '$state1/antigravity-cli/cache/.chidoli-isolate-probe' && rm '$state1/antigravity-cli/cache/.chidoli-isolate-probe'" ;;
+       must_work "write the agent's sessions" "mkdir -p '$state1/antigravity-cli/cache' && : >> '$state1/antigravity-cli/cache/.chidoli-isolate-probe' && rm '$state1/antigravity-cli/cache/.chidoli-isolate-probe'"
+       must_work "write the shell helper in the private home" "test \"\$HOME\" = '$agent_home' && echo x > \"\$HOME/.gemini/antigravity-cli/bin/agentapi\""
+       for f in "$state1"/antigravity-cli/settings.json "$state1"/antigravity-cli/bin/*; do
+         [ -f "$f" ] && [ "${f##*/}" != agentapi ] || continue
+         must_fail "change ${f#"$state1"/} through the private home" ": >> \"\$HOME/.gemini/${f#"$state1"/}\""
+       done
+       must_work "write the agent's sessions through the private home" ": >> \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\" && rm \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\"" ;;
 esac
 must_fail "signal another process of the user" "kill -CONT $sleeper" control
 must_fail "open an application" "/usr/bin/open -g -j -a Calculator"
