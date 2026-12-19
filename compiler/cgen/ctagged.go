@@ -1,22 +1,23 @@
-package check
+package cgen
 
 import (
 	"fmt"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func (g *cGenerator) taggedType(t Type) string {
+func (g *generator) taggedType(t check.Type) string {
 	if g.code != nil {
 		panic("missing tagged typedef")
 	}
 	var name string
-	if t.Kind() == UnionKind {
+	if t.Kind() == check.UnionKind {
 		name = user(t.Name())
 	} else {
 		prefix := "opt"
-		if t.Kind() == ResultKind {
+		if t.Kind() == check.ResultKind {
 			prefix = "res"
 		}
 		name = fmt.Sprintf("chd_%s_%d", prefix, g.taggedCount)
@@ -25,7 +26,7 @@ func (g *cGenerator) taggedType(t Type) string {
 	g.types.WriteString("typedef struct { uint32_t tag;")
 	hasPayload := false
 	for tag := range t.CaseCount() {
-		if p := g.program.Payload(t, tag); p != (Type{}) {
+		if p := g.program.Payload(t, tag); p != (check.Type{}) {
 			if !hasPayload {
 				g.types.WriteString(" union {\n")
 				hasPayload = true
@@ -40,7 +41,7 @@ func (g *cGenerator) taggedType(t Type) string {
 	return name
 }
 
-func (g *cGenerator) caseCode(at lexer.Position, t Type, name, value string) string {
+func (g *generator) caseCode(at lexer.Position, t check.Type, name, value string) string {
 	r := g.storage(at, t, "")
 	tag := t.CaseTag(name)
 	g.emit(at, "%s.tag = %d;", r, tag)
@@ -53,7 +54,7 @@ func (g *cGenerator) caseCode(at lexer.Position, t Type, name, value string) str
 // Put the dispatch and arm exits after their targets so the C compiler
 // has only two forward jumps pending across the arm scopes. The arms stay
 // outside the switch so break still targets the enclosing loop.
-func (g *cGenerator) matchCode(n *ast.Match) {
+func (g *generator) matchCode(n *ast.Match) {
 	x := g.expression(n.Value)
 	t := g.program.Expression(n.Value).Type
 	dispatch, exit, end := g.temp(), g.temp(), g.temp()
@@ -64,7 +65,7 @@ func (g *cGenerator) matchCode(n *ast.Match) {
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
-		if p := g.program.PayloadBinding(arm.Body); p != (Type{}) {
+		if p := g.program.PayloadBinding(arm.Body); p != (check.Type{}) {
 			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.CaseTag(arm.Case.Text))
 		}
 		g.blockCode(arm.Body, "")

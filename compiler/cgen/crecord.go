@@ -1,10 +1,11 @@
-package check
+package cgen
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/check"
 )
 
 // Recording selects the translation of section 19.5. A zero value emits
@@ -14,7 +15,7 @@ type Recording struct {
 	Replay bool
 }
 
-func (g *cGenerator) runtime() (string, string) {
+func (g *generator) runtime() (string, string) {
 	if g.Hash == "" {
 		return cRuntime, cEntry
 	}
@@ -33,7 +34,7 @@ func (g *cGenerator) runtime() (string, string) {
 		"    if (argc != 2) _Exit(103);\n    chd_begin(argv[1]);\n" + cStackSetup
 }
 
-func (g *cGenerator) traceWrapper(fn *ast.Function, symbol string, args []string) {
+func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {
 	out := &g.declarations
 	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn), symbol)
 	for i, p := range fn.Params {
@@ -43,21 +44,21 @@ func (g *cGenerator) traceWrapper(fn *ast.Function, symbol string, args []string
     chd_part();`)
 	t := g.program.Resolve(fn.Result)
 	if g.Replay {
-		if t == (Type{}) {
+		if t == (check.Type{}) {
 			fmt.Fprintln(out, "    if (chd_next() != '\\n') chd_bad_call();")
 		} else {
 			fmt.Fprintf(out, "    return chd_get_%s();\n", primitiveName(t))
 		}
 	} else {
 		call := "chdx_" + symbol + "(" + strings.Join(args, ", ") + ")"
-		if t == (Type{}) {
+		if t == (check.Type{}) {
 			fmt.Fprintf(out, "    %s;\n", call)
 		} else {
 			fmt.Fprintf(out, "    %s chd_result = %s;\n    chd_put_%s(chd_result);\n", g.cType(t), call, primitiveName(t))
 		}
 		fmt.Fprintln(out, `    chd_add("\n");
     chd_part();`)
-		if t != (Type{}) {
+		if t != (check.Type{}) {
 			fmt.Fprintln(out, "    return chd_result;")
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/cgen"
 	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
@@ -242,9 +243,9 @@ func sourceToC(options options, source []byte, openC func() (io.Writer, error)) 
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}
-	var trace check.Recording
+	var trace cgen.Recording
 	if options.record != "" || options.replay != "" {
-		trace = check.Recording{Hash: fmt.Sprintf("%x", sha256.Sum256(source)), Replay: options.replay != ""}
+		trace = cgen.Recording{Hash: fmt.Sprintf("%x", sha256.Sum256(source)), Replay: options.replay != ""}
 	}
 	return trace.Translate(tree, options.source, options.virtualClock, &cOutput{open: openC})
 }
