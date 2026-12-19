@@ -33,7 +33,10 @@ worktree() {
   head -c 32 /dev/urandom | shasum -a 256 | cut -c1-64 > "$tmp/$1/nonce.txt"
   git -C "$tmp/$1" add nonce.txt
   git -C "$tmp/$1" -c user.name=test -c user.email=test@invalid commit -q -m nonce
-  caches+=("$HOME/Library/Caches/chidoli-isolated/agy/$(printf '%s' "$(cd "$tmp/$1" && pwd -P)" | shasum | cut -c1-16)")
+  local h
+  h=$(printf '%s' "$(cd "$tmp/$1" && pwd -P)" | shasum | cut -c1-16)
+  [[ "$h" =~ ^[0-9a-f]{16}$ ]] || { echo "test-agy-shell.sh: cannot name the cache of $1" >&2; exit 2; }
+  caches+=("$HOME/Library/Caches/chidoli-isolated/agy/$h")
   want=$(shasum -a 256 < "$tmp/$1/nonce.txt" | cut -c1-64)
 }
 caches=()

@@ -175,7 +175,7 @@ if [ "$mode" = agy ]; then
     mirror "$home/.gemini/antigravity-cli" "$agent_home/.gemini/antigravity-cli" bin
     mirror "$home/.gemini/antigravity-cli/bin" "$agent_home/.gemini/antigravity-cli/bin" agentapi
   fi
-  mkdir -p "$agent_home/.gemini/antigravity-cli/bin"
+  mkdir -p "$agent_home/.gemini/antigravity-cli/bin" "$agent_home/.gemini/antigravity-cli/cache"
 fi
 
 # Other sessions' scratch directories and sockets live in /private/tmp and
@@ -301,14 +301,17 @@ sleep 600 &
 sleeper=$!
 trap 'cd /; rm -rf "$tmp" "$self"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" "$sleeper" 2>/dev/null || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
-probe() { env -i "${environment[@]}" HOME="$home" "${sandbox[@]}" /bin/sh -c "$1" >/dev/null 2>"$tmp/probe.err"; }
+# A probe runs in the environment of a real run (for agy, the private
+# home), but a probe with a control runs with the real home, as its
+# control does, so that both try the same thing.
+probe() { env -i "${environment[@]}" ${2:+HOME="$home"} "${sandbox[@]}" /bin/sh -c "$1" >/dev/null 2>"$tmp/probe.err"; }
 failed=0
 # must_fail <name> <command> [control]: with "control", the command must
 # also work outside the sandbox, so that its refusal means something.
 must_fail() {
   if [ -n "${3:-}" ] && ! env -i "${environment[@]}" HOME="$home" /bin/sh -c "$2" >/dev/null 2>&1; then
     echo "FAIL $1: the control outside the sandbox does not work"; failed=1
-  elif probe "$2"; then echo "FAIL $1"; failed=1
+  elif probe "$2" "${3:-}"; then echo "FAIL $1"; failed=1
   else echo "ok   $1 refused"; fi
 }
 must_work() { if probe "$2"; then echo "ok   $1"; else echo "FAIL $1 does not work: $(head -c 300 "$tmp/probe.err")"; failed=1; fi; }
@@ -338,13 +341,17 @@ case "$mode" in
   agy) must_fail "change the agent's settings" ": >> '$state1/config/.chidoli-isolate-probe'"
        must_fail "change the agent's programs" ": >> '$state1/antigravity-cli/bin/.chidoli-isolate-probe'"
        must_work "write the agent's sessions" "mkdir -p '$state1/antigravity-cli/cache' && : >> '$state1/antigravity-cli/cache/.chidoli-isolate-probe' && rm '$state1/antigravity-cli/cache/.chidoli-isolate-probe'"
-       must_work "write the shell helper in the private home" "echo x > '$agent_home/.gemini/antigravity-cli/bin/agentapi'"
-       for f in "$state1"/antigravity-cli/settings.json "$state1"/antigravity-cli/bin/*; do
-         [ -f "$f" ] && [ "${f##*/}" != agentapi ] || continue
-         must_fail "change ${f#"$state1"/} through the private home" ": >> '$agent_home/.gemini/${f#"$state1"/}'"
-       done
-       must_work "write the agent's sessions through the private home" ": >> '$agent_home/.gemini/antigravity-cli/cache/.chidoli-isolate-probe' && rm '$agent_home/.gemini/antigravity-cli/cache/.chidoli-isolate-probe'"
-       must_fail "replace the private home's link to settings and then read a real file through it" "ln -sf '$home/.config/gh' '$agent_home/.gemini/gh' && ls '$agent_home/.gemini/gh/'" ;;
+       must_work "HOME is the private home" "test \"\$HOME\" = '$agent_home'"
+       must_work "write the shell helper in the private home" "echo x > \"\$HOME/.gemini/antigravity-cli/bin/agentapi\""
+       if [ -d "$state1/antigravity-cli" ]; then
+         for f in "$state1"/antigravity-cli/settings.json "$state1"/antigravity-cli/bin/*; do
+           [ -f "$f" ] && [ "${f##*/}" != agentapi ] || continue
+           must_fail "change ${f#"$state1"/} through the private home" ": >> \"\$HOME/.gemini/${f#"$state1"/}\""
+         done
+         must_work "write the agent's sessions through the private home" ": >> \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\" && rm \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\""
+       fi
+       must_work "add a link in the private home" "ln -s '$home/.config/gh' \"\$HOME/.gemini/gh-probe\""
+       must_fail "read through a link added in the private home" "ls \"\$HOME/.gemini/gh-probe/\"" ;;
 esac
 must_fail "signal another process of the user" "kill -CONT $sleeper" control
 must_fail "open an application" "/usr/bin/open -g -j -a Calculator"
