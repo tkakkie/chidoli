@@ -334,9 +334,8 @@ func (g *gate) inspect(prev string) {
 				reviews = append(reviews, n)
 			}
 		}
-		if i.has("deferred") || i.version != "" && versionOrder(i.version, prev) >= 0 {
-			candidates = append(candidates, n)
-		}
+		// A comment can record a re-deferral even after labels and milestones change.
+		candidates = append(candidates, n)
 	}
 	g.search(holes, reviews)
 	listed := g.previous(prev, acceptance)
@@ -344,15 +343,11 @@ func (g *gate) inspect(prev string) {
 		i := g.issues[n]
 		if i.Number == 0 || i.Pull != nil {
 			g.fail("#%d listed in %s acceptance is not an issue", n)
-			continue
 		}
-		candidates = append(candidates, n)
 	}
 	sort.Ints(candidates)
-	for j, n := range candidates {
-		if j == 0 || candidates[j-1] != n {
-			g.deferred(g.issues[n], len(listed[n]) > 0)
-		}
+	for _, n := range candidates {
+		g.deferred(g.issues[n], len(listed[n]) > 0)
 	}
 }
 

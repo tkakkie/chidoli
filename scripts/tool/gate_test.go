@@ -316,6 +316,23 @@ func TestGateDeferrals(t *testing.T) {
 			f.check(t, false, 1, "lacks the deferred label")
 		})
 	}
+	for _, name := range []string{"older milestone", "no milestone"} {
+		t.Run("unlisted re-deferral with "+name, func(t *testing.T) {
+			f := newGateFixture()
+			f.replace("pulls/6", "- #5", "None.")
+			f.replace("pulls/7", "v1.11.0", "v1.10.0")
+			f.replace(deferredPath, "v1.11.0", "v1.10.0")
+			f.extraDeferral("Deferred to: v1.11.0 ("+decisionURL+")", 5)
+			if name == "no milestone" {
+				f.replace(inventory, `{"title":"v1.9.0"}`, "null")
+			}
+			f.replace(inventory, `"state":"closed","comments":2`, `"state":"open","comments":2`)
+			f.check(t, false, 0, "#5 deferred to v1.11.0 (open)")
+			f.replace(inventory, `[{"name":"deferred"}]`, "[]")
+			f.check(t, true, 1, "#5 deferred to v1.11.0 is still open")
+			f.check(t, true, 1, "#5 lacks the deferred label")
+		})
+	}
 	t.Run("label alone", func(t *testing.T) {
 		f := newGateFixture()
 		f.replace("pulls/6", "- #5", "None.")
@@ -364,6 +381,7 @@ func TestGateIncompleteRecords(t *testing.T) {
 		{"ambiguous previous", milestones, "v1.9.0", "v1.010.0", "ambiguous previous"},
 		{"duplicate milestone", milestones, "v1.9.0", "v1.10.0", "duplicate milestone"},
 		{"duplicate field", inventory, `"state":"closed"`, `"state":"open","state":"closed"`, "invalid page"},
+		{"duplicate field on second page", milestones, `"title":"v1.10.0"`, `"title":"v1.8.0","title":"v1.10.0"`, "invalid page"},
 		{"duplicate issue", inventory, `"number":2`, `"number":1`, "duplicate issue"},
 		{"bad reason", inventory, "completed", "maybe", "unknown state reason"},
 		{"truncated pull", "pulls/4", "}", "", "invalid response"},
