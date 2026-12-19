@@ -511,9 +511,12 @@ for, pushed with the maintainer's login, and is labeled `needs-human`.
 scripts/run-agent.sh <codex|agy> <model> <review|write> <worktree> <prompt-file> <out-dir>
 ```
 
-It writes the agent's answer to `<out-dir>/report.md`. A review runs Codex
-read-only; `agy` has no read-only mode, so the script fails a review that
-changed files. Prompts and reports stay in the session's scratch directory.
+It writes the agent's answer to `<out-dir>/report.md`. Every agent runs in
+the sandbox of [`scripts/isolate.sh`](../scripts/isolate.sh), apart from the
+maintainer's credentials; a review cannot write the worktree. Checks of an
+agent's worktree run there too, started from the main checkout
+(`scripts/isolate.sh check <worktree> -- scripts/check.sh <branch>`).
+Prompts and reports stay in the session's scratch directory.
 
 Every prompt names the agent's role, tells it to follow `AGENTS.md`, gives the
 exact task and the paths it may change, and says what the report must

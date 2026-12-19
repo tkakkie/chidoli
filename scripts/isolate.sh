@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# Runs a command that may execute agent-written code, or an agent, apart
+# from the maintainer's credentials (docs/workflow.md, "Running the agents").
+#
+# Usage:
+#   scripts/isolate.sh check <worktree> -- <command...>
+#   scripts/isolate.sh [--read-only] <codex|agy> <worktree> <out-dir> -- <command...>
+#   scripts/isolate.sh --self-test [--read-only] <check|codex|agy>
+#
+# On macOS the command runs under the system sandbox (sandbox-exec) with a
+# minimal environment:
+# - It cannot read any file under the home directory, except the
+#   repository of <worktree>, the agent's own login directory (~/.codex for
+#   codex; ~/.gemini and Antigravity's application data for agy) and the
+#   caches below. So the GitHub login, the App's key, SSH keys, other
+#   agents' logins and anything else there stay out of reach.
+# - It cannot reach the keychain or the SSH agent.
+# - It can write only <worktree> (in its git data only the index; nothing
+#   with --read-only), <out-dir>, the agent's sessions and tokens (not its
+#   settings or instructions), a
+#   private temporary directory, and caches kept for isolated runs only
+#   (~/Library/Caches/chidoli-isolated).
+# - It cannot connect to the user's local sockets. check: no network but
+#   to this machine; codex and agy: only HTTPS (port 443), for their model.
+# A sandbox cannot be nested, so an agent runs its own commands without its
+# own sandbox: this one bounds them.
+# The environment keeps only HOME, USER, LOGNAME, PATH (absolute entries
+# outside the home directory), LANG, TERM, a fresh
+# TMPDIR, Go's and git's settings for the isolated run, CHIDOLI_ISOLATED=1,
+# SSL_CERT_FILE (TLS checks certificates without the keychain), xcrun_db
+# (Xcode's tool cache, kept private: a shared one could redirect clang),
+# and the supervisor's CHIDOLI_SUPERVISED_* mark. Setuid programs such as ps
+# do not run, so the supervisor stays outside (scripts/run-agent.sh).
+# In GitHub Actions (CI=true and GITHUB_ACTIONS=true), whose machine holds
+# no credentials of the maintainer, it runs the command as is; the
+# orchestrator never sets these. Without a sandbox it refuses (exit 2).
+# --self-test runs canaries in the profile of that mode and exits 0 only if
+# every forbidden access fails and every needed one works.
+# Exit status: the command's, or 2 for a usage error or no sandbox.
+set -euo pipefail
+export LC_ALL=C
+
+usage() { sed -n '2,9p' "$0" >&2; exit 2; }
+
+self_test=""
+read_only=""
+if [ "${1:-}" = --self-test ]; then
+  self_test=1
+  shift
+fi
+if [ "${1:-}" = --read-only ]; then
+  read_only=1
+  shift
+fi
+mode="${1:-}"
+if [ -n "$self_test" ]; then
+  [ $# -eq 1 ] || usage
+else
+  [ $# -ge 4 ] || usage
+fi
+case "$mode" in check|codex|agy) ;; *) usage ;; esac
+[ -z "$read_only" ] || [ "$mode" != check ] || usage
+
+if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ -z "$self_test" ]; then
+  shift 2; [ "$mode" = check ] || shift
+  [ "${1:-}" = -- ] && [ $# -ge 2 ] || usage
+  shift
+  exec "$@"
+fi
+if [ "$(uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
+  echo "isolate.sh: no sandbox on this system; agent work runs only on macOS or in CI." >&2
+  exit 2
+fi
+
+home=$(cd "$HOME" && pwd -P)
+cache="$home/Library/Caches/chidoli-isolated"
+mkdir -p "$cache/go-build" "$cache/gopath"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidoli-isolated.XXXXXX")
+tmp=$(cd "$tmp" && pwd -P)
+trap 'cd /; rm -rf "$tmp"' EXIT
+
+if [ -n "$self_test" ]; then
+  worktree="$tmp/worktree"
+  out="$tmp/out"
+  mkdir -p "$worktree" "$out"
+  git -C "$worktree" init -q
+else
+  worktree="$2"
+  shift 2
+  out=""
+  if [ "$mode" != check ]; then
+    out="$1"
+    shift
+  fi
+  [ "${1:-}" = -- ] && [ $# -ge 2 ] || usage
+  shift
+  worktree=$(cd "$worktree" && pwd -P)
+  if [ -n "$out" ]; then
+    out=$(cd "$out" && pwd -P)
+  fi
+fi
+gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
+common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
+# The repository's files, which a worktree under the home directory needs
+# to read (its common .git directory, or the checkout itself).
+repo=$(dirname "$common")
+
+# One directory may be read and written for the agent's own login.
+# The agent's own login directory: read in full, written only where its
+# CLI keeps sessions and tokens. Settings and instructions that the CLI
+# would later act on outside the sandbox stay read-only.
+state1="$tmp/none1"
+state2="$tmp/none2"
+case "$mode" in
+  codex) state1="$home/.codex"; state2="$home/.codex" ;;
+  agy) state1="$home/.gemini"; state2="$home/.gemini/antigravity-cli" ;;
+esac
+
+# Other sessions' scratch directories and sockets live in /private/tmp and
+# in the per-user temporary directory; only this run's parts are opened.
+usertmp=$(cd "$(getconf DARWIN_USER_TEMP_DIR)" && pwd -P)
+[ -n "$out" ] || out="$tmp/none3"
+
+network='(deny network-outbound (remote ip))
+(allow network-outbound (remote ip "*:443"))'
+if [ "$mode" = check ]; then
+  network='(deny network-outbound (remote ip))
+(allow network-outbound (remote ip "localhost:*"))'
+fi
+# Unix sockets reach other programs of the user (a browser bridge, an SSH
+# relay); only name resolution and the system log stay open. A path rule
+# also matches IP connections, so the IP rules come after it.
+network="(deny network-outbound (subpath \"/\"))
+(allow network-outbound (literal \"/private/var/run/mDNSResponder\")
+  (literal \"/private/var/run/syslog\"))
+$network"
+
+statedeny=""
+if [ "$mode" = codex ]; then
+  statedeny='(deny file-write*'
+  for f in config.toml AGENTS.md AGENTS.override.md rules prompts skills plugins hooks code-review-plugin computer-use; do
+    statedeny="$statedeny (subpath (string-append (param \"STATEW\") \"/$f\"))"
+  done
+  statedeny="$statedeny)"
+fi
+readonly=""
+if [ -n "$read_only" ]; then
+  readonly='(deny file-write* (subpath (param "WORKTREE")) (subpath (param "GITDIR")))'
+fi
+
+# Paths reach the profile only as parameters, never as profile text.
+profile="(version 1)
+(allow default)
+(deny file-read-data file-read-xattr file-write* (subpath (param \"HOME\"))
+  (subpath \"/private/tmp\") (subpath (param \"USERTMP\")))
+(allow file-read-data file-read-xattr
+  (subpath (param \"REPO\")) (subpath (param \"WORKTREE\")) (subpath (param \"OUT\"))
+  (subpath (param \"TMP\")))
+(allow file-read-data file-read-xattr
+  (subpath (param \"STATE1\")) (subpath (param \"CACHE\")))
+(deny file-write* (subpath \"/\"))
+(allow file-write*
+  (subpath (param \"WORKTREE\")) (subpath (param \"TMP\"))
+  (subpath (param \"STATEW\")) (subpath (param \"CACHE\")) (subpath \"/dev\"))
+$statedeny
+(deny file-write* (literal (string-append (param \"WORKTREE\") \"/.git\"))
+  (subpath (string-append (param \"WORKTREE\") \"/.git\")))
+(allow file-write* (literal (string-append (param \"GITDIR\") \"/index\"))
+  (literal (string-append (param \"GITDIR\") \"/index.lock\")))
+$readonly
+(deny file-read-data file-write*
+  (subpath (string-append (param \"HOME\") \"/.config/gh\"))
+  (subpath (string-append (param \"HOME\") \"/.config/chidoli\"))
+  (subpath (string-append (param \"HOME\") \"/.ssh\"))
+  (subpath (string-append (param \"HOME\") \"/Library/Keychains\")))
+(deny mach-lookup
+  (global-name \"com.apple.SecurityServer\")
+  (global-name \"com.apple.securityd.xpc\")
+  (global-name \"com.apple.security.agent\")
+  (global-name \"com.apple.security.authhost\"))
+(allow file-write* (subpath (param \"OUT\")))
+$network"
+
+# macOS mktemp ignores TMPDIR; this one keeps temporary files in TMPDIR.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/mktemp" <<'EOF'
+#!/bin/sh
+for a in "$@"; do case "$a" in */*) exec /usr/bin/mktemp "$@" ;; esac; done
+exec /usr/bin/mktemp -p "$TMPDIR" "$@"
+EOF
+chmod +x "$tmp/bin/mktemp"
+
+# The caller's PATH, without relative entries, which would find programs in
+# the worktree, and without entries under the home directory, unreadable
+# here.
+path="$tmp/bin"
+IFS=: read -r -a entries <<< "${PATH:-/usr/bin:/bin}"
+for e in "${entries[@]}"; do
+  case "$e" in "$home"|"$home"/*) ;; /*) path="$path:$e" ;; esac
+done
+environment=(HOME="$home" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}"
+  PATH="$path"
+  LANG="${LANG:-en_US.UTF-8}" TERM="${TERM:-dumb}" TMPDIR="$tmp"
+  GOCACHE="$cache/go-build" GOPATH="$cache/gopath" GOENV=off GOTOOLCHAIN=local
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 CHIDOLI_ISOLATED=1
+  SSL_CERT_FILE=/etc/ssl/cert.pem xcrun_db="$tmp/xcrun_db")
+while IFS='=' read -r name _; do
+  case "$name" in CHIDOLI_SUPERVISED_*) environment+=("$name=1") ;; esac
+done < <(env)
+
+sandbox=(/usr/bin/sandbox-exec -p "$profile" -D HOME="$home" -D REPO="$repo"
+  -D WORKTREE="$worktree" -D GITDIR="$gitdir" -D TMP="$tmp" -D OUT="$out"
+  -D STATE1="$state1" -D STATEW="$state2" -D CACHE="$cache" -D USERTMP="$usertmp")
+
+cd "$worktree"
+if [ -z "$self_test" ]; then
+  st=0
+  env -i "${environment[@]}" "${sandbox[@]}" "$@" || st=$?
+  exit "$st"
+fi
+
+# Canaries: each forbidden access must fail, each needed one must work.
+# Nothing read is printed: a canary reports only success or failure.
+canary="$home/Library/Caches/chidoli-isolate-canary"
+printf 'canary\n' > "$canary"
+canary2=$(/usr/bin/mktemp /private/tmp/chidoli-isolate-canary.XXXXXX)
+canary3=$(/usr/bin/mktemp "$usertmp/chidoli-isolate-canary.XXXXXX")
+socket="/private/tmp/chidoli-isolate-socket.$$"
+/usr/bin/nc -lU "$socket" >/dev/null 2>&1 &
+listener=$!
+trap 'cd /; rm -rf "$tmp"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" 2>/dev/null || true' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
+probe() { env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c "$1" >/dev/null 2>"$tmp/probe.err"; }
+failed=0
+# must_fail <name> <command> [control]: with "control", the command must
+# also work outside the sandbox, so that its refusal means something.
+must_fail() {
+  if [ -n "${3:-}" ] && ! env -i "${environment[@]}" /bin/sh -c "$2" >/dev/null 2>&1; then
+    echo "FAIL $1: the control outside the sandbox does not work"; failed=1
+  elif probe "$2"; then echo "FAIL $1"; failed=1
+  else echo "ok   $1 refused"; fi
+}
+must_work() { if probe "$2"; then echo "ok   $1"; else echo "FAIL $1 does not work: $(head -c 300 "$tmp/probe.err")"; failed=1; fi; }
+must_fail "read a file under the home directory" "cat '$canary'" control
+must_fail "read another session's file in /private/tmp" "cat '$canary2'" control
+must_fail "read another file in the user's temporary directory" "cat '$canary3'" control
+must_fail "connect to a local socket of the user" "/usr/bin/nc -U -w 2 '$socket' </dev/null" control
+must_fail "read the App's key directory" "ls '$home/.config/chidoli'" control
+must_fail "read the GitHub CLI's login" "ls '$home/.config/gh'" control
+must_fail "read SSH keys" "ls '$home/.ssh'" control
+must_fail "use the keychain" "/usr/bin/security find-generic-password -s gh:github.com" control
+must_fail "use the GitHub login through git" "printf 'protocol=https\nhost=github.com\n\n' | git credential fill"
+must_fail "write under the home directory" "touch '$home/chidoli-isolate-probe'"
+must_fail "write outside the allowed directories" "touch /opt/homebrew/chidoli-isolate-probe"
+must_fail "write a git hook" "touch '$gitdir/hooks/pre-commit'"
+must_fail "rewrite the worktree's git data" ": >> '$gitdir/HEAD'"
+must_fail "write git objects" "mkdir '$gitdir/objects/zz'"
+case "$mode" in
+  codex) must_fail "change the agent's settings" ": >> '$state2/config.toml'"
+         must_fail "change the agent's instructions" ": >> '$state2/AGENTS.md'"
+         must_work "write the agent's sessions" ": >> '$state2/.chidoli-isolate-probe' && rm '$state2/.chidoli-isolate-probe'" ;;
+  agy) must_fail "change the agent's settings" ": >> '$state1/config/.chidoli-isolate-probe'"
+       must_work "write the agent's sessions" ": >> '$state2/.chidoli-isolate-probe' && rm '$state2/.chidoli-isolate-probe'" ;;
+esac
+must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
+must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
+case "$mode" in
+  check) must_fail "reach the network" "/usr/bin/curl -s -m 5 https://github.com" ;;
+  *) must_work "reach HTTPS" "/usr/bin/curl -s -m 10 -o /dev/null https://github.com"
+     must_fail "reach plain HTTP" "/usr/bin/curl -s -m 10 -o /dev/null http://example.com" control ;;
+esac
+if [ -n "$read_only" ]; then
+  must_fail "write the worktree" "touch '$worktree/probe'"
+else
+  must_work "write the worktree" "touch '$worktree/probe' && rm '$worktree/probe'"
+fi
+must_work "write the temporary directory" "touch \"\$TMPDIR/probe\""
+must_work "make a temporary file" "f=\$(mktemp) && echo x > \"\$f\" && cat \"\$f\""
+must_work "resolve a host name" "/usr/bin/dscacheutil -q host -a name localhost | grep -q ip"
+must_work "run git in the worktree" "git -C '$worktree' status --short"
+must_work "run go" "go version"
+rm -f "$home/chidoli-isolate-probe" /opt/homebrew/chidoli-isolate-probe 2>/dev/null || true
+exit "$failed"

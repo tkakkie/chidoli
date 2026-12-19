@@ -16,8 +16,8 @@ limits=(
   "CLAUDE.md:1000"
   "AGENTS.md:5000"
   ".github/copilot-instructions.md:2000"
-  ".claude/commands/orchestrate.md:5900"
-  "docs/workflow.md:34000"
+  ".claude/commands/orchestrate.md:6000"
+  "docs/workflow.md:34300"
   "docs/review-tiers.md:10800"
   "docs/decisions.md:16000"
   "spec/v0.0.1-quick-reference.md:8000"
@@ -67,6 +67,9 @@ run=true
 [ -z "$base" ] || run=$(scripts/needs-script-tests.sh "$base" 2> /dev/null) || run=true
 if [ "$run" = false ]; then
   echo "scripts/ has not changed; skipping the script tests."
+elif [ "${CHIDOLI_ISOLATED:-}" = 1 ]; then
+  # They need ps, which the sandbox of scripts/isolate.sh refuses.
+  echo "In the sandbox the script tests cannot run; CI runs them (paths job)."
 elif scripts/test-scripts.sh > "$files" 2>&1; then
   echo "Script tests pass."
 else
