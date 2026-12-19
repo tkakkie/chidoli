@@ -188,13 +188,37 @@ function or variable can have them.
 ### 3. Deleting while iterating, and command buffers
 
 While a pool's rows are borrowed as an argument (`age_all(mut bodies.rows)`),
-the exclusivity rules of v0.0.2 reject any other use of the pool in that
-call. A range `for` whose end is `p.rows.len` holds the rows of `p` for the
-whole loop: in its body, `insert` and `remove` on `p`, and passing `p` as `mut`
-to a function, which could do either, are errors; reading and writing
-`p.rows[i]`, `get`, `set` and `handle_at` are not, since they move no row.
-Any other loop that removes elements can at worst stop: every `p.rows[i]` and
-`handle_at(p, i)` is checked against the current number of rows.
+the exclusivity rules of v0.0.2 reject, in that call, any other use of the
+pool when either use is `mut`; two `ref` uses may overlap, as
+`inspect(bodies.rows, bodies)`. A range `for` whose end is `p.rows.len`
+holds the rows of `p` for the whole loop: in its body, `insert` and `remove`
+on `p`, and passing `p` as `mut` to a function, which could do either, are
+errors; reading and writing `p.rows[i]`, `get`, `set` and `handle_at` are
+not, since they move no row.
+
+This rule catches the plain shape, not every loop that removes. A loop whose
+end was read into a variable first, or which reaches rows through a
+function, can still remove while it walks the rows, and then skips the
+element moved into the hole:
+
+```text
+let n = p.rows.len
+for i in 0..n {
+    if i < p.rows.len {
+        let h = handle_at(p, i)
+        let removed = remove(mut p, h)
+    }
+}
+```
+
+With three elements it removes the first two rows it sees and leaves one
+alive. Nothing unsafe happens: every `p.rows[i]` and `handle_at(p, i)` is
+checked against the current number of rows, and a handle still finds only
+its own element. Rejecting every such loop would also reject a frame loop
+that calls `apply(mut bodies, commands)`, as the sample does. So the
+guarantee is the narrower one: the direct shape is an error, other shapes are
+defined and may skip an element. The decision on this page asks the
+maintainer to confirm it.
 
 A command buffer is an ordinary `List` of a `union` the program declares, as
 in the sample, applied after the loop. It needs no form of its own.
@@ -261,4 +285,5 @@ separately, with those counts.
 | Command buffers are `List`s | A built-in command buffer type | A list of a union already says every command, and the program chooses what a command is |
 | `pool.rows.len` | `pool.len` as well | Two ways to write the same number |
 | A range `for` up to `p.rows.len` holds the rows | A loop form of its own for rows | The range loop already says it |
+| Only the direct shape of deleting in a row loop is an error | No loop may remove from a pool whose rows it reads, directly or through a call | A frame loop that calls a function taking the pool as `mut`, as every game loop does, would be an error |
 | `handle_at(pool, i)` | `for h in pool` | A second way to loop; the row index is already there |
