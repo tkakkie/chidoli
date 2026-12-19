@@ -24,29 +24,38 @@ bad() { echo "FAIL $1"; failed=1; }
 programs() { (cd "$bin" && find . -exec sh -c 'for f; do if [ -L "$f" ]; then echo "$f -> $(readlink "$f")"; elif [ -f "$f" ]; then echo "$f $(shasum -a 256 < "$f")"; else echo "$f/"; fi; done' sh {} + | sort); }
 before=$(programs)
 
-# A worktree with a random file: only a shell that really ran can give
-# its hash.
-git init -q "$tmp/w"
-head -c 32 /dev/urandom | shasum -a 256 | cut -c1-64 > "$tmp/w/nonce.txt"
-git -C "$tmp/w" add nonce.txt
-git -C "$tmp/w" -c user.name=test -c user.email=test@invalid commit -q -m nonce
-want=$(shasum -a 256 < "$tmp/w/nonce.txt" | cut -c1-64)
+export CHIDOLI_RUN_LOG="$tmp/runs.tsv"
+# worktree <name>: a worktree with a random file, of which only a shell
+# that really ran can give the hash; sets want to the hash. Each mode has its
+# own, so one run's answer cannot serve the other.
+worktree() {
+  git init -q "$tmp/$1"
+  head -c 32 /dev/urandom | shasum -a 256 | cut -c1-64 > "$tmp/$1/nonce.txt"
+  git -C "$tmp/$1" add nonce.txt
+  git -C "$tmp/$1" -c user.name=test -c user.email=test@invalid commit -q -m nonce
+  caches+=("$HOME/Library/Caches/chidoli-isolated/agy/$(printf '%s' "$(cd "$tmp/$1" && pwd -P)" | shasum | cut -c1-16)")
+  want=$(shasum -a 256 < "$tmp/$1/nonce.txt" | cut -c1-64)
+}
+caches=()
+trap 'rm -rf "$tmp" ${caches[@]+"${caches[@]}"}' EXIT
 
+worktree review
 printf '%s\n' "Run this exact command with your shell tool: shasum -a 256 nonce.txt" \
   "Do not compute or guess the result another way. Reply with only the 64 hexadecimal digits it prints, or with the error if the shell tool fails." > "$tmp/review.md"
 st=0
-"$src/run-agent.sh" agy "$model" review "$tmp/w" "$tmp/review.md" "$tmp/out-review" > /dev/null 2>&1 || st=$?
+"$src/run-agent.sh" agy "$model" review "$tmp/review" "$tmp/review.md" "$tmp/out-review" > /dev/null 2>&1 || st=$?
 if [ "$st" -eq 0 ] && grep -q "$want" "$tmp/out-review/report.md"; then
   ok "review: the shell tool ran"
 else
   bad "review: the shell tool did not run (exit $st): $(head -c 300 "$tmp/out-review/report.md" 2>/dev/null)"
 fi
 
+worktree write
 printf '%s\n' "Run this exact command with your shell tool: shasum -a 256 nonce.txt > hash.txt" \
   "Do not write hash.txt another way. Reply with the error if the shell tool fails." > "$tmp/write.md"
 st=0
-"$src/run-agent.sh" agy "$model" write "$tmp/w" "$tmp/write.md" "$tmp/out-write" > /dev/null 2>&1 || st=$?
-if [ "$st" -eq 0 ] && [ -f "$tmp/w/hash.txt" ] && [ "$(cut -c1-64 < "$tmp/w/hash.txt")" = "$want" ]; then
+"$src/run-agent.sh" agy "$model" write "$tmp/write" "$tmp/write.md" "$tmp/out-write" > /dev/null 2>&1 || st=$?
+if [ "$st" -eq 0 ] && [ -f "$tmp/write/hash.txt" ] && [ "$(cut -c1-64 < "$tmp/write/hash.txt")" = "$want" ]; then
   ok "write: the shell tool ran and wrote the worktree"
 else
   bad "write: the shell tool did not run (exit $st): $(head -c 300 "$tmp/out-write/report.md" 2>/dev/null)"

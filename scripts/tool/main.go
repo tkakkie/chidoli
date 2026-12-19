@@ -11,7 +11,6 @@
 //	tool supervise ...                  run a command; see supervise.go
 //	tool anchor <group>                 for supervise only
 //	tool ready                          print "ready"
-//	tool copy-back <from> <to> <regexp> see copyback.go
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
 // 2 anything else that failed. supervise has its own.
@@ -42,8 +41,6 @@ func run(args []string) (int, error) {
 	switch {
 	case len(args) > 0 && args[0] == "check-version":
 		return checkVersion(args[1:])
-	case len(args) > 0 && args[0] == "copy-back":
-		return copyBack(args[1:])
 	case len(args) == 3 && args[0] == "lock":
 		n, err := numbers(args[1:])
 		if err != nil {
