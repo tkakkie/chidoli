@@ -11,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -36,10 +37,15 @@ type Record struct {
 	otherProgram bool
 }
 
+// recordOpenHook, if not nil, is called with the path between the check of
+// OpenRecord and the opening of the file. Only tests set it.
+var recordOpenHook func(path string)
+
 // OpenRecord checks the record at path (18.4) for a run of the program with
 // the source src, and copies it whole in the same pass, so that the run does
 // not depend on the file (18.1). Every error is one with exit code 2.
 func OpenRecord(path string, src []byte) (*Record, error) {
+	// 18.1: a regular file, found without opening the file.
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
@@ -47,11 +53,26 @@ func OpenRecord(path string, src []byte) (*Record, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("not a regular file")
 	}
-	in, err := os.Open(path)
+	if recordOpenHook != nil {
+		recordOpenHook(path)
+	}
+	// The path may name another file by now. O_NONBLOCK keeps the opening of
+	// a FIFO from waiting for a writer; a regular file reads as without it.
+	in, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer in.Close()
+	opened, err := in.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !opened.Mode().IsRegular() {
+		return nil, errors.New("not a regular file when it was opened")
+	}
+	if !os.SameFile(info, opened) {
+		return nil, errors.New("the path names another file than the one checked")
+	}
 	tmp, err := os.CreateTemp("", "chidoli-record-")
 	if err != nil {
 		return nil, err
