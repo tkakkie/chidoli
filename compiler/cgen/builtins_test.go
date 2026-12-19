@@ -10,8 +10,15 @@ import (
 )
 
 func TestBuiltinCodeRejectsMissingBorrow(t *testing.T) {
-	for _, name := range []string{"missing borrow", "missing mut marker"} {
-		t.Run(name, func(t *testing.T) {
+	const mismatch = "clear argument 1: borrow does not match builtin parameter mode"
+	for _, test := range []struct {
+		name, wantPanic string
+	}{
+		{"unchanged", ""},
+		{"missing borrow", mismatch},
+		{"missing mut marker", mismatch},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			program := parse(t, `fn clear_list(frame: mut Arena) {
     var xs: List[i64] = alloc_list(mut frame, 2)
     clear(mut xs)
@@ -29,13 +36,14 @@ fn main() {}
 			if !info.Borrowed {
 				t.Fatal("checker did not record the borrow")
 			}
-			if name == "missing borrow" {
+			switch test.name {
+			case "missing borrow":
 				// Use the same list type without a borrow, keeping the mut marker.
 				call.Args[0].Value = fn.Body.Stmts[0].(*ast.Binding).Value
 				if arg := checked.Expression(call.Args[0].Value); arg.Borrowed || arg.Type != info.Type {
 					t.Fatal("expected an unborrowed list of the same type")
 				}
-			} else {
+			case "missing mut marker":
 				call.Args[0].Mut.Line = 0
 			}
 			g := generator{
@@ -44,12 +52,13 @@ fn main() {}
 			}
 			g.cType(info.Type)
 			g.code = bufio.NewWriter(io.Discard)
-			defer func() {
-				const want = "clear argument 1: borrow does not match builtin parameter mode"
-				if got := recover(); got != want {
-					t.Errorf("callCode panic = %v, want %q", got, want)
-				}
-			}()
+			if test.wantPanic != "" {
+				defer func() {
+					if got := recover(); got != test.wantPanic {
+						t.Errorf("callCode panic = %v, want %q", got, test.wantPanic)
+					}
+				}()
+			}
 			g.callCode(call, check.Type{})
 		})
 	}

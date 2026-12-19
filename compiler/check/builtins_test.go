@@ -17,6 +17,7 @@ func TestBuiltinSwitches(t *testing.T) {
 	}{
 		{"body_calls.go", "builtinCall", func(name string, b builtin) bool { return !b.constant }},
 		{"composite.go", "constantBuiltinCall", func(name string, b builtin) bool { return b.constant }},
+		// The built-in table is private, so this test stays in check and reads the generator's source as text.
 		{"../cgen/cops.go", "callCode", func(string, builtin) bool { return true }},
 	} {
 		t.Run(test.function, func(t *testing.T) {
