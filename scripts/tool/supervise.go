@@ -121,7 +121,7 @@ func supervise(args []string) (int, error) {
 	// LookPath return such a match without an error.
 	path, err := exec.LookPath(command[0])
 	if err == nil && !strings.Contains(command[0], "/") && !filepath.IsAbs(path) {
-		err = fmt.Errorf("%s: found only through a relative entry of PATH", command[0])
+		err = fmt.Errorf("%s: its first match in PATH is relative", command[0])
 	}
 	if err != nil {
 		return notFound, err
