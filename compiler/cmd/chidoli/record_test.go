@@ -421,6 +421,34 @@ func TestRecordSourceLink(t *testing.T) {
 	requireFileContents(t, "r", src)
 }
 
+// 18.1. The file checked and truncated by the compiler receives the record.
+func TestRecordKeepsCheckedFile(t *testing.T) {
+	linkDir(t)
+	const src = "fn main() {\n    assert(clock_ns() == 0)\n}\n"
+	testFile(t, "p.chi", src, 0600)
+	testFile(t, "r", "old record\n", 0600)
+	const replacement = "replacement contents\n"
+	testFile(t, "replacement", replacement, 0600)
+	t.Cleanup(func() { beforeRecordedRun = nil })
+	beforeRecordedRun = func() {
+		requireFileContents(t, "r", "")
+		if err := os.Rename("r", "checked"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename("replacement", "r"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var stderr bytes.Buffer
+	args := []string{"run", "p.chi", "--record", "r", "--virtual-clock", "--no-cache"}
+	if code := run(args, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("run exited with %d, stderr %q", code, &stderr)
+	}
+	requireFileContents(t, "checked", header(src)+"clock 0\n")
+	requireFileContents(t, "r", replacement)
+}
+
 // 18.1, 19.5. Change the original after validation, then remove the copy
 // on a separate run. The path used by the executable must be the copy.
 func TestReplayCopy(t *testing.T) {

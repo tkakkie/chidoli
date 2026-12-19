@@ -21,17 +21,14 @@ func (g *generator) runtime() (string, string) {
 	}
 	header := "chidoli-record v0.0.3\nprogram " + g.Hash + "\n"
 	common := fmt.Sprintf("static const char chd_header[] = %s;\n", cString(header)) + cTrace
-	var runtime string
-	finish := ""
 	if g.Replay {
-		runtime = cRuntime + common + cReplay
 		at := g.program.Decl("main").(*ast.Function).Name.Position
-		finish = fmt.Sprintf("    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, %d, \"unused record lines\");\n", at.Line, at.Column)
-	} else {
-		runtime = cWriteStart + "chd_fd != STDERR_FILENO" + cWriteEnd + common + cRecord
+		finish := fmt.Sprintf("    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, %d, \"unused record lines\");\n", at.Line, at.Column)
+		return cRuntime + common + cReplay, cStart + finish + cReturn + "int main(int argc, char **argv) {" + cSignals +
+			"    if (argc != 2) _Exit(103);\n    chd_begin(argv[1]);\n" + cStackSetup
 	}
-	return runtime, cStart + finish + cReturn + "int main(int argc, char **argv) {" + cSignals +
-		"    if (argc != 2) _Exit(103);\n    chd_begin(argv[1]);\n" + cStackSetup
+	return cWriteStart + "chd_fd != STDERR_FILENO" + cWriteEnd + common + cRecord,
+		cStart + cReturn + "int main(void) {" + cSignals + "    chd_begin();\n" + cStackSetup
 }
 
 func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {
@@ -100,10 +97,13 @@ static void chd_put_f64(double v) {
 
 const cRecord = `
 #include <fcntl.h>
-static int chd_record;
-static void chd_begin(const char *path) {
-    chd_record = open(path, O_WRONLY | O_NONBLOCK);
-    if (chd_record < 0) _Exit(103);
+enum { chd_record = 3 }; // First extra file passed by chidoli run.
+static void chd_begin(void) {
+    int flags = fcntl(chd_record, F_GETFL);
+    if (flags < 0) _Exit(103);
+    int access = flags & O_ACCMODE;
+    if (access != O_WRONLY && access != O_RDWR) _Exit(103);
+    if (fcntl(chd_record, F_SETFD, FD_CLOEXEC) < 0) _Exit(103);
     chd_write(chd_record, chd_header, sizeof chd_header - 1);
 }
 static void chd_part(void) {
