@@ -629,9 +629,13 @@ func (signals interrupts) runChild(cmd *exec.Cmd) (int, error) {
 	}
 }
 
-func (signals interrupts) execute(exe string, stderr io.Writer, args ...string) int {
+func (signals interrupts) execute(exe string, stderr io.Writer, record *os.File, args ...string) int {
 	cmd := exec.Command(exe, args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, stderr
+	if record != nil {
+		// The recording runtime takes the first extra file, descriptor 3.
+		cmd.ExtraFiles = []*os.File{record}
+	}
 	code, err := signals.runChild(cmd)
 	if cmd.Process == nil && code != 0 {
 		return code

@@ -88,6 +88,8 @@ func run(args []string, stderr io.Writer) int {
 
 var loadStoredResult = resultKey.load
 
+var testBeforeRecordedRun func() // Test hook after preparing the record file.
+
 func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
 	// Replay clears the link inputs below. Cache eligibility depends on the
 	// original command line.
@@ -195,16 +197,25 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		}
 	}
 	if outputs == nil {
+		var record *os.File
 		if options.record != "" {
 			if code := signals.pending(); code != 0 {
 				return code
 			}
-			if err := options.prepareRecord(true); err != nil {
+			record, err = options.prepareRecord(true)
+			if err != nil {
 				return usage(stderr, err)
 			}
+			// Preserve the program's exit code even if closing the record fails.
+			defer record.Close()
+			if testBeforeRecordedRun != nil {
+				testBeforeRecordedRun()
+			}
+			// 19.5: the path is still the only argument; the program writes
+			// only through the descriptor.
 			args = append(args, options.record)
 		}
-		code = signals.execute(exe, stderr, args...)
+		code = signals.execute(exe, stderr, record, args...)
 	} else {
 		code = signals.finishBuild(stderr, func() error { return outputs.exe.write(exe, true) })
 	}
@@ -385,7 +396,8 @@ func parseOptions(args []string) (options, error) {
 		return opts, errors.New("--replay conflicts with --record and --virtual-clock")
 	}
 	if opts.record != "" {
-		return opts, opts.prepareRecord(false)
+		_, err := opts.prepareRecord(false)
+		return opts, err
 	}
 	if !opts.hasExe {
 		opts.exe = strings.TrimSuffix(filepath.Base(opts.source), ".chi")
