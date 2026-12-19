@@ -114,8 +114,11 @@ func supervise(args []string) (int, error) {
 		mark:  fmt.Sprintf("CHIDOLI_SUPERVISED_%d_%d", os.Getpid(), time.Now().UnixNano()),
 		known: map[int]string{},
 	}
+	// A command found only through a relative entry of PATH (such as "."
+	// or an empty one) is refused: it would run a file of the directory the
+	// supervisor was started in, which may be a worktree an agent wrote.
 	path, err := exec.LookPath(command[0])
-	if err != nil && !errors.Is(err, exec.ErrDot) { // a relative entry of PATH is fine
+	if err != nil {
 		return notFound, err
 	}
 	// Signals with a handler, and those the Go runtime handles, get their

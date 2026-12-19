@@ -461,21 +461,33 @@ func TestSuperviseAnchorTooLate(t *testing.T) {
 	}
 }
 
-// A command found through a relative entry of PATH runs.
+// A command found only through a relative entry of PATH does not run.
 func TestSuperviseRelativePath(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "relative-command"), []byte("#!/bin/sh\nexit 6\n"), 0o700); err != nil {
+	ran := filepath.Join(dir, "ran")
+	if err := os.WriteFile(filepath.Join(dir, "relative-command"), []byte("#!/bin/sh\n: > ran\nexit 6\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	self, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := tool("supervise", strconv.Itoa(os.Getpid()), "0", "1", "--", "relative-command")
+	for _, entry := range []string{".", ""} {
+		cmd := tool("supervise", strconv.Itoa(os.Getpid()), "0", "1", "--", "relative-command")
+		cmd.Path, cmd.Dir = self, dir
+		cmd.Env = append(cmd.Env, "PATH="+entry+":"+os.Getenv("PATH"))
+		if got := status(t, cmd.Run()); got != 127 {
+			t.Errorf("PATH entry %q: exit %d, want 127", entry, got)
+		}
+		if _, err := os.Stat(ran); err == nil {
+			t.Fatalf("PATH entry %q: the command ran", entry)
+		}
+	}
+	// Named with a slash, the same file runs.
+	cmd := tool("supervise", strconv.Itoa(os.Getpid()), "0", "1", "--", "./relative-command")
 	cmd.Path, cmd.Dir = self, dir
-	cmd.Env = append(cmd.Env, "PATH=.:"+os.Getenv("PATH"))
 	if got := status(t, cmd.Run()); got != 6 {
-		t.Errorf("exit %d, want 6", got)
+		t.Errorf("./relative-command: exit %d, want 6", got)
 	}
 }
 
