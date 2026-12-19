@@ -434,6 +434,8 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY), err
 }
 
+var openReplacementForCleanup = os.OpenFile
+
 func replacementIdentity(temp *os.File) (os.FileInfo, *os.File, error) {
 	identity, err := temp.Stat()
 	if err != nil || runtime.GOOS != "darwin" {
@@ -443,29 +445,28 @@ func replacementIdentity(temp *os.File) (os.FileInfo, *os.File, error) {
 	// rejects symlinks, O_NONBLOCK avoids waiting on a FIFO, and SameFile
 	// rejects a different inode. The read-only descriptor can stay open
 	// after the writer closes, including when the executable is published.
-	file, err := os.OpenFile(temp.Name(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	// Reopening is optional because an inherited ACL can deny read access.
+	file, err := openReplacementForCleanup(temp.Name(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return identity, nil, err
+		return identity, nil, nil
 	}
 	info, err := file.Stat()
 	if err == nil && os.SameFile(info, identity) {
 		return identity, file, nil
 	}
 	file.Close()
-	if err == nil {
-		err = fmt.Errorf("temporary file changed after creation: %q", temp.Name())
-	}
-	return identity, nil, err
+	return identity, nil, nil
 }
 
 // Call without ForkLock held because ACL cleanup may start chmod.
 func removeCreatedFile(path string, identity os.FileInfo, file *os.File, emptyOnly bool) error {
-	return removeCreatedFileWithACL(path, identity, emptyOnly, os.Remove, func() error {
-		if file == nil {
-			return errors.New("missing created file descriptor for ACL cleanup")
+	var clearACL func() error
+	if file != nil {
+		clearACL = func() error {
+			return clearCreatedFileACL(file)
 		}
-		return clearCreatedFileACL(file)
-	})
+	}
+	return removeCreatedFileWithACL(path, identity, emptyOnly, os.Remove, clearACL)
 }
 
 func clearCreatedFileACL(file *os.File) error {
@@ -493,7 +494,7 @@ func removeCreatedFileWithACL(path string, identity os.FileInfo, emptyOnly bool,
 		return unlink(path)
 	}
 	err := remove()
-	if runtime.GOOS == "darwin" && errors.Is(err, os.ErrPermission) {
+	if runtime.GOOS == "darwin" && clearACL != nil && errors.Is(err, os.ErrPermission) {
 		// A file-inherited ACL can deny renaming and removing our own file.
 		matches, statErr := matchesCreatedFile()
 		if errors.Is(statErr, os.ErrNotExist) || (statErr == nil && !matches) {

@@ -692,6 +692,102 @@ func TestRemoveCreatedFileWithReadDenyACL(t *testing.T) {
 	checkAbsent(t, path)
 }
 
+func TestReplacementPublishesWithoutCleanupDescriptor(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires the macOS ACL cleanup path")
+	}
+	for _, scenario := range []string{"reopen refused", "different file"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir, err := resolvePath(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := testFile(t, filepath.Join(dir, "other"), "other", 0600)
+			previous := openReplacementForCleanup
+			t.Cleanup(func() { openReplacementForCleanup = previous })
+			var reopened []*os.File
+			var attempts int
+			checkClosed := func(file *os.File) {
+				if _, err := file.Stat(); !errors.Is(err, os.ErrClosed) {
+					t.Errorf("stat on rejected descriptor returned %v, want closed-file error", err)
+				}
+			}
+			openReplacementForCleanup = func(name string, flags int, mode os.FileMode) (*os.File, error) {
+				attempts++
+				if scenario == "reopen refused" {
+					return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrPermission}
+				}
+				file, err := previous(other, flags, mode)
+				if err == nil {
+					reopened = append(reopened, file)
+					t.Cleanup(func() { _ = file.Close() })
+				}
+				return file, err
+			}
+
+			path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+			out := outputFile{path: path, resolved: path}
+			input := readFunc(func(p []byte) (int, error) {
+				for _, file := range reopened {
+					checkClosed(file)
+				}
+				return copy(p, "compiled"), io.EOF
+			})
+			if fallback, err := out.replaceExecutable(input, 0100); fallback || err != nil {
+				t.Fatalf("build replacement returned fallback %t, error %v", fallback, err)
+			}
+			requireFileContents(t, path, "compiled")
+			checkBuildTemps(t, dir)
+
+			path = testFile(t, filepath.Join(dir, "main.chi"), "fn main(){}\n", 0600)
+			var stderr strings.Builder
+			if code := run([]string{"fmt", path}, &stderr); code != 0 {
+				t.Fatalf("fmt exited %d: %s", code, &stderr)
+			}
+			requireFileContents(t, path, "fn main() {}\n")
+			requireFileContents(t, other, "other")
+			if attempts != 2 || (scenario == "different file" && len(reopened) != 2) {
+				t.Fatalf("got %d reopen attempts and %d opened descriptors", attempts, len(reopened))
+			}
+			for _, file := range reopened {
+				checkClosed(file)
+			}
+		})
+	}
+}
+
+func TestReplaceExecutableReportsFailedRemovalWithoutCleanupDescriptor(t *testing.T) {
+	dir, err := resolvePath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+	requireInheritedDeleteACL(t, dir)
+	setTestACL(t, dir, "everyone deny read,file_inherit")
+	probe := testFile(t, filepath.Join(dir, "read-probe"), "", 0600)
+	if file, err := os.Open(probe); err == nil {
+		file.Close()
+		t.Skip("filesystem does not enforce inherited read denial")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+
+	out := outputFile{path: path, resolved: path}
+	input := readFunc(func(p []byte) (int, error) {
+		return copy(p, "partial executable"), io.ErrUnexpectedEOF
+	})
+	fallback, err := out.replaceExecutable(input, 0100)
+	var removeErr *os.PathError
+	if fallback || !errors.Is(err, io.ErrUnexpectedEOF) ||
+		!errors.As(err, &removeErr) || removeErr.Op != "remove" || !errors.Is(removeErr, os.ErrPermission) {
+		t.Fatalf("fallback = %t, error = %v, want the read and removal errors without fallback", fallback, err)
+	}
+	if err := os.Remove(removeErr.Path); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("removing the staging file again returned %v, want its delete ACL to remain", err)
+	}
+	requireFileContents(t, path, "old")
+}
+
 // Rule 12.2 removes a partially written executable staging file on failure.
 func TestReplaceExecutableCleansReplacementWithInheritedDeleteACL(t *testing.T) {
 	dir, err := resolvePath(t.TempDir())
