@@ -76,7 +76,7 @@ func newGateFixture() gateFixture {
 		holeTimeline:      "[" + fixtureCross(3) + "]",
 		faultTimeline:     "[" + fixtureCross(4) + "]",
 		deferredPath:      "[" + fixtureComment(51, "app/chidoli-agents", "Deferred to: v1.11.0 (#6)\r\nReason", 6) + "]",
-		"pulls/4":         fixturePull(4, ""),
+		"pulls/4":         fixturePull(4, "Fixes the fault of #3."),
 		"pulls/6":         fixturePull(6, "#999\n## Deferred improvements for later\n- #5 v1.11.0\n## Other\n#999"),
 		"pulls/7":         fixturePull(7, "## Deferred improvements\n| #5 | v1.11.0. |"),
 		"pulls/8":         fixturePull(8, ""),
@@ -222,6 +222,24 @@ func TestGateSearch(t *testing.T) {
 			f.check(t, false, 1, fmt.Sprintf("#%d linked to", tc.n))
 		})
 	}
+	// The audit's case: someone else's mention puts a merged pull request on
+	// the fault's timeline, but the pull request does not name the fault.
+	for _, tc := range []struct{ name, body string }{
+		{"fix that does not name the fault", "An unrelated change."},
+		{"fix that names a longer number", "Fixes #31."},
+		{"fix that names the fault only after its digits", "Fixes 3."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newGateFixture()
+			f.replace("pulls/4", "Fixes the fault of #3.", tc.body)
+			f.check(t, false, 1, "#3 has no merged fix")
+		})
+	}
+	t.Run("fix named in the title", func(t *testing.T) {
+		f := newGateFixture()
+		f.replace("pulls/4", `"body":"Fixes the fault of #3."`, `"title":"Fix #3","body":""`)
+		f.check(t, true, 0, "#3 has a merged fix")
+	})
 	t.Run("open alongside merged fix", func(t *testing.T) {
 		f := newGateFixture()
 		f.replace(donePath, "#8", "")
@@ -536,6 +554,8 @@ func TestGateSearchRecords(t *testing.T) {
 	f.add(inventory, fixtureIssue(9, "v1.11.0", "", "closed", 0, `"state_reason":"completed","created_at":"2026-01-01T00:00:00Z"`))
 	f["issues/9/comments"] = "[]"
 	f["issues/9/timeline"] = f[faultTimeline]
+	f.check(t, false, 1, "#9 has no merged fix")
+	f.replace("pulls/4", "#3.", "#3 and #9.")
 	f.check(t, true, 0, "#9 has a merged fix")
 	f.add(holeTimeline, fixtureCross(8))
 	f.add(faultTimeline, fixtureCross(8))
