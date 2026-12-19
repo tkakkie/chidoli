@@ -24,10 +24,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # The check comes from the base branch, never from the pull request,
+      # and the branch name reaches the shell only as a variable.
       - name: Check role paths
-        run: scripts/check-paths.sh "${{ github.head_ref }}" "origin/${{ github.base_ref }}"
+        env:
+          BRANCH: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git show "origin/$BASE_REF:scripts/check-paths.sh" > "$RUNNER_TEMP/check-paths.sh"
+          bash "$RUNNER_TEMP/check-paths.sh" "$BRANCH" "origin/$BASE_REF"
       - name: Check document sizes
-        run: scripts/check-docs.sh "origin/${{ github.base_ref }}"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: scripts/check-docs.sh "origin/$BASE_REF"
 
   go:
     runs-on: ubuntu-latest

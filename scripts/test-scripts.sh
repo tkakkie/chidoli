@@ -555,10 +555,13 @@ gone_now "$tmp/child" "and its child"
 hg="$tmp/hg"; mkdir -p "$hg/bin"
 cat > "$hg/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-[ "$1 $2" = "api --paginate" ] && [ "$4" = --jq ] || exit 1
-f="$HG_DATA/$(printf '%s' "$3" | tr / _)"
+[ "$1" = api ] || exit 1
+shift
+[ "$1" = --paginate ] && shift
+[ "$2" = --jq ] || exit 1
+f="$HG_DATA/$(printf '%s' "$1" | tr / _)"
 [ -f "$f" ] || exit 1
-jq -r "$5" < "$f"
+jq -r "$3" < "$f"
 STUB
 chmod +x "$hg/bin/gh"
 sha=0123456789abcdef0123456789abcdef01234567
@@ -566,10 +569,16 @@ old=89abcdef0123456789abcdef0123456789abcdef
 lab() { printf '{"event":"%s","actor":{"login":"%s"},"label":{"name":"%s"}}' "$1" "$2" "${3:-needs-human}"; }
 rev() { printf '{"state":"%s","user":{"login":"%s"},"commit_id":"%s"}' "$1" "$2" "$3"; }
 # gate <want> <name> <head ref> <needs-human> <events> <reviews> [VAR=value...]
+# The live pull request and the open pull requests of its head, unless a
+# case sets $live or $twins.
+live='{"state":"open","head":{"sha":"'$sha'"},"labels":[]}'
+twins='{"number":7,"state":"open"}'
 gate() {
   local want="$1" name="$2" ref="$3" nh="$4"
   printf '[%s]' "$5" > "$hg/repos_o_r_issues_7_events"
   printf '[%s]' "$6" > "$hg/repos_o_r_pulls_7_reviews"
+  printf '%s' "$live" > "$hg/repos_o_r_pulls_7"
+  printf '[%s]' "$twins" > "$hg/repos_o_r_commits_${sha}_pulls"
   shift 6
   expect "$want" "human-gate: $name" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
     HEAD_REF="$ref" HEAD_SHA=$sha NEEDS_HUMAN="$nh" "$@" scripts/human-gate.sh
@@ -592,6 +601,25 @@ gate 1 "human/ approved, needs-human removed by the App" human/x false "$(lab la
 gate 2 "no owner" impl/x false "" "" OWNER=
 gate 2 "an owner that is not a login" impl/x false "" "" 'OWNER=a"b'
 gate 2 "a head that is not a commit" impl/x false "" "" HEAD_SHA=abc
+live='{"state":"open","head":{"sha":"'$old'"},"labels":[]}'
+gate 1 "the head moved since the event" impl/x false "" ""
+live='{"state":"open","head":{"sha":"'$sha'"},"labels":[{"name":"needs-human"}]}'
+gate 1 "labeled needs-human now, not in the event" impl/x false "" ""
+live='{"state":"closed","head":{"sha":"'$sha'"},"labels":[]}'
+gate 1 "closed" impl/x false "" ""
+live='{"state":"open","head":{"sha":"'$sha'"},"labels":[]}'
+twins='{"number":7,"state":"open"},{"number":8,"state":"open"}'
+gate 1 "another open pull request on the same commit" impl/x false "" ""
+twins='{"number":7,"state":"open"},{"number":8,"state":"closed"}'
+gate 0 "a closed pull request on the same commit" impl/x false "" ""
+twins='{"number":7,"state":"open"}'
+# The workflows run the checks from the base, not from the pull request.
+grep -q 'ref: ${{ github.event.pull_request.base.sha }}' "$src/../.github/workflows/human-gate.yml" &&
+  ok "human-gate runs its script from the base commit" || bad "human-gate runs its script from the base commit"
+grep -q 'git show "origin/$BASE_REF:scripts/check-paths.sh"' "$src/../.github/workflows/ci.yml" &&
+  ok "the paths job runs check-paths.sh from the base" || bad "the paths job runs check-paths.sh from the base"
+grep -q 'github.head_ref }}"' "$src/../.github/workflows/ci.yml" &&
+  bad "no branch name is pasted into a shell" || ok "no branch name is pasted into a shell"
 rm -f "$hg/repos_o_r_issues_7_events"
 expect 1 "human-gate: events that cannot be read" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
   HEAD_REF=impl/x HEAD_SHA=$sha NEEDS_HUMAN=false scripts/human-gate.sh

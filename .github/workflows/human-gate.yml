@@ -19,8 +19,10 @@ jobs:
   human-gate:
     runs-on: ubuntu-latest
     steps:
+      # The script comes from the base commit, never from the pull request.
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: scripts/human-gate.sh
           sparse-checkout-cone-mode: false
       - name: Check that the maintainer let the pull request through

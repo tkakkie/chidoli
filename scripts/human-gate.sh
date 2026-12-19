@@ -6,7 +6,14 @@
 # - if needs-human was ever on it, its last label event is the owner's
 #   removal (a removal by the App or anyone else does not count);
 # - a human/ branch, which check-paths.sh lets change every path, also needs
-#   the owner's approval of its head commit, their latest review.
+#   the owner's approval of its head commit, their latest review;
+# - the pull request is open, its head is still the commit this run judges
+#   (read live, not from the event), and no other open pull request has
+#   that commit, since a check result belongs to the commit.
+# The workflow runs this script from the base commit, so a pull request
+# cannot change the check it is judged by. The maintainer's own human/
+# pull requests, which GitHub does not let them approve, merge by their
+# bypass of the rules, as before.
 # Usage: scripts/human-gate.sh, with REPO (owner/name), PR (number), OWNER
 # (login), HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or false) set, and gh
 # able to read the pull request.
@@ -22,6 +29,15 @@ if ! [[ "${REPO:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "${PR:-}" =~ ^[1-9][
 fi
 
 [ "$NEEDS_HUMAN" = false ] || fail "Labeled needs-human: waiting for the maintainer to remove the label."
+
+live=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.head.sha) \([.labels[].name] | index("needs-human") != null)"') ||
+  fail "Cannot read #$PR."
+[ "$live" = "open $HEAD_SHA false" ] ||
+  fail "#$PR is not open at $HEAD_SHA without needs-human now ($live); a later run decides."
+others=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[] | select(.state == "open") | .number') ||
+  fail "Cannot read the pull requests of $HEAD_SHA."
+[ "$(printf '%s\n' "$others" | sed '/^$/d' | sort -u | tr '\n' ' ')" = "$PR " ] ||
+  fail "Other open pull requests share $HEAD_SHA: $(printf '%s' "$others" | tr '\n' ' ')"
 
 events=$(gh api --paginate "repos/$REPO/issues/$PR/events" --jq '.[]
   | select((.event == "labeled" or .event == "unlabeled") and .label.name == "needs-human")
