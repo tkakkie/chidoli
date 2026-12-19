@@ -576,13 +576,19 @@ gone_now "$tmp/child" "and its child"
 hg="$tmp/hg"; mkdir -p "$hg/bin"
 cat > "$hg/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+# A path with a file <path>.2 has a second page, read only with
+# --paginate; a file <path>.fail makes the read print its first page and
+# then fail, as a failure on a later page would.
 [ "$1" = api ] || exit 1
 shift
-[ "$1" = --paginate ] && shift
+pg=false; [ "$1" = --paginate ] && { pg=true; shift; }
 [ "$2" = --jq ] || exit 1
 f="$HG_DATA/$(printf '%s' "$1" | tr / _)"
 [ -f "$f" ] || exit 1
 jq -r "$3" < "$f"
+[ -f "$f.fail" ] && exit 1
+if [ -f "$f.2" ] && $pg; then jq -r "$3" < "$f.2"; fi
+exit 0
 STUB
 chmod +x "$hg/bin/gh"
 sha=0123456789abcdef0123456789abcdef01234567
@@ -653,6 +659,15 @@ twins='{"number":8,"state":"closed","head":{"sha":"'$old'"}},{"number":7,"head":
 gate 0 "closed pull requests with other heads" impl/x false "" ""
 twins='{"number":8,"state":"closed","head":{"sha":"'$sha'"}}'
 gate 1 "the pull request itself not listed" impl/x false "" ""
+twins='{"number":8,"head":{"sha":"'$old'"}}'
+gate 1 "no pull request with the head" impl/x false "" ""
+twins='{"number":7,"head":{"sha":"'$sha'"}}'
+printf '[%s]' '{"number":8,"state":"closed","head":{"sha":"'$sha'"}}' > "$hg/repos_o_r_pulls?state=all&per_page=100.2"
+gate 1 "a twin on the second page" impl/x false "" ""
+rm -f "$hg/repos_o_r_pulls?state=all&per_page=100.2"
+: > "$hg/repos_o_r_pulls?state=all&per_page=100.fail"
+gate 1 "a listing that fails after its first page" impl/x false "" ""
+rm -f "$hg/repos_o_r_pulls?state=all&per_page=100.fail"
 twins='{"number":7,"state":"open","head":{"sha":"'$sha'"}}'
 rm -f "$hg/repos_o_r_pulls?state=all&per_page=100"
 expect 1 "human-gate: pull requests that cannot be listed" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
