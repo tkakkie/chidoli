@@ -9,10 +9,10 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func (g *cGenerator) expression(e ast.Expr) string {
-	e = ungroup(e)
-	info := g.info(e)
-	t := info.typ
+func (g *generator) expression(e ast.Expr) string {
+	e = Ungroup(e)
+	info := g.program.Expression(e)
+	t := info.Type
 	at := e.Position()
 	// exhaustiveness: omit *Group
 	switch n := e.(type) {
@@ -35,10 +35,10 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		g.live = live // The load is now in a temporary.
 		return value
 	case *ast.Literal:
-		return g.literal(at, t, n.Token, info.number)
+		return g.literal(at, t, n.Token, info.Number)
 	case *ast.Unary:
-		if foldedLiteral(n) != nil {
-			return g.storage(at, t, g.scalar(t, info.number))
+		if FoldedLiteral(n) {
+			return g.storage(at, t, g.scalar(t, info.Number))
 		}
 		a := g.expression(n.Value)
 		switch n.Op.Kind {
@@ -47,7 +47,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		case "~":
 			return g.storage(at, t, fmt.Sprintf("(%s)(~(uint64_t)%s)", g.cType(t), a))
 		case "-":
-			if g.program.checks[at]&overflowCheck != 0 {
+			if g.program.Checks(at)&OverflowCheck != 0 {
 				return g.checkedArithmetic(t, at, "sub", "0", a)
 			}
 			return g.storage(at, t, "-"+a)
@@ -60,7 +60,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		var left ast.Expr
 		for {
 			stack = append(stack, n)
-			left = ungroup(n.Left)
+			left = Ungroup(n.Left)
 			child, ok := left.(*ast.Binary)
 			if !ok {
 				break
@@ -94,10 +94,10 @@ func (g *cGenerator) expression(e ast.Expr) string {
 	}
 }
 
-func (g *cGenerator) binaryExprCode(n *ast.Binary, a string) string {
+func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
 	if n.Op.Kind == "and" || n.Op.Kind == "or" {
 		at := n.Op.Position
-		r := g.storage(at, g.info(n).typ, a)
+		r := g.storage(at, g.program.Expression(n).Type, a)
 		test, end := r, g.temp()
 		if n.Op.Kind == "and" {
 			test = "!" + test
@@ -108,10 +108,10 @@ func (g *cGenerator) binaryExprCode(n *ast.Binary, a string) string {
 		return r
 	}
 	b := g.expression(n.Right)
-	return g.binaryCode(n.Op, g.info(n.Left).typ, a, b)
+	return g.binaryCode(n.Op, g.program.Expression(n.Left).Type, a, b)
 }
 
-func (g *cGenerator) literal(at lexer.Position, t *checkedType, token lexer.Token, bits uint64) string {
+func (g *generator) literal(at lexer.Position, t Type, token lexer.Token, bits uint64) string {
 	switch token.Kind {
 	case "true", "false":
 		return g.storage(at, t, token.Text)
@@ -132,15 +132,15 @@ func (g *cGenerator) literal(at lexer.Position, t *checkedType, token lexer.Toke
 // access emits a C designator. Each index is evaluated and checked once.
 // When the receiver is already a place, forming the designator reads no value.
 // The caller restores g.live only after emitting the last use of the designator.
-func (g *cGenerator) access(e ast.Expr, mode lexer.Kind) string {
-	e = ungroup(e)
+func (g *generator) access(e ast.Expr, mode lexer.Kind) string {
+	e = Ungroup(e)
 	if n, ok := e.(*ast.Name); ok {
 		return g.nameAccess(n)
 	}
 	return g.postfix(e, mode)
 }
 
-func (g *cGenerator) nameAccess(n *ast.Name) string {
+func (g *generator) nameAccess(n *ast.Name) string {
 	if access := g.paramAccess[n.Token.Text]; access != "" {
 		return access
 	}
@@ -149,7 +149,7 @@ func (g *cGenerator) nameAccess(n *ast.Name) string {
 
 // Each step either extends a designator or loads a value from it. Keep the
 // designator in a builder so extending a deep place does not copy its prefix.
-func (g *cGenerator) postfix(e ast.Expr, mode lexer.Kind) string {
+func (g *generator) postfix(e ast.Expr, mode lexer.Kind) string {
 	load := mode == ""
 	if load {
 		mode = "ref"
@@ -165,7 +165,7 @@ func (g *cGenerator) postfix(e ast.Expr, mode lexer.Kind) string {
 	var designator strings.Builder
 descend:
 	for {
-		e = ungroup(e)
+		e = Ungroup(e)
 		var base ast.Expr
 		// exhaustiveness: omit *Group
 		switch n := e.(type) {
@@ -187,7 +187,7 @@ descend:
 			panic("unexpected expression syntax")
 		}
 		stack = append(stack, step{e, load})
-		e, load = base, !g.info(base).place
+		e, load = base, !g.program.Expression(base).Place
 	}
 	for i := len(stack) - 1; i >= 0; i-- {
 		step := stack[i]
@@ -198,15 +198,15 @@ descend:
 		switch n := step.node.(type) {
 		case *ast.Field:
 			at = n.Dot
-			base := g.info(n.Base).typ
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind arenaKind unionKind distinctKind optionKind resultKind
-			switch base.kind {
-			case arrayKind:
+			base := g.program.Expression(n.Base).Type
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+			switch base.Kind() {
+			case ArrayKind:
 				designator.Reset()
-				fmt.Fprintf(&designator, "(int64_t)%d", base.length)
-			case stringKind, sliceKind, listKind:
+				fmt.Fprintf(&designator, "(int64_t)%d", base.Length())
+			case StringKind, SliceKind, ListKind:
 				designator.WriteString(".len")
-			case structKind:
+			case StructKind:
 				designator.WriteString(".")
 				designator.WriteString(user(n.Name.Text))
 			default:
@@ -224,7 +224,7 @@ descend:
 			panic("unexpected postfix syntax")
 		}
 		if step.load {
-			temp := g.storage(at, g.info(step.node).typ, designator.String())
+			temp := g.storage(at, g.program.Expression(step.node).Type, designator.String())
 			if i == 0 {
 				return temp
 			}
@@ -237,8 +237,8 @@ descend:
 
 // Keep only the address of the checked element across the next index.
 // Taking its address reads no element, even through a ref or a list.
-func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string) {
-	typ := g.paramType(mode, g.info(n).typ)
+func (g *generator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string) {
+	typ := g.paramType(mode, g.program.Expression(n).Type)
 	// Clang can defer even typed address calculations past calls, spilling
 	// each small result in a full register slot (14.7). Reuse one volatile
 	// slot per live place. The pointed-to data stays ordinary.
@@ -258,27 +258,27 @@ func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Buil
 	fmt.Fprintf(d, "(*(%s)%s)", typ, *address)
 }
 
-func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
+func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 	i := g.expression(n.Index)
-	base := g.info(n.Base).typ
-	check := g.program.checks[n.Open]&boundsCheck != 0
-	if check && base.array() && base.length == 0 {
+	base := g.program.Expression(n.Base).Type
+	check := g.program.Checks(n.Open)&BoundsCheck != 0
+	if check && base.Kind() == ArrayKind && base.Length() == 0 {
 		g.stop("R0201", n.Open, "index out of bounds")
 		// Supply a designator for subsequent dead C without accessing a
 		// member absent from the zero-length representation.
 		designator.Reset()
-		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.info(n).typ))
+		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.program.Expression(n).Type))
 		return
 	}
-	if check && !g.info(n.Index).typ.unsigned {
+	if check && !g.program.Expression(n.Index).Type.Unsigned() {
 		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
 	}
 	var length, elements string
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arenaKind unionKind distinctKind optionKind resultKind
-	switch base.kind {
-	case arrayKind:
-		length, elements = strconv.FormatInt(base.length, 10), ".e["
-	case stringKind, sliceKind, listKind:
+	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+	switch base.Kind() {
+	case ArrayKind:
+		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
+	case StringKind, SliceKind, ListKind:
 		elements = ".p["
 		if check {
 			length = "(uint64_t)" + designator.String() + ".len"
@@ -294,99 +294,99 @@ func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 	designator.WriteByte(']')
 }
 
-func (g *cGenerator) checkedArithmetic(t *checkedType, at lexer.Position, op, a, b string) string {
+func (g *generator) checkedArithmetic(t Type, at lexer.Position, op, a, b string) string {
 	r := g.storage(at, t, "")
 	g.guard(fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, a, b, r),
 		"R0101", at, "integer overflow")
 	return r
 }
 
-func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) string {
-	t = t.underlying()
+func (g *generator) binaryCode(op lexer.Token, t Type, a, b string) string {
+	t = t.Underlying()
 	at := op.Position
 	switch op.Kind {
 	case "+", "-", "*":
-		if g.program.checks[at]&overflowCheck != 0 {
+		if g.program.Checks(at)&OverflowCheck != 0 {
 			arithmeticOp := map[lexer.Kind]string{"+": "add", "-": "sub", "*": "mul"}[op.Kind]
 			return g.checkedArithmetic(t, at, arithmeticOp, a, b)
 		}
 	case "/", "%":
-		checks := g.program.checks[at]
-		if checks&zeroCheck != 0 {
+		checks := g.program.Checks(at)
+		if checks&ZeroCheck != 0 {
 			g.guard(b+" == 0", "R0102", at, "division by zero")
 		}
-		if checks&overflowCheck != 0 {
-			g.guard(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.bits, b), "R0101", at, "integer overflow")
+		if checks&OverflowCheck != 0 {
+			g.guard(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.Bits(), b), "R0101", at, "integer overflow")
 		}
 	case "<<", ">>":
 		return g.shiftCode(t, at, a, b, op.Kind == ">>")
 	case "&", "|", "^":
 		return g.storage(at, t, fmt.Sprintf("(%s)(%s %s %s)", g.cType(t), a, op.Kind, b))
 	case "==", "!=", "<", "<=", ">", ">=":
-		return g.storage(at, primitives["bool"], fmt.Sprintf("%s %s %s", a, op.Kind, b))
+		return g.storage(at, BoolType(), fmt.Sprintf("%s %s %s", a, op.Kind, b))
 	default:
 		panic("unexpected binary operator")
 	}
 	return g.storage(at, t, fmt.Sprintf("%s %s %s", a, op.Kind, b))
 }
 
-func (g *cGenerator) shiftCode(t *checkedType, at lexer.Position, a, b string, right bool) string {
-	t = t.underlying()
-	checks := g.program.checks[at]
-	if checks&shiftCheck != 0 {
-		g.guard(fmt.Sprintf("%s >= %d", b, t.bits), "R0103", at, "shift amount out of range")
+func (g *generator) shiftCode(t Type, at lexer.Position, a, b string, right bool) string {
+	t = t.Underlying()
+	checks := g.program.Checks(at)
+	if checks&ShiftCheck != 0 {
+		g.guard(fmt.Sprintf("%s >= %d", b, t.Bits()), "R0103", at, "shift amount out of range")
 	}
 	if right {
 		return g.storage(at, t, fmt.Sprintf("%s >> (int)%s", a, b))
 	}
 	r := g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s << (int)%s)", g.cType(t), a, b))
-	if checks&overflowCheck != 0 {
+	if checks&OverflowCheck != 0 {
 		cond := fmt.Sprintf("(%s >> (int)%s) != %s", r, b, a)
-		if t.unsigned {
-			cond = fmt.Sprintf("%s > 0 && ((uint64_t)%s >> (%d - (int)%s)) != 0", b, a, t.bits, b)
+		if t.Unsigned() {
+			cond = fmt.Sprintf("%s > 0 && ((uint64_t)%s >> (%d - (int)%s)) != 0", b, a, t.Bits(), b)
 		}
 		g.guard(cond, "R0101", at, "integer overflow")
 	}
 	return r
 }
 
-func (g *cGenerator) conversion(to, from *checkedType, at lexer.Position, a string) string {
-	if g.program.checks[at]&conversionCheck == 0 {
+func (g *generator) conversion(to, from Type, at lexer.Position, a string) string {
+	if g.program.Checks(at)&ConversionCheck == 0 {
 		return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
 	}
-	if from.kind == floatKind {
+	if from.Kind() == FloatKind {
 		trunc := "trunc"
-		if from.bits == 32 {
+		if from.Bits() == 32 {
 			trunc = "truncf"
 		}
 		a = g.storage(at, from, fmt.Sprintf("%s(%s)", trunc, a))
-		lo, hi := "0.0", fmt.Sprintf("0x1p%d", to.bits)
-		if !to.unsigned {
-			hi = fmt.Sprintf("0x1p%d", to.bits-1)
+		lo, hi := "0.0", fmt.Sprintf("0x1p%d", to.Bits())
+		if !to.Unsigned() {
+			hi = fmt.Sprintf("0x1p%d", to.Bits()-1)
 			lo = "-" + hi
 		}
-		if from.bits == 32 {
+		if from.Bits() == 32 {
 			lo += "f"
 			hi += "f"
 		}
 		g.guard(fmt.Sprintf("isnan(%s) || !(%s <= %s && %s < %s)", a, lo, a, a, hi),
 			"R0104", at, "conversion out of range")
 	} else {
-		low, high := integerConversionLimits(to, from)
-		if low && to.unsigned {
+		low, high := IntegerConversionLimits(to, from)
+		if low && to.Unsigned() {
 			g.guard(a+" < 0", "R0104", at, "conversion out of range")
 		} else if low {
-			g.guard(fmt.Sprintf("%s < INT%d_MIN", a, to.bits), "R0104", at, "conversion out of range")
+			g.guard(fmt.Sprintf("%s < INT%d_MIN", a, to.Bits()), "R0104", at, "conversion out of range")
 		}
 		if high {
-			limit := fmt.Sprintf("INT%d_MAX", to.bits)
-			if to.unsigned {
-				limit = fmt.Sprintf("UINT%d_MAX", to.bits)
+			limit := fmt.Sprintf("INT%d_MAX", to.Bits())
+			if to.Unsigned() {
+				limit = fmt.Sprintf("UINT%d_MAX", to.Bits())
 			}
 			// Keep signed negative values on the signed side of the comparison
 			// unless a preceding check has already ruled them out.
 			lhs := a
-			if from.unsigned || to.unsigned {
+			if from.Unsigned() || to.Unsigned() {
 				lhs = "(uint64_t)" + a
 			}
 			g.guard(fmt.Sprintf("%s > %s", lhs, limit), "R0104", at, "conversion out of range")
@@ -395,40 +395,27 @@ func (g *cGenerator) conversion(to, from *checkedType, at lexer.Position, a stri
 	return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
 }
 
-func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
+func (g *generator) callCode(n *ast.Call, t Type) string {
 	at, name := n.Callee.Position, n.Callee.Text
-	if fn, ok := g.program.names[name].(*ast.Function); ok {
-		return g.userCall(fn, t, at, n.Args, false)
+	if params, external, ok := g.program.Callee(name); ok {
+		return g.userCall(name, params, t, at, n.Args, external)
 	}
-	if ext, ok := g.program.names[name].(*ast.Extern); ok {
-		return g.userCall(externalHead(ext), t, at, n.Args, true)
-	}
-	b := builtins[name]
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
-		p := b.param(i)
-		if p.utf8Bytes {
-			p.typ = g.program.byteSlice
-		}
-		info := g.info(e.Value)
-		if p.mode == "" && b.borrowString && info.typ.kind == stringKind {
-			p = builtinParam{mode: "ref", typ: stringType}
-		}
-		if (p.mode != "") != info.borrowed || (p.mode == "mut") != (e.Mut.Line != 0) {
+		info := g.program.Expression(e.Value)
+		mode, want := g.program.BuiltinParam(name, i, info.Type)
+		if (mode != "") != info.Borrowed || (mode == "mut") != (e.Mut.Line != 0) {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))
 		}
-		if p.mode == "" {
+		if mode == "" {
 			args[i] = g.expression(e.Value)
 			continue
 		}
-		if p.typ == anyList {
-			p.typ = info.typ
-		}
-		args[i] = g.borrow(e.Value, p.mode, p.typ)
+		args[i] = g.borrow(e.Value, mode, want)
 	}
-	if g.program.conversionType(name) != nil {
-		from := g.info(n.Args[0].Value).typ
-		if t.kind == distinctKind || from.kind == distinctKind {
+	if g.program.IsConversion(name) {
+		from := g.program.Expression(n.Args[0].Value).Type
+		if t.Kind() == DistinctKind || from.Kind() == DistinctKind {
 			return args[0]
 		}
 		return g.conversion(t, from, at, args[0])
@@ -444,10 +431,10 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	case "checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem":
 		return g.checkedOption(at, t, strings.TrimPrefix(name, "checked_"), args[0], args[1])
 	case "saturating_add", "saturating_sub", "saturating_mul":
-		return g.saturating(at, t.underlying(), strings.TrimPrefix(name, "saturating_"), args[0], args[1])
+		return g.saturating(at, t.Underlying(), strings.TrimPrefix(name, "saturating_"), args[0], args[1])
 	case "print":
-		argType := g.info(n.Args[0].Value).typ
-		if argType.kind == stringKind {
+		argType := g.program.Expression(n.Args[0].Value).Type
+		if argType.Kind() == StringKind {
 			g.emit(at, "chd_print_str(%s);", args[0])
 		} else {
 			g.emit(at, "chd_print_%s(%s);", primitiveName(argType), args[0])
@@ -460,7 +447,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		bytes := args[1]
 		g.guard(fmt.Sprintf("!chd_is_utf8(%s.p, %s.len)", bytes, bytes), "R0505", at, "invalid UTF-8")
 		count := bytes + ".len"
-		p := g.allocate(at, primitives["u8"], args[0], count)
+		p := g.allocate(at, t.Elem(), args[0], count)
 		g.emit(at, "if (%s != 0) memcpy(%s, %s.p, (size_t)%s);", count, p, bytes, count)
 		return g.viewHeader(at, t, p, count)
 	case "append":
@@ -480,11 +467,11 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	case "zeroed":
 		return g.zeroed(at, t)
 	case "filled":
-		if t.length == 0 {
+		if t.Length() == 0 {
 			return g.zeroed(at, t)
 		}
 		r, i := g.storage(at, t, ""), g.temp()
-		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.length, i, r, i, args[0])
+		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.Length(), i, r, i, args[0])
 		return r
 	case "clock_ns":
 		g.calls++
@@ -505,17 +492,17 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	return ""
 }
 
-func (g *cGenerator) zeroed(at lexer.Position, t *checkedType) string {
-	t = t.underlying()
-	// exhaustiveness: omit unknownKind stringKind sliceKind listKind arenaKind distinctKind
-	switch t.kind {
-	case boolKind:
+func (g *generator) zeroed(at lexer.Position, t Type) string {
+	t = t.Underlying()
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind
+	switch t.Kind() {
+	case BoolKind:
 		return g.storage(at, t, "false")
-	case floatKind:
+	case FloatKind:
 		return g.storage(at, t, "0.0")
-	case integerKind:
+	case IntegerKind:
 		return g.storage(at, t, "0")
-	case arrayKind, structKind, unionKind, optionKind, resultKind:
+	case ArrayKind, StructKind, UnionKind, OptionKind, ResultKind:
 		r := g.storage(at, t, "")
 		g.emit(at, "memset(&%s, 0, sizeof %s);", r, r)
 		return r
@@ -525,22 +512,22 @@ func (g *cGenerator) zeroed(at lexer.Position, t *checkedType) string {
 }
 
 // Construct headers by assignment so they fit even in the deepest block.
-func (g *cGenerator) viewHeader(at lexer.Position, t *checkedType, p, length string) string {
+func (g *generator) viewHeader(at lexer.Position, t Type, p, length string) string {
 	r := g.storage(at, t, "")
 	g.emit(at, "%s.p = %s; %s.len = %s;", r, p, r, length)
 	return r
 }
 
-func (g *cGenerator) allocate(at lexer.Position, elem *checkedType, arena, count string) string {
+func (g *generator) allocate(at lexer.Position, elem Type, arena, count string) string {
 	p, element := g.temp(), g.cType(elem)
 	g.emit(at, "%s *%s = chd_alloc(%s, %s, sizeof(%s), _Alignof(%s), %d, %d);",
 		element, p, arena, count, element, element, at.Line, at.Column)
 	return p
 }
 
-func (g *cGenerator) allocationCode(at lexer.Position, name string, t *checkedType, args []string) string {
+func (g *generator) allocationCode(at lexer.Position, name string, t Type, args []string) string {
 	n := args[1]
-	p := g.allocate(at, t.elem, args[0], n)
+	p := g.allocate(at, t.Elem(), args[0], n)
 	switch name {
 	case "alloc_list":
 		r := g.viewHeader(at, t, p, "0")
@@ -557,13 +544,13 @@ func (g *cGenerator) allocationCode(at lexer.Position, name string, t *checkedTy
 	return g.viewHeader(at, t, p, n)
 }
 
-func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) string {
+func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want Type) string {
 	// All paths materialize the pointer or view before the next argument.
 	live := g.live
 	defer func() { g.live = live }()
-	info := g.info(e)
+	info := g.program.Expression(e)
 	var base string
-	if info.place {
+	if info.Place {
 		base = g.access(e, mode)
 	} else {
 		base = g.expression(e)
@@ -574,20 +561,20 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) stri
 		p := g.temp()
 		g.emit(at, "%s %s = &%s;", g.paramType(mode, want), p, base)
 		return p
-	case want.kind == sliceKind && info.typ.array():
+	case want.Kind() == SliceKind && info.Type.Kind() == ArrayKind:
 		p := "NULL"
-		if info.typ.length != 0 {
+		if info.Type.Length() != 0 {
 			p = "&" + base + ".e[0]"
 			if mode == "ref" {
 				// A read-only slice can view an array that is const in C.
-				p = fmt.Sprintf("(%s *)%s", g.cType(want.elem), p)
+				p = fmt.Sprintf("(%s *)%s", g.cType(want.Elem()), p)
 			}
 		}
-		return g.viewHeader(at, want, p, strconv.FormatInt(info.typ.length, 10))
-	case want.kind == sliceKind && info.typ.kind == listKind:
+		return g.viewHeader(at, want, p, strconv.FormatInt(info.Type.Length(), 10))
+	case want.Kind() == SliceKind && info.Type.Kind() == ListKind:
 		return g.viewHeader(at, want, base+".p", base+".len")
 	default:
-		if info.place {
+		if info.Place {
 			return g.storage(at, want, base)
 		}
 		return base
@@ -598,7 +585,7 @@ func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want *checkedType) stri
 // structs after the first calls to bound the cost of compiling long bodies.
 const dedicatedParameterCalls = 64
 
-func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Position, args []ast.Argument, external bool) string {
+func (g *generator) userCall(name string, parameters Parameters, t Type, at lexer.Position, args []ast.Argument, external bool) string {
 	g.calls++
 	g.userCalls++
 	// Decide before recursing into arguments, which count as calls too.
@@ -611,24 +598,24 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 		var params string
 		if !shared {
 			params = g.temp()
-			g.emit(at, "%s %s;", paramsType(fn.Name.Text), params)
+			g.emit(at, "%s %s;", paramsType(name), params)
 		}
 		for i, a := range args {
-			p := fn.Params[i]
+			param, mode, want := g.program.Parameter(parameters, i)
 			var value string
-			if p.Mode.Kind == "" {
+			if mode == "" {
 				value = g.expression(a.Value)
 			} else {
-				value = g.borrow(a.Value, p.Mode.Kind, g.program.types[p.Type])
+				value = g.borrow(a.Value, mode, want)
 			}
 			if shared && i == 0 {
 				// The struct is live from its first store through the call.
 				// A call in the first argument can still use this slot.
 				// Propagation abandons the pending call before running defers.
-				slots = g.callSlots[fn.Name.Text]
+				slots = g.callSlots[name]
 				if slots == nil {
 					slots = &parameterSlots{}
-					g.callSlots[fn.Name.Text] = slots
+					g.callSlots[name] = slots
 				}
 				if slots.live == len(slots.names) {
 					slots.names = append(slots.names, g.temp())
@@ -636,11 +623,11 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 				params = slots.names[slots.live]
 				slots.live++
 			}
-			g.emit(at, "%s.%s = %s;", params, user(p.Name.Text), value)
+			g.emit(at, "%s.%s = %s;", params, user(param), value)
 		}
 		arg = "&" + params
 	}
-	cost := costName(fn)
+	cost := costName(name)
 	if external && g.Replay {
 		g.emit(at, "chd_location(%d, %d);", at.Line, at.Column)
 	}
@@ -648,9 +635,9 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 		g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
 		g.emit(at, "chd_used += %s;", cost)
 	}
-	call := fmt.Sprintf("%s(%s)", user(fn.Name.Text), arg)
+	call := fmt.Sprintf("%s(%s)", user(name), arg)
 	var r string
-	if t == nil {
+	if t == (Type{}) {
 		g.emit(at, "%s;", call)
 	} else {
 		r = g.storage(at, t, call)
@@ -666,8 +653,8 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 
 // The destination width of the overflow builtin is the operand width,
 // including for types that C would promote before the operation.
-func (g *cGenerator) checkedOption(at lexer.Position, option *checkedType, op, a, b string) string {
-	t := option.elem.underlying()
+func (g *generator) checkedOption(at lexer.Position, option Type, op, a, b string) string {
+	t := option.Elem().Underlying()
 	r := g.storage(at, option, "")
 	var value string
 	switch op {
@@ -676,8 +663,8 @@ func (g *cGenerator) checkedOption(at lexer.Position, option *checkedType, op, a
 		g.emit(at, "%s.tag = !__builtin_%s_overflow(%s, %s, &%s);", r, op, a, b, value)
 	case "div", "rem":
 		valid := b + " != 0"
-		if !t.unsigned {
-			valid += fmt.Sprintf(" && !(%s == INT%d_MIN && %s == -1)", a, t.bits, b)
+		if !t.Unsigned() {
+			valid += fmt.Sprintf(" && !(%s == INT%d_MIN && %s == -1)", a, t.Bits(), b)
 		}
 		g.emit(at, "%s.tag = %s;", r, valid)
 		operator := "/"
@@ -692,17 +679,17 @@ func (g *cGenerator) checkedOption(at lexer.Position, option *checkedType, op, a
 	return r
 }
 
-func (g *cGenerator) saturating(at lexer.Position, t *checkedType, op, a, b string) string {
+func (g *generator) saturating(at lexer.Position, t Type, op, a, b string) string {
 	r := g.storage(at, t, "")
 	limit := "0"
-	if !t.unsigned {
+	if !t.Unsigned() {
 		negative := a + " < 0"
 		if op == "mul" {
 			negative = fmt.Sprintf("(%s < 0) != (%s < 0)", a, b)
 		}
-		limit = fmt.Sprintf("%s ? INT%d_MIN : INT%d_MAX", negative, t.bits, t.bits)
+		limit = fmt.Sprintf("%s ? INT%d_MIN : INT%d_MAX", negative, t.Bits(), t.Bits())
 	} else if op != "sub" {
-		limit = fmt.Sprintf("UINT%d_MAX", t.bits)
+		limit = fmt.Sprintf("UINT%d_MAX", t.Bits())
 	}
 	g.emit(at, "if (__builtin_%s_overflow(%s, %s, &%s)) %s = %s;", op, a, b, r, r, limit)
 	return r

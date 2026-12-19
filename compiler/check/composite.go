@@ -43,7 +43,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	return false
 }
 
-func (c *checkedProgram) conversionType(name string) *checkedType {
+func (c *Program) conversionType(name string) *checkedType {
 	if d, ok := c.names[name].(*ast.Distinct); ok {
 		return c.records[d]
 	}
