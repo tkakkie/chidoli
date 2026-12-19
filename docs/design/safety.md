@@ -16,7 +16,10 @@ There is no standalone reference type like `&T`. Borrowing is expressed by
 argument modes and by local views.
 
 Managed types are created where they are declared and never returned from a
-function. They are initialized by passing them with `mut` to a function.
+function. In v0.0.3 the only one is `Arena`, created with its size by an
+`arena` block. A function gets one only through a `mut` parameter, which lets
+it change a value the caller has already initialized: a call never initializes
+its argument (8.1 of v0.0.3).
 Structs that contain a `Pool` are allowed from v0.0.4, and such a struct is
 itself a managed type.
 
