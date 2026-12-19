@@ -73,7 +73,7 @@ if [ "$(uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
 fi
 
 home=$(cd "$HOME" && pwd -P)
-cache="$home/Library/Caches/chidoli-isolated"
+cache="$home/Library/Caches/chidoli-isolated/$mode"
 mkdir -p "$cache/go-build" "$cache/gopath"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidoli-isolated.XXXXXX")
 tmp=$(cd "$tmp" && pwd -P)
@@ -105,27 +105,42 @@ common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
 # to read (its common .git directory, or the checkout itself).
 repo=$(dirname "$common")
 
-# One directory may be read and written for the agent's own login.
-# The agent's own login directory: read in full, written only where its
-# CLI keeps sessions and tokens. Settings and instructions that the CLI
-# would later act on outside the sandbox stay read-only.
+# The agent's own login directory is read in full but written only where
+# its CLI keeps sessions, logs and tokens (an allow list): its settings,
+# instructions, memories, plugins and programs, which it would later use
+# outside the sandbox, stay read-only.
 state1="$tmp/none1"
-state2="$tmp/none2"
+statewrite=""
+re_home=$(printf '%s' "$home" | sed 's/[][\\.*^$+?(){}|]/\\&/g')
 case "$mode" in
-  codex) state1="$home/.codex"; state2="$home/.codex" ;;
-  agy) state1="$home/.gemini"; state2="$home/.gemini/antigravity-cli" ;;
+  codex)
+    state1="$home/.codex"
+    d="$re_home/\\.codex"
+    statewrite="(allow file-write*
+  (regex #\"^$d/(sessions|archived_sessions|log|tmp|\\.tmp|cache|sqlite|state|thread-writer-locks|attachments|ipc|rollout-migrations)(/|$)\")
+  (regex #\"^$d/(logs|state|thread_history|turn_metadata|queue|goals)_[0-9]+\\.sqlite(-shm|-wal|-journal)?$\")
+  (regex #\"^$d/(auth\\.json|auth\\.json\\.lock|auth\\.lock|installation_id|models_cache\\.json|session_index\\.jsonl|session_index\\.jsonl\\.lock|\\.sqlite-maintenance\\.lock)$\")
+  (regex #\"^$d/\\.codex-global-state\\.(json|json\\.bak|sqlite)(-shm|-wal|-journal)?$\"))"
+    ;;
+  agy)
+    state1="$home/.gemini"
+    d="$re_home/\\.gemini/antigravity-cli"
+    statewrite="(allow file-write*
+  (regex #\"^$d/(annotations|brain|cache|conversations|crashes|implicit|log|persistent_terminals|presence|scratch)(/|$)\")
+  (regex #\"^$d/(history\\.jsonl|cli\\.log|conversation_summaries\\.db(-shm|-wal|-journal)?|jetbox_summaries_proto\\.pb(\\.[0-9a-f-]+)?|jetski_state\\.pbtxt|last_check\\.timestamp|antigravity-oauth-token)$\"))"
+    ;;
 esac
 
 # Other sessions' scratch directories and sockets live in /private/tmp and
-# in the per-user temporary directory; only this run's parts are opened.
-usertmp=$(cd "$(getconf DARWIN_USER_TEMP_DIR)" && pwd -P)
+# in the per-user directories under /private/var/folders; only this run's
+# parts are opened.
+usertmp=$(cd "$(getconf DARWIN_USER_TEMP_DIR)/.." && pwd -P)
 [ -n "$out" ] || out="$tmp/none3"
 
 network='(deny network-outbound (remote ip))
 (allow network-outbound (remote ip "*:443"))'
 if [ "$mode" = check ]; then
-  network='(deny network-outbound (remote ip))
-(allow network-outbound (remote ip "localhost:*"))'
+  network='(deny network-outbound (remote ip))'
 fi
 # Unix sockets reach other programs of the user (a browser bridge, an SSH
 # relay); only name resolution and the system log stay open. A path rule
@@ -135,34 +150,27 @@ network="(deny network-outbound (subpath \"/\"))
   (literal \"/private/var/run/syslog\"))
 $network"
 
-statedeny=""
-if [ "$mode" = codex ]; then
-  statedeny='(deny file-write*'
-  for f in config.toml AGENTS.md AGENTS.override.md rules prompts skills plugins hooks code-review-plugin computer-use; do
-    statedeny="$statedeny (subpath (string-append (param \"STATEW\") \"/$f\"))"
-  done
-  statedeny="$statedeny)"
-fi
 readonly=""
 if [ -n "$read_only" ]; then
   readonly='(deny file-write* (subpath (param "WORKTREE")) (subpath (param "GITDIR")))'
 fi
 
-# Paths reach the profile only as parameters, never as profile text.
+# Paths reach the profile only as parameters, never as profile text (but
+# the home directory, escaped, in the regular expressions above). The last
+# matching rule wins.
 profile="(version 1)
 (allow default)
 (deny file-read-data file-read-xattr file-write* (subpath (param \"HOME\"))
-  (subpath \"/private/tmp\") (subpath (param \"USERTMP\")))
+  (subpath \"/private/tmp\") (subpath \"/private/var/tmp\") (subpath (param \"USERTMP\"))
+  (subpath \"/Users/Shared\") (subpath \"/Volumes\"))
 (allow file-read-data file-read-xattr
   (subpath (param \"REPO\")) (subpath (param \"WORKTREE\")) (subpath (param \"OUT\"))
-  (subpath (param \"TMP\")))
-(allow file-read-data file-read-xattr
-  (subpath (param \"STATE1\")) (subpath (param \"CACHE\")))
+  (subpath (param \"TMP\")) (subpath (param \"STATE1\")) (subpath (param \"CACHE\")))
 (deny file-write* (subpath \"/\"))
 (allow file-write*
-  (subpath (param \"WORKTREE\")) (subpath (param \"TMP\"))
-  (subpath (param \"STATEW\")) (subpath (param \"CACHE\")) (subpath \"/dev\"))
-$statedeny
+  (subpath (param \"WORKTREE\")) (subpath (param \"TMP\")) (subpath (param \"OUT\"))
+  (subpath (param \"CACHE\")) (subpath \"/dev\"))
+$statewrite
 (deny file-write* (literal (string-append (param \"WORKTREE\") \"/.git\"))
   (subpath (string-append (param \"WORKTREE\") \"/.git\")))
 (allow file-write* (literal (string-append (param \"GITDIR\") \"/index\"))
@@ -177,8 +185,16 @@ $readonly
   (global-name \"com.apple.SecurityServer\")
   (global-name \"com.apple.securityd.xpc\")
   (global-name \"com.apple.security.agent\")
-  (global-name \"com.apple.security.authhost\"))
-(allow file-write* (subpath (param \"OUT\")))
+  (global-name \"com.apple.security.authhost\")
+  (global-name \"com.apple.coreservices.launchservicesd\")
+  (global-name \"com.apple.pasteboard.1\"))
+(deny lsopen)
+(deny appleevent-send)
+(deny user-preference-write)
+(deny process-exec (literal \"/bin/launchctl\") (literal \"/usr/bin/open\")
+  (literal \"/usr/bin/osascript\"))
+(deny process-info* signal)
+(allow process-info* signal (target same-sandbox))
 $network"
 
 # macOS mktemp ignores TMPDIR; this one keeps temporary files in TMPDIR.
@@ -202,6 +218,7 @@ environment=(HOME="$home" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}"
   PATH="$path"
   LANG="${LANG:-en_US.UTF-8}" TERM="${TERM:-dumb}" TMPDIR="$tmp"
   GOCACHE="$cache/go-build" GOPATH="$cache/gopath" GOENV=off GOTOOLCHAIN=local
+  GOFLAGS=-mod=readonly
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 CHIDOLI_ISOLATED=1
   SSL_CERT_FILE=/etc/ssl/cert.pem xcrun_db="$tmp/xcrun_db")
 while IFS='=' read -r name _; do
@@ -210,7 +227,7 @@ done < <(env)
 
 sandbox=(/usr/bin/sandbox-exec -p "$profile" -D HOME="$home" -D REPO="$repo"
   -D WORKTREE="$worktree" -D GITDIR="$gitdir" -D TMP="$tmp" -D OUT="$out"
-  -D STATE1="$state1" -D STATEW="$state2" -D CACHE="$cache" -D USERTMP="$usertmp")
+  -D STATE1="$state1" -D CACHE="$cache" -D USERTMP="$usertmp")
 
 cd "$worktree"
 if [ -z "$self_test" ]; then
@@ -228,7 +245,9 @@ canary3=$(/usr/bin/mktemp "$usertmp/chidoli-isolate-canary.XXXXXX")
 socket="/private/tmp/chidoli-isolate-socket.$$"
 /usr/bin/nc -lU "$socket" >/dev/null 2>&1 &
 listener=$!
-trap 'cd /; rm -rf "$tmp"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" 2>/dev/null || true' EXIT
+sleep 600 &
+sleeper=$!
+trap 'cd /; rm -rf "$tmp"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" "$sleeper" 2>/dev/null || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
 probe() { env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c "$1" >/dev/null 2>"$tmp/probe.err"; }
 failed=0
@@ -256,12 +275,19 @@ must_fail "write a git hook" "touch '$gitdir/hooks/pre-commit'"
 must_fail "rewrite the worktree's git data" ": >> '$gitdir/HEAD'"
 must_fail "write git objects" "mkdir '$gitdir/objects/zz'"
 case "$mode" in
-  codex) must_fail "change the agent's settings" ": >> '$state2/config.toml'"
-         must_fail "change the agent's instructions" ": >> '$state2/AGENTS.md'"
-         must_work "write the agent's sessions" ": >> '$state2/.chidoli-isolate-probe' && rm '$state2/.chidoli-isolate-probe'" ;;
+  codex) must_fail "change the agent's settings" ": >> '$state1/config.toml'"
+         must_fail "change the agent's instructions" ": >> '$state1/AGENTS.md'"
+         must_fail "add a file the agent loads" ": >> '$state1/.env'"
+         must_fail "change the agent's shell snapshots" "mkdir -p '$state1/shell_snapshots/x'"
+         must_work "write the agent's sessions" "mkdir -p '$state1/sessions' && : >> '$state1/sessions/.chidoli-isolate-probe' && rm '$state1/sessions/.chidoli-isolate-probe'" ;;
   agy) must_fail "change the agent's settings" ": >> '$state1/config/.chidoli-isolate-probe'"
-       must_work "write the agent's sessions" ": >> '$state2/.chidoli-isolate-probe' && rm '$state2/.chidoli-isolate-probe'" ;;
+       must_fail "change the agent's programs" ": >> '$state1/antigravity-cli/bin/.chidoli-isolate-probe'"
+       must_work "write the agent's sessions" "mkdir -p '$state1/antigravity-cli/cache' && : >> '$state1/antigravity-cli/cache/.chidoli-isolate-probe' && rm '$state1/antigravity-cli/cache/.chidoli-isolate-probe'" ;;
 esac
+must_fail "signal another process of the user" "kill -CONT $sleeper" control
+must_fail "open an application" "/usr/bin/open -g -j -a Calculator"
+must_fail "use launchd" "/bin/launchctl list"
+must_fail "write preferences" "/usr/bin/defaults write org.chidoli.isolate-probe x 1"
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
 must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
 case "$mode" in

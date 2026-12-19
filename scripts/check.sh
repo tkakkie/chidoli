@@ -5,11 +5,13 @@
 set -euo pipefail
 
 # Outside CI the checks run in the sandbox of scripts/isolate.sh, since they
-# run code that an agent may have written. The orchestrator starts them
-# there itself, from the main checkout ("Running the agents" in
-# docs/workflow.md); this covers a direct call. CHIDOLI_UNISOLATED=1 is only
-# for the maintainer's own code.
-if [ "${CI:-}" != true ] && [ "${CHIDOLI_ISOLATED:-}" != 1 ] && [ "${CHIDOLI_UNISOLATED:-}" != 1 ]; then
+# run code that an agent may have written. Only the main checkout's copy
+# protects: for an agent's worktree the orchestrator starts this script
+# through it ("Running the agents" in docs/workflow.md). The call below
+# covers a direct call of a trusted copy. CHIDOLI_UNISOLATED=1 is only for
+# the maintainer's own code.
+if { [ "${CI:-}" != true ] || [ "${GITHUB_ACTIONS:-}" != true ]; } &&
+    [ "${CHIDOLI_ISOLATED:-}" != 1 ] && [ "${CHIDOLI_UNISOLATED:-}" != 1 ]; then
   exec "$(dirname "$0")/isolate.sh" check "$(git rev-parse --show-toplevel)" -- "$0" "$@"
 fi
 
@@ -29,5 +31,12 @@ elif [ -z "$(git ls-files --cached --others --exclude-standard -- '*.go')" ]; th
   echo "No Go code yet."
 else
   go vet ./...
-  go test ./...
+  if [ "${CHIDOLI_ISOLATED:-}" = 1 ]; then
+    # The supervisor's tests need ps, which the sandbox refuses; agents
+    # cannot change scripts/, and CI runs them.
+    echo "In the sandbox the tests of scripts/tool are left to CI."
+    go test $(go list ./... | grep -v '/scripts/tool$')
+  else
+    go test ./...
+  fi
 fi

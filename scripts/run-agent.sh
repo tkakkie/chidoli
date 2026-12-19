@@ -60,6 +60,15 @@ esac
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+# The agent writes only into $out/agent (scripts/isolate.sh); the files
+# below are written here, by this script, where the agent cannot plant a
+# link.
+agent_out="$out/agent"
+rm -rf "$agent_out" 2>/dev/null || true
+if [ -e "$agent_out" ] || [ -L "$agent_out" ] || ! mkdir "$agent_out"; then
+  echo "Could not make a fresh $agent_out." >&2
+  exit 4
+fi
 # No earlier run's output may pass for this run's.
 for f in report.md agy.json log.txt; do
   rm -f "$out/$f" 2>/dev/null || true
@@ -161,12 +170,16 @@ isolate=("$(cd "$(dirname "$0")" && pwd)/isolate.sh")
 cd "$worktree"
 case "$agent" in
   codex)
-    bounded "${isolate[@]}" codex "$worktree" "$out" -- codex exec -m "$model" -c 'approval_policy="never"' -s danger-full-access \
-      -o "$out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
+    bounded "${isolate[@]}" codex "$worktree" "$agent_out" -- codex exec -m "$model" -c 'approval_policy="never"' -s danger-full-access \
+      -o "$agent_out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
+    # Only a regular file the agent wrote, never a link it left there.
+    if [ -f "$agent_out/report.md" ] && [ ! -L "$agent_out/report.md" ]; then
+      cat "$agent_out/report.md" > "$out/report.md" || report_failed=1
+    fi
     ;;
   agy)
-    bounded "${isolate[@]}" agy "$worktree" "$out" -- agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
-      --add-dir "$out" --print-timeout "$(( limit_sec + 60 ))s" --output-format json \
+    bounded "${isolate[@]}" agy "$worktree" "$agent_out" -- agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
+      --add-dir "$agent_out" --print-timeout "$(( limit_sec + 60 ))s" --output-format json \
       < /dev/null > "$out/agy.json" 2> "$out/log.txt" || status=$?
     split_agy || report_failed=1
     ;;
