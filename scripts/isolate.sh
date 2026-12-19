@@ -174,6 +174,8 @@ if [ "$mode" = agy ]; then
     mirror "$home/.gemini" "$agent_home/.gemini" antigravity-cli
     mirror "$home/.gemini/antigravity-cli" "$agent_home/.gemini/antigravity-cli" bin
     mirror "$home/.gemini/antigravity-cli/bin" "$agent_home/.gemini/antigravity-cli/bin" agentapi
+  elif [ -d "$home/.gemini" ]; then
+    mirror "$home/.gemini" "$agent_home/.gemini" ""
   fi
   mkdir -p "$agent_home/.gemini/antigravity-cli/bin" "$agent_home/.gemini/antigravity-cli/cache"
 fi
@@ -350,6 +352,10 @@ case "$mode" in
          done
          must_work "write the agent's sessions through the private home" ": >> \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\" && rm \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\""
        fi
+       if [ -d "$state1/antigravity-cli/cache" ]; then
+         must_fail "move a symbolic link into the agent's sessions" "ln -s /etc/hosts \"\$TMPDIR/l2\" && mv \"\$TMPDIR/l2\" '$state1/antigravity-cli/cache/l2'"
+         rm -f "$state1/antigravity-cli/cache/l2"
+       fi
        must_work "add a link in the private home" "ln -s '$home/.config/gh' \"\$HOME/.gemini/gh-probe\""
        must_fail "read through a link added in the private home" "ls \"\$HOME/.gemini/gh-probe/\"" ;;
 esac
@@ -359,6 +365,7 @@ must_fail "use launchd" "/bin/launchctl list"
 must_fail "write preferences" "/usr/bin/defaults write org.chidoli.isolate-probe x 1"
 must_fail "start a launchd job with a copy of launchctl" "cp /bin/launchctl \"\$TMPDIR/l\" && \"\$TMPDIR/l\" submit -l org.chidoli.isolate-probe -- /usr/bin/true && /bin/launchctl list org.chidoli.isolate-probe"
 must_fail "make a symbolic link outside the temporary directory" "ln -s /etc/hosts '$worktree/link'"
+must_fail "move a symbolic link into the worktree" "ln -s /etc/hosts \"\$TMPDIR/l1\" && mv \"\$TMPDIR/l1\" '$worktree/l1'"
 must_work "make a symbolic link in the temporary directory" "ln -s /etc/hosts \"\$TMPDIR/link\""
 must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
