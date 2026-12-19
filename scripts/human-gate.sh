@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# The check of the required status human-gate
+# (.github/workflows/human-gate.yml). It passes only when the maintainer,
+# the repository's owner, has let the pull request through:
+# - it is not labeled needs-human;
+# - if needs-human was ever on it, its last label event is the owner's
+#   removal (a removal by the App or anyone else does not count);
+# - a human/ branch, which check-paths.sh lets change every path, also needs
+#   the owner's approval of its head commit, their latest review.
+# Usage: scripts/human-gate.sh, with REPO (owner/name), PR (number), OWNER
+# (login), HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or false) set, and gh
+# able to read the pull request.
+# Exit status: 0 passes, 1 fails, 2 a usage error.
+set -euo pipefail
+
+fail() { echo "$1"; exit 1; }
+if ! [[ "${REPO:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "${PR:-}" =~ ^[1-9][0-9]*$ &&
+  "${OWNER:-}" =~ ^[A-Za-z0-9-]+$ && "${HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] ||
+  [ -z "${HEAD_REF:-}" ] || { [ "${NEEDS_HUMAN:-}" != true ] && [ "${NEEDS_HUMAN:-}" != false ]; }; then
+  echo "usage: REPO, PR, OWNER, HEAD_REF, HEAD_SHA and NEEDS_HUMAN must be set" >&2
+  exit 2
+fi
+
+[ "$NEEDS_HUMAN" = false ] || fail "Labeled needs-human: waiting for the maintainer to remove the label."
+
+events=$(gh api --paginate "repos/$REPO/issues/$PR/events" --jq '.[]
+  | select((.event == "labeled" or .event == "unlabeled") and .label.name == "needs-human")
+  | "\(.event) \(.actor.login)"') || fail "Cannot read the events of #$PR."
+last=$(printf '%s\n' "$events" | sed '/^$/d' | tail -n 1)
+case "$last" in
+  "" | "unlabeled $OWNER") ;;
+  *) fail "needs-human was last ${last%% *} by ${last#* }, not removed by the maintainer." ;;
+esac
+
+if [[ "$HEAD_REF" == human/* ]]; then
+  reviews=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" --jq '.[]
+    | select(.user.login == "'"$OWNER"'" and .state != "COMMENTED")
+    | "\(.state) \(.commit_id)"') || fail "Cannot read the reviews of #$PR."
+  latest=$(printf '%s\n' "$reviews" | sed '/^$/d' | tail -n 1)
+  [ "$latest" = "APPROVED $HEAD_SHA" ] ||
+    fail "A human/ branch needs the maintainer's approval of its head commit $HEAD_SHA."
+fi
+echo "The maintainer has let #$PR through."

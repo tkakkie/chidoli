@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests scripts/build-tool.sh, scripts/orchestrate-lock.sh,
 # scripts/run-agent.sh (with a dummy agent), scripts/wait-merge.sh and
-# scripts/as-app.sh (with a stub gh) and scripts/check-inbox.sh in a
+# scripts/as-app.sh and scripts/human-gate.sh (with stub gh) and
+# scripts/check-inbox.sh in a
 # throw-away repository, and runs scripts/test-nightly-history.sh. Run by
 # scripts/check-docs.sh, so CI runs it.
 # Usage: scripts/test-scripts.sh
@@ -13,7 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/wait-merge.sh" "$src/as-app.sh" "$src/build-tool.sh" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/wait-merge.sh" "$src/as-app.sh" "$src/build-tool.sh" "$src/human-gate.sh" scripts/
 cp -R "$src/tool" scripts/; cp "$src/../go.mod" .
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
@@ -549,6 +550,51 @@ printf '#!/bin/sh\nexit 1\n' > "$aux/nops/ps"; chmod +x "$aux/nops/ps"
 rm -f "$tmp/child"
 expect 124 "with ps failing, the time limit still stops the command" env PATH="$aux/nops:$PATH" $S $$ 1 1 -- sh -c "sleep 300 & echo \$! > $tmp/child; wait"
 gone_now "$tmp/child" "and its child"
+
+# --- human-gate, with a stub gh that answers each API path from a file ---
+hg="$tmp/hg"; mkdir -p "$hg/bin"
+cat > "$hg/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2" = "api --paginate" ] && [ "$4" = --jq ] || exit 1
+f="$HG_DATA/$(printf '%s' "$3" | tr / _)"
+[ -f "$f" ] || exit 1
+jq -r "$5" < "$f"
+STUB
+chmod +x "$hg/bin/gh"
+sha=0123456789abcdef0123456789abcdef01234567
+old=89abcdef0123456789abcdef0123456789abcdef
+lab() { printf '{"event":"%s","actor":{"login":"%s"},"label":{"name":"%s"}}' "$1" "$2" "${3:-needs-human}"; }
+rev() { printf '{"state":"%s","user":{"login":"%s"},"commit_id":"%s"}' "$1" "$2" "$3"; }
+# gate <want> <name> <head ref> <needs-human> <events> <reviews> [VAR=value...]
+gate() {
+  local want="$1" name="$2" ref="$3" nh="$4"
+  printf '[%s]' "$5" > "$hg/repos_o_r_issues_7_events"
+  printf '[%s]' "$6" > "$hg/repos_o_r_pulls_7_reviews"
+  shift 6
+  expect "$want" "human-gate: $name" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
+    HEAD_REF="$ref" HEAD_SHA=$sha NEEDS_HUMAN="$nh" "$@" scripts/human-gate.sh
+}
+gate 0 "never labeled" impl/x false "" ""
+gate 1 "labeled needs-human" impl/x true "$(lab labeled app)" ""
+gate 0 "removed by the maintainer" impl/x false "$(lab labeled app),$(lab unlabeled own)" ""
+gate 1 "removed by the App" impl/x false "$(lab labeled app),$(lab unlabeled app)" ""
+gate 1 "removed by someone else" impl/x false "$(lab labeled app),$(lab unlabeled other)" ""
+gate 0 "another label removed by the App" impl/x false "$(lab labeled app),$(lab unlabeled own),$(lab unlabeled app ready-for-human)" ""
+gate 1 "put back after the maintainer's removal" impl/x false "$(lab labeled app),$(lab unlabeled own),$(lab labeled app),$(lab unlabeled app)" ""
+gate 1 "human/ without a review" human/x false "$(lab labeled app),$(lab unlabeled own)" ""
+gate 0 "human/ approved at its head" human/x false "$(lab labeled app),$(lab unlabeled own)" "$(rev APPROVED own $sha)"
+gate 0 "human/ approved, then a comment" human/x false "" "$(rev APPROVED own $sha),$(rev COMMENTED own $old)"
+gate 1 "human/ approved at an older commit" human/x false "" "$(rev APPROVED own $old)"
+gate 1 "human/ approved, then changes requested" human/x false "" "$(rev APPROVED own $sha),$(rev CHANGES_REQUESTED own $sha)"
+gate 1 "human/ approval dismissed" human/x false "" "$(rev APPROVED own $sha),$(rev DISMISSED own $sha)"
+gate 1 "human/ approved by someone else" human/x false "" "$(rev APPROVED other $sha)"
+gate 1 "human/ approved, needs-human removed by the App" human/x false "$(lab labeled app),$(lab unlabeled app)" "$(rev APPROVED own $sha)"
+gate 2 "no owner" impl/x false "" "" OWNER=
+gate 2 "an owner that is not a login" impl/x false "" "" 'OWNER=a"b'
+gate 2 "a head that is not a commit" impl/x false "" "" HEAD_SHA=abc
+rm -f "$hg/repos_o_r_issues_7_events"
+expect 1 "human-gate: events that cannot be read" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
+  HEAD_REF=impl/x HEAD_SHA=$sha NEEDS_HUMAN=false scripts/human-gate.sh
 
 # --- Inbox ---
 q=inbox/questions; c=inbox/change-requests
