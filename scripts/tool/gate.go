@@ -47,6 +47,7 @@ type gate struct {
 	out                  io.Writer
 	repo, owner, version string
 	acceptance           bool
+	previousPR           int
 	failures             int
 	issues               map[int]gateIssue
 	comments             map[int][]gateComment
@@ -221,6 +222,7 @@ type gatePull struct {
 	Number      int
 	State, Body string
 	Merged      *bool
+	MergedAt    time.Time `json:"merged_at"`
 }
 
 func (g *gate) pull(n int) gatePull {
@@ -232,7 +234,7 @@ func (g *gate) pull(n int) gatePull {
 		return gatePull{}
 	}
 	i := g.issues[n]
-	if i.Pull == nil || p.Number != n || p.State != i.State || p.Merged == nil || (*p.Merged && p.State != "closed") {
+	if i.Pull == nil || p.Number != n || p.State != i.State || p.Merged == nil || (*p.Merged && (p.State != "closed" || p.MergedAt.IsZero())) {
 		g.fail("#%d has inconsistent pull request data", n)
 		return gatePull{}
 	}
@@ -349,7 +351,7 @@ func (g *gate) inspect(prev string) {
 	sort.Ints(candidates)
 	for j, n := range candidates {
 		if j == 0 || candidates[j-1] != n {
-			g.deferred(g.issues[n], listed[n])
+			g.deferred(g.issues[n], len(listed[n]) > 0)
 		}
 	}
 }
@@ -386,7 +388,9 @@ type gateEvent struct {
 	}
 }
 
-func (g *gate) timeline(n int, refs map[int]bool) {
+// Keep the earliest mention, even if later mentions arrive first.
+func (g *gate) timeline(n int) map[int]time.Time {
+	refs := map[int]time.Time{}
 	for _, e := range gateList[gateEvent](g, fmt.Sprintf("issues/%d/timeline", n)) {
 		if e.Event == "" {
 			g.fail("#%d has an invalid timeline event", n)
@@ -409,9 +413,14 @@ func (g *gate) timeline(n int, refs map[int]bool) {
 			continue
 		}
 		if strings.EqualFold(repo, g.repo) {
-			refs[i.Number] = true
+			if e.Created.IsZero() {
+				g.fail("#%d has a cross-reference without a time", n)
+			} else if old, ok := refs[i.Number]; !ok || e.Created.Before(old) {
+				refs[i.Number] = e.Created
+			}
 		}
 	}
+	return refs
 }
 
 var gateRepoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
@@ -455,9 +464,8 @@ func (g *gate) search(holes, reviews []int) {
 			done = append(done, c)
 		}
 	}
-	refs := map[int]bool{}
+	refs := g.timeline(n)
 	var faults map[int]bool
-	g.timeline(n, refs)
 	if len(done) != 1 {
 		g.fail("#%d has %d App done comments", n, len(done))
 	} else {
@@ -465,7 +473,7 @@ func (g *gate) search(holes, reviews []int) {
 		faults = g.faults(n, c.Body)
 		for id := range g.references(n, c.Body) {
 			if _, exists := refs[id]; !exists {
-				refs[id] = false // Mentioned only in the comment.
+				refs[id] = time.Time{} // Mentioned only in the comment.
 			}
 		}
 		if !c.Created.Equal(c.Updated) {
@@ -490,14 +498,14 @@ func (g *gate) search(holes, reviews []int) {
 	for _, id := range g.links(n, refs) {
 		if faults[id] {
 			g.checkFault(g.issues[id], refs)
-		} else if refs[id] && g.issues[id].Pull == nil {
+		} else if !refs[id].IsZero() && g.issues[id].Pull == nil {
 			fmt.Fprintf(g.out, "WARN #%d mentions the hole search issue and is not listed as a fault\n", id)
 		}
 	}
 }
 
 // Check every linked pull request and return the known items in number order.
-func (g *gate) links(parent int, refs map[int]bool) []int {
+func (g *gate) links(parent int, refs map[int]time.Time) []int {
 	var ids []int
 	for n := range refs {
 		if g.issues[n].Number == 0 {
@@ -523,7 +531,7 @@ func (g *gate) links(parent int, refs map[int]bool) []int {
 	return ids
 }
 
-func (g *gate) checkFault(i gateIssue, search map[int]bool) {
+func (g *gate) checkFault(i gateIssue, search map[int]time.Time) {
 	n := i.Number
 	if i.Pull != nil {
 		g.fail("#%d listed as a fault is a pull request", n)
@@ -543,10 +551,14 @@ func (g *gate) checkFault(i gateIssue, search map[int]bool) {
 		g.fail("#%d fault is not completed", n)
 		return
 	}
-	fixes := map[int]bool{}
-	g.timeline(n, fixes)
+	if i.Created.IsZero() {
+		g.fail("#%d fault has no creation time", n)
+		return
+	}
+	fixes := g.timeline(n)
 	for _, id := range g.links(n, fixes) {
-		if _, linked := search[id]; !linked && g.pulls[id].merged() {
+		p := g.pulls[id]
+		if _, linked := search[id]; !linked && p.merged() && p.MergedAt.After(i.Created) && !fixes[id].After(p.MergedAt) {
 			g.ok("#%d has a merged fix", n)
 			return
 		}
@@ -554,7 +566,7 @@ func (g *gate) checkFault(i gateIssue, search map[int]bool) {
 	g.fail("#%d has no merged fix", n)
 }
 
-func (g *gate) previous(prev string, ids []int) map[int]bool {
+func (g *gate) previous(prev string, ids []int) map[int][]string {
 	var merged []gatePull
 	for _, n := range ids {
 		if p := g.pull(n); p.merged() {
@@ -567,7 +579,11 @@ func (g *gate) previous(prev string, ids []int) map[int]bool {
 	}
 	p := merged[0]
 	before := g.failures
-	g.checkEdits(p.Number, time.Time{})
+	g.previousPR = p.Number
+	mergedAt, edited := g.editTimes(p.Number)
+	if edited.After(mergedAt) {
+		g.fail("#%d body was edited after the merge", p.Number)
+	}
 	_, listed := g.section(p)
 	if before == g.failures {
 		g.ok("#%d accepted %s", p.Number, prev)
@@ -575,8 +591,7 @@ func (g *gate) previous(prev string, ids []int) map[int]bool {
 	return listed
 }
 
-// A zero cutoff selects the acceptance pull request's merge time.
-func (g *gate) checkEdits(n int, cutoff time.Time) {
+func (g *gate) editTimes(n int) (time.Time, time.Time) {
 	var response struct {
 		Errors json.RawMessage
 		Data   struct {
@@ -590,30 +605,27 @@ func (g *gate) checkEdits(n int, cutoff time.Time) {
 		}
 	}
 	if !g.read(fmt.Sprintf("graphql/%d", n), &response) {
-		return
+		return time.Time{}, time.Time{}
 	}
 	p := response.Data.Repository.PullRequest
 	var edited time.Time
 	if response.Errors != nil || p.Number != n || p.MergedAt.IsZero() ||
 		(string(p.LastEditedAt) != "null" && (json.Unmarshal(p.LastEditedAt, &edited) != nil || edited.IsZero())) {
 		g.fail("#%d has invalid GraphQL edit data", n)
-		return
+		return time.Time{}, time.Time{}
 	}
-	if cutoff.IsZero() {
-		cutoff = p.MergedAt
-	}
-	if edited.After(cutoff) {
-		g.fail("#%d body was edited after the decision or merge", n)
-	}
+	return p.MergedAt, edited
 }
 
 const gateTokenEnd = `(?:$|[^\pL\pN.]|\.(?:$|[^\pN]))`
 
 var listedIssue = regexp.MustCompile(`^[ \t]*(?:\|?[ \t]*#[1-9][0-9]*[ \t]*\||[-*][ \t]+#[1-9][0-9]*` + gateTokenEnd + `)`)
 
-func (g *gate) section(p gatePull) (string, map[int]bool) {
+var itemStart = regexp.MustCompile(`^[ \t]*(?:[|*+-]|[0-9]+\.)`)
+
+func (g *gate) section(p gatePull) (string, map[int][]string) {
 	var section []string
-	listed := map[int]bool{}
+	listed := map[int][]string{}
 	found, inside, none := false, false, false
 	for _, line := range strings.Split(strings.ReplaceAll(p.Body, "\r\n", "\n"), "\n") {
 		if strings.HasPrefix(line, "## ") {
@@ -628,8 +640,10 @@ func (g *gate) section(p gatePull) (string, map[int]bool) {
 			none = none || line == "None."
 			if first := listedIssue.FindString(line); first != "" {
 				for id := range g.references(p.Number, first) {
-					listed[id] = true
+					listed[id] = append(listed[id], line)
 				}
+			} else if itemStart.MatchString(line) && gateRef.MatchString(line) {
+				g.fail("#%d has an unrecognized item in Deferred improvements", p.Number)
 			}
 		}
 	}
@@ -677,7 +691,7 @@ func (g *gate) deferred(i gateIssue, listed bool) {
 			g.fail("#%d reuses a decision", n)
 		}
 		seen[key] = true
-		if when := g.decision(n, m); when.IsZero() {
+		if when := g.decision(n, m, current == ""); when.IsZero() {
 			g.fail("#%d has no verified maintainer decision for %s", n, m[1])
 		} else if !when.After(latest) {
 			g.fail("#%d decision is not after the previous deferral", n)
@@ -711,7 +725,7 @@ func gateToken(token string) *regexp.Regexp {
 	return regexp.MustCompile(`(?:^|[^\pL\pN_/])` + regexp.QuoteMeta(token) + gateTokenEnd)
 }
 
-func (g *gate) decision(n int, m []string) time.Time {
+func (g *gate) decision(n int, m []string, first bool) time.Time {
 	version := gateToken(m[1])
 	if m[3] != "" {
 		var c gateComment
@@ -737,20 +751,27 @@ func (g *gate) decision(n int, m []string) time.Time {
 		return time.Time{}
 	}
 	body, listed := g.section(p)
-	when := g.approved(pr)
-	if !listed[n] || !version.MatchString(body) || when.IsZero() {
+	if !first || pr != g.previousPR {
+		body = strings.Join(listed[n], "\n")
+	}
+	if len(listed[n]) == 0 || !version.MatchString(body) {
 		return time.Time{}
 	}
-	g.checkEdits(pr, when)
+	mergedAt, edited := g.editTimes(pr)
+	when := g.approved(pr, mergedAt)
+	if !when.IsZero() && edited.After(when) {
+		g.fail("#%d body was edited after the decision", pr)
+		return time.Time{}
+	}
 	return when
 }
 
-func (g *gate) approved(n int) time.Time {
+func (g *gate) approved(n int, mergedAt time.Time) time.Time {
 	var approved time.Time
 	record := func(t time.Time) {
 		if t.IsZero() {
 			g.fail("#%d has a maintainer action without a time", n)
-		} else if t.After(approved) {
+		} else if !t.After(mergedAt) && t.After(approved) {
 			approved = t
 		}
 	}

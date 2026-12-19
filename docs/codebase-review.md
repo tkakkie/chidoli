@@ -20,9 +20,9 @@ workflow. Decided in #196.
    question of acceptance, once `--before-acceptance` passes: it also fails
    while an improvement deferred to the version is open. The acceptance pull
    request, labeled `acceptance`, quotes its output in a code block and has
-   a section `## Deferred improvements` that lists, one per table row or
-   list item beginning with `#<n>`, each issue the review defers to the next
-   version, or holds the line `None.`.
+   a section `## Deferred improvements` that names the next version and
+   lists, one per table row or list item beginning with `#<n>`, each issue
+   the review defers to it, or holds the line `None.`.
 
 ## Records
 
@@ -35,24 +35,31 @@ records, not the work: running a real search stays the orchestrator's duty.
   issue "Hole search <version>" with the milestone and the label
   `hole-search`. Every pull request of the search names it. The search ends
   with one App comment starting `Hole search done:`, with the lines
-  `Programs tried: <n>` and `Faults: none` or `Faults: #<a>, #<b>`, and the
-  issue is closed then. A fault issue is closed as completed once a pull
-  request that names it and is not one of the search's is merged. One that
-  turns out not to be a fault goes to the maintainer; it passes only when
-  closed as not planned with the maintainer's comment beginning `Not a
-  fault`. The codebase review issue is opened only after the search ends.
+  `Programs tried: <n>` (at least 1) and `Faults: none` or
+  `Faults: #<a>, #<b>`, and the issue is closed then. A fault issue is
+  closed as completed once its fix is merged: a pull request that names it,
+  is not one of the search's and merged after the fault was opened; no pull
+  request that names it may be left open. One that turns out not to be a
+  fault goes to the maintainer; it passes only when closed as not planned
+  after the maintainer's comment beginning `Not a fault`. The codebase
+  review issue is opened only after the search ends.
 - **Deferred improvements.** The review opens each one in the next version's
   milestone. Once the acceptance pull request that lists it merges, the App
   adds the label `deferred` and a comment of its own whose first line is
-  `Deferred to: <version> (#<pull request>)`. Deferring one again needs a
-  new decision of the maintainer's: a comment of theirs with a line naming
-  the issue, the version and the word "defer", cited by its link, as in
+  `Deferred to: <version> (#<pull request>)`. That pull request counts as
+  the maintainer's decision only if they approved it or took `needs-human`
+  from it before it merged, and its body was not edited after that.
+  Deferring one again needs a new decision of the maintainer's, made after
+  the line before: a comment of theirs with a line naming the issue, the
+  version and the word "defer", cited by its link, as in
   `Deferred to: v0.0.6 (https://github.com/tkakkie/chidoli/issues/24#issuecomment-<id>)`,
-  or another pull request they approved or took `needs-human` from. The App
-  adds that line as a new comment and moves the milestone. The check reads
-  every such line, not the milestone, and the acceptance pull request of the
-  previous version, so a lost label does not drop an issue. A line that
-  cites a decision already cited, or older than the line before it, fails.
+  or another merged pull request they approved or took `needs-human` from,
+  whose section `## Deferred improvements` lists the issue with the version
+  on its row. The App adds that line as a new comment and moves the
+  milestone. The check reads every such line, not the milestone, and the
+  acceptance pull request of the previous version, so a lost label does not
+  drop an issue. A line that cites a decision already cited, or not newer
+  than the line before it, fails.
 
 ## Who reviews what
 
