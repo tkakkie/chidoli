@@ -219,10 +219,10 @@ func (g *gate) discussion(n int) []gateComment {
 }
 
 type gatePull struct {
-	Number      int
-	State, Body string
-	Merged      *bool
-	MergedAt    time.Time `json:"merged_at"`
+	Number             int
+	State, Title, Body string
+	Merged             *bool
+	MergedAt           time.Time `json:"merged_at"`
 }
 
 func (g *gate) pull(n int) gatePull {
@@ -418,6 +418,13 @@ func (g *gate) timeline(n int) map[int]time.Time {
 	return refs
 }
 
+// names reports whether text refers to issue n of this repository as a
+// whole token #n: not part of a longer word or number, nor qualified by
+// another repository (owner/name#n).
+func names(text string, n int) bool {
+	return regexp.MustCompile(fmt.Sprintf(`(^|[^\pL\pN_./-])#%d(?:$|[^\pL\pN_.]|\.(?:$|[^\pN]))`, n)).MatchString(text)
+}
+
 var gateRepoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 
 var programsLine = regexp.MustCompile("^Programs tried: 0*[1-9][0-9]*$")
@@ -553,7 +560,9 @@ func (g *gate) checkFault(i gateIssue, search map[int]time.Time) {
 	fixes := g.timeline(n)
 	for _, id := range g.links(n, fixes) {
 		p := g.pulls[id]
-		if _, linked := search[id]; !linked && p.merged() && p.MergedAt.After(i.Created) && !fixes[id].After(p.MergedAt) {
+		// A mention by anyone puts a pull request on the fault's timeline;
+		// only one whose own title or description names the fault counts.
+		if _, linked := search[id]; !linked && p.merged() && p.MergedAt.After(i.Created) && !fixes[id].After(p.MergedAt) && names(p.Title+"\n"+p.Body, n) {
 			g.ok("#%d has a merged fix", n)
 			return
 		}
