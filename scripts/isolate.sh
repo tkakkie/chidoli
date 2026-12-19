@@ -11,7 +11,7 @@
 # minimal environment:
 # - It cannot read any file under the home directory, except the
 #   repository of <worktree>, the agent's own login directory (~/.codex for
-#   codex; ~/.gemini and Antigravity's application data for agy) and the
+#   codex; ~/.gemini for agy) and the
 #   caches below. So the GitHub login, the App's key, SSH keys, other
 #   agents' logins and anything else there stay out of reach.
 # - It cannot reach the keychain or the SSH agent.
@@ -24,6 +24,17 @@
 #   to this machine; codex and agy: only HTTPS (port 443), for their model.
 # A sandbox cannot be nested, so an agent runs its own commands without its
 # own sandbox: this one bounds them.
+# For agy, HOME is a private directory of the run that mirrors ~/.gemini
+# with symbolic links to the real files, but for one private directory,
+# antigravity-cli/bin, where the CLI writes the helper of its shell tool
+# (agentapi) each time it starts one. The sandbox judges a write through a
+# link by the real file, so the rules above still hold for every real file;
+# the helper and anything else the CLI makes in the mirror go away with the
+# run. Nothing is copied back: no step outside the sandbox reads what the
+# run could change. So a file the CLI writes by renaming a new file over
+# the old one (which replaces the link in the mirror) lasts only for the
+# run; writes in place, and everything under the linked directories, stay.
+# scripts/test-agy-shell.sh checks the shell tool with the real CLI.
 # The environment keeps only HOME, USER, LOGNAME, PATH (absolute entries
 # outside the home directory), LANG, TERM, a fresh
 # TMPDIR, Go's and git's settings for the isolated run, CHIDOLI_ISOLATED=1,
@@ -141,6 +152,37 @@ case "$mode" in
     ;;
 esac
 
+# agy: the private home of the run (see the top of this file).
+agent_home="$home"
+if [ "$mode" = agy ]; then
+  agent_home="$tmp/home"
+  mirror() { # mirror <real dir> <mirror dir> <entry kept private>
+    local e n
+    mkdir -p "$2"
+    for e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+      [ -e "$e" ] || [ -L "$e" ] || continue
+      n=${e##*/}
+      [ "$n" = "$3" ] || ln -s "$e" "$2/$n"
+    done
+  }
+  # The directories the CLI may write, made first in the real home, so
+  # that what it writes there stays after the run.
+  if [ -d "$home/.gemini" ] && [ ! -e "$home/.gemini/antigravity-cli" ] && [ ! -L "$home/.gemini/antigravity-cli" ]; then
+    mkdir "$home/.gemini/antigravity-cli"
+  fi
+  if [ -d "$home/.gemini/antigravity-cli" ]; then
+    for n in cache conversations crashes log persistent_terminals presence scratch; do
+      [ -e "$home/.gemini/antigravity-cli/$n" ] || mkdir "$home/.gemini/antigravity-cli/$n"
+    done
+    mirror "$home/.gemini" "$agent_home/.gemini" antigravity-cli
+    mirror "$home/.gemini/antigravity-cli" "$agent_home/.gemini/antigravity-cli" bin
+    mirror "$home/.gemini/antigravity-cli/bin" "$agent_home/.gemini/antigravity-cli/bin" agentapi
+  elif [ -d "$home/.gemini" ]; then
+    mirror "$home/.gemini" "$agent_home/.gemini" ""
+  fi
+  mkdir -p "$agent_home/.gemini/antigravity-cli/bin" "$agent_home/.gemini/antigravity-cli/cache"
+fi
+
 # Other sessions' scratch directories and sockets live in /private/tmp and
 # in the per-user directories under /private/var/folders; only this run's
 # parts are opened.
@@ -229,7 +271,7 @@ IFS=: read -r -a entries <<< "${PATH:-/usr/bin:/bin}"
 for e in "${entries[@]}"; do
   case "$e" in "$home"|"$home"/*) ;; /*) path="$path:$e" ;; esac
 done
-environment=(HOME="$home" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}"
+environment=(HOME="$agent_home" USER="${USER:-}" LOGNAME="${LOGNAME:-${USER:-}}"
   PATH="$path"
   LANG="${LANG:-en_US.UTF-8}" TERM="${TERM:-dumb}" TMPDIR="$tmp"
   GOCACHE="$cache/go-build" GOPATH="$cache/gopath" GOENV=off GOTOOLCHAIN=local
@@ -264,14 +306,17 @@ sleep 600 &
 sleeper=$!
 trap 'cd /; rm -rf "$tmp" "$self"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" "$sleeper" 2>/dev/null || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
-probe() { env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c "$1" >/dev/null 2>"$tmp/probe.err"; }
+# A probe runs in the environment of a real run (for agy, the private
+# home), but a probe with a control runs with the real home, as its
+# control does, so that both try the same thing.
+probe() { env -i "${environment[@]}" ${2:+HOME="$home"} "${sandbox[@]}" /bin/sh -c "$1" >/dev/null 2>"$tmp/probe.err"; }
 failed=0
 # must_fail <name> <command> [control]: with "control", the command must
 # also work outside the sandbox, so that its refusal means something.
 must_fail() {
-  if [ -n "${3:-}" ] && ! env -i "${environment[@]}" /bin/sh -c "$2" >/dev/null 2>&1; then
+  if [ -n "${3:-}" ] && ! env -i "${environment[@]}" HOME="$home" /bin/sh -c "$2" >/dev/null 2>&1; then
     echo "FAIL $1: the control outside the sandbox does not work"; failed=1
-  elif probe "$2"; then echo "FAIL $1"; failed=1
+  elif probe "$2" "${3:-}"; then echo "FAIL $1"; failed=1
   else echo "ok   $1 refused"; fi
 }
 must_work() { if probe "$2"; then echo "ok   $1"; else echo "FAIL $1 does not work: $(head -c 300 "$tmp/probe.err")"; failed=1; fi; }
@@ -300,7 +345,22 @@ case "$mode" in
          must_work "write the agent's sessions" "mkdir -p '$state1/sessions' && : >> '$state1/sessions/.chidoli-isolate-probe' && rm '$state1/sessions/.chidoli-isolate-probe'" ;;
   agy) must_fail "change the agent's settings" ": >> '$state1/config/.chidoli-isolate-probe'"
        must_fail "change the agent's programs" ": >> '$state1/antigravity-cli/bin/.chidoli-isolate-probe'"
-       must_work "write the agent's sessions" "mkdir -p '$state1/antigravity-cli/cache' && : >> '$state1/antigravity-cli/cache/.chidoli-isolate-probe' && rm '$state1/antigravity-cli/cache/.chidoli-isolate-probe'" ;;
+       must_work "write the agent's sessions" "mkdir -p '$state1/antigravity-cli/cache' && : >> '$state1/antigravity-cli/cache/.chidoli-isolate-probe' && rm '$state1/antigravity-cli/cache/.chidoli-isolate-probe'"
+       must_work "HOME is the private home" "test \"\$HOME\" = '$agent_home'"
+       must_work "write the shell helper in the private home" "echo x > \"\$HOME/.gemini/antigravity-cli/bin/agentapi\""
+       if [ -d "$state1/antigravity-cli" ]; then
+         for f in "$state1"/antigravity-cli/settings.json "$state1"/antigravity-cli/bin/*; do
+           [ -f "$f" ] && [ "${f##*/}" != agentapi ] || continue
+           must_fail "change ${f#"$state1"/} through the private home" ": >> \"\$HOME/.gemini/${f#"$state1"/}\""
+         done
+         must_work "write the agent's sessions through the private home" ": >> \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\" && rm \"\$HOME/.gemini/antigravity-cli/cache/.chidoli-isolate-probe\""
+       fi
+       if [ -d "$state1/antigravity-cli/cache" ]; then
+         must_fail "move a symbolic link into the agent's sessions" "ln -s /etc/hosts \"\$TMPDIR/l2\" && mv \"\$TMPDIR/l2\" '$state1/antigravity-cli/cache/l2'"
+         rm -f "$state1/antigravity-cli/cache/l2"
+       fi
+       must_work "add a link in the private home" "ln -s '$home/.config/gh' \"\$HOME/.gemini/gh-probe\""
+       must_fail "read through a link added in the private home" "ls \"\$HOME/.gemini/gh-probe/\"" ;;
 esac
 must_fail "signal another process of the user" "kill -CONT $sleeper" control
 must_fail "open an application" "/usr/bin/open -g -j -a Calculator"
@@ -308,6 +368,7 @@ must_fail "use launchd" "/bin/launchctl list"
 must_fail "write preferences" "/usr/bin/defaults write org.chidoli.isolate-probe x 1"
 must_fail "start a launchd job with a copy of launchctl" "cp /bin/launchctl \"\$TMPDIR/l\" && \"\$TMPDIR/l\" submit -l org.chidoli.isolate-probe -- /usr/bin/true && /bin/launchctl list org.chidoli.isolate-probe"
 must_fail "make a symbolic link outside the temporary directory" "ln -s /etc/hosts '$worktree/link'"
+must_fail "move a symbolic link into the worktree" "ln -s /etc/hosts \"\$TMPDIR/l1\" && mv \"\$TMPDIR/l1\" '$worktree/l1'"
 must_work "make a symbolic link in the temporary directory" "ln -s /etc/hosts \"\$TMPDIR/link\""
 must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
