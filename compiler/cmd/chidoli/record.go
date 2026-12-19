@@ -14,23 +14,25 @@ import (
 
 // Check without opening before the build. Repeat the path check before opening
 // and the file check before truncating, since the C compiler ran in between.
-func (o options) prepareRecord(create bool) error {
+// On success with create set, the caller owns the open file.
+// The program writes through that descriptor, so it writes to the file checked.
+func (o options) prepareRecord(create bool) (*os.File, error) {
 	if err := findResultsDirectory().checkOutput(o.record, ""); err != nil {
-		return err
+		return nil, err
 	}
 	if !create {
 		info, err := os.Stat(o.record)
 		if errors.Is(err, os.ErrNotExist) {
-			return nil
+			return nil, nil
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		return o.checkRecordTarget(info)
+		return nil, o.checkRecordTarget(info)
 	}
 	f, err := os.OpenFile(o.record, os.O_WRONLY|os.O_CREATE|syscall.O_NONBLOCK, 0666)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	info, err := f.Stat()
 	if err == nil {
@@ -39,7 +41,10 @@ func (o options) prepareRecord(create bool) error {
 	if err == nil {
 		err = f.Truncate(0)
 	}
-	return errors.Join(err, f.Close())
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return f, nil
 }
 
 func (o options) checkRecordTarget(info os.FileInfo) error {
