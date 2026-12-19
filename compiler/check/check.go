@@ -159,7 +159,7 @@ type checkedProgram struct {
 	records    map[ast.Decl]*checkedType
 	fields     map[*ast.Struct][]*ast.Member
 	types      map[ast.Type]*checkedType
-	byteSlice  *checkedType
+	byteSlice  *checkedType // Set only for translation. Analysis uses byteSliceType().
 	globals    map[*ast.Binding]*global
 	bodyInfo   *bodyInfo
 	checks     map[lexer.Position]runtimeChecks
