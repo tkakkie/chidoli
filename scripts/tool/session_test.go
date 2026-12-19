@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -51,10 +53,43 @@ func TestNewSessionLeadsItsOwnSession(t *testing.T) {
 	}
 }
 
+// Under a terminal of its own (script), the command must not have it as its
+// controlling terminal nor hold it as standard input or output; without
+// new-session, the same command does (the control).
 func TestNewSessionHasNoTerminal(t *testing.T) {
-	cmd := tool("new-session", "/bin/sh", "-c", ": </dev/tty")
-	if err := cmd.Run(); err == nil {
-		t.Error("the command opened /dev/tty")
+	if runtime.GOOS != "darwin" {
+		t.Skip("uses the script command of macOS")
+	}
+	probe := ": </dev/tty || exit 1; test -t 0 && exit 2; test -t 1 && exit 3; test -t 2 && exit 4; exit 0"
+	control := "exec 3</dev/tty && test -t 0 && test -t 1 && test -t 2"
+	run := func(args ...string) int {
+		cmd := exec.Command("/usr/bin/script", append([]string{"-q", "/dev/null"}, args...)...)
+		cmd.Env = append(os.Environ(), "CHIDOLI_TOOL_TEST=1")
+		cmd.Stdin, _ = os.Open(os.DevNull)
+		cmd.Run()
+		return cmd.ProcessState.ExitCode()
+	}
+	if got := run("/bin/sh", "-c", control); got != 0 {
+		t.Fatalf("control: status %d; the terminal of script does not work here", got)
+	}
+	if got := run(os.Args[0], "new-session", "/bin/sh", "-c", probe); got != 1 {
+		t.Errorf("status %d, want 1 (no controlling terminal)", got)
+	}
+	if got := run(os.Args[0], "new-session", "/bin/sh", "-c", "exec 3</dev/null; "+strings.Replace(probe, ": </dev/tty || exit 1; ", "", 1)); got != 0 {
+		t.Errorf("status %d, want 0 (no terminal as standard input, output or error)", got)
+	}
+}
+
+func TestControlFilter(t *testing.T) {
+	var b strings.Builder
+	f := &controlFilter{to: &b}
+	for _, part := range []string{"ok\tline\r\n\x1b]0;x\x07\x1b[31mred\x7f", "\xc2", "\x9b2J caf\xc3\xa9 \xc2", "\xa9\x00end"} {
+		if n, err := f.Write([]byte(part)); n != len(part) || err != nil {
+			t.Fatalf("Write: %d, %v", n, err)
+		}
+	}
+	if got, want := b.String(), "ok\tline\r\n]0;x[31mred2J caf\u00e9 \u00a9end"; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

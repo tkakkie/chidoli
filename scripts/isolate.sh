@@ -23,8 +23,11 @@
 # - It cannot connect to the user's local sockets. check: no network but
 #   to this machine; codex and agy: only HTTPS (port 443), for their model.
 # - It runs in a session of its own (scripts/tool new-session), without a
-#   controlling terminal, so it cannot type into the caller's terminal
-#   (TIOCSTI) even when the maintainer runs it there.
+#   controlling terminal and with no descriptor of the caller's terminal
+#   (standard input from /dev/null, output through a filter), so it cannot
+#   type into it (TIOCSTI), read it or change its modes, also when the
+#   maintainer runs it there. check: it cannot open any terminal device;
+#   codex and agy may, as their shell tools make terminals of their own.
 # A sandbox cannot be nested, so an agent runs its own commands without its
 # own sandbox: this one bounds them.
 # For agy, HOME is a private directory of the run that mirrors ~/.gemini
@@ -211,6 +214,12 @@ network="(deny network-outbound (subpath \"/\"))
   (literal \"/private/var/run/syslog\"))
 $network"
 
+# check needs no terminal: none of the user's terminals may be opened.
+terminals=""
+if [ "$mode" = check ]; then
+  terminals='(deny file-read-data file-write-data (regex #"^/dev/(tty|pty)"))'
+fi
+
 readonly=""
 if [ -n "$read_only" ]; then
   readonly='(deny file-write* file-link (subpath (param "WORKTREE")) (subpath (param "GITDIR")))'
@@ -260,6 +269,7 @@ $statewrite
 (deny job-creation)
 (deny process-info* signal)
 (allow process-info* signal (target same-sandbox))
+$terminals
 $readonly
 $network"
 
@@ -382,6 +392,9 @@ must_work "make a symbolic link in the temporary directory" "ln -s /etc/hosts \"
 must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
 must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
+if [ "$mode" = check ]; then
+  must_fail "open a terminal of the user" "ls /dev/ttys* >/dev/null && for t in /dev/ttys*; do : <\"\$t\" && exit 0; done; exit 1"
+fi
 # Under a terminal of its own (script), as when the maintainer runs it in
 # one: the command must not have it as its controlling terminal.
 if ! /usr/bin/script -q /dev/null /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
