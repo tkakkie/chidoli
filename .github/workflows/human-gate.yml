@@ -1,25 +1,39 @@
 name: human-gate
 
 # A required check: fails while the pull request is labeled needs-human, so
-# no agent can merge it. The maintainer removes the label to approve; that
-# reruns this check.
+# no agent can merge it, and passes only once the maintainer has let it
+# through (scripts/human-gate.sh): their own removal of the label and, for a
+# human/ branch, their approval of its head commit. Reviews rerun it.
 on:
   pull_request:
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 jobs:
   human-gate:
     runs-on: ubuntu-latest
     steps:
-      - name: Fail while labeled needs-human
+      # The script comes from the default branch, never from the pull
+      # request or from a base it chose.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: scripts/human-gate.sh
+          sparse-checkout-cone-mode: false
+      - name: Check that the maintainer let the pull request through
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           NEEDS_HUMAN: ${{ contains(github.event.pull_request.labels.*.name, 'needs-human') }}
-        run: |
-          if [ "$NEEDS_HUMAN" = "true" ]; then
-            echo "Labeled needs-human: waiting for the maintainer to remove the label."
-            exit 1
-          fi
-          echo "Not labeled needs-human."
+        run: scripts/human-gate.sh

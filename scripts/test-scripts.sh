@@ -669,6 +669,13 @@ rm -f "$hg/repos_o_r_pulls?state=all&per_page=100.2"
 gate 1 "a listing that fails after its first page" impl/x false "" ""
 rm -f "$hg/repos_o_r_pulls?state=all&per_page=100.fail"
 twins='{"number":7,"state":"open","head":{"sha":"'$sha'"}}'
+# The workflows run the checks from the default branch, not the pull request.
+grep -q 'ref: ${{ github.event.repository.default_branch }}' "$src/../.github/workflows/human-gate.yml" &&
+  ok "human-gate runs its script from the default branch" || bad "human-gate runs its script from the default branch"
+grep -q 'git show "origin/$DEFAULT_BRANCH:scripts/check-paths.sh"' "$src/../.github/workflows/ci.yml" &&
+  ok "the paths job runs check-paths.sh from the default branch" || bad "the paths job runs check-paths.sh from the default branch"
+grep -q 'github.head_ref }}"' "$src/../.github/workflows/ci.yml" &&
+  bad "no branch name is pasted into a shell" || ok "no branch name is pasted into a shell"
 rm -f "$hg/repos_o_r_pulls?state=all&per_page=100"
 expect 1 "human-gate: pull requests that cannot be listed" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
   DEFAULT_BRANCH=main HEAD_REF=impl/x HEAD_SHA=$sha NEEDS_HUMAN=false scripts/human-gate.sh
