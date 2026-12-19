@@ -114,10 +114,15 @@ func supervise(args []string) (int, error) {
 		mark:  fmt.Sprintf("CHIDOLI_SUPERVISED_%d_%d", os.Getpid(), time.Now().UnixNano()),
 		known: map[int]string{},
 	}
-	// A command found only through a relative entry of PATH (such as "."
-	// or an empty one) is refused: it would run a file of the directory the
-	// supervisor was started in, which may be a worktree an agent wrote.
+	// A command named without a slash whose first match in PATH is relative
+	// to the working directory (an entry such as ".", "", "bin" or "../bin")
+	// is refused: the directory the supervisor was started in may be a
+	// worktree an agent wrote. The second test holds even when GODEBUG lets
+	// LookPath return such a match without an error.
 	path, err := exec.LookPath(command[0])
+	if err == nil && !strings.Contains(command[0], "/") && !filepath.IsAbs(path) {
+		err = fmt.Errorf("%s: found only through a relative entry of PATH", command[0])
+	}
 	if err != nil {
 		return notFound, err
 	}

@@ -472,15 +472,23 @@ func TestSuperviseRelativePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range []string{".", ""} {
-		cmd := tool("supervise", strconv.Itoa(os.Getpid()), "0", "1", "--", "relative-command")
-		cmd.Path, cmd.Dir = self, dir
-		cmd.Env = append(cmd.Env, "PATH="+entry+":"+os.Getenv("PATH"))
-		if got := status(t, cmd.Run()); got != 127 {
-			t.Errorf("PATH entry %q: exit %d, want 127", entry, got)
-		}
-		if _, err := os.Stat(ran); err == nil {
-			t.Fatalf("PATH entry %q: the command ran", entry)
+	if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bin", "relative-command"), []byte("#!/bin/sh\n: > ran\nexit 6\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{".", "", "bin"} {
+		for _, debug := range []string{"", "execerrdot=0"} {
+			cmd := tool("supervise", strconv.Itoa(os.Getpid()), "0", "1", "--", "relative-command")
+			cmd.Path, cmd.Dir = self, dir
+			cmd.Env = append(cmd.Env, "PATH="+entry+":"+os.Getenv("PATH"), "GODEBUG="+debug)
+			if got := status(t, cmd.Run()); got != 127 {
+				t.Errorf("PATH entry %q, GODEBUG %q: exit %d, want 127", entry, debug, got)
+			}
+			if _, err := os.Stat(ran); err == nil {
+				t.Fatalf("PATH entry %q, GODEBUG %q: the command ran", entry, debug)
+			}
 		}
 	}
 	// Named with a slash, the same file runs.
