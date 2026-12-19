@@ -14,12 +14,12 @@ import (
 )
 
 const (
-	// becomesFIFOEnv makes TestOpenRecordBecomesFIFO run its case in this
-	// process, which is a subprocess of the test binary.
-	becomesFIFOEnv = "CHIDOLI_TEST_RECORD_BECOMES_FIFO"
+	// subprocessEnv names the test whose case runs in this process, which
+	// is then a subprocess of the test binary.
+	subprocessEnv = "CHIDOLI_TEST_RECORD_SUBPROCESS"
 
-	// becomesFIFOMark begins the line on which the subprocess writes the error.
-	becomesFIFOMark = "OpenRecord error: "
+	// subprocessMark begins the line on which the subprocess writes the error.
+	subprocessMark = "OpenRecord error: "
 )
 
 // writeOpenTestRecord writes an accepted record of exampleSrc and gives its path.
@@ -67,10 +67,39 @@ func TestOpenRecordHookUnset(t *testing.T) {
 	}
 }
 
+// inSubprocess runs the case of the test name in a subprocess of the test
+// binary, killed if it does not end within 10 seconds, so that an open that
+// blocks does not stay behind in this process; the subprocess must write
+// want. It reports whether this process is that subprocess.
+func inSubprocess(t *testing.T, name, want string) bool {
+	t.Helper()
+	if os.Getenv(subprocessEnv) == name {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+name+"$")
+	cmd.Env = append(os.Environ(), subprocessEnv+"="+name)
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("OpenRecord blocked: the subprocess did not end within 10 seconds\n%s", out)
+	}
+	if err != nil {
+		t.Fatalf("the subprocess failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), subprocessMark+want+"\n") {
+		t.Errorf("the subprocess did not report %q\n%s", want, out)
+	}
+	return false
+}
+
 // TestOpenRecordStartsFIFO: a path that names a FIFO at the check of 18.1 is
 // an error at once, found without opening the file: the hook between the
-// check and the opening is never called.
+// check and the opening is never called. It runs in a subprocess.
 func TestOpenRecordStartsFIFO(t *testing.T) {
+	if !inSubprocess(t, "TestOpenRecordStartsFIFO", "not a regular file") {
+		return
+	}
 	path := filepath.Join(t.TempDir(), "a.rec")
 	if err := syscall.Mkfifo(path, 0o644); err != nil {
 		t.Fatal(err)
@@ -86,6 +115,7 @@ func TestOpenRecordStartsFIFO(t *testing.T) {
 		rec.Close()
 		t.Fatal("a FIFO was accepted as the record")
 	}
+	os.Stdout.WriteString(subprocessMark + err.Error() + "\n")
 	if got, want := err.Error(), "not a regular file"; got != want {
 		t.Errorf("error %q, want %q", got, want)
 	}
@@ -93,28 +123,10 @@ func TestOpenRecordStartsFIFO(t *testing.T) {
 
 // TestOpenRecordBecomesFIFO: a path that names a FIFO after the check of
 // 18.1 is an error at once, with no writer on the FIFO, not an endless open.
-// The case runs in a subprocess of the test binary, which is killed if it
-// does not end within 10 seconds, so that an open that blocks does not stay
-// behind in this process.
+// It runs in a subprocess.
 func TestOpenRecordBecomesFIFO(t *testing.T) {
-	if os.Getenv(becomesFIFOEnv) == "1" {
+	if inSubprocess(t, "TestOpenRecordBecomesFIFO", "not a regular file when it was opened") {
 		becomesFIFOChild(t)
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestOpenRecordBecomesFIFO$")
-	cmd.Env = append(os.Environ(), becomesFIFOEnv+"=1")
-	out, err := cmd.CombinedOutput()
-	if ctx.Err() != nil {
-		t.Fatalf("OpenRecord blocked: the subprocess did not end within 10 seconds\n%s", out)
-	}
-	if err != nil {
-		t.Fatalf("the subprocess failed: %v\n%s", err, out)
-	}
-	want := becomesFIFOMark + "not a regular file when it was opened\n"
-	if !strings.Contains(string(out), want) {
-		t.Errorf("the subprocess did not report %q\n%s", want, out)
 	}
 }
 
@@ -131,7 +143,7 @@ func becomesFIFOChild(t *testing.T) {
 		rec.Close()
 		t.Fatal("a FIFO was accepted as the record")
 	}
-	os.Stdout.WriteString(becomesFIFOMark + err.Error() + "\n")
+	os.Stdout.WriteString(subprocessMark + err.Error() + "\n")
 	if got, want := err.Error(), "not a regular file when it was opened"; got != want {
 		t.Errorf("error %q, want %q", got, want)
 	}
