@@ -418,20 +418,11 @@ func (g *gate) timeline(n int) map[int]time.Time {
 	return refs
 }
 
-// names reports whether text refers to issue n as #n, not as a prefix of
-// a longer number.
+// names reports whether text refers to issue n of this repository as a
+// whole token #n: not part of a longer word or number, nor qualified by
+// another repository (owner/name#n).
 func names(text string, n int) bool {
-	ref := fmt.Sprintf("#%d", n)
-	for rest := text; ; {
-		k := strings.Index(rest, ref)
-		if k < 0 {
-			return false
-		}
-		rest = rest[k+len(ref):]
-		if rest == "" || rest[0] < '0' || rest[0] > '9' {
-			return true
-		}
-	}
+	return regexp.MustCompile(fmt.Sprintf(`(^|[^A-Za-z0-9_./-])#%d($|[^A-Za-z0-9_])`, n)).MatchString(text)
 }
 
 var gateRepoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
