@@ -66,9 +66,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	if virtualClock {
 		clock = 1
 	}
-	output := bodyState{path: cString(path), code: bufio.NewWriterSize(out, 32<<10)}
+	g.bodyState = bodyState{path: cString(path), code: bufio.NewWriterSize(out, 32<<10)}
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
-		check.StackBudget, costs["chdu_main"], clock, output.path)
+		check.StackBudget, costs["chdu_main"], clock, g.path)
 	if err != nil {
 		return costs, err
 	}
@@ -87,35 +87,35 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	buffered := bufio.NewWriter(&body)
 	for _, decl := range tree.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
-			output.emit(fn.Position(), "%s {", g.signature(fn))
+			g.emit(fn.Position(), "%s {", g.signature(fn))
 			// Buffer one body to learn the peak number of live addresses
 			// and parameter structs.
-			g.functionBody(fn, buffered, &output)
+			pass := g.functionBody(fn, buffered)
 			overflow := buffered.Flush() != nil
-			if g.peak.mut != 0 {
-				output.emit(fn.Position(), "void *volatile chd_mut[%d];", g.peak.mut)
+			if pass.peak.mut != 0 {
+				g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
 			}
-			if g.peak.ref != 0 {
-				output.emit(fn.Position(), "const void *volatile chd_ref[%d];", g.peak.ref)
+			if pass.peak.ref != 0 {
+				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
 			}
-			for _, callee := range slices.Sorted(maps.Keys(g.callSlots)) {
-				for _, slot := range g.callSlots[callee].names {
-					output.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
+			for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
+				for _, slot := range pass.callSlots[callee].names {
+					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
 				}
 			}
 			if overflow {
 				// Stream large bodies now that their storage is declared.
 				buffered.Reset(&body)
-				g.functionBody(fn, output.code, &output)
+				pass = g.functionBody(fn, g.code)
 			} else {
-				output.code.Write(body.Bytes())
+				g.code.Write(body.Bytes())
 			}
-			output.nextSourceLine = g.nextSourceLine
-			g.tempBase = g.next
+			g.nextSourceLine = pass.nextSourceLine
+			g.tempBase = pass.next
 			body.Reset()
 		}
 	}
-	if err := output.code.Flush(); err != nil {
+	if err := g.code.Flush(); err != nil {
 		return costs, err
 	}
 	_, err = io.WriteString(out, entry)
@@ -173,7 +173,7 @@ func cString(s string) string {
 }
 
 // emit writes one C line and tracks the preprocessor's next logical line.
-func (g *bodyState) emit(at lexer.Position, format string, args ...any) {
+func (g *generator) emit(at lexer.Position, format string, args ...any) {
 	line := g.code.AvailableBuffer()
 	if g.nextSourceLine == 0 {
 		line = fmt.Appendf(line, "#line %d %s\n", at.Line, g.path)
@@ -696,8 +696,9 @@ type parameterSlots struct {
 	live  int
 }
 
-func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, output *bodyState) {
-	g.bodyState = bodyState{code: code, path: output.path, nextSourceLine: output.nextSourceLine, next: g.tempBase}
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer) bodyState {
+	program := g.bodyState
+	g.bodyState = bodyState{code: code, path: g.path, nextSourceLine: g.nextSourceLine, next: g.tempBase}
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
 	}
@@ -715,6 +716,9 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, output *b
 		g.emit(fn.Body.Close, "__builtin_unreachable();")
 	}
 	g.emit(fn.Body.Close, "}")
+	pass := g.bodyState
+	g.bodyState = program
+	return pass
 }
 
 func (g *generator) copyParams(fn *ast.Function) {
