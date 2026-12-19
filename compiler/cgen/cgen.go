@@ -34,10 +34,9 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 
 func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, error) {
 	g := generator{
-		program: checked, path: cString(path), Recording: trace,
+		program: checked, Recording: trace,
 		typeNames:   make(map[check.Type]string),
 		constants:   make(map[check.Constant]string),
-		callSlots:   make(map[string]*parameterSlots),
 		staticBytes: staticBytesPerToken * tree.TokenCount,
 	}
 	costs := make(map[string]int64)
@@ -67,6 +66,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	if virtualClock {
 		clock = 1
 	}
+	g.bodyState = bodyState{path: cString(path), code: bufio.NewWriterSize(out, 32<<10)}
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
 		check.StackBudget, costs["chdu_main"], clock, g.path)
 	if err != nil {
@@ -83,40 +83,36 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.declarations.Reset()
 	g.initializers.Reset()
 	g.globalInit.Reset()
-	g.code = bufio.NewWriterSize(out, 32<<10)
 	var body functionBuffer
+	var pass bodyState
 	buffered := bufio.NewWriter(&body)
 	for _, decl := range tree.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
 			g.emit(fn.Position(), "%s {", g.signature(fn))
 			// Buffer one body to learn the peak number of live addresses
 			// and parameter structs.
-			output, line, next := g.code, g.nextSourceLine, g.next
-			g.code, g.peak = buffered, placeSlots{}
-			g.functionBody(fn)
+			pass = g.functionBody(fn, buffered, pass)
 			overflow := buffered.Flush() != nil
-			end := g.nextSourceLine
-			g.code, g.nextSourceLine = output, line
-			if g.peak.mut != 0 {
-				g.emit(fn.Position(), "void *volatile chd_mut[%d];", g.peak.mut)
+			if pass.peak.mut != 0 {
+				g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
 			}
-			if g.peak.ref != 0 {
-				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", g.peak.ref)
+			if pass.peak.ref != 0 {
+				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
 			}
-			for _, callee := range slices.Sorted(maps.Keys(g.callSlots)) {
-				for _, slot := range g.callSlots[callee].names {
+			for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
+				for _, slot := range pass.callSlots[callee].names {
 					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
 				}
 			}
 			if overflow {
 				// Stream large bodies now that their storage is declared.
 				buffered.Reset(&body)
-				g.next = next
-				g.functionBody(fn)
+				pass = g.functionBody(fn, g.code, pass)
 			} else {
 				g.code.Write(body.Bytes())
-				g.nextSourceLine = end
 			}
+			g.nextSourceLine = pass.nextSourceLine
+			g.tempBase = pass.next
 			body.Reset()
 		}
 	}
@@ -130,23 +126,28 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 type generator struct {
 	program check.Program
 	Recording
-	nextSourceLine                                int
-	path                                          string
-	next                                          int
-	calls                                         int
-	userCalls                                     int
-	live, peak                                    placeSlots
-	callSlots                                     map[string]*parameterSlots
+	bodyState
+	// Temporary names run across functions. Advance only after the final pass.
+	tempBase                                      int
 	typeNames                                     map[check.Type]string
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[check.Constant]string
 	staticBytes                                   int
-	paramAccess                                   map[string]string
-	blocks                                        []exitBlock
-	destination, returnValue                      string
-	loopDepth                                     int
 	types, declarations, initializers, globalInit strings.Builder
-	code                                          *bufio.Writer
+}
+
+type bodyState struct {
+	path                     string
+	nextSourceLine           int
+	code                     *bufio.Writer
+	next                     int
+	calls, userCalls         int
+	live, peak               placeSlots
+	callSlots                map[string]*parameterSlots
+	paramAccess              map[string]string
+	blocks                   []exitBlock
+	destination, returnValue string
+	loopDepth                int
 }
 
 const userPrefix = "chdu_"
@@ -696,14 +697,18 @@ type parameterSlots struct {
 	live  int
 }
 
-func (g *generator) functionBody(fn *ast.Function) {
-	g.userCalls = 0
-	clear(g.callSlots)
-	clear(g.paramAccess)
+// The returned maps and slice remain valid until the next pass reuses them.
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState) bodyState {
+	program := g.bodyState
+	clear(prev.paramAccess)
+	clear(prev.callSlots)
+	g.bodyState = bodyState{
+		code: code, path: g.path, nextSourceLine: g.nextSourceLine, next: g.tempBase,
+		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
+	}
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
 	}
-	g.destination, g.returnValue = "", ""
 	hasDefer, propagates := g.program.Exits(fn)
 	if hasDefer {
 		g.destination = g.temp()
@@ -718,6 +723,9 @@ func (g *generator) functionBody(fn *ast.Function) {
 		g.emit(fn.Body.Close, "__builtin_unreachable();")
 	}
 	g.emit(fn.Body.Close, "}")
+	pass := g.bodyState
+	g.bodyState = program
+	return pass
 }
 
 func (g *generator) copyParams(fn *ast.Function) {
