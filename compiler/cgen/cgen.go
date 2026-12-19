@@ -34,10 +34,9 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 
 func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, error) {
 	g := generator{
-		program: checked, path: cString(path), Recording: trace,
+		program: checked, Recording: trace,
 		typeNames:   make(map[check.Type]string),
 		constants:   make(map[check.Constant]string),
-		callSlots:   make(map[string]*parameterSlots),
 		staticBytes: staticBytesPerToken * tree.TokenCount,
 	}
 	costs := make(map[string]int64)
@@ -67,8 +66,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	if virtualClock {
 		clock = 1
 	}
+	output := bodyState{path: cString(path), code: bufio.NewWriterSize(out, 32<<10)}
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
-		check.StackBudget, costs["chdu_main"], clock, g.path)
+		check.StackBudget, costs["chdu_main"], clock, output.path)
 	if err != nil {
 		return costs, err
 	}
@@ -83,44 +83,39 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.declarations.Reset()
 	g.initializers.Reset()
 	g.globalInit.Reset()
-	g.code = bufio.NewWriterSize(out, 32<<10)
 	var body functionBuffer
 	buffered := bufio.NewWriter(&body)
 	for _, decl := range tree.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
-			g.emit(fn.Position(), "%s {", g.signature(fn))
+			output.emit(fn.Position(), "%s {", g.signature(fn))
 			// Buffer one body to learn the peak number of live addresses
 			// and parameter structs.
-			output, line, next := g.code, g.nextSourceLine, g.next
-			g.code, g.peak = buffered, placeSlots{}
-			g.functionBody(fn)
+			g.functionBody(fn, buffered, &output)
 			overflow := buffered.Flush() != nil
-			end := g.nextSourceLine
-			g.code, g.nextSourceLine = output, line
 			if g.peak.mut != 0 {
-				g.emit(fn.Position(), "void *volatile chd_mut[%d];", g.peak.mut)
+				output.emit(fn.Position(), "void *volatile chd_mut[%d];", g.peak.mut)
 			}
 			if g.peak.ref != 0 {
-				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", g.peak.ref)
+				output.emit(fn.Position(), "const void *volatile chd_ref[%d];", g.peak.ref)
 			}
 			for _, callee := range slices.Sorted(maps.Keys(g.callSlots)) {
 				for _, slot := range g.callSlots[callee].names {
-					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
+					output.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
 				}
 			}
 			if overflow {
 				// Stream large bodies now that their storage is declared.
 				buffered.Reset(&body)
-				g.next = next
-				g.functionBody(fn)
+				g.functionBody(fn, output.code, &output)
 			} else {
-				g.code.Write(body.Bytes())
-				g.nextSourceLine = end
+				output.code.Write(body.Bytes())
 			}
+			output.nextSourceLine = g.nextSourceLine
+			g.tempBase = g.next
 			body.Reset()
 		}
 	}
-	if err := g.code.Flush(); err != nil {
+	if err := output.code.Flush(); err != nil {
 		return costs, err
 	}
 	_, err = io.WriteString(out, entry)
@@ -130,23 +125,28 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 type generator struct {
 	program check.Program
 	Recording
-	nextSourceLine                                int
-	path                                          string
-	next                                          int
-	calls                                         int
-	userCalls                                     int
-	live, peak                                    placeSlots
-	callSlots                                     map[string]*parameterSlots
+	bodyState
+	// Temporary names run across functions. Advance only after the final pass.
+	tempBase                                      int
 	typeNames                                     map[check.Type]string
 	arrayCount, viewCount, taggedCount            int
 	constants                                     map[check.Constant]string
 	staticBytes                                   int
-	paramAccess                                   map[string]string
-	blocks                                        []exitBlock
-	destination, returnValue                      string
-	loopDepth                                     int
 	types, declarations, initializers, globalInit strings.Builder
-	code                                          *bufio.Writer
+}
+
+type bodyState struct {
+	path                     string
+	nextSourceLine           int
+	code                     *bufio.Writer
+	next                     int
+	calls, userCalls         int
+	live, peak               placeSlots
+	callSlots                map[string]*parameterSlots
+	paramAccess              map[string]string
+	blocks                   []exitBlock
+	destination, returnValue string
+	loopDepth                int
 }
 
 const userPrefix = "chdu_"
@@ -173,7 +173,7 @@ func cString(s string) string {
 }
 
 // emit writes one C line and tracks the preprocessor's next logical line.
-func (g *generator) emit(at lexer.Position, format string, args ...any) {
+func (g *bodyState) emit(at lexer.Position, format string, args ...any) {
 	line := g.code.AvailableBuffer()
 	if g.nextSourceLine == 0 {
 		line = fmt.Appendf(line, "#line %d %s\n", at.Line, g.path)
@@ -696,14 +696,11 @@ type parameterSlots struct {
 	live  int
 }
 
-func (g *generator) functionBody(fn *ast.Function) {
-	g.userCalls = 0
-	clear(g.callSlots)
-	clear(g.paramAccess)
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, output *bodyState) {
+	g.bodyState = bodyState{code: code, path: output.path, nextSourceLine: output.nextSourceLine, next: g.tempBase}
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
 	}
-	g.destination, g.returnValue = "", ""
 	hasDefer, propagates := g.program.Exits(fn)
 	if hasDefer {
 		g.destination = g.temp()
@@ -721,9 +718,7 @@ func (g *generator) functionBody(fn *ast.Function) {
 }
 
 func (g *generator) copyParams(fn *ast.Function) {
-	if g.paramAccess == nil {
-		g.paramAccess = make(map[string]string)
-	}
+	g.paramAccess = make(map[string]string)
 	copied := false
 	for _, p := range fn.Params {
 		t, name := g.program.Resolve(p.Type), user(p.Name.Text)

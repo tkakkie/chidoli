@@ -621,6 +621,9 @@ func (g *generator) userCall(name string, parameters []ast.Member, t checker.Typ
 				// The struct is live from its first store through the call.
 				// A call in the first argument can still use this slot.
 				// Propagation abandons the pending call before running defers.
+				if g.callSlots == nil {
+					g.callSlots = make(map[string]*parameterSlots)
+				}
 				slots = g.callSlots[name]
 				if slots == nil {
 					slots = &parameterSlots{}
