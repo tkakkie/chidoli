@@ -429,8 +429,8 @@ func TestRecordKeepsCheckedFile(t *testing.T) {
 	testFile(t, "r", "old record\n", 0600)
 	const replacement = "replacement contents\n"
 	testFile(t, "replacement", replacement, 0600)
-	t.Cleanup(func() { beforeRecordedRun = nil })
-	beforeRecordedRun = func() {
+	t.Cleanup(func() { testBeforeRecordedRun = nil })
+	testBeforeRecordedRun = func() {
 		requireFileContents(t, "r", "")
 		if err := os.Rename("r", "checked"); err != nil {
 			t.Fatal(err)
@@ -447,6 +447,88 @@ func TestRecordKeepsCheckedFile(t *testing.T) {
 	}
 	requireFileContents(t, "checked", header(src)+"clock 0\n")
 	requireFileContents(t, "r", replacement)
+}
+
+// 18.1. Start the recorded executable directly to exercise its descriptor checks.
+func TestRecordRuntimeDescriptor(t *testing.T) {
+	linkDir(t)
+	const src = `extern "record_cloexec" fn record_cloexec() -> bool
+
+fn main() {
+    print(record_cloexec())
+}
+`
+	source := testFile(t, "p.chi", src, 0600)
+	link := testFile(t, "descriptor.c", `#include <fcntl.h>
+#include <stdbool.h>
+bool record_cloexec(void) {
+    int flags = fcntl(3, F_GETFD);
+    return flags >= 0 && (flags & FD_CLOEXEC) != 0;
+}
+`, 0600)
+	// Use the normal build pipeline with recording enabled internally to keep
+	// the executable for direct launches with different descriptors.
+	opts := options{command: "build", source: source, exe: "./program", record: "r", links: []string{link}}
+	outputs, err := reserveOutputs(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outputs.cleanup()
+	var stderr bytes.Buffer
+	if code := compileSource(opts, []byte(src), outputs, &stderr, nil); code != 0 {
+		t.Fatalf("build exited %d: %s", code, &stderr)
+	}
+
+	reject := func(t *testing.T, descriptor *os.File) {
+		t.Helper()
+		cmd := testCommand(t, opts.exe)
+		cmd.ExtraFiles = []*os.File{descriptor}
+		out, err := cmd.CombinedOutput()
+		checkExit(t, err, 103)
+		if len(out) != 0 {
+			t.Errorf("unexpected output: %q", out)
+		}
+	}
+	t.Run("missing", func(t *testing.T) {
+		reject(t, nil)
+	})
+	t.Run("read-only", func(t *testing.T) {
+		path := testFile(t, "read-only", "", 0600)
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		reject(t, file)
+		requireFileContents(t, path, "")
+	})
+	t.Run("pipe", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		reject(t, w)
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := io.ReadAll(r); err != nil || len(data) != 0 {
+			t.Errorf("record pipe: read %q, error %v", data, err)
+		}
+	})
+	t.Run("close-on-exec", func(t *testing.T) {
+		file, err := os.Create(opts.record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		cmd := testCommand(t, opts.exe)
+		cmd.ExtraFiles = []*os.File{file}
+		if out, err := cmd.CombinedOutput(); err != nil || string(out) != "true\n" {
+			t.Fatalf("run returned %v with output %q, want success and true", err, out)
+		}
+		requireFileContents(t, opts.record, header(src)+"call record_cloexec = true\n")
+	})
 }
 
 // 18.1, 19.5. Change the original after validation, then remove the copy

@@ -97,12 +97,16 @@ static void chd_put_f64(double v) {
 
 const cRecord = `
 #include <fcntl.h>
-enum { chd_record = 3 }; // First extra file passed by chidoli run.
+#include <sys/stat.h>
+// First extra file passed by execute in compiler/cmd/chidoli/build.go.
+enum { chd_record = 3 };
 static void chd_begin(void) {
-    int flags = fcntl(chd_record, F_GETFL);
-    if (flags < 0) _Exit(103);
-    int access = flags & O_ACCMODE;
-    if (access != O_WRONLY && access != O_RDWR) _Exit(103);
+    int chd_flags = fcntl(chd_record, F_GETFL);
+    if (chd_flags < 0) _Exit(103);
+    int chd_access = chd_flags & O_ACCMODE;
+    if (chd_access != O_WRONLY && chd_access != O_RDWR) _Exit(103);
+    struct stat chd_stat;
+    if (fstat(chd_record, &chd_stat) < 0 || !S_ISREG(chd_stat.st_mode)) _Exit(103);
     if (fcntl(chd_record, F_SETFD, FD_CLOEXEC) < 0) _Exit(103);
     chd_write(chd_record, chd_header, sizeof chd_header - 1);
 }

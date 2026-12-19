@@ -88,7 +88,7 @@ func run(args []string, stderr io.Writer) int {
 
 var loadStoredResult = resultKey.load
 
-var beforeRecordedRun func() // Test hook after preparing the record file.
+var testBeforeRecordedRun func() // Test hook after preparing the record file.
 
 func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
 	// Replay clears the link inputs below. Cache eligibility depends on the
@@ -206,9 +206,10 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 			if err != nil {
 				return usage(stderr, err)
 			}
+			// Preserve the program's exit code even if closing the record fails.
 			defer record.Close()
-			if beforeRecordedRun != nil {
-				beforeRecordedRun()
+			if testBeforeRecordedRun != nil {
+				testBeforeRecordedRun()
 			}
 		}
 		code = signals.execute(exe, stderr, record, args...)

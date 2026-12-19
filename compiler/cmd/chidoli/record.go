@@ -15,6 +15,7 @@ import (
 // Check without opening before the build. Repeat the path check before opening
 // and the file check before truncating, since the C compiler ran in between.
 // On success with create set, the caller owns the open file.
+// The program writes through that descriptor, so it writes to the file checked.
 func (o options) prepareRecord(create bool) (*os.File, error) {
 	if err := findResultsDirectory().checkOutput(o.record, ""); err != nil {
 		return nil, err
