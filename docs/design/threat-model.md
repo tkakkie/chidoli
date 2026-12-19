@@ -23,40 +23,47 @@ program.
 
 ### 1.1 What a successful build guarantees
 
-For a program that the compiler accepts and that declares no external
-function (3.21, 10.9), run on a platform of 1.3, assuming that everything in
-1.2 is correct:
+For a program that the compiler accepts, that declares no external
+function (3.21, 10.9) and is built without `--link`, run on a platform of 1.3,
+assuming that everything in 1.2 is correct:
 
 - **No undefined behavior,** for any input. Every violation of the rules is
   a compile error (section 13) or a defined stop at run time (11.1, exit
   code 101); the C relies only on what 14.1 allows. This is the meaning of
   "memory safe" in [safety.md](safety.md).
 - **Views cannot escape** their arena or outlive what they view, and a place
-  passed as `mut` is used nowhere else in the same statement, its own indices
-  included (8.7; [safety.md](safety.md)).
+  passed as `mut` is used nowhere else in the same statement, nor any place
+  that overlaps it, its own indices included (8.7; [safety.md](safety.md)).
 - **No value is read before it has one** (section 8).
 - **The run-time checks of 11.2** stop the program where an integer
-  operation would overflow, divide by zero or shift too far, a conversion
-  would lose its value, or an index is out of bounds. Some of these checks do
-  not exist because of the types alone, and the compiler leaves out others
-  only where 12.10 proves they can never fail. Wrapping, checked and
-  saturating built-ins (section 10) and floating-point division (14.1) are
-  defined and do not stop.
+  operation would overflow, divide by zero or shift too far, a conversion to
+  an integer type has no value of that type (6.14: an integer out of range, or
+  a float that is NaN, infinite or out of range after truncation), or an index
+  is out of bounds. Some of these checks do not exist because of the types
+  alone, and the compiler leaves out others only where 12.10 proves they can
+  never fail. The results of wrapping, checked and saturating built-ins
+  (section 10) and of floating-point division (14.1) are defined; of the
+  built-ins, only `wrapping_shl` still stops, with R0103, when the shift is
+  not less than the bit width.
 - **Stack and arenas are bounded.** A call that would exceed the stack budget
   of 64 MiB stops with R0401, at the same call in the compiler's program and
   in the interpreter (11.3, 11.4), and a function whose own frame exceeds the
   budget is rejected (11.5). The arenas open at the same time may hold at most
   1 GiB together; an `arena` that would exceed it stops with R0502 (11.6).
 - **The compiler and the reference interpreter agree** on the exit code,
-  standard output and the first line of standard error, under the conditions
-  of 12.5: with `--virtual-clock` and no external call, or with `--replay` of
-  the same record. Exit codes 103 and 104 (an output or memory failure of the
+  standard output and the first line of standard error up to its column (the
+  message text may differ), under the conditions of 12.5: with
+  `--virtual-clock` and no external call, or with `--replay` of the same
+  record; a run with `--virtual-clock` that calls an external function agrees
+  on standard output up to that call. Exit codes 103 and 104 (an output or memory failure of the
   machine) can end a run at a point that depends on the machine (12.5, 11.7).
 
 With external functions, whether from the C library or from files of `--link`,
-every guarantee above holds only if those functions keep to 10.9; they are C,
-outside every rule of Chidoli, and the compiler only checks that each declared
-one exists (19.3). A replay calls no external function: it gives the recorded
+and with any C of `--link` at all (which can run before `main`, on other
+threads or at exit), every guarantee above holds only if that C keeps to
+10.9. It is outside every rule of Chidoli; a build only checks that each
+declared external function exists (19.3). A replay compiles and links no file
+of `--link` and calls no external function (18.1): it gives the recorded
 results, and reproduces the output of `print`, the exit code and the stop of
 the recorded run under the conditions of 18.5.
 
@@ -83,10 +90,11 @@ second implementation that the tests compare the compiler with.
 ### 1.3 Outside these guarantees
 
 - **External functions and files of `--link`** (above).
-- **A record given to `--replay`** decides what the program sees. 18.4
-  refuses, before the build, a record that does not have its form; a
-  well-formed line that does not fit the call stops the program with R0601 at
-  that call, and lines left over stop it with R0602.
+- **A record given to `--replay`** decides what the program sees. Before the
+  build, 18.4 refuses a record whose two first lines are not complete and of
+  their form, or with a later complete line not of its form. At a call, a line
+  that is missing, incomplete or does not fit stops the program with R0601;
+  if `main` returns and lines are left, it stops with R0602.
 - **A program that the compiler rejects** has no guarantee.
 
 ## 2. The compiler and its tools
@@ -99,13 +107,15 @@ second implementation that the tests compare the compiler with.
   compiler's) stays below 1 GiB of memory and 60 seconds; checking a record
   takes time linear in its size and memory that does not grow with it. Once
   `run` has built the program, it exits as the program does, which may run
-  forever.
+  forever, or with code 2 if the program cannot be started.
 - **Files are written only where the user said:** the executable (`-o`, or
   the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`;
-  a record of `--record` (18.1); a temporary directory of `run`; and the
-  results directory of 12.9. 12.2 refuses a build in which two of the source,
-  the outputs and the files of `--link` are the same file, and says what
-  overlapping builds may share; naming one build's output as an input of an
+  a record of `--record` (18.1); a temporary directory of `run`, and the copy
+  of a record that a replay reads (18.1); and the results directory of 12.9.
+  12.2 refuses a build in which any two of the source, the executable and the
+  C file are the same file, or an output is a file of `--link`, and says what
+  overlapping builds may share; 18.1 refuses a record that is the source, a
+  file of `--link`, or where standard output or standard error goes; naming one build's output as an input of an
   overlapping build is the caller's fault, and no build detects it. An output
   is always a file of its own, never a link to a stored result, and a path of
   `--link` is never taken as an option of the C compiler (12.8, 19.4).
@@ -152,7 +162,8 @@ For the programs that Chidoli builds:
   10.9 that it cannot run.
 - **Random programs** run by both the compiler and the interpreter, which
   must agree (12.5), and run with the checks of 12.10 left out and with all
-  of them (15.7). The generators do not yet make unions, `Option`, `Result`,
+  of them, and each check that 12.10 leaves out is tested next to one that
+  it keeps (15.7). The generators do not yet make unions, `Option`, `Result`,
   `match`, `?`, `defer`, failing assertions or deep recursion (#355).
 - **Searches for holes** in the safety rules, by agents reading only the
   specification, for v0.0.2 (#192) and v0.0.3 (#385).
@@ -161,6 +172,8 @@ For the compiler and its tools:
 
 - **Fuzzing** of the path from source to C (15.6) and of the formatter, in
   the nightly runs.
+- **The limits of 12.6,** on both sides of each, through `build`, `check`
+  and `fmt --check`.
 - **The cases of 15.7 and 15.8:** every usage error and C compiler failure
   of section 12, stored results after a change to each thing they depend on
   and after damage, external functions at the limits of each type, and
