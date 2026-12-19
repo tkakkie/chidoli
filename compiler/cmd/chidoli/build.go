@@ -21,12 +21,13 @@ func usage(stderr io.Writer, err error) int {
 }
 
 type outputFile struct {
-	path      string
-	resolved  string
-	created   bool
-	info      os.FileInfo
-	protected []outputFile
-	chmod     func(os.FileMode) error
+	path        string
+	resolved    string
+	created     bool
+	info        os.FileInfo
+	reservation *os.File
+	protected   []outputFile
+	chmod       func(os.FileMode) error
 }
 
 type buildOutputs struct {
@@ -198,12 +199,22 @@ func (out *outputFile) createReservation() error {
 	// Keep a fork from inheriting a writable reservation descriptor.
 	syscall.ForkLock.RLock()
 	defer syscall.ForkLock.RUnlock()
-	file, err := os.OpenFile(out.resolved, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0666)
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if runtime.GOOS == "darwin" {
+		// Keep a read-only descriptor from creation for ACL cleanup. An
+		// inherited ACL may deny reopening the reservation for reading.
+		flags = os.O_RDONLY | os.O_CREATE | os.O_EXCL
+	}
+	file, err := os.OpenFile(out.resolved, flags, 0666)
 	if err != nil {
 		return err
 	}
 	out.created = true
 	out.info, err = file.Stat()
+	if runtime.GOOS == "darwin" {
+		out.reservation = file
+		return err
+	}
 	closeErr := file.Close()
 	return errors.Join(err, closeErr)
 }
@@ -212,10 +223,16 @@ func (outputs *buildOutputs) cleanup() {
 	// Cleanup can race between checking and removing a reservation, and
 	// concurrent in-place writes can overlap when the directory forbids rename.
 	for _, out := range []*outputFile{outputs.exe, outputs.c} {
-		if out == nil || !out.created || out.info == nil {
+		if out == nil {
 			continue
 		}
-		_ = removeCreatedFile(out.resolved, out.info)
+		if out.created && out.info != nil {
+			_ = removeCreatedFile(out.resolved, out.info, out.reservation, true)
+		}
+		if out.reservation != nil {
+			_ = out.reservation.Close()
+			out.reservation = nil
+		}
 	}
 }
 
@@ -366,11 +383,16 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 	}
 	syscall.ForkLock.RLock()
 	temp, err := os.CreateTemp(dir, ".chidoli-build-*")
+	var identity os.FileInfo
+	var cleanupFile *os.File
 	defer func() {
 		// ACL cleanup can start chmod after all writable descriptors are closed.
 		syscall.ForkLock.RUnlock()
+		if cleanupFile != nil {
+			defer cleanupFile.Close()
+		}
 		if err != nil && temp != nil {
-			if removeErr := removeCreatedFile(temp.Name(), nil); removeErr != nil {
+			if removeErr := removeCreatedFile(temp.Name(), identity, cleanupFile, false); removeErr != nil {
 				fallback, err = false, errors.Join(err, removeErr)
 			}
 		}
@@ -380,6 +402,10 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 		return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS), err
 	}
 	defer temp.Close()
+	identity, cleanupFile, err = replacementIdentity(temp)
+	if err != nil {
+		return false, err
+	}
 	if _, err := io.Copy(temp, from); err != nil {
 		return false, errors.Join(err, temp.Close())
 	}
@@ -408,32 +434,76 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY), err
 }
 
+func replacementIdentity(temp *os.File) (os.FileInfo, *os.File, error) {
+	identity, err := temp.Stat()
+	if err != nil || runtime.GOOS != "darwin" {
+		return identity, nil, err
+	}
+	// Reopen while the creating descriptor still pins the file. O_NOFOLLOW
+	// rejects symlinks, O_NONBLOCK avoids waiting on a FIFO, and SameFile
+	// rejects a different inode. The read-only descriptor can stay open
+	// after the writer closes, including when the executable is published.
+	file, err := os.OpenFile(temp.Name(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return identity, nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && os.SameFile(info, identity) {
+		return identity, file, nil
+	}
+	file.Close()
+	if err == nil {
+		err = fmt.Errorf("temporary file changed after creation: %q", temp.Name())
+	}
+	return identity, nil, err
+}
+
 // Call without ForkLock held because ACL cleanup may start chmod.
-// A nil reservation identifies a private temporary path.
-func removeCreatedFile(path string, reservation os.FileInfo) error {
-	return removeCreatedFileWithACL(path, reservation, func(path string) error {
-		return exec.Command("/bin/chmod", "-N", path).Run()
+func removeCreatedFile(path string, identity os.FileInfo, file *os.File, emptyOnly bool) error {
+	return removeCreatedFileWithACL(path, identity, emptyOnly, os.Remove, func() error {
+		if file == nil {
+			return errors.New("missing created file descriptor for ACL cleanup")
+		}
+		return clearCreatedFileACL(file)
 	})
 }
 
-func removeCreatedFileWithACL(path string, reservation os.FileInfo, clearACL func(string) error) error {
+func clearCreatedFileACL(file *os.File) error {
+	// On macOS, opening /dev/fd/3 duplicates the inherited descriptor.
+	// chmod -h opens that descriptor and clears its ACL even if the
+	// pathname is replaced after the identity check.
+	cmd := exec.Command("/bin/chmod", "-h", "-N", "/dev/fd/3")
+	cmd.ExtraFiles = []*os.File{file}
+	return cmd.Run()
+}
+
+func removeCreatedFileWithACL(path string, identity os.FileInfo, emptyOnly bool, unlink func(string) error, clearACL func() error) error {
+	if identity == nil {
+		return nil
+	}
+	matchesCreatedFile := func() (bool, error) {
+		info, err := os.Lstat(path)
+		return err == nil && os.SameFile(info, identity) && (!emptyOnly || info.Size() == 0), err
+	}
 	remove := func() error {
-		if reservation != nil {
-			info, err := os.Lstat(path)
-			if err != nil {
-				return err
-			}
-			if !os.SameFile(info, reservation) || info.Size() != 0 {
-				return nil
-			}
+		matches, err := matchesCreatedFile()
+		if err != nil || !matches {
+			return err
 		}
-		return os.Remove(path)
+		return unlink(path)
 	}
 	err := remove()
 	if runtime.GOOS == "darwin" && errors.Is(err, os.ErrPermission) {
 		// A file-inherited ACL can deny renaming and removing our own file.
+		matches, statErr := matchesCreatedFile()
+		if errors.Is(statErr, os.ErrNotExist) || (statErr == nil && !matches) {
+			return nil
+		}
+		if statErr != nil {
+			return errors.Join(err, statErr)
+		}
 		for attempt := 1; ; attempt++ {
-			chmodErr := clearACL(path)
+			chmodErr := clearACL()
 			if chmodErr == nil {
 				break
 			}

@@ -72,14 +72,21 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 	if err != nil {
 		return err
 	}
+	identity, cleanupFile, err := replacementIdentity(temp)
+	if cleanupFile != nil {
+		defer cleanupFile.Close()
+	}
 	renamed := false
 	defer func() {
 		if !renamed {
-			if removeErr := removeCreatedFile(temp.Name(), nil); removeErr != nil {
+			if removeErr := removeCreatedFile(temp.Name(), identity, cleanupFile, false); removeErr != nil {
 				err = errors.Join(err, removeErr)
 			}
 		}
 	}()
+	if err != nil {
+		return errors.Join(err, temp.Close())
+	}
 	writeErr := writeReplacement(temp, info, out)
 	closeErr := temp.Close()
 	if err := errors.Join(writeErr, closeErr); err != nil {
