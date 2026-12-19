@@ -585,9 +585,9 @@ pg=false; [ "$1" = --paginate ] && { pg=true; shift; }
 [ "$2" = --jq ] || exit 1
 f="$HG_DATA/$(printf '%s' "$1" | tr / _)"
 [ -f "$f" ] || exit 1
-jq -r "$3" < "$f"
+jq -r "$3" < "$f" || exit 1
 [ -f "$f.fail" ] && exit 1
-if [ -f "$f.2" ] && $pg; then jq -r "$3" < "$f.2"; fi
+if [ -f "$f.2" ] && $pg; then jq -r "$3" < "$f.2" || exit 1; fi
 exit 0
 STUB
 chmod +x "$hg/bin/gh"
