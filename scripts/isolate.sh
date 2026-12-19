@@ -22,6 +22,12 @@
 #   (~/Library/Caches/chidoli-isolated).
 # - It cannot connect to the user's local sockets. check: no network but
 #   to this machine; codex and agy: only HTTPS (port 443), for their model.
+# - It runs in a session of its own (scripts/tool new-session), without a
+#   controlling terminal and with no descriptor of the caller's terminal
+#   (standard input from /dev/null, output through a filter), so it cannot
+#   type into it (TIOCSTI), read it or change its modes, also when the
+#   maintainer runs it there. check and codex: it cannot open any terminal
+#   device; agy may, as its shell tool keeps terminals of its own.
 # A sandbox cannot be nested, so an agent runs its own commands without its
 # own sandbox: this one bounds them.
 # For agy, HOME is a private directory of the run that mirrors ~/.gemini
@@ -114,16 +120,24 @@ else
   fi
 fi
 # Each worktree has its own caches, so code run for one never feeds a
-# later check of another.
-cache="$cache/$(printf '%s' "$worktree" | shasum | cut -c1-16)"
+# later check of another, also one made later at the same path: the key
+# holds the directory's inode and time of creation too.
+cache="$cache/$(stat -f '%i %B' "$worktree" | cat - <(printf '%s' "$worktree") | shasum | cut -c1-16)"
 mkdir -p "$cache/go-build" "$cache/gopath"
 gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
 common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
 # The repository's files, which a worktree under the home directory needs
-# to read (its common .git directory, or the checkout itself).
-repo=$(dirname "$common")
+# to read: the checkout whose .git is the common directory, or, for a
+# separate or bare git directory (also one named .git), only that
+# directory, never its parent.
+repo="$common"
+if [ "${common##*/}" = .git ]; then
+  top=$(cd "$common/.." && git rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null) || top=""
+  [ "$top" = "$common"$'\n'"$(cd "$common/.." && pwd -P)" ] && repo=$(dirname "$common")
+fi
 # The checkout this script runs from, whose scripts judge the worktree.
 trusted=$(cd "$(dirname "$0")/.." && pwd -P)
+tool=$("$trusted/scripts/build-tool.sh") || exit 2
 
 # The agent's own login directory is read in full but written only where
 # its CLI keeps sessions, logs and tokens (an allow list): its settings,
@@ -202,6 +216,14 @@ network="(deny network-outbound (subpath \"/\"))
   (literal \"/private/var/run/syslog\"))
 $network"
 
+# check and codex need no terminal device: none of the user's terminals
+# may be opened. agy's shell tool keeps terminals of its own, so agy may
+# until scripts/test-agy-shell.sh shows it works without them.
+terminals=""
+if [ "$mode" != agy ]; then
+  terminals='(deny file-read-data file-write-data (regex #"^/dev/(tty|pty)"))'
+fi
+
 readonly=""
 if [ -n "$read_only" ]; then
   readonly='(deny file-write* file-link (subpath (param "WORKTREE")) (subpath (param "GITDIR")))'
@@ -251,6 +273,7 @@ $statewrite
 (deny job-creation)
 (deny process-info* signal)
 (allow process-info* signal (target same-sandbox))
+$terminals
 $readonly
 $network"
 
@@ -282,7 +305,7 @@ while IFS='=' read -r name _; do
   case "$name" in CHIDOLI_SUPERVISED_*) environment+=("$name=1") ;; esac
 done < <(env)
 
-sandbox=(/usr/bin/sandbox-exec -p "$profile" -D HOME="$home" -D REPO="$repo" -D TRUSTED="$trusted"
+sandbox=("$tool" new-session /usr/bin/sandbox-exec -p "$profile" -D HOME="$home" -D REPO="$repo" -D TRUSTED="$trusted"
   -D WORKTREE="$worktree" -D GITDIR="$gitdir" -D TMP="$tmp" -D OUT="$out"
   -D STATE1="$state1" -D CACHE="$cache" -D USERTMP="$usertmp")
 
@@ -373,6 +396,27 @@ must_work "make a symbolic link in the temporary directory" "ln -s /etc/hosts \"
 must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
 must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
+if [ "$mode" != agy ]; then
+  # A terminal made by script stands for one of the user's: its path is
+  # handed to the command, which must not open it; outside, it opens.
+  printf '#!/bin/bash\nt=$(tty) || exit 3\nexec %s "$t"\n' \
+    "$(printf '%q ' env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': <"$0"')" > "$tmp/ttyprobe"
+  chmod +x "$tmp/ttyprobe"
+  if ! /usr/bin/script -q /dev/null /bin/sh -c 't=$(tty) && : <"$t"' </dev/null >/dev/null 2>&1; then
+    echo "FAIL open a terminal of the user: the control outside the sandbox does not work"; failed=1
+  elif /usr/bin/script -q /dev/null "$tmp/ttyprobe" </dev/null >/dev/null 2>&1; then
+    echo "FAIL open a terminal of the user"; failed=1
+  else echo "ok   open a terminal of the user refused"; fi
+fi
+# Under a terminal of its own (script), as when the maintainer runs it in
+# one: the command must not have it as its controlling terminal. In check
+# and codex modes the rule on terminal devices refuses this open already;
+# the agy mode shows the session of its own.
+if ! /usr/bin/script -q /dev/null /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
+  echo "FAIL open the controlling terminal: the control outside the sandbox does not work"; failed=1
+elif /usr/bin/script -q /dev/null env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
+  echo "FAIL open the controlling terminal"; failed=1
+else echo "ok   open the controlling terminal refused"; fi
 case "$mode" in
   check) must_fail "reach the network" "/usr/bin/curl -s -m 5 https://github.com" ;;
   *) must_work "reach HTTPS" "/usr/bin/curl -s -m 10 -o /dev/null https://github.com"

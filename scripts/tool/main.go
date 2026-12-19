@@ -10,10 +10,14 @@
 //	tool kill-after <seconds> <pid>     sleep, then kill the process
 //	tool supervise ...                  run a command; see supervise.go
 //	tool anchor <group>                 for supervise only
+//	tool new-session <command> ...      run the command without a controlling
+//	                                    terminal; see session.go
 //	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
-// 2 anything else that failed. supervise has its own.
+// 2 anything else that failed. supervise has its own; new-session exits
+// with the command's status, 128 + the signal that ended it, or 127 if the
+// command cannot be started.
 package main
 
 import (
@@ -60,6 +64,8 @@ func run(args []string) (int, error) {
 		return 2, defaultSignals(args[1:])
 	case len(args) >= 1 && args[0] == "supervise":
 		return supervise(args[1:])
+	case len(args) >= 2 && args[0] == "new-session":
+		return newSession(args[1:])
 	case len(args) == 2 && args[0] == "anchor":
 		return anchor(args[1])
 	case len(args) == 3 && args[0] == "kill-after":
@@ -82,7 +88,7 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | check-version <version> --before-review|--before-acceptance")
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | check-version <version> --before-review|--before-acceptance")
 }
 
 func numbers(args []string) ([]int, error) {
