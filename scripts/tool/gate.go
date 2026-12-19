@@ -422,7 +422,7 @@ func (g *gate) timeline(n int) map[int]time.Time {
 // whole token #n: not part of a longer word or number, nor qualified by
 // another repository (owner/name#n).
 func names(text string, n int) bool {
-	return regexp.MustCompile(fmt.Sprintf(`(^|[^A-Za-z0-9_./-])#%d($|[^A-Za-z0-9_])`, n)).MatchString(text)
+	return regexp.MustCompile(fmt.Sprintf(`(^|[^\pL\pN_./-])#%d($|[^\pL\pN_])`, n)).MatchString(text)
 }
 
 var gateRepoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)

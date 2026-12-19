@@ -231,6 +231,8 @@ func TestGateSearch(t *testing.T) {
 		{"fix that names it inside a word", "Fixes #3abc."},
 		{"fix that names it with a suffix", "Fixes #3_x."},
 		{"fix that names another repository's issue", "Fixes other/repo#3."},
+		{"fix that names it before a letter", "Fixes #3\u00e9."},
+		{"fix that names it after a letter", "Fixes \u03b1#3."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGateFixture()
