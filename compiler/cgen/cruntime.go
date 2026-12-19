@@ -1,4 +1,4 @@
-package check
+package cgen
 
 const cRuntime = cWriteStart + "chd_fd == STDOUT_FILENO" + cWriteEnd
 const cWriteStart = `

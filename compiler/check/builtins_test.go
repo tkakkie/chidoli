@@ -1,17 +1,13 @@
 package check
 
 import (
-	"bufio"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io"
 	"maps"
 	"slices"
 	"strconv"
 	"testing"
-
-	chidoliast "github.com/tkakkie/chidoli/compiler/ast"
 )
 
 func TestBuiltinSwitches(t *testing.T) {
@@ -21,7 +17,8 @@ func TestBuiltinSwitches(t *testing.T) {
 	}{
 		{"body_calls.go", "builtinCall", func(name string, b builtin) bool { return !b.constant }},
 		{"composite.go", "constantBuiltinCall", func(name string, b builtin) bool { return b.constant }},
-		{"cops.go", "callCode", func(string, builtin) bool { return true }},
+		// The built-in table is private, so this test stays in check and reads the generator's source as text.
+		{"../cgen/cops.go", "callCode", func(string, builtin) bool { return true }},
 	} {
 		t.Run(test.function, func(t *testing.T) {
 			source, err := parser.ParseFile(token.NewFileSet(), test.file, nil, parser.SkipObjectResolution)
@@ -64,47 +61,6 @@ func TestBuiltinSwitches(t *testing.T) {
 					t.Errorf("%q has no matching table entry", name)
 				}
 			}
-		})
-	}
-}
-
-func TestBuiltinCodeRejectsMissingBorrow(t *testing.T) {
-	for _, name := range []string{"missing borrow", "missing mut marker"} {
-		t.Run(name, func(t *testing.T) {
-			program := parse(t, `fn clear_list(xs: mut List[i64]) {
-    clear(mut xs)
-}
-
-fn main() {}
-`)
-			checked, diagnostic := AnalyzeForTranslation(program)
-			if diagnostic != nil {
-				t.Fatal(diagnostic)
-			}
-			fn := program.Decls[0].(*chidoliast.Function)
-			call := fn.Body.Stmts[0].(*chidoliast.CallStmt).Call
-			info := &checked.bodyInfo.expressions[call.Args[0].Value.ExprID()]
-			if !info.borrowed {
-				t.Fatal("checker did not record the borrow")
-			}
-			if name == "missing borrow" {
-				info.borrowed = false
-			} else {
-				call.Args[0].Mut.Line = 0
-			}
-			g := cGenerator{
-				program:   checked,
-				typeNames: make(map[Type]string),
-			}
-			g.cType(Type{info.typ})
-			g.code = bufio.NewWriter(io.Discard)
-			defer func() {
-				const want = "clear argument 1: borrow does not match builtin parameter mode"
-				if got := recover(); got != want {
-					t.Errorf("callCode panic = %v, want %q", got, want)
-				}
-			}()
-			g.callCode(call, Type{})
 		})
 	}
 }

@@ -1,4 +1,4 @@
-package check
+package cgen
 
 import (
 	"bufio"
@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 	"text/scanner"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
 func TestCStaticConstantTable(t *testing.T) {
@@ -677,4 +681,17 @@ fn main() {}
 	if strings.Contains(code, "bool const chdu_flag") {
 		t.Error("by-value flag was copied into a const local")
 	}
+}
+
+func parse(t *testing.T, source string) *ast.Program {
+	t.Helper()
+	tokens, diagnostic := lexer.Scan([]byte(source))
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	tree, diagnostic := parser.Parse(tokens)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	return tree
 }
