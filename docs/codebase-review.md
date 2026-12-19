@@ -20,8 +20,8 @@ workflow. Decided in #196.
    question of acceptance, once `--before-acceptance` passes: it also fails
    while an improvement deferred to the version is open. The acceptance pull
    request, labeled `acceptance`, quotes its output in a code block and has
-   a section `## Deferred improvements` that names the next version and
-   lists, one per table row or list item beginning with `#<n>`, each issue
+   a section `## Deferred improvements` that lists, one per table row or
+   list item beginning with `#<n>` and naming the next version, each issue
    the review defers to it, or holds the line `None.`.
 
 ## Records
@@ -47,19 +47,37 @@ records, not the work: running a real search stays the orchestrator's duty.
   milestone. Once the acceptance pull request that lists it merges, the App
   adds the label `deferred` and a comment of its own whose first line is
   `Deferred to: <version> (#<pull request>)`. That pull request counts as
-  the maintainer's decision only if they approved it or took `needs-human`
-  from it before it merged, and its body was not edited after that.
+  the maintainer's decision only if their last approval of it, or their
+  last removal of `needs-human` from it, came before it merged and was not
+  withdrawn before the merge by a later change request of theirs or by
+  `needs-human` coming back, and its body was not edited after that.
   Deferring one again needs a new decision of the maintainer's, made after
-  the line before: a comment of theirs with a line naming the issue, the
-  version and the word "defer", cited by its link, as in
-  `Deferred to: v0.0.6 (https://github.com/tkakkie/chidoli/issues/24#issuecomment-<id>)`,
-  or another merged pull request they approved or took `needs-human` from,
-  whose section `## Deferred improvements` lists the issue with the version
-  on its row. The App adds that line as a new comment and moves the
-  milestone. The check reads every such line, not the milestone, and the
-  acceptance pull request of the previous version, so a lost label does not
-  drop an issue. A line that cites a decision already cited, or not newer
-  than the line before it, fails.
+  the line before: a comment of theirs, never edited, whose every line is
+  blank or exactly `Defer #<n> to <version>` (one issue, one version) and
+  exactly one of which names the issue, cited by its link, as in
+  `Deferred to: v0.0.6 (https://github.com/tkakkie/chidoli/issues/24#issuecomment-<id>)`;
+  or another merged pull request decided as above, whose section
+  `## Deferred improvements` lists the issue on exactly one row that names
+  no other issue and names that version and no other. The App adds that line as a new comment, after the decision
+  (after the comment, or after the merge), and moves the milestone. The
+  check reads every such line, not the milestone, and the acceptance pull
+  request of the previous version, so a lost label does not drop an issue.
+  A line fails when it cites a decision already cited, when its decision is
+  not newer than the line before it, when it was made before its decision,
+  or when its version is not later than that of the line before it.
+- **Transition for #389.** The acceptance pull request of v0.0.3 (#389)
+  predates these rules: its section names v0.0.4 once, in its prose, not on
+  each row, and one row's title names other versions. For the first line of
+  each issue it lists, citing #389, to v0.0.4, the version is read from that
+  prose (exactly one mention, outside the rows) instead of the row; nothing
+  else about the rules changes. This is a migration step, not an exception: it
+  applies to #389 alone, in this repository, and the check holds it to that
+  pull request and that version (a test fails if it is widened); every later
+  pull request names the version on each row. No new decision can use it.
+  It ends with v0.0.4: `--before-acceptance` of v0.0.4 fails while an issue
+  #389 defers is open, so each is done, closed or deferred again by a
+  decision of its own under the rules above. After that the check keeps it
+  only to read those fifteen past lines.
 
 ## Who reviews what
 

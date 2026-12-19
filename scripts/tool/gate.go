@@ -47,7 +47,6 @@ type gate struct {
 	out                  io.Writer
 	repo, owner, version string
 	acceptance           bool
-	previousPR           int
 	failures             int
 	issues               map[int]gateIssue
 	comments             map[int][]gateComment
@@ -574,7 +573,6 @@ func (g *gate) previous(prev string, ids []int) map[int][]string {
 	}
 	p := merged[0]
 	before := g.failures
-	g.previousPR = p.Number
 	mergedAt, edited := g.editTimes(p.Number)
 	if edited.After(mergedAt) {
 		g.fail("#%d body was edited after the merge", p.Number)
@@ -686,10 +684,18 @@ func (g *gate) deferred(i gateIssue, listed bool) {
 			g.fail("#%d reuses a decision", n)
 		}
 		seen[key] = true
-		if when := g.decision(n, m, current == ""); when.IsZero() {
+		if current != "" && versionOrder(m[1], current) <= 0 {
+			g.fail("#%d deferral to %s does not move past %s", n, m[1], current)
+		}
+		if when, made := g.decision(n, m, current == ""); when.IsZero() {
 			g.fail("#%d has no verified maintainer decision for %s", n, m[1])
-		} else if !when.After(latest) {
-			g.fail("#%d decision is not after the previous deferral", n)
+		} else {
+			if !when.After(latest) {
+				g.fail("#%d decision is not after the previous deferral", n)
+			}
+			if !c.Created.After(made) {
+				g.fail("#%d deferral to %s was recorded before its decision was complete", n, m[1])
+			}
 		}
 		latest, current = c.Created, m[1]
 	}
@@ -714,60 +720,131 @@ func (g *gate) deferred(i gateIssue, listed bool) {
 	}
 }
 
-var deferWord = regexp.MustCompile(`(?i)\bdefer(red|ral)?\b`)
+// A maintainer's comment decides deferrals only when every line of it is
+// blank or exactly of this form, and exactly one line names the issue.
+var decisionLine = regexp.MustCompile(`^Defer #([1-9][0-9]*) to (v[0-9]+\.[0-9]+\.[0-9]+)$`)
 
-func gateToken(token string) *regexp.Regexp {
-	return regexp.MustCompile(`(?:^|[^\pL\pN_/])` + regexp.QuoteMeta(token) + gateTokenEnd)
+// Anything that starts like a version; versions checks its boundaries.
+var versionLike = regexp.MustCompile(`v[0-9]+(?:\.[0-9]+)*`)
+
+var versionStart = regexp.MustCompile(`[\pL\pN_/]$`)
+var versionEnd = regexp.MustCompile(`^` + gateTokenEnd)
+
+// The transition for #389 (docs/codebase-review.md, "Transition"): the
+// acceptance pull request of v0.0.3 names v0.0.4 once for its section, not on
+// each row. Only a first deferral citing that pull request, to that version,
+// may rely on it; every other pull request names the version on the row.
+var gateTransition = struct {
+	repo    string
+	pull    int
+	version string
+}{"tkakkie/chidoli", 389, "v0.0.4"}
+
+// versions returns every mention of a version in text, in order. A mention
+// that is not exactly a version standing alone (such as "v1.2", "v1.2.3.4" or
+// "dev1.2.3") is returned as "?" + itself, so that it never equals a version.
+func versions(text string) []string {
+	var found []string
+	for _, line := range strings.Split(text, "\n") {
+		for _, at := range versionLike.FindAllStringIndex(line, -1) {
+			v := line[at[0]:at[1]]
+			if versionStart.MatchString(line[:at[0]]) || !gateVersion.MatchString(v) || !versionEnd.MatchString(line[at[1]:]) {
+				v = "?" + v
+			}
+			found = append(found, v)
+		}
+	}
+	return found
 }
 
-func (g *gate) decision(n int, m []string, first bool) time.Time {
-	version := gateToken(m[1])
+// prose returns the lines of a section that are not list items or table
+// rows, with or without a leading pipe.
+func prose(section string) string {
+	var lines []string
+	for _, line := range strings.Split(section, "\n") {
+		if !itemStart.MatchString(line) && !listedIssue.MatchString(line) {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// decision returns when the maintainer decided the deferral that m records,
+// and the time after which its record may be made; zero when it is not decided.
+func (g *gate) decision(n int, m []string, first bool) (time.Time, time.Time) {
 	if m[3] != "" {
 		var c gateComment
 		id, err := strconv.ParseInt(m[5], 10, 64)
 		if err != nil || m[3] != g.repo || !g.read("issues/comments/"+m[5], &c) || !c.valid() || c.ID != id ||
 			c.IssueURL != "https://api.github.com/repos/"+g.repo+"/issues/"+m[4] || c.User.Login != g.owner || !c.Created.Equal(c.Updated) {
-			return time.Time{}
+			return time.Time{}, time.Time{}
 		}
-		issue := gateToken(fmt.Sprintf("#%d", n))
-		for _, line := range strings.Split(c.Body, "\n") {
-			if deferWord.MatchString(line) && issue.MatchString(line) && version.MatchString(line) {
-				return c.Created
+		decided := 0
+		for _, line := range strings.Split(strings.ReplaceAll(c.Body, "\r\n", "\n"), "\n") {
+			if line == "" {
+				continue
+			}
+			d := decisionLine.FindStringSubmatch(line)
+			if d == nil {
+				g.fail("#%d decision %s has a line other than \"Defer #<n> to <version>\"", n, m[5])
+				return time.Time{}, time.Time{}
+			}
+			if d[1] == strconv.Itoa(n) {
+				decided++
+				if d[2] != m[1] {
+					decided++ // a decision for another version never counts
+				}
 			}
 		}
-		return time.Time{}
+		if decided != 1 {
+			return time.Time{}, time.Time{}
+		}
+		return c.Created, c.Created
 	}
 	pr, err := strconv.Atoi(m[2][1:])
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, time.Time{}
 	}
 	p := g.pull(pr)
 	if !p.merged() {
-		return time.Time{}
+		return time.Time{}, time.Time{}
 	}
-	body, listed := g.section(p)
-	if !first || pr != g.previousPR {
-		body = strings.Join(listed[n], "\n")
+	section, listed := g.section(p)
+	if len(listed[n]) != 1 {
+		return time.Time{}, time.Time{}
 	}
-	if len(listed[n]) == 0 || !version.MatchString(body) {
-		return time.Time{}
+	row := listed[n][0]
+	if refs := g.references(pr, row); len(refs) != 1 || !refs[n] {
+		return time.Time{}, time.Time{}
+	}
+	named := versions(row)
+	if first && g.repo == gateTransition.repo && pr == gateTransition.pull && m[1] == gateTransition.version {
+		// The rows of #389 name no version of their own: titles may mention one.
+		named = versions(prose(section))
+	}
+	if len(named) != 1 || named[0] != m[1] {
+		return time.Time{}, time.Time{}
 	}
 	mergedAt, edited := g.editTimes(pr)
 	when := g.approved(pr, mergedAt)
 	if !when.IsZero() && edited.After(when) {
 		g.fail("#%d body was edited after the decision", pr)
-		return time.Time{}
+		return time.Time{}, time.Time{}
 	}
-	return when
+	return when, mergedAt
 }
 
+// approved returns the time of the maintainer's last affirmative action on
+// pull request n before its merge: an approval, or their removal of
+// needs-human. It does not count when a later change request of theirs, or a
+// later return of needs-human, withdrew it before the merge.
 func (g *gate) approved(n int, mergedAt time.Time) time.Time {
-	var approved time.Time
-	record := func(t time.Time) {
-		if t.IsZero() {
+	var approve, request, remove, restore time.Time
+	latest := func(t *time.Time, at time.Time) {
+		if at.IsZero() {
 			g.fail("#%d has a maintainer action without a time", n)
-		} else if !t.After(mergedAt) && t.After(approved) {
-			approved = t
+		} else if at.Before(mergedAt) && at.After(*t) {
+			*t = at
 		}
 	}
 	type review struct {
@@ -782,9 +859,13 @@ func (g *gate) approved(n int, mergedAt time.Time) time.Time {
 		switch r.State {
 		case "APPROVED":
 			if r.User.Login == g.owner {
-				record(r.Submitted)
+				latest(&approve, r.Submitted)
 			}
-		case "CHANGES_REQUESTED", "COMMENTED", "DISMISSED", "PENDING":
+		case "CHANGES_REQUESTED":
+			if r.User.Login == g.owner {
+				latest(&request, r.Submitted)
+			}
+		case "COMMENTED", "DISMISSED", "PENDING":
 		default:
 			g.fail("#%d has an unknown review state", n)
 		}
@@ -793,14 +874,25 @@ func (g *gate) approved(n int, mergedAt time.Time) time.Time {
 		if e.Event == "" {
 			g.fail("#%d has an invalid issue event", n)
 		}
-		if e.Event == "unlabeled" {
+		if e.Event == "unlabeled" || e.Event == "labeled" {
 			if e.Actor.Login == "" || e.Label.Name == "" {
-				g.fail("#%d has an incomplete label removal", n)
+				g.fail("#%d has an incomplete label event", n)
 			}
-			if e.Actor.Login == g.owner && e.Label.Name == "needs-human" {
-				record(e.Created)
+			if e.Label.Name != "needs-human" {
+				continue
+			}
+			if e.Event == "labeled" {
+				latest(&restore, e.Created)
+			} else if e.Actor.Login == g.owner {
+				latest(&remove, e.Created)
 			}
 		}
 	}
-	return approved
+	var decided time.Time
+	for _, t := range []time.Time{approve, remove} {
+		if t.After(request) && t.After(restore) && t.After(decided) {
+			decided = t
+		}
+	}
+	return decided
 }
