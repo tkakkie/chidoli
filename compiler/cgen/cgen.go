@@ -84,13 +84,14 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.initializers.Reset()
 	g.globalInit.Reset()
 	var body functionBuffer
+	var pass bodyState
 	buffered := bufio.NewWriter(&body)
 	for _, decl := range tree.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
 			g.emit(fn.Position(), "%s {", g.signature(fn))
 			// Buffer one body to learn the peak number of live addresses
 			// and parameter structs.
-			pass := g.functionBody(fn, buffered)
+			pass = g.functionBody(fn, buffered, pass)
 			overflow := buffered.Flush() != nil
 			if pass.peak.mut != 0 {
 				g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
@@ -106,7 +107,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			if overflow {
 				// Stream large bodies now that their storage is declared.
 				buffered.Reset(&body)
-				pass = g.functionBody(fn, g.code)
+				pass = g.functionBody(fn, g.code, pass)
 			} else {
 				g.code.Write(body.Bytes())
 			}
@@ -696,9 +697,15 @@ type parameterSlots struct {
 	live  int
 }
 
-func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer) bodyState {
+// The returned maps and slice remain valid until the next pass reuses them.
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState) bodyState {
 	program := g.bodyState
-	g.bodyState = bodyState{code: code, path: g.path, nextSourceLine: g.nextSourceLine, next: g.tempBase}
+	clear(prev.paramAccess)
+	clear(prev.callSlots)
+	g.bodyState = bodyState{
+		code: code, path: g.path, nextSourceLine: g.nextSourceLine, next: g.tempBase,
+		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
+	}
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
 	}
@@ -722,7 +729,9 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer) bodyState
 }
 
 func (g *generator) copyParams(fn *ast.Function) {
-	g.paramAccess = make(map[string]string)
+	if g.paramAccess == nil {
+		g.paramAccess = make(map[string]string)
+	}
 	copied := false
 	for _, p := range fn.Params {
 		t, name := g.program.Resolve(p.Type), user(p.Name.Text)
