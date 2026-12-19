@@ -208,6 +208,9 @@ type checker struct {
 	nextBindingID int
 	lengthLiteral *bool // Set by a struct literal or case value while typing a length.
 	copies        map[lexer.Position]*checkedType
+
+	typeMatches    map[[2]*checkedType]int
+	typeMatchSteps *int // Counts structural comparison steps when set by a test.
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
