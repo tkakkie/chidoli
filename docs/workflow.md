@@ -305,8 +305,8 @@ a third round. Its instructions are in
   request events and one for reviews; both must pass. On a `human/` pull
   request whose label came off before the approval, the run of the removal
   can fail and stay. When only that blocks it, and a live read shows the
-  maintainer's removal as the last `needs-human` event and their latest
-  review that is not a comment approving the head, the App edits the
+  maintainer's removal as the last `needs-human` event and that their latest
+  review other than a comment approves the head, the App edits the
   description once for that head, saying why, which reruns the check.
 - **Rules on `main`**: pull requests only, squash merges only, required
   checks (`paths`, `go`, `human-gate`) passing on a branch up to date
