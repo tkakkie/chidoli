@@ -3,8 +3,9 @@
 #
 # Usage: scripts/run-agent.sh <codex|agy> <model> <review|write> <worktree> <prompt-file> <out-dir>
 #
-# - review: the agent must not change files. Codex runs read-only; for agy,
-#   which has no read-only mode, the script fails if the worktree changed.
+# - review: the agent must not change files: the sandbox of
+#   scripts/isolate.sh refuses writes to the worktree, and the script also
+#   fails if the worktree changed.
 # - write: the agent may edit files in the worktree. It commits nothing;
 #   the orchestrator checks the diff, commits and pushes.
 #
@@ -36,7 +37,8 @@ if [ -z "${CHIDOLI_SIGNALS_RESET:-}" ]; then
 fi
 unset CHIDOLI_SIGNALS_RESET
 
-# The agents must not act on GitHub; never pass them a token.
+# The agents must not act on GitHub; never pass them a token (isolate.sh
+# also starts them with a minimal environment).
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
@@ -58,6 +60,15 @@ esac
 
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+# The agent writes only into $out/agent (scripts/isolate.sh); the files
+# below are written here, by this script, where the agent cannot plant a
+# link.
+agent_out="$out/agent"
+rm -rf "$agent_out" 2>/dev/null || true
+if [ -e "$agent_out" ] || [ -L "$agent_out" ] || ! mkdir "$agent_out"; then
+  echo "Could not make a fresh $agent_out." >&2
+  exit 4
+fi
 # No earlier run's output may pass for this run's.
 for f in report.md agy.json log.txt; do
   rm -f "$out/$f" 2>/dev/null || true
@@ -150,17 +161,27 @@ bounded() {
   return "$st"
 }
 
+# Each agent runs in the sandbox of scripts/isolate.sh (from this checkout,
+# not the worktree's copy), apart from the maintainer's credentials; a
+# review cannot write the worktree. A sandbox cannot be nested, so Codex
+# runs its commands without its own: this one bounds them.
+isolate=("$(cd "$(dirname "$0")" && pwd)/isolate.sh")
+[ "$mode" = review ] && isolate+=(--read-only)
 cd "$worktree"
 case "$agent" in
   codex)
-    sandbox=read-only
-    [ "$mode" = write ] && sandbox=workspace-write
-    bounded codex exec -m "$model" -c 'approval_policy="never"' -s "$sandbox" \
-      -o "$out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
+    bounded "${isolate[@]}" codex "$worktree" "$agent_out" -- codex exec -m "$model" -c 'approval_policy="never"' -s danger-full-access \
+      -o "$agent_out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
+    # Only a regular file the agent wrote, never a link it left there (the
+    # sandbox also refuses to make links).
+    if [ -f "$agent_out/report.md" ] && [ ! -L "$agent_out/report.md" ] &&
+        [ "$(stat -c %h "$agent_out/report.md" 2>/dev/null || stat -f %l "$agent_out/report.md")" = 1 ]; then
+      cat "$agent_out/report.md" > "$out/report.md" || report_failed=1
+    fi
     ;;
   agy)
-    bounded agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
-      --add-dir "$out" --print-timeout "$(( limit_sec + 60 ))s" --output-format json \
+    bounded "${isolate[@]}" agy "$worktree" "$agent_out" -- agy -p "$prompt" --model "$model" --dangerously-skip-permissions \
+      --add-dir "$agent_out" --print-timeout "$(( limit_sec + 60 ))s" --output-format json \
       < /dev/null > "$out/agy.json" 2> "$out/log.txt" || status=$?
     split_agy || report_failed=1
     ;;
