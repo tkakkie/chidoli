@@ -61,20 +61,19 @@ func (c *checker) byteSliceType() *checkedType {
 	return c.internComposite(checkedType{kind: sliceKind, elem: primitives["u8"], size: 16})
 }
 
-func (c *checker) builtinParam(b builtin, i int) builtinParam {
+func (b builtin) param(i int) builtinParam {
 	if i >= len(b.params) {
 		return builtinParam{}
 	}
-	p := b.params[i]
-	if p.utf8Bytes {
-		p.typ = c.byteSliceType()
-	}
-	return p
+	return b.params[i]
 }
 
 // builtinArgument uses want and copyValue only for parameters without a mode.
 func (c *checker) builtinArgument(n *ast.Call, b builtin, i int, want *checkedType, copyValue bool) expression {
-	arg, p := n.Args[i], c.builtinParam(b, i)
+	arg, p := n.Args[i], b.param(i)
+	if p.utf8Bytes {
+		p.typ = c.byteSliceType()
+	}
 	switch p.mode {
 	case "":
 		e := c.unmarkedArgument(arg, want, copyValue)
