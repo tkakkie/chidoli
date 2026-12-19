@@ -14,7 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 git init -q .
 mkdir -p scripts inbox/questions inbox/change-requests
-cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/wait-merge.sh" "$src/as-app.sh" "$src/build-tool.sh" "$src/human-gate.sh" scripts/
+cp "$src/orchestrate-lock.sh" "$src/check-inbox.sh" "$src/run-agent.sh" "$src/isolate.sh" "$src/wait-merge.sh" "$src/as-app.sh" "$src/build-tool.sh" "$src/human-gate.sh" scripts/
 cp -R "$src/tool" scripts/; cp "$src/../go.mod" .
 touch inbox/questions/.gitkeep inbox/change-requests/.gitkeep
 echo '# Inbox' > inbox/README.md
@@ -297,6 +297,27 @@ wait
 n=$(ls "$tmp"/fresh* 2>/dev/null | wc -l | tr -d ' ')
 [ "$n" -eq 1 ] && ok "one of six sessions wins a free lock" || bad "one of six sessions wins a free lock ($n won)"
 $L release "$(cat "$tmp"/fresh*)"
+
+# --- The sandbox of scripts/isolate.sh ---
+if [ "$(uname -s)" = Darwin ]; then
+  expect 0 "isolate: the self-test passes (check)" env -u CI -u GITHUB_ACTIONS scripts/isolate.sh --self-test check
+else
+  expect 2 "isolate: refused without a sandbox outside CI" env -u CI -u GITHUB_ACTIONS scripts/isolate.sh check . -- true
+fi
+expect 0 "isolate: in CI the command runs as is" env CI=true GITHUB_ACTIONS=true scripts/isolate.sh check . -- true
+# CI=true alone keeps the isolation: the caller's variables do not reach
+# the command (on macOS), or there is no sandbox and nothing runs.
+probe_env=(env -u GITHUB_ACTIONS CI=true CHIDOLI_PROBE=1 scripts/isolate.sh check . -- /bin/sh -c 'test -z "${CHIDOLI_PROBE:-}"')
+if [ "$(uname -s)" = Darwin ]; then
+  expect 0 "isolate: CI alone is not enough" "${probe_env[@]}"
+else
+  expect 2 "isolate: CI alone is not enough" "${probe_env[@]}"
+fi
+expect 2 "isolate: an unknown mode" scripts/isolate.sh other . -- true
+expect 2 "isolate: no command" scripts/isolate.sh check .
+# The dummy agents below run through isolate.sh as in CI: the sandbox
+# cannot read this throw-away directory.
+export CI=true GITHUB_ACTIONS=true
 
 # --- Agents: a dummy agent through the real run-agent.sh ---
 aux="$tmp/.git/aux"

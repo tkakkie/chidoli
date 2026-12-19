@@ -13,6 +13,9 @@ cd "$tmp"
 # Nothing here may touch the repository this was started from.
 inherited=$(git rev-parse --local-env-vars)
 unset $inherited
+# Run in the sandbox of scripts/isolate.sh, check-docs.sh would leave the
+# script tests to CI; these cases test its decision outside it.
+unset CHIDOLI_ISOLATED
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 git init -q .
 [ "$(git rev-parse --show-toplevel)" = "$(pwd -P)" ] &&
@@ -58,6 +61,8 @@ reset() { git reset -q --hard "$start"; git clean -qfd; }
 commit() { git add -A; git commit -qm change; }
 
 expect yes "nothing changed, no base"
+# In the sandbox the script tests are left to CI.
+CHIDOLI_ISOLATED=1 expect no "in the sandbox, no base"
 expect yes "nothing changed" base
 echo b > docs/a.md
 expect yes "a document changed, no base"
