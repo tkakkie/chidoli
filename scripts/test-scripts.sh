@@ -621,6 +621,14 @@ gate 1 "put back after the maintainer's removal" impl/x false "$(lab labeled app
 gate 1 "human/ without a review" human/x false "$(lab labeled app),$(lab unlabeled own)" ""
 gate 0 "human/ approved at its head" human/x false "$(lab labeled app),$(lab unlabeled own)" "$(rev APPROVED own $sha)"
 gate 0 "human/ approved, then a comment" human/x false "" "$(rev APPROVED own $sha),$(rev COMMENTED own $old)"
+# The App's review with a comment only, which reruns the check of review
+# events (docs/workflow.md, "A stale human-gate run"), decides nothing.
+gate 0 "human/ approved, then the App's comment" human/x false "$(lab labeled app),$(lab unlabeled own)" "$(rev APPROVED own $sha),$(rev COMMENTED app $sha)"
+gate 1 "human/ only the App's comment" human/x false "$(lab labeled app),$(lab unlabeled own)" "$(rev COMMENTED app $sha)"
+gate 1 "human/ the App's comment while labeled" human/x true "$(lab labeled app)" "$(rev APPROVED own $sha),$(rev COMMENTED app $sha)"
+gate 1 "human/ the App's comment after its own removal" human/x false "$(lab labeled app),$(lab unlabeled app)" "$(rev APPROVED own $sha),$(rev COMMENTED app $sha)"
+gate 1 "human/ the App's comment on a head approved earlier" human/x false "$(lab labeled app),$(lab unlabeled own)" "$(rev APPROVED own $old),$(rev COMMENTED app $sha)"
+gate 1 "human/ approved by the App" human/x false "$(lab labeled app),$(lab unlabeled own)" "$(rev APPROVED app $sha)"
 gate 1 "human/ approved at an older commit" human/x false "" "$(rev APPROVED own $old)"
 gate 1 "human/ approved, then changes requested" human/x false "" "$(rev APPROVED own $sha),$(rev CHANGES_REQUESTED own $sha)"
 gate 1 "human/ approval dismissed" human/x false "" "$(rev APPROVED own $sha),$(rev DISMISSED own $sha)"
