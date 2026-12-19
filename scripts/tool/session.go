@@ -1,11 +1,12 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 )
 
 // newSession runs a command in a session of its own, so that it has no
@@ -15,7 +16,8 @@ import (
 // caller's session and process group and passes HUP, INT, QUIT and TERM on
 // to the command's process group, so Control-C in the caller's terminal
 // still stops the command. It returns the command's exit status (128 + the
-// signal if a signal ended it), 127 if it cannot be started.
+// signal if a signal ended it), 127 if it cannot be started, 2 if waiting
+// for it fails.
 func newSession(args []string) (int, error) {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -26,27 +28,43 @@ func newSession(args []string) (int, error) {
 	if err := cmd.Start(); err != nil {
 		return 127, err
 	}
-	done := make(chan struct{})
+	pid := cmd.Process.Pid
+	// The command leads its session and its process group, whose number is
+	// its PID. A signal is sent and the command reaped only under mu, and
+	// none is sent once it is reaped, so a signal never reaches a process
+	// group that has taken the number over.
+	var mu sync.Mutex
+	reaped := false
 	go func() {
-		for {
-			select {
-			case s := <-signals:
-				// The command leads its session and its process group.
-				_ = syscall.Kill(-cmd.Process.Pid, s.(syscall.Signal))
-			case <-done:
-				return
+		for s := range signals {
+			mu.Lock()
+			if !reaped {
+				_ = syscall.Kill(-pid, s.(syscall.Signal))
 			}
+			mu.Unlock()
 		}
 	}()
-	err := cmd.Wait()
-	close(done)
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		return 2, err
+	for {
+		var status syscall.WaitStatus
+		mu.Lock()
+		got, err := syscall.Wait4(pid, &status, syscall.WNOHANG, nil)
+		if err == syscall.EINTR {
+			mu.Unlock()
+			continue
+		}
+		if err != nil || got == pid {
+			reaped = true
+		}
+		mu.Unlock()
+		switch {
+		case err != nil:
+			return 2, err
+		case got != pid:
+			time.Sleep(20 * time.Millisecond)
+		case status.Signaled():
+			return 128 + int(status.Signal()), nil
+		default:
+			return status.ExitStatus(), nil
+		}
 	}
-	status := cmd.ProcessState.Sys().(syscall.WaitStatus)
-	if status.Signaled() {
-		return 128 + int(status.Signal()), nil
-	}
-	return status.ExitStatus(), nil
 }

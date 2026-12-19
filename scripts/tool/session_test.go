@@ -12,13 +12,23 @@ import (
 // With CHIDOLI_TEST_SESSION set, the test binary prints its PID and session.
 func init() {
 	if os.Getenv("CHIDOLI_TEST_SESSION") != "" {
-		sid, err := syscall.Getsid(0)
+		sid, err := getsid()
 		if err != nil {
 			os.Exit(3)
 		}
 		fmt.Println(os.Getpid(), sid)
 		os.Exit(0)
 	}
+}
+
+// getsid returns the session of this process (the syscall package has no
+// Getsid on every system).
+func getsid() (int, error) {
+	sid, _, errno := syscall.RawSyscall(syscall.SYS_GETSID, 0, 0, 0)
+	if errno != 0 {
+		return 0, errno
+	}
+	return int(sid), nil
 }
 
 func TestNewSessionLeadsItsOwnSession(t *testing.T) {
@@ -32,7 +42,7 @@ func TestNewSessionLeadsItsOwnSession(t *testing.T) {
 	if _, err := fmt.Sscan(string(out), &pid, &sid); err != nil {
 		t.Fatalf("output %q: %v", out, err)
 	}
-	own, err := syscall.Getsid(0)
+	own, err := getsid()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +76,9 @@ func TestNewSessionStatus(t *testing.T) {
 }
 
 func TestNewSessionPassesSignals(t *testing.T) {
-	cmd := tool("new-session", "/bin/sh", "-c", "echo ready; exec sleep 30")
+	// The shell sets its trap before it says it is ready, and exits 9 on
+	// INT, which only a signal passed on can bring.
+	cmd := tool("new-session", "/bin/sh", "-c", "trap 'exit 9' INT; echo ready; while :; do sleep 1; done")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +94,7 @@ func TestNewSessionPassesSignals(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd.Wait()
-	if got := cmd.ProcessState.ExitCode(); got != 128+int(syscall.SIGINT) {
-		t.Errorf("status %d, want %d", got, 128+int(syscall.SIGINT))
+	if got := cmd.ProcessState.ExitCode(); got != 9 {
+		t.Errorf("status %d, want 9", got)
 	}
 }

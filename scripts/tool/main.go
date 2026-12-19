@@ -15,7 +15,9 @@
 //	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
-// 2 anything else that failed. supervise has its own.
+// 2 anything else that failed. supervise has its own; new-session exits
+// with the command's status, 128 + the signal that ended it, or 127 if the
+// command cannot be started.
 package main
 
 import (
