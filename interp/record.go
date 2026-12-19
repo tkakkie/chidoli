@@ -71,7 +71,7 @@ func OpenRecord(path string, src []byte) (*Record, error) {
 		return nil, errors.New("not a regular file when it was opened")
 	}
 	if !os.SameFile(info, opened) {
-		return nil, errors.New("the path names another file than the one checked")
+		return nil, errors.New("the path names a different file from the one checked")
 	}
 	tmp, err := os.CreateTemp("", "chidoli-record-")
 	if err != nil {

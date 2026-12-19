@@ -115,7 +115,9 @@ func TestOpenRecordStartsFIFO(t *testing.T) {
 		rec.Close()
 		t.Fatal("a FIFO was accepted as the record")
 	}
-	os.Stdout.WriteString(subprocessMark + err.Error() + "\n")
+	if _, werr := os.Stdout.WriteString(subprocessMark + err.Error() + "\n"); werr != nil {
+		t.Fatal(werr)
+	}
 	if got, want := err.Error(), "not a regular file"; got != want {
 		t.Errorf("error %q, want %q", got, want)
 	}
@@ -143,7 +145,9 @@ func becomesFIFOChild(t *testing.T) {
 		rec.Close()
 		t.Fatal("a FIFO was accepted as the record")
 	}
-	os.Stdout.WriteString(subprocessMark + err.Error() + "\n")
+	if _, werr := os.Stdout.WriteString(subprocessMark + err.Error() + "\n"); werr != nil {
+		t.Fatal(werr)
+	}
 	if got, want := err.Error(), "not a regular file when it was opened"; got != want {
 		t.Errorf("error %q, want %q", got, want)
 	}
@@ -165,7 +169,7 @@ func TestOpenRecordBecomesOtherFile(t *testing.T) {
 		rec.Close()
 		t.Fatal("a file that was not checked was read as the record")
 	}
-	if got, want := err.Error(), "the path names another file than the one checked"; got != want {
+	if got, want := err.Error(), "the path names a different file from the one checked"; got != want {
 		t.Errorf("error %q, want %q", got, want)
 	}
 }
