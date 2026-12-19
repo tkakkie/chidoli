@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // newSession runs a command in a session of its own, so that it has no
@@ -62,7 +63,9 @@ func newSession(args []string) (int, error) {
 		copies.Add(1)
 		go func() {
 			defer copies.Done()
-			copyFiltered(r, &controlFilter{to: to}, &ending)
+			f := &controlFilter{to: to}
+			copyFiltered(r, f, &ending)
+			_ = f.Flush()
 		}()
 		return w, nil
 	}
@@ -208,36 +211,49 @@ func isDevice(f *os.File) bool {
 	return err != nil || !os.SameFile(info, null)
 }
 
-// controlFilter writes what it gets without C0 control characters (but tab,
-// newline and carriage return), DEL, and C1 control characters in UTF-8
-// (0xC2 0x80 to 0xC2 0x9F).
+// controlFilter writes what it gets as UTF-8 without control characters:
+// no C0 control (but tab, newline and carriage return), no DEL, no C1
+// control (U+0080 to U+009F); a byte that is not part of valid UTF-8, such
+// as a raw C1 byte, becomes U+FFFD. A sequence cut by the end of a write
+// waits for the next one; Flush ends it.
 type controlFilter struct {
 	to      io.Writer
-	pending bool // the last byte was 0xC2
+	pending []byte
 }
 
 func (c *controlFilter) Write(p []byte) (int, error) {
-	out := make([]byte, 0, len(p)+1)
-	for _, b := range p {
-		if c.pending {
-			c.pending = false
-			if b >= 0x80 && b <= 0x9f {
-				continue
-			}
-			out = append(out, 0xc2)
+	data := append(c.pending, p...)
+	c.pending = nil
+	out := make([]byte, 0, len(data))
+	for len(data) > 0 {
+		r, size := utf8.DecodeRune(data)
+		if r == utf8.RuneError && size <= 1 && !utf8.FullRune(data) {
+			c.pending = append([]byte(nil), data...) // completed by the next write
+			break
 		}
 		switch {
-		case b == 0xc2:
-			c.pending = true
-		case b == '\t' || b == '\n' || b == '\r':
-			out = append(out, b)
-		case b < 0x20 || b == 0x7f:
+		case r == utf8.RuneError && size <= 1:
+			out = utf8.AppendRune(out, utf8.RuneError)
+		case r == '\t' || r == '\n' || r == '\r':
+			out = append(out, byte(r))
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f):
 		default:
-			out = append(out, b)
+			out = append(out, data[:size]...)
 		}
+		data = data[size:]
 	}
 	if _, err := c.to.Write(out); err != nil {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// Flush writes an unfinished sequence as U+FFFD.
+func (c *controlFilter) Flush() error {
+	if len(c.pending) == 0 {
+		return nil
+	}
+	c.pending = nil
+	_, err := c.to.Write([]byte(string(utf8.RuneError)))
+	return err
 }

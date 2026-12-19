@@ -83,12 +83,16 @@ func TestNewSessionHasNoTerminal(t *testing.T) {
 func TestControlFilter(t *testing.T) {
 	var b strings.Builder
 	f := &controlFilter{to: &b}
-	for _, part := range []string{"ok\tline\r\n\x1b]0;x\x07\x1b[31mred\x7f", "\xc2", "\x9b2J caf\xc3\xa9 \xc2", "\xa9\x00end"} {
+	parts := []string{"ok\tline\r\n\x1b]0;x\x07\x1b[31mred\x7f", "\xc2", "\x9b2J caf\xc3", "\xa9 raw\x9b\x9d end \xe2\x82", "\xac\x00 \xc2"}
+	for _, part := range parts {
 		if n, err := f.Write([]byte(part)); n != len(part) || err != nil {
 			t.Fatalf("Write: %d, %v", n, err)
 		}
 	}
-	if got, want := b.String(), "ok\tline\r\n]0;x[31mred2J caf\u00e9 \u00a9end"; got != want {
+	if err := f.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := b.String(), "ok\tline\r\n]0;x[31mred2J caf\u00e9 raw\ufffd\ufffd end \u20ac \ufffd"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -26,8 +26,8 @@
 #   controlling terminal and with no descriptor of the caller's terminal
 #   (standard input from /dev/null, output through a filter), so it cannot
 #   type into it (TIOCSTI), read it or change its modes, also when the
-#   maintainer runs it there. check: it cannot open any terminal device;
-#   codex and agy may, as their shell tools make terminals of their own.
+#   maintainer runs it there. check and codex: it cannot open any terminal
+#   device; agy may, as its shell tool keeps terminals of its own.
 # A sandbox cannot be nested, so an agent runs its own commands without its
 # own sandbox: this one bounds them.
 # For agy, HOME is a private directory of the run that mirrors ~/.gemini
@@ -128,11 +128,13 @@ gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
 common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
 # The repository's files, which a worktree under the home directory needs
 # to read: the checkout whose .git is the common directory, or, for a
-# separate or bare git directory, only that directory, never its parent.
-case "$common" in
-  */.git) repo=$(dirname "$common") ;;
-  *) repo="$common" ;;
-esac
+# separate or bare git directory (also one named .git), only that
+# directory, never its parent.
+repo="$common"
+if [ "${common##*/}" = .git ]; then
+  top=$(cd "$common/.." && git rev-parse --path-format=absolute --git-common-dir --show-toplevel 2>/dev/null) || top=""
+  [ "$top" = "$common"$'\n'"$(cd "$common/.." && pwd -P)" ] && repo=$(dirname "$common")
+fi
 # The checkout this script runs from, whose scripts judge the worktree.
 trusted=$(cd "$(dirname "$0")/.." && pwd -P)
 tool=$("$trusted/scripts/build-tool.sh") || exit 2
@@ -214,9 +216,11 @@ network="(deny network-outbound (subpath \"/\"))
   (literal \"/private/var/run/syslog\"))
 $network"
 
-# check needs no terminal: none of the user's terminals may be opened.
+# check and codex need no terminal device: none of the user's terminals
+# may be opened. agy's shell tool keeps terminals of its own, so agy may
+# until scripts/test-agy-shell.sh shows it works without them.
 terminals=""
-if [ "$mode" = check ]; then
+if [ "$mode" != agy ]; then
   terminals='(deny file-read-data file-write-data (regex #"^/dev/(tty|pty)"))'
 fi
 
@@ -392,7 +396,7 @@ must_work "make a symbolic link in the temporary directory" "ln -s /etc/hosts \"
 must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
 must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
-if [ "$mode" = check ]; then
+if [ "$mode" != agy ]; then
   # A terminal made by script stands for one of the user's: its path is
   # handed to the command, which must not open it; outside, it opens.
   printf '#!/bin/bash\nt=$(tty) || exit 3\nexec %s "$t"\n' \
@@ -406,8 +410,8 @@ if [ "$mode" = check ]; then
 fi
 # Under a terminal of its own (script), as when the maintainer runs it in
 # one: the command must not have it as its controlling terminal. In check
-# mode the rule on terminal devices refuses this open already; the codex
-# and agy modes show the session of its own.
+# and codex modes the rule on terminal devices refuses this open already;
+# the agy mode shows the session of its own.
 if ! /usr/bin/script -q /dev/null /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
   echo "FAIL open the controlling terminal: the control outside the sandbox does not work"; failed=1
 elif /usr/bin/script -q /dev/null env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
