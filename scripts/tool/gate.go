@@ -342,7 +342,7 @@ func (g *gate) inspect(prev string) {
 	for n := range listed {
 		i := g.issues[n]
 		if i.Number == 0 || i.Pull != nil {
-			g.fail("#%d listed in %s acceptance is not an issue", n)
+			g.fail("#%d listed in the %s acceptance is not an issue", n, prev)
 		}
 	}
 	sort.Ints(candidates)
