@@ -42,8 +42,8 @@ assuming that everything in 1.2 is correct:
   is out of bounds. Some of these checks do not exist because of the types
   alone, and the compiler leaves out others only where 12.10 proves they can
   never fail. The results of wrapping, checked and saturating built-ins
-  (section 10) and of floating-point division (14.1) are defined; of the
-  built-ins, only `wrapping_shl` still stops, with R0103, when the shift is
+  (section 10) and of floating-point division (14.1) are defined; of these
+  arithmetic built-ins, only `wrapping_shl` still stops, with R0103, when the shift is
   not less than the bit width.
 - **Stack and arenas are bounded.** A call that would exceed the stack budget
   of 64 MiB stops with R0401, at the same call in the compiler's program and
@@ -107,7 +107,8 @@ second implementation that the tests compare the compiler with.
   compiler's) stays below 1 GiB of memory and 60 seconds; checking a record
   takes time linear in its size and memory that does not grow with it. Once
   `run` has built the program, it exits as the program does, which may run
-  forever, or with code 2 if the program cannot be started.
+  forever, or with code 2 if the file of `--record` cannot be created or
+  emptied after the build (18.1) or the program cannot be started.
 - **Files are written only where the user said:** the executable (`-o`, or
   the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`;
   a record of `--record` (18.1); a temporary directory of `run`, and the copy
