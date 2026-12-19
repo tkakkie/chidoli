@@ -124,10 +124,6 @@ fn main() {
 }
 ```
 
-The ship's life runs out in frame 2, the gun loses its parent in frame 3 and
-the sight in frame 4, all through the same command buffer; the rock sheds a
-piece in frame 4. The old handle `ship` then finds nothing.
-
 ## The forms
 
 ### 1. Pools and handles
@@ -196,10 +192,9 @@ on `p`, and passing `p` as `mut` to a function, which could do either, are
 errors; reading and writing `p.rows[i]`, `get`, `set` and `handle_at` are
 not, since they move no row.
 
-This rule catches the plain shape, not every loop that removes. A loop whose
-end was read into a variable first, or which reaches rows through a
-function, can still remove while it walks the rows, and then skips the
-element moved into the hole:
+This catches the plain shape only. A loop whose end was read into a variable
+first, or which reaches rows through a function, can still remove while it
+walks the rows, and skips the element moved into the hole:
 
 ```text
 let n = p.rows.len
@@ -211,14 +206,12 @@ for i in 0..n {
 }
 ```
 
-With three elements it removes the first two rows it sees and leaves one
-alive. Nothing unsafe happens: every `p.rows[i]` and `handle_at(p, i)` is
-checked against the current number of rows, and a handle still finds only
-its own element. Rejecting every such loop would also reject a frame loop
-that calls `apply(mut bodies, commands)`, as the sample does. So the
-guarantee is the narrower one: the direct shape is an error, other shapes are
-defined and may skip an element. The decision on this page asks the
-maintainer to confirm it.
+With three elements it leaves one alive. Nothing unsafe happens: every row
+access is checked against the current number of rows, and a handle finds only
+its own element. Rejecting every such loop would also reject the sample's
+frame loop. So the guarantee is narrower: the direct shape is an error, other
+shapes are defined and may skip an element; the decision asks the maintainer
+to confirm it.
 
 A command buffer is an ordinary `List` of a `union` the program declares, as
 in the sample, applied after the loop. It needs no form of its own.
@@ -264,9 +257,7 @@ asked in the decision on this page.
 
 `with_mut`, which borrows one element for a block: [`runtime.md`](runtime.md)
 adds it only if the measurements of this version call for it. `resolve`,
-which skips generation checks within a phase. Iterating a pool's handles
-directly (`for h in pool`): `handle_at` with a row loop does it. Growing a
-pool. Value-to-bytes built-ins (around v0.1.0).
+which skips generation checks within a phase. Growing a pool. Value-to-bytes built-ins (around v0.1.0).
 
 Checked index types (#276): the sample passes no index of a fixed-size array
 between functions, and has no two such indices that could be mixed up, since
@@ -280,10 +271,10 @@ separately, with those counts.
 | `set` and `remove` give `Option[T]` | They give `bool` | D7: a failure the program can recover from is an `Option` or a `Result`; and `?` would not work |
 | `set` and `remove` give `Option[T]` | They give a `Result` without a value | v0.0.3 has no such form; a second form of `Result` for two functions |
 | `set` and `remove` give `Option[T]` | They are statements, like `append` | A stale handle would pass unseen; [`runtime.md`](runtime.md) says `set` fails |
-| A full pool stops | `insert` gives `Option[Handle[T]]` | A capacity is fixed on purpose and the program knows it, as for lists; one rule for every container |
+| A full pool stops | `insert` gives `Option[Handle[T]]` | Capacities are fixed on purpose, as for lists; one rule for every container |
 | `alloc_pool(mut world, n)` | A `pool name(n) {` block | Pools live across frames inside an arena, and a struct can hold one |
-| Command buffers are `List`s | A built-in command buffer type | A list of a union already says every command, and the program chooses what a command is |
+| Command buffers are `List`s | A built-in command buffer type | A list of a union already says every command |
 | `pool.rows.len` | `pool.len` as well | Two ways to write the same number |
 | A range `for` up to `p.rows.len` holds the rows | A loop form of its own for rows | The range loop already says it |
 | Only the direct shape of deleting in a row loop is an error | No loop may remove from a pool whose rows it reads, directly or through a call | A frame loop that calls a function taking the pool as `mut`, as every game loop does, would be an error |
-| `handle_at(pool, i)` | `for h in pool` | A second way to loop; the row index is already there |
+| `handle_at(pool, i)` | `for h in pool` | A second way to loop |
