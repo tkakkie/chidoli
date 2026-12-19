@@ -98,14 +98,18 @@ func TestStoredResultsRechecksRecord(t *testing.T) {
 	makeResultsTestDir(t, "outside")
 	linkResultsTestPath(t, "outside", "link")
 	opts := options{source: testFile(t, "program.chi", "fn main() {}\n", 0600), record: "link/x.rec"}
-	if err := opts.prepareRecord(false); err != nil {
+	if _, err := opts.prepareRecord(false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove("link"); err != nil {
 		t.Fatal(err)
 	}
 	linkResultsTestPath(t, "chidoli", "link")
-	if err := opts.prepareRecord(true); err == nil || !strings.Contains(err.Error(), "is in the stored-results directory") {
+	record, err := opts.prepareRecord(true)
+	if record != nil {
+		defer record.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "is in the stored-results directory") {
 		t.Fatalf("got %v, want a stored-results error", err)
 	}
 	checkAbsent(t, "chidoli/x.rec")
