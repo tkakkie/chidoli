@@ -606,6 +606,7 @@ gate() {
 }
 gate 0 "never labeled" impl/x false "" ""
 gate 1 "labeled needs-human" impl/x true "$(lab labeled app)" ""
+gate 1 "labeled needs-human in the event, no label history" impl/x true "" ""
 gate 0 "removed by the maintainer" impl/x false "$(lab labeled app),$(lab unlabeled own)" ""
 gate 1 "removed by the App" impl/x false "$(lab labeled app),$(lab unlabeled app)" ""
 gate 1 "removed by someone else" impl/x false "$(lab labeled app),$(lab unlabeled other)" ""
@@ -622,6 +623,13 @@ gate 1 "human/ approved, needs-human removed by the App" human/x false "$(lab la
 gate 2 "no owner" impl/x false "" "" OWNER=
 gate 2 "an owner that is not a login" impl/x false "" "" 'OWNER=a"b'
 gate 2 "a head that is not a commit" impl/x false "" "" HEAD_SHA=abc
+gate 2 "no repository" impl/x false "" "" REPO=
+gate 2 "a repository that is not owner/name" impl/x false "" "" 'REPO=o/r;x'
+gate 2 "no pull request number" impl/x false "" "" PR=
+gate 2 "a pull request number that is not a number" impl/x false "" "" PR=07
+gate 2 "no default branch" impl/x false "" "" DEFAULT_BRANCH=
+gate 2 "no head branch" "" false "" ""
+gate 2 "needs-human neither true nor false" impl/x yes "" ""
 live='{"state":"open","base":{"ref":"main"},"head":{"sha":"'$old'"},"labels":[]}'
 gate 1 "the head moved since the event" impl/x false "" ""
 live='{"state":"open","base":{"ref":"main"},"head":{"sha":"'$sha'"},"labels":[{"name":"needs-human"}]}'
