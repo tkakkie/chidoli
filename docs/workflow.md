@@ -303,11 +303,13 @@ a third round. Its instructions are in
   a version says that approval and removal accept it.
 - **A stale `human-gate` run.** GitHub keeps a `human-gate` check for pull
   request events and one for reviews; both must pass. On a `human/` pull
-  request whose label came off before the approval, the run of the removal
-  can fail and stay. When only that blocks it, and a live read shows the
-  maintainer's removal as the last `needs-human` event and that their latest
-  review other than a comment approves the head, the App edits the
-  description once for that head, saying why, which reruns the check.
+  request, the run of whichever came first, the label's removal or the
+  approval, can fail and stay. When only that blocks it, and a live read
+  shows the maintainer's removal as the last `needs-human` event and that
+  their latest review other than a comment approves the head, the App reruns
+  that check once for that head, saying why: it edits the description for
+  pull request events, or reviews with a comment only, which the gate does
+  not count, for reviews.
 - **Rules on `main`**: pull requests only, squash merges only, required
   checks (`paths`, `go`, `human-gate`) passing on a branch up to date
   with `main`, all review threads resolved, no force pushes; admins
