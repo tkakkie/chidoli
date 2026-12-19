@@ -43,7 +43,7 @@ live=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.base.ref) \(.head.sha)
 others=$(gh api --paginate "repos/$REPO/pulls?state=all&per_page=100" --jq '.[] | select(.head.sha == "'"$HEAD_SHA"'") | .number') ||
   fail "Cannot read the pull requests of $REPO."
 [ "$(printf '%s\n' "$others" | sed '/^$/d' | sort -u | tr '\n' ' ')" = "$PR " ] ||
-  fail "Other pull requests, open, closed or merged, have the head $HEAD_SHA: $(printf '%s' "$others" | tr '\n' ' ')(push a new commit)"
+  fail "Other pull requests, open, closed or merged, have the head $HEAD_SHA: $(printf '%s' "$others" | tr '\n' ' '). Push a new commit so that this pull request has a head of its own."
 
 events=$(gh api --paginate "repos/$REPO/issues/$PR/events" --jq '.[]
   | select((.event == "labeled" or .event == "unlabeled") and .label.name == "needs-human")
