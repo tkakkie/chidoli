@@ -35,7 +35,10 @@ else
     # The supervisor's tests need ps, which the sandbox refuses; agents
     # cannot change scripts/, and CI runs them.
     echo "In the sandbox the tests of scripts/tool are left to CI."
-    go test $(go list ./... | grep -v '/scripts/tool$')
+    packages=$(go list ./... | grep -v '/scripts/tool$')
+    [ -n "$packages" ] || { echo "No Go packages found."; exit 1; }
+    # shellcheck disable=SC2086
+    go test $packages
   else
     go test ./...
   fi

@@ -172,8 +172,10 @@ case "$agent" in
   codex)
     bounded "${isolate[@]}" codex "$worktree" "$agent_out" -- codex exec -m "$model" -c 'approval_policy="never"' -s danger-full-access \
       -o "$agent_out/report.md" "$prompt" < /dev/null > "$out/log.txt" 2>&1 || status=$?
-    # Only a regular file the agent wrote, never a link it left there.
-    if [ -f "$agent_out/report.md" ] && [ ! -L "$agent_out/report.md" ]; then
+    # Only a regular file the agent wrote, never a link it left there (the
+    # sandbox also refuses to make links).
+    if [ -f "$agent_out/report.md" ] && [ ! -L "$agent_out/report.md" ] &&
+        [ "$(stat -f %l "$agent_out/report.md" 2>/dev/null || stat -c %h "$agent_out/report.md")" = 1 ]; then
       cat "$agent_out/report.md" > "$out/report.md" || report_failed=1
     fi
     ;;

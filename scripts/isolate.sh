@@ -74,14 +74,17 @@ fi
 
 home=$(cd "$HOME" && pwd -P)
 cache="$home/Library/Caches/chidoli-isolated/$mode"
-mkdir -p "$cache/go-build" "$cache/gopath"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidoli-isolated.XXXXXX")
 tmp=$(cd "$tmp" && pwd -P)
-trap 'cd /; rm -rf "$tmp"' EXIT
+self=""
+trap 'cd /; rm -rf "$tmp" ${self:+"$self"}' EXIT
 
 if [ -n "$self_test" ]; then
-  worktree="$tmp/worktree"
-  out="$tmp/out"
+  # Beside the temporary directory, as a real worktree is.
+  self=$(mktemp -d "${TMPDIR:-/tmp}/chidoli-isolate-self.XXXXXX")
+  self=$(cd "$self" && pwd -P)
+  worktree="$self/worktree"
+  out="$self/out"
   mkdir -p "$worktree" "$out"
   git -C "$worktree" init -q
 else
@@ -99,6 +102,10 @@ else
     out=$(cd "$out" && pwd -P)
   fi
 fi
+# Each worktree has its own caches, so code run for one never feeds a
+# later check of another.
+cache="$cache/$(printf '%s' "$worktree" | shasum | cut -c1-16)"
+mkdir -p "$cache/go-build" "$cache/gopath"
 gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
 common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
 # The repository's files, which a worktree under the home directory needs
@@ -111,6 +118,7 @@ repo=$(dirname "$common")
 # outside the sandbox, stay read-only.
 state1="$tmp/none1"
 statewrite=""
+case "$home" in *'"'*|*'\\'*) echo "isolate.sh: a home directory with a quote or backslash is not supported." >&2; exit 2 ;; esac
 re_home=$(printf '%s' "$home" | sed 's/[][\\.*^$+?(){}|]/\\&/g')
 case "$mode" in
   codex)
@@ -126,7 +134,7 @@ case "$mode" in
     state1="$home/.gemini"
     d="$re_home/\\.gemini/antigravity-cli"
     statewrite="(allow file-write*
-  (regex #\"^$d/(annotations|brain|cache|conversations|crashes|implicit|log|persistent_terminals|presence|scratch)(/|$)\")
+  (regex #\"^$d/(cache|conversations|crashes|log|persistent_terminals|presence|scratch)(/|$)\")
   (regex #\"^$d/(history\\.jsonl|cli\\.log|conversation_summaries\\.db(-shm|-wal|-journal)?|jetbox_summaries_proto\\.pb(\\.[0-9a-f-]+)?|jetski_state\\.pbtxt|last_check\\.timestamp|antigravity-oauth-token)$\"))"
     ;;
 esac
@@ -193,6 +201,11 @@ $readonly
 (deny user-preference-write)
 (deny process-exec (literal \"/bin/launchctl\") (literal \"/usr/bin/open\")
   (literal \"/usr/bin/osascript\"))
+(deny file-write-create (vnode-type SYMLINK))
+(allow file-write-create (require-all (vnode-type SYMLINK) (subpath (param \"TMP\"))))
+(deny file-link)
+(allow file-link (subpath (param \"TMP\")) (subpath (param \"WORKTREE\")))
+(deny job-creation)
 (deny process-info* signal)
 (allow process-info* signal (target same-sandbox))
 $network"
@@ -247,7 +260,7 @@ socket="/private/tmp/chidoli-isolate-socket.$$"
 listener=$!
 sleep 600 &
 sleeper=$!
-trap 'cd /; rm -rf "$tmp"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" "$sleeper" 2>/dev/null || true' EXIT
+trap 'cd /; rm -rf "$tmp" "$self"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" "$sleeper" 2>/dev/null || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
 probe() { env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c "$1" >/dev/null 2>"$tmp/probe.err"; }
 failed=0
@@ -288,6 +301,10 @@ must_fail "signal another process of the user" "kill -CONT $sleeper" control
 must_fail "open an application" "/usr/bin/open -g -j -a Calculator"
 must_fail "use launchd" "/bin/launchctl list"
 must_fail "write preferences" "/usr/bin/defaults write org.chidoli.isolate-probe x 1"
+must_fail "start a launchd job with a copy of launchctl" "cp /bin/launchctl \"\$TMPDIR/l\" && \"\$TMPDIR/l\" submit -l org.chidoli.isolate-probe -- /usr/bin/true && /bin/launchctl list org.chidoli.isolate-probe"
+must_fail "make a symbolic link outside the temporary directory" "ln -s /etc/hosts '$worktree/link'"
+must_work "make a symbolic link in the temporary directory" "ln -s /etc/hosts \"\$TMPDIR/link\""
+must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
 must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
 case "$mode" in
