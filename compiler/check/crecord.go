@@ -24,7 +24,7 @@ func (g *cGenerator) runtime() (string, string) {
 	finish := ""
 	if g.Replay {
 		runtime = cRuntime + common + cReplay
-		at := g.names["main"].(*ast.Function).Name.Position
+		at := g.program.names["main"].(*ast.Function).Name.Position
 		finish = fmt.Sprintf("    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, %d, \"unused record lines\");\n", at.Line, at.Column)
 	} else {
 		runtime = cWriteStart + "chd_fd != STDERR_FILENO" + cWriteEnd + common + cRecord
@@ -37,11 +37,11 @@ func (g *cGenerator) traceWrapper(fn *ast.Function, symbol string, args []string
 	out := &g.declarations
 	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn), symbol)
 	for i, p := range fn.Params {
-		fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(g.resolve(p.Type)), args[i])
+		fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(g.program.types[p.Type]), args[i])
 	}
 	fmt.Fprintln(out, `    chd_add(" =");
     chd_part();`)
-	t := g.resolve(fn.Result)
+	t := g.program.types[fn.Result]
 	if g.Replay {
 		if t == nil {
 			fmt.Fprintln(out, "    if (chd_next() != '\\n') chd_bad_call();")

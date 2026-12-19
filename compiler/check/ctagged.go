@@ -19,7 +19,7 @@ func (g *cGenerator) payload(t *checkedType, tag int) *checkedType {
 	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind
 	switch t.kind {
 	case unionKind:
-		return g.resolve(t.cases[tag].Payload)
+		return g.program.types[t.cases[tag].Payload]
 	case optionKind:
 		if tag == 0 {
 			return nil
@@ -106,7 +106,7 @@ func (g *cGenerator) matchCode(n *ast.Match) {
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
-		if p := g.bodyInfo.payloads[arm.Body]; p != nil {
+		if p := g.program.bodyInfo.payloads[arm.Body]; p != nil {
 			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.caseTag(arm.Case.Text))
 		}
 		g.blockCode(arm.Body, "")

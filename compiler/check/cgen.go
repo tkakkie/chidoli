@@ -23,29 +23,34 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 }
 
 func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *Diagnostics, error) {
-	c, diagnostic := analyzeAll(program, nil)
+	checked, diagnostic := analyzeForTranslation(program)
 	if diagnostic != nil {
 		return nil, diagnostic, nil
 	}
+	costs, err := trace.generateC(checked, path, virtualClock, out)
+	return costs, nil, err
+}
+
+func (trace Recording) generateC(checked checkedProgram, path string, virtualClock bool, out io.Writer) (map[string]int64, error) {
 	g := cGenerator{
-		checker: c, path: cString(path), Recording: trace,
+		program: checked, path: cString(path), Recording: trace,
 		typeNames:   make(map[*checkedType]string),
 		constants:   make(map[*value]string),
 		callSlots:   make(map[string]*parameterSlots),
-		staticBytes: staticBytesPerToken * program.TokenCount,
+		staticBytes: staticBytesPerToken * checked.tokenCount,
 	}
 	costs := make(map[string]int64)
-	for _, decl := range program.Decls {
+	for _, decl := range checked.decls {
 		switch n := decl.(type) {
 		case *ast.Extern:
 			costs[user(n.Name.Text)] = 0
 			g.externalDecl(n)
 		case *ast.Struct, *ast.Union, *ast.Distinct:
-			g.cType(c.records[n])
+			g.cType(checked.records[n])
 		case *ast.Binding:
 			g.emitGlobal(n)
 		case *ast.Function:
-			costs[user(n.Name.Text)] = c.bodyInfo.frameCosts[n]
+			costs[user(n.Name.Text)] = checked.bodyInfo.frameCosts[n]
 			g.functionDecl(n)
 		default:
 			panic("unexpected declaration")
@@ -53,20 +58,20 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 	}
 	// Register composite types constructed in function bodies in
 	// construction order so their typedefs precede all function bodies.
-	for _, t := range c.bodyInfo.compositeTypes {
+	for _, t := range checked.bodyInfo.compositeTypes {
 		g.cType(t)
 	}
-	g.cType(c.byteSliceType())
+	g.cType(checked.byteSlice)
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
 		stackBudget, costs["chdu_main"], boolNumber(virtualClock), g.path)
 	if err != nil {
-		return costs, nil, err
+		return costs, err
 	}
 	runtime, entry := g.runtime()
 	for _, part := range []string{runtime, g.types.String(), g.declarations.String(), g.initializers.String(),
 		"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n"} {
 		if _, err := io.WriteString(out, part); err != nil {
-			return costs, nil, err
+			return costs, err
 		}
 	}
 	g.types.Reset()
@@ -76,7 +81,7 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 	g.code = bufio.NewWriterSize(out, 32<<10)
 	var body functionBuffer
 	buffered := bufio.NewWriter(&body)
-	for _, decl := range program.Decls {
+	for _, decl := range checked.decls {
 		if fn, ok := decl.(*ast.Function); ok {
 			g.emit(fn.Position(), "%s {", g.signature(fn))
 			// Buffer one body to learn the peak number of live addresses
@@ -111,14 +116,14 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 		}
 	}
 	if err := g.code.Flush(); err != nil {
-		return costs, nil, err
+		return costs, err
 	}
 	_, err = io.WriteString(out, entry)
-	return costs, nil, err
+	return costs, err
 }
 
 type cGenerator struct {
-	*checker
+	program checkedProgram
 	Recording
 	nextSourceLine                                int
 	path                                          string
@@ -142,13 +147,6 @@ type cGenerator struct {
 const userPrefix = "chdu_"
 
 func user(name string) string { return userPrefix + name }
-
-func boolNumber(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
 
 func cString(s string) string {
 	var result strings.Builder
@@ -234,9 +232,9 @@ func (g *cGenerator) cType(t *checkedType) string {
 				child = f.typ.base
 			}
 		case structKind:
-			fields := g.fields[f.typ.record]
+			fields := g.program.fields[f.typ.record]
 			if f.next < len(fields) {
-				child = g.resolve(fields[f.next].Type)
+				child = g.program.types[fields[f.next].Type]
 			}
 		case arrayKind, stringKind, sliceKind, listKind:
 			if f.next == 0 {
@@ -295,10 +293,10 @@ func (g *cGenerator) emitType(t *checkedType) {
 			panic("missing C record typedef")
 		}
 		name = user(t.record.Name.Text)
-		fields := g.fields[t.record]
+		fields := g.program.fields[t.record]
 		fmt.Fprintf(&g.types, "typedef struct %s {\n", name)
 		for _, field := range fields {
-			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[g.resolve(field.Type)], user(field.Name.Text))
+			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[g.program.types[field.Type]], user(field.Name.Text))
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
 		assertLayout(t.align)
@@ -404,7 +402,7 @@ func (g *cGenerator) scalar(t *checkedType, bits uint64) string {
 }
 
 func (g *cGenerator) emitGlobal(n *ast.Binding) {
-	global := g.globals[n]
+	global := g.program.globals[n]
 	t, v, name := global.typ, global.value, user(n.Name.Text)
 	if t.scalarConstant() {
 		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
@@ -492,8 +490,8 @@ func (g *cGenerator) staticConstant(t *checkedType, v *value) string {
 					entries--
 					continue
 				}
-				field := g.fields[t.record][i]
-				if !walk(g.resolve(field.Type), child, extend(path, "."+userPrefix, field.Name.Text)) {
+				field := g.program.fields[t.record][i]
+				if !walk(g.program.types[field.Type], child, extend(path, "."+userPrefix, field.Name.Text)) {
 					return false
 				}
 			}
@@ -580,8 +578,8 @@ func (g *cGenerator) initialize(t *checkedType, v *value, place string) {
 			fmt.Fprintf(&g.initializers, "static void %s(%s *chd_out) {\n%s}\n", g.constants[v], g.cType(t), f.body)
 			stack = stack[:i]
 		case t.kind == structKind:
-			field := g.fields[t.record][next]
-			body := add(g.resolve(field.Type), v.elements[next], "chd_out->"+user(field.Name.Text), f.body)
+			field := g.program.fields[t.record][next]
+			body := add(g.program.types[field.Type], v.elements[next], "chd_out->"+user(field.Name.Text), f.body)
 			stack[i].body = body
 		case t.kind == arrayKind && v.repeated != nil:
 			body := add(t.elem, v.repeated, "chd_out->e[0]", f.body)
@@ -629,14 +627,14 @@ func (g *cGenerator) signature(fn *ast.Function) string {
 		params = "const " + paramsType(fn.Name.Text) + " *chd_args"
 	}
 	// Keep even uncalled static functions in the stack report.
-	return fmt.Sprintf("static __attribute__((used)) __attribute__((noinline)) %s %s(%s)", g.cType(g.resolve(fn.Result)), user(fn.Name.Text), params)
+	return fmt.Sprintf("static __attribute__((used)) __attribute__((noinline)) %s %s(%s)", g.cType(g.program.types[fn.Result]), user(fn.Name.Text), params)
 }
 
 func (g *cGenerator) parameterStruct(fn *ast.Function) {
 	if len(fn.Params) != 0 {
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
-			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, g.resolve(p.Type)), user(p.Name.Text))
+			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, g.program.types[p.Type]), user(p.Name.Text))
 		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn.Name.Text))
 	}
@@ -644,11 +642,7 @@ func (g *cGenerator) parameterStruct(fn *ast.Function) {
 
 func (g *cGenerator) functionDecl(fn *ast.Function) {
 	g.parameterStruct(fn)
-	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn), g.bodyInfo.frameCosts[fn], g.signature(fn))
-}
-
-func externalHead(e *ast.Extern) *ast.Function {
-	return &ast.Function{Name: e.Name, Params: e.Params, Result: e.Result}
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn), g.program.bodyInfo.frameCosts[fn], g.signature(fn))
 }
 
 func (g *cGenerator) externalDecl(e *ast.Extern) {
@@ -656,13 +650,13 @@ func (g *cGenerator) externalDecl(e *ast.Extern) {
 	g.parameterStruct(fn)
 	types, args := []string{}, []string{}
 	for _, p := range fn.Params {
-		types = append(types, g.cType(g.resolve(p.Type)))
+		types = append(types, g.cType(g.program.types[p.Type]))
 		args = append(args, "chd_args->"+user(p.Name.Text))
 	}
 	if len(types) == 0 {
 		types = append(types, "void")
 	}
-	result, params := g.cType(g.resolve(fn.Result)), strings.Join(types, ", ")
+	result, params := g.cType(g.program.types[fn.Result]), strings.Join(types, ", ")
 	symbol := string(e.Symbol.Value)
 	out := &g.declarations
 	if !g.Replay {
@@ -707,13 +701,13 @@ func (g *cGenerator) functionBody(fn *ast.Function) {
 		g.copyParams(fn)
 	}
 	g.destination, g.returnValue = "", ""
-	exits := g.bodyInfo.exits[fn]
+	exits := g.program.bodyInfo.exits[fn]
 	if exits.hasDefer {
 		g.destination = g.temp()
 		g.emit(fn.Position(), "int %s;", g.destination)
 	}
 	if fn.Result != nil && (exits.hasDefer || exits.propagates) {
-		g.returnValue = g.storage(fn.Position(), g.resolve(fn.Result), "")
+		g.returnValue = g.storage(fn.Position(), g.program.types[fn.Result], "")
 	}
 	g.blockCode(fn.Body, "")
 	if fn.Result != nil {
@@ -729,7 +723,7 @@ func (g *cGenerator) copyParams(fn *ast.Function) {
 	}
 	copied := false
 	for _, p := range fn.Params {
-		t, name := g.resolve(p.Type), user(p.Name.Text)
+		t, name := g.program.types[p.Type], user(p.Name.Text)
 		member := "chd_args->" + name
 		// exhaustiveness: omit distinctKind
 		switch t.underlying().kind {
@@ -777,7 +771,7 @@ func (g *cGenerator) guard(cond, code string, at lexer.Position, message string)
 }
 
 func (g *cGenerator) info(e ast.Expr) bodyExpression {
-	info := g.bodyInfo.expressions[ungroup(e).ExprID()]
+	info := g.program.bodyInfo.expressions[ungroup(e).ExprID()]
 	if info.typ == nil {
 		panic("missing checked expression")
 	}
@@ -797,7 +791,7 @@ func (g *cGenerator) blockCode(block *ast.Block, mark string) {
 			if n.Value != nil {
 				init = " = " + g.expression(n.Value)
 			}
-			g.emit(at, "%s %s%s;", g.cType(g.bodyInfo.bindings[n].typ), user(n.Name.Text), init)
+			g.emit(at, "%s %s%s;", g.cType(g.program.bodyInfo.bindings[n].typ), user(n.Name.Text), init)
 		case *ast.Assign:
 			live := g.live
 			place := g.access(n.Target, "mut")
@@ -880,7 +874,7 @@ func (g *cGenerator) loopCode(n *ast.For) {
 	if n.Start != nil {
 		start, end := g.expression(n.Start), g.expression(n.End)
 		counter := user(n.Counter.Text)
-		g.emit(n.Position(), "for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.bodyInfo.counters[n]), counter, start, counter, end, counter)
+		g.emit(n.Position(), "for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.program.bodyInfo.counters[n]), counter, start, counter, end, counter)
 	} else {
 		g.emit(n.Position(), "for (;;) {")
 		if n.Cond != nil {

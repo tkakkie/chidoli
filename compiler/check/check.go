@@ -150,7 +150,44 @@ type global struct {
 	value           *value
 }
 
+// checkedProgram shares the syntax and fact tables built during analysis.
+// Generation treats all of them as read-only.
+type checkedProgram struct {
+	decls      []ast.Decl
+	tokenCount int
+	names      map[string]ast.Decl
+	records    map[ast.Decl]*checkedType
+	fields     map[*ast.Struct][]*ast.Member
+	types      map[ast.Type]*checkedType
+	byteSlice  *checkedType
+	globals    map[*ast.Binding]*global
+	bodyInfo   *bodyInfo
+	checks     map[lexer.Position]runtimeChecks
+}
+
+func analyzeForTranslation(program *ast.Program) (checkedProgram, *Diagnostics) {
+	c, diagnostic := analyzeAll(program, nil)
+	if diagnostic != nil {
+		return checkedProgram{}, diagnostic
+	}
+	// The runtime needs this type even if no source expression used it.
+	c.byteSlice = c.byteSliceType()
+	return c.checkedProgram, nil
+}
+
+func externalHead(e *ast.Extern) *ast.Function {
+	return &ast.Function{Name: e.Name, Params: e.Params, Result: e.Result}
+}
+
+func boolNumber(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 type checker struct {
+	checkedProgram
 	evaluating    *global
 	current       ast.Decl
 	doubtful      map[string]bool
@@ -158,17 +195,12 @@ type checker struct {
 	cyclic        map[ast.Decl]bool
 	declared      map[ast.Decl]string
 	limitHelp     int
-	names         map[string]ast.Decl
-	records       map[ast.Decl]*checkedType
 	result        *checkedType
 	inDefer       bool
 	missingHelp   func() string
-	fields        map[*ast.Struct][]*ast.Member
 	fieldByName   map[*ast.Struct]map[string]*ast.Member
-	types         map[ast.Type]*checkedType
 	composites    map[typeKey]*checkedType
 	literals      []literalClass
-	globals       map[*ast.Binding]*global
 	report        func(lexer.Diagnostic)
 	afterPrepare  []func()
 	preparing     bool
@@ -176,20 +208,21 @@ type checker struct {
 	localNames    []string
 	nextBindingID int
 	lengthLiteral *bool // Set by a struct literal or case value while typing a length.
-	bodyInfo      *bodyInfo
 	copies        map[lexer.Position]*checkedType
-	checks        map[lexer.Position]runtimeChecks
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
 		cyclic: make(map[ast.Decl]bool), declared: make(map[ast.Decl]string),
-		names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
-		fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
+		checkedProgram: checkedProgram{
+			decls: program.Decls, tokenCount: program.TokenCount,
+			names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
+			fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
+			globals: make(map[*ast.Binding]*global),
+		},
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
 		composites:  make(map[typeKey]*checkedType),
 		literals:    make([]literalClass, program.ExprCount),
-		globals:     make(map[*ast.Binding]*global),
 		report:      report,
 	}
 }

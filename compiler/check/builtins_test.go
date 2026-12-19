@@ -77,13 +77,13 @@ func TestBuiltinCodeRejectsMissingBorrow(t *testing.T) {
 
 fn main() {}
 `)
-			c, diagnostic := analyze(program)
+			checked, diagnostic := analyzeForTranslation(program)
 			if diagnostic != nil {
 				t.Fatal(diagnostic)
 			}
 			fn := program.Decls[0].(*chidoliast.Function)
 			call := fn.Body.Stmts[0].(*chidoliast.CallStmt).Call
-			info := &c.bodyInfo.expressions[call.Args[0].Value.ExprID()]
+			info := &checked.bodyInfo.expressions[call.Args[0].Value.ExprID()]
 			if !info.borrowed {
 				t.Fatal("checker did not record the borrow")
 			}
@@ -93,7 +93,7 @@ fn main() {}
 				call.Args[0].Mut.Line = 0
 			}
 			g := cGenerator{
-				checker:   c,
+				program:   checked,
 				typeNames: make(map[*checkedType]string),
 			}
 			g.cType(info.typ)

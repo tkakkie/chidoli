@@ -47,7 +47,7 @@ func (g *cGenerator) expression(e ast.Expr) string {
 		case "~":
 			return g.storage(at, t, fmt.Sprintf("(%s)(~(uint64_t)%s)", g.cType(t), a))
 		case "-":
-			if g.checks[at]&overflowCheck != 0 {
+			if g.program.checks[at]&overflowCheck != 0 {
 				return g.checkedArithmetic(t, at, "sub", "0", a)
 			}
 			return g.storage(at, t, "-"+a)
@@ -261,7 +261,7 @@ func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Buil
 func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 	i := g.expression(n.Index)
 	base := g.info(n.Base).typ
-	check := g.checks[n.Open]&boundsCheck != 0
+	check := g.program.checks[n.Open]&boundsCheck != 0
 	if check && base.array() && base.length == 0 {
 		g.stop("R0201", n.Open, "index out of bounds")
 		// Supply a designator for subsequent dead C without accessing a
@@ -306,12 +306,12 @@ func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) str
 	at := op.Position
 	switch op.Kind {
 	case "+", "-", "*":
-		if g.checks[at]&overflowCheck != 0 {
+		if g.program.checks[at]&overflowCheck != 0 {
 			arithmeticOp := map[lexer.Kind]string{"+": "add", "-": "sub", "*": "mul"}[op.Kind]
 			return g.checkedArithmetic(t, at, arithmeticOp, a, b)
 		}
 	case "/", "%":
-		checks := g.checks[at]
+		checks := g.program.checks[at]
 		if checks&zeroCheck != 0 {
 			g.guard(b+" == 0", "R0102", at, "division by zero")
 		}
@@ -332,7 +332,7 @@ func (g *cGenerator) binaryCode(op lexer.Token, t *checkedType, a, b string) str
 
 func (g *cGenerator) shiftCode(t *checkedType, at lexer.Position, a, b string, right bool) string {
 	t = t.underlying()
-	checks := g.checks[at]
+	checks := g.program.checks[at]
 	if checks&shiftCheck != 0 {
 		g.guard(fmt.Sprintf("%s >= %d", b, t.bits), "R0103", at, "shift amount out of range")
 	}
@@ -351,7 +351,7 @@ func (g *cGenerator) shiftCode(t *checkedType, at lexer.Position, a, b string, r
 }
 
 func (g *cGenerator) conversion(to, from *checkedType, at lexer.Position, a string) string {
-	if g.checks[at]&conversionCheck == 0 {
+	if g.program.checks[at]&conversionCheck == 0 {
 		return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
 	}
 	if from.kind == floatKind {
@@ -397,16 +397,19 @@ func (g *cGenerator) conversion(to, from *checkedType, at lexer.Position, a stri
 
 func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 	at, name := n.Callee.Position, n.Callee.Text
-	if fn, ok := g.names[name].(*ast.Function); ok {
+	if fn, ok := g.program.names[name].(*ast.Function); ok {
 		return g.userCall(fn, t, at, n.Args, false)
 	}
-	if ext, ok := g.names[name].(*ast.Extern); ok {
+	if ext, ok := g.program.names[name].(*ast.Extern); ok {
 		return g.userCall(externalHead(ext), t, at, n.Args, true)
 	}
 	b := builtins[name]
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
-		p := g.builtinParam(b, i)
+		p := b.param(i)
+		if p.utf8Bytes {
+			p.typ = g.program.byteSlice
+		}
 		info := g.info(e.Value)
 		if p.mode == "" && b.borrowString && info.typ.kind == stringKind {
 			p = builtinParam{mode: "ref", typ: stringType}
@@ -423,7 +426,7 @@ func (g *cGenerator) callCode(n *ast.Call, t *checkedType) string {
 		}
 		args[i] = g.borrow(e.Value, p.mode, p.typ)
 	}
-	if g.conversionType(name) != nil {
+	if g.program.conversionType(name) != nil {
 		from := g.info(n.Args[0].Value).typ
 		if t.kind == distinctKind || from.kind == distinctKind {
 			return args[0]
@@ -616,7 +619,7 @@ func (g *cGenerator) userCall(fn *ast.Function, t *checkedType, at lexer.Positio
 			if p.Mode.Kind == "" {
 				value = g.expression(a.Value)
 			} else {
-				value = g.borrow(a.Value, p.Mode.Kind, g.resolve(p.Type))
+				value = g.borrow(a.Value, p.Mode.Kind, g.program.types[p.Type])
 			}
 			if shared && i == 0 {
 				// The struct is live from its first store through the call.
