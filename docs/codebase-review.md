@@ -62,6 +62,9 @@ records, not the work: running a real search stays the orchestrator's duty.
   (after the comment, or after the merge), and moves the milestone. The
   check reads every such line, not the milestone, and the acceptance pull
   request of the previous version, so a lost label does not drop an issue.
+  An issue's first line cites a merged `acceptance` pull request that lists
+  it, and names the version after the one it accepted; an issue the
+  previous acceptance lists has a line citing it.
   A line fails when it cites a decision already cited, when its decision is
   not newer than the line before it, when it was made before its decision,
   or when its version is not later than that of the line before it.
@@ -70,10 +73,9 @@ records, not the work: running a real search stays the orchestrator's duty.
   each row, and one row's title names other versions. For the first line of
   each issue it lists, citing #389, to v0.0.4, the version is read from that
   prose (exactly one mention, outside the rows) instead of the row; nothing
-  else about the rules changes. This is a migration step, not an exception: it
-  applies to #389 alone, in this repository, and the check holds it to that
-  pull request and that version (a test fails if it is widened); every later
-  pull request names the version on each row. No new decision can use it.
+  else about the rules changes. This is a migration step, not an exception:
+  the check holds it to #389 and v0.0.4 (a test fails if it is widened),
+  and every later pull request names the version on each row.
   It ends with v0.0.4: `--before-acceptance` of v0.0.4 fails while an issue
   #389 defers is open, so each is done, closed or deferred again by a
   decision of its own under the rules above. After that the check keeps it

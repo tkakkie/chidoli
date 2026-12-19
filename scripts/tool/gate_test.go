@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -31,8 +32,8 @@ const (
 	decisionPath  = "issues/comments/91"
 	holeTimeline  = "issues/1/timeline"
 	faultTimeline = "issues/3/timeline"
-	reviewsPath   = "pulls/7/reviews"
-	eventsPath    = "issues/7/events"
+	reviewsPath   = "pulls/6/reviews"
+	eventsPath    = "issues/6/events"
 	decisionURL   = "https://github.com/a/b/issues/90#issuecomment-91"
 )
 
@@ -72,18 +73,20 @@ func newGateFixture() gateFixture {
 		}, ",") + "]",
 		donePath:            "[" + fixtureComment(11, "chidoli-agents[bot]", "Hole search done: #8\nPrograms tried: 1\nFaults: #3", 2) + "]",
 		"issues/2/comments": "[]", "issues/3/comments": "[]",
-		holeTimeline:  "[" + fixtureCross(3) + "]",
-		faultTimeline: "[" + fixtureCross(4) + "]",
-		deferredPath:  "[" + fixtureComment(51, "app/chidoli-agents", "Deferred to: v1.11.0 (#7)\r\nReason", 6) + "]",
-		"pulls/4":     fixturePull(4, ""),
-		"pulls/6":     fixturePull(6, "#999\n## Deferred improvements for later\n- #5\n## Other\n#999"),
-		"pulls/7":     fixturePull(7, "## Deferred improvements\n| #5 | v1.11.0. |"),
-		"pulls/8":     fixturePull(8, ""),
-		reviewsPath:   `[][{"user":{"login":"owner"},"state":"APPROVED","submitted_at":"2026-01-02T00:00:00Z"}]`,
-		eventsPath:    "[]",
-		decisionPath:  fixtureComment(91, "owner", "Defer #5 to v1.11.0", 4),
-		"graphql/6":   `{"data":{"repository":{"pullRequest":{"number":6,"mergedAt":"2026-01-05T00:00:00Z","lastEditedAt":null}}}}`,
-		"graphql/7":   `{"data":{"repository":{"pullRequest":{"number":7,"mergedAt":"2026-01-05T00:00:00Z","lastEditedAt":null}}}}`,
+		holeTimeline:      "[" + fixtureCross(3) + "]",
+		faultTimeline:     "[" + fixtureCross(4) + "]",
+		deferredPath:      "[" + fixtureComment(51, "app/chidoli-agents", "Deferred to: v1.11.0 (#6)\r\nReason", 6) + "]",
+		"pulls/4":         fixturePull(4, ""),
+		"pulls/6":         fixturePull(6, "#999\n## Deferred improvements for later\n- #5 v1.11.0\n## Other\n#999"),
+		"pulls/7":         fixturePull(7, "## Deferred improvements\n| #5 | v1.11.0. |"),
+		"pulls/8":         fixturePull(8, ""),
+		reviewsPath:       `[][{"user":{"login":"owner"},"state":"APPROVED","submitted_at":"2026-01-02T00:00:00Z"}]`,
+		eventsPath:        "[]",
+		"pulls/7/reviews": `[][{"user":{"login":"owner"},"state":"APPROVED","submitted_at":"2026-01-02T00:00:00Z"}]`,
+		"issues/7/events": "[]",
+		decisionPath:      fixtureComment(91, "owner", "Defer #5 to v1.11.0", 4),
+		"graphql/6":       `{"data":{"repository":{"pullRequest":{"number":6,"mergedAt":"2026-01-05T00:00:00Z","lastEditedAt":null}}}}`,
+		"graphql/7":       `{"data":{"repository":{"pullRequest":{"number":7,"mergedAt":"2026-01-05T00:00:00Z","lastEditedAt":null}}}}`,
 	}
 }
 
@@ -106,6 +109,46 @@ func (f gateFixture) openPR(n int, draft bool) {
 func (f gateFixture) extraDeferral(body string, day int) {
 	f.replace(inventory, `"comments":1,"body"`, `"comments":2,"body"`)
 	f.add(deferredPath, fixtureComment(52, "owner", body, day))
+}
+
+// output runs the gate and returns what it printed, whatever its status.
+func (f gateFixture) output(accept bool) string {
+	var out bytes.Buffer
+	g := gate{src: f, out: &out, repo: "a/b", owner: "owner", version: "v1.11.0", acceptance: accept}
+	g.run()
+	return out.String()
+}
+
+// secondByComment adds a second record, to v2.0.0, decided by the
+// maintainer's comment 91 on day 7 and recorded on day 8.
+func (f gateFixture) secondByComment() {
+	f.extraDeferral("Deferred to: v2.0.0 ("+decisionURL+")", 8)
+	f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v2.0.0", 7)
+}
+
+// secondByPR adds a second record, to v2.0.0, decided by pull request #7
+// with the given rows: the maintainer approves it on day approve and, unless
+// remove is "", removes needs-human on that day; it merges on day merge and
+// the record is made on day record.
+func (f gateFixture) secondByPR(rows, approve, remove, merge string, record int) {
+	f["pulls/7"] = strings.Replace(fixturePull(7, "## Deferred improvements\n"+rows), "01-05", "01-"+merge, 1)
+	f["graphql/7"] = strings.Replace(f["graphql/7"], "01-05", "01-"+merge, 1)
+	f["pulls/7/reviews"] = `[{"user":{"login":"owner"},"state":"APPROVED","submitted_at":"2026-01-` + approve + `T00:00:00Z"}]`
+	if remove != "" {
+		f["issues/7/events"] = strings.Replace(removal, "01-04", "01-"+remove, 1)
+	}
+	f.extraDeferral("Deferred to: v2.0.0 (#7)", record)
+}
+
+// olderAcceptance makes #5's first record cite #10, the acceptance of
+// v1.9.0, which deferred it to v1.10.0, instead of #6.
+func (f gateFixture) olderAcceptance() {
+	f.add(inventory, fixtureIssue(10, "v1.9.0", "acceptance", "closed", 0, `"pull_request":{}`))
+	f["pulls/10"] = fixturePull(10, "## Deferred improvements\n- #5 v1.10.0")
+	f["pulls/10/reviews"] = f["pulls/7/reviews"]
+	f["issues/10/events"] = "[]"
+	f["graphql/10"] = strings.Replace(f["graphql/7"], `"number":7`, `"number":10`, 1)
+	f.replace(deferredPath, "v1.11.0 (#6)", "v1.10.0 (#10)")
 }
 
 func (f gateFixture) check(t *testing.T, accept bool, status int, want string) {
@@ -217,8 +260,14 @@ func TestGateFetch(t *testing.T) {
 	for path := range newGateFixture() {
 		t.Run(path, func(t *testing.T) {
 			f := newGateFixture()
-			if path == decisionPath {
-				f.replace(deferredPath, "#7", decisionURL)
+			// Paths read only for a second record.
+			switch path {
+			case decisionPath:
+				f.extraDeferral("Deferred to: v2.0.0 ("+decisionURL+")", 8)
+				f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v2.0.0", 7)
+			case "pulls/7", "graphql/7", "pulls/7/reviews", "issues/7/events":
+				f.extraDeferral("Deferred to: v2.0.0 (#7)", 8)
+				f["pulls/7"] = fixturePull(7, "## Deferred improvements\n| #5 | v2.0.0 |")
 			}
 			delete(f, path)
 			f.check(t, true, 1, "cannot read "+path)
@@ -242,16 +291,16 @@ func TestGateUsage(t *testing.T) {
 func TestGateDeferrals(t *testing.T) {
 	for _, tc := range []struct{ name, path, old, new, want string }{
 		{"missing", deferredPath, "Deferred to:", "Other:", "has no Deferred to:"},
-		{"malformed", deferredPath, "(#7)", "(#7) extra", "malformed"},
+		{"malformed", deferredPath, "(#6)", "(#6) extra", "malformed"},
 		{"edited", deferredPath, `"updated_at":"2026-01-06`, `"updated_at":"2026-01-07`, "deferral was edited"},
 		{"stranger alone", deferredPath, "app/chidoli-agents", "else", "has no Deferred to:"},
-		{"unmerged", "pulls/7", "true", "false", "no verified"},
+		{"unmerged", "pulls/6", "true", "false", "0 merged acceptance"},
 		{"no approval", reviewsPath, "APPROVED", "COMMENTED", "no verified"},
 		{"late approval", reviewsPath, "01-02", "01-06", "no verified"},
 		{"other reviewer", reviewsPath, "owner", "other", "no verified"},
 		{"unknown review", reviewsPath, "APPROVED", "UNKNOWN", "unknown review"},
-		{"wrong issue", "pulls/7", "#5", "#50", "no verified"},
-		{"wrong version", "pulls/7", "v1.11.0", "v1.11.01", "no verified"},
+		{"wrong issue", "pulls/6", "#5", "#50", "no verified"},
+		{"wrong version", "pulls/6", "v1.11.0", "v1.11.01", "no verified"},
 		{"removed label", inventory, `"name":"deferred"`, `"name":"other"`, "lacks the deferred label"},
 		{"no acceptance", inventory, "acceptance", "other", "0 merged acceptance"},
 		{"unmerged acceptance", "pulls/6", "true", "false", "0 merged acceptance"},
@@ -268,16 +317,29 @@ func TestGateDeferrals(t *testing.T) {
 	for _, tc := range []struct{ name, old, new string }{
 		{"App decision", "owner", "chidoli-agents[bot]"}, {"wrong parent", "issues/90", "issues/900"},
 		{"foreign reference", "Defer #5", "defer other/repo#5"}, {"letter prefix", "#5", "x#5"},
-		{"wrong id", `"id":91`, `"id":92`}, {"wrong issue", "#5", "#6"}, {"wrong version", "v1.11.0", "v1.10.0"},
-		{"edited", `"updated_at":"2026-01-04`, `"updated_at":"2026-01-05`},
+		{"wrong id", `"id":91`, `"id":92`}, {"wrong issue", "#5", "#6"}, {"wrong version", "v2.0.0", "v3.0.0"},
+		{"edited", `"updated_at":"2026-01-07`, `"updated_at":"2026-01-08`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGateFixture()
-			f.replace(deferredPath, "#7", decisionURL)
+			f.secondByComment()
 			f.replace(decisionPath, tc.old, tc.new)
 			f.check(t, false, 1, "no verified")
 		})
 	}
+	t.Run("wrong repo", func(t *testing.T) {
+		f := newGateFixture()
+		f.secondByComment()
+		f.replace(deferredPath, "github.com/a/b/", "github.com/a/other/")
+		f.check(t, true, 1, "no verified maintainer decision for v2.0.0")
+	})
+	t.Run("unmerged decision", func(t *testing.T) {
+		f := newGateFixture()
+		f.secondByPR("| #5 | v2.0.0 |", "07", "", "08", 9)
+		f.check(t, true, 0, "#5 deferred to v2.0.0")
+		f.replace("pulls/7", `"merged":true`, `"merged":false`)
+		f.check(t, true, 1, "no verified maintainer decision for v2.0.0")
+	})
 	t.Run("label removal", func(t *testing.T) {
 		f := newGateFixture()
 		f[reviewsPath] = "[]"
@@ -312,16 +374,15 @@ func TestGateDeferrals(t *testing.T) {
 			f := newGateFixture()
 			f.replace(inventory, "v1.9.0", v)
 			f.replace(inventory, "deferred", "other")
-			f.replace("pulls/6", "- #5", "None.")
+			f.replace("pulls/6", "- #5 v1.11.0", "None.")
 			f.check(t, false, 1, "lacks the deferred label")
 		})
 	}
 	for _, name := range []string{"older milestone", "no milestone"} {
 		t.Run("unlisted re-deferral with "+name, func(t *testing.T) {
 			f := newGateFixture()
-			f.replace("pulls/6", "- #5", "None.")
-			f.replace("pulls/7", "v1.11.0", "v1.10.0")
-			f.replace(deferredPath, "v1.11.0", "v1.10.0")
+			f.replace("pulls/6", "- #5 v1.11.0", "None.")
+			f.olderAcceptance()
 			f.extraDeferral("Deferred to: v1.11.0 ("+decisionURL+")", 8)
 			f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v1.11.0", 7)
 			if name == "no milestone" {
@@ -336,7 +397,7 @@ func TestGateDeferrals(t *testing.T) {
 	}
 	t.Run("label alone", func(t *testing.T) {
 		f := newGateFixture()
-		f.replace("pulls/6", "- #5", "None.")
+		f.replace("pulls/6", "- #5 v1.11.0", "None.")
 		f.replace(deferredPath, "Deferred to:", "Other:")
 		f.check(t, false, 1, "has no Deferred to:")
 	})
@@ -349,8 +410,8 @@ func TestGateHistory(t *testing.T) {
 	f.check(t, false, 0, "ok   #5 deferred to v1.11.0 (open)")
 	f.check(t, true, 1, "still open")
 	f.replace(inventory, "v1.9.0", "v2.0.0")
-	f.replace(deferredPath, "v1.11.0", "v1.10.0")
-	f.replace("pulls/7", "v1.11.0", "v1.10.0")
+	f.replace("pulls/6", "- #5 v1.11.0", "None.")
+	f.olderAcceptance()
 	f.check(t, false, 1, "is open past the version")
 	for _, tc := range []struct {
 		day, status int
@@ -371,8 +432,12 @@ func TestGateHistory(t *testing.T) {
 	}
 	for _, url := range []string{decisionURL, strings.Replace(decisionURL, "issues", "pull", 1)} {
 		f := newGateFixture()
-		f.replace(deferredPath, "#7", url)
-		f.check(t, true, 0, "#5 deferred")
+		f.secondByComment()
+		f.replace(deferredPath, decisionURL, url)
+		f.check(t, true, 0, "#5 deferred to v2.0.0")
+		f = newGateFixture()
+		f.replace(deferredPath, "(#6)", "("+url+")")
+		f.check(t, true, 1, "first deferral does not cite an acceptance pull request")
 	}
 }
 
@@ -387,9 +452,9 @@ func TestGateIncompleteRecords(t *testing.T) {
 		{"bad reason", inventory, "completed", "maybe", "unknown state reason"},
 		{"truncated pull", "pulls/4", "}", "", "invalid response"},
 		{"bad actor", reviewsPath, "owner", "", "without an author"},
-		{"wrong repo", deferredPath, "#7", "https://github.com/a/other/issues/90#issuecomment-91", "no verified"},
-		{"long version", "pulls/7", "v1.11.0", "v1.11.0.1", "no verified"},
-		{"foreign issue", "pulls/7", "#5", "other/repo#5", "no verified"},
+		{"first record by URL", deferredPath, "#6", "https://github.com/a/other/issues/90#issuecomment-91", "does not cite an acceptance"},
+		{"long version", "pulls/6", "v1.11.0", "v1.11.0.1", "no verified"},
+		{"foreign issue", "pulls/6", "- #5", "- other/repo#5", "no verified"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGateFixture()
@@ -406,10 +471,10 @@ func TestGateIncompleteRecords(t *testing.T) {
 	f.check(t, false, 1, "codebase review opened before")
 	f.check(t, true, 1, "codebase review opened before")
 	f = newGateFixture()
-	f.replace("pulls/6", "- #5", "None.")
+	f.replace("pulls/6", "- #5 v1.11.0", "None.")
 	f.replace(inventory, "deferred", "other")
 	f.replace(inventory, "v1.9.0", "v1.11.0")
-	f.replace(inventory, "ignored", "Deferred to: v1.11.0 (#7)")
+	f.replace(inventory, "ignored", "Deferred to: v1.11.0 (#6)")
 	f.replace(deferredPath, "Deferred to:", "Other:")
 	f.check(t, true, 0, "0 failures")
 }
@@ -506,17 +571,26 @@ func TestGateDismissal(t *testing.T) {
 func TestGateSections(t *testing.T) {
 	for _, tc := range []struct {
 		body   string
-		status int
+		listed []int // nil when the section fails
 	}{
-		{"", 1}, {" \n", 1}, {"See #5", 1}, {"None", 1}, {" None.", 1}, {"None.", 0},
-		{"None.x", 1}, {"| Issue | Version |\n|---|---|\n| #5 | later |", 0},
-		{"| #5 and #342 | later |", 1}, {"| other | #5 |", 1}, {"- see #5", 1}, {"* #5x", 1},
-		{"See #342\n| #5 | #342 |", 0}, {"#5 | #342", 0}, {"* #5 and #342", 0}, {"- #5\r\nSee #342", 0},
+		{"", nil}, {" \n", nil}, {"See #5", nil}, {"None", nil}, {" None.", nil}, {"None.", []int{}},
+		{"None.x", nil}, {"| Issue | Version |\n|---|---|\n| #5 | later |", []int{5}},
+		{"| #5 and #342 | later |", nil}, {"| other | #5 |", nil}, {"- see #5", nil}, {"* #5x", nil},
+		{"See #342\n| #5 | #342 |", []int{5}}, {"#5 | #342", []int{5}}, {"* #5 and #342", []int{5}}, {"- #5\r\nSee #342", []int{5}},
+		{"- #5\n- #9", []int{5, 9}},
 	} {
 		t.Run(tc.body, func(t *testing.T) {
-			f := newGateFixture()
-			f["pulls/6"] = fixturePull(6, "## Deferred improvements\n"+tc.body+"\n## Next\n- #342")
-			f.check(t, true, tc.status, []string{"accepted", "no Deferred improvements section"}[tc.status])
+			var out bytes.Buffer
+			g := gate{out: &out}
+			_, listed := g.section(gatePull{Number: 6, Body: "## Deferred improvements\n" + tc.body + "\n## Next\n- #342"})
+			var got []int
+			for n := range listed {
+				got = append(got, n)
+			}
+			sort.Ints(got)
+			if (tc.listed == nil) != (g.failures > 0) || tc.listed != nil && fmt.Sprint(got) != fmt.Sprint(tc.listed) {
+				t.Fatalf("listed %v, failures %d, want %v\n%s", got, g.failures, tc.listed, out.String())
+			}
 		})
 	}
 	for _, item := range []string{"- [ ] #9", "+ #9", "1. #9", "| #9, #10 |", "-#9", "  * see #9"} {
@@ -530,7 +604,7 @@ func TestGateSections(t *testing.T) {
 	}
 	for _, body := range []string{"- #5 v1.11.0", "## Deferred improvements\nSee #5 v1.11.0\n- #3", "## Deferred improvements\n- #5\n## Other\nv1.11.0"} {
 		f := newGateFixture()
-		f["pulls/7"] = fixturePull(7, body)
+		f["pulls/6"] = fixturePull(6, body)
 		f.check(t, true, 1, "no verified")
 	}
 }
@@ -556,12 +630,16 @@ func TestGateDecisionComment(t *testing.T) {
 		{"Defer #3510 to v0.0.4", 1}, {"Defer #351 to v0.0.40", 1}, {"Defer #351 to v0.0.4.1", 1}, {"Defer #351 to v0.0.4a", 1},
 		{"defer #351 v0.0.4", 1}, {"defer\n#351 v0.0.4", 1}, {"defer #351\nv0.0.4", 1},
 	} {
+		// The versions of the table, moved to those of the fixture.
+		body := strings.NewReplacer("v0.0.40", "v2.0.00", "v0.0.4", "v2.0.0", "v0.0.5", "v3.0.0", "v0.0.3", "v1.11.0").Replace(tc.body)
 		f := newGateFixture()
 		f.replace(inventory, `"number":5`, `"number":351`)
+		f.replace(inventory, `"comments":1,"body"`, `"comments":2,"body"`)
 		f.replace("pulls/6", "#5", "#351")
-		f["issues/351/comments"] = "[" + fixtureComment(51, "owner", "Deferred to: v0.0.4 ("+decisionURL+")", 5) + "]"
-		f[decisionPath] = fixtureComment(91, "owner", tc.body, 4)
-		f.check(t, true, tc.status, []string{"#351 deferred", "no verified"}[tc.status])
+		f["issues/351/comments"] = "[" + fixtureComment(51, "app/chidoli-agents", "Deferred to: v1.11.0 (#6)", 6) + "," +
+			fixtureComment(52, "owner", "Deferred to: v2.0.0 ("+decisionURL+")", 8) + "]"
+		f[decisionPath] = fixtureComment(91, "owner", body, 7)
+		f.check(t, true, tc.status, []string{"#351 deferred to v2.0.0", "no verified"}[tc.status])
 	}
 }
 
@@ -575,27 +653,24 @@ func TestGateNewDecision(t *testing.T) {
 		f.check(t, true, tc.status, []string{"deferred to v2.0.0", "not after the previous"}[tc.status])
 	}
 	f := newGateFixture()
-	f.extraDeferral("Deferred to: v2.0.0 (#7)", 8)
-	f.replace("pulls/7", "## Deferred", "See v2.0.0\\n## Deferred")
-	f.check(t, true, 1, "reuses a decision")
-	f.replace("pulls/7", "v1.11.0", "v1.11.0 and v2.0.0")
-	f.replace(reviewsPath, "01-02", "01-04")
+	f.extraDeferral("Deferred to: v2.0.0 (#6)", 8)
+	f.replace("pulls/6", "- #5 v1.11.0", "- #5 v1.11.0\\n- #5 v2.0.0")
 	f.check(t, true, 1, "reuses a decision")
 	f = newGateFixture()
-	f.replace(deferredPath, "#7", decisionURL)
-	f.extraDeferral("Deferred to: v1.11.0 ("+strings.Replace(decisionURL, "issues", "pull", 1)+")", 8)
+	f.secondByComment()
+	f.replace(inventory, `"comments":2,"body"`, `"comments":3,"body"`)
+	f.add(deferredPath, fixtureComment(53, "owner", "Deferred to: v3.0.0 ("+strings.Replace(decisionURL, "issues", "pull", 1)+")", 9))
 	f.check(t, true, 1, "reuses a decision")
 
-	// The earlier comment arrives on the second page.
-	f = newGateFixture()
-	f.extraDeferral("Deferred to: v1.10.0 ("+decisionURL+")", 3)
-	f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v1.10.0", 1)
-	f.check(t, true, 1, "not after the previous")
-	f[eventsPath] = removal
-	f.check(t, true, 0, "#5 deferred to v1.11.0")
-	f.replace(eventsPath, "01-04", "01-01")
-	f.add(reviewsPath, `{"user":{"login":"owner"},"state":"APPROVED","submitted_at":"2026-01-04T00:00:00Z"}`)
-	f.check(t, true, 0, "#5 deferred to v1.11.0")
+	// The later record arrives on the first page, the earlier on the second.
+	for _, tc := range []struct{ day, status int }{{5, 1}, {7, 0}} {
+		f = newGateFixture()
+		first := f[deferredPath]
+		f.secondByComment()
+		f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v2.0.0", tc.day)
+		f[deferredPath] = strings.TrimPrefix(f[deferredPath], first) + first
+		f.check(t, true, tc.status, []string{"#5 deferred to v2.0.0", "not after the previous"}[tc.status])
+	}
 }
 
 func TestGateEdits(t *testing.T) {
@@ -603,15 +678,26 @@ func TestGateEdits(t *testing.T) {
 		path, day string
 		status    int
 	}{
-		{"graphql/6", "05", 0}, {"graphql/6", "06", 1}, {"graphql/7", "02", 0}, {"graphql/7", "03", 1},
+		{"graphql/6", "02", 0}, {"graphql/6", "03", 1},
 	} {
 		f := newGateFixture()
 		f.replace(tc.path, "null", `"2026-01-`+tc.day+`T00:00:00Z"`)
-		f.check(t, true, tc.status, []string{"0 failures", "body was edited"}[tc.status])
-		if tc.path == "graphql/7" {
+		f.check(t, true, tc.status, []string{"0 failures", "body was edited after the decision"}[tc.status])
+		if tc.day == "03" {
 			f[eventsPath] = removal
 			f.check(t, true, 0, "0 failures")
 		}
+	}
+	// The acceptance pull request alone: it decides no record here.
+	for _, tc := range []struct {
+		day    string
+		status int
+	}{{"05", 0}, {"06", 1}} {
+		f := newGateFixture()
+		f.olderAcceptance()
+		f.replace("pulls/6", "- #5 v1.11.0", "None.")
+		f.replace("graphql/6", "null", `"2026-01-`+tc.day+`T00:00:00Z"`)
+		f.check(t, true, tc.status, []string{"0 failures", "#6 body was edited after the merge"}[tc.status])
 	}
 	for _, tc := range []struct{ old, new string }{
 		{`,"lastEditedAt":null`, ""}, {"null", `"bad"`}, {`"data"`, `"errors":[{}],"data"`}, {`"number":6`, `"number":7`}, {"mergedAt", "missing"},
@@ -678,14 +764,13 @@ func TestGateDecisionRows(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGateFixture()
 			f.replace(inventory, `"closed","comments":1,"body"`, `"open","comments":1,"body"`)
-			f.replace(deferredPath, "v1.11.0", "v2.0.0")
-			f["pulls/7"] = fixturePull(7, "## Deferred improvements\n"+tc.body)
+			f.secondByPR(tc.body, "07", "", "08", 9)
 			f.check(t, true, tc.status, []string{"#5 deferred to v2.0.0 (open)", "no verified"}[tc.status])
 		})
 	}
 	t.Run("issue on two rows", func(t *testing.T) {
 		f := newGateFixture()
-		f["pulls/7"] = fixturePull(7, "## Deferred improvements\n| #5 | v1.11.0 |\n| #5 | v1.11.0 |")
+		f["pulls/6"] = fixturePull(6, "## Deferred improvements\n| #5 | v1.11.0 |\n| #5 | v1.11.0 |")
 		f.check(t, true, 1, "no verified")
 	})
 }
@@ -700,24 +785,19 @@ func TestGateDecisionCutoff(t *testing.T) {
 		f[reviewsPath] = "[]"
 		f.check(t, true, 1, "no verified")
 	})
+	// The approval (day 5) comes before the first record (day 6); the
+	// removal (day 9) after it.
 	for _, tc := range []struct {
 		name, merge, want string
 		status            int
 	}{
-		{"approval at merge, removal after", "02", "no verified", 1},
-		{"removal at merge", "04", "not after the previous", 1},
-		{"removal before merge", "05", "#5 deferred to v2.0.0", 0},
+		{"approval at merge, removal after", "05", "no verified", 1},
+		{"removal at merge", "09", "not after the previous", 1},
+		{"removal before merge", "10", "#5 deferred to v2.0.0", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGateFixture()
-			f.replace(deferredPath, "#7", decisionURL)
-			f.replace(deferredPath, "01-06", "01-03")
-			f.replace(deferredPath, "01-06", "01-03")
-			f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v1.11.0", 1)
-			f.extraDeferral("Deferred to: v2.0.0 (#7)", 6)
-			f["pulls/7"] = fixturePull(7, "## Deferred improvements\n| #5 | v2.0.0 |")
-			f.replace("graphql/7", "01-05", "01-"+tc.merge)
-			f[eventsPath] = removal
+			f.secondByPR("| #5 | v2.0.0 |", "05", "09", tc.merge, 11)
 			f.check(t, true, tc.status, tc.want)
 		})
 	}
@@ -801,7 +881,7 @@ func TestGateDecisionVersion(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGateFixture()
-			f["pulls/7"] = fixturePull(7, "## Deferred improvements\n"+tc.row)
+			f["pulls/6"] = fixturePull(6, "## Deferred improvements\n"+tc.row)
 			f.check(t, true, tc.status, []string{"#5 deferred to v1.11.0", "no verified"}[tc.status])
 		})
 	}
@@ -839,14 +919,13 @@ func TestGateChronology(t *testing.T) {
 	for _, tc := range []struct {
 		day, status int
 	}{
-		{3, 1}, {4, 1}, {5, 0},
+		{6, 1}, {7, 1}, {8, 0},
 	} {
-		t.Run(fmt.Sprintf("record on day %d of a comment on day 4", tc.day), func(t *testing.T) {
+		t.Run(fmt.Sprintf("record on day %d of a comment on day 7", tc.day), func(t *testing.T) {
 			f := newGateFixture()
-			f.replace(deferredPath, "#7", decisionURL)
-			f.replace(deferredPath, "01-06", fmt.Sprintf("01-%02d", tc.day))
-			f.replace(deferredPath, "01-06", fmt.Sprintf("01-%02d", tc.day))
-			f.check(t, true, tc.status, []string{"#5 deferred to v1.11.0", "recorded before its decision"}[tc.status])
+			f.extraDeferral("Deferred to: v2.0.0 ("+decisionURL+")", tc.day)
+			f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v2.0.0", 7)
+			f.check(t, true, tc.status, []string{"#5 deferred to v2.0.0", "recorded before its decision"}[tc.status])
 		})
 	}
 	t.Run("decision before the previous record", func(t *testing.T) {
@@ -870,7 +949,6 @@ func TestGateTransition(t *testing.T) {
 		f["pulls/6"] = fixturePull(6, "## Deferred improvements\n"+section)
 		f["pulls/6/reviews"] = "[]"
 		f["issues/6/events"] = removal
-		f.replace(deferredPath, "v1.11.0 (#7)", "v1.11.0 (#6)")
 		return f
 	}
 	for _, tc := range []struct {
@@ -894,9 +972,8 @@ func TestGateTransition(t *testing.T) {
 			f.check(t, true, tc.status, []string{"#5 deferred to v1.11.0", "no verified"}[tc.status])
 		})
 	}
-	// The first record is decided by a comment on day 1 and made on day 2,
-	// before pull request #6 is decided (day 4) and merged (day 5), so only
-	// the row decides whether the second record, on day 8, passes.
+	// The transition is set to #7, which decides only the second record:
+	// only the row can make that record pass.
 	for _, tc := range []struct {
 		row    string
 		status int
@@ -904,15 +981,98 @@ func TestGateTransition(t *testing.T) {
 		{"| #5 | x |", 1}, {"| #5 | v2.0.0 |", 0},
 	} {
 		t.Run("second deferral with row "+tc.row, func(t *testing.T) {
-			gateTransition.repo, gateTransition.pull, gateTransition.version = "a/b", 6, "v2.0.0"
-			f := setup("Deferred to v2.0.0.\n" + tc.row)
-			f.replace(deferredPath, "v1.11.0 (#6)", "v1.11.0 ("+decisionURL+")")
-			f.replace(deferredPath, "01-06", "01-02")
-			f.replace(deferredPath, "01-06", "01-02")
-			f[decisionPath] = fixtureComment(91, "owner", "Defer #5 to v1.11.0", 1)
-			f.extraDeferral("Deferred to: v2.0.0 (#6)", 8)
+			gateTransition.repo, gateTransition.pull, gateTransition.version = "a/b", 7, "v2.0.0"
+			f := newGateFixture()
+			f.secondByPR("Deferred to v2.0.0.\n"+tc.row, "07", "", "08", 9)
 			f.replace(inventory, `"closed","comments":2,"body"`, `"open","comments":2,"body"`)
 			f.check(t, false, tc.status, []string{"#5 deferred to v2.0.0 (open)", "no verified maintainer decision for v2.0.0"}[tc.status])
+		})
+	}
+}
+
+// The first record of an issue cites the merged acceptance pull request that
+// lists it, and defers it to the version after the one that pull request
+// accepted; an issue the previous acceptance lists has a record citing it.
+func TestGateFirstRecord(t *testing.T) {
+	t.Run("acceptance pull request", func(t *testing.T) {
+		newGateFixture().check(t, true, 0, "#5 deferred to v1.11.0")
+	})
+	t.Run("comment", func(t *testing.T) {
+		f := newGateFixture()
+		f.replace(deferredPath, "(#6)", "("+decisionURL+")")
+		f.check(t, true, 1, "first deferral does not cite an acceptance pull request")
+	})
+	t.Run("pull request without the label", func(t *testing.T) {
+		f := newGateFixture()
+		f.replace(deferredPath, "(#6)", "(#7)")
+		f.check(t, true, 1, "first deferral cites #7, not a merged acceptance pull request")
+	})
+	t.Run("unmerged acceptance", func(t *testing.T) {
+		f := newGateFixture()
+		f.olderAcceptance()
+		f.replace("pulls/10", "true", "false")
+		f.check(t, true, 1, "first deferral cites #10, not a merged acceptance pull request")
+	})
+	t.Run("acceptance not listing the issue", func(t *testing.T) {
+		f := newGateFixture()
+		f.olderAcceptance()
+		f.replace("pulls/10", "- #5 v1.10.0", "None.")
+		f.check(t, true, 1, "first deferral cites #10, which does not list it")
+	})
+	t.Run("version after the next", func(t *testing.T) {
+		f := newGateFixture()
+		f.olderAcceptance()
+		f.replace("pulls/10", "v1.10.0", "v1.11.0")
+		f.replace(deferredPath, "v1.10.0 (#10)", "v1.11.0 (#10)")
+		f.check(t, true, 1, "first deferral to v1.11.0 does not follow v1.9.0, accepted by #10")
+	})
+	for _, v := range []string{"v1.9.0", "v1.8.0", "v1.10.1"} {
+		t.Run("version "+v+" instead of v1.10.0", func(t *testing.T) {
+			f := newGateFixture()
+			f.olderAcceptance()
+			f.replace("pulls/6", "- #5 v1.11.0", "None.")
+			f.check(t, true, 0, "#5 deferred to v1.10.0")
+			f.replace("pulls/10", "v1.10.0", v)
+			f.replace(deferredPath, "v1.10.0 (#10)", v+" (#10)")
+			f.check(t, true, 1, "first deferral to "+v+" does not follow v1.9.0, accepted by #10")
+		})
+	}
+	t.Run("ambiguous next milestone", func(t *testing.T) {
+		f := newGateFixture()
+		f.olderAcceptance()
+		f.replace("pulls/6", "- #5 v1.11.0", "None.")
+		// #10 accepted v1.8.0; both v1.9.0 and v1.09.0 follow it.
+		f.replace(milestones, `{"title":"v1.9.0"}`, `{"title":"v1.9.0"},{"title":"v1.8.0"}`)
+		f.replace(inventory, `{"number":10,"milestone":{"title":"v1.9.0"}`, `{"number":10,"milestone":{"title":"v1.8.0"}`)
+		f.replace("pulls/10", "v1.10.0", "v1.9.0")
+		f.replace(deferredPath, "v1.10.0 (#10)", "v1.9.0 (#10)")
+		f.check(t, true, 0, "#5 deferred to v1.9.0")
+		f.replace(milestones, `{"title":"v1.8.0"}`, `{"title":"v1.8.0"},{"title":"v1.09.0"}`)
+		f.check(t, true, 1, "ambiguous milestone after v1.8.0")
+	})
+	t.Run("acceptance without a milestone", func(t *testing.T) {
+		f := newGateFixture()
+		f.olderAcceptance()
+		f.replace(inventory, `{"number":10,"milestone":{"title":"v1.9.0"}`, `{"number":10,"milestone":null`)
+		f.check(t, true, 1, "first deferral cites #10, which has no milestone")
+	})
+	// #5 was first deferred by #10 (v1.9.0) to v1.10.0; the acceptance of
+	// v1.10.0 (#6) lists it again, so a record must cite #6.
+	for _, cite := range []bool{false, true} {
+		t.Run(fmt.Sprintf("listed again, record citing it %t", cite), func(t *testing.T) {
+			f := newGateFixture()
+			f.olderAcceptance()
+			f["pulls/10"] = strings.Replace(f["pulls/10"], "2026-01-05", "2025-12-30", 1)
+			f["graphql/10"] = strings.Replace(f["graphql/10"], "2026-01-05", "2025-12-30", 1)
+			f["pulls/10/reviews"] = strings.Replace(f["pulls/10/reviews"], "2026-01-02", "2025-12-29", 1)
+			f[deferredPath] = strings.ReplaceAll(f[deferredPath], "2026-01-06T00", "2026-01-01T12")
+			want := "is listed in #6 but no Deferred to: line cites it"
+			if cite {
+				f.extraDeferral("Deferred to: v1.11.0 (#6)", 6)
+				f.replace(deferredPath, `"login":"owner"`, `"login":"app/chidoli-agents"`)
+				want = "#5 deferred to v1.11.0"
+			}
+			f.check(t, true, map[bool]int{false: 1, true: 0}[cite], want)
 		})
 	}
 }

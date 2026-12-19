@@ -48,6 +48,7 @@ type gate struct {
 	repo, owner, version string
 	acceptance           bool
 	failures             int
+	accepted             int // the previous version's acceptance pull request
 	issues               map[int]gateIssue
 	comments             map[int][]gateComment
 	pulls                map[int]gatePull
@@ -572,6 +573,7 @@ func (g *gate) previous(prev string, ids []int) map[int][]string {
 		return nil
 	}
 	p := merged[0]
+	g.accepted = p.Number
 	before := g.failures
 	mergedAt, edited := g.editTimes(p.Number)
 	if edited.After(mergedAt) {
@@ -653,6 +655,7 @@ func (g *gate) deferred(i gateIssue, listed bool) {
 	before := g.failures
 	var current string
 	var latest time.Time
+	citesAccepted := false
 	seen := map[string]bool{}
 	comments := g.discussion(n)
 	sort.SliceStable(comments, func(a, b int) bool { return comments[a].Created.Before(comments[b].Created) })
@@ -697,6 +700,12 @@ func (g *gate) deferred(i gateIssue, listed bool) {
 				g.fail("#%d deferral to %s was recorded before its decision was complete", n, m[1])
 			}
 		}
+		if current == "" {
+			g.first(n, m)
+		}
+		if m[2] == fmt.Sprintf("#%d", g.accepted) {
+			citesAccepted = true
+		}
 		latest, current = c.Created, m[1]
 	}
 	if current == "" {
@@ -704,6 +713,9 @@ func (g *gate) deferred(i gateIssue, listed bool) {
 			g.fail("#%d has no Deferred to: line", n)
 		}
 		return
+	}
+	if listed && !citesAccepted {
+		g.fail("#%d is listed in #%d but no Deferred to: line cites it", n, g.accepted)
 	}
 	if !i.has("deferred") {
 		g.fail("#%d lacks the deferred label", n)
@@ -717,6 +729,47 @@ func (g *gate) deferred(i gateIssue, listed bool) {
 	}
 	if before == g.failures {
 		g.ok("#%d deferred to %s (%s)", n, current, i.State)
+	}
+}
+
+// first checks the first Deferred to: line of issue n: it cites a merged
+// acceptance pull request that lists the issue, and defers it to the version
+// that follows the one that pull request accepted.
+func (g *gate) first(n int, m []string) {
+	pr, err := strconv.Atoi(strings.TrimPrefix(m[2], "#"))
+	if m[3] != "" || err != nil {
+		g.fail("#%d first deferral does not cite an acceptance pull request", n)
+		return
+	}
+	i := g.issues[pr]
+	if i.Pull == nil || !i.has("acceptance") || !g.pull(pr).merged() {
+		g.fail("#%d first deferral cites #%d, not a merged acceptance pull request", n, pr)
+		return
+	}
+	if _, listed := g.section(g.pull(pr)); len(listed[n]) == 0 {
+		g.fail("#%d first deferral cites #%d, which does not list it", n, pr)
+		return
+	}
+	if i.version == "" {
+		g.fail("#%d first deferral cites #%d, which has no milestone", n, pr)
+		return
+	}
+	next := ""
+	for v := range g.milestoneTitles {
+		if versionOrder(v, i.version) > 0 && (next == "" || versionOrder(v, next) < 0) {
+			next = v
+		}
+	}
+	same := 0
+	for v := range g.milestoneTitles {
+		if next != "" && versionOrder(v, next) == 0 {
+			same++
+		}
+	}
+	if same > 1 {
+		g.fail("ambiguous milestone after %s", i.version)
+	} else if m[1] != next {
+		g.fail("#%d first deferral to %s does not follow %s, accepted by #%d", n, m[1], i.version, pr)
 	}
 }
 
