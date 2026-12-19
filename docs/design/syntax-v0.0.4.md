@@ -84,8 +84,11 @@ fn apply(bodies: mut Pool[Body], commands: ref List[Command]) -> i64 {
                 let piece = insert(mut bodies, body)
             }
             Command.Remove(h) {
-                if remove(mut bodies, h) {
-                    removed += 1
+                match remove(mut bodies, h) {
+                    Some(body) {
+                        removed += 1
+                    }
+                    None {}
                 }
             }
         }
@@ -108,7 +111,7 @@ fn main() {
                 print(apply(mut bodies, commands))
             }
         }
-        print(bodies.len)
+        print(bodies.rows.len)
         match get(bodies, ship) {
             Some(body) {
                 print(body.life)
@@ -147,6 +150,9 @@ piece in frame 4. The old handle `ship` then finds nothing.
   finds anything. Two handles of the same type can be compared with `==` and
   `!=`, which compare all three parts; no other operator applies, and a
   handle has no fields that a program can read.
+- Running out of pool ids stops the program. A slot whose generation reaches
+  the maximum is retired and never used again; `insert` stops only when no
+  slot is free.
 
 ### 2. The operations
 
@@ -154,41 +160,44 @@ piece in frame 4. The old handle `ship` then finds nothing.
 | --- | --- | --- |
 | `insert(mut pool, value)` | `Handle[T]` | Adds an element. A full pool stops the program, as `append` does on a full list |
 | `get(pool, h)` | `Option[T]` | A copy of the element, or `None` if `h` is stale or of another pool. It counts as an explicit copy, so `T` may contain fixed-size arrays |
-| `set(mut pool, h, value)` | `bool` | Replaces the element and gives `true`; gives `false` and changes nothing if `h` is stale |
-| `remove(mut pool, h)` | `bool` | Removes the element and gives `true`; gives `false` and changes nothing if `h` is stale. The last row moves into the hole |
-| `pool.len` | `i64` | The number of elements |
-| `pool.rows` | the rows | The elements themselves, in row order, as a borrow: `pool.rows[i]`, `pool.rows.len`, and as the argument of a `ref []T` or `mut []T` parameter. No generation check |
-| `handle_at(pool, i)` | `Handle[T]` | The handle of row `i`; outside `0..pool.len` it stops, as an index does |
-| `copy_pool(mut into, from)` | none | Makes `into` hold what `from` holds, rows, slots and generations, for rollback and save states. `into` keeps its own pool id. Pools of different capacities stop the program |
+| `set(mut pool, h, value)` | `Option[T]` | Replaces the element and gives the one it replaced; gives `None` and changes nothing if `h` is stale |
+| `remove(mut pool, h)` | `Option[T]` | Removes the element and gives it; gives `None` and changes nothing if `h` is stale. The last row moves into the hole |
+| `pool.rows` | the rows | The elements themselves, in row order, as a borrow: `pool.rows[i]`, `pool.rows.len` (the number of elements), and as the argument of a `ref []T` or `mut []T` parameter. No generation check |
+| `handle_at(pool, i)` | `Handle[T]` | The handle of row `i`; outside `0..pool.rows.len` it stops, as an index does |
 
-`set` and `remove` give a `bool` because a call that gives a value must use
-it (7.4 of v0.0.3), and `Result` has no form without a value. The update
-pattern of [`runtime.md`](runtime.md) becomes:
+A stale handle is a failure the program can recover from, so `set` and
+`remove` report it with `Option`, as D7 asks, and work with `ok_or` and `?`.
+The update pattern of [`runtime.md`](runtime.md) becomes:
 
 ```text
 var enemy = ok_or(get(enemies, h), GameError.EnemyNotFound)?
 enemy.hp -= 10
-if not set(mut enemies, h, enemy) {
-    return Err(GameError.EnemyNotFound)
-}
+let old = ok_or(set(mut enemies, h, enemy), GameError.EnemyNotFound)?
 ```
 
-Between the `get` and the `set` nothing else can change `enemies`, since the
-function holds it as `mut`; so the `set` can fail only if this function
-removed the element itself.
+In this example nothing between the `get` and the `set` touches `enemies`. A
+call in between that takes `enemies` as `mut` may remove the element, and
+the `set` gives `None`, or change it, and the `set` overwrites that change:
+the cost that [`runtime.md`](runtime.md) names. As with every `Option`, a
+program that names the result and never looks at it ignores the failure.
 
-`Pool`, `Handle`, `alloc_pool`, `insert`, `get`, `set`, `remove`,
-`handle_at` and `copy_pool` are predeclared names, as `List` and `append`
-are: no type, function or variable can have them.
+`Pool`, `Handle`, `alloc_pool`, `insert`, `get`, `set`, `remove` and
+`handle_at` are predeclared names, as `List` and `append` are: no type,
+function or variable can have them.
 
 ### 3. Deleting while iterating, and command buffers
 
-While a pool's rows are borrowed (`age_all(mut bodies.rows)`, or a loop over
-`bodies.rows` in a function that holds the pool as `ref`), `insert`, `set`,
-`remove` and `copy_pool` on it are rejected by the exclusivity rules of
-v0.0.2. A command buffer is an ordinary `List` of a `union` the program
-declares, as in the sample, applied where no borrow is left. It needs no form
-of its own.
+While a pool's rows are borrowed as an argument (`age_all(mut bodies.rows)`),
+the exclusivity rules of v0.0.2 reject any other use of the pool in that
+call. A range `for` whose end is `p.rows.len` holds the rows of `p` for the
+whole loop: in its body, `insert` and `remove` on `p`, and passing `p` as `mut`
+to a function, which could do either, are errors; reading and writing
+`p.rows[i]`, `get`, `set` and `handle_at` are not, since they move no row.
+Any other loop that removes elements can at worst stop: every `p.rows[i]` and
+`handle_at(p, i)` is checked against the current number of rows.
+
+A command buffer is an ordinary `List` of a `union` the program declares, as
+in the sample, applied after the loop. It needs no form of its own.
 
 ### 4. Parents and children
 
@@ -201,12 +210,33 @@ removed element is never found again.
 
 ### 5. Pools in structs
 
-A struct may have a `Pool` field, as [`safety.md`](safety.md) allows from
-v0.0.4. Such a struct is itself a managed type: it is made by a struct
-literal whose pool fields are `alloc_pool` calls, in a declaration, and is
-never copied, returned or assigned. `mut world.bodies` passes one field.
+A struct may have a `Pool` field, as D4 allows from v0.0.4. Such a struct is
+itself a managed type, never copied, returned or assigned. It is made in its
+declaration by a struct literal whose pool fields are `alloc_pool` calls:
+
+```text
+var world = World{
+    enemies: alloc_pool(mut storage, 256),
+    bullets: alloc_pool(mut storage, 1024),
+}
+init_world(mut world)
+```
+
+The `alloc_pool` calls of one struct literal may name the same arena; they
+take from it one after another, in field order. This is the one exception to
+the rule that a statement passes a variable as `mut` only once (8.7 of
+v0.0.3). The literal initializes `world`, so 8.1 holds, and
+`init_world(mut world)` fills its pools, as D4 says. `mut world.enemies`
+passes one field.
 
 ## Not in v0.0.4
+
+Whole-pool duplication, which [`roadmap.md`](roadmap.md) places in v0.0.4.
+No form found so far keeps the guarantee that a handle never finds another
+element: copying one pool's slots into another, or an older state back into
+the same pool, can give a slot the generation of an element removed earlier,
+so that element's old handle finds the new one. Leaving it out of v0.0.4 is
+asked in the decision on this page.
 
 `with_mut`, which borrows one element for a block: [`runtime.md`](runtime.md)
 adds it only if the measurements of this version call for it. `resolve`,
@@ -219,30 +249,16 @@ between functions, and has no two such indices that could be mixed up, since
 relations between elements are handles. Whether they come in v0.0.4 is asked
 separately, with those counts.
 
-## Open for the specification
-
-- **Handles after `copy_pool`.** Copying an older state back makes the
-  generations of `into` go back too. A handle made after that state was saved,
-  and kept somewhere the copy did not reach, can then find an element added
-  later in the same slot with the same generation: not unsafe memory, but
-  another element, which the roadmap's tests forbid ("never returns another
-  element"). The specification either makes every generation of `into` move
-  past both pools' generations, so that only handles saved with the state find
-  anything, or states the narrower guarantee that holds.
-- How the specification reports a pool id or a generation running out: both
-  stop the program ([`runtime.md`](runtime.md)); the stop's name and exit
-  status follow 11 of v0.0.3.
-
 ## Alternatives not taken
 
 | Form | Alternative | Why not |
 | --- | --- | --- |
-| `set` and `remove` give `bool` | They give `Result` and are used with `?` | `Result` would need a form without a value, which v0.0.3 left out; a second form of `Result` for two functions |
-| `set` and `remove` give `bool` | They are statements, like `append` | A stale handle would pass unseen; [`runtime.md`](runtime.md) says `set` fails |
-| `remove` gives `bool` | It gives the removed element as `Option[T]` | Most callers drop it, and 7.4 would make each of them name it |
+| `set` and `remove` give `Option[T]` | They give `bool` | D7: a failure the program can recover from is an `Option` or a `Result`; and `?` would not work |
+| `set` and `remove` give `Option[T]` | They give a `Result` without a value | v0.0.3 has no such form; a second form of `Result` for two functions |
+| `set` and `remove` give `Option[T]` | They are statements, like `append` | A stale handle would pass unseen; [`runtime.md`](runtime.md) says `set` fails |
 | A full pool stops | `insert` gives `Option[Handle[T]]` | A capacity is fixed on purpose and the program knows it, as for lists; one rule for every container |
 | `alloc_pool(mut world, n)` | A `pool name(n) {` block | Pools live across frames inside an arena, and a struct can hold one |
 | Command buffers are `List`s | A built-in command buffer type | A list of a union already says every command, and the program chooses what a command is |
-| `pool.rows` | `rows(pool)` | A pool's rows read like a list's elements; `.len` and `.rows` are the two names it has |
+| `pool.rows.len` | `pool.len` as well | Two ways to write the same number |
+| A range `for` up to `p.rows.len` holds the rows | A loop form of its own for rows | The range loop already says it |
 | `handle_at(pool, i)` | `for h in pool` | A second way to loop; the row index is already there |
-| `copy_pool` keeps the pool id of `into` | It takes the id of `from` | Two pools would share an id, and a handle of one would find elements of the other |
