@@ -69,7 +69,7 @@ left in the program), and `fmt`, which writes the one canonical layout
 (`fmt --check` only says whether a file has it). `run` and `build` take C
 files of external functions with `--link`; `run --record` saves what came
 from outside, and `run --replay` runs the program again with it. Builds
-reuse stored results unless `--no-cache` is given. Longer programs are the
+without `--link` may reuse stored results unless `--no-cache` is given. Longer programs are the
 [flocking sample](spec/v0.0.2/appendix-b-flocking-sample.md) and the
 [room sample](spec/v0.0.3/appendix-c-room-sample.md), which needs a C file
 that defines `draw_tile`.
