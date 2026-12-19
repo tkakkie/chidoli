@@ -7,15 +7,17 @@
 #   removal (a removal by the App or anyone else does not count);
 # - a human/ branch, which check-paths.sh lets change every path, also needs
 #   the owner's approval of its head commit, their latest review;
-# - the pull request is open, its head is still the commit this run judges
-#   (read live, not from the event), and no other open pull request has
-#   that commit, since a check result belongs to the commit.
-# The workflow runs this script from the base commit, so a pull request
+# - the pull request is open, goes to the default branch, its head is
+#   still the commit this run judges (read live, not from the event), and
+#   no other pull request, open or closed, has that head commit, since a
+#   check result belongs to the commit.
+# The workflow runs this script from the default branch, so a pull request
 # cannot change the check it is judged by. The maintainer's own human/
 # pull requests, which GitHub does not let them approve, merge by their
 # bypass of the rules, as before.
 # Usage: scripts/human-gate.sh, with REPO (owner/name), PR (number), OWNER
-# (login), HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or false) set, and gh
+# (login), DEFAULT_BRANCH, HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or
+# false) set, and gh
 # able to read the pull request.
 # Exit status: 0 passes, 1 fails, 2 a usage error.
 set -euo pipefail
@@ -23,21 +25,21 @@ set -euo pipefail
 fail() { echo "$1"; exit 1; }
 if ! [[ "${REPO:-}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "${PR:-}" =~ ^[1-9][0-9]*$ &&
   "${OWNER:-}" =~ ^[A-Za-z0-9-]+$ && "${HEAD_SHA:-}" =~ ^[0-9a-f]{40}$ ]] ||
-  [ -z "${HEAD_REF:-}" ] || { [ "${NEEDS_HUMAN:-}" != true ] && [ "${NEEDS_HUMAN:-}" != false ]; }; then
+  [ -z "${HEAD_REF:-}" ] || [ -z "${DEFAULT_BRANCH:-}" ] || { [ "${NEEDS_HUMAN:-}" != true ] && [ "${NEEDS_HUMAN:-}" != false ]; }; then
   echo "usage: REPO, PR, OWNER, HEAD_REF, HEAD_SHA and NEEDS_HUMAN must be set" >&2
   exit 2
 fi
 
 [ "$NEEDS_HUMAN" = false ] || fail "Labeled needs-human: waiting for the maintainer to remove the label."
 
-live=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.head.sha) \([.labels[].name] | index("needs-human") != null)"') ||
+live=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.base.ref) \(.head.sha) \([.labels[].name] | index("needs-human") != null)"') ||
   fail "Cannot read #$PR."
-[ "$live" = "open $HEAD_SHA false" ] ||
-  fail "#$PR is not open at $HEAD_SHA without needs-human now ($live); a later run decides."
-others=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[] | select(.state == "open") | .number') ||
+[ "$live" = "open $DEFAULT_BRANCH $HEAD_SHA false" ] ||
+  fail "#$PR is not open to $DEFAULT_BRANCH at $HEAD_SHA without needs-human now ($live); a later run decides."
+others=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[] | select(.head.sha == "'"$HEAD_SHA"'") | .number') ||
   fail "Cannot read the pull requests of $HEAD_SHA."
 [ "$(printf '%s\n' "$others" | sed '/^$/d' | sort -u | tr '\n' ' ')" = "$PR " ] ||
-  fail "Other open pull requests share $HEAD_SHA: $(printf '%s' "$others" | tr '\n' ' ')"
+  fail "Other pull requests have the head $HEAD_SHA: $(printf '%s' "$others" | tr '\n' ' ')"
 
 events=$(gh api --paginate "repos/$REPO/issues/$PR/events" --jq '.[]
   | select((.event == "labeled" or .event == "unlabeled") and .label.name == "needs-human")
