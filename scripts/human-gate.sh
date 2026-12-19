@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The check of the required status human-gate
+# Decides the required status check human-gate
 # (.github/workflows/human-gate.yml). It passes only when the maintainer,
 # the repository's owner, has let the pull request through:
 # - it is not labeled needs-human;
