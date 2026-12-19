@@ -233,6 +233,7 @@ func TestGateSearch(t *testing.T) {
 		{"fix that names another repository's issue", "Fixes other/repo#3."},
 		{"fix that names it before a letter", "Fixes #3\u00e9."},
 		{"fix that names it after a letter", "Fixes \u03b1#3."},
+		{"fix that names a decimal number", "Fixes #3.1."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGateFixture()
@@ -240,7 +241,7 @@ func TestGateSearch(t *testing.T) {
 			f.check(t, false, 1, "#3 has no merged fix")
 		})
 	}
-	for _, body := range []string{"Fixes #31 and #3.", "#3", "(#3)", "Fixes #3, #4"} {
+	for _, body := range []string{"Fixes #31 and #3.", "#3", "(#3)", "Fixes #3, #4", "Fixes #3.\\nNext line", "Fixes #3. Then"} {
 		t.Run("fix that names the fault: "+body, func(t *testing.T) {
 			f := newGateFixture()
 			f.replace("pulls/4", "Fixes the fault of #3.", body)
