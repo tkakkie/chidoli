@@ -62,8 +62,8 @@ For every pass:
    ("Budgets" in `docs/workflow.md`).
 4. Verify every result yourself before you commit, push or apply it: the
    diff stays inside the role's paths,
-   `scripts/isolate.sh check <worktree> -- scripts/check.sh <branch>`, run
-   from the main checkout, exits 0 (its exit status, never filtered output), and each
+   `scripts/isolate.sh check <worktree> -- "$PWD/scripts/check.sh" <branch>`,
+   run from the main checkout, exits 0 (its exit status, never filtered output), and each
    review finding is checked against the specification. Open pull requests
    as drafts with the milestone, labels and board item the workflow asks
    for. After the review rounds, mark the pull request ready (`as-app.sh --budget`) and

@@ -175,7 +175,7 @@ case "$agent" in
     # Only a regular file the agent wrote, never a link it left there (the
     # sandbox also refuses to make links).
     if [ -f "$agent_out/report.md" ] && [ ! -L "$agent_out/report.md" ] &&
-        [ "$(stat -f %l "$agent_out/report.md" 2>/dev/null || stat -c %h "$agent_out/report.md")" = 1 ]; then
+        [ "$(stat -c %h "$agent_out/report.md" 2>/dev/null || stat -f %l "$agent_out/report.md")" = 1 ]; then
       cat "$agent_out/report.md" > "$out/report.md" || report_failed=1
     fi
     ;;

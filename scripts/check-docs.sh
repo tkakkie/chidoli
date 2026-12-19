@@ -9,6 +9,7 @@
 set -euo pipefail
 
 base="${1:-}"
+here=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
 
 # path:limit-in-bytes
@@ -60,17 +61,17 @@ while IFS= read -r -d '' path; do
 done < "$files"
 
 [ "$status" -eq 0 ] && echo "Document sizes are within their limits."
-scripts/check-inbox.sh || status=1
-scripts/check-languages.sh || status=1
-scripts/test-needs-script-tests.sh > "$files" 2>&1 || { cat "$files"; status=1; }
+"$here/check-inbox.sh" || status=1
+"$here/check-languages.sh" || status=1
+"$here/test-needs-script-tests.sh" > "$files" 2>&1 || { cat "$files"; status=1; }
 run=true
-[ -z "$base" ] || run=$(scripts/needs-script-tests.sh "$base" 2> /dev/null) || run=true
+[ -z "$base" ] || run=$("$here/needs-script-tests.sh" "$base" 2> /dev/null) || run=true
 if [ "$run" = false ]; then
   echo "scripts/ has not changed; skipping the script tests."
 elif [ "${CHIDOLI_ISOLATED:-}" = 1 ]; then
   # They need ps, which the sandbox of scripts/isolate.sh refuses.
   echo "In the sandbox the script tests cannot run; CI runs them (paths job)."
-elif scripts/test-scripts.sh > "$files" 2>&1; then
+elif "$here/test-scripts.sh" > "$files" 2>&1; then
   echo "Script tests pass."
 else
   cat "$files"

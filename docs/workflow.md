@@ -514,8 +514,9 @@ scripts/run-agent.sh <codex|agy> <model> <review|write> <worktree> <prompt-file>
 It writes the agent's answer to `<out-dir>/report.md`. Every agent runs in
 the sandbox of [`scripts/isolate.sh`](../scripts/isolate.sh), apart from the
 maintainer's credentials; a review cannot write the worktree. Checks of an
-agent's worktree run there too, started from the main checkout
-(`scripts/isolate.sh check <worktree> -- scripts/check.sh <branch>`).
+agent's worktree run there too, with the main checkout's scripts
+(`scripts/isolate.sh check <worktree> -- "$PWD/scripts/check.sh" <branch>`,
+from the main checkout).
 Prompts and reports stay in the session's scratch directory.
 
 Every prompt names the agent's role, tells it to follow `AGENTS.md`, gives the

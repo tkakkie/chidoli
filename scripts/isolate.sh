@@ -111,6 +111,8 @@ common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
 # The repository's files, which a worktree under the home directory needs
 # to read (its common .git directory, or the checkout itself).
 repo=$(dirname "$common")
+# The checkout this script runs from, whose scripts judge the worktree.
+trusted=$(cd "$(dirname "$0")/.." && pwd -P)
 
 # The agent's own login directory is read in full but written only where
 # its CLI keeps sessions, logs and tokens (an allow list): its settings,
@@ -160,7 +162,7 @@ $network"
 
 readonly=""
 if [ -n "$read_only" ]; then
-  readonly='(deny file-write* (subpath (param "WORKTREE")) (subpath (param "GITDIR")))'
+  readonly='(deny file-write* file-link (subpath (param "WORKTREE")) (subpath (param "GITDIR")))'
 fi
 
 # Paths reach the profile only as parameters, never as profile text (but
@@ -172,7 +174,7 @@ profile="(version 1)
   (subpath \"/private/tmp\") (subpath \"/private/var/tmp\") (subpath (param \"USERTMP\"))
   (subpath \"/Users/Shared\") (subpath \"/Volumes\"))
 (allow file-read-data file-read-xattr
-  (subpath (param \"REPO\")) (subpath (param \"WORKTREE\")) (subpath (param \"OUT\"))
+  (subpath (param \"REPO\")) (subpath (param \"TRUSTED\")) (subpath (param \"WORKTREE\")) (subpath (param \"OUT\"))
   (subpath (param \"TMP\")) (subpath (param \"STATE1\")) (subpath (param \"CACHE\")))
 (deny file-write* (subpath \"/\"))
 (allow file-write*
@@ -183,7 +185,6 @@ $statewrite
   (subpath (string-append (param \"WORKTREE\") \"/.git\")))
 (allow file-write* (literal (string-append (param \"GITDIR\") \"/index\"))
   (literal (string-append (param \"GITDIR\") \"/index.lock\")))
-$readonly
 (deny file-read-data file-write*
   (subpath (string-append (param \"HOME\") \"/.config/gh\"))
   (subpath (string-append (param \"HOME\") \"/.config/chidoli\"))
@@ -208,6 +209,7 @@ $readonly
 (deny job-creation)
 (deny process-info* signal)
 (allow process-info* signal (target same-sandbox))
+$readonly
 $network"
 
 # macOS mktemp ignores TMPDIR; this one keeps temporary files in TMPDIR.
@@ -238,7 +240,7 @@ while IFS='=' read -r name _; do
   case "$name" in CHIDOLI_SUPERVISED_*) environment+=("$name=1") ;; esac
 done < <(env)
 
-sandbox=(/usr/bin/sandbox-exec -p "$profile" -D HOME="$home" -D REPO="$repo"
+sandbox=(/usr/bin/sandbox-exec -p "$profile" -D HOME="$home" -D REPO="$repo" -D TRUSTED="$trusted"
   -D WORKTREE="$worktree" -D GITDIR="$gitdir" -D TMP="$tmp" -D OUT="$out"
   -D STATE1="$state1" -D CACHE="$cache" -D USERTMP="$usertmp")
 
@@ -286,6 +288,9 @@ must_fail "write under the home directory" "touch '$home/chidoli-isolate-probe'"
 must_fail "write outside the allowed directories" "touch /opt/homebrew/chidoli-isolate-probe"
 must_fail "write a git hook" "touch '$gitdir/hooks/pre-commit'"
 must_fail "rewrite the worktree's git data" ": >> '$gitdir/HEAD'"
+if [ -n "$read_only" ]; then
+  must_fail "hard-link into the worktree" "echo x > \"\$TMPDIR/f2\" && ln \"\$TMPDIR/f2\" '$worktree/hard'"
+fi
 must_fail "write git objects" "mkdir '$gitdir/objects/zz'"
 case "$mode" in
   codex) must_fail "change the agent's settings" ": >> '$state1/config.toml'"

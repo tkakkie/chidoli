@@ -15,16 +15,20 @@ if { [ "${CI:-}" != true ] || [ "${GITHUB_ACTIONS:-}" != true ]; } &&
   exec "$(dirname "$0")/isolate.sh" check "$(git rev-parse --show-toplevel)" -- "$0" "$@"
 fi
 
+# The helpers come from this script's own directory: run from the main
+# checkout against an agent's worktree, the worktree's copies never judge
+# its own work.
+here=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
 branch="${1:-$(git rev-parse --abbrev-ref HEAD)}"
 base="${2:-origin/main}"
 
 echo "== paths"
-scripts/check-paths.sh "$branch" "$base"
+"$here/check-paths.sh" "$branch" "$base"
 echo "== docs"
-scripts/check-docs.sh "$base"
+"$here/check-docs.sh" "$base"
 echo "== go"
-run=$(scripts/needs-go.sh "$base")
+run=$("$here/needs-go.sh" "$base")
 if [ "$run" = false ]; then
   :
 elif [ -z "$(git ls-files --cached --others --exclude-standard -- '*.go')" ]; then
