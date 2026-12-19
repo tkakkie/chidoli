@@ -167,6 +167,9 @@ if [ "$mode" = agy ]; then
   }
   # The directories the CLI may write, made first in the real home, so
   # that what it writes there stays after the run.
+  if [ -d "$home/.gemini" ] && [ ! -e "$home/.gemini/antigravity-cli" ] && [ ! -L "$home/.gemini/antigravity-cli" ]; then
+    mkdir "$home/.gemini/antigravity-cli"
+  fi
   if [ -d "$home/.gemini/antigravity-cli" ]; then
     for n in cache conversations crashes log persistent_terminals presence scratch; do
       [ -e "$home/.gemini/antigravity-cli/$n" ] || mkdir "$home/.gemini/antigravity-cli/$n"
