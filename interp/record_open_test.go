@@ -3,22 +3,42 @@
 package interp
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
 
-// openWithSwap writes a record at a path, and has the path changed by swap
-// after the check of OpenRecord (18.1) and before the file is opened. It
-// fails the test if OpenRecord does not return in good time.
-func openWithSwap(t *testing.T, swap func(path string) error) (*Record, error) {
+const (
+	// becomesFIFOEnv makes TestOpenRecordBecomesFIFO run its case in this
+	// process, which is a subprocess of the test binary.
+	becomesFIFOEnv = "CHIDOLI_TEST_RECORD_BECOMES_FIFO"
+
+	// becomesFIFOMark begins the line on which the subprocess writes the error.
+	becomesFIFOMark = "OpenRecord error: "
+)
+
+// writeOpenTestRecord writes an accepted record of exampleSrc and gives its path.
+func writeOpenTestRecord(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "a.rec")
 	if err := os.WriteFile(path, []byte(recordOf(exampleSrc, exampleBody)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+// openWithSwap writes a record at a path, and has the path changed by swap
+// after the check of OpenRecord (18.1) and before the file is opened. It
+// calls OpenRecord in the test goroutine, so nothing uses the hook after the
+// test ends.
+func openWithSwap(t *testing.T, swap func(path string) error) (*Record, error) {
+	t.Helper()
+	path := writeOpenTestRecord(t)
 	called := false
 	recordOpenHook = func(p string) {
 		if p != path {
@@ -30,25 +50,14 @@ func openWithSwap(t *testing.T, swap func(path string) error) (*Record, error) {
 		}
 	}
 	t.Cleanup(func() { recordOpenHook = nil })
-	type result struct {
-		rec *Record
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		rec, err := OpenRecord(path, []byte(exampleSrc))
-		done <- result{rec, err}
-	}()
-	select {
-	case r := <-done:
-		if !called {
-			t.Fatal("the hook was not called between the check and the opening")
+	rec, err := OpenRecord(path, []byte(exampleSrc))
+	if !called {
+		if err == nil {
+			rec.Close()
 		}
-		return r.rec, r.err
-	case <-time.After(10 * time.Second):
-		t.Fatal("OpenRecord blocked")
-		return nil, nil
+		t.Fatal("the hook was not called between the check and the opening")
 	}
+	return rec, err
 }
 
 // TestOpenRecordHookUnset: the hook has no effect outside tests.
@@ -58,9 +67,60 @@ func TestOpenRecordHookUnset(t *testing.T) {
 	}
 }
 
+// TestOpenRecordStartsFIFO: a path that names a FIFO at the check of 18.1 is
+// an error at once, found without opening the file: the hook between the
+// check and the opening is never called.
+func TestOpenRecordStartsFIFO(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.rec")
+	if err := syscall.Mkfifo(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	recordOpenHook = func(string) { called = true }
+	t.Cleanup(func() { recordOpenHook = nil })
+	rec, err := OpenRecord(path, []byte(exampleSrc))
+	if called {
+		t.Error("the path was opened after the check found a FIFO")
+	}
+	if err == nil {
+		rec.Close()
+		t.Fatal("a FIFO was accepted as the record")
+	}
+	if got, want := err.Error(), "not a regular file"; got != want {
+		t.Errorf("error %q, want %q", got, want)
+	}
+}
+
 // TestOpenRecordBecomesFIFO: a path that names a FIFO after the check of
 // 18.1 is an error at once, with no writer on the FIFO, not an endless open.
+// The case runs in a subprocess of the test binary, which is killed if it
+// does not end within 10 seconds, so that an open that blocks does not stay
+// behind in this process.
 func TestOpenRecordBecomesFIFO(t *testing.T) {
+	if os.Getenv(becomesFIFOEnv) == "1" {
+		becomesFIFOChild(t)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestOpenRecordBecomesFIFO$")
+	cmd.Env = append(os.Environ(), becomesFIFOEnv+"=1")
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("OpenRecord blocked: the subprocess did not end within 10 seconds\n%s", out)
+	}
+	if err != nil {
+		t.Fatalf("the subprocess failed: %v\n%s", err, out)
+	}
+	want := becomesFIFOMark + "not a regular file when it was opened\n"
+	if !strings.Contains(string(out), want) {
+		t.Errorf("the subprocess did not report %q\n%s", want, out)
+	}
+}
+
+// becomesFIFOChild is the case of TestOpenRecordBecomesFIFO, run in the
+// subprocess. It writes the error of OpenRecord on a line of its own.
+func becomesFIFOChild(t *testing.T) {
 	rec, err := openWithSwap(t, func(path string) error {
 		if err := os.Remove(path); err != nil {
 			return err
@@ -71,6 +131,7 @@ func TestOpenRecordBecomesFIFO(t *testing.T) {
 		rec.Close()
 		t.Fatal("a FIFO was accepted as the record")
 	}
+	os.Stdout.WriteString(becomesFIFOMark + err.Error() + "\n")
 	if got, want := err.Error(), "not a regular file when it was opened"; got != want {
 		t.Errorf("error %q, want %q", got, want)
 	}
