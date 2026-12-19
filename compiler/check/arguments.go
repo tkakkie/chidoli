@@ -96,7 +96,7 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 		return e
 	}
 	if want.kind == sliceKind && e.place() && (e.typ.array() || e.typ.kind == listKind) {
-		match := matchTypes(e.typ.elem, want.elem)
+		match := c.matchTypes(e.typ.elem, want.elem)
 		if match == matching && e.typ.array() && e.typ.length < 0 {
 			match = undetermined
 		}

@@ -106,7 +106,7 @@ fn main() {}
 	}
 	for _, pair := range [][2]int{{0, 1}, {3, 4}, {5, 6}} {
 		a, b := types[pair[0]], types[pair[1]]
-		if a == b || matchTypes(a, b) != undetermined || matchTypes(a, a) != undetermined {
+		if a == b || c.matchTypes(a, b) != undetermined || c.matchTypes(a, a) != undetermined {
 			t.Errorf("incomplete types %s and %s acquired an identity", params[pair[0]].Name.Text, params[pair[1]].Name.Text)
 		}
 	}
@@ -125,5 +125,82 @@ fn main() {}
 	c.require(node, expression{typ: types[3]}, types[8]) // The lengths differ.
 	if want := []string{"E4001", "E4001"}; !slices.Equal(codes, want) {
 		t.Errorf("comparison diagnostics = %v, want %v", codes, want)
+	}
+}
+
+func TestRepeatedIncompleteTypeComparisonSteps(t *testing.T) {
+	const depth, comparisons = 512, 1024
+	for _, separate := range []bool{false, true} {
+		name := "same node"
+		if separate {
+			name = "separate nodes"
+		}
+		t.Run(name, func(t *testing.T) {
+			var steps int
+			c := checker{typeMatchSteps: &steps}
+			deepType := func() *checkedType {
+				typ := c.array(lexer.Position{}, -1, primitives["i32"])
+				for range depth - 1 {
+					typ = c.array(lexer.Position{}, 1, typ)
+				}
+				return typ
+			}
+			a := deepType()
+			b := a
+			if separate {
+				b = deepType()
+			}
+			if got := c.matchTypes(a, b); got != undetermined {
+				t.Fatalf("first comparison = %d, want undetermined", got)
+			}
+			if steps != depth+1 {
+				t.Fatalf("first comparison took %d steps, want %d", steps, depth+1)
+			}
+			for range comparisons - 1 {
+				a, b = b, a
+				if got := c.matchTypes(a, b); got != undetermined {
+					t.Fatalf("repeated comparison = %d, want undetermined", got)
+				}
+			}
+			if steps != depth+1 {
+				t.Errorf("%d comparisons took %d structural steps, want %d", comparisons, steps, depth+1)
+			}
+		})
+	}
+}
+
+func TestIncompleteTypeComparisonResults(t *testing.T) {
+	var c checker
+	at := lexer.Position{}
+	// A record can lack a layout and still have a definite named identity.
+	record := &checkedType{kind: structKind, layoutStarted: true}
+	a, b := c.array(at, 2, record), c.array(at, 2, record)
+	unknownLength := c.array(at, -1, primitives["i32"])
+	unknownElement := c.array(at, 2, unknown)
+	for _, test := range []struct {
+		name string
+		a, b *checkedType
+		want int
+	}{
+		{"matching without a layout", a, b, matching},
+		{"same unknown length", unknownLength, unknownLength, undetermined},
+		{"same unknown element", unknownElement, unknownElement, undetermined},
+		{"unknown length and mismatched elements", unknownLength, c.array(at, -1, primitives["i64"]), mismatch},
+		{"unknown element and mismatched lengths", unknownElement, c.array(at, 3, unknown), mismatch},
+		{"unknown error type and mismatched success types",
+			c.tagged(at, primitives["i32"], unknownLength), c.tagged(at, primitives["i64"], unknownLength), mismatch},
+		{"unknown success type and mismatched error types",
+			c.tagged(at, unknownLength, primitives["i32"]), c.tagged(at, unknownLength, primitives["i64"]), mismatch},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.a.interned || test.b.interned {
+				t.Fatal("expected incomplete types")
+			}
+			for range 2 {
+				if got := c.matchTypes(test.a, test.b); got != test.want {
+					t.Errorf("comparison = %d, want %d", got, test.want)
+				}
+			}
+		})
 	}
 }

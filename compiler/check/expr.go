@@ -96,7 +96,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		c.checkCopy(n.Value, value, nil)
 		result := c.result
 		if result == nil || result != unknown && (result.kind != t.kind ||
-			t.kind == resultKind && matchTypes(t.errType, result.errType) == mismatch) {
+			t.kind == resultKind && c.matchTypes(t.errType, result.errType) == mismatch) {
 			c.error(n.Question, "E4028", "cannot propagate to this function's result",
 				"Give the function a result that fits, make a `Result` of an `Option` with `ok_or`, or write a `match`.")
 			return invalid()
@@ -171,7 +171,7 @@ func (c *checker) require(node ast.Expr, e expression, want *checkedType) expres
 	if !e.known() || want == nil || want == unknown {
 		return e
 	}
-	return c.requireMatch(node, e, matchTypes(e.typ, want))
+	return c.requireMatch(node, e, c.matchTypes(e.typ, want))
 }
 
 func (c *checker) requireMatch(node ast.Expr, e expression, match int) expression {
@@ -194,9 +194,39 @@ const (
 	undetermined
 )
 
-func matchTypes(a, b *checkedType) int {
+func (c *checker) matchTypes(a, b *checkedType) int {
+	if a.kind == b.kind && !(a.interned && b.interned) {
+		switch a.kind {
+		case arrayKind, sliceKind, listKind, optionKind, resultKind:
+			// Only structural comparisons can walk a type. Its shape is fixed
+			// at construction, even when its layout is still unknown.
+			pair := [2]*checkedType{a, b}
+			if result, ok := c.typeMatches[pair]; ok {
+				return result
+			}
+			if result, ok := c.typeMatches[[2]*checkedType{b, a}]; ok {
+				return result
+			}
+			result := c.walkTypeMatch(a, b)
+			if c.typeMatches == nil {
+				c.typeMatches = make(map[[2]*checkedType]int)
+			}
+			c.typeMatches[pair] = result
+			return result
+		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind:
+		default:
+			panic("unexpected type comparison")
+		}
+	}
+	return c.walkTypeMatch(a, b)
+}
+
+func (c *checker) walkTypeMatch(a, b *checkedType) int {
 	result := matching
 	for {
+		if c.typeMatchSteps != nil {
+			(*c.typeMatchSteps)++
+		}
 		if a.kind == unknownKind || b.kind == unknownKind {
 			return undetermined
 		}
@@ -220,7 +250,7 @@ func matchTypes(a, b *checkedType) int {
 				return mismatch
 			}
 		case resultKind:
-			switch matchTypes(a.errType, b.errType) {
+			switch c.matchTypes(a.errType, b.errType) {
 			case mismatch:
 				return mismatch
 			case undetermined:
