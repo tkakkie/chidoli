@@ -211,6 +211,9 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 			if testBeforeRecordedRun != nil {
 				testBeforeRecordedRun()
 			}
+			// 19.5: the path is still the only argument; the program writes
+			// only through the descriptor.
+			args = append(args, options.record)
 		}
 		code = signals.execute(exe, stderr, record, args...)
 	} else {

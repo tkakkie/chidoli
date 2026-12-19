@@ -28,7 +28,8 @@ func (g *generator) runtime() (string, string) {
 			"    if (argc != 2) _Exit(103);\n    chd_begin(argv[1]);\n" + cStackSetup
 	}
 	return cWriteStart + "chd_fd != STDERR_FILENO" + cWriteEnd + common + cRecord,
-		cStart + cReturn + "int main(void) {" + cSignals + "    chd_begin();\n" + cStackSetup
+		cStart + cReturn + "int main(int argc, char **argv) {" + cSignals +
+			"    if (argc != 2) _Exit(103);\n    (void)argv;\n    chd_begin();\n" + cStackSetup
 }
 
 func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {

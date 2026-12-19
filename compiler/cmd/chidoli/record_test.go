@@ -481,7 +481,7 @@ bool record_cloexec(void) {
 
 	reject := func(t *testing.T, descriptor *os.File) {
 		t.Helper()
-		cmd := testCommand(t, opts.exe)
+		cmd := testCommand(t, opts.exe, opts.record)
 		cmd.ExtraFiles = []*os.File{descriptor}
 		out, err := cmd.CombinedOutput()
 		checkExit(t, err, 103)
@@ -522,7 +522,7 @@ bool record_cloexec(void) {
 			t.Fatal(err)
 		}
 		defer file.Close()
-		cmd := testCommand(t, opts.exe)
+		cmd := testCommand(t, opts.exe, opts.record)
 		cmd.ExtraFiles = []*os.File{file}
 		if out, err := cmd.CombinedOutput(); err != nil || string(out) != "true\n" {
 			t.Fatalf("run returned %v with output %q, want success and true", err, out)
