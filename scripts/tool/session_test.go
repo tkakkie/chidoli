@@ -93,6 +93,24 @@ func TestControlFilter(t *testing.T) {
 	}
 }
 
+func TestNewSessionPassesNoOtherDescriptor(t *testing.T) {
+	extra, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer extra.Close()
+	cmd := tool("new-session", "/bin/sh", "-c", "exec 2>/dev/null; : <&3 && exit 1; exit 0")
+	cmd.ExtraFiles = []*os.File{extra} // descriptor 3 of the tool
+	if err := cmd.Run(); err != nil {
+		t.Errorf("the command could use descriptor 3: %v", err)
+	}
+	control := exec.Command("/bin/sh", "-c", ": <&3")
+	control.ExtraFiles = []*os.File{extra}
+	if err := control.Run(); err != nil {
+		t.Fatalf("control: %v", err)
+	}
+}
+
 func TestNewSessionStatus(t *testing.T) {
 	for _, tc := range []struct {
 		args []string

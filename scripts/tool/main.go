@@ -88,7 +88,7 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | check-version <version> --before-review|--before-acceptance")
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | check-version <version> --before-review|--before-acceptance")
 }
 
 func numbers(args []string) ([]int, error) {

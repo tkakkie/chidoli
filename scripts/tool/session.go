@@ -6,7 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -20,8 +22,10 @@ import (
 //   - a standard input that is a device (a terminal) becomes /dev/null;
 //   - a standard output or error that is a device goes through a pipe that
 //     the tool copies to it without control characters (but tab, newline
-//     and carriage return), so no escape sequence reaches the terminal; it
-//     copies until the command has exited, then for a moment at most.
+//     and carriage return), so no escape sequence reaches the terminal;
+//     once the command has exited, it copies while output keeps coming,
+//     for five seconds at most, and then returns whatever is left behind;
+//   - no other descriptor the tool inherited (above 2) is passed on.
 //
 // The tool stays in the caller's session and process group and passes HUP,
 // INT, QUIT and TERM on to the command's process group, so Control-C in the
@@ -40,8 +44,12 @@ func newSession(args []string) (int, error) {
 		defer null.Close()
 		cmd.Stdin = null
 	}
+	if err := closeInherited(); err != nil {
+		return 2, err
+	}
 	var copies sync.WaitGroup
 	var readers []*os.File
+	var ending atomic.Bool
 	output := func(to *os.File) (*os.File, error) {
 		if !isDevice(to) {
 			return to, nil
@@ -54,7 +62,7 @@ func newSession(args []string) (int, error) {
 		copies.Add(1)
 		go func() {
 			defer copies.Done()
-			_, _ = io.Copy(&controlFilter{to: to}, r)
+			copyFiltered(r, &controlFilter{to: to}, &ending)
 		}()
 		return w, nil
 	}
@@ -62,8 +70,11 @@ func newSession(args []string) (int, error) {
 	if cmd.Stdout, err = output(os.Stdout); err != nil {
 		return 2, err
 	}
-	if cmd.Stderr, err = output(os.Stderr); err != nil {
-		return 2, err
+	cmd.Stderr = cmd.Stdout
+	if !sameFile(os.Stdout, os.Stderr) {
+		if cmd.Stderr, err = output(os.Stderr); err != nil {
+			return 2, err
+		}
 	}
 	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM)
@@ -76,11 +87,18 @@ func newSession(args []string) (int, error) {
 	}
 	finish := func() {
 		// What the command wrote before it exited is in the pipe; whatever
-		// it left behind may hold the write end open, so stop soon.
+		// it left behind may hold the write end open, and the terminal may
+		// stop taking output, so the copies get five seconds at most.
+		ending.Store(true)
 		for _, r := range readers {
-			_ = r.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+			_ = r.SetReadDeadline(time.Now().Add(idle))
 		}
-		copies.Wait()
+		done := make(chan struct{})
+		go func() { copies.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
 		for _, r := range readers {
 			r.Close()
 		}
@@ -131,6 +149,52 @@ func newSession(args []string) (int, error) {
 			return status.ExitStatus(), nil
 		}
 	}
+}
+
+// idle is how long a copy waits for more output once the command has exited.
+const idle = 200 * time.Millisecond
+
+// copyFiltered copies r to w. Once ending is set, each read waits idle at
+// most. After a failed write it keeps reading, to io.Discard, so the
+// command never blocks on a full pipe.
+func copyFiltered(r *os.File, w io.Writer, ending *atomic.Bool) {
+	buf := make([]byte, 32*1024)
+	for {
+		if ending.Load() {
+			_ = r.SetReadDeadline(time.Now().Add(idle))
+		}
+		n, err := r.Read(buf)
+		if n > 0 && w != io.Discard {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				w = io.Discard
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// closeInherited marks every descriptor above 2 close-on-exec, so the
+// command inherits none that the tool's caller left open (a terminal,
+// say), only its standard ones.
+func closeInherited() error {
+	entries, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if fd, err := strconv.Atoi(e.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
+	return nil
+}
+
+func sameFile(a, b *os.File) bool {
+	ai, err1 := a.Stat()
+	bi, err2 := b.Stat()
+	return err1 == nil && err2 == nil && os.SameFile(ai, bi)
 }
 
 // isDevice reports whether f is a character device other than /dev/null,

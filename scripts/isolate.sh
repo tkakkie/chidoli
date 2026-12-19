@@ -393,10 +393,21 @@ must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
 must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
 if [ "$mode" = check ]; then
-  must_fail "open a terminal of the user" "ls /dev/ttys* >/dev/null && for t in /dev/ttys*; do : <\"\$t\" && exit 0; done; exit 1"
+  # A terminal made by script stands for one of the user's: its path is
+  # handed to the command, which must not open it; outside, it opens.
+  printf '#!/bin/bash\nt=$(tty) || exit 3\nexec %s "$t"\n' \
+    "$(printf '%q ' env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': <"$0"')" > "$tmp/ttyprobe"
+  chmod +x "$tmp/ttyprobe"
+  if ! /usr/bin/script -q /dev/null /bin/sh -c 't=$(tty) && : <"$t"' </dev/null >/dev/null 2>&1; then
+    echo "FAIL open a terminal of the user: the control outside the sandbox does not work"; failed=1
+  elif /usr/bin/script -q /dev/null "$tmp/ttyprobe" </dev/null >/dev/null 2>&1; then
+    echo "FAIL open a terminal of the user"; failed=1
+  else echo "ok   open a terminal of the user refused"; fi
 fi
 # Under a terminal of its own (script), as when the maintainer runs it in
-# one: the command must not have it as its controlling terminal.
+# one: the command must not have it as its controlling terminal. In check
+# mode the rule on terminal devices refuses this open already; the codex
+# and agy modes show the session of its own.
 if ! /usr/bin/script -q /dev/null /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
   echo "FAIL open the controlling terminal: the control outside the sandbox does not work"; failed=1
 elif /usr/bin/script -q /dev/null env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
