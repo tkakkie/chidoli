@@ -301,12 +301,23 @@ a third round. Its instructions are in
   answered; every review they chose has run and is answered. After any other
   push the App restores the label and asks again. A pull request that accepts
   a version says that approval and removal accept it.
+- **A stale `human-gate` failure.** `human-gate` runs on pull request events
+  and on reviews, and GitHub keeps a check of that name for each; both must
+  pass. If the maintainer removed the label before approving, the run of the
+  removal fails and stays, though the run of the approval passes. When a
+  pull request is blocked only by such a run, and reading it live shows the
+  maintainer's removal as the last `needs-human` event and their latest
+  review approving the head, the App edits its description once for that
+  head, adding a line that says why: the edit reruns the check, which the App
+  cannot rerun itself. Nothing else is changed for it.
 - **Rules on `main`**: pull requests only, squash merges only, required
   checks (`paths`, `go`, `human-gate`) passing on a branch up to date
   with `main`, all review threads resolved, no force pushes; admins
   included. A pull request that changes a protected path also needs the
   maintainer's approval as code owner (`.github/CODEOWNERS`); the
-  maintainer's own `human/` pull requests may bypass it. The
+  maintainer may bypass that approval, but not `human-gate`, which needs
+  their approval of a `human/` head; since GitHub does not let them approve
+  their own pull request, the App opens `human/` pull requests. The
   orchestrator updates any pull request behind `main`.
 - The **project board** ([chidoli](https://github.com/users/tkakkie/projects/1))
   shows every issue and pull request by status: To do, In progress,
