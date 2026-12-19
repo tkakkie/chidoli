@@ -7,58 +7,16 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func (t *checkedType) caseCount() int {
-	if t.kind == unionKind {
-		return len(t.cases)
-	}
-	return 2
-}
-
-// Tags are declaration indices, including cases without storage (5.5).
-func (g *cGenerator) payload(t *checkedType, tag int) *checkedType {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind
-	switch t.kind {
-	case unionKind:
-		return g.program.types[t.cases[tag].Payload]
-	case optionKind:
-		if tag == 0 {
-			return nil
-		}
-		return t.elem
-	case resultKind:
-		if tag == 0 {
-			return t.elem
-		}
-		return t.errType
-	default:
-		panic("unexpected tagged type")
-	}
-}
-
-func (t *checkedType) caseTag(name string) int {
-	if t.kind == unionKind {
-		return t.caseByName[name]
-	}
-	switch name {
-	case "None", "Ok":
-		return 0
-	case "Some", "Err":
-		return 1
-	default:
-		panic("unexpected case")
-	}
-}
-
-func (g *cGenerator) taggedType(t *checkedType) string {
+func (g *cGenerator) taggedType(t Type) string {
 	if g.code != nil {
 		panic("missing tagged typedef")
 	}
 	var name string
-	if t.kind == unionKind {
-		name = user(t.union.Name.Text)
+	if t.Kind() == UnionKind {
+		name = user(t.Name())
 	} else {
 		prefix := "opt"
-		if t.kind == resultKind {
+		if t.Kind() == ResultKind {
 			prefix = "res"
 		}
 		name = fmt.Sprintf("chd_%s_%d", prefix, g.taggedCount)
@@ -66,8 +24,8 @@ func (g *cGenerator) taggedType(t *checkedType) string {
 	}
 	g.types.WriteString("typedef struct { uint32_t tag;")
 	hasPayload := false
-	for tag := range t.caseCount() {
-		if p := g.payload(t, tag); p != nil {
+	for tag := range t.CaseCount() {
+		if p := g.program.Payload(t, tag); p != (Type{}) {
 			if !hasPayload {
 				g.types.WriteString(" union {\n")
 				hasPayload = true
@@ -82,9 +40,9 @@ func (g *cGenerator) taggedType(t *checkedType) string {
 	return name
 }
 
-func (g *cGenerator) caseCode(at lexer.Position, t *checkedType, name, value string) string {
+func (g *cGenerator) caseCode(at lexer.Position, t Type, name, value string) string {
 	r := g.storage(at, t, "")
-	tag := t.caseTag(name)
+	tag := t.CaseTag(name)
 	g.emit(at, "%s.tag = %d;", r, tag)
 	if value != "" {
 		g.emit(at, "%s.u.e%d = %s;", r, tag, value)
@@ -97,7 +55,7 @@ func (g *cGenerator) caseCode(at lexer.Position, t *checkedType, name, value str
 // outside the switch so break still targets the enclosing loop.
 func (g *cGenerator) matchCode(n *ast.Match) {
 	x := g.expression(n.Value)
-	t := g.info(n.Value).typ
+	t := g.program.Expression(n.Value).Type
 	dispatch, exit, end := g.temp(), g.temp(), g.temp()
 	close := n.Arms[len(n.Arms)-1].Body.Close
 	labels := make([]string, len(n.Arms))
@@ -106,8 +64,8 @@ func (g *cGenerator) matchCode(n *ast.Match) {
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
-		if p := g.program.bodyInfo.payloads[arm.Body]; p != nil {
-			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.caseTag(arm.Case.Text))
+		if p := g.program.PayloadBinding(arm.Body); p != (Type{}) {
+			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.CaseTag(arm.Case.Text))
 		}
 		g.blockCode(arm.Body, "")
 		g.emit(arm.Body.Close, "goto %s; }", exit)
@@ -117,7 +75,7 @@ func (g *cGenerator) matchCode(n *ast.Match) {
 		if i == len(n.Arms)-1 {
 			g.emit(arm.Position(), "default: goto %s;", labels[i])
 		} else {
-			g.emit(arm.Position(), "case %d: goto %s;", t.caseTag(arm.Case.Text), labels[i])
+			g.emit(arm.Position(), "case %d: goto %s;", t.CaseTag(arm.Case.Text), labels[i])
 		}
 	}
 	g.emit(close, "}")

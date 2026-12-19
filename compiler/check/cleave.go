@@ -81,7 +81,7 @@ func (g *cGenerator) finishBlock(at lexer.Position) {
 	for i := len(b.calls) - 1; i >= 0; i-- {
 		d := b.calls[i]
 		g.emit(d.call.Position(), "%s: ;", d.label)
-		g.callCode(d.call, nil)
+		g.callCode(d.call, Type{})
 	}
 	g.restore(at, b.mark)
 	if !slices.ContainsFunc(b.labels[1:], func(label string) bool { return label != "" }) {
@@ -112,7 +112,7 @@ func (g *cGenerator) propagate(n *ast.Propagate) string {
 	x := g.expression(n.Value)
 	at, success := n.Question, g.temp()
 	tag := 1 // Some
-	if g.info(n.Value).typ.kind == resultKind {
+	if g.program.Expression(n.Value).Type.Kind() == ResultKind {
 		tag = 0 // Ok
 	}
 	g.emit(at, "if (%s.tag == %d) goto %s;", x, tag, success)
@@ -122,5 +122,5 @@ func (g *cGenerator) propagate(n *ast.Propagate) string {
 	}
 	g.leave(at, "return", g.returnValue)
 	g.emit(at, "%s: ;", success)
-	return g.storage(at, g.info(n).typ, fmt.Sprintf("%s.u.e%d", x, tag))
+	return g.storage(at, g.program.Expression(n).Type, fmt.Sprintf("%s.u.e%d", x, tag))
 }

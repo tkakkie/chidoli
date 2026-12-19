@@ -24,7 +24,7 @@ func (g *cGenerator) runtime() (string, string) {
 	finish := ""
 	if g.Replay {
 		runtime = cRuntime + common + cReplay
-		at := g.program.names["main"].(*ast.Function).Name.Position
+		at := g.program.Decl("main").(*ast.Function).Name.Position
 		finish = fmt.Sprintf("    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, %d, \"unused record lines\");\n", at.Line, at.Column)
 	} else {
 		runtime = cWriteStart + "chd_fd != STDERR_FILENO" + cWriteEnd + common + cRecord
@@ -37,27 +37,27 @@ func (g *cGenerator) traceWrapper(fn *ast.Function, symbol string, args []string
 	out := &g.declarations
 	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn), symbol)
 	for i, p := range fn.Params {
-		fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(g.program.types[p.Type]), args[i])
+		fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(g.program.Resolve(p.Type)), args[i])
 	}
 	fmt.Fprintln(out, `    chd_add(" =");
     chd_part();`)
-	t := g.program.types[fn.Result]
+	t := g.program.Resolve(fn.Result)
 	if g.Replay {
-		if t == nil {
+		if t == (Type{}) {
 			fmt.Fprintln(out, "    if (chd_next() != '\\n') chd_bad_call();")
 		} else {
 			fmt.Fprintf(out, "    return chd_get_%s();\n", primitiveName(t))
 		}
 	} else {
 		call := "chdx_" + symbol + "(" + strings.Join(args, ", ") + ")"
-		if t == nil {
+		if t == (Type{}) {
 			fmt.Fprintf(out, "    %s;\n", call)
 		} else {
 			fmt.Fprintf(out, "    %s chd_result = %s;\n    chd_put_%s(chd_result);\n", g.cType(t), call, primitiveName(t))
 		}
 		fmt.Fprintln(out, `    chd_add("\n");
     chd_part();`)
-		if t != nil {
+		if t != (Type{}) {
 			fmt.Fprintln(out, "    return chd_result;")
 		}
 	}

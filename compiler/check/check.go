@@ -150,29 +150,28 @@ type global struct {
 	value           *value
 }
 
-// checkedProgram shares the syntax and fact tables built during analysis.
-// Generation treats all of them as read-only.
-type checkedProgram struct {
-	decls      []ast.Decl
-	tokenCount int
-	names      map[string]ast.Decl
-	records    map[ast.Decl]*checkedType
-	fields     map[*ast.Struct][]*ast.Member
-	types      map[ast.Type]*checkedType
-	byteSlice  *checkedType // Set only for translation. Analysis uses byteSliceType().
-	globals    map[*ast.Binding]*global
-	bodyInfo   *bodyInfo
-	checks     map[lexer.Position]runtimeChecks
+// Program holds the checked facts for a syntax tree. Use the original tree
+// unchanged as the source of declarations and keys for its lifetime.
+type Program struct {
+	names     map[string]ast.Decl
+	records   map[ast.Decl]*checkedType
+	fields    map[*ast.Struct][]*ast.Member
+	types     map[ast.Type]*checkedType
+	byteSlice *checkedType // Set only for translation. Analysis uses byteSliceType().
+	globals   map[*ast.Binding]*global
+	bodyInfo  *bodyInfo
+	checks    map[lexer.Position]runtimeChecks
 }
 
-func analyzeForTranslation(program *ast.Program) (checkedProgram, *Diagnostics) {
+// AnalyzeForTranslation completes type interning before returning the facts.
+func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
 	c, diagnostic := analyzeAll(program, nil)
 	if diagnostic != nil {
-		return checkedProgram{}, diagnostic
+		return Program{}, diagnostic
 	}
 	// The runtime needs this type even if no source expression used it.
 	c.byteSlice = c.byteSliceType()
-	return c.checkedProgram, nil
+	return c.Program, nil
 }
 
 func externalHead(e *ast.Extern) *ast.Function {
@@ -187,7 +186,7 @@ func boolNumber(b bool) int {
 }
 
 type checker struct {
-	checkedProgram
+	Program
 	evaluating    *global
 	current       ast.Decl
 	doubtful      map[string]bool
@@ -214,8 +213,7 @@ type checker struct {
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	return &checker{
 		cyclic: make(map[ast.Decl]bool), declared: make(map[ast.Decl]string),
-		checkedProgram: checkedProgram{
-			decls: program.Decls, tokenCount: program.TokenCount,
+		Program: Program{
 			names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
 			fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 			globals: make(map[*ast.Binding]*global),
