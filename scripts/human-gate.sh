@@ -9,12 +9,16 @@
 #   the owner's approval of its head commit, their latest review;
 # - the pull request is open, goes to the default branch, its head is
 #   still the commit this run judges (read live, not from the event), and
-#   no other pull request, open or closed, has that head commit, since a
-#   check result belongs to the commit.
+#   no other pull request, open, closed or merged, has that head commit,
+#   since a check result belongs to the commit. Every pull request of the
+#   repository is listed for this: the pull requests of a commit that GitHub
+#   lists leave out closed ones that did not merge.
 # The workflow runs this script from the default branch, so a pull request
-# cannot change the check it is judged by. The maintainer's own human/
-# pull requests, which GitHub does not let them approve, merge by their
-# bypass of the rules, as before.
+# cannot change the check it is judged by. The rules on the default branch
+# apply to admins too, so nothing bypasses this check: a human/ pull
+# request that the maintainer opens cannot pass, since GitHub does not let
+# them approve their own pull request. Such changes go through pull
+# requests that the App opens.
 # Usage: scripts/human-gate.sh, with REPO (owner/name), PR (number), OWNER
 # (login), DEFAULT_BRANCH, HEAD_REF, HEAD_SHA and NEEDS_HUMAN (true or
 # false) set, and gh
@@ -36,10 +40,10 @@ live=$(gh api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.base.ref) \(.head.sha)
   fail "Cannot read #$PR."
 [ "$live" = "open $DEFAULT_BRANCH $HEAD_SHA false" ] ||
   fail "#$PR is not open to $DEFAULT_BRANCH at $HEAD_SHA without needs-human now ($live); a later run decides."
-others=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/pulls" --jq '.[] | select(.head.sha == "'"$HEAD_SHA"'") | .number') ||
-  fail "Cannot read the pull requests of $HEAD_SHA."
+others=$(gh api --paginate "repos/$REPO/pulls?state=all&per_page=100" --jq '.[] | select(.head.sha == "'"$HEAD_SHA"'") | .number') ||
+  fail "Cannot read the pull requests of $REPO."
 [ "$(printf '%s\n' "$others" | sed '/^$/d' | sort -u | tr '\n' ' ')" = "$PR " ] ||
-  fail "Other pull requests have the head $HEAD_SHA: $(printf '%s' "$others" | tr '\n' ' ')"
+  fail "Other pull requests, open, closed or merged, have the head $HEAD_SHA: $(printf '%s' "$others" | tr '\n' ' '). Push a new commit so that this pull request has a head of its own."
 
 events=$(gh api --paginate "repos/$REPO/issues/$PR/events" --jq '.[]
   | select((.event == "labeled" or .event == "unlabeled") and .label.name == "needs-human")

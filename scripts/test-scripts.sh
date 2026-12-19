@@ -576,13 +576,19 @@ gone_now "$tmp/child" "and its child"
 hg="$tmp/hg"; mkdir -p "$hg/bin"
 cat > "$hg/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+# A path with a file <path>.2 has a second page, read only with
+# --paginate; a file <path>.fail makes the read print its first page and
+# then fail, as a failure on a later page would.
 [ "$1" = api ] || exit 1
 shift
-[ "$1" = --paginate ] && shift
+pg=false; [ "$1" = --paginate ] && { pg=true; shift; }
 [ "$2" = --jq ] || exit 1
 f="$HG_DATA/$(printf '%s' "$1" | tr / _)"
 [ -f "$f" ] || exit 1
-jq -r "$3" < "$f"
+jq -r "$3" < "$f" || exit 1
+[ -f "$f.fail" ] && exit 1
+if [ -f "$f.2" ] && $pg; then jq -r "$3" < "$f.2" || exit 1; fi
+exit 0
 STUB
 chmod +x "$hg/bin/gh"
 sha=0123456789abcdef0123456789abcdef01234567
@@ -590,7 +596,7 @@ old=89abcdef0123456789abcdef0123456789abcdef
 lab() { printf '{"event":"%s","actor":{"login":"%s"},"label":{"name":"%s"}}' "$1" "$2" "${3:-needs-human}"; }
 rev() { printf '{"state":"%s","user":{"login":"%s"},"commit_id":"%s"}' "$1" "$2" "$3"; }
 # gate <want> <name> <head ref> <needs-human> <events> <reviews> [VAR=value...]
-# The live pull request and the open pull requests of its head, unless a
+# The live pull request and every pull request of the repository, unless a
 # case sets $live or $twins.
 live='{"state":"open","base":{"ref":"main"},"head":{"sha":"'$sha'"},"labels":[]}'
 twins='{"number":7,"state":"open","head":{"sha":"'$sha'"}}'
@@ -599,13 +605,14 @@ gate() {
   printf '[%s]' "$5" > "$hg/repos_o_r_issues_7_events"
   printf '[%s]' "$6" > "$hg/repos_o_r_pulls_7_reviews"
   printf '%s' "$live" > "$hg/repos_o_r_pulls_7"
-  printf '[%s]' "$twins" > "$hg/repos_o_r_commits_${sha}_pulls"
+  printf '[%s]' "$twins" > "$hg/repos_o_r_pulls?state=all&per_page=100"
   shift 6
   expect "$want" "human-gate: $name" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
     DEFAULT_BRANCH=main HEAD_REF="$ref" HEAD_SHA=$sha NEEDS_HUMAN="$nh" "$@" scripts/human-gate.sh
 }
 gate 0 "never labeled" impl/x false "" ""
 gate 1 "labeled needs-human" impl/x true "$(lab labeled app)" ""
+gate 1 "labeled needs-human in the event, no label history" impl/x true "" ""
 gate 0 "removed by the maintainer" impl/x false "$(lab labeled app),$(lab unlabeled own)" ""
 gate 1 "removed by the App" impl/x false "$(lab labeled app),$(lab unlabeled app)" ""
 gate 1 "removed by someone else" impl/x false "$(lab labeled app),$(lab unlabeled other)" ""
@@ -622,6 +629,13 @@ gate 1 "human/ approved, needs-human removed by the App" human/x false "$(lab la
 gate 2 "no owner" impl/x false "" "" OWNER=
 gate 2 "an owner that is not a login" impl/x false "" "" 'OWNER=a"b'
 gate 2 "a head that is not a commit" impl/x false "" "" HEAD_SHA=abc
+gate 2 "no repository" impl/x false "" "" REPO=
+gate 2 "a repository that is not owner/name" impl/x false "" "" 'REPO=o/r;x'
+gate 2 "no pull request number" impl/x false "" "" PR=
+gate 2 "a pull request number that is not a number" impl/x false "" "" PR=07
+gate 2 "no default branch" impl/x false "" "" DEFAULT_BRANCH=
+gate 2 "no head branch" "" false "" ""
+gate 2 "needs-human neither true nor false" impl/x yes "" ""
 live='{"state":"open","base":{"ref":"main"},"head":{"sha":"'$old'"},"labels":[]}'
 gate 1 "the head moved since the event" impl/x false "" ""
 live='{"state":"open","base":{"ref":"main"},"head":{"sha":"'$sha'"},"labels":[{"name":"needs-human"}]}'
@@ -635,8 +649,25 @@ twins='{"number":7,"head":{"sha":"'$sha'"}},{"number":8,"head":{"sha":"'$sha'"}}
 gate 1 "another pull request with the same head" impl/x false "" ""
 twins='{"number":7,"head":{"sha":"'$sha'"}},{"number":8,"state":"closed","head":{"sha":"'$sha'"}}'
 gate 1 "a closed pull request with the same head" impl/x false "" ""
+twins='{"number":8,"state":"closed","merged_at":null,"head":{"sha":"'$sha'"}},{"number":7,"head":{"sha":"'$sha'"}}'
+gate 1 "a closed, unmerged pull request with the same head, listed first" impl/x false "" ""
+twins='{"number":7,"head":{"sha":"'$sha'"}},{"number":9,"state":"closed","merged_at":"2026-01-01T00:00:00Z","head":{"sha":"'$sha'"}}'
+gate 1 "a merged pull request with the same head" impl/x false "" ""
 twins='{"number":7,"head":{"sha":"'$sha'"}},{"number":8,"head":{"sha":"'$old'"}}'
 gate 0 "a pull request that only contains the commit" impl/x false "" ""
+twins='{"number":8,"state":"closed","head":{"sha":"'$old'"}},{"number":7,"head":{"sha":"'$sha'"}},{"number":9,"state":"closed","head":{"sha":"'$old'"}}'
+gate 0 "closed pull requests with other heads" impl/x false "" ""
+twins='{"number":8,"state":"closed","head":{"sha":"'$sha'"}}'
+gate 1 "the pull request itself not listed" impl/x false "" ""
+twins='{"number":8,"head":{"sha":"'$old'"}}'
+gate 1 "no pull request with the head" impl/x false "" ""
+twins='{"number":7,"head":{"sha":"'$sha'"}}'
+printf '[%s]' '{"number":8,"state":"closed","head":{"sha":"'$sha'"}}' > "$hg/repos_o_r_pulls?state=all&per_page=100.2"
+gate 1 "a twin on the second page" impl/x false "" ""
+rm -f "$hg/repos_o_r_pulls?state=all&per_page=100.2"
+: > "$hg/repos_o_r_pulls?state=all&per_page=100.fail"
+gate 1 "a listing that fails after its first page" impl/x false "" ""
+rm -f "$hg/repos_o_r_pulls?state=all&per_page=100.fail"
 twins='{"number":7,"state":"open","head":{"sha":"'$sha'"}}'
 # The workflows run the checks from the default branch, not the pull request.
 grep -q 'ref: ${{ github.event.repository.default_branch }}' "$src/../.github/workflows/human-gate.yml" &&
@@ -645,6 +676,10 @@ grep -q 'git show "origin/$DEFAULT_BRANCH:scripts/check-paths.sh"' "$src/../.git
   ok "the paths job runs check-paths.sh from the default branch" || bad "the paths job runs check-paths.sh from the default branch"
 grep -q 'github.head_ref }}"' "$src/../.github/workflows/ci.yml" &&
   bad "no branch name is pasted into a shell" || ok "no branch name is pasted into a shell"
+rm -f "$hg/repos_o_r_pulls?state=all&per_page=100"
+expect 1 "human-gate: pull requests that cannot be listed" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
+  DEFAULT_BRANCH=main HEAD_REF=impl/x HEAD_SHA=$sha NEEDS_HUMAN=false scripts/human-gate.sh
+printf '[%s]' "$twins" > "$hg/repos_o_r_pulls?state=all&per_page=100"
 rm -f "$hg/repos_o_r_issues_7_events"
 expect 1 "human-gate: events that cannot be read" env PATH="$hg/bin:$PATH" HG_DATA="$hg" REPO=o/r PR=7 OWNER=own \
   DEFAULT_BRANCH=main HEAD_REF=impl/x HEAD_SHA=$sha NEEDS_HUMAN=false scripts/human-gate.sh
