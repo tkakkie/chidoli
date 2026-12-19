@@ -15,8 +15,10 @@ fixed before implementation.
 There is no standalone reference type like `&T`. Borrowing is expressed by
 argument modes and by local views.
 
-Managed types are created where they are declared and never returned from a
-function. They are initialized by passing them with `mut` to a function.
+Managed types are created where they are declared, and get their value
+there; they are never returned from a function. A function changes one only
+through a `mut` parameter, and a `mut` argument must already have its value
+(8.1 of v0.0.3), so passing one with `mut` mutates it but never initializes it.
 Structs that contain a `Pool` are allowed from v0.0.4, and such a struct is
 itself a managed type.
 
