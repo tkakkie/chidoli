@@ -49,12 +49,13 @@ Model choices:
    from the specification only.
 3. **Codex** implements until all tests pass.
 4. **Antigravity** looks for programs that slip past the safety rules and
-   adds them as tests. Back to 3.
+   adds them as tests, under an issue of its own
+   ([Records](codebase-review.md#records)). Back to 3.
 5. **Claude Code** arbitrates only disagreements between specification and
-   tests. It does not review the whole codebase.
-6. Once 2 to 4 are done, the whole codebase is reviewed, by reviewers other
-   than its authors, as [`codebase-review.md`](codebase-review.md) says,
-   before the final measurements and the question of acceptance.
+   tests.
+6. Once 2 to 4 are done, the whole codebase is reviewed as
+   [`codebase-review.md`](codebase-review.md) says, before the final
+   measurements and the question of acceptance.
 
 When a test added in step 4 fails, Claude Code first rules whether the test
 is within the specification, before the work is escalated to a stronger

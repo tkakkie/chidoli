@@ -39,6 +39,8 @@ func main() {
 
 func run(args []string) (int, error) {
 	switch {
+	case len(args) > 0 && args[0] == "check-version":
+		return checkVersion(args[1:])
 	case len(args) == 3 && args[0] == "lock":
 		n, err := numbers(args[1:])
 		if err != nil {
@@ -80,7 +82,7 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ...")
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | check-version <version> --before-review|--before-acceptance")
 }
 
 func numbers(args []string) ([]int, error) {

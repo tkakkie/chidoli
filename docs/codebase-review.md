@@ -10,10 +10,39 @@ workflow. Decided in #196.
    merged, and the milestone has no other open issue or pull request about
    the compiler, the interpreter, the tests or the benchmarks, except
    improvements deferred by the last codebase review.
-2. The codebase review, on one named commit of `main`.
+   `scripts/check-version.sh <version> --before-review` passes.
+2. The codebase review, on one named commit of `main`, in an issue labeled
+   `codebase-review` that quotes the output of that check.
 3. Fixes, then one re-review.
 4. The final measurements on the code as it will be accepted, then the
-   question of acceptance.
+   question of acceptance, once `--before-acceptance` passes. The
+   acceptance pull request, labeled `acceptance`, quotes its output and
+   lists under a heading `## Deferred improvements` what the review deferred
+   to the next version (or says that it deferred nothing).
+
+## Records
+
+The check reads two records (decided in #392). It fails on a record that is
+missing, doubled, edited, unreadable or not settled by these rules, and on
+any error reading GitHub; it never passes on doubt.
+
+- **The search for holes.** When step 4 of the loop starts, the App opens an
+  issue "Hole search <version>" with the milestone and the label
+  `hole-search`. Every pull request of the search and every issue for a fault
+  it finds names that issue. The search ends with one App comment starting
+  `Hole search done:` that lists the programs tried, the pull requests and the
+  fault issues, and the issue is closed then, also when nothing was found. A
+  fault issue is closed as completed once a pull request that fixes it is
+  merged; one that turns out not to be a fault goes to the maintainer. The
+  codebase review issue is opened only after that comment.
+- **Deferred improvements.** Each one has the label `deferred` and an App
+  comment whose first line is `Deferred to: <version> (<decision>)`. The
+  decision is a merged pull request that the maintainer approved or took
+  `needs-human` from, or a comment of the maintainer's, by its link; it names
+  the issue and the version. The last such line counts, not the milestone,
+  and the acceptance pull request of the previous version is read too, so a
+  lost label does not drop an issue. Deferring one again is a new line that
+  cites a new decision of the maintainer; the App then moves the milestone.
 
 ## Who reviews what
 
@@ -78,7 +107,8 @@ duplicates, gives it a class and lists it with its answer on the issue.
   the acceptance and leaves no issue open (D19), and no check is removed for speed (D20).
 - A gap in the specification takes the usual way for questions.
 - **Deferred improvements** are opened in the next version's milestone with
-  the reason, as `non-blocking`, and listed in the acceptance pull request.
+  the reason, as `non-blocking` and `deferred` with their line
+  ([Records](#records)), and listed in the acceptance pull request.
   The next codebase review does each one or closes it with a reason.
   Deferring one again needs the maintainer. Issues labeled `safety-hole`,
   `question` or `needs-human` are never deferred.
