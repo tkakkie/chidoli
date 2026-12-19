@@ -7,7 +7,7 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func (g *generator) taggedType(t Type) string {
+func (g *cGenerator) taggedType(t Type) string {
 	if g.code != nil {
 		panic("missing tagged typedef")
 	}
@@ -40,7 +40,7 @@ func (g *generator) taggedType(t Type) string {
 	return name
 }
 
-func (g *generator) caseCode(at lexer.Position, t Type, name, value string) string {
+func (g *cGenerator) caseCode(at lexer.Position, t Type, name, value string) string {
 	r := g.storage(at, t, "")
 	tag := t.CaseTag(name)
 	g.emit(at, "%s.tag = %d;", r, tag)
@@ -53,7 +53,7 @@ func (g *generator) caseCode(at lexer.Position, t Type, name, value string) stri
 // Put the dispatch and arm exits after their targets so the C compiler
 // has only two forward jumps pending across the arm scopes. The arms stay
 // outside the switch so break still targets the enclosing loop.
-func (g *generator) matchCode(n *ast.Match) {
+func (g *cGenerator) matchCode(n *ast.Match) {
 	x := g.expression(n.Value)
 	t := g.program.Expression(n.Value).Type
 	dispatch, exit, end := g.temp(), g.temp(), g.temp()

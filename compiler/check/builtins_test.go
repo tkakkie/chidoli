@@ -77,7 +77,7 @@ func TestBuiltinCodeRejectsMissingBorrow(t *testing.T) {
 
 fn main() {}
 `)
-			checked, diagnostic := analyzeForTranslation(program)
+			checked, diagnostic := AnalyzeForTranslation(program)
 			if diagnostic != nil {
 				t.Fatal(diagnostic)
 			}
@@ -94,9 +94,9 @@ fn main() {}
 			}
 			g := cGenerator{
 				program:   checked,
-				typeNames: make(map[*checkedType]string),
+				typeNames: make(map[Type]string),
 			}
-			g.cType(info.typ)
+			g.cType(Type{info.typ})
 			g.code = bufio.NewWriter(io.Discard)
 			defer func() {
 				const want = "clear argument 1: borrow does not match builtin parameter mode"
@@ -104,7 +104,7 @@ fn main() {}
 					t.Errorf("callCode panic = %v, want %q", got, want)
 				}
 			}()
-			g.callCode(call, nil)
+			g.callCode(call, Type{})
 		})
 	}
 }

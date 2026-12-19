@@ -25,7 +25,7 @@ var destinations = [...]lexer.Kind{"", "return", "break", "continue"}
 
 // leave stops at the first block with registered calls (14.15). Until then
 // the outermost arena mark restores both counters for all arenas crossed.
-func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
+func (g *cGenerator) leave(at lexer.Position, kind lexer.Kind, value string) {
 	var depth int
 	switch kind {
 	case "":
@@ -65,13 +65,13 @@ func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
 	}
 }
 
-func (g *generator) restore(at lexer.Position, mark string) {
+func (g *cGenerator) restore(at lexer.Position, mark string) {
 	if mark != "" {
 		g.emit(at, "chd_open = %s.chd_open; chd_top = %s.chd_top;", mark, mark)
 	}
 }
 
-func (g *generator) finishBlock(at lexer.Position) {
+func (g *cGenerator) finishBlock(at lexer.Position) {
 	last := len(g.blocks) - 1
 	b := g.blocks[last]
 	g.blocks = g.blocks[:last]
@@ -108,7 +108,7 @@ func (g *generator) finishBlock(at lexer.Position) {
 	g.emit(at, "%s: ;", b.labels[0])
 }
 
-func (g *generator) propagate(n *ast.Propagate) string {
+func (g *cGenerator) propagate(n *ast.Propagate) string {
 	x := g.expression(n.Value)
 	at, success := n.Question, g.temp()
 	tag := 1 // Some

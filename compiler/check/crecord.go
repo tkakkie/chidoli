@@ -14,7 +14,7 @@ type Recording struct {
 	Replay bool
 }
 
-func (g *generator) runtime() (string, string) {
+func (g *cGenerator) runtime() (string, string) {
 	if g.Hash == "" {
 		return cRuntime, cEntry
 	}
@@ -24,7 +24,7 @@ func (g *generator) runtime() (string, string) {
 	finish := ""
 	if g.Replay {
 		runtime = cRuntime + common + cReplay
-		at := g.program.MainPosition()
+		at := g.program.Decl("main").(*ast.Function).Name.Position
 		finish = fmt.Sprintf("    if (chd_next() != EOF) chd_mismatch(\"R0602\", %d, %d, \"unused record lines\");\n", at.Line, at.Column)
 	} else {
 		runtime = cWriteStart + "chd_fd != STDERR_FILENO" + cWriteEnd + common + cRecord
@@ -33,7 +33,7 @@ func (g *generator) runtime() (string, string) {
 		"    if (argc != 2) _Exit(103);\n    chd_begin(argv[1]);\n" + cStackSetup
 }
 
-func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {
+func (g *cGenerator) traceWrapper(fn *ast.Function, symbol string, args []string) {
 	out := &g.declarations
 	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn), symbol)
 	for i, p := range fn.Params {

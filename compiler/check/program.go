@@ -11,6 +11,9 @@ import (
 type Type struct{ t *checkedType }
 type Constant struct{ v *value }
 
+type TypeKind = typeKind
+type RuntimeChecks = runtimeChecks
+
 const (
 	UnknownKind  = unknownKind
 	BoolKind     = boolKind
@@ -30,7 +33,7 @@ const (
 
 func BoolType() Type { return Type{primitives["bool"]} }
 
-func (t Type) Kind() typeKind   { return t.t.kind }
+func (t Type) Kind() TypeKind   { return t.t.kind }
 func (t Type) Bits() int        { return t.t.bits }
 func (t Type) Unsigned() bool   { return t.t.unsigned }
 func (t Type) Elem() Type       { return Type{t.t.elem} }
@@ -48,6 +51,8 @@ func (t Type) Name() string {
 
 func (v Constant) IsZero() bool { return v.v.isZero() }
 func (v Constant) Tag() int     { return v.v.tag }
+
+// IntegerBits can use the value's sign in place of type signedness because the checker rejects negative unsigned values.
 func (v Constant) IntegerBits() uint64 {
 	if v.v.integer.Sign() < 0 {
 		return uint64(v.v.integer.Int64())
@@ -69,7 +74,8 @@ const (
 	BoundsCheck     = boundsCheck
 )
 
-func (p *Program) Checks(at lexer.Position) runtimeChecks { return p.checks[at] }
+func (p *Program) Checks(at lexer.Position) RuntimeChecks { return p.checks[at] }
+func (p *Program) Decl(name string) ast.Decl              { return p.names[name] }
 func (p *Program) DeclType(d ast.Decl) Type               { return Type{p.records[d]} }
 func (p *Program) Resolve(t ast.Type) Type                { return Type{p.types[t]} }
 func (p *Program) ByteSlice() Type                        { return Type{p.byteSlice} }
@@ -109,28 +115,6 @@ func (p *Program) Expression(e ast.Expr) Expression {
 	return Expression{Type{x.typ}, x.number, x.place, x.borrowed}
 }
 
-func (p *Program) MainPosition() lexer.Position { return p.names["main"].(*ast.Function).Name.Position }
-
-// Parameters provides indexed access without exposing the parameter slice.
-type Parameters struct{ params []ast.Member }
-
-func (p *Program) Callee(name string) (params Parameters, external, ok bool) {
-	decl := p.names[name]
-	if f, ok := decl.(*ast.Function); ok {
-		return Parameters{f.Params}, false, true
-	}
-	if e, ok := decl.(*ast.Extern); ok {
-		return Parameters{e.Params}, true, true
-	}
-	return Parameters{}, false, false
-}
-func (p *Program) Parameter(params Parameters, i int) (string, lexer.Kind, Type) {
-	a := &params.params[i]
-	if a.Mode.Kind == "" {
-		return a.Name.Text, "", Type{}
-	}
-	return a.Name.Text, a.Mode.Kind, p.Resolve(a.Type)
-}
 func (p *Program) BuiltinParam(name string, i int, arg Type) (lexer.Kind, Type) {
 	b := builtins[name]
 	a := b.param(i)

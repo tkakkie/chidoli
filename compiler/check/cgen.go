@@ -32,7 +32,7 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 }
 
 func (trace Recording) generateC(tree *ast.Program, checked Program, path string, virtualClock bool, out io.Writer) (map[string]int64, error) {
-	g := generator{
+	g := cGenerator{
 		program: checked, path: cString(path), Recording: trace,
 		typeNames:   make(map[Type]string),
 		constants:   make(map[Constant]string),
@@ -126,7 +126,7 @@ func (trace Recording) generateC(tree *ast.Program, checked Program, path string
 	return costs, err
 }
 
-type generator struct {
+type cGenerator struct {
 	program Program
 	Recording
 	nextSourceLine                                int
@@ -172,7 +172,7 @@ func cString(s string) string {
 }
 
 // emit writes one C line and tracks the preprocessor's next logical line.
-func (g *generator) emit(at lexer.Position, format string, args ...any) {
+func (g *cGenerator) emit(at lexer.Position, format string, args ...any) {
 	line := g.code.AvailableBuffer()
 	if g.nextSourceLine == 0 {
 		line = fmt.Appendf(line, "#line %d %s\n", at.Line, g.path)
@@ -203,7 +203,7 @@ func primitiveName(t Type) string {
 	}
 }
 
-func (g *generator) cType(t Type) string {
+func (g *cGenerator) cType(t Type) string {
 	if t == (Type{}) {
 		return "void"
 	}
@@ -260,7 +260,7 @@ func (g *generator) cType(t Type) string {
 	return g.typeNames[t]
 }
 
-func (g *generator) emitType(t Type) {
+func (g *cGenerator) emitType(t Type) {
 	var name string
 	assertLayout := func(align int64) {
 		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
@@ -296,9 +296,9 @@ func (g *generator) emitType(t Type) {
 			panic("missing C record typedef")
 		}
 		name = user(t.Name())
-		fields := g.program.FieldCount(t)
+		count := g.program.FieldCount(t)
 		fmt.Fprintf(&g.types, "typedef struct %s {\n", name)
-		for i := range fields {
+		for i := range count {
 			field, typ := g.program.Field(t, i)
 			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[typ], user(field))
 		}
@@ -351,7 +351,7 @@ func scalarConstant(t Type) bool {
 	}
 }
 
-func (g *generator) formatScalarConstant(t Type, v Constant) string {
+func (g *cGenerator) formatScalarConstant(t Type, v Constant) string {
 	t = t.Underlying()
 	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
 	switch t.Kind() {
@@ -366,7 +366,7 @@ func (g *generator) formatScalarConstant(t Type, v Constant) string {
 	}
 }
 
-func (g *generator) scalar(t Type, bits uint64) string {
+func (g *cGenerator) scalar(t Type, bits uint64) string {
 	t = t.Underlying()
 	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
 	switch t.Kind() {
@@ -402,7 +402,7 @@ func (g *generator) scalar(t Type, bits uint64) string {
 	}
 }
 
-func (g *generator) emitGlobal(n *ast.Binding) {
+func (g *cGenerator) emitGlobal(n *ast.Binding) {
 	t, v := g.program.Global(n)
 	name := user(n.Name.Text)
 	if scalarConstant(t) {
@@ -431,7 +431,7 @@ const (
 	staticBytesPerToken = 12
 )
 
-func (g *generator) staticConstant(t Type, v Constant) string {
+func (g *cGenerator) staticConstant(t Type, v Constant) string {
 	// Keep zeros in implicit storage and keep sparse objects from filling
 	// the executable. C compilers can recurse through types even with flat
 	// designators, so also bound type depth (14.5).
@@ -540,7 +540,7 @@ func (g *generator) staticConstant(t Type, v Constant) string {
 	return string(out)
 }
 
-func (g *generator) initialize(t Type, v Constant, place string) {
+func (g *cGenerator) initialize(t Type, v Constant, place string) {
 	type frame struct {
 		typ  Type
 		val  Constant
@@ -612,7 +612,7 @@ func pointerParam(mode lexer.Kind, t Type) bool {
 	}
 }
 
-func (g *generator) paramType(mode lexer.Kind, t Type) string {
+func (g *cGenerator) paramType(mode lexer.Kind, t Type) string {
 	name := g.cType(t)
 	if pointerParam(mode, t) {
 		if mode == "ref" {
@@ -623,7 +623,7 @@ func (g *generator) paramType(mode lexer.Kind, t Type) string {
 	return name
 }
 
-func (g *generator) signature(fn *ast.Function) string {
+func (g *cGenerator) signature(fn *ast.Function) string {
 	params := "void"
 	if len(fn.Params) != 0 {
 		params = "const " + paramsType(fn.Name.Text) + " *chd_args"
@@ -632,7 +632,7 @@ func (g *generator) signature(fn *ast.Function) string {
 	return fmt.Sprintf("static __attribute__((used)) __attribute__((noinline)) %s %s(%s)", g.cType(g.program.Resolve(fn.Result)), user(fn.Name.Text), params)
 }
 
-func (g *generator) parameterStruct(fn *ast.Function) {
+func (g *cGenerator) parameterStruct(fn *ast.Function) {
 	if len(fn.Params) != 0 {
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
@@ -642,12 +642,12 @@ func (g *generator) parameterStruct(fn *ast.Function) {
 	}
 }
 
-func (g *generator) functionDecl(fn *ast.Function) {
+func (g *cGenerator) functionDecl(fn *ast.Function) {
 	g.parameterStruct(fn)
 	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn.Name.Text), g.program.FrameCost(fn), g.signature(fn))
 }
 
-func (g *generator) externalDecl(e *ast.Extern) {
+func (g *cGenerator) externalDecl(e *ast.Extern) {
 	fn := &ast.Function{Name: e.Name, Params: e.Params, Result: e.Result}
 	g.parameterStruct(fn)
 	types, args := []string{}, []string{}
@@ -695,7 +695,7 @@ type parameterSlots struct {
 	live  int
 }
 
-func (g *generator) functionBody(fn *ast.Function) {
+func (g *cGenerator) functionBody(fn *ast.Function) {
 	g.userCalls = 0
 	clear(g.callSlots)
 	clear(g.paramAccess)
@@ -719,7 +719,7 @@ func (g *generator) functionBody(fn *ast.Function) {
 	g.emit(fn.Body.Close, "}")
 }
 
-func (g *generator) copyParams(fn *ast.Function) {
+func (g *cGenerator) copyParams(fn *ast.Function) {
 	if g.paramAccess == nil {
 		g.paramAccess = make(map[string]string)
 	}
@@ -750,12 +750,12 @@ func (g *generator) copyParams(fn *ast.Function) {
 	}
 }
 
-func (g *generator) temp() string {
+func (g *cGenerator) temp() string {
 	g.next++
 	return fmt.Sprintf("chdt_%d", g.next)
 }
 
-func (g *generator) storage(at lexer.Position, t Type, init string) string {
+func (g *cGenerator) storage(at lexer.Position, t Type, init string) string {
 	name := g.temp()
 	if init != "" {
 		init = " = " + init
@@ -764,15 +764,15 @@ func (g *generator) storage(at lexer.Position, t Type, init string) string {
 	return name
 }
 
-func (g *generator) stop(code string, at lexer.Position, message string) {
+func (g *cGenerator) stop(code string, at lexer.Position, message string) {
 	g.emit(at, "chd_stop(\"%s\", %d, %d, %s);", code, at.Line, at.Column, cString(message))
 }
 
-func (g *generator) guard(cond, code string, at lexer.Position, message string) {
+func (g *cGenerator) guard(cond, code string, at lexer.Position, message string) {
 	g.emit(at, "if (%s) chd_stop(\"%s\", %d, %d, %s);", cond, code, at.Line, at.Column, cString(message))
 }
 
-func (g *generator) blockCode(block *ast.Block, mark string) {
+func (g *cGenerator) blockCode(block *ast.Block, mark string) {
 	depth := len(g.blocks)
 	g.blocks = append(g.blocks, exitBlock{mark: mark})
 	for _, stmt := range block.Stmts {
@@ -824,7 +824,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 	g.finishBlock(block.Close)
 }
 
-func (g *generator) arenaCode(n *ast.Arena) {
+func (g *cGenerator) arenaCode(n *ast.Arena) {
 	at := n.Position()
 	g.emit(at, "{")
 	capacity := g.expression(n.Capacity)
@@ -836,7 +836,7 @@ func (g *generator) arenaCode(n *ast.Arena) {
 	g.emit(n.Body.Close, "}")
 }
 
-func (g *generator) ifCode(n *ast.If) {
+func (g *cGenerator) ifCode(n *ast.If) {
 	var end string
 	if n.ElseIf != nil {
 		end = g.temp()
@@ -864,7 +864,7 @@ func (g *generator) ifCode(n *ast.If) {
 	}
 }
 
-func (g *generator) loopCode(n *ast.For) {
+func (g *cGenerator) loopCode(n *ast.For) {
 	if n.Start != nil {
 		start, end := g.expression(n.Start), g.expression(n.End)
 		counter := user(n.Counter.Text)

@@ -9,7 +9,7 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func (g *generator) expression(e ast.Expr) string {
+func (g *cGenerator) expression(e ast.Expr) string {
 	e = Ungroup(e)
 	info := g.program.Expression(e)
 	t := info.Type
@@ -94,7 +94,7 @@ func (g *generator) expression(e ast.Expr) string {
 	}
 }
 
-func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
+func (g *cGenerator) binaryExprCode(n *ast.Binary, a string) string {
 	if n.Op.Kind == "and" || n.Op.Kind == "or" {
 		at := n.Op.Position
 		r := g.storage(at, g.program.Expression(n).Type, a)
@@ -111,7 +111,7 @@ func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
 	return g.binaryCode(n.Op, g.program.Expression(n.Left).Type, a, b)
 }
 
-func (g *generator) literal(at lexer.Position, t Type, token lexer.Token, bits uint64) string {
+func (g *cGenerator) literal(at lexer.Position, t Type, token lexer.Token, bits uint64) string {
 	switch token.Kind {
 	case "true", "false":
 		return g.storage(at, t, token.Text)
@@ -132,7 +132,7 @@ func (g *generator) literal(at lexer.Position, t Type, token lexer.Token, bits u
 // access emits a C designator. Each index is evaluated and checked once.
 // When the receiver is already a place, forming the designator reads no value.
 // The caller restores g.live only after emitting the last use of the designator.
-func (g *generator) access(e ast.Expr, mode lexer.Kind) string {
+func (g *cGenerator) access(e ast.Expr, mode lexer.Kind) string {
 	e = Ungroup(e)
 	if n, ok := e.(*ast.Name); ok {
 		return g.nameAccess(n)
@@ -140,7 +140,7 @@ func (g *generator) access(e ast.Expr, mode lexer.Kind) string {
 	return g.postfix(e, mode)
 }
 
-func (g *generator) nameAccess(n *ast.Name) string {
+func (g *cGenerator) nameAccess(n *ast.Name) string {
 	if access := g.paramAccess[n.Token.Text]; access != "" {
 		return access
 	}
@@ -149,7 +149,7 @@ func (g *generator) nameAccess(n *ast.Name) string {
 
 // Each step either extends a designator or loads a value from it. Keep the
 // designator in a builder so extending a deep place does not copy its prefix.
-func (g *generator) postfix(e ast.Expr, mode lexer.Kind) string {
+func (g *cGenerator) postfix(e ast.Expr, mode lexer.Kind) string {
 	load := mode == ""
 	if load {
 		mode = "ref"
@@ -237,7 +237,7 @@ descend:
 
 // Keep only the address of the checked element across the next index.
 // Taking its address reads no element, even through a ref or a list.
-func (g *generator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string) {
+func (g *cGenerator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string) {
 	typ := g.paramType(mode, g.program.Expression(n).Type)
 	// Clang can defer even typed address calculations past calls, spilling
 	// each small result in a full register slot (14.7). Reuse one volatile
@@ -258,7 +258,7 @@ func (g *generator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Build
 	fmt.Fprintf(d, "(*(%s)%s)", typ, *address)
 }
 
-func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
+func (g *cGenerator) indexCode(n *ast.Index, designator *strings.Builder) {
 	i := g.expression(n.Index)
 	base := g.program.Expression(n.Base).Type
 	check := g.program.Checks(n.Open)&BoundsCheck != 0
@@ -294,14 +294,14 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 	designator.WriteByte(']')
 }
 
-func (g *generator) checkedArithmetic(t Type, at lexer.Position, op, a, b string) string {
+func (g *cGenerator) checkedArithmetic(t Type, at lexer.Position, op, a, b string) string {
 	r := g.storage(at, t, "")
 	g.guard(fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, a, b, r),
 		"R0101", at, "integer overflow")
 	return r
 }
 
-func (g *generator) binaryCode(op lexer.Token, t Type, a, b string) string {
+func (g *cGenerator) binaryCode(op lexer.Token, t Type, a, b string) string {
 	t = t.Underlying()
 	at := op.Position
 	switch op.Kind {
@@ -330,7 +330,7 @@ func (g *generator) binaryCode(op lexer.Token, t Type, a, b string) string {
 	return g.storage(at, t, fmt.Sprintf("%s %s %s", a, op.Kind, b))
 }
 
-func (g *generator) shiftCode(t Type, at lexer.Position, a, b string, right bool) string {
+func (g *cGenerator) shiftCode(t Type, at lexer.Position, a, b string, right bool) string {
 	t = t.Underlying()
 	checks := g.program.Checks(at)
 	if checks&ShiftCheck != 0 {
@@ -350,7 +350,7 @@ func (g *generator) shiftCode(t Type, at lexer.Position, a, b string, right bool
 	return r
 }
 
-func (g *generator) conversion(to, from Type, at lexer.Position, a string) string {
+func (g *cGenerator) conversion(to, from Type, at lexer.Position, a string) string {
 	if g.program.Checks(at)&ConversionCheck == 0 {
 		return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
 	}
@@ -395,10 +395,18 @@ func (g *generator) conversion(to, from Type, at lexer.Position, a string) strin
 	return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
 }
 
-func (g *generator) callCode(n *ast.Call, t Type) string {
+func (g *cGenerator) callCode(n *ast.Call, t Type) string {
 	at, name := n.Callee.Position, n.Callee.Text
-	if params, external, ok := g.program.Callee(name); ok {
-		return g.userCall(name, params, t, at, n.Args, external)
+	// exhaustiveness: omit *Binding *Struct *Union
+	switch d := g.program.Decl(name).(type) {
+	case *ast.Function:
+		return g.userCall(name, d.Params, t, at, n.Args, false)
+	case *ast.Extern:
+		return g.userCall(name, d.Params, t, at, n.Args, true)
+	case nil, *ast.Distinct:
+		// Builtin or conversion.
+	default:
+		panic("unexpected callee declaration")
 	}
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
@@ -492,7 +500,7 @@ func (g *generator) callCode(n *ast.Call, t Type) string {
 	return ""
 }
 
-func (g *generator) zeroed(at lexer.Position, t Type) string {
+func (g *cGenerator) zeroed(at lexer.Position, t Type) string {
 	t = t.Underlying()
 	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind
 	switch t.Kind() {
@@ -512,20 +520,20 @@ func (g *generator) zeroed(at lexer.Position, t Type) string {
 }
 
 // Construct headers by assignment so they fit even in the deepest block.
-func (g *generator) viewHeader(at lexer.Position, t Type, p, length string) string {
+func (g *cGenerator) viewHeader(at lexer.Position, t Type, p, length string) string {
 	r := g.storage(at, t, "")
 	g.emit(at, "%s.p = %s; %s.len = %s;", r, p, r, length)
 	return r
 }
 
-func (g *generator) allocate(at lexer.Position, elem Type, arena, count string) string {
+func (g *cGenerator) allocate(at lexer.Position, elem Type, arena, count string) string {
 	p, element := g.temp(), g.cType(elem)
 	g.emit(at, "%s *%s = chd_alloc(%s, %s, sizeof(%s), _Alignof(%s), %d, %d);",
 		element, p, arena, count, element, element, at.Line, at.Column)
 	return p
 }
 
-func (g *generator) allocationCode(at lexer.Position, name string, t Type, args []string) string {
+func (g *cGenerator) allocationCode(at lexer.Position, name string, t Type, args []string) string {
 	n := args[1]
 	p := g.allocate(at, t.Elem(), args[0], n)
 	switch name {
@@ -544,7 +552,7 @@ func (g *generator) allocationCode(at lexer.Position, name string, t Type, args 
 	return g.viewHeader(at, t, p, n)
 }
 
-func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want Type) string {
+func (g *cGenerator) borrow(e ast.Expr, mode lexer.Kind, want Type) string {
 	// All paths materialize the pointer or view before the next argument.
 	live := g.live
 	defer func() { g.live = live }()
@@ -585,7 +593,7 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want Type) string {
 // structs after the first calls to bound the cost of compiling long bodies.
 const dedicatedParameterCalls = 64
 
-func (g *generator) userCall(name string, parameters Parameters, t Type, at lexer.Position, args []ast.Argument, external bool) string {
+func (g *cGenerator) userCall(name string, parameters []ast.Member, t Type, at lexer.Position, args []ast.Argument, external bool) string {
 	g.calls++
 	g.userCalls++
 	// Decide before recursing into arguments, which count as calls too.
@@ -601,12 +609,12 @@ func (g *generator) userCall(name string, parameters Parameters, t Type, at lexe
 			g.emit(at, "%s %s;", paramsType(name), params)
 		}
 		for i, a := range args {
-			param, mode, want := g.program.Parameter(parameters, i)
+			param := &parameters[i]
 			var value string
-			if mode == "" {
+			if param.Mode.Kind == "" {
 				value = g.expression(a.Value)
 			} else {
-				value = g.borrow(a.Value, mode, want)
+				value = g.borrow(a.Value, param.Mode.Kind, g.program.Resolve(param.Type))
 			}
 			if shared && i == 0 {
 				// The struct is live from its first store through the call.
@@ -623,7 +631,7 @@ func (g *generator) userCall(name string, parameters Parameters, t Type, at lexe
 				params = slots.names[slots.live]
 				slots.live++
 			}
-			g.emit(at, "%s.%s = %s;", params, user(param), value)
+			g.emit(at, "%s.%s = %s;", params, user(param.Name.Text), value)
 		}
 		arg = "&" + params
 	}
@@ -653,7 +661,7 @@ func (g *generator) userCall(name string, parameters Parameters, t Type, at lexe
 
 // The destination width of the overflow builtin is the operand width,
 // including for types that C would promote before the operation.
-func (g *generator) checkedOption(at lexer.Position, option Type, op, a, b string) string {
+func (g *cGenerator) checkedOption(at lexer.Position, option Type, op, a, b string) string {
 	t := option.Elem().Underlying()
 	r := g.storage(at, option, "")
 	var value string
@@ -679,7 +687,7 @@ func (g *generator) checkedOption(at lexer.Position, option Type, op, a, b strin
 	return r
 }
 
-func (g *generator) saturating(at lexer.Position, t Type, op, a, b string) string {
+func (g *cGenerator) saturating(at lexer.Position, t Type, op, a, b string) string {
 	r := g.storage(at, t, "")
 	limit := "0"
 	if !t.Unsigned() {
