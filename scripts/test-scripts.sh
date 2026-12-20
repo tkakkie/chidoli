@@ -399,10 +399,15 @@ if [ "$(uname -s)" = Darwin ]; then
   env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-wait" -- true > "$tmp/wrun.out" 2>&1 7>&- & wpid=$!
   attempted && kill -0 "$wpid" 2>/dev/null && [ ! -e "$wrun.owner" ] && ! ls "$wrun".lease.* >/dev/null 2>&1 \
     && ok "isolate: a run waits for the lock before it publishes its lease and record" || bad "isolate: a run waits for the lock before it publishes its lease and record"
+  # The worktree is replaced while the run waits: it must read the identity
+  # only once it holds the lock, so it records the new worktree.
+  mkdir -p "$tmp/wt-wait2" && git -C "$tmp/wt-wait2" init -q
+  mv "$tmp/wt-wait" "$tmp/wt-wait-old" && mv "$tmp/wt-wait2" "$tmp/wt-wait"
+  wrun2=$(cdir check "$tmp/wt-wait")
   exec 7>&-
   st=0; wait "$wpid" || st=$?
-  [ "$st" -eq 0 ] && [ -f "$wrun.owner" ] && ! ls "$wrun".lease.* >/dev/null 2>&1 && ok "isolate: then the run goes on" || bad "isolate: then the run goes on (status $st: $(head -c 300 "$tmp/wrun.out"))"
-  cp "$tmp/build-tool.real" scripts/build-tool.sh; rm -rf "$tmp/wt-wait"
+  [ "$st" -eq 0 ] && [ "$wrun2" != "$wrun" ] && [ -f "$wrun2.owner" ] && [ ! -e "$wrun.owner" ] && ! ls "$wrun2".lease.* >/dev/null 2>&1 && ok "isolate: then the run goes on, with the identity read under the lock" || bad "isolate: then the run goes on, with the identity read under the lock (status $st: $(head -c 300 "$tmp/wrun.out"))"
+  cp "$tmp/build-tool.real" scripts/build-tool.sh; rm -rf "$tmp/wt-wait" "$tmp/wt-wait-old"
   # Refused when the cache root is reached through a link.
   mkdir -p "$tmp/fh2/Library/Caches" "$tmp/realroot/check"; ln -s "$tmp/realroot" "$tmp/fh2/Library/Caches/chidoli-isolated"
   expect 1 "isolate: prune refuses a cache root behind a link" env HOME="$tmp/fh2" scripts/isolate.sh --prune
