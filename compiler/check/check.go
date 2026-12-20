@@ -29,7 +29,6 @@ type checkedType struct {
 	record        *ast.Struct
 	poolStruct    bool
 	size, align   int64 // size 0 means unknown
-	pendingLayout bool  // This type contains a handle awaiting layout.
 	depth         int   // valid when size is known for a value type
 	layoutStarted bool
 	copyKind      copyKind
@@ -726,7 +725,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		if n.Name.Text == ast.HandleName {
 			t = c.handle(elem)
 		} else {
-			t = &checkedType{kind: poolKind, elem: elem}
+			t = &checkedType{kind: poolKind, elem: elem, size: 40, align: 8}
 		}
 	default:
 		panic("unexpected type syntax")
@@ -757,7 +756,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 	}
 	c.types[node] = t
-	if c.bodyInfo != nil && (t.kind == sliceKind || t.kind == listKind) {
+	if c.bodyInfo != nil && (t.kind == sliceKind || t.kind == listKind || t.kind == poolKind) {
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
 	return t
@@ -818,7 +817,10 @@ func (c *checker) wrongName(name lexer.Token) {
 }
 
 func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *checkedType {
-	t := checkedType{kind: arrayKind, elem: elem, length: length, pendingLayout: elem.pendingLayout}
+	t := checkedType{kind: arrayKind, elem: elem, length: length}
+	if length >= 0 && c.deferElementLayout(at, t) {
+		return c.internShape(t)
+	}
 	if size := c.layout(elem); length >= 0 && size != 0 {
 		depth := elem.depth + 1
 		switch {
@@ -841,25 +843,57 @@ func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *che
 	return result
 }
 
-// An inferred composite containing a handle still has a known type.
-func (t *checkedType) failedLayout() bool {
-	return t.size == 0 && !t.pendingLayout
-}
-
 func (c *checker) handle(elem *checkedType) *checkedType {
 	if elem == unknown {
 		return unknown
 	}
-	return &checkedType{kind: handleKind, elem: elem, pendingLayout: true}
+	t := c.internComposite(checkedType{kind: handleKind, elem: elem, size: 12, align: 4})
+	if c.bodyInfo != nil {
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
+	}
+	return t
 }
 
 func (c *checker) internComposite(t checkedType) *checkedType {
-	// A view has its own size even when its element's size is unknown.
-	if t.size == 0 || t.elem.size == 0 {
+	// A named record has an identity even before layout. In particular,
+	// Handle[Body] may occur in Body itself (5.17).
+	if t.size == 0 || !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
 		return &t
 	}
+	return c.internShape(t)
+}
+
+func (t *checkedType) hasIdentity() bool {
+	return t.interned || t.record != nil || t.union != nil || t.size != 0 && t.elem == nil
+}
+
+// Containment order stops at pools and handles. In Handle[[2]Cell]
+// inside Cell, the array has an identity now but can only be sized
+// after Cell. Revisit such arguments inside out, in resolution order.
+func (c *checker) deferElementLayout(at lexer.Position, t checkedType) bool {
+	if !c.preparing || t.elem.size != 0 && (t.errType == nil || t.errType.size != 0) ||
+		!t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
+		return false
+	}
+	decl := c.current
+	c.afterPrepare = append(c.afterPrepare, func() {
+		c.current = decl
+		if t.kind == arrayKind {
+			c.array(at, t.length, t.elem)
+		} else {
+			c.tagged(at, t.elem, t.errType)
+		}
+	})
+	return true
+}
+
+func (c *checker) internShape(t checkedType) *checkedType {
 	key := typeKey{kind: t.kind, args: [2]*checkedType{t.elem, t.errType}, length: t.length}
 	if existing := c.composites[key]; existing != nil {
+		if existing.size == 0 && t.size != 0 {
+			t.interned = true
+			*existing = t
+		}
 		return existing
 	}
 	t.interned = true
@@ -902,7 +936,6 @@ func (c *checker) layout(t *checkedType) int64 {
 	for _, field := range c.fields[record] {
 		ft := c.resolveField(field.Type)
 		if c.layout(ft) == 0 {
-			t.pendingLayout = t.pendingLayout || ft.pendingLayout
 			valid = false
 			continue
 		}
@@ -934,17 +967,15 @@ func roundUp(size, align int64) int64 { return (size + align - 1) &^ (align - 1)
 
 // Unions and both bracketed types share the layout of a tag and one payload.
 type taggedLayout struct {
-	size, align   int64
-	depth         int
-	incomplete    bool
-	pendingLayout bool
-	copy          copyKind
+	size, align int64
+	depth       int
+	incomplete  bool
+	copy        copyKind
 }
 
 func (l *taggedLayout) add(c *checker, payload *checkedType) {
 	if c.layout(payload) == 0 {
 		l.incomplete = true
-		l.pendingLayout = l.pendingLayout || payload.pendingLayout
 	}
 	l.size = max(l.size, payload.size)
 	l.align = max(l.align, payload.align)
@@ -963,7 +994,6 @@ func (l *taggedLayout) add(c *checker, payload *checkedType) {
 }
 
 func (l taggedLayout) finish(c *checker, t *checkedType, at lexer.Position) {
-	t.pendingLayout = l.pendingLayout
 	t.copyKind = l.copy
 	if t.copyKind == copyUnchecked {
 		t.copyKind = copyOrdinary
@@ -984,6 +1014,9 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	}
 	if c.lengthLiteral != nil && *c.lengthLiteral {
 		return &t
+	}
+	if c.deferElementLayout(at, t) {
+		return c.internShape(t)
 	}
 	var l taggedLayout
 	l.add(c, elem)

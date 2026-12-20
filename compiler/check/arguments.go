@@ -72,7 +72,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable, utf8
 	}
 	if literal, ok := ungroup(node).(*ast.ArrayLiteral); ok && want.kind == sliceKind {
 		array := c.array(literal.Position(), int64(len(literal.Elems)), want.elem)
-		if array.failedLayout() {
+		if array.size == 0 {
 			return c.expr(node, unknown)
 		}
 		return c.expr(node, array)
