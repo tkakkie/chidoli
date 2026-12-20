@@ -10,6 +10,47 @@ import (
 	"testing"
 )
 
+// Rule 12.9 requires private stored results.
+func TestNFSv4ACLProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		attr    string
+		present bool
+		err     error
+	}{
+		{name: "both absent"},
+		{name: "NFS ACL", attr: "system.nfs4_acl", present: true},
+		{name: "XDR ACL", attr: "system.nfs4_acl_xdr", present: true},
+		{name: "NFS ACL unreadable", attr: "system.nfs4_acl", err: syscall.EACCES},
+		{name: "XDR ACL unreadable", attr: "system.nfs4_acl_xdr", err: syscall.EIO},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			present, err := hasNFSv4ACL(nil, func(_ *os.File, attr string) (uintptr, bool, error) {
+				if attr == tc.attr {
+					return 0, tc.present, tc.err
+				}
+				return 0, false, nil
+			})
+			if present != tc.present || err != tc.err {
+				t.Errorf("NFSv4 ACL probe = (%v, %v), want (%v, %v)", present, err, tc.present, tc.err)
+			}
+		})
+	}
+}
+
+func TestCacheRejectsUnreadableACL(t *testing.T) {
+	dir, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if noACL(dir) {
+		t.Fatal("cache ACL check accepted an unreadable ACL")
+	}
+}
+
 func TestExtendedACLWithMaskOnly(t *testing.T) {
 	path := testFile(t, filepath.Join(t.TempDir(), "source.chi"), "fn main(){}\n", 0644)
 	file, err := os.Open(path)
@@ -23,6 +64,9 @@ func TestExtendedACLWithMaskOnly(t *testing.T) {
 	setMaskOnlyACL(t, path)
 	if hasACL, err := hasExtendedACL(file); err != nil || !hasACL {
 		t.Fatalf("mask entry was missed: %v, %v", hasACL, err)
+	}
+	if !noACL(file) {
+		t.Fatal("cache ACL check rejected a POSIX ACL")
 	}
 }
 
