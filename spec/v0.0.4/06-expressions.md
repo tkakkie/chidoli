@@ -61,9 +61,6 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | Conversion `T(x)` of 6.14, `print(x)`, `copy(x)` | No expected type |
 | `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element type of the expected array or slice type |
 | `append(mut l, v)` | `v` gets the element type of `l` |
-| `insert(mut p, v)`, `set(mut p, h, v)` | `v` gets the element type `E` of `p: Pool[E]` |
-| `h` in `get(p, h)`, `set(mut p, h, v)` and `remove(mut p, h)` | `h` gets `Handle[E]` for `p: Pool[E]` |
-| The pool argument of `insert`, `get`, `set`, `remove` and `handle_at` | No expected type; one that is not a pool is E4001, and the other arguments then have an unknown expected type (13.3) |
 | Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list` and `alloc_pool` | Expect `i64` |
 | Array length `N` in `[N]T` | No expected type (a literal is `i64`) |
 | `and` `or` `not`, `if` and `for` conditions, `assert` | Expect `bool` |
@@ -301,7 +298,7 @@ place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
 read (of a slice, list or string only its length), also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
-use of it as a value (9.3). Any field access on a type other than these, structs and pools (below), any field
+use of it as a value (9.3). Any field access on a type other than these, structs and pools (20.1), any field
 other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
 are error **E4005**.
 
@@ -309,27 +306,7 @@ Accepted, with `p` a struct with fields `x` and `y`, and `a: [4]i32`: `p.x`,
 `a.len`. Rejected (E4005): `p.z`, `p.len`, `n.len` and `n.x` with `n: i32`,
 `a.x`.
 
-The only field of a pool `b` is `rows`, its elements in row order (5.17); any
-other field, `len` included, is E4005. `b.rows` is a place rooted where `b`
-is (9.2, 6.20), with no type of its own, written only in these three ways:
-
-- `b.rows[i]`, the element at row `i`, a place of type `E` for `b: Pool[E]`
-  (6.12);
-- `b.rows.len`, the number of its elements, an `i64`, read as `a.len` is;
-- the whole argument for a parameter `ref []T` or `mut []T` (6.20), possibly
-  in parentheses for `ref`; if `E` is not `T`, that is E4001 at the argument.
-
-Any other use of `b.rows` is error **E4029**, at `rows`, except as an
-argument whose expected type is unknown (13.3), such as one of a call with
-E3001, E4007 or E4021, which has no error of its own.
-
-Accepted, with `bodies: Pool[Body]` and `fn age_all(rows: mut []Body)`:
-`bodies.rows[0].life`, `bodies.rows.len`, `age_all(mut bodies.rows)`.
-Rejected: `bodies.len` (E4005); `let r = bodies.rows`, `print(bodies.rows)`,
-`bodies.rows.cap` and `for i in 0..bodies.rows {` (E4029); `total(bodies.rows)`
-with `fn total(xs: ref []i64)` (E4001).
-
-**6.12** `a[i]` requires `a` to be an array, slice, list or string, or the rows of a pool (6.11) (otherwise **E4006**; an element of a
+**6.12** `a[i]` requires `a` to be an array, slice, list or string, or the rows of a pool (20.1) (otherwise **E4006**; an element of a
 string is one byte, a `u8`) and `i` to
 have an integer type (otherwise **E4006**). If `i < 0` or `i >= a.len`, the
 program stops with **R0201** before any element is read or written. This
@@ -376,19 +353,7 @@ Accepted: `Particle{x: 0.0, y: 0.0, vx: 1.0, vy: 1.0}`.
 Rejected (E4008): `Particle{y: 0.0, x: 0.0, vx: 1.0, vy: 1.0}`. Rejected
 (E4001, at `true`): `Point{x: true, y: 0.0}` with `Point` of 8.2.
 
-A struct literal of a pool struct (5.9) stands only as the whole
-initializer of a `let` or `var` declaration, possibly in parentheses;
-anywhere else, as an argument, an operand or with a field or element
-selected from it, it is error **E4030**, at its name. Its pool fields are
-`alloc_pool` calls, since nothing else has a pool type without being a place
-(9.6).
-
-Accepted, with `World` a pool struct with the fields `enemies: Pool[Enemy]`
-and `score: i64`:
-`var world = World{enemies: alloc_pool(mut storage, 256), score: 0}`.
-Rejected (E4030): `print(World{enemies: alloc_pool(mut storage, 4), score: 0}.score)`,
-`inspect(World{enemies: alloc_pool(mut storage, 4), score: 0})` with
-`fn inspect(world: ref World)`.
+A literal of a pool struct follows 20.2.
 
 **6.16** An array literal `[e1, e2, ...]` with an expected array type must
 have exactly as many elements as the type's length; otherwise error **E4018**.
