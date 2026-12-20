@@ -114,8 +114,8 @@ is accepted ("success" tests catch rules that are too strict).
 - Pools (10.10, 20): which free slot `insert` takes, stale handles and handles of
   another pool, the row moved by `remove` and the moved element's old handle, the
   alignment of the slot table and the rows, literals of pool structs, nested
-  loops over rows (8.8), recursive types that hold handles, and R0501, R0503 and
-  R0506.
+  loops over rows (8.8), recursive types that hold handles, and R0501, R0503, R0506
+  and R0507.
 - Deep recursion stopping with R0401 at the same call on both
   implementations; large parameters, results, locals and temporaries; E4019.
 - Evaluation order of expressions whose operands print or stop.
