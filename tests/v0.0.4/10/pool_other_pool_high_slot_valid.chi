@@ -1,0 +1,47 @@
+// rule: 10.10, 5.17
+// expect: run
+// stdout:
+// none
+// none
+// none
+// none
+// none
+// 1
+// 100
+// 6
+// end
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    arena world(512) {
+        var small: Pool[i64] = alloc_pool(mut world, 2)
+        var big: Pool[i64] = alloc_pool(mut world, 8)
+        let empty: Pool[i64] = alloc_pool(mut world, 0)
+        let hs = insert(mut small, 100)
+        let h0 = insert(mut big, 10)
+        let h1 = insert(mut big, 20)
+        let h2 = insert(mut big, 30)
+        let h3 = insert(mut big, 40)
+        let h4 = insert(mut big, 50)
+        let h5 = insert(mut big, 60)
+        assert(h0 != h1)
+        assert(h3 != h4)
+        show(get(small, h2))
+        show(get(small, h5))
+        show(set(mut small, h5, 999))
+        show(remove(mut small, h5))
+        show(get(empty, hs))
+        print(small.rows.len)
+        print(small.rows[0])
+        print(big.rows.len)
+    }
+}
