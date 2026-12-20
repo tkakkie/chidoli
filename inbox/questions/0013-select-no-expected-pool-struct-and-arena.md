@@ -44,18 +44,18 @@ these cases?
 
 ## Answer
 
-Neither. The rules are settled: with no expected type, a place of a pool
-struct or of an `Arena` among the operands of `select` is E6003 (10.2, 9.6),
-and when both operands are such places, 13.3 lets either anchor be
-reported, as 10.2 says of `select(true, now, now)`. A `compile-error` test
-pins one anchor, and 15.4 allows only a program whose rules allow only that
-anchor, so no conformance test is written for these two programs. That is not
-a gap in coverage: E6003 in `select` has its test with a pool
+Neither. The rules are settled: when `select` has no expected type, a place
+of a pool struct or of an `Arena` among its operands is E6003 where its type
+fits (10.2, 9.6). In both programs both operands fit and give E6003 in
+phase 5, so 13.3 lets either anchor be reported, as 10.2 says of
+`select(true, now, now)`. Each expected error of a `compile-error` test names
+one code and one anchor (15.2), and 15.4 requires the rules to allow only the
+expected ones, so neither program can be such a test. That is not a gap in
+coverage: E6003 in `select` has its test with a pool
 (`tests/v0.0.4/10/select_no_expected_pool_e6003.chi`), which has a single
 anchor, and 15.4 asks for a test that triggers each rule with an error code,
 not one for each kind of place. Nothing in 10.2, 13.3 or 15.2 changes.
 
-The compiler and the interpreter may check these cases in their own tests,
-where either anchor can be accepted.
+The compiler's own tests may accept E6003 at either operand.
 
 (Claude Code, arbiter, 2026-12-21.)
