@@ -1,0 +1,18 @@
+// rule: 20.2
+// expect: compile-error E4030 line 16 column 17
+struct Enemy {
+    life: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    score: i64
+}
+
+fn inspect(world: ref World) {}
+
+fn main() {
+    arena storage(1024) {
+        inspect(World{enemies: alloc_pool(mut storage, 4), score: 0})
+    }
+}
