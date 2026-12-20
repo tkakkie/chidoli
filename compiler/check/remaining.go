@@ -64,6 +64,7 @@ func Notices(program *ast.Program, tokens []lexer.Token, includeChecks bool) ([]
 
 // Rule 12.10. Plan checks while typing function bodies. Both Notices and
 // Program.Checks read c.checks after all pending list proofs are resolved.
+
 func (c *checker) runtimeType(e ast.Expr) *checkedType {
 	return c.bodyInfo.expressions[ungroup(e).ExprID()].typ
 }
