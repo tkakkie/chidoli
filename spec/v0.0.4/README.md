@@ -13,6 +13,8 @@ code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.0.3](../v0.0.3/README.md), revision 8: until a section is
 changed for v0.0.4, its text is the one of v0.0.3 and names that version.
 
+A [quick reference](../v0.0.4-quick-reference.md) for writing programs sums it up.
+
 The new syntax is confirmed (D29). Its design is in
 [`docs/design/syntax-v0.0.4.md`](../../docs/design/syntax-v0.0.4.md) and
 [`docs/design/syntax-v0.0.4-rules.md`](../../docs/design/syntax-v0.0.4-rules.md);
@@ -53,3 +55,4 @@ each must do and where they must agree.
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |
+| [Appendix D. Bodies sample](appendix-d-bodies-sample.md) |
