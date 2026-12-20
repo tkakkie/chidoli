@@ -34,10 +34,10 @@ worktree() {
   head -c 32 /dev/urandom | shasum -a 256 | cut -c1-64 > "$tmp/$1/nonce.txt"
   git -C "$tmp/$1" add nonce.txt
   git -C "$tmp/$1" -c user.name=test -c user.email=test@invalid commit -q -m nonce
-  local h
-  h=$(printf '%s' "$(cd "$tmp/$1" && pwd -P)" | shasum | cut -c1-16)
-  [[ "$h" =~ ^[0-9a-f]{16}$ ]] || { echo "test-agy-shell.sh: cannot name the cache of $1" >&2; exit 2; }
-  caches+=("$HOME/Library/Caches/chidoli-isolated/agy/$h")
+  local c
+  c=$("$src/isolate.sh" --cache-dir agy "$tmp/$1") || c=""
+  [[ "$c" =~ /agy/[0-9a-f]{16}$ ]] || { echo "test-agy-shell.sh: cannot name the cache of $1" >&2; exit 2; }
+  caches+=("$c" "$c.owner")
   want=$(shasum -a 256 < "$tmp/$1/nonce.txt" | cut -c1-64)
 }
 caches=()
@@ -45,7 +45,8 @@ caches=()
 # It lasts until the end of the test.
 /usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 86400' "$tmp/usertty" </dev/null >/dev/null 2>&1 &
 holder=$!
-trap 'kill "$holder" 2>/dev/null || true; rm -rf "$tmp" ${caches[@]+"${caches[@]}"} || true' EXIT
+# Go keeps its module cache read-only, so the caches are made writable first.
+trap 'kill "$holder" 2>/dev/null || true; chmod -R u+w ${caches[@]+"${caches[@]}"} 2>/dev/null || true; rm -rf "$tmp" ${caches[@]+"${caches[@]}"} || true' EXIT
 for _ in $(seq 20); do [ -s "$tmp/usertty" ] && break; sleep 0.2; done
 usertty=$(cat "$tmp/usertty" 2>/dev/null) || usertty=""
 [[ "$usertty" =~ ^/dev/ttys[0-9]+$ ]] && (: < "$usertty") 2>/dev/null || { echo "test-agy-shell.sh: cannot make a terminal for the test" >&2; exit 2; }

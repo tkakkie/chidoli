@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -367,8 +368,7 @@ func predeclared(name string) bool {
 	case ast.ListName, ast.OptionName, ast.ResultName, ast.PoolName, ast.HandleName, "None":
 		return true
 	}
-	_, isBuiltin := builtins[name]
-	return primitives[name] != nil || namedBuiltinTypes[name] != nil || isBuiltin
+	return primitives[name] != nil || namedBuiltinTypes[name] != nil || builtin.Lookup(name).Op != builtin.Unknown
 }
 
 func (c *checker) declare(program *ast.Program) {

@@ -2,6 +2,7 @@ package check
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -35,15 +36,16 @@ const (
 
 func BoolType() Type { return Type{primitives["bool"]} }
 
-func (t Type) Kind() TypeKind   { return t.t.kind }
-func (t Type) Bits() int        { return t.t.bits }
-func (t Type) Unsigned() bool   { return t.t.unsigned }
-func (t Type) Elem() Type       { return Type{t.t.elem} }
-func (t Type) Underlying() Type { return Type{t.t.underlying()} }
-func (t Type) Length() int64    { return t.t.length }
-func (t Type) Size() int64      { return t.t.size }
-func (t Type) Align() int64     { return t.t.align }
-func (t Type) Depth() int       { return t.t.depth }
+func (t Type) Kind() TypeKind     { return t.t.kind }
+func (t Type) Bits() int          { return t.t.bits }
+func (t Type) Unsigned() bool     { return t.t.unsigned }
+func (t Type) Elem() Type         { return Type{t.t.elem} }
+func (t Type) Underlying() Type   { return Type{t.t.underlying()} }
+func (t Type) Length() int64      { return t.t.length }
+func (t Type) Size() int64        { return t.t.size }
+func (t Type) Align() int64       { return t.t.align }
+func (t Type) Depth() int         { return t.t.depth }
+func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
 func (t Type) Name() string {
 	if t.t.kind == unionKind {
 		return t.t.union.Name.Text
@@ -117,18 +119,34 @@ func (p *Program) Expression(e ast.Expr) Expression {
 	return Expression{Type{x.typ}, x.number, x.place, x.borrowed}
 }
 
-func (p *Program) BuiltinParam(name string, i int, arg Type) (lexer.Kind, Type) {
-	b := builtins[name]
-	a := b.param(i)
-	switch {
-	case a.utf8Bytes:
-		return a.mode, p.ByteSlice()
-	case a.mode == "" && b.borrowString && arg.Kind() == stringKind:
-		return "ref", arg
-	case a.typ == anyList || a.typ == anyPool:
-		return a.mode, arg
+func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checkedType) {
+	switch param {
+	case builtin.Value:
+		return "", nil
+	case builtin.MutArena:
+		return "mut", arenaType
+	case builtin.MutList:
+		return "mut", anyList
+	case builtin.MutPool:
+		return "mut", anyPool
+	case builtin.RefPool:
+		return "ref", anyPool
+	case builtin.RefUTF8:
+		return "ref", bytes
 	default:
-		return a.mode, Type{a.typ}
+		panic("unexpected builtin parameter")
+	}
+}
+
+func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind, Type) {
+	mode, typ := builtinParam(b.Param(i), p.byteSlice)
+	switch {
+	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
+		return "ref", arg
+	case typ == anyList || typ == anyPool:
+		return mode, arg
+	default:
+		return mode, Type{typ}
 	}
 }
 func (p *Program) IsConversion(name string) bool { return p.conversionType(name) != nil }
@@ -172,12 +190,11 @@ func (t Type) CaseTag(name string) int {
 	if t.t.kind == unionKind {
 		return t.t.caseByName[name]
 	}
-	switch name {
-	case "None", "Ok":
+	if name == "None" {
 		return 0
-	case "Some", "Err":
-		return 1
-	default:
-		panic("unexpected case")
 	}
+	if b := builtin.Lookup(name); b.Op == builtin.Tagged {
+		return int(b.Tag)
+	}
+	panic("unexpected case")
 }

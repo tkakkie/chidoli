@@ -258,3 +258,477 @@ func TestPoolFreeSlotLIFOOrder(t *testing.T) {
 		t.Fatalf("reused/fresh slots = (%d,%d), (%d,%d), (%d,%d); want (1,2), (0,2), (3,1)", s3, g3, s4, g4, s5, g5)
 	}
 }
+
+func checkErr(t *testing.T, src string) string {
+	t.Helper()
+	toks, err := Lex([]byte(src))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	_, err = Check(prog)
+	if err == nil {
+		t.Fatalf("Check succeeded, want error")
+	}
+	return err.Error()
+}
+
+func TestPoolRowsUnknownExpectedTypeAndE4029(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		src      string
+		wantCode string
+		wantPos  string
+	}{
+		{
+			name: "array_lit_non_array_expected",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: i32 = [bodies.rows]
+    }
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "8:22",
+		},
+		{
+			name: "array_lit_wrong_length_expected",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: [2]i32 = [bodies.rows]
+    }
+}
+`,
+			wantCode: "E4018",
+			wantPos:  "8:25",
+		},
+		{
+			name: "assign_immutable_local",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: i64 = 1
+        x = bodies.rows
+    }
+}
+`,
+			wantCode: "E5003",
+			wantPos:  "9:9",
+		},
+		{
+			name: "assign_immutable_global",
+			src: `struct Body {
+    life: i64
+}
+
+let g: i64 = 1
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        g = bodies.rows
+    }
+}
+`,
+			wantCode: "E5003",
+			wantPos:  "10:9",
+		},
+		{
+			name: "assign_whole_view",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        var s: []i64 = alloc_zeroed(mut storage, 1)
+        s = bodies.rows
+    }
+}
+`,
+			wantCode: "E5003",
+			wantPos:  "9:9",
+		},
+		{
+			name: "return_in_void_fn",
+			src: `struct Body {
+    life: i64
+}
+
+fn show(bodies: ref Pool[Body]) {
+    return bodies.rows
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        show(bodies)
+    }
+}
+`,
+			wantCode: "E4016",
+			wantPos:  "6:5",
+		},
+		{
+			name: "return_in_main",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        return bodies.rows
+    }
+}
+`,
+			wantCode: "E4016",
+			wantPos:  "8:9",
+		},
+		{
+			name: "struct_lit_wrong_field_name",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let b = Body{other: bodies.rows}
+    }
+}
+`,
+			wantCode: "E4008",
+			wantPos:  "8:17",
+		},
+		{
+			name: "some_wrong_expected_type",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: i32 = Some(bodies.rows)
+    }
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "8:22",
+		},
+		{
+			name: "ok_no_expected_type",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x = Ok(bodies.rows)
+    }
+}
+`,
+			wantCode: "E4009",
+			wantPos:  "8:17",
+		},
+		{
+			name: "filled_wrong_expected_type",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: i32 = filled(bodies.rows)
+    }
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "8:22",
+		},
+		{
+			name: "checked_add_wrong_expected_type",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: i32 = checked_add(bodies.rows, 1)
+    }
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "8:22",
+		},
+		{
+			name: "ok_or_wrong_expected_type",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: i32 = ok_or(bodies.rows, 1)
+    }
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "8:22",
+		},
+		{
+			name: "call_wrong_mut",
+			src: `struct Body {
+    life: i64
+}
+
+fn take(x: i64) {}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        take(mut bodies.rows)
+    }
+}
+`,
+			wantCode: "E4021",
+			wantPos:  "10:14",
+		},
+		{
+			name: "rows_assign_to_mutable_is_e4029",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        var x: i64 = 1
+        x = bodies.rows
+    }
+}
+`,
+			wantCode: "E4029",
+			wantPos:  "9:20",
+		},
+		{
+			name: "rows_return_in_typed_fn_is_e4029",
+			src: `struct Body {
+    life: i64
+}
+
+fn show(bodies: ref Pool[Body]) -> i64 {
+    return bodies.rows
+}
+
+fn main() {}
+`,
+			wantCode: "E4029",
+			wantPos:  "6:19",
+		},
+		{
+			name: "rows_in_untyped_array_lit_is_e4029",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x = [bodies.rows]
+    }
+}
+`,
+			wantCode: "E4029",
+			wantPos:  "8:25",
+		},
+		{
+			name: "rows_field_is_e4029",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        print(bodies.rows.cap)
+    }
+}
+`,
+			wantCode: "E4029",
+			wantPos:  "8:22",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			msg := checkErr(t, tc.src)
+			if !strings.Contains(msg, tc.wantCode) || !strings.Contains(msg, "at "+tc.wantPos) {
+				t.Fatalf("got error %q, want %s at %s", msg, tc.wantCode, tc.wantPos)
+			}
+		})
+	}
+}
+
+func TestSelectNonValueDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		src      string
+		wantCode string
+		wantPos  string
+	}{
+		{
+			name: "pool_place_no_expected",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x = select(true, bodies, alloc_pool(mut storage, 4))
+    }
+}
+`,
+			wantCode: "E6003",
+			wantPos:  "8:30",
+		},
+		{
+			name: "paren_pool_place_no_expected",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x = select(true, (bodies), alloc_pool(mut storage, 4))
+    }
+}
+`,
+			wantCode: "E6003",
+			wantPos:  "8:31",
+		},
+		{
+			name: "pool_struct_place_no_expected",
+			src: `struct Body {
+    life: i64
+}
+
+struct World {
+    bodies: Pool[Body]
+}
+
+fn main() {
+    arena storage(256) {
+        var w = World{bodies: alloc_pool(mut storage, 4)}
+        let x = select(true, w, w)
+    }
+}
+`,
+			wantCode: "E6003",
+			wantPos:  "12:30",
+		},
+		{
+			name: "arena_place_no_expected",
+			src: `fn main() {
+    arena storage(256) {
+        let x = select(true, storage, storage)
+    }
+}
+`,
+			wantCode: "E6003",
+			wantPos:  "3:30",
+		},
+		{
+			name: "str_lit_and_place_no_expected",
+			src: `fn main() {
+    let s = "b"
+    let x = select(true, "a", s)
+}
+`,
+			wantCode: "E6003",
+			wantPos:  "3:31",
+		},
+		{
+			name: "str_lits_no_expected",
+			src: `fn main() {
+    let x = select(true, "a", "b")
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "2:26",
+		},
+		{
+			name: "select_mismatched_pool_second",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let n: i64 = 1
+        let x = select(true, n, bodies)
+    }
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "9:33",
+		},
+		{
+			name: "select_expected_non_value",
+			src: `struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        let x: Pool[Body] = select(true, bodies, bodies)
+    }
+}
+`,
+			wantCode: "E4001",
+			wantPos:  "8:29",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			msg := checkErr(t, tc.src)
+			if !strings.Contains(msg, tc.wantCode) || !strings.Contains(msg, "at "+tc.wantPos) {
+				t.Fatalf("got error %q, want %s at %s", msg, tc.wantCode, tc.wantPos)
+			}
+		})
+	}
+}

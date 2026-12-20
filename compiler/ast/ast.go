@@ -56,7 +56,7 @@ type Program struct {
 	ExprCount int
 	// TokenCount includes line endings and EOF.
 	TokenCount int
-	// PoolUse marks syntax awaiting C translation.
+	// PoolUse names the first use of pool or handle syntax, if any.
 	PoolUse string
 }
 
@@ -135,15 +135,6 @@ const (
 	PoolName   = "Pool"
 	HandleName = "Handle"
 )
-
-func IsPoolBuiltin(name string) bool {
-	switch name {
-	case "alloc_pool", "insert", "get", "set", "remove", "handle_at":
-		return true
-	default:
-		return false
-	}
-}
 
 type NamedType struct {
 	At

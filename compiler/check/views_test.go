@@ -5,6 +5,7 @@ import "testing"
 func TestViewDiagnosticHelp(t *testing.T) {
 	const viewCopy = "It cannot be copied. Pass it to a function, with two indices for a part of it."
 	const arenaCopy = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
+	const poolCopy = "Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type."
 	for _, tt := range []struct{ name, source, code, help string }{
 		{"unmarked slice parameter", "fn f(x: @[]i32) {}\nfn main() {}", "E4020", "Write `ref` or `mut` before the type, for example `p: ref []T`."},
 		{"unmarked string parameter", "fn f(x: @str) {}\nfn main() {}", "E4020", "Write `ref` before the type: `p: ref str`."},
@@ -16,6 +17,27 @@ func TestViewDiagnosticHelp(t *testing.T) {
 		{"implicit view copy", inMain("let x = \"a\"\nlet y = @x"), "E6003", viewCopy},
 		{"explicit view copy", inMain("let x = \"a\"\nlet y = copy((@x))"), "E6003", viewCopy},
 		{"explicit arena copy", inMain("arena a(64) {\n    let x = copy(@a)\n}"), "E6003", arenaCopy},
+		{"implicit pool copy", `fn main() {
+    arena storage(64) {
+        var bodies: Pool[i64] = alloc_pool(mut storage, 2)
+        let p2 = @bodies
+    }
+}`, "E6003", poolCopy},
+		{"implicit pool struct copy", `struct World {
+    bodies: Pool[i64]
+}
+
+fn main() {
+    arena storage(64) {
+        var world = World{bodies: alloc_pool(mut storage, 2)}
+        let other = @world
+    }
+}`, "E6003", poolCopy},
+		{"implicit arena copy", `fn main() {
+    arena storage(64) {
+        let other = @storage
+    }
+}`, "E6003", arenaCopy},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			source, at := marked(t, tt.source)

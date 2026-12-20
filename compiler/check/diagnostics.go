@@ -136,9 +136,6 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 			}
 			c.literals = nil
 			c.checkFlow(p)
-			if len(c.problems) == 0 && p.PoolUse != "" {
-				panic("pools and handles are not implemented: " + p.PoolUse)
-			}
 		}
 		return c, c.diagnostics(p)
 	}

@@ -10,43 +10,41 @@ import (
 	"testing"
 )
 
-func TestPoolSyntaxStopsBeforeCodegen(t *testing.T) {
-	for _, tc := range []struct{ name, firstUse, source string }{
-		{"Pool", "Pool", "fn accept(p: ref Pool[i32]) {}\n\nfn main() {}\n"},
-		{"Handle", "Handle", "fn accept(h: Option[Handle[i32]]) {}\n\nfn main() {}\n"},
-		{"insert", "Pool", `fn main() {
+func TestPoolInsertCLI(t *testing.T) {
+	bin := testCLI(t)
+	dir := t.TempDir()
+	path := testFile(t, filepath.Join(dir, "main.chi"), `fn main() {
     arena storage(1024) {
         var p: Pool[i32] = alloc_pool(mut storage, 4)
         let h = insert(mut p, 1)
         print(h == h)
     }
 }
-`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := testFile(t, filepath.Join(dir, "main.chi"), tc.source, 0600)
-			cPath, exe := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
-			for _, args := range [][]string{
-				{"check", path},
-				{"run", path},
-				{"build", "--emit-c", cPath, "-o", exe, path},
-			} {
-				var stderr bytes.Buffer
-				code := recoverInternal(&stderr, func() int { return run(args, &stderr) })
-				if code != 3 || stderr.String() != "internal error: pools and handles are not implemented: "+tc.firstUse+"\n" {
-					t.Errorf("%s exited %d: %s", args[0], code, &stderr)
-				}
-			}
-			for _, output := range []string{cPath, exe} {
-				if _, err := os.Stat(output); !os.IsNotExist(err) {
-					t.Errorf("unexpected build output %s: %v", output, err)
-				}
-			}
-			if code := run([]string{"fmt", "--check", path}, io.Discard); code != 0 {
-				t.Errorf("formatter rejected canonical pool syntax with exit %d", code)
-			}
-		})
+`, 0600)
+	if out, err := testCommand(t, bin, "check", path).CombinedOutput(); err != nil {
+		t.Fatalf("check: %v\n%s", err, out)
+	}
+	cPath, exe := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
+	if out, err := testCommand(t, bin, "build", "--emit-c", cPath, "-o", exe, path).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	for _, output := range []string{cPath, exe} {
+		info, err := os.Stat(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			t.Fatalf("build output %s is not a nonempty regular file", output)
+		}
+		if output == exe && info.Mode().Perm()&0100 == 0 {
+			t.Fatalf("build output %s is not executable", output)
+		}
+	}
+	var stderr bytes.Buffer
+	cmd := testCommand(t, bin, "run", path)
+	cmd.Stderr = &stderr
+	if out, err := cmd.Output(); err != nil || string(out) != "true\n" {
+		t.Fatalf("run: got %v, stdout %q and stderr %q, want exit 0 and stdout %q", err, out, &stderr, "true\n")
 	}
 }
 

@@ -2,6 +2,7 @@ package parser
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -164,7 +165,7 @@ func methodSyntax(dot, name lexer.Token) {
 }
 
 func (p *parser) call(name lexer.Token, at ast.ExprAt) *ast.Call {
-	if ast.IsPoolBuiltin(name.Text) && p.poolUse == "" {
+	if p.poolUse == "" && builtin.Lookup(name.Text).UsesPool() {
 		p.poolUse = name.Text
 	}
 	p.mark(p.next, TightBefore)

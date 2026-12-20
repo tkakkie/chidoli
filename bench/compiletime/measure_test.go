@@ -135,6 +135,45 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	}
 }
 
+func TestSetupGoBuildCopyCopiesEmbeddedFiles(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.com/test\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rtContent := "/* " + strings.Repeat("r", 2000) + " */\nint chidoli_rt(void) { return 0; }\n"
+	write("compiler/embedpkg/runtime/rt.c", rtContent)
+	write("compiler/embedpkg/embed.go", "package embedpkg\n\nimport \"embed\"\n\n//go:embed runtime/*.c\nvar Runtime embed.FS\n")
+	write("compiler/bigpkg/b.go", "package bigpkg\nconst Y = 2\n// "+strings.Repeat("y", 500)+"\n")
+	write("compiler/cmd/chidoli/main.go", "package main\n\nimport (\n\t\"example.com/test/compiler/bigpkg\"\n\t\"example.com/test/compiler/embedpkg\"\n)\n\nfunc main() { _, _ = bigpkg.Y, embedpkg.Runtime }\n")
+
+	got, err := setupGoBuildCopy(repo, t.TempDir())
+	if err != nil {
+		t.Fatalf("setupGoBuildCopy: %v", err)
+	}
+	copied, err := os.ReadFile(filepath.Join(got.dir, "compiler", "embedpkg", "runtime", "rt.c"))
+	if err != nil {
+		t.Fatalf("read copied embedded file: %v", err)
+	}
+	if string(copied) != rtContent {
+		t.Fatalf("copied embedded file content mismatch: got %d bytes, want %d bytes", len(copied), len(rtContent))
+	}
+	wantPkg := filepath.Join("compiler", "bigpkg")
+	if got.pkgRel != wantPkg {
+		t.Fatalf("setupGoBuildCopy chose %q, want %q (embedded non-Go file must not affect package size)", got.pkgRel, wantPkg)
+	}
+}
+
 // fakeCompiler writes a script that logs its arguments, one per line and a
 // "---" after each call, to the file named by $FAKE_LOG, and creates the file
 // of --emit-c. It returns the script's path.

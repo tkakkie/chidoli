@@ -4,6 +4,7 @@ import (
 	"math/bits"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -309,7 +310,7 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 }
 
 func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
-	reuseArgSlot := builtins[call.Callee.Text].reuseArgSlot
+	b := builtin.Lookup(call.Callee.Text)
 	for _, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
@@ -318,11 +319,11 @@ func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
 			// Only set borrows a managed place mutably without changing row order.
-			if info.typ.managed() && call.Callee.Text != "set" && f.held[poolPath(arg.Value)] > 0 {
+			if info.typ.managed() && !b.PreservesRows && f.held[poolPath(arg.Value)] > 0 {
 				f.error(arg.Mut, "E5011", "cannot change rows held by a range loop")
 			}
 		}
-		count := !reuseArgSlot && !(info.borrowed && info.place)
+		count := !b.ReuseArgSlot && !(info.borrowed && info.place)
 		f.expr(arg.Value, path, count, true)
 	}
 }

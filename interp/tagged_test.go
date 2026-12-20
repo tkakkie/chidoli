@@ -593,3 +593,64 @@ fn main() {
 		})
 	}
 }
+
+// TestUserUnionPredeclaredCaseNames checks that a user union with cases named
+// Some, None, Ok and Err is typed as that union and never checked as Option or
+// Result when its union type is expected (5.13).
+func TestUserUnionPredeclaredCaseNames(t *testing.T) {
+	t.Parallel()
+	src := `union Outcome {
+    Some(i32)
+    None
+    Ok(i32)
+    Err
+}
+
+fn show(o: Outcome) {
+    match o {
+        Outcome.Some(v) {
+            print(v)
+        }
+        Outcome.None {
+            print(0)
+        }
+        Outcome.Ok(v) {
+            print(v + 100)
+        }
+        Outcome.Err {
+            print(-1)
+        }
+    }
+}
+
+fn make_some() -> Outcome {
+    return Outcome.Some(9)
+}
+
+fn make_err() -> Outcome {
+    return Outcome.Err
+}
+
+fn main() {
+    show(Outcome.Some(5))
+    show(Outcome.None)
+    show(Outcome.Ok(7))
+    show(Outcome.Err)
+    let a: Outcome = Outcome.Some(2)
+    let b: Outcome = Outcome.None
+    let c: Outcome = Outcome.Ok(3)
+    let d: Outcome = Outcome.Err
+    show(a)
+    show(b)
+    show(c)
+    show(d)
+    show(make_some())
+    show(make_err())
+}
+`
+	out, stop, _ := runCollect(t, src)
+	want := "5\n0\n107\n-1\n2\n0\n103\n-1\n9\n-1\n"
+	if stop != nil || out != want {
+		t.Fatalf("out = %q, stop = %+v; want %q, nil", out, stop, want)
+	}
+}

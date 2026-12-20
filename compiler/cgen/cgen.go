@@ -131,6 +131,8 @@ type generator struct {
 	tempBase                                      int
 	typeNames                                     map[check.Type]string
 	arrayCount, viewCount, taggedCount            int
+	poolCount                                     int
+	hasHandle                                     bool
 	constants                                     map[check.Constant]string
 	staticBytes                                   int
 	types, declarations, initializers, globalInit strings.Builder
@@ -223,7 +225,7 @@ func (g *generator) cType(t check.Type) string {
 		i := len(stack) - 1
 		f := &stack[i]
 		var child check.Type
-		// exhaustiveness: omit UnknownKind PoolKind HandleKind
+		// exhaustiveness: omit UnknownKind
 		switch f.typ.Kind() {
 		case check.UnionKind, check.OptionKind, check.ResultKind:
 			for f.next < f.typ.CaseCount() {
@@ -241,11 +243,12 @@ func (g *generator) cType(t check.Type) string {
 			if f.next < g.program.FieldCount(f.typ) {
 				_, child = g.program.Field(f.typ, f.next)
 			}
-		case check.ArrayKind, check.StringKind, check.SliceKind, check.ListKind:
+		case check.ArrayKind, check.StringKind, check.SliceKind, check.ListKind, check.PoolKind:
 			if f.next == 0 {
 				child = f.typ.Elem()
 			}
-		case check.BoolKind, check.IntegerKind, check.FloatKind, check.ArenaKind:
+		case check.BoolKind, check.IntegerKind, check.FloatKind, check.ArenaKind, check.HandleKind:
+			// The handle layout does not depend on its element type.
 		default:
 			panic("unexpected C type dependency")
 		}
@@ -268,7 +271,7 @@ func (g *generator) emitType(t check.Type) {
 		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
 			name, t.Size(), name, align, name)
 	}
-	// exhaustiveness: omit UnknownKind PoolKind HandleKind
+	// exhaustiveness: omit UnknownKind
 	switch t.Kind() {
 	case check.DistinctKind:
 		name = g.typeNames[t.Underlying()]
@@ -280,6 +283,20 @@ func (g *generator) emitType(t check.Type) {
 		name = "chd_str" // Defined and checked by the runtime.
 	case check.ArenaKind:
 		name = "chd_arena"
+	case check.HandleKind:
+		if g.code != nil && !g.hasHandle && g.poolCount == 0 {
+			panic("handle type first encountered during C body generation without the handle runtime")
+		}
+		name = "chd_handle" // Defined and checked by the runtime.
+		g.hasHandle = true
+	case check.PoolKind:
+		if g.code != nil {
+			panic("missing C pool typedef")
+		}
+		name = fmt.Sprintf("chd_pool_%d", g.poolCount)
+		g.poolCount++
+		fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.typeNames[t.Elem()])
+		assertLayout(8)
 	case check.SliceKind, check.ListKind:
 		elem := g.typeNames[t.Elem()]
 		if g.code != nil {
@@ -342,11 +359,11 @@ func (g *generator) emitType(t check.Type) {
 }
 
 func scalarConstant(t check.Type) bool {
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind HandleKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind
 	switch t.Underlying().Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		return true
-	case check.StructKind, check.ArrayKind, check.UnionKind, check.OptionKind, check.ResultKind:
+	case check.StructKind, check.ArrayKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind:
 		return false
 	default:
 		panic("unexpected constant type")
@@ -604,11 +621,10 @@ func paramsType(name string) string { return "chd_params_" + name }
 func costName(name string) string   { return "chd_cost_" + name }
 
 func pointerParam(mode lexer.Kind, t check.Type) bool {
-	// exhaustiveness: omit PoolKind HandleKind
 	switch t.Kind() {
 	case check.SliceKind, check.StringKind:
 		return false
-	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind:
+	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind:
 		return mode != ""
 	default:
 		panic("unexpected parameter type")
@@ -737,14 +753,14 @@ func (g *generator) copyParams(fn *ast.Function) {
 	for _, p := range fn.Params {
 		t, name := g.program.Resolve(p.Type), user(p.Name.Text)
 		member := "chd_args->" + name
-		// exhaustiveness: omit DistinctKind PoolKind HandleKind
+		// exhaustiveness: omit DistinctKind
 		switch t.Underlying().Kind() {
-		case check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind:
+		case check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind:
 			if !pointerParam(p.Mode.Kind, t) {
 				g.paramAccess[p.Name.Text] = member
 				continue
 			}
-		case check.UnknownKind, check.IntegerKind, check.FloatKind, check.StringKind, check.SliceKind, check.ListKind, check.ArenaKind:
+		case check.UnknownKind, check.IntegerKind, check.FloatKind, check.StringKind, check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind:
 		default:
 			panic("unexpected parameter type")
 		}
@@ -791,11 +807,21 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 		case *ast.Match:
 			g.matchCode(n)
 		case *ast.Binding:
+			t, name := g.program.Binding(n), user(n.Name.Text)
+			if t.IsPoolStruct() && n.Value != nil {
+				literal, ok := check.Ungroup(n.Value).(*ast.StructLiteral)
+				if !ok {
+					panic("expected a struct literal initializer for a binding whose type contains a pool")
+				}
+				g.emit(at, "%s %s;", g.cType(t), name)
+				g.structFields(literal, name)
+				continue
+			}
 			var init string
 			if n.Value != nil {
 				init = " = " + g.expression(n.Value)
 			}
-			g.emit(at, "%s %s%s;", g.cType(g.program.Binding(n)), user(n.Name.Text), init)
+			g.emit(at, "%s %s%s;", g.cType(t), name, init)
 		case *ast.Assign:
 			live := g.live
 			place := g.access(n.Target, "mut")
