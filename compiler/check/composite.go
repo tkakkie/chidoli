@@ -190,6 +190,9 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	var fields []*ast.Member
 	if record, ok := c.names[n.Name.Text].(*ast.Struct); ok && !c.hidden(n.Name.Text) {
 		t, fields = c.records[record], c.fields[record]
+		if t.poolStruct && n != c.initializer {
+			c.error(n.Position(), "E4030", "pool struct literal must initialize a local directly", "")
+		}
 		match := len(fields) == len(n.Fields)
 		for i := 0; match && i < len(fields); i++ {
 			match = fields[i].Name.Text == n.Fields[i].Name.Text
@@ -214,7 +217,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	for i, field := range n.Fields {
 		want := unknown
 		if t != unknown {
-			want = c.resolve(fields[i].Type)
+			want = c.resolveField(fields[i].Type)
 		}
 		args = append(args, c.useValue(field.Value, want))
 	}

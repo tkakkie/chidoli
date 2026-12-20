@@ -189,7 +189,7 @@ func (g *generator) emit(at lexer.Position, format string, args ...any) {
 }
 
 func primitiveName(t check.Type) string {
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
 	switch t.Kind() {
 	case check.BoolKind:
 		return "bool"
@@ -223,7 +223,7 @@ func (g *generator) cType(t check.Type) string {
 		i := len(stack) - 1
 		f := &stack[i]
 		var child check.Type
-		// exhaustiveness: omit UnknownKind
+		// exhaustiveness: omit UnknownKind PoolKind HandleKind
 		switch f.typ.Kind() {
 		case check.UnionKind, check.OptionKind, check.ResultKind:
 			for f.next < f.typ.CaseCount() {
@@ -268,7 +268,7 @@ func (g *generator) emitType(t check.Type) {
 		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
 			name, t.Size(), name, align, name)
 	}
-	// exhaustiveness: omit UnknownKind
+	// exhaustiveness: omit UnknownKind PoolKind HandleKind
 	switch t.Kind() {
 	case check.DistinctKind:
 		name = g.typeNames[t.Underlying()]
@@ -342,7 +342,7 @@ func (g *generator) emitType(t check.Type) {
 }
 
 func scalarConstant(t check.Type) bool {
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind HandleKind
 	switch t.Underlying().Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		return true
@@ -355,7 +355,7 @@ func scalarConstant(t check.Type) bool {
 
 func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		return g.scalar(t, v.IntegerBits())
@@ -370,7 +370,7 @@ func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string 
 
 func (g *generator) scalar(t check.Type, bits uint64) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		if t.Unsigned() {
@@ -479,7 +479,7 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 			return t.Depth() <= staticZeroPayloadDepth && entry(path, "{0}")
 		}
 		// Each child costs at least one entry, even when a fill shares it.
-		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind
+		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind HandleKind
 		switch t.Kind() {
 		case check.StructKind:
 			if v.Len() > entries {
@@ -604,6 +604,7 @@ func paramsType(name string) string { return "chd_params_" + name }
 func costName(name string) string   { return "chd_cost_" + name }
 
 func pointerParam(mode lexer.Kind, t check.Type) bool {
+	// exhaustiveness: omit PoolKind HandleKind
 	switch t.Kind() {
 	case check.SliceKind, check.StringKind:
 		return false
@@ -736,7 +737,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 	for _, p := range fn.Params {
 		t, name := g.program.Resolve(p.Type), user(p.Name.Text)
 		member := "chd_args->" + name
-		// exhaustiveness: omit DistinctKind
+		// exhaustiveness: omit DistinctKind PoolKind HandleKind
 		switch t.Underlying().Kind() {
 		case check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind:
 			if !pointerParam(p.Mode.Kind, t) {

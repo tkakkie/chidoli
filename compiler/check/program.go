@@ -24,6 +24,8 @@ const (
 	StringKind   = stringKind
 	SliceKind    = sliceKind
 	ListKind     = listKind
+	PoolKind     = poolKind
+	HandleKind   = handleKind
 	ArenaKind    = arenaKind
 	UnionKind    = unionKind
 	DistinctKind = distinctKind
@@ -123,7 +125,7 @@ func (p *Program) BuiltinParam(name string, i int, arg Type) (lexer.Kind, Type) 
 		return a.mode, p.ByteSlice()
 	case a.mode == "" && b.borrowString && arg.Kind() == stringKind:
 		return "ref", arg
-	case a.typ == anyList:
+	case a.typ == anyList || a.typ == anyPool:
 		return a.mode, arg
 	default:
 		return a.mode, Type{a.typ}
@@ -147,7 +149,7 @@ func (t Type) CaseCount() int {
 
 // Tags are declaration indices, including cases without storage (5.5).
 func (p *Program) Payload(t Type, tag int) Type {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind handleKind
 	switch t.t.kind {
 	case unionKind:
 		return p.Resolve(t.t.cases[tag].Payload)

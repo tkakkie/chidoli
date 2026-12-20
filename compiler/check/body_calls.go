@@ -51,6 +51,12 @@ var builtins = map[string]builtin{
 	"alloc_zeroed":   {arity: 2, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
 	"alloc_filled":   {arity: 3, viewContext: sliceKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
 	"alloc_list":     {arity: 2, viewContext: listKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"alloc_pool":     {arity: 2, viewContext: poolKind, params: []builtinParam{{mode: "mut", typ: arenaType}}},
+	"insert":         {arity: 2, params: []builtinParam{{mode: "mut", typ: anyPool}}},
+	"get":            {arity: 2, params: []builtinParam{{mode: "ref", typ: anyPool}}},
+	"set":            {arity: 3, params: []builtinParam{{mode: "mut", typ: anyPool}}},
+	"remove":         {arity: 2, params: []builtinParam{{mode: "mut", typ: anyPool}}},
+	"handle_at":      {arity: 2, params: []builtinParam{{mode: "ref", typ: anyPool}}},
 	"append":         {arity: 2, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
 	"clear":          {arity: 1, noResult: true, params: []builtinParam{{mode: "mut", typ: anyList}}},
 	"copy_string":    {arity: 2, params: []builtinParam{{mode: "mut", typ: arenaType}, {mode: "ref", utf8Bytes: true}}},
@@ -58,7 +64,11 @@ var builtins = map[string]builtin{
 }
 
 func (c *checker) byteSliceType() *checkedType {
-	return c.internComposite(checkedType{kind: sliceKind, elem: primitives["u8"], size: 16})
+	return c.sliceType(primitives["u8"])
+}
+
+func (c *checker) sliceType(elem *checkedType) *checkedType {
+	return c.internComposite(checkedType{kind: sliceKind, elem: elem, size: 16})
 }
 
 func (b builtin) param(i int) builtinParam {
@@ -174,7 +184,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) exp
 		}
 		cond := c.builtinArgument(n, entry, 0, primitives["bool"], false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
-		if want == nil && a.known() && b.known() && a.typ.view() {
+		if want == nil && a.known() && b.known() && (a.typ.view() || a.typ.managed()) {
 			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
 			return invalid()
 		}
@@ -207,8 +217,10 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) exp
 		if a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
-	case "alloc_zeroed", "alloc_filled", "alloc_list":
+	case "alloc_zeroed", "alloc_filled", "alloc_list", "alloc_pool":
 		return c.allocation(n, entry, want)
+	case "insert", "get", "set", "remove", "handle_at":
+		return c.poolCall(n, entry)
 	case "append", "clear":
 		list := c.builtinArgument(n, entry, 0, nil, false)
 		if n.Callee.Text == "append" {
@@ -234,12 +246,51 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) exp
 	return invalid()
 }
 
+func (c *checker) poolCall(n *ast.Call, b builtin) expression {
+	p := c.builtinArgument(n, b, 0, nil, false)
+	elem := unknown
+	if p.known() {
+		elem = p.typ.elem
+	}
+	h := c.handle(elem)
+	switch n.Callee.Text {
+	case "handle_at":
+		arg := n.Args[1]
+		if !c.argumentMode(arg, false) {
+			return invalid()
+		}
+		i := c.defaultExpr(arg.Value, primitives["i64"])
+		if i.known() && !i.typ.integer() {
+			c.error(anchor(arg.Value), "E4001", "expected an integer index", "")
+			return invalid()
+		}
+		if i.known() && p.known() {
+			return expression{typ: h}
+		}
+	case "insert":
+		if c.builtinArgument(n, b, 1, elem, true).known() && p.known() {
+			return expression{typ: h}
+		}
+	case "get", "set", "remove":
+		ok := c.builtinArgument(n, b, 1, h, true).known()
+		if n.Callee.Text == "set" {
+			ok = c.builtinArgument(n, b, 2, elem, true).known() && ok
+		}
+		if ok && p.known() {
+			return expression{typ: c.tagged(n.Position(), elem, nil)}
+		}
+	default:
+		panic("unexpected pool builtin")
+	}
+	return invalid()
+}
+
 func (c *checker) allocation(n *ast.Call, b builtin, want *checkedType) expression {
 	if want == nil || want != unknown && want.kind != b.viewContext {
 		if want == nil {
 			c.error(n.Callee.Position, "E4009", "cannot determine allocation type", "")
 		} else {
-			c.error(n.Callee.Position, "E4001", "allocation requires a matching view type", "")
+			c.error(n.Callee.Position, "E4001", "allocation requires a matching type", "")
 		}
 		c.uncheckedArguments(n)
 		return invalid()

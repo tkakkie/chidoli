@@ -56,7 +56,7 @@ type Program struct {
 	ExprCount int
 	// TokenCount includes line endings and EOF.
 	TokenCount int
-	// PoolUse marks syntax outside the current checker and translator.
+	// PoolUse marks syntax awaiting C translation.
 	PoolUse string
 }
 
@@ -176,7 +176,7 @@ type ResultType struct {
 	Elem, Error Type
 }
 
-// PoolSyntaxType represents Pool[T] and Handle[T] for syntax-only formatting.
+// PoolSyntaxType represents Pool[T] and Handle[T] in the source.
 type PoolSyntaxType struct {
 	At
 	Name lexer.Token
