@@ -63,17 +63,19 @@ set -euo pipefail
 export LC_ALL=C
 
 usage() { sed -n '2,11p' "$0" >&2; exit 2; }
-
 # Caches of isolated runs: <base>/<mode>/<key>/ for each worktree (see
 # cache_key) and, beside it, <key>.owner, written before every run outside
 # the sandbox's reach (the sandbox reads and writes only <key>/): the
 # worktree's inode and time of creation on the first line, its path after.
+# A record is renamed into place whole, and its contents are those the key
+# is made from, so it always names the same worktree.
 # --cache-dir prints a worktree's cache directory (its owner record is that
 # path with .owner added), so a test can remove what its runs made.
-# --prune, which every run also does, removes the caches of worktrees that
-# are gone (or are another directory at the same path now), and those
-# without an owner record, made before these records, not changed for a
-# day. It runs only on macOS, as the sandbox does.
+# --prune, which every run also does, removes the caches whose worktree is
+# gone (or is another directory at the same path now). A run in progress
+# has its worktree, so its cache stays. A cache without a record, made
+# before these records, is left alone. It runs only on macOS, as the
+# sandbox does.
 base_dir() { printf '%s/Library/Caches/chidoli-isolated' "$(cd "$HOME" && pwd -P)"; }
 # cache_key <worktree>: the key of an absolute path without links.
 cache_key() { stat -f '%i %B' "$1" | cat - <(printf '%s' "$1") | shasum | cut -c1-16; }
@@ -83,18 +85,15 @@ prune() {
   for m in check codex agy; do
     for d in "$base/$m"/*; do
       [[ "${d##*/}" =~ ^[0-9a-f]{16}$ ]] && [ -d "$d" ] && [ ! -L "$d" ] || continue
-      if [ -f "$d.owner" ] && [ ! -L "$d.owner" ]; then
-        id=$(head -n 1 "$d.owner")
-        path=$(tail -n +2 "$d.owner")
-        if [ -n "$path" ] && [ -d "$path" ] && [ "$(stat -f '%i %B' "$path")" = "$id" ]; then
-          continue
-        fi
-      elif [ -n "$(find "$d" -maxdepth 0 -mtime -1)" ]; then
+      [ -f "$d.owner" ] && [ ! -L "$d.owner" ] || continue
+      id=$(head -n 1 "$d.owner")
+      path=$(tail -n +2 "$d.owner")
+      if [ -z "$id" ] || [ -z "$path" ] || { [ -d "$path" ] && [ "$(stat -f '%i %B' "$path")" = "$id" ]; }; then
         continue
       fi
       # Go keeps its module cache read-only; links are not followed.
       chmod -R u+w "$d" 2>/dev/null || true
-      rm -rf "$d" "$d.owner"
+      rm -rf "$d" && rm -f "$d.owner"
     done
   done
 }
@@ -185,11 +184,12 @@ fi
 # Each worktree has its own caches, so code run for one never feeds a
 # later check of another, also one made later at the same path: the key
 # holds the directory's inode and time of creation too.
-# The owner record is written first, so a prune running meanwhile keeps
-# the cache; then the caches of worktrees that are gone are removed.
+# The owner record is written whole, under a name no prune reads, and
+# renamed into place; then the caches of worktrees that are gone go.
 cache="$cache/$(cache_key "$worktree")"
 mkdir -p "${cache%/*}"
-{ stat -f '%i %B' "$worktree"; printf '%s\n' "$worktree"; } > "$cache.owner"
+{ stat -f '%i %B' "$worktree"; printf '%s\n' "$worktree"; } > "$cache.owner.$$"
+mv -f "$cache.owner.$$" "$cache.owner"
 prune 2>/dev/null || true
 mkdir -p "$cache/go-build" "$cache/gopath"
 gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)

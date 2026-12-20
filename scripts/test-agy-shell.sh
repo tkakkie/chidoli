@@ -46,7 +46,7 @@ caches=()
 /usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 86400' "$tmp/usertty" </dev/null >/dev/null 2>&1 &
 holder=$!
 # Go keeps its module cache read-only, so the caches are made writable first.
-trap 'kill "$holder" 2>/dev/null || true; chmod -R u+w ${caches[@]+"${caches[@]}"} 2>/dev/null; rm -rf "$tmp" ${caches[@]+"${caches[@]}"} || true' EXIT
+trap 'kill "$holder" 2>/dev/null || true; chmod -R u+w ${caches[@]+"${caches[@]}"} 2>/dev/null || true; rm -rf "$tmp" ${caches[@]+"${caches[@]}"} || true' EXIT
 for _ in $(seq 20); do [ -s "$tmp/usertty" ] && break; sleep 0.2; done
 usertty=$(cat "$tmp/usertty" 2>/dev/null) || usertty=""
 [[ "$usertty" =~ ^/dev/ttys[0-9]+$ ]] && (: < "$usertty") 2>/dev/null || { echo "test-agy-shell.sh: cannot make a terminal for the test" >&2; exit 2; }

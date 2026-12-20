@@ -314,8 +314,9 @@ else
   expect 2 "isolate: CI alone is not enough" "${probe_env[@]}"
 fi
 # The caches of isolated runs, in a throw-away home: kept while their
-# worktree is there, removed once it is gone or replaced, or (without an
-# owner record) once unchanged for a day.
+# worktree is there, removed once it is gone or replaced; one without an
+# owner record, or with a malformed one, is kept however old, and so is
+# any other name.
 if [ "$(uname -s)" = Darwin ]; then
   fh="$tmp/fakehome"; mkdir -p "$fh" "$tmp/wt-live" "$tmp/wt-gone" "$tmp/wt-new"
   ch="$(cd "$fh" && pwd -P)/Library/Caches/chidoli-isolated"
@@ -327,13 +328,14 @@ if [ "$(uname -s)" = Darwin ]; then
   chmod a-w "$gone/gopath/pkg/mod/m" "$gone/gopath/pkg/mod"
   owner "$live" "$tmp/wt-live"; owner "$gone" "$tmp/wt-gone"; owner "$moved" "$tmp/wt-new"
   rmdir "$tmp/wt-gone"; rmdir "$tmp/wt-new"; mkdir "$tmp/wt-new"
-  touch -t 202001010000 "$ch/check/0123456789abcdef"
+  printf '\n' > "$ch/agy/fedcba9876543210.owner"; printf '1 2\n%s\n' "$tmp/wt-gone" > "$ch/check/notakey.owner"
+  touch -t 202001010000 "$ch/check/0123456789abcdef" "$ch/agy/fedcba9876543210" "$ch/check/notakey"
   expect 0 "isolate: --prune" env HOME="$fh" scripts/isolate.sh --prune
   [ -d "$live" ] && [ -f "$live.owner" ] && ok "isolate: prune keeps a live worktree's cache" || bad "isolate: prune keeps a live worktree's cache"
   [ ! -e "$gone" ] && [ ! -e "$gone.owner" ] && ok "isolate: prune removes a gone worktree's cache, read-only parts too" || bad "isolate: prune removes a gone worktree's cache, read-only parts too"
   [ ! -e "$moved" ] && ok "isolate: prune removes the cache of a replaced worktree" || bad "isolate: prune removes the cache of a replaced worktree"
-  [ ! -e "$ch/check/0123456789abcdef" ] && ok "isolate: prune removes an old cache without an owner" || bad "isolate: prune removes an old cache without an owner"
-  [ -d "$ch/agy/fedcba9876543210" ] && [ -d "$ch/check/notakey" ] && ok "isolate: prune keeps a new cache without an owner, and other names" || bad "isolate: prune keeps a new cache without an owner, and other names"
+  [ -d "$ch/check/0123456789abcdef" ] && ok "isolate: prune keeps an old cache without an owner" || bad "isolate: prune keeps an old cache without an owner"
+  [ -d "$ch/agy/fedcba9876543210" ] && [ -d "$ch/check/notakey" ] && ok "isolate: prune keeps a cache with an empty record, and other names" || bad "isolate: prune keeps a cache with an empty record, and other names"
   expect 2 "isolate: --prune takes no argument" env HOME="$fh" scripts/isolate.sh --prune x
   expect 2 "isolate: --cache-dir needs a mode" env HOME="$fh" scripts/isolate.sh --cache-dir other "$tmp/wt-live"
   chmod -R u+w "$fh"
