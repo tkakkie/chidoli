@@ -65,18 +65,19 @@ the cases of a union are exempt (4.1):
 
 ```text
 i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str Arena List
-Option Result Some None Ok Err ok_or
+Option Result Some None Ok Err ok_or Pool Handle
 print assert select copy zeroed filled clock_ns
 wrapping_add wrapping_sub wrapping_mul wrapping_neg wrapping_shl
 checked_add checked_sub checked_mul checked_div checked_rem
 saturating_add saturating_sub saturating_mul
 alloc_zeroed alloc_filled alloc_list append clear copy_string is_utf8
+alloc_pool insert get set remove handle_at
 ```
 
 Accepted: `let print_count = 0`, a struct field `copy: bool`, a case
 `None` of a union.
 Rejected: `let print = 1` (E3002), `fn append() {}` (E3002),
-`struct List {` (E3002).
+`struct List {` (E3002), `let get = 0` (E3002), `struct Pool {` (E3002).
 
 **2.7** Integer literals: decimal (`0`, `42`), hexadecimal (`0x1F`), binary
 (`0b1010`). Hex digits may be upper or lower case; prefixes are lower case.
