@@ -1,13 +1,11 @@
 package main
 
 import (
-	"encoding/binary"
 	"hash"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -111,17 +109,6 @@ func (r *toolchainRoots) addShim(sdk, temp string) {
 
 func rootOwner(uid uint32) bool { return uid == 0 }
 
-func fileStamp(buf []byte, path string, st fs.FileInfo, ctime int64) []byte {
-	s := st.Sys().(*syscall.Stat_t)
-	// Paths cannot contain NUL. Use fixed-width fields for the many SDK entries.
-	buf = append(buf[:0], path...)
-	buf = append(buf, 0)
-	for _, n := range [...]uint64{uint64(s.Dev), s.Ino, uint64(s.Size), uint64(st.ModTime().UnixNano()), uint64(ctime)} {
-		buf = binary.LittleEndian.AppendUint64(buf, n)
-	}
-	return buf
-}
-
 func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutoff time.Time) bool {
 	for _, path := range roots.absent {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
@@ -200,14 +187,4 @@ func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutof
 		}
 	}
 	return true
-}
-
-// Stat_t spells the status time differently on the two systems.
-func changed(st os.FileInfo) int64 {
-	field := "Ctimespec"
-	if runtime.GOOS == "linux" {
-		field = "Ctim"
-	}
-	ts := reflect.ValueOf(st.Sys()).Elem().FieldByName(field).Interface().(syscall.Timespec)
-	return ts.Nano()
 }

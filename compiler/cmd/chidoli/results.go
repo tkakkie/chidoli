@@ -5,9 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 type resultsDirectory struct {
+	// Keep the original spelling for creation and for rejecting a symlink
+	// at the final component. The resolved path is for output comparisons.
 	configured string
 	path       string
 	info       os.FileInfo
@@ -30,12 +33,36 @@ func findResultsDirectory() resultsDirectory {
 		}
 	}
 	// Preserve the order of symlink lookup and '..' in the environment path.
-	path, err := resolvePathComponents(base+"/chidoli", true)
+	configured := base + "/chidoli"
+	path, err := resolvePathComponents(configured, true)
 	if err != nil {
 		return resultsDirectory{}
 	}
 	info, _ := os.Stat(path)
-	return resultsDirectory{path: path, info: info, configured: base + "/chidoli"}
+	return resultsDirectory{path: path, info: info, configured: configured}
+}
+
+func (d resultsDirectory) open(create bool) (*os.Root, os.FileInfo) {
+	if d.path == "" {
+		return nil, nil
+	}
+	if create {
+		if os.MkdirAll(strings.TrimSuffix(d.configured, "/chidoli"), 0700) != nil {
+			return nil, nil
+		}
+		if err := os.Mkdir(d.configured, 0700); err != nil && !os.IsExist(err) {
+			return nil, nil
+		}
+	}
+	info, err := os.Lstat(d.configured)
+	if err != nil || !info.IsDir() || !private(info) {
+		return nil, nil
+	}
+	root, err := os.OpenRoot(d.configured)
+	if err != nil {
+		return nil, nil
+	}
+	return root, info
 }
 
 func (d resultsDirectory) checkOutput(path, resolved string) error {

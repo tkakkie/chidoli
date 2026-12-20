@@ -520,6 +520,7 @@ func TestResultACL(t *testing.T) {
 	}
 }
 
+// Rule 12.9. Keep the generated C fixed to check the key inputs independently.
 func TestResultKey(t *testing.T) {
 	setupResults(t)
 	const cSource = "int main(void) {}"
@@ -544,12 +545,21 @@ func TestResultKey(t *testing.T) {
 	if base != key(tools, options{}) {
 		t.Fatal("unstable key")
 	}
-	t.Run("linked", func(t *testing.T) {
+	t.Run("links", func(t *testing.T) {
+		if key(tools, options{links: []string{}}) != base {
+			t.Error("empty link slice changed the key")
+		}
 		if _, ok := tools.buildKey(options{links: []string{"link.c"}}, c, start); ok {
 			t.Fatal("build with link input was eligible for a stored result")
 		}
 	})
-	t.Run("legacy unlinked key", func(t *testing.T) {
+	t.Run("virtual clock", func(t *testing.T) {
+		if key(tools, options{virtualClock: true}) == base {
+			t.Error("virtual clock ignored")
+		}
+	})
+	legacyKey := func(t *testing.T, image string) resultKey {
+		t.Helper()
 		cwd, err := os.Getwd()
 		if err != nil {
 			t.Fatal(err)
@@ -565,11 +575,14 @@ func TestResultKey(t *testing.T) {
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {
 			t.Fatal("fixture inventory failed")
 		}
-		binary, source := sha256.Sum256([]byte(compilerImage)), sha256.Sum256([]byte(cSource))
+		binary, source := sha256.Sum256([]byte(image)), sha256.Sum256([]byte(cSource))
 		fmt.Fprint(h, " 755 ")
 		h.Write(binary[:])
 		h.Write(source[:])
-		if want := resultKey(h.Sum(nil)); base != want {
+		return resultKey(h.Sum(nil))
+	}
+	t.Run("legacy unlinked key", func(t *testing.T) {
+		if want := legacyKey(t, compilerImage); base != want {
 			t.Errorf("unlinked key = %x, want legacy key %x", base, want)
 		}
 	})
@@ -601,10 +614,31 @@ func TestResultKey(t *testing.T) {
 			t.Error("cwd ignored")
 		}
 	})
-	testFile(t, "compiler", "new", 0700)
-	if key(tools, options{}) == base {
-		t.Error("compiler contents ignored")
-	}
+	t.Run("compiler stamp", func(t *testing.T) {
+		path := tools.executable.Name()
+		before := key(tools, options{})
+		stamp := time.Unix(1, 0)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+		requireFileContents(t, path, compilerImage)
+		if key(tools, options{}) == before {
+			t.Error("compiler stamp ignored")
+		}
+	})
+	t.Run("compiler digest", func(t *testing.T) {
+		const newImage = "new"
+		testFile(t, tools.executable.Name(), newImage, 0700)
+		got := key(tools, options{})
+		// A rewrite also changes the stamp. Use the post-rewrite stamp
+		// in both reference keys so that only the image digest varies.
+		if want := legacyKey(t, newImage); got != want {
+			t.Errorf("rewritten compiler key = %x, want %x", got, want)
+		}
+		if got == legacyKey(t, compilerImage) {
+			t.Error("compiler digest ignored")
+		}
+	})
 	tools.executable = nil
 	if _, ok := tools.buildKey(options{}, c, start); ok {
 		t.Error("missing compiler accepted")
