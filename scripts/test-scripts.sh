@@ -378,14 +378,31 @@ if [ "$(uname -s)" = Darwin ]; then
   expect 0 "isolate: --prune when counting a record's bytes fails" env HOME="$fh" PATH="$tmp/fakebin:$PATH" scripts/isolate.sh --prune
   [ -d "$readfail" ] && ok "isolate: prune keeps the cache (wcfail)" || bad "isolate: prune keeps the cache (wcfail)"
   rm -rf "$readfail" "$readfail.owner"
-  # A prune waits while another holds the lock of the caches.
+  # A prune waits while another holds the lock of the caches. To see from
+  # outside that a process has asked for the lock, build-tool.sh is swapped
+  # for one whose tool marks each attempt before it takes the lock.
   tl=$(scripts/build-tool.sh); lgone=$(mkrec check "11 22" "$rp/wt-lgone")
-  exec 7>>"$ch/.lock"; "$tl" lock 7 5
+  cp scripts/build-tool.sh "$tmp/build-tool.real"
+  printf '#!/bin/sh\n[ "$1" = lock ] && : > "%s/attempt"\nexec "%s" "$@"\n' "$tmp" "$tl" > "$tmp/marktool"; chmod +x "$tmp/marktool"
+  printf '#!/bin/sh\necho "%s"\n' "$tmp/marktool" > scripts/build-tool.sh
+  attempted() { local i; for i in $(seq 300); do [ -e "$tmp/attempt" ] && sleep 0.5 && return 0; sleep 0.1; done; return 1; }
+  exec 7>>"$ch/.lock"; "$tl" lock 7 5; rm -f "$tmp/attempt"
   env HOME="$fh" scripts/isolate.sh --prune 7>&- & ppid=$!
-  sleep 1
-  [ -d "$lgone" ] && kill -0 "$ppid" 2>/dev/null && ok "isolate: a prune waits for the lock of the caches" || bad "isolate: a prune waits for the lock of the caches"
+  attempted && [ -d "$lgone" ] && kill -0 "$ppid" 2>/dev/null && ok "isolate: a prune waits for the lock of the caches" || bad "isolate: a prune waits for the lock of the caches"
   exec 7>&-
   wait "$ppid" && [ ! -e "$lgone" ] && ok "isolate: then it prunes" || bad "isolate: then it prunes"
+  # A run waits for the lock before it reads its worktree's identity and
+  # publishes its lease and owner record.
+  mkdir -p "$tmp/wt-wait" && git -C "$tmp/wt-wait" init -q
+  wrun=$(cdir check "$tmp/wt-wait")
+  exec 7>>"$ch/.lock"; "$tl" lock 7 5; rm -f "$tmp/attempt"
+  env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-wait" -- true > "$tmp/wrun.out" 2>&1 7>&- & wpid=$!
+  attempted && kill -0 "$wpid" 2>/dev/null && [ ! -e "$wrun.owner" ] && ! ls "$wrun".lease.* >/dev/null 2>&1 \
+    && ok "isolate: a run waits for the lock before it publishes its lease and record" || bad "isolate: a run waits for the lock before it publishes its lease and record"
+  exec 7>&-
+  st=0; wait "$wpid" || st=$?
+  [ "$st" -eq 0 ] && [ -f "$wrun.owner" ] && ! ls "$wrun".lease.* >/dev/null 2>&1 && ok "isolate: then the run goes on" || bad "isolate: then the run goes on (status $st: $(head -c 300 "$tmp/wrun.out"))"
+  cp "$tmp/build-tool.real" scripts/build-tool.sh; rm -rf "$tmp/wt-wait"
   # Refused when the cache root is reached through a link.
   mkdir -p "$tmp/fh2/Library/Caches" "$tmp/realroot/check"; ln -s "$tmp/realroot" "$tmp/fh2/Library/Caches/chidoli-isolated"
   expect 1 "isolate: prune refuses a cache root behind a link" env HOME="$tmp/fh2" scripts/isolate.sh --prune
