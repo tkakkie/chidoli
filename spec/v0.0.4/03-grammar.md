@@ -27,12 +27,14 @@ extern_decl  = "extern" string_lit "fn" ident
 extern_param = ident ":" type ;
 
 type         = ident | array_type | slice_type | list_type
-             | option_type | result_type ;
+             | option_type | result_type | pool_type | handle_type ;
 array_type   = "[" expr "]" type ;
 slice_type   = "[" "]" type ;
 list_type    = "List" "[" type "]" ;      (* 3.15 *)
 option_type  = "Option" "[" type "]" ;
 result_type  = "Result" "[" type "," type "]" ;
+pool_type    = "Pool" "[" type "]" ;
+handle_type  = "Handle" "[" type "]" ;
 
 block        = "{" { stmt NL } "}" ;
 stmt         = let_decl | var_decl | assign | call_stmt
@@ -365,8 +367,9 @@ Rejected: `f(ref x)`, `let mut x = 0`, `fn f(mut p: Player) {}` and
 (E5008).
 
 **3.15** Types with brackets. `[N]T` is an array, `[]T` a slice, `List[T]`
-a list, `Option[T]` an option and `Result[T, E]` a result. Where the grammar
-reads a `type`, the identifiers `List` and `Option` are always
+a list, `Option[T]` an option, `Result[T, E]` a result, `Pool[T]` a pool and
+`Handle[T]` a handle. Where the grammar reads a `type`, the identifiers
+`List`, `Option`, `Pool` and `Handle` are always
 followed by `[`, one type and `]`, and `Result` by `[`, two types with a `,`
 between them and `]`. Any other identifier is the whole type,
 so a `[` after it is E2001 (3.1). There is no `,` before the `]`. The length in `[N]T` is an ordinary
@@ -375,8 +378,10 @@ these types stand wherever a type can; where each may be used is in
 section 5.
 
 Accepted: `fn total(scores: ref []i32) -> i32 {`,
-`fn find_near(near: mut List[i64]) {`.
+`fn find_near(near: mut List[i64]) {`,
+`fn plan(bodies: ref Pool[Body], target: Handle[Body]) {`.
 Rejected: `fn f(near: mut List) {` (E2001 at `)`),
+`fn f(bodies: mut Pool) {` (E2001 at `)`),
 `fn f(near: mut List<i64>) {` (E2001 at `<`), `fn f(p: Player[i32]) {` (E2001
 at `[`), `fn f() -> Result[i32] {` (E2001 at `]`).
 

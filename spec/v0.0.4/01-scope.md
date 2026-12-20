@@ -1,31 +1,33 @@
 # 1. Scope
 
-## 1.1 Included in v0.0.3
+## 1.1 Included in v0.0.4
 
-Everything v0.0.2 has: primitive types, functions, value structs, fixed-size
+Everything v0.0.3 has: primitive types, functions, value structs, fixed-size
 arrays, global immutable constants, `if`, `for`, `break`, `continue`,
 `return`, assertions, bounds checks, initialization checks, checked integer
 arithmetic, explicit `copy`, the argument modes `ref` and `mut`, arenas,
-slices, lists, strings, the built-ins listed in section 10, single-file
-programs, the formatter (`chidoli fmt`), checking without building
-(`chidoli check`), and C output.
+slices, lists, strings, tagged unions and `match`, `Option[T]` and
+`Result[T, E]` with `?`, distinct types, `defer`, checked and saturating
+arithmetic functions, C functions that take and return only numbers and
+`bool`, the built-ins listed in section 10, single-file programs, several
+errors in one report, the reuse of build results, a list of the checks that
+remain, recording and replaying a run, the formatter (`chidoli fmt`),
+checking without building (`chidoli check`), and C output.
 
-New in v0.0.3: tagged unions and `match`, `Option[T]` and `Result[T, E]` with
-`?`, distinct types, `defer`, checked and saturating arithmetic functions, C
-functions that take and return only numbers and `bool`, several errors in one
-report, the reuse of build results, a list of the checks that remain, and
-recording and replaying a run.
+New in v0.0.4: pools of elements reached through generational handles
+(`Pool[T]`, `Handle[T]`), structs that hold pools, and the check against
+removing from a pool while a loop walks its rows.
 
 ## 1.2 Not included
 
-The following do not exist in v0.0.3. Using a word reserved for them is error
+The following do not exist in v0.0.4. Using a word reserved for them is error
 **E1004** (examples in 2.5); other uses fail as ordinary syntax, name or type
 errors.
 
 | Feature | Comes in |
 | --- | --- |
-| Pools and handles | v0.0.4 |
-| Types for the index of one array, with a range that is checked once | decided in v0.0.4 |
+| Types for the index of one array, with a range that is checked once | decided separately |
+| Copying a whole pool, borrowing one element of a pool for a block, growing a pool | not scheduled |
 | SoA, math types | v0.0.5 |
 | Modules, imports, visibility, generics, multiple files | v0.0.6 |
 | Structs, strings and pointers as parameters or results of C functions | v0.0.6 |
@@ -40,7 +42,7 @@ errors.
 
 ## 1.3 Platforms
 
-v0.0.3 supports Linux and macOS on x86-64 and AArch64, built with Clang or
+v0.0.4 supports Linux and macOS on x86-64 and AArch64, built with Clang or
 GCC. On all four, bytes have 8 bits, `float` and `double` are IEEE 754
 binary32 and binary64, and the type layout of section 5.5 holds. Other
 platforms are out of scope.
@@ -49,5 +51,6 @@ platforms are out of scope.
 
 The direction of the syntax of later features is fixed in
 [`docs/design/syntax.md`](../../docs/design/syntax.md). None of it is part of
-v0.0.3, and a v0.0.3 implementation must not accept any of it. `List`,
-`Option` and `Result` are the only types with type arguments (3.15).
+v0.0.4, and a v0.0.4 implementation must not accept any of it. `List`,
+`Option`, `Result`, `Pool` and `Handle` are the only types with type
+arguments (3.15).
