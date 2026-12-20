@@ -26,7 +26,7 @@ errors.
 
 | Feature | Comes in |
 | --- | --- |
-| Types for the index of one array, with a range that is checked once | decided separately |
+| Types for the index of one array, with a range that is checked once | reconsidered when a sample passes indices of fixed-size arrays between functions |
 | Copying a whole pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
 | Built-ins that turn values into bytes | about v0.1.0 |
 | SoA, math types | v0.0.5 |

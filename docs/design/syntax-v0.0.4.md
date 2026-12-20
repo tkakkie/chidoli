@@ -269,5 +269,6 @@ which skips generation checks within a phase. Growing a pool. Value-to-bytes bui
 
 Checked index types (#276): the sample passes no index of a fixed-size array
 between functions, and has no two such indices that could be mixed up, since
-relations between elements are handles. Whether they come in v0.0.4 is asked
-separately, with those counts.
+relations between elements are handles. Decided on 2026-12-20: not in
+v0.0.4; reconsidered when a sample passes such indices
+([additions](additions-v0.0.3.md#3-checked-index-types)).
