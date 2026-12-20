@@ -6,7 +6,7 @@
 # Two checks of every file, tracked or new:
 #   - its kind (name or ending) is listed below, and the first line of a
 #     script names sh or bash; .in and .out, the Chidoli source before and
-#     after formatting (rule 15.7), only directly in the folders of $pairs_dirs;
+#     after formatting (rule 15.7), only directly in $pairs_dirs;
 #   - in shell scripts and workflows, no command but those listed has a
 #     quoted -e or -c argument or reads "-" from a here-document, the usual
 #     ways to give a program as text.
@@ -21,12 +21,13 @@ cd "$(git rev-parse --show-toplevel)"
 
 # Commands whose -e or -c takes no program, or shell text.
 commands=" [ [[ test sh bash cat cut echo find grep head sed tail tr wc cc clang codex gcc gh git go jq "
-# The folders for .in and .out files, one per version, not the folders below them.
-pairs_dirs=(tests/v0.0.2/16 tests/v0.0.3/16)
+# The folders for .in and .out files: tests/v<version>/16 of every version
+# from v0.0.2 on (section 16 is the formatter's), not the folders below them.
+pairs_dirs="tests/v<version>/16 (v0.0.2 and later)"
 in_pairs_dir() {
-  local dir
-  for dir in "${pairs_dirs[@]}"; do [ "${1%/*}" = "$dir" ] && return 0; done
-  return 1
+  local n='(0|[1-9][0-9]*)'
+  [[ "$1" =~ ^tests/v$n\.$n\.$n/16/[^/]+$ ]] || return 1
+  case "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}" in 0.0.0 | 0.0.1) return 1 ;; esac
 }
 
 status=0
@@ -71,7 +72,7 @@ while IFS= read -r -d '' path; do
   case "${path##*/}" in
     *.go | go.mod | go.sum | *.sh | *.c | *.h | *.chi) ;;
     *.md | *.txt | *.yml | .gitignore | .gitkeep | LICENSE | CODEOWNERS) ;;
-    *.in | *.out) in_pairs_dir "$path" || bad "$path: .in and .out files belong directly in ${pairs_dirs[*]} only; see scripts/check-languages.sh" ;;
+    *.in | *.out) in_pairs_dir "$path" || bad "$path: .in and .out files belong directly in $pairs_dirs only; see scripts/check-languages.sh" ;;
     *) bad "$path: not a kind of file this repository uses; see scripts/check-languages.sh" ;;
   esac
   first=""
