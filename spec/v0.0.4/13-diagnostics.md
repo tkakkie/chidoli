@@ -168,6 +168,8 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4024, E4025 | The first token of the pattern |
 | E4026 | The `match` |
 | E4027, E4028, E5010 | The `?` |
+| E4029 | The `rows` |
+| E4030 | The struct name of the literal |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
 | E5009 | The `mut` of the argument |
@@ -225,7 +227,7 @@ are not such cases.
 | E4002 | 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
-| E4005 | 5.13, 6.11, 7.10 | Unknown field or case |
+| E4005 | 5.13, 5.17, 6.11, 7.10 | Unknown field or case |
 | E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
 | E4007 | 5.13–5.15, 6.14, 6.19, 7.10, 10.2 | Wrong number of arguments, or a payload missing or not wanted |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |
@@ -242,13 +244,15 @@ are not such cases.
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
 | E4020 | 5.10, 5.14, 6.16 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
-| E4022 | 7.1 | Slice, list or string declared without an initializer |
+| E4022 | 7.1 | Slice, list, string, pool or pool struct declared without an initializer |
 | E4023 | 7.10 | `match` on a type without cases |
 | E4024 | 7.10 | Pattern that does not belong to the type |
 | E4025 | 7.10 | Second arm for a case |
 | E4026 | 7.10 | Case without an arm |
 | E4027 | 7.11 | `?` on a type without it |
 | E4028 | 7.11 | `?` that does not fit the result type of the function |
+| E4029 | 6.11 | The rows of a pool used other than by index, length or as an argument |
+| E4030 | 6.15 | Literal of a pool struct other than as a whole initializer |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
 | E5003 | 6.20, 7.3, 8.3 | Assignment to something immutable, or passing it as `mut` |
@@ -261,7 +265,7 @@ are not such cases.
 | E5010 | 7.12 | `?` in the call of a `defer` |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
-| E6003 | 9.6 | Copy of a slice, list, string or arena |
+| E6003 | 9.6 | Copy of a slice, list, string, arena, pool or pool struct |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
 | E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
@@ -321,6 +325,7 @@ row).
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
+| A pool or pool struct copied | E6003 | A pool cannot be copied. Pass it to a function with `ref` or `mut`, and copy one element with `get`. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |

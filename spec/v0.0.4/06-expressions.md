@@ -306,7 +306,24 @@ Accepted, with `p` a struct with fields `x` and `y`, and `a: [4]i32`: `p.x`,
 `a.len`. Rejected (E4005): `p.z`, `p.len`, `n.len` and `n.x` with `n: i32`,
 `a.x`.
 
-**6.12** `a[i]` requires `a` to be an array, slice, list or string (otherwise **E4006**; an element of a
+The only field of a pool `b` is `rows`, its elements in row order (5.17); any
+other field, `len` included, is E4005. `b.rows` is written only in these
+three ways:
+
+- `b.rows[i]`, the element at row `i`, a place of type `E` for `b: Pool[E]`
+  (6.12);
+- `b.rows.len`, the number of its elements, an `i64`, read as `a.len` is;
+- the whole argument for a parameter `ref []E` or `mut []E` (6.20), possibly
+  in parentheses for `ref`.
+
+Any other use of `b.rows` is error **E4029**, at `rows`.
+
+Accepted, with `bodies: Pool[Body]` and `fn age_all(rows: mut []Body)`:
+`bodies.rows[0].life`, `bodies.rows.len`, `age_all(mut bodies.rows)`.
+Rejected: `bodies.len` and `bodies.rows.cap` (E4005), `let r = bodies.rows`,
+`print(bodies.rows)` and `for b in bodies.rows {` (E4029).
+
+**6.12** `a[i]` requires `a` to be an array, slice, list or string, or the rows of a pool (6.11) (otherwise **E4006**; an element of a
 string is one byte, a `u8`) and `i` to
 have an integer type (otherwise **E4006**). If `i < 0` or `i >= a.len`, the
 program stops with **R0201** before any element is read or written. This
@@ -352,6 +369,20 @@ field's expression must have the field's type (**E4001**).
 Accepted: `Particle{x: 0.0, y: 0.0, vx: 1.0, vy: 1.0}`.
 Rejected (E4008): `Particle{y: 0.0, x: 0.0, vx: 1.0, vy: 1.0}`. Rejected
 (E4001, at `true`): `Point{x: true, y: 0.0}` with `Point` of 8.2.
+
+A struct literal of a pool struct (5.9) stands only as the whole
+initializer of a `let` or `var` declaration, possibly in parentheses;
+anywhere else, as an argument, an operand or with a field or element
+selected from it, it is error **E4030**, at its name. Its pool fields are
+`alloc_pool` calls, since nothing else has a pool type without being a place
+(9.6).
+
+Accepted, with `World` a pool struct with the fields `enemies: Pool[Enemy]`
+and `score: i64`:
+`var world = World{enemies: alloc_pool(mut storage, 256), score: 0}`.
+Rejected (E4030): `print(World{enemies: alloc_pool(mut storage, 4), score: 0}.score)`,
+`inspect(World{enemies: alloc_pool(mut storage, 4), score: 0})` with
+`fn inspect(world: ref World)`.
 
 **6.16** An array literal `[e1, e2, ...]` with an expected array type must
 have exactly as many elements as the type's length; otherwise error **E4018**.
@@ -451,12 +482,12 @@ For a parameter `ref []T` or `mut []T`, the whole argument may also be one of
 these, possibly in parentheses for `ref`. Any other argument has the expected
 type `[]T`.
 
-- A place of type `[N]T` or `List[T]`.
+- A place of type `[N]T` or `List[T]`, or `b.rows` of a pool `b: Pool[T]`.
 - For `ref []T`, an array literal. Its expected type is `[n]T`, where `n` is
   the number of its elements, and 5.6 applies to that type at its `[`.
 
 The parameter is then a slice of its elements, and its length is the array's, or
-the list's length when the argument is evaluated.
+the list's or the pool's number of rows when the argument is evaluated.
 
 Accepted, prints `6`, `9` and `0`:
 

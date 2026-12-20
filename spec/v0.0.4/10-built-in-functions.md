@@ -16,6 +16,12 @@
 | `alloc_list(mut a, n)` | expected type `List[E]`; `a: mut Arena`, `n: i64` | An empty list with the capacity `n` (10.5) |
 | `append(mut l, v)` | `l: mut List[E]`, `v: E` | Adds `v` after the last element of `l`; stops with **R0504** if the length of `l` is its capacity (10.6) |
 | `clear(mut l)` | `l: mut List[E]` | Sets the length of `l` to 0 (10.6) |
+| `alloc_pool(mut a, n)` | expected type `Pool[E]`; `a: mut Arena`, `n: i64` | An empty pool with the capacity `n` (10.10) |
+| `insert(mut p, v)` | `p: mut Pool[E]`, `v: E` → `Handle[E]` | Adds `v` as the last row of `p` and gives its handle; stops with **R0506** if no slot is free (10.10) |
+| `get(p, h)` | `p: ref Pool[E]`, `h: Handle[E]` → `Option[E]` | A copy of the element `h` finds, or `None` if `h` is stale (10.10) |
+| `set(mut p, h, v)` | `p: mut Pool[E]`, `h: Handle[E]`, `v: E` → `Option[E]` | Puts `v` in place of the element `h` finds and gives that element, or gives `None` and changes nothing if `h` is stale (10.10) |
+| `remove(mut p, h)` | `p: mut Pool[E]`, `h: Handle[E]` → `Option[E]` | Removes the element `h` finds and gives it, or gives `None` and changes nothing if `h` is stale (10.10) |
+| `handle_at(p, i)` | `p: ref Pool[E]`, `i`: any integer type → `Handle[E]` | The handle of the element at row `i`; stops with **R0201** if `i < 0` or `i >= p.rows.len` (10.10) |
 | `copy_string(mut a, b)` | `a: mut Arena`, `b: ref []u8` → `str` | A string with the bytes of `b` (10.7) |
 | `is_utf8(b)` | `b: ref []u8` → `bool` | Whether the bytes of `b` are valid UTF-8 (5.12) |
 | `clock_ns()` | → `i64` | Nanoseconds from a monotonic clock (10.4) |
@@ -246,3 +252,88 @@ Rejected, in that `main`: `absolute(-3)` as a statement (E4017), `print(absolute
 `print(absolute())` (E4007), `print(absolute(mut x))` with `var x: i32 = 1` (E4021). Rejected:
 `let size = absolute(-3)` at top level (E7002), and `extern "show" fn show(text: ref str)` (E2010) and
 `extern "show" fn show(text: str)` (E4020).
+
+**10.10** Pools. `alloc_pool(mut a, n)` evaluates its arguments and then, in
+this order:
+
+1. stops with **R0501** if `n` is negative;
+2. computes the start of the slot table, `used` rounded up to a multiple of 8,
+   and its end, that start + `n` × 12; then the start of the rows, the end of
+   the slot table rounded up to a multiple of 8, and the end, that start + `n`
+   × the size of `E` (5.5);
+3. stops with **R0503** if the end is greater than the capacity;
+4. stops with **R0507** if 4,294,967,295 pools have been made in this run;
+5. sets `used` to the end and makes the pool: its pool id is one more than
+   that of the pool made before it in this run, or 1 for the first one; its
+   capacity is `n`; it has no rows; and each of its `n` slots is free and
+   was never used, with the generation 1.
+
+The numbers of step 2 are exact, as in 10.5. Pool ids are never used again,
+also after the arena closes. A pool lives as long as the arena it was taken
+from, and nothing else takes space from it.
+
+`insert(mut p, v)` evaluates the place `p`, then `v`, and then takes a slot:
+the free slot freed most recently, if there is one, otherwise the free slot
+with the lowest number that was never used. If no slot is free, it stops with
+**R0506** and changes nothing. Otherwise the slot holds `v` as the new last
+row, at the row `p.rows.len` before the call, and the result is the handle
+with the pool id of `p`, the number of the slot and its generation.
+
+`get(p, h)`, `set(mut p, h, v)` and `remove(mut p, h)` evaluate their
+arguments in order. Each first compares the pool id of `h` with that of `p`,
+and reads the slot of `h` only if they are equal. If `h` is stale for `p`
+(5.17), each gives `None` and changes nothing. Otherwise:
+
+- `get` gives `Some` of a copy of the element;
+- `set` gives `Some` of the element and puts `v` in its place, in the same
+  row and slot;
+- `remove` gives `Some` of the element and removes it. If its row `r` was not
+  the last one, the element of the last row moves to row `r` and keeps its
+  slot. The slot is freed: its generation goes up by 1, unless it was
+  4,294,967,295; then the slot is **retired** instead: it is never free
+  again, and no handle finds anything in it.
+
+`handle_at(p, i)` evaluates `p`, then `i`, stops with **R0201** if `i < 0`
+or `i >= p.rows.len`, and otherwise gives the handle of the element at row
+`i`, as `insert` gave it.
+
+Accepted, prints `2`, `7`, `1` and `9`:
+
+```text
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena world(256) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let a = insert(mut bodies, Body{life: 7})
+        let b = insert(mut bodies, Body{life: 9})
+        print(bodies.rows.len)
+        match remove(mut bodies, a) {
+            Some(body) {
+                print(body.life)
+            }
+            None {}
+        }
+        print(bodies.rows.len)
+        print(bodies.rows[0].life)
+        assert(handle_at(bodies, 0) == b)
+        match get(bodies, a) {
+            Some(body) {
+                print(0)
+            }
+            None {}
+        }
+    }
+}
+```
+
+Stops with R0506 at the second `insert`: the same with
+`alloc_pool(mut world, 1)`. Stops with R0503 at `alloc_pool`: the same with
+`arena world(63) {` (the slot table takes bytes 0 to 47, the rows 48 to 79).
+Stops with R0201 at `handle_at`: `handle_at(bodies, 2)` when it has two rows.
+Rejected: `insert(bodies, Body{life: 1})` (E4021), `get(mut bodies, a)`
+(E4021), `get(bodies, 1)` (E4001 at `1`), `insert(mut bodies, 1)` (E4001 at
+`1`), and `insert(mut bodies, Body{life: 1})` after
+`let bodies: Pool[Body] = alloc_pool(mut world, 4)` (E5003).
