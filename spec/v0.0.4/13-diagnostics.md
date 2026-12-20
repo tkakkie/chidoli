@@ -263,7 +263,7 @@ are not such cases.
 | E5008 | 3.7, 3.14 | Invalid assignment target or `mut` argument |
 | E5009 | 8.7 | A place passed as `mut` is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
-| E5011 | 8.8 | A pool's rows changed while a loop holds them |
+| E5011 | 8.8 | Rows changed in a loop that holds them |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a view, an arena or a managed type |

@@ -225,7 +225,7 @@ the statement, one in the argument's own indices included, that is error
 **E5009**, reported at the `mut`. An unreachable statement (8.6) is checked too.
 
 There is one exception. In a `let` or `var` declaration whose whole
-initializer is a literal of a pool struct (6.15), the arena arguments of the
+initializer is a literal of a pool struct (20.2), the arena arguments of the
 `alloc_pool` calls of its pool fields may overlap each other; the calls take space from the
 arena one after another, in field order. Any other place of the statement
 that overlaps one of them is still E5009: in a capacity, in another field,
