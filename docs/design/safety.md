@@ -22,7 +22,10 @@ lets it change a value the caller has already initialized: a call never
 initializes its argument (8.1 of v0.0.3). From v0.0.4 a function gets a pool,
 or a struct that holds one, as `ref` or `mut`.
 Structs that contain a `Pool` are allowed from v0.0.4, and such a struct is
-itself a managed type.
+itself a managed type: made only as the whole initializer of a declaration, by
+a struct literal whose pool fields are `alloc_pool` calls, and never assigned
+afterwards, as a pool is not. Neither is ever an element, a payload of a union,
+`Option` or `Result`, or, for such a struct, a field (`syntax-v0.0.4-rules.md`).
 
 View types cannot be placed in struct fields, nor in elements of arrays,
 lists or pools, nor in the payload of tagged unions.
@@ -46,9 +49,11 @@ conversion between `fn(ref Player)` and `fn(mut Player)`.
 ## Exclusivity rules
 
 Because a borrow lives only for the duration of a call, checking is
-completed within a single call expression. One exception from v0.0.4: a range
-`for` up to a pool's row count holds its rows for the whole loop (the syntax of
-v0.0.4). Views are created only by
+completed within a single statement (8.7 of v0.0.3). One exception from v0.0.4: a range
+`for` whose end reads `p.rows.len` holds the rows of pool `p` for its whole
+body, where `insert` and `remove` on `p`, and passing `p` or a place that
+contains it as `mut`, are errors; elements are still read and written through
+`p.rows` (`syntax-v0.0.4-rules.md`). Views are created only by
 allocation and can be neither copied nor sub-sliced, so different variables
 always refer to different memory. String literals are the exception: they may
 share memory, which is safe because they are read-only. Only variable and field paths need to be
@@ -61,8 +66,10 @@ compared.
   left side of an assignment). Different fields of a struct do not overlap;
   indices into the same array are treated as overlapping. Example:
   `foo(list[0], clear(mut list))` is rejected.
-  From v0.0.4 the one exception: the arena arguments of the `alloc_pool`
-  calls of one struct literal may name the same arena (the syntax of v0.0.4).
+  From v0.0.4 the one exception: in the struct literal that initializes a
+  struct holding pools, the arena arguments of its `alloc_pool` calls may name
+  the same arena, against each other; any other use of that arena in the
+  statement is still an error.
 - Different fields are allowed: `update(mut player.health, player.stats)`.
 - `arr[i]` and `arr[j]` cannot be proven distinct, so they cannot both be
   passed as `mut`. Pass the whole array and the indices instead:

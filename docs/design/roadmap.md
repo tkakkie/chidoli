@@ -37,9 +37,10 @@ The formatter comes first in v0.0.2 so that agents write in one layout as
 early as possible; its rules are already fixed in the v0.0.1 specification,
 so v0.0.1 samples and tests use them before the tool exists.
 
-Whole-pool duplication waits for a design that keeps a removed element's old
-handle from finding a new element, and comes no later than the version that
-needs rollback or save states; value-to-bytes built-ins come around
+Whole-pool duplication is not in v0.0.4: it waits for a design that keeps a
+removed element's old handle from finding a new element, planned no later than
+the version that needs rollback or save states. Value-to-bytes built-ins come
+around
 v0.1.0, and generated read/write functions when cross-version data is needed.
 After v0.1.0, samples move to non-game subjects such as order matching and
 audio effects.
