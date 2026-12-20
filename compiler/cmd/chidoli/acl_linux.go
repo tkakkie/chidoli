@@ -6,8 +6,12 @@ import (
 	"unsafe"
 )
 
-// On Linux the cache's mode check also bounds any ACL grants.
-func noACL(*os.File) bool { return true }
+// The cache's mode check bounds POSIX ACL grants. NFSv4 ACLs can grant
+// access beyond the mode bits, so require both NFSv4 attributes to be absent.
+func noACL(f *os.File) bool {
+	present, err := hasNFSv4ACL(f, aclXattrSize)
+	return !present && err == nil
+}
 
 const posixAccessACL = "system.posix_acl_access"
 
@@ -18,10 +22,14 @@ func hasExtendedACL(f *os.File) (bool, error) {
 	if err != nil || (present && size != 4+3*8) {
 		return present, err
 	}
+	return hasNFSv4ACL(f, aclXattrSize)
+}
+
+func hasNFSv4ACL(f *os.File, readXattr func(*os.File, string) (uintptr, bool, error)) (bool, error) {
 	// NFS and TrueNAS ZFS expose different NFSv4 ACL formats. Treat
 	// either as an extended ACL without trying to match the mode bits.
 	for _, name := range []string{"system.nfs4_acl", "system.nfs4_acl_xdr"} {
-		if _, present, err := aclXattrSize(f, name); present || err != nil {
+		if _, present, err := readXattr(f, name); present || err != nil {
 			return present, err
 		}
 	}
