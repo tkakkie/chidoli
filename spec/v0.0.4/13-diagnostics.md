@@ -334,7 +334,7 @@ row).
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
-| A slice, list, pool or pool struct without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; for a list `alloc_list`, a pool `alloc_pool`, a pool struct a struct literal. |
+| A slice, list, pool or pool struct without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct. |
 | A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
 | An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
 
