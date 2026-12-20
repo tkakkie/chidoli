@@ -104,9 +104,9 @@ links to the old file keep its old contents. If the old file has an access
 control list entry other than those its permission bits stand for, `fmt` does
 not replace it: the exit code is 2 and the file stays as it was. The entries
 are counted, not their effect, so one that grants only what the permission
-bits already grant counts too. On Linux these are the entries of the access
-list other than the owner, the owning group and other, a mask included; on
-macOS, every entry of the extended list. A file on a system or file system
+bits already grant counts too. On Linux these are all entries of the access
+list except those of the owner, the owning group and other, so a mask entry
+counts; on macOS, every entry of the extended list. A file on a system or file system
 without access control lists has none.
 
 `chidoli fmt --check <file.chi>` writes to no file. It exits with code 0 if the
