@@ -15,10 +15,9 @@ Never the author of the change. By branch:
 | `test/` | Claude Code, as on `impl/`; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
 | `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
-The description names the round-1 reviewers on a `Reviewers:` line beside
-`Tier:`, with reasons. Before round 2 (or marking ready, if none), Claude Code
-checks the list and their reports against the whole diff. A round-1 review
-found missing at any time is a move up.
+A `Reviewers:` line in the description names round-1 reviewers and why.
+Before round 2 (or ready, if none) Claude Code checks it and their reports
+against the whole diff. One found missing at any time is a move up.
 
 ## Tiers
 
