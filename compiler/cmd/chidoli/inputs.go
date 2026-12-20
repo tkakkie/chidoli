@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -29,6 +31,20 @@ type buildTools struct {
 	target     string
 }
 
+func buildEnvironment() []string {
+	// Rule 12.9. The Apple tools admitted by the inventory do not read
+	// these shell bookkeeping variables. Keep all other entries in order.
+	return slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "SHLVL", "OLDPWD":
+			return true
+		default:
+			return false
+		}
+	})
+}
+
 func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKey, bool) {
 	if o.noCache || o.sanitize || len(o.links) != 0 || tools.executable == nil {
 		return resultKey{}, false
@@ -39,9 +55,8 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 		return resultKey{}, false
 	}
 	h := sha256.New()
-	// Keep the empty link list in the existing key format.
-	fmt.Fprintf(h, "Chidoli v0.0.4/1 %s %q %q %q %t %t %t []",
-		tools.target, cc, cwd, os.Environ(),
+	fmt.Fprintf(h, "Chidoli v0.0.4/2 %s %q %q %q %t %t %t []",
+		tools.target, cc, cwd, buildEnvironment(),
 		o.virtualClock, o.record != "", o.replay != "")
 	cutoff := start.Add(-10 * time.Second)
 	f := tools.executable
@@ -53,7 +68,9 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 	if !st.ModTime().Before(cutoff) || ctime >= cutoff.UnixNano() {
 		return resultKey{}, false
 	}
-	h.Write(fileStamp(nil, f.Name(), st, ctime))
+	// Identify this compiler by its file stamp and contents, regardless
+	// of the path used to start it. The path is still checked below.
+	h.Write(fileStamp(nil, "", st, ctime))
 	if !inventory(h, cc, cutoff) {
 		return resultKey{}, false
 	}
