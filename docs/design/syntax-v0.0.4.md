@@ -1,0 +1,273 @@
+# Syntax of v0.0.4
+
+[`runtime.md`](runtime.md) fixes the direction: elements of a pool are reached
+by a copy (`get`), a write-back (`set`) or the rows themselves; no function
+returns a reference; a stale handle is a normal event, not a stop; deleting
+while iterating goes through a command buffer. This page fixes the forms it
+leaves open, so that the specification of v0.0.4 can be written. Rules and
+error codes belong to the specification. The exact scope of the rules on
+this page, and the alternatives not taken, are in
+[`syntax-v0.0.4-rules.md`](syntax-v0.0.4-rules.md).
+
+## The main forms in one program
+
+The sample of v0.0.4 ([`roadmap.md`](roadmap.md), "Samples per version"):
+bodies are spawned and deleted, and a body whose parent is gone is deleted
+too. It prints `0`, `0`, `1`, `1`, `1`, `0`, `2` and `the ship is gone`.
+
+```text
+struct Body {
+    x: i64
+    life: i64
+    parent: Option[Handle[Body]]
+}
+
+union Command {
+    Spawn(Body)
+    Remove(Handle[Body])
+}
+
+let capacity: i64 = 64
+
+fn age_all(rows: mut []Body) {
+    for i in 0..rows.len {
+        rows[i].life -= 1
+    }
+}
+
+fn is_root(body: Body) -> bool {
+    match body.parent {
+        Some(p) {
+            return false
+        }
+        None {
+            return true
+        }
+    }
+}
+
+fn parent_gone(bodies: ref Pool[Body], body: Body) -> bool {
+    match body.parent {
+        Some(p) {
+            match get(bodies, p) {
+                Some(parent) {
+                    return false
+                }
+                None {
+                    return true
+                }
+            }
+        }
+        None {
+            return false
+        }
+    }
+}
+
+// Queues the removal of each body whose life ran out or whose parent is
+// gone. A root body sheds a piece when its life reaches 4.
+fn plan(bodies: ref Pool[Body], commands: mut List[Command]) {
+    for i in 0..bodies.rows.len {
+        let body = bodies.rows[i]
+        if body.life <= 0 or parent_gone(bodies, body) {
+            append(mut commands, Command.Remove(handle_at(bodies, i)))
+        } else if body.life == 4 and is_root(body) {
+            append(mut commands, Command.Spawn(Body{x: body.x, life: 2, parent: None}))
+        }
+    }
+}
+
+// Applies the commands at the end of a frame; returns how many bodies went.
+fn apply(bodies: mut Pool[Body], commands: ref List[Command]) -> i64 {
+    var removed: i64 = 0
+    for i in 0..commands.len {
+        match commands[i] {
+            Command.Spawn(body) {
+                let piece = insert(mut bodies, body)
+            }
+            Command.Remove(h) {
+                match remove(mut bodies, h) {
+                    Some(body) {
+                        removed += 1
+                    }
+                    None {}
+                }
+            }
+        }
+    }
+    return removed
+}
+
+fn main() {
+    arena world(65536) {
+        var bodies: Pool[Body] = alloc_pool(mut world, capacity)
+        let ship = insert(mut bodies, Body{x: 0, life: 3, parent: None})
+        let gun = insert(mut bodies, Body{x: 1, life: 9, parent: Some(ship)})
+        let sight = insert(mut bodies, Body{x: 2, life: 9, parent: Some(gun)})
+        let rock = insert(mut bodies, Body{x: 5, life: 9, parent: None})
+        for frame in 0..6 {
+            arena memory(8192) {
+                var commands: List[Command] = alloc_list(mut memory, capacity)
+                age_all(mut bodies.rows)
+                plan(bodies, mut commands)
+                print(apply(mut bodies, commands))
+            }
+        }
+        print(bodies.rows.len)
+        match get(bodies, ship) {
+            Some(body) {
+                print(body.life)
+            }
+            None {
+                print("the ship is gone")
+            }
+        }
+    }
+}
+```
+
+## The forms
+
+### 1. Pools and handles
+
+- `Pool[T]` is the type of a pool, `Handle[T]` the type of a handle to one of
+  its elements. `T` is a value type ([`safety.md`](safety.md)): no view,
+  list, arena or pool, at any depth. A handle does not contain its element,
+  so a handle type may stand anywhere a value type may, also in its own
+  element type (`parent: Option[Handle[Body]]` in `Body`) and in cycles.
+- `var bodies: Pool[Body] = alloc_pool(mut world, capacity)` takes the room
+  for `capacity` elements, with the slot table, from an arena, as
+  `alloc_list` does. The pool is empty, gets a pool id that is never used
+  again, and lives as long as the arena: it follows the rules of views for
+  where it may go.
+- A pool is a managed type: it is never copied, returned or assigned. A
+  function gets it as `ref Pool[T]` or `mut Pool[T]`, and the call site
+  writes `mut` as for an arena.
+- A handle is a value type of 12 bytes: pool id, index and generation
+  ([`runtime.md`](runtime.md)). An all-zero handle, as from `zeroed()`, never
+  finds anything. Two handles of the same type can be compared with `==` and
+  `!=`, which compare all three parts; no other operator applies, and a
+  handle has no fields that a program can read.
+- Running out of pool ids stops the program. A slot whose generation reaches
+  the maximum is retired and never used again; `insert` stops only when no
+  slot is free.
+
+### 2. The operations
+
+| Written as | Result | What it does |
+| --- | --- | --- |
+| `insert(mut pool, value)` | `Handle[T]` | Adds an element as the last row. A full pool stops the program, as `append` does on a full list |
+| `get(pool, h)` | `Option[T]` | A copy of the element, or `None` if `h` is stale. It counts as an explicit copy, so `T` may contain fixed-size arrays |
+| `set(mut pool, h, value)` | `Option[T]` | Replaces the element and gives the one it replaced; gives `None` and changes nothing if `h` is stale |
+| `remove(mut pool, h)` | `Option[T]` | Removes the element and gives it; gives `None` and changes nothing if `h` is stale. The last row moves into the hole |
+| `pool.rows` | the rows | The elements themselves, in row order, as a borrow: `pool.rows[i]`, `pool.rows.len` (the number of elements), and as the argument of a `ref []T` or `mut []T` parameter. No generation check |
+| `handle_at(pool, i)` | `Handle[T]` | The handle of row `i`; `i` is typed as an index, and outside `0..pool.rows.len` it stops, as an index does |
+
+A handle is *stale* for a pool when it is of another pool, all-zero, or its
+element was removed; `get`, `set` and `remove` give `None` for each.
+
+A stale handle is a failure the program can recover from, so `set` and
+`remove` report it with `Option`, as D7 asks, and work with `ok_or` and `?`.
+The update pattern of [`runtime.md`](runtime.md) becomes:
+
+```text
+var enemy = ok_or(get(enemies, h), GameError.EnemyNotFound)?
+enemy.hp -= 10
+let old = ok_or(set(mut enemies, h, enemy), GameError.EnemyNotFound)?
+```
+
+In this example nothing between the `get` and the `set` touches `enemies`. A
+call in between that takes `enemies` as `mut` may remove the element, and
+the `set` gives `None`, or change it, and the `set` overwrites that change:
+the cost that [`runtime.md`](runtime.md) names. As with every `Option`, a
+program that names the result and never looks at it ignores the failure.
+
+`Pool`, `Handle`, `alloc_pool`, `insert`, `get`, `set`, `remove` and
+`handle_at` are predeclared names, as `List` and `append` are: no type,
+function or variable can have them.
+
+### 3. Deleting while iterating, and command buffers
+
+While a pool's rows are borrowed as an argument (`age_all(mut bodies.rows)`),
+the exclusivity rules of v0.0.2 reject, in that call, any other use of the
+pool when either use is `mut`; two `ref` uses may overlap, as
+`inspect(bodies.rows, bodies)`. A range `for` whose end is `p.rows.len`
+holds the rows of `p` for the whole loop: in its body, `insert` and `remove`
+on `p`, and passing as `mut` to a function `p` or a place that contains it
+(such as `world` for `world.enemies`), which could do either, are errors;
+reading and writing `p.rows[i]`, passing `mut p.rows`, `get`, `set` and
+`handle_at` are not, since they move no row.
+
+This catches the plain shape only. A loop whose end was read into a variable
+first, or which reaches rows through a function, can still remove while it
+walks the rows, and skips the element moved into the hole:
+
+```text
+let n = p.rows.len
+for i in 0..n {
+    if i < p.rows.len {
+        let h = handle_at(p, i)
+        let removed = remove(mut p, h)
+    }
+}
+```
+
+With three elements it leaves one alive. Nothing unsafe happens: every row
+access is checked against the current number of rows, and a handle finds only
+its own element. Rejecting every such loop would also reject the sample's
+frame loop. So the guarantee is narrower: the direct shape is an error, other
+shapes are defined and may skip an element or stop at a checked index, never
+unsafe. The specification states this limit.
+
+A command buffer is an ordinary `List` of a `union` the program declares, as
+in the sample, applied after the loop. It needs no form of its own.
+
+### 4. Parents and children
+
+A child holds `Option[Handle[Parent]]`. Whether the deletion of a parent
+deletes its children (cascade) or leaves them (orphan) is the program's
+choice, not the language's: the sample cascades by finding, in each frame,
+the children whose parent handle no longer finds anything. A self-reference
+or a cycle of parents is harmless: every handle is checked on use, and a
+removed element is never found again.
+
+### 5. Pools in structs
+
+A struct may have a `Pool` field, as D4 allows from v0.0.4. Such a struct is
+itself a managed type, never copied, returned or assigned. It is made in its
+declaration, as the whole initializer, by a struct literal whose pool fields
+are `alloc_pool` calls. A field of a struct is a value type or a `Pool`, never
+such a struct:
+
+```text
+var world = World{
+    enemies: alloc_pool(mut storage, 256),
+    bullets: alloc_pool(mut storage, 1024),
+}
+init_world(mut world)
+```
+
+The arena arguments of the `alloc_pool` calls of one struct literal may name
+the same arena; they take from it one after another, in field order. This is
+the one exception to the rule that a statement passes a variable as `mut`
+only once (8.7 of v0.0.3); nothing else in the statement may use that arena. The literal initializes `world`, so 8.1 holds, and
+`init_world(mut world)` fills its pools, as D4 says. `mut world.enemies`
+passes one field.
+
+## Not in v0.0.4
+
+Whole-pool duplication, which [`roadmap.md`](roadmap.md) places in v0.0.4.
+No form found so far keeps the guarantee that a handle never finds another
+element: copying one pool's slots into another, or an older state back into
+the same pool, can give a slot the generation of an element removed earlier,
+so that element's old handle finds the new one. It is left out until a
+design keeps that guarantee.
+
+`with_mut`, which borrows one element for a block: [`runtime.md`](runtime.md)
+adds it only if the measurements of this version call for it. `resolve`,
+which skips generation checks within a phase. Growing a pool. Value-to-bytes built-ins (around v0.1.0).
+
+Checked index types (#276): the sample passes no index of a fixed-size array
+between functions, and has no two such indices that could be mixed up, since
+relations between elements are handles. Whether they come in v0.0.4 is asked
+separately, with those counts.
