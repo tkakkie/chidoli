@@ -84,25 +84,27 @@ func (c *checker) statement(stmt ast.Stmt) {
 	case *ast.Binding:
 		t := c.resolveIn(n.Type, localType).valueContext()
 		if n.Value != nil {
+			c.initializer = ungroup(n.Value)
 			initializer := c.useValue(n.Value, t)
+			c.initializer = nil
 			if t == nil {
 				t = initializer.typ
 			}
 		} else if t == nil {
 			c.error(n.Name.Position, "E4009", "cannot determine type of local", "")
 			t = unknown
-		} else if t.view() {
+		} else if t.view() || t.managed() {
 			var help string
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind arenaKind unionKind distinctKind optionKind resultKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind
 			switch t.kind {
-			case sliceKind, listKind:
+			case sliceKind, listKind, poolKind, structKind:
 				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."
 			case stringKind:
 				help = "Write the string in the declaration: `let x = \"...\"`."
 			default:
 				panic("unexpected view type")
 			}
-			c.error(n.Name.Position, "E4022", "view declaration requires an initializer", help)
+			c.error(n.Name.Position, "E4022", "declaration requires an initializer", help)
 		}
 		c.declareLocal(n.Name, t, n)
 		c.bodyInfo.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
@@ -176,7 +178,7 @@ func (c *checker) condition(node ast.Expr) {
 // Accesses on an assignment target or mut argument must form a place,
 // including intermediate accesses. Index expressions are ordinary expressions.
 // Target accesses bypass expr, so record their types here for flow checking.
-func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
+func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bool) expression {
 	var inline [8]ast.Expr
 	stack := inline[:0]
 	for {
@@ -200,7 +202,22 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position) expression {
 						c.error(*target, "E5008", "length cannot be used as a target", "")
 						return invalid()
 					}
-					base = c.field(access, base)
+					if base.typ.kind == poolKind && access.Name.Text == "rows" && !c.constantContext() {
+						// Represent rows as a slice only for the uses in 20.1.
+						allowed := allowRows
+						if i > 0 {
+							next, field := stack[i-1].(*ast.Field)
+							allowed = !field || next.Name.Text == "len"
+						}
+						if !allowed {
+							c.error(access.Name.Position, "E4029", "rows requires indexing, length or a slice borrow", "")
+							base = invalid()
+						} else {
+							base.typ = c.sliceType(base.typ.elem)
+						}
+					} else {
+						base = c.field(access, base)
+					}
 				case *ast.Index:
 					base = c.index(access, base)
 				default:
@@ -229,7 +246,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	}
 	if base.typ.kind == structKind {
 		if field := c.fieldByName[base.typ.record][n.Name.Text]; field != nil {
-			return expression{typ: c.resolve(field.Type), local: base.local, global: base.global}
+			return expression{typ: c.resolveField(field.Type), local: base.local, global: base.global}
 		}
 	}
 	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
@@ -254,7 +271,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 
 func (c *checker) assignment(n *ast.Assign) {
 	at := anchor(n.Target)
-	left := c.accessBase(n.Target, &at)
+	left := c.accessBase(n.Target, &at, false)
 	want := unknown
 	if left.known() {
 		want = left.typ

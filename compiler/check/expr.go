@@ -153,7 +153,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.StructLiteral:
 		result = c.structLiteral(n)
 	case *ast.Field, *ast.Index:
-		return c.accessBase(n, nil)
+		return c.accessBase(n, nil, want == unknown)
 	default:
 		panic("unexpected expression syntax")
 	}
@@ -197,7 +197,7 @@ const (
 func (c *checker) matchTypes(a, b *checkedType) int {
 	if a.kind == b.kind && !(a.interned && b.interned) {
 		switch a.kind {
-		case arrayKind, sliceKind, listKind, optionKind, resultKind:
+		case arrayKind, sliceKind, listKind, poolKind, handleKind, optionKind, resultKind:
 			// Only structural comparisons can walk a type. Its shape is fixed
 			// at construction, even when its layout is still unknown.
 			pair := [2]*checkedType{a, b}
@@ -256,7 +256,7 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 			case undetermined:
 				result = undetermined
 			}
-		case sliceKind, listKind, optionKind:
+		case sliceKind, listKind, poolKind, handleKind, optionKind:
 		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind:
 			if a == b {
 				return result
@@ -295,7 +295,10 @@ func (c *checker) forbidCopy(node ast.Expr, t *checkedType) {
 	if t.kind == arenaKind {
 		help = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
 	}
-	c.error(anchor(node), "E6003", "cannot copy a view or arena", help)
+	if t.managed() {
+		help = "Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type."
+	}
+	c.error(anchor(node), "E6003", "cannot copy this place", help)
 }
 
 type copyKind uint8
@@ -314,7 +317,7 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		return copyExplicit
 	case unknownKind:
 		return copyUnknown
-	case boolKind, integerKind, floatKind, distinctKind:
+	case boolKind, integerKind, floatKind, distinctKind, handleKind:
 		return copyOrdinary
 	case unionKind, optionKind, resultKind:
 		c.layout(t)
@@ -322,9 +325,12 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 			return copyUnknown
 		}
 		return t.copyKind
-	case stringKind, sliceKind, listKind, arenaKind:
+	case stringKind, sliceKind, listKind, arenaKind, poolKind:
 		return copyForbidden
 	case structKind:
+		if t.poolStruct {
+			return copyForbidden
+		}
 	default:
 		panic("unexpected copy type")
 	}
@@ -524,7 +530,7 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 	case "%", "&", "|", "^", "~":
 		valid = t.integer()
 	case "==", "!=":
-		valid = valid || t.kind == boolKind
+		valid = valid || t.kind == boolKind || t.kind == handleKind
 		result = primitives["bool"]
 	case "<", "<=", ">", ">=":
 		result = primitives["bool"]

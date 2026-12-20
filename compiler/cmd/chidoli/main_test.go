@@ -11,10 +11,17 @@ import (
 )
 
 func TestPoolSyntaxStopsBeforeCodegen(t *testing.T) {
-	for _, tc := range []struct{ name, source string }{
-		{"Pool", "fn accept(p: ref Pool[i32]) {}\n\nfn main() {}\n"},
-		{"Handle", "fn accept(h: Option[Handle[i32]]) {}\n\nfn main() {}\n"},
-		{"insert", "fn main() {\n    let h = insert(mut p, 1)\n}\n"},
+	for _, tc := range []struct{ name, firstUse, source string }{
+		{"Pool", "Pool", "fn accept(p: ref Pool[i32]) {}\n\nfn main() {}\n"},
+		{"Handle", "Handle", "fn accept(h: Option[Handle[i32]]) {}\n\nfn main() {}\n"},
+		{"insert", "Pool", `fn main() {
+    arena storage(1024) {
+        var p: Pool[i32] = alloc_pool(mut storage, 4)
+        let h = insert(mut p, 1)
+        print(h == h)
+    }
+}
+`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -27,7 +34,7 @@ func TestPoolSyntaxStopsBeforeCodegen(t *testing.T) {
 			} {
 				var stderr bytes.Buffer
 				code := recoverInternal(&stderr, func() int { return run(args, &stderr) })
-				if code != 3 || stderr.String() != "internal error: pools and handles are not implemented: "+tc.name+"\n" {
+				if code != 3 || stderr.String() != "internal error: pools and handles are not implemented: "+tc.firstUse+"\n" {
 					t.Errorf("%s exited %d: %s", args[0], code, &stderr)
 				}
 			}
