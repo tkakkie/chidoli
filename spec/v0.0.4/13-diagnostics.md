@@ -326,7 +326,7 @@ row).
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
-| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type. |
+| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view or managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
