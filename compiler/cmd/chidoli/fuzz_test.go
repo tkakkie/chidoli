@@ -9,12 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 // FuzzSourceToC checks the in-process part of build against rules 12.3 and 15.6.
 func FuzzSourceToC(f *testing.F) {
-	root := filepath.Join("..", "..", "..", "tests", "v0.0.3")
+	root := filepath.Join("..", "..", "..", "tests", "v0.0.4")
 	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -62,9 +63,22 @@ func FuzzSourceToC(f *testing.F) {
 		var output [2]bytes.Buffer
 		var diagnostics [2]string
 		for i := range output {
-			_, diagnostic, err := sourceToC(opts, source, func() (io.Writer, error) {
-				return &output[i], nil
+			var internal bytes.Buffer
+			var err error
+			var diagnostic *check.Diagnostics
+			code := recoverInternal(&internal, func() int {
+				_, diagnostic, err = sourceToC(opts, source, func() (io.Writer, error) {
+					return &output[i], nil
+				})
+				return 0
 			})
+			if code != 0 {
+				if !strings.HasPrefix(internal.String(), "internal error: pools and handles are not implemented: ") || output[i].Len() != 0 {
+					t.Fatalf("unexpected internal error: %s", &internal)
+				}
+				diagnostics[i] = internal.String()
+				continue
+			}
 			if err != nil {
 				t.Fatalf("in-memory translation failed: %v", err)
 			}

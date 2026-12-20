@@ -358,11 +358,11 @@ func (c *checker) naming(name lexer.Token, structure bool) {
 
 func predeclared(name string) bool {
 	switch name {
-	case ast.ListName, ast.OptionName, ast.ResultName, "None":
+	case ast.ListName, ast.OptionName, ast.ResultName, ast.PoolName, ast.HandleName, "None":
 		return true
 	}
 	_, isBuiltin := builtins[name]
-	return primitives[name] != nil || namedBuiltinTypes[name] != nil || isBuiltin
+	return primitives[name] != nil || namedBuiltinTypes[name] != nil || isBuiltin || ast.IsPoolBuiltin(name)
 }
 
 func (c *checker) declare(program *ast.Program) {
@@ -616,6 +616,8 @@ func (c *checker) hiddenArguments(node ast.Type) (ast.Type, ast.Type) {
 			return n.Elem, n.Error
 		}
 	case *ast.NamedType, *ast.ArrayType, *ast.SliceType:
+	case *ast.PoolSyntaxType:
+		panic("pools and handles are not implemented: " + n.Name.Text)
 	default:
 		panic("unexpected type syntax")
 	}
@@ -702,6 +704,8 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		t = c.tagged(n.Position(), c.resolve(n.Elem), nil)
 	case *ast.ResultType:
 		t = c.tagged(n.Position(), c.resolve(n.Elem), c.resolve(n.Error))
+	case *ast.PoolSyntaxType:
+		panic("pools and handles are not implemented: " + n.Name.Text)
 	default:
 		panic("unexpected type syntax")
 	}
@@ -716,7 +720,10 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 					help = "Write `ref` before the type: `p: ref str`."
 				}
 			} else if t.view() && position == resultType {
-				help = "Let the caller allocate, and write the elements through a `mut` parameter."
+				help = "Let the caller make it, and pass it as `mut`."
+				if t.kind == stringKind {
+					help = "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."
+				}
 			}
 			c.error(node.Position(), "E4020", "type is not allowed here", help)
 			t = unknown

@@ -59,14 +59,18 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 		return err
 	}
 	info, statErr := old.Stat()
-	if err := old.Close(); err != nil {
-		return err
-	}
 	if statErr != nil {
-		return statErr
+		return errors.Join(statErr, old.Close())
 	}
 	if !sameSource(original, info) {
-		return errors.New("source changed during formatting")
+		return errors.Join(errors.New("source changed during formatting"), old.Close())
+	}
+	hasACL, aclErr := hasExtendedACL(old)
+	if err := errors.Join(aclErr, old.Close()); err != nil {
+		return err
+	}
+	if hasACL {
+		return errors.New("source has an extended access control list")
 	}
 	temp, err := os.CreateTemp(filepath.Dir(target), ".chidoli-fmt-*")
 	if err != nil {
@@ -112,7 +116,7 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 
 func sameSource(a, b os.FileInfo) bool {
 	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) &&
-		a.Mode() == b.Mode() && owner(a) == owner(b)
+		a.Mode() == b.Mode() && owner(a) == owner(b) && changed(a) == changed(b)
 }
 
 type fileOwner struct{ uid, gid int }

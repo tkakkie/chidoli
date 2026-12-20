@@ -15,6 +15,25 @@ func Check(program *ast.Program) *lexer.Diagnostic {
 	return first
 }
 
+func TestPoolNamesArePredeclared(t *testing.T) {
+	for _, name := range []string{"Pool", "Handle", "alloc_pool", "insert", "get", "set", "remove", "handle_at"} {
+		t.Run(name, func(t *testing.T) {
+			for i, source := range []string{
+				"let " + name + " = 0\nfn main() {}\n",
+				"fn main() {\n    let " + name + " = 0\n}\n",
+			} {
+				if d := Check(parse(t, source)); d == nil || d.Code != "E3002" || d.Line != i+1 || d.Column != 5+4*i {
+					t.Errorf("declaration of %s gave %+v, want E3002 at the name", name, d)
+				}
+			}
+		})
+	}
+	source := "struct Body {\n    get: i64\n}\nunion Kind {\n    Pool\n    Handle\n}\nfn main() {}\n"
+	if d := Check(parse(t, source)); d != nil {
+		t.Fatal(d.Format("test.chi"))
+	}
+}
+
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
 	return analyzeProgram(program, nil)
 }

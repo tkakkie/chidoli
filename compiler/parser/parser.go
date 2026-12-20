@@ -30,7 +30,7 @@ const (
 	helpRefArg   = "An argument for a `ref` parameter has no mark. Write `f(x)`."
 	helpMode     = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
 	helpCMode    = "A C function takes only values. Write the parameter without `ref` or `mut`."
-	helpType     = "Write the types in square brackets: `List[T]`, `Option[T]` or `Result[T, E]`."
+	helpType     = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
 	helpDistinct = "Write `type Name = distinct T`. There are no second names for a type."
 	helpExtern   = "Write the name in C first: `extern \"InitWindow\" fn init_window()`."
 	helpArm      = "`match` has no arm for all other cases. Write an arm for each case."
@@ -45,6 +45,7 @@ type parser struct {
 	indexDepth   int
 	layout       []Layout
 	externParams bool
+	poolUse      string
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -70,6 +71,7 @@ func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic
 	program := p.program()
 	program.ExprCount = p.exprCount
 	program.TokenCount = len(p.tokens)
+	program.PoolUse = p.poolUse
 	return program, nil
 }
 
@@ -306,7 +308,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
 	switch name.Text {
-	case ast.ListName, ast.OptionName, ast.ResultName:
+	case ast.ListName, ast.OptionName, ast.ResultName, ast.PoolName, ast.HandleName:
 	default:
 		*tail = &ast.NamedType{At: at, Name: name}
 		return root
@@ -318,6 +320,9 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.expectedWithHelp("expected [ after "+name.Text, helpType)
 	}
 	p.mark(p.next-1, TightBefore)
+	if (name.Text == ast.PoolName || name.Text == ast.HandleName) && p.poolUse == "" {
+		p.poolUse = name.Text
+	}
 	elem := p.parseType(true)
 	switch name.Text {
 	case ast.ListName:
@@ -327,6 +332,8 @@ func (p *parser) parseType(inside bool) ast.Type {
 	case ast.ResultName:
 		p.expectInside(",")
 		*tail = &ast.ResultType{At: at, Elem: elem, Error: p.parseType(true)}
+	case ast.PoolName, ast.HandleName:
+		*tail = &ast.PoolSyntaxType{At: at, Name: name, Elem: elem}
 	default:
 		panic("unexpected bracketed type")
 	}

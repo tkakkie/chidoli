@@ -12,7 +12,7 @@ import (
 )
 
 func header(src string) string {
-	return fmt.Sprintf("chidoli-record v0.0.3\nprogram %x\n", sha256.Sum256([]byte(src)))
+	return fmt.Sprintf("chidoli-record v0.0.4\nprogram %x\n", sha256.Sum256([]byte(src)))
 }
 
 func recordRun(t *testing.T, bin, src string, code int, out, diagnostic string, args ...string) string {
@@ -298,7 +298,7 @@ func TestRecordValidation(t *testing.T) {
 	testFile(t, "bad.chi", "?", 0600)
 	h := header("")
 	bad := []string{"", "\n",
-		strings.Replace(h, "v0.0.3", "v0.0.2", 1),
+		strings.Replace(h, "v0.0.4", "v0.0.3", 1),
 		strings.TrimSuffix(h, "\n"),
 		h[:len(h)-2] + "\n",
 		h[:len(h)-2] + "A\n",
@@ -310,7 +310,7 @@ func TestRecordValidation(t *testing.T) {
 		"call " + strings.Repeat("x", 256) + " =",
 		"call x " + strings.Repeat("1 ", 70000) + "= +0",
 		"call x " + strings.Repeat("0", 100000) + " =",
-		"program " + strings.Repeat("f", 64), "chidoli-record v0.0.3", "\x00"} {
+		"program " + strings.Repeat("f", 64), "chidoli-record v0.0.4", "\x00"} {
 		bad = append(bad, h+"clock 0\n"+s+"\n")
 	}
 	for _, s := range []string{"0x0000000", "0x000000000", "0x7f800001", "0xffc00000", "0x7ff0000000000001", "0xffffffffffffffff",

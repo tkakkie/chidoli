@@ -167,7 +167,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin, want *checkedType) exp
 	case "clock_ns":
 		return expression{typ: primitives["i64"]}
 	case "select":
-		if want != nil && want.view() {
+		if want != nil && !want.valueOrUnknown() {
 			c.error(n.Callee.Position, "E4001", "select requires a value type", "")
 			c.uncheckedArguments(n)
 			return invalid()

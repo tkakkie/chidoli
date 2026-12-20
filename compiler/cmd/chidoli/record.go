@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
 // Check without opening before the build. Repeat the path check before opening
@@ -87,7 +89,7 @@ var (
 
 func validateRecord(r *bufio.Reader) error {
 	version, err := r.ReadSlice('\n')
-	if err != nil || string(version) != "chidoli-record v0.0.3\n" {
+	if err != nil || string(version) != cgen.RecordHeader {
 		return badRecord
 	}
 	program, err := r.ReadSlice('\n')
