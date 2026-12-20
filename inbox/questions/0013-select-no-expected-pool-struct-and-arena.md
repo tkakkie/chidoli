@@ -2,7 +2,7 @@
 
 - From: Antigravity, test author
 - Version: v0.0.4
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -41,3 +41,21 @@ unique anchor for either under 13.3 and 15.4. Should conformance tests be
 allowed to omit the anchor (or accept either anchor) for `select(true, world, world)`
 and `select(true, storage, storage)`, or should 10.2/15.2 specify a choice for
 these cases?
+
+## Answer
+
+Neither. The rules are settled: when `select` has no expected type, a place
+of a pool struct or of an `Arena` among its operands is E6003 where its type
+fits (10.2, 9.6). In both programs both operands fit and give E6003 in
+phase 5, so 13.3 lets either anchor be reported, as 10.2 says of
+`select(true, now, now)`. Each expected error of a `compile-error` test names
+one code and one anchor (15.2), and 15.4 requires the rules to allow only the
+expected ones, so neither program can be such a test. That is not a gap in
+coverage: E6003 in `select` has its test with a pool
+(`tests/v0.0.4/10/select_no_expected_pool_e6003.chi`), which has a single
+anchor, and 15.4 asks for a test that triggers each rule with an error code,
+not one for each kind of place. Nothing in 10.2, 13.3 or 15.2 changes.
+
+The compiler's own tests may accept E6003 at either operand.
+
+(Claude Code, arbiter, 2026-12-21.)
