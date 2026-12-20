@@ -18,18 +18,25 @@ type checkStats struct {
 	placeVisits uint64
 }
 
+type handleFixup struct {
+	ht   *Type
+	elem TypeExpr
+}
+
 type checker struct {
-	prog       *Program
-	structs    map[string]*StructDecl
-	unions     map[string]*UnionDecl
-	distincts  map[string]*DistinctDecl
-	funcs      map[string]*FnDecl
-	externs    map[string]*ExternDecl
-	globals    map[string]*LetDecl
-	globalVals []Value
-	globalDone []bool
-	constEv    *evaluator
-	stats      checkStats
+	prog            *Program
+	structs         map[string]*StructDecl
+	unions          map[string]*UnionDecl
+	distincts       map[string]*DistinctDecl
+	funcs           map[string]*FnDecl
+	externs         map[string]*ExternDecl
+	globals         map[string]*LetDecl
+	globalVals      []Value
+	globalDone      []bool
+	constEv         *evaluator
+	stats           checkStats
+	deferHandleElem bool
+	pendingHandles  []handleFixup
 
 	curFn  *FnDecl
 	scopes []map[string]localVar
@@ -81,6 +88,7 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		g.Slot, g.IsGlobal = i, true
 		c.globals[g.Name] = g
 	}
+	c.deferHandleElem = true
 	for _, s := range prog.Structs {
 		c.resolveStruct(s)
 	}
@@ -89,6 +97,14 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	}
 	for _, d := range prog.Distincts {
 		c.resolveDistinct(d)
+	}
+	c.deferHandleElem = false
+	for len(c.pendingHandles) > 0 {
+		batch := c.pendingHandles
+		c.pendingHandles = nil
+		for _, f := range batch {
+			f.ht.Elem = c.resolveType(f.elem)
+		}
 	}
 	for _, g := range prog.Globals {
 		c.resolveGlobal(g)
@@ -205,6 +221,15 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		return NewOptionType(c.resolveType(t.Elem))
 	case *ResultTypeExpr:
 		return NewResultType(c.resolveType(t.Ok), c.resolveType(t.Err))
+	case *PoolTypeExpr:
+		return NewPoolType(c.resolveType(t.Elem))
+	case *HandleTypeExpr:
+		if c.deferHandleElem {
+			ht := NewHandleType(nil)
+			c.pendingHandles = append(c.pendingHandles, handleFixup{ht: ht, elem: t.Elem})
+			return ht
+		}
+		return NewHandleType(c.resolveType(t.Elem))
 	default:
 		panic(fmt.Sprintf("unexpected TypeExpr: %T", te))
 	}
@@ -296,6 +321,9 @@ func (c *checker) checkStmt(st Stmt) {
 		}
 		if typ == nil {
 			failf("cannot infer type for %q at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
+		}
+		if typ.Kind == TyPoolRows {
+			failf("invalid use of pool rows at %d:%d", s.Pos.Line, s.Pos.Col)
 		}
 		s.ResolvedType = typ
 		s.Slot = c.addLocal(s.Name, typ)
@@ -565,7 +593,14 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		}
 	case *FieldExpr:
 		bt := c.checkExpr(x.Base, nil)
-		if (bt.Kind == TyArray || bt.Kind == TySlice || bt.Kind == TyList || bt.Kind == TyStr) && x.Field == "len" {
+		if bt.Kind == TyPool {
+			if x.Field != "rows" {
+				failf("unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+			}
+			x.IsRows, x.Typ = true, NewPoolRowsType(bt.Elem)
+			return x.Typ
+		}
+		if (bt.Kind == TyArray || bt.Kind == TySlice || bt.Kind == TyList || bt.Kind == TyStr || bt.Kind == TyPoolRows) && x.Field == "len" {
 			x.IsLen, x.Typ = true, TypeI64
 			return TypeI64
 		}
@@ -579,7 +614,7 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		bt := c.checkExpr(x.Base, nil)
 		c.checkDefaultExpected(x.Index, TypeI64)
 		switch bt.Kind {
-		case TyArray, TySlice, TyList:
+		case TyArray, TySlice, TyList, TyPoolRows:
 			x.Typ = bt.Elem
 		case TyStr:
 			x.Typ = TypeU8
@@ -730,9 +765,6 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		c.checkExpr(call.Args[0], dt.Base)
 		return dt
 	}
-	if kind, ok := builtinByName[call.Name]; ok {
-		return c.checkBuiltin(call, kind, expected)
-	}
 	if x, ok := c.externs[call.Name]; ok {
 		requireArgs(call, len(x.Params))
 		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType
@@ -741,20 +773,23 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		}
 		return x.ReturnType
 	}
-	fn, ok := c.funcs[call.Name]
-	if !ok {
-		failf("undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
-	}
-	requireArgs(call, len(fn.Params))
-	call.Kind, call.Fn, call.Typ = CallUser, fn, fn.ReturnType
-	for i, arg := range call.Args {
-		if fn.Params[i].Mode != ModeNone && fn.ParamTypes[i].Kind == TySlice {
-			c.checkSliceArg(arg, fn.ParamTypes[i], fn.Params[i].Mode == ModeRef)
-		} else {
-			c.checkExpr(arg, fn.ParamTypes[i])
+	if fn, ok := c.funcs[call.Name]; ok {
+		requireArgs(call, len(fn.Params))
+		call.Kind, call.Fn, call.Typ = CallUser, fn, fn.ReturnType
+		for i, arg := range call.Args {
+			if fn.Params[i].Mode != ModeNone && fn.ParamTypes[i].Kind == TySlice {
+				c.checkSliceArg(arg, fn.ParamTypes[i], fn.Params[i].Mode == ModeRef)
+			} else {
+				c.checkExpr(arg, fn.ParamTypes[i])
+			}
 		}
+		return fn.ReturnType
 	}
-	return fn.ReturnType
+	if kind, ok := builtinByName[call.Name]; ok {
+		return c.checkBuiltin(call, kind, expected)
+	}
+	failf("undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+	return nil
 }
 
 func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *Type {
@@ -771,7 +806,11 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		case argMut:
 			c.checkExpr(call.Args[i], p.typ)
 		case argRef:
-			c.checkSliceArg(call.Args[i], p.typ, true)
+			if p.typ != nil && p.typ.Kind == TySlice {
+				c.checkSliceArg(call.Args[i], p.typ, true)
+			} else {
+				c.checkExpr(call.Args[i], p.typ)
+			}
 		default:
 			panic(fmt.Sprintf("unexpected argMode: %d", p.mode))
 		}
@@ -851,6 +890,41 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		call.Typ = TypeStr
 	case CallIsUTF8:
 		call.Typ = TypeBool
+	case CallAllocPool:
+		if expected == nil || expected.Kind != TyPool {
+			failf("%s() without expected pool type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+		}
+		call.Typ = expected
+		c.checkExpr(args[1], TypeI64)
+	case CallInsert:
+		pt := args[0].GetType()
+		if pt == nil || pt.Kind != TyPool {
+			failf("insert() target is not a pool at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		c.checkExpr(args[1], pt.Elem)
+		call.Typ = NewHandleType(pt.Elem)
+	case CallGet, CallRemove:
+		pt := args[0].GetType()
+		if pt == nil || pt.Kind != TyPool {
+			failf("%s() target is not a pool at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+		}
+		c.checkExpr(args[1], NewHandleType(pt.Elem))
+		call.Typ = NewOptionType(pt.Elem)
+	case CallSet:
+		pt := args[0].GetType()
+		if pt == nil || pt.Kind != TyPool {
+			failf("set() target is not a pool at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		c.checkExpr(args[1], NewHandleType(pt.Elem))
+		c.checkExpr(args[2], pt.Elem)
+		call.Typ = NewOptionType(pt.Elem)
+	case CallHandleAt:
+		pt := args[0].GetType()
+		if pt == nil || pt.Kind != TyPool {
+			failf("handle_at() target is not a pool at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		c.checkDefaultExpected(args[1], TypeI64)
+		call.Typ = NewHandleType(pt.Elem)
 	default:
 		panic(fmt.Sprintf("unexpected built-in CallKind: %d", kind))
 	}

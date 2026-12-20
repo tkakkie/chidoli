@@ -109,6 +109,14 @@ type ResultTypeExpr struct {
 	Ok, Err TypeExpr
 	Pos     Pos
 }
+type PoolTypeExpr struct {
+	Elem TypeExpr
+	Pos  Pos
+}
+type HandleTypeExpr struct {
+	Elem TypeExpr
+	Pos  Pos
+}
 
 func (*NamedTypeExpr) typeExprNode()  {}
 func (*ArrayTypeExpr) typeExprNode()  {}
@@ -116,6 +124,8 @@ func (*SliceTypeExpr) typeExprNode()  {}
 func (*ListTypeExpr) typeExprNode()   {}
 func (*OptionTypeExpr) typeExprNode() {}
 func (*ResultTypeExpr) typeExprNode() {}
+func (*PoolTypeExpr) typeExprNode()   {}
+func (*HandleTypeExpr) typeExprNode() {}
 
 type Stmt interface{ stmtNode() }
 
@@ -272,6 +282,7 @@ type FieldExpr struct {
 	Pos        Pos
 	Typ        *Type
 	IsLen      bool
+	IsRows     bool
 	FieldIdx   int
 	placeState uint8
 }
@@ -317,6 +328,12 @@ const (
 	CallSaturatingAdd
 	CallSaturatingSub
 	CallSaturatingMul
+	CallAllocPool
+	CallInsert
+	CallGet
+	CallSet
+	CallRemove
+	CallHandleAt
 )
 
 type CallExpr struct {

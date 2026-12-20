@@ -1,0 +1,91 @@
+// rule: 5.17, 5.4
+// expect: run
+// stdout:
+// 10
+// 20
+// 42
+// 10
+// end
+struct Body {
+    life: i64
+    parent: Option[Handle[Body]]
+}
+
+struct Node {
+    val: i64
+    edge: Option[Handle[Edge]]
+}
+
+struct Edge {
+    to: Handle[Node]
+}
+
+union Link {
+    Empty
+    To(Handle[Body])
+}
+
+fn main() {
+    arena world(512) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let root = insert(mut bodies, Body{life: 10, parent: None})
+        let child = insert(mut bodies, Body{life: 20, parent: Some(root)})
+        match get(bodies, child) {
+            Some(c) {
+                match c.parent {
+                    Some(p) {
+                        match get(bodies, p) {
+                            Some(pb) {
+                                print(pb.life)
+                            }
+                            None {}
+                        }
+                    }
+                    None {}
+                }
+                print(c.life)
+            }
+            None {}
+        }
+
+        var nodes: Pool[Node] = alloc_pool(mut world, 4)
+        var edges: Pool[Edge] = alloc_pool(mut world, 4)
+        let n1 = insert(mut nodes, Node{val: 42, edge: None})
+        let e1 = insert(mut edges, Edge{to: n1})
+        let n2 = insert(mut nodes, Node{val: 99, edge: Some(e1)})
+        match get(nodes, n2) {
+            Some(node) {
+                match node.edge {
+                    Some(eh) {
+                        match get(edges, eh) {
+                            Some(edge) {
+                                match get(nodes, edge.to) {
+                                    Some(target) {
+                                        print(target.val)
+                                    }
+                                    None {}
+                                }
+                            }
+                            None {}
+                        }
+                    }
+                    None {}
+                }
+            }
+            None {}
+        }
+
+        let link = Link.To(root)
+        match link {
+            Link.Empty {}
+            Link.To(bh) {
+                match get(bodies, bh) {
+                    Some(b) {
+                        print(b.life)
+                    }
+                    None {}
+                }
+            }
+        }
+    }
+}
