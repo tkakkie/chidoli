@@ -98,7 +98,8 @@ canonical layout. For a file that already has it, it writes nothing, needs no
 permission to write and exits with code 0. Otherwise it writes the new
 contents to a new file in the same directory, with the permission bits, owner and group of the old one,
 and then gives it the old one's name. If `fmt` may not write to the old file itself, or any step
-fails (setting the owner or group included), the exit code is 2 and the old file stays as it was. If the path is a
+fails (setting the owner or group included), the exit code is 2, the old file stays as it was and the new file, if it
+was made, is removed again. If the path is a
 symbolic link, all this is about the file it leads to, and the link stays. Other hard
 links to the old file keep its old contents. If the old file has an access
 control list entry other than those its permission bits stand for, `fmt` does
