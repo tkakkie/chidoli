@@ -1850,7 +1850,9 @@ v0.0.4/10/filled_non_array_with_zeroed.chi
 v0.0.4/10/filled_wrong_arity_no_expected.chi
 v0.0.4/10/get_extra_mut_e4021.chi
 v0.0.4/10/get_wrong_handle_e4001.chi
+v0.0.4/10/handle_at_bool_index_e4001.chi
 v0.0.4/10/handle_at_extra_mut_e4021.chi
+v0.0.4/10/handle_at_float_index_e4001.chi
 v0.0.4/10/insert_let_pool_e5003.chi
 v0.0.4/10/insert_missing_mut_e4021.chi
 v0.0.4/10/insert_wrong_value_e4001.chi
