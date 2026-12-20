@@ -16,7 +16,7 @@ checking without building (`chidoli check`), and C output.
 
 New in v0.0.4: pools of elements reached through generational handles
 (`Pool[T]`, `Handle[T]`), structs that hold pools, and the check against
-removing from a pool while a loop walks its rows.
+removing from a pool in a range `for` whose end reads the number of its rows.
 
 ## 1.2 Not included
 
@@ -27,7 +27,8 @@ errors.
 | Feature | Comes in |
 | --- | --- |
 | Types for the index of one array, with a range that is checked once | decided separately |
-| Copying a whole pool, borrowing one element of a pool for a block, growing a pool | not scheduled |
+| Copying a whole pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
+| Built-ins that turn values into bytes | about v0.1.0 |
 | SoA, math types | v0.0.5 |
 | Modules, imports, visibility, generics, multiple files | v0.0.6 |
 | Structs, strings and pointers as parameters or results of C functions | v0.0.6 |
