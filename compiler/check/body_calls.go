@@ -149,7 +149,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		}
 	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList, builtin.AllocatePool:
 		return c.allocation(n, entry, want)
-	case builtin.PoolElement, builtin.PoolHandle, builtin.PoolSet, builtin.PoolIndex:
+	case builtin.PoolElement, builtin.PoolGet, builtin.PoolSet, builtin.PoolRemove, builtin.PoolIndex:
 		return c.poolCall(n, entry)
 	case builtin.Append, builtin.Clear:
 		list := c.builtinArgument(n, entry, 0, nil, false)
@@ -201,7 +201,7 @@ func (c *checker) poolCall(n *ast.Call, b builtin.Function) expression {
 		if c.builtinArgument(n, b, 1, elem, true).known() && p.known() {
 			return expression{typ: h}
 		}
-	case builtin.PoolHandle, builtin.PoolSet:
+	case builtin.PoolGet, builtin.PoolSet, builtin.PoolRemove:
 		ok := c.builtinArgument(n, b, 1, h, true).known()
 		if b.Op == builtin.PoolSet {
 			ok = c.builtinArgument(n, b, 2, elem, true).known() && ok

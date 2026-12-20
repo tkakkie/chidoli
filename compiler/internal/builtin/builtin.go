@@ -24,8 +24,9 @@ const (
 	AllocateList
 	AllocatePool
 	PoolElement
-	PoolHandle
+	PoolGet
 	PoolSet
+	PoolRemove
 	PoolIndex
 	Append
 	Clear
@@ -89,9 +90,9 @@ var functions = map[string]Function{
 	"alloc_list":     {Op: AllocateList, Arity: 2, Params: [2]Param{MutArena}},
 	"alloc_pool":     {Op: AllocatePool, Arity: 2, Params: [2]Param{MutArena}},
 	"insert":         {Op: PoolElement, Arity: 2, Params: [2]Param{MutPool}},
-	"get":            {Op: PoolHandle, Arity: 2, Params: [2]Param{RefPool}},
+	"get":            {Op: PoolGet, Arity: 2, Params: [2]Param{RefPool}},
 	"set":            {Op: PoolSet, Arity: 3, PreservesRows: true, Params: [2]Param{MutPool}},
-	"remove":         {Op: PoolHandle, Arity: 2, Params: [2]Param{MutPool}},
+	"remove":         {Op: PoolRemove, Arity: 2, Params: [2]Param{MutPool}},
 	"handle_at":      {Op: PoolIndex, Arity: 2, Params: [2]Param{RefPool}},
 	"append":         {Op: Append, Arity: 2, NoResult: true, Params: [2]Param{MutList}},
 	"clear":          {Op: Clear, Arity: 1, NoResult: true, Params: [2]Param{MutList}},
@@ -103,7 +104,12 @@ var functions = map[string]Function{
 func Lookup(name string) Function { return functions[name] }
 
 func (f Function) UsesPool() bool {
-	return f.Op == AllocatePool || f.Op == PoolElement || f.Op == PoolHandle || f.Op == PoolSet || f.Op == PoolIndex
+	switch f.Op {
+	case AllocatePool, PoolElement, PoolGet, PoolSet, PoolRemove, PoolIndex:
+		return true
+	default:
+		return false
+	}
 }
 
 func (f Function) Param(i int) Param {

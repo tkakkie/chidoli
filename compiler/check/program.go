@@ -36,15 +36,16 @@ const (
 
 func BoolType() Type { return Type{primitives["bool"]} }
 
-func (t Type) Kind() TypeKind   { return t.t.kind }
-func (t Type) Bits() int        { return t.t.bits }
-func (t Type) Unsigned() bool   { return t.t.unsigned }
-func (t Type) Elem() Type       { return Type{t.t.elem} }
-func (t Type) Underlying() Type { return Type{t.t.underlying()} }
-func (t Type) Length() int64    { return t.t.length }
-func (t Type) Size() int64      { return t.t.size }
-func (t Type) Align() int64     { return t.t.align }
-func (t Type) Depth() int       { return t.t.depth }
+func (t Type) Kind() TypeKind     { return t.t.kind }
+func (t Type) Bits() int          { return t.t.bits }
+func (t Type) Unsigned() bool     { return t.t.unsigned }
+func (t Type) Elem() Type         { return Type{t.t.elem} }
+func (t Type) Underlying() Type   { return Type{t.t.underlying()} }
+func (t Type) Length() int64      { return t.t.length }
+func (t Type) Size() int64        { return t.t.size }
+func (t Type) Align() int64       { return t.t.align }
+func (t Type) Depth() int         { return t.t.depth }
+func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
 func (t Type) Name() string {
 	if t.t.kind == unionKind {
 		return t.t.union.Name.Text

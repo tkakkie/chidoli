@@ -47,6 +47,12 @@ var cReplayBegin string
 //go:embed runtime/stack.c
 var cStack string
 
+//go:embed runtime/handle.c
+var cHandle string
+
+//go:embed runtime/pool.c
+var cPool string
+
 // The ordinary run emits the preamble before the program and start, return,
 // main, signals and stack setup after it. Recording and replay add the trace
 // header, shared helpers and mode-specific helpers after the preamble. Both use
@@ -72,7 +78,14 @@ func (g *generator) runtime() (string, string) {
 		}
 	}
 	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails)
-	return preamble + trace + mode, cStart + finish + cReturn + main + cSignals + begin + cStack
+	var handles, pools string
+	if g.hasHandle || g.poolCount != 0 {
+		handles = cHandle
+	}
+	if g.poolCount != 0 {
+		pools = cPool
+	}
+	return preamble + trace + mode + handles + pools, cStart + finish + cReturn + main + cSignals + begin + cStack
 }
 
 func fillRuntimePlaceholder(source, placeholder, value string) string {

@@ -56,7 +56,7 @@ type Program struct {
 	ExprCount int
 	// TokenCount includes line endings and EOF.
 	TokenCount int
-	// PoolUse marks syntax awaiting C translation.
+	// PoolUse names the first use of pool or handle syntax, if any.
 	PoolUse string
 }
 
