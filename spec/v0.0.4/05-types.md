@@ -195,8 +195,8 @@ Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 `worlds: Pool[World]` at `World`, a field `world: World`, and
 `var o: Option[World]` at `World`.
 
-**5.11** A view type and a managed type have a size of their own, used
-by 11.3 only, and for a pool struct also by 5.6: 16 bytes for `[]T` and `str`, 24 for `List[T]`, 40 for
+**5.11** A view type and a managed type have a size of their own, used by 11.3 and 14.3
+only, and for a pool struct also by 5.6: 16 bytes for `[]T` and `str`, 24 for `List[T]`, 40 for
 `Pool[T]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The
 elements are not part of it.
