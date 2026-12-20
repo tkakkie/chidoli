@@ -52,8 +52,8 @@ Because a borrow lives only for the duration of a call, checking is
 completed within a single statement (8.7 of v0.0.3). One exception from v0.0.4: a range
 `for` whose end reads `p.rows.len` holds the rows of pool `p` for its whole
 body, where `insert` and `remove` on `p`, and passing `p` or a place that
-contains it as `mut`, are errors; elements are still read and written through
-`p.rows` (`syntax-v0.0.4-rules.md`). Views are created only by
+contains it as `mut`, are errors; reading and writing `p.rows[i]` and passing
+`mut p.rows` are not (`syntax-v0.0.4-rules.md`). Views are created only by
 allocation and can be neither copied nor sub-sliced, so different variables
 always refer to different memory. String literals are the exception: they may
 share memory, which is safe because they are read-only. Only variable and field paths need to be
