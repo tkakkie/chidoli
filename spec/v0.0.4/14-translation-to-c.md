@@ -316,14 +316,17 @@ retired. Pools never share entries, and the generated code reads none of them
 itself.
 
 - `alloc_pool(mut a, n)`: evaluate the arguments into temporaries; check that
-  `n` is not negative (R0501); allocate the slot table, `n` entries of
-  `chd_slot`, as 14.13 says but at a multiple of 8, then the rows, `n` elements
-  of `T`, the same way; stop with R0503 if either does not fit, before
-  anything changes; check that the number of pools made is less than
-  4,294,967,295 (R0507); add 1 to it, and give the pool `{rows, slots, 0, n,
-  number, ...}` with every slot free, never used and of the generation 1.
-  The arena's capacity is at most 1 GiB (11.6), so `n` and every slot and row
-  number fit in a `uint32_t`.
+  `n` is not negative (R0501). In `int64_t` temporaries, without changing the
+  arena: `s` is `a->used` rounded up to a multiple of 8; stop with R0503 if
+  `s > a->cap` or `n > (a->cap - s) / 12`; `r` is `s + n * 12` rounded up to a
+  multiple of 8; stop with R0503 if `r > a->cap` or
+  `n > (a->cap - r) / sizeof(T)`. Then check that the number of pools made is
+  less than 4,294,967,295 (R0507). Only then set `a->used` to
+  `r + n * sizeof(T)`, add 1 to the number of pools made, and give the pool
+  `{(T *)(a->base + r), (chd_slot *)(a->base + s), 0, n, number, ...}` with
+  every slot free, never used and of the generation 1. Because of the checks,
+  nothing here overflows, and since an arena has at most 1 GiB (11.6), `n` and
+  every slot and row number fit in a `uint32_t`.
 - `insert`, `get`, `set`, `remove` and `handle_at` evaluate their arguments
   into temporaries in order, the pool to a pointer, and then call a function
   of the runtime that does what 10.10 says, with `chd_stop` for R0506 and
