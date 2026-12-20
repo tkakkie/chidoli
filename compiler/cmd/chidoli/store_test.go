@@ -7,6 +7,7 @@ import (
 	"hash"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -54,17 +55,19 @@ func setupResults(t *testing.T) string {
 	testFile(t, "calls", "", 0600)
 	prior := inventory
 	t.Cleanup(func() { inventory = prior })
-	inventory = func(h hash.Hash, cc string, _ time.Time) bool {
-		for _, name := range []string{cc, "ld"} {
-			b, err := os.ReadFile(name)
-			if err != nil {
-				return false
-			}
-			fmt.Fprintf(h, "%q", b)
-		}
-		return true
-	}
+	inventory = fixtureInventory
 	return dir + "/chidoli"
+}
+
+func fixtureInventory(h hash.Hash, cc string, _ time.Time) bool {
+	for _, name := range []string{cc, "ld"} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			return false
+		}
+		fmt.Fprintf(h, "%q", b)
+	}
+	return true
 }
 
 func buildResult(t *testing.T, out string, flags ...string) {
@@ -142,6 +145,59 @@ func TestResultReuse(t *testing.T) {
 	}
 	buildResult(t, "rebuilt")
 	requireFileContents(t, "calls", "xxx")
+}
+
+// Rule 12.9. Start fresh processes so each pins its executable at startup.
+func TestResultInvocation(t *testing.T) {
+	const helper = "CHIDOLI_RESULT_INVOCATION_HELPER"
+	if cache := os.Getenv(helper); cache != "" {
+		// Age the fixture without waiting for the real cache cutoff.
+		processStart = processStart.Add(time.Hour)
+		inventory = fixtureInventory
+		t.Setenv("XDG_CACHE_HOME", cache)
+		buildResult(t, "out")
+		return
+	}
+
+	dir := setupResults(t)
+	testFile(t, os.Getenv("CC"), fixtureCC+"printf '%s\\n' \"$SDKROOT\" >> sdks\n", 0700)
+	t.Setenv(helper, filepath.Dir(dir))
+	t.Setenv("SDKROOT", "first-sdk")
+	t.Setenv("SHLVL", "1")
+	t.Setenv("OLDPWD", "/first-directory")
+	t.Setenv("_", "/first-command")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe = testFile(t, "compiler", string(image), 0700)
+	alias := "other-compiler"
+	if err := os.Link(exe, alias); err != nil {
+		t.Fatal(err)
+	}
+	build := func(path string, n int, calls string) {
+		t.Helper()
+		if out, err := exec.Command("./"+path, "-test.run=^TestResultInvocation$").CombinedOutput(); err != nil {
+			t.Fatalf("build through %q: %v\n%s", path, err, out)
+		}
+		resultEntries(t, dir, n)
+		requireFileContents(t, "calls", calls)
+	}
+	build(exe, 1, "x")
+	build(alias, 1, "x")
+	t.Setenv("SHLVL", "2")
+	build(alias, 1, "x")
+	t.Setenv("OLDPWD", "/other-directory")
+	build(alias, 1, "x")
+	t.Setenv("SDKROOT", "other-sdk")
+	build(alias, 2, "xx")
+	t.Setenv("_", "/other-command")
+	build(alias, 3, "xxx")
+	requireFileContents(t, "sdks", "first-sdk\nother-sdk\nother-sdk\n")
 }
 
 // Rule 12.9 permits compiling both the link input and the generated C on every invocation.
@@ -558,7 +614,7 @@ func TestResultKey(t *testing.T) {
 			t.Error("virtual clock ignored")
 		}
 	})
-	legacyKey := func(t *testing.T, image string) resultKey {
+	expectedKey := func(t *testing.T, image string) resultKey {
 		t.Helper()
 		cwd, err := os.Getwd()
 		if err != nil {
@@ -569,9 +625,9 @@ func TestResultKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := sha256.New()
-		fmt.Fprintf(h, "Chidoli v0.0.4/1 %s %q %q %q %t %t %t %q",
-			tools.target, tools.cc, cwd, os.Environ(), false, false, false, options{}.links)
-		h.Write(fileStamp(nil, tools.executable.Name(), st, changed(st)))
+		fmt.Fprintf(h, "Chidoli v0.0.4/2 %s %q %q %q false false false []",
+			tools.target, tools.cc, cwd, buildEnvironment())
+		h.Write(fileStamp(nil, "", st, changed(st)))
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {
 			t.Fatal("fixture inventory failed")
 		}
@@ -581,9 +637,9 @@ func TestResultKey(t *testing.T) {
 		h.Write(source[:])
 		return resultKey(h.Sum(nil))
 	}
-	t.Run("legacy unlinked key", func(t *testing.T) {
-		if want := legacyKey(t, compilerImage); base != want {
-			t.Errorf("unlinked key = %x, want legacy key %x", base, want)
+	t.Run("unlinked key format", func(t *testing.T) {
+		if want := expectedKey(t, compilerImage); base != want {
+			t.Errorf("unlinked key = %x, want %x", base, want)
 		}
 	})
 	record, replay := key(tools, options{record: "trace"}), key(tools, options{replay: "trace"})
@@ -632,10 +688,10 @@ func TestResultKey(t *testing.T) {
 		got := key(tools, options{})
 		// A rewrite also changes the stamp. Use the post-rewrite stamp
 		// in both reference keys so that only the image digest varies.
-		if want := legacyKey(t, newImage); got != want {
+		if want := expectedKey(t, newImage); got != want {
 			t.Errorf("rewritten compiler key = %x, want %x", got, want)
 		}
-		if got == legacyKey(t, compilerImage) {
+		if got == expectedKey(t, compilerImage) {
 			t.Error("compiler digest ignored")
 		}
 	})
