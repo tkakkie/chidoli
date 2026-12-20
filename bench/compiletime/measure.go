@@ -191,12 +191,8 @@ func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
 		if d.IsDir() {
 			return os.MkdirAll(dst, 0o755)
 		}
-		if !strings.HasSuffix(d.Name(), ".go") {
+		if !d.Type().IsRegular() {
 			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -205,18 +201,23 @@ func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
 		if err := os.WriteFile(dst, data, 0o644); err != nil {
 			return err
 		}
+		if !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
 		pkg := filepath.Dir(rel)
-		if !strings.HasSuffix(d.Name(), "_test.go") {
-			match, err := build.Default.MatchFile(filepath.Dir(path), d.Name())
-			if err != nil {
-				return err
-			}
-			if match {
-				pkgSize[pkg] += info.Size()
-				if info.Size() > pkgBestSize[pkg] || pkgBestFile[pkg] == "" {
-					pkgBestSize[pkg] = info.Size()
-					pkgBestFile[pkg] = dst
-				}
+		match, err := build.Default.MatchFile(filepath.Dir(path), d.Name())
+		if err != nil {
+			return err
+		}
+		if match {
+			pkgSize[pkg] += info.Size()
+			if info.Size() > pkgBestSize[pkg] || pkgBestFile[pkg] == "" {
+				pkgBestSize[pkg] = info.Size()
+				pkgBestFile[pkg] = dst
 			}
 		}
 		return nil
