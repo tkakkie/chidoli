@@ -172,7 +172,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4030 | The struct name of the literal |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
-| E5009 | The `mut` of the argument |
+| E5009, E5011 | The `mut` of the argument |
 | E5005 | The closing `}` of the function body |
 | E5006 | The first token of the unreachable statement |
 | E5007 | The `break` or `continue` |
@@ -263,6 +263,7 @@ are not such cases.
 | E5008 | 3.7, 3.14 | Invalid assignment target or `mut` argument |
 | E5009 | 8.7 | A place passed as `mut` is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
+| E5011 | 8.8 | A pool's rows changed while a loop holds them |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.6 | Copy of a view, an arena or a managed type |

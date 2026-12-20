@@ -222,6 +222,13 @@ If the path of a `mut` argument overlaps the path of any other place used in
 the statement, one in the argument's own indices included, that is error
 **E5009**, reported at the `mut`. An unreachable statement (8.6) is checked too.
 
+There is one exception. In a `let` or `var` declaration whose whole
+initializer is a literal of a pool struct (6.15), the arena arguments of its
+`alloc_pool` calls may overlap each other; the calls take space from the
+arena one after another, in field order. Any other place of the statement
+that overlaps one of them is still E5009: in a capacity, in another field,
+or outside the literal.
+
 To use a value of the place in the same statement, bind it with `let` first.
 
 Accepted:
@@ -264,3 +271,68 @@ Rejected (E5009, at the first `mut`), in that `main` with
   `let x = v[n] + take(mut n)`
 - `pair(mut v[0], mut v[1])` with `fn pair(a: mut i32, b: mut i32)`
 - `if take(mut n) > 0 and n < 5 {}`
+
+Accepted, with `World` a pool struct with the fields `enemies: Pool[Enemy]`
+and `bullets: Pool[Bullet]`:
+
+```text
+var world = World{
+    enemies: alloc_pool(mut storage, 256),
+    bullets: alloc_pool(mut storage, 1024),
+}
+```
+
+Rejected (E5009, at the second `mut`): `enemies: alloc_pool(mut storage, pick(mut storage))`
+in that literal, with `fn pick(a: mut Arena) -> i64`.
+
+**8.8** Rows held by a loop. A range `for` whose end reads `b.rows.len` for a
+place `b` of a pool type, anywhere in the expression (`0..b.rows.len`,
+`0..(b.rows.len)` and `0..b.rows.len - 1` alike), **holds the rows** of `b`
+in its whole body: its block, with the blocks, arms and `defer` calls nested
+in it. Where it holds them, these are error **E5011**, reported at the `mut`:
+
+- `insert` or `remove` whose pool argument has the path of `b`;
+- a `mut` argument of a function declared in the program whose path is the
+  path of `b` or a first part of it, such as `world` while `world.enemies`
+  is held.
+
+Everything else is allowed, since nothing else adds or removes rows: reading
+and writing `b.rows[i]`, passing `mut b.rows`, `mut b.rows[i]` or a part of a
+row, `get`, `set` and `handle_at` on `b`, and passing as `mut` a place that
+does not overlap `b`, such as `world.bullets`.
+
+This catches the direct shape only. A loop of another shape, such as one
+whose end was read into a variable first, or one that reaches the pool
+through a function, may remove elements while it walks the rows. It then
+does not visit the element moved into the row of a removed one (10.10), or
+stops with R0201 at an index past the last row; it never reads outside the
+rows, and a handle finds only its own element.
+
+Accepted, prints `5`:
+
+```text
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena world(1024) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 8)
+        let a = insert(mut bodies, Body{life: 1})
+        for i in 0..bodies.rows.len {
+            bodies.rows[i].life -= 1
+            let h = handle_at(bodies, i)
+            let old = set(mut bodies, h, Body{life: 5})
+        }
+        print(bodies.rows[0].life)
+    }
+}
+```
+
+Rejected (E5011), each in the body of that loop: `let gone = remove(mut
+bodies, h)`, `let more = insert(mut bodies, Body{life: 1})`, and
+`refill(mut bodies)` with `fn refill(b: mut Pool[Body])`. With `world` a
+pool struct and the loop `for i in 0..world.enemies.rows.len {`:
+`spawn(mut world)` with `fn spawn(w: mut World)` is rejected (E5011), and
+`fire(mut world.bullets)` with `fn fire(b: mut Pool[Bullet])` is accepted.
+
