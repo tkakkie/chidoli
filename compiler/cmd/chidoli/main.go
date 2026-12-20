@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -271,8 +272,23 @@ func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
 		return 1
 	}
+	return writeCheckNotices(opts.source, notices, stdout, stderr)
+}
+
+func writeCheckNotices(path string, notices []check.Notice, stdout, stderr io.Writer) (code int) {
+	if len(notices) == 0 {
+		return 0
+	}
+	out := bufio.NewWriter(stdout)
+	defer func() {
+		// Flush before panic recovery in main. A write error returned by
+		// the loop has already been reported.
+		if err := out.Flush(); err != nil && code == 0 {
+			code = usage(stderr, fmt.Errorf("cannot write standard output: %w", err))
+		}
+	}()
 	for _, notice := range notices {
-		if _, err := fmt.Fprintf(stdout, "%s:%d:%d: %s\n", opts.source, notice.Line, notice.Column, notice.Text); err != nil {
+		if _, err := fmt.Fprintf(out, "%s:%d:%d: %s\n", path, notice.Line, notice.Column, notice.Text); err != nil {
 			return usage(stderr, fmt.Errorf("cannot write standard output: %w", err))
 		}
 	}
