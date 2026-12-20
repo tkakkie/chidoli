@@ -84,8 +84,9 @@ usage() { sed -n '2,11p' "$0" >&2; exit 2; }
 # prune when the cache root or a mode directory is reached through a link.
 # It runs only on macOS, as the sandbox does.
 base_dir() { printf '%s/Library/Caches/chidoli-isolated' "$(cd "$HOME" && pwd -P)"; }
-# cache_key <worktree>: the key of an absolute path without links.
-cache_key() { stat -f '%i %B' "$1" | cat - <(printf '%s' "$1") | shasum | cut -c1-16; }
+# cache_key <worktree>: the key of an absolute path without links, from
+# one reading of its identity (as a run's key and record are).
+cache_key() { local s; s=$(stat -f '%i %B' -- "$1") && printf '%s\n%s' "$s" "$1" | shasum | cut -c1-16; }
 # leased <cache>: succeeds if a living process holds a lease on it, or if
 # that cannot be told.
 leased() {
@@ -98,32 +99,59 @@ leased() {
   done
   return 1
 }
-# owner <cache>: sets id and path from a valid record; fails otherwise.
+# owner <cache>: sets id and path from a valid record; fails otherwise,
+# also when the record cannot be read to its end.
 owner() {
-  local f="$1.owner" extra=""
+  local f="$1.owner" content rest
   id="" path=""
-  [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || return 1
-  { IFS= read -r id && IFS= read -r path && ! IFS= read -r extra; } < "$f" 2>/dev/null || return 1
-  [ -z "$extra" ] || return 1
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  content=$(cat -- "$f" && printf x) || return 1
+  content=${content%x}
+  [ "${#content}" -le 4096 ] || return 1
+  id=${content%%$'\n'*}
+  [ "$id" != "$content" ] || return 1
+  rest=${content#*$'\n'}
+  [[ "$rest" == *$'\n' ]] || return 1
+  path=${rest%$'\n'}
+  [[ "$path" != *$'\n'* ]] || return 1
   [[ "$id" =~ ^[0-9]+\ [0-9]+$ ]] || return 1
   [[ "$path" == /* && "$path" != *//* && "$path" != */./* && "$path" != */../* && "$path" != */. && "$path" != */.. ]] || return 1
   [ "$path" = / ] || [[ "$path" != */ ]] || return 1
   [ "$(printf '%s\n%s' "$id" "$path" | shasum | cut -c1-16)" = "${1##*/}" ]
 }
+# lookup <path>: prints present, absent (no such entry) or error (any
+# other failure), without following a link at the end.
+lookup() {
+  local out
+  if out=$(LC_ALL=C stat -f '%i %B' -- "$1" 2>&1); then echo present; return; fi
+  case "$out" in
+    *": No such file or directory") echo absent ;;
+    *) echo error ;;
+  esac
+}
 # worktree_gone <id> <path>: succeeds only if the worktree is known to be
-# gone or replaced.
+# gone or replaced; a lookup that fails for another reason than absence
+# decides nothing.
 worktree_gone() {
   local p="$2" s
-  if [ -e "$p" ] || [ -L "$p" ]; then
-    [ ! -L "$p" ] && [ -d "$p" ] || return 0
-    s=$(stat -f '%i %B' "$p" 2>/dev/null) || return 1
-    [ "$s" != "$1" ]
-    return
-  fi
+  case "$(lookup "$p")" in
+    present)
+      [ ! -L "$p" ] && [ -d "$p" ] || return 0
+      s=$(stat -f '%i %B' -- "$p" 2>/dev/null) || return 1
+      [ "$s" != "$1" ]
+      return
+      ;;
+    absent) ;;
+    *) return 1 ;;
+  esac
   while [ "$p" != / ]; do
     p=${p%/*}
     [ -n "$p" ] || p=/
-    if [ -e "$p" ] || [ -L "$p" ]; then break; fi
+    case "$(lookup "$p")" in
+      present) break ;;
+      absent) ;;
+      *) return 1 ;;
+    esac
   done
   [ -d "$p" ] && [ ! -L "$p" ] && [ -x "$p" ]
 }
@@ -238,13 +266,15 @@ fi
 # holds the directory's inode and time of creation too.
 # The lease comes first, so no prune removes this cache while the command
 # runs, even if the worktree goes meanwhile. The owner record is written
-# whole, under a name no prune reads, and renamed into place; then the
+# whole, under a name no prune reads, and renamed into place, from the
+# same reading of the identity as the key; then the
 # caches of worktrees that are gone go.
-cache="$cache/$(cache_key "$worktree")"
+ident=$(stat -f '%i %B' -- "$worktree")
+cache="$cache/$(printf '%s\n%s' "$ident" "$worktree" | shasum | cut -c1-16)"
 mkdir -p "${cache%/*}"
 lease="$cache.lease.$$"
 : > "$lease"
-{ stat -f '%i %B' "$worktree"; printf '%s\n' "$worktree"; } > "$cache.owner.$$"
+printf '%s\n%s\n' "$ident" "$worktree" > "$cache.owner.$$"
 mv -f "$cache.owner.$$" "$cache.owner"
 prune 2>/dev/null || true
 mkdir -p "$cache/go-build" "$cache/gopath"

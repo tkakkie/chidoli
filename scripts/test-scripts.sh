@@ -349,6 +349,8 @@ if [ "$(uname -s)" = Darwin ]; then
   dots=$(mkrec check "11 22" "$rp/x/../wt-none")
   third=$(mkrec check "11 22" "$rp/wt-third"); printf 'extra\n' >> "$third.owner"
   nonl=$(mkrec check "11 22" "$rp/wt-nonl"); printf '11 22\n%s' "$rp/wt-nonl" > "$nonl.owner"
+  emptythird=$(mkrec check "11 22" "$rp/wt-e3"); printf '\n' >> "$emptythird.owner"
+  tailthird=$(mkrec check "11 22" "$rp/wt-t3"); printf 'extra' >> "$tailthird.owner"
   wrongkey="$ch/check/aaaaaaaaaaaaaaaa"; mkdir -p "$wrongkey"; printf '11 22\n%s\n' "$rp/wt-none" > "$wrongkey.owner"
   unread=$(mkrec check "11 22" "$rp/wt-unread"); chmod 000 "$unread.owner"
   linked=$(mkrec check "11 22" "$rp/wt-linked"); mv "$linked.owner" "$tmp/rec-target"; ln -s "$tmp/rec-target" "$linked.owner"
@@ -357,7 +359,7 @@ if [ "$(uname -s)" = Darwin ]; then
   expect 0 "isolate: --prune with records of every kind" env HOME="$fh" scripts/isolate.sh --prune
   chmod 755 "$tmp/locked"; chmod 644 "$unread.owner"
   [ ! -e "$control" ] && ok "isolate: prune removes the control cache" || bad "isolate: prune removes the control cache"
-  for v in badid relpath dots third nonl wrongkey unread linked locked badpid; do
+  for v in badid relpath dots third emptythird tailthird nonl wrongkey unread linked locked badpid; do
     [ -d "${!v}" ] && ok "isolate: prune keeps the cache ($v)" || bad "isolate: prune keeps the cache ($v)"
   done
   rm -rf "$tmp/locked"
@@ -384,9 +386,11 @@ if [ "$(uname -s)" = Darwin ]; then
   run=$(cdir check "$tmp/wt-run")
   env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-run" -- /bin/sh -c ': > "$GOCACHE/started"; sleep 4; test -d "$GOCACHE" && : > "$GOCACHE/written"' > "$tmp/run.out" 2>&1 & rpid=$!
   for _ in $(seq 300); do [ -e "$run/go-build/started" ] && break; sleep 0.1; done
+  [ -e "$run/go-build/started" ] && ok "isolate: the run's command started" || bad "isolate: the run's command started"
   rm -rf "$tmp/wt-run"
   pids=(); for i in 1 2 3 4 5 6; do env HOME="$fh" scripts/isolate.sh --prune & pids+=($!); done
-  for p in "${pids[@]}"; do wait "$p" || true; done
+  st=0; for p in "${pids[@]}"; do wait "$p" || st=1; done
+  [ "$st" -eq 0 ] && kill -0 "$rpid" 2>/dev/null && [ ! -e "$run/go-build/written" ] && ok "isolate: six prunes succeed while the run's command goes" || bad "isolate: six prunes succeed while the run's command goes"
   st=0; wait "$rpid" || st=$?
   [ "$st" -eq 0 ] && [ -f "$run/go-build/written" ] && ok "isolate: a run keeps its cache while its worktree goes and prunes run" || bad "isolate: a run keeps its cache while its worktree goes and prunes run (status $st: $(head -c 300 "$tmp/run.out"))"
   ! ls "$run".lease.* >/dev/null 2>&1 && ok "isolate: a run removes its lease at the end" || bad "isolate: a run removes its lease at the end"
