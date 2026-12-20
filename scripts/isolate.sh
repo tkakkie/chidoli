@@ -107,6 +107,8 @@ owner() {
   [ -f "$f" ] && [ ! -L "$f" ] || return 1
   content=$(cat -- "$f" && printf x) || return 1
   content=${content%x}
+  # A NUL byte, which a substitution drops, makes the lengths differ.
+  [ "${#content}" -eq "$(wc -c < "$f" | tr -d ' ')" ] || return 1
   [ "${#content}" -le 4096 ] || return 1
   id=${content%%$'\n'*}
   [ "$id" != "$content" ] || return 1
@@ -136,9 +138,9 @@ worktree_gone() {
   local p="$2" s
   case "$(lookup "$p")" in
     present)
-      [ ! -L "$p" ] && [ -d "$p" ] || return 0
-      s=$(stat -f '%i %B' -- "$p" 2>/dev/null) || return 1
-      [ "$s" != "$1" ]
+      s=$(stat -f '%i %B|%HT' -- "$p" 2>/dev/null) || return 1
+      # Another kind of file, or another directory, is a replacement.
+      [ "${s#*|}" != Directory ] || [ "${s%|*}" != "$1" ]
       return
       ;;
     absent) ;;
@@ -153,13 +155,28 @@ worktree_gone() {
       *) return 1 ;;
     esac
   done
-  [ -d "$p" ] && [ ! -L "$p" ] && [ -x "$p" ]
+  s=$(stat -f '%HT' -- "$p" 2>/dev/null) || return 1
+  [ "$s" = Directory ] && [ -x "$p" ]
 }
+# root_ok <base>: succeeds if the cache root is a directory reached
+# without a link.
+root_ok() { [ -d "$1" ] && [ "$(cd "$1" && pwd -P)" = "$1" ]; }
+# lock_caches <base> / unlock_caches: one lock on all the caches (a file
+# lock on <base>/.lock, out of the sandbox's reach), held by a prune for
+# its whole pass and by a run while it reads its worktree's identity and
+# publishes its lease and record, so neither sees the other half done.
+lock_caches() {
+  local tool
+  tool=$("$(cd "$(dirname "$0")/.." && pwd -P)/scripts/build-tool.sh") || return 2
+  exec 8>>"$1/.lock" || return 2
+  "$tool" lock 8 600 || { exec 8>&-; return 2; }
+}
+unlock_caches() { exec 8>&-; }
+# prune, with the lock held.
 prune() {
   local base m d id path
   base=$(base_dir)
-  [ -e "$base" ] || [ -L "$base" ] || return 0
-  if [ ! -d "$base" ] || [ "$(cd "$base" && pwd -P)" != "$base" ]; then
+  if ! root_ok "$base"; then
     echo "isolate.sh: $base is reached through a link; nothing pruned." >&2
     return 1
   fi
@@ -180,7 +197,12 @@ if [ "${1:-}" = --cache-dir ] || [ "${1:-}" = --prune ]; then
   [ "$(uname -s)" = Darwin ] || { echo "isolate.sh: caches are kept only on macOS." >&2; exit 2; }
   if [ "$1" = --prune ]; then
     [ $# -eq 1 ] || usage
+    base=$(base_dir)
+    [ -e "$base" ] || [ -L "$base" ] || exit 0
+    root_ok "$base" || { echo "isolate.sh: $base is reached through a link; nothing pruned." >&2; exit 1; }
+    lock_caches "$base" || { echo "isolate.sh: the caches stay locked." >&2; exit 2; }
     prune
+    unlock_caches
     exit 0
   fi
   [ $# -eq 3 ] || usage
@@ -269,14 +291,22 @@ fi
 # whole, under a name no prune reads, and renamed into place, from the
 # same reading of the identity as the key; then the
 # caches of worktrees that are gone go.
+mkdir -p "$cache"
+locked=""
+if root_ok "${cache%/*}"; then
+  lock_caches "${cache%/*}" || { echo "isolate.sh: the caches stay locked by another run." >&2; exit 2; }
+  locked=1
+fi
 ident=$(stat -f '%i %B' -- "$worktree")
 cache="$cache/$(printf '%s\n%s' "$ident" "$worktree" | shasum | cut -c1-16)"
-mkdir -p "${cache%/*}"
 lease="$cache.lease.$$"
 : > "$lease"
 printf '%s\n%s\n' "$ident" "$worktree" > "$cache.owner.$$"
 mv -f "$cache.owner.$$" "$cache.owner"
-prune 2>/dev/null || true
+if [ -n "$locked" ]; then
+  prune 2>/dev/null || true
+  unlock_caches
+fi
 mkdir -p "$cache/go-build" "$cache/gopath"
 gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
 common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)

@@ -360,13 +360,29 @@ if [ "$(uname -s)" = Darwin ]; then
   # a path with a line break gives a key of its own.
   long=$(mkrec check "11 22" "$rp/$(printf 'x%.0s' $(seq 300))")
   nlpath=$(mkrec check "11 22" "$rp/wt-nl"$'\n'"x")
+  nul=$(mkrec check "11 22" "$rp/wt-nul"); printf "\\000" >> "$nul.owner"
   expect 0 "isolate: --prune with records of every kind" env HOME="$fh" scripts/isolate.sh --prune
   chmod 755 "$tmp/locked"; chmod 644 "$unread.owner"
   [ ! -e "$control" ] && ok "isolate: prune removes the control cache" || bad "isolate: prune removes the control cache"
-  for v in badid relpath dots third emptythird tailthird nonl wrongkey unread linked locked badpid long nlpath; do
+  for v in badid relpath dots third emptythird tailthird nonl wrongkey unread linked locked badpid long nlpath nul; do
     [ -d "${!v}" ] && ok "isolate: prune keeps the cache ($v)" || bad "isolate: prune keeps the cache ($v)"
   done
   rm -rf "$tmp/locked"
+  # A record read in full but with a failing read at its end keeps its cache.
+  readfail=$(mkrec check "11 22" "$rp/wt-readfail")
+  mkdir -p "$tmp/fakebin"
+  printf '#!/bin/sh\ncase "$*" in *.owner) /bin/cat "$@"; exit 1 ;; *) exec /bin/cat "$@" ;; esac\n' > "$tmp/fakebin/cat"; chmod +x "$tmp/fakebin/cat"
+  expect 0 "isolate: --prune when reading a record fails at its end" env HOME="$fh" PATH="$tmp/fakebin:$PATH" scripts/isolate.sh --prune
+  [ -d "$readfail" ] && ok "isolate: prune keeps the cache (readfail)" || bad "isolate: prune keeps the cache (readfail)"
+  rm -rf "$readfail" "$readfail.owner"
+  # A prune waits while another holds the lock of the caches.
+  tl=$(scripts/build-tool.sh); lgone=$(mkrec check "11 22" "$rp/wt-lgone")
+  exec 7>>"$ch/.lock"; "$tl" lock 7 5
+  env HOME="$fh" scripts/isolate.sh --prune 7>&- & ppid=$!
+  sleep 1
+  [ -d "$lgone" ] && kill -0 "$ppid" 2>/dev/null && ok "isolate: a prune waits for the lock of the caches" || bad "isolate: a prune waits for the lock of the caches"
+  exec 7>&-
+  wait "$ppid" && [ ! -e "$lgone" ] && ok "isolate: then it prunes" || bad "isolate: then it prunes"
   # Refused when the cache root is reached through a link.
   mkdir -p "$tmp/fh2/Library/Caches" "$tmp/realroot/check"; ln -s "$tmp/realroot" "$tmp/fh2/Library/Caches/chidoli-isolated"
   expect 1 "isolate: prune refuses a cache root behind a link" env HOME="$tmp/fh2" scripts/isolate.sh --prune
@@ -388,13 +404,14 @@ if [ "$(uname -s)" = Darwin ]; then
   [ ! -e "$held" ] && [ ! -e "$held.lease.$lpid" ] && ok "isolate: prune removes the cache and its stale lease" || bad "isolate: prune removes the cache and its stale lease"
   mkdir -p "$tmp/wt-run" && git -C "$tmp/wt-run" init -q
   run=$(cdir check "$tmp/wt-run")
-  env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-run" -- /bin/sh -c ': > "$GOCACHE/started"; sleep 4; test -d "$GOCACHE" && : > "$GOCACHE/written"' > "$tmp/run.out" 2>&1 & rpid=$!
+  env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-run" -- /bin/sh -c ': > "$GOCACHE/started"; i=0; while [ ! -e "$GOCACHE/release" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done; test -d "$GOCACHE" && : > "$GOCACHE/written"' > "$tmp/run.out" 2>&1 & rpid=$!
   for _ in $(seq 300); do [ -e "$run/go-build/started" ] && break; sleep 0.1; done
   [ -e "$run/go-build/started" ] && ok "isolate: the run's command started" || bad "isolate: the run's command started"
   rm -rf "$tmp/wt-run"
   pids=(); for i in 1 2 3 4 5 6; do env HOME="$fh" scripts/isolate.sh --prune & pids+=($!); done
   st=0; for p in "${pids[@]}"; do wait "$p" || st=1; done
   [ "$st" -eq 0 ] && kill -0 "$rpid" 2>/dev/null && [ ! -e "$run/go-build/written" ] && ok "isolate: six prunes succeed while the run's command goes" || bad "isolate: six prunes succeed while the run's command goes"
+  : > "$run/go-build/release"
   st=0; wait "$rpid" || st=$?
   [ "$st" -eq 0 ] && [ -f "$run/go-build/written" ] && ok "isolate: a run keeps its cache while its worktree goes and prunes run" || bad "isolate: a run keeps its cache while its worktree goes and prunes run (status $st: $(head -c 300 "$tmp/run.out"))"
   ! ls "$run".lease.* >/dev/null 2>&1 && ok "isolate: a run removes its lease at the end" || bad "isolate: a run removes its lease at the end"
