@@ -295,9 +295,10 @@ in it. Where it holds them, these are error **E5011**, reported at the `mut`:
 
 - `insert` or `remove` whose pool argument has the path of `b`;
 - a `mut` argument, in a call of a function declared in the program, whose
-  path begins with the name of `b` and whose steps are the first steps of
-  the path of `b`, or all of them, such as `world` while `world.enemies` is
-  held.
+  path is the name of `b` followed by none, some or all of the steps of the
+  path of `b`, in order and nothing else: while `world.enemies` is held,
+  `mut world` and `mut world.enemies` are errors, `mut world.enemies.rows`
+  is not.
 
 Everything else is allowed, since nothing else adds or removes rows: reading
 and writing `b.rows[i]`, passing `mut b.rows`, `mut b.rows[i]` or a part of a
