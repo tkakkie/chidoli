@@ -224,7 +224,7 @@ are not such cases.
 | E3006 | 4.7 | Missing or wrong `main` |
 | E3007 | 4.8 | Bad or repeated name in C |
 | E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3 | Type mismatch |
-| E4002 | 5.13, 6.3, 6.4 | Operator not defined for the type |
+| E4002 | 5.13, 5.15, 5.17, 6.3, 6.4, 7.5 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
 | E4005 | 5.13, 5.17, 6.11, 7.10, 20.1 | Unknown field or case |
@@ -326,7 +326,7 @@ row).
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
-| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`; copy an element with `get(pool, h)` or `copy(pool.rows[i])`. |
+| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view or managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
