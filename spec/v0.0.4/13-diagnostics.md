@@ -188,7 +188,7 @@ one error code, but through an omission or a contradiction leave open which
 applicable code, which anchor or which `help:` line it gets, the compiler
 reports an applicable code, an anchor that one of those rules gives for
 that code (a token of the erroneous construct if none gives one) and a matching `help:`
-line if any, the same diagnostic every time for the same file. No test
+line if any. No test
 requires a choice this rule leaves open (15.4). Such a case remains open
 until a revision specifies it. Choices that this specification allows on
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
@@ -215,7 +215,7 @@ are not such cases.
 | E2007 | 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
 | E2009 | 3.13 | `if` or `match` used as an expression |
-| E2010 | 3.14 | `ref` or `mut` in the wrong place |
+| E2010 | 3.14, 3.21 | `ref` or `mut` in the wrong place |
 | E3001 | 4.5 | Undefined name |
 | E3002 | 2.6, 4.2, 4.4, 5.2, 5.13 | Redeclared name |
 | E3003 | 4.1 | Bad function, variable, parameter, field, constant, payload or arena name |
@@ -223,7 +223,7 @@ are not such cases.
 | E3005 | 4.6 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
 | E3007 | 4.8 | Bad or repeated name in C |
-| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2, 10.8 | Type mismatch |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3 | Type mismatch |
 | E4002 | 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
@@ -234,7 +234,7 @@ are not such cases.
 | E4009 | 5.14, 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
 | E4011 | 5.4 | Recursive struct or union |
-| E4012 | 5.6, 6.20, 10.10 | Type larger than 16 MiB, or more than 1,000 types deep |
+| E4012 | 5.6, 6.20 | Type larger than 16 MiB, or more than 1,000 types deep |
 | E4013 | 5.2, 5.13 | Struct with no fields, or union with no cases |
 | E4014 | 5.15, 6.14 | Invalid conversion |
 | E4015 | 6.6, 10.2 | Shift amount is not unsigned |
@@ -334,7 +334,7 @@ row).
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
-| A slice or list declared without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`. (For a list, `var x: List[T] = alloc_list(mut a, n)`.) |
+| A slice, list, pool or pool struct without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct. |
 | A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
 | An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
 
