@@ -96,18 +96,18 @@ reference.
 | Use | Written as | Meaning |
 | --- | --- | --- |
 | Read | `get(pool, h)` | Returns a copy as `Option[T]`. Changing it does not change the pool |
-| Write back | `set(mut pool, h, value)` | Replaces the element. Fails if the handle is stale |
+| Write back | `set(mut pool, h, value)` | Replaces the element and gives the old one as `Option[T]`; `None` for a stale handle |
 | Bulk processing | Iterate the rows directly | No generation check |
 
 ```text
 var enemy = ok_or(get(enemies, h), GameError.EnemyNotFound)?
 enemy.hp -= 10
-set(mut enemies, h, enemy)?
+let old = ok_or(set(mut enemies, h, enemy), GameError.EnemyNotFound)?
 ```
 
 `get` counts as an explicit copy, so it works for elements containing
-fixed-size arrays. How `set` reports failure is fixed in the v0.0.4
-specification together with the rules for `?`.
+fixed-size arrays. `set` gives the element it replaced as `Option[T]`, `None`
+for a stale handle (the syntax of v0.0.4).
 
 A stale handle is a normal event, not a rule violation, and does not stop
 the program. This approach has two costs: changing one field copies the whole
@@ -142,7 +142,7 @@ update_all(mut enemy_pool.rows, dt)
 | --- | --- |
 | Reusing a slot after deletion | Check the in-use flag and the generation |
 | Generation wrap-around | A slot that reaches the maximum is retired, never reused. With 32 bits, reusing one slot 60 times a second takes about two years |
-| Deleting while iterating | Immediate deletion is rejected; it goes through a command buffer and applies at the phase boundary |
+| Deleting while iterating | The recommended way is a command buffer, applied at the phase boundary. A range `for` whose end reads `p.rows.len` rejects, in its whole body, `insert` and `remove` on `p` and passing `p` or a place that contains it as `mut`. A loop of another shape may still remove: it then skips an element or stops at a checked index, never unsafely (`syntax-v0.0.4-rules.md`) |
 | Holes left by deletion | Separate the slot table from the data; fill the hole with the last element |
 | Changing iteration order | Where reproducibility matters, order is explicit |
 | Another pool of the same type | Compare the pool id. A destroyed and recreated pool never revives an old id |

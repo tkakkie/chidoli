@@ -256,7 +256,7 @@ passes one field.
 
 ## Not in v0.0.4
 
-Whole-pool duplication, which [`roadmap.md`](roadmap.md) places in v0.0.4.
+Whole-pool duplication, which [`roadmap.md`](roadmap.md) first placed in v0.0.4.
 No form found so far keeps the guarantee that a handle never finds another
 element: copying one pool's slots into another, or an older state back into
 the same pool, can give a slot the generation of an element removed earlier,
