@@ -284,6 +284,9 @@ func (g *generator) emitType(t check.Type) {
 	case check.ArenaKind:
 		name = "chd_arena"
 	case check.HandleKind:
+		if g.code != nil && !g.hasHandle && g.poolCount == 0 {
+			panic("handle type first encountered during C body generation without the handle runtime")
+		}
 		name = "chd_handle" // Defined and checked by the runtime.
 		g.hasHandle = true
 	case check.PoolKind:
@@ -806,8 +809,12 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 		case *ast.Binding:
 			t, name := g.program.Binding(n), user(n.Name.Text)
 			if t.IsPoolStruct() && n.Value != nil {
+				literal, ok := check.Ungroup(n.Value).(*ast.StructLiteral)
+				if !ok {
+					panic("expected a struct literal initializer for a binding whose type contains a pool")
+				}
 				g.emit(at, "%s %s;", g.cType(t), name)
-				g.structFields(check.Ungroup(n.Value).(*ast.StructLiteral), name)
+				g.structFields(literal, name)
 				continue
 			}
 			var init string

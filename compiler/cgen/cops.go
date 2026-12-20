@@ -476,7 +476,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 	case builtin.IsUTF8:
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
-	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolHandle, builtin.PoolSet, builtin.PoolIndex:
+	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolGet, builtin.PoolSet, builtin.PoolRemove, builtin.PoolIndex:
 		return g.poolCall(n, b, t, args)
 	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList:
 		return g.allocationCode(at, b, t, args)
