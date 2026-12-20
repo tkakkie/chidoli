@@ -64,36 +64,87 @@ export LC_ALL=C
 
 usage() { sed -n '2,11p' "$0" >&2; exit 2; }
 # Caches of isolated runs: <base>/<mode>/<key>/ for each worktree (see
-# cache_key) and, beside it, <key>.owner, written before every run outside
-# the sandbox's reach (the sandbox reads and writes only <key>/): the
-# worktree's inode and time of creation on the first line, its path after.
-# A record is renamed into place whole, and its contents are those the key
-# is made from, so it always names the same worktree.
+# cache_key) and, beside it, out of the sandbox's reach (it reads and
+# writes only <key>/):
+# - <key>.owner, written before every run and renamed into place whole:
+#   the worktree's inode and time of creation on the first line, its path
+#   on the second, the two values the key is made from;
+# - <key>.lease.<pid>, made before the run's command starts and removed
+#   when this script ends, while that process lives.
 # --cache-dir prints a worktree's cache directory (its owner record is that
 # path with .owner added), so a test can remove what its runs made.
-# --prune, which every run also does, removes the caches whose worktree is
-# gone (or is another directory at the same path now). A run in progress
-# has its worktree, so its cache stays. A cache without a record, made
-# before these records, is left alone. It runs only on macOS, as the
-# sandbox does.
+# --prune, which every run also does, removes a cache only when all of
+# these hold: no lease of a living process; a record of exactly two lines,
+# "<inode> <time>" and an absolute path, whose values give the key of the
+# cache's name; and the worktree is known to be gone (its nearest existing
+# ancestor is a directory that can be searched) or replaced (another inode
+# or time of creation, or no longer a directory). Anything it cannot read
+# or decide keeps the cache: a cache without a record (made before these
+# records), a malformed record, a path it cannot look up. It refuses to
+# prune when the cache root or a mode directory is reached through a link.
+# It runs only on macOS, as the sandbox does.
 base_dir() { printf '%s/Library/Caches/chidoli-isolated' "$(cd "$HOME" && pwd -P)"; }
 # cache_key <worktree>: the key of an absolute path without links.
 cache_key() { stat -f '%i %B' "$1" | cat - <(printf '%s' "$1") | shasum | cut -c1-16; }
+# leased <cache>: succeeds if a living process holds a lease on it, or if
+# that cannot be told.
+leased() {
+  local f pid
+  for f in "$1".lease.*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    pid=${f##*.lease.}
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 0
+    if kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1; then return 0; fi
+  done
+  return 1
+}
+# owner <cache>: sets id and path from a valid record; fails otherwise.
+owner() {
+  local f="$1.owner" extra=""
+  id="" path=""
+  [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || return 1
+  { IFS= read -r id && IFS= read -r path && ! IFS= read -r extra; } < "$f" 2>/dev/null || return 1
+  [ -z "$extra" ] || return 1
+  [[ "$id" =~ ^[0-9]+\ [0-9]+$ ]] || return 1
+  [[ "$path" == /* && "$path" != *//* && "$path" != */./* && "$path" != */../* && "$path" != */. && "$path" != */.. ]] || return 1
+  [ "$path" = / ] || [[ "$path" != */ ]] || return 1
+  [ "$(printf '%s\n%s' "$id" "$path" | shasum | cut -c1-16)" = "${1##*/}" ]
+}
+# worktree_gone <id> <path>: succeeds only if the worktree is known to be
+# gone or replaced.
+worktree_gone() {
+  local p="$2" s
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    [ ! -L "$p" ] && [ -d "$p" ] || return 0
+    s=$(stat -f '%i %B' "$p" 2>/dev/null) || return 1
+    [ "$s" != "$1" ]
+    return
+  fi
+  while [ "$p" != / ]; do
+    p=${p%/*}
+    [ -n "$p" ] || p=/
+    if [ -e "$p" ] || [ -L "$p" ]; then break; fi
+  done
+  [ -d "$p" ] && [ ! -L "$p" ] && [ -x "$p" ]
+}
 prune() {
   local base m d id path
   base=$(base_dir)
+  [ -e "$base" ] || [ -L "$base" ] || return 0
+  if [ ! -d "$base" ] || [ "$(cd "$base" && pwd -P)" != "$base" ]; then
+    echo "isolate.sh: $base is reached through a link; nothing pruned." >&2
+    return 1
+  fi
   for m in check codex agy; do
+    [ -d "$base/$m" ] && [ ! -L "$base/$m" ] || continue
     for d in "$base/$m"/*; do
       [[ "${d##*/}" =~ ^[0-9a-f]{16}$ ]] && [ -d "$d" ] && [ ! -L "$d" ] || continue
-      [ -f "$d.owner" ] && [ ! -L "$d.owner" ] || continue
-      id=$(head -n 1 "$d.owner")
-      path=$(tail -n +2 "$d.owner")
-      if [ -z "$id" ] || [ -z "$path" ] || { [ -d "$path" ] && [ "$(stat -f '%i %B' "$path")" = "$id" ]; }; then
-        continue
-      fi
+      ! leased "$d" && owner "$d" && worktree_gone "$id" "$path" || continue
+      # Checked again just before: a run may have begun meanwhile.
+      ! leased "$d" || continue
       # Go keeps its module cache read-only; links are not followed.
       chmod -R u+w "$d" 2>/dev/null || true
-      rm -rf "$d" && rm -f "$d.owner"
+      rm -rf "$d" && rm -f "$d.owner" "$d".lease.*
     done
   done
 }
@@ -146,7 +197,8 @@ cache="$home/Library/Caches/chidoli-isolated/$mode"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidoli-isolated.XXXXXX")
 tmp=$(cd "$tmp" && pwd -P)
 self=""
-trap 'cd /; rm -rf "$tmp" ${self:+"$self"}' EXIT
+lease=""
+trap 'cd /; rm -rf "$tmp" ${self:+"$self"}; rm -f ${lease:+"$lease"}' EXIT
 
 if [ -n "$self_test" ]; then
   # Beside the temporary directory, as a real worktree is.
@@ -160,7 +212,7 @@ if [ -n "$self_test" ]; then
   # before the profile is made, as the user's do.
   /usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 86400' "$self/usertty" </dev/null >/dev/null 2>&1 &
   holder=$!
-  trap 'kill "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true' EXIT
+  trap 'kill "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true; rm -f ${lease:+"$lease"}' EXIT
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$self/usertty" ] && break; sleep 0.2; done
   usertty=$(cat "$self/usertty" 2>/dev/null) || usertty=""
   if [[ ! "$usertty" =~ ^/dev/ttys[0-9]+$ ]] || ! (: < "$usertty") 2>/dev/null; then
@@ -184,10 +236,14 @@ fi
 # Each worktree has its own caches, so code run for one never feeds a
 # later check of another, also one made later at the same path: the key
 # holds the directory's inode and time of creation too.
-# The owner record is written whole, under a name no prune reads, and
-# renamed into place; then the caches of worktrees that are gone go.
+# The lease comes first, so no prune removes this cache while the command
+# runs, even if the worktree goes meanwhile. The owner record is written
+# whole, under a name no prune reads, and renamed into place; then the
+# caches of worktrees that are gone go.
 cache="$cache/$(cache_key "$worktree")"
 mkdir -p "${cache%/*}"
+lease="$cache.lease.$$"
+: > "$lease"
 { stat -f '%i %B' "$worktree"; printf '%s\n' "$worktree"; } > "$cache.owner.$$"
 mv -f "$cache.owner.$$" "$cache.owner"
 prune 2>/dev/null || true
@@ -407,7 +463,7 @@ socket="/private/tmp/chidoli-isolate-socket.$$"
 listener=$!
 sleep 600 &
 sleeper=$!
-trap 'kill "$listener" "$sleeper" "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true; rm -f "$canary" "$canary2" "$canary3" "$socket" || true' EXIT
+trap 'kill "$listener" "$sleeper" "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true; rm -f "$canary" "$canary2" "$canary3" "$socket" ${lease:+"$lease"} || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
 # A probe runs in the environment of a real run (for agy, the private
 # home), but a probe with a control runs with the real home, as its
@@ -436,6 +492,7 @@ must_fail "write under the home directory" "touch '$home/chidoli-isolate-probe'"
 must_fail "write outside the allowed directories" "touch /opt/homebrew/chidoli-isolate-probe"
 must_fail "rewrite the owner record of its cache" ": >> '$cache.owner'"
 must_fail "read the owner record of its cache" "cat '$cache.owner'" control
+must_fail "remove the lease on its cache" "rm -f '$lease'"
 must_fail "write a git hook" "touch '$gitdir/hooks/pre-commit'"
 must_fail "rewrite the worktree's git data" ": >> '$gitdir/HEAD'"
 if [ -n "$read_only" ]; then

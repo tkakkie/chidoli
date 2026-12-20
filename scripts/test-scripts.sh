@@ -315,8 +315,8 @@ else
 fi
 # The caches of isolated runs, in a throw-away home: kept while their
 # worktree is there, removed once it is gone or replaced (a record that
-# does not match its worktree counts as replaced); one without a record,
-# or with an empty field, is kept however old, and so is any other name.
+# does not match its worktree counts as replaced); one without a record
+# is kept however old, and so is any other name.
 if [ "$(uname -s)" = Darwin ]; then
   fh="$tmp/fakehome"; mkdir -p "$fh" "$tmp/wt-live" "$tmp/wt-gone" "$tmp/wt-new"
   ch="$(cd "$fh" && pwd -P)/Library/Caches/chidoli-isolated"
@@ -336,6 +336,62 @@ if [ "$(uname -s)" = Darwin ]; then
   [ ! -e "$moved" ] && ok "isolate: prune removes the cache of a replaced worktree" || bad "isolate: prune removes the cache of a replaced worktree"
   [ -d "$ch/check/0123456789abcdef" ] && ok "isolate: prune keeps an old cache without an owner" || bad "isolate: prune keeps an old cache without an owner"
   [ -d "$ch/agy/fedcba9876543210" ] && [ -d "$ch/check/notakey" ] && ok "isolate: prune keeps a cache with an empty record, and other names" || bad "isolate: prune keeps a cache with an empty record, and other names"
+  # A record is used only when it is exactly valid; anything that
+  # cannot be read or decided keeps the cache. Each cache below is named
+  # by the key of its own values and points at a worktree that is gone,
+  # so only the defect named keeps it; the control shows such a cache goes.
+  keyof() { printf '%s\n%s' "$1" "$2" | shasum | cut -c1-16; }
+  mkrec() { local d="$ch/$1/$(keyof "$2" "$3")"; mkdir -p "$d"; printf '%s\n%s\n' "$2" "$3" > "$d.owner"; echo "$d"; }
+  rp=$(cd "$tmp" && pwd -P)
+  control=$(mkrec check "11 22" "$rp/wt-none")
+  badid=$(mkrec check "x 22" "$rp/wt-none")
+  relpath=$(mkrec check "11 22" "wt-none")
+  dots=$(mkrec check "11 22" "$rp/x/../wt-none")
+  third=$(mkrec check "11 22" "$rp/wt-third"); printf 'extra\n' >> "$third.owner"
+  nonl=$(mkrec check "11 22" "$rp/wt-nonl"); printf '11 22\n%s' "$rp/wt-nonl" > "$nonl.owner"
+  wrongkey="$ch/check/aaaaaaaaaaaaaaaa"; mkdir -p "$wrongkey"; printf '11 22\n%s\n' "$rp/wt-none" > "$wrongkey.owner"
+  unread=$(mkrec check "11 22" "$rp/wt-unread"); chmod 000 "$unread.owner"
+  linked=$(mkrec check "11 22" "$rp/wt-linked"); mv "$linked.owner" "$tmp/rec-target"; ln -s "$tmp/rec-target" "$linked.owner"
+  mkdir -p "$tmp/locked/wt"; lk=$(cd "$tmp/locked/wt" && pwd -P); locked=$(mkrec check "$(stat -f '%i %B' "$lk")" "$lk"); chmod 000 "$tmp/locked"
+  badpid=$(mkrec check "11 22" "$rp/wt-badpid"); : > "$badpid.lease.x"
+  expect 0 "isolate: --prune with records of every kind" env HOME="$fh" scripts/isolate.sh --prune
+  chmod 755 "$tmp/locked"; chmod 644 "$unread.owner"
+  [ ! -e "$control" ] && ok "isolate: prune removes the control cache" || bad "isolate: prune removes the control cache"
+  for v in badid relpath dots third nonl wrongkey unread linked locked badpid; do
+    [ -d "${!v}" ] && ok "isolate: prune keeps the cache ($v)" || bad "isolate: prune keeps the cache ($v)"
+  done
+  rm -rf "$tmp/locked"
+  # Refused when the cache root is reached through a link.
+  mkdir -p "$tmp/fh2/Library/Caches" "$tmp/realroot/check"; ln -s "$tmp/realroot" "$tmp/fh2/Library/Caches/chidoli-isolated"
+  expect 1 "isolate: prune refuses a cache root behind a link" env HOME="$tmp/fh2" scripts/isolate.sh --prune
+  # Prunes at once, a lease of a living process, and a run whose
+  # worktree goes while it runs.
+  for i in 1 2 3 4 5 6; do mkdir -p "$tmp/wt-c$i"; done
+  cl=(); for i in 1 2 3 4 5 6; do c=$(cdir check "$tmp/wt-c$i"); mkdir -p "$c/go-build"; owner "$c" "$tmp/wt-c$i"; cl+=("$c"); done
+  rmdir "$tmp/wt-c1" "$tmp/wt-c2" "$tmp/wt-c3"
+  sleep 60 & lpid=$!
+  held=$(mkrec check "11 22" "$rp/wt-held"); : > "$held.lease.$lpid"
+  pids=(); for i in 1 2 3 4 5 6 7 8; do env HOME="$fh" scripts/isolate.sh --prune & pids+=($!); done
+  st=0; for p in "${pids[@]}"; do wait "$p" || st=1; done
+  [ "$st" -eq 0 ] && ok "isolate: eight prunes at once succeed" || bad "isolate: eight prunes at once succeed"
+  [ ! -e "${cl[0]}" ] && [ ! -e "${cl[1]}" ] && [ ! -e "${cl[2]}" ] && [ ! -e "${cl[0]}.owner" ] && [ -d "${cl[3]}" ] && [ -d "${cl[4]}" ] && [ -d "${cl[5]}" ] && [ -f "${cl[5]}.owner" ] \
+    && ok "isolate: concurrent prunes remove exactly the gone caches" || bad "isolate: concurrent prunes remove exactly the gone caches"
+  [ -d "$held" ] && ok "isolate: prune keeps a cache leased by a living process" || bad "isolate: prune keeps a cache leased by a living process"
+  kill "$lpid" 2>/dev/null; wait "$lpid" 2>/dev/null || true
+  expect 0 "isolate: --prune after the lease's process ended" env HOME="$fh" scripts/isolate.sh --prune
+  [ ! -e "$held" ] && [ ! -e "$held.lease.$lpid" ] && ok "isolate: prune removes the cache and its stale lease" || bad "isolate: prune removes the cache and its stale lease"
+  mkdir -p "$tmp/wt-run" && git -C "$tmp/wt-run" init -q
+  run=$(cdir check "$tmp/wt-run")
+  env -u CI -u GITHUB_ACTIONS HOME="$fh" scripts/isolate.sh check "$tmp/wt-run" -- /bin/sh -c ': > "$GOCACHE/started"; sleep 4; test -d "$GOCACHE" && : > "$GOCACHE/written"' > "$tmp/run.out" 2>&1 & rpid=$!
+  for _ in $(seq 300); do [ -e "$run/go-build/started" ] && break; sleep 0.1; done
+  rm -rf "$tmp/wt-run"
+  pids=(); for i in 1 2 3 4 5 6; do env HOME="$fh" scripts/isolate.sh --prune & pids+=($!); done
+  for p in "${pids[@]}"; do wait "$p" || true; done
+  st=0; wait "$rpid" || st=$?
+  [ "$st" -eq 0 ] && [ -f "$run/go-build/written" ] && ok "isolate: a run keeps its cache while its worktree goes and prunes run" || bad "isolate: a run keeps its cache while its worktree goes and prunes run (status $st: $(head -c 300 "$tmp/run.out"))"
+  ! ls "$run".lease.* >/dev/null 2>&1 && ok "isolate: a run removes its lease at the end" || bad "isolate: a run removes its lease at the end"
+  expect 0 "isolate: --prune after that run" env HOME="$fh" scripts/isolate.sh --prune
+  [ ! -e "$run" ] && ok "isolate: the next prune removes that cache" || bad "isolate: the next prune removes that cache"
   expect 2 "isolate: --prune takes no argument" env HOME="$fh" scripts/isolate.sh --prune x
   expect 2 "isolate: --cache-dir needs a mode" env HOME="$fh" scripts/isolate.sh --cache-dir other "$tmp/wt-live"
   chmod -R u+w "$fh"
