@@ -208,7 +208,9 @@ the same statement may use it:
   place inside an index is never part of the place outside it, and is itself
   taken as long as it goes. Parentheses change nothing
   (3.9): `(p).armor` is the place `p.armor`. The length `a.len` of an array,
-  slice, list or string is not a place (6.11), so there the place is `a`.
+  slice, list or string is not a place (6.11), so there the place is `a`;
+  in `b.rows.len` of a pool it is `b.rows`, whose path is `b` and the field
+  step `rows`.
 - For `if`, `for`, `arena` and `match`, only the condition, the bounds, the capacity or
   the expression belong to the statement, not the blocks, and an `else if` is a statement of
   its own.
@@ -223,8 +225,8 @@ the statement, one in the argument's own indices included, that is error
 **E5009**, reported at the `mut`. An unreachable statement (8.6) is checked too.
 
 There is one exception. In a `let` or `var` declaration whose whole
-initializer is a literal of a pool struct (6.15), the arena arguments of its
-`alloc_pool` calls may overlap each other; the calls take space from the
+initializer is a literal of a pool struct (6.15), the arena arguments of the
+`alloc_pool` calls of its pool fields may overlap each other; the calls take space from the
 arena one after another, in field order. Any other place of the statement
 that overlaps one of them is still E5009: in a capacity, in another field,
 or outside the literal.
@@ -282,7 +284,7 @@ var world = World{
 }
 ```
 
-Rejected (E5009, at the second `mut`): `enemies: alloc_pool(mut storage, pick(mut storage))`
+Rejected (E5009, at the first `mut`): `enemies: alloc_pool(mut storage, pick(mut storage))`
 in that literal, with `fn pick(a: mut Arena) -> i64`.
 
 **8.8** Rows held by a loop. A range `for` whose end reads `b.rows.len` for a
@@ -292,9 +294,10 @@ in its whole body: its block, with the blocks, arms and `defer` calls nested
 in it. Where it holds them, these are error **E5011**, reported at the `mut`:
 
 - `insert` or `remove` whose pool argument has the path of `b`;
-- a `mut` argument of a function declared in the program whose path is the
-  path of `b` or a first part of it, such as `world` while `world.enemies`
-  is held.
+- a `mut` argument, in a call of a function declared in the program, whose
+  path begins with the name of `b` and whose steps are the first steps of
+  the path of `b`, or all of them, such as `world` while `world.enemies` is
+  held.
 
 Everything else is allowed, since nothing else adds or removes rows: reading
 and writing `b.rows[i]`, passing `mut b.rows`, `mut b.rows[i]` or a part of a
@@ -303,10 +306,10 @@ does not overlap `b`, such as `world.bullets`.
 
 This catches the direct shape only. A loop of another shape, such as one
 whose end was read into a variable first, or one that reaches the pool
-through a function, may remove elements while it walks the rows. It then
-does not visit the element moved into the row of a removed one (10.10), or
-stops with R0201 at an index past the last row; it never reads outside the
-rows, and a handle finds only its own element.
+through a function, may remove elements while it walks the rows. It may then
+miss the element moved into the row of a removed one (10.10), or stop with
+R0201 at an index past the last row; it never reads outside the rows, and a
+handle finds only its own element.
 
 Accepted, prints `5`:
 
