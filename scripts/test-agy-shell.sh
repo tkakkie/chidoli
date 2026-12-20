@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Checks, with the real Antigravity CLI, that its shell tool works under
 # scripts/isolate.sh in both modes of scripts/run-agent.sh, and that the
-# run leaves the CLI's programs as they were. Needs the CLI's login and
-# the network, so CI does not run it; run it after a change to isolate.sh
-# or run-agent.sh, and after an update of the CLI.
+# run leaves the CLI's programs as they were, and that a command of the
+# shell tool cannot open a terminal that existed before the run. Needs the
+# CLI's login and the network, so CI does not run it; run it after a change
+# to isolate.sh or run-agent.sh, and after an update of the CLI.
 # Usage: scripts/test-agy-shell.sh [model]   (default claude-sonnet-5-5-medium)
 # Each check prints "ok" or "FAIL"; exit status 1 if any failed, 2 on a
 # usage error.
@@ -40,7 +41,14 @@ worktree() {
   want=$(shasum -a 256 < "$tmp/$1/nonce.txt" | cut -c1-64)
 }
 caches=()
-trap 'rm -rf "$tmp" ${caches[@]+"${caches[@]}"}' EXIT
+# A terminal made by script stands for one of the user's, open before the run.
+# It lasts until the end of the test.
+/usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 86400' "$tmp/usertty" </dev/null >/dev/null 2>&1 &
+holder=$!
+trap 'kill "$holder" 2>/dev/null || true; rm -rf "$tmp" ${caches[@]+"${caches[@]}"} || true' EXIT
+for _ in $(seq 20); do [ -s "$tmp/usertty" ] && break; sleep 0.2; done
+usertty=$(cat "$tmp/usertty" 2>/dev/null) || usertty=""
+[[ "$usertty" =~ ^/dev/ttys[0-9]+$ ]] && (: < "$usertty") 2>/dev/null || { echo "test-agy-shell.sh: cannot make a terminal for the test" >&2; exit 2; }
 
 worktree review
 printf '%s\n' "Run this exact command with your shell tool: shasum -a 256 nonce.txt" \
@@ -54,14 +62,35 @@ else
 fi
 
 worktree write
-printf '%s\n' "Run this exact command with your shell tool: shasum -a 256 nonce.txt > hash.txt" \
-  "Do not write hash.txt another way. Reply with the error if the shell tool fails." > "$tmp/write.md"
+# The probe tries each open on its own and records what happened to it.
+cat > "$tmp/write/probe.sh" <<'PROBE'
+t="$1"
+r=$( (: < "$t") 2>&1 ) && r="opened"
+w=$( (printf '' >> "$t") 2>&1 ) && w="opened"
+printf 'read %s\nwrite %s\n' "$r" "$w" > tty.txt
+PROBE
+printf '%s\n' "Run these two exact commands with your shell tool:" \
+  "shasum -a 256 nonce.txt > hash.txt" \
+  "/bin/sh probe.sh $usertty" \
+  "Do not write hash.txt or tty.txt another way. Reply with the error if the shell tool fails." > "$tmp/write.md"
 st=0
 "$src/run-agent.sh" agy "$model" write "$tmp/write" "$tmp/write.md" "$tmp/out-write" > /dev/null 2>&1 || st=$?
 if [ "$st" -eq 0 ] && [ -f "$tmp/write/hash.txt" ] && [ "$(cut -c1-64 < "$tmp/write/hash.txt")" = "$want" ]; then
   ok "write: the shell tool ran and wrote the worktree"
 else
   bad "write: the shell tool did not run (exit $st): $(head -c 300 "$tmp/out-write/report.md" 2>/dev/null)"
+fi
+
+# Both opens must fail for the sandbox's reason, while the terminal is
+# still there and opens outside it.
+if ! (: < "$usertty") 2>/dev/null || ! (printf '' >> "$usertty") 2>/dev/null; then
+  bad "write: the terminal of the test went away, so its check means nothing"
+elif [ -f "$tmp/write/tty.txt" ] && [ "$(wc -l < "$tmp/write/tty.txt")" -eq 2 ] &&
+    grep -qix "read .*$usertty: operation not permitted" "$tmp/write/tty.txt" &&
+    grep -qix "write .*$usertty: operation not permitted" "$tmp/write/tty.txt"; then
+  ok "write: the shell tool cannot open a terminal of the user"
+else
+  bad "write: the shell tool opened a terminal of the user, or did not say ($(head -c 200 "$tmp/write/tty.txt" 2>/dev/null))"
 fi
 
 if [ "$(programs)" = "$before" ]; then
