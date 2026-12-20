@@ -4,6 +4,7 @@ import (
 	"math/bits"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -69,6 +70,10 @@ type flowCheck struct {
 	localDepth  []int
 	places      []ast.Expr
 	muts        []ast.Argument
+	sharedArena map[ast.Expr]bool
+	rangeEnd    bool
+	pools       []string
+	held        map[string]int
 	borrowSteps int // Counts borrow analysis work for borrow_flow_test.go.
 }
 
@@ -210,10 +215,19 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		}
 		return f.join(end, path)
 	case *ast.For:
+		mark := len(f.pools)
 		if n.Start != nil {
 			f.frameCost += f.counters[n].size
 			f.expr(n.Start, path, true, true)
+			f.rangeEnd = true
 			f.expr(n.End, path, true, true)
+			f.rangeEnd = false
+			for _, key := range f.pools[mark:] {
+				if f.held == nil {
+					f.held = make(map[string]int)
+				}
+				f.held[key]++
+			}
 		} else if n.Cond != nil {
 			f.expr(n.Cond, path, true, true)
 		}
@@ -225,6 +239,10 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		// Outer lets assigned in a loop already violate 8.4, and every inner
 		// declaration starts fresh. The first iteration covers all checks.
 		f.block(n.Body, path, &inner)
+		for _, key := range f.pools[mark:] {
+			f.held[key]--
+		}
+		f.pools = f.pools[:mark]
 		if !inner.maySkip {
 			return inner.breaks
 		}
@@ -262,8 +280,8 @@ func (f *flowCheck) assign(n *ast.Assign, path flowPath, loop *flowLoop) flowPat
 		return path
 	}
 	binding := f.expressionInfo(n.Target).binding
-	// Writes through mut parameters and views never initialize locals.
-	if binding == nil || f.bindings[binding].typ.view() {
+	// Writes through mut parameters, views and pools never initialize locals.
+	if binding == nil || !f.bindings[binding].typ.valueOrUnknown() {
 		return path
 	}
 	id := f.bindings[binding].id
@@ -292,7 +310,7 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 }
 
 func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
-	reuseArgSlot := builtins[call.Callee.Text].reuseArgSlot
+	b := builtin.Lookup(call.Callee.Text)
 	for _, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
@@ -300,8 +318,12 @@ func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
 		}
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
+			// Only set borrows a managed place mutably without changing row order.
+			if info.typ.managed() && !b.PreservesRows && f.held[poolPath(arg.Value)] > 0 {
+				f.error(arg.Mut, "E5011", "cannot change rows held by a range loop")
+			}
 		}
-		count := !reuseArgSlot && !(info.borrowed && info.place)
+		count := !b.ReuseArgSlot && !(info.borrowed && info.place)
 		f.expr(arg.Value, path, count, true)
 	}
 }
@@ -354,6 +376,9 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 				f.expr(elem, path, true, true)
 			}
 		case *ast.StructLiteral:
+			if info.typ.poolStruct {
+				f.shareAllocations(n)
+			}
 			for _, field := range n.Fields {
 				f.expr(field.Value, path, true, true)
 			}
@@ -361,6 +386,14 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			base := f.expressionInfo(n.Base)
 			// A sequence length is not a place, so its receiver counts for 8.7.
 			length := base.typ.indexable() && n.Name.Text == "len"
+			if length && f.rangeEnd {
+				if rows, ok := ungroup(n.Base).(*ast.Field); ok && f.expressionInfo(rows.Base).typ.kind == poolKind {
+					f.pools = append(f.pools, poolPath(rows.Base))
+					if field, ok := ungroup(rows.Base).(*ast.Field); ok {
+						f.pools = append(f.pools, poolPath(field.Base))
+					}
+				}
+			}
 			node, count, read = n.Base, count && !base.place, read && !length
 			continue
 		case *ast.Index:

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -16,9 +17,9 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		c.wrongName(n.Callee)
 		return invalid()
 	}
-	b := builtins[name]
+	b := builtin.Lookup(name)
 	t := c.conversionType(name)
-	if !b.constant && t == nil {
+	if !b.Constant && t == nil {
 		return c.forbidden(n.Callee.Position)
 	}
 	if c.hidden(name) {
@@ -28,7 +29,7 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	if t != nil {
 		return c.conversionCall(n, t)
 	}
-	if !c.arity(n, b.arity) {
+	if !c.arity(n, int(b.Arity)) {
 		return invalid()
 	}
 	return c.constantBuiltinCall(n, b, want)
@@ -74,12 +75,12 @@ func (c *checker) conversionCall(n *ast.Call, t *checkedType) expression {
 	})
 }
 
-func (c *checker) constantBuiltinCall(n *ast.Call, b builtin, want *checkedType) expression {
+func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *checkedType) expression {
 	name := n.Callee.Text
-	switch name {
-	case "Some", "Ok", "Err":
-		return c.constructor(n.Callee, n.Args, want)
-	case "copy":
+	switch b.Op {
+	case builtin.Tagged:
+		return c.constructor(n.Callee, n.Args, b, want)
+	case builtin.Copy:
 		arg := c.builtinArgument(n, b, 0, nil, false)
 		if !arg.known() {
 			return invalid()
@@ -108,20 +109,20 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin, want *checkedType)
 		default:
 			panic("unexpected copy classification")
 		}
-	case "zeroed", "filled":
+	case builtin.Zeroed, builtin.Filled:
 		if want == nil {
 			c.error(n.Callee.Position, "E4009", "cannot determine type", "")
 			c.uncheckedArguments(n)
 			return invalid()
-		} else if name == "filled" && want != unknown && !want.array() {
+		} else if b.Op == builtin.Filled && want != unknown && !want.array() {
 			c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
 			c.uncheckedArguments(n)
 			return invalid()
-		} else if name == "zeroed" && !want.valueOrUnknown() {
+		} else if b.Op == builtin.Zeroed && !want.valueOrUnknown() {
 			c.error(n.Callee.Position, "E4001", "zeroed requires a value type", "")
 			want = unknown
 		}
-		if name == "zeroed" {
+		if b.Op == builtin.Zeroed {
 			return immediate(want, zero(want))
 		}
 		elem := unknown
@@ -190,6 +191,9 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	var fields []*ast.Member
 	if record, ok := c.names[n.Name.Text].(*ast.Struct); ok && !c.hidden(n.Name.Text) {
 		t, fields = c.records[record], c.fields[record]
+		if t.poolStruct && n != c.initializer {
+			c.error(n.Position(), "E4030", "pool struct literal must initialize a local directly", "")
+		}
 		match := len(fields) == len(n.Fields)
 		for i := 0; match && i < len(fields); i++ {
 			match = fields[i].Name.Text == n.Fields[i].Name.Text
@@ -214,7 +218,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	for i, field := range n.Fields {
 		want := unknown
 		if t != unknown {
-			want = c.resolve(fields[i].Type)
+			want = c.resolveField(fields[i].Type)
 		}
 		args = append(args, c.useValue(field.Value, want))
 	}
@@ -283,12 +287,12 @@ func taggedValue(t *checkedType, tag int, args ...expression) expression {
 }
 
 // Arity is checked by the caller. Only Some and ok_or infer bracket types.
-func (c *checker) constructor(name lexer.Token, args []ast.Argument, want *checkedType) expression {
-	kind := builtins[name.Text].constructor
-	if name.Text == "None" {
+func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.Function, want *checkedType) expression {
+	kind := resultKind
+	if b.Option {
 		kind = optionKind
 	}
-	if want == nil && name.Text != "Some" && name.Text != "ok_or" {
+	if want == nil && !(b.Option && len(args) != 0 || b.Op == builtin.OptionOr) {
 		c.error(name.Position, "E4009", "cannot determine constructor type", "")
 		want = unknown
 	} else if want != nil && want != unknown && want.kind != kind {
@@ -302,16 +306,17 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, want *check
 		return invalid()
 	}
 	if want != nil {
-		switch name.Text {
-		case "None":
-			return taggedValue(want, 0)
-		case "Some":
-			return taggedValue(want, 1, c.unmarkedArgument(args[0], want.elem, true))
-		case "Ok":
-			return taggedValue(want, 0, c.unmarkedArgument(args[0], want.elem, true))
-		case "Err":
-			return taggedValue(want, 1, c.unmarkedArgument(args[0], want.errType, true))
-		case "ok_or":
+		switch b.Op {
+		case builtin.Tagged:
+			if len(args) == 0 {
+				return taggedValue(want, int(b.Tag))
+			}
+			payload := want.elem
+			if kind == resultKind && b.Tag == 1 {
+				payload = want.errType
+			}
+			return taggedValue(want, int(b.Tag), c.unmarkedArgument(args[0], payload, true))
+		case builtin.OptionOr:
 			o := c.unmarkedArgument(args[0], c.tagged(name.Position, want.elem, nil), true)
 			e := c.unmarkedArgument(args[1], want.errType, true)
 			if !o.known() || !e.known() {
@@ -323,7 +328,7 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, want *check
 		}
 	}
 	var elem *checkedType
-	if name.Text == "ok_or" {
+	if b.Op == builtin.OptionOr {
 		o := c.unmarkedArgument(args[0], nil, false)
 		if o.known() && o.typ.kind != optionKind {
 			c.error(anchor(args[0].Value), "E4001", "expected an Option", "")
@@ -344,12 +349,12 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, want *check
 	if !x.known() {
 		return invalid()
 	}
-	if name.Text == "Some" {
+	if b.Option {
 		t := c.tagged(name.Position, x.typ, nil)
 		if t.size == 0 && c.lengthLiteral == nil {
 			return invalid()
 		}
-		return taggedValue(t, 1, x)
+		return taggedValue(t, int(b.Tag), x)
 	}
 	if elem == nil {
 		return invalid()

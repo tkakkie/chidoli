@@ -56,7 +56,7 @@ type Program struct {
 	ExprCount int
 	// TokenCount includes line endings and EOF.
 	TokenCount int
-	// PoolUse marks syntax outside the current checker and translator.
+	// PoolUse names the first use of pool or handle syntax, if any.
 	PoolUse string
 }
 
@@ -136,15 +136,6 @@ const (
 	HandleName = "Handle"
 )
 
-func IsPoolBuiltin(name string) bool {
-	switch name {
-	case "alloc_pool", "insert", "get", "set", "remove", "handle_at":
-		return true
-	default:
-		return false
-	}
-}
-
 type NamedType struct {
 	At
 	Name lexer.Token
@@ -176,7 +167,7 @@ type ResultType struct {
 	Elem, Error Type
 }
 
-// PoolSyntaxType represents Pool[T] and Handle[T] for syntax-only formatting.
+// PoolSyntaxType represents Pool[T] and Handle[T] in the source.
 type PoolSyntaxType struct {
 	At
 	Name lexer.Token

@@ -1,6 +1,51 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+)
+
+// Managed places are names or direct pool fields (5.10). Names cannot
+// shadow an enclosing declaration, and a dot cannot occur in a name.
+func poolPath(node ast.Expr) string {
+	node = ungroup(node)
+	if field, ok := node.(*ast.Field); ok {
+		return managedName(field.Base) + "." + field.Name.Text
+	}
+	return managedName(node)
+}
+
+func managedName(node ast.Expr) string {
+	name, ok := ungroup(node).(*ast.Name)
+	if !ok {
+		panic("expected a checked pool, pool struct or arena name")
+	}
+	return name.Token.Text
+}
+
+// Count just the first direct allocation per arena. It still conflicts
+// with every other use, including uses inside capacities (8.7).
+func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
+	seen := make(map[string]bool)
+	for _, field := range n.Fields {
+		if f.expressionInfo(field.Value).typ.kind != poolKind {
+			continue
+		}
+		call, ok := ungroup(field.Value).(*ast.Call)
+		if !ok || builtin.Lookup(call.Callee.Text).Op != builtin.AllocatePool || len(call.Args) != 2 {
+			panic("expected a checked pool allocation")
+		}
+		arg := ungroup(call.Args[0].Value)
+		name := managedName(arg)
+		if seen[name] {
+			if f.sharedArena == nil {
+				f.sharedArena = make(map[ast.Expr]bool)
+			}
+			f.sharedArena[arg] = true
+		}
+		seen[name] = true
+	}
+}
 
 // Each trie node represents a path prefix. uses counts all places with
 // that prefix, including the mut argument itself. end marks an exact use.
@@ -14,16 +59,19 @@ func (f *flowCheck) checkBorrows() {
 	if len(f.muts) != 0 {
 		var root placeTrie
 		for _, place := range f.places {
-			f.borrowPath(&root, place, true)
+			if !f.sharedArena[place] {
+				f.borrowPath(&root, place, true)
+			}
 		}
 		for _, arg := range f.muts {
-			if f.borrowPath(&root, arg.Value, false) {
+			if !f.sharedArena[ungroup(arg.Value)] && f.borrowPath(&root, arg.Value, false) {
 				f.error(arg.Mut, "E5009", "place passed as mut is used elsewhere in the statement")
 			}
 		}
 	}
 	f.places = f.places[:0]
 	f.muts = f.muts[:0]
+	clear(f.sharedArena)
 }
 
 // Insert every maximal place once, then query only mut paths. Each step

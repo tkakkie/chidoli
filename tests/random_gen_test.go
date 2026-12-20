@@ -59,19 +59,83 @@ var (
 	cmpOps   = []string{"==", "!=", "<", "<=", ">", ">="}
 )
 
+type covKind int
+
+const (
+	covUnionDecl covKind = iota
+	covUnionPayload
+	covUnionEmpty
+	covOptionSome
+	covOptionNone
+	covResultOk
+	covResultErr
+	covResultOkOr
+	covMatchUnion
+	covMatchOption
+	covMatchResult
+	covMatchArmUsed
+	covMatchArmIgnored
+	covTryOption
+	covTryResult
+	covDeferFn
+	covDeferBlock
+	covDeferLoop
+	covDeferMulti
+	covDeferLateArg
+	covDeferUserFn
+	covFailAssert
+	covRecFinite
+	covRecOverflow
+	covCount
+)
+
+var covNames = [covCount]string{
+	"union decl", "union payload value", "union empty value",
+	"Option Some", "Option None", "Result Ok", "Result Err", "Result ok_or",
+	"match union", "match Option", "match Result",
+	"match arm payload used", "match arm payload ignored",
+	"? on Option", "? on Result",
+	"defer in function", "defer in nested block", "defer in loop",
+	"multiple defers in one block", "defer with mutated arg", "defer user fn call",
+	"failing assert", "deep finite recursion", "deep overflowing recursion",
+}
+
+// genCoverage records constructs emitted by the structured generator so tests
+// can check generator coverage directly rather than by scanning program text.
+type genCoverage [covCount]int
+
+func (c *genCoverage) add(o genCoverage) {
+	for i := range c {
+		c[i] += o[i]
+	}
+}
+
+// pickPrimLit picks a safe or edge literal for primitive type p.
+func pickPrimLit(r *splitMix64, p primInfo, edge bool) string {
+	if edge {
+		return p.edge[r.intn(len(p.edge))]
+	}
+	return p.safe[r.intn(len(p.safe))]
+}
+
 // generateRandomProgram returns a deterministic, valid, terminating Chidoli
 // program for the given seed and index. Half of the programs exercise v0.0.2
 // constructs (strings, borrows, arenas, slices, lists); the rest keep the
 // v0.0.1 full-construct skeleton and randomly structured programs.
 func generateRandomProgram(seed uint64, index int) string {
+	src, _ := generateRandomProgramWithStats(seed, index)
+	return src
+}
+
+func generateRandomProgramWithStats(seed uint64, index int) (string, genCoverage) {
 	r := newRNG(seed, index)
 	if index%2 == 1 {
-		return generateViewsProgram(r)
+		return generateViewsProgram(r), genCoverage{}
 	}
 	if index%8 == 0 {
-		return generateSkeletonProgram(r)
+		return generateSkeletonProgram(r), genCoverage{}
 	}
-	return generateStructuredProgram(r)
+	return generateStructuredProgramWithStats(r)
 }
 
 func emitHazardSnippet(buf *strings.Builder, r *splitMix64, pInt, aInt primInfo, arrName, ind, vn string, hazard int) {
@@ -159,19 +223,12 @@ func generateSkeletonProgram(r *splitMix64) string {
 
 func (g *progGen) wf(format string, args ...any) { fmt.Fprintf(&g.buf, format, args...) }
 
-func (g *progGen) lit(p primInfo, edge bool) string {
-	if edge {
-		return p.edge[g.rng.intn(len(p.edge))]
-	}
-	return p.safe[g.rng.intn(len(p.safe))]
-}
-
 func (g *progGen) randIntExpr(p primInfo, v string, depth int) string {
 	if depth <= 0 {
 		if g.rng.chance(2, 3) {
 			return v
 		}
-		return g.lit(p, g.rng.chance(1, 2))
+		return pickPrimLit(g.rng, p, g.rng.chance(1, 2))
 	}
 	a, b := g.randIntExpr(p, v, depth-1), g.randIntExpr(p, v, depth-1)
 	switch g.rng.intn(8) {
@@ -190,7 +247,7 @@ func (g *progGen) randIntExpr(p primInfo, v string, depth int) string {
 	case 6:
 		return fmt.Sprintf("(~%s >> %d)", a, g.rng.intn(p.bits))
 	default:
-		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], g.lit(p, false), a, b)
+		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], pickPrimLit(g.rng, p, false), a, b)
 	}
 }
 
@@ -199,18 +256,18 @@ func (g *progGen) randFloatExpr(p primInfo, v string, depth int) string {
 		if g.rng.chance(1, 2) {
 			return v
 		}
-		return g.lit(p, true)
+		return pickPrimLit(g.rng, p, true)
 	}
 	a, b := g.randFloatExpr(p, v, depth-1), g.randFloatExpr(p, v, depth-1)
 	switch g.rng.intn(5) {
 	case 0:
 		return fmt.Sprintf("(- %s)", a)
 	case 1:
-		return fmt.Sprintf("(%s + %s * %s)", a, b, g.lit(p, false))
+		return fmt.Sprintf("(%s + %s * %s)", a, b, pickPrimLit(g.rng, p, false))
 	case 2:
-		return fmt.Sprintf("(%s - %s / %s)", a, b, g.lit(p, true))
+		return fmt.Sprintf("(%s - %s / %s)", a, b, pickPrimLit(g.rng, p, true))
 	case 3:
-		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], g.lit(p, true), a, b)
+		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], pickPrimLit(g.rng, p, true), a, b)
 	default:
 		return fmt.Sprintf("(%s * %s)", a, b)
 	}
@@ -270,19 +327,19 @@ fn f2(x: %s, y: %s) {
 
 `,
 		g.pInt.name, g.pFlt.name, g.eInt.name, g.aInt.name,
-		g.gLen-1, g.pInt.name, gNumExpr, g.pFlt.name, g.lit(g.pFlt, true),
-		g.eInt.name, g.lit(g.eInt, false), g.eInt.name,
+		g.gLen-1, g.pInt.name, gNumExpr, g.pFlt.name, pickPrimLit(g.rng, g.pFlt, true),
+		g.eInt.name, pickPrimLit(g.rng, g.eInt, false), g.eInt.name,
 		g.aInt.name, g.pInt.name, g.pInt.name, g.randIntExpr(g.pInt, "p.a", 2),
-		g.aInt.name, g.lit(g.eInt, false), g.aFlt.name, g.sTyp.name)
+		g.aInt.name, pickPrimLit(g.rng, g.eInt, false), g.aFlt.name, g.sTyp.name)
 
-	flag := []string{"true", "false"}[g.rng.intn(2)]
+	flag := pickPrimLit(g.rng, boolPrim, false)
 	elems := make([]string, g.gLen)
 	for i := range elems {
-		elems[i] = g.lit(g.eInt, g.rng.chance(1, 2))
+		elems[i] = pickPrimLit(g.rng, g.eInt, g.rng.chance(1, 2))
 	}
 	matInit := "zeroed()"
 	if g.rng.chance(1, 2) {
-		matInit = fmt.Sprintf("filled(filled(%s))", g.lit(g.eInt, false))
+		matInit = fmt.Sprintf("filled(filled(%s))", pickPrimLit(g.rng, g.eInt, false))
 	}
 	arithLine := "print(s1 + s2 * 2 + s1 / s2 + s1 % s2)"
 	if g.pInt.signed {
@@ -330,15 +387,15 @@ fn f2(x: %s, y: %s) {
     print((a & 3) << (sh & 1))
     print(wrapping_shl(a, sh))
 `,
-		g.pInt.name, g.lit(g.pInt, g.rng.chance(3, 5)),
-		g.aInt.name, g.lit(g.aInt, g.rng.chance(3, 5)),
-		g.sTyp.name, g.lit(g.sTyp, g.rng.chance(2, 5)),
-		g.pFlt.name, g.lit(g.pFlt, true),
-		g.aFlt.name, g.lit(g.aFlt, true),
+		g.pInt.name, pickPrimLit(g.rng, g.pInt, g.rng.chance(3, 5)),
+		g.aInt.name, pickPrimLit(g.rng, g.aInt, g.rng.chance(3, 5)),
+		g.sTyp.name, pickPrimLit(g.rng, g.sTyp, g.rng.chance(2, 5)),
+		g.pFlt.name, pickPrimLit(g.rng, g.pFlt, true),
+		g.aFlt.name, pickPrimLit(g.rng, g.aFlt, true),
 		flag, g.eInt.name, strings.Join(elems, ", "), g.eInt.name, matInit,
 		g.pInt.name, g.randIntExpr(g.pInt, "a", 2),
 		g.pFlt.name, g.randFloatExpr(g.pFlt, "f", 2),
-		g.lit(g.pInt, false), g.lit(g.pInt, false),
+		pickPrimLit(g.rng, g.pInt, false), pickPrimLit(g.rng, g.pInt, false),
 		g.pInt.name, g.pInt.name, arithLine, g.sTyp.name, g.pInt.bits-1)
 
 	if g.hazard >= 1 && g.hazard <= 3 {
@@ -422,7 +479,7 @@ fn f2(x: %s, y: %s) {
     print(mat[1][0])
     print(clock_ns())
 }
-`, g.lit(g.eInt, false), g.eInt.name)
+`, pickPrimLit(g.rng, g.eInt, false), g.eInt.name)
 }
 
 // --- Kind 2: randomly structured programs ---
@@ -469,25 +526,49 @@ type structGen struct {
 	rng                    *splitMix64
 	buf                    strings.Builder
 	structs                []genStruct
+	unions                 []genUnion
 	globals                []rVar
 	funcs                  []rFunc
 	gLen, hazard, varSeq   int
 	curFn                  int
+	hasTagged              bool
+	hasRecFin              bool
+	recFinShape            int
+	recOvfShape            int
+	failAssertInFn         bool
 	hazDone, inLoop, inHdr bool
+	cov                    genCoverage
 }
 
 func generateStructuredProgram(r *splitMix64) string {
+	src, _ := generateStructuredProgramWithStats(r)
+	return src
+}
+
+func generateStructuredProgramWithStats(r *splitMix64) (string, genCoverage) {
 	g := &structGen{rng: r, gLen: 2 + r.intn(2)}
-	if r.chance(28, 100) {
+	roll := r.intn(100)
+	switch {
+	case roll < 18:
 		g.hazard = 1 + r.intn(5)
+	case roll < 29:
+		g.hazard = 6 // failing assert (R0301)
+		g.failAssertInFn = r.chance(1, 2)
+	case roll < 38:
+		g.hazard = 7 // deep overflowing recursion (R0401)
 	}
+	g.hasRecFin = g.hazard != 7 && r.chance(1, 3)
+	g.hasTagged = r.chance(3, 4)
 	g.buildDecls()
 	g.emitTopLevel()
-	return g.buf.String()
+	return g.buf.String(), g.cov
 }
 
 func (g *structGen) wf(f string, args ...any) { fmt.Fprintf(&g.buf, f, args...) }
 func (g *structGen) freshVar() string         { g.varSeq++; return fmt.Sprintf("v%d", g.varSeq) }
+func (g *structGen) typeName(t genType) string {
+	return t.name(g.structs, g.unions...)
+}
 func (g *structGen) randIntType() genType {
 	return genType{kind: gkPrim, prim: intPrims[g.rng.intn(8)]}
 }
@@ -526,6 +607,36 @@ func (g *structGen) randType(maxStruct, arrDepth int) genType {
 	return g.randPrimType()
 }
 
+func (g *structGen) randTaggedType() genType {
+	switch g.rng.intn(3) {
+	case 0:
+		if len(g.unions) > 0 {
+			return genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
+		}
+		fallthrough
+	case 1:
+		elem := g.randType(len(g.structs), 1)
+		if len(g.unions) > 0 && g.rng.chance(1, 4) {
+			elem = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
+		}
+		return genType{kind: gkOption, elem: &elem}
+	default:
+		okT := g.randType(len(g.structs), 1)
+		errT := g.randType(len(g.structs), 0)
+		if len(g.unions) > 0 && g.rng.chance(2, 3) {
+			errT = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
+		}
+		return genType{kind: gkResult, elem: &okT, errTyp: &errT}
+	}
+}
+
+func (g *structGen) randValueType(maxStruct, arrDepth int) genType {
+	if g.hasTagged && g.rng.chance(7, 20) {
+		return g.randTaggedType()
+	}
+	return g.randType(maxStruct, arrDepth)
+}
+
 func (g *structGen) buildDecls() {
 	for i := 0; i < 1+g.rng.intn(3); i++ {
 		fields := make([]genField, 1+g.rng.intn(3))
@@ -534,19 +645,67 @@ func (g *structGen) buildDecls() {
 		}
 		g.structs = append(g.structs, genStruct{fmt.Sprintf("S%d", i), fields})
 	}
+	if g.hasTagged {
+		for i := 0; i < 1+g.rng.intn(2); i++ {
+			nPay := 1 + g.rng.intn(2)
+			emptyFirst := g.rng.chance(1, 2)
+			cases := make([]genCase, 0, nPay+1)
+			addEmpty := func() {
+				cases = append(cases, genCase{name: fmt.Sprintf("C%d", len(cases))})
+			}
+			if emptyFirst {
+				addEmpty()
+			}
+			for j := 0; j < nPay; j++ {
+				pt := g.randType(len(g.structs), 1)
+				if i > 0 && g.rng.chance(1, 4) {
+					pt = genType{kind: gkUnion, unionIdx: g.rng.intn(i)}
+				}
+				cases = append(cases, genCase{name: fmt.Sprintf("C%d", len(cases)), hasPayload: true, payload: pt})
+			}
+			if !emptyFirst {
+				addEmpty()
+			}
+			g.unions = append(g.unions, genUnion{name: fmt.Sprintf("U%d", i), cases: cases})
+		}
+	}
 	i64t := genType{kind: gkPrim, prim: intPrims[3]}
 	g.globals = []rVar{{name: "g_len", typ: i64t}, {name: "g_base", typ: i64t}}
 	for i := 0; i < 1+g.rng.intn(3); i++ {
-		g.globals = append(g.globals, rVar{name: fmt.Sprintf("g%d", i), typ: g.randType(len(g.structs), 1)})
+		g.globals = append(g.globals, rVar{name: fmt.Sprintf("g%d", i), typ: g.randValueType(len(g.structs), 1)})
 	}
-	for i := 0; i < 1+g.rng.intn(5); i++ {
+	nFn := 1 + g.rng.intn(5)
+	var sharedErr genType
+	if g.hasTagged {
+		nFn = 5
+		if g.rng.chance(2, 3) {
+			sharedErr = genType{kind: gkUnion, unionIdx: 0}
+		} else {
+			sharedErr = g.randType(len(g.structs), 0)
+		}
+	}
+	for i := 0; i < nFn; i++ {
 		params := make([]rVar, g.rng.intn(4))
 		for j := range params {
-			params[j] = rVar{name: fmt.Sprintf("p%d", j), typ: g.randType(len(g.structs), 1)}
+			params[j] = rVar{name: fmt.Sprintf("p%d", j), typ: g.randValueType(len(g.structs), 1)}
 		}
 		fn := rFunc{name: fmt.Sprintf("fn%d", i), params: params}
-		if g.rng.chance(3, 4) {
-			fn.hasRet, fn.retTyp = true, g.randType(len(g.structs), 1)
+		switch {
+		case g.hasTagged && (i == 0 || i == 1):
+			elem := g.randType(len(g.structs), 1)
+			if g.rng.chance(1, 4) {
+				elem = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
+			}
+			fn.hasRet, fn.retTyp = true, genType{kind: gkOption, elem: &elem}
+		case g.hasTagged && (i == 2 || i == 3):
+			okT, errT := g.randType(len(g.structs), 1), sharedErr
+			fn.hasRet, fn.retTyp = true, genType{kind: gkResult, elem: &okT, errTyp: &errT}
+		case g.hasTagged && i == 4:
+			// Leave fn4 without a result type so defer and call statements can call it.
+		case !g.hasTagged && i == 0 && g.rng.chance(1, 2):
+			// Leave fn0 without a result type half the time.
+		case g.rng.chance(3, 4):
+			fn.hasRet, fn.retTyp = true, g.randValueType(len(g.structs), 1)
 		}
 		g.funcs = append(g.funcs, fn)
 	}
@@ -555,7 +714,7 @@ func (g *structGen) buildDecls() {
 func (g *structGen) constExpr(t genType) string {
 	switch t.kind {
 	case gkPrim:
-		return t.prim.safe[g.rng.intn(len(t.prim.safe))]
+		return pickPrimLit(g.rng, t.prim, false)
 	case gkArray:
 		if g.rng.chance(1, 2) {
 			return "zeroed()"
@@ -571,6 +730,32 @@ func (g *structGen) constExpr(t genType) string {
 			parts[i] = fmt.Sprintf("%s: %s", f.name, g.constExpr(f.typ))
 		}
 		return fmt.Sprintf("%s{%s}", st.name, strings.Join(parts, ", "))
+	case gkUnion:
+		if g.rng.chance(1, 4) {
+			return "zeroed()"
+		}
+		u := g.unions[t.unionIdx]
+		c := u.cases[g.rng.intn(len(u.cases))]
+		if c.hasPayload {
+			g.cov[covUnionPayload]++
+			return fmt.Sprintf("%s.%s(%s)", u.name, c.name, g.constExpr(c.payload))
+		}
+		g.cov[covUnionEmpty]++
+		return fmt.Sprintf("%s.%s", u.name, c.name)
+	case gkOption:
+		if g.rng.chance(1, 2) {
+			g.cov[covOptionNone]++
+			return "None"
+		}
+		g.cov[covOptionSome]++
+		return fmt.Sprintf("Some(%s)", g.constExpr(*t.elem))
+	case gkResult:
+		if g.rng.chance(1, 2) {
+			g.cov[covResultOk]++
+			return fmt.Sprintf("Ok(%s)", g.constExpr(*t.elem))
+		}
+		g.cov[covResultErr]++
+		return fmt.Sprintf("Err(%s)", g.constExpr(*t.errTyp))
 	}
 	unhandledKind("constExpr", t.kind)
 	return ""
@@ -580,53 +765,100 @@ func (g *structGen) emitTopLevel() {
 	for _, st := range g.structs {
 		g.wf("struct %s {\n", st.name)
 		for _, f := range st.fields {
-			g.wf("    %s: %s\n", f.name, f.typ.name(g.structs))
+			g.wf("    %s: %s\n", f.name, g.typeName(f.typ))
+		}
+		g.wf("}\n\n")
+	}
+	for _, u := range g.unions {
+		g.cov[covUnionDecl]++
+		g.wf("union %s {\n", u.name)
+		for _, c := range u.cases {
+			if c.hasPayload {
+				g.wf("    %s(%s)\n", c.name, g.typeName(c.payload))
+			} else {
+				g.wf("    %s\n", c.name)
+			}
 		}
 		g.wf("}\n\n")
 	}
 	g.wf("let g_len: i64 = g_base + 1\nlet g_base: i64 = %d\n", g.gLen-1)
 	for _, gv := range g.globals[2:] {
-		g.wf("let %s: %s = %s\n", gv.name, gv.typ.name(g.structs), g.constExpr(gv.typ))
+		g.wf("let %s: %s = %s\n", gv.name, g.typeName(gv.typ), g.constExpr(gv.typ))
 	}
 	g.wf("\n")
 	for i, fn := range g.funcs {
 		g.curFn, g.varSeq, g.inLoop = i, 0, false
 		ps := make([]string, len(fn.params))
 		for j, p := range fn.params {
-			ps[j] = fmt.Sprintf("%s: %s", p.name, p.typ.name(g.structs))
+			ps[j] = fmt.Sprintf("%s: %s", p.name, g.typeName(p.typ))
 		}
 		ret := ""
 		if fn.hasRet {
-			ret = " -> " + fn.retTyp.name(g.structs)
+			ret = " -> " + g.typeName(fn.retTyp)
 		}
 		g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
 		scope := append(append([]rVar{}, g.globals...), fn.params...)
+		if g.hasTagged && fn.hasRet && (fn.retTyp.kind == gkOption || fn.retTyp.kind == gkResult) && i > 0 {
+			if g.rng.chance(1, 2) {
+				g.wf("    defer print(%s)\n", g.genExpr(scope, g.randPrimType(), 1, false).code)
+				g.cov[covDeferFn]++
+			}
+			scope = g.emitTryStmt(scope, "    ", fn.retTyp)
+		}
 		scope = g.emitBlockStmts(scope, 1, 2+g.rng.intn(4), fn.hasRet, fn.retTyp)
 		if fn.hasRet {
 			g.wf("    return %s\n", g.genExpr(scope, fn.retTyp, 2, true).code)
 		}
 		g.wf("}\n\n")
 	}
+	if g.hazard == 6 && g.failAssertInFn {
+		g.emitFailAssertFn()
+	}
+	if g.hasRecFin {
+		g.emitRecFinFns()
+	}
+	if g.hazard == 7 {
+		g.emitRecOvfFns()
+	}
 	g.curFn, g.varSeq, g.inLoop = len(g.funcs), 0, false
 	g.wf("fn main() {\n")
 	scope := append([]rVar{}, g.globals...)
 	for i := 0; i < 2+g.rng.intn(3); i++ {
-		t := g.randType(len(g.structs), 1)
+		t := g.randValueType(len(g.structs), 1)
 		if i == 0 {
 			t = g.randIntType()
+		} else if i == 1 && g.hasTagged {
+			t = genType{kind: gkUnion, unionIdx: 0}
 		}
 		vn := g.freshVar()
-		g.wf("    var %s: %s = %s\n", vn, t.name(g.structs), g.genExpr(scope, t, 1, true).code)
+		g.wf("    var %s: %s = %s\n", vn, g.typeName(t), g.genExpr(scope, t, 1, true).code)
 		scope = append(scope, rVar{vn, t, true})
 	}
 	nStmts := 4 + g.rng.intn(5)
 	scope = g.emitBlockStmts(scope, 1, nStmts/2, false, genType{})
+	if g.hasRecFin {
+		g.emitRecFinCall()
+	}
 	if g.hazard != 0 && !g.hazDone {
 		g.hazDone = true
-		pInt, aInt := g.randIntType().prim, g.randIntType().prim
-		emitHazardSnippet(&g.buf, g.rng, pInt, aInt, "", "    ", g.freshVar(), g.hazard)
+		switch {
+		case g.hazard >= 1 && g.hazard <= 5:
+			pInt, aInt := g.randIntType().prim, g.randIntType().prim
+			emitHazardSnippet(&g.buf, g.rng, pInt, aInt, "", "    ", g.freshVar(), g.hazard)
+		case g.hazard == 6:
+			g.emitFailAssertMain(scope)
+		case g.hazard == 7:
+			g.emitRecOvfCall()
+		}
 	}
 	scope = g.emitBlockStmts(scope, 1, nStmts-nStmts/2, false, genType{})
+	if g.hasTagged {
+		g.emitMatchStmt(scope, g.funcs[1].retTyp, g.genCall(scope, 1, 1).code, "    ", 1, false, genType{})
+		resIdx := 2 + g.rng.intn(2)
+		g.emitMatchStmt(scope, g.funcs[resIdx].retTyp, g.genCall(scope, resIdx, 1).code, "    ", 1, false, genType{})
+		uT := genType{kind: gkUnion, unionIdx: 0}
+		g.emitMatchStmt(scope, uT, g.genExpr(scope, uT, 1, false).code, "    ", 1, false, genType{})
+	}
 	for i, printed := len(scope)-1, 0; i >= len(g.globals) && printed < 3; i-- {
 		if scope[i].typ.kind == gkPrim {
 			g.wf("    print(%s)\n", scope[i].name)
@@ -643,10 +875,12 @@ func wrapPrec(e rExpr, minPrec int) string {
 	return e.code
 }
 
-func (g *structGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
-	lit := p.safe[g.rng.intn(len(p.safe))]
+// primLitExpr picks a literal for primitive type p as an rExpr, wrapping
+// non-default primitive types in a conversion when requireTyped is true.
+func primLitExpr(r *splitMix64, p primInfo, edge, requireTyped bool) rExpr {
+	lit := pickPrimLit(r, p, false)
 	if edge {
-		lit = p.edge[g.rng.intn(len(p.edge))]
+		lit = pickPrimLit(r, p, true)
 	}
 	isDefault := p.name == "bool" || p.name == "i64" || p.name == "f64"
 	if requireTyped && !isDefault {
@@ -656,7 +890,7 @@ func (g *structGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
 			}
 			return rExpr{fmt.Sprintf("f32(%s)", lit), precAtom, true}
 		}
-		return rExpr{fmt.Sprintf("%s(%s)", p.name, p.safe[g.rng.intn(len(p.safe))]), precAtom, true}
+		return rExpr{fmt.Sprintf("%s(%s)", p.name, pickPrimLit(r, p, false)), precAtom, true}
 	}
 	prec := precAtom
 	if strings.HasPrefix(lit, "-") && !strings.HasPrefix(lit, "(") {
@@ -733,7 +967,7 @@ func (g *structGen) genCall(scope []rVar, fnIdx, depth int) rExpr {
 func (g *structGen) genPair(scope []rVar, t genType, depth int, hasExp bool) (rExpr, rExpr) {
 	a, b := g.genExpr(scope, t, depth, hasExp), g.genExpr(scope, t, depth, hasExp)
 	if !hasExp && !a.typed && !b.typed && t.kind == gkPrim {
-		a = g.primLit(t.prim, false, true)
+		a = primLitExpr(g.rng, t.prim, false, true)
 	}
 	return a, b
 }
@@ -741,7 +975,7 @@ func (g *structGen) genPair(scope []rVar, t genType, depth int, hasExp bool) (rE
 func (g *structGen) genTyped(scope []rVar, t genType, depth int, hasExp bool) rExpr {
 	a := g.genExpr(scope, t, depth, hasExp)
 	if !hasExp && !a.typed && t.kind == gkPrim {
-		return g.primLit(t.prim, false, true)
+		return primLitExpr(g.rng, t.prim, false, true)
 	}
 	return a
 }
@@ -785,6 +1019,43 @@ func (g *structGen) genExpr(scope []rVar, t genType, depth int, hasExp bool) rEx
 			return rExpr{"zeroed()", precAtom, true}
 		}
 		return g.genLeaf(scope, t, hasExp)
+	case gkUnion:
+		if hasExp && g.rng.chance(1, 4) {
+			return rExpr{"zeroed()", precAtom, true}
+		}
+		return g.genLeaf(scope, t, hasExp)
+	case gkOption:
+		if hasExp && g.rng.chance(1, 5) {
+			return rExpr{"zeroed()", precAtom, true}
+		}
+		if hasExp && g.rng.chance(1, 3) {
+			g.cov[covOptionNone]++
+			return rExpr{"None", precAtom, true}
+		}
+		if g.rng.chance(1, 2) {
+			g.cov[covOptionSome]++
+			return rExpr{fmt.Sprintf("Some(%s)", g.genTyped(scope, *t.elem, depth-1, hasExp).code), precAtom, true}
+		}
+		return g.genLeaf(scope, t, hasExp)
+	case gkResult:
+		if hasExp && g.rng.chance(1, 6) {
+			return rExpr{"zeroed()", precAtom, true}
+		}
+		if g.rng.chance(1, 3) {
+			optE := g.genTyped(scope, genType{kind: gkOption, elem: t.elem}, depth-1, hasExp).code
+			errE := g.genTyped(scope, *t.errTyp, depth-1, hasExp).code
+			g.cov[covResultOkOr]++
+			return rExpr{fmt.Sprintf("ok_or(%s, %s)", optE, errE), precAtom, true}
+		}
+		if hasExp {
+			if g.rng.chance(1, 2) {
+				g.cov[covResultOk]++
+				return rExpr{fmt.Sprintf("Ok(%s)", g.genExpr(scope, *t.elem, depth-1, true).code), precAtom, true}
+			}
+			g.cov[covResultErr]++
+			return rExpr{fmt.Sprintf("Err(%s)", g.genExpr(scope, *t.errTyp, depth-1, true).code), precAtom, true}
+		}
+		return g.genLeaf(scope, t, false)
 	default:
 		unhandledKind("genExpr", t.kind)
 	}
@@ -800,7 +1071,7 @@ func (g *structGen) genExpr(scope []rVar, t genType, depth int, hasExp bool) rEx
 func (g *structGen) genLeaf(scope []rVar, t genType, hasExp bool) rExpr {
 	if places := g.collectPlaces(scope, false, &t, 2); len(places) > 0 && g.rng.chance(2, 3) {
 		p := places[g.rng.intn(len(places))]
-		return rExpr{t.placeAsValue(p.code, g.structs), precAtom, true}
+		return rExpr{t.placeAsValue(p.code, g.structs, g.unions...), precAtom, true}
 	}
 	switch t.kind {
 	case gkPrim:
@@ -812,7 +1083,7 @@ func (g *structGen) genLeaf(scope []rVar, t genType, hasExp bool) rExpr {
 			}
 			return rExpr{"clock_ns()", precAtom, true}
 		}
-		return g.primLit(t.prim, g.rng.chance(1, 3), !hasExp)
+		return primLitExpr(g.rng, t.prim, g.rng.chance(1, 3), !hasExp)
 	case gkArray:
 		if hasExp && g.rng.chance(1, 2) {
 			if g.rng.chance(1, 2) {
@@ -839,6 +1110,34 @@ func (g *structGen) genLeaf(scope []rVar, t genType, hasExp bool) rExpr {
 			lit = "(" + lit + ")"
 		}
 		return rExpr{lit, precAtom, true}
+	case gkUnion:
+		u := g.unions[t.unionIdx]
+		c := u.cases[g.rng.intn(len(u.cases))]
+		if c.hasPayload {
+			g.cov[covUnionPayload]++
+			return rExpr{fmt.Sprintf("%s.%s(%s)", u.name, c.name, g.genLeaf(scope, c.payload, true).code), precAtom, true}
+		}
+		g.cov[covUnionEmpty]++
+		return rExpr{fmt.Sprintf("%s.%s", u.name, c.name), precAtom, true}
+	case gkOption:
+		if hasExp && g.rng.chance(1, 2) {
+			g.cov[covOptionNone]++
+			return rExpr{"None", precAtom, true}
+		}
+		g.cov[covOptionSome]++
+		return rExpr{fmt.Sprintf("Some(%s)", g.genLeaf(scope, *t.elem, hasExp).code), precAtom, true}
+	case gkResult:
+		if hasExp {
+			if g.rng.chance(1, 2) {
+				g.cov[covResultOk]++
+				return rExpr{fmt.Sprintf("Ok(%s)", g.genLeaf(scope, *t.elem, true).code), precAtom, true}
+			}
+			g.cov[covResultErr]++
+			return rExpr{fmt.Sprintf("Err(%s)", g.genLeaf(scope, *t.errTyp, true).code), precAtom, true}
+		}
+		g.cov[covOptionSome]++
+		g.cov[covResultOkOr]++
+		return rExpr{fmt.Sprintf("ok_or(Some(%s), %s)", g.genLeaf(scope, *t.elem, false).code, g.genLeaf(scope, *t.errTyp, false).code), precAtom, true}
 	}
 	unhandledKind("genLeaf", t.kind)
 	return rExpr{}
@@ -985,17 +1284,23 @@ func (g *structGen) genHeaderCond(scope []rVar, depth int) string {
 
 func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, retTyp genType) []rVar {
 	ind := strings.Repeat("    ", depth)
+	choices := 11
+	if g.hasTagged {
+		choices = 13
+	}
+	defersInBlock := 0
+	multiCounted := false
 	for i := 0; i < count; i++ {
-		pick := g.rng.intn(10)
-		if depth >= 3 && pick >= 5 && pick <= 8 {
+		pick := g.rng.intn(choices)
+		if depth >= 3 && (pick >= 5 && pick <= 8 || pick == 11) {
 			pick = g.rng.intn(5)
 		}
 		switch pick {
 		case 0:
-			t, vn := g.randType(len(g.structs), 1), g.freshVar()
+			t, vn := g.randValueType(len(g.structs), 1), g.freshVar()
 			if g.rng.chance(1, 5) && !g.inLoop && depth <= 2 {
 				g.wf("%slet %s: %s\n%sif %s {\n%s    %s = %s\n%s} else {\n%s    %s = %s\n%s}\n",
-					ind, vn, t.name(g.structs), ind, g.genHeaderCond(scope, 1),
+					ind, vn, g.typeName(t), ind, g.genHeaderCond(scope, 1),
 					ind, vn, g.genExpr(scope, t, 1, true).code, ind, ind, vn, g.genExpr(scope, t, 1, true).code, ind)
 				scope = append(scope, rVar{name: vn, typ: t})
 			} else {
@@ -1004,7 +1309,7 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				if mut {
 					kw = "var"
 				}
-				g.wf("%s%s %s: %s = %s\n", ind, kw, vn, t.name(g.structs), g.genExpr(scope, t, 2, true).code)
+				g.wf("%s%s %s: %s = %s\n", ind, kw, vn, g.typeName(t), g.genExpr(scope, t, 2, true).code)
 				scope = append(scope, rVar{vn, t, mut})
 			}
 		case 1, 2:
@@ -1091,9 +1396,165 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 			} else {
 				g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
 			}
+		case 10:
+			g.emitDeferStmt(scope, ind, depth, &defersInBlock, &multiCounted)
+		case 11:
+			var tagged []placeCand
+			for _, p := range g.collectPlaces(scope, false, nil, 1) {
+				if p.typ.isTagged() {
+					tagged = append(tagged, p)
+				}
+			}
+			if len(tagged) > 0 && g.rng.chance(2, 3) {
+				p := tagged[g.rng.intn(len(tagged))]
+				g.emitMatchStmt(scope, p.typ, p.typ.placeAsValue(p.code, g.structs, g.unions...), ind, depth, hasRet, retTyp)
+			} else {
+				t := g.randTaggedType()
+				g.emitMatchStmt(scope, t, g.genExpr(scope, t, 1, false).code, ind, depth, hasRet, retTyp)
+			}
+		case 12:
+			if hasRet && (retTyp.kind == gkOption || retTyp.kind == gkResult) {
+				scope = g.emitTryStmt(scope, ind, retTyp)
+			} else {
+				g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
+			}
 		}
 	}
 	return scope
+}
+
+func (g *structGen) emitUseValue(expr string, t genType, ind string) {
+	switch t.kind {
+	case gkPrim:
+		g.wf("%sprint(%s)\n", ind, expr)
+	case gkArray:
+		g.emitUseValue(expr+"[0]", *t.elem, ind)
+	case gkStruct:
+		f := g.structs[t.structIdx].fields[0]
+		g.emitUseValue(expr+"."+f.name, f.typ, ind)
+	case gkUnion, gkOption, gkResult:
+		vn := g.freshVar()
+		g.wf("%slet %s: %s = %s\n", ind, vn, g.typeName(t), t.placeAsValue(expr, g.structs, g.unions...))
+		g.wf("%sprint(1)\n", ind)
+	default:
+		unhandledKind("emitUseValue", t.kind)
+	}
+}
+
+func (g *structGen) emitMatchStmt(scope []rVar, target genType, scrutinee, ind string, depth int, hasRet bool, retTyp genType) {
+	var arms []genCase
+	switch target.kind {
+	case gkUnion:
+		g.cov[covMatchUnion]++
+		u := g.unions[target.unionIdx]
+		for _, c := range u.cases {
+			arms = append(arms, genCase{name: u.name + "." + c.name, hasPayload: c.hasPayload, payload: c.payload})
+		}
+	case gkOption:
+		g.cov[covMatchOption]++
+		arms = []genCase{{name: "Some", hasPayload: true, payload: *target.elem}, {name: "None"}}
+	case gkResult:
+		g.cov[covMatchResult]++
+		arms = []genCase{{name: "Ok", hasPayload: true, payload: *target.elem}, {name: "Err", hasPayload: true, payload: *target.errTyp}}
+	default:
+		unhandledKind("emitMatchStmt", target.kind)
+	}
+	if g.rng.chance(1, 2) {
+		for l, r := 0, len(arms)-1; l < r; l, r = l+1, r-1 {
+			arms[l], arms[r] = arms[r], arms[l]
+		}
+	}
+	g.wf("%smatch %s {\n", ind, scrutinee)
+	armInd, bodyInd := ind+"    ", ind+"        "
+	for idx, arm := range arms {
+		if !arm.hasPayload {
+			if g.rng.chance(1, 3) {
+				g.wf("%s%s {}\n", armInd, arm.name)
+			} else {
+				g.wf("%s%s {\n%sprint(%d)\n%s}\n", armInd, arm.name, bodyInd, idx, armInd)
+			}
+			continue
+		}
+		pv := g.freshVar()
+		if g.rng.chance(3, 5) {
+			g.cov[covMatchArmUsed]++
+			g.wf("%s%s(%s) {\n", armInd, arm.name, pv)
+			g.emitUseValue(pv, arm.payload, bodyInd)
+			if depth < 2 && g.rng.chance(1, 2) {
+				g.emitBlockStmts(append(append([]rVar{}, scope...), rVar{name: pv, typ: arm.payload}), depth+2, 1, hasRet, retTyp)
+			}
+			g.wf("%s}\n", armInd)
+		} else {
+			g.cov[covMatchArmIgnored]++
+			if g.rng.chance(1, 3) {
+				g.wf("%s%s(%s) {}\n", armInd, arm.name, pv)
+			} else {
+				g.wf("%s%s(%s) {\n%sprint(%d)\n%s}\n", armInd, arm.name, pv, bodyInd, idx+10, armInd)
+			}
+		}
+	}
+	g.wf("%s}\n", ind)
+}
+
+func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar {
+	var optFns, resFns []int
+	for i := 0; i < g.curFn; i++ {
+		if fn := g.funcs[i]; fn.hasRet {
+			if fn.retTyp.kind == gkOption {
+				optFns = append(optFns, i)
+			} else if retTyp.kind == gkResult && fn.retTyp.kind == gkResult && fn.retTyp.errTyp.equal(*retTyp.errTyp) {
+				resFns = append(resFns, i)
+			}
+		}
+	}
+	vn := g.freshVar()
+	var expr string
+	var okT genType
+	switch retTyp.kind {
+	case gkOption:
+		var optPlaces []placeCand
+		for _, p := range g.collectPlaces(scope, false, nil, 1) {
+			if p.typ.kind == gkOption {
+				optPlaces = append(optPlaces, p)
+			}
+		}
+		switch {
+		case len(optFns) > 0 && (len(optPlaces) == 0 || g.rng.chance(2, 3)):
+			fi := optFns[g.rng.intn(len(optFns))]
+			expr, okT = g.genCall(scope, fi, 1).code, *g.funcs[fi].retTyp.elem
+		case len(optPlaces) > 0:
+			p := optPlaces[g.rng.intn(len(optPlaces))]
+			expr, okT = p.typ.placeAsValue(p.code, g.structs, g.unions...), *p.typ.elem
+		default:
+			okT = g.randType(len(g.structs), 1)
+			g.cov[covOptionSome]++
+			expr = fmt.Sprintf("Some(%s)", g.genTyped(scope, okT, 1, false).code)
+		}
+		g.cov[covTryOption]++
+	case gkResult:
+		errT := *retTyp.errTyp
+		switch {
+		case len(resFns) > 0 && (len(optFns) == 0 || g.rng.chance(1, 2)):
+			fi := resFns[g.rng.intn(len(resFns))]
+			expr, okT = g.genCall(scope, fi, 1).code, *g.funcs[fi].retTyp.elem
+		case len(optFns) > 0:
+			fi := optFns[g.rng.intn(len(optFns))]
+			g.cov[covResultOkOr]++
+			expr, okT = fmt.Sprintf("ok_or(%s, %s)", g.genCall(scope, fi, 1).code, g.genTyped(scope, errT, 1, false).code), *g.funcs[fi].retTyp.elem
+		default:
+			okT = g.randType(len(g.structs), 1)
+			g.cov[covOptionSome]++
+			g.cov[covResultOkOr]++
+			expr = fmt.Sprintf("ok_or(Some(%s), %s)", g.genTyped(scope, okT, 1, false).code, g.genTyped(scope, errT, 1, false).code)
+		}
+		g.cov[covTryResult]++
+	default:
+		unhandledKind("emitTryStmt", retTyp.kind)
+		return scope
+	}
+	g.wf("%slet %s: %s = %s?\n", ind, vn, g.typeName(okT), expr)
+	g.emitUseValue(vn, okT, ind)
+	return append(scope, rVar{name: vn, typ: okT})
 }
 
 func (g *structGen) emitCompoundAssign(scope []rVar, p placeCand, ind string) {
@@ -1116,5 +1577,233 @@ func (g *structGen) emitCompoundAssign(scope []rVar, p placeCand, ind string) {
 		g.wf("%s%s &= 7\n%s%s <<= 1\n", ind, p.code, ind, p.code)
 	default:
 		g.wf("%s%s %s %d\n", ind, p.code, []string{"/=", "%="}[g.rng.intn(2)], 1+g.rng.intn(4))
+	}
+}
+
+func (g *structGen) recordDefer(depth int, defersInBlock *int, multiCounted *bool) {
+	switch {
+	case g.inLoop:
+		g.cov[covDeferLoop]++
+	case depth == 1:
+		g.cov[covDeferFn]++
+	default:
+		g.cov[covDeferBlock]++
+	}
+	*defersInBlock++
+	if *defersInBlock >= 2 && !*multiCounted {
+		*multiCounted = true
+		g.cov[covDeferMulti]++
+	}
+}
+
+func (g *structGen) emitOneDeferCall(scope []rVar, ind string) {
+	var voids []int
+	for j := 0; j < g.curFn; j++ {
+		if !g.funcs[j].hasRet {
+			voids = append(voids, j)
+		}
+	}
+	if len(voids) > 0 && g.rng.chance(1, 2) {
+		g.wf("%sdefer %s\n", ind, g.genCall(scope, voids[g.rng.intn(len(voids))], 1).code)
+		g.cov[covDeferUserFn]++
+		return
+	}
+	if g.rng.chance(1, 5) {
+		g.wf("%sdefer assert(clock_ns() >= 0)\n", ind)
+		return
+	}
+	g.wf("%sdefer print(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
+}
+
+func (g *structGen) emitDeferStmt(scope []rVar, ind string, depth int, defersInBlock *int, multiCounted *bool) {
+	var mutPrims []rVar
+	for _, v := range scope {
+		if v.mutable && v.typ.kind == gkPrim {
+			mutPrims = append(mutPrims, v)
+		}
+	}
+	if len(mutPrims) > 0 && g.rng.chance(1, 2) {
+		mv := mutPrims[g.rng.intn(len(mutPrims))]
+		g.wf("%sdefer print(%s)\n", ind, mv.name)
+		g.recordDefer(depth, defersInBlock, multiCounted)
+		switch {
+		case mv.typ.isInt():
+			g.wf("%s%s = wrapping_add(%s, 1)\n", ind, mv.name, mv.name)
+		case mv.typ.isBool():
+			g.wf("%s%s = not %s\n", ind, mv.name, mv.name)
+		default:
+			g.wf("%s%s += 1.5\n", ind, mv.name)
+		}
+		g.cov[covDeferLateArg]++
+	} else {
+		g.emitOneDeferCall(scope, ind)
+		g.recordDefer(depth, defersInBlock, multiCounted)
+	}
+	if g.rng.chance(1, 2) {
+		g.emitOneDeferCall(scope, ind)
+		g.recordDefer(depth, defersInBlock, multiCounted)
+	}
+}
+
+func (g *structGen) emitFailAssertFn() {
+	g.wf(`fn fail_assert(x: i64) {
+    defer print(88888)
+    print(x)
+    assert(x < 0)
+    print(77777)
+}
+
+`)
+	g.cov[covDeferFn]++
+}
+
+func (g *structGen) emitFailAssertMain(scope []rVar) {
+	g.wf("    defer print(99999)\n")
+	g.cov[covDeferFn]++
+	g.wf("    print(%d)\n", 100+g.rng.intn(900))
+	g.cov[covFailAssert]++
+	if g.failAssertInFn {
+		g.wf("    fail_assert(%d)\n", 1+g.rng.intn(10))
+		return
+	}
+	var intVars []rVar
+	for _, v := range scope {
+		if v.typ.isInt() {
+			intVars = append(intVars, v)
+		}
+	}
+	switch g.rng.intn(4) {
+	case 0:
+		g.wf("    assert(false)\n")
+	case 1:
+		g.wf("    assert(clock_ns() < 0)\n")
+	case 2:
+		if len(intVars) > 0 {
+			v := intVars[g.rng.intn(len(intVars))]
+			g.wf("    assert((%s & 7) > 7)\n", v.name)
+			return
+		}
+		g.wf("    assert(false)\n")
+	default:
+		if len(intVars) > 0 {
+			v := intVars[g.rng.intn(len(intVars))]
+			g.wf("    assert(%s != %s)\n", v.name, v.name)
+			return
+		}
+		g.wf("    assert(clock_ns() < 0)\n")
+	}
+}
+
+func (g *structGen) emitRecFinFns() {
+	g.recFinShape = g.rng.intn(3)
+	switch g.recFinShape {
+	case 0:
+		g.wf(`fn rec_fin(n: i64, acc: i64) -> i64 {
+    if n <= 0 {
+        return acc
+    }
+    let step: i64 = wrapping_add(acc, n & 7)
+    return rec_fin(n - 1, step)
+}
+
+`)
+	case 1:
+		g.wf(`fn rec_fin(n: i64) -> i64 {
+    let pad: [256]i64 = zeroed()
+    if n <= 0 {
+        return pad[0]
+    }
+    return wrapping_add(rec_fin(n - 1), pad[0] + 1)
+}
+
+`)
+	default:
+		g.wf(`fn rec_fin_a(n: i64, acc: i64) -> i64 {
+    if n <= 0 {
+        return acc
+    }
+    return rec_fin_b(n - 1, wrapping_add(acc, 1))
+}
+
+fn rec_fin_b(n: i64, acc: i64) -> i64 {
+    if n <= 0 {
+        return acc
+    }
+    return rec_fin_a(n - 1, wrapping_add(acc, 2))
+}
+
+`)
+	}
+}
+
+func (g *structGen) emitRecFinCall() {
+	g.cov[covRecFinite]++
+	switch g.recFinShape {
+	case 0:
+		depth := 500 + g.rng.intn(1500)
+		g.wf("    print(rec_fin(%d, 0))\n", depth)
+	case 1:
+		depth := 200 + g.rng.intn(400)
+		g.wf("    print(rec_fin(%d))\n", depth)
+	default:
+		depth := 400 + g.rng.intn(800)
+		g.wf("    print(rec_fin_a(%d, 0))\n", depth)
+	}
+}
+
+func (g *structGen) emitRecOvfFns() {
+	g.recOvfShape = g.rng.intn(3)
+	padLens := []int{1024, 2048, 4096}
+	padLen := padLens[g.rng.intn(len(padLens))]
+	switch g.recOvfShape {
+	case 0:
+		g.wf(`fn rec_ovf(n: i64) {
+    let pad: [%d]i64 = zeroed()
+    print(n + pad[0])
+    rec_ovf(n + 1)
+}
+
+`, padLen)
+	case 1:
+		g.wf(`fn rec_ovf(n: i64) -> i64 {
+    let pad: [%d]i64 = zeroed()
+    print(n + pad[0])
+    if n <= 0 {
+        return 0
+    }
+    return wrapping_add(rec_ovf(n - 1), 1)
+}
+
+`, padLen)
+	default:
+		padLen2 := padLens[g.rng.intn(len(padLens))]
+		g.wf(`fn rec_ovf_a(n: i64) {
+    let pad: [%d]i64 = zeroed()
+    let tag: i32 = i32(n & 7)
+    print(n + pad[0] + i64(tag))
+    rec_ovf_b(n + 1)
+}
+
+fn rec_ovf_b(n: i64) {
+    let pad: [%d]i64 = zeroed()
+    print(n + pad[0])
+    rec_ovf_a(n + 1)
+}
+
+`, padLen, padLen2)
+	}
+}
+
+func (g *structGen) emitRecOvfCall() {
+	g.wf("    defer print(99999)\n")
+	g.cov[covDeferFn]++
+	g.cov[covRecOverflow]++
+	switch g.recOvfShape {
+	case 0:
+		g.wf("    rec_ovf(0)\n")
+	case 1:
+		g.wf("    print(rec_ovf(10000))\n")
+	default:
+		g.wf("    rec_ovf_a(0)\n")
 	}
 }

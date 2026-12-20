@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -27,6 +28,7 @@ type checkedType struct {
 	caseByName    map[string]int
 	length        int64 // -1 means unknown
 	record        *ast.Struct
+	poolStruct    bool
 	size, align   int64 // size 0 means unknown
 	depth         int   // valid when size is known for a value type
 	layoutStarted bool
@@ -52,6 +54,8 @@ const (
 	stringKind
 	sliceKind
 	listKind
+	poolKind
+	handleKind
 	arenaKind
 	unionKind
 	distinctKind
@@ -75,18 +79,20 @@ func (t *checkedType) view() bool {
 	switch t.kind {
 	case stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, distinctKind, optionKind, resultKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind:
 		return false
 	default:
 		panic("unexpected type kind")
 	}
 }
 
+func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct }
+
 func (t *checkedType) valueOrUnknown() bool {
 	switch t.kind {
-	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, distinctKind, optionKind, resultKind:
-		return true
-	case stringKind, sliceKind, listKind, arenaKind:
+	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, distinctKind, optionKind, resultKind, handleKind:
+		return !t.poolStruct
+	case stringKind, sliceKind, listKind, arenaKind, poolKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -97,7 +103,7 @@ func (t *checkedType) indexable() bool {
 	switch t.kind {
 	case arrayKind, stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -206,7 +212,8 @@ type checker struct {
 	locals        map[string]*local
 	localNames    []string
 	nextBindingID int
-	lengthLiteral *bool // Set by a struct literal or case value while typing a length.
+	lengthLiteral *bool    // Set by a struct literal or case value while typing a length.
+	initializer   ast.Expr // Whole local initializer (20.2).
 	copies        map[lexer.Position]*checkedType
 
 	typeMatches    map[[2]*checkedType]int
@@ -241,7 +248,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 				for i := range d.Fields {
 					field := &d.Fields[i]
 					if field != c.fieldByName[d][field.Name.Text] {
-						c.resolve(field.Type)
+						c.resolveField(field.Type)
 					}
 				}
 			}
@@ -294,7 +301,7 @@ func (c *checker) prepare(order []ast.Decl) {
 			if c.cyclic[d] {
 				// The layout is unknown. Still check each member in isolation.
 				for _, field := range c.fields[t.record] {
-					c.resolve(field.Type)
+					c.resolveField(field.Type)
 				}
 				for _, item := range t.cases {
 					c.resolve(item.Payload)
@@ -361,8 +368,7 @@ func predeclared(name string) bool {
 	case ast.ListName, ast.OptionName, ast.ResultName, ast.PoolName, ast.HandleName, "None":
 		return true
 	}
-	_, isBuiltin := builtins[name]
-	return primitives[name] != nil || namedBuiltinTypes[name] != nil || isBuiltin || ast.IsPoolBuiltin(name)
+	return primitives[name] != nil || namedBuiltinTypes[name] != nil || builtin.Lookup(name).Op != builtin.Unknown
 }
 
 func (c *checker) declare(program *ast.Program) {
@@ -474,6 +480,9 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
 			c.fields[record] = append(c.fields[record], m)
+			if p, ok := m.Type.(*ast.PoolSyntaxType); ok && p.Name.Text == ast.PoolName && !c.hidden(ast.PoolName) {
+				c.records[record].poolStruct = true
+			}
 		}
 		if seen[name] == nil {
 			seen[name] = m
@@ -518,6 +527,7 @@ type typePosition uint8
 
 const (
 	valueTypeOnly typePosition = iota
+	fieldType
 	localType
 	plainParam
 	refParam
@@ -544,6 +554,10 @@ func (c *checker) resolve(node ast.Type) *checkedType {
 	return c.resolveIn(node, valueTypeOnly).valueContext()
 }
 
+func (c *checker) resolveField(node ast.Type) *checkedType {
+	return c.resolveIn(node, fieldType).valueContext()
+}
+
 // Keep the array shape for structural comparisons, but an unknown element
 // makes the entire type unknown as a context for a value or another type.
 func (t *checkedType) valueContext() *checkedType {
@@ -565,7 +579,7 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 		if a, ok := inner.(*ast.ArrayType); ok {
 			inner = a.Elem
 		} else if s, ok := inner.(*ast.SliceType); ok {
-			if (inner != node || position == valueTypeOnly) && c.types[inner] == nil {
+			if (inner != node || position == valueTypeOnly || position == fieldType) && c.types[inner] == nil {
 				// Report the forbidden slice before checking its element.
 				c.error(s.Position(), "E4020", "type is not allowed here", "")
 				c.types[inner] = unknown
@@ -617,7 +631,9 @@ func (c *checker) hiddenArguments(node ast.Type) (ast.Type, ast.Type) {
 		}
 	case *ast.NamedType, *ast.ArrayType, *ast.SliceType:
 	case *ast.PoolSyntaxType:
-		panic("pools and handles are not implemented: " + n.Name.Text)
+		if c.hidden(n.Name.Text) {
+			return n.Elem, nil
+		}
 	default:
 		panic("unexpected type syntax")
 	}
@@ -692,7 +708,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	case *ast.SliceType:
 		t = &checkedType{kind: sliceKind, elem: c.resolve(n.Elem), size: 16}
 	case *ast.ListType:
-		if position == valueTypeOnly {
+		if position == valueTypeOnly || position == fieldType {
 			c.error(n.Position(), "E4020", "type is not allowed here", "")
 			if !c.deferViewElement(n.Elem) {
 				c.resolve(n.Elem)
@@ -705,21 +721,27 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	case *ast.ResultType:
 		t = c.tagged(n.Position(), c.resolve(n.Elem), c.resolve(n.Error))
 	case *ast.PoolSyntaxType:
-		panic("pools and handles are not implemented: " + n.Name.Text)
+		elem := c.resolve(n.Elem)
+		if n.Name.Text == ast.HandleName {
+			t = c.handle(elem)
+		} else {
+			t = &checkedType{kind: poolKind, elem: elem, size: 40, align: 8}
+		}
 	default:
 		panic("unexpected type syntax")
 	}
 	if !t.valueOrUnknown() {
-		allowed := t.view() && (position == localType || position == refParam) ||
+		allowed := (t.view() || t.managed()) && (position == localType || position == refParam) ||
+			position == fieldType && t.kind == poolKind ||
 			position == mutParam && t.kind != stringKind
 		if !allowed {
 			var help string
-			if t.view() && position == plainParam {
+			if (t.view() || t.managed()) && position == plainParam {
 				help = "Write `ref` or `mut` before the type, for example `p: ref []T`."
 				if t.kind == stringKind {
 					help = "Write `ref` before the type: `p: ref str`."
 				}
-			} else if t.view() && position == resultType {
+			} else if (t.view() || t.managed()) && position == resultType {
 				help = "Let the caller make it, and pass it as `mut`."
 				if t.kind == stringKind {
 					help = "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."
@@ -729,12 +751,12 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = unknown
 		} else if t.elem == unknown {
 			t = unknown
-		} else if t.kind == sliceKind || t.kind == listKind {
+		} else if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind {
 			t = c.internComposite(*t)
 		}
 	}
 	c.types[node] = t
-	if c.bodyInfo != nil && (t.kind == sliceKind || t.kind == listKind) {
+	if c.bodyInfo != nil && (t.kind == sliceKind || t.kind == listKind || t.kind == poolKind) {
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
 	return t
@@ -796,6 +818,9 @@ func (c *checker) wrongName(name lexer.Token) {
 
 func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *checkedType {
 	t := checkedType{kind: arrayKind, elem: elem, length: length}
+	if length >= 0 && c.deferElementLayout(at, t) {
+		return c.internShape(t)
+	}
 	if size := c.layout(elem); length >= 0 && size != 0 {
 		depth := elem.depth + 1
 		switch {
@@ -818,13 +843,57 @@ func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *che
 	return result
 }
 
+func (c *checker) handle(elem *checkedType) *checkedType {
+	if elem == unknown {
+		return unknown
+	}
+	t := c.internComposite(checkedType{kind: handleKind, elem: elem, size: 12, align: 4})
+	if c.bodyInfo != nil {
+		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
+	}
+	return t
+}
+
 func (c *checker) internComposite(t checkedType) *checkedType {
-	// A view has its own size even when its element's size is unknown.
-	if t.size == 0 || t.elem.size == 0 {
+	// A named record has an identity even before layout. In particular,
+	// Handle[Body] may occur in Body itself (5.17).
+	if t.size == 0 || !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
 		return &t
 	}
+	return c.internShape(t)
+}
+
+func (t *checkedType) hasIdentity() bool {
+	return t.interned || t.record != nil || t.union != nil || t.size != 0 && t.elem == nil
+}
+
+// Containment order stops at pools and handles. In Handle[[2]Cell]
+// inside Cell, the array has an identity now but can only be sized
+// after Cell. Revisit such arguments inside out, in resolution order.
+func (c *checker) deferElementLayout(at lexer.Position, t checkedType) bool {
+	if !c.preparing || t.elem.size != 0 && (t.errType == nil || t.errType.size != 0) ||
+		!t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
+		return false
+	}
+	decl := c.current
+	c.afterPrepare = append(c.afterPrepare, func() {
+		c.current = decl
+		if t.kind == arrayKind {
+			c.array(at, t.length, t.elem)
+		} else {
+			c.tagged(at, t.elem, t.errType)
+		}
+	})
+	return true
+}
+
+func (c *checker) internShape(t checkedType) *checkedType {
 	key := typeKey{kind: t.kind, args: [2]*checkedType{t.elem, t.errType}, length: t.length}
 	if existing := c.composites[key]; existing != nil {
+		if existing.size == 0 && t.size != 0 {
+			t.interned = true
+			*existing = t
+		}
 		return existing
 	}
 	t.interned = true
@@ -838,7 +907,7 @@ func (c *checker) layout(t *checkedType) int64 {
 	}
 	switch t.kind {
 	case structKind, unionKind:
-	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind:
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind, poolKind, handleKind:
 		return t.size
 	default:
 		panic("unexpected layout type")
@@ -865,7 +934,7 @@ func (c *checker) layout(t *checkedType) int64 {
 	depth := 0
 	valid := true
 	for _, field := range c.fields[record] {
-		ft := c.resolve(field.Type)
+		ft := c.resolveField(field.Type)
 		if c.layout(ft) == 0 {
 			valid = false
 			continue
@@ -945,6 +1014,9 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	}
 	if c.lengthLiteral != nil && *c.lengthLiteral {
 		return &t
+	}
+	if c.deferElementLayout(at, t) {
+		return c.internShape(t)
 	}
 	var l taggedLayout
 	l.add(c, elem)

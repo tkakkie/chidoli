@@ -299,6 +299,40 @@ func (t *Type) IsView() bool {
 	}
 }
 
+// IsManaged reports a Pool[T] or a struct with a Pool[T] field (5.9).
+func (t *Type) IsManaged() bool {
+	return t.Kind == TyPool || (t.Kind == TyStruct && t.IsPoolStruct)
+}
+
+// IsNoCopy reports a view, an arena or a managed type (5.9, 9.6).
+func (t *Type) IsNoCopy() bool {
+	return t.IsView() || t.Kind == TyArena || t.IsManaged()
+}
+
+// Equal reports whether t and other denote the same Chidoli type.
+func (t *Type) Equal(other *Type) bool {
+	if t == other {
+		return true
+	}
+	if t == nil || other == nil || t.Kind != other.Kind {
+		return false
+	}
+	switch t.Kind {
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena:
+		return true
+	case TyStruct, TyUnion, TyDistinct:
+		return false
+	case TyArray:
+		return t.Len == other.Len && t.Elem.Equal(other.Elem)
+	case TySlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows:
+		return t.Elem.Equal(other.Elem)
+	case TyResult:
+		return t.Cases[0].Payload.Equal(other.Cases[0].Payload) && t.Cases[1].Payload.Equal(other.Cases[1].Payload)
+	default:
+		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
+	}
+}
+
 // IsTagged reports a union, Option or Result.
 func (t *Type) IsTagged() bool {
 	switch t.Kind {

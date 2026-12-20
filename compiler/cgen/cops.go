@@ -7,6 +7,7 @@ import (
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	checker "github.com/tkakkie/chidoli/compiler/check"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -24,10 +25,10 @@ func (g *generator) expression(e ast.Expr) string {
 		if len(n.Args) != 0 {
 			payload = g.expression(n.Args[0])
 		}
-		return g.caseCode(at, t, n.Case.Text, payload)
+		return g.caseCode(at, t, t.CaseTag(n.Case.Text), payload)
 	case *ast.Name:
 		if n.Token.Text == "None" {
-			return g.caseCode(at, t, "None", "")
+			return g.caseCode(at, t, 0, "")
 		}
 		return g.storage(at, t, g.nameAccess(n))
 	case *ast.Index, *ast.Field:
@@ -86,12 +87,16 @@ func (g *generator) expression(e ast.Expr) string {
 		return r
 	case *ast.StructLiteral:
 		r := g.storage(at, t, "")
-		for _, field := range n.Fields {
-			g.emit(field.Position(), "%s.%s = %s;", r, user(field.Name.Text), g.expression(field.Value))
-		}
+		g.structFields(n, r)
 		return r
 	default:
 		panic("unexpected expression syntax")
+	}
+}
+
+func (g *generator) structFields(n *ast.StructLiteral, dest string) {
+	for _, field := range n.Fields {
+		g.emit(field.Position(), "%s.%s = %s;", dest, user(field.Name.Text), g.expression(field.Value))
 	}
 }
 
@@ -200,13 +205,23 @@ descend:
 		case *ast.Field:
 			at = n.Dot
 			base := g.program.Expression(n.Base).Type
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
 				fmt.Fprintf(&designator, "(int64_t)%d", base.Length())
 			case checker.StringKind, checker.SliceKind, checker.ListKind:
 				designator.WriteString(".len")
+				if g.rowsPool(n.Base) != nil {
+					length := designator.String()
+					designator.Reset()
+					designator.WriteString("(int64_t)" + length)
+				}
+			case checker.PoolKind:
+				// The rows pseudo-field keeps the pool as the designator.
+				if n.Name.Text != "rows" || step.load {
+					panic("unexpected use of pool rows")
+				}
 			case checker.StructKind:
 				designator.WriteString(".")
 				designator.WriteString(user(n.Name.Text))
@@ -275,12 +290,15 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
 	}
 	var length, elements string
-	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
 	switch base.Kind() {
 	case checker.ArrayKind:
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
 	case checker.StringKind, checker.SliceKind, checker.ListKind:
 		elements = ".p["
+		if g.rowsPool(n.Base) != nil {
+			elements = ".rows["
+		}
 		if check {
 			length = "(uint64_t)" + designator.String() + ".len"
 		}
@@ -324,6 +342,13 @@ func (g *generator) binaryCode(op lexer.Token, t checker.Type, a, b string) stri
 	case "&", "|", "^":
 		return g.storage(at, t, fmt.Sprintf("(%s)(%s %s %s)", g.cType(t), a, op.Kind, b))
 	case "==", "!=", "<", "<=", ">", ">=":
+		if t.Kind() == checker.HandleKind {
+			equal := fmt.Sprintf("chd_handle_equal(%s, %s)", a, b)
+			if op.Kind == "!=" {
+				equal = "!" + equal
+			}
+			return g.storage(at, checker.BoolType(), equal)
+		}
 		return g.storage(at, checker.BoolType(), fmt.Sprintf("%s %s %s", a, op.Kind, b))
 	default:
 		panic("unexpected binary operator")
@@ -409,10 +434,11 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	default:
 		panic("unexpected callee declaration")
 	}
+	b := builtin.Lookup(name)
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
 		info := g.program.Expression(e.Value)
-		mode, want := g.program.BuiltinParam(name, i, info.Type)
+		mode, want := g.program.BuiltinParam(b, i, info.Type)
 		if (mode != "") != info.Borrowed || (mode == "mut") != (e.Mut.Line != 0) {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))
 		}
@@ -429,71 +455,72 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 		return g.conversion(t, from, at, args[0])
 	}
-	switch name {
-	case "Some", "Ok", "Err":
-		return g.caseCode(at, t, name, args[0])
-	case "ok_or":
+	switch b.Op {
+	case builtin.Tagged:
+		return g.caseCode(at, t, int(b.Tag), args[0])
+	case builtin.OptionOr:
 		r := g.storage(at, t, "")
 		g.emit(at, "%s.tag = !%s.tag;", r, args[0])
 		g.emit(at, "if (%s.tag) %s.u.e1 = %s; else %s.u.e0 = %s.u.e1;", r, r, args[1], r, args[0])
 		return r
-	case "checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem":
-		return g.checkedOption(at, t, strings.TrimPrefix(name, "checked_"), args[0], args[1])
-	case "saturating_add", "saturating_sub", "saturating_mul":
-		return g.saturating(at, t.Underlying(), strings.TrimPrefix(name, "saturating_"), args[0], args[1])
-	case "print":
+	case builtin.Checked:
+		return g.checkedOption(at, t, b.Operator, args[0], args[1])
+	case builtin.Saturating:
+		return g.saturating(at, t.Underlying(), b.Operator, args[0], args[1])
+	case builtin.Print:
 		argType := g.program.Expression(n.Args[0].Value).Type
 		if argType.Kind() == checker.StringKind {
 			g.emit(at, "chd_print_str(%s);", args[0])
 		} else {
 			g.emit(at, "chd_print_%s(%s);", primitiveName(argType), args[0])
 		}
-	case "is_utf8":
+	case builtin.IsUTF8:
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
-	case "alloc_zeroed", "alloc_filled", "alloc_list":
-		return g.allocationCode(at, name, t, args)
-	case "copy_string":
+	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolGet, builtin.PoolSet, builtin.PoolRemove, builtin.PoolIndex:
+		return g.poolCall(n, b, t, args)
+	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList:
+		return g.allocationCode(at, b, t, args)
+	case builtin.CopyString:
 		bytes := args[1]
 		g.guard(fmt.Sprintf("!chd_is_utf8(%s.p, %s.len)", bytes, bytes), "R0505", at, "invalid UTF-8")
 		count := bytes + ".len"
 		p := g.allocate(at, t.Elem(), args[0], count)
 		g.emit(at, "if (%s != 0) memcpy(%s, %s.p, (size_t)%s);", count, p, bytes, count)
 		return g.viewHeader(at, t, p, count)
-	case "append":
+	case builtin.Append:
 		list := args[0]
 		g.guard(fmt.Sprintf("%s->len == %s->cap", list, list), "R0504", at, "list is full")
 		g.emit(at, "%s->p[%s->len] = %s;", list, list, args[1])
 		g.emit(at, "++%s->len;", list)
-	case "clear":
+	case builtin.Clear:
 		g.emit(at, "%s->len = 0;", args[0])
-	case "assert":
+	case builtin.Assert:
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
-	case "select":
+	case builtin.Select:
 		return g.storage(at, t, fmt.Sprintf("%s ? %s : %s", args[0], args[1], args[2]))
-	case "copy":
+	case builtin.Copy:
 		// The operand's materialization is the copy's result temporary.
 		return args[0]
-	case "zeroed":
+	case builtin.Zeroed:
 		return g.zeroed(at, t)
-	case "filled":
+	case builtin.Filled:
 		if t.Length() == 0 {
 			return g.zeroed(at, t)
 		}
 		r, i := g.storage(at, t, ""), g.temp()
 		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.Length(), i, r, i, args[0])
 		return r
-	case "clock_ns":
+	case builtin.Clock:
 		g.calls++
 		if g.Hash != "" {
 			return g.storage(at, t, fmt.Sprintf("chd_trace_clock(%d, %d)", at.Line, at.Column))
 		}
 		return g.storage(at, t, "chd_clock_ns()")
-	case "wrapping_neg":
+	case builtin.Negate:
 		return g.storage(at, t, fmt.Sprintf("(%s)(UINT64_C(0) - (uint64_t)%s)", g.cType(t), args[0]))
-	case "wrapping_add", "wrapping_sub", "wrapping_mul":
-		op := map[string]string{"wrapping_add": "+", "wrapping_sub": "-", "wrapping_mul": "*"}[name]
-		return g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], op, args[1]))
-	case "wrapping_shl":
+	case builtin.Wrapping:
+		return g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], b.Operator, args[1]))
+	case builtin.Shift:
 		return g.shiftCode(t, at, args[0], args[1], false)
 	default:
 		panic("unexpected builtin: " + name)
@@ -503,7 +530,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 
 func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind
 	switch t.Kind() {
 	case checker.BoolKind:
 		return g.storage(at, t, "false")
@@ -511,7 +538,7 @@ func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 		return g.storage(at, t, "0.0")
 	case checker.IntegerKind:
 		return g.storage(at, t, "0")
-	case checker.ArrayKind, checker.StructKind, checker.UnionKind, checker.OptionKind, checker.ResultKind:
+	case checker.ArrayKind, checker.StructKind, checker.UnionKind, checker.OptionKind, checker.ResultKind, checker.HandleKind:
 		r := g.storage(at, t, "")
 		g.emit(at, "memset(&%s, 0, sizeof %s);", r, r)
 		return r
@@ -534,19 +561,19 @@ func (g *generator) allocate(at lexer.Position, elem checker.Type, arena, count 
 	return p
 }
 
-func (g *generator) allocationCode(at lexer.Position, name string, t checker.Type, args []string) string {
+func (g *generator) allocationCode(at lexer.Position, b builtin.Function, t checker.Type, args []string) string {
 	n := args[1]
 	p := g.allocate(at, t.Elem(), args[0], n)
-	switch name {
-	case "alloc_list":
+	switch b.Op {
+	case builtin.AllocateList:
 		r := g.viewHeader(at, t, p, "0")
 		g.emit(at, "%s.cap = %s;", r, n)
 		return r
-	case "alloc_zeroed":
-		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
-	case "alloc_filled":
+	case builtin.AllocateFilled:
 		i := g.temp()
 		g.emit(at, "for (int64_t %s = 0; %s < %s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
+	case builtin.AllocateZeroed:
+		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
 	default:
 		panic("unexpected allocation builtin")
 	}
@@ -557,6 +584,10 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 	// All paths materialize the pointer or view before the next argument.
 	live := g.live
 	defer func() { g.live = live }()
+	if pool := g.rowsPool(e); pool != nil {
+		base := g.access(pool, mode)
+		return g.viewHeader(e.Position(), want, base+".rows", "(int64_t)"+base+".len")
+	}
 	info := g.program.Expression(e)
 	var base string
 	if info.Place {

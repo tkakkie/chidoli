@@ -30,24 +30,8 @@ func safeResult(info os.FileInfo) bool {
 // Lock only while copying or publishing. Anchor every operation to the
 // directory we checked, even if its parent is renamed.
 func (signals interrupts) withResults(create bool, action func(*os.Root)) {
-	d := findResultsDirectory()
-	if d.path == "" {
-		return
-	}
-	if create {
-		if os.MkdirAll(strings.TrimSuffix(d.configured, "/chidoli"), 0700) != nil {
-			return
-		}
-		if err := os.Mkdir(d.configured, 0700); err != nil && !os.IsExist(err) {
-			return
-		}
-	}
-	info, err := os.Lstat(d.configured)
-	if err != nil || !info.IsDir() || !private(info) {
-		return
-	}
-	root, err := os.OpenRoot(d.configured)
-	if err != nil {
+	root, info := findResultsDirectory().open(create)
+	if root == nil {
 		return
 	}
 	defer root.Close()

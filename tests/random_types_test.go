@@ -22,9 +22,12 @@ const (
 	gkList
 	gkStr
 	gkArena
+	gkUnion
+	gkOption
+	gkResult
 )
 
-var genKindNames = [...]string{"prim", "array", "struct", "slice", "list", "str", "Arena"}
+var genKindNames = [...]string{"prim", "array", "struct", "slice", "list", "str", "Arena", "union", "Option", "Result"}
 
 func (k genKind) String() string {
 	if k >= 0 && int(k) < len(genKindNames) {
@@ -42,8 +45,9 @@ type (
 	genType struct {
 		kind              genKind
 		prim              primInfo
-		elem              *genType
+		elem, errTyp      *genType
 		arrLen, structIdx int
+		unionIdx          int
 		arrLenStr         string
 	}
 	genField struct {
@@ -54,9 +58,21 @@ type (
 		name   string
 		fields []genField
 	}
+	genCase struct {
+		name       string
+		hasPayload bool
+		payload    genType
+	}
+	genUnion struct {
+		name  string
+		cases []genCase
+	}
 )
 
-func (t genType) isValue() bool     { return t.kind == gkPrim || t.kind == gkArray || t.kind == gkStruct }
+func (t genType) isValue() bool {
+	return t.kind == gkPrim || t.kind == gkArray || t.kind == gkStruct || t.isTagged()
+}
+func (t genType) isTagged() bool    { return t.kind == gkUnion || t.kind == gkOption || t.kind == gkResult }
 func (t genType) isView() bool      { return t.kind == gkSlice || t.kind == gkList || t.kind == gkStr }
 func (t genType) isBool() bool      { return t.kind == gkPrim && t.prim.name == "bool" }
 func (t genType) isFloat() bool     { return t.kind == gkPrim && t.prim.isFloat }
@@ -67,7 +83,7 @@ func (t genType) isNumeric() bool   { return t.isInt() || t.isFloat() }
 // equal reports whether t and o are the same type (5.8).
 func (t genType) equal(o genType) bool {
 	for _, k := range []genKind{t.kind, o.kind} {
-		if k < gkPrim || k > gkArena {
+		if k < gkPrim || k > gkResult {
 			unhandledKind("equal", k)
 		}
 	}
@@ -81,41 +97,52 @@ func (t genType) equal(o genType) bool {
 		return t.arrLen == o.arrLen && t.elem.equal(*o.elem)
 	case gkStruct:
 		return t.structIdx == o.structIdx
-	case gkSlice, gkList:
+	case gkSlice, gkList, gkOption:
 		return t.elem.equal(*o.elem)
 	case gkStr, gkArena:
 		return true
+	case gkUnion:
+		return t.unionIdx == o.unionIdx
+	case gkResult:
+		return t.elem.equal(*o.elem) && t.errTyp.equal(*o.errTyp)
 	}
 	unhandledKind("equal", t.kind)
 	return false
 }
 
 // name writes t in Chidoli syntax.
-func (t genType) name(structs []genStruct) string {
+func (t genType) name(structs []genStruct, unions ...genUnion) string {
 	switch t.kind {
 	case gkPrim:
 		return t.prim.name
 	case gkArray:
-		return fmt.Sprintf("[%s]%s", t.arrLenStr, t.elem.name(structs))
+		return fmt.Sprintf("[%s]%s", t.arrLenStr, t.elem.name(structs, unions...))
 	case gkStruct:
 		return structs[t.structIdx].name
 	case gkSlice:
-		return "[]" + t.elem.name(structs)
+		return "[]" + t.elem.name(structs, unions...)
 	case gkList:
-		return "List[" + t.elem.name(structs) + "]"
+		return "List[" + t.elem.name(structs, unions...) + "]"
 	case gkStr:
 		return "str"
 	case gkArena:
 		return "Arena"
+	case gkUnion:
+		return unions[t.unionIdx].name
+	case gkOption:
+		return "Option[" + t.elem.name(structs, unions...) + "]"
+	case gkResult:
+		return fmt.Sprintf("Result[%s, %s]", t.elem.name(structs, unions...), t.errTyp.name(structs, unions...))
 	}
 	unhandledKind("name", t.kind)
 	return ""
 }
 
-// explicitCopy reports whether t is an explicit-copy type (5.7): an array, or
-// a struct with a field of an explicit-copy type. Views and Arena are not
-// (they are never copied, 9.6).
-func (t genType) explicitCopy(structs []genStruct) bool {
+// explicitCopy reports whether t is an explicit-copy type (5.7): an array, a
+// struct with a field of an explicit-copy type, or a union, Option or Result
+// with any payload of an explicit-copy type. Views and Arena are not (they are
+// never copied, 9.6).
+func (t genType) explicitCopy(structs []genStruct, unions ...genUnion) bool {
 	switch t.kind {
 	case gkPrim, gkSlice, gkList, gkStr, gkArena:
 		return false
@@ -123,11 +150,22 @@ func (t genType) explicitCopy(structs []genStruct) bool {
 		return true
 	case gkStruct:
 		for _, f := range structs[t.structIdx].fields {
-			if f.typ.explicitCopy(structs) {
+			if f.typ.explicitCopy(structs, unions...) {
 				return true
 			}
 		}
 		return false
+	case gkUnion:
+		for _, c := range unions[t.unionIdx].cases {
+			if c.hasPayload && c.payload.explicitCopy(structs, unions...) {
+				return true
+			}
+		}
+		return false
+	case gkOption:
+		return t.elem.explicitCopy(structs, unions...)
+	case gkResult:
+		return t.elem.explicitCopy(structs, unions...) || t.errTyp.explicitCopy(structs, unions...)
 	}
 	unhandledKind("explicitCopy", t.kind)
 	return false
@@ -137,11 +175,11 @@ func (t genType) explicitCopy(structs []genStruct) bool {
 // `copy` for an explicit-copy type (9.3), as it is otherwise (9.1). A view or
 // Arena place is never used as a value (E6003, 9.6), so asking is a
 // generator bug.
-func (t genType) placeAsValue(code string, structs []genStruct) string {
+func (t genType) placeAsValue(code string, structs []genStruct, unions ...genUnion) string {
 	if !t.isValue() {
 		unhandledKind("placeAsValue", t.kind)
 	}
-	if t.explicitCopy(structs) {
+	if t.explicitCopy(structs, unions...) {
 		return "copy(" + code + ")"
 	}
 	return code
@@ -158,6 +196,13 @@ func TestRandomTypeRules(t *testing.T) {
 		{name: "Q", fields: []genField{{"a", arr}, {"p", genType{kind: gkStruct}}}},
 	}
 	p, q := genType{kind: gkStruct, structIdx: 0}, genType{kind: gkStruct, structIdx: 1}
+	unions := []genUnion{
+		{name: "U0", cases: []genCase{{name: "A", hasPayload: true, payload: i32}, {name: "B"}}},
+		{name: "U1", cases: []genCase{{name: "A", hasPayload: true, payload: q}, {name: "B"}}},
+	}
+	u0, u1 := genType{kind: gkUnion, unionIdx: 0}, genType{kind: gkUnion, unionIdx: 1}
+	optP, optQ := genType{kind: gkOption, elem: &p}, genType{kind: gkOption, elem: &q}
+	resP, resQ := genType{kind: gkResult, elem: &i32, errTyp: &u0}, genType{kind: gkResult, elem: &i32, errTyp: &u1}
 	sl, ls := genType{kind: gkSlice, elem: &q}, genType{kind: gkList, elem: &i32}
 	str, arena := genType{kind: gkStr}, genType{kind: gkArena}
 
@@ -169,26 +214,32 @@ func TestRandomTypeRules(t *testing.T) {
 		{arr, "[g_len]i32", "copy(v)"},
 		{p, "P", "v"},
 		{q, "Q", "copy(v)"},
+		{u0, "U0", "v"},
+		{u1, "U1", "copy(v)"},
+		{optP, "Option[P]", "v"},
+		{optQ, "Option[Q]", "copy(v)"},
+		{resP, "Result[i32, U0]", "v"},
+		{resQ, "Result[i32, U1]", "copy(v)"},
 		{sl, "[]Q", ""},
 		{ls, "List[i32]", ""},
 		{str, "str", ""},
 		{arena, "Arena", ""},
 	} {
-		if got := c.typ.name(structs); got != c.name {
+		if got := c.typ.name(structs, unions...); got != c.name {
 			t.Errorf("name: got %q, want %q", got, c.name)
 		}
 		if !c.typ.equal(c.typ) {
 			t.Errorf("5.8: %s is not the same as itself", c.name)
 		}
-		if c.typ.explicitCopy(structs) != (c.used == "copy(v)") {
+		if c.typ.explicitCopy(structs, unions...) != (c.used == "copy(v)") {
 			t.Errorf("5.7: explicitCopy(%s) = %v", c.name, !(c.used == "copy(v)"))
 		}
 		if c.used != "" {
-			if got := c.typ.placeAsValue("v", structs); got != c.used {
+			if got := c.typ.placeAsValue("v", structs, unions...); got != c.used {
 				t.Errorf("9.3: place of %s used as %q, want %q", c.name, got, c.used)
 			}
 		} else {
-			expectKindPanic(t, "placeAsValue", c.typ.kind.String(), func() { c.typ.placeAsValue("v", structs) })
+			expectKindPanic(t, "placeAsValue", c.typ.kind.String(), func() { c.typ.placeAsValue("v", structs, unions...) })
 		}
 	}
 
@@ -211,20 +262,20 @@ func TestRandomTypeRules(t *testing.T) {
 
 	arr3 := arr
 	arr3.arrLen, arr3.arrLenStr = 3, "3"
-	for _, d := range [][2]genType{{i32, genType{kind: gkPrim, prim: intPrims[3]}}, {arr, arr3}, {p, q}, {sl, genType{kind: gkSlice, elem: &p}}, {ls, sl}, {str, arena},
+	for _, d := range [][2]genType{{i32, genType{kind: gkPrim, prim: intPrims[3]}}, {arr, arr3}, {p, q}, {u0, u1}, {optP, optQ}, {resP, resQ}, {sl, genType{kind: gkSlice, elem: &p}}, {ls, sl}, {str, arena},
 		{arr2, genType{kind: gkArray, elem: &i64, arrLen: 2, arrLenStr: "2"}},
 		{ls, genType{kind: gkList, elem: &i64}}} {
 		if d[0].equal(d[1]) {
-			t.Errorf("5.8: %s and %s compare as the same", d[0].name(structs), d[1].name(structs))
+			t.Errorf("5.8: %s and %s compare as the same", d[0].name(structs, unions...), d[1].name(structs, unions...))
 		}
 	}
 
-	bad := genType{kind: gkArena + 1}
-	expectKindPanic(t, "name", "genKind(7)", func() { bad.name(structs) })
-	expectKindPanic(t, "equal", "genKind(7)", func() { bad.equal(bad) })
-	expectKindPanic(t, "equal", "genKind(7)", func() { bad.equal(i32) })
-	expectKindPanic(t, "equal", "genKind(7)", func() { i32.equal(bad) })
-	expectKindPanic(t, "explicitCopy", "genKind(7)", func() { bad.explicitCopy(structs) })
+	bad := genType{kind: gkResult + 1}
+	expectKindPanic(t, "name", "genKind(10)", func() { bad.name(structs, unions...) })
+	expectKindPanic(t, "equal", "genKind(10)", func() { bad.equal(bad) })
+	expectKindPanic(t, "equal", "genKind(10)", func() { bad.equal(i32) })
+	expectKindPanic(t, "equal", "genKind(10)", func() { i32.equal(bad) })
+	expectKindPanic(t, "explicitCopy", "genKind(10)", func() { bad.explicitCopy(structs, unions...) })
 }
 
 func expectKindPanic(t *testing.T, rule, kind string, f func()) {
