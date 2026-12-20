@@ -314,9 +314,9 @@ else
   expect 2 "isolate: CI alone is not enough" "${probe_env[@]}"
 fi
 # The caches of isolated runs, in a throw-away home: kept while their
-# worktree is there, removed once it is gone or replaced; one without an
-# owner record, or with a malformed one, is kept however old, and so is
-# any other name.
+# worktree is there, removed once it is gone or replaced (a record that
+# does not match its worktree counts as replaced); one without a record,
+# or with an empty field, is kept however old, and so is any other name.
 if [ "$(uname -s)" = Darwin ]; then
   fh="$tmp/fakehome"; mkdir -p "$fh" "$tmp/wt-live" "$tmp/wt-gone" "$tmp/wt-new"
   ch="$(cd "$fh" && pwd -P)/Library/Caches/chidoli-isolated"
