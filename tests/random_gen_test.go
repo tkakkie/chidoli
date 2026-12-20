@@ -77,6 +77,15 @@ const (
 	covMatchArmIgnored
 	covTryOption
 	covTryResult
+	covDeferFn
+	covDeferBlock
+	covDeferLoop
+	covDeferMulti
+	covDeferLateArg
+	covDeferUserFn
+	covFailAssert
+	covRecFinite
+	covRecOverflow
 	covCount
 )
 
@@ -86,6 +95,9 @@ var covNames = [covCount]string{
 	"match union", "match Option", "match Result",
 	"match arm payload used", "match arm payload ignored",
 	"? on Option", "? on Result",
+	"defer in function", "defer in nested block", "defer in loop",
+	"multiple defers in one block", "defer with mutated arg", "defer user fn call",
+	"failing assert", "deep finite recursion", "deep overflowing recursion",
 }
 
 // genCoverage records constructs emitted by the structured generator so tests
@@ -520,6 +532,10 @@ type structGen struct {
 	gLen, hazard, varSeq   int
 	curFn                  int
 	hasTagged              bool
+	hasRecFin              bool
+	recFinShape            int
+	recOvfShape            int
+	failAssertInFn         bool
 	hazDone, inLoop, inHdr bool
 	cov                    genCoverage
 }
@@ -531,9 +547,17 @@ func generateStructuredProgram(r *splitMix64) string {
 
 func generateStructuredProgramWithStats(r *splitMix64) (string, genCoverage) {
 	g := &structGen{rng: r, gLen: 2 + r.intn(2)}
-	if r.chance(28, 100) {
+	roll := r.intn(100)
+	switch {
+	case roll < 18:
 		g.hazard = 1 + r.intn(5)
+	case roll < 29:
+		g.hazard = 6 // failing assert (R0301)
+		g.failAssertInFn = r.chance(1, 2)
+	case roll < 38:
+		g.hazard = 7 // deep overflowing recursion (R0401)
 	}
+	g.hasRecFin = g.hazard != 7 && r.chance(1, 3)
 	g.hasTagged = r.chance(3, 4)
 	g.buildDecls()
 	g.emitTopLevel()
@@ -653,7 +677,7 @@ func (g *structGen) buildDecls() {
 	nFn := 1 + g.rng.intn(5)
 	var sharedErr genType
 	if g.hasTagged {
-		nFn = 4 + g.rng.intn(2)
+		nFn = 5
 		if g.rng.chance(2, 3) {
 			sharedErr = genType{kind: gkUnion, unionIdx: 0}
 		} else {
@@ -676,6 +700,10 @@ func (g *structGen) buildDecls() {
 		case g.hasTagged && (i == 2 || i == 3):
 			okT, errT := g.randType(len(g.structs), 1), sharedErr
 			fn.hasRet, fn.retTyp = true, genType{kind: gkResult, elem: &okT, errTyp: &errT}
+		case g.hasTagged && i == 4:
+			// Leave fn4 without a result type so defer and call statements can call it.
+		case !g.hasTagged && i == 0 && g.rng.chance(1, 2):
+			// Leave fn0 without a result type half the time.
 		case g.rng.chance(3, 4):
 			fn.hasRet, fn.retTyp = true, g.randValueType(len(g.structs), 1)
 		}
@@ -771,6 +799,10 @@ func (g *structGen) emitTopLevel() {
 		g.wf("fn %s(%s)%s {\n", fn.name, strings.Join(ps, ", "), ret)
 		scope := append(append([]rVar{}, g.globals...), fn.params...)
 		if g.hasTagged && fn.hasRet && (fn.retTyp.kind == gkOption || fn.retTyp.kind == gkResult) && i > 0 {
+			if g.rng.chance(1, 2) {
+				g.wf("    defer print(%s)\n", g.genExpr(scope, g.randPrimType(), 1, false).code)
+				g.cov[covDeferFn]++
+			}
 			scope = g.emitTryStmt(scope, "    ", fn.retTyp)
 		}
 		scope = g.emitBlockStmts(scope, 1, 2+g.rng.intn(4), fn.hasRet, fn.retTyp)
@@ -778,6 +810,15 @@ func (g *structGen) emitTopLevel() {
 			g.wf("    return %s\n", g.genExpr(scope, fn.retTyp, 2, true).code)
 		}
 		g.wf("}\n\n")
+	}
+	if g.hazard == 6 && g.failAssertInFn {
+		g.emitFailAssertFn()
+	}
+	if g.hasRecFin {
+		g.emitRecFinFns()
+	}
+	if g.hazard == 7 {
+		g.emitRecOvfFns()
 	}
 	g.curFn, g.varSeq, g.inLoop = len(g.funcs), 0, false
 	g.wf("fn main() {\n")
@@ -795,10 +836,20 @@ func (g *structGen) emitTopLevel() {
 	}
 	nStmts := 4 + g.rng.intn(5)
 	scope = g.emitBlockStmts(scope, 1, nStmts/2, false, genType{})
+	if g.hasRecFin {
+		g.emitRecFinCall()
+	}
 	if g.hazard != 0 && !g.hazDone {
 		g.hazDone = true
-		pInt, aInt := g.randIntType().prim, g.randIntType().prim
-		emitHazardSnippet(&g.buf, g.rng, pInt, aInt, "", "    ", g.freshVar(), g.hazard)
+		switch {
+		case g.hazard >= 1 && g.hazard <= 5:
+			pInt, aInt := g.randIntType().prim, g.randIntType().prim
+			emitHazardSnippet(&g.buf, g.rng, pInt, aInt, "", "    ", g.freshVar(), g.hazard)
+		case g.hazard == 6:
+			g.emitFailAssertMain(scope)
+		case g.hazard == 7:
+			g.emitRecOvfCall()
+		}
 	}
 	scope = g.emitBlockStmts(scope, 1, nStmts-nStmts/2, false, genType{})
 	if g.hasTagged {
@@ -1233,13 +1284,15 @@ func (g *structGen) genHeaderCond(scope []rVar, depth int) string {
 
 func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, retTyp genType) []rVar {
 	ind := strings.Repeat("    ", depth)
-	choices := 10
+	choices := 11
 	if g.hasTagged {
-		choices = 12
+		choices = 13
 	}
+	defersInBlock := 0
+	multiCounted := false
 	for i := 0; i < count; i++ {
 		pick := g.rng.intn(choices)
-		if depth >= 3 && (pick >= 5 && pick <= 8 || pick == 10) {
+		if depth >= 3 && (pick >= 5 && pick <= 8 || pick == 11) {
 			pick = g.rng.intn(5)
 		}
 		switch pick {
@@ -1344,6 +1397,8 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				g.wf("%sprint(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
 			}
 		case 10:
+			g.emitDeferStmt(scope, ind, depth, &defersInBlock, &multiCounted)
+		case 11:
 			var tagged []placeCand
 			for _, p := range g.collectPlaces(scope, false, nil, 1) {
 				if p.typ.isTagged() {
@@ -1357,7 +1412,7 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				t := g.randTaggedType()
 				g.emitMatchStmt(scope, t, g.genExpr(scope, t, 1, false).code, ind, depth, hasRet, retTyp)
 			}
-		case 11:
+		case 12:
 			if hasRet && (retTyp.kind == gkOption || retTyp.kind == gkResult) {
 				scope = g.emitTryStmt(scope, ind, retTyp)
 			} else {
@@ -1522,5 +1577,233 @@ func (g *structGen) emitCompoundAssign(scope []rVar, p placeCand, ind string) {
 		g.wf("%s%s &= 7\n%s%s <<= 1\n", ind, p.code, ind, p.code)
 	default:
 		g.wf("%s%s %s %d\n", ind, p.code, []string{"/=", "%="}[g.rng.intn(2)], 1+g.rng.intn(4))
+	}
+}
+
+func (g *structGen) recordDefer(depth int, defersInBlock *int, multiCounted *bool) {
+	switch {
+	case g.inLoop:
+		g.cov[covDeferLoop]++
+	case depth == 1:
+		g.cov[covDeferFn]++
+	default:
+		g.cov[covDeferBlock]++
+	}
+	*defersInBlock++
+	if *defersInBlock >= 2 && !*multiCounted {
+		*multiCounted = true
+		g.cov[covDeferMulti]++
+	}
+}
+
+func (g *structGen) emitOneDeferCall(scope []rVar, ind string) {
+	var voids []int
+	for j := 0; j < g.curFn; j++ {
+		if !g.funcs[j].hasRet {
+			voids = append(voids, j)
+		}
+	}
+	if len(voids) > 0 && g.rng.chance(1, 2) {
+		g.wf("%sdefer %s\n", ind, g.genCall(scope, voids[g.rng.intn(len(voids))], 1).code)
+		g.cov[covDeferUserFn]++
+		return
+	}
+	if g.rng.chance(1, 5) {
+		g.wf("%sdefer assert(clock_ns() >= 0)\n", ind)
+		return
+	}
+	g.wf("%sdefer print(%s)\n", ind, g.genExpr(scope, g.randPrimType(), 1, false).code)
+}
+
+func (g *structGen) emitDeferStmt(scope []rVar, ind string, depth int, defersInBlock *int, multiCounted *bool) {
+	var mutPrims []rVar
+	for _, v := range scope {
+		if v.mutable && v.typ.kind == gkPrim {
+			mutPrims = append(mutPrims, v)
+		}
+	}
+	if len(mutPrims) > 0 && g.rng.chance(1, 2) {
+		mv := mutPrims[g.rng.intn(len(mutPrims))]
+		g.wf("%sdefer print(%s)\n", ind, mv.name)
+		g.recordDefer(depth, defersInBlock, multiCounted)
+		switch {
+		case mv.typ.isInt():
+			g.wf("%s%s = wrapping_add(%s, 1)\n", ind, mv.name, mv.name)
+		case mv.typ.isBool():
+			g.wf("%s%s = not %s\n", ind, mv.name, mv.name)
+		default:
+			g.wf("%s%s += 1.5\n", ind, mv.name)
+		}
+		g.cov[covDeferLateArg]++
+	} else {
+		g.emitOneDeferCall(scope, ind)
+		g.recordDefer(depth, defersInBlock, multiCounted)
+	}
+	if g.rng.chance(1, 2) {
+		g.emitOneDeferCall(scope, ind)
+		g.recordDefer(depth, defersInBlock, multiCounted)
+	}
+}
+
+func (g *structGen) emitFailAssertFn() {
+	g.wf(`fn fail_assert(x: i64) {
+    defer print(88888)
+    print(x)
+    assert(x < 0)
+    print(77777)
+}
+
+`)
+	g.cov[covDeferFn]++
+}
+
+func (g *structGen) emitFailAssertMain(scope []rVar) {
+	g.wf("    defer print(99999)\n")
+	g.cov[covDeferFn]++
+	g.wf("    print(%d)\n", 100+g.rng.intn(900))
+	g.cov[covFailAssert]++
+	if g.failAssertInFn {
+		g.wf("    fail_assert(%d)\n", 1+g.rng.intn(10))
+		return
+	}
+	var intVars []rVar
+	for _, v := range scope {
+		if v.typ.isInt() {
+			intVars = append(intVars, v)
+		}
+	}
+	switch g.rng.intn(4) {
+	case 0:
+		g.wf("    assert(false)\n")
+	case 1:
+		g.wf("    assert(clock_ns() < 0)\n")
+	case 2:
+		if len(intVars) > 0 {
+			v := intVars[g.rng.intn(len(intVars))]
+			g.wf("    assert((%s & 7) > 7)\n", v.name)
+			return
+		}
+		g.wf("    assert(false)\n")
+	default:
+		if len(intVars) > 0 {
+			v := intVars[g.rng.intn(len(intVars))]
+			g.wf("    assert(%s != %s)\n", v.name, v.name)
+			return
+		}
+		g.wf("    assert(clock_ns() < 0)\n")
+	}
+}
+
+func (g *structGen) emitRecFinFns() {
+	g.recFinShape = g.rng.intn(3)
+	switch g.recFinShape {
+	case 0:
+		g.wf(`fn rec_fin(n: i64, acc: i64) -> i64 {
+    if n <= 0 {
+        return acc
+    }
+    let step: i64 = wrapping_add(acc, n & 7)
+    return rec_fin(n - 1, step)
+}
+
+`)
+	case 1:
+		g.wf(`fn rec_fin(n: i64) -> i64 {
+    let pad: [256]i64 = zeroed()
+    if n <= 0 {
+        return pad[0]
+    }
+    return wrapping_add(rec_fin(n - 1), pad[0] + 1)
+}
+
+`)
+	default:
+		g.wf(`fn rec_fin_a(n: i64, acc: i64) -> i64 {
+    if n <= 0 {
+        return acc
+    }
+    return rec_fin_b(n - 1, wrapping_add(acc, 1))
+}
+
+fn rec_fin_b(n: i64, acc: i64) -> i64 {
+    if n <= 0 {
+        return acc
+    }
+    return rec_fin_a(n - 1, wrapping_add(acc, 2))
+}
+
+`)
+	}
+}
+
+func (g *structGen) emitRecFinCall() {
+	g.cov[covRecFinite]++
+	switch g.recFinShape {
+	case 0:
+		depth := 500 + g.rng.intn(1500)
+		g.wf("    print(rec_fin(%d, 0))\n", depth)
+	case 1:
+		depth := 200 + g.rng.intn(400)
+		g.wf("    print(rec_fin(%d))\n", depth)
+	default:
+		depth := 400 + g.rng.intn(800)
+		g.wf("    print(rec_fin_a(%d, 0))\n", depth)
+	}
+}
+
+func (g *structGen) emitRecOvfFns() {
+	g.recOvfShape = g.rng.intn(3)
+	padLens := []int{1024, 2048, 4096}
+	padLen := padLens[g.rng.intn(len(padLens))]
+	switch g.recOvfShape {
+	case 0:
+		g.wf(`fn rec_ovf(n: i64) {
+    let pad: [%d]i64 = zeroed()
+    print(n + pad[0])
+    rec_ovf(n + 1)
+}
+
+`, padLen)
+	case 1:
+		g.wf(`fn rec_ovf(n: i64) -> i64 {
+    let pad: [%d]i64 = zeroed()
+    print(n + pad[0])
+    if n <= 0 {
+        return 0
+    }
+    return wrapping_add(rec_ovf(n - 1), 1)
+}
+
+`, padLen)
+	default:
+		padLen2 := padLens[g.rng.intn(len(padLens))]
+		g.wf(`fn rec_ovf_a(n: i64) {
+    let pad: [%d]i64 = zeroed()
+    let tag: i32 = i32(n & 7)
+    print(n + pad[0] + i64(tag))
+    rec_ovf_b(n + 1)
+}
+
+fn rec_ovf_b(n: i64) {
+    let pad: [%d]i64 = zeroed()
+    print(n + pad[0])
+    rec_ovf_a(n + 1)
+}
+
+`, padLen, padLen2)
+	}
+}
+
+func (g *structGen) emitRecOvfCall() {
+	g.wf("    defer print(99999)\n")
+	g.cov[covDeferFn]++
+	g.cov[covRecOverflow]++
+	switch g.recOvfShape {
+	case 0:
+		g.wf("    rec_ovf(0)\n")
+	case 1:
+		g.wf("    print(rec_ovf(10000))\n")
+	default:
+		g.wf("    rec_ovf_a(0)\n")
 	}
 }
