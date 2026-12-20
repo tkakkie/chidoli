@@ -11,10 +11,6 @@ import (
 //go:embed runtime/preamble.c
 var cPreamble string
 
-// Arguments have already been evaluated. At most one wrapper uses this
-// storage, and 127 values of at most 20 bytes plus separators and a
-// 255-byte symbol fit. Replay formats exactly the same prefix.
-//
 //go:embed runtime/trace.c
 var cTrace string
 
@@ -55,23 +51,33 @@ var cStack string
 // main, signals and stack setup after it. Recording and replay add the trace
 // header, shared helpers and mode-specific helpers after the preamble. Both use
 // the argument-taking main and initialize tracing after signals. Replay also
-// checks for unused lines before the thread returns.
+// checks for unused lines before the thread returns. The preamble exits on a
+// failed write to any descriptor except stderr with --record. Ordinary runs
+// and --replay exit only on a failed write to stdout.
 func (g *generator) runtime() (string, string) {
-	preamble, main := cPreamble, cMain
+	writeFails, main := "chd_fd == STDOUT_FILENO", cMain
 	var trace, mode, finish, begin string
 	if g.Hash != "" {
 		header := RecordHeader + "program " + g.Hash + "\n"
-		trace = strings.Replace(cTrace, "CHD_RECORD_HEADER", cString(header), 1)
+		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header))
 		main = cTraceMain
 		if g.Replay {
 			mode, begin = cReplay, cReplayBegin
 			at := g.program.Decl("main").(*ast.Function).Name.Position
 			position := fmt.Sprintf("%d, %d", at.Line, at.Column)
-			finish = strings.Replace(cReplayFinish, "CHD_MAIN_POSITION", position, 1)
+			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position)
 		} else {
 			mode, begin = cRecord, cRecordBegin
-			preamble = strings.Replace(preamble, "chd_fd == STDOUT_FILENO", "chd_fd != STDERR_FILENO", 1)
+			writeFails = "chd_fd != STDERR_FILENO"
 		}
 	}
+	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails)
 	return preamble + trace + mode, cStart + finish + cReturn + main + cSignals + begin + cStack
+}
+
+func fillRuntimePlaceholder(source, placeholder, value string) string {
+	if count := strings.Count(source, placeholder); count != 1 {
+		panic(fmt.Sprintf("runtime placeholder %s occurs %d times, want 1", placeholder, count))
+	}
+	return strings.Replace(source, placeholder, value, 1)
 }

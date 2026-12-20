@@ -52,7 +52,7 @@ static void chd_write(int chd_fd, const char *chd_text, size_t chd_size) {
             chd_text += chd_n;
             chd_size -= (size_t)chd_n;
         } else if (chd_n == 0 || errno != EINTR) {
-            if (chd_fd == STDOUT_FILENO) _Exit(103);
+            if (CHD_WRITE_FAILS) _Exit(103);
             return;
         }
     }

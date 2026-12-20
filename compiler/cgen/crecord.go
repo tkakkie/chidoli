@@ -18,6 +18,9 @@ type Recording struct {
 	Replay bool
 }
 
+// Arguments have already been evaluated. At most one wrapper uses chd_text
+// at a time, and 127 values of at most 20 bytes plus separators and a
+// 255-byte symbol fit. Replay formats exactly the same prefix.
 func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {
 	out := &g.declarations
 	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn), symbol)
