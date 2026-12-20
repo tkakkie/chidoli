@@ -143,7 +143,7 @@ that is not an unsigned integer, which is E4015 (6.6):
 | `&` `\|` `^` | Integer | Same type |
 | unary `~` | Integer | Same type |
 | `<<` `>>` | Left: integer. Right: unsigned integer | Left type |
-| `==` `!=` | Integer, float or `bool` | `bool` |
+| `==` `!=` | Integer, float, `bool` or a handle type (5.17) | `bool` |
 | `<` `<=` `>` `>=` | Integer or float | `bool` |
 | `and` `or` `not` | `bool` | `bool` |
 
