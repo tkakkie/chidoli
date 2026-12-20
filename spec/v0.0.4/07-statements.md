@@ -8,11 +8,13 @@ initializer, the type is required; `let x` or `var x` alone is error
 Accepted: `let a: i32 = 1`, `var b = 2.0`, `var c: bool`.
 Rejected: `var x` (E4009), `let y: i64 = true` (E4001).
 
-A local of a view type (5.9) gets its value where it is declared, and keeps
+A local of a view type or a managed type (5.9) gets its value where it is declared, and keeps
 it: one declared without an initializer is error **E4022**.
 
-Accepted: `var hits: List[i32] = alloc_list(mut a, 8)`.
-Rejected: `var hits: List[i32]` (E4022 at `hits`).
+Accepted: `var hits: List[i32] = alloc_list(mut a, 8)`,
+`var bodies: Pool[Body] = alloc_pool(mut a, 8)`.
+Rejected: `var hits: List[i32]` (E4022 at `hits`), `var bodies: Pool[Body]`
+(E4022 at `bodies`).
 
 **7.2** `zeroed()`, `filled(...)` and `[]` are typed with the expected type
 they are given, required or default (6.2): `zeroed()` takes any value type
@@ -29,8 +31,9 @@ at `zeroed`): `var xs: []i32 = zeroed()`.
 local or a `mut` parameter (the variable itself, or any field or element of it), or when the place
 is exactly the name of a `let` declared without an initializer (this
 initializes it, see 8.4). `place op= e` is allowed only when the place is
-rooted in a `var` local or a `mut` parameter. A place of a view type or of type
-`Arena` is never assigned, only the elements of a slice or list are; an element of a
+rooted in a `var` local or a `mut` parameter. A place of a view type, of type
+`Arena` or of a managed type is never assigned, only the elements of a slice, list or
+pool (`b.rows[i]`) and the fields of a pool struct whose type is not a pool are; an element of a
 `str` never changes, so it is neither assigned nor passed as `mut` (6.20). Every
 other assignment is error **E5003** (see 8.3);
 the expected type of its `e` is then unknown (13.3), also for `op=`.
@@ -43,7 +46,8 @@ operator to be valid for the types (6.4).
 Accepted: `a[0] += 1` where `a` is a `var`, `n = 5` where `n` is a `let n: i32`
 not yet assigned. Rejected (E5003): `a[0] = 1` where `a` is a `let` with an
 initializer, `n += 1` where `n` is a `let` declared without one, and
-`now = next` where both are a `var` slice with an initializer.
+`now = next` where both are a `var` slice with an initializer, and
+`bodies = alloc_pool(mut a, 4)` where `bodies` is a `var` pool.
 Rejected (E4001, at `true`): `x = true` where `x` is a `var x: i32`.
 
 **7.4** A call statement must call a function with no result type, or `print`,

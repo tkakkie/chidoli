@@ -157,7 +157,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4009 | The first token of the expression whose type cannot be found, or the declared name for `let x` / `var x` alone |
 | E4010 | The first token of the length expression |
 | E4011 | The name, in its declaration, of the struct or union of the cycle declared first in the file |
-| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise `Some` or `ok_or`) |
+| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise the name of the built-in that gives it) |
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
@@ -168,6 +168,8 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4024, E4025 | The first token of the pattern |
 | E4026 | The `match` |
 | E4027, E4028, E5010 | The `?` |
+| E4029 | The `rows` |
+| E4030 | The struct name of the literal |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
 | E5009 | The `mut` of the argument |
@@ -225,14 +227,14 @@ are not such cases.
 | E4002 | 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
-| E4005 | 5.13, 6.11, 7.10 | Unknown field or case |
+| E4005 | 5.13, 5.17, 6.11, 7.10, 20.1 | Unknown field or case |
 | E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
 | E4007 | 5.13–5.15, 6.14, 6.19, 7.10, 10.2 | Wrong number of arguments, or a payload missing or not wanted |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |
 | E4009 | 5.14, 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
 | E4011 | 5.4 | Recursive struct or union |
-| E4012 | 5.6, 6.20 | Type larger than 16 MiB, or more than 1,000 types deep |
+| E4012 | 5.6, 6.20, 10.10 | Type larger than 16 MiB, or more than 1,000 types deep |
 | E4013 | 5.2, 5.13 | Struct with no fields, or union with no cases |
 | E4014 | 5.15, 6.14 | Invalid conversion |
 | E4015 | 6.6, 10.2 | Shift amount is not unsigned |
@@ -242,13 +244,15 @@ are not such cases.
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
 | E4020 | 5.10, 5.14, 6.16 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
-| E4022 | 7.1 | Slice, list or string declared without an initializer |
+| E4022 | 7.1 | A view or managed type without an initializer |
 | E4023 | 7.10 | `match` on a type without cases |
 | E4024 | 7.10 | Pattern that does not belong to the type |
 | E4025 | 7.10 | Second arm for a case |
 | E4026 | 7.10 | Case without an arm |
 | E4027 | 7.11 | `?` on a type without it |
 | E4028 | 7.11 | `?` that does not fit the result type of the function |
+| E4029 | 20.1 | Misused rows of a pool |
+| E4030 | 20.2 | Pool struct literal not as a whole initializer |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
 | E5003 | 6.20, 7.3, 8.3 | Assignment to something immutable, or passing it as `mut` |
@@ -261,7 +265,7 @@ are not such cases.
 | E5010 | 7.12 | `?` in the call of a `defer` |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
-| E6003 | 9.6 | Copy of a slice, list, string or arena |
+| E6003 | 9.6 | Copy of a view, an arena or a managed type |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
 | E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
@@ -301,7 +305,7 @@ row).
 | `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`), not of an external function | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
 | `ref` or `mut` in the parameters of an external function | E2010 | A C function takes only values. Write the parameter without `ref` or `mut`. |
 | `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
-| `List`, `Option`, `Result`, `Pool` or `Handle` without `[` in a type (`List<T>`, `List`) | E2001 | Write the types in square brackets: `List[T]`, `Option[T]`, `Result[T, E]`, `Pool[T]` or `Handle[T]`. |
+| `List`, `Option`, `Result`, `Pool` or `Handle` without `[` in a type (`List<T>`, `List`) | E2001 | Write the types in square brackets, such as `List[T]` or `Result[T, E]`. |
 | `arena name {` | E2001 | Write the capacity in bytes: `arena name(65536) {`. |
 | `const`, `static` | E1004 | Write a top-level `let`. |
 | `fn f(): T` | E2001 | Write the result type after `->`: `fn f() -> T`. |
@@ -321,12 +325,11 @@ row).
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
+| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`; copy an element with `get(pool, h)`. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
-| A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
-| A parameter of a managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: mut Pool[T]`. |
-| A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
-| A managed type as the result of a function | E4020 | Make the pool or the struct that holds it in the caller, and pass it as `mut`. |
+| A parameter of a view or managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
+| A view or managed type as the result of a function | E4020 | Let the caller make it, and pass it as `mut`. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |

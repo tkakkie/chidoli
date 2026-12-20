@@ -46,7 +46,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `let`/`var` initializer with a declared type, global constant with a declared type | Expected type is the declared type |
 | Right side of `=` and of `op=` other than `<<=` `>>=` | Expected type is the target's type |
 | Right side of `<<=` and `>>=` | Expected type is `u32`, as for the right operand of a shift |
-| Argument of a user function, and `b` in `copy_string(mut a, b)` and `is_utf8(b)` | Expected type is the parameter type, except for the three kinds of argument that 6.20 adds for a slice parameter |
+| Argument of a user function, and `b` in `copy_string(mut a, b)` and `is_utf8(b)` | Expected type is the parameter type, except for the kinds of argument that 6.20 adds for a slice parameter |
 | `return` value | Expected type is the result type |
 | Struct literal field | Expected type is the field type |
 | Array literal element | Expected type is the expected element type; with none, the first element is typed without an expected type and its type is expected for the rest. An element of another type is error **E4001** |
@@ -57,11 +57,11 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `wrapping_add`/`_sub`/`_mul(a, b)` | `a` and `b` are a pair with the expected type of the whole |
 | `wrapping_neg(a)` | `a` gets the expected type of the whole |
 | Range `for` bounds `a..b` | A pair with no expected type |
-| Index `a[i]`, field access `a.f`, `.len` | `a` has no expected type; `i` expects `i64` |
+| Index `a[i]`, field access `a.f`, `.len`, `i` in `handle_at(p, i)` | `a` has no expected type; `i` expects `i64` |
 | Conversion `T(x)` of 6.14, `print(x)`, `copy(x)` | No expected type |
 | `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element type of the expected array or slice type |
 | `append(mut l, v)` | `v` gets the element type of `l` |
-| Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled` and `alloc_list` | Expect `i64` |
+| Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list` and `alloc_pool` | Expect `i64` |
 | Array length `N` in `[N]T` | No expected type (a literal is `i64`) |
 | `and` `or` `not`, `if` and `for` conditions, `assert` | Expect `bool` |
 
@@ -72,7 +72,7 @@ passed only to a literal expression. Nothing is inferred backwards, so in
 `let x = select(true, zeroed(), 1)` the `zeroed()` is typed first with no expected
 type and is E4009.
 
-An expected type is only a **default** for an index `i` in `a[i]`, for
+An expected type is only a **default** for an index `i` in `a[i]` and in `handle_at(p, i)`, for
 the right operand of `<<`, `>>` and `wrapping_shl`, for the right side of
 `<<=` and `>>=`, for `if` and `for` conditions, and for the operands of
 `and`, `or` and `not`: there it is passed only to literal expressions
@@ -298,7 +298,7 @@ place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
 read (of a slice, list or string only its length), also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
-use of it as a value (9.3). Any field access on a type other than these and structs, any field
+use of it as a value (9.3). Any field access on a type other than these, structs and pools (20.1), any field
 other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
 are error **E4005**.
 
@@ -306,7 +306,7 @@ Accepted, with `p` a struct with fields `x` and `y`, and `a: [4]i32`: `p.x`,
 `a.len`. Rejected (E4005): `p.z`, `p.len`, `n.len` and `n.x` with `n: i32`,
 `a.x`.
 
-**6.12** `a[i]` requires `a` to be an array, slice, list or string (otherwise **E4006**; an element of a
+**6.12** `a[i]` requires `a` to be an array, slice, list or string, or the rows of a pool (20.1) (otherwise **E4006**; an element of a
 string is one byte, a `u8`) and `i` to
 have an integer type (otherwise **E4006**). If `i < 0` or `i >= a.len`, the
 program stops with **R0201** before any element is read or written. This
@@ -352,6 +352,8 @@ field's expression must have the field's type (**E4001**).
 Accepted: `Particle{x: 0.0, y: 0.0, vx: 1.0, vy: 1.0}`.
 Rejected (E4008): `Particle{y: 0.0, x: 0.0, vx: 1.0, vy: 1.0}`. Rejected
 (E4001, at `true`): `Point{x: true, y: 0.0}` with `Point` of 8.2.
+
+A literal of a pool struct follows 20.2.
 
 **6.16** An array literal `[e1, e2, ...]` with an expected array type must
 have exactly as many elements as the type's length; otherwise error **E4018**.
@@ -451,12 +453,12 @@ For a parameter `ref []T` or `mut []T`, the whole argument may also be one of
 these, possibly in parentheses for `ref`. Any other argument has the expected
 type `[]T`.
 
-- A place of type `[N]T` or `List[T]`.
+- A place of type `[N]T` or `List[T]`, or `b.rows` of a pool `b: Pool[T]`.
 - For `ref []T`, an array literal. Its expected type is `[n]T`, where `n` is
   the number of its elements, and 5.6 applies to that type at its `[`.
 
 The parameter is then a slice of its elements, and its length is the array's, or
-the list's length when the argument is evaluated.
+the list's or the pool's number of rows when the argument is evaluated.
 
 Accepted, prints `6`, `9` and `0`:
 
