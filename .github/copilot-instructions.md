@@ -20,8 +20,8 @@ that tier fits, as in `Tier: H (C generation)`. The tiers are in the table
 under "Tiers" in `docs/review-tiers.md`. Comment when the line or its reason
 is missing, or when the diff contradicts it: for example, tier M on a change
 to C generation or to the initialization, exclusivity or escape checks, or
-tier D on a change of meaning. Comment also when a reviewer that "Who
-reviews" requires for the diff is missing from `Reviewers:`.
+tier D on a change of meaning. Also flag a missing `Reviewers:` line,
+reason, or round-1 reviewer that "Who reviews" requires for the diff.
 
 Do not:
 
