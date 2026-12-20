@@ -289,7 +289,7 @@ and reads the slot of `h` only if they are equal. If `h` is stale for `p`
   row and slot;
 - `remove` gives `Some` of the element and removes it. If its row `r` was not
   the last one, the element of the last row moves to row `r` and keeps its
-  slot. The generation of its slot goes up by 1. If it is now 4,294,967,295,
+  slot. The generation of the removed element's slot goes up by 1. If it is now 4,294,967,295,
   the slot is **retired**: it is never free again, and no handle finds
   anything in it. Otherwise the slot is freed.
 
