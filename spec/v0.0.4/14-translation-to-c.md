@@ -41,9 +41,9 @@ typedefs such as `u_int` and `u_char`.) External functions are in 19.1. Every fu
 | `Handle[T]` | `chd_handle`, a single struct of the runtime that every handle type shares, whatever its `T`: the `uint32_t` members `id`, `slot` and `gen`, in this order (5.5) |
 | `Pool[T]` | `typedef struct { T *rows; chd_slot *slots; uint32_t len; uint32_t cap; uint32_t id; uint32_t free; uint32_t fresh; } chd_pool_<k>;` one typedef per distinct element type, where `chd_slot` is a struct of the runtime of 12 bytes (20.4) |
 
-For every struct, union, `Option`, `Result`, array, slice, list and string type, the C contains
+For every struct, union, `Option`, `Result`, array, slice, list, string, handle and pool type, and for `chd_slot`, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
-values from 5.5, and for slices, lists and strings the size of 5.11 and the alignment 8.
+values from 5.5; for slices, lists, strings and pools the size of 5.11 and the alignment 8, for a pool struct the size and alignment of 5.11, and for `chd_slot` 12 and 4 (20.4).
 
 With `let a: [0]i32 = []`: accepted, `print(a.len)` prints `0`; stops with R0201 at
 the `[`, `print(a[0])`.
@@ -148,7 +148,7 @@ always reached first (11.4):
   each member that is an integer, a float, a pointer (14.14), a slice or a
   string into a `const` local of the same type and uses that from then on, so
   that C can see that no write through another pointer changes it; it reads
-  a `bool`, a struct, a union, an `Option`, a `Result` or an array that is passed by value through the pointer
+  a `bool`, a struct, a union, an `Option`, a `Result`, a handle or an array that is passed by value through the pointer
   at each use. A distinct type is treated as its base type. The members for
   parameters with a mode are those of 14.14. So arguments never use the C argument area, whose
   size the C calling convention sets, not the frame cost (with 4,096 `i8`
