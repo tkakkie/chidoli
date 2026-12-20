@@ -14,7 +14,7 @@ is error **E4013**. Field names within a struct must be distinct (**E3002**).
 A field with E3002 is not a field of the struct: its type is still
 checked, but it takes no part in anything about the struct, which sees
 only the fields without E3002: containment (5.4), size and layout (5.5),
-explicit copies (5.7), literals (6.15) and field access.
+explicit copies (5.7), whether it is a pool struct (5.9), literals (6.15) and field access.
 
 Accepted: `Point` in 8.2. Rejected: `struct Empty {}` (E4013), and (E3002,
 at the second `x`):
@@ -132,11 +132,11 @@ other one a field of the type before it. Rejected (E4012): with them, a struct `
 with a field of type `S1000` (at its name), `[1]S1000` (at the `[`), and `let a = Some(s)` with `s: S1000` (at `Some`). A
 parameter of type `ref []S1000` is accepted.
 
-**5.7** Explicit-copy types. A type is an **explicit-copy type** if it is an
+**5.7** Explicit-copy types. A value type (5.9) is an **explicit-copy type** if it is an
 array type, a struct with a field of an explicit-copy type, or a union, `Option`
 or `Result` if the payload of any of its cases has one. The type alone decides, not
-the case that a value has. A handle type is never one, whatever its `T`, and
-neither is a managed type (5.9). Copying rules
+the case that a value has. A handle type is never one, whatever its `T`, and no
+other type is one. Copying rules
 are in section 9.
 
 **5.8** Two types are the same only if they have the same name (structs, unions, distinct types,
@@ -159,8 +159,9 @@ a call, in an array (6.20).
 `Pool[T]` is a pool: a fixed capacity, and from 0 to that many elements of
 type `T`, each reached by a handle (5.17). A struct with a field of a pool
 type is a **pool struct**. Pools and pool structs are **managed types**:
-they are never copied, assigned or returned, and live as long as the arena
-their pools were taken from (10.10).
+they are never copied, assigned or returned. Each pool lives as long as the
+arena it was taken from (10.10), so a pool struct, whose pools may come from
+several arenas, cannot outlive any of them.
 
 `Arena` is none of these kinds: a value of it exists only as the name of an `arena`
 statement (7.9) and is passed on as `mut`.
@@ -192,10 +193,10 @@ struct field `target: Handle[Enemy]`.
 Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 `var p: Pool[List[i32]] = alloc_pool(mut a, 4)` at `List`, a field
 `worlds: Pool[World]` at `World`, a field `world: World`, and
-`let o: Option[World]` at `World`.
+`var o: Option[World]` at `World`.
 
 **5.11** A view type and a managed type have a size of their own, used
-by 11.3 only: 16 bytes for `[]T` and `str`, 24 for `List[T]`, 40 for
+by 11.3 only, and for a pool struct also by 5.6: 16 bytes for `[]T` and `str`, 24 for `List[T]`, 40 for
 `Pool[T]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The
 elements are not part of it.
@@ -336,8 +337,8 @@ Accepted: `let start: Option[i64] = None`, `let unit = Meters(1.0)` and
 `let item = Some(1)` at top level. Rejected there: `let r: Result[i64, i64] = ok_or(start, 1)`
 (E7002 at `ok_or`).
 
-**5.17** Pools and handles. A pool has a **pool id**, a capacity and a number
-of **slots** equal to its capacity. Its elements are its **rows**, numbered
+**5.17** Pools and handles. A pool has a **pool id**, a capacity and as many
+**slots** as its capacity, numbered from 0. Its elements are its **rows**, numbered
 from 0 in row order; each element is held by one slot. Each slot has a
 **generation**, a `u32` from 1 on. A `Handle[T]` holds a pool id, the number
 of a slot and a generation (5.5). It **finds** an element of a pool when its

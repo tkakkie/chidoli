@@ -86,7 +86,7 @@ unknown and gives no error (its other parts are still checked):
   E7001, E7002): it is an array of its element type, of unknown length and
   size, so 5.6 does not apply to it.
 - A type written with a name that has an error (E3001, E3005), and a type with
-  E4020, is unknown, and so is its size. So are an array, slice, list, `Option` or `Result` type with an unknown type in it and a distinct type with an unknown base type. One with E4012 or with a type
+  E4020, is unknown, and so is its size. So are an array, slice, list, pool, handle, `Option` or `Result` type with an unknown type in it and a distinct type with an unknown base type. One with E4012 or with a type
   of unknown size in its brackets has an unknown size. An array type with E4012 is an array of its element
   type, of unknown length and size; an array type whose element type has
   an unknown size, and a struct or union with E4011, E4012 or E4013 or with a field
@@ -301,7 +301,7 @@ row).
 | `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`), not of an external function | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
 | `ref` or `mut` in the parameters of an external function | E2010 | A C function takes only values. Write the parameter without `ref` or `mut`. |
 | `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
-| `List`, `Option` or `Result` without `[` in a type (`List<T>`, `List`) | E2001 | Write the types in square brackets: `List[T]`, `Option[T]` or `Result[T, E]`. |
+| `List`, `Option`, `Result`, `Pool` or `Handle` without `[` in a type (`List<T>`, `List`) | E2001 | Write the types in square brackets: `List[T]`, `Option[T]`, `Result[T, E]`, `Pool[T]` or `Handle[T]`. |
 | `arena name {` | E2001 | Write the capacity in bytes: `arena name(65536) {`. |
 | `const`, `static` | E1004 | Write a top-level `let`. |
 | `fn f(): T` | E2001 | Write the result type after `->`: `fn f() -> T`. |
@@ -324,7 +324,9 @@ row).
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
+| A parameter of a managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: mut Pool[T]`. |
 | A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
+| A managed type as the result of a function | E4020 | Make the pool in the caller with `alloc_pool`, and pass it as `mut`. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
