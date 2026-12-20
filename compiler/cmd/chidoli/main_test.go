@@ -27,6 +27,12 @@ func TestPoolSyntaxStopsBeforeCodegen(t *testing.T) {
 			} {
 				var stderr bytes.Buffer
 				code := recoverInternal(&stderr, func() int { return run(args, &stderr) })
+				if tc.name == "insert" {
+					if code != 1 || !strings.Contains(stderr.String(), "E3001") {
+						t.Errorf("%s exited %d: %s", args[0], code, &stderr)
+					}
+					continue
+				}
 				if code != 3 || stderr.String() != "internal error: pools and handles are not implemented: "+tc.name+"\n" {
 					t.Errorf("%s exited %d: %s", args[0], code, &stderr)
 				}

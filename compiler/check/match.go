@@ -64,7 +64,7 @@ func (c *checker) match(n *ast.Match) {
 func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, bool) {
 	name := p.Case.Text
 	help := ""
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind handleKind
 	switch t.kind {
 	case unionKind:
 		tag, ok := t.caseByName[name]

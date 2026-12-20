@@ -200,7 +200,7 @@ descend:
 		case *ast.Field:
 			at = n.Dot
 			base := g.program.Expression(n.Base).Type
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
@@ -275,7 +275,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
 	}
 	var length, elements string
-	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind
+	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
 	switch base.Kind() {
 	case checker.ArrayKind:
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
@@ -450,6 +450,8 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 	case "is_utf8":
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
+	case "alloc_pool", "insert", "get", "set", "remove", "handle_at":
+		panic("pool call reached C generation")
 	case "alloc_zeroed", "alloc_filled", "alloc_list":
 		return g.allocationCode(at, name, t, args)
 	case "copy_string":
@@ -503,7 +505,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 
 func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind HandleKind
 	switch t.Kind() {
 	case checker.BoolKind:
 		return g.storage(at, t, "false")

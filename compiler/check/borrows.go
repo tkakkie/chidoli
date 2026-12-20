@@ -2,6 +2,36 @@ package check
 
 import "github.com/tkakkie/chidoli/compiler/ast"
 
+// Managed places are names or direct pool fields (5.10). Names cannot
+// shadow an enclosing declaration, and a dot cannot occur in a name.
+func poolPath(node ast.Expr) string {
+	node = ungroup(node)
+	if field, ok := node.(*ast.Field); ok {
+		return ungroup(field.Base).(*ast.Name).Token.Text + "." + field.Name.Text
+	}
+	return node.(*ast.Name).Token.Text
+}
+
+// Count just the first direct allocation per arena. It still conflicts
+// with every other use, including uses inside capacities (8.7).
+func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
+	seen := make(map[string]bool)
+	for _, field := range n.Fields {
+		if f.expressionInfo(field.Value).typ.kind != poolKind {
+			continue
+		}
+		arg := ungroup(field.Value).(*ast.Call).Args[0].Value
+		name := arg.(*ast.Name).Token.Text
+		if seen[name] {
+			if f.sharedArena == nil {
+				f.sharedArena = make(map[ast.Expr]bool)
+			}
+			f.sharedArena[arg] = true
+		}
+		seen[name] = true
+	}
+}
+
 // Each trie node represents a path prefix. uses counts all places with
 // that prefix, including the mut argument itself. end marks an exact use.
 type placeTrie struct {
@@ -14,16 +44,19 @@ func (f *flowCheck) checkBorrows() {
 	if len(f.muts) != 0 {
 		var root placeTrie
 		for _, place := range f.places {
-			f.borrowPath(&root, place, true)
+			if !f.sharedArena[place] {
+				f.borrowPath(&root, place, true)
+			}
 		}
 		for _, arg := range f.muts {
-			if f.borrowPath(&root, arg.Value, false) {
+			if !f.sharedArena[arg.Value] && f.borrowPath(&root, arg.Value, false) {
 				f.error(arg.Mut, "E5009", "place passed as mut is used elsewhere in the statement")
 			}
 		}
 	}
 	f.places = f.places[:0]
 	f.muts = f.muts[:0]
+	clear(f.sharedArena)
 }
 
 // Insert every maximal place once, then query only mut paths. Each step

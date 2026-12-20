@@ -3,6 +3,7 @@ package check
 import "github.com/tkakkie/chidoli/compiler/ast"
 
 var anyList = &checkedType{kind: listKind}
+var anyPool = &checkedType{kind: poolKind}
 
 func (c *checker) uncheckedArguments(n *ast.Call) {
 	for _, arg := range n.Args {
@@ -13,7 +14,7 @@ func (c *checker) uncheckedArguments(n *ast.Call) {
 func (c *checker) uncheckedArgument(arg ast.Argument) {
 	if arg.Mut.Line != 0 {
 		at := arg.Value.Position()
-		c.accessBase(arg.Value, &at)
+		c.accessBase(arg.Value, &at, true)
 	} else {
 		c.expr(arg.Value, unknown)
 	}
@@ -60,7 +61,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable, utf8
 	node := arg.Value
 	if mutable {
 		at := node.Position()
-		place := c.accessBase(node, &at)
+		place := c.accessBase(node, &at, want.kind == sliceKind || want == unknown)
 		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
 		if place.known() && (place.local == nil || !place.local.mutable || place.stringElement) {
@@ -71,12 +72,19 @@ func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable, utf8
 	}
 	if literal, ok := ungroup(node).(*ast.ArrayLiteral); ok && want.kind == sliceKind {
 		array := c.array(literal.Position(), int64(len(literal.Elems)), want.elem)
-		if array.size == 0 {
+		if array.failedLayout() {
 			return c.expr(node, unknown)
 		}
 		return c.expr(node, array)
 	}
-	e := c.exprType(node, want)
+	var e expression
+	if _, field := ungroup(node).(*ast.Field); field && want.kind == sliceKind {
+		e = c.accessBase(node, nil, true)
+	} else if want == anyPool {
+		e = c.exprType(node, nil)
+	} else {
+		e = c.exprType(node, want)
+	}
 	if utf8Bytes && e.known() && e.typ.kind == stringKind {
 		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take a slice, list or array of `u8`.")
 		e = invalid()
@@ -88,6 +96,13 @@ func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable, utf8
 
 func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) expression {
 	if !e.known() {
+		return e
+	}
+	if want == anyPool {
+		if e.typ.kind != poolKind {
+			c.error(anchor(node), "E4001", "expected a pool", "")
+			return invalid()
+		}
 		return e
 	}
 	if want == anyList && e.typ.kind == listKind {

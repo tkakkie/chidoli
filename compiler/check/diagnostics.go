@@ -81,9 +81,6 @@ func (c *checker) reportStops(order []ast.Decl) {
 }
 
 func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *Diagnostics) {
-	if p.PoolUse != "" {
-		panic("pools and handles are not implemented: " + p.PoolUse)
-	}
 	// Freeze the set before rechecking any use (17.2). Only phase 4
 	// contributes names, but a body may supply the fallback diagnostic.
 	doubtful := make(map[string]bool)
@@ -139,6 +136,9 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 			}
 			c.literals = nil
 			c.checkFlow(p)
+			if len(c.problems) == 0 && p.PoolUse != "" {
+				panic("pools and handles are not implemented: " + p.PoolUse)
+			}
 		}
 		return c, c.diagnostics(p)
 	}

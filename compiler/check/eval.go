@@ -46,13 +46,13 @@ func computed(t *checkedType, args []expression, apply func([]*value) *value) ex
 }
 
 func zero(t *checkedType) *value {
-	// exhaustiveness: omit stringKind sliceKind listKind arenaKind
+	// exhaustiveness: omit stringKind sliceKind listKind arenaKind poolKind
 	switch t.kind {
 	case integerKind:
 		return &value{integer: new(big.Int)}
 	case distinctKind:
 		return zero(t.base)
-	case unknownKind, boolKind, floatKind, arrayKind, structKind, unionKind, optionKind, resultKind:
+	case handleKind, unknownKind, boolKind, floatKind, arrayKind, structKind, unionKind, optionKind, resultKind:
 		return &value{}
 	default:
 		panic("unexpected zero value type")
@@ -249,6 +249,10 @@ func operationExpr(t *checkedType, op lexer.Token, args ...expression) expressio
 			return &value{integer: integerOp(op, operandType, left.integer, nil)}
 		}
 		right := v[1]
+		if operandType.kind == handleKind {
+			// The only constant handle is the zero handle.
+			return &value{boolean: op.Kind == "=="}
+		}
 		if operandType.kind == boolKind {
 			switch op.Kind {
 			case "and", "or":
