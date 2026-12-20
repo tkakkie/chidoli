@@ -17,7 +17,7 @@ Never the author of the change. By branch:
 
 A `Reviewers:` line in the PR body names round-1 reviewers and why.
 Before round 2 (or ready, if none) Claude Code checks it and their reports
-against the whole diff. A review found missing at any time is a move up.
+against the whole diff. If a required review is missing, it is a move up.
 
 ## Tiers
 
