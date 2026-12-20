@@ -204,27 +204,27 @@ are not such cases.
 | E1004 | 1.2, 2.5 | Reserved word |
 | E1005 | 2.11 | Semicolon |
 | E1006 | 2.2 | Block comment |
-| E1007 | 2.7 | Integer literal larger than any integer type |
+| E1007 | 2.7, 2.8 | Integer literal larger than any integer type |
 | E1008 | 2.14 | Malformed string literal |
-| E2001 | 3.1 | Syntax error |
+| E2001 | 3.1, 3.2, 3.4, 3.10, 3.12, 3.15, 3.17, 3.19 | Syntax error |
 | E2002 | 3.2 | Method syntax |
 | E2003 | 3.3 | `else` or what follows it on a new line |
 | E2004 | 3.4 | Missing block |
 | E2005 | 3.5 | Chained comparison |
 | E2006 | 3.10 | Block layout: `{`, `}`, statements or fields on the wrong line |
-| E2007 | 3.11 | Line break that ends a statement or list too early |
+| E2007 | 2.12, 3.10, 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
 | E2009 | 3.13 | `if` or `match` used as an expression |
 | E2010 | 3.14, 3.21 | `ref` or `mut` in the wrong place |
-| E3001 | 4.5 | Undefined name |
+| E3001 | 4.3–4.5 | Undefined name |
 | E3002 | 2.6, 4.2, 4.4, 5.2, 5.13 | Redeclared name |
 | E3003 | 4.1 | Bad function, variable, parameter, field, constant, payload or arena name |
 | E3004 | 4.1 | Bad type or case name |
-| E3005 | 4.6 | Name used in the wrong role |
+| E3005 | 4.6, 5.16 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
 | E3007 | 4.8 | Bad or repeated name in C |
-| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3 | Type mismatch |
-| E4002 | 6.3, 6.4 | Operator not defined for the type |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3 | Type mismatch |
+| E4002 | 5.13, 6.3, 6.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
 | E4005 | 5.13, 5.17, 6.11, 7.10, 20.1 | Unknown field or case |
@@ -237,7 +237,7 @@ are not such cases.
 | E4012 | 5.6, 6.20 | Type larger than 16 MiB, or more than 1,000 types deep |
 | E4013 | 5.2, 5.13 | Struct with no fields, or union with no cases |
 | E4014 | 5.15, 6.14 | Invalid conversion |
-| E4015 | 6.6, 10.2 | Shift amount is not unsigned |
+| E4015 | 5.15, 6.6, 10.2 | Shift amount is not unsigned |
 | E4016 | 7.8 | `return` with or without a value in the wrong function |
 | E4017 | 7.4 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
@@ -260,13 +260,13 @@ are not such cases.
 | E5005 | 8.5 | Missing return |
 | E5006 | 8.6 | Unreachable statement |
 | E5007 | 7.7 | `break` or `continue` outside a loop |
-| E5008 | 3.7, 3.14 | Invalid assignment target or `mut` argument |
+| E5008 | 3.7, 3.14, 20.1 | Invalid assignment target or `mut` argument |
 | E5009 | 8.7 | A place passed as `mut` is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
 | E5011 | 8.8 | Rows changed in a loop that holds them |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
-| E6003 | 9.6 | Copy of a view, an arena or a managed type |
+| E6003 | 9.4, 9.6, 10.2 | Copy of a view, an arena or a managed type |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
 | E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
@@ -321,15 +321,16 @@ row).
 | `x` or `a + b` as a statement | E2008 | A value cannot stand alone. To return it, write `return x`. |
 | `if` where an expression is expected (`let x = if c {`, `return if c {`) | E2009 | `if` is a statement. Use `select(c, a, b)`, or assign or return in both branches. |
 | `match` where an expression is expected (`let x = match s {`) | E2009 | `match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm. |
-| Bad snake_case name | E3003 | Names other than those of types and cases are snake_case. Write `update_particles`. (The suggestion is the name converted to snake_case, below.) |
-| Bad type or case name | E3004 | Names of types and cases are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, below.) |
+| Bad snake_case name | E3003 | Names other than those of types and cases are snake_case. Write `update_particles`. (The suggestion is the name converted to snake_case, 4.1.) |
+| Bad type or case name | E3004 | Names of types and cases are PascalCase. Write `ParticleSet`. (The suggestion is the name converted to PascalCase, 4.1.) |
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
-| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`; copy an element with `get(pool, h)`. |
+| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`; copy an element with `get(pool, h)` or `copy(pool.rows[i])`. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view or managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
+| A `str` as the result of a function | E4020 | A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill. |
 | A view or managed type as the result of a function | E4020 | Let the caller make it, and pass it as `mut`. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
@@ -337,12 +338,3 @@ row).
 | A slice, list, pool or pool struct without an initializer | E4022 | Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct. |
 | A `str` declared without an initializer | E4022 | Write the string in the declaration: `let x = "..."`. |
 | An integer literal that is E4001 because it has to take `f32`, `f64` or a distinct type of one (6.1), such as `let x: f32 = 1` or the `1` in `let x = 1 + 2.0` | E4001 | Write `1.0` for a float or a distinct type of one. (The suggestion is a decimal float literal with the literal's mathematical value: `16.0` for `0x10`.) |
-
-E3003 and E3004 convert the name in words, split at each `_`, after a
-lower-case letter or digit followed by an upper-case one, and before the
-last of two or more upper-case letters followed by a lower-case one; empty
-words are dropped. snake_case joins the words in lower case with `_`;
-PascalCase capitalizes each word and lowers the rest. So `HTTPServer2` →
-`http_server2`, `particle_2d` → `Particle2d`, and `Kind_of__X` →
-`kind_of_x` (E3003) or `KindOfX` (E3004). A result that is not a valid name of the kind (4.1), or is a
-keyword, reserved or predeclared (2.4–2.6), gives no suggestion.

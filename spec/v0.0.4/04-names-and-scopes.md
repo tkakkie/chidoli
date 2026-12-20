@@ -15,6 +15,15 @@ Rejected: `fn updateParticles()` (E3003), `struct particle_set` and a case `none
 `let MAX_SPEED = 2.0` (E3003), `var x__y = 0` (E3003),
 `let Some = 1` and `struct ok_or {` (E3002 only).
 
+For the suggestion of E3003 and E3004 (13.5), the name is converted in words, split at each `_`, after a
+lower-case letter or digit followed by an upper-case one, and before the
+last of two or more upper-case letters followed by a lower-case one; empty
+words are dropped. snake_case joins the words in lower case with `_`;
+PascalCase capitalizes each word and lowers the rest. So `HTTPServer2` →
+`http_server2`, `particle_2d` → `Particle2d`, and `Kind_of__X` →
+`kind_of_x` (E3003) or `KindOfX` (E3004). A result that is not a valid name of the kind, or is a
+keyword, reserved or predeclared (2.4–2.6), gives no suggestion.
+
 **4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, global `let`s) are visible
 in the whole file, regardless of order. Two top-level declarations with the
 same name are error **E3002**; a use of such a name refers to the first of
