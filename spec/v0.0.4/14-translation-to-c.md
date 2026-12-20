@@ -39,7 +39,7 @@ typedefs such as `u_int` and `u_char`.) External functions are in 19.1. Every fu
 | `str` | `typedef struct { const uint8_t *p; int64_t len; } chd_str;` |
 | `Arena` | `chd_arena`, a struct of the runtime: the address `base` of its first byte and the `int64_t` numbers `cap` and `used` (14.13) |
 | `Handle[T]` | `chd_handle`, one struct of the runtime for every `T`: the `uint32_t` members `id`, `slot` and `gen`, in this order (5.5) |
-| `Pool[T]` | `typedef struct { T *rows; chd_slot *slots; uint32_t len; uint32_t cap; uint32_t id; uint32_t free; uint32_t fresh; } chd_pool_<k>;` one typedef per distinct element type, where `chd_slot` is a struct of the runtime of 12 bytes (14.16) |
+| `Pool[T]` | `typedef struct { T *rows; chd_slot *slots; uint32_t len; uint32_t cap; uint32_t id; uint32_t free; uint32_t fresh; } chd_pool_<k>;` one typedef per distinct element type, where `chd_slot` is a struct of the runtime of 12 bytes (20.4) |
 
 For every struct, union, `Option`, `Result`, array, slice, list and string type, the C contains
 `_Static_assert(sizeof(X) == size && _Alignof(X) == align, "...")` with the
@@ -100,7 +100,7 @@ translation. The checks that 12.10 leaves out are not in the C.
 | `copy_string(mut a, b)` | Evaluate the arguments; check the bytes with the same function (R0505); allocate `b.len` elements of `uint8_t` as 14.13 says; copy the bytes (none if `b.len` is 0). The result is `{p, b.len}` |
 | `append(mut l, v)` | Evaluate `l` to a pointer and `v` into a temporary; check `l->len == l->cap` (R0504); then `l->p[l->len] = v` and add 1 to `l->len` |
 | `h == g`, `h != g` on handles | Evaluate both into temporaries, then compare `id`, `slot` and `gen`; equal when all three are |
-| `alloc_pool`, `insert`, `get`, `set`, `remove`, `handle_at` | 14.16 |
+| `alloc_pool`, `insert`, `get`, `set`, `remove`, `handle_at` | 20.4 |
 | `b.rows[i]` | As `a[i]` on a list, with `b.len` for its length and `b.rows` for its elements |
 | `b.rows.len` | Evaluate `b` as 6.11 says, then `(int64_t)b.len` |
 | `b.rows` as the argument of `ref []T` or `mut []T` | The slice `{b.rows, (int64_t)b.len}` |
@@ -304,33 +304,3 @@ at the target. Where more than one target is possible, a `switch` on the variabl
 none of this. So the size of the C stays linear in the source, however many ways out and `defer`s a block has.
 
 The examples of 7.10 to 7.12 apply to this translation.
-
-**14.16** Pools. The runtime keeps a `uint32_t` number of the pools made, 0 at
-the start. In a pool, `rows` is the address of its row 0, `len` the number of
-its elements, `cap` its capacity and `id` its pool id; `slots` is the address
-of its slot table, `cap` entries of the struct `chd_slot` of 12 bytes and
-alignment 4, which the runtime uses, with `free` and `fresh`, to keep the
-generation of each slot, whether it holds an element and in which row, the
-slot of each row, which slots are free in the order of 10.10, and which are
-retired. Pools never share entries, and the generated code reads none of them
-itself.
-
-- `alloc_pool(mut a, n)`: evaluate the arguments into temporaries; check that
-  `n` is not negative (R0501). In `int64_t` temporaries, without changing the
-  arena: `s` is `a->used` rounded up to a multiple of 8; stop with R0503 if
-  `s > a->cap` or `n > (a->cap - s) / 12`; `r` is `s + n * 12` rounded up to a
-  multiple of 8; stop with R0503 if `r > a->cap` or
-  `n > (a->cap - r) / sizeof(T)`. Then check that the number of pools made is
-  less than 4,294,967,295 (R0507). Only then set `a->used` to
-  `r + n * sizeof(T)`, add 1 to the number of pools made, and give the pool
-  `{(T *)(a->base + r), (chd_slot *)(a->base + s), 0, n, number, ...}` with
-  every slot free, never used and of the generation 1. Because of the checks,
-  nothing here overflows, and since an arena has at most 1 GiB (11.6), `n` and
-  every slot and row number fit in a `uint32_t`.
-- `insert`, `get`, `set`, `remove` and `handle_at` evaluate their arguments
-  into temporaries in order, the pool to a pointer, and then call a function
-  of the runtime that does what 10.10 says, with `chd_stop` for R0506 and
-  R0201. An element is moved with plain C assignment.
-
-The example of 10.10 applies to this translation.
-
