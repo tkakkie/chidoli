@@ -190,7 +190,8 @@ prefix of that chain; expressions inside `[ ]` are ordinary expressions, so
 `a[(i + 1)] = v` is accepted. Any other target — a call, a literal, an
 operator expression such as `a + b`, a `case_value` such as `Shape.Nothing`, a parenthesized expression such as
 `(a) = v` or `(a)[0] = v` — is error **E5008**, reported at the first token of
-the target; this is a syntax error (13.3). The length `.len` of an array, slice, list or string
+the target; this is a syntax error (13.3). The length `.len` of an array, slice, list or string,
+or of the rows of a pool (`b.rows.len`, 20.1),
 cannot be assigned either, nor anything reached through it: a target whose
 chain contains `.len` on one of these, anywhere, is E5008 at its first token,
 found during checking (it depends on the type), and the rest of the chain,
@@ -201,7 +202,7 @@ E5008 is not checked further, so it never also gives E5003 (7.3).
 
 Accepted: `p.items[i].x = 0.0`, `a[(i + 1)] = v`.
 Rejected: `(a)[0] = v` (E5008), `f() = 1` (E5008), `a.len = 3` where `a` is
-an array `var` (E5008).
+an array `var` (E5008), `b.rows.len = 3` where `b` is a pool `var` (E5008).
 
 **3.8** Precedence, from loosest to tightest: `or`; `and`; `not`;
 comparisons; `|`; `^`; `&`; `<<` `>>`; `+` `-`; `*` `/` `%`; unary `-` `~`;
@@ -347,8 +348,8 @@ expression is error **E5008**, reported at the first token after `mut`; this is 
 error (13.3). It is about the whole expression after `mut`, the longest the
 grammar allows, so `f(mut a + b)` is E5008 at `a`. Where there is no
 expression the grammar allows, or it has a syntax error in it, only that error
-is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array, slice, list or string is
-E5008 as in 3.7.
+is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array, slice, list or string, or
+of the rows of a pool, is E5008 as in 3.7: `f(mut b.rows.len)` is E5008 at `b`.
 
 Accepted:
 
