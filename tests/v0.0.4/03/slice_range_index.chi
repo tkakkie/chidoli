@@ -1,0 +1,6 @@
+// rule: 3.1, 13.5
+// expect: compile-error E2001 line 5 column 14
+fn main() {
+    let a: [4]i32 = [1, 2, 3, 4]
+    print(a[1..3])
+}

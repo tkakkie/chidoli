@@ -29,16 +29,26 @@ type replayer struct {
 	args      []string // what stands before the source file
 }
 
-// replayers gives the implementations that r replays records with: the compiler
-// and, if there is one, the interpreter.
+// replayers gives the implementations that r replays records of the current
+// version with: the compiler and, if there is one, the interpreter.
 func (r testRunner) replayers() []replayer {
+	return r.replayersFor(currentVersion().record)
+}
+
+// replayersFor gives the implementations that r replays records of
+// recordVersion with: the compiler and, if there is one, the interpreter.
+func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
 		comp.args = append(comp.args, "--sanitize")
 	}
 	all := []replayer{comp}
 	if r.interp != "" {
-		all = append(all, replayer{name: "interpreter", bin: r.interp})
+		var args []string
+		if recordVersion != "" && recordVersion != currentVersion().record {
+			args = []string{"--record-version", recordVersion}
+		}
+		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
 	}
 	return all
 }
@@ -101,14 +111,39 @@ func recordValuesFit(line string) bool {
 	return true
 }
 
-// recordHead gives the first two lines of a record of the source (18.2).
-func recordHead(source []byte) string {
-	return fmt.Sprintf("chidoli-record %s\nprogram %x\n", currentVersion().record, sha256.Sum256(source))
+// recordHeadFor gives the first two lines of a record of the source for the
+// given record version (18.2).
+func recordHeadFor(version string, source []byte) string {
+	return fmt.Sprintf("chidoli-record %s\nprogram %x\n", version, sha256.Sum256(source))
 }
 
-// checkRecordForm checks that the compiler wrote the record of the source as 18.2 says.
+// recordHead gives the first two lines of a record of the source for the
+// current version (18.2).
+func recordHead(source []byte) string {
+	return recordHeadFor(currentVersion().record, source)
+}
+
+// versionBefore returns the dir of the version immediately before version in
+// suiteVersions, for building a record of an older version that 18.4 refuses.
+func versionBefore(version string) string {
+	for i, v := range suiteVersions {
+		if v.record == version && i > 0 {
+			return suiteVersions[i-1].dir
+		}
+	}
+	return "v0.0.0"
+}
+
+// checkRecordForm checks that the compiler wrote the record of the source for
+// the current version as 18.2 says.
 func checkRecordForm(record string, source []byte) error {
-	head := recordHead(source)
+	return checkRecordFormFor(currentVersion().record, record, source)
+}
+
+// checkRecordFormFor checks that the compiler wrote the record of the source
+// for the given record version as 18.2 says.
+func checkRecordFormFor(version, record string, source []byte) error {
+	head := recordHeadFor(version, source)
 	body, ok := strings.CutPrefix(record, head)
 	if !ok {
 		return fmt.Errorf("the record does not begin with %q (18.2): %q", head, firstLines(record, 2))
@@ -265,6 +300,35 @@ var firstExternCalls = map[string]firstExternCall{
 	"v0.0.3/18/record_f32_values_valid.chi":              {"26:11", ""},
 	"v0.0.3/18/record_f64_values_valid.chi":              {"27:11", ""},
 	"v0.0.3/18/stop_record_after_calls.chi":              {"17:48", ""},
+	"v0.0.4/10/extern_arguments_left_to_right_valid.chi": {"30:11", "2\n3\n0.5\n"},
+	"v0.0.4/10/extern_f32_valid.chi":                     {"25:11", ""},
+	"v0.0.4/10/extern_f64_valid.chi":                     {"25:11", ""},
+	"v0.0.4/10/extern_i32_valid.chi":                     {"24:11", ""},
+	"v0.0.4/10/extern_i64_valid.chi":                     {"17:11", ""},
+	"v0.0.4/10/extern_in_defer_valid.chi":                {"28:16", ""},
+	"v0.0.4/10/extern_in_expressions_valid.chi":          {"46:28", ""},
+	"v0.0.4/10/extern_in_loops_valid.chi":                {"13:9", ""},
+	"v0.0.4/10/extern_many_calls_valid.chi":              {"14:16", ""},
+	"v0.0.4/10/extern_mixed_types_valid.chi":             {"22:11", ""},
+	"v0.0.4/10/extern_name_escape_valid.chi":             {"9:11", ""},
+	"v0.0.4/10/extern_names_valid.chi":                   {"10:11", ""},
+	"v0.0.4/10/extern_no_parameters_valid.chi":           {"12:11", ""},
+	"v0.0.4/10/extern_no_result_valid.chi":               {"14:5", "1\n"},
+	"v0.0.4/10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
+	"v0.0.4/10/extern_u32_u16_valid.chi":                 {"20:11", ""},
+	"v0.0.4/10/extern_with_clock_valid.chi":              {"18:11", "0\n"},
+	"v0.0.4/10/stop_extern_argument_in_defer.chi":        {"21:11", ""},
+	"v0.0.4/10/stop_extern_in_defer_not_run.chi":         {"13:11", ""},
+	"v0.0.4/10/stop_extern_index_after_calls.chi":        {"12:18", ""},
+	"v0.0.4/10/stop_extern_result_overflow.chi":          {"10:11", ""},
+	"v0.0.4/10/stop_extern_second_argument.chi":          {"13:17", "1\n"},
+	"v0.0.4/18/record_after_inner_main_valid.chi":        {"16:11", ""},
+	"v0.0.4/18/record_call_as_main_returns_valid.chi":    {"13:17", "1\n"},
+	"v0.0.4/18/record_clock_before_call_valid.chi":       {"16:11", "0\n1000\n"},
+	"v0.0.4/18/record_example_valid.chi":                 {"12:11", ""},
+	"v0.0.4/18/record_f32_values_valid.chi":              {"26:11", ""},
+	"v0.0.4/18/record_f64_values_valid.chi":              {"27:11", ""},
+	"v0.0.4/18/stop_record_after_calls.chi":              {"17:48", ""},
 }
 
 // firstCall gives the first external call of the test at relPath.
@@ -311,10 +375,12 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 	if err != nil {
 		return fmt.Errorf("compiler with --record: %w", err)
 	}
-	if err := checkRecordForm(string(raw), source); err != nil {
+	ver := versionOf(relPath).record
+	if err := checkRecordFormFor(ver, string(raw), source); err != nil {
 		return err
 	}
-	for _, p := range r.replayers() {
+	replayers := r.replayersFor(ver)
+	for _, p := range replayers {
 		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
 			return fmt.Errorf("%s with --replay: %w", p.name, err)
 		}
@@ -346,7 +412,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 		return err
 	}
 	var firstPlace, firstOut string
-	for i, p := range r.replayers() {
+	for i, p := range replayers {
 		res := r.replay(p, workDir, baseName, cutRecordName)
 		fail := func(err error) error {
 			return fmt.Errorf("%s with the record cut off before its first call: %w", p.name, err)
@@ -425,6 +491,10 @@ func TestExternHelperProcess(t *testing.T) {
 	if later := os.Getenv("CHIDOLI_FAKE_LATER_VERSION"); later != "" {
 		suiteVersions = append(suiteVersions, suiteVersion{dir: later, externs: true, record: later})
 	}
+	recordVersion := os.Getenv("CHIDOLI_FAKE_RECORD_VERSION")
+	if recordVersion == "" {
+		recordVersion = currentVersion().record
+	}
 	_, args, _ := strings.Cut(strings.Join(os.Args, " "), " -- ")
 	end := func(code int, stdout, stderr string) {
 		fmt.Fprint(os.Stdout, stdout)
@@ -444,21 +514,28 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
+	if after, ok := strings.CutPrefix(rest, "--record-version "); ok {
+		gotVer, next, found := strings.Cut(after, " ")
+		if !found || gotVer != recordVersion {
+			end(2, "", fmt.Sprintf("usage error: unexpected --record-version %q, want %q\n", gotVer, recordVersion))
+		}
+		rest = next
+	}
 
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
-		record := recordHead(source) + lines
+		record := recordHeadFor(recordVersion, source) + lines
 		switch fault {
 		case "record_hash":
-			record = recordHead([]byte("other")) + lines
+			record = recordHeadFor(recordVersion, []byte("other")) + lines
 		case "record_incomplete":
 			record = strings.TrimSuffix(record, "\n")
 		case "record_form":
 			record += "clock +1\n"
 		case "record_no_call":
-			record = recordHead(source) + "clock 0\n"
+			record = recordHeadFor(recordVersion, source) + "clock 0\n"
 		case "record_version_before":
-			record = strings.Replace(record, currentVersion().record, "v0.0.3", 1)
+			record = strings.Replace(record, recordVersion, versionBefore(recordVersion), 1)
 		}
 		if !is("record_missing") {
 			if err := os.WriteFile("run.rec", []byte(record), 0o644); err != nil {
@@ -481,7 +558,7 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		end(0, fullOut, "")
 	case "sample.chi --replay cut.rec":
-		if cut, err := os.ReadFile("cut.rec"); err != nil || string(cut) != recordHead(source)+"clock 0\n" {
+		if cut, err := os.ReadFile("cut.rec"); err != nil || string(cut) != recordHeadFor(recordVersion, source)+"clock 0\n" {
 			end(3, "", "the record is not cut off before its first call")
 		}
 		stop := "stop[R0601] sample.chi:13:11: no line left\n"
@@ -509,7 +586,7 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		end(101, "0\n", stop)
 	case "sample.chi --replay misfit.rec":
-		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != recordHead(source)+"clock 0\n"+misfitLine {
+		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != recordHeadFor(recordVersion, source)+"clock 0\n"+misfitLine {
 			end(3, "", "the first call line is not replaced")
 		}
 		if is("misfit_stdout") || is("no_output_both") {
@@ -646,7 +723,7 @@ func TestRunnerExternal(t *testing.T) {
 			t.Fatal(issues)
 		}
 		name := fmt.Sprintf("%s_%d", tc.fault, tc.where)
-		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault}
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault, "CHIDOLI_FAKE_RECORD_VERSION=v0.0.3"}
 		if tc.where&onCompiler != 0 {
 			for mode, sanitize := range map[string]sanitizeMode{"plain": sanitizeNone, "sanitize": sanitizeUBSan} {
 				if sanitize != sanitizeNone && tc.fault != "" {
@@ -674,13 +751,13 @@ func TestRunnerExternal(t *testing.T) {
 		"": "", "compiler_cut_place": "is not one of the external function", "later_call_both": "the first external call is at",
 		"record_no_call": "the record has no call line",
 	} {
-		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault}
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault, "CHIDOLI_FAKE_RECORD_VERSION=v0.0.3"}
 		r := testRunner{kind: implCompiler, bin: compiler, env: env, firstCalls: fakeFirstCalls}
 		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), wantErr)
 	}
 
 	// A test that calls an external function and has no first call given fails.
-	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT="}
+	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=", "CHIDOLI_FAKE_RECORD_VERSION=v0.0.3"}
 	r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: map[string]firstExternCall{}}
 	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), "gives no first external call")
 }
@@ -722,17 +799,31 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 		{"compiler_replay_stdout", "compiler with --replay"},
 		{"interpreter_replay_stdout", "interpreter with --replay"},
 	} {
-		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault, "CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir}
-		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
-		// A test of v0.0.3 still takes the path of 15.3 when it is no longer the current
-		// version. The compiler has the behaviour of the current version only, so its
-		// record begins with the current version (18.2, 18.4 refuses another).
+		// Each version's test expects the record header of that version (18.2).
 		for _, dir := range []string{laterVersionDir, "v0.0.3"} {
+			env := []string{
+				"CHIDOLI_FAKE_HELPER=extern",
+				"CHIDOLI_FAKE_FAULT=" + tc.fault,
+				"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
+				"CHIDOLI_FAKE_RECORD_VERSION=" + dir,
+			}
+			r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
 			err := r.runTest(t.TempDir(), dir+"/10/sample.chi", []byte(fakeCallSource), hdr)
 			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
 				t.Errorf("compiler, %s, fault %q: got error %v, want %q", dir, tc.fault, err, tc.wantErr)
 			}
 		}
+	}
+	// A v0.0.3 test rejects a record whose header names the later version.
+	{
+		env := []string{
+			"CHIDOLI_FAKE_HELPER=extern",
+			"CHIDOLI_FAKE_FAULT=",
+			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
+			"CHIDOLI_FAKE_RECORD_VERSION=" + laterVersionDir,
+		}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), "does not begin with")
 	}
 	// The interpreter alone accepts the end at the first external call only there,
 	// and only with the output before it.

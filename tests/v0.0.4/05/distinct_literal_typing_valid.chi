@@ -1,0 +1,24 @@
+// rule: 5.15, 6.1, 6.3, 15.5
+// expect: run
+// stdout:
+// 3
+// 255
+// -128
+// 0.5
+// end
+type Count = distinct u8
+
+type Delta = distinct i8
+
+type Meters = distinct f32
+
+fn main() {
+    let a: Count = 3
+    let b: Count = 255
+    let c: Delta = -128
+    let d: Meters = 0.5
+    print(u8(a))
+    print(u8(b))
+    print(i8(c))
+    print(f32(d))
+}

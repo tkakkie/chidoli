@@ -1,0 +1,22 @@
+// rule: 10.9, 6.7, 12.5
+// expect: run
+// stdout:
+// false
+// true
+// 1
+// end
+extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    let yes = clock_ns() == 0
+    print(not yes and absolute(-3) == 3)
+    print(yes or absolute(-3) == 3)
+    if not yes {
+        print(absolute(-3))
+    } else {
+        print(1)
+    }
+    for i in 0..0 {
+        print(absolute(-3))
+    }
+}

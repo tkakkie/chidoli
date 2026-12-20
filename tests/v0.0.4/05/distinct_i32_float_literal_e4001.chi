@@ -1,0 +1,9 @@
+// rule: 5.15, 6.4, 15.5
+// expect: compile-error E4001 line 8 column 17
+type Num = distinct i32
+
+fn main() {
+    let a: Num = 1
+    let b: Num = 2
+    let x = a + 1.5
+}

@@ -1,0 +1,18 @@
+// rule: 10.5
+// expect: run
+// stdout:
+// 0
+// 7
+// 3
+// end
+fn main() {
+    arena first(32) {
+        let a: []i32 = alloc_zeroed(mut first, 2)
+        arena second(32) {
+            let b: []i32 = alloc_filled(mut second, 3, 7)
+            print(a[1])
+            print(b[2])
+            print(b.len)
+        }
+    }
+}

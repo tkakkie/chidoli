@@ -386,7 +386,7 @@ func TestCLIReplayCopyFails(t *testing.T) {
 	body := strings.Repeat("clock 5\n", 1000)
 	for name, data := range map[string]string{
 		"a.chi": "fn main() {\n    for i in 0..1000 {\n        assert(clock_ns() == 5)\n        if i == 0 {\n            print(1)\n        }\n    }\n}\n",
-		"a.rec": "chidoli-record v0.0.3\nprogram " + strings.Repeat("0", 64) + "\n" + body,
+		"a.rec": "chidoli-record v0.0.4\nprogram " + strings.Repeat("0", 64) + "\n" + body,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
 			t.Fatal(err)

@@ -1,0 +1,5 @@
+// rule: 6.16
+// expect: compile-error E4018 line 4 column 21
+fn main() {
+    let a: [2]i32 = [1, 2, 3]
+}

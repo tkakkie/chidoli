@@ -1,0 +1,11 @@
+// rule: 7.10
+// expect: compile-error E4025 line 6 column 9
+fn show(r: Result[i64, bool]) {
+    match r {
+        Ok(v) {}
+        Ok(w) {}
+        Err(e) {}
+    }
+}
+
+fn main() {}

@@ -1,0 +1,41 @@
+// rule: 5.13, 15.5
+// expect: run
+// stdout:
+// 2
+// 0
+// ring
+// end
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+union Ring {
+    Ring
+}
+
+fn main() {
+    let a = Shape.Circle(2.0)
+    let b = Shape.Nothing
+    match a {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {
+            print(-1)
+        }
+    }
+    match b {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {
+            print(0)
+        }
+    }
+    match Ring.Ring {
+        Ring.Ring {
+            print("ring")
+        }
+    }
+}

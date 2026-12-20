@@ -1,0 +1,4 @@
+// rule: 3.10, 13.3
+// expect: compile-error E2001 line 3 column 13
+fn main() { -1
+}

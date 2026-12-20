@@ -1,0 +1,27 @@
+// rule: 11.3, 11.2
+// expect: stop R0401 line 26 column 5
+// cost(f) = 256 + 8 (x) + 1 (false) + 80 (mk()) + 80 (mk().items)
+//         + 8 (mk().items[0]) + 8 (0) = 441
+// cost(main) = 256 + 3 * 16,777,216 + 16,776,520 = 67,108,424
+// 67,108,424 + 441 = 67,108,865 > 67,108,864 -> R0401 calling f()
+struct Bag {
+    items: [10]i64
+}
+
+fn mk() -> Bag {
+    return zeroed()
+}
+
+fn f() {
+    if false {
+        let x = mk().items[0]
+    }
+}
+
+fn main() {
+    var p0: [16777216]u8
+    var p1: [16777216]u8
+    var p2: [16777216]u8
+    var p3: [16776520]u8
+    f()
+}

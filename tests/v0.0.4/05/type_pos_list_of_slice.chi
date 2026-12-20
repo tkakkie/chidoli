@@ -1,0 +1,7 @@
+// rule: 5.10, 13.3
+// expect: compile-error E4020 line 5 column 25
+fn main() {
+    arena frame(64) {
+        var items: List[[]i32] = alloc_list(mut frame, 2)
+    }
+}

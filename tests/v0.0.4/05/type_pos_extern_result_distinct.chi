@@ -1,0 +1,7 @@
+// rule: 5.10, 10.9, 15.5
+// expect: compile-error E4020 line 5 column 28
+type Meters = distinct f32
+
+extern "make" fn make() -> Meters
+
+fn main() {}

@@ -1,0 +1,15 @@
+// rule: 6.20, 6.19
+// expect: compile-error E4001 line 14 column 14
+struct Point {
+    x: i32
+    y: i32
+}
+
+fn bump(x: mut i32) {
+    x += 1
+}
+
+fn main() {
+    var p = Point{x: 1, y: 2}
+    bump(mut p)
+}

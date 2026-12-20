@@ -1,0 +1,46 @@
+// rule: 6.9
+// expect: run
+// stdout:
+// 14
+// true
+// true
+// 3.5
+// 10
+// 20
+// 0
+// 7
+// 2
+// 2
+// 6
+// end
+struct Pair {
+    a: i32
+    b: i32
+}
+
+let base: i64 = 3
+let calc: i64 = (base + 4) * 2
+let sc_and: bool = false and 1 / 0 == 0
+let sc_or: bool = true or 1 / 0 == 0
+let flt: f32 = f32(7) / 2.0
+let pair: Pair = Pair{a: 10, b: 20}
+let zeros: [2]i32 = zeroed()
+let sevens: [base]i32 = filled(7)
+let arr: [2]i32 = [1, 2]
+let copied: [2]i32 = copy(arr)
+let copied_paren: [2]i32 = copy((arr))
+let arr_len_expr: [base * 2]u8 = zeroed()
+
+fn main() {
+    print(calc)
+    print(not sc_and)
+    print(sc_or)
+    print(flt)
+    print(pair.a)
+    print(pair.b)
+    print(zeros[1])
+    print(sevens[2])
+    print(copied[1])
+    print(copied_paren[1])
+    print(arr_len_expr.len)
+}

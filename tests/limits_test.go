@@ -391,11 +391,33 @@ func checkLimitDiagnostics(res execResult, tc limitCase) error {
 	return nil
 }
 
-// typeDepthV3Listed reports whether the cases of 5.6 for the types of the current
-// version run: when the compiler lists a test of its section 05. A new test that is
-// not listed yet does not switch them off.
+// typeDepthV3Listed reports whether the cases of 5.6 for v0.0.3 and later
+// types (unions, Option, Result, Some) run: when the compiler lists a test of
+// section 05 of v0.0.3 or any later version in suiteVersions. A new test that
+// is not listed yet does not switch them off.
 func typeDepthV3Listed(allTests []string, required map[string]bool) bool {
-	return anySectionTestListed(allTests, required, []string{currentVersion().dir}, "05")
+	var versions []string
+	fromV3 := false
+	for _, v := range suiteVersions {
+		if v.dir == "v0.0.3" {
+			fromV3 = true
+		}
+		if fromV3 {
+			versions = append(versions, v.dir)
+		}
+	}
+	return anySectionTestListed(allTests, required, versions, "05")
+}
+
+// anyFmtSectionListed reports whether any version's 16/ formatter section is
+// listed in required.
+func anyFmtSectionListed(required map[string]bool) bool {
+	for _, v := range testVersions {
+		if required[fmtSectionEntryFor(v)] {
+			return true
+		}
+	}
+	return false
 }
 
 // anySectionTestListed reports whether at least one test of the section of any
@@ -460,8 +482,9 @@ func TestCompilerLimits(t *testing.T) {
 
 // TestCompilerLimitCommands runs the programs of generateLimitCases with check and
 // fmt --check, and those of generateV2LimitCases with fmt --check (check runs them in
-// TestCompilerLimitsV2), as limitCommands says (15.7). Each command runs when a test
-// of a 12/ section and its entry are listed (or CHIDOLI_ALL=1).
+// TestCompilerLimitsV2), as limitCommands says (15.7). check runs when a test of a
+// 12/ section and "check" are listed; fmt --check runs when a test of a 12/ section
+// and any version's 16/ section are listed (or CHIDOLI_ALL=1).
 func TestCompilerLimitCommands(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping generated 12.6 limit tests in -short mode")
@@ -480,17 +503,17 @@ func TestCompilerLimitCommands(t *testing.T) {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 	limitsListed := anySectionTestListed(allTests, required, testVersions, "12")
-	entries := []string{checkSectionEntry, fmtSectionEntryFor(currentVersion().dir)}
+	cmdListed := []bool{required[checkSectionEntry], anyFmtSectionListed(required)}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
-	if !runAll && !(limitsListed && (required[entries[0]] || required[entries[1]])) {
-		t.Skipf("no test of a 12/ section, or neither %q nor %q, listed in %s; set CHIDOLI_ALL=1 to run", entries[0], entries[1], listFile)
+	if !runAll && !(limitsListed && (cmdListed[0] || cmdListed[1])) {
+		t.Skipf("no test of a 12/ section, or neither %q nor any <version>/16/, listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
 	}
 
 	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout}
 	cases := generateLimitCases()
 	fmtCases := append(append([]limitCase{}, cases...), generateV2LimitCases()...)
 	for i, command := range limitCommands {
-		listed := limitsListed && required[entries[i]]
+		listed := limitsListed && cmdListed[i]
 		if !listed && !runAll {
 			continue
 		}
@@ -1672,9 +1695,9 @@ const (
 )
 
 // generateTypeDepthV3LimitCases returns the rule 5.6 depth cases that need
-// v0.0.3 (they run when a section 05 of v0.0.3/ is listed for the compiler):
-// the examples of 5.6 with S1001 and [1]S1000, and the depth of unions, Option,
-// Result and Some.
+// v0.0.3 (they run when a test of section 05 of v0.0.3 or later is listed for
+// the compiler): the examples of 5.6 with S1001 and [1]S1000, and the depth of
+// unions, Option, Result and Some.
 func generateTypeDepthV3LimitCases() []limitCase {
 	const code = "E4012"
 	src, anchor := genTypeDepthChain(limitTypeDepth+1, false)
@@ -1761,8 +1784,8 @@ func TestLimitGeneratorsV3(t *testing.T) {
 	}
 }
 
-// TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases of v0.0.3. It
-// runs when a test of v0.0.3/05/ is listed in
+// TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases of v0.0.3 and
+// later. It runs when a test of a 05/ section of v0.0.3 or later is listed in
 // compiler/conformance.txt (or with CHIDOLI_ALL=1).
 func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	if testing.Short() {
@@ -1786,7 +1809,7 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	listed := typeDepthV3Listed(allTests, required)
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("v0.0.3/05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("no test of a 05/ section of v0.0.3 or later listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")

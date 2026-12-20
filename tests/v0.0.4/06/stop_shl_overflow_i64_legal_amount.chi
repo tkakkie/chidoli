@@ -1,0 +1,13 @@
+// rule: 6.6, 11.1, 11.2, 15.5
+// expect: stop R0101 line 12 column 15
+// stdout:
+// 4611686018427387904
+// -9223372036854775808
+// end
+fn main() {
+    let one: i64 = 1
+    let minus: i64 = -1
+    print(one << 62)
+    print(minus << 63)
+    print(one << 63)
+}

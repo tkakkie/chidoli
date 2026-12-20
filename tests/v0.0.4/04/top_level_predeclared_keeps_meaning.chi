@@ -1,0 +1,8 @@
+// rule: 4.2, 2.6, 13.3
+// expect: compile-error E3002 line 3 column 5
+let i32: i64 = 1
+let a: i32 = 2
+
+fn main() {
+    print(a)
+}

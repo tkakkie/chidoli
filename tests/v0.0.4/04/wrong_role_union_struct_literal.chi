@@ -1,0 +1,9 @@
+// rule: 4.6, 15.5
+// expect: compile-error E3005 line 8 column 13
+union Shape {
+    Nothing
+}
+
+fn main() {
+    let s = Shape{}
+}

@@ -1,0 +1,33 @@
+// rule: 9.3
+// expect: run
+// stdout:
+// 7
+// 10
+// 2
+// 3
+// 4
+// 3
+// end
+struct Item {
+    x: i32
+}
+
+struct Pack {
+    tag: i32
+    items: [2]Item
+}
+
+fn main() {
+    let p = Pack{tag: 7, items: [Item{x: 10}, Item{x: 20}]}
+    print(p.tag)
+    print(p.items[0].x)
+    print(p.items.len)
+
+    let a: [3]i32 = [1, 2, 3]
+    print(a.len)
+
+    let grid: [2][4]i32 = zeroed()
+    print(grid[0].len)
+
+    print((a).len)
+}

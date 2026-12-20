@@ -1,0 +1,17 @@
+// rule: 7.10, 13.3
+// expect: compile-error E4007 line 11 column 15
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn show(shape: Shape) {
+    match shape {
+        Shape.Circle(r) {}
+        Shape.Nothing(x) {
+            let flag: bool = x
+        }
+    }
+}
+
+fn main() {}

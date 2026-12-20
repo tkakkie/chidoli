@@ -1,0 +1,7 @@
+// rule: 5.15, 6.3, 15.5
+// expect: compile-error E4004 line 6 column 20
+type Count = distinct u8
+
+fn main() {
+    let n: Count = 300
+}

@@ -1,0 +1,14 @@
+// rule: 7.12, 7.7
+// expect: run
+// stdout:
+// 0
+// end
+fn main() {
+    for i in 0..3 {
+        print(i)
+        if i == 0 {
+            break
+        }
+        defer print("never")
+    }
+}

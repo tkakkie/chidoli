@@ -1,0 +1,18 @@
+// rule: 5.8, 5.3
+// expect: run
+// stdout:
+// 10
+// 40
+// end
+let n: i64 = 3
+
+fn first(a: [3]i32) -> i32 {
+    return a[0]
+}
+
+fn main() {
+    let a: [n]i32 = [10, 20, 30]
+    let b: [1 + 2]i32 = [40, 50, 60]
+    print(first(copy(a)))
+    print(first(copy(b)))
+}

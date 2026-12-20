@@ -1,0 +1,41 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 32767
+// 32767
+// none
+// none
+// -32768
+// -32768
+// none
+// none
+// -1
+// 0
+// 2
+// end
+fn show(result: Option[i16]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: i16 = 32767
+    let low: i16 = -32768
+    show(checked_add(high, 0))
+    show(checked_add(32766, 1))
+    show(checked_add(high, 1))
+    show(checked_add(high, high))
+    show(checked_add(low, 0))
+    show(checked_add(-32767, -1))
+    show(checked_add(low, -1))
+    show(checked_add(low, low))
+    show(checked_add(high, low))
+    show(checked_add(0, 0))
+    show(checked_add(1, 1))
+}

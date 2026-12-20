@@ -1,0 +1,109 @@
+// rule: 5.15, 15.5
+// expect: run
+// stdout:
+// 127
+// 73
+// 81
+// 3
+// 19
+// 0
+// 127
+// 127
+// 108
+// 25
+// 4294967195
+// false
+// true
+// false
+// false
+// true
+// true
+// 0
+// 4294967295
+// 4294967294
+// 4294967196
+// 200
+// 4294967295
+// 0
+// 4294967295
+// none
+// 127
+// none
+// none
+// none
+// 3
+// none
+// 19
+// 1
+// 100
+// 0
+// end
+type Num = distinct u32
+
+fn show(o: Option[Num]) {
+    match o {
+        Some(v) {
+            print(u32(v))
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let a: Num = 100
+    let b: Num = 27
+    print(u32(a + b))
+    print(u32(a - b))
+    print(u32(b * 3))
+    print(u32(a / b))
+    print(u32(a % b))
+    print(u32(a & b))
+    print(u32(a | b))
+    print(u32(a ^ b))
+    print(u32(b << 2))
+    print(u32(a >> 2))
+    print(u32(~a))
+    print(a == b)
+    print(a != b)
+    print(a < b)
+    print(a <= b)
+    print(a > b)
+    print(a >= b)
+    let hi: Num = 4294967295
+    let lo: Num = 0
+    print(u32(wrapping_add(hi, 1)))
+    print(u32(wrapping_sub(lo, 1)))
+    print(u32(wrapping_mul(hi, 2)))
+    print(u32(wrapping_neg(a)))
+    print(u32(wrapping_shl(a, 1)))
+    print(u32(saturating_add(hi, 1)))
+    print(u32(saturating_sub(lo, 1)))
+    print(u32(saturating_mul(hi, 2)))
+    show(checked_add(hi, 1))
+    show(checked_add(a, b))
+    show(checked_sub(lo, 1))
+    show(checked_mul(hi, 2))
+    show(checked_div(a, 0))
+    show(checked_div(a, b))
+    show(checked_rem(a, 0))
+    show(checked_rem(a, b))
+    var c: Num = 5
+    c += 3
+    c *= 2
+    c -= 1
+    c <<= 1
+    c >>= 2
+    c &= 6
+    c |= 9
+    c ^= 5
+    c %= 4
+    c /= 2
+    print(u32(c))
+    let raw: u32 = 100
+    let n = Num(raw)
+    print(u32(n))
+    let z: Num = zeroed()
+    print(u32(z))
+}

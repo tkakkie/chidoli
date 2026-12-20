@@ -1,0 +1,9 @@
+// rule: 6.10, 12.6
+// expect: compile-error E9001 line 7 column 5
+let a: [16777216]u8 = zeroed()
+let b: [16777216]u8 = zeroed()
+let c: [16777216]u8 = zeroed()
+let d: [16777216]u8 = zeroed()
+let e: u8 = 0
+
+fn main() {}

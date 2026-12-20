@@ -1,0 +1,5 @@
+// rule: 6.1, 13.3
+// expect: compile-error E3001 line 4 column 23
+fn main() {
+    let x: u8 = 300 + unknown
+}

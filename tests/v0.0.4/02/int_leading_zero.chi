@@ -1,0 +1,5 @@
+// rule: 2.7
+// expect: compile-error E1002 line 4 column 13
+fn main() {
+    let n = 01
+}

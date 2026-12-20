@@ -1,0 +1,40 @@
+// rule: 7.10
+// expect: run
+// stdout:
+// 1.5
+// nothing
+// empty
+// end
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+union Wrap {
+    Boxed(Shape)
+    Empty
+}
+
+fn show(wrap: Wrap) {
+    match wrap {
+        Wrap.Boxed(shape) {
+            match shape {
+                Shape.Circle(r) {
+                    print(r)
+                }
+                Shape.Nothing {
+                    print("nothing")
+                }
+            }
+        }
+        Wrap.Empty {
+            print("empty")
+        }
+    }
+}
+
+fn main() {
+    show(Wrap.Boxed(Shape.Circle(1.5)))
+    show(Wrap.Boxed(Shape.Nothing))
+    show(Wrap.Empty)
+}
