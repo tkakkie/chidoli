@@ -270,9 +270,12 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	progs := make([]string, sampleN)
 	var totStmts, totFuncs, totStructs, totGlobals, maxNest, structProgs int
 	var siblingFieldCalls, mixedModeCalls int
+	var totCov genCoverage
 	minStmts, maxStmts := 1<<30, 0
 	for i := 0; i < sampleN; i++ {
-		progs[i] = generateRandomProgram(1, i)
+		var cov genCoverage
+		progs[i], cov = generateRandomProgramWithStats(1, i)
+		totCov.add(cov)
 		for j, tok := range required {
 			if !seen[j] && strings.Contains(progs[i], tok) {
 				seen[j] = true
@@ -317,6 +320,14 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	if mixedModeCalls == 0 {
 		t.Errorf("mixed mut/ref/value call with expression value argument never appeared in %d programs", sampleN)
 	}
+	var covSummary []string
+	for k, name := range covNames {
+		covSummary = append(covSummary, fmt.Sprintf("%s=%d", name, totCov[k]))
+		if totCov[k] == 0 {
+			t.Errorf("generator never emitted %s in %d programs", name, sampleN)
+		}
+	}
+	t.Logf("tagged coverage over %d programs: %s", sampleN, strings.Join(covSummary, ", "))
 	if testing.Short() {
 		return
 	}
