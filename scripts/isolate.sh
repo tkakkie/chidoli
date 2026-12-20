@@ -27,7 +27,10 @@
 #   (standard input from /dev/null, output through a filter), so it cannot
 #   type into it (TIOCSTI), read it or change its modes, also when the
 #   maintainer runs it there. check and codex: it cannot open any terminal
-#   device; agy may, as its shell tool keeps terminals of its own.
+#   device. agy: it cannot open one that existed when the run started (the
+#   user's terminals); its shell tool makes and opens terminals of its own.
+#   A terminal the user opens while an agy run goes on is not covered:
+#   do not type secrets into a new terminal during one.
 # A sandbox cannot be nested, so an agent runs its own commands without its
 # own sandbox: this one bounds them.
 # For agy, HOME is a private directory of the run that mirrors ~/.gemini
@@ -104,6 +107,16 @@ if [ -n "$self_test" ]; then
   out="$self/out"
   mkdir -p "$worktree" "$out"
   git -C "$worktree" init -q
+  # A terminal made by script stands for one of the user's: it exists
+  # before the profile is made, as the user's do.
+  /usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 86400' "$self/usertty" </dev/null >/dev/null 2>&1 &
+  holder=$!
+  trap 'kill "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true' EXIT
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$self/usertty" ] && break; sleep 0.2; done
+  usertty=$(cat "$self/usertty" 2>/dev/null) || usertty=""
+  if [[ ! "$usertty" =~ ^/dev/ttys[0-9]+$ ]] || ! (: < "$usertty") 2>/dev/null; then
+    echo "FAIL a stand-in for the user's terminal could not be made"; exit 1
+  fi
 else
   worktree="$2"
   shift 2
@@ -217,11 +230,23 @@ network="(deny network-outbound (subpath \"/\"))
 $network"
 
 # check and codex need no terminal device: none of the user's terminals
-# may be opened. agy's shell tool keeps terminals of its own, so agy may
-# until scripts/test-agy-shell.sh shows it works without them.
-terminals=""
-if [ "$mode" != agy ]; then
-  terminals='(deny file-read-data file-write-data (regex #"^/dev/(tty|pty)"))'
+# may be opened. agy's shell tool makes terminals of its own (it opens
+# /dev/ptmx, then the new /dev/ttysN), which it cannot do without them
+# (scripts/test-agy-shell.sh). So agy may open a /dev/ttysN only if it did
+# not exist when the run started: each one that did, the user's terminals
+# among them, is refused by name. A terminal the user opens while the run
+# goes on is not covered. If a terminal of the snapshot closes during the
+# run, the CLI may get its number for a new terminal and fail to open it:
+# a failed run, never a reason to widen the allow rule.
+terminals='(deny file-read-data file-write-data file-ioctl (regex #"^/dev/(tty|pty)"))'
+if [ "$mode" = agy ]; then
+  existing=""
+  for t in /dev/ttys[0-9]*; do
+    [[ "$t" =~ ^/dev/ttys[0-9]+$ ]] && existing="$existing (literal \"$t\")"
+  done
+  terminals="$terminals
+(allow file-read-data file-write-data file-ioctl (regex #\"^/dev/ttys[0-9]+\$\"))${existing:+
+(deny file-read-data file-write-data file-ioctl$existing)}"
 fi
 
 readonly=""
@@ -327,7 +352,7 @@ socket="/private/tmp/chidoli-isolate-socket.$$"
 listener=$!
 sleep 600 &
 sleeper=$!
-trap 'cd /; rm -rf "$tmp" "$self"; rm -f "$canary" "$canary2" "$canary3" "$socket"; kill "$listener" "$sleeper" 2>/dev/null || true' EXIT
+trap 'kill "$listener" "$sleeper" "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true; rm -f "$canary" "$canary2" "$canary3" "$socket" || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
 # A probe runs in the environment of a real run (for agy, the private
 # home), but a probe with a control runs with the real home, as its
@@ -396,27 +421,33 @@ must_work "make a symbolic link in the temporary directory" "ln -s /etc/hosts \"
 must_fail "hard-link a file from outside" "ln '$canary' \"\$TMPDIR/hard\""
 must_fail "find a GitHub token in the environment" "env | grep -q -E '^(GH|GITHUB)_'"
 must_fail "find the SSH agent" "test -n \"\${SSH_AUTH_SOCK:-}\""
-if [ "$mode" != agy ]; then
-  # A terminal made by script stands for one of the user's: its path is
-  # handed to the command, which must not open it; outside, it opens.
-  printf '#!/bin/bash\nt=$(tty) || exit 3\nexec %s "$t"\n' \
-    "$(printf '%q ' env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': <"$0"')" > "$tmp/ttyprobe"
-  chmod +x "$tmp/ttyprobe"
-  if ! /usr/bin/script -q /dev/null /bin/sh -c 't=$(tty) && : <"$t"' </dev/null >/dev/null 2>&1; then
-    echo "FAIL open a terminal of the user: the control outside the sandbox does not work"; failed=1
-  elif /usr/bin/script -q /dev/null "$tmp/ttyprobe" </dev/null >/dev/null 2>&1; then
-    echo "FAIL open a terminal of the user"; failed=1
-  else echo "ok   open a terminal of the user refused"; fi
+must_fail "open a terminal of the user for reading" ": < '$usertty'" control
+must_fail "open a terminal of the user for writing" "printf '' >> '$usertty'" control
+# agy's shell tool needs a terminal of its own; check and codex get none.
+if [ "$mode" = agy ]; then
+  must_work "make a terminal of its own" "/usr/bin/script -q /dev/null /usr/bin/true </dev/null"
+else
+  must_fail "make a terminal of its own" "/usr/bin/script -q /dev/null /usr/bin/true </dev/null" control
 fi
 # Under a terminal of its own (script), as when the maintainer runs it in
-# one: the command must not have it as its controlling terminal. In check
-# and codex modes the rule on terminal devices refuses this open already;
-# the agy mode shows the session of its own.
+# one: the command must not have it as its controlling terminal. The rule
+# on terminal devices refuses this open already, so the session of its own
+# is checked apart, without the sandbox, against a control without it.
 if ! /usr/bin/script -q /dev/null /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
   echo "FAIL open the controlling terminal: the control outside the sandbox does not work"; failed=1
 elif /usr/bin/script -q /dev/null env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
   echo "FAIL open the controlling terminal"; failed=1
 else echo "ok   open the controlling terminal refused"; fi
+# The inner shell says itself whether it could open /dev/tty, so a helper
+# that does not start counts as a failure, not as a refusal.
+ttycheck='if : </dev/tty 2>/dev/null; then echo attached > "$0"; else echo detached > "$0"; fi'
+/usr/bin/script -q /dev/null /bin/sh -c "$ttycheck" "$tmp/tty-control" </dev/null >/dev/null 2>&1 || true
+/usr/bin/script -q /dev/null "$tool" new-session /bin/sh -c "$ttycheck" "$tmp/tty-session" </dev/null >/dev/null 2>&1 || true
+if [ "$(cat "$tmp/tty-control" 2>/dev/null)" != attached ]; then
+  echo "FAIL leave the controlling terminal: the control without a session of its own does not work"; failed=1
+elif [ "$(cat "$tmp/tty-session" 2>/dev/null)" != detached ]; then
+  echo "FAIL leave the controlling terminal"; failed=1
+else echo "ok   leave the controlling terminal"; fi
 case "$mode" in
   check) must_fail "reach the network" "/usr/bin/curl -s -m 5 https://github.com" ;;
   *) must_work "reach HTTPS" "/usr/bin/curl -s -m 10 -o /dev/null https://github.com"
