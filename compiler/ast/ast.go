@@ -136,15 +136,6 @@ const (
 	HandleName = "Handle"
 )
 
-func IsPoolBuiltin(name string) bool {
-	switch name {
-	case "alloc_pool", "insert", "get", "set", "remove", "handle_at":
-		return true
-	default:
-		return false
-	}
-}
-
 type NamedType struct {
 	At
 	Name lexer.Token

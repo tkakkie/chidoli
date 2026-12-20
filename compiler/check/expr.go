@@ -2,6 +2,7 @@ package check
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -109,7 +110,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			return invalid()
 		}
 		if n.Token.Text == "None" {
-			return c.constructor(n.Token, nil, want)
+			return c.constructor(n.Token, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
 		}
 		if local := c.locals[n.Token.Text]; local != nil {
 			if c.constantContext() {
@@ -366,7 +367,7 @@ func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 			return want
 		}
 	case *ast.Call:
-		if builtins[n.Callee.Text].valueContext {
+		if builtin.Lookup(n.Callee.Text).ValueContext {
 			return want
 		}
 	case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.StructLiteral, *ast.Field, *ast.Index, *ast.CaseValue, *ast.Propagate:

@@ -1,6 +1,9 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+)
 
 // Managed places are names or direct pool fields (5.10). Names cannot
 // shadow an enclosing declaration, and a dot cannot occur in a name.
@@ -29,7 +32,7 @@ func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
 			continue
 		}
 		call, ok := ungroup(field.Value).(*ast.Call)
-		if !ok || call.Callee.Text != "alloc_pool" || len(call.Args) != 2 {
+		if !ok || builtin.Lookup(call.Callee.Text).Op != builtin.AllocatePool || len(call.Args) != 2 {
 			panic("expected a checked pool allocation")
 		}
 		arg := ungroup(call.Args[0].Value)
