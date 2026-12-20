@@ -333,6 +333,10 @@ Stops with R0506 at the second `insert`: the same with
 `alloc_pool(mut world, 1)`. Stops with R0503 at `alloc_pool`: the same with
 `arena world(79) {` (the slot table takes bytes 0 to 47, the rows 48 to 79).
 Stops with R0201 at `handle_at`: `handle_at(bodies, 2)` when it has two rows.
+Stops with R0507 at `alloc_pool`: `let p: Pool[Body] = alloc_pool(mut world, 0)` run
+4,294,967,296 times in one run, as the body of a loop; run one time fewer, it
+makes pools with the ids 1 to 4,294,967,295 and does not stop (a pool of
+capacity 0 takes no space once `used` is a multiple of 8).
 Rejected: `insert(bodies, Body{life: 1})` (E4021), `get(mut bodies, a)`
 (E4021), `get(bodies, 1)` (E4001 at `1`), `insert(mut bodies, 1)` (E4001 at
 `1`), and `insert(mut bodies, Body{life: 1})` after
