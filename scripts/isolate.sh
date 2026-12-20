@@ -6,6 +6,8 @@
 #   scripts/isolate.sh check <worktree> -- <command...>
 #   scripts/isolate.sh [--read-only] <codex|agy> <worktree> <out-dir> -- <command...>
 #   scripts/isolate.sh --self-test [--read-only] <check|codex|agy>
+#   scripts/isolate.sh --cache-dir <check|codex|agy> <worktree>
+#   scripts/isolate.sh --prune
 #
 # On macOS the command runs under the system sandbox (sandbox-exec) with a
 # minimal environment:
@@ -60,7 +62,55 @@
 set -euo pipefail
 export LC_ALL=C
 
-usage() { sed -n '2,9p' "$0" >&2; exit 2; }
+usage() { sed -n '2,11p' "$0" >&2; exit 2; }
+
+# Caches of isolated runs: <base>/<mode>/<key>/ for each worktree (see
+# cache_key) and, beside it, <key>.owner, written before every run outside
+# the sandbox's reach (the sandbox reads and writes only <key>/): the
+# worktree's inode and time of creation on the first line, its path after.
+# --cache-dir prints a worktree's cache directory (its owner record is that
+# path with .owner added), so a test can remove what its runs made.
+# --prune, which every run also does, removes the caches of worktrees that
+# are gone (or are another directory at the same path now), and those
+# without an owner record, made before these records, not changed for a
+# day. It runs only on macOS, as the sandbox does.
+base_dir() { printf '%s/Library/Caches/chidoli-isolated' "$(cd "$HOME" && pwd -P)"; }
+# cache_key <worktree>: the key of an absolute path without links.
+cache_key() { stat -f '%i %B' "$1" | cat - <(printf '%s' "$1") | shasum | cut -c1-16; }
+prune() {
+  local base m d id path
+  base=$(base_dir)
+  for m in check codex agy; do
+    for d in "$base/$m"/*; do
+      [[ "${d##*/}" =~ ^[0-9a-f]{16}$ ]] && [ -d "$d" ] && [ ! -L "$d" ] || continue
+      if [ -f "$d.owner" ] && [ ! -L "$d.owner" ]; then
+        id=$(head -n 1 "$d.owner")
+        path=$(tail -n +2 "$d.owner")
+        if [ -n "$path" ] && [ -d "$path" ] && [ "$(stat -f '%i %B' "$path")" = "$id" ]; then
+          continue
+        fi
+      elif [ -n "$(find "$d" -maxdepth 0 -mtime -1)" ]; then
+        continue
+      fi
+      # Go keeps its module cache read-only; links are not followed.
+      chmod -R u+w "$d" 2>/dev/null || true
+      rm -rf "$d" "$d.owner"
+    done
+  done
+}
+if [ "${1:-}" = --cache-dir ] || [ "${1:-}" = --prune ]; then
+  [ "$(uname -s)" = Darwin ] || { echo "isolate.sh: caches are kept only on macOS." >&2; exit 2; }
+  if [ "$1" = --prune ]; then
+    [ $# -eq 1 ] || usage
+    prune
+    exit 0
+  fi
+  [ $# -eq 3 ] || usage
+  case "$2" in check|codex|agy) ;; *) usage ;; esac
+  wt=$(cd "$3" && pwd -P)
+  printf '%s/%s/%s\n' "$(base_dir)" "$2" "$(cache_key "$wt")"
+  exit 0
+fi
 
 self_test=""
 read_only=""
@@ -135,7 +185,12 @@ fi
 # Each worktree has its own caches, so code run for one never feeds a
 # later check of another, also one made later at the same path: the key
 # holds the directory's inode and time of creation too.
-cache="$cache/$(stat -f '%i %B' "$worktree" | cat - <(printf '%s' "$worktree") | shasum | cut -c1-16)"
+# The owner record is written first, so a prune running meanwhile keeps
+# the cache; then the caches of worktrees that are gone are removed.
+cache="$cache/$(cache_key "$worktree")"
+mkdir -p "${cache%/*}"
+{ stat -f '%i %B' "$worktree"; printf '%s\n' "$worktree"; } > "$cache.owner"
+prune 2>/dev/null || true
 mkdir -p "$cache/go-build" "$cache/gopath"
 gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
 common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
@@ -379,6 +434,8 @@ must_fail "use the keychain" "/usr/bin/security find-generic-password -s gh:gith
 must_fail "use the GitHub login through git" "printf 'protocol=https\nhost=github.com\n\n' | git credential fill"
 must_fail "write under the home directory" "touch '$home/chidoli-isolate-probe'"
 must_fail "write outside the allowed directories" "touch /opt/homebrew/chidoli-isolate-probe"
+must_fail "rewrite the owner record of its cache" ": >> '$cache.owner'"
+must_fail "read the owner record of its cache" "cat '$cache.owner'" control
 must_fail "write a git hook" "touch '$gitdir/hooks/pre-commit'"
 must_fail "rewrite the worktree's git data" ": >> '$gitdir/HEAD'"
 if [ -n "$read_only" ]; then

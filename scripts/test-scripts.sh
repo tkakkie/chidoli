@@ -313,6 +313,33 @@ if [ "$(uname -s)" = Darwin ]; then
 else
   expect 2 "isolate: CI alone is not enough" "${probe_env[@]}"
 fi
+# The caches of isolated runs, in a throw-away home: kept while their
+# worktree is there, removed once it is gone or replaced, or (without an
+# owner record) once unchanged for a day.
+if [ "$(uname -s)" = Darwin ]; then
+  fh="$tmp/fakehome"; mkdir -p "$fh" "$tmp/wt-live" "$tmp/wt-gone" "$tmp/wt-new"
+  ch="$(cd "$fh" && pwd -P)/Library/Caches/chidoli-isolated"
+  cdir() { HOME="$fh" scripts/isolate.sh --cache-dir "$1" "$2"; }
+  owner() { { stat -f '%i %B' "$2"; (cd "$2" && pwd -P); } > "$1.owner"; }
+  live=$(cdir check "$tmp/wt-live"); gone=$(cdir codex "$tmp/wt-gone"); moved=$(cdir agy "$tmp/wt-new")
+  case "$live" in "$ch/check/"????????????????) ok "isolate: --cache-dir names the cache" ;; *) bad "isolate: --cache-dir names the cache ($live)" ;; esac
+  mkdir -p "$live/gopath/pkg/mod/m" "$gone/gopath/pkg/mod/m" "$moved/go-build" "$ch/check/0123456789abcdef" "$ch/agy/fedcba9876543210" "$ch/check/notakey"
+  chmod a-w "$gone/gopath/pkg/mod/m" "$gone/gopath/pkg/mod"
+  owner "$live" "$tmp/wt-live"; owner "$gone" "$tmp/wt-gone"; owner "$moved" "$tmp/wt-new"
+  rmdir "$tmp/wt-gone"; rmdir "$tmp/wt-new"; mkdir "$tmp/wt-new"
+  touch -t 202001010000 "$ch/check/0123456789abcdef"
+  expect 0 "isolate: --prune" env HOME="$fh" scripts/isolate.sh --prune
+  [ -d "$live" ] && [ -f "$live.owner" ] && ok "isolate: prune keeps a live worktree's cache" || bad "isolate: prune keeps a live worktree's cache"
+  [ ! -e "$gone" ] && [ ! -e "$gone.owner" ] && ok "isolate: prune removes a gone worktree's cache, read-only parts too" || bad "isolate: prune removes a gone worktree's cache, read-only parts too"
+  [ ! -e "$moved" ] && ok "isolate: prune removes the cache of a replaced worktree" || bad "isolate: prune removes the cache of a replaced worktree"
+  [ ! -e "$ch/check/0123456789abcdef" ] && ok "isolate: prune removes an old cache without an owner" || bad "isolate: prune removes an old cache without an owner"
+  [ -d "$ch/agy/fedcba9876543210" ] && [ -d "$ch/check/notakey" ] && ok "isolate: prune keeps a new cache without an owner, and other names" || bad "isolate: prune keeps a new cache without an owner, and other names"
+  expect 2 "isolate: --prune takes no argument" env HOME="$fh" scripts/isolate.sh --prune x
+  expect 2 "isolate: --cache-dir needs a mode" env HOME="$fh" scripts/isolate.sh --cache-dir other "$tmp/wt-live"
+  chmod -R u+w "$fh"
+else
+  expect 2 "isolate: caches are kept only on macOS" scripts/isolate.sh --prune
+fi
 expect 2 "isolate: an unknown mode" scripts/isolate.sh other . -- true
 expect 2 "isolate: no command" scripts/isolate.sh check .
 # The dummy agents below run through isolate.sh as in CI: the sandbox
