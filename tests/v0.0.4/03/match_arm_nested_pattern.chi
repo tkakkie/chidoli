@@ -1,0 +1,13 @@
+// rule: 3.18, 3.1, 15.5
+// expect: compile-error E2001 line 10 column 19
+union Shape {
+    Circle(f32)
+}
+
+fn main() {
+    let a: Option[Shape] = None
+    match a {
+        Some(Shape.Circle(r)) {}
+        None {}
+    }
+}

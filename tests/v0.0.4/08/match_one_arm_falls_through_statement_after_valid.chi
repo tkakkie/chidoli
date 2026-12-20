@@ -1,0 +1,19 @@
+// rule: 8.6, 7.10
+// expect: run
+// stdout:
+// -1
+// -1
+// -1
+// end
+fn main() {
+    for i in 0..3 {
+        let o: Option[i64] = None
+        match o {
+            Some(v) {
+                break
+            }
+            None {}
+        }
+        print(-1)
+    }
+}

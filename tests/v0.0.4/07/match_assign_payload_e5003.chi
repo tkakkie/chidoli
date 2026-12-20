@@ -1,0 +1,17 @@
+// rule: 7.10, 8.3
+// expect: compile-error E5003 line 11 column 13
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn show(shape: Shape) {
+    match shape {
+        Shape.Circle(r) {
+            r = 1.0
+        }
+        Shape.Nothing {}
+    }
+}
+
+fn main() {}

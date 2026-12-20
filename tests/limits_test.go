@@ -1761,8 +1761,8 @@ func TestLimitGeneratorsV3(t *testing.T) {
 	}
 }
 
-// TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases of v0.0.3. It
-// runs when a test of v0.0.3/05/ is listed in
+// TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases of v0.0.3 and
+// later. It runs when a test of the current version's 05/ section is listed in
 // compiler/conformance.txt (or with CHIDOLI_ALL=1).
 func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	if testing.Short() {
@@ -1786,7 +1786,7 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	listed := typeDepthV3Listed(allTests, required)
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("v0.0.3/05/ not listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("%s/05/ not listed in %s; set CHIDOLI_ALL=1 to run", currentVersion().dir, listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")

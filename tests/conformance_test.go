@@ -29,6 +29,7 @@ type suiteVersion struct {
 var suiteVersions = []suiteVersion{
 	{dir: "v0.0.2"},
 	{dir: "v0.0.3", externs: true, record: "v0.0.3"},
+	{dir: "v0.0.4", externs: true, record: "v0.0.4"},
 }
 
 var testVersions = func() []string {

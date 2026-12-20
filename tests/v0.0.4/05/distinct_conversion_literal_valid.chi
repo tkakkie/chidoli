@@ -1,0 +1,16 @@
+// rule: 5.15, 5.16, 15.5
+// expect: run
+// stdout:
+// 200
+// 6
+// end
+type Count = distinct u8
+
+type Meters = distinct f32
+
+fn main() {
+    let n = Count(200)
+    let m = Meters(1.5 * 4.0)
+    print(u8(n))
+    print(f32(m))
+}

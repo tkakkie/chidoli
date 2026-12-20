@@ -1,0 +1,7 @@
+// rule: 7.11, 9.6
+// expect: compile-error E4027 line 4 column 15
+fn take(xs: ref []i32) {
+    let n = xs?
+}
+
+fn main() {}

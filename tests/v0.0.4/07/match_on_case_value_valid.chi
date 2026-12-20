@@ -1,0 +1,29 @@
+// rule: 7.10, 3.6
+// expect: run
+// stdout:
+// 3
+// nothing
+// end
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn main() {
+    match Shape.Circle(3.0) {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {
+            print("nothing")
+        }
+    }
+    match Shape.Nothing {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {
+            print("nothing")
+        }
+    }
+}

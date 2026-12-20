@@ -1,0 +1,150 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// none
+// 0
+// none
+// none
+// 0
+// none
+// none
+// 0
+// none
+// none
+// 0
+// none
+// none
+// 0
+// none
+// none
+// 0
+// none
+// none
+// 0
+// none
+// none
+// 0
+// none
+// end
+fn show_i8(result: Option[i8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_i16(result: Option[i16]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_i32(result: Option[i32]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_i64(result: Option[i64]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_u8(result: Option[u8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_u16(result: Option[u16]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_u32(result: Option[u32]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_u64(result: Option[u64]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let a_i8: i8 = 127
+    show_i8(checked_rem(a_i8, 0))
+    show_i8(checked_rem(0, a_i8))
+    show_i8(checked_rem(0, 0))
+    let a_i16: i16 = 32767
+    show_i16(checked_rem(a_i16, 0))
+    show_i16(checked_rem(0, a_i16))
+    show_i16(checked_rem(0, 0))
+    let a_i32: i32 = 2147483647
+    show_i32(checked_rem(a_i32, 0))
+    show_i32(checked_rem(0, a_i32))
+    show_i32(checked_rem(0, 0))
+    let a_i64: i64 = 9223372036854775807
+    show_i64(checked_rem(a_i64, 0))
+    show_i64(checked_rem(0, a_i64))
+    show_i64(checked_rem(0, 0))
+    let a_u8: u8 = 255
+    show_u8(checked_rem(a_u8, 0))
+    show_u8(checked_rem(0, a_u8))
+    show_u8(checked_rem(0, 0))
+    let a_u16: u16 = 65535
+    show_u16(checked_rem(a_u16, 0))
+    show_u16(checked_rem(0, a_u16))
+    show_u16(checked_rem(0, 0))
+    let a_u32: u32 = 4294967295
+    show_u32(checked_rem(a_u32, 0))
+    show_u32(checked_rem(0, a_u32))
+    show_u32(checked_rem(0, 0))
+    let a_u64: u64 = 18446744073709551615
+    show_u64(checked_rem(a_u64, 0))
+    show_u64(checked_rem(0, a_u64))
+    show_u64(checked_rem(0, 0))
+}

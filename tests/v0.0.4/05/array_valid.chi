@@ -1,0 +1,22 @@
+// rule: 5.3
+// expect: run
+// stdout:
+// 0
+// 16
+// 4
+// 3
+// 1.5
+// end
+let size: i64 = 8
+
+fn main() {
+    let empty: [0]i32 = zeroed()
+    let bytes: [size * 2]u8 = zeroed()
+    var grid: [4][3]f32 = zeroed()
+    grid[2][1] = 1.5
+    print(empty.len)
+    print(bytes.len)
+    print(grid.len)
+    print(grid[0].len)
+    print(grid[2][1])
+}

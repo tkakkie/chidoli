@@ -1,0 +1,13 @@
+// rule: 2.8, 2.9
+// expect: run
+// stdout:
+// 0
+// 1
+// 2
+// end
+fn main() {
+    let n = 3
+    for i in 0..n {
+        print(i)
+    }
+}

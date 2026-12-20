@@ -1,0 +1,25 @@
+// rule: 7.10, 4.3, 4.4
+// expect: run
+// stdout:
+// 1
+// 2
+// 5
+// end
+fn main() {
+    let a: Option[i64] = Some(1)
+    match a {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+    let b: Option[i64] = Some(2)
+    match b {
+        Some(w) {
+            print(w)
+        }
+        None {}
+    }
+    let v = 5
+    print(v)
+}

@@ -1,0 +1,18 @@
+// rule: 7.12
+// expect: run
+// stdout:
+// body
+// deferred
+// end
+fn f(early: bool) {
+    if early {
+        return
+    }
+    defer print("deferred")
+    print("body")
+}
+
+fn main() {
+    f(true)
+    f(false)
+}

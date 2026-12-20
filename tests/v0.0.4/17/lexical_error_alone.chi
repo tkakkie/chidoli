@@ -1,0 +1,10 @@
+// rule: 17.1, 13.3
+// expect: compile-error E1002 line 5 column 13
+type Meters = f32
+
+let ratio = .5
+
+fn main() {
+    let big = 1.e5
+    print(missing)
+}

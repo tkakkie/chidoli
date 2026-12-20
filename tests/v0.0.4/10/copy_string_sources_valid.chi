@@ -1,0 +1,37 @@
+// rule: 10.7
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// ABC
+// KK
+// DE
+// end
+fn main() {
+    arena frame(64) {
+        let e0: [0]u8 = []
+        let e1: []u8 = alloc_zeroed(mut frame, 0)
+        let e2: List[u8] = alloc_list(mut frame, 4)
+        let s0 = copy_string(mut frame, e0)
+        let s1 = copy_string(mut frame, e1)
+        let s2 = copy_string(mut frame, e2)
+        print(s0.len)
+        print(s1.len)
+        print(s2.len)
+        var arr: [3]u8 = [65, 66, 67]
+        let sa = copy_string(mut frame, arr)
+        arr[0] = 90
+        print(sa)
+        var sl: []u8 = alloc_filled(mut frame, 2, 75)
+        let ss = copy_string(mut frame, sl)
+        sl[0] = 76
+        print(ss)
+        var ls: List[u8] = alloc_list(mut frame, 2)
+        append(mut ls, 68)
+        append(mut ls, 69)
+        let sls = copy_string(mut frame, ls)
+        ls[0] = 90
+        print(sls)
+    }
+}

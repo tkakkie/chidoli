@@ -1,0 +1,69 @@
+// rule: 10.1
+// expect: run
+// stdout:
+// 1
+// -128
+// 0
+// -128
+// -128
+// 1
+// -32768
+// 0
+// -32768
+// -32768
+// 1
+// -2147483648
+// 0
+// -2147483648
+// -2147483648
+// 1
+// -9223372036854775808
+// 0
+// -9223372036854775808
+// -9223372036854775808
+// end
+fn main() {
+    let s8: u8 = 7
+    let i8_one: i8 = 1
+    let i8_half: i8 = 64
+    let i8_min: i8 = -128
+    let i8_neg: i8 = -1
+    print(wrapping_shl(i8_one, 0))
+    print(wrapping_shl(i8_half, 1))
+    print(wrapping_shl(i8_min, 1))
+    print(wrapping_shl(i8_one, s8))
+    print(wrapping_shl(i8_neg, s8))
+
+    let s16: u16 = 15
+    let i16_one: i16 = 1
+    let i16_half: i16 = 16384
+    let i16_min: i16 = -32768
+    let i16_neg: i16 = -1
+    print(wrapping_shl(i16_one, 0))
+    print(wrapping_shl(i16_half, 1))
+    print(wrapping_shl(i16_min, 1))
+    print(wrapping_shl(i16_one, s16))
+    print(wrapping_shl(i16_neg, s16))
+
+    let s32: u32 = 31
+    let i32_one: i32 = 1
+    let i32_half: i32 = 1073741824
+    let i32_min: i32 = -2147483648
+    let i32_neg: i32 = -1
+    print(wrapping_shl(i32_one, 0))
+    print(wrapping_shl(i32_half, 1))
+    print(wrapping_shl(i32_min, 1))
+    print(wrapping_shl(i32_one, s32))
+    print(wrapping_shl(i32_neg, s32))
+
+    let s64: u64 = 63
+    let i64_one: i64 = 1
+    let i64_half: i64 = 4611686018427387904
+    let i64_min: i64 = -9223372036854775808
+    let i64_neg: i64 = -1
+    print(wrapping_shl(i64_one, 0))
+    print(wrapping_shl(i64_half, 1))
+    print(wrapping_shl(i64_min, 1))
+    print(wrapping_shl(i64_one, s64))
+    print(wrapping_shl(i64_neg, s64))
+}

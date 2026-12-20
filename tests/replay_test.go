@@ -564,9 +564,27 @@ func writeReplayFiles(dir, source, record string) error {
 // replaySuite is what the tests of one implementation share. Failures of a
 // compiler whose list has no test of section 18 yet only skip.
 type replaySuite struct {
-	runner testRunner
-	impl   replayer
-	listed bool
+	runner        testRunner
+	impl          replayer
+	listed        bool
+	recordVersion string
+}
+
+// compilerRecordVersion returns the record version (18.2) that the compiler
+// implements: with runAll (CHIDOLI_ALL=1), the newest version in suiteVersions;
+// otherwise, the newest version in suiteVersions that has a record header and a
+// test of its 18/ section listed in required, or the newest version if none is
+// listed.
+func compilerRecordVersion(allTests []string, required map[string]bool, runAll bool) string {
+	if !runAll {
+		for i := len(suiteVersions) - 1; i >= 0; i-- {
+			v := suiteVersions[i]
+			if v.record != "" && anySectionTestListed(allTests, required, []string{v.dir}, "18") {
+				return v.record
+			}
+		}
+	}
+	return currentVersion().record
 }
 
 func (s replaySuite) check(t *testing.T, err error) {
@@ -586,7 +604,12 @@ func setupInterpReplay(t *testing.T) replaySuite {
 		name: "interpreter", kind: implInterp,
 		cmdDir: "../interp/cmd/interp", binName: "interp",
 	})
-	return replaySuite{runner: runner, impl: replayer{name: "interpreter", bin: runner.bin}, listed: true}
+	return replaySuite{
+		runner:        runner,
+		impl:          replayer{name: "interpreter", bin: runner.bin},
+		listed:        true,
+		recordVersion: currentVersion().record,
+	}
 }
 
 // setupCompilerReplay skips the test if the compiler is not there, or if it lists
@@ -613,12 +636,18 @@ func setupCompilerReplay(t *testing.T) replaySuite {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	listed := anySectionTestListed(allTests, required, testVersions, "18")
-	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
+	if !listed && !runAll {
 		t.Skipf("no test of a 18/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout, sanitize: sanitize}
-	return replaySuite{runner: runner, impl: runner.replayers()[0], listed: listed}
+	return replaySuite{
+		runner:        runner,
+		impl:          runner.replayers()[0],
+		listed:        listed,
+		recordVersion: compilerRecordVersion(allTests, required, runAll),
+	}
 }
 
 func TestInterpReplay(t *testing.T) {
@@ -633,7 +662,7 @@ func runReplaySuite(t *testing.T, s replaySuite) {
 	for _, p := range replayPrograms() {
 		t.Run(p.name, func(t *testing.T) {
 			t.Parallel()
-			head := recordHead([]byte(p.source))
+			head := recordHeadFor(s.recordVersion, []byte(p.source))
 			for i, tc := range p.cases {
 				name := tc.name
 				if len(name) > 100 {
@@ -665,8 +694,8 @@ func runReplaySuite(t *testing.T, s replaySuite) {
 // so it is not the message that the right hash gives.
 func checkOtherHash(t *testing.T, s replaySuite) {
 	p := fitProgram()
-	right := recordHead([]byte(p.source))
-	other := recordHead([]byte(p.source + "\n"))
+	right := recordHeadFor(s.recordVersion, []byte(p.source))
+	other := recordHeadFor(s.recordVersion, []byte(p.source+"\n"))
 	s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, other+p.whole(), p.stdout, ""))
 	for _, tc := range []struct{ body, stdout, stop string }{
 		{p.body(0, 1), p.calls[1].before, "R0601 " + p.calls[1].place},
@@ -693,9 +722,8 @@ func checkOtherHash(t *testing.T, s replaySuite) {
 // refusedRecords gives records that 18.4 refuses before the program starts. A
 // wrong line comes after all that the program takes, so an implementation that
 // does not check the record first prints something.
-func refusedRecords(p *replayProgram) map[string]string {
-	head := recordHead([]byte(p.source))
-	version := currentVersion().record
+func refusedRecords(version string, p *replayProgram) map[string]string {
+	head := recordHeadFor(version, []byte(p.source))
 	start := "chidoli-record " + version + "\n"
 	hash := strings.TrimSuffix(strings.TrimPrefix(head, start+"program "), "\n")
 	body := p.whole()
@@ -707,7 +735,7 @@ func refusedRecords(p *replayProgram) map[string]string {
 		"second_incomplete":     strings.TrimSuffix(head, "\n"),
 		"first_twice":           start + head + body,
 		"second_twice":          head + "program " + hash + "\n" + body,
-		"version_before":        strings.Replace(head, version, suiteVersions[len(suiteVersions)-2].dir, 1) + body,
+		"version_before":        strings.Replace(head, version, versionBefore(version), 1) + body,
 		"version_longer":        strings.Replace(head, version, version+"0", 1) + body,
 		"first_line_space":      strings.TrimSuffix(start, "\n") + " \nprogram " + hash + "\n" + body,
 		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
@@ -759,7 +787,7 @@ func checkRefusal(r testRunner, res execResult) error {
 
 func checkRefusedRecords(t *testing.T, s replaySuite) {
 	p := fitProgram()
-	for name, record := range refusedRecords(p) {
+	for name, record := range refusedRecords(s.recordVersion, p) {
 		t.Run(strings.ReplaceAll(name[:min(len(name), 60)], "/", "_"), func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
@@ -770,7 +798,7 @@ func checkRefusedRecords(t *testing.T, s replaySuite) {
 	t.Run("accepted_forms", func(t *testing.T) {
 		t.Parallel()
 		body := p.whole() + strings.Join(acceptedLines, "\n") + "\n"
-		s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, recordHead([]byte(p.source))+body, p.stdout, "R0602 "+p.mainPlace))
+		s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, recordHeadFor(s.recordVersion, []byte(p.source))+body, p.stdout, "R0602 "+p.mainPlace))
 	})
 
 	// 18.1: what the path of --replay must be, found without opening the file.
@@ -781,7 +809,7 @@ func checkRefusedRecords(t *testing.T, s replaySuite) {
 	}
 	if os.Geteuid() != 0 {
 		paths["unreadable"] = func(path string) error {
-			return os.WriteFile(path, []byte(recordHead([]byte(p.source))+p.whole()), 0o000)
+			return os.WriteFile(path, []byte(recordHeadFor(s.recordVersion, []byte(p.source))+p.whole()), 0o000)
 		}
 	}
 	for name, create := range paths {
@@ -798,7 +826,7 @@ func checkRefusedRecords(t *testing.T, s replaySuite) {
 	t.Run("with_virtual_clock", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		s.check(t, writeReplayFiles(dir, p.source, recordHead([]byte(p.source))+p.whole()))
+		s.check(t, writeReplayFiles(dir, p.source, recordHeadFor(s.recordVersion, []byte(p.source))+p.whole()))
 		args := append(append([]string{}, s.impl.args...), "a.chi", "--replay", "a.rec", "--virtual-clock")
 		s.check(t, checkRefusal(s.runner, s.runner.execCmd(dir, s.impl.bin, args...)))
 	})
@@ -822,7 +850,7 @@ func TestCompilerRecord(t *testing.T) {
 			writeCLIFile(t, filepath.Join(dir, "a.chi"), p.source)
 			// A file that exists is emptied first (18.1).
 			writeCLIFile(t, filepath.Join(dir, recordName), strings.Repeat("old text\n", 1000))
-			want := recordHead([]byte(p.source)) + p.whole()
+			want := recordHeadFor(s.recordVersion, []byte(p.source)) + p.whole()
 			var extra []string
 			if p.link != "" {
 				link, err := filepath.Abs(filepath.Join("testdata", p.link))
@@ -856,7 +884,7 @@ func TestCompilerRecord(t *testing.T) {
 			}
 			// 15.8: both implementations replay the record that the compiler wrote
 			// and agree with the run.
-			for _, rp := range r.replayers() {
+			for _, rp := range r.replayersFor(s.recordVersion) {
 				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
 				}
@@ -891,8 +919,8 @@ fn main() {
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
-		s.check(t, checkRecordForm(string(raw), []byte(source)))
-		for _, p := range r.replayers() {
+		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
+		for _, p := range r.replayersFor(s.recordVersion) {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
 			}
@@ -904,7 +932,7 @@ fn main() {
 	}
 	const wrongSource = "fn main() {\n    print(unknown_name)\n}\n"
 	p := fitProgram()
-	good := recordHead([]byte(p.source)) + p.whole()
+	good := recordHeadFor(s.recordVersion, []byte(p.source)) + p.whole()
 
 	// 18.1: the order of the steps.
 	t.Run("record_kept_if_build_fails", func(t *testing.T) {
@@ -1012,16 +1040,50 @@ func TestReplayPrograms(t *testing.T) {
 		}
 	}
 	// What 18.4 refuses is no record that the compiler writes, whatever the version.
-	for _, p := range replayPrograms() {
-		for name, record := range refusedRecords(p) {
-			if checkRecordForm(record, []byte(p.source)) == nil {
-				t.Errorf("%s: the refused record %s has the form of 18.2", p.name, name)
+	for _, v := range suiteVersions {
+		if v.record == "" {
+			continue
+		}
+		for _, p := range replayPrograms() {
+			for name, record := range refusedRecords(v.record, p) {
+				if checkRecordFormFor(v.record, record, []byte(p.source)) == nil {
+					t.Errorf("%s (%s): the refused record %s has the form of 18.2", p.name, v.record, name)
+				}
 			}
 		}
 	}
 	p := fitProgram()
 	if err := checkRecordForm(recordHead([]byte(p.source))+p.whole()+strings.Join(acceptedLines, "\n")+"\n", []byte(p.source)); err == nil {
 		t.Error("checkRecordForm accepts clock lines that no call writes")
+	}
+}
+
+func TestCompilerRecordVersion(t *testing.T) {
+	t.Parallel()
+	allTests := []string{
+		"v0.0.3/18/record_example_valid.chi",
+		"v0.0.4/18/record_example_valid.chi",
+	}
+	for _, tc := range []struct {
+		name     string
+		required map[string]bool
+		runAll   bool
+		want     string
+	}{
+		{"v3_only", map[string]bool{"v0.0.3/18/record_example_valid.chi": true}, false, "v0.0.3"},
+		{"v3_only_run_all", map[string]bool{"v0.0.3/18/record_example_valid.chi": true}, true, currentVersion().record},
+		{"v3_and_v4", map[string]bool{"v0.0.3/18/record_example_valid.chi": true, "v0.0.4/18/record_example_valid.chi": true}, false, "v0.0.4"},
+		{"none_run_all", map[string]bool{}, true, currentVersion().record},
+	} {
+		if got := compilerRecordVersion(allTests, tc.required, tc.runAll); got != tc.want {
+			t.Errorf("%s: compilerRecordVersion = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	if got := versionBefore("v0.0.3"); got != "v0.0.2" {
+		t.Errorf("versionBefore(v0.0.3) = %q, want v0.0.2", got)
+	}
+	if got := versionBefore("v0.0.4"); got != "v0.0.3" {
+		t.Errorf("versionBefore(v0.0.4) = %q, want v0.0.3", got)
 	}
 }
 

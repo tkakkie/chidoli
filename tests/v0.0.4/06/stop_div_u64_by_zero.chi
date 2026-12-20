@@ -1,0 +1,11 @@
+// rule: 6.5, 11.1, 11.2
+// expect: stop R0102 line 10 column 13
+// stdout:
+// 1
+// end
+fn main() {
+    let a: u64 = 1
+    let z: u64 = 0
+    print(a)
+    print(a / z)
+}

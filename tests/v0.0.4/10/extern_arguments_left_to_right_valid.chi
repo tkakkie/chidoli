@@ -1,0 +1,33 @@
+// rule: 10.9, 6.19
+// expect: run
+// stdout:
+// 2
+// 3
+// 0.5
+// 6.5
+// 7
+// -2
+// 4
+// 2
+// end
+extern "fma" fn multiply_add(x: f64, y: f64, z: f64) -> f64
+
+extern "abs" fn absolute(x: i32) -> i32
+
+extern "ldexp" fn scale(x: f64, power: i32) -> f64
+
+fn noted(x: f64) -> f64 {
+    print(x)
+    return x
+}
+
+fn noted_power(x: i32) -> i32 {
+    print(x)
+    return x
+}
+
+fn main() {
+    print(multiply_add(noted(2.0), noted(3.0), noted(0.5)))
+    print(absolute(absolute(-3) - absolute(-10)))
+    print(scale(1.0, absolute(noted_power(-2)) - absolute(noted_power(4)) + absolute(-3)))
+}

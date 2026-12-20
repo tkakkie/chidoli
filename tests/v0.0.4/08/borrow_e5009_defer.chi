@@ -1,0 +1,10 @@
+// rule: 8.7, 15.5
+// expect: compile-error E5009 line 9 column 18
+fn update(n: mut i32, by: i32) {
+    n += by
+}
+
+fn main() {
+    var n: i32 = 1
+    defer update(mut n, n)
+}

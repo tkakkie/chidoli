@@ -1,0 +1,29 @@
+// rule: 6.5
+// expect: run
+// stdout:
+// -9223372036854775808
+// 9223372036854775807
+// -9223372036854775808
+// 9223372036854775807
+// -9223372036854775808
+// 9223372036854775807
+// 9223372036854775807
+// 9223372036854775807
+// end
+fn main() {
+    let min_v: i64 = -9223372036854775808
+    let max_v: i64 = 9223372036854775807
+    let neg_max: i64 = -9223372036854775807
+    let neg_one: i64 = -1
+    let one: i64 = 1
+    let m4g: i64 = -4294967296
+    let p2g: i64 = 2147483648
+    print(neg_max + neg_one)
+    print((max_v - one) - neg_one)
+    print(m4g * p2g)
+    print(neg_max * neg_one)
+    print(min_v / one)
+    print(neg_max / neg_one)
+    print(max_v % min_v)
+    print(-neg_max)
+}

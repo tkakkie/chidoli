@@ -1,0 +1,9 @@
+// rule: 6.10, 13.3
+// expect: compile-error E7003 line 7 column 5
+struct Box {
+    data: [n]i32
+}
+
+let n = Box{data: zeroed()}
+
+fn main() {}

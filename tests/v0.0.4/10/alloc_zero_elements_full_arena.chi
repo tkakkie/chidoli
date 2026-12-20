@@ -1,0 +1,17 @@
+// rule: 10.5
+// expect: run
+// stdout:
+// 8
+// 0
+// 0
+// end
+fn main() {
+    arena frame(8) {
+        let a: []i64 = alloc_zeroed(mut frame, 1)
+        let b: []u8 = alloc_zeroed(mut frame, 0)
+        let c: []i64 = alloc_filled(mut frame, 0, 99)
+        print(a.len * 8)
+        print(b.len)
+        print(c.len)
+    }
+}

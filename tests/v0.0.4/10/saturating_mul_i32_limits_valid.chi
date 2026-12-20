@@ -1,0 +1,44 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 2147483647
+// 2147483647
+// -2147483648
+// -2147483648
+// 2147483647
+// 2147483647
+// 2147483647
+// -2147483648
+// -2147483647
+// -2147483648
+// 2147483646
+// 2147483647
+// 0
+// 0
+// -2147483648
+// -2147483648
+// end
+fn show(value: i32) {
+    print(value)
+}
+
+fn main() {
+    let high: i32 = 2147483647
+    let low: i32 = -2147483648
+    show(saturating_mul(high, 2))
+    show(saturating_mul(high, high))
+    show(saturating_mul(low, 2))
+    show(saturating_mul(low, 1))
+    show(saturating_mul(low, -1))
+    show(saturating_mul(low, low))
+    show(saturating_mul(-1, low))
+    show(saturating_mul(high, low))
+    show(saturating_mul(high, -1))
+    show(saturating_mul(-2, high))
+    show(saturating_mul(1073741823, 2))
+    show(saturating_mul(1073741824, 2))
+    show(saturating_mul(0, high))
+    show(saturating_mul(low, 0))
+    show(saturating_mul(-1073741824, 2))
+    show(saturating_mul(-1073741825, 2))
+}

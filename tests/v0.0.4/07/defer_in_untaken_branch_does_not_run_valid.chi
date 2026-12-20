@@ -1,0 +1,12 @@
+// rule: 7.12
+// expect: run
+// stdout:
+// done
+// end
+fn main() {
+    let n = 1
+    if n > 5 {
+        defer print("big")
+    }
+    print("done")
+}

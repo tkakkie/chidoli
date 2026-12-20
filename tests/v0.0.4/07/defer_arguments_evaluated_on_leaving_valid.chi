@@ -1,0 +1,16 @@
+// rule: 7.12, 6.17
+// expect: run
+// stdout:
+// body
+// side
+// 9
+// end
+fn side() -> i64 {
+    print("side")
+    return 9
+}
+
+fn main() {
+    defer print(side())
+    print("body")
+}

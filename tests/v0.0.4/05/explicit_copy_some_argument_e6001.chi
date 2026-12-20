@@ -1,0 +1,6 @@
+// rule: 5.7, 9.3, 15.5
+// expect: compile-error E6001 line 5 column 18
+fn main() {
+    let a: [2]i32 = [1, 2]
+    let b = Some(a)
+}

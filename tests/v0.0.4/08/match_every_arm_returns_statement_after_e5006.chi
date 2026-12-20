@@ -1,0 +1,15 @@
+// rule: 8.6, 7.10
+// expect: compile-error E5006 line 12 column 5
+fn check(o: Option[i64]) {
+    match o {
+        Some(v) {
+            return
+        }
+        None {
+            return
+        }
+    }
+    print(1)
+}
+
+fn main() {}

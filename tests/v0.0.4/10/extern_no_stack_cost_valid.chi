@@ -1,0 +1,15 @@
+// rule: 10.9, 11.3
+// expect: run
+// stdout:
+// 3
+// end
+// cost(main) = 256 + 16,777,216 * 3 + 16,776,952 + 4 (-3) + 4 (the result) = 67,108,864 (exact budget)
+extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    var a: [16777216]u8
+    var b: [16777216]u8
+    var c: [16777216]u8
+    var d: [16776952]u8
+    print(absolute(-3))
+}
