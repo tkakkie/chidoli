@@ -101,9 +101,13 @@ and then gives it the old one's name. If `fmt` may not write to the old file its
 fails (setting the owner or group included), the exit code is 2 and the old file stays as it was. If the path is a
 symbolic link, all this is about the file it leads to, and the link stays. Other hard
 links to the old file keep its old contents. If the old file has an access
-control list with entries beyond its permission bits, `fmt` does not replace
-it: the exit code is 2 and the file stays as it was. A file on a system or
-file system without access control lists has none.
+control list entry other than those its permission bits stand for, `fmt` does
+not replace it: the exit code is 2 and the file stays as it was. The entries
+are counted, not their effect, so one that grants only what the permission
+bits already grant counts too. On Linux these are the entries of the access
+list other than the owner, the owning group and other, a mask included; on
+macOS, every entry of the extended list. A file on a system or file system
+without access control lists has none.
 
 `chidoli fmt --check <file.chi>` writes to no file. It exits with code 0 if the
 file has the canonical layout, byte for byte. If not, it exits with code 1 and
