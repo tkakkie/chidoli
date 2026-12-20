@@ -41,12 +41,13 @@ design.
 - Global mutable state is forbidden. Immutable constants may be global. Phase
   functions receive the data and arenas they need as parameters.
 - Files and GPU resources have explicit release functions and `defer`.
-- `defer` registers a statement per lexical block and runs the statements in
-  reverse order on exit. A statement is evaluated at exit, not at
+- `defer f(x)` registers a call for the block it stands in and runs the calls
+  in reverse order on exit. Its arguments are evaluated at exit, not at
   registration. Whether the block is left by `return`, `?`, `break` or
-  `continue`, the deferred statements of exactly the blocks being left run.
-- When leaving a block, all `defer`s run first, then that block's arena is
-  released. A stop runs no deferred statement (v0.0.4, 7.12).
+  `continue`, the registered calls of exactly the blocks being left run.
+- When leaving a block, its registered calls run first; then, if it is the
+  block of an `arena`, that arena ends. A stop runs no registered call
+  (v0.0.4, 7.12).
 - Memory the GPU is still reading is not reused until completion is
   confirmed.
 
@@ -190,9 +191,12 @@ write-back.
 
 ## Saving and converting state
 
-Data contains no pointers, so any value can be safely written out as bytes
-and read back. Handles are integers too, and after reading back, the
-generation check applies when they are used. There are three levels:
+Data contains no pointers, so values can be written out as bytes and read
+back. Handles are integers too, and after reading back, the generation check
+applies when they are used; but restoring the state of a pool itself (its
+slot generations and pool id) could revive stale handles, so that part needs
+its own design (level 1 below). Levels 1 and 2 are not in v0.0.4 (1.2).
+There are three levels:
 
 | Level | Use | Method | Language addition |
 | --- | --- | --- | --- |
