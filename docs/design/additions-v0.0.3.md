@@ -1,8 +1,8 @@
 # Additions planned for v0.0.3
 
-Five additions that the [roadmap](roadmap.md) did not have; addition 3 has since moved to v0.0.4. The maintainer
+Five additions that the [roadmap](roadmap.md) did not have; addition 3 waits for a sample. The maintainer
 approved their direction on 2026-12-16, with the conditions below. "Approved"
-lists those conditions; "Open" lists what the specification of v0.0.3 (for 3, v0.0.4) has to
+lists those conditions; "Open" lists what the specification of v0.0.3 (for 3, a later one) has to
 settle and is not decided. Messages and file names in the examples are
 provisional.
 
@@ -10,7 +10,7 @@ provisional.
 | --- | --- | --- |
 | 1. Record and replay inputs | One file reproduces a fault | No, only options of commands |
 | 2. List the checks that remain | The cause of slow code can be seen | No |
-| 3. Checked index types | Indices cannot be mixed up, and fewer bounds checks remain | Yes; decided in v0.0.4 |
+| 3. Checked index types | Indices cannot be mixed up, and fewer bounds checks remain | Yes; waits for a sample (#276) |
 | 4. Report independent errors together | Fewer rounds of fixing and checking | No |
 | 5. Reuse build results | A build without changes ends at once | No, only options of commands |
 
@@ -116,8 +116,9 @@ addition may only find the cause.
 
 ## 3. Checked index types
 
-Decided on 2026-12-17 (#274): not in v0.0.3. Whether they come, and their
-syntax, is decided in v0.0.4 with its sample.
+Not in v0.0.3 (#274) nor v0.0.4 (#276), whose sample relates elements
+through handles. Reconsidered when a sample passes indices of fixed-size
+arrays between functions (next: the SoA of v0.0.5).
 
 An index is an ordinary integer, so the index of an enemy can read the array
 of bullets, and each use of an index is checked again. A `distinct` type with a
@@ -140,7 +141,7 @@ enemies[b].hp -= 10       // compile error: b is a BulletIndex
 
 - `distinct i64 in 0..1000` and `[EnemyIndex]Enemy` are approved
   provisionally. **The final syntax needs the maintainer's confirmation**,
-  after the code shapes in the sample of v0.0.4 are counted (D14).
+  after the code shapes of a sample are counted (D14).
 - Ordinary arrays such as `[1000]Enemy` stay.
 - An array with an index type does not take an ordinary `i64` as its index.
 - Whether `for e in EnemyIndex` exists is decided after the sample.
