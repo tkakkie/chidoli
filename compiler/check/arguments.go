@@ -61,9 +61,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable, utf8
 	if mutable {
 		at := node.Position()
 		place := c.accessBase(node, &at)
-		if place.local != nil && place.typ.kind == listKind {
-			place.local.mutUses++
-		}
+		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
 		if place.known() && (place.local == nil || !place.local.mutable || place.stringElement) {
 			c.error(at, "E5003", "cannot pass an immutable place as mut", "")

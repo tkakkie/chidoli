@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
@@ -61,6 +62,8 @@ func Notices(program *ast.Program, tokens []lexer.Token, includeChecks bool) ([]
 	return notices, nil
 }
 
+// Rule 12.10. Plan checks while typing function bodies. Both Notices and
+// Program.Checks read c.checks after all pending list proofs are resolved.
 func (c *checker) runtimeType(e ast.Expr) *checkedType {
 	return c.bodyInfo.expressions[ungroup(e).ExprID()].typ
 }
@@ -99,7 +102,11 @@ func (c *checker) knownNumber(e ast.Expr) (bits uint64, negative, known bool) {
 	return 0, false, false
 }
 
-func (c *checker) planExpression(e ast.Expr, t *checkedType) {
+func (c *checker) planExpression(e ast.Expr, result *expression) {
+	if c.checks == nil || !result.known() || result.typ == nil {
+		return
+	}
+	t := result.typ
 	switch n := e.(type) {
 	case *ast.Unary:
 		if n.Op.Kind == "-" && foldedLiteral(n) == nil {
@@ -133,6 +140,15 @@ func integerConversionLimits(to, from *checkedType) (low, high bool) {
 	low = !from.unsigned && (to.unsigned || from.bits > to.bits)
 	high = from.bits-boolNumber(!from.unsigned) > to.bits-boolNumber(!to.unsigned)
 	return low, high
+}
+
+// Assignments do not change range bounds. Compound assignments use the
+// same arithmetic checks as the corresponding binary expressions.
+func (c *checker) planAssignment(n *ast.Assign, left expression) {
+	if c.checks != nil && left.known() && n.Op.Kind != "=" {
+		op := lexer.Kind(strings.TrimSuffix(string(n.Op.Kind), "="))
+		c.planArithmetic(n.Op.Position, op, left.typ, n.Value)
+	}
 }
 
 func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t *checkedType, rhs ast.Expr) {
@@ -175,6 +191,19 @@ type rangeProof struct {
 
 // Capture the bounds before introducing the counter. Each index can then
 // consult its own counter even inside another loop.
+func (c *checker) declareRangeCounter(loop *ast.For, t *checkedType) *rangeProof {
+	var proof *rangeProof
+	if c.checks != nil && t != unknown {
+		proof = c.rangeBounds(loop)
+	}
+	mark := len(c.localNames)
+	c.declareLocal(loop.Counter, t, nil)
+	if counter := c.locals[loop.Counter.Text]; counter != nil && len(c.localNames) > mark {
+		counter.rangeProof = proof
+	}
+	return proof
+}
+
 func (c *checker) rangeBounds(loop *ast.For) *rangeProof {
 	if _, negative, known := c.knownNumber(loop.Start); !known || negative {
 		return nil
@@ -203,6 +232,9 @@ func (c *checker) rangeBounds(loop *ast.For) *rangeProof {
 }
 
 func (c *checker) planIndex(n *ast.Index, base, index expression) {
+	if c.checks == nil {
+		return
+	}
 	t := base.typ
 	if t.array() && t.length > 0 {
 		if i, negative, known := c.knownNumber(n.Index); known && !negative && i < uint64(t.length) {
@@ -225,4 +257,20 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 		}
 	}
 	c.checks[n.Open] = boundsCheck
+}
+
+// Only passing the list itself as mut invalidates a list length proof.
+// Each enclosing range compares against its own snapshot of the count.
+func recordMutArgument(place expression) {
+	if place.local != nil && place.typ.kind == listKind {
+		place.local.mutUses++
+	}
+}
+
+func (c *checker) finishRange(proof *rangeProof) {
+	if proof != nil && proof.view != nil && proof.view.mutUses == proof.mutUses {
+		for _, at := range proof.listIndices {
+			delete(c.checks, at)
+		}
+	}
 }
