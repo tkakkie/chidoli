@@ -9,8 +9,10 @@ type CheckedProgram struct {
 }
 
 type localVar struct {
-	slot int
-	typ  *Type
+	slot      int
+	typ       *Type
+	isVar     bool
+	allowInit bool // true for `let x: T` without initializer (7.1, 7.3)
 }
 
 type checkStats struct {
@@ -269,10 +271,10 @@ func (c *checker) evalConst(e Expr) (Value, *StopError) {
 func (c *checker) pushScope() { c.scopes = append(c.scopes, make(map[string]localVar)) }
 func (c *checker) popScope()  { c.scopes = c.scopes[:len(c.scopes)-1] }
 
-func (c *checker) addLocal(name string, typ *Type) int {
+func (c *checker) addLocal(name string, typ *Type, isVar, allowInit bool) int {
 	slot := c.curFn.NumSlots
 	c.curFn.NumSlots++
-	c.scopes[len(c.scopes)-1][name] = localVar{slot: slot, typ: typ}
+	c.scopes[len(c.scopes)-1][name] = localVar{slot: slot, typ: typ, isVar: isVar, allowInit: allowInit}
 	return slot
 }
 
@@ -289,7 +291,7 @@ func (c *checker) checkFunc(fn *FnDecl) {
 	c.curFn, c.scopes = fn, nil
 	c.pushScope()
 	for i, p := range fn.Params {
-		c.addLocal(p.Name, fn.ParamTypes[i])
+		c.addLocal(p.Name, fn.ParamTypes[i], p.Mode == ModeMut, false)
 	}
 	c.checkBlock(fn.Body)
 	c.popScope()
@@ -320,19 +322,25 @@ func (c *checker) checkStmt(st Stmt) {
 			typ = expected
 		}
 		if typ == nil {
-			failf("cannot infer type for %q at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
-		}
-		if typ.Kind == TyPoolRows {
-			failf("invalid use of pool rows at %d:%d", s.Pos.Line, s.Pos.Col)
+			failf("E4009: cannot infer type for %q at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
 		}
 		s.ResolvedType = typ
-		s.Slot = c.addLocal(s.Name, typ)
+		s.Slot = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
 	case *AssignStmt:
 		tTyp := c.checkExpr(s.Target, nil)
+		c.checkAssignTargetLocalMutable(s.Target, s.Op)
 		if s.Op == TokShlEq || s.Op == TokShrEq {
 			c.checkDefaultExpected(s.Value, TypeU32)
 		} else {
-			c.checkExpr(s.Value, tTyp)
+			vTyp := c.checkExprAllowRows(s.Value, tTyp)
+			if vTyp != nil && vTyp.Kind == TyPoolRows {
+				if c.isImmutableAssignTarget(s.Target, tTyp) {
+					pos := exprPos(s.Target)
+					failf("E5003: cannot assign to immutable target at %d:%d", pos.Line, pos.Col)
+				}
+				pos := poolRowsPos(s.Value)
+				failf("E4029: invalid use of pool rows at %d:%d", pos.Line, pos.Col)
+			}
 		}
 	case *CallStmt:
 		c.checkCall(s.Call, nil)
@@ -347,7 +355,7 @@ func (c *checker) checkStmt(st Stmt) {
 	case *ForRangeStmt:
 		s.IterType = c.checkPair(s.Start, s.End, nil)
 		c.pushScope()
-		s.Slot = c.addLocal(s.VarName, s.IterType)
+		s.Slot = c.addLocal(s.VarName, s.IterType, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
 	case *ForCondStmt:
@@ -358,11 +366,17 @@ func (c *checker) checkStmt(st Stmt) {
 	case *ArenaStmt:
 		c.checkExpr(s.Capacity, TypeI64)
 		c.pushScope()
-		s.Slot = c.addLocal(s.Name, TypeArena)
+		s.Slot = c.addLocal(s.Name, TypeArena, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
 	case *BreakStmt, *ContinueStmt:
 	case *ReturnStmt:
+		if s.Value != nil && c.curFn.ReturnType == nil {
+			failf("E4016: return with value in function without return type at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
+		if s.Value == nil && c.curFn.ReturnType != nil {
+			failf("E4016: return without value in function with return type at %d:%d", s.Pos.Line, s.Pos.Col)
+		}
 		if s.Value != nil {
 			c.checkExpr(s.Value, c.curFn.ReturnType)
 		}
@@ -379,7 +393,7 @@ func (c *checker) checkStmt(st Stmt) {
 			c.pushScope()
 			if arm.Binding != "" {
 				arm.PayloadType = st.Cases[arm.CaseIdx].Payload
-				arm.Slot = c.addLocal(arm.Binding, arm.PayloadType)
+				arm.Slot = c.addLocal(arm.Binding, arm.PayloadType, false, false)
 			}
 			c.checkBlock(arm.Body)
 			c.popScope()
@@ -522,7 +536,112 @@ func (c *checker) checkPair(left, right Expr, expected *Type) *Type {
 	return lt
 }
 
+func targetRoot(target Expr) (Expr, bool) {
+	root := target
+	isWhole := true
+	for {
+		switch x := root.(type) {
+		case *ParenExpr:
+			root = x.Inner
+		case *FieldExpr:
+			isWhole = false
+			root = x.Base
+		case *IndexExpr:
+			isWhole = false
+			root = x.Base
+		default:
+			return root, isWhole
+		}
+	}
+}
+
+func (c *checker) checkAssignTargetLocalMutable(target Expr, op TokenKind) {
+	root, isWhole := targetRoot(target)
+	id, ok := root.(*IdentExpr)
+	if !ok || id.IsGlobal {
+		return
+	}
+	lv, ok := c.lookupLocal(id.Name)
+	if !ok || lv.isVar {
+		return
+	}
+	if lv.allowInit && isWhole && op == TokEq {
+		return
+	}
+	pos := exprPos(target)
+	failf("E5003: cannot assign to immutable binding %q at %d:%d", id.Name, pos.Line, pos.Col)
+}
+
+func (c *checker) isImmutableAssignTarget(target Expr, tTyp *Type) bool {
+	root, isWhole := targetRoot(target)
+	if isWhole && tTyp != nil && tTyp.IsNoCopy() {
+		return true
+	}
+	id, ok := root.(*IdentExpr)
+	return ok && id.IsGlobal
+}
+
+func exprPos(e Expr) Pos {
+	switch x := e.(type) {
+	case *ParenExpr:
+		return exprPos(x.Inner)
+	case *IntLitExpr:
+		return x.Pos
+	case *FloatLitExpr:
+		return x.Pos
+	case *BoolLitExpr:
+		return x.Pos
+	case *StringLitExpr:
+		return x.Pos
+	case *IdentExpr:
+		return x.Pos
+	case *UnaryExpr:
+		return x.OpPos
+	case *BinaryExpr:
+		return exprPos(x.Left)
+	case *FieldExpr:
+		return exprPos(x.Base)
+	case *IndexExpr:
+		return exprPos(x.Base)
+	case *CallExpr:
+		return x.NamePos
+	case *StructLitExpr:
+		return x.Pos
+	case *ArrayLitExpr:
+		return x.Pos
+	case *CaseValueExpr:
+		return x.Pos
+	case *QuestionExpr:
+		return exprPos(x.Operand)
+	default:
+		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	}
+}
+
+func poolRowsPos(e Expr) Pos {
+	for {
+		if p, ok := e.(*ParenExpr); ok {
+			e = p.Inner
+			continue
+		}
+		break
+	}
+	if f, ok := e.(*FieldExpr); ok {
+		return f.Pos
+	}
+	return exprPos(e)
+}
+
 func (c *checker) checkExpr(e Expr, expected *Type) *Type {
+	t := c.checkExprAllowRows(e, expected)
+	if t != nil && t.Kind == TyPoolRows {
+		pos := poolRowsPos(e)
+		failf("E4029: invalid use of pool rows at %d:%d", pos.Line, pos.Col)
+	}
+	return t
+}
+
+func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	if c.isLiteralExpr(e) {
 		var typ *Type
 		if expected != nil && expected.IsNumeric() {
@@ -556,7 +675,7 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		failf("undefined identifier %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
 		return nil
 	case *ParenExpr:
-		x.Typ = c.checkExpr(x.Inner, expected)
+		x.Typ = c.checkExprAllowRows(x.Inner, expected)
 		return x.Typ
 	case *UnaryExpr:
 		switch x.Op {
@@ -592,10 +711,15 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 			panic(fmt.Sprintf("unexpected binary op: %d", x.Op))
 		}
 	case *FieldExpr:
-		bt := c.checkExpr(x.Base, nil)
+		var bt *Type
+		if x.Field == "len" {
+			bt = c.checkExprAllowRows(x.Base, nil)
+		} else {
+			bt = c.checkExpr(x.Base, nil)
+		}
 		if bt.Kind == TyPool {
 			if x.Field != "rows" {
-				failf("unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+				failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
 			}
 			x.IsRows, x.Typ = true, NewPoolRowsType(bt.Elem)
 			return x.Typ
@@ -606,12 +730,12 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		}
 		idx := bt.FieldIndex(x.Field)
 		if idx < 0 {
-			failf("unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+			failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
 		}
 		x.FieldIdx, x.Typ = idx, bt.Fields[idx].Type
 		return x.Typ
 	case *IndexExpr:
-		bt := c.checkExpr(x.Base, nil)
+		bt := c.checkExprAllowRows(x.Base, nil)
 		c.checkDefaultExpected(x.Index, TypeI64)
 		switch bt.Kind {
 		case TyArray, TySlice, TyList, TyPoolRows:
@@ -619,7 +743,7 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		case TyStr:
 			x.Typ = TypeU8
 		default:
-			failf("cannot index type %q at %d:%d", bt.Name, x.LBracket.Line, x.LBracket.Col)
+			failf("E4006: cannot index type %q at %d:%d", bt.Name, x.LBracket.Line, x.LBracket.Col)
 		}
 		return x.Typ
 	case *CallExpr:
@@ -627,11 +751,16 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 	case *StructLitExpr:
 		sd, ok := c.structs[x.Name]
 		if !ok {
-			failf("unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+			failf("E3001: unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
 		}
 		st := c.resolveStruct(sd)
 		if len(x.Fields) != len(st.Fields) {
-			failf("struct literal %q field count mismatch at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+			failf("E4008: struct literal %q field count mismatch at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+		}
+		for i := range x.Fields {
+			if x.Fields[i].Name != st.Fields[i].Name {
+				failf("E4008: struct literal %q field mismatch at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+			}
 		}
 		for i := range x.Fields {
 			c.checkExpr(x.Fields[i].Value, st.Fields[i].Type)
@@ -639,7 +768,13 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 		x.Typ = st
 		return st
 	case *ArrayLitExpr:
-		if expected != nil && expected.Kind == TyArray {
+		if expected != nil {
+			if expected.Kind != TyArray {
+				failf("E4001: array literal with non-array expected type at %d:%d", x.Pos.Line, x.Pos.Col)
+			}
+			if int64(len(x.Elems)) != expected.Len {
+				failf("E4018: array literal length mismatch at %d:%d", x.Pos.Line, x.Pos.Col)
+			}
 			for _, el := range x.Elems {
 				c.checkExpr(el, expected.Elem)
 			}
@@ -647,7 +782,7 @@ func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 			return expected
 		}
 		if len(x.Elems) == 0 {
-			failf("empty array literal without expected type at %d:%d", x.Pos.Line, x.Pos.Col)
+			failf("E4009: empty array literal without expected type at %d:%d", x.Pos.Line, x.Pos.Col)
 		}
 		elemTyp := c.checkExpr(x.Elems[0], nil)
 		for _, el := range x.Elems[1:] {
@@ -687,37 +822,45 @@ func questionCases(t *Type) (goesOn, leaves int) {
 // type comes from the expected type, or for Some from its payload (5.14).
 func (c *checker) checkCaseValue(x *CaseValueExpr, expected *Type) *Type {
 	var t *Type
-	switch x.Case {
-	case "Some", "None":
-		if expected != nil && expected.Kind == TyOption {
-			t = expected
-		}
-	case "Ok", "Err":
-		if expected != nil && expected.Kind == TyResult {
-			t = expected
-		}
-	}
 	if x.Union != "" {
 		ud, ok := c.unions[x.Union]
 		if !ok {
-			failf("unknown union %q at %d:%d", x.Union, x.Pos.Line, x.Pos.Col)
+			failf("E3001: unknown union %q at %d:%d", x.Union, x.Pos.Line, x.Pos.Col)
 		}
 		t = c.resolveUnion(ud)
-	} else if t == nil && x.Case == "Some" && len(x.Args) == 1 {
-		t = NewOptionType(c.checkExpr(x.Args[0], nil))
-		x.Typ, x.CaseIdx = t, 1
-		return t
+	} else {
+		switch x.Case {
+		case "Some", "None":
+			if expected != nil {
+				if expected.Kind != TyOption {
+					failf("E4001: %s with non-Option expected type at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
+				}
+				t = expected
+			}
+		case "Ok", "Err":
+			if expected != nil {
+				if expected.Kind != TyResult {
+					failf("E4001: %s with non-Result expected type at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
+				}
+				t = expected
+			}
+		}
+		if t == nil && x.Case == "Some" && len(x.Args) == 1 {
+			t = NewOptionType(c.checkExpr(x.Args[0], nil))
+			x.Typ, x.CaseIdx = t, 1
+			return t
+		}
 	}
 	if t == nil {
-		failf("%s without an expected type at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
+		failf("E4009: %s without an expected type at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
 	}
 	x.CaseIdx = t.CaseIndex(x.Case)
 	if x.CaseIdx < 0 {
-		failf("unknown case %q at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
+		failf("E4005: unknown case %q at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
 	}
 	pt := t.Cases[x.CaseIdx].Payload
 	if (pt == nil) != (len(x.Args) == 0) || len(x.Args) > 1 {
-		failf("wrong payload for %q at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
+		failf("E4007: wrong payload for %q at %d:%d", x.Case, x.Pos.Line, x.Pos.Col)
 	}
 	if pt != nil {
 		c.checkExpr(x.Args[0], pt)
@@ -728,8 +871,20 @@ func (c *checker) checkCaseValue(x *CaseValueExpr, expected *Type) *Type {
 
 func requireArgs(call *CallExpr, n int) {
 	if len(call.Args) != n {
-		failf("wrong argument count for %q at %d:%d: got %d, want %d",
+		failf("E4007: wrong argument count for %q at %d:%d: got %d, want %d",
 			call.Name, call.NamePos.Line, call.NamePos.Col, len(call.Args), n)
+	}
+}
+
+func checkArgMut(call *CallExpr, i int, wantMut bool) {
+	gotMut := i < len(call.ArgMut) && call.ArgMut[i]
+	if gotMut != wantMut {
+		if gotMut {
+			pos := call.ArgMutPos[i]
+			failf("E4021: unexpected mut before argument at %d:%d", pos.Line, pos.Col)
+		}
+		pos := exprPos(call.Args[i])
+		failf("E4021: missing mut before argument at %d:%d", pos.Line, pos.Col)
 	}
 }
 
@@ -747,12 +902,18 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 			return c.checkExpr(arg, NewArrayType(paramTyp.Elem, int64(len(arr.Elems))))
 		}
 	}
-	return c.checkExpr(arg, paramTyp)
+	t := c.checkExprAllowRows(arg, paramTyp)
+	if t.Kind == TyPoolRows && !t.Elem.Equal(paramTyp.Elem) {
+		pos := exprPos(arg)
+		failf("E4001: pool rows element type mismatch at %d:%d", pos.Line, pos.Col)
+	}
+	return t
 }
 
 func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	if pt := PrimitiveType(call.Name); pt != nil {
 		requireArgs(call, 1)
+		checkArgMut(call, 0, false)
 		call.Kind, call.ConvType, call.Typ = CallConv, pt, pt
 		c.checkExpr(call.Args[0], nil)
 		return pt
@@ -760,6 +921,7 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	if dd, ok := c.distincts[call.Name]; ok {
 		// Meters(x): x expects the base type (5.15, 5.16).
 		requireArgs(call, 1)
+		checkArgMut(call, 0, false)
 		dt := c.resolveDistinct(dd)
 		call.Kind, call.ConvType, call.Typ = CallConv, dt, dt
 		c.checkExpr(call.Args[0], dt.Base)
@@ -767,6 +929,9 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	}
 	if x, ok := c.externs[call.Name]; ok {
 		requireArgs(call, len(x.Params))
+		for i := range call.Args {
+			checkArgMut(call, i, false)
+		}
 		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType
 		for i, arg := range call.Args {
 			c.checkExpr(arg, x.ParamTypes[i])
@@ -775,6 +940,9 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	}
 	if fn, ok := c.funcs[call.Name]; ok {
 		requireArgs(call, len(fn.Params))
+		for i := range call.Args {
+			checkArgMut(call, i, fn.Params[i].Mode == ModeMut)
+		}
 		call.Kind, call.Fn, call.Typ = CallUser, fn, fn.ReturnType
 		for i, arg := range call.Args {
 			if fn.Params[i].Mode != ModeNone && fn.ParamTypes[i].Kind == TySlice {
@@ -788,13 +956,50 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	if kind, ok := builtinByName[call.Name]; ok {
 		return c.checkBuiltin(call, kind, expected)
 	}
-	failf("undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+	failf("E3001: undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 	return nil
+}
+
+func (c *checker) checkSelectNoExpected(left, right Expr) *Type {
+	lLit, rLit := c.isLiteralExpr(left), c.isLiteralExpr(right)
+	first, second := left, right
+	secondIsLit := rLit
+	if lLit && !rLit {
+		first, second = right, left
+		secondIsLit = true
+	}
+	t1 := c.checkExpr(first, nil)
+	firstPlace := isPlace(first, &c.stats.placeVisits)
+	if t1.IsNoCopy() && firstPlace {
+		pos := exprPos(first)
+		failf("E6003: cannot copy non-value place at %d:%d", pos.Line, pos.Col)
+	}
+	var secondExp *Type
+	if secondIsLit {
+		secondExp = t1
+	}
+	t2 := c.checkExpr(second, secondExp)
+	secondPlace := isPlace(second, &c.stats.placeVisits)
+	if t2.IsNoCopy() && secondPlace {
+		pos := exprPos(second)
+		if t1.Equal(t2) {
+			failf("E6003: cannot copy non-value place at %d:%d", pos.Line, pos.Col)
+		}
+		failf("E4001: select operand type mismatch at %d:%d", pos.Line, pos.Col)
+	}
+	if !firstPlace && !secondPlace && t1.IsNoCopy() && t1.Equal(t2) {
+		pos := exprPos(first)
+		failf("E4001: select requires value type at %d:%d", pos.Line, pos.Col)
+	}
+	return t1
 }
 
 func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *Type {
 	info := builtinTable[kind]
 	requireArgs(call, len(info.params))
+	for i, p := range info.params {
+		checkArgMut(call, i, p.mode == argMut)
+	}
 	call.Kind = kind
 	// Borrowed and copied arguments are typed by their mode; the cases below
 	// type the arguments passed as values.
@@ -823,17 +1028,30 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		c.checkExpr(args[0], TypeBool)
 	case CallSelect:
 		c.checkExpr(args[0], TypeBool)
-		call.Typ = c.checkPair(args[1], args[2], expected)
+		if expected != nil && expected.IsNoCopy() {
+			failf("E4001: select requires value expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected == nil {
+			call.Typ = c.checkSelectNoExpected(args[1], args[2])
+		} else {
+			call.Typ = c.checkPair(args[1], args[2], expected)
+		}
 	case CallCopy:
 		call.Typ = args[0].GetType()
 	case CallZeroed:
 		if expected == nil {
-			failf("zeroed() without expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+			failf("E4009: zeroed() without expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.IsNoCopy() {
+			failf("E4001: zeroed() requires value expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected
 	case CallFilled:
-		if expected == nil || expected.Kind != TyArray {
-			failf("filled() without expected array type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		if expected == nil {
+			failf("E4009: filled() without expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != TyArray {
+			failf("E4001: filled() without expected array type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected
 		c.checkExpr(args[0], expected.Elem)
@@ -849,19 +1067,26 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 	case CallCheckedAdd, CallCheckedSub, CallCheckedMul, CallCheckedDiv, CallCheckedRem:
 		// With the expected type Option[T], T is expected for both (5.16).
 		var elem *Type
-		if expected != nil && expected.Kind == TyOption {
+		if expected != nil {
+			if expected.Kind != TyOption {
+				failf("E4001: %s() with non-Option expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+			}
 			elem = expected.Elem
 		}
 		call.Typ = NewOptionType(c.checkPair(args[0], args[1], elem))
 	case CallOkOr:
-		if expected != nil && expected.Kind == TyResult {
+		if expected != nil {
+			if expected.Kind != TyResult {
+				failf("E4001: ok_or() with non-Result expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+			}
 			c.checkExpr(args[0], NewOptionType(expected.Cases[0].Payload))
 			c.checkExpr(args[1], expected.Cases[1].Payload)
 			call.Typ = expected
 		} else {
 			ot := c.checkExpr(args[0], nil)
 			if ot.Kind != TyOption {
-				failf("ok_or of a value that is no Option at %d:%d", call.NamePos.Line, call.NamePos.Col)
+				pos := exprPos(args[0])
+				failf("E4001: ok_or of a value that is no Option at %d:%d", pos.Line, pos.Col)
 			}
 			call.Typ = NewResultType(ot.Elem, c.checkExpr(args[1], nil))
 		}
@@ -870,8 +1095,11 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		if kind == CallAllocList {
 			want = TyList
 		}
-		if expected == nil || expected.Kind != want {
-			failf("%s() without expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+		if expected == nil {
+			failf("E4009: %s() without expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != want {
+			failf("E4001: %s() with wrong expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected
 		c.checkExpr(args[1], TypeI64)
@@ -881,7 +1109,8 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 	case CallAppend, CallClear:
 		lt := args[0].GetType()
 		if lt == nil || lt.Kind != TyList {
-			failf("%s() target is not a list at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+			pos := exprPos(args[0])
+			failf("E4001: %s() target is not a list at %d:%d", call.Name, pos.Line, pos.Col)
 		}
 		if kind == CallAppend {
 			c.checkExpr(args[1], lt.Elem)
@@ -891,29 +1120,35 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 	case CallIsUTF8:
 		call.Typ = TypeBool
 	case CallAllocPool:
-		if expected == nil || expected.Kind != TyPool {
-			failf("%s() without expected pool type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+		if expected == nil {
+			failf("E4009: %s() without expected pool type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != TyPool {
+			failf("E4001: %s() with non-pool expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected
 		c.checkExpr(args[1], TypeI64)
 	case CallInsert:
 		pt := args[0].GetType()
 		if pt == nil || pt.Kind != TyPool {
-			failf("insert() target is not a pool at %d:%d", call.NamePos.Line, call.NamePos.Col)
+			pos := exprPos(args[0])
+			failf("E4001: insert() target is not a pool at %d:%d", pos.Line, pos.Col)
 		}
 		c.checkExpr(args[1], pt.Elem)
 		call.Typ = NewHandleType(pt.Elem)
 	case CallGet, CallRemove:
 		pt := args[0].GetType()
 		if pt == nil || pt.Kind != TyPool {
-			failf("%s() target is not a pool at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+			pos := exprPos(args[0])
+			failf("E4001: %s() target is not a pool at %d:%d", call.Name, pos.Line, pos.Col)
 		}
 		c.checkExpr(args[1], NewHandleType(pt.Elem))
 		call.Typ = NewOptionType(pt.Elem)
 	case CallSet:
 		pt := args[0].GetType()
 		if pt == nil || pt.Kind != TyPool {
-			failf("set() target is not a pool at %d:%d", call.NamePos.Line, call.NamePos.Col)
+			pos := exprPos(args[0])
+			failf("E4001: set() target is not a pool at %d:%d", pos.Line, pos.Col)
 		}
 		c.checkExpr(args[1], NewHandleType(pt.Elem))
 		c.checkExpr(args[2], pt.Elem)
@@ -921,7 +1156,8 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 	case CallHandleAt:
 		pt := args[0].GetType()
 		if pt == nil || pt.Kind != TyPool {
-			failf("handle_at() target is not a pool at %d:%d", call.NamePos.Line, call.NamePos.Col)
+			pos := exprPos(args[0])
+			failf("E4001: handle_at() target is not a pool at %d:%d", pos.Line, pos.Col)
 		}
 		c.checkDefaultExpected(args[1], TypeI64)
 		call.Typ = NewHandleType(pt.Elem)

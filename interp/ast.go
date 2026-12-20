@@ -337,14 +337,16 @@ const (
 )
 
 type CallExpr struct {
-	Name     string
-	NamePos  Pos
-	Args     []Expr
-	Typ      *Type
-	Kind     CallKind
-	Fn       *FnDecl
-	Extern   *ExternDecl
-	ConvType *Type
+	Name      string
+	NamePos   Pos
+	Args      []Expr
+	ArgMut    []bool
+	ArgMutPos []Pos
+	Typ       *Type
+	Kind      CallKind
+	Fn        *FnDecl
+	Extern    *ExternDecl
+	ConvType  *Type
 }
 type StructLitExpr struct {
 	Name   string
