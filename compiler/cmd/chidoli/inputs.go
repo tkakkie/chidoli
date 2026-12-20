@@ -9,16 +9,6 @@ import (
 	"time"
 )
 
-type compilerDiagnostics struct {
-	io.Writer
-	written bool
-}
-
-func (w *compilerDiagnostics) Write(b []byte) (int, error) {
-	w.written = true
-	return w.Writer.Write(b)
-}
-
 var inventory = appleToolchain
 
 // Pin the image before reading the source. A concurrent install can replace
