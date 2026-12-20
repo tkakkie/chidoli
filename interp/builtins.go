@@ -42,6 +42,7 @@ func values(n int) []builtinParam {
 var (
 	mutArena = builtinParam{mode: argMut, typ: TypeArena}
 	mutOwn   = builtinParam{mode: argMut}
+	refOwn   = builtinParam{mode: argRef}
 	refBytes = builtinParam{mode: argRef, typ: sliceU8Type}
 	value    = builtinParam{mode: argValue}
 )
@@ -75,6 +76,12 @@ var builtinTable = map[CallKind]builtinInfo{
 	CallClear:         {name: "clear", params: []builtinParam{mutOwn}},
 	CallCopyString:    {name: "copy_string", params: []builtinParam{mutArena, refBytes}},
 	CallIsUTF8:        {name: "is_utf8", params: []builtinParam{refBytes}},
+	CallAllocPool:     {name: "alloc_pool", params: []builtinParam{mutArena, value}},
+	CallInsert:        {name: "insert", params: []builtinParam{mutOwn, value}},
+	CallGet:           {name: "get", params: []builtinParam{refOwn, value}},
+	CallSet:           {name: "set", params: []builtinParam{mutOwn, value, value}},
+	CallRemove:        {name: "remove", params: []builtinParam{mutOwn, value}},
+	CallHandleAt:      {name: "handle_at", params: []builtinParam{refOwn, value}},
 }
 
 var builtinByName = func() map[string]CallKind {

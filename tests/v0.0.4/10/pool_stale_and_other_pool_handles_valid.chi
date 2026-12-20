@@ -1,0 +1,52 @@
+// rule: 10.10, 5.17
+// expect: run
+// stdout:
+// none
+// none
+// none
+// 10
+// none
+// none
+// none
+// 20
+// none
+// 30
+// end
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    var saved: Handle[i64] = zeroed()
+    arena a(256) {
+        var p1: Pool[i64] = alloc_pool(mut a, 4)
+        var p2: Pool[i64] = alloc_pool(mut a, 4)
+        let h1 = insert(mut p1, 10)
+        let h2 = insert(mut p2, 20)
+        saved = h1
+        assert(h1 != h2)
+        show(get(p1, h2))
+        show(set(mut p1, h2, 99))
+        show(remove(mut p1, h2))
+        print(p1.rows[0])
+        let removed = remove(mut p1, h1)
+        show(get(p1, h1))
+        show(set(mut p1, h1, 88))
+        show(remove(mut p1, h1))
+        print(p2.rows[0])
+    }
+    arena b(256) {
+        var p3: Pool[i64] = alloc_pool(mut b, 4)
+        let h3 = insert(mut p3, 30)
+        assert(saved != h3)
+        show(get(p3, saved))
+        print(p3.rows[0])
+    }
+}

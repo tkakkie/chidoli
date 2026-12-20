@@ -1456,6 +1456,8 @@ v0.0.4/05/distinct_u64_valid.chi
 v0.0.4/05/distinct_u8_valid.chi
 v0.0.4/05/explicit_copy_not_needed_valid.chi
 v0.0.4/05/explicit_copy_types_valid.chi
+v0.0.4/05/handle_recursive_types_valid.chi
+v0.0.4/05/handle_zero_and_compare_valid.chi
 v0.0.4/05/ok_or_order_valid.chi
 v0.0.4/05/option_forms_valid.chi
 v0.0.4/05/primitives_valid.chi
@@ -1475,6 +1477,7 @@ v0.0.4/05/zeroed_global_union_valid.chi
 v0.0.4/05/zeroed_unions_valid.chi
 v0.0.4/06/array_literal_valid.chi
 v0.0.4/06/borrow_eval_order_valid.chi
+v0.0.4/06/borrow_pool_rows_as_slice_valid.chi
 v0.0.4/06/call_valid.chi
 v0.0.4/06/const_eval_conv_f32_rounding_valid.chi
 v0.0.4/06/const_eval_shift_max_valid.chi
@@ -1929,6 +1932,9 @@ v0.0.4/08/match_init_every_arm_valid.chi
 v0.0.4/08/match_init_var_every_arm_valid.chi
 v0.0.4/08/match_let_assigned_once_per_arm_valid.chi
 v0.0.4/08/match_one_arm_falls_through_statement_after_valid.chi
+v0.0.4/08/pool_loop_example_valid.chi
+v0.0.4/08/pool_loop_other_field_and_nested_valid.chi
+v0.0.4/08/pool_struct_shared_arena_lit_valid.chi
 v0.0.4/08/reachable_after_assert_ok.chi
 v0.0.4/08/reachable_after_for_infinite_break_ok.chi
 v0.0.4/08/return_early_ok.chi
@@ -1943,6 +1949,7 @@ v0.0.4/09/explicit_copy_array_and_struct_valid.chi
 v0.0.4/09/implicit_copy_primitives_valid.chi
 v0.0.4/09/implicit_copy_struct_valid.chi
 v0.0.4/09/non_places_without_copy_valid.chi
+v0.0.4/09/pool_struct_read_non_pool_field_valid.chi
 v0.0.4/09/read_through_explicit_copy_and_len_valid.chi
 v0.0.4/10/alloc_different_arenas.chi
 v0.0.4/10/alloc_distinct_short_one_byte_over_r0503.chi
@@ -2048,6 +2055,22 @@ v0.0.4/10/is_utf8_invalid_false.chi
 v0.0.4/10/is_utf8_valid_boundaries.chi
 v0.0.4/10/list_clear_keeps_capacity.chi
 v0.0.4/10/list_invalid_utf8_unused_cap_valid.chi
+v0.0.4/10/pool_alignment_align1_one_byte_over_r0503.chi
+v0.0.4/10/pool_alignment_align2_one_byte_over_r0503.chi
+v0.0.4/10/pool_alignment_align4_one_byte_over_r0503.chi
+v0.0.4/10/pool_alignment_align8_one_byte_over_r0503.chi
+v0.0.4/10/pool_alignment_exact_fit_valid.chi
+v0.0.4/10/pool_alignment_slot_table_padding_r0503.chi
+v0.0.4/10/pool_alloc_max_i64_cap_r0503.chi
+v0.0.4/10/pool_alloc_negative_cap_r0501.chi
+v0.0.4/10/pool_alloc_out_of_space_r0503.chi
+v0.0.4/10/pool_example_valid.chi
+v0.0.4/10/pool_free_slot_order_valid.chi
+v0.0.4/10/pool_handle_at_negative_r0201.chi
+v0.0.4/10/pool_handle_at_oob_r0201.chi
+v0.0.4/10/pool_insert_full_r0506.chi
+v0.0.4/10/pool_remove_swap_and_moved_handle_valid.chi
+v0.0.4/10/pool_stale_and_other_pool_handles_valid.chi
 v0.0.4/10/print_all_primitives_valid.chi
 v0.0.4/10/saturating_add_i16_limits_valid.chi
 v0.0.4/10/saturating_add_i32_limits_valid.chi
@@ -2221,3 +2244,6 @@ v0.0.4/18/record_f32_values_valid.chi
 v0.0.4/18/record_f64_values_valid.chi
 v0.0.4/18/record_nothing_from_outside_valid.chi
 v0.0.4/18/stop_record_after_calls.chi
+v0.0.4/20/pool_rows_oob_r0201.chi
+v0.0.4/20/pool_struct_lit_example_valid.chi
+v0.0.4/20/rows_example_valid.chi

@@ -1,0 +1,14 @@
+// rule: 10.10, 11.2
+// expect: stop R0201 line 11 column 17
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena world(256) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let a = insert(mut bodies, Body{life: 7})
+        let h = handle_at(bodies, -1)
+        print(h == a)
+    }
+}

@@ -26,6 +26,7 @@ const (
 	opLeave
 	opPlaceIdent
 	opPlaceField
+	opPlacePoolRows
 	opCheckPlaceIndexBase
 	opPlaceIndex
 	opCheckPlaceArena
@@ -293,10 +294,14 @@ func (l *lowerer) lowerPlace(e Expr) {
 		l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, typ: x.Typ})
 	case *FieldExpr:
 		l.lowerPlace(x.Base)
-		l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
+		if x.IsRows {
+			l.emit(instr{op: opPlacePoolRows, typ: x.Typ})
+		} else {
+			l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
+		}
 	case *IndexExpr:
 		l.lowerPlace(x.Base)
-		if k := x.Base.GetType().Kind; k == TySlice || k == TyList || k == TyStr {
+		if k := x.Base.GetType().Kind; k == TySlice || k == TyList || k == TyStr || k == TyPoolRows {
 			l.emit(instr{op: opCheckPlaceIndexBase})
 		}
 		l.lowerExpr(x.Index)
@@ -382,7 +387,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		for i, fi := range x.Fields {
 			l.lowerExpr(fi.Value)
 			f := x.Typ.Fields[i]
-			l.emit(instr{op: opStorePart, arg: int(f.Offset), typ: f.Type})
+			l.emit(instr{op: opStorePart, arg: int(f.Offset), arg2: i, typ: f.Type})
 		}
 	case *ArrayLitExpr:
 		l.emit(instr{op: opNewComposite, typ: x.Typ})
@@ -483,5 +488,6 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	if len(call.Args) > 0 {
 		argTyp = call.Args[0].GetType()
 	}
-	l.emit(instr{op: opBuiltin, callKind: call.Kind, typ: call.Typ, typ2: argTyp, pos: call.NamePos, arg: borrows})
+	flag := call.Kind == CallHandleAt && call.Args[1].GetType().IsSigned()
+	l.emit(instr{op: opBuiltin, callKind: call.Kind, typ: call.Typ, typ2: argTyp, pos: call.NamePos, arg: borrows, flag: flag})
 }

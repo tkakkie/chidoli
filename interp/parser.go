@@ -216,14 +216,20 @@ func (p *parser) parseType() TypeExpr {
 	}
 	tok := p.expect(TokIdent)
 	switch tok.Text {
-	case "List", "Option":
+	case "List", "Option", "Pool", "Handle":
 		p.expect(TokLBracket)
 		elem := p.parseType()
 		p.expect(TokRBracket)
-		if tok.Text == "List" {
+		switch tok.Text {
+		case "List":
 			return &ListTypeExpr{Elem: elem, Pos: tok.Pos}
+		case "Option":
+			return &OptionTypeExpr{Elem: elem, Pos: tok.Pos}
+		case "Pool":
+			return &PoolTypeExpr{Elem: elem, Pos: tok.Pos}
+		default:
+			return &HandleTypeExpr{Elem: elem, Pos: tok.Pos}
 		}
-		return &OptionTypeExpr{Elem: elem, Pos: tok.Pos}
 	case "Result":
 		p.expect(TokLBracket)
 		ok := p.parseType()

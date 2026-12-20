@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -59,6 +60,32 @@ type sliceView struct {
 	elemSize int64
 	length   int64
 	listPtr  *listHeader // non-nil for a list seen as a slice, which is borrowed as the list
+	poolPtr  *poolObj    // non-nil for a pool's rows seen as a slice, which is borrowed as the pool
+}
+
+type poolSlot struct {
+	gen  uint32
+	row  uint32
+	live bool
+}
+
+type poolObj struct {
+	id        uint32
+	mem       *memObj
+	rowsOff   int64
+	elemSize  int64
+	elemType  *Type
+	capacity  int64
+	length    int64
+	fresh     uint32
+	freeStack []uint32
+	slots     []poolSlot
+	rowToSlot []uint32
+}
+
+type poolStructObj struct {
+	mem   *memObj
+	pools []*poolObj // indexed by field index; nil for non-pool fields
 }
 
 type strView struct {
@@ -87,29 +114,34 @@ type placeRef struct {
 	mem     *memObj
 	off     int64
 	typ     *Type
-	ref     any         // *sliceView, *listHeader, *strView, or *arenaObj
+	ref     any         // *sliceView, *listHeader, *strView, *arenaObj, *poolObj, or *poolStructObj
 	list    *listHeader // non-nil when rooted in a list element
 	listIdx int64       // element index in list
+	pool    *poolObj    // non-nil when rooted in a pool row
+	poolRow int64       // row index in pool
 	whole   bool        // true only for a variable itself, not a field or element
 }
 
 type borrowRec struct {
-	isMut   bool
-	arena   *arenaObj
-	listPtr *listHeader
-	view    any // *sliceView or *strView, so that an empty one is watched too
-	mem     *memObj
-	start   int64
-	end     int64
+	isMut      bool
+	arena      *arenaObj
+	listPtr    *listHeader
+	poolPtr    *poolObj
+	poolStruct *poolStructObj
+	view       any // *sliceView or *strView, so that an empty one is watched too
+	mem        *memObj
+	start      int64
+	end        int64
 }
 
 // borrowIndex holds the pending borrows of one kind (mut or ref) for overlap
-// queries: counts of arenas, lists and views, and a tree of byte spans for
+// queries: counts of arenas, lists, pools and views, and a tree of byte spans for
 // each memory.
 type borrowIndex struct {
 	count  int
 	arenas map[*arenaObj]int
 	lists  map[*listHeader]int
+	pools  map[*poolObj]int
 	views  map[any]int
 	spans  map[*memObj]*spanNode
 }
@@ -163,6 +195,8 @@ type evaluator struct {
 	startTime       time.Time
 	stackUsed       int64
 	arenaBudgetUsed int64
+	poolsMade       uint32
+	initialSlotGen  uint32 // 0 means 1 (default); tests may set a higher starting generation
 	pendingBorrows  []borrowRec
 	mutBorrows      borrowIndex
 	refBorrows      borrowIndex
@@ -197,6 +231,135 @@ func checkArenaObj(ar *arenaObj) {
 	if ar.closed {
 		internalf("access through closed arena")
 	}
+}
+
+func checkPool(p *poolObj) {
+	if p == nil {
+		internalf("access through uninitialized pool")
+	}
+	checkArena(p.mem)
+}
+
+func checkPoolStruct(ps *poolStructObj) {
+	if ps == nil {
+		internalf("access through uninitialized pool struct")
+	}
+	for _, p := range ps.pools {
+		if p != nil {
+			checkArena(p.mem)
+		}
+	}
+}
+
+func makeHandle(poolID, slot, gen uint32) Value {
+	b := make([]byte, 12)
+	binary.LittleEndian.PutUint32(b[0:4], poolID)
+	binary.LittleEndian.PutUint32(b[4:8], slot)
+	binary.LittleEndian.PutUint32(b[8:12], gen)
+	return Value{ref: b}
+}
+
+func unpackHandle(v Value) (poolID, slot, gen uint32) {
+	b := v.bytes()
+	return binary.LittleEndian.Uint32(b[0:4]),
+		binary.LittleEndian.Uint32(b[4:8]),
+		binary.LittleEndian.Uint32(b[8:12])
+}
+
+func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *poolObj {
+	checkArenaObj(ar)
+	if n < 0 {
+		stopf("R0501", pos, "negative pool capacity")
+	}
+	slotStart := roundUp(ar.used, 8)
+	if slotStart > ar.capacity {
+		stopf("R0503", pos, "arena out of space")
+	}
+	hi, lo := bits.Mul64(uint64(n), 12)
+	if hi != 0 || lo > uint64(ar.capacity-slotStart) {
+		stopf("R0503", pos, "arena out of space")
+	}
+	slotEnd := slotStart + int64(lo)
+	rowsStart := roundUp(slotEnd, 8)
+	if rowsStart > ar.capacity {
+		stopf("R0503", pos, "arena out of space")
+	}
+	hi, lo = bits.Mul64(uint64(n), uint64(elem.Size))
+	if hi != 0 || lo > uint64(ar.capacity-rowsStart) {
+		stopf("R0503", pos, "arena out of space")
+	}
+	end := rowsStart + int64(lo)
+	if ev.poolsMade == math.MaxUint32 {
+		stopf("R0507", pos, "no pool id left")
+	}
+	ar.used = end
+	ev.poolsMade++
+	initGen := ev.initialSlotGen
+	if initGen == 0 {
+		initGen = 1
+	}
+	slots := make([]poolSlot, n)
+	for i := range slots {
+		slots[i].gen = initGen
+	}
+	return &poolObj{
+		id:        ev.poolsMade,
+		mem:       ar.mem,
+		rowsOff:   rowsStart,
+		elemSize:  elem.Size,
+		elemType:  elem,
+		capacity:  n,
+		slots:     slots,
+		rowToSlot: make([]uint32, n),
+	}
+}
+
+func (p *poolObj) insert(v Value, pos Pos) Value {
+	checkPool(p)
+	var sIdx uint32
+	if n := len(p.freeStack); n > 0 {
+		sIdx = p.freeStack[n-1]
+		p.freeStack = p.freeStack[:n-1]
+	} else if uint64(p.fresh) < uint64(p.capacity) {
+		sIdx = p.fresh
+		p.fresh++
+	} else {
+		stopf("R0506", pos, "insert into full pool")
+	}
+	row := p.length
+	writeVal(p.mem.buf, p.rowsOff+row*p.elemSize, p.elemType, v)
+	p.slots[sIdx].live = true
+	p.slots[sIdx].row = uint32(row)
+	p.rowToSlot[row] = sIdx
+	p.length++
+	return makeHandle(p.id, sIdx, p.slots[sIdx].gen)
+}
+
+func (p *poolObj) remove(hv Value, optTyp *Type) Value {
+	checkPool(p)
+	hid, hslot, hgen := unpackHandle(hv)
+	if hid != p.id || uint64(hslot) >= uint64(p.capacity) || !p.slots[hslot].live || p.slots[hslot].gen != hgen {
+		return makeCase(optTyp, 0, Value{})
+	}
+	s := &p.slots[hslot]
+	row := int64(s.row)
+	off := p.rowsOff + row*p.elemSize
+	old := readVal(p.mem.buf, off, p.elemType)
+	lastRow := p.length - 1
+	if row != lastRow {
+		lastOff := p.rowsOff + lastRow*p.elemSize
+		copy(p.mem.buf[off:off+p.elemSize], p.mem.buf[lastOff:lastOff+p.elemSize])
+		movedSlot := p.rowToSlot[lastRow]
+		p.rowToSlot[row] = movedSlot
+		p.slots[movedSlot].row = uint32(row)
+	}
+	p.length--
+	s.live = false
+	s.gen++
+	if s.gen != math.MaxUint32 {
+		p.freeStack = append(p.freeStack, hslot)
+	}
+	return makeCase(optTyp, 1, old)
 }
 
 func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos Pos) (*memObj, int64) {
@@ -235,6 +398,22 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		}
 		idx.lists[rec.listPtr]++
 	}
+	if rec.poolPtr != nil {
+		if idx.pools == nil {
+			idx.pools = make(map[*poolObj]int)
+		}
+		idx.pools[rec.poolPtr]++
+	}
+	if rec.poolStruct != nil {
+		for _, p := range rec.poolStruct.pools {
+			if p != nil {
+				if idx.pools == nil {
+					idx.pools = make(map[*poolObj]int)
+				}
+				idx.pools[p]++
+			}
+		}
+	}
 	if rec.view != nil {
 		if idx.views == nil {
 			idx.views = make(map[any]int)
@@ -266,6 +445,24 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 			idx.lists[rec.listPtr] = n
 		}
 	}
+	if rec.poolPtr != nil {
+		if n := idx.pools[rec.poolPtr] - 1; n <= 0 {
+			delete(idx.pools, rec.poolPtr)
+		} else {
+			idx.pools[rec.poolPtr] = n
+		}
+	}
+	if rec.poolStruct != nil {
+		for _, p := range rec.poolStruct.pools {
+			if p != nil {
+				if n := idx.pools[p] - 1; n <= 0 {
+					delete(idx.pools, p)
+				} else {
+					idx.pools[p] = n
+				}
+			}
+		}
+	}
 	if rec.view != nil {
 		if n := idx.views[rec.view] - 1; n <= 0 {
 			delete(idx.views, rec.view)
@@ -291,6 +488,18 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 		*comparisons++
 		return true
 	}
+	if rec.poolPtr != nil && idx.pools[rec.poolPtr] > 0 {
+		*comparisons++
+		return true
+	}
+	if rec.poolStruct != nil {
+		for _, p := range rec.poolStruct.pools {
+			if p != nil && idx.pools[p] > 0 {
+				*comparisons++
+				return true
+			}
+		}
+	}
 	if rec.view != nil && idx.views[rec.view] > 0 {
 		*comparisons++
 		return true
@@ -305,10 +514,31 @@ func sliceBorrowRec(sv *sliceView, isMut bool) borrowRec {
 	return borrowRec{
 		isMut:   isMut,
 		listPtr: sv.listPtr,
+		poolPtr: sv.poolPtr,
 		view:    sliceViewKey(sv),
 		mem:     sv.mem,
 		start:   sv.off,
 		end:     sv.off + sv.length*sv.elemSize,
+	}
+}
+
+func poolBorrowRec(p *poolObj, isMut bool) borrowRec {
+	return borrowRec{
+		isMut:   isMut,
+		poolPtr: p,
+		mem:     p.mem,
+		start:   p.rowsOff,
+		end:     p.rowsOff + p.capacity*p.elemSize,
+	}
+}
+
+func poolStructBorrowRec(ps *poolStructObj, isMut bool) borrowRec {
+	return borrowRec{
+		isMut:      isMut,
+		poolStruct: ps,
+		mem:        ps.mem,
+		start:      0,
+		end:        int64(len(ps.mem.buf)),
 	}
 }
 
@@ -407,6 +637,10 @@ type runStats struct {
 }
 
 func runWithAllStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, st runStats) {
+	return runWithPoolState(cp, opts, 0, 1)
+}
+
+func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, startSlotGen uint32) (stop *StopError, st runStats) {
 	allocFn, freeFn := opts.AllocArena, opts.FreeArena
 	if allocFn == nil {
 		allocFn, freeFn = osAllocArena, osFreeArena
@@ -415,14 +649,16 @@ func runWithAllStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, st r
 		freeFn = func([]byte) {}
 	}
 	ev := &evaluator{
-		globals:       make([]localSlot, len(cp.Program.Globals)),
-		virtualClock:  opts.VirtualClock,
-		replay:        opts.Replay,
-		startTime:     time.Now(),
-		stackUsed:     cp.Main.FrameCost,
-		writeLine:     opts.WriteLine,
-		allocArenaMem: allocFn,
-		freeArenaMem:  freeFn,
+		globals:        make([]localSlot, len(cp.Program.Globals)),
+		virtualClock:   opts.VirtualClock,
+		replay:         opts.Replay,
+		startTime:      time.Now(),
+		stackUsed:      cp.Main.FrameCost,
+		poolsMade:      startPoolsMade,
+		initialSlotGen: startSlotGen,
+		writeLine:      opts.WriteLine,
+		allocArenaMem:  allocFn,
+		freeArenaMem:   freeFn,
 	}
 	defer func() {
 		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps}
@@ -661,6 +897,17 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				listPtr:  lh,
 			}
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
+		case TyPoolRows:
+			pool, _ := p.ref.(*poolObj)
+			checkPool(pool)
+			sv := &sliceView{
+				mem:      pool.mem,
+				off:      pool.rowsOff,
+				elemSize: pool.elemSize,
+				length:   pool.length,
+				poolPtr:  pool,
+			}
+			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		default:
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
 			return localSlot{}, borrowRec{}
@@ -672,6 +919,10 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		}
 		checkArena(lh.mem)
 		return localSlot{ref: lh}, listBorrowRec(lh, isMut)
+	case TyPool:
+		pool, _ := p.ref.(*poolObj)
+		checkPool(pool)
+		return localSlot{ref: pool}, poolBorrowRec(pool, isMut)
 	case TyStr:
 		sv, _ := p.ref.(*strView)
 		if sv == nil {
@@ -687,8 +938,23 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			arena: ar,
 		}
 		return localSlot{ref: ar}, rec
+	case TyStruct:
+		if pt.IsPoolStruct {
+			ps, _ := p.ref.(*poolStructObj)
+			checkPoolStruct(ps)
+			return localSlot{ref: ps}, poolStructBorrowRec(ps, isMut)
+		}
+		checkArena(p.mem)
+		checkInit(p.mem)
+		rec := borrowRec{
+			isMut: isMut,
+			mem:   p.mem,
+			start: p.off,
+			end:   p.off + p.typ.Size,
+		}
+		return localSlot{mem: p.mem, off: p.off}, rec
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyStruct, TyArray, TyUnion, TyOption, TyResult, TyDistinct:
+		TyArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
 		checkArena(p.mem)
 		checkInit(p.mem)
 		rec := borrowRec{
@@ -1054,6 +1320,15 @@ func evalBinaryOp(op TokenKind, pos Pos, typ *Type, lv, rv Value) Value {
 		default:
 			panic(fmt.Sprintf("unexpected bool binary op: %d", op))
 		}
+	case typ.Kind == TyHandle:
+		switch op {
+		case TokEqEq:
+			return boolVal(bytes.Equal(lv.bytes(), rv.bytes()))
+		case TokNotEq:
+			return boolVal(!bytes.Equal(lv.bytes(), rv.bytes()))
+		default:
+			panic(fmt.Sprintf("unexpected handle binary op: %d", op))
+		}
 	case typ.Kind == TyF32:
 		return evalFloatBin(op, math.Float32frombits(uint32(lv.u)), math.Float32frombits(uint32(rv.u)),
 			func(f float32) uint64 { return uint64(math.Float32bits(f)) })
@@ -1279,9 +1554,10 @@ func formatFloat(f float64, prec int) string {
 }
 
 // sliceViewKey is the identity of a slice view in the borrow checks: the
-// view itself, except for a list seen as a slice, which counts as the list.
+// view itself, except for a list or pool rows seen as a slice, which count as
+// the list or pool.
 func sliceViewKey(sv *sliceView) any {
-	if sv.listPtr != nil {
+	if sv.listPtr != nil || sv.poolPtr != nil {
 		return nil
 	}
 	return sv

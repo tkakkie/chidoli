@@ -1,0 +1,49 @@
+// rule: 5.17, 5.16
+// expect: run
+// stdout:
+// true
+// false
+// true
+// true
+// none
+// none
+// none
+// end
+struct Body {
+    life: i64
+}
+
+fn show(o: Option[Body]) {
+    match o {
+        Some(body) {
+            print(body.life)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let none: Handle[Body] = zeroed()
+    let none2: Handle[Body] = zeroed()
+    let o: Option[Handle[Body]] = None
+    match o {
+        Some(h) {
+            print(false)
+        }
+        None {
+            print(true)
+        }
+    }
+    arena world(128) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let h = insert(mut bodies, Body{life: 10})
+        print(h == none)
+        print(h != none)
+        print(none == none2)
+        show(get(bodies, none))
+        show(set(mut bodies, none, Body{life: 20}))
+        show(remove(mut bodies, none))
+    }
+}

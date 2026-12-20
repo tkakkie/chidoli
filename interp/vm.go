@@ -181,6 +181,9 @@ func checkViewRef(kind TypeKind, ref any) {
 			internalf("access through uninitialized string")
 		}
 		checkArena(sv.mem)
+	case TyPoolRows:
+		pool, _ := ref.(*poolObj)
+		checkPool(pool)
 	default:
 		internalf("unexpected view type kind %d", kind)
 	}
@@ -244,8 +247,15 @@ func (ev *evaluator) exec() {
 					ev.checkMutReadRec(borrowRec{arena: ar})
 				}
 				ev.pushOp(Value{ref: ar})
+			case TyPool:
+				pool, _ := s.ref.(*poolObj)
+				checkPool(pool)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(poolBorrowRec(pool, false))
+				}
+				ev.pushOp(Value{ref: pool})
 			case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-				TyStruct, TyArray, TyUnion, TyOption, TyResult, TyDistinct:
+				TyStruct, TyArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
 				checkArena(s.mem)
 				if ev.mutBorrows.count > 0 {
 					ev.checkMutReadMem(s.mem, s.off, s.off+ins.typ.Size)
@@ -369,9 +379,35 @@ func (ev *evaluator) exec() {
 		case opPlaceField:
 			p := &ev.places[len(ev.places)-1]
 			f := p.typ.Fields[ins.arg]
-			p.off += f.Offset
-			p.typ = f.Type
-			p.ref = nil
+			if p.typ.IsPoolStruct {
+				ps, _ := p.ref.(*poolStructObj)
+				checkPoolStruct(ps)
+				if f.Type.Kind == TyPool {
+					p.mem = nil
+					p.off = 0
+					p.ref = ps.pools[ins.arg]
+				} else {
+					p.mem = ps.mem
+					p.off = f.Offset
+					p.ref = nil
+				}
+				p.typ = f.Type
+				p.whole = false
+			} else {
+				p.off += f.Offset
+				p.typ = f.Type
+				p.ref = nil
+				p.whole = false
+			}
+
+		case opPlacePoolRows:
+			p := &ev.places[len(ev.places)-1]
+			pool, _ := p.ref.(*poolObj)
+			checkPool(pool)
+			p.typ = ins.typ
+			p.mem = nil
+			p.off = 0
+			p.ref = pool
 			p.whole = false
 
 		case opCheckPlaceIndexBase:
@@ -386,8 +422,11 @@ func (ev *evaluator) exec() {
 				if base.list != nil && base.listIdx >= base.list.length {
 					internalf("access to list element %d past length %d", base.listIdx, base.list.length)
 				}
+				if base.pool != nil && base.poolRow >= base.pool.length {
+					internalf("access to pool row %d past length %d", base.poolRow, base.pool.length)
+				}
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
-				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, list: base.list, listIdx: base.listIdx})
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, list: base.list, listIdx: base.listIdx, pool: base.pool, poolRow: base.poolRow})
 			case TySlice:
 				sv := base.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -396,6 +435,10 @@ func (ev *evaluator) exec() {
 				lh := base.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
 				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemSize, typ: base.typ.Elem, list: lh, listIdx: idx})
+			case TyPoolRows:
+				pool := base.ref.(*poolObj)
+				idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
+				ev.pushPlace(placeRef{mem: pool.mem, off: pool.rowsOff + idx*pool.elemSize, typ: base.typ.Elem, pool: pool, poolRow: idx})
 			case TyStr:
 				sv := base.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -422,6 +465,9 @@ func (ev *evaluator) exec() {
 			checkArena(p.mem)
 			if p.list != nil && p.listIdx >= p.list.length {
 				internalf("assignment to list element %d past length %d", p.listIdx, p.list.length)
+			}
+			if p.pool != nil && p.poolRow >= p.pool.length {
+				internalf("assignment to pool row %d past length %d", p.poolRow, p.pool.length)
 			}
 			if ev.mutBorrows.count > 0 {
 				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
@@ -476,6 +522,13 @@ func (ev *evaluator) exec() {
 					ev.checkMutReadRec(strBorrowRec(sv, false))
 				}
 				ev.pushOp(Value{u: uint64(sv.length)})
+			case TyPoolRows:
+				pool, _ := p.ref.(*poolObj)
+				checkPool(pool)
+				if ev.mutBorrows.count > 0 {
+					ev.checkMutReadRec(poolBorrowRec(pool, false))
+				}
+				ev.pushOp(Value{u: uint64(pool.length)})
 			default:
 				internalf("unexpected .len receiver type kind %d", p.typ.Kind)
 			}
@@ -545,11 +598,27 @@ func (ev *evaluator) exec() {
 			}
 
 		case opNewComposite:
-			ev.pushOp(Value{ref: make([]byte, ins.typ.Size)})
+			if ins.typ.IsPoolStruct {
+				ev.pushOp(Value{ref: &poolStructObj{
+					mem:   &memObj{buf: make([]byte, ins.typ.Size)},
+					pools: make([]*poolObj, len(ins.typ.Fields)),
+				}})
+			} else {
+				ev.pushOp(Value{ref: make([]byte, ins.typ.Size)})
+			}
 
 		case opStorePart:
 			v := ev.popOp()
-			writeVal(ev.operands[len(ev.operands)-1].bytes(), int64(ins.arg), ins.typ, v)
+			dst := ev.operands[len(ev.operands)-1]
+			if ps, ok := dst.ref.(*poolStructObj); ok {
+				if ins.typ.Kind == TyPool {
+					ps.pools[ins.arg2] = v.ref.(*poolObj)
+				} else {
+					writeVal(ps.mem.buf, int64(ins.arg), ins.typ, v)
+				}
+			} else {
+				writeVal(dst.bytes(), int64(ins.arg), ins.typ, v)
+			}
 
 		case opPushArgVal:
 			ev.pushArg(ev.newValueSlot(ins.typ, ev.popOp()))
@@ -876,6 +945,59 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		checkArena(sv.mem)
 		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
 		ev.pushOp(boolVal(isValidUTF8(bytes)))
+
+	case CallAllocPool:
+		n := int64(ev.popOp().u)
+		slot := ev.popArg()
+		pool := ev.allocPool(slot.ref.(*arenaObj), n, ins.typ.Elem, ins.pos)
+		ev.pushOp(Value{ref: pool})
+
+	case CallInsert:
+		v := ev.popOp()
+		pool := ev.popArg().ref.(*poolObj)
+		ev.pushOp(pool.insert(v, ins.pos))
+
+	case CallGet:
+		hv := ev.popOp()
+		pool := ev.popArg().ref.(*poolObj)
+		checkPool(pool)
+		hid, hslot, hgen := unpackHandle(hv)
+		if hid != pool.id || uint64(hslot) >= uint64(pool.capacity) || !pool.slots[hslot].live || pool.slots[hslot].gen != hgen {
+			ev.pushOp(makeCase(ins.typ, 0, Value{}))
+			return
+		}
+		row := int64(pool.slots[hslot].row)
+		val := readVal(pool.mem.buf, pool.rowsOff+row*pool.elemSize, pool.elemType)
+		ev.pushOp(makeCase(ins.typ, 1, val))
+
+	case CallSet:
+		v := ev.popOp()
+		hv := ev.popOp()
+		pool := ev.popArg().ref.(*poolObj)
+		checkPool(pool)
+		hid, hslot, hgen := unpackHandle(hv)
+		if hid != pool.id || uint64(hslot) >= uint64(pool.capacity) || !pool.slots[hslot].live || pool.slots[hslot].gen != hgen {
+			ev.pushOp(makeCase(ins.typ, 0, Value{}))
+			return
+		}
+		row := int64(pool.slots[hslot].row)
+		off := pool.rowsOff + row*pool.elemSize
+		old := readVal(pool.mem.buf, off, pool.elemType)
+		writeVal(pool.mem.buf, off, pool.elemType, v)
+		ev.pushOp(makeCase(ins.typ, 1, old))
+
+	case CallRemove:
+		hv := ev.popOp()
+		pool := ev.popArg().ref.(*poolObj)
+		ev.pushOp(pool.remove(hv, ins.typ))
+
+	case CallHandleAt:
+		iv := ev.popOp()
+		pool := ev.popArg().ref.(*poolObj)
+		checkPool(pool)
+		idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
+		sIdx := pool.rowToSlot[idx]
+		ev.pushOp(makeHandle(pool.id, sIdx, pool.slots[sIdx].gen))
 
 	default:
 		panic(fmt.Sprintf("unexpected CallKind: %d", ins.callKind))
