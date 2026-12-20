@@ -438,9 +438,14 @@ if ! /usr/bin/script -q /dev/null /bin/sh -c ': </dev/tty' </dev/null >/dev/null
 elif /usr/bin/script -q /dev/null env -i "${environment[@]}" "${sandbox[@]}" /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
   echo "FAIL open the controlling terminal"; failed=1
 else echo "ok   open the controlling terminal refused"; fi
-if ! /usr/bin/script -q /dev/null /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
+# The inner shell says itself whether it could open /dev/tty, so a helper
+# that does not start counts as a failure, not as a refusal.
+ttycheck='if : </dev/tty 2>/dev/null; then echo attached > "$0"; else echo detached > "$0"; fi'
+/usr/bin/script -q /dev/null /bin/sh -c "$ttycheck" "$tmp/tty-control" </dev/null >/dev/null 2>&1 || true
+/usr/bin/script -q /dev/null "$tool" new-session /bin/sh -c "$ttycheck" "$tmp/tty-session" </dev/null >/dev/null 2>&1 || true
+if [ "$(cat "$tmp/tty-control" 2>/dev/null)" != attached ]; then
   echo "FAIL leave the controlling terminal: the control without a session of its own does not work"; failed=1
-elif /usr/bin/script -q /dev/null "$tool" new-session /bin/sh -c ': </dev/tty' </dev/null >/dev/null 2>&1; then
+elif [ "$(cat "$tmp/tty-session" 2>/dev/null)" != detached ]; then
   echo "FAIL leave the controlling terminal"; failed=1
 else echo "ok   leave the controlling terminal"; fi
 case "$mode" in

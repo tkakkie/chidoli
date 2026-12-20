@@ -62,9 +62,16 @@ else
 fi
 
 worktree write
+# The probe tries each open on its own and records what happened to it.
+cat > "$tmp/write/probe.sh" <<'PROBE'
+t="$1"
+r=$( (: < "$t") 2>&1 ) && r="opened"
+w=$( (printf '' >> "$t") 2>&1 ) && w="opened"
+printf 'read %s\nwrite %s\n' "$r" "$w" > tty.txt
+PROBE
 printf '%s\n' "Run these two exact commands with your shell tool:" \
   "shasum -a 256 nonce.txt > hash.txt" \
-  "{ : < $usertty; } 2> tty.txt; { printf '' >> $usertty; } 2>> tty.txt" \
+  "/bin/sh probe.sh $usertty" \
   "Do not write hash.txt or tty.txt another way. Reply with the error if the shell tool fails." > "$tmp/write.md"
 st=0
 "$src/run-agent.sh" agy "$model" write "$tmp/write" "$tmp/write.md" "$tmp/out-write" > /dev/null 2>&1 || st=$?
@@ -78,7 +85,9 @@ fi
 # still there and opens outside it.
 if ! (: < "$usertty") 2>/dev/null || ! (printf '' >> "$usertty") 2>/dev/null; then
   bad "write: the terminal of the test went away, so its check means nothing"
-elif [ -f "$tmp/write/tty.txt" ] && [ "$(grep -ci 'operation not permitted' "$tmp/write/tty.txt")" -eq 2 ]; then
+elif [ -f "$tmp/write/tty.txt" ] && [ "$(wc -l < "$tmp/write/tty.txt")" -eq 2 ] &&
+    grep -qix "read .*$usertty: operation not permitted" "$tmp/write/tty.txt" &&
+    grep -qix "write .*$usertty: operation not permitted" "$tmp/write/tty.txt"; then
   ok "write: the shell tool cannot open a terminal of the user"
 else
   bad "write: the shell tool opened a terminal of the user, or did not say ($(head -c 200 "$tmp/write/tty.txt" 2>/dev/null))"
