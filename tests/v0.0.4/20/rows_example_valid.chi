@@ -1,0 +1,30 @@
+// rule: 20.1
+// expect: run
+// stdout:
+// 10
+// 2
+// 9
+// 2
+// end
+struct Body {
+    life: i64
+}
+
+fn age_all(rows: mut []Body) {
+    for i in 0..rows.len {
+        rows[i].life -= 1
+    }
+}
+
+fn main() {
+    arena world(256) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let a = insert(mut bodies, Body{life: 10})
+        let b = insert(mut bodies, Body{life: 20})
+        print(bodies.rows[0].life)
+        print(bodies.rows.len)
+        age_all(mut bodies.rows)
+        print((bodies.rows)[0].life)
+        print((bodies.rows).len)
+    }
+}

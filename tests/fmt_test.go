@@ -60,6 +60,8 @@ func nonCanonicalEntryExists(path string) bool {
 // check a .len target (phase 5 of 13.3), not target/argument shape (phase 3).
 var phase5LenE5008 = map[string]bool{
 	"03/mut_arg_array_len.chi":         true,
+	"03/rows_len_assign_e5008.chi":     true,
+	"03/rows_len_mut_arg_e5008.chi":    true,
 	"07/assign_array_len.chi":          true,
 	"07/assign_array_len_chain.chi":    true,
 	"07/assign_array_len_compound.chi": true,

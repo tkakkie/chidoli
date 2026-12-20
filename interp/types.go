@@ -26,6 +26,9 @@ const (
 	TyOption
 	TyResult
 	TyDistinct
+	TyPool
+	TyHandle
+	TyPoolRows
 )
 
 type StructField struct {
@@ -55,6 +58,8 @@ type Type struct {
 	PayloadOff int64
 	// Base is the type after `distinct` (5.15).
 	Base *Type
+	// IsPoolStruct is true for a struct with at least one Pool[T] field (5.9).
+	IsPoolStruct bool
 }
 
 var (
@@ -106,6 +111,18 @@ func NewListType(elem *Type) *Type {
 	return &Type{Kind: TyList, Elem: elem, Size: 24, Align: 1}
 }
 
+func NewPoolType(elem *Type) *Type {
+	return &Type{Kind: TyPool, Elem: elem, Size: 40, Align: 8}
+}
+
+func NewHandleType(elem *Type) *Type {
+	return &Type{Kind: TyHandle, Elem: elem, Size: 12, Align: 4}
+}
+
+func NewPoolRowsType(elem *Type) *Type {
+	return &Type{Kind: TyPoolRows, Elem: elem, Size: 0, Align: 1}
+}
+
 func roundUp(n, align int64) int64 {
 	if rem := n % align; rem != 0 {
 		return n + align - rem
@@ -116,8 +133,12 @@ func roundUp(n, align int64) int64 {
 func ComputeStructLayout(name string, fields []StructField) *Type {
 	var offset int64
 	var maxAlign int64 = 1
+	var isPoolStruct bool
 	laid := make([]StructField, len(fields))
 	for i, f := range fields {
+		if f.Type.Kind == TyPool {
+			isPoolStruct = true
+		}
 		a := f.Type.Align
 		if a > maxAlign {
 			maxAlign = a
@@ -126,7 +147,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		laid[i] = StructField{Name: f.Name, Type: f.Type, Offset: offset}
 		offset += f.Type.Size
 	}
-	return &Type{Kind: TyStruct, Name: name, Size: roundUp(offset, maxAlign), Align: maxAlign, Fields: laid}
+	return &Type{Kind: TyStruct, Name: name, Size: roundUp(offset, maxAlign), Align: maxAlign, Fields: laid, IsPoolStruct: isPoolStruct}
 }
 
 // newTaggedType lays out a union, Option or Result as 5.5 says: a 4-byte tag,
@@ -199,9 +220,14 @@ func (t *Type) storage() storage {
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool:
 		return storeScalar
-	case TyStruct, TyArray, TyUnion, TyOption, TyResult:
+	case TyStruct:
+		if t.IsPoolStruct {
+			return storeRef
+		}
 		return storeBytes
-	case TySlice, TyList, TyStr, TyArena:
+	case TyArray, TyUnion, TyOption, TyResult, TyHandle:
+		return storeBytes
+	case TySlice, TyList, TyStr, TyArena, TyPool, TyPoolRows:
 		return storeRef
 	case TyDistinct:
 		return t.Base.storage()
@@ -215,7 +241,7 @@ func (t *Type) IsSigned() bool {
 	case TyI8, TyI16, TyI32, TyI64:
 		return true
 	case TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult:
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
 		return false
 	case TyDistinct:
 		return t.Base.IsSigned()
@@ -229,7 +255,7 @@ func (t *Type) IsUnsigned() bool {
 	case TyU8, TyU16, TyU32, TyU64:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult:
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
 		return false
 	case TyDistinct:
 		return t.Base.IsUnsigned()
@@ -247,7 +273,7 @@ func (t *Type) IsFloat() bool {
 	case TyF32, TyF64:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult:
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
 		return false
 	case TyDistinct:
 		return t.Base.IsFloat()
@@ -266,7 +292,7 @@ func (t *Type) IsView() bool {
 	case TySlice, TyList, TyStr:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TyArena,
-		TyUnion, TyOption, TyResult, TyDistinct:
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -279,7 +305,7 @@ func (t *Type) IsTagged() bool {
 	case TyUnion, TyOption, TyResult:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray,
-		TySlice, TyList, TyStr, TyArena, TyDistinct:
+		TySlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
