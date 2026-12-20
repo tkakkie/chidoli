@@ -1,0 +1,12 @@
+// rule: 9.6, 13.3
+// expect: compile-error E4001 line 10 column 15
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(1024) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        print(bodies)
+    }
+}

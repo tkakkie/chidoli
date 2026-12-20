@@ -1,0 +1,27 @@
+// rule: 8.7, 20.2
+// expect: compile-error E5009 line 23 column 33
+struct Enemy {
+    life: i64
+}
+
+struct Bullet {
+    speed: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    bullets: Pool[Bullet]
+}
+
+fn pick(a: mut Arena) -> i64 {
+    return 4
+}
+
+fn main() {
+    arena storage(1024) {
+        var world = World{
+            enemies: alloc_pool(mut storage, pick(mut storage)),
+            bullets: alloc_pool(mut storage, 4),
+        }
+    }
+}
