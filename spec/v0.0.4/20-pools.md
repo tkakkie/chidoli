@@ -1,6 +1,6 @@
 # 20. Pools
 
-The types of pools and handles are in 5.17, their operations in 10.10.
+The types of pools and handles are in 5.17, their operations in 10.10, the checks of loops over their rows in 8.8.
 
 **20.1** Rows. The only field of a pool `b` is `rows`, its elements in row order (5.17); any
 other field, `len` included, is E4005. `b.rows` is a place rooted where `b`
@@ -46,3 +46,32 @@ Rejected (E4030): `print(World{enemies: alloc_pool(mut storage, 4), score: 0}.sc
 
 `n` in `alloc_pool` expects `i64` and the `i` of `handle_at` is an index
 (6.2).
+
+**20.4** Translation to C. The runtime keeps a `uint32_t` number of the pools made, 0 at
+the start. In a pool, `rows` is the address of its row 0, `len` the number of
+its elements, `cap` its capacity and `id` its pool id; `slots` is the address
+of its slot table, `cap` entries of the struct `chd_slot` of 12 bytes and
+alignment 4, which the runtime uses, with `free` and `fresh`, to keep the
+generation of each slot, whether it holds an element and in which row, the
+slot of each row, which slots are free in the order of 10.10, and which are
+retired. Pools never share entries, and the generated code reads none of them
+itself.
+
+- `alloc_pool(mut a, n)`: evaluate the arguments into temporaries; check that
+  `n` is not negative (R0501). In `int64_t` temporaries, without changing the
+  arena: `s` is `a->used` rounded up to a multiple of 8; stop with R0503 if
+  `s > a->cap` or `n > (a->cap - s) / 12`; `r` is `s + n * 12` rounded up to a
+  multiple of 8; stop with R0503 if `r > a->cap` or
+  `n > (a->cap - r) / sizeof(T)`. Then check that the number of pools made is
+  less than 4,294,967,295 (R0507). Only then set `a->used` to
+  `r + n * sizeof(T)`, add 1 to the number of pools made, and give the pool
+  `{(T *)(a->base + r), (chd_slot *)(a->base + s), 0, n, number, ...}` with
+  every slot free, never used and of the generation 1. Because of the checks,
+  nothing here overflows, and since an arena has at most 1 GiB (11.6), `n` and
+  every slot and row number fit in a `uint32_t`.
+- `insert`, `get`, `set`, `remove` and `handle_at` evaluate their arguments
+  into temporaries in order, the pool to a pointer, and then call a function
+  of the runtime that does what 10.10 says, with `chd_stop` for R0506 and
+  R0201. An element is moved with plain C assignment.
+
+The example of 10.10 applies to this translation.
