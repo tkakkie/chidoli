@@ -143,7 +143,7 @@ that is not an unsigned integer, which is E4015 (6.6):
 | `&` `\|` `^` | Integer | Same type |
 | unary `~` | Integer | Same type |
 | `<<` `>>` | Left: integer. Right: unsigned integer | Left type |
-| `==` `!=` | Integer, float or `bool` | `bool` |
+| `==` `!=` | Integer, float, `bool` or a handle type (5.17) | `bool` |
 | `<` `<=` `>` `>=` | Integer or float | `bool` |
 | `and` `or` `not` | `bool` | `bool` |
 
@@ -357,7 +357,7 @@ Rejected (E4008): `Particle{y: 0.0, x: 0.0, vx: 1.0, vy: 1.0}`. Rejected
 have exactly as many elements as the type's length; otherwise error **E4018**.
 With no expected type, its type is `[n]T` where `n` is the element count and
 `T` is the first element's type (6.2); an empty `[]` with no expected type is
-error **E4009**. If `T` would be a view type or `Arena`, that is error **E4020** at
+error **E4009**. If `T` would not be a value type (5.9), that is error **E4020** at
 the `[`, and the elements have an unknown expected type (13.3), so `["a"]`, and `[now]` with a slice `now`, have E4020 only. With an expected type that is not an array type, an array
 literal, empty or not, is error **E4001** at its `[`. After E4018 or this
 E4001 no element is checked against an element type (13.3):

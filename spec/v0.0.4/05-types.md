@@ -14,7 +14,7 @@ is error **E4013**. Field names within a struct must be distinct (**E3002**).
 A field with E3002 is not a field of the struct: its type is still
 checked, but it takes no part in anything about the struct, which sees
 only the fields without E3002: containment (5.4), size and layout (5.5),
-explicit copies (5.7), literals (6.15) and field access.
+explicit copies (5.7), whether it is a pool struct (5.9), literals (6.15) and field access.
 
 Accepted: `Point` in 8.2. Rejected: `struct Empty {}` (E4013), and (E3002,
 at the second `x`):
@@ -43,7 +43,9 @@ Rejected: `[-1]i32` (E4010), `[true]i32` (E4010), `[1 / 0]i32` (E7001), `[1 / 0 
 
 **5.4** A struct or union may not contain itself, directly or through fields,
 payloads, array elements and the types in `Option` and `Result`: error **E4011**. (A cycle that passes through a global constant is
-E7003, see 6.10.)
+E7003, see 6.10.) A handle does not contain its element (5.17), so a field
+of type `Handle[Body]` or `Option[Handle[Body]]` in `Body` makes no such
+cycle.
 
 Accepted:
 
@@ -87,6 +89,7 @@ way:
 | struct | see below | largest field alignment |
 | union, `Option[T]`, `Result[T, E]` | see below | the larger of 4 and the largest payload alignment |
 | distinct type | as the type after `distinct` | the same |
+| `Handle[T]` | 12 | 4 |
 
 A struct's fields are placed in declaration order; each field starts at the
 smallest offset at or after the end of the previous field that is a multiple
@@ -103,12 +106,17 @@ with `Ok(T)` and `Err(E)`, in this order.
 
 So `Option[u8]` has the size 8 and the alignment 4, and `Option[f64]` 16 and 8.
 
+A handle is three `u32` values in this order: the pool id, the slot and the
+generation (5.17). Its size and alignment do not depend on `T`.
+
 **5.6** Size and depth limits. A value type (5.9) whose size exceeds 16 MiB (16,777,216
 bytes), or whose depth exceeds 1,000, is error **E4012**. The depth of a primitive type
 or a distinct type is 0, that of an array type one more than the depth of its element type, and
 that of a struct, a union, an `Option` or a `Result` one more than the largest depth among the types of its fields
-or payloads (1 for a union without payloads).
-The other types have no such limit, but the element type of a slice or list does, as a
+or payloads (1 for a union without payloads). A handle type has the depth 0 and the size 12.
+A pool struct (5.9) is checked as a value type too, with each field of a pool
+type counted with the size 40, the alignment 8 and the depth 0 (5.11).
+The other types have no such limit, but the element type of a slice, list or pool does, as a
 value type.
 
 The error is reported only for the innermost such type, at the anchor of 13.3: a struct
@@ -124,18 +132,19 @@ other one a field of the type before it. Rejected (E4012): with them, a struct `
 with a field of type `S1000` (at its name), `[1]S1000` (at the `[`), and `let a = Some(s)` with `s: S1000` (at `Some`). A
 parameter of type `ref []S1000` is accepted.
 
-**5.7** Explicit-copy types. A type is an **explicit-copy type** if it is an
+**5.7** Explicit-copy types. A value type (5.9) is an **explicit-copy type** if it is an
 array type, a struct with a field of an explicit-copy type, or a union, `Option`
 or `Result` if the payload of any of its cases has one. The type alone decides, not
-the case that a value has. Copying rules
+the case that a value has. A handle type is never one, whatever its `T`, and no
+other type is one. Copying rules
 are in section 9.
 
 **5.8** Two types are the same only if they have the same name (structs, unions, distinct types,
 primitives, `str` and `Arena`), are both arrays with the same length and the same element
-type, are both slices or both lists with the same element type, or are both `Option` or both `Result` with
+type, are both slices, both lists, both pools or both handles with the same element type, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
 
-**5.9** Kinds of types. The primitive types, structs, arrays, unions, distinct types, `Option[T]` and `Result[T, E]` are **value
+**5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, `Option[T]`, `Result[T, E]` and `Handle[T]` are **value
 types**. Slices, lists and `str` are **view types**: a value of one refers to
 elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
 a call, in an array (6.20).
@@ -147,18 +156,26 @@ a call, in an array (6.20).
 - `str` is a string: a fixed number of bytes that are always valid UTF-8
   (5.12) and never change.
 
-`Arena` is neither kind: a value of it exists only as the name of an `arena`
+`Pool[T]` is a pool: a fixed capacity, and from 0 to that many elements of
+type `T`, each reached by a handle (5.17). A struct with a field of a pool
+type is a **pool struct**. Pools and pool structs are **managed types**:
+they are never copied, assigned or returned. Each pool lives as long as the
+arena it was taken from (10.10), so a pool struct, whose pools may come from
+several arenas, cannot outlive any of them.
+
+`Arena` is none of these kinds: a value of it exists only as the name of an `arena`
 statement (7.9) and is passed on as `mut`.
 
 **5.10** Where a type may stand:
 
 | Position | Types allowed |
 | --- | --- |
-| Element of an array, slice or list; struct field; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; result of a function; global constant; parameter without a mode | Value types |
+| Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; result of a function; global constant; parameter without a mode | Value types |
+| Struct field | Value types and pools |
 | After `distinct`; parameter or result of an external function | Primitive types |
-| `let` or `var` in a function | Value types and view types |
-| Parameter with `ref` | Value types and view types |
-| Parameter with `mut` | Value types, slices, lists and `Arena` |
+| `let` or `var` in a function | Value types, view types and managed types |
+| Parameter with `ref` | Value types, view types and managed types |
+| Parameter with `mut` | Value types, slices, lists, `Arena` and managed types |
 
 Any other type written there is error **E4020**, reported at the first token of
 that type. An array literal whose type is not written is checked in 6.16.
@@ -170,8 +187,18 @@ Rejected (E4020): `fn total(scores: []i32) {`, `fn f(a: ref Arena) {`,
 `near: List[i64]`, and `var grid: [][]i32 = alloc_zeroed(mut a, 8)` at the
 second `[`.
 
-**5.11** A view type has a size of its own, used
-by 11.3 only: 16 bytes for `[]T` and `str`, 24 for `List[T]`. The
+Accepted, with `World` a pool struct: `fn plan(bodies: ref Pool[Body]) {`,
+`fn spawn(world: mut World) {`, a struct field `enemies: Pool[Enemy]`, a
+struct field `target: Handle[Enemy]`.
+Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
+`var p: Pool[List[i32]] = alloc_pool(mut a, 4)` at `List`, a field
+`worlds: Pool[World]` at `World`, a field `world: World`, and
+`var o: Option[World]` at `World`.
+
+**5.11** A view type and a managed type have a size of their own, used
+by 11.3 only, and for a pool struct also by 5.6: 16 bytes for `[]T` and `str`, 24 for `List[T]`, 40 for
+`Pool[T]`, and for a pool struct the size of 5.5 with each field of a pool
+type counted with the size 40 and the alignment 8. The
 elements are not part of it.
 
 **5.12** Strings. A `str` is the value of a string literal (2.14), whose bytes exist
@@ -303,8 +330,41 @@ In a constant expression (6.9) a `case_value`, `Some`, `None`, `Ok`, `Err` and
 the conversions of 5.15 are allowed too, if their parts are; `ok_or` is not (E7002), and a call of `None`, with any number of arguments, is E3005 as anywhere else.
 The zero value of a union, for `zeroed()` and `alloc_zeroed`, is its first
 declared case, with the zero value of the payload if it has one. So the zero value of an `Option` is `None`, and that of
-a `Result[T, E]` is `Ok` with the zero value of `T`. The zero value of a distinct type is that of its base type.
+a `Result[T, E]` is `Ok` with the zero value of `T`. The zero value of a distinct type is that of its base type,
+and that of a handle the handle whose three parts are 0 (5.17).
 
 Accepted: `let start: Option[i64] = None`, `let unit = Meters(1.0)` and
 `let item = Some(1)` at top level. Rejected there: `let r: Result[i64, i64] = ok_or(start, 1)`
 (E7002 at `ok_or`).
+
+**5.17** Pools and handles. A pool has a **pool id**, a capacity and as many
+**slots** as its capacity, numbered from 0. Its elements are its **rows**, numbered
+from 0 in row order; each element is held by one slot. Each slot has a
+**generation**, a `u32` from 1 on. A `Handle[T]` holds a pool id, the number
+of a slot and a generation (5.5). It **finds** an element of a pool when its
+pool id is that of the pool, its slot is one of the pool's slots, the slot
+holds an element, and its generation is that of the slot; otherwise it is
+**stale** for that pool. How pool ids, slots and generations are given out is
+in 10.10. No pool has the pool id 0, so the zero value of a handle, all three
+parts 0, finds nothing.
+
+A handle has no fields: `h.slot` is E4005 (6.11). Two handles of the same
+type can be compared with `==` and `!=`, which compare all three parts (6.4).
+`T` is a value type (5.10), so a handle may stand anywhere a value type may,
+also in the type of its own element and in cycles (5.4).
+
+Accepted, with a struct `Body` and `h: Handle[Body]`:
+`let none: Handle[Body] = zeroed()`, `h == none`,
+`let o: Option[Handle[Body]] = None`, and:
+
+```text
+struct Body {
+    life: i64
+    parent: Option[Handle[Body]]
+}
+
+fn main() {}
+```
+
+Rejected: `h.slot` (E4005), `h < none` (E4002), `h == 0` (E4001 at `0`),
+`var g: Handle[List[i32]]` (E4020 at `List`).

@@ -46,7 +46,7 @@ Accepted: `let c = copy(a)`, `print(a.items[0])` (an `i32` read through `a`),
 
 **9.4** `copy(x)` returns a copy of `x`. `x` must be a place of an
 explicit-copy type, possibly in parentheses (`copy((a))` is accepted). A
-place of a view type or an arena is E6003 (9.6). Any
+place of a view type, an arena or a managed type is E6003 (9.6). Any
 other argument is error **E6002** ("unnecessary copy"), including a value that
 is not a place, such as `copy(make_bag())`.
 
@@ -62,18 +62,20 @@ E4009 only.
 array literal, `zeroed()`, `filled(...)`, `select(...)`, and fields or
 elements of those — are used without `copy`.
 
-**9.6** Views and arenas are never copied. Using a place of a view type or of
-type `Arena` as a value is error **E6003**, in the positions of 9.3 and with
+**9.6** Views, arenas and managed types (5.9) are never copied. Using a place of a view type,
+of type `Arena` or of a managed type as a value is error **E6003**, in the positions of 9.3 and with
 its exceptions, and as the operand of `copy`: a place whose type does not fit
 has the error of its position (E4001 for `print(now)` with a slice, E4023 after
 `match`, E4027 before `?`), and one whose expected type is unknown
 has no error. It keeps its type there, as with E6001.
 Passing it to a parameter with a mode is not such a use (6.20), nor is reading
-an element or the length.
+an element or the length, nor reading a field of a pool struct whose type is
+not a pool.
 
 Two names therefore never refer to the same elements, except through a borrow
 (6.20) or in string literals, which never change.
 
-Accepted: `let first = now[0]`, `draw(now)` with `fn draw(boids: ref []Boid)`.
+Accepted: `let first = now[0]`, `draw(now)` with `fn draw(boids: ref []Boid)`,
+`print(world.score)` with `world` a pool struct with a field `score: i64`.
 Rejected (E6003): `let other = now`, `let other: []Boid = copy(now)`, both at
-`now`.
+`now`; `copy(world)` and `copy(world.enemies)`, at `world`.
