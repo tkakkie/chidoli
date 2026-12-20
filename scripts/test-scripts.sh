@@ -1131,18 +1131,24 @@ for ll in $later/sub/a.in $later/sub/a.out tests/v0.0.3/15/a.in tests/v0.0.3/15/
   rm "$ll"
 done
 # Any later version, with no change to the script.
-for v in v0.0.4 v0.0.10 v0.1.0 v1.0.0 v10.20.30; do
+for v in v0.0.4 v0.0.10 v0.1.0 v1.0.0 v1.0.1 v10.20.30; do
   mkdir -p tests/$v/16; cp $pairs/a.in tests/$v/16/a.in; cp $pairs/a.in tests/$v/16/a.out
   expect 0 "languages: the pairs of a later version ($v)" $C
   git add tests/$v/16
   expect 0 "languages: the pairs of a later version, tracked ($v)" $C
 done
+for ll in "two words.in" a.b.out "a"$'\n'"b.in"; do
+  cp $pairs/a.in "tests/v0.0.4/16/$ll"
+  expect 0 "languages: any name of a pair (${ll//$'\n'/\\n})" $C
+  rm "tests/v0.0.4/16/$ll"
+done
 mkdir -p tests/v0.0.4/16/sub tests/v0.0.4/15 tests/v0.0.4/160 tests/v0.0.4/016 tests/v0.0.0/16 \
   tests/v0.0.04/16 tests/v00.0.4/16 tests/v0.0.4x/16 tests/v0.0/16 tests/v0.0.4.1/16 tests/0.0.4/16 \
-  tests/x/v0.0.4/16 x/tests/v0.0.4/16
+  tests/v0x0x4/16 tests/v0/0/4/16 tests/x/v0.0.4/16 x/tests/v0.0.4/16
 for ll in tests/v0.0.4/16/sub/a.in tests/v0.0.4/15/a.out tests/v0.0.4/160/a.in tests/v0.0.4/016/a.out \
   tests/v0.0.4/a.in tests/v0.0.0/16/a.in tests/v0.0.04/16/a.out tests/v00.0.4/16/a.in tests/v0.0.4x/16/a.out \
-  tests/v0.0/16/a.in tests/v0.0.4.1/16/a.out tests/0.0.4/16/a.in tests/x/v0.0.4/16/a.out x/tests/v0.0.4/16/a.in; do
+  tests/v0.0/16/a.in tests/v0.0.4.1/16/a.out tests/0.0.4/16/a.in tests/v0x0x4/16/a.in tests/v0/0/4/16/a.out \
+  tests/x/v0.0.4/16/a.out x/tests/v0.0.4/16/a.in; do
   cp $pairs/a.in "$ll"
   expect 1 "languages: a pair's ending elsewhere ($ll)" $C
   rm "$ll"
