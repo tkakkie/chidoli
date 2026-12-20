@@ -27,8 +27,8 @@ build say `--no-cache` themselves.
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section of any version is listed,
   because the compiler keeps that limit from v0.0.2 on. The v0.0.3 ones, for
-  unions, `Option`, `Result` and `Some`, run when at least one test of the
-  current version's `05/` section is listed. It
+  unions, `Option`, `Result` and `Some`, run when at least one test of a `05/`
+  section of v0.0.3 or later is listed. It
   includes the generated rule 12.6 limit tests in `limits_test.go` when at
   least one test of a `12/` section of any version is listed, the `chidoli
   check` limit tests in `limits_test.go` when such a test and `check` are both
