@@ -134,23 +134,13 @@ func (c *checker) statement(stmt ast.Stmt) {
 					c.error(anchor(n.Start), "E4001", "range bounds must be integers", "")
 				}
 			}
-			if c.checks != nil && t != unknown {
-				proof = c.rangeBounds(n)
-			}
-			c.declareLocal(n.Counter, t, nil)
-			if counter := c.locals[n.Counter.Text]; counter != nil && len(c.localNames) > mark {
-				counter.rangeProof = proof
-			}
+			proof = c.declareRangeCounter(n, t)
 			c.bodyInfo.counters[n] = t
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}
 		c.block(n.Body)
-		if proof != nil && proof.view != nil && proof.view.mutUses == proof.mutUses {
-			for _, at := range proof.listIndices {
-				delete(c.checks, at)
-			}
-		}
+		c.finishRange(proof)
 		c.leaveScope(mark)
 	case *ast.Jump:
 		switch n.Keyword {
@@ -260,9 +250,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 	if !base.known() || !i.known() {
 		return invalid()
 	}
-	if c.checks != nil {
-		c.planIndex(n, base, i)
-	}
+	c.planIndex(n, base, i)
 	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ.kind == stringKind}
 }
 
@@ -300,10 +288,7 @@ func (c *checker) assignment(n *ast.Assign) {
 	default:
 		panic("unexpected assignment operator")
 	}
-	if c.checks != nil && left.known() && n.Op.Kind != "=" {
-		op := lexer.Kind(strings.TrimSuffix(string(n.Op.Kind), "="))
-		c.planArithmetic(n.Op.Position, op, left.typ, n.Value)
-	}
+	c.planAssignment(n, left)
 }
 
 func (c *checker) shiftAmount(op lexer.Token, node ast.Expr) expression {
