@@ -41,10 +41,10 @@ built-in and conversion call that is checked (a discarded one is only E4017,
 arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
 error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
-unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)` or `alloc_list(...)`
+unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)` or `alloc_pool(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is not an array is error
-**E4001**, as is `select` with one that is a view type, and one of the `alloc_`
-functions whose expected type is not the kind of view it gives. These are wrong
+**E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
+functions whose expected type is not the kind of view or pool it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
 place of a view type among the operands of `select` is E6003 where its type fits
 (9.6), and an operand that is no place has no error for its view type then: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
@@ -265,8 +265,8 @@ this order:
 4. stops with **R0507** if 4,294,967,295 pools have been made in this run;
 5. sets `used` to the end and makes the pool: its pool id is one more than
    that of the pool made before it in this run, or 1 for the first one; its
-   capacity is `n`; it has no rows; and each of its `n` slots is free and
-   was never used, with the generation 1.
+   capacity is `n`; it has no rows; and each of its `n` slots, numbered from
+   0, is free and was never used, with the generation 1.
 
 The numbers of step 2 are exact, as in 10.5. Pool ids are never used again,
 also after the arena closes. A pool lives as long as the arena it was taken
@@ -289,9 +289,9 @@ and reads the slot of `h` only if they are equal. If `h` is stale for `p`
   row and slot;
 - `remove` gives `Some` of the element and removes it. If its row `r` was not
   the last one, the element of the last row moves to row `r` and keeps its
-  slot. The slot is freed: its generation goes up by 1, unless it was
-  4,294,967,295; then the slot is **retired** instead: it is never free
-  again, and no handle finds anything in it.
+  slot. The generation of its slot goes up by 1. If it is now 4,294,967,295,
+  the slot is **retired**: it is never free again, and no handle finds
+  anything in it. Otherwise the slot is freed.
 
 `handle_at(p, i)` evaluates `p`, then `i`, stops with **R0201** if `i < 0`
 or `i >= p.rows.len`, and otherwise gives the handle of the element at row
@@ -331,7 +331,7 @@ fn main() {
 
 Stops with R0506 at the second `insert`: the same with
 `alloc_pool(mut world, 1)`. Stops with R0503 at `alloc_pool`: the same with
-`arena world(63) {` (the slot table takes bytes 0 to 47, the rows 48 to 79).
+`arena world(79) {` (the slot table takes bytes 0 to 47, the rows 48 to 79).
 Stops with R0201 at `handle_at`: `handle_at(bodies, 2)` when it has two rows.
 Rejected: `insert(bodies, Body{life: 1})` (E4021), `get(mut bodies, a)`
 (E4021), `get(bodies, 1)` (E4001 at `1`), `insert(mut bodies, 1)` (E4001 at

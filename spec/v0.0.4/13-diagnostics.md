@@ -157,7 +157,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4009 | The first token of the expression whose type cannot be found, or the declared name for `let x` / `var x` alone |
 | E4010 | The first token of the length expression |
 | E4011 | The name, in its declaration, of the struct or union of the cycle declared first in the file |
-| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise `Some` or `ok_or`) |
+| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise `Some`, `ok_or`, `get`, `set` or `remove`) |
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
@@ -234,7 +234,7 @@ are not such cases.
 | E4009 | 5.14, 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
 | E4011 | 5.4 | Recursive struct or union |
-| E4012 | 5.6, 6.20 | Type larger than 16 MiB, or more than 1,000 types deep |
+| E4012 | 5.6, 6.20, 10.10 | Type larger than 16 MiB, or more than 1,000 types deep |
 | E4013 | 5.2, 5.13 | Struct with no fields, or union with no cases |
 | E4014 | 5.15, 6.14 | Invalid conversion |
 | E4015 | 6.6, 10.2 | Shift amount is not unsigned |
@@ -325,7 +325,8 @@ row).
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
-| A pool or pool struct copied | E6003 | A pool cannot be copied. Pass it to a function with `ref` or `mut`, and copy one element with `get`. |
+| A pool copied | E6003 | A pool cannot be copied. Pass it to a function with `ref` or `mut`, and copy one element with `get(pool, h)`. |
+| A pool struct copied | E6003 | A struct that holds a pool cannot be copied. Pass it to a function with `ref` or `mut`; copy a value field, or an element of one of its pools with `get(s.pool, h)`. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
