@@ -7,6 +7,7 @@ import (
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	checker "github.com/tkakkie/chidoli/compiler/check"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -24,10 +25,10 @@ func (g *generator) expression(e ast.Expr) string {
 		if len(n.Args) != 0 {
 			payload = g.expression(n.Args[0])
 		}
-		return g.caseCode(at, t, n.Case.Text, payload)
+		return g.caseCode(at, t, t.CaseTag(n.Case.Text), payload)
 	case *ast.Name:
 		if n.Token.Text == "None" {
-			return g.caseCode(at, t, "None", "")
+			return g.caseCode(at, t, 0, "")
 		}
 		return g.storage(at, t, g.nameAccess(n))
 	case *ast.Index, *ast.Field:
@@ -409,10 +410,11 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	default:
 		panic("unexpected callee declaration")
 	}
+	b := builtin.Lookup(name)
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
 		info := g.program.Expression(e.Value)
-		mode, want := g.program.BuiltinParam(name, i, info.Type)
+		mode, want := g.program.BuiltinParam(b, i, info.Type)
 		if (mode != "") != info.Borrowed || (mode == "mut") != (e.Mut.Line != 0) {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))
 		}
@@ -429,73 +431,72 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 		return g.conversion(t, from, at, args[0])
 	}
-	switch name {
-	case "Some", "Ok", "Err":
-		return g.caseCode(at, t, name, args[0])
-	case "ok_or":
+	switch b.Op {
+	case builtin.Tagged:
+		return g.caseCode(at, t, int(b.Tag), args[0])
+	case builtin.OptionOr:
 		r := g.storage(at, t, "")
 		g.emit(at, "%s.tag = !%s.tag;", r, args[0])
 		g.emit(at, "if (%s.tag) %s.u.e1 = %s; else %s.u.e0 = %s.u.e1;", r, r, args[1], r, args[0])
 		return r
-	case "checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem":
-		return g.checkedOption(at, t, strings.TrimPrefix(name, "checked_"), args[0], args[1])
-	case "saturating_add", "saturating_sub", "saturating_mul":
-		return g.saturating(at, t.Underlying(), strings.TrimPrefix(name, "saturating_"), args[0], args[1])
-	case "print":
+	case builtin.Checked:
+		return g.checkedOption(at, t, b.Operator, args[0], args[1])
+	case builtin.Saturating:
+		return g.saturating(at, t.Underlying(), b.Operator, args[0], args[1])
+	case builtin.Print:
 		argType := g.program.Expression(n.Args[0].Value).Type
 		if argType.Kind() == checker.StringKind {
 			g.emit(at, "chd_print_str(%s);", args[0])
 		} else {
 			g.emit(at, "chd_print_%s(%s);", primitiveName(argType), args[0])
 		}
-	case "is_utf8":
+	case builtin.IsUTF8:
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
-	case "alloc_pool", "insert", "get", "set", "remove", "handle_at":
+	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolHandle, builtin.PoolSet, builtin.PoolIndex:
 		panic("pool call reached C generation")
-	case "alloc_zeroed", "alloc_filled", "alloc_list":
-		return g.allocationCode(at, name, t, args)
-	case "copy_string":
+	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList:
+		return g.allocationCode(at, b, t, args)
+	case builtin.CopyString:
 		bytes := args[1]
 		g.guard(fmt.Sprintf("!chd_is_utf8(%s.p, %s.len)", bytes, bytes), "R0505", at, "invalid UTF-8")
 		count := bytes + ".len"
 		p := g.allocate(at, t.Elem(), args[0], count)
 		g.emit(at, "if (%s != 0) memcpy(%s, %s.p, (size_t)%s);", count, p, bytes, count)
 		return g.viewHeader(at, t, p, count)
-	case "append":
+	case builtin.Append:
 		list := args[0]
 		g.guard(fmt.Sprintf("%s->len == %s->cap", list, list), "R0504", at, "list is full")
 		g.emit(at, "%s->p[%s->len] = %s;", list, list, args[1])
 		g.emit(at, "++%s->len;", list)
-	case "clear":
+	case builtin.Clear:
 		g.emit(at, "%s->len = 0;", args[0])
-	case "assert":
+	case builtin.Assert:
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
-	case "select":
+	case builtin.Select:
 		return g.storage(at, t, fmt.Sprintf("%s ? %s : %s", args[0], args[1], args[2]))
-	case "copy":
+	case builtin.Copy:
 		// The operand's materialization is the copy's result temporary.
 		return args[0]
-	case "zeroed":
+	case builtin.Zeroed:
 		return g.zeroed(at, t)
-	case "filled":
+	case builtin.Filled:
 		if t.Length() == 0 {
 			return g.zeroed(at, t)
 		}
 		r, i := g.storage(at, t, ""), g.temp()
 		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.Length(), i, r, i, args[0])
 		return r
-	case "clock_ns":
+	case builtin.Clock:
 		g.calls++
 		if g.Hash != "" {
 			return g.storage(at, t, fmt.Sprintf("chd_trace_clock(%d, %d)", at.Line, at.Column))
 		}
 		return g.storage(at, t, "chd_clock_ns()")
-	case "wrapping_neg":
+	case builtin.Negate:
 		return g.storage(at, t, fmt.Sprintf("(%s)(UINT64_C(0) - (uint64_t)%s)", g.cType(t), args[0]))
-	case "wrapping_add", "wrapping_sub", "wrapping_mul":
-		op := map[string]string{"wrapping_add": "+", "wrapping_sub": "-", "wrapping_mul": "*"}[name]
-		return g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], op, args[1]))
-	case "wrapping_shl":
+	case builtin.Wrapping:
+		return g.storage(at, t, fmt.Sprintf("(%s)((uint64_t)%s %s (uint64_t)%s)", g.cType(t), args[0], b.Operator, args[1]))
+	case builtin.Shift:
 		return g.shiftCode(t, at, args[0], args[1], false)
 	default:
 		panic("unexpected builtin: " + name)
@@ -536,19 +537,19 @@ func (g *generator) allocate(at lexer.Position, elem checker.Type, arena, count 
 	return p
 }
 
-func (g *generator) allocationCode(at lexer.Position, name string, t checker.Type, args []string) string {
+func (g *generator) allocationCode(at lexer.Position, b builtin.Function, t checker.Type, args []string) string {
 	n := args[1]
 	p := g.allocate(at, t.Elem(), args[0], n)
-	switch name {
-	case "alloc_list":
+	switch b.Op {
+	case builtin.AllocateList:
 		r := g.viewHeader(at, t, p, "0")
 		g.emit(at, "%s.cap = %s;", r, n)
 		return r
-	case "alloc_zeroed":
-		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
-	case "alloc_filled":
+	case builtin.AllocateFilled:
 		i := g.temp()
 		g.emit(at, "for (int64_t %s = 0; %s < %s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
+	case builtin.AllocateZeroed:
+		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
 	default:
 		panic("unexpected allocation builtin")
 	}

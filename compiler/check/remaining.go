@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -117,7 +118,7 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 		c.planArithmetic(n.Op.Position, n.Op.Kind, t, n.Right)
 	case *ast.Call:
 		switch {
-		case n.Callee.Text == "wrapping_shl" && len(n.Args) == 2:
+		case builtin.Lookup(n.Callee.Text).Op == builtin.Shift && len(n.Args) == 2:
 			c.planArithmetic(n.Callee.Position, "wrapping_shl", t, n.Args[1].Value)
 		case t.integer() && t == primitives[n.Callee.Text] && len(n.Args) == 1:
 			from := c.runtimeType(n.Args[0].Value)

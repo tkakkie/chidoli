@@ -41,9 +41,8 @@ func (g *generator) taggedType(t check.Type) string {
 	return name
 }
 
-func (g *generator) caseCode(at lexer.Position, t check.Type, name, value string) string {
+func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value string) string {
 	r := g.storage(at, t, "")
-	tag := t.CaseTag(name)
 	g.emit(at, "%s.tag = %d;", r, tag)
 	if value != "" {
 		g.emit(at, "%s.u.e%d = %s;", r, tag, value)
