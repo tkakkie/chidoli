@@ -59,6 +59,14 @@ var (
 	cmpOps   = []string{"==", "!=", "<", "<=", ">", ">="}
 )
 
+// pickPrimLit picks a safe or edge literal for primitive type p.
+func pickPrimLit(r *splitMix64, p primInfo, edge bool) string {
+	if edge {
+		return p.edge[r.intn(len(p.edge))]
+	}
+	return p.safe[r.intn(len(p.safe))]
+}
+
 // generateRandomProgram returns a deterministic, valid, terminating Chidoli
 // program for the given seed and index. Half of the programs exercise v0.0.2
 // constructs (strings, borrows, arenas, slices, lists); the rest keep the
@@ -159,19 +167,12 @@ func generateSkeletonProgram(r *splitMix64) string {
 
 func (g *progGen) wf(format string, args ...any) { fmt.Fprintf(&g.buf, format, args...) }
 
-func (g *progGen) lit(p primInfo, edge bool) string {
-	if edge {
-		return p.edge[g.rng.intn(len(p.edge))]
-	}
-	return p.safe[g.rng.intn(len(p.safe))]
-}
-
 func (g *progGen) randIntExpr(p primInfo, v string, depth int) string {
 	if depth <= 0 {
 		if g.rng.chance(2, 3) {
 			return v
 		}
-		return g.lit(p, g.rng.chance(1, 2))
+		return pickPrimLit(g.rng, p, g.rng.chance(1, 2))
 	}
 	a, b := g.randIntExpr(p, v, depth-1), g.randIntExpr(p, v, depth-1)
 	switch g.rng.intn(8) {
@@ -190,7 +191,7 @@ func (g *progGen) randIntExpr(p primInfo, v string, depth int) string {
 	case 6:
 		return fmt.Sprintf("(~%s >> %d)", a, g.rng.intn(p.bits))
 	default:
-		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], g.lit(p, false), a, b)
+		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], pickPrimLit(g.rng, p, false), a, b)
 	}
 }
 
@@ -199,18 +200,18 @@ func (g *progGen) randFloatExpr(p primInfo, v string, depth int) string {
 		if g.rng.chance(1, 2) {
 			return v
 		}
-		return g.lit(p, true)
+		return pickPrimLit(g.rng, p, true)
 	}
 	a, b := g.randFloatExpr(p, v, depth-1), g.randFloatExpr(p, v, depth-1)
 	switch g.rng.intn(5) {
 	case 0:
 		return fmt.Sprintf("(- %s)", a)
 	case 1:
-		return fmt.Sprintf("(%s + %s * %s)", a, b, g.lit(p, false))
+		return fmt.Sprintf("(%s + %s * %s)", a, b, pickPrimLit(g.rng, p, false))
 	case 2:
-		return fmt.Sprintf("(%s - %s / %s)", a, b, g.lit(p, true))
+		return fmt.Sprintf("(%s - %s / %s)", a, b, pickPrimLit(g.rng, p, true))
 	case 3:
-		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], g.lit(p, true), a, b)
+		return fmt.Sprintf("select(%s %s %s, %s, %s)", v, cmpOps[g.rng.intn(6)], pickPrimLit(g.rng, p, true), a, b)
 	default:
 		return fmt.Sprintf("(%s * %s)", a, b)
 	}
@@ -270,19 +271,19 @@ fn f2(x: %s, y: %s) {
 
 `,
 		g.pInt.name, g.pFlt.name, g.eInt.name, g.aInt.name,
-		g.gLen-1, g.pInt.name, gNumExpr, g.pFlt.name, g.lit(g.pFlt, true),
-		g.eInt.name, g.lit(g.eInt, false), g.eInt.name,
+		g.gLen-1, g.pInt.name, gNumExpr, g.pFlt.name, pickPrimLit(g.rng, g.pFlt, true),
+		g.eInt.name, pickPrimLit(g.rng, g.eInt, false), g.eInt.name,
 		g.aInt.name, g.pInt.name, g.pInt.name, g.randIntExpr(g.pInt, "p.a", 2),
-		g.aInt.name, g.lit(g.eInt, false), g.aFlt.name, g.sTyp.name)
+		g.aInt.name, pickPrimLit(g.rng, g.eInt, false), g.aFlt.name, g.sTyp.name)
 
-	flag := []string{"true", "false"}[g.rng.intn(2)]
+	flag := pickPrimLit(g.rng, boolPrim, false)
 	elems := make([]string, g.gLen)
 	for i := range elems {
-		elems[i] = g.lit(g.eInt, g.rng.chance(1, 2))
+		elems[i] = pickPrimLit(g.rng, g.eInt, g.rng.chance(1, 2))
 	}
 	matInit := "zeroed()"
 	if g.rng.chance(1, 2) {
-		matInit = fmt.Sprintf("filled(filled(%s))", g.lit(g.eInt, false))
+		matInit = fmt.Sprintf("filled(filled(%s))", pickPrimLit(g.rng, g.eInt, false))
 	}
 	arithLine := "print(s1 + s2 * 2 + s1 / s2 + s1 % s2)"
 	if g.pInt.signed {
@@ -330,15 +331,15 @@ fn f2(x: %s, y: %s) {
     print((a & 3) << (sh & 1))
     print(wrapping_shl(a, sh))
 `,
-		g.pInt.name, g.lit(g.pInt, g.rng.chance(3, 5)),
-		g.aInt.name, g.lit(g.aInt, g.rng.chance(3, 5)),
-		g.sTyp.name, g.lit(g.sTyp, g.rng.chance(2, 5)),
-		g.pFlt.name, g.lit(g.pFlt, true),
-		g.aFlt.name, g.lit(g.aFlt, true),
+		g.pInt.name, pickPrimLit(g.rng, g.pInt, g.rng.chance(3, 5)),
+		g.aInt.name, pickPrimLit(g.rng, g.aInt, g.rng.chance(3, 5)),
+		g.sTyp.name, pickPrimLit(g.rng, g.sTyp, g.rng.chance(2, 5)),
+		g.pFlt.name, pickPrimLit(g.rng, g.pFlt, true),
+		g.aFlt.name, pickPrimLit(g.rng, g.aFlt, true),
 		flag, g.eInt.name, strings.Join(elems, ", "), g.eInt.name, matInit,
 		g.pInt.name, g.randIntExpr(g.pInt, "a", 2),
 		g.pFlt.name, g.randFloatExpr(g.pFlt, "f", 2),
-		g.lit(g.pInt, false), g.lit(g.pInt, false),
+		pickPrimLit(g.rng, g.pInt, false), pickPrimLit(g.rng, g.pInt, false),
 		g.pInt.name, g.pInt.name, arithLine, g.sTyp.name, g.pInt.bits-1)
 
 	if g.hazard >= 1 && g.hazard <= 3 {
@@ -422,7 +423,7 @@ fn f2(x: %s, y: %s) {
     print(mat[1][0])
     print(clock_ns())
 }
-`, g.lit(g.eInt, false), g.eInt.name)
+`, pickPrimLit(g.rng, g.eInt, false), g.eInt.name)
 }
 
 // --- Kind 2: randomly structured programs ---
@@ -555,7 +556,7 @@ func (g *structGen) buildDecls() {
 func (g *structGen) constExpr(t genType) string {
 	switch t.kind {
 	case gkPrim:
-		return t.prim.safe[g.rng.intn(len(t.prim.safe))]
+		return pickPrimLit(g.rng, t.prim, false)
 	case gkArray:
 		if g.rng.chance(1, 2) {
 			return "zeroed()"
@@ -643,10 +644,12 @@ func wrapPrec(e rExpr, minPrec int) string {
 	return e.code
 }
 
-func (g *structGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
-	lit := p.safe[g.rng.intn(len(p.safe))]
+// primLitExpr picks a literal for primitive type p as an rExpr, wrapping
+// non-default primitive types in a conversion when requireTyped is true.
+func primLitExpr(r *splitMix64, p primInfo, edge, requireTyped bool) rExpr {
+	lit := pickPrimLit(r, p, false)
 	if edge {
-		lit = p.edge[g.rng.intn(len(p.edge))]
+		lit = pickPrimLit(r, p, true)
 	}
 	isDefault := p.name == "bool" || p.name == "i64" || p.name == "f64"
 	if requireTyped && !isDefault {
@@ -656,7 +659,7 @@ func (g *structGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
 			}
 			return rExpr{fmt.Sprintf("f32(%s)", lit), precAtom, true}
 		}
-		return rExpr{fmt.Sprintf("%s(%s)", p.name, p.safe[g.rng.intn(len(p.safe))]), precAtom, true}
+		return rExpr{fmt.Sprintf("%s(%s)", p.name, pickPrimLit(r, p, false)), precAtom, true}
 	}
 	prec := precAtom
 	if strings.HasPrefix(lit, "-") && !strings.HasPrefix(lit, "(") {
@@ -733,7 +736,7 @@ func (g *structGen) genCall(scope []rVar, fnIdx, depth int) rExpr {
 func (g *structGen) genPair(scope []rVar, t genType, depth int, hasExp bool) (rExpr, rExpr) {
 	a, b := g.genExpr(scope, t, depth, hasExp), g.genExpr(scope, t, depth, hasExp)
 	if !hasExp && !a.typed && !b.typed && t.kind == gkPrim {
-		a = g.primLit(t.prim, false, true)
+		a = primLitExpr(g.rng, t.prim, false, true)
 	}
 	return a, b
 }
@@ -741,7 +744,7 @@ func (g *structGen) genPair(scope []rVar, t genType, depth int, hasExp bool) (rE
 func (g *structGen) genTyped(scope []rVar, t genType, depth int, hasExp bool) rExpr {
 	a := g.genExpr(scope, t, depth, hasExp)
 	if !hasExp && !a.typed && t.kind == gkPrim {
-		return g.primLit(t.prim, false, true)
+		return primLitExpr(g.rng, t.prim, false, true)
 	}
 	return a
 }
@@ -812,7 +815,7 @@ func (g *structGen) genLeaf(scope []rVar, t genType, hasExp bool) rExpr {
 			}
 			return rExpr{"clock_ns()", precAtom, true}
 		}
-		return g.primLit(t.prim, g.rng.chance(1, 3), !hasExp)
+		return primLitExpr(g.rng, t.prim, g.rng.chance(1, 3), !hasExp)
 	case gkArray:
 		if hasExp && g.rng.chance(1, 2) {
 			if g.rng.chance(1, 2) {

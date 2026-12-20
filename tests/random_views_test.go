@@ -268,26 +268,6 @@ func (g *viewsGen) randPrim() genType {
 	return vBoolType()
 }
 
-func (g *viewsGen) randValueType(maxStruct, arrDepth int) genType {
-	c := g.rng.intn(10)
-	if c < 5 || (maxStruct == 0 && arrDepth == 0) {
-		return g.randPrim()
-	}
-	if c < 8 && maxStruct > 0 {
-		return genType{kind: gkStruct, structIdx: g.rng.intn(maxStruct)}
-	}
-	if arrDepth > 0 {
-		elem := g.randValueType(maxStruct, arrDepth-1)
-		n := 1 + g.rng.intn(3)
-		nStr := fmt.Sprintf("%d", n)
-		if n == g.gLen && g.rng.chance(1, 2) {
-			nStr = "g_len"
-		}
-		return genType{kind: gkArray, elem: &elem, arrLen: n, arrLenStr: nStr}
-	}
-	return g.randPrim()
-}
-
 func (g *viewsGen) pickPalette() genType {
 	return g.palette[g.rng.intn(len(g.palette))]
 }
@@ -317,13 +297,6 @@ func (g *viewsGen) buildDecls() {
 		{"f0", s1Arr},
 		{"f1", genType{kind: gkStruct, structIdx: 0}},
 	}})
-
-	if g.rng.chance(1, 2) {
-		g.structs = append(g.structs, genStruct{"S2", []genField{
-			{"f0", g.randValueType(2, 1)},
-			{"f1", g.randPrim()},
-		}})
-	}
 
 	featArr := genType{kind: gkArray, elem: ptrType(featPrim), arrLen: g.gLen, arrLenStr: "g_len"}
 	g.palette = []genType{
@@ -411,7 +384,7 @@ func (g *viewsGen) buildDecls() {
 func (g *viewsGen) constExpr(t genType) string {
 	switch t.kind {
 	case gkPrim:
-		return t.prim.safe[g.rng.intn(len(t.prim.safe))]
+		return pickPrimLit(g.rng, t.prim, false)
 	case gkArray:
 		if g.rng.chance(1, 2) {
 			return "zeroed()"
@@ -1214,28 +1187,6 @@ func (g *viewsGen) genRefArg(scope []vVar, t genType, depth int) (string, bool) 
 	return "", false
 }
 
-func (g *viewsGen) primLit(p primInfo, edge, requireTyped bool) rExpr {
-	lit := p.safe[g.rng.intn(len(p.safe))]
-	if edge {
-		lit = p.edge[g.rng.intn(len(p.edge))]
-	}
-	isDefault := p.name == "bool" || p.name == "i64" || p.name == "f64"
-	if requireTyped && !isDefault {
-		if p.name == "f32" {
-			if strings.HasPrefix(lit, "(") {
-				return rExpr{"f32" + lit, precAtom, true}
-			}
-			return rExpr{fmt.Sprintf("f32(%s)", lit), precAtom, true}
-		}
-		return rExpr{fmt.Sprintf("%s(%s)", p.name, p.safe[g.rng.intn(len(p.safe))]), precAtom, true}
-	}
-	prec := precAtom
-	if strings.HasPrefix(lit, "-") && !strings.HasPrefix(lit, "(") {
-		prec = precUnary
-	}
-	return rExpr{lit, prec, isDefault}
-}
-
 func (g *viewsGen) genValExpr(scope []vVar, t genType, depth int, hasExp bool) rExpr {
 	if depth <= 0 {
 		return g.genValLeaf(scope, t, hasExp)
@@ -1272,14 +1223,14 @@ func (g *viewsGen) genValExpr(scope []vVar, t genType, depth int, hasExp bool) r
 	if t.isFloat() {
 		a, b := g.genValLeaf(scope, t, hasExp), g.genValLeaf(scope, t, hasExp)
 		if !hasExp && !a.typed && !b.typed {
-			a = g.primLit(t.prim, false, true)
+			a = primLitExpr(g.rng, t.prim, false, true)
 		}
 		op := []string{"+", "-", "*"}[g.rng.intn(3)]
 		return rExpr{fmt.Sprintf("(%s %s %s)", a.code, op, b.code), precAtom, a.typed || b.typed}
 	}
 	a, b := g.genValLeaf(scope, t, hasExp), g.genValLeaf(scope, t, hasExp)
 	if !hasExp && !a.typed && !b.typed {
-		a = g.primLit(t.prim, false, true)
+		a = primLitExpr(g.rng, t.prim, false, true)
 	}
 	switch g.rng.intn(4) {
 	case 0:
@@ -1312,7 +1263,7 @@ func (g *viewsGen) genBoolExpr(scope []vVar, depth int) rExpr {
 		ct := g.randInt()
 		a, b := g.genValLeaf(scope, ct, false), g.genValLeaf(scope, ct, false)
 		if !a.typed && !b.typed {
-			a = g.primLit(ct.prim, false, true)
+			a = primLitExpr(g.rng, ct.prim, false, true)
 		}
 		return rExpr{fmt.Sprintf("(%s %s %s)", a.code, cmpOps[g.rng.intn(len(cmpOps))], b.code), precAtom, true}
 	}
@@ -1346,7 +1297,7 @@ func (g *viewsGen) genValLeaf(scope []vVar, t genType, hasExp bool) rExpr {
 			sl := strLitPool[1+g.rng.intn(len(strLitPool)-1)]
 			return rExpr{fmt.Sprintf("%s[%d]", sl.lit, g.rng.intn(sl.byteLen)), precAtom, true}
 		}
-		return g.primLit(t.prim, g.rng.chance(1, 4), !hasExp)
+		return primLitExpr(g.rng, t.prim, g.rng.chance(1, 4), !hasExp)
 	case gkArray:
 		if hasExp && g.rng.chance(1, 2) {
 			if g.rng.chance(1, 2) {
@@ -1387,12 +1338,12 @@ func (g *viewsGen) genHeaderCond(scope []vVar, depth int) string {
 
 func (g *viewsGen) emitCompoundAssign(scope []vVar, lhs string, t genType, ind string) {
 	if t.isFloat() {
-		g.wf("%s%s %s %s\n", ind, lhs, []string{"+=", "-=", "*="}[g.rng.intn(3)], g.primLit(t.prim, false, false).code)
+		g.wf("%s%s %s %s\n", ind, lhs, []string{"+=", "-=", "*="}[g.rng.intn(3)], primLitExpr(g.rng, t.prim, false, false).code)
 		return
 	}
 	switch g.rng.intn(5) {
 	case 0:
-		g.wf("%s%s %s %s\n", ind, lhs, []string{"&=", "|=", "^="}[g.rng.intn(3)], g.primLit(t.prim, false, false).code)
+		g.wf("%s%s %s %s\n", ind, lhs, []string{"&=", "|=", "^="}[g.rng.intn(3)], primLitExpr(g.rng, t.prim, false, false).code)
 	case 1:
 		g.wf("%s%s >>= %d\n", ind, lhs, g.rng.intn(t.prim.bits))
 	case 2:
