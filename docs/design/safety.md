@@ -10,16 +10,17 @@ fixed before implementation.
 | --- | --- | --- | --- | --- |
 | Value types | Primitives, value structs, fixed-size arrays, `Handle` | Implicit if it contains no array, explicit (`copy`) if it does | Yes | Yes |
 | View types | Slices, string views | No. Sub-slicing is also not allowed | No (not even nested, or inside `Option` or `Result`) | Not in early versions |
-| Managed types | `Arena`, `Pool` | No | Not in early versions | No |
+| Managed types | `Arena`, `Pool` | No | A `Pool` from v0.0.4 | No |
 
 There is no standalone reference type like `&T`. Borrowing is expressed by
 argument modes and by local views.
 
 Managed types are created where they are declared and never returned from a
 function. In v0.0.3 the only one is `Arena`, created with its size by an
-`arena` block. A function gets one only through a `mut` parameter, which lets
-it change a value the caller has already initialized: a call never initializes
-its argument (8.1 of v0.0.3).
+`arena` block. A function gets an arena only through a `mut` parameter, which
+lets it change a value the caller has already initialized: a call never
+initializes its argument (8.1 of v0.0.3). From v0.0.4 a function gets a pool,
+or a struct that holds one, as `ref` or `mut`.
 Structs that contain a `Pool` are allowed from v0.0.4, and such a struct is
 itself a managed type.
 
@@ -45,7 +46,9 @@ conversion between `fn(ref Player)` and `fn(mut Player)`.
 ## Exclusivity rules
 
 Because a borrow lives only for the duration of a call, checking is
-completed within a single call expression. Views are created only by
+completed within a single call expression. One exception from v0.0.4: a range
+`for` up to a pool's row count holds its rows for the whole loop (the syntax of
+v0.0.4). Views are created only by
 allocation and can be neither copied nor sub-sliced, so different variables
 always refer to different memory. String literals are the exception: they may
 share memory, which is safe because they are read-only. Only variable and field paths need to be
@@ -58,6 +61,8 @@ compared.
   left side of an assignment). Different fields of a struct do not overlap;
   indices into the same array are treated as overlapping. Example:
   `foo(list[0], clear(mut list))` is rejected.
+  From v0.0.4 the one exception: the arena arguments of the `alloc_pool`
+  calls of one struct literal may name the same arena (the syntax of v0.0.4).
 - Different fields are allowed: `update(mut player.health, player.stats)`.
 - `arr[i]` and `arr[j]` cannot be proven distinct, so they cannot both be
   passed as `mut`. Pass the whole array and the indices instead:
