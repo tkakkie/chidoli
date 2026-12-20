@@ -47,6 +47,9 @@ Rejected (E4030): `print(World{enemies: alloc_pool(mut storage, 4), score: 0}.sc
 `n` in `alloc_pool` expects `i64` and the `i` of `handle_at` is an index
 (6.2).
 
+Accepted, with `p: Pool[i64]`, `h: Handle[i64]` and `n: i64`:
+`let found = get(p, h)`. Rejected: `let found = get(n, h)` (E4001, at `n`).
+
 **20.4** Translation to C. The runtime keeps a `uint32_t` number of the pools made, 0 at
 the start. In a pool, `rows` is the address of its row 0, `len` the number of
 its elements, `cap` its capacity and `id` its pool id; `slots` is the address
