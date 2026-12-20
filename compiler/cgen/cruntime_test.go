@@ -17,7 +17,8 @@ func TestRuntimeBytes(t *testing.T) {
 		t.Fatal(diagnostic)
 	}
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(source)))
-	// These hashes cover the C emitted before and after the program, respectively.
+	// These hashes cover the C emitted before and after the program, respectively,
+	// and match the output from before the C was embedded.
 	for _, test := range []struct {
 		name        string
 		recording   Recording
