@@ -326,7 +326,7 @@ row).
 | A parameter of a view type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
 | A parameter of a managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: mut Pool[T]`. |
 | A view type as the result of a function | E4020 | Let the caller allocate, and write the elements through a `mut` parameter. |
-| A managed type as the result of a function | E4020 | Make the pool in the caller with `alloc_pool`, and pass it as `mut`. |
+| A managed type as the result of a function | E4020 | Make the pool or the struct that holds it in the caller, and pass it as `mut`. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |
 | `mut` before an argument for a parameter that is not `mut` | E4021 | The function does not change this argument. Write it without `mut`. |
 | A `mut` argument that overlaps another place | E5009 | Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`. |
