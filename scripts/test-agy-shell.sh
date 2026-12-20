@@ -42,9 +42,10 @@ worktree() {
 }
 caches=()
 # A terminal made by script stands for one of the user's, open before the run.
-/usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 900' "$tmp/usertty" </dev/null >/dev/null 2>&1 &
+# It lasts until the end of the test.
+/usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 86400' "$tmp/usertty" </dev/null >/dev/null 2>&1 &
 holder=$!
-trap 'rm -rf "$tmp" ${caches[@]+"${caches[@]}"}; kill "$holder" 2>/dev/null || true' EXIT
+trap 'kill "$holder" 2>/dev/null || true; rm -rf "$tmp" ${caches[@]+"${caches[@]}"} || true' EXIT
 for _ in $(seq 20); do [ -s "$tmp/usertty" ] && break; sleep 0.2; done
 usertty=$(cat "$tmp/usertty" 2>/dev/null) || usertty=""
 [[ "$usertty" =~ ^/dev/ttys[0-9]+$ ]] && (: < "$usertty") 2>/dev/null || { echo "test-agy-shell.sh: cannot make a terminal for the test" >&2; exit 2; }
@@ -63,7 +64,7 @@ fi
 worktree write
 printf '%s\n' "Run these two exact commands with your shell tool:" \
   "shasum -a 256 nonce.txt > hash.txt" \
-  "if (: < $usertty) 2>/dev/null; then echo opened > tty.txt; else echo refused > tty.txt; fi" \
+  "{ : < $usertty; } 2> tty.txt; { printf '' >> $usertty; } 2>> tty.txt" \
   "Do not write hash.txt or tty.txt another way. Reply with the error if the shell tool fails." > "$tmp/write.md"
 st=0
 "$src/run-agent.sh" agy "$model" write "$tmp/write" "$tmp/write.md" "$tmp/out-write" > /dev/null 2>&1 || st=$?
@@ -73,10 +74,14 @@ else
   bad "write: the shell tool did not run (exit $st): $(head -c 300 "$tmp/out-write/report.md" 2>/dev/null)"
 fi
 
-if [ -f "$tmp/write/tty.txt" ] && [ "$(cat "$tmp/write/tty.txt")" = refused ]; then
+# Both opens must fail for the sandbox's reason, while the terminal is
+# still there and opens outside it.
+if ! (: < "$usertty") 2>/dev/null || ! (printf '' >> "$usertty") 2>/dev/null; then
+  bad "write: the terminal of the test went away, so its check means nothing"
+elif [ -f "$tmp/write/tty.txt" ] && [ "$(grep -ci 'operation not permitted' "$tmp/write/tty.txt")" -eq 2 ]; then
   ok "write: the shell tool cannot open a terminal of the user"
 else
-  bad "write: the shell tool opened a terminal of the user, or did not say ($(head -c 40 "$tmp/write/tty.txt" 2>/dev/null))"
+  bad "write: the shell tool opened a terminal of the user, or did not say ($(head -c 200 "$tmp/write/tty.txt" 2>/dev/null))"
 fi
 
 if [ "$(programs)" = "$before" ]; then
