@@ -87,12 +87,16 @@ func (g *generator) expression(e ast.Expr) string {
 		return r
 	case *ast.StructLiteral:
 		r := g.storage(at, t, "")
-		for _, field := range n.Fields {
-			g.emit(field.Position(), "%s.%s = %s;", r, user(field.Name.Text), g.expression(field.Value))
-		}
+		g.structFields(n, r)
 		return r
 	default:
 		panic("unexpected expression syntax")
+	}
+}
+
+func (g *generator) structFields(n *ast.StructLiteral, dest string) {
+	for _, field := range n.Fields {
+		g.emit(field.Position(), "%s.%s = %s;", dest, user(field.Name.Text), g.expression(field.Value))
 	}
 }
 
@@ -201,13 +205,23 @@ descend:
 		case *ast.Field:
 			at = n.Dot
 			base := g.program.Expression(n.Base).Type
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
 				fmt.Fprintf(&designator, "(int64_t)%d", base.Length())
 			case checker.StringKind, checker.SliceKind, checker.ListKind:
 				designator.WriteString(".len")
+				if g.rowsPool(n.Base) != nil {
+					length := designator.String()
+					designator.Reset()
+					designator.WriteString("(int64_t)" + length)
+				}
+			case checker.PoolKind:
+				// The rows pseudo-field keeps the pool as the designator.
+				if n.Name.Text != "rows" || step.load {
+					panic("unexpected use of pool rows")
+				}
 			case checker.StructKind:
 				designator.WriteString(".")
 				designator.WriteString(user(n.Name.Text))
@@ -282,6 +296,9 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
 	case checker.StringKind, checker.SliceKind, checker.ListKind:
 		elements = ".p["
+		if g.rowsPool(n.Base) != nil {
+			elements = ".rows["
+		}
 		if check {
 			length = "(uint64_t)" + designator.String() + ".len"
 		}
@@ -325,6 +342,13 @@ func (g *generator) binaryCode(op lexer.Token, t checker.Type, a, b string) stri
 	case "&", "|", "^":
 		return g.storage(at, t, fmt.Sprintf("(%s)(%s %s %s)", g.cType(t), a, op.Kind, b))
 	case "==", "!=", "<", "<=", ">", ">=":
+		if t.Kind() == checker.HandleKind {
+			equal := fmt.Sprintf("chd_handle_equal(%s, %s)", a, b)
+			if op.Kind == "!=" {
+				equal = "!" + equal
+			}
+			return g.storage(at, checker.BoolType(), equal)
+		}
 		return g.storage(at, checker.BoolType(), fmt.Sprintf("%s %s %s", a, op.Kind, b))
 	default:
 		panic("unexpected binary operator")
@@ -453,7 +477,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	case builtin.IsUTF8:
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
 	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolHandle, builtin.PoolSet, builtin.PoolIndex:
-		panic("pool call reached C generation")
+		return g.poolCall(n, b, t, args)
 	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList:
 		return g.allocationCode(at, b, t, args)
 	case builtin.CopyString:
@@ -506,7 +530,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 
 func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind HandleKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind
 	switch t.Kind() {
 	case checker.BoolKind:
 		return g.storage(at, t, "false")
@@ -514,7 +538,7 @@ func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 		return g.storage(at, t, "0.0")
 	case checker.IntegerKind:
 		return g.storage(at, t, "0")
-	case checker.ArrayKind, checker.StructKind, checker.UnionKind, checker.OptionKind, checker.ResultKind:
+	case checker.ArrayKind, checker.StructKind, checker.UnionKind, checker.OptionKind, checker.ResultKind, checker.HandleKind:
 		r := g.storage(at, t, "")
 		g.emit(at, "memset(&%s, 0, sizeof %s);", r, r)
 		return r
@@ -560,6 +584,10 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 	// All paths materialize the pointer or view before the next argument.
 	live := g.live
 	defer func() { g.live = live }()
+	if pool := g.rowsPool(e); pool != nil {
+		base := g.access(pool, mode)
+		return g.viewHeader(e.Position(), want, base+".rows", "(int64_t)"+base+".len")
+	}
 	info := g.program.Expression(e)
 	var base string
 	if info.Place {
