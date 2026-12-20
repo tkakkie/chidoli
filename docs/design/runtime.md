@@ -46,7 +46,7 @@ design.
   registration. Whether the block is left by `return`, `?`, `break` or
   `continue`, the deferred statements of exactly the blocks being left run.
 - When leaving a block, all `defer`s run first, then that block's arena is
-  released. Running them on a stop is not guaranteed.
+  released. A stop runs no deferred statement (v0.0.4, 7.12).
 - Memory the GPU is still reading is not reused until completion is
   confirmed.
 
@@ -196,7 +196,7 @@ generation check applies when they are used. There are three levels:
 
 | Level | Use | Method | Language addition |
 | --- | --- | --- | --- |
-| 1 | Rollback, replay, save states (same executable) | Copy pools and arenas wholesale into a region of the same capacity | Built-in duplicate operation |
+| 1 | Rollback, replay, save states (same executable) | Copy pools and arenas wholesale into a region of the same capacity. Waits for its own design: copying or restoring slot generations and pool ids could let the old handle of a removed element find a new one, which is why copying a whole pool is not in v0.0.4 (#421) | Built-in duplicate operation |
 | 2 | Networking, save data between the same version | Built-ins that turn values into bytes. Byte order and field order are fixed by the spec; reading back validates and returns `Result` | `to_bytes` and `from_bytes` |
 | 3 | Save data across versions, editor property panels | A compiler command emits per-type read/write functions as ordinary source code | None (a tool) |
 
