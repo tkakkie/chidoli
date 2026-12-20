@@ -356,10 +356,14 @@ if [ "$(uname -s)" = Darwin ]; then
   linked=$(mkrec check "11 22" "$rp/wt-linked"); mv "$linked.owner" "$tmp/rec-target"; ln -s "$tmp/rec-target" "$linked.owner"
   mkdir -p "$tmp/locked/wt"; lk=$(cd "$tmp/locked/wt" && pwd -P); locked=$(mkrec check "$(stat -f '%i %B' "$lk")" "$lk"); chmod 000 "$tmp/locked"
   badpid=$(mkrec check "11 22" "$rp/wt-badpid"); : > "$badpid.lease.x"
+  # A name too long fails its lookup though its parent can be searched;
+  # a path with a line break gives a key of its own.
+  long=$(mkrec check "11 22" "$rp/$(printf 'x%.0s' $(seq 300))")
+  nlpath=$(mkrec check "11 22" "$rp/wt-nl"$'\n'"x")
   expect 0 "isolate: --prune with records of every kind" env HOME="$fh" scripts/isolate.sh --prune
   chmod 755 "$tmp/locked"; chmod 644 "$unread.owner"
   [ ! -e "$control" ] && ok "isolate: prune removes the control cache" || bad "isolate: prune removes the control cache"
-  for v in badid relpath dots third emptythird tailthird nonl wrongkey unread linked locked badpid; do
+  for v in badid relpath dots third emptythird tailthird nonl wrongkey unread linked locked badpid long nlpath; do
     [ -d "${!v}" ] && ok "isolate: prune keeps the cache ($v)" || bad "isolate: prune keeps the cache ($v)"
   done
   rm -rf "$tmp/locked"
