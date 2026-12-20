@@ -46,7 +46,7 @@ with no expected type is error **E4009**. `filled` with an expected type that is
 **E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
 functions whose expected type is not the kind of view or pool it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
-place of a view type among the operands of `select` is E6003 where its type fits
+place of a view type, of type `Arena` or of a managed type among the operands of `select` is E6003 where its type fits
 (9.6), and an operand that is no place has no error for its view type then: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
 `let x = select(true, "a", "b")`.
 

@@ -11,4 +11,4 @@ on. Rules only; reasons live in
 | [v0.0.1](v0.0.1.md) | Accepted (revision 17); frozen 2026-12-15; syntax confirmed 2026-12-13 ([quick reference](v0.0.1-quick-reference.md)) |
 | [v0.0.2](v0.0.2/README.md) | Accepted (revision 7); frozen 2026-12-16; syntax confirmed (D27) ([quick reference](v0.0.2-quick-reference.md)) |
 | [v0.0.3](v0.0.3/README.md) | Accepted (revision 8); frozen 2026-12-17; syntax confirmed ([#257](https://github.com/tkakkie/chidoli/pull/257)) ([quick reference](v0.0.3-quick-reference.md)) |
-| [v0.0.4](v0.0.4/README.md) | Draft; syntax confirmed (D29) |
+| [v0.0.4](v0.0.4/README.md) | Frozen for implementation (revision 2); frozen 2026-12-20; syntax confirmed (D29) ([quick reference](v0.0.4-quick-reference.md)) |

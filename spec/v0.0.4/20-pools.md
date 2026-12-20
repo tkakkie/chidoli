@@ -14,9 +14,10 @@ is (9.2, 6.20), with no type of its own, written only in these three ways:
 
 Parentheses change nothing (3.9): `(b.rows)[i]` is `b.rows[i]` and
 `(b.rows).len` is `b.rows.len`, except in assignment targets (3.7) and after
-`mut` (3.14), where parentheses are E5008. Any other use of `b.rows` is error **E4029**, at `rows`, except as an
-argument whose expected type is unknown (13.3), such as one of a call with
-E3001, E4007 or E4021, which has no error of its own.
+`mut` (3.14), where parentheses are E5008. Any other use of `b.rows` is error **E4029**, at `rows`, except where its
+expected type is unknown (13.3), such as an argument of a call with
+E3001, E4007 or E4021, or the value of a `return` in a function without a result
+(7.8: `return bodies.rows` in `main` is E4016 only), which has no error of its own.
 
 Accepted, with `bodies: Pool[Body]` and `fn age_all(rows: mut []Body)`:
 `bodies.rows[0].life`, `bodies.rows.len`, `age_all(mut bodies.rows)`,
