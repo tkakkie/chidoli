@@ -82,6 +82,8 @@ fn new_syntax(input: ref [2][]i32, output: mut List[[1]i32]) {
 			walk(n.Elem)
 		case *ast.ListType:
 			walk(n.Elem)
+		case *ast.PoolSyntaxType:
+			walk(n.Elem)
 		case *ast.Block:
 			for _, stmt := range n.Stmts {
 				walk(stmt)

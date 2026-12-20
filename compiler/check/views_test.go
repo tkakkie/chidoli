@@ -8,9 +8,10 @@ func TestViewDiagnosticHelp(t *testing.T) {
 	for _, tt := range []struct{ name, source, code, help string }{
 		{"unmarked slice parameter", "fn f(x: @[]i32) {}\nfn main() {}", "E4020", "Write `ref` or `mut` before the type, for example `p: ref []T`."},
 		{"unmarked string parameter", "fn f(x: @str) {}\nfn main() {}", "E4020", "Write `ref` before the type: `p: ref str`."},
-		{"view result", "fn f() -> @List[i32] {}\nfn main() {}", "E4020", "Let the caller allocate, and write the elements through a `mut` parameter."},
-		{"slice without initializer", inMain("var @x: []i32"), "E4022", "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`."},
-		{"list without initializer", inMain("var @x: List[i32]"), "E4022", "Write the allocation in the declaration: `var x: List[T] = alloc_list(mut a, n)`."},
+		{"view result", "fn f() -> @List[i32] {}\nfn main() {}", "E4020", "Let the caller make it, and pass it as `mut`."},
+		{"string result", "fn f() -> @str {}\nfn main() {}", "E4020", "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."},
+		{"slice without initializer", inMain("var @x: []i32"), "E4022", "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."},
+		{"list without initializer", inMain("var @x: List[i32]"), "E4022", "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."},
 		{"string without initializer", inMain("let @x: str"), "E4022", "Write the string in the declaration: `let x = \"...\"`."},
 		{"implicit view copy", inMain("let x = \"a\"\nlet y = @x"), "E6003", viewCopy},
 		{"explicit view copy", inMain("let x = \"a\"\nlet y = copy((@x))"), "E6003", viewCopy},

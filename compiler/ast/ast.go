@@ -56,6 +56,8 @@ type Program struct {
 	ExprCount int
 	// TokenCount includes line endings and EOF.
 	TokenCount int
+	// PoolUse marks syntax outside the current checker and translator.
+	PoolUse string
 }
 
 type Function struct {
@@ -130,7 +132,18 @@ const (
 	ListName   = "List"
 	OptionName = "Option"
 	ResultName = "Result"
+	PoolName   = "Pool"
+	HandleName = "Handle"
 )
+
+func IsPoolBuiltin(name string) bool {
+	switch name {
+	case "alloc_pool", "insert", "get", "set", "remove", "handle_at":
+		return true
+	default:
+		return false
+	}
+}
 
 type NamedType struct {
 	At
@@ -163,12 +176,20 @@ type ResultType struct {
 	Elem, Error Type
 }
 
-func (*NamedType) typ()  {}
-func (*ArrayType) typ()  {}
-func (*SliceType) typ()  {}
-func (*ListType) typ()   {}
-func (*OptionType) typ() {}
-func (*ResultType) typ() {}
+// PoolSyntaxType represents Pool[T] and Handle[T] for syntax-only formatting.
+type PoolSyntaxType struct {
+	At
+	Name lexer.Token
+	Elem Type
+}
+
+func (*NamedType) typ()      {}
+func (*ArrayType) typ()      {}
+func (*SliceType) typ()      {}
+func (*ListType) typ()       {}
+func (*OptionType) typ()     {}
+func (*ResultType) typ()     {}
+func (*PoolSyntaxType) typ() {}
 
 type Block struct {
 	At

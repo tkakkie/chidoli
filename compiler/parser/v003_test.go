@@ -36,7 +36,7 @@ func body(s string) string { return "fn main() {\n" + s + "\n}" }
 
 func TestV003SyntaxDiagnostics(t *testing.T) {
 	const (
-		typeHelp     = "Write the types in square brackets: `List[T]`, `Option[T]` or `Result[T, E]`."
+		typeHelp     = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
 		externMode   = "A C function takes only values. Write the parameter without `ref` or `mut`."
 		matchHelp    = "`match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm."
 		armHelp      = "`match` has no arm for all other cases. Write an arm for each case."

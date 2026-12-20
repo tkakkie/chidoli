@@ -95,10 +95,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind arenaKind unionKind distinctKind optionKind resultKind
 			switch t.kind {
-			case sliceKind:
-				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`."
-			case listKind:
-				help = "Write the allocation in the declaration: `var x: List[T] = alloc_list(mut a, n)`."
+			case sliceKind, listKind:
+				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."
 			case stringKind:
 				help = "Write the string in the declaration: `let x = \"...\"`."
 			default:

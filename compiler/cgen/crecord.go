@@ -8,6 +8,9 @@ import (
 	"github.com/tkakkie/chidoli/compiler/check"
 )
 
+// RecordHeader is the first line written by run --record and read by run --replay.
+const RecordHeader = "chidoli-record v0.0.4\n"
+
 // Recording selects the translation of section 19.5. A zero value emits
 // ordinary C. Only the source hash, never a record path, enters the C.
 type Recording struct {
@@ -19,7 +22,7 @@ func (g *generator) runtime() (string, string) {
 	if g.Hash == "" {
 		return cRuntime, cEntry
 	}
-	header := "chidoli-record v0.0.3\nprogram " + g.Hash + "\n"
+	header := RecordHeader + "program " + g.Hash + "\n"
 	common := fmt.Sprintf("static const char chd_header[] = %s;\n", cString(header)) + cTrace
 	if g.Replay {
 		at := g.program.Decl("main").(*ast.Function).Name.Position

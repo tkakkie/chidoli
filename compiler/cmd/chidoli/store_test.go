@@ -236,7 +236,7 @@ func legacyLinkedResultKey(t *testing.T) resultKey {
 	}
 	cc := os.Getenv("CC")
 	h := sha256.New()
-	fmt.Fprintf(h, "Chidoli v0.0.3/2 %s %q %q %q false false false [\"link.c\"]",
+	fmt.Fprintf(h, "Chidoli v0.0.4/1 %s %q %q %q false false false [\"link.c\"]",
 		runtime.GOOS+"/"+runtime.GOARCH, cc, cwd, os.Environ())
 	st, err := runningCompiler.Stat()
 	if err != nil {
@@ -559,7 +559,7 @@ func TestResultKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := sha256.New()
-		fmt.Fprintf(h, "Chidoli v0.0.3/2 %s %q %q %q %t %t %t %q",
+		fmt.Fprintf(h, "Chidoli v0.0.4/1 %s %q %q %q %t %t %t %q",
 			tools.target, tools.cc, cwd, os.Environ(), false, false, false, options{}.links)
 		h.Write(fileStamp(nil, tools.executable.Name(), st, changed(st)))
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {

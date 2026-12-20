@@ -55,7 +55,7 @@ func TestV002SyntaxTree(t *testing.T) {
 func TestV002SyntaxDiagnostics(t *testing.T) {
 	const (
 		modeHelp   = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
-		typeHelp   = "Write the types in square brackets: `List[T]`, `Option[T]` or `Result[T, E]`."
+		typeHelp   = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
 		layoutHelp = "In a list over several lines, put `,` after every element and make the closing bracket the first token on its line. Write an empty list on one line. Inside other parentheses, break the line after an operator."
 	)
 	for _, tc := range []struct{ marked, code, help string }{

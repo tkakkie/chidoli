@@ -46,6 +46,43 @@ func TestFormatCleansReplacementWithInheritedDeleteACL(t *testing.T) {
 	}
 }
 
+// Rule 16.4 counts ACL entries even if they grant the same permissions.
+func TestFormatPreservesSourceACL(t *testing.T) {
+	dir := t.TempDir()
+	const unformatted = "fn main(){}\n"
+	const canonical = "fn main() {}\n"
+	path := testFile(t, filepath.Join(dir, "main.chi"), unformatted, 0644)
+	setTestACL(t, path, "everyone allow read")
+	link := filepath.Join(dir, "link.chi")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	if code := run([]string{"fmt", link}, &stderr); code != 2 || !strings.Contains(stderr.String(), "access control list") {
+		t.Fatalf("fmt exited %d: %s", code, &stderr)
+	}
+	requireFileContents(t, path, unformatted)
+	if code := run([]string{"fmt", "--check", link}, io.Discard); code != 1 {
+		t.Fatalf("fmt --check exited %d, want 1", code)
+	}
+	testFile(t, path, canonical, 0644)
+	if code := run([]string{"fmt", link}, io.Discard); code != 0 {
+		t.Fatalf("fmt on canonical source exited %d", code)
+	}
+	target, err := os.Readlink(link)
+	if err != nil || target != path {
+		t.Fatalf("formatter changed symbolic link: %q, %v", target, err)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if hasACL, err := hasExtendedACL(file); err != nil || !hasACL {
+		t.Fatalf("source ACL was lost: %v, %v", hasACL, err)
+	}
+}
+
 // Rule 16.4 reports failure to remove a formatter staging file.
 func TestFormatReportsFailedRemoval(t *testing.T) {
 	dir := t.TempDir()

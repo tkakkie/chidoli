@@ -44,6 +44,10 @@ func TestSwitchExhaustiveness(t *testing.T) {
 		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
+		match, err := build.Default.MatchFile(filepath.Dir(path), entry.Name())
+		if err != nil || !match {
+			return err
+		}
 		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			return err

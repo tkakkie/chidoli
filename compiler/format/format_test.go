@@ -86,7 +86,7 @@ func FuzzFormat(f *testing.F) {
 	} {
 		f.Add([]byte(source))
 	}
-	err := filepath.WalkDir("../../tests/v0.0.3", func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir("../../tests/v0.0.4", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

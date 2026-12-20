@@ -147,6 +147,8 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 		case *ast.ResultType:
 			c.typeReferences(n.Elem, length, element, viewElement)
 			t = n.Error
+		case *ast.PoolSyntaxType:
+			panic("pools and handles are not implemented: " + n.Name.Text)
 		default:
 			panic("unexpected type syntax")
 		}

@@ -50,7 +50,7 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 	}
 	h := sha256.New()
 	// Keep the empty link list in the existing key format.
-	fmt.Fprintf(h, "Chidoli v0.0.3/2 %s %q %q %q %t %t %t []",
+	fmt.Fprintf(h, "Chidoli v0.0.4/1 %s %q %q %q %t %t %t []",
 		tools.target, cc, cwd, os.Environ(),
 		o.virtualClock, o.record != "", o.replay != "")
 	cutoff := start.Add(-10 * time.Second)

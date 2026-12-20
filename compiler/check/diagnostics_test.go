@@ -182,8 +182,8 @@ type P = distinct main
 
 extern "ext" fn ext(x: str) -> main
 
-extern "get" fn get() -> g
-`, "E3006@1:1 E3002@1:8 E3001@5:9 E3001@7:9 E4020@9:19 E4020@14:26"},
+extern "get" fn fetch() -> g
+`, "E3006@1:1 E3002@1:8 E3001@5:9 E3001@7:9 E4020@9:19 E4020@14:28"},
 		{"17.2 self and independent error", `fn f(x: f) {
     print(missing)
 }

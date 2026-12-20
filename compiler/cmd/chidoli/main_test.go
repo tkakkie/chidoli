@@ -10,6 +10,39 @@ import (
 	"testing"
 )
 
+func TestPoolSyntaxStopsBeforeCodegen(t *testing.T) {
+	for _, tc := range []struct{ name, source string }{
+		{"Pool", "fn accept(p: ref Pool[i32]) {}\n\nfn main() {}\n"},
+		{"Handle", "fn accept(h: Option[Handle[i32]]) {}\n\nfn main() {}\n"},
+		{"insert", "fn main() {\n    let h = insert(mut p, 1)\n}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := testFile(t, filepath.Join(dir, "main.chi"), tc.source, 0600)
+			cPath, exe := filepath.Join(dir, "main.c"), filepath.Join(dir, "main")
+			for _, args := range [][]string{
+				{"check", path},
+				{"run", path},
+				{"build", "--emit-c", cPath, "-o", exe, path},
+			} {
+				var stderr bytes.Buffer
+				code := recoverInternal(&stderr, func() int { return run(args, &stderr) })
+				if code != 3 || stderr.String() != "internal error: pools and handles are not implemented: "+tc.name+"\n" {
+					t.Errorf("%s exited %d: %s", args[0], code, &stderr)
+				}
+			}
+			for _, output := range []string{cPath, exe} {
+				if _, err := os.Stat(output); !os.IsNotExist(err) {
+					t.Errorf("unexpected build output %s: %v", output, err)
+				}
+			}
+			if code := run([]string{"fmt", "--check", path}, io.Discard); code != 0 {
+				t.Errorf("formatter rejected canonical pool syntax with exit %d", code)
+			}
+		})
+	}
+}
+
 func TestDiagnosticsBeforeCodegen(t *testing.T) {
 	for _, tc := range []struct{ source, code, at, diagnostic string }{
 		{"fn main() {\n    clear(mut a)\n}", "E3001", "2:15", "undefined name a"},

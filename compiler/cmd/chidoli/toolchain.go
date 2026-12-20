@@ -13,7 +13,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unsafe"
 )
 
 // The native Apple driver uses its integrated assembler and sibling ld.
@@ -201,19 +200,6 @@ func toolchain(h hash.Hash, roots toolchainRoots, owner func(uint32) bool, cutof
 		}
 	}
 	return true
-}
-
-// A macOS ACL can grant write access even on a file with mode 0600.
-// Ask for ATTR_CMN_EXTENDED_SECURITY. Only accept an empty attribute.
-func noACL(f *os.File) bool {
-	if runtime.GOOS != "darwin" { // The Linux group mode bounds ACL grants.
-		return true
-	}
-	const fgetattrlist = 228 // Darwin SYS_FGETATTRLIST
-	fields := [6]uint32{5, 0x00400000}
-	var attr struct{ Size, Offset, Length uint32 }
-	_, _, errno := syscall.Syscall6(fgetattrlist, f.Fd(), uintptr(unsafe.Pointer(&fields)), uintptr(unsafe.Pointer(&attr)), unsafe.Sizeof(attr), 0, 0)
-	return errno == 0 && attr.Size == 12 && attr.Length == 0
 }
 
 // Stat_t spells the status time differently on the two systems.
