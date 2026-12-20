@@ -27,9 +27,10 @@ Rejected: `bodies.len` (E4005); `let r = bodies.rows`, `print(bodies.rows)`,
 with `fn total(xs: ref []i64)` (E4001).
 
 **20.2** Literals of pool structs. A struct literal of a pool struct (5.9) stands only as the whole
-initializer of a `let` or `var` declaration, possibly in parentheses;
-anywhere else, as an argument, an operand or with a field or element
-selected from it, it is error **E4030**, at its name. Its pool fields are
+initializer of a `let` or `var` declaration in a function, possibly in parentheses;
+anywhere else, as an argument, an operand, the initializer of a global constant or with a field or element
+selected from it, it is error **E4030**, at its name, and its fields are
+still checked as 6.15 says. Its pool fields are
 `alloc_pool` calls, since nothing else has a pool type without being a place
 (9.6).
 
@@ -38,7 +39,9 @@ and `score: i64`:
 `var world = World{enemies: alloc_pool(mut storage, 256), score: 0}`.
 Rejected (E4030): `print(World{enemies: alloc_pool(mut storage, 4), score: 0}.score)`,
 `inspect(World{enemies: alloc_pool(mut storage, 4), score: 0})` with
-`fn inspect(world: ref World)`.
+`fn inspect(world: ref World)`, and at top level
+`let world = World{enemies: alloc_pool(mut storage, 4), score: 0}` (also E7002 at
+`alloc_pool`, 6.9).
 
 **20.3** Typing. The table of 6.2 goes on:
 
@@ -46,10 +49,10 @@ Rejected (E4030): `print(World{enemies: alloc_pool(mut storage, 4), score: 0}.sc
 | --- | --- |
 | `insert(mut p, v)`, `set(mut p, h, v)` | `v` gets the element type `E` of `p: Pool[E]` |
 | `h` in `get(p, h)`, `set(mut p, h, v)` and `remove(mut p, h)` | `h` gets `Handle[E]` for `p: Pool[E]` |
-| The pool argument of `insert`, `get`, `set`, `remove` and `handle_at` | No expected type; one that is not a pool is E4001, and the other arguments then have an unknown expected type (13.3) |
+| The pool argument of `insert`, `get`, `set`, `remove` and `handle_at` | No expected type; one that is not a pool is E4001, and `v` and `h` then have an unknown expected type (13.3) |
 
 `n` in `alloc_pool` expects `i64` and the `i` of `handle_at` is an index
-(6.2).
+(6.2), whatever its pool argument.
 
 Accepted, with `p: Pool[i64]`, `h: Handle[i64]` and `n: i64`:
 `let found = get(p, h)`. Rejected: `let found = get(n, h)` (E4001, at `n`).
