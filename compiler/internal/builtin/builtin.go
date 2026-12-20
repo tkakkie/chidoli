@@ -19,11 +19,13 @@ const (
 	Zeroed
 	Filled
 	Clock
-	AllocateSlice
+	AllocateZeroed
+	AllocateFilled
 	AllocateList
 	AllocatePool
 	PoolElement
 	PoolHandle
+	PoolSet
 	PoolIndex
 	Append
 	Clear
@@ -82,13 +84,13 @@ var functions = map[string]Function{
 	"wrapping_mul":   {Op: Wrapping, Arity: 2, Operator: "*"},
 	"wrapping_neg":   {Op: Negate, Arity: 1},
 	"wrapping_shl":   {Op: Shift, Arity: 2},
-	"alloc_zeroed":   {Op: AllocateSlice, Arity: 2, Params: [2]Param{MutArena}},
-	"alloc_filled":   {Op: AllocateSlice, Arity: 3, Params: [2]Param{MutArena}},
+	"alloc_zeroed":   {Op: AllocateZeroed, Arity: 2, Params: [2]Param{MutArena}},
+	"alloc_filled":   {Op: AllocateFilled, Arity: 3, Params: [2]Param{MutArena}},
 	"alloc_list":     {Op: AllocateList, Arity: 2, Params: [2]Param{MutArena}},
 	"alloc_pool":     {Op: AllocatePool, Arity: 2, Params: [2]Param{MutArena}},
 	"insert":         {Op: PoolElement, Arity: 2, Params: [2]Param{MutPool}},
 	"get":            {Op: PoolHandle, Arity: 2, Params: [2]Param{RefPool}},
-	"set":            {Op: PoolHandle, Arity: 3, PreservesRows: true, Params: [2]Param{MutPool}},
+	"set":            {Op: PoolSet, Arity: 3, PreservesRows: true, Params: [2]Param{MutPool}},
 	"remove":         {Op: PoolHandle, Arity: 2, Params: [2]Param{MutPool}},
 	"handle_at":      {Op: PoolIndex, Arity: 2, Params: [2]Param{RefPool}},
 	"append":         {Op: Append, Arity: 2, NoResult: true, Params: [2]Param{MutList}},
@@ -101,7 +103,7 @@ var functions = map[string]Function{
 func Lookup(name string) Function { return functions[name] }
 
 func (f Function) UsesPool() bool {
-	return f.Op == AllocatePool || f.Op == PoolElement || f.Op == PoolHandle || f.Op == PoolIndex
+	return f.Op == AllocatePool || f.Op == PoolElement || f.Op == PoolHandle || f.Op == PoolSet || f.Op == PoolIndex
 }
 
 func (f Function) Param(i int) Param {

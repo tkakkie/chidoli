@@ -147,9 +147,9 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		if a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
-	case builtin.AllocateSlice, builtin.AllocateList, builtin.AllocatePool:
+	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList, builtin.AllocatePool:
 		return c.allocation(n, entry, want)
-	case builtin.PoolElement, builtin.PoolHandle, builtin.PoolIndex:
+	case builtin.PoolElement, builtin.PoolHandle, builtin.PoolSet, builtin.PoolIndex:
 		return c.poolCall(n, entry)
 	case builtin.Append, builtin.Clear:
 		list := c.builtinArgument(n, entry, 0, nil, false)
@@ -201,9 +201,9 @@ func (c *checker) poolCall(n *ast.Call, b builtin.Function) expression {
 		if c.builtinArgument(n, b, 1, elem, true).known() && p.known() {
 			return expression{typ: h}
 		}
-	case builtin.PoolHandle:
+	case builtin.PoolHandle, builtin.PoolSet:
 		ok := c.builtinArgument(n, b, 1, h, true).known()
-		if b.Arity == 3 {
+		if b.Op == builtin.PoolSet {
 			ok = c.builtinArgument(n, b, 2, elem, true).known() && ok
 		}
 		if ok && p.known() {
@@ -218,7 +218,7 @@ func (c *checker) poolCall(n *ast.Call, b builtin.Function) expression {
 func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType) expression {
 	var kind typeKind
 	switch b.Op {
-	case builtin.AllocateSlice:
+	case builtin.AllocateZeroed, builtin.AllocateFilled:
 		kind = sliceKind
 	case builtin.AllocateList:
 		kind = listKind
@@ -239,7 +239,7 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	arena := c.builtinArgument(n, b, 0, nil, false)
 	count := c.builtinArgument(n, b, 1, primitives["i64"], false)
 	valid := arena.known() && count.known()
-	if b.Arity == 3 {
+	if b.Op == builtin.AllocateFilled {
 		elem := unknown
 		if want != unknown {
 			elem = want.elem

@@ -452,9 +452,9 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 	case builtin.IsUTF8:
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
-	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolHandle, builtin.PoolIndex:
+	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolHandle, builtin.PoolSet, builtin.PoolIndex:
 		panic("pool call reached C generation")
-	case builtin.AllocateSlice, builtin.AllocateList:
+	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList:
 		return g.allocationCode(at, b, t, args)
 	case builtin.CopyString:
 		bytes := args[1]
@@ -545,13 +545,11 @@ func (g *generator) allocationCode(at lexer.Position, b builtin.Function, t chec
 		r := g.viewHeader(at, t, p, "0")
 		g.emit(at, "%s.cap = %s;", r, n)
 		return r
-	case builtin.AllocateSlice:
-		if b.Arity == 3 {
-			i := g.temp()
-			g.emit(at, "for (int64_t %s = 0; %s < %s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
-		} else {
-			g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
-		}
+	case builtin.AllocateFilled:
+		i := g.temp()
+		g.emit(at, "for (int64_t %s = 0; %s < %s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
+	case builtin.AllocateZeroed:
+		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
 	default:
 		panic("unexpected allocation builtin")
 	}

@@ -119,7 +119,7 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 	case *ast.Call:
 		switch {
 		case builtin.Lookup(n.Callee.Text).Op == builtin.Shift && len(n.Args) == 2:
-			c.planArithmetic(n.Callee.Position, ">>", t, n.Args[1].Value)
+			c.planArithmetic(n.Callee.Position, "wrapping_shl", t, n.Args[1].Value)
 		case t.integer() && t == primitives[n.Callee.Text] && len(n.Args) == 1:
 			from := c.runtimeType(n.Args[0].Value)
 			low, high := integerConversionLimits(t, from)
@@ -170,7 +170,7 @@ func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t *checkedTyp
 		if !t.unsigned && (!known || negative && bits == ^uint64(0)) {
 			checks |= overflowCheck
 		}
-	case "<<", ">>":
+	case "<<", ">>", "wrapping_shl":
 		bits, negative, known := c.knownNumber(rhs)
 		if !known || negative || bits >= uint64(t.bits) {
 			checks |= shiftCheck
