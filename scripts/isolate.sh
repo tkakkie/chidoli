@@ -102,13 +102,15 @@ leased() {
 # owner <cache>: sets id and path from a valid record; fails otherwise,
 # also when the record cannot be read to its end.
 owner() {
-  local f="$1.owner" content rest
+  local f="$1.owner" content rest n
   id="" path=""
   [ -f "$f" ] && [ ! -L "$f" ] || return 1
   content=$(cat -- "$f" && printf x) || return 1
   content=${content%x}
   # A NUL byte, which a substitution drops, makes the lengths differ.
-  [ "${#content}" -eq "$(wc -c < "$f" | tr -d ' ')" ] || return 1
+  n=$(wc -c < "$f") || return 1
+  n=${n//[[:space:]]/}
+  [[ "$n" =~ ^[0-9]+$ ]] && [ "${#content}" -eq "$n" ] || return 1
   [ "${#content}" -le 4096 ] || return 1
   id=${content%%$'\n'*}
   [ "$id" != "$content" ] || return 1
@@ -292,21 +294,16 @@ fi
 # same reading of the identity as the key; then the
 # caches of worktrees that are gone go.
 mkdir -p "$cache"
-locked=""
-if root_ok "${cache%/*}"; then
-  lock_caches "${cache%/*}" || { echo "isolate.sh: the caches stay locked by another run." >&2; exit 2; }
-  locked=1
-fi
+root_ok "${cache%/*}" || { echo "isolate.sh: ${cache%/*} is not a directory reached without a link." >&2; exit 2; }
+lock_caches "${cache%/*}" || { echo "isolate.sh: the caches stay locked by another run." >&2; exit 2; }
 ident=$(stat -f '%i %B' -- "$worktree")
 cache="$cache/$(printf '%s\n%s' "$ident" "$worktree" | shasum | cut -c1-16)"
 lease="$cache.lease.$$"
 : > "$lease"
 printf '%s\n%s\n' "$ident" "$worktree" > "$cache.owner.$$"
 mv -f "$cache.owner.$$" "$cache.owner"
-if [ -n "$locked" ]; then
-  prune 2>/dev/null || true
-  unlock_caches
-fi
+prune 2>/dev/null || true
+unlock_caches
 mkdir -p "$cache/go-build" "$cache/gopath"
 gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
 common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)

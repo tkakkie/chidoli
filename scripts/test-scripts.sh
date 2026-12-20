@@ -374,6 +374,9 @@ if [ "$(uname -s)" = Darwin ]; then
   printf '#!/bin/sh\ncase "$*" in *.owner) /bin/cat "$@"; exit 1 ;; *) exec /bin/cat "$@" ;; esac\n' > "$tmp/fakebin/cat"; chmod +x "$tmp/fakebin/cat"
   expect 0 "isolate: --prune when reading a record fails at its end" env HOME="$fh" PATH="$tmp/fakebin:$PATH" scripts/isolate.sh --prune
   [ -d "$readfail" ] && ok "isolate: prune keeps the cache (readfail)" || bad "isolate: prune keeps the cache (readfail)"
+  printf '#!/bin/sh\n/usr/bin/wc "$@"; exit 1\n' > "$tmp/fakebin/wc"; chmod +x "$tmp/fakebin/wc"; rm "$tmp/fakebin/cat"
+  expect 0 "isolate: --prune when counting a record's bytes fails" env HOME="$fh" PATH="$tmp/fakebin:$PATH" scripts/isolate.sh --prune
+  [ -d "$readfail" ] && ok "isolate: prune keeps the cache (wcfail)" || bad "isolate: prune keeps the cache (wcfail)"
   rm -rf "$readfail" "$readfail.owner"
   # A prune waits while another holds the lock of the caches.
   tl=$(scripts/build-tool.sh); lgone=$(mkrec check "11 22" "$rp/wt-lgone")
