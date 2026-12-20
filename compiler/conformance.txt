@@ -1937,6 +1937,7 @@ v0.0.4/10/saturating_sub_u8_limits_valid.chi
 v0.0.4/10/saturating_sub_wrong_arity_0_e4007.chi
 v0.0.4/10/select_eval_order_valid.chi
 v0.0.4/10/select_mismatched_branches.chi
+v0.0.4/10/select_no_expected_pool_e6003.chi
 v0.0.4/10/select_no_expected_str.chi
 v0.0.4/10/select_non_bool_cond.chi
 v0.0.4/10/select_types_valid.chi
@@ -2194,12 +2195,15 @@ v0.0.4/20/pool_struct_lit_example_valid.chi
 v0.0.4/20/pool_struct_lit_field_e4030.chi
 v0.0.4/20/pool_unknown_field_e4005.chi
 v0.0.4/20/remove_non_pool_e4001.chi
+v0.0.4/20/rows_array_lit_wrong_shape_e4001.chi
+v0.0.4/20/rows_assign_e5003.chi
 v0.0.4/20/rows_example_valid.chi
 v0.0.4/20/rows_field_e4029.chi
 v0.0.4/20/rows_let_e4029.chi
 v0.0.4/20/rows_print_e4029.chi
 v0.0.4/20/rows_range_end_e4029.chi
 v0.0.4/20/rows_return_in_main_e4016.chi
+v0.0.4/20/rows_return_in_void_fn_e4016.chi
 v0.0.4/20/rows_unknown_callee_e3001.chi
 v0.0.4/20/rows_wrong_arity_e4007.chi
 v0.0.4/20/rows_wrong_mut_e4021.chi
