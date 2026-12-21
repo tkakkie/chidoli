@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -88,6 +89,113 @@ func requireCaseInsensitiveResults(t *testing.T, dir string) {
 	} else if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func requireCaseSensitiveResults(t *testing.T, alias string) {
+	t.Helper()
+	if _, err := os.Stat(alias); err == nil {
+		t.Skip("test directory is on a case-insensitive file system")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
+
+// Rule 12.9 distinguishes directory entries by their listed spellings.
+func TestDistinctResultsEntries(t *testing.T) {
+	dir := t.TempDir()
+	testFile(t, filepath.Join(dir, "chidoli"), "", 0600)
+	for _, tc := range []struct {
+		name, output, results string
+	}{
+		{"same name", "chidoli", "chidoli"},
+		{"only output listed", "chidoli", "CHIDOLI"},
+		{"only results listed", "CHIDOLI", "chidoli"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if distinctResultsEntries(dir, tc.output, tc.results) {
+				t.Errorf("distinctResultsEntries(%q, %q) = true, want false", tc.output, tc.results)
+			}
+		})
+	}
+	t.Run("directory cannot be opened", func(t *testing.T) {
+		if distinctResultsEntries(filepath.Join(dir, "missing"), "CHIDOLI", "chidoli") {
+			t.Error("distinctResultsEntries returned true for a missing directory")
+		}
+	})
+	t.Run("two different names listed", func(t *testing.T) {
+		dir := t.TempDir()
+		testFile(t, filepath.Join(dir, "chidoli"), "", 0600)
+		testFile(t, filepath.Join(dir, "output"), "", 0600)
+		if !distinctResultsEntries(dir, "output", "chidoli") {
+			t.Error("distinctResultsEntries returned false with both names listed")
+		}
+	})
+	t.Run("both case spellings listed", func(t *testing.T) {
+		dir := t.TempDir()
+		testFile(t, filepath.Join(dir, "chidoli"), "", 0600)
+		alias := filepath.Join(dir, "CHIDOLI")
+		requireCaseSensitiveResults(t, alias)
+		testFile(t, alias, "", 0600)
+		if !distinctResultsEntries(dir, "CHIDOLI", "chidoli") {
+			t.Error("distinctResultsEntries returned false with both spellings listed")
+		}
+	})
+}
+
+// Rule 12.9 allows a sibling output whose spelling is a separate directory entry.
+func TestStoredResultsAllowsCaseDistinctHardLink(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	const contents = "keep this file\n"
+	cache := testFile(t, filepath.Join(dir, "chidoli"), contents, 0600)
+	output := filepath.Join(dir, "CHIDOLI")
+	requireCaseSensitiveResults(t, output)
+	if err := os.Link(cache, output); errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.ENOTSUP) {
+		t.Skipf("cannot create a hard link: %v", err)
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	source := testFile(t, filepath.Join(dir, "bad.chi"), "let x = ;\n", 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", source, "--no-cache", "-o", output}, &stderr); code != 1 ||
+		!strings.Contains(stderr.String(), "error[E1005]") {
+		t.Fatalf("exit %d, stderr %q, want the source diagnostic", code, &stderr)
+	}
+	requireFileContents(t, cache, contents)
+	requireFileContents(t, output, contents)
+}
+
+// Rule 12.9 refuses the same entry through a case alias of its parent.
+func TestStoredResultsRejectsParentCaseAliasWithStatDenyACL(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	good := filepath.Join(dir, "good")
+	makeResultsTestDir(t, good)
+	t.Setenv("XDG_CACHE_HOME", good)
+	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
+	setTestACL(t, good, "everyone deny readattr,file_inherit,only_inherit")
+	probe := testFile(t, filepath.Join(good, "stat-probe"), "", 0600)
+	if _, err := os.Stat(probe); err == nil {
+		t.Skip("inherited ACL did not deny stat")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dir, "GOOD", "chidoli")
+	checkStoredResultsError(t, "run", source, "--no-cache", "--record", output)
+	checkAbsent(t, output)
+}
+
+// Rule 12.9 compares the output with the resolved stored-results path.
+func TestStoredResultsRechecksResolvedCachePath(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	makeResultsTestDir(t, filepath.Join(dir, "good"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "missing")+"/../good")
+	source := testFile(t, filepath.Join(dir, "bad.chi"), "let x = ;\n", 0600)
+	output := filepath.Join(dir, "good", "CHIDOLI")
+	checkStoredResultsError(t, "build", source, "--no-cache", "-o", output)
+	checkAbsent(t, output)
+	checkAbsent(t, filepath.Join(dir, "missing"))
 }
 
 // Rule 12.9 also reserves the directory's name before the directory exists.
