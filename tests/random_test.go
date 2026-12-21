@@ -269,16 +269,16 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	}
 	seen := make([]bool, len(required))
 	progs := make([]string, sampleN)
-	covs := make([]genCoverage, sampleN)
+	stats := make([]genStats, sampleN)
 	var totStmts, totFuncs, totStructs, totGlobals, maxNest, structProgs int
 	var siblingFieldCalls, mixedModeCalls int
 	var totCov genCoverage
 	minStmts, maxStmts := 1<<30, 0
 	for i := 0; i < sampleN; i++ {
-		var cov genCoverage
-		progs[i], cov = generateRandomProgramWithStats(1, i)
-		covs[i] = cov
-		totCov.add(cov)
+		var st genStats
+		progs[i], st = generateRandomProgramWithStats(1, i)
+		stats[i] = st
+		totCov.add(st.cov)
 		for j, tok := range required {
 			if !seen[j] && strings.Contains(progs[i], tok) {
 				seen[j] = true
@@ -362,6 +362,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		{covPoolStopNoFit, "R0503"},
 	}
 	var stops atomic.Int64
+	var recFinVerified atomic.Int64
 	stopKinds := make([]atomic.Int64, len(stopCodes))
 	poolStopReached := make([]atomic.Int64, len(poolStopChecks))
 	t.Run("stop_share", func(t *testing.T) {
@@ -381,6 +382,10 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				if checkRes.stderr != "" {
 					t.Fatalf("compiler check wrote stderr (seed=1, index=%d): %q\nprogram:\n%s", i, checkRes.stderr, progs[i])
 				}
+				fmtRes := compRunner.execCmd(dir, compBin, "fmt", "--check", fn)
+				if err := checkCleanSuccess(compRunner, fmtRes, "fmt --check"); err != nil {
+					t.Fatalf("non-canonical layout (seed=1, index=%d): %v\nprogram:\n%s", i, err, progs[i])
+				}
 				res := runner.execCmd(dir, interpBin, fn, "--virtual-clock")
 				code, err := validateRandomRun("interp", res, fn)
 				if err != nil {
@@ -392,9 +397,18 @@ func TestRandomGeneratorProperties(t *testing.T) {
 						stopKinds[k].Add(1)
 					}
 				}
+				if stats[i].cov[covRecFinite] > 0 && code == "" {
+					wantLine := fmt.Sprintf("\n%d\n", stats[i].recFinWant)
+					if !strings.Contains("\n"+res.stdout, wantLine) {
+						t.Errorf("seed=1 index=%d: finite recursion expected result %d not found in stdout\nstdout:\n%s\nprogram:\n%s",
+							i, stats[i].recFinWant, res.stdout, progs[i])
+					} else {
+						recFinVerified.Add(1)
+					}
+				}
 				builtPoolStop := -1
 				for j, ps := range poolStopChecks {
-					if covs[i][ps.cov] > 0 {
+					if stats[i].cov[ps.cov] > 0 {
 						builtPoolStop = j
 						break
 					}
@@ -407,7 +421,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 					} else {
 						poolStopReached[builtPoolStop].Add(1)
 					}
-				} else if covs[i][covPoolStructDecl] > 0 {
+				} else if stats[i].cov[covPoolStructDecl] > 0 {
 					if code == "R0501" || code == "R0502" || code == "R0503" || code == "R0506" {
 						t.Errorf("seed=1 index=%d: non-hazard pool setup stopped unexpectedly with %s\nprogram:\n%s",
 							i, code, progs[i])
@@ -432,6 +446,9 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		}
 	}
 	t.Logf("pool stops reached over %d programs: %s", sampleN, strings.Join(poolStopParts, ", "))
+	if recFinVerified.Load() == 0 {
+		t.Errorf("finite recursion result never verified in %d programs", sampleN)
+	}
 	if share < 0.15 || share > 0.40 {
 		t.Fatalf("stop share %.1f%% out of [15%%, 40%%]", share*100)
 	}
