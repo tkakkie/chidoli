@@ -207,16 +207,10 @@ fn main() {
 		{"a.chi --replay old.rec", 2, "", usage},
 		{"a.chi --replay empty.rec", 2, "", usage},
 
-		{"a.chi --replay old.rec --record-version v0.0.3", 0, "1\n3\n", ""},
-		{"--record-version v0.0.3 a.chi --replay old.rec", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.0.4", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.0.3", 2, "", usage},
-		{"a.chi --replay old.rec --record-version v0.0.4", 2, "", usage},
-		{"a.chi --replay old.rec --record-version v0.0.2", 2, "", usage},
-		{"a.chi --replay a.rec --record-version", 2, "", usage},
-		{"a.chi --replay a.rec --record-version ", 2, "", usage},
-		{"a.chi --replay a.rec --record-version v0.0.3 --record-version v0.0.4", 2, "", usage},
-		{"a.chi --record-version v0.0.3", 2, "", usage},
+		{"a.chi --replay a.rec --record-version v0.0.4", 2, "", usage},
+		{"--record-version v0.0.4 a.chi --replay a.rec", 2, "", usage},
+		{"a.chi --replay old.rec --record-version v0.0.3", 2, "", usage},
+		{"a.chi --record-version v0.0.4", 2, "", usage},
 	}
 	if os.Getuid() != 0 {
 		cases = append(cases, struct {

@@ -7,11 +7,9 @@ import (
 	"github.com/tkakkie/chidoli/compiler/ast"
 )
 
-// Exercise the checker without the temporary stop before pool code generation.
 func checkPools(t *testing.T, source, code string) *checker {
 	t.Helper()
 	p := parse(t, source)
-	p.PoolUse = ""
 	c, d := analyze(p)
 	if d != nil && d.Code != code || d == nil && code != "" {
 		t.Fatalf("got %+v, want diagnostic %q", d, code)
@@ -163,7 +161,6 @@ fn main() {
 		arg := &ungroup(field.Value).(*ast.Call).Args[0]
 		arg.Value = &ast.Group{Value: arg.Value}
 	}
-	p.PoolUse = ""
 	if d := Check(p); d != nil {
 		t.Fatal(d.Format("test.chi"))
 	}

@@ -132,16 +132,6 @@ func TestRecordHead(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	v3Head := strings.Replace(testHead, "v0.0.4", "v0.0.3", 1)
-	if _, err := checkRecordVersion(strings.NewReader(v3Head+"clock 1\n"), "v0.0.3"); err != nil {
-		t.Errorf("v0.0.3 record refused for v0.0.3: %v", err)
-	}
-	if _, err := checkRecordVersion(strings.NewReader(testHead+"clock 1\n"), "v0.0.3"); err == nil {
-		t.Error("v0.0.4 record accepted for v0.0.3")
-	}
-	if _, err := checkRecordVersion(strings.NewReader(strings.Replace(testHead, "v0.0.4", "v0.0.2", 1)), "v0.0.3"); err == nil {
-		t.Error("v0.0.2 record accepted for v0.0.3")
-	}
 }
 
 // TestRecordLines checks the forms of later lines and of values (18.2, 18.4).
@@ -804,7 +794,7 @@ func FuzzRecord(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rec, err := newRecord(strings.NewReader(record), hash, nil, DefaultRecordVersion)
+		rec, err := newRecord(strings.NewReader(record), hash, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -103,15 +103,6 @@ var functions = map[string]Function{
 // Lookup returns a function with operation Unknown for an undeclared name.
 func Lookup(name string) Function { return functions[name] }
 
-func (f Function) UsesPool() bool {
-	switch f.Op {
-	case AllocatePool, PoolElement, PoolGet, PoolSet, PoolRemove, PoolIndex:
-		return true
-	default:
-		return false
-	}
-}
-
 func (f Function) Param(i int) Param {
 	if i >= len(f.Params) {
 		return Value

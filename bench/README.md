@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-Chidoli v0.0.3. Compile-time targets are described in
+Chidoli v0.0.4. Compile-time targets are described in
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (and decision
 D26). Run-time targets are described in
 [`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (and
@@ -13,8 +13,8 @@ decision D19).
   host/toolchain info.
 - `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
   layout (`Program`, `LongFunction`, `LateError`, `AppendixA`, `AppendixB`,
-  `AppendixC` with `AppendixCLink`, and `Measure` for non-blank lines, bytes,
-  and approximate tokens).
+  `AppendixC` with `AppendixCLink`, `AppendixD`, and `Measure` for non-blank
+  lines, bytes, and approximate tokens).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
   suite, and prints a Markdown report on stdout.
 - `bench/compiletime/smoke_test.go`: Fast compile-time smoke test run by
@@ -75,7 +75,7 @@ go test ./bench/...
 - `-runs N` (default `5`): number of timed runs after one warm-up.
 - `-baseline <dir>`: root of another checkout to compare against on the
   following timed items, whether or not they have a target: the time of each
-  front-end sub-benchmark of item 1, 2a, 2b, the five builds of 3, and 5 warm.
+  front-end sub-benchmark of item 1, 2a, 2b, the six builds of 3, and 5 warm.
   Versions alternate run by run, and so does which goes first. For item 1, each
   run is one `go test` of `BenchmarkFrontEnd` in each checkout, and the rule
   below applies to the median time of every sub-benchmark; if one of them
@@ -135,8 +135,8 @@ checksum mismatch, or invalid usage.
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
-| 3 | Full `chidoli build` (including C compilation) of Appendix A, Appendix B, Appendix C (the sample of v0.0.3, with its C file given by `--link`), 1,000 lines, and 10,000 lines | none (recorded); none (recorded); 300 ms; 500 ms; 5 s |
-| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendix A, Appendix B, Appendix C, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
+| 3 | Full `chidoli build` (including C compilation) of Appendix A, Appendix B, Appendix C (with its C file given by `--link`), Appendix D (the sample of v0.0.4), 1,000 lines, and 10,000 lines | none (recorded); none (recorded); none (recorded); 300 ms; 500 ms; 5 s |
+| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendix A, Appendix B, Appendix C, Appendix D, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |

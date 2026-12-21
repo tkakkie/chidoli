@@ -34,7 +34,7 @@ func mustPanic(t *testing.T, name string, f func()) {
 
 func TestBuiltinTable(t *testing.T) {
 	t.Parallel()
-	for k := CallPrint; k <= CallSaturatingMul; k++ {
+	for k := CallPrint; k < callKindEnd; k++ {
 		if k == CallConv || k == CallUser {
 			continue
 		}

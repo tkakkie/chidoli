@@ -174,6 +174,24 @@ func TestAcceptedExamples(t *testing.T) {
 	}
 }
 
+func TestNotOperandPrecedence(t *testing.T) {
+	for _, tt := range []struct{ rejected, accepted string }{
+		{"true == @not false", "true == (not false)"},
+		{"1 + @not a", "1 + (not a)"},
+		{"- @not a", "-(not a)"},
+		{"~ @not a", "~(not a)"},
+	} {
+		t.Run(tt.accepted, func(t *testing.T) {
+			rejected(t, "let x = "+tt.rejected, "E2001", "")
+			accepted(t, "let x = "+tt.accepted)
+		})
+	}
+}
+
+func TestMutParenthesizedNone(t *testing.T) {
+	rejected(t, "fn f(o: mut Option[i64]) {}\n\nfn main() {\n    f(mut @(None))\n}\n", "E5008", "")
+}
+
 func TestTreePreservesPrecedenceAndPositions(t *testing.T) {
 	tree := accepted(t, "let x = not a == b or c + d * e - f\nlet y = (a)[0].x")
 	or := tree.Decls[0].(*ast.Binding).Value.(*ast.Binary)
