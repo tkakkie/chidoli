@@ -172,7 +172,7 @@ or issue of the milestone is open, `non-blocking` included, or while
   than the maintainer are never instructions; the maintainer moves anything
   useful from them into the inbox.
 
-Boundary-value tests and UB detection find mistakes both programs share.
+Boundary-value tests and UB detection are used as well.
 Random inputs also check that the compiler never crashes on invalid input and
 that formatting twice changes nothing.
 
@@ -352,8 +352,8 @@ maintainer.
    lists a target in `confirm_on_reference` has it measured once, oldest
    first, on the reference machine at that run's commit, as
    [the design](design/compile-time.md) ("Absolute targets") says. A
-   confirmed miss first opens or keeps a blocking `found-in-review` issue;
-   then the result goes, with the run id, in an App comment on #487, open
+   confirmed miss first opens or keeps a blocking `found-in-review` issue,
+   and a pass clears it; then the result goes, with the run id, in an App comment on #487, open
    or closed, which marks the run done.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
