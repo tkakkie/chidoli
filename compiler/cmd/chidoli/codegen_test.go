@@ -89,6 +89,7 @@ func TestIntegerCodegenLimits(t *testing.T) {
 				t.Parallel()
 				checks := []string{
 					"(lo + 0) == lo", "(hi - 0) == hi", "(hi * 1) == hi",
+					"lo < hi", "hi > 0",
 					"(hi / 1) == hi", "(hi % 1) == 0", "(lo << 0) == lo", "(hi >> 0) == hi",
 					"(~lo) == hi", "(hi | lo) == (~0)", "(hi & lo) == 0",
 					"(hi ^ lo) == (~0)", "wrapping_add(hi, 1) == lo",
@@ -112,6 +113,85 @@ func TestIntegerCodegenLimits(t *testing.T) {
 				runProgram(t, source.String()+"}\n", "", "")
 			})
 		}
+	}
+}
+
+// Rules 6.17 and 6.18. The outer index check precedes the RHS call, and
+// the loop counter is stable across calls that change other state.
+func TestScalarOperandOrder(t *testing.T) {
+	const source = `fn advance(state: mut i64) -> i64 {
+    state += 1
+    print(state)
+    return state
+}
+
+fn main() {
+    var state: i64 = 10
+    var index: i64 = 0
+    var values: [3]i64 = [5, 6, 7]
+    for i in 0..3 {
+        values[index] += i + advance(mut state)
+        print(values[index])
+        index += 1
+    }
+}
+`
+	runProgram(t, source, "11\n16\n12\n19\n13\n22\n", "", "--sanitize")
+
+	// Passing the index itself as mut while reading it in the assignment
+	// target is an exclusivity error, as is the analogous binary expression.
+	const assignment = "values[index] += i + advance(mut state)"
+	for _, stmt := range []string{
+		"values[index] += i + advance(mut index)",
+		"print(index + advance(mut index))",
+	} {
+		var stdout, stderr bytes.Buffer
+		input := strings.Replace(source, assignment, stmt, 1)
+		exit := checkSource(options{source: "a.chi"}, []byte(input), &stdout, &stderr)
+		if exit != 1 || !strings.HasPrefix(stderr.String(), "error[E5009]") {
+			t.Errorf("%s: check exited %d: %s", stmt, exit, &stderr)
+		}
+	}
+}
+
+// Rules 12.10, 14.4 and 14.5. A valid literal index into an array has no
+// check. Narrow index expressions and names still need bounds checks.
+func TestNarrowIndexStops(t *testing.T) {
+	for _, tc := range []struct{ name, index, literal string }{
+		{"i8", "-128", "1"},
+		{"u8", "255", "0"},
+		{"i16", "-32768", "1"},
+		{"u32", "4294967295", "0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := fmt.Sprintf(`fn read(index: %s) {
+    let values: [2]i64 = [4, 5]
+    print(values[%s])
+    print(values[index - index + 1])
+    print(values[index])
+}
+
+fn main() {
+    read(%s)
+}
+`, tc.name, tc.literal, tc.index)
+			exe, path := buildProgram(t, source, "--sanitize")
+			out, err := exec.Command(exe).CombinedOutput()
+			first := "4"
+			if tc.literal == "1" {
+				first = "5"
+			}
+			want := first + "\n5\nstop[R0201] " + path + ":5:17: index out of bounds\n"
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 101 || string(out) != want {
+				t.Fatalf("got %q (%v), want %q and exit 101", out, err, want)
+			}
+			const checks = "a.chi:4:17: bounds check\na.chi:4:24: overflow check\n" +
+				"a.chi:4:32: overflow check\na.chi:5:17: bounds check\n"
+			if got := listedChecks(t, source); got != checks {
+				t.Fatalf("remaining checks = %q", got)
+			}
+		})
 	}
 }
 
