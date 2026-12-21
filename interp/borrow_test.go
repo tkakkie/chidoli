@@ -84,8 +84,12 @@ fn main() {
 		if stop.Pos.Line != 6 || stop.Pos.Col != 23 {
 			t.Fatalf("got pos %d:%d, want 6:23", stop.Pos.Line, stop.Pos.Col)
 		}
-		if checks > 1000 {
-			t.Fatalf("borrow comparisons = %d, want <= 1000", checks)
+		// x and y share main's scalar block at disjoint offsets, so each
+		// borrow checks one tree node (linear in recursion depth, ~4e5, far
+		// below quadratic ~2e10).
+		const maxChecks = 1_000_000
+		if checks > maxChecks {
+			t.Fatalf("borrow comparisons = %d, want <= %d", checks, maxChecks)
 		}
 	})
 

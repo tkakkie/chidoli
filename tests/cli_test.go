@@ -68,7 +68,7 @@ func TestCompilerCLI(t *testing.T) {
 		dir := t.TempDir()
 		writeCLIFile(t, filepath.Join(dir, "app.chi"), cliValidProgram)
 		res := runner.execCmd(dir, runner.bin, "build", "app.chi", "-o", "out_exe", "--emit-c", "out.c")
-		if err := runner.checkExecOK(res, 0, "build", nil); err != nil {
+		if err := runner.checkBuildOK(res, "build", "app.chi"); err != nil {
 			t.Fatal(err)
 		}
 		if !fileExists(filepath.Join(dir, "out_exe")) {
@@ -180,7 +180,7 @@ func TestCompilerCLI(t *testing.T) {
 				t.Fatal("empty output file created for case-colliding outputs was not removed")
 			}
 		} else {
-			if err := runner.checkExecOK(res, 0, "build", nil); err != nil {
+			if err := runner.checkBuildOK(res, "build", "app.chi"); err != nil {
 				t.Fatal(err)
 			}
 			if !fileExists(filepath.Join(dir, "out")) || !fileExists(filepath.Join(dir, "OUT")) {

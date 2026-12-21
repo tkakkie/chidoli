@@ -860,12 +860,12 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 		case *ast.Assign:
 			live := g.live
 			place := g.access(n.Target, "mut")
-			right := g.expression(n.Value)
+			op := n.Op
+			op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
+			right := g.operand(n.Value, n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind))
 			if n.Op.Kind != "=" {
 				t := g.program.Expression(n.Target).Type
 				left := g.storage(n.Op.Position, t, place)
-				op := n.Op
-				op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
 				right = g.binaryCode(op, t, left, right)
 			}
 			g.emit(at, "%s = %s;", place, right)

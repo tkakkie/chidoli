@@ -97,7 +97,7 @@ fn main() {
 				t.Fatal("missing index calls")
 			}
 			for i, part := range parts[1 : 1+l*(d-1)] {
-				check := strings.LastIndex(part, "R0201")
+				check := strings.LastIndex(part, "CHD_INDEX(")
 				if check < 0 || strings.Index(part, " = &") < check {
 					t.Fatalf("index %d: expected checked address before next call:\n%s", i, part)
 				}

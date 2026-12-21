@@ -41,21 +41,42 @@ func (ev *evaluator) popArg() localSlot {
 	return s
 }
 
-func (ev *evaluator) pushFrame(fn *FnDecl, code []instr, numArgs int) {
+func (ev *evaluator) pushFrame(fn *FnDecl, code []instr) {
+	var scalars *memObj
 	var locals []localSlot
-	if fn != nil && fn.NumSlots > 0 {
-		// One block for each call: a shared, growing one would be copied and
-		// briefly held twice.
-		locals = make([]localSlot, fn.NumSlots)
-		argStart := len(ev.callArgs) - numArgs
-		copy(locals, ev.callArgs[argStart:])
-		clear(ev.callArgs[argStart:])
-		ev.callArgs = ev.callArgs[:argStart]
+	if fn != nil {
+		if fn.NumScalars > 0 {
+			scalars = newScalarMem(fn.NumScalars)
+			if fn.NumScalarParams > 0 {
+				argStart := len(ev.operands) - fn.NumScalarParams
+				idx := 0
+				for i, p := range fn.Params {
+					if p.Mode == ModeNone && fn.ParamTypes[i].storage() == storeScalar {
+						scalars.setScalar(idx, fn.ParamTypes[i], ev.operands[argStart+idx])
+						idx++
+					}
+				}
+				clear(ev.operands[argStart:])
+				ev.operands = ev.operands[:argStart]
+			}
+		}
+		if fn.NumSlots > 0 {
+			// One block for each call: a shared, growing one would be copied and
+			// briefly held twice.
+			locals = make([]localSlot, fn.NumSlots)
+			if fn.NumSlotParams > 0 {
+				argStart := len(ev.callArgs) - fn.NumSlotParams
+				copy(locals, ev.callArgs[argStart:])
+				clear(ev.callArgs[argStart:])
+				ev.callArgs = ev.callArgs[:argStart]
+			}
+		}
 	}
 	ev.frames = append(ev.frames, frame{
 		fn:         fn,
 		code:       code,
 		pc:         0,
+		scalars:    scalars,
 		locals:     locals,
 		opBase:     len(ev.operands),
 		placeBase:  len(ev.places),
@@ -161,6 +182,18 @@ func checkIndex(iv Value, signed bool, length int64, lbr Pos) int64 {
 	return int64(iv.u)
 }
 
+func (ev *evaluator) identPlace(fr *frame, ins instr) placeRef {
+	if ins.flag {
+		s := ev.globals[ins.arg]
+		return placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true}
+	}
+	if ins.isScalar {
+		return placeRef{mem: fr.scalars, off: int64(ins.arg) * 8, typ: ins.typ, whole: true}
+	}
+	s := fr.locals[ins.arg]
+	return placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true}
+}
+
 func (ev *evaluator) exec() {
 	for len(ev.frames) > 0 {
 		fr := &ev.frames[len(ev.frames)-1]
@@ -175,26 +208,31 @@ func (ev *evaluator) exec() {
 			ev.pushOp(Value{ref: &strView{mem: &memObj{buf: ins.bytes}, off: 0, length: int64(len(ins.bytes))}})
 
 		case opLoadIdent:
-			var s localSlot
-			if ins.flag {
-				s = ev.globals[ins.arg]
-			} else {
-				s = fr.locals[ins.arg]
+			if ins.typ.Kind == TyPoolRows || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
+				internalf("cannot load value of type kind %d", ins.typ.Kind)
 			}
-			p := placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true}
+			p := ev.identPlace(fr, ins)
 			ev.checkPlace(p, "access to", true)
 			if ins.typ.storage() == storeRef {
-				ev.pushOp(Value{ref: s.ref})
+				ev.pushOp(Value{ref: p.ref})
 			} else {
-				ev.pushOp(readVal(s.mem.buf, s.off, ins.typ))
+				ev.pushOp(readVal(p.mem.buf, p.off, ins.typ))
 			}
 
 		case opStoreNewLocal:
 			v := ev.popOp()
-			fr.locals[ins.arg] = ev.newValueSlot(ins.typ, v)
+			if ins.typ.storage() == storeScalar {
+				fr.scalars.setScalar(ins.arg, ins.typ, v)
+			} else {
+				fr.locals[ins.arg] = ev.newValueSlot(ins.typ, v)
+			}
 
 		case opInitUninitLocal:
-			fr.locals[ins.arg] = ev.newUninitSlot(ins.typ)
+			if ins.typ.storage() == storeScalar {
+				fr.scalars.setScalarUninit(ins.arg)
+			} else {
+				fr.locals[ins.arg] = ev.newUninitSlot(ins.typ)
+			}
 
 		case opPopN:
 			newLen := len(ev.operands) - ins.arg
@@ -249,7 +287,7 @@ func (ev *evaluator) exec() {
 			if done {
 				fr.pc = ins.arg
 			} else {
-				fr.locals[ins.arg2] = ev.newValueSlot(ins.typ, cur)
+				fr.scalars.setScalar(ins.arg2, ins.typ, cur)
 			}
 
 		case opForRangeNext:
@@ -291,20 +329,14 @@ func (ev *evaluator) exec() {
 			ev.leaveBlocks(fr, ins.arg)
 
 		case opPlaceIdent:
-			var s localSlot
-			if ins.flag {
-				s = ev.globals[ins.arg]
-			} else {
-				s = fr.locals[ins.arg]
-			}
-			ev.pushPlace(placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true})
+			ev.pushPlace(ev.identPlace(fr, ins))
 
 		case opPlaceField:
 			p := &ev.places[len(ev.places)-1]
 			f := p.typ.Fields[ins.arg]
 			if p.typ.IsPoolStruct {
-				ps, _ := p.ref.(*poolStructObj)
-				checkPoolStruct(ps)
+				checkRef(TyStruct, p.ref)
+				ps := p.ref.(*poolStructObj)
 				if f.Type.Kind == TyPool {
 					p.mem = nil
 					p.off = 0
@@ -325,8 +357,8 @@ func (ev *evaluator) exec() {
 
 		case opPlacePoolRows:
 			p := &ev.places[len(ev.places)-1]
-			pool, _ := p.ref.(*poolObj)
-			checkPool(pool)
+			checkRef(TyPool, p.ref)
+			pool := p.ref.(*poolObj)
 			p.typ = ins.typ
 			p.mem = nil
 			p.off = 0
@@ -335,7 +367,12 @@ func (ev *evaluator) exec() {
 
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
-			checkRef(p.typ.Kind, p.ref)
+			switch p.typ.Kind {
+			case TySlice, TyList, TyStr, TyPoolRows:
+				checkRef(p.typ.Kind, p.ref)
+			default:
+				internalf("cannot index type kind %d", p.typ.Kind)
+			}
 
 		case opPlaceIndex:
 			iv := ev.popOp()
@@ -366,19 +403,26 @@ func (ev *evaluator) exec() {
 			}
 
 		case opCheckPlaceArena:
-			checkArena(ev.places[len(ev.places)-1].mem)
+			p := ev.places[len(ev.places)-1]
+			checkPlaceMem(p.mem, p.off)
 
 		case opReadPlace:
 			p := ev.popPlace()
+			if p.typ.storage() == storeRef {
+				internalf("cannot read place of type kind %d", p.typ.Kind)
+			}
 			ev.checkPlace(p, "access to", true)
 			ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
 
 		case opAssign:
 			rhs := ev.popOp()
 			p := ev.popPlace()
+			if p.typ.storage() == storeRef {
+				internalf("cannot assign to place of type kind %d", p.typ.Kind)
+			}
 			ev.checkPlace(p, "assignment to", ins.tok != TokEq)
 			if ins.tok == TokEq {
-				p.mem.markInit(p.whole)
+				p.mem.markInit(p.off, p.whole)
 				writeVal(p.mem.buf, p.off, p.typ, rhs)
 			} else {
 				res := evalBinaryOp(ins.tok, ins.pos, p.typ, readVal(p.mem.buf, p.off, p.typ), rhs)
@@ -433,7 +477,12 @@ func (ev *evaluator) exec() {
 			ev.pushOp(readVal(bv.bytes(), f.Offset, f.Type))
 
 		case opCheckValIndexBase:
-			checkRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
+			switch ins.typ.Kind {
+			case TySlice, TyList, TyStr:
+				checkRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
+			default:
+				internalf("cannot index type kind %d", ins.typ.Kind)
+			}
 
 		case opValIndex:
 			iv := ev.popOp()
@@ -523,7 +572,7 @@ func (ev *evaluator) exec() {
 				stopf("R0401", ins.pos, "stack budget exceeded")
 			}
 			ev.stackUsed += ins.fn.FrameCost
-			ev.pushFrame(ins.fn, ins.fn.code, len(ins.fn.Params))
+			ev.pushFrame(ins.fn, ins.fn.code)
 
 		case opCallExtern:
 			if ev.replay == nil {
@@ -581,7 +630,13 @@ func (ev *evaluator) exec() {
 			}
 			if t.slot >= 0 {
 				// The payload name is a new local with a copy of the payload.
-				fr.locals[t.slot] = ev.newValueSlot(ins.typ.Cases[tag].Payload, payloadOf(ins.typ, tag, b))
+				pt := ins.typ.Cases[tag].Payload
+				pv := payloadOf(ins.typ, tag, b)
+				if pt.storage() == storeScalar {
+					fr.scalars.setScalar(t.slot, pt, pv)
+				} else {
+					fr.locals[t.slot] = ev.newValueSlot(pt, pv)
+				}
 			}
 			fr.pc = t.pc
 

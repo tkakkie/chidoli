@@ -325,7 +325,7 @@ func TestChecksReportScopeErrors(t *testing.T) {
 	}
 }
 
-var listedStop = regexp.MustCompile(`chd_stop\("(R010[1-4]|R0201)", ([0-9]+), ([0-9]+),`)
+var listedStop = regexp.MustCompile(`chd_stop\("(R010[1-4]|R0201)", ([0-9]+), ([0-9]+),|\bCHD_(INDEX|ADD|SUB|MUL)\([^;\n]+, ([0-9]+), ([0-9]+)\);`)
 
 func compareChecksWithC(t *testing.T, report string, emitted []byte) {
 	t.Helper()
@@ -335,7 +335,14 @@ func compareChecksWithC(t *testing.T, report string, emitted []byte) {
 	}
 	want := make(map[string]bool)
 	for _, match := range listedStop.FindAllSubmatch(emitted, -1) {
-		want[fmt.Sprintf("a.chi:%s:%s: %s", match[2], match[3], names[string(match[1])])] = true
+		code, line, col := string(match[1]), match[2], match[3]
+		switch string(match[4]) {
+		case "INDEX":
+			code, line, col = "R0201", match[5], match[6]
+		case "ADD", "SUB", "MUL":
+			code, line, col = "R0101", match[5], match[6]
+		}
+		want[fmt.Sprintf("a.chi:%s:%s: %s", line, col, names[code])] = true
 	}
 	got := make(map[string]bool)
 	for _, line := range strings.Split(strings.TrimSuffix(report, "\n"), "\n") {
