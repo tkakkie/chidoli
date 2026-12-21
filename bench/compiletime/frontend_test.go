@@ -261,7 +261,7 @@ func TestFrontEndLinearityAndThroughput(t *testing.T) {
 	if _, _, err := frontEndLinearity(lin); err == nil || !strings.Contains(err.Error(), "LongFunction/3000") {
 		t.Fatalf("zero to 1,000 bytes: error %v, want a failure naming LongFunction/3000", err)
 	}
-	if _, _, _, err := frontEndResults(lin, target1LinesPerSec); err == nil {
+	if _, _, _, err := frontEndResults(lin, target1LinesPerSec, 1, 1); err == nil {
 		t.Fatal("zero to 1,000 bytes: frontEndResults has no error")
 	}
 
@@ -428,7 +428,7 @@ func TestFrontEndResults(t *testing.T) {
 			cur[i].obs = []float64{float64(2 * time.Millisecond), float64(4 * time.Millisecond), float64(5 * time.Millisecond), float64(10 * time.Millisecond)}
 		}
 	}
-	rows, items, missed, err := frontEndResults(cur, target1LinesPerSec)
+	rows, items, missed, err := frontEndResults(cur, target1LinesPerSec, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestFrontEndResults(t *testing.T) {
 	if !ok[1].bytes || ok[1].bench.name != "Program/1000" {
 		t.Fatalf("ok[1] = %s, want the bytes of Program/1000", ok[1].label())
 	}
-	rows, items, missed, err = frontEndResults(ok, target1LinesPerSec)
+	rows, items, missed, err = frontEndResults(ok, target1LinesPerSec, 1, 1)
 	if err != nil || missed {
 		t.Fatalf("missed %v, error %v; want neither", missed, err)
 	}

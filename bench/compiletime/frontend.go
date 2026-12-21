@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,7 +20,7 @@ import (
 // Item 1 of D26: the front end's time and allocated bytes, measured by the
 // compiler's own in-process Go benchmark, run as a black box with go test.
 
-const target1LinesPerSec = 200000.0
+const target1LinesPerSec = 200000
 
 // feBench is one sub-benchmark of BenchmarkFrontEnd. Sub-benchmarks of one
 // family differ only in size. lines is what gen.Measure counts in the
@@ -292,12 +293,39 @@ func throughput(m feMetric) (med, iqr float64, err error) {
 	return pct(0.5), pct(0.75) - pct(0.25), nil
 }
 
+// judgeThroughput compares the median throughput of m against
+// targetLinesPerSec * (ref / cal) in exact rational arithmetic so
+// floating-point rounding never flips a boundary result. Pass cal == ref
+// (such as 1, 1) when targets are not scaled.
+func judgeThroughput(m feMetric, targetLinesPerSec int64, cal, ref time.Duration) (status string, missed bool) {
+	ds := append([]float64(nil), m.obs...)
+	sort.Float64s(ds)
+	n := len(ds)
+	lo, hi := (n-1)/2, n/2
+	linesNS := new(big.Rat).Mul(big.NewRat(int64(m.bench.lines), 1), big.NewRat(int64(time.Second), 1))
+	med := new(big.Rat).Quo(linesNS, new(big.Rat).SetFloat64(ds[lo]))
+	if hi != lo {
+		med.Add(med, new(big.Rat).Quo(linesNS, new(big.Rat).SetFloat64(ds[hi])))
+		med.Quo(med, big.NewRat(2, 1))
+	}
+	target := new(big.Rat).Mul(big.NewRat(targetLinesPerSec, 1), big.NewRat(int64(ref), int64(cal)))
+	if med.Cmp(target) < 0 {
+		return "miss", true
+	}
+	return "pass", false
+}
+
 // frontEndResults reports item 1 against its absolute targets: the
-// throughput of every sub-benchmark against targetLPS, and the linearity of
-// time and of allocated bytes against 1.2. The allocated bytes of every
-// sub-benchmark are recorded without a target. A miss is an ordinary target
-// miss; only a reproduced slowdown (compareFrontEnd) is a regression.
-func frontEndResults(cur []feMetric, targetLPS float64) (rows []row, items []jsonItem, missed bool, err error) {
+// throughput of every sub-benchmark against targetLinesPerSec * (ref / cal),
+// and the linearity of time and of allocated bytes against 1.2. The allocated
+// bytes of every sub-benchmark are recorded without a target. A miss is an
+// ordinary target miss; only a reproduced slowdown (compareFrontEnd) is a
+// regression.
+func frontEndResults(cur []feMetric, targetLinesPerSec int64, cal, ref time.Duration) (rows []row, items []jsonItem, missed bool, err error) {
+	displayTarget := float64(targetLinesPerSec)
+	if cal != ref {
+		displayTarget = float64(targetLinesPerSec) / (float64(cal) / float64(ref))
+	}
 	for _, m := range cur {
 		if m.bytes {
 			rows = append(rows, row{m.label(), fmtBytes(m.s.med), fmtBytes(m.s.iqr), "none", "recorded"})
@@ -308,13 +336,13 @@ func frontEndResults(cur []feMetric, targetLPS float64) (rows []row, items []jso
 		if err != nil {
 			return nil, nil, false, fmt.Errorf("%s: %w", m.bench.name, err)
 		}
-		status := "pass"
-		if lps < targetLPS {
-			status, missed = "miss", true
+		status, tpMissed := judgeThroughput(m, targetLinesPerSec, cal, ref)
+		if tpMissed {
+			missed = true
 		}
 		name := "1: Front end (" + m.bench.name + ")"
-		rows = append(rows, row{name, fmt.Sprintf("%.0f lines/s", lps), fmt.Sprintf("%.0f lines/s", iqr), fmt.Sprintf("%.0f lines/s", targetLPS), status})
-		items = append(items, jsonItem{Name: name, Unit: "lines/s", Median: lps, IQR: iqr, Target: targetLPS, Status: status})
+		rows = append(rows, row{name, fmt.Sprintf("%.0f lines/s", lps), fmt.Sprintf("%.0f lines/s", iqr), fmt.Sprintf("%.0f lines/s", displayTarget), status})
+		items = append(items, jsonItem{Name: name, Unit: "lines/s", Median: lps, IQR: iqr, Target: displayTarget, Status: status})
 	}
 	timeLin, bytesLin, err := frontEndLinearity(cur)
 	if err != nil {

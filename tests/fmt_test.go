@@ -581,10 +581,7 @@ func TestFmtConformanceCorpus(t *testing.T) {
 							t.Fatalf("writing %s: %v", p, err)
 						}
 						res := runner.execCmd(dir, runner.bin, args...)
-						failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
-						if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
-							failListed(t, listed, errors.New(formatFailure(err.Error(), res, nil)))
-						}
+						failListed(t, listed, checkFmtCompileError(runner, res, strings.Join(args, " "), baseName, relPath, hdr))
 						got, err := os.ReadFile(p)
 						if err != nil || !bytes.Equal(got, raw) {
 							t.Fatalf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
@@ -875,6 +872,19 @@ func TestFmtCLI(t *testing.T) {
 	})
 }
 
+func checkFmtCompileError(r testRunner, res execResult, command, baseName, relPath string, hdr testHeader) error {
+	if err := r.checkExecOK(res, 1, command, nil); err != nil {
+		return err
+	}
+	if res.stdout != "" {
+		return errors.New(formatFailure("expected empty stdout", res, nil))
+	}
+	if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
+		return errors.New(formatFailure(err.Error(), res, nil))
+	}
+	return nil
+}
+
 // checkCommentLimitResult checks what fmt and fmt --check give for the file over the
 // limit of 16.3 in TestFmtCLI: exit code 1 and exactly the E9001 diagnostic at 1:1,
 // with its message (13.1) and at most a help line.
@@ -882,10 +892,34 @@ func checkCommentLimitResult(r testRunner, res execResult, command string) error
 	if err := r.checkExecOK(res, 1, command, nil); err != nil {
 		return err
 	}
+	if res.stdout != "" {
+		return errors.New(formatFailure("expected empty stdout", res, nil))
+	}
 	if err := checkCompileErrorDiagnostic(res.stderr, "error[E9001] big.chi:1:1:", false); err != nil {
 		return errors.New(formatFailure(err.Error(), res, nil))
 	}
 	return nil
+}
+
+// TestCheckFmtCompileError sees the faults of checkFmtCompileError.
+func TestCheckFmtCompileError(t *testing.T) {
+	t.Parallel()
+	var r testRunner
+	hdr := testHeader{kind: expectCompileError, errors: []expectedError{{code: "E1005", line: 2, column: 5}}}
+	diag := "error[E1005] a.chi:2:5: unexpected semicolon\nhelp: Remove `;`.\n"
+	for _, tc := range []struct {
+		name    string
+		res     execResult
+		wantErr string
+	}{
+		{"ok", execResult{exitCode: 1, stderr: diag}, ""},
+		{"stdout", execResult{exitCode: 1, stdout: "noise\n", stderr: diag}, "expected empty stdout"},
+		{"exit", execResult{exitCode: 0, stderr: diag}, "exited with 0, want 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkErrSubstr(t, checkFmtCompileError(r, tc.res, "fmt a.chi", "a.chi", "", hdr), tc.wantErr)
+		})
+	}
 }
 
 // TestCheckCommentLimitResult sees the faults of checkCommentLimitResult.
@@ -899,6 +933,7 @@ func TestCheckCommentLimitResult(t *testing.T) {
 	}{
 		{"ok", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1: too many lines\n"}, ""},
 		{"ok_help", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1: too many lines\nhelp: split the file\n"}, ""},
+		{"stdout", execResult{exitCode: 1, stdout: "noise\n", stderr: "error[E9001] big.chi:1:1: too many lines\n"}, "expected empty stdout"},
 		{"no_message", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1:\n"}, "no space and message"},
 		{"blank_message", execResult{exitCode: 1, stderr: "error[E9001] big.chi:1:1:  \n"}, "no space and message"},
 		{"exit", execResult{exitCode: 0}, "exited with 0, want 1"},
