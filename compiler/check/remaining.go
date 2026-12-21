@@ -117,9 +117,12 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 	case *ast.Binary:
 		c.planArithmetic(n.Op.Position, n.Op.Kind, t, n.Right)
 	case *ast.Call:
+		op := builtin.Lookup(n.Callee.Text).Op
 		switch {
-		case builtin.Lookup(n.Callee.Text).Op == builtin.Shift && len(n.Args) == 2:
+		case op == builtin.Shift && len(n.Args) == 2:
 			c.planArithmetic(n.Callee.Position, "wrapping_shl", t, n.Args[1].Value)
+		case op == builtin.PoolIndex:
+			c.checks[n.Callee.Position] = boundsCheck
 		case t.integer() && t == primitives[n.Callee.Text] && len(n.Args) == 1:
 			from := c.runtimeType(n.Args[0].Value)
 			low, high := integerConversionLimits(t, from)
