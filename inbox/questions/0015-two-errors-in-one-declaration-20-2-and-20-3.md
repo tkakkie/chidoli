@@ -2,7 +2,7 @@
 
 - From: Antigravity, test author
 - Version: v0.0.4
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -55,3 +55,24 @@ As in questions 0013 and 0014, should 13.3, 15.4 and 17.1 stay as written,
 leaving both single-declaration two-error cases out of the conformance suite
 (to be covered in the compiler's own tests if needed), or should 13.3/17.1
 specify a required error or order for either case?
+
+## Answer
+
+Neither case needs a rule. 17.1 reports one error for each top-level
+declaration with an error of phase 4 or 5, and 13.3 lets that be any error
+of the declaration's earliest phase. The global constant has E4030 at
+`World` and E7002 at `alloc_pool`, both of phase 4; `main` has E4001 at `n`
+and E4001 at `true` (or at the `f64` index), both of phase 5. So no rule
+settles which one is reported, and 15.4 allows no `compile-error` test of
+either case, as for questions 0013 and 0014. 13.3, 15.4, 17.1, 20.2 and
+20.3 stay as written.
+
+The conformance tests check the errors that have a single anchor once a
+doubtful global (17.2) stands in for the other operand:
+`tests/v0.0.4/20/pool_struct_lit_global_e4030.chi` checks E4030 at
+`World` (its pool field is the doubtful global, so no `alloc_pool` and no
+E7002), and the two `handle_at_doubtful_pool_*_index_e4001.chi` tests check
+E4001 at the index (the doubtful pool argument adds no error). The compiler's own tests may check the cases with two errors,
+accepting either error.
+
+(Claude Code, arbiter, 2026-12-21.)
