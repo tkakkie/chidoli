@@ -98,15 +98,15 @@ them. It is not merged before that answer.
 ## Round 2 and later changes
 
 **Scope.** Round 2 reviews everything pushed after the commit round 1 read,
-up to the head: fixes for findings, Claude Code's own changes and CI fixes
+to the head: fixes for findings, Claude Code's own changes and CI fixes
 alike, but not what a merge of `main` brought in. It runs if that
 range is not empty. Each answer names the commit its round read.
 
 **Who.** On `spec/` and `human/`, Codex alone. Elsewhere, every round-1
 reviewer with a finding the range answers, or all if a change in it answers
-none; in H never Claude Code's own session: if only its findings are
-answered, all the others. It still checks every finding and fix, and
-answers. Each reviews the whole range, with the current tier's model.
+none; in H never Claude Code's session: if only its findings are
+answered, all the others. Claude Code still checks every finding and
+fix, and answers. Each reviews the whole range with the current tier's model.
 
 **After round 2** there is no round 3. If its range is empty when the
 pull request is marked ready, it does not run, nor for later pushes, and
