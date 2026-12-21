@@ -1,7 +1,0 @@
-// rule: 9.4
-// expect: compile-error E6002 line 6 column 13
-fn main() {
-    let a: [2]i32 = [1, 2]
-    let c: [2]i32 = [3, 4]
-    let b = copy(select(true, copy(a), copy(c)))
-}

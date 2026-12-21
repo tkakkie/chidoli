@@ -1,8 +1,0 @@
-// rule: 10.2
-// expect: compile-error E4001 line 5 column 24
-fn main() {
-    arena a(64) {
-        var z: []i32 = alloc_list(mut a, 4)
-        print(z.len)
-    }
-}

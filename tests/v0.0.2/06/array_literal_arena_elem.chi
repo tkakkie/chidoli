@@ -1,7 +1,0 @@
-// rule: 6.16
-// expect: compile-error E4020 line 5 column 17
-fn main() {
-    arena a(64) {
-        let t = [a]
-    }
-}

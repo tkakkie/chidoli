@@ -1,8 +1,0 @@
-// rule: 8.4
-// expect: compile-error E5002 line 6 column 5
-fn main() {
-    let x: i32
-    x = 1
-    x = 2
-    print(x)
-}

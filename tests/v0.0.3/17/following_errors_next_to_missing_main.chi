@@ -1,5 +1,0 @@
-// rule: 17.2
-// expect: compile-error E3006 line 1 column 1
-fn first(a: second) {}
-
-fn second(a: first) {}

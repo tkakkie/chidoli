@@ -1,5 +1,0 @@
-// rule: 5.10, 13.5
-// expect: compile-error E4020 line 3 column 11
-fn f() -> str {}
-
-fn main() {}

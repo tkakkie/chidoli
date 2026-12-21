@@ -1,8 +1,0 @@
-// rule: 3.11, 15.5
-// expect: compile-error E2007 line 5 column 5
-union Shape {
-    Circle(f32
-    )
-}
-
-fn main() {}

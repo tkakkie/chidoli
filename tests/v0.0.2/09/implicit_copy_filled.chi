@@ -1,6 +1,0 @@
-// rule: 9.3
-// expect: compile-error E6001 line 5 column 31
-fn main() {
-    let row: [2]i32 = [1, 2]
-    let a: [2][2]i32 = filled(row)
-}

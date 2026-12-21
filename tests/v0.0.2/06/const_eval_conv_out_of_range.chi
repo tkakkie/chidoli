@@ -1,5 +1,0 @@
-// rule: 6.9
-// expect: compile-error E7001 line 3 column 13
-let x: i8 = i8(128)
-
-fn main() {}

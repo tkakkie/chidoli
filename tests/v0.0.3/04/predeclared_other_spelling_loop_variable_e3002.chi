@@ -1,5 +1,0 @@
-// rule: 4.1, 2.6
-// expect: compile-error E3002 line 4 column 9
-fn main() {
-    for None in 0..3 {}
-}

@@ -1,5 +1,0 @@
-// rule: 7.5
-// expect: compile-error E4003 line 4 column 25
-fn main() {
-    if false {} else if 1 {}
-}

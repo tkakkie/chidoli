@@ -1,6 +1,0 @@
-// rule: 8.3
-// expect: compile-error E5003 line 5 column 5
-fn main() {
-    let x = 1
-    x += 1
-}

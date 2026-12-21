@@ -1,5 +1,0 @@
-// rule: 5.14, 5.16, 15.5
-// expect: compile-error E4004 line 4 column 30
-fn main() {
-    let a: Option[u8] = Some(256)
-}

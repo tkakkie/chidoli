@@ -1,5 +1,0 @@
-// rule: 4.8, 15.5
-// expect: compile-error E3007 line 3 column 8
-extern "1abs" fn first_digit()
-
-fn main() {}

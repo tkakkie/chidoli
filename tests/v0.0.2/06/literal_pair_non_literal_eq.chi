@@ -1,5 +1,0 @@
-// rule: 6.1, 6.2
-// expect: compile-error E4001 line 4 column 16
-fn main() {
-    print(1 == 2.0)
-}

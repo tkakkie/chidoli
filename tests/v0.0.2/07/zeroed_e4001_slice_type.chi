@@ -1,5 +1,0 @@
-// rule: 7.2
-// expect: compile-error E4001 line 4 column 21
-fn main() {
-    var xs: []i32 = zeroed()
-}

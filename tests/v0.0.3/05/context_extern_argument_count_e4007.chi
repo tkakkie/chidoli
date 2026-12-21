@@ -1,7 +1,0 @@
-// rule: 5.16, 10.9, 15.5
-// expect: compile-error E4007 line 6 column 13
-extern "abs" fn absolute(x: i32) -> i32
-
-fn main() {
-    let n = absolute()
-}

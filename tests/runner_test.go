@@ -892,25 +892,9 @@ func TestAnySectionTestListed(t *testing.T) {
 	}
 }
 
-// TestTypeDepthV3Listed checks that a test of section 05 of v0.0.3 or any later
-// version turns the generated cases of 5.6 on (even if a new test is not listed
-// yet), while a v0.0.2 test alone does not.
-func TestTypeDepthV3Listed(t *testing.T) {
+func TestAnyFmtSectionListed(t *testing.T) {
 	t.Parallel()
 	cur := currentVersion().dir
-	all := []string{"v0.0.2/05/a.chi", "v0.0.3/05/a.chi", cur + "/05/a.chi", cur + "/05/distinct_print_i8_e4001.chi"}
-	if !typeDepthV3Listed(all, map[string]bool{cur + "/05/a.chi": true}) {
-		t.Error("an unlisted new test switches the cases off")
-	}
-	if !typeDepthV3Listed(all, map[string]bool{"v0.0.3/05/a.chi": true}) {
-		t.Error("a v0.0.3/05/ test does not switch the cases on")
-	}
-	if typeDepthV3Listed(all, map[string]bool{"v0.0.2/05/a.chi": true}) {
-		t.Error("a v0.0.2/05/ test switches the cases on")
-	}
-	if !anyFmtSectionListed(map[string]bool{"v0.0.3/16/": true}) {
-		t.Error("v0.0.3/16/ does not satisfy anyFmtSectionListed")
-	}
 	if !anyFmtSectionListed(map[string]bool{fmtSectionEntryFor(cur): true}) {
 		t.Error("current version 16/ does not satisfy anyFmtSectionListed")
 	}

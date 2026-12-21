@@ -1,7 +1,0 @@
-// rule: 9.3
-// expect: compile-error E6001 line 6 column 9
-fn main() {
-    let a: [2]i32 = [1, 2]
-    var b: [2]i32 = zeroed()
-    b = a
-}

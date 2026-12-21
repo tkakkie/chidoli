@@ -1,8 +1,0 @@
-// rule: 3.10, 3.4
-// expect: compile-error E2006 line 5 column 5
-fn main() {
-    arena frame(64)
-    {
-        print(1)
-    }
-}

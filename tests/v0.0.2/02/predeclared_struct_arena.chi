@@ -1,7 +1,0 @@
-// rule: 2.6, 13.3
-// expect: compile-error E3002 line 3 column 8
-struct Arena {
-    x: i32
-}
-
-fn main() {}

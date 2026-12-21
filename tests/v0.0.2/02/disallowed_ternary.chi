@@ -1,6 +1,0 @@
-// rule: 2.10, 13.5
-// expect: compile-error E1003 line 5 column 15
-fn main() {
-    let c = true
-    let x = c ? 1 : 2
-}

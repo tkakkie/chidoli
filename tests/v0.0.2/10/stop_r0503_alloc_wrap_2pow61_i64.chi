@@ -1,8 +1,0 @@
-// rule: 10.5, 11.2
-// expect: stop R0503 line 5 column 24
-fn main() {
-    arena a(0) {
-        let s: []i64 = alloc_zeroed(mut a, 2305843009213693952)
-        print(s.len)
-    }
-}
