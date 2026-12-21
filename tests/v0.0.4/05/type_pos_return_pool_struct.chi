@@ -1,0 +1,9 @@
+// rule: 5.10, 13.5
+// expect: compile-error E4020 line 7 column 14
+struct World {
+    items: Pool[i64]
+}
+
+fn make() -> World {}
+
+fn main() {}

@@ -1,0 +1,5 @@
+// rule: 5.10, 13.5
+// expect: compile-error E4020 line 3 column 14
+fn make() -> Pool[i64] {}
+
+fn main() {}
