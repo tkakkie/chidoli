@@ -122,7 +122,10 @@ v0.0.4/06/conv_int_from_u16_valid.chi
 v0.0.4/06/conv_int_from_u32_valid.chi
 v0.0.4/06/conv_int_from_u64_valid.chi
 v0.0.4/06/conv_int_from_u8_valid.chi
+v0.0.4/06/conv_int_to_float_limits_valid.chi
 v0.0.4/06/conv_int_to_float_valid.chi
+v0.0.4/06/conv_int_to_int_neighbors_signed_valid.chi
+v0.0.4/06/conv_int_to_int_neighbors_unsigned_valid.chi
 v0.0.4/06/conv_int_to_int_valid.chi
 v0.0.4/06/distinct_constant_minus_one_divisor_r0101.chi
 v0.0.4/06/distinct_constant_zero_divisor_r0102.chi
@@ -707,6 +710,7 @@ v0.0.4/10/pool_handle_at_negative_r0201.chi
 v0.0.4/10/pool_handle_at_oob_r0201.chi
 v0.0.4/10/pool_handle_at_u64_max_r0201.chi
 v0.0.4/10/pool_handle_at_u64_over_32_bits_r0201.chi
+v0.0.4/10/pool_insert_full_eval_order_r0506.chi
 v0.0.4/10/pool_insert_full_r0506.chi
 v0.0.4/10/pool_insert_reuse_lifo_valid.chi
 v0.0.4/10/pool_other_pool_high_slot_valid.chi
@@ -714,6 +718,8 @@ v0.0.4/10/pool_remove_middle_reused_last_valid.chi
 v0.0.4/10/pool_remove_swap_and_moved_handle_valid.chi
 v0.0.4/10/pool_reopened_arena_stale_handle_valid.chi
 v0.0.4/10/pool_self_ref_handles_after_remove_valid.chi
+v0.0.4/10/pool_set_arg_eval_order_valid.chi
+v0.0.4/10/pool_set_stale_eval_order_valid.chi
 v0.0.4/10/pool_stale_and_other_pool_handles_valid.chi
 v0.0.4/10/pool_stale_reused_slot_valid.chi
 v0.0.4/10/pool_two_pools_unaligned_end_r0503.chi

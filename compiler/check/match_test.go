@@ -64,15 +64,26 @@ fn main() {
 	}
 }
 
+// checkAllDeclarationErrors collects every error of a declaration, which
+// rule 17.1 then cuts to one for the command.
+func checkAllDeclarationErrors(t *testing.T, source string) (*checker, []string) {
+	t.Helper()
+	p := parse(t, source)
+	var codes []string
+	c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+	c.declare(p)
+	order := c.cycles(p.Decls)
+	c.prepare(order)
+	c.sizeDeclarations(p)
+	c.bodyInfo = newBodyInfo(p)
+	c.checkBodies(p)
+	return c, codes
+}
+
 func TestMatchSuppression(t *testing.T) {
 	checkCodes := func(source, want string) {
 		t.Helper()
-		p := parse(t, source)
-		var codes []string
-		c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-		c.declare(p)
-		c.bodyInfo = newBodyInfo(p)
-		c.checkBodies(p)
+		_, codes := checkAllDeclarationErrors(t, source)
 		if got := strings.Join(codes, " "); got != want {
 			t.Errorf("%s: got %s, want %s", source, got, want)
 		}

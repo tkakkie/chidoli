@@ -83,6 +83,9 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 		}
 		err := out.reserve()
 		if err == nil {
+			err = results.checkOpenedOutput(out.path, out.resolved, out.info)
+		}
+		if err == nil {
 			for _, info := range prior {
 				if os.SameFile(out.info, info) {
 					err = fmt.Errorf("source and output paths must name distinct files: %q", out.path)

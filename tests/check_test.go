@@ -200,7 +200,7 @@ func TestCheckConformanceCorpus(t *testing.T) {
 				if res.stdout != "" {
 					failListed(t, testListed, errors.New(formatFailure("expected empty stdout", res, nil)))
 				}
-				if err := checkCompileErrorDiagnostics(res.stderr, baseName, hdr); err != nil {
+				if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
 					failListed(t, testListed, errors.New(formatFailure(err.Error(), res, nil)))
 				}
 				return

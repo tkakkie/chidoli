@@ -105,7 +105,7 @@ func (c *checker) knownNumber(e ast.Expr) (bits uint64, negative, known bool) {
 }
 
 func (c *checker) planExpression(e ast.Expr, result *expression) {
-	if c.checks == nil || !result.known() || result.typ == nil {
+	if !result.known() || result.typ == nil {
 		return
 	}
 	t := result.typ
@@ -150,7 +150,7 @@ func integerConversionLimits(to, from *checkedType) (low, high bool) {
 // Assignments do not change range bounds. Compound assignments use the
 // same arithmetic checks as the corresponding binary expressions.
 func (c *checker) planAssignment(n *ast.Assign, left expression) {
-	if c.checks != nil && left.known() && n.Op.Kind != "=" {
+	if left.known() && n.Op.Kind != "=" {
 		op := lexer.Kind(strings.TrimSuffix(string(n.Op.Kind), "="))
 		c.planArithmetic(n.Op.Position, op, left.typ, n.Value)
 	}
@@ -198,7 +198,7 @@ type rangeProof struct {
 // consult its own counter even inside another loop.
 func (c *checker) declareRangeCounter(loop *ast.For, t *checkedType) *rangeProof {
 	var proof *rangeProof
-	if c.checks != nil && t != unknown {
+	if t != unknown {
 		proof = c.rangeBounds(loop)
 	}
 	mark := len(c.localNames)
@@ -237,9 +237,6 @@ func (c *checker) rangeBounds(loop *ast.For) *rangeProof {
 }
 
 func (c *checker) planIndex(n *ast.Index, base, index expression) {
-	if c.checks == nil {
-		return
-	}
 	t := base.typ
 	if t.array() && t.length > 0 {
 		if i, negative, known := c.knownNumber(n.Index); known && !negative && i < uint64(t.length) {

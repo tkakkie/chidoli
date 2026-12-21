@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,7 +20,8 @@ import (
 // On success with create set, the caller owns the open file.
 // The program writes through that descriptor, so it writes to the file checked.
 func (o options) prepareRecord(create bool) (*os.File, error) {
-	if err := findResultsDirectory().checkOutput(o.record, ""); err != nil {
+	results := findResultsDirectory()
+	if err := results.checkOutput(o.record, ""); err != nil {
 		return nil, err
 	}
 	if !create {
@@ -30,13 +32,24 @@ func (o options) prepareRecord(create bool) (*os.File, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := results.checkOpenedOutput(o.record, "", info); err != nil {
+			return nil, err
+		}
 		return nil, o.checkRecordTarget(info)
 	}
-	f, err := os.OpenFile(o.record, os.O_WRONLY|os.O_CREATE|syscall.O_NONBLOCK, 0666)
+	f, createdPath, err := openRecordOutput(o.record)
 	if err != nil {
 		return nil, err
 	}
 	info, err := f.Stat()
+	if err == nil {
+		if conflict := results.checkOpenedOutput(o.record, createdPath, info); conflict != nil {
+			if createdPath != "" {
+				conflict = errors.Join(conflict, removeCreatedFile(createdPath, info, f, true))
+			}
+			return nil, errors.Join(conflict, f.Close())
+		}
+	}
 	if err == nil {
 		err = o.checkRecordTarget(info)
 	}
@@ -47,6 +60,43 @@ func (o options) prepareRecord(create bool) (*os.File, error) {
 		return nil, errors.Join(err, f.Close())
 	}
 	return f, nil
+}
+
+// Return a cleanup path only when exclusive creation established ownership.
+func openRecordOutput(path string) (*os.File, string, error) {
+	return openRecordOutputWith(path, os.OpenFile)
+}
+
+func openRecordOutputWith(path string, open func(string, int, os.FileMode) (*os.File, error)) (*os.File, string, error) {
+	const flags = os.O_WRONLY | syscall.O_NONBLOCK
+	f, err := open(path, flags, 0)
+	if !errors.Is(err, os.ErrNotExist) {
+		return f, "", err
+	}
+	// Follow a dangling symlink before using O_EXCL, so rejecting a new
+	// record can remove its file without removing the symlink.
+	if resolved, err := resolvePath(path); err == nil {
+		createFlags := flags | os.O_CREATE | os.O_EXCL
+		if runtime.GOOS == "darwin" {
+			// ACL cleanup must be able to read the descriptor through /dev/fd.
+			createFlags = os.O_RDWR | syscall.O_NONBLOCK | os.O_CREATE | os.O_EXCL
+		}
+		f, err = open(resolved, createFlags, 0666)
+		if errors.Is(err, os.ErrExist) {
+			f, err = open(path, flags, 0)
+			if !errors.Is(err, os.ErrNotExist) {
+				return f, "", err
+			}
+			f, err = open(resolved, createFlags, 0666)
+		}
+		if err == nil {
+			return f, resolved, nil
+		}
+	}
+	// A relative open may work even when the working directory is inaccessible
+	// by its absolute path. The original path also reports the original error.
+	f, err = open(path, flags|os.O_CREATE, 0666)
+	return f, "", err
 }
 
 func (o options) checkRecordTarget(info os.FileInfo) error {
