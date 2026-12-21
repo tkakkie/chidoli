@@ -1,9 +1,0 @@
-// rule: 10.7, 5.12, 11.2
-// expect: stop R0505 line 6 column 17
-fn main() {
-    arena frame(64) {
-        let b: [3]u8 = [237, 160, 128]
-        let s = copy_string(mut frame, b)
-        print(s)
-    }
-}

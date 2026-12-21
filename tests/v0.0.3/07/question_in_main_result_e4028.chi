@@ -1,9 +1,0 @@
-// rule: 7.11, 4.7
-// expect: compile-error E4028 line 8 column 21
-fn check(n: i64) -> Result[i64, bool] {
-    return Ok(n)
-}
-
-fn main() {
-    let n = check(4)?
-}

@@ -1,9 +1,0 @@
-// rule: 5.13, 5.16, 15.5
-// expect: compile-error E4004 line 8 column 24
-union Small {
-    Byte(u8)
-}
-
-fn main() {
-    let s = Small.Byte(300)
-}

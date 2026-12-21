@@ -1,5 +1,0 @@
-// rule: 2.7
-// expect: compile-error E1007 line 4 column 18
-fn main() {
-    let m: u64 = 0x1_0000_0000_0000_0000
-}

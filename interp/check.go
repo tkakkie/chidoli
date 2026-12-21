@@ -13,6 +13,7 @@ type localVar struct {
 	typ       *Type
 	isVar     bool
 	allowInit bool // true for `let x: T` without initializer (7.1, 7.3)
+	isScalar  bool // true for a local stored in frame.scalars
 }
 
 type checkStats struct {
@@ -127,6 +128,9 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	mainFn := c.funcs["main"]
 	if mainFn == nil {
 		failf("missing main function")
+	}
+	if len(mainFn.Params) != 0 {
+		failf("E3006: main must not take parameters at %d:%d", mainFn.Pos.Line, mainFn.Pos.Col)
 	}
 	return &CheckedProgram{Program: prog, Main: mainFn, GlobalVals: c.globalVals}, c.stats, nil
 }
@@ -272,9 +276,25 @@ func (c *checker) pushScope() { c.scopes = append(c.scopes, make(map[string]loca
 func (c *checker) popScope()  { c.scopes = c.scopes[:len(c.scopes)-1] }
 
 func (c *checker) addLocal(name string, typ *Type, isVar, allowInit bool) int {
-	slot := c.curFn.NumSlots
-	c.curFn.NumSlots++
-	c.scopes[len(c.scopes)-1][name] = localVar{slot: slot, typ: typ, isVar: isVar, allowInit: allowInit}
+	return c.addLocalVar(name, typ, isVar, allowInit, typ.storage() == storeScalar)
+}
+
+func (c *checker) addLocalVar(name string, typ *Type, isVar, allowInit, isScalar bool) int {
+	var slot int
+	if isScalar {
+		slot = c.curFn.NumScalars
+		c.curFn.NumScalars++
+	} else {
+		slot = c.curFn.NumSlots
+		c.curFn.NumSlots++
+	}
+	c.scopes[len(c.scopes)-1][name] = localVar{
+		slot:      slot,
+		typ:       typ,
+		isVar:     isVar,
+		allowInit: allowInit,
+		isScalar:  isScalar,
+	}
 	return slot
 }
 
@@ -288,10 +308,21 @@ func (c *checker) lookupLocal(name string) (localVar, bool) {
 }
 
 func (c *checker) checkFunc(fn *FnDecl) {
+	fn.NumSlots = 0
+	fn.NumScalars = 0
+	fn.NumScalarParams = 0
+	fn.NumSlotParams = 0
 	c.curFn, c.scopes = fn, nil
 	c.pushScope()
 	for i, p := range fn.Params {
-		c.addLocal(p.Name, fn.ParamTypes[i], p.Mode == ModeMut, false)
+		typ := fn.ParamTypes[i]
+		isScalar := p.Mode == ModeNone && typ.storage() == storeScalar
+		c.addLocalVar(p.Name, typ, p.Mode == ModeMut, false, isScalar)
+		if isScalar {
+			fn.NumScalarParams++
+		} else {
+			fn.NumSlotParams++
+		}
 	}
 	c.checkBlock(fn.Body)
 	c.popScope()
@@ -664,7 +695,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		return TypeStr
 	case *IdentExpr:
 		if lv, ok := c.lookupLocal(x.Name); ok {
-			x.Slot, x.IsGlobal, x.Typ = lv.slot, false, lv.typ
+			x.Slot, x.IsGlobal, x.IsScalar, x.Typ = lv.slot, false, lv.isScalar, lv.typ
 			return lv.typ
 		}
 		if gl, ok := c.globals[x.Name]; ok {

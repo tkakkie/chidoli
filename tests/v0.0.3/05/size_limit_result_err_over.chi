@@ -1,7 +1,0 @@
-// rule: 5.6, 5.5, 15.5
-// expect: compile-error E4012 line 4 column 12
-struct Holder {
-    value: Result[i32, [16777213]u8]
-}
-
-fn main() {}

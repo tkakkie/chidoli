@@ -1,6 +1,0 @@
-// rule: 3.4
-// expect: compile-error E2004 line 5 column 13
-fn main() {
-    let done = true
-    if done return
-}

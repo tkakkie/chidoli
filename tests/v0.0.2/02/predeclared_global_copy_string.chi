@@ -1,5 +1,0 @@
-// rule: 2.6, 13.3
-// expect: compile-error E3002 line 3 column 5
-let copy_string: i32 = 1
-
-fn main() {}

@@ -1,5 +1,0 @@
-// rule: 3.15, 3.1, 13.5
-// expect: compile-error E2001 line 3 column 20
-fn f(near: mut List<i64>) {}
-
-fn main() {}

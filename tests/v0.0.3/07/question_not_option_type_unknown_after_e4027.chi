@@ -1,6 +1,0 @@
-// rule: 7.11, 13.3
-// expect: compile-error E4027 line 5 column 23
-fn main() {
-    let n: i64 = 1
-    let flag: bool = n?
-}

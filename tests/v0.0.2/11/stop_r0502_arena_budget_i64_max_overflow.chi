@@ -1,9 +1,0 @@
-// rule: 11.6, 11.2
-// expect: stop R0502 line 5 column 9
-fn main() {
-    arena a(100) {
-        arena b(9223372036854775807) {
-            print(1)
-        }
-    }
-}

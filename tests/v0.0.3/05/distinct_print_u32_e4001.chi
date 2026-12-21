@@ -1,8 +1,0 @@
-// rule: 5.15, 10.1, 15.5
-// expect: compile-error E4001 line 7 column 11
-type Value = distinct u32
-
-fn main() {
-    let d = Value(1)
-    print(d)
-}

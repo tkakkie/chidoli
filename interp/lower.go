@@ -65,6 +65,7 @@ type instr struct {
 	tok      TokenKind
 	callKind CallKind
 	flag     bool
+	isScalar bool
 	arg      int
 	arg2     int
 	pos      Pos
@@ -291,7 +292,7 @@ func (l *lowerer) lowerPlace(e Expr) {
 	case *ParenExpr:
 		l.lowerPlace(x.Inner)
 	case *IdentExpr:
-		l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, typ: x.Typ})
+		l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
 	case *FieldExpr:
 		l.lowerPlace(x.Base)
 		if x.IsRows {
@@ -322,7 +323,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 	case *StringLitExpr:
 		l.emit(instr{op: opPushString, bytes: x.Val})
 	case *IdentExpr:
-		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, typ: x.Typ})
+		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
 	case *ParenExpr:
 		l.lowerExpr(x.Inner)
 	case *UnaryExpr:
@@ -419,7 +420,9 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 			pt := call.Fn.ParamTypes[i]
 			if mode == ModeNone {
 				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgVal, typ: pt})
+				if pt.storage() != storeScalar {
+					l.emit(instr{op: opPushArgVal, typ: pt})
+				}
 				continue
 			}
 			if isPlace(arg, l.placeVisits) {

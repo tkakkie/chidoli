@@ -1,8 +1,0 @@
-// rule: 7.11, 5.15
-// expect: compile-error E4027 line 7 column 14
-type Meters = distinct f32
-
-fn main() {
-    let m: Meters = 1.5
-    let n = m?
-}

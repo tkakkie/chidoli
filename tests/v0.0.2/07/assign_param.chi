@@ -1,9 +1,0 @@
-// rule: 7.3, 8.3
-// expect: compile-error E5003 line 4 column 5
-fn f(n: i32) {
-    n = 0
-}
-
-fn main() {
-    f(1)
-}

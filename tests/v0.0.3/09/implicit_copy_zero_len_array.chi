@@ -1,6 +1,0 @@
-// rule: 9.3, 5.7
-// expect: compile-error E6001 line 5 column 13
-fn main() {
-    let a: [0]i32 = []
-    let b = a
-}

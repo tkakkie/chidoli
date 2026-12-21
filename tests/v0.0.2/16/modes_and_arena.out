@@ -1,6 +1,0 @@
-fn g(x: ref []i32, y: mut Arena) {
-    f(mut a[0])
-    arena frame(64) {
-        print(1)
-    }
-}

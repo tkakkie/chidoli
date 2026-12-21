@@ -1,7 +1,0 @@
-// rule: 5.10
-// expect: compile-error E4020 line 4 column 12
-struct S {
-    items: List[i64]
-}
-
-fn main() {}

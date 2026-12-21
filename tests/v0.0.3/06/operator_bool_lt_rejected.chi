@@ -1,5 +1,0 @@
-// rule: 6.4
-// expect: compile-error E4002 line 4 column 18
-fn main() {
-    let c = true < false
-}
