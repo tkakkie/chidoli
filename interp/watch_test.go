@@ -1490,6 +1490,48 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		b.WriteString(" else {\n        print(1)\n    }\n}\n")
 		runWithin126(t, b.String(), "2\n")
 	})
+
+	// Rule 6.10, 12.5, 12.6: chain of 3,845 forward-referenced global constants,
+	// each with 256 unary `not` operators.
+	t.Run("global_const_forward_not_chain", func(t *testing.T) {
+		t.Parallel()
+		const n = 3845
+		nots := strings.Repeat("not ", 256)
+		var b strings.Builder
+		b.Grow(n*(len(nots)+32) + 64)
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(&b, "let g%d = %sg%d", i, nots, i+1)
+			if i < 100 {
+				b.WriteString(" and true")
+			}
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "let g%d = true\n\nfn main() {\n    print(g0)\n}\n", n)
+		runWithin126(t, b.String(), "true\n")
+	})
+
+	// Rule 6.9, 6.10, 12.5, 12.6: chain of Option[[n]i64] global constants whose
+	// declared array lengths depend on a long chain of integer constants with
+	// 256 unary `~` operators each, near the 1,000,000-token limit.
+	t.Run("global_const_option_array_len_unary_chain", func(t *testing.T) {
+		t.Parallel()
+		const (
+			arrCount = 500
+			intCount = 3810
+		)
+		tildes := strings.Repeat("~", 256)
+		var b strings.Builder
+		b.Grow(arrCount*48 + intCount*(len(tildes)+24) + 256)
+		for i := 0; i < arrCount; i++ {
+			fmt.Fprintf(&b, "let a%d: Option[[n%d]i64] = copy(a%d)\n", i, i, i+1)
+		}
+		fmt.Fprintf(&b, "let a%d: Option[[n0]i64] = Some([1])\n", arrCount)
+		for i := 0; i < intCount; i++ {
+			fmt.Fprintf(&b, "let n%d = %sn%d\n", i, tildes, i+1)
+		}
+		fmt.Fprintf(&b, "let n%d = 1\n\nfn main() {\n    match a0 {\n        Some(xs) {\n            print(xs[0])\n        }\n        None {\n            print(0)\n        }\n    }\n}\n", intCount)
+		runWithin126(t, b.String(), "1\n")
+	})
 }
 
 func TestLongChainsLinearVisits(t *testing.T) {
