@@ -23,8 +23,12 @@
 # Antigravity runs with JSON output: its "response" becomes report.md and
 # its usage.total_tokens the tokens; output that is not such JSON is kept
 # as report.md unchanged.
-# Exits with the agent's status; 2 on a usage error or if scripts/tool
-# cannot be built; 3 if a review changed files or commits;
+# While tests are held back from Codex (docs/held-back-tests.md), a run of
+# it needs their recorded status, "<number> <checksum>", in
+# CHIDOLI_HELD_BACK_STATUS.
+# Exits with the agent's status; 5 if the tests held back are not as
+# recorded or Codex could read them (it does not run); 2 on a usage error or
+# if scripts/tool cannot be built; 3 if a review changed files or commits;
 # 4 if an earlier run's output cannot be removed (the agent does not run)
 # or the agent succeeded but report.md could not be written.
 set -euo pipefail
@@ -42,7 +46,7 @@ unset CHIDOLI_SIGNALS_RESET
 unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 
 if [ $# -ne 6 ]; then
-  sed -n '2,28p' "$0" >&2
+  sed -n '2,33p' "$0" >&2
   exit 2
 fi
 
@@ -78,6 +82,19 @@ for f in report.md agy.json log.txt; do
   fi
 done
 worktree=$(cd "$worktree" && pwd)
+# While tests are held back from Codex (docs/held-back-tests.md), it runs
+# only with their recorded status, and only if this very run could not read
+# them. A status without a store is refused too: the store is lost. Before
+# the first program is held back, the status is "0 -".
+held="$HOME/.local/state/chidoli/held-back/v0.0.5"
+held_status="${CHIDOLI_HELD_BACK_STATUS:-}"
+if [ "$agent" = codex ] && { [ -n "$held_status" ] || [ -e "$held" ] || [ -L "$held" ]; }; then
+  if { [ "$held_status" != "0 -" ] && ! [[ "$held_status" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]]; } ||
+    ! "$(dirname "$0")/held-back.sh" check "${held_status% *}" "${held_status#* }" "$mode" "$worktree" "$agent_out" >&2; then
+    echo "The tests held back are not as CHIDOLI_HELD_BACK_STATUS says, or Codex could read them; nothing was run." >&2
+    exit 5
+  fi
+fi
 run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
 case "$run_log" in /*) ;; *) run_log="$PWD/$run_log" ;; esac
 prompt=$(cat "$prompt_file")

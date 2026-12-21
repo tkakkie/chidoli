@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# Keeps some new conformance programs of v0.0.5 from the implementer until
+# its work is done (docs/held-back-tests.md). Run by the orchestrator, never
+# by an agent.
+# Usage:
+#   scripts/held-back.sh pick <worktree>
+#       prints the programs of the worktree that the rule holds back
+#   scripts/held-back.sh take <number> <checksum> <worktree>
+#       copies them to the store and prints its new status
+#   scripts/held-back.sh correct <number> <checksum> <worktree>
+#       the same, but may replace programs that the store has
+#   scripts/held-back.sh clear <number> <checksum> <worktree>
+#       removes from the worktree what the store has, byte for byte
+#   scripts/held-back.sh check <number> <checksum> [<review|write> <worktree> <out-dir>]
+#       passes only if a Codex run cannot read the store: one with that mode,
+#       worktree and output directory, or a review of this checkout
+#   scripts/held-back.sh give <number> <checksum> <worktree>
+#       checks the same, then copies the programs into the worktree
+#   scripts/held-back.sh release <number> <checksum>
+#       ends the holding back: renames the store to v0.0.5.released, after
+#       which every command but this one and pick refuses
+# <number> <checksum> is the last recorded status ("0 -" at first): the
+# number of programs and a checksum of their paths and bytes. Each status has
+# a directory of its own in the store, which is never changed. Every command
+# with a status verifies it first, so a lost or changed program is noticed,
+# and a command that was interrupted is run again with the same status, also
+# release, which then finds the store renamed. With "0 -", check passes only
+# if there is no store.
+# The rule: a program tests/v0.0.5/<chapter>/<name>.chi that is not in HEAD,
+# and that v0.0.4 had not under the same chapter and name, is held back if
+# the first eight hexadecimal digits of the SHA-256 of its path, from tests/
+# on, are a multiple of five.
+# The store is outside the repository, under the home directory, where the
+# sandbox of scripts/isolate.sh lets no agent read.
+# Exit status: 0; 1 if something does not hold, with nothing changed; 2 on a
+# usage error.
+set -euo pipefail
+export LC_ALL=C
+
+version=v0.0.5
+# The tests of v0.0.4 as it was accepted; main may drop them later.
+before=107f8cfc4a17f83df88ceb69ff624a9264b0f484:tests/v0.0.4
+root="$HOME/.local/state/chidoli/held-back/$version"
+released="$root.released"
+
+here="$(cd "$(dirname "$0")" && pwd -P)"
+usage() { sed -n '5,21p' "$0" >&2; exit 2; }
+die() { echo "held-back.sh: $1" >&2; exit 1; }
+sum() { shasum -a 256 | cut -d ' ' -f 1; }
+
+# files <store>: its programs, one path a line, in order. Anything else in
+# it is an error.
+files() {
+  local odd
+  [ -d "$1" ] || return 0
+  odd=$(cd "$1" && find . ! -type d ! \( -type f -path "./tests/$version/*" -name '*.chi' \)) || return 1
+  [ -z "$odd" ] || { echo "held-back.sh: the store has something else: $odd" >&2; return 1; }
+  (cd "$1" && find . -type f) | sed 's|^\./||' | sort
+}
+
+# status_of <store>: the number of programs and one checksum of their paths
+# and bytes. It fails if one cannot be read.
+status_of() {
+  local list f hash n=0 all=""
+  list=$(files "$1") || return 1
+  [ -n "$list" ] || { echo "0 -"; return 0; }
+  while IFS= read -r f; do
+    hash=$(sum < "$1/$f") || return 1
+    all="$all$hash  $f"$'\n'
+    n=$((n + 1))
+  done <<< "$list"
+  hash=$(printf '%s' "$all" | sum) || return 1
+  printf '%s %s\n' "$n" "$hash"
+}
+
+# recorded <number> <checksum>: sets store to the directory of that status,
+# which must hold exactly that; it is not there for "0 -".
+recorded() {
+  local now
+  store="$root/$1-$2"
+  now=$(status_of "$store") || die "the store cannot be read"
+  [ "$now" = "$1 $2" ] || die "the store has not the status \"$1 $2\" but \"$now\""
+}
+
+# none: no status has a directory in the store.
+none() {
+  local d
+  for d in "$root"/[1-9]*-*; do
+    [ ! -e "$d" ] || die "the recorded status is \"0 -\", but there is a store: ${d##*/}"
+  done
+}
+
+# pick <worktree>: the rule at the top.
+pick() {
+  local list f hash
+  git -C "$1" cat-file -e "$before" 2>/dev/null || die "$before is not in this repository"
+  git -C "$1" diff --cached --quiet || die "the worktree has staged changes; unstage them first"
+  [ -d "$1/tests/$version" ] || return 0
+  list=$(cd "$1" && find "tests/$version" -name '*.chi' | sort) || die "the worktree cannot be read"
+  [ -n "$list" ] || return 0
+  while IFS= read -r f; do
+    ! git -C "$1" cat-file -e "HEAD:$f" 2>/dev/null || continue
+    ! git -C "$1" cat-file -e "$before/${f#"tests/$version/"}" 2>/dev/null || continue
+    hash=$(printf '%s' "$f" | sum) || die "no checksum"
+    [ $((16#${hash:0:8} % 5)) -ne 0 ] || printf '%s\n' "$f"
+  done <<< "$list"
+}
+
+# hidden (<review|write> <worktree> <out-dir>, or nothing): the sandbox of such a Codex
+# run refuses to read the first program and to list the store, while it
+# reads the worktree, which has no copy of a program itself.
+hidden() {
+  local mode=review tree="$here/.." out="" made="" first f st=0
+  if [ $# -gt 0 ]; then
+    [ $# -eq 3 ] && [ -d "$2" ] && [ -d "$3" ] || die "no such run: $*"
+    mode="$1" tree="$2" out="$3"
+  fi
+  first=$(files "$store" | sed -n 1p)
+  [ -n "$first" ] || die "the store is empty"
+  if [ $# -gt 0 ]; then
+    while IFS= read -r f; do
+      [ ! -e "$tree/$f" ] || die "the worktree of the run has $f"
+    done <<< "$(files "$store")"
+  fi
+  [ -n "$out" ] || { out=$(mktemp -d); made="$out"; }
+  local run=("$here/isolate.sh")
+  [ "$mode" = write ] || run+=(--read-only)
+  "${run[@]}" codex "$tree" "$out" -- /bin/sh -c '
+    ls "$0" >/dev/null || exit 3
+    if cat "$1" >/dev/null 2>&1; then exit 4; fi
+    if ls "$2" >/dev/null 2>&1; then exit 4; fi
+    exit 5' "$tree" "$store/$first" "$root" >/dev/null 2>&1 || st=$?
+  [ -z "$made" ] || rm -rf "$made"
+  case $st in
+    5) ;;
+    4) die "a Codex run can read the store; stop the experiment" ;;
+    *) die "the sandbox could not be tested (status $st)" ;;
+  esac
+}
+
+# take <worktree> <take|correct>
+take() {
+  local list f name where status st
+  list=$(pick "$1") || exit 1
+  if [ -z "$list" ]; then status_of "$store"; return; fi
+  while IFS= read -r f; do
+    [ -f "$1/$f" ] && [ ! -L "$1/$f" ] || die "$f is not a file"
+    [ "$2" = correct ] || [ ! -e "$store/$f" ] || cmp -s "$1/$f" "$store/$f" || die "the store has another $f; rename the new one, or use correct"
+    # A list or a test that names one would show it, and miss it.
+    name=${f#tests/}
+    st=0
+    where=$(git -C "$1" grep -lF --untracked -e "$name" -- . ":(exclude)$f") || st=$?
+    [ "$st" -le 1 ] || die "the worktree could not be searched for $name (status $st)"
+    [ -z "$where" ] || die "$name is named in: $where"
+  done <<< "$list"
+  mkdir -p "$root"
+  chmod 700 "$root"
+  new=$(mktemp -d "$root/new.XXXXXX")
+  [ ! -d "$store" ] || cp -Rp "$store/." "$new/"
+  while IFS= read -r f; do
+    mkdir -p "$new/${f%/*}"
+    cp "$1/$f" "$new/$f"
+  done <<< "$list"
+  status=$(status_of "$new") || die "the new store cannot be read"
+  # An earlier run may have made the same one.
+  if [ -d "$root/${status/ /-}" ]; then
+    [ "$(status_of "$root/${status/ /-}")" = "$status" ] || die "the store of $status is damaged"
+  else
+    mv "$new" "$root/${status/ /-}"
+  fi
+  echo "$status"
+}
+
+# clear <worktree>
+clear() {
+  local list f
+  list=$(pick "$1") || exit 1
+  [ -n "$list" ] || return 0
+  while IFS= read -r f; do
+    cmp -s "$1/$f" "$store/$f" || die "the store has not this $f; take it first"
+  done <<< "$list"
+  while IFS= read -r f; do rm "$1/$f"; done <<< "$list"
+}
+
+# give <worktree>
+give() {
+  local list f main
+  # A run of Codex reads its own checkout and this one, whatever its worktree.
+  main=$(cd "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/.." && pwd -P) || die "no common directory"
+  for f in "$main" "$(cd "$here/.." && pwd -P)"; do
+    case "$1/" in "$f"/*) die "$1 is inside $f, which every Codex run can read" ;; esac
+  done
+  list=$(files "$store") || die "the store cannot be read"
+  while IFS= read -r f; do
+    [ ! -e "$1/$f" ] || cmp -s "$store/$f" "$1/$f" || die "the worktree has another $f"
+  done <<< "$list"
+  # Each copy appears whole, so a give that was interrupted is run again.
+  while IFS= read -r f; do
+    mkdir -p "$1/${f%/*}"
+    cp "$store/$f" "$1/$f.part"
+    mv -f "$1/$f.part" "$1/$f"
+  done <<< "$list"
+}
+
+new=""
+trap '[ -z "$new" ] || rm -rf "$new"' EXIT
+# release: the status that is released goes into the file "status", then one
+# rename does it. Run again, it only verifies, with that status alone.
+release() {
+  if [ -e "$released" ] || [ -L "$released" ]; then
+    [ ! -e "$root" ] || die "there are a store and a released one"
+    [ "$(cat "$released/status")" = "$1 $2" ] || die "another status was released: $(cat "$released/status")"
+    root="$released"
+  fi
+  recorded "$1" "$2"
+  [ "$1" != 0 ] || none
+  if [ "$root" != "$released" ]; then
+    mkdir -p "$root"
+    echo "$1 $2" > "$root/status"
+    mv "$root" "$released"
+  fi
+  echo "The store of the status $1 $2 is released."
+}
+
+[ $# -ge 1 ] || usage
+command="$1"
+shift
+case "$command $#" in
+  "pick 1") worktree="$1" ;;
+  "check 2" | "check 5" | "release 2") worktree="" ;;
+  "take 3" | "correct 3" | "clear 3" | "give 3") worktree="$3" ;;
+  *) usage ;;
+esac
+[ "$command" = pick ] || [ "$1 $2" = "0 -" ] || [[ "$1 $2" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || usage
+if [ $# -eq 5 ] && [ "$3" != review ] && [ "$3" != write ]; then usage; fi
+if [ -n "$worktree" ]; then
+  worktree=$(cd "$worktree" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || die "$worktree is not a worktree"
+elif [ "$command" != check ] && [ "$command" != release ]; then
+  usage
+fi
+case "$command" in
+  pick) ;;
+  release) release "$1" "$2"; exit 0 ;;
+  *)
+    [ ! -e "$released" ] && [ ! -L "$released" ] || die "the store is released; see \"The release\" in docs/held-back-tests.md"
+    recorded "$1" "$2"
+    ;;
+esac
+case "$command" in
+  pick) pick "$worktree" ;;
+  take | correct) take "$worktree" "$command" ;;
+  clear) clear "$worktree" ;;
+  check)
+    run=()
+    if [ $# -eq 5 ]; then
+      # Checked one by one: a path that is wrong must not become a default.
+      tree=$(cd "$4" 2>/dev/null && pwd -P) || die "$4 is not a directory"
+      out=$(cd "$5" 2>/dev/null && pwd -P) || die "$5 is not a directory"
+      [ -n "$4" ] && [ -n "$5" ] || die "an empty path"
+      run=("$3" "$tree" "$out")
+    fi
+    if [ "$1" = 0 ]; then
+      none
+      echo "No program is held back."
+      exit 0
+    fi
+    hidden ${run[@]+"${run[@]}"}
+    echo "The store is as recorded, and a Codex run cannot read it."
+    ;;
+  give)
+    hidden
+    give "$worktree"
+    ;;
+esac
