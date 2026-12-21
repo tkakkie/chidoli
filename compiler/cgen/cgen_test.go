@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -338,7 +339,7 @@ fn main() {
 		t.Fatalf("translate: %v, %v", diagnostic, err)
 	}
 	for _, callee := range []string{"one", "pair"} {
-		if got := strings.Count(out.String(), "\nchd_params_"+callee+" chdt_"); got != 2 {
+		if got := strings.Count(out.String(), "chd_params_"+callee+" chdt_"); got != 2 {
 			t.Errorf("found %d %s structs, want one for each of the two calls", got, callee)
 		}
 	}
@@ -413,35 +414,36 @@ fn main() {
 		t.Fatal(diagnostic.Format(path))
 	}
 
-	// List every generated user-code line in order, including guards and
-	// stop calls, and the source line it maps to.
+	// Count whitespace-separated C fields in each consecutive source-line
+	// group, including guards and stop calls. The counts come from the
+	// translation with one emission per physical line.
 	groups := []struct{ line, count int }{
-		{1, 3},  // bump signature, parameter copy and void cast
-		{2, 5},  // operands, checked addition and return
-		{3, 2},  // unreachable and closing brace
-		{4, 1},  // main signature
-		{5, 2},  // literal and binding
-		{6, 4},  // argument, temporary, fill loop and binding
-		{7, 5},  // operands, checked addition and binding
-		{8, 5},  // index, two bounds guards, element load and binding
-		{9, 6},  // operands, two division guards, division and binding
-		{10, 5}, // operand, two conversion guards, cast and binding
-		{11, 1}, // parameter struct declaration
-		{12, 2}, // argument load and widening cast
-		{11, 6}, // member store, budget guard, charge, call, release and binding
-		{14, 5}, // operands, checked addition and assignment
-		{15, 5}, // left comparison, short-circuit temporary and jump
-		{16, 7}, // right comparison, including checked division
-		{15, 3}, // short-circuit result, join label and the source if
-		{17, 6}, // range bounds (including checked addition) and for header
-		{18, 8}, // indexed load, checked addition and assignment
-		{19, 1}, // loop closing brace
-		{20, 6}, // first arm's jump and closing brace, then else-if condition and header
-		{21, 2}, // load and print
-		{22, 1}, // else header
-		{23, 2}, // load and print
-		{24, 2}, // closing brace and branch join label
-		{25, 1}, // main closing brace
+		{1, 14},  // bump signature, parameter copy and void cast
+		{2, 20},  // operands, checked addition and return
+		{3, 2},   // unreachable and closing brace
+		{4, 6},   // main signature
+		{5, 8},   // literal and binding
+		{6, 22},  // argument, temporary, fill loop and binding
+		{7, 22},  // operands, checked addition and binding
+		{8, 23},  // index, two bounds guards, element load and binding
+		{9, 40},  // operands, two division guards, division and binding
+		{10, 34}, // operand, two conversion guards, cast and binding
+		{11, 2},  // parameter struct declaration
+		{12, 8},  // argument load and widening cast
+		{11, 29}, // member store, budget guard, charge, call, release and binding
+		{14, 21}, // operands, checked addition and assignment
+		{15, 22}, // left comparison, short-circuit temporary and jump
+		{16, 46}, // right comparison, including checked division
+		{15, 8},  // short-circuit result, join label and the source if
+		{17, 32}, // range bounds (including checked addition) and for header
+		{18, 36}, // indexed load, checked addition and assignment
+		{19, 1},  // loop closing brace
+		{20, 20}, // first arm's jump and closing brace, then else-if condition and header
+		{21, 5},  // load and print
+		{22, 3},  // else header
+		{23, 5},  // load and print
+		{24, 3},  // closing brace and branch join label
+		{25, 1},  // main closing brace
 	}
 	var want []int
 	for _, group := range groups {
@@ -450,39 +452,161 @@ fn main() {
 		}
 	}
 
-	scanner := bufio.NewScanner(strings.NewReader(emitted.String()))
-	line, physical, checked := 1, 0, 0
+	checked := 0
+	scanSourceLines(t, emitted.String(), path, func(line int, code string, _ bool) {
+		for range strings.Fields(code) {
+			if checked == len(want) || line != want[checked] {
+				t.Fatalf("unexpected C at source line %d after %d fields: %q", line, checked, code)
+			}
+			checked++
+		}
+	})
+	if checked != len(want) {
+		t.Errorf("checked %d fields of user code, want %d", checked, len(want))
+	}
+}
+
+// scanSourceLines expands the C preprocessor's line and file positions. The
+// callback also receives whether a directive immediately preceded the line.
+func scanSourceLines(t *testing.T, output, path string, visit func(int, string, bool)) {
+	t.Helper()
+	scanner := bufio.NewScanner(strings.NewReader(output))
+	line, physical := 1, 0
 	var file string
+	sourceFile := strconv.Quote(path)
+	var directed bool
 	for scanner.Scan() {
 		code := scanner.Text()
 		physical++
 		if directive, ok := strings.CutPrefix(code, "#line "); ok {
 			number, filename, hasFilename := strings.Cut(directive, " ")
-			line, err = strconv.Atoi(number)
+			target, err := strconv.Atoi(number)
 			if err != nil {
 				t.Fatalf("C line %d: invalid directive %q", physical, code)
 			}
 			if hasFilename {
 				file = filename
 			}
+			line, directed = target, true
 			continue
 		}
-		if file == strconv.Quote(path) && strings.TrimSpace(code) != "" {
-			if checked == len(want) {
-				t.Fatalf("C line %d: unexpected user code %q", physical, code)
-			}
-			if line != want[checked] {
-				t.Errorf("C line %d: %q maps to source line %d, want %d", physical, code, line, want[checked])
-			}
-			checked++
+		if file == sourceFile {
+			visit(line, code, directed)
 		}
 		line++
+		directed = false
 	}
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if checked != len(want) {
-		t.Errorf("checked %d lines of user code, want %d", checked, len(want))
+}
+
+func TestCPackedSourceLines(t *testing.T) {
+	const path = "packed.chi"
+	const operands = 200
+	source := "fn main() {\n    print(202)\n\n    print(404)\n" +
+		strings.Repeat("\n", 20) +
+		"    print(2525)\n    if 2626 <\n        2727 {\n        print(2828" +
+		strings.Repeat(" + 2828", operands-1) + ")\n    }\n}\n"
+	tree := parse(t, source)
+	for _, mode := range []struct {
+		name  string
+		trace Recording
+	}{
+		{"ordinary", Recording{}},
+		{"record", Recording{Hash: strings.Repeat("a", 64)}},
+		{"replay", Recording{Hash: strings.Repeat("a", 64), Replay: true}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			var out strings.Builder
+			_, diagnostic, err := mode.trace.Translate(tree, path, false, &out)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+
+			markers := []struct {
+				text             string
+				line, want, seen int
+			}{
+				{"INT64_C(202)", 2, 1, 0},
+				{"INT64_C(404)", 4, 1, 0},
+				{"INT64_C(2525)", 25, 1, 0},
+				{"INT64_C(2626)", 26, 1, 0},
+				{"INT64_C(2727)", 27, 1, 0},
+				{"INT64_C(2828)", 28, operands, 0},
+			}
+			var previousLine, previousBytes, lastDirective, wraps int
+			var backward bool
+			wantPrints := []int{2, 4, 25, 28}
+			wantCloses := []int{29, 30}
+			scanSourceLines(t, out.String(), path, func(line int, code string, directed bool) {
+				if len(code) > cLineLimit {
+					t.Errorf("source line %d has a C line of %d bytes, want at most %d", line, len(code), cLineLimit)
+				}
+				if directed {
+					if line == lastDirective {
+						// Every emitted fragment in this fixture is shorter
+						// than 128 bytes, so a wrap must be near the limit.
+						if line != previousLine || previousBytes < cLineLimit-128 {
+							t.Errorf("unnecessary repeated directive for source line %d", line)
+						}
+						wraps++
+					}
+					lastDirective = line
+				}
+				if strings.Contains(code, " < ") {
+					if line != 26 || previousLine != 27 || !directed {
+						t.Errorf("comparison maps to %d after %d, want backward directive to 26 from 27", line, previousLine)
+					}
+					backward = true
+				}
+				for i := range markers {
+					marker := &markers[i]
+					if count := strings.Count(code, marker.text); count != 0 {
+						if line != marker.line {
+							t.Errorf("%s maps to source line %d, want %d", marker.text, line, marker.line)
+						}
+						marker.seen += count
+					}
+				}
+				if strings.Contains(code, "INT64_C(404)") && directed {
+					t.Error("the short gap should use a blank line")
+				}
+				if strings.Contains(code, "INT64_C(404)") && !strings.Contains(code, "chd_print_i64(") {
+					t.Error("the argument and print call should share a physical line")
+				}
+				if strings.Contains(code, "INT64_C(2525)") && !directed {
+					t.Error("the large gap should use a directive")
+				}
+				if strings.Contains(code, "chd_print_i64(") {
+					if len(wantPrints) == 0 || line != wantPrints[0] {
+						t.Fatalf("unexpected print at source line %d, remaining print lines %v", line, wantPrints)
+					}
+					wantPrints = wantPrints[1:]
+				}
+				if code == "}" {
+					if len(wantCloses) == 0 || line != wantCloses[0] {
+						t.Fatalf("unexpected closing brace at source line %d, remaining closing lines %v", line, wantCloses)
+					}
+					wantCloses = wantCloses[1:]
+				}
+				previousLine, previousBytes = line, len(code)
+			})
+			if len(wantPrints) != 0 || len(wantCloses) != 0 {
+				t.Errorf("missing prints at %v or closing braces at %v", wantPrints, wantCloses)
+			}
+			for _, marker := range markers {
+				if marker.seen != marker.want {
+					t.Errorf("found %d copies of %s, want %d", marker.seen, marker.text, marker.want)
+				}
+			}
+			if wraps == 0 {
+				t.Error("the long source line did not exercise the C line limit")
+			}
+			if !backward {
+				t.Error("missing the comparison with a backward source-line transition")
+			}
+		})
 	}
 }
 
@@ -506,27 +630,21 @@ func TestCMatchJumps(t *testing.T) {
 	}
 	labels := make(map[string]bool)
 	var entries, forwardEntries, forwardJumps int
-	for line := range strings.Lines(output.String()) {
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
+	jumps := regexp.MustCompile(`\bchdt_[a-z0-9]+:|\b(?:case [0-9]+: |default: )?goto chdt_[a-z0-9]+;`)
+	for _, code := range jumps.FindAllString(output.String(), -1) {
+		if label, ok := strings.CutSuffix(code, ":"); ok {
+			labels[label] = true
 			continue
 		}
-		if label, ok := strings.CutSuffix(fields[0], ":"); ok {
-			labels[label] = true
+		kind, target, _ := strings.Cut(code, "goto ")
+		forward := !labels[strings.TrimSuffix(target, ";")]
+		if forward {
+			forwardJumps++
 		}
-		for i, field := range fields[:len(fields)-1] {
-			if field != "goto" || !strings.HasPrefix(fields[i+1], "chdt_") {
-				continue
-			}
-			forward := !labels[strings.TrimSuffix(fields[i+1], ";")]
+		if kind != "" {
+			entries++
 			if forward {
-				forwardJumps++
-			}
-			if fields[0] == "case" || fields[0] == "default:" {
-				entries++
-				if forward {
-					forwardEntries++
-				}
+				forwardEntries++
 			}
 		}
 	}

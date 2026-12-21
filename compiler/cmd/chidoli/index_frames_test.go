@@ -203,7 +203,7 @@ fn main() {
 		mode, decl    string
 		arrays, casts int
 	}{{"mut", "void *volatile chd_mut[1];", 1, 3}, {"ref", "const void *volatile chd_ref[1];", 2, 2}} {
-		if strings.Count(code, "\n"+tc.decl+"\n") != tc.arrays {
+		if strings.Count(code, tc.decl) != tc.arrays {
 			t.Errorf("expected %d declarations of %s", tc.arrays, tc.decl)
 		}
 		mode := tc.mode

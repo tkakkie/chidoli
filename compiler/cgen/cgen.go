@@ -89,8 +89,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	for _, decl := range tree.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
 			g.emit(fn.Position(), "%s {", g.signature(fn))
+			g.endLine()
 			// Buffer one body to learn the peak number of live addresses
-			// and parameter structs.
+			// and parameter structs. The storage declarations use the
+			// signature's source line, so ending their line leaves the
+			// same starting position for either body pass.
 			pass = g.functionBody(fn, buffered, pass)
 			overflow := buffered.Flush() != nil
 			if pass.peak.mut != 0 {
@@ -104,6 +107,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
 				}
 			}
+			g.endLine()
 			if overflow {
 				// Stream large bodies now that their storage is declared.
 				buffered.Reset(&body)
@@ -111,7 +115,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			} else {
 				g.code.Write(body.Bytes())
 			}
-			g.nextSourceLine = pass.nextSourceLine
+			g.sourceLine = pass.sourceLine
 			g.tempBase = pass.next
 			body.Reset()
 		}
@@ -127,6 +131,7 @@ type generator struct {
 	program check.Program
 	Recording
 	bodyState
+	fragment [cLineLimit]byte
 	// Temporary names run across functions. Advance only after the final pass.
 	tempBase                                      int
 	typeNames                                     map[check.Type]string
@@ -140,7 +145,7 @@ type generator struct {
 
 type bodyState struct {
 	path                     string
-	nextSourceLine           int
+	sourceLine, lineBytes    int
 	code                     *bufio.Writer
 	next                     int
 	calls, userCalls         int
@@ -175,19 +180,48 @@ func cString(s string) string {
 	return result.String()
 }
 
-// emit writes one C line and tracks the preprocessor's next logical line.
+// Keep packed lines below C's minimum supported logical line length of
+// 4095 bytes. A single fragment (such as a string literal) stays intact.
+const cLineLimit = 4000
+
+// emit appends a C fragment to its logical source line. Only these fragments
+// are packed. Directives, runtime code and global declarations stay separate.
 func (g *generator) emit(at lexer.Position, format string, args ...any) {
-	line := g.code.AvailableBuffer()
-	if g.nextSourceLine == 0 {
-		line = fmt.Appendf(line, "#line %d %s\n", at.Line, g.path)
-	} else if g.nextSourceLine != at.Line {
-		line = append(line, "#line "...)
-		line = strconv.AppendInt(line, int64(at.Line), 10)
-		line = append(line, '\n')
+	fragment := fmt.Appendf(g.fragment[:0], format, args...)
+	if g.sourceLine != at.Line || g.lineBytes+1+len(fragment) > cLineLimit {
+		g.endLine()
 	}
-	line = fmt.Appendf(line, format, args...)
-	g.code.Write(append(line, '\n')) // Flush returns the first write error.
-	g.nextSourceLine = at.Line + 1
+	if g.sourceLine == 0 {
+		fmt.Fprintf(g.code, "#line %d %s\n", at.Line, g.path)
+	} else if g.sourceLine != at.Line {
+		var buf [32]byte
+		directive := append(buf[:0], "#line "...)
+		directive = strconv.AppendInt(directive, int64(at.Line), 10)
+		directive = append(directive, '\n')
+		gap := at.Line - g.sourceLine
+		if gap > 0 && gap < len(directive) {
+			for range gap {
+				g.code.WriteByte('\n')
+			}
+		} else {
+			g.code.Write(directive)
+		}
+	}
+	if g.lineBytes != 0 {
+		g.code.WriteByte(' ')
+		g.lineBytes++
+	}
+	g.code.Write(fragment) // Flush returns the first write error.
+	g.sourceLine = at.Line
+	g.lineBytes += len(fragment)
+}
+
+func (g *generator) endLine() {
+	if g.lineBytes != 0 {
+		g.code.WriteByte('\n')
+		g.sourceLine++
+		g.lineBytes = 0
+	}
 }
 
 func primitiveName(t check.Type) string {
@@ -720,7 +754,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
 	g.bodyState = bodyState{
-		code: code, path: g.path, nextSourceLine: g.nextSourceLine, next: g.tempBase,
+		code: code, path: g.path, sourceLine: g.sourceLine, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
 	}
 	if len(fn.Params) != 0 {
@@ -739,7 +773,9 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		// The checker has proved that control cannot reach this point.
 		g.emit(fn.Body.Close, "__builtin_unreachable();")
 	}
+	g.endLine()
 	g.emit(fn.Body.Close, "}")
+	g.endLine()
 	pass := g.bodyState
 	g.bodyState = program
 	return pass

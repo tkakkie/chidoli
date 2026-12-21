@@ -240,7 +240,7 @@ fn f(x: i64, y: i64) -> i64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	declaration := regexp.MustCompile(`(?m)^chd_params_f (chdt_[0-9a-z]+);$`)
+	declaration := regexp.MustCompile(`\bchd_params_f (chdt_[0-9a-z]+);`)
 	call := regexp.MustCompile(`chdu_f\(&(chdt_[0-9a-z]+)\)`)
 	code := string(raw)
 	for _, tc := range cases {
