@@ -191,7 +191,7 @@ just as in Chidoli. The following compiler-internal differences from section
   where each measured frame calls helper functions, the checked C versions mark
   those functions `__attribute__((noinline))` and perform the same `chd_used`
   stack-budget check and counter update around each call (rules 11.3 and 14.7);
-  the others call no function of the program while timed. C helpers such as
-  `pool_get` stand for built-ins, whose calls check no budget.
+  the others call no function of the program when timed. C helpers like
+  `pool_get` are built-ins, which check no budget.
 - Outside the timed region, Chidoli prints via the `write` system call (14.8),
   while the C baselines use `printf`.
