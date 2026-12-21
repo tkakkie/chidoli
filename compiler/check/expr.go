@@ -9,6 +9,7 @@ import (
 type expression struct {
 	typ           *checkedType
 	bad           bool
+	immutableRoot bool // Unknown field or element rooted in an immutable local.
 	global        *ast.Binding
 	local         *local
 	stringElement bool

@@ -238,12 +238,20 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 	}
 }
 
+// Keep only the fact needed for 8.3. The access is still invalid for
+// call results, and must not become a place for flow analysis.
+func (base expression) unknownAccess() expression {
+	e := invalid()
+	e.immutableRoot = base.immutableRoot || base.local != nil && !base.local.mutable
+	return e
+}
+
 func (c *checker) field(n *ast.Field, base expression) expression {
 	if c.constantContext() {
 		return c.forbidden(n.Dot)
 	}
 	if !base.known() {
-		return invalid()
+		return base.unknownAccess()
 	}
 	if base.typ.indexable() && n.Name.Text == "len" {
 		return expression{typ: primitives["i64"]}
@@ -267,7 +275,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		return invalid()
 	}
 	if !base.known() || !i.known() {
-		return invalid()
+		return base.unknownAccess()
 	}
 	c.planIndex(n, base, i)
 	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ.kind == stringKind}
@@ -280,7 +288,7 @@ func (c *checker) assignment(n *ast.Assign) {
 	if left.known() {
 		want = left.typ
 	}
-	if !left.bad && left.place() {
+	if left.immutableRoot || !left.bad && left.place() {
 		_, simple := n.Target.(*ast.Name)
 		mutable := false
 		if left.local != nil {

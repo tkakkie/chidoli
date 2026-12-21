@@ -74,7 +74,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
 		// A binding's mutability is independent of its type (17.2).
-		checkMutable := !place.bad && (place.place() || place.typ != unknown)
+		checkMutable := place.immutableRoot || !place.bad && (place.place() || place.typ != unknown)
 		if checkMutable && (place.local == nil || !place.local.mutable || place.stringElement) {
 			c.error(node.Position(), "E5003", "cannot pass an immutable place as mut", "")
 			return invalid()

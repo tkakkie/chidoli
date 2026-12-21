@@ -270,7 +270,10 @@ func TestMutNone(t *testing.T) {
 
 func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
 	// Rules 8.3, 13.3 and 17.2. Mark any independent E5003 in the body.
-	const record = "struct S {\n    x: @Missing\n}\n\n"
+	const record = "struct S {\n    x: @Missing\n    y: i32\n}\n\n"
+	const change = "fn f(x: mut i32) {}\n\n"
+	const index = "let n = @missing\n\n" + change
+	const main = "\n\nfn main() {}"
 	const borrow = record + "fn g(a: ref S, b: mut S) {}\n\n"
 	const option = record + "fn f(o: mut Option[S]) {}\n\n"
 	const result = "fn h() -> @Missing {\n    return 1\n}\n\n"
@@ -285,6 +288,25 @@ func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
 		{"var assignment", result, "fn main() {\n    var c = h()\n    c = 1\n}"},
 		{"uninitialized let", record, "fn main() {\n    let c: S\n    c = 1\n}"},
 		{"loop variable", result, "fn main() {\n    for i in 0..h() {\n        @i = 1\n    }\n}"},
+		{"unknown index", index, "fn g(a: [2]i32) {\n    @a[n] = 1\n}" + main},
+		{"unknown index borrow", index, "fn k(a: ref [2]i32) {\n    f(mut @a[n])\n}" + main},
+		{"nested index borrow", index, "fn k(a: ref [2][2]i32) {\n    f(mut @a[n][0])\n}" + main},
+		{"mutable index", index, "fn g(a: mut [2]i32) {\n    a[n] = 1\n    f(mut a[n])\n}" + main},
+		{"let index", index, "fn main() {\n    let a: [2]i32 = zeroed()\n    @a[n] = 1\n}"},
+		{"var index", index, "fn main() {\n    var a: [2]i32 = zeroed()\n    a[n] = 1\n    f(mut a[n])\n}"},
+		{"field", record, "fn g(s: S) {\n    @s.y = 1\n}" + main},
+		{"field borrow", record + change, "fn k(s: ref S) {\n    f(mut @s.y)\n}" + main},
+		{"mutable field", record + change, "fn g(s: mut S) {\n    s.y = 1\n    f(mut s.y)\n}" + main},
+		{"nested field", record, "fn m(s: ref [2]S) {\n    @s[0].y = 1\n}" + main},
+		{"mutable nested field", record, "fn m(s: mut [2]S) {\n    s[0].y = 1\n}" + main},
+		{"uninitialized let field", record, "fn main() {\n    let s: S\n    @s.y = 1\n}"},
+		{"var field", record + change, "fn main() {\n    var s: S\n    s.y = 1\n    f(mut s.y)\n}"},
+		{"var nested field", record, "fn main() {\n    var s: [2]S\n    s[0].y = 1\n}"},
+		{"loop element", result, "fn main() {\n    for i in 0..h() {\n        @i[0] = 1\n    }\n}"},
+		{"doubtful root", index, "fn main() {\n    f(mut n[0])\n}"},
+		{"doubtful field root", index, "fn main() {\n    n.y = 1\n}"},
+		{"unknown call result", index + "fn read(x: mut i32) -> i32 {\n    return x\n}\n\n",
+			"fn g(a: mut [2]i32) {\n    let b: bool = read(mut a[n])\n}" + main},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			head, first := marked(t, tt.head)
@@ -306,6 +328,8 @@ func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
 			}
 		})
 	}
+	requireFlowError(t, "fn g(a: [2]i32) {\n    @a.len = 1\n}"+main+"\n", "E5008")
+	requireFlowError(t, "fn main() {\n    @missing[0] = 1\n}\n", "E3001")
 }
 
 func TestConstructorUnknownContext(t *testing.T) {
