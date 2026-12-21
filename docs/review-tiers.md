@@ -1,9 +1,8 @@
 # Review tiers and workflow reviews
 
-How much review a change gets depends on its risk. The limits in
-[Reviews](workflow.md#reviews) still apply (at most two rounds, only the
-change, every finding answered). This file says who reviews, with which
-model, and when round 2 runs, and how the workflow itself is reviewed.
+Who reviews a change, by its risk, with which model, when round 2 runs, and
+how the workflow itself is reviewed. The limits in
+[Reviews](workflow.md#reviews) still apply.
 
 ## Who reviews
 
@@ -123,8 +122,7 @@ change as part of round 1. Fixes for its findings get a round 2 like any
 other. If the move comes once round 2 has started or the rounds have
 ended, no round is left: the pull request gets `needs-human`, and the
 reviews the new tier adds, including a round 2 the new tier would have run
-with another model, are recorded as not run ([Before a human
-decision](#before-a-human-decision)).
+with another model, are recorded as not run (see above).
 A reviewer added within H counts as a move up. A move down is never made
 during review.
 
@@ -146,7 +144,7 @@ that needs a decision or the maintainer, nor one labeled `needs-human`,
 `question` or `safety-hole`: those are not deferred. `non-blocking` is
 removed as soon as new facts make the issue blocking or such a label is
 added, and checked again at the freeze. The orchestrator takes `non-blocking` issues alongside other work
-after the freeze ([workflow.md](workflow.md#freezing-a-specification)), and
+after the freeze, and
 settles them before the version is accepted, except for those that the
 codebase review defers.
 
@@ -156,20 +154,23 @@ Each `found-in-review` issue names where it came from on its first line:
 
 ## Records
 
-Each comment that answers a review round ends with one line per
-reviewer and model, with the tier that run had:
+Each comment that answers a review round or a decision review ends with one
+line per reviewer and model, with the tier that run had. The App adds one
+comment after answering Copilot and resolving its threads. The forms:
 
 ```text
 Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
+Tally: decision review, round 1, codex gpt-6.3-astra: (the same)
+Tally: tier M, copilot: 2 comments; fixed 2, issue 0, won't fix 0
 ```
 
-After answering Copilot and resolving its threads, the App adds one comment
-with `Tally: tier M, copilot: <n> comments; fixed <n>, issue <n>, won't fix <n>`.
+The answers add up to the findings. Reviewers are `codex`, `claude-code
+session`, `claude-code subagent` and `antigravity`; `high` may follow the
+model; a missing review run later has `extra review` for `round <n>`. Only
+`as-app.sh <token> -- comment <number> <file>` posts these lines, and no
+other form.
 
 ## Reviewing the workflow
-
-The workflow is reviewed regularly, so that its cost and its human checks
-keep shrinking.
 
 **When.** At the end of an orchestration session, before the digest, if no
 issue (open or closed) opened by the App has a title starting with
@@ -198,10 +199,9 @@ it.
 Only the App's own comments and Copilot's are read, never other people's.
 Missing data is reported as missing, not estimated.
 
-**Output.** One issue, "Workflow review <date>", with no milestone (like the digest), labeled
+**Output.** One issue, "Workflow review <date>", with no milestone, labeled
 `needs-human` and `ready-for-human`, in *Needs human* and in the digest. It
-gives the figures, what they show (a reviewer that finds nothing several
-times in a row, a round 2 that never changes anything, a stop point that
-keeps recurring) and the proposed changes, written out in the issue. A
+gives the figures, what they show (such as a reviewer that keeps finding
+nothing) and the proposed changes, written out. A
 `human/` pull request is opened only when the maintainer asks for it on the
 digest.

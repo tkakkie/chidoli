@@ -477,12 +477,12 @@ the maintainer. It mints tokens (each lasts an hour) with
 [`scripts/app-token.sh`](../scripts/app-token.sh), which reads the App's
 private key from outside the repository (`~/.config/chidoli/app.pem` by
 default). Every write and push of the App, except the update in
-`wait-merge.sh`, which checks its own token, goes through
+`wait-merge.sh`, which checks its own token, uses
 [`scripts/as-app.sh`](../scripts/as-app.sh). It mints a fresh token for
 that one command, gives it no other credentials
-and runs nothing without a token, so it never falls back to the maintainer's
-login. The token is never exported to anything else: the agents must not
-inherit it, and `run-agent.sh` also removes GitHub tokens from their
+and runs nothing without a token, never with the maintainer's
+login. Its `comment` posts [`Tally:` lines](review-tiers.md#records). The token is never exported: agents must not
+inherit it, and `run-agent.sh` removes GitHub tokens from their
 environment.
 
 The App cannot change the user-owned project board, so board

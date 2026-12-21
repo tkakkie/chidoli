@@ -845,6 +845,10 @@ case "$1 $2" in
   "auth env") echo "$GH_HOST ${GH_REPO:-none} $(ls -A "$GH_CONFIG_DIR" | wc -l | tr -d ' ')" > "$GH_LOG" ;;
   "pr update-branch") [ -z "${GH_FAIL_UPDATE:-}" ] || exit 1
     echo "update $3 ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none}" >> "$GH_LOG" ;;
+  "api repos/"*) # A comment, after the file it came from has changed.
+    [ -z "${BODY_FILE:-}" ] || echo changed > "$BODY_FILE"
+    echo "$2 ${GH_TOKEN:-none} ${GITHUB_TOKEN:-none} $4" > "$GH_LOG"; cat "${3#--field=body=@}" >> "$GH_LOG" ;;
+  "pr create") printf '%s|' "$@" > "$GH_LOG"; cat >> "$GH_LOG" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -1019,6 +1023,31 @@ mkdir "$tmp/bin120"; printf '#!/bin/sh\nexit 120\n' > "$tmp/bin120/gh"; chmod +x
 expect 1 "as-app: a command's own 120 is not a missing token" env PATH="$tmp/bin120:$PATH" $A "$tw" -- gh x
 expect 2 "as-app: no command" run_a $A "$tw" -- gh
 expect 2 "as-app: another command" run_a $A "$tw" -- rm -rf x
+# Comments: a Tally: line only through `comment`, checked, and posted as it
+# was when it was checked. scripts/tool/comment_test.go has the other cases.
+atally="Tally: tier M, copilot: 2 comments; fixed 1, issue 1, won't fix 0"
+printf 'Answers.\n%s\n' "$atally" > "$tmp/good"; printf '%s\n' "${atally/2 comments/3 comments}" > "$tmp/wrong"
+cp "$tmp/good" "$tmp/good.was"
+plays
+expect 0 "as-app: comment posts a Tally: line" run_a env BODY_FILE="$tmp/good" $A "$tw" -- comment 7 "$tmp/good"
+{ echo "repos/tkakkie/chidoli/issues/7/comments app-token none --jq=.html_url"; cat "$tmp/good.was"; } | cmp -s - "$GH_LOG" && ok "as the App, with the bytes it checked" || bad "as the App, with the bytes it checked"
+cp "$tmp/good.was" "$tmp/good"
+plays
+expect 2 "as-app: comment refuses a wrong sum" run_a $A "$tw" -- comment 7 "$tmp/wrong"
+expect 2 "as-app: a refused comment is reported before a missing token" run_a env APP_FAIL=1 $A "$tw" -- comment 7 "$tmp/wrong"
+{ run_a $A "$tw" -- comment 7 "$tmp/wrong" 2>&1 || true; } | grep -q "3 findings but 2 answers" && ok "and says why" || bad "and says why"
+expect 125 "as-app: a lost lock is reported before a refused comment" run_a $A nope -- comment 7 "$tmp/wrong"
+expect 2 "as-app: comment needs a number" run_a $A "$tw" -- comment x "$tmp/good"
+expect 2 "as-app: comment takes one file" run_a $A "$tw" -- comment 7 "$tmp/good" "$tmp/good"
+expect 2 "as-app: comment refuses standard input" run_a $A "$tw" -- comment 7 - < "$tmp/good"
+expect 2 "as-app: gh pr comment refuses a Tally: line" run_a $A "$tw" -- gh pr comment 7 --body-file "$tmp/good"
+expect 2 "as-app: gh api refuses a Tally: line" run_a $A "$tw" -- gh api repos/tkakkie/chidoli/issues/7/comments -F "body=@$tmp/good"
+expect 2 "as-app: gh api refuses a comment from standard input" run_a $A "$tw" -- gh api repos/tkakkie/chidoli/issues/7/comments --input - < "$tmp/good"
+none "nothing posted by a refused comment"
+expect 120 "as-app: no comment without an App token" run_a env APP_FAIL=1 $A "$tw" -- comment 7 "$tmp/good"
+none "nothing posted without an App token"
+run_a $A "$tw" -- gh pr create --title $'two\nlines' --body '' --body-file - < "$tmp/good" > /dev/null 2>&1 || true
+{ printf '%s|' pr create --title $'two\nlines' --body '' --body-file -; cat "$tmp/good"; } | cmp -s - "$GH_LOG" && ok "as-app: another write keeps its arguments and its input" || bad "as-app: another write keeps its arguments and its input"
 # A stub git logs a push and the credentials its options give.
 cat > "$tmp/bin/git" <<'STUB'
 #!/usr/bin/env bash
