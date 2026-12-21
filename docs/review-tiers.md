@@ -12,7 +12,7 @@ Never the author of the change. By branch:
 | --- | --- |
 | `spec/`, `human/` | Codex; on `spec/`, also Antigravity for `safety-hole` and the initialization, exclusivity or escape checks |
 | `test/` | Claude Code, as on `impl/`; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
-| `test/`, tier M, the first ten of v0.0.5 | As above, and a Claude Code subagent that reads only the diff (#577); the next workflow review says what it found alone |
+| `test/`, the first ten of v0.0.5 that begin round 1 in tier M | As above, and a Claude Code subagent that reads only the diff (#577); the next workflow review says what it found alone |
 | `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
 A `Reviewers:` line in the PR body names round-1 reviewers and why.
