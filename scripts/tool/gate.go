@@ -49,6 +49,7 @@ type gate struct {
 	acceptance           bool
 	failures             int
 	accepted             int // the previous version's acceptance pull request
+	offered              int // the open pull request that offers this version
 	issues               map[int]gateIssue
 	comments             map[int][]gateComment
 	pulls                map[int]gatePull
@@ -183,6 +184,11 @@ func (i gateIssue) has(name string) bool {
 }
 
 type gateUser struct{ Login string }
+
+func (u gateUser) app() bool {
+	return u.Login == "chidoli-agents[bot]" || u.Login == "app/chidoli-agents"
+}
+
 type gateComment struct {
 	ID       int64
 	IssueURL string `json:"issue_url"`
@@ -192,9 +198,7 @@ type gateComment struct {
 	Updated  time.Time `json:"updated_at"`
 }
 
-func (c gateComment) app() bool {
-	return c.User.Login == "chidoli-agents[bot]" || c.User.Login == "app/chidoli-agents"
-}
+func (c gateComment) app() bool { return c.User.app() }
 func (c gateComment) valid() bool {
 	return c.ID > 0 && c.User.Login != "" && c.Body != "" && !c.Created.IsZero() && !c.Updated.Before(c.Created)
 }
@@ -223,6 +227,22 @@ type gatePull struct {
 	State, Title, Body string
 	Merged             *bool
 	MergedAt           time.Time `json:"merged_at"`
+	User               gateUser
+	Head, Base         gateBranch
+}
+
+type gateBranch struct {
+	Ref  string
+	Repo *struct {
+		FullName string `json:"full_name"`
+	}
+}
+
+// offers reports whether p is where the App offers a version for
+// acceptance: from a spec/ branch of repo to its main.
+func (p gatePull) offers(repo string) bool {
+	return p.State == "open" && p.User.app() && strings.HasPrefix(p.Head.Ref, "spec/") && p.Base.Ref == "main" &&
+		p.Head.Repo != nil && p.Head.Repo.FullName == repo && p.Base.Repo != nil && p.Base.Repo.FullName == repo
 }
 
 func (g *gate) pull(n int) gatePull {
@@ -295,7 +315,7 @@ func (g *gate) milestones() string {
 }
 
 func (g *gate) inspect(prev string) {
-	var holes, reviews, acceptance, candidates []int
+	var holes, reviews, acceptance, candidates, offers []int
 	// One inventory includes closed items, unlabeled issues and pull requests.
 	for _, i := range gateList[gateIssue](g, "issues?state=all&per_page=100") {
 		n := i.Number
@@ -324,6 +344,9 @@ func (g *gate) inspect(prev string) {
 			if i.version == prev && i.has("acceptance") {
 				acceptance = append(acceptance, n)
 			}
+			if g.acceptance && i.State == "open" && i.version == g.version && i.has("acceptance") {
+				offers = append(offers, n)
+			}
 			continue
 		}
 		if i.version == g.version {
@@ -337,6 +360,7 @@ func (g *gate) inspect(prev string) {
 		// A comment can record a re-deferral even after labels and milestones change.
 		candidates = append(candidates, n)
 	}
+	g.offer(offers)
 	g.search(holes, reviews)
 	listed := g.previous(prev, acceptance)
 	for n := range listed {
@@ -506,6 +530,23 @@ func (g *gate) search(holes, reviews []int) {
 	}
 }
 
+// offer finds the one open pull request that offers this version. It names
+// the search for holes and cannot be merged before the check, so links does
+// not count it as open work. Only --before-acceptance looks for it.
+func (g *gate) offer(open []int) {
+	var found []int
+	for _, n := range open {
+		if g.pull(n).offers(g.repo) {
+			found = append(found, n)
+		}
+	}
+	if len(found) > 1 {
+		g.fail("found %d open acceptance pull requests for %s", len(found), g.version)
+	} else if len(found) == 1 {
+		g.offered = found[0]
+	}
+}
+
 // Check every linked pull request and return the known items in number order.
 func (g *gate) links(parent int, refs map[int]time.Time) []int {
 	var ids []int
@@ -521,7 +562,9 @@ func (g *gate) links(parent int, refs map[int]time.Time) []int {
 		i := g.issues[n]
 		if i.Pull != nil {
 			p := g.pull(n)
-			if p.State == "open" {
+			if p.State == "open" && n == g.offered {
+				g.ok("#%d linked to #%d offers %s", n, parent, g.version)
+			} else if p.State == "open" {
 				g.fail("#%d linked to #%d is open", n, parent)
 			} else if p.merged() {
 				g.ok("#%d linked to #%d merged", n, parent)
