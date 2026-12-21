@@ -28,14 +28,18 @@ func TestFormatCleansReplacementOnInterrupt(t *testing.T) {
 
 // Rule 16.4 removes inherited ACLs before renaming the replacement.
 func TestFormatCleansReplacementWithInheritedDeleteACL(t *testing.T) {
-	for _, name := range []string{"deny delete", "deny read and write attributes"} {
+	for _, rights := range []string{"", "read,writeattr", "readsecurity"} {
+		name := "deny delete"
+		if rights != "" {
+			name += " and " + rights
+		}
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			const mode = 0640
 			path := testFile(t, filepath.Join(dir, "main.chi"), "fn main(){}\n", mode)
 			requireInheritedDeleteACL(t, dir)
-			if name == "deny read and write attributes" {
-				setTestACL(t, dir, "everyone deny read,writeattr,file_inherit,only_inherit")
+			if rights != "" {
+				setTestACL(t, dir, "everyone deny "+rights+",file_inherit,only_inherit")
 			}
 			requireFormatWithoutACL(t, path, mode)
 		})
@@ -48,7 +52,7 @@ func TestFormatCleansReplacementWhenInheritedACLRemovalFails(t *testing.T) {
 	const unformatted = "fn main(){}\n"
 	path := testFile(t, filepath.Join(dir, "main.chi"), unformatted, 0600)
 	requireInheritedDeleteACL(t, dir)
-	setTestACL(t, dir, "everyone deny read,file_inherit,only_inherit")
+	setTestACL(t, dir, "everyone deny read,readsecurity,file_inherit,only_inherit")
 	oldClear := clearReplacementACL
 	t.Cleanup(func() { clearReplacementACL = oldClear })
 	clearReplacementACL = func(_ *os.File) error { return syscall.EPERM }
