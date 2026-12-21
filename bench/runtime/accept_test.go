@@ -251,11 +251,11 @@ func TestParseArgs(t *testing.T) {
 		args []string
 		want cliConfig
 	}{
-		{"default", nil, cliConfig{runs: 5}},
+		{"default", nil, cliConfig{runs: defaultRuns}},
 		{"runs", []string{"-runs", "3"}, cliConfig{runs: 3}},
-		{"accept", []string{"-accept"}, cliConfig{runs: 5, accept: true}},
-		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: 5, ratiosOut: "/tmp/r.json"}},
-		{"offset", []string{"-ratios-out", "/tmp/r.json", "-offset", "2"}, cliConfig{runs: 5, ratiosOut: "/tmp/r.json", offset: 2}},
+		{"accept", []string{"-accept"}, cliConfig{runs: defaultRuns, accept: true}},
+		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json"}},
+		{"offset", []string{"-ratios-out", "/tmp/r.json", "-offset", "2"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json", offset: 2}},
 	}
 	for _, tc := range valid {
 		t.Run(tc.name, func(t *testing.T) {
@@ -273,7 +273,7 @@ func TestParseArgs(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"accept with runs default", []string{"-accept", "-runs", "5"}},
+		{"accept with runs default", []string{"-accept", "-runs", "2"}},
 		{"accept with runs other", []string{"-accept", "-runs", "3"}},
 		{"accept with ratios-out", []string{"-accept", "-ratios-out", "/tmp/r.json"}},
 		{"accept with offset", []string{"-accept", "-offset", "1"}},

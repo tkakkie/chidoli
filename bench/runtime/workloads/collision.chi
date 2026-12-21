@@ -6,7 +6,7 @@ struct Body {
     r: f32
 }
 
-let count: i64 = 1000
+let count: i64 = 2000
 let warmup_frames: i64 = 50
 let measured_frames: i64 = 1000
 
