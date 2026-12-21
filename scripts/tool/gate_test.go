@@ -335,7 +335,8 @@ func TestGateOffer(t *testing.T) {
 		f.replace(faultTimeline, fixtureCross(4), "")
 		// Not linked to the search, whose pull requests never count as a fix.
 		f.replace(holeTimeline, "["+fixtureCross(20)+"]", "")
-		f.replace("pulls/20", "Names #1 and #3.", "Fixes #3.")
+		// Only "merged" says that it is not: its other data would do.
+		f.replace("pulls/20", `"body":"Names #1 and #3."`, `"merged_at":"2026-01-05T00:00:00Z","body":"Fixes #3."`)
 		f.check(t, true, 1, "#3 has no merged fix")
 	})
 	t.Run("unreadable", func(t *testing.T) {
