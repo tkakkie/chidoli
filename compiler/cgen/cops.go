@@ -510,7 +510,13 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 				args[i] = g.operand(e.Value, false)
 			case builtin.Checked:
 				args[i] = g.operand(e.Value, b.Operator != "div" && b.Operator != "rem")
-			case builtin.Saturating, builtin.Wrapping, builtin.Negate, builtin.Print, builtin.Assert:
+			case builtin.Wrapping, builtin.Negate:
+				// With two constant operands GCC folds the narrowed operation and
+				// can warn about overflow: for products in either build mode, and
+				// for sums and differences with --sanitize. wrapping_neg subtracts
+				// from a constant 0 and follows the same rule.
+				args[i] = g.operand(e.Value, i != 0)
+			case builtin.Saturating, builtin.Print, builtin.Assert:
 				args[i] = g.operand(e.Value, true)
 			default:
 				args[i] = g.expression(e.Value)

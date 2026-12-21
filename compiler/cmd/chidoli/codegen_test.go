@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -113,6 +114,81 @@ func TestIntegerCodegenLimits(t *testing.T) {
 				runProgram(t, source.String()+"}\n", "", "")
 			})
 		}
+	}
+}
+
+// Rules 14.4–14.6. Keep GCC from folding narrowed wrapping operations.
+func TestWrappingConstantOperands(t *testing.T) {
+	const operations = `    print(wrapping_mul(%[2]s, hi_%[1]s))
+    print(wrapping_mul(hi_%[1]s, %[3]s))
+    print(wrapping_add(hi_%[1]s, 1))
+    print(wrapping_add(hi_%[1]s, hi_%[1]s))
+    print(wrapping_sub(lo_%[1]s, hi_%[1]s))
+    print(wrapping_neg(lo_%[1]s))
+`
+	var globals, body, want strings.Builder
+	limits := []struct {
+		typ, lo, hi, doubledHi string
+	}{
+		{"i8", "-128", "127", "-2"},
+		{"i16", "-32768", "32767", "-2"},
+		{"i32", "-2147483648", "2147483647", "-2"},
+		{"i64", "-9223372036854775808", "9223372036854775807", "-2"},
+		{"u8", "0", "255", "254"},
+		{"u16", "0", "65535", "65534"},
+		{"u32", "0", "4294967295", "4294967294"},
+		{"u64", "0", "18446744073709551615", "18446744073709551614"},
+	}
+	for _, tc := range limits {
+		fmt.Fprintf(&globals, "let lo_%s: %s = %s\nlet hi_%s: %s = %s\n", tc.typ, tc.typ, tc.lo, tc.typ, tc.typ, tc.hi)
+		fmt.Fprintf(&body, operations, tc.typ, tc.lo, tc.hi)
+		fmt.Fprintf(&want, "%s\n1\n%s\n%s\n1\n%s\n", tc.lo, tc.lo, tc.doubledHi, tc.lo)
+	}
+	input := globals.String() + "\nfn main() {\n" + body.String() + "}\n"
+	for _, mode := range []struct {
+		name  string
+		flags []string
+	}{
+		{"default", nil},
+		{"sanitize", []string{"--sanitize"}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path, cFile, exe := filepath.Join(dir, "source.chi"), filepath.Join(dir, "source.c"), filepath.Join(dir, "program")
+			if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			args := append([]string{"build", path, "-o", exe, "--emit-c", cFile}, mode.flags...)
+			if code := run(args, &stderr); code != 0 || stderr.Len() != 0 {
+				t.Fatalf("build returned %d, stderr = %q", code, stderr.String())
+			}
+			emitted, err := os.ReadFile(cFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			const temp = `\(uint64_t\)chdt_[0-9a-z]+\b`
+			for _, check := range []struct {
+				pattern string
+				perType int
+			}{
+				{temp + ` \* \(uint64_t\)`, 2},
+				{temp + ` \+ \(uint64_t\)`, 2},
+				{temp + ` - \(uint64_t\)`, 1},
+				{`UINT64_C\(0\) - ` + temp, 1},
+			} {
+				pattern := regexp.MustCompile(check.pattern)
+				if count := len(pattern.FindAll(emitted, -1)); count != len(limits)*check.perType {
+					t.Errorf("C matched %q %d times, want %d", check.pattern, count, len(limits)*check.perType)
+				}
+			}
+			cmd := exec.Command(exe)
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil || string(out) != want.String() || stderr.Len() != 0 {
+				t.Errorf("run returned %v, stdout = %q, stderr = %q, want stdout %q and empty stderr", err, out, stderr.String(), want.String())
+			}
+		})
 	}
 }
 
