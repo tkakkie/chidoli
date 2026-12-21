@@ -111,7 +111,7 @@ a value type, so never one that holds a pool:
 
 | Written as | What it is |
 | --- | --- |
-| `soa [N]T` | A fixed-size array of `N` elements, stored as one column for each field of `T`. A value type, wherever `[N]T` may stand, a struct field included |
+| `soa [N]T` | A fixed-size array of `N` elements, stored as one column for each field of `T`. It is a value type and may stand wherever `[N]T` may, also as a struct field |
 | `soa []T` | A view of such elements, wherever `[]T` may stand: a parameter `ps: ref soa []T` or `ps: mut soa []T`, or a variable that `alloc_zeroed` or `alloc_filled` fills from an arena |
 
 - **Columns.** Each field that `T` itself declares is one column. A field that
@@ -160,7 +160,7 @@ places, plain copies. In addition:
 | `v.xy`, `v.zyx`, `v.xxxx` | A **swizzle**: 2 to 4 of the letters `x`, `y`, `z`, `w` that `v` has, in any order, also repeated. The value is a `Vec2`, `Vec3` or `Vec4` |
 | `dot(a, b)` | `f32`; the products are added from `x` on |
 | `cross(a, b)` | `Vec3`, for two `Vec3` |
-| `sqrt(x)` | `f32` or `f64`, as `x`, which gets the expected type of the whole: `let s: f32 = sqrt(2.0)`. The nearest value, as IEEE 754 defines it; NaN below zero, without a stop |
+| `sqrt(x)` | `f32` or `f64`, as `x`, which gets the expected type of the whole: `let s: f32 = sqrt(2.0)`. The nearest value, as IEEE 754 defines it; For an `x` below zero the result is NaN, and the program does not stop |
 
 - The number in `v * s`, `s * v`, `v / s`, `v *= s` and `v /= s` has the
   expected type `f32`: `v * 2.0`, `v * -0.5` and `v / sqrt(2.0)` work, and
@@ -180,8 +180,8 @@ places, plain copies. In addition:
   fused operations, so results are the same everywhere.
 
 `Vec2`, `Vec3`, `Vec4`, `dot`, `cross` and `sqrt` become predeclared names,
-which no type, function or variable can have. A program with a `Vec2` of its
-own drops it. `soa` is reserved already.
+so a type, function or variable that declares one of them is an error. A
+program that declares its own `Vec2` removes or renames it. `soa` is reserved already.
 
 ### 3. Layout control
 
