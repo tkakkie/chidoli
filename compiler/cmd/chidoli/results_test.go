@@ -243,6 +243,22 @@ func TestStoredResultsIgnoresDirectoryStatError(t *testing.T) {
 	if err := results.checkOpenedOutput(path, "", info); err != nil {
 		t.Fatalf("got %v, want output allowed", err)
 	}
+	t.Run("case-sensitive sibling", func(t *testing.T) {
+		good := filepath.Dir(results.path)
+		testFile(t, filepath.Join(good, "case-probe"), "", 0600)
+		if _, err := os.Stat(filepath.Join(good, "CASE-PROBE")); err == nil {
+			t.Skip("test directory is on a case-insensitive file system")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
+		output := filepath.Join(good, "CHIDOLI")
+		var stderr bytes.Buffer
+		if code := run([]string{"build", source, "--no-cache", "-o", output}, &stderr); code != 0 {
+			t.Fatalf("exit %d, stderr %q, want a successful build", code, &stderr)
+		}
+		checkAbsent(t, results.path)
+	})
 }
 
 // Rule 12.9 permits an output that makes the configured directory unreachable.
@@ -267,6 +283,10 @@ func TestStoredResultsRejectsNewRecordAliasWithInheritedStatDenyACL(t *testing.T
 	t.Setenv("XDG_CACHE_HOME", dir)
 	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
 	setTestACL(t, dir, "everyone deny readattr,file_inherit,only_inherit")
+	probe := testFile(t, filepath.Join(dir, "stat-probe"), "", 0600)
+	if _, err := os.Stat(probe); !errors.Is(err, os.ErrPermission) {
+		t.Skipf("inherited ACL did not deny stat: %v", err)
+	}
 	path := filepath.Join(dir, "CHIDOLI")
 	checkStoredResultsError(t, "run", source, "--no-cache", "--record", path)
 	checkAbsent(t, path)
