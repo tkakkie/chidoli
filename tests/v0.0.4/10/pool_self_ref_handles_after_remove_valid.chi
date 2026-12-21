@@ -14,7 +14,7 @@ fn main() {
     arena a(1024) {
         var nodes: Pool[Node] = alloc_pool(mut a, 4)
         let h1 = insert(mut nodes, Node{val: 10, next: None})
-        let h2 = insert(mut nodes, Node{val: 20, next: Some(h1)})
+        let h2 = insert(mut nodes, Node{val: 20, next: None})
         let h3 = insert(mut nodes, Node{val: 30, next: Some(h1)})
         let gone = remove(mut nodes, h2)
         match get(nodes, h3) {

@@ -1,0 +1,21 @@
+// rule: 12.10, 8.8, 6.12
+// expect: stop R0201 line 17 column 20
+// stdout:
+// 1
+// end
+fn shrink(a: mut List[i64]) -> bool {
+    clear(mut a)
+    return true
+}
+
+fn main() {
+    arena frame(1024) {
+        var a: List[i64] = alloc_list(mut frame, 4)
+        append(mut a, 1)
+        append(mut a, 2)
+        for i in 0..a.len {
+            print(a[i])
+            if false {} else if shrink(mut a) {}
+        }
+    }
+}

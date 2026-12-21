@@ -695,6 +695,7 @@ v0.0.4/10/pool_alloc_negative_cap_r0501.chi
 v0.0.4/10/pool_alloc_out_of_space_r0503.chi
 v0.0.4/10/pool_cap0_advances_used_exact_valid.chi
 v0.0.4/10/pool_cap0_advances_used_over1_r0503.chi
+v0.0.4/10/pool_cap0_insert_r0506.chi
 v0.0.4/10/pool_cap0_ops_and_slice_valid.chi
 v0.0.4/10/pool_example_valid.chi
 v0.0.4/10/pool_explicit_copy_remove_moves_valid.chi
@@ -863,6 +864,7 @@ v0.0.4/12/checks_array_index_slice_len_bound_r0201.chi
 v0.0.4/12/checks_distinct_shift_by_constant_width_r0103.chi
 v0.0.4/12/checks_list_loop_kept_for_clear_before_question_r0201.chi
 v0.0.4/12/checks_list_loop_kept_for_clear_in_arena_capacity_r0201.chi
+v0.0.4/12/checks_list_loop_kept_for_clear_in_else_if_cond_r0201.chi
 v0.0.4/12/checks_list_loop_kept_for_clear_in_match_operand_r0201.chi
 v0.0.4/12/checks_list_loop_kept_for_deferred_clear_r0201.chi
 v0.0.4/12/limit_brackets_256_accepted.chi
