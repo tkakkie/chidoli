@@ -217,7 +217,10 @@ func TestStackReportLimits(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "program.su"), []byte(tc.records), 0600); err != nil {
 				t.Fatal(err)
 			}
-			err := checkStackReports(dir, map[string]int64{"chdu_main": 256})
+			failures, err := checkStackReports(dir, map[string]int64{"chdu_main": 256})
+			if err == nil && len(failures) != 0 {
+				err = failures[0].err
+			}
 			if tc.wantError == "" {
 				if err != nil {
 					t.Fatalf("stack check failed: %v", err)

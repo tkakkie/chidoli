@@ -171,12 +171,13 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	}
 	var image []byte
 	var interrupted int
+	var stackErr error
 	if lookupErr != nil {
 		err = fmt.Errorf("C compiler %q: %w", compilerName(), lookupErr)
 	} else if !hit {
 		diagnostics := &compilerDiagnostics{Writer: stderr}
-		interrupted, err = signals.compileC(cc, cFile, exe, options.sanitize, diagnostics, options.links...)
-		if eligible && !diagnostics.written && interrupted == 0 && err == nil {
+		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, options.sanitize, diagnostics, costs, options.links...)
+		if eligible && !diagnostics.written && interrupted == 0 && err == nil && stackErr == nil {
 			image = key.capture(exe)
 		}
 	}
@@ -191,11 +192,9 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 	if err != nil {
 		return usage(stderr, err)
 	}
-	if !hit {
-		if err := checkStackReports(dir, costs); err != nil {
-			fmt.Fprintln(stderr, "internal error:", err)
-			return 3
-		}
+	if stackErr != nil {
+		fmt.Fprintln(stderr, "internal error:", stackErr)
+		return 3
 	}
 	if outputs == nil {
 		var record *os.File

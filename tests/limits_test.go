@@ -1810,3 +1810,134 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 		})
 	}
 }
+
+const (
+	typeDepthV4ValidTail = "struct World {\n    p: Pool[S1000]\n    v: S999\n}\n\n" +
+		"fn probe(h: Handle[S1000], p: ref Pool[S1000], w: ref World, ps: mut Pool[S999], hs: Handle[S999]) {\n" +
+		"    let g = get(ps, hs)\n" +
+		"    let s = set(mut ps, hs, zeroed())\n" +
+		"    let r = remove(mut ps, hs)\n" +
+		"}\n\nfn main() {}\n"
+	typeDepthV4HandleDepthZeroTail = "struct WrapHandle {\n    h: Handle[S1000]\n}\n\n" +
+		"struct DeepThroughHandle {\n    h: Handle[S1000]\n    v: S999\n}\n\n" +
+		"fn probe(o: Option[Handle[S1000]], a: [1]Handle[S1000], w: WrapHandle, d: ref DeepThroughHandle) {}\n\n" +
+		"fn main() {}\n"
+	typeDepthV4HandleOverTail     = "fn probe(h: Handle[[1]S1000]) {}\n\nfn main() {}\n"
+	typeDepthV4PoolOverTail       = "fn probe(p: ref Pool[[1]S1000]) {}\n\nfn main() {}\n"
+	typeDepthV4PoolStructOverTail = "struct World {\n    p: Pool[i32]\n    v: S1000\n}\n\nfn main() {}\n"
+	typeDepthV4PoolGetOverTail    = "fn probe(p: ref Pool[S1000], h: Handle[S1000]) {\n    let a = get(p, h)\n}\n\nfn main() {}\n"
+	typeDepthV4PoolSetOverTail    = "fn probe(p: mut Pool[S1000], h: Handle[S1000]) {\n    let a = set(mut p, h, zeroed())\n}\n\nfn main() {}\n"
+	typeDepthV4PoolRemoveOverTail = "fn probe(p: mut Pool[S1000], h: Handle[S1000]) {\n    let a = remove(mut p, h)\n}\n\nfn main() {}\n"
+)
+
+// generateTypeDepthV4LimitCases returns the rule 5.6 and 5.17 depth cases for
+// v0.0.4 constructs: Handle, Pool, a pool struct, the Option that get, set and
+// remove give, and that an element's depth does not count through a handle (5.6, 5.17).
+func generateTypeDepthV4LimitCases() []limitCase {
+	const code = "E4012"
+	src, anchor := genTypeDepthV3(typeDepthV4ValidTail, "")
+	c1 := makeLimitCaseWithCode("rule_5_6/v4_depth_at_limit_valid", "limit_type_depth_v4_ok.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4HandleDepthZeroTail, "")
+	c2 := makeLimitCaseWithCode("rule_5_6/v4_handle_depth_zero_valid", "limit_type_depth_v4_handle_zero_ok.chi", code, src, anchor)
+
+	src, anchor = genTypeDepthV3(typeDepthV4HandleOverTail, "[1]S1000")
+	c3 := makeLimitCaseWithCode("rule_5_6/v4_handle_over_limit", "limit_type_depth_v4_handle_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4PoolOverTail, "[1]S1000")
+	c4 := makeLimitCaseWithCode("rule_5_6/v4_pool_over_limit", "limit_type_depth_v4_pool_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4PoolStructOverTail, "World")
+	c5 := makeLimitCaseWithCode("rule_5_6/v4_pool_struct_over_limit", "limit_type_depth_v4_pool_struct_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4PoolGetOverTail, "get(p, h)")
+	c6 := makeLimitCaseWithCode("rule_5_6/v4_pool_get_option_over_limit", "limit_type_depth_v4_pool_get_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4PoolSetOverTail, "set(mut p, h, zeroed())")
+	c7 := makeLimitCaseWithCode("rule_5_6/v4_pool_set_option_over_limit", "limit_type_depth_v4_pool_set_over.chi", code, src, anchor)
+	src, anchor = genTypeDepthV3(typeDepthV4PoolRemoveOverTail, "remove(mut p, h)")
+	c8 := makeLimitCaseWithCode("rule_5_6/v4_pool_remove_option_over_limit", "limit_type_depth_v4_pool_remove_over.chi", code, src, anchor)
+
+	return []limitCase{c1, c2, c3, c4, c5, c6, c7, c8}
+}
+
+func TestLimitGeneratorsV4(t *testing.T) {
+	t.Parallel()
+
+	cases := generateTypeDepthV4LimitCases()
+	if len(cases) != 8 {
+		t.Fatalf("got %d cases, want 8", len(cases))
+	}
+	byName := map[string]limitCase{}
+	for _, c := range cases {
+		byName[c.name] = c
+	}
+	for _, name := range []string{"v4_depth_at_limit_valid", "v4_handle_depth_zero_valid"} {
+		c := byName["rule_5_6/"+name]
+		if c.expectErr || bytes.Count(c.src, []byte("struct S")) != limitTypeDepth {
+			t.Fatalf("%s: unexpected case", name)
+		}
+	}
+	const base = 2 + 4*limitTypeDepth // first line after the chain
+	over := []struct {
+		name, at  string
+		line, col int
+	}{
+		{"v4_handle_over_limit", "[1]S1000", base, 20},
+		{"v4_pool_over_limit", "[1]S1000", base, 22},
+		{"v4_pool_struct_over_limit", "World", base, 8},
+		{"v4_pool_get_option_over_limit", "get(p, h)", base + 1, 13},
+		{"v4_pool_set_option_over_limit", "set(mut p, h, zeroed())", base + 1, 13},
+		{"v4_pool_remove_option_over_limit", "remove(mut p, h)", base + 1, 13},
+	}
+	for _, w := range over {
+		c := byName["rule_5_6/"+w.name]
+		if !c.expectErr || c.code != "E4012" || c.line != w.line || c.col != w.col {
+			t.Fatalf("%s: expectErr=%v code=%s at %d:%d, want %d:%d", w.name, c.expectErr, c.code, c.line, c.col, w.line, w.col)
+		}
+		lines := bytes.Split(c.src, []byte("\n"))
+		if !bytes.HasPrefix(lines[c.line-1][c.col-1:], []byte(w.at)) {
+			t.Fatalf("%s: anchor %d:%d does not start with %q", w.name, c.line, c.col, w.at)
+		}
+	}
+}
+
+// TestCompilerTypeDepthLimitsV4 checks the rule 5.6 and 5.17 depth cases for
+// Handle, Pool, pool structs, and the Option of get, set and remove. It runs
+// when a test of a 05/ section is listed in compiler/conformance.txt (or with CHIDOLI_ALL=1).
+func TestCompilerTypeDepthLimitsV4(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping generated 5.6 v0.0.4 type depth limit tests in -short mode")
+	}
+
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	requireImplDir(t, "compiler", cmdDir)
+
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	listed := anySectionTestListed(allTests, required, testVersions, "05")
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	if !listed && !runAll {
+		t.Skipf("no test of a 05/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	}
+
+	bin := buildImpl(t, cmdDir, "chidoli")
+	runner := testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}
+
+	for _, tc := range generateTypeDepthV4LimitCases() {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := runner.runLimitCase(t.TempDir(), tc); err != nil {
+				if !listed {
+					t.Skip(err.Error())
+				}
+				t.Fatal(err.Error())
+			}
+		})
+	}
+}
