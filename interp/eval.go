@@ -59,8 +59,7 @@ type sliceView struct {
 	off      int64
 	elemSize int64
 	length   int64
-	listPtr  *listHeader // non-nil for a list seen as a slice, which is borrowed as the list
-	poolPtr  *poolObj    // non-nil for a pool's rows seen as a slice, which is borrowed as the pool
+	owner    any // *listHeader or *poolObj when seen as a slice; nil for a plain slice
 }
 
 type poolSlot struct {
@@ -110,40 +109,54 @@ type localSlot struct {
 	ref any // *sliceView, *listHeader, *strView, or *arenaObj
 }
 
+// placeBound tracks a dynamic container element (a list element or pool row)
+// that a place is rooted in, so accesses after clear or remove are caught.
+type placeBound struct {
+	owner any   // *listHeader or *poolObj, or nil when unbounded
+	index int64 // element index in list or row index in pool
+}
+
+func (b placeBound) check(verb string) {
+	switch o := b.owner.(type) {
+	case nil:
+	case *listHeader:
+		if b.index >= o.length {
+			internalf("%s list element %d past length %d", verb, b.index, o.length)
+		}
+	case *poolObj:
+		if b.index >= o.length {
+			internalf("%s pool row %d past length %d", verb, b.index, o.length)
+		}
+	default:
+		panic(fmt.Sprintf("unexpected placeBound owner %T", b.owner))
+	}
+}
+
 type placeRef struct {
-	mem     *memObj
-	off     int64
-	typ     *Type
-	ref     any         // *sliceView, *listHeader, *strView, *arenaObj, *poolObj, or *poolStructObj
-	list    *listHeader // non-nil when rooted in a list element
-	listIdx int64       // element index in list
-	pool    *poolObj    // non-nil when rooted in a pool row
-	poolRow int64       // row index in pool
-	whole   bool        // true only for a variable itself, not a field or element
+	mem   *memObj
+	off   int64
+	typ   *Type
+	ref   any        // *sliceView, *listHeader, *strView, *arenaObj, *poolObj, or *poolStructObj
+	bound placeBound // non-nil owner when rooted in a list element or pool row
+	whole bool       // true only for a variable itself, not a field or element
 }
 
 type borrowRec struct {
 	isMut      bool
-	arena      *arenaObj
-	listPtr    *listHeader
-	poolPtr    *poolObj
-	poolStruct *poolStructObj
-	view       any // *sliceView or *strView, so that an empty one is watched too
+	obj        any            // *arenaObj, *listHeader, *poolObj, *sliceView, or *strView
+	poolStruct *poolStructObj // expands to all pools in poolStruct.pools
 	mem        *memObj
 	start      int64
 	end        int64
 }
 
 // borrowIndex holds the pending borrows of one kind (mut or ref) for overlap
-// queries: counts of arenas, lists, pools and views, and a tree of byte spans for
-// each memory.
+// queries: counts of borrowed objects (arenas, lists, pools and views) and a
+// tree of byte spans for each memory.
 type borrowIndex struct {
-	count  int
-	arenas map[*arenaObj]int
-	lists  map[*listHeader]int
-	pools  map[*poolObj]int
-	views  map[any]int
-	spans  map[*memObj]*spanNode
+	count int
+	objs  map[any]int
+	spans map[*memObj]*spanNode
 }
 
 type StopError struct {
@@ -251,6 +264,85 @@ func checkPoolStruct(ps *poolStructObj) {
 	}
 }
 
+// checkRef checks that a reference/view/container value is initialized and its
+// arena(s) are still open.
+func checkRef(kind TypeKind, ref any) {
+	switch kind {
+	case TySlice:
+		sv, _ := ref.(*sliceView)
+		if sv == nil {
+			internalf("access through uninitialized slice")
+		}
+		checkArena(sv.mem)
+	case TyList:
+		lh, _ := ref.(*listHeader)
+		if lh == nil {
+			internalf("access through uninitialized list")
+		}
+		checkArena(lh.mem)
+	case TyStr:
+		sv, _ := ref.(*strView)
+		if sv == nil {
+			internalf("access through uninitialized string")
+		}
+		checkArena(sv.mem)
+	case TyArena:
+		ar, _ := ref.(*arenaObj)
+		checkArenaObj(ar)
+	case TyPool, TyPoolRows:
+		pool, _ := ref.(*poolObj)
+		checkPool(pool)
+	case TyStruct:
+		ps, _ := ref.(*poolStructObj)
+		checkPoolStruct(ps)
+	default:
+		internalf("unexpected view type kind %d", kind)
+	}
+}
+
+func (p placeRef) borrowRec(isMut bool) borrowRec {
+	switch p.typ.Kind {
+	case TySlice:
+		return sliceBorrowRec(p.ref.(*sliceView), isMut)
+	case TyList:
+		return listBorrowRec(p.ref.(*listHeader), isMut)
+	case TyStr:
+		return strBorrowRec(p.ref.(*strView), isMut)
+	case TyArena:
+		return borrowRec{isMut: isMut, obj: p.ref.(*arenaObj)}
+	case TyPool, TyPoolRows:
+		return poolBorrowRec(p.ref.(*poolObj), isMut)
+	case TyStruct:
+		if p.typ.IsPoolStruct {
+			return poolStructBorrowRec(p.ref.(*poolStructObj), isMut)
+		}
+		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
+	default:
+		return borrowRec{isMut: isMut, mem: p.mem, start: p.off, end: p.off + p.typ.Size}
+	}
+}
+
+// checkPlace checks that p is valid for an access: its container/arena is open,
+// its dynamic bound (list element or pool row) is in range, no pending mut
+// borrow conflicts with it, and (when needInit) its memory is initialized.
+func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
+	if p.typ.storage() == storeRef {
+		checkRef(p.typ.Kind, p.ref)
+		if ev.mutBorrows.count > 0 {
+			ev.checkMutRead(p.borrowRec(false))
+		}
+		return
+	}
+	checkArena(p.mem)
+	p.bound.check(verb)
+	if ev.mutBorrows.count > 0 {
+		ev.checkMutRead(p.borrowRec(false))
+	}
+	if needInit {
+		checkInit(p.mem)
+	}
+}
+
 func makeHandle(poolID, slot, gen uint32) Value {
 	b := make([]byte, 12)
 	binary.LittleEndian.PutUint32(b[0:4], poolID)
@@ -335,14 +427,22 @@ func (p *poolObj) insert(v Value, pos Pos) Value {
 	return makeHandle(p.id, sIdx, p.slots[sIdx].gen)
 }
 
-func (p *poolObj) remove(hv Value, optTyp *Type) Value {
-	checkPool(p)
+// lookupHandle checks whether hv finds a live element in p (5.17, 10.10).
+func (p *poolObj) lookupHandle(hv Value) (row int64, slot uint32, ok bool) {
 	hid, hslot, hgen := unpackHandle(hv)
 	if hid != p.id || uint64(hslot) >= uint64(p.capacity) || !p.slots[hslot].live || p.slots[hslot].gen != hgen {
+		return 0, 0, false
+	}
+	return int64(p.slots[hslot].row), hslot, true
+}
+
+func (p *poolObj) remove(hv Value, optTyp *Type) Value {
+	checkPool(p)
+	row, hslot, ok := p.lookupHandle(hv)
+	if !ok {
 		return makeCase(optTyp, 0, Value{})
 	}
 	s := &p.slots[hslot]
-	row := int64(s.row)
 	off := p.rowsOff + row*p.elemSize
 	old := readVal(p.mem.buf, off, p.elemType)
 	lastRow := p.length - 1
@@ -383,42 +483,33 @@ func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos 
 	return ar.mem, start
 }
 
+func (idx *borrowIndex) addObj(obj any) {
+	if idx.objs == nil {
+		idx.objs = make(map[any]int)
+	}
+	idx.objs[obj]++
+}
+
+func (idx *borrowIndex) removeObj(obj any) {
+	if n := idx.objs[obj] - 1; n <= 0 {
+		delete(idx.objs, obj)
+	} else {
+		idx.objs[obj] = n
+	}
+}
+
 // add notes rec as pending; steps counts the tree nodes visited.
 func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 	idx.count++
-	if rec.arena != nil {
-		if idx.arenas == nil {
-			idx.arenas = make(map[*arenaObj]int)
-		}
-		idx.arenas[rec.arena]++
-	}
-	if rec.listPtr != nil {
-		if idx.lists == nil {
-			idx.lists = make(map[*listHeader]int)
-		}
-		idx.lists[rec.listPtr]++
-	}
-	if rec.poolPtr != nil {
-		if idx.pools == nil {
-			idx.pools = make(map[*poolObj]int)
-		}
-		idx.pools[rec.poolPtr]++
+	if rec.obj != nil {
+		idx.addObj(rec.obj)
 	}
 	if rec.poolStruct != nil {
 		for _, p := range rec.poolStruct.pools {
 			if p != nil {
-				if idx.pools == nil {
-					idx.pools = make(map[*poolObj]int)
-				}
-				idx.pools[p]++
+				idx.addObj(p)
 			}
 		}
-	}
-	if rec.view != nil {
-		if idx.views == nil {
-			idx.views = make(map[any]int)
-		}
-		idx.views[rec.view]++
 	}
 	if rec.mem != nil && rec.start < rec.end {
 		if idx.spans == nil {
@@ -431,43 +522,14 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 // remove ends rec; steps counts the tree nodes visited.
 func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 	idx.count--
-	if rec.arena != nil {
-		if n := idx.arenas[rec.arena] - 1; n <= 0 {
-			delete(idx.arenas, rec.arena)
-		} else {
-			idx.arenas[rec.arena] = n
-		}
-	}
-	if rec.listPtr != nil {
-		if n := idx.lists[rec.listPtr] - 1; n <= 0 {
-			delete(idx.lists, rec.listPtr)
-		} else {
-			idx.lists[rec.listPtr] = n
-		}
-	}
-	if rec.poolPtr != nil {
-		if n := idx.pools[rec.poolPtr] - 1; n <= 0 {
-			delete(idx.pools, rec.poolPtr)
-		} else {
-			idx.pools[rec.poolPtr] = n
-		}
+	if rec.obj != nil {
+		idx.removeObj(rec.obj)
 	}
 	if rec.poolStruct != nil {
 		for _, p := range rec.poolStruct.pools {
 			if p != nil {
-				if n := idx.pools[p] - 1; n <= 0 {
-					delete(idx.pools, p)
-				} else {
-					idx.pools[p] = n
-				}
+				idx.removeObj(p)
 			}
-		}
-	}
-	if rec.view != nil {
-		if n := idx.views[rec.view] - 1; n <= 0 {
-			delete(idx.views, rec.view)
-		} else {
-			idx.views[rec.view] = n
 		}
 	}
 	if rec.mem != nil && rec.start < rec.end {
@@ -480,29 +542,17 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 }
 
 func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
-	if rec.arena != nil && idx.arenas[rec.arena] > 0 {
-		*comparisons++
-		return true
-	}
-	if rec.listPtr != nil && idx.lists[rec.listPtr] > 0 {
-		*comparisons++
-		return true
-	}
-	if rec.poolPtr != nil && idx.pools[rec.poolPtr] > 0 {
+	if rec.obj != nil && idx.objs[rec.obj] > 0 {
 		*comparisons++
 		return true
 	}
 	if rec.poolStruct != nil {
 		for _, p := range rec.poolStruct.pools {
-			if p != nil && idx.pools[p] > 0 {
+			if p != nil && idx.objs[p] > 0 {
 				*comparisons++
 				return true
 			}
 		}
-	}
-	if rec.view != nil && idx.views[rec.view] > 0 {
-		*comparisons++
-		return true
 	}
 	if rec.mem != nil && rec.start < rec.end && spanOverlaps(idx.spans[rec.mem], rec.start, rec.end, comparisons) {
 		return true
@@ -512,23 +562,21 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 
 func sliceBorrowRec(sv *sliceView, isMut bool) borrowRec {
 	return borrowRec{
-		isMut:   isMut,
-		listPtr: sv.listPtr,
-		poolPtr: sv.poolPtr,
-		view:    sliceViewKey(sv),
-		mem:     sv.mem,
-		start:   sv.off,
-		end:     sv.off + sv.length*sv.elemSize,
+		isMut: isMut,
+		obj:   sliceViewKey(sv),
+		mem:   sv.mem,
+		start: sv.off,
+		end:   sv.off + sv.length*sv.elemSize,
 	}
 }
 
 func poolBorrowRec(p *poolObj, isMut bool) borrowRec {
 	return borrowRec{
-		isMut:   isMut,
-		poolPtr: p,
-		mem:     p.mem,
-		start:   p.rowsOff,
-		end:     p.rowsOff + p.capacity*p.elemSize,
+		isMut: isMut,
+		obj:   p,
+		mem:   p.mem,
+		start: p.rowsOff,
+		end:   p.rowsOff + p.capacity*p.elemSize,
 	}
 }
 
@@ -544,18 +592,18 @@ func poolStructBorrowRec(ps *poolStructObj, isMut bool) borrowRec {
 
 func listBorrowRec(lh *listHeader, isMut bool) borrowRec {
 	return borrowRec{
-		isMut:   isMut,
-		listPtr: lh,
-		mem:     lh.mem,
-		start:   lh.off,
-		end:     lh.off + lh.capacity*lh.elemSize,
+		isMut: isMut,
+		obj:   lh,
+		mem:   lh.mem,
+		start: lh.off,
+		end:   lh.off + lh.capacity*lh.elemSize,
 	}
 }
 
 func strBorrowRec(sv *strView, isMut bool) borrowRec {
 	return borrowRec{
 		isMut: isMut,
-		view:  sv,
+		obj:   sv,
 		mem:   sv.mem,
 		start: sv.off,
 		end:   sv.off + sv.length,
@@ -571,14 +619,7 @@ func (ev *evaluator) checkBorrowConflict(rec borrowRec, callName string) {
 	}
 }
 
-func (ev *evaluator) checkMutReadMem(mem *memObj, start, end int64) {
-	rec := borrowRec{mem: mem, start: start, end: end}
-	if ev.mutBorrows.conflicts(rec, &ev.borrowChecks) {
-		internalf("read of place with pending mut borrow")
-	}
-}
-
-func (ev *evaluator) checkMutReadRec(rec borrowRec) {
+func (ev *evaluator) checkMutRead(rec borrowRec) {
 	if ev.mutBorrows.conflicts(rec, &ev.borrowChecks) {
 		internalf("read of place with pending mut borrow")
 	}
@@ -860,14 +901,12 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 	case TySlice:
 		switch p.typ.Kind {
 		case TySlice:
-			sv, _ := p.ref.(*sliceView)
-			if sv == nil {
-				internalf("access through uninitialized slice")
-			}
-			checkArena(sv.mem)
+			checkRef(TySlice, p.ref)
+			sv := p.ref.(*sliceView)
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		case TyArray:
 			checkArena(p.mem)
+			p.bound.check("access to")
 			checkInit(p.mem)
 			sv := &sliceView{
 				mem:      p.mem,
@@ -877,93 +916,56 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			}
 			rec := borrowRec{
 				isMut: isMut,
-				view:  sv,
+				obj:   sv,
 				mem:   p.mem,
 				start: p.off,
 				end:   p.off + p.typ.Size,
 			}
 			return localSlot{ref: sv}, rec
 		case TyList:
-			lh, _ := p.ref.(*listHeader)
-			if lh == nil {
-				internalf("access through uninitialized list")
-			}
-			checkArena(lh.mem)
+			checkRef(TyList, p.ref)
+			lh := p.ref.(*listHeader)
 			sv := &sliceView{
 				mem:      lh.mem,
 				off:      lh.off,
 				elemSize: lh.elemSize,
 				length:   lh.length,
-				listPtr:  lh,
+				owner:    lh,
 			}
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		case TyPoolRows:
-			pool, _ := p.ref.(*poolObj)
-			checkPool(pool)
+			checkRef(TyPoolRows, p.ref)
+			pool := p.ref.(*poolObj)
 			sv := &sliceView{
 				mem:      pool.mem,
 				off:      pool.rowsOff,
 				elemSize: pool.elemSize,
 				length:   pool.length,
-				poolPtr:  pool,
+				owner:    pool,
 			}
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		default:
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
 			return localSlot{}, borrowRec{}
 		}
-	case TyList:
-		lh, _ := p.ref.(*listHeader)
-		if lh == nil {
-			internalf("access through uninitialized list")
-		}
-		checkArena(lh.mem)
-		return localSlot{ref: lh}, listBorrowRec(lh, isMut)
-	case TyPool:
-		pool, _ := p.ref.(*poolObj)
-		checkPool(pool)
-		return localSlot{ref: pool}, poolBorrowRec(pool, isMut)
-	case TyStr:
-		sv, _ := p.ref.(*strView)
-		if sv == nil {
-			internalf("access through uninitialized string")
-		}
-		checkArena(sv.mem)
-		return localSlot{ref: sv}, strBorrowRec(sv, isMut)
-	case TyArena:
-		ar, _ := p.ref.(*arenaObj)
-		checkArenaObj(ar)
-		rec := borrowRec{
-			isMut: isMut,
-			arena: ar,
-		}
-		return localSlot{ref: ar}, rec
+	case TyList, TyPool, TyStr, TyArena:
+		checkRef(pt.Kind, p.ref)
+		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			ps, _ := p.ref.(*poolStructObj)
-			checkPoolStruct(ps)
-			return localSlot{ref: ps}, poolStructBorrowRec(ps, isMut)
+			checkRef(TyStruct, p.ref)
+			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}
 		checkArena(p.mem)
+		p.bound.check("access to")
 		checkInit(p.mem)
-		rec := borrowRec{
-			isMut: isMut,
-			mem:   p.mem,
-			start: p.off,
-			end:   p.off + p.typ.Size,
-		}
-		return localSlot{mem: p.mem, off: p.off}, rec
+		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
 		checkArena(p.mem)
+		p.bound.check("access to")
 		checkInit(p.mem)
-		rec := borrowRec{
-			isMut: isMut,
-			mem:   p.mem,
-			start: p.off,
-			end:   p.off + p.typ.Size,
-		}
-		return localSlot{mem: p.mem, off: p.off}, rec
+		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	default:
 		panic(fmt.Sprintf("unexpected borrowed type kind %d", pt.Kind))
 	}
@@ -1557,8 +1559,8 @@ func formatFloat(f float64, prec int) string {
 // view itself, except for a list or pool rows seen as a slice, which count as
 // the list or pool.
 func sliceViewKey(sv *sliceView) any {
-	if sv.listPtr != nil || sv.poolPtr != nil {
-		return nil
+	if sv.owner != nil {
+		return sv.owner
 	}
 	return sv
 }

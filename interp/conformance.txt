@@ -2252,4 +2252,5 @@ v0.0.4/18/record_nothing_from_outside_valid.chi
 v0.0.4/18/stop_record_after_calls.chi
 v0.0.4/20/pool_rows_oob_r0201.chi
 v0.0.4/20/pool_struct_lit_example_valid.chi
+v0.0.4/20/pool_struct_lit_parens_valid.chi
 v0.0.4/20/rows_example_valid.chi

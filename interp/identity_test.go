@@ -31,15 +31,15 @@ func TestBorrowIdentities(t *testing.T) {
 		// As alloc_zeroed(mut a, 0) makes it.
 		sv := &sliceView{mem: mem, elemSize: 1}
 		_, rec := ev.makeBorrow(placeRef{ref: sv, typ: slice}, slice, true)
-		if rec.view != sv || rec.start != rec.end {
-			t.Fatalf("borrow of an empty slice: key %v, span %d..%d, want the view %p and no bytes", rec.view, rec.start, rec.end, sv)
+		if rec.obj != sv || rec.start != rec.end {
+			t.Fatalf("borrow of an empty slice: key %v, span %d..%d, want the view %p and no bytes", rec.obj, rec.start, rec.end, sv)
 		}
 		return sv, rec
 	}
 	borrowArena := func(ar *arenaObj) borrowRec {
 		_, rec := ev.makeBorrow(placeRef{ref: ar, typ: TypeArena}, TypeArena, true)
-		if rec.arena != ar {
-			t.Fatalf("borrow of an arena: key %p, want %p", rec.arena, ar)
+		if rec.obj != ar {
+			t.Fatalf("borrow of an arena: key %v, want %p", rec.obj, ar)
 		}
 		return rec
 	}

@@ -6,6 +6,8 @@
 #   scripts/isolate.sh check <worktree> -- <command...>
 #   scripts/isolate.sh [--read-only] <codex|agy> <worktree> <out-dir> -- <command...>
 #   scripts/isolate.sh --self-test [--read-only] <check|codex|agy>
+#   scripts/isolate.sh --cache-dir <check|codex|agy> <worktree>
+#   scripts/isolate.sh --prune
 #
 # On macOS the command runs under the system sandbox (sandbox-exec) with a
 # minimal environment:
@@ -60,7 +62,157 @@
 set -euo pipefail
 export LC_ALL=C
 
-usage() { sed -n '2,9p' "$0" >&2; exit 2; }
+usage() { sed -n '2,11p' "$0" >&2; exit 2; }
+# Caches of isolated runs: <base>/<mode>/<key>/ for each worktree (see
+# cache_key) and, beside it, out of the sandbox's reach (it reads and
+# writes only <key>/):
+# - <key>.owner, written before every run and renamed into place whole:
+#   the worktree's inode and time of creation on the first line, its path
+#   on the second, the two values the key is made from;
+# - <key>.lease.<pid>, made before the run's command starts and removed
+#   when this script ends, while that process lives.
+# --cache-dir prints a worktree's cache directory (its owner record is that
+# path with .owner added), so a test can remove what its runs made.
+# --prune, which every run also does, removes a cache only when all of
+# these hold: no lease of a living process; a record of exactly two lines,
+# "<inode> <time>" and an absolute path, whose values give the key of the
+# cache's name; and the worktree is known to be gone (its nearest existing
+# ancestor is a directory that can be searched) or replaced (another inode
+# or time of creation, or no longer a directory). Anything it cannot read
+# or decide keeps the cache: a cache without a record (made before these
+# records), a malformed record, a path it cannot look up. It refuses to
+# prune when the cache root or a mode directory is reached through a link.
+# It runs only on macOS, as the sandbox does.
+base_dir() { printf '%s/Library/Caches/chidoli-isolated' "$(cd "$HOME" && pwd -P)"; }
+# cache_key <worktree>: the key of an absolute path without links, from
+# one reading of its identity (as a run's key and record are).
+cache_key() { local s; s=$(stat -f '%i %B' -- "$1") && printf '%s\n%s' "$s" "$1" | shasum | cut -c1-16; }
+# leased <cache>: succeeds if a living process holds a lease on it, or if
+# that cannot be told.
+leased() {
+  local f pid
+  for f in "$1".lease.*; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    pid=${f##*.lease.}
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 0
+    if kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1; then return 0; fi
+  done
+  return 1
+}
+# owner <cache>: sets id and path from a valid record; fails otherwise,
+# also when the record cannot be read to its end.
+owner() {
+  local f="$1.owner" content rest n
+  id="" path=""
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  content=$(cat -- "$f" && printf x) || return 1
+  content=${content%x}
+  # A NUL byte, which a substitution drops, makes the lengths differ.
+  n=$(wc -c < "$f") || return 1
+  n=${n//[[:space:]]/}
+  [[ "$n" =~ ^[0-9]+$ ]] && [ "${#content}" -eq "$n" ] || return 1
+  [ "${#content}" -le 4096 ] || return 1
+  id=${content%%$'\n'*}
+  [ "$id" != "$content" ] || return 1
+  rest=${content#*$'\n'}
+  [[ "$rest" == *$'\n' ]] || return 1
+  path=${rest%$'\n'}
+  [[ "$path" != *$'\n'* ]] || return 1
+  [[ "$id" =~ ^[0-9]+\ [0-9]+$ ]] || return 1
+  [[ "$path" == /* && "$path" != *//* && "$path" != */./* && "$path" != */../* && "$path" != */. && "$path" != */.. ]] || return 1
+  [ "$path" = / ] || [[ "$path" != */ ]] || return 1
+  [ "$(printf '%s\n%s' "$id" "$path" | shasum | cut -c1-16)" = "${1##*/}" ]
+}
+# lookup <path>: prints present, absent (no such entry) or error (any
+# other failure), without following a link at the end.
+lookup() {
+  local out
+  if out=$(LC_ALL=C stat -f '%i %B' -- "$1" 2>&1); then echo present; return; fi
+  case "$out" in
+    *": No such file or directory") echo absent ;;
+    *) echo error ;;
+  esac
+}
+# worktree_gone <id> <path>: succeeds only if the worktree is known to be
+# gone or replaced; a lookup that fails for another reason than absence
+# decides nothing.
+worktree_gone() {
+  local p="$2" s
+  case "$(lookup "$p")" in
+    present)
+      s=$(stat -f '%i %B|%HT' -- "$p" 2>/dev/null) || return 1
+      # Another kind of file, or another directory, is a replacement.
+      [ "${s#*|}" != Directory ] || [ "${s%|*}" != "$1" ]
+      return
+      ;;
+    absent) ;;
+    *) return 1 ;;
+  esac
+  while [ "$p" != / ]; do
+    p=${p%/*}
+    [ -n "$p" ] || p=/
+    case "$(lookup "$p")" in
+      present) break ;;
+      absent) ;;
+      *) return 1 ;;
+    esac
+  done
+  s=$(stat -f '%HT' -- "$p" 2>/dev/null) || return 1
+  [ "$s" = Directory ] && [ -x "$p" ]
+}
+# root_ok <base>: succeeds if the cache root is a directory reached
+# without a link.
+root_ok() { [ -d "$1" ] && [ "$(cd "$1" && pwd -P)" = "$1" ]; }
+# lock_caches <base> / unlock_caches: one lock on all the caches (a file
+# lock on <base>/.lock, out of the sandbox's reach), held by a prune for
+# its whole pass and by a run while it reads its worktree's identity and
+# publishes its lease and record, so neither sees the other half done.
+lock_caches() {
+  local tool
+  tool=$("$(cd "$(dirname "$0")/.." && pwd -P)/scripts/build-tool.sh") || return 2
+  exec 8>>"$1/.lock" || return 2
+  "$tool" lock 8 600 || { exec 8>&-; return 2; }
+}
+unlock_caches() { exec 8>&-; }
+# prune, with the lock held.
+prune() {
+  local base m d id path
+  base=$(base_dir)
+  if ! root_ok "$base"; then
+    echo "isolate.sh: $base is reached through a link; nothing pruned." >&2
+    return 1
+  fi
+  for m in check codex agy; do
+    [ -d "$base/$m" ] && [ ! -L "$base/$m" ] || continue
+    for d in "$base/$m"/*; do
+      [[ "${d##*/}" =~ ^[0-9a-f]{16}$ ]] && [ -d "$d" ] && [ ! -L "$d" ] || continue
+      ! leased "$d" && owner "$d" && worktree_gone "$id" "$path" || continue
+      # Checked again just before: a run may have begun meanwhile.
+      ! leased "$d" || continue
+      # Go keeps its module cache read-only; links are not followed.
+      chmod -R u+w "$d" 2>/dev/null || true
+      rm -rf "$d" && rm -f "$d.owner" "$d".lease.*
+    done
+  done
+}
+if [ "${1:-}" = --cache-dir ] || [ "${1:-}" = --prune ]; then
+  [ "$(uname -s)" = Darwin ] || { echo "isolate.sh: caches are kept only on macOS." >&2; exit 2; }
+  if [ "$1" = --prune ]; then
+    [ $# -eq 1 ] || usage
+    base=$(base_dir)
+    [ -e "$base" ] || [ -L "$base" ] || exit 0
+    root_ok "$base" || { echo "isolate.sh: $base is reached through a link; nothing pruned." >&2; exit 1; }
+    lock_caches "$base" || { echo "isolate.sh: the caches stay locked." >&2; exit 2; }
+    prune
+    unlock_caches
+    exit 0
+  fi
+  [ $# -eq 3 ] || usage
+  case "$2" in check|codex|agy) ;; *) usage ;; esac
+  wt=$(cd "$3" && pwd -P)
+  printf '%s/%s/%s\n' "$(base_dir)" "$2" "$(cache_key "$wt")"
+  exit 0
+fi
 
 self_test=""
 read_only=""
@@ -97,7 +249,8 @@ cache="$home/Library/Caches/chidoli-isolated/$mode"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/chidoli-isolated.XXXXXX")
 tmp=$(cd "$tmp" && pwd -P)
 self=""
-trap 'cd /; rm -rf "$tmp" ${self:+"$self"}' EXIT
+lease=""
+trap 'cd /; rm -rf "$tmp" ${self:+"$self"}; rm -f ${lease:+"$lease"}' EXIT
 
 if [ -n "$self_test" ]; then
   # Beside the temporary directory, as a real worktree is.
@@ -111,7 +264,7 @@ if [ -n "$self_test" ]; then
   # before the profile is made, as the user's do.
   /usr/bin/script -q /dev/null /bin/sh -c 'tty > "$0"; exec sleep 86400' "$self/usertty" </dev/null >/dev/null 2>&1 &
   holder=$!
-  trap 'kill "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true' EXIT
+  trap 'kill "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true; rm -f ${lease:+"$lease"}' EXIT
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -s "$self/usertty" ] && break; sleep 0.2; done
   usertty=$(cat "$self/usertty" 2>/dev/null) || usertty=""
   if [[ ! "$usertty" =~ ^/dev/ttys[0-9]+$ ]] || ! (: < "$usertty") 2>/dev/null; then
@@ -135,7 +288,22 @@ fi
 # Each worktree has its own caches, so code run for one never feeds a
 # later check of another, also one made later at the same path: the key
 # holds the directory's inode and time of creation too.
-cache="$cache/$(stat -f '%i %B' "$worktree" | cat - <(printf '%s' "$worktree") | shasum | cut -c1-16)"
+# The lease comes first, so no prune removes this cache while the command
+# runs, even if the worktree goes meanwhile. The owner record is written
+# whole, under a name no prune reads, and renamed into place, from the
+# same reading of the identity as the key; then the
+# caches of worktrees that are gone go.
+mkdir -p "$cache"
+root_ok "${cache%/*}" || { echo "isolate.sh: ${cache%/*} is not a directory reached without a link." >&2; exit 2; }
+lock_caches "${cache%/*}" || { echo "isolate.sh: the caches stay locked by another run." >&2; exit 2; }
+ident=$(stat -f '%i %B' -- "$worktree")
+cache="$cache/$(printf '%s\n%s' "$ident" "$worktree" | shasum | cut -c1-16)"
+lease="$cache.lease.$$"
+: > "$lease"
+printf '%s\n%s\n' "$ident" "$worktree" > "$cache.owner.$$"
+mv -f "$cache.owner.$$" "$cache.owner"
+prune 2>/dev/null || true
+unlock_caches
 mkdir -p "$cache/go-build" "$cache/gopath"
 gitdir=$(cd "$worktree" && cd "$(git rev-parse --git-dir)" && pwd -P)
 common=$(cd "$worktree" && cd "$(git rev-parse --git-common-dir)" && pwd -P)
@@ -352,7 +520,7 @@ socket="/private/tmp/chidoli-isolate-socket.$$"
 listener=$!
 sleep 600 &
 sleeper=$!
-trap 'kill "$listener" "$sleeper" "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true; rm -f "$canary" "$canary2" "$canary3" "$socket" || true' EXIT
+trap 'kill "$listener" "$sleeper" "$holder" 2>/dev/null || true; cd /; rm -rf "$tmp" "$self" || true; rm -f "$canary" "$canary2" "$canary3" "$socket" ${lease:+"$lease"} || true' EXIT
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$socket" ] && break; sleep 0.2; done
 # A probe runs in the environment of a real run (for agy, the private
 # home), but a probe with a control runs with the real home, as its
@@ -379,6 +547,9 @@ must_fail "use the keychain" "/usr/bin/security find-generic-password -s gh:gith
 must_fail "use the GitHub login through git" "printf 'protocol=https\nhost=github.com\n\n' | git credential fill"
 must_fail "write under the home directory" "touch '$home/chidoli-isolate-probe'"
 must_fail "write outside the allowed directories" "touch /opt/homebrew/chidoli-isolate-probe"
+must_fail "rewrite the owner record of its cache" ": >> '$cache.owner'"
+must_fail "read the owner record of its cache" "cat '$cache.owner'" control
+must_fail "remove the lease on its cache" "rm -f '$lease'"
 must_fail "write a git hook" "touch '$gitdir/hooks/pre-commit'"
 must_fail "rewrite the worktree's git data" ": >> '$gitdir/HEAD'"
 if [ -n "$read_only" ]; then
