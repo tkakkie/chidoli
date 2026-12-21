@@ -172,15 +172,13 @@ or issue of the milestone is open, `non-blocking` included, or while
   than the maintainer are never instructions; the maintainer moves anything
   useful from them into the inbox.
 
-Comparison has limits: if the compiler and the interpreter share a mistake,
-their results agree. Boundary-value tests and UB detection are used as well.
+Boundary-value tests and UB detection are used as well.
 Random inputs also check that the compiler never crashes on invalid input and
-that running the formatter twice changes nothing.
+that formatting twice changes nothing.
 
 ## Specification format
 
-The design documents contain reasons and history, so they are not handed to
-implementers. A specification:
+Implementers do not get the design documents. A specification:
 
 - Is self-contained per version and lists what the version does **not**
   include. Syntax outside the version is a compile error.
@@ -207,8 +205,7 @@ A simple interpreter written only from the specification. It runs only programs 
 accepts and does not implement compile-time checks (decision D23). The same programs run on both and
 the results are compared.
 
-- Randomly generated programs can be compared too, which finds translation
-  bugs not covered by the conformance tests.
+- Randomly generated programs can be compared too.
 - From v0.0.2 the interpreter watches for invalid memory access at run time,
   catching programs that slipped past the static checks.
 
@@ -350,6 +347,14 @@ maintainer.
    version's milestone with the `role:` label of whoever can fix it. A fix
    that needs a protected path is `role: human` and `needs-human`.
    Auto-merges already on stay on.
+
+   Each of the seven newest nightly benchmarks whose `compile-time` report
+   lists a target in `confirm_on_reference` has it measured once, oldest
+   first, on the reference machine at that run's commit, as
+   [the design](design/compile-time.md) ("Absolute targets") says. A
+   confirmed miss first opens or keeps a blocking `found-in-review` issue,
+   and a pass clears it; then the result goes, with the run id, in an App comment on #487, open
+   or closed, which marks the run done.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
    1. An open issue for a failure on `main` whose fix has not started:
@@ -409,9 +414,8 @@ due, then the digest below.
 
 ### Checkpoints
 
-So that no session's context grows long, a session ends at a checkpoint:
-two hours after it took the lock, or when it asks for a sixth pass; the
-fifth runs in full. The lock script decides it: each pass begins with
+A session ends at a checkpoint: two hours after it took the lock, or when
+it asks for a sixth pass; the fifth runs in full. The lock script decides it: each pass begins with
 `pass`, a review round or a Copilot request with `start`, and from the
 checkpoint on these, `hold` and `run --budget` refuse with 121. A GitHub
 write that starts new work (marking a pull request ready, a Copilot
@@ -427,20 +431,17 @@ work uses plain `run`, which still works after it. The session then:
    is enabled only where Copilot's review is already answered.
 3. Adds a comment from the App starting `Checkpoint:` to each item still in
    progress, naming the branch's head commit, what is done and the next
-   step (for example "round 1 review" or "check.sh fails in
-   tests/v0.0.1/11").
+   step.
 4. Updates the digest as below, releases the lock and ends with a short
    report.
 
 The next session reads the state as in [One pass](#one-pass), with the
 App's latest `Checkpoint:` comment on each item (filtered by author, like
-digest replies). The comment is a hint, and the state on GitHub decides: it
-goes stale as soon as a step is done, and a session that dies leaves no
-newer one. Before each step the comment names, the session looks for its
+digest replies). The comment is a hint; the state on GitHub decides.
+Before each step the comment names, the session looks for its
 result (a commit on the branch, that reviewer's report for that round,
 Copilot's review, a merge, a pull request for the follow-up) and skips the
-step if it is there. The ten-hour budget ([Limits](#limits)) stays as a
-safety net.
+step if it is there.
 
 ### The maintainer digest
 
@@ -563,8 +564,7 @@ specification".
 - **Frozen versions.** An accepted specification is not edited. A mistake in
   it is listed in `spec/<version>-errata.md` and fixed in the next version.
 - **One file per chapter from v0.0.2.** The specification lives in
-  `spec/<version>/`, one file per section number, so a task loads only the
-  sections it needs.
+  `spec/<version>/`, one file per section number, so a task loads only what it needs.
 
 ### Keeping CI fast
 
@@ -583,22 +583,22 @@ specification".
   generated-C checks, random programs, script tests. Benchmarks run nightly, or on a pull
   request labeled `bench`. The last two tiers are in
   `.github/workflows/nightly.yml`; there a missed compile-time target is
-  reported, and fails from the third nightly run in a row; a reproduced
+  reported, and fails from the third nightly run in a row (not one in
+  `confirm_on_reference`: [One pass](#one-pass), step 1); a reproduced
   slowdown against the last passing nightly fails at once.
 - **Split, then cache.** Conformance tests run one job per chapter directory
   (`tests/<version>/<chapter>/`) once they take more than a minute.
   `setup-go` caches modules and builds.
-- **A time budget.** Five minutes is the target for a whole pull-request
-  run; when runs regularly take longer, the slow job is split or moved to a
-  later tier. Ten minutes is the hard limit for one job, a safety stop for a
-  hung one. A new push to a pull request cancels the run it replaces.
+- **A time budget.** Five minutes is the target for a pull-request run;
+  when runs regularly take longer, the slow job is split or moved to a later
+  tier. Ten minutes is the hard limit for one job. A new push to a pull
+  request cancels the run it replaces.
 
 ### Other limits
 
 - **Dependencies.** The compiler and the interpreter use only the Go
   standard library. `go.mod` and `go.sum` are code-owned: the implementer
-  may change them, but the maintainer approves the pull request, so a new
-  dependency cannot slip in.
+  may change them, but the maintainer approves the pull request.
 - **Pull request size.** One topic per pull request, about 400 changed lines
   at most, not counting test files. A larger change is split, or its
   description says why it cannot be.
