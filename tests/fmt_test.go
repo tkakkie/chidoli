@@ -56,40 +56,91 @@ func nonCanonicalEntryExists(path string) bool {
 	return false
 }
 
-// phase5LenE5008 lists E5008 tests (relative to their version directory) that
-// check a .len target (phase 5 of 13.3), not target/argument shape (phase 3).
-var phase5LenE5008 = map[string]bool{
-	"03/mut_arg_array_len.chi":         true,
-	"03/rows_len_assign_e5008.chi":     true,
-	"03/rows_len_mut_arg_e5008.chi":    true,
-	"07/assign_array_len.chi":          true,
-	"07/assign_array_len_chain.chi":    true,
-	"07/assign_array_len_compound.chi": true,
-}
+const maxIdentLimit = 255 // 12.6 identifier length limit
 
-// phase4GlobalConstE9001 lists E9001 tests (relative to their version directory)
-// for the global constant size limit (phase 4 of 13.3), not lexing/parsing
-// limits (phases 1 and 3).
-var phase4GlobalConstE9001 = map[string]bool{
-	"06/const_global_size_limit_exceeded.chi":           true,
-	"12/limit_global_const_forward_len_exceeded.chi":    true,
-	"12/limit_global_const_struct_padding_exceeded.chi": true,
-}
+var (
+	e5008TargetRe    = regexp.MustCompile(`^([a-z]\w*(?:\.\w+|\[[^\[\]]*\])*)(?:(\[)| *(?:[,)]|(?:<<|>>|[+\-*/%&|^])=|=(?:[^=]|$)))`)
+	e9001GlobalLetRe = regexp.MustCompile(`^let ([A-Za-z_]\w*)`)
+)
 
-func isPhase1To3Error(relPath string, hdr testHeader) bool {
-	if hdr.kind != expectCompileError {
-		return false
+func anchorLine(src []byte, line, col int) (string, error) {
+	if line < 1 || col < 1 {
+		return "", fmt.Errorf("invalid anchor line %d column %d", line, col)
 	}
-	vRel := versionRelativePath(relPath)
+	lines := strings.Split(string(src), "\n")
+	if line > len(lines) {
+		return "", fmt.Errorf("anchor line %d column %d out of range", line, col)
+	}
+	text := strings.TrimSuffix(lines[line-1], "\r")
+	if col > len(text) {
+		return "", fmt.Errorf("anchor line %d column %d out of range", line, col)
+	}
+	return text, nil
+}
+
+// isPhase5LenE5008 reports whether the E5008 error at 1-based (line, col) in
+// src is a phase 5 .len error (3.7, 3.14, 13.3) rather than a phase 3 shape
+// error.
+func isPhase5LenE5008(src []byte, line, col int) (bool, error) {
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	m := e5008TargetRe.FindStringSubmatch(text[col-1:])
+	if m == nil {
+		return false, nil
+	}
+	if m[2] != "" {
+		return false, fmt.Errorf("E5008 anchor at line %d column %d has nested index brackets", line, col)
+	}
+	path := m[1]
+	for i := strings.IndexByte(path, '['); i >= 0; i = strings.IndexByte(path, '[') {
+		path = path[:i] + path[i+strings.IndexByte(path[i:], ']')+1:]
+	}
+	for _, field := range strings.Split(path, ".")[1:] {
+		if field == "len" {
+			return true, nil
+		}
+	}
+	return false, fmt.Errorf("E5008 anchor at line %d column %d is a target path without .len", line, col)
+}
+
+// isPhase4GlobalConstE9001 reports whether the E9001 error at 1-based
+// (line, col) in src is the phase 4 global constant size limit (12.6, 13.3):
+// a top-level let declaration at column 1 whose name is within the limit.
+func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	if col != 5 {
+		return false, nil
+	}
+	m := e9001GlobalLetRe.FindStringSubmatch(text)
+	return m != nil && len(m[1]) <= maxIdentLimit, nil
+}
+
+func isPhase1To3Error(src []byte, hdr testHeader) (bool, error) {
+	if hdr.kind != expectCompileError {
+		return false, nil
+	}
 	switch {
 	case strings.HasPrefix(hdr.code, "E1"), strings.HasPrefix(hdr.code, "E2"):
-		return true
+		return true, nil
 	case hdr.code == "E5008":
-		return !phase5LenE5008[vRel]
+		isLen, err := isPhase5LenE5008(src, hdr.line, hdr.column)
+		if err != nil {
+			return false, err
+		}
+		return !isLen, nil
 	case hdr.code == "E9001":
-		return !phase4GlobalConstE9001[vRel]
+		isGlobalConst, err := isPhase4GlobalConstE9001(src, hdr.line, hdr.column)
+		if err != nil {
+			return false, err
+		}
+		return !isGlobalConst, nil
 	default:
-		return false
+		return false, nil
 	}
 }
 
@@ -514,7 +565,11 @@ func TestFmtConformanceCorpus(t *testing.T) {
 				t.Parallel()
 				baseName := filepath.Base(relPath)
 
-				if isPhase1To3Error(relPath, hdr) {
+				phase1To3, err := isPhase1To3Error(raw, hdr)
+				if err != nil {
+					t.Fatalf("%s: %v", relPath, err)
+				}
+				if phase1To3 {
 					for _, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
 						dir := t.TempDir()
 						p := filepath.Join(dir, baseName)
@@ -848,6 +903,150 @@ func TestCheckCommentLimitResult(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checkErrSubstr(t, checkCommentLimitResult(r, tc.res, "fmt --check"), tc.wantErr)
+		})
+	}
+}
+
+func TestIsPhase5LenE5008(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		src     string
+		line    int
+		col     int
+		want    bool
+		wantErr string
+	}{
+		{"assign_len", "fn main() {\n    a.len = 3\n}\n", 2, 5, true, ""},
+		{"assign_len_compound", "fn main() {\n    a.len += 1\n}\n", 2, 5, true, ""},
+		{"assign_len_shift_compound", "fn main() {\n    a.len <<= 1\n}\n", 2, 5, true, ""},
+		{"assign_rows_len", "fn main() {\n    bodies.rows.len = 3\n}\n", 2, 5, true, ""},
+		{"assign_fields_indices_len", "fn main() {\n    g.items[i + 1].rows[0].len = 2\n}\n", 2, 5, true, ""},
+		{"assign_len_then_index", "fn main() {\n    a.len[0] = true\n}\n", 2, 5, true, ""},
+		{"assign_len_then_field", "fn main() {\n    a.len.x = 1\n}\n", 2, 5, true, ""},
+		{"assign_index_len_and_outer_len", "fn main() {\n    a[b.len].len = 1\n}\n", 2, 5, true, ""},
+		{"mut_arg_len", "fn main() {\n    f(mut a.len)\n}\n", 2, 11, true, ""},
+		{"mut_arg_rows_len", "fn main() {\n    take(mut bodies.rows.len)\n}\n", 2, 14, true, ""},
+		{"mut_arg_fields_indices_len_comma", "fn main() {\n    take(mut g.items[i].rows.len, 1)\n}\n", 2, 14, true, ""},
+		{"mut_arg_len_then_index", "fn main() {\n    f(mut a.len[0])\n}\n", 2, 11, true, ""},
+		{"assign_paren", "fn main() {\n    (a)[0] = 3\n}\n", 2, 5, false, ""},
+		{"assign_paren_len", "fn main() {\n    (a.len) = 3\n}\n", 2, 5, false, ""},
+		{"assign_call", "fn main() {\n    f() = 1\n}\n", 2, 5, false, ""},
+		{"assign_literal", "fn main() {\n    1 = 2\n}\n", 2, 5, false, ""},
+		{"assign_binary", "fn main() {\n    a + b = 1\n}\n", 2, 5, false, ""},
+		{"assign_case_value", "fn main() {\n    Shape.Nothing = 1\n}\n", 2, 5, false, ""},
+		{"assign_eq_comparison", "fn main() {\n    a.len == 1\n}\n", 2, 5, false, ""},
+		{"mut_arg_paren", "fn main() {\n    f(mut (x))\n}\n", 2, 11, false, ""},
+		{"mut_arg_call", "fn main() {\n    f(mut g(1))\n}\n", 2, 11, false, ""},
+		{"mut_arg_literal", "fn main() {\n    f(mut 1)\n}\n", 2, 11, false, ""},
+		{"mut_arg_binary", "fn main() {\n    f(mut a + b)\n}\n", 2, 11, false, ""},
+		{"mut_arg_case_value", "fn main() {\n    f(mut Shape.Nothing)\n}\n", 2, 11, false, ""},
+		{"valid_assign_no_len", "fn main() {\n    a = 1\n}\n", 2, 5, false, "without .len"},
+		{"valid_assign_len_in_index_only", "fn main() {\n    a[b.len] = 1\n}\n", 2, 5, false, "without .len"},
+		{"valid_mut_arg_no_len", "fn main() {\n    f(mut a[b.len])\n}\n", 2, 11, false, "without .len"},
+		{"nested_index_brackets", "fn main() {\n    a[b[0]].len = 1\n}\n", 2, 5, false, "nested index brackets"},
+		{"out_of_range_line", "fn main() {}\n", 9, 1, false, "out of range"},
+		{"out_of_range_col", "fn main() {}\n", 1, 20, false, "out of range"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := isPhase5LenE5008([]byte(tc.src), tc.line, tc.col)
+			if tc.wantErr != "" {
+				checkErrSubstr(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("isPhase5LenE5008 = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsPhase4GlobalConstE9001(t *testing.T) {
+	t.Parallel()
+	id255 := strings.Repeat("a", 255)
+	id256 := strings.Repeat("a", 256)
+	cases := []struct {
+		name    string
+		src     string
+		line    int
+		col     int
+		want    bool
+		wantErr string
+	}{
+		{"global_const_short", "let e: u8 = 0\n", 1, 5, true, ""},
+		{"global_const_255_bytes", "let " + id255 + ": u8 = 0\n", 1, 5, true, ""},
+		{"global_const_256_bytes", "let " + id256 + ": u8 = 0\n", 1, 5, false, ""},
+		{"local_let_short", "fn main() {\n    let x = 1\n}\n", 2, 9, false, ""},
+		{"local_let_256_bytes", "fn main() {\n    let " + id256 + " = 1\n}\n", 2, 9, false, ""},
+		{"anchor_not_at_name", "let e: u8 = 0\n", 1, 1, false, ""},
+		{"brackets_over_limit", "fn main() {\n    let x = (((1)))\n}\n", 2, 15, false, ""},
+		{"unary_minus_over_limit", "fn main() {\n    let x = - - a\n}\n", 2, 15, false, ""},
+		{"struct_ident_256", "struct A" + id255 + " {\n    x: i32\n}\n", 1, 8, false, ""},
+		{"out_of_range_line", "let e: u8 = 0\n", 9, 1, false, "out of range"},
+		{"out_of_range_col", "let e: u8 = 0\n", 1, 20, false, "out of range"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := isPhase4GlobalConstE9001([]byte(tc.src), tc.line, tc.col)
+			if tc.wantErr != "" {
+				checkErrSubstr(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("isPhase4GlobalConstE9001 = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsPhase1To3Error(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		src     string
+		hdr     testHeader
+		want    bool
+		wantErr string
+	}{
+		{"run", "fn main() {}\n", testHeader{kind: expectRun}, false, ""},
+		{"stop", "fn main() {}\n", testHeader{kind: expectStop, code: "R0201", line: 1, column: 1}, false, ""},
+		{"lex_e1", "fn main() {}\n", testHeader{kind: expectCompileError, code: "E1001", line: 1, column: 1}, true, ""},
+		{"syntax_e2", "fn main() {}\n", testHeader{kind: expectCompileError, code: "E2001", line: 1, column: 1}, true, ""},
+		{"name_e3", "fn main() {}\n", testHeader{kind: expectCompileError, code: "E3001", line: 1, column: 1}, false, ""},
+		{"e5008_phase3", "fn main() {\n    (a)[0] = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, true, ""},
+		{"e5008_phase5", "fn main() {\n    a.len = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, ""},
+		{"e9001_phase1_to_3", "fn main() {\n    let x = - - a\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 15}, true, ""},
+		{"e9001_phase4", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, false, ""},
+		{"multi_error_keeps_first_code", "fn main() {\n    let x: bool = e\n}\nlet e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E4001", line: 2, column: 19, errors: []expectedError{{code: "E4001", line: 2, column: 19}, {code: "E9001", line: 4, column: 5}}}, false, ""},
+		{"e5008_bad_anchor", "fn main() {\n    a = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, "without .len"},
+		{"e9001_bad_anchor", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 9, column: 1}, false, "out of range"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := isPhase1To3Error([]byte(tc.src), tc.hdr)
+			if tc.wantErr != "" {
+				checkErrSubstr(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("isPhase1To3Error = %v, want %v", got, tc.want)
+			}
 		})
 	}
 }
