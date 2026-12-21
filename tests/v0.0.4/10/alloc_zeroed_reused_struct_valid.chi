@@ -1,0 +1,30 @@
+// rule: 10.5, 7.9, 10.1
+// expect: run
+// stdout:
+// 0
+// 0
+// false
+// 0
+// 0
+// false
+// end
+struct Entry {
+    n: i64
+    x: f64
+    ok: bool
+}
+
+fn main() {
+    arena first(128) {
+        let dirty: []u8 = alloc_filled(mut first, 128, 255)
+        assert(dirty[0] == 255)
+    }
+    arena second(128) {
+        let items: []Entry = alloc_zeroed(mut second, 2)
+        for i in 0..items.len {
+            print(items[i].n)
+            print(items[i].x)
+            print(items[i].ok)
+        }
+    }
+}
