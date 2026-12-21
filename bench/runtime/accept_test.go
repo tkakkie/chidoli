@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strings"
@@ -37,16 +38,38 @@ func TestMedianFloat64(t *testing.T) {
 	}
 }
 
+func makeWorkloadRatio(name string, checked, unchecked float64) workloadRatio {
+	chi := 1000.0
+	chk := chi / checked
+	unc := chi / unchecked
+	return workloadRatio{
+		Name:      name,
+		Checked:   checked,
+		Unchecked: unchecked,
+		Places: placeMedians{
+			Chidoli:   [numPlaces]float64{chi, chi, chi, chi},
+			Checked:   [numPlaces]float64{chk, chk, chk, chk},
+			Unchecked: [numPlaces]float64{unc, unc, unc, unc},
+		},
+	}
+}
+
+func makeWorkloadRatioFromPlaces(name string, p placeMedians) workloadRatio {
+	chiMean := meanPlaces(p.Chidoli)
+	return workloadRatio{
+		Name:      name,
+		Checked:   chiMean / meanPlaces(p.Checked),
+		Unchecked: chiMean / meanPlaces(p.Unchecked),
+		Places:    p,
+	}
+}
+
 func makeFiveRuns(specs []workloadSpec, checked, unchecked [acceptRuns]float64) []runRatios {
 	runs := make([]runRatios, acceptRuns)
 	for i := 0; i < acceptRuns; i++ {
 		wrs := make([]workloadRatio, len(specs))
 		for j, s := range specs {
-			wrs[j] = workloadRatio{
-				Name:      s.name,
-				Checked:   checked[i],
-				Unchecked: unchecked[i],
-			}
+			wrs[j] = makeWorkloadRatio(s.name, checked[i], unchecked[i])
 		}
 		runs[i] = runRatios{Workloads: wrs}
 	}
@@ -64,10 +87,11 @@ func TestEvaluateAcceptExactAndJustAbove(t *testing.T) {
 			[acceptRuns]float64{1.02, 1.08, 1.05, 1.04, 1.06},
 			[acceptRuns]float64{1.12, 1.09, 1.10, 1.08, 1.15},
 		)
-		rows, err := evaluateAccept(specs, runs)
+		res, err := evaluateAccept(specs, runs)
 		if err != nil {
 			t.Fatal(err)
 		}
+		rows := res.rows
 		if len(rows) != 2 {
 			t.Fatalf("got %d rows, want 2", len(rows))
 		}
@@ -90,10 +114,11 @@ func TestEvaluateAcceptExactAndJustAbove(t *testing.T) {
 			[acceptRuns]float64{1.04, 1.06, justAboveChecked, 1.03, 1.07},
 			[acceptRuns]float64{1.09, 1.11, justAboveUnchecked, 1.08, 1.12},
 		)
-		rows, err := evaluateAccept(specs, runs)
+		res, err := evaluateAccept(specs, runs)
 		if err != nil {
 			t.Fatal(err)
 		}
+		rows := res.rows
 		if rows[0].met {
 			t.Fatalf("checked row unexpectedly met: median=%g target=%g", rows[0].median, rows[0].target)
 		}
@@ -116,15 +141,15 @@ func TestAcceptExitCode(t *testing.T) {
 		runs := make([]runRatios, acceptRuns)
 		for i := 0; i < acceptRuns; i++ {
 			runs[i] = runRatios{Workloads: []workloadRatio{
-				{Name: "particles_aos", Checked: 1.02, Unchecked: 1.08},
-				{Name: "integers", Checked: 1.04, Unchecked: 1.65},
+				makeWorkloadRatio("particles_aos", 1.02, 1.08),
+				makeWorkloadRatio("integers", 1.04, 1.65),
 			}}
 		}
-		rows, err := evaluateAccept(specs, runs)
+		res, err := evaluateAccept(specs, runs)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if code := acceptExitCode(rows); code != 0 {
+		if code := acceptExitCode(res.rows); code != 0 {
 			t.Fatalf("acceptExitCode = %d, want 0", code)
 		}
 	})
@@ -133,15 +158,15 @@ func TestAcceptExitCode(t *testing.T) {
 		runs := make([]runRatios, acceptRuns)
 		for i := 0; i < acceptRuns; i++ {
 			runs[i] = runRatios{Workloads: []workloadRatio{
-				{Name: "particles_aos", Checked: 1.02, Unchecked: 1.08},
-				{Name: "integers", Checked: 1.0501, Unchecked: 1.20},
+				makeWorkloadRatio("particles_aos", 1.02, 1.08),
+				makeWorkloadRatio("integers", 1.0501, 1.20),
 			}}
 		}
-		rows, err := evaluateAccept(specs, runs)
+		res, err := evaluateAccept(specs, runs)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if code := acceptExitCode(rows); code != 1 {
+		if code := acceptExitCode(res.rows); code != 1 {
 			t.Fatalf("acceptExitCode = %d, want 1", code)
 		}
 	})
@@ -195,7 +220,7 @@ func TestWriteAcceptReportMissedGoals(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := writeAcceptReport(&buf, "cc", rows); err != nil {
+	if err := writeAcceptReport(&buf, "cc", acceptResult{rows: rows}); err != nil {
 		t.Fatalf("writeAcceptReport unexpected error: %v", err)
 	}
 	out := buf.String()
@@ -240,7 +265,7 @@ func TestWriteAcceptReportWriteError(t *testing.T) {
 		},
 	}
 
-	err := writeAcceptReport(failingWriter{err: wantErr}, "cc", rows)
+	err := writeAcceptReport(failingWriter{err: wantErr}, "cc", acceptResult{rows: rows})
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("writeAcceptReport error = %v, want %v", err, wantErr)
 	}
@@ -296,7 +321,16 @@ func TestRatiosFileRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ratios.json")
 	want := runRatios{
 		Workloads: []workloadRatio{
-			{Name: "particles_aos", Checked: math.Nextafter(1.05, 2.0), Unchecked: 1.1000001},
+			{
+				Name:      "particles_aos",
+				Checked:   math.Nextafter(1.05, 2.0),
+				Unchecked: 1.1000001,
+				Places: placeMedians{
+					Chidoli:   [numPlaces]float64{math.Nextafter(100.1, 200.0), 101.25, 102.75, 103.125},
+					Checked:   [numPlaces]float64{95.5, math.Nextafter(96.3, 100.0), 97.125, 98.875},
+					Unchecked: [numPlaces]float64{90.25, 91.5, 92.75, math.Nextafter(93.9, 100.0)},
+				},
+			},
 		},
 	}
 	if err := writeRatiosFile(path, want); err != nil {
@@ -308,5 +342,261 @@ func TestRatiosFileRoundTrip(t *testing.T) {
 	}
 	if len(got.Workloads) != 1 || got.Workloads[0] != want.Workloads[0] {
 		t.Fatalf("round-trip mismatch: got %+v, want %+v", got, want)
+	}
+}
+
+func TestExtractRatios(t *testing.T) {
+	chi := [numPlaces]float64{101.5, 102.5, 103.5, 104.5}
+	chk := [numPlaces]float64{91.5, 92.5, 93.5, 94.5}
+	unc := [numPlaces]float64{81.5, 82.5, 83.5, 84.5}
+	res := []workloadResult{
+		{
+			spec: workloadSpec{name: "particles_aos"},
+			stats: [3]versionStats{
+				{figure: meanPlaces(chi), placeMedians: chi},
+				{figure: meanPlaces(chk), placeMedians: chk},
+				{figure: meanPlaces(unc), placeMedians: unc},
+			},
+		},
+	}
+
+	got, err := extractRatios(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Workloads) != 1 {
+		t.Fatalf("got %d workloads, want 1", len(got.Workloads))
+	}
+	w := got.Workloads[0]
+	if w.Name != "particles_aos" {
+		t.Fatalf("Name = %q, want particles_aos", w.Name)
+	}
+	if w.Places.Chidoli != chi {
+		t.Fatalf("Chidoli places = %v, want %v", w.Places.Chidoli, chi)
+	}
+	if w.Places.Checked != chk {
+		t.Fatalf("Checked places = %v, want %v", w.Places.Checked, chk)
+	}
+	if w.Places.Unchecked != unc {
+		t.Fatalf("Unchecked places = %v, want %v", w.Places.Unchecked, unc)
+	}
+	wantChk := meanPlaces(chi) / meanPlaces(chk)
+	wantUnc := meanPlaces(chi) / meanPlaces(unc)
+	if w.Checked != wantChk || w.Unchecked != wantUnc {
+		t.Fatalf("ratios = (%v, %v), want (%v, %v)", w.Checked, w.Unchecked, wantChk, wantUnc)
+	}
+}
+
+func TestWriteAcceptReportPlaces(t *testing.T) {
+	specs := []workloadSpec{
+		{name: "particles_aos", targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "integers", targetChecked: 1.05, targetUnchecked: 1.50},
+	}
+	runs := make([]runRatios, acceptRuns)
+	for r := 0; r < acceptRuns; r++ {
+		wrs := make([]workloadRatio, len(specs))
+		for wi, spec := range specs {
+			base := float64((wi+1)*10000 + (r+1)*1000)
+			var p placeMedians
+			for k := 0; k < numPlaces; k++ {
+				p.Chidoli[k] = base + 300 + float64(k*10+r) + 0.5
+				p.Checked[k] = base + 200 + float64(k*13+r*2) + 0.2
+				p.Unchecked[k] = base + 100 + float64(k*17+r*3) + 0.7
+			}
+			wrs[wi] = makeWorkloadRatioFromPlaces(spec.name, p)
+		}
+		runs[r] = runRatios{Workloads: wrs}
+	}
+
+	res, err := evaluateAccept(specs, runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := writeAcceptReport(&buf, "cc", res); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+
+	for _, want := range []string{
+		"## Medians by Code Place",
+		"Both code-place sections are a record only: the decision uses the ratios above, and place +N of one version is not the same loop position as place +N of another.",
+		"| Workload | Run | Version | +0 B | +16 B | +32 B | +48 B | Slowest / fastest |",
+		"## Ratios by Code Place",
+		"| Workload | Baseline | +0 B | +16 B | +32 B | +48 B | Max |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report missing %q\nfull report:\n%s", want, out)
+		}
+	}
+
+	// Verify every (workload, run, version) row has the right values in the right cells.
+	for wi, spec := range specs {
+		for r := 0; r < acceptRuns; r++ {
+			byVer := runs[r].Workloads[wi].placesByVersion()
+			for v := 0; v < 3; v++ {
+				m := byVer[v]
+				wantRow := fmt.Sprintf("| %s | %d | %s | %.1fns | %.1fns | %.1fns | %.1fns | %s |",
+					spec.name, r+1, versionNames[v], m[0], m[1], m[2], m[3], fmtPlaceSpread(m))
+				if !strings.Contains(out, wantRow) {
+					t.Errorf("report missing place row %q", wantRow)
+				}
+			}
+		}
+	}
+
+	// Verify every (workload, baseline) row in Ratios by Code Place.
+	for _, pr := range res.placeRatios {
+		wantRow := fmt.Sprintf("| %s | %s | %.3fx | %.3fx | %.3fx | %.3fx | %.3fx |",
+			pr.workload, pr.baseline, pr.places[0], pr.places[1], pr.places[2], pr.places[3], pr.max)
+		if !strings.Contains(out, wantRow) {
+			t.Errorf("report missing place-ratio row %q", wantRow)
+		}
+	}
+}
+
+func TestEvaluateAcceptPlaceRatioMedianOfRatios(t *testing.T) {
+	specs := []workloadSpec{
+		{name: "collision", targetChecked: 1.05, targetUnchecked: 1.50},
+	}
+	// At place 0:
+	//   Chidoli:   [100, 100, 100, 300, 300] -> median = 100
+	//   Checked:   [100, 100,  50, 150, 150] -> median = 100 (ratio of medians = 1.000)
+	//   Per-run Chidoli/Checked ratios: [1.0, 1.0, 2.0, 2.0, 2.0] -> median of ratios = 2.000
+	//   Unchecked: [ 50,  50,  20,  60,  60] -> median = 50 (ratio of medians = 2.000)
+	//   Per-run Chidoli/Unchecked ratios: [2.0, 2.0, 5.0, 5.0, 5.0] -> median of ratios = 5.000
+	chi0 := [acceptRuns]float64{100, 100, 100, 300, 300}
+	chk0 := [acceptRuns]float64{100, 100, 50, 150, 150}
+	unc0 := [acceptRuns]float64{50, 50, 20, 60, 60}
+
+	runs := make([]runRatios, acceptRuns)
+	for i := 0; i < acceptRuns; i++ {
+		p := placeMedians{
+			Chidoli:   [numPlaces]float64{chi0[i], 200, 200, 200},
+			Checked:   [numPlaces]float64{chk0[i], 200, 200, 200},
+			Unchecked: [numPlaces]float64{unc0[i], 100, 100, 100},
+		}
+		runs[i] = runRatios{Workloads: []workloadRatio{makeWorkloadRatioFromPlaces("collision", p)}}
+	}
+
+	res, err := evaluateAccept(specs, runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.placeRatios) != 2 {
+		t.Fatalf("got %d place ratio rows, want 2", len(res.placeRatios))
+	}
+	chkRow := res.placeRatios[0]
+	if chkRow.baseline != "checked C" || chkRow.places[0] != 2.0 || chkRow.max != 2.0 {
+		t.Fatalf("checked place ratio row = %+v, want place[0]=2.0 max=2.0", chkRow)
+	}
+	uncRow := res.placeRatios[1]
+	if uncRow.baseline != "unchecked C" || uncRow.places[0] != 5.0 || uncRow.max != 5.0 {
+		t.Fatalf("unchecked place ratio row = %+v, want place[0]=5.0 max=5.0", uncRow)
+	}
+}
+
+func TestEvaluateAcceptPlaceRefusals(t *testing.T) {
+	specs := []workloadSpec{
+		{name: "particles_aos", targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "integers", targetChecked: 1.05, targetUnchecked: 1.50},
+	}
+
+	baseRuns := func() []runRatios {
+		runs := make([]runRatios, acceptRuns)
+		for i := 0; i < acceptRuns; i++ {
+			runs[i] = runRatios{Workloads: []workloadRatio{
+				makeWorkloadRatio("particles_aos", 1.02, 1.08),
+				makeWorkloadRatio("integers", 1.03, 1.25),
+			}}
+		}
+		return runs
+	}
+
+	// Tolerance boundary: 5e-10 relative difference is accepted.
+	t.Run("within relative tolerance accepted", func(t *testing.T) {
+		runs := baseRuns()
+		runs[2].Workloads[1].Checked *= 1 + 5e-10
+		if _, err := evaluateAccept(specs, runs); err != nil {
+			t.Fatalf("unexpected error within tolerance: %v", err)
+		}
+	})
+
+	setVersionPlaces := func(wr *workloadRatio, v int, p [numPlaces]float64) {
+		switch v {
+		case 0:
+			wr.Places.Chidoli = p
+		case 1:
+			wr.Places.Checked = p
+		case 2:
+			wr.Places.Unchecked = p
+		}
+	}
+
+	for v := 0; v < 3; v++ {
+		cases := []struct {
+			name   string
+			mutate func(wr *workloadRatio)
+		}{
+			{
+				name: "missing",
+				mutate: func(wr *workloadRatio) {
+					setVersionPlaces(wr, v, [numPlaces]float64{})
+				},
+			},
+			{
+				name: "zero",
+				mutate: func(wr *workloadRatio) {
+					setVersionPlaces(wr, v, [numPlaces]float64{100, 0, 100, 100})
+				},
+			},
+			{
+				name: "negative",
+				mutate: func(wr *workloadRatio) {
+					setVersionPlaces(wr, v, [numPlaces]float64{100, -5, 100, 100})
+				},
+			},
+			{
+				name: "NaN",
+				mutate: func(wr *workloadRatio) {
+					setVersionPlaces(wr, v, [numPlaces]float64{100, math.NaN(), 100, 100})
+				},
+			},
+			{
+				name: "+Inf",
+				mutate: func(wr *workloadRatio) {
+					setVersionPlaces(wr, v, [numPlaces]float64{100, math.Inf(1), 100, 100})
+				},
+			},
+			{
+				name: "-Inf",
+				mutate: func(wr *workloadRatio) {
+					setVersionPlaces(wr, v, [numPlaces]float64{100, math.Inf(-1), 100, 100})
+				},
+			},
+			{
+				name: "disagrees with ratio",
+				mutate: func(wr *workloadRatio) {
+					p := wr.placesByVersion()[v]
+					p[0] *= 1 + 1e-7
+					setVersionPlaces(wr, v, p)
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(versionNames[v]+"/"+tc.name, func(t *testing.T) {
+				runs := baseRuns()
+				tc.mutate(&runs[2].Workloads[1])
+				_, err := evaluateAccept(specs, runs)
+				if err == nil {
+					t.Fatalf("evaluateAccept succeeded for %s/%s, want error", versionNames[v], tc.name)
+				}
+				msg := err.Error()
+				if !strings.Contains(msg, "run 3") || !strings.Contains(msg, "integers") {
+					t.Fatalf("error %q must name run 3 and workload integers", msg)
+				}
+			})
+		}
 	}
 }
