@@ -184,7 +184,12 @@ clear() {
 
 # give <worktree>
 give() {
-  local list f
+  local list f main
+  # A run of Codex reads its own checkout and this one, whatever its worktree.
+  main=$(cd "$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)/.." && pwd -P) || die "no common directory"
+  for f in "$main" "$(cd "$here/.." && pwd -P)"; do
+    case "$1/" in "$f"/*) die "$1 is inside $f, which every Codex run can read" ;; esac
+  done
   list=$(files "$store") || die "the store cannot be read"
   while IFS= read -r f; do
     [ ! -e "$1/$f" ] || cmp -s "$store/$f" "$1/$f" || die "the worktree has another $f"
@@ -199,16 +204,20 @@ give() {
 
 new=""
 trap '[ -z "$new" ] || rm -rf "$new"' EXIT
-# release: a rename, so it is done or not; run again, it only verifies.
+# release: the status that is released goes into the file "status", then one
+# rename does it. Run again, it only verifies, with that status alone.
 release() {
   if [ -e "$released" ] || [ -L "$released" ]; then
     [ ! -e "$root" ] || die "there are a store and a released one"
+    [ "$(cat "$released/status")" = "$1 $2" ] || die "another status was released: $(cat "$released/status")"
     root="$released"
-  fi
-  recorded "$1" "$2"
-  [ "$1" != 0 ] || none
-  if [ "$root" != "$released" ]; then
-    if [ -e "$root" ]; then mv "$root" "$released"; else mkdir -p "$released"; fi
+    recorded "$1" "$2"
+  else
+    recorded "$1" "$2"
+    [ "$1" != 0 ] || none
+    mkdir -p "$root"
+    echo "$1 $2" > "$root/status"
+    mv "$root" "$released"
   fi
   echo "The store of the status $1 $2 is released."
 }

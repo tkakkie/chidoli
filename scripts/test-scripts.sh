@@ -1376,11 +1376,17 @@ for hi in $(seq 1 60); do
   if [ $(( $(printf "%d" "0x$(printf "%s" "$hn" | shasum -a 256 | cut -c1-8)") % 5 )) -eq 0 ]; then hp+=("$hn"); else hout="$hn"; fi
 done
 [ "${#hp[@]}" -ge 5 ] && ok "held-back: enough paths" || bad "held-back: enough paths"
+# Every one of the 60 paths, alone in a worktree without v0.0.4.
+mkdir -p "$hb/all/tests/$hv/05"; git -C "$hb/all" init -q
+for hi in $(seq 1 60); do echo x > "$hb/all/tests/$hv/05/p$hi.chi"; done
+git -C "$hb/all" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x
 hold="${hp[2]}" htracked="${hp[3]}"
 echo old > "$hb/w/${hold/$hv/v0.0.4}"
 hq add -A; hq commit -m before
 hc=$(git -C "$hb/w" rev-parse HEAD)
 sed "s|^before=.*|before=$hc:tests/v0.0.4|" "$src/held-back.sh" > "$hb/scripts/held-back.sh"; chmod +x "$hb/scripts/held-back.sh"
+sed "s|^before=.*|before=$(git -C "$hb/all" rev-parse HEAD):|" "$src/held-back.sh" > "$hb/scripts/all.sh"; chmod +x "$hb/scripts/all.sh"
+[ "$("$hb/scripts/all.sh" pick "$hb/all")" = "$(printf '%s\n' "${hp[@]}" | sort)" ] && ok "held-back: picks every path of the rule and no other" || bad "held-back: picks every path of the rule and no other"
 # The suite of v0.0.4 is gone from main since.
 hq rm -r tests/v0.0.4
 echo tracked > "$hb/w/$htracked"; echo "v0.0.4/05" > "$hb/w/interp/conformance.txt"
@@ -1434,20 +1440,31 @@ for ho in file list; do
   expect 1 "held-back: check refuses an open store ($ho)" env HOME="$hb/home" OPEN=$ho "$hb/scripts/held-back.sh" check $h1
 done
 expect 1 "held-back: check refuses a sandbox that does not run" env HOME="$hb/home" BROKEN=1 "$hb/scripts/held-back.sh" check $h1
-expect 1 "held-back: give refuses an open store" env HOME="$hb/home" OPEN=file "$hb/scripts/held-back.sh" give $h1 "$hb/w"
-expect 1 "held-back: give refuses another status" H give 1 "$hz" "$hb/w"
-echo mine > "$hb/w/${hp[1]}"
-expect 1 "held-back: give overwrites nothing" H give $h1 "$hb/w"
-[ "$(cat "$hb/w/${hp[1]}")" = mine ] && [ ! -e "$hb/w/${hp[0]}" ] && ok "held-back: a refused give copies nothing" || bad "held-back: a refused give copies nothing"
-rm "$hb/w/${hp[1]}"
+# Throwaway worktrees are beside every checkout. One inside is refused, as
+# every Codex run can read it: in the main checkout, that itself, and in the
+# checkout of the scripts, which here is another repository.
+hg="$tmp/held-back-throwaway"
+hq worktree add --detach "$hb/w/inside"; hq worktree add --detach "$hb/inside"; hq worktree add --detach "$hg"
+git init -q "$tmp/held-back-other"
+for ho in "$hb/w/inside" "$hb/inside" "$hb/w" "$tmp/held-back-other"; do
+  expect 1 "held-back: give refuses a worktree in a checkout (${ho#"$hb"/})" H give $h1 "$ho"
+  [ ! -e "$ho/${hp[0]}" ] && ok "held-back: and copies nothing" || bad "held-back: and copies nothing"
+done
+hq worktree remove --force "$hb/w/inside"; hq worktree remove --force "$hb/inside"
+expect 1 "held-back: give refuses an open store" env HOME="$hb/home" OPEN=file "$hb/scripts/held-back.sh" give $h1 "$hg"
+expect 1 "held-back: give refuses another status" H give 1 "$hz" "$hg"
+echo mine > "$hg/${hp[1]}"
+expect 1 "held-back: give overwrites nothing" H give $h1 "$hg"
+[ "$(cat "$hg/${hp[1]}")" = mine ] && [ ! -e "$hg/${hp[0]}" ] && ok "held-back: a refused give copies nothing" || bad "held-back: a refused give copies nothing"
+rm "$hg/${hp[1]}"
 # A give that stopped after one program, and in the middle of another.
-mkdir -p "$hb/w/${hp[0]%/*}"
-echo "// ${hp[0]}" > "$hb/w/${hp[0]}"; echo half > "$hb/w/${hp[1]}.part"
-expect 0 "held-back: give, run again" H give $h1 "$hb/w"
-[ ! -e "$hb/w/${hp[1]}.part" ] && ok "held-back: and leaves no part" || bad "held-back: and leaves no part"
-[ "$(cat "$hb/w/${hp[0]}")" = "// ${hp[0]}" ] && [ "$(cat "$hb/w/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
+mkdir -p "$hg/${hp[0]%/*}"
+echo "// ${hp[0]}" > "$hg/${hp[0]}"; echo half > "$hg/${hp[1]}.part"
+expect 0 "held-back: give, run again" H give $h1 "$hg"
+[ ! -e "$hg/${hp[1]}.part" ] && ok "held-back: and leaves no part" || bad "held-back: and leaves no part"
+[ "$(cat "$hg/${hp[0]}")" = "// ${hp[0]}" ] && [ "$(cat "$hg/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
 # One is changed, one is new, and one that the worktree lacks stays.
-rm "$hb/w/${hp[1]}"; echo better > "$hb/w/${hp[0]}"; echo new > "$hb/w/${hp[4]}"
+echo better > "$hb/w/${hp[0]}"; echo new > "$hb/w/${hp[4]}"
 expect 1 "held-back: take replaces nothing" H take $h1 "$hb/w"
 h2=$(H correct $h1 "$hb/w" || true)
 [ "${h2%% *}" = 3 ] && [ "$(cat "$(hdir $h2)/${hp[0]}")" = better ] && [ "$(cat "$(hdir $h2)/${hp[1]}")" = "// ${hp[1]}" ] && [ "$(cat "$(hdir $h2)/${hp[4]}")" = new ] && [ -f "$hb/w/${hp[0]}" ] \
@@ -1565,6 +1582,11 @@ expect 0 "held-back: release" H release $h2
 [ ! -e "$hs" ] && [ "$(cat "$hs.released/${h2/ /-}/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: the store is renamed" || bad "held-back: the store is renamed"
 expect 0 "held-back: release, run again" H release $h2
 expect 1 "held-back: release, run again with another status" H release 3 "$hz"
+expect 1 "held-back: release, run again with an earlier status that is still there" H release $h1
+echo changed > "$hs.released/${h2/ /-}/${hp[1]}"
+expect 1 "held-back: release, run again on a damaged store" H release $h2
+echo "// ${hp[1]}" > "$hs.released/${h2/ /-}/${hp[1]}"
+[ "$(cat "$hs.released/status")" = "$h2" ] && ok "held-back: the released status is written down" || bad "held-back: the released status is written down"
 expect 1 "held-back: release, run again with \"0 -\"" H release 0 -
 for ha in "check $h2" "check 0 -" "take 0 - $hb/w" "correct $h2 $hb/w" "clear $h2 $hb/w" "give $h2 $hb/w"; do
   expect 1 "held-back: ${ha%% *} refuses a released store" H $ha
