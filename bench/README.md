@@ -12,9 +12,8 @@ decision D19).
 - `bench/benchutil`: Shared helpers for repo root, building the compiler, and
   host/toolchain info.
 - `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
-  layout (`Program`, `LongFunction`, `LateError`, `AppendixA`, `AppendixB`,
-  `AppendixC` with `AppendixCLink`, `AppendixD`, and `Measure` for non-blank
-  lines, bytes, and approximate tokens).
+  layout (`Program`, `LongFunction`, `LateError`, `AppendixA`–`AppendixD`,
+  `AppendixCLink`, and `Measure`).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
   suite, and prints a Markdown report on stdout.
 - `bench/compiletime/smoke_test.go`: Fast compile-time smoke test run by
@@ -73,25 +72,19 @@ go test ./bench/...
 `go run ./bench/compiletime` flags:
 
 - `-runs N` (default `5`): number of timed runs after one warm-up.
-- `-baseline <dir>`: root of another checkout to compare against on the
-  following timed items, whether or not they have a target: the time of each
-  front-end sub-benchmark of item 1, 2a, 2b, the six builds of 3, and 5 warm.
-  Versions alternate run by run, and so does which goes first. For item 1, each
-  run is one `go test` of `BenchmarkFrontEnd` in each checkout, and the rule
-  below applies to the median time of every sub-benchmark; if one of them
-  counts, the whole item is measured again. The median allocated bytes of both
-  checkouts are reported as `recorded` and never count as a slowdown. A
-  sub-benchmark is compared only if
-  both checkouts generate the same program for it (a hash of each one's
-  `bench/gen` output, from a program run in it through `go run -overlay`, which
-  writes nothing into it); otherwise it has no earlier result:
+- `-baseline <dir>`: root of another checkout to compare against on timed items
+  (item 1 sub-benchmarks, 2a, 2b, item 3 builds, 5 warm), alternating versions
+  and start order. Item 1 compares median times per sub-benchmark (allocated
+  bytes are `recorded` only); if one sub-benchmark counts, the whole item is
+  measured again. Sub-benchmarks are compared only when both checkouts'
+  `bench/gen` outputs match by hash (from a program run through
+  `go run -overlay`, which writes nothing into the other checkout); otherwise
   `no baseline (workload changed)`. A slowdown counts when
-  `current median - baseline median` exceeds 5% of the baseline median and
-  twice the larger IQR; a counting slowdown is re-measured once in full and is a
-  regression only if the second measurement also counts and both slowdowns are
-  at least 10% (see [`docs/design/compile-time.md`](../docs/design/compile-time.md)).
-  If the baseline cannot be built or fails an item, that item is reported as
-  `no baseline` and does not fail.
+  `current median - baseline median` exceeds 5% of the baseline median and twice
+  the larger IQR; a counting slowdown is re-measured once and is a regression
+  only if it counts again and both slowdowns are at least 10% of the baseline
+  median ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
+  Unbuildable or failing baseline items report `no baseline`.
 - `-scale`: multiply time targets (never item 4 ratios) by
   `calibration time / referenceCalibration`, and divide the throughput target
   of item 1 by it. Without it, absolute targets are used and the calibration
@@ -108,7 +101,7 @@ go test ./bench/...
   such a miss is checked there, at the same commit with the same command and
   medians of five, before it counts; the target itself does not change.
 
-The built `bench/compiletime` (`go run` itself exits `1`) exits with code `0`
+The built `bench/compiletime` (`go run` itself exits `1`) exits `0`
 if every target is met (and no regression), `1` if any target is missed (the
 linearity of items 1 and 4 included, with or without `-baseline`), `3` on a
 reproduced regression, and `2` on invalid usage, unreadable or invalid
@@ -116,14 +109,14 @@ reproduced regression, and `2` on invalid usage, unreadable or invalid
 measurement failure. Precedence is `2` over `3` over `1`.
 
 The built `bench/runtime` (`go run` itself exits `1`), in a single run, exits
-with code `0` if every workload could be measured and all checksums matched
+`0` if every workload could be measured and all checksums matched
 (even if a ratio is above its figure; a single run is informational only), and
 `2` on measurement failure, checksum mismatch, or invalid usage.
 
 With `-accept`, the built `bench/runtime` runs five separate benchmark
 processes (fixed by D19; `-accept` cannot be combined with `-runs`) and
 compares the unrounded median of the five ratios against each figure. It exits
-with code `0` if every binding target is met (including when a goal is
+`0` if every binding target is met (including when a goal is
 missed), `1` if any binding target is missed, and `2` on measurement failure,
 checksum mismatch, or invalid usage.
 
@@ -152,9 +145,10 @@ warm-up frames and 1,000 measured frames, and prints each frame's nanoseconds
 and a checksum of every element outside the timed region.
 
 The first four workloads (`particles_aos`, `particles_soa`, `integers`,
-`collision`) are kept from v0.0.1: they use the stack only and do not measure
-slices, lists, arenas, or strings. `slices` measures v0.0.2 slice parameters
-over arena-allocated memory (lists and strings are not yet measured).
+`collision`) are kept from v0.0.1 and use the stack only. `slices` measures
+v0.0.2 slice parameters over arena-allocated memory; `handles`, `spawn`,
+`large_structs`, and `frame_arena` measure v0.0.4 pools, handles, lists, and
+per-frame arena reuse (strings are not yet measured).
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -162,7 +156,11 @@ over arena-allocated memory (lists and strings are not yet measured).
 | `particles_soa` | Same particle update over four `[count]f32` arrays | 1,000,000 | 1.05x | 1.10x |
 | `integers` | Integer aggregation with checked `+`, `*`, and indexing | 500,000 | 1.05x | 1.50x |
 | `collision` | Pairwise float distance checks with bounce branches and hit counters | 1,000 | 1.05x | 1.50x |
-| `slices` | `axpy` (`ys[i] += k * xs[i]`) and a 3-point average of `ys` written back into `xs`, which the next frame reads, over two arena-allocated `[]f32` slices | 1,000,000 | 1.05x | 1.10x |
+| `slices` | `axpy` and 3-point `smooth3` over two arena-allocated `[]f32` slices | 1,000,000 | 1.05x | 1.10x |
+| `handles` | Pseudo-random `get` lookups on a `Pool[Item]` with 25% stale handles (free and reused slots) | 400,000 | 1.05x | 1.50x |
+| `spawn` | Mass `remove` and `insert` of 25% of a `Pool[Entity]` in mixed slot order, then row update | 160,000 | 1.05x | 1.50x |
+| `large_structs` | `get`, field updates, and `set` of 224-byte structs by handle in shuffled order | 64,000 | 1.05x | 1.50x |
+| `frame_arena` | Per-frame `arena` with three slices and a `List[f32]`, filled, appended, read, and reused | 400,000 | 1.05x | 1.50x |
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
 workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
@@ -189,11 +187,11 @@ just as in Chidoli. The following compiler-internal differences from section
   `-mno-red-zone`, `-fno-optimize-sibling-calls`, `-fstack-clash-protection`)
   are omitted from the C baseline compile command.
 - Chidoli's runtime installs a 256 MiB + 1 MiB thread stack with a guard region
-  and `SIGSEGV`/`SIGBUS` alternate-stack handler. For `slices`, where each
-  measured frame calls `axpy` and `smooth3`, `slices_checked.c` also marks
-  those functions `__attribute__((noinline))` and performs the same `chd_used`
+  and `SIGSEGV`/`SIGBUS` alternate-stack handler. For `slices` and `handles`,
+  where each measured frame calls helper functions, the checked C versions mark
+  those functions `__attribute__((noinline))` and perform the same `chd_used`
   stack-budget check and counter update around each call (rules 11.3 and 14.7);
-  the other four workloads have single-function benchmark loops with no calls
-  inside the timed region.
+  the other workloads have single-function benchmark loops with no calls inside
+  the timed region.
 - Outside the timed region, Chidoli prints via the `write` system call (14.8),
   while the C baselines use `printf`.
