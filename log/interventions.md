@@ -42,3 +42,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-17 | — | judgment | Asked for a `human/` branch that changes `.github/workflows/labels.yml`, so that adding the role label no longer removes others such as `needs-human` (#253, A) |
 | 2026-12-17 | — | judgment | Approved #259 (the supervision of agent runs in Go) |
 | 2026-12-18 | — | judgment | Asked for this log to be brought up to date, with a larger size limit for it |
+| 2026-12-22 | v0.0.5 | judgment | Asked for Claude Opus 5.6 in place of Opus 5.5, and Sonnet 5.6 wherever Sonnet 5.5 is used |

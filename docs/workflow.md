@@ -29,7 +29,7 @@ companies, even when agents are swapped.
 
 Model choices:
 
-- Claude Code: Opus 5.5, medium effort; one step higher for the v0.0.2 check
+- Claude Code: Opus 5.6, medium effort; one step higher for the v0.0.2 check
   design.
 - Codex: GPT-6.2 Sol (`gpt-6.2-sol`). After three failures on the same
   test, hand over to GPT-6.3 Astra (`gpt-6.3-astra`, Codex CLI 0.177 or
