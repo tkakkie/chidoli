@@ -1462,6 +1462,8 @@ rm "$hk/extra"
 # run-agent.sh, with a dummy Codex: it starts only with the recorded status.
 cp "$src/run-agent.sh" "$src/build-tool.sh" "$hb/scripts/"; cp -R "$src/tool" "$hb/scripts/"; cp "$src/../go.mod" "$hb/"
 git -C "$hb" init -q
+# Built with the real home directory: Go may put its own files in it.
+"$hb/scripts/build-tool.sh" >/dev/null
 echo x > "$hb/prompt"
 printf '#!/bin/sh\ntouch "%s"\n' "$hb/ran" > "$hb/bin-codex"; chmod +x "$hb/bin-codex"; mkdir "$hb/abin"; mv "$hb/bin-codex" "$hb/abin/codex"; cp "$hb/abin/codex" "$hb/abin/agy"
 hrun() { # hrun <agent> [VAR=value...]
