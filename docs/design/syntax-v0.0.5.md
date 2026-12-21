@@ -212,9 +212,9 @@ the specification.
 - **An alignment** chosen by the program (`struct Lane align(16) {`). It could
   already change padding and access times, but the planned sample, the same
   computation in both layouts, shows no need for one. It is asked about again
-  when SIMD (v0.0.7) or FFI with pointers (v0.0.6) is designed. What `syntax.md` asks for
-  before FFI, that alignment is specified, holds since v0.0.1: every value
-  type has its natural alignment. A packed layout is not planned.
+  when SIMD (v0.0.7) or FFI with pointers (v0.0.6) is designed. `syntax.md` asks that
+  the natural alignment of every type is specified before FFI; that holds since
+  v0.0.1. A packed layout is not planned.
 - **Matrices and quaternions.** `syntax.md` lists them as math types. A
   rotation needs sine and cosine, whose results differ between C libraries
   and would break "same input, same result". They need functions of
