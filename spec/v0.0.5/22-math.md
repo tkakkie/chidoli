@@ -1,0 +1,217 @@
+# 22. Floating-point arithmetic and vectors
+
+**22.1** Floating-point results. For the same operands, every floating-point
+operation gives the same result on every platform of 1.3, with every C compiler
+that builds the program, with every option of 12.2, in both implementations and
+in constant expressions (6.9). In particular:
+
+1. **One rounding.** The result of `+`, `-`, `*`, `/` and `sqrt`, of a conversion to
+   `f32` or `f64` (6.14) and of a float literal (6.3) is the exact mathematical
+   result, rounded once to the nearest value of the result type, ties to even, as
+   IEEE 754 defines it for binary32 (`f32`) and binary64 (`f64`). No result has
+   more precision or range than its type, also not on the way into the next operation.
+2. **As written.** Each operation of the source is carried out by itself, on the
+   operands that 3.8 and the parentheses give it, in the order of 6.17. Two
+   operations are never fused into one with a single rounding, and none is
+   regrouped, left out or replaced, except where the result is the same for all
+   operands, those of rules 3 to 5 included. So `(a + b) + c` is not `a + (b + c)`,
+   `a * b + c` rounds twice, `x / 3.0` is not `x * (1.0 / 3.0)`, `x + 0.0` is not `x`
+   (it is `0.0` for `-0.0`), and `x * 0.0` and `x - x` are not `0.0` (they can be NaN).
+3. **Signed zeros and subnormals.** Both zeros exist, and an exact sum or
+   difference of zero is `0.0`, but `-0.0` for `-0.0 + -0.0` and `-0.0 - 0.0`.
+   Unary `-` changes the sign and nothing else, so `-x` is not `0.0 - x`.
+   Subnormal values are kept, as operands and as results; none is replaced by zero.
+4. **No stops.** A result too large for its type is an infinity with its sign. A
+   number other than zero, or an infinity, divided by a zero is an infinity, whose sign is negative if
+   exactly one of the two has a negative sign. The results without a
+   value are NaN: `0.0 / 0.0`, an infinity divided by an infinity, zero times an infinity,
+   the difference of two infinities of the same sign (or the sum of two of
+   different signs), and `sqrt` of a number or an infinity below zero.
+5. **NaN.** An operation with a NaN operand gives NaN. Every comparison with a NaN is
+   `false`, except `!=`, which is `true`. The sign and the other bits of a NaN are not
+   specified, and nothing in the language depends on them: `print` writes `nan` (12.4), a conversion
+   to an integer type stops with R0104 (6.14) and a record holds `nan` (18.2). Only a C function
+   (10.9) can see them.
+6. **Comparison.** `0.0 == -0.0` is `true`. Otherwise values compare by their
+   mathematical values, an infinity being larger or smaller than every number.
+
+A program cannot change the rounding or any other part of the floating-point
+environment, and a C function must not (10.9).
+
+Accepted, prints `0.300000012`, `inf`, `-0`, `nan` and `false`:
+
+```text
+fn main() {
+    let a: f32 = 0.1
+    let b: f32 = 0.2
+    let zero = 0.0
+    let none = zero / zero
+    print(a + b)
+    print(1.0 / zero)
+    print(-zero)
+    print(none)
+    print(none == none)
+}
+```
+
+Accepted, prints `0` and `false`: the product is rounded before the subtraction,
+and the two sums are grouped as they are written.
+
+```text
+fn main() {
+    let x = 1.1
+    let square = x * x
+    print(x * x - square)
+    let a = 0.1
+    let b = 0.2
+    let c = 0.3
+    print((a + b) + c == a + (b + c))
+}
+```
+
+**22.2** Vector types. `Vec2`, `Vec3` and `Vec4` are predeclared structs with the
+fields `x` and `y`, `x`, `y` and `z`, and `x`, `y`, `z` and `w`, in this order, all
+of the type `f32`. They follow every rule for a struct with these fields: the sizes
+8, 12 and 16 with the alignment 4 (5.5), the literal `Vec2{x: 1.0, y: 0.0}` (6.15),
+fields that are places, copies without `copy` (9.1), no `==` (E4002) and no `print`
+(E4001). This section calls them **vectors**, and adds operators, functions and
+swizzles.
+
+Accepted: `let up = Vec2{x: 0.0, y: 1.0}`, `up.y`, `var v: Vec3 = zeroed()`,
+`v.z = 1.0`, a struct field `pos: Vec2`.
+Rejected: `Vec2(0.0, 1.0)` (E3005), `Vec2{x: 1.0}` (E4008), `up == up`
+(E4002), `struct Vec2 {` (E3002).
+
+**22.3** Vector operators. With `a` and `b` of the same vector type `V` and `s` of the type
+`f32`, these operators are defined in addition to those of 6.4:
+
+| Written as | Result, of the type `V` |
+| --- | --- |
+| `a + b`, `a - b` | Each component is the sum or difference of the two components |
+| `-a` | Each component with its sign changed |
+| `a * s`, `s * a` | Each component is the component of `a` times `s` |
+| `a / s` | Each component is the component of `a` divided by `s` |
+
+Each component is one operation of 22.1; a division is never a multiplication by
+`1.0 / s`. `a += b`, `a -= b`, `a *= s` and `a /= s` follow 7.3 and 6.18. The place is
+evaluated once, and its old value is read as a whole before any component is written.
+
+Every other operator with a vector operand is error **E4002**, at the operator.
+Among them are `a * b` and `a / b` for two vectors, of the same type or not, and
+`s / a`.
+
+The operators are allowed in constant expressions (6.9).
+
+Accepted, prints `4`, `-1` and `0.5`:
+
+```text
+fn main() {
+    let a = Vec2{x: 1.0, y: 2.0}
+    var b = a * 3.0 + Vec2{x: 1.0, y: -7.0}
+    print(b.x)
+    print(b.y)
+    b /= 8.0
+    print(b.x)
+}
+```
+
+Rejected, with `a, b: Vec2` and `c: Vec3`: `a * b`, `a * c`, `a / b`, `1.0 / a`, `a *= b` and `a < b`
+(E4002, at the operator); `a + c` (E4001 at `c`); `a + 1.0` (E4001 at `1.0`).
+
+**22.4** Typing of the operators. `+`, `-` and unary `-` follow 6.2. For `*` and `/`
+with a vector operand, or with an expected vector type, these rules come before 6.1 and 6.2:
+
+- An expected vector type is not passed on: the operands of `*` and `/` are typed
+  as if there were no expected type. If the result then has another
+  type, that is E4001 at the first token of the whole expression.
+- Beside a vector, the other operand of `*` and the right operand of `/` have the
+  required expected type `f32`, on whichever side they stand and whatever the
+  expected type of the whole is. A literal expression takes this type too. If the
+  operand is a vector itself, E4002 is the only error.
+- The left operand of `/` before a vector has an unknown expected type (13.3), so
+  `1 / a` is E4002 only.
+
+The `s` of `a *= s` and `a /= s` is typed in the same way. For `s *= a` with a
+place `s` of the type `f32`, 7.3 holds: E4001 at `a`.
+
+Accepted, with `a: Vec2` and `s: f32`: `a * 2.0`, `-0.5 * a`, `a / sqrt(2.0)`, `sqrt(2.0) * a`,
+`let v: Vec2 = s * a`.
+Rejected: `a * 2` (E4001 at `2`), `a * n` with `n: f64` (E4001 at `n`),
+`let v: Vec2 = zeroed() * 2.0` (E4009 at `zeroed`), `let v: Vec3 = a * 2.0` and
+`let v: Vec2 = s * s` (E4001 at the first token after `=`).
+
+**22.5** Functions. These built-ins (10.1) join those of section 10:
+
+| Built-in | Signature | Meaning |
+| --- | --- | --- |
+| `dot(a, b)` | `a`, `b`: the same vector type → `f32` | `a.x * b.x + a.y * b.y`, then `+ a.z * b.z`, then `+ a.w * b.w`, as far as the type has these fields, evaluated as this expression is (3.8) |
+| `cross(a, b)` | `a`, `b`: `Vec3` → `Vec3` | The vector with `x` = `a.y * b.z - a.z * b.y`, `y` = `a.z * b.x - a.x * b.z` and `z` = `a.x * b.y - a.y * b.x`, each evaluated as this expression is |
+| `sqrt(x)` | `x`: `f32` or `f64`; the result has the type of `x` | The square root, rounded as 22.1 says. `sqrt(-0.0)` is `-0.0`, the root of `inf` is `inf`, and for any other `x` below zero the result is NaN |
+
+- `a` and `b` of `dot` are a pair with no expected type (6.2); a pair of another type is E4001 at its left operand.
+- `a` and `b` of `cross` expect `Vec3`.
+- `x` of `sqrt` gets the expected type of the whole, and with none a literal is an `f64`. An `x` that is then no `f32`
+  and no `f64` is E4001 at `x`, one of a distinct type (5.15) included.
+- As for the other built-ins, a wrong number of arguments is E4007, an unused result
+  E4017 (7.4), and a call in a constant expression E7002 (6.9).
+
+Accepted, prints `11`, `1` and `1.41421354`:
+
+```text
+fn main() {
+    let a = Vec2{x: 1.0, y: 2.0}
+    let b = Vec2{x: 3.0, y: 4.0}
+    print(dot(a, b))
+    let up = cross(Vec3{x: 1.0, y: 0.0, z: 0.0}, Vec3{x: 0.0, y: 1.0, z: 0.0})
+    print(up.z)
+    let root: f32 = sqrt(2.0)
+    print(root)
+}
+```
+
+Rejected, in that `main`: `dot(a, up)` (E4001 at `up`), `dot(1.0, 2.0)` (E4001 at
+`1.0`), `cross(a, b)` (E4001 at `a`), `sqrt(4)` (E4001 at `4`), `sqrt(a.x, a.y)`
+(E4007).
+
+**22.6** Swizzles. If `v` has a vector type, `v.s` with a name `s` of two to four
+letters, each the name of a field of `v`, is a **swizzle**: a `Vec2`, `Vec3` or
+`Vec4` by the number of letters, whose components are the fields that the letters name,
+in this order. A letter may be repeated. `v` is evaluated once.
+
+A name after the `.` that is neither a field nor such a sequence is E4005 (6.11).
+A struct that the program declares has no swizzles, only fields.
+
+A swizzle is a value and not a place, also when `v` is a place:
+
+- An assignment target or a `mut` argument whose chain contains a swizzle is
+  error **E5008**, at its first token. It is found and treated like one that contains
+  `.len` (3.7, 3.14).
+- As an argument for a `ref` parameter it is a value that is kept until the call
+  returns (6.20).
+- The place that it uses (8.7) is `v`, as for `.len`, and `v` must be initialized (8.1).
+- In a constant expression it is E7002, like a field access (6.9).
+
+Accepted, prints `2`, `1` and `3`:
+
+```text
+fn main() {
+    let v = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    let w = v.yx
+    print(w.x)
+    print(w.y)
+    print(v.zzz.y)
+}
+```
+
+Rejected, with `var v: Vec3`, `a: Vec2` and `fn turn(v: mut Vec2)`: `a.xz` and
+`v.xyzxy` (E4005 at the name), `v.xy = a`, `v.xy.x = 1.0` and `turn(mut v.xy)` (E5008 at `v`), and
+`push(mut v.x, v.yz)` (E5009) with `fn push(x: mut f32, by: Vec2)`.
+
+**22.7** Help texts. These rows belong to the table of 13.5:
+
+| Trigger | Code | Help |
+| --- | --- | --- |
+| `a * b` with two vectors | E4002 | Write `dot(a, b)` for the dot product, or multiply the components one by one. |
+| `a / b` or `s / b` with a vector `b` | E4002 | Divide the components one by one. |
+| `Vec2(1.0, 0.0)`, and the same with `Vec3` or `Vec4` | E3005 | Name the components: `Vec2{x: 1.0, y: 0.0}`. |
+| A swizzle that is assigned or passed as `mut` | E5008 | A swizzle is a value. Assign the fields one by one. |
