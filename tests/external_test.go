@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -751,6 +752,17 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 	}
 
 	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
+
+	// The interpreter is told the version of a record that is not the current one's.
+	for _, tc := range []struct {
+		record string
+		want   []string
+	}{{prev, []string{"--record-version", prev}}, {laterVersionDir, nil}} {
+		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter}.replayersFor(tc.record)
+		if got := all[len(all)-1].args; !slices.Equal(got, tc.want) {
+			t.Errorf("records of %s: the interpreter gets %q, want %q", tc.record, got, tc.want)
+		}
+	}
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for _, tc := range []struct{ fault, wantErr string }{
 		{"", ""},
