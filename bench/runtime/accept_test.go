@@ -201,6 +201,7 @@ func TestWriteAcceptReportMissedGoals(t *testing.T) {
 	out := buf.String()
 
 	for _, want := range []string{
+		"Repetitions per place: 3 (4 code places: +0, +16, +32, +48 bytes; 12 runs per version",
 		"## Ratios (median of 5 runs vs D19 figures)",
 		"Medians are compared without rounding; the table rounds them.",
 		"| particles_aos | checked C |",
@@ -251,11 +252,11 @@ func TestParseArgs(t *testing.T) {
 		args []string
 		want cliConfig
 	}{
-		{"default", nil, cliConfig{runs: 5}},
+		{"default", nil, cliConfig{runs: 1}},
 		{"runs", []string{"-runs", "3"}, cliConfig{runs: 3}},
-		{"accept", []string{"-accept"}, cliConfig{runs: 5, accept: true}},
-		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: 5, ratiosOut: "/tmp/r.json"}},
-		{"offset", []string{"-ratios-out", "/tmp/r.json", "-offset", "2"}, cliConfig{runs: 5, ratiosOut: "/tmp/r.json", offset: 2}},
+		{"accept", []string{"-accept"}, cliConfig{runs: defaultRuns, accept: true}},
+		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json"}},
+		{"offset", []string{"-ratios-out", "/tmp/r.json", "-offset", "2"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json", offset: 2}},
 	}
 	for _, tc := range valid {
 		t.Run(tc.name, func(t *testing.T) {
@@ -273,7 +274,7 @@ func TestParseArgs(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"accept with runs default", []string{"-accept", "-runs", "5"}},
+		{"accept with runs default", []string{"-accept", "-runs", "2"}},
 		{"accept with runs other", []string{"-accept", "-runs", "3"}},
 		{"accept with ratios-out", []string{"-accept", "-ratios-out", "/tmp/r.json"}},
 		{"accept with offset", []string{"-accept", "-offset", "1"}},

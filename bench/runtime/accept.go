@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	acceptRuns = 5
-	usageLine  = "usage: runtime [-runs N] | runtime -accept"
+	defaultRuns     = 1
+	acceptPlaceRuns = 3
+	acceptRuns      = 5
+	usageLine       = "usage: runtime [-runs N] | runtime -accept"
 )
 
 type cliConfig struct {
@@ -53,10 +55,10 @@ func parseArgs(args []string) (cliConfig, error) {
 	fs.SetOutput(io.Discard)
 
 	var cfg cliConfig
-	fs.IntVar(&cfg.runs, "runs", 5, "number of runs per version")
+	fs.IntVar(&cfg.runs, "runs", defaultRuns, "number of repetitions per place")
 	fs.BoolVar(&cfg.accept, "accept", false, "run five separate benchmark processes and evaluate D19 targets")
 	fs.StringVar(&cfg.ratiosOut, "ratios-out", "", "internal: write unrounded ratios to path")
-	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version each repetition runs first")
+	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version runs first at each place")
 
 	if err := fs.Parse(args); err != nil {
 		return cliConfig{}, err
@@ -89,16 +91,16 @@ func parseArgs(args []string) (cliConfig, error) {
 func extractRatios(results []workloadResult) (runRatios, error) {
 	out := runRatios{Workloads: make([]workloadRatio, 0, len(results))}
 	for _, r := range results {
-		chiMed := r.stats[0].median
-		chkMed := r.stats[1].median
-		uncMed := r.stats[2].median
-		if chkMed <= 0 || uncMed <= 0 {
-			return runRatios{}, fmt.Errorf("%s: non-positive baseline median (checked=%v, unchecked=%v)", r.spec.name, chkMed, uncMed)
+		chiFig := r.stats[0].figure
+		chkFig := r.stats[1].figure
+		uncFig := r.stats[2].figure
+		if chkFig <= 0 || uncFig <= 0 {
+			return runRatios{}, fmt.Errorf("%s: non-positive baseline figure (checked=%v, unchecked=%v)", r.spec.name, chkFig, uncFig)
 		}
 		out.Workloads = append(out.Workloads, workloadRatio{
 			Name:      r.spec.name,
-			Checked:   chiMed / chkMed,
-			Unchecked: chiMed / uncMed,
+			Checked:   chiFig / chkFig,
+			Unchecked: chiFig / uncFig,
 		})
 	}
 	return out, nil
@@ -265,7 +267,7 @@ func runAccept(cc string) (int, error) {
 func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) error {
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "# Chidoli Run-Time Acceptance Report\n\n")
-	writeMachineInfo(&buf, cc, 5)
+	writeMachineInfo(&buf, cc, acceptPlaceRuns)
 	fmt.Fprintf(&buf, "- Acceptance runs: %d separate benchmark processes (D19)\n\n", acceptRuns)
 
 	fmt.Fprintln(&buf, "## Ratios (median of 5 runs vs D19 figures)")
@@ -313,5 +315,5 @@ func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) error {
 // process starts its rotation of the three versions on a different one, so
 // that no version is always run first (D19).
 func acceptArgs(i int, outPath string) []string {
-	return []string{"-ratios-out", outPath, "-offset", strconv.Itoa(i)}
+	return []string{"-runs", strconv.Itoa(acceptPlaceRuns), "-ratios-out", outPath, "-offset", strconv.Itoa(i)}
 }

@@ -1,6 +1,6 @@
 #include "common.h"
 
-#define COUNT 1000
+#define COUNT 2000
 #define WARMUP_FRAMES 50
 #define MEASURED_FRAMES 1000
 
