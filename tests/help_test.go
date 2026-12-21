@@ -304,10 +304,15 @@ func leadingIdent(s string) string {
 }
 
 // startsWithIntLiteral reports whether s begins with a Chidoli integer literal
-// (optionally with a folded leading '-'), and not a float literal.
+// (optionally with a folded leading '-' and spaces), and not a float literal.
+// A '-' followed only by spaces, a comment, or end of line also returns true
+// because the operand on the next line may be an integer literal.
 func startsWithIntLiteral(s string) bool {
 	if strings.HasPrefix(s, "-") {
-		s = s[1:]
+		s = strings.TrimLeft(s[1:], " \t")
+		if s == "" || strings.HasPrefix(s, "//") {
+			return true
+		}
 	}
 	if len(s) == 0 || s[0] < '0' || s[0] > '9' {
 		return false
@@ -319,7 +324,10 @@ func startsWithIntLiteral(s string) bool {
 	for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
 		i++
 	}
-	if i < len(s) && (s[i] == '.' || s[i] == 'e' || s[i] == 'E') {
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		return false
+	}
+	if i < len(s) && s[i] == '.' && !(i+1 < len(s) && s[i+1] == '.') {
 		return false
 	}
 	return true
@@ -328,8 +336,13 @@ func startsWithIntLiteral(s string) bool {
 // classifyHelp determines whether a single expected compile-error diagnostic
 // requires a help line (13.5). For codes in helpPartialCodes, every diagnostic
 // must be classified either by an explicit entry in helpDueEntries /
-// helpNotDueEntries or by an exact rule on the source text.
-func classifyHelp(relPath string, src []byte, want expectedError) helpStatus {
+// helpNotDueEntries or by an exact rule on the source text. For programs with
+// more than one error, explicit entries must use the path:line:column form.
+func classifyHelp(relPath string, src []byte, want expectedError, multiErr bool) helpStatus {
+	return classifyHelpWithMaps(relPath, src, want, multiErr, helpDueEntries, helpNotDueEntries)
+}
+
+func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiErr bool, due, notDue map[string]bool) helpStatus {
 	if helpAlwaysDue[want.code] {
 		return helpDue
 	}
@@ -339,17 +352,19 @@ func classifyHelp(relPath string, src []byte, want expectedError) helpStatus {
 	if relPath != "" {
 		relPath = filepath.ToSlash(relPath)
 		dk := helpDiagKey(relPath, want)
-		if helpDueEntries[dk] {
+		if due[dk] {
 			return helpDue
 		}
-		if helpNotDueEntries[dk] {
+		if notDue[dk] {
 			return helpNotDue
 		}
-		if helpDueEntries[relPath] {
-			return helpDue
-		}
-		if helpNotDueEntries[relPath] {
-			return helpNotDue
+		if !multiErr {
+			if due[relPath] {
+				return helpDue
+			}
+			if notDue[relPath] {
+				return helpNotDue
+			}
 		}
 	}
 	if src == nil {
@@ -403,13 +418,121 @@ func classifyHelp(relPath string, src []byte, want expectedError) helpStatus {
 	return helpUnclassified
 }
 
+// parseSpec135Codes extracts the error codes listed in the 13.5 table of
+// 13-diagnostics.md.
+func parseSpec135Codes(md []byte) (map[string]bool, error) {
+	lines := strings.Split(string(md), "\n")
+	in135 := false
+	inTable := false
+	codes := make(map[string]bool)
+	for _, raw := range lines {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if !in135 {
+			if strings.HasPrefix(line, "**13.5**") {
+				in135 = true
+			}
+			continue
+		}
+		if !inTable {
+			if strings.HasPrefix(line, "| Trigger | Code | Help |") {
+				inTable = true
+			}
+			continue
+		}
+		if !strings.HasPrefix(line, "|") {
+			break
+		}
+		if strings.HasPrefix(line, "| ---") {
+			continue
+		}
+		cols := splitMarkdownRow(line)
+		if len(cols) < 2 {
+			return nil, fmt.Errorf("malformed 13.5 table row: %q", line)
+		}
+		code := strings.TrimSpace(cols[1])
+		if len(code) != 5 || code[0] != 'E' {
+			return nil, fmt.Errorf("unexpected error code %q in 13.5 table row %q", code, line)
+		}
+		codes[code] = true
+	}
+	if !inTable || len(codes) == 0 {
+		return nil, fmt.Errorf("13.5 table not found or empty")
+	}
+	return codes, nil
+}
+
+// splitMarkdownRow splits a markdown table row "| a | b | c |" into its cells,
+// keeping escaped pipes ("\|") inside a cell.
+func splitMarkdownRow(line string) []string {
+	s := strings.TrimPrefix(line, "|")
+	s = strings.TrimSuffix(s, "|")
+	var cols []string
+	var cur strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) && s[i+1] == '|' {
+			cur.WriteByte('|')
+			i++
+			continue
+		}
+		if s[i] == '|' {
+			cols = append(cols, cur.String())
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(s[i])
+	}
+	cols = append(cols, cur.String())
+	return cols
+}
+
+func checkHelpCodeSets(specCodes, alwaysDue, partial map[string]bool) error {
+	var errs []string
+	for c := range alwaysDue {
+		if partial[c] {
+			errs = append(errs, fmt.Sprintf("%s is in both helpAlwaysDue and helpPartialCodes", c))
+		}
+		if !specCodes[c] {
+			errs = append(errs, fmt.Sprintf("%s in helpAlwaysDue is not in 13.5", c))
+		}
+	}
+	for c := range partial {
+		if !specCodes[c] {
+			errs = append(errs, fmt.Sprintf("%s in helpPartialCodes is not in 13.5", c))
+		}
+	}
+	for c := range specCodes {
+		if !alwaysDue[c] && !partial[c] {
+			errs = append(errs, fmt.Sprintf("%s in 13.5 is in neither helpAlwaysDue nor helpPartialCodes", c))
+		}
+	}
+	if len(errs) > 0 {
+		sort.Strings(errs)
+		return fmt.Errorf("helpAlwaysDue and helpPartialCodes must follow the table of 13.5: %s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
 // TestHelpClassificationComplete checks that every compile-error diagnostic in
-// tests/v0.0.4 whose code has a trigger in 13.5 is classified as due or not
-// due, and that every entry in helpDueEntries and helpNotDueEntries matches a
-// real diagnostic without overlap.
+// testVersions whose code has a trigger in 13.5 is classified as due or not
+// due, that every entry in helpDueEntries and helpNotDueEntries matches a real
+// diagnostic without overlap (requiring path:line:column for multi-error
+// programs), and that helpAlwaysDue and helpPartialCodes match the 13.5 table.
 func TestHelpClassificationComplete(t *testing.T) {
 	t.Parallel()
-	paths, err := discoverTests("v0.0.4")
+	specPath := filepath.Join("..", "spec", currentVersion().dir, "13-diagnostics.md")
+	specRaw, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatalf("reading %s: %v", specPath, err)
+	}
+	specCodes, err := parseSpec135Codes(specRaw)
+	if err != nil {
+		t.Fatalf("parsing %s: %v", specPath, err)
+	}
+	if err := checkHelpCodeSets(specCodes, helpAlwaysDue, helpPartialCodes); err != nil {
+		t.Error(err)
+	}
+
+	paths, err := discoverTests(testVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -438,6 +561,15 @@ func TestHelpClassificationComplete(t *testing.T) {
 		if len(errs) == 0 && hdr.code != "" {
 			errs = []expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}
 		}
+		multi := len(errs) > 1
+		if multi {
+			if helpDueEntries[relPath] {
+				t.Errorf("helpDueEntries uses bare path %q for multi-error program; use path:line:column", relPath)
+			}
+			if helpNotDueEntries[relPath] {
+				t.Errorf("helpNotDueEntries uses bare path %q for multi-error program; use path:line:column", relPath)
+			}
+		}
 		for _, want := range errs {
 			if !helpAlwaysDue[want.code] && !helpPartialCodes[want.code] {
 				continue
@@ -445,15 +577,15 @@ func TestHelpClassificationComplete(t *testing.T) {
 			dk := helpDiagKey(relPath, want)
 			if helpDueEntries[dk] {
 				usedDue[dk] = true
-			} else if helpDueEntries[relPath] {
+			} else if !multi && helpDueEntries[relPath] {
 				usedDue[relPath] = true
 			}
 			if helpNotDueEntries[dk] {
 				usedNotDue[dk] = true
-			} else if helpNotDueEntries[relPath] {
+			} else if !multi && helpNotDueEntries[relPath] {
 				usedNotDue[relPath] = true
 			}
-			if classifyHelp(relPath, raw, want) == helpUnclassified {
+			if classifyHelp(relPath, raw, want, multi) == helpUnclassified {
 				unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, want.code))
 			}
 		}
@@ -473,6 +605,62 @@ func TestHelpClassificationComplete(t *testing.T) {
 			t.Errorf("helpNotDueEntries contains unused or missing entry: %s", k)
 		}
 	}
+}
+
+func TestClassifyHelpEdgeCases(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		src  string
+		want expectedError
+		got  helpStatus
+	}{
+		{"folded_minus_space", "fn main() {\n    let x: f32 = - 1\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpUnclassified},
+		{"folded_minus_newline", "fn main() {\n    let x: f32 = -\n        1\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpUnclassified},
+		{"int_before_range", "fn main() {\n    for i in 1..n {}\n}\n", expectedError{code: "E4001", line: 2, column: 14}, helpUnclassified},
+		{"float_literal", "fn main() {\n    let x: i32 = 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
+		{"neg_float_with_space", "fn main() {\n    let x: i32 = - 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := classifyHelp("", []byte(tc.src), tc.want, false); got != tc.got {
+				t.Fatalf("classifyHelp = %v, want %v", got, tc.got)
+			}
+		})
+	}
+
+	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
+		t.Parallel()
+		const p = "v0.0.4/17/fake_multi.chi"
+		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
+		e1 := expectedError{code: "E4001", line: 2, column: 18}
+		e2 := expectedError{code: "E4001", line: 3, column: 18}
+		bareDue := map[string]bool{p: true}
+		if got := classifyHelpWithMaps(p, src, e1, true, bareDue, nil); got != helpUnclassified {
+			t.Fatalf("multi-error with bare path in due = %v, want helpUnclassified", got)
+		}
+		if got := classifyHelpWithMaps(p, src, e1, false, bareDue, nil); got != helpDue {
+			t.Fatalf("single-error with bare path in due = %v, want helpDue", got)
+		}
+		exactDue := map[string]bool{helpDiagKey(p, e1): true}
+		if got := classifyHelpWithMaps(p, src, e1, true, exactDue, nil); got != helpDue {
+			t.Fatalf("multi-error with exact key on e1 = %v, want helpDue", got)
+		}
+		if got := classifyHelpWithMaps(p, src, e2, true, exactDue, nil); got != helpUnclassified {
+			t.Fatalf("multi-error with exact key on e2 = %v, want helpUnclassified", got)
+		}
+	})
+
+	t.Run("spec_13_5_code_sets", func(t *testing.T) {
+		t.Parallel()
+		spec := map[string]bool{"E1003": true, "E1005": true}
+		if err := checkHelpCodeSets(spec, map[string]bool{"E1005": true}, map[string]bool{"E1003": true}); err != nil {
+			t.Fatalf("matching sets failed: %v", err)
+		}
+		checkErrSubstr(t, checkHelpCodeSets(spec, map[string]bool{"E1005": true}, map[string]bool{}), "E1003 in 13.5 is in neither")
+		checkErrSubstr(t, checkHelpCodeSets(spec, map[string]bool{"E1005": true, "E9999": true}, map[string]bool{"E1003": true}), "E9999 in helpAlwaysDue is not in 13.5")
+		checkErrSubstr(t, checkHelpCodeSets(spec, map[string]bool{"E1005": true, "E1003": true}, map[string]bool{"E1003": true}), "E1003 is in both")
+	})
 }
 
 // TestHelpDueMissingFails checks that omitting a required help line fails

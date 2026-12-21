@@ -163,6 +163,33 @@ func judgeDuration(s stats, target, cal, ref time.Duration) (status string, miss
 	return "pass", false
 }
 
+// effectiveCalibration returns the calibration and reference durations to
+// apply when scale is true, or equal units (1, 1) when targets are unscaled.
+func effectiveCalibration(scale bool, calDur, refCal time.Duration) (cal, ref time.Duration) {
+	if scale {
+		return calDur, refCal
+	}
+	return 1, 1
+}
+
+func durationResult(displayName, stableName string, s stats, target time.Duration, scale bool, calDur, refCal time.Duration, factor float64) (row, jsonItem, bool) {
+	eff := float64(target)
+	if scale && target > 0 {
+		eff = scaleTarget(target, factor)
+	}
+	cal, ref := effectiveCalibration(scale && target > 0, calDur, refCal)
+	status, durMissed := judgeDuration(s, target, cal, ref)
+	targetStr := fmtDurNS(eff)
+	if target == 0 {
+		targetStr = "none"
+	}
+	r := row{displayName, fmtDurNS(s.med), fmtDurNS(s.iqr), targetStr, status}
+	it := jsonItem{
+		Name: stableName, Unit: "ns", Median: s.med, IQR: s.iqr, Target: eff, Status: status,
+	}
+	return r, it, durMissed
+}
+
 type row struct{ item, median, iqr, target, status string }
 
 type reportData struct {
@@ -269,24 +296,12 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	cmpIdx := 0
 
 	addDur := func(displayName, stableName string, s stats, target time.Duration) {
-		eff := float64(target)
-		cal, ref := time.Duration(1), time.Duration(1)
-		if cfg.scale && target > 0 {
-			eff = scaleTarget(target, factor)
-			cal, ref = calDur, referenceCalibration
-		}
-		status, durMissed := judgeDuration(s, target, cal, ref)
+		r, it, durMissed := durationResult(displayName, stableName, s, target, cfg.scale, calDur, referenceCalibration, factor)
 		if durMissed {
 			missed = true
 		}
-		targetStr := fmtDurNS(eff)
-		if target == 0 {
-			targetStr = "none"
-		}
-		rows = append(rows, row{displayName, fmtDurNS(s.med), fmtDurNS(s.iqr), targetStr, status})
-		jsonItems = append(jsonItems, jsonItem{
-			Name: stableName, Unit: "ns", Median: s.med, IQR: s.iqr, Target: eff, Status: status,
-		})
+		rows = append(rows, r)
+		jsonItems = append(jsonItems, it)
 	}
 
 	measureTimed := func(stableName string, baseFn, curFn func(int) (time.Duration, error)) (stats, error) {
@@ -370,11 +385,8 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		cmpRows = append(cmpRows, feRows...)
 	}
 	hasRegression = hasRegression || feReg
-	targetLPS := target1LinesPerSec
-	if cfg.scale {
-		targetLPS /= factor
-	}
-	feRowsOut, feItems, feMissed, err := frontEndResults(feCur, targetLPS)
+	feCal, feRef := effectiveCalibration(cfg.scale, calDur, referenceCalibration)
+	feRowsOut, feItems, feMissed, err := frontEndResults(feCur, target1LinesPerSec, feCal, feRef)
 	if err != nil {
 		return 2, fmt.Errorf("item 1: %w", err)
 	}

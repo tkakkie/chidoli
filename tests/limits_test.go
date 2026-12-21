@@ -374,6 +374,9 @@ func (r testRunner) runLimitCase(workDir string, tc limitCase) error {
 		if err := r.checkExecOK(buildRes, 1, "compile", nil); err != nil {
 			return err
 		}
+		if buildRes.stdout != "" {
+			return errors.New(formatFailure("expected empty stdout", buildRes, nil))
+		}
 		return checkLimitDiagnostics(buildRes, tc)
 	}
 	return r.checkBuildOK(buildRes, "build", tc.fileName)
@@ -591,20 +594,27 @@ func TestRunLimitCase(t *testing.T) {
 		name    string
 		tc      limitCase
 		exit    string
+		stdout  string
 		stderr  string
 		wantErr string
 	}{
-		{"ok_pass", okCase, "0", "", ""},
-		{"ok_exit_1", okCase, "1", "error[E9001] limit_ok.chi:1:1: too big\n", "build exited with 1, want 0"},
-		{"ok_exit_3", okCase, "3", "internal error: not implemented yet: code generation\n", "build exited with 3, want 0"},
-		{"err_pass", errCase, "1", "error[E9001] limit_over.chi:42:9: limit exceeded\n", ""},
-		{"err_wrong_exit", errCase, "0", "", "compile exited with 0, want 1"},
-		{"err_wrong_pos", errCase, "1", "error[E9001] limit_over.chi:42:10: limit exceeded\n", "does not start with"},
+		{"ok_pass", okCase, "0", "", "", ""},
+		{"ok_stdout", okCase, "0", "noise\n", "", "expected empty stdout"},
+		{"ok_exit_1", okCase, "1", "", "error[E9001] limit_ok.chi:1:1: too big\n", "build exited with 1, want 0"},
+		{"ok_exit_3", okCase, "3", "", "internal error: not implemented yet: code generation\n", "build exited with 3, want 0"},
+		{"err_pass", errCase, "1", "", "error[E9001] limit_over.chi:42:9: limit exceeded\n", ""},
+		{"err_stdout", errCase, "1", "noise\n", "error[E9001] limit_over.chi:42:9: limit exceeded\n", "expected empty stdout"},
+		{"err_wrong_exit", errCase, "0", "", "", "compile exited with 0, want 1"},
+		{"err_wrong_pos", errCase, "1", "", "error[E9001] limit_over.chi:42:10: limit exceeded\n", "does not start with"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			r := testRunner{kind: implCompiler, bin: bin, env: fakeEnv(c.exit, c.stderr, "", "", "")}
+			env := fakeEnv(c.exit, c.stderr, "", "", "")
+			if c.stdout != "" {
+				env = append(env, "CHIDOLI_FAKE_BUILD_STDOUT="+c.stdout)
+			}
+			r := testRunner{kind: implCompiler, bin: bin, env: env}
 			checkErrSubstr(t, r.runLimitCase(t.TempDir(), c.tc), c.wantErr)
 		})
 	}
@@ -705,6 +715,18 @@ func TestRunLimitCheckCase(t *testing.T) {
 			t.Parallel()
 			r := testRunner{bin: bin, env: []string{"FAKE_ARGS=check " + tc.fileName, "FAKE_EXIT=" + f.exit, "FAKE_OUT=" + f.stdout, "FAKE_ERR=" + f.stderr}}
 			checkErrSubstr(t, r.runLimitCheckCase(t.TempDir(), tc), f.wantErr)
+		})
+	}
+	errTC := limitCase{name: "over", fileName: "limit_over.chi", src: []byte("fn main() {}\n"), expectErr: true, code: "E9001", line: 1, col: 1}
+	errDiag := "error[E9001] limit_over.chi:1:1: too many\n"
+	for _, f := range []struct{ name, exit, stdout, stderr, wantErr string }{
+		{"err_ok", "1", "", errDiag, ""},
+		{"err_stdout", "1", "x\n", errDiag, "expected empty stdout"},
+	} {
+		t.Run(f.name, func(t *testing.T) {
+			t.Parallel()
+			r := testRunner{bin: bin, env: []string{"FAKE_ARGS=check " + errTC.fileName, "FAKE_EXIT=" + f.exit, "FAKE_OUT=" + f.stdout, "FAKE_ERR=" + f.stderr}}
+			checkErrSubstr(t, r.runLimitCheckCase(t.TempDir(), errTC), f.wantErr)
 		})
 	}
 }
@@ -961,6 +983,9 @@ func (r testRunner) runLimitCheckCase(workDir string, tc limitCase) error {
 	if tc.expectErr {
 		if err := r.checkExecOK(res, 1, "check", nil); err != nil {
 			return err
+		}
+		if res.stdout != "" {
+			return errors.New(formatFailure("expected empty stdout", res, nil))
 		}
 		return checkLimitDiagnostics(res, tc)
 	}

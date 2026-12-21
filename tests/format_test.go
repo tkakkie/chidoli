@@ -90,7 +90,23 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 	if m := ruleLineRe.FindStringSubmatch(ruleLine); m == nil {
 		issues = append(issues, headerIssue{1, fmt.Sprintf("invalid rule header %q", ruleLine)})
 	} else {
-		hdr.mainSection, _ = strconv.Atoi(m[1])
+		ruleOK := true
+		for idx, item := range strings.Split(strings.TrimPrefix(ruleLine, "// rule: "), ", ") {
+			secStr, subStr, _ := strings.Cut(item, ".")
+			sec, err1 := strconv.Atoi(secStr)
+			_, err2 := strconv.Atoi(subStr)
+			if err1 != nil || err2 != nil {
+				issues = append(issues, headerIssue{1, fmt.Sprintf("invalid rule number %q in %q", item, ruleLine)})
+				ruleOK = false
+				break
+			}
+			if idx == 0 {
+				hdr.mainSection = sec
+			}
+		}
+		if !ruleOK {
+			hdr.mainSection = 0
+		}
 	}
 
 	if len(lines) < 2 {
@@ -105,15 +121,27 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 		m := expectCompileRe.FindStringSubmatch(expectLine)
 		hdr.kind = expectCompileError
 		hdr.code = m[1]
-		hdr.line, _ = strconv.Atoi(m[2])
-		hdr.column, _ = strconv.Atoi(m[3])
-		hdr.errors = append(hdr.errors, expectedError{code: hdr.code, line: hdr.line, column: hdr.column})
+		lineNum, err1 := strconv.Atoi(m[2])
+		colNum, err2 := strconv.Atoi(m[3])
+		if err1 != nil || err2 != nil {
+			issues = append(issues, headerIssue{2, fmt.Sprintf("invalid line or column in expect header %q", expectLine)})
+		} else {
+			hdr.line = lineNum
+			hdr.column = colNum
+			hdr.errors = append(hdr.errors, expectedError{code: hdr.code, line: hdr.line, column: hdr.column})
+		}
 	case expectStopRe.MatchString(expectLine):
 		m := expectStopRe.FindStringSubmatch(expectLine)
 		hdr.kind = expectStop
 		hdr.code = m[1]
-		hdr.line, _ = strconv.Atoi(m[2])
-		hdr.column, _ = strconv.Atoi(m[3])
+		lineNum, err1 := strconv.Atoi(m[2])
+		colNum, err2 := strconv.Atoi(m[3])
+		if err1 != nil || err2 != nil {
+			issues = append(issues, headerIssue{2, fmt.Sprintf("invalid line or column in expect header %q", expectLine)})
+		} else {
+			hdr.line = lineNum
+			hdr.column = colNum
+		}
 	default:
 		issues = append(issues, headerIssue{2, fmt.Sprintf("invalid expect header %q", expectLine)})
 	}
@@ -135,11 +163,18 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 				i++
 				continue
 			}
-			errLine, _ := strconv.Atoi(m[2])
-			errCol, _ := strconv.Atoi(m[3])
-			prev := hdr.errors[len(hdr.errors)-1]
-			if errLine < prev.line || (errLine == prev.line && errCol <= prev.column) {
-				issues = append(issues, headerIssue{i + 1, fmt.Sprintf("compile-error line %d column %d is out of order after line %d column %d", errLine, errCol, prev.line, prev.column)})
+			errLine, err1 := strconv.Atoi(m[2])
+			errCol, err2 := strconv.Atoi(m[3])
+			if err1 != nil || err2 != nil {
+				issues = append(issues, headerIssue{i + 1, fmt.Sprintf("invalid line or column in expect header %q", line)})
+				i++
+				continue
+			}
+			if len(hdr.errors) > 0 {
+				prev := hdr.errors[len(hdr.errors)-1]
+				if errLine < prev.line || (errLine == prev.line && errCol <= prev.column) {
+					issues = append(issues, headerIssue{i + 1, fmt.Sprintf("compile-error line %d column %d is out of order after line %d column %d", errLine, errCol, prev.line, prev.column)})
+				}
 			}
 			hdr.errors = append(hdr.errors, expectedError{code: m[1], line: errLine, column: errCol})
 			if len(hdr.errors) > maxReportedErrors {
@@ -373,6 +408,49 @@ func TestParseTestHeaderStdoutLines(t *testing.T) {
 				if got[k] != tc.wantLines[k] {
 					t.Fatalf("issue lines = %v (%v), want %v", got, issues, tc.wantLines)
 				}
+			}
+		})
+	}
+}
+
+func TestParseTestHeaderIntOverflow(t *testing.T) {
+	t.Parallel()
+	const big = "999999999999999999999999999999"
+	var twentyErrors strings.Builder
+	for line := 1; line <= maxReportedErrors; line++ {
+		fmt.Fprintf(&twentyErrors, "// expect: compile-error E3001 line %d column 1\n", line)
+	}
+	cases := []struct {
+		name     string
+		src      string
+		wantLine int
+		wantMsg  string
+	}{
+		{"rule_section", "// rule: " + big + ".1\n// expect: run\nfn main() {}\n", 1, `invalid rule number "` + big + `.1" in "// rule: ` + big + `.1"`},
+		{"rule_sub", "// rule: 1." + big + "\n// expect: run\nfn main() {}\n", 1, `invalid rule number "1.` + big + `" in "// rule: 1.` + big + `"`},
+		{"rule_second", "// rule: 1.1, " + big + ".1\n// expect: run\nfn main() {}\n", 1, `invalid rule number "` + big + `.1" in "// rule: 1.1, ` + big + `.1"`},
+		{"compile_line", "// rule: 1.1\n// expect: compile-error E3001 line " + big + " column 1\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: compile-error E3001 line ` + big + ` column 1"`},
+		{"compile_col", "// rule: 1.1\n// expect: compile-error E3001 line 1 column " + big + "\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: compile-error E3001 line 1 column ` + big + `"`},
+		{"compile_second_line", "// rule: 1.1\n// expect: compile-error E3001 line 1 column 1\n// expect: compile-error E3001 line " + big + " column 1\nfn main() {}\n", 3, `invalid line or column in expect header "// expect: compile-error E3001 line ` + big + ` column 1"`},
+		{"compile_second_col", "// rule: 1.1\n// expect: compile-error E3001 line 1 column 1\n// expect: compile-error E3001 line 2 column " + big + "\nfn main() {}\n", 3, `invalid line or column in expect header "// expect: compile-error E3001 line 2 column ` + big + `"`},
+		{"stop_line", "// rule: 1.1\n// expect: stop R0201 line " + big + " column 1\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: stop R0201 line ` + big + ` column 1"`},
+		{"stop_col", "// rule: 1.1\n// expect: stop R0201 line 1 column " + big + "\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: stop R0201 line 1 column ` + big + `"`},
+		{"more_errors", "// rule: 1.1\n" + twentyErrors.String() + "// more-errors: " + big + "\nfn main() {}\n", maxReportedErrors + 2, `invalid more-errors count "` + big + `"`},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, issues := parseTestHeader([]byte(tc.src))
+			found := false
+			for _, iss := range issues {
+				if iss.line == tc.wantLine && iss.msg == tc.wantMsg {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected issue on line %d with msg %q, got %v", tc.wantLine, tc.wantMsg, issues)
 			}
 		})
 	}

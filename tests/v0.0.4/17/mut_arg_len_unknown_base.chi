@@ -1,11 +1,14 @@
-// rule: 17.2, 3.7, 13.3
-// expect: compile-error E3001 line 3 column 9
-let n = missing
+// rule: 17.2, 3.7, 3.14, 13.3
+// expect: compile-error E3001 line 4 column 8
+struct S {
+    x: Missing
+    len: i64
+}
 
 fn f(x: mut i64) {}
 
-fn g(a: ref [2][2]i32) {
-    f(mut a[n].len)
+fn g(s: ref S) {
+    f(mut s.len)
 }
 
 fn main() {}

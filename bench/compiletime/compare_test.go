@@ -596,3 +596,57 @@ func TestCLinearityMissExitStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestJudgeThroughputExactScaledBoundary(t *testing.T) {
+	const (
+		cal = 173_000_173 * time.Nanosecond
+		ref = 173_000_000 * time.Nanosecond
+	)
+	m := feMetric{
+		bench: feBench{name: "Program/1000", family: "Program", lines: 1000},
+		obs:   []float64{5_000_005},
+	}
+	if status, missed := judgeThroughput(m, target1LinesPerSec, cal, ref); status != "pass" || missed {
+		t.Fatalf("exact boundary: got (%q, %v), want (pass, false)", status, missed)
+	}
+	m.obs = []float64{5_000_006}
+	if status, missed := judgeThroughput(m, target1LinesPerSec, cal, ref); status != "miss" || !missed {
+		t.Fatalf("1 ns slower than boundary: got (%q, %v), want (miss, true)", status, missed)
+	}
+	// Even number of runs: median of 5,000,005 and 5,000,005 is exact.
+	m.obs = []float64{5_000_005, 5_000_005}
+	if status, missed := judgeThroughput(m, target1LinesPerSec, cal, ref); status != "pass" || missed {
+		t.Fatalf("even runs at boundary: got (%q, %v), want (pass, false)", status, missed)
+	}
+}
+
+func TestDurationResultCalibrationChoice(t *testing.T) {
+	const (
+		target = 100 * time.Millisecond
+		ref    = 173 * time.Millisecond
+		cal    = 2 * ref
+		factor = 2.0
+	)
+	s := stats{med: float64(150 * time.Millisecond), iqr: float64(2 * time.Millisecond)}
+
+	r, it, missed := durationResult("display", "stable", s, target, false, cal, ref, factor)
+	if !missed || r.status != "miss" || it.Status != "miss" || it.Target != float64(target) {
+		t.Fatalf("unscaled: missed=%v row=%+v item=%+v, want miss against unscaled target", missed, r, it)
+	}
+
+	r, it, missed = durationResult("display", "stable", s, target, true, cal, ref, factor)
+	if missed || r.status != "pass" || it.Status != "pass" || it.Target != float64(2*target) {
+		t.Fatalf("scaled: missed=%v row=%+v item=%+v, want pass against 2x target", missed, r, it)
+	}
+
+	slow := stats{med: float64(2*target + 1), iqr: 0}
+	r, it, missed = durationResult("display", "stable", slow, target, true, cal, ref, factor)
+	if !missed || r.status != "miss" || it.Status != "miss" {
+		t.Fatalf("scaled over boundary: missed=%v row=%+v item=%+v, want miss", missed, r, it)
+	}
+
+	r, it, missed = durationResult("display", "stable", s, 0, true, cal, ref, factor)
+	if missed || r.status != "recorded" || r.target != "none" || it.Target != 0 {
+		t.Fatalf("zero target: missed=%v row=%+v item=%+v, want recorded/none", missed, r, it)
+	}
+}

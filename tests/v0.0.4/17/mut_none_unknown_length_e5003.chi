@@ -1,4 +1,4 @@
-// rule: 17.1, 5.14, 6.20, 13.3
+// rule: 17.2, 5.14, 6.20, 13.3
 // expect: compile-error E3001 line 4 column 9
 // expect: compile-error E5003 line 9 column 11
 let n = missing
