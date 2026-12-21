@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -37,7 +38,10 @@ import (
 //	not built  the changed package does not compile
 //	unclear    the time limit, a crash, or an end without a failed test
 //
-// The tests must pass in a copy without a fault first.
+// The tests must pass in a copy without a fault first. Each fault gets a
+// fresh copy, so nothing that a test leaves in one reaches the next. What a
+// test starts is stopped with it, if it stays in its process group; a run
+// that is itself killed (SIGKILL) needs scripts/tool supervise around it.
 type fault struct {
 	file        string // from the root of the repository, with slashes
 	line        int
@@ -84,6 +88,11 @@ func faults(args []string, out io.Writer) (int, error) {
 			return 2, fmt.Errorf("%s is given twice", name)
 		}
 		seen[name] = true
+		if real, err := filepath.EvalSymlinks(name); err != nil {
+			return 2, err
+		} else if real != filepath.Clean(name) {
+			return 2, fmt.Errorf("%s is reached through a link", name)
+		}
 		src, err := os.ReadFile(name)
 		if err != nil {
 			return 2, err
@@ -104,7 +113,9 @@ func faults(args []string, out io.Writer) (int, error) {
 		return 0, nil
 	}
 	start := time.Now()
-	if err := tryFaults(all, pkg, *match, time.Duration(*seconds)*time.Second, min(*jobs, len(all))); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := tryFaults(ctx, all, pkg, *match, time.Duration(*seconds)*time.Second, min(*jobs, len(all))); err != nil {
 		return 1, err
 	}
 	ends := map[string]int{}
@@ -170,10 +181,10 @@ func findFaults(name string, src []byte, lines [][2]int) ([]fault, error) {
 		return nil, err
 	}
 	var all []fault
-	at := func(p token.Pos) int { return fset.Position(p).Offset }
+	at := func(p token.Pos) int { return fset.PositionFor(p, false).Offset }
 	text := func(n ast.Node) string { return string(src[at(n.Pos()):at(n.End())]) }
 	add := func(from, to token.Pos, kind, with string) {
-		line := fset.Position(from).Line
+		line := fset.PositionFor(from, false).Line
 		in := len(lines) == 0
 		for _, r := range lines {
 			in = in || r[0] <= line && line <= r[1]
@@ -227,11 +238,10 @@ func findFaults(name string, src []byte, lines [][2]int) ([]fault, error) {
 				add(n.X.End(), n.Y.End(), "part of a condition left out", "")
 			}
 		case *ast.ReturnStmt:
-			if k := len(n.Results); k > 0 && returnsError(stack) && text(n.Results[k-1]) != "nil" {
-				// A call that gives all the results cannot be split.
-				if _, call := n.Results[0].(*ast.CallExpr); !call || k > 1 || results(stack) == 1 {
-					add(n.Results[k-1].Pos(), n.Results[k-1].End(), "error left out", "nil")
-				}
+			// Not a call that does something else too, which would be left out
+			// with its error.
+			if k := len(n.Results); k > 0 && returnsError(stack) && text(n.Results[k-1]) != "nil" && onlyError(n.Results[k-1]) {
+				add(n.Results[k-1].Pos(), n.Results[k-1].End(), "error left out", "nil")
 			}
 		}
 		return true
@@ -269,81 +279,81 @@ func returnsError(stack []ast.Node) bool {
 	return ok && t.Name == "error"
 }
 
-func results(stack []ast.Node) int {
-	n := 0
-	for _, f := range signature(stack) {
-		n += max(1, len(f.Names))
-	}
-	return n
+// onlyError reports whether e has no call but errors.New and fmt.Errorf.
+func onlyError(e ast.Expr) bool {
+	only := true
+	ast.Inspect(e, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			f, ok := c.Fun.(*ast.SelectorExpr)
+			var from *ast.Ident
+			if ok {
+				from, ok = f.X.(*ast.Ident)
+			}
+			only = only && ok && (from.Name == "errors" && f.Sel.Name == "New" || from.Name == "fmt" && f.Sel.Name == "Errorf")
+		}
+		return only
+	})
+	return only
 }
 
-// tryFaults sets the end of each fault. Each of the jobs works in a copy.
-func tryFaults(all []fault, pkg, match string, limit time.Duration, jobs int) error {
+// tryFaults sets the end of each fault.
+func tryFaults(ctx context.Context, all []fault, pkg, match string, limit time.Duration, jobs int) error {
 	dir, err := os.MkdirTemp("", "chidoli-faults")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	next := make(chan *fault)
-	failed := make(chan error, jobs)
+	c := faultCopy{ctx: ctx, pkg: pkg, match: match, limit: limit}
+	if end, detail := c.try(filepath.Join(dir, "none"), nil); end != unnoticed {
+		return fmt.Errorf("without a fault: %s: %s", end, detail)
+	}
+	next := make(chan int)
 	var wg sync.WaitGroup
-	for j := range jobs {
+	for range jobs {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			c := faultCopy{root: filepath.Join(dir, strconv.Itoa(j)), pkg: pkg, match: match, limit: limit}
-			err := copyRepository(c.root)
-			if err == nil && j == 0 {
-				if end, detail := c.test(); end != unnoticed {
-					err = fmt.Errorf("without a fault: %s: %s", end, detail)
-				}
-			}
-			failed <- err
-			if err != nil {
-				return
-			}
-			for x := range next {
-				if err := c.try(x); err != nil {
-					x.end, x.detail = unclear, err.Error()
-				}
+			for i := range next {
+				all[i].end, all[i].detail = c.try(filepath.Join(dir, strconv.Itoa(i)), &all[i])
 			}
 		}()
 	}
-	for range jobs {
-		err = errors.Join(err, <-failed)
-	}
-	if err == nil {
-		for i := range all {
-			next <- &all[i]
-		}
+	for i := range all {
+		next <- i
 	}
 	close(next)
 	wg.Wait()
-	return err
+	return ctx.Err()
 }
 
-// copyRepository copies the files that git tracks or would add.
-func copyRepository(to string) error {
+// copyRepository copies the files that git tracks or would add. It writes
+// through root, which no link in the copy leads out of.
+func copyRepository(root *os.Root) error {
 	list, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
 	if err != nil {
 		return fmt.Errorf("git ls-files: %w", err)
 	}
 	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
+		// Tracked, but deleted in the worktree, or in a directory that a
+		// link has replaced there.
+		dir, err := filepath.EvalSymlinks(filepath.Dir(name))
+		if errors.Is(err, os.ErrNotExist) || err == nil && dir != filepath.Dir(name) {
+			continue
+		}
 		info, err := os.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
-			continue // deleted in the worktree
+			continue
 		}
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(to, name)
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			link, err := os.Readlink(name)
 			if err == nil {
-				err = os.Symlink(link, target)
+				err = root.Symlink(link, name)
 			}
 			if err != nil {
 				return err
@@ -354,7 +364,7 @@ func copyRepository(to string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(target, data, info.Mode().Perm()|0o600); err != nil {
+		if err := root.WriteFile(name, data, info.Mode().Perm()|0o600); err != nil {
 			return err
 		}
 	}
@@ -362,38 +372,82 @@ func copyRepository(to string) error {
 }
 
 type faultCopy struct {
-	root, pkg, match string
-	limit            time.Duration
+	ctx        context.Context
+	pkg, match string
+	limit      time.Duration
 }
 
-func (c faultCopy) try(x *fault) error {
-	path := filepath.Join(c.root, filepath.FromSlash(x.file))
-	src, err := os.ReadFile(path)
+// try makes a copy at path with the fault x, if any, runs the tests there
+// and removes the copy.
+func (c faultCopy) try(path string, x *fault) (end, detail string) {
+	defer os.RemoveAll(path)
+	if c.ctx.Err() != nil {
+		return unclear, "stopped"
+	}
+	err := os.Mkdir(path, 0o700)
+	if err == nil {
+		err = c.prepare(path, x)
+	}
+	if err != nil {
+		return unclear, err.Error()
+	}
+	return c.test(path, x == nil)
+}
+
+func (c faultCopy) prepare(path string, x *fault) error {
+	root, err := os.OpenRoot(path)
 	if err != nil {
 		return err
 	}
-	changed := string(src[:x.from]) + x.text + string(src[x.to:])
-	if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+	defer root.Close()
+	if err := copyRepository(root); err != nil || x == nil {
 		return err
 	}
-	x.end, x.detail = c.test()
-	return os.WriteFile(path, src, 0o600)
+	src, err := root.ReadFile(x.file)
+	if err != nil {
+		return err
+	}
+	if string(src[min(x.from, len(src)):min(x.to, len(src))]) != x.old {
+		return errors.New("the file changed meanwhile")
+	}
+	return root.WriteFile(x.file, []byte(string(src[:x.from])+x.text+string(src[x.to:])), 0o600)
 }
 
-var failedTest = regexp.MustCompile(`(?m)^\s*--- FAIL: (\S+)`)
-var crash = regexp.MustCompile(`(?m)^(?:panic|fatal error): .*`)
-var failMessage = regexp.MustCompile(`(?m)^\s+\S+_test\.go:\d+: .*`)
+var (
+	failedTest  = regexp.MustCompile(`^\s*--- FAIL: (\S+)`)
+	failMessage = regexp.MustCompile(`^\s+\S+_test\.go:\d+: `)
+	crash       = regexp.MustCompile(`(?m)^(?:panic|fatal error): .*`)
+)
 
-// test builds the tests of the package and runs those that match.
-func (c faultCopy) test() (end, detail string) {
-	dir := filepath.Join(c.root, c.pkg)
-	program := filepath.Join(c.root, "faults.test")
-	os.Remove(program)
+// firstFailure returns the first failed test that has a message, with it;
+// a test comes before its subtests, which hold the messages. Without any, it
+// returns the first failed test, or "".
+func firstFailure(output string) string {
+	first, last := "", ""
+	for _, line := range strings.Split(output, "\n") {
+		if m := failedTest.FindStringSubmatch(line); m != nil {
+			last = m[1]
+			if first == "" {
+				first = last
+			}
+		} else if last != "" && failMessage.MatchString(line) {
+			return oneLine(last + ": " + line)
+		}
+	}
+	return first
+}
+
+// test builds the tests of the package in the copy and runs those that
+// match. With list it first sees that some do.
+func (c faultCopy) test(path string, list bool) (end, detail string) {
+	dir := filepath.Join(path, c.pkg)
+	program := filepath.Join(path, "faults.test")
 	// Not limited like the tests: a slow build says nothing about the fault.
-	output, err := runLimited(dir, 10*time.Minute, "go", "test", "-c", "-vet=off", "-o", program, ".")
+	output, err := runLimited(c.ctx, dir, 10*time.Minute, "go", "test", "-c", "-vet=off", "-o", program, ".")
+	var exit *exec.ExitError
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return unclear, "the build reached the time limit"
+		if !errors.As(err, &exit) {
+			return unclear, "the build: " + err.Error()
 		}
 		for _, line := range strings.Split(output, "\n") {
 			if line != "" && !strings.HasPrefix(line, "#") {
@@ -405,27 +459,37 @@ func (c faultCopy) test() (end, detail string) {
 	if _, err := os.Stat(program); err != nil {
 		return unclear, "the package has no tests"
 	}
-	output, err = runLimited(dir, c.limit, program, "-test.run", c.match, "-test.count=1", "-test.timeout=0", "-test.failfast")
-	switch test := failedTest.FindStringSubmatch(output); {
-	case errors.Is(err, context.DeadlineExceeded):
-		return unclear, "the tests reached the time limit"
-	case strings.Contains(output, "no tests to run"):
-		return unclear, "no test matches"
+	if list {
+		top, _, _ := strings.Cut(c.match, "/")
+		output, err := runLimited(c.ctx, dir, c.limit, program, "-test.list", top)
+		if err != nil {
+			return unclear, "the list of the tests: " + err.Error()
+		}
+		if !regexp.MustCompile(`(?m)^(Test|Fuzz|Example)`).MatchString(output) {
+			return unclear, "no test matches"
+		}
+	}
+	output, err = runLimited(c.ctx, dir, c.limit, program, "-test.run", c.match, "-test.count=1", "-test.timeout=0", "-test.failfast")
+	switch {
 	case err == nil:
 		return unnoticed, ""
-	case crash.MatchString(output):
+	case errors.Is(err, context.DeadlineExceeded):
+		return unclear, "the tests reached the time limit"
+	case !errors.As(err, &exit):
+		return unclear, err.Error()
+	case exit.ExitCode() == 1 && firstFailure(output) != "":
+		return noticed, firstFailure(output)
+	case exit.ExitCode() == 2 && crash.MatchString(output):
 		return unclear, "crash: " + oneLine(crash.FindString(output))
-	case test == nil:
-		return unclear, "no failed test: " + err.Error()
 	default:
-		return noticed, oneLine(test[1] + ": " + failMessage.FindString(output))
+		return unclear, "no failed test: " + err.Error()
 	}
 }
 
-// runLimited runs a command and stops it, with what it started in its
-// process group, at the limit.
-func runLimited(dir string, limit time.Duration, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+// runLimited runs a command, at most until the limit or the end of ctx, and
+// then stops whatever is left in its process group.
+func runLimited(ctx context.Context, dir string, limit time.Duration, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
@@ -435,6 +499,10 @@ func runLimited(dir string, limit time.Duration, name string, args ...string) (s
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
 	err := cmd.Run()
+	if cmd.Process != nil {
+		// Also after an ordinary end; no such group is no error here.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if ctx.Err() != nil {
 		return output.String(), ctx.Err()
 	}

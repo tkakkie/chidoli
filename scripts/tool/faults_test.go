@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -88,7 +87,6 @@ func TestFindFaults(t *testing.T) {
 		"26: limit moved by one: >= -> >",
 		"26: part of a condition left out: && x == 1 -> nothing",
 		`29: error left out: errors.New("one") -> nil`,
-		"33: error left out: one() -> nil",
 		"37: error left out: err -> nil",
 	}
 	if !slices.Equal(got, want) {
@@ -97,6 +95,10 @@ func TestFindFaults(t *testing.T) {
 	some, err := findFaults("p.go", []byte(faultySource), [][2]int{{12, 13}, {29, 29}})
 	if err != nil || len(some) != 3 || some[0].line != 12 || some[1].line != 13 || some[2].line != 29 {
 		t.Errorf("in some lines: %v, %v", some, err)
+	}
+	moved, err := findFaults("p.go", []byte("package p\n\n//line other.go:100\nfunc f() { g() }\n"), [][2]int{{4, 4}})
+	if err != nil || len(moved) != 1 || moved[0].line != 4 {
+		t.Errorf("after a line directive: %v, %v", moved, err)
 	}
 	if _, err := findFaults("p.go", []byte("package"), nil); err == nil {
 		t.Error("a file that cannot be read as Go has no error")
@@ -295,24 +297,151 @@ func TestFaultsRefused(t *testing.T) {
 	}
 }
 
-// The limit also ends what the command started, and does not wait for it.
+// What a command started ends with it: at the limit, at the end of the
+// context, and when the command ends by itself.
 func TestRunLimitedEndsChildren(t *testing.T) {
-	dir := t.TempDir()
-	start := time.Now()
-	_, err := runLimited(dir, time.Second, "sh", "-c", "sleep 30 & echo $! > child; wait")
-	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 4*time.Second {
-		t.Errorf("%v after %v", err, time.Since(start))
+	const child = "while :; do echo x >> beat; sleep 0.1; done"
+	for _, c := range []struct {
+		name, command string
+		limit         time.Duration
+		cancel        bool
+		want          error
+	}{
+		{"limit", "(" + child + ") & wait", time.Second, false, context.DeadlineExceeded},
+		{"context", "(" + child + ") & wait", time.Hour, true, context.Canceled},
+		{"own end", "(" + child + ") >/dev/null 2>&1 & sleep 0.5", time.Hour, false, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if c.cancel {
+				time.AfterFunc(time.Second, cancel)
+			}
+			if _, err := runLimited(ctx, dir, c.limit, "sh", "-c", c.command); !errors.Is(err, c.want) {
+				t.Errorf("%v, want %v", err, c.want)
+			}
+			size := func() int64 {
+				info, err := os.Stat(filepath.Join(dir, "beat"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return info.Size()
+			}
+			time.Sleep(200 * time.Millisecond)
+			before := size()
+			time.Sleep(time.Second)
+			if after := size(); before == 0 || after != before {
+				t.Errorf("the child still writes: %d, then %d bytes", before, after)
+			}
+		})
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "child"))
-	pid, err2 := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || err2 != nil {
-		t.Fatal(err, err2)
+}
+
+// Nothing is written outside the copies, whatever links the worktree has,
+// and a copy has what git tracks, also if it is ignored.
+func TestCopyRepository(t *testing.T) {
+	dir := faultyRepository(t, "package p\n", "package p\n")
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "file"), []byte("outside"), 0o644)
+	os.MkdirAll("gone", 0o755)
+	os.WriteFile("gone/file", []byte("tracked"), 0o644)
+	os.WriteFile("kept", []byte("deleted"), 0o644)
+	if out, err := exec.Command("git", "add", "-f", ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
-	for range 50 {
-		if syscall.Kill(pid, 0) != nil {
-			return
+	os.Remove("kept")
+	os.RemoveAll("gone")
+	if err := errors.Join(os.Symlink(outside, "gone"), os.Symlink(filepath.Join(dir, "p/p.go"), "p/link.go")); err != nil {
+		t.Fatal(err)
+	}
+	to := t.TempDir()
+	root, err := os.OpenRoot(to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	if err := copyRepository(root); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(outside, "file")); string(data) != "outside" {
+		t.Errorf("a file outside is now %q", data)
+	}
+	if data, _ := os.ReadFile(filepath.Join(to, "secret")); string(data) != "x" {
+		t.Errorf("a tracked file that is ignored: %q", data)
+	}
+	if _, err := os.Lstat(filepath.Join(to, "kept")); err == nil {
+		t.Error("a deleted file is copied")
+	}
+	if status, _, err := runFaults(t, "p", "p/link.go"); status != 2 || err == nil || !strings.Contains(err.Error(), "through a link") {
+		t.Errorf("a link as the target: %d, %v", status, err)
+	}
+}
+
+func TestFirstFailure(t *testing.T) {
+	for _, c := range []struct{ output, want string }{
+		{"", ""},
+		{"    a_test.go:1: no header\n", ""},
+		{"--- FAIL: TestA (0.00s)\n", "TestA"},
+		{"--- FAIL: TestA (0.00s)\n    a_test.go:1: bad\n--- FAIL: TestB (0.00s)\n    a_test.go:2: worse\n", "TestA: a_test.go:1: bad"},
+		{"noise\n--- FAIL: TestA (0.00s)\n    --- FAIL: TestA/x (0.00s)\n        a_test.go:3: here\n", "TestA/x: a_test.go:3: here"},
+	} {
+		if got := firstFailure(c.output); got != c.want {
+			t.Errorf("%q: %q, want %q", c.output, got, c.want)
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
-	t.Errorf("process %d still runs", pid)
+}
+
+// What a test prints does not decide the end, and what it leaves in a copy
+// does not reach the next.
+func TestFaultsApart(t *testing.T) {
+	const source = "package p\n\nfunc f(n int) bool { return n > 1 }\n\nfunc g(n int) bool { return n > 1 }\n"
+	faultyRepository(t, source, `package p
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestF(t *testing.T) {
+	fmt.Println("testing: warning: no tests to run")
+	fmt.Println("panic: not really")
+	if _, err := os.Stat("mark"); err == nil {
+		t.Fatal("the mark of another run")
+	}
+	os.WriteFile("mark", nil, 0o600)
+	if f(1) {
+		t.Error("no tests to run")
+	}
+	g(1)
+}
+`)
+	status, out, err := runFaults(t, "-jobs", "1", "p", "p/p.go")
+	if status != 0 || err != nil || !strings.Contains(out, "TestF: p_test.go:17: no tests to run\n") || !strings.Contains(out, "2 faults: 1 noticed, 1 unnoticed, 0 not built, 0 unclear; ") {
+		t.Errorf("%d, %v\n%s", status, err, out)
+	}
+}
+
+func TestFaultsStopped(t *testing.T) {
+	faultyRepository(t, "package p\n\nfunc f(n int) bool { return n > 1 }\n", "package p\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc TestF(t *testing.T) {\n\tos.WriteFile(os.Getenv(\"STARTED\"), nil, 0o600)\n\tf(1)\n\ttime.Sleep(time.Hour)\n}\n")
+	scratch, started := t.TempDir(), filepath.Join(t.TempDir(), "started")
+	t.Setenv("TMPDIR", scratch)
+	t.Setenv("STARTED", started)
+	go func() {
+		for range 600 {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		syscall.Kill(os.Getpid(), syscall.SIGTERM)
+	}()
+	status, out, err := runFaults(t, "-seconds", "3600", "p", "p/p.go")
+	if status != 1 || err == nil || !strings.Contains(err.Error(), "canceled") || out != "" {
+		t.Errorf("%d, %v\n%s", status, err, out)
+	}
+	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
+		t.Errorf("left behind: %v, %v", left, err)
+	}
 }
