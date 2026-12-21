@@ -90,12 +90,12 @@ func (d resultsDirectory) checkOutput(path, resolved string) error {
 }
 
 func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.FileInfo) error {
-	if d.configured == "" {
+	if d.path == "" {
 		return nil
 	}
-	// Creating an output can make the configured path resolve to it, for
+	// Creating an output can make the results path resolve to it, for
 	// example through a case alias on a case-insensitive file system.
-	info, err := os.Stat(d.configured)
+	info, err := os.Stat(d.path)
 	if errors.Is(err, os.ErrNotExist) {
 		// A missing name rules out a case alias on a case-sensitive file system.
 		return nil
@@ -108,10 +108,13 @@ func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.Fil
 		if resolved == "" {
 			resolved, _ = resolvePath(path)
 		}
-		if resolved != "" && strings.EqualFold(filepath.Base(resolved), filepath.Base(d.path)) {
+		outputName, resultsName := filepath.Base(resolved), filepath.Base(d.path)
+		if resolved != "" && strings.EqualFold(outputName, resultsName) {
+			dir := filepath.Dir(d.path)
 			parent, parentErr := os.Stat(filepath.Dir(resolved))
-			configuredParent, configuredErr := os.Stat(filepath.Dir(d.path))
-			if parentErr == nil && configuredErr == nil && os.SameFile(parent, configuredParent) {
+			resultsParent, resultsErr := os.Stat(dir)
+			if parentErr == nil && resultsErr == nil && os.SameFile(parent, resultsParent) &&
+				!distinctResultsEntries(dir, outputName, resultsName) {
 				return resultsOutputConflict(path)
 			}
 		}
@@ -122,6 +125,32 @@ func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.Fil
 	}
 	d.info = info
 	return d.checkOutput(path, resolved)
+}
+
+// Reading names does not require permission to stat either entry. Both
+// spellings can appear in the same directory only if they are distinct entries.
+func distinctResultsEntries(dir, outputName, resultsName string) bool {
+	if outputName == resultsName {
+		return false
+	}
+	parent, err := os.Open(dir)
+	if err != nil {
+		return false
+	}
+	defer parent.Close()
+	var output, results bool
+	for err == nil {
+		var names []string
+		names, err = parent.Readdirnames(128)
+		for _, name := range names {
+			output = output || name == outputName
+			results = results || name == resultsName
+			if output && results {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func resultsOutputConflict(path string) error {

@@ -398,12 +398,7 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 			defer cleanupFile.Close()
 		}
 		if err != nil {
-			file := cleanupFile
-			if file == nil && writerOpen {
-				// An inherited ACL can prevent reopening the file for reading.
-				file = temp
-			}
-			if removeErr := removeCreatedFile(temp.Name(), identity, file, false); removeErr != nil {
+			if removeErr := removeReplacement(temp, identity, cleanupFile, writerOpen); removeErr != nil {
 				fallback, err = false, errors.Join(err, removeErr)
 			}
 		}
@@ -444,6 +439,10 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 		}
 	}
 	// Close the writer before publishing so the executable can run immediately.
+	identity, err = statReplacement(temp)
+	if err != nil {
+		return false, err
+	}
 	writerOpen = false
 	if err := temp.Close(); err != nil {
 		return false, err
@@ -452,10 +451,13 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EBUSY), err
 }
 
-var openReplacementForCleanup = os.OpenFile
+var (
+	openReplacementForCleanup = os.OpenFile
+	statReplacement           = (*os.File).Stat
+)
 
 func replacementIdentity(temp *os.File) (os.FileInfo, *os.File, error) {
-	identity, err := temp.Stat()
+	identity, err := statReplacement(temp)
 	if err != nil || runtime.GOOS != "darwin" {
 		return identity, nil, err
 	}
@@ -469,12 +471,26 @@ func replacementIdentity(temp *os.File) (os.FileInfo, *os.File, error) {
 	if err != nil {
 		return identity, nil, nil
 	}
-	info, err := file.Stat()
+	info, err := statReplacement(file)
 	if err == nil && os.SameFile(info, identity) {
 		return identity, file, nil
 	}
 	file.Close()
 	return identity, nil, nil
+}
+
+func removeReplacement(temp *os.File, identity os.FileInfo, cleanupFile *os.File, writerOpen bool) error {
+	if writerOpen {
+		// The first write can change the inode on FAT volumes. Refresh it
+		// through the writer even if the write failed after writing some bytes.
+		var err error
+		identity, err = statReplacement(temp)
+		if err != nil {
+			return err
+		}
+		cleanupFile = temp
+	}
+	return removeCreatedFile(temp.Name(), identity, cleanupFile, false)
 }
 
 func removeCreatedFile(path string, identity os.FileInfo, file *os.File, emptyOnly bool) error {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 func TestFormatCleansReplacementOnInterrupt(t *testing.T) {
 	dir := t.TempDir()
+	changeReplacementIdentityOnWrite(t, dir)
 	const unformatted = "fn main(){}\n"
 	path := testFile(t, filepath.Join(dir, "main.chi"), unformatted, 0600)
 	info, err := os.Stat(path)
@@ -18,9 +20,41 @@ func TestFormatCleansReplacementOnInterrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch := make(chan os.Signal, 1)
-	ch <- syscall.SIGHUP
+	oldWrite := writeFormatReplacement
+	t.Cleanup(func() { writeFormatReplacement = oldWrite })
+	writeFormatReplacement = func(file *os.File, data []byte) (int, error) {
+		n, err := file.Write(data)
+		ch <- syscall.SIGHUP
+		return n, err
+	}
 	if code := formatSource(options{source: path}, []byte(unformatted), info, io.Discard, ch); code != 129 {
 		t.Errorf("exit %d, want 129", code)
+	}
+	requireFileContents(t, path, unformatted)
+	requireNoFormatReplacement(t, dir)
+}
+
+// Rule 16.4 removes the new file after a partial write changes its file number.
+func TestFormatCleansReplacementAfterWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	changeReplacementIdentityOnWrite(t, dir)
+	oldWrite := writeFormatReplacement
+	t.Cleanup(func() { writeFormatReplacement = oldWrite })
+	writeFormatReplacement = func(file *os.File, data []byte) (int, error) {
+		n, err := file.Write(data[:1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n, syscall.ENOSPC
+	}
+	const unformatted = "fn main(){}\n"
+	path := testFile(t, filepath.Join(dir, "main.chi"), unformatted, 0600)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceSource(path, info, []byte("fn main() {}\n"), nil); !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("replaceSource returned %v, want ENOSPC", err)
 	}
 	requireFileContents(t, path, unformatted)
 	requireNoFormatReplacement(t, dir)
