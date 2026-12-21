@@ -152,39 +152,58 @@ func TestRunnerFactorAndScaleTarget(t *testing.T) {
 }
 
 func TestMissedThreeInARow(t *testing.T) {
+	const (
+		bytesLin   = "1: Front-end bytes linearity (max growth/r)"
+		throughput = "1: Front-end throughput (Program 1,000)"
+	)
 	cur := []jsonItem{
-		{Name: "a", Status: "miss"},
+		{Name: feTimeLinearityItem, Status: "miss"},
+		{Name: bytesLin, Status: "miss"},
+		{Name: throughput, Status: "miss"},
 		{Name: "b", Status: "miss"},
 		{Name: "c", Status: "pass"},
-		{Name: "d", Status: "miss"},
 		{Name: "e", Status: "miss"},
 	}
 	prev1 := jsonReport{Items: []jsonItem{
-		{Name: "a", Status: "miss"},
+		{Name: feTimeLinearityItem, Status: "miss"},
+		{Name: bytesLin, Status: "miss"},
+		{Name: throughput, Status: "miss"},
 		{Name: "b", Status: "pass"},
 		{Name: "c", Status: "miss"},
-		{Name: "d", Status: "miss"},
 		// "e" absent from prev1
 	}}
 	prev2 := jsonReport{Items: []jsonItem{
-		{Name: "a", Status: "miss"},
+		{Name: feTimeLinearityItem, Status: "miss"},
+		{Name: bytesLin, Status: "miss"},
+		{Name: throughput, Status: "miss"},
 		{Name: "b", Status: "miss"},
 		{Name: "c", Status: "miss"},
-		{Name: "d", Status: "miss"},
 		{Name: "e", Status: "miss"},
 	}}
-	want := []string{"a", "d"}
-	if got := missedThreeInARow(cur, prev1, prev2); !reflect.DeepEqual(got, want) {
-		t.Fatalf("missedThreeInARow(prev1, prev2) = %v, want %v", got, want)
+	wantMissed := []string{bytesLin, throughput}
+	wantConfirm := []string{feTimeLinearityItem}
+	gotMissed, gotConfirm := missedThreeInARow(cur, prev1, prev2)
+	if !reflect.DeepEqual(gotMissed, wantMissed) || !reflect.DeepEqual(gotConfirm, wantConfirm) {
+		t.Fatalf("missedThreeInARow(prev1, prev2) = (%v, %v), want (%v, %v)", gotMissed, gotConfirm, wantMissed, wantConfirm)
 	}
 	// Order of previous files must not matter.
-	if got := missedThreeInARow(cur, prev2, prev1); !reflect.DeepEqual(got, want) {
-		t.Fatalf("missedThreeInARow(prev2, prev1) = %v, want %v", got, want)
+	gotMissed, gotConfirm = missedThreeInARow(cur, prev2, prev1)
+	if !reflect.DeepEqual(gotMissed, wantMissed) || !reflect.DeepEqual(gotConfirm, wantConfirm) {
+		t.Fatalf("missedThreeInARow(prev2, prev1) = (%v, %v), want (%v, %v)", gotMissed, gotConfirm, wantMissed, wantConfirm)
 	}
-	// Empty result must be non-nil empty slice.
-	empty := missedThreeInARow([]jsonItem{{Name: "a", Status: "pass"}}, prev1, prev2)
-	if empty == nil || len(empty) != 0 {
-		t.Fatalf("expected non-nil empty slice, got %#v", empty)
+	// Missed only twice appears in neither list.
+	twicePrev1 := jsonReport{Items: []jsonItem{
+		{Name: feTimeLinearityItem, Status: "pass"},
+		{Name: bytesLin, Status: "pass"},
+	}}
+	gotMissed, gotConfirm = missedThreeInARow(cur, twicePrev1, prev2)
+	if len(gotMissed) != 0 || len(gotConfirm) != 0 {
+		t.Fatalf("missed only twice: got (%v, %v), want both empty", gotMissed, gotConfirm)
+	}
+	// Empty results must be non-nil empty slices.
+	emptyMissed, emptyConfirm := missedThreeInARow([]jsonItem{{Name: feTimeLinearityItem, Status: "pass"}}, prev1, prev2)
+	if emptyMissed == nil || len(emptyMissed) != 0 || emptyConfirm == nil || len(emptyConfirm) != 0 {
+		t.Fatalf("expected non-nil empty slices, got (%#v, %#v)", emptyMissed, emptyConfirm)
 	}
 }
 
@@ -406,11 +425,14 @@ func TestJSONReadWrite(t *testing.T) {
 	if !strings.Contains(string(raw), `"missed_three_in_a_row": []`) {
 		t.Fatalf("expected empty JSON array for missed_three_in_a_row, got:\n%s", raw)
 	}
+	if !strings.Contains(string(raw), `"confirm_on_reference": []`) {
+		t.Fatalf("expected empty JSON array for confirm_on_reference, got:\n%s", raw)
+	}
 	got, err := readJSON(path)
 	if err != nil {
 		t.Fatalf("readJSON: %v", err)
 	}
-	if got.CalibrationNS != in.CalibrationNS || got.Factor != in.Factor || len(got.Items) != 1 || len(got.MissedThreeInARow) != 0 {
+	if got.CalibrationNS != in.CalibrationNS || got.Factor != in.Factor || len(got.Items) != 1 || len(got.MissedThreeInARow) != 0 || len(got.ConfirmOnReference) != 0 {
 		t.Fatalf("round-trip mismatch: %+v", got)
 	}
 
