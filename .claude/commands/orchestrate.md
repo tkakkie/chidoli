@@ -29,9 +29,10 @@ report. 2: stop and report.
 For every pass:
 
 0. Act as the App (see "GitHub identity" in `docs/workflow.md`): every
-   write of the App goes through `scripts/as-app.sh <token> -- gh ...`, and
-   its pushes through `scripts/as-app.sh <token> -- push <branch>`
-   (`--budget` before `--` as above), from the repository root; push before
+   write of the App goes through `scripts/as-app.sh <token> -- <command>`
+   (`--budget` before `--` as above), from the repository root: `gh ...`,
+   `push <branch>` or, for `Tally:` lines, `comment <n> <file>`
+   ("Records" in `review-tiers.md`). Push before
    `gh pr create --head <branch>`. It runs `run` itself and mints a fresh
    token each time; never print or export one. The maintainer's login is
    only for reads, `gh project` commands, the board's GraphQL mutations,
