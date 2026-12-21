@@ -1352,13 +1352,16 @@ mkdir -p "$hb/scripts" "$hb/home" "$hb/w/tests/v0.0.4/05" "$hb/w/tests/$hv/05" "
 # with BROKEN=1 nothing runs. The real sandbox is tested below.
 cat > "$hb/scripts/isolate.sh" <<'STUB'
 #!/bin/sh
-if [ "$1 $5" = "--read-only --" ] && [ "$6" != /bin/sh ]; then shift 5; exec "$@"; fi
-[ "$1 $2 $5 $6 $7" = "--read-only codex -- /bin/sh -c" ] && [ $# -eq 11 ] || exit 9
+hm=write
+if [ "$1" = --read-only ]; then hm=review; shift; fi
+if [ "$4" = -- ] && [ "$5" != /bin/sh ]; then shift 4; exec "$@"; fi
+[ "$1 $4 $5 $6" = "codex -- /bin/sh -c" ] && [ $# -eq 10 ] || exit 9
+[ -z "${PROBE_LOG:-}" ] || echo "$hm $2 $3" > "$PROBE_LOG"
 [ -z "${BROKEN:-}" ] || exit 2
 f=/nonexistent/file; d=/nonexistent
-[ "${OPEN:-}" != file ] || f="${10}"
-[ "${OPEN:-}" != list ] || d="${11}"
-exec /bin/sh -c "$8" "$9" "$f" "$d"
+[ "${OPEN:-}" != file ] || f="$9"
+[ "${OPEN:-}" != list ] || d="${10}"
+exec /bin/sh -c "$7" "$8" "$f" "$d"
 STUB
 chmod +x "$hb/scripts/isolate.sh"
 hq() { git -C "$hb/w" "$@" >/dev/null 2>&1; }
@@ -1395,6 +1398,8 @@ echo "${hp[0]#tests/}" >> "$hb/w/interp/conformance.txt"
 expect 1 "held-back: take refuses a program that a list names" H take 0 - "$hb/w"
 hq checkout interp/conformance.txt
 hz=$(printf '%064d' 0)
+mkdir "$hb/gbin"; printf '#!/bin/sh\ncase " $* " in *" grep "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$hb/gbin/git"; chmod +x "$hb/gbin/git"
+expect 1 "held-back: take refuses a worktree that cannot be searched" env HOME="$hb/home" PATH="$hb/gbin:$PATH" "$hb/scripts/held-back.sh" take 0 - "$hb/w"
 expect 1 "held-back: take refuses a status that the store has not" H take 1 "$hz" "$hb/w"
 [ ! -e "$hs" ] && ok "held-back: a refused take makes nothing" || bad "held-back: a refused take makes nothing"
 h1=$(H take 0 - "$hb/w" || true)
@@ -1424,7 +1429,11 @@ echo mine > "$hb/w/${hp[1]}"
 expect 1 "held-back: give overwrites nothing" H give $h1 "$hb/w"
 [ "$(cat "$hb/w/${hp[1]}")" = mine ] && [ ! -e "$hb/w/${hp[0]}" ] && ok "held-back: a refused give copies nothing" || bad "held-back: a refused give copies nothing"
 rm "$hb/w/${hp[1]}"
-expect 0 "held-back: give" H give $h1 "$hb/w"
+# A give that stopped after one program, and in the middle of another.
+mkdir -p "$hb/w/${hp[0]%/*}"
+echo "// ${hp[0]}" > "$hb/w/${hp[0]}"; echo half > "$hb/w/${hp[1]}.part"
+expect 0 "held-back: give, run again" H give $h1 "$hb/w"
+[ ! -e "$hb/w/${hp[1]}.part" ] && ok "held-back: and leaves no part" || bad "held-back: and leaves no part"
 [ "$(cat "$hb/w/${hp[0]}")" = "// ${hp[0]}" ] && [ "$(cat "$hb/w/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
 # One is changed, one is new, and one that the worktree lacks stays.
 rm "$hb/w/${hp[1]}"; echo better > "$hb/w/${hp[0]}"; echo new > "$hb/w/${hp[4]}"
@@ -1468,21 +1477,35 @@ echo x > "$hb/prompt"
 printf '#!/bin/sh\ntouch "%s"\n' "$hb/ran" > "$hb/bin-codex"; chmod +x "$hb/bin-codex"; mkdir "$hb/abin"; mv "$hb/bin-codex" "$hb/abin/codex"; cp "$hb/abin/codex" "$hb/abin/agy"
 hrun() { # hrun <agent> [VAR=value...]
   local a="$1"; shift; rm -f "$hb/ran"
-  env HOME="$hb/home" PATH="$hb/abin:$PATH" CHIDOLI_RUN_LOG="$hb/runs.tsv" "$@" "$hb/scripts/run-agent.sh" "$a" m review "$hb/w" "$hb/prompt" "$hb/aout"
+  env HOME="$hb/home" PATH="$hb/abin:$PATH" CHIDOLI_RUN_LOG="$hb/runs.tsv" "$@" "$hb/scripts/run-agent.sh" "$a" m "$hmode" "$hb/run" "$hb/prompt" "$hb/aout"
 }
-for ha in "" "$h1" "3 $hz" "2" "0 -"; do
-  [ "$ha" = "$h1" ] && hv2="$h1 x" || hv2="$ha"
-  expect 5 "held-back: no Codex run with the status \"${hv2%% *}\"" hrun codex CHIDOLI_HELD_BACK_STATUS="$hv2"
+# hno <name> [VAR=value...]: Codex is refused, and has not started.
+hno() {
+  local name="$1"; shift
+  expect 5 "held-back: no Codex run, $hmode: $name" hrun codex "$@"
   [ ! -e "$hb/ran" ] && ok "held-back: and it did not start" || bad "held-back: and it did not start"
-done
-expect 5 "held-back: no Codex run that can read the store" hrun codex CHIDOLI_HELD_BACK_STATUS="$h2" OPEN=file
-[ ! -e "$hb/ran" ] && ok "held-back: and it did not start" || bad "held-back: and it did not start"
+}
+git init -q "$hb/run"; git -C "$hb/run" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x
 hran() { hrun "$@" >/dev/null 2>&1 || true; [ -e "$hb/ran" ]; }
-hran codex CHIDOLI_HELD_BACK_STATUS="$h2" && ok "held-back: a Codex run with the recorded status" || bad "held-back: a Codex run with the recorded status"
-hran agy && ok "held-back: another agent needs none" || bad "held-back: another agent needs none"
-mv "$hs" "$hb/away"
-hran codex && ok "held-back: nor does Codex without a store" || bad "held-back: nor does Codex without a store"
-mv "$hb/away" "$hs"
+for hmode in review write; do
+  hno "no status"
+  hno "a longer status" CHIDOLI_HELD_BACK_STATUS="$h2 x"
+  hno "a second line" CHIDOLI_HELD_BACK_STATUS="$h2"$'\n'"$h1"
+  hno "a status that the store has not" CHIDOLI_HELD_BACK_STATUS="3 $hz"
+  hno "half a status" CHIDOLI_HELD_BACK_STATUS=2
+  hno "the status of an empty store" CHIDOLI_HELD_BACK_STATUS="0 -"
+  hno "it can read the store" CHIDOLI_HELD_BACK_STATUS="$h2" OPEN=file
+  mkdir -p "$hb/run/${hp[0]%/*}"; echo x > "$hb/run/${hp[0]}"
+  hno "its worktree has a program" CHIDOLI_HELD_BACK_STATUS="$h2"
+  rm -r "$hb/run/tests"
+  hran codex CHIDOLI_HELD_BACK_STATUS="$h2" PROBE_LOG="$hb/probe" && ok "held-back: a Codex run with the recorded status, $hmode" || bad "held-back: a Codex run with the recorded status, $hmode"
+  [ "$(cat "$hb/probe")" = "$hmode $(cd "$hb/run" && pwd -P) $(cd "$hb/aout/agent" && pwd -P)" ] && ok "held-back: probed as it runs, $hmode" || bad "held-back: probed as it runs, $hmode"
+  hran agy && ok "held-back: another agent needs none, $hmode" || bad "held-back: another agent needs none, $hmode"
+  mv "$hs" "$hb/away"
+  hno "the store is lost" CHIDOLI_HELD_BACK_STATUS="$h2"
+  hran codex && ok "held-back: nor does Codex without a store, $hmode" || bad "held-back: nor does Codex without a store, $hmode"
+  mv "$hb/away" "$hs"
+done
 # Many programs, whose list is longer than a pipe holds.
 hl=$(printf '%0200d' 0); hx="$hb/home/x"; mkdir -p "$hx/tests/$hv/06"
 for hi in $(seq 1 900); do : > "$hx/tests/$hv/06/p${hl}_$hi.chi"; done
@@ -1493,7 +1516,8 @@ expect 0 "held-back: a large store" H check 900 "$hh"
 rm -r "$hs/900-$hh"
 if [ "$(uname -s)" = Darwin ]; then
   # The real sandbox, in a repository with the real scripts: a run reads
-  # that repository, but no directory beside it.
+  # that repository, its own worktree and output directory, but no directory
+  # beside them. CI's variables, set above, would switch the sandbox off.
   hr="$hb/real"; mkdir -p "$hr/scripts"
   git -C "$hr" init -q
   cp "$src/isolate.sh" "$src/build-tool.sh" "$hr/scripts/"
@@ -1502,9 +1526,20 @@ if [ "$(uname -s)" = Darwin ]; then
   cp -R "$hs" "$beside/$hv"; cp -R "$hs" "$hr/$hv"
   for hd in "$beside" "$hr"; do
     sed "s|^root=.*|root=\"$hd/$hv\"|" "$src/held-back.sh" > "$hr/scripts/held-back.sh"; chmod +x "$hr/scripts/held-back.sh"
-    he=$("$hr/scripts/held-back.sh" check $h2 2>&1 || true)
+    he=$(env -u CI -u GITHUB_ACTIONS "$hr/scripts/held-back.sh" check $h2 2>&1 || true)
     if [ "$hd" = "$hr" ]; then hx="can read the store;"; else hx="a Codex run cannot read it"; fi
     [[ "$he" == *"$hx"* ]] && ok "held-back: the real sandbox, $hx" || bad "held-back: the real sandbox, $hx ($he)"
+  done
+  git init -q "$beside/tree"; mkdir "$beside/out"
+  for hd in tree out none; do
+    hl=$([ $hd = none ] && echo "$beside" || echo "$beside/$hd")
+    [ $hd = none ] || cp -R "$hs" "$hl/$hv"
+    sed "s|^root=.*|root=\"$hl/$hv\"|" "$src/held-back.sh" > "$hr/scripts/held-back.sh"
+    for hmode in review write; do
+      he=$(env -u CI -u GITHUB_ACTIONS "$hr/scripts/held-back.sh" check $h2 $hmode "$beside/tree" "$beside/out" 2>&1 || true)
+      if [ $hd = none ]; then hx="a Codex run cannot read it"; else hx="can read the store;"; fi
+      [[ "$he" == *"$hx"* ]] && ok "held-back: the real sandbox, $hmode, store in $hd: $hx" || bad "held-back: the real sandbox, $hmode, store in $hd: $hx ($he)"
+    done
   done
   rm -rf "$beside"
 fi
@@ -1512,7 +1547,7 @@ for ha in pick "take 0 -" "correct 0 -" "clear 0 -" "give $h2"; do
   expect 1 "held-back: not a worktree (${ha%% *})" H $ha /dev/null
   expect 2 "held-back: no worktree (${ha%% *})" H $ha
 done
-for ha in "" drop status "check 2" "check 2 x" "check 0 $hz" "check 02 $hz"; do
+for ha in "" drop status "check 2" "check 2 x" "check $h2 other $hb/w $hb" "check $h2 review $hb/w" "check 0 $hz" "check 02 $hz"; do
   expect 2 "held-back: usage ($ha)" H $ha
 done
 

@@ -62,17 +62,6 @@ case "$mode" in
   *) echo "Mode must be review or write, not '$mode'." >&2; exit 2 ;;
 esac
 
-# While tests are held back from Codex (docs/held-back-tests.md), it runs
-# only with their recorded status, and only if it cannot read them.
-held="$HOME/.local/state/chidoli/held-back/v0.0.5"
-if [ "$agent" = codex ] && { [ -e "$held" ] || [ -L "$held" ]; }; then
-  read -r held_n held_sum <<< "${CHIDOLI_HELD_BACK_STATUS:-none}" || true
-  "$(dirname "$0")/held-back.sh" check "$held_n" "${held_sum:-}" >&2 || {
-    echo "The tests held back are not as CHIDOLI_HELD_BACK_STATUS says, or Codex could read them; nothing was run." >&2
-    exit 5
-  }
-fi
-
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 # The agent writes only into $out/agent (scripts/isolate.sh); the files
@@ -93,6 +82,18 @@ for f in report.md agy.json log.txt; do
   fi
 done
 worktree=$(cd "$worktree" && pwd)
+# While tests are held back from Codex (docs/held-back-tests.md), it runs
+# only with their recorded status, and only if this very run could not read
+# them. A status without a store is refused too: the store is lost.
+held="$HOME/.local/state/chidoli/held-back/v0.0.5"
+held_status="${CHIDOLI_HELD_BACK_STATUS:-}"
+if [ "$agent" = codex ] && { [ -n "$held_status" ] || [ -e "$held" ] || [ -L "$held" ]; }; then
+  if ! [[ "$held_status" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] ||
+    ! "$(dirname "$0")/held-back.sh" check "${held_status% *}" "${held_status#* }" "$mode" "$worktree" "$agent_out" >&2; then
+    echo "The tests held back are not as CHIDOLI_HELD_BACK_STATUS says, or Codex could read them; nothing was run." >&2
+    exit 5
+  fi
+fi
 run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
 case "$run_log" in /*) ;; *) run_log="$PWD/$run_log" ;; esac
 prompt=$(cat "$prompt_file")

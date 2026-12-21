@@ -11,8 +11,9 @@
 #       the same, but may replace programs that the store has
 #   scripts/held-back.sh clear <number> <checksum> <worktree>
 #       removes from the worktree what the store has, byte for byte
-#   scripts/held-back.sh check <number> <checksum>
-#       passes only if a Codex run cannot read the store
+#   scripts/held-back.sh check <number> <checksum> [<review|write> <worktree> <out-dir>]
+#       passes only if a Codex run cannot read the store: one with that mode,
+#       worktree and output directory, or a review of this checkout
 #   scripts/held-back.sh give <number> <checksum> <worktree>
 #       checks the same, then copies the programs into the worktree
 # <number> <checksum> is the last recorded status ("0 -" at first): the
@@ -37,7 +38,7 @@ before=107f8cfc4a17f83df88ceb69ff624a9264b0f484:tests/v0.0.4
 root="$HOME/.local/state/chidoli/held-back/$version"
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-usage() { sed -n '5,17p' "$0" >&2; exit 2; }
+usage() { sed -n '5,18p' "$0" >&2; exit 2; }
 die() { echo "held-back.sh: $1" >&2; exit 1; }
 sum() { shasum -a 256 | cut -d ' ' -f 1; }
 
@@ -92,19 +93,27 @@ pick() {
   done <<< "$list"
 }
 
-# hidden: the sandbox of a Codex run in this repository refuses to read the
-# first program and to list the store, while it reads this script.
+# hidden [<review|write> <worktree> <out-dir>]: the sandbox of such a Codex
+# run refuses to read the first program and to list the store, while it
+# reads the worktree, which has no copy of a program itself.
 hidden() {
-  local out first st=0
+  local mode="${1:-review}" tree="${2:-$here/..}" out="${3:-}" made="" first f st=0
   first=$(files "$store" | sed -n 1p)
   [ -n "$first" ] || die "the store is empty"
-  out=$(mktemp -d)
-  "$here/isolate.sh" --read-only codex "$here/.." "$out" -- /bin/sh -c '
-    cat "$0" >/dev/null || exit 3
+  if [ $# -gt 0 ]; then
+    while IFS= read -r f; do
+      [ ! -e "$tree/$f" ] || die "the worktree of the run has $f"
+    done <<< "$(files "$store")"
+  fi
+  [ -n "$out" ] || { out=$(mktemp -d); made="$out"; }
+  local run=("$here/isolate.sh")
+  [ "$mode" = write ] || run+=(--read-only)
+  "${run[@]}" codex "$tree" "$out" -- /bin/sh -c '
+    ls "$0" >/dev/null || exit 3
     if cat "$1" >/dev/null 2>&1; then exit 4; fi
     if ls "$2" >/dev/null 2>&1; then exit 4; fi
-    exit 5' "$here/held-back.sh" "$store/$first" "$root" >/dev/null 2>&1 || st=$?
-  rm -rf "$out"
+    exit 5' "$tree" "$store/$first" "$root" >/dev/null 2>&1 || st=$?
+  [ -z "$made" ] || rm -rf "$made"
   case $st in
     5) ;;
     4) die "a Codex run can read the store; stop the experiment" ;;
@@ -114,7 +123,7 @@ hidden() {
 
 # take <worktree> <take|correct>
 take() {
-  local list f name where status
+  local list f name where status st
   list=$(pick "$1") || exit 1
   if [ -z "$list" ]; then status_of "$store"; return; fi
   while IFS= read -r f; do
@@ -122,7 +131,9 @@ take() {
     [ "$2" = correct ] || [ ! -e "$store/$f" ] || cmp -s "$1/$f" "$store/$f" || die "the store has another $f; rename the new one, or use correct"
     # A list or a test that names one would show it, and miss it.
     name=${f#tests/}
-    where=$(git -C "$1" grep -lF --untracked -e "$name" -- . ":(exclude)$f" | tr '\n' ' ') || true
+    st=0
+    where=$(git -C "$1" grep -lF --untracked -e "$name" -- . ":(exclude)$f") || st=$?
+    [ "$st" -le 1 ] || die "the worktree could not be searched for $name (status $st)"
     [ -z "$where" ] || die "$name is named in: $where"
   done <<< "$list"
   mkdir -p "$root"
@@ -159,11 +170,13 @@ give() {
   local list f
   list=$(files "$store") || die "the store cannot be read"
   while IFS= read -r f; do
-    [ ! -e "$1/$f" ] || die "$f exists in the worktree"
+    [ ! -e "$1/$f" ] || cmp -s "$store/$f" "$1/$f" || die "the worktree has another $f"
   done <<< "$list"
+  # Each copy appears whole, so a give that was interrupted is run again.
   while IFS= read -r f; do
     mkdir -p "$1/${f%/*}"
-    cp "$store/$f" "$1/$f"
+    cp "$store/$f" "$1/$f.part"
+    mv -f "$1/$f.part" "$1/$f"
   done <<< "$list"
 }
 
@@ -174,7 +187,7 @@ command="$1"
 shift
 case "$command $#" in
   "pick 1") worktree="$1" ;;
-  "check 2") worktree="" ;;
+  "check 2" | "check 5") worktree="" ;;
   "take 3" | "correct 3" | "clear 3" | "give 3") worktree="$3" ;;
   *) usage ;;
 esac
@@ -189,7 +202,12 @@ case "$command" in
   take | correct) take "$worktree" "$command" ;;
   clear) clear "$worktree" ;;
   check)
-    hidden
+    if [ $# -eq 5 ]; then
+      case "$3" in review | write) ;; *) usage ;; esac
+      hidden "$3" "$(cd "$4" && pwd -P)" "$(cd "$5" && pwd -P)"
+    else
+      hidden
+    fi
     echo "The store is as recorded, and a Codex run cannot read it."
     ;;
   give)
