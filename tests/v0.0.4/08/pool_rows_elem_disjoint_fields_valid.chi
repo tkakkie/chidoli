@@ -3,6 +3,7 @@
 // stdout:
 // 50
 // 21
+// 40
 // end
 struct Pair {
     x: i64
@@ -27,5 +28,6 @@ fn main() {
         p.rows[1].x += bump(mut p.rows[0].y)
         print(p.rows[0].x)
         print(p.rows[0].y)
+        print(p.rows[1].x)
     }
 }

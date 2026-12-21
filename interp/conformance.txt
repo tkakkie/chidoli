@@ -702,6 +702,7 @@ v0.0.4/10/pool_free_slot_order_valid.chi
 v0.0.4/10/pool_handle_at_negative_r0201.chi
 v0.0.4/10/pool_handle_at_oob_r0201.chi
 v0.0.4/10/pool_handle_at_u64_max_r0201.chi
+v0.0.4/10/pool_handle_at_u64_over_32_bits_r0201.chi
 v0.0.4/10/pool_insert_full_r0506.chi
 v0.0.4/10/pool_insert_reuse_lifo_valid.chi
 v0.0.4/10/pool_other_pool_high_slot_valid.chi
@@ -714,6 +715,7 @@ v0.0.4/10/pool_stale_reused_slot_valid.chi
 v0.0.4/10/pool_two_pools_unaligned_end_r0503.chi
 v0.0.4/10/pool_two_pools_unaligned_end_valid.chi
 v0.0.4/10/pool_zero_len_array_elem_exact_valid.chi
+v0.0.4/10/pool_zero_len_array_elem_over_r0503.chi
 v0.0.4/10/print_all_primitives_valid.chi
 v0.0.4/10/saturating_add_i16_limits_valid.chi
 v0.0.4/10/saturating_add_i32_limits_valid.chi
