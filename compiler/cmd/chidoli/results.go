@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 )
 
 type resultsDirectory struct {
@@ -98,6 +99,10 @@ func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.Fil
 		return nil
 	}
 	if os.SameFile(info, output) {
+		// Without another hard link, both paths name the one place of the file.
+		if output.Sys().(*syscall.Stat_t).Nlink == 1 {
+			return resultsOutputConflict(path)
+		}
 		if resolved == "" {
 			resolved, _ = resolvePath(path)
 		}
