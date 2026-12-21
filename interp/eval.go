@@ -58,18 +58,14 @@ func (m *memObj) setScalarUninit(slot int) {
 func (m *memObj) markInit(off int64, whole bool) {
 	if m.words != nil {
 		w := int(off >> 3)
-		switch m.words[w] {
-		case wordUndeclared:
-			internalf("access through uninitialized view or place")
-		case wordInit:
+		if m.words[w] == wordInit {
 			return
-		case wordUninit:
-			if whole {
-				m.words[w] = wordInit
-				return
-			}
-			internalf("partial initialization of uninitialized variable")
 		}
+		if whole {
+			m.words[w] = wordInit
+			return
+		}
+		internalf("partial initialization of uninitialized variable")
 	}
 	if !m.uninit {
 		return
@@ -963,8 +959,10 @@ func assignToBinaryOp(op TokenKind) TokenKind {
 var sliceU8Type = NewSliceType(TypeU8)
 
 func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, borrowRec) {
-	switch pt.Kind {
-	case TySlice:
+	if pt.Kind == TySlice {
+		if !p.typ.Elem.Equal(pt.Elem) {
+			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
+		}
 		switch p.typ.Kind {
 		case TySlice:
 			checkRef(TySlice, p.ref)
@@ -1012,30 +1010,23 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
 			return localSlot{}, borrowRec{}
 		}
+	}
+	if !p.typ.Equal(pt) {
+		internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
+	}
+	switch pt.Kind {
 	case TyList, TyPool, TyStr, TyArena:
-		if p.typ.Kind != pt.Kind {
-			internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
-		}
 		checkRef(pt.Kind, p.ref)
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			if p.typ.Kind != TyStruct || !p.typ.IsPoolStruct {
-				internalf("cannot borrow type kind %d as pool struct", p.typ.Kind)
-			}
 			checkRef(TyStruct, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
-		}
-		if !p.typ.Equal(pt) {
-			internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
 		}
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
-		if !p.typ.Equal(pt) {
-			internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
-		}
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	default:

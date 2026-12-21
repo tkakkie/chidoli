@@ -422,3 +422,206 @@ func TestPlaceFieldAndPoolRowsNilRef(t *testing.T) {
 		})
 	})
 }
+
+func TestMakeBorrowRejectsRefTypeMismatch(t *testing.T) {
+	t.Parallel()
+
+	programs := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "program_array_i64_as_mut_slice_u8",
+			src: `fn put(a: mut []u8) {
+    a[1] = 99
+}
+
+fn main() {
+    var x: [2]i64 = [1, 2]
+    put(mut x)
+    print(x[0])
+}
+`,
+		},
+		{
+			name: "program_slice_i64_as_mut_slice_u8",
+			src: `fn put(a: mut []u8) {
+    a[1] = 99
+}
+
+fn main() {
+    arena a(64) {
+        var x: []i64 = alloc_zeroed(mut a, 2)
+        put(mut x)
+        print(x[0])
+    }
+}
+`,
+		},
+		{
+			name: "program_list_i64_as_mut_list_u8",
+			src: `fn put(a: mut List[u8]) {
+    append(mut a, 99)
+}
+
+fn main() {
+    arena a(64) {
+        var x: List[i64] = alloc_list(mut a, 4)
+        append(mut x, 1)
+        put(mut x)
+        print(x[0])
+    }
+}
+`,
+		},
+		{
+			name: "program_pool_struct_u8_as_pool_struct_i64",
+			src: `struct Small {
+    p: Pool[u8]
+}
+
+struct Big {
+    p: Pool[i64]
+}
+
+fn put(s: mut Big) {
+    let h = insert(mut s.p, 99)
+    print(s.p.rows.len)
+}
+
+fn main() {
+    arena a(256) {
+        var s: Small = Small{p: alloc_pool(mut a, 4)}
+        put(mut s)
+    }
+}
+`,
+		},
+	}
+
+	for _, tc := range programs {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "cannot borrow") {
+				t.Fatalf("stop = %+v, want internal error containing %q", stop, "cannot borrow")
+			}
+		})
+	}
+
+	t.Run("direct_makeBorrow", func(t *testing.T) {
+		t.Parallel()
+		mem := &memObj{buf: make([]byte, 32)}
+		arrI64 := NewArrayType(TypeI64, 2)
+		sliceU8 := NewSliceType(TypeU8)
+		sliceI64 := NewSliceType(TypeI64)
+		listU8 := NewListType(TypeU8)
+		listI64 := NewListType(TypeI64)
+		poolU8 := NewPoolType(TypeU8)
+		poolI64 := NewPoolType(TypeI64)
+		rowsI64 := NewPoolRowsType(TypeI64)
+		psU8 := ComputeStructLayout("PSU8", []StructField{{Name: "p", Type: poolU8}})
+		psI64 := ComputeStructLayout("PSI64", []StructField{{Name: "p", Type: poolI64}})
+		plainStruct := ComputeStructLayout("Plain", []StructField{{Name: "x", Type: TypeI64}})
+
+		svI64 := &sliceView{mem: mem, elemSize: 8, length: 2}
+		svU8 := &sliceView{mem: mem, elemSize: 1, length: 2}
+		lhI64 := &listHeader{mem: mem, elemSize: 8, length: 2, capacity: 2}
+		lhU8 := &listHeader{mem: mem, elemSize: 1, length: 2, capacity: 2}
+		pU8 := &poolObj{mem: mem, elemSize: 1, length: 1}
+		pI64 := &poolObj{mem: mem, elemSize: 8, length: 1}
+		psU8Obj := &poolStructObj{mem: mem, pools: []*poolObj{pU8}}
+		strObj := &strView{mem: &memObj{buf: []byte("hi")}, length: 2}
+		ar := &arenaObj{}
+		ar.mem = &memObj{arena: ar}
+
+		cases := []struct {
+			name     string
+			place    placeRef
+			paramTyp *Type
+			isMut    bool
+		}{
+			{"array_i64_as_slice_u8", placeRef{mem: mem, off: 0, typ: arrI64}, sliceU8, true},
+			{"slice_i64_as_slice_u8", placeRef{ref: svI64, typ: sliceI64}, sliceU8, true},
+			{"list_i64_as_slice_u8", placeRef{ref: lhI64, typ: listI64}, sliceU8, true},
+			{"pool_rows_i64_as_slice_u8", placeRef{ref: pI64, typ: rowsI64}, sliceU8, true},
+			{"pool_u8_as_slice_u8", placeRef{ref: pU8, typ: poolU8}, sliceU8, false},
+			{"i64_as_slice_u8", placeRef{mem: mem, off: 0, typ: TypeI64}, sliceU8, false},
+			{"list_i64_as_list_u8", placeRef{ref: lhI64, typ: listI64}, listU8, true},
+			{"str_as_list_u8", placeRef{ref: strObj, typ: TypeStr}, listU8, false},
+			{"pool_i64_as_pool_u8", placeRef{ref: pI64, typ: poolI64}, poolU8, true},
+			{"arena_as_pool_u8", placeRef{ref: ar, typ: TypeArena}, poolU8, false},
+			{"list_u8_as_str", placeRef{ref: lhU8, typ: listU8}, TypeStr, false},
+			{"slice_u8_as_str", placeRef{ref: svU8, typ: sliceU8}, TypeStr, false},
+			{"pool_u8_as_arena", placeRef{ref: pU8, typ: poolU8}, TypeArena, true},
+			{"pool_struct_u8_as_pool_struct_i64", placeRef{ref: psU8Obj, typ: psU8}, psI64, true},
+			{"plain_struct_as_pool_struct_i64", placeRef{mem: mem, off: 0, typ: plainStruct}, psI64, false},
+			{"arena_as_pool_struct_i64", placeRef{ref: ar, typ: TypeArena}, psI64, false},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				ev := &evaluator{}
+				expectInternal(t, tc.name, "cannot borrow", func() {
+					ev.makeBorrow(tc.place, tc.paramTyp, tc.isMut)
+				})
+			})
+		}
+	})
+}
+
+// 6.20: a valid program with every kind of place for a slice parameter
+// (array, nested array element, slice, list, pool rows).
+func TestMakeBorrowValidSlicePlaces(t *testing.T) {
+	t.Parallel()
+	src := `fn sum(a: ref []i64) -> i64 {
+    var total: i64 = 0
+    for i in 0..a.len {
+        total += a[i]
+    }
+    return total
+}
+
+fn bump(a: mut []i64) {
+    for i in 0..a.len {
+        a[i] += 10
+    }
+}
+
+fn main() {
+    var arr: [2]i64 = [1, 2]
+    bump(mut arr)
+    print(sum(arr))
+
+    var nested: [2][2]i64 = [[3, 4], [5, 6]]
+    bump(mut nested[1])
+    print(sum(nested[1]))
+
+    arena a(256) {
+        var sl: []i64 = alloc_filled(mut a, 2, 7)
+        bump(mut sl)
+        print(sum(sl))
+
+        var ls: List[i64] = alloc_list(mut a, 4)
+        append(mut ls, 8)
+        append(mut ls, 9)
+        bump(mut ls)
+        print(sum(ls))
+
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        let h1 = insert(mut p, 10)
+        let h2 = insert(mut p, 11)
+        bump(mut p.rows)
+        print(sum(p.rows))
+    }
+}
+`
+	out, stop, _ := runCollect(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := "23\n31\n34\n37\n41\n"
+	if out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+}
