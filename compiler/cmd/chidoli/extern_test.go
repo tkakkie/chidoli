@@ -187,8 +187,9 @@ fn main() {
 	}
 	for _, size := range []int{16384, 16385} {
 		testFile(t, "wrapper.su", "x:1:chdu_next\t"+strconv.Itoa(size)+"\tstatic\n", 0600)
-		if err := checkStackReports(dir, map[string]int64{"chdu_next": 0}); (err == nil) != (size == 16384) {
-			t.Errorf("frame %d: %v", size, err)
+		failures, err := checkStackReports(dir, map[string]int64{"chdu_next": 0})
+		if err != nil || (len(failures) == 0) != (size == 16384) {
+			t.Errorf("frame %d: %v, %v", size, failures, err)
 		}
 	}
 	// 12.2. The emitted file can be rebuilt with just its link inputs.

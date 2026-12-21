@@ -87,6 +87,9 @@ v0.0.4/05/option_forms_valid.chi
 v0.0.4/05/pool_struct_size_16mib_exact_valid.chi
 v0.0.4/05/primitives_valid.chi
 v0.0.4/05/size_limit_exact_valid.chi
+v0.0.4/05/size_limit_pool_get_option_exact_valid.chi
+v0.0.4/05/size_limit_pool_remove_option_exact_valid.chi
+v0.0.4/05/size_limit_pool_set_option_exact_valid.chi
 v0.0.4/05/size_limit_unions_exact_valid.chi
 v0.0.4/05/some_expected_type_flows_valid.chi
 v0.0.4/05/some_ok_or_without_expected_valid.chi

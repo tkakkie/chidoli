@@ -362,6 +362,120 @@ func TestCheckExactOutput(t *testing.T) {
 				"}\n",
 			wantStdout: "a.chi:9:17: copy of 8 bytes\n",
 		},
+		{
+			// 5.5: tag (4 bytes, offsets 0..3); payloads [5]u8 (size 5, align 1) and
+			// [2]i16 (size 4, align 2); largest payload align = 2, payload offset = 4,
+			// largest payload size = 5; union align = max(4, 2) = 4,
+			// size = round_up(4 + 5, 4) = 12 (3 bytes trailing padding).
+			// 5.11 does not apply (value type).
+			name: "union_array_payload",
+			src: "union Packet {\n" +
+				"    Empty\n" +
+				"    Bytes([5]u8)\n" +
+				"    Shorts([2]i16)\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let p = Packet.Bytes([1, 2, 3, 4, 5])\n" +
+				"    let q = copy(p)\n" +
+				"}\n",
+			wantStdout: "a.chi:9:13: copy of 12 bytes\n",
+		},
+		{
+			// 5.5: tag (4 bytes, offsets 0..3); payloads [9]u8 (size 9, align 1) and
+			// f64 (size 8, align 8); largest payload align = 8, payload offset = 8
+			// (4 bytes padding after tag), largest payload size = 9;
+			// union align = max(4, 8) = 8, size = round_up(8 + 9, 8) = 24.
+			// 5.11 does not apply (value type).
+			name: "union_align8_payload",
+			src: "union Wide {\n" +
+				"    Bytes([9]u8)\n" +
+				"    Num(f64)\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let w = Wide.Num(1.5)\n" +
+				"    let c = copy(w)\n" +
+				"}\n",
+			wantStdout: "a.chi:8:13: copy of 24 bytes\n",
+		},
+		{
+			// 5.5: Entry has a: u8 (offset 0, size 1, align 1), 1 byte padding,
+			// data: [3]u16 (offset 2..7, size 6, align 2); Entry align = 2, size = 8.
+			// Option[Entry]: tag (4), payload align = 2, payload offset = 4,
+			// payload size = 8; align = max(4, 2) = 4, size = round_up(4 + 8, 4) = 12.
+			// Result[Entry, f64]: tag (4), largest payload align = max(2, 8) = 8,
+			// payload offset = 8 (4 bytes padding), largest payload size = max(8, 8) = 8;
+			// align = max(4, 8) = 8, size = round_up(8 + 8, 8) = 16.
+			// 5.11 does not apply (value types).
+			name: "option_and_result_of_struct",
+			src: "struct Entry {\n" +
+				"    a: u8\n" +
+				"    data: [3]u16\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let o: Option[Entry] = Some(Entry{a: 1, data: [2, 3, 4]})\n" +
+				"    let oc = copy(o)\n" +
+				"    let r: Result[Entry, f64] = Err(2.5)\n" +
+				"    let rc = copy(r)\n" +
+				"}\n",
+			wantStdout: "a.chi:8:14: copy of 12 bytes\n" +
+				"a.chi:10:14: copy of 16 bytes\n",
+		},
+		{
+			// 5.5: Handle[T] has size 12 and align 4 regardless of T (here Big is 20 bytes).
+			// [3]Handle[Big]: 3 * 12 = 36 bytes, align 4.
+			// 5.11 does not apply (value type).
+			name: "array_of_handles",
+			src: "struct Big {\n" +
+				"    data: [20]u8\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let hs: [3]Handle[Big] = zeroed()\n" +
+				"    let hc = copy(hs)\n" +
+				"    print(hc.len)\n" +
+				"}\n",
+			wantStdout: "a.chi:7:14: copy of 36 bytes\n",
+		},
+		{
+			// 5.5: WithHandle has head: [1]u8 (offset 0, size 1, align 1), 3 bytes padding,
+			// item: Handle[i32] (offset 4..15, size 12, align 4),
+			// tail: i64 (offset 16..23, size 8, align 8);
+			// align = 8, size = round_up(24, 8) = 24.
+			// [3]WithHandle: 3 * 24 = 72 bytes, align 8.
+			// 5.11 does not apply (value types).
+			name: "struct_with_handle_and_array",
+			src: "struct WithHandle {\n" +
+				"    head: [1]u8\n" +
+				"    item: Handle[i32]\n" +
+				"    tail: i64\n" +
+				"}\n\n" +
+				"fn main() {\n" +
+				"    let w: WithHandle = zeroed()\n" +
+				"    let wc = copy(w)\n" +
+				"    let arr: [3]WithHandle = zeroed()\n" +
+				"    let ac = copy(arr)\n" +
+				"    print(wc.tail + ac[0].tail)\n" +
+				"}\n",
+			wantStdout: "a.chi:9:14: copy of 24 bytes\n" +
+				"a.chi:11:14: copy of 72 bytes\n",
+		},
+		{
+			// 5.5: distinct type has the size and align of its base type:
+			// Ticks (distinct u16): size 2, align 2 -> [5]Ticks: 5 * 2 = 10 bytes.
+			// Mass (distinct f64): size 8, align 8 -> [3]Mass: 3 * 8 = 24 bytes.
+			// 5.11 does not apply (value types).
+			name: "distinct_type_arrays",
+			src: "type Ticks = distinct u16\n\n" +
+				"type Mass = distinct f64\n\n" +
+				"fn main() {\n" +
+				"    let ts: [5]Ticks = filled(1)\n" +
+				"    let tc = copy(ts)\n" +
+				"    let ms: [3]Mass = filled(2.0)\n" +
+				"    let mc = copy(ms)\n" +
+				"    print(tc.len + mc.len)\n" +
+				"}\n",
+			wantStdout: "a.chi:7:14: copy of 10 bytes\n" +
+				"a.chi:9:14: copy of 24 bytes\n",
+		},
 	}
 
 	for _, tc := range acceptCases {
