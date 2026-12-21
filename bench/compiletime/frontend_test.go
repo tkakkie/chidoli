@@ -261,7 +261,7 @@ func TestFrontEndLinearityAndThroughput(t *testing.T) {
 	if _, _, err := frontEndLinearity(lin); err == nil || !strings.Contains(err.Error(), "LongFunction/3000") {
 		t.Fatalf("zero to 1,000 bytes: error %v, want a failure naming LongFunction/3000", err)
 	}
-	if _, _, _, err := frontEndResults(lin, target1LinesPerSec); err == nil {
+	if _, _, _, err := frontEndResults(lin, target1LinesPerSec, 1, 1); err == nil {
 		t.Fatal("zero to 1,000 bytes: frontEndResults has no error")
 	}
 
@@ -428,7 +428,7 @@ func TestFrontEndResults(t *testing.T) {
 			cur[i].obs = []float64{float64(2 * time.Millisecond), float64(4 * time.Millisecond), float64(5 * time.Millisecond), float64(10 * time.Millisecond)}
 		}
 	}
-	rows, items, missed, err := frontEndResults(cur, target1LinesPerSec)
+	rows, items, missed, err := frontEndResults(cur, target1LinesPerSec, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestFrontEndResults(t *testing.T) {
 	if !ok[1].bytes || ok[1].bench.name != "Program/1000" {
 		t.Fatalf("ok[1] = %s, want the bytes of Program/1000", ok[1].label())
 	}
-	rows, items, missed, err = frontEndResults(ok, target1LinesPerSec)
+	rows, items, missed, err = frontEndResults(ok, target1LinesPerSec, 1, 1)
 	if err != nil || missed {
 		t.Fatalf("missed %v, error %v; want neither", missed, err)
 	}
@@ -512,5 +512,52 @@ func TestSummarizeFrontEndPreservesFraction(t *testing.T) {
 	}
 	if bytesM.s.med != 0.5 || bytesM.s.iqr != 0.5 {
 		t.Fatalf("front-end bytes stats = (%v, %v), want (0.5, 0.5)", bytesM.s.med, bytesM.s.iqr)
+	}
+}
+
+func TestEffectiveCalibration(t *testing.T) {
+	const refCal = 100 * time.Millisecond
+	const calDur = 2 * refCal
+
+	if cal, ref := effectiveCalibration(false, calDur, refCal); cal != 1 || ref != 1 {
+		t.Fatalf("effectiveCalibration(false) = (%v, %v), want (1ns, 1ns)", cal, ref)
+	}
+	if cal, ref := effectiveCalibration(true, calDur, refCal); cal != calDur || ref != refCal {
+		t.Fatalf("effectiveCalibration(true) = (%v, %v), want (%v, %v)", cal, ref, calDur, refCal)
+	}
+
+	// Front-end throughput of 125,000 lines/s (8,000 ns/line) misses the
+	// unscaled 200,000 lines/s target and passes when scaled by 2x (100,000).
+	var calls int
+	_, cur, _, err := measureFrontEnd(1, true, nil, feConst(8000, 50, &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		scale      bool
+		wantMissed bool
+		wantTarget float64
+	}{
+		{false, true, 200_000},
+		{true, false, 100_000},
+	} {
+		feCal, feRef := effectiveCalibration(tc.scale, calDur, refCal)
+		_, items, missed, err := frontEndResults(cur, target1LinesPerSec, feCal, feRef)
+		if err != nil {
+			t.Fatalf("scale=%v: %v", tc.scale, err)
+		}
+		if items[0].Target != tc.wantTarget {
+			t.Errorf("frontEndResults scale=%v: target %v, want %v", tc.scale, items[0].Target, tc.wantTarget)
+		}
+		if missed != tc.wantMissed {
+			t.Errorf("frontEndResults scale=%v: missed=%v, want %v", tc.scale, missed, tc.wantMissed)
+		}
+
+		// Duration of 15 ms against a 10 ms target misses unscaled and passes
+		// when scaled by 2x (20 ms).
+		_, _, durMissed := durationResult("item", "item", stats{med: float64(15 * time.Millisecond)}, 10*time.Millisecond, tc.scale, calDur, refCal, 2)
+		if durMissed != tc.wantMissed {
+			t.Errorf("durationResult scale=%v: missed=%v, want %v", tc.scale, durMissed, tc.wantMissed)
+		}
 	}
 }

@@ -84,15 +84,7 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 	renamed := false
 	defer func() {
 		if !renamed {
-			var file *os.File
-			if writerOpen {
-				file = cleanupFile
-				// An inherited ACL can prevent reopening the file for reading.
-				if file == nil {
-					file = temp
-				}
-			}
-			if removeErr := removeCreatedFile(temp.Name(), identity, file, false); removeErr != nil {
+			if removeErr := removeReplacement(temp, identity, cleanupFile, writerOpen); removeErr != nil {
 				err = errors.Join(err, removeErr)
 			}
 		}
@@ -104,6 +96,10 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 		return err
 	}
 	if err := writeReplacement(temp, info, out); err != nil {
+		return err
+	}
+	identity, err = statReplacement(temp)
+	if err != nil {
 		return err
 	}
 	writerOpen = false
@@ -141,8 +137,9 @@ func owner(info os.FileInfo) fileOwner {
 }
 
 var (
-	probeReplacementACL = hasExtendedACL
-	clearReplacementACL = clearExtendedACL
+	probeReplacementACL    = hasExtendedACL
+	clearReplacementACL    = clearExtendedACL
+	writeFormatReplacement = (*os.File).Write
 )
 
 func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
@@ -163,7 +160,7 @@ func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
 			return errors.New("replacement still has an extended access control list")
 		}
 	}
-	if _, err := temp.Write(out); err != nil {
+	if _, err := writeFormatReplacement(temp, out); err != nil {
 		return err
 	}
 	// Apply the source mode after clearing the ACL. On Linux, chmod updates

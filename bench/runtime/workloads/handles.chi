@@ -1,0 +1,90 @@
+struct Item {
+    val: f32
+    weight: f32
+    tag: i64
+}
+
+let count: i64 = 400000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn lookup_pass(pool: ref Pool[Item], order: ref []Handle[Item], scale: f32) -> f64 {
+    var acc: f64 = 0.0
+    var stale: i64 = 0
+    for i in 0..order.len {
+        match get(pool, order[i]) {
+            Some(item) {
+                acc += f64(item.val * scale + item.weight) + f64(item.tag)
+            }
+            None {
+                stale += 1
+                acc -= 0.5
+            }
+        }
+    }
+    return acc + f64(stale) * 0.25
+}
+
+fn main() {
+    let cap_bytes = count * 40 + 1024
+    var times: [measured_frames]i64 = zeroed()
+    var total: f64 = 0.0
+    arena mem(cap_bytes) {
+        var pool: Pool[Item] = alloc_pool(mut mem, count)
+        var order: []Handle[Item] = alloc_zeroed(mut mem, count)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        for i in 0..count {
+            let it = Item{
+                val: f32((i * 17) % 1000 + 1 + bias) * 0.25,
+                weight: f32((i % 13) + 1 + bias) * 0.125,
+                tag: (i * 31) % 97 + 1 + bias,
+            }
+            order[i] = insert(mut pool, it)
+        }
+        for i in 0..count {
+            if i % 4 == 0 {
+                let gone = remove(mut pool, order[i])
+            }
+        }
+        for i in 0..count {
+            if i % 8 == 0 {
+                let it = Item{
+                    val: f32((i * 19) % 1000 + 2 + bias) * 0.5,
+                    weight: f32((i % 11) + 1 + bias) * 0.25,
+                    tag: (i * 29) % 89 + 2 + bias,
+                }
+                let reused = insert(mut pool, it)
+            }
+        }
+
+        var rng: i64 = 123456789 + bias
+        var i: i64 = count - 1
+        for i > 0 {
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let j = rng % (i + 1)
+            let tmp = order[i]
+            order[i] = order[j]
+            order[j] = tmp
+            i -= 1
+        }
+
+        for frame in 0..(warmup_frames + measured_frames) {
+            let scale: f32 = 1.0 + f32(frame % 7) * 0.01
+            let t0 = clock_ns()
+            total += lookup_pass(pool, order, scale)
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        for r in 0..pool.rows.len {
+            total += f64(pool.rows[r].val) + f64(pool.rows[r].weight) + f64(pool.rows[r].tag)
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(total)
+}

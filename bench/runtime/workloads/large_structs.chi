@@ -1,0 +1,138 @@
+struct Agent {
+    x: f64
+    y: f64
+    z: f64
+    w: f64
+    vx: f64
+    vy: f64
+    vz: f64
+    vw: f64
+    ax: f64
+    ay: f64
+    az: f64
+    aw: f64
+    tx: f64
+    ty: f64
+    tz: f64
+    tw: f64
+    s0: f64
+    s1: f64
+    s2: f64
+    s3: f64
+    s4: f64
+    s5: f64
+    s6: f64
+    s7: f64
+    id: i64
+    state: i64
+    ticks: i64
+    score: i64
+}
+
+let count: i64 = 64000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn main() {
+    let cap_bytes = count * 248 + 1024
+    var times: [measured_frames]i64 = zeroed()
+    var total: f64 = 0.0
+    arena mem(cap_bytes) {
+        var pool: Pool[Agent] = alloc_pool(mut mem, count)
+        var handles: []Handle[Agent] = alloc_zeroed(mut mem, count)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        for i in 0..count {
+            let f = f64((i * 17) % 1000 + 1 + bias) * 0.05
+            let v = f64((i % 11) - 5 + bias) * 0.1
+            let a = Agent{
+                x: f,
+                y: f * 0.5,
+                z: f * 0.25,
+                w: 1.0,
+                vx: v,
+                vy: v * 0.5,
+                vz: v * 0.25,
+                vw: 0.01,
+                ax: 0.02,
+                ay: -0.01,
+                az: 0.005,
+                aw: 0.0,
+                tx: f + 1.0,
+                ty: f + 2.0,
+                tz: f + 3.0,
+                tw: 1.0,
+                s0: f * 0.1,
+                s1: f * 0.2,
+                s2: f * 0.3,
+                s3: f * 0.4,
+                s4: f * 0.5,
+                s5: f * 0.6,
+                s6: f * 0.7,
+                s7: f * 0.8,
+                id: i + 1 + bias,
+                state: (i % 7) + 1 + bias,
+                ticks: bias,
+                score: (i % 19) + bias,
+            }
+            handles[i] = insert(mut pool, a)
+        }
+
+        var rng: i64 = 246813579 + bias
+        var sh: i64 = count - 1
+        for sh > 0 {
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let j = rng % (sh + 1)
+            let tmp = handles[sh]
+            handles[sh] = handles[j]
+            handles[j] = tmp
+            sh -= 1
+        }
+
+        let dt: f64 = 0.016
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            var acc: f64 = 0.0
+            for i in 0..handles.len {
+                match get(pool, handles[i]) {
+                    Some(a) {
+                        var updated = a
+                        updated.x += updated.vx * dt
+                        updated.y += updated.vy * dt
+                        updated.z += updated.vz * dt
+                        updated.s0 += updated.x * 0.001
+                        updated.ticks += 1
+                        updated.score += updated.state
+                        match set(mut pool, handles[i], updated) {
+                            Some(prev) {
+                                acc += prev.s0
+                            }
+                            None {}
+                        }
+                    }
+                    None {}
+                }
+            }
+            total += acc
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        for r in 0..pool.rows.len {
+            let a = pool.rows[r]
+            total += a.x + a.y + a.z + a.w +
+                a.vx + a.vy + a.vz + a.vw +
+                a.ax + a.ay + a.az + a.aw +
+                a.tx + a.ty + a.tz + a.tw +
+                a.s0 + a.s1 + a.s2 + a.s3 +
+                a.s4 + a.s5 + a.s6 + a.s7 +
+                f64(a.id) + f64(a.state) + f64(a.ticks) + f64(a.score)
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(total)
+}
