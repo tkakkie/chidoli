@@ -1344,6 +1344,277 @@ printf '#!/usr/bin/env other\n' > c.chi
 expect 0 "languages: text of a test that looks like a script" $C
 cd "$tmp"
 
+# --- scripts/held-back.sh, in a repository of its own ---
+hb="$tmp/hb"; hv=v0.0.5; hs="$hb/home/.local/state/chidoli/held-back/$hv"
+mkdir -p "$hb/scripts" "$hb/home" "$hb/w/tests/v0.0.4/05" "$hb/w/tests/$hv/05" "$hb/w/interp"
+# The sandbox of the tests, for the probe of held-back.sh: it hides the
+# store by giving the probe paths that do not exist. With OPEN=file the probe
+# gets the real path of the program, with OPEN=list that of the directory;
+# with BROKEN=1 nothing runs. The real sandbox is tested below.
+cat > "$hb/scripts/isolate.sh" <<'STUB'
+#!/bin/sh
+hm=write
+if [ "$1" = --read-only ]; then hm=review; shift; fi
+if [ "$4" = -- ] && [ "$5" != /bin/sh ]; then shift 4; exec "$@"; fi
+[ "$1 $4 $5 $6" = "codex -- /bin/sh -c" ] && [ $# -eq 10 ] || exit 9
+[ -z "${PROBE_LOG:-}" ] || echo "$hm $2 $3" > "$PROBE_LOG"
+[ -z "${BROKEN:-}" ] || exit 2
+f=/nonexistent/file; d=/nonexistent
+[ "${OPEN:-}" != file ] || f="$9"
+[ "${OPEN:-}" != list ] || d="${10}"
+exec /bin/sh -c "$7" "$8" "$f" "$d"
+STUB
+chmod +x "$hb/scripts/isolate.sh"
+hq() { git -C "$hb/w" "$@" >/dev/null 2>&1; }
+H() { HOME="$hb/home" "$hb/scripts/held-back.sh" "$@"; }
+hdir() { printf '%s/%s-%s' "$hs" "$1" "$2"; }
+hq init; hq config user.name t; hq config user.email t@example.com
+# The paths p1, p2, ... that the rule picks, worked out apart from the script.
+hp=()
+hout=""
+for hi in $(seq 1 60); do
+  hn="tests/$hv/05/p$hi.chi"
+  if [ $(( $(printf "%d" "0x$(printf "%s" "$hn" | shasum -a 256 | cut -c1-8)") % 5 )) -eq 0 ]; then hp+=("$hn"); else hout="$hn"; fi
+done
+[ "${#hp[@]}" -ge 5 ] && ok "held-back: enough paths" || bad "held-back: enough paths"
+# Every one of the 60 paths, alone in a worktree without v0.0.4.
+mkdir -p "$hb/all/tests/$hv/05"; git -C "$hb/all" init -q
+for hi in $(seq 1 60); do echo x > "$hb/all/tests/$hv/05/p$hi.chi"; done
+git -C "$hb/all" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x
+hold="${hp[2]}" htracked="${hp[3]}"
+echo old > "$hb/w/${hold/$hv/v0.0.4}"
+hq add -A; hq commit -m before
+hc=$(git -C "$hb/w" rev-parse HEAD)
+sed "s|^before=.*|before=$hc:tests/v0.0.4|" "$src/held-back.sh" > "$hb/scripts/held-back.sh"; chmod +x "$hb/scripts/held-back.sh"
+sed "s|^before=.*|before=$(git -C "$hb/all" rev-parse HEAD):|" "$src/held-back.sh" > "$hb/scripts/all.sh"; chmod +x "$hb/scripts/all.sh"
+[ "$("$hb/scripts/all.sh" pick "$hb/all")" = "$(printf '%s\n' "${hp[@]}" | sort)" ] && ok "held-back: picks every path of the rule and no other" || bad "held-back: picks every path of the rule and no other"
+# The suite of v0.0.4 is gone from main since.
+hq rm -r tests/v0.0.4
+echo tracked > "$hb/w/$htracked"; echo "v0.0.4/05" > "$hb/w/interp/conformance.txt"
+hq add -A; hq commit -m now
+for hn in "${hp[0]}" "${hp[1]}" "$hold" "$hout"; do echo "// $hn" > "$hb/w/$hn"; done
+echo x > "$hb/w/tests/$hv/05/notes.txt"
+hw=$(printf '%s\n' "${hp[0]}" "${hp[1]}" | sort)
+[ "$(H pick "$hb/w")" = "$hw" ] && ok "held-back: picks by the path, not what v0.0.4 or HEAD has" || bad "held-back: picks by the path, not what v0.0.4 or HEAD has"
+hq add "${hp[0]}"
+expect 1 "held-back: pick refuses a staged program" H pick "$hb/w"
+expect 1 "held-back: take refuses a staged program" H take 0 - "$hb/w"
+hq reset
+expect 0 "held-back: check passes with \"0 -\" and no store" H check 0 -
+expect 1 "held-back: give refuses an empty store" H give 0 - "$hb/w"
+echo "${hp[0]#tests/}" >> "$hb/w/interp/conformance.txt"
+expect 1 "held-back: take refuses a program that a list names" H take 0 - "$hb/w"
+hq checkout interp/conformance.txt
+hz=$(printf '%064d' 0)
+mkdir "$hb/gbin"; printf '#!/bin/sh\ncase " $* " in *" grep "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$hb/gbin/git"; chmod +x "$hb/gbin/git"
+expect 1 "held-back: take refuses a worktree that cannot be searched" env HOME="$hb/home" PATH="$hb/gbin:$PATH" "$hb/scripts/held-back.sh" take 0 - "$hb/w"
+expect 1 "held-back: take refuses a status that the store has not" H take 1 "$hz" "$hb/w"
+[ ! -e "$hs" ] && ok "held-back: a refused take makes nothing" || bad "held-back: a refused take makes nothing"
+h1=$(H take 0 - "$hb/w" || true)
+[ "${h1%% *}" = 2 ] && [ -f "$hb/w/${hp[0]}" ] && [ "$(cd "$(hdir $h1)" && find . -type f | sed 's|^\./||' | sort)" = "$hw" ] && [ "$(cat "$(hdir $h1)/${hp[0]}")" = "// ${hp[0]}" ] \
+  && ok "held-back: take copies exactly those" || bad "held-back: take copies exactly those"
+[ "$(ls "$hs")" = "${h1/ /-}" ] && [ -n "$(find "$hs" -prune -perm 700)" ] && ok "held-back: the store is private and nothing else is left" || bad "held-back: the store is private and nothing else is left"
+[ "$(H take 0 - "$hb/w")" = "$h1" ] && [ "$(H take $h1 "$hb/w")" = "$h1" ] && [ "$(ls "$hs")" = "${h1/ /-}" ] && ok "held-back: a take that is run again" || bad "held-back: a take that is run again"
+expect 1 "held-back: clear refuses what the recorded store has not" H clear 0 - "$hb/w"
+echo other > "$hb/w/${hp[1]}"
+expect 1 "held-back: clear refuses a program that changed since" H clear $h1 "$hb/w"
+expect 1 "held-back: take refuses another program of the same path" H take $h1 "$hb/w"
+[ -f "$hb/w/${hp[0]}" ] && [ "$(cat "$hb/w/${hp[1]}")" = other ] && ok "held-back: a refused clear removes nothing" || bad "held-back: a refused clear removes nothing"
+echo "// ${hp[1]}" > "$hb/w/${hp[1]}"
+rm "$hb/w/${hp[0]}" # as an interrupted clear left it
+expect 0 "held-back: clear" H clear $h1 "$hb/w"
+[ -z "$(H pick "$hb/w")" ] && [ ! -e "$hb/w/${hp[1]}" ] && [ -f "$hb/w/$hout" ] && [ -f "$hb/w/$hold" ] && [ -f "$hb/w/$htracked" ] && ok "held-back: clear removes exactly those" || bad "held-back: clear removes exactly those"
+expect 0 "held-back: check passes" H check $h1
+expect 1 "held-back: check refuses \"0 -\" beside a store" H check 0 -
+expect 1 "held-back: release refuses \"0 -\" beside a store" H release 0 -
+for ho in "$hb/none $hb" "$hb/w $hb/none" "$hb/prompt0 $hb" "$hb/w $hb/prompt0"; do
+  echo x > "$hb/prompt0"
+  expect 1 "held-back: check refuses a path that is no directory (${ho//"$hb"/})" H check $h1 review $ho
+done
+expect 1 "held-back: check refuses an empty worktree path" H check $h1 review "" "$hb"
+expect 1 "held-back: check refuses an empty output path" H check $h1 write "$hb/w" ""
+expect 1 "held-back: check refuses such a path with \"0 -\" too" env HOME="$hb/nohome" "$hb/scripts/held-back.sh" check 0 - review "$hb/none" "$hb"
+expect 0 "held-back: check passes with real paths" H check $h1 review "$hb/w" "$hb"
+expect 1 "held-back: check refuses another number" H check 3 "${h1#* }"
+expect 1 "held-back: check refuses another checksum" H check 2 "$hz"
+for ho in file list; do
+  expect 1 "held-back: check refuses an open store ($ho)" env HOME="$hb/home" OPEN=$ho "$hb/scripts/held-back.sh" check $h1
+done
+expect 1 "held-back: check refuses a sandbox that does not run" env HOME="$hb/home" BROKEN=1 "$hb/scripts/held-back.sh" check $h1
+# Throwaway worktrees are beside every checkout. One inside is refused, as
+# every Codex run can read it: in the main checkout, that itself, and in the
+# checkout of the scripts, which here is another repository.
+hg="$tmp/held-back-throwaway"
+hq worktree add --detach "$hb/w/inside"; hq worktree add --detach "$hb/inside"; hq worktree add --detach "$hg"
+git init -q "$tmp/held-back-other"
+for ho in "$hb/w/inside" "$hb/inside" "$hb/w" "$tmp/held-back-other"; do
+  expect 1 "held-back: give refuses a worktree in a checkout (${ho#"$hb"/})" H give $h1 "$ho"
+  [ ! -e "$ho/${hp[0]}" ] && ok "held-back: and copies nothing" || bad "held-back: and copies nothing"
+done
+hq worktree remove --force "$hb/w/inside"; hq worktree remove --force "$hb/inside"
+expect 1 "held-back: give refuses an open store" env HOME="$hb/home" OPEN=file "$hb/scripts/held-back.sh" give $h1 "$hg"
+expect 1 "held-back: give refuses another status" H give 1 "$hz" "$hg"
+echo mine > "$hg/${hp[1]}"
+expect 1 "held-back: give overwrites nothing" H give $h1 "$hg"
+[ "$(cat "$hg/${hp[1]}")" = mine ] && [ ! -e "$hg/${hp[0]}" ] && ok "held-back: a refused give copies nothing" || bad "held-back: a refused give copies nothing"
+rm "$hg/${hp[1]}"
+# A give that stopped after one program, and in the middle of another.
+mkdir -p "$hg/${hp[0]%/*}"
+echo "// ${hp[0]}" > "$hg/${hp[0]}"; echo half > "$hg/${hp[1]}.part"
+expect 0 "held-back: give, run again" H give $h1 "$hg"
+[ ! -e "$hg/${hp[1]}.part" ] && ok "held-back: and leaves no part" || bad "held-back: and leaves no part"
+[ "$(cat "$hg/${hp[0]}")" = "// ${hp[0]}" ] && [ "$(cat "$hg/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
+# One is changed, one is new, and one that the worktree lacks stays.
+echo better > "$hb/w/${hp[0]}"; echo new > "$hb/w/${hp[4]}"
+expect 1 "held-back: take replaces nothing" H take $h1 "$hb/w"
+h2=$(H correct $h1 "$hb/w" || true)
+[ "${h2%% *}" = 3 ] && [ "$(cat "$(hdir $h2)/${hp[0]}")" = better ] && [ "$(cat "$(hdir $h2)/${hp[1]}")" = "// ${hp[1]}" ] && [ "$(cat "$(hdir $h2)/${hp[4]}")" = new ] && [ -f "$hb/w/${hp[0]}" ] \
+  && ok "held-back: correct replaces, adds and keeps" || bad "held-back: correct replaces, adds and keeps"
+expect 0 "held-back: the store before stays as it was" H check $h1
+expect 0 "held-back: clear after a correction" H clear $h2 "$hb/w"
+# A lost or changed program is noticed, and not hidden by a take.
+hk=$(hdir $h2)
+mv "$hk/${hp[1]}" "$hb/lost"; echo more > "$hb/w/${hp[2]/p/q}"
+expect 1 "held-back: check refuses a store that lost one" H check $h2
+expect 1 "held-back: take refuses a store that lost one" H take $h2 "$hb/w"
+expect 1 "held-back: clear refuses a store that lost one" H clear $h2 "$hb/w"
+mv "$hb/lost" "$hk/tests/$hv/05/other.chi"
+expect 1 "held-back: check refuses a renamed program" H check $h2
+mv "$hk/tests/$hv/05/other.chi" "$hk/${hp[1]}"
+expect 0 "held-back: the same store passes again" H check $h2
+echo changed > "$hk/${hp[1]}"
+expect 1 "held-back: check refuses a changed program" H check $h2
+echo "// ${hp[1]}" > "$hk/${hp[1]}"
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 000 "$hk/${hp[1]}"
+  he=$(H check $h2 2>&1 || true)
+  [[ "$he" == *"the store cannot be read"* ]] && ok "held-back: a program that cannot be read" || bad "held-back: a program that cannot be read"
+  chmod 600 "$hk/${hp[1]}"
+fi
+echo x > "$hk/extra"
+expect 1 "held-back: check refuses something else in the store" H check $h2
+rm "$hk/extra"
+ln -s nowhere "$hk/extra"
+expect 1 "held-back: check refuses a link in the store" H check $h2
+rm "$hk/extra"
+# run-agent.sh, with a dummy Codex: it starts only with the recorded status.
+cp "$src/run-agent.sh" "$src/build-tool.sh" "$hb/scripts/"; cp -R "$src/tool" "$hb/scripts/"; cp "$src/../go.mod" "$hb/"
+git -C "$hb" init -q
+# Built with the real home directory: Go may put its own files in it.
+"$hb/scripts/build-tool.sh" >/dev/null
+echo x > "$hb/prompt"
+printf '#!/bin/sh\ntouch "%s"\n' "$hb/ran" > "$hb/bin-codex"; chmod +x "$hb/bin-codex"; mkdir "$hb/abin"; mv "$hb/bin-codex" "$hb/abin/codex"; cp "$hb/abin/codex" "$hb/abin/agy"
+hrun() { # hrun <agent> [VAR=value...]
+  local a="$1"; shift; rm -f "$hb/ran"
+  env HOME="$hb/home" PATH="$hb/abin:$PATH" CHIDOLI_RUN_LOG="$hb/runs.tsv" "$@" "$hb/scripts/run-agent.sh" "$a" m "$hmode" "$hb/run" "$hb/prompt" "$hb/aout"
+}
+# hno <name> [VAR=value...]: Codex is refused, and has not started.
+hno() {
+  local name="$1"; shift
+  expect 5 "held-back: no Codex run, $hmode: $name" hrun codex "$@"
+  [ ! -e "$hb/ran" ] && ok "held-back: and it did not start" || bad "held-back: and it did not start"
+}
+git init -q "$hb/run"; git -C "$hb/run" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x
+hran() { hrun "$@" >/dev/null 2>&1 || true; [ -e "$hb/ran" ]; }
+for hmode in review write; do
+  hno "no status"
+  hno "a longer status" CHIDOLI_HELD_BACK_STATUS="$h2 x"
+  hno "a second line" CHIDOLI_HELD_BACK_STATUS="$h2"$'\n'"$h1"
+  hno "a status that the store has not" CHIDOLI_HELD_BACK_STATUS="3 $hz"
+  hno "half a status" CHIDOLI_HELD_BACK_STATUS=2
+  hno "the status \"0 -\" beside a store" CHIDOLI_HELD_BACK_STATUS="0 -"
+  hno "it can read the store" CHIDOLI_HELD_BACK_STATUS="$h2" OPEN=file
+  mkdir -p "$hb/run/${hp[0]%/*}"; echo x > "$hb/run/${hp[0]}"
+  hno "its worktree has a program" CHIDOLI_HELD_BACK_STATUS="$h2"
+  rm -r "$hb/run/tests"
+  hran codex CHIDOLI_HELD_BACK_STATUS="$h2" PROBE_LOG="$hb/probe" && ok "held-back: a Codex run with the recorded status, $hmode" || bad "held-back: a Codex run with the recorded status, $hmode"
+  [ "$(cat "$hb/probe")" = "$hmode $(cd "$hb/run" && pwd -P) $(cd "$hb/aout/agent" && pwd -P)" ] && ok "held-back: probed as it runs, $hmode" || bad "held-back: probed as it runs, $hmode"
+  hran agy && ok "held-back: another agent needs none, $hmode" || bad "held-back: another agent needs none, $hmode"
+  mv "$hs" "$hb/away"
+  hno "the store is lost" CHIDOLI_HELD_BACK_STATUS="$h2"
+  hran codex CHIDOLI_HELD_BACK_STATUS="0 -" && ok "held-back: a Codex run with the status \"0 -\", $hmode" || bad "held-back: a Codex run with the status \"0 -\", $hmode"
+  hran codex && ok "held-back: nor does Codex without a store, $hmode" || bad "held-back: nor does Codex without a store, $hmode"
+  mv "$hb/away" "$hs"
+done
+# Many programs, whose list is longer than a pipe holds.
+hl=$(printf '%0200d' 0); hx="$hb/home/x"; mkdir -p "$hx/tests/$hv/06"
+for hi in $(seq 1 900); do : > "$hx/tests/$hv/06/p${hl}_$hi.chi"; done
+hn=$(printf '' | shasum -a 256 | cut -c1-64)
+hh=$(cd "$hx" && find tests -type f | sort | sed "s|^|$hn  |" | shasum -a 256 | cut -c1-64)
+mv "$hx" "$hs/900-$hh"
+expect 0 "held-back: a large store" H check 900 "$hh"
+rm -r "$hs/900-$hh"
+if [ "$(uname -s)" = Darwin ]; then
+  # The real sandbox, in a repository with the real scripts: a run reads
+  # that repository, its own worktree and output directory, but no directory
+  # beside them. CI's variables, set above, would switch the sandbox off.
+  hr="$hb/real"; mkdir -p "$hr/scripts"
+  git -C "$hr" init -q
+  cp "$src/isolate.sh" "$src/build-tool.sh" "$hr/scripts/"
+  cp -R "$src/tool" "$hr/scripts/"; cp "$src/../go.mod" "$hr/"
+  beside=$(mktemp -d)
+  cp -R "$hs" "$beside/$hv"; cp -R "$hs" "$hr/$hv"
+  for hd in "$beside" "$hr"; do
+    sed "s|^root=.*|root=\"$hd/$hv\"|" "$src/held-back.sh" > "$hr/scripts/held-back.sh"; chmod +x "$hr/scripts/held-back.sh"
+    he=$(env -u CI -u GITHUB_ACTIONS "$hr/scripts/held-back.sh" check $h2 2>&1 || true)
+    if [ "$hd" = "$hr" ]; then hx="can read the store;"; else hx="a Codex run cannot read it"; fi
+    [[ "$he" == *"$hx"* ]] && ok "held-back: the real sandbox, $hx" || bad "held-back: the real sandbox, $hx ($he)"
+  done
+  git init -q "$beside/tree"; mkdir "$beside/out"
+  for hd in tree out none; do
+    hl=$([ $hd = none ] && echo "$beside" || echo "$beside/$hd")
+    [ $hd = none ] || cp -R "$hs" "$hl/$hv"
+    sed "s|^root=.*|root=\"$hl/$hv\"|" "$src/held-back.sh" > "$hr/scripts/held-back.sh"
+    for hmode in review write; do
+      he=$(env -u CI -u GITHUB_ACTIONS "$hr/scripts/held-back.sh" check $h2 $hmode "$beside/tree" "$beside/out" 2>&1 || true)
+      if [ $hd = none ]; then hx="a Codex run cannot read it"; else hx="can read the store;"; fi
+      [[ "$he" == *"$hx"* ]] && ok "held-back: the real sandbox, $hmode, store in $hd: $hx" || bad "held-back: the real sandbox, $hmode, store in $hd: $hx ($he)"
+    done
+  done
+  rm -rf "$beside"
+fi
+# The release, last. It is run again as after an interruption.
+expect 1 "held-back: release refuses another status" H release 3 "$hz"
+[ -d "$hs" ] && [ ! -e "$hs.released" ] && ok "held-back: a refused release renames nothing" || bad "held-back: a refused release renames nothing"
+mkdir "$hb/rbin"; printf '#!/bin/sh\ncase "$*" in *.released) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$hb/rbin/mv"; chmod +x "$hb/rbin/mv"
+expect 1 "held-back: a release that stops before the rename" env HOME="$hb/home" PATH="$hb/rbin:$PATH" "$hb/scripts/held-back.sh" release $h2
+expect 0 "held-back: the store is as before it" H check $h2
+expect 0 "held-back: release" H release $h2
+[ ! -e "$hs" ] && [ "$(cat "$hs.released/${h2/ /-}/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: the store is renamed" || bad "held-back: the store is renamed"
+expect 0 "held-back: release, run again" H release $h2
+expect 1 "held-back: release, run again with another status" H release 3 "$hz"
+expect 1 "held-back: release, run again with an earlier status that is still there" H release $h1
+echo changed > "$hs.released/${h2/ /-}/${hp[1]}"
+expect 1 "held-back: release, run again on a damaged store" H release $h2
+echo "// ${hp[1]}" > "$hs.released/${h2/ /-}/${hp[1]}"
+[ "$(cat "$hs.released/status")" = "$h2" ] && ok "held-back: the released status is written down" || bad "held-back: the released status is written down"
+expect 1 "held-back: release, run again with \"0 -\"" H release 0 -
+for ha in "check $h2" "check 0 -" "take 0 - $hb/w" "correct $h2 $hb/w" "clear $h2 $hb/w" "give $h2 $hb/w"; do
+  expect 1 "held-back: ${ha%% *} refuses a released store" H $ha
+done
+[ ! -e "$hs" ] && ok "held-back: and none makes a new one" || bad "held-back: and none makes a new one"
+hmode=review
+hno "released, and the old status" CHIDOLI_HELD_BACK_STATUS="$h2"
+hno "released, and the status \"0 -\"" CHIDOLI_HELD_BACK_STATUS="0 -"
+hran codex && ok "held-back: a Codex run without a status after the release" || bad "held-back: a Codex run without a status after the release"
+mkdir "$hs"
+expect 1 "held-back: release refuses a store beside a released one" H release $h2
+rmdir "$hs"
+H0() { HOME="$hb/home0" "$hb/scripts/held-back.sh" "$@"; }
+expect 0 "held-back: release with nothing held back" H0 release 0 -
+expect 0 "held-back: and again" H0 release 0 -
+mkdir "$hb/home0/.local/state/chidoli/held-back/$hv.released/${h2/ /-}"
+expect 1 "held-back: but not if there is a store after all" H0 release 0 -
+rmdir "$hb/home0/.local/state/chidoli/held-back/$hv.released/${h2/ /-}"
+expect 1 "held-back: and then no take" H0 take 0 - "$hb/w"
+for ha in pick "take 0 -" "correct 0 -" "clear 0 -" "give $h2"; do
+  expect 1 "held-back: not a worktree (${ha%% *})" H $ha /dev/null
+  expect 2 "held-back: no worktree (${ha%% *})" H $ha
+done
+for ha in "" drop status release "release 0" "release 2 x" "check 2" "check 2 x" "check $h2 other $hb/w $hb" "check $h2 review $hb/w" "check 0 $hz" "check 02 $hz"; do
+  expect 2 "held-back: usage ($ha)" H $ha
+done
+
 "$src/test-nightly-history.sh" || failed=1
 "$src/test-file-lists.sh" || failed=1
 
