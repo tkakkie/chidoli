@@ -251,6 +251,7 @@ func TestMutNone(t *testing.T) {
 	for _, tt := range []struct{ name, head, statement, code string }{
 		{"option", "fn f(o: mut Option[i64]) {}\n\n", "f(mut @None)", "E5003"},
 		{"doubtful function", "fn f(o: mut Option[@Missing]) {}\n\n", "f(mut None)", "E3001"},
+		{"doubtful parameter type", "struct S {\n    x: @Missing\n}\n\nfn f(o: mut Option[S]) {}\n\n", "f(mut None)", "E3001"},
 		{"other type", "fn f(o: mut i64) {}\n\n", "f(mut @None)", "E4001"},
 		{"assignment", "", "@None = Some(1)", "E4009"},
 		{"append", "", "append(mut @None, 1)", "E4009"},
@@ -265,6 +266,90 @@ func TestMutNone(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
+	// Rules 3.7, 6.20, 7.3, 8.3, 13.3 and 17.2. Mark any independent E5003 in the body.
+	const record = "struct S {\n    x: @Missing\n    y: i32\n}\n\n"
+	const change = "fn f(x: mut i32) {}\n\n"
+	const index = "let n = @missing\n\n" + change
+	const globalArray = "let g: [2]i32 = [1, 2]\n" + index
+	const globalStruct = record + "let gs: S = zeroed()\n\n" + change
+	const strIndex = "let n = @missing\n\nfn f(x: mut u8) {}\n\n"
+	const lenField = "struct S {\n    len: i32\n}\n\n" + index
+	const main = "\n\nfn main() {}"
+	const borrow = record + "fn g(a: ref S, b: mut S) {}\n\n"
+	const option = record + "fn f(o: mut Option[S]) {}\n\n"
+	const result = "fn h() -> @Missing {\n    return 1\n}\n\n"
+	for _, tt := range []struct{ name, head, body string }{
+		{"unknown length", "let n = @missing\n\nfn g(o: mut Option[[n]i64]) {}\n\n", "fn main() {\n    g(mut @None)\n}"},
+		{"ref parameter", borrow, "fn use(o: ref S) {\n    g(o, mut @o)\n}\n\nfn main() {}"},
+		{"value parameter", record, "fn use(o: S) {\n    @o = o\n}\n\nfn main() {}"},
+		{"mut parameter", record, "fn use(o: mut S) {\n    o = o\n}\n\nfn main() {}"},
+		{"let borrow", option, "fn main() {\n    let q: Option[S] = None\n    f(mut @q)\n}"},
+		{"var borrow", option, "fn main() {\n    var q: Option[S] = None\n    f(mut q)\n}"},
+		{"initialized let", result, "fn main() {\n    let c = h()\n    @c = 1\n}"},
+		{"var assignment", result, "fn main() {\n    var c = h()\n    c = 1\n}"},
+		{"uninitialized let", record, "fn main() {\n    let c: S\n    c = 1\n}"},
+		{"loop variable", result, "fn main() {\n    for i in 0..h() {\n        @i = 1\n    }\n}"},
+		{"unknown index", index, "fn g(a: [2]i32) {\n    @a[n] = 1\n}" + main},
+		{"unknown index borrow", index, "fn k(a: ref [2]i32) {\n    f(mut @a[n])\n}" + main},
+		{"nested index borrow", index, "fn k(a: ref [2][2]i32) {\n    f(mut @a[n][0])\n}" + main},
+		{"unknown indexed length", index, "fn g(a: ref [2][2]i32) {\n    a[n].len = 1\n    f(mut a[n].len)\n}" + main},
+		{"after unknown length", index, "fn g(a: ref [2][2]i32) {\n    a[n].len.x[0] = 1\n    f(mut a[n].len[0].x)\n}" + main},
+		{"unknown slice length", record + change, "fn g(p: ref []S) {\n    p.len = 1\n    f(mut p.len)\n}" + main},
+		{"unknown rows length", record + change, "fn g(p: ref Pool[S]) {\n    p.rows.len = 1\n    f(mut p.rows.len)\n}" + main},
+		{"unknown result length", result + change, "fn main() {\n    let c = h()\n    c.len = 1\n    f(mut c.len)\n}"},
+		{"len field", lenField, "fn g(s: ref S) {\n    @s.len = 1\n}" + main},
+		{"len field borrow", lenField, "fn g(s: ref S) {\n    f(mut @s.len)\n}" + main},
+		{"global element", globalArray, "fn main() {\n    @g[n] = 1\n}"},
+		{"global element borrow", globalArray, "fn main() {\n    f(mut @g[n])\n}"},
+		{"global field", globalStruct, "fn main() {\n    @gs.y = 1\n}"},
+		{"global field borrow", globalStruct, "fn main() {\n    f(mut @gs.y)\n}"},
+		{"string element", strIndex, "fn main() {\n    var s: str = \"abc\"\n    @s[n] = 65\n}"},
+		{"string element borrow", strIndex, "fn main() {\n    var s: str = \"abc\"\n    f(mut @s[n])\n}"},
+		{"nested string index", strIndex, "fn main() {\n    var s: str = \"abc\"\n    s[n][0] = 65\n}"},
+		{"nested string index borrow", strIndex, "fn main() {\n    var s: str = \"abc\"\n    f(mut s[n][0])\n}"},
+		{"mutable bytes", strIndex, "fn g(s: mut []u8) {\n    s[n] = 65\n    f(mut s[n])\n}" + main},
+		{"mutable index", index, "fn g(a: mut [2]i32) {\n    a[n] = 1\n    f(mut a[n])\n}" + main},
+		{"let index", index, "fn main() {\n    let a: [2]i32 = zeroed()\n    @a[n] = 1\n}"},
+		{"var index", index, "fn main() {\n    var a: [2]i32 = zeroed()\n    a[n] = 1\n    f(mut a[n])\n}"},
+		{"field", record, "fn g(s: S) {\n    @s.y = 1\n}" + main},
+		{"field borrow", record + change, "fn k(s: ref S) {\n    f(mut @s.y)\n}" + main},
+		{"mutable field", record + change, "fn g(s: mut S) {\n    s.y = 1\n    f(mut s.y)\n}" + main},
+		{"nested field", record, "fn m(s: ref [2]S) {\n    @s[0].y = 1\n}" + main},
+		{"mutable nested field", record, "fn m(s: mut [2]S) {\n    s[0].y = 1\n}" + main},
+		{"uninitialized let field", record, "fn main() {\n    let s: S\n    @s.y = 1\n}"},
+		{"var field", record + change, "fn main() {\n    var s: S\n    s.y = 1\n    f(mut s.y)\n}"},
+		{"var nested field", record, "fn main() {\n    var s: [2]S\n    s[0].y = 1\n}"},
+		{"loop element", result, "fn main() {\n    for i in 0..h() {\n        @i[0] = 1\n    }\n}"},
+		{"doubtful root", index, "fn main() {\n    n[0] = 1\n    f(mut n[0])\n}"},
+		{"doubtful field root", index, "fn main() {\n    n.y = 1\n    f(mut n.y)\n}"},
+		{"unknown call result", index + "fn read(x: mut i32) -> i32 {\n    return x\n}\n\n",
+			"fn g(a: mut [2]i32) {\n    let b: bool = read(mut a[n])\n}" + main},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			head, first := marked(t, tt.head)
+			source := head + tt.body + "\n"
+			var second lexer.Position
+			if strings.Contains(source, "@") {
+				source, second = marked(t, source)
+			}
+			_, d := analyzeAll(parse(t, source), nil)
+			if d == nil || d.Code != "E3001" || d.Position != first || d.More != 0 {
+				t.Fatalf("got %+v, want E3001 at %v first", d, first)
+			}
+			if second.Line == 0 {
+				if len(d.Rest) != 0 {
+					t.Fatalf("unexpected diagnostics: %+v", d.Rest)
+				}
+			} else if len(d.Rest) != 1 || d.Rest[0].Code != "E5003" || d.Rest[0].Position != second {
+				t.Fatalf("got %+v after E3001, want only E5003 at %v", d.Rest, second)
+			}
+		})
+	}
+	requireFlowError(t, "fn g(a: [2]i32) {\n    @a.len = 1\n}"+main+"\n", "E5008")
+	requireFlowError(t, "fn main() {\n    @missing[0] = 1\n}\n", "E3001")
 }
 
 func TestConstructorUnknownContext(t *testing.T) {
