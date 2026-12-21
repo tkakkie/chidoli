@@ -857,7 +857,7 @@ func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr t
 		}
 		idx++
 		status := classifyHelp(relPath, src, want)
-		if relPath != "" && status == helpUnclassified {
+		if src != nil && status == helpUnclassified {
 			return fmt.Errorf("compile error %d (%s at %s:%d:%d) is not classified for 13.5 help requirement", i+1, want.code, relPath, want.line, want.column)
 		}
 		if idx < len(lines) && strings.HasPrefix(lines[idx], "help: ") {
