@@ -101,9 +101,10 @@ Exit codes (the built binary; `go run` itself exits `1`):
   (informational only, even if a ratio exceeds its figure), `2` measurement
   failure, checksum mismatch, or invalid usage.
 - `bench/runtime -accept` (5 separate processes, D19; cannot combine with
-  `-runs`): compares unrounded 5-run medians against each figure; `0` all
-  binding targets met (even if a goal is missed), `1` any binding target missed,
-  `2` measurement failure, checksum mismatch, or invalid usage.
+  `-runs`): compares unrounded 5-run medians against each figure and records
+  each run's per-place medians (ns) and 5-run per-place ratios (record only);
+  `0` all binding targets met (even if a goal is missed), `1` any binding
+  target missed, `2` measurement failure, checksum mismatch, or invalid usage.
 
 ## Compile-time items
 
