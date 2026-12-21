@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -171,6 +172,71 @@ func TestStoredResultsAllowsHardLinksOutsideDirectory(t *testing.T) {
 				t.Fatalf("exit %d, stderr %q, want a successful build", code, &stderr)
 			}
 		})
+	}
+}
+
+func TestStoredResultsRejectsHardLinkedDirectoryAliasByCase(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	source := testFile(t, "program.chi", "fn main() {}\n", 0600)
+	const contents = "keep this file\n"
+	testFile(t, "chidoli", contents, 0600)
+	if err := os.Link("chidoli", "other"); err != nil {
+		t.Fatal(err)
+	}
+	checkStoredResultsError(t, "build", source, "--no-cache", "-o", "CHIDOLI")
+	checkStoredResultsError(t, "run", source, "--no-cache", "--record", "CHIDOLI")
+	requireFileContents(t, "chidoli", contents)
+	requireFileContents(t, "other", contents)
+}
+
+func TestStoredResultsDetectsDirectoryCreatedBetweenChecks(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	path := filepath.Join(dir, "CHIDOLI", "out")
+	results := findResultsDirectory()
+	if err := results.checkOutput(path, ""); err != nil {
+		t.Fatal(err)
+	}
+	makeResultsTestDir(t, filepath.Join(dir, "chidoli"))
+	testFile(t, path, "", 0600)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := results.checkOpenedOutput(path, "", info); err == nil ||
+		!strings.Contains(err.Error(), "is in the stored-results directory") {
+		t.Fatalf("got %v, want a stored-results error", err)
+	}
+}
+
+func TestStoredResultsReportsDirectoryStatError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires directory search permissions to be enforced")
+	}
+	dir := t.TempDir()
+	base := filepath.Join(dir, "cache")
+	makeResultsTestDir(t, base)
+	t.Setenv("XDG_CACHE_HOME", base)
+	results := findResultsDirectory()
+	path := testFile(t, filepath.Join(dir, "out"), "", 0600)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(base, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Chmod(base, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := results.checkOpenedOutput(path, "", info); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("got %v, want a permission error", err)
 	}
 }
 

@@ -504,24 +504,18 @@ func TestRemoveCreatedFileRetriesInterruptedACL(t *testing.T) {
 			path := filepath.Join(dir, "out")
 			out := aclTestReservation(t, path)
 			var calls int
-			var signalErr error
 			err := removeCreatedFileWithACL(path, out.info, true, os.Remove, func() error {
 				calls++
 				if calls > tc.interrupted {
-					return clearCreatedFileACL(out.reservation)
+					return clearExtendedACL(out.reservation)
 				}
-				signalErr = exec.Command("/bin/sh", "-c", `kill -TERM "$$"`).Run()
-				var exit *exec.ExitError
-				if !errors.As(signalErr, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
-					t.Fatalf("child returned %v, want SIGTERM", signalErr)
-				}
-				return signalErr
+				return syscall.EINTR
 			})
 			if calls != tc.wantCalls {
 				t.Errorf("ACL cleanup called %d times, want %d", calls, tc.wantCalls)
 			}
 			if tc.interrupted == tc.wantCalls {
-				if !errors.Is(err, os.ErrPermission) || !errors.Is(err, signalErr) {
+				if !errors.Is(err, os.ErrPermission) || !errors.Is(err, syscall.EINTR) {
 					t.Errorf("cleanup returned %v, want removal and signal errors", err)
 				}
 				return
@@ -555,7 +549,7 @@ func TestRemoveCreatedFilePreservesPublication(t *testing.T) {
 			out := aclTestReservation(t, path)
 			var published bool
 			err := removeCreatedFileWithACL(path, out.info, true, os.Remove, func() error {
-				if err := clearCreatedFileACL(out.reservation); err != nil {
+				if err := clearExtendedACL(out.reservation); err != nil {
 					return err
 				}
 				published = true
@@ -936,6 +930,34 @@ func TestBuildCleansReservationsWithInheritedDeleteACL(t *testing.T) {
 	}
 	checkAbsent(t, exe)
 	checkAbsent(t, emitC)
+}
+
+// Rule 12.2 removes new outputs when inherited ACLs prevent checking their paths.
+func TestBuildCleansOutputsWithInheritedStatDenyACL(t *testing.T) {
+	for _, right := range []string{"readattr", "readsecurity"} {
+		t.Run(right, func(t *testing.T) {
+			dest := t.TempDir()
+			setTestACL(t, dest, "everyone deny "+right+",file_inherit,only_inherit")
+			probe := testFile(t, filepath.Join(dest, "probe"), "", 0600)
+			if _, err := os.Lstat(probe); err == nil {
+				t.Skip("filesystem does not enforce inherited stat denial")
+			} else if !errors.Is(err, os.ErrPermission) {
+				t.Fatal(err)
+			}
+			if err := os.Remove(probe); err != nil {
+				t.Fatal(err)
+			}
+			source := testFile(t, filepath.Join(t.TempDir(), "main.chi"), "fn main() {}\n", 0600)
+			exe := filepath.Join(dest, "out")
+			var stderr bytes.Buffer
+			if code := run([]string{"build", source, "--no-cache", "-o", exe}, &stderr); code != 2 ||
+				!strings.Contains(stderr.String(), "output changed during build") {
+				t.Errorf("exit %d and stderr %q, want an output path error", code, &stderr)
+			}
+			checkAbsent(t, exe)
+			checkBuildTemps(t, dest)
+		})
+	}
 }
 
 // Rules 12.2 and 12.3 protect the C written by this build from an executable alias.

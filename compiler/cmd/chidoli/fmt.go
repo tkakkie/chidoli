@@ -147,11 +147,12 @@ var (
 
 func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
 	hasACL, err := probeReplacementACL(temp)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrPermission) {
 		return err
 	}
-	if hasACL {
-		if err := clearReplacementACL(temp); err != nil {
+	// An inherited ACL can deny reading the ACL itself.
+	if hasACL || err != nil {
+		if err := retryACLRemoval(func() error { return clearReplacementACL(temp) }); err != nil {
 			return fmt.Errorf("cannot clear replacement access control list: %w", err)
 		}
 		remaining, err := probeReplacementACL(temp)

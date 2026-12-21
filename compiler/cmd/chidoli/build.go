@@ -389,7 +389,6 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 	var identity os.FileInfo
 	var cleanupFile *os.File
 	defer func() {
-		// ACL cleanup can start chmod after all writable descriptors are closed.
 		syscall.ForkLock.RUnlock()
 		if cleanupFile != nil {
 			defer cleanupFile.Close()
@@ -461,36 +460,22 @@ func replacementIdentity(temp *os.File) (os.FileInfo, *os.File, error) {
 	return identity, nil, nil
 }
 
-// Call without ForkLock held because ACL cleanup may start chmod.
 func removeCreatedFile(path string, identity os.FileInfo, file *os.File, emptyOnly bool) error {
 	var clearACL func() error
 	if file != nil {
 		clearACL = func() error {
-			return clearCreatedFileACL(file)
+			return clearExtendedACL(file)
 		}
 	}
 	return removeCreatedFileWithACL(path, identity, emptyOnly, os.Remove, clearACL)
 }
 
-func clearCreatedFileACL(file *os.File) error {
-	// On macOS, opening /dev/fd/3 duplicates the inherited descriptor.
-	// chmod -h opens that descriptor and clears its ACL even if the
-	// pathname is replaced after the identity check.
-	cmd := exec.Command("/bin/chmod", "-h", "-N", "/dev/fd/3")
-	cmd.ExtraFiles = []*os.File{file}
-	return cmd.Run()
-}
-
 func retryACLRemoval(clearACL func() error) error {
 	for attempt := 1; ; attempt++ {
 		err := clearACL()
-		var exit *exec.ExitError
-		if attempt < 3 && errors.As(err, &exit) {
-			if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-				continue
-			}
+		if attempt == 3 || !errors.Is(err, syscall.EINTR) {
+			return err
 		}
-		return err
 	}
 }
 
@@ -516,9 +501,11 @@ func removeCreatedFileWithACL(path string, identity os.FileInfo, emptyOnly bool,
 		if errors.Is(statErr, os.ErrNotExist) || (statErr == nil && !matches) {
 			return nil
 		}
-		if statErr != nil {
+		if statErr != nil && !errors.Is(statErr, os.ErrPermission) {
 			return errors.Join(err, statErr)
 		}
+		// The ACL can also deny stat. Clear it through the descriptor and
+		// require a matching pathname before trying to remove the file.
 		if chmodErr := retryACLRemoval(clearACL); chmodErr != nil {
 			return errors.Join(err, chmodErr)
 		}

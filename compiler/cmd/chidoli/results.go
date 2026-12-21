@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -95,8 +96,11 @@ func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.Fil
 	// Creating an output can make the configured path resolve to it, for
 	// example through a case alias on a case-insensitive file system.
 	info, err := os.Stat(d.configured)
-	if err != nil {
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if os.SameFile(info, output) {
 		// Without another hard link, both paths name the one place of the file.
