@@ -86,6 +86,26 @@ const (
 	covFailAssert
 	covRecFinite
 	covRecOverflow
+	covPoolScalar
+	covPoolStructElem
+	covPoolInsert
+	covPoolGet
+	covPoolSet
+	covPoolRemove
+	covPoolStale
+	covPoolHandleLocal
+	covPoolHandleArray
+	covPoolHandleAt
+	covPoolRowsIter
+	covPoolRowsSlice
+	covPoolStructDecl
+	covPoolStructInit
+	covPoolStructParen
+	covPoolStopFull
+	covPoolStopHandleAt
+	covPoolStopRowsOOB
+	covPoolStopNegCap
+	covPoolStopNoFit
 	covCount
 )
 
@@ -98,6 +118,12 @@ var covNames = [covCount]string{
 	"defer in function", "defer in nested block", "defer in loop",
 	"multiple defers in one block", "defer with mutated arg", "defer user fn call",
 	"failing assert", "deep finite recursion", "deep overflowing recursion",
+	"pool of scalar", "pool of struct", "pool insert", "pool get", "pool set", "pool remove",
+	"pool stale handle", "handle in local", "handle in array", "pool handle_at",
+	"pool rows iteration", "pool rows as slice arg",
+	"pool struct decl", "pool struct init", "pool struct paren init",
+	"pool stop R0506 full", "pool stop R0201 handle_at", "pool stop R0201 rows",
+	"pool stop R0501 alloc_pool", "pool stop R0503 alloc_pool",
 }
 
 // genCoverage records constructs emitted by the structured generator so tests
@@ -533,6 +559,10 @@ type structGen struct {
 	curFn                  int
 	hasTagged              bool
 	hasRecFin              bool
+	hasPools               bool
+	poolHazard             int
+	poolScalarType         genType
+	poolStructElemType     genType
 	recFinShape            int
 	recOvfShape            int
 	failAssertInFn         bool
@@ -551,14 +581,18 @@ func generateStructuredProgramWithStats(r *splitMix64) (string, genCoverage) {
 	switch {
 	case roll < 18:
 		g.hazard = 1 + r.intn(5)
-	case roll < 29:
+	case roll < 25:
 		g.hazard = 6 // failing assert (R0301)
 		g.failAssertInFn = r.chance(1, 2)
-	case roll < 38:
+	case roll < 32:
 		g.hazard = 7 // deep overflowing recursion (R0401)
+	case roll < 48:
+		g.hazard = 8 // pool runtime stop (R0506, R0201, R0501, R0503)
+		g.poolHazard = r.intn(5)
 	}
 	g.hasRecFin = g.hazard != 7 && r.chance(1, 3)
 	g.hasTagged = r.chance(3, 4)
+	g.hasPools = g.hazard == 8 || r.chance(3, 5)
 	g.buildDecls()
 	g.emitTopLevel()
 	return g.buf.String(), g.cov
@@ -669,6 +703,10 @@ func (g *structGen) buildDecls() {
 			g.unions = append(g.unions, genUnion{name: fmt.Sprintf("U%d", i), cases: cases})
 		}
 	}
+	if g.hasPools {
+		g.poolScalarType = g.randPrimType()
+		g.poolStructElemType = genType{kind: gkStruct, structIdx: g.rng.intn(len(g.structs))}
+	}
 	i64t := genType{kind: gkPrim, prim: intPrims[3]}
 	g.globals = []rVar{{name: "g_len", typ: i64t}, {name: "g_base", typ: i64t}}
 	for i := 0; i < 1+g.rng.intn(3); i++ {
@@ -769,6 +807,9 @@ func (g *structGen) emitTopLevel() {
 		}
 		g.wf("}\n\n")
 	}
+	if g.hasPools {
+		g.emitPoolStructDecl()
+	}
 	for _, u := range g.unions {
 		g.cov[covUnionDecl]++
 		g.wf("union %s {\n", u.name)
@@ -820,6 +861,9 @@ func (g *structGen) emitTopLevel() {
 	if g.hazard == 7 {
 		g.emitRecOvfFns()
 	}
+	if g.hasPools {
+		g.emitPoolHelpers()
+	}
 	g.curFn, g.varSeq, g.inLoop = len(g.funcs), 0, false
 	g.wf("fn main() {\n")
 	scope := append([]rVar{}, g.globals...)
@@ -839,6 +883,9 @@ func (g *structGen) emitTopLevel() {
 	if g.hasRecFin {
 		g.emitRecFinCall()
 	}
+	if g.hasPools && g.hazard != 8 {
+		g.emitPoolMain(scope)
+	}
 	if g.hazard != 0 && !g.hazDone {
 		g.hazDone = true
 		switch {
@@ -849,6 +896,8 @@ func (g *structGen) emitTopLevel() {
 			g.emitFailAssertMain(scope)
 		case g.hazard == 7:
 			g.emitRecOvfCall()
+		case g.hazard == 8:
+			g.emitPoolHazardMain(scope)
 		}
 	}
 	scope = g.emitBlockStmts(scope, 1, nStmts-nStmts/2, false, genType{})
@@ -1805,5 +1854,346 @@ func (g *structGen) emitRecOvfCall() {
 		g.wf("    print(rec_ovf(10000))\n")
 	default:
 		g.wf("    rec_ovf_a(0)\n")
+	}
+}
+
+func (g *structGen) emitPoolStructDecl() {
+	g.cov[covPoolStructDecl]++
+	g.wf(`struct PWorld {
+    items: Pool[%s]
+    nums: Pool[%s]
+    tag: i64
+    active: bool
+}
+
+`, g.typeName(g.poolStructElemType), g.typeName(g.poolScalarType))
+}
+
+func (g *structGen) emitPoolHelpers() {
+	sT := g.typeName(g.poolScalarType)
+	stT := g.typeName(g.poolStructElemType)
+	valExpr := g.poolStructElemType.placeAsValue("v", g.structs, g.unions...)
+	g.wf(`fn pool_read_s(rows: ref []%s) -> i64 {
+    var total: i64 = rows.len
+    for i in 0..rows.len {
+        print(rows[i])
+        total += 1
+    }
+    return total
+}
+
+fn pool_touch_st(rows: mut []%s, v: %s) {
+    if rows.len > 0 {
+        rows[0] = %s
+    }
+}
+
+fn pool_read_st(rows: ref []%s) -> i64 {
+    return rows.len
+}
+
+fn pworld_step(w: mut PWorld, v: %s) {
+    w.tag += 1
+    if w.nums.rows.len < 3 {
+        let h = insert(mut w.nums, v)
+        match get(w.nums, h) {
+            Some(x) {
+                print(x)
+            }
+            None {}
+        }
+    }
+    for i in 0..w.nums.rows.len {
+        let h = handle_at(w.nums, i)
+        match set(mut w.nums, h, v) {
+            Some(prev) {
+                print(prev)
+            }
+            None {}
+        }
+    }
+}
+
+fn pworld_peek(w: ref PWorld) {
+    print(w.tag)
+    print(w.items.rows.len)
+    print(pool_read_s(w.nums.rows))
+}
+
+`, sT, stT, stT, valExpr, stT, sT)
+}
+
+func (g *structGen) emitPoolMatchOpt(expr string, elemT genType, ind string) {
+	pv := g.freshVar()
+	g.cov[covMatchOption]++
+	g.cov[covMatchArmUsed]++
+	g.wf("%smatch %s {\n%s    Some(%s) {\n", ind, expr, ind, pv)
+	g.emitUseValue(pv, elemT, ind+"        ")
+	g.wf("%s    }\n%s    None {\n%s        print(0)\n%s    }\n%s}\n", ind, ind, ind, ind, ind)
+}
+
+func (g *structGen) emitPoolMain(scope []rVar) {
+	ar := g.freshVar()
+	sT := g.poolScalarType
+	stT := g.poolStructElemType
+	sName := g.typeName(sT)
+	stName := g.typeName(stT)
+	ind := "        "
+
+	g.wf("    arena %s(8192) {\n", ar)
+
+	// 1. Standalone scalar pool
+	ps := g.freshVar()
+	capS := 3 + g.rng.intn(3)
+	g.cov[covPoolScalar]++
+	g.wf("%svar %s: Pool[%s] = alloc_pool(mut %s, %d)\n", ind, ps, sName, ar, capS)
+
+	h0, h1 := g.freshVar(), g.freshVar()
+	g.wf("%slet %s = insert(mut %s, %s)\n", ind, h0, ps, g.genExpr(scope, sT, 1, true).code)
+	g.wf("%slet %s = insert(mut %s, %s)\n", ind, h1, ps, g.genExpr(scope, sT, 1, true).code)
+	g.cov[covPoolInsert] += 2
+	g.cov[covPoolHandleLocal] += 2
+
+	hs := g.freshVar()
+	g.wf("%svar %s: [3]Handle[%s] = zeroed()\n", ind, hs, sName)
+	g.wf("%s%s[0] = %s\n%s%s[1] = %s\n", ind, hs, h0, ind, hs, h1)
+	g.cov[covPoolHandleArray]++
+
+	ha := g.freshVar()
+	g.wf("%slet %s = handle_at(%s, 0)\n", ind, ha, ps)
+	g.wf("%sprint(%s == %s[0])\n%sprint(%s[0] != %s[2])\n", ind, ha, hs, ind, hs, hs)
+	g.cov[covPoolHandleAt]++
+
+	// get live handle and stale zeroed handle
+	g.cov[covPoolGet] += 2
+	g.cov[covPoolStale]++
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[0])", ps, hs), sT, ind)
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[2])", ps, hs), sT, ind)
+
+	// set live handle
+	g.cov[covPoolSet]++
+	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", ps, hs, g.genExpr(scope, sT, 1, true).code), sT, ind)
+
+	// iterate over rows (20.1), including parenthesized forms and slice arg
+	li := g.freshVar()
+	g.cov[covPoolRowsIter]++
+	g.wf("%sfor %s in 0..%s.rows.len {\n", ind, li, ps)
+	g.wf("%s    print(%s.rows[%s])\n", ind, ps, li)
+	g.wf("%s    %s.rows[%s] = %s\n", ind, ps, li, g.genExpr(scope, sT, 1, true).code)
+	g.wf("%s}\n", ind)
+	g.wf("%sif (%s.rows).len > 0 {\n%s    print((%s.rows)[0])\n%s}\n", ind, ps, ind, ps, ind)
+	g.cov[covPoolRowsSlice]++
+	if g.rng.chance(1, 2) {
+		g.wf("%sprint(pool_read_s((%s.rows)))\n", ind, ps)
+	} else {
+		g.wf("%sprint(pool_read_s(%s.rows))\n", ind, ps)
+	}
+
+	// remove non-last row, verify swap and stale handle, then reuse slot
+	g.cov[covPoolRemove]++
+	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", ps, hs), sT, ind)
+	g.wf("%sprint(%s.rows.len)\n%sprint(handle_at(%s, 0) == %s[1])\n", ind, ps, ind, ps, hs)
+	g.cov[covPoolHandleAt]++
+	g.cov[covPoolGet]++
+	g.cov[covPoolSet]++
+	g.cov[covPoolRemove]++
+	g.cov[covPoolStale]++
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[0])", ps, hs), sT, ind)
+	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[0], %s)", ps, hs, g.genExpr(scope, sT, 1, true).code), sT, ind)
+	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", ps, hs), sT, ind)
+
+	h2 := g.freshVar()
+	g.wf("%slet %s = insert(mut %s, %s)\n", ind, h2, ps, g.genExpr(scope, sT, 1, true).code)
+	g.wf("%sprint(%s != %s[0])\n", ind, h2, hs)
+	g.cov[covPoolInsert]++
+	g.cov[covPoolHandleLocal]++
+	g.cov[covPoolGet]++
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[0])", ps, hs), sT, ind)
+
+	// 2. Standalone struct pool
+	pst := g.freshVar()
+	capSt := 3 + g.rng.intn(3)
+	g.cov[covPoolStructElem]++
+	g.wf("%svar %s: Pool[%s] = alloc_pool(mut %s, %d)\n", ind, pst, stName, ar, capSt)
+
+	hst := g.freshVar()
+	g.wf("%svar %s: [2]Handle[%s] = zeroed()\n", ind, hst, stName)
+	g.wf("%s%s[0] = insert(mut %s, %s)\n", ind, hst, pst, g.genExpr(scope, stT, 1, true).code)
+	g.wf("%s%s[1] = insert(mut %s, %s)\n", ind, hst, pst, g.genExpr(scope, stT, 1, true).code)
+	g.cov[covPoolHandleArray]++
+	g.cov[covPoolInsert] += 2
+
+	g.cov[covPoolGet]++
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[0])", pst, hst), stT, ind)
+	g.cov[covPoolSet]++
+	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, g.genExpr(scope, stT, 1, true).code), stT, ind)
+
+	li2 := g.freshVar()
+	g.cov[covPoolRowsIter]++
+	g.wf("%sfor %s in 0..%s.rows.len {\n", ind, li2, pst)
+	g.emitUseValue(fmt.Sprintf("%s.rows[%s]", pst, li2), stT, ind+"    ")
+	g.wf("%s}\n", ind)
+	g.cov[covPoolRowsSlice] += 2
+	g.wf("%spool_touch_st(mut %s.rows, %s)\n", ind, pst, g.genExpr(scope, stT, 1, true).code)
+	g.wf("%sprint(pool_read_st(%s.rows))\n", ind, pst)
+
+	g.cov[covPoolRemove]++
+	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", pst, hst), stT, ind)
+	g.cov[covPoolHandleAt]++
+	g.wf("%sprint(handle_at(%s, 0) == %s[1])\n", ind, pst, hst)
+
+	// 3. Pool struct PWorld (5.9, 20.2)
+	pw := g.freshVar()
+	capW := 4 + g.rng.intn(2)
+	tagInit := g.rng.intn(10)
+	if g.rng.chance(1, 2) {
+		g.cov[covPoolStructParen]++
+		g.wf("%svar %s = (PWorld{items: alloc_pool(mut %s, %d), nums: alloc_pool(mut %s, %d), tag: %d, active: true})\n",
+			ind, pw, ar, capW, ar, capW, tagInit)
+	} else {
+		g.cov[covPoolStructInit]++
+		g.wf("%svar %s: PWorld = PWorld{items: alloc_pool(mut %s, %d), nums: alloc_pool(mut %s, %d), tag: %d, active: false}\n",
+			ind, pw, ar, capW, ar, capW, tagInit)
+	}
+	wh0, wh1 := g.freshVar(), g.freshVar()
+	g.wf("%slet %s = insert(mut %s.items, %s)\n", ind, wh0, pw, g.genExpr(scope, stT, 1, true).code)
+	g.wf("%slet %s = insert(mut %s.nums, %s)\n", ind, wh1, pw, g.genExpr(scope, sT, 1, true).code)
+	g.cov[covPoolInsert] += 2
+	g.cov[covPoolHandleLocal] += 2
+
+	// Cross-pool stale handle (wrong pool id)
+	g.cov[covPoolGet] += 2
+	g.cov[covPoolStale]++
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s.nums, %s)", pw, h1), sT, ind)
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s.items, %s)", pw, wh0), stT, ind)
+
+	g.wf("%spworld_step(mut %s, %s)\n", ind, pw, g.genExpr(scope, sT, 1, true).code)
+	g.wf("%spworld_peek(%s)\n", ind, pw)
+	g.wf("%spool_touch_st(mut %s.items.rows, %s)\n", ind, pw, g.genExpr(scope, stT, 1, true).code)
+	g.cov[covPoolRowsSlice]++
+
+	li3 := g.freshVar()
+	g.cov[covPoolRowsIter]++
+	g.wf("%sfor %s in 0..%s.items.rows.len {\n", ind, li3, pw)
+	lh := g.freshVar()
+	g.wf("%s    let %s = handle_at(%s.items, %s)\n", ind, lh, pw, li3)
+	g.cov[covPoolHandleAt]++
+	g.cov[covPoolGet]++
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s.items, %s)", pw, lh), stT, ind+"    ")
+	g.wf("%s}\n", ind)
+
+	g.cov[covPoolRemove]++
+	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s.nums, %s)", pw, wh1), sT, ind)
+	g.cov[covPoolGet]++
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s.nums, %s)", pw, wh1), sT, ind)
+
+	g.wf("    }\n")
+}
+
+func (g *structGen) emitPoolHazardMain(scope []rVar) {
+	ar := g.freshVar()
+	g.wf("    defer print(99999)\n")
+	g.cov[covDeferFn]++
+	switch g.poolHazard {
+	case 0: // R0506: insert into a full pool
+		g.cov[covPoolStopFull]++
+		g.wf("    arena %s(4096) {\n", ar)
+		capN := g.rng.intn(3)
+		if g.rng.chance(1, 2) {
+			p := g.freshVar()
+			g.cov[covPoolScalar]++
+			g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, %d)\n", p, g.typeName(g.poolScalarType), ar, capN)
+			for i := 0; i < capN; i++ {
+				h := g.freshVar()
+				g.wf("        let %s = insert(mut %s, %s)\n", h, p, g.genExpr(scope, g.poolScalarType, 1, true).code)
+				g.cov[covPoolInsert]++
+				g.cov[covPoolHandleLocal]++
+			}
+			hOver := g.freshVar()
+			g.wf("        let %s = insert(mut %s, %s)\n", hOver, p, g.genExpr(scope, g.poolScalarType, 1, true).code)
+			g.wf("        print(%s == %s)\n", hOver, hOver)
+		} else {
+			pw := g.freshVar()
+			g.cov[covPoolStructInit]++
+			g.cov[covPoolStructElem]++
+			g.cov[covPoolScalar]++
+			g.wf("        var %s: PWorld = PWorld{items: alloc_pool(mut %s, %d), nums: alloc_pool(mut %s, 2), tag: 0, active: true}\n", pw, ar, capN, ar)
+			for i := 0; i < capN; i++ {
+				h := g.freshVar()
+				g.wf("        let %s = insert(mut %s.items, %s)\n", h, pw, g.genExpr(scope, g.poolStructElemType, 1, true).code)
+				g.cov[covPoolInsert]++
+				g.cov[covPoolHandleLocal]++
+			}
+			hOver := g.freshVar()
+			g.wf("        let %s = insert(mut %s.items, %s)\n", hOver, pw, g.genExpr(scope, g.poolStructElemType, 1, true).code)
+			g.wf("        print(%s == %s)\n", hOver, hOver)
+		}
+		g.wf("    }\n")
+	case 1: // R0201: handle_at out of range
+		g.cov[covPoolStopHandleAt]++
+		g.wf("    arena %s(4096) {\n", ar)
+		p := g.freshVar()
+		g.cov[covPoolScalar]++
+		g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, 4)\n", p, g.typeName(g.poolScalarType), ar)
+		nIns := g.rng.intn(3)
+		for i := 0; i < nIns; i++ {
+			h := g.freshVar()
+			g.wf("        let %s = insert(mut %s, %s)\n", h, p, g.genExpr(scope, g.poolScalarType, 1, true).code)
+			g.cov[covPoolInsert]++
+			g.cov[covPoolHandleLocal]++
+		}
+		badIdx := fmt.Sprintf("%s.rows.len", p)
+		if g.rng.chance(1, 2) {
+			badIdx = "-1"
+		}
+		hb := g.freshVar()
+		g.cov[covPoolHandleAt]++
+		g.wf("        let %s = handle_at(%s, %s)\n", hb, p, badIdx)
+		g.wf("        print(%s == %s)\n", hb, hb)
+		g.wf("    }\n")
+	case 2: // R0201: p.rows[i] out of range
+		g.cov[covPoolStopRowsOOB]++
+		g.wf("    arena %s(4096) {\n", ar)
+		p := g.freshVar()
+		g.cov[covPoolScalar]++
+		g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, 4)\n", p, g.typeName(g.poolScalarType), ar)
+		if g.rng.chance(1, 2) {
+			h := g.freshVar()
+			g.wf("        let %s = insert(mut %s, %s)\n", h, p, g.genExpr(scope, g.poolScalarType, 1, true).code)
+			g.cov[covPoolInsert]++
+			g.cov[covPoolHandleLocal]++
+		}
+		badIdx := fmt.Sprintf("%s.rows.len", p)
+		if g.rng.chance(1, 2) {
+			badIdx = "-1"
+		}
+		g.wf("        print(%s.rows[%s])\n", p, badIdx)
+		g.wf("    }\n")
+	case 3: // R0501: alloc_pool with negative capacity
+		g.cov[covPoolStopNegCap]++
+		g.wf("    arena %s(4096) {\n", ar)
+		p := g.freshVar()
+		neg := -(1 + g.rng.intn(5))
+		g.cov[covPoolScalar]++
+		g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, %d)\n", p, g.typeName(g.poolScalarType), ar, neg)
+		g.wf("        print(%s.rows.len)\n", p)
+		g.wf("    }\n")
+	case 4: // R0503: alloc_pool does not fit in arena
+		g.cov[covPoolStopNoFit]++
+		if g.rng.chance(1, 2) {
+			g.wf("    arena %s(79) {\n", ar)
+			p := g.freshVar()
+			g.cov[covPoolScalar]++
+			g.wf("        var %s: Pool[i64] = alloc_pool(mut %s, 4)\n", p, ar)
+			g.wf("        print(%s.rows.len)\n", p)
+			g.wf("    }\n")
+		} else {
+			g.wf("    arena %s(40) {\n", ar)
+			p := g.freshVar()
+			g.cov[covPoolStructElem]++
+			g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, 4)\n", p, g.typeName(g.poolStructElemType), ar)
+			g.wf("        print(%s.rows.len)\n", p)
+			g.wf("    }\n")
+		}
 	}
 }

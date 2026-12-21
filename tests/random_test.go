@@ -60,6 +60,7 @@ var validStopCodes = map[string]bool{
 	"R0101": true, "R0102": true, "R0103": true, "R0104": true,
 	"R0201": true, "R0301": true, "R0401": true,
 	"R0501": true, "R0502": true, "R0503": true, "R0504": true, "R0505": true,
+	"R0506": true, "R0507": true,
 }
 
 var (
@@ -342,7 +343,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}
 	runner := testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
 
-	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201", "R0301", "R0401", "R0501", "R0502", "R0503", "R0504", "R0505"}
+	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201", "R0301", "R0401", "R0501", "R0502", "R0503", "R0504", "R0505", "R0506"}
 	stopCodeIndex := make(map[string]int, len(stopCodes))
 	for k, code := range stopCodes {
 		stopCodeIndex[code] = k
