@@ -2186,6 +2186,8 @@ v0.0.4/18/record_nothing_from_outside_valid.chi
 v0.0.4/18/stop_record_after_calls.chi
 v0.0.4/20/alloc_pool_bool_cap_e4001.chi
 v0.0.4/20/get_non_pool_e4001.chi
+v0.0.4/20/handle_at_doubtful_pool_bool_index_e4001.chi
+v0.0.4/20/handle_at_doubtful_pool_float_index_e4001.chi
 v0.0.4/20/handle_at_non_pool_e4001.chi
 v0.0.4/20/insert_non_pool_e4001.chi
 v0.0.4/20/pool_len_e4005.chi
@@ -2193,6 +2195,8 @@ v0.0.4/20/pool_rows_oob_r0201.chi
 v0.0.4/20/pool_struct_lit_arg_e4030.chi
 v0.0.4/20/pool_struct_lit_example_valid.chi
 v0.0.4/20/pool_struct_lit_field_e4030.chi
+v0.0.4/20/pool_struct_lit_global_e4030.chi
+v0.0.4/20/pool_struct_lit_parens_valid.chi
 v0.0.4/20/pool_unknown_field_e4005.chi
 v0.0.4/20/remove_non_pool_e4001.chi
 v0.0.4/20/rows_array_lit_wrong_shape_e4001.chi
