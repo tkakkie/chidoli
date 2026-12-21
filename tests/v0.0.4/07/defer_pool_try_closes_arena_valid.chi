@@ -1,13 +1,13 @@
 // rule: 7.9, 7.11, 7.12, 10.10, 11.6
 // expect: run
 // stdout:
-// 10
+// 11
 // 2
-// 10
+// 11
 // 2
-// 10
+// 11
 // 2
-// 10
+// 11
 // 2
 // 0
 // end
@@ -19,6 +19,7 @@ fn work() -> Option[i64] {
         let h = insert(mut p, 20)
         let g = remove(mut p, h)
         defer print(p.rows[0])
+        p.rows[0] = 11
         let v = get(p, h)?
         return Some(v)
     }
