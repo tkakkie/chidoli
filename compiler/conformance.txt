@@ -1765,6 +1765,8 @@ v0.0.4/10/alloc_zero_elements_full_arena.chi
 v0.0.4/10/alloc_zeroed_float_count.chi
 v0.0.4/10/alloc_zeroed_list_expected_type.chi
 v0.0.4/10/alloc_zeroed_no_expected_type.chi
+v0.0.4/10/alloc_zeroed_reused_memory_valid.chi
+v0.0.4/10/alloc_zeroed_reused_struct_valid.chi
 v0.0.4/10/alloc_zeroed_struct_f64_bool.chi
 v0.0.4/10/alloc_zeroed_wrong_arity.chi
 v0.0.4/10/append_float_element.chi
@@ -1849,6 +1851,7 @@ v0.0.4/10/clear_slice_arg.chi
 v0.0.4/10/clock_ns_virtual_clock_valid.chi
 v0.0.4/10/clock_ns_wrong_arity.chi
 v0.0.4/10/clock_ns_wrong_expected_type.chi
+v0.0.4/10/copy_string_empty_literal_after_other_valid.chi
 v0.0.4/10/copy_string_example.chi
 v0.0.4/10/copy_string_sources_valid.chi
 v0.0.4/10/copy_string_str_arg.chi
@@ -1994,12 +1997,15 @@ v0.0.4/10/stop_r0501_alloc_filled_evals_v_first.chi
 v0.0.4/10/stop_r0501_alloc_filled_neg.chi
 v0.0.4/10/stop_r0501_alloc_list_neg.chi
 v0.0.4/10/stop_r0501_alloc_zeroed_neg.chi
+v0.0.4/10/stop_r0501_alloc_zeroed_neg_after_other.chi
 v0.0.4/10/stop_r0503_after_clear.chi
 v0.0.4/10/stop_r0503_align1.chi
 v0.0.4/10/stop_r0503_align2.chi
 v0.0.4/10/stop_r0503_align4.chi
 v0.0.4/10/stop_r0503_align8.chi
+v0.0.4/10/stop_r0503_alloc_filled_i32_i64_max.chi
 v0.0.4/10/stop_r0503_alloc_wrap_2pow61_i64.chi
+v0.0.4/10/stop_r0503_alloc_zeroed_i64_max.chi
 v0.0.4/10/stop_r0503_copy_string_one_too_many.chi
 v0.0.4/10/stop_r0503_max_i64_i64.chi
 v0.0.4/10/stop_r0503_max_i64_list.chi
