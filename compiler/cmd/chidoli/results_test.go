@@ -79,6 +79,123 @@ func TestStoredResultsRejectsOutputs(t *testing.T) {
 	}
 }
 
+func requireCaseInsensitiveResults(t *testing.T, dir string) {
+	t.Helper()
+	testFile(t, filepath.Join(dir, "case-probe"), "", 0600)
+	if _, err := os.Stat(filepath.Join(dir, "CASE-PROBE")); os.IsNotExist(err) {
+		t.Skip("test directory is on a case-sensitive file system")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Rule 12.9 also reserves the directory's name before the directory exists.
+func TestStoredResultsRejectsDirectoryAliasByCase(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
+	for _, tt := range []struct {
+		name, command, flag string
+	}{
+		{"executable", "build", "-o"},
+		{"C output", "build", "--emit-c"},
+		{"record", "run", "--record"},
+	} {
+		for _, fixture := range []struct {
+			name, contents    string
+			existing, symlink bool
+		}{
+			{name: "missing"},
+			{name: "existing", contents: "keep this file\n", existing: true},
+			{name: "existing empty", existing: true},
+			{name: "dangling symlink", symlink: true},
+		} {
+			t.Run(tt.name+"/"+fixture.name, func(t *testing.T) {
+				base := t.TempDir()
+				t.Chdir(base)
+				t.Setenv("XDG_CACHE_HOME", base)
+				path := "CHIDOLI"
+				var before os.FileInfo
+				if fixture.existing {
+					testFile(t, path, fixture.contents, 0600)
+					var err error
+					before, err = os.Stat(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if fixture.symlink {
+					linkResultsTestPath(t, path, "alias")
+					path = "alias"
+				}
+				args := []string{tt.command, source, "--no-cache", tt.flag, path}
+				if tt.flag == "--emit-c" {
+					args = append(args, "-o", "outside")
+				}
+				checkStoredResultsError(t, args...)
+				if tt.flag == "--emit-c" {
+					checkAbsent(t, "outside")
+				}
+				if fixture.existing {
+					requireFileContents(t, path, fixture.contents)
+					if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+						t.Fatalf("existing file was replaced: %v", err)
+					}
+				} else {
+					checkAbsent(t, "CHIDOLI")
+				}
+				if fixture.symlink {
+					if target, err := os.Readlink(path); err != nil || target != "CHIDOLI" {
+						t.Fatalf("symlink target = %q, %v, want CHIDOLI", target, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStoredResultsAllowsHardLinksOutsideDirectory(t *testing.T) {
+	for _, path := range []string{"r", "elsewhere/CHIDOLI"} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("XDG_CACHE_HOME", dir)
+			source := testFile(t, "program.chi", "fn main() {}\n", 0600)
+			testFile(t, "chidoli", "keep this file\n", 0600)
+			makeResultsTestDir(t, "elsewhere")
+			if err := os.Link("chidoli", path); err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			if code := run([]string{"build", source, "--no-cache", "-o", path}, &stderr); code != 0 {
+				t.Fatalf("exit %d, stderr %q, want a successful build", code, &stderr)
+			}
+		})
+	}
+}
+
+func TestStoredResultsRejectsExistingRecordAliasBeforeSourceError(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	source := testFile(t, "bad.chi", "let x = ;\n", 0600)
+	testFile(t, "CHIDOLI", "keep this file\n", 0600)
+	checkStoredResultsError(t, "run", source, "--record", "CHIDOLI")
+	requireFileContents(t, "CHIDOLI", "keep this file\n")
+}
+
+func TestStoredResultsRemovesRefusedRecordWithInheritedDeleteACL(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	source := testFile(t, "program.chi", "fn main() {}\n", 0600)
+	requireInheritedDeleteACL(t, dir)
+	checkStoredResultsError(t, "run", source, "--no-cache", "--record", "CHIDOLI")
+	checkAbsent(t, "CHIDOLI")
+}
+
 func TestStoredResultsAllowsSource(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", dir)
@@ -113,6 +230,52 @@ func TestStoredResultsRechecksRecord(t *testing.T) {
 		t.Fatalf("got %v, want a stored-results error", err)
 	}
 	checkAbsent(t, "chidoli/x.rec")
+}
+
+// A file can appear at the directory's place while the C compiler runs.
+func TestStoredResultsRechecksExistingRecordAlias(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	for _, contents := range []string{"keep this file\n", ""} {
+		base := t.TempDir()
+		t.Chdir(base)
+		t.Setenv("XDG_CACHE_HOME", base)
+		opts := options{source: testFile(t, "program.chi", "fn main() {}\n", 0600), record: "CHIDOLI"}
+		if _, err := opts.prepareRecord(false); err != nil {
+			t.Fatal(err)
+		}
+		testFile(t, "CHIDOLI", contents, 0600)
+		record, err := opts.prepareRecord(true)
+		if record != nil {
+			record.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), "is in the stored-results directory") {
+			t.Fatalf("contents %q: got %v, want a stored-results error", contents, err)
+		}
+		if got, err := os.ReadFile("CHIDOLI"); err != nil || string(got) != contents {
+			t.Fatalf("contents %q: the file now holds %q (%v)", contents, got, err)
+		}
+	}
+}
+
+// The directory's name can be another spelling only to the file system.
+func TestStoredResultsRejectsDirectoryAliasByUnicodeForm(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+	t.Setenv("XDG_CACHE_HOME", base)
+	const composed, decomposed = "caf\u00e9", "cafe\u0301"
+	testFile(t, composed, "", 0600)
+	if _, err := os.Stat(decomposed); err != nil {
+		t.Skip("test directory is on a file system that tells Unicode forms apart")
+	}
+	if err := os.Remove(composed); err != nil {
+		t.Fatal(err)
+	}
+	linkResultsTestPath(t, composed, "chidoli")
+	source := testFile(t, "program.chi", "fn main() {}\n", 0600)
+	checkStoredResultsError(t, "build", source, "--no-cache", "-o", decomposed)
+	checkStoredResultsError(t, "run", source, "--no-cache", "--record", decomposed)
+	checkAbsent(t, composed)
 }
 
 func TestStoredResultsDirectorySelection(t *testing.T) {

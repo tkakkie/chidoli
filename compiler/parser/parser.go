@@ -45,7 +45,6 @@ type parser struct {
 	indexDepth   int
 	layout       []Layout
 	externParams bool
-	poolUse      string
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -71,7 +70,6 @@ func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic
 	program := p.program()
 	program.ExprCount = p.exprCount
 	program.TokenCount = len(p.tokens)
-	program.PoolUse = p.poolUse
 	return program, nil
 }
 
@@ -320,9 +318,6 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.expectedWithHelp("expected [ after "+name.Text, helpType)
 	}
 	p.mark(p.next-1, TightBefore)
-	if (name.Text == ast.PoolName || name.Text == ast.HandleName) && p.poolUse == "" {
-		p.poolUse = name.Text
-	}
 	elem := p.parseType(true)
 	switch name.Text {
 	case ast.ListName:

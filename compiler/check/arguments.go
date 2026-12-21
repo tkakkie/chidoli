@@ -13,8 +13,7 @@ func (c *checker) uncheckedArguments(n *ast.Call) {
 
 func (c *checker) uncheckedArgument(arg ast.Argument) {
 	if arg.Mut.Line != 0 {
-		at := arg.Value.Position()
-		c.accessBase(arg.Value, &at, true)
+		c.mutArgumentPlace(arg.Value, unknown, true)
 	} else {
 		c.expr(arg.Value, unknown)
 	}
@@ -44,8 +43,8 @@ func (c *checker) unmarkedArgument(arg ast.Argument, want *checkedType, copyValu
 	return c.expr(arg.Value, want)
 }
 
-func (c *checker) borrowArgument(arg ast.Argument, want *checkedType, mutable, utf8Bytes bool) expression {
-	e := c.checkBorrow(arg, want, mutable, utf8Bytes)
+func (c *checker) borrowArgument(arg ast.Argument, want, mutExpected *checkedType, mutable, utf8Bytes bool) expression {
+	e := c.checkBorrow(arg, want, mutExpected, mutable, utf8Bytes)
 	c.recordBorrow(arg)
 	return e
 }
@@ -54,18 +53,26 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 	c.bodyInfo.expressions[ungroup(arg.Value).ExprID()].borrowed = true
 }
 
-func (c *checker) checkBorrow(arg ast.Argument, want *checkedType, mutable, utf8Bytes bool) expression {
+func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows bool) expression {
+	// None has the syntax of a place, but its type comes from the parameter.
+	if name, ok := ungroup(node).(*ast.Name); ok && name.Token.Text == "None" {
+		return c.expr(node, want)
+	}
+	at := node.Position()
+	return c.accessBase(node, &at, allowRows)
+}
+
+func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, mutable, utf8Bytes bool) expression {
 	if !c.argumentMode(arg, mutable) {
 		return invalid()
 	}
 	node := arg.Value
 	if mutable {
-		at := node.Position()
-		place := c.accessBase(node, &at, want.kind == sliceKind || want == unknown)
+		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind || want == unknown)
 		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
 		if place.known() && (place.local == nil || !place.local.mutable || place.stringElement) {
-			c.error(at, "E5003", "cannot pass an immutable place as mut", "")
+			c.error(node.Position(), "E5003", "cannot pass an immutable place as mut", "")
 			return invalid()
 		}
 		return result

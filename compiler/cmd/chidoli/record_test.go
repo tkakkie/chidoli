@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -396,6 +397,53 @@ func TestRecordPaths(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	requireFileContents(t, "--sanitize", header("fn main() {}\n"))
+}
+
+func TestRecordFromUnresolvableWorkingDirectory(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "up")
+	inner := filepath.Join(parent, "in")
+	makeResultsTestDir(t, inner)
+	t.Chdir(inner)
+	if err := os.Chmod(parent, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(parent, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := resolvePath("n.rec"); err == nil {
+		t.Skip("working directory is still resolvable")
+	}
+	const source = "fn main() {}\n"
+	testFile(t, "ok.chi", source, 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"run", "ok.chi", "--no-cache", "--record", "n.rec"}, &stderr); code != 0 {
+		t.Fatalf("exit %d, stderr %q, want a successful run", code, &stderr)
+	}
+	requireFileContents(t, "n.rec", header(source))
+}
+
+func TestRecordRetriesExclusiveCreationAfterDisappearance(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "n.rec")
+	attempts := 0
+	f, created, err := openRecordOutputWith(path, func(name string, flags int, mode os.FileMode) (*os.File, error) {
+		if flags&os.O_EXCL != 0 {
+			attempts++
+			if attempts == 1 {
+				// Another process creates and removes the record before the next open.
+				return nil, &os.PathError{Op: "open", Path: name, Err: os.ErrExist}
+			}
+		}
+		return os.OpenFile(name, flags, mode)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if attempts != 2 || created == "" {
+		t.Fatalf("got %d exclusive attempts and cleanup path %q, want two attempts and a cleanup path", attempts, created)
+	}
 }
 
 func recordCC(t *testing.T) {
