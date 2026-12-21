@@ -9,31 +9,27 @@ decision D19).
 
 ## Layout
 
-- `bench/benchutil`: Shared helpers for locating the repository root, building
-  the compiler, and reporting host and toolchain information.
+- `bench/benchutil`: Shared helpers for repo root, building the compiler, and
+  host/toolchain info.
 - `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
   layout (`Program`, `LongFunction`, `LateError`, `AppendixA`, `AppendixB`,
-  `AppendixC` with its C file `AppendixCLink`, and `Measure` for non-blank line
-  count, byte size, and approximate token count).
-- `bench/compiletime`: Command that builds `chidoli` into a temporary
-  directory, runs the compile-time benchmark suite, and prints a Markdown
-  report on standard output.
-- `bench/compiletime/smoke_test.go`: Fast compile-time regression smoke test
-  run as part of `go test ./...` (skipped with `-short`).
-- `bench/runtime`: Command that builds `chidoli` and the run-time workloads
-  (`.chi`, checked C, unchecked C) into a temporary directory, runs each five
-  times in turn, the version that runs first rotating from one repetition to
-  the next, verifies bit-for-bit checksum agreement, and
-  prints a Markdown report on standard output. With `-accept`, it runs five
-  separate benchmark processes, each starting its rotation on a different
-  version, and evaluates the D19 five-run medians.
+  `AppendixC` with `AppendixCLink`, and `Measure` for non-blank lines, bytes,
+  and approximate tokens).
+- `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
+  suite, and prints a Markdown report on stdout.
+- `bench/compiletime/smoke_test.go`: Fast compile-time smoke test run by
+  `go test ./...` (skipped with `-short`).
+- `bench/runtime`: Builds `chidoli` and the run-time workloads (`.chi`, checked
+  C, unchecked C) into a temp dir, runs each five times with rotating start
+  order, checks bit-for-bit checksum equality, and prints a Markdown report.
+  With `-accept`, runs five separate processes (each starting on a different
+  version) and evaluates D19 five-run medians.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, and
-  `_unchecked.c` workload sources plus `common.h`.
-- `bench/runtime/runtime_test.go`: Quick test (skipped with `-short`) that
-  builds every run-time workload with small sizes and checks that all three
-  versions produce identical checksums.
-- `bench/runtime/accept_test.go`: Fast unit tests for D19 acceptance median
-  evaluation, formatting, exit codes, and flag validation.
+  `_unchecked.c` sources plus `common.h`.
+- `bench/runtime/runtime_test.go`: Quick test (skipped with `-short`) checking
+  checksum equality across all three versions at small sizes.
+- `bench/runtime/accept_test.go`: Fast unit tests for D19 acceptance medians,
+  formatting, exit codes, and flag validation.
 
 Item 1, the front end's time and allocated bytes, comes from the compiler's own
 in-process benchmark `BenchmarkFrontEnd`, which `bench/compiletime` runs as a
@@ -49,28 +45,28 @@ a comparison, is run with `--no-cache` (rule 15.7), so that no stored result
 From the repository root:
 
 ```sh
-# Run the full compile-time report (1 warm-up + 5 timed runs per item)
+# Full compile-time report (1 warm-up + 5 timed runs per item)
 go run ./bench/compiletime
 
-# Change the number of timed runs
+# Change timed run count
 go run ./bench/compiletime -runs 3
 
-# Compare against an earlier checkout, write JSON, and check three-in-a-row misses
+# Compare against an earlier checkout, write JSON, check three-in-a-row misses
 go run ./bench/compiletime -baseline /path/to/earlier-checkout -json out.json -previous prev1.json,prev2.json
 
-# Scale time targets by the runner's calibration factor
+# Scale time targets by calibration factor
 go run ./bench/compiletime -scale
 
-# Run a single run-time report (5 runs per version, alternating versions)
+# Single run-time report (5 runs per version, alternating)
 go run ./bench/runtime
 
-# Change the number of runs per version in a single run
+# Change runs per version
 go run ./bench/runtime -runs 3
 
-# Run the D19 acceptance check (5 separate benchmark runs, unrounded median per workload)
+# D19 acceptance check (5 separate processes, unrounded median per workload)
 go run ./bench/runtime -accept
 
-# Run generator unit tests, compile-time smoke test, and run-time tests
+# Generator, compile-time smoke, and run-time tests
 go test ./bench/...
 ```
 
@@ -101,11 +97,16 @@ go test ./bench/...
   of item 1 by it. Without it, absolute targets are used and the calibration
   time is still printed.
 - `-json <file>`: write calibration time (ns), runner factor, per-item results
-  with stable item names, and `missed_three_in_a_row` as JSON.
+  with stable item names, `missed_three_in_a_row`, and `confirm_on_reference` as
+  JSON.
 - `-previous <file1>,<file2>`: two prior JSON reports (in any order). Items
-  missed in the current run and in both files are listed under "Missed three
-  runs in a row" and in JSON `missed_three_in_a_row` without changing the exit
-  status.
+  missed in the current run and in both files go to "Missed three runs in a row"
+  and `missed_three_in_a_row` without changing the exit status, except
+  `1: Front-end time linearity (max growth/r)`, which goes to "Missed three runs
+  in a row on a shared runner; to be checked on the reference machine" and
+  `confirm_on_reference`. A shared runner is not the D26 reference machine, so
+  such a miss is checked there, at the same commit with the same command and
+  medians of five, before it counts; the target itself does not change.
 
 The built `bench/compiletime` (`go run` itself exits `1`) exits with code `0`
 if every target is met (and no regression), `1` if any target is missed (the

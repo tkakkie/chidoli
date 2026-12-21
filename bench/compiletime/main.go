@@ -104,15 +104,16 @@ func maxCLinearity(workloads []*workload) float64 {
 type row struct{ item, median, iqr, target, status string }
 
 type reportData struct {
-	runs        int
-	calDur      time.Duration
-	factor      float64
-	scaled      bool
-	workloads   []*workload
-	rows        []row
-	cmpRows     []compareRow
-	hasPrevious bool
-	missedThree []string
+	runs               int
+	calDur             time.Duration
+	factor             float64
+	scaled             bool
+	workloads          []*workload
+	rows               []row
+	cmpRows            []compareRow
+	hasPrevious        bool
+	missedThree        []string
+	confirmOnReference []string
 }
 
 func main() {
@@ -387,16 +388,17 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 	addDur("5 clean: Empty-cache go build", "5 clean: Empty-cache go build", stats{med: cleanMed, iqr: cleanIQR}, 0)
 
-	missedThree := []string{}
+	missedThree, confirmOnRef := []string{}, []string{}
 	if len(prevPaths) == 2 {
-		missedThree = missedThreeInARow(jsonItems, prev1, prev2)
+		missedThree, confirmOnRef = missedThreeInARow(jsonItems, prev1, prev2)
 	}
 	if cfg.jsonOut != "" {
 		rep := jsonReport{
-			CalibrationNS:     int64(calDur),
-			Factor:            factor,
-			Items:             jsonItems,
-			MissedThreeInARow: missedThree,
+			CalibrationNS:      int64(calDur),
+			Factor:             factor,
+			Items:              jsonItems,
+			MissedThreeInARow:  missedThree,
+			ConfirmOnReference: confirmOnRef,
 		}
 		if err := writeJSON(cfg.jsonOut, rep); err != nil {
 			return 2, fmt.Errorf("write json: %w", err)
@@ -404,15 +406,16 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 
 	printReport(reportData{
-		runs:        cfg.runs,
-		calDur:      calDur,
-		factor:      factor,
-		scaled:      cfg.scale,
-		workloads:   workloads,
-		rows:        rows,
-		cmpRows:     cmpRows,
-		hasPrevious: len(prevPaths) == 2,
-		missedThree: missedThree,
+		runs:               cfg.runs,
+		calDur:             calDur,
+		factor:             factor,
+		scaled:             cfg.scale,
+		workloads:          workloads,
+		rows:               rows,
+		cmpRows:            cmpRows,
+		hasPrevious:        len(prevPaths) == 2,
+		missedThree:        missedThree,
+		confirmOnReference: confirmOnRef,
 	})
 	return exitCode(false, hasRegression, missed), nil
 }
@@ -460,6 +463,14 @@ func printReport(rd reportData) {
 			fmt.Println("None.")
 		} else {
 			for _, name := range rd.missedThree {
+				fmt.Printf("- %s\n", name)
+			}
+		}
+		fmt.Print("\n## Missed three runs in a row on a shared runner; to be checked on the reference machine\n\n")
+		if len(rd.confirmOnReference) == 0 {
+			fmt.Println("None.")
+		} else {
+			for _, name := range rd.confirmOnReference {
 				fmt.Printf("- %s\n", name)
 			}
 		}

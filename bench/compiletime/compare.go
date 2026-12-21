@@ -32,11 +32,14 @@ type compareRow struct {
 }
 
 type jsonReport struct {
-	CalibrationNS     int64      `json:"calibration_ns"`
-	Factor            float64    `json:"factor"`
-	Items             []jsonItem `json:"items"`
-	MissedThreeInARow []string   `json:"missed_three_in_a_row"`
+	CalibrationNS      int64      `json:"calibration_ns"`
+	Factor             float64    `json:"factor"`
+	Items              []jsonItem `json:"items"`
+	MissedThreeInARow  []string   `json:"missed_three_in_a_row"`
+	ConfirmOnReference []string   `json:"confirm_on_reference"`
 }
+
+const feTimeLinearityItem = "1: Front-end time linearity (max growth/r)"
 
 type jsonItem struct {
 	Name   string  `json:"name"`
@@ -248,6 +251,9 @@ func writeJSON(path string, rep jsonReport) error {
 	if rep.MissedThreeInARow == nil {
 		rep.MissedThreeInARow = []string{}
 	}
+	if rep.ConfirmOnReference == nil {
+		rep.ConfirmOnReference = []string{}
+	}
 	if rep.Items == nil {
 		rep.Items = []jsonItem{}
 	}
@@ -259,7 +265,7 @@ func writeJSON(path string, rep jsonReport) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-func missedThreeInARow(cur []jsonItem, prev1, prev2 jsonReport) []string {
+func missedThreeInARow(cur []jsonItem, prev1, prev2 jsonReport) (missed, confirmOnRef []string) {
 	missedSet := func(rep jsonReport) map[string]bool {
 		m := make(map[string]bool, len(rep.Items))
 		for _, it := range rep.Items {
@@ -270,11 +276,16 @@ func missedThreeInARow(cur []jsonItem, prev1, prev2 jsonReport) []string {
 		return m
 	}
 	m1, m2 := missedSet(prev1), missedSet(prev2)
-	out := []string{}
+	missed = []string{}
+	confirmOnRef = []string{}
 	for _, it := range cur {
 		if it.Status == "miss" && m1[it.Name] && m2[it.Name] {
-			out = append(out, it.Name)
+			if it.Name == feTimeLinearityItem {
+				confirmOnRef = append(confirmOnRef, it.Name)
+			} else {
+				missed = append(missed, it.Name)
+			}
 		}
 	}
-	return out
+	return missed, confirmOnRef
 }
