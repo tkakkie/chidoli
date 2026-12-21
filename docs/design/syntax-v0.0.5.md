@@ -160,7 +160,7 @@ places, plain copies. In addition:
 | `v.xy`, `v.zyx`, `v.xxxx` | A **swizzle**: 2 to 4 of the letters `x`, `y`, `z`, `w` that `v` has, in any order, also repeated. The value is a `Vec2`, `Vec3` or `Vec4` |
 | `dot(a, b)` | `f32`; the products are added from `x` on |
 | `cross(a, b)` | `Vec3`, for two `Vec3` |
-| `sqrt(x)` | `f32` or `f64`, as `x`, which gets the expected type of the whole: `let s: f32 = sqrt(2.0)`. The nearest value, as IEEE 754 defines it; For an `x` below zero the result is NaN, and the program does not stop |
+| `sqrt(x)` | `f32` or `f64`, as `x`, which gets the expected type of the whole: `let s: f32 = sqrt(2.0)`. The nearest value, as IEEE 754 defines it. For an `x` below zero the result is NaN, and the program does not stop |
 
 - The number in `v * s`, `s * v`, `v / s`, `v *= s` and `v /= s` has the
   expected type `f32`: `v * 2.0`, `v * -0.5` and `v / sqrt(2.0)` work, and
