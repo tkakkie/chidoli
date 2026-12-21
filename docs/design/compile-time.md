@@ -43,8 +43,9 @@ Pass rules:
   differ by a factor r, (1)'s time and allocated bytes and the generated C
   grow at most 1.2 r times. These three are absolute targets (below), not
   regressions: a miss fails a nightly only when missed in three nightly
-  runs in a row (the time not even then, see "Absolute targets"), and in
-  a `bench` pull request it only shows in the summary.
+  runs in a row, and in a `bench` pull request it only shows in the
+  summary; the front end's time linearity, missed three times in a row,
+  is confirmed on the reference machine instead ("Absolute targets").
 - **No earlier result.** The first run of a measurement, or the first after
   its workload or the runner changes, records a baseline and does not
   fail on comparison. The smoke check's limits still apply.
