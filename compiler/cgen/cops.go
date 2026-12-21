@@ -11,6 +11,14 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+// The negative index macro adds no C block or function call on the
+// successful path.
+const operationMacros = `
+static const char chd_oob[] __attribute__((unused)) = "index out of bounds";
+#define CHD_INDEX_NEG(i, line, col) if ((i) < 0) chd_stop("R0201", (line), (col), chd_oob)
+static const char chd_ovf[] __attribute__((unused)) = "integer overflow";
+`
+
 func (g *generator) expression(e ast.Expr) string {
 	e = checker.Ungroup(e)
 	info := g.program.Expression(e)
@@ -279,7 +287,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 	base := g.program.Expression(n.Base).Type
 	check := g.program.Checks(n.Open)&checker.BoundsCheck != 0
 	if check && base.Kind() == checker.ArrayKind && base.Length() == 0 {
-		g.stop("R0201", n.Open, "index out of bounds")
+		g.emit(n.Open, "chd_stop(\"R0201\", %d, %d, chd_oob);", n.Open.Line, n.Open.Column)
 		// Supply a designator for subsequent dead C without accessing a
 		// member absent from the zero-length representation.
 		designator.Reset()
@@ -287,7 +295,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		return
 	}
 	if check && !g.program.Expression(n.Index).Type.Unsigned() {
-		g.guard(i+" < 0", "R0201", n.Open, "index out of bounds")
+		g.emit(n.Open, "CHD_INDEX_NEG(%s, %d, %d);", i, n.Open.Line, n.Open.Column)
 	}
 	var length, elements string
 	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
@@ -306,7 +314,8 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		panic("unexpected index receiver type")
 	}
 	if check {
-		g.guard(fmt.Sprintf("(uint64_t)%s >= %s", i, length), "R0201", n.Open, "index out of bounds")
+		g.emit(n.Open, "if ((uint64_t)%s >= %s) chd_stop(\"R0201\", %d, %d, chd_oob);",
+			i, length, n.Open.Line, n.Open.Column)
 	}
 	designator.WriteString(elements)
 	designator.WriteString(i)
@@ -315,8 +324,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 
 func (g *generator) checkedArithmetic(t checker.Type, at lexer.Position, op, a, b string) string {
 	r := g.storage(at, t, "")
-	g.guard(fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, a, b, r),
-		"R0101", at, "integer overflow")
+	g.guardOverflow(fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, a, b, r), at)
 	return r
 }
 
@@ -335,7 +343,7 @@ func (g *generator) binaryCode(op lexer.Token, t checker.Type, a, b string) stri
 			g.guard(b+" == 0", "R0102", at, "division by zero")
 		}
 		if checks&checker.OverflowCheck != 0 {
-			g.guard(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.Bits(), b), "R0101", at, "integer overflow")
+			g.guardOverflow(fmt.Sprintf("%s == INT%d_MIN && %s == -1", a, t.Bits(), b), at)
 		}
 	case "<<", ">>":
 		return g.shiftCode(t, at, a, b, op.Kind == ">>")
@@ -371,7 +379,7 @@ func (g *generator) shiftCode(t checker.Type, at lexer.Position, a, b string, ri
 		if t.Unsigned() {
 			cond = fmt.Sprintf("%s > 0 && ((uint64_t)%s >> (%d - (int)%s)) != 0", b, a, t.Bits(), b)
 		}
-		g.guard(cond, "R0101", at, "integer overflow")
+		g.guardOverflow(cond, at)
 	}
 	return r
 }

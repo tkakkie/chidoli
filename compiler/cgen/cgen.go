@@ -73,7 +73,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		return costs, err
 	}
 	runtime, entry := g.runtime()
-	for _, part := range []string{runtime, g.types.String(), g.declarations.String(), g.initializers.String(),
+	for _, part := range []string{runtime, operationMacros, g.types.String(), g.declarations.String(), g.initializers.String(),
 		"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n"} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return costs, err
@@ -778,7 +778,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 
 func (g *generator) temp() string {
 	g.next++
-	return fmt.Sprintf("chdt_%d", g.next)
+	return "chdt_" + strconv.FormatInt(int64(g.next), 36)
 }
 
 func (g *generator) storage(at lexer.Position, t check.Type, init string) string {
@@ -790,12 +790,12 @@ func (g *generator) storage(at lexer.Position, t check.Type, init string) string
 	return name
 }
 
-func (g *generator) stop(code string, at lexer.Position, message string) {
-	g.emit(at, "chd_stop(\"%s\", %d, %d, %s);", code, at.Line, at.Column, cString(message))
-}
-
 func (g *generator) guard(cond, code string, at lexer.Position, message string) {
 	g.emit(at, "if (%s) chd_stop(\"%s\", %d, %d, %s);", cond, code, at.Line, at.Column, cString(message))
+}
+
+func (g *generator) guardOverflow(cond string, at lexer.Position) {
+	g.emit(at, "if (%s) chd_stop(\"R0101\", %d, %d, chd_ovf);", cond, at.Line, at.Column)
 }
 
 func (g *generator) blockCode(block *ast.Block, mark string) {
