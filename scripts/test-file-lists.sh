@@ -48,7 +48,9 @@ make_repo() {
 make_repo "$tmp/code" zz-last.go
 make_repo "$tmp/docs" ""
 
-# A here-string loop over the whole list, which counts what it read.
+# A here-string loop over the whole list, which counts what it read. Run
+# without the limit, it must read all 3,001 names, so that a failure under
+# the limit can only come from the temporary file.
 probe="$tmp/probe.sh"
 printf '%s\n' 'n=0' 'big=$(git diff --name-only main)' \
   'while IFS= read -r l; do n=$((n + 1)); done <<< "$big"' 'echo "read=$n"' > "$probe"
@@ -67,39 +69,60 @@ no_tmp() {
     echo "status=$st"
   ) | cat
 }
+# plain <dir> <command...>: the same, with temporary files.
+plain() {
+  local dir="$1"; shift
+  (
+    cd "$dir"
+    st=0
+    "$@" 2>&1 || st=$?
+    echo "status=$st"
+  ) | cat
+}
 last_line() { printf '%s\n' "$1" | sed '/^status=/d' | tail -n 1; }
 status_of() { printf '%s\n' "$1" | sed -n 's/^status=//p'; }
+# answer <output> <status> <last line>: the run ended so.
+answer() { [ "$(status_of "$1")" = "$2" ] && [ "$(last_line "$1")" = "$3" ]; }
+# refused <output> <branch>: the paths that check-paths.sh refused, sorted.
+refused() { printf '%s\n' "$1" | sed -n "s|^Not allowed for '$2': ||p" | sort; }
+
+(cd "$tmp/docs" && git diff --name-only main | sort) > "$tmp/docs-list"
 
 for sh in "${shells[@]}"; do
   v=$(version "$sh")
 
   # The environment refuses the temporary file of a long here-string.
+  out=$(plain "$tmp/code" "$sh" "$probe")
+  printf '%s\n' "$out" | grep -qx 'read=3001' &&
+    ok "$v: a long here-string reads all 3,001 names with temporary files" ||
+    bad "$v: a long here-string reads all 3,001 names with temporary files (got: $(last_line "$out"))"
   out=$(no_tmp "$tmp/code" "$sh" "$probe")
-  if printf '%s\n' "$out" | grep -qx 'read=3001'; then
-    bad "$v: a long here-string fails where no file can be written (it read the whole list, so this test proves nothing)"
-  else
+  if printf '%s\n' "$out" | grep -q 'cannot create temp file for here' &&
+    ! printf '%s\n' "$out" | grep -qx 'read=3001'; then
     ok "$v: a long here-string fails where no file can be written"
+  else
+    bad "$v: a long here-string fails where no file can be written (this test proves nothing without it)"
   fi
 
   out=$(no_tmp "$tmp/code" "$sh" "$src/needs-go.sh" main)
-  [ "$(last_line "$out")" = true ] &&
+  answer "$out" 0 true &&
     ok "$v, no temporary file: needs-go.sh runs the Go checks for a Go file at the end of a long list" ||
-    bad "$v, no temporary file: needs-go.sh runs the Go checks for a Go file at the end of a long list (got: $(last_line "$out"))"
+    bad "$v, no temporary file: needs-go.sh runs the Go checks for a Go file at the end of a long list (status $(status_of "$out"), $(last_line "$out"))"
 
   out=$(no_tmp "$tmp/docs" "$sh" "$src/needs-go.sh" main)
-  [ "$(last_line "$out")" = false ] &&
+  answer "$out" 0 false &&
     ok "$v, no temporary file: needs-go.sh still skips them for a long list of documents only" ||
-    bad "$v, no temporary file: needs-go.sh still skips them for a long list of documents only (got: $(last_line "$out"))"
+    bad "$v, no temporary file: needs-go.sh still skips them for a long list of documents only (status $(status_of "$out"), $(last_line "$out"))"
 
   out=$(no_tmp "$tmp/code" "$sh" "$src/check-paths.sh" spec/x main)
-  [ "$(status_of "$out")" = 1 ] && printf '%s\n' "$out" | grep -q "Not allowed for 'spec/x': zz-last.go" &&
-    ok "$v, no temporary file: check-paths.sh refuses a path at the end of a long list" ||
-    bad "$v, no temporary file: check-paths.sh refuses a path at the end of a long list (status $(status_of "$out"))"
+  [ "$(status_of "$out")" = 1 ] && [ "$(refused "$out" spec/x)" = zz-last.go ] &&
+    ok "$v, no temporary file: check-paths.sh refuses only the path at the end of a long list" ||
+    bad "$v, no temporary file: check-paths.sh refuses only the path at the end of a long list (status $(status_of "$out"))"
 
   out=$(no_tmp "$tmp/docs" "$sh" "$src/check-paths.sh" impl/x main)
-  [ "$(status_of "$out")" = 1 ] && printf '%s\n' "$out" | grep -q "Not allowed for 'impl/x': docs/design/a-document-with-a-long-name-number-999.md" &&
-    ok "$v, no temporary file: check-paths.sh refuses every path of a long list" ||
-    bad "$v, no temporary file: check-paths.sh refuses every path of a long list (status $(status_of "$out"))"
+  [ "$(status_of "$out")" = 1 ] && [ "$(refused "$out" impl/x)" = "$(cat "$tmp/docs-list")" ] &&
+    ok "$v, no temporary file: check-paths.sh refuses each of the 3,000 paths of a long list" ||
+    bad "$v, no temporary file: check-paths.sh refuses each of the 3,000 paths of a long list (status $(status_of "$out"))"
 
   out=$(no_tmp "$tmp/docs" "$sh" "$src/check-paths.sh" spec/x main)
   [ "$(status_of "$out")" = 0 ] &&
@@ -108,25 +131,57 @@ for sh in "${shells[@]}"; do
 done
 
 # With temporary files, the same answers.
-st=0; out=$(cd "$tmp/code" && "$src/needs-go.sh" main 2>/dev/null) || st=$?
-[ "$st" = 0 ] && [ "$(printf '%s\n' "$out" | tail -n 1)" = true ] &&
+out=$(plain "$tmp/code" "$src/needs-go.sh" main)
+answer "$out" 0 true &&
   ok "needs-go.sh runs the Go checks for a Go file at the end of a long list" ||
   bad "needs-go.sh runs the Go checks for a Go file at the end of a long list"
-st=0; (cd "$tmp/code" && "$src/check-paths.sh" spec/x main > /dev/null) || st=$?
-[ "$st" = 1 ] && ok "check-paths.sh refuses a path at the end of a long list" ||
-  bad "check-paths.sh refuses a path at the end of a long list (status $st)"
+out=$(plain "$tmp/code" "$src/check-paths.sh" spec/x main)
+[ "$(status_of "$out")" = 1 ] && [ "$(refused "$out" spec/x)" = zz-last.go ] &&
+  ok "check-paths.sh refuses only the path at the end of a long list" ||
+  bad "check-paths.sh refuses only the path at the end of a long list (status $(status_of "$out"))"
 
-# A path with a space and a wildcard is read as one path, not split or
-# expanded.
-mkdir -p "$tmp/docs/odd dir"
-echo x > "$tmp/docs/odd dir/*.go"
-out=$(cd "$tmp/docs" && "$src/needs-go.sh" main 2>&1) || true
-printf '%s\n' "$out" | grep -qx 'Not a pure document: odd dir/\*.go' &&
-  ok "needs-go.sh reads a path with a space and a wildcard as it is" ||
-  bad "needs-go.sh reads a path with a space and a wildcard as it is"
-out=$(cd "$tmp/docs" && "$src/check-paths.sh" spec/x main 2>&1) || true
-printf '%s\n' "$out" | grep -qx "Not allowed for 'spec/x': odd dir/\*.go" &&
-  ok "check-paths.sh reads a path with a space and a wildcard as it is" ||
-  bad "check-paths.sh reads a path with a space and a wildcard as it is"
+# A list not read to its end: a wc that counts one line more than there is,
+# or prints no number at all, stands for a walk that stopped early.
+for kind in more none; do
+  mkdir -p "$tmp/wc-$kind"
+  if [ "$kind" = more ]; then
+    printf '%s\n' '#!/bin/sh' 'cat > /dev/null' 'echo 3001' > "$tmp/wc-$kind/wc"
+  else
+    printf '%s\n' '#!/bin/sh' 'cat > /dev/null' 'echo many' > "$tmp/wc-$kind/wc"
+  fi
+  chmod +x "$tmp/wc-$kind/wc"
+  out=$(PATH="$tmp/wc-$kind:$PATH" plain "$tmp/docs" "$src/needs-go.sh" main)
+  answer "$out" 0 true &&
+    ok "needs-go.sh runs the Go checks when it read fewer paths than the list holds ($kind)" ||
+    bad "needs-go.sh runs the Go checks when it read fewer paths than the list holds ($kind; status $(status_of "$out"), $(last_line "$out"))"
+  out=$(PATH="$tmp/wc-$kind:$PATH" plain "$tmp/docs" "$src/check-paths.sh" spec/x main)
+  [ "$(status_of "$out")" = 1 ] &&
+    ok "check-paths.sh fails when it read fewer paths than the list holds ($kind)" ||
+    bad "check-paths.sh fails when it read fewer paths than the list holds ($kind; status $(status_of "$out"))"
+done
+
+# Each line is one path, neither split at spaces nor expanded as a pattern:
+# "[t]ests/a.md" would expand to tests/a.md, which exists but is not
+# changed, and "docs/design/a b.md" would split into "docs/design/a" and
+# "b.md".
+g="$tmp/glob"
+mkdir -p "$g/tests" "$g/[t]ests" "$g/docs/design"
+git -C "$g" init -q -b main .
+echo x > "$g/tests/a.md"
+git -C "$g" add -A
+git -C "$g" -c user.name=t -c user.email=t@example.com commit -q -m base
+git -C "$g" checkout -q -b work
+echo x > "$g/[t]ests/a.md"
+echo x > "$g/docs/design/a b.md"
+git -C "$g" add -A
+git -C "$g" -c user.name=t -c user.email=t@example.com commit -q -m change
+out=$(plain "$g" "$src/needs-go.sh" main)
+answer "$out" 0 false &&
+  ok "needs-go.sh reads a path with a space or a pattern as it is" ||
+  bad "needs-go.sh reads a path with a space or a pattern as it is (status $(status_of "$out"), $(last_line "$out"))"
+out=$(plain "$g" "$src/check-paths.sh" spec/x main)
+[ "$(status_of "$out")" = 1 ] && [ "$(refused "$out" spec/x)" = '[t]ests/a.md' ] &&
+  ok "check-paths.sh reads a path with a space or a pattern as it is" ||
+  bad "check-paths.sh reads a path with a space or a pattern as it is (status $(status_of "$out"))"
 
 exit $failed
