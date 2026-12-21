@@ -88,7 +88,7 @@ func checkAnchors(t *testing.T, annotated string) {
 	}
 	got := listedChecks(t, source.String())
 	if got != want.String() {
-		t.Fatalf("got:\n%s\nwant:\n%s", got, &want)
+		t.Errorf("got:\n%s\nwant:\n%s", got, &want)
 	}
 	var emitted bytes.Buffer
 	_, diagnostic, err := sourceToC(options{source: "a.chi"}, []byte(source.String()), func() (io.Writer, error) {
@@ -187,6 +187,43 @@ fn divide(x: i64) {
 fn main() {}
 `)
 	})
+}
+
+// Rules 11.2 and 12.10 require a bounds check at the name handle_at.
+func TestRemainingChecksHandleAt(t *testing.T) {
+	for _, tc := range []struct{ name, function, body string }{
+		{"literal", "main()", `        let h = |handle_at(p, 0) // bounds check`},
+		{"variable", "main()", `        var i = 0
+        let h = |handle_at(p, i) // bounds check`},
+		{"unsigned", "main()", `        let i: u64 = 18446744073709551615
+        let h = |handle_at(p, i) // bounds check`},
+		{"uncalled", "never_called()", `        let h = |handle_at(p, 0) // bounds check`},
+		{"inside brackets", "main()", `        print(p.rows|[row(|handle_at(p, 0))]) // bounds check / bounds check`},
+		{"same line", "main()", `        print(row(|handle_at(p, 0)) == p.rows|[0]) // bounds check / bounds check`},
+		{"defer", "main()", `        defer print(row(|handle_at(p, 0))) // bounds check`},
+		{"rows loop", "main()", `        let first = insert(mut p, 1)
+        for i in 0..p.rows.len {
+            let h = |handle_at(p, i) // bounds check
+        }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := "fn " + tc.function + ` {
+    arena a(256) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+` + tc.body + `
+    }
+}
+
+fn row(h: Handle[i64]) -> i64 {
+    return 0
+}
+`
+			if tc.function != "main()" {
+				source += "\nfn main() {}\n"
+			}
+			checkAnchors(t, source)
+		})
+	}
 }
 
 func TestRangeCheckProofs(t *testing.T) {
@@ -325,7 +362,10 @@ func TestChecksReportScopeErrors(t *testing.T) {
 	}
 }
 
-var listedStop = regexp.MustCompile(`chd_stop\("(R010[1-4]|R0201)", ([0-9]+), ([0-9]+),|\bCHD_(INDEX|ADD|SUB|MUL)\([^;\n]+, ([0-9]+), ([0-9]+)\);`)
+var listedStop = regexp.MustCompile(
+	`chd_stop\("(R010[1-4]|R0201)", ([0-9]+), ([0-9]+),|` +
+		`\bCHD_(INDEX|ADD|SUB|MUL)\([^;\n]+, ([0-9]+), ([0-9]+)\);|` +
+		`\bchd_pool_[0-9]+_handle_at\([^;\n]+, ([0-9]+), ([0-9]+)\);`)
 
 func compareChecksWithC(t *testing.T, report string, emitted []byte) {
 	t.Helper()
@@ -336,10 +376,12 @@ func compareChecksWithC(t *testing.T, report string, emitted []byte) {
 	want := make(map[string]bool)
 	for _, match := range listedStop.FindAllSubmatch(emitted, -1) {
 		code, line, col := string(match[1]), match[2], match[3]
-		switch string(match[4]) {
-		case "INDEX":
+		switch {
+		case len(match[7]) != 0:
+			code, line, col = "R0201", match[7], match[8]
+		case string(match[4]) == "INDEX":
 			code, line, col = "R0201", match[5], match[6]
-		case "ADD", "SUB", "MUL":
+		case len(match[4]) != 0:
 			code, line, col = "R0101", match[5], match[6]
 		}
 		want[fmt.Sprintf("a.chi:%s:%s: %s", line, col, names[code])] = true
