@@ -301,8 +301,8 @@ Because a `defer` stands directly in its block, the source tells at every place 
 block, `break`, `continue`, `return` or `?`) stores in one `int` variable of the function where it goes on, and jumps to the call that was registered last at its place.
 After the calls of the block and the end of its arena (14.13), the C goes on in the same way in the next block that is left, and at last
 at the target. Where more than one target is possible, a `switch` on the variable has only a `goto` for each, also for the end of a loop and its next iteration. Nothing in a registered call changes the variable or the temporary with the returned value.
-A `goto` of this rule from an arm of a `match` to a place after that `match` does not go there itself: it goes back to a label before the arms,
-whose only statement is a `goto` to that place, by the same rule if that `match` stands in an arm of another one. Each such place has one label for all arms of the `match`, so the number
+Where a `goto` of this rule leaves an arm of a `match` for a point after that `match` (a registered call or a target), all arms of the `match` that go on at the same point of the program
+share one label before the arms: they go back to it, and its only statement is a `goto` to that point. This holds at every `match` that the way out leaves, from the inside out. So the number
 of forward `goto`s that are open across the arms does not grow with the number of arms. A block without a `defer` around a way out needs
 none of this. So the size of the C stays linear in the source, however many ways out and `defer`s a block has.
 
