@@ -513,7 +513,8 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 			case builtin.Wrapping, builtin.Negate:
 				// With two constant operands GCC folds the narrowed operation and
 				// can warn about overflow: for products in either build mode, and
-				// for sums and differences with --sanitize.
+				// for sums and differences with --sanitize. wrapping_neg subtracts
+				// from a constant 0 and follows the same rule.
 				args[i] = g.operand(e.Value, i != 0)
 			case builtin.Saturating, builtin.Print, builtin.Assert:
 				args[i] = g.operand(e.Value, true)
