@@ -2075,6 +2075,9 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.wf("%sprint(%s.rows.len)\n%sprint(handle_at(%s, 0) == %s[1])\n%sprint(%s.rows[0])\n", ind, ps, ind, ps, hs, ind, ps)
 	g.cov[covPoolHandleAt]++
 	g.cov[covPoolGet]++
+	// The old bytes of the moved row still hold its value, so only a new value
+	// shows that the handle finds the row's new place.
+	g.wf("%s%s.rows[0] = %s\n", ind, ps, sv0)
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[1])", ps, hs), sT, ind)
 	g.cov[covPoolGet]++
 	g.cov[covPoolSet]++
@@ -2126,6 +2129,7 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.wf("%sprint(handle_at(%s, 0) == %s[1])\n", ind, pst, hst)
 	g.emitUseValue(fmt.Sprintf("%s.rows[0]", pst), stT, ind)
 	g.cov[covPoolGet]++
+	g.wf("%s%s.rows[0] = %s\n", ind, pst, stv0)
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[1])", pst, hst), stT, ind)
 
 	// 3. Pool struct PWorld (5.9, 20.2)
