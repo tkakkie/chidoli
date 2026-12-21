@@ -23,26 +23,26 @@ func TestCompileTimeSmoke(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checkTimed := func(name string, target time.Duration, measure func() (time.Duration, error)) {
+	checkTimed := func(name string, target time.Duration, measure func() (stats, error)) {
 		t.Helper()
 		limit := 4 * target
-		d1, err := measure()
+		s1, err := measure()
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if d1 <= limit {
-			t.Logf("%s: %s (limit %s)", name, fmtDur(d1), fmtDur(limit))
+		if s1.med <= float64(limit) {
+			t.Logf("%s: %s (limit %s)", name, fmtDurNS(s1.med), fmtDur(limit))
 			return
 		}
-		d2, err := measure()
+		s2, err := measure()
 		if err != nil {
 			t.Fatalf("%s (retry): %v", name, err)
 		}
-		if d2 > limit {
-			t.Errorf("%s: %s then %s on retry, both exceed 4x target (%s)", name, fmtDur(d1), fmtDur(d2), fmtDur(limit))
+		if s2.med > float64(limit) {
+			t.Errorf("%s: %s then %s on retry, both exceed 4x target (%s)", name, fmtDurNS(s1.med), fmtDurNS(s2.med), fmtDur(limit))
 			return
 		}
-		t.Logf("%s: %s on retry (first %s, limit %s)", name, fmtDur(d2), fmtDur(d1), fmtDur(limit))
+		t.Logf("%s: %s on retry (first %s, limit %s)", name, fmtDurNS(s2.med), fmtDurNS(s1.med), fmtDur(limit))
 	}
 
 	p1k := gen.Program(1000)
@@ -50,25 +50,21 @@ func TestCompileTimeSmoke(t *testing.T) {
 	late10k := gen.LateError(10000)
 
 	// 2a: start-up on lexical error.
-	checkTimed("2a start-up", target2a, func() (time.Duration, error) {
-		med, _, err := measureBuildFile(bin, tmpDir, "lex.chi", []byte(lexicalErrorSrc), 1, 1, "error[E1006] lex.chi:1:1:")
-		return med, err
+	checkTimed("2a start-up", target2a, func() (stats, error) {
+		return measureBuildFile(bin, tmpDir, "lex.chi", []byte(lexicalErrorSrc), 1, 1, "error[E1006] lex.chi:1:1:")
 	})
 
 	// 2b: 10,000-line late error.
-	checkTimed("2b late-error 10k", target2b, func() (time.Duration, error) {
-		med, _, err := measureBuildFile(bin, tmpDir, "late10k.chi", late10k, 1, 1, "error[E4001] late10k.chi:")
-		return med, err
+	checkTimed("2b late-error 10k", target2b, func() (stats, error) {
+		return measureBuildFile(bin, tmpDir, "late10k.chi", late10k, 1, 1, "error[E4001] late10k.chi:")
 	})
 
 	// 3: full builds of 1,000 and 10,000 lines.
-	checkTimed("3 build 1k", target3_1k, func() (time.Duration, error) {
-		med, _, err := measureBuildFile(bin, tmpDir, "p1k.chi", p1k, 1, 0, "")
-		return med, err
+	checkTimed("3 build 1k", target3_1k, func() (stats, error) {
+		return measureBuildFile(bin, tmpDir, "p1k.chi", p1k, 1, 0, "")
 	})
-	checkTimed("3 build 10k", target3_10k, func() (time.Duration, error) {
-		med, _, err := measureBuildFile(bin, tmpDir, "p10k.chi", p10k, 1, 0, "")
-		return med, err
+	checkTimed("3 build 10k", target3_10k, func() (stats, error) {
+		return measureBuildFile(bin, tmpDir, "p10k.chi", p10k, 1, 0, "")
 	})
 
 	// 4: C expansion ratio on 1,000 and 10,000 lines.
@@ -100,8 +96,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatalf("5 setup: %v", err)
 	}
-	checkTimed("5 warm go build", target5Warm, func() (time.Duration, error) {
-		med, _, err := goCopy.measureWarm(tmpDir, 1)
-		return med, err
+	checkTimed("5 warm go build", target5Warm, func() (stats, error) {
+		return goCopy.measureWarm(tmpDir, 1)
 	})
 }
