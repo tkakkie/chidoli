@@ -17,8 +17,8 @@ checking without building (`chidoli check`), and C output.
 New in v0.0.5: arrays and slices of structs that are stored as one column for
 each field (`soa [N]T`, `soa []T`), the vector types `Vec2`, `Vec3` and `Vec4`
 with operators and swizzles, the built-ins `dot`, `cross` and `sqrt`, and a list
-of the sizes, offsets and padding of the types of a program
-(`chidoli check --layout`).
+of the size, alignment, offsets and padding of each struct and union that a
+program declares and each `soa [N]T` that it names (`chidoli check --layout`).
 
 ## 1.2 Not included
 
