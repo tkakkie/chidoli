@@ -140,7 +140,8 @@ a value type, so never one that holds a pool:
 
 Changing the layout changes the types, at the declaration and in the
 parameters. A function body changes only where it passes a whole element by
-reference or fills the array with a literal. A function that serves both
+reference, fills the array with a literal, or assigns or copies a whole array
+to one of the other layout. A function that serves both
 layouts is written twice, as the sample does. That is the cost of choosing the
 layout at compile time and seeing it in the type.
 
@@ -163,7 +164,10 @@ places, plain copies. In addition:
 
 - The number in `v * s`, `s * v`, `v / s`, `v *= s` and `v /= s` has the
   expected type `f32`: `v * 2.0`, `v * -0.5` and `v / sqrt(2.0)` work, and
-  `v * 2` is an error, as `let s: f32 = 2` is.
+  `v * 2` is an error, as `let s: f32 = 2` is. The vector must have its type
+  without help: an expected vector type is not passed on to the operands of
+  `*` and `/`, so `let v: Vec2 = zeroed() * 2.0` is an error, as every
+  `zeroed()` without a type is.
 - `a * b` of two vectors is an error, since it could mean the dot product or a
   product by components; the help names `dot`. So is `a / b`, whose help says
   to divide the components.
@@ -208,8 +212,8 @@ the specification.
 - **An alignment** chosen by the program (`struct Lane align(16) {`). Nothing
   in the language can use one before SIMD (v0.0.7) and FFI with pointers
   (v0.0.6), so no measurement could show its worth. What `syntax.md` asks for
-  before FFI, that alignment is specified, holds since v0.0.1: every type has
-  its natural alignment. A packed layout is not planned.
+  before FFI, that alignment is specified, holds since v0.0.1: every value
+  type has its natural alignment. A packed layout is not planned.
 - **Matrices and quaternions.** `syntax.md` lists them as math types. A
   rotation needs sine and cosine, whose results differ between C libraries
   and would break "same input, same result". They need functions of
