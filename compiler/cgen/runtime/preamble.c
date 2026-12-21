@@ -78,6 +78,7 @@ static _Noreturn void chd_fail(const char *chd_message) {
 
 #define CHD_ARENA_BUDGET (INT64_C(1) << 30)
 #define CHD_REGION_SIZE (CHD_ARENA_BUDGET + (INT64_C(24) << 20))
+_Static_assert(CHD_ARENA_BUDGET <= INT32_MAX, "arena counts fit in int32_t");
 
 static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int chd_line, int chd_column) {
     if (chd_cap < 0)
@@ -103,15 +104,32 @@ static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int 
     return (chd_arena){chd_region + chd_start, chd_cap, 0};
 }
 
-static __attribute__((noinline)) void *chd_alloc(chd_arena *chd_a, int64_t chd_n,
+typedef struct { void *p; uint32_t bytes; } chd_allocation;
+
+static inline chd_allocation chd_reserve(chd_arena *chd_a, int64_t chd_n,
         int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
     if (chd_n < 0)
         chd_stop("R0501", chd_line, chd_column, "negative allocation count");
     int64_t chd_start = (chd_a->used + chd_align - 1) & -chd_align;
     if (chd_start > chd_a->cap || chd_n > (chd_a->cap - chd_start) / chd_size)
         chd_stop("R0503", chd_line, chd_column, "allocation exceeds arena capacity");
-    chd_a->used = chd_start + chd_n * chd_size;
-    return chd_a->base + chd_start;
+    int64_t chd_bytes = chd_n * chd_size;
+    chd_a->used = chd_start + chd_bytes;
+    // The arena budget bounds the checked byte count, also for C's intrinsics.
+    return (chd_allocation){chd_a->base + chd_start, (uint32_t)chd_bytes};
+}
+
+static __attribute__((noinline)) void *chd_alloc(chd_arena *chd_a, int64_t chd_n,
+        int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
+    return chd_reserve(chd_a, chd_n, chd_size, chd_align, chd_line, chd_column).p;
+}
+
+static __attribute__((noinline)) void *chd_alloc_zeroed(chd_arena *chd_a, int64_t chd_n,
+        int64_t chd_size, int64_t chd_align, int chd_line, int chd_column) {
+    chd_allocation chd_block = chd_reserve(chd_a, chd_n, chd_size, chd_align, chd_line, chd_column);
+    if (chd_block.bytes != 0)
+        memset(chd_block.p, 0, chd_block.bytes);
+    return chd_block.p;
 }
 
 #define CHD_PRINT_INT(chd_type, chd_suffix, chd_wide, chd_format) \
@@ -190,6 +208,16 @@ static __attribute__((noinline)) bool chd_is_utf8(const uint8_t *chd_bytes, int6
             (chd_value >= 0xd800 && chd_value <= 0xdfff)) return false;
     }
     return true;
+}
+
+static __attribute__((noinline)) uint8_t *chd_copy_string(chd_arena *chd_a, const uint8_t *chd_bytes,
+        int64_t chd_len, int chd_line, int chd_column) {
+    if (!chd_is_utf8(chd_bytes, chd_len))
+        chd_stop("R0505", chd_line, chd_column, "invalid UTF-8");
+    chd_allocation chd_block = chd_reserve(chd_a, chd_len, 1, 1, chd_line, chd_column);
+    if (chd_len != 0)
+        memcpy(chd_block.p, chd_bytes, chd_block.bytes);
+    return chd_block.p;
 }
 
 static void chd_print_float(double chd_value, const char *chd_format) {
