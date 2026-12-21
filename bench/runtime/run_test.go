@@ -25,7 +25,10 @@ func TestMain(m *testing.M) {
 	case "accept-child":
 		runAcceptChildHelper()
 	case "main-accept":
-		os.Setenv(testHelperEnv, "accept-child")
+		if err := os.Setenv(testHelperEnv, "accept-child"); err != nil {
+			fmt.Fprintf(os.Stderr, "helper setenv: %v\n", err)
+			os.Exit(3)
+		}
 		main()
 		os.Exit(0)
 	case "touch-mem":
