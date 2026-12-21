@@ -95,7 +95,7 @@ func requireNoFormatReplacement(t *testing.T, dir string) {
 	}
 }
 
-// Rule 16.4 leaves the source intact when an inherited ACL cannot be cleared.
+// Rule 16.4 verifies the inherited ACL is gone before writing the replacement.
 func TestFormatChecksReplacementACL(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
@@ -105,6 +105,7 @@ func TestFormatChecksReplacementACL(t *testing.T) {
 		{"no ACL", 1, 0, ""},
 		{"probe fails", 1, 0, syscall.EIO.Error()},
 		{"removal fails", 1, 1, "cannot clear replacement access control list"},
+		{"ACL cleared", 2, 1, ""},
 		{"ACL remains", 2, 1, "replacement still has an extended access control list"},
 		{"verification fails", 2, 1, syscall.EIO.Error()},
 	} {
@@ -119,16 +120,17 @@ func TestFormatChecksReplacementACL(t *testing.T) {
 			var probes, removals int
 			oldProbe, oldClear := probeReplacementACL, clearReplacementACL
 			t.Cleanup(func() { probeReplacementACL, clearReplacementACL = oldProbe, oldClear })
-			probeReplacementACL = func(_ *os.File) (bool, error) {
+			probeReplacementACL = func(file *os.File) (bool, error) {
 				probes++
+				requireFileContents(t, file.Name(), "")
 				if tc.name == "probe fails" || (tc.name == "verification fails" && probes == 2) {
 					return false, syscall.EIO
 				}
-				return tc.name != "no ACL", nil
+				return tc.name != "no ACL" && (tc.name != "ACL cleared" || probes == 1), nil
 			}
 			clearReplacementACL = func(file *os.File) error {
 				removals++
-				requireFileContents(t, file.Name(), "fn main() {}\n")
+				requireFileContents(t, file.Name(), "")
 				if tc.name == "removal fails" {
 					return syscall.EPERM
 				}

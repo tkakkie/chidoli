@@ -146,9 +146,6 @@ var (
 )
 
 func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
-	if _, err := temp.Write(out); err != nil {
-		return err
-	}
 	hasACL, err := probeReplacementACL(temp)
 	if err != nil {
 		return err
@@ -157,13 +154,6 @@ func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
 		if err := clearReplacementACL(temp); err != nil {
 			return fmt.Errorf("cannot clear replacement access control list: %w", err)
 		}
-	}
-	// Removing a POSIX ACL can change the group permission bits. Apply the
-	// source mode after removing the ACL so chmod does not just set its mask.
-	if err := preserveReplacementMetadata(temp, original); err != nil {
-		return err
-	}
-	if hasACL {
 		remaining, err := probeReplacementACL(temp)
 		if err != nil {
 			return err
@@ -172,7 +162,12 @@ func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
 			return errors.New("replacement still has an extended access control list")
 		}
 	}
-	return nil
+	if _, err := temp.Write(out); err != nil {
+		return err
+	}
+	// Apply the source mode after clearing the ACL. On Linux, chmod updates
+	// an existing POSIX access ACL but does not recreate a removed one.
+	return preserveReplacementMetadata(temp, original)
 }
 
 type replacementFile interface {
