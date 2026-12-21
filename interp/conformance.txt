@@ -593,6 +593,8 @@ v0.0.4/10/alloc_union_layout_one_byte_over_r0503.chi
 v0.0.4/10/alloc_union_layouts_exact_fit_valid.chi
 v0.0.4/10/alloc_union_mixed_one_byte_over_r0503.chi
 v0.0.4/10/alloc_zero_elements_full_arena.chi
+v0.0.4/10/alloc_zeroed_reused_memory_valid.chi
+v0.0.4/10/alloc_zeroed_reused_struct_valid.chi
 v0.0.4/10/alloc_zeroed_struct_f64_bool.chi
 v0.0.4/10/assert_true_valid.chi
 v0.0.4/10/checked_add_i16_limits_valid.chi
