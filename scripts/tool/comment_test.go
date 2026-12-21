@@ -252,6 +252,12 @@ func TestGhArgsRefused(t *testing.T) {
 		{"placeholder", []string{"api", "repos/o/r/issues/7/{branch}", "-f", "body=" + goodTally}},
 		{"placeholder", []string{"api", "repos/o/r/issues/7/:branch", "-f", "body=" + goodTally}},
 		{"not a listed", []string{"discussion", "comment", "7", "-b", "x"}},
+		{"query", []string{"api", "graphql?query=mutation{addComment(input:{})}", "-X", "POST"}},
+		{"query", []string{"api", "graphql?query=mutation{addComment(input:{})}", "-f", "a=b"}},
+		{"one body", []string{"pr", "review", "7", "--comment"}},
+		{"one body", []string{"pr", "review", "7", "-r"}},
+		{"takes no value", []string{"pr", "review", "7", "--comment=" + goodTally}},
+		{"takes no value", []string{"pr", "review", "7", "-c=" + goodTally}},
 		// Flags that are not listed.
 		{"listed flag", []string{"pr", "comment", "7", "--editor"}},
 		{"listed flag", []string{"pr", "comment", "7", "-web"}},

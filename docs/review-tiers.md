@@ -1,8 +1,8 @@
 # Review tiers and workflow reviews
 
-Who reviews a change, by its risk, with which model, when round 2 runs, and
-how the workflow itself is reviewed. The limits in
-[Reviews](workflow.md#reviews) still apply.
+This says who reviews a change, by risk, with which model, when round 2
+runs, and how the workflow is reviewed. The limits in
+[Reviews](workflow.md#reviews) apply.
 
 ## Who reviews
 
@@ -155,20 +155,20 @@ Each `found-in-review` issue names where it came from on its first line:
 
 ## Records
 
-Each comment that answers a review round (with the tier that run had) or a
-decision review ends with one line per reviewer and model. The App adds one
-comment after answering Copilot and resolving its threads. The forms:
+Each comment that answers a review round (with its tier) or a decision
+review ends with one line per reviewer and model. After answering Copilot and
+resolving its threads, the App adds one. The forms:
 
 ```text
 Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
-Tally: decision review, round 1, codex gpt-6.3-astra: (the same)
+Tally: decision review, round 1, codex gpt-6.3-astra: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0
 Tally: tier M, copilot: 2 comments; fixed 2, issue 0, won't fix 0
 ```
 
 The answers add up to the findings. Reviewers are `codex`, `claude-code
 session`, `claude-code subagent` and `antigravity`; `high` may follow the
 model; a missing review run later has `extra review` for `round <n>`. Only
-`as-app.sh <token> -- comment <number> <file>` posts these lines, and no
+`as-app.sh <token> -- comment <number> <file>` posts them, in no
 other form.
 
 ## Reviewing the workflow

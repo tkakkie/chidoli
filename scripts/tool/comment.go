@@ -121,7 +121,7 @@ func (b *bodies) command(name string, known, args []string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gh %s: %w", name, err)
 	}
-	texts := 0
+	texts, needed := 0, strings.HasSuffix(name, " comment")
 	for i, f := range flags {
 		switch {
 		case f.name == "body-file":
@@ -133,11 +133,13 @@ func (b *bodies) command(name string, known, args []string) ([]string, error) {
 				return nil, err
 			}
 		default:
+			// A review that comments or asks for changes has a text.
+			needed = needed || f.name == "comment" || f.name == "request-changes"
 			continue
 		}
 		texts++
 	}
-	if texts > 1 || texts == 0 && strings.HasSuffix(name, " comment") {
+	if texts > 1 || texts == 0 && needed {
 		return nil, fmt.Errorf("gh %s needs one body, as an argument or a file; it has %d", name, texts)
 	}
 	return rebuild(strings.Fields(name), targets, flags), nil
@@ -191,8 +193,8 @@ func (b *bodies) api(args []string) ([]string, error) {
 	if input {
 		return nil, errors.New("gh api --input: the body cannot be checked; give it as a field")
 	}
-	if comment && query {
-		return nil, errors.New("gh api: a comment's endpoint takes no query")
+	if query {
+		return nil, errors.New("gh api: the endpoint of a comment or of GraphQL takes no query")
 	}
 	for i, f := range flags {
 		if f.name != "field" && f.name != "raw-field" {
@@ -347,6 +349,9 @@ func parseFlags(known, args []string) (flags []flagUse, targets []string, err er
 			takes, ok := takesValue[name]
 			if !ok || name == "" {
 				return nil, nil, fmt.Errorf("%q is not a listed flag", a)
+			}
+			if has && !takes {
+				return nil, nil, fmt.Errorf("%q takes no value", a)
 			}
 			if !has && takes {
 				if i++; i == len(args) {
