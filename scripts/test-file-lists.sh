@@ -81,7 +81,8 @@ plain() {
 }
 last_line() { printf '%s\n' "$1" | sed '/^status=/d' | tail -n 1; }
 status_of() { printf '%s\n' "$1" | sed -n 's/^status=//p'; }
-# answer <output> <status> <last line>: the run ended so.
+# answer <output> <status> <last line>: true if the run ended with this exit
+# status and this last line of output.
 answer() { [ "$(status_of "$1")" = "$2" ] && [ "$(last_line "$1")" = "$3" ]; }
 # refused <output> <branch>: the paths that check-paths.sh refused, sorted.
 refused() { printf '%s\n' "$1" | sed -n "s|^Not allowed for '$2': ||p" | sort; }

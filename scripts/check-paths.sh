@@ -59,7 +59,8 @@ for path in $changed; do
 done
 set +f
 IFS=$old_ifs
-# A count that is not a number fails the comparison, and so the check.
+# If the count is not a number, the comparison fails, and this check reports a
+# failure.
 if ! [ "$read_count" -eq "$total" ] 2> /dev/null; then
   echo "Read $read_count of $total changed files; failing."
   status=1
