@@ -268,18 +268,28 @@ func TestMutNone(t *testing.T) {
 }
 
 func TestConstructorUnknownContext(t *testing.T) {
+	const source = `struct Bad {
+    x: Missing
+}
+
+fn main() {
+    let v: Result[u8, Bad] = Err(None)
+}
+`
+	_, d := analyzeAll(parse(t, source), nil)
+	if d == nil || d.Code != "E3001" || len(d.Rest) != 0 || d.More != 0 {
+		t.Errorf("got %+v, want only E3001 for the field type", d)
+	}
 	for _, tt := range []struct{ statement, code string }{
-		{"let v: Result[u8, [1]Missing] = Err(None)", "E3001"},
 		{"let v: Option[Missing] = Some(Ok(1))", "E3001"},
 		{"let v: Result[u8, Missing] = ok_or(None, Some(Ok(1)))", "E3001"},
 		{"let v: u8 = Some(Ok(1))", "E4001"},
 		{"let v = Some(None, Err(1))", "E4007"},
 		{"let v = Missing.Circle(None)", "E3001"},
 	} {
-		p := parse(t, "fn main() {\n    "+tt.statement+"\n}")
-		_, d := analyzeAll(p, nil)
-		if d == nil || d.Code != tt.code || len(d.Rest) != 0 || d.More != 0 {
-			t.Errorf("%s: got %+v, want only %s", tt.statement, d, tt.code)
+		_, codes := checkAllDeclarationErrors(t, "fn main() {\n    "+tt.statement+"\n}")
+		if len(codes) != 1 || codes[0] != tt.code {
+			t.Errorf("%s: got %v, want only %s", tt.statement, codes, tt.code)
 		}
 	}
 }
@@ -288,11 +298,10 @@ func TestConversionUnknownBase(t *testing.T) {
 	// Rule 13.3 gives the conversion and its operand unknown types.
 	for _, arg := range []string{"1", "None", "true"} {
 		t.Run(arg, func(t *testing.T) {
-			p := parse(t, "type A = distinct Missing\nlet x = A("+arg+")\nfn main() {}")
-			c, d := analyzeAll(p, nil)
+			c, codes := checkAllDeclarationErrors(t, "type A = distinct Missing\nlet x = A("+arg+")\nfn main() {}")
 			g := c.globals[c.names["x"].(*ast.Binding)]
-			if d == nil || d.Code != "E3001" || len(d.Rest) != 0 || d.More != 0 || g.typ != unknown {
-				t.Errorf("got diagnostics %+v and type %+v, want only E3001 and an unknown type", d, g.typ)
+			if len(codes) != 1 || codes[0] != "E3001" || g.typ != unknown {
+				t.Errorf("got diagnostics %v and type %+v, want only E3001 and an unknown type", codes, g.typ)
 			}
 		})
 	}

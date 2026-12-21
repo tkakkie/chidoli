@@ -79,36 +79,121 @@ func TestStoredResultsRejectsOutputs(t *testing.T) {
 	}
 }
 
-// Rule 12.9 also reserves the directory's name before the directory exists.
-func TestStoredResultsRejectsMissingDirectoryAliasByCase(t *testing.T) {
-	dir := t.TempDir()
-	t.Chdir(dir)
-	t.Setenv("XDG_CACHE_HOME", dir)
-	testFile(t, "case-probe", "", 0600)
-	if _, err := os.Stat("CASE-PROBE"); os.IsNotExist(err) {
+func requireCaseInsensitiveResults(t *testing.T, dir string) {
+	t.Helper()
+	testFile(t, filepath.Join(dir, "case-probe"), "", 0600)
+	if _, err := os.Stat(filepath.Join(dir, "CASE-PROBE")); os.IsNotExist(err) {
 		t.Skip("test directory is on a case-sensitive file system")
 	} else if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Rule 12.9 also reserves the directory's name before the directory exists.
+func TestStoredResultsRejectsDirectoryAliasByCase(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
 	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
 	for _, tt := range []struct {
-		name    string
-		command string
-		args    []string
+		name, command, flag string
 	}{
-		{"executable", "build", []string{"-o", "CHIDOLI"}},
-		{"C output", "build", []string{"-o", "outside", "--emit-c", "CHIDOLI"}},
-		{"record", "run", []string{"--record", "CHIDOLI"}},
+		{"executable", "build", "-o"},
+		{"C output", "build", "--emit-c"},
+		{"record", "run", "--record"},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			base := t.TempDir()
-			t.Chdir(base)
-			t.Setenv("XDG_CACHE_HOME", base)
-			checkStoredResultsError(t, append([]string{tt.command, source, "--no-cache"}, tt.args...)...)
-			checkAbsent(t, "CHIDOLI")
-			checkAbsent(t, "outside")
+		for _, fixture := range []struct {
+			name, contents    string
+			existing, symlink bool
+		}{
+			{name: "missing"},
+			{name: "existing", contents: "keep this file\n", existing: true},
+			{name: "existing empty", existing: true},
+			{name: "dangling symlink", symlink: true},
+		} {
+			t.Run(tt.name+"/"+fixture.name, func(t *testing.T) {
+				base := t.TempDir()
+				t.Chdir(base)
+				t.Setenv("XDG_CACHE_HOME", base)
+				path := "CHIDOLI"
+				var before os.FileInfo
+				if fixture.existing {
+					testFile(t, path, fixture.contents, 0600)
+					var err error
+					before, err = os.Stat(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if fixture.symlink {
+					linkResultsTestPath(t, path, "alias")
+					path = "alias"
+				}
+				args := []string{tt.command, source, "--no-cache", tt.flag, path}
+				if tt.flag == "--emit-c" {
+					args = append(args, "-o", "outside")
+				}
+				checkStoredResultsError(t, args...)
+				if tt.flag == "--emit-c" {
+					checkAbsent(t, "outside")
+				}
+				if fixture.existing {
+					requireFileContents(t, path, fixture.contents)
+					if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) {
+						t.Fatalf("existing file was replaced: %v", err)
+					}
+				} else {
+					checkAbsent(t, "CHIDOLI")
+				}
+				if fixture.symlink {
+					if target, err := os.Readlink(path); err != nil || target != "CHIDOLI" {
+						t.Fatalf("symlink target = %q, %v, want CHIDOLI", target, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStoredResultsAllowsHardLinksOutsideDirectory(t *testing.T) {
+	for _, path := range []string{"r", "elsewhere/CHIDOLI"} {
+		t.Run(path, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("XDG_CACHE_HOME", dir)
+			source := testFile(t, "program.chi", "fn main() {}\n", 0600)
+			testFile(t, "chidoli", "keep this file\n", 0600)
+			makeResultsTestDir(t, "elsewhere")
+			if err := os.Link("chidoli", path); err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			if code := run([]string{"build", source, "--no-cache", "-o", path}, &stderr); code != 0 {
+				t.Fatalf("exit %d, stderr %q, want a successful build", code, &stderr)
+			}
 		})
 	}
+}
+
+func TestStoredResultsRejectsExistingRecordAliasBeforeSourceError(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	source := testFile(t, "bad.chi", "let x = ;\n", 0600)
+	testFile(t, "CHIDOLI", "keep this file\n", 0600)
+	checkStoredResultsError(t, "run", source, "--record", "CHIDOLI")
+	requireFileContents(t, "CHIDOLI", "keep this file\n")
+}
+
+func TestStoredResultsRemovesRefusedRecordWithInheritedDeleteACL(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	source := testFile(t, "program.chi", "fn main() {}\n", 0600)
+	requireInheritedDeleteACL(t, dir)
+	checkStoredResultsError(t, "run", source, "--no-cache", "--record", "CHIDOLI")
+	checkAbsent(t, "CHIDOLI")
 }
 
 func TestStoredResultsAllowsSource(t *testing.T) {

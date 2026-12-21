@@ -98,7 +98,16 @@ func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.Fil
 		return nil
 	}
 	if os.SameFile(info, output) {
-		return resultsOutputConflict(path)
+		if resolved == "" {
+			resolved, _ = resolvePath(path)
+		}
+		if resolved != "" && strings.EqualFold(filepath.Base(resolved), filepath.Base(d.path)) {
+			parent, parentErr := os.Stat(filepath.Dir(resolved))
+			configuredParent, configuredErr := os.Stat(filepath.Dir(d.path))
+			if parentErr == nil && configuredErr == nil && os.SameFile(parent, configuredParent) {
+				return resultsOutputConflict(path)
+			}
+		}
 	}
 	d.info = info
 	return d.checkOutput(path, resolved)
