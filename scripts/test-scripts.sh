@@ -1344,100 +1344,144 @@ expect 0 "languages: text of a test that looks like a script" $C
 cd "$tmp"
 
 # --- scripts/held-back.sh, in a repository of its own ---
-hb="$tmp/hb"; mkdir -p "$hb/scripts" "$hb/w/tests/v0.9.0/05" "$hb/w/tests/v0.10.0/05" "$hb/w/tests/v0.11.0/05" "$hb/w/interp"
-cp "$src/held-back.sh" "$hb/scripts/"
-# The sandbox of the tests: it hides the store, or, with OPEN=1, does not;
-# with BROKEN=1 it runs nothing. The real one is tested below.
+hb="$tmp/hb"; hv=v0.0.5; hs="$hb/home/.local/state/chidoli/held-back/$hv"
+mkdir -p "$hb/scripts" "$hb/home" "$hb/w/tests/v0.0.4/05" "$hb/w/tests/$hv/05" "$hb/w/interp"
+# The sandbox of the tests: it hides the store. With OPEN=file only the list
+# of the store is refused, with OPEN=list only the program; with BROKEN=1 it
+# runs nothing. The real one is tested below.
 cat > "$hb/scripts/isolate.sh" <<'STUB'
 #!/bin/sh
 [ "$1 $2" = "--read-only codex" ] || exit 9
 [ -z "${BROKEN:-}" ] || exit 2
 shift 5
-if [ -n "${OPEN:-}" ]; then "$@"; exit; fi
-mv "$CHIDOLI_HELD_BACK" "$CHIDOLI_HELD_BACK.hidden"
+s="$HOME/.local/state/chidoli/held-back/v0.0.5/store"
+f=$(find "$s" -type f | sort | head -n 1)
+[ "${OPEN:-}" = file ] || chmod 000 "$f"
+[ "${OPEN:-}" = list ] || chmod 300 "$s"
 "$@"; st=$?
-mv "$CHIDOLI_HELD_BACK.hidden" "$CHIDOLI_HELD_BACK"
+chmod 700 "$s"; chmod 600 "$f"
 exit $st
 STUB
 chmod +x "$hb/scripts/isolate.sh"
-export CHIDOLI_HELD_BACK="$hb/store"
-H="$hb/scripts/held-back.sh"; hv=v0.11.0
 hq() { git -C "$hb/w" "$@" >/dev/null 2>&1; }
+H() { HOME="$hb/home" "$hb/scripts/held-back.sh" "$@"; }
 hq init; hq config user.name t; hq config user.email t@example.com
-# picked <path>: the rule, worked out apart from the script's own code.
-picked() { [ $(( $(printf "%d" "0x$(printf "%s" "$1" | shasum -a 256 | cut -c1-8)") % 5 )) -eq 0 ]; }
-in_new="" out_new="" in_old="" in_older="" in_tracked=""
-for hi in $(seq 1 200); do
-  hp="tests/$hv/05/p$hi.chi"
-  if ! picked "$hp"; then [ -n "$out_new" ] || out_new="$hp"
-  elif [ -z "$in_new" ]; then in_new="$hp"
-  elif [ -z "$in_old" ]; then in_old="$hp"
-  elif [ -z "$in_older" ]; then in_older="$hp"
-  elif [ -z "$in_tracked" ]; then in_tracked="$hp"; fi
+# The paths p1, p2, ... that the rule picks, worked out apart from the script.
+hp=()
+hout=""
+for hi in $(seq 1 60); do
+  hn="tests/$hv/05/p$hi.chi"
+  if [ $(( $(printf "%d" "0x$(printf "%s" "$hn" | shasum -a 256 | cut -c1-8)") % 5 )) -eq 0 ]; then hp+=("$hn"); else hout="$hn"; fi
 done
-echo old > "$hb/w/${in_old/$hv/v0.10.0}"
-echo older > "$hb/w/${in_older/$hv/v0.9.0}"
-echo tracked > "$hb/w/$in_tracked"
-echo "v0.10.0/05" > "$hb/w/interp/conformance.txt"
-hq add -A; hq commit -m base
-for hp in "$in_new" "$out_new" "$in_old" "$in_older"; do echo "// $hp" > "$hb/w/$hp"; done
+[ "${#hp[@]}" -ge 5 ] && ok "held-back: enough paths" || bad "held-back: enough paths"
+hold="${hp[2]}" htracked="${hp[3]}"
+echo old > "$hb/w/${hold/$hv/v0.0.4}"
+hq add -A; hq commit -m before
+hc=$(git -C "$hb/w" rev-parse HEAD)
+sed "s|^before=.*|before=$hc:tests/v0.0.4|" "$src/held-back.sh" > "$hb/scripts/held-back.sh"; chmod +x "$hb/scripts/held-back.sh"
+# The suite of v0.0.4 is gone from main since.
+hq rm -r tests/v0.0.4
+echo tracked > "$hb/w/$htracked"; echo "v0.0.4/05" > "$hb/w/interp/conformance.txt"
+hq add -A; hq commit -m now
+for hn in "${hp[0]}" "${hp[1]}" "$hold" "$hout"; do echo "// $hn" > "$hb/w/$hn"; done
 echo x > "$hb/w/tests/$hv/05/notes.txt"
-hw=$(printf '%s\n%s\n' "$in_new" "$in_older" | sort)
-[ "$("$H" pick $hv "$hb/w")" = "$hw" ] && ok "held-back: picks by the path, not the version before nor what is tracked" || bad "held-back: picks by the path, not the version before nor what is tracked"
-[ "$("$H" status $hv)" = "0 -" ] && ok "held-back: an empty store" || bad "held-back: an empty store"
-expect 1 "held-back: check refuses an empty store" "$H" check $hv 0 -
-echo "${in_new#tests/}" >> "$hb/w/interp/conformance.txt"
-expect 1 "held-back: take refuses a program that a list names" "$H" take $hv "$hb/w"
-[ -f "$hb/w/$in_new" ] && [ -f "$hb/w/$in_older" ] && [ ! -e "$hb/store" ] && ok "held-back: a refused take moves nothing" || bad "held-back: a refused take moves nothing"
+hw=$(printf '%s\n' "${hp[0]}" "${hp[1]}" | sort)
+[ "$(H pick "$hb/w")" = "$hw" ] && ok "held-back: picks by the path, not what v0.0.4 or HEAD has" || bad "held-back: picks by the path, not what v0.0.4 or HEAD has"
+hq add "${hp[0]}"
+expect 1 "held-back: pick refuses a staged program" H pick "$hb/w"
+expect 1 "held-back: take refuses a staged program" H take 0 - "$hb/w"
+hq reset
+[ "$(H status)" = "0 -" ] && ok "held-back: an empty store" || bad "held-back: an empty store"
+expect 1 "held-back: check refuses an empty store" H check 0 -
+echo "${hp[0]#tests/}" >> "$hb/w/interp/conformance.txt"
+expect 1 "held-back: take refuses a program that a list names" H take 0 - "$hb/w"
 hq checkout interp/conformance.txt
-hs=$("$H" take $hv "$hb/w" || true)
-[ "${hs%% *}" = 2 ] && [ "$hs" = "$("$H" status $hv)" ] && [ ! -e "$hb/w/$in_new" ] && [ ! -e "$hb/w/$in_older" ] && [ -f "$hb/w/$out_new" ] && [ -f "$hb/w/$in_old" ] && [ "$(cat "$hb/store/$hv/$in_new")" = "// $in_new" ] \
+expect 1 "held-back: take refuses another status" H take 1 - "$hb/w"
+[ -f "$hb/w/${hp[0]}" ] && [ -f "$hb/w/${hp[1]}" ] && [ ! -e "$hs" ] && ok "held-back: a refused take moves nothing" || bad "held-back: a refused take moves nothing"
+h1=$(H take 0 - "$hb/w" || true)
+[ "${h1%% *}" = 2 ] && [ "$h1" = "$(H status)" ] && [ ! -e "$hb/w/${hp[0]}" ] && [ ! -e "$hb/w/${hp[1]}" ] && [ -f "$hb/w/$hout" ] && [ -f "$hb/w/$hold" ] && [ "$(cat "$hs/store/${hp[0]}")" = "// ${hp[0]}" ] \
   && ok "held-back: take moves exactly those" || bad "held-back: take moves exactly those"
-[ -z "$(find "$hb/store" \( -perm -040 -o -perm -020 -o -perm -010 -o -perm -004 -o -perm -002 -o -perm -001 \))" ] && ok "held-back: the store is private" || bad "held-back: the store is private"
-echo again > "$hb/w/$in_new"
-expect 1 "held-back: take refuses a program that is in the store" "$H" take $hv "$hb/w"
-[ "$(cat "$hb/w/$in_new")" = again ] && [ "$("$H" status $hv)" = "$hs" ] && ok "held-back: and leaves both" || bad "held-back: and leaves both"
-rm "$hb/w/$in_new"
-expect 0 "held-back: check passes" "$H" check $hv $hs
-expect 1 "held-back: check refuses another number" "$H" check $hv 3 "${hs#* }"
-expect 1 "held-back: check refuses another checksum" "$H" check $hv 2 "${hs#* }0"
-expect 1 "held-back: check refuses a store that a run can read" env OPEN=1 "$H" check $hv $hs
-expect 1 "held-back: check refuses a sandbox that does not run" env BROKEN=1 "$H" check $hv $hs
-expect 1 "held-back: give refuses a store that a run can read" env OPEN=1 "$H" give $hv $hs "$hb/w"
-[ ! -e "$hb/w/$in_new" ] && ok "held-back: a refused give copies nothing" || bad "held-back: a refused give copies nothing"
-mkdir "$hb/g" "$hb/g2"; mkdir -p "$hb/g2/${in_new%/*}"; echo mine > "$hb/g2/$in_new"
-expect 0 "held-back: give" "$H" give $hv $hs "$hb/g"
-[ "$(cd "$hb/g" && find . -type f | sort)" = "$(printf '%s\n' "$hw" | sed 's|^|./|')" ] && [ "$(cat "$hb/g/$in_new")" = "// $in_new" ] && [ "$("$H" status $hv)" = "$hs" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
-expect 1 "held-back: give overwrites nothing" "$H" give $hv $hs "$hb/g2"
-[ "$(cat "$hb/g2/$in_new")" = mine ] && [ ! -e "$hb/g2/$in_older" ] && ok "held-back: and then copies nothing" || bad "held-back: and then copies nothing"
-echo changed > "$hb/store/$hv/$in_new"
-expect 1 "held-back: check refuses a changed program" "$H" check $hv $hs
-echo "// $in_new" > "$hb/store/$hv/$in_new"
-expect 0 "held-back: the same bytes pass again" "$H" check $hv $hs
-mv "$hb/store/$hv/$in_new" "$hb/store/$hv/tests/$hv/05/other.chi"
-expect 1 "held-back: check refuses a renamed program" "$H" check $hv $hs
-mv "$hb/store/$hv/tests/$hv/05/other.chi" "$hb/store/$hv/$in_new"
-echo x > "$hb/store/$hv/extra"
-expect 1 "held-back: something else in the store" "$H" status $hv
-rm "$hb/store/$hv/extra"
+[ "$(ls "$hs")" = store ] && [ -n "$(find "$hs" -prune -perm 700)" ] && ok "held-back: the store is private and nothing else is left" || bad "held-back: the store is private and nothing else is left"
+[ "$(H take $h1 "$hb/w")" = "$h1" ] && ok "held-back: a take of nothing" || bad "held-back: a take of nothing"
+expect 0 "held-back: check passes" H check $h1
+expect 1 "held-back: check refuses another number" H check 3 "${h1#* }"
+expect 1 "held-back: check refuses another checksum" H check 2 "${h1#* }0"
+for ho in file list; do
+  expect 1 "held-back: check refuses an open store ($ho)" env HOME="$hb/home" OPEN=$ho "$hb/scripts/held-back.sh" check $h1
+done
+expect 1 "held-back: check refuses a sandbox that does not run" env HOME="$hb/home" BROKEN=1 "$hb/scripts/held-back.sh" check $h1
+expect 1 "held-back: give refuses an open store" env HOME="$hb/home" OPEN=file "$hb/scripts/held-back.sh" give $h1 "$hb/w"
+expect 1 "held-back: give refuses another status" H give 1 "${h1#* }" "$hb/w"
+[ ! -e "$hb/w/${hp[0]}" ] && ok "held-back: a refused give copies nothing" || bad "held-back: a refused give copies nothing"
+mkdir -p "$hb/g/${hp[1]%/*}"; echo mine > "$hb/g/${hp[1]}"
+expect 1 "held-back: give overwrites nothing" H give $h1 "$hb/g"
+[ "$(cat "$hb/g/${hp[1]}")" = mine ] && [ ! -e "$hb/g/${hp[0]}" ] && ok "held-back: and then copies nothing" || bad "held-back: and then copies nothing"
+expect 0 "held-back: give" H give $h1 "$hb/w"
+[ "$(cat "$hb/w/${hp[0]}")" = "// ${hp[0]}" ] && [ "$(cat "$hb/w/${hp[1]}")" = "// ${hp[1]}" ] && [ "$(H status)" = "$h1" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
+# One is changed, one is new, and one that the worktree lacks stays.
+rm "$hb/w/${hp[1]}"; echo better > "$hb/w/${hp[0]}"; echo new > "$hb/w/${hp[4]}"
+h2=$(H take $h1 "$hb/w" || true)
+[ "${h2%% *}" = 3 ] && [ "$(cat "$hs/store/${hp[0]}")" = better ] && [ "$(cat "$hs/store/${hp[1]}")" = "// ${hp[1]}" ] && [ "$(cat "$hs/store/${hp[4]}")" = new ] && [ ! -e "$hb/w/${hp[0]}" ] \
+  && ok "held-back: take replaces, adds and keeps" || bad "held-back: take replaces, adds and keeps"
+# A lost or changed program is noticed, and not hidden by a take.
+mv "$hs/store/${hp[1]}" "$hb/lost"; echo more > "$hb/w/${hp[0]}"
+expect 1 "held-back: check refuses a store that lost one" H check $h2
+expect 1 "held-back: take refuses a store that lost one" H take $h2 "$hb/w"
+[ -f "$hb/w/${hp[0]}" ] && ok "held-back: and moves nothing" || bad "held-back: and moves nothing"
+mv "$hb/lost" "$hs/store/tests/$hv/05/other.chi"
+expect 1 "held-back: check refuses a renamed program" H check $h2
+mv "$hs/store/tests/$hv/05/other.chi" "$hs/store/${hp[1]}"
+expect 0 "held-back: the same store passes again" H check $h2
+echo changed > "$hs/store/${hp[1]}"
+expect 1 "held-back: check refuses a changed program" H check $h2
+echo "// ${hp[1]}" > "$hs/store/${hp[1]}"
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 000 "$hs/store/${hp[1]}"
+  expect 1 "held-back: status refuses a program that cannot be read" H status
+  chmod 600 "$hs/store/${hp[1]}"
+fi
+echo x > "$hs/store/extra"
+expect 1 "held-back: status refuses something else in the store" H status
+rm "$hs/store/extra"
+# An interrupted take: a move that fails, after the copy or after the swap.
+mkdir "$hb/bin"
+printf '#!/bin/sh\ncase "$*" in *"$FAIL_MV") exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$hb/bin/mv"; chmod +x "$hb/bin/mv"
+for hf in /old /store; do
+  expect 1 "held-back: a take that stops ($hf)" env HOME="$hb/home" PATH="$hb/bin:$PATH" FAIL_MV="$hf" "$hb/scripts/held-back.sh" take $h2 "$hb/w"
+  hk="$hs/store"; [ -d "$hk" ] || hk="$hs/old"
+  [ "$(cat "$hb/w/${hp[0]}")" = more ] && [ "$(cat "$hk/${hp[1]}")" = "// ${hp[1]}" ] && [ "$(cat "$hk/${hp[0]}")" = better ] && ok "held-back: loses nothing ($hf)" || bad "held-back: loses nothing ($hf)"
+  expect 1 "held-back: status refuses after it ($hf)" H status
+  expect 1 "held-back: take refuses after it ($hf)" H take $h2 "$hb/w"
+  [ -d "$hs/store" ] || /bin/mv "$hs/old" "$hs/store"
+  rm -rf "$hs/next" "$hs/old"
+  expect 0 "held-back: the store is as recorded once put right ($hf)" H check $h2
+done
+# Many programs, as a list longer than a pipe holds.
+mkdir -p "$hs/store/tests/$hv/06"
+hl=$(printf '%0200d' 0)
+for hi in $(seq 1 900); do : > "$hs/store/tests/$hv/06/p${hl}_$hi.chi"; done
+expect 0 "held-back: a large store" H check $(H status)
+rm -r "$hs/store/tests/$hv/06"
 if [ "$(uname -s)" = Darwin ]; then
   # The real sandbox, in a repository with the real scripts: a run reads
   # that repository, but no directory beside it.
-  mkdir -p "$hb/real/scripts"
-  git -C "$hb/real" init -q
-  cp "$src/held-back.sh" "$src/isolate.sh" "$src/build-tool.sh" "$hb/real/scripts/"
-  cp -R "$src/tool" "$hb/real/scripts/"; cp "$src/../go.mod" "$hb/real/"
+  hr="$hb/real"; mkdir -p "$hr/scripts" "$hr/home/.local/state/chidoli/held-back"
+  git -C "$hr" init -q
+  cp "$src/isolate.sh" "$src/build-tool.sh" "$hr/scripts/"
+  cp -R "$src/tool" "$hr/scripts/"; cp "$src/../go.mod" "$hr/"
   beside=$(mktemp -d)
-  cp -R "$hb/store/$hv" "$beside/"; cp -R "$hb/store" "$hb/real/"
-  expect 0 "held-back: the real sandbox cannot read a store outside the repository" env CHIDOLI_HELD_BACK="$beside" "$hb/real/scripts/held-back.sh" check $hv $hs
-  hr=$(CHIDOLI_HELD_BACK="$hb/real/store" "$hb/real/scripts/held-back.sh" check $hv $hs 2>&1 || true)
-  [[ "$hr" == *"can read the store"* ]] && ok "held-back: the real sandbox can read a store in the repository" || bad "held-back: the real sandbox can read a store in the repository"
+  cp -R "$hs" "$beside/$hv"; cp -R "$hs" "$hr/$hv"
+  for hd in "$beside" "$hr"; do
+    sed "s|^root=.*|root=\"$hd/$hv\"|" "$src/held-back.sh" > "$hr/scripts/held-back.sh"; chmod +x "$hr/scripts/held-back.sh"
+    he=$("$hr/scripts/held-back.sh" check $h2 2>&1 || true)
+    if [ "$hd" = "$hr" ]; then hx="can read the store;"; else hx="a Codex run cannot read it"; fi
+    [[ "$he" == *"$hx"* ]] && ok "held-back: the real sandbox, $hx" || bad "held-back: the real sandbox, $hx ($he)"
+  done
   rm -rf "$beside"
 fi
-expect 2 "held-back: a version of another form" "$H" status 0.11.0
-expect 2 "held-back: an unknown command" "$H" drop $hv
-expect 2 "held-back: a missing argument" "$H" check $hv 2
-unset CHIDOLI_HELD_BACK
+for ha in "" "drop" "status 1" "check 2" "take 0 -" "give 2 x" "pick"; do
+  expect 2 "held-back: usage ($ha)" H $ha
+done
 
 "$src/test-nightly-history.sh" || failed=1
 
