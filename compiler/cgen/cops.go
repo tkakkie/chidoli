@@ -11,13 +11,63 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// The negative index macro adds no C block or function call on the
-// successful path.
+// These macros add no C block or function call on the successful path.
+// The only repeated operand is the already evaluated, side-effect-free index.
+// CHD_INDEX keeps the explicit negative check for signed indices from rule 14.5.
 const operationMacros = `
 static const char chd_oob[] __attribute__((unused)) = "index out of bounds";
-#define CHD_INDEX_NEG(i, line, col) if ((i) < 0) chd_stop("R0201", (line), (col), chd_oob)
+#define CHD_INDEX(i, n, sign, line, col) if (((sign) && (int64_t)(i) < 0) || (uint64_t)(i) >= (uint64_t)(n)) chd_stop("R0201", (line), (col), chd_oob)
 static const char chd_ovf[] __attribute__((unused)) = "integer overflow";
+#define CHD_ADD(a, b, r, line, col) if (__builtin_add_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
+#define CHD_SUB(a, b, r, line, col) if (__builtin_sub_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
+#define CHD_MUL(a, b, r, line, col) if (__builtin_mul_overflow((a), (b), &(r))) chd_stop("R0101", (line), (col), chd_ovf)
 `
+
+// These operands have no effects and retain their type at the use site.
+// C can fold global scalar constants like literals, so they share the same policy.
+// Callers that need an address use expression to materialize the value.
+func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
+	e = checker.Ungroup(e)
+	if n, ok := e.(*ast.Name); ok {
+		info := g.program.Expression(n)
+		kind := info.Type.Underlying().Kind()
+		if info.Stable && (kind == checker.IntegerKind || kind == checker.FloatKind || kind == checker.BoolKind) &&
+			g.paramAccess[n.Token.Text] == "" && (inlineLiteral || g.program.Decl(n.Token.Text) == nil) {
+			return g.nameAccess(n)
+		}
+	}
+	if inlineLiteral {
+		if n, ok := e.(*ast.Literal); ok {
+			switch n.Token.Kind {
+			case lexer.Integer, lexer.Float:
+				info := g.program.Expression(n)
+				return g.scalar(info.Type, info.Number)
+			case "true", "false":
+				return "(bool)" + n.Token.Text
+			case lexer.String:
+				// The string needs a view header.
+			default:
+				panic("unexpected literal token")
+			}
+		}
+		if n, ok := e.(*ast.Unary); ok && checker.FoldedLiteral(n) {
+			info := g.program.Expression(n)
+			return g.scalar(info.Type, info.Number)
+		}
+	}
+	return g.expression(e)
+}
+
+func inlineBinaryLiteral(op lexer.Kind) bool {
+	switch op {
+	case "+", "-", "*", "==", "!=", "<", "<=", ">", ">=":
+		return true
+	default:
+		// Keep literal division, remainder and shift operands in storage
+		// so C sees an ordinary expression after the Chidoli checks.
+		return false
+	}
+}
 
 func (g *generator) expression(e ast.Expr) string {
 	e = checker.Ungroup(e)
@@ -50,7 +100,7 @@ func (g *generator) expression(e ast.Expr) string {
 		if checker.FoldedLiteral(n) {
 			return g.storage(at, t, g.scalar(t, info.Number))
 		}
-		a := g.expression(n.Value)
+		a := g.operand(n.Value, false)
 		switch n.Op.Kind {
 		case "not":
 			return g.storage(at, t, "!"+a)
@@ -58,7 +108,7 @@ func (g *generator) expression(e ast.Expr) string {
 			return g.storage(at, t, fmt.Sprintf("(%s)(~(uint64_t)%s)", g.cType(t), a))
 		case "-":
 			if g.program.Checks(at)&checker.OverflowCheck != 0 {
-				return g.checkedArithmetic(t, at, "sub", "0", a)
+				return g.checkedArithmetic(t, at, "SUB", "0", a)
 			}
 			return g.storage(at, t, "-"+a)
 		default:
@@ -77,7 +127,7 @@ func (g *generator) expression(e ast.Expr) string {
 			}
 			n = child
 		}
-		a := g.expression(left)
+		a := g.operand(left, inlineBinaryLiteral(n.Op.Kind))
 		for i := len(stack) - 1; i >= 0; i-- {
 			a = g.binaryExprCode(stack[i], a)
 		}
@@ -121,7 +171,7 @@ func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
 		g.emit(at, "%s: ;", end)
 		return r
 	}
-	b := g.expression(n.Right)
+	b := g.operand(n.Right, inlineBinaryLiteral(n.Op.Kind))
 	return g.binaryCode(n.Op, g.program.Expression(n.Left).Type, a, b)
 }
 
@@ -283,7 +333,7 @@ func (g *generator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Build
 }
 
 func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
-	i := g.expression(n.Index)
+	i := g.operand(n.Index, true)
 	base := g.program.Expression(n.Base).Type
 	check := g.program.Checks(n.Open)&checker.BoundsCheck != 0
 	if check && base.Kind() == checker.ArrayKind && base.Length() == 0 {
@@ -293,9 +343,6 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		designator.Reset()
 		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.program.Expression(n).Type))
 		return
-	}
-	if check && !g.program.Expression(n.Index).Type.Unsigned() {
-		g.emit(n.Open, "CHD_INDEX_NEG(%s, %d, %d);", i, n.Open.Line, n.Open.Column)
 	}
 	var length, elements string
 	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
@@ -308,14 +355,17 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 			elements = ".rows["
 		}
 		if check {
-			length = "(uint64_t)" + designator.String() + ".len"
+			length = designator.String() + ".len"
 		}
 	default:
 		panic("unexpected index receiver type")
 	}
 	if check {
-		g.emit(n.Open, "if ((uint64_t)%s >= %s) chd_stop(\"R0201\", %d, %d, chd_oob);",
-			i, length, n.Open.Line, n.Open.Column)
+		sign := 1
+		if g.program.Expression(n.Index).Type.Unsigned() {
+			sign = 0
+		}
+		g.emit(n.Open, "CHD_INDEX(%s, %s, %d, %d, %d);", i, length, sign, n.Open.Line, n.Open.Column)
 	}
 	designator.WriteString(elements)
 	designator.WriteString(i)
@@ -324,7 +374,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 
 func (g *generator) checkedArithmetic(t checker.Type, at lexer.Position, op, a, b string) string {
 	r := g.storage(at, t, "")
-	g.guardOverflow(fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, a, b, r), at)
+	g.emit(at, "CHD_%s(%s, %s, %s, %d, %d);", op, a, b, r, at.Line, at.Column)
 	return r
 }
 
@@ -334,7 +384,7 @@ func (g *generator) binaryCode(op lexer.Token, t checker.Type, a, b string) stri
 	switch op.Kind {
 	case "+", "-", "*":
 		if g.program.Checks(at)&checker.OverflowCheck != 0 {
-			arithmeticOp := map[lexer.Kind]string{"+": "add", "-": "sub", "*": "mul"}[op.Kind]
+			arithmeticOp := map[lexer.Kind]string{"+": "ADD", "-": "SUB", "*": "MUL"}[op.Kind]
 			return g.checkedArithmetic(t, at, arithmeticOp, a, b)
 		}
 	case "/", "%":
@@ -356,6 +406,10 @@ func (g *generator) binaryCode(op lexer.Token, t checker.Type, a, b string) stri
 				equal = "!" + equal
 			}
 			return g.storage(at, checker.BoolType(), equal)
+		}
+		if a == b {
+			// A direct self-comparison can trigger -Wtautological-compare.
+			b = g.storage(at, t, b)
 		}
 		return g.storage(at, checker.BoolType(), fmt.Sprintf("%s %s %s", a, op.Kind, b))
 	default:
@@ -451,7 +505,16 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))
 		}
 		if mode == "" {
-			args[i] = g.expression(e.Value)
+			switch b.Op {
+			case builtin.Shift:
+				args[i] = g.operand(e.Value, false)
+			case builtin.Checked:
+				args[i] = g.operand(e.Value, b.Operator != "div" && b.Operator != "rem")
+			case builtin.Saturating, builtin.Wrapping, builtin.Negate, builtin.Print, builtin.Assert:
+				args[i] = g.operand(e.Value, true)
+			default:
+				args[i] = g.expression(e.Value)
+			}
 			continue
 		}
 		args[i] = g.borrow(e.Value, mode, want)
@@ -652,7 +715,7 @@ func (g *generator) userCall(name string, parameters []ast.Member, t checker.Typ
 			param := &parameters[i]
 			var value string
 			if param.Mode.Kind == "" {
-				value = g.expression(a.Value)
+				value = g.operand(a.Value, true)
 			} else {
 				value = g.borrow(a.Value, param.Mode.Kind, g.program.Resolve(param.Type))
 			}

@@ -105,10 +105,12 @@ func (p *Program) Composite(i int) Type             { return Type{p.bodyInfo.com
 
 // Expression is a copy of the facts used to evaluate an expression. Number
 // holds integer bits or a rounded float encoded as float64.
+// Stable marks places whose binding cannot change during expression evaluation.
 type Expression struct {
 	Type            Type
 	Number          uint64
 	Place, Borrowed bool
+	Stable          bool
 }
 
 func (p *Program) Expression(e ast.Expr) Expression {
@@ -116,7 +118,7 @@ func (p *Program) Expression(e ast.Expr) Expression {
 	if x.typ == nil {
 		panic("missing checked expression")
 	}
-	return Expression{Type{x.typ}, x.number, x.place, x.borrowed}
+	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable}
 }
 
 func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checkedType) {

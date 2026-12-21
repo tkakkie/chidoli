@@ -38,6 +38,7 @@ type bodyExpression struct {
 	binding  *ast.Binding
 	place    bool
 	borrowed bool
+	stable   bool
 	number   uint64 // Integer bits or the rounded float encoded as float64.
 }
 
@@ -51,8 +52,11 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 		info := &c.bodyInfo.expressions[node.ExprID()]
 		info.typ, info.place = e.typ, e.place()
 		info.binding, info.borrowed = nil, false
+		info.stable = e.global != nil
 		if e.local != nil {
-			info.binding = e.local.binding
+			local := e.local
+			info.binding = local.binding
+			info.stable = !local.mutable && !local.indirect && (local.binding == nil || local.binding.Value != nil)
 		}
 		c.planExpression(node, &e)
 	}

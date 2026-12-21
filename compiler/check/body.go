@@ -11,6 +11,7 @@ type local struct {
 	typ        *checkedType
 	binding    *ast.Binding // nil for a parameter, range counter, payload or arena
 	mutable    bool
+	indirect   bool // A parameter with a ref or mut mode.
 	rangeProof *rangeProof
 	mutUses    int
 }
@@ -26,7 +27,10 @@ func (c *checker) checkBodies(program *ast.Program) {
 		c.locals = make(map[string]*local)
 		c.nextBindingID = 0
 		for _, param := range fn.Params {
-			c.locals[param.Name.Text] = &local{typ: c.resolveParam(param).valueContext(), mutable: param.Mode.Kind == "mut"}
+			c.locals[param.Name.Text] = &local{
+				typ: c.resolveParam(param).valueContext(), mutable: param.Mode.Kind == "mut",
+				indirect: param.Mode.Kind != "",
+			}
 		}
 		c.result = c.resolveIn(fn.Result, resultType).valueContext()
 		c.block(fn.Body)
