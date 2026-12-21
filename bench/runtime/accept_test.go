@@ -459,12 +459,13 @@ func TestEvaluateAcceptPlaceRatioMedianOfRatios(t *testing.T) {
 	specs := []workloadSpec{
 		{name: "collision", targetChecked: 1.05, targetUnchecked: 1.50},
 	}
-	// At place 0:
-	//   Chidoli:   [100, 100, 100, 300, 300] -> median = 100
-	//   Checked:   [100, 100,  50, 150, 150] -> median = 100 (ratio of medians = 1.000)
-	//   Per-run Chidoli/Checked ratios: [1.0, 1.0, 2.0, 2.0, 2.0] -> median of ratios = 2.000
-	//   Unchecked: [ 50,  50,  20,  60,  60] -> median = 50 (ratio of medians = 2.000)
-	//   Per-run Chidoli/Unchecked ratios: [2.0, 2.0, 5.0, 5.0, 5.0] -> median of ratios = 5.000
+	// Place 0 (median of ratios != ratio of medians for both baselines):
+	//   Chidoli:   [100, 100, 100, 300, 300] -> median 100
+	//   Checked:   [100, 100,  50, 150, 150] -> median 100 (ratio of medians 1.0); ratios [1, 1, 2, 2, 2] -> median 2.0
+	//   Unchecked: [ 50,  50,  20,  60,  60] -> median  50 (ratio of medians 2.0); ratios [2, 2, 5, 5, 5] -> median 5.0
+	// Places 1..3 (constant across runs):
+	//   Checked:   200/160=1.25, 240/80=3.0, 350/200=1.75 (max 3.0 at place 2)
+	//   Unchecked: 200/80=2.5,   240/40=6.0, 350/50=7.0   (max 7.0 at place 3)
 	chi0 := [acceptRuns]float64{100, 100, 100, 300, 300}
 	chk0 := [acceptRuns]float64{100, 100, 50, 150, 150}
 	unc0 := [acceptRuns]float64{50, 50, 20, 60, 60}
@@ -472,9 +473,9 @@ func TestEvaluateAcceptPlaceRatioMedianOfRatios(t *testing.T) {
 	runs := make([]runRatios, acceptRuns)
 	for i := 0; i < acceptRuns; i++ {
 		p := placeMedians{
-			Chidoli:   [numPlaces]float64{chi0[i], 200, 200, 200},
-			Checked:   [numPlaces]float64{chk0[i], 200, 200, 200},
-			Unchecked: [numPlaces]float64{unc0[i], 100, 100, 100},
+			Chidoli:   [numPlaces]float64{chi0[i], 200, 240, 350},
+			Checked:   [numPlaces]float64{chk0[i], 160, 80, 200},
+			Unchecked: [numPlaces]float64{unc0[i], 80, 40, 50},
 		}
 		runs[i] = runRatios{Workloads: []workloadRatio{makeWorkloadRatioFromPlaces("collision", p)}}
 	}
@@ -486,13 +487,15 @@ func TestEvaluateAcceptPlaceRatioMedianOfRatios(t *testing.T) {
 	if len(res.placeRatios) != 2 {
 		t.Fatalf("got %d place ratio rows, want 2", len(res.placeRatios))
 	}
+	wantChk := [numPlaces]float64{2.0, 1.25, 3.0, 1.75}
 	chkRow := res.placeRatios[0]
-	if chkRow.baseline != "checked C" || chkRow.places[0] != 2.0 || chkRow.max != 2.0 {
-		t.Fatalf("checked place ratio row = %+v, want place[0]=2.0 max=2.0", chkRow)
+	if chkRow.baseline != "checked C" || chkRow.places != wantChk || chkRow.max != 3.0 {
+		t.Fatalf("checked place ratio row = %+v, want places=%v max=3.0", chkRow, wantChk)
 	}
+	wantUnc := [numPlaces]float64{5.0, 2.5, 6.0, 7.0}
 	uncRow := res.placeRatios[1]
-	if uncRow.baseline != "unchecked C" || uncRow.places[0] != 5.0 || uncRow.max != 5.0 {
-		t.Fatalf("unchecked place ratio row = %+v, want place[0]=5.0 max=5.0", uncRow)
+	if uncRow.baseline != "unchecked C" || uncRow.places != wantUnc || uncRow.max != 7.0 {
+		t.Fatalf("unchecked place ratio row = %+v, want places=%v max=7.0", uncRow, wantUnc)
 	}
 }
 
