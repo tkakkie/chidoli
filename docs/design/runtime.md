@@ -187,7 +187,8 @@ still only one way to write it.
 
 Passing a whole SoA element by `ref` or `mut` is not allowed at first: its
 fields live in separate arrays, which would need a temporary copy and a
-write-back.
+write-back. The forms, and the result of the trial, are in
+[`syntax-v0.0.5.md`](syntax-v0.0.5.md).
 
 ## Saving and converting state
 
