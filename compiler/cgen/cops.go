@@ -13,6 +13,7 @@ import (
 
 // These macros add no C block or function call on the successful path.
 // The only repeated operand is the already evaluated, side-effect-free index.
+// CHD_INDEX keeps the explicit negative check for signed indices from rule 14.5.
 const operationMacros = `
 static const char chd_oob[] __attribute__((unused)) = "index out of bounds";
 #define CHD_INDEX(i, n, sign, line, col) if (((sign) && (int64_t)(i) < 0) || (uint64_t)(i) >= (uint64_t)(n)) chd_stop("R0201", (line), (col), chd_oob)
@@ -23,6 +24,7 @@ static const char chd_ovf[] __attribute__((unused)) = "integer overflow";
 `
 
 // These operands have no effects and retain their type at the use site.
+// C can fold global scalar constants like literals, so they share the same policy.
 // Callers that need an address use expression to materialize the value.
 func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
 	e = checker.Ungroup(e)
@@ -30,7 +32,7 @@ func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
 		info := g.program.Expression(n)
 		kind := info.Type.Underlying().Kind()
 		if info.Stable && (kind == checker.IntegerKind || kind == checker.FloatKind || kind == checker.BoolKind) &&
-			g.paramAccess[n.Token.Text] == "" {
+			g.paramAccess[n.Token.Text] == "" && (inlineLiteral || g.program.Decl(n.Token.Text) == nil) {
 			return g.nameAccess(n)
 		}
 	}
@@ -404,6 +406,10 @@ func (g *generator) binaryCode(op lexer.Token, t checker.Type, a, b string) stri
 				equal = "!" + equal
 			}
 			return g.storage(at, checker.BoolType(), equal)
+		}
+		if a == b {
+			// A direct self-comparison can trigger -Wtautological-compare.
+			b = g.storage(at, t, b)
 		}
 		return g.storage(at, checker.BoolType(), fmt.Sprintf("%s %s %s", a, op.Kind, b))
 	default:
