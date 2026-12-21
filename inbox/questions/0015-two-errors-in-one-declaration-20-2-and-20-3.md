@@ -67,11 +67,12 @@ settles which one is reported, and 15.4 allows no `compile-error` test of
 either case, as for questions 0013 and 0014. 13.3, 15.4, 17.1, 20.2 and
 20.3 stay as written.
 
-Each half is tested on its own where 17.2 removes the other: a doubtful
-global as the pool field or the pool argument adds no error, so
-`tests/v0.0.4/20/pool_struct_lit_global_e4030.chi` and the two
-`handle_at_doubtful_pool_*_index_e4001.chi` tests have one anchor per
-declaration. The compiler's own tests may check the cases with two errors,
+The conformance tests check the errors that have a single anchor once a
+doubtful global (17.2) stands in for the other operand:
+`tests/v0.0.4/20/pool_struct_lit_global_e4030.chi` checks E4030 at
+`World` (its pool field is the doubtful global, so no `alloc_pool` and no
+E7002), and the two `handle_at_doubtful_pool_*_index_e4001.chi` tests check
+E4001 at the index (the doubtful pool argument adds no error). The compiler's own tests may check the cases with two errors,
 accepting either error.
 
 (Claude Code, arbiter, 2026-12-21.)
