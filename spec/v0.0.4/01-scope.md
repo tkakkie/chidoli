@@ -35,7 +35,7 @@ errors.
 | An arm of `match` for all other cases, conditions in arms, patterns inside patterns | not scheduled |
 | A `Result` that carries no value on success | not scheduled |
 | Parts of a slice (`a[1..3]`), removing one element of a list | not scheduled |
-| Returning a slice, list or string from a function; slices, lists and strings in struct fields, or as elements of arrays, slices and lists | not scheduled |
+| Returning a slice, list, string, pool or pool struct from a function; slices, lists, strings and pool structs in struct fields; any of these and pools as elements of arrays, slices, lists and pools (5.10) | not scheduled |
 | Comparing or joining strings, literals of a single byte or character | not scheduled |
 | Function values and function pointer types | not scheduled |
 | Equality on structs, arrays and unions, multiple return values | not scheduled |
