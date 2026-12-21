@@ -481,6 +481,19 @@ func clearCreatedFileACL(file *os.File) error {
 	return cmd.Run()
 }
 
+func retryACLRemoval(clearACL func() error) error {
+	for attempt := 1; ; attempt++ {
+		err := clearACL()
+		var exit *exec.ExitError
+		if attempt < 3 && errors.As(err, &exit) {
+			if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+				continue
+			}
+		}
+		return err
+	}
+}
+
 func removeCreatedFileWithACL(path string, identity os.FileInfo, emptyOnly bool, unlink func(string) error, clearACL func() error) error {
 	if identity == nil {
 		return nil
@@ -506,17 +519,7 @@ func removeCreatedFileWithACL(path string, identity os.FileInfo, emptyOnly bool,
 		if statErr != nil {
 			return errors.Join(err, statErr)
 		}
-		for attempt := 1; ; attempt++ {
-			chmodErr := clearACL()
-			if chmodErr == nil {
-				break
-			}
-			var exit *exec.ExitError
-			if attempt < 3 && errors.As(chmodErr, &exit) {
-				if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-					continue
-				}
-			}
+		if chmodErr := retryACLRemoval(clearACL); chmodErr != nil {
 			return errors.Join(err, chmodErr)
 		}
 		// Publication can replace or fill the reservation while chmod runs.

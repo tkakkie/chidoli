@@ -80,20 +80,34 @@ func replaceSource(path string, original os.FileInfo, out []byte, signals interr
 	if cleanupFile != nil {
 		defer cleanupFile.Close()
 	}
+	writerOpen := true
 	renamed := false
 	defer func() {
 		if !renamed {
-			if removeErr := removeCreatedFile(temp.Name(), identity, cleanupFile, false); removeErr != nil {
+			var file *os.File
+			if writerOpen {
+				file = cleanupFile
+				// An inherited ACL can prevent reopening the file for reading.
+				if file == nil {
+					file = temp
+				}
+			}
+			if removeErr := removeCreatedFile(temp.Name(), identity, file, false); removeErr != nil {
 				err = errors.Join(err, removeErr)
 			}
 		}
+		if writerOpen {
+			err = errors.Join(err, temp.Close())
+		}
 	}()
 	if err != nil {
-		return errors.Join(err, temp.Close())
+		return err
 	}
-	writeErr := writeReplacement(temp, info, out)
-	closeErr := temp.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
+	if err := writeReplacement(temp, info, out); err != nil {
+		return err
+	}
+	writerOpen = false
+	if err := temp.Close(); err != nil {
 		return err
 	}
 	// Leave the signal queued for formatSource to report after cleanup.
@@ -126,17 +140,48 @@ func owner(info os.FileInfo) fileOwner {
 	return fileOwner{int(stat.Uid), int(stat.Gid)}
 }
 
+var (
+	probeReplacementACL = hasExtendedACL
+	clearReplacementACL = clearExtendedACL
+)
+
+func writeReplacement(temp *os.File, original os.FileInfo, out []byte) error {
+	if _, err := temp.Write(out); err != nil {
+		return err
+	}
+	hasACL, err := probeReplacementACL(temp)
+	if err != nil {
+		return err
+	}
+	if hasACL {
+		if err := clearReplacementACL(temp); err != nil {
+			return fmt.Errorf("cannot clear replacement access control list: %w", err)
+		}
+	}
+	// Removing a POSIX ACL can change the group permission bits. Apply the
+	// source mode after removing the ACL so chmod does not just set its mask.
+	if err := preserveReplacementMetadata(temp, original); err != nil {
+		return err
+	}
+	if hasACL {
+		remaining, err := probeReplacementACL(temp)
+		if err != nil {
+			return err
+		}
+		if remaining {
+			return errors.New("replacement still has an extended access control list")
+		}
+	}
+	return nil
+}
+
 type replacementFile interface {
-	io.Writer
 	Stat() (os.FileInfo, error)
 	Chown(uid, gid int) error
 	Chmod(mode os.FileMode) error
 }
 
-func writeReplacement(temp replacementFile, original os.FileInfo, out []byte) error {
-	if _, err := temp.Write(out); err != nil {
-		return err
-	}
+func preserveReplacementMetadata(temp replacementFile, original os.FileInfo) error {
 	info, err := temp.Stat()
 	if err != nil {
 		return err
