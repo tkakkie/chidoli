@@ -3,6 +3,7 @@ package check
 import "testing"
 
 func TestViewDiagnosticHelp(t *testing.T) {
+	const allocationHelp = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."
 	const viewCopy = "It cannot be copied. Pass it to a function, with two indices for a part of it."
 	const arenaCopy = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
 	const poolCopy = "Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type."
@@ -11,8 +12,16 @@ func TestViewDiagnosticHelp(t *testing.T) {
 		{"unmarked string parameter", "fn f(x: @str) {}\nfn main() {}", "E4020", "Write `ref` before the type: `p: ref str`."},
 		{"view result", "fn f() -> @List[i32] {}\nfn main() {}", "E4020", "Let the caller make it, and pass it as `mut`."},
 		{"string result", "fn f() -> @str {}\nfn main() {}", "E4020", "A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill."},
-		{"slice without initializer", inMain("var @x: []i32"), "E4022", "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."},
-		{"list without initializer", inMain("var @x: List[i32]"), "E4022", "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."},
+		{"slice without initializer", inMain("var @x: []i32"), "E4022", allocationHelp},
+		{"list without initializer", inMain("var @x: List[i32]"), "E4022", allocationHelp},
+		{"pool without initializer", inMain("var @bodies: Pool[i64]"), "E4022", allocationHelp},
+		{"pool struct without initializer", `struct World {
+    bodies: Pool[i64]
+}
+
+fn main() {
+    var @world: World
+}`, "E4022", allocationHelp},
 		{"string without initializer", inMain("let @x: str"), "E4022", "Write the string in the declaration: `let x = \"...\"`."},
 		{"implicit view copy", inMain("let x = \"a\"\nlet y = @x"), "E6003", viewCopy},
 		{"explicit view copy", inMain("let x = \"a\"\nlet y = copy((@x))"), "E6003", viewCopy},
