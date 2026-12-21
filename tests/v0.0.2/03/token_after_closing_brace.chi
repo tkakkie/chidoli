@@ -1,5 +1,0 @@
-// rule: 3.10
-// expect: compile-error E2006 line 4 column 16
-fn main() {
-    if true {} + 1
-}

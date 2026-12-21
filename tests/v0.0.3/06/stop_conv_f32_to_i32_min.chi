@@ -1,6 +1,0 @@
-// rule: 6.14, 11.2
-// expect: stop R0104 line 5 column 11
-fn main() {
-    let x: f32 = -2147483904.0
-    print(i32(x))
-}

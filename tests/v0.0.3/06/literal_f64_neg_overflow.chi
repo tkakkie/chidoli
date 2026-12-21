@@ -1,5 +1,0 @@
-// rule: 6.3
-// expect: compile-error E4004 line 4 column 18
-fn main() {
-    let y: f64 = -1.0e309
-}

@@ -1,7 +1,0 @@
-// rule: 5.6, 5.5, 15.5
-// expect: compile-error E4012 line 4 column 12
-struct Holder {
-    value: Option[[2097152]f64]
-}
-
-fn main() {}

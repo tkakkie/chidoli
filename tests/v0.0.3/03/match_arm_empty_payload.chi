@@ -1,9 +1,0 @@
-// rule: 3.18, 3.1, 15.5
-// expect: compile-error E2001 line 6 column 14
-fn main() {
-    let a: Option[i64] = None
-    match a {
-        Some() {}
-        None {}
-    }
-}

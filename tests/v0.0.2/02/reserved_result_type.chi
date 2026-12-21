@@ -1,6 +1,0 @@
-// rule: 2.5, 1.2
-// expect: compile-error E1004 line 4 column 12
-fn main() {
-    let x: Result = 0
-    print(x)
-}

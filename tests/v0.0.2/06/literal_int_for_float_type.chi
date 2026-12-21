@@ -1,5 +1,0 @@
-// rule: 6.1, 13.5
-// expect: compile-error E4001 line 4 column 18
-fn main() {
-    let x: f32 = 1
-}

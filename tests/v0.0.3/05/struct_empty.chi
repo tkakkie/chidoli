@@ -1,5 +1,0 @@
-// rule: 5.2
-// expect: compile-error E4013 line 3 column 8
-struct Empty {}
-
-fn main() {}

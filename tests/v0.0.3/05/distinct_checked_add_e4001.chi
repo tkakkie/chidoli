@@ -1,8 +1,0 @@
-// rule: 5.15, 5.16, 15.5
-// expect: compile-error E4001 line 7 column 25
-type Meters = distinct f32
-
-fn main() {
-    let d: Meters = 1.5
-    let x = checked_add(d, d)
-}

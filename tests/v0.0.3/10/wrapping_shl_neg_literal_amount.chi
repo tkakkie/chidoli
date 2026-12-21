@@ -1,6 +1,0 @@
-// rule: 10.2, 6.2, 6.3
-// expect: compile-error E4002 line 5 column 29
-fn main() {
-    let x: u8 = 1
-    let y = wrapping_shl(x, -1)
-}

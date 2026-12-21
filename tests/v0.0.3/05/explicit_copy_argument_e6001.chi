@@ -1,8 +1,0 @@
-// rule: 5.7, 9.3, 15.5
-// expect: compile-error E6001 line 7 column 10
-fn take(o: Option[[2]i32]) {}
-
-fn main() {
-    let o: Option[[2]i32] = None
-    take(o)
-}

@@ -329,7 +329,7 @@ fn main() {
 // 10.9 on all platforms of 1.3, so 15.8 lets the tests use a C file of their own.
 // The compiler makes the record (TestCompilerRecord), and both implementations
 // replay it. Each limit of f32 and f64, NaN and negative zero included, is passed
-// and returned by copysign and copysignf in the tests of tests/v0.0.3/18/.
+// and returned by copysign and copysignf in the tests of tests/v0.0.4/18/.
 func flipProgram() *replayProgram {
 	rows := []struct {
 		typ   string
@@ -735,7 +735,7 @@ func refusedRecords(version string, p *replayProgram) map[string]string {
 		"second_incomplete":     strings.TrimSuffix(head, "\n"),
 		"first_twice":           start + head + body,
 		"second_twice":          head + "program " + hash + "\n" + body,
-		"version_before":        strings.Replace(head, version, versionBefore(version), 1) + body,
+		"version_before":        strings.Replace(head, version, "v0.0.3", 1) + body,
 		"version_longer":        strings.Replace(head, version, version+"0", 1) + body,
 		"first_line_space":      strings.TrimSuffix(start, "\n") + " \nprogram " + hash + "\n" + body,
 		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
@@ -1059,10 +1059,14 @@ func TestReplayPrograms(t *testing.T) {
 }
 
 func TestCompilerRecordVersion(t *testing.T) {
-	t.Parallel()
+	saved := suiteVersions
+	prev := currentVersion().dir
+	suiteVersions = append(append([]suiteVersion{}, saved...), suiteVersion{dir: laterVersionDir, externs: true, record: laterVersionDir})
+	defer func() { suiteVersions = saved }()
+
 	allTests := []string{
-		"v0.0.3/18/record_example_valid.chi",
-		"v0.0.4/18/record_example_valid.chi",
+		prev + "/18/record_example_valid.chi",
+		laterVersionDir + "/18/record_example_valid.chi",
 	}
 	for _, tc := range []struct {
 		name     string
@@ -1070,20 +1074,14 @@ func TestCompilerRecordVersion(t *testing.T) {
 		runAll   bool
 		want     string
 	}{
-		{"v3_only", map[string]bool{"v0.0.3/18/record_example_valid.chi": true}, false, "v0.0.3"},
-		{"v3_only_run_all", map[string]bool{"v0.0.3/18/record_example_valid.chi": true}, true, currentVersion().record},
-		{"v3_and_v4", map[string]bool{"v0.0.3/18/record_example_valid.chi": true, "v0.0.4/18/record_example_valid.chi": true}, false, "v0.0.4"},
-		{"none_run_all", map[string]bool{}, true, currentVersion().record},
+		{"prev_only", map[string]bool{prev + "/18/record_example_valid.chi": true}, false, prev},
+		{"prev_only_run_all", map[string]bool{prev + "/18/record_example_valid.chi": true}, true, laterVersionDir},
+		{"prev_and_later", map[string]bool{prev + "/18/record_example_valid.chi": true, laterVersionDir + "/18/record_example_valid.chi": true}, false, laterVersionDir},
+		{"none_run_all", map[string]bool{}, true, laterVersionDir},
 	} {
 		if got := compilerRecordVersion(allTests, tc.required, tc.runAll); got != tc.want {
 			t.Errorf("%s: compilerRecordVersion = %q, want %q", tc.name, got, tc.want)
 		}
-	}
-	if got := versionBefore("v0.0.3"); got != "v0.0.2" {
-		t.Errorf("versionBefore(v0.0.3) = %q, want v0.0.2", got)
-	}
-	if got := versionBefore("v0.0.4"); got != "v0.0.3" {
-		t.Errorf("versionBefore(v0.0.4) = %q, want v0.0.3", got)
 	}
 }
 

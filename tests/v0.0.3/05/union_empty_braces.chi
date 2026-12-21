@@ -1,5 +1,0 @@
-// rule: 5.13, 15.5
-// expect: compile-error E4013 line 3 column 7
-union Empty {}
-
-fn main() {}

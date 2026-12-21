@@ -1,7 +1,0 @@
-// rule: 6.20, 6.14
-// expect: compile-error E4021 line 5 column 17
-fn main() {
-    var x: i32 = 1
-    let y = i64(mut x)
-    print(y)
-}

@@ -1,6 +1,0 @@
-// rule: 9.3, 13.3
-// expect: compile-error E6001 line 5 column 14
-fn main() {
-    let a: [1][1]i32 = [[1]]
-    let b = (a)[0]
-}

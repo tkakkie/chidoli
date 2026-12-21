@@ -27,8 +27,6 @@ type suiteVersion struct {
 
 // suiteVersions lists the versions in the tree, the current one last.
 var suiteVersions = []suiteVersion{
-	{dir: "v0.0.2"},
-	{dir: "v0.0.3", externs: true, record: "v0.0.3"},
 	{dir: "v0.0.4", externs: true, record: "v0.0.4"},
 }
 

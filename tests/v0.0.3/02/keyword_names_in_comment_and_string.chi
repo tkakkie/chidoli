@@ -1,9 +1,0 @@
-// rule: 2.4, 2.2, 2.14, 15.5
-// expect: run
-// stdout:
-// match type distinct defer union extern
-// end
-fn main() {
-    // match type distinct defer union extern
-    print("match type distinct defer union extern")
-}

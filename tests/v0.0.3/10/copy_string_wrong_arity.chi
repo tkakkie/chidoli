@@ -1,8 +1,0 @@
-// rule: 10.2
-// expect: compile-error E4007 line 5 column 17
-fn main() {
-    arena a(64) {
-        let s = copy_string(mut a)
-        print(s)
-    }
-}

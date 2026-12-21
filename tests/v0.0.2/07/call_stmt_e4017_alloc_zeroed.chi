@@ -1,7 +1,0 @@
-// rule: 7.4
-// expect: compile-error E4017 line 5 column 9
-fn main() {
-    arena frame(64) {
-        alloc_zeroed(mut frame, 4)
-    }
-}

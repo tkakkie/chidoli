@@ -1,7 +1,0 @@
-// rule: 4.1, 2.6
-// expect: compile-error E3002 line 3 column 8
-struct ok_or {
-    x: i32
-}
-
-fn main() {}

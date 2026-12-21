@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -121,17 +122,6 @@ func recordHeadFor(version string, source []byte) string {
 // current version (18.2).
 func recordHead(source []byte) string {
 	return recordHeadFor(currentVersion().record, source)
-}
-
-// versionBefore returns the dir of the version immediately before version in
-// suiteVersions, for building a record of an older version that 18.4 refuses.
-func versionBefore(version string) string {
-	for i, v := range suiteVersions {
-		if v.record == version && i > 0 {
-			return suiteVersions[i-1].dir
-		}
-	}
-	return "v0.0.0"
 }
 
 // checkRecordForm checks that the compiler wrote the record of the source for
@@ -271,35 +261,6 @@ type firstExternCall struct{ place, stdout string }
 // A later call of the same function stops the replays of the record cut off and of
 // the record whose first call line does not fit alike, so only this tells it apart.
 var firstExternCalls = map[string]firstExternCall{
-	"v0.0.3/10/extern_arguments_left_to_right_valid.chi": {"30:11", "2\n3\n0.5\n"},
-	"v0.0.3/10/extern_f32_valid.chi":                     {"25:11", ""},
-	"v0.0.3/10/extern_f64_valid.chi":                     {"25:11", ""},
-	"v0.0.3/10/extern_i32_valid.chi":                     {"24:11", ""},
-	"v0.0.3/10/extern_i64_valid.chi":                     {"17:11", ""},
-	"v0.0.3/10/extern_in_defer_valid.chi":                {"28:16", ""},
-	"v0.0.3/10/extern_in_expressions_valid.chi":          {"46:28", ""},
-	"v0.0.3/10/extern_in_loops_valid.chi":                {"13:9", ""},
-	"v0.0.3/10/extern_many_calls_valid.chi":              {"14:16", ""},
-	"v0.0.3/10/extern_mixed_types_valid.chi":             {"22:11", ""},
-	"v0.0.3/10/extern_name_escape_valid.chi":             {"9:11", ""},
-	"v0.0.3/10/extern_names_valid.chi":                   {"10:11", ""},
-	"v0.0.3/10/extern_no_parameters_valid.chi":           {"12:11", ""},
-	"v0.0.3/10/extern_no_result_valid.chi":               {"14:5", "1\n"},
-	"v0.0.3/10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
-	"v0.0.3/10/extern_u32_u16_valid.chi":                 {"20:11", ""},
-	"v0.0.3/10/extern_with_clock_valid.chi":              {"18:11", "0\n"},
-	"v0.0.3/10/stop_extern_argument_in_defer.chi":        {"21:11", ""},
-	"v0.0.3/10/stop_extern_in_defer_not_run.chi":         {"13:11", ""},
-	"v0.0.3/10/stop_extern_index_after_calls.chi":        {"12:18", ""},
-	"v0.0.3/10/stop_extern_result_overflow.chi":          {"10:11", ""},
-	"v0.0.3/10/stop_extern_second_argument.chi":          {"13:17", "1\n"},
-	"v0.0.3/18/record_after_inner_main_valid.chi":        {"16:11", ""},
-	"v0.0.3/18/record_call_as_main_returns_valid.chi":    {"13:17", "1\n"},
-	"v0.0.3/18/record_clock_before_call_valid.chi":       {"16:11", "0\n1000\n"},
-	"v0.0.3/18/record_example_valid.chi":                 {"12:11", ""},
-	"v0.0.3/18/record_f32_values_valid.chi":              {"26:11", ""},
-	"v0.0.3/18/record_f64_values_valid.chi":              {"27:11", ""},
-	"v0.0.3/18/stop_record_after_calls.chi":              {"17:48", ""},
 	"v0.0.4/10/extern_arguments_left_to_right_valid.chi": {"30:11", "2\n3\n0.5\n"},
 	"v0.0.4/10/extern_f32_valid.chi":                     {"25:11", ""},
 	"v0.0.4/10/extern_f64_valid.chi":                     {"25:11", ""},
@@ -521,7 +482,6 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		rest = next
 	}
-
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
 		record := recordHeadFor(recordVersion, source) + lines
@@ -535,7 +495,7 @@ func TestExternHelperProcess(t *testing.T) {
 		case "record_no_call":
 			record = recordHeadFor(recordVersion, source) + "clock 0\n"
 		case "record_version_before":
-			record = strings.Replace(record, recordVersion, versionBefore(recordVersion), 1)
+			record = strings.Replace(record, recordVersion, "v0.0.3", 1)
 		}
 		if !is("record_missing") {
 			if err := os.WriteFile("run.rec", []byte(record), 0o644); err != nil {
@@ -723,7 +683,8 @@ func TestRunnerExternal(t *testing.T) {
 			t.Fatal(issues)
 		}
 		name := fmt.Sprintf("%s_%d", tc.fault, tc.where)
-		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault, "CHIDOLI_FAKE_RECORD_VERSION=v0.0.3"}
+		cur := currentVersion().dir
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault, "CHIDOLI_FAKE_RECORD_VERSION=" + cur}
 		if tc.where&onCompiler != 0 {
 			for mode, sanitize := range map[string]sanitizeMode{"plain": sanitizeNone, "sanitize": sanitizeUBSan} {
 				if sanitize != sanitizeNone && tc.fault != "" {
@@ -732,7 +693,7 @@ func TestRunnerExternal(t *testing.T) {
 				t.Run("compiler/"+mode+"/"+name, func(t *testing.T) {
 					t.Parallel()
 					r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, sanitize: sanitize, env: env, firstCalls: firstCalls}
-					checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", source, hdr), tc.wantErr)
+					checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", source, hdr), tc.wantErr)
 				})
 			}
 		}
@@ -740,33 +701,34 @@ func TestRunnerExternal(t *testing.T) {
 			t.Run("interp/"+name, func(t *testing.T) {
 				t.Parallel()
 				r := testRunner{kind: implInterp, bin: interpreter, env: env, firstCalls: firstCalls}
-				checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", source, hdr), tc.wantErr)
+				checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", source, hdr), tc.wantErr)
 			})
 		}
 	}
 
 	// Without an interpreter the compiler is still tested alone.
+	cur := currentVersion().dir
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for fault, wantErr := range map[string]string{
 		"": "", "compiler_cut_place": "is not one of the external function", "later_call_both": "the first external call is at",
 		"record_no_call": "the record has no call line",
 	} {
-		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault, "CHIDOLI_FAKE_RECORD_VERSION=v0.0.3"}
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault, "CHIDOLI_FAKE_RECORD_VERSION=" + cur}
 		r := testRunner{kind: implCompiler, bin: compiler, env: env, firstCalls: fakeFirstCalls}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), wantErr)
+		checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", []byte(fakeCallSource), hdr), wantErr)
 	}
 
 	// A test that calls an external function and has no first call given fails.
-	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=", "CHIDOLI_FAKE_RECORD_VERSION=v0.0.3"}
+	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=", "CHIDOLI_FAKE_RECORD_VERSION=" + cur}
 	r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: map[string]firstExternCall{}}
-	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), "gives no first external call")
+	checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", []byte(fakeCallSource), hdr), "gives no first external call")
 }
 
 // fakeFirstCalls gives the first external call of fakeCallSource, in the current
 // version and in the later one of TestRunnerExternalLaterVersion.
 var fakeFirstCalls = map[string]firstExternCall{
-	"v0.0.3/10/sample.chi":             {"13:11", "0\n"},
-	laterVersionDir + "/10/sample.chi": {"13:11", "0\n"},
+	currentVersion().dir + "/10/sample.chi": {"13:11", "0\n"},
+	laterVersionDir + "/10/sample.chi":      {"13:11", "0\n"},
 }
 
 // laterVersionDir is a version after all others, which has external functions and
@@ -780,6 +742,7 @@ const laterVersionDir = "v0.9.0"
 // runs before it ends.
 func TestRunnerExternalLaterVersion(t *testing.T) {
 	saved := suiteVersions
+	prev := currentVersion().dir
 	suiteVersions = append(append([]suiteVersion{}, saved...), suiteVersion{dir: laterVersionDir, externs: true, record: laterVersionDir})
 	defer func() { suiteVersions = saved }()
 
@@ -789,6 +752,17 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 	}
 
 	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
+
+	// The interpreter is told the version of a record that is not the current one's.
+	for _, tc := range []struct {
+		record string
+		want   []string
+	}{{prev, []string{"--record-version", prev}}, {laterVersionDir, nil}} {
+		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter}.replayersFor(tc.record)
+		if got := all[len(all)-1].args; !slices.Equal(got, tc.want) {
+			t.Errorf("records of %s: the interpreter gets %q, want %q", tc.record, got, tc.want)
+		}
+	}
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for _, tc := range []struct{ fault, wantErr string }{
 		{"", ""},
@@ -800,7 +774,7 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 		{"interpreter_replay_stdout", "interpreter with --replay"},
 	} {
 		// Each version's test expects the record header of that version (18.2).
-		for _, dir := range []string{laterVersionDir, "v0.0.3"} {
+		for _, dir := range []string{laterVersionDir, prev} {
 			env := []string{
 				"CHIDOLI_FAKE_HELPER=extern",
 				"CHIDOLI_FAKE_FAULT=" + tc.fault,
@@ -814,7 +788,7 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 			}
 		}
 	}
-	// A v0.0.3 test rejects a record whose header names the later version.
+	// A test of the earlier version rejects a record whose header names the later version.
 	{
 		env := []string{
 			"CHIDOLI_FAKE_HELPER=extern",
@@ -823,14 +797,14 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 			"CHIDOLI_FAKE_RECORD_VERSION=" + laterVersionDir,
 		}
 		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.3/10/sample.chi", []byte(fakeCallSource), hdr), "does not begin with")
+		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "does not begin with")
 	}
 	// The interpreter alone accepts the end at the first external call only there,
 	// and only with the output before it.
 	for _, tc := range []struct{ fault, wantErr string }{{"", ""}, {"plain_stdout", "stdout differs"}} {
 		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault, "CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir}
 		r := testRunner{kind: implInterp, bin: interpreter, env: env, firstCalls: fakeFirstCalls}
-		for _, dir := range []string{laterVersionDir, "v0.0.3"} {
+		for _, dir := range []string{laterVersionDir, prev} {
 			err := r.runTest(t.TempDir(), dir+"/10/sample.chi", []byte(fakeCallSource), hdr)
 			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
 				t.Errorf("interpreter, %s, fault %q: got error %v, want %q", dir, tc.fault, err, tc.wantErr)

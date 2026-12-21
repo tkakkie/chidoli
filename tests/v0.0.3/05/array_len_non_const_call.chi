@@ -1,5 +1,0 @@
-// rule: 5.3
-// expect: compile-error E7002 line 4 column 13
-fn main() {
-    var a: [clock_ns()]i32
-}

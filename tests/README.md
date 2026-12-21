@@ -2,16 +2,9 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification. There are three versions in
-this tree:
-
-- `tests/v0.0.2/`: the conformance suite for v0.0.2 (frozen).
-- `tests/v0.0.3/`: the conformance suite for v0.0.3 (frozen), carried over from
-  v0.0.2 with updates for v0.0.3 rules and the multi-error header format of 15.2
-  and section 17.
-- `tests/v0.0.4/`: the conformance suite for v0.0.4, carried over from v0.0.3
-  with updates for v0.0.4 rules (including the new predeclared names of 2.6 and
-  the v0.0.4 record header of 18.2).
+format is defined by section 15 of the specification. The tests of the
+current version are in `tests/v0.0.4/`. A suite is removed once a later version
+replaces it and nothing lists it; git history keeps the older suites.
 
 ## Running
 
@@ -22,15 +15,12 @@ directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.2/16/`, `tests/v0.0.3/16/` and `tests/v0.0.4/16/`), runner unit
+  `tests/v0.0.4/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
-  which run when at least one test of a `05/` section of any version is listed,
-  because the compiler keeps that limit from v0.0.2 on. The v0.0.3 ones, for
-  unions, `Option`, `Result` and `Some`, run when at least one test of a `05/`
-  section of v0.0.3 or later is listed. It
+  which run when at least one test of a `05/` section is listed. It
   includes the generated rule 12.6 limit tests in `limits_test.go` when at
-  least one test of a `12/` section of any version is listed, the `chidoli
+  least one test of a `12/` section is listed, the `chidoli
   check` limit tests in `limits_test.go` when such a test and `check` are both
   listed, the `chidoli check` tests in `check_test.go` when
   `compiler/conformance.txt` lists `check`, and the `chidoli fmt` /
@@ -65,7 +55,7 @@ build say `--no-cache` themselves.
 
 ## External functions and records
 
-A run or stop test of v0.0.3 or later that declares external functions is run as rule 15.3
+A run or stop test that declares external functions is run as rule 15.3
 says (`external_test.go`):
 
 - `TestCompilerConformance` builds and runs it as every other test, records a run with

@@ -1,7 +1,0 @@
-// rule: 4.8, 15.5
-// expect: compile-error E3007 line 5 column 8
-extern "abs" fn abs(x: i32) -> i32
-
-extern "abs" fn size_of(x: i32) -> i32
-
-fn main() {}

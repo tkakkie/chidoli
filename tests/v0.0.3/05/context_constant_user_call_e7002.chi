@@ -1,9 +1,0 @@
-// rule: 5.16, 6.9, 15.5
-// expect: compile-error E7002 line 7 column 14
-fn make() -> i64 {
-    return 1
-}
-
-let a = Some(make())
-
-fn main() {}
