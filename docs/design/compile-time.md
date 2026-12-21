@@ -43,8 +43,8 @@ Pass rules:
   differ by a factor r, (1)'s time and allocated bytes and the generated C
   grow at most 1.2 r times. These three are absolute targets (below), not
   regressions: a miss fails a nightly only when missed in three nightly
-  runs in a row, and in a `bench` pull request it only shows in the
-  summary.
+  runs in a row (the time not even then, see "Absolute targets"), and in
+  a `bench` pull request it only shows in the summary.
 - **No earlier result.** The first run of a measurement, or the first after
   its workload or the runner changes, records a baseline and does not
   fail on comparison. The smoke check's limits still apply.
@@ -53,7 +53,15 @@ Pass rules:
   run also reports every measurement against its target, scaled by the
   runner's speed on a fixed calibration workload. A target missed on three
   nightly runs in a row opens a `found-in-review` issue for the current
-  version, which blocks its acceptance until it is fixed.
+  version, which blocks its acceptance until it is fixed. The front
+  end's time linearity is the exception, as the target holds on the
+  reference machine and shared runners have missed it where that machine
+  did not (#487): missed on three nightly runs in a row, it is reported
+  apart (`confirm_on_reference` in the report of `bench/compiletime`)
+  without failing the nightly, and the orchestrator measures it on the
+  reference machine, at the commit of the last of those runs, with the
+  nightly's command and medians of five. A miss confirmed there opens or
+  keeps the blocking issue; a pass clears it.
 - **Version acceptance.** Before a version is offered to the maintainer
   for acceptance, the orchestrator runs every measurement that has started
   on the reference machine, medians of five, and posts the results with
