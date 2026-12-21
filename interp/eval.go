@@ -23,94 +23,82 @@ type arenaObj struct {
 	mem      *memObj
 }
 
+type wordState = uint8
+
+const (
+	wordUndeclared wordState = iota
+	wordUninit
+	wordInit
+)
+
 type memObj struct {
-	arena       *arenaObj
-	buf         []byte
-	perWord     bool     // true for a frame's scalar block (8 bytes per word)
-	uninit      uint64   // perWord: bit w set means word w is uninitialized; otherwise != 0 means whole block
-	uninitExtra []uint64 // perWord: uninit bits for word >= 64
+	arena  *arenaObj
+	buf    []byte
+	words  []wordState // non-nil for a frame's scalar block (8 bytes per word)
+	uninit bool        // whole-block uninit flag (unused when words != nil)
 }
 
 func newScalarMem(n int) *memObj {
-	m := &memObj{
-		buf:     make([]byte, n*8),
-		perWord: true,
-		uninit:  ^uint64(0),
+	raw := make([]byte, n*9)
+	return &memObj{
+		buf:   raw[: n*8 : n*8],
+		words: raw[n*8:],
 	}
-	if n > 64 {
-		extra := make([]uint64, (n-64+63)/64)
-		for i := range extra {
-			extra[i] = ^uint64(0)
-		}
-		m.uninitExtra = extra
-	}
-	return m
-}
-
-func (m *memObj) isWordUninit(w int) bool {
-	if w < 64 {
-		return (m.uninit & (uint64(1) << w)) != 0
-	}
-	idx := (w - 64) >> 6
-	bit := (w - 64) & 63
-	return (m.uninitExtra[idx] & (uint64(1) << bit)) != 0
-}
-
-func (m *memObj) setWordUninit(w int) {
-	if w < 64 {
-		m.uninit |= uint64(1) << w
-		return
-	}
-	idx := (w - 64) >> 6
-	bit := (w - 64) & 63
-	m.uninitExtra[idx] |= uint64(1) << bit
-}
-
-func (m *memObj) clearWordUninit(w int) {
-	if w < 64 {
-		m.uninit &^= uint64(1) << w
-		return
-	}
-	idx := (w - 64) >> 6
-	bit := (w - 64) & 63
-	m.uninitExtra[idx] &^= uint64(1) << bit
 }
 
 func (m *memObj) setScalar(slot int, typ *Type, v Value) {
 	writeVal(m.buf, int64(slot)*8, typ, v)
-	m.clearWordUninit(slot)
+	m.words[slot] = wordInit
+}
+
+func (m *memObj) setScalarUninit(slot int) {
+	m.words[slot] = wordUninit
 }
 
 func (m *memObj) markInit(off int64, whole bool) {
-	if m.perWord {
+	if m.words != nil {
 		w := int(off >> 3)
-		if !m.isWordUninit(w) {
+		switch m.words[w] {
+		case wordUndeclared:
+			internalf("access through uninitialized view or place")
+		case wordInit:
 			return
+		case wordUninit:
+			if whole {
+				m.words[w] = wordInit
+				return
+			}
+			internalf("partial initialization of uninitialized variable")
 		}
-		if whole {
-			m.clearWordUninit(w)
-			return
-		}
-		internalf("partial initialization of uninitialized variable")
 	}
-	if m.uninit == 0 {
+	if !m.uninit {
 		return
 	}
 	if whole {
-		m.uninit = 0
+		m.uninit = false
 		return
 	}
 	internalf("partial initialization of uninitialized variable")
 }
 
+func checkPlaceMem(mem *memObj, off int64) {
+	checkArena(mem)
+	if mem.words != nil && mem.words[int(off>>3)] == wordUndeclared {
+		internalf("access through uninitialized view or place")
+	}
+}
+
 func checkInit(mem *memObj, off int64) {
-	if mem.perWord {
-		if mem.isWordUninit(int(off >> 3)) {
+	if mem.words != nil {
+		switch mem.words[int(off>>3)] {
+		case wordUndeclared:
+			internalf("access through uninitialized view or place")
+		case wordUninit:
 			internalf("read of uninitialized memory")
 		}
 		return
 	}
-	if mem.uninit != 0 {
+	if mem.uninit {
 		internalf("read of uninitialized memory")
 	}
 }
@@ -400,7 +388,7 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 // for pending mut borrows: makeBorrow calls checkBytePlace and relies on
 // pushPendingBorrow to check borrow conflicts instead.
 func (p placeRef) checkBytePlace(verb string, needInit bool) {
-	checkArena(p.mem)
+	checkPlaceMem(p.mem, p.off)
 	p.bound.check(verb)
 	if needInit {
 		checkInit(p.mem, p.off)
@@ -731,7 +719,7 @@ func (ev *evaluator) newUninitSlot(typ *Type) localSlot {
 	case storeRef:
 		return localSlot{}
 	case storeScalar, storeBytes:
-		return localSlot{mem: &memObj{buf: make([]byte, typ.Size), uninit: 1}, off: 0}
+		return localSlot{mem: &memObj{buf: make([]byte, typ.Size), uninit: true}, off: 0}
 	default:
 		panic(fmt.Sprintf("unexpected storage of type kind %d", typ.Kind))
 	}
@@ -1038,10 +1026,16 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			checkRef(TyStruct, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}
+		if !p.typ.Equal(pt) {
+			internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
+		}
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
+		if !p.typ.Equal(pt) {
+			internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
+		}
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	default:

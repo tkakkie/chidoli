@@ -229,7 +229,7 @@ func (ev *evaluator) exec() {
 
 		case opInitUninitLocal:
 			if ins.typ.storage() == storeScalar {
-				fr.scalars.setWordUninit(ins.arg)
+				fr.scalars.setScalarUninit(ins.arg)
 			} else {
 				fr.locals[ins.arg] = ev.newUninitSlot(ins.typ)
 			}
@@ -403,7 +403,8 @@ func (ev *evaluator) exec() {
 			}
 
 		case opCheckPlaceArena:
-			checkArena(ev.places[len(ev.places)-1].mem)
+			p := ev.places[len(ev.places)-1]
+			checkPlaceMem(p.mem, p.off)
 
 		case opReadPlace:
 			p := ev.popPlace()

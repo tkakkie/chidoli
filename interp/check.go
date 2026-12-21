@@ -129,6 +129,9 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	if mainFn == nil {
 		failf("missing main function")
 	}
+	if len(mainFn.Params) != 0 {
+		failf("E3006: main must not take parameters at %d:%d", mainFn.Pos.Line, mainFn.Pos.Col)
+	}
 	return &CheckedProgram{Program: prog, Main: mainFn, GlobalVals: c.globalVals}, c.stats, nil
 }
 
@@ -305,6 +308,10 @@ func (c *checker) lookupLocal(name string) (localVar, bool) {
 }
 
 func (c *checker) checkFunc(fn *FnDecl) {
+	fn.NumSlots = 0
+	fn.NumScalars = 0
+	fn.NumScalarParams = 0
+	fn.NumSlotParams = 0
 	c.curFn, c.scopes = fn, nil
 	c.pushScope()
 	for i, p := range fn.Params {
