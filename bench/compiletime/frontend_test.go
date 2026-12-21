@@ -536,14 +536,18 @@ func TestEffectiveCalibration(t *testing.T) {
 	for _, tc := range []struct {
 		scale      bool
 		wantMissed bool
+		wantTarget float64
 	}{
-		{false, true},
-		{true, false},
+		{false, true, 200_000},
+		{true, false, 100_000},
 	} {
 		feCal, feRef := effectiveCalibration(tc.scale, calDur, refCal)
-		_, _, missed, err := frontEndResults(cur, target1LinesPerSec, feCal, feRef)
+		_, items, missed, err := frontEndResults(cur, target1LinesPerSec, feCal, feRef)
 		if err != nil {
 			t.Fatalf("scale=%v: %v", tc.scale, err)
+		}
+		if items[0].Target != tc.wantTarget {
+			t.Errorf("frontEndResults scale=%v: target %v, want %v", tc.scale, items[0].Target, tc.wantTarget)
 		}
 		if missed != tc.wantMissed {
 			t.Errorf("frontEndResults scale=%v: missed=%v, want %v", tc.scale, missed, tc.wantMissed)
