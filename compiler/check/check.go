@@ -227,6 +227,7 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 			names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
 			fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 			globals: make(map[*ast.Binding]*global),
+			checks:  make(map[lexer.Position]runtimeChecks),
 		},
 		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
 		composites:  make(map[typeKey]*checkedType),

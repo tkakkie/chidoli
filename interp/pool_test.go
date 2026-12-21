@@ -225,6 +225,22 @@ fn main() {}
 		t.Fatalf("World field offsets = (%d, %d, %d), want (0, 8, 48)",
 			worldTyp.Fields[0].Offset, worldTyp.Fields[1].Offset, worldTyp.Fields[2].Offset)
 	}
+	var usePool *FnDecl
+	for _, fn := range cp.Program.Funcs {
+		if fn.Name == "use_pool" {
+			usePool = fn
+			break
+		}
+	}
+	if usePool == nil {
+		t.Fatalf("function use_pool not found")
+	}
+	// 11.3: 256 + param w(16) + ret i64(8) + let h(12) + let n(8)
+	// + insert(12) + mut w.bodies(16) + Body{...}(24) + 1(8) + None(16)
+	// + w.bodies.rows.len(8) + (n + w.score)(8) + n(8) + w.score(8) = 408.
+	if usePool.FrameCost != 408 {
+		t.Fatalf("cost(use_pool) = %d, want 408", usePool.FrameCost)
+	}
 }
 
 func TestPoolFreeSlotLIFOOrder(t *testing.T) {

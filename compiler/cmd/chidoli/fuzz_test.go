@@ -73,11 +73,7 @@ func FuzzSourceToC(f *testing.F) {
 				return 0
 			})
 			if code != 0 {
-				if !strings.HasPrefix(internal.String(), "internal error: pools and handles are not implemented: ") || output[i].Len() != 0 {
-					t.Fatalf("unexpected internal error: %s", &internal)
-				}
-				diagnostics[i] = internal.String()
-				continue
+				t.Fatalf("unexpected internal error: %s", &internal)
 			}
 			if err != nil {
 				t.Fatalf("in-memory translation failed: %v", err)

@@ -56,32 +56,39 @@ func runTimed(dir, bin string, args, extraEnv []string, wantExit int, wantErrPre
 	return elapsed, nil
 }
 
-func summarizeDurations(xs []time.Duration) stats {
-	cp := append([]time.Duration(nil), xs...)
-	sort.Slice(cp, func(i, j int) bool { return cp[i] < cp[j] })
+func summarizeFloats(xs []float64) stats {
+	cp := append([]float64(nil), xs...)
+	sort.Float64s(cp)
 	if len(cp) < 2 {
-		return stats{med: percentile(cp, 0.5)}
+		return stats{med: percentileFloat(cp, 0.5)}
 	}
-	return stats{med: percentile(cp, 0.5), iqr: percentile(cp, 0.75) - percentile(cp, 0.25)}
+	return stats{med: percentileFloat(cp, 0.5), iqr: percentileFloat(cp, 0.75) - percentileFloat(cp, 0.25)}
 }
 
-func measureDurations(runs int, fn func(iter int) (time.Duration, error)) (time.Duration, time.Duration, error) {
+func summarizeDurations(xs []time.Duration) stats {
+	fs := make([]float64, len(xs))
+	for i, d := range xs {
+		fs[i] = float64(d)
+	}
+	return summarizeFloats(fs)
+}
+
+func measureDurations(runs int, fn func(iter int) (time.Duration, error)) (stats, error) {
 	if _, err := fn(-1); err != nil {
-		return 0, 0, fmt.Errorf("warm-up: %w", err)
+		return stats{}, fmt.Errorf("warm-up: %w", err)
 	}
 	xs := make([]time.Duration, runs)
 	for i := range xs {
 		d, err := fn(i)
 		if err != nil {
-			return 0, 0, fmt.Errorf("run %d: %w", i+1, err)
+			return stats{}, fmt.Errorf("run %d: %w", i+1, err)
 		}
 		xs[i] = d
 	}
-	s := summarizeDurations(xs)
-	return s.med, s.iqr, nil
+	return summarizeDurations(xs), nil
 }
 
-func percentile(sorted []time.Duration, p float64) time.Duration {
+func percentileFloat(sorted []float64, p float64) float64 {
 	if len(sorted) == 0 {
 		return 0
 	}
@@ -90,7 +97,7 @@ func percentile(sorted []time.Duration, p float64) time.Duration {
 	if lo+1 >= len(sorted) {
 		return sorted[lo]
 	}
-	return sorted[lo] + time.Duration((pos-float64(lo))*float64(sorted[lo+1]-sorted[lo]))
+	return sorted[lo] + (pos-float64(lo))*(sorted[lo+1]-sorted[lo])
 }
 
 // buildArgs returns the arguments of a timed or measured `chidoli build`.
@@ -128,10 +135,10 @@ func makeBuildRunner(bin, workDir, name string, src, link []byte, wantExit int, 
 	}, nil
 }
 
-func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (time.Duration, time.Duration, error) {
+func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (stats, error) {
 	fn, err := makeBuildRunner(bin, tmpDir, name, src, nil, wantExit, wantErrPrefix)
 	if err != nil {
-		return 0, 0, err
+		return stats{}, err
 	}
 	return measureDurations(runs, fn)
 }
@@ -310,17 +317,17 @@ func (g *goBuildCopy) prepareWarm(tmpDir string) (func(int) (time.Duration, erro
 	}, nil
 }
 
-func (g *goBuildCopy) measureWarm(tmpDir string, runs int) (time.Duration, time.Duration, error) {
+func (g *goBuildCopy) measureWarm(tmpDir string, runs int) (stats, error) {
 	fn, err := g.prepareWarm(tmpDir)
 	if err != nil {
-		return 0, 0, err
+		return stats{}, err
 	}
 	return measureDurations(runs, fn)
 }
 
-func (g *goBuildCopy) measureClean(tmpDir string, runs int) (time.Duration, time.Duration, error) {
+func (g *goBuildCopy) measureClean(tmpDir string, runs int) (stats, error) {
 	if err := os.WriteFile(g.touchFile, g.origBytes, 0o644); err != nil {
-		return 0, 0, err
+		return stats{}, err
 	}
 	outBin := filepath.Join(tmpDir, "chidoli-clean")
 	return measureDurations(runs, func(iter int) (time.Duration, error) {
