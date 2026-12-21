@@ -106,7 +106,8 @@ fn main() {
 
 ### 1. Structures of arrays
 
-`soa` stands before an array or a slice type whose element is a struct:
+`soa` stands before an array or a slice type whose element is a struct that is
+a value type, so never one that holds a pool:
 
 | Written as | What it is |
 | --- | --- |
@@ -119,14 +120,18 @@ fn main() {
 - **Layout.** `soa [N]T` has the layout of a struct with one field `[N]F` for
   each field `F` of `T`, in the same order. So its layout is as fixed as every
   other one, and for `N` above 0 it is never larger than `[N]T`.
+  For `n` elements, `alloc_zeroed` and `alloc_filled` take the bytes of
+  `soa [n]T` from the arena, at its alignment, and none for `n` = 0.
 - **Fields of an element.** `ps[i].vel` is a place, as in an ordinary array:
   read, assigned, and passed as `ref` or `mut`. The rules about two uses of
   one array in a statement stay as they are.
-- **Whole elements.** `ps[i]` as a value gathers the fields: `let p = ps[i]`,
-  `energy(ps[i])`, with `copy` if `T` contains an array. `ps[i] = p` writes
-  every column. `ps[i]` cannot be passed as `ref` or `mut`, since it does not
-  lie in one piece; the error says to pass the fields that are needed, or to
-  read the element, change it and write it back.
+- **Whole elements.** `ps[i]` is a place too, with one limit: it cannot be
+  passed as `ref` or `mut`, since it does not lie in one piece. The error says
+  to pass the fields that are needed, or to read the element, change it and
+  write it back. Everything else is as for an element of `[]T`: reading it
+  gathers the fields (`let p = ps[i]`, `energy(ps[i])`), `ps[i] = p` writes
+  every column, `vs[i] += v` works on a `soa []Vec2`, and `copy` is needed
+  exactly where it is needed there.
 - **Never converted.** `soa [N]T` and `[N]T` are different types, and so are
   `soa []T` and `[]T`. A `soa [N]T` goes to a `soa []T` parameter as a borrow,
   as an array goes to a slice. Going from one layout to the other is a loop.
@@ -134,10 +139,10 @@ fn main() {
   for arrays and slices. There is no literal: `[a, b]` is an ordinary array.
 
 Changing the layout changes the types, at the declaration and in the
-parameters, and no function body, unless it passes a whole element by
-reference. A function that serves both layouts is written twice, as the
-sample does. That is the cost of choosing the layout at compile time and
-seeing it in the type.
+parameters. A function body changes only where it passes a whole element by
+reference or fills the array with a literal. A function that serves both
+layouts is written twice, as the sample does. That is the cost of choosing the
+layout at compile time and seeing it in the type.
 
 ### 2. Math types
 
@@ -154,11 +159,14 @@ places, plain copies. In addition:
 | `v.xy`, `v.zyx`, `v.xxxx` | A **swizzle**: 2 to 4 of the letters `x`, `y`, `z`, `w` that `v` has, in any order, also repeated. The value is a `Vec2`, `Vec3` or `Vec4` |
 | `dot(a, b)` | `f32`; the products are added from `x` on |
 | `cross(a, b)` | `Vec3`, for two `Vec3` |
-| `sqrt(x)` | `f32` or `f64`, as `x`; the nearest value, as IEEE 754 defines it; NaN below zero, without a stop |
+| `sqrt(x)` | `f32` or `f64`, as `x`, which gets the expected type of the whole: `let s: f32 = sqrt(2.0)`. The nearest value, as IEEE 754 defines it; NaN below zero, without a stop |
 
-- A number literal beside a vector is an `f32`: `v * 2.0`.
-- `a * b` and `a / b` of two vectors are errors: each could mean the dot
-  product or a product by components. The help names `dot`.
+- The number in `v * s`, `s * v`, `v / s`, `v *= s` and `v /= s` has the
+  expected type `f32`: `v * 2.0`, `v * -0.5` and `v / sqrt(2.0)` work, and
+  `v * 2` is an error, as `let s: f32 = 2` is.
+- `a * b` of two vectors is an error, since it could mean the dot product or a
+  product by components; the help names `dot`. So is `a / b`, whose help says
+  to divide the components.
 - A swizzle is a value, not a place: `v.xy = w` and `f(mut v.xy)` are errors.
   Fields are assigned one by one.
 - Vectors have no `==`, like every struct.
@@ -181,8 +189,11 @@ What is missing is a way to see the result:
 chidoli check --layout particles.chi
 ```
 
-lists each struct, union and `soa` array type of the program with its size,
-alignment, the offset of each field or column, and the bytes lost to padding.
+lists each struct and union that the program declares and each `soa [N]T` that
+it names, with its size, alignment, the offset of each field or column, and the
+bytes lost to padding. In a struct that holds pools, a pool counts with the
+size that the specification gives it. Predeclared types and each `Option` or
+`Result` show only as fields of these.
 Like `--checks`, it changes nothing in the program. The exact text belongs to
 the specification.
 
@@ -196,7 +207,9 @@ the specification.
   field named `len`, and no sample needs it yet.
 - **An alignment** chosen by the program (`struct Lane align(16) {`). Nothing
   in the language can use one before SIMD (v0.0.7) and FFI with pointers
-  (v0.0.6), so no measurement could show its worth.
+  (v0.0.6), so no measurement could show its worth. What `syntax.md` asks for
+  before FFI, that alignment is specified, holds since v0.0.1: every type has
+  its natural alignment. A packed layout is not planned.
 - **Matrices and quaternions.** `syntax.md` lists them as math types. A
   rotation needs sine and cosine, whose results differ between C libraries
   and would break "same input, same result". They need functions of
@@ -213,6 +226,6 @@ the specification.
 | One column for each declared field | Columns for the innermost numbers | `ps[i].vel` would have no address and could not be passed as `mut` |
 | `ps[i]` is not passed by reference | A hidden copy before the call and back after it | A cost that the code does not show |
 | `Vec2{x: 1.0, y: 0.0}` | `Vec2(1.0, 0.0)` or `vec2(1.0, 0.0)` | A second form of literal, without the names; it is shorter, so the sample counts how often it would help |
-| No product of two vectors | `a * b` by components | Easily read as the dot product; nothing would catch the mistake |
+| No `a * b` of two vectors | It multiplies by components | Easily read as the dot product; nothing would catch the mistake |
 | Swizzles are read only | `v.xy = w` | `v.xx = w` has no meaning, and a swizzle would need its own rules as a borrow |
 | `f32` vectors only | `f64` and integer vectors too | Three names become nine; generics come in v0.0.6 |

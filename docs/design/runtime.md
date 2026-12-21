@@ -182,8 +182,8 @@ for i in 0..particles.len {
 ```
 
 Indexing in an SoA array looks the same as in a normal array,
-`particles[i].x`. Changing the layout does not change the code, and there is
-still only one way to write it.
+`particles[i].x`. Changing the layout changes types, not the way an element is
+written, and there is still only one way to write it.
 
 Passing a whole SoA element by `ref` or `mut` is not allowed at first: its
 fields live in separate arrays, which would need a temporary copy and a
