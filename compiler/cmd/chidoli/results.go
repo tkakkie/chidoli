@@ -79,12 +79,33 @@ func (d resultsDirectory) checkOutput(path, resolved string) error {
 	}
 	for ancestor := resolved; ; ancestor = filepath.Dir(ancestor) {
 		if ancestor == d.path || d.sameDirectory(ancestor) {
-			return fmt.Errorf("output path %q is in the stored-results directory", path)
+			return resultsOutputConflict(path)
 		}
 		if filepath.Dir(ancestor) == ancestor {
 			return nil
 		}
 	}
+}
+
+func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.FileInfo) error {
+	if d.configured == "" {
+		return nil
+	}
+	// Creating an output can make the configured path resolve to it, for
+	// example through a case alias on a case-insensitive file system.
+	info, err := os.Stat(d.configured)
+	if err != nil {
+		return nil
+	}
+	if os.SameFile(info, output) {
+		return resultsOutputConflict(path)
+	}
+	d.info = info
+	return d.checkOutput(path, resolved)
+}
+
+func resultsOutputConflict(path string) error {
+	return fmt.Errorf("output path %q is in the stored-results directory", path)
 }
 
 func (d resultsDirectory) sameDirectory(path string) bool {

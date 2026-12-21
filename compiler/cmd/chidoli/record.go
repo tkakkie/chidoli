@@ -19,7 +19,8 @@ import (
 // On success with create set, the caller owns the open file.
 // The program writes through that descriptor, so it writes to the file checked.
 func (o options) prepareRecord(create bool) (*os.File, error) {
-	if err := findResultsDirectory().checkOutput(o.record, ""); err != nil {
+	results := findResultsDirectory()
+	if err := results.checkOutput(o.record, ""); err != nil {
 		return nil, err
 	}
 	if !create {
@@ -32,11 +33,19 @@ func (o options) prepareRecord(create bool) (*os.File, error) {
 		}
 		return nil, o.checkRecordTarget(info)
 	}
-	f, err := os.OpenFile(o.record, os.O_WRONLY|os.O_CREATE|syscall.O_NONBLOCK, 0666)
+	f, createdPath, err := openRecordOutput(o.record)
 	if err != nil {
 		return nil, err
 	}
 	info, err := f.Stat()
+	if err == nil {
+		if conflict := results.checkOpenedOutput(o.record, createdPath, info); conflict != nil {
+			if createdPath != "" {
+				conflict = errors.Join(conflict, removeCreatedFile(createdPath, info, f, true))
+			}
+			return nil, errors.Join(conflict, f.Close())
+		}
+	}
 	if err == nil {
 		err = o.checkRecordTarget(info)
 	}
@@ -47,6 +56,34 @@ func (o options) prepareRecord(create bool) (*os.File, error) {
 		return nil, errors.Join(err, f.Close())
 	}
 	return f, nil
+}
+
+// Return the resolved path only when this open created the file.
+func openRecordOutput(path string) (*os.File, string, error) {
+	const flags = os.O_WRONLY | syscall.O_NONBLOCK
+	f, err := os.OpenFile(path, flags, 0)
+	if !errors.Is(err, os.ErrNotExist) {
+		return f, "", err
+	}
+	// Follow a dangling symlink before using O_EXCL, so rejecting a new
+	// record can remove its file without removing the symlink.
+	resolved, resolveErr := resolvePath(path)
+	if resolveErr != nil {
+		return nil, "", err
+	}
+	f, err = os.OpenFile(resolved, flags|os.O_CREATE|os.O_EXCL, 0666)
+	if errors.Is(err, os.ErrExist) {
+		f, err = os.OpenFile(path, flags, 0)
+		return f, "", err
+	}
+	if err != nil {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			err = &os.PathError{Op: pathErr.Op, Path: path, Err: pathErr.Err}
+		}
+		return nil, "", err
+	}
+	return f, resolved, nil
 }
 
 func (o options) checkRecordTarget(info os.FileInfo) error {

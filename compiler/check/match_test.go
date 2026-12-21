@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 func TestMatchAndPropagationDiagnostics(t *testing.T) {
@@ -67,12 +66,14 @@ fn main() {
 func TestMatchSuppression(t *testing.T) {
 	checkCodes := func(source, want string) {
 		t.Helper()
-		p := parse(t, source)
+		_, d := analyzeAll(parse(t, source), nil)
 		var codes []string
-		c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-		c.declare(p)
-		c.bodyInfo = newBodyInfo(p)
-		c.checkBodies(p)
+		if d != nil {
+			codes = append(codes, d.Code)
+			for _, rest := range d.Rest {
+				codes = append(codes, rest.Code)
+			}
+		}
 		if got := strings.Join(codes, " "); got != want {
 			t.Errorf("%s: got %s, want %s", source, got, want)
 		}
@@ -80,12 +81,12 @@ func TestMatchSuppression(t *testing.T) {
 	for _, tt := range []struct{ body, codes string }{
 		{"match missing {\n    Wrong(x) {\n        print(x)\n    }\n}", "E3001"},
 		{"match 1 {\n    Wrong(x) {}\n}", "E4023"},
-		{"match Some(1) {\n    Wrong(x) {}\n    Wrong {}\n}", "E4024 E4024"},
-		{"match Some(1) {\n    None(x) {\n        print(x)\n    }\n}", "E4007 E4026"},
-		{"match Some(1) {\n    Some {}\n    Some(y) {}\n}", "E4007 E4025 E4026"},
+		{"match Some(1) {\n    Wrong(x) {}\n    Wrong {}\n}", "E4024"},
+		{"match Some(1) {\n    None(x) {\n        print(x)\n    }\n}", "E4007"},
+		{"match Some(1) {\n    Some {}\n    Some(y) {}\n}", "E4007"},
 		{"let x: bool = Some(1)?", "E4028"},
 		{"let x = missing?", "E3001"},
-		{"defer print(missing?)", "E3001 E5010"},
+		{"defer print(missing?)", "E3001"},
 		{"defer checked_add(missing?)", "E4017"},
 		{"let x: bool = checked_add(None, None)", "E4001"},
 	} {
@@ -93,9 +94,9 @@ func TestMatchSuppression(t *testing.T) {
 	}
 	for _, tt := range []struct{ result, operand, codes string }{
 		{"Result[i64, [3]i32]", "[missing]i32", "E3001"},
-		{"Result[i64, [3]i32]", "[missing]u8", "E3001 E4028"},
+		{"Result[i64, [3]i32]", "[missing]u8", "E3001"},
 		{"Result[i64, [missing]i32]", "[3]i32", "E3001"},
-		{"Result[i64, [missing]u8]", "[3]i32", "E3001 E4028"},
+		{"Result[i64, [missing]u8]", "[3]i32", "E3001"},
 		{"Missing", "[3]i32", "E3001"},
 	} {
 		checkCodes(fmt.Sprintf(`fn work() -> %s {

@@ -79,6 +79,38 @@ func TestStoredResultsRejectsOutputs(t *testing.T) {
 	}
 }
 
+// Rule 12.9 also reserves the directory's name before the directory exists.
+func TestStoredResultsRejectsMissingDirectoryAliasByCase(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	testFile(t, "case-probe", "", 0600)
+	if _, err := os.Stat("CASE-PROBE"); os.IsNotExist(err) {
+		t.Skip("test directory is on a case-sensitive file system")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
+	for _, tt := range []struct {
+		name    string
+		command string
+		args    []string
+	}{
+		{"executable", "build", []string{"-o", "CHIDOLI"}},
+		{"C output", "build", []string{"-o", "outside", "--emit-c", "CHIDOLI"}},
+		{"record", "run", []string{"--record", "CHIDOLI"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			base := t.TempDir()
+			t.Chdir(base)
+			t.Setenv("XDG_CACHE_HOME", base)
+			checkStoredResultsError(t, append([]string{tt.command, source, "--no-cache"}, tt.args...)...)
+			checkAbsent(t, "CHIDOLI")
+			checkAbsent(t, "outside")
+		})
+	}
+}
+
 func TestStoredResultsAllowsSource(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", dir)

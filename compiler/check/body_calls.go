@@ -21,7 +21,7 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *
 		typ = c.byteSliceType()
 	}
 	if mode != "" {
-		return c.borrowArgument(arg, typ, mode == "mut", param == builtin.RefUTF8)
+		return c.borrowArgument(arg, typ, nil, mode == "mut", param == builtin.RefUTF8)
 	}
 	e := c.unmarkedArgument(arg, want, copyValue)
 	if b.BorrowString && e.typ.kind == stringKind {
@@ -76,7 +76,7 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 			if param.Mode.Kind == "" {
 				arg = c.unmarkedArgument(node, want, true)
 			} else {
-				arg = c.borrowArgument(node, want, param.Mode.Kind == "mut", false)
+				arg = c.borrowArgument(node, want, want, param.Mode.Kind == "mut", false)
 			}
 			if arg.bad {
 				t = unknown

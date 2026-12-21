@@ -247,6 +247,26 @@ func TestTaggedStorageLimits(t *testing.T) {
 	}
 }
 
+func TestMutNone(t *testing.T) {
+	for _, tt := range []struct{ name, head, statement, code string }{
+		{"option", "fn f(o: mut Option[i64]) {}\n\n", "f(mut @None)", "E5003"},
+		{"doubtful function", "fn f(o: mut Option[@Missing]) {}\n\n", "f(mut None)", "E3001"},
+		{"other type", "fn f(o: mut i64) {}\n\n", "f(mut @None)", "E4001"},
+		{"assignment", "", "@None = Some(1)", "E4009"},
+		{"append", "", "append(mut @None, 1)", "E4009"},
+		{"allocation", "", "var items: List[i64] = alloc_list(mut @None, 1)", "E4009"},
+		{"value parameter", "fn f(o: Option[i64]) {}\n\n", "f(@mut None)", "E4021"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			source, at := marked(t, tt.head+"fn main() {\n    "+tt.statement+"\n}\n")
+			_, d := analyzeAll(parse(t, source), nil)
+			if d == nil || d.Code != tt.code || d.Position != at || len(d.Rest) != 0 || d.More != 0 {
+				t.Fatalf("got %+v, want only %s at %v", d, tt.code, at)
+			}
+		})
+	}
+}
+
 func TestConstructorUnknownContext(t *testing.T) {
 	for _, tt := range []struct{ statement, code string }{
 		{"let v: Result[u8, [1]Missing] = Err(None)", "E3001"},
@@ -257,13 +277,9 @@ func TestConstructorUnknownContext(t *testing.T) {
 		{"let v = Missing.Circle(None)", "E3001"},
 	} {
 		p := parse(t, "fn main() {\n    "+tt.statement+"\n}")
-		var codes []string
-		c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-		c.declare(p)
-		c.bodyInfo = newBodyInfo(p)
-		c.checkBodies(p)
-		if len(codes) != 1 || codes[0] != tt.code {
-			t.Errorf("%s: got %v, want only %s", tt.statement, codes, tt.code)
+		_, d := analyzeAll(p, nil)
+		if d == nil || d.Code != tt.code || len(d.Rest) != 0 || d.More != 0 {
+			t.Errorf("%s: got %+v, want only %s", tt.statement, d, tt.code)
 		}
 	}
 }
@@ -273,13 +289,10 @@ func TestConversionUnknownBase(t *testing.T) {
 	for _, arg := range []string{"1", "None", "true"} {
 		t.Run(arg, func(t *testing.T) {
 			p := parse(t, "type A = distinct Missing\nlet x = A("+arg+")\nfn main() {}")
-			var codes []string
-			c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-			c.declare(p)
-			c.sizeDeclarations(p)
+			c, d := analyzeAll(p, nil)
 			g := c.globals[c.names["x"].(*ast.Binding)]
-			if len(codes) != 1 || codes[0] != "E3001" || g.typ != unknown {
-				t.Errorf("got diagnostics %v and type %+v, want only E3001 and an unknown type", codes, g.typ)
+			if d == nil || d.Code != "E3001" || len(d.Rest) != 0 || d.More != 0 || g.typ != unknown {
+				t.Errorf("got diagnostics %+v and type %+v, want only E3001 and an unknown type", d, g.typ)
 			}
 		})
 	}
