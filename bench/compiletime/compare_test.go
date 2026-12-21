@@ -272,7 +272,7 @@ func TestMeasureAlternatingOrderAndFallback(t *testing.T) {
 		if err != nil || !hasBase {
 			t.Fatalf("got hasBase=%v err=%v", hasBase, err)
 		}
-		if b.med != 100*time.Millisecond || c.med != 120*time.Millisecond {
+		if b.med != float64(100*time.Millisecond) || c.med != float64(120*time.Millisecond) {
 			t.Fatalf("medians = (%v, %v), want (100ms, 120ms)", b.med, c.med)
 		}
 		want := []string{"B:-1", "C:-1", "B:0", "C:0", "C:1", "B:1", "B:2", "C:2", "C:3", "B:3"}
@@ -290,7 +290,7 @@ func TestMeasureAlternatingOrderAndFallback(t *testing.T) {
 		if err != nil || hasBase {
 			t.Fatalf("got hasBase=%v err=%v", hasBase, err)
 		}
-		if c.med != 50*time.Millisecond {
+		if c.med != float64(50*time.Millisecond) {
 			t.Fatalf("cur med = %v, want 50ms", c.med)
 		}
 		if !reflect.DeepEqual(curIters, []int{-1, 0, 1, 2}) {
@@ -316,7 +316,7 @@ func TestMeasureAlternatingOrderAndFallback(t *testing.T) {
 		if err != nil || hasBase {
 			t.Fatalf("got hasBase=%v err=%v", hasBase, err)
 		}
-		if c.med != 80*time.Millisecond {
+		if c.med != float64(80*time.Millisecond) {
 			t.Fatalf("cur med = %v, want 80ms", c.med)
 		}
 		if !reflect.DeepEqual(baseIters, []int{-1, 0, 1}) {
@@ -403,6 +403,34 @@ func TestCompareItemDecisions(t *testing.T) {
 			t.Fatalf("unexpected result: c=%+v cmp=%+v reg=%v", c, cmp, reg)
 		}
 	})
+
+	t.Run("baseline rejecting new workload does not fail comparison", func(t *testing.T) {
+		baseCalls, curCalls := 0, 0
+		base := func(int) (time.Duration, error) {
+			baseCalls++
+			return 0, errors.New("baseline compiler exited 1 on new workload")
+		}
+		cur := func(int) (time.Duration, error) {
+			curCalls++
+			return 120 * time.Millisecond, nil
+		}
+		c, cmp, reg, err := compareItem("3: Build Appendix D", 3, true, base, cur)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if reg || cmp.hasBase || cmp.result != "no baseline" {
+			t.Fatalf("got cmp=%+v reg=%v, want hasBase=false result='no baseline' reg=false", cmp, reg)
+		}
+		if c.med != float64(120*time.Millisecond) {
+			t.Fatalf("cur med = %v, want 120ms", c.med)
+		}
+		if baseCalls != 1 || curCalls != 4 {
+			t.Fatalf("calls base=%d cur=%d, want 1 (warm-up only) and 4 (warm-up + 3 runs)", baseCalls, curCalls)
+		}
+		if code := exitCode(false, reg, false); code != 0 {
+			t.Fatalf("exitCode = %d, want 0", code)
+		}
+	})
 }
 
 func TestJSONReadWrite(t *testing.T) {
@@ -460,14 +488,14 @@ func TestJSONReadWrite(t *testing.T) {
 // target, 1, and never a regression, 3.
 func TestCLinearityMissExitStatus(t *testing.T) {
 	for _, baseline := range []bool{false, true} {
-		status, missed, regression := cLinearityOutcome(target4Linear+0.01, baseline)
+		status, missed, regression := cLinearityOutcome(true, baseline)
 		if status != "miss" || !missed || regression {
 			t.Fatalf("baseline=%v: over the target: status %q, missed %v, regression %v; want miss, true, false", baseline, status, missed, regression)
 		}
 		if got := exitCode(false, regression, missed); got != 1 {
 			t.Fatalf("baseline=%v: exit status %d for a linearity miss, want 1", baseline, got)
 		}
-		status, missed, regression = cLinearityOutcome(target4Linear, baseline)
+		status, missed, regression = cLinearityOutcome(false, baseline)
 		if status != "pass" || missed || regression {
 			t.Fatalf("baseline=%v: at the target: status %q, missed %v, regression %v; want pass, false, false", baseline, status, missed, regression)
 		}

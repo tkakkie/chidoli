@@ -344,6 +344,7 @@ const (
 	CallSet
 	CallRemove
 	CallHandleAt
+	callKindEnd
 )
 
 type CallExpr struct {

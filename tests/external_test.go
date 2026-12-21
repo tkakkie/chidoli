@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,26 +29,16 @@ type replayer struct {
 	args      []string // what stands before the source file
 }
 
-// replayers gives the implementations that r replays records of the current
-// version with: the compiler and, if there is one, the interpreter.
+// replayers gives the implementations that r replays records with: the
+// compiler and, if there is one, the interpreter.
 func (r testRunner) replayers() []replayer {
-	return r.replayersFor(currentVersion().record)
-}
-
-// replayersFor gives the implementations that r replays records of
-// recordVersion with: the compiler and, if there is one, the interpreter.
-func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
 		comp.args = append(comp.args, "--sanitize")
 	}
 	all := []replayer{comp}
 	if r.interp != "" {
-		var args []string
-		if recordVersion != "" && recordVersion != currentVersion().record {
-			args = []string{"--record-version", recordVersion}
-		}
-		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
+		all = append(all, replayer{name: "interpreter", bin: r.interp})
 	}
 	return all
 }
@@ -340,7 +329,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 	if err := checkRecordFormFor(ver, string(raw), source); err != nil {
 		return err
 	}
-	replayers := r.replayersFor(ver)
+	replayers := r.replayers()
 	for _, p := range replayers {
 		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
 			return fmt.Errorf("%s with --replay: %w", p.name, err)
@@ -475,13 +464,6 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
-	if after, ok := strings.CutPrefix(rest, "--record-version "); ok {
-		gotVer, next, found := strings.Cut(after, " ")
-		if !found || gotVer != recordVersion {
-			end(2, "", fmt.Sprintf("usage error: unexpected --record-version %q, want %q\n", gotVer, recordVersion))
-		}
-		rest = next
-	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
 		record := recordHeadFor(recordVersion, source) + lines
@@ -753,16 +735,6 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 
 	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
 
-	// The interpreter is told the version of a record that is not the current one's.
-	for _, tc := range []struct {
-		record string
-		want   []string
-	}{{prev, []string{"--record-version", prev}}, {laterVersionDir, nil}} {
-		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter}.replayersFor(tc.record)
-		if got := all[len(all)-1].args; !slices.Equal(got, tc.want) {
-			t.Errorf("records of %s: the interpreter gets %q, want %q", tc.record, got, tc.want)
-		}
-	}
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for _, tc := range []struct{ fault, wantErr string }{
 		{"", ""},

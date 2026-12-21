@@ -29,11 +29,8 @@ func TestLineCountsAndLimits(t *testing.T) {
 		if st.Lines != n {
 			t.Errorf("Program(%d): got %d non-blank lines, want %d", n, st.Lines, n)
 		}
-		if st.Bytes >= 4*1024*1024 {
-			t.Errorf("Program(%d): %d bytes exceeds 4 MiB limit", n, st.Bytes)
-		}
-		if st.Tokens >= 1_000_000 {
-			t.Errorf("Program(%d): %d tokens exceeds 1,000,000 limit", n, st.Tokens)
+		if err := checkSourceLimits(st); err != nil {
+			t.Errorf("Program(%d): %v", n, err)
 		}
 		checkCanonicalLayout(t, fmt.Sprintf("Program(%d)", n), src)
 		if n >= 100 {
@@ -62,6 +59,34 @@ func TestLineCountsAndLimits(t *testing.T) {
 	checkCanonicalLayout(t, "AppendixA", AppendixA())
 	checkCanonicalLayout(t, "AppendixB", AppendixB())
 	checkCanonicalLayout(t, "AppendixC", AppendixC())
+	checkCanonicalLayout(t, "AppendixD", AppendixD())
+}
+
+const (
+	maxSourceBytes  = 4 * 1024 * 1024
+	maxSourceTokens = 1_000_000
+)
+
+func checkSourceLimits(st Stats) error {
+	if st.Bytes > maxSourceBytes {
+		return fmt.Errorf("%d bytes exceeds 4 MiB limit", st.Bytes)
+	}
+	if st.Tokens > maxSourceTokens {
+		return fmt.Errorf("%d tokens exceeds 1,000,000 limit", st.Tokens)
+	}
+	return nil
+}
+
+func TestSourceLimitsBoundary(t *testing.T) {
+	if err := checkSourceLimits(Stats{Bytes: maxSourceBytes, Tokens: maxSourceTokens}); err != nil {
+		t.Errorf("exact 4 MiB and 1,000,000 tokens rejected (12.6 allows both): %v", err)
+	}
+	if err := checkSourceLimits(Stats{Bytes: maxSourceBytes + 1, Tokens: maxSourceTokens}); err == nil {
+		t.Error("4 MiB + 1 byte accepted, want error")
+	}
+	if err := checkSourceLimits(Stats{Bytes: maxSourceBytes, Tokens: maxSourceTokens + 1}); err == nil {
+		t.Error("1,000,001 tokens accepted, want error")
+	}
 }
 
 func TestAppendixBMatchesSpec(t *testing.T) {
@@ -85,6 +110,19 @@ func TestAppendixCMatchesSpec(t *testing.T) {
 	}
 	if !bytes.Equal(AppendixCLink(), blocks[1]) {
 		t.Fatalf("AppendixCLink() differs from second code block in %s", specPath)
+	}
+}
+
+// TestAppendixDMatchesSpec checks that the sample of v0.0.4 is the code block
+// of Appendix D.
+func TestAppendixDMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.0.4", "appendix-d-bodies-sample.md")
+	blocks := fencedBlocks(t, specPath)
+	if len(blocks) != 1 {
+		t.Fatalf("%s: %d code blocks, want 1", specPath, len(blocks))
+	}
+	if !bytes.Equal(AppendixD(), blocks[0]) {
+		t.Fatalf("AppendixD() differs from first code block in %s", specPath)
 	}
 }
 
@@ -328,6 +366,27 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		want := "room read\n8\n200\nroom read\na door without a number\nroom read\n120\n"
 		if string(out) != want {
 			t.Fatalf("appendix_c printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("appendix_d.chi", func(t *testing.T) {
+		if err := os.WriteFile(filepath.Join(tmp, "appendix_d.chi"), AppendixD(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(tmp, "appendix_d")
+		cmd := exec.Command(bin, "build", "appendix_d.chi", "-o", exePath)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build appendix_d.chi failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_d failed: %v\n%s", err, out)
+		}
+		// The output that Appendix D gives.
+		want := "0\n0\n1\n1\n1\n0\n2\nthe ship is gone\n"
+		if string(out) != want {
+			t.Fatalf("appendix_d printed %q, want %q", out, want)
 		}
 	})
 

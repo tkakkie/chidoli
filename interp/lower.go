@@ -186,16 +186,27 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		l.patch(idx, len(l.code))
 		l.item = idx
 	case *IfStmt:
-		l.lowerExpr(s.Cond)
-		jFalse := l.emit(instr{op: opJumpIfFalse})
-		l.lowerBlock(s.Then)
-		if s.Else != nil {
-			jEnd := l.emit(instr{op: opJump})
+		var endJumps []int
+		for cur := s; ; {
+			l.lowerExpr(cur.Cond)
+			jFalse := l.emit(instr{op: opJumpIfFalse})
+			l.lowerBlock(cur.Then)
+			if cur.Else == nil {
+				l.patch(jFalse, len(l.code))
+				break
+			}
+			endJumps = append(endJumps, l.emit(instr{op: opJump}))
 			l.patch(jFalse, len(l.code))
-			l.lowerStmt(s.Else)
-			l.patch(jEnd, len(l.code))
-		} else {
-			l.patch(jFalse, len(l.code))
+			if next, ok := cur.Else.(*IfStmt); ok {
+				cur = next
+				continue
+			}
+			l.lowerStmt(cur.Else)
+			break
+		}
+		endPC := len(l.code)
+		for _, jEnd := range endJumps {
+			l.patch(jEnd, endPC)
 		}
 	case *ForRangeStmt:
 		l.lowerExpr(s.Start)
@@ -330,23 +341,34 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.lowerExpr(x.Operand)
 		l.emit(instr{op: opUnary, tok: x.Op, pos: x.OpPos, typ: x.Typ})
 	case *BinaryExpr:
-		if x.Op == TokAnd {
-			l.lowerExpr(x.Left)
-			jEnd := l.emit(instr{op: opJumpIfFalseKeep})
-			l.lowerExpr(x.Right)
-			l.patch(jEnd, len(l.code))
-			return
+		var spine []*BinaryExpr
+		var cur Expr = x
+		for {
+			b, ok := cur.(*BinaryExpr)
+			if !ok {
+				break
+			}
+			spine = append(spine, b)
+			cur = b.Left
 		}
-		if x.Op == TokOr {
-			l.lowerExpr(x.Left)
-			jEnd := l.emit(instr{op: opJumpIfTrueKeep})
-			l.lowerExpr(x.Right)
-			l.patch(jEnd, len(l.code))
-			return
+		l.lowerExpr(cur)
+		for i := len(spine) - 1; i >= 0; i-- {
+			b := spine[i]
+			if b.Op == TokAnd {
+				jEnd := l.emit(instr{op: opJumpIfFalseKeep})
+				l.lowerExpr(b.Right)
+				l.patch(jEnd, len(l.code))
+				continue
+			}
+			if b.Op == TokOr {
+				jEnd := l.emit(instr{op: opJumpIfTrueKeep})
+				l.lowerExpr(b.Right)
+				l.patch(jEnd, len(l.code))
+				continue
+			}
+			l.lowerExpr(b.Right)
+			l.emit(instr{op: opBinary, tok: b.Op, pos: b.OpPos, typ: b.Left.GetType()})
 		}
-		l.lowerExpr(x.Left)
-		l.lowerExpr(x.Right)
-		l.emit(instr{op: opBinary, tok: x.Op, pos: x.OpPos, typ: x.Left.GetType()})
 	case *FieldExpr:
 		if x.IsLen {
 			if isPlace(x.Base, l.placeVisits) {
