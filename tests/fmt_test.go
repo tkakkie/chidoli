@@ -273,8 +273,12 @@ func checkSingleLayoutLine(res execResult, wantPrefix string) error {
 	if strings.Count(res.stderr, "\n") != 1 || !strings.HasSuffix(res.stderr, "\n") {
 		return errors.New(formatFailure("expected exactly one stderr line", res, nil))
 	}
-	if !strings.HasPrefix(res.stderr, wantPrefix) {
+	line := strings.TrimSuffix(strings.TrimSuffix(res.stderr, "\n"), "\r")
+	if !strings.HasPrefix(line, wantPrefix) {
 		return errors.New(formatFailure(fmt.Sprintf("stderr does not start with %q", wantPrefix), res, nil))
+	}
+	if rest := strings.TrimPrefix(line, wantPrefix); !strings.HasPrefix(rest, " ") || strings.TrimSpace(rest[1:]) == "" {
+		return errors.New(formatFailure("stderr has no space and message after layout line (16.4)", res, nil))
 	}
 	return nil
 }
@@ -578,7 +582,7 @@ func TestFmtConformanceCorpus(t *testing.T) {
 						}
 						res := runner.execCmd(dir, runner.bin, args...)
 						failListed(t, listed, runner.checkExecOK(res, 1, strings.Join(args, " "), nil))
-						if err := checkCompileErrorDiagnostics(res.stderr, baseName, hdr); err != nil {
+						if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
 							failListed(t, listed, errors.New(formatFailure(err.Error(), res, nil)))
 						}
 						got, err := os.ReadFile(p)

@@ -168,16 +168,20 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 			}
 		}
 		for i < len(lines) {
-			line := strings.TrimSuffix(lines[i], "\r")
-			if !strings.HasPrefix(line, "//") {
+			trimmed := strings.TrimLeft(strings.TrimSuffix(lines[i], "\r"), " \t")
+			if trimmed == "" {
+				i++
+				continue
+			}
+			if !strings.HasPrefix(trimmed, "//") {
 				break
 			}
 			switch {
-			case strings.HasPrefix(line, "// stdout:"):
+			case strings.HasPrefix(trimmed, "// stdout:"):
 				issues = append(issues, headerIssue{i + 1, "compile-error test must not have a stdout block"})
-			case strings.HasPrefix(line, "// expect:"):
+			case strings.HasPrefix(trimmed, "// expect:"):
 				issues = append(issues, headerIssue{i + 1, "expect line must not appear here"})
-			case strings.HasPrefix(line, "// more-errors:"):
+			case strings.HasPrefix(trimmed, "// more-errors:"):
 				issues = append(issues, headerIssue{i + 1, "more-errors line must not appear here"})
 			}
 			i++
@@ -185,6 +189,7 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 		return hdr, issues
 	}
 
+	hasStdout := false
 	if i < len(lines) {
 		line := strings.TrimSuffix(lines[i], "\r")
 		if strings.HasPrefix(line, "// stdout:") {
@@ -199,6 +204,7 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 					hdr.stdout = sb.String()
 					i = j + 1
 					closed = true
+					hasStdout = true
 					break
 				}
 				if sl == "//" {
@@ -220,18 +226,26 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 	}
 
 	for i < len(lines) {
-		line := strings.TrimSuffix(lines[i], "\r")
-		if !strings.HasPrefix(line, "//") {
+		trimmed := strings.TrimLeft(strings.TrimSuffix(lines[i], "\r"), " \t")
+		if trimmed == "" {
+			i++
+			continue
+		}
+		if !strings.HasPrefix(trimmed, "//") {
 			break
 		}
-		if isStrayHeaderDirective(line) {
+		if isStrayHeaderDirective(trimmed) {
 			switch {
-			case strings.HasPrefix(line, "// more-errors:"):
+			case strings.HasPrefix(trimmed, "// more-errors:"):
 				issues = append(issues, headerIssue{i + 1, "more-errors is only allowed with compile-error"})
-			case strings.HasPrefix(line, "// expect:"):
+			case strings.HasPrefix(trimmed, "// expect:"):
 				issues = append(issues, headerIssue{i + 1, "run or stop test must not have additional expect lines"})
-			case strings.HasPrefix(line, "// stdout:"):
-				issues = append(issues, headerIssue{i + 1, "duplicate stdout block"})
+			case strings.HasPrefix(trimmed, "// stdout:"):
+				if hasStdout {
+					issues = append(issues, headerIssue{i + 1, "duplicate stdout block"})
+				} else {
+					issues = append(issues, headerIssue{i + 1, "stdout block must not be separated from header"})
+				}
 			}
 		}
 		i++

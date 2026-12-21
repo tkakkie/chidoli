@@ -1,0 +1,157 @@
+// rule: 6.14, 15.5
+// expect: run
+// stdout:
+// 1
+// 126
+// 1
+// 254
+// 1
+// 254
+// 1
+// 254
+// 1
+// 254
+// 1
+// 254
+// 1
+// 254
+// 1
+// 126
+// 1
+// 32766
+// 1
+// 65534
+// 1
+// 65534
+// 1
+// 254
+// 1
+// 65534
+// 1
+// 65534
+// 1
+// 126
+// 1
+// 32766
+// 1
+// 2147483646
+// 1
+// 4294967294
+// 1
+// 254
+// 1
+// 65534
+// 1
+// 4294967294
+// 1
+// 126
+// 1
+// 32766
+// 1
+// 2147483646
+// 1
+// 9223372036854775806
+// 1
+// 254
+// 1
+// 65534
+// 1
+// 4294967294
+// end
+fn from_u8() {
+    let lo: u8 = 1
+    let hi_i8: u8 = 126
+    let hi: u8 = 254
+    print(i8(lo))
+    print(i8(hi_i8))
+    print(i16(lo))
+    print(i16(hi))
+    print(i32(lo))
+    print(i32(hi))
+    print(i64(lo))
+    print(i64(hi))
+    print(u16(lo))
+    print(u16(hi))
+    print(u32(lo))
+    print(u32(hi))
+    print(u64(lo))
+    print(u64(hi))
+}
+
+fn from_u16() {
+    let lo: u16 = 1
+    let hi_i8: u16 = 126
+    let hi_i16: u16 = 32766
+    let hi_u8: u16 = 254
+    let hi: u16 = 65534
+    print(i8(lo))
+    print(i8(hi_i8))
+    print(i16(lo))
+    print(i16(hi_i16))
+    print(i32(lo))
+    print(i32(hi))
+    print(i64(lo))
+    print(i64(hi))
+    print(u8(lo))
+    print(u8(hi_u8))
+    print(u32(lo))
+    print(u32(hi))
+    print(u64(lo))
+    print(u64(hi))
+}
+
+fn from_u32() {
+    let lo: u32 = 1
+    let hi_i8: u32 = 126
+    let hi_i16: u32 = 32766
+    let hi_i32: u32 = 2147483646
+    let hi_u8: u32 = 254
+    let hi_u16: u32 = 65534
+    let hi: u32 = 4294967294
+    print(i8(lo))
+    print(i8(hi_i8))
+    print(i16(lo))
+    print(i16(hi_i16))
+    print(i32(lo))
+    print(i32(hi_i32))
+    print(i64(lo))
+    print(i64(hi))
+    print(u8(lo))
+    print(u8(hi_u8))
+    print(u16(lo))
+    print(u16(hi_u16))
+    print(u64(lo))
+    print(u64(hi))
+}
+
+fn from_u64() {
+    let lo: u64 = 1
+    let hi_i8: u64 = 126
+    let hi_i16: u64 = 32766
+    let hi_i32: u64 = 2147483646
+    let hi_i64: u64 = 9223372036854775806
+    let hi_u8: u64 = 254
+    let hi_u16: u64 = 65534
+    let hi_u32: u64 = 4294967294
+    print(i8(lo))
+    print(i8(hi_i8))
+    print(i16(lo))
+    print(i16(hi_i16))
+    print(i32(lo))
+    print(i32(hi_i32))
+    print(i64(lo))
+    print(i64(hi_i64))
+    print(u8(lo))
+    print(u8(hi_u8))
+    print(u16(lo))
+    print(u16(hi_u16))
+    print(u32(lo))
+    print(u32(hi_u32))
+}
+
+fn main() {
+    from_u8()
+    from_u16()
+    from_u32()
+    from_u64()
+}

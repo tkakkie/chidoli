@@ -295,6 +295,65 @@ func TestRunnerCompileError(t *testing.T) {
 	}
 }
 
+func TestRunnerHelpDueByPath(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+
+	orSrc := []byte("// rule: 2.10, 13.5\n// expect: compile-error E1003 line 6 column 10\nfn main() {}\n")
+	orHdr, _ := parseTestHeader(orSrc)
+	atSrc := []byte("// rule: 2.10\n// expect: compile-error E1003 line 4 column 13\nfn main() {}\n")
+	atHdr, _ := parseTestHeader(atSrc)
+
+	cases := []struct {
+		name    string
+		relPath string
+		src     []byte
+		hdr     testHeader
+		stderr  string
+		wantErr string
+	}{
+		{
+			"trigger_missing_help",
+			"v0.0.4/02/disallowed_or_or.chi", orSrc, orHdr,
+			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\n",
+			"missing required help line",
+		},
+		{
+			"trigger_blank_help",
+			"v0.0.4/02/disallowed_or_or.chi", orSrc, orHdr,
+			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp:    \n",
+			"empty help line",
+		},
+		{
+			"trigger_with_help",
+			"v0.0.4/02/disallowed_or_or.chi", orSrc, orHdr,
+			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp: Write `and`, `or`, `not`.\n",
+			"",
+		},
+		{
+			"other_e1003_without_help",
+			"v0.0.4/02/disallowed_at.chi", atSrc, atHdr,
+			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
+			"",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := testRunner{kind: implCompiler, bin: bin, env: fakeEnv("1", tc.stderr, "", "", "")}
+			checkErrSubstr(t, r.runTest(t.TempDir(), tc.relPath, tc.src, tc.hdr), tc.wantErr)
+		})
+	}
+	t.Run("missing_listed_path_fails", func(t *testing.T) {
+		t.Parallel()
+		err := checkHelpDuePathsExist(map[string]bool{
+			"v0.0.4/02/disallowed_or_or.chi": true,
+			"v0.0.4/02/does_not_exist.chi":   true,
+		})
+		checkErrSubstr(t, err, "v0.0.4/02/does_not_exist.chi")
+	})
+}
+
 func TestRunnerStopAndRun(t *testing.T) {
 	t.Parallel()
 	bin := makeFakeBin(t)
@@ -680,6 +739,22 @@ func TestDiagnosticLineCountHelpers(t *testing.T) {
 			t.Errorf("checkStopDiagnostic(%q) unexpectedly passed", bad)
 		}
 	}
+
+	const layoutPrefix = "layout a.chi:2:"
+	if err := checkSingleLayoutLine(execResult{stderr: "layout a.chi:2: not in canonical layout\n"}, layoutPrefix); err != nil {
+		t.Fatalf("valid layout line rejected: %v", err)
+	}
+	for _, bad := range []string{
+		"layout a.chi:2:\n",
+		"layout a.chi:2: \n",
+		"layout a.chi:2:   \n",
+		"layout a.chi:2:\tmsg\n",
+		"layout a.chi:2:msg\n",
+	} {
+		if err := checkSingleLayoutLine(execResult{stderr: bad}, layoutPrefix); err == nil {
+			t.Errorf("checkSingleLayoutLine(%q) unexpectedly passed", bad)
+		}
+	}
 }
 
 func makeMultiErrorHeader(n int, tail string) string {
@@ -826,6 +901,38 @@ func TestParseTestHeaderMultiError(t *testing.T) {
 		{
 			"stdout_with_multi_error",
 			"// rule: 17.1\n// expect: compile-error E3001 line 4 column 5\n// expect: compile-error E4001 line 5 column 5\n// stdout:\n// 1\n// end\nfn main() {}\n",
+		},
+		{
+			"stdout_after_blank_line_run",
+			"// rule: 7.6\n// expect: run\n\n// stdout:\n// 1\n// end\nfn main() {}\n",
+		},
+		{
+			"stdout_after_blank_line_stop",
+			"// rule: 6.12\n// expect: stop R0201 line 7 column 5\n\n// stdout:\n// 1\n// end\nfn main() {}\n",
+		},
+		{
+			"stdout_after_blank_line_compile_error",
+			"// rule: 17.1\n// expect: compile-error E3001 line 7 column 5\n\n// stdout:\n// 1\n// end\nfn main() {}\n",
+		},
+		{
+			"expect_after_blank_line_compile_error",
+			"// rule: 17.1\n// expect: compile-error E3001 line 5 column 5\n\n// expect: compile-error E4001 line 6 column 5\nfn main() {}\n",
+		},
+		{
+			"expect_after_blank_line_run",
+			"// rule: 7.6\n// expect: run\n\n// expect: compile-error E3001 line 5 column 5\nfn main() {}\n",
+		},
+		{
+			"more_errors_after_blank_line_compile_error",
+			makeMultiErrorHeader(20, "\n// more-errors: 2\n"),
+		},
+		{
+			"more_errors_after_blank_line_run",
+			"// rule: 7.6\n// expect: run\n\n// more-errors: 1\nfn main() {}\n",
+		},
+		{
+			"stdout_after_blank_and_comment_lines",
+			"// rule: 7.6\n// expect: run\n\n// note\n   \n// stdout:\n// 1\n// end\nfn main() {}\n",
 		},
 	}
 	for _, tc := range badCases {
