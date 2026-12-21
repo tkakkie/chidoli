@@ -39,6 +39,10 @@ var defaultWorkloads = []workloadSpec{
 	{name: "integers", count: 500000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "collision", count: 1000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "slices", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
+	{name: "handles", count: 400000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "spawn", count: 160000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "large_structs", count: 64000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "frame_arena", count: 400000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 }
 
 type versionStats struct {

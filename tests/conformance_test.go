@@ -604,6 +604,9 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 		if err := r.checkExecOK(buildRes, 1, "compile", nil); err != nil {
 			return err
 		}
+		if buildRes.stdout != "" {
+			return errors.New(formatFailure("expected empty stdout", buildRes, nil))
+		}
 		if err := checkCompileErrorDiagnosticsForPath(buildRes.stderr, baseName, relPath, hdr); err != nil {
 			return errors.New(formatFailure(err.Error(), buildRes, nil))
 		}
@@ -739,6 +742,9 @@ func (r testRunner) checkBuildOK(res execResult, phase, program string) error {
 	if err := r.checkExecOK(res, 0, phase, nil); err != nil {
 		return err
 	}
+	if res.stdout != "" {
+		return errors.New(formatFailure("expected empty stdout", res, nil))
+	}
 	if res.stderr != "" {
 		msg := fmt.Sprintf("%s of %s wrote to stderr:\n%s", phase, program, firstLines(res.stderr, 10))
 		return errors.New(formatFailure(msg, res, nil))
@@ -858,7 +864,7 @@ func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr t
 			return err
 		}
 		idx++
-		status := classifyHelp(relPath, src, want)
+		status := classifyHelp(relPath, src, want, len(errs) > 1)
 		if src != nil && status == helpUnclassified {
 			return fmt.Errorf("compile error %d (%s at %s:%d:%d) is not classified for 13.5 help requirement", i+1, want.code, relPath, want.line, want.column)
 		}
@@ -1024,6 +1030,9 @@ func TestDiagnosticLineCount(t *testing.T) {
 			res := r.execCmd(dir, r.bin, "run", "a.chi", "--virtual-clock")
 			if err := r.checkExecOK(res, 1, "run", nil); err != nil {
 				t.Fatal(err)
+			}
+			if res.stdout != "" {
+				t.Fatal(formatFailure("expected empty stdout", res, nil))
 			}
 			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
 				t.Fatal(formatFailure(err.Error(), res, nil))

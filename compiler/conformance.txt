@@ -2198,9 +2198,12 @@ v0.0.4/17/assign_element_unknown_index_e5003.chi
 v0.0.4/17/assign_element_unknown_local_index_e5003.chi
 v0.0.4/17/assign_element_unknown_type_e5003.chi
 v0.0.4/17/assign_field_unknown_type_e5003.chi
+v0.0.4/17/assign_global_element_unknown_index_e5003.chi
+v0.0.4/17/assign_len_unknown_base.chi
 v0.0.4/17/assign_let_unknown_result_e5003.chi
 v0.0.4/17/assign_loop_var_unknown_type_e5003.chi
 v0.0.4/17/assign_param_unknown_type_e5003.chi
+v0.0.4/17/assign_str_element_unknown_index_e5003.chi
 v0.0.4/17/body_checked_after_following_head_error.chi
 v0.0.4/17/body_error_not_doubtful.chi
 v0.0.4/17/constant_context_still_checked.chi
@@ -2219,6 +2222,7 @@ v0.0.4/17/following_errors_next_to_another.chi
 v0.0.4/17/following_errors_next_to_missing_main.chi
 v0.0.4/17/function_doubtful.chi
 v0.0.4/17/head_error_hides_body_error.chi
+v0.0.4/17/immutable_unknown_e5003.chi
 v0.0.4/17/lexical_error_alone.chi
 v0.0.4/17/local_takes_doubtful_name.chi
 v0.0.4/17/main_declared_twice.chi
@@ -2229,9 +2233,12 @@ v0.0.4/17/missing_main_local_named_main.chi
 v0.0.4/17/missing_main_reported_first.chi
 v0.0.4/17/mut_arg_element_unknown_index_e5003.chi
 v0.0.4/17/mut_arg_field_unknown_type_e5003.chi
+v0.0.4/17/mut_arg_global_element_unknown_index_e5003.chi
+v0.0.4/17/mut_arg_len_unknown_base.chi
 v0.0.4/17/mut_arg_let_unknown_type_e5003.chi
 v0.0.4/17/mut_arg_none_doubtful_param_e3001.chi
 v0.0.4/17/mut_arg_ref_param_unknown_type_e5003.chi
+v0.0.4/17/mut_arg_str_element_unknown_index_e5003.chi
 v0.0.4/17/mut_none_unknown_length_e5003.chi
 v0.0.4/17/mutable_unknown_parts_no_error.chi
 v0.0.4/17/mutable_unknown_type_no_error.chi
@@ -2266,6 +2273,7 @@ v0.0.4/17/type_cycle_with_other_errors.chi
 v0.0.4/17/type_cycles_that_share_a_struct.chi
 v0.0.4/17/types_containing_themselves.chi
 v0.0.4/17/union_doubtful.chi
+v0.0.4/17/unknown_length_slice_and_len.chi
 v0.0.4/17/unknown_types_in_each_declaration.chi
 v0.0.4/17/wrong_main_doubtful.chi
 v0.0.4/17/wrong_shapes_in_each_function.chi

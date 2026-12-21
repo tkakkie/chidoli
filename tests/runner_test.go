@@ -59,6 +59,10 @@ func TestHelperProcess(t *testing.T) {
 			os.Exit(2)
 		}
 		code, _ := strconv.Atoi(os.Getenv("CHIDOLI_FAKE_BUILD_EXIT"))
+		if _, err := fmt.Fprint(os.Stdout, os.Getenv("CHIDOLI_FAKE_BUILD_STDOUT")); err != nil {
+			fmt.Fprintf(os.Stderr, "write to standard output: %v\n", err)
+			os.Exit(2)
+		}
 		fmt.Fprint(os.Stderr, os.Getenv("CHIDOLI_FAKE_BUILD_STDERR"))
 		if code == 0 {
 			self, _ := os.Executable()
@@ -293,6 +297,12 @@ func TestRunnerCompileError(t *testing.T) {
 			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/02/sample.chi", src, hdr), tc.wantErr)
 		})
 	}
+	t.Run("nonempty_stdout", func(t *testing.T) {
+		t.Parallel()
+		env := append(fakeEnv("1", "error[E3001] sample.chi:4:15: undefined name\n", "", "", ""), "CHIDOLI_FAKE_BUILD_STDOUT=noise\n")
+		r := testRunner{kind: implCompiler, bin: bin, env: env}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/02/sample.chi", src, hdr), "expected empty stdout")
+	})
 }
 
 func TestRunnerHelpDueByPath(t *testing.T) {
@@ -396,6 +406,12 @@ func TestRunnerStopAndRun(t *testing.T) {
 		t.Parallel()
 		r := testRunner{kind: implCompiler, bin: bin, env: fakeEnv("1", "error[E1001] sample.chi:1:1: bad\n", "", "", "")}
 		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/06/sample.chi", runSrc, runHdr), "build exited with 1, want 0")
+	})
+	t.Run("compiler/build_stdout", func(t *testing.T) {
+		t.Parallel()
+		env := append(fakeEnv("0", "", "0", "a\n\nb\n", ""), "CHIDOLI_FAKE_BUILD_STDOUT=noise\n")
+		r := testRunner{kind: implCompiler, bin: bin, env: env}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/06/sample.chi", runSrc, runHdr), "expected empty stdout")
 	})
 	t.Run("interp/skips_compile_error", func(t *testing.T) {
 		t.Parallel()
