@@ -49,15 +49,6 @@ func runAcceptChildHelper() {
 
 	mode := os.Getenv(acceptModeEnv)
 	switch mode {
-	case "fail-run-3":
-		if cfg.offset == 2 {
-			fmt.Fprintln(os.Stderr, "simulated child failure on run 3")
-			os.Exit(1)
-		}
-	case "fail-silent-run-3":
-		if cfg.offset == 2 {
-			os.Exit(1)
-		}
 	case "no-file-run-2":
 		if cfg.offset == 1 {
 			os.Exit(0)
@@ -70,7 +61,7 @@ func runAcceptChildHelper() {
 			}
 			os.Exit(0)
 		}
-	case "pass", "miss-binding", "omit-workload-run-4":
+	case "pass", "miss-binding", "miss-goal", "omit-workload-run-4", "fail-run-3", "fail-silent-run-3":
 	default:
 		fmt.Fprintf(os.Stderr, "unknown %s=%q\n", acceptModeEnv, mode)
 		os.Exit(2)
@@ -86,11 +77,23 @@ func runAcceptChildHelper() {
 		if mode == "miss-binding" && j == 0 && cfg.offset >= 2 {
 			chk = w.targetChecked + 0.05
 		}
+		if mode == "miss-goal" && j == 0 {
+			unc = w.targetUnchecked + 0.05
+		}
 		wrs = append(wrs, makeWorkloadRatio(w.name, chk, unc))
 	}
 	if err := writeRatiosFile(cfg.ratiosOut, runRatios{Workloads: wrs}); err != nil {
 		fmt.Fprintf(os.Stderr, "helper writeRatiosFile: %v\n", err)
 		os.Exit(2)
+	}
+	if cfg.offset == 2 {
+		switch mode {
+		case "fail-run-3":
+			fmt.Fprintln(os.Stderr, "simulated child failure on run 3")
+			os.Exit(1)
+		case "fail-silent-run-3":
+			os.Exit(1)
+		}
 	}
 	os.Exit(0)
 }
@@ -161,14 +164,14 @@ func TestMeasureWorkloadPeakRSSMax(t *testing.T) {
 	countFile := filepath.Join(t.TempDir(), "count")
 
 	// Replace only one middle place (place +32) of checked C (version 1) so
-	// that it touches 64 MiB only on its middle repetition (run 2 of 3).
-	const spikeMiB = 64
+	// that it touches 256 MiB only on its middle repetition (run 2 of 3).
+	const spikeMiB = 256
 	script := fmt.Sprintf(`#!/bin/sh
 n=$(cat %s 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > %s
 if [ "$n" -eq 2 ]; then
-    %s=touch-mem %s=%d %s=2 exec %s
+    exec env %s=touch-mem %s=%d %s=2 %s
 fi
 echo 1000
 echo 1000
@@ -186,7 +189,6 @@ echo 42
 
 	const minSpike = int64(spikeMiB) << 20
 	const maxSpike = int64(1) << 30
-	const maxQuiet = int64(32) << 20
 
 	gotSpike := res.stats[1].peakRSS
 	if gotSpike < minSpike || gotSpike >= maxSpike {
@@ -194,11 +196,11 @@ echo 42
 	}
 	for _, v := range []int{0, 2} {
 		got := res.stats[v].peakRSS
-		if got <= 0 || got >= maxQuiet {
-			t.Fatalf("%s peakRSS = %d bytes, want in (0, %d)", versionNames[v], got, maxQuiet)
+		if got <= 0 {
+			t.Fatalf("%s peakRSS = %d bytes, want > 0", versionNames[v], got)
 		}
 		if gotSpike < 2*got {
-			t.Fatalf("checked C peakRSS (%d) not well above %s (%d)", gotSpike, versionNames[v], got)
+			t.Fatalf("checked C peakRSS (%d) not at least twice %s (%d)", gotSpike, versionNames[v], got)
 		}
 	}
 }

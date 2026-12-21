@@ -706,11 +706,12 @@ func TestExtractRatiosRefusals(t *testing.T) {
 		name      string
 		checked   float64
 		unchecked float64
+		wantSub   string
 	}{
-		{"checked zero", 0, 100},
-		{"checked negative", -5, 100},
-		{"unchecked zero", 100, 0},
-		{"unchecked negative", 100, -5},
+		{"checked zero", 0, 100, "checked=0"},
+		{"checked negative", -5, 100, "checked=-5"},
+		{"unchecked zero", 100, 0, "unchecked=0"},
+		{"unchecked negative", 100, -5, "unchecked=-5"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -728,8 +729,9 @@ func TestExtractRatiosRefusals(t *testing.T) {
 			if err == nil {
 				t.Fatalf("extractRatios(%s) succeeded, want error", tc.name)
 			}
-			if !strings.Contains(err.Error(), "particles_aos") {
-				t.Fatalf("error %q must name workload particles_aos", err.Error())
+			msg := err.Error()
+			if !strings.Contains(msg, "particles_aos") || !strings.Contains(msg, tc.wantSub) {
+				t.Fatalf("error %q must name workload particles_aos and %q", msg, tc.wantSub)
 			}
 		})
 	}
@@ -804,6 +806,27 @@ func TestRunAccept(t *testing.T) {
 		}
 	})
 
+	t.Run("goal missed in all five runs", func(t *testing.T) {
+		t.Setenv(testHelperEnv, "accept-child")
+		t.Setenv(acceptModeEnv, "miss-goal")
+		var (
+			code int
+			err  error
+		)
+		out := captureStdout(t, func() {
+			code, err = runAccept("cc")
+		})
+		if err != nil {
+			t.Fatalf("runAccept unexpected error: %v", err)
+		}
+		if code != 0 {
+			t.Fatalf("runAccept status = %d, want 0", code)
+		}
+		if !strings.Contains(out, "| goal | missed |") {
+			t.Errorf("captured report missing %q", "| goal | missed |")
+		}
+	})
+
 	errCases := []struct {
 		name    string
 		mode    string
@@ -812,12 +835,12 @@ func TestRunAccept(t *testing.T) {
 		{
 			name:    "non-zero exit with stderr on run 3",
 			mode:    "fail-run-3",
-			wantSub: []string{"run 3/5", "simulated child failure on run 3"},
+			wantSub: []string{"run 3/5", "exit status 1", "simulated child failure on run 3"},
 		},
 		{
 			name:    "non-zero exit without stderr on run 3",
 			mode:    "fail-silent-run-3",
-			wantSub: []string{"run 3/5"},
+			wantSub: []string{"run 3/5", "exit status 1"},
 		},
 		{
 			name:    "status 0 with missing ratios file on run 2",
@@ -882,7 +905,34 @@ func TestRunAccept(t *testing.T) {
 		if err == nil {
 			t.Fatal("runAccept error = nil, want non-nil")
 		}
+		if !strings.Contains(err.Error(), "write acceptance report") {
+			t.Fatalf("error %q missing %q", err.Error(), "write acceptance report")
+		}
 	})
+}
+
+func runMainHelper(t *testing.T, exe string, args, extraEnv []string) (code int, stdout, stderr string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd.WaitDelay = 5 * time.Second
+	cmd.Env = append(os.Environ(), extraEnv...)
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	cmd.Stderr = &errBuf
+	err := cmd.Run()
+	if ctx.Err() != nil {
+		t.Fatalf("main %v timed out: %v", args, ctx.Err())
+	}
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("main %v err = %v, want *exec.ExitError", args, err)
+		}
+		code = exitErr.ExitCode()
+	}
+	return code, outBuf.String(), errBuf.String()
 }
 
 func TestMainAcceptExit(t *testing.T) {
@@ -926,34 +976,21 @@ func TestMainAcceptExit(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd := exec.Command(exe, "-accept")
-			cmd.Env = append(os.Environ(),
-				testHelperEnv+"=main-accept",
-				acceptModeEnv+"="+tc.mode,
-			)
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout = &stdout
-			cmd.Stderr = &stderr
-			err := cmd.Run()
-			gotCode := 0
-			if err != nil {
-				var exitErr *exec.ExitError
-				if !errors.As(err, &exitErr) {
-					t.Fatalf("main -accept err = %v, want *exec.ExitError", err)
-				}
-				gotCode = exitErr.ExitCode()
-			}
+			gotCode, stdout, stderr := runMainHelper(t, exe, []string{"-accept"}, []string{
+				testHelperEnv + "=main-accept",
+				acceptModeEnv + "=" + tc.mode,
+			})
 			if gotCode != tc.wantCode {
-				t.Fatalf("main -accept exit code = %d, want %d (stderr: %s)", gotCode, tc.wantCode, stderr.String())
+				t.Fatalf("main -accept exit code = %d, want %d (stderr: %s)", gotCode, tc.wantCode, stderr)
 			}
 			for _, want := range tc.wantStdout {
-				if !strings.Contains(stdout.String(), want) {
+				if !strings.Contains(stdout, want) {
 					t.Errorf("stdout missing %q", want)
 				}
 			}
 			for _, want := range tc.wantStderr {
-				if !strings.Contains(stderr.String(), want) {
-					t.Errorf("stderr %q missing %q", stderr.String(), want)
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q missing %q", stderr, want)
 				}
 			}
 		})
@@ -978,6 +1015,12 @@ func TestMainArgs(t *testing.T) {
 			wantStderr: []string{"-accept cannot be combined with -runs", usageLine},
 		},
 		{
+			name:       "unknown flag",
+			args:       []string{"-nonsense"},
+			wantCode:   2,
+			wantStderr: []string{"-nonsense", usageLine},
+		},
+		{
 			name:       "help flag",
 			args:       []string{"-h"},
 			wantCode:   0,
@@ -986,30 +1029,15 @@ func TestMainArgs(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			cmd := exec.CommandContext(ctx, exe, tc.args...)
-			cmd.Env = append(os.Environ(), testHelperEnv+"=main-accept")
-			var stderr bytes.Buffer
-			cmd.Stderr = &stderr
-			err := cmd.Run()
-			if ctx.Err() != nil {
-				t.Fatalf("main %v timed out: %v", tc.args, ctx.Err())
-			}
-			gotCode := 0
-			if err != nil {
-				var exitErr *exec.ExitError
-				if !errors.As(err, &exitErr) {
-					t.Fatalf("main %v err = %v, want *exec.ExitError", tc.args, err)
-				}
-				gotCode = exitErr.ExitCode()
-			}
+			gotCode, _, stderr := runMainHelper(t, exe, tc.args, []string{
+				testHelperEnv + "=main-accept",
+			})
 			if gotCode != tc.wantCode {
-				t.Fatalf("main %v exit code = %d, want %d (stderr: %s)", tc.args, gotCode, tc.wantCode, stderr.String())
+				t.Fatalf("main %v exit code = %d, want %d (stderr: %s)", tc.args, gotCode, tc.wantCode, stderr)
 			}
 			for _, want := range tc.wantStderr {
-				if !strings.Contains(stderr.String(), want) {
-					t.Errorf("stderr %q missing %q", stderr.String(), want)
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q missing %q", stderr, want)
 				}
 			}
 		})
