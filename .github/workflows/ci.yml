@@ -49,10 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rest, command, conformance, runners]
-    env:
-      # The tests of the package tests that run the conformance programs.
-      CONFORMANCE: ^(TestCompilerConformance|TestInterpConformance|TestCheckConformanceCorpus|TestFmtConformanceCorpus)$
+        part: [command, tests, rest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,8 +87,7 @@ jobs:
               go test $rest
               ;;
             command) go test ./compiler/cmd/chidoli ;;
-            conformance) go test ./tests -run "$CONFORMANCE" ;;
-            runners) go test ./tests -skip "$CONFORMANCE" ;;
+            tests) go test ./tests ;;
             *) echo "Unknown part: $PART"; exit 1 ;;
           esac
 
