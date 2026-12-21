@@ -27,8 +27,9 @@ The syntax stays close to familiar languages, so that a line can be
 understood by reading only the lines near it. When an AI meets unfamiliar
 syntax, it fills the gap with the habits of familiar languages, so new symbols
 are avoided. The grammar is fixed formally in the v0.0.1 specification. The
-forms that v0.0.2, v0.0.3 and v0.0.4 add are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md),
-[`syntax-v0.0.3.md`](syntax-v0.0.3.md) and [`syntax-v0.0.4.md`](syntax-v0.0.4.md).
+forms that v0.0.2 to v0.0.5 add are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md),
+[`syntax-v0.0.3.md`](syntax-v0.0.3.md), [`syntax-v0.0.4.md`](syntax-v0.0.4.md)
+and [`syntax-v0.0.5.md`](syntax-v0.0.5.md).
 
 The maintainer confirmed this syntax on 2026-12-13 (decision D24). The
 priorities are: easy for AI to write, fix and review; easy for people to
