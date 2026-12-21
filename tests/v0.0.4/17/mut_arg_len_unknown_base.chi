@@ -1,0 +1,11 @@
+// rule: 17.2, 3.7, 13.3
+// expect: compile-error E3001 line 3 column 9
+let n = missing
+
+fn f(x: mut i64) {}
+
+fn g(a: ref [2][2]i32) {
+    f(mut a[n].len)
+}
+
+fn main() {}

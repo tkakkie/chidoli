@@ -1818,10 +1818,6 @@ const (
 		"    let s = set(mut ps, hs, zeroed())\n" +
 		"    let r = remove(mut ps, hs)\n" +
 		"}\n\nfn main() {}\n"
-	typeDepthV4HandleDepthZeroTail = "struct WrapHandle {\n    h: Handle[S1000]\n}\n\n" +
-		"struct DeepThroughHandle {\n    h: Handle[S1000]\n    v: S999\n}\n\n" +
-		"fn probe(o: Option[Handle[S1000]], a: [1]Handle[S1000], w: WrapHandle, d: ref DeepThroughHandle) {}\n\n" +
-		"fn main() {}\n"
 	typeDepthV4HandleOverTail     = "fn probe(h: Handle[[1]S1000]) {}\n\nfn main() {}\n"
 	typeDepthV4PoolOverTail       = "fn probe(p: ref Pool[[1]S1000]) {}\n\nfn main() {}\n"
 	typeDepthV4PoolStructOverTail = "struct World {\n    p: Pool[i32]\n    v: S1000\n}\n\nfn main() {}\n"
@@ -1830,6 +1826,23 @@ const (
 	typeDepthV4PoolRemoveOverTail = "fn probe(p: mut Pool[S1000], h: Handle[S1000]) {\n    let a = remove(mut p, h)\n}\n\nfn main() {}\n"
 )
 
+// genTypeDepthV4HandleZeroTail returns the tail for v4_handle_depth_zero_valid:
+// in addition to Handle[S1000] in Option, array and structs, it builds a chain
+// of limitTypeDepth structs H1..H1000 whose innermost struct holds Handle[S1000],
+// which is valid (depth 1,000) only if a handle has depth 0 (5.6).
+func genTypeDepthV4HandleZeroTail() string {
+	var buf bytes.Buffer
+	buf.Grow(limitTypeDepth*32 + 256)
+	buf.WriteString("struct H1 {\n    h: Handle[S1000]\n}\n\n")
+	for i := 2; i <= limitTypeDepth; i++ {
+		fmt.Fprintf(&buf, "struct H%d {\n    v: H%d\n}\n\n", i, i-1)
+	}
+	buf.WriteString("struct DeepThroughHandle {\n    h: Handle[S1000]\n    v: S999\n}\n\n")
+	buf.WriteString("fn probe(o: Option[Handle[S1000]], a: [1]Handle[S1000], hc: ref H1000, d: ref DeepThroughHandle) {}\n\n")
+	buf.WriteString("fn main() {}\n")
+	return buf.String()
+}
+
 // generateTypeDepthV4LimitCases returns the rule 5.6 and 5.17 depth cases for
 // v0.0.4 constructs: Handle, Pool, a pool struct, the Option that get, set and
 // remove give, and that an element's depth does not count through a handle (5.6, 5.17).
@@ -1837,7 +1850,7 @@ func generateTypeDepthV4LimitCases() []limitCase {
 	const code = "E4012"
 	src, anchor := genTypeDepthV3(typeDepthV4ValidTail, "")
 	c1 := makeLimitCaseWithCode("rule_5_6/v4_depth_at_limit_valid", "limit_type_depth_v4_ok.chi", code, src, anchor)
-	src, anchor = genTypeDepthV3(typeDepthV4HandleDepthZeroTail, "")
+	src, anchor = genTypeDepthV3(genTypeDepthV4HandleZeroTail(), "")
 	c2 := makeLimitCaseWithCode("rule_5_6/v4_handle_depth_zero_valid", "limit_type_depth_v4_handle_zero_ok.chi", code, src, anchor)
 
 	src, anchor = genTypeDepthV3(typeDepthV4HandleOverTail, "[1]S1000")
@@ -1872,6 +1885,9 @@ func TestLimitGeneratorsV4(t *testing.T) {
 		if c.expectErr || bytes.Count(c.src, []byte("struct S")) != limitTypeDepth {
 			t.Fatalf("%s: unexpected case", name)
 		}
+	}
+	if c := byName["rule_5_6/v4_handle_depth_zero_valid"]; bytes.Count(c.src, []byte("struct H")) != limitTypeDepth || !bytes.Contains(c.src, []byte("struct H1 {\n    h: Handle[S1000]\n}")) || !bytes.Contains(c.src, []byte("struct H1000 {\n    v: H999\n}")) {
+		t.Fatalf("v4_handle_depth_zero_valid: missing 1,000-struct handle chain")
 	}
 	const base = 2 + 4*limitTypeDepth // first line after the chain
 	over := []struct {
