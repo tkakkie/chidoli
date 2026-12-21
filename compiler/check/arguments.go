@@ -56,7 +56,9 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows bool) expression {
 	// None has the syntax of a place, but its type comes from the parameter.
 	if name, ok := ungroup(node).(*ast.Name); ok && name.Token.Text == "None" {
-		return c.expr(node, want)
+		// Leave comparison to borrowType. An unknown length can make
+		// even a comparison with the same type undetermined.
+		return c.recordBodyExpr(name, c.exprType(node, want))
 	}
 	at := node.Position()
 	return c.accessBase(node, &at, allowRows)
@@ -71,7 +73,9 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind || want == unknown)
 		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
-		if place.known() && (place.local == nil || !place.local.mutable || place.stringElement) {
+		// A binding's mutability is independent of its type (17.2).
+		checkMutable := place.immutableRoot || place.stringElement || !place.bad && (place.place() || place.typ != unknown)
+		if checkMutable && (place.local == nil || !place.local.mutable || place.stringElement) {
 			c.error(node.Position(), "E5003", "cannot pass an immutable place as mut", "")
 			return invalid()
 		}

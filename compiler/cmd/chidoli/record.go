@@ -78,7 +78,7 @@ func openRecordOutputWith(path string, open func(string, int, os.FileMode) (*os.
 	if resolved, err := resolvePath(path); err == nil {
 		createFlags := flags | os.O_CREATE | os.O_EXCL
 		if runtime.GOOS == "darwin" {
-			// ACL cleanup must be able to read the descriptor through /dev/fd.
+			// fstat needs a readable descriptor when an inherited ACL denies reading the file status.
 			createFlags = os.O_RDWR | syscall.O_NONBLOCK | os.O_CREATE | os.O_EXCL
 		}
 		f, err = open(resolved, createFlags, 0666)

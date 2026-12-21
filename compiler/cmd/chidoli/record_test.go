@@ -424,6 +424,24 @@ func TestRecordFromUnresolvableWorkingDirectory(t *testing.T) {
 	requireFileContents(t, "n.rec", header(source))
 }
 
+// Rule 18.1 writes a new record when inherited ACLs deny reading its status.
+func TestRecordWithInheritedStatDenyACL(t *testing.T) {
+	for _, right := range []string{"readattr", "readsecurity"} {
+		t.Run(right, func(t *testing.T) {
+			dir := t.TempDir()
+			setTestACL(t, dir, "everyone deny "+right+",file_inherit,only_inherit")
+			const src = "fn main() {}\n"
+			source := testFile(t, filepath.Join(t.TempDir(), "main.chi"), src, 0600)
+			record := filepath.Join(dir, "run.rec")
+			var stderr bytes.Buffer
+			if code := run([]string{"run", source, "--no-cache", "--record", record}, &stderr); code != 0 || stderr.Len() != 0 {
+				t.Fatalf("exit %d, stderr %q, want a successful run", code, &stderr)
+			}
+			requireFileContents(t, record, header(src))
+		})
+	}
+}
+
 func TestRecordRetriesExclusiveCreationAfterDisappearance(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "n.rec")
 	attempts := 0

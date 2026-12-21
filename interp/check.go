@@ -26,6 +26,12 @@ type handleFixup struct {
 	elem TypeExpr
 }
 
+const (
+	globalUnvisited uint8 = iota
+	globalVisiting
+	globalDone
+)
+
 type checker struct {
 	prog            *Program
 	structs         map[string]*StructDecl
@@ -35,7 +41,7 @@ type checker struct {
 	externs         map[string]*ExternDecl
 	globals         map[string]*LetDecl
 	globalVals      []Value
-	globalDone      []bool
+	globalState     []uint8
 	constEv         *evaluator
 	stats           checkStats
 	deferHandleElem bool
@@ -61,16 +67,16 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		}
 	}()
 	c := &checker{
-		prog:       prog,
-		structs:    make(map[string]*StructDecl, len(prog.Structs)),
-		unions:     make(map[string]*UnionDecl, len(prog.Unions)),
-		distincts:  make(map[string]*DistinctDecl, len(prog.Distincts)),
-		funcs:      make(map[string]*FnDecl, len(prog.Funcs)),
-		externs:    make(map[string]*ExternDecl, len(prog.Externs)),
-		globals:    make(map[string]*LetDecl, len(prog.Globals)),
-		globalVals: make([]Value, len(prog.Globals)),
-		globalDone: make([]bool, len(prog.Globals)),
-		constEv:    newConstEvaluator(len(prog.Globals)),
+		prog:        prog,
+		structs:     make(map[string]*StructDecl, len(prog.Structs)),
+		unions:      make(map[string]*UnionDecl, len(prog.Unions)),
+		distincts:   make(map[string]*DistinctDecl, len(prog.Distincts)),
+		funcs:       make(map[string]*FnDecl, len(prog.Funcs)),
+		externs:     make(map[string]*ExternDecl, len(prog.Externs)),
+		globals:     make(map[string]*LetDecl, len(prog.Globals)),
+		globalVals:  make([]Value, len(prog.Globals)),
+		globalState: make([]uint8, len(prog.Globals)),
+		constEv:     newConstEvaluator(len(prog.Globals)),
 	}
 	for _, s := range prog.Structs {
 		c.structs[s.Name] = s
@@ -241,10 +247,105 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 	}
 }
 
-func (c *checker) resolveGlobal(gl *LetDecl) *Type {
-	if c.globalDone[gl.Slot] {
-		return gl.ResolvedType
+// collectDeps returns the unresolved global constants named in e (in source
+// order). Declared types need no walk: an array length is an integer, and an
+// integer constant expression can only name primitive or distinct constants
+// (6.9), so resolveType inside evalGlobal can re-enter resolveGlobal at most
+// once.
+func (c *checker) collectDeps(e Expr) []*LetDecl {
+	if e == nil {
+		return nil
 	}
+	var buf [16]Expr
+	work := append(buf[:0], e)
+	var deps []*LetDecl
+	for len(work) > 0 {
+		cur := work[len(work)-1]
+		work = work[:len(work)-1]
+		switch x := cur.(type) {
+		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr:
+		case *IdentExpr:
+			if dep, ok := c.globals[x.Name]; ok && c.globalState[dep.Slot] != globalDone {
+				deps = append(deps, dep)
+			}
+		case *ParenExpr:
+			work = append(work, x.Inner)
+		case *UnaryExpr:
+			work = append(work, x.Operand)
+		case *BinaryExpr:
+			work = append(work, x.Right, x.Left)
+		case *FieldExpr:
+			work = append(work, x.Base)
+		case *IndexExpr:
+			work = append(work, x.Index, x.Base)
+		case *CallExpr:
+			for i := len(x.Args) - 1; i >= 0; i-- {
+				work = append(work, x.Args[i])
+			}
+		case *StructLitExpr:
+			for i := len(x.Fields) - 1; i >= 0; i-- {
+				work = append(work, x.Fields[i].Value)
+			}
+		case *ArrayLitExpr:
+			for i := len(x.Elems) - 1; i >= 0; i-- {
+				work = append(work, x.Elems[i])
+			}
+		case *CaseValueExpr:
+			for i := len(x.Args) - 1; i >= 0; i-- {
+				work = append(work, x.Args[i])
+			}
+		case *QuestionExpr:
+			work = append(work, x.Operand)
+		default:
+			panic(fmt.Sprintf("unexpected Expr: %T", cur))
+		}
+	}
+	return deps
+}
+
+func (c *checker) resolveGlobal(root *LetDecl) *Type {
+	switch c.globalState[root.Slot] {
+	case globalDone:
+		return root.ResolvedType
+	case globalVisiting:
+		failf("E7003: cyclic global constant %q at %d:%d", root.Name, root.Pos.Line, root.Pos.Col)
+	}
+	deps := c.collectDeps(root.Init)
+	c.globalState[root.Slot] = globalVisiting
+	if len(deps) == 0 {
+		c.evalGlobal(root)
+		return root.ResolvedType
+	}
+	type frame struct {
+		gl   *LetDecl
+		deps []*LetDecl
+		next int
+	}
+	stack := []frame{{gl: root, deps: deps}}
+	for len(stack) > 0 {
+		top := &stack[len(stack)-1]
+		if top.next < len(top.deps) {
+			dep := top.deps[top.next]
+			top.next++
+			switch c.globalState[dep.Slot] {
+			case globalDone:
+				continue
+			case globalVisiting:
+				failf("E7003: cyclic global constant %q at %d:%d", dep.Name, dep.Pos.Line, dep.Pos.Col)
+			case globalUnvisited:
+				c.globalState[dep.Slot] = globalVisiting
+				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep.Init)})
+			}
+			continue
+		}
+		gl := top.gl
+		stack = stack[:len(stack)-1]
+		c.evalGlobal(gl)
+	}
+	return root.ResolvedType
+}
+
+func (c *checker) evalGlobal(gl *LetDecl) {
 	var expected *Type
 	if gl.Type != nil {
 		expected = c.resolveType(gl.Type)
@@ -264,8 +365,7 @@ func (c *checker) resolveGlobal(gl *LetDecl) *Type {
 	}
 	c.globalVals[gl.Slot] = v
 	c.constEv.setGlobal(gl.Slot, gl.ResolvedType, v)
-	c.globalDone[gl.Slot] = true
-	return gl.ResolvedType
+	c.globalState[gl.Slot] = globalDone
 }
 
 func (c *checker) evalConst(e Expr) (Value, *StopError) {
