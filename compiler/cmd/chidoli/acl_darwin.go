@@ -38,6 +38,10 @@ func hasExtendedACL(f *os.File) (bool, error) {
 	return readDarwinACL(f, readDarwinAttributes, volumeHasNoACLs)
 }
 
+func clearExtendedACL(f *os.File) error {
+	return retryACLRemoval(func() error { return clearCreatedFileACL(f) })
+}
+
 func readDarwinACL(f *os.File, readAttributes func(*os.File, uint32, []byte) syscall.Errno,
 	noVolumeACLs func(*os.File) (bool, error)) (bool, error) {
 	// Covers kauth_filesec plus KAUTH_ACL_MAX_ENTRIES (128) entries.
