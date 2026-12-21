@@ -533,6 +533,110 @@ func compilerName() string {
 	return cc
 }
 
+func (signals interrupts) compileCheckedC(cc, source, exe string, sanitize bool, stderr io.Writer,
+	costs map[string]int64, links ...string) (interrupted int, err, stackErr error) {
+	dir := filepath.Dir(source)
+	image := exe
+	for attempt := range 2 {
+		interrupted, err = signals.compileC(cc, source, image, sanitize, stderr, links...)
+		if interrupted != 0 || err != nil {
+			return interrupted, err, nil
+		}
+		failures, err := checkStackReports(dir, costs)
+		if err != nil {
+			return 0, nil, err
+		}
+		if len(failures) == 0 {
+			if image != exe {
+				return 0, os.Rename(image, exe), nil
+			}
+			return 0, nil, nil
+		}
+		if attempt == 1 {
+			return 0, nil, failures[0].err
+		}
+		marked := make(map[string]bool)
+		for _, failure := range failures {
+			if costs[failure.name] != 0 {
+				marked[failure.name] = true
+			}
+		}
+		if len(marked) == 0 {
+			return 0, nil, failures[0].err
+		}
+		// Keep the original C for output and the result key. A fresh
+		// directory also keeps the first compilation's reports out of the
+		// second check.
+		dir = filepath.Join(dir, "retry")
+		if err := os.Mkdir(dir, 0700); err != nil {
+			return 0, err, nil
+		}
+		retry := filepath.Join(dir, filepath.Base(source))
+		if err := writeStackRetry(source, retry, marked); err != nil {
+			return 0, err, nil
+		}
+		if len(marked) != 0 {
+			return 0, nil, errors.New("missing C function definition for stack frame retry")
+		}
+		source = retry
+		image = filepath.Join(dir, filepath.Base(exe))
+	}
+	panic("unreachable stack check")
+}
+
+// writeStackRetry removes each function from marked when it finds its definition.
+func writeStackRetry(source, retry string, marked map[string]bool) (err error) {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(retry)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, out.Close()) }()
+	reader, writer := bufio.NewReader(in), bufio.NewWriter(out)
+	// Test Clang first because it also defines __GNUC__.
+	const preamble = `#if defined(__clang__)
+#define CHD_STACK_UNOPTIMIZED __attribute__((optnone))
+#elif defined(__GNUC__)
+#define CHD_STACK_UNOPTIMIZED __attribute__((optimize("O0")))
+#else
+#error unsupported C compiler for stack frame retry
+#endif
+`
+	if _, err := writer.WriteString(preamble); err != nil {
+		return err
+	}
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return err
+		}
+		// Match a definition emitted by cgen.signature. Declarations end
+		// with a semicolon, and wrapper definitions are never in marked.
+		const signature = "static __attribute__((used)) __attribute__((noinline)) "
+		if tail, ok := strings.CutPrefix(line, signature); ok && strings.HasSuffix(tail, ") {\n") {
+			head, _, _ := strings.Cut(tail, "(")
+			name := head[strings.LastIndexByte(head, ' ')+1:]
+			if marked[name] {
+				if _, err := writer.WriteString("CHD_STACK_UNOPTIMIZED "); err != nil {
+					return err
+				}
+				delete(marked, name)
+			}
+		}
+		if _, err := writer.WriteString(line); err != nil {
+			return err
+		}
+		if err == io.EOF {
+			break
+		}
+	}
+	return writer.Flush()
+}
+
 func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
 	args := []string{
 		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
@@ -591,18 +695,24 @@ func (signals interrupts) invokeCC(cc, dir string, stderr io.Writer, args []stri
 	return 0, nil
 }
 
-func checkStackReports(dir string, costs map[string]int64) error {
+type stackFrameFailure struct {
+	name string
+	err  error
+}
+
+func checkStackReports(dir string, costs map[string]int64) ([]stackFrameFailure, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	seen := make(map[string]bool)
+	var failures []stackFrameFailure
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.Name(), ".su") {
 			continue
 		}
-		if err := checkStackReport(filepath.Join(dir, entry.Name()), costs, seen); err != nil {
-			return err
+		if err := checkStackReport(filepath.Join(dir, entry.Name()), costs, seen, &failures); err != nil {
+			return nil, err
 		}
 	}
 	var missing []string
@@ -613,12 +723,12 @@ func checkStackReports(dir string, costs map[string]int64) error {
 	}
 	if len(missing) != 0 {
 		slices.Sort(missing)
-		return fmt.Errorf("missing C stack usage report for %s", missing[0])
+		return nil, fmt.Errorf("missing C stack usage report for %s", missing[0])
 	}
-	return nil
+	return failures, nil
 }
 
-func checkStackReport(path string, costs map[string]int64, seen map[string]bool) error {
+func checkStackReport(path string, costs map[string]int64, seen map[string]bool, failures *[]stackFrameFailure) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -638,13 +748,6 @@ func checkStackReport(path string, costs map[string]int64, seen map[string]bool)
 		if len(fields) != 3 {
 			return fmt.Errorf("invalid C stack usage record for %s", symbol)
 		}
-		switch fields[2] {
-		case "static", "dynamic,bounded":
-		case "dynamic":
-			return fmt.Errorf("C stack frame for %s is unbounded", symbol)
-		default:
-			return fmt.Errorf("unknown C stack usage qualifier %q for %s", fields[2], symbol)
-		}
 		size, err := strconv.ParseInt(fields[1], 10, 64)
 		if err != nil || size < 0 {
 			return fmt.Errorf("invalid C stack frame size %q for %s", fields[1], symbol)
@@ -653,10 +756,21 @@ func checkStackReport(path string, costs map[string]int64, seen map[string]bool)
 		if cost == 0 {
 			limit = 16 << 10 // External wrapper (19.2).
 		}
-		if size > limit {
-			return fmt.Errorf("C stack frame for %s exceeds its limit (%d bytes, limit %d)", symbol, size, limit)
-		}
 		seen[name] = true
+		var failure error
+		switch fields[2] {
+		case "static", "dynamic,bounded":
+			if size > limit {
+				failure = fmt.Errorf("C stack frame for %s exceeds its limit (%d bytes, limit %d)", symbol, size, limit)
+			}
+		case "dynamic":
+			failure = fmt.Errorf("C stack frame for %s is unbounded", symbol)
+		default:
+			failure = fmt.Errorf("unknown C stack usage qualifier %q for %s", fields[2], symbol)
+		}
+		if failure != nil {
+			*failures = append(*failures, stackFrameFailure{name, failure})
+		}
 	}
 	return lines.Err()
 }
