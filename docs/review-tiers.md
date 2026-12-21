@@ -100,7 +100,7 @@ them. It is not merged before that answer.
 **Scope.** Round 2 reviews everything pushed after the commit round 1 read,
 up to the head: fixes for findings, Claude Code's own changes and CI fixes
 alike, but not what a merge of `main` brought in. It runs if that
-range is not empty. Each answer comment names the commit its round read.
+range is not empty. Each answer names the commit its round read.
 
 **Who.** On `spec/` and `human/`, Codex alone. Elsewhere, every round-1
 reviewer with a finding the range answers, or all if a change in it answers
@@ -114,7 +114,7 @@ from then on this holds. Claude Code may still push fixes for round-2 and Copilo
 findings and for CI, and merges of `main`, and checks them itself. Any
 other change, or such a fix that changes meaning beyond what its finding
 asked, gives the pull request `needs-human` with its
-review recorded as not run; the answer comment lists every commit pushed
+review recorded as not run; the answer lists every commit pushed
 after the last round.
 
 **Moving up.** A reviewer may give a reason for a higher tier; it is data,
