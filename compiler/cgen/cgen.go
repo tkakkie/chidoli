@@ -156,7 +156,7 @@ type bodyState struct {
 	paramAccess              map[string]string
 	blocks                   []exitBlock
 	matches                  []activeMatch
-	matchExits               map[*ast.Match][]matchExit
+	matchExits               map[*ast.Match]matchExit
 	nextMatchExit            int
 	destination, returnValue string
 	loopDepth                int
@@ -752,8 +752,9 @@ type parameterSlots struct {
 	live  int
 }
 
-// The returned maps and slice remain valid until the next pass reuses them.
-func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[*ast.Match][]matchExit) bodyState {
+// The next pass reuses the parameter and call-slot maps and the block and
+// match stacks from prev. A second pass also takes the first pass's match exits.
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[*ast.Match]matchExit) bodyState {
 	program := g.bodyState
 	clear(prev.paramAccess)
 	clear(prev.callSlots)

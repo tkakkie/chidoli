@@ -50,8 +50,8 @@ func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value str
 	return r
 }
 
-// Put the dispatch and arm exits after their targets so the C compiler
-// has only two forward jumps pending across the arm scopes. The arms stay
+// The dispatch and normal exit leave two forward jumps pending across the
+// arm scopes. A shared exit adds one if its target is later. The arms stay
 // outside the switch so break still targets the enclosing loop.
 func (g *generator) matchCode(n *ast.Match) {
 	x := g.expression(n.Value)
@@ -61,7 +61,7 @@ func (g *generator) matchCode(n *ast.Match) {
 	labels := make([]string, len(n.Arms))
 	g.emit(n.Position(), "goto %s;", dispatch)
 	g.emit(n.Position(), "%s: goto %s;", exit, end)
-	for _, exit := range g.matchExits[n] {
+	if exit, ok := g.matchExits[n]; ok {
 		g.emit(n.Position(), "%s: goto %s;", exit.label, exit.target)
 	}
 	g.matches = append(g.matches, activeMatch{n, len(g.blocks)})

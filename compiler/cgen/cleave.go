@@ -85,10 +85,12 @@ func (g *generator) throughMatches(targetBlock int, target string) string {
 		if match.depth <= targetBlock {
 			continue
 		}
-		exits := g.matchExits[match.node]
-		i := slices.IndexFunc(exits, func(exit matchExit) bool { return exit.target == target })
-		if i >= 0 {
-			target = exits[i].label
+		// Every shared exit reaches the same first registered call outside the match.
+		if exit, ok := g.matchExits[match.node]; ok {
+			if exit.target != target {
+				panic("unexpected second shared exit target for match")
+			}
+			target = exit.label
 			continue
 		}
 		// A capital letter keeps these apart from numbered temporaries (base 36, lower
@@ -96,9 +98,9 @@ func (g *generator) throughMatches(targetBlock int, target string) string {
 		g.nextMatchExit++
 		label := "chdt_M" + strconv.FormatInt(int64(g.nextMatchExit), 36)
 		if g.matchExits == nil {
-			g.matchExits = make(map[*ast.Match][]matchExit)
+			g.matchExits = make(map[*ast.Match]matchExit)
 		}
-		g.matchExits[match.node] = append(exits, matchExit{label: label, target: target})
+		g.matchExits[match.node] = matchExit{label: label, target: target}
 		target = label
 	}
 	return target
