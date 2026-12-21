@@ -1830,7 +1830,7 @@ const (
 	typeDepthV4PoolRemoveOverTail = "fn probe(p: mut Pool[S1000], h: Handle[S1000]) {\n    let a = remove(mut p, h)\n}\n\nfn main() {}\n"
 )
 
-// generateTypeDepthV4LimitCases returns the rule 5.6 and 12.6 depth cases for
+// generateTypeDepthV4LimitCases returns the rule 5.6 and 5.17 depth cases for
 // v0.0.4 constructs: Handle, Pool, a pool struct, the Option that get, set and
 // remove give, and that an element's depth does not count through a handle (5.6, 5.17).
 func generateTypeDepthV4LimitCases() []limitCase {
@@ -1897,7 +1897,7 @@ func TestLimitGeneratorsV4(t *testing.T) {
 	}
 }
 
-// TestCompilerTypeDepthLimitsV4 checks the rule 5.6 and 12.6 depth cases for
+// TestCompilerTypeDepthLimitsV4 checks the rule 5.6 and 5.17 depth cases for
 // Handle, Pool, pool structs, and the Option of get, set and remove. It runs
 // when a test of a 05/ section is listed in compiler/conformance.txt (or with CHIDOLI_ALL=1).
 func TestCompilerTypeDepthLimitsV4(t *testing.T) {
