@@ -415,8 +415,8 @@ fn main() {
 	}
 
 	// Count whitespace-separated C fields in each consecutive source-line
-	// group, including guards and stop calls. The counts come from the
-	// translation with one emission per physical line.
+	// group, including guards and stop calls. How the
+	// fragments are packed on physical lines does not change the counts.
 	groups := []struct{ line, count int }{
 		{1, 14},  // bump signature, parameter copy and void cast
 		{2, 20},  // operands, checked addition and return
