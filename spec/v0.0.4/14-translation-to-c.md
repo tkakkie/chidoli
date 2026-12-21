@@ -16,10 +16,9 @@ does not check floating-point division by zero, 14.10.)
 **14.2** Names. Every user identifier — functions, structs, unions, distinct types, fields, global
 constants, parameters, locals, loop variables, payload names and arenas — is emitted with the prefix
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
-keyword, a C library name, a runtime name or a temporary. Runtime identifiers use the prefix `chd_`.
-Temporaries use `chdt_<n>`. (A plain `u_` prefix would collide with system
-typedefs such as `u_int` and `u_char`.) External functions are in 19.1. Every function and object that the C defines is
-`static`, except `main` and what the sanitizers look up by name (14.10), so no name clashes with one in a file of `--link`.
+keyword, a C library name, a runtime name or a temporary. Runtime identifiers at file scope use the prefix `chd_`.
+Temporaries use `chdt_<n>`. External functions are in 19.1. Every function and object that the C defines is
+`static`, except `main` and what the sanitizers look up by name (14.10).
 
 **14.3** Types:
 
@@ -135,32 +134,35 @@ always reached first (11.4):
 
 - Each Chidoli function is emitted as one C function marked
   `__attribute__((noinline))`. The C compiler runs with `-fstack-usage`;
-  the compiler reads the frame size it reports for each such function and
-  fails the build (exit code 3, an internal error) if a frame is neither
-  `static` nor `dynamic,bounded` (a maximum), or if its size plus 16
-  bytes is larger than four times the function's frame cost (11.3). The 16
+  the compiler checks the frame size reported for each such function and for
+  every copy of it that the C compiler makes under a longer name. A frame
+  fails the check if its size plus 16 bytes is larger than four times the
+  function's frame cost (11.3), or if it is neither `static` nor
+  `dynamic,bounded` (a maximum). If a frame fails, the C is compiled once more
+  with the same flags and with each function that has such a frame marked not
+  to be optimized (`optnone` for Clang, `optimize("O0")` for GCC); `--emit-c`
+  writes the C without these marks. All frames are checked again, and if one
+  fails, the build fails (exit code 3, an internal error). The 16
   bytes cover what a call uses outside the reported frame, such as the
   return address on x86-64, with 16-byte alignment. Since calls are admitted
   only while the costs fit the budget, Chidoli calls use at most four times
-  the budget, 256 MiB, return addresses included. A failed check is a compiler bug (15.6),
+  the budget, 256 MiB, return addresses included. A build that fails so is a compiler bug,
   never a conforming result for a program within the limits of 12.6.
 - A Chidoli function with parameters takes one C parameter: a pointer to a
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
   address, and keeps it until the call returns. On entry the callee copies
   each member that is an integer, a float, a pointer (14.14), a slice or a
-  string into a `const` local of the same type and uses that from then on, so
-  that C can see that no write through another pointer changes it; it reads
+  string into a `const` local of the same type and uses that from then on; it reads
   a `bool`, a struct, a union, an `Option`, a `Result`, a handle or an array that is passed by value through the pointer
   at each use. A distinct type is treated as its base type. The members for
   parameters with a mode are those of 14.14. So arguments never use the C argument area, whose
-  size the C calling convention sets, not the frame cost (with 4,096 `i8`
-  parameters it would hold 4,096 slots of 8 bytes on x86-64).
+  size the C calling convention sets, not the frame cost.
 - `int main(void)` runs `chdu_main` on a stack of 256 MiB plus 8 MiB for
   the runtime, the C library and external functions called from the deepest frame, with a guard
   region below it, and then returns 0 (every `print` has already written its line, 14.8).
   - On Linux this is the stack of a new thread, which `main` waits for. The guard region is one page, with stack-clash protection (14.9).
-  - On macOS it is the stack of the main thread, because functions that open windows may be called only there. The linker sets its size to 328 MiB
+  - On macOS it is the stack of the main thread. The linker sets its size to 328 MiB
     (14.9). `main` checks that it has this size, or exits with code 3, and takes all access from its lowest 64 MiB with `mprotect`: they are the guard region.
 - C sibling-call optimization is disabled (14.9), so C frames match Chidoli
   calls one to one.
@@ -211,11 +213,10 @@ printing uses `snprintf` with `%.9g` (f32, converted to `double`) or `%.17g`
 On x86-64, `-mno-red-zone` is added, so no function uses stack below the
 stack pointer outside its reported frame (14.7). On AArch64 macOS, a
 function that calls no other may use up to 128 bytes below the stack
-pointer; this never adds up across calls and fits in the 8 MiB of 14.7. On macOS, `-Wl,-stack_size,0x14800000`
+pointer, which fits in the 8 MiB of 14.7. On macOS, `-Wl,-stack_size,0x14800000`
 is added for the linker, except with AddressSanitizer.
 On Linux,
-`-fstack-clash-protection` is added. The C compiler of macOS
-ignores it, so there the guard region of 14.7 is larger instead.
+`-fstack-clash-protection` is added. The C compiler of macOS ignores it.
 
 No fast-math flags are ever used.
 
