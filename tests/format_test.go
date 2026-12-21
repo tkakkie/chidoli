@@ -416,21 +416,26 @@ func TestParseTestHeaderStdoutLines(t *testing.T) {
 func TestParseTestHeaderIntOverflow(t *testing.T) {
 	t.Parallel()
 	const big = "999999999999999999999999999999"
+	var twentyErrors strings.Builder
+	for line := 1; line <= maxReportedErrors; line++ {
+		fmt.Fprintf(&twentyErrors, "// expect: compile-error E3001 line %d column 1\n", line)
+	}
 	cases := []struct {
 		name     string
 		src      string
 		wantLine int
+		wantMsg  string
 	}{
-		{"rule_section", "// rule: " + big + ".1\n// expect: run\nfn main() {}\n", 1},
-		{"rule_sub", "// rule: 1." + big + "\n// expect: run\nfn main() {}\n", 1},
-		{"rule_second", "// rule: 1.1, " + big + ".1\n// expect: run\nfn main() {}\n", 1},
-		{"compile_line", "// rule: 1.1\n// expect: compile-error E3001 line " + big + " column 1\nfn main() {}\n", 2},
-		{"compile_col", "// rule: 1.1\n// expect: compile-error E3001 line 1 column " + big + "\nfn main() {}\n", 2},
-		{"compile_second_line", "// rule: 1.1\n// expect: compile-error E3001 line 1 column 1\n// expect: compile-error E3001 line " + big + " column 1\nfn main() {}\n", 3},
-		{"compile_second_col", "// rule: 1.1\n// expect: compile-error E3001 line 1 column 1\n// expect: compile-error E3001 line 2 column " + big + "\nfn main() {}\n", 3},
-		{"stop_line", "// rule: 1.1\n// expect: stop R0201 line " + big + " column 1\nfn main() {}\n", 2},
-		{"stop_col", "// rule: 1.1\n// expect: stop R0201 line 1 column " + big + "\nfn main() {}\n", 2},
-		{"more_errors", "// rule: 1.1\n" + strings.Repeat("// expect: compile-error E3001 line 1 column 1\n", 1) + "// more-errors: " + big + "\nfn main() {}\n", 3},
+		{"rule_section", "// rule: " + big + ".1\n// expect: run\nfn main() {}\n", 1, `invalid rule number "` + big + `.1" in "// rule: ` + big + `.1"`},
+		{"rule_sub", "// rule: 1." + big + "\n// expect: run\nfn main() {}\n", 1, `invalid rule number "1.` + big + `" in "// rule: 1.` + big + `"`},
+		{"rule_second", "// rule: 1.1, " + big + ".1\n// expect: run\nfn main() {}\n", 1, `invalid rule number "` + big + `.1" in "// rule: 1.1, ` + big + `.1"`},
+		{"compile_line", "// rule: 1.1\n// expect: compile-error E3001 line " + big + " column 1\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: compile-error E3001 line ` + big + ` column 1"`},
+		{"compile_col", "// rule: 1.1\n// expect: compile-error E3001 line 1 column " + big + "\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: compile-error E3001 line 1 column ` + big + `"`},
+		{"compile_second_line", "// rule: 1.1\n// expect: compile-error E3001 line 1 column 1\n// expect: compile-error E3001 line " + big + " column 1\nfn main() {}\n", 3, `invalid line or column in expect header "// expect: compile-error E3001 line ` + big + ` column 1"`},
+		{"compile_second_col", "// rule: 1.1\n// expect: compile-error E3001 line 1 column 1\n// expect: compile-error E3001 line 2 column " + big + "\nfn main() {}\n", 3, `invalid line or column in expect header "// expect: compile-error E3001 line 2 column ` + big + `"`},
+		{"stop_line", "// rule: 1.1\n// expect: stop R0201 line " + big + " column 1\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: stop R0201 line ` + big + ` column 1"`},
+		{"stop_col", "// rule: 1.1\n// expect: stop R0201 line 1 column " + big + "\nfn main() {}\n", 2, `invalid line or column in expect header "// expect: stop R0201 line 1 column ` + big + `"`},
+		{"more_errors", "// rule: 1.1\n" + twentyErrors.String() + "// more-errors: " + big + "\nfn main() {}\n", maxReportedErrors + 2, `invalid more-errors count "` + big + `"`},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -439,13 +444,13 @@ func TestParseTestHeaderIntOverflow(t *testing.T) {
 			_, issues := parseTestHeader([]byte(tc.src))
 			found := false
 			for _, iss := range issues {
-				if iss.line == tc.wantLine {
+				if iss.line == tc.wantLine && iss.msg == tc.wantMsg {
 					found = true
 					break
 				}
 			}
 			if !found {
-				t.Fatalf("expected issue on line %d, got %v", tc.wantLine, issues)
+				t.Fatalf("expected issue on line %d with msg %q, got %v", tc.wantLine, tc.wantMsg, issues)
 			}
 		})
 	}

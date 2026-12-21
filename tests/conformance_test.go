@@ -1031,6 +1031,9 @@ func TestDiagnosticLineCount(t *testing.T) {
 			if err := r.checkExecOK(res, 1, "run", nil); err != nil {
 				t.Fatal(err)
 			}
+			if res.stdout != "" {
+				t.Fatal(formatFailure("expected empty stdout", res, nil))
+			}
 			if err := checkCompileErrorDiagnostic(res.stderr, "error[E1006] a.chi:1:1:", true); err != nil {
 				t.Fatal(formatFailure(err.Error(), res, nil))
 			}

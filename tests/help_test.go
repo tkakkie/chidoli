@@ -507,7 +507,7 @@ func checkHelpCodeSets(specCodes, alwaysDue, partial map[string]bool) error {
 	}
 	if len(errs) > 0 {
 		sort.Strings(errs)
-		return fmt.Errorf("13.5 code mismatch: %s", strings.Join(errs, "; "))
+		return fmt.Errorf("helpAlwaysDue and helpPartialCodes must follow the table of 13.5: %s", strings.Join(errs, "; "))
 	}
 	return nil
 }

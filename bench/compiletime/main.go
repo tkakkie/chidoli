@@ -163,13 +163,21 @@ func judgeDuration(s stats, target, cal, ref time.Duration) (status string, miss
 	return "pass", false
 }
 
+// effectiveCalibration returns the calibration and reference durations to
+// apply when scale is true, or equal units (1, 1) when targets are unscaled.
+func effectiveCalibration(scale bool, calDur, refCal time.Duration) (cal, ref time.Duration) {
+	if scale {
+		return calDur, refCal
+	}
+	return 1, 1
+}
+
 func durationResult(displayName, stableName string, s stats, target time.Duration, scale bool, calDur, refCal time.Duration, factor float64) (row, jsonItem, bool) {
 	eff := float64(target)
-	cal, ref := time.Duration(1), time.Duration(1)
 	if scale && target > 0 {
 		eff = scaleTarget(target, factor)
-		cal, ref = calDur, refCal
 	}
+	cal, ref := effectiveCalibration(scale && target > 0, calDur, refCal)
 	status, durMissed := judgeDuration(s, target, cal, ref)
 	targetStr := fmtDurNS(eff)
 	if target == 0 {
@@ -377,10 +385,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		cmpRows = append(cmpRows, feRows...)
 	}
 	hasRegression = hasRegression || feReg
-	feCal, feRef := time.Duration(1), time.Duration(1)
-	if cfg.scale {
-		feCal, feRef = calDur, referenceCalibration
-	}
+	feCal, feRef := effectiveCalibration(cfg.scale, calDur, referenceCalibration)
 	feRowsOut, feItems, feMissed, err := frontEndResults(feCur, target1LinesPerSec, feCal, feRef)
 	if err != nil {
 		return 2, fmt.Errorf("item 1: %w", err)
