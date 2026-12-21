@@ -161,34 +161,6 @@ func checkIndex(iv Value, signed bool, length int64, lbr Pos) int64 {
 	return int64(iv.u)
 }
 
-func checkViewRef(kind TypeKind, ref any) {
-	switch kind {
-	case TySlice:
-		sv, _ := ref.(*sliceView)
-		if sv == nil {
-			internalf("access through uninitialized slice")
-		}
-		checkArena(sv.mem)
-	case TyList:
-		lh, _ := ref.(*listHeader)
-		if lh == nil {
-			internalf("access through uninitialized list")
-		}
-		checkArena(lh.mem)
-	case TyStr:
-		sv, _ := ref.(*strView)
-		if sv == nil {
-			internalf("access through uninitialized string")
-		}
-		checkArena(sv.mem)
-	case TyPoolRows:
-		pool, _ := ref.(*poolObj)
-		checkPool(pool)
-	default:
-		internalf("unexpected view type kind %d", kind)
-	}
-}
-
 func (ev *evaluator) exec() {
 	for len(ev.frames) > 0 {
 		fr := &ev.frames[len(ev.frames)-1]
@@ -209,61 +181,12 @@ func (ev *evaluator) exec() {
 			} else {
 				s = fr.locals[ins.arg]
 			}
-			switch ins.typ.Kind {
-			case TySlice:
-				sv, _ := s.ref.(*sliceView)
-				if sv == nil {
-					internalf("access through uninitialized slice")
-				}
-				checkArena(sv.mem)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(sliceBorrowRec(sv, false))
-				}
-				ev.pushOp(Value{ref: sv})
-			case TyList:
-				lh, _ := s.ref.(*listHeader)
-				if lh == nil {
-					internalf("access through uninitialized list")
-				}
-				checkArena(lh.mem)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(listBorrowRec(lh, false))
-				}
-				ev.pushOp(Value{ref: lh})
-			case TyStr:
-				sv, _ := s.ref.(*strView)
-				if sv == nil {
-					internalf("access through uninitialized string")
-				}
-				checkArena(sv.mem)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(strBorrowRec(sv, false))
-				}
-				ev.pushOp(Value{ref: sv})
-			case TyArena:
-				ar, _ := s.ref.(*arenaObj)
-				checkArenaObj(ar)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(borrowRec{arena: ar})
-				}
-				ev.pushOp(Value{ref: ar})
-			case TyPool:
-				pool, _ := s.ref.(*poolObj)
-				checkPool(pool)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(poolBorrowRec(pool, false))
-				}
-				ev.pushOp(Value{ref: pool})
-			case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-				TyStruct, TyArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
-				checkArena(s.mem)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadMem(s.mem, s.off, s.off+ins.typ.Size)
-				}
-				checkInit(s.mem)
+			p := placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true}
+			ev.checkPlace(p, "access to", true)
+			if ins.typ.storage() == storeRef {
+				ev.pushOp(Value{ref: s.ref})
+			} else {
 				ev.pushOp(readVal(s.mem.buf, s.off, ins.typ))
-			default:
-				panic(fmt.Sprintf("unexpected type kind: %d", ins.typ.Kind))
 			}
 
 		case opStoreNewLocal:
@@ -412,21 +335,16 @@ func (ev *evaluator) exec() {
 
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
-			checkViewRef(p.typ.Kind, p.ref)
+			checkRef(p.typ.Kind, p.ref)
 
 		case opPlaceIndex:
 			iv := ev.popOp()
 			base := ev.popPlace()
 			switch base.typ.Kind {
 			case TyArray:
-				if base.list != nil && base.listIdx >= base.list.length {
-					internalf("access to list element %d past length %d", base.listIdx, base.list.length)
-				}
-				if base.pool != nil && base.poolRow >= base.pool.length {
-					internalf("access to pool row %d past length %d", base.poolRow, base.pool.length)
-				}
+				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
-				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, list: base.list, listIdx: base.listIdx, pool: base.pool, poolRow: base.poolRow})
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound})
 			case TySlice:
 				sv := base.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -434,11 +352,11 @@ func (ev *evaluator) exec() {
 			case TyList:
 				lh := base.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
-				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemSize, typ: base.typ.Elem, list: lh, listIdx: idx})
+				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemSize, typ: base.typ.Elem, bound: placeBound{owner: lh, index: idx}})
 			case TyPoolRows:
 				pool := base.ref.(*poolObj)
 				idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
-				ev.pushPlace(placeRef{mem: pool.mem, off: pool.rowsOff + idx*pool.elemSize, typ: base.typ.Elem, pool: pool, poolRow: idx})
+				ev.pushPlace(placeRef{mem: pool.mem, off: pool.rowsOff + idx*pool.elemSize, typ: base.typ.Elem, bound: placeBound{owner: pool, index: idx}})
 			case TyStr:
 				sv := base.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -452,31 +370,17 @@ func (ev *evaluator) exec() {
 
 		case opReadPlace:
 			p := ev.popPlace()
-			checkArena(p.mem)
-			if ev.mutBorrows.count > 0 {
-				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
-			}
-			checkInit(p.mem)
+			ev.checkPlace(p, "access to", true)
 			ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
 
 		case opAssign:
 			rhs := ev.popOp()
 			p := ev.popPlace()
-			checkArena(p.mem)
-			if p.list != nil && p.listIdx >= p.list.length {
-				internalf("assignment to list element %d past length %d", p.listIdx, p.list.length)
-			}
-			if p.pool != nil && p.poolRow >= p.pool.length {
-				internalf("assignment to pool row %d past length %d", p.poolRow, p.pool.length)
-			}
-			if ev.mutBorrows.count > 0 {
-				ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
-			}
+			ev.checkPlace(p, "assignment to", ins.tok != TokEq)
 			if ins.tok == TokEq {
 				p.mem.markInit(p.whole)
 				writeVal(p.mem.buf, p.off, p.typ, rhs)
 			} else {
-				checkInit(p.mem)
 				res := evalBinaryOp(ins.tok, ins.pos, p.typ, readVal(p.mem.buf, p.off, p.typ), rhs)
 				writeVal(p.mem.buf, p.off, p.typ, res)
 			}
@@ -486,49 +390,21 @@ func (ev *evaluator) exec() {
 			switch p.typ.Kind {
 			case TyArray:
 				if p.mem != nil {
-					checkArena(p.mem)
-					if ev.mutBorrows.count > 0 {
-						ev.checkMutReadMem(p.mem, p.off, p.off+p.typ.Size)
-					}
+					ev.checkPlace(p, "access to", false)
 				}
 				ev.pushOp(Value{u: uint64(p.typ.Len)})
 			case TySlice:
-				sv, _ := p.ref.(*sliceView)
-				if sv == nil {
-					internalf("access through uninitialized slice")
-				}
-				checkArena(sv.mem)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(sliceBorrowRec(sv, false))
-				}
-				ev.pushOp(Value{u: uint64(sv.length)})
+				ev.checkPlace(p, "access to", false)
+				ev.pushOp(Value{u: uint64(p.ref.(*sliceView).length)})
 			case TyList:
-				lh, _ := p.ref.(*listHeader)
-				if lh == nil {
-					internalf("access through uninitialized list")
-				}
-				checkArena(lh.mem)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(listBorrowRec(lh, false))
-				}
-				ev.pushOp(Value{u: uint64(lh.length)})
+				ev.checkPlace(p, "access to", false)
+				ev.pushOp(Value{u: uint64(p.ref.(*listHeader).length)})
 			case TyStr:
-				sv, _ := p.ref.(*strView)
-				if sv == nil {
-					internalf("access through uninitialized string")
-				}
-				checkArena(sv.mem)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(strBorrowRec(sv, false))
-				}
-				ev.pushOp(Value{u: uint64(sv.length)})
+				ev.checkPlace(p, "access to", false)
+				ev.pushOp(Value{u: uint64(p.ref.(*strView).length)})
 			case TyPoolRows:
-				pool, _ := p.ref.(*poolObj)
-				checkPool(pool)
-				if ev.mutBorrows.count > 0 {
-					ev.checkMutReadRec(poolBorrowRec(pool, false))
-				}
-				ev.pushOp(Value{u: uint64(pool.length)})
+				ev.checkPlace(p, "access to", false)
+				ev.pushOp(Value{u: uint64(p.ref.(*poolObj).length)})
 			default:
 				internalf("unexpected .len receiver type kind %d", p.typ.Kind)
 			}
@@ -539,26 +415,14 @@ func (ev *evaluator) exec() {
 			case TyArray:
 				ev.pushOp(Value{u: uint64(ins.typ.Len)})
 			case TySlice:
-				sv, _ := bv.ref.(*sliceView)
-				if sv == nil {
-					internalf("access through uninitialized slice")
-				}
-				checkArena(sv.mem)
-				ev.pushOp(Value{u: uint64(sv.length)})
+				checkRef(TySlice, bv.ref)
+				ev.pushOp(Value{u: uint64(bv.ref.(*sliceView).length)})
 			case TyList:
-				lh, _ := bv.ref.(*listHeader)
-				if lh == nil {
-					internalf("access through uninitialized list")
-				}
-				checkArena(lh.mem)
-				ev.pushOp(Value{u: uint64(lh.length)})
+				checkRef(TyList, bv.ref)
+				ev.pushOp(Value{u: uint64(bv.ref.(*listHeader).length)})
 			case TyStr:
-				sv, _ := bv.ref.(*strView)
-				if sv == nil {
-					internalf("access through uninitialized string")
-				}
-				checkArena(sv.mem)
-				ev.pushOp(Value{u: uint64(sv.length)})
+				checkRef(TyStr, bv.ref)
+				ev.pushOp(Value{u: uint64(bv.ref.(*strView).length)})
 			default:
 				internalf("unexpected .len receiver type kind %d", ins.typ.Kind)
 			}
@@ -569,7 +433,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(readVal(bv.bytes(), f.Offset, f.Type))
 
 		case opCheckValIndexBase:
-			checkViewRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
+			checkRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
 
 		case opValIndex:
 			iv := ev.popOp()
@@ -645,12 +509,8 @@ func (ev *evaluator) exec() {
 				sv := &sliceView{mem: &memObj{buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
 				ev.pushArg(localSlot{ref: sv})
 			case TySlice:
-				sv, _ := v.ref.(*sliceView)
-				if sv == nil {
-					internalf("access through uninitialized slice")
-				}
-				checkArena(sv.mem)
-				ev.pushArg(localSlot{ref: sv})
+				checkRef(TySlice, v.ref)
+				ev.pushArg(localSlot{ref: v.ref})
 			default:
 				internalf("expected slice or array literal argument")
 			}
@@ -758,11 +618,9 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	switch ins.callKind {
 	case CallPrint:
 		if ins.typ2.Kind == TyStr {
-			sv, _ := ev.popArg().ref.(*strView)
-			if sv == nil {
-				internalf("access through uninitialized string")
-			}
-			checkArena(sv.mem)
+			ref := ev.popArg().ref
+			checkRef(TyStr, ref)
+			sv := ref.(*strView)
 			if ev.writeLine != nil {
 				line := make([]byte, sv.length+1)
 				copy(line, sv.mem.buf[sv.off:sv.off+sv.length])
@@ -961,12 +819,11 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		hv := ev.popOp()
 		pool := ev.popArg().ref.(*poolObj)
 		checkPool(pool)
-		hid, hslot, hgen := unpackHandle(hv)
-		if hid != pool.id || uint64(hslot) >= uint64(pool.capacity) || !pool.slots[hslot].live || pool.slots[hslot].gen != hgen {
+		row, _, ok := pool.lookupHandle(hv)
+		if !ok {
 			ev.pushOp(makeCase(ins.typ, 0, Value{}))
 			return
 		}
-		row := int64(pool.slots[hslot].row)
 		val := readVal(pool.mem.buf, pool.rowsOff+row*pool.elemSize, pool.elemType)
 		ev.pushOp(makeCase(ins.typ, 1, val))
 
@@ -975,12 +832,11 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		hv := ev.popOp()
 		pool := ev.popArg().ref.(*poolObj)
 		checkPool(pool)
-		hid, hslot, hgen := unpackHandle(hv)
-		if hid != pool.id || uint64(hslot) >= uint64(pool.capacity) || !pool.slots[hslot].live || pool.slots[hslot].gen != hgen {
+		row, _, ok := pool.lookupHandle(hv)
+		if !ok {
 			ev.pushOp(makeCase(ins.typ, 0, Value{}))
 			return
 		}
-		row := int64(pool.slots[hslot].row)
 		off := pool.rowsOff + row*pool.elemSize
 		old := readVal(pool.mem.buf, off, pool.elemType)
 		writeVal(pool.mem.buf, off, pool.elemType, v)
