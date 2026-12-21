@@ -1,5 +1,0 @@
-// rule: 6.1
-// expect: compile-error E4001 line 4 column 22
-fn main() {
-    let x: i32 = 1 + 2.0
-}

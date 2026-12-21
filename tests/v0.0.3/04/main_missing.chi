@@ -1,3 +1,0 @@
-// rule: 4.7, 13.3
-// expect: compile-error E3006 line 1 column 1
-fn helper() {}

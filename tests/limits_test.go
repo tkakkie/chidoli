@@ -391,24 +391,6 @@ func checkLimitDiagnostics(res execResult, tc limitCase) error {
 	return nil
 }
 
-// typeDepthV3Listed reports whether the cases of 5.6 for v0.0.3 and later
-// types (unions, Option, Result, Some) run: when the compiler lists a test of
-// section 05 of v0.0.3 or any later version in suiteVersions. A new test that
-// is not listed yet does not switch them off.
-func typeDepthV3Listed(allTests []string, required map[string]bool) bool {
-	var versions []string
-	fromV3 := false
-	for _, v := range suiteVersions {
-		if v.dir == "v0.0.3" {
-			fromV3 = true
-		}
-		if fromV3 {
-			versions = append(versions, v.dir)
-		}
-	}
-	return anySectionTestListed(allTests, required, versions, "05")
-}
-
 // anyFmtSectionListed reports whether any version's 16/ formatter section is
 // listed in required.
 func anyFmtSectionListed(required map[string]bool) bool {
@@ -1784,12 +1766,12 @@ func TestLimitGeneratorsV3(t *testing.T) {
 	}
 }
 
-// TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases of v0.0.3 and
-// later. It runs when a test of a 05/ section of v0.0.3 or later is listed in
+// TestCompilerTypeDepthLimitsV3 checks the rule 5.6 depth cases for unions,
+// Option, Result and Some. It runs when a test of a 05/ section is listed in
 // compiler/conformance.txt (or with CHIDOLI_ALL=1).
 func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	if testing.Short() {
-		t.Skip("skipping generated v0.0.3 5.6 type depth limit tests in -short mode")
+		t.Skip("skipping generated 5.6 type depth limit tests in -short mode")
 	}
 
 	const (
@@ -1806,10 +1788,10 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := typeDepthV3Listed(allTests, required)
+	listed := anySectionTestListed(allTests, required, testVersions, "05")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("no test of a 05/ section of v0.0.3 or later listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("no test of a 05/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")

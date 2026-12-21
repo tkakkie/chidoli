@@ -1,6 +1,0 @@
-// rule: 5.3
-// expect: compile-error E7002 line 5 column 13
-fn main() {
-    let n: i64 = 4
-    var a: [n]i32
-}

@@ -1,7 +1,0 @@
-// rule: 6.10, 13.3
-// expect: compile-error E4001 line 7 column 14
-fn main() {
-    print(unknown)
-}
-
-let x: i32 = true

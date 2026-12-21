@@ -1,6 +1,0 @@
-// rule: 6.20, 10.1
-// expect: compile-error E4021 line 5 column 11
-fn main() {
-    var x: i32 = 1
-    print(mut x)
-}

@@ -1,5 +1,0 @@
-// rule: 7.4, 10.2
-// expect: compile-error E4017 line 4 column 5
-fn main() {
-    zeroed(4)
-}

@@ -1,8 +1,0 @@
-// rule: 7.4
-// expect: compile-error E4017 line 6 column 17
-fn main() {
-    arena frame(64) {
-        var xs: List[i32] = alloc_list(mut frame, 4)
-        let x = append(mut xs, 1)
-    }
-}

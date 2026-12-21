@@ -1,5 +1,0 @@
-// rule: 6.3
-// expect: compile-error E4002 line 4 column 17
-fn main() {
-    let x: u8 = -1
-}

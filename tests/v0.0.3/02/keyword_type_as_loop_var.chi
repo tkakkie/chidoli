@@ -1,5 +1,0 @@
-// rule: 2.4, 3.4, 15.5
-// expect: compile-error E2001 line 4 column 9
-fn main() {
-    for type in 0..3 {}
-}

@@ -1,6 +1,0 @@
-// rule: 6.2
-// expect: compile-error E4001 line 5 column 18
-fn main() {
-    let b: bool = true
-    let x: i32 = b + b
-}

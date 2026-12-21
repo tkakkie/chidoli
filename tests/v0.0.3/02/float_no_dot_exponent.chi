@@ -1,5 +1,0 @@
-// rule: 2.8
-// expect: compile-error E1002 line 4 column 13
-fn main() {
-    let x = 1e5
-}

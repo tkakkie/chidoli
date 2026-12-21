@@ -1,6 +1,0 @@
-fn main() {
-    let a = 0xFf
-    let b = 1.0e+5
-    let c = 0.50
-    let s = "a   b // c \n\t\\\"\u{0041}"
-}

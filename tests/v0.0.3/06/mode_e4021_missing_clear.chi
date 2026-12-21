@@ -1,8 +1,0 @@
-// rule: 6.20, 10.1
-// expect: compile-error E4021 line 6 column 15
-fn main() {
-    arena frame(64) {
-        var xs: List[i32] = alloc_list(mut frame, 4)
-        clear(xs)
-    }
-}

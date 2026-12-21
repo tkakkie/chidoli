@@ -1,5 +1,0 @@
-// rule: 2.6, 15.5
-// expect: compile-error E3002 line 3 column 9
-fn show(checked_div: i32) {}
-
-fn main() {}

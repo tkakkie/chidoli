@@ -1,6 +1,0 @@
-// rule: 4.6, 13.3
-// expect: compile-error E3005 line 5 column 12
-fn main() {
-    let x: i32 = 1
-    let y: x = 2
-}

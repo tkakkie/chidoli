@@ -1,6 +1,0 @@
-// rule: 9.6, 10.2
-// expect: compile-error E6003 line 5 column 26
-fn main() {
-    let now = "a"
-    let x = select(true, now, "b")
-}

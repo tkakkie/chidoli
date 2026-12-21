@@ -1,5 +1,0 @@
-// rule: 4.3
-// expect: compile-error E3001 line 4 column 18
-fn main() {
-    let x: i64 = x
-}

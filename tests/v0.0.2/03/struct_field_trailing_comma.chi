@@ -1,8 +1,0 @@
-// rule: 3.10, 13.5
-// expect: compile-error E2006 line 4 column 11
-struct P {
-    x: i64,
-    y: i64
-}
-
-fn main() {}

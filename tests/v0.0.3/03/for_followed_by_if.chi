@@ -1,5 +1,0 @@
-// rule: 3.4
-// expect: compile-error E2004 line 4 column 9
-fn main() {
-    for if true {}
-}

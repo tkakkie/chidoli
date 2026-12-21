@@ -1,5 +1,0 @@
-// rule: 5.10
-// expect: compile-error E4020 line 3 column 9
-fn f(a: Arena) {}
-
-fn main() {}

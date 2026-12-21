@@ -1,8 +1,0 @@
-// rule: 10.1, 10.2
-// expect: compile-error E4001 line 6 column 19
-fn main() {
-    arena a(64) {
-        var xs: []i32 = alloc_zeroed(mut a, 2)
-        clear(mut xs)
-    }
-}

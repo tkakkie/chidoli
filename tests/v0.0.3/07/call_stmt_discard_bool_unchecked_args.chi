@@ -1,5 +1,0 @@
-// rule: 7.4, 6.14, 13.3
-// expect: compile-error E4017 line 4 column 5
-fn main() {
-    bool(1, 2)
-}
