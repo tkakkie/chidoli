@@ -50,6 +50,7 @@ each must do and where they must agree.
 | [18. Recording and replaying a run](18-record-and-replay.md) |
 | [19. External functions in C](19-external-functions-in-c.md) |
 | [20. Pools](20-pools.md) |
+| [21. Structures of arrays](21-structures-of-arrays.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |

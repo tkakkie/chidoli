@@ -81,7 +81,7 @@ arguments and then, in this order:
 
 1. stop with **R0501** if `n` is negative;
 2. compute the start, `used` rounded up to a multiple of the alignment of
-   `E`, and the end, start + `n` × the size of `E` (5.5);
+   `E`, and the end, start + `n` × the size of `E` (5.5; for `soa []E` see 21.6);
 3. stop with **R0503** if the end is greater than the capacity;
 4. set `used` to the end and write the elements.
 

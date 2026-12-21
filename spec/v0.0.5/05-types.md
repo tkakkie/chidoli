@@ -87,6 +87,7 @@ way:
 | `[N]T`, N > 0 | N × size(T) | align(T) |
 | `[0]T` | 1 | 1 |
 | struct | see below | largest field alignment |
+| `soa [N]T` | see 21.2 | see 21.2 |
 | union, `Option[T]`, `Result[T, E]` | see below | the larger of 4 and the largest payload alignment |
 | distinct type | as the type after `distinct` | the same |
 | `Handle[T]` | 12 | 4 |
@@ -153,6 +154,7 @@ a call, in an array (6.20).
 - `List[T]` is a list: a fixed capacity, and a length from 0 to that capacity.
   Its elements are the first ones, as many as its length.
 
+- `soa []T` is a column slice: a slice whose elements are stored by column (21.1).
 - `str` is a string: a fixed number of bytes that are always valid UTF-8
   (5.12) and never change.
 
@@ -196,7 +198,7 @@ Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 `var o: Option[World]` at `World`.
 
 **5.11** A view type and a managed type have a size of their own, used by 11.3 and 14.3
-only, and for a pool struct also by 5.6: 16 bytes for `[]T` and `str`, 24 for `List[T]`, 40 for
+only, and for a pool struct also by 5.6: 16 bytes for `[]T`, `soa []T` and `str`, 24 for `List[T]`, 40 for
 `Pool[T]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The
 elements are not part of it.
