@@ -1046,7 +1046,7 @@ expect 2 "as-app: gh api refuses a comment from standard input" run_a $A "$tw" -
 none "nothing posted by a refused comment"
 expect 120 "as-app: no comment without an App token" run_a env APP_FAIL=1 $A "$tw" -- comment 7 "$tmp/good"
 none "nothing posted without an App token"
-run_a $A "$tw" -- gh pr create --title $'two\nlines' --body '' --body-file - < "$tmp/good" > /dev/null 2>&1 || true
+expect 0 "as-app: another write runs" run_a $A "$tw" -- gh pr create --title $'two\nlines' --body '' --body-file - < "$tmp/good"
 { printf '%s|' pr create --title $'two\nlines' --body '' --body-file -; cat "$tmp/good"; } | cmp -s - "$GH_LOG" && ok "as-app: another write keeps its arguments and its input" || bad "as-app: another write keeps its arguments and its input"
 # A stub git logs a push and the credentials its options give.
 cat > "$tmp/bin/git" <<'STUB'

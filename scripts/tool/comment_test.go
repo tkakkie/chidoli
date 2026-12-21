@@ -21,6 +21,7 @@ func TestTallyForms(t *testing.T) {
 		"Tally: decision review, round 3, codex gpt-6.3-astra" + sums,
 		"Tally: tier M, copilot: 12 comments; fixed 10, issue 2, won't fix 0",
 		"Tally: tier M, copilot: 0 comments; fixed 0, issue 0, won't fix 0",
+		"Tally: decision review, round 100, codex m: 10000 blocking, 0 non-blocking, 0 nit; fixed 10000, issue 0, won't fix 0",
 	} {
 		body := "Answers.\n\n```text\n" + goodTally + "\n```\n" + line
 		if err := checkBody(body, true); err != nil {
@@ -60,6 +61,8 @@ func TestTallyRefused(t *testing.T) {
 		{strings.Replace(goodTally, "fixed 1", "fixed 01", 1), "forms"},
 		{strings.Replace(goodTally, "won't", "won\u2019t", 1), "forms"},
 		{strings.Split(goodTally, ";")[0], "forms"},
+		{"Tally: tier M, copilot: 4294967296 comments; fixed 4294967296, issue 0, won't fix 0", "out of range"},
+		{goodTally + "\n" + strings.Replace(goodTally, "tier M", "tier X", 1), "forms"}, // after a good one
 		{"Tally: tier M, round 1, copilot: 0 comments; fixed 0, issue 0, won't fix 0", "forms"},
 		{"Tally:", "forms"},
 		{goodTally + " ", "forms"},
@@ -78,7 +81,7 @@ func TestTallyRefused(t *testing.T) {
 		{goodTally + "\xff", "UTF-8"},
 		{goodTally + "\x00", "UTF-8"},
 	} {
-		err := checkBody("Answers.\n"+goodTally+"\n"+c.line, true)
+		err := checkBody("Answers.\n"+c.line, true)
 		if err == nil || !strings.Contains(err.Error(), c.reason) {
 			t.Errorf("%q: %v, want %q", c.line, err, c.reason)
 		}
@@ -136,6 +139,10 @@ func TestGhArgs(t *testing.T) {
 		{[]string{"pr", "close", "7", "-dc", "x"}, []string{"pr", "close", "7", "--delete-branch=true", "--comment=x"}},
 		{[]string{"issue", "close", "7", "--reason", "not planned"}, []string{"issue", "close", "7", "--reason=not planned"}},
 		{[]string{"api", replies, "-f", "body=@plain"}, []string{"api", replies, "--raw-field=body=@plain"}},
+		{[]string{"api", replies, "-f", "body={branch} :repo"}, []string{"api", replies, "--raw-field=body={branch} :repo"}},
+		{[]string{"api", replies, "-F", "body={id} at 10:30"}, []string{"api", replies, "--field=body={id} at 10:30"}},
+		{[]string{"api", "repos/{owner}/{repo}/issues/7/comments", "-f", "body=x"}, []string{"api", "repos/{owner}/{repo}/issues/7/comments", "--raw-field=body=x"}},
+		{[]string{"api", "graphql", "-F", "number=7", "-f", "_x1=y"}, []string{"api", "graphql", "--field=number=7", "--raw-field=_x1=y"}},
 		{[]string{"api", "-X", "PATCH", "repos/o/r/issues/comments/9", "-Fbody=@plain", "--jq", ".id"},
 			[]string{"api", "repos/o/r/issues/comments/9", "--method=PATCH", "--field=body=@" + copied, "--jq=.id"}},
 	} {
@@ -163,6 +170,8 @@ func TestGhArgs(t *testing.T) {
 		{"api", "-X", "DELETE", "repos/o/r/issues/comments/9"},
 		{"api", "--paginate", "repos/o/r/issues/7/comments?per_page=100", "--jq", ".[]"},
 		{"api", "-X", "get", "repos/o/r/issues/7/comments", "-f", "since=x"},
+		{"api", "repos/o/r/branches/{branch}"},
+		{"api", "-X", "PATCH", "repos/o/r/issues/7", "-F", "title={branch}"},
 	} {
 		if got, err := ghArgs(copies, false, args); err != nil || !slices.Equal(got, args) {
 			t.Errorf("%q: %q, %v", args, got, err)
@@ -229,6 +238,17 @@ func TestGhArgsRefused(t *testing.T) {
 		{"not a listed", []string{"api", "graphql", "-f", "query=mutation{addComment(input:{body:\"x\"})}"}},
 		{"not a listed", []string{"api", "/graphql", "-f", "query=mutation{addPullRequestReviewThreadReply(input:$i)}"}},
 		{"not a listed", []string{"api", "graphql", "-F", "query=@query"}},
+		// What gh would put together or fill in after the check.
+		{"plain field", []string{"api", "graphql", "-f", "query[]=mutation{addCom", "-f", "query[]=ment(input:{})}"}},
+		{"plain field", []string{"api", "graphql", "-F", "query[a]=x"}},
+		{"plain field", []string{"api", "graphql", "-f", "=x"}},
+		{"fill in", []string{"api", "graphql", "-F", "query=mutation{add{branch}(input:{})}"}},
+		{"fill in", []string{"api", "graphql", "-F", "query=mutation{add:branch(input:{})}"}},
+		{"fill in", []string{"api", replies, "-F", "body={branch}: tier M"}},
+		{"fill in", []string{"api", replies, "-F", "body=x {owner}"}},
+		{"fill in", []string{"api", replies, "--field=body=:repo"}},
+		{"placeholder", []string{"api", "repos/o/r/issues/7/{branch}", "-f", "body=" + goodTally}},
+		{"placeholder", []string{"api", "repos/o/r/issues/7/:branch", "-f", "body=" + goodTally}},
 		{"not a listed", []string{"discussion", "comment", "7", "-b", "x"}},
 		// Flags that are not listed.
 		{"listed flag", []string{"pr", "comment", "7", "--editor"}},

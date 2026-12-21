@@ -23,7 +23,7 @@ import (
 // forms below. Anything else is printed as it came.
 
 const (
-	count      = `(0|[1-9][0-9]{0,3})`
+	count      = `(0|[1-9][0-9]*)`
 	reviewer   = `(?:codex|claude-code session|claude-code subagent|antigravity) [a-z0-9][a-z0-9.-]*(?: high)?`
 	answers    = `; fixed ` + count + `, issue ` + count + `, won't fix ` + count + `$`
 	tallyForms = `
@@ -35,7 +35,7 @@ where <reviewer> is codex, claude-code session, claude-code subagent or antigrav
 )
 
 var (
-	reviewTally = regexp.MustCompile(`^Tally: (?:tier [DMH], (?:round [12]|extra review)|decision review, round [1-9][0-9]?), ` +
+	reviewTally = regexp.MustCompile(`^Tally: (?:tier [DMH], (?:round [12]|extra review)|decision review, round [1-9][0-9]*), ` +
 		reviewer + `: ` + count + ` blocking, ` + count + ` non-blocking, ` + count + ` nit` + answers)
 	copilotTally = regexp.MustCompile(`^Tally: tier [DMH], copilot: ` + count + ` comments` + answers)
 	// A line meant as a Tally: line, whatever its case, quoting or invisible
@@ -45,6 +45,11 @@ var (
 	word      = regexp.MustCompile(`^[a-z][a-z-]*$`)
 	// The GraphQL mutations that write a comment or a review; not
 	// resolveReviewThread or minimizeComment.
+	// What gh fills in, from the checkout, in an endpoint and in the value of
+	// --field, but not in a file or in --raw-field.
+	filledIn        = regexp.MustCompile("\\{(?:owner|repo|branch)\\}|:(?:owner|repo|branch)\\b")
+	filledName      = regexp.MustCompile("\\{branch\\}|:branch\\b")
+	plainField      = regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$")
 	commentMutation = regexp.MustCompile(`(?i)\b(?:add|create|update|submit|dismiss)\w*(?:comment|review|thread|reply)`)
 )
 
@@ -167,6 +172,9 @@ func (b *bodies) api(args []string) ([]string, error) {
 	if endpoint, err = url.PathUnescape(endpoint); err != nil {
 		return nil, err
 	}
+	if method != "GET" && method != "HEAD" && filledName.MatchString(endpoint) {
+		return nil, errors.New("gh api: the endpoint of a write must not name the branch by a placeholder; write it out")
+	}
 	graphql, comment := false, false
 	for _, part := range strings.Split(endpoint, "/") {
 		switch strings.ToLower(part) {
@@ -190,12 +198,18 @@ func (b *bodies) api(args []string) ([]string, error) {
 			continue
 		}
 		key, value, _ := strings.Cut(f.value, "=")
+		// gh builds a value from parts under names such as query[].
+		if graphql && !plainField.MatchString(key) {
+			return nil, fmt.Errorf("gh api graphql: %q is not a plain field name", key)
+		}
 		if path, isFile := strings.CutPrefix(value, "@"); isFile && f.name == "field" {
 			var copied string
 			if value, copied, err = b.read(path, comment); err != nil {
 				return nil, err
 			}
 			flags[i].value = key + "=@" + copied
+		} else if f.name == "field" && filledIn.MatchString(value) {
+			return nil, fmt.Errorf("gh api: gh would fill in a placeholder in the field %q; use --raw-field", key)
 		} else if comment {
 			if err := checkBody(value, b.tally); err != nil {
 				return nil, err
@@ -274,9 +288,9 @@ func checkTally(line string) error {
 	if m == nil {
 		return fmt.Errorf("%q has none of the forms of a Tally: line:%s", line, tallyForms)
 	}
-	var found, answered int
+	var found, answered uint64
 	for i, s := range m[1:] {
-		n, err := strconv.Atoi(s)
+		n, err := strconv.ParseUint(s, 10, 32)
 		if err != nil {
 			return err
 		}

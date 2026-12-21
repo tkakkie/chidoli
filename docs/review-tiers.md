@@ -154,8 +154,8 @@ Each `found-in-review` issue names where it came from on its first line:
 
 ## Records
 
-Each comment that answers a review round or a decision review ends with one
-line per reviewer and model, with the tier that run had. The App adds one
+Each comment that answers a review round (with the tier that run had) or a
+decision review ends with one line per reviewer and model. The App adds one
 comment after answering Copilot and resolving its threads. The forms:
 
 ```text
