@@ -245,12 +245,14 @@ fn f(x: i64, y: i64) -> i64 {
 	code := string(raw)
 	for _, tc := range cases {
 		_, rest, found := strings.Cut(code, " chdu_"+tc.name+"(void) {\n")
-		body, _, ended := strings.Cut(rest, "\n}\n")
+		const end = "__builtin_unreachable(); }\n"
+		body, _, ended := strings.Cut(rest, end)
 		if !found || !ended {
 			t.Fatalf("missing body of %s", tc.name)
 		}
-		if got, want := len(body) > 1<<20, tc.name == "first"; got != want {
-			t.Fatalf("%s: body has %d bytes, want streamed = %t", tc.name, len(body), want)
+		bodyBytes := len(body) + len(end)
+		if got, want := bodyBytes > 1<<20, tc.name == "first"; got != want {
+			t.Fatalf("%s: body has %d bytes, want streamed = %t", tc.name, bodyBytes, want)
 		}
 		declared, used := make(map[string]bool), make(map[string]bool)
 		for _, match := range declaration.FindAllStringSubmatch(body, -1) {

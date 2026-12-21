@@ -131,7 +131,8 @@ type generator struct {
 	program check.Program
 	Recording
 	bodyState
-	fragment [cLineLimit]byte
+	fragment  [cLineLimit]byte
+	directive [32]byte
 	// Temporary names run across functions. Advance only after the final pass.
 	tempBase                                      int
 	typeNames                                     map[check.Type]string
@@ -194,8 +195,7 @@ func (g *generator) emit(at lexer.Position, format string, args ...any) {
 	if g.sourceLine == 0 {
 		fmt.Fprintf(g.code, "#line %d %s\n", at.Line, g.path)
 	} else if g.sourceLine != at.Line {
-		var buf [32]byte
-		directive := append(buf[:0], "#line "...)
+		directive := append(g.directive[:0], "#line "...)
 		directive = strconv.AppendInt(directive, int64(at.Line), 10)
 		directive = append(directive, '\n')
 		gap := at.Line - g.sourceLine
@@ -773,7 +773,6 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		// The checker has proved that control cannot reach this point.
 		g.emit(fn.Body.Close, "__builtin_unreachable();")
 	}
-	g.endLine()
 	g.emit(fn.Body.Close, "}")
 	g.endLine()
 	pass := g.bodyState

@@ -501,6 +501,115 @@ func scanSourceLines(t *testing.T, output, path string, visit func(int, string, 
 	}
 }
 
+// Rule 14.12. Both body passes start at the same source position.
+func TestCFunctionBodySourceLines(t *testing.T) {
+	const path = "body.chi"
+	const index = "fn index() -> i64 {\n    return 0\n}\n\n"
+	for _, test := range []struct {
+		name, prelude, params, body, storage string
+	}{
+		{name: "blank_line"},
+		{name: "blank_line_with_parameter", params: "value: i64"},
+		{
+			name: "live_mut", prelude: index,
+			body:    "    var items: [1][1]i64 = zeroed()\n    items[index()][index()] = 1\n",
+			storage: "void *volatile chd_mut[1];",
+		},
+		{
+			name: "live_ref", prelude: index,
+			body:    "    let items: [1][1]i64 = zeroed()\n    print(items[index()][index()])\n",
+			storage: "const void *volatile chd_ref[1];",
+		},
+		{
+			name: "shared_parameters", prelude: "fn consume(value: i64) {}\n\n",
+			body:    strings.Repeat("    consume(0)\n", 65),
+			storage: "chd_params_consume chdt_",
+		},
+	} {
+		for _, mode := range []string{"buffered", "streamed"} {
+			t.Run(test.name+"/"+mode, func(t *testing.T) {
+				streamed := mode == "streamed"
+				prefix := test.prelude + "fn probe(" + test.params + ") {\n"
+				signatureLine := strings.Count(prefix, "\n")
+				gap := "\n"
+				if test.storage != "" {
+					// Force a directive at the start of the body, even when streamed.
+					gap = strings.Repeat("\n", 20)
+				}
+				middle := "    print(91001)\n"
+				if streamed {
+					middle += strings.Repeat("    print(\""+strings.Repeat("a", 3072)+"\")\n", 360)
+				}
+				middle += test.body
+				start := signatureLine + len(gap) + 1
+				end := start + strings.Count(middle, "\n")
+				source := prefix + gap + middle + "    print(91002)\n}\n\nfn main() {}\n"
+
+				var out strings.Builder
+				_, diagnostic, err := Translate(parse(t, source), path, false, &out)
+				if diagnostic != nil || err != nil {
+					t.Fatalf("translate: %v, %v", diagnostic, err)
+				}
+				markers := []struct {
+					text       string
+					want, seen int
+				}{{"INT64_C(91001)", start, 0}, {"INT64_C(91002)", end, 0}}
+				var storageFound bool
+				scanSourceLines(t, out.String(), path, func(line int, code string, _ bool) {
+					if line == signatureLine && test.storage != "" && strings.Contains(code, test.storage) {
+						storageFound = true
+					}
+					for i := range markers {
+						marker := &markers[i]
+						if count := strings.Count(code, marker.text); count != 0 {
+							if line != marker.want {
+								t.Errorf("%s maps to source line %d, want %d", marker.text, line, marker.want)
+							}
+							marker.seen += count
+						}
+					}
+				})
+				if test.storage != "" && !storageFound {
+					t.Errorf("missing %q on signature line %d", test.storage, signatureLine)
+				}
+				for _, marker := range markers {
+					if marker.seen != 1 {
+						t.Fatalf("found %d copies of %s, want 1", marker.seen, marker.text)
+					}
+				}
+				bodyBytes := strings.Index(out.String(), markers[1].text) - strings.Index(out.String(), markers[0].text)
+				if bodyBytes <= 0 || (bodyBytes > 1<<20) != streamed {
+					t.Errorf("%s body emitted %d bytes between markers (buffer limit is 1 MiB)", mode, bodyBytes)
+				}
+			})
+		}
+	}
+}
+
+func TestCFunctionLineBoundaries(t *testing.T) {
+	source := "fn value() -> i64 {\n    return 1\n}\n" +
+		strings.Repeat("\n", 20) + "fn main() {}\n"
+	var out strings.Builder
+	_, diagnostic, err := Translate(parse(t, source), "boundaries.chi", false, &out)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+
+	code := out.String()
+	for line := range strings.SplitSeq(code, "\n") {
+		if strings.Index(line, "#line ") > 0 {
+			t.Errorf("directive inside a physical C line: %q", line)
+		}
+	}
+	if !strings.Contains(code, "__builtin_unreachable(); }") {
+		t.Error("expected the unreachable statement and closing brace on the same C line")
+	}
+	functions, _, found := strings.Cut(code, cStart)
+	if !found || !strings.HasSuffix(functions, "}\n") {
+		t.Error("expected the last function to end with a newline before the runtime")
+	}
+}
+
 func TestCPackedSourceLines(t *testing.T) {
 	const path = "packed.chi"
 	const operands = 200
