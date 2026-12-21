@@ -190,9 +190,9 @@ it.
   comment, naming the decision needed, whenever it adds
   `ready-for-human`.
 - Claude Code's own time and tokens, for the orchestration session and
-  each of its subagents, from the usage records in its session transcripts
-  (`~/.claude/projects/`), where they can be read.
-- CI time of completed, not skipped `go` jobs, against
+  each of its subagents, from its session transcripts
+  (`~/.claude/projects/`), where readable.
+- CI time from the first test job's start to the last one's end, against
   [Keeping CI fast](workflow.md#keeping-ci-fast).
 
 Only the App's own comments and Copilot's are read, never other people's.
