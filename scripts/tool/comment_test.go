@@ -17,13 +17,15 @@ func TestTallyForms(t *testing.T) {
 		goodTally,
 		"Tally: tier D, round 2, antigravity gemini-4-carbon-medium" + sums,
 		"Tally: tier H, round 1, claude-code session opus-5.5" + sums,
-		"Tally: tier H, extra review, claude-code subagent opus-5.5 high" + sums,
+		"Tally: tier H, extra review, claude-code subagent opus-5.5 high" + sums + "; alone 0",
+		"Tally: tier H, round 2, claude-code subagent opus-5.5 high" + sums + "; alone 6",
 		"Tally: decision review, round 3, codex gpt-6.3-astra" + sums,
 		"Tally: tier M, copilot: 12 comments; fixed 10, issue 2, won't fix 0",
 		"Tally: tier M, copilot: 0 comments; fixed 0, issue 0, won't fix 0",
 		"Tally: decision review, round 100, codex m: 10000 blocking, 0 non-blocking, 0 nit; fixed 10000, issue 0, won't fix 0",
 	} {
-		body := "Answers.\n\n```text\n" + goodTally + "\n```\n" + line
+		first := strings.Replace(goodTally, "tier M", "decision review", 1)
+		body := "Answers.\n\n```text\n" + first + "\n```\n" + line
 		if err := checkBody(body, true); err != nil {
 			t.Errorf("%q: %v", line, err)
 		}
@@ -88,6 +90,50 @@ func TestTallyRefused(t *testing.T) {
 		}
 		if checkBody("Answers.\n"+c.line, false) == nil {
 			t.Errorf("%q is accepted in another comment", c.line)
+		}
+	}
+}
+
+func TestTallyAlone(t *testing.T) {
+	const (
+		one      = "Tally: tier H, round 1, codex m: 1 blocking, 1 non-blocking, 0 nit; fixed 2, issue 0, won't fix 0"
+		two      = "Tally: tier H, round 1, claude-code session m: 0 blocking, 0 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0"
+		later    = "Tally: tier H, round 2, codex m: 0 blocking, 0 non-blocking, 1 nit; fixed 1, issue 0, won't fix 0"
+		extra    = "Tally: tier H, extra review, codex m: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0"
+		decision = "Tally: decision review, round 1, codex m: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0"
+		copilot  = "Tally: tier H, copilot: 1 comments; fixed 1, issue 0, won't fix 0"
+	)
+	for _, c := range []struct {
+		lines  []string
+		reason string // "" if accepted
+	}{
+		{[]string{one}, ""},
+		{[]string{one + "; alone 2"}, ""}, // the other reviewer is in another comment
+		{[]string{one, later, decision, copilot}, ""},
+		{[]string{one, decision, decision, copilot, copilot}, ""},
+		{[]string{one + "; alone 0", two + "; alone 0", later}, ""},
+		{[]string{extra + "; alone 1"}, ""},
+		{[]string{one + "; alone 1", later, extra + "; alone 0"}, ""},
+		{[]string{one, two + "; alone 0"}, "line 2: a Tally: line of an extra review"},
+		{[]string{one + "; alone 1", two}, "line 3: a Tally: line of an extra review"},
+		{[]string{one, later, two}, "line 2: a Tally: line of an extra review"},
+		{[]string{one + "; alone 0", two + "; alone 0", one}, "line 4: a Tally: line of an extra review"},
+		{[]string{later, later + "; alone 0"}, "line 2: a Tally: line of an extra review"},
+		{[]string{extra}, "line 2: a Tally: line of an extra review"},
+		{[]string{strings.Replace(one, "fixed 2", "fixed 1", 1) + "; alone 1"}, "2 findings but 1 answers"},
+		{[]string{one + "; alone 3"}, "2 findings but 3 alone"},
+		{[]string{two + "; alone 1"}, "0 findings but 1 alone"},
+		{[]string{one + "; alone 4294967296"}, "out of range"},
+		{[]string{one + "; alone"}, "forms"},
+		{[]string{one + "; alone 01"}, "forms"},
+		{[]string{one + "; alone 1."}, "forms"},
+		{[]string{one + ", alone 1"}, "forms"},
+		{[]string{decision + "; alone 1"}, "forms"},
+		{[]string{copilot + "; alone 1"}, "forms"},
+	} {
+		err := checkBody("Answers.\n"+strings.Join(c.lines, "\n"), true)
+		if c.reason == "" && err != nil || c.reason != "" && (err == nil || !strings.Contains(err.Error(), c.reason)) {
+			t.Errorf("%q: %v, want %q", c.lines, err, c.reason)
 		}
 	}
 }
