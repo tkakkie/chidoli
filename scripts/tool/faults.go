@@ -42,6 +42,10 @@ import (
 // fresh copy, so nothing that a test leaves in one reaches the next. What a
 // test starts is stopped with it, if it stays in its process group; a run
 // that is itself killed (SIGKILL) needs scripts/tool supervise around it.
+// The faults: the condition of an if turned round; one side of && or || left
+// out; < and <=, > and >= swapped; a call, an assignment (not :=), ++, --, a
+// send, a go or a defer left out as a whole statement; the error of a return
+// replaced by nil.
 type fault struct {
 	file        string // from the root of the repository, with slashes
 	line        int
@@ -80,6 +84,9 @@ func faults(args []string, out io.Writer) (int, error) {
 	if !filepath.IsLocal(pkg) {
 		return 2, fmt.Errorf("%s is not inside this directory", pkg)
 	}
+	if err := noLink(pkg); err != nil {
+		return 2, err
+	}
 	var all []fault
 	seen := map[string]bool{}
 	for _, a := range f.Args()[1:] {
@@ -91,10 +98,8 @@ func faults(args []string, out io.Writer) (int, error) {
 			return 2, fmt.Errorf("%s is given twice", name)
 		}
 		seen[name] = true
-		if real, err := filepath.EvalSymlinks(name); err != nil {
+		if err := noLink(name); err != nil {
 			return 2, err
-		} else if real != filepath.Clean(name) {
-			return 2, fmt.Errorf("%s is reached through a link", name)
 		}
 		src, err := os.ReadFile(name)
 		if err != nil {
@@ -132,6 +137,15 @@ func faults(args []string, out io.Writer) (int, error) {
 	fmt.Fprintf(out, "%d faults: %d noticed, %d unnoticed, %d not built, %d unclear; %d s\n", len(all),
 		ends[noticed], ends[unnoticed], ends[notBuilt], ends[unclear], int(time.Since(start).Seconds()))
 	return 0, nil
+}
+
+// noLink refuses a path that a link is part of: its copy could lead out.
+func noLink(path string) error {
+	real, err := filepath.EvalSymlinks(path)
+	if err == nil && real != filepath.Clean(path) {
+		err = fmt.Errorf("%s is reached through a link", path)
+	}
+	return err
 }
 
 func (x fault) String() string {
@@ -344,7 +358,8 @@ func tryFaults(ctx context.Context, all []fault, pkg, match string, limit time.D
 }
 
 // copyRepository copies the files that git tracks or would add. It writes
-// through root, which no link in the copy leads out of.
+// through root, which no link in the copy leads out of, and refuses a link
+// that does, since a test could write through it.
 func copyRepository(root *os.Root) error {
 	list, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
 	if err != nil {
@@ -369,6 +384,9 @@ func copyRepository(root *os.Root) error {
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
 			link, err := os.Readlink(name)
+			if err == nil && !filepath.IsLocal(filepath.Join(filepath.Dir(name), link)) || filepath.IsAbs(link) {
+				err = fmt.Errorf("%s links to %s, outside the repository", name, link)
+			}
 			if err == nil {
 				err = root.Symlink(link, name)
 			}
@@ -431,8 +449,8 @@ func (c faultCopy) prepare(path string, x *fault) error {
 }
 
 var (
-	failedTest  = regexp.MustCompile(`^\s*--- FAIL: (\S+)`)
-	passedTest  = regexp.MustCompile(`(?m)^--- PASS: `)
+	failedTest  = regexp.MustCompile(`^\x16?\s*--- FAIL: (\S+)`)
+	passedTest  = regexp.MustCompile(`(?m)^\x16--- PASS: `) // so marked by -test.v=test2json
 	failMessage = regexp.MustCompile(`^\s+\S+_test\.go:\d+: `)
 	crash       = regexp.MustCompile(`(?m)^(?:panic|fatal error): .*`)
 )
@@ -490,7 +508,7 @@ func (c faultCopy) test(path string, first bool) (end, detail string) {
 	}
 	args := []string{"-test.run", c.match, "-test.count=1", "-test.timeout=0", "-test.failfast"}
 	if first {
-		args = append(args, "-test.v")
+		args = append(args, "-test.v=test2json")
 	}
 	output, err = runLimited(c.ctx, dir, c.limit, program, args...)
 	switch {

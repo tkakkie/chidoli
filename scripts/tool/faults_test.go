@@ -292,6 +292,7 @@ func TestFaultsRefused(t *testing.T) {
 		{"a package that does not build", good, header + "func TestF(t *testing.T) { g() }\n", []string{"p", "p/p.go"}, 1, "without a fault: not built: ./p_test.go:5:28: undefined: g"},
 		{"no test that matches", good, header + "func TestF(t *testing.T) { f(1) }\n", []string{"-run", "Other", "p", "p/p.go"}, 1, "without a fault: unclear: no test that matches ran and passed"},
 		{"only a skipped test", good, header + "func TestF(t *testing.T) { t.Skip() }\n", []string{"p", "p/p.go"}, 1, "without a fault: unclear: no test that matches ran and passed"},
+		{"a skipped test that prints a pass", good, header + "func TestF(t *testing.T) { println(\"--- PASS: TestF\"); t.Skip() }\n", []string{"p", "p/p.go"}, 1, "without a fault: unclear: no test that matches ran and passed"},
 		{"a pattern for subtests", good, header, []string{"-run", "Test[A/B]", "p", "p/p.go"}, 2, "with a slash"},
 		{"no place", good, header, []string{"p", "p/p.go:1"}, 1, "no place for a fault"},
 		{"a file given twice", good, header, []string{"p", "p/p.go:1", "./p/p.go:3"}, 2, "given twice"},
@@ -360,29 +361,31 @@ func TestRunLimitedEndsChildren(t *testing.T) {
 func TestCopyRepository(t *testing.T) {
 	dir := faultyRepository(t, "package p\n", "package p\n")
 	outside := t.TempDir()
-	os.WriteFile(filepath.Join(outside, "file"), []byte("outside"), 0o644)
-	os.MkdirAll("gone", 0o755)
-	os.WriteFile("gone/file", []byte("tracked"), 0o644)
-	os.WriteFile("kept", []byte("deleted"), 0o644)
+	must := func(errs ...error) {
+		t.Helper()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.WriteFile(filepath.Join(outside, "file"), []byte("outside"), 0o644),
+		os.MkdirAll("gone", 0o755), os.WriteFile("gone/file", []byte("tracked"), 0o644),
+		os.WriteFile("kept", []byte("deleted"), 0o644))
 	if out, err := exec.Command("git", "add", "-f", ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	os.Remove("kept")
-	os.RemoveAll("gone")
-	if err := errors.Join(os.Symlink(outside, "gone"), os.Symlink(filepath.Join(dir, "p/p.go"), "p/link.go")); err != nil {
-		t.Fatal(err)
+	must(os.Remove("kept"), os.RemoveAll("gone"), os.Symlink("p", "gone"), os.Symlink("p.go", "p/link.go"),
+		os.WriteFile("p/file", []byte("other"), 0o644))
+	copyTo := func() (string, error) {
+		to := t.TempDir()
+		root, err := os.OpenRoot(to)
+		must(err)
+		defer root.Close()
+		return to, copyRepository(root)
 	}
-	to := t.TempDir()
-	root, err := os.OpenRoot(to)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	if err := copyRepository(root); err != nil {
-		t.Fatal(err)
-	}
-	if data, _ := os.ReadFile(filepath.Join(outside, "file")); string(data) != "outside" {
-		t.Errorf("a file outside is now %q", data)
+	to, err := copyTo()
+	must(err)
+	if data, _ := os.ReadFile(filepath.Join(to, "p/file")); string(data) != "other" {
+		t.Errorf("a file written through a link is now %q", data)
 	}
 	if data, _ := os.ReadFile(filepath.Join(to, "secret")); string(data) != "x" {
 		t.Errorf("a tracked file that is ignored: %q", data)
@@ -390,8 +393,17 @@ func TestCopyRepository(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(to, "kept")); err == nil {
 		t.Error("a deleted file is copied")
 	}
-	if status, _, err := runFaults(t, "p", "p/link.go"); status != 2 || err == nil || !strings.Contains(err.Error(), "through a link") {
-		t.Errorf("a link as the target: %d, %v", status, err)
+	for _, args := range [][]string{{"p", "p/link.go"}, {"gone", "p/p.go"}} {
+		if status, _, err := runFaults(t, args...); status != 2 || err == nil || !strings.Contains(err.Error(), "through a link") {
+			t.Errorf("%v: %d, %v", args, status, err)
+		}
+	}
+	for _, link := range []string{outside, filepath.Join(dir, "p/p.go"), "../../x"} {
+		must(os.Symlink(link, "p/out"))
+		if _, err := copyTo(); err == nil || !strings.Contains(err.Error(), "p/out links to "+link+", outside") {
+			t.Errorf("a link to %s: %v", link, err)
+		}
+		must(os.Remove("p/out"))
 	}
 }
 
