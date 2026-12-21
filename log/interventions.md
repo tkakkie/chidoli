@@ -42,3 +42,5 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-17 | — | judgment | Asked for a `human/` branch that changes `.github/workflows/labels.yml`, so that adding the role label no longer removes others such as `needs-human` (#253, A) |
 | 2026-12-17 | — | judgment | Approved #259 (the supervision of agent runs in Go) |
 | 2026-12-18 | — | judgment | Asked for this log to be brought up to date, with a larger size limit for it |
+| 2026-12-22 | v0.0.5 | judgment | Confirmed the syntax of v0.0.5 (#584, all seven questions A; D30), asking that the specification define the determinism of floating-point arithmetic and the borrow, exclusivity and escape rules of structures of arrays strictly |
+| 2026-12-22 | v0.0.5 | judgment | Chose A on #583: a `human/` branch makes `needs-go.sh` and `check-paths.sh` fail closed, with regression tests; other places of the same kind are looked at in an issue of their own |
