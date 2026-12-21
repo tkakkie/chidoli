@@ -835,8 +835,10 @@ func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr t
 	if relPath != "" {
 		for _, want := range errs {
 			if helpPartialCodes[want.code] {
-				if b, err := os.ReadFile(filepath.FromSlash(relPath)); err == nil {
-					src = b
+				// A test of the runner can name a program that does not exist.
+				src, err = os.ReadFile(filepath.FromSlash(relPath))
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					return err
 				}
 				break
 			}
