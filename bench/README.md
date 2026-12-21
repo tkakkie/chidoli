@@ -9,26 +9,19 @@ decision D19).
 
 ## Layout
 
-- `bench/benchutil`: Shared helpers for repo root, building the compiler, and
-  host/toolchain info.
+- `bench/benchutil`: Shared helpers for repo root, compiler build, and host info.
 - `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
   layout (`Program`, `LongFunction`, `LateError`, `AppendixA`–`AppendixD`,
-  `AppendixCLink`, and `Measure`).
+  `AppendixCLink`, `Measure`).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
-  suite, and prints a Markdown report on stdout.
-- `bench/compiletime/smoke_test.go`: Fast compile-time smoke test run by
-  `go test ./...` (skipped with `-short`).
-- `bench/runtime`: Builds `chidoli` and the run-time workloads (`.chi`, checked
-  C, unchecked C) into a temp dir, runs each five times with rotating start
-  order, checks bit-for-bit checksum equality, and prints a Markdown report.
-  With `-accept`, runs five separate processes (each starting on a different
-  version) and evaluates D19 five-run medians.
-- `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, and
-  `_unchecked.c` sources plus `common.h`.
-- `bench/runtime/runtime_test.go`: Quick test (skipped with `-short`) checking
-  checksum equality across all three versions at small sizes.
-- `bench/runtime/accept_test.go`: Fast unit tests for D19 acceptance medians,
-  formatting, exit codes, and flag validation.
+  suite, and prints a Markdown report; `smoke_test.go` is skipped with `-short`.
+- `bench/runtime`: Builds `chidoli` and each workload (`.chi`, checked C,
+  unchecked C) at four code shifts, checks shifts and checksums, and prints a
+  Markdown report; `-accept` runs five processes for D19 medians. Tests:
+  `runtime_test.go` (skipped with `-short`), `accept_test.go`, `order_test.go`,
+  `align_test.go`.
+- `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
+  and `common.h`.
 
 Item 1, the front end's time and allocated bytes, comes from the compiler's own
 in-process benchmark `BenchmarkFrontEnd`, which `bench/compiletime` runs as a
@@ -56,13 +49,13 @@ go run ./bench/compiletime -baseline /path/to/earlier-checkout -json out.json -p
 # Scale time targets by calibration factor
 go run ./bench/compiletime -scale
 
-# Single run-time report (5 runs per version, alternating)
+# Single run-time report (1 repetition per place)
 go run ./bench/runtime
 
-# Change runs per version
+# Change repetitions per place
 go run ./bench/runtime -runs 3
 
-# D19 acceptance check (5 separate processes, unrounded median per workload)
+# D19 acceptance check (5 processes, 3 repetitions per place; about 15 minutes)
 go run ./bench/runtime -accept
 
 # Generator, compile-time smoke, and run-time tests
@@ -72,18 +65,16 @@ go test ./bench/...
 `go run ./bench/compiletime` flags:
 
 - `-runs N` (default `5`): number of timed runs after one warm-up.
-- `-baseline <dir>`: root of another checkout to compare against on timed items
-  (item 1 sub-benchmarks, 2a, 2b, item 3 builds, 5 warm), alternating versions
-  and start order. Item 1 compares median times per sub-benchmark (allocated
-  bytes are `recorded` only); if one sub-benchmark counts, the whole item is
-  measured again. Sub-benchmarks are compared only when both checkouts'
-  `bench/gen` outputs match by hash (from a program run through
-  `go run -overlay`, which writes nothing into the other checkout); otherwise
-  `no baseline (workload changed)`. A slowdown counts when
+- `-baseline <dir>`: root of another checkout to compare on timed items (1, 2a,
+  2b, 3, 5 warm), alternating versions and start order. Item 1 compares median
+  times per sub-benchmark (allocated bytes are `recorded` only); if one counts,
+  the whole item is re-measured. Sub-benchmarks compare only when `bench/gen`
+  hashes match (via `go run -overlay`, leaving the other checkout untouched);
+  otherwise `no baseline (workload changed)`. A slowdown counts when
   `current median - baseline median` exceeds 5% of the baseline median and twice
-  the larger IQR; a counting slowdown is re-measured once and is a regression
-  only if it counts again and both slowdowns are at least 10% of the baseline
-  median ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
+  the larger IQR; it is re-measured once and is a regression only if it counts
+  again and both slowdowns are at least 10% of the baseline median
+  ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
   Unbuildable or failing baseline items report `no baseline`.
 - `-scale`: multiply time targets (never item 4 ratios) by
   `calibration time / referenceCalibration`, and divide the throughput target
@@ -93,32 +84,27 @@ go test ./bench/...
   with stable item names, `missed_three_in_a_row`, and `confirm_on_reference` as
   JSON.
 - `-previous <file1>,<file2>`: two prior JSON reports (in any order). Items
-  missed in the current run and in both files go to "Missed three runs in a row"
-  and `missed_three_in_a_row` without changing the exit status, except
+  missed in the current run and both files go to "Missed three runs in a row"
+  and `missed_three_in_a_row` without changing exit status, except
   `1: Front-end time linearity (max growth/r)`, which goes to "Missed three runs
   in a row on a shared runner; to be checked on the reference machine" and
-  `confirm_on_reference`. A shared runner is not the D26 reference machine, so
-  such a miss is checked there, at the same commit with the same command and
-  medians of five, before it counts; the target itself does not change.
+  `confirm_on_reference` (a shared runner is not the D26 reference machine, so
+  such a miss is checked there at the same commit with the same command and
+  medians of five before it counts; the target does not change).
 
-The built `bench/compiletime` (`go run` itself exits `1`) exits `0`
-if every target is met (and no regression), `1` if any target is missed (the
-linearity of items 1 and 4 included, with or without `-baseline`), `3` on a
-reproduced regression, and `2` on invalid usage, unreadable or invalid
-`-previous` files, `-scale` with a zero reference, or a current-version
-measurement failure. Precedence is `2` over `3` over `1`.
-
-The built `bench/runtime` (`go run` itself exits `1`), in a single run, exits
-`0` if every workload could be measured and all checksums matched
-(even if a ratio is above its figure; a single run is informational only), and
-`2` on measurement failure, checksum mismatch, or invalid usage.
-
-With `-accept`, the built `bench/runtime` runs five separate benchmark
-processes (fixed by D19; `-accept` cannot be combined with `-runs`) and
-compares the unrounded median of the five ratios against each figure. It exits
-`0` if every binding target is met (including when a goal is
-missed), `1` if any binding target is missed, and `2` on measurement failure,
-checksum mismatch, or invalid usage.
+Exit codes (the built binary; `go run` itself exits `1`):
+- `bench/compiletime`: `0` all targets met (no regression), `1` target missed
+  (including items 1 and 4 linearity), `3` reproduced regression, `2` invalid
+  usage, bad `-previous`, `-scale` with zero reference, or measurement failure.
+  Precedence: `2` > `3` > `1`.
+- `bench/runtime` (single run): `0` all workloads measured and checksums matched
+  (informational only, even if a ratio exceeds its figure), `2` measurement
+  failure, checksum mismatch, or invalid usage.
+- `bench/runtime -accept` (5 separate processes, D19; cannot combine with
+  `-runs`): compares unrounded 5-run medians against each figure and records
+  each run's per-place medians (ns) and 5-run per-place ratios (record only);
+  `0` all binding targets met (even if a goal is missed), `1` any binding
+  target missed, `2` measurement failure, checksum mismatch, or invalid usage.
 
 ## Compile-time items
 
@@ -155,7 +141,7 @@ per-frame arena reuse (strings are not yet measured).
 | `particles_aos` | Appendix A particle update over `[count]Particle` (4 `f32` fields) | 1,000,000 | 1.05x | 1.10x |
 | `particles_soa` | Same particle update over four `[count]f32` arrays | 1,000,000 | 1.05x | 1.10x |
 | `integers` | Integer aggregation with checked `+`, `*`, and indexing | 500,000 | 1.05x | 1.50x |
-| `collision` | Pairwise float distance checks with bounce branches and hit counters | 1,000 | 1.05x | 1.50x |
+| `collision` | Pairwise float distance checks with bounce branches and hit counters | 2,000 | 1.05x | 1.50x |
 | `slices` | `axpy` and 3-point `smooth3` over two arena-allocated `[]f32` slices | 1,000,000 | 1.05x | 1.10x |
 | `handles` | Pseudo-random `get` lookups on a `Pool[Item]` with 25% stale handles (free and reused slots) | 400,000 | 1.05x | 1.50x |
 | `spawn` | Mass `remove` and `insert` of 25% of a `Pool[Entity]` in mixed slot order, then row update | 160,000 | 1.05x | 1.50x |
@@ -167,31 +153,43 @@ workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
 `1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
 missing a goal does not fail `-accept`, and the cause of each missed goal
 belongs in the acceptance pull request. A workload meets a figure when the
-unrounded median of five ratios, one from each of five separate runs of
-`bench/runtime`, is at most the figure on the idle reference machine (D19, D26).
+unrounded median of five ratios from five separate `bench/runtime` runs is at
+most the figure on the idle reference machine (D19, D26).
+
+Hot-loop timing depends on where the loop starts within a 64-byte code block
+(on `collision`, placement alone shifts either version by about 4 to 5%). Each
+version is built at four shifts (+0, +16, +32, +48 bytes) via a `-include`
+assembly pad (directly for C, via a `CC` wrapper for `chidoli build`). The
+symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
+four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
+fails (exit `2`). On ELF, the first function after the pad is checked instead
+(GCC aligns loops itself so they keep the same place). `-runs N` sets
+repetitions per place (default `1`, for a quick report; each of the five
+processes of `-accept` runs `3`, so that one disturbed run does not move a
+place's median); each repetition visits all four places
+and rotates which version starts. A version's figure is the arithmetic mean of
+its four per-place frame medians, and ratios divide those figures. This covers
+code placement only, not data or stack placement.
 
 On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions, so
-every frame time in the report is a whole number of microseconds. A ratio of
-two medians near 200 µs is therefore only exact to about 0.5%, and a ratio that
-close to its target can land on either side from run to run.
+every frame time is a whole number of microseconds. A frame time near 200 µs is
+therefore exact only to about 0.5% (this still holds for `integers`, `slices`,
+and `particles_soa`, though averaging four medians makes it somewhat finer).
+With `collision` at 2,000 bodies (~800 µs per frame), the 1 µs step is about
+0.12%.
 
 ### Differences between Chidoli and C baselines
 
-The C baselines are compiled with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
--ffp-contract=off -fno-finite-loops -pthread -lm` and execute their benchmark
-function on a `pthread` with a 64 MiB stack so arrays live on the thread stack
-just as in Chidoli. The following compiler-internal differences from section
-14.7 and 14.9 are not replicated in the hand-written C baselines:
+The C baselines compile with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
+-ffp-contract=off -fno-finite-loops -pthread -lm` and run on a 64 MiB `pthread`
+stack so arrays live on the thread stack as in Chidoli. Differences from
+sections 14.7 and 14.9 not replicated in C:
 
-- Flags used only for Chidoli's frame-size check (`-fstack-usage`,
-  `-mno-red-zone`, `-fno-optimize-sibling-calls`, `-fstack-clash-protection`)
-  are omitted from the C baseline compile command.
-- Chidoli's runtime installs a 256 MiB + 1 MiB thread stack with a guard region
-  and `SIGSEGV`/`SIGBUS` alternate-stack handler. For `slices` and `handles`,
-  where each measured frame calls helper functions, the checked C versions mark
-  those functions `__attribute__((noinline))` and perform the same `chd_used`
-  stack-budget check and counter update around each call (rules 11.3 and 14.7);
-  the others call no function of the program when timed. C helpers like
-  `pool_get` are built-ins, which check no budget.
-- Outside the timed region, Chidoli prints via the `write` system call (14.8),
-  while the C baselines use `printf`.
+- Frame-size flags (`-fstack-usage`, `-mno-red-zone`,
+  `-fno-optimize-sibling-calls`, `-fstack-clash-protection`) are omitted.
+- Chidoli installs a 256 MiB + 1 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
+  alt-stack handler. For `slices` and `handles`, checked C marks timed helpers
+  `__attribute__((noinline))` with the same `chd_used` stack-budget check
+  (11.3, 14.7); other workloads call no user function when timed, and built-in
+  helpers like `pool_get` check no budget.
+- Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

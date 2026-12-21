@@ -37,7 +37,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "particles_aos", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 	{name: "particles_soa", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 	{name: "integers", count: 500000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
-	{name: "collision", count: 1000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+	{name: "collision", count: 2000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "slices", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 	{name: "handles", count: 400000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "spawn", count: 160000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
@@ -46,13 +46,15 @@ var defaultWorkloads = []workloadSpec{
 }
 
 type versionStats struct {
-	mean    float64
-	median  float64
-	p95     float64
-	p99     float64
-	p999    float64
-	max     float64
-	peakRSS int64
+	mean         float64
+	median       float64
+	figure       float64
+	placeMedians [numPlaces]float64
+	p95          float64
+	p99          float64
+	p999         float64
+	max          float64
+	peakRSS      int64
 }
 
 type workloadResult struct {
@@ -103,8 +105,23 @@ func patchSource(src []byte, isC bool, count, warmup, measured int) ([]byte, err
 	return []byte(strings.Join(lines, "\n")), nil
 }
 
-func buildWorkload(compilerBin, cc, tmpDir string, w workloadSpec) ([3]string, error) {
-	var bins [3]string
+func buildWorkload(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlaces]string, error) {
+	bins, err := buildWorkloadUnchecked(compilerBin, cc, tmpDir, w)
+	if err != nil {
+		return bins, err
+	}
+	if err := verifyWorkloadShifts(bins, w.name); err != nil {
+		return bins, err
+	}
+	return bins, nil
+}
+
+func buildWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlaces]string, error) {
+	var bins [3][numPlaces]string
+	af, err := prepareAlignFiles(tmpDir, cc)
+	if err != nil {
+		return bins, err
+	}
 	files := [3]struct {
 		srcName string
 		outName string
@@ -128,20 +145,23 @@ func buildWorkload(compilerBin, cc, tmpDir string, w workloadSpec) ([3]string, e
 		if err := os.WriteFile(srcPath, patched, 0o644); err != nil {
 			return bins, err
 		}
-		outPath := filepath.Join(tmpDir, f.outName)
-		var cmd *exec.Cmd
-		if f.isC {
-			args := append([]string{"-I", tmpDir}, cFlags...)
-			args = append(args, "-o", outPath, srcPath)
-			cmd = exec.Command(cc, args...)
-		} else {
-			cmd = exec.Command(compilerBin, chidoliBuildArgs(srcPath, outPath)...)
+		for p, shift := range placeShifts {
+			outPath := filepath.Join(tmpDir, fmt.Sprintf("%s_p%d", f.outName, shift))
+			var cmd *exec.Cmd
+			if f.isC {
+				args := append([]string{"-I", tmpDir, "-include", af.padHeaders[p]}, cFlags...)
+				args = append(args, "-o", outPath, srcPath)
+				cmd = exec.Command(cc, args...)
+			} else {
+				cmd = exec.Command(compilerBin, chidoliBuildArgs(srcPath, outPath)...)
+				cmd.Env = withEnv(os.Environ(), "CC", af.ccWrappers[p])
+			}
+			cmd.Dir = tmpDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				return bins, fmt.Errorf("build %s (shift +%d): %v\n%s", f.srcName, shift, err, out)
+			}
+			bins[i][p] = outPath
 		}
-		cmd.Dir = tmpDir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return bins, fmt.Errorf("build %s: %v\n%s", f.srcName, err, out)
-		}
-		bins[i] = outPath
 	}
 	return bins, nil
 }
@@ -179,54 +199,77 @@ func runBinary(bin string, wantFrames int) ([]int64, string, int64, error) {
 	return frames, checksum, peakRSS, nil
 }
 
-func measureWorkload(bins [3]string, w workloadSpec, runs, offset int) (workloadResult, error) {
+func measureWorkload(bins [3][numPlaces]string, w workloadSpec, runs, offset int) (workloadResult, error) {
 	var res workloadResult
 	res.spec = w
-	var allFrames [3][]int64
+	var placeFrames [3][numPlaces][]int64
 	var maxRSS [3]int64
 	var wantChecksum string
 
 	for r := 0; r < runs; r++ {
-		for _, v := range runOrder(r, offset) {
-			frames, sum, rss, err := runBinary(bins[v], w.measured)
-			if err != nil {
-				return res, err
-			}
-			if wantChecksum == "" {
-				wantChecksum = sum
-			} else if sum != wantChecksum {
-				return res, fmt.Errorf("%s: checksum mismatch for %s on run %d: got %q, want %q",
-					w.name, versionNames[v], r+1, sum, wantChecksum)
-			}
-			allFrames[v] = append(allFrames[v], frames...)
-			if rss > maxRSS[v] {
-				maxRSS[v] = rss
+		for p := 0; p < numPlaces; p++ {
+			for _, v := range runOrder(r*numPlaces+p, offset) {
+				frames, sum, rss, err := runBinary(bins[v][p], w.measured)
+				if err != nil {
+					return res, err
+				}
+				if wantChecksum == "" {
+					wantChecksum = sum
+				} else if sum != wantChecksum {
+					return res, fmt.Errorf("%s: checksum mismatch for %s on run %d place +%d: got %q, want %q",
+						w.name, versionNames[v], r+1, placeShifts[p], sum, wantChecksum)
+				}
+				placeFrames[v][p] = append(placeFrames[v][p], frames...)
+				if rss > maxRSS[v] {
+					maxRSS[v] = rss
+				}
 			}
 		}
 	}
 
 	res.checksum = wantChecksum
 	for v := 0; v < 3; v++ {
-		res.stats[v] = computeStats(allFrames[v], maxRSS[v])
+		res.stats[v] = computeStats(placeFrames[v], maxRSS[v])
 	}
 	return res, nil
 }
 
-func computeStats(samples []int64, peakRSS int64) versionStats {
-	sorted := append([]int64(nil), samples...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+func computeStats(byPlace [numPlaces][]int64, peakRSS int64) versionStats {
+	var placeMedians [numPlaces]float64
+	var figSum float64
+	total := 0
+	for p := 0; p < numPlaces; p++ {
+		sorted := append([]int64(nil), byPlace[p]...)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+		placeMedians[p] = percentileNs(sorted, 0.50)
+		figSum += placeMedians[p]
+		total += len(byPlace[p])
+	}
+
+	all := make([]int64, 0, total)
+	for p := 0; p < numPlaces; p++ {
+		all = append(all, byPlace[p]...)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i] < all[j] })
 	var sum float64
-	for _, x := range sorted {
+	for _, x := range all {
 		sum += float64(x)
 	}
+	var mean, maxVal float64
+	if len(all) > 0 {
+		mean = sum / float64(len(all))
+		maxVal = float64(all[len(all)-1])
+	}
 	return versionStats{
-		mean:    sum / float64(len(sorted)),
-		median:  percentileNs(sorted, 0.50),
-		p95:     percentileNs(sorted, 0.95),
-		p99:     percentileNs(sorted, 0.99),
-		p999:    percentileNs(sorted, 0.999),
-		max:     float64(sorted[len(sorted)-1]),
-		peakRSS: peakRSS,
+		mean:         mean,
+		median:       percentileNs(all, 0.50),
+		figure:       figSum / float64(numPlaces),
+		placeMedians: placeMedians,
+		p95:          percentileNs(all, 0.95),
+		p99:          percentileNs(all, 0.99),
+		p999:         percentileNs(all, 0.999),
+		max:          maxVal,
+		peakRSS:      peakRSS,
 	}
 }
 
@@ -249,12 +292,12 @@ func chidoliBuildArgs(srcPath, outPath string) []string {
 	return []string{"build", srcPath, "-o", outPath, "--no-cache"}
 }
 
-// runOrder returns the order in which repetition r of a benchmark process
-// runs the three versions. The first version rotates from one repetition to
-// the next, and offset shifts the rotation, so that separate processes of
-// -accept start on different versions (D19). Every repetition runs each
-// version once.
-func runOrder(r, offset int) [3]int {
-	start := ((r+offset)%3 + 3) % 3
+// runOrder returns the order in which step (repetition*numPlaces + place)
+// of a benchmark process runs the three versions. The first version rotates
+// from one place to the next, and offset shifts the rotation, so that
+// separate processes of -accept start on different versions (D19). Every
+// place in every repetition runs each version once.
+func runOrder(step, offset int) [3]int {
+	start := ((step+offset)%3 + 3) % 3
 	return [3]int{start, (start + 1) % 3, (start + 2) % 3}
 }
