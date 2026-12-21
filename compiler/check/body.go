@@ -280,7 +280,7 @@ func (c *checker) assignment(n *ast.Assign) {
 	if left.known() {
 		want = left.typ
 	}
-	if left.known() && left.place() {
+	if !left.bad && left.place() {
 		_, simple := n.Target.(*ast.Name)
 		mutable := false
 		if left.local != nil {

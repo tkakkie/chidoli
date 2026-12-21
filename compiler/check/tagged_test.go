@@ -251,6 +251,7 @@ func TestMutNone(t *testing.T) {
 	for _, tt := range []struct{ name, head, statement, code string }{
 		{"option", "fn f(o: mut Option[i64]) {}\n\n", "f(mut @None)", "E5003"},
 		{"doubtful function", "fn f(o: mut Option[@Missing]) {}\n\n", "f(mut None)", "E3001"},
+		{"doubtful parameter type", "struct S {\n    x: @Missing\n}\n\nfn f(o: mut Option[S]) {}\n\n", "f(mut None)", "E3001"},
 		{"other type", "fn f(o: mut i64) {}\n\n", "f(mut @None)", "E4001"},
 		{"assignment", "", "@None = Some(1)", "E4009"},
 		{"append", "", "append(mut @None, 1)", "E4009"},
@@ -262,6 +263,46 @@ func TestMutNone(t *testing.T) {
 			_, d := analyzeAll(parse(t, source), nil)
 			if d == nil || d.Code != tt.code || d.Position != at || len(d.Rest) != 0 || d.More != 0 {
 				t.Fatalf("got %+v, want only %s at %v", d, tt.code, at)
+			}
+		})
+	}
+}
+
+func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
+	// Rules 8.3, 13.3 and 17.2. Mark any independent E5003 in the body.
+	const record = "struct S {\n    x: @Missing\n}\n\n"
+	const borrow = record + "fn g(a: ref S, b: mut S) {}\n\n"
+	const option = record + "fn f(o: mut Option[S]) {}\n\n"
+	const result = "fn h() -> @Missing {\n    return 1\n}\n\n"
+	for _, tt := range []struct{ name, head, body string }{
+		{"unknown length", "let n = @missing\n\nfn g(o: mut Option[[n]i64]) {}\n\n", "fn main() {\n    g(mut @None)\n}"},
+		{"ref parameter", borrow, "fn use(o: ref S) {\n    g(o, mut @o)\n}\n\nfn main() {}"},
+		{"value parameter", record, "fn use(o: S) {\n    @o = o\n}\n\nfn main() {}"},
+		{"mut parameter", record, "fn use(o: mut S) {\n    o = o\n}\n\nfn main() {}"},
+		{"let borrow", option, "fn main() {\n    let q: Option[S] = None\n    f(mut @q)\n}"},
+		{"var borrow", option, "fn main() {\n    var q: Option[S] = None\n    f(mut q)\n}"},
+		{"initialized let", result, "fn main() {\n    let c = h()\n    @c = 1\n}"},
+		{"var assignment", result, "fn main() {\n    var c = h()\n    c = 1\n}"},
+		{"uninitialized let", record, "fn main() {\n    let c: S\n    c = 1\n}"},
+		{"loop variable", result, "fn main() {\n    for i in 0..h() {\n        @i = 1\n    }\n}"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			head, first := marked(t, tt.head)
+			source := head + tt.body + "\n"
+			var second lexer.Position
+			if strings.Contains(source, "@") {
+				source, second = marked(t, source)
+			}
+			_, d := analyzeAll(parse(t, source), nil)
+			if d == nil || d.Code != "E3001" || d.Position != first || d.More != 0 {
+				t.Fatalf("got %+v, want E3001 at %v first", d, first)
+			}
+			if second.Line == 0 {
+				if len(d.Rest) != 0 {
+					t.Fatalf("unexpected diagnostics: %+v", d.Rest)
+				}
+			} else if len(d.Rest) != 1 || d.Rest[0].Code != "E5003" || d.Rest[0].Position != second {
+				t.Fatalf("got %+v after E3001, want only E5003 at %v", d.Rest, second)
 			}
 		})
 	}
