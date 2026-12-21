@@ -7,10 +7,11 @@ input. Games and simulations are the first targets.
 
 > **Status:** early and experimental. v0.0.4 is complete: single-file
 > programs of numbers, booleans, structs, fixed-size arrays, slices, lists,
-> strings, tagged unions, `Option`, `Result`, and pools reached through
-> handles compile and run, and they can call C functions that take and return
-> only numbers and `bool`. Slices, lists and strings cannot be stored in a
-> struct, and neither they nor pools can be returned from a function. The
+> strings, tagged unions, `Option`, `Result`, and pools whose elements are
+> reached through handles compile and run, and they can call C functions that
+> take and return only numbers and `bool`. Slices, lists and strings cannot be
+> stored in a struct; neither they nor pools, nor structs that hold pools, can
+> be returned from a function. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
 > everything may still change.
 
