@@ -28,6 +28,16 @@ func hasExtendedACL(f *os.File) (bool, error) {
 	})
 }
 
+func clearExtendedACL(f *os.File) error {
+	name := []byte(posixAccessACL + "\x00")
+	_, _, errno := syscall.Syscall(syscall.SYS_FREMOVEXATTR, f.Fd(), uintptr(unsafe.Pointer(&name[0])), 0)
+	runtime.KeepAlive(f)
+	if errno == 0 || errno == syscall.ENODATA {
+		return nil
+	}
+	return os.NewSyscallError("fremovexattr "+posixAccessACL, errno)
+}
+
 func readExtendedACL(f *os.File, readSize func(*os.File, string) (uintptr, bool, error),
 	readValue func(*os.File, string) ([]byte, bool, error)) (bool, error) {
 	size, present, err := readSize(f, posixAccessACL)
