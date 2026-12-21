@@ -25,19 +25,21 @@ import (
 const (
 	count      = `(0|[1-9][0-9]*)`
 	reviewer   = `(?:codex|claude-code session|claude-code subagent|antigravity) [a-z0-9][a-z0-9.-]*(?: high)?`
-	answers    = `; fixed ` + count + `, issue ` + count + `, won't fix ` + count + `$`
+	answers    = `; fixed ` + count + `, issue ` + count + `, won't fix ` + count
+	alone      = `(?:; alone ` + count + `)?$`
 	tallyForms = `
-  Tally: tier <D|M|H>, <round 1|round 2|extra review>, <reviewer> <model>[ high]: <n> blocking, <n> non-blocking, <n> nit; fixed <n>, issue <n>, won't fix <n>
-  Tally: decision review, round <n>, <reviewer> <model>[ high]: <the same>
+  Tally: tier <D|M|H>, <round 1|round 2|extra review>, <reviewer> <model>[ high]: <n> blocking, <n> non-blocking, <n> nit; fixed <n>, issue <n>, won't fix <n>[; alone <n>]
+  Tally: decision review, round <n>, <reviewer> <model>[ high]: <the same, without alone>
   Tally: tier <D|M|H>, copilot: <n> comments; fixed <n>, issue <n>, won't fix <n>
 where <reviewer> is codex, claude-code session, claude-code subagent or antigravity`
 	maxBody = 1 << 20
 )
 
 var (
-	reviewTally = regexp.MustCompile(`^Tally: (?:tier [DMH], (?:round [12]|extra review)|decision review, round [1-9][0-9]*), ` +
-		reviewer + `: ` + count + ` blocking, ` + count + ` non-blocking, ` + count + ` nit` + answers)
-	copilotTally = regexp.MustCompile(`^Tally: tier [DMH], copilot: ` + count + ` comments` + answers)
+	findings     = reviewer + `: ` + count + ` blocking, ` + count + ` non-blocking, ` + count + ` nit` + answers
+	reviewTally  = regexp.MustCompile(`^Tally: tier [DMH], (round [12]|extra review), ` + findings + alone)
+	decideTally  = regexp.MustCompile(`^Tally: decision review, round [1-9][0-9]*, ` + findings + `$`)
+	copilotTally = regexp.MustCompile(`^Tally: tier [DMH], copilot: ` + count + ` comments` + answers + `$`)
 	// A line meant as a Tally: line, whatever its case, quoting or invisible
 	// characters.
 	tallyLike = regexp.MustCompile("(?i)^[\\s\\p{Z}\\p{C}>*+_#~|`0-9.()-]*tally[\\s\\p{Z}\\p{C}*_`]*[:\uff1a]")
@@ -259,13 +261,17 @@ func (b *bodies) read(path string, check bool) (text, copied string, err error) 
 }
 
 // checkBody refuses a Tally: line, or, if tally is set, one that has none of
-// the forms or whose answers do not add up. It cannot tell that one is
-// missing.
+// the forms or whose answers do not add up, or that lacks its "alone": every
+// extra review has it, and every line of a round with more than one in body.
+// It cannot tell that a line is missing, or that a round has reviewers in
+// another comment.
 func checkBody(body string, tally bool) error {
 	if !utf8.ValidString(body) || strings.ContainsRune(body, 0) {
 		return errors.New("the text is not UTF-8")
 	}
 	others := otherEnds.MatchString(body)
+	rounds := map[string]int{} // review lines of each round
+	var single []tallyLine     // those without "alone"
 	for i, line := range strings.Split(otherEnds.ReplaceAllString(body, "\n"), "\n") {
 		if !tallyLike.MatchString(line) {
 			continue
@@ -276,37 +282,70 @@ func checkBody(body string, tally bool) error {
 		if others {
 			return errors.New("a text with a Tally: line must end its lines with a line feed alone")
 		}
-		if err := checkTally(line); err != nil {
+		round, alone, err := checkTally(line)
+		if err != nil {
 			return fmt.Errorf("line %d: %w", i+1, err)
+		}
+		if round != "" {
+			rounds[round]++
+			if !alone {
+				single = append(single, tallyLine{i + 1, round})
+			}
+		}
+	}
+	for _, l := range single {
+		if l.round == "extra review" || rounds[l.round] > 1 {
+			return fmt.Errorf(`line %d: a Tally: line of an extra review, or of a round with more than one reviewer, ends with "; alone <n>", the findings that no other reviewer had`, l.number)
 		}
 	}
 	return nil
 }
 
-func checkTally(line string) error {
-	m := reviewTally.FindStringSubmatch(line)
-	if m == nil {
-		m = copilotTally.FindStringSubmatch(line)
-	}
-	if m == nil {
-		return fmt.Errorf("%q has none of the forms of a Tally: line:%s", line, tallyForms)
+type tallyLine struct {
+	number int
+	round  string
+}
+
+// checkTally checks one line. It returns the round of a review ("" for a
+// decision review and for Copilot) and whether the line has "alone".
+func checkTally(line string) (round string, alone bool, err error) {
+	numbers := []string(nil)
+	only := ""
+	if m := reviewTally.FindStringSubmatch(line); m != nil {
+		round, numbers, only = m[1], m[2:len(m)-1], m[len(m)-1]
+	} else if m := decideTally.FindStringSubmatch(line); m != nil {
+		numbers = m[1:]
+	} else if m := copilotTally.FindStringSubmatch(line); m != nil {
+		numbers = m[1:]
+	} else {
+		return "", false, fmt.Errorf("%q has none of the forms of a Tally: line:%s", line, tallyForms)
 	}
 	var found, answered uint64
-	for i, s := range m[1:] {
+	for i, s := range numbers {
 		n, err := strconv.ParseUint(s, 10, 32)
 		if err != nil {
-			return err
+			return "", false, err
 		}
-		if i < len(m)-4 { // the last three are the answers
+		if i < len(numbers)-3 { // the last three are the answers
 			found += n
 		} else {
 			answered += n
 		}
 	}
 	if found != answered {
-		return fmt.Errorf("%q has %d findings but %d answers", line, found, answered)
+		return "", false, fmt.Errorf("%q has %d findings but %d answers", line, found, answered)
 	}
-	return nil
+	if only == "" {
+		return round, false, nil
+	}
+	n, err := strconv.ParseUint(only, 10, 32)
+	if err != nil {
+		return "", false, err
+	}
+	if n > found {
+		return "", false, fmt.Errorf("%q has %d findings but %d alone", line, found, n)
+	}
+	return round, true, nil
 }
 
 type flagUse struct {
