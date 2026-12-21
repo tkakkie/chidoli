@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -229,6 +230,8 @@ type gatePull struct {
 	MergedAt           time.Time `json:"merged_at"`
 	User               gateUser
 	Head, Base         gateBranch
+	Labels             []gateLabel
+	Milestone          *gateMilestone
 }
 
 type gateBranch struct {
@@ -238,10 +241,12 @@ type gateBranch struct {
 	}
 }
 
-// offers reports whether p is where the App offers a version for
-// acceptance: from a spec/ branch of repo to its main.
-func (p gatePull) offers(repo string) bool {
-	return p.State == "open" && p.User.app() && strings.HasPrefix(p.Head.Ref, "spec/") && p.Base.Ref == "main" &&
+// offers reports whether p is where the App offers version for acceptance:
+// from a spec/ branch of repo to its main. The label and the milestone are
+// read here again, as the list of issues is older.
+func (p gatePull) offers(repo, version string) bool {
+	return p.State == "open" && slices.Contains(p.Labels, gateLabel{"acceptance"}) &&
+		p.Milestone != nil && p.Milestone.Title == version && p.User.app() && strings.HasPrefix(p.Head.Ref, "spec/") && p.Base.Ref == "main" &&
 		p.Head.Repo != nil && p.Head.Repo.FullName == repo && p.Base.Repo != nil && p.Base.Repo.FullName == repo
 }
 
@@ -536,7 +541,7 @@ func (g *gate) search(holes, reviews []int) {
 func (g *gate) offer(open []int) {
 	var found []int
 	for _, n := range open {
-		if g.pull(n).offers(g.repo) {
+		if g.pull(n).offers(g.repo, g.version) {
 			found = append(found, n)
 		}
 	}

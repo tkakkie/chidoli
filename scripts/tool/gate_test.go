@@ -272,7 +272,7 @@ func TestGateSearch(t *testing.T) {
 // search for holes and to its fault.
 func (f gateFixture) addOffer(n int) {
 	f.add(inventory, fixtureIssue(n, "v1.11.0", "acceptance", "open", 0, `"pull_request":{}`))
-	f[fmt.Sprintf("pulls/%d", n)] = fmt.Sprintf(`{"number":%d,"state":"open","merged":false,"draft":true,"body":"Names #1 and #3.","user":{"login":"chidoli-agents[bot]"},"head":{"ref":"spec/accept","repo":{"full_name":"a/b"}},"base":{"ref":"main","repo":{"full_name":"a/b"}}}`, n)
+	f[fmt.Sprintf("pulls/%d", n)] = fmt.Sprintf(`{"number":%d,"state":"open","merged":false,"draft":true,"body":"Names #1 and #3.","labels":[{"name":"role: spec"},{"name":"acceptance"}],"milestone":{"title":"v1.11.0"},"user":{"login":"chidoli-agents[bot]"},"head":{"ref":"spec/accept","repo":{"full_name":"a/b"}},"base":{"ref":"main","repo":{"full_name":"a/b"}}}`, n)
 	f.add(holeTimeline, fixtureCross(n))
 	f.add(faultTimeline, fixtureCross(n))
 }
@@ -289,6 +289,10 @@ func TestGateOffer(t *testing.T) {
 	for _, tc := range []struct{ name, path, old, new string }{
 		{"author", "pulls/20", "chidoli-agents[bot]", "owner"},
 		{"branch", "pulls/20", "spec/accept", "impl/accept"},
+		{"longer prefix", "pulls/20", "spec/accept", "specimen/accept"},
+		{"label gone since", "pulls/20", `{"name":"acceptance"}`, `{"name":"other"}`},
+		{"version changed since", "pulls/20", `"milestone":{"title":"v1.11.0"}`, `"milestone":{"title":"v2.0.0"}`},
+		{"version gone since", "pulls/20", `"milestone":{"title":"v1.11.0"}`, `"milestone":null`},
 		{"fork", "pulls/20", `"ref":"spec/accept","repo":{"full_name":"a/b"}`, `"ref":"spec/accept","repo":{"full_name":"c/b"}`},
 		{"deleted fork", "pulls/20", `"ref":"spec/accept","repo":{"full_name":"a/b"}`, `"ref":"spec/accept","repo":null`},
 		{"base", "pulls/20", `"ref":"main"`, `"ref":"other"`},
@@ -310,6 +314,17 @@ func TestGateOffer(t *testing.T) {
 		f.check(t, true, 1, "FAIL #20 linked to #1 is open\n")
 		f.check(t, true, 1, "FAIL #21 linked to #1 is open\n")
 	})
+	t.Run("two that are not linked", func(t *testing.T) {
+		f := newOffer()
+		f.addOffer(21)
+		for _, n := range []int{20, 21} {
+			f.replace(holeTimeline, "["+fixtureCross(n)+"]", "")
+			f.replace(faultTimeline, "["+fixtureCross(n)+"]", "")
+		}
+		f.check(t, true, 1, "finished with 1 failures")
+		f.check(t, true, 1, "FAIL found 2 open acceptance pull requests for v1.11.0\n")
+		f.check(t, false, 0, "finished with 0 failures")
+	})
 	t.Run("another open pull request", func(t *testing.T) {
 		f := newOffer()
 		f.openPR(8, false)
@@ -318,6 +333,8 @@ func TestGateOffer(t *testing.T) {
 	t.Run("a fault still needs its merged fix", func(t *testing.T) {
 		f := newOffer()
 		f.replace(faultTimeline, fixtureCross(4), "")
+		// Not linked to the search, whose pull requests never count as a fix.
+		f.replace(holeTimeline, "["+fixtureCross(20)+"]", "")
 		f.replace("pulls/20", "Names #1 and #3.", "Fixes #3.")
 		f.check(t, true, 1, "#3 has no merged fix")
 	})
