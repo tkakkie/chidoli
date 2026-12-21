@@ -397,12 +397,17 @@ func TestRandomGeneratorProperties(t *testing.T) {
 						stopKinds[k].Add(1)
 					}
 				}
-				if stats[i].cov[covRecFinite] > 0 && code == "" {
-					wantLine := fmt.Sprintf("\n%d\n", stats[i].recFinWant)
-					if !strings.Contains("\n"+res.stdout, wantLine) {
-						t.Errorf("seed=1 index=%d: finite recursion expected result %d not found in stdout\nstdout:\n%s\nprogram:\n%s",
+				// The marker shows that the call was reached, also in a program that
+				// stops later.
+				if stats[i].cov[covRecFinite] > 0 {
+					_, rest, reached := strings.Cut("\n"+res.stdout, "\n"+recFinMarker+"\n")
+					switch {
+					case !reached && code == "":
+						t.Errorf("seed=1 index=%d: the finite recursion was not reached\nprogram:\n%s", i, progs[i])
+					case reached && !strings.HasPrefix(rest, fmt.Sprintf("%d\n", stats[i].recFinWant)):
+						t.Errorf("seed=1 index=%d: finite recursion did not give %d\nstdout:\n%s\nprogram:\n%s",
 							i, stats[i].recFinWant, res.stdout, progs[i])
-					} else {
+					case reached:
 						recFinVerified.Add(1)
 					}
 				}

@@ -1794,7 +1794,12 @@ fn rec_fin_b(n: i64, acc: i64) -> i64 {
 	}
 }
 
+// recFinMarker is the line that a program prints right before the result of its
+// finite recursion.
+const recFinMarker = "rec_fin_result"
+
 func (g *structGen) emitRecFinCall() {
+	g.wf("    print(\"%s\")\n", recFinMarker)
 	var want int64
 	switch g.recFinShape {
 	case 0:
