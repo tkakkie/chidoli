@@ -25,6 +25,17 @@ func TestImplicitByteSliceAllocation(t *testing.T) {
     }
 }
 `, "true\n"},
+		{"zeroed/reused", `fn main() {
+    arena dirty(65537) {
+        let bytes: []u8 = alloc_filled(mut dirty, 65537, 65)
+    }
+    arena reused(65537) {
+        let bytes: []u8 = alloc_zeroed(mut reused, 65537)
+        print(bytes[0])
+        print(bytes[65536])
+    }
+}
+`, "0\n0\n"},
 		{"copy_string/filled", `fn main() {
     arena a(1024) {
         arena b(1024) {
@@ -33,6 +44,15 @@ func TestImplicitByteSliceAllocation(t *testing.T) {
     }
 }
 `, "AAAA\n"},
+		{"copy_string/large", `fn main() {
+    arena a(65537) {
+        arena b(65537) {
+            let copied: str = copy_string(mut a, alloc_filled(mut b, 65537, 65))
+            print(copied[65536])
+        }
+    }
+}
+`, "65\n"},
 		{"copy_string/empty", `fn main() {
     arena a(0) {
         let bytes: []u8 = alloc_zeroed(mut a, 0)
@@ -104,8 +124,9 @@ func TestAllocationCodegen(t *testing.T) {
 			_, body, found := strings.Cut(string(emitted), " chdu_main(void) {")
 			main, _, closed := strings.Cut(body, "\n}\n")
 			// The empty array literal has its own memset for initialization.
-			if !found || !closed || (!emptyCopy && strings.Contains(main, "memset(")) {
-				t.Fatalf("expected a generated main with no direct memset call, got %q", main)
+			if !found || !closed || (!emptyCopy && strings.Contains(main, "memset(")) ||
+				strings.Contains(main, "memcpy(") {
+				t.Fatalf("expected generated main to use runtime helpers for allocation zeroing and string copying, got %q", main)
 			}
 
 			cmd := testCommand(t, exe)
