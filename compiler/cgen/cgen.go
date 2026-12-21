@@ -303,20 +303,25 @@ func (g *generator) cType(t check.Type) string {
 	return g.typeNames[t]
 }
 
+func (g *generator) assertLayout(name string, size, align int64) {
+	// The runtime's arenas and pools provide at most 8-byte alignment.
+	if align > 8 {
+		panic(fmt.Sprintf("unsupported C alignment %d for %s", align, name))
+	}
+	fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
+		name, size, name, align, name)
+}
+
 func (g *generator) emitType(t check.Type) {
 	var name string
-	assertLayout := func(align int64) {
-		fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
-			name, t.Size(), name, align, name)
-	}
 	// exhaustiveness: omit UnknownKind
 	switch t.Kind() {
 	case check.DistinctKind:
 		name = g.typeNames[t.Underlying()]
-		assertLayout(t.Align())
+		g.assertLayout(name, t.Size(), t.Align())
 	case check.UnionKind, check.OptionKind, check.ResultKind:
 		name = g.taggedType(t)
-		assertLayout(t.Align())
+		g.assertLayout(name, t.Size(), t.Align())
 	case check.StringKind:
 		name = "chd_str" // Defined and checked by the runtime.
 	case check.ArenaKind:
@@ -334,7 +339,7 @@ func (g *generator) emitType(t check.Type) {
 		name = fmt.Sprintf("chd_pool_%d", g.poolCount)
 		g.poolCount++
 		fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.typeNames[t.Elem()])
-		assertLayout(8)
+		g.assertLayout(name, t.Size(), 8)
 	case check.SliceKind, check.ListKind:
 		elem := g.typeNames[t.Elem()]
 		if g.code != nil {
@@ -347,7 +352,7 @@ func (g *generator) emitType(t check.Type) {
 		name = fmt.Sprintf("chd_%s_%d", kind, g.viewCount)
 		g.viewCount++
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
-		assertLayout(8)
+		g.assertLayout(name, t.Size(), 8)
 	case check.StructKind:
 		if g.code != nil {
 			panic("missing C record typedef")
@@ -360,7 +365,7 @@ func (g *generator) emitType(t check.Type) {
 			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[typ], user(field))
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
-		assertLayout(t.Align())
+		g.assertLayout(name, t.Size(), t.Align())
 	case check.ArrayKind:
 		if g.code != nil {
 			panic("missing C array typedef")
@@ -372,7 +377,7 @@ func (g *generator) emitType(t check.Type) {
 		} else {
 			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", g.typeNames[t.Elem()], t.Length(), name)
 		}
-		assertLayout(t.Align())
+		g.assertLayout(name, t.Size(), t.Align())
 	case check.IntegerKind:
 		prefix := ""
 		if t.Unsigned() {
