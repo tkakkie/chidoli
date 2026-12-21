@@ -1,0 +1,12 @@
+// rule: 17.2, 8.3
+// expect: compile-error E3001 line 5 column 8
+// expect: compile-error E5003 line 9 column 14
+struct S {
+    x: Missing
+}
+
+fn g(o: ref S, p: mut S) {
+    g(o, mut o)
+}
+
+fn main() {}
