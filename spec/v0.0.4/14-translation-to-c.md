@@ -18,7 +18,7 @@ constants, parameters, locals, loop variables, payload names and arenas — is e
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
 keyword, a C library name, a runtime name or a temporary. Runtime identifiers at file scope use the prefix `chd_`.
 Temporaries use `chdt_<n>`. External functions are in 19.1. Every function and object that the C defines is
-`static`, except `main` and what the sanitizers look up by name (14.10), so no name clashes with one in a file of `--link`.
+`static`, except `main` and what the sanitizers look up by name (14.10).
 
 **14.3** Types:
 
@@ -134,19 +134,19 @@ always reached first (11.4):
 
 - Each Chidoli function is emitted as one C function marked
   `__attribute__((noinline))`. The C compiler runs with `-fstack-usage`;
-  the compiler reads the frame size reported for each such function. A
-  frame is too large if its size plus 16 bytes is larger than four times the
-  function's frame cost (11.3), as when C compilers keep widened copies
-  of many one-byte values across a call. The C is then compiled once more,
-  with every such function marked not to be optimized
-  (`optnone` for Clang, `optimize("O0")` for GCC); `--emit-c` writes the C
-  without these marks. The build fails (exit code 3, an internal error) if a
-  frame is still too large or is neither
-  `static` nor `dynamic,bounded` (a maximum). The 16
+  the compiler checks the frame size reported for each such function and for
+  every copy of it that the C compiler makes under a longer name. A frame
+  fails the check if its size plus 16 bytes is larger than four times the
+  function's frame cost (11.3), or if it is neither `static` nor
+  `dynamic,bounded` (a maximum). If a frame fails, the C is compiled once more
+  with the same flags and with each function that has such a frame marked not
+  to be optimized (`optnone` for Clang, `optimize("O0")` for GCC); `--emit-c`
+  writes the C without these marks. All frames are checked again, and if one
+  fails, the build fails (exit code 3, an internal error). The 16
   bytes cover what a call uses outside the reported frame, such as the
   return address on x86-64, with 16-byte alignment. Since calls are admitted
   only while the costs fit the budget, Chidoli calls use at most four times
-  the budget, 256 MiB, return addresses included. A failed check is a compiler bug (15.6),
+  the budget, 256 MiB, return addresses included. A build that fails so is a compiler bug,
   never a conforming result for a program within the limits of 12.6.
 - A Chidoli function with parameters takes one C parameter: a pointer to a
   `const` C struct of its parameters, in order. The caller builds that
@@ -162,7 +162,7 @@ always reached first (11.4):
   the runtime, the C library and external functions called from the deepest frame, with a guard
   region below it, and then returns 0 (every `print` has already written its line, 14.8).
   - On Linux this is the stack of a new thread, which `main` waits for. The guard region is one page, with stack-clash protection (14.9).
-  - On macOS it is the stack of the main thread, because functions that open windows may be called only there. The linker sets its size to 328 MiB
+  - On macOS it is the stack of the main thread. The linker sets its size to 328 MiB
     (14.9). `main` checks that it has this size, or exits with code 3, and takes all access from its lowest 64 MiB with `mprotect`: they are the guard region.
 - C sibling-call optimization is disabled (14.9), so C frames match Chidoli
   calls one to one.
