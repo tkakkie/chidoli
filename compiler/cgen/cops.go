@@ -11,15 +11,12 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// These macros spell out the same checks at each expansion, without adding
-// C blocks or function calls on the successful path.
+// The negative index macro adds no C block or function call on the
+// successful path.
 const operationMacros = `
-static const char chd_oob[] = "index out of bounds";
+static const char chd_oob[] __attribute__((unused)) = "index out of bounds";
 #define CHD_INDEX_NEG(i, line, col) if ((i) < 0) chd_stop("R0201", (line), (col), chd_oob)
-static const char chd_ovf[] = "integer overflow";
-#define chd_add_ovf __builtin_add_overflow
-#define chd_sub_ovf __builtin_sub_overflow
-#define chd_mul_ovf __builtin_mul_overflow
+static const char chd_ovf[] __attribute__((unused)) = "integer overflow";
 `
 
 func (g *generator) expression(e ast.Expr) string {
@@ -327,7 +324,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 
 func (g *generator) checkedArithmetic(t checker.Type, at lexer.Position, op, a, b string) string {
 	r := g.storage(at, t, "")
-	g.guardOverflow(fmt.Sprintf("chd_%s_ovf(%s, %s, &%s)", op, a, b, r), at)
+	g.guardOverflow(fmt.Sprintf("__builtin_%s_overflow(%s, %s, &%s)", op, a, b, r), at)
 	return r
 }
 

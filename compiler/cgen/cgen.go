@@ -778,14 +778,11 @@ func (g *generator) copyParams(fn *ast.Function) {
 
 func (g *generator) temp() string {
 	g.next++
-	return "chdt_" + strconv.Itoa(g.next)
+	return "chdt_" + strconv.FormatInt(int64(g.next), 36)
 }
 
 func (g *generator) storage(at lexer.Position, t check.Type, init string) string {
-	// Expression values account for most generated names. Use a compact
-	// spelling in a namespace separate from runtime and user identifiers.
-	g.next++
-	name := "chd" + strconv.FormatInt(int64(g.next), 36)
+	name := g.temp()
 	if init != "" {
 		init = " = " + init
 	}
