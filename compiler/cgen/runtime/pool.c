@@ -1,7 +1,8 @@
 
 // An entry maps its slot to a row (or to the next free slot), and
 // independently maps its row to a slot. The arena budget bounds all indices
-// below the high bit, which marks an entry as unoccupied.
+// below the high bit, which marks an entry as unoccupied. Entries at or
+// beyond fresh have not been initialized and must not be read.
 typedef struct { uint32_t gen, row_or_next, slot_at_row; } chd_slot;
 _Static_assert(sizeof(chd_slot) == 12 && _Alignof(chd_slot) == 4, "layout of chd_slot");
 

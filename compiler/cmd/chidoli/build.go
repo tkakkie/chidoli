@@ -536,9 +536,15 @@ func compilerName() string {
 func (signals interrupts) compileCheckedC(cc, source, exe string, sanitize bool, stderr io.Writer,
 	costs map[string]int64, links ...string) (interrupted int, err, stackErr error) {
 	dir := filepath.Dir(source)
+	args := cCompilerFlags(sanitize)
+	// Reuse these inputs when a stack frame check requires recompiling the generated C.
+	inputs, interrupted, err := signals.compileLinkInputs(cc, dir, stderr, args, links)
+	if interrupted != 0 || err != nil {
+		return interrupted, err, nil
+	}
 	image := exe
 	for attempt := range 2 {
-		interrupted, err = signals.compileC(cc, source, image, sanitize, stderr, links...)
+		interrupted, err = signals.linkC(cc, source, image, stderr, args, inputs)
 		if interrupted != 0 || err != nil {
 			return interrupted, err, nil
 		}
@@ -603,7 +609,7 @@ func writeStackRetry(source, retry string, marked map[string]bool) (err error) {
 #elif defined(__GNUC__)
 #define CHD_STACK_UNOPTIMIZED __attribute__((optimize("O0")))
 #else
-#error unsupported C compiler for stack frame retry
+#define CHD_STACK_UNOPTIMIZED
 #endif
 `
 	if _, err := writer.WriteString(preamble); err != nil {
@@ -638,6 +644,15 @@ func writeStackRetry(source, retry string, marked map[string]bool) (err error) {
 }
 
 func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
+	args := cCompilerFlags(sanitize)
+	inputs, code, err := signals.compileLinkInputs(cc, filepath.Dir(source), stderr, args, links)
+	if code != 0 || err != nil {
+		return code, err
+	}
+	return signals.linkC(cc, source, exe, stderr, args, inputs)
+}
+
+func cCompilerFlags(sanitize bool) []string {
 	args := []string{
 		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
 		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage", "-pthread",
@@ -651,8 +666,11 @@ func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr
 	if sanitize {
 		args = append(args, "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all")
 	}
-	dir := filepath.Dir(source)
-	inputs := []string{source}
+	return args
+}
+
+func (signals interrupts) compileLinkInputs(cc, dir string, stderr io.Writer, args, links []string) ([]string, int, error) {
+	inputs := make([]string, 0, len(links))
 	for i, path := range links {
 		// Preserve symlinks followed by ".." and protect option-like paths.
 		if !filepath.IsAbs(path) && !strings.HasPrefix(path, "./") {
@@ -662,22 +680,27 @@ func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr
 			// Keep external stack reports outside checkStackReports' directory.
 			subdir := filepath.Join(dir, "link")
 			if err := os.MkdirAll(subdir, 0700); err != nil {
-				return 0, err
+				return nil, 0, err
 			}
 			object := filepath.Join(subdir, strconv.Itoa(i)+".o")
 			code, err := signals.invokeCC(cc, dir, stderr, append(args, "-c", path, "-o", object))
 			if code != 0 || err != nil {
-				return code, err
+				return nil, code, err
 			}
 			path = object
 		}
 		inputs = append(inputs, path)
 	}
+	return inputs, 0, nil
+}
+
+func (signals interrupts) linkC(cc, source, exe string, stderr io.Writer, args, inputs []string) (int, error) {
 	if runtime.GOOS == "darwin" {
 		args = append(args, "-Wl,-stack_size,0x14800000")
 	}
+	args = append(args, source)
 	args = append(args, inputs...)
-	return signals.invokeCC(cc, dir, stderr, append(args, "-o", exe, "-lm"))
+	return signals.invokeCC(cc, filepath.Dir(source), stderr, append(args, "-o", exe, "-lm"))
 }
 
 func (signals interrupts) invokeCC(cc, dir string, stderr io.Writer, args []string) (int, error) {

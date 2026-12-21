@@ -43,9 +43,9 @@ static void test_lazy(void) {
     for (size_t i = sizeof(chd_slot); i < cap * sizeof(chd_slot); ++i) {
         if (base[i] != 0xa5) abort();
     }
-    // A never-taken slot is stale even if its memory looks occupied.
-    p.slots[cap - 1] = (chd_slot){1, 0, 0};
-    chd_handle forged = {p.id, cap - 1, 1};
+    // The first never-taken slot is stale even if its memory looks occupied.
+    p.slots[p.fresh] = (chd_slot){1, 0, 0};
+    chd_handle forged = {p.id, p.fresh, 1};
     if (test_pool_get(&p, forged, &out)) abort();
     if (test_pool_set(&p, forged, &out, &value)) abort();
     if (test_pool_remove(&p, forged, &out) || p.len != 1) abort();

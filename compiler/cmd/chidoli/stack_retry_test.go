@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -12,43 +13,69 @@ import (
 // Rule 14.7. The optimizer can keep wider indices than Chidoli charges for.
 func TestStackRetryPrograms(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		locals int
-	}{{"indices", 0}, {"locals-and-two-slices", 1500}} {
+		name      string
+		params    int
+		twoSlices bool
+	}{{"indices", 250, false}, {"locals-and-two-slices", 300, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var source strings.Builder
-			source.WriteString("struct E {\n    a: u8\n    b: u16\n    c: [21]u8\n}\n\n")
-			source.WriteString("fn h(x: u8) {\n    print(x)\n}\n\nfn f(\n    s0: mut []E,\n")
-			if tc.locals != 0 {
-				source.WriteString("    s1: mut []i8,\n")
+			typ := "u8"
+			if tc.twoSlices {
+				typ = "i8"
 			}
-			for i := range 250 {
-				fmt.Fprintf(&source, "    j%d: u8,\n", i)
+			fmt.Fprintf(&source, "struct E {\n    a: %s\n    b: u16\n    c: [21]u8\n}\n\n", typ)
+			fmt.Fprintf(&source, "fn h(x: %s) {\n    print(x)\n}\n\nfn f(\n    s0: mut []E,\n", typ)
+			if tc.twoSlices {
+				source.WriteString("    s1: mut []E,\n")
 			}
-			source.WriteString("    n: u8,\n) {\n")
-			for i := range tc.locals {
-				fmt.Fprintf(&source, "    let x%d = s1[%d]\n", i, i)
+			for i := range tc.params {
+				fmt.Fprintf(&source, "    p%d: %s,\n", i, typ)
+			}
+			fmt.Fprintf(&source, "    n: %s,\n) {\n", typ)
+			index := "p"
+			if tc.twoSlices {
+				index = "j"
+				for i := range tc.params {
+					fmt.Fprintf(&source, "    let j%d = p%d\n", i, i)
+				}
 			}
 			source.WriteString("    for k in 0..n {\n        h(k)\n")
-			for i := range 250 {
-				fmt.Fprintf(&source, "        s0[j%d].a = k\n", i)
+			for i := range tc.params {
+				fmt.Fprintf(&source, "        s0[%s%d].a = k\n", index, i)
 			}
-			for i := range tc.locals {
-				fmt.Fprintf(&source, "        s1[%d] = x%d\n", tc.locals-1-i, i)
+			if tc.twoSlices {
+				for i := range tc.params {
+					fmt.Fprintf(&source, "        s1[j%d].a = k\n", i)
+				}
 			}
-			source.WriteString("    }\n}\n\nfn main() {\n    arena frame(1600) {\n")
+			source.WriteString("    }\n}\n\nfn main() {\n    arena frame(160) {\n")
 			source.WriteString("        var s0: []E = alloc_zeroed(mut frame, 3)\n")
-			if tc.locals != 0 {
-				fmt.Fprintf(&source, "        var s1: []i8 = alloc_zeroed(mut frame, %d)\n", tc.locals)
+			if tc.twoSlices {
+				source.WriteString("        var s1: []E = alloc_zeroed(mut frame, 3)\n")
 			}
 			source.WriteString("        f(\n            mut s0,\n")
-			if tc.locals != 0 {
+			if tc.twoSlices {
 				source.WriteString("            mut s1,\n")
 			}
-			source.WriteString(strings.Repeat("            1,\n", 250))
+			source.WriteString(strings.Repeat("            1,\n", tc.params))
 			source.WriteString("            2,\n        )\n    }\n}\n")
-			for _, flags := range [][]string{{"--no-cache"}, {"--sanitize"}} {
-				runProgram(t, source.String(), "0\n1\n", "", flags...)
+			for _, flags := range [][]string{{"--no-cache"}, {"--sanitize", "--no-cache"}} {
+				t.Run(flags[0], func(t *testing.T) {
+					t.Setenv("REAL_CC", compilerName())
+					dir := t.TempDir()
+					marker := filepath.Join(dir, "retried")
+					t.Setenv("STACK_RETRY_MARKER", marker)
+					t.Setenv("CC", testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
+case "$TMPDIR" in */retry) touch "$STACK_RETRY_MARKER" || exit 1 ;; esac
+exec "$REAL_CC" "$@"
+`, 0700))
+					runProgram(t, source.String(), "0\n1\n", "", flags...)
+					_, err := os.Stat(marker)
+					if err != nil && !os.IsNotExist(err) {
+						t.Fatal(err)
+					}
+					t.Logf("stack frame retry: %t", err == nil)
+				})
 			}
 		})
 	}
@@ -75,6 +102,14 @@ if grep -q CHD_STACK_UNOPTIMIZED "$source"; then
     grep -q '^CHD_STACK_UNOPTIMIZED .* chdu_h(.*) {$' "$source"
     test "$(grep -c '^CHD_STACK_UNOPTIMIZED ' "$source")" = 2
     case "$RETRY" in
+        unsupported-compiler)
+            expanded=$(
+                { sed -n '1,/^#endif$/p' "$source"; echo 'CHD_STACK_UNOPTIMIZED fallback'; } |
+                    "$REAL_CC" -E -P -U__clang__ -U__GNUC__ -x c -
+            )
+            printf '%s\n' "$expanded" | grep -qx '[[:space:]]*fallback[[:space:]]*'
+            printf 'p.chi:1:chdu_f\t4096\tstatic\n' >> "$report"
+            ;;
         late-frame) printf 'p.chi:3:chdu_main.cold\t4096\tstatic\n' >> "$report" ;;
         compiler-error) echo 'retry diagnostic' >&2; exit 1 ;;
         warning) echo 'retry warning' >&2 ;;
@@ -130,12 +165,14 @@ func TestStackRetryOutcomes(t *testing.T) {
 		exit                    int
 	}{
 		{"late-frame", "internal error: C stack frame for chdu_main.cold exceeds its limit", "xx", 3},
+		{"unsupported-compiler", "internal error: C stack frame for chdu_f exceeds its limit", "xx", 3},
 		{"compiler-error", "retry diagnostic", "xx", 2},
 		{"warning", "retry warning", "xx", 0},
 		{"signal", "", "xx", 143},
 		{"external-only", "internal error: C stack frame for chdu_ext exceeds its limit", "x", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("REAL_CC", compilerName())
 			cache := setupStackRetry(t)
 			t.Setenv("RETRY", tc.name)
 			flags := []string{"build", "p.chi", "-o", "out", "--emit-c", "out.c"}
@@ -157,5 +194,41 @@ func TestStackRetryOutcomes(t *testing.T) {
 				t.Fatalf("temporary files after retry: %v, %v", entries, err)
 			}
 		})
+	}
+}
+
+// Rule 14.7. Force a retry while using the real compiler to build and link.
+func TestStackRetryReusesLinkObject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("REAL_CC", compilerName())
+	t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
+set -eu
+"$REAL_CC" "$@"
+for arg do
+    if [ "$arg" = -c ]; then exit 0; fi
+done
+case "$TMPDIR" in
+    */retry) ;;
+    *) printf 'p.chi:1:chdu_main\t4096\tstatic\n' > "$TMPDIR/forced.su" ;;
+esac
+`, 0700))
+	testFile(t, "ext.c", "#warning external warning\nint external(void) { return 42; }\n", 0600)
+	testFile(t, "p.chi", "extern \"external\" fn ext() -> i32\n\nfn main() {\n    print(ext())\n}\n", 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", "p.chi", "-o", "out", "--no-cache", "--link", "ext.c"}, &stderr); code != 0 {
+		t.Fatalf("build exited %d: %s", code, &stderr)
+	}
+	warnings := 0
+	for _, line := range strings.Split(stderr.String(), "\n") {
+		if strings.Contains(line, "warning:") && strings.Contains(line, "external warning") {
+			warnings++
+		}
+	}
+	if warnings != 1 {
+		t.Errorf("got %d external warnings, want 1:\n%s", warnings, &stderr)
+	}
+	out, err := exec.Command("./out").CombinedOutput()
+	if err != nil || string(out) != "42\n" {
+		t.Fatalf("run = %v, output = %q, want 42", err, out)
 	}
 }
