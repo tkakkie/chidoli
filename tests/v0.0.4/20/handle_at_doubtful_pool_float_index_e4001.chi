@@ -1,0 +1,9 @@
+// rule: 20.3, 17.1, 17.2
+// expect: compile-error E4001 line 4 column 16
+// expect: compile-error E4001 line 8 column 28
+let bad: i64 = true
+
+fn main() {
+    let x: f64 = 1.5
+    let h = handle_at(bad, x)
+}
