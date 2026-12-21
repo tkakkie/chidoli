@@ -9,6 +9,7 @@ import (
 type expression struct {
 	typ           *checkedType
 	bad           bool
+	immutableRoot bool // Access known to be immutable despite its unknown type.
 	global        *ast.Binding
 	local         *local
 	stringElement bool

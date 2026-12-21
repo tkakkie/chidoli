@@ -1490,6 +1490,83 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		b.WriteString(" else {\n        print(1)\n    }\n}\n")
 		runWithin126(t, b.String(), "2\n")
 	})
+
+	// Rule 6.10, 12.5, 12.6: chains of forward-referenced global constants,
+	// each near the 1,000,000-token / 4 MiB limits, guarding collectDeps for
+	// each expression form under 256 unary `not` operators.
+	t.Run("global_const_forward_not_chain", func(t *testing.T) {
+		t.Parallel()
+		nots := strings.Repeat("not ", 256)
+		cases := []struct {
+			name string
+			n    int
+			line func(b *strings.Builder, i int)
+		}{
+			{
+				name: "direct",
+				n:    3846,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = %sg%d\n", i, nots, i+1)
+				},
+			},
+			{
+				name: "binary_left",
+				n:    3816,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = %sg%d and true\n", i, nots, i+1)
+				},
+			},
+			{
+				name: "binary_right",
+				n:    3816,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = true and %sg%d\n", i, nots, i+1)
+				},
+			},
+			{
+				name: "paren",
+				n:    3816,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = %s(g%d)\n", i, nots, i+1)
+				},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var b strings.Builder
+				b.Grow(tc.n*1060 + 64)
+				for i := 0; i < tc.n; i++ {
+					tc.line(&b, i)
+				}
+				fmt.Fprintf(&b, "let g%d = true\n\nfn main() {\n    print(g0)\n}\n", tc.n)
+				runWithin126(t, b.String(), "true\n")
+			})
+		}
+	})
+
+	// Rule 6.9, 6.10, 12.5, 12.6: chain of Option[[n]i64] global constants whose
+	// declared array lengths depend on a long chain of integer constants with
+	// 256 unary `~` operators each, near the 1,000,000-token limit.
+	t.Run("global_const_option_array_len_unary_chain", func(t *testing.T) {
+		t.Parallel()
+		const (
+			arrCount = 500
+			intCount = 3810
+		)
+		tildes := strings.Repeat("~", 256)
+		var b strings.Builder
+		b.Grow(arrCount*48 + intCount*(len(tildes)+24) + 256)
+		for i := 0; i < arrCount; i++ {
+			fmt.Fprintf(&b, "let a%d: Option[[n%d]i64] = copy(a%d)\n", i, i, i+1)
+		}
+		fmt.Fprintf(&b, "let a%d: Option[[n0]i64] = Some([1])\n", arrCount)
+		for i := 0; i < intCount; i++ {
+			fmt.Fprintf(&b, "let n%d = %sn%d\n", i, tildes, i+1)
+		}
+		fmt.Fprintf(&b, "let n%d = 1\n\nfn main() {\n    match a0 {\n        Some(xs) {\n            print(xs[0])\n        }\n        None {\n            print(0)\n        }\n    }\n}\n", intCount)
+		runWithin126(t, b.String(), "1\n")
+	})
 }
 
 func TestLongChainsLinearVisits(t *testing.T) {
