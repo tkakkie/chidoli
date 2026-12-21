@@ -84,13 +84,15 @@ func cLinearityOutcome(overLimit bool, baseline bool) (status string, missed, re
 }
 
 // maxCLinearity returns the worst-case C growth factor divided by source-size
-// ratio (for display) and whether any same-group pair exceeds the 1.2 (6/5)
-// limit. The limit is judged in exact int64 arithmetic:
+// ratio (for display), whether any same-group pair exceeds the 1.2 (6/5)
+// limit, and whether any pair had an undefined ratio (smaller workload had no
+// positive net C bytes while the larger had positive net C bytes). The limit
+// is judged in exact int64 arithmetic:
 // 5*netLarge*sourceSmall > 6*netSmall*sourceLarge.
 // Because a valid Chidoli source file is at most 4 MiB (12.6),
 // 6*source <= 25,165,824, so netC would have to exceed 366 GiB to overflow
 // int64.
-func maxCLinearity(workloads []*workload) (maxLin float64, missed bool) {
+func maxCLinearity(workloads []*workload) (maxLin float64, missed, undef bool) {
 	for i := 0; i < len(workloads); i++ {
 		for j := i + 1; j < len(workloads); j++ {
 			a, b := workloads[i], workloads[j]
@@ -102,7 +104,7 @@ func maxCLinearity(workloads []*workload) (maxLin float64, missed bool) {
 			}
 			if a.netC <= 0 {
 				if b.netC > 0 {
-					missed = true
+					missed, undef = true, true
 				}
 				continue
 			}
@@ -114,14 +116,21 @@ func maxCLinearity(workloads []*workload) (maxLin float64, missed bool) {
 			}
 		}
 	}
-	return maxLin, missed
+	return maxLin, missed, undef
 }
 
-func judgeDuration(s stats, target time.Duration) (status string, missed bool) {
-	if target == 0 {
+func cLinearityDisplay(maxLin float64, undef bool) string {
+	if undef {
+		return "undefined"
+	}
+	return fmt.Sprintf("%.3fx", maxLin)
+}
+
+func judgeDuration(s stats, targetNS float64) (status string, missed bool) {
+	if targetNS == 0 {
 		return "recorded", false
 	}
-	if s.med > float64(target) {
+	if s.med > targetNS {
 		return "miss", true
 	}
 	return "pass", false
@@ -233,7 +242,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	cmpIdx := 0
 
 	addDur := func(displayName, stableName string, s stats, target time.Duration) {
-		eff := target
+		eff := float64(target)
 		if cfg.scale && target > 0 {
 			eff = scaleTarget(target, factor)
 		}
@@ -241,13 +250,13 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		if durMissed {
 			missed = true
 		}
-		targetStr := fmtDur(eff)
+		targetStr := fmtDurNS(eff)
 		if eff == 0 {
 			targetStr = "none"
 		}
 		rows = append(rows, row{displayName, fmtDurNS(s.med), fmtDurNS(s.iqr), targetStr, status})
 		jsonItems = append(jsonItems, jsonItem{
-			Name: stableName, Unit: "ns", Median: s.med, IQR: s.iqr, Target: float64(eff), Status: status,
+			Name: stableName, Unit: "ns", Median: s.med, IQR: s.iqr, Target: eff, Status: status,
 		})
 	}
 
@@ -376,11 +385,11 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		})
 	}
 
-	maxLin, linOver := maxCLinearity(workloads)
+	maxLin, linOver, linUndef := maxCLinearity(workloads)
 	linStatus, linMissed, linRegression := cLinearityOutcome(linOver, cfg.baseline != "")
 	missed, hasRegression = missed || linMissed, hasRegression || linRegression
 	linName := "4: C linearity (max growth/r)"
-	rows = append(rows, row{linName, fmt.Sprintf("%.3fx", maxLin), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
+	rows = append(rows, row{linName, cLinearityDisplay(maxLin, linUndef), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
 	jsonItems = append(jsonItems, jsonItem{
 		Name: linName, Unit: "ratio", Median: maxLin, IQR: 0, Target: target4Linear, Status: linStatus,
 	})

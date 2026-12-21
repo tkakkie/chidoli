@@ -810,110 +810,6 @@ func splitStderrLines(stderr string) ([]string, error) {
 	return lines, nil
 }
 
-// helpAlwaysDue lists the codes of which every trigger has a row in 13.5. For
-// the others the code alone does not say whether a help line is due.
-var helpAlwaysDue = map[string]bool{
-	"E1005": true, "E1006": true, "E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true,
-	"E2010": true, "E3003": true, "E3004": true, "E4021": true, "E4022": true, "E4026": true, "E4028": true,
-	"E5009": true, "E6001": true, "E6003": true,
-}
-
-// helpDuePaths lists programs whose error code is not in helpAlwaysDue, but
-// whose trigger is a row of 13.5 so a non-blank help line is required. Every
-// row of 13.5 not covered by helpAlwaysDue is represented here.
-var helpDuePaths = map[string]bool{
-	// E1003 triggers (13.5)
-	"v0.0.4/02/disallowed_and_and.chi":               true, // &&
-	"v0.0.4/02/disallowed_or_or.chi":                 true, // ||
-	"v0.0.4/02/disallowed_bang.chi":                  true, // !
-	"v0.0.4/02/disallowed_inc.chi":                   true, // ++
-	"v0.0.4/02/disallowed_dec_longest_match.chi":     true, // --
-	"v0.0.4/02/disallowed_walrus.chi":                true, // :=
-	"v0.0.4/02/disallowed_inclusive_range.chi":       true, // ..=
-	"v0.0.4/02/op_question_dot_e1003.chi":            true, // ?.
-	"v0.0.4/02/op_question_question_e1003.chi":       true, // ??
-	"v0.0.4/02/op_question_question_tight_e1003.chi": true, // ??
-	"v0.0.4/02/disallowed_unary_amp.chi":             true, // &x
-	"v0.0.4/02/disallowed_unary_amp_mut.chi":         true, // &mut x
-	"v0.0.4/02/disallowed_single_quote.chi":          true, // '
-	// E1004 triggers (13.5)
-	"v0.0.4/02/reserved_while.chi":  true, // while
-	"v0.0.4/02/reserved_loop.chi":   true, // loop
-	"v0.0.4/02/reserved_do.chi":     true, // do
-	"v0.0.4/02/reserved_const.chi":  true, // const
-	"v0.0.4/02/reserved_static.chi": true, // static
-	// E1008 triggers (13.5)
-	"v0.0.4/02/string_invalid_escape.chi": true, // \ that starts no escape
-	// E2001 triggers (13.5)
-	"v0.0.4/03/disallowed_ternary.chi":           true, // operand right after ?
-	"v0.0.4/03/question_ternary_literals.chi":    true, // operand right after ?
-	"v0.0.4/03/question_ternary_names.chi":       true, // operand right after ?
-	"v0.0.4/03/distinct_without_distinct.chi":    true, // type without distinct
-	"v0.0.4/03/extern_without_name.chi":          true, // extern without string
-	"v0.0.4/03/extern_name_not_string.chi":       true, // extern without string
-	"v0.0.4/03/match_arm_else.chi":               true, // else where an arm is expected
-	"v0.0.4/03/list_type_angle_brackets.chi":     true, // List<T>
-	"v0.0.4/03/list_type_missing_brackets.chi":   true, // List without [
-	"v0.0.4/03/option_type_missing_brackets.chi": true, // Option without [
-	"v0.0.4/03/result_type_missing_brackets.chi": true, // Result without [
-	"v0.0.4/03/pool_type_missing_brackets.chi":   true, // Pool without [
-	"v0.0.4/03/handle_type_missing_brackets.chi": true, // Handle without [
-	"v0.0.4/03/type_brackets_option_angle.chi":   true, // Option<T>
-	"v0.0.4/03/type_brackets_result_angle.chi":   true, // Result<T, E>
-	"v0.0.4/03/arena_missing_capacity.chi":       true, // arena name {
-	"v0.0.4/03/fn_colon_return_type.chi":         true, // fn f(): T
-	"v0.0.4/03/for_in_without_range.chi":         true, // for x in a
-	"v0.0.4/03/slice_range_index.chi":            true, // a[1..3]
-	// E2006 triggers (13.5)
-	"v0.0.4/03/struct_field_trailing_comma.chi":   true, // , after struct field
-	"v0.0.4/03/block_stmt_same_line_as_brace.chi": true, // if x { return }
-	"v0.0.4/03/block_brace_own_line.chi":          true, // { on its own line
-	"v0.0.4/03/arena_block_brace_own_line.chi":    true, // { on its own line
-	"v0.0.4/03/match_brace_own_line.chi":          true, // { on its own line
-	"v0.0.4/03/union_brace_own_line.chi":          true, // { on its own line
-	// E4001 triggers (13.5)
-	"v0.0.4/10/is_utf8_str_arg.chi":                  true, // is_utf8(s)
-	"v0.0.4/10/copy_string_str_arg.chi":              true, // copy_string with str
-	"v0.0.4/06/literal_int_for_float_type.chi":       true, // int literal for float
-	"v0.0.4/06/literal_expr_mixed_default_float.chi": true, // 1 + 2.0
-	"v0.0.4/05/distinct_from_int_literal_e4001.chi":  true, // int literal for distinct float
-	// E4020 triggers (13.5)
-	"v0.0.4/05/type_pos_extern_param_slice.chi":        true, // non-primitive in extern
-	"v0.0.4/05/type_pos_extern_result_str.chi":         true, // non-primitive in extern
-	"v0.0.4/05/type_pos_param_slice_no_mode.chi":       true, // view param without mode
-	"v0.0.4/05/type_pos_param_pool_no_mode.chi":        true, // managed param without mode
-	"v0.0.4/05/type_pos_param_pool_struct_no_mode.chi": true, // managed param without mode
-	"v0.0.4/05/type_pos_return_str.chi":                true, // str as result
-	"v0.0.4/05/type_pos_return_slice.chi":              true, // view as result
-	"v0.0.4/05/type_pos_return_list.chi":               true, // view as result
-	"v0.0.4/05/type_pos_return_pool.chi":               true, // managed as result
-	"v0.0.4/05/type_pos_return_pool_struct.chi":        true, // managed as result
-	// E4024 triggers (13.5)
-	"v0.0.4/07/match_pattern_without_union_e4024.chi":            true, // pattern without union name
-	"v0.0.4/07/match_unqualified_case_without_payload_e4024.chi": true, // pattern without union name
-}
-
-func checkHelpDuePathsExist(paths map[string]bool) error {
-	var missing []string
-	for p := range paths {
-		if _, err := os.Stat(filepath.FromSlash(p)); err != nil {
-			missing = append(missing, p)
-		}
-	}
-	if len(missing) > 0 {
-		sort.Strings(missing)
-		return fmt.Errorf("helpDuePaths lists missing program(s): %s", strings.Join(missing, ", "))
-	}
-	return nil
-}
-
-func TestHelpDuePathsExist(t *testing.T) {
-	t.Parallel()
-	if err := checkHelpDuePathsExist(helpDuePaths); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // checkCompileErrorDiagnostics verifies rules 13.1, 13.5, 15.3, and 17.3:
 // standard error without its optional single "help: " line per diagnostic has
 // exactly one error line for each expected error in order, and then exactly
@@ -935,7 +831,18 @@ func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr t
 		return errors.New("test header has no expected compile errors")
 	}
 
-	pathNeedsHelp := relPath != "" && helpDuePaths[filepath.ToSlash(relPath)]
+	var src []byte
+	if relPath != "" {
+		for _, want := range errs {
+			if helpPartialCodes[want.code] {
+				if b, err := os.ReadFile(filepath.FromSlash(relPath)); err == nil {
+					src = b
+				}
+				break
+			}
+		}
+	}
+
 	idx := 0
 	for i, want := range errs {
 		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", want.code, baseName, want.line, want.column)
@@ -949,13 +856,17 @@ func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr t
 			return err
 		}
 		idx++
+		status := classifyHelp(relPath, src, want)
+		if relPath != "" && status == helpUnclassified {
+			return fmt.Errorf("compile error %d (%s at %s:%d:%d) is not classified for 13.5 help requirement", i+1, want.code, relPath, want.line, want.column)
+		}
 		if idx < len(lines) && strings.HasPrefix(lines[idx], "help: ") {
 			help := strings.TrimPrefix(lines[idx], "help: ")
 			if strings.TrimSpace(help) == "" {
 				return fmt.Errorf("compile error %d has an empty help line (13.5): %q", i+1, stderr)
 			}
 			idx++
-		} else if helpAlwaysDue[want.code] || pathNeedsHelp {
+		} else if status == helpDue {
 			return fmt.Errorf("compile error %d (%s) missing required help line (13.5): %q", i+1, want.code, stderr)
 		}
 	}

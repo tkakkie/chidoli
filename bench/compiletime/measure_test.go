@@ -98,8 +98,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appB.netC = len(appB.src)
 	appC.netC = len(appC.src)
 	appD.netC = len(appD.src)
-	if got, missed := maxCLinearity(ws); missed || got < 0.99 || got > 1.01 {
-		t.Fatalf("maxCLinearity = %.3f (missed=%v), want 1.000 (sample leaked into linearity)", got, missed)
+	if got, missed, undef := maxCLinearity(ws); missed || undef || got < 0.99 || got > 1.01 {
+		t.Fatalf("maxCLinearity = %.3f (missed=%v undef=%v), want 1.000 (sample leaked into linearity)", got, missed, undef)
 	}
 }
 
@@ -341,7 +341,10 @@ func TestCLinearityExactBoundary(t *testing.T) {
 		{name: "small", group: "prog", src: smallSrc, netC: 5 * len(smallSrc)},
 		{name: "large", group: "prog", src: largeSrc, netC: 6 * len(largeSrc)},
 	}
-	maxLin, over := maxCLinearity(exact)
+	maxLin, over, undef := maxCLinearity(exact)
+	if undef {
+		t.Fatalf("exact 1.2 growth: unexpected undef=true")
+	}
 	if status, missed, _ := cLinearityOutcome(over, false); status != "pass" || missed {
 		t.Fatalf("exact 1.2 growth (maxLin=%.17g): got status=%q missed=%v, want pass/false", maxLin, status, missed)
 	}
@@ -350,9 +353,24 @@ func TestCLinearityExactBoundary(t *testing.T) {
 		{name: "small", group: "prog", src: smallSrc, netC: 5 * len(smallSrc)},
 		{name: "large", group: "prog", src: largeSrc, netC: 6*len(largeSrc) + 1},
 	}
-	maxLinOver, over2 := maxCLinearity(overLimit)
+	maxLinOver, over2, undef2 := maxCLinearity(overLimit)
+	if undef2 {
+		t.Fatalf("one byte over 1.2: unexpected undef=true")
+	}
 	if status, missed, _ := cLinearityOutcome(over2, false); status != "miss" || !missed {
 		t.Fatalf("one byte over 1.2 (maxLin=%.17g): got status=%q missed=%v, want miss/true", maxLinOver, status, missed)
+	}
+
+	zeroSmall := []*workload{
+		{name: "small", group: "prog", src: smallSrc, netC: 0},
+		{name: "large", group: "prog", src: largeSrc, netC: 100},
+	}
+	maxLinZero, overZero, undefZero := maxCLinearity(zeroSmall)
+	if !overZero || !undefZero {
+		t.Fatalf("zero small netC: got over=%v undef=%v, want true/true", overZero, undefZero)
+	}
+	if got := cLinearityDisplay(maxLinZero, undefZero); got != "undefined" {
+		t.Fatalf("cLinearityDisplay(%.3f, true) = %q, want %q", maxLinZero, got, "undefined")
 	}
 }
 
@@ -364,7 +382,7 @@ func TestSummarizeDurationsPreservesFraction(t *testing.T) {
 	if s.iqr != 0.5 {
 		t.Fatalf("iqr of 20,000,000 ns and 20,000,001 ns = %v, want 0.5", s.iqr)
 	}
-	if status, missed := judgeDuration(s, target2a); status != "miss" || !missed {
+	if status, missed := judgeDuration(s, float64(target2a)); status != "miss" || !missed {
 		t.Fatalf("judgeDuration(%+v, 20ms) = (%q, %v), want (miss, true)", s, status, missed)
 	}
 	if got := fmtDurNS(s.med); got != "20.0ms" {

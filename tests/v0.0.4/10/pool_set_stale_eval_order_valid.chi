@@ -2,7 +2,7 @@
 // expect: run
 // stdout:
 // 1
-// 0
+// none
 // end
 fn make_value() -> i64 {
     print(1)
@@ -19,7 +19,7 @@ fn main() {
                 print(v)
             }
             None {
-                print(0)
+                print("none")
             }
         }
     }

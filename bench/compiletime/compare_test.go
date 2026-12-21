@@ -143,11 +143,28 @@ func TestRunnerFactorAndScaleTarget(t *testing.T) {
 	if f != 1.5 {
 		t.Fatalf("factor = %v, want 1.5", f)
 	}
-	if got := scaleTarget(100*time.Millisecond, f); got != 150*time.Millisecond {
+	if got := scaleTarget(100*time.Millisecond, f); got != float64(150*time.Millisecond) {
 		t.Fatalf("scaleTarget(100ms, 1.5) = %v, want 150ms", got)
 	}
 	if got := scaleTarget(0, f); got != 0 {
 		t.Fatalf("scaleTarget(0, 1.5) = %v, want 0", got)
+	}
+
+	// Fractional nanosecond target must not be rounded before comparison:
+	// 173,000,005 / 173,000,000 * 20ms = 20,000,000.578... ns, so 20,000,001 ns misses.
+	fracFactor, err := runnerFactor(173_000_005*time.Nanosecond, 173_000_000*time.Nanosecond)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	eff := scaleTarget(20*time.Millisecond, fracFactor)
+	if status, missed := judgeDuration(stats{med: 20_000_001}, eff); status != "miss" || !missed {
+		t.Fatalf("judgeDuration(20,000,001ns, %.6fns) = (%q, %v), want (miss, true)", eff, status, missed)
+	}
+	if status, missed := judgeDuration(stats{med: 20_000_000}, eff); status != "pass" || missed {
+		t.Fatalf("judgeDuration(20,000,000ns, %.6fns) = (%q, %v), want (pass, false)", eff, status, missed)
+	}
+	if got := fmtDurNS(eff); got != "20.0ms" {
+		t.Fatalf("fmtDurNS(%.6f) = %q, want 20.0ms", eff, got)
 	}
 }
 
