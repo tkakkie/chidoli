@@ -25,6 +25,17 @@ func TestImplicitByteSliceAllocation(t *testing.T) {
     }
 }
 `, "true\n"},
+		{"zeroed/reused", `fn main() {
+    arena dirty(65537) {
+        let bytes: []u8 = alloc_filled(mut dirty, 65537, 65)
+    }
+    arena reused(65537) {
+        let bytes: []u8 = alloc_zeroed(mut reused, 65537)
+        print(bytes[0])
+        print(bytes[65536])
+    }
+}
+`, "0\n0\n"},
 		{"copy_string/filled", `fn main() {
     arena a(1024) {
         arena b(1024) {
@@ -33,9 +44,110 @@ func TestImplicitByteSliceAllocation(t *testing.T) {
     }
 }
 `, "AAAA\n"},
+		{"copy_string/large", `fn main() {
+    arena a(65537) {
+        arena b(65537) {
+            let copied: str = copy_string(mut a, alloc_filled(mut b, 65537, 65))
+            print(copied[65536])
+        }
+    }
+}
+`, "65\n"},
+		{"copy_string/empty", `fn main() {
+    arena a(0) {
+        let bytes: []u8 = alloc_zeroed(mut a, 0)
+        print(copy_string(mut a, bytes))
+    }
+}
+`, "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			runProgram(t, tc.source, tc.stdout, "")
+		})
+	}
+}
+
+// 14.5, 14.9, 14.13. Invalid counts and empty copies build without warnings.
+func TestAllocationCodegen(t *testing.T) {
+	type allocationCase struct{ name, typ, count, allocation string }
+	cases := []allocationCase{
+		{"zero_i32", "[]i32", "-2", "alloc_zeroed(mut a, n)"},
+		{"zero_u8", "[]u8", "-1", "alloc_zeroed(mut a, n)"},
+		{"zero_i64", "[]i64", "-9223372036854775808", "alloc_zeroed(mut a, n)"},
+		{"zero_struct", "[]Pair", "-2", "alloc_zeroed(mut a, n)"},
+		{"fill_i64", "[]i64", "-9223372036854775808", "alloc_filled(mut a, n, 0)"},
+		{"fill_struct", "[]Pair", "-1", "alloc_filled(mut a, n, Pair{x: 1, y: 2})"},
+		{"copy_string", "str", "-2", "copy_string(mut b, alloc_filled(mut a, n, 65))"},
+		{"copy_string/empty_literal", "str", "", "copy_string(mut a, [])"},
+	}
+	for _, typ := range []string{"i32", "i64"} {
+		for _, count := range []string{"9223372036854775807", "4611686018427387904", "2305843009213693953"} {
+			cases = append(cases,
+				allocationCase{"zero_" + typ + "/" + count, "[]" + typ, count, "alloc_zeroed(mut a, n)"},
+				allocationCase{"fill_" + typ + "/" + count, "[]" + typ, count, "alloc_filled(mut a, n, 0)"})
+		}
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			emptyCopy := tc.count == ""
+			var declarations, open, close, indent string
+			if tc.typ == "[]Pair" {
+				declarations = "struct Pair {\n    x: u8\n    y: i64\n}\n\n"
+			}
+			if tc.typ == "str" && !emptyCopy {
+				open, close, indent = "        arena b(256) {\n", "        }\n", "    "
+			}
+			prefix := fmt.Sprintf("%sfn main() {\n    arena a(256) {\n%s", declarations, open)
+			prefix += indent + "        let w: []i32 = alloc_zeroed(mut a, 4)\n"
+			prints := indent + "        print(w.len)\n" + indent + "        print(v.len)\n"
+			if emptyCopy {
+				prints = "        assert(w.len == 4)\n        print(v)\n"
+			} else {
+				prefix += fmt.Sprintf("%s        let n: i64 = %s\n", indent, tc.count)
+			}
+			line := fmt.Sprintf("%s        let v: %s = %s", indent, tc.typ, tc.allocation)
+			source := prefix + line + "\n" + prints + close + "    }\n}\n"
+
+			dir := t.TempDir()
+			path := testFile(t, filepath.Join(dir, "source.chi"), source, 0600)
+			exe, cFile := filepath.Join(dir, "program"), filepath.Join(dir, "program.c")
+			var stderr bytes.Buffer
+			args := []string{"build", path, "-o", exe, "--emit-c", cFile}
+			if code := recoverInternal(&stderr, func() int { return run(args, &stderr) }); code != 0 || stderr.Len() != 0 {
+				t.Fatalf("build exited %d with stderr %q", code, &stderr)
+			}
+
+			emitted, err := os.ReadFile(cFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, body, found := strings.Cut(string(emitted), " chdu_main(void) {")
+			main, _, closed := strings.Cut(body, "\n}\n")
+			// The empty array literal has its own memset for initialization.
+			if !found || !closed || (!emptyCopy && strings.Contains(main, "memset(")) ||
+				strings.Contains(main, "memcpy(") {
+				t.Fatalf("expected generated main to use runtime helpers for allocation zeroing and string copying, got %q", main)
+			}
+
+			cmd := testCommand(t, exe)
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if emptyCopy {
+				if err != nil || string(out) != "\n" || stderr.Len() != 0 {
+					t.Fatalf("run returned %v, stdout %q and stderr %q, want an empty line", err, out, &stderr)
+				}
+				return
+			}
+			exit, stopped := err.(*exec.ExitError)
+			code, message := "R0501", "negative allocation count"
+			if !strings.HasPrefix(tc.count, "-") {
+				code, message = "R0503", "allocation exceeds arena capacity"
+			}
+			want := fmt.Sprintf("stop[%s] %s:%d:%d: %s\n",
+				code, path, strings.Count(prefix, "\n")+1, strings.Index(line, "alloc_")+1, message)
+			if !stopped || exit.ExitCode() != 101 || len(out) != 0 || stderr.String() != want {
+				t.Fatalf("run returned %v, stdout %q and stderr %q, want exit 101 and %q", err, out, &stderr, want)
+			}
 		})
 	}
 }
