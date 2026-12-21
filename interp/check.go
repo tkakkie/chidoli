@@ -378,10 +378,17 @@ func (c *checker) checkStmt(st Stmt) {
 	case *DeferStmt:
 		c.checkCall(s.Call, nil)
 	case *IfStmt:
-		c.checkDefaultExpected(s.Cond, TypeBool)
-		c.checkBlock(s.Then)
-		if s.Else != nil {
-			c.checkStmt(s.Else)
+		for cur := s; ; {
+			c.checkDefaultExpected(cur.Cond, TypeBool)
+			c.checkBlock(cur.Then)
+			if next, ok := cur.Else.(*IfStmt); ok {
+				cur = next
+				continue
+			}
+			if cur.Else != nil {
+				c.checkStmt(cur.Else)
+			}
+			break
 		}
 	case *ForRangeStmt:
 		s.IterType = c.checkPair(s.Start, s.End, nil)
@@ -470,12 +477,36 @@ func (c *checker) isLiteralExpr(e Expr) bool {
 		if x.litState != memoUnknown {
 			return x.litState == memoTrue
 		}
-		var res bool
-		switch x.Op {
-		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
-			res = c.isLiteralExpr(x.Left) && c.isLiteralExpr(x.Right)
+		var spine []*BinaryExpr
+		var cur Expr = x
+		for {
+			b, ok := cur.(*BinaryExpr)
+			if !ok || b.litState != memoUnknown {
+				break
+			}
+			switch b.Op {
+			case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+				if len(spine) > 0 {
+					c.stats.litVisits++
+				}
+				spine = append(spine, b)
+				cur = b.Left
+				continue
+			}
+			break
 		}
-		x.litState = boolToMemo(res)
+		if len(spine) == 0 {
+			x.litState = memoFalse
+			return false
+		}
+		res := c.isLiteralExpr(cur)
+		for i := len(spine) - 1; i >= 0; i-- {
+			b := spine[i]
+			if res {
+				res = c.isLiteralExpr(b.Right)
+			}
+			b.litState = boolToMemo(res)
+		}
 		return res
 	case *BoolLitExpr, *StringLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
 		*CaseValueExpr, *QuestionExpr:
@@ -496,7 +527,25 @@ func hasFloatLit(e Expr) bool {
 	case *UnaryExpr:
 		return hasFloatLit(x.Operand)
 	case *BinaryExpr:
-		return hasFloatLit(x.Left) || hasFloatLit(x.Right)
+		var spine []*BinaryExpr
+		var cur Expr = x
+		for {
+			b, ok := cur.(*BinaryExpr)
+			if !ok {
+				break
+			}
+			spine = append(spine, b)
+			cur = b.Left
+		}
+		if hasFloatLit(cur) {
+			return true
+		}
+		for i := len(spine) - 1; i >= 0; i-- {
+			if hasFloatLit(spine[i].Right) {
+				return true
+			}
+		}
+		return false
 	default:
 		panic(fmt.Sprintf("unexpected Expr in hasFloatLit: %T", e))
 	}
@@ -515,9 +564,21 @@ func assignLiteralType(e Expr, typ *Type) {
 		x.Typ = typ
 		assignLiteralType(x.Operand, typ)
 	case *BinaryExpr:
-		x.Typ = typ
-		assignLiteralType(x.Left, typ)
-		assignLiteralType(x.Right, typ)
+		var spine []*BinaryExpr
+		var cur Expr = x
+		for {
+			b, ok := cur.(*BinaryExpr)
+			if !ok {
+				break
+			}
+			b.Typ = typ
+			spine = append(spine, b)
+			cur = b.Left
+		}
+		assignLiteralType(cur, typ)
+		for i := len(spine) - 1; i >= 0; i-- {
+			assignLiteralType(spine[i].Right, typ)
+		}
 	default:
 		panic(fmt.Sprintf("unexpected Expr in assignLiteralType: %T", e))
 	}
@@ -613,39 +674,41 @@ func (c *checker) isImmutableAssignTarget(target Expr, tTyp *Type) bool {
 }
 
 func exprPos(e Expr) Pos {
-	switch x := e.(type) {
-	case *ParenExpr:
-		return exprPos(x.Inner)
-	case *IntLitExpr:
-		return x.Pos
-	case *FloatLitExpr:
-		return x.Pos
-	case *BoolLitExpr:
-		return x.Pos
-	case *StringLitExpr:
-		return x.Pos
-	case *IdentExpr:
-		return x.Pos
-	case *UnaryExpr:
-		return x.OpPos
-	case *BinaryExpr:
-		return exprPos(x.Left)
-	case *FieldExpr:
-		return exprPos(x.Base)
-	case *IndexExpr:
-		return exprPos(x.Base)
-	case *CallExpr:
-		return x.NamePos
-	case *StructLitExpr:
-		return x.Pos
-	case *ArrayLitExpr:
-		return x.Pos
-	case *CaseValueExpr:
-		return x.Pos
-	case *QuestionExpr:
-		return exprPos(x.Operand)
-	default:
-		panic(fmt.Sprintf("unexpected Expr: %T", e))
+	for {
+		switch x := e.(type) {
+		case *ParenExpr:
+			e = x.Inner
+		case *IntLitExpr:
+			return x.Pos
+		case *FloatLitExpr:
+			return x.Pos
+		case *BoolLitExpr:
+			return x.Pos
+		case *StringLitExpr:
+			return x.Pos
+		case *IdentExpr:
+			return x.Pos
+		case *UnaryExpr:
+			return x.OpPos
+		case *BinaryExpr:
+			e = x.Left
+		case *FieldExpr:
+			e = x.Base
+		case *IndexExpr:
+			e = x.Base
+		case *CallExpr:
+			return x.NamePos
+		case *StructLitExpr:
+			return x.Pos
+		case *ArrayLitExpr:
+			return x.Pos
+		case *CaseValueExpr:
+			return x.Pos
+		case *QuestionExpr:
+			e = x.Operand
+		default:
+			panic(fmt.Sprintf("unexpected Expr: %T", e))
+		}
 	}
 }
 
@@ -661,6 +724,92 @@ func poolRowsPos(e Expr) Pos {
 		return f.Pos
 	}
 	return exprPos(e)
+}
+
+func (c *checker) checkBinaryExpr(x *BinaryExpr, expected *Type) *Type {
+	type frame struct {
+		node     *BinaryExpr
+		expected *Type
+	}
+	var spine []frame
+	var cur Expr = x
+	exp := expected
+	for {
+		b, ok := cur.(*BinaryExpr)
+		if !ok || c.isLiteralExpr(b) {
+			break
+		}
+		var leftExp *Type
+		switch b.Op {
+		case TokAnd, TokOr:
+			if c.isDefaultExpectedTarget(b.Left) {
+				leftExp = TypeBool
+			}
+		case TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq:
+			if c.isLiteralExpr(b.Left) {
+				goto doneSpine
+			}
+			leftExp = nil
+		case TokShl, TokShr:
+			leftExp = exp
+		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+			if c.isLiteralExpr(b.Left) {
+				goto doneSpine
+			}
+			leftExp = exp
+		default:
+			panic(fmt.Sprintf("unexpected binary op: %d", b.Op))
+		}
+		spine = append(spine, frame{node: b, expected: exp})
+		cur = b.Left
+		exp = leftExp
+	}
+doneSpine:
+	if len(spine) == 0 {
+		switch x.Op {
+		case TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq:
+			c.checkPair(x.Left, x.Right, nil)
+			x.Typ = TypeBool
+			return TypeBool
+		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+			x.Typ = c.checkPair(x.Left, x.Right, expected)
+			return x.Typ
+		default:
+			panic(fmt.Sprintf("unexpected binary op: %d", x.Op))
+		}
+	}
+	lt := c.checkExpr(cur, exp)
+	for i := len(spine) - 1; i >= 0; i-- {
+		b := spine[i].node
+		bExp := spine[i].expected
+		switch b.Op {
+		case TokAnd, TokOr:
+			c.checkDefaultExpected(b.Right, TypeBool)
+			b.Typ = TypeBool
+			lt = TypeBool
+		case TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq:
+			if c.isLiteralExpr(b.Right) {
+				c.checkExpr(b.Right, lt)
+			} else {
+				c.checkExpr(b.Right, nil)
+			}
+			b.Typ = TypeBool
+			lt = TypeBool
+		case TokShl, TokShr:
+			b.Typ = lt
+			c.checkDefaultExpected(b.Right, TypeU32)
+		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+			if c.isLiteralExpr(b.Right) {
+				c.checkExpr(b.Right, lt)
+			} else {
+				c.checkExpr(b.Right, bExp)
+			}
+			b.Typ = lt
+		default:
+			panic(fmt.Sprintf("unexpected binary op: %d", b.Op))
+		}
+	}
+	return lt
 }
 
 func (c *checker) checkExpr(e Expr, expected *Type) *Type {
@@ -721,26 +870,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 			panic(fmt.Sprintf("unexpected unary op: %d", x.Op))
 		}
 	case *BinaryExpr:
-		switch x.Op {
-		case TokAnd, TokOr:
-			c.checkDefaultExpected(x.Left, TypeBool)
-			c.checkDefaultExpected(x.Right, TypeBool)
-			x.Typ = TypeBool
-			return TypeBool
-		case TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq:
-			c.checkPair(x.Left, x.Right, nil)
-			x.Typ = TypeBool
-			return TypeBool
-		case TokShl, TokShr:
-			x.Typ = c.checkExpr(x.Left, expected)
-			c.checkDefaultExpected(x.Right, TypeU32)
-			return x.Typ
-		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
-			x.Typ = c.checkPair(x.Left, x.Right, expected)
-			return x.Typ
-		default:
-			panic(fmt.Sprintf("unexpected binary op: %d", x.Op))
-		}
+		return c.checkBinaryExpr(x, expected)
 	case *FieldExpr:
 		var bt *Type
 		if x.Field == "len" {
@@ -1271,9 +1401,17 @@ func stmtCost(st Stmt, placeVisits *uint64) int64 {
 	case *DeferStmt:
 		return exprCost(s.Call, false, placeVisits)
 	case *IfStmt:
-		cost := exprCost(s.Cond, false, placeVisits) + stmtCost(s.Then, placeVisits)
-		if s.Else != nil {
-			cost += stmtCost(s.Else, placeVisits)
+		var cost int64
+		for cur := s; ; {
+			cost += exprCost(cur.Cond, false, placeVisits) + stmtCost(cur.Then, placeVisits)
+			if next, ok := cur.Else.(*IfStmt); ok {
+				cur = next
+				continue
+			}
+			if cur.Else != nil {
+				cost += stmtCost(cur.Else, placeVisits)
+			}
+			break
 		}
 		return cost
 	case *ForRangeStmt:
@@ -1320,7 +1458,20 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 	case *UnaryExpr:
 		return self + exprCost(x.Operand, false, placeVisits)
 	case *BinaryExpr:
-		return self + exprCost(x.Left, false, placeVisits) + exprCost(x.Right, false, placeVisits)
+		cost := self + exprCost(x.Right, false, placeVisits)
+		cur := x.Left
+		for {
+			b, ok := cur.(*BinaryExpr)
+			if !ok {
+				break
+			}
+			if b.GetType() != nil {
+				cost += b.GetType().Size
+			}
+			cost += exprCost(b.Right, false, placeVisits)
+			cur = b.Left
+		}
+		return cost + exprCost(cur, false, placeVisits)
 	case *FieldExpr:
 		return self + exprCost(x.Base, isPlace(x.Base, placeVisits), placeVisits)
 	case *IndexExpr:

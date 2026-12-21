@@ -65,6 +65,14 @@ func TestFrameCosts(t *testing.T) {
 			want: 256 + 4 + 8 + 4 + 4,
 		},
 		{
+			name: "chain_of_operators",
+			// 256 + params(16 + 4) + ret(1) + a, b, a, 1 (32) + a + b, a + b - a (16)
+			// + the comparison(1) + s << s (4) and its operands(8) + s << s == s (1) + s(4) + and(1)
+			src:  "fn f(a: i64, b: i64, s: u32) -> bool {\n    return a + b - a > 1 and s << s == s\n}\nfn main() {}\n",
+			fn:   "f",
+			want: 256 + 20 + 1 + 32 + 16 + 1 + 4 + 8 + 1 + 4 + 1,
+		},
+		{
 			name: "zeroed_and_local_11_3_example",
 			// 256 + local a(16) + expr zeroed()(16) = 288
 			src:  "fn main() {\n    var a: [4]i32 = zeroed()\n}\n",

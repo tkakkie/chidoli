@@ -49,7 +49,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, late *workload
+	var appA, appB, appC, appD, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -58,6 +58,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appB = w
 		case "Appendix C":
 			appC = w
+		case "Appendix D":
+			appD = w
 		case "LateError 10,000":
 			late = w
 		}
@@ -69,6 +71,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendix A", appA},
 		{"Appendix B", appB},
 		{"Appendix C", appC},
+		{"Appendix D", appD},
 	} {
 		if tc.w == nil {
 			t.Fatalf("%s workload missing", tc.name)
@@ -94,8 +97,9 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appA.netC = len(appA.src)
 	appB.netC = len(appB.src)
 	appC.netC = len(appC.src)
-	if got := maxCLinearity(ws); got < 0.99 || got > 1.01 {
-		t.Fatalf("maxCLinearity = %.3f, want 1.000 (sample leaked into linearity)", got)
+	appD.netC = len(appD.src)
+	if got, missed := maxCLinearity(ws); missed || got < 0.99 || got > 1.01 {
+		t.Fatalf("maxCLinearity = %.3f (missed=%v), want 1.000 (sample leaked into linearity)", got, missed)
 	}
 }
 
@@ -229,7 +233,7 @@ func TestBuildRunnersPassNoCache(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := measureBuildFile(bin, dir, "s.chi", []byte("fn main() {}\n"), 1, 0, ""); err != nil {
+	if _, err := measureBuildFile(bin, dir, "s.chi", []byte("fn main() {}\n"), 1, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := emitCSize(bin, dir, "e.chi", []byte("fn main() {}\n"), nil); err != nil {
@@ -269,7 +273,8 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		"LateError 10,000": {"2b: 10,000-line late error", target2b, 1, "error[E4001] late10k.chi:", false},
 		"Appendix A":       {"3: Build Appendix A", 0, 0, "", false},
 		"Appendix B":       {"3: Build Appendix B", 0, 0, "", false},
-		"Appendix C":       {"3: Build Appendix C", target3Sample, 0, "", true},
+		"Appendix C":       {"3: Build Appendix C", 0, 0, "", true},
+		"Appendix D":       {"3: Build Appendix D", target3Sample, 0, "", false},
 		"Program 1,000":    {"3: Build 1,000 lines", target3_1k, 0, "", false},
 		"Program 10,000":   {"3: Build 10,000 lines", target3_10k, 0, "", false},
 	}
@@ -296,7 +301,7 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range builtWorkloads(buildWorkloads()) {
 		got = append(got, w.name)
 	}
-	want := []string{"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Program 1,000", "Program 10,000"}
+	want := []string{"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Program 1,000", "Program 10,000"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads = %q, want %q", got, want)
 	}
@@ -309,7 +314,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		byName[w.name] = w
 	}
 	order := []string{"Program 50,000", "Program 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -323,8 +328,46 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range builtWorkloads(reordered) {
 		got = append(got, w.name)
 	}
-	want = []string{"Program 10,000", "Appendix B", "LateError 10,000", "Appendix C", "Program 1,000", "Appendix A"}
+	want = []string{"Program 10,000", "Appendix B", "LateError 10,000", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
+	}
+}
+
+func TestCLinearityExactBoundary(t *testing.T) {
+	smallSrc := make([]byte, 36535)
+	largeSrc := make([]byte, 179853)
+	exact := []*workload{
+		{name: "small", group: "prog", src: smallSrc, netC: 5 * len(smallSrc)},
+		{name: "large", group: "prog", src: largeSrc, netC: 6 * len(largeSrc)},
+	}
+	maxLin, over := maxCLinearity(exact)
+	if status, missed, _ := cLinearityOutcome(over, false); status != "pass" || missed {
+		t.Fatalf("exact 1.2 growth (maxLin=%.17g): got status=%q missed=%v, want pass/false", maxLin, status, missed)
+	}
+
+	overLimit := []*workload{
+		{name: "small", group: "prog", src: smallSrc, netC: 5 * len(smallSrc)},
+		{name: "large", group: "prog", src: largeSrc, netC: 6*len(largeSrc) + 1},
+	}
+	maxLinOver, over2 := maxCLinearity(overLimit)
+	if status, missed, _ := cLinearityOutcome(over2, false); status != "miss" || !missed {
+		t.Fatalf("one byte over 1.2 (maxLin=%.17g): got status=%q missed=%v, want miss/true", maxLinOver, status, missed)
+	}
+}
+
+func TestSummarizeDurationsPreservesFraction(t *testing.T) {
+	s := summarizeDurations([]time.Duration{20_000_000, 20_000_001})
+	if s.med != 20_000_000.5 {
+		t.Fatalf("median of 20,000,000 ns and 20,000,001 ns = %v, want 20000000.5", s.med)
+	}
+	if s.iqr != 0.5 {
+		t.Fatalf("iqr of 20,000,000 ns and 20,000,001 ns = %v, want 0.5", s.iqr)
+	}
+	if status, missed := judgeDuration(s, target2a); status != "miss" || !missed {
+		t.Fatalf("judgeDuration(%+v, 20ms) = (%q, %v), want (miss, true)", s, status, missed)
+	}
+	if got := fmtDurNS(s.med); got != "20.0ms" {
+		t.Fatalf("fmtDurNS(%v) = %q, want 20.0ms (rounded only for display)", s.med, got)
 	}
 }
