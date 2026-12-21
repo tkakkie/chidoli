@@ -609,7 +609,10 @@ func TestHelpDueMissingFails(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		hdr, _ := parseTestHeader(raw)
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("%s:%d: %s", p, issues[0].line, issues[0].msg)
+		}
 		base := filepath.Base(p)
 		stderr := buildStderr(base, hdr, 1) // omit help on line 10 (distinct Box)
 		if err := checkCompileErrorDiagnosticsForPath(stderr, base, p, hdr); err != nil {
