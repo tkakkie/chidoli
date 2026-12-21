@@ -243,7 +243,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 func (base expression) unknownAccess() expression {
 	e := invalid()
 	e.immutableRoot = base.immutableRoot || base.global != nil ||
-		base.local != nil && !base.local.mutable || base.known() && base.typ.kind == stringKind
+		base.local != nil && !base.local.mutable
 	return e
 }
 
@@ -280,7 +280,9 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		return invalid()
 	}
 	if !base.known() || !i.known() {
-		return base.unknownAccess()
+		e := base.unknownAccess()
+		e.stringElement = base.known() && base.typ.kind == stringKind
+		return e
 	}
 	c.planIndex(n, base, i)
 	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ.kind == stringKind}
@@ -293,7 +295,7 @@ func (c *checker) assignment(n *ast.Assign) {
 	if left.known() {
 		want = left.typ
 	}
-	if left.immutableRoot || !left.bad && left.place() {
+	if left.immutableRoot || left.stringElement || !left.bad && left.place() {
 		_, simple := n.Target.(*ast.Name)
 		mutable := false
 		if left.local != nil {

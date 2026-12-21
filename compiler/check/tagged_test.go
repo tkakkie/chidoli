@@ -308,6 +308,8 @@ func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
 		{"global field borrow", globalStruct, "fn main() {\n    f(mut @gs.y)\n}"},
 		{"string element", strIndex, "fn main() {\n    var s: str = \"abc\"\n    @s[n] = 65\n}"},
 		{"string element borrow", strIndex, "fn main() {\n    var s: str = \"abc\"\n    f(mut @s[n])\n}"},
+		{"nested string index", strIndex, "fn main() {\n    var s: str = \"abc\"\n    s[n][0] = 65\n}"},
+		{"nested string index borrow", strIndex, "fn main() {\n    var s: str = \"abc\"\n    f(mut s[n][0])\n}"},
 		{"mutable bytes", strIndex, "fn g(s: mut []u8) {\n    s[n] = 65\n    f(mut s[n])\n}" + main},
 		{"mutable index", index, "fn g(a: mut [2]i32) {\n    a[n] = 1\n    f(mut a[n])\n}" + main},
 		{"let index", index, "fn main() {\n    let a: [2]i32 = zeroed()\n    @a[n] = 1\n}"},
