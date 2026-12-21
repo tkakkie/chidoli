@@ -560,6 +560,29 @@ func (idx *borrowIndex) removeObj(obj any) {
 	}
 }
 
+func (idx *borrowIndex) addSpan(mem *memObj, start, end int64, steps *uint64) {
+	if mem != nil && start < end {
+		if idx.spans == nil {
+			idx.spans = make(map[*memObj]*spanNode)
+		}
+		idx.spans[mem] = spanInsert(idx.spans[mem], start, end, steps)
+	}
+}
+
+func (idx *borrowIndex) removeSpan(mem *memObj, start, end int64, steps *uint64) {
+	if mem != nil && start < end {
+		if root := spanRemove(idx.spans[mem], start, end, steps); root != nil {
+			idx.spans[mem] = root
+		} else {
+			delete(idx.spans, mem)
+		}
+	}
+}
+
+func (idx *borrowIndex) overlapsSpan(mem *memObj, start, end int64, comparisons *uint64) bool {
+	return mem != nil && start < end && spanOverlaps(idx.spans[mem], start, end, comparisons)
+}
+
 // add notes rec as pending; steps counts the tree nodes visited.
 func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 	idx.count++
@@ -570,15 +593,11 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		for _, p := range rec.poolStruct.pools {
 			if p != nil {
 				idx.addObj(p)
+				idx.addSpan(p.mem, p.rowsOff, p.rowsOff+p.capacity*p.elemSize, steps)
 			}
 		}
 	}
-	if rec.mem != nil && rec.start < rec.end {
-		if idx.spans == nil {
-			idx.spans = make(map[*memObj]*spanNode)
-		}
-		idx.spans[rec.mem] = spanInsert(idx.spans[rec.mem], rec.start, rec.end, steps)
-	}
+	idx.addSpan(rec.mem, rec.start, rec.end, steps)
 }
 
 // remove ends rec; steps counts the tree nodes visited.
@@ -591,16 +610,11 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 		for _, p := range rec.poolStruct.pools {
 			if p != nil {
 				idx.removeObj(p)
+				idx.removeSpan(p.mem, p.rowsOff, p.rowsOff+p.capacity*p.elemSize, steps)
 			}
 		}
 	}
-	if rec.mem != nil && rec.start < rec.end {
-		if root := spanRemove(idx.spans[rec.mem], rec.start, rec.end, steps); root != nil {
-			idx.spans[rec.mem] = root
-		} else {
-			delete(idx.spans, rec.mem)
-		}
-	}
+	idx.removeSpan(rec.mem, rec.start, rec.end, steps)
 }
 
 func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
@@ -610,16 +624,18 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 	}
 	if rec.poolStruct != nil {
 		for _, p := range rec.poolStruct.pools {
-			if p != nil && idx.objs[p] > 0 {
-				*comparisons++
-				return true
+			if p != nil {
+				if idx.objs[p] > 0 {
+					*comparisons++
+					return true
+				}
+				if idx.overlapsSpan(p.mem, p.rowsOff, p.rowsOff+p.capacity*p.elemSize, comparisons) {
+					return true
+				}
 			}
 		}
 	}
-	if rec.mem != nil && rec.start < rec.end && spanOverlaps(idx.spans[rec.mem], rec.start, rec.end, comparisons) {
-		return true
-	}
-	return false
+	return idx.overlapsSpan(rec.mem, rec.start, rec.end, comparisons)
 }
 
 func sliceBorrowRec(sv *sliceView, isMut bool) borrowRec {
