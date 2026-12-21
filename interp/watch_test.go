@@ -1364,6 +1364,134 @@ fn main() {
 	})
 }
 
+func TestLongChainsNoStackOverflow(t *testing.T) {
+	t.Parallel()
+
+	runWithin126 := func(t *testing.T, src string, want string) {
+		t.Helper()
+		const (
+			maxBytes  = 4 << 20
+			maxTokens = 1_000_000
+		)
+		if len(src) > maxBytes {
+			t.Fatalf("source size = %d bytes, exceeds 12.6 limit %d", len(src), maxBytes)
+		}
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		tokCount := 0
+		for _, tok := range toks {
+			if tok.Kind != TokNL && tok.Kind != TokEOF {
+				tokCount++
+			}
+		}
+		t.Logf("tokens=%d bytes=%d", tokCount, len(src))
+		if tokCount > maxTokens {
+			t.Fatalf("token count = %d, exceeds 12.6 limit %d", tokCount, maxTokens)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		cp, err := Check(prog)
+		if err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		var out bytes.Buffer
+		stop := Run(cp, RunOptions{
+			VirtualClock: true,
+			WriteLine: func(line []byte) error {
+				out.Write(line)
+				return nil
+			},
+		})
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if out.String() != want {
+			t.Fatalf("got %q, want %q", out.String(), want)
+		}
+	}
+
+	// Rule 12.5, 12.6: global constant with 499,990 additions.
+	t.Run("global_const_499990_additions", func(t *testing.T) {
+		t.Parallel()
+		const terms = 499_990
+		var b strings.Builder
+		b.Grow(terms*4 + 64)
+		b.WriteString("let n = 0")
+		for i := 0; i < terms; i++ {
+			b.WriteString(" + 1")
+		}
+		b.WriteString("\nfn main() {\n    print(n)\n}\n")
+		runWithin126(t, b.String(), "499990\n")
+	})
+
+	// Rule 12.5, 12.6: function-body expression with 499,990 additions over a variable.
+	t.Run("fn_var_499990_additions", func(t *testing.T) {
+		t.Parallel()
+		const terms = 499_990
+		var b strings.Builder
+		b.Grow(terms*4 + 64)
+		b.WriteString("fn main() {\n    let x = 0\n    print(x")
+		for i := 0; i < terms; i++ {
+			b.WriteString(" + 1")
+		}
+		b.WriteString(")\n}\n")
+		runWithin126(t, b.String(), "499990\n")
+	})
+
+	// Rule 12.5, 12.6: chain of 400,000 `and` over a bool variable with short-circuiting.
+	t.Run("bool_and_400000_short_circuit", func(t *testing.T) {
+		t.Parallel()
+		const ops = 400_000
+		var b strings.Builder
+		b.Grow(ops*6 + 256)
+		b.WriteString("fn side() -> bool {\n    print(999)\n    return true\n}\n\n")
+		b.WriteString("fn eval(b: bool) -> bool {\n    return b")
+		for i := 0; i < ops-1; i++ {
+			b.WriteString(" and b")
+		}
+		b.WriteString(" and side()\n}\n\n")
+		b.WriteString("fn main() {\n    print(eval(false))\n    print(eval(true))\n}\n")
+		runWithin126(t, b.String(), "false\n999\ntrue\n")
+	})
+
+	// Rule 12.5, 12.6: chain of 199,990 `else if` clauses where the last else runs.
+	t.Run("else_if_199990_last_else", func(t *testing.T) {
+		t.Parallel()
+		const clauses = 199_990
+		var b strings.Builder
+		b.Grow(clauses*17 + 128)
+		b.WriteString("fn main() {\n    if false {}")
+		for i := 0; i < clauses; i++ {
+			b.WriteString(" else if false {}")
+		}
+		b.WriteString(" else {\n        print(1)\n    }\n}\n")
+		runWithin126(t, b.String(), "1\n")
+	})
+
+	// Rule 12.5, 12.6: chain of 199,990 `else if` clauses where a middle clause runs.
+	t.Run("else_if_199990_middle", func(t *testing.T) {
+		t.Parallel()
+		const clauses = 199_990
+		const mid = clauses / 2
+		var b strings.Builder
+		b.Grow(clauses*17 + 128)
+		b.WriteString("fn main() {\n    if false {}")
+		for i := 0; i < clauses; i++ {
+			if i == mid {
+				b.WriteString(" else if true { print(2) }")
+			} else {
+				b.WriteString(" else if false {}")
+			}
+		}
+		b.WriteString(" else {\n        print(1)\n    }\n}\n")
+		runWithin126(t, b.String(), "2\n")
+	})
+}
+
 func TestLongChainsLinearVisits(t *testing.T) {
 	t.Parallel()
 

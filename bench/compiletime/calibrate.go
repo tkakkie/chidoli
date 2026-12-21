@@ -44,12 +44,12 @@ func calibrationStep(buf []uint64) uint64 {
 
 func measureCalibration() (time.Duration, error) {
 	buf := make([]uint64, calBufLen)
-	med, _, err := measureDurations(calRuns, func(_ int) (time.Duration, error) {
+	s, err := measureDurations(calRuns, func(_ int) (time.Duration, error) {
 		start := time.Now()
 		calibrationSink = calibrationStep(buf)
 		return time.Since(start), nil
 	})
-	return med, err
+	return time.Duration(math.Round(s.med)), err
 }
 
 func runnerFactor(cal, ref time.Duration) (float64, error) {

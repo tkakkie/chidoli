@@ -225,9 +225,9 @@ func TestFrontEndLinearityAndThroughput(t *testing.T) {
 	for i := range cur {
 		switch {
 		case cur[i].bench.name == "Program/50000" && !cur[i].bytes:
-			cur[i].med *= 2
+			cur[i].s.med *= 2
 		case cur[i].bench.name == "LongFunction/300" && cur[i].bytes:
-			cur[i].med /= 3
+			cur[i].s.med /= 3
 		}
 	}
 	timeLin, bytesLin, err = frontEndLinearity(cur)
@@ -245,10 +245,10 @@ func TestFrontEndLinearityAndThroughput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setBytes := func(name string, b time.Duration) {
+	setBytes := func(name string, b float64) {
 		for i := range lin {
 			if lin[i].bench.name == name && lin[i].bytes {
-				lin[i].s.med, lin[i].med = b, float64(b)
+				lin[i].s.med = b
 			}
 		}
 	}
@@ -419,13 +419,13 @@ func TestFrontEndResults(t *testing.T) {
 	}
 	for i := range cur {
 		if cur[i].bench.name == "Program/50000" && !cur[i].bytes {
-			cur[i].med *= 2
+			cur[i].s.med *= 2
 		}
 		if cur[i].bench.name == "Program/1000" && !cur[i].bytes {
 			// 1,000 lines in 2, 4, 5 and 10 ms: 500,000, 250,000, 200,000 and
 			// 100,000 lines/s.
 			cur[i].bench.lines = 1000
-			cur[i].obs = []time.Duration{2 * time.Millisecond, 4 * time.Millisecond, 5 * time.Millisecond, 10 * time.Millisecond}
+			cur[i].obs = []float64{float64(2 * time.Millisecond), float64(4 * time.Millisecond), float64(5 * time.Millisecond), float64(10 * time.Millisecond)}
 		}
 	}
 	rows, items, missed, err := frontEndResults(cur, target1LinesPerSec)
@@ -490,9 +490,27 @@ func TestFrontEndResults(t *testing.T) {
 		if got := byItem[name]; got != want {
 			t.Errorf("JSON item %+v, want %+v", got, want)
 		}
-		wantRow := row{name, fmtBytes(time.Duration(want.Median)), fmtBytes(time.Duration(want.IQR)), "none", "recorded"}
+		wantRow := row{name, fmtBytes(want.Median), fmtBytes(want.IQR), "none", "recorded"}
 		if got := byRow[name]; got != wantRow {
 			t.Errorf("row %+v, want %+v", got, wantRow)
 		}
+	}
+}
+
+func TestSummarizeFrontEndPreservesFraction(t *testing.T) {
+	mk := func(ns, by float64) feSample {
+		s := feSample{}
+		for _, b := range feBenches {
+			s[b.name] = feValue{ns: ns, bytes: by}
+		}
+		return s
+	}
+	ms := summarizeFrontEnd([]feSample{mk(20_000_000, 0), mk(20_000_001, 1)})
+	timeM, bytesM := ms[0], ms[1]
+	if timeM.s.med != 20_000_000.5 || timeM.s.iqr != 0.5 {
+		t.Fatalf("front-end time stats = (%v, %v), want (20000000.5, 0.5)", timeM.s.med, timeM.s.iqr)
+	}
+	if bytesM.s.med != 0.5 || bytesM.s.iqr != 0.5 {
+		t.Fatalf("front-end bytes stats = (%v, %v), want (0.5, 0.5)", bytesM.s.med, bytesM.s.iqr)
 	}
 }
