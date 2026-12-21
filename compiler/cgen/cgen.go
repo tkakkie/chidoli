@@ -94,7 +94,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			// and parameter structs. The storage declarations use the
 			// signature's source line, so ending their line leaves the
 			// same starting position for either body pass.
-			pass = g.functionBody(fn, buffered, pass)
+			pass = g.functionBody(fn, buffered, pass, nil)
 			overflow := buffered.Flush() != nil
 			if pass.peak.mut != 0 {
 				g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
@@ -108,10 +108,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 				}
 			}
 			g.endLine()
-			if overflow {
-				// Stream large bodies now that their storage is declared.
+			if overflow || len(pass.matchExits) != 0 {
+				// Stream now that storage and the exits needed before match
+				// arms are known.
 				buffered.Reset(&body)
-				pass = g.functionBody(fn, g.code, pass)
+				pass = g.functionBody(fn, g.code, pass, pass.matchExits)
 			} else {
 				g.code.Write(body.Bytes())
 			}
@@ -154,6 +155,9 @@ type bodyState struct {
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[string]string
 	blocks                   []exitBlock
+	matches                  []activeMatch
+	matchExits               map[*ast.Match]matchExit
+	nextMatchExit            int
 	destination, returnValue string
 	loopDepth                int
 }
@@ -748,14 +752,16 @@ type parameterSlots struct {
 	live  int
 }
 
-// The returned maps and slice remain valid until the next pass reuses them.
-func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState) bodyState {
+// The next pass reuses the parameter and call-slot maps and the block and
+// match stacks from prev. A second pass also takes the first pass's match exits.
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[*ast.Match]matchExit) bodyState {
 	program := g.bodyState
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
 	g.bodyState = bodyState{
 		code: code, path: g.path, sourceLine: g.sourceLine, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
+		matches: prev.matches[:0], matchExits: matchExits,
 	}
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
