@@ -24,24 +24,93 @@ type arenaObj struct {
 }
 
 type memObj struct {
-	arena  *arenaObj
-	buf    []byte
-	uninit bool // false means all bytes in buf are initialized
+	arena       *arenaObj
+	buf         []byte
+	perWord     bool     // true for a frame's scalar block (8 bytes per word)
+	uninit      uint64   // perWord: bit w set means word w is uninitialized; otherwise != 0 means whole block
+	uninitExtra []uint64 // perWord: uninit bits for word >= 64
 }
 
-func (m *memObj) markInit(whole bool) {
-	if !m.uninit {
+func newScalarMem(n int) *memObj {
+	m := &memObj{
+		buf:     make([]byte, n*8),
+		perWord: true,
+		uninit:  ^uint64(0),
+	}
+	if n > 64 {
+		extra := make([]uint64, (n-64+63)/64)
+		for i := range extra {
+			extra[i] = ^uint64(0)
+		}
+		m.uninitExtra = extra
+	}
+	return m
+}
+
+func (m *memObj) isWordUninit(w int) bool {
+	if w < 64 {
+		return (m.uninit & (uint64(1) << w)) != 0
+	}
+	idx := (w - 64) >> 6
+	bit := (w - 64) & 63
+	return (m.uninitExtra[idx] & (uint64(1) << bit)) != 0
+}
+
+func (m *memObj) setWordUninit(w int) {
+	if w < 64 {
+		m.uninit |= uint64(1) << w
+		return
+	}
+	idx := (w - 64) >> 6
+	bit := (w - 64) & 63
+	m.uninitExtra[idx] |= uint64(1) << bit
+}
+
+func (m *memObj) clearWordUninit(w int) {
+	if w < 64 {
+		m.uninit &^= uint64(1) << w
+		return
+	}
+	idx := (w - 64) >> 6
+	bit := (w - 64) & 63
+	m.uninitExtra[idx] &^= uint64(1) << bit
+}
+
+func (m *memObj) setScalar(slot int, typ *Type, v Value) {
+	writeVal(m.buf, int64(slot)*8, typ, v)
+	m.clearWordUninit(slot)
+}
+
+func (m *memObj) markInit(off int64, whole bool) {
+	if m.perWord {
+		w := int(off >> 3)
+		if !m.isWordUninit(w) {
+			return
+		}
+		if whole {
+			m.clearWordUninit(w)
+			return
+		}
+		internalf("partial initialization of uninitialized variable")
+	}
+	if m.uninit == 0 {
 		return
 	}
 	if whole {
-		m.uninit = false
+		m.uninit = 0
 		return
 	}
 	internalf("partial initialization of uninitialized variable")
 }
 
-func checkInit(mem *memObj) {
-	if mem.uninit {
+func checkInit(mem *memObj, off int64) {
+	if mem.perWord {
+		if mem.isWordUninit(int(off >> 3)) {
+			internalf("read of uninitialized memory")
+		}
+		return
+	}
+	if mem.uninit != 0 {
 		internalf("read of uninitialized memory")
 	}
 }
@@ -117,18 +186,20 @@ type placeBound struct {
 }
 
 func (b placeBound) check(verb string) {
+	var kind string
+	var length int64
 	switch o := b.owner.(type) {
 	case nil:
+		return
 	case *listHeader:
-		if b.index >= o.length {
-			internalf("%s list element %d past length %d", verb, b.index, o.length)
-		}
+		kind, length = "list element", o.length
 	case *poolObj:
-		if b.index >= o.length {
-			internalf("%s pool row %d past length %d", verb, b.index, o.length)
-		}
+		kind, length = "pool row", o.length
 	default:
 		panic(fmt.Sprintf("unexpected placeBound owner %T", b.owner))
+	}
+	if b.index >= length {
+		internalf("%s %s %d past length %d", verb, kind, b.index, length)
 	}
 }
 
@@ -179,10 +250,11 @@ type RunOptions struct {
 }
 
 type frame struct {
-	fn     *FnDecl
-	code   []instr
-	pc     int
-	locals []localSlot
+	fn      *FnDecl
+	code    []instr
+	pc      int
+	scalars *memObj
+	locals  []localSlot
 	// item is the innermost thing still to do when the function is left: the
 	// index in code of an opDefer or opOpenArena, which names the one to do
 	// after it, or noItem. So a frame needs no memory for each registered call.
@@ -322,24 +394,30 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 	}
 }
 
+// checkBytePlace checks that a byte-stored place has an open arena, its
+// dynamic bound (list element or pool row) is in range, and (when needInit)
+// its memory is initialized. Unlike evaluator.checkPlace, it does not check
+// for pending mut borrows: makeBorrow calls checkBytePlace and relies on
+// pushPendingBorrow to check borrow conflicts instead.
+func (p placeRef) checkBytePlace(verb string, needInit bool) {
+	checkArena(p.mem)
+	p.bound.check(verb)
+	if needInit {
+		checkInit(p.mem, p.off)
+	}
+}
+
 // checkPlace checks that p is valid for an access: its container/arena is open,
-// its dynamic bound (list element or pool row) is in range, no pending mut
-// borrow conflicts with it, and (when needInit) its memory is initialized.
+// its dynamic bound (list element or pool row) is in range, (when needInit) its
+// memory is initialized, and no pending mut borrow conflicts with it.
 func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
 	if p.typ.storage() == storeRef {
 		checkRef(p.typ.Kind, p.ref)
-		if ev.mutBorrows.count > 0 {
-			ev.checkMutRead(p.borrowRec(false))
-		}
-		return
+	} else {
+		p.checkBytePlace(verb, needInit)
 	}
-	checkArena(p.mem)
-	p.bound.check(verb)
 	if ev.mutBorrows.count > 0 {
 		ev.checkMutRead(p.borrowRec(false))
-	}
-	if needInit {
-		checkInit(p.mem)
 	}
 }
 
@@ -653,7 +731,7 @@ func (ev *evaluator) newUninitSlot(typ *Type) localSlot {
 	case storeRef:
 		return localSlot{}
 	case storeScalar, storeBytes:
-		return localSlot{mem: &memObj{buf: make([]byte, typ.Size), uninit: true}, off: 0}
+		return localSlot{mem: &memObj{buf: make([]byte, typ.Size), uninit: 1}, off: 0}
 	default:
 		panic(fmt.Sprintf("unexpected storage of type kind %d", typ.Kind))
 	}
@@ -724,7 +802,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 			ev.globals[i] = ev.newValueSlot(g.ResolvedType, cp.GlobalVals[i])
 		}
 	}
-	ev.pushFrame(cp.Main, cp.Main.code, 0)
+	ev.pushFrame(cp.Main, cp.Main.code)
 	ev.exec()
 	if ev.replay != nil {
 		ev.replay.finish(cp.Main.Pos)
@@ -760,7 +838,7 @@ func (ev *evaluator) evalConstExpr(e Expr) (val Value, stop *StopError) {
 	ev.callArgs = ev.callArgs[:0]
 	ev.openArenas = ev.openArenas[:0]
 	ev.popBorrows(len(ev.pendingBorrows))
-	ev.pushFrame(nil, lowerExpr(e), 0)
+	ev.pushFrame(nil, lowerExpr(e))
 	ev.exec()
 	return ev.popOp(), nil
 }
@@ -905,9 +983,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			sv := p.ref.(*sliceView)
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		case TyArray:
-			checkArena(p.mem)
-			p.bound.check("access to")
-			checkInit(p.mem)
+			p.checkBytePlace("access to", true)
 			sv := &sliceView{
 				mem:      p.mem,
 				off:      p.off,
@@ -949,22 +1025,24 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			return localSlot{}, borrowRec{}
 		}
 	case TyList, TyPool, TyStr, TyArena:
+		if p.typ.Kind != pt.Kind {
+			internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
+		}
 		checkRef(pt.Kind, p.ref)
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
 		if pt.IsPoolStruct {
+			if p.typ.Kind != TyStruct || !p.typ.IsPoolStruct {
+				internalf("cannot borrow type kind %d as pool struct", p.typ.Kind)
+			}
 			checkRef(TyStruct, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}
-		checkArena(p.mem)
-		p.bound.check("access to")
-		checkInit(p.mem)
+		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
-		checkArena(p.mem)
-		p.bound.check("access to")
-		checkInit(p.mem)
+		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
 	default:
 		panic(fmt.Sprintf("unexpected borrowed type kind %d", pt.Kind))

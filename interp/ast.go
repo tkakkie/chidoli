@@ -10,16 +10,19 @@ type Program struct {
 }
 
 type FnDecl struct {
-	Name       string
-	Pos        Pos
-	Params     []Param
-	RetType    TypeExpr
-	Body       *Block
-	ParamTypes []*Type
-	ReturnType *Type // nil if no return type
-	NumSlots   int
-	FrameCost  int64
-	code       []instr
+	Name            string
+	Pos             Pos
+	Params          []Param
+	RetType         TypeExpr
+	Body            *Block
+	ParamTypes      []*Type
+	ReturnType      *Type // nil if no return type
+	NumSlots        int
+	NumScalars      int
+	NumScalarParams int
+	NumSlotParams   int
+	FrameCost       int64
+	code            []instr
 }
 
 type ParamMode int
@@ -254,6 +257,7 @@ type IdentExpr struct {
 	Typ      *Type
 	Slot     int
 	IsGlobal bool
+	IsScalar bool
 }
 type ParenExpr struct {
 	Inner      Expr
