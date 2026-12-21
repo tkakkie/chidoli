@@ -5,17 +5,19 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.0.3 is complete: single-file
+> **Status:** early and experimental. v0.0.4 is complete: single-file
 > programs of numbers, booleans, structs, fixed-size arrays, slices, lists,
-> strings, tagged unions, `Option` and `Result` compile and run, and they can
-> call C functions that take and return only numbers and `bool`. Slices, lists
-> and strings cannot be stored in a struct or returned from a function. The
+> strings, tagged unions, `Option`, `Result`, and pools whose elements are
+> reached through handles compile and run, and they can call C functions that
+> take and return only numbers and `bool`. Slices, lists and strings cannot be
+> stored in a struct; neither they nor pools, nor structs that hold pools, can
+> be returned from a function. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
 > everything may still change.
 
 ## What it aims for
 
-These are the goals; v0.0.3 has only some of them.
+These are the goals; v0.0.4 has only some of them.
 
 - **Memory safety without lifetime annotations and without a GC.** Borrows are
   argument modes (`ref`, `mut`) that end with the call. Temporary data lives in
@@ -71,9 +73,11 @@ files of external functions with `--link`; `run --record` saves what came
 from outside, and `run --replay` runs the program again with it. Builds
 without `--link` may reuse stored results unless `--no-cache` is given.
 Longer programs are the
-[flocking sample](spec/v0.0.2/appendix-b-flocking-sample.md) and the
+[flocking sample](spec/v0.0.2/appendix-b-flocking-sample.md), the
 [room sample](spec/v0.0.3/appendix-c-room-sample.md), which needs a C file
-that defines `draw_tile`.
+that defines `draw_tile`, and the
+[bodies sample](spec/v0.0.4/appendix-d-bodies-sample.md), which spawns and
+removes the elements of a pool.
 
 ## An AI-built language
 
