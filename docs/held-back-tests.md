@@ -152,6 +152,9 @@ status `0 -` has nothing to review and needs none):
 anew. With it and without `Released:`,
 from 3: `release` with the same status passes also when the store is renamed
 already, and until `Released:` is there, every run of Codex with the status
-is refused rather than started. With `Released:`, from 4.
+is refused rather than started. With `Released: <status>`, from 4. With
+`Released: lost`, the steps above do not apply: the comparison of each
+chapter's tests with its rules goes on, one App comment on the issue for each
+chapter that is done, until none is left.
 
 The acceptance requires every program, as always.

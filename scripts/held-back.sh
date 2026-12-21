@@ -211,10 +211,10 @@ release() {
     [ ! -e "$root" ] || die "there are a store and a released one"
     [ "$(cat "$released/status")" = "$1 $2" ] || die "another status was released: $(cat "$released/status")"
     root="$released"
-    recorded "$1" "$2"
-  else
-    recorded "$1" "$2"
-    [ "$1" != 0 ] || none
+  fi
+  recorded "$1" "$2"
+  [ "$1" != 0 ] || none
+  if [ "$root" != "$released" ]; then
     mkdir -p "$root"
     echo "$1 $2" > "$root/status"
     mv "$root" "$released"

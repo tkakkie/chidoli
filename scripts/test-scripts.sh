@@ -1602,6 +1602,9 @@ rmdir "$hs"
 H0() { HOME="$hb/home0" "$hb/scripts/held-back.sh" "$@"; }
 expect 0 "held-back: release with nothing held back" H0 release 0 -
 expect 0 "held-back: and again" H0 release 0 -
+mkdir "$hb/home0/.local/state/chidoli/held-back/$hv.released/${h2/ /-}"
+expect 1 "held-back: but not if there is a store after all" H0 release 0 -
+rmdir "$hb/home0/.local/state/chidoli/held-back/$hv.released/${h2/ /-}"
 expect 1 "held-back: and then no take" H0 take 0 - "$hb/w"
 for ha in pick "take 0 -" "correct 0 -" "clear 0 -" "give $h2"; do
   expect 1 "held-back: not a worktree (${ha%% *})" H $ha /dev/null
