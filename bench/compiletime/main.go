@@ -18,7 +18,7 @@ import (
 // build target is built and timed (item 2b or 3) under buildLabel and must
 // exit with wantExit and, if set, a standard error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target: D26
-// item 3 binds 300 ms to the sample of the version measured, Appendix C, only.
+// item 3 binds 300 ms to the sample of the version measured, Appendix D, only.
 // A workload with measureC is part of item 4.
 type workload struct {
 	name, file, group string
@@ -50,7 +50,8 @@ func buildWorkloads() []*workload {
 		late,
 		timed(mk("Appendix A", "appa.chi", "", true, gen.AppendixA()), "3: Build Appendix A", 0),
 		timed(mk("Appendix B", "appb.chi", "", true, gen.AppendixB()), "3: Build Appendix B", 0),
-		timed(appC, "3: Build Appendix C", target3Sample),
+		timed(appC, "3: Build Appendix C", 0),
+		timed(mk("Appendix D", "appd.chi", "", true, gen.AppendixD()), "3: Build Appendix D", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
@@ -75,15 +76,21 @@ func builtWorkloads(workloads []*workload) []*workload {
 // cLinearityOutcome judges the growth of the generated C. A miss is a missed
 // target, exit status 1, with or without a baseline: it is not a regression
 // against the baseline, which would be exit status 3.
-func cLinearityOutcome(maxLin float64, baseline bool) (status string, missed, regression bool) {
-	if maxLin > target4Linear {
+func cLinearityOutcome(overLimit bool, baseline bool) (status string, missed, regression bool) {
+	if overLimit {
 		return "miss", true, false
 	}
 	return "pass", false, false
 }
 
-func maxCLinearity(workloads []*workload) float64 {
-	maxLin := 0.0
+// maxCLinearity returns the worst-case C growth factor divided by source-size
+// ratio (for display) and whether any same-group pair exceeds the 1.2 (6/5)
+// limit. The limit is judged in exact int64 arithmetic:
+// 5*netLarge*sourceSmall > 6*netSmall*sourceLarge.
+// Because a valid Chidoli source file is at most 4 MiB (12.6),
+// 6*source <= 25,165,824, so netC would have to exceed 366 GiB to overflow
+// int64.
+func maxCLinearity(workloads []*workload) (maxLin float64, missed bool) {
 	for i := 0; i < len(workloads); i++ {
 		for j := i + 1; j < len(workloads); j++ {
 			a, b := workloads[i], workloads[j]
@@ -93,12 +100,31 @@ func maxCLinearity(workloads []*workload) float64 {
 			if len(a.src) > len(b.src) {
 				a, b = b, a
 			}
+			if a.netC <= 0 {
+				if b.netC > 0 {
+					missed = true
+				}
+				continue
+			}
 			if lin := (float64(b.netC) / float64(a.netC)) / (float64(len(b.src)) / float64(len(a.src))); lin > maxLin {
 				maxLin = lin
 			}
+			if 5*int64(b.netC)*int64(len(a.src)) > 6*int64(a.netC)*int64(len(b.src)) {
+				missed = true
+			}
 		}
 	}
-	return maxLin
+	return maxLin, missed
+}
+
+func judgeDuration(s stats, target time.Duration) (status string, missed bool) {
+	if target == 0 {
+		return "recorded", false
+	}
+	if s.med > float64(target) {
+		return "miss", true
+	}
+	return "pass", false
 }
 
 type row struct{ item, median, iqr, target, status string }
@@ -211,22 +237,23 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		if cfg.scale && target > 0 {
 			eff = scaleTarget(target, factor)
 		}
-		status, targetStr := "pass", fmtDur(eff)
-		if eff == 0 {
-			status, targetStr = "recorded", "none"
-		} else if s.med > eff {
-			status, missed = "miss", true
+		status, durMissed := judgeDuration(s, eff)
+		if durMissed {
+			missed = true
 		}
-		rows = append(rows, row{displayName, fmtDur(s.med), fmtDur(s.iqr), targetStr, status})
+		targetStr := fmtDur(eff)
+		if eff == 0 {
+			targetStr = "none"
+		}
+		rows = append(rows, row{displayName, fmtDurNS(s.med), fmtDurNS(s.iqr), targetStr, status})
 		jsonItems = append(jsonItems, jsonItem{
-			Name: stableName, Unit: "ns", Median: float64(s.med), IQR: float64(s.iqr), Target: float64(eff), Status: status,
+			Name: stableName, Unit: "ns", Median: s.med, IQR: s.iqr, Target: float64(eff), Status: status,
 		})
 	}
 
 	measureTimed := func(stableName string, baseFn, curFn func(int) (time.Duration, error)) (stats, error) {
 		if cfg.baseline == "" {
-			med, iqr, err := measureDurations(cfg.runs, curFn)
-			return stats{med: med, iqr: iqr}, err
+			return measureDurations(cfg.runs, curFn)
 		}
 		if measure := baseFn; measure != nil {
 			baseFn = func(iter int) (time.Duration, error) {
@@ -349,8 +376,8 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		})
 	}
 
-	maxLin := maxCLinearity(workloads)
-	linStatus, linMissed, linRegression := cLinearityOutcome(maxLin, cfg.baseline != "")
+	maxLin, linOver := maxCLinearity(workloads)
+	linStatus, linMissed, linRegression := cLinearityOutcome(linOver, cfg.baseline != "")
 	missed, hasRegression = missed || linMissed, hasRegression || linRegression
 	linName := "4: C linearity (max growth/r)"
 	rows = append(rows, row{linName, fmt.Sprintf("%.3fx", maxLin), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
@@ -382,11 +409,11 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 	addDur("5: Warm go build ("+goCopy.pkgRel+")", "5: Warm go build", warmStats, target5Warm)
 
-	cleanMed, cleanIQR, err := goCopy.measureClean(curDir, cfg.runs)
+	cleanStats, err := goCopy.measureClean(curDir, cfg.runs)
 	if err != nil {
 		return 2, fmt.Errorf("item 5 clean: %w", err)
 	}
-	addDur("5 clean: Empty-cache go build", "5 clean: Empty-cache go build", stats{med: cleanMed, iqr: cleanIQR}, 0)
+	addDur("5 clean: Empty-cache go build", "5 clean: Empty-cache go build", cleanStats, 0)
 
 	missedThree, confirmOnRef := []string{}, []string{}
 	if len(prevPaths) == 2 {
@@ -441,7 +468,7 @@ func printReport(rd reportData) {
 	if len(rd.cmpRows) > 0 {
 		fmt.Println("\n## Comparison\n\n| Item | Baseline median | Current median | Change | Larger IQR | Result |\n| --- | ---: | ---: | ---: | ---: | --- |")
 		for _, c := range rd.cmpRows {
-			fmtV := fmtDur
+			fmtV := fmtDurNS
 			if c.bytes {
 				fmtV = fmtBytes
 			}
@@ -451,10 +478,10 @@ func printReport(rd reportData) {
 			}
 			pct := 0.0
 			if c.base.med > 0 {
-				pct = 100 * float64(c.cur.med-c.base.med) / float64(c.base.med)
+				pct = 100 * (c.cur.med - c.base.med) / c.base.med
 			}
 			fmt.Printf("| %s | %s | %s | %+.1f%% | %s | %s |\n",
-				c.item, fmtV(c.base.med), fmtV(c.cur.med), pct, fmtV(maxDuration(c.base.iqr, c.cur.iqr)), c.result)
+				c.item, fmtV(c.base.med), fmtV(c.cur.med), pct, fmtV(maxFloat(c.base.iqr, c.cur.iqr)), c.result)
 		}
 	}
 	if rd.hasPrevious {
@@ -478,13 +505,17 @@ func printReport(rd reportData) {
 }
 
 func fmtDur(d time.Duration) string {
-	if d >= time.Second {
-		return fmt.Sprintf("%.2fs", d.Seconds())
-	}
-	return fmt.Sprintf("%.1fms", float64(d)/float64(time.Millisecond))
+	return fmtDurNS(float64(d))
 }
 
-// fmtBytes formats a byte count kept in a time.Duration (see feMetric).
-func fmtBytes(b time.Duration) string {
-	return fmt.Sprintf("%.2f MB", float64(b)/1e6)
+func fmtDurNS(ns float64) string {
+	if ns >= float64(time.Second) {
+		return fmt.Sprintf("%.2fs", ns/float64(time.Second))
+	}
+	return fmt.Sprintf("%.1fms", ns/float64(time.Millisecond))
+}
+
+// fmtBytes formats a byte count kept in stats (see feMetric).
+func fmtBytes(b float64) string {
+	return fmt.Sprintf("%.2f MB", b/1e6)
 }

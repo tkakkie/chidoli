@@ -18,8 +18,8 @@ type config struct {
 }
 
 type stats struct {
-	med time.Duration
-	iqr time.Duration
+	med float64
+	iqr float64
 }
 
 type compareRow struct {
@@ -67,7 +67,7 @@ func validateConfig(cfg config, refCal time.Duration) ([]string, error) {
 	return []string{strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])}, nil
 }
 
-func maxDuration(a, b time.Duration) time.Duration {
+func maxFloat(a, b float64) float64 {
 	if a > b {
 		return a
 	}
@@ -84,7 +84,7 @@ func slowdownCounts(base, cur stats) bool {
 	if diff <= 0 {
 		return false
 	}
-	return diff*20 > base.med && diff > 2*maxDuration(base.iqr, cur.iqr)
+	return diff*20 > base.med && diff > 2*maxFloat(base.iqr, cur.iqr)
 }
 
 func atLeastTenPercent(base, cur stats) bool {
