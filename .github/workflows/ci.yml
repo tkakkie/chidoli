@@ -82,7 +82,10 @@ jobs:
             rest)
               go vet ./...
               packages=$(go list ./...)
-              rest=$(grep -vxE '.*/(compiler/cmd/chidoli|tests)' <<< "$packages")
+              # The packages of the other two parts, by their full paths; if
+              # one is gone, or nothing is left, this part fails.
+              others=$(go list ./compiler/cmd/chidoli ./tests)
+              rest=$(grep -vxF "$others" <<< "$packages")
               # shellcheck disable=SC2086
               go test $rest
               ;;

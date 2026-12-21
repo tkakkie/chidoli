@@ -192,8 +192,8 @@ it.
 - Claude Code's own time and tokens, for the orchestration session and
   each of its subagents, from its session transcripts
   (`~/.claude/projects/`), where readable.
-- CI time from the first test job's start to the last one's end, against
-  [Keeping CI fast](workflow.md#keeping-ci-fast).
+- CI time of completed, not skipped tests, first job's start to last's end,
+  against [Keeping CI fast](workflow.md#keeping-ci-fast).
 
 Only the App's own comments and Copilot's are read, never other people's.
 Missing data is reported as missing, not estimated.
