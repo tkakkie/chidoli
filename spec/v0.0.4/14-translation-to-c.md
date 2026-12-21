@@ -119,7 +119,7 @@ is set by assignments.
 stop, or reads a value that an earlier subexpression could change is
 evaluated into a temporary in the order of 6.17 and 6.18. The generated C
 never relies on the order in which C evaluates operands or arguments.
-A literal or name of scalar type may stand for a temporary of this section if the name is of a `let` with a value (also a global), a parameter by value, a loop variable or a payload,
+A literal or name of a primitive or distinct type may stand for a temporary of this section if the name is of a `let` with a value, a parameter by value, a loop variable or a payload,
 every use is in its scope (for a loop variable, in one iteration), no address is taken, and Clang and GCC
 with the flags of 14.9 give no diagnostic for it or its operation.
 
