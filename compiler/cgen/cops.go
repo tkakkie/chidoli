@@ -559,11 +559,10 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		return g.allocationCode(at, b, t, args)
 	case builtin.CopyString:
 		bytes := args[1]
-		g.guard(fmt.Sprintf("!chd_is_utf8(%s.p, %s.len)", bytes, bytes), "R0505", at, "invalid UTF-8")
-		count := bytes + ".len"
-		p := g.allocate(at, t.Elem(), args[0], count)
-		g.emit(at, "if (%s != 0) memcpy(%s, %s.p, (size_t)%s);", count, p, bytes, count)
-		return g.viewHeader(at, t, p, count)
+		p := g.temp()
+		g.emit(at, "uint8_t *%s = chd_copy_string(%s, %s.p, %s.len, %d, %d);",
+			p, args[0], bytes, bytes, at.Line, at.Column)
+		return g.viewHeader(at, t, p, bytes+".len")
 	case builtin.Append:
 		list := args[0]
 		g.guard(fmt.Sprintf("%s->len == %s->cap", list, list), "R0504", at, "list is full")
@@ -631,26 +630,25 @@ func (g *generator) viewHeader(at lexer.Position, t checker.Type, p, length stri
 	return r
 }
 
-func (g *generator) allocate(at lexer.Position, elem checker.Type, arena, count string) string {
-	p, element := g.temp(), g.cType(elem)
-	g.emit(at, "%s *%s = chd_alloc(%s, %s, sizeof(%s), _Alignof(%s), %d, %d);",
-		element, p, arena, count, element, element, at.Line, at.Column)
-	return p
-}
-
 func (g *generator) allocationCode(at lexer.Position, b builtin.Function, t checker.Type, args []string) string {
-	n := args[1]
-	p := g.allocate(at, t.Elem(), args[0], n)
+	p, element, n := g.temp(), g.cType(t.Elem()), args[1]
+	alloc := "chd_alloc"
+	if b.Op == builtin.AllocateZeroed {
+		alloc = "chd_alloc_zeroed"
+	}
+	g.emit(at, "%s *%s = %s(%s, %s, sizeof(%s), _Alignof(%s), %d, %d);",
+		element, p, alloc, args[0], n, element, element, at.Line, at.Column)
 	switch b.Op {
 	case builtin.AllocateList:
 		r := g.viewHeader(at, t, p, "0")
 		g.emit(at, "%s.cap = %s;", r, n)
 		return r
 	case builtin.AllocateFilled:
+		// A successful allocation fits the arena budget. Keep the loop signed
+		// and give C that narrower bound even if it lowers the loop to memset.
 		i := g.temp()
-		g.emit(at, "for (int64_t %s = 0; %s < %s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
+		g.emit(at, "for (int32_t %s = 0; %s < (int32_t)%s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
 	case builtin.AllocateZeroed:
-		g.emit(at, "if (%s != 0) memset(%s, 0, (size_t)%s * sizeof(*%s));", n, p, n, p)
 	default:
 		panic("unexpected allocation builtin")
 	}

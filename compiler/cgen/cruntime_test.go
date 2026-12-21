@@ -17,8 +17,7 @@ func TestRuntimeBytes(t *testing.T) {
 		t.Fatal(diagnostic)
 	}
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(source)))
-	// These hashes cover the C emitted before and after the program, respectively,
-	// and match the output from before the C was embedded.
+	// These hashes cover the C emitted before and after the program, respectively.
 	for _, test := range []struct {
 		name        string
 		recording   Recording
@@ -26,13 +25,13 @@ func TestRuntimeBytes(t *testing.T) {
 		wantEntry   string
 	}{
 		{"ordinary", Recording{},
-			"f4d76ca5e585ad29e79f79028d00a285f036379190cee1824211fd5ce8f8bd14",
+			"c979cf88346cd487d9a65d26facbb53361d4bf32ed0a646e8674b524c78cfa92",
 			"5cfc6dbf1e9d62d34afdf43bbf52f39a021f6e09fde669257a7dc23bab89edca"},
 		{"record", Recording{Hash: hash},
-			"383469896ba4f2798b7e1eb4e84f04e314411dadacec02e3bee238e31641d77a",
+			"a23bf8f8e66dc32085187c509620c1656e9168b38f7c43c71ade9b55484f725f",
 			"2154ae36479d5e8d48c2b5f7f14b989328054765260e8272a993b1f92be224f2"},
 		{"replay", Recording{Hash: hash, Replay: true},
-			"2baf8b31d25d6f4c022ad991678bf269a2f6a25904d5bf944e148f1997b072c8",
+			"d6b54a424135c595efa5d7bbb7c372ba183215396865901d9a993c9b11405726",
 			"d89c379190c1216afa0c1972a87705caeee214bdc8f1a8f6aa1af6920842de4e"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
