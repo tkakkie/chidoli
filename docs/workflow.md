@@ -205,7 +205,7 @@ A simple interpreter written only from the specification. It runs only programs 
 accepts and does not implement compile-time checks (decision D23). The same programs run on both and
 the results are compared.
 
-- Randomly generated programs are compared too.
+- Randomly generated programs can be compared too.
 - From v0.0.2 the interpreter watches for invalid memory access at run time,
   catching programs that slipped past the static checks.
 
@@ -348,12 +348,12 @@ maintainer.
    that needs a protected path is `role: human` and `needs-human`.
    Auto-merges already on stay on.
 
-   A target that the newest nightly benchmark lists in
-   `confirm_on_reference` is measured as
-   [the design](design/compile-time.md) ("Absolute targets") says, unless
-   an App comment gives that measurement for one of its three runs. The
-   result and the run ids go in a comment on the target's issue; a confirmed
-   miss opens or keeps a blocking `found-in-review` issue.
+   Each of the seven newest nightly benchmarks whose `compile-time` report
+   lists a target in `confirm_on_reference` has it measured once on the
+   reference machine, at that run's commit, as
+   [the design](design/compile-time.md) ("Absolute targets") says. The result goes, with the run id, in an App comment on
+   #487, open or closed; a run with one there is done. A confirmed miss
+   opens or keeps a blocking `found-in-review` issue.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
    1. An open issue for a failure on `main` whose fix has not started:
@@ -430,20 +430,17 @@ work uses plain `run`, which still works after it. The session then:
    is enabled only where Copilot's review is already answered.
 3. Adds a comment from the App starting `Checkpoint:` to each item still in
    progress, naming the branch's head commit, what is done and the next
-   step (for example "round 1 review" or "check.sh fails in
-   tests/v0.0.1/11").
+   step.
 4. Updates the digest as below, releases the lock and ends with a short
    report.
 
 The next session reads the state as in [One pass](#one-pass), with the
 App's latest `Checkpoint:` comment on each item (filtered by author, like
-digest replies). The comment is a hint, and the state on GitHub decides: it
-goes stale as soon as a step is done, and a session that dies leaves no
-newer one. Before each step the comment names, the session looks for its
+digest replies). The comment is a hint; the state on GitHub decides.
+Before each step the comment names, the session looks for its
 result (a commit on the branch, that reviewer's report for that round,
 Copilot's review, a merge, a pull request for the follow-up) and skips the
-step if it is there. The ten-hour budget ([Limits](#limits)) stays as a
-safety net.
+step if it is there.
 
 ### The maintainer digest
 
@@ -590,9 +587,11 @@ specification".
   slowdown against the last passing nightly fails at once.
 - **Split, then cache.** Conformance tests run one job per chapter directory
   (`tests/<version>/<chapter>/`) once they take more than a minute.
-  `setup-go` caches builds.
-- **A time budget.** Five minutes is the target for a pull-request run; when runs regularly take longer, the slow job is split or moved to a
-  later tier. Ten minutes is the hard limit for one job. A new push to a pull request cancels the run it replaces.
+  `setup-go` caches modules and builds.
+- **A time budget.** Five minutes is the target for a pull-request run;
+  when runs regularly take longer, the slow job is split or moved to a later
+  tier. Ten minutes is the hard limit for one job. A new push to a pull
+  request cancels the run it replaces.
 
 ### Other limits
 
@@ -600,7 +599,8 @@ specification".
   standard library. `go.mod` and `go.sum` are code-owned: the implementer
   may change them, but the maintainer approves the pull request.
 - **Pull request size.** One topic per pull request, about 400 changed lines
-  at most, not counting test files. A larger change is split, or says why not.
+  at most, not counting test files. A larger change is split, or its
+  description says why it cannot be.
 - **Deterministic tests.** A test must not depend on time, randomness,
   order of execution or the machine. A test that fails only sometimes is
   fixed or removed first, before any other work on its role.
@@ -617,4 +617,5 @@ kinds:
   else that required a decision.
 
 A run that Claude Code starts on its own is not a human intervention; neither
-is starting an orchestration session.
+is starting an orchestration session. The number of judgment interventions is
+the main result of the experiment.
