@@ -103,9 +103,10 @@ alike, but not what a merge of `main` brought in. It runs whenever that
 range is not empty. Each answer comment names the commit its round read.
 
 **Who.** On `spec/` and `human/`, Codex alone. Elsewhere, every round-1
-reviewer with a finding the range answers, or all of them if the range
-holds any change that answers no finding. Each reviews the whole range, with
-the model of the pull request's current tier (after a move up, the new one).
+reviewer with a finding the range answers, or all if a change in it answers
+none; in H never Claude Code's own session: if only its findings are
+answered, all the others. Each reviews the whole range, with the model of
+the pull request's current tier.
 
 **After round 2** there is no round 3. If the range of round 2 is empty when
 the pull request is marked ready, round 2 does not run, also not for what is
