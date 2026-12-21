@@ -60,6 +60,7 @@ var validStopCodes = map[string]bool{
 	"R0101": true, "R0102": true, "R0103": true, "R0104": true,
 	"R0201": true, "R0301": true, "R0401": true,
 	"R0501": true, "R0502": true, "R0503": true, "R0504": true, "R0505": true,
+	"R0506": true, "R0507": true,
 }
 
 var (
@@ -268,6 +269,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	}
 	seen := make([]bool, len(required))
 	progs := make([]string, sampleN)
+	covs := make([]genCoverage, sampleN)
 	var totStmts, totFuncs, totStructs, totGlobals, maxNest, structProgs int
 	var siblingFieldCalls, mixedModeCalls int
 	var totCov genCoverage
@@ -275,6 +277,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	for i := 0; i < sampleN; i++ {
 		var cov genCoverage
 		progs[i], cov = generateRandomProgramWithStats(1, i)
+		covs[i] = cov
 		totCov.add(cov)
 		for j, tok := range required {
 			if !seen[j] && strings.Contains(progs[i], tok) {
@@ -342,13 +345,25 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}
 	runner := testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
 
-	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201", "R0301", "R0401", "R0501", "R0502", "R0503", "R0504", "R0505"}
+	stopCodes := []string{"R0101", "R0102", "R0103", "R0104", "R0201", "R0301", "R0401", "R0501", "R0502", "R0503", "R0504", "R0505", "R0506"}
 	stopCodeIndex := make(map[string]int, len(stopCodes))
 	for k, code := range stopCodes {
 		stopCodeIndex[code] = k
 	}
+	type poolStopCheck struct {
+		cov  covKind
+		code string
+	}
+	poolStopChecks := []poolStopCheck{
+		{covPoolStopFull, "R0506"},
+		{covPoolStopHandleAt, "R0201"},
+		{covPoolStopRowsOOB, "R0201"},
+		{covPoolStopNegCap, "R0501"},
+		{covPoolStopNoFit, "R0503"},
+	}
 	var stops atomic.Int64
 	stopKinds := make([]atomic.Int64, len(stopCodes))
+	poolStopReached := make([]atomic.Int64, len(poolStopChecks))
 	t.Run("stop_share", func(t *testing.T) {
 		for i := 0; i < sampleN; i++ {
 			i := i
@@ -377,6 +392,27 @@ func TestRandomGeneratorProperties(t *testing.T) {
 						stopKinds[k].Add(1)
 					}
 				}
+				builtPoolStop := -1
+				for j, ps := range poolStopChecks {
+					if covs[i][ps.cov] > 0 {
+						builtPoolStop = j
+						break
+					}
+				}
+				if builtPoolStop >= 0 {
+					ps := poolStopChecks[builtPoolStop]
+					if code != ps.code {
+						t.Errorf("seed=1 index=%d: built to reach %s (%s), got stop %q\nprogram:\n%s",
+							i, covNames[ps.cov], ps.code, code, progs[i])
+					} else {
+						poolStopReached[builtPoolStop].Add(1)
+					}
+				} else if covs[i][covPoolStructDecl] > 0 {
+					if code == "R0501" || code == "R0502" || code == "R0503" || code == "R0506" {
+						t.Errorf("seed=1 index=%d: non-hazard pool setup stopped unexpectedly with %s\nprogram:\n%s",
+							i, code, progs[i])
+					}
+				}
 			})
 		}
 	})
@@ -387,6 +423,15 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	}
 	t.Logf("stop share over %d programs: %d/%d (%.1f%%) [%s]",
 		sampleN, stops.Load(), sampleN, share*100, strings.Join(stopParts, " "))
+	var poolStopParts []string
+	for j, ps := range poolStopChecks {
+		n := poolStopReached[j].Load()
+		poolStopParts = append(poolStopParts, fmt.Sprintf("%s=%d", covNames[ps.cov], n))
+		if n == 0 {
+			t.Errorf("pool stop %s (%s) never reached in %d programs", covNames[ps.cov], ps.code, sampleN)
+		}
+	}
+	t.Logf("pool stops reached over %d programs: %s", sampleN, strings.Join(poolStopParts, ", "))
 	if share < 0.15 || share > 0.40 {
 		t.Fatalf("stop share %.1f%% out of [15%%, 40%%]", share*100)
 	}
