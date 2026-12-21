@@ -510,3 +510,323 @@ func TestDuplicateRefSpan(t *testing.T) {
 		t.Fatalf("%d memories still hold spans, want 0", len(ev.refBorrows.spans))
 	}
 }
+
+// TestPoolStructRowBorrowConflicts checks that borrowing a whole pool struct
+// conflicts with borrowing a row (or a field or slice of rows) of any of its
+// pools when either borrow is mut, while disjoint and shared-ref borrows stay
+// allowed (5.17, 8.7, 20.1).
+func TestPoolStructRowBorrowConflicts(t *testing.T) {
+	t.Parallel()
+
+	conflicts := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "mut_struct_then_ref_row",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(w: mut World, h: Handle[i64], x: ref i64) {
+    let old = remove(mut w.p, h)
+    print(w.p.rows.len)
+    print(x)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 42)
+        show(mut w, h, w.p.rows[0])
+    }
+}
+`,
+		},
+		{
+			name: "ref_row_then_mut_struct",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(x: ref i64, h: Handle[i64], w: mut World) {
+    let old = remove(mut w.p, h)
+    print(w.p.rows.len)
+    print(x)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 42)
+        show(w.p.rows[0], h, mut w)
+    }
+}
+`,
+		},
+		{
+			name: "mut_struct_then_ref_row_field",
+			src: `struct Body {
+    life: i64
+    mass: i64
+}
+
+struct World {
+    p: Pool[Body]
+}
+
+fn show(w: mut World, x: ref i64) {
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, Body{life: 10, mass: 20})
+        show(mut w, w.p.rows[0].mass)
+    }
+}
+`,
+		},
+		{
+			name: "ref_row_field_then_mut_struct",
+			src: `struct Body {
+    life: i64
+    mass: i64
+}
+
+struct World {
+    p: Pool[Body]
+}
+
+fn show(x: ref i64, w: mut World) {
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, Body{life: 10, mass: 20})
+        show(w.p.rows[0].mass, mut w)
+    }
+}
+`,
+		},
+		{
+			name: "mut_struct_then_ref_rows_slice",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(w: mut World, xs: ref []i64) {
+    print(xs.len)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 42)
+        show(mut w, w.p.rows)
+    }
+}
+`,
+		},
+		{
+			name: "ref_rows_slice_then_mut_struct",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(xs: ref []i64, w: mut World) {
+    print(xs.len)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 42)
+        show(w.p.rows, mut w)
+    }
+}
+`,
+		},
+		{
+			name: "ref_struct_then_mut_row",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(w: ref World, x: mut i64) {
+    x = 99
+    print(w.p.rows[0])
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 42)
+        show(w, mut w.p.rows[0])
+    }
+}
+`,
+		},
+		{
+			name: "mut_row_then_ref_struct",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(x: mut i64, w: ref World) {
+    x = 99
+    print(w.p.rows[0])
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 42)
+        show(mut w.p.rows[0], w)
+    }
+}
+`,
+		},
+		{
+			name: "mut_struct_and_empty_pool",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(w: mut World, p: ref Pool[i64]) {
+    print(p.rows.len)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 0)}
+        show(mut w, w.p)
+    }
+}
+`,
+		},
+	}
+
+	const wantConflict = "conflicting borrows in call to show"
+	for _, tc := range conflicts {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal || stop.Msg != wantConflict {
+				t.Fatalf("stop = %+v, want internal %q", stop, wantConflict)
+			}
+		})
+	}
+
+	allowed := []struct {
+		name    string
+		src     string
+		wantOut string
+	}{
+		{
+			name: "two_ref_borrows",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(w: ref World, x: ref i64) {
+    print(w.p.rows.len)
+    print(x)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 42)
+        show(w, w.p.rows[0])
+    }
+}
+`,
+			wantOut: "1\n42\n",
+		},
+		{
+			name: "rows_of_another_pool_struct",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(w: mut World, x: ref i64) {
+    print(w.p.rows[0])
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var w1 = World{p: alloc_pool(mut a, 1)}
+        var w2 = World{p: alloc_pool(mut a, 1)}
+        let h1 = insert(mut w1.p, 10)
+        let h2 = insert(mut w2.p, 20)
+        show(mut w1, w2.p.rows[0])
+    }
+}
+`,
+			wantOut: "10\n20\n",
+		},
+		{
+			name: "two_different_pools_of_one_struct",
+			src: `struct World {
+    p1: Pool[i64]
+    p2: Pool[i64]
+}
+
+fn show(a: mut Pool[i64], b: ref i64) {
+    print(a.rows[0])
+    print(b)
+}
+
+fn main() {
+    arena a(64) {
+        var w = World{
+            p1: alloc_pool(mut a, 1),
+            p2: alloc_pool(mut a, 1),
+        }
+        let h1 = insert(mut w.p1, 11)
+        let h2 = insert(mut w.p2, 22)
+        show(mut w.p1, w.p2.rows[0])
+    }
+}
+`,
+			wantOut: "11\n22\n",
+		},
+		{
+			name: "pool_and_ordinary_field_of_one_struct",
+			src: `struct World {
+    p: Pool[i64]
+    score: i64
+}
+
+fn show(p: mut Pool[i64], score: mut i64) {
+    score += p.rows[0]
+    print(score)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1), score: 5}
+        let h = insert(mut w.p, 7)
+        show(mut w.p, mut w.score)
+    }
+}
+`,
+			wantOut: "12\n",
+		},
+	}
+
+	for _, tc := range allowed {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, stop, _ := runCollect(t, tc.src)
+			if stop != nil || out != tc.wantOut {
+				t.Fatalf("out = %q, stop = %+v; want %q, nil", out, stop, tc.wantOut)
+			}
+		})
+	}
+}
