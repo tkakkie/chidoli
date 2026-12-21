@@ -100,8 +100,8 @@ contents to a new file in the same directory, with the permission bits, owner an
 and then gives it the old one's name. If `fmt` may not write to the old file itself, or any step
 fails (setting the owner or group included), the exit code is 2, the old file stays as it was and the new file, if it
 was made, is removed again. Entries of an access control list that the new file
-takes from its directory are removed as one of these steps: the file that gets the
-old one's name has none other than those its permission bits stand for. If the path is a
+takes from its directory, other than those its permission bits stand for, are removed as one of
+these steps, before anything is written to it, so the file that gets the old one's name has none. If the path is a
 symbolic link, all this is about the file it leads to, and the link stays. Other hard
 links to the old file keep its old contents. If the old file has an access
 control list entry other than those its permission bits stand for, `fmt` does
@@ -135,4 +135,4 @@ reading it, `fmt` exits with code 2 and changes nothing, and `fmt --check`
 still exits with code 1; once the file has the canonical layout, `fmt` exits
 with code 0 with the entry in place.
 If instead only the directory of `a.chi` has an entry that new files in it take,
-`fmt` changes the file and exits with code 0, and `a.chi` still has no entry.
+`fmt` changes the file and exits with code 0, and `a.chi` still has no such entry.
