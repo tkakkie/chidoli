@@ -1,0 +1,11 @@
+// rule: 17.2, 6.20
+// expect: compile-error E3001 line 4 column 9
+// expect: compile-error E5003 line 10 column 11
+let n = missing
+
+fn f(x: mut u8) {}
+
+fn main() {
+    var s: str = "abc"
+    f(mut s[n])
+}

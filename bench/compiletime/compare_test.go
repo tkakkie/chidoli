@@ -143,11 +143,43 @@ func TestRunnerFactorAndScaleTarget(t *testing.T) {
 	if f != 1.5 {
 		t.Fatalf("factor = %v, want 1.5", f)
 	}
-	if got := scaleTarget(100*time.Millisecond, f); got != 150*time.Millisecond {
+	if got := scaleTarget(100*time.Millisecond, f); got != float64(150*time.Millisecond) {
 		t.Fatalf("scaleTarget(100ms, 1.5) = %v, want 150ms", got)
 	}
 	if got := scaleTarget(0, f); got != 0 {
 		t.Fatalf("scaleTarget(0, 1.5) = %v, want 0", got)
+	}
+
+	// Exact integer boundary: 173,000,692 / 173,000,000 * 20ms is exactly
+	// 20,000,080 ns, even though the float64 product is 20,000,079.999999996.
+	// Equal must pass; half a nanosecond more must miss.
+	const (
+		refCal   = 173_000_000 * time.Nanosecond
+		exactCal = 173_000_692 * time.Nanosecond
+		fracCal  = 173_000_005 * time.Nanosecond
+	)
+	if status, missed := judgeDuration(stats{med: 20_000_080}, 20*time.Millisecond, exactCal, refCal); status != "pass" || missed {
+		t.Fatalf("judgeDuration(20,000,080ns, 20ms * 173000692/173000000) = (%q, %v), want (pass, false)", status, missed)
+	}
+	if status, missed := judgeDuration(stats{med: 20_000_080.5}, 20*time.Millisecond, exactCal, refCal); status != "miss" || !missed {
+		t.Fatalf("judgeDuration(20,000,080.5ns, 20ms * 173000692/173000000) = (%q, %v), want (miss, true)", status, missed)
+	}
+
+	// Fractional nanosecond target must not be rounded before comparison:
+	// 173,000,005 / 173,000,000 * 20ms = 20,000,000.578... ns, so 20,000,001 ns misses.
+	fracFactor, err := runnerFactor(fracCal, refCal)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	eff := scaleTarget(20*time.Millisecond, fracFactor)
+	if status, missed := judgeDuration(stats{med: 20_000_001}, 20*time.Millisecond, fracCal, refCal); status != "miss" || !missed {
+		t.Fatalf("judgeDuration(20,000,001ns, 20ms * 173000005/173000000) = (%q, %v), want (miss, true)", status, missed)
+	}
+	if status, missed := judgeDuration(stats{med: 20_000_000}, 20*time.Millisecond, fracCal, refCal); status != "pass" || missed {
+		t.Fatalf("judgeDuration(20,000,000ns, 20ms * 173000005/173000000) = (%q, %v), want (pass, false)", status, missed)
+	}
+	if got := fmtDurNS(eff); got != "20.0ms" {
+		t.Fatalf("fmtDurNS(%.6f) = %q, want 20.0ms", eff, got)
 	}
 }
 
@@ -480,6 +512,66 @@ func TestJSONReadWrite(t *testing.T) {
 	}
 	if _, err := readJSON(emptyObj); err == nil {
 		t.Fatal("expected error for JSON missing items")
+	}
+}
+
+func TestJSONUndefinedCLinearity(t *testing.T) {
+	dir := t.TempDir()
+	undefItem := cLinearityJSONItem(1.5, true, "miss")
+	newPath := filepath.Join(dir, "new.json")
+	if err := writeJSON(newPath, jsonReport{
+		CalibrationNS: 173_000_000,
+		Factor:        1,
+		Items:         []jsonItem{undefItem},
+	}); err != nil {
+		t.Fatalf("writeJSON: %v", err)
+	}
+	raw, err := os.ReadFile(newPath)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !strings.Contains(string(raw), `"median": "undefined"`) {
+		t.Fatalf("expected \"median\": \"undefined\" in JSON, got:\n%s", raw)
+	}
+	if !strings.Contains(string(raw), `"status": "miss"`) {
+		t.Fatalf("expected \"status\": \"miss\" in JSON, got:\n%s", raw)
+	}
+
+	gotNew, err := readJSON(newPath)
+	if err != nil {
+		t.Fatalf("readJSON(new): %v", err)
+	}
+	if len(gotNew.Items) != 1 || !gotNew.Items[0].Undefined || gotNew.Items[0].Median != 0 || gotNew.Items[0].Status != "miss" {
+		t.Fatalf("round-trip undefined item = %+v, want Undefined=true Median=0 Status=miss", gotNew.Items)
+	}
+
+	// Earlier reports with a numeric median must still decode and participate
+	// in the three-in-a-row miss check alongside new reports.
+	oldPath := filepath.Join(dir, "old.json")
+	oldJSON := `{"calibration_ns":173000000,"factor":1,"items":[{"name":"4: C linearity (max growth/r)","unit":"ratio","median":0,"iqr":0,"target":1.2,"status":"miss"}],"missed_three_in_a_row":[],"confirm_on_reference":[]}`
+	if err := os.WriteFile(oldPath, []byte(oldJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotOld, err := readJSON(oldPath)
+	if err != nil {
+		t.Fatalf("readJSON(old): %v", err)
+	}
+	if len(gotOld.Items) != 1 || gotOld.Items[0].Undefined || gotOld.Items[0].Status != "miss" {
+		t.Fatalf("decoded old item = %+v, want Undefined=false Status=miss", gotOld.Items)
+	}
+
+	missed, confirm := missedThreeInARow([]jsonItem{undefItem}, gotOld, gotNew)
+	if !reflect.DeepEqual(missed, []string{cLinearityItem}) || len(confirm) != 0 {
+		t.Fatalf("missedThreeInARow = (%v, %v), want ([%s], [])", missed, confirm, cLinearityItem)
+	}
+
+	badMedPath := filepath.Join(dir, "bad_median.json")
+	badMedJSON := `{"items":[{"name":"x","unit":"ratio","median":"bogus","iqr":0,"target":1.2,"status":"miss"}]}`
+	if err := os.WriteFile(badMedPath, []byte(badMedJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readJSON(badMedPath); err == nil {
+		t.Fatal("expected error for invalid string median")
 	}
 }
 

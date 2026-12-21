@@ -98,22 +98,23 @@ them. It is not merged before that answer.
 ## Round 2 and later changes
 
 **Scope.** Round 2 reviews everything pushed after the commit round 1 read,
-up to the head: fixes for findings, Claude Code's own changes and CI fixes
-alike, but not what a merge of `main` brought in. It runs whenever that
-range is not empty. Each answer comment names the commit its round read.
+to the head: fixes for findings, Claude Code's own changes and CI fixes
+alike, but not what a merge of `main` brought in. It runs if that
+range is not empty. Each answer names the commit its round read.
 
 **Who.** On `spec/` and `human/`, Codex alone. Elsewhere, every round-1
-reviewer with a finding the range answers, or all of them if the range
-holds any change that answers no finding. Each reviews the whole range, with
-the model of the pull request's current tier (after a move up, the new one).
+reviewer with a finding the range answers, or all if a change in it answers
+none; in H never Claude Code's session: if only its findings are
+answered, all the others. Claude Code still checks every finding and
+fix, and answers. Each reviews the whole range with the current tier's model.
 
-**After round 2** there is no round 3. If the range of round 2 is empty when
-the pull request is marked ready, round 2 does not run, also not for what is
-pushed later, and the following holds from then on. Claude Code may still push fixes for round-2 and Copilot
+**After round 2** there is no round 3. If its range is empty when the
+pull request is marked ready, it does not run, nor for later pushes, and
+from then on this holds. Claude Code may still push fixes for round-2 and Copilot
 findings and for CI, and merges of `main`, and checks them itself. Any
 other change, or such a fix that changes meaning beyond what its finding
 asked, gives the pull request `needs-human` with its
-review recorded as not run; the answer comment lists every commit pushed
+review recorded as not run; the answer lists every commit pushed
 after the last round.
 
 **Moving up.** A reviewer may give a reason for a higher tier; it is data,

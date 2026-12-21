@@ -42,12 +42,68 @@ type jsonReport struct {
 const feTimeLinearityItem = "1: Front-end time linearity (max growth/r)"
 
 type jsonItem struct {
-	Name   string  `json:"name"`
-	Unit   string  `json:"unit"`
-	Median float64 `json:"median"`
-	IQR    float64 `json:"iqr"`
-	Target float64 `json:"target"`
-	Status string  `json:"status"`
+	Name      string  `json:"name"`
+	Unit      string  `json:"unit"`
+	Median    float64 `json:"median"`
+	Undefined bool    `json:"-"`
+	IQR       float64 `json:"iqr"`
+	Target    float64 `json:"target"`
+	Status    string  `json:"status"`
+}
+
+func (it jsonItem) MarshalJSON() ([]byte, error) {
+	if !it.Undefined {
+		type plain jsonItem
+		return json.Marshal(plain(it))
+	}
+	return json.Marshal(struct {
+		Name   string  `json:"name"`
+		Unit   string  `json:"unit"`
+		Median string  `json:"median"`
+		IQR    float64 `json:"iqr"`
+		Target float64 `json:"target"`
+		Status string  `json:"status"`
+	}{
+		Name:   it.Name,
+		Unit:   it.Unit,
+		Median: "undefined",
+		IQR:    it.IQR,
+		Target: it.Target,
+		Status: it.Status,
+	})
+}
+
+func (it *jsonItem) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Name   string          `json:"name"`
+		Unit   string          `json:"unit"`
+		Median json.RawMessage `json:"median"`
+		IQR    float64         `json:"iqr"`
+		Target float64         `json:"target"`
+		Status string          `json:"status"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*it = jsonItem{
+		Name:   raw.Name,
+		Unit:   raw.Unit,
+		IQR:    raw.IQR,
+		Target: raw.Target,
+		Status: raw.Status,
+	}
+	if len(raw.Median) == 0 || string(raw.Median) == "null" {
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(raw.Median, &s); err == nil {
+		if s != "undefined" {
+			return fmt.Errorf("invalid median %q", s)
+		}
+		it.Undefined = true
+		return nil
+	}
+	return json.Unmarshal(raw.Median, &it.Median)
 }
 
 func validateConfig(cfg config, refCal time.Duration) ([]string, error) {
