@@ -268,6 +268,84 @@ func TestGateSearch(t *testing.T) {
 	})
 }
 
+// addOffer adds #n, an open pull request that offers v1.11.0, linked to the
+// search for holes and to its fault.
+func (f gateFixture) addOffer(n int) {
+	f.add(inventory, fixtureIssue(n, "v1.11.0", "acceptance", "open", 0, `"pull_request":{}`))
+	f[fmt.Sprintf("pulls/%d", n)] = fmt.Sprintf(`{"number":%d,"state":"open","merged":false,"draft":true,"body":"Names #1 and #3.","labels":[{"name":"role: spec"},{"name":"acceptance"}],"milestone":{"title":"v1.11.0"},"user":{"login":"chidoli-agents[bot]"},"head":{"ref":"spec/accept","repo":{"full_name":"a/b"}},"base":{"ref":"main","repo":{"full_name":"a/b"}}}`, n)
+	f.add(holeTimeline, fixtureCross(n))
+	f.add(faultTimeline, fixtureCross(n))
+}
+
+func TestGateOffer(t *testing.T) {
+	newOffer := func() gateFixture {
+		f := newGateFixture()
+		f.addOffer(20)
+		return f
+	}
+	newOffer().check(t, true, 0, "ok   #20 linked to #1 offers v1.11.0\n")
+	newOffer().check(t, true, 0, "ok   #20 linked to #3 offers v1.11.0\n")
+	newOffer().check(t, false, 1, "FAIL #20 linked to #1 is open\n")
+	for _, tc := range []struct{ name, path, old, new string }{
+		{"author", "pulls/20", "chidoli-agents[bot]", "owner"},
+		{"branch", "pulls/20", "spec/accept", "impl/accept"},
+		{"longer prefix", "pulls/20", "spec/accept", "specimen/accept"},
+		{"label gone since", "pulls/20", `{"name":"acceptance"}`, `{"name":"other"}`},
+		{"version changed since", "pulls/20", `"milestone":{"title":"v1.11.0"}`, `"milestone":{"title":"v2.0.0"}`},
+		{"version gone since", "pulls/20", `"milestone":{"title":"v1.11.0"}`, `"milestone":null`},
+		{"fork", "pulls/20", `"ref":"spec/accept","repo":{"full_name":"a/b"}`, `"ref":"spec/accept","repo":{"full_name":"c/b"}`},
+		{"deleted fork", "pulls/20", `"ref":"spec/accept","repo":{"full_name":"a/b"}`, `"ref":"spec/accept","repo":null`},
+		{"base", "pulls/20", `"ref":"main"`, `"ref":"other"`},
+		{"base repository", "pulls/20", `"ref":"main","repo":{"full_name":"a/b"}`, `"ref":"main","repo":{"full_name":"c/b"}`},
+		{"label", inventory, `"title":"v1.11.0"},"labels":[{"name":"acceptance"}]`, `"title":"v1.11.0"},"labels":[{"name":"other"}]`},
+		{"version", inventory, `"title":"v1.11.0"},"labels":[{"name":"acceptance"}]`, `"title":"v2.0.0"},"labels":[{"name":"acceptance"}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOffer()
+			f.replace(tc.path, tc.old, tc.new)
+			f.check(t, true, 1, "FAIL #20 linked to #1 is open\n")
+			f.check(t, true, 1, "FAIL #20 linked to #3 is open\n")
+		})
+	}
+	t.Run("two", func(t *testing.T) {
+		f := newOffer()
+		f.addOffer(21)
+		f.check(t, true, 1, "found 2 open acceptance pull requests for v1.11.0")
+		f.check(t, true, 1, "FAIL #20 linked to #1 is open\n")
+		f.check(t, true, 1, "FAIL #21 linked to #1 is open\n")
+	})
+	t.Run("two that are not linked", func(t *testing.T) {
+		f := newOffer()
+		f.addOffer(21)
+		for _, n := range []int{20, 21} {
+			f.replace(holeTimeline, "["+fixtureCross(n)+"]", "")
+			f.replace(faultTimeline, "["+fixtureCross(n)+"]", "")
+		}
+		f.check(t, true, 1, "finished with 1 failures")
+		f.check(t, true, 1, "FAIL found 2 open acceptance pull requests for v1.11.0\n")
+		f.check(t, false, 0, "finished with 0 failures")
+	})
+	t.Run("another open pull request", func(t *testing.T) {
+		f := newOffer()
+		f.openPR(8, false)
+		f.check(t, true, 1, "FAIL #8 linked to #1 is open\n")
+	})
+	t.Run("a fault still needs its merged fix", func(t *testing.T) {
+		f := newOffer()
+		f.replace(faultTimeline, fixtureCross(4), "")
+		// Not linked to the search, whose pull requests never count as a fix.
+		f.replace(holeTimeline, "["+fixtureCross(20)+"]", "")
+		// Only "merged" says that it is not: its other data would do.
+		f.replace("pulls/20", `"body":"Names #1 and #3."`, `"merged_at":"2026-01-05T00:00:00Z","body":"Fixes #3."`)
+		f.check(t, true, 1, "#3 has no merged fix")
+	})
+	t.Run("unreadable", func(t *testing.T) {
+		f := newOffer()
+		delete(f, "pulls/20")
+		f.check(t, true, 1, "cannot read pulls/20")
+	})
+}
+
 func TestGateOrder(t *testing.T) {
 	for _, accept := range []bool{false, true} {
 		newGateFixture().check(t, accept, 0, "review followed")
