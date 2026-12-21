@@ -382,7 +382,7 @@ func TestSummarizeDurationsPreservesFraction(t *testing.T) {
 	if s.iqr != 0.5 {
 		t.Fatalf("iqr of 20,000,000 ns and 20,000,001 ns = %v, want 0.5", s.iqr)
 	}
-	if status, missed := judgeDuration(s, float64(target2a)); status != "miss" || !missed {
+	if status, missed := judgeDuration(s, target2a, 1, 1); status != "miss" || !missed {
 		t.Fatalf("judgeDuration(%+v, 20ms) = (%q, %v), want (miss, true)", s, status, missed)
 	}
 	if got := fmtDurNS(s.med); got != "20.0ms" {

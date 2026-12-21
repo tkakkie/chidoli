@@ -62,6 +62,8 @@ func runnerFactor(cal, ref time.Duration) (float64, error) {
 	return float64(cal) / float64(ref), nil
 }
 
+// scaleTarget returns the scaled target in nanoseconds for display and JSON.
+// Pass/miss decisions use exact integer arithmetic in judgeDuration.
 func scaleTarget(target time.Duration, factor float64) float64 {
 	if target == 0 {
 		return 0
