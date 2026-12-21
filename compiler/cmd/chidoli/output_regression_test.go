@@ -830,6 +830,82 @@ func TestReplaceExecutableCleansReplacementWithInheritedDeleteACL(t *testing.T) 
 	requireFileContents(t, path, "old")
 }
 
+// Simulate the identity reported for an empty FAT staging file. Once written,
+// the descriptor and pathname report the real identity of the staging file.
+func changeReplacementIdentityOnWrite(t *testing.T, dir string) {
+	t.Helper()
+	path := testFile(t, filepath.Join(dir, "empty-identity"), "", 0600)
+	empty, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStat := statReplacement
+	t.Cleanup(func() { statReplacement = oldStat })
+	statReplacement = func(file *os.File) (os.FileInfo, error) {
+		info, err := file.Stat()
+		if err == nil && info.Size() == 0 {
+			return empty, nil
+		}
+		return info, err
+	}
+}
+
+// Rule 12.2 cleans up when a staging write fails after changing the file number.
+func TestReplaceExecutableCleansAfterIdentityChange(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"write failure", syscall.ENOSPC},
+		{"interrupted write", syscall.EINTR},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			changeReplacementIdentityOnWrite(t, dir)
+			path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+			out := outputFile{path: path, resolved: path}
+			input := readFunc(func(p []byte) (int, error) {
+				return copy(p, "partial executable"), tc.err
+			})
+			if fallback, err := out.replaceExecutable(input, 0100); fallback || !errors.Is(err, tc.err) {
+				t.Fatalf("fallback = %t, error = %v, want %v without fallback", fallback, err, tc.err)
+			}
+			checkBuildTemps(t, dir)
+			requireFileContents(t, path, "old")
+		})
+	}
+}
+
+func TestReplaceExecutablePreservesSwappedStagingPath(t *testing.T) {
+	dir := t.TempDir()
+	changeReplacementIdentityOnWrite(t, dir)
+	path := testFile(t, filepath.Join(dir, "out"), "old", 0700)
+	out := outputFile{path: path, resolved: path}
+	var staging string
+	wrote := false
+	input := readFunc(func(p []byte) (int, error) {
+		if !wrote {
+			wrote = true
+			return copy(p, "partial executable"), nil
+		}
+		files, err := filepath.Glob(filepath.Join(dir, ".chidoli-build-*"))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("staging files = %v, %v, want one file", files, err)
+		}
+		staging = files[0]
+		if err := os.Rename(staging, filepath.Join(dir, "moved")); err != nil {
+			t.Fatal(err)
+		}
+		testFile(t, staging, "other", 0600)
+		return 0, syscall.ENOSPC
+	})
+	if fallback, err := out.replaceExecutable(input, 0100); fallback || !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("fallback = %t, error = %v, want ENOSPC without fallback", fallback, err)
+	}
+	requireFileContents(t, staging, "other")
+	requireFileContents(t, path, "old")
+}
+
 // Rule 12.2 reports failure to remove an executable staging file.
 func TestReplaceExecutableReportsFailedRemoval(t *testing.T) {
 	if os.Geteuid() == 0 {
@@ -839,6 +915,7 @@ func TestReplaceExecutableReportsFailedRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	changeReplacementIdentityOnWrite(t, dir)
 	t.Cleanup(func() {
 		if err := os.Chmod(dir, 0700); err != nil {
 			t.Error(err)
