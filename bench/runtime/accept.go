@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	defaultRuns = 2
-	acceptRuns  = 5
-	usageLine   = "usage: runtime [-runs N] | runtime -accept"
+	defaultRuns     = 2
+	acceptPlaceRuns = 3
+	acceptRuns      = 5
+	usageLine       = "usage: runtime [-runs N] | runtime -accept"
 )
 
 type cliConfig struct {
@@ -57,7 +58,7 @@ func parseArgs(args []string) (cliConfig, error) {
 	fs.IntVar(&cfg.runs, "runs", defaultRuns, "number of repetitions per place")
 	fs.BoolVar(&cfg.accept, "accept", false, "run five separate benchmark processes and evaluate D19 targets")
 	fs.StringVar(&cfg.ratiosOut, "ratios-out", "", "internal: write unrounded ratios to path")
-	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version each repetition runs first")
+	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version runs first at each place")
 
 	if err := fs.Parse(args); err != nil {
 		return cliConfig{}, err
@@ -266,7 +267,7 @@ func runAccept(cc string) (int, error) {
 func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) error {
 	var buf bytes.Buffer
 	fmt.Fprintf(&buf, "# Chidoli Run-Time Acceptance Report\n\n")
-	writeMachineInfo(&buf, cc, defaultRuns)
+	writeMachineInfo(&buf, cc, acceptPlaceRuns)
 	fmt.Fprintf(&buf, "- Acceptance runs: %d separate benchmark processes (D19)\n\n", acceptRuns)
 
 	fmt.Fprintln(&buf, "## Ratios (median of 5 runs vs D19 figures)")
@@ -314,5 +315,5 @@ func writeAcceptReport(w io.Writer, cc string, rows []acceptRow) error {
 // process starts its rotation of the three versions on a different one, so
 // that no version is always run first (D19).
 func acceptArgs(i int, outPath string) []string {
-	return []string{"-ratios-out", outPath, "-offset", strconv.Itoa(i)}
+	return []string{"-runs", strconv.Itoa(acceptPlaceRuns), "-ratios-out", outPath, "-offset", strconv.Itoa(i)}
 }

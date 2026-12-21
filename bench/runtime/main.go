@@ -82,7 +82,7 @@ func runAll(runs int, ratiosOut string, offset int) error {
 		}
 	}
 
-	printReport(cc, runs, results)
+	printReport(os.Stdout, cc, runs, results)
 	return nil
 }
 
@@ -98,50 +98,50 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, and frame_arena use arenas (strings are not yet measured)\n")
 }
 
-func printReport(cc string, runs int, results []workloadResult) {
-	fmt.Printf("# Chidoli Run-Time Benchmark Report\n\n")
-	writeMachineInfo(os.Stdout, cc, runs)
-	fmt.Println()
+func printReport(w io.Writer, cc string, runs int, results []workloadResult) {
+	fmt.Fprintf(w, "# Chidoli Run-Time Benchmark Report\n\n")
+	writeMachineInfo(w, cc, runs)
+	fmt.Fprintln(w)
 
-	fmt.Println("## Workloads\n\n| Workload | Elements | Warm-up frames | Measured frames | Checksum |\n| --- | ---: | ---: | ---: | ---: |")
+	fmt.Fprintln(w, "## Workloads\n\n| Workload | Elements | Warm-up frames | Measured frames | Checksum |\n| --- | ---: | ---: | ---: | ---: |")
 	for _, r := range results {
-		fmt.Printf("| %s | %d | %d | %d | `%s` |\n",
+		fmt.Fprintf(w, "| %s | %d | %d | %d | `%s` |\n",
 			r.spec.name, r.spec.count, r.spec.warmup, r.spec.measured, r.checksum)
 	}
 
-	fmt.Println("\n## Frame Times and Peak Memory\n\n| Workload | Version | Mean | Mean of 4 medians | P95 | P99 | P99.9 | Max | Peak RSS |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+	fmt.Fprintln(w, "\n## Frame Times and Peak Memory\n\n| Workload | Version | Mean | Median | Mean of 4 medians | P95 | P99 | P99.9 | Max | Peak RSS |\n| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
 	for _, r := range results {
 		for v := 0; v < 3; v++ {
 			s := r.stats[v]
-			fmt.Printf("| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+			fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
 				r.spec.name, versionNames[v],
-				fmtNs(s.mean), fmtNs(s.figure), fmtNs(s.p95), fmtNs(s.p99), fmtNs(s.p999), fmtNs(s.max),
+				fmtNs(s.mean), fmtNs(s.median), fmtNs(s.figure), fmtNs(s.p95), fmtNs(s.p99), fmtNs(s.p999), fmtNs(s.max),
 				fmtBytes(s.peakRSS))
 		}
 	}
 
-	fmt.Println("\n## Medians by Code Place\n\n| Workload | Version | +0 B | +16 B | +32 B | +48 B | Slowest / fastest |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |")
+	fmt.Fprintln(w, "\n## Medians by Code Place\n\n| Workload | Version | +0 B | +16 B | +32 B | +48 B | Slowest / fastest |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |")
 	for _, r := range results {
 		for v := 0; v < 3; v++ {
 			m := r.stats[v].placeMedians
-			fmt.Printf("| %s | %s | %s | %s | %s | %s | %s |\n",
+			fmt.Fprintf(w, "| %s | %s | %s | %s | %s | %s | %s |\n",
 				r.spec.name, versionNames[v],
 				fmtNs(m[0]), fmtNs(m[1]), fmtNs(m[2]), fmtNs(m[3]),
 				fmtPlaceSpread(m))
 		}
 	}
 
-	fmt.Println("\n## Ratios (Chidoli / baseline, mean of 4 place medians)\n\n| Workload | vs checked C | Binding target | Single-run | vs unchecked C | Goal | Single-run |\n| --- | ---: | ---: | --- | ---: | ---: | --- |")
+	fmt.Fprintln(w, "\n## Ratios (Chidoli / baseline, mean of 4 place medians)\n\n| Workload | vs checked C | Binding target | Single-run | vs unchecked C | Goal | Single-run |\n| --- | ---: | ---: | --- | ---: | ---: | --- |")
 	for _, r := range results {
 		chiFig := r.stats[0].figure
 		rChk := chiFig / r.stats[1].figure
 		rUnc := chiFig / r.stats[2].figure
-		fmt.Printf("| %s | %s | %.2fx | %s | %s | %.2fx | %s |\n",
+		fmt.Fprintf(w, "| %s | %s | %.2fx | %s | %s | %.2fx | %s |\n",
 			r.spec.name,
 			fmtMedian(rChk, r.spec.targetChecked), r.spec.targetChecked, ratioStatus(rChk, r.spec.targetChecked),
 			fmtMedian(rUnc, r.spec.targetUnchecked), r.spec.targetUnchecked, ratioStatus(rUnc, r.spec.targetUnchecked))
 	}
-	fmt.Println("\nSingle-run status is informational only; run with `-accept` for the binding D19 five-run median decision.")
+	fmt.Fprintln(w, "\nSingle-run status is informational only; run with `-accept` for the binding D19 five-run median decision.")
 }
 
 func fmtPlaceSpread(m [numPlaces]float64) string {

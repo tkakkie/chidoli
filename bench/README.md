@@ -16,11 +16,10 @@ decision D19).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
   suite, and prints a Markdown report; `smoke_test.go` is skipped with `-short`.
 - `bench/runtime`: Builds `chidoli` and each workload (`.chi`, checked C,
-  unchecked C) at four code shifts (+0, +16, +32, +48 bytes), checks symbol
-  shifts and checksums, runs twice per place with rotating start order, and
-  prints a Markdown report. `-accept` runs five separate processes for D19
-  five-run medians. Tests in `runtime_test.go` (skipped with `-short`),
-  `accept_test.go`, `order_test.go`, and `align_test.go`.
+  unchecked C) at four code shifts, checks shifts and checksums, and prints a
+  Markdown report; `-accept` runs five processes for D19 medians. Tests:
+  `runtime_test.go` (skipped with `-short`), `accept_test.go`, `order_test.go`,
+  `align_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
   and `common.h`.
 
@@ -50,13 +49,13 @@ go run ./bench/compiletime -baseline /path/to/earlier-checkout -json out.json -p
 # Scale time targets by calibration factor
 go run ./bench/compiletime -scale
 
-# Single run-time report (2 repetitions per place across 4 code shifts)
+# Single run-time report (2 repetitions per place)
 go run ./bench/runtime
 
 # Change repetitions per place
 go run ./bench/runtime -runs 3
 
-# D19 acceptance check (5 separate processes, unrounded median per workload)
+# D19 acceptance check (5 processes, 3 repetitions per place)
 go run ./bench/runtime -accept
 
 # Generator, compile-time smoke, and run-time tests
@@ -71,10 +70,11 @@ go test ./bench/...
   times per sub-benchmark (allocated bytes are `recorded` only); if one counts,
   the whole item is re-measured. Sub-benchmarks compare only when `bench/gen`
   hashes match (via `go run -overlay`, leaving the other checkout untouched);
-  otherwise `no baseline (workload changed)`. A slowdown counts when `current -
-  baseline` exceeds 5% of baseline and twice the larger IQR; it is re-measured
-  once and is a regression only if it counts again and both slowdowns are at
-  least 10% ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
+  otherwise `no baseline (workload changed)`. A slowdown counts when
+  `current median - baseline median` exceeds 5% of the baseline median and twice
+  the larger IQR; it is re-measured once and is a regression only if it counts
+  again and both slowdowns are at least 10% of the baseline median
+  ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
   Unbuildable or failing baseline items report `no baseline`.
 - `-scale`: multiply time targets (never item 4 ratios) by
   `calibration time / referenceCalibration`, and divide the throughput target
@@ -89,8 +89,8 @@ go test ./bench/...
   `1: Front-end time linearity (max growth/r)`, which goes to "Missed three runs
   in a row on a shared runner; to be checked on the reference machine" and
   `confirm_on_reference` (a shared runner is not the D26 reference machine, so
-  such a miss is checked there at the same commit with medians of five before it
-  counts; the target does not change).
+  such a miss is checked there at the same commit with the same command and
+  medians of five before it counts; the target does not change).
 
 Exit codes (the built binary; `go run` itself exits `1`):
 - `bench/compiletime`: `0` all targets met (no regression), `1` target missed
@@ -152,28 +152,30 @@ workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
 `1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
 missing a goal does not fail `-accept`, and the cause of each missed goal
 belongs in the acceptance pull request. A workload meets a figure when the
-unrounded median of five ratios, one from each of five separate runs of
-`bench/runtime`, is at most the figure on the idle reference machine (D19, D26).
+unrounded median of five ratios from five separate `bench/runtime` runs is at
+most the figure on the idle reference machine (D19, D26).
 
 Hot-loop timing depends on where the loop starts within a 64-byte code block
-(on `collision`, placement alone shifts either version by about 5%). Each
-version is therefore built at four shifts (+0, +16, +32, +48 bytes) via a
-`-include` assembly pad (passed directly to C builds and through a `CC` wrapper
-script to `chidoli build`). After building, the symbol table is checked so that
-`chdu_main` (Chidoli) and `bench_main` (C) land at four distinct residues
-modulo 64, 16 bytes apart; a missing or unshifted symbol is a measurement
-failure (exit `2`). On ELF, the first function after the pad is checked instead,
-since GCC aligns loops itself and those loops then have the same place in all
-four builds. `-runs N` (default `2`) sets repetitions per place; each
-repetition visits all four places and rotates which version starts. A version's
-figure is the arithmetic mean of its four per-place frame medians, and ratios
-divide those figures. This covers code placement only, not data or stack
-placement.
+(on `collision`, placement alone shifts either version by about 4 to 5%). Each
+version is built at four shifts (+0, +16, +32, +48 bytes) via a `-include`
+assembly pad (directly for C, via a `CC` wrapper for `chidoli build`). The
+symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
+four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
+fails (exit `2`). On ELF, the first function after the pad is checked instead
+(GCC aligns loops itself so they keep the same place). `-runs N` sets
+repetitions per place (default `2` in a single report; `-accept` uses `3` in
+each of its five processes, because with `2` one disturbed run moves a place's
+median halfway to the disturbed value); each repetition visits all four places
+and rotates which version starts. A version's figure is the arithmetic mean of
+its four per-place frame medians, and ratios divide those figures. This covers
+code placement only, not data or stack placement.
 
 On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions, so
-every frame time is a whole number of microseconds. With `collision` at 2,000
-bodies (~800 µs per frame), the 1 µs step is about 0.12% rather than the ~0.5%
-coarseness of the former 1,000-body (~200 µs) frame.
+every frame time is a whole number of microseconds. A frame time near 200 µs is
+therefore exact only to about 0.5% (this still holds for `integers`, `slices`,
+and `particles_soa`, though averaging four medians makes it somewhat finer).
+With `collision` at 2,000 bodies (~800 µs per frame), the 1 µs step is about
+0.12%.
 
 ### Differences between Chidoli and C baselines
 

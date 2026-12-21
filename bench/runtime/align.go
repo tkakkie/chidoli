@@ -329,8 +329,13 @@ func formatCheckedSymbol(names [numPlaces]string) string {
 }
 
 func checkShiftTargets(names [numPlaces]string, addrs [numPlaces]uint64) error {
+	for i := 1; i < numPlaces; i++ {
+		if names[i] != names[0] {
+			return fmt.Errorf("first function after pad differs across builds: %s", formatCheckedSymbol(names))
+		}
+	}
 	if err := checkShiftAddrs(addrs); err != nil {
-		return fmt.Errorf("%s: %w", formatCheckedSymbol(names), err)
+		return fmt.Errorf("%s: %w", names[0], err)
 	}
 	return nil
 }

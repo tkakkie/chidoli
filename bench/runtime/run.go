@@ -47,6 +47,7 @@ var defaultWorkloads = []workloadSpec{
 
 type versionStats struct {
 	mean         float64
+	median       float64
 	figure       float64
 	placeMedians [numPlaces]float64
 	p95          float64
@@ -261,6 +262,7 @@ func computeStats(byPlace [numPlaces][]int64, peakRSS int64) versionStats {
 	}
 	return versionStats{
 		mean:         mean,
+		median:       percentileNs(all, 0.50),
 		figure:       figSum / float64(numPlaces),
 		placeMedians: placeMedians,
 		p95:          percentileNs(all, 0.95),

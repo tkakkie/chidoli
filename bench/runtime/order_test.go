@@ -86,18 +86,24 @@ func TestMeasureWorkloadRotatesFirstVersion(t *testing.T) {
 // processes get different offsets, so that over them every version is run
 // first in about as many place-steps as the others.
 func TestAcceptProcessesStartOnEachVersion(t *testing.T) {
+	if defaultRuns != 2 {
+		t.Fatalf("defaultRuns = %d, want 2", defaultRuns)
+	}
+	if acceptPlaceRuns != 3 {
+		t.Fatalf("acceptPlaceRuns = %d, want 3", acceptPlaceRuns)
+	}
 	var first [3]int
-	totalSteps := acceptRuns * defaultRuns * numPlaces
+	totalSteps := acceptRuns * acceptPlaceRuns * numPlaces
 	for i := 0; i < acceptRuns; i++ {
 		args := acceptArgs(i, "r.json")
 		cfg, err := parseArgs(args)
 		if err != nil {
 			t.Fatalf("acceptArgs(%d) = %v: %v", i, args, err)
 		}
-		if cfg.ratiosOut != "r.json" || cfg.offset != i {
-			t.Fatalf("acceptArgs(%d) = %+v", i, cfg)
+		if cfg.runs != acceptPlaceRuns || cfg.ratiosOut != "r.json" || cfg.offset != i {
+			t.Fatalf("acceptArgs(%d) = %+v, want runs=%d ratiosOut=r.json offset=%d", i, cfg, acceptPlaceRuns, i)
 		}
-		for r := 0; r < defaultRuns; r++ {
+		for r := 0; r < cfg.runs; r++ {
 			for p := 0; p < numPlaces; p++ {
 				first[runOrder(r*numPlaces+p, cfg.offset)[0]]++
 			}

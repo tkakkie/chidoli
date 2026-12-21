@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"debug/elf"
 	"errors"
 	"fmt"
@@ -33,6 +34,9 @@ func TestComputeStatsFourPlaces(t *testing.T) {
 	if got.figure != 225 {
 		t.Fatalf("figure = %v, want 225 (mean of 4 medians)", got.figure)
 	}
+	if got.median != 200 {
+		t.Fatalf("median = %v, want 200 (overall median)", got.median)
+	}
 	if got.mean != 300 {
 		t.Fatalf("mean = %v, want 300", got.mean)
 	}
@@ -46,21 +50,27 @@ func TestComputeStatsFourPlaces(t *testing.T) {
 
 func TestMeasureWorkloadUsesAllFourPlaces(t *testing.T) {
 	dir := t.TempDir()
-	// Per-version, per-place frame times:
-	//   chi:       [100, 100, 200, 500] -> mean of 4 medians = 225 (all-frame median = 150)
-	//   checked:   [100, 100, 200, 400] -> mean of 4 medians = 200 (all-frame median = 150)
-	//   unchecked: [ 50,  50, 150, 350] -> mean of 4 medians = 150 (all-frame median = 100)
+	// Per-version, per-place medians and place-0 outlier so that figure,
+	// overall mean, and overall median are all distinct for every version:
+	//   chi:       medians [100, 100, 200, 500], p0 outlier 1300 -> figure 225, mean 325, median 200
+	//   checked:   medians [ 80,  80, 160, 480], p0 outlier 1040 -> figure 200, mean 280, median 160
+	//   unchecked: medians [ 50,  50, 120, 380], p0 outlier  650 -> figure 150, mean 200, median 120
 	times := [3][numPlaces]int64{
 		{100, 100, 200, 500},
-		{100, 100, 200, 400},
-		{50, 50, 150, 350},
+		{80, 80, 160, 480},
+		{50, 50, 120, 380},
 	}
+	outliers := [3]int64{1300, 1040, 650}
 	var bins [3][numPlaces]string
 	for v := 0; v < 3; v++ {
 		for p := 0; p < numPlaces; p++ {
 			bin := filepath.Join(dir, fmt.Sprintf("v%d_p%d", v, p))
+			third := times[v][p]
+			if p == 0 {
+				third = outliers[v]
+			}
 			script := fmt.Sprintf("#!/bin/sh\necho %d\necho %d\necho %d\necho 99\n",
-				times[v][p], times[v][p], times[v][p])
+				times[v][p], times[v][p], third)
 			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -74,9 +84,17 @@ func TestMeasureWorkloadUsesAllFourPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantFigures := [3]float64{225, 200, 150}
+	wantMeans := [3]float64{325, 280, 200}
+	wantMedians := [3]float64{200, 160, 120}
 	for v := 0; v < 3; v++ {
 		if res.stats[v].figure != wantFigures[v] {
 			t.Fatalf("version %d figure = %v, want %v", v, res.stats[v].figure, wantFigures[v])
+		}
+		if res.stats[v].mean != wantMeans[v] {
+			t.Fatalf("version %d mean = %v, want %v", v, res.stats[v].mean, wantMeans[v])
+		}
+		if res.stats[v].median != wantMedians[v] {
+			t.Fatalf("version %d median = %v, want %v", v, res.stats[v].median, wantMedians[v])
 		}
 		for p := 0; p < numPlaces; p++ {
 			if res.stats[v].placeMedians[p] != float64(times[v][p]) {
@@ -98,6 +116,208 @@ func TestMeasureWorkloadUsesAllFourPlaces(t *testing.T) {
 	}
 	if math.Abs(got.Unchecked-225.0/150.0) > 1e-12 {
 		t.Fatalf("unchecked ratio = %v, want %v", got.Unchecked, 225.0/150.0)
+	}
+}
+
+func TestMeasureWorkloadCombinesRepetitions(t *testing.T) {
+	dir := t.TempDir()
+	// Each program prints 2 frames on start 1 (base+10, base+20) and 2 frames
+	// on start 2 (base+40, base+50). Across 2 repetitions there are 4 frames
+	// (even count) whose middle values (base+20, base+40) differ, so the
+	// combined median is base+30. Keeping only the last repetition gives
+	// base+45; keeping only the first gives base+15.
+	bases := [3][numPlaces]int64{
+		{100, 200, 300, 400},
+		{150, 250, 350, 450},
+		{50, 150, 250, 350},
+	}
+	var bins [3][numPlaces]string
+	for v := 0; v < 3; v++ {
+		for p := 0; p < numPlaces; p++ {
+			bin := filepath.Join(dir, fmt.Sprintf("rep_v%d_p%d", v, p))
+			state := filepath.Join(dir, fmt.Sprintf("state_v%d_p%d", v, p))
+			b := bases[v][p]
+			script := fmt.Sprintf(`#!/bin/sh
+if [ ! -f %s ]; then
+    : > %s
+    echo %d
+    echo %d
+else
+    echo %d
+    echo %d
+fi
+echo 77
+`, shQuote(state), shQuote(state), b+10, b+20, b+40, b+50)
+			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			bins[v][p] = bin
+		}
+	}
+
+	w := workloadSpec{name: "reps", measured: 2}
+	res, err := measureWorkload(bins, w, 2, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for v := 0; v < 3; v++ {
+		var figSum float64
+		for p := 0; p < numPlaces; p++ {
+			want := float64(bases[v][p] + 30)
+			if res.stats[v].placeMedians[p] != want {
+				t.Fatalf("version %d place %d median = %v, want %v", v, p, res.stats[v].placeMedians[p], want)
+			}
+			figSum += want
+		}
+		if wantFig := figSum / float64(numPlaces); res.stats[v].figure != wantFig {
+			t.Fatalf("version %d figure = %v, want %v", v, res.stats[v].figure, wantFig)
+		}
+	}
+}
+
+func TestMeasureWorkloadChecksumMismatch(t *testing.T) {
+	makeBins := func(t *testing.T, sums [3][numPlaces]string) [3][numPlaces]string {
+		t.Helper()
+		dir := t.TempDir()
+		var bins [3][numPlaces]string
+		for v := 0; v < 3; v++ {
+			for p := 0; p < numPlaces; p++ {
+				bin := filepath.Join(dir, fmt.Sprintf("cs_v%d_p%d", v, p))
+				script := fmt.Sprintf("#!/bin/sh\necho 100\necho %s\n", sums[v][p])
+				if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				bins[v][p] = bin
+			}
+		}
+		return bins
+	}
+	w := workloadSpec{name: "cs", measured: 1}
+
+	t.Run("one version differs at a later place", func(t *testing.T) {
+		sums := [3][numPlaces]string{
+			{"99", "99", "99", "99"},
+			{"99", "99", "99", "100"},
+			{"99", "99", "99", "99"},
+		}
+		err := func() error {
+			_, err := measureWorkload(makeBins(t, sums), w, 1, 0)
+			return err
+		}()
+		if err == nil {
+			t.Fatal("measureWorkload succeeded when one version differed at +48")
+		}
+		if !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("error = %q, want checksum mismatch", err.Error())
+		}
+	})
+
+	t.Run("all versions agree at a later place but differ from earlier places", func(t *testing.T) {
+		sums := [3][numPlaces]string{
+			{"99", "99", "100", "100"},
+			{"99", "99", "100", "100"},
+			{"99", "99", "100", "100"},
+		}
+		_, err := measureWorkload(makeBins(t, sums), w, 1, 0)
+		if err == nil {
+			t.Fatal("measureWorkload succeeded when later places agreed with each other but differed from earlier places")
+		}
+		if !strings.Contains(err.Error(), "checksum mismatch") {
+			t.Fatalf("error = %q, want checksum mismatch", err.Error())
+		}
+	})
+}
+
+func TestExtractRatiosUsesFigure(t *testing.T) {
+	// Every version has distinct mean, overall median, and figure, so using
+	// mean or median for any single version or all versions changes a ratio.
+	res := workloadResult{
+		spec: workloadSpec{name: "distinct"},
+		stats: [3]versionStats{
+			{mean: 325, median: 200, figure: 225},
+			{mean: 280, median: 160, figure: 200},
+			{mean: 200, median: 120, figure: 150},
+		},
+	}
+	ratios, err := extractRatios([]workloadResult{res})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ratios.Workloads[0]
+	if math.Abs(got.Checked-225.0/200.0) > 1e-12 {
+		t.Fatalf("Checked = %v, want %v", got.Checked, 225.0/200.0)
+	}
+	if math.Abs(got.Unchecked-225.0/150.0) > 1e-12 {
+		t.Fatalf("Unchecked = %v, want %v", got.Unchecked, 225.0/150.0)
+	}
+}
+
+func TestPrintReport(t *testing.T) {
+	results := []workloadResult{
+		{
+			spec: workloadSpec{
+				name:            "synthetic",
+				count:           64,
+				warmup:          2,
+				measured:        5,
+				targetChecked:   1.05,
+				targetUnchecked: 1.50,
+			},
+			checksum: "42",
+			stats: [3]versionStats{
+				{
+					mean:         325,
+					median:       200,
+					figure:       225,
+					placeMedians: [numPlaces]float64{100, 100, 200, 500},
+					p95:          500,
+					p99:          500,
+					p999:         500,
+					max:          1300,
+					peakRSS:      1024 * 1024,
+				},
+				{
+					mean:         280,
+					median:       160,
+					figure:       200,
+					placeMedians: [numPlaces]float64{80, 80, 160, 480},
+					p95:          480,
+					p99:          480,
+					p999:         480,
+					max:          1040,
+					peakRSS:      1024 * 1024,
+				},
+				{
+					mean:         200,
+					median:       120,
+					figure:       150,
+					placeMedians: [numPlaces]float64{50, 50, 120, 380},
+					p95:          380,
+					p99:          380,
+					p999:         380,
+					max:          650,
+					peakRSS:      1024 * 1024,
+				},
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	printReport(&buf, "cc", defaultRuns, results)
+	out := buf.String()
+
+	for _, want := range []string{
+		"Repetitions per place: 2 (4 code places: +0, +16, +32, +48 bytes; 8 runs per version",
+		"| Workload | Version | Mean | Median | Mean of 4 medians | P95 | P99 | P99.9 | Max | Peak RSS |",
+		"| synthetic | Chidoli | 325ns | 200ns | 225ns | 500ns | 500ns | 500ns | 1.3µs | 1.0 MiB |",
+		"| synthetic | Chidoli | 100ns | 100ns | 200ns | 500ns | 5.000x |",
+		"| synthetic | checked C | 80ns | 80ns | 160ns | 480ns | 6.000x |",
+		"| synthetic | unchecked C | 50ns | 50ns | 120ns | 380ns | 7.600x |",
+		"| synthetic | 1.125x | 1.05x | missed | 1.500x | 1.50x | met |",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report missing %q\nfull report:\n%s", want, out)
+		}
 	}
 }
 
@@ -411,6 +631,30 @@ func TestCheckELFShiftSyms(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), padEndSymbol) {
 			t.Fatalf("error = %q, want mention of %q", err.Error(), padEndSymbol)
+		}
+	})
+
+	t.Run("fails when first function after pad differs across builds", func(t *testing.T) {
+		var places [numPlaces][]elf.Symbol
+		for p, shift := range placeShifts {
+			padEnd := uint64(0x1080 + shift)
+			firstName := "axpy"
+			if p == 1 {
+				firstName = "smooth3"
+			}
+			places[p] = []elf.Symbol{
+				elfLabelSym(padStartSymbol, textSect, 0x1040),
+				elfLabelSym(padEndSymbol, textSect, padEnd),
+				elfFuncSym(firstName, textSect, padEnd),
+				elfFuncSym("bench_main", textSect, 0x1400),
+			}
+		}
+		err := checkELFShiftSyms(places, "bench_main")
+		if err == nil {
+			t.Fatal("checkELFShiftSyms succeeded, want error when first function name differs across builds")
+		}
+		if !strings.Contains(err.Error(), "axpy") || !strings.Contains(err.Error(), "smooth3") {
+			t.Fatalf("error = %q, want mention of axpy and smooth3", err.Error())
 		}
 	})
 }
