@@ -349,11 +349,12 @@ maintainer.
    Auto-merges already on stay on.
 
    Each of the seven newest nightly benchmarks whose `compile-time` report
-   lists a target in `confirm_on_reference` has it measured once on the
-   reference machine, at that run's commit, as
-   [the design](design/compile-time.md) ("Absolute targets") says. The result goes, with the run id, in an App comment on
-   #487, open or closed; a run with one there is done. A confirmed miss
-   opens or keeps a blocking `found-in-review` issue.
+   lists a target in `confirm_on_reference` has it measured once, oldest
+   first, on the reference machine at that run's commit, as
+   [the design](design/compile-time.md) ("Absolute targets") says. A
+   confirmed miss first opens or keeps a blocking `found-in-review` issue;
+   then the result goes, with the run id, in an App comment on #487, open
+   or closed, which marks the run done.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
    1. An open issue for a failure on `main` whose fix has not started:
