@@ -1491,23 +1491,58 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		runWithin126(t, b.String(), "2\n")
 	})
 
-	// Rule 6.10, 12.5, 12.6: chain of 3,845 forward-referenced global constants,
-	// each with 256 unary `not` operators.
+	// Rule 6.10, 12.5, 12.6: chains of forward-referenced global constants,
+	// each near the 1,000,000-token / 4 MiB limits, guarding collectDeps for
+	// each expression form under 256 unary `not` operators.
 	t.Run("global_const_forward_not_chain", func(t *testing.T) {
 		t.Parallel()
-		const n = 3845
 		nots := strings.Repeat("not ", 256)
-		var b strings.Builder
-		b.Grow(n*(len(nots)+32) + 64)
-		for i := 0; i < n; i++ {
-			fmt.Fprintf(&b, "let g%d = %sg%d", i, nots, i+1)
-			if i < 100 {
-				b.WriteString(" and true")
-			}
-			b.WriteByte('\n')
+		cases := []struct {
+			name string
+			n    int
+			line func(b *strings.Builder, i int)
+		}{
+			{
+				name: "direct",
+				n:    3846,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = %sg%d\n", i, nots, i+1)
+				},
+			},
+			{
+				name: "binary_left",
+				n:    3816,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = %sg%d and true\n", i, nots, i+1)
+				},
+			},
+			{
+				name: "binary_right",
+				n:    3816,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = true and %sg%d\n", i, nots, i+1)
+				},
+			},
+			{
+				name: "paren",
+				n:    3816,
+				line: func(b *strings.Builder, i int) {
+					fmt.Fprintf(b, "let g%d = %s(g%d)\n", i, nots, i+1)
+				},
+			},
 		}
-		fmt.Fprintf(&b, "let g%d = true\n\nfn main() {\n    print(g0)\n}\n", n)
-		runWithin126(t, b.String(), "true\n")
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var b strings.Builder
+				b.Grow(tc.n*1060 + 64)
+				for i := 0; i < tc.n; i++ {
+					tc.line(&b, i)
+				}
+				fmt.Fprintf(&b, "let g%d = true\n\nfn main() {\n    print(g0)\n}\n", tc.n)
+				runWithin126(t, b.String(), "true\n")
+			})
+		}
 	})
 
 	// Rule 6.9, 6.10, 12.5, 12.6: chain of Option[[n]i64] global constants whose
