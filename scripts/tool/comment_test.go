@@ -62,6 +62,7 @@ func TestTallyRefused(t *testing.T) {
 		{strings.Replace(goodTally, "won't", "won\u2019t", 1), "forms"},
 		{strings.Split(goodTally, ";")[0], "forms"},
 		{"Tally: tier M, copilot: 4294967296 comments; fixed 4294967296, issue 0, won't fix 0", "out of range"},
+		{"Tally: decision review, round 1, codex m: 4294967295 blocking, 1 non-blocking, 0 nit; fixed 0, issue 0, won't fix 0", "4294967296 findings but 0"},
 		{goodTally + "\n" + strings.Replace(goodTally, "tier M", "tier X", 1), "forms"}, // after a good one
 		{"Tally: tier M, round 1, copilot: 0 comments; fixed 0, issue 0, won't fix 0", "forms"},
 		{"Tally:", "forms"},
@@ -168,6 +169,7 @@ func TestGhArgs(t *testing.T) {
 		{"api", "-X", "PATCH", "repos/o/r/issues/7", "--input", "-"},
 		{"api", "-XDELETE", "repos/o/r/issues/7/labels/needs%20human"},
 		{"api", "-X", "DELETE", "repos/o/r/issues/comments/9"},
+		{"api", "-X", "DELETE", "repos/o/r/issues/7/labels/%7Bbranch%7D"},
 		{"api", "--paginate", "repos/o/r/issues/7/comments?per_page=100", "--jq", ".[]"},
 		{"api", "-X", "get", "repos/o/r/issues/7/comments", "-f", "since=x"},
 		{"api", "repos/o/r/branches/{branch}"},

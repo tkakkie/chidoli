@@ -169,11 +169,12 @@ func (b *bodies) api(args []string) ([]string, error) {
 	if i := strings.IndexAny(endpoint, "?#"); i >= 0 {
 		endpoint, query = endpoint[:i], true
 	}
-	if endpoint, err = url.PathUnescape(endpoint); err != nil {
-		return nil, err
-	}
+	// Before the escapes are read: gh fills in the endpoint as it is given.
 	if method != "GET" && method != "HEAD" && filledName.MatchString(endpoint) {
 		return nil, errors.New("gh api: the endpoint of a write must not name the branch by a placeholder; write it out")
+	}
+	if endpoint, err = url.PathUnescape(endpoint); err != nil {
+		return nil, err
 	}
 	graphql, comment := false, false
 	for _, part := range strings.Split(endpoint, "/") {
