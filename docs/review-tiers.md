@@ -12,6 +12,7 @@ Never the author of the change. By branch:
 | --- | --- |
 | `spec/`, `human/` | Codex; on `spec/`, also Antigravity for `safety-hole` and the initialization, exclusivity or escape checks |
 | `test/` | Claude Code, as on `impl/`; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
+| `test/`, tier M, the first ten of v0.0.5 | As above, and a Claude Code subagent that reads only the diff (#577); the next workflow review says what it found alone |
 | `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
 A `Reviewers:` line in the PR body names round-1 reviewers and why.
@@ -161,11 +162,17 @@ resolving its threads, the App adds one. The forms:
 
 ```text
 Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
+Tally: tier H, round 1, claude-code subagent opus-5.5 high: 0 blocking, 2 non-blocking, 1 nit; fixed 3, issue 0, won't fix 0; alone 2
 Tally: decision review, round 1, codex gpt-6.3-astra: 1 blocking, 0 non-blocking, 0 nit; fixed 1, issue 0, won't fix 0
 Tally: tier M, copilot: 2 comments; fixed 2, issue 0, won't fix 0
 ```
 
-The answers add up to the findings. Reviewers are `codex`, `claude-code
+The answers add up to the findings. `alone` counts the findings whose
+underlying problem no other reviewer of that round named, in whatever class.
+Each line of a round with two or more reviewers has it, those added by a move
+up included, and each of an `extra review`, which is compared with the
+earlier rounds and other extra reviews of the same change. The command sees
+only one comment, so Claude Code makes the comparison. Reviewers are `codex`, `claude-code
 session`, `claude-code subagent` and `antigravity`; `high` may follow the
 model; a missing review run later has `extra review` for `round <n>`. Only
 `as-app.sh <token> -- comment <number> <file>` posts them, in no
