@@ -17,9 +17,16 @@ type FnDecl struct {
 	Body       *Block
 	ParamTypes []*Type
 	ReturnType *Type // nil if no return type
-	NumSlots   int
-	FrameCost  int64
-	code       []instr
+	// NumScalars counts value-mode scalar parameters and scalar locals
+	// (stored in frame.scalars); NumSlots counts all other parameters and
+	// locals (stored in frame.locals). NumScalarParams and NumSlotParams
+	// count the parameters in each group.
+	NumSlots        int
+	NumScalars      int
+	NumScalarParams int
+	NumSlotParams   int
+	FrameCost       int64
+	code            []instr
 }
 
 type ParamMode int
@@ -249,11 +256,14 @@ type StringLitExpr struct {
 	Typ *Type
 }
 type IdentExpr struct {
-	Name     string
-	Pos      Pos
-	Typ      *Type
+	Name string
+	Pos  Pos
+	Typ  *Type
+	// Slot indexes frame.scalars when IsScalar is true, frame.locals
+	// otherwise (or evaluator.globals when IsGlobal is true).
 	Slot     int
 	IsGlobal bool
+	IsScalar bool
 }
 type ParenExpr struct {
 	Inner      Expr
