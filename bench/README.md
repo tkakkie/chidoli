@@ -49,13 +49,13 @@ go run ./bench/compiletime -baseline /path/to/earlier-checkout -json out.json -p
 # Scale time targets by calibration factor
 go run ./bench/compiletime -scale
 
-# Single run-time report (2 repetitions per place)
+# Single run-time report (1 repetition per place)
 go run ./bench/runtime
 
 # Change repetitions per place
 go run ./bench/runtime -runs 3
 
-# D19 acceptance check (5 processes, 3 repetitions per place)
+# D19 acceptance check (5 processes, 3 repetitions per place; about 20 minutes)
 go run ./bench/runtime -accept
 
 # Generator, compile-time smoke, and run-time tests
@@ -163,9 +163,9 @@ symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
 four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
 fails (exit `2`). On ELF, the first function after the pad is checked instead
 (GCC aligns loops itself so they keep the same place). `-runs N` sets
-repetitions per place (default `2` in a single report; `-accept` uses `3` in
-each of its five processes, because with `2` one disturbed run moves a place's
-median halfway to the disturbed value); each repetition visits all four places
+repetitions per place (default `1`, for a quick report; each of the five
+processes of `-accept` runs `3`, so that one disturbed run does not move a
+place's median); each repetition visits all four places
 and rotates which version starts. A version's figure is the arithmetic mean of
 its four per-place frame medians, and ratios divide those figures. This covers
 code placement only, not data or stack placement.

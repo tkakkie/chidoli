@@ -122,10 +122,11 @@ func TestMeasureWorkloadUsesAllFourPlaces(t *testing.T) {
 func TestMeasureWorkloadCombinesRepetitions(t *testing.T) {
 	dir := t.TempDir()
 	// Each program prints 2 frames on start 1 (base+10, base+20) and 2 frames
-	// on start 2 (base+40, base+50). Across 2 repetitions there are 4 frames
+	// on start 2 (base+40, base+90). Across 2 repetitions there are 4 frames
 	// (even count) whose middle values (base+20, base+40) differ, so the
 	// combined median is base+30. Keeping only the last repetition gives
-	// base+45; keeping only the first gives base+15.
+	// base+65, keeping only the first base+15, and the mean of the two
+	// repetitions' medians base+40.
 	bases := [3][numPlaces]int64{
 		{100, 200, 300, 400},
 		{150, 250, 350, 450},
@@ -147,7 +148,7 @@ else
     echo %d
 fi
 echo 77
-`, shQuote(state), shQuote(state), b+10, b+20, b+40, b+50)
+`, shQuote(state), shQuote(state), b+10, b+20, b+40, b+90)
 			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -307,7 +308,7 @@ func TestPrintReport(t *testing.T) {
 	out := buf.String()
 
 	for _, want := range []string{
-		"Repetitions per place: 2 (4 code places: +0, +16, +32, +48 bytes; 8 runs per version",
+		"Repetitions per place: 1 (4 code places: +0, +16, +32, +48 bytes; 4 runs per version",
 		"| Workload | Version | Mean | Median | Mean of 4 medians | P95 | P99 | P99.9 | Max | Peak RSS |",
 		"| synthetic | Chidoli | 325ns | 200ns | 225ns | 500ns | 500ns | 500ns | 1.3µs | 1.0 MiB |",
 		"| synthetic | Chidoli | 100ns | 100ns | 200ns | 500ns | 5.000x |",

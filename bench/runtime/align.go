@@ -310,17 +310,7 @@ func formatAddrs(addrs [numPlaces]uint64) string {
 	return strings.Join(parts, ", ")
 }
 
-func formatCheckedSymbol(names [numPlaces]string) string {
-	same := true
-	for i := 1; i < numPlaces; i++ {
-		if names[i] != names[0] {
-			same = false
-			break
-		}
-	}
-	if same {
-		return names[0]
-	}
+func formatNames(names [numPlaces]string) string {
 	parts := make([]string, numPlaces)
 	for i, n := range names {
 		parts[i] = fmt.Sprintf("+%d:%s", placeShifts[i], n)
@@ -331,7 +321,7 @@ func formatCheckedSymbol(names [numPlaces]string) string {
 func checkShiftTargets(names [numPlaces]string, addrs [numPlaces]uint64) error {
 	for i := 1; i < numPlaces; i++ {
 		if names[i] != names[0] {
-			return fmt.Errorf("first function after pad differs across builds: %s", formatCheckedSymbol(names))
+			return fmt.Errorf("first function after pad differs across builds: %s", formatNames(names))
 		}
 	}
 	if err := checkShiftAddrs(addrs); err != nil {

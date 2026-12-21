@@ -127,8 +127,15 @@ exec %s "$@"
 		if err := os.WriteFile(noPadCC, []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := buildWorkload(compilerBin, noPadCC, noPadDir, small); err == nil {
+		// The programs build, so the error must be that of the shift check: the
+		// four addresses are equal (Mach-O) or there is no pad (ELF).
+		_, err := buildWorkload(compilerBin, noPadCC, noPadDir, small)
+		if err == nil {
 			t.Fatal("buildWorkload succeeded when C compiler dropped -include pad")
+		}
+		if msg := err.Error(); !strings.Contains(msg, "duplicate address modulo 64") &&
+			!strings.Contains(msg, "pad end symbol") {
+			t.Fatalf("error = %q, want one of the shift check", msg)
 		}
 	})
 }

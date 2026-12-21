@@ -86,8 +86,8 @@ func TestMeasureWorkloadRotatesFirstVersion(t *testing.T) {
 // processes get different offsets, so that over them every version is run
 // first in about as many place-steps as the others.
 func TestAcceptProcessesStartOnEachVersion(t *testing.T) {
-	if defaultRuns != 2 {
-		t.Fatalf("defaultRuns = %d, want 2", defaultRuns)
+	if defaultRuns != 1 {
+		t.Fatalf("defaultRuns = %d, want 1", defaultRuns)
 	}
 	if acceptPlaceRuns != 3 {
 		t.Fatalf("acceptPlaceRuns = %d, want 3", acceptPlaceRuns)

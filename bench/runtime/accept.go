@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	defaultRuns     = 2
+	defaultRuns     = 1
 	acceptPlaceRuns = 3
 	acceptRuns      = 5
 	usageLine       = "usage: runtime [-runs N] | runtime -accept"

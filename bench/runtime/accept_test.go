@@ -252,7 +252,7 @@ func TestParseArgs(t *testing.T) {
 		args []string
 		want cliConfig
 	}{
-		{"default", nil, cliConfig{runs: 2}},
+		{"default", nil, cliConfig{runs: 1}},
 		{"runs", []string{"-runs", "3"}, cliConfig{runs: 3}},
 		{"accept", []string{"-accept"}, cliConfig{runs: defaultRuns, accept: true}},
 		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json"}},
