@@ -111,6 +111,7 @@ func TestHelperProcess(t *testing.T) {
 		if err := os.WriteFile(outPath, []byte(script), 0o755); err != nil {
 			os.Exit(2)
 		}
+		fmt.Fprint(os.Stderr, os.Getenv("CHIDOLI_FAKE_CC_STDERR"))
 		os.Exit(0)
 	case "run-exe":
 		if os.Getenv("CHIDOLI_FAKE_EXPECT_ASAN_OPTS") == "1" {
@@ -432,6 +433,119 @@ func TestSanitizeEnvAndRunner(t *testing.T) {
 	checkErrSubstr(t, err, "AddressSanitizer report")
 	checkErrSubstr(t, err, "stack-buffer-overflow")
 	checkErrSubstr(t, err, "READ of size 4")
+}
+
+func TestRunnerBuildStderr(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+	cc := makeFakeCC(t)
+
+	runSrc := []byte("// rule: 7.6\n// expect: run\n// stdout:\n// ok\n// end\nfn main() {}\n")
+	runHdr, err := parseTestHeader(runSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopSrc := []byte("// rule: 6.12\n// expect: stop R0201 line 9 column 12\nfn main() {}\n")
+	stopHdr, err := parseTestHeader(stopSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		warn1 = "sample.c:12:5: warning: unused variable 'x' [-Wunused-variable]\n"
+		warn2 = "    int x = 0;\n"
+	)
+
+	cases := []struct {
+		name        string
+		sanitize    sanitizeMode
+		src         []byte
+		hdr         testHeader
+		buildStderr string
+		ccStderr    string
+		runExit     string
+		runOut      string
+		runErr      string
+		wantSubs    []string
+	}{
+		{
+			name:     "plain/run_clean",
+			sanitize: sanitizeNone, src: runSrc, hdr: runHdr,
+			runExit: "0", runOut: "ok\n",
+		},
+		{
+			name:     "plain/run_warning",
+			sanitize: sanitizeNone, src: runSrc, hdr: runHdr,
+			buildStderr: warn1 + warn2,
+			runExit:     "0", runOut: "ok\n",
+			wantSubs: []string{"sample.chi", "warning: unused variable", "int x = 0;"},
+		},
+		{
+			name:     "plain/stop_clean",
+			sanitize: sanitizeNone, src: stopSrc, hdr: stopHdr,
+			runExit: "101", runErr: "stop[R0201] sample.chi:9:12: bounds\n",
+		},
+		{
+			name:     "plain/stop_warning",
+			sanitize: sanitizeNone, src: stopSrc, hdr: stopHdr,
+			buildStderr: warn1 + warn2,
+			runExit:     "101", runErr: "stop[R0201] sample.chi:9:12: bounds\n",
+			wantSubs: []string{"sample.chi", "warning: unused variable", "int x = 0;"},
+		},
+		{
+			name:     "ubsan/run_warning",
+			sanitize: sanitizeUBSan, src: runSrc, hdr: runHdr,
+			buildStderr: warn1,
+			runExit:     "0", runOut: "ok\n",
+			wantSubs: []string{"sample.chi", "warning: unused variable"},
+		},
+		{
+			name:     "asan/run_clean",
+			sanitize: sanitizeAddress, src: runSrc, hdr: runHdr,
+			runExit: "0", runOut: "ok\n",
+		},
+		{
+			name:     "asan/run_build_warning",
+			sanitize: sanitizeAddress, src: runSrc, hdr: runHdr,
+			buildStderr: warn1,
+			runExit:     "0", runOut: "ok\n",
+			wantSubs: []string{"sample.chi", "warning: unused variable"},
+		},
+		{
+			name:     "asan/run_cc_warning",
+			sanitize: sanitizeAddress, src: runSrc, hdr: runHdr,
+			ccStderr: warn1 + warn2,
+			runExit:  "0", runOut: "ok\n",
+			wantSubs: []string{"sample.chi", "warning: unused variable", "int x = 0;"},
+		},
+		{
+			name:     "asan/stop_cc_warning",
+			sanitize: sanitizeAddress, src: stopSrc, hdr: stopHdr,
+			ccStderr: warn1,
+			runExit:  "101", runErr: "stop[R0201] sample.chi:9:12: bounds\n",
+			wantSubs: []string{"sample.chi", "warning: unused variable"},
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := fakeEnv("0", tc.buildStderr, tc.runExit, tc.runOut, tc.runErr)
+			if tc.ccStderr != "" {
+				env = append(env, "CHIDOLI_FAKE_CC_STDERR="+tc.ccStderr)
+			}
+			r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: tc.sanitize, env: env}
+			err := r.runTest(t.TempDir(), "v0.0.1/06/sample.chi", tc.src, tc.hdr)
+			if len(tc.wantSubs) == 0 {
+				checkErrSubstr(t, err, "")
+				return
+			}
+			for _, sub := range tc.wantSubs {
+				checkErrSubstr(t, err, sub)
+			}
+		})
+	}
 }
 
 func checkErrSubstr(t *testing.T, err error, want string) {

@@ -632,7 +632,7 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 	if r.sanitize == sanitizeAddress {
 		cFile := stem + ".c"
 		buildRes := r.execCmd(workDir, r.bin, "build", baseName, "--virtual-clock", "--emit-c", cFile)
-		if err := r.checkExecOK(buildRes, 0, "build", nil); err != nil {
+		if err := r.checkBuildOK(buildRes, "build", baseName); err != nil {
 			return "", err
 		}
 		cc := r.cc
@@ -659,7 +659,7 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 		}
 		ccArgs = append(ccArgs, cFile, "-o", asanExe, "-pthread", "-lm")
 		ccRes := r.execCmd(workDir, cc, ccArgs...)
-		if err := r.checkExecOK(ccRes, 0, "asan-compile", nil); err != nil {
+		if err := r.checkBuildOK(ccRes, "asan-compile", baseName); err != nil {
 			return "", err
 		}
 		return filepath.Join(workDir, asanExe), nil
@@ -669,7 +669,7 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 		buildArgs = append(buildArgs, "--sanitize")
 	}
 	buildRes := r.execCmd(workDir, r.bin, buildArgs...)
-	if err := r.checkExecOK(buildRes, 0, "build", nil); err != nil {
+	if err := r.checkBuildOK(buildRes, "build", baseName); err != nil {
 		return "", err
 	}
 	return filepath.Join(workDir, exeName), nil
@@ -731,6 +731,17 @@ func (r testRunner) checkExecOK(res execResult, wantCode int, phase string, want
 		return errors.New(formatFailure(fmt.Sprintf("%s failed to start: %v", phase, res.startErr), res, wantOut))
 	case res.exitCode != wantCode:
 		return errors.New(formatFailure(fmt.Sprintf("%s exited with %d, want %d", phase, res.exitCode, wantCode), res, wantOut))
+	}
+	return nil
+}
+
+func (r testRunner) checkBuildOK(res execResult, phase, program string) error {
+	if err := r.checkExecOK(res, 0, phase, nil); err != nil {
+		return err
+	}
+	if res.stderr != "" {
+		msg := fmt.Sprintf("%s of %s wrote to stderr:\n%s", phase, program, firstLines(res.stderr, 10))
+		return errors.New(formatFailure(msg, res, nil))
 	}
 	return nil
 }
