@@ -59,7 +59,10 @@ func TestHelperProcess(t *testing.T) {
 			os.Exit(2)
 		}
 		code, _ := strconv.Atoi(os.Getenv("CHIDOLI_FAKE_BUILD_EXIT"))
-		fmt.Fprint(os.Stdout, os.Getenv("CHIDOLI_FAKE_BUILD_STDOUT"))
+		if _, err := fmt.Fprint(os.Stdout, os.Getenv("CHIDOLI_FAKE_BUILD_STDOUT")); err != nil {
+			fmt.Fprintf(os.Stderr, "write to standard output: %v\n", err)
+			os.Exit(2)
+		}
 		fmt.Fprint(os.Stderr, os.Getenv("CHIDOLI_FAKE_BUILD_STDERR"))
 		if code == 0 {
 			self, _ := os.Executable()
