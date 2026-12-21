@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/tkakkie/chidoli/bench/benchutil"
@@ -26,6 +28,10 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 	cc := benchutil.CCompiler()
 
 	for _, w := range defaultWorkloads {
+		chiSrc := filepath.Join(repoRoot, "bench", "runtime", "workloads", w.name+".chi")
+		if out, err := exec.Command(compilerBin, "fmt", "--check", chiSrc).CombinedOutput(); err != nil {
+			t.Fatalf("%s: fmt --check failed: %v\n%s", w.name, err, out)
+		}
 		small := w
 		small.count = 64
 		small.warmup = 2

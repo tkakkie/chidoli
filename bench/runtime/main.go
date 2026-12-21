@@ -94,7 +94,7 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- C compiler: %s\n", benchutil.CmdFirstLine(cc, "--version"))
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
 	fmt.Fprintf(w, "- Runs per version: %d (the three versions in turn, the first rotating between repetitions)\n", runs)
-	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only (no slices, lists, arenas, or strings); slices uses an arena\n")
+	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, and frame_arena use arenas (strings are not yet measured)\n")
 }
 
 func printReport(cc string, runs int, results []workloadResult) {

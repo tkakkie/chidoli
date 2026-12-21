@@ -1,0 +1,102 @@
+struct Entity {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    hp: i64
+}
+
+let count: i64 = 160000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn main() {
+    let cap_bytes = count * 56 + 1024
+    var times: [measured_frames]i64 = zeroed()
+    var sum: f64 = 0.0
+    arena mem(cap_bytes) {
+        var pool: Pool[Entity] = alloc_pool(mut mem, count)
+        var handles: []Handle[Entity] = alloc_zeroed(mut mem, count)
+        var perm: []i64 = alloc_zeroed(mut mem, count)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        for i in 0..count {
+            let f = f32((i * 13) % 1000 + 1 + bias) * 0.04
+            let e = Entity{
+                x: f,
+                y: f * 0.5,
+                vx: f32((i % 9) - 4 + bias) * 0.1,
+                vy: f32((i % 7) - 3 + bias) * 0.1,
+                hp: (i % 50) + 10 + bias,
+            }
+            handles[i] = insert(mut pool, e)
+            perm[i] = i
+        }
+
+        var rng: i64 = 987654321 + bias
+        var sh: i64 = count - 1
+        for sh > 0 {
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let j = rng % (sh + 1)
+            let tmp = perm[sh]
+            perm[sh] = perm[j]
+            perm[j] = tmp
+            sh -= 1
+        }
+
+        let batch = count / 4
+        let dt: f32 = 0.016
+        var total_removed: i64 = 0
+        for frame in 0..(warmup_frames + measured_frames) {
+            let offset = (frame * batch) % count
+            let t0 = clock_ns()
+            var removed_hp: i64 = 0
+            for k in 0..batch {
+                let pos = (offset + k) % count
+                let idx = perm[pos]
+                match remove(mut pool, handles[idx]) {
+                    Some(e) {
+                        removed_hp += e.hp
+                    }
+                    None {}
+                }
+            }
+            let base_hp = (removed_hp % 100) + 10
+            for k in 0..batch {
+                let rev = batch - 1 - k
+                let pos = (offset + rev) % count
+                let idx = perm[pos]
+                let f = f32((idx + frame) % 1000) * 0.05
+                let e = Entity{
+                    x: f,
+                    y: f * 0.5,
+                    vx: 0.25,
+                    vy: -0.125,
+                    hp: base_hp + (k % 17),
+                }
+                handles[idx] = insert(mut pool, e)
+            }
+            for i in 0..pool.rows.len {
+                pool.rows[i].x += pool.rows[i].vx * dt
+                pool.rows[i].y += pool.rows[i].vy * dt
+                pool.rows[i].hp += 1
+            }
+            total_removed += removed_hp
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        sum = f64(total_removed)
+        for i in 0..pool.rows.len {
+            sum += f64(pool.rows[i].x) + f64(pool.rows[i].y) +
+                f64(pool.rows[i].vx) + f64(pool.rows[i].vy) +
+                f64(pool.rows[i].hp)
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(sum)
+}
