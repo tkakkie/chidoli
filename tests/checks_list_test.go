@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestCompilerChecksList checks rule 12.10 (and 11.2, 12.7) on the exact
+// TestCompilerChecksList checks rules 11.2 and 12.10 on the exact
 // standard output of `chidoli check --checks`.
 func TestCompilerChecksList(t *testing.T) {
 	runner := setupCLITest(t, implConfig{
@@ -186,6 +186,9 @@ func TestCompilerChecksList(t *testing.T) {
 			}
 			if res.stdout != tc.want {
 				t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, tc.want)
+			}
+			if res.stderr != "" {
+				t.Fatalf("stderr = %q, want none", res.stderr)
 			}
 		})
 	}
