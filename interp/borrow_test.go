@@ -708,6 +708,102 @@ fn main() {
 }
 `,
 		},
+		{
+			name: "empty_pool_then_mut_struct",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn show(p: ref Pool[i64], w: mut World) {
+    print(p.rows.len)
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 0)}
+        show(w.p, mut w)
+    }
+}
+`,
+		},
+		{
+			name: "mut_struct_then_ref_second_pool_row",
+			src: `struct World {
+    score: i64
+    p: Pool[i64]
+    q: Pool[i64]
+}
+
+fn show(w: mut World, x: ref i64) {
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var w = World{
+            score: 1,
+            p: alloc_pool(mut a, 1),
+            q: alloc_pool(mut a, 1),
+        }
+        let h1 = insert(mut w.p, 10)
+        let h2 = insert(mut w.q, 20)
+        show(mut w, w.q.rows[0])
+    }
+}
+`,
+		},
+		{
+			name: "mut_struct_then_ref_first_pool_row",
+			src: `struct World {
+    score: i64
+    p: Pool[i64]
+    q: Pool[i64]
+}
+
+fn show(w: mut World, x: ref i64) {
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var w = World{
+            score: 1,
+            p: alloc_pool(mut a, 1),
+            q: alloc_pool(mut a, 1),
+        }
+        let h1 = insert(mut w.p, 10)
+        let h2 = insert(mut w.q, 20)
+        show(mut w, w.p.rows[0])
+    }
+}
+`,
+		},
+		{
+			name: "ref_second_pool_row_then_mut_struct",
+			src: `struct World {
+    score: i64
+    p: Pool[i64]
+    q: Pool[i64]
+}
+
+fn show(x: ref i64, w: mut World) {
+    print(x)
+}
+
+fn main() {
+    arena a(64) {
+        var w = World{
+            score: 1,
+            p: alloc_pool(mut a, 1),
+            q: alloc_pool(mut a, 1),
+        }
+        let h1 = insert(mut w.p, 10)
+        let h2 = insert(mut w.q, 20)
+        show(w.q.rows[0], mut w)
+    }
+}
+`,
+		},
 	}
 
 	const wantConflict = "conflicting borrows in call to show"
@@ -817,6 +913,58 @@ fn main() {
 }
 `,
 			wantOut: "12\n",
+		},
+		{
+			name: "row_mut_after_ref_struct_call",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn look(w: ref World) -> i64 {
+    return w.p.rows[0]
+}
+
+fn bump(x: mut i64) {
+    x += 1
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 41)
+        print(look(w))
+        bump(mut w.p.rows[0])
+        print(w.p.rows[0])
+    }
+}
+`,
+			wantOut: "41\n42\n",
+		},
+		{
+			name: "row_mut_after_two_ref_struct_args",
+			src: `struct World {
+    p: Pool[i64]
+}
+
+fn inspect(w1: ref World, w2: ref World) {
+    print(w1.p.rows[0] + w2.p.rows[0])
+}
+
+fn bump(x: mut i64) {
+    x += 1
+}
+
+fn main() {
+    arena a(24) {
+        var w = World{p: alloc_pool(mut a, 1)}
+        let h = insert(mut w.p, 10)
+        inspect(w, w)
+        bump(mut w.p.rows[0])
+        print(w.p.rows[0])
+    }
+}
+`,
+			wantOut: "20\n11\n",
 		},
 	}
 
