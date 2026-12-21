@@ -55,6 +55,18 @@ func named() (a, b int, err error) {
 func limitless() int { return 1 }
 
 func own() *t { return &t{} }
+
+func from(c chan error, m t) error {
+	if m.n == 1 {
+		return <-c
+	}
+	if m.n == 2 {
+		return errors.New(c.String())
+	}
+	return m.New("x")
+}
+
+func wrap(m t) (int, error) { return 0, fmt.Errorf("x%d"+"y", m.n) }
 `
 
 func TestFindFaults(t *testing.T) {
@@ -88,6 +100,9 @@ func TestFindFaults(t *testing.T) {
 		"26: part of a condition left out: && x == 1 -> nothing",
 		`29: error left out: errors.New("one") -> nil`,
 		"37: error left out: err -> nil",
+		"45: condition turned round: m.n == 1 -> !(m.n == 1)",
+		"48: condition turned round: m.n == 2 -> !(m.n == 2)",
+		`54: error left out: fmt.Errorf("x%d"+"y", m.n) -> nil`,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -273,9 +288,11 @@ func TestFaultsRefused(t *testing.T) {
 		status             int
 		reason             string
 	}{
-		{"tests that fail already", good, header + "func TestF(t *testing.T) { t.Error(\"no\") }\n", []string{"p", "p/p.go"}, 1, "without a fault: noticed: TestF: p_test.go:5: no"},
+		{"tests that fail already", good, header + "func TestF(t *testing.T) { t.Error(\"no\") }\n", []string{"p", "p/p.go"}, 1, "without a fault: noticed: TestF"},
 		{"a package that does not build", good, header + "func TestF(t *testing.T) { g() }\n", []string{"p", "p/p.go"}, 1, "without a fault: not built: ./p_test.go:5:28: undefined: g"},
-		{"no test that matches", good, header + "func TestF(t *testing.T) { f(1) }\n", []string{"-run", "Other", "p", "p/p.go"}, 1, "without a fault: unclear: no test matches"},
+		{"no test that matches", good, header + "func TestF(t *testing.T) { f(1) }\n", []string{"-run", "Other", "p", "p/p.go"}, 1, "without a fault: unclear: no test that matches ran and passed"},
+		{"only a skipped test", good, header + "func TestF(t *testing.T) { t.Skip() }\n", []string{"p", "p/p.go"}, 1, "without a fault: unclear: no test that matches ran and passed"},
+		{"a pattern for subtests", good, header, []string{"-run", "Test[A/B]", "p", "p/p.go"}, 2, "with a slash"},
 		{"no place", good, header, []string{"p", "p/p.go:1"}, 1, "no place for a fault"},
 		{"a file given twice", good, header, []string{"p", "p/p.go:1", "./p/p.go:3"}, 2, "given twice"},
 		{"no such file", good, header, []string{"p", "p/q.go"}, 2, "no such file"},
@@ -309,7 +326,7 @@ func TestRunLimitedEndsChildren(t *testing.T) {
 	}{
 		{"limit", "(" + child + ") & wait", time.Second, false, context.DeadlineExceeded},
 		{"context", "(" + child + ") & wait", time.Hour, true, context.Canceled},
-		{"own end", "(" + child + ") >/dev/null 2>&1 & sleep 0.5", time.Hour, false, nil},
+		{"own end", "(" + child + ") >/dev/null 2>&1 & until [ -s beat ]; do sleep 0.1; done", time.Hour, false, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -384,6 +401,8 @@ func TestFirstFailure(t *testing.T) {
 		{"    a_test.go:1: no header\n", ""},
 		{"--- FAIL: TestA (0.00s)\n", "TestA"},
 		{"--- FAIL: TestA (0.00s)\n    a_test.go:1: bad\n--- FAIL: TestB (0.00s)\n    a_test.go:2: worse\n", "TestA: a_test.go:1: bad"},
+		{"--- FAIL: TestA (0.00s)\n    a_test.go:1: a log\n    --- FAIL: TestA/x (0.00s)\n        a_test.go:3: here\n    --- FAIL: TestA/y (0.00s)\n        a_test.go:4: there\n", "TestA/x: a_test.go:3: here"},
+		{"--- FAIL: TestA (0.00s)\n    a_test.go:1: only here\n    --- FAIL: TestA/x (0.00s)\n", "TestA: a_test.go:1: only here"},
 		{"noise\n--- FAIL: TestA (0.00s)\n    --- FAIL: TestA/x (0.00s)\n        a_test.go:3: here\n", "TestA/x: a_test.go:3: here"},
 	} {
 		if got := firstFailure(c.output); got != c.want {
@@ -404,6 +423,14 @@ import (
 	"testing"
 )
 
+func TestMain(m *testing.M) {
+	if _, err := os.Stat("started"); err == nil {
+		panic("started twice in one copy")
+	}
+	os.WriteFile("started", nil, 0o600)
+	os.Exit(m.Run())
+}
+
 func TestF(t *testing.T) {
 	fmt.Println("testing: warning: no tests to run")
 	fmt.Println("panic: not really")
@@ -418,7 +445,7 @@ func TestF(t *testing.T) {
 }
 `)
 	status, out, err := runFaults(t, "-jobs", "1", "p", "p/p.go")
-	if status != 0 || err != nil || !strings.Contains(out, "TestF: p_test.go:17: no tests to run\n") || !strings.Contains(out, "2 faults: 1 noticed, 1 unnoticed, 0 not built, 0 unclear; ") {
+	if status != 0 || err != nil || !strings.Contains(out, "TestF: p_test.go:25: no tests to run\n") || !strings.Contains(out, "2 faults: 1 noticed, 1 unnoticed, 0 not built, 0 unclear; ") {
 		t.Errorf("%d, %v\n%s", status, err, out)
 	}
 }

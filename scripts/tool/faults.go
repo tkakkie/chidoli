@@ -73,6 +73,9 @@ func faults(args []string, out io.Writer) (int, error) {
 	if _, err := regexp.Compile(*match); err != nil {
 		return 2, err
 	}
+	if strings.Contains(*match, "/") {
+		return 2, errors.New("-run selects whole tests; a pattern with a slash, for subtests, is refused")
+	}
 	pkg := filepath.Clean(f.Arg(0))
 	if !filepath.IsLocal(pkg) {
 		return 2, fmt.Errorf("%s is not inside this directory", pkg)
@@ -279,21 +282,35 @@ func returnsError(stack []ast.Node) bool {
 	return ok && t.Name == "error"
 }
 
-// onlyError reports whether e has no call but errors.New and fmt.Errorf.
+// onlyError reports whether leaving e out leaves out nothing but the error:
+// it is made of names, fields, constants, errors.New and fmt.Errorf.
 func onlyError(e ast.Expr) bool {
-	only := true
-	ast.Inspect(e, func(n ast.Node) bool {
-		if c, ok := n.(*ast.CallExpr); ok {
-			f, ok := c.Fun.(*ast.SelectorExpr)
-			var from *ast.Ident
-			if ok {
-				from, ok = f.X.(*ast.Ident)
-			}
-			only = only && ok && (from.Name == "errors" && f.Sel.Name == "New" || from.Name == "fmt" && f.Sel.Name == "Errorf")
+	switch e := e.(type) {
+	case *ast.Ident, *ast.BasicLit:
+		return true
+	case *ast.ParenExpr:
+		return onlyError(e.X)
+	case *ast.SelectorExpr:
+		return onlyError(e.X)
+	case *ast.BinaryExpr:
+		return onlyError(e.X) && onlyError(e.Y)
+	case *ast.CallExpr:
+		f, ok := e.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
 		}
-		return only
-	})
-	return only
+		from, ok := f.X.(*ast.Ident)
+		if !ok || !(from.Name == "errors" && f.Sel.Name == "New" || from.Name == "fmt" && f.Sel.Name == "Errorf") {
+			return false
+		}
+		for _, a := range e.Args {
+			if !onlyError(a) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // tryFaults sets the end of each fault.
@@ -415,31 +432,43 @@ func (c faultCopy) prepare(path string, x *fault) error {
 
 var (
 	failedTest  = regexp.MustCompile(`^\s*--- FAIL: (\S+)`)
+	passedTest  = regexp.MustCompile(`(?m)^--- PASS: `)
 	failMessage = regexp.MustCompile(`^\s+\S+_test\.go:\d+: `)
 	crash       = regexp.MustCompile(`(?m)^(?:panic|fatal error): .*`)
 )
 
-// firstFailure returns the first failed test that has a message, with it;
-// a test comes before its subtests, which hold the messages. Without any, it
-// returns the first failed test, or "".
+// firstFailure returns the first failed test without failed subtests, with
+// its first message. A test comes before its subtests and may have messages
+// of its own, which are used only if that one has none.
 func firstFailure(output string) string {
-	first, last := "", ""
+	var names, messages []string
 	for _, line := range strings.Split(output, "\n") {
 		if m := failedTest.FindStringSubmatch(line); m != nil {
-			last = m[1]
-			if first == "" {
-				first = last
-			}
-		} else if last != "" && failMessage.MatchString(line) {
-			return oneLine(last + ": " + line)
+			names, messages = append(names, m[1]), append(messages, "")
+		} else if n := len(names); n > 0 && messages[n-1] == "" && failMessage.MatchString(line) {
+			messages[n-1] = ": " + strings.TrimSpace(line)
 		}
 	}
-	return first
+	for i := range names {
+		if (i+1 == len(names) || !strings.HasPrefix(names[i+1], names[i]+"/")) && messages[i] != "" {
+			return oneLine(names[i] + messages[i])
+		}
+	}
+	for i := range names {
+		if messages[i] != "" {
+			return oneLine(names[i] + messages[i])
+		}
+	}
+	if len(names) > 0 {
+		return names[0]
+	}
+	return ""
 }
 
 // test builds the tests of the package in the copy and runs those that
-// match. With list it first sees that some do.
-func (c faultCopy) test(path string, list bool) (end, detail string) {
+// match. The first run, without a fault, also sees that one of them passes:
+// a test that is skipped shows nothing.
+func (c faultCopy) test(path string, first bool) (end, detail string) {
 	dir := filepath.Join(path, c.pkg)
 	program := filepath.Join(path, "faults.test")
 	// Not limited like the tests: a slow build says nothing about the fault.
@@ -459,18 +488,14 @@ func (c faultCopy) test(path string, list bool) (end, detail string) {
 	if _, err := os.Stat(program); err != nil {
 		return unclear, "the package has no tests"
 	}
-	if list {
-		top, _, _ := strings.Cut(c.match, "/")
-		output, err := runLimited(c.ctx, dir, c.limit, program, "-test.list", top)
-		if err != nil {
-			return unclear, "the list of the tests: " + err.Error()
-		}
-		if !regexp.MustCompile(`(?m)^(Test|Fuzz|Example)`).MatchString(output) {
-			return unclear, "no test matches"
-		}
+	args := []string{"-test.run", c.match, "-test.count=1", "-test.timeout=0", "-test.failfast"}
+	if first {
+		args = append(args, "-test.v")
 	}
-	output, err = runLimited(c.ctx, dir, c.limit, program, "-test.run", c.match, "-test.count=1", "-test.timeout=0", "-test.failfast")
+	output, err = runLimited(c.ctx, dir, c.limit, program, args...)
 	switch {
+	case err == nil && first && !passedTest.MatchString(output):
+		return unclear, "no test that matches ran and passed"
 	case err == nil:
 		return unnoticed, ""
 	case errors.Is(err, context.DeadlineExceeded):
