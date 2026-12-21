@@ -130,6 +130,11 @@ var covNames = [covCount]string{
 // can check generator coverage directly rather than by scanning program text.
 type genCoverage [covCount]int
 
+type genStats struct {
+	cov        genCoverage
+	recFinWant int64
+}
+
 func (c *genCoverage) add(o genCoverage) {
 	for i := range c {
 		c[i] += o[i]
@@ -153,13 +158,13 @@ func generateRandomProgram(seed uint64, index int) string {
 	return src
 }
 
-func generateRandomProgramWithStats(seed uint64, index int) (string, genCoverage) {
+func generateRandomProgramWithStats(seed uint64, index int) (string, genStats) {
 	r := newRNG(seed, index)
 	if index%2 == 1 {
-		return generateViewsProgram(r), genCoverage{}
+		return generateViewsProgram(r), genStats{}
 	}
 	if index%8 == 0 {
-		return generateSkeletonProgram(r), genCoverage{}
+		return generateSkeletonProgram(r), genStats{}
 	}
 	return generateStructuredProgramWithStats(r)
 }
@@ -287,7 +292,10 @@ func (g *progGen) randFloatExpr(p primInfo, v string, depth int) string {
 	a, b := g.randFloatExpr(p, v, depth-1), g.randFloatExpr(p, v, depth-1)
 	switch g.rng.intn(5) {
 	case 0:
-		return fmt.Sprintf("(- %s)", a)
+		if strings.HasPrefix(a, "-") {
+			return fmt.Sprintf("(- %s)", a)
+		}
+		return fmt.Sprintf("(-%s)", a)
 	case 1:
 		return fmt.Sprintf("(%s + %s * %s)", a, b, pickPrimLit(g.rng, p, false))
 	case 2:
@@ -568,6 +576,7 @@ type structGen struct {
 	failAssertInFn         bool
 	hazDone, inLoop, inHdr bool
 	cov                    genCoverage
+	recFinWant             int64
 }
 
 func generateStructuredProgram(r *splitMix64) string {
@@ -575,7 +584,7 @@ func generateStructuredProgram(r *splitMix64) string {
 	return src
 }
 
-func generateStructuredProgramWithStats(r *splitMix64) (string, genCoverage) {
+func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
 	g := &structGen{rng: r, gLen: 2 + r.intn(2)}
 	roll := r.intn(100)
 	switch {
@@ -595,7 +604,7 @@ func generateStructuredProgramWithStats(r *splitMix64) (string, genCoverage) {
 	g.hasPools = g.hazard == 8 || r.chance(3, 5)
 	g.buildDecls()
 	g.emitTopLevel()
-	return g.buf.String(), g.cov
+	return g.buf.String(), genStats{cov: g.cov, recFinWant: g.recFinWant}
 }
 
 func (g *structGen) wf(f string, args ...any) { fmt.Fprintf(&g.buf, f, args...) }
@@ -1785,19 +1794,31 @@ fn rec_fin_b(n: i64, acc: i64) -> i64 {
 	}
 }
 
+// recFinMarker is the line that a program prints right before the result of its
+// finite recursion.
+const recFinMarker = "rec_fin_result"
+
 func (g *structGen) emitRecFinCall() {
-	g.cov[covRecFinite]++
+	g.wf("    print(\"%s\")\n", recFinMarker)
+	var want int64
 	switch g.recFinShape {
 	case 0:
 		depth := 500 + g.rng.intn(1500)
+		for k := int64(depth); k > 0; k-- {
+			want += k & 7
+		}
 		g.wf("    print(rec_fin(%d, 0))\n", depth)
 	case 1:
 		depth := 200 + g.rng.intn(400)
+		want = int64(depth)
 		g.wf("    print(rec_fin(%d))\n", depth)
 	default:
 		depth := 400 + g.rng.intn(800)
+		want = int64((depth+1)/2 + (depth/2)*2)
 		g.wf("    print(rec_fin_a(%d, 0))\n", depth)
 	}
+	g.recFinWant = want
+	g.cov[covRecFinite]++
 }
 
 func (g *structGen) emitRecOvfFns() {
@@ -1923,6 +1944,36 @@ fn pworld_peek(w: ref PWorld) {
 `, sT, stT, stT, valExpr, stT, sT)
 }
 
+func (g *structGen) distinctLitPair(t genType) (string, string) {
+	switch t.kind {
+	case gkPrim:
+		switch {
+		case t.prim.name == "bool":
+			return "false", "true"
+		case t.prim.isFloat:
+			return "1.0", "2.0"
+		default:
+			return "1", "2"
+		}
+	case gkArray:
+		a, b := g.distinctLitPair(*t.elem)
+		return fmt.Sprintf("filled(%s)", a), fmt.Sprintf("filled(%s)", b)
+	case gkStruct:
+		s := g.structs[t.structIdx]
+		var fa, fb []string
+		for _, f := range s.fields {
+			a, b := g.distinctLitPair(f.typ)
+			fa = append(fa, fmt.Sprintf("%s: %s", f.name, a))
+			fb = append(fb, fmt.Sprintf("%s: %s", f.name, b))
+		}
+		return fmt.Sprintf("%s{%s}", s.name, strings.Join(fa, ", ")),
+			fmt.Sprintf("%s{%s}", s.name, strings.Join(fb, ", "))
+	default:
+		unhandledKind("distinctLitPair", t.kind)
+		return "", ""
+	}
+}
+
 func (g *structGen) emitPoolMatchOpt(expr string, elemT genType, ind string) {
 	pv := g.freshVar()
 	g.cov[covMatchOption]++
@@ -2020,11 +2071,19 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 		g.wf("%sprint(pool_read_s(%s.rows))\n", ind, ps)
 	}
 
-	// remove non-last row, verify swap and stale handle, then reuse slot
+	// Give rows distinct values before removing row 0, then verify moved row
+	// value, handle_at(ps, 0), and get(ps, old moved handle) right after removal.
+	sv0, sv1 := g.distinctLitPair(sT)
+	g.wf("%s%s.rows[0] = %s\n%s%s.rows[1] = %s\n", ind, ps, sv0, ind, ps, sv1)
 	g.cov[covPoolRemove]++
 	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", ps, hs), sT, ind)
-	g.wf("%sprint(%s.rows.len)\n%sprint(handle_at(%s, 0) == %s[1])\n", ind, ps, ind, ps, hs)
+	g.wf("%sprint(%s.rows.len)\n%sprint(handle_at(%s, 0) == %s[1])\n%sprint(%s.rows[0])\n", ind, ps, ind, ps, hs, ind, ps)
 	g.cov[covPoolHandleAt]++
+	g.cov[covPoolGet]++
+	// The old bytes of the moved row still hold its value, so only a new value
+	// shows that the handle finds the row's new place.
+	g.wf("%s%s.rows[0] = %s\n", ind, ps, sv0)
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[1])", ps, hs), sT, ind)
 	g.cov[covPoolGet]++
 	g.cov[covPoolSet]++
 	g.cov[covPoolRemove]++
@@ -2067,10 +2126,16 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.wf("%spool_touch_st(mut %s.rows, %s)\n", ind, pst, g.genExpr(scope, stT, 1, true).code)
 	g.wf("%sprint(pool_read_st(%s.rows))\n", ind, pst)
 
+	stv0, stv1 := g.distinctLitPair(stT)
+	g.wf("%s%s.rows[0] = %s\n%s%s.rows[1] = %s\n", ind, pst, stv0, ind, pst, stv1)
 	g.cov[covPoolRemove]++
 	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", pst, hst), stT, ind)
 	g.cov[covPoolHandleAt]++
 	g.wf("%sprint(handle_at(%s, 0) == %s[1])\n", ind, pst, hst)
+	g.emitUseValue(fmt.Sprintf("%s.rows[0]", pst), stT, ind)
+	g.cov[covPoolGet]++
+	g.wf("%s%s.rows[0] = %s\n", ind, pst, stv0)
+	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[1])", pst, hst), stT, ind)
 
 	// 3. Pool struct PWorld (5.9, 20.2)
 	pw := g.freshVar()
@@ -2090,10 +2155,15 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.cov[covPoolInsert] += 2
 	g.cov[covPoolHandleLocal] += 2
 
-	// Cross-pool stale handle (wrong pool id)
+	// Cross-pool stale handle (wrong pool id): h0 and wh1 are both the first
+	// insertion of their pools before any removal, so slot and generation match.
 	g.cov[covPoolGet] += 2
 	g.cov[covPoolStale]++
-	g.emitPoolMatchOpt(fmt.Sprintf("get(%s.nums, %s)", pw, h1), sT, ind)
+	g.cov[covMatchOption]++
+	g.cov[covMatchArmIgnored]++
+	cpv := g.freshVar()
+	g.wf("%smatch get(%s.nums, %s) {\n%s    Some(%s) {\n%s        print(\"cross_some\")\n%s    }\n%s    None {\n%s        print(\"cross_none\")\n%s    }\n%s}\n",
+		ind, pw, h0, ind, cpv, ind, ind, ind, ind, ind, ind)
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s.items, %s)", pw, wh0), stT, ind)
 
 	g.wf("%spworld_step(mut %s, %s)\n", ind, pw, g.genExpr(scope, sT, 1, true).code)

@@ -252,27 +252,27 @@ func generateChecksModel(seed uint64, index int) (string, []checkProbe) {
 	for len(g.probes) < n && (len(g.probes) == 0 || g.probes[len(g.probes)-1].stop == "") {
 		g.emitProbe(g.randProbe(), -1)
 	}
-	var b strings.Builder
+	var sections []string
 	if g.uses["Dv"] {
-		b.WriteString(helperFns["Dv"] + "\n\n")
+		sections = append(sections, helperFns["Dv"])
 	}
-	for _, l := range g.globals {
-		b.WriteString(l + "\n")
+	if len(g.globals) > 0 {
+		sections = append(sections, strings.Join(g.globals, "\n"))
 	}
 	for _, h := range []string{"wipe", "shrink"} {
 		if g.uses[h] {
 			g.fns = append(g.fns, helperFns[h])
 		}
 	}
-	for _, f := range g.fns {
-		b.WriteString("\n" + f + "\n")
-	}
-	b.WriteString("\nfn main() {\n    print(\"begin\")\n    arena ar(4096) {\n")
+	sections = append(sections, g.fns...)
+	var mainBuf strings.Builder
+	mainBuf.WriteString("fn main() {\n    print(\"begin\")\n    arena ar(4096) {\n")
 	for _, l := range g.mainB {
-		b.WriteString("        " + l + "\n")
+		mainBuf.WriteString("        " + l + "\n")
 	}
-	b.WriteString("    }\n    print(\"end\")\n}\n")
-	return b.String(), g.probes
+	mainBuf.WriteString("    }\n    print(\"end\")\n}")
+	sections = append(sections, mainBuf.String())
+	return strings.Join(sections, "\n\n") + "\n", g.probes
 }
 
 // name gives prefix_<probe number>: with the underscore no name can spell a
@@ -526,7 +526,7 @@ func (g *checksGen) probeList(variant, n, at int) probeCode {
 	case "other":
 		p.setup = append(p.setup, fmt.Sprintf("var %s: List[i64] = alloc_list(mut ar, %d)", m, n))
 		p.params, p.args = append(p.params, m+": mut List[i64]"), append(p.args, "mut "+m)
-		body, at = fmt.Sprintf("append(mut %s, %s[%s])\n    print(%s.len)", m, l, i, m), n-1
+		body, at = fmt.Sprintf("append(mut %s, %s[%s])\n    print(%s.len)\n    print(%s[%s.len - 1])", m, l, i, m, m, m), n-1
 	case "clear":
 		body = fmt.Sprintf("print(%s[%s])\n    %s", l, i, clearAt)
 	case "defer":
@@ -792,9 +792,32 @@ func TestChecksGeneratorModel(t *testing.T) {
 			t.Errorf("default run: required quiet case %s of 12.10 never reached", k)
 		}
 	}
-	for _, c := range checksStops {
-		if !seen["group/"+c.group+"/"+ctxNames[c.ctx]] {
-			t.Errorf("default run: group %s never stops in context %s", c.group, ctxNames[c.ctx])
+	allCtxs := []string{"main", "fn", "inner", "defer"}
+	noDeferCtxs := []string{"main", "fn", "inner"}
+	wantGroupCtxs := []struct {
+		group string
+		ctxs  []string
+	}{
+		{"1/array", allCtxs},
+		{"1/view", allCtxs},
+		{"2/start<0", allCtxs},
+		{"2/end>N", allCtxs},
+		{"2/other.len", allCtxs},
+		{"2/derived", allCtxs},
+		{"2/other-loop", allCtxs},
+		{"2-list", noDeferCtxs},
+		{"3/-1", allCtxs},
+		{"3/0", allCtxs},
+		{"3/not-known", allCtxs},
+		{"4/W", allCtxs},
+		{"4/W+1", allCtxs},
+		{"4/kept", allCtxs},
+	}
+	for _, want := range wantGroupCtxs {
+		for _, ctx := range want.ctxs {
+			if !seen["group/"+want.group+"/"+ctx] {
+				t.Errorf("default run: group %s never stops in context %s", want.group, ctx)
+			}
 		}
 	}
 	for _, item := range []string{"1", "1-view", "2", "2-derived", "2-list", "2-other", "3", "4"} {
@@ -812,8 +835,13 @@ func TestChecksGeneratorModel(t *testing.T) {
 	if testing.Short() {
 		return
 	}
-	interpDir := "../interp/cmd/interp"
+	const (
+		compilerDir = "../compiler/cmd/chidoli"
+		interpDir   = "../interp/cmd/interp"
+	)
+	requireImplDir(t, "compiler", compilerDir)
 	requireImplDir(t, "interpreter", interpDir)
+	compRunner := testRunner{kind: implCompiler, bin: buildImpl(t, compilerDir, "chidoli"), timeout: processTimeout}
 	runner := testRunner{kind: implInterp, bin: buildImpl(t, interpDir, "interp"), timeout: processTimeout}
 	for i := range srcs {
 		t.Run(strconv.Itoa(i), func(t *testing.T) {
@@ -821,6 +849,10 @@ func TestChecksGeneratorModel(t *testing.T) {
 			dir, fn := t.TempDir(), fmt.Sprintf("chk_%d.chi", i)
 			if err := os.WriteFile(filepath.Join(dir, fn), []byte(srcs[i]), 0o644); err != nil {
 				t.Fatal(err)
+			}
+			fmtRes := compRunner.execCmd(dir, compRunner.bin, "fmt", "--check", fn)
+			if err := checkCleanSuccess(compRunner, fmtRes, "fmt --check"); err != nil {
+				t.Fatalf("index %d: non-canonical layout: %v\nprogram:\n%s", i, err, srcs[i])
 			}
 			res := runner.execCmd(dir, runner.bin, fn, "--virtual-clock")
 			code, err := validateRandomRun("interp", res, fn)
