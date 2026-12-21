@@ -236,6 +236,37 @@ func TestFormatPreservesPOSIXSourceACL(t *testing.T) {
 
 func setMaskOnlyACL(t *testing.T, path string) {
 	t.Helper()
+	setTestPOSIXACL(t, path, posixAccessACL)
+}
+
+// Rule 16.4 clears inherited POSIX ACLs and restores the source group bits.
+func TestFormatClearsInheritedPOSIXACL(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{"group read", 0640},
+		{"no group access", 0600},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := testFile(t, filepath.Join(dir, "main.chi"), "fn main(){}\n", tc.mode)
+			setTestPOSIXACL(t, dir, "system.posix_acl_default")
+			probe, err := os.CreateTemp(dir, "probe")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer probe.Close()
+			if hasACL, err := hasExtendedACL(probe); err != nil || !hasACL {
+				t.Fatalf("probe did not inherit an extended ACL: %v, %v", hasACL, err)
+			}
+			requireFormatWithoutACL(t, path, tc.mode)
+		})
+	}
+}
+
+func setTestPOSIXACL(t *testing.T, path, attr string) {
+	t.Helper()
 	// POSIX ACL xattr version 2, followed by object entries and a mask.
 	acl := binary.LittleEndian.AppendUint32(nil, 2)
 	for _, entry := range []struct{ tag, perm uint16 }{
@@ -248,7 +279,7 @@ func setMaskOnlyACL(t *testing.T, path string) {
 		acl = binary.LittleEndian.AppendUint16(acl, entry.perm)
 		acl = binary.LittleEndian.AppendUint32(acl, ^uint32(0))
 	}
-	if err := syscall.Setxattr(path, posixAccessACL, acl, 0); err != nil {
+	if err := syscall.Setxattr(path, attr, acl, 0); err != nil {
 		if errors.Is(err, syscall.ENOTSUP) {
 			t.Skip("filesystem does not support POSIX ACLs")
 		}
