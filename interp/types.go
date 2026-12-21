@@ -60,7 +60,14 @@ type Type struct {
 	Base *Type
 	// IsPoolStruct is true for a struct with at least one Pool[T] field (5.9).
 	IsPoolStruct bool
+
+	fieldIndex map[string]int
+	caseIndex  map[string]int
 }
+
+// nameIndexMin is the smallest field or case count for which Type builds a
+// name-to-index map; smaller types keep the linear scan.
+const nameIndexMin = 16
 
 var (
 	TypeI8    = &Type{Kind: TyI8, Name: "i8", Size: 1, Align: 1}
@@ -134,6 +141,10 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	var offset int64
 	var maxAlign int64 = 1
 	var isPoolStruct bool
+	var fieldIndex map[string]int
+	if len(fields) >= nameIndexMin {
+		fieldIndex = make(map[string]int, len(fields))
+	}
 	laid := make([]StructField, len(fields))
 	for i, f := range fields {
 		if f.Type.Kind == TyPool {
@@ -146,8 +157,21 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		offset = roundUp(offset, a)
 		laid[i] = StructField{Name: f.Name, Type: f.Type, Offset: offset}
 		offset += f.Type.Size
+		if fieldIndex != nil {
+			if _, exists := fieldIndex[f.Name]; !exists {
+				fieldIndex[f.Name] = i
+			}
+		}
 	}
-	return &Type{Kind: TyStruct, Name: name, Size: roundUp(offset, maxAlign), Align: maxAlign, Fields: laid, IsPoolStruct: isPoolStruct}
+	return &Type{
+		Kind:         TyStruct,
+		Name:         name,
+		Size:         roundUp(offset, maxAlign),
+		Align:        maxAlign,
+		Fields:       laid,
+		IsPoolStruct: isPoolStruct,
+		fieldIndex:   fieldIndex,
+	}
 }
 
 // newTaggedType lays out a union, Option or Result as 5.5 says: a 4-byte tag,
@@ -156,7 +180,16 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 func newTaggedType(kind TypeKind, name string, cases []UnionCase) *Type {
 	var payAlign, paySize int64 = 1, 0
 	hasPayload := false
-	for _, c := range cases {
+	var caseIndex map[string]int
+	if len(cases) >= nameIndexMin {
+		caseIndex = make(map[string]int, len(cases))
+	}
+	for i, c := range cases {
+		if caseIndex != nil {
+			if _, exists := caseIndex[c.Name]; !exists {
+				caseIndex[c.Name] = i
+			}
+		}
 		if c.Payload == nil {
 			continue
 		}
@@ -170,7 +203,15 @@ func newTaggedType(kind TypeKind, name string, cases []UnionCase) *Type {
 	if hasPayload {
 		size = off + paySize
 	}
-	return &Type{Kind: kind, Name: name, Size: roundUp(size, align), Align: align, Cases: cases, PayloadOff: off}
+	return &Type{
+		Kind:       kind,
+		Name:       name,
+		Size:       roundUp(size, align),
+		Align:      align,
+		Cases:      cases,
+		PayloadOff: off,
+		caseIndex:  caseIndex,
+	}
 }
 
 func NewUnionType(name string, cases []UnionCase) *Type {
@@ -407,6 +448,12 @@ func (t *Type) MaxUnsigned() uint64 {
 }
 
 func (t *Type) FieldIndex(name string) int {
+	if t.fieldIndex != nil {
+		if i, ok := t.fieldIndex[name]; ok {
+			return i
+		}
+		return -1
+	}
 	for i, f := range t.Fields {
 		if f.Name == name {
 			return i
@@ -417,6 +464,12 @@ func (t *Type) FieldIndex(name string) int {
 
 // CaseIndex is the number of a case of a union, Option or Result, or -1.
 func (t *Type) CaseIndex(name string) int {
+	if t.caseIndex != nil {
+		if i, ok := t.caseIndex[name]; ok {
+			return i
+		}
+		return -1
+	}
 	for i, c := range t.Cases {
 		if c.Name == name {
 			return i
