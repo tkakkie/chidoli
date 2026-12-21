@@ -269,10 +269,14 @@ func TestMutNone(t *testing.T) {
 }
 
 func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
-	// Rules 8.3, 13.3 and 17.2. Mark any independent E5003 in the body.
+	// Rules 3.7, 6.20, 7.3, 8.3, 13.3 and 17.2. Mark any independent E5003 in the body.
 	const record = "struct S {\n    x: @Missing\n    y: i32\n}\n\n"
 	const change = "fn f(x: mut i32) {}\n\n"
 	const index = "let n = @missing\n\n" + change
+	const globalArray = "let g: [2]i32 = [1, 2]\n" + index
+	const globalStruct = record + "let gs: S = zeroed()\n\n" + change
+	const strIndex = "let n = @missing\n\nfn f(x: mut u8) {}\n\n"
+	const lenField = "struct S {\n    len: i32\n}\n\n" + index
 	const main = "\n\nfn main() {}"
 	const borrow = record + "fn g(a: ref S, b: mut S) {}\n\n"
 	const option = record + "fn f(o: mut Option[S]) {}\n\n"
@@ -291,6 +295,20 @@ func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
 		{"unknown index", index, "fn g(a: [2]i32) {\n    @a[n] = 1\n}" + main},
 		{"unknown index borrow", index, "fn k(a: ref [2]i32) {\n    f(mut @a[n])\n}" + main},
 		{"nested index borrow", index, "fn k(a: ref [2][2]i32) {\n    f(mut @a[n][0])\n}" + main},
+		{"unknown indexed length", index, "fn g(a: ref [2][2]i32) {\n    a[n].len = 1\n    f(mut a[n].len)\n}" + main},
+		{"after unknown length", index, "fn g(a: ref [2][2]i32) {\n    a[n].len.x[0] = 1\n    f(mut a[n].len[0].x)\n}" + main},
+		{"unknown slice length", record + change, "fn g(p: ref []S) {\n    p.len = 1\n    f(mut p.len)\n}" + main},
+		{"unknown rows length", record + change, "fn g(p: ref Pool[S]) {\n    p.rows.len = 1\n    f(mut p.rows.len)\n}" + main},
+		{"unknown result length", result + change, "fn main() {\n    let c = h()\n    c.len = 1\n    f(mut c.len)\n}"},
+		{"len field", lenField, "fn g(s: ref S) {\n    @s.len = 1\n}" + main},
+		{"len field borrow", lenField, "fn g(s: ref S) {\n    f(mut @s.len)\n}" + main},
+		{"global element", globalArray, "fn main() {\n    @g[n] = 1\n}"},
+		{"global element borrow", globalArray, "fn main() {\n    f(mut @g[n])\n}"},
+		{"global field", globalStruct, "fn main() {\n    @gs.y = 1\n}"},
+		{"global field borrow", globalStruct, "fn main() {\n    f(mut @gs.y)\n}"},
+		{"string element", strIndex, "fn main() {\n    var s: str = \"abc\"\n    @s[n] = 65\n}"},
+		{"string element borrow", strIndex, "fn main() {\n    var s: str = \"abc\"\n    f(mut @s[n])\n}"},
+		{"mutable bytes", strIndex, "fn g(s: mut []u8) {\n    s[n] = 65\n    f(mut s[n])\n}" + main},
 		{"mutable index", index, "fn g(a: mut [2]i32) {\n    a[n] = 1\n    f(mut a[n])\n}" + main},
 		{"let index", index, "fn main() {\n    let a: [2]i32 = zeroed()\n    @a[n] = 1\n}"},
 		{"var index", index, "fn main() {\n    var a: [2]i32 = zeroed()\n    a[n] = 1\n    f(mut a[n])\n}"},
@@ -303,8 +321,8 @@ func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
 		{"var field", record + change, "fn main() {\n    var s: S\n    s.y = 1\n    f(mut s.y)\n}"},
 		{"var nested field", record, "fn main() {\n    var s: [2]S\n    s[0].y = 1\n}"},
 		{"loop element", result, "fn main() {\n    for i in 0..h() {\n        @i[0] = 1\n    }\n}"},
-		{"doubtful root", index, "fn main() {\n    f(mut n[0])\n}"},
-		{"doubtful field root", index, "fn main() {\n    n.y = 1\n}"},
+		{"doubtful root", index, "fn main() {\n    n[0] = 1\n    f(mut n[0])\n}"},
+		{"doubtful field root", index, "fn main() {\n    n.y = 1\n    f(mut n.y)\n}"},
 		{"unknown call result", index + "fn read(x: mut i32) -> i32 {\n    return x\n}\n\n",
 			"fn g(a: mut [2]i32) {\n    let b: bool = read(mut a[n])\n}" + main},
 	} {

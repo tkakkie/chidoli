@@ -242,7 +242,8 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 // call results, and must not become a place for flow analysis.
 func (base expression) unknownAccess() expression {
 	e := invalid()
-	e.immutableRoot = base.immutableRoot || base.local != nil && !base.local.mutable
+	e.immutableRoot = base.immutableRoot || base.global != nil ||
+		base.local != nil && !base.local.mutable || base.known() && base.typ.kind == stringKind
 	return e
 }
 
@@ -251,6 +252,10 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 		return c.forbidden(n.Dot)
 	}
 	if !base.known() {
+		if n.Name.Text == "len" {
+			// A length would rule out E5003, even further down the chain (3.7).
+			return invalid()
+		}
 		return base.unknownAccess()
 	}
 	if base.typ.indexable() && n.Name.Text == "len" {
