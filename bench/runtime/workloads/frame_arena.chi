@@ -1,0 +1,41 @@
+let count: i64 = 400000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn main() {
+    let cap_bytes = count * 20 + 1024
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+    var times: [measured_frames]i64 = zeroed()
+    var total: f64 = 0.0
+
+    for frame in 0..(warmup_frames + measured_frames) {
+        let base: f32 = f32((frame % 100) + 1 + bias) * 0.1
+        let t0 = clock_ns()
+        arena scratch(cap_bytes) {
+            var a: []f32 = alloc_zeroed(mut scratch, count)
+            var b: []f32 = alloc_filled(mut scratch, count, base)
+            var idx: []i64 = alloc_zeroed(mut scratch, count)
+            var out: List[f32] = alloc_list(mut scratch, count)
+            for i in 0..count {
+                let v = b[i] + f32(i % 256) * 0.01
+                a[i] += v
+                idx[i] = (i * 3 + 1) % count
+                append(mut out, v)
+            }
+            var frame_sum: f64 = 0.0
+            for i in 0..out.len {
+                frame_sum += f64(out[i] + a[idx[i]])
+            }
+            total += frame_sum
+        }
+        let t1 = clock_ns()
+        if frame >= warmup_frames {
+            times[frame - warmup_frames] = t1 - t0
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(total)
+}
