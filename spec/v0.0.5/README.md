@@ -23,8 +23,8 @@ stand in an otherwise valid program that declares the names it uses as
 stated, so the error it names is the one reported. The file with no `main`
 in 4.7 is the one exception.
 
-There are two implementations, written independently from this specification:
-the **compiler** (`chidoli build` / `chidoli run`) and the **reference
+Once this specification is frozen, two implementations are written
+independently from it: the **compiler** (`chidoli build` / `chidoli run`) and the **reference
 interpreter**. Section 12.5 states what
 each must do and where they must agree.
 
