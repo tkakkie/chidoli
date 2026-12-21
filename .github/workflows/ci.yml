@@ -41,15 +41,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: scripts/check-docs.sh "origin/$BASE_REF"
 
-  # The tests in parts that run side by side ("Keeping CI fast" in
-  # docs/workflow.md). Together the parts run every test once.
-  test:
+  go:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [command, tests, rest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -75,32 +69,10 @@ jobs:
           go-version-file: go.mod
       - name: Vet and test
         if: steps.changes.outputs.run == 'true'
-        env:
-          PART: ${{ matrix.part }}
         run: |
-          case "$PART" in
-            rest)
-              go vet ./...
-              packages=$(go list ./...)
-              rest=$(grep -vxE '.*/(compiler/cmd/chidoli|tests)' <<< "$packages")
-              # shellcheck disable=SC2086
-              go test $rest
-              ;;
-            command) go test ./compiler/cmd/chidoli ;;
-            tests) go test ./tests ;;
-            *) echo "Unknown part: $PART"; exit 1 ;;
-          esac
-
-  # The required check: passes only if every part succeeded.
-  go:
-    needs: test
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Every part passed
-        env:
-          RESULT: ${{ needs.test.result }}
-        run: |
-          echo "The parts of the tests: $RESULT"
-          [ "$RESULT" = success ]
+          if [ -z "$(git ls-files '*.go')" ]; then
+            echo "No Go code yet."
+            exit 0
+          fi
+          go vet ./...
+          go test ./...
