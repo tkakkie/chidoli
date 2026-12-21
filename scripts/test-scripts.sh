@@ -1352,6 +1352,7 @@ mkdir -p "$hb/scripts" "$hb/home" "$hb/w/tests/v0.0.4/05" "$hb/w/tests/$hv/05" "
 # with BROKEN=1 nothing runs. The real sandbox is tested below.
 cat > "$hb/scripts/isolate.sh" <<'STUB'
 #!/bin/sh
+if [ "$1 $5" = "--read-only --" ] && [ "$6" != /bin/sh ]; then shift 5; exec "$@"; fi
 [ "$1 $2 $5 $6 $7" = "--read-only codex -- /bin/sh -c" ] && [ $# -eq 11 ] || exit 9
 [ -z "${BROKEN:-}" ] || exit 2
 f=/nonexistent/file; d=/nonexistent
@@ -1458,6 +1459,28 @@ rm "$hk/extra"
 ln -s nowhere "$hk/extra"
 expect 1 "held-back: check refuses a link in the store" H check $h2
 rm "$hk/extra"
+# run-agent.sh, with a dummy Codex: it starts only with the recorded status.
+cp "$src/run-agent.sh" "$src/build-tool.sh" "$hb/scripts/"; cp -R "$src/tool" "$hb/scripts/"; cp "$src/../go.mod" "$hb/"
+git -C "$hb" init -q
+echo x > "$hb/prompt"
+printf '#!/bin/sh\ntouch "%s"\n' "$hb/ran" > "$hb/bin-codex"; chmod +x "$hb/bin-codex"; mkdir "$hb/abin"; mv "$hb/bin-codex" "$hb/abin/codex"; cp "$hb/abin/codex" "$hb/abin/agy"
+hrun() { # hrun <agent> [VAR=value...]
+  local a="$1"; shift; rm -f "$hb/ran"
+  env HOME="$hb/home" PATH="$hb/abin:$PATH" CHIDOLI_RUN_LOG="$hb/runs.tsv" "$@" "$hb/scripts/run-agent.sh" "$a" m review "$hb/w" "$hb/prompt" "$hb/aout"
+}
+for ha in "" "$h1" "3 $hz" "2" "0 -"; do
+  [ "$ha" = "$h1" ] && hv2="$h1 x" || hv2="$ha"
+  expect 5 "held-back: no Codex run with the status \"${hv2%% *}\"" hrun codex CHIDOLI_HELD_BACK_STATUS="$hv2"
+  [ ! -e "$hb/ran" ] && ok "held-back: and it did not start" || bad "held-back: and it did not start"
+done
+expect 5 "held-back: no Codex run that can read the store" hrun codex CHIDOLI_HELD_BACK_STATUS="$h2" OPEN=file
+[ ! -e "$hb/ran" ] && ok "held-back: and it did not start" || bad "held-back: and it did not start"
+hran() { hrun "$@" >/dev/null 2>&1 || true; [ -e "$hb/ran" ]; }
+hran codex CHIDOLI_HELD_BACK_STATUS="$h2" && ok "held-back: a Codex run with the recorded status" || bad "held-back: a Codex run with the recorded status"
+hran agy && ok "held-back: another agent needs none" || bad "held-back: another agent needs none"
+mv "$hs" "$hb/away"
+hran codex && ok "held-back: nor does Codex without a store" || bad "held-back: nor does Codex without a store"
+mv "$hb/away" "$hs"
 # Many programs, whose list is longer than a pipe holds.
 hl=$(printf '%0200d' 0); hx="$hb/home/x"; mkdir -p "$hx/tests/$hv/06"
 for hi in $(seq 1 900); do : > "$hx/tests/$hv/06/p${hl}_$hi.chi"; done

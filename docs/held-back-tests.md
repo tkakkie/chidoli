@@ -58,11 +58,13 @@ there, by Antigravity or, for a nit, by Claude Code; `correct` then makes the
 new store, and its status is recorded. Codex's review, which tier H asks for
 on `test/`, comes after the release, in the pull request that brings them.
 
-## Before each run of Codex on the compiler
+## Before each run of Codex
 
-`check` passes only if the store has the recorded status and a run in the
-sandbox of Codex cannot read it. If it fails, no run of Codex starts, the
-experiment stops, and the maintainer is told in the issue, with
+While the store exists, `scripts/run-agent.sh` runs Codex, for any task, only
+with the recorded status in `CHIDOLI_HELD_BACK_STATUS`. It runs `check`
+first, which passes only if the store has that status and a run in the
+sandbox of Codex cannot read it. If it fails, Codex does not run (exit 5),
+the experiment stops, and the maintainer is told in the issue, with
 `needs-human`.
 
 ## The release
@@ -80,6 +82,7 @@ search for holes ([the loop](workflow.md#the-loop-for-one-version), step 4):
    distinct faults.
 3. The programs then go through ordinary `test/` pull requests, with the
    interpreter's list, and the fixes and the compiler's list through `impl/`
-   ones. Nothing merges with a failing check.
+   ones. Nothing merges with a failing check. Once all of them are on
+   `main`, the store is removed, and Codex runs without a status again.
 
 The acceptance requires every program, as always.
