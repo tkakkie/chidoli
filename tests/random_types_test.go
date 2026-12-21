@@ -185,6 +185,93 @@ func (t genType) placeAsValue(code string, structs []genStruct, unions ...genUni
 	return code
 }
 
+func alignUp(n, align int64) int64 {
+	return (n + align - 1) / align * align
+}
+
+// poolArenaStep advances an arena's used byte count by one alloc_pool(mut a, capN)
+// of elements of size elemSize, following 20.4.
+func poolArenaStep(used, elemSize, capN int64) int64 {
+	s := alignUp(used, 8)
+	r := alignUp(s+capN*12, 8)
+	return r + capN*elemSize
+}
+
+func unionLayout(payloads []genType, structs []genStruct, unions []genUnion) (size, align int64) {
+	if len(payloads) == 0 {
+		return 4, 4
+	}
+	var maxSize, maxAlign int64
+	for _, p := range payloads {
+		ps, pa := p.layout(structs, unions...)
+		if ps > maxSize {
+			maxSize = ps
+		}
+		if pa > maxAlign {
+			maxAlign = pa
+		}
+	}
+	align = maxAlign
+	if align < 4 {
+		align = 4
+	}
+	off := alignUp(4, maxAlign)
+	return alignUp(off+maxSize, align), align
+}
+
+// layout returns the size and alignment of t in bytes, following 5.5 and 5.11.
+func (t genType) layout(structs []genStruct, unions ...genUnion) (size, align int64) {
+	switch t.kind {
+	case gkPrim:
+		switch t.prim.name {
+		case "i8", "u8", "bool":
+			return 1, 1
+		case "i16", "u16":
+			return 2, 2
+		case "i32", "u32", "f32":
+			return 4, 4
+		case "i64", "u64", "f64":
+			return 8, 8
+		}
+		panic(fmt.Sprintf("random generator: layout does not handle prim %q", t.prim.name))
+	case gkArray:
+		if t.arrLen == 0 {
+			return 1, 1
+		}
+		es, ea := t.elem.layout(structs, unions...)
+		return int64(t.arrLen) * es, ea
+	case gkStruct:
+		var off int64
+		align = 1
+		for _, f := range structs[t.structIdx].fields {
+			fs, fa := f.typ.layout(structs, unions...)
+			if fa > align {
+				align = fa
+			}
+			off = alignUp(off, fa) + fs
+		}
+		return alignUp(off, align), align
+	case gkUnion:
+		var payloads []genType
+		for _, c := range unions[t.unionIdx].cases {
+			if c.hasPayload {
+				payloads = append(payloads, c.payload)
+			}
+		}
+		return unionLayout(payloads, structs, unions)
+	case gkOption:
+		return unionLayout([]genType{*t.elem}, structs, unions)
+	case gkResult:
+		return unionLayout([]genType{*t.elem, *t.errTyp}, structs, unions)
+	case gkSlice, gkStr:
+		return 16, 8
+	case gkList:
+		return 24, 8
+	}
+	unhandledKind("layout", t.kind)
+	return 0, 0
+}
+
 // TestRandomTypeRules checks the shared type rules on hand-made types: names
 // and sameness (5.8), explicit-copy types (5.7) and `copy` on places (9.3,
 // 9.6), and that an unknown kind panics with its name.
@@ -276,6 +363,52 @@ func TestRandomTypeRules(t *testing.T) {
 	expectKindPanic(t, "equal", "genKind(10)", func() { bad.equal(i32) })
 	expectKindPanic(t, "equal", "genKind(10)", func() { i32.equal(bad) })
 	expectKindPanic(t, "explicitCopy", "genKind(10)", func() { bad.explicitCopy(structs, unions...) })
+	expectKindPanic(t, "layout", "genKind(10)", func() { bad.layout(structs, unions...) })
+	expectKindPanic(t, "layout", "Arena", func() { arena.layout(structs, unions...) })
+
+	// 5.5, 5.11: sizes and alignments.
+	u8 := genType{kind: gkPrim, prim: intPrims[4]}
+	f64 := genType{kind: gkPrim, prim: floatPrims[1]}
+	arr0 := genType{kind: gkArray, elem: &i64, arrLen: 0, arrLenStr: "0"}
+	padStructs := []genStruct{
+		{name: "Pad", fields: []genField{{"a", u8}, {"b", i64}, {"c", u8}}},
+	}
+	emptyUnion := []genUnion{{name: "E", cases: []genCase{{name: "A"}, {name: "B"}}}}
+	for _, tc := range []struct {
+		typ       genType
+		st        []genStruct
+		un        []genUnion
+		wantSize  int64
+		wantAlign int64
+	}{
+		{u8, nil, nil, 1, 1},
+		{i32, nil, nil, 4, 4},
+		{i64, nil, nil, 8, 8},
+		{arr0, nil, nil, 1, 1},
+		{arr2, nil, nil, 8, 4},
+		{genType{kind: gkStruct, structIdx: 0}, padStructs, nil, 24, 8},
+		{genType{kind: gkOption, elem: &u8}, nil, nil, 8, 4},
+		{genType{kind: gkOption, elem: &f64}, nil, nil, 16, 8},
+		{genType{kind: gkUnion, unionIdx: 0}, nil, emptyUnion, 4, 4},
+		{genType{kind: gkResult, elem: &f64, errTyp: &u8}, nil, nil, 16, 8},
+		{sl, structs, unions, 16, 8},
+		{str, structs, unions, 16, 8},
+		{ls, structs, unions, 24, 8},
+	} {
+		gotS, gotA := tc.typ.layout(tc.st, tc.un...)
+		if gotS != tc.wantSize || gotA != tc.wantAlign {
+			t.Errorf("5.5/5.11: layout(%s) = (%d, %d), want (%d, %d)",
+				tc.typ.name(tc.st, tc.un...), gotS, gotA, tc.wantSize, tc.wantAlign)
+		}
+	}
+	// 20.4: pool arena usage.
+	if got := poolArenaStep(0, 8, 4); got != 80 {
+		t.Errorf("20.4: poolArenaStep(0, 8, 4) = %d, want 80", got)
+	}
+	if got := poolArenaStep(poolArenaStep(0, 1, 3), 8, 2); got != 88 {
+		// first: s=0, r=alignUp(36,8)=40, used=43; second: s=48, r=alignUp(72,8)=72, used=88
+		t.Errorf("20.4: sequential poolArenaStep = %d, want 88", got)
+	}
 }
 
 func expectKindPanic(t *testing.T, rule, kind string, f func()) {

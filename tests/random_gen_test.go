@@ -1932,6 +1932,29 @@ func (g *structGen) emitPoolMatchOpt(expr string, elemT genType, ind string) {
 	g.wf("%s    }\n%s    None {\n%s        print(0)\n%s    }\n%s}\n", ind, ind, ind, ind, ind)
 }
 
+const (
+	poolArenaMargin = 256
+	arenaBudgetMax  = 1 << 30 // 1 GiB (11.6)
+)
+
+type poolAllocReq struct {
+	elem genType
+	capN int
+}
+
+func (g *structGen) poolArenaCap(reqs ...poolAllocReq) int64 {
+	var used int64
+	for _, req := range reqs {
+		sz, _ := req.elem.layout(g.structs, g.unions...)
+		used = poolArenaStep(used, sz, int64(req.capN))
+	}
+	capBytes := used + poolArenaMargin
+	if capBytes > arenaBudgetMax {
+		panic(fmt.Sprintf("pool arena capacity %d exceeds 1 GiB limit (11.6)", capBytes))
+	}
+	return capBytes
+}
+
 func (g *structGen) emitPoolMain(scope []rVar) {
 	ar := g.freshVar()
 	sT := g.poolScalarType
@@ -1940,11 +1963,19 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	stName := g.typeName(stT)
 	ind := "        "
 
-	g.wf("    arena %s(8192) {\n", ar)
+	capS := 3 + g.rng.intn(3)
+	capSt := 3 + g.rng.intn(3)
+	capW := 4 + g.rng.intn(2)
+	arCap := g.poolArenaCap(
+		poolAllocReq{sT, capS},
+		poolAllocReq{stT, capSt},
+		poolAllocReq{stT, capW},
+		poolAllocReq{sT, capW},
+	)
+	g.wf("    arena %s(%d) {\n", ar, arCap)
 
 	// 1. Standalone scalar pool
 	ps := g.freshVar()
-	capS := 3 + g.rng.intn(3)
 	g.cov[covPoolScalar]++
 	g.wf("%svar %s: Pool[%s] = alloc_pool(mut %s, %d)\n", ind, ps, sName, ar, capS)
 
@@ -2012,7 +2043,6 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 
 	// 2. Standalone struct pool
 	pst := g.freshVar()
-	capSt := 3 + g.rng.intn(3)
 	g.cov[covPoolStructElem]++
 	g.wf("%svar %s: Pool[%s] = alloc_pool(mut %s, %d)\n", ind, pst, stName, ar, capSt)
 
@@ -2044,7 +2074,6 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 
 	// 3. Pool struct PWorld (5.9, 20.2)
 	pw := g.freshVar()
-	capW := 4 + g.rng.intn(2)
 	tagInit := g.rng.intn(10)
 	if g.rng.chance(1, 2) {
 		g.cov[covPoolStructParen]++
@@ -2097,9 +2126,10 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 	switch g.poolHazard {
 	case 0: // R0506: insert into a full pool
 		g.cov[covPoolStopFull]++
-		g.wf("    arena %s(4096) {\n", ar)
 		capN := g.rng.intn(3)
 		if g.rng.chance(1, 2) {
+			arCap := g.poolArenaCap(poolAllocReq{g.poolScalarType, capN})
+			g.wf("    arena %s(%d) {\n", ar, arCap)
 			p := g.freshVar()
 			g.cov[covPoolScalar]++
 			g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, %d)\n", p, g.typeName(g.poolScalarType), ar, capN)
@@ -2113,6 +2143,11 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 			g.wf("        let %s = insert(mut %s, %s)\n", hOver, p, g.genExpr(scope, g.poolScalarType, 1, true).code)
 			g.wf("        print(%s == %s)\n", hOver, hOver)
 		} else {
+			arCap := g.poolArenaCap(
+				poolAllocReq{g.poolStructElemType, capN},
+				poolAllocReq{g.poolScalarType, 2},
+			)
+			g.wf("    arena %s(%d) {\n", ar, arCap)
 			pw := g.freshVar()
 			g.cov[covPoolStructInit]++
 			g.cov[covPoolStructElem]++
@@ -2131,7 +2166,8 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 		g.wf("    }\n")
 	case 1: // R0201: handle_at out of range
 		g.cov[covPoolStopHandleAt]++
-		g.wf("    arena %s(4096) {\n", ar)
+		arCap := g.poolArenaCap(poolAllocReq{g.poolScalarType, 4})
+		g.wf("    arena %s(%d) {\n", ar, arCap)
 		p := g.freshVar()
 		g.cov[covPoolScalar]++
 		g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, 4)\n", p, g.typeName(g.poolScalarType), ar)
@@ -2153,7 +2189,8 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 		g.wf("    }\n")
 	case 2: // R0201: p.rows[i] out of range
 		g.cov[covPoolStopRowsOOB]++
-		g.wf("    arena %s(4096) {\n", ar)
+		arCap := g.poolArenaCap(poolAllocReq{g.poolScalarType, 4})
+		g.wf("    arena %s(%d) {\n", ar, arCap)
 		p := g.freshVar()
 		g.cov[covPoolScalar]++
 		g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, 4)\n", p, g.typeName(g.poolScalarType), ar)
@@ -2171,7 +2208,8 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 		g.wf("    }\n")
 	case 3: // R0501: alloc_pool with negative capacity
 		g.cov[covPoolStopNegCap]++
-		g.wf("    arena %s(4096) {\n", ar)
+		arCap := g.poolArenaCap(poolAllocReq{g.poolScalarType, 4})
+		g.wf("    arena %s(%d) {\n", ar, arCap)
 		p := g.freshVar()
 		neg := -(1 + g.rng.intn(5))
 		g.cov[covPoolScalar]++
