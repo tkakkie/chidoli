@@ -571,7 +571,7 @@ specification".
 - **Check before pushing.** [`scripts/check.sh`](../scripts/check.sh) runs
   the same checks as CI. The orchestrator runs it in the worktree before
   every push.
-- **Only what changed.** The `go` job skips its steps only when every file a
+- **Only what changed.** The test jobs skip their steps only if every file a
   pull request adds, changes, deletes or renames (old and new path) is a
   Markdown document (`*.md`) outside `tests/`
   ([`scripts/needs-go.sh`](../scripts/needs-go.sh)). A skipped check still
