@@ -192,7 +192,7 @@ it.
   `ready-for-human`.
 - Claude Code's own time and tokens, for the orchestration session and
   each of its subagents, from its session transcripts
-  (`~/.claude/projects/`), where readable.
+  (`~/.claude/projects/`), if readable.
 - CI time of completed, not skipped tests, first job's start to last's end,
   against [Keeping CI fast](workflow.md#keeping-ci-fast).
 
