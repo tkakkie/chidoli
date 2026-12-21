@@ -119,8 +119,9 @@ is set by assignments.
 stop, or reads a value that an earlier subexpression could change is
 evaluated into a temporary in the order of 6.17 and 6.18. The generated C
 never relies on the order in which C evaluates operands or arguments.
-Where this section evaluates something into a temporary, a scalar literal, or the name of a scalar that has its value from its declaration and cannot be assigned,
-may stand directly instead, with the C type of 14.3: its value is the same at every place. The C compiler must not give a diagnostic for it.
+Where this section evaluates something into a temporary, a scalar literal or the name of a scalar bound by a `let` with a value (also a global constant), a parameter by value, a loop variable
+or a payload name may stand directly instead, with the C type of 14.3: its value does not change while the name is in scope, for a loop variable within one iteration.
+This form is used only where Clang and GCC, with the flags of 14.9, give no diagnostic for it or for the operation around it.
 
 **14.7** Calls and the stack. Every call of a user function is emitted as:
 evaluate the arguments into temporaries; check
