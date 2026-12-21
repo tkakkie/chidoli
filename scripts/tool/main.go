@@ -14,6 +14,8 @@
 //	                                    terminal; see session.go
 //	tool gh-args <dir> tally|plain <gh arguments...>
 //	                                    check a comment; see comment.go
+//	tool faults ...                     try which small faults in Go files the
+//	                                    tests notice; see faults.go
 //	tool ready                          print "ready"
 //
 // Exit statuses: 122 lock: the file stayed locked by another process;
@@ -70,6 +72,8 @@ func run(args []string) (int, error) {
 		return newSession(args[1:])
 	case len(args) >= 1 && args[0] == "gh-args":
 		return printGhArgs(args[1:])
+	case len(args) >= 1 && args[0] == "faults":
+		return faults(args[1:], os.Stdout)
 	case len(args) == 2 && args[0] == "anchor":
 		return anchor(args[1])
 	case len(args) == 3 && args[0] == "kill-after":
@@ -92,7 +96,7 @@ func run(args []string) (int, error) {
 		}
 		return 0, nil
 	}
-	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | gh-args <dir> tally|plain <gh arguments...> | check-version <version> --before-review|--before-acceptance")
+	return 2, errors.New("usage: ready | lock <fd> <seconds> | unlock <fd> | default-signals <command> ... | kill-after <seconds> <pid> | supervise ... | new-session <command> ... | gh-args <dir> tally|plain <gh arguments...> | faults ... | check-version <version> --before-review|--before-acceptance")
 }
 
 func numbers(args []string) ([]int, error) {
