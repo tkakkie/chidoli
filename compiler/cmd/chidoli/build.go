@@ -373,13 +373,13 @@ func (out *outputFile) executableTarget() (os.FileInfo, error) {
 
 func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode) (fallback bool, err error) {
 	dir := filepath.Dir(out.resolved)
+	const deleteFile = 1 << 12 // _DELETE_OK
 	if runtime.GOOS == "darwin" {
 		// An ACL can permit creating a file but deny removing it.
 		const removeChild = 1 << 14 // _RMFILE_OK
 		if err := syscall.Access(dir, removeChild); errors.Is(err, os.ErrPermission) {
 			return true, err
 		}
-		const deleteFile = 1 << 12 // _DELETE_OK
 		if err := syscall.Access(out.resolved, deleteFile); errors.Is(err, os.ErrPermission) {
 			return true, err
 		}
@@ -436,6 +436,12 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 	}
 	if err := temp.Chmod(target.Mode().Perm() | executeBits); err != nil {
 		return false, err
+	}
+	if runtime.GOOS == "darwin" && cleanupFile == nil {
+		// If an inherited ACL denies rename, keep the writer open for cleanup.
+		if err := syscall.Access(temp.Name(), deleteFile); errors.Is(err, os.ErrPermission) {
+			return true, err
+		}
 	}
 	// Close the writer before publishing so the executable can run immediately.
 	writerOpen = false

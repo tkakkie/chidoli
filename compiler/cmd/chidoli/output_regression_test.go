@@ -945,6 +945,42 @@ func TestBuildWithInheritedDeleteACL(t *testing.T) {
 	}
 }
 
+// Rule 12.2 publishes to an existing output when a new staging file cannot be renamed.
+func TestBuildReplacesExistingOutputWithInheritedDeleteACL(t *testing.T) {
+	for _, rights := range []string{"read,delete", "read,delete,readattr", "delete"} {
+		t.Run(rights, func(t *testing.T) {
+			if runtime.GOOS != "darwin" {
+				t.Skip("requires macOS ACLs")
+			}
+			dir := t.TempDir()
+			dest := filepath.Join(dir, "destination")
+			if err := os.Mkdir(dest, 0700); err != nil {
+				t.Fatal(err)
+			}
+			output := testFile(t, filepath.Join(dest, "out"), "old", 0700)
+			acl := "everyone deny " + rights + ",file_inherit,only_inherit"
+			if data, err := exec.Command("/bin/chmod", "+a", acl, dest).CombinedOutput(); err != nil {
+				t.Skipf("cannot set inherited ACL: %v, %s", err, data)
+			}
+			t.Cleanup(func() {
+				if data, err := exec.Command("/bin/chmod", "-RN", dest).CombinedOutput(); err != nil {
+					t.Errorf("cannot clear inherited ACLs: %v, %s", err, data)
+				}
+			})
+			source := testFile(t, filepath.Join(dir, "main.chi"), "fn main() {\n    print(42)\n}\n", 0600)
+			var stderr bytes.Buffer
+			code := run([]string{"build", source, "--no-cache", "-o", output}, &stderr)
+			checkBuildTemps(t, dest)
+			if code != 0 {
+				t.Fatalf("build exited %d: %s", code, &stderr)
+			}
+			if data, err := testCommand(t, output).CombinedOutput(); err != nil || string(data) != "42\n" {
+				t.Errorf("output program: %q, %v, want %q", data, err, "42\n")
+			}
+		})
+	}
+}
+
 // Rule 12.2 removes both unwritten reservations when compilation fails.
 func TestBuildCleansReservationsWithInheritedDeleteACL(t *testing.T) {
 	dest := t.TempDir()
