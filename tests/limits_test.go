@@ -376,7 +376,7 @@ func (r testRunner) runLimitCase(workDir string, tc limitCase) error {
 		}
 		return checkLimitDiagnostics(buildRes, tc)
 	}
-	return r.checkExecOK(buildRes, 0, "build", nil)
+	return r.checkBuildOK(buildRes, "build", tc.fileName)
 }
 
 // checkLimitDiagnostics compares the whole standard error of a limit case that
@@ -1619,7 +1619,7 @@ func TestCompilerCBracketDepth(t *testing.T) {
 			}
 			cFile := strings.TrimSuffix(tc.fileName, ".chi") + ".c"
 			res := runner.execCmd(workDir, runner.bin, "build", tc.fileName, "--virtual-clock", "--emit-c", cFile)
-			if err := runner.checkExecOK(res, 0, "build", nil); err != nil {
+			if err := runner.checkBuildOK(res, "build", tc.fileName); err != nil {
 				if !listed {
 					t.Skip(err.Error())
 				}
