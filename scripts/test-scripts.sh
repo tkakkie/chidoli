@@ -1343,6 +1343,102 @@ printf '#!/usr/bin/env other\n' > c.chi
 expect 0 "languages: text of a test that looks like a script" $C
 cd "$tmp"
 
+# --- scripts/held-back.sh, in a repository of its own ---
+hb="$tmp/hb"; mkdir -p "$hb/scripts" "$hb/w/tests/v0.9.0/05" "$hb/w/tests/v0.10.0/05" "$hb/w/tests/v0.11.0/05" "$hb/w/interp"
+cp "$src/held-back.sh" "$hb/scripts/"
+# The sandbox of the tests: it hides the store, or, with OPEN=1, does not;
+# with BROKEN=1 it runs nothing. The real one is tested below.
+cat > "$hb/scripts/isolate.sh" <<'STUB'
+#!/bin/sh
+[ "$1 $2" = "--read-only codex" ] || exit 9
+[ -z "${BROKEN:-}" ] || exit 2
+shift 5
+if [ -n "${OPEN:-}" ]; then "$@"; exit; fi
+mv "$CHIDOLI_HELD_BACK" "$CHIDOLI_HELD_BACK.hidden"
+"$@"; st=$?
+mv "$CHIDOLI_HELD_BACK.hidden" "$CHIDOLI_HELD_BACK"
+exit $st
+STUB
+chmod +x "$hb/scripts/isolate.sh"
+export CHIDOLI_HELD_BACK="$hb/store"
+H="$hb/scripts/held-back.sh"; hv=v0.11.0
+hq() { git -C "$hb/w" "$@" >/dev/null 2>&1; }
+hq init; hq config user.name t; hq config user.email t@example.com
+# picked <path>: the rule, worked out apart from the script's own code.
+picked() { [ $(( $(printf "%d" "0x$(printf "%s" "$1" | shasum -a 256 | cut -c1-8)") % 5 )) -eq 0 ]; }
+in_new="" out_new="" in_old="" in_older="" in_tracked=""
+for hi in $(seq 1 200); do
+  hp="tests/$hv/05/p$hi.chi"
+  if ! picked "$hp"; then [ -n "$out_new" ] || out_new="$hp"
+  elif [ -z "$in_new" ]; then in_new="$hp"
+  elif [ -z "$in_old" ]; then in_old="$hp"
+  elif [ -z "$in_older" ]; then in_older="$hp"
+  elif [ -z "$in_tracked" ]; then in_tracked="$hp"; fi
+done
+echo old > "$hb/w/${in_old/$hv/v0.10.0}"
+echo older > "$hb/w/${in_older/$hv/v0.9.0}"
+echo tracked > "$hb/w/$in_tracked"
+echo "v0.10.0/05" > "$hb/w/interp/conformance.txt"
+hq add -A; hq commit -m base
+for hp in "$in_new" "$out_new" "$in_old" "$in_older"; do echo "// $hp" > "$hb/w/$hp"; done
+echo x > "$hb/w/tests/$hv/05/notes.txt"
+hw=$(printf '%s\n%s\n' "$in_new" "$in_older" | sort)
+[ "$("$H" pick $hv "$hb/w")" = "$hw" ] && ok "held-back: picks by the path, not the version before nor what is tracked" || bad "held-back: picks by the path, not the version before nor what is tracked"
+[ "$("$H" status $hv)" = "0 -" ] && ok "held-back: an empty store" || bad "held-back: an empty store"
+expect 1 "held-back: check refuses an empty store" "$H" check $hv 0 -
+echo "${in_new#tests/}" >> "$hb/w/interp/conformance.txt"
+expect 1 "held-back: take refuses a program that a list names" "$H" take $hv "$hb/w"
+[ -f "$hb/w/$in_new" ] && [ -f "$hb/w/$in_older" ] && [ ! -e "$hb/store" ] && ok "held-back: a refused take moves nothing" || bad "held-back: a refused take moves nothing"
+hq checkout interp/conformance.txt
+hs=$("$H" take $hv "$hb/w" || true)
+[ "${hs%% *}" = 2 ] && [ "$hs" = "$("$H" status $hv)" ] && [ ! -e "$hb/w/$in_new" ] && [ ! -e "$hb/w/$in_older" ] && [ -f "$hb/w/$out_new" ] && [ -f "$hb/w/$in_old" ] && [ "$(cat "$hb/store/$hv/$in_new")" = "// $in_new" ] \
+  && ok "held-back: take moves exactly those" || bad "held-back: take moves exactly those"
+[ -z "$(find "$hb/store" \( -perm -040 -o -perm -020 -o -perm -010 -o -perm -004 -o -perm -002 -o -perm -001 \))" ] && ok "held-back: the store is private" || bad "held-back: the store is private"
+echo again > "$hb/w/$in_new"
+expect 1 "held-back: take refuses a program that is in the store" "$H" take $hv "$hb/w"
+[ "$(cat "$hb/w/$in_new")" = again ] && [ "$("$H" status $hv)" = "$hs" ] && ok "held-back: and leaves both" || bad "held-back: and leaves both"
+rm "$hb/w/$in_new"
+expect 0 "held-back: check passes" "$H" check $hv $hs
+expect 1 "held-back: check refuses another number" "$H" check $hv 3 "${hs#* }"
+expect 1 "held-back: check refuses another checksum" "$H" check $hv 2 "${hs#* }0"
+expect 1 "held-back: check refuses a store that a run can read" env OPEN=1 "$H" check $hv $hs
+expect 1 "held-back: check refuses a sandbox that does not run" env BROKEN=1 "$H" check $hv $hs
+expect 1 "held-back: give refuses a store that a run can read" env OPEN=1 "$H" give $hv $hs "$hb/w"
+[ ! -e "$hb/w/$in_new" ] && ok "held-back: a refused give copies nothing" || bad "held-back: a refused give copies nothing"
+mkdir "$hb/g" "$hb/g2"; mkdir -p "$hb/g2/${in_new%/*}"; echo mine > "$hb/g2/$in_new"
+expect 0 "held-back: give" "$H" give $hv $hs "$hb/g"
+[ "$(cd "$hb/g" && find . -type f | sort)" = "$(printf '%s\n' "$hw" | sed 's|^|./|')" ] && [ "$(cat "$hb/g/$in_new")" = "// $in_new" ] && [ "$("$H" status $hv)" = "$hs" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
+expect 1 "held-back: give overwrites nothing" "$H" give $hv $hs "$hb/g2"
+[ "$(cat "$hb/g2/$in_new")" = mine ] && [ ! -e "$hb/g2/$in_older" ] && ok "held-back: and then copies nothing" || bad "held-back: and then copies nothing"
+echo changed > "$hb/store/$hv/$in_new"
+expect 1 "held-back: check refuses a changed program" "$H" check $hv $hs
+echo "// $in_new" > "$hb/store/$hv/$in_new"
+expect 0 "held-back: the same bytes pass again" "$H" check $hv $hs
+mv "$hb/store/$hv/$in_new" "$hb/store/$hv/tests/$hv/05/other.chi"
+expect 1 "held-back: check refuses a renamed program" "$H" check $hv $hs
+mv "$hb/store/$hv/tests/$hv/05/other.chi" "$hb/store/$hv/$in_new"
+echo x > "$hb/store/$hv/extra"
+expect 1 "held-back: something else in the store" "$H" status $hv
+rm "$hb/store/$hv/extra"
+if [ "$(uname -s)" = Darwin ]; then
+  # The real sandbox, in a repository with the real scripts: a run reads
+  # that repository, but no directory beside it.
+  mkdir -p "$hb/real/scripts"
+  git -C "$hb/real" init -q
+  cp "$src/held-back.sh" "$src/isolate.sh" "$src/build-tool.sh" "$hb/real/scripts/"
+  cp -R "$src/tool" "$hb/real/scripts/"; cp "$src/../go.mod" "$hb/real/"
+  beside=$(mktemp -d)
+  cp -R "$hb/store/$hv" "$beside/"; cp -R "$hb/store" "$hb/real/"
+  expect 0 "held-back: the real sandbox cannot read a store outside the repository" env CHIDOLI_HELD_BACK="$beside" "$hb/real/scripts/held-back.sh" check $hv $hs
+  hr=$(CHIDOLI_HELD_BACK="$hb/real/store" "$hb/real/scripts/held-back.sh" check $hv $hs 2>&1 || true)
+  [[ "$hr" == *"can read the store"* ]] && ok "held-back: the real sandbox can read a store in the repository" || bad "held-back: the real sandbox can read a store in the repository"
+  rm -rf "$beside"
+fi
+expect 2 "held-back: a version of another form" "$H" status 0.11.0
+expect 2 "held-back: an unknown command" "$H" drop $hv
+expect 2 "held-back: a missing argument" "$H" check $hv 2
+unset CHIDOLI_HELD_BACK
+
 "$src/test-nightly-history.sh" || failed=1
 
 [ "$failed" -eq 0 ] && echo "All script tests pass."
