@@ -377,6 +377,65 @@ func TestCOutputErrors(t *testing.T) {
 	}
 }
 
+func TestScalarOperands(t *testing.T) {
+	const source = `let limit: i64 = 8
+
+fn inspect(arg: i64, borrowed: ref i64, changed: mut i64) {
+    let stable = 2
+    let late: i64
+    late = 3
+    var changing = 4
+    let data: [2]i64 = [10, 20]
+    for i in 0..data.len {
+        match Some(1) {
+            Some(payload) {
+                print(stable + arg + limit + i + payload + changing + late + borrowed + changed + 7)
+                print(data[changing])
+                print(data[1])
+            }
+            None {}
+        }
+    }
+}
+
+fn accept(flag: bool, fraction: f32) {}
+
+fn main() {
+    accept(true, 0.5)
+}
+`
+	var out strings.Builder
+	_, diagnostic, err := Translate(parse(t, source), "operands.chi", false, &out)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	code := out.String()
+	for _, name := range []string{"stable", "arg", "limit", "i", "payload"} {
+		if regexp.MustCompile(`int64_t chdt_\w+ = chdu_` + name + `;`).MatchString(code) {
+			t.Errorf("immutable scalar %s was copied into a temporary", name)
+		}
+		if !strings.Contains(code, "CHD_ADD(chdu_"+name+",") && !strings.Contains(code, ", chdu_"+name+",") {
+			t.Errorf("immutable scalar %s missing from addition", name)
+		}
+	}
+	for _, name := range []string{"chdu_changing", "chdu_late", "(*chdu_borrowed)", "(*chdu_changed)"} {
+		if !regexp.MustCompile(`int64_t chdt_\w+ = ` + regexp.QuoteMeta(name) + `;`).MatchString(code) {
+			t.Errorf("expected a temporary for %s", name)
+		}
+	}
+	for _, fragment := range []string{
+		", (int64_t)INT64_C(7),", "chdu_data.e[(int64_t)INT64_C(1)]",
+		".chdu_flag = (bool)true;", ".chdu_fraction = 0x1p-01f;",
+	} {
+		if !strings.Contains(code, fragment) {
+			t.Errorf("literal missing at use site: %s", fragment)
+		}
+	}
+	if !regexp.MustCompile(`int64_t chdt_\w+ = chdu_changing; CHD_INDEX\(chdt_\w+, 2, 1,`).MatchString(code) {
+		t.Error("expected the mutable index to be loaded before the bounds check")
+	}
+}
+
 func TestCSourceLines(t *testing.T) {
 	const path = "mapping.chi"
 	const source = `fn bump(value: i32) -> i32 {
@@ -419,27 +478,27 @@ fn main() {
 	// fragments are packed on physical lines does not change the counts.
 	groups := []struct{ line, count int }{
 		{1, 14},  // bump signature, parameter copy and void cast
-		{2, 20},  // operands, checked addition and return
+		{2, 9},   // checked addition and return
 		{3, 2},   // unreachable and closing brace
 		{4, 6},   // main signature
 		{5, 8},   // literal and binding
 		{6, 22},  // argument, temporary, fill loop and binding
-		{7, 22},  // operands, checked addition and binding
-		{8, 23},  // index, two bounds guards, element load and binding
-		{9, 40},  // operands, two division guards, division and binding
+		{7, 15},  // variable load, checked addition and binding
+		{8, 17},  // index load, bounds guard, element load and binding
+		{9, 32},  // two division guards, division and binding
 		{10, 34}, // operand, two conversion guards, cast and binding
 		{11, 2},  // parameter struct declaration
 		{12, 8},  // argument load and widening cast
 		{11, 29}, // member store, budget guard, charge, call, release and binding
-		{14, 21}, // operands, checked addition and assignment
-		{15, 22}, // left comparison, short-circuit temporary and jump
-		{16, 46}, // right comparison, including checked division
+		{14, 14}, // variable load, checked addition and assignment
+		{15, 18}, // left comparison, short-circuit temporary and jump
+		{16, 38}, // right comparison, including checked division
 		{15, 8},  // short-circuit result, join label and the source if
-		{17, 32}, // range bounds (including checked addition) and for header
-		{18, 36}, // indexed load, checked addition and assignment
+		{17, 25}, // range bounds (including checked addition) and for header
+		{18, 23}, // indexed load, checked addition and assignment
 		{19, 1},  // loop closing brace
-		{20, 20}, // first arm's jump and closing brace, then else-if condition and header
-		{21, 5},  // load and print
+		{20, 12}, // first arm's jump and closing brace, then else-if condition and header
+		{21, 1},  // print
 		{22, 3},  // else header
 		{23, 5},  // load and print
 		{24, 3},  // closing brace and branch join label
@@ -615,7 +674,7 @@ func TestCPackedSourceLines(t *testing.T) {
 	const operands = 200
 	source := "fn main() {\n    print(202)\n\n    print(404)\n" +
 		strings.Repeat("\n", 20) +
-		"    print(2525)\n    if 2626 <\n        2727 {\n        print(2828" +
+		"    print(2525)\n    if 2626 <\n        2727 + 0 {\n        print(2828" +
 		strings.Repeat(" + 2828", operands-1) + ")\n    }\n}\n"
 	tree := parse(t, source)
 	for _, mode := range []struct {
