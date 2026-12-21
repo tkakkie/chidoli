@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMedianFloat64(t *testing.T) {
@@ -601,5 +606,412 @@ func TestEvaluateAcceptPlaceRefusals(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestEvaluateAcceptInputRefusals(t *testing.T) {
+	specs := []workloadSpec{
+		{name: "particles_aos", targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "integers", targetChecked: 1.05, targetUnchecked: 1.50},
+	}
+	validFive := func() []runRatios {
+		return makeFiveRuns(
+			specs,
+			[acceptRuns]float64{1.01, 1.02, 1.03, 1.04, 1.02},
+			[acceptRuns]float64{1.05, 1.06, 1.07, 1.08, 1.06},
+		)
+	}
+
+	t.Run("wrong run count", func(t *testing.T) {
+		for _, n := range []int{0, 4, 6} {
+			t.Run(fmt.Sprintf("%d runs", n), func(t *testing.T) {
+				var runs []runRatios
+				if n > 0 {
+					five := validFive()
+					for i := 0; i < n; i++ {
+						runs = append(runs, five[i%acceptRuns])
+					}
+				}
+				_, err := evaluateAccept(specs, runs)
+				if err == nil {
+					t.Fatalf("evaluateAccept with %d runs succeeded, want error", n)
+				}
+				wantCount := fmt.Sprintf("got %d runs", n)
+				if !strings.Contains(err.Error(), wantCount) {
+					t.Fatalf("error %q must name count %q", err.Error(), wantCount)
+				}
+			})
+		}
+	})
+
+	t.Run("duplicate workload in one run", func(t *testing.T) {
+		runs := validFive()
+		runs[2].Workloads = append(runs[2].Workloads, makeWorkloadRatio("integers", 1.03, 1.07))
+		_, err := evaluateAccept(specs, runs)
+		if err == nil {
+			t.Fatal("evaluateAccept succeeded with duplicate workload, want error")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "run 3") || !strings.Contains(msg, "duplicate") || !strings.Contains(msg, "integers") {
+			t.Fatalf("error %q must name run 3, duplicate, and workload integers", msg)
+		}
+	})
+
+	t.Run("missing workload in non-first run", func(t *testing.T) {
+		runs := validFive()
+		runs[3].Workloads = runs[3].Workloads[:1]
+		_, err := evaluateAccept(specs, runs)
+		if err == nil {
+			t.Fatal("evaluateAccept succeeded with missing workload, want error")
+		}
+		msg := err.Error()
+		if !strings.Contains(msg, "run 4") || !strings.Contains(msg, "missing") || !strings.Contains(msg, "integers") {
+			t.Fatalf("error %q must name run 4, missing, and workload integers", msg)
+		}
+	})
+
+	badValues := []struct {
+		name string
+		val  float64
+	}{
+		{"zero", 0},
+		{"negative", -1},
+		{"NaN", math.NaN()},
+		{"+Inf", math.Inf(1)},
+	}
+	for _, field := range []string{"checked", "unchecked"} {
+		for _, bv := range badValues {
+			t.Run("invalid "+field+" ratio/"+bv.name, func(t *testing.T) {
+				runs := validFive()
+				if field == "checked" {
+					runs[2].Workloads[1].Checked = bv.val
+				} else {
+					runs[2].Workloads[1].Unchecked = bv.val
+				}
+				_, err := evaluateAccept(specs, runs)
+				if err == nil {
+					t.Fatalf("evaluateAccept succeeded with %s=%v, want error", field, bv.val)
+				}
+				msg := err.Error()
+				if !strings.Contains(msg, "run 3") || !strings.Contains(msg, "invalid ratio") || !strings.Contains(msg, "integers") {
+					t.Fatalf("error %q must name run 3, invalid ratio, and workload integers", msg)
+				}
+			})
+		}
+	}
+}
+
+func TestExtractRatiosRefusals(t *testing.T) {
+	cases := []struct {
+		name      string
+		checked   float64
+		unchecked float64
+	}{
+		{"checked zero", 0, 100},
+		{"checked negative", -5, 100},
+		{"unchecked zero", 100, 0},
+		{"unchecked negative", 100, -5},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := []workloadResult{
+				{
+					spec: workloadSpec{name: "particles_aos"},
+					stats: [3]versionStats{
+						{figure: 100},
+						{figure: tc.checked},
+						{figure: tc.unchecked},
+					},
+				},
+			}
+			_, err := extractRatios(res)
+			if err == nil {
+				t.Fatalf("extractRatios(%s) succeeded, want error", tc.name)
+			}
+			if !strings.Contains(err.Error(), "particles_aos") {
+				t.Fatalf("error %q must name workload particles_aos", err.Error())
+			}
+		})
+	}
+}
+
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "stdout-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig := os.Stdout
+	os.Stdout = f
+	defer func() {
+		os.Stdout = orig
+		f.Close()
+	}()
+	fn()
+	if _, err := f.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestRunAccept(t *testing.T) {
+	t.Run("all five meet targets", func(t *testing.T) {
+		t.Setenv(testHelperEnv, "accept-child")
+		t.Setenv(acceptModeEnv, "pass")
+		var (
+			code int
+			err  error
+		)
+		out := captureStdout(t, func() {
+			code, err = runAccept("cc")
+		})
+		if err != nil {
+			t.Fatalf("runAccept unexpected error: %v", err)
+		}
+		if code != 0 {
+			t.Fatalf("runAccept status = %d, want 0", code)
+		}
+		for _, want := range []string{
+			"# Chidoli Run-Time Acceptance Report",
+			"## Ratios (median of 5 runs vs D19 figures)",
+			"| particles_aos | checked C |",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("captured report missing %q", want)
+			}
+		}
+	})
+
+	t.Run("binding missed in three runs", func(t *testing.T) {
+		t.Setenv(testHelperEnv, "accept-child")
+		t.Setenv(acceptModeEnv, "miss-binding")
+		var (
+			code int
+			err  error
+		)
+		captureStdout(t, func() {
+			code, err = runAccept("cc")
+		})
+		if err != nil {
+			t.Fatalf("runAccept unexpected error: %v", err)
+		}
+		if code != 1 {
+			t.Fatalf("runAccept status = %d, want 1", code)
+		}
+	})
+
+	errCases := []struct {
+		name    string
+		mode    string
+		wantSub []string
+	}{
+		{
+			name:    "non-zero exit with stderr on run 3",
+			mode:    "fail-run-3",
+			wantSub: []string{"run 3/5", "simulated child failure on run 3"},
+		},
+		{
+			name:    "non-zero exit without stderr on run 3",
+			mode:    "fail-silent-run-3",
+			wantSub: []string{"run 3/5"},
+		},
+		{
+			name:    "status 0 with missing ratios file on run 2",
+			mode:    "no-file-run-2",
+			wantSub: []string{"run 2/5"},
+		},
+		{
+			name:    "status 0 with non-JSON ratios file on run 4",
+			mode:    "bad-json-run-4",
+			wantSub: []string{"run 4/5", "decode ratios file"},
+		},
+		{
+			name:    "missing workload refused by evaluateAccept on run 4",
+			mode:    "omit-workload-run-4",
+			wantSub: []string{"run 4", defaultWorkloads[0].name},
+		},
+	}
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(testHelperEnv, "accept-child")
+			t.Setenv(acceptModeEnv, tc.mode)
+			var (
+				code int
+				err  error
+			)
+			captureStdout(t, func() {
+				code, err = runAccept("cc")
+			})
+			if code != 2 {
+				t.Fatalf("runAccept status = %d, want 2 (err=%v)", code, err)
+			}
+			if err == nil {
+				t.Fatal("runAccept error = nil, want non-nil")
+			}
+			msg := err.Error()
+			for _, sub := range tc.wantSub {
+				if !strings.Contains(msg, sub) {
+					t.Errorf("error %q missing %q", msg, sub)
+				}
+			}
+		})
+	}
+
+	t.Run("unwritable stdout", func(t *testing.T) {
+		t.Setenv(testHelperEnv, "accept-child")
+		t.Setenv(acceptModeEnv, "pass")
+		f, err := os.CreateTemp(t.TempDir(), "closed-stdout-*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		orig := os.Stdout
+		os.Stdout = f
+		defer func() { os.Stdout = orig }()
+
+		code, err := runAccept("cc")
+		if code != 2 {
+			t.Fatalf("runAccept status = %d, want 2 (err=%v)", code, err)
+		}
+		if err == nil {
+			t.Fatal("runAccept error = nil, want non-nil")
+		}
+	})
+}
+
+func TestMainAcceptExit(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name       string
+		mode       string
+		wantCode   int
+		wantStdout []string
+		wantStderr []string
+	}{
+		{
+			name:     "all binding figures met",
+			mode:     "pass",
+			wantCode: 0,
+			wantStdout: []string{
+				"# Chidoli Run-Time Acceptance Report",
+				"## Ratios (median of 5 runs vs D19 figures)",
+				"| particles_aos | checked C |",
+			},
+		},
+		{
+			name:     "binding figure missed",
+			mode:     "miss-binding",
+			wantCode: 1,
+			wantStdout: []string{
+				"# Chidoli Run-Time Acceptance Report",
+				"## Ratios (median of 5 runs vs D19 figures)",
+				"| binding | missed |",
+			},
+		},
+		{
+			name:       "child process failure",
+			mode:       "fail-run-3",
+			wantCode:   2,
+			wantStderr: []string{"runtime:", "run 3/5", "simulated child failure on run 3"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(exe, "-accept")
+			cmd.Env = append(os.Environ(),
+				testHelperEnv+"=main-accept",
+				acceptModeEnv+"="+tc.mode,
+			)
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+			err := cmd.Run()
+			gotCode := 0
+			if err != nil {
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) {
+					t.Fatalf("main -accept err = %v, want *exec.ExitError", err)
+				}
+				gotCode = exitErr.ExitCode()
+			}
+			if gotCode != tc.wantCode {
+				t.Fatalf("main -accept exit code = %d, want %d (stderr: %s)", gotCode, tc.wantCode, stderr.String())
+			}
+			for _, want := range tc.wantStdout {
+				if !strings.Contains(stdout.String(), want) {
+					t.Errorf("stdout missing %q", want)
+				}
+			}
+			for _, want := range tc.wantStderr {
+				if !strings.Contains(stderr.String(), want) {
+					t.Errorf("stderr %q missing %q", stderr.String(), want)
+				}
+			}
+		})
+	}
+}
+
+func TestMainArgs(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name       string
+		args       []string
+		wantCode   int
+		wantStderr []string
+	}{
+		{
+			name:       "conflicting accept and runs",
+			args:       []string{"-accept", "-runs", "3"},
+			wantCode:   2,
+			wantStderr: []string{"-accept cannot be combined with -runs", usageLine},
+		},
+		{
+			name:       "help flag",
+			args:       []string{"-h"},
+			wantCode:   0,
+			wantStderr: []string{usageLine},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, exe, tc.args...)
+			cmd.Env = append(os.Environ(), testHelperEnv+"=main-accept")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			err := cmd.Run()
+			if ctx.Err() != nil {
+				t.Fatalf("main %v timed out: %v", tc.args, ctx.Err())
+			}
+			gotCode := 0
+			if err != nil {
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) {
+					t.Fatalf("main %v err = %v, want *exec.ExitError", tc.args, err)
+				}
+				gotCode = exitErr.ExitCode()
+			}
+			if gotCode != tc.wantCode {
+				t.Fatalf("main %v exit code = %d, want %d (stderr: %s)", tc.args, gotCode, tc.wantCode, stderr.String())
+			}
+			for _, want := range tc.wantStderr {
+				if !strings.Contains(stderr.String(), want) {
+					t.Errorf("stderr %q missing %q", stderr.String(), want)
+				}
+			}
+		})
 	}
 }
