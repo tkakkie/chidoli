@@ -47,7 +47,7 @@ with no expected type is error **E4009**. `filled` with an expected type that is
 functions whose expected type is not the kind of view or pool it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
 place of a view type, of type `Arena` or of a managed type among the operands of `select` is E6003 where its type fits
-(9.6), and an operand that is no place has no error for its view type then: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
+(9.6), also when the other operand has an error: `select(true, nope, s)` with `s: ref []i64` has E3001 at `nope` and E6003 at `s`, of which one is reported (13.3). An operand that is no place has no error for its view type: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):
 `let x = select(true, "a", "b")`.
 
 Accepted: `wrapping_add(a, 1)` with `a: u8`, `let z: [4]i32 = filled(0)`.
