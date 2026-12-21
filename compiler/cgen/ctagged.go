@@ -61,6 +61,10 @@ func (g *generator) matchCode(n *ast.Match) {
 	labels := make([]string, len(n.Arms))
 	g.emit(n.Position(), "goto %s;", dispatch)
 	g.emit(n.Position(), "%s: goto %s;", exit, end)
+	for _, exit := range g.matchExits[n] {
+		g.emit(n.Position(), "%s: goto %s;", exit.label, exit.target)
+	}
+	g.matches = append(g.matches, activeMatch{n, len(g.blocks)})
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
@@ -70,6 +74,7 @@ func (g *generator) matchCode(n *ast.Match) {
 		g.blockCode(arm.Body, "")
 		g.emit(arm.Body.Close, "goto %s; }", exit)
 	}
+	g.matches = g.matches[:len(g.matches)-1]
 	g.emit(n.Position(), "%s: switch (%s.tag) {", dispatch, x)
 	for i, arm := range n.Arms {
 		if i == len(n.Arms)-1 {

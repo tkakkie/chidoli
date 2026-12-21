@@ -3,6 +3,7 @@ package cgen
 import (
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
@@ -18,6 +19,15 @@ type exitBlock struct {
 	mark   string
 	calls  []deferredCall
 	labels [len(destinations)]string
+}
+
+type activeMatch struct {
+	node  *ast.Match
+	depth int // Index of the current arm's block.
+}
+
+type matchExit struct {
+	label, target string
 }
 
 // The same destination number applies in every block left by a jump.
@@ -50,7 +60,8 @@ func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
 			if b.labels[target] == "" {
 				b.labels[target] = g.temp()
 			}
-			g.emit(at, "%s = %d; goto %s;", g.destination, target, b.calls[len(b.calls)-1].label)
+			label := g.throughMatches(i, b.calls[len(b.calls)-1].label)
+			g.emit(at, "%s = %d; goto %s;", g.destination, target, label)
 			return
 		}
 		if b.mark != "" {
@@ -64,6 +75,33 @@ func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
 		}
 		g.emit(at, "%s%s;", kind, value)
 	}
+}
+
+// Build the chain from its destination backwards, so execution goes from
+// the innermost match out. The first body pass records the labels needed
+// before each match's arms, and the second emits them there.
+func (g *generator) throughMatches(targetBlock int, target string) string {
+	for _, match := range g.matches {
+		if match.depth <= targetBlock {
+			continue
+		}
+		exits := g.matchExits[match.node]
+		i := slices.IndexFunc(exits, func(exit matchExit) bool { return exit.target == target })
+		if i >= 0 {
+			target = exits[i].label
+			continue
+		}
+		// A capital letter keeps these apart from numbered temporaries (base 36, lower
+		// case), so planning does not change their numbering.
+		g.nextMatchExit++
+		label := "chdt_M" + strconv.FormatInt(int64(g.nextMatchExit), 36)
+		if g.matchExits == nil {
+			g.matchExits = make(map[*ast.Match][]matchExit)
+		}
+		g.matchExits[match.node] = append(exits, matchExit{label: label, target: target})
+		target = label
+	}
+	return target
 }
 
 func (g *generator) restore(at lexer.Position, mark string) {
