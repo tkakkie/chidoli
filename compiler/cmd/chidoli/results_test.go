@@ -213,14 +213,16 @@ func TestStoredResultsDetectsDirectoryCreatedBetweenChecks(t *testing.T) {
 	}
 }
 
-func TestStoredResultsReportsDirectoryStatError(t *testing.T) {
+// Rule 12.9 permits output when the stored-results path is inaccessible.
+func TestStoredResultsIgnoresDirectoryStatError(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("requires directory search permissions to be enforced")
 	}
 	dir := t.TempDir()
-	base := filepath.Join(dir, "cache")
-	makeResultsTestDir(t, base)
-	t.Setenv("XDG_CACHE_HOME", base)
+	locked := filepath.Join(dir, "locked")
+	makeResultsTestDir(t, locked)
+	makeResultsTestDir(t, filepath.Join(dir, "good"))
+	t.Setenv("XDG_CACHE_HOME", locked+"/../good")
 	results := findResultsDirectory()
 	path := testFile(t, filepath.Join(dir, "out"), "", 0600)
 	info, err := os.Stat(path)
@@ -228,16 +230,46 @@ func TestStoredResultsReportsDirectoryStatError(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := os.Chmod(base, 0700); err != nil {
+		if err := os.Chmod(locked, 0700); err != nil {
 			t.Error(err)
 		}
 	})
-	if err := os.Chmod(base, 0600); err != nil {
+	if err := os.Chmod(locked, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := results.checkOpenedOutput(path, "", info); !errors.Is(err, os.ErrPermission) {
-		t.Fatalf("got %v, want a permission error", err)
+	if _, err := os.Stat(results.configured); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("stat returned %v, want a permission error", err)
 	}
+	if err := results.checkOpenedOutput(path, "", info); err != nil {
+		t.Fatalf("got %v, want output allowed", err)
+	}
+}
+
+// Rule 12.9 permits an output that makes the configured directory unreachable.
+func TestStoredResultsAllowsExecutableAtMissingCacheBase(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "cache")
+	t.Setenv("XDG_CACHE_HOME", base)
+	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", source, "-o", base}, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("exit %d, stderr %q, want a successful build", code, &stderr)
+	}
+	if info, err := os.Stat(base); err != nil || !info.Mode().IsRegular() || info.Mode()&0100 == 0 {
+		t.Fatalf("output = %v, %v, want a regular executable", info, err)
+	}
+}
+
+// Rules 12.9 and 18.1 refuse a record that aliases the stored-results directory.
+func TestStoredResultsRejectsNewRecordAliasWithInheritedStatDenyACL(t *testing.T) {
+	dir := t.TempDir()
+	requireCaseInsensitiveResults(t, dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	source := testFile(t, filepath.Join(dir, "program.chi"), "fn main() {}\n", 0600)
+	setTestACL(t, dir, "everyone deny readattr,file_inherit,only_inherit")
+	path := filepath.Join(dir, "CHIDOLI")
+	checkStoredResultsError(t, "run", source, "--no-cache", "--record", path)
+	checkAbsent(t, path)
 }
 
 func TestStoredResultsRejectsExistingRecordAliasBeforeSourceError(t *testing.T) {

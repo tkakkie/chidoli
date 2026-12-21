@@ -385,51 +385,61 @@ func (out *outputFile) replaceExecutable(from io.Reader, executeBits os.FileMode
 		}
 	}
 	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	temp, err := os.CreateTemp(dir, ".chidoli-build-*")
-	var identity os.FileInfo
-	var cleanupFile *os.File
-	defer func() {
-		syscall.ForkLock.RUnlock()
-		if cleanupFile != nil {
-			defer cleanupFile.Close()
-		}
-		if err != nil && temp != nil {
-			if removeErr := removeCreatedFile(temp.Name(), identity, cleanupFile, false); removeErr != nil {
-				fallback, err = false, errors.Join(err, removeErr)
-			}
-		}
-	}()
 	if err != nil {
 		// The destination can be writable even if its directory is not.
 		return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EROFS), err
 	}
-	defer temp.Close()
-	identity, cleanupFile, err = replacementIdentity(temp)
+	identity, cleanupFile, err := replacementIdentity(temp)
+	writerOpen := true
+	defer func() {
+		if cleanupFile != nil {
+			defer cleanupFile.Close()
+		}
+		if err != nil {
+			file := cleanupFile
+			if file == nil && writerOpen {
+				// An inherited ACL can prevent reopening the file for reading.
+				file = temp
+			}
+			if removeErr := removeCreatedFile(temp.Name(), identity, file, false); removeErr != nil {
+				fallback, err = false, errors.Join(err, removeErr)
+			}
+		}
+		if writerOpen {
+			err = errors.Join(err, temp.Close())
+		}
+	}()
 	if err != nil {
 		return false, err
 	}
 	if _, err := io.Copy(temp, from); err != nil {
-		return false, errors.Join(err, temp.Close())
+		return false, err
 	}
 	target, err := out.executableTarget()
 	if err != nil {
-		return false, errors.Join(err, temp.Close())
+		return false, err
 	}
 	if target == nil {
 		target = out.info
 	}
 	info, err := temp.Stat()
 	if err != nil {
-		return false, errors.Join(err, temp.Close())
+		return false, err
 	}
 	wanted := owner(target)
 	if owner(info) != wanted {
 		if err := temp.Chown(wanted.uid, wanted.gid); err != nil {
-			temp.Close()
 			return true, err
 		}
 	}
-	if err := errors.Join(temp.Chmod(target.Mode().Perm()|executeBits), temp.Close()); err != nil {
+	if err := temp.Chmod(target.Mode().Perm() | executeBits); err != nil {
+		return false, err
+	}
+	// Close the writer before publishing so the executable can run immediately.
+	writerOpen = false
+	if err := temp.Close(); err != nil {
 		return false, err
 	}
 	err = os.Rename(temp.Name(), out.resolved)
@@ -447,7 +457,8 @@ func replacementIdentity(temp *os.File) (os.FileInfo, *os.File, error) {
 	// rejects symlinks, O_NONBLOCK avoids waiting on a FIFO, and SameFile
 	// rejects a different inode. The read-only descriptor can stay open
 	// after the writer closes, including when the executable is published.
-	// Reopening is optional because an inherited ACL can deny read access.
+	// If an inherited ACL denies reopening, callers can clean up through
+	// the creating descriptor while it is still open.
 	file, err := openReplacementForCleanup(temp.Name(), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return identity, nil, nil
@@ -467,7 +478,7 @@ func removeCreatedFile(path string, identity os.FileInfo, file *os.File, emptyOn
 			return clearExtendedACL(file)
 		}
 	}
-	return removeCreatedFileWithACL(path, identity, emptyOnly, os.Remove, clearACL)
+	return removeCreatedFileWithACL(path, identity, file, emptyOnly, os.Remove, clearACL)
 }
 
 func retryACLRemoval(clearACL func() error) error {
@@ -479,7 +490,7 @@ func retryACLRemoval(clearACL func() error) error {
 	}
 }
 
-func removeCreatedFileWithACL(path string, identity os.FileInfo, emptyOnly bool, unlink func(string) error, clearACL func() error) error {
+func removeCreatedFileWithACL(path string, identity os.FileInfo, file *os.File, emptyOnly bool, unlink func(string) error, clearACL func() error) error {
 	if identity == nil {
 		return nil
 	}
@@ -504,12 +515,21 @@ func removeCreatedFileWithACL(path string, identity os.FileInfo, emptyOnly bool,
 		if statErr != nil && !errors.Is(statErr, os.ErrPermission) {
 			return errors.Join(err, statErr)
 		}
+		if statErr != nil && emptyOnly {
+			info, fileErr := file.Stat()
+			if fileErr != nil {
+				return errors.Join(err, fileErr)
+			}
+			if !os.SameFile(info, identity) || info.Size() != 0 {
+				return nil
+			}
+		}
 		// The ACL can also deny stat. Clear it through the descriptor and
 		// require a matching pathname before trying to remove the file.
-		if chmodErr := retryACLRemoval(clearACL); chmodErr != nil {
-			return errors.Join(err, chmodErr)
+		if aclErr := retryACLRemoval(clearACL); aclErr != nil {
+			return errors.Join(err, aclErr)
 		}
-		// Publication can replace or fill the reservation while chmod runs.
+		// Publication can replace or fill the reservation while the ACL is cleared.
 		err = remove()
 	}
 	if errors.Is(err, os.ErrNotExist) {

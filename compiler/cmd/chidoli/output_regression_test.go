@@ -504,7 +504,7 @@ func TestRemoveCreatedFileRetriesInterruptedACL(t *testing.T) {
 			path := filepath.Join(dir, "out")
 			out := aclTestReservation(t, path)
 			var calls int
-			err := removeCreatedFileWithACL(path, out.info, true, os.Remove, func() error {
+			err := removeCreatedFileWithACL(path, out.info, out.reservation, true, os.Remove, func() error {
 				calls++
 				if calls > tc.interrupted {
 					return clearExtendedACL(out.reservation)
@@ -516,7 +516,7 @@ func TestRemoveCreatedFileRetriesInterruptedACL(t *testing.T) {
 			}
 			if tc.interrupted == tc.wantCalls {
 				if !errors.Is(err, os.ErrPermission) || !errors.Is(err, syscall.EINTR) {
-					t.Errorf("cleanup returned %v, want removal and signal errors", err)
+					t.Errorf("cleanup returned %v, want removal and interruption errors", err)
 				}
 				return
 			}
@@ -548,7 +548,7 @@ func TestRemoveCreatedFilePreservesPublication(t *testing.T) {
 			path := filepath.Join(dir, "out")
 			out := aclTestReservation(t, path)
 			var published bool
-			err := removeCreatedFileWithACL(path, out.info, true, os.Remove, func() error {
+			err := removeCreatedFileWithACL(path, out.info, out.reservation, true, os.Remove, func() error {
 				if err := clearExtendedACL(out.reservation); err != nil {
 					return err
 				}
@@ -564,6 +564,37 @@ func TestRemoveCreatedFilePreservesPublication(t *testing.T) {
 			requireFileContents(t, path, tc.contents)
 		})
 	}
+}
+
+// Rule 12.2 cleanup preserves a filled reservation when its path cannot be checked.
+func TestRemoveCreatedFilePreservesFilledReservationWithStatDenyACL(t *testing.T) {
+	dir := t.TempDir()
+	setTestACL(t, dir, "everyone deny readattr,file_inherit,only_inherit")
+	file, err := os.CreateTemp(dir, "out-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	identity, err := file.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(file.Name()); err == nil {
+		t.Skip("filesystem does not enforce inherited stat denial")
+	} else if !errors.Is(err, os.ErrPermission) {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString("compiled"); err != nil {
+		t.Fatal(err)
+	}
+	err = removeCreatedFileWithACL(file.Name(), identity, file, true, os.Remove, func() error {
+		t.Fatal("attempted ACL cleanup for a filled reservation")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, file.Name(), "compiled")
 }
 
 func TestRemoveCreatedFileSkipsSwappedReservation(t *testing.T) {
@@ -596,9 +627,11 @@ func testRemoveCreatedFileSkipsSwappedName(t *testing.T, pattern string) {
 			path := filepath.Join(dir, "out")
 			emptyOnly := pattern == ""
 			var identity os.FileInfo
+			var file *os.File
 			var contents string
 			if emptyOnly {
-				identity = aclTestReservation(t, path).info
+				out := aclTestReservation(t, path)
+				identity, file = out.info, out.reservation
 			} else {
 				temp, err := os.CreateTemp(dir, pattern)
 				if err != nil {
@@ -611,7 +644,7 @@ func testRemoveCreatedFileSkipsSwappedName(t *testing.T, pattern string) {
 					t.Fatal(err)
 				}
 				defer cleanupFile.Close()
-				identity = before
+				identity, file = before, cleanupFile
 				contents = "staged data"
 				if _, err := temp.WriteString(contents); err != nil {
 					t.Fatal(err)
@@ -632,7 +665,7 @@ func testRemoveCreatedFileSkipsSwappedName(t *testing.T, pattern string) {
 				t.Skip("filesystem does not retain file ACLs")
 			}
 			var replacement os.FileInfo
-			err = removeCreatedFileWithACL(path, identity, emptyOnly, func(name string) error {
+			err = removeCreatedFileWithACL(path, identity, file, emptyOnly, func(name string) error {
 				if replacement != nil {
 					t.Fatal("retried removal after the name was replaced")
 				}
@@ -750,7 +783,7 @@ func TestReplacementPublishesWithoutCleanupDescriptor(t *testing.T) {
 	}
 }
 
-func TestReplaceExecutableReportsFailedRemovalWithoutCleanupDescriptor(t *testing.T) {
+func TestReplaceExecutableCleansWithWriterWhenReopenIsDenied(t *testing.T) {
 	dir, err := resolvePath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -771,14 +804,10 @@ func TestReplaceExecutableReportsFailedRemovalWithoutCleanupDescriptor(t *testin
 		return copy(p, "partial executable"), io.ErrUnexpectedEOF
 	})
 	fallback, err := out.replaceExecutable(input, 0100)
-	var removeErr *os.PathError
-	if fallback || !errors.Is(err, io.ErrUnexpectedEOF) ||
-		!errors.As(err, &removeErr) || removeErr.Op != "remove" || !errors.Is(removeErr, os.ErrPermission) {
-		t.Fatalf("fallback = %t, error = %v, want the read and removal errors without fallback", fallback, err)
+	if fallback || !errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, os.ErrPermission) {
+		t.Fatalf("fallback = %t, error = %v, want the read error without fallback", fallback, err)
 	}
-	if err := os.Remove(removeErr.Path); !errors.Is(err, os.ErrPermission) {
-		t.Errorf("removing the staging file again returned %v, want its delete ACL to remain", err)
-	}
+	checkBuildTemps(t, dir)
 	requireFileContents(t, path, "old")
 }
 
@@ -934,10 +963,10 @@ func TestBuildCleansReservationsWithInheritedDeleteACL(t *testing.T) {
 
 // Rule 12.2 removes new outputs when inherited ACLs prevent checking their paths.
 func TestBuildCleansOutputsWithInheritedStatDenyACL(t *testing.T) {
-	for _, right := range []string{"readattr", "readsecurity"} {
-		t.Run(right, func(t *testing.T) {
+	for _, rights := range []string{"readattr", "readsecurity", "read,readattr", "read,readsecurity"} {
+		t.Run(rights, func(t *testing.T) {
 			dest := t.TempDir()
-			setTestACL(t, dest, "everyone deny "+right+",file_inherit,only_inherit")
+			setTestACL(t, dest, "everyone deny "+rights+",file_inherit,only_inherit")
 			probe := testFile(t, filepath.Join(dest, "probe"), "", 0600)
 			if _, err := os.Lstat(probe); err == nil {
 				t.Skip("filesystem does not enforce inherited stat denial")

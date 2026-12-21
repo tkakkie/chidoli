@@ -97,14 +97,12 @@ func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.Fil
 	// example through a case alias on a case-insensitive file system.
 	info, err := os.Stat(d.configured)
 	if errors.Is(err, os.ErrNotExist) {
+		// A missing name rules out a case alias on a case-sensitive file system.
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	if os.SameFile(info, output) {
+	if err != nil || os.SameFile(info, output) {
 		// Without another hard link, both paths name the one place of the file.
-		if output.Sys().(*syscall.Stat_t).Nlink == 1 {
+		if err == nil && output.Sys().(*syscall.Stat_t).Nlink == 1 {
 			return resultsOutputConflict(path)
 		}
 		if resolved == "" {
@@ -117,6 +115,10 @@ func (d resultsDirectory) checkOpenedOutput(path, resolved string, output os.Fil
 				return resultsOutputConflict(path)
 			}
 		}
+	}
+	if err != nil {
+		// A failed stat can hide an alias but does not by itself prevent output.
+		return nil
 	}
 	d.info = info
 	return d.checkOutput(path, resolved)

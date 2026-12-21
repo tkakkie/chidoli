@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -76,6 +77,10 @@ func openRecordOutputWith(path string, open func(string, int, os.FileMode) (*os.
 	// record can remove its file without removing the symlink.
 	if resolved, err := resolvePath(path); err == nil {
 		createFlags := flags | os.O_CREATE | os.O_EXCL
+		if runtime.GOOS == "darwin" {
+			// fstat needs a readable descriptor when an inherited ACL denies reading the file status.
+			createFlags = os.O_RDWR | syscall.O_NONBLOCK | os.O_CREATE | os.O_EXCL
+		}
 		f, err = open(resolved, createFlags, 0666)
 		if errors.Is(err, os.ErrExist) {
 			f, err = open(path, flags, 0)
