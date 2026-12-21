@@ -708,8 +708,8 @@ func TestExtractRatiosRefusals(t *testing.T) {
 		unchecked float64
 		wantSub   string
 	}{
-		{"checked zero", 0, 100, "checked=0"},
-		{"checked negative", -5, 100, "checked=-5"},
+		{"checked zero", 0, 100, "(checked=0"},
+		{"checked negative", -5, 100, "(checked=-5"},
 		{"unchecked zero", 100, 0, "unchecked=0"},
 		{"unchecked negative", 100, -5, "unchecked=-5"},
 	}

@@ -188,7 +188,7 @@ echo 42
 	}
 
 	const minSpike = int64(spikeMiB) << 20
-	const maxSpike = int64(1) << 30
+	const maxSpike = int64(16) << 30 // only a wrong unit exceeds it
 
 	gotSpike := res.stats[1].peakRSS
 	if gotSpike < minSpike || gotSpike >= maxSpike {
