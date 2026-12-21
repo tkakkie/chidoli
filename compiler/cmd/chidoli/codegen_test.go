@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -113,6 +114,57 @@ func TestIntegerCodegenLimits(t *testing.T) {
 				runProgram(t, source.String()+"}\n", "", "")
 			})
 		}
+	}
+}
+
+// Rules 14.4–14.6. GCC 15.2 can warn when it folds a narrowed product
+// involving a static const operand.
+func TestWrappingMulConstantOperands(t *testing.T) {
+	const source = `let g: %[1]s = %[2]s
+
+fn main() {
+    print(wrapping_mul(%[3]s, g))
+    print(wrapping_mul(g, %[4]s))
+}
+`
+	product := regexp.MustCompile(`\(\(uint64_t\)chdt_[0-9a-z]+ \* \(uint64_t\)`)
+	for _, tc := range []struct {
+		typ, global, left, right, output string
+	}{
+		{"i8", "127", "-128", "127", "-128\n1\n"},
+		{"i16", "32767", "-32768", "32767", "-32768\n1\n"},
+		{"i32", "42", "-2147483648", "2147483647", "0\n-42\n"},
+		{"i64", "9223372036854775807", "-9223372036854775808", "9223372036854775807", "-9223372036854775808\n1\n"},
+		{"u8", "255", "254", "255", "2\n1\n"},
+		{"u16", "65535", "65534", "65535", "2\n1\n"},
+		{"u32", "4294967295", "4294967294", "4294967295", "2\n1\n"},
+		{"u64", "18446744073709551615", "18446744073709551614", "18446744073709551615", "2\n1\n"},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			dir := t.TempDir()
+			path, cFile, exe := filepath.Join(dir, "source.chi"), filepath.Join(dir, "source.c"), filepath.Join(dir, "program")
+			input := fmt.Sprintf(source, tc.typ, tc.global, tc.left, tc.right)
+			if err := os.WriteFile(path, []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			if code := run([]string{"build", path, "-o", exe, "--emit-c", cFile}, &stderr); code != 0 || stderr.Len() != 0 {
+				t.Fatalf("build returned %d, stderr = %q", code, stderr.String())
+			}
+			emitted, err := os.ReadFile(cFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if matches := product.FindAll(emitted, -1); len(matches) != 2 {
+				t.Errorf("found %d uint64_t products with a temporary first operand, want 2", len(matches))
+			}
+			cmd := exec.Command(exe)
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil || string(out) != tc.output || stderr.Len() != 0 {
+				t.Errorf("run returned %v, stdout = %q, stderr = %q, want stdout %q and empty stderr", err, out, stderr.String(), tc.output)
+			}
+		})
 	}
 }
 
