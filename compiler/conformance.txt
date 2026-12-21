@@ -646,7 +646,12 @@ v0.0.4/05/size_limit_ok_or_over.chi
 v0.0.4/05/size_limit_option_over.chi
 v0.0.4/05/size_limit_option_wide_over.chi
 v0.0.4/05/size_limit_padding_exceeded.chi
+v0.0.4/05/size_limit_pool_get_option_exact_valid.chi
 v0.0.4/05/size_limit_pool_get_option_over_e4012.chi
+v0.0.4/05/size_limit_pool_remove_option_exact_valid.chi
+v0.0.4/05/size_limit_pool_remove_option_over_e4012.chi
+v0.0.4/05/size_limit_pool_set_option_exact_valid.chi
+v0.0.4/05/size_limit_pool_set_option_over_e4012.chi
 v0.0.4/05/size_limit_result_err_over.chi
 v0.0.4/05/size_limit_result_ok_over.chi
 v0.0.4/05/size_limit_some_over.chi
