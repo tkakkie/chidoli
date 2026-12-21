@@ -20,7 +20,9 @@ before their release.
 An issue, "Held-back tests of v0.0.5", is opened before the first new program
 is written. It has the **status** of the store, a number and a checksum, and
 names no program. Its newest App comment that begins `Status:` counts, the
-first being `Status: 0 -`. Every command but `pick` gets that status, or, for
+first being `Status: 0 -`: no program is held back, and there is no store.
+That is a status like any other: it stays when a run writes no program that
+the rule picks, and it is recorded, given to Codex runs, and released. Every command but `pick` gets that status, or, for
 `clear` and a second `take`, the one just printed and recorded.
 
 This is the one exception to [Checkpoints](workflow.md#checkpoints), which
@@ -61,26 +63,35 @@ round reads is `diff -ruN <before> <after>` of two directories of the store,
 each named after its status; the first `<before>` is an empty directory. The
 diff stays in the session's scratch directory.
 
-- After each round an App comment on the issue begins `Reviewed: <status>`,
-  naming the status whose directory was `<after>`, with the round, the counts
-  of its findings and its `Tally:` lines, and names no program. Whatever came
-  after the last `Reviewed:` is pending, and the next session goes on there.
+- After each round an App comment on the issue begins
+  `Reviewed: <status>; open: <n>`, naming the status whose directory was
+  `<after>`, with the round and its `Tally:` lines, and names no program. A
+  finding is open until it is answered as on a pull request: fixed in the
+  store and that fix checked, or *won't fix* with the reason. One that is to
+  become an *issue* waits for the release, as the issue would name the
+  program, and stays open. The findings themselves stay in the store's
+  neighbour directory `notes`, beside `v0.0.5`, which no Codex run can read.
+- When an answer closes a finding without a new round, a new comment
+  `Reviewed: <status>; open: <n>` says so. Whatever came after the last one
+  is pending, and the next session goes on there.
 - A program that must change is changed in a **throwaway worktree**:
   detached, made for this, filled by `give`, never committed from, and
   removed at the end. Antigravity changes it, or Claude Code if it is a nit.
   `correct` then makes the new store, its status is recorded, and round 2
   reads the difference. Fixes after round 2 are checked by Claude Code, whose
-  `Reviewed:` comment says so.
+  `Reviewed:` comment says so. A disagreement that is left after round 2 goes
+  to the maintainer as always, without naming the program.
 - Codex's review, which tier H asks for on `test/`, comes after the release,
   in the pull request that brings the programs.
 
 ## Before each run of Codex
 
-While the store exists, `scripts/run-agent.sh` runs Codex, for any task, only
-with the recorded status in `CHIDOLI_HELD_BACK_STATUS`. It runs `check`
-first, which passes only if the store has that status, this very run could
-not read it, and its worktree has no copy of a program. A status without a
-store fails too: the store is lost. If it fails, Codex does not run (exit 5),
+From the opening of the issue to its `Released:`, Claude Code gives every run
+of Codex, for any task, the recorded status in `CHIDOLI_HELD_BACK_STATUS`,
+`0 -` too. `scripts/run-agent.sh` runs `check` first, which passes only if
+the store has that status, this very run could not read it, and its worktree
+has no copy of a program; for `0 -`, only if there is no store. While there
+is a store, a run without a status is refused as well. If the check fails, Codex does not run (exit 5),
 the experiment stops, and the maintainer is told in the issue, with
 `needs-human`.
 
@@ -88,21 +99,37 @@ the experiment stops, and the maintainer is told in the issue, with
 
 When the compiler passes every other program of the version, and before the
 search for holes ([the loop](workflow.md#the-loop-for-one-version), step 4),
-and once the last `Reviewed:` names the status that is recorded:
+and once the last `Reviewed:` names the recorded status with `open: 0`:
 
-1. In a throwaway worktree of `main`, `give` copies the programs, and
+1. **Run.** In a throwaway worktree of `main`, `give` copies the programs, and
    Claude Code adds all of them to `compiler/conformance.txt` and the run and
-   stop tests among them to `interp/conformance.txt`. `go test ./tests` then
-   runs each one and reports each that fails. The issue records how many were
-   held back and which failed, before any fix. Then the directory `v0.0.5` of
-   the store is renamed to `v0.0.5.released`, the issue says `Released`, and
-   Codex runs without a status again.
-2. For each failure Claude Code rules, as arbiter, whether it is a fault of
+   stop tests among them to `interp/conformance.txt`. The compiler, the
+   interpreter and the programs are agents' work, so the tests run in the
+   sandbox, as every check of it does, from the main checkout:
+
+   ```sh
+   scripts/isolate.sh check <worktree> -- sh -c 'cd "$0" && go test -count=1 ./tests' <worktree>
+   ```
+
+   They run each program and report each that fails. Never run them outside
+   it. With the status `0 -` there is nothing to run.
+2. **Record.** An App comment that begins `Result: <status>` says how many
+   were held back and how many failed, before any fix. It names no program.
+3. **Release.** `release` renames the directory of the store, and an App
+   comment that begins `Released: <status>` ends the holding back: from then
+   on Codex runs without a status, and programs may be named.
+4. For each failure Claude Code rules, as arbiter, whether it is a fault of
    the compiler, a wrong test or a gap in the specification, and counts the
    distinct faults.
-3. The programs then go through ordinary `test/` pull requests, with the
-   interpreter's list, and the fixes and the compiler's list through `impl/`
-   ones. Nothing merges with a failing check. Once all of them are on
-   `main`, the store is removed.
+5. The programs, now in `v0.0.5.released`, then go through ordinary `test/`
+   pull requests, with the interpreter's list, and the fixes and the
+   compiler's list through `impl/` ones. Nothing merges with a failing check.
+   Once all of them are on `main`, that directory and `notes` are removed.
+
+**If it is interrupted**, the comments say where to go on. Without a
+`Result:` for the recorded status, from 1. With it and without `Released:`,
+from 3: `release` with the same status passes also when the store is renamed
+already, and until `Released:` is there, every run of Codex with the status
+is refused rather than started. With `Released:`, from 4.
 
 The acceptance requires every program, as always.

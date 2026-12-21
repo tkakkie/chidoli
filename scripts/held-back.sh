@@ -16,11 +16,16 @@
 #       worktree and output directory, or a review of this checkout
 #   scripts/held-back.sh give <number> <checksum> <worktree>
 #       checks the same, then copies the programs into the worktree
+#   scripts/held-back.sh release <number> <checksum>
+#       ends the holding back: renames the store to v0.0.5.released, after
+#       which every command but this one and pick refuses
 # <number> <checksum> is the last recorded status ("0 -" at first): the
 # number of programs and a checksum of their paths and bytes. Each status has
 # a directory of its own in the store, which is never changed. Every command
 # with a status verifies it first, so a lost or changed program is noticed,
-# and a command that was interrupted is run again with the same status.
+# and a command that was interrupted is run again with the same status, also
+# release, which then finds the store renamed. With "0 -", check passes only
+# if there is no store.
 # The rule: a program tests/v0.0.5/<chapter>/<name>.chi that is not in HEAD,
 # and that v0.0.4 had not under the same chapter and name, is held back if
 # the first eight hexadecimal digits of the SHA-256 of its path, from tests/
@@ -36,9 +41,10 @@ version=v0.0.5
 # The tests of v0.0.4 as it was accepted; main may drop them later.
 before=107f8cfc4a17f83df88ceb69ff624a9264b0f484:tests/v0.0.4
 root="$HOME/.local/state/chidoli/held-back/$version"
+released="$root.released"
 
 here="$(cd "$(dirname "$0")" && pwd -P)"
-usage() { sed -n '5,18p' "$0" >&2; exit 2; }
+usage() { sed -n '5,21p' "$0" >&2; exit 2; }
 die() { echo "held-back.sh: $1" >&2; exit 1; }
 sum() { shasum -a 256 | cut -d ' ' -f 1; }
 
@@ -71,10 +77,17 @@ status_of() {
 # which must hold exactly that; it is not there for "0 -".
 recorded() {
   local now
-  [ "$1 $2" = "0 -" ] || [[ "$1 $2" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || usage
   store="$root/$1-$2"
   now=$(status_of "$store") || die "the store cannot be read"
   [ "$now" = "$1 $2" ] || die "the store has not the status \"$1 $2\" but \"$now\""
+}
+
+# none: no status has a directory in the store.
+none() {
+  local d
+  for d in "$root"/[1-9]*-*; do
+    [ ! -e "$d" ] || die "the recorded status is \"0 -\", but there is a store: ${d##*/}"
+  done
 }
 
 # pick <worktree>: the rule at the top.
@@ -93,11 +106,15 @@ pick() {
   done <<< "$list"
 }
 
-# hidden [<review|write> <worktree> <out-dir>]: the sandbox of such a Codex
+# hidden (<review|write> <worktree> <out-dir>, or nothing): the sandbox of such a Codex
 # run refuses to read the first program and to list the store, while it
 # reads the worktree, which has no copy of a program itself.
 hidden() {
-  local mode="${1:-review}" tree="${2:-$here/..}" out="${3:-}" made="" first f st=0
+  local mode=review tree="$here/.." out="" made="" first f st=0
+  if [ $# -gt 0 ]; then
+    [ $# -eq 3 ] && [ -d "$2" ] && [ -d "$3" ] || die "no such run: $*"
+    mode="$1" tree="$2" out="$3"
+  fi
   first=$(files "$store" | sed -n 1p)
   [ -n "$first" ] || die "the store is empty"
   if [ $# -gt 0 ]; then
@@ -182,32 +199,63 @@ give() {
 
 new=""
 trap '[ -z "$new" ] || rm -rf "$new"' EXIT
+# release: a rename, so it is done or not; run again, it only verifies.
+release() {
+  if [ -e "$released" ] || [ -L "$released" ]; then
+    [ ! -e "$root" ] || die "there are a store and a released one"
+    root="$released"
+  fi
+  recorded "$1" "$2"
+  [ "$1" != 0 ] || none
+  if [ "$root" != "$released" ]; then
+    if [ -e "$root" ]; then mv "$root" "$released"; else mkdir -p "$released"; fi
+  fi
+  echo "The store of the status $1 $2 is released."
+}
+
 [ $# -ge 1 ] || usage
 command="$1"
 shift
 case "$command $#" in
   "pick 1") worktree="$1" ;;
-  "check 2" | "check 5") worktree="" ;;
+  "check 2" | "check 5" | "release 2") worktree="" ;;
   "take 3" | "correct 3" | "clear 3" | "give 3") worktree="$3" ;;
   *) usage ;;
 esac
+[ "$command" = pick ] || [ "$1 $2" = "0 -" ] || [[ "$1 $2" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || usage
+if [ $# -eq 5 ] && [ "$3" != review ] && [ "$3" != write ]; then usage; fi
 if [ -n "$worktree" ]; then
   worktree=$(cd "$worktree" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || die "$worktree is not a worktree"
-elif [ "$command" != check ]; then
+elif [ "$command" != check ] && [ "$command" != release ]; then
   usage
 fi
-[ "$command" = pick ] || recorded "$1" "$2"
+case "$command" in
+  pick) ;;
+  release) release "$1" "$2"; exit 0 ;;
+  *)
+    [ ! -e "$released" ] && [ ! -L "$released" ] || die "the store is released; see \"The release\" in docs/held-back-tests.md"
+    recorded "$1" "$2"
+    ;;
+esac
 case "$command" in
   pick) pick "$worktree" ;;
   take | correct) take "$worktree" "$command" ;;
   clear) clear "$worktree" ;;
   check)
+    run=()
     if [ $# -eq 5 ]; then
-      case "$3" in review | write) ;; *) usage ;; esac
-      hidden "$3" "$(cd "$4" && pwd -P)" "$(cd "$5" && pwd -P)"
-    else
-      hidden
+      # Checked one by one: a path that is wrong must not become a default.
+      tree=$(cd "$4" 2>/dev/null && pwd -P) || die "$4 is not a directory"
+      out=$(cd "$5" 2>/dev/null && pwd -P) || die "$5 is not a directory"
+      [ -n "$4" ] && [ -n "$5" ] || die "an empty path"
+      run=("$3" "$tree" "$out")
     fi
+    if [ "$1" = 0 ]; then
+      none
+      echo "No program is held back."
+      exit 0
+    fi
+    hidden ${run[@]+"${run[@]}"}
     echo "The store is as recorded, and a Codex run cannot read it."
     ;;
   give)

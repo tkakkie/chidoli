@@ -1393,7 +1393,8 @@ hq add "${hp[0]}"
 expect 1 "held-back: pick refuses a staged program" H pick "$hb/w"
 expect 1 "held-back: take refuses a staged program" H take 0 - "$hb/w"
 hq reset
-expect 1 "held-back: check refuses an empty store" H check 0 -
+expect 0 "held-back: check passes with \"0 -\" and no store" H check 0 -
+expect 1 "held-back: give refuses an empty store" H give 0 - "$hb/w"
 echo "${hp[0]#tests/}" >> "$hb/w/interp/conformance.txt"
 expect 1 "held-back: take refuses a program that a list names" H take 0 - "$hb/w"
 hq checkout interp/conformance.txt
@@ -1417,6 +1418,16 @@ rm "$hb/w/${hp[0]}" # as an interrupted clear left it
 expect 0 "held-back: clear" H clear $h1 "$hb/w"
 [ -z "$(H pick "$hb/w")" ] && [ ! -e "$hb/w/${hp[1]}" ] && [ -f "$hb/w/$hout" ] && [ -f "$hb/w/$hold" ] && [ -f "$hb/w/$htracked" ] && ok "held-back: clear removes exactly those" || bad "held-back: clear removes exactly those"
 expect 0 "held-back: check passes" H check $h1
+expect 1 "held-back: check refuses \"0 -\" beside a store" H check 0 -
+expect 1 "held-back: release refuses \"0 -\" beside a store" H release 0 -
+for ho in "$hb/none $hb" "$hb/w $hb/none" "$hb/prompt0 $hb" "$hb/w $hb/prompt0"; do
+  echo x > "$hb/prompt0"
+  expect 1 "held-back: check refuses a path that is no directory (${ho//"$hb"/})" H check $h1 review $ho
+done
+expect 1 "held-back: check refuses an empty worktree path" H check $h1 review "" "$hb"
+expect 1 "held-back: check refuses an empty output path" H check $h1 write "$hb/w" ""
+expect 1 "held-back: check refuses such a path with \"0 -\" too" env HOME="$hb/nohome" "$hb/scripts/held-back.sh" check 0 - review "$hb/none" "$hb"
+expect 0 "held-back: check passes with real paths" H check $h1 review "$hb/w" "$hb"
 expect 1 "held-back: check refuses another number" H check 3 "${h1#* }"
 expect 1 "held-back: check refuses another checksum" H check 2 "$hz"
 for ho in file list; do
@@ -1493,7 +1504,7 @@ for hmode in review write; do
   hno "a second line" CHIDOLI_HELD_BACK_STATUS="$h2"$'\n'"$h1"
   hno "a status that the store has not" CHIDOLI_HELD_BACK_STATUS="3 $hz"
   hno "half a status" CHIDOLI_HELD_BACK_STATUS=2
-  hno "the status of an empty store" CHIDOLI_HELD_BACK_STATUS="0 -"
+  hno "the status \"0 -\" beside a store" CHIDOLI_HELD_BACK_STATUS="0 -"
   hno "it can read the store" CHIDOLI_HELD_BACK_STATUS="$h2" OPEN=file
   mkdir -p "$hb/run/${hp[0]%/*}"; echo x > "$hb/run/${hp[0]}"
   hno "its worktree has a program" CHIDOLI_HELD_BACK_STATUS="$h2"
@@ -1503,6 +1514,7 @@ for hmode in review write; do
   hran agy && ok "held-back: another agent needs none, $hmode" || bad "held-back: another agent needs none, $hmode"
   mv "$hs" "$hb/away"
   hno "the store is lost" CHIDOLI_HELD_BACK_STATUS="$h2"
+  hran codex CHIDOLI_HELD_BACK_STATUS="0 -" && ok "held-back: a Codex run with the status \"0 -\", $hmode" || bad "held-back: a Codex run with the status \"0 -\", $hmode"
   hran codex && ok "held-back: nor does Codex without a store, $hmode" || bad "held-back: nor does Codex without a store, $hmode"
   mv "$hb/away" "$hs"
 done
@@ -1543,11 +1555,37 @@ if [ "$(uname -s)" = Darwin ]; then
   done
   rm -rf "$beside"
 fi
+# The release, last. It is run again as after an interruption.
+expect 1 "held-back: release refuses another status" H release 3 "$hz"
+[ -d "$hs" ] && [ ! -e "$hs.released" ] && ok "held-back: a refused release renames nothing" || bad "held-back: a refused release renames nothing"
+mkdir "$hb/rbin"; printf '#!/bin/sh\ncase "$*" in *.released) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$hb/rbin/mv"; chmod +x "$hb/rbin/mv"
+expect 1 "held-back: a release that stops before the rename" env HOME="$hb/home" PATH="$hb/rbin:$PATH" "$hb/scripts/held-back.sh" release $h2
+expect 0 "held-back: the store is as before it" H check $h2
+expect 0 "held-back: release" H release $h2
+[ ! -e "$hs" ] && [ "$(cat "$hs.released/${h2/ /-}/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: the store is renamed" || bad "held-back: the store is renamed"
+expect 0 "held-back: release, run again" H release $h2
+expect 1 "held-back: release, run again with another status" H release 3 "$hz"
+expect 1 "held-back: release, run again with \"0 -\"" H release 0 -
+for ha in "check $h2" "check 0 -" "take 0 - $hb/w" "correct $h2 $hb/w" "clear $h2 $hb/w" "give $h2 $hb/w"; do
+  expect 1 "held-back: ${ha%% *} refuses a released store" H $ha
+done
+[ ! -e "$hs" ] && ok "held-back: and none makes a new one" || bad "held-back: and none makes a new one"
+hmode=review
+hno "released, and the old status" CHIDOLI_HELD_BACK_STATUS="$h2"
+hno "released, and the status \"0 -\"" CHIDOLI_HELD_BACK_STATUS="0 -"
+hran codex && ok "held-back: a Codex run without a status after the release" || bad "held-back: a Codex run without a status after the release"
+mkdir "$hs"
+expect 1 "held-back: release refuses a store beside a released one" H release $h2
+rmdir "$hs"
+H0() { HOME="$hb/home0" "$hb/scripts/held-back.sh" "$@"; }
+expect 0 "held-back: release with nothing held back" H0 release 0 -
+expect 0 "held-back: and again" H0 release 0 -
+expect 1 "held-back: and then no take" H0 take 0 - "$hb/w"
 for ha in pick "take 0 -" "correct 0 -" "clear 0 -" "give $h2"; do
   expect 1 "held-back: not a worktree (${ha%% *})" H $ha /dev/null
   expect 2 "held-back: no worktree (${ha%% *})" H $ha
 done
-for ha in "" drop status "check 2" "check 2 x" "check $h2 other $hb/w $hb" "check $h2 review $hb/w" "check 0 $hz" "check 02 $hz"; do
+for ha in "" drop status release "release 0" "release 2 x" "check 2" "check 2 x" "check $h2 other $hb/w $hb" "check $h2 review $hb/w" "check 0 $hz" "check 02 $hz"; do
   expect 2 "held-back: usage ($ha)" H $ha
 done
 
