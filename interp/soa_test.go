@@ -97,9 +97,9 @@ func TestSoaLayout(t *testing.T) {
 			wantOffsets: []int64{0, 1},
 		},
 		{
-			name:        "nested_3",
-			elem:        nested,
-			length:      3,
+			name:   "nested_3",
+			elem:   nested,
+			length: 3,
 			// flag: 0..3 (align 1)
 			// vec (size 12, align 4): 4..40
 			// opt (Option[u8]: size 8, align 4): 40..64
@@ -287,6 +287,7 @@ fn main() {
 			wantOut: "17\n",
 		},
 		{
+			// E5009 by 21.4; only the byte watch accepts it.
 			name: "mut_field_and_read_other_element",
 			src: `struct Pair {
     x: i32
@@ -684,4 +685,231 @@ fn main() {
 			}
 		})
 	}
+}
+
+func TestSoaPlaceBoundWatch(t *testing.T) {
+	t.Parallel()
+
+	rejected := []struct {
+		name    string
+		src     string
+		wantMsg string
+	}{
+		{
+			name: "read_list_soa_elem_after_clear",
+			src: `struct Tile {
+    kind: u8
+    links: [2]u16
+}
+
+fn reset(l: mut List[soa [2]Tile]) -> i64 {
+    clear(mut l)
+    return 0
+}
+
+fn main() {
+    arena a(128) {
+        var xs: List[soa [2]Tile] = alloc_list(mut a, 4)
+        append(mut xs, zeroed())
+        print(xs[0][1].links[reset(mut xs)])
+    }
+}
+`,
+			wantMsg: "access to list element 0 past length 0",
+		},
+		{
+			name: "assign_list_soa_elem_after_clear",
+			src: `struct Tile {
+    kind: u8
+    links: [2]u16
+}
+
+fn reset(l: mut List[soa [2]Tile]) -> u8 {
+    clear(mut l)
+    return 7
+}
+
+fn main() {
+    arena a(128) {
+        var xs: List[soa [2]Tile] = alloc_list(mut a, 4)
+        append(mut xs, zeroed())
+        xs[0][1].kind = reset(mut xs)
+    }
+}
+`,
+			wantMsg: "assignment to list element 0 past length 0",
+		},
+		{
+			name: "read_pool_soa_elem_after_remove",
+			src: `struct Tile {
+    kind: u8
+    links: [2]u16
+}
+
+fn drop_row(p: mut Pool[soa [2]Tile], h: Handle[soa [2]Tile]) -> i64 {
+    let gone = remove(mut p, h)
+    return 0
+}
+
+fn main() {
+    arena a(256) {
+        var p: Pool[soa [2]Tile] = alloc_pool(mut a, 4)
+        let h = insert(mut p, zeroed())
+        print(p.rows[0][1].links[drop_row(mut p, h)])
+    }
+}
+`,
+			wantMsg: "access to pool row 0 past length 0",
+		},
+		{
+			name: "assign_pool_soa_elem_after_remove",
+			src: `struct Tile {
+    kind: u8
+    links: [2]u16
+}
+
+fn drop_row(p: mut Pool[soa [2]Tile], h: Handle[soa [2]Tile]) -> u8 {
+    let gone = remove(mut p, h)
+    return 7
+}
+
+fn main() {
+    arena a(256) {
+        var p: Pool[soa [2]Tile] = alloc_pool(mut a, 4)
+        let h = insert(mut p, zeroed())
+        p.rows[0][1].kind = drop_row(mut p, h)
+    }
+}
+`,
+			wantMsg: "assignment to pool row 0 past length 0",
+		},
+	}
+
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal || stop.Msg != tc.wantMsg {
+				t.Fatalf("got stop=%+v, want IsInternal=true with Msg=%q", stop, tc.wantMsg)
+			}
+		})
+	}
+}
+
+func TestSoaClosedArenaAndUninitSliceWatch(t *testing.T) {
+	t.Parallel()
+
+	tile := ComputeStructLayout("Tile", []StructField{
+		{Name: "kind", Type: TypeU8},
+		{Name: "height", Type: TypeF32},
+		{Name: "links", Type: NewArrayType(TypeU16, 2)},
+	})
+	soa2 := NewSoaArrayType(tile, 2)
+	soaSlice := NewSoaSliceType(tile)
+
+	t.Run("uninit_soa_slice_len", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Tile {
+    kind: u8
+    height: f32
+}
+
+fn main() {
+    var tiles: soa []Tile
+    print(tiles.len)
+}
+`
+		_, stop, _ := runCollect(t, src)
+		if stop == nil || !stop.IsInternal || stop.Msg != "access through uninitialized column slice" {
+			t.Fatalf("got stop=%+v, want uninitialized column slice", stop)
+		}
+	})
+
+	t.Run("uninit_soa_slice_index", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Tile {
+    kind: u8
+    height: f32
+}
+
+fn main() {
+    var tiles: soa []Tile
+    print(tiles[0].kind)
+}
+`
+		_, stop, _ := runCollect(t, src)
+		if stop == nil || !stop.IsInternal || stop.Msg != "access through uninitialized column slice" {
+			t.Fatalf("got stop=%+v, want uninitialized column slice", stop)
+		}
+	})
+
+	t.Run("uninit_soa_slice_borrow", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Tile {
+    kind: u8
+    height: f32
+}
+
+fn show(ts: ref soa []Tile) {
+    print(ts.len)
+}
+
+fn main() {
+    var tiles: soa []Tile
+    show(tiles)
+}
+`
+		_, stop, _ := runCollect(t, src)
+		if stop == nil || !stop.IsInternal || stop.Msg != "access through uninitialized column slice" {
+			t.Fatalf("got stop=%+v, want uninitialized column slice", stop)
+		}
+	})
+
+	ar := &arenaObj{closed: true}
+	mem := &memObj{arena: ar, buf: make([]byte, soa2.Size)}
+	sv := &soaSliceView{
+		mem:        mem,
+		off:        0,
+		length:     2,
+		elemType:   tile,
+		colOffsets: soa2.ColOffsets,
+		totalSize:  soa2.Size,
+	}
+
+	t.Run("closed_arena_checkRef_soa_slice", func(t *testing.T) {
+		t.Parallel()
+		expectInternal(t, "checkRef/TySoaSlice/closed_arena", "access through closed arena", func() {
+			checkRef(TySoaSlice, sv)
+		})
+	})
+
+	t.Run("closed_arena_read_soa_elem", func(t *testing.T) {
+		t.Parallel()
+		ev := &evaluator{}
+		ev.pushPlace(placeRef{mem: mem, off: 0, typ: tile, soaColOffs: soa2.ColOffsets, soaIndex: 0})
+		expectInternal(t, "opReadPlace/soa_elem/closed_arena", "access through closed arena", func() {
+			runVMCode(ev, []instr{
+				{op: opReadPlace},
+				{op: opReturnVoid},
+			})
+		})
+	})
+
+	t.Run("closed_arena_borrow_soa_array_as_slice", func(t *testing.T) {
+		t.Parallel()
+		ev := &evaluator{}
+		p := placeRef{mem: mem, off: 0, typ: soa2}
+		expectInternal(t, "makeBorrow/soa_array/closed_arena", "access through closed arena", func() {
+			ev.makeBorrow(p, soaSlice, false)
+		})
+	})
+
+	t.Run("closed_arena_borrow_soa_slice", func(t *testing.T) {
+		t.Parallel()
+		ev := &evaluator{}
+		p := placeRef{typ: soaSlice, ref: sv}
+		expectInternal(t, "makeBorrow/soa_slice/closed_arena", "access through closed arena", func() {
+			ev.makeBorrow(p, soaSlice, false)
+		})
+	})
 }

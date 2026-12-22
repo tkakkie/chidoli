@@ -15,6 +15,11 @@
 // 30
 // 0
 // 1
+// 0
+// 40
+// 0
+// 3
+// 4
 // end
 struct Tile {
     kind: u8
@@ -76,5 +81,19 @@ fn main() {
         var w1: soa []Wide = alloc_filled(mut full, z, make_wide(30))
         print(w1.len)
         print(pad[0])
+    }
+
+    // Zero-length allocation of an align-8 type leaves used at 1 (no alignment bump).
+    arena keep(2) {
+        var b0: []u8 = alloc_zeroed(mut keep, 1)
+        var w0: soa []Wide = alloc_zeroed(mut keep, z)
+        print(w0.len)
+        var w1: soa []Wide = alloc_filled(mut keep, z, make_wide(40))
+        print(w1.len)
+        var b1: []u8 = alloc_zeroed(mut keep, 1)
+        b0[0] = 3
+        b1[0] = 4
+        print(b0[0])
+        print(b1[0])
     }
 }

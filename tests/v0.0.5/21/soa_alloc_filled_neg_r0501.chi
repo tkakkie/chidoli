@@ -1,15 +1,23 @@
 // rule: 21.6, 10.5, 11.2
-// expect: stop R0501 line 12 column 33
+// expect: stop R0501 line 20 column 33
+// stdout:
+// 1
+// end
 struct Tile {
     kind: u8
     height: f32
     links: [2]u16
 }
 
+fn make_tile() -> Tile {
+    print(1)
+    return zeroed()
+}
+
 fn main() {
     let n: i64 = clock_ns() - 1
     arena a(64) {
-        var tiles: soa []Tile = alloc_filled(mut a, n, zeroed())
+        var tiles: soa []Tile = alloc_filled(mut a, n, make_tile())
         print(tiles.len)
     }
 }

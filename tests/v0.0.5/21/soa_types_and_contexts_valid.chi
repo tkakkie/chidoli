@@ -44,7 +44,7 @@ let c_copy: soa [2]Tile = copy(c_tiles)
 fn make() -> soa [4]Tile {
     var out: soa [4]Tile = zeroed()
     out[3].kind = 9
-    return out
+    return copy(out)
 }
 
 fn take_val(ts: soa [2]Tile) -> u8 {
@@ -79,7 +79,7 @@ fn main() {
     print(grid[2][7].kind)
 
     let opt: Option[soa [2]Tile] = Some(copy(c_tiles))
-    match opt {
+    match copy(opt) {
         Some(ts) {
             print(ts.len)
         }
@@ -92,7 +92,7 @@ fn main() {
     print(made[3].kind)
 
     let layer = Layer.Tiles(copy(c_copy))
-    match layer {
+    match copy(layer) {
         Layer.Empty {
             print(0)
         }

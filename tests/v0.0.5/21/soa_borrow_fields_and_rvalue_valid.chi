@@ -44,7 +44,7 @@ fn bump(link: mut u16) {
 fn make() -> soa [4]Tile {
     var out: soa [4]Tile = zeroed()
     out[0].kind = 7
-    return out
+    return copy(out)
 }
 
 fn show(t: ref Tile) {
