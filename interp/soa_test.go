@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -119,8 +120,12 @@ func TestSoaLayout(t *testing.T) {
 				t.Errorf("size/align = (%d, %d), want (%d, %d)",
 					got.Size, got.Align, tc.wantSize, tc.wantAlign)
 			}
-			if !slices.Equal(got.ColOffsets, tc.wantOffsets) {
-				t.Errorf("ColOffsets = %v, want %v", got.ColOffsets, tc.wantOffsets)
+			gotOffsets := make([]int64, len(tc.elem.Fields))
+			for i := range tc.elem.Fields {
+				gotOffsets[i] = got.Elem.SoaColOffset(got.Len, i)
+			}
+			if !slices.Equal(gotOffsets, tc.wantOffsets) {
+				t.Errorf("SoaColOffset = %v, want %v", gotOffsets, tc.wantOffsets)
 			}
 		})
 	}
@@ -906,12 +911,11 @@ fn main() {
 	ar := &arenaObj{closed: true}
 	mem := &memObj{arena: ar, buf: make([]byte, soa2.Size)}
 	sv := &soaSliceView{
-		mem:        mem,
-		off:        0,
-		length:     2,
-		elemType:   tile,
-		colOffsets: soa2.ColOffsets,
-		totalSize:  soa2.Size,
+		mem:       mem,
+		off:       0,
+		length:    2,
+		elemType:  tile,
+		totalSize: soa2.Size,
 	}
 
 	t.Run("closed_arena_checkRef_soa_slice", func(t *testing.T) {
@@ -924,7 +928,7 @@ fn main() {
 	t.Run("closed_arena_read_soa_elem", func(t *testing.T) {
 		t.Parallel()
 		ev := &evaluator{}
-		ev.pushPlace(placeRef{mem: mem, off: 0, typ: tile, soaColOffs: soa2.ColOffsets, soaIndex: 0})
+		ev.pushPlace(placeRef{mem: mem, off: 0, typ: tile, soaLen: soa2.Len, soaIndex: 0})
 		expectInternal(t, "opReadPlace/soa_elem/closed_arena", "access through closed arena", func() {
 			runVMCode(ev, []instr{
 				{op: opReadPlace},
@@ -949,5 +953,637 @@ fn main() {
 		expectInternal(t, "makeBorrow/soa_slice/closed_arena", "access through closed arena", func() {
 			ev.makeBorrow(p, soaSlice, false)
 		})
+	})
+}
+
+func TestSoaLayoutMatchesSpec212(t *testing.T) {
+	t.Parallel()
+
+	inner3 := ComputeStructLayout("Inner3", []StructField{
+		{Name: "a", Type: TypeU8},
+		{Name: "b", Type: TypeU8},
+		{Name: "c", Type: TypeU8},
+	})
+	innerMixed := ComputeStructLayout("InnerMixed", []StructField{
+		{Name: "k", Type: TypeU16},
+		{Name: "v", Type: TypeI64},
+		{Name: "f", Type: TypeBool},
+	})
+
+	structs := []*Type{
+		ComputeStructLayout("Asc", []StructField{
+			{Name: "a", Type: TypeU8},
+			{Name: "b", Type: TypeU16},
+			{Name: "c", Type: TypeI32},
+			{Name: "d", Type: TypeI64},
+		}),
+		ComputeStructLayout("Desc", []StructField{
+			{Name: "a", Type: TypeF64},
+			{Name: "b", Type: TypeF32},
+			{Name: "c", Type: TypeI16},
+			{Name: "d", Type: TypeBool},
+		}),
+		ComputeStructLayout("Interleaved", []StructField{
+			{Name: "a", Type: TypeU8},
+			{Name: "b", Type: TypeI64},
+			{Name: "c", Type: TypeU16},
+			{Name: "d", Type: TypeF32},
+			{Name: "e", Type: TypeU8},
+			{Name: "f", Type: TypeI16},
+			{Name: "g", Type: TypeF64},
+			{Name: "h", Type: TypeBool},
+		}),
+		ComputeStructLayout("NestedAndArrays", []StructField{
+			{Name: "s3", Type: inner3},
+			{Name: "arr2u16", Type: NewArrayType(TypeU16, 3)},
+			{Name: "empty", Type: NewArrayType(TypeI64, 0)},
+			{Name: "sm", Type: innerMixed},
+			{Name: "arr5u8", Type: NewArrayType(TypeU8, 5)},
+			{Name: "vec", Type: TypeVec3},
+			{Name: "tail", Type: TypeU8},
+		}),
+	}
+
+	for _, elem := range structs {
+		t.Run(elem.Name, func(t *testing.T) {
+			t.Parallel()
+			for n := int64(0); n <= 17; n++ {
+				// Direct from 21.2: a struct whose fields are [n]F in order.
+				directFields := make([]StructField, len(elem.Fields))
+				for i, f := range elem.Fields {
+					directFields[i] = StructField{Name: f.Name, Type: NewArrayType(f.Type, n)}
+				}
+				want := ComputeStructLayout("Direct", directFields)
+				got := NewSoaArrayType(elem, n)
+				if got.Size != want.Size || got.Align != want.Align {
+					t.Fatalf("len=%d: size/align = (%d, %d), want (%d, %d)",
+						n, got.Size, got.Align, want.Size, want.Align)
+				}
+				for i := range elem.Fields {
+					if off := elem.SoaColOffset(n, i); off != want.Fields[i].Offset {
+						t.Fatalf("len=%d col %d (%s): offset = %d, want %d",
+							n, i, elem.Fields[i].Name, off, want.Fields[i].Offset)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestSoaLayoutTableCountBounded(t *testing.T) {
+	t.Parallel()
+
+	elem := ComputeStructLayout("Wide", []StructField{
+		{Name: "a", Type: TypeU8},
+		{Name: "b", Type: TypeU16},
+		{Name: "c", Type: TypeF32},
+		{Name: "d", Type: TypeI64},
+		{Name: "e", Type: TypeBool},
+	})
+	if got := elem.soaLayoutTables(); got != 0 {
+		t.Fatalf("initial tables = %d, want 0", got)
+	}
+
+	// Length 0 builds no table.
+	_ = NewSoaArrayType(elem, 0)
+	if got := elem.soaLayoutTables(); got != 0 {
+		t.Fatalf("after len=0 tables = %d, want 0", got)
+	}
+
+	// Many occurrences of the same type build only sizePrefix + one pad table.
+	for range 500 {
+		_ = NewSoaArrayType(elem, 3)
+	}
+	if got := elem.soaLayoutTables(); got != 2 {
+		t.Fatalf("after 500 occurrences of len=3 tables = %d, want 2", got)
+	}
+
+	// All 8 residues build 1 + 7 = 8 tables; further lengths do not grow it.
+	for n := int64(1); n <= 8; n++ {
+		_ = NewSoaArrayType(elem, n)
+	}
+	after8 := elem.soaLayoutTables()
+	if after8 != 8 {
+		t.Fatalf("after lengths 1..8 tables = %d, want 8", after8)
+	}
+	for n := int64(9); n <= 200; n++ {
+		_ = NewSoaArrayType(elem, n)
+	}
+	if got := elem.soaLayoutTables(); got != after8 {
+		t.Fatalf("after lengths 9..200 tables = %d, want %d", got, after8)
+	}
+
+	// Runtime allocations in arenas do not grow the table count.
+	src := `struct Wide {
+    a: u8
+    b: u16
+    c: f32
+    d: i64
+    e: bool
+}
+
+fn touch(p0: ref soa [1]Wide, p1: ref soa [1]Wide, p2: ref soa [1]Wide) -> u8 {
+    return p0[0].a + p1[0].a + p2[0].a
+}
+
+fn main() {
+    var w: soa [1]Wide = filled(Wide{a: 1, b: 2, c: 3.0, d: 4, e: true})
+    print(touch(w, w, w))
+    var total: i64 = 0
+    for n in 0..32 {
+        arena a(4096) {
+            var s: soa []Wide = alloc_filled(mut a, n, Wide{a: 2, b: 3, c: 4.0, d: 5, e: true})
+            total += s.len
+        }
+    }
+    print(total)
+}
+`
+	cp := mustCheck(t, src)
+	wideType := cp.Program.Structs[0].Resolved
+	beforeRun := wideType.soaLayoutTables()
+	if beforeRun != 2 {
+		t.Fatalf("before run tables = %d, want 2 (sizePrefix + pad[1])", beforeRun)
+	}
+	out, stop, _ := runCheckedCollect(cp)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if out != "3\n496\n" {
+		t.Fatalf("got %q, want %q", out, "3\n496\n")
+	}
+	afterRun := wideType.soaLayoutTables()
+	if afterRun != 8 {
+		t.Fatalf("after 32 runtime allocations tables = %d, want 8", afterRun)
+	}
+	// Running again does not build any more tables.
+	out2, stop2, _ := runCheckedCollect(cp)
+	if stop2 != nil || out2 != "3\n496\n" {
+		t.Fatalf("second run: out=%q stop=%+v", out2, stop2)
+	}
+	if got := wideType.soaLayoutTables(); got != afterRun {
+		t.Fatalf("after second run tables = %d, want %d", got, afterRun)
+	}
+}
+
+func TestSoaFilledAndVecCompoundAssign(t *testing.T) {
+	t.Parallel()
+
+	t.Run("filled_and_alloc_filled_mixed_sizes", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Mixed {
+    a: u8
+    b: u16
+    c: f32
+    d: i64
+}
+
+fn main() {
+    let init = Mixed{a: 7, b: 300, c: 1.5, d: 1000000}
+    let arr: soa [5]Mixed = filled(init)
+    print(arr[0].a)
+    print(arr[4].b)
+    print(arr[2].c)
+    print(arr[4].d)
+    arena mem(512) {
+        let sl: soa []Mixed = alloc_filled(mut mem, 7, init)
+        print(sl[0].a)
+        print(sl[6].b)
+        print(sl[3].c)
+        print(sl[6].d)
+    }
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		want := "7\n300\n1.5\n1000000\n7\n300\n1.5\n1000000\n"
+		if out != want {
+			t.Fatalf("got %q, want %q", out, want)
+		}
+	})
+
+	t.Run("compound_assign_whole_soa_vec_elem", func(t *testing.T) {
+		t.Parallel()
+		src := `fn main() {
+    var arr: soa [3]Vec3 = filled(Vec3{x: 1.0, y: 2.0, z: 3.0})
+    arr[1] += Vec3{x: 10.0, y: 20.0, z: 30.0}
+    arr[1] *= 2.0
+    arr[1] -= Vec3{x: 2.0, y: 4.0, z: 6.0}
+    arr[1] /= 2.0
+    print(arr[0].x)
+    print(arr[1].x)
+    print(arr[1].y)
+    print(arr[1].z)
+    print(arr[2].z)
+    arena mem(256) {
+        var sl: soa []Vec2 = alloc_filled(mut mem, 3, Vec2{x: 4.0, y: 6.0})
+        sl[1] += Vec2{x: 2.0, y: 4.0}
+        sl[1] /= 2.0
+        print(sl[0].x)
+        print(sl[1].x)
+        print(sl[1].y)
+        print(sl[2].y)
+    }
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		// arr[1]: (1+10)*2=22, -2=20, /2=10; (2+20)*2=44, -4=40, /2=20; (3+30)*2=66, -6=60, /2=30
+		// sl[1]: (4+2)/2=3; (6+4)/2=5
+		want := "1\n10\n20\n30\n3\n4\n3\n5\n6\n"
+		if out != want {
+			t.Fatalf("got %q, want %q", out, want)
+		}
+	})
+}
+
+func TestSoaPaddedElemReadWriteAndWatch(t *testing.T) {
+	t.Parallel()
+
+	// Rule 21.2, 21.3: Mixed has column paddings (0, 1, 1, 5) at length 5.
+	// Writing a whole element and reading by field checks writeSoaElem;
+	// writing by field and reading a whole element checks readSoaElem.
+	t.Run("whole_and_field_roundtrip_len5", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Mixed {
+    a: u8
+    b: u16
+    c: f32
+    d: i64
+}
+
+fn main() {
+    var arr: soa [5]Mixed = filled(Mixed{a: 1, b: 2, c: 0.5, d: 100})
+    arr[2] = Mixed{a: 11, b: 222, c: 3.5, d: 4444444444}
+    print(arr[2].a)
+    print(arr[2].b)
+    print(arr[2].c)
+    print(arr[2].d)
+    arr[3].a = 55
+    arr[3].b = 666
+    arr[3].c = 7.25
+    arr[3].d = 8888888888
+    let m = arr[3]
+    print(m.a)
+    print(m.b)
+    print(m.c)
+    print(m.d)
+    arena mem(80) {
+        var sl: soa []Mixed = alloc_filled(mut mem, 5, Mixed{a: 1, b: 2, c: 0.5, d: 100})
+        sl[2] = Mixed{a: 12, b: 223, c: 4.5, d: 5555555555}
+        print(sl[2].a)
+        print(sl[2].b)
+        print(sl[2].c)
+        print(sl[2].d)
+        sl[3].a = 56
+        sl[3].b = 667
+        sl[3].c = 8.25
+        sl[3].d = 9999999999
+        let sm = sl[3]
+        print(sm.a)
+        print(sm.b)
+        print(sm.c)
+        print(sm.d)
+    }
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		want := "11\n222\n3.5\n4444444444\n55\n666\n7.25\n8888888888\n12\n223\n4.5\n5555555555\n56\n667\n8.25\n9999999999\n"
+		if out != want {
+			t.Fatalf("got %q, want %q", out, want)
+		}
+	})
+
+	// Rule 21.2, 21.4: checkPlace checks exact byte ranges for every padded column
+	// element at length 5: bytes directly before and after do not conflict, while
+	// every byte of each column element conflicts.
+	// Expected starts from 21.2 for Mixed, length 5, index 2: a = 2, b = 10, c = 24, d = 56.
+	t.Run("checkPlace_padded_column_bytes_len5", func(t *testing.T) {
+		t.Parallel()
+		mixed := ComputeStructLayout("Mixed", []StructField{
+			{Name: "a", Type: TypeU8},
+			{Name: "b", Type: TypeU16},
+			{Name: "c", Type: TypeF32},
+			{Name: "d", Type: TypeI64},
+		})
+		soa5 := NewSoaArrayType(mixed, 5)
+		mem := &memObj{buf: make([]byte, soa5.Size)}
+		p := placeRef{mem: mem, off: 0, typ: mixed, soaLen: 5, soaIndex: 2}
+		wantStarts := [...]int64{2, 10, 24, 56}
+
+		for fi, f := range mixed.Fields {
+			start := wantStarts[fi]
+			end := start + f.Type.Size
+
+			// Bytes directly before and directly after the column element: no conflict.
+			ev := &evaluator{}
+			ev.mutBorrows.add(borrowRec{mem: mem, start: start - 1, end: start}, &ev.indexSteps)
+			ev.mutBorrows.add(borrowRec{mem: mem, start: end, end: end + 1}, &ev.indexSteps)
+			ev.checkPlace(p, "read", true)
+
+			// Every byte of the column element: conflict.
+			for b := start; b < end; b++ {
+				evConflict := &evaluator{}
+				evConflict.mutBorrows.add(borrowRec{mem: mem, start: b, end: b + 1}, &evConflict.indexSteps)
+				expectInternal(t, fmt.Sprintf("checkPlace/%s/byte_%d", f.Name, b), "read of place with pending mut borrow", func() {
+					evConflict.checkPlace(p, "read", true)
+				})
+			}
+		}
+	})
+}
+
+func TestSoaArenaAlloc(t *testing.T) {
+	t.Parallel()
+
+	// Rule 21.6, 10.5: n * sizePrefix overflows 64 bits (hi != 0, lo == 0, pad == 0).
+	t.Run("mul_overflow_hi_nonzero", func(t *testing.T) {
+		t.Parallel()
+		src := `struct One {
+    x: i64
+}
+
+fn main() {
+    arena a(64) {
+        let s: soa []One = alloc_zeroed(mut a, 2305843009213693952)
+        print(s.len)
+    }
+}
+`
+		_, stop, _ := runCollect(t, src)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
+			t.Fatalf("got stop=%+v, want R0503", stop)
+		}
+	})
+
+	// Rule 21.6, 21.2: only the final struct-alignment padding does not fit.
+	// Tail has sizePrefix 9 and align 8; for n=1, lo=9, totalPad=7, totalSize=16.
+	t.Run("only_final_padding_does_not_fit", func(t *testing.T) {
+		t.Parallel()
+		shortSrc := `struct Tail {
+    a: i64
+    b: u8
+}
+
+fn main() {
+    arena a(15) {
+        let s: soa []Tail = alloc_zeroed(mut a, 1)
+        print(s.len)
+    }
+}
+`
+		_, stop, _ := runCollect(t, shortSrc)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
+			t.Fatalf("arena(15): got stop=%+v, want R0503", stop)
+		}
+
+		exactSrc := `struct Tail {
+    a: i64
+    b: u8
+}
+
+fn main() {
+    arena a(16) {
+        var s: soa []Tail = alloc_zeroed(mut a, 1)
+        s[0] = Tail{a: 42, b: 7}
+        print(s[0].a)
+        print(s[0].b)
+    }
+}
+`
+		out, stop, _ := runCollect(t, exactSrc)
+		if stop != nil {
+			t.Fatalf("arena(16): unexpected stop: %+v", stop)
+		}
+		if out != "42\n7\n" {
+			t.Fatalf("arena(16): got %q, want %q", out, "42\n7\n")
+		}
+	})
+
+	// Rule 21.6: Tile of 21.2 with n=3 needs 28 bytes (lo=27, totalPad=1).
+	t.Run("spec_21_6_exact_and_one_short", func(t *testing.T) {
+		t.Parallel()
+		shortZeroed := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(27) {
+        var tiles: soa []Tile = alloc_zeroed(mut a, 3)
+        print(tiles.len)
+    }
+}
+`
+		_, stop, _ := runCollect(t, shortZeroed)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
+			t.Fatalf("alloc_zeroed arena(27): got stop=%+v, want R0503", stop)
+		}
+
+		shortFilled := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(27) {
+        var tiles: soa []Tile = alloc_filled(mut a, 3, Tile{kind: 1, height: 2.0, links: [3, 4]})
+        print(tiles.len)
+    }
+}
+`
+		_, stop, _ = runCollect(t, shortFilled)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
+			t.Fatalf("alloc_filled arena(27): got stop=%+v, want R0503", stop)
+		}
+
+		exactSrc := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(28) {
+        var tiles: soa []Tile = alloc_zeroed(mut a, 3)
+        let empty: soa []Tile = alloc_zeroed(mut a, 0)
+        tiles[2] = Tile{kind: 9, height: 1.5, links: [5, 6]}
+        print(tiles.len)
+        print(empty.len)
+        print(tiles[2].kind)
+    }
+    arena b(28) {
+        let tiles: soa []Tile = alloc_filled(mut b, 3, Tile{kind: 4, height: 2.5, links: [7, 8]})
+        print(tiles[2].kind)
+        print(tiles[2].height)
+    }
+}
+`
+		out, stop, _ := runCollect(t, exactSrc)
+		if stop != nil {
+			t.Fatalf("arena(28): unexpected stop: %+v", stop)
+		}
+		if out != "3\n0\n9\n4\n2.5\n" {
+			t.Fatalf("arena(28): got %q, want %q", out, "3\n0\n9\n4\n2.5\n")
+		}
+	})
+
+	// Rule 21.6: a second allocation after a padded column slice must not overlap
+	// the first and fits only if arena.used includes the padding (Mixed, n=5 -> 80 bytes,
+	// followed by 8 u8s -> 88 bytes total).
+	t.Run("second_alloc_after_padded_exact_used_no_overlap", func(t *testing.T) {
+		t.Parallel()
+		exactSrc := `struct Mixed {
+    a: u8
+    b: u16
+    c: f32
+    d: i64
+}
+
+fn main() {
+    arena a(88) {
+        let m: soa []Mixed = alloc_filled(mut a, 5, Mixed{a: 7, b: 300, c: 1.5, d: 123456789012345})
+        let tail: []u8 = alloc_filled(mut a, 8, 99)
+        print(m[4].d)
+        print(tail[0])
+        print(tail[7])
+    }
+}
+`
+		out, stop, _ := runCollect(t, exactSrc)
+		if stop != nil {
+			t.Fatalf("arena(88): unexpected stop: %+v", stop)
+		}
+		if out != "123456789012345\n99\n99\n" {
+			t.Fatalf("arena(88): got %q, want %q", out, "123456789012345\n99\n99\n")
+		}
+
+		shortSrc := `struct Mixed {
+    a: u8
+    b: u16
+    c: f32
+    d: i64
+}
+
+fn main() {
+    arena a(87) {
+        let m: soa []Mixed = alloc_zeroed(mut a, 5)
+        let tail: []u8 = alloc_zeroed(mut a, 8)
+        print(m.len + tail.len)
+    }
+}
+`
+		_, stop, _ = runCollect(t, shortSrc)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
+			t.Fatalf("arena(87): got stop=%+v, want R0503", stop)
+		}
+	})
+
+	// Rule 21.6, 10.5: n * sizePrefix fits in 64 bits (9n = 2^64 - 7),
+	// but product plus padding (7) overflows 64 bits.
+	t.Run("mul_plus_padding_overflow", func(t *testing.T) {
+		t.Parallel()
+		src := `struct Tail {
+    a: i64
+    b: u8
+}
+
+fn main() {
+    arena a(64) {
+        let s: soa []Tail = alloc_zeroed(mut a, 2049638230412172401)
+        print(s.len)
+    }
+}
+`
+		_, stop, _ := runCollect(t, src)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
+			t.Fatalf("got stop=%+v, want R0503", stop)
+		}
+	})
+
+	// Rule 21.6, 10.5: column allocation starting when arena.used > 0 and unaligned.
+	t.Run("unaligned_arena_used", func(t *testing.T) {
+		t.Parallel()
+		exactSrc := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(32) {
+        let head: []u8 = alloc_filled(mut a, 3, 77)
+        let tiles: soa []Tile = alloc_filled(mut a, 3, Tile{kind: 9, height: 2.5, links: [11, 22]})
+        print(head[0])
+        print(head[2])
+        print(tiles[0].kind)
+        print(tiles[2].height)
+        print(tiles[2].links[1])
+    }
+}
+`
+		out, stop, _ := runCollect(t, exactSrc)
+		if stop != nil {
+			t.Fatalf("arena(32): unexpected stop: %+v", stop)
+		}
+		want := "77\n77\n9\n2.5\n22\n"
+		if out != want {
+			t.Fatalf("arena(32): got %q, want %q", out, want)
+		}
+
+		shortSrc := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(31) {
+        let head: []u8 = alloc_filled(mut a, 3, 77)
+        let tiles: soa []Tile = alloc_zeroed(mut a, 3)
+        print(head.len + tiles.len)
+    }
+}
+`
+		_, stop, _ = runCollect(t, shortSrc)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
+			t.Fatalf("arena(31): got stop=%+v, want R0503", stop)
+		}
+
+		zeroLenSrc := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(4) {
+        let head: []u8 = alloc_filled(mut a, 3, 11)
+        let empty: soa []Tile = alloc_zeroed(mut a, 0)
+        let tail: []u8 = alloc_filled(mut a, 1, 22)
+        print(head[0])
+        print(head[2])
+        print(empty.len)
+        print(tail[0])
+    }
+}
+`
+		out, stop, _ = runCollect(t, zeroLenSrc)
+		if stop != nil {
+			t.Fatalf("arena(4): unexpected stop: %+v", stop)
+		}
+		wantZero := "11\n11\n0\n22\n"
+		if out != wantZero {
+			t.Fatalf("arena(4): got %q, want %q", out, wantZero)
+		}
 	})
 }

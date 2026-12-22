@@ -408,10 +408,18 @@ fn take(a: ref [4]i64, b: mut i32) {}
 	}
 	for _, tc := range cases {
 		cp := mustCheck(t, decls+tc.src+mainFn)
+		var found *FnDecl
 		for _, fn := range cp.Program.Funcs {
-			if fn.Name == "f" && fn.FrameCost != tc.want {
-				t.Errorf("%s: cost(f) = %d, want %d", tc.name, fn.FrameCost, tc.want)
+			if fn.Name == "f" {
+				found = fn
+				break
 			}
+		}
+		if found == nil {
+			t.Fatalf("%s: function f not found", tc.name)
+		}
+		if found.FrameCost != tc.want {
+			t.Errorf("%s: cost(f) = %d, want %d", tc.name, found.FrameCost, tc.want)
 		}
 	}
 }
