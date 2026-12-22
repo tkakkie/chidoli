@@ -1039,7 +1039,7 @@ func addMatchedVars(dst map[string]bool, re *regexp.Regexp, line string) {
 
 // parseSourceAligns parses top-level struct, union and distinct type
 // declarations from Chidoli source and returns a lookup for type alignments
-// (5.5, 5.11, 5.15, 21.2, 22.2).
+// (5.5, 5.11, 5.15, 5.17, 21.2, 22.2).
 func parseSourceAligns(src string) func(string) int64 {
 	structFields := map[string][]string{}
 	unionPayloads := map[string][]string{}
@@ -1081,7 +1081,7 @@ func parseSourceAligns(src string) func(string) int64 {
 			}
 		} else if strings.HasPrefix(line, "type ") {
 			if name, base, ok := strings.Cut(strings.TrimPrefix(line, "type "), "="); ok {
-				distinctBase[strings.TrimSpace(name)] = strings.TrimSpace(base)
+				distinctBase[strings.TrimSpace(name)] = strings.TrimPrefix(strings.TrimSpace(base), "distinct ")
 			}
 		}
 	}
@@ -1106,10 +1106,10 @@ func parseSourceAligns(src string) func(string) int64 {
 			a = 2
 		case t == "i32" || t == "u32" || t == "f32" || t == "Vec2" || t == "Vec3" || t == "Vec4":
 			a = 4
-		case t == "i64" || t == "u64" || t == "f64" || t == "string":
+		case t == "i64" || t == "u64" || t == "f64" || t == "str":
 			a = 8
 		case strings.HasPrefix(t, "soa ["):
-			if close := strings.IndexByte(t, ']'); close > 5 {
+			if close := strings.IndexByte(t, ']'); close >= 5 {
 				lenStr := strings.TrimSpace(t[5:close])
 				if lenStr == "" {
 					a = 8
@@ -1130,8 +1130,10 @@ func parseSourceAligns(src string) func(string) int64 {
 					a = alignOf(t[close+1:])
 				}
 			}
-		case strings.HasPrefix(t, "List[") || strings.HasPrefix(t, "Pool[") || strings.HasPrefix(t, "Handle["):
+		case strings.HasPrefix(t, "List[") || strings.HasPrefix(t, "Pool["):
 			a = 8
+		case strings.HasPrefix(t, "Handle["):
+			a = 4
 		case strings.HasPrefix(t, "Option[") && strings.HasSuffix(t, "]"):
 			a = max(4, alignOf(t[len("Option["):len(t)-1]))
 		case strings.HasPrefix(t, "Result[") && strings.HasSuffix(t, "]"):
@@ -1519,6 +1521,52 @@ func TestUnalignedColumnCounters(t *testing.T) {
 	}
 }
 
+func TestParseSourceAligns(t *testing.T) {
+	t.Parallel()
+	alignOf := parseSourceAligns(`type Meters = distinct i64
+
+type Small = distinct u16
+
+struct Bytes {
+    f0: u8
+    f1: [3]u8
+}
+
+struct Mixed {
+    f0: u8
+    f1: Meters
+}
+
+struct Links {
+    f0: u8
+    f1: Handle[Mixed]
+}
+
+union Shape {
+    Dot
+    Line(u8)
+    Far(Mixed)
+}
+`)
+	for _, tc := range []struct {
+		typ  string
+		want int64
+	}{
+		{"bool", 1}, {"u8", 1}, {"i16", 2}, {"f32", 4}, {"u64", 8}, {"str", 8},
+		{"Vec2", 4}, {"Vec3", 4}, {"Vec4", 4},
+		{"Meters", 8}, {"Small", 2}, {"Handle[Mixed]", 4},
+		{"Bytes", 1}, {"Mixed", 8}, {"Links", 4}, {"Shape", 8},
+		{"[]u8", 8}, {"[0]Mixed", 1}, {"[2]Small", 2}, {"[2][3]Links", 4},
+		{"soa []Bytes", 8}, {"soa [0]Mixed", 1}, {"soa [2]Mixed", 8},
+		{"List[u8]", 8}, {"Option[u8]", 4}, {"Option[Meters]", 8},
+		{"Result[u8, Small]", 4}, {"Result[Option[u8], Mixed]", 8},
+	} {
+		if got := alignOf(tc.typ); got != tc.want {
+			t.Errorf("alignment of %s: got %d, want %d", tc.typ, got, tc.want)
+		}
+	}
+}
+
 func TestCountEmittedV005(t *testing.T) {
 	t.Parallel()
 	src := `struct P {
@@ -1668,8 +1716,40 @@ fn main() {
     }
 }
 `
+	alignedPrefixes += `
+struct Cell {
+    f0: i64
+}
+
+struct Links {
+    f0: Handle[Cell]
+}
+
+fn g() {
+    arena a3(64) {
+        let pad: []u8 = alloc_zeroed(mut a3, 4)
+        var cs: soa []Links = alloc_zeroed(mut a3, 2)
+    }
+}
+`
 	if got := countEmittedV005(alignedPrefixes); got.soaUnalignedPrefix != 0 {
 		t.Errorf("countEmittedV005 counted already-aligned prefixes as unaligned: %d", got.soaUnalignedPrefix)
+	}
+	unalignedDistinct := `type Meters = distinct i64
+
+struct Row {
+    f0: Meters
+}
+
+fn main() {
+    arena a1(64) {
+        let pad: []u8 = alloc_zeroed(mut a1, 1)
+        var cs: soa []Row = alloc_zeroed(mut a1, 2)
+    }
+}
+`
+	if got := countEmittedV005(unalignedDistinct); got.soaUnalignedPrefix != 1 {
+		t.Errorf("countEmittedV005 missed the unaligned prefix before a distinct i64: got %d, want 1", got.soaUnalignedPrefix)
 	}
 	// R7: column must match the '[' of a column variable in scope at that line.
 	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:48:11: bounds\n") {
