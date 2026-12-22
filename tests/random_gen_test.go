@@ -107,6 +107,7 @@ const (
 	covPoolStopNegCap
 	covPoolStopNoFit
 	covSoaStopNoFit
+	covSoaStopBounds
 	covSoaExactArena
 	covSoaUnalignedExact
 	covSoaUnalignedNoFit
@@ -129,6 +130,7 @@ var covNames = [covCount]string{
 	"pool stop R0506 full", "pool stop R0201 handle_at", "pool stop R0201 rows",
 	"pool stop R0501 alloc_pool", "pool stop R0503 alloc_pool",
 	"soa stop R0503 alloc",
+	"soa stop R0201 bounds",
 	"soa exact arena",
 	"soa unaligned prefix exact arena",
 	"soa unaligned prefix no-fit arena",
@@ -139,8 +141,10 @@ var covNames = [covCount]string{
 type genCoverage [covCount]int
 
 type genStats struct {
-	cov        genCoverage
-	recFinWant int64
+	cov          genCoverage
+	recFinWant   int64
+	wantStopLine int
+	wantStopCol  int
 }
 
 func (c *genCoverage) add(o genCoverage) {
@@ -587,6 +591,8 @@ type structGen struct {
 	hazDone, inLoop, inHdr bool
 	cov                    genCoverage
 	recFinWant             int64
+	wantStopLine           int
+	wantStopCol            int
 }
 
 func generateStructuredProgram(r *splitMix64) string {
@@ -617,11 +623,47 @@ func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
 	g.hasSoa = g.hazard == 9 || r.chance(3, 5)
 	g.buildDecls()
 	g.emitTopLevel()
-	return g.buf.String(), genStats{cov: g.cov, recFinWant: g.recFinWant}
+	return g.buf.String(), genStats{
+		cov:          g.cov,
+		recFinWant:   g.recFinWant,
+		wantStopLine: g.wantStopLine,
+		wantStopCol:  g.wantStopCol,
+	}
 }
 
 func (g *structGen) wf(f string, args ...any) { fmt.Fprintf(&g.buf, f, args...) }
-func (g *structGen) freshVar() string         { g.varSeq++; return fmt.Sprintf("v%d", g.varSeq) }
+
+// recordStopLine records the 1-based line and column of tok in line (rule 11.2)
+// and appends line to g.buf.
+func (g *structGen) recordStopLine(line, tok string) {
+	col := strings.Index(line, tok)
+	if col < 0 {
+		panic(fmt.Sprintf("stop token %q not found in %q", tok, line))
+	}
+	g.wantStopLine = 1 + strings.Count(g.buf.String(), "\n")
+	g.wantStopCol = col + 1
+	g.buf.WriteString(line)
+}
+
+// recordStopFirstTok records the 1-based line and column of tok on the first
+// line emitted by fn (rule 11.2).
+func (g *structGen) recordStopFirstTok(tok string, fn func()) {
+	lineNo := 1 + strings.Count(g.buf.String(), "\n")
+	start := g.buf.Len()
+	fn()
+	emitted := g.buf.String()[start:]
+	if nl := strings.IndexByte(emitted, '\n'); nl >= 0 {
+		emitted = emitted[:nl]
+	}
+	col := strings.Index(emitted, tok)
+	if col < 0 {
+		panic(fmt.Sprintf("stop token %q not found in %q", tok, emitted))
+	}
+	g.wantStopLine = lineNo
+	g.wantStopCol = col + 1
+}
+
+func (g *structGen) freshVar() string { g.varSeq++; return fmt.Sprintf("v%d", g.varSeq) }
 func (g *structGen) typeName(t genType) string {
 	return t.name(g.structs, g.unions...)
 }
@@ -2470,7 +2512,7 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 				g.cov[covPoolHandleLocal]++
 			}
 			hOver := g.freshVar()
-			g.wf("        let %s = insert(mut %s, %s)\n", hOver, p, g.genExpr(scope, g.poolScalarType, 1, true).code)
+			g.recordStopLine(fmt.Sprintf("        let %s = insert(mut %s, %s)\n", hOver, p, g.genExpr(scope, g.poolScalarType, 1, true).code), "insert")
 			g.wf("        print(%s == %s)\n", hOver, hOver)
 		} else {
 			arCap := g.poolArenaCap(
@@ -2490,7 +2532,7 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 				g.cov[covPoolHandleLocal]++
 			}
 			hOver := g.freshVar()
-			g.wf("        let %s = insert(mut %s.items, %s)\n", hOver, pw, g.genExpr(scope, g.poolStructElemType, 1, true).code)
+			g.recordStopLine(fmt.Sprintf("        let %s = insert(mut %s.items, %s)\n", hOver, pw, g.genExpr(scope, g.poolStructElemType, 1, true).code), "insert")
 			g.wf("        print(%s == %s)\n", hOver, hOver)
 		}
 		g.wf("    }\n")
@@ -2514,7 +2556,7 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 		}
 		hb := g.freshVar()
 		g.cov[covPoolHandleAt]++
-		g.wf("        let %s = handle_at(%s, %s)\n", hb, p, badIdx)
+		g.recordStopLine(fmt.Sprintf("        let %s = handle_at(%s, %s)\n", hb, p, badIdx), "handle_at")
 		g.wf("        print(%s == %s)\n", hb, hb)
 		g.wf("    }\n")
 	case 2: // R0201: p.rows[i] out of range
@@ -2534,7 +2576,7 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 		if g.rng.chance(1, 2) {
 			badIdx = "-1"
 		}
-		g.wf("        print(%s.rows[%s])\n", p, badIdx)
+		g.recordStopLine(fmt.Sprintf("        print(%s.rows[%s])\n", p, badIdx), "[")
 		g.wf("    }\n")
 	case 3: // R0501: alloc_pool with negative capacity
 		g.cov[covPoolStopNegCap]++
@@ -2543,7 +2585,7 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 		p := g.freshVar()
 		neg := -(1 + g.rng.intn(5))
 		g.cov[covPoolScalar]++
-		g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, %d)\n", p, g.typeName(g.poolScalarType), ar, neg)
+		g.recordStopLine(fmt.Sprintf("        var %s: Pool[%s] = alloc_pool(mut %s, %d)\n", p, g.typeName(g.poolScalarType), ar, neg), "alloc_pool")
 		g.wf("        print(%s.rows.len)\n", p)
 		g.wf("    }\n")
 	case 4: // R0503: alloc_pool does not fit in arena
@@ -2552,14 +2594,14 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 			g.wf("    arena %s(79) {\n", ar)
 			p := g.freshVar()
 			g.cov[covPoolScalar]++
-			g.wf("        var %s: Pool[i64] = alloc_pool(mut %s, 4)\n", p, ar)
+			g.recordStopLine(fmt.Sprintf("        var %s: Pool[i64] = alloc_pool(mut %s, 4)\n", p, ar), "alloc_pool")
 			g.wf("        print(%s.rows.len)\n", p)
 			g.wf("    }\n")
 		} else {
 			g.wf("    arena %s(40) {\n", ar)
 			p := g.freshVar()
 			g.cov[covPoolStructElem]++
-			g.wf("        var %s: Pool[%s] = alloc_pool(mut %s, 4)\n", p, g.typeName(g.poolStructElemType), ar)
+			g.recordStopLine(fmt.Sprintf("        var %s: Pool[%s] = alloc_pool(mut %s, 4)\n", p, g.typeName(g.poolStructElemType), ar), "alloc_pool")
 			g.wf("        print(%s.rows.len)\n", p)
 			g.wf("    }\n")
 		}
@@ -2892,6 +2934,7 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	nSl1 := 1 + g.rng.intn(17)
 	cs0Last, cs0Mid := nSl0-1, g.randMidIdx(nSl0)
 	cs1Last, cs1Mid := nSl1-1, g.randMidIdx(nSl1)
+	_, elemAlign := elemT.layout(g.structs, g.unions...)
 	var padLen int64
 	if g.rng.chance(1, 2) {
 		padLen = int64(1 + g.rng.intn(7))
@@ -2903,7 +2946,7 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 		arCap = used + 256
 	} else {
 		g.cov[covSoaExactArena]++
-		if padLen > 0 {
+		if alignUp(padLen, elemAlign) > padLen {
 			g.cov[covSoaUnalignedExact]++
 		}
 	}
@@ -2982,23 +3025,32 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 	g.cov[covDeferFn]++
 	switch g.rng.intn(5) {
 	case 0: // soa [N]T out-of-bounds read
+		g.cov[covSoaStopBounds]++
 		n := 1 + g.rng.intn(17)
 		ca := g.freshVar()
 		g.wf("    var %s: soa [%d]%s = zeroed()\n", ca, n, eName)
 		idx := []string{ca + ".len", "-1"}[g.rng.intn(2)]
-		g.emitPrintFields(fmt.Sprintf("%s[%s].%s", ca, idx, f0.name), f0.typ, "    ")
+		g.recordStopFirstTok("[", func() {
+			g.emitPrintFields(fmt.Sprintf("%s[%s].%s", ca, idx, f0.name), f0.typ, "    ")
+		})
 	case 1: // soa [N]T out-of-bounds whole-element store
+		g.cov[covSoaStopBounds]++
 		n := 1 + g.rng.intn(17)
 		ca := g.freshVar()
 		g.wf("    var %s: soa [%d]%s = zeroed()\n", ca, n, eName)
 		idx := []string{fmt.Sprintf("%d", n), "-1"}[g.rng.intn(2)]
-		g.wf("    %s[%s] = %s\n", ca, idx, g.genExpr(scope, elemT, 1, true).code)
+		g.recordStopLine(fmt.Sprintf("    %s[%s] = %s\n", ca, idx, g.genExpr(scope, elemT, 1, true).code), "[")
 	case 2: // soa [0]T out-of-bounds read
+		g.cov[covSoaStopBounds]++
 		cz := g.freshVar()
 		g.wf("    var %s: soa [0]%s = zeroed()\n", cz, eName)
-		g.emitPrintFields(cz+"[0]."+f0.name, f0.typ, "    ")
+		g.recordStopFirstTok("[", func() {
+			g.emitPrintFields(cz+"[0]."+f0.name, f0.typ, "    ")
+		})
 	case 3: // soa []T out-of-bounds read or store
+		g.cov[covSoaStopBounds]++
 		n := 1 + g.rng.intn(17)
+		_, elemAlign := elemT.layout(g.structs, g.unions...)
 		var padLen int64
 		if g.rng.chance(1, 2) {
 			padLen = int64(1 + g.rng.intn(7))
@@ -3009,7 +3061,7 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 			arCap = used + 256
 		} else {
 			g.cov[covSoaExactArena]++
-			if padLen > 0 {
+			if alignUp(padLen, elemAlign) > padLen {
 				g.cov[covSoaUnalignedExact]++
 			}
 		}
@@ -3024,18 +3076,23 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 		g.wf("        var %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs, eName, ar, n)
 		idx := []string{cs + ".len", "-1"}[g.rng.intn(2)]
 		if g.rng.chance(1, 2) {
-			g.wf("        %s[%s] = %s\n", cs, idx, g.genExpr(scope, elemT, 1, true).code)
+			g.recordStopLine(fmt.Sprintf("        %s[%s] = %s\n", cs, idx, g.genExpr(scope, elemT, 1, true).code), "[")
 		} else {
-			g.emitPrintFields(fmt.Sprintf("%s[%s].%s", cs, idx, f0.name), f0.typ, "        ")
+			g.recordStopFirstTok("[", func() {
+				g.emitPrintFields(fmt.Sprintf("%s[%s].%s", cs, idx, f0.name), f0.typ, "        ")
+			})
 		}
 		g.wf("    }\n")
 	default: // soa []T arena capacity used - 1 must stop with R0503 (21.6)
 		g.cov[covSoaStopNoFit]++
 		n1 := 1 + g.rng.intn(17)
+		_, elemAlign := elemT.layout(g.structs, g.unions...)
 		var padLen int64
 		if g.rng.chance(1, 2) {
 			padLen = int64(1 + g.rng.intn(7))
-			g.cov[covSoaUnalignedNoFit]++
+			if alignUp(padLen, elemAlign) > padLen {
+				g.cov[covSoaUnalignedNoFit]++
+			}
 		}
 		used := soaArenaStep(padLen, int64(n1), elemT, g.structs, g.unions...)
 		twoSlices := g.rng.chance(1, 2)
@@ -3056,17 +3113,17 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 			g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs1, eName, ar, n1)
 			g.wf("        print(%s.len)\n", cs1)
 			if g.rng.chance(1, 2) {
-				g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs2, eName, ar, n2)
+				g.recordStopLine(fmt.Sprintf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs2, eName, ar, n2), "alloc_zeroed")
 			} else {
-				g.wf("        let %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs2, eName, ar, n2, g.genExpr(scope, elemT, 1, true).code)
+				g.recordStopLine(fmt.Sprintf("        let %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs2, eName, ar, n2, g.genExpr(scope, elemT, 1, true).code), "alloc_filled")
 			}
 			g.wf("        print(%s.len)\n", cs2)
 		} else {
 			cs := g.freshVar()
 			if g.rng.chance(1, 2) {
-				g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs, eName, ar, n1)
+				g.recordStopLine(fmt.Sprintf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs, eName, ar, n1), "alloc_zeroed")
 			} else {
-				g.wf("        let %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs, eName, ar, n1, g.genExpr(scope, elemT, 1, true).code)
+				g.recordStopLine(fmt.Sprintf("        let %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs, eName, ar, n1, g.genExpr(scope, elemT, 1, true).code), "alloc_filled")
 			}
 			g.wf("        print(%s.len)\n", cs)
 		}

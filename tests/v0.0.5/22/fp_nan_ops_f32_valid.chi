@@ -22,6 +22,11 @@
 // false
 // false
 // nan
+// true
+// true
+// true
+// true
+// nan
 // nan
 // nan
 // nan
@@ -43,6 +48,7 @@
 // false
 // end
 let c_nan: f32 = 0.0 / 0.0
+let c_inf: f32 = 1.0 / 0.0
 let c_one: f32 = 1.0
 
 let c_add_l: f32 = c_nan + c_one
@@ -67,6 +73,12 @@ let c_gt_r: bool = c_one > c_nan
 let c_ge_l: bool = c_nan >= c_one
 let c_ge_r: bool = c_one >= c_nan
 
+let c_neg_nan: f32 = -c_nan
+let c_inf_ge: bool = c_inf >= c_inf
+let c_inf_le: bool = c_inf <= c_inf
+let c_inf_ne_neg: bool = c_inf != -c_inf
+let c_inf_gt_neg: bool = c_inf > -c_inf
+
 fn main() {
     print(c_add_l)
     print(c_add_r)
@@ -88,6 +100,11 @@ fn main() {
     print(c_gt_r)
     print(c_ge_l)
     print(c_ge_r)
+    print(c_neg_nan)
+    print(c_inf_ge)
+    print(c_inf_le)
+    print(c_inf_ne_neg)
+    print(c_inf_gt_neg)
 
     let tick = clock_ns() + 1
     let one: f32 = f32(tick)
