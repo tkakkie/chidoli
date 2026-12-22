@@ -39,9 +39,11 @@ cmpnum() {
 }
 # $1 is not later than $2 (both valid versions).
 not_later() {
-  local a1 a2 a3 b1 b2 b3 c
-  IFS=. read -r a1 a2 a3 <<< "${1#v}"
-  IFS=. read -r b1 b2 b3 <<< "${2#v}"
+  # Split without a here-string, which needs a temporary file in some
+  # versions of bash and gives empty numbers when it cannot be made (#587).
+  local a="${1#v}" b="${2#v}" a1 a2 a3 b1 b2 b3 c
+  a1=${a%%.*} a3=${a##*.} a2=${a#*.} a2=${a2%%.*}
+  b1=${b%%.*} b3=${b##*.} b2=${b#*.} b2=${b2%%.*}
   c=$(cmpnum "$a1" "$b1"); [ "$c" = '=' ] || { [ "$c" = '<' ]; return; }
   c=$(cmpnum "$a2" "$b2"); [ "$c" = '=' ] || { [ "$c" = '<' ]; return; }
   c=$(cmpnum "$a3" "$b3"); [ "$c" != '>' ]

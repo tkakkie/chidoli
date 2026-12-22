@@ -7,7 +7,9 @@
 # in any bash, where no file can be written (a file size limit of 0, with
 # SIGXFSZ ignored). The test first checks that a here-string really fails
 # there, so it never passes without testing anything. Run by
-# scripts/test-scripts.sh.
+# scripts/test-scripts.sh. Also tests that check-paths.sh, check-inbox.sh,
+# held-back.sh and check.sh do not pass over a failure of git or of a
+# temporary file (#587).
 # Usage: scripts/test-file-lists.sh
 set -euo pipefail
 export LC_ALL=C
@@ -184,5 +186,98 @@ out=$(plain "$g" "$src/check-paths.sh" spec/x main)
 [ "$(status_of "$out")" = 1 ] && [ "$(refused "$out" spec/x)" = '[t]ests/a.md' ] &&
   ok "check-paths.sh reads a path with a space or a pattern as it is" ||
   bad "check-paths.sh reads a path with a space or a pattern as it is (status $(status_of "$out"))"
+
+
+# The inbox check of a spec/ branch asks git twice. A failure of either call
+# must stop the script, and a change that either lists must be refused (#587).
+b="$tmp/inbox"
+mkdir -p "$b/inbox/questions" "$b/inbox/change-requests" "$tmp/git-fails"
+git -C "$b" init -q -b main .
+echo x > "$b/inbox/questions/a.md"
+echo x > "$b/inbox/change-requests/b.md"
+in_b() { git -C "$b" -c user.name=t -c user.email=t@example.com "$@"; }
+in_b add -A
+in_b commit -q -m base
+# inbox_case <branch> <file> <change|delete>: that branch, from main.
+inbox_case() {
+  in_b checkout -q -b "$1" main
+  if [ "$3" = delete ]; then rm "$b/$2"; else echo y > "$b/$2"; fi
+  in_b commit -q -a -m "$3"
+}
+inbox_case answer inbox/questions/a.md change
+printf '%s\n' '#!/bin/sh' 'for a; do [ "$a" != "$FAIL_ON" ] || exit 42; done' \
+  "exec '$(command -v git)' \"\$@\"" > "$tmp/git-fails/git"
+chmod +x "$tmp/git-fails/git"
+for sh in "${shells[@]}"; do
+  v=$(version "$sh")
+  for dir in none inbox/questions/ inbox/change-requests/; do
+    want=42; [ "$dir" != none ] || want=0
+    out=$(FAIL_ON="$dir" PATH="$tmp/git-fails:$PATH" plain "$b" "$sh" "$src/check-paths.sh" spec/x main)
+    [ "$(status_of "$out")" = "$want" ] &&
+      ok "$v: check-paths.sh ends with $want when git fails on: $dir" ||
+      bad "$v: check-paths.sh ends with $want when git fails on: $dir (status $(status_of "$out"))"
+  done
+done
+inbox_case gone inbox/questions/a.md delete
+out=$(plain "$b" "$src/check-paths.sh" spec/x main)
+[ "$(status_of "$out")" = 1 ] && [ "$(last_line "$out")" = inbox/questions/a.md ] &&
+  ok "check-paths.sh refuses a deleted question on a spec/ branch" ||
+  bad "check-paths.sh refuses a deleted question on a spec/ branch (status $(status_of "$out"))"
+inbox_case request inbox/change-requests/b.md change
+out=$(plain "$b" "$src/check-paths.sh" spec/x main)
+[ "$(status_of "$out")" = 1 ] && [ "$(last_line "$out")" = inbox/change-requests/b.md ] &&
+  ok "check-paths.sh refuses a changed change request on a spec/ branch" ||
+  bad "check-paths.sh refuses a changed change request on a spec/ branch (status $(status_of "$out"))"
+
+# held-back.sh walks its lists where no temporary file can be made (#587).
+h="$tmp/held"
+long=$(printf 'x%.0s' $(seq 1 180))
+git init -q -b main "$h"
+git -C "$h" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+# The commit of the tests that it compares with is not in this repository.
+sed "s|^before=.*|before=$(git -C "$h" rev-parse HEAD):|" "$src/held-back.sh" > "$tmp/held-back.sh"
+for size in 40 400; do
+  rm -rf "$h/tests"; mkdir -p "$h/tests/v0.0.5/21"
+  for i in $(seq 1 "$size"); do echo x > "$h/tests/v0.0.5/21/$long-$i.chi"; done
+  want=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
+  [ "$(printf '%s\n' "$want" | grep -c '\.chi$')" -gt 1 ] && [ "$(status_of "$want")" = 0 ] &&
+    ok "held-back.sh picks some of $size programs" || bad "held-back.sh picks some of $size programs"
+  for sh in "${shells[@]}"; do
+    out=$(no_tmp "$h" "$sh" "$tmp/held-back.sh" pick "$h")
+    [ "$out" = "$want" ] &&
+      ok "$(version "$sh"), no temporary file: held-back.sh picks the same of $size programs" ||
+      bad "$(version "$sh"), no temporary file: held-back.sh picks the same of $size programs ($(last_line "$out"))"
+  done
+done
+nl="$h/tests/v0.0.5/21/a"$'\n'"b.chi"
+echo x > "$nl"
+out=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
+[ "$(status_of "$out")" = 1 ] && [[ "$out" == *"a name has a line break"* ]] &&
+  ok "held-back.sh refuses a name with a line break" || bad "held-back.sh refuses a name with a line break ($(last_line "$out"))"
+rm "$nl"
+# With a here-string, either script would be correct only when the shell can
+# create its temporary file.
+for s in held-back.sh check-inbox.sh; do
+  st=0; grep -q '<<<' "$src/$s" || st=$?
+  [ "$st" -eq 1 ] && ok "$s has no here-string" || bad "$s has no here-string"
+done
+
+# check.sh must stop when git cannot list the Go files, instead of taking
+# the repository for one without Go code (#587).
+k="$tmp/check"
+mkdir -p "$k/scripts" "$k/bin"
+git init -q -b main "$k/repo"
+cp "$src/check.sh" "$k/scripts/"
+printf '%s\n' '#!/bin/sh' 'exit 0' | tee "$k/scripts/check-paths.sh" "$k/scripts/check-docs.sh" > /dev/null
+printf '%s\n' '#!/bin/sh' 'echo "$NEEDS_GO"' > "$k/scripts/needs-go.sh"
+printf '%s\n' '#!/bin/sh' '[ "$1" != "$FAIL_ON" ] || exit 42' "exec '$(command -v git)' \"\$@\"" > "$k/bin/git"
+chmod +x "$k"/scripts/*.sh "$k/bin/git"
+for row in "true none 0" "true ls-files 42" "false ls-files 0"; do
+  pair="${row#* }"
+  out=$(CHIDOLI_UNISOLATED=1 NEEDS_GO="${row%% *}" FAIL_ON="${pair% *}" PATH="$k/bin:$PATH" plain "$k/repo" "$k/scripts/check.sh" spec/x main)
+  [ "$(status_of "$out")" = "${pair#* }" ] &&
+    ok "check.sh (Go checks needed: ${row%% *}) ends with ${pair#* } when git fails on: ${pair% *}" ||
+    bad "check.sh (Go checks needed: ${row%% *}) ends with ${pair#* } when git fails on: ${pair% *} (status $(status_of "$out"), $(last_line "$out"))"
+done
 
 exit $failed
