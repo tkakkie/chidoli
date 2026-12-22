@@ -10,6 +10,7 @@ type expression struct {
 	typ           *checkedType
 	bad           bool
 	immutableRoot bool // Access known to be immutable despite its unknown type.
+	placeKind     PlaceKind
 	global        *ast.Binding
 	local         *local
 	stringElement bool
@@ -20,7 +21,7 @@ type expression struct {
 func invalid() expression        { return expression{typ: unknown, bad: true} }
 func (e expression) known() bool { return !e.bad && e.typ != unknown }
 
-func (e expression) place() bool { return e.local != nil || e.global != nil }
+func (e expression) place() bool { return e.placeKind.IsPlace() }
 
 func ungroup(e ast.Expr) ast.Expr {
 	for {
@@ -118,14 +119,14 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			if c.constantContext() {
 				return c.forbidden(n.Token.Position)
 			}
-			result = expression{typ: local.typ, local: local}
+			result = expression{typ: local.typ, local: local, placeKind: OrdinaryPlace}
 		} else if d, ok := c.names[n.Token.Text].(*ast.Binding); ok {
 			g := c.typeGlobal(d)
 			t := g.typ
 			if t == nil {
 				t = unknown
 			}
-			result = expression{typ: t, global: d}
+			result = expression{typ: t, global: d, placeKind: OrdinaryPlace}
 		} else {
 			c.wrongName(n.Token)
 			return invalid()

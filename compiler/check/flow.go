@@ -36,7 +36,7 @@ func newBodyInfo(program *ast.Program) *bodyInfo {
 type bodyExpression struct {
 	typ      *checkedType
 	binding  *ast.Binding
-	place    bool
+	place    PlaceKind
 	borrowed bool
 	stable   bool
 	swizzle  string
@@ -51,7 +51,7 @@ type bodyBinding struct {
 func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	if !c.constantContext() {
 		info := &c.bodyInfo.expressions[node.ExprID()]
-		info.typ, info.place = e.typ, e.place()
+		info.typ, info.place = e.typ, e.placeKind
 		info.swizzle = e.swizzle
 		info.binding, info.borrowed = nil, false
 		info.stable = e.global != nil
@@ -329,7 +329,7 @@ func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
 				f.error(arg.Mut, "E5011", "cannot change rows held by a range loop")
 			}
 		}
-		count := !b.ReuseArgSlot && !(info.borrowed && info.place)
+		count := !b.ReuseArgSlot && !(info.borrowed && info.place.IsPlace())
 		f.expr(arg.Value, path, count, true)
 	}
 }
@@ -343,10 +343,11 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 	for {
 		node = ungroup(node)
 		info := f.expressionInfo(node)
-		if info.place && !receiver {
+		isPlace := info.place.IsPlace()
+		if isPlace && !receiver {
 			f.places = append(f.places, node)
 		}
-		receiver = info.place
+		receiver = isPlace
 		if count {
 			f.frameCost += info.typ.size
 		}
@@ -392,19 +393,18 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			base := f.expressionInfo(n.Base)
 			// A sequence length is not a place, so its receiver counts for 8.7.
 			length := base.typ.indexable() && n.Name.Text == "len"
-			if length && f.rangeEnd {
-				if rows, ok := ungroup(n.Base).(*ast.Field); ok && f.expressionInfo(rows.Base).typ.kind == poolKind {
-					f.pools = append(f.pools, poolPath(rows.Base))
-					if field, ok := ungroup(rows.Base).(*ast.Field); ok {
-						f.pools = append(f.pools, poolPath(field.Base))
-					}
+			if length && f.rangeEnd && base.place == PoolRowsPlace {
+				pool := ungroup(n.Base).(*ast.Field).Base
+				f.pools = append(f.pools, poolPath(pool))
+				if field, ok := ungroup(pool).(*ast.Field); ok {
+					f.pools = append(f.pools, poolPath(field.Base))
 				}
 			}
-			node, count, read = n.Base, count && !base.place, read && !length
+			node, count, read = n.Base, count && !base.place.IsPlace(), read && !length
 			continue
 		case *ast.Index:
 			stack = append(stack, n.Index)
-			node, count = n.Base, count && !f.expressionInfo(n.Base).place
+			node, count = n.Base, count && !f.expressionInfo(n.Base).place.IsPlace()
 			continue
 		default:
 			panic("unexpected expression syntax")

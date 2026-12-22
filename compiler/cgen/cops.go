@@ -33,7 +33,7 @@ func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
 		kind := info.Type.Underlying().Kind()
 		if info.Stable && (kind == checker.IntegerKind || kind == checker.FloatKind || kind == checker.BoolKind) &&
 			g.paramAccess[n.Token.Text] == "" && (inlineLiteral || g.program.Decl(n.Token.Text) == nil) {
-			return g.nameAccess(n)
+			return g.nameAccess(n).load()
 		}
 	}
 	if inlineLiteral {
@@ -88,7 +88,7 @@ func (g *generator) expression(e ast.Expr) string {
 		if n.Token.Text == "None" {
 			return g.caseCode(at, t, 0, "")
 		}
-		return g.storage(at, t, g.nameAccess(n))
+		return g.storage(at, t, g.nameAccess(n).load())
 	case *ast.Index, *ast.Field:
 		live := g.live
 		value := g.postfix(n, "")
@@ -143,7 +143,8 @@ func (g *generator) expression(e ast.Expr) string {
 		}
 		r := g.storage(at, t, "")
 		for i, elem := range n.Elems {
-			g.emit(elem.Position(), "%s.e[%d] = %s;", r, i, g.expression(elem))
+			dest := cLvalue(fmt.Sprintf("%s.e[%d]", r, i))
+			g.emit(elem.Position(), "%s", dest.store(g.expression(elem)))
 		}
 		return r
 	case *ast.StructLiteral:
@@ -158,7 +159,8 @@ func (g *generator) expression(e ast.Expr) string {
 func (g *generator) structFields(n *ast.StructLiteral, dest string) {
 	t := g.program.Expression(n).Type
 	for _, field := range n.Fields {
-		g.emit(field.Position(), "%s.%s = %s;", dest, fieldName(t, field.Name.Text), g.expression(field.Value))
+		place := cLvalue(dest + "." + fieldName(t, field.Name.Text))
+		g.emit(field.Position(), "%s", place.store(g.expression(field.Value)))
 	}
 }
 
@@ -178,7 +180,7 @@ func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
 			test = "!" + test
 		}
 		g.emit(at, "if (%s) goto %s;", test, end)
-		g.emit(at, "%s = %s;", r, g.expression(n.Right))
+		g.emit(at, "%s", cLvalue(r).store(g.expression(n.Right)))
 		g.emit(at, "%s: ;", end)
 		return r
 	}
@@ -204,22 +206,26 @@ func (g *generator) literal(at lexer.Position, t checker.Type, token lexer.Token
 	}
 }
 
-// access emits a C designator. Each index is evaluated and checked once.
+// access lowers a checked place. Each index is evaluated and checked once.
 // When the receiver is already a place, forming the designator reads no value.
 // The caller restores g.live only after emitting the last use of the designator.
-func (g *generator) access(e ast.Expr, mode lexer.Kind) string {
+func (g *generator) access(e ast.Expr, mode lexer.Kind) cPlace {
 	e = checker.Ungroup(e)
+	kind := g.program.Expression(e).Place
+	if !kind.IsPlace() {
+		panic("expected a checked place")
+	}
 	if n, ok := e.(*ast.Name); ok {
 		return g.nameAccess(n)
 	}
-	return g.postfix(e, mode)
+	return cPlace{kind, g.postfix(e, mode)}
 }
 
-func (g *generator) nameAccess(n *ast.Name) string {
+func (g *generator) nameAccess(n *ast.Name) cPlace {
 	if access := g.paramAccess[n.Token.Text]; access != "" {
-		return access
+		return cLvalue(access)
 	}
-	return user(n.Token.Text)
+	return cLvalue(user(n.Token.Text))
 }
 
 // Each step either extends a designator or loads a value from it. Keep the
@@ -255,14 +261,14 @@ descend:
 			if load {
 				designator.WriteString(g.expression(n))
 			} else {
-				designator.WriteString(g.nameAccess(n.(*ast.Name)))
+				designator.WriteString(g.nameAccess(n.(*ast.Name)).lvalue())
 			}
 			break descend
 		default:
 			panic("unexpected expression syntax")
 		}
 		stack = append(stack, step{e, load})
-		e, load = base, !g.program.Expression(base).Place
+		e, load = base, !g.program.Expression(base).Place.IsPlace()
 	}
 	for i := len(stack) - 1; i >= 0; i-- {
 		step := stack[i]
@@ -273,34 +279,37 @@ descend:
 		switch n := step.node.(type) {
 		case *ast.Field:
 			at = n.Dot
-			base := g.program.Expression(n.Base).Type
+			baseInfo := g.program.Expression(n.Base)
+			base := baseInfo.Type
 			info := g.program.Expression(n)
+			if info.Place == checker.PoolRowsPlace {
+				// Keep the pool designator until the next access or slice borrow.
+				if step.load {
+					panic("unexpected load of pool rows")
+				}
+				continue
+			}
 			if info.Swizzle != "" {
 				receiver := designator.String()
-				if g.program.Expression(n.Base).Place {
-					receiver = g.storage(at, base, receiver)
+				if baseInfo.Place.IsPlace() {
+					receiver = g.storage(at, base, (cPlace{baseInfo.Place, receiver}).load())
 				}
 				temp := g.swizzleCode(at, info.Type, receiver, info.Swizzle)
 				designator.Reset()
 				designator.WriteString(temp)
 				continue
 			}
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
 				fmt.Fprintf(&designator, "(int64_t)%d", base.Length())
 			case checker.StringKind, checker.SliceKind, checker.ListKind:
 				designator.WriteString(".len")
-				if g.rowsPool(n.Base) != nil {
+				if baseInfo.Place == checker.PoolRowsPlace {
 					length := designator.String()
 					designator.Reset()
 					designator.WriteString("(int64_t)" + length)
-				}
-			case checker.PoolKind:
-				// The rows pseudo-field keeps the pool as the designator.
-				if n.Name.Text != "rows" || step.load {
-					panic("unexpected use of pool rows")
 				}
 			case checker.StructKind:
 				designator.WriteString(".")
@@ -320,7 +329,12 @@ descend:
 			panic("unexpected postfix syntax")
 		}
 		if step.load {
-			temp := g.storage(at, g.program.Expression(step.node).Type, designator.String())
+			info := g.program.Expression(step.node)
+			value := designator.String()
+			if info.Place.IsPlace() {
+				value = (cPlace{info.Place, value}).load()
+			}
+			temp := g.storage(at, info.Type, value)
 			if i == 0 {
 				return temp
 			}
@@ -349,14 +363,15 @@ func (g *generator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Build
 			g.peak.mut = max(g.peak.mut, g.live.mut)
 		}
 	}
-	g.emit(n.Open, "%s = &%s;", *address, d.String())
+	g.emit(n.Open, "%s", cLvalue(*address).store(cLvalue(d.String()).address()))
 	d.Reset()
 	fmt.Fprintf(d, "(*(%s)%s)", typ, *address)
 }
 
 func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 	i := g.operand(n.Index, true)
-	base := g.program.Expression(n.Base).Type
+	baseInfo := g.program.Expression(n.Base)
+	base := baseInfo.Type
 	check := g.program.Checks(n.Open)&checker.BoundsCheck != 0
 	if check && base.Kind() == checker.ArrayKind && base.Length() == 0 {
 		g.emit(n.Open, "chd_stop(\"R0201\", %d, %d, chd_oob);", n.Open.Line, n.Open.Column)
@@ -373,7 +388,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
 	case checker.StringKind, checker.SliceKind, checker.ListKind:
 		elements = ".p["
-		if g.rowsPool(n.Base) != nil {
+		if baseInfo.Place == checker.PoolRowsPlace {
 			elements = ".rows["
 		}
 		if check {
@@ -575,8 +590,12 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		return g.caseCode(at, t, int(b.Tag), args[0])
 	case builtin.OptionOr:
 		r := g.storage(at, t, "")
-		g.emit(at, "%s.tag = !%s.tag;", r, args[0])
-		g.emit(at, "if (%s.tag) %s.u.e1 = %s; else %s.u.e0 = %s.u.e1;", r, r, args[1], r, args[0])
+		result := cLvalue(r)
+		tag := result.member("tag")
+		option := cLvalue(args[0])
+		g.emit(at, "%s", tag.store("!"+option.member("tag").load()))
+		g.emit(at, "if (%s) %s else %s", tag.load(), result.member("u.e1").store(args[1]),
+			result.member("u.e0").store(option.member("u.e1").load()))
 		return r
 	case builtin.Checked:
 		return g.checkedOption(at, t, b.Operator, args[0], args[1])
@@ -604,10 +623,11 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	case builtin.Append:
 		list := args[0]
 		g.guard(fmt.Sprintf("%s->len == %s->cap", list, list), "R0504", at, "list is full")
-		g.emit(at, "%s->p[%s->len] = %s;", list, list, args[1])
+		element := cLvalue(fmt.Sprintf("%s->p[%s->len]", list, list))
+		g.emit(at, "%s", element.store(args[1]))
 		g.emit(at, "++%s->len;", list)
 	case builtin.Clear:
-		g.emit(at, "%s->len = 0;", args[0])
+		g.emit(at, "%s", cLvalue(args[0]+"->len").store("0"))
 	case builtin.Assert:
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
 	case builtin.Select:
@@ -622,7 +642,8 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 			return g.zeroed(at, t)
 		}
 		r, i := g.storage(at, t, ""), g.temp()
-		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s.e[%s] = %s;", i, i, t.Length(), i, r, i, args[0])
+		element := cLvalue(fmt.Sprintf("%s.e[%s]", r, i))
+		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s", i, i, t.Length(), i, element.store(args[0]))
 		return r
 	case builtin.Clock:
 		g.calls++
@@ -654,7 +675,7 @@ func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 		return g.storage(at, t, "0")
 	case checker.ArrayKind, checker.StructKind, checker.UnionKind, checker.OptionKind, checker.ResultKind, checker.HandleKind:
 		r := g.storage(at, t, "")
-		g.emit(at, "memset(&%s, 0, sizeof %s);", r, r)
+		g.emit(at, "memset(%s, 0, sizeof %s);", cLvalue(r).address(), r)
 		return r
 	default:
 		panic("unexpected zeroed type")
@@ -664,7 +685,8 @@ func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 // Construct headers by assignment so they fit even in the deepest block.
 func (g *generator) viewHeader(at lexer.Position, t checker.Type, p, length string) string {
 	r := g.storage(at, t, "")
-	g.emit(at, "%s.p = %s; %s.len = %s;", r, p, r, length)
+	header := cLvalue(r)
+	g.emit(at, "%s %s", header.member("p").store(p), header.member("len").store(length))
 	return r
 }
 
@@ -679,13 +701,14 @@ func (g *generator) allocationCode(at lexer.Position, b builtin.Function, t chec
 	switch b.Op {
 	case builtin.AllocateList:
 		r := g.viewHeader(at, t, p, "0")
-		g.emit(at, "%s.cap = %s;", r, n)
+		g.emit(at, "%s", cLvalue(r).member("cap").store(n))
 		return r
 	case builtin.AllocateFilled:
 		// A successful allocation fits the arena budget. Keep the loop signed
 		// and give C that narrower bound even if it lowers the loop to memset.
 		i := g.temp()
-		g.emit(at, "for (int32_t %s = 0; %s < (int32_t)%s; ++%s) %s[%s] = %s;", i, i, n, i, p, i, args[2])
+		element := cLvalue(p + "[" + i + "]")
+		g.emit(at, "for (int32_t %s = 0; %s < (int32_t)%s; ++%s) %s", i, i, n, i, element.store(args[2]))
 	case builtin.AllocateZeroed:
 	default:
 		panic("unexpected allocation builtin")
@@ -697,27 +720,27 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 	// All paths materialize the pointer or view before the next argument.
 	live := g.live
 	defer func() { g.live = live }()
-	if pool := g.rowsPool(e); pool != nil {
-		base := g.access(pool, mode)
-		return g.viewHeader(e.Position(), want, base+".rows", "(int64_t)"+base+".len")
-	}
 	info := g.program.Expression(e)
-	var base string
-	if info.Place {
+	at := e.Position()
+	if info.Place == checker.PoolRowsPlace {
+		data, length := g.access(e, mode).rowsView()
+		return g.viewHeader(at, want, data, length)
+	}
+	var base cPlace
+	if info.Place.IsPlace() {
 		base = g.access(e, mode)
 	} else {
-		base = g.expression(e)
+		base = cLvalue(g.expression(e))
 	}
-	at := e.Position()
 	switch {
 	case pointerParam(mode, want):
 		p := g.temp()
-		g.emit(at, "%s %s = &%s;", g.paramType(mode, want), p, base)
+		g.emit(at, "%s %s = %s;", g.paramType(mode, want), p, base.address())
 		return p
 	case want.Kind() == checker.SliceKind && info.Type.Kind() == checker.ArrayKind:
 		p := "NULL"
 		if info.Type.Length() != 0 {
-			p = "&" + base + ".e[0]"
+			p = cLvalue(base.lvalue() + ".e[0]").address()
 			if mode == "ref" {
 				// A read-only slice can view an array that is const in C.
 				p = fmt.Sprintf("(%s *)%s", g.cType(want.Elem()), p)
@@ -725,12 +748,12 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 		}
 		return g.viewHeader(at, want, p, strconv.FormatInt(info.Type.Length(), 10))
 	case want.Kind() == checker.SliceKind && info.Type.Kind() == checker.ListKind:
-		return g.viewHeader(at, want, base+".p", base+".len")
+		return g.viewHeader(at, want, base.member("p").load(), base.member("len").load())
 	default:
-		if info.Place {
-			return g.storage(at, want, base)
+		if info.Place.IsPlace() {
+			return g.storage(at, want, base.load())
 		}
-		return base
+		return base.load()
 	}
 }
 
@@ -779,9 +802,9 @@ func (g *generator) userCall(name string, parameters []ast.Member, t checker.Typ
 				params = slots.names[slots.live]
 				slots.live++
 			}
-			g.emit(at, "%s.%s = %s;", params, user(param.Name.Text), value)
+			g.emit(at, "%s", cLvalue(params).member(user(param.Name.Text)).store(value))
 		}
-		arg = "&" + params
+		arg = cLvalue(params).address()
 	}
 	cost := costName(name)
 	if external && g.Replay {
@@ -812,17 +835,19 @@ func (g *generator) userCall(name string, parameters []ast.Member, t checker.Typ
 func (g *generator) checkedOption(at lexer.Position, option checker.Type, op, a, b string) string {
 	t := option.Elem().Underlying()
 	r := g.storage(at, option, "")
+	tag := cLvalue(r).member("tag")
 	var value string
 	switch op {
 	case "add", "sub", "mul":
 		value = g.storage(at, t, "")
-		g.emit(at, "%s.tag = !__builtin_%s_overflow(%s, %s, &%s);", r, op, a, b, value)
+		test := fmt.Sprintf("!__builtin_%s_overflow(%s, %s, %s)", op, a, b, cLvalue(value).address())
+		g.emit(at, "%s", tag.store(test))
 	case "div", "rem":
 		valid := b + " != 0"
 		if !t.Unsigned() {
 			valid += fmt.Sprintf(" && !(%s == INT%d_MIN && %s == -1)", a, t.Bits(), b)
 		}
-		g.emit(at, "%s.tag = %s;", r, valid)
+		g.emit(at, "%s", tag.store(valid))
 		operator := "/"
 		if op == "rem" {
 			operator = "%"
@@ -831,7 +856,7 @@ func (g *generator) checkedOption(at lexer.Position, option checker.Type, op, a,
 	default:
 		panic("unexpected checked operation")
 	}
-	g.emit(at, "if (%s.tag) %s.u.e1 = %s;", r, r, value)
+	g.emit(at, "if (%s) %s", tag.load(), cLvalue(r).member("u.e1").store(value))
 	return r
 }
 
@@ -847,6 +872,7 @@ func (g *generator) saturating(at lexer.Position, t checker.Type, op, a, b strin
 	} else if op != "sub" {
 		limit = fmt.Sprintf("UINT%d_MAX", t.Bits())
 	}
-	g.emit(at, "if (__builtin_%s_overflow(%s, %s, &%s)) %s = %s;", op, a, b, r, r, limit)
+	result := cLvalue(r)
+	g.emit(at, "if (__builtin_%s_overflow(%s, %s, %s)) %s", op, a, b, result.address(), result.store(limit))
 	return r
 }
