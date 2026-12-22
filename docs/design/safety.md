@@ -4,13 +4,14 @@
 defined failure, and never undefined behavior. The rules in this document are
 fixed before implementation.
 
-## Three kinds of types
+## Four kinds of types
 
 | Kind | Examples | Copy | Stored in a field | Returned from a function |
 | --- | --- | --- | --- | --- |
 | Value types | Primitives, value structs, fixed-size arrays, `Handle` | Implicit if it contains no array, explicit (`copy`) if it does | Yes | Yes |
 | View types | Slices, string views | No. Sub-slicing is also not allowed | No (not even nested, or inside `Option` or `Result`) | Not in early versions |
 | Managed types | `Arena`, `Pool` | No | A `Pool` from v0.0.4 | No |
+| Resource types (v0.0.6) | `resource File`, `Option[File]`, `Result[File, E]` | No, only moved | No | Yes |
 
 There is no standalone reference type like `&T`. Borrowing is expressed by
 argument modes and by local views.
@@ -37,11 +38,16 @@ lists or pools, nor in the payload of tagged unions.
 | `p: Player` | Copy | Nothing |
 | `p: ref Player` | Read-only borrow; many may coexist | Nothing |
 | `p: mut Player` | Exclusive mutable borrow | `mut` is written explicitly |
+| `f: move File` | Takes a resource over (v0.0.6) | `move` before a variable; nothing before a call or a constructor |
 
 A borrow always ends when the call returns. Fixed-size arrays, and structs,
 unions, `Option` and `Result` that contain them, are never copied implicitly:
 they require `ref` or an explicit `copy`. Managed types cannot be copied even
 explicitly.
+
+A resource is ended exactly once on every path that goes on; the compiler
+follows each one through the function (`syntax-v0.0.6-rules.md`). A `move`
+counts as a `mut` in the exclusivity rules.
 
 Function pointer types include the argument modes. There is no implicit
 conversion between `fn(ref Player)` and `fn(mut Player)`.
@@ -141,7 +147,7 @@ to `set` on a pool.
    The relative lifetimes of parameters are unknown, so moving a view derived
    from one parameter into another parameter is rejected.
 4. An `arena` block is a statement and has no value. The return value of a
-   function must be a value type.
+   function must be a value type or, from v0.0.6, a resource type.
 5. Early arenas have fixed capacity and never relocate allocated data. Manual
    reset is not exposed.
 6. Running out of capacity stops the program. If the allocation size

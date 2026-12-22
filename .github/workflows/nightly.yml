@@ -148,7 +148,10 @@ jobs:
           base="" previous=""
           if [ "$EVENT" = pull_request ]; then
             # main, as merged for this test, by the same rule.
-            base=$(echo "0 success $(git rev-parse HEAD^1)" | scripts/nightly-history.sh true | awk '{ print $2 }')
+            # An assignment of its own: a failing git inside the argument of
+            # echo would not stop the step (#610).
+            parent=$(git rev-parse HEAD^1)
+            base=$(echo "0 success $parent" | scripts/nightly-history.sh true | awk '{ print $2 }')
           else
             # Finished nightly runs on main, newest first; pushes are none.
             # One query per event: each can return 1,000 runs at most.
