@@ -176,6 +176,14 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	}
 	ev.popBorrows(1) // end p0 borrow
 	checkAll(t, ev, false, "after p0 borrow also ended")
+
+	// The other way round: only the empty pool is held.
+	ev.pushPendingBorrow(poolBorrowRec(empty, false), "take")
+	if !ev.refBorrows.conflicts(wholeMut, &cmp) {
+		t.Fatalf("expected conflict on whole struct while its empty pool is borrowed")
+	}
+	ev.popBorrows(1)
+	checkAll(t, ev, false, "after the borrow of the empty pool ended")
 	if len(ev.refBorrows.poolStructs) != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
 		t.Fatalf("borrowIndex not empty after all borrows ended")
 	}
