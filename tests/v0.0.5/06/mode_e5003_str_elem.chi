@@ -1,0 +1,10 @@
+// rule: 6.20, 8.3
+// expect: compile-error E5003 line 9 column 19
+fn bump_byte(b: mut u8) {
+    b += 1
+}
+
+fn main() {
+    var s = "ab"
+    bump_byte(mut s[0])
+}

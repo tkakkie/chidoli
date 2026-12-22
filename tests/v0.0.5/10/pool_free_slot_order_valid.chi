@@ -1,0 +1,49 @@
+// rule: 10.10
+// expect: run
+// stdout:
+// 10
+// 20
+// 4
+// 30
+// 40
+// 50
+// 60
+// end
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    arena world(256) {
+        var p: Pool[i64] = alloc_pool(mut world, 4)
+        let a = insert(mut p, 10)
+        let b = insert(mut p, 20)
+        let c = insert(mut p, 30)
+        show(remove(mut p, a))
+        show(remove(mut p, b))
+        let d = insert(mut p, 40)
+        let e = insert(mut p, 50)
+        let f = insert(mut p, 60)
+        assert(d != b)
+        assert(e != a)
+        assert(d != e)
+        assert(d != f)
+        assert(e != f)
+        assert(handle_at(p, 0) == c)
+        assert(handle_at(p, 1) == d)
+        assert(handle_at(p, 2) == e)
+        assert(handle_at(p, 3) == f)
+        print(p.rows.len)
+        show(get(p, c))
+        show(get(p, d))
+        show(get(p, e))
+        show(get(p, f))
+    }
+}

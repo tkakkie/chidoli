@@ -1,0 +1,28 @@
+// rule: 7.12, 10.6
+// expect: stop R0504 line 26 column 15
+// stdout:
+// 7
+// 5
+// end
+fn show(x: ref [2]i64) {
+    print(x[0])
+}
+
+fn main() {
+    var a: [2]i64 = [10, 20]
+    if true {
+        defer show(a)
+        a[0] = 7
+    }
+    arena frame(64) {
+        var l: List[i64] = alloc_list(mut frame, 3)
+        append(mut l, 1)
+        if true {
+            defer append(mut l, 5)
+            append(mut l, 2)
+        }
+        print(l[2])
+        defer append(mut l, 9)
+        defer append(mut l, 8)
+    }
+}

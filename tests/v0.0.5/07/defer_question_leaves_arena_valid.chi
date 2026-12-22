@@ -1,0 +1,34 @@
+// rule: 7.12, 7.11, 7.9
+// expect: run
+// stdout:
+// 2
+// 1
+// end
+fn half(n: i64) -> Option[i64] {
+    if n % 2 != 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn run(n: i64) -> Option[i64] {
+    arena frame(64) {
+        var xs: List[i64] = alloc_list(mut frame, 2)
+        defer print(xs.len)
+        append(mut xs, n)
+        let h = half(n)?
+        append(mut xs, h)
+    }
+    return Some(0)
+}
+
+fn main() {
+    match run(4) {
+        Some(v) {}
+        None {}
+    }
+    match run(3) {
+        Some(v) {}
+        None {}
+    }
+}

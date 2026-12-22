@@ -1,0 +1,25 @@
+// rule: 10.9, 4.8
+// expect: run
+// stdout:
+// 3
+// 49
+// 3
+// 4
+// end
+fn main() {
+    print(abs(-3))
+    print(fabs(7))
+    print(root(9.0))
+    print(long(-4.0))
+}
+
+// The function with this name in C is not this one.
+fn fabs(x: i64) -> i64 {
+    return x * x
+}
+
+extern "abs" fn abs(int: i32) -> i32
+
+extern "sqrt" fn root(double: f64) -> f64
+
+extern "fabs" fn long(sqrt_of: f64) -> f64

@@ -1,0 +1,20 @@
+// rule: 8.4, 8.1
+// expect: run
+// stdout:
+// 10
+// 20
+// end
+fn choose(c: bool) -> i32 {
+    let x: i32
+    if c {
+        x = 10
+    } else {
+        x = 20
+    }
+    return x
+}
+
+fn main() {
+    print(choose(true))
+    print(choose(false))
+}

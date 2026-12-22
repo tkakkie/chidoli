@@ -329,7 +329,7 @@ fn main() {
 // 10.9 on all platforms of 1.3, so 15.8 lets the tests use a C file of their own.
 // The compiler makes the record (TestCompilerRecord), and both implementations
 // replay it. Each limit of f32 and f64, NaN and negative zero included, is passed
-// and returned by copysign and copysignf in the tests of tests/v0.0.4/18/.
+// and returned by copysign and copysignf in the tests of tests/v0.0.5/18/.
 func flipProgram() *replayProgram {
 	rows := []struct {
 		typ   string
@@ -735,7 +735,7 @@ func refusedRecords(version string, p *replayProgram) map[string]string {
 		"second_incomplete":     strings.TrimSuffix(head, "\n"),
 		"first_twice":           start + head + body,
 		"second_twice":          head + "program " + hash + "\n" + body,
-		"version_before":        strings.Replace(head, version, "v0.0.3", 1) + body,
+		"version_before":        strings.Replace(head, version, versionBefore(version), 1) + body,
 		"version_longer":        strings.Replace(head, version, version+"0", 1) + body,
 		"first_line_space":      strings.TrimSuffix(start, "\n") + " \nprogram " + hash + "\n" + body,
 		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
@@ -884,7 +884,7 @@ func TestCompilerRecord(t *testing.T) {
 			}
 			// 15.8: both implementations replay the record that the compiler wrote
 			// and agree with the run.
-			for _, rp := range r.replayers() {
+			for _, rp := range r.replayersFor(s.recordVersion) {
 				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
 				}
@@ -920,7 +920,7 @@ fn main() {
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
 		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
-		for _, p := range r.replayers() {
+		for _, p := range r.replayersFor(s.recordVersion) {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
 			}
@@ -1082,6 +1082,12 @@ func TestCompilerRecordVersion(t *testing.T) {
 		if got := compilerRecordVersion(allTests, tc.required, tc.runAll); got != tc.want {
 			t.Errorf("%s: compilerRecordVersion = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+	if got := versionBefore(laterVersionDir); got != prev {
+		t.Errorf("versionBefore(%s) = %q, want %s", laterVersionDir, got, prev)
+	}
+	if got := versionBefore("v0.0.5"); got != "v0.0.4" {
+		t.Errorf("versionBefore(v0.0.5) = %q, want v0.0.4", got)
 	}
 }
 

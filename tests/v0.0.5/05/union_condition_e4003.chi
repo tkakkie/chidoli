@@ -1,0 +1,11 @@
+// rule: 5.13, 7.5, 15.5
+// expect: compile-error E4003 line 10 column 8
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn main() {
+    let shape = Shape.Circle(1.0)
+    if shape {}
+}

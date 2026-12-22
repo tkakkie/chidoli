@@ -1,0 +1,9 @@
+// rule: 7.4
+// expect: compile-error E4017 line 8 column 5
+fn one() -> i32 {
+    return 1
+}
+
+fn main() {
+    one()
+}

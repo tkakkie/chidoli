@@ -1,0 +1,5 @@
+// rule: 10.2
+// expect: compile-error E4009 line 4 column 11
+fn main() {
+    print(filled(0))
+}

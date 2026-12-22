@@ -1,0 +1,14 @@
+// rule: 18.5, 18.2
+// expect: run
+// stdout:
+// 3
+// 1.5
+// end
+extern "abs" fn absolute(x: i32) -> i32
+
+extern "sqrt" fn root(x: f64) -> f64
+
+fn main() {
+    print(absolute(-3))
+    print(root(2.25))
+}

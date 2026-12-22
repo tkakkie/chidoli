@@ -1,0 +1,9 @@
+// rule: 9.3, 13.3, 17.1
+// expect: compile-error E3001 line 5 column 11
+// expect: compile-error E6001 line 9 column 17
+fn main() {
+    print(unknown)
+}
+
+let a: [2]i32 = [1, 2]
+let b: [2]i32 = a

@@ -1,0 +1,9 @@
+// rule: 5.15, 6.4, 15.5
+// expect: compile-error E4002 line 8 column 15
+type Real = distinct f64
+
+fn main() {
+    let a: Real = 1.5
+    let b: Real = 2.5
+    let x = a % b
+}

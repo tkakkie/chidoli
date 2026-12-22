@@ -1,0 +1,10 @@
+// rule: 5.17, 6.11
+// expect: compile-error E4005 line 9 column 13
+struct Body {
+    life: i64
+}
+
+fn main() {
+    let h: Handle[Body] = zeroed()
+    print(h.slot)
+}

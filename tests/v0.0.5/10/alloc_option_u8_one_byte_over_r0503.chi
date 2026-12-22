@@ -1,0 +1,9 @@
+// rule: 10.5, 5.5
+// expect: stop R0503 line 6 column 35
+fn main() {
+    arena short(27) {
+        let pad: []u8 = alloc_zeroed(mut short, 1)
+        let items: []Option[u8] = alloc_zeroed(mut short, 3)
+        print(items.len)
+    }
+}

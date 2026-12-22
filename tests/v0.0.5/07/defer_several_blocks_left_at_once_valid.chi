@@ -1,0 +1,25 @@
+// rule: 7.12
+// expect: run
+// stdout:
+// 2
+// 9
+// 3
+// 2
+// 1
+// end
+fn f() {
+    defer print(1)
+    for i in 0..3 {
+        defer print(2)
+        if i == 1 {
+            defer print(3)
+            print(9)
+            return
+        }
+    }
+    print(8)
+}
+
+fn main() {
+    f()
+}

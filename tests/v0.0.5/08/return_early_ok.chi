@@ -1,0 +1,30 @@
+// rule: 8.5, 7.8
+// expect: run
+// stdout:
+// -1
+// 1
+// 1
+// 1
+// 2
+// end
+fn sign(x: i32) -> i32 {
+    if x < 0 {
+        return -1
+    }
+    return 1
+}
+
+fn show(stop_early: bool) {
+    print(1)
+    if stop_early {
+        return
+    }
+    print(2)
+}
+
+fn main() {
+    print(sign(-5))
+    print(sign(5))
+    show(true)
+    show(false)
+}

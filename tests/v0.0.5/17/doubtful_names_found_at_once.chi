@@ -1,0 +1,8 @@
+// rule: 17.2
+// expect: compile-error E4001 line 3 column 14
+let a: i64 = true
+let b: bool = a
+
+fn main() {
+    let c: i64 = b
+}

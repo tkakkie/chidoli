@@ -1,0 +1,8 @@
+// rule: 5.15, 7.5, 15.5
+// expect: compile-error E4003 line 7 column 8
+type Flag = distinct bool
+
+fn main() {
+    let f = Flag(true)
+    if f {}
+}

@@ -1,0 +1,11 @@
+// rule: 17.1, 6.10
+// expect: compile-error E7003 line 4 column 5
+// expect: compile-error E7003 line 8 column 5
+let a: i64 = b + 1
+let b: i64 = a + c
+let c: i64 = b
+let d: i64 = c
+let e: i64 = f
+let f: i64 = e
+
+fn main() {}

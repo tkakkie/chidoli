@@ -1,0 +1,9 @@
+// rule: 4.1, 15.5
+// expect: compile-error E3003 line 7 column 13
+fn main() {
+    let a: Result[i64, bool] = Ok(1)
+    match a {
+        Ok(v) {}
+        Err(a__b) {}
+    }
+}

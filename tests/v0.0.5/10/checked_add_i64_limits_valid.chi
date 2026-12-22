@@ -1,0 +1,41 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 9223372036854775807
+// 9223372036854775807
+// none
+// none
+// -9223372036854775808
+// -9223372036854775808
+// none
+// none
+// -1
+// 0
+// 2
+// end
+fn show(result: Option[i64]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: i64 = 9223372036854775807
+    let low: i64 = -9223372036854775808
+    show(checked_add(high, 0))
+    show(checked_add(9223372036854775806, 1))
+    show(checked_add(high, 1))
+    show(checked_add(high, high))
+    show(checked_add(low, 0))
+    show(checked_add(-9223372036854775807, -1))
+    show(checked_add(low, -1))
+    show(checked_add(low, low))
+    show(checked_add(high, low))
+    show(checked_add(0, 0))
+    show(checked_add(1, 1))
+}

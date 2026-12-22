@@ -1,0 +1,5 @@
+// rule: 7.6, 6.2
+// expect: compile-error E4001 line 4 column 14
+fn main() {
+    for i in 0.0..1.0 {}
+}

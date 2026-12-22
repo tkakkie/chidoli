@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -29,16 +30,26 @@ type replayer struct {
 	args      []string // what stands before the source file
 }
 
-// replayers gives the implementations that r replays records with: the
-// compiler and, if there is one, the interpreter.
+// replayers gives the implementations that r replays records of the current
+// version with: the compiler and, if there is one, the interpreter.
 func (r testRunner) replayers() []replayer {
+	return r.replayersFor(currentVersion().record)
+}
+
+// replayersFor gives the implementations that r replays records of
+// recordVersion with: the compiler and, if there is one, the interpreter.
+func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
 		comp.args = append(comp.args, "--sanitize")
 	}
 	all := []replayer{comp}
 	if r.interp != "" {
-		all = append(all, replayer{name: "interpreter", bin: r.interp})
+		var args []string
+		if recordVersion != "" && recordVersion != currentVersion().record {
+			args = []string{"--record-version", recordVersion}
+		}
+		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
 	}
 	return all
 }
@@ -111,6 +122,17 @@ func recordHeadFor(version string, source []byte) string {
 // current version (18.2).
 func recordHead(source []byte) string {
 	return recordHeadFor(currentVersion().record, source)
+}
+
+// versionBefore returns the dir of the version immediately before version in
+// suiteVersions, for building a record of an older version that 18.4 refuses.
+func versionBefore(version string) string {
+	for i, v := range suiteVersions {
+		if v.record == version && i > 0 {
+			return suiteVersions[i-1].dir
+		}
+	}
+	return "v0.0.0"
 }
 
 // checkRecordForm checks that the compiler wrote the record of the source for
@@ -249,36 +271,38 @@ type firstExternCall struct{ place, stdout string }
 // firstExternCalls gives the first external call of every test whose run calls one.
 // A later call of the same function stops the replays of the record cut off and of
 // the record whose first call line does not fit alike, so only this tells it apart.
+// Keys without a version prefix apply to every version in suiteVersions that has
+// the file; version-prefixed keys override them for one version.
 var firstExternCalls = map[string]firstExternCall{
-	"v0.0.4/10/extern_arguments_left_to_right_valid.chi": {"30:11", "2\n3\n0.5\n"},
-	"v0.0.4/10/extern_f32_valid.chi":                     {"25:11", ""},
-	"v0.0.4/10/extern_f64_valid.chi":                     {"25:11", ""},
-	"v0.0.4/10/extern_i32_valid.chi":                     {"24:11", ""},
-	"v0.0.4/10/extern_i64_valid.chi":                     {"17:11", ""},
-	"v0.0.4/10/extern_in_defer_valid.chi":                {"28:16", ""},
-	"v0.0.4/10/extern_in_expressions_valid.chi":          {"46:28", ""},
-	"v0.0.4/10/extern_in_loops_valid.chi":                {"13:9", ""},
-	"v0.0.4/10/extern_many_calls_valid.chi":              {"14:16", ""},
-	"v0.0.4/10/extern_mixed_types_valid.chi":             {"22:11", ""},
-	"v0.0.4/10/extern_name_escape_valid.chi":             {"9:11", ""},
-	"v0.0.4/10/extern_names_valid.chi":                   {"10:11", ""},
-	"v0.0.4/10/extern_no_parameters_valid.chi":           {"12:11", ""},
-	"v0.0.4/10/extern_no_result_valid.chi":               {"14:5", "1\n"},
-	"v0.0.4/10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
-	"v0.0.4/10/extern_u32_u16_valid.chi":                 {"20:11", ""},
-	"v0.0.4/10/extern_with_clock_valid.chi":              {"18:11", "0\n"},
-	"v0.0.4/10/stop_extern_argument_in_defer.chi":        {"21:11", ""},
-	"v0.0.4/10/stop_extern_in_defer_not_run.chi":         {"13:11", ""},
-	"v0.0.4/10/stop_extern_index_after_calls.chi":        {"12:18", ""},
-	"v0.0.4/10/stop_extern_result_overflow.chi":          {"10:11", ""},
-	"v0.0.4/10/stop_extern_second_argument.chi":          {"13:17", "1\n"},
-	"v0.0.4/18/record_after_inner_main_valid.chi":        {"16:11", ""},
-	"v0.0.4/18/record_call_as_main_returns_valid.chi":    {"13:17", "1\n"},
-	"v0.0.4/18/record_clock_before_call_valid.chi":       {"16:11", "0\n1000\n"},
-	"v0.0.4/18/record_example_valid.chi":                 {"12:11", ""},
-	"v0.0.4/18/record_f32_values_valid.chi":              {"26:11", ""},
-	"v0.0.4/18/record_f64_values_valid.chi":              {"27:11", ""},
-	"v0.0.4/18/stop_record_after_calls.chi":              {"17:48", ""},
+	"10/extern_arguments_left_to_right_valid.chi": {"30:11", "2\n3\n0.5\n"},
+	"10/extern_f32_valid.chi":                     {"25:11", ""},
+	"10/extern_f64_valid.chi":                     {"25:11", ""},
+	"10/extern_i32_valid.chi":                     {"24:11", ""},
+	"10/extern_i64_valid.chi":                     {"17:11", ""},
+	"10/extern_in_defer_valid.chi":                {"28:16", ""},
+	"10/extern_in_expressions_valid.chi":          {"46:28", ""},
+	"10/extern_in_loops_valid.chi":                {"13:9", ""},
+	"10/extern_many_calls_valid.chi":              {"14:16", ""},
+	"10/extern_mixed_types_valid.chi":             {"22:11", ""},
+	"10/extern_name_escape_valid.chi":             {"9:11", ""},
+	"10/extern_names_valid.chi":                   {"10:11", ""},
+	"10/extern_no_parameters_valid.chi":           {"12:11", ""},
+	"10/extern_no_result_valid.chi":               {"14:5", "1\n"},
+	"10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
+	"10/extern_u32_u16_valid.chi":                 {"20:11", ""},
+	"10/extern_with_clock_valid.chi":              {"18:11", "0\n"},
+	"10/stop_extern_argument_in_defer.chi":        {"21:11", ""},
+	"10/stop_extern_in_defer_not_run.chi":         {"13:11", ""},
+	"10/stop_extern_index_after_calls.chi":        {"12:18", ""},
+	"10/stop_extern_result_overflow.chi":          {"10:11", ""},
+	"10/stop_extern_second_argument.chi":          {"13:17", "1\n"},
+	"18/record_after_inner_main_valid.chi":        {"16:11", ""},
+	"18/record_call_as_main_returns_valid.chi":    {"13:17", "1\n"},
+	"18/record_clock_before_call_valid.chi":       {"16:11", "0\n1000\n"},
+	"18/record_example_valid.chi":                 {"12:11", ""},
+	"18/record_f32_values_valid.chi":              {"26:11", ""},
+	"18/record_f64_values_valid.chi":              {"27:11", ""},
+	"18/stop_record_after_calls.chi":              {"17:48", ""},
 }
 
 // firstCall gives the first external call of the test at relPath.
@@ -287,7 +311,10 @@ func (r testRunner) firstCall(relPath string) (firstExternCall, bool) {
 	if table == nil {
 		table = firstExternCalls
 	}
-	c, ok := table[relPath]
+	if c, ok := table[relPath]; ok {
+		return c, true
+	}
+	c, ok := table[versionRelativePath(relPath)]
 	return c, ok
 }
 
@@ -329,7 +356,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 	if err := checkRecordFormFor(ver, string(raw), source); err != nil {
 		return err
 	}
-	replayers := r.replayers()
+	replayers := r.replayersFor(ver)
 	for _, p := range replayers {
 		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
 			return fmt.Errorf("%s with --replay: %w", p.name, err)
@@ -464,6 +491,13 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
+	if after, ok := strings.CutPrefix(rest, "--record-version "); ok {
+		gotVer, next, found := strings.Cut(after, " ")
+		if !found || gotVer != recordVersion {
+			end(2, "", fmt.Sprintf("usage error: unexpected --record-version %q, want %q\n", gotVer, recordVersion))
+		}
+		rest = next
+	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
 		record := recordHeadFor(recordVersion, source) + lines
@@ -477,7 +511,7 @@ func TestExternHelperProcess(t *testing.T) {
 		case "record_no_call":
 			record = recordHeadFor(recordVersion, source) + "clock 0\n"
 		case "record_version_before":
-			record = strings.Replace(record, recordVersion, "v0.0.3", 1)
+			record = strings.Replace(record, recordVersion, versionBefore(recordVersion), 1)
 		}
 		if !is("record_missing") {
 			if err := os.WriteFile("run.rec", []byte(record), 0o644); err != nil {
@@ -735,6 +769,16 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 
 	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
 
+	// The interpreter is told the version of a record that is not the current one's.
+	for _, tc := range []struct {
+		record string
+		want   []string
+	}{{prev, []string{"--record-version", prev}}, {laterVersionDir, nil}} {
+		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter}.replayersFor(tc.record)
+		if got := all[len(all)-1].args; !slices.Equal(got, tc.want) {
+			t.Errorf("records of %s: the interpreter gets %q, want %q", tc.record, got, tc.want)
+		}
+	}
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for _, tc := range []struct{ fault, wantErr string }{
 		{"", ""},
@@ -790,16 +834,16 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 // start of its expected output before it.
 func TestFirstExternCalls(t *testing.T) {
 	t.Parallel()
-	for relPath, want := range firstExternCalls {
+	checkOne := func(relPath string, want firstExternCall) {
 		raw, err := os.ReadFile(relPath)
 		if err != nil {
 			t.Errorf("%s: %v", relPath, err)
-			continue
+			return
 		}
 		hdr, issues := parseTestHeader(raw)
 		if len(issues) > 0 || hdr.kind == expectCompileError || !versionOf(relPath).externs || !declaresExtern(raw) {
 			t.Errorf("%s: not a run or stop test that declares external functions", relPath)
-			continue
+			return
 		}
 		base := filepath.Base(relPath)
 		found := false
@@ -812,6 +856,30 @@ func TestFirstExternCalls(t *testing.T) {
 		}
 		if err := checkOutputStart(execResult{stdout: want.stdout}, hdr); err != nil {
 			t.Errorf("%s: %q is no start of the expected output: %v", relPath, want.stdout, err)
+		}
+	}
+	for key, want := range firstExternCalls {
+		if versionOf(key).dir != "" {
+			checkOne(key, want)
+			continue
+		}
+		matched := 0
+		for _, v := range suiteVersions {
+			if !v.externs {
+				continue
+			}
+			relPath := v.dir + "/" + key
+			if _, ok := firstExternCalls[relPath]; ok {
+				continue
+			}
+			if _, err := os.Stat(relPath); err != nil {
+				continue
+			}
+			matched++
+			checkOne(relPath, want)
+		}
+		if matched == 0 {
+			t.Errorf("%s: matches no test in suiteVersions", key)
 		}
 	}
 }

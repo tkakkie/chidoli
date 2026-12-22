@@ -1,0 +1,3 @@
+// rule: 4.8, 4.7, 15.5
+// expect: compile-error E3006 line 3 column 19
+extern "start" fn main()

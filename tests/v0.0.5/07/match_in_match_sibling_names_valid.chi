@@ -1,0 +1,37 @@
+// rule: 7.10, 4.4
+// expect: run
+// stdout:
+// 4
+// -1
+// 8
+// end
+fn show(r: Result[Option[i64], Option[i64]]) {
+    match r {
+        Ok(inner) {
+            match inner {
+                Some(v) {
+                    print(v)
+                }
+                None {
+                    print(-1)
+                }
+            }
+        }
+        Err(inner) {
+            match inner {
+                Some(v) {
+                    print(v * 2)
+                }
+                None {
+                    print(-2)
+                }
+            }
+        }
+    }
+}
+
+fn main() {
+    show(Ok(Some(4)))
+    show(Ok(None))
+    show(Err(Some(4)))
+}

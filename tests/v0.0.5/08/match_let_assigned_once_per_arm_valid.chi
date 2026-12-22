@@ -1,0 +1,18 @@
+// rule: 8.4, 7.10
+// expect: run
+// stdout:
+// 7
+// end
+fn main() {
+    let o: Option[i64] = None
+    let x: i64
+    match o {
+        Some(v) {
+            x = v
+        }
+        None {
+            x = 7
+        }
+    }
+    print(x)
+}

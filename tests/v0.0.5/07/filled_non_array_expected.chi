@@ -1,0 +1,5 @@
+// rule: 7.2, 10.2
+// expect: compile-error E4001 line 4 column 18
+fn main() {
+    let z: i32 = filled(0)
+}

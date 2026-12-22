@@ -1,0 +1,12 @@
+// rule: 7.12, 8.1
+// expect: run
+// stdout:
+// body
+// 3
+// end
+fn main() {
+    let x: i64
+    x = 3
+    defer print(x)
+    print("body")
+}

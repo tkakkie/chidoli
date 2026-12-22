@@ -1,0 +1,16 @@
+// rule: 11.6
+// expect: run
+// stdout:
+// 1
+// 2
+// end
+fn main() {
+    arena a(600000000) {
+        let x: []u8 = alloc_zeroed(mut a, 1)
+        print(x.len)
+    }
+    arena b(600000000) {
+        let y: []u8 = alloc_zeroed(mut b, 2)
+        print(y.len)
+    }
+}

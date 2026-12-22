@@ -1,0 +1,26 @@
+// rule: 6.15
+// expect: run
+// stdout:
+// 1.5
+// 2.5
+// 7
+// 20
+// end
+struct Point {
+    x: f32
+    y: f32
+}
+
+struct Node {
+    pos: Point
+    tag: i32
+    vals: [2]i32
+}
+
+fn main() {
+    let n = Node{pos: Point{x: 1.5, y: 2.5}, tag: 7, vals: [10, 20]}
+    print(n.pos.x)
+    print(n.pos.y)
+    print(n.tag)
+    print(n.vals[1])
+}
