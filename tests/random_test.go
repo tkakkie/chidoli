@@ -69,6 +69,18 @@ var (
 	siblingCallRe   = regexp.MustCompile(`fn0\(mut (v[0-9]+)\.f0, (v[0-9]+)\.f1,`)
 	mixedFnDeclRe   = regexp.MustCompile(`^fn (fn[0-9]+)\(([^)]+)\)`)
 	mixedCallExprRe = regexp.MustCompile(`(wrapping_add|wrapping_sub|select\(| \^ | \+ | - | \* )`)
+	posInfExprRe    = regexp.MustCompile(`(?:^|[^-0-9.])1\.0 / 0\.0`)
+	filledCallRe    = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])filled\(`)
+	soaArrRe        = regexp.MustCompile(`\bsoa \[[0-9A-Za-z_]+\]`)
+	soaSliceRe      = regexp.MustCompile(`\bsoa \[\]`)
+	soaZeroLenRe    = regexp.MustCompile(`\bsoa \[0\]|:\s*soa \[\][A-Za-z0-9_]+\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*0\b`)
+	soaVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*soa \[|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:ref|mut)\s+soa \[)`)
+	vecVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*Vec[234]\b|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?Vec[234]\b)`)
+	dotCallRe       = regexp.MustCompile(`\bdot\(`)
+	crossCallRe     = regexp.MustCompile(`\bcross\(`)
+	sqrtCallRe      = regexp.MustCompile(`\bsqrt\(`)
+	swizzleSuffixRe = regexp.MustCompile(`\.([xyzw]{2,4})\b`)
+	stopLineNumRe   = regexp.MustCompile(`^stop\[R[0-9]{4}\] [^:]+:([1-9][0-9]*):[1-9][0-9]*:`)
 )
 
 // validateRandomRun checks that a single execution of a generated program
@@ -256,32 +268,47 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		" + ", " - ", " * ", " / ", " % ", " & ", " | ", " ^ ", " << ", " >> ",
 		" == ", " != ", " < ", " <= ", " > ", " >= ", " and ", " or ", "not ", "~",
 		"wrapping_add(", "wrapping_sub(", "wrapping_mul(", "wrapping_neg(", "wrapping_shl(",
-		"struct ", "[2][g_len]", "copy(", "filled(", "zeroed()", "select(", ".len",
+		"struct ", "[2][g_len]", "copy(", "zeroed()", "select(", ".len",
 		"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=",
 		"if ", "} else if ", "} else {", "for ", " in 0..", "for {", "break", "continue",
 		"fn f0(", "-> ", "let g_len: i64 = g_base + 1", "print(",
 		"-128", "127", "255", "-32768", "65535", "-2147483648", "4294967295",
 		"-9223372036854775808", "18446744073709551615",
-		"0.0 / 0.0", "1.0 / 0.0", "-1.0 / 0.0", "-0.0",
+		"0.0 / 0.0", "-1.0 / 0.0", "-0.0",
 		"arena ", "alloc_zeroed(", "alloc_filled(", "alloc_list(",
 		"append(", "clear(", "copy_string(", "is_utf8(",
 		"ref ", "mut ", "ref [][g_len]", "List[", "[]", ": str ", `\u{`, `""`, // ": str ", not "struct"
 	}
+	requiredWhole := []struct {
+		name string
+		re   *regexp.Regexp
+	}{
+		{"1.0 / 0.0", posInfExprRe},
+		{"filled(", filledCallRe},
+	}
 	seen := make([]bool, len(required))
+	seenWhole := make([]bool, len(requiredWhole))
 	progs := make([]string, sampleN)
 	stats := make([]genStats, sampleN)
 	var totStmts, totFuncs, totStructs, totGlobals, maxNest, structProgs int
 	var siblingFieldCalls, mixedModeCalls int
 	var totCov genCoverage
+	var totV005 emittedV005
 	minStmts, maxStmts := 1<<30, 0
 	for i := 0; i < sampleN; i++ {
 		var st genStats
 		progs[i], st = generateRandomProgramWithStats(1, i)
 		stats[i] = st
 		totCov.add(st.cov)
+		totV005.add(countEmittedV005(progs[i]))
 		for j, tok := range required {
 			if !seen[j] && strings.Contains(progs[i], tok) {
 				seen[j] = true
+			}
+		}
+		for j, req := range requiredWhole {
+			if !seenWhole[j] && req.re.MatchString(progs[i]) {
+				seenWhole[j] = true
 			}
 		}
 		if hasSiblingFieldCall(progs[i]) {
@@ -317,6 +344,20 @@ func TestRandomGeneratorProperties(t *testing.T) {
 			t.Errorf("construct %q never appeared in %d programs", tok, sampleN)
 		}
 	}
+	for j, req := range requiredWhole {
+		if !seenWhole[j] {
+			t.Errorf("whole expression %q never appeared in %d programs", req.name, sampleN)
+		}
+	}
+	v005Items := totV005.items()
+	var v005Summary []string
+	for _, it := range v005Items {
+		v005Summary = append(v005Summary, fmt.Sprintf("%s=%d", it.name, it.count))
+		if it.count == 0 {
+			t.Errorf("emitted construct %s never appeared in %d programs", it.name, sampleN)
+		}
+	}
+	t.Logf("emitted v0.0.5 coverage over %d programs: %s", sampleN, strings.Join(v005Summary, ", "))
 	if siblingFieldCalls == 0 {
 		t.Errorf("sibling-field borrow call (mut v.f0 alongside v.f1) never appeared in %d programs", sampleN)
 	}
@@ -363,6 +404,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 	}
 	var stops atomic.Int64
 	var recFinVerified atomic.Int64
+	var colBoundsStops atomic.Int64
 	stopKinds := make([]atomic.Int64, len(stopCodes))
 	poolStopReached := make([]atomic.Int64, len(poolStopChecks))
 	t.Run("stop_share", func(t *testing.T) {
@@ -395,6 +437,9 @@ func TestRandomGeneratorProperties(t *testing.T) {
 					stops.Add(1)
 					if k, ok := stopCodeIndex[code]; ok {
 						stopKinds[k].Add(1)
+					}
+					if code == "R0201" && isColumnBoundsStop(progs[i], res.stderr) {
+						colBoundsStops.Add(1)
 					}
 				}
 				// The marker shows that the call was reached, also in a program that
@@ -451,6 +496,10 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		}
 	}
 	t.Logf("pool stops reached over %d programs: %s", sampleN, strings.Join(poolStopParts, ", "))
+	t.Logf("column bounds stops reached over %d programs: %d", sampleN, colBoundsStops.Load())
+	if colBoundsStops.Load() == 0 {
+		t.Errorf("stop at a bounds check of a column (R0201) never triggered in %d programs", sampleN)
+	}
 	if recFinVerified.Load() == 0 {
 		t.Errorf("finite recursion result never verified in %d programs", sampleN)
 	}
@@ -801,4 +850,296 @@ func containsStr(xs []string, want string) bool {
 		}
 	}
 	return false
+}
+
+type emittedV005 struct {
+	colArray       int
+	colSlice       int
+	colFieldBorrow int
+	colWholeRead   int
+	colWholeWrite  int
+	colZeroLen     int
+	vecOp          int
+	swizzle        int
+	swizzleRepeat  int
+	dot            int
+	cross          int
+	sqrt           int
+}
+
+func (e *emittedV005) add(o emittedV005) {
+	e.colArray += o.colArray
+	e.colSlice += o.colSlice
+	e.colFieldBorrow += o.colFieldBorrow
+	e.colWholeRead += o.colWholeRead
+	e.colWholeWrite += o.colWholeWrite
+	e.colZeroLen += o.colZeroLen
+	e.vecOp += o.vecOp
+	e.swizzle += o.swizzle
+	e.swizzleRepeat += o.swizzleRepeat
+	e.dot += o.dot
+	e.cross += o.cross
+	e.sqrt += o.sqrt
+}
+
+func (e emittedV005) items() []struct {
+	name  string
+	count int
+} {
+	return []struct {
+		name  string
+		count int
+	}{
+		{"column array", e.colArray},
+		{"column slice", e.colSlice},
+		{"field borrow", e.colFieldBorrow},
+		{"whole element read", e.colWholeRead},
+		{"whole element written", e.colWholeWrite},
+		{"zero length", e.colZeroLen},
+		{"vector operator", e.vecOp},
+		{"swizzle", e.swizzle},
+		{"swizzle with repeated letter", e.swizzleRepeat},
+		{"dot", e.dot},
+		{"cross", e.cross},
+		{"sqrt", e.sqrt},
+	}
+}
+
+func declaredSoaVars(src string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range soaVarDeclRe.FindAllStringSubmatch(src, -1) {
+		if m[1] != "" {
+			out[m[1]] = true
+		} else if m[2] != "" {
+			out[m[2]] = true
+		}
+	}
+	return out
+}
+
+func declaredVecVars(src string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range vecVarDeclRe.FindAllStringSubmatch(src, -1) {
+		if m[1] != "" {
+			out[m[1]] = true
+		} else if m[2] != "" {
+			out[m[2]] = true
+		}
+	}
+	return out
+}
+
+func hasRepeatedLetter(s string) bool {
+	for i := 0; i < len(s); i++ {
+		for j := i + 1; j < len(s); j++ {
+			if s[i] == s[j] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// countEmittedV005 counts v0.0.5 constructs directly from emitted Chidoli source.
+func countEmittedV005(src string) emittedV005 {
+	var c emittedV005
+	c.colArray = len(soaArrRe.FindAllStringIndex(src, -1))
+	c.colSlice = len(soaSliceRe.FindAllStringIndex(src, -1))
+	c.colZeroLen = len(soaZeroLenRe.FindAllStringIndex(src, -1))
+	c.dot = len(dotCallRe.FindAllStringIndex(src, -1))
+	c.cross = len(crossCallRe.FindAllStringIndex(src, -1))
+	c.sqrt = len(sqrtCallRe.FindAllStringIndex(src, -1))
+
+	soaVars := declaredSoaVars(src)
+	vecVars := declaredVecVars(src)
+
+	for _, line := range strings.Split(src, "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "fn ") || strings.HasPrefix(trim, "struct ") {
+			continue
+		}
+		for v := range soaVars {
+			needle := v + "["
+			for off := 0; off < len(trim); {
+				idx := strings.Index(trim[off:], needle)
+				if idx < 0 {
+					break
+				}
+				pos := off + idx
+				off = pos + len(needle)
+				if pos > 0 && isIdentByte(trim[pos-1]) {
+					continue
+				}
+				// Find matching ']'.
+				depth := 1
+				end := off
+				for end < len(trim) && depth > 0 {
+					if trim[end] == '[' {
+						depth++
+					} else if trim[end] == ']' {
+						depth--
+					}
+					end++
+				}
+				if depth != 0 {
+					continue
+				}
+				after := trim[end:]
+				before := strings.TrimSpace(trim[:pos])
+				if strings.HasPrefix(after, ".") {
+					// Field access on column element: check if borrowed (mut or ref arg to user fn).
+					if strings.HasSuffix(before, "mut") && (len(before) == 3 || !isIdentByte(before[len(before)-4])) {
+						c.colFieldBorrow++
+					} else if strings.HasPrefix(trim, "soa_") && (strings.HasSuffix(before, "(") || strings.HasSuffix(before, ",")) {
+						c.colFieldBorrow++
+					}
+				} else if before == "" && strings.HasPrefix(after, " = ") {
+					c.colWholeWrite++
+				} else {
+					c.colWholeRead++
+				}
+			}
+		}
+
+		// Vector operators on declared vector variables.
+		for v := range vecVars {
+			for off := 0; off < len(trim); {
+				idx := strings.Index(trim[off:], v)
+				if idx < 0 {
+					break
+				}
+				pos := off + idx
+				end := pos + len(v)
+				off = end
+				if (pos > 0 && isIdentByte(trim[pos-1])) || (end < len(trim) && isIdentByte(trim[end])) {
+					continue
+				}
+				// Skip declaration LHS.
+				if strings.HasPrefix(trim, "let "+v+":") || strings.HasPrefix(trim, "var "+v+":") {
+					if pos < 6 {
+						continue
+					}
+				}
+				after := trim[end:]
+				before := trim[:pos]
+				if strings.HasPrefix(after, " += ") || strings.HasPrefix(after, " -= ") ||
+					strings.HasPrefix(after, " *= ") || strings.HasPrefix(after, " /= ") ||
+					strings.HasPrefix(after, " + ") || strings.HasPrefix(after, " - ") ||
+					strings.HasPrefix(after, " * ") || strings.HasPrefix(after, " / ") ||
+					strings.HasSuffix(before, " * ") || strings.HasSuffix(before, "(-") {
+					c.vecOp++
+				}
+			}
+		}
+
+		// Swizzles (.xy, .zyx, .xx, etc.) on vector variables or expressions.
+		for _, m := range swizzleSuffixRe.FindAllStringSubmatchIndex(trim, -1) {
+			dotPos := m[0]
+			sw := trim[m[2]:m[3]]
+			if dotPos == 0 {
+				continue
+			}
+			prev := trim[dotPos-1]
+			isVecRecv := prev == ')' || prev == '}'
+			if !isVecRecv && isIdentByte(prev) {
+				start := dotPos - 1
+				for start > 0 && isIdentByte(trim[start-1]) {
+					start--
+				}
+				if vecVars[trim[start:dotPos]] {
+					isVecRecv = true
+				}
+			}
+			if isVecRecv {
+				c.swizzle++
+				if hasRepeatedLetter(sw) {
+					c.swizzleRepeat++
+				}
+			}
+		}
+	}
+	return c
+}
+
+// isColumnBoundsStop reports whether stderr names a stop on a line of src that
+// indexes one of src's declared soa variables.
+func isColumnBoundsStop(src, stderr string) bool {
+	m := stopLineNumRe.FindStringSubmatch(firstLine(stderr))
+	if m == nil {
+		return false
+	}
+	lineNum, err := strconv.Atoi(m[1])
+	if err != nil || lineNum < 1 {
+		return false
+	}
+	lines := strings.Split(src, "\n")
+	if lineNum > len(lines) {
+		return false
+	}
+	line := lines[lineNum-1]
+	for v := range declaredSoaVars(src) {
+		needle := v + "["
+		for off := 0; off < len(line); {
+			idx := strings.Index(line[off:], needle)
+			if idx < 0 {
+				break
+			}
+			pos := off + idx
+			off = pos + len(needle)
+			if pos == 0 || !isIdentByte(line[pos-1]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestRequiredWholeExprMatch(t *testing.T) {
+	t.Parallel()
+	if posInfExprRe.MatchString("let x: f64 = -1.0 / 0.0") {
+		t.Error("posInfExprRe matched -1.0 / 0.0")
+	}
+	if !posInfExprRe.MatchString("let x: f64 = (1.0 / 0.0)") {
+		t.Error("posInfExprRe missed (1.0 / 0.0)")
+	}
+	if !posInfExprRe.MatchString("let x: f32 = f32(1.0 / 0.0)") {
+		t.Error("posInfExprRe missed f32(1.0 / 0.0)")
+	}
+	if filledCallRe.MatchString("let xs: []i32 = alloc_filled(mut a, 2, 0)") {
+		t.Error("filledCallRe matched alloc_filled(")
+	}
+	if !filledCallRe.MatchString("let xs: [2]i32 = filled(7)") {
+		t.Error("filledCallRe missed filled(")
+	}
+}
+
+func TestCountEmittedV005(t *testing.T) {
+	t.Parallel()
+	src := `fn main() {
+    var ca: soa [2]P = zeroed()
+    var cz: soa [0]P = zeroed()
+    var cs: soa []P = alloc_zeroed(mut ar, 2)
+    soa_borrow_pair(mut ca[0].f0, ca[1].f1)
+    let w: P = copy(ca[0])
+    cs[0] = copy(ca[1])
+    var v: Vec3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    v *= 2.0
+    let s: Vec3 = v.xxy
+    let d: f32 = dot(v, s)
+    let c: Vec3 = cross(v, s)
+    let r: f32 = sqrt(d)
+}
+`
+	got := countEmittedV005(src)
+	for _, it := range got.items() {
+		if it.count == 0 {
+			t.Errorf("countEmittedV005 missed %s (got 0)", it.name)
+		}
+	}
+	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:7:5: bounds\n") {
+		t.Error("isColumnBoundsStop missed column index on line 7")
+	}
+	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:9:5: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched non-column line 9")
+	}
 }
