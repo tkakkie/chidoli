@@ -19,9 +19,17 @@ in constant expressions (6.9). In particular:
    (it is `0.0` for `-0.0`), and `x * 0.0` and `x - x` are not `0.0` (they can be NaN).
 3. **Signed zeros and subnormals.** Both zeros exist, and an exact sum or
    difference of zero is `0.0`, but `-0.0` for `-0.0 + -0.0` and `-0.0 - 0.0`.
-   Unary `-` changes the sign and nothing else, so `-x` is not `0.0 - x`.
-   Subnormal values are kept, as operands and as results; none is replaced by zero.
-4. **No stops.** A result too large for its type is an infinity with its sign. A
+   A product or quotient, zero and infinity included, is negative if exactly
+   one of its operands has a negative sign, and positive otherwise: `-0.0 * 2.0`
+   and `0.0 / -2.0` are `-0.0`, and so is `1.0 / -inf`. A result other than zero
+   that rounds to zero keeps the sign of the exact result, and a conversion
+   between `f32` and `f64` keeps the sign of a zero. Unary `-` changes the sign
+   and nothing else, so `-x` is not `0.0 - x`. Subnormal values are kept, as
+   operands and as results; none is replaced by zero.
+4. **No stops.** A result is an infinity with its sign if the exact result,
+   rounded as in rule 1 but with no limit on the exponent, is larger in magnitude
+   than the largest finite value of its type; one that rounds to that value is
+   that value. A
    number other than zero, or an infinity, divided by a zero is an infinity, whose sign is negative if
    exactly one of the two has a negative sign. The results without a
    value are NaN: `0.0 / 0.0`, an infinity divided by an infinity, zero times an infinity,
@@ -93,12 +101,15 @@ Rejected: `Vec2(0.0, 1.0)` (E3005), `Vec2{x: 1.0}` (E4008), `up == up`
 | `a / s` | Each component is the component of `a` divided by `s` |
 
 Each component is one operation of 22.1; a division is never a multiplication by
-`1.0 / s`. `a += b`, `a -= b`, `a *= s` and `a /= s` follow 7.3 and 6.18. The place is
+`1.0 / s`. `a * s`, `s * a` and `a / s` are exceptions to the rule of 6.4 that both
+operands have the same type, and `a *= s` and `a /= s` to the pair of 7.3. `a += b`, `a -= b`, `a *= s` and `a /= s` follow 7.3 and 6.18. The place is
 evaluated once, and its old value is read as a whole before any component is written.
 
-Every other operator with a vector operand is error **E4002**, at the operator.
-Among them are `a * b` and `a / b` for two vectors, of the same type or not, and
-`s / a`.
+Every other operator with a vector operand follows 6.4: two operands of
+different types are E4001 (6.2), and since its table has no vectors, the
+operator is otherwise error **E4002**, at the operator, and a vector to the right
+of `<<` or `>>` is E4015. `a * b` and `a / b` for two vectors, of the same type or
+not, and `s / a` are E4002 only, as 22.4 says.
 
 The operators are allowed in constant expressions (6.9).
 
@@ -116,29 +127,36 @@ fn main() {
 ```
 
 Rejected, with `a, b: Vec2` and `c: Vec3`: `a * b`, `a * c`, `a / b`, `1.0 / a`, `a *= b` and `a < b`
-(E4002, at the operator); `a + c` (E4001 at `c`); `a + 1.0` (E4001 at `1.0`).
+(E4002, at the operator); `a + c` and `a == c` (E4001 at `c`); `a + 1.0` (E4001 at `1.0`).
 
-**22.4** Typing of the operators. `+`, `-` and unary `-` follow 6.2. For `*` and `/`
-with a vector operand, or with an expected vector type, these rules come before 6.1 and 6.2:
+**22.4** Typing of the operators. `+`, `-` and unary `-` follow 6.2. `*` and `/`
+follow it too, in its single pass and in the order of its pairs, with these
+changes:
 
-- An expected vector type is not passed on: the operands of `*` and `/` are typed
-  as if there were no expected type. If the result then has another
-  type, that is E4001 at the first token of the whole expression.
-- Beside a vector, the other operand of `*` and the right operand of `/` have the
-  required expected type `f32`, on whichever side they stand and whatever the
-  expected type of the whole is. A literal expression takes this type too. If the
-  operand is a vector itself, E4002 is the only error.
-- The left operand of `/` before a vector has an unknown expected type (13.3), so
-  `1 / a` is E4002 only.
+- An expected vector type of the whole is not passed on to the operands. Any
+  other expected type is passed on as 6.2 says.
+- When the operand typed first (6.2) is a vector, and it is not the right operand
+  of `/`, the other operand has the required expected type `f32`, whatever the
+  expected type of the whole is. A literal expression takes this type too.
+- When the operand typed second is a vector and the first is not, the first must
+  be an `f32`; otherwise that is E4001 at the first. It was typed before the
+  vector was seen, and nothing is inferred backwards.
+- Two vectors, or a vector as the right operand of `/`, are E4002 at the
+  operator, and that is the only error: an operand not typed yet then has an
+  unknown expected type (13.3), so `1 / a` is E4002 only.
+- When an operand is a vector, or the expected type of the whole is a vector
+  type, a required expected type is checked against the result, not at the
+  operands: E4001 at the first token of the whole expression.
 
-The `s` of `a *= s` and `a /= s` is typed in the same way. For `s *= a` with a
-place `s` of the type `f32`, 7.3 holds: E4001 at `a`.
+In `a *= s` and `a /= s`, the place `a` is the operand typed first. A place `s` of
+the type `f32` makes no vector operator: `s *= a` is E4001 at `a` (7.3).
 
-Accepted, with `a: Vec2` and `s: f32`: `a * 2.0`, `-0.5 * a`, `a / sqrt(2.0)`, `sqrt(2.0) * a`,
+Accepted, with `a: Vec2` and `s: f32`: `a * 2.0`, `-0.5 * a`, `a / sqrt(2.0)`, `s * a`,
 `let v: Vec2 = s * a`.
-Rejected: `a * 2` (E4001 at `2`), `a * n` with `n: f64` (E4001 at `n`),
-`let v: Vec2 = zeroed() * 2.0` (E4009 at `zeroed`), `let v: Vec3 = a * 2.0` and
-`let v: Vec2 = s * s` (E4001 at the first token after `=`).
+Rejected: `a * 2` (E4001 at `2`), `a * n` and `n * a` with `n: f64` (E4001 at `n`),
+`sqrt(2.0) * a` (E4001 at `sqrt`: its argument is typed first and is an `f64`;
+write `a * sqrt(2.0)`), `let v: Vec2 = zeroed() * 2.0` (E4009 at `zeroed`),
+`let v: Vec3 = a * 2.0` and `let v: Vec2 = s * s` (E4001 at the first token after `=`).
 
 **22.5** Functions. These built-ins (10.1) join those of section 10:
 
