@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE
 #define _DARWIN_C_SOURCE
 #include "common.h"
 #include <sys/mman.h>
@@ -43,10 +44,12 @@ static inline int64_t align_up(int64_t x, int64_t a) {
 static void ensure_region(void) {
     if (chd_region != NULL) return;
     int flags = MAP_PRIVATE;
-#ifdef MAP_ANONYMOUS
+#if defined(MAP_ANONYMOUS)
     flags |= MAP_ANONYMOUS;
 #elif defined(MAP_ANON)
     flags |= MAP_ANON;
+#else
+#error "anonymous mmap flag (MAP_ANONYMOUS or MAP_ANON) is not defined"
 #endif
 #ifdef MAP_NORESERVE
     flags |= MAP_NORESERVE;
