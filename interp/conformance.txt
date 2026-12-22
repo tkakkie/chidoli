@@ -1060,6 +1060,7 @@ v0.0.5/06/float_nan_inf_comparisons.chi
 v0.0.5/06/float_print_and_specials.chi
 v0.0.5/06/float_subnormal_and_no_fma.chi
 v0.0.5/06/float_subnormals_comparisons.chi
+v0.0.5/06/handle_const_equality_valid.chi
 v0.0.5/06/index_boundaries_valid.chi
 v0.0.5/06/index_int_var_and_literal.chi
 v0.0.5/06/int_arith_all_types_boundaries.chi
@@ -1482,6 +1483,7 @@ v0.0.5/08/pool_loop_other_field_and_nested_valid.chi
 v0.0.5/08/pool_loop_uncovered_var_bound_r0201.chi
 v0.0.5/08/pool_rows_elem_disjoint_fields_valid.chi
 v0.0.5/08/pool_struct_shared_arena_lit_valid.chi
+v0.0.5/08/pool_struct_two_shared_arenas_lit_valid.chi
 v0.0.5/08/reachable_after_assert_ok.chi
 v0.0.5/08/reachable_after_for_infinite_break_ok.chi
 v0.0.5/08/return_early_ok.chi
@@ -1834,14 +1836,22 @@ v0.0.5/20/pool_typing_zeroed_none_ok_valid.chi
 v0.0.5/20/rows_example_valid.chi
 v0.0.5/21/soa_all_field_kinds_valid.chi
 v0.0.5/21/soa_alloc_exact_and_align_valid.chi
+v0.0.5/21/soa_alloc_filled_max_i64_r0503.chi
 v0.0.5/21/soa_alloc_filled_neg_r0501.chi
+v0.0.5/21/soa_alloc_filled_short_align1_r0503.chi
+v0.0.5/21/soa_alloc_filled_short_align2_r0503.chi
+v0.0.5/21/soa_alloc_filled_short_align4_r0503.chi
 v0.0.5/21/soa_alloc_filled_short_align_r0503.chi
 v0.0.5/21/soa_alloc_max_i64_r0503.chi
 v0.0.5/21/soa_alloc_two_slices_short_r0503.chi
 v0.0.5/21/soa_alloc_two_slices_valid.chi
 v0.0.5/21/soa_alloc_wrap_column_r0503.chi
 v0.0.5/21/soa_alloc_wrap_r0503.chi
+v0.0.5/21/soa_alloc_zeroed_align_exact_valid.chi
 v0.0.5/21/soa_alloc_zeroed_neg_r0501.chi
+v0.0.5/21/soa_alloc_zeroed_short_align1_r0503.chi
+v0.0.5/21/soa_alloc_zeroed_short_align2_r0503.chi
+v0.0.5/21/soa_alloc_zeroed_short_align8_r0503.chi
 v0.0.5/21/soa_alloc_zeroed_short_r0503.chi
 v0.0.5/21/soa_assign_eval_order_valid.chi
 v0.0.5/21/soa_assign_index_before_rhs_valid.chi
@@ -1874,6 +1884,8 @@ v0.0.5/22/fp_example_valid.chi
 v0.0.5/22/fp_fma_and_regroup_valid.chi
 v0.0.5/22/fp_largest_and_overflow_valid.chi
 v0.0.5/22/fp_nan_and_inf_valid.chi
+v0.0.5/22/fp_nan_ops_f32_valid.chi
+v0.0.5/22/fp_nan_ops_f64_valid.chi
 v0.0.5/22/fp_no_fusion_and_grouping_example_valid.chi
 v0.0.5/22/fp_signed_zeros_valid.chi
 v0.0.5/22/fp_sqrt_neg_r0104.chi
@@ -1882,6 +1894,7 @@ v0.0.5/22/fp_ties_valid.chi
 v0.0.5/22/vec_alias_compound_mul_div_own_field_valid.chi
 v0.0.5/22/vec_builtins_example_valid.chi
 v0.0.5/22/vec_compound_assign_eval_once_valid.chi
+v0.0.5/22/vec_const_neg_zero_scalar_valid.chi
 v0.0.5/22/vec_const_tie_and_special_valid.chi
 v0.0.5/22/vec_dot_cross_valid.chi
 v0.0.5/22/vec_frame_cost_r0401.chi

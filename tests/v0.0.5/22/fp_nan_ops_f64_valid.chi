@@ -1,0 +1,117 @@
+// rule: 22.1, 6.9
+// expect: run
+// stdout:
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// false
+// false
+// true
+// true
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// nan
+// false
+// false
+// true
+// true
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// end
+let c_nan: f64 = 0.0 / 0.0
+let c_one: f64 = 1.0
+
+let c_add_l: f64 = c_nan + c_one
+let c_add_r: f64 = c_one + c_nan
+let c_sub_l: f64 = c_nan - c_one
+let c_sub_r: f64 = c_one - c_nan
+let c_mul_l: f64 = c_nan * c_one
+let c_mul_r: f64 = c_one * c_nan
+let c_div_l: f64 = c_nan / c_one
+let c_div_r: f64 = c_one / c_nan
+
+let c_eq_l: bool = c_nan == c_one
+let c_eq_r: bool = c_one == c_nan
+let c_ne_l: bool = c_nan != c_one
+let c_ne_r: bool = c_one != c_nan
+let c_lt_l: bool = c_nan < c_one
+let c_lt_r: bool = c_one < c_nan
+let c_le_l: bool = c_nan <= c_one
+let c_le_r: bool = c_one <= c_nan
+let c_gt_l: bool = c_nan > c_one
+let c_gt_r: bool = c_one > c_nan
+let c_ge_l: bool = c_nan >= c_one
+let c_ge_r: bool = c_one >= c_nan
+
+fn main() {
+    print(c_add_l)
+    print(c_add_r)
+    print(c_sub_l)
+    print(c_sub_r)
+    print(c_mul_l)
+    print(c_mul_r)
+    print(c_div_l)
+    print(c_div_r)
+    print(c_eq_l)
+    print(c_eq_r)
+    print(c_ne_l)
+    print(c_ne_r)
+    print(c_lt_l)
+    print(c_lt_r)
+    print(c_le_l)
+    print(c_le_r)
+    print(c_gt_l)
+    print(c_gt_r)
+    print(c_ge_l)
+    print(c_ge_r)
+
+    let tick = clock_ns() + 1
+    let one: f64 = f64(tick)
+    let z: f64 = 0.0 * one
+    let nan: f64 = z / z
+
+    print(nan + one)
+    print(one + nan)
+    print(nan - one)
+    print(one - nan)
+    print(nan * one)
+    print(one * nan)
+    print(nan / one)
+    print(one / nan)
+    print(nan == one)
+    print(one == nan)
+    print(nan != one)
+    print(one != nan)
+    print(nan < one)
+    print(one < nan)
+    print(nan <= one)
+    print(one <= nan)
+    print(nan > one)
+    print(one > nan)
+    print(nan >= one)
+    print(one >= nan)
+}
