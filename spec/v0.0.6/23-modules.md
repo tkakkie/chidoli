@@ -51,8 +51,8 @@ modules that it imports, in the order of its imports, without those that already
   and for the limits of 12.6. What is **visible** in a file is not changed by this.
 - Size and tokens (12.6) are counted over the program: its files have at most 4 MiB and 1,000,000 tokens together, and the
   file that makes a total exceed its limit has the error. A program has at most 1,024 modules; **E9001** is reported at the
-  name in the first import that names one more, as an error of phase 3 of the file with that import. Counted are the main module and each
-  different name that is looked for (23.2, 23.4), whether its file exists or not. The other limits stay
+  name in the first import that names one more, as an error of phase 3 of the file with that import. Counted are the main module, once, and each
+  other name that is looked for (23.2, 23.4), whether its file exists or not. The other limits stay
   as they are.
 
 Accepted: a program of 1,024 modules. Rejected: one more (E9001). With a syntax error in `a` and in `b` above, only that of `a` is reported.
@@ -72,7 +72,7 @@ of the name of a function, type or global constant, not a field access: so `scor
 - Module names and imported modules of another module cannot be reached: with `import a` in `score`, `score.a` is E3001.
 
 In a pattern (7.10) the pair is resolved first. If it has one of these errors or that of 23.5, only this is reported, and the pattern
-counts as one with E4024 for the other rules of 7.10. Otherwise the union is compared by its declaration (23.9): a pattern with another
+counts as one with E4024 for the other rules of 7.10, as does one whose pair is doubtful (23.11), without any error of its own. Otherwise the union is compared by its declaration (23.9): a pattern with another
 union, and one with a pair for an `Option` or a `Result`, is E4024. Only then is the case looked for.
 
 In a constant expression a call with a pair is looked at first: if the pair names a distinct type, visible or not, the rules here and in 5.15
@@ -151,11 +151,11 @@ is still E3007. All of them stand for one function in C (10.9, 19).
 Accepted: `extern "abs" fn absolute(x: i32) -> i32` in `a` and `extern "abs" fn size_of(n: i32) -> i32` in `b`.
 Rejected: `extern "abs" fn size_of(n: i64) -> i64` in `b` (E3007 at the string in `b`).
 
-**23.11** Several errors. In section 17 an import is a declaration. A name is doubtful together with its module: if `total` in `score` has an
-error of phase 4, `score.total` is doubtful in every file, and a `total` of another module is not. A predeclared name is doubtful only in the file
+**23.11** Several errors. In section 17 an import is a declaration. Which names are doubtful is found by 17.2 for each module by itself: if `total` in
+`score` is, `score.total` is doubtful in every file that imports `score`, and a `total` of another module is not. A predeclared name is doubtful only in the file
 that tries to declare it. Every pair with the module name of an import that has an error is doubtful too, in the file of that import. For this, each import in a circle of 23.7 that names a module of the same
-circle has an error, though only one is reported. The circles of 5.4 and 6.10 are found before, through these pairs too, so their errors are
-reported beside E3009. A pair with E3001, E3005 or E3010 is unknown (13.3), as a name is.
+circle has an error, though only one is reported. The circles of 5.4 and 6.10 are found before, through these pairs too: E3009 takes none of
+their errors away, and 13.3 and 17.1 choose among those of one declaration as always. A pair with E3001, E3005 or E3010 is unknown (13.3), as a name is.
 
 Rejected. With no file `lost.chi`, the only error is E3008 at `lost`:
 
@@ -193,7 +193,7 @@ A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| `x.f(...)` with a single identifier `x` that could be a module name and is not one, after the text of 13.5; not where 13.5 has a text for `.len()` | E2002 | To call a function of the file `x.chi`, write `import x` at the top of this file. |
+| `x.f(...)` with a single identifier `x` where `import x` would have none of the errors E3002 and E3003, after the text of 13.5; not where 13.5 has a text for `.len()` | E2002 | To call a function of the file `x.chi`, write `import x` at the top of this file. |
 | `import` followed by anything but a name, or a name followed by `.`, `,` or a name | E2001 | Write one import on each line, with the name of the file without `.chi`: `import level`. |
 | `import` after another declaration | E2001 | Imports stand first in the file. |
 | No file for an import | E3008 | The path at which the file is expected. |
