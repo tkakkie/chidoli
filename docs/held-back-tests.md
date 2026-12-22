@@ -5,8 +5,9 @@ until its work is done. How many fail then says how far the compiler follows
 the specification, and not only the tests it saw. The experiment began with
 v0.0.5 (#577), where none of 47 failed (#611). It goes on in v0.0.6 only
 (#665), because resources and moves matter so much there. The workflow review
-after v0.0.6 is accepted reports the result and [the effort](#the-effort),
-and asks whether to go on or stop.
+after v0.0.6 is accepted reports the result and [the effort](#the-effort)
+of the whole experiment, also what an earlier review has reported, and asks
+whether to go on or stop.
 
 ## The rule
 
@@ -110,9 +111,10 @@ What the holding back costs is measured as far as it can be:
 - `scripts/held-back.sh` adds a line to `effort.tsv`, beside the store, for
   each command but `pick`: the time, the command, its seconds and its exit
   status. The checks before runs of Codex are among them.
-- When the work on one run of Antigravity's programs ends, and again after
-  the release, an App comment on the issue begins `Effort:` and gives what
-  came only from the holding back: the minutes from the start to the end of
+- When the work on one run of Antigravity's programs ends, after the
+  release, and at each checkpoint in between, an App comment on the issue
+  begins `Effort: <status>` and gives what came only from the holding back
+  since the last such comment: the minutes from the start to the end of
   each stretch of such work by the session, the subagents and the runs of
   agents with their seconds and tokens, and any step that had to be repeated,
   with the reason. It names no program. What was not measured is called

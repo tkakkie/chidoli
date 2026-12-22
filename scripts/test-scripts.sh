@@ -1372,6 +1372,7 @@ if [ "$4" = -- ] && [ "$5" != /bin/sh ]; then shift 4; exec "$@"; fi
 [ "$1 $4 $5 $6" = "codex -- /bin/sh -c" ] && [ $# -eq 10 ] || exit 9
 [ -z "${PROBE_LOG:-}" ] || echo "$hm $2 $3" > "$PROBE_LOG"
 [ -z "${BROKEN:-}" ] || exit 2
+[ -z "${SLOW:-}" ] || sleep 2
 f=/nonexistent/file; d=/nonexistent
 [ "${OPEN:-}" != file ] || f="$9"
 [ "${OPEN:-}" != list ] || d="${10}"
@@ -1589,9 +1590,21 @@ fi
 # The effort: a line for each command but pick, also one that fails.
 hf="${hs%/*}/effort.tsv"; hn=$(wc -l < "$hf")
 H check $h2 >/dev/null 2>&1 || true; H check 3 "$hz" >/dev/null 2>&1 || true; H pick "$hb/w" >/dev/null 2>&1 || true
+H give $h2 /dev/null >/dev/null 2>&1 || true
 he=$(tail -n "+$((hn + 1))" "$hf" | cut -f 2,4 | tr '\t\n' ' ;')
-[ "$he" = "check 0;check 1;" ] && ok "held-back: the effort of each command but pick" || bad "held-back: the effort of each command but pick ($he)"
-tail -n 1 "$hf" | grep -Eq '^20[0-9-]{8}T[0-9:]{8}Z.check.[0-9]+.1$' && ok "held-back: the form of the effort" || bad "held-back: the form of the effort"
+[ "$he" = "check 0;check 1;give 1;" ] && ok "held-back: the effort of each command but pick" || bad "held-back: the effort of each command but pick ($he)"
+he=$(cut -f 2 "$hf" | sort -u | tr '\n' ' ')
+[ "$he" = "check clear correct give release take " ] && ok "held-back: every command so far has an effort" || bad "held-back: every command so far has an effort ($he)"
+ht=$(printf '\t')
+! grep -Evq "^20[0-9]{2}-[01][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z$ht(check|clear|correct|give|release|take)$ht[0-9]+$ht[0-9]+\$" "$hf" && ok "held-back: the form of the effort" || bad "held-back: the form of the effort"
+SLOW=1 H check $h2 >/dev/null 2>&1 || true
+[ "$(tail -n 1 "$hf" | cut -f 3)" -ge 1 ] && ok "held-back: the effort has the seconds" || bad "held-back: the effort has the seconds"
+mv "$hf" "$hf.kept"; ln -s "$hs/${h2/ /-}/${hp[1]}" "$hf"
+H check $h2 >/dev/null 2>&1 || true
+expect 0 "held-back: an effort file that is a link leaves the store alone" H check $h2
+rm "$hf"; mkfifo "$hf"
+expect 0 "held-back: an effort file that is a pipe holds nothing up" H check $h2
+rm "$hf"; mv "$hf.kept" "$hf"
 chmod 400 "$hf"
 expect 0 "held-back: an effort that cannot be written changes nothing" H check $h2
 chmod 600 "$hf"

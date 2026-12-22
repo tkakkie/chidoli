@@ -234,7 +234,8 @@ effort_log="${root%/*}/effort.tsv"
 finish() {
   local st=$?
   [ -z "$new" ] || rm -rf "$new"
-  [ -z "$effort" ] || {
+  # Never through a link, which could lead into the store, nor into a pipe.
+  [ -z "$effort" ] || [ -L "$effort_log" ] || { [ -e "$effort_log" ] && [ ! -f "$effort_log" ]; } || {
     mkdir -p "${effort_log%/*}" &&
       printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$effort" "$SECONDS" "$st" >> "$effort_log"
   } 2>/dev/null || true
@@ -269,12 +270,12 @@ case "$command $#" in
 esac
 [ "$command" = pick ] || [ "$1 $2" = "0 -" ] || [[ "$1 $2" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || usage
 if [ $# -eq 5 ] && [ "$3" != review ] && [ "$3" != write ]; then usage; fi
+[ "$command" = pick ] || effort="$command"
 if [ -n "$worktree" ]; then
   worktree=$(cd "$worktree" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || die "$worktree is not a worktree"
 elif [ "$command" != check ] && [ "$command" != release ]; then
   usage
 fi
-[ "$command" = pick ] || effort="$command"
 case "$command" in
   pick) ;;
   release) release "$1" "$2"; exit 0 ;;
