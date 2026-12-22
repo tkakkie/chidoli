@@ -135,6 +135,9 @@ func (t *Type) soaPadFor(l *soaLayout, r int64) []int64 {
 	return pad
 }
 
+// colOffset returns the byte offset of column fi for length n > 0 using pad,
+// the padding table for n&7 (nil when n&7 == 0). Passing fi == len(Fields)
+// gives the whole size.
 func (l *soaLayout) colOffset(pad []int64, n int64, fi int) int64 {
 	off := n * l.sizePrefix[fi]
 	if pad != nil {
