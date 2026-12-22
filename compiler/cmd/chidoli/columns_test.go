@@ -3,8 +3,109 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// 11.3, 14.7 and 21.8. Small field and index values count only a few
+// bytes per assignment, even when the C compiler retries without optimization.
+func TestColumnAccessStackFrame(t *testing.T) {
+	t.Run("bytes", func(t *testing.T) {
+		testColumnAccessStackFrame(t, []string{"u8"})
+	})
+	t.Run("mixed", func(t *testing.T) {
+		testColumnAccessStackFrame(t, []string{"u8", "u16"})
+	})
+}
+
+func testColumnAccessStackFrame(t *testing.T, types []string) {
+	t.Helper()
+	const fields = 320
+	var source strings.Builder
+	source.WriteString("struct Row {\n")
+	for i := range fields {
+		fmt.Fprintf(&source, "    f%d: %s\n", i, types[i%len(types)])
+	}
+	source.WriteString(`}
+
+fn step(a: mut soa []Row, b: ref soa []Row, k: u8, n: i64) {
+    for i in 0..n {
+`)
+	for i := range fields {
+		fmt.Fprintf(&source, "        a[k].f%d = b[k].f%d\n", i, i)
+	}
+	fmt.Fprintf(&source, `    }
+}
+
+fn main() {
+    arena work(4096) {
+        var a: soa []Row = alloc_zeroed(mut work, 2)
+        var b: soa []Row = alloc_zeroed(mut work, 3)
+        b[1].f0 = 17
+        b[1].f%d = 29
+        let k: u8 = 1
+        step(mut a, b, k, 2)
+        print(a[1].f0)
+        print(a[1].f%d)
+        print(a[0].f%d)
+    }
+}
+`, fields-1, fields-1, fields-1)
+	const want = "17\n29\n0\n"
+	t.Run("default", func(t *testing.T) {
+		runProgram(t, source.String(), want, "", "--no-cache")
+	})
+	t.Run("unoptimized", func(t *testing.T) {
+		t.Setenv("REAL_CC", compilerName())
+		t.Setenv("CC", testFile(t, filepath.Join(t.TempDir(), "cc"), `#!/bin/sh
+exec "$REAL_CC" "$@" -O0
+`, 0700))
+		runProgram(t, source.String(), want, "", "--no-cache")
+	})
+}
+
+// 21.2, 21.6 and 21.8. Allocation fills the columns by walking the
+// layout. Check direct reads against that layout at both ends, then
+// check direct writes by reading back a whole element.
+func TestColumnSliceMixedAlignmentOffsets(t *testing.T) {
+	runProgram(t, `struct Row {
+    a: u8
+    b: u16
+    c: u8
+    d: u32
+    e: u8
+    f: u64
+    g: u16
+    h: u32
+    i: u64
+}
+
+fn check_offsets(n: i64) {
+    arena work(4194304) {
+        let value = Row{a: 11, b: 513, c: 23, d: 65537, e: 37, f: 4294967297, g: 1027, h: 131075, i: 8589934595}
+        var rows: soa []Row = alloc_filled(mut work, n, value)
+        for j in 0..2 {
+            let k = j * (n - 1)
+            assert(rows[k].a == 11 and rows[k].b == 513 and rows[k].c == 23)
+            assert(rows[k].d == 65537 and rows[k].e == 37 and rows[k].f == 4294967297)
+            assert(rows[k].g == 1027 and rows[k].h == 131075 and rows[k].i == 8589934595)
+        }
+        rows[n - 1].g += 2
+        rows[n - 1].i = 17179869185
+        let last = rows[n - 1]
+        assert(last.g == 1029 and last.i == 17179869185)
+    }
+}
+
+fn main() {
+    for n in 1..18 {
+        check_offsets(n)
+    }
+    check_offsets(123459)
+}
+`, "", "", "--sanitize")
+}
 
 func TestColumnArenaRequestBeyondArrayTypeLimit(t *testing.T) {
 	const source = `struct Tile {
@@ -66,10 +167,17 @@ fn update(tiles: mut soa []Tile) {
     set_link(mut tiles[pick(1)].links[pick(2)], tiles[1].kind)
     tiles[pick(3)] = copy(tiles[pick(4)])
     print(tiles[0].links[0])
+    tiles[pick(5)].links[pick(6)] += u16(pick(7)) + 1
+    print(tiles[0].links[0])
 }
 
 fn make() -> soa [2]Vec3 {
+    print(8)
     return filled(Vec3{x: 1.0, y: 2.0, z: 3.0})
+}
+
+fn swizzle(v: ref soa []Vec3) {
+    print(v[pick(9)].zyz.x)
 }
 
 fn inspect(v: ref Vec3) {
@@ -83,12 +191,15 @@ fn main() {
     print(make()[0].x)
     print(make()[0].yx.x)
     inspect((make()[1]))
+    let vectors = make()
+    swizzle(vectors)
 }
-`, "1\n2\n3\n4\n9\n9\n1\n2\n3\n", "", "--sanitize")
+`, "1\n2\n3\n4\n9\n5\n6\n7\n10\n10\n8\n1\n8\n2\n8\n3\n8\n9\n3\n", "", "--sanitize")
 }
 
 func TestWideColumnHelpers(t *testing.T) {
-	// 21.2, 21.3, 21.5, 21.6 and 21.8: six fields exercise the loop helpers.
+	// 21.2, 21.3, 21.5, 21.6 and 21.8: the fill helper and the inline
+	// transfers agree for a row with mixed field sizes and alignments.
 	const source = `struct Row {
     kind: u8
     height: f64
@@ -156,6 +267,52 @@ fn main() {
 		"0\n0\n0\n0\n0\n0\nnone\n0\n" +
 		"23\n-4.25\n1027\n29\n31\n37\n41\n8589934595\n"
 	runProgram(t, source, want+want, "", "--sanitize")
+}
+
+func TestColumnTransfersAtInlineLimit(t *testing.T) {
+	// 21.3, 21.5, 21.6 and 21.8: check whole-element transfers against
+	// direct field accesses on both sides of the inline limit.
+	for _, fields := range []int{16, 17} {
+		t.Run(fmt.Sprint(fields), func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString("struct Row {\n")
+			types := [...]struct {
+				name  string
+				scale int64
+			}{{"u8", 1}, {"u16", 1 << 8}, {"u8", 1}, {"u32", 1 << 16}, {"u64", 1 << 32}}
+			updatedValue := func(i int) int64 {
+				return 2*types[i%len(types)].scale + int64(100+i)
+			}
+			for i := range fields {
+				fmt.Fprintf(&source, "    f%d: %s\n", i, types[i%len(types)].name)
+			}
+			source.WriteString("}\n\nfn main() {\n    let initial = Row{\n")
+			for i := range fields {
+				fmt.Fprintf(&source, "        f%d: %d,\n", i, types[i%len(types)].scale+int64(i))
+			}
+			source.WriteString(`    }
+    arena work(1024) {
+        var fixed: soa [3]Row = filled(initial)
+        var dynamic: soa []Row = alloc_filled(mut work, 3, initial)
+`)
+			for _, rows := range []string{"fixed", "dynamic"} {
+				for i := range fields {
+					fmt.Fprintf(&source, "        assert(%s[2].f%d == initial.f%d)\n", rows, i, i)
+					fmt.Fprintf(&source, "        %s[1].f%d = %d\n", rows, i, updatedValue(i))
+				}
+				fmt.Fprintf(&source, "        %s[2] = %s[1]\n", rows, rows)
+				fmt.Fprintf(&source, "        let %s_row = %s[2]\n", rows, rows)
+				for i := range fields {
+					fmt.Fprintf(&source, "        assert(%s[0].f%d == initial.f%d)\n", rows, i, i)
+					fmt.Fprintf(&source, "        assert(%s[2].f%d == %d)\n", rows, i, updatedValue(i))
+					fmt.Fprintf(&source, "        assert(%s[2].f%d == %s[1].f%d)\n", rows, i, rows, i)
+					fmt.Fprintf(&source, "        assert(%s_row.f%d == %s[2].f%d)\n", rows, i, rows, i)
+				}
+			}
+			source.WriteString("    }\n}\n")
+			runProgram(t, source.String(), "", "", "--sanitize")
+		})
+	}
 }
 
 func TestColumnCheckNotices(t *testing.T) {

@@ -55,15 +55,64 @@ func (g *generator) holdColumnBase(at lexer.Position, p cPlace, mode lexer.Kind)
 	return p
 }
 
-func (g *generator) columnMember(at lexer.Position, p cPlace, index int) cPlace {
+func (g *generator) columnMember(p cPlace, index int) cPlace {
 	elem := p.sequence.Elem()
 	field, ft := g.program.Field(elem, index)
 	offset := "0"
 	if p.sequence.Kind() == check.SliceKind && index != 0 {
-		offset = g.temp()
-		g.emit(at, "int64_t %s = %s(%s.len, %d);", offset, g.useColumnHelper(p.sequence, columnOffset), p.designator, index)
+		offset = g.columnAccessOffset(p.sequence, p.designator+".len", index, ft.Align())
 	}
 	return g.columnEntry(p, field, ft, offset)
+}
+
+type columnLayout struct {
+	prefix  int64
+	padding [8]int64
+}
+
+func (g *generator) columnLayout(t check.Type, index int) columnLayout {
+	layouts := g.columnLayouts[t]
+	if layouts == nil {
+		if g.columnLayouts == nil {
+			g.columnLayouts = make(map[check.Type][]columnLayout)
+		}
+		layouts = make([]columnLayout, g.program.FieldCount(t))
+		var prefix int64
+		var padding [8]int64
+		for i := range layouts {
+			_, ft := g.program.Field(t, i)
+			mask := ft.Align() - 1
+			// Adding eight rows adds eight times the prefix size, a
+			// multiple of every alignment. Only len % 8 affects padding.
+			for n := range padding {
+				padding[n] += -(int64(n)*prefix + padding[n]) & mask
+			}
+			layouts[i] = columnLayout{prefix, padding}
+			prefix += ft.Size()
+		}
+		g.columnLayouts[t] = layouts
+	}
+	return layouts[index]
+}
+
+func (g *generator) columnAccessOffset(t check.Type, length string, index int, align int64) string {
+	layout := g.columnLayout(t.Elem(), index)
+	// The prefix is bounded by the row size (2^24) and the length by
+	// 2^30 (21.8). Padding adds at most seven bytes per field.
+	bytes := fmt.Sprintf("%s * %d", length, layout.prefix)
+	if layout.padding == ([8]int64{}) {
+		return bytes
+	}
+	var finalPadding [8]int64
+	for n := range finalPadding {
+		finalPadding[n] = -(int64(n) * layout.prefix) & (align - 1)
+	}
+	if layout.padding == finalPadding {
+		return fmt.Sprintf("chd_align_up(%s, %d)", bytes, align)
+	}
+	helper := columnHelper{sequence: t, op: columnPadding, field: index}
+	g.queueColumnHelper(helper)
+	return fmt.Sprintf("(%s + %s[%s & 7])", bytes, helper.symbol(g.cType(t)), length)
 }
 
 func (g *generator) loadColumnElement(at lexer.Position, p cPlace) string {
@@ -78,7 +127,7 @@ func (g *generator) swizzleColumns(at lexer.Position, p cPlace, t check.Type, sw
 	result := cLvalue(g.storage(at, t, ""))
 	for i := range len(swizzle) {
 		out, _ := g.program.Field(t, i)
-		component := g.columnMember(at, p, g.program.FieldIndex(p.sequence.Elem(), swizzle[i:i+1]))
+		component := g.columnMember(p, g.program.FieldIndex(p.sequence.Elem(), swizzle[i:i+1]))
 		g.emit(at, "%s", result.member(out).store(component.load()))
 	}
 	return result.load()
@@ -121,24 +170,39 @@ func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, 
 type columnOperation string
 
 const (
-	columnRead   columnOperation = "read"
-	columnWrite  columnOperation = "write"
-	columnFill   columnOperation = "fill"
-	columnOffset columnOperation = "offset"
+	columnRead    columnOperation = "read"
+	columnWrite   columnOperation = "write"
+	columnFill    columnOperation = "fill"
+	columnOffset  columnOperation = "offset"
+	columnPadding columnOperation = "padding"
 )
 
 type columnHelper struct {
 	sequence check.Type
 	op       columnOperation
+	field    int
 }
 
 func (h columnHelper) inlineTransfer(fieldCount int) bool {
-	// Four fields cover the vector types and keep the inline body small.
-	return fieldCount <= 4 && (h.op == columnRead || h.op == columnWrite)
+	// 16 is a chosen round number that keeps inline helper bodies small
+	// while avoiding a layout-table walk. Tests cover both sides of the limit.
+	return fieldCount <= 16 && (h.op == columnRead || h.op == columnWrite)
+}
+
+func (h columnHelper) symbol(sequence string) string {
+	if h.op == columnPadding {
+		return fmt.Sprintf("%s_padding_%d", sequence, h.field)
+	}
+	return sequence + "_" + string(h.op)
 }
 
 func (g *generator) useColumnHelper(t check.Type, op columnOperation) string {
-	helper := columnHelper{t, op}
+	helper := columnHelper{sequence: t, op: op}
+	g.queueColumnHelper(helper)
+	return helper.symbol(g.cType(t))
+}
+
+func (g *generator) queueColumnHelper(helper columnHelper) {
 	if g.columnHelpers == nil {
 		g.columnHelpers = make(map[columnHelper]bool)
 		g.columnTables = make(map[check.Type]bool)
@@ -147,7 +211,6 @@ func (g *generator) useColumnHelper(t check.Type, op columnOperation) string {
 		g.columnHelpers[helper] = true
 		g.pendingColumns = append(g.pendingColumns, helper)
 	}
-	return g.cType(t) + "_" + string(op)
 }
 
 func (g *generator) emitColumnHelpers(costs map[string]int64) {
@@ -158,12 +221,20 @@ func (g *generator) emitColumnHelpers(costs map[string]int64) {
 	for _, helper := range g.pendingColumns {
 		t := helper.sequence
 		name := g.cType(t)
+		symbol := helper.symbol(name)
+		if helper.op == columnPadding {
+			fmt.Fprintf(g.code, "static const int32_t %s[8] = {", symbol)
+			for _, padding := range g.columnLayout(t.Elem(), helper.field).padding {
+				fmt.Fprintf(g.code, " %d,", padding)
+			}
+			fmt.Fprintln(g.code, " };")
+			continue
+		}
 		table := name + "_fields"
 		if !helper.inlineTransfer(g.program.FieldCount(t.Elem())) && !g.columnTables[t] {
 			g.columnTables[t] = true
 			g.emitColumnTable(t, table)
 		}
-		symbol := name + "_" + string(helper.op)
 		// Like pools, column helpers use the runtime stack reserve and
 		// pass large values by address. Check their fixed frames too.
 		costs[symbol] = 1024 // At most 4 KiB including call overhead.
@@ -200,9 +271,8 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	sequence, row := g.cType(t), g.cType(t.Elem())
 	count := g.program.FieldCount(t.Elem())
 	if h.op == columnOffset {
-		// Only the length, field index and an immutable table determine the
-		// offset. The C compiler can move loop-invariant calls out of loops.
-		fmt.Fprintf(g.code, noinlinePrefix+constAttribute+"int64_t %s(int64_t len, int field) {\n", symbol)
+		// Allocation walks the fields once to compute the full size.
+		fmt.Fprintf(g.code, noinlinePrefix+"int64_t %s(int64_t len, int field) {\n", symbol)
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
 		fmt.Fprintf(g.code, "for (int f = 0; f < field; ++f) {\noffset = chd_align_up(offset, %s[f].align) + len * %s[f].size;\n}\n", table, table)
 		fmt.Fprintf(g.code, "return chd_align_up(offset, field == %d ? _Alignof(%s) : %s[field].align);\n}\n", count, row, table)
