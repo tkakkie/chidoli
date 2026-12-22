@@ -38,6 +38,8 @@ type checkProbe struct {
 	item, key, group, ctx, stop string
 	seq                         int
 	omitted, kept               []string
+	out                         []string // predicted output lines when stop == ""
+	forbidOut                   string   // line that must not appear when stop != ""
 }
 
 // code records that a check with stop code c is at the probe's place.
@@ -89,9 +91,11 @@ var (
 	shiftOps   = []string{"<<", ">>", "<<=", ">>=", "wrapping_shl"}
 	// helperFns are declared when a probe uses them.
 	helperFns = map[string]string{
-		"Dv":     "type Dv = distinct i32",
-		"wipe":   "fn wipe(x: mut List[i64]) {\n    clear(mut x)\n}",
-		"shrink": "fn shrink(x: mut List[i64]) -> bool {\n    clear(mut x)\n    return true\n}",
+		"Dv":       "type Dv = distinct i32",
+		"ColRow":   "struct ColRow {\n    a: u8\n    b: i64\n}",
+		"make_row": "fn make_row(v: i64) -> ColRow {\n    print(\"eval_rhs\")\n    return ColRow{a: u8(v & 255), b: v}\n}",
+		"wipe":     "fn wipe(x: mut List[i64]) {\n    clear(mut x)\n}",
+		"shrink":   "fn shrink(x: mut List[i64]) -> bool {\n    clear(mut x)\n    return true\n}",
 	}
 )
 
@@ -210,6 +214,24 @@ func buildCheckCases() (stops []checkCase, quiet []makeProbe) {
 	}
 	s("4/kept", func(g *checksGen) probeCode { return g.probeShift(i32, 32, "1", "<<", fLocal) })
 	s("4/kept", func(g *checksGen) probeCode { return g.probeShift(i32, 31, "1", "<<", fLit) })
+	// Column arrays and column slices (21.1, 21.3, 12.10).
+	s("1/soa-array", func(g *checksGen) probeCode { return g.probeColIndex(false, 3, 3, fLit, false) })
+	s("1/soa-array", func(g *checksGen) probeCode { return g.probeColIndex(false, 2, -1, fGlobal, true) })
+	s("1/soa-array", func(g *checksGen) probeCode { return g.probeColIndex(false, 0, 0, fLit, false) })
+	s("1/soa-array", func(g *checksGen) probeCode { return g.probeColIndex(false, 3, 3, fLocal, true) })
+	s("1/soa-slice", func(g *checksGen) probeCode { return g.probeColIndex(true, 2, 2, fLit, false) })
+	s("1/soa-slice", func(g *checksGen) probeCode { return g.probeColIndex(true, 2, 2, fGlobal, true) })
+	s("1/soa-slice", func(g *checksGen) probeCode { return g.probeColIndex(true, 0, 0, fLit, false) })
+	s("1/soa-slice", func(g *checksGen) probeCode { return g.probeColIndex(true, 2, -1, fParen, true) })
+	s("2/soa-loop", func(g *checksGen) probeCode { return g.probeColLoop(false, 2, 0, fLit, eNumber, 3, fLit) })
+	s("2/soa-loop", func(g *checksGen) probeCode { return g.probeColLoop(false, 2, -1, fGlobal, eSelf, 2, fLit) })
+	s("2/soa-loop", func(g *checksGen) probeCode { return g.probeColLoop(true, 2, 0, fLit, eSelfPlus1, 3, fLit) })
+	s("2/soa-loop", func(g *checksGen) probeCode { return g.probeColLoop(true, 2, 0, fLit, eOther, 3, fLit) })
+	q(func(g *checksGen) probeCode { return g.probeColIndex(false, 4, 3, fLit, true) })
+	q(func(g *checksGen) probeCode { return g.probeColIndex(false, 3, 2, fGlobal, false) })
+	q(func(g *checksGen) probeCode { return g.probeColIndex(true, 3, 2, fLit, false) })
+	q(func(g *checksGen) probeCode { return g.probeColLoop(false, 3, 0, fLit, eSelf, 3, fLit) })
+	q(func(g *checksGen) probeCode { return g.probeColLoop(true, 3, 0, fLit, eSelf, 3, fLit) })
 	for _, group := range groups {
 		ms := byGroup[group]
 		n := len(ctxNames)
@@ -256,10 +278,13 @@ func generateChecksModel(seed uint64, index int) (string, []checkProbe) {
 	if g.uses["Dv"] {
 		sections = append(sections, helperFns["Dv"])
 	}
+	if g.uses["ColRow"] {
+		sections = append(sections, helperFns["ColRow"])
+	}
 	if len(g.globals) > 0 {
 		sections = append(sections, strings.Join(g.globals, "\n"))
 	}
-	for _, h := range []string{"wipe", "shrink"} {
+	for _, h := range []string{"make_row", "wipe", "shrink"} {
 		if g.uses[h] {
 			g.fns = append(g.fns, helperFns[h])
 		}
@@ -325,7 +350,7 @@ func (g *checksGen) randProbe() probeCode {
 	g.seq++
 	r := g.rng
 	n := 1 + r.intn(4)
-	switch r.intn(9) {
+	switch r.intn(11) {
 	case 0:
 		n++
 		return g.probeConstIndex(n, []int{r.intn(n), n - 1, 0, n, -1, n + 1}[r.intn(6)], g.randForm(), r.chance(1, 3))
@@ -355,6 +380,16 @@ func (g *checksGen) randProbe() probeCode {
 		return g.probeViewIndex(g.pick("s", "t", "l"), n, []int{0, n - 1, n, -1}[r.intn(4)], g.randForm())
 	case 7:
 		return g.probeDerived(g.pick("a", "s", "t"), n, []int{1, -1}[r.intn(2)])
+	case 8:
+		isSlice := r.chance(1, 2)
+		if r.chance(1, 5) {
+			return g.probeColIndex(isSlice, 0, 0, g.randForm(), r.chance(1, 2))
+		}
+		return g.probeColIndex(isSlice, n, []int{0, n - 1, n, -1}[r.intn(4)], g.randForm(), r.chance(1, 2))
+	case 9:
+		mode := []int{eSelf, eSelf, eOther, eSelfPlus1, eNumber}[r.intn(5)]
+		return g.probeColLoop(r.chance(1, 2), n, []int{0, 0, 1, -1}[r.intn(4)], g.randForm(),
+			mode, max(1, n-1+r.intn(3)), g.randForm())
 	default:
 		pi := intPrims[r.intn(len(intPrims))]
 		w := pi.bits
@@ -376,6 +411,38 @@ func boundsProbe(item, key string, leftOut, stops bool) checkProbe {
 	return p
 }
 
+// seqElemStr returns the printed value of element idx in a sequence of kind and length n.
+func seqElemStr(kind string, n, idx int) string {
+	switch kind {
+	case "a":
+		return fmt.Sprint(10 * (idx + 1))
+	case "t":
+		return fmt.Sprint(int('a') + idx)
+	case "s":
+		return fmt.Sprint(5 + n + 7*idx)
+	case "l":
+		return fmt.Sprint(3*idx + 1)
+	case "ca":
+		return fmt.Sprint(10 + n + 7*idx)
+	case "cs":
+		return fmt.Sprint(20 + n + 7*idx)
+	default:
+		panic("seqElemStr: unknown kind " + kind)
+	}
+}
+
+// colElemAStr returns the printed value of column a at element idx of a column array or slice.
+func colElemAStr(kind string, idx int) string {
+	switch kind {
+	case "ca":
+		return fmt.Sprint(1 + 2*idx)
+	case "cs":
+		return fmt.Sprint(2 + 3*idx)
+	default:
+		panic("colElemAStr: unknown kind " + kind)
+	}
+}
+
 // probeConstIndex: item 1, a[k] with an array of length n and k from 0 to
 // n - 1, or just outside (-1, n, n + 1), or a local that is no known number.
 func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
@@ -395,6 +462,13 @@ func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
 		p.expr = fmt.Sprintf("%s[%s]", a, idx)
 	}
 	p.probe = boundsProbe("1", fmt.Sprintf("1/%s/%s", relLabel(k, n), formNames[f]), f < fLocal && k >= 0 && k < n, k < 0 || k >= n)
+	if p.probe.stop == "" {
+		if assign {
+			p.probe.out = []string{"7"}
+		} else {
+			p.probe.out = []string{seqElemStr("a", n, k)}
+		}
+	}
 	return p
 }
 
@@ -421,6 +495,155 @@ func (g *checksGen) probeViewIndex(kind string, n, k int, f form) probeCode {
 	}
 	p.expr = fmt.Sprintf("%s[%s]", name, g.number(k, g.indexType(k), "i64", f, &p.pre))
 	p.probe = boundsProbe("1-view", fmt.Sprintf("1v/%s/%s/%s", kind, relLabel(k, n), formNames[f]), false, k < 0 || k >= n)
+	if p.probe.stop == "" {
+		p.probe.out = []string{seqElemStr(kind, n, k)}
+	}
+	return p
+}
+
+// colSeqOf makes a column array ("ca") or column slice ("cs") of length n
+// whose elements depend on the index in both columns a and b.
+func (g *checksGen) colSeqOf(isSlice bool, n int, mut bool, p *probeCode) seqVal {
+	g.uses["ColRow"] = true
+	kind := "ca"
+	if isSlice {
+		kind = "cs"
+	}
+	v := seqVal{name: fmt.Sprintf("%s_%d", g.name(kind), len(p.pre)+len(p.setup)), n: n}
+	if !isSlice {
+		if n == 0 {
+			kw := "let"
+			if mut {
+				kw = "var"
+			}
+			p.pre = append(p.pre, fmt.Sprintf("%s %s: soa [0]ColRow = zeroed()", kw, v.name))
+			return v
+		}
+		p.pre = append(p.pre, fmt.Sprintf("var %s: soa [%d]ColRow = filled(ColRow{a: 1, b: %d})", v.name, n, 10+n))
+		for j := 0; j < n; j++ {
+			p.pre = append(p.pre, fmt.Sprintf("%s[%d] = ColRow{a: %d, b: %d}", v.name, j, 1+2*j, 10+n+7*j))
+		}
+		return v
+	}
+	mode, argPref := "ref", ""
+	if mut {
+		mode, argPref = "mut", "mut "
+	}
+	if n == 0 {
+		kw := "let"
+		if mut {
+			kw = "var"
+		}
+		p.setup = append(p.setup, fmt.Sprintf("%s %s: soa []ColRow = alloc_zeroed(mut ar, 0)", kw, v.name))
+	} else {
+		p.setup = append(p.setup, fmt.Sprintf("var %s: soa []ColRow = alloc_filled(mut ar, %d, ColRow{a: 1, b: %d})", v.name, n, 20+n))
+		for j := 0; j < n; j++ {
+			p.setup = append(p.setup, fmt.Sprintf("%s[%d] = ColRow{a: %d, b: %d}", v.name, j, 2+3*j, 20+n+7*j))
+		}
+	}
+	p.params = append(p.params, fmt.Sprintf("%s: %s soa []ColRow", v.name, mode))
+	p.args = append(p.args, argPref+v.name)
+	return v
+}
+
+// probeColIndex: bounds check on a column array (12.10 item 1) or column slice
+// (21.1, 21.3). When store is true, writes via make_row(77) so a stopping store
+// is seen to stop before evaluating its right-hand side or writing; on a quiet
+// store, prints both columns of the stored element and of one neighbour.
+func (g *checksGen) probeColIndex(isSlice bool, n, k int, f form, store bool) probeCode {
+	var p probeCode
+	c := g.colSeqOf(isSlice, n, store, &p)
+	idx := g.number(k, g.indexType(k), "i64", f, &p.pre)
+	kind, item := "ca", "1-soa"
+	if isSlice {
+		kind, item = "cs", "1-soa-slice"
+	}
+	mode := "read"
+	nb := -1
+	if store {
+		mode = "store"
+		g.uses["make_row"] = true
+		p.pre = append(p.pre, fmt.Sprintf("%s[%s] = make_row(77)", c.name, idx))
+		p.opInPre = true
+		if k >= 0 && k < n {
+			p.pre = append(p.pre, fmt.Sprintf("print(%s[%d].a)", c.name, k))
+			if n > 1 {
+				nb = k - 1
+				if nb < 0 {
+					nb = k + 1
+				}
+				p.pre = append(p.pre, fmt.Sprintf("print(%s[%d].b)", c.name, k))
+				p.pre = append(p.pre, fmt.Sprintf("print(%s[%d].a)", c.name, nb))
+				p.expr = fmt.Sprintf("%s[%d].b", c.name, nb)
+			} else {
+				p.expr = fmt.Sprintf("%s[%d].b", c.name, k)
+			}
+		} else if n > 0 {
+			p.expr = c.name + "[0].b"
+		} else {
+			p.expr = c.name + ".len"
+		}
+	} else {
+		p.pre = append(p.pre, fmt.Sprintf("print(%s[%s].a)", c.name, idx))
+		p.opInPre = true
+		p.expr = fmt.Sprintf("%s[%s].b", c.name, idx)
+	}
+	leftOut := !isSlice && f < fLocal && k >= 0 && k < n
+	stops := k < 0 || k >= n
+	p.probe = boundsProbe(item, fmt.Sprintf("%s/%s/%s/%s", item, mode, relLabel(k, n), formNames[f]), leftOut, stops)
+	if !stops {
+		if store {
+			p.probe.out = []string{"eval_rhs", "77", "77"}
+			if nb >= 0 {
+				p.probe.out = append(p.probe.out, colElemAStr(kind, nb), seqElemStr(kind, n, nb))
+			}
+		} else {
+			p.probe.out = []string{colElemAStr(kind, k), seqElemStr(kind, n, k)}
+		}
+	} else if store {
+		p.probe.forbidOut = "eval_rhs"
+	}
+	return p
+}
+
+// probeColLoop: bounds check in a loop over a column array or column slice (12.10 item 2, 21.1).
+func (g *checksGen) probeColLoop(isSlice bool, n, kv int, kf form, mode, ev int, ef form) probeCode {
+	var p probeCode
+	c := g.colSeqOf(isSlice, n, false, &p)
+	kind := "ca"
+	if isSlice {
+		kind = "cs"
+	}
+	k := g.number(kv, "i64", "i64", kf, &p.pre)
+	var e, eLabel string
+	eOK := false
+	if mode == eSelfPlus1 && !isSlice {
+		mode = eNumber
+	}
+	switch mode {
+	case eSelf:
+		e, ev, eOK, eLabel = c.name+".len", n, true, "len"
+		if ef != fLit {
+			e, ef = "("+e+")", fParen
+		}
+	case eOther:
+		o := g.colSeqOf(isSlice, ev, false, &p)
+		e, eOK, eLabel = o.name+".len", !isSlice && ev <= n, map[bool]string{false: "other<=", true: "other>"}[ev > n]
+	case eSelfPlus1:
+		e, ev, eLabel = fmt.Sprintf("(%s.len + 1)", c.name), n+1, "len+1"
+	default:
+		e, eLabel = g.number(ev, "i64", "i64", ef, &p.pre), relLabel(ev, n)
+		eOK = ef < fLocal && !isSlice && ev <= n
+	}
+	i := g.name("i")
+	p.pre = append(p.pre, fmt.Sprintf("for %s in %s..%s {\n    print(%s[%s].a)\n    print(%s[%s].b)\n}", i, k, e, c.name, i, c.name, i))
+	p.probe = boundsProbe("2-soa", fmt.Sprintf("2-soa/%s/k%d/%s/%s/%s", kind, kv, formNames[kf], eLabel, formNames[ef]),
+		kf < fLocal && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
+	if p.probe.stop == "" {
+		for idx := kv; idx < ev; idx++ {
+			p.probe.out = append(p.probe.out, colElemAStr(kind, idx), seqElemStr(kind, n, idx))
+		}
+	}
 	return p
 }
 
@@ -438,7 +661,10 @@ func (g *checksGen) seqOf(kind string, n int, p *probeCode) seqVal {
 	case "t":
 		p.pre = append(p.pre, fmt.Sprintf("let %s: str = %q", v.name, "abcdefgh"[:n]))
 	default:
-		p.setup = append(p.setup, fmt.Sprintf("let %s: []i64 = alloc_filled(mut ar, %d, %d)", v.name, n, 5+n))
+		p.setup = append(p.setup, fmt.Sprintf("var %s: []i64 = alloc_zeroed(mut ar, %d)", v.name, n))
+		for j := 0; j < n; j++ {
+			p.setup = append(p.setup, fmt.Sprintf("%s[%d] = %d", v.name, j, 5+n+7*j))
+		}
 		p.params = append(p.params, v.name+": ref []i64")
 		p.args = append(p.args, v.name)
 	}
@@ -489,6 +715,11 @@ func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef 
 	p.pre = append(p.pre, fmt.Sprintf("for %s in %s..%s {\n    %s\n}", i, k, e, access))
 	p.probe = boundsProbe("2", fmt.Sprintf("2/%s/k%d/%s/%s/%s", kind, kv, formNames[kf], eLabel, formNames[ef]),
 		kf < fLocal && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
+	if p.probe.stop == "" {
+		for idx := kv; idx < ev; idx++ {
+			p.probe.out = append(p.probe.out, seqElemStr(kind, n, idx))
+		}
+	}
 	return p
 }
 
@@ -543,6 +774,15 @@ func (g *checksGen) probeList(variant, n, at int) probeCode {
 	}
 	p.pre = []string{fmt.Sprintf("for %s in 0..%s.len {\n    %s\n}", i, l, body)}
 	p.probe = boundsProbe("2-list", "2-list/"+listVariants[variant], variant == listOther, variant != listOther && at+1 < n)
+	if p.probe.stop == "" {
+		for idx := 0; idx < n; idx++ {
+			if variant == listOther {
+				p.probe.out = append(p.probe.out, fmt.Sprint(idx+1), seqElemStr("l", n, idx))
+			} else {
+				p.probe.out = append(p.probe.out, seqElemStr("l", n, idx))
+			}
+		}
+	}
 	return p
 }
 
@@ -555,6 +795,14 @@ func (g *checksGen) probeOtherLoop(kind string, n, m int) probeCode {
 	p.pre = append(p.pre, fmt.Sprintf("for %s in 0..%s.len {\n    print(%s[%s])\n    for %s in 0..%s.len {\n        print(%s[%s])\n    }\n}",
 		i, a.name, a.name, i, j, b.name, a.name, j))
 	p.probe = boundsProbe("2-other", fmt.Sprintf("2-other/%s/%v", kind, m > n), kind == "a" && m <= n, m > n)
+	if p.probe.stop == "" {
+		for idx := 0; idx < n; idx++ {
+			p.probe.out = append(p.probe.out, seqElemStr(kind, n, idx))
+			for jdx := 0; jdx < m; jdx++ {
+				p.probe.out = append(p.probe.out, seqElemStr(kind, n, jdx))
+			}
+		}
+	}
 	return p
 }
 
@@ -587,6 +835,16 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 		p.probe.stop = "R0102"
 	} else if kv == -1 && xl == "min" {
 		p.probe.stop = "R0101"
+	} else {
+		xv, _ := new(big.Int).SetString(x, 10)
+		bv := big.NewInt(int64(kv))
+		var res *big.Int
+		if strings.HasPrefix(op, "/") {
+			res = new(big.Int).Quo(xv, bv)
+		} else {
+			res = new(big.Int).Rem(xv, bv)
+		}
+		p.probe.out = []string{res.String()}
 	}
 	return p
 }
@@ -623,8 +881,29 @@ func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeC
 		p.probe.stop = "R0103"
 	} else if shl && shiftOverflows(x, av, pi) {
 		p.probe.stop = "R0101"
+	} else {
+		p.probe.out = []string{shiftResultStr(x, av, op, pi)}
 	}
 	return p
+}
+
+func shiftResultStr(x string, n int, op string, pi primInfo) string {
+	v, _ := new(big.Int).SetString(x, 10)
+	switch {
+	case strings.HasPrefix(op, "<<"):
+		return new(big.Int).Lsh(v, uint(n)).String()
+	case strings.HasPrefix(op, ">>"):
+		return new(big.Int).Rsh(v, uint(n)).String()
+	default: // wrapping_shl
+		res := new(big.Int).Lsh(v, uint(n))
+		one := big.NewInt(1)
+		mask := new(big.Int).Sub(new(big.Int).Lsh(one, uint(pi.bits)), one)
+		res.And(res, mask)
+		if pi.signed && res.Bit(pi.bits-1) == 1 {
+			res.Sub(res, new(big.Int).Lsh(one, uint(pi.bits)))
+		}
+		return res.String()
+	}
 }
 
 func shiftOverflows(x string, n int, pi primInfo) bool {
@@ -657,6 +936,9 @@ func (g *checksGen) emitProbe(p probeCode, ctx int) {
 		ctx = g.rng.intn(n)
 	}
 	p.probe.ctx, p.probe.seq = ctxNames[ctx%n], g.seq
+	if p.probe.stop == "" && p.probe.ctx == "defer" {
+		p.probe.out = append([]string{fmt.Sprintf("d%d", g.seq)}, p.probe.out...)
+	}
 	g.probes = append(g.probes, p.probe)
 	g.mainB = append(g.mainB, fmt.Sprintf("print(\"p%d\")", g.seq))
 	g.mainB = append(g.mainB, p.setup...)
@@ -711,8 +993,14 @@ func checksRequiredKeys() (stops, quiet []string) {
 		"2/s/k0/lit/len+1/lit", "2/t/k0/global/len+1/lit", "2/s/k0/lit/N+1/lit", "1v/t/-1/paren",
 		"2-other/a/true", "2-other/s/true", "2-list/clear", "2-list/defer", "2-list/wipe", "2-list/inner", "2-list/shrink",
 		"3/Dv//=/-1/min/dglobal", "3/Dv/%/0/min/dglobal", "3/Dv/%=/-1/min/lit", "3/Dv///0/min/paren",
-		"3/i32///-1/min/local", "3/i32/%=/0/min/local", "4/i32/<</W/local", "4/i32/<</W-1/lit")
-	quiet = append(quiet, "2-other/a/false", "2-other/s/false", "2-list/other", "3/Dv///-1/x/lit")
+		"3/i32///-1/min/local", "3/i32/%=/0/min/local", "4/i32/<</W/local", "4/i32/<</W-1/lit",
+		"1-soa/read/N/lit", "1-soa/store/-1/global", "1-soa/store/N/local",
+		"1-soa-slice/read/N/lit", "1-soa-slice/store/N/global", "1-soa-slice/store/-1/paren",
+		"2-soa/ca/k0/lit/N+1/lit", "2-soa/ca/k-1/global/len/lit",
+		"2-soa/cs/k0/lit/len+1/lit", "2-soa/cs/k0/lit/other>/lit")
+	quiet = append(quiet, "2-other/a/false", "2-other/s/false", "2-list/other", "3/Dv///-1/x/lit",
+		"1-soa/store/N-1/lit", "1-soa/read/N-1/global", "1-soa-slice/read/N-1/lit",
+		"2-soa/ca/k0/lit/len/lit", "2-soa/cs/k0/lit/len/lit")
 	for _, kind := range []string{"a", "s", "t"} {
 		stops = append(stops, "2/"+kind+"/k0/lit/other>/lit", "2/"+kind+"/k-1/lit/len/lit", "2d/"+kind+"/+1", "2d/"+kind+"/-1")
 		quiet = append(quiet, "2/"+kind+"/k0/lit/len/paren", "2/"+kind+"/k1/global/len/lit")
@@ -756,10 +1044,12 @@ func TestChecksGeneratorModel(t *testing.T) {
 	runN := checksProgramCount(defaultRandomCount)
 	seen := map[string]bool{}
 	srcs := make([]string, runN)
+	allProbes := make([][]checkProbe, runN)
 	lasts := make([]checkProbe, runN)
 	for i := range srcs {
 		var probes []checkProbe
 		srcs[i], probes = generateChecksModel(1, i)
+		allProbes[i] = probes
 		if bad := predeclaredDecls(srcs[i]); len(bad) > 0 {
 			t.Errorf("index %d declares predeclared names %v (E3002)", i, bad)
 		}
@@ -812,6 +1102,9 @@ func TestChecksGeneratorModel(t *testing.T) {
 		{"4/W", allCtxs},
 		{"4/W+1", allCtxs},
 		{"4/kept", allCtxs},
+		{"1/soa-array", allCtxs},
+		{"1/soa-slice", allCtxs},
+		{"2/soa-loop", allCtxs},
 	}
 	for _, want := range wantGroupCtxs {
 		for _, ctx := range want.ctxs {
@@ -856,11 +1149,47 @@ func TestChecksGeneratorModel(t *testing.T) {
 			}
 			res := runner.execCmd(dir, runner.bin, fn, "--virtual-clock")
 			code, err := validateRandomRun("interp", res, fn)
-			// The marker of the last probe shows that no earlier probe stopped (11.1).
-			marker := fmt.Sprintf("\np%d\n", lasts[i].seq)
-			if err != nil || code != lasts[i].stop || !strings.Contains("\n"+res.stdout, marker) {
-				t.Fatalf("index %d: stop %q, model %q, err %v, marker %q in stdout: %v\nprogram:\n%s",
-					i, code, lasts[i].stop, err, marker[1:len(marker)-1], strings.Contains("\n"+res.stdout, marker), srcs[i])
+			if err != nil || code != lasts[i].stop {
+				t.Fatalf("index %d: stop %q, model %q, err %v\nprogram:\n%s",
+					i, code, lasts[i].stop, err, srcs[i])
+			}
+			// Check every quiet probe's predicted output between its markers,
+			// and verify a stopping store probe stops before evaluating its RHS.
+			lines := strings.Split(strings.TrimSuffix(res.stdout, "\n"), "\n")
+			if len(lines) == 0 || lines[0] != "begin" {
+				t.Fatalf("index %d: stdout does not start with begin: %q\nprogram:\n%s", i, res.stdout, srcs[i])
+			}
+			pos := 1
+			for _, p := range allProbes[i] {
+				wantMarker := fmt.Sprintf("p%d", p.seq)
+				if pos >= len(lines) || lines[pos] != wantMarker {
+					t.Fatalf("index %d: probe %s: expected marker %q at line %d, got lines %q\nprogram:\n%s",
+						i, p.key, wantMarker, pos, lines, srcs[i])
+				}
+				pos++
+				if p.stop != "" {
+					if p.forbidOut != "" {
+						for _, rem := range lines[pos:] {
+							if rem == p.forbidOut {
+								t.Fatalf("index %d: stopping probe %s printed forbidden %q before stopping\nstdout:\n%s\nprogram:\n%s",
+									i, p.key, p.forbidOut, res.stdout, srcs[i])
+							}
+						}
+					}
+					break
+				}
+				if pos+len(p.out) > len(lines) || !slices.Equal(lines[pos:pos+len(p.out)], p.out) {
+					end := min(len(lines), pos+len(p.out)+2)
+					t.Fatalf("index %d: quiet probe %s (%s): got output %q, want %q\nfull stdout:\n%s\nprogram:\n%s",
+						i, p.key, p.ctx, lines[pos:end], p.out, res.stdout, srcs[i])
+				}
+				pos += len(p.out)
+			}
+			if lasts[i].stop == "" {
+				if pos != len(lines)-1 || lines[pos] != "end" {
+					t.Fatalf("index %d: expected trailing \"end\" at line %d, got %q\nprogram:\n%s",
+						i, pos, lines[pos:], srcs[i])
+				}
 			}
 		})
 	}

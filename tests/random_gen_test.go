@@ -106,6 +106,10 @@ const (
 	covPoolStopRowsOOB
 	covPoolStopNegCap
 	covPoolStopNoFit
+	covSoaStopNoFit
+	covSoaExactArena
+	covSoaUnalignedExact
+	covSoaUnalignedNoFit
 	covCount
 )
 
@@ -124,6 +128,10 @@ var covNames = [covCount]string{
 	"pool struct decl", "pool struct init", "pool struct paren init",
 	"pool stop R0506 full", "pool stop R0201 handle_at", "pool stop R0201 rows",
 	"pool stop R0501 alloc_pool", "pool stop R0503 alloc_pool",
+	"soa stop R0503 alloc",
+	"soa exact arena",
+	"soa unaligned prefix exact arena",
+	"soa unaligned prefix no-fit arena",
 }
 
 // genCoverage records constructs emitted by the structured generator so tests
@@ -568,6 +576,8 @@ type structGen struct {
 	hasTagged              bool
 	hasRecFin              bool
 	hasPools               bool
+	hasSoa                 bool
+	soaStructIdx           int
 	poolHazard             int
 	poolScalarType         genType
 	poolStructElemType     genType
@@ -585,23 +595,26 @@ func generateStructuredProgram(r *splitMix64) string {
 }
 
 func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
-	g := &structGen{rng: r, gLen: 2 + r.intn(2)}
+	g := &structGen{rng: r, gLen: 2 + r.intn(2), soaStructIdx: -1}
 	roll := r.intn(100)
 	switch {
-	case roll < 18:
+	case roll < 14:
 		g.hazard = 1 + r.intn(5)
-	case roll < 25:
+	case roll < 20:
 		g.hazard = 6 // failing assert (R0301)
 		g.failAssertInFn = r.chance(1, 2)
-	case roll < 32:
+	case roll < 26:
 		g.hazard = 7 // deep overflowing recursion (R0401)
-	case roll < 48:
+	case roll < 42:
 		g.hazard = 8 // pool runtime stop (R0506, R0201, R0501, R0503)
 		g.poolHazard = r.intn(5)
+	case roll < 48:
+		g.hazard = 9 // column bounds check stop (R0201)
 	}
 	g.hasRecFin = g.hazard != 7 && r.chance(1, 3)
 	g.hasTagged = r.chance(3, 4)
 	g.hasPools = g.hazard == 8 || r.chance(3, 5)
+	g.hasSoa = g.hazard == 9 || r.chance(3, 5)
 	g.buildDecls()
 	g.emitTopLevel()
 	return g.buf.String(), genStats{cov: g.cov, recFinWant: g.recFinWant}
@@ -630,15 +643,34 @@ func (g *structGen) randPrimType() genType {
 	return genType{kind: gkPrim, prim: boolPrim}
 }
 
+func (g *structGen) randVecType() genType {
+	return genType{kind: gkVec, vecLen: 2 + g.rng.intn(3)}
+}
+
 func (g *structGen) randType(maxStruct, arrDepth int) genType {
-	c := g.rng.intn(10)
-	if c < 6 || (maxStruct == 0 && arrDepth == 0) {
+	c := g.rng.intn(12)
+	if c < 5 || (maxStruct == 0 && arrDepth == 0 && c >= 7) {
 		return g.randPrimType()
 	}
-	if c < 8 && maxStruct > 0 {
+	if c < 7 {
+		return g.randVecType()
+	}
+	if c < 9 && maxStruct > 0 {
 		return genType{kind: gkStruct, structIdx: g.rng.intn(maxStruct)}
 	}
 	if arrDepth > 0 {
+		if g.rng.chance(1, 3) {
+			elem := g.randVecType()
+			if maxStruct > 0 && g.rng.chance(1, 2) {
+				elem = genType{kind: gkStruct, structIdx: g.rng.intn(maxStruct)}
+			}
+			n := 1 + g.rng.intn(3)
+			nStr := fmt.Sprintf("%d", n)
+			if n == g.gLen && g.rng.chance(1, 2) {
+				nStr = "g_len"
+			}
+			return genType{kind: gkSoaArray, elem: &elem, arrLen: n, arrLenStr: nStr}
+		}
 		elem := g.randType(maxStruct, arrDepth-1)
 		n := 1 + g.rng.intn(3)
 		nStr := fmt.Sprintf("%d", n)
@@ -650,6 +682,18 @@ func (g *structGen) randType(maxStruct, arrDepth int) genType {
 	return g.randPrimType()
 }
 
+// randTaggedPayloadType picks a payload type for Option or Result.
+// Column arrays are replaced by a primitive type because a column array has no
+// literal (21.5), so Option[soa [N]T] and Result[soa [N]T, E] stay uncovered by
+// the random generator.
+func (g *structGen) randTaggedPayloadType() genType {
+	t := g.randType(len(g.structs), 1)
+	if t.kind == gkSoaArray {
+		return g.randPrimType()
+	}
+	return t
+}
+
 func (g *structGen) randTaggedType() genType {
 	switch g.rng.intn(3) {
 	case 0:
@@ -658,13 +702,13 @@ func (g *structGen) randTaggedType() genType {
 		}
 		fallthrough
 	case 1:
-		elem := g.randType(len(g.structs), 1)
+		elem := g.randTaggedPayloadType()
 		if len(g.unions) > 0 && g.rng.chance(1, 4) {
 			elem = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
 		}
 		return genType{kind: gkOption, elem: &elem}
 	default:
-		okT := g.randType(len(g.structs), 1)
+		okT := g.randTaggedPayloadType()
 		errT := g.randType(len(g.structs), 0)
 		if len(g.unions) > 0 && g.rng.chance(2, 3) {
 			errT = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
@@ -716,6 +760,62 @@ func (g *structGen) buildDecls() {
 		g.poolScalarType = g.randPrimType()
 		g.poolStructElemType = genType{kind: gkStruct, structIdx: g.rng.intn(len(g.structs))}
 	}
+	if g.hasSoa {
+		baseStructs := len(g.structs)
+		nFields := 1 + g.rng.intn(9)
+		if g.rng.chance(1, 8) {
+			nFields = 17 + g.rng.intn(8)
+		}
+		allowArr := g.rng.chance(1, 2)
+		var noArrStructs []int
+		for i := 0; i < baseStructs; i++ {
+			if !(genType{kind: gkStruct, structIdx: i}).explicitCopy(g.structs) {
+				noArrStructs = append(noArrStructs, i)
+			}
+		}
+		fields := make([]genField, nFields)
+		hasArr := false
+		for j := 0; j < nFields; j++ {
+			var ft genType
+			switch g.rng.intn(5) {
+			case 0, 1:
+				ft = g.randPrimType()
+			case 2:
+				ft = g.randVecType()
+			case 3:
+				if allowArr {
+					ft = genType{kind: gkStruct, structIdx: g.rng.intn(baseStructs)}
+				} else if len(noArrStructs) > 0 {
+					ft = genType{kind: gkStruct, structIdx: noArrStructs[g.rng.intn(len(noArrStructs))]}
+				} else {
+					ft = g.randPrimType()
+				}
+			default:
+				if allowArr {
+					elem := g.randPrimType()
+					if g.rng.chance(1, 3) {
+						elem = g.randVecType()
+					}
+					n := 1 + g.rng.intn(3)
+					nStr := fmt.Sprintf("%d", n)
+					if n == g.gLen && g.rng.chance(1, 2) {
+						nStr = "g_len"
+					}
+					ft = genType{kind: gkArray, elem: &elem, arrLen: n, arrLenStr: nStr}
+					hasArr = true
+				} else {
+					ft = g.randPrimType()
+				}
+			}
+			fields[j] = genField{fmt.Sprintf("f%d", j), ft}
+		}
+		if allowArr && !hasArr && nFields >= 2 {
+			elem := g.randPrimType()
+			fields[nFields-1].typ = genType{kind: gkArray, elem: &elem, arrLen: 2, arrLenStr: "2"}
+		}
+		g.soaStructIdx = len(g.structs)
+		g.structs = append(g.structs, genStruct{"SoaElem", fields})
+	}
 	i64t := genType{kind: gkPrim, prim: intPrims[3]}
 	g.globals = []rVar{{name: "g_len", typ: i64t}, {name: "g_base", typ: i64t}}
 	for i := 0; i < 1+g.rng.intn(3); i++ {
@@ -739,13 +839,13 @@ func (g *structGen) buildDecls() {
 		fn := rFunc{name: fmt.Sprintf("fn%d", i), params: params}
 		switch {
 		case g.hasTagged && (i == 0 || i == 1):
-			elem := g.randType(len(g.structs), 1)
+			elem := g.randTaggedPayloadType()
 			if g.rng.chance(1, 4) {
 				elem = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
 			}
 			fn.hasRet, fn.retTyp = true, genType{kind: gkOption, elem: &elem}
 		case g.hasTagged && (i == 2 || i == 3):
-			okT, errT := g.randType(len(g.structs), 1), sharedErr
+			okT, errT := g.randTaggedPayloadType(), sharedErr
 			fn.hasRet, fn.retTyp = true, genType{kind: gkResult, elem: &okT, errTyp: &errT}
 		case g.hasTagged && i == 4:
 			// Leave fn4 without a result type so defer and call statements can call it.
@@ -762,7 +862,16 @@ func (g *structGen) constExpr(t genType) string {
 	switch t.kind {
 	case gkPrim:
 		return pickPrimLit(g.rng, t.prim, false)
-	case gkArray:
+	case gkVec:
+		if g.rng.chance(1, 3) {
+			return "zeroed()"
+		}
+		parts := make([]string, t.vecLen)
+		for i := range parts {
+			parts[i] = fmt.Sprintf("%s: %s", vecFieldNames[i], pickPrimLit(g.rng, floatPrims[0], false))
+		}
+		return fmt.Sprintf("Vec%d{%s}", t.vecLen, strings.Join(parts, ", "))
+	case gkArray, gkSoaArray:
 		if g.rng.chance(1, 2) {
 			return "zeroed()"
 		}
@@ -873,15 +982,21 @@ func (g *structGen) emitTopLevel() {
 	if g.hasPools {
 		g.emitPoolHelpers()
 	}
+	g.emitVecHelper()
+	if g.hasSoa {
+		g.emitSoaHelpers()
+	}
 	g.curFn, g.varSeq, g.inLoop = len(g.funcs), 0, false
 	g.wf("fn main() {\n")
 	scope := append([]rVar{}, g.globals...)
-	for i := 0; i < 2+g.rng.intn(3); i++ {
+	for i := 0; i < 3+g.rng.intn(2); i++ {
 		t := g.randValueType(len(g.structs), 1)
 		if i == 0 {
 			t = g.randIntType()
 		} else if i == 1 && g.hasTagged {
 			t = genType{kind: gkUnion, unionIdx: 0}
+		} else if i == 2 {
+			t = g.randVecType()
 		}
 		vn := g.freshVar()
 		g.wf("    var %s: %s = %s\n", vn, g.typeName(t), g.genExpr(scope, t, 1, true).code)
@@ -889,11 +1004,15 @@ func (g *structGen) emitTopLevel() {
 	}
 	nStmts := 4 + g.rng.intn(5)
 	scope = g.emitBlockStmts(scope, 1, nStmts/2, false, genType{})
+	g.emitVecMain(scope)
 	if g.hasRecFin {
 		g.emitRecFinCall()
 	}
 	if g.hasPools && g.hazard != 8 {
 		g.emitPoolMain(scope)
+	}
+	if g.hasSoa && g.hazard != 9 {
+		g.emitSoaMain(scope)
 	}
 	if g.hazard != 0 && !g.hazDone {
 		g.hazDone = true
@@ -907,6 +1026,8 @@ func (g *structGen) emitTopLevel() {
 			g.emitRecOvfCall()
 		case g.hazard == 8:
 			g.emitPoolHazardMain(scope)
+		case g.hazard == 9:
+			g.emitSoaHazardMain(scope)
 		}
 	}
 	scope = g.emitBlockStmts(scope, 1, nStmts-nStmts/2, false, genType{})
@@ -971,7 +1092,12 @@ func (g *structGen) collectPlaces(scope []rVar, mutableOnly bool, target *genTyp
 			for _, f := range g.structs[t.structIdx].fields {
 				walk(prefix+"."+f.name, f.typ, depth-1)
 			}
-		} else if t.kind == gkArray {
+		} else if t.kind == gkVec {
+			f32 := genType{kind: gkPrim, prim: floatPrims[0]}
+			for i := 0; i < t.vecLen; i++ {
+				walk(prefix+"."+vecFieldNames[i], f32, depth-1)
+			}
+		} else if (t.kind == gkArray || t.kind == gkSoaArray) && t.arrLen > 0 {
 			walk(fmt.Sprintf("%s[%s]", prefix, g.safeIndexExpr(scope, t.arrLen)), *t.elem, depth-1)
 		}
 	}
@@ -1062,16 +1188,18 @@ func (g *structGen) genExpr(scope []rVar, t genType, depth int, hasExp bool) rEx
 			}
 		}
 	}
-	if g.rng.chance(1, 7) {
+	if (hasExp || t.kind != gkSoaArray) && g.rng.chance(1, 7) {
 		c := g.genExpr(scope, genType{kind: gkPrim, prim: boolPrim}, depth-1, true)
 		a, b := g.genPair(scope, t, depth-1, hasExp)
 		return rExpr{fmt.Sprintf("select(%s, %s, %s)", c.code, a.code, b.code), precAtom, true}
 	}
 	switch t.kind {
 	case gkPrim:
-	case gkArray, gkStruct:
+	case gkVec:
+		return g.genVecExpr(scope, t, depth, hasExp)
+	case gkArray, gkStruct, gkSoaArray:
 		if hasExp && g.rng.chance(1, 3) {
-			if t.kind == gkArray && g.rng.chance(1, 2) {
+			if (t.kind == gkArray || t.kind == gkSoaArray) && g.rng.chance(1, 2) {
 				return rExpr{fmt.Sprintf("filled(%s)", g.genExpr(scope, *t.elem, depth-1, true).code), precAtom, true}
 			}
 			return rExpr{"zeroed()", precAtom, true}
@@ -1142,6 +1270,25 @@ func (g *structGen) genLeaf(scope []rVar, t genType, hasExp bool) rExpr {
 			return rExpr{"clock_ns()", precAtom, true}
 		}
 		return primLitExpr(g.rng, t.prim, g.rng.chance(1, 3), !hasExp)
+	case gkVec:
+		if hasExp && g.rng.chance(1, 4) {
+			return rExpr{"zeroed()", precAtom, true}
+		}
+		f32 := genType{kind: gkPrim, prim: floatPrims[0]}
+		parts := make([]string, t.vecLen)
+		for i := range parts {
+			parts[i] = fmt.Sprintf("%s: %s", vecFieldNames[i], g.genLeaf(scope, f32, true).code)
+		}
+		lit := fmt.Sprintf("Vec%d{%s}", t.vecLen, strings.Join(parts, ", "))
+		if g.inHdr {
+			lit = "(" + lit + ")"
+		}
+		return rExpr{lit, precAtom, true}
+	case gkSoaArray:
+		if g.rng.chance(1, 2) {
+			return rExpr{"zeroed()", precAtom, true}
+		}
+		return rExpr{fmt.Sprintf("filled(%s)", g.genLeaf(scope, *t.elem, true).code), precAtom, true}
 	case gkArray:
 		if hasExp && g.rng.chance(1, 2) {
 			if g.rng.chance(1, 2) {
@@ -1280,7 +1427,7 @@ func (g *structGen) genIntExpr(scope []rVar, t genType, depth int, hasExp bool) 
 }
 
 func (g *structGen) genFloatExpr(scope []rVar, t genType, depth int, hasExp bool) rExpr {
-	switch g.rng.intn(5) {
+	switch g.rng.intn(7) {
 	case 0, 1:
 		ops := []struct {
 			op   string
@@ -1305,6 +1452,66 @@ func (g *structGen) genFloatExpr(scope []rVar, t genType, depth int, hasExp bool
 			}
 		}
 		return rExpr{fmt.Sprintf("%s(%s)", t.prim.name, g.genExpr(scope, st, depth-1, false).code), precAtom, true}
+	case 4:
+		x := g.genTyped(scope, t, depth-1, hasExp)
+		return rExpr{fmt.Sprintf("sqrt(%s)", x.code), precAtom, x.typed}
+	case 5:
+		if t.prim.name == "f32" {
+			vt := g.randVecType()
+			a := g.genVecExpr(scope, vt, depth-1, false)
+			b := g.genVecExpr(scope, vt, depth-1, false)
+			return rExpr{fmt.Sprintf("dot(%s, %s)", a.code, b.code), precAtom, true}
+		}
+	}
+	return g.genLeaf(scope, t, hasExp)
+}
+
+func (g *structGen) randSwizzle(srcLen, dstLen int) string {
+	b := make([]byte, dstLen)
+	for i := range b {
+		b[i] = vecFieldNames[g.rng.intn(srcLen)][0]
+	}
+	// Frequently ensure at least one repeated letter (22.6).
+	if dstLen >= 2 && g.rng.chance(2, 3) {
+		b[1] = b[0]
+	}
+	return string(b)
+}
+
+func (g *structGen) genVecExpr(scope []rVar, t genType, depth int, hasExp bool) rExpr {
+	if depth <= 0 {
+		return g.genLeaf(scope, t, hasExp)
+	}
+	f32 := genType{kind: gkPrim, prim: floatPrims[0]}
+	switch g.rng.intn(8) {
+	case 0:
+		op := []string{"+", "-"}[g.rng.intn(2)]
+		a := g.genVecExpr(scope, t, depth-1, false)
+		b := g.genVecExpr(scope, t, depth-1, false)
+		return rExpr{fmt.Sprintf("%s %s %s", wrapPrec(a, precAdd), op, wrapPrec(b, precAdd+1)), precAdd, true}
+	case 1:
+		a := g.genVecExpr(scope, t, depth-1, false)
+		return rExpr{"-" + wrapPrec(a, precAtom), precUnary, true}
+	case 2:
+		a := g.genVecExpr(scope, t, depth-1, false)
+		s := g.genFloatExpr(scope, f32, depth-1, true)
+		op := []string{"*", "/"}[g.rng.intn(2)]
+		return rExpr{fmt.Sprintf("%s %s %s", wrapPrec(a, precMul), op, wrapPrec(s, precMul+1)), precMul, true}
+	case 3:
+		s := g.genTyped(scope, f32, depth-1, false)
+		a := g.genVecExpr(scope, t, depth-1, false)
+		return rExpr{fmt.Sprintf("%s * %s", wrapPrec(s, precMul), wrapPrec(a, precMul+1)), precMul, true}
+	case 4, 5:
+		srcT := g.randVecType()
+		v := g.genVecExpr(scope, srcT, depth-1, false)
+		sw := g.randSwizzle(srcT.vecLen, t.vecLen)
+		return rExpr{fmt.Sprintf("%s.%s", wrapPrec(v, precAtom), sw), precAtom, true}
+	case 6:
+		if t.vecLen == 3 {
+			a := g.genVecExpr(scope, t, depth-1, false)
+			b := g.genVecExpr(scope, t, depth-1, false)
+			return rExpr{fmt.Sprintf("cross(%s, %s)", a.code, b.code), precAtom, true}
+		}
 	}
 	return g.genLeaf(scope, t, hasExp)
 }
@@ -1377,7 +1584,7 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 				continue
 			}
 			p := places[g.rng.intn(len(places))]
-			if p.typ.isNumeric() && g.rng.chance(1, 2) {
+			if (p.typ.isNumeric() || p.typ.isVec()) && g.rng.chance(1, 2) {
 				g.emitCompoundAssign(scope, p, ind)
 			} else {
 				g.wf("%s%s = %s\n", ind, p.code, g.genExpr(scope, p.typ, 2, true).code)
@@ -1504,8 +1711,16 @@ func (g *structGen) emitUseValue(expr string, t genType, ind string) {
 	switch t.kind {
 	case gkPrim:
 		g.wf("%sprint(%s)\n", ind, expr)
-	case gkArray:
-		g.emitUseValue(expr+"[0]", *t.elem, ind)
+	case gkVec:
+		for i := 0; i < t.vecLen; i++ {
+			g.wf("%sprint(%s.%s)\n", ind, expr, vecFieldNames[i])
+		}
+	case gkArray, gkSoaArray:
+		if t.arrLen == 0 {
+			g.wf("%sprint(%s.len)\n", ind, expr)
+		} else {
+			g.emitUseValue(expr+"[0]", *t.elem, ind)
+		}
 	case gkStruct:
 		f := g.structs[t.structIdx].fields[0]
 		g.emitUseValue(expr+"."+f.name, f.typ, ind)
@@ -1607,7 +1822,7 @@ func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar
 			p := optPlaces[g.rng.intn(len(optPlaces))]
 			expr, okT = p.typ.placeAsValue(p.code, g.structs, g.unions...), *p.typ.elem
 		default:
-			okT = g.randType(len(g.structs), 1)
+			okT = g.randTaggedPayloadType()
 			g.cov[covOptionSome]++
 			expr = fmt.Sprintf("Some(%s)", g.genTyped(scope, okT, 1, false).code)
 		}
@@ -1623,7 +1838,7 @@ func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar
 			g.cov[covResultOkOr]++
 			expr, okT = fmt.Sprintf("ok_or(%s, %s)", g.genCall(scope, fi, 1).code, g.genTyped(scope, errT, 1, false).code), *g.funcs[fi].retTyp.elem
 		default:
-			okT = g.randType(len(g.structs), 1)
+			okT = g.randTaggedPayloadType()
 			g.cov[covOptionSome]++
 			g.cov[covResultOkOr]++
 			expr = fmt.Sprintf("ok_or(Some(%s), %s)", g.genTyped(scope, okT, 1, false).code, g.genTyped(scope, errT, 1, false).code)
@@ -1639,6 +1854,20 @@ func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar
 }
 
 func (g *structGen) emitCompoundAssign(scope []rVar, p placeCand, ind string) {
+	if p.typ.isVec() {
+		f32 := genType{kind: gkPrim, prim: floatPrims[0]}
+		switch g.rng.intn(4) {
+		case 0:
+			g.wf("%s%s += %s\n", ind, p.code, g.genVecExpr(scope, p.typ, 1, true).code)
+		case 1:
+			g.wf("%s%s -= %s\n", ind, p.code, g.genVecExpr(scope, p.typ, 1, true).code)
+		case 2:
+			g.wf("%s%s *= %s\n", ind, p.code, g.genFloatExpr(scope, f32, 1, true).code)
+		default:
+			g.wf("%s%s /= %s\n", ind, p.code, g.genFloatExpr(scope, f32, 1, true).code)
+		}
+		return
+	}
 	if p.typ.isFloat() {
 		g.wf("%s%s %s %s\n", ind, p.code, []string{"+=", "-=", "*=", "/="}[g.rng.intn(4)], g.genExpr(scope, p.typ, 1, true).code)
 		return
@@ -1978,7 +2207,15 @@ func (g *structGen) distinctLitPair(t genType) (string, string) {
 		default:
 			return "1", "2"
 		}
-	case gkArray:
+	case gkVec:
+		var fa, fb []string
+		for i := 0; i < t.vecLen; i++ {
+			fa = append(fa, fmt.Sprintf("%s: %d.0", vecFieldNames[i], i+1))
+			fb = append(fb, fmt.Sprintf("%s: %d.0", vecFieldNames[i], i+5))
+		}
+		return fmt.Sprintf("Vec%d{%s}", t.vecLen, strings.Join(fa, ", ")),
+			fmt.Sprintf("Vec%d{%s}", t.vecLen, strings.Join(fb, ", "))
+	case gkArray, gkSoaArray:
 		a, b := g.distinctLitPair(*t.elem)
 		return fmt.Sprintf("filled(%s)", a), fmt.Sprintf("filled(%s)", b)
 	case gkStruct:
@@ -2326,5 +2563,513 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 			g.wf("        print(%s.rows.len)\n", p)
 			g.wf("    }\n")
 		}
+	}
+}
+
+func (g *structGen) emitPrintFields(expr string, t genType, ind string) {
+	switch t.kind {
+	case gkPrim:
+		g.wf("%sprint(%s)\n", ind, expr)
+	case gkVec:
+		for i := 0; i < t.vecLen; i++ {
+			g.wf("%sprint(%s.%s)\n", ind, expr, vecFieldNames[i])
+		}
+	case gkStruct:
+		for _, f := range g.structs[t.structIdx].fields {
+			g.emitPrintFields(expr+"."+f.name, f.typ, ind)
+		}
+	case gkArray, gkSoaArray:
+		if t.arrLen == 0 {
+			g.wf("%sprint(%s.len)\n", ind, expr)
+		} else {
+			g.emitPrintFields(expr+"[0]", *t.elem, ind)
+			if t.arrLen > 1 {
+				g.emitPrintFields(fmt.Sprintf("%s[%d]", expr, t.arrLen-1), *t.elem, ind)
+			}
+		}
+	case gkUnion, gkOption, gkResult:
+		g.emitUseValue(expr, t, ind)
+	default:
+		unhandledKind("emitPrintFields", t.kind)
+	}
+}
+
+func (g *structGen) emitMutFieldBody(name string, t genType, ind string) {
+	switch t.kind {
+	case gkPrim:
+		switch {
+		case t.isBool():
+			g.wf("%s%s = not %s\n", ind, name, name)
+		case t.isFloat():
+			g.wf("%s%s += 1.25\n", ind, name)
+		default:
+			g.wf("%s%s = wrapping_add(%s, 1)\n", ind, name, name)
+		}
+	case gkVec:
+		parts := make([]string, t.vecLen)
+		for i := range parts {
+			parts[i] = fmt.Sprintf("%s: 0.5", vecFieldNames[i])
+		}
+		g.wf("%s%s += Vec%d{%s}\n", ind, name, t.vecLen, strings.Join(parts, ", "))
+	case gkArray, gkSoaArray:
+		if t.arrLen > 0 {
+			g.emitMutFieldBody(name+"[0]", *t.elem, ind)
+		}
+	case gkStruct:
+		f0 := g.structs[t.structIdx].fields[0]
+		g.emitMutFieldBody(name+"."+f0.name, f0.typ, ind)
+	case gkUnion, gkOption, gkResult:
+		g.wf("%s%s = zeroed()\n", ind, name)
+	default:
+		unhandledKind("emitMutFieldBody", t.kind)
+	}
+}
+
+func (g *structGen) canSeedByIndex(t genType) bool {
+	switch t.kind {
+	case gkPrim, gkVec:
+		return true
+	case gkArray, gkSoaArray:
+		return t.arrLen > 0 && g.canSeedByIndex(*t.elem)
+	case gkStruct:
+		fs := g.structs[t.structIdx].fields
+		return len(fs) > 0 && g.canSeedByIndex(fs[0].typ)
+	case gkUnion, gkOption, gkResult:
+		return false
+	default:
+		unhandledKind("canSeedByIndex", t.kind)
+		return false
+	}
+}
+
+func (g *structGen) emitIndexMutField(name string, t genType, idxVar, baseVar, ind string) {
+	switch t.kind {
+	case gkPrim:
+		switch {
+		case t.isBool():
+			g.wf("%sif ((%s + %s) & 1) == 1 {\n%s    %s = not %s\n%s}\n", ind, idxVar, baseVar, ind, name, name, ind)
+		case t.isFloat():
+			g.wf("%s%s += %s(%s + %s) + 0.25\n", ind, name, t.prim.name, idxVar, baseVar)
+		case t.prim.name == "i64":
+			g.wf("%s%s = wrapping_add(%s, %s + %s)\n", ind, name, name, idxVar, baseVar)
+		default:
+			g.wf("%s%s = wrapping_add(%s, %s(%s + %s))\n", ind, name, name, t.prim.name, idxVar, baseVar)
+		}
+	case gkVec:
+		parts := make([]string, t.vecLen)
+		for i := range parts {
+			parts[i] = fmt.Sprintf("%s: f32(%s + %s) + %.1f", vecFieldNames[i], idxVar, baseVar, float64(i)+0.5)
+		}
+		g.wf("%s%s += Vec%d{%s}\n", ind, name, t.vecLen, strings.Join(parts, ", "))
+	case gkArray, gkSoaArray:
+		if t.arrLen > 0 {
+			g.emitIndexMutField(name+"[0]", *t.elem, idxVar, baseVar, ind)
+		}
+	case gkStruct:
+		f0 := g.structs[t.structIdx].fields[0]
+		g.emitIndexMutField(name+"."+f0.name, f0.typ, idxVar, baseVar, ind)
+	case gkUnion, gkOption, gkResult:
+		g.wf("%s%s = zeroed()\n", ind, name)
+	default:
+		unhandledKind("emitIndexMutField", t.kind)
+	}
+}
+
+func (g *structGen) randMidIdx(n int) int {
+	if n >= 3 {
+		return 1 + g.rng.intn(n-2)
+	}
+	return g.rng.intn(n)
+}
+
+func uniqueIdxs(n, mid int) []int {
+	idxs := []int{0}
+	if mid > 0 && mid < n-1 {
+		idxs = append(idxs, mid)
+	}
+	if n > 1 {
+		idxs = append(idxs, n-1)
+	}
+	return idxs
+}
+
+func (g *structGen) emitVecHelper() {
+	v2T := genType{kind: gkVec, vecLen: 2}
+	v3T := genType{kind: gkVec, vecLen: 3}
+	v4T := genType{kind: gkVec, vecLen: 4}
+	g.wf("fn vec_ops_check(va_in: Vec2, vb_in: Vec3, vc_in: Vec4, s: f32, f32_in: f32, f64_in: f64) {\n")
+	g.wf("    var va: Vec2 = va_in\n")
+	g.wf("    var vb: Vec3 = vb_in\n")
+	g.wf("    var vc: Vec4 = vc_in\n")
+	g.wf("    va += Vec2{x: 1.5, y: -0.5}\n")
+	g.wf("    va -= va.xx\n")
+	g.wf("    vb *= s\n")
+	g.wf("    vc /= 2.0\n")
+	g.wf("    let v3r: Vec3 = s * vb + (-vb) / 4.0\n")
+	g.wf("    let sw2: Vec2 = vb.%s\n", g.randSwizzle(3, 2))
+	g.wf("    let sw3: Vec3 = va.%s\n", g.randSwizzle(2, 3))
+	g.wf("    let sw4: Vec4 = vc.%s\n", g.randSwizzle(4, 4))
+	g.wf("    let cr: Vec3 = cross(vb, sw3)\n")
+	g.wf("    print(dot(va, sw2))\n")
+	g.wf("    print(dot(vb, cr))\n")
+	g.wf("    print(dot(vc, sw4))\n")
+	g.wf("    let r32: f32 = sqrt(f32_in)\n")
+	g.wf("    let r64: f64 = sqrt(f64_in)\n")
+	g.wf("    print(r32)\n    print(r64)\n")
+	g.emitPrintFields("va", v2T, "    ")
+	g.emitPrintFields("v3r", v3T, "    ")
+	g.emitPrintFields("cr", v3T, "    ")
+	g.emitPrintFields("sw4", v4T, "    ")
+	g.wf("}\n\n")
+}
+
+func (g *structGen) emitVecMain(scope []rVar) {
+	v2T := genType{kind: gkVec, vecLen: 2}
+	v3T := genType{kind: gkVec, vecLen: 3}
+	v4T := genType{kind: gkVec, vecLen: 4}
+	f32T := genType{kind: gkPrim, prim: floatPrims[0]}
+	f64T := genType{kind: gkPrim, prim: floatPrims[1]}
+
+	va, vb, vc := g.freshVar(), g.freshVar(), g.freshVar()
+	s, a32, a64 := g.freshVar(), g.freshVar(), g.freshVar()
+	g.wf("    let %s: Vec2 = %s\n", va, g.genVecExpr(scope, v2T, 1, true).code)
+	g.wf("    let %s: Vec3 = %s\n", vb, g.genVecExpr(scope, v3T, 1, true).code)
+	g.wf("    let %s: Vec4 = %s\n", vc, g.genVecExpr(scope, v4T, 1, true).code)
+	g.wf("    let %s: f32 = %s\n", s, g.genFloatExpr(scope, f32T, 1, true).code)
+	g.wf("    let %s: f32 = %s\n", a32, g.genFloatExpr(scope, f32T, 1, true).code)
+	g.wf("    let %s: f64 = %s\n", a64, g.genFloatExpr(scope, f64T, 1, true).code)
+	g.wf("    vec_ops_check(%s, %s, %s, %s, %s, %s)\n", va, vb, vc, s, a32, a64)
+}
+
+func (g *structGen) emitSoaHelpers() {
+	st := g.structs[g.soaStructIdx]
+	elemT := genType{kind: gkStruct, structIdx: g.soaStructIdx}
+	eName := st.name
+	f0 := st.fields[0]
+
+	g.wf("fn soa_seed(cols: mut soa []%s, base: i64) {\n", eName)
+	g.wf("    for i in 0..cols.len {\n")
+	nf := len(st.fields)
+	firstIdx := -1
+	for j := 0; j < nf; j++ {
+		if g.canSeedByIndex(st.fields[j].typ) {
+			firstIdx = j
+			break
+		}
+	}
+	if firstIdx < 0 {
+		firstIdx = 0
+	}
+	lastIdx := -1
+	for j := nf - 1; j >= 0; j-- {
+		if g.canSeedByIndex(st.fields[j].typ) {
+			lastIdx = j
+			break
+		}
+	}
+	if lastIdx < 0 {
+		lastIdx = nf - 1
+	}
+	g.emitIndexMutField("cols[i]."+st.fields[firstIdx].name, st.fields[firstIdx].typ, "i", "base", "        ")
+	if lastIdx-firstIdx > 1 {
+		var midSeedable []int
+		for j := firstIdx + 1; j < lastIdx; j++ {
+			if g.canSeedByIndex(st.fields[j].typ) {
+				midSeedable = append(midSeedable, j)
+			}
+		}
+		var midIdx int
+		if len(midSeedable) > 0 {
+			midIdx = midSeedable[g.rng.intn(len(midSeedable))]
+		} else {
+			midIdx = firstIdx + 1 + g.rng.intn(lastIdx-firstIdx-1)
+		}
+		g.emitIndexMutField("cols[i]."+st.fields[midIdx].name, st.fields[midIdx].typ, "i", "base", "        ")
+	}
+	if lastIdx != firstIdx {
+		g.emitIndexMutField("cols[i]."+st.fields[lastIdx].name, st.fields[lastIdx].typ, "i", "base", "        ")
+	}
+	g.wf("    }\n")
+	g.wf("}\n\n")
+
+	g.wf("fn soa_sum_len(cols: ref soa []%s) -> i64 {\n", eName)
+	g.wf("    var total: i64 = cols.len\n")
+	g.wf("    for i in 0..cols.len {\n")
+	g.wf("        total += 1\n")
+	g.emitPrintFields("cols[i]."+f0.name, f0.typ, "        ")
+	g.wf("    }\n")
+	g.wf("    return total\n")
+	g.wf("}\n\n")
+
+	g.wf("fn soa_step(cols: mut soa []%s, init: %s) {\n", eName, eName)
+	g.wf("    for i in 0..cols.len {\n")
+	g.emitMutFieldBody("cols[i]."+f0.name, f0.typ, "        ")
+	g.wf("    }\n")
+	g.wf("    if cols.len > 0 {\n")
+	g.wf("        cols[0] = %s\n", elemT.placeAsValue("init", g.structs, g.unions...))
+	g.wf("    }\n")
+	g.wf("}\n\n")
+
+	g.wf("fn soa_mut_f0(x: mut %s) {\n", g.typeName(f0.typ))
+	g.emitMutFieldBody("x", f0.typ, "    ")
+	g.wf("}\n\n")
+
+	if len(st.fields) >= 2 {
+		f1 := st.fields[1]
+		g.wf("fn soa_borrow_pair(a: mut %s, b: ref %s) {\n", g.typeName(f0.typ), g.typeName(f1.typ))
+		g.emitMutFieldBody("a", f0.typ, "    ")
+		g.emitPrintFields("b", f1.typ, "    ")
+		g.wf("}\n\n")
+	}
+
+	g.wf("fn soa_copy_between(dst: mut soa []%s, src: ref soa []%s) {\n", eName, eName)
+	g.wf("    if dst.len > 0 and src.len > 0 {\n")
+	g.wf("        dst[0] = %s\n", elemT.placeAsValue("src[src.len - 1]", g.structs, g.unions...))
+	g.wf("    }\n")
+	g.wf("}\n\n")
+}
+
+func (g *structGen) emitSoaMain(scope []rVar) {
+	st := g.structs[g.soaStructIdx]
+	elemT := genType{kind: gkStruct, structIdx: g.soaStructIdx}
+	eName := st.name
+	f0 := st.fields[0]
+	nArr := 1 + g.rng.intn(17)
+	caLast, caMid := nArr-1, g.randMidIdx(nArr)
+
+	// Column array soa [N]SoaElem and zero-length soa [0]SoaElem (21.1, 21.5).
+	ca := g.freshVar()
+	if g.rng.chance(1, 2) {
+		g.wf("    var %s: soa [%d]%s = zeroed()\n", ca, nArr, eName)
+	} else {
+		g.wf("    var %s: soa [%d]%s = filled(%s)\n", ca, nArr, eName, g.genExpr(scope, elemT, 1, true).code)
+	}
+	g.wf("    soa_seed(mut %s, 1)\n", ca)
+	cz0 := g.freshVar()
+	g.wf("    var %s: soa [0]%s = zeroed()\n", cz0, eName)
+	g.wf("    print(%s.len)\n", cz0)
+	g.wf("    print(soa_sum_len(%s))\n", cz0)
+	g.wf("    soa_step(mut %s, %s)\n", cz0, g.genExpr(scope, elemT, 1, true).code)
+
+	// Optional column array of vectors (21.1).
+	if g.rng.chance(1, 2) {
+		nVec := 1 + g.rng.intn(17)
+		vMid := g.randMidIdx(nVec)
+		cv := g.freshVar()
+		g.wf("    var %s: soa [%d]Vec3 = filled(Vec3{x: 1.0, y: 2.0, z: 3.0})\n", cv, nVec)
+		g.wf("    for i in 0..%s.len {\n", cv)
+		g.wf("        %s[i].y += f32(i) + 0.5\n", cv)
+		g.wf("    }\n")
+		for _, idx := range uniqueIdxs(nVec, vMid) {
+			g.wf("    print(%s[%d].x)\n    print(%s[%d].y)\n    print(%s[%d].z)\n", cv, idx, cv, idx, cv, idx)
+		}
+	}
+
+	// Field reads, writes, compound assignments and borrows on column array (21.3, 21.4).
+	g.wf("    %s[0].%s = %s\n", ca, f0.name, g.genExpr(scope, f0.typ, 1, true).code)
+	g.emitMutFieldBody(fmt.Sprintf("%s[%d].%s", ca, caLast, f0.name), f0.typ, "    ")
+	g.wf("    soa_mut_f0(mut %s[%d].%s)\n", ca, caMid, f0.name)
+	if len(st.fields) >= 2 {
+		f1 := st.fields[1]
+		g.wf("    %s[%d].%s = %s\n", ca, caLast, f1.name, g.genExpr(scope, f1.typ, 1, true).code)
+		g.wf("    soa_borrow_pair(mut %s[0].%s, %s[0].%s)\n", ca, f0.name, ca, f1.name)
+		g.wf("    soa_borrow_pair(mut %s[%d].%s, %s[%d].%s)\n", ca, caMid, f0.name, ca, caLast, f1.name)
+	}
+
+	// Whole element read, write, and self-copy (21.3, 9.3).
+	w0 := g.freshVar()
+	g.wf("    let %s: %s = %s\n", w0, eName, elemT.placeAsValue(fmt.Sprintf("%s[%d]", ca, caMid), g.structs, g.unions...))
+	g.emitMutFieldBody(fmt.Sprintf("%s[%d].%s", ca, caMid, f0.name), f0.typ, "    ")
+	g.emitPrintFields(w0, elemT, "    ")
+	g.wf("    %s[%d] = %s\n", ca, caLast, elemT.placeAsValue(w0, g.structs, g.unions...))
+	g.wf("    %s[0] = %s\n", ca, elemT.placeAsValue(ca+"[0]", g.structs, g.unions...))
+	for _, idx := range uniqueIdxs(nArr, caMid) {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", ca, idx), elemT, "    ")
+	}
+
+	// Column slices in an arena: alloc_zeroed, alloc_filled, length 0, and copies between two columns (21.5, 21.6).
+	nSl0 := 1 + g.rng.intn(17)
+	nSl1 := 1 + g.rng.intn(17)
+	cs0Last, cs0Mid := nSl0-1, g.randMidIdx(nSl0)
+	cs1Last, cs1Mid := nSl1-1, g.randMidIdx(nSl1)
+	var padLen int64
+	if g.rng.chance(1, 2) {
+		padLen = int64(1 + g.rng.intn(7))
+	}
+	used := soaArenaStep(padLen, int64(nSl0), elemT, g.structs, g.unions...)
+	used = soaArenaStep(used, int64(nSl1), elemT, g.structs, g.unions...)
+	arCap := used
+	if g.rng.chance(1, 3) {
+		arCap = used + 256
+	} else {
+		g.cov[covSoaExactArena]++
+		if padLen > 0 {
+			g.cov[covSoaUnalignedExact]++
+		}
+	}
+	ar := g.freshVar()
+	cs0, cs1, csz := g.freshVar(), g.freshVar(), g.freshVar()
+	g.wf("    arena %s(%d) {\n", ar, arCap)
+	if padLen > 0 {
+		pad := g.freshVar()
+		g.wf("        let %s: []u8 = alloc_zeroed(mut %s, %d)\n", pad, ar, padLen)
+		g.wf("        print(%s.len)\n", pad)
+	}
+	g.wf("        var %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs0, eName, ar, nSl0)
+	g.wf("        var %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs1, eName, ar, nSl1, g.genExpr(scope, elemT, 1, true).code)
+	if g.rng.chance(1, 2) {
+		g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, 0)\n", csz, eName, ar)
+	} else {
+		g.wf("        let %s: soa []%s = alloc_filled(mut %s, 0, %s)\n", csz, eName, ar, g.genExpr(scope, elemT, 1, true).code)
+	}
+	g.wf("        print(%s.len)\n", csz)
+	// Observe filled cs1 before mutating it, then seed distinct values per index.
+	g.emitPrintFields(fmt.Sprintf("%s[0]", cs1), elemT, "        ")
+	if cs1Last != 0 {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs1, cs1Last), elemT, "        ")
+	}
+	g.wf("        soa_seed(mut %s, 10)\n", cs0)
+	g.wf("        soa_seed(mut %s, 20)\n", cs1)
+	g.emitMutFieldBody(fmt.Sprintf("%s[%d].%s", cs0, cs0Mid, f0.name), f0.typ, "        ")
+	g.wf("        soa_mut_f0(mut %s[%d].%s)\n", cs1, cs1Last, f0.name)
+	if len(st.fields) >= 2 {
+		f1 := st.fields[1]
+		g.wf("        soa_borrow_pair(mut %s[0].%s, %s[%d].%s)\n", cs0, f0.name, cs0, cs0Last, f1.name)
+	}
+
+	// Element copies between two columns (21.3); print every affected element before later overwrites.
+	g.wf("        %s[%d] = %s\n", cs0, cs0Mid, elemT.placeAsValue(fmt.Sprintf("%s[%d]", ca, caLast), g.structs, g.unions...))
+	g.wf("        %s[0] = %s\n", ca, elemT.placeAsValue(fmt.Sprintf("%s[%d]", cs1, cs1Mid), g.structs, g.unions...))
+	g.wf("        %s[%d] = %s\n", cs1, cs1Last, elemT.placeAsValue(cs0+"[0]", g.structs, g.unions...))
+	for _, idx := range uniqueIdxs(nSl0, cs0Mid) {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs0, idx), elemT, "        ")
+	}
+	for _, idx := range uniqueIdxs(nArr, caMid) {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", ca, idx), elemT, "        ")
+	}
+	for _, idx := range uniqueIdxs(nSl1, cs1Mid) {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs1, idx), elemT, "        ")
+	}
+
+	g.wf("        soa_copy_between(mut %s, %s)\n", cs0, ca)
+	g.emitPrintFields(cs0+"[0]", elemT, "        ")
+	g.wf("        soa_step(mut %s, %s)\n", ca, g.genExpr(scope, elemT, 1, true).code)
+	g.wf("        soa_step(mut %s, %s)\n", cs1, g.genExpr(scope, elemT, 1, true).code)
+	g.wf("        print(soa_sum_len(%s))\n", cs0)
+	g.wf("        print(soa_sum_len(%s))\n", cs1)
+	g.emitPrintFields(ca+"[0]", elemT, "        ")
+	if caLast != 0 {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", ca, caLast), elemT, "        ")
+	}
+	g.emitPrintFields(cs0+"[0]", elemT, "        ")
+	if cs0Last != 0 {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs0, cs0Last), elemT, "        ")
+	}
+	g.emitPrintFields(cs1+"[0]", elemT, "        ")
+	if cs1Last != 0 {
+		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs1, cs1Last), elemT, "        ")
+	}
+	g.wf("    }\n")
+}
+
+func (g *structGen) emitSoaHazardMain(scope []rVar) {
+	st := g.structs[g.soaStructIdx]
+	elemT := genType{kind: gkStruct, structIdx: g.soaStructIdx}
+	eName := st.name
+	f0 := st.fields[0]
+
+	g.wf("    defer print(99999)\n")
+	g.cov[covDeferFn]++
+	switch g.rng.intn(5) {
+	case 0: // soa [N]T out-of-bounds read
+		n := 1 + g.rng.intn(17)
+		ca := g.freshVar()
+		g.wf("    var %s: soa [%d]%s = zeroed()\n", ca, n, eName)
+		idx := []string{ca + ".len", "-1"}[g.rng.intn(2)]
+		g.emitPrintFields(fmt.Sprintf("%s[%s].%s", ca, idx, f0.name), f0.typ, "    ")
+	case 1: // soa [N]T out-of-bounds whole-element store
+		n := 1 + g.rng.intn(17)
+		ca := g.freshVar()
+		g.wf("    var %s: soa [%d]%s = zeroed()\n", ca, n, eName)
+		idx := []string{fmt.Sprintf("%d", n), "-1"}[g.rng.intn(2)]
+		g.wf("    %s[%s] = %s\n", ca, idx, g.genExpr(scope, elemT, 1, true).code)
+	case 2: // soa [0]T out-of-bounds read
+		cz := g.freshVar()
+		g.wf("    var %s: soa [0]%s = zeroed()\n", cz, eName)
+		g.emitPrintFields(cz+"[0]."+f0.name, f0.typ, "    ")
+	case 3: // soa []T out-of-bounds read or store
+		n := 1 + g.rng.intn(17)
+		var padLen int64
+		if g.rng.chance(1, 2) {
+			padLen = int64(1 + g.rng.intn(7))
+		}
+		used := soaArenaStep(padLen, int64(n), elemT, g.structs, g.unions...)
+		arCap := used
+		if g.rng.chance(1, 3) {
+			arCap = used + 256
+		} else {
+			g.cov[covSoaExactArena]++
+			if padLen > 0 {
+				g.cov[covSoaUnalignedExact]++
+			}
+		}
+		ar := g.freshVar()
+		cs := g.freshVar()
+		g.wf("    arena %s(%d) {\n", ar, arCap)
+		if padLen > 0 {
+			pad := g.freshVar()
+			g.wf("        let %s: []u8 = alloc_zeroed(mut %s, %d)\n", pad, ar, padLen)
+			g.wf("        print(%s.len)\n", pad)
+		}
+		g.wf("        var %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs, eName, ar, n)
+		idx := []string{cs + ".len", "-1"}[g.rng.intn(2)]
+		if g.rng.chance(1, 2) {
+			g.wf("        %s[%s] = %s\n", cs, idx, g.genExpr(scope, elemT, 1, true).code)
+		} else {
+			g.emitPrintFields(fmt.Sprintf("%s[%s].%s", cs, idx, f0.name), f0.typ, "        ")
+		}
+		g.wf("    }\n")
+	default: // soa []T arena capacity used - 1 must stop with R0503 (21.6)
+		g.cov[covSoaStopNoFit]++
+		n1 := 1 + g.rng.intn(17)
+		var padLen int64
+		if g.rng.chance(1, 2) {
+			padLen = int64(1 + g.rng.intn(7))
+			g.cov[covSoaUnalignedNoFit]++
+		}
+		used := soaArenaStep(padLen, int64(n1), elemT, g.structs, g.unions...)
+		twoSlices := g.rng.chance(1, 2)
+		var n2 int
+		if twoSlices {
+			n2 = 1 + g.rng.intn(17)
+			used = soaArenaStep(used, int64(n2), elemT, g.structs, g.unions...)
+		}
+		ar := g.freshVar()
+		g.wf("    arena %s(%d) {\n", ar, used-1)
+		if padLen > 0 {
+			pad := g.freshVar()
+			g.wf("        let %s: []u8 = alloc_zeroed(mut %s, %d)\n", pad, ar, padLen)
+			g.wf("        print(%s.len)\n", pad)
+		}
+		if twoSlices {
+			cs1, cs2 := g.freshVar(), g.freshVar()
+			g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs1, eName, ar, n1)
+			g.wf("        print(%s.len)\n", cs1)
+			if g.rng.chance(1, 2) {
+				g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs2, eName, ar, n2)
+			} else {
+				g.wf("        let %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs2, eName, ar, n2, g.genExpr(scope, elemT, 1, true).code)
+			}
+			g.wf("        print(%s.len)\n", cs2)
+		} else {
+			cs := g.freshVar()
+			if g.rng.chance(1, 2) {
+				g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs, eName, ar, n1)
+			} else {
+				g.wf("        let %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs, eName, ar, n1, g.genExpr(scope, elemT, 1, true).code)
+			}
+			g.wf("        print(%s.len)\n", cs)
+		}
+		g.wf("    }\n")
 	}
 }
