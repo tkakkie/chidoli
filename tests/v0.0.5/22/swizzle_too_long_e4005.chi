@@ -1,0 +1,6 @@
+// rule: 22.6, 6.11
+// expect: compile-error E4005 line 5 column 15
+fn main() {
+    let v = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    let b = v.xyzxy
+}

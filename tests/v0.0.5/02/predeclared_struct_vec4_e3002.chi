@@ -1,0 +1,7 @@
+// rule: 2.6, 22.2
+// expect: compile-error E3002 line 3 column 8
+struct Vec4 {
+    x: f32
+}
+
+fn main() {}
