@@ -234,8 +234,10 @@ effort_log="${root%/*}/effort.tsv"
 finish() {
   local st=$?
   [ -z "$new" ] || rm -rf "$new"
-  # Never through a link, which could lead into the store, nor into a pipe.
-  [ -z "$effort" ] || [ -L "$effort_log" ] || { [ -e "$effort_log" ] && [ ! -f "$effort_log" ]; } || {
+  # Only into a plain file with one name: a link could lead into the store,
+  # and a pipe would wait.
+  [ -z "$effort" ] || { { [ -e "$effort_log" ] || [ -L "$effort_log" ]; } &&
+    [ -z "$(find "$effort_log" -prune -type f -links 1 2>/dev/null)" ]; } || {
     mkdir -p "${effort_log%/*}" &&
       printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$effort" "$SECONDS" "$st" >> "$effort_log"
   } 2>/dev/null || true
