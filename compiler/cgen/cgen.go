@@ -88,14 +88,15 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	buffered := bufio.NewWriter(&body)
 	for _, decl := range tree.Decls {
 		if fn, ok := decl.(*ast.Function); ok {
-			g.emit(fn.Position(), "%s {", g.signature(fn))
-			g.endLine()
 			// Buffer one body to learn the peak number of live addresses
 			// and parameter structs. The storage declarations use the
 			// signature's source line, so ending their line leaves the
 			// same starting position for either body pass.
 			pass = g.functionBody(fn, buffered, pass, nil)
 			overflow := buffered.Flush() != nil
+			g.emitColumnHelpers(costs)
+			g.emit(fn.Position(), "%s {", g.signature(fn))
+			g.endLine()
 			if pass.peak.mut != 0 {
 				g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
 			}
@@ -145,6 +146,9 @@ type generator struct {
 	arrayCount, viewCount, taggedCount            int
 	poolCount                                     int
 	columnSliceCount                              int
+	columnHelpers                                 map[columnHelper]bool
+	columnTables                                  map[check.Type]bool
+	pendingColumns                                []columnHelper
 	hasHandle                                     bool
 	constants                                     map[check.Constant]string
 	staticBytes                                   int
@@ -809,7 +813,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
 	g.bodyState = bodyState{
-		code: code, path: g.path, sourceLine: g.sourceLine, next: g.tempBase,
+		code: code, path: g.path, sourceLine: fn.Position().Line + 1, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
 		matches: prev.matches[:0], matchExits: matchExits,
 	}
@@ -928,7 +932,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 					g.vectorUpdates[width] = g.cType(t)
 					update := fmt.Sprintf("chd_vec_update%d", width)
 					if place.kind == check.ColumnElementPlace {
-						g.readColumnElement(n.Op.Position, place, update)
+						g.transferColumnElement(n.Op.Position, place, update, columnRead)
 					} else {
 						g.emit(n.Op.Position, "%s", cLvalue(update).store(place.load()))
 					}
@@ -940,7 +944,8 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 				}
 			}
 			if place.kind == check.ColumnElementPlace {
-				g.storeColumnElement(at, place, right)
+				// The RHS is already materialized, including every field.
+				g.transferColumnElement(at, place, right, columnWrite)
 			} else {
 				g.emit(at, "%s", place.store(right))
 			}

@@ -1,9 +1,12 @@
 package check
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 func TestNestedColumnBorrowPaths(t *testing.T) {
@@ -53,4 +56,66 @@ fn f(rows: mut soa []Row) {
 			}
 		})
 	}
+}
+
+func TestColumnSliceRejectsPoolRows(t *testing.T) {
+	for _, mode := range []string{"ref", "mut"} {
+		t.Run(mode, func(t *testing.T) {
+			arg := "b.@rows"
+			if mode == "mut" {
+				arg = "mut " + arg
+			}
+			source, at := marked(t, fmt.Sprintf(`fn use(rows: %s soa []Vec2) {}
+
+fn main() {
+    arena a(1024) {
+        var b: Pool[Vec2] = alloc_pool(mut a, 1)
+        use(%s)
+    }
+}
+`, mode, arg))
+			if d := Check(parse(t, source)); d == nil || d.Code != "E4029" || d.Position != at {
+				t.Fatalf("diagnostic = %+v, want E4029 at %+v", d, at)
+			}
+		})
+	}
+}
+
+func TestColumnArrayDepthLimit(t *testing.T) {
+	source, at := marked(t, fmt.Sprintf(`struct Row {
+    field: %su8
+}
+
+fn use(rows: ref soa @[1]Row) {}
+
+fn main() {}
+`, strings.Repeat("[1]", 999)))
+	if d := Check(parse(t, source)); d == nil || d.Code != "E4012" || d.Position != at {
+		t.Fatalf("diagnostic = %+v, want E4012 at %+v", d, at)
+	}
+}
+
+func TestIncompleteArrayLayoutMismatch(t *testing.T) {
+	source, at := marked(t, `fn use(ps: ref soa [2]Vec2) {}
+
+fn main() {
+    var ps: [missing]Vec2 = zeroed()
+    use(@ps)
+}
+`)
+	tree := parse(t, source)
+	var diagnostics []lexer.Diagnostic
+	c := newChecker(tree, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
+	c.declare(tree)
+	c.prepare(c.cycles(tree.Decls))
+	c.sizeDeclarations(tree)
+	c.bodyInfo = newBodyInfo(tree)
+	c.checkBodies(tree)
+	for _, d := range diagnostics {
+		// The unknown length cannot hide a definite layout mismatch.
+		if d.Code == "E4001" && d.Position == at {
+			return
+		}
+	}
+	t.Fatalf("diagnostics = %+v, want E4001 at %+v", diagnostics, at)
 }

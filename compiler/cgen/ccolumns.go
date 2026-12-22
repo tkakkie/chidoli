@@ -20,10 +20,9 @@ func (g *generator) columnArrayType(t check.Type) string {
 			fmt.Fprintf(&g.types, "%s %s[%d];\n", g.typeNames[ft], user(field), t.Length())
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
-		for i := range count {
-			field, _ := g.program.Field(t.Elem(), i)
+		for field, offset := range g.program.ColumnOffsets(t) {
 			fmt.Fprintf(&g.types, "_Static_assert(offsetof(%s, %s) == %d, \"column offset\");\n",
-				name, user(field), t.ColumnOffset(i))
+				name, user(field), offset)
 		}
 	}
 	g.assertLayout(name, t.Size(), t.Align())
@@ -56,54 +55,21 @@ func (g *generator) holdColumnBase(at lexer.Position, p cPlace, mode lexer.Kind)
 	return p
 }
 
-// Walk the slice layout in int64_t, visiting each requested offset before
-// advancing it. Access reaches here only after the index was checked.
-func (g *generator) sliceOffsets(at lexer.Position, elem check.Type, length string, count int, visit func(int, string)) string {
-	offset := g.temp()
-	g.emit(at, "int64_t %s = 0;", offset)
-	for i := range count {
-		_, ft := g.program.Field(elem, i)
-		c := g.cType(ft)
-		if i != 0 {
-			g.emit(at, "%s = chd_align_up(%s, _Alignof(%s));", offset, offset, c)
-		}
-		visit(i, offset)
-		g.emit(at, "%s += %s * (int64_t)sizeof(%s);", offset, length, c)
-	}
-	return offset
-}
-
 func (g *generator) columnMember(at lexer.Position, p cPlace, index int) cPlace {
 	elem := p.sequence.Elem()
 	field, ft := g.program.Field(elem, index)
 	offset := "0"
 	if p.sequence.Kind() == check.SliceKind && index != 0 {
-		offset = g.sliceOffsets(at, elem, p.designator+".len", index, func(int, string) {})
-		g.emit(at, "%s = chd_align_up(%s, _Alignof(%s));", offset, offset, g.cType(ft))
+		offset = g.temp()
+		g.emit(at, "int64_t %s = %s(%s.len, %d);", offset, g.useColumnHelper(p.sequence, columnOffset), p.designator, index)
 	}
 	return g.columnEntry(p, field, ft, offset)
-}
-
-func (g *generator) columnEntries(at lexer.Position, p cPlace, visit func(string, cPlace)) {
-	elem := p.sequence.Elem()
-	count := g.program.FieldCount(elem)
-	entry := func(i int, offset string) {
-		field, ft := g.program.Field(elem, i)
-		visit(fieldName(elem, field), g.columnEntry(p, field, ft, offset))
-	}
-	if p.sequence.Kind() == check.SliceKind {
-		g.sliceOffsets(at, elem, p.designator+".len", count, entry)
-	} else {
-		for i := range count {
-			entry(i, "")
-		}
-	}
 }
 
 func (g *generator) loadColumnElement(at lexer.Position, p cPlace) string {
 	p = g.holdColumnBase(at, p, "ref")
 	result := g.storage(at, p.sequence.Elem(), "")
-	g.readColumnElement(at, p, result)
+	g.transferColumnElement(at, p, result, columnRead)
 	return result
 }
 
@@ -118,26 +84,15 @@ func (g *generator) swizzleColumns(at lexer.Position, p cPlace, t check.Type, sw
 	return result.load()
 }
 
-func (g *generator) readColumnElement(at lexer.Position, p cPlace, result string) {
-	g.columnEntries(at, p, func(field string, src cPlace) {
-		g.emit(at, "%s", cLvalue(result).member(field).store(src.load()))
-	})
+func (g *generator) transferColumnElement(at lexer.Position, p cPlace, value string, op columnOperation) {
+	if p.sequence.Kind() == check.ArrayKind && p.sequence.Length() == 0 {
+		return // The preceding bounds check always stops.
+	}
+	g.emit(at, "%s(%s, &%s, %s);", g.useColumnHelper(p.sequence, op), cLvalue(p.designator).address(), value, p.index)
 }
 
-func (g *generator) storeColumnElement(at lexer.Position, p cPlace, value string) {
-	// The caller has already evaluated the whole RHS into a temporary.
-	g.columnEntries(at, p, func(field string, dst cPlace) {
-		g.emit(at, "%s", dst.store(cLvalue(value).member(field).load()))
-	})
-}
-
-func (g *generator) fillColumns(at lexer.Position, t check.Type, base, count, value string) {
-	i := g.temp()
-	p := cPlace{kind: check.ColumnElementPlace, sequence: t, designator: base, index: i}
-	g.columnEntries(at, p, func(field string, dst cPlace) {
-		g.emit(at, "for (int32_t %s = 0; %s < (int32_t)%s; ++%s) %s",
-			i, i, count, i, dst.store(cLvalue(value).member(field).load()))
-	})
+func (g *generator) fillColumns(at lexer.Position, t check.Type, base, value string) {
+	g.emit(at, "%s(&%s, &%s);", g.useColumnHelper(t, columnFill), base, value)
 }
 
 func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, args []string) string {
@@ -150,15 +105,147 @@ func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, 
 	g.emit(at, "int64_t %s = chd_align_up(%s->used, %s);", start, a, align)
 	g.guard(fmt.Sprintf("%s > %s->cap || %s > %s->cap - %s", start, a, n, a, start),
 		"R0503", at, "allocation exceeds arena capacity")
-	bytes := g.sliceOffsets(at, t.Elem(), n, g.program.FieldCount(t.Elem()), func(int, string) {})
-	g.emit(at, "%s = chd_align_up(%s, %s);", bytes, bytes, align)
+	bytes := g.temp()
+	g.emit(at, "int64_t %s = %s(%s, %d);", bytes, g.useColumnHelper(t, columnOffset), n, g.program.FieldCount(t.Elem()))
 	g.guard(fmt.Sprintf("%s > %s->cap - %s", bytes, a, start), "R0503", at, "allocation exceeds arena capacity")
 	g.emit(at, "%s.p = %s->base + %s; %s->used = %s + %s;", r, a, start, a, start, bytes)
 	if zero {
 		g.emit(at, "memset(%s.p, 0, (size_t)%s);", r, bytes)
 	} else {
-		g.fillColumns(at, t, r, n, args[2])
+		g.fillColumns(at, t, r, args[2])
 	}
 	g.emit(at, "}")
 	return r
+}
+
+type columnOperation string
+
+const (
+	columnRead   columnOperation = "read"
+	columnWrite  columnOperation = "write"
+	columnFill   columnOperation = "fill"
+	columnOffset columnOperation = "offset"
+)
+
+type columnHelper struct {
+	sequence check.Type
+	op       columnOperation
+}
+
+func (g *generator) useColumnHelper(t check.Type, op columnOperation) string {
+	helper := columnHelper{t, op}
+	if g.columnHelpers == nil {
+		g.columnHelpers = make(map[columnHelper]bool)
+		g.columnTables = make(map[check.Type]bool)
+	}
+	if !g.columnHelpers[helper] {
+		g.columnHelpers[helper] = true
+		g.pendingColumns = append(g.pendingColumns, helper)
+	}
+	return g.cType(t) + "_" + string(op)
+}
+
+func (g *generator) emitColumnHelpers(costs map[string]int64) {
+	if len(g.pendingColumns) == 0 {
+		return
+	}
+	fmt.Fprintln(g.code, "#line 1 \"<chidoli columns>\"")
+	for _, helper := range g.pendingColumns {
+		t := helper.sequence
+		name := g.cType(t)
+		table := name + "_fields"
+		if !g.columnTables[t] {
+			g.columnTables[t] = true
+			g.emitColumnTable(t, table)
+		}
+		symbol := name + "_" + string(helper.op)
+		// Like pools, column helpers use the runtime stack reserve and
+		// pass large values by address. Check their fixed frames too.
+		costs[symbol] = 1024 // At most 4 KiB including call overhead.
+		g.emitColumnHelper(helper, symbol, table)
+	}
+	g.pendingColumns = g.pendingColumns[:0]
+	g.sourceLine = 0
+}
+
+// Describe each field once so the operations can loop over the fields even
+// for wide rows. The pointers into column storage address individual fields.
+func (g *generator) emitColumnTable(t check.Type, table string) {
+	row, sequence := g.cType(t.Elem()), g.cType(t)
+	slice := t.Kind() == check.SliceKind
+	member := "offset"
+	if slice {
+		member = "align"
+	}
+	fmt.Fprintf(g.code, "static const struct { int64_t size, row, %s; } %s[] = {\n", member, table)
+	for i := range g.program.FieldCount(t.Elem()) {
+		field, ft := g.program.Field(t.Elem(), i)
+		c := g.cType(ft)
+		layout := fmt.Sprintf("offsetof(%s, %s)", sequence, user(field))
+		if slice {
+			layout = "_Alignof(" + c + ")"
+		}
+		fmt.Fprintf(g.code, "{ sizeof(%s), offsetof(%s, %s), %s },\n", c, row, fieldName(t.Elem(), field), layout)
+	}
+	fmt.Fprintln(g.code, "};")
+}
+
+func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
+	t := h.sequence
+	sequence, row := g.cType(t), g.cType(t.Elem())
+	count := g.program.FieldCount(t.Elem())
+	const attributes = "static __attribute__((used)) __attribute__((noinline))"
+	if h.op == columnOffset {
+		fmt.Fprintf(g.code, "%s int64_t %s(int64_t len, int field) {\n", attributes, symbol)
+		fmt.Fprintln(g.code, "int64_t offset = 0;")
+		fmt.Fprintf(g.code, "for (int f = 0; f < field; ++f) {\noffset = chd_align_up(offset, %s[f].align) + len * %s[f].size;\n}\n", table, table)
+		fmt.Fprintf(g.code, "return chd_align_up(offset, field == %d ? _Alignof(%s) : %s[field].align);\n}\n", count, row, table)
+		return
+	}
+
+	slice := t.Kind() == check.SliceKind
+	baseType, valueType := sequence, "const "+row
+	base := "(unsigned char *)(void *)base"
+	length, offset := fmt.Sprint(t.Length()), table+"[f].offset"
+	if slice {
+		base, length, offset = "base->p", "base->len", "offset"
+	}
+	if slice || h.op == columnRead {
+		baseType = "const " + baseType
+	}
+	index := ", int64_t i"
+	if h.op == columnFill {
+		index = ""
+	}
+	valueBytes := "(const unsigned char *)(const void *)value"
+	if h.op == columnRead {
+		valueType, valueBytes = row, "(unsigned char *)(void *)value"
+		if !slice {
+			base = "(const unsigned char *)(const void *)base"
+		}
+	}
+	fmt.Fprintf(g.code, "%s void %s(%s *base, %s *value%s) {\n", attributes, symbol, baseType, valueType, index)
+	if slice {
+		fmt.Fprintln(g.code, "int64_t offset = 0;")
+	}
+	fmt.Fprintf(g.code, "for (int f = 0; f < %d; ++f) {\nint64_t size = %s[f].size;\n", count, table)
+	if slice {
+		fmt.Fprintf(g.code, "offset = chd_align_up(offset, %s[f].align);\n", table)
+	}
+	member := valueBytes + " + " + table + "[f].row"
+	element := base + " + " + offset + " + i * size"
+	switch h.op {
+	case columnRead:
+		fmt.Fprintf(g.code, "memcpy(%s, %s, (size_t)size);\n", member, element)
+	case columnWrite:
+		fmt.Fprintf(g.code, "memcpy(%s, %s, (size_t)size);\n", element, member)
+	case columnFill:
+		fmt.Fprintf(g.code, "for (int64_t i = 0; i < %s; ++i)\nmemcpy(%s, %s, (size_t)size);\n", length, element, member)
+	default:
+		panic("unexpected column operation")
+	}
+	if slice {
+		fmt.Fprintln(g.code, "offset += base->len * size;")
+	}
+	fmt.Fprintln(g.code, "}\n}")
 }

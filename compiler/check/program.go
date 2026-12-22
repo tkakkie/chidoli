@@ -1,6 +1,8 @@
 package check
 
 import (
+	"iter"
+
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
@@ -36,19 +38,18 @@ const (
 
 func BoolType() Type { return Type{primitives["bool"]} }
 
-func (t Type) Kind() TypeKind           { return t.t.kind }
-func (t Type) Bits() int                { return t.t.bits }
-func (t Type) Unsigned() bool           { return t.t.unsigned }
-func (t Type) Elem() Type               { return Type{t.t.elem} }
-func (t Type) Underlying() Type         { return Type{t.t.underlying()} }
-func (t Type) Length() int64            { return t.t.length }
-func (t Type) Size() int64              { return t.t.size }
-func (t Type) Align() int64             { return t.t.align }
-func (t Type) Depth() int               { return t.t.depth }
-func (t Type) VectorWidth() int         { return t.t.vectorWidth }
-func (t Type) IsPoolStruct() bool       { return t.t.poolStruct }
-func (t Type) Columns() bool            { return t.t.columns }
-func (t Type) ColumnOffset(i int) int64 { return t.t.fieldOffsets[i] }
+func (t Type) Kind() TypeKind     { return t.t.kind }
+func (t Type) Bits() int          { return t.t.bits }
+func (t Type) Unsigned() bool     { return t.t.unsigned }
+func (t Type) Elem() Type         { return Type{t.t.elem} }
+func (t Type) Underlying() Type   { return Type{t.t.underlying()} }
+func (t Type) Length() int64      { return t.t.length }
+func (t Type) Size() int64        { return t.t.size }
+func (t Type) Align() int64       { return t.t.align }
+func (t Type) Depth() int         { return t.t.depth }
+func (t Type) VectorWidth() int   { return t.t.vectorWidth }
+func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
+func (t Type) Columns() bool      { return t.t.columns }
 func (t Type) Name() string {
 	if t.t.kind == unionKind {
 		return t.t.union.Name.Text
@@ -97,6 +98,19 @@ func (p *Program) FieldIndex(t Type, name string) int {
 func (p *Program) Field(t Type, i int) (string, Type) {
 	f := p.fields[t.t.record][i]
 	return f.Name.Text, p.Resolve(f.Type)
+}
+
+// ColumnOffsets walks the array layout without retaining per-array offsets.
+func (p *Program) ColumnOffsets(t Type) iter.Seq2[string, int64] {
+	return func(yield func(string, int64) bool) {
+		layout := columnLayout{length: t.Length(), align: 1}
+		for _, field := range p.fields[t.Elem().t.record] {
+			offset, _ := layout.add(p.Resolve(field.Type).t)
+			if !yield(field.Name.Text, offset) {
+				return
+			}
+		}
+	}
 }
 func (p *Program) Global(b *ast.Binding) (Type, Constant) {
 	g := p.globals[b]

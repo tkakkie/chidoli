@@ -676,7 +676,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 		r := g.storage(at, t, "")
 		if t.Columns() {
-			g.fillColumns(at, t, r, strconv.FormatInt(t.Length(), 10), args[0])
+			g.fillColumns(at, t, r, args[0])
 			return r
 		}
 		i := g.temp()

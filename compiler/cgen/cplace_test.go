@@ -77,7 +77,8 @@ fn main() {
 		"chdu_links[3];",
 		"chdu_links) == 4",
 		"(unsigned char *)(void *)&chdu_fixed",
-		"chdu_tiles.len * (int64_t)sizeof(uint8_t)",
+		"{ sizeof(uint8_t), offsetof(chdu_Tile, chdu_kind), _Alignof(uint8_t) }",
+		"chd_cols_0_offset(chdu_tiles.len, 1)",
 		"((chd_arr_0 *)(void *)(chdu_tiles.p + ",
 		"chd_mut[0] = &((chd_arr_0 *)(void *)(chdu_tiles.p + ",
 	} {

@@ -97,28 +97,28 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 }
 
 func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
-	fields := c.fields[t.elem.record]
-	offsets := make([]int64, len(fields))
-	var end int64
-	align := int64(1)
-	for i, field := range fields {
-		ft := c.resolveField(field.Type)
-		size := int64(1)
-		if t.length != 0 {
-			align = max(align, ft.align)
-			end = roundUp(end, ft.align)
-			size = t.length * ft.size
-		}
-		offsets[i] = end
-		end += size
-		if end > maxTypeSize {
+	layout := columnLayout{length: t.length, align: 1}
+	for _, field := range c.fields[t.elem.record] {
+		layout.add(c.resolveField(field.Type))
+		if layout.end > maxTypeSize {
 			break
 		}
 	}
-	c.setLayout(t, at, roundUp(end, align), align, depth)
-	if t.size != 0 {
-		t.fieldOffsets = offsets
+	c.setLayout(t, at, roundUp(layout.end, layout.align), layout.align, depth)
+}
+
+type columnLayout struct{ length, end, align int64 }
+
+func (l *columnLayout) add(field *checkedType) (offset, size int64) {
+	size = 1
+	if l.length != 0 {
+		l.align = max(l.align, field.align)
+		l.end = roundUp(l.end, field.align)
+		size = l.length * field.size
 	}
+	offset = l.end
+	l.end += size
+	return offset, size
 }
 
 func (c *checker) handle(elem *checkedType) *checkedType {
@@ -346,10 +346,11 @@ func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notic
 		at := node.Position()
 		var contentsSize int64
 		members := []Notice{{Position: at}}
-		for i, field := range c.fields[t.elem.record] {
-			size := max(1, t.length*c.resolveField(field.Type).size)
+		layout := columnLayout{length: t.length, align: 1}
+		for _, field := range c.fields[t.elem.record] {
+			offset, size := layout.add(c.resolveField(field.Type))
 			contentsSize += size
-			text := fmt.Sprintf("  column %s: offset %d, size %d", field.Name.Text, t.fieldOffsets[i], size)
+			text := fmt.Sprintf("  column %s: offset %d, size %d", field.Name.Text, offset, size)
 			members = append(members, Notice{at, text})
 		}
 		members[0].Text = fmt.Sprintf("soa [%d]%s: size %d, alignment %d, padding %d",
