@@ -2,11 +2,17 @@
 // expect: run
 // stdout:
 // 0
-// false
+// 0
 // 0
 // false
 // 0
+// 0
 // false
+// 0
+// 0
+// 0
+// false
+// 0
 // 0
 // false
 // 0
@@ -25,6 +31,7 @@
 let c_x32: f32 = 1.1
 let c_sq32: f32 = c_x32 * c_x32
 let c_diff32: f32 = c_x32 * c_x32 - c_sq32
+let c_sum32: f32 = c_x32 * c_x32 + -c_sq32
 let c_a32: f32 = 0.2
 let c_b32: f32 = 0.3
 let c_c32: f32 = 0.4
@@ -32,6 +39,7 @@ let c_grp32: bool = (c_a32 + c_b32) + c_c32 == c_a32 + (c_b32 + c_c32)
 let c_x64: f64 = 1.1
 let c_sq64: f64 = c_x64 * c_x64
 let c_diff64: f64 = c_x64 * c_x64 - c_sq64
+let c_sum64: f64 = c_x64 * c_x64 + -c_sq64
 let c_grp64: bool = (0.2 + 0.3) + 0.4 == 0.2 + (0.3 + 0.4)
 let c_nz32: f32 = -0.0
 let c_inf32: f32 = 1.0 / 0.0
@@ -53,22 +61,30 @@ fn main() {
     // while 0.2 + (0.3 + 0.4) rounds to 15099495*2^-24 (0.900000036).
     let x32: f32 = 1.1 * one32
     let sq32: f32 = x32 * x32
+    let nsq32: f32 = -sq32
     let a32: f32 = 0.2 * one32
     let b32: f32 = 0.3 * one32
     let c32: f32 = 0.4 * one32
     print(x32 * x32 - sq32)
+    print(x32 * x32 + nsq32)
+    print(nsq32 + x32 * x32)
     print((a32 + b32) + c32 == a32 + (b32 + c32))
     print(c_diff32)
+    print(c_sum32)
     print(c_grp32)
 
     let x64: f64 = 1.1 * one64
     let sq64: f64 = x64 * x64
+    let nsq64: f64 = -sq64
     let a64: f64 = 0.2 * one64
     let b64: f64 = 0.3 * one64
     let c64: f64 = 0.4 * one64
     print(x64 * x64 - sq64)
+    print(x64 * x64 + nsq64)
+    print(nsq64 + x64 * x64)
     print((a64 + b64) + c64 == a64 + (b64 + c64))
     print(c_diff64)
+    print(c_sum64)
     print(c_grp64)
 
     // x + 0.0 is +0.0 for -0.0; x * 0.0 and x - x are nan for inf.

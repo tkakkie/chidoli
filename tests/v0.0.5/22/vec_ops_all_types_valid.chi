@@ -31,6 +31,12 @@
 // 1
 // 1
 // 1
+// 5
+// 8
+// 11
+// -3
+// -4
+// -5
 // -1
 // -2
 // -3
@@ -150,6 +156,15 @@ fn main() {
     print(v3.y)
     print(v3.z)
     let a3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    let b3 = Vec3{x: 4.0, y: 6.0, z: 8.0}
+    let sum3 = a3 + b3
+    let diff3 = a3 - b3
+    print(sum3.x)
+    print(sum3.y)
+    print(sum3.z)
+    print(diff3.x)
+    print(diff3.y)
+    print(diff3.z)
     let neg3 = -a3
     print(neg3.x)
     print(neg3.y)

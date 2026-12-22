@@ -40,9 +40,9 @@
 // end
 fn main() {
     let v2 = Vec2{x: 1.0, y: 2.0}
-    let s2_2 = v2.xx
-    let s2_3 = v2.xyx
-    let s2_4 = v2.yxyx
+    let s2_2: Vec2 = v2.xx
+    let s2_3: Vec3 = v2.xyx
+    let s2_4: Vec4 = v2.yxyx
     print(s2_2.x)
     print(s2_2.y)
     print(s2_3.x)
@@ -54,10 +54,10 @@ fn main() {
     print(s2_4.w)
 
     let v3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
-    let s3_2 = v3.zx
-    let s3_3 = v3.zyx
-    let s3_rot = v3.yzx
-    let s3_4 = v3.xxxx
+    let s3_2: Vec2 = v3.zx
+    let s3_3: Vec3 = v3.zyx
+    let s3_rot: Vec3 = v3.yzx
+    let s3_4: Vec4 = v3.xxxx
     print(s3_2.x)
     print(s3_2.y)
     print(s3_3.x)
@@ -72,10 +72,10 @@ fn main() {
     print(s3_4.w)
 
     let v4 = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
-    let s4_2 = v4.ww
-    let s4_3 = v4.wzx
-    let s4_4 = v4.wzyx
-    let s4_rot = v4.yzwx
+    let s4_2: Vec2 = v4.ww
+    let s4_3: Vec3 = v4.wzx
+    let s4_4: Vec4 = v4.wzyx
+    let s4_rot: Vec4 = v4.yzwx
     print(s4_2.x)
     print(s4_2.y)
     print(s4_3.x)
