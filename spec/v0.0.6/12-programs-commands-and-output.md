@@ -1,6 +1,6 @@
 # 12. Programs, commands and output
 
-**12.1** A program is one `.chi` file. Execution starts with a call of `main`. When
+**12.1** A program is a `.chi` file and the modules it reaches (23.1). Execution starts with a call of `main`. When
 that first call returns (and nothing is left of a record, 18.4), standard output is flushed and the program exits
 with code **0**. Later calls of `main` are ordinary.
 
@@ -297,8 +297,8 @@ checks out of the C and the list. A **known number** is here an integer literal,
 3. For `a / k` and `a % k`, also as `/=` and `%=`, with a known number `k`: R0102 if `k` is not 0, and R0101 if `k` is not -1.
 4. R0103 for a shift, `<<=`, `>>=` and `wrapping_shl` included, by a known number less than the bit width.
 
-Parentheses around these parts change nothing. No other check is left out of the C or the list, even if it can never fail. What the C compiler removes
-afterwards is something else: the list shows the checks in the C, not those in the machine code.
+Parentheses around these parts change nothing. No other check is left out of the C or the list, even if it can never fail. It shows the checks
+in the C, not those in the machine code.
 
 Accepted, `chidoli check --checks a.chi` writes `a.chi:5:13: overflow check` and `a.chi:8:12: bounds check`:
 

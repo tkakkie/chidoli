@@ -140,8 +140,8 @@ the case that a value has. A handle type is never one, whatever its `T`, and no
 other type is one. Copying rules
 are in section 9.
 
-**5.8** Two types are the same only if they have the same name (structs, unions, distinct types,
-primitives, `str` and `Arena`), are both arrays with the same length and the same element
+**5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types; 23.9), have the same name
+(primitives, `str` and `Arena`), are both arrays with the same length and the same element
 type, are both slices, both lists, both pools or both handles with the same element type, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
 

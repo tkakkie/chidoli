@@ -213,7 +213,7 @@ The declaration stands for a C function with these types, in the order of the pa
 | `bool` | `bool` (`_Bool`) |
 | No result type | `void` |
 
-Every external function that the file declares, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
+Every external function that the program declares, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
 C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
 The linker looks only for the name.
 With `--replay` none is called or looked for: a call gives what was recorded (section 18).
