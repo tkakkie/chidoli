@@ -41,6 +41,27 @@ fn new_syntax(input: ref [2][]i32, output: mut List[[1]i32]) {
         f("yes", mut output[(1 + 0)])
     }
 }
+
+fn unpack(input: Option[[2]i32]) -> Result[[2]i32, [1]i32] {
+    defer print(1 + 2)
+    let values = ok_or(input, [0])?
+    match Some(values[0]) {
+        Some(x) {
+            print(x)
+        }
+        None {
+            return Err([1])
+        }
+    }
+    return Ok(values)
+}
+
+fn vectors() {
+    var rows: soa [size + 1]Bucket = zeroed()
+    rows[1].scale += 2.0
+    let v = Vec2{x: 1.0, y: 2.0}
+    print(dot(v.yx, v * 2.0))
+}
 `)
 
 	seen := make(map[int]ast.Expr)
@@ -82,6 +103,11 @@ fn new_syntax(input: ref [2][]i32, output: mut List[[1]i32]) {
 			walk(n.Elem)
 		case *ast.ListType:
 			walk(n.Elem)
+		case *ast.OptionType:
+			walk(n.Elem)
+		case *ast.ResultType:
+			walk(n.Elem)
+			walk(n.Error)
 		case *ast.PoolSyntaxType:
 			walk(n.Elem)
 		case *ast.Block:
@@ -93,6 +119,13 @@ fn new_syntax(input: ref [2][]i32, output: mut List[[1]i32]) {
 			walk(n.Value)
 		case *ast.CallStmt:
 			walk(n.Call)
+		case *ast.Defer:
+			walk(n.Call)
+		case *ast.Match:
+			walk(n.Value)
+			for _, arm := range n.Arms {
+				walk(arm.Body)
+			}
 		case *ast.If:
 			walk(n.Cond)
 			walk(n.Then)
@@ -113,6 +146,8 @@ fn new_syntax(input: ref [2][]i32, output: mut List[[1]i32]) {
 		case *ast.Jump:
 			walk(n.Value)
 		case *ast.Group:
+			walk(n.Value)
+		case *ast.Propagate:
 			walk(n.Value)
 		case *ast.Unary:
 			walk(n.Value)

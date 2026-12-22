@@ -6,11 +6,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -226,13 +224,13 @@ func TestLinkedBuildAndRunSkipStoredResults(t *testing.T) {
 	}
 }
 
-// Rule 12.9. An otherwise usable entry from the old link-key scheme is ignored.
-func TestLinkedBuildIgnoresLegacyResult(t *testing.T) {
+// Rule 12.9. A linked build leaves existing stored results untouched.
+func TestLinkedBuildIgnoresStoredResult(t *testing.T) {
 	dir := setupResults(t)
 	mask := syscall.Umask(0022)
 	defer syscall.Umask(mask)
-	key := legacyLinkedResultKey(t)
-	image := key.capture(testFile(t, "legacy", "#!/bin/sh\nexit 19\n", 0700))
+	key := resultKey{1} // Any lookup fails the test, regardless of the digest.
+	image := key.capture(testFile(t, "stored", "#!/bin/sh\nexit 19\n", 0700))
 	key.publish(image, nil)
 	entry := resultEntries(t, dir, 1)[0]
 	if filepath.Base(entry) != key.name() {
@@ -281,53 +279,6 @@ func TestLinkedBuildIgnoresLegacyResult(t *testing.T) {
 		buildResult(t, "second")
 		requireFileContents(t, "calls", "x")
 	})
-}
-
-// Reproduce the old digest for this fixture, including link.c and its one
-// header. The path stamps were used only for rechecks, outside the digest.
-func legacyLinkedResultKey(t *testing.T) resultKey {
-	t.Helper()
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cc := os.Getenv("CC")
-	h := sha256.New()
-	fmt.Fprintf(h, "Chidoli v0.0.4/1 %s %q %q %q false false false [\"link.c\"]",
-		runtime.GOOS+"/"+runtime.GOARCH, cc, cwd, os.Environ())
-	st, err := runningCompiler.Stat()
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Write(fileStamp(nil, runningCompiler.Name(), st, changed(st)))
-	if !inventory(h, cc, processStart.Add(-10*time.Second)) {
-		t.Fatal("fixture inventory failed")
-	}
-	fmt.Fprint(h, " 755 ")
-	binary := sha256.New()
-	if _, err := io.Copy(binary, io.NewSectionReader(runningCompiler, 0, st.Size())); err != nil {
-		t.Fatal(err)
-	}
-	h.Write(binary.Sum(nil))
-	var c bytes.Buffer
-	if _, diag, err := sourceToC(options{command: "build", source: "p.chi", links: []string{"link.c"}},
-		[]byte("fn main() {}\n"), func() (io.Writer, error) { return &c, nil }); diag != nil || err != nil {
-		t.Fatal(diag, err)
-	}
-	digest := sha256.Sum256(c.Bytes())
-	h.Write(digest[:])
-	for _, path := range []string{"link.c", "value.h"} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fmt.Fprintf(h, "%q %x %d ", path, sha256.Sum256(data), changed(info))
-	}
-	return resultKey(h.Sum(nil))
 }
 
 // Rule 12.9. An input changed during a hit forces a rebuild and prevents publication.

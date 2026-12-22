@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -427,4 +428,13 @@ func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
 	if err == nil && info.Mode().Perm() != 0700 {
 		t.Errorf("output mode = %04o, want 0700", info.Mode().Perm())
 	}
+}
+
+func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
+	args := cCompilerFlags(sanitize)
+	inputs, code, err := signals.compileLinkInputs(cc, filepath.Dir(source), stderr, args, links)
+	if code != 0 || err != nil {
+		return code, err
+	}
+	return signals.linkC(cc, source, exe, stderr, args, inputs)
 }
