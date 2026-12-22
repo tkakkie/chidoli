@@ -93,22 +93,22 @@ func findCopyCalls(src []byte) []copyCallPos {
 // sample of conformance programs covering different explicit-copy types.
 // Section 15.2 has no header field for copy sizes, so these are kept here.
 var knownCopySizes = map[string][]int{
-	"v0.0.5/05/explicit_copy_types_valid.chi":              {12, 12, 12, 12},
-	"v0.0.5/06/call_valid.chi":                             {8},
-	"v0.0.5/06/const_expr_valid.chi":                       {8, 8},
-	"v0.0.5/07/match_explicit_copy_union_valid.chi":        {12},
-	"v0.0.5/07/question_explicit_copy_valid.chi":           {12},
+	"v0.0.5/05/explicit_copy_types_valid.chi":               {12, 12, 12, 12},
+	"v0.0.5/06/call_valid.chi":                              {8},
+	"v0.0.5/06/const_expr_valid.chi":                        {8, 8},
+	"v0.0.5/07/match_explicit_copy_union_valid.chi":         {12},
+	"v0.0.5/07/question_explicit_copy_valid.chi":            {12},
 	"v0.0.5/09/copy_field_elem_nested_and_global_valid.chi": {8, 8, 8, 8, 8, 1, 8, 8, 8},
-	"v0.0.5/09/copy_for_filled_and_append_valid.chi":       {8, 8, 8},
-	"v0.0.5/09/copy_independence_runtime_valid.chi":        {8, 8, 8, 8},
-	"v0.0.5/09/explicit_copy_array_and_struct_valid.chi":   {8, 8, 8, 8, 8, 8, 8, 8},
-	"v0.0.5/10/pool_explicit_copy_remove_moves_valid.chi":  {32, 32},
-	"v0.0.5/10/select_types_valid.chi":                     {8, 8},
-	"v0.0.5/21/soa_borrow_fields_and_rvalue_valid.chi":     {36},
-	"v0.0.5/21/soa_elements_copy_self_swap_valid.chi":      {6, 6, 6, 6, 6},
-	"v0.0.5/21/soa_elements_example_valid.chi":             {12, 12},
-	"v0.0.5/21/soa_more_places_valid.chi":                  {12, 12, 12, 12},
-	"v0.0.5/21/soa_types_and_contexts_valid.chi":           {20, 36, 20, 24, 20, 24, 20, 20},
+	"v0.0.5/09/copy_for_filled_and_append_valid.chi":        {8, 8, 8},
+	"v0.0.5/09/copy_independence_runtime_valid.chi":         {8, 8, 8, 8},
+	"v0.0.5/09/explicit_copy_array_and_struct_valid.chi":    {8, 8, 8, 8, 8, 8, 8, 8},
+	"v0.0.5/10/pool_explicit_copy_remove_moves_valid.chi":   {32, 32},
+	"v0.0.5/10/select_types_valid.chi":                      {8, 8},
+	"v0.0.5/21/soa_borrow_fields_and_rvalue_valid.chi":      {36},
+	"v0.0.5/21/soa_elements_copy_self_swap_valid.chi":       {6, 6, 6, 6, 6},
+	"v0.0.5/21/soa_elements_example_valid.chi":              {12, 12},
+	"v0.0.5/21/soa_more_places_valid.chi":                   {12, 12, 12, 12},
+	"v0.0.5/21/soa_types_and_contexts_valid.chi":            {20, 36, 20, 24, 20, 24, 20, 20},
 }
 
 func checkCopyOutput(res execResult, path string, want []copyCallPos, wantSizes []int) error {
