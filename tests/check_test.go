@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -219,6 +221,30 @@ func TestCheckConformanceCorpus(t *testing.T) {
 	}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 
+	var (
+		mu        sync.Mutex
+		scheduled int
+		ran       int
+		usedKeys  = make(map[string]bool, len(knownCopySizes))
+	)
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if ran != scheduled {
+			return
+		}
+		var unused []string
+		for k := range knownCopySizes {
+			if !usedKeys[k] {
+				unused = append(unused, k)
+			}
+		}
+		sort.Strings(unused)
+		for _, k := range unused {
+			t.Errorf("knownCopySizes entry %q was never looked up in corpus test", k)
+		}
+	})
+
 	for _, relPath := range allTests {
 		relPath := relPath
 		if !required[relPath] && !runAll {
@@ -234,8 +260,12 @@ func TestCheckConformanceCorpus(t *testing.T) {
 			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 		}
 
+		scheduled++
 		t.Run(relPath, func(t *testing.T) {
 			t.Parallel()
+			mu.Lock()
+			ran++
+			mu.Unlock()
 			dir := t.TempDir()
 			baseName := filepath.Base(relPath)
 			if err := os.WriteFile(filepath.Join(dir, baseName), raw, 0o644); err != nil {
@@ -254,9 +284,15 @@ func TestCheckConformanceCorpus(t *testing.T) {
 				return
 			}
 
+			wantSizes, ok := knownCopySizes[relPath]
+			if ok {
+				mu.Lock()
+				usedKeys[relPath] = true
+				mu.Unlock()
+			}
 			failListed(t, testListed, runner.checkExecOK(res, 0, "check", nil))
 			wantCopies := findCopyCalls(raw)
-			failListed(t, testListed, checkCopyOutput(res, baseName, wantCopies, knownCopySizes[relPath]))
+			failListed(t, testListed, checkCopyOutput(res, baseName, wantCopies, wantSizes))
 		})
 	}
 }

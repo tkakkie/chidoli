@@ -5,6 +5,10 @@
 // 0
 // 0
 // 0
+// 0
+// 0
+// 0
+// 0
 // end
 struct A1 {
     a: u8
@@ -36,6 +40,7 @@ fn main() {
         var pad: []u8 = alloc_zeroed(mut c1, 1)
         var s: soa []A1 = alloc_zeroed(mut c1, z + 3)
         pad[0] = 1
+        print(s[0].a)
         print(s[2].a)
     }
 
@@ -44,6 +49,7 @@ fn main() {
         var pad: []u8 = alloc_zeroed(mut c2, 1)
         var s: soa []A2 = alloc_zeroed(mut c2, z + 3)
         pad[0] = 1
+        print(s[0].a)
         print(s[2].b)
     }
 
@@ -52,6 +58,7 @@ fn main() {
         var pad: []u8 = alloc_zeroed(mut c4, 1)
         var s: soa []Tile = alloc_zeroed(mut c4, z + 3)
         pad[0] = 1
+        print(s[0].kind)
         print(s[2].kind)
     }
 
@@ -60,6 +67,7 @@ fn main() {
         var pad: []u8 = alloc_zeroed(mut c8, 1)
         var s: soa []A8 = alloc_zeroed(mut c8, z + 3)
         pad[0] = 1
+        print(s[0].a)
         print(s[2].b)
     }
 }
