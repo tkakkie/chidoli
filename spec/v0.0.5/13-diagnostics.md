@@ -42,7 +42,7 @@ within a declaration one is chosen by phase and then as below:
    struct fields, array lengths, global constants, `main` (E3006), and the
    limit on global constants of 12.6.
 5. Names, types and copies in function bodies: E3xxx, E4xxx (except
-   E4019), E5003, E5010, E5012, E5008 for a length (`.len`), E6xxx, E7xxx.
+   E4019), E5003, E5010, E5012, E5008 for `.len` and swizzles, E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E5009, E5011, E4019.
    This phase runs only on a program with no error in the earlier phases.
@@ -224,11 +224,11 @@ are not such cases.
 | E3005 | 4.6, 5.16 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
 | E3007 | 4.8 | Bad or repeated name in C |
-| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3, 21.5 | Type mismatch |
-| E4002 | 5.13, 5.15, 5.17, 6.3, 6.4, 7.5 | Operator not defined for the type |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3, 21.5, 22.4, 22.5 | Type mismatch |
+| E4002 | 5.13, 5.15, 5.17, 6.3, 6.4, 7.5, 22.3 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
-| E4005 | 5.13, 5.17, 6.11, 7.10, 20.1 | Unknown field or case |
+| E4005 | 5.13, 5.17, 6.11, 7.10, 20.1, 22.6 | Unknown field or case |
 | E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
 | E4007 | 5.13–5.15, 6.14, 6.19, 7.10, 10.2 | Wrong number of arguments, or a payload missing or not wanted |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |
@@ -261,7 +261,7 @@ are not such cases.
 | E5005 | 8.5 | Missing return |
 | E5006 | 8.6 | Unreachable statement |
 | E5007 | 7.7 | `break` or `continue` outside a loop |
-| E5008 | 3.7, 3.14, 20.1 | Invalid assignment target or `mut` argument |
+| E5008 | 3.7, 3.14, 20.1, 22.6 | Invalid assignment target or `mut` argument |
 | E5009 | 8.7, 21.4 | A place passed as `mut` is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
 | E5011 | 8.8 | Rows changed in a loop that holds them |
@@ -274,7 +274,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7 and 22.7. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).

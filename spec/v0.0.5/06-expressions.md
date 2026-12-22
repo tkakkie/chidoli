@@ -178,11 +178,8 @@ Accepted: `x << 3` (the `3` is `u32`), `x >> n` with `n: u8`.
 Rejected (E4015): `x << n` with `n: i32`. Stops, with `let x: u8 = 200`:
 `print(x << 1)` (R0101), `print(x << 8)` (R0103).
 
-**6.7** Floating-point arithmetic follows IEEE 754 with round-to-nearest-even,
-in the precision of the operand type. Operations are never fused or
-reordered. Subnormal values are kept (no flush to zero). Division by zero
-produces infinity or NaN and does not stop. `==` on NaN is `false`, `!=` on
-NaN is `true`.
+**6.7** Floating-point arithmetic never stops, and every operation has one result
+that is the same everywhere: 22.1. Vectors have operators too: 22.3.
 
 **6.8** `and` and `or` evaluate the right operand only if needed.
 
