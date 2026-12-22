@@ -55,10 +55,14 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 				walkBlock(st.Body)
 			case *IfStmt:
 				walkBlock(st.Then)
-				if el, ok := st.Else.(*Block); ok {
+				switch el := st.Else.(type) {
+				case nil:
+				case *Block:
 					walkBlock(el)
-				} else if ei, ok := st.Else.(*IfStmt); ok {
-					walkBlock(&Block{Stmts: []Stmt{ei}})
+				case *IfStmt:
+					walkBlock(&Block{Stmts: []Stmt{el}})
+				default:
+					t.Fatalf("unexpected else statement kind %T in checkNoPredeclaredDecls", el)
 				}
 			case *MatchStmt:
 				for _, arm := range st.Arms {
@@ -67,6 +71,9 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 				}
 			case *Block:
 				walkBlock(st)
+			case *AssignStmt, *CallStmt, *BreakStmt, *ContinueStmt, *ReturnStmt, *DeferStmt:
+			default:
+				t.Fatalf("unexpected statement kind %T in checkNoPredeclaredDecls", st)
 			}
 		}
 	}

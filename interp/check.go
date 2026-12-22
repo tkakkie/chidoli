@@ -759,7 +759,7 @@ func (c *checker) checkPairWith(left, right Expr, expected *Type, afterFirst fun
 		afterFirst(first, t1)
 	}
 	secondExp := expected
-	if lLit != rLit {
+	if lLit || rLit {
 		secondExp = t1
 	}
 	t2 = c.checkExpr(second, secondExp)
