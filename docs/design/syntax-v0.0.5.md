@@ -205,8 +205,9 @@ the specification.
 
 - **SoA pools and lists** (`soa Pool[T]`, `soa List[T]`). A pool would move
   one element in every column on `remove`, and its rows would be a `soa []T`.
-  The forms above leave room for both. Pools are asked about again with the
-  figures of the sample (#584).
+  The forms above leave room for both. Neither came with the sample, which shows
+  no need: pools are asked about again when a sample or a benchmark shows what
+  they would gain (#661).
 - **A column as a slice** (`ps.vel` as a `[]Vec2`). It would clash with a
   field named `len`, and no sample needs it yet.
 - **An alignment** chosen by the program (`struct Lane align(16) {`). It could
@@ -220,10 +221,9 @@ the specification.
   and would break "same input, same result". They need functions of
   Chidoli's own, and a sample that uses them.
 - **Checked index types** ([additions](additions-v0.0.3.md#3-checked-index-types)):
-  the sample of v0.0.5 counts where indices of fixed-size arrays pass between
-  functions and could be mixed up, and the maintainer is asked then (#584). The
-  program above settles nothing: it passes `i` to `make`, which uses it only as
-  a number, and has one kind of index.
+  the sample of v0.0.5 has no place where indices of fixed-size arrays pass
+  between functions and could be mixed up, so they stay out until a sample has
+  one (#661).
 
 ## Alternatives not taken
 
