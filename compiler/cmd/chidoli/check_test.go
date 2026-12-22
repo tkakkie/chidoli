@@ -86,20 +86,35 @@ func TestCheckLayout(t *testing.T) {
     flag: u8
     value: f64
 }
+
 let base: [2]i32 = zeroed()
 let dup: [2]i32 = copy(base)
+
 struct Table {
     item: Datum
     rows: Pool[Datum]
 }
+
 union Value {
     Empty
     Small(u8)
     Large(Datum)
 }
+
 union State {
     Ready
 }
+
+struct Padded {
+    value: f64
+    flag: u8
+}
+
+union Payload {
+    Float(f64)
+    Bytes([9]u8)
+}
+
 fn main() {
     print(base[clock_ns()])
 }
@@ -107,43 +122,57 @@ fn main() {
 	const want = `a.chi:1:8: struct Datum: size 16, alignment 8, padding 7
 a.chi:2:5:   field flag: offset 0, size 1
 a.chi:3:5:   field value: offset 8, size 8
-a.chi:6:19: copy of 8 bytes
-a.chi:7:8: struct Table: size 56, alignment 8, padding 0
-a.chi:8:5:   field item: offset 0, size 16
-a.chi:9:5:   field rows: offset 16, size 40
-a.chi:11:7: union Value: size 24, alignment 8, padding 4
-a.chi:12:5:   case Empty: no payload
-a.chi:13:5:   case Small: offset 8, size 1
-a.chi:14:5:   case Large: offset 8, size 16
-a.chi:16:7: union State: size 4, alignment 4, padding 0
-a.chi:17:5:   case Ready: no payload
-a.chi:20:15: bounds check
+a.chi:7:19: copy of 8 bytes
+a.chi:9:8: struct Table: size 56, alignment 8, padding 0
+a.chi:10:5:   field item: offset 0, size 16
+a.chi:11:5:   field rows: offset 16, size 40
+a.chi:14:7: union Value: size 24, alignment 8, padding 4
+a.chi:15:5:   case Empty: no payload
+a.chi:16:5:   case Small: offset 8, size 1
+a.chi:17:5:   case Large: offset 8, size 16
+a.chi:20:7: union State: size 4, alignment 4, padding 0
+a.chi:21:5:   case Ready: no payload
+a.chi:24:8: struct Padded: size 16, alignment 8, padding 7
+a.chi:25:5:   field value: offset 0, size 8
+a.chi:26:5:   field flag: offset 8, size 1
+a.chi:29:7: union Payload: size 24, alignment 8, padding 11
+a.chi:30:5:   case Float: offset 8, size 8
+a.chi:31:5:   case Bytes: offset 8, size 9
 `
-	opts, err := parseOptions([]string{"check", "--layout", "a.chi", "--checks"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct{ source, want string }{
-		{source, want},
-		{"fn main() {}\n", ""},
+	for _, tc := range []struct {
+		name, source, want string
+		args               []string
+	}{
+		{"layout only", source, want, []string{"check", "--layout", "a.chi"}},
+		{"layout and checks", source, want + "a.chi:35:15: bounds check\n", []string{"check", "--layout", "a.chi", "--checks"}},
+		{"no notices", "fn main() {}\n", "", []string{"check", "--layout", "a.chi", "--checks"}},
 	} {
-		var stdout, stderr bytes.Buffer
-		code := checkSource(opts, []byte(tc.source), &stdout, &stderr)
-		if code != 0 || stdout.String() != tc.want || stderr.Len() != 0 {
-			t.Fatalf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, &stderr, &stdout, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := parseOptions(tc.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			code := checkSource(opts, []byte(tc.source), &stdout, &stderr)
+			if code != 0 || stdout.String() != tc.want || stderr.Len() != 0 {
+				t.Fatalf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, &stderr, &stdout, tc.want)
+			}
+		})
 	}
 }
 
 func TestLayoutFlagUsage(t *testing.T) {
-	for _, args := range [][]string{
-		{"build", "--layout", "a.chi"},
-		{"run", "--layout", "a.chi"},
-		{"fmt", "--layout", "a.chi"},
-		{"check", "--layout", "--layout", "a.chi"},
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"build", "--layout", "a.chi"}, `unknown option "--layout"`},
+		{[]string{"run", "--layout", "a.chi"}, `unknown option "--layout"`},
+		{[]string{"fmt", "--layout", "a.chi"}, `unknown option "--layout"`},
+		{[]string{"check", "--layout", "--layout", "a.chi"}, "repeated option --layout"},
 	} {
-		if _, err := parseOptions(args); err == nil {
-			t.Errorf("accepted %q", args)
+		if _, err := parseOptions(tc.args); err == nil || err.Error() != tc.want {
+			t.Errorf("parseOptions(%q) error = %v, want %q", tc.args, err, tc.want)
 		}
 	}
 }

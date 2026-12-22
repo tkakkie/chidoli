@@ -25,8 +25,15 @@ func TestArgumentHelp(t *testing.T) {
 	}
 }
 
-// Check all diagnostics before 13.3 selects one for the declaration.
+// Check all diagnostics for 6.20 and 20.1 before 13.3 selects one.
 func TestArgumentModeDependencies(t *testing.T) {
+	const prefix = `fn change(x: mut i64) {}
+
+fn f(items: mut []i64) {}
+
+fn probe(b: mut Pool[i64], view: mut []i64) {
+    let row: [1]i64 = zeroed()
+`
 	for _, tc := range []struct {
 		call  string
 		codes []string
@@ -34,14 +41,23 @@ func TestArgumentModeDependencies(t *testing.T) {
 		{"print(mut row.len)", []string{"E4021"}},
 		{"print(mut row[missing].len)", []string{"E4021", "E3001"}},
 		{"print(mut row[0])", []string{"E4021"}},
+		{"print(mut row)", []string{"E4021"}},
+		{"print(mut b.rows)", []string{"E4021"}},
+		{"print(mut b.rows.len)", []string{"E4021"}},
+		{"print(mut b.rows.cap)", []string{"E4021", "E4029"}},
+		{"f(b.rows)", []string{"E4021"}},
+		{"f((b.rows))", []string{"E4021"}},
+		{"f(view)", []string{"E4021"}},
+		{"f(row)", []string{"E4021"}},
+		{"change(row.len)", []string{"E4021"}},
+		{"change((row.len))", []string{"E4021"}},
 		{"change(zeroed())", []string{"E4021"}},
 		{"change(print(1))", []string{"E4021", "E4017"}},
 		{"change(mut row.len)", []string{"E5008"}},
 		{"change(mut row[0])", []string{"E5003"}},
 	} {
 		t.Run(tc.call, func(t *testing.T) {
-			const prefix = "fn change(x: mut i64) {}\nfn main() {\n    let row: [1]i64 = zeroed()\n    "
-			src := prefix + tc.call + "\n}\n"
+			src := prefix + "    " + tc.call + "\n}\n\nfn main() {}\n"
 			tree := parse(t, src)
 			var codes []string
 			c := newChecker(tree, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
