@@ -304,7 +304,7 @@ func TestPreviousRefusesSameFile(t *testing.T) {
 	if err := os.Symlink(f1, sym); err != nil {
 		t.Fatal(err)
 	}
-	relSame := filepath.Join(dir, ".", "prev1.json")
+	relSame := dir + "/./prev1.json"
 
 	for _, tc := range []struct {
 		name   string

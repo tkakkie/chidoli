@@ -140,16 +140,8 @@ func checkDistinctPreviousPaths(p1, p2 string) error {
 }
 
 func readPreviousReports(p1, p2 string) (jsonReport, jsonReport, error) {
-	info1, err := os.Stat(p1)
-	if err != nil {
+	if err := checkDistinctPreviousPaths(p1, p2); err != nil {
 		return jsonReport{}, jsonReport{}, err
-	}
-	info2, err := os.Stat(p2)
-	if err != nil {
-		return jsonReport{}, jsonReport{}, err
-	}
-	if os.SameFile(info1, info2) {
-		return jsonReport{}, jsonReport{}, errors.New("-previous requires two distinct files")
 	}
 	r1, err := readJSON(p1)
 	if err != nil {
