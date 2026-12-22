@@ -21,6 +21,7 @@ type arenaObj struct {
 	used     int64
 	closed   bool
 	mem      *memObj
+	pools    []*poolObj
 }
 
 type wordState = uint8
@@ -138,7 +139,7 @@ type poolObj struct {
 	elemType  *Type
 	capacity  int64
 	length    int64
-	fresh     uint32
+	initGen   uint32
 	freeStack []uint32
 	slots     []poolSlot
 	rowToSlot []uint32
@@ -478,39 +479,42 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 	if initGen == 0 {
 		initGen = 1
 	}
-	slots := make([]poolSlot, n)
-	for i := range slots {
-		slots[i].gen = initGen
+	p := &poolObj{
+		id:       ev.poolsMade,
+		mem:      ar.mem,
+		rowsOff:  rowsStart,
+		elemSize: elem.Size,
+		elemType: elem,
+		capacity: n,
+		initGen:  initGen,
 	}
-	return &poolObj{
-		id:        ev.poolsMade,
-		mem:       ar.mem,
-		rowsOff:   rowsStart,
-		elemSize:  elem.Size,
-		elemType:  elem,
-		capacity:  n,
-		slots:     slots,
-		rowToSlot: make([]uint32, n),
+	if n > 0 {
+		ar.pools = append(ar.pools, p)
 	}
+	return p
 }
 
 func (p *poolObj) insert(v Value, pos Pos) Value {
 	checkPool(p)
+	row := p.length
 	var sIdx uint32
 	if n := len(p.freeStack); n > 0 {
 		sIdx = p.freeStack[n-1]
 		p.freeStack = p.freeStack[:n-1]
-	} else if uint64(p.fresh) < uint64(p.capacity) {
-		sIdx = p.fresh
-		p.fresh++
+		p.slots[sIdx].live = true
+		p.slots[sIdx].row = uint32(row)
+	} else if int64(len(p.slots)) < p.capacity {
+		sIdx = uint32(len(p.slots))
+		p.slots = append(p.slots, poolSlot{
+			gen:  p.initGen,
+			row:  uint32(row),
+			live: true,
+		})
 	} else {
 		stopf("R0506", pos, "insert into full pool")
 	}
-	row := p.length
 	writeVal(p.mem.buf, p.rowsOff+row*p.elemSize, p.elemType, v)
-	p.slots[sIdx].live = true
-	p.slots[sIdx].row = uint32(row)
-	p.rowToSlot[row] = sIdx
+	p.rowToSlot = append(p.rowToSlot, sIdx)
 	p.length++
 	return makeHandle(p.id, sIdx, p.slots[sIdx].gen)
 }
@@ -518,7 +522,7 @@ func (p *poolObj) insert(v Value, pos Pos) Value {
 // lookupHandle checks whether hv finds a live element in p (5.17, 10.10).
 func (p *poolObj) lookupHandle(hv Value) (row int64, slot uint32, ok bool) {
 	hid, hslot, hgen := unpackHandle(hv)
-	if hid != p.id || uint64(hslot) >= uint64(p.capacity) || !p.slots[hslot].live || p.slots[hslot].gen != hgen {
+	if hid != p.id || uint64(hslot) >= uint64(len(p.slots)) || !p.slots[hslot].live || p.slots[hslot].gen != hgen {
 		return 0, 0, false
 	}
 	return int64(p.slots[hslot].row), hslot, true
@@ -541,6 +545,7 @@ func (p *poolObj) remove(hv Value, optTyp *Type) Value {
 		p.rowToSlot[row] = movedSlot
 		p.slots[movedSlot].row = uint32(row)
 	}
+	p.rowToSlot = p.rowToSlot[:lastRow]
 	p.length--
 	s.live = false
 	s.gen++
