@@ -1029,6 +1029,16 @@ func writeSoaElem(buf []byte, baseOff int64, elem *Type, colOffsets []int64, idx
 	}
 }
 
+// repeatBytes fills dst by repeating its first elemSize bytes.
+func repeatBytes(dst []byte, elemSize int64) {
+	total := int64(len(dst))
+	for filled := elemSize; filled < total; {
+		chunk := min(filled, total-filled)
+		copy(dst[filled:filled+chunk], dst[:chunk])
+		filled += chunk
+	}
+}
+
 func fillSoaColumns(dst []byte, elem *Type, colOffsets []int64, n int64, v Value) {
 	if n <= 0 {
 		return
@@ -1036,14 +1046,9 @@ func fillSoaColumns(dst []byte, elem *Type, colOffsets []int64, n int64, v Value
 	src := v.bytes()
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
-		colLen := n * fSz
-		col := dst[colOffsets[fi] : colOffsets[fi]+colLen]
+		col := dst[colOffsets[fi] : colOffsets[fi]+n*fSz]
 		copy(col[:fSz], src[f.Offset:f.Offset+fSz])
-		for filled := fSz; filled < colLen; {
-			chunk := min(filled, colLen-filled)
-			copy(col[filled:filled+chunk], col[:chunk])
-			filled += chunk
-		}
+		repeatBytes(col, fSz)
 	}
 }
 

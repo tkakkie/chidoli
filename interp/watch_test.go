@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-func runCollect(t *testing.T, src string) (string, *StopError, uint64) {
-	t.Helper()
-	cp := mustCheck(t, src)
+func runCheckedCollect(cp *CheckedProgram) (string, *StopError, uint64) {
 	var out bytes.Buffer
 	stop, checks := runWithStats(cp, RunOptions{
 		VirtualClock: true,
@@ -19,6 +17,11 @@ func runCollect(t *testing.T, src string) (string, *StopError, uint64) {
 		},
 	})
 	return out.String(), stop, checks
+}
+
+func runCollect(t *testing.T, src string) (string, *StopError, uint64) {
+	t.Helper()
+	return runCheckedCollect(mustCheck(t, src))
 }
 
 func TestUninitWatch(t *testing.T) {
@@ -300,13 +303,13 @@ fn main() {
     y: f32
 }
 
-fn set(v: mut f32) {
+fn put(v: mut f32) {
     v = 2.0
 }
 
 fn main() {
     var p: Point
-    set(mut p.y)
+    put(mut p.y)
 }
 `,
 			wantMsg: "read of uninitialized memory",

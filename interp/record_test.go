@@ -28,19 +28,7 @@ func recordOf(src, body string) string {
 
 func compileSrc(t testing.TB, src string) *CheckedProgram {
 	t.Helper()
-	toks, err := Lex([]byte(src))
-	if err != nil {
-		t.Fatal(err)
-	}
-	prog, err := Parse(toks)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cp, err := Check(prog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cp
+	return mustCheck(t, src)
 }
 
 func openRecord(t testing.TB, src, record string) (*Record, error) {
@@ -340,23 +328,23 @@ func TestReplayMismatch(t *testing.T) {
 // returns from its first call (12.1).
 func TestReplayOrder(t *testing.T) {
 	t.Parallel()
-	const decls = `extern "get" fn get(x: i64) -> i64
+	const decls = `extern "get" fn ask(x: i64) -> i64
 
 extern "put" fn put(x: i64)
 
 `
 	cases := []replayCase{
-		{"nested", "fn main() {\n    print(get(get(1) + get(2)))\n}\n", "call get 1 = 10\ncall get 2 = 20\ncall get 30 = 5\n", "5\n", ""},
-		{"inner call first", "fn main() {\n    print(get(get(1)))\n}\n", "call get 2 = 1\n", "", "R0601 6:15"},
-		{"outer call", "fn main() {\n    print(get(get(1)))\n}\n", "call get 1 = 1\ncall get 2 = 1\n", "", "R0601 6:11"},
+		{"nested", "fn main() {\n    print(ask(ask(1) + ask(2)))\n}\n", "call get 1 = 10\ncall get 2 = 20\ncall get 30 = 5\n", "5\n", ""},
+		{"inner call first", "fn main() {\n    print(ask(ask(1)))\n}\n", "call get 2 = 1\n", "", "R0601 6:15"},
+		{"outer call", "fn main() {\n    print(ask(ask(1)))\n}\n", "call get 1 = 1\ncall get 2 = 1\n", "", "R0601 6:11"},
 		{"stop in an argument", "fn main() {\n    put(1 / 0)\n}\n", "", "", "R0102 6:11"},
 		{"clock as argument", "fn main() {\n    put(clock_ns())\n}\n", "clock -5\ncall put -5 =\n", "", ""},
-		{"defer", "fn main() {\n    defer put(1)\n    defer put(get(2))\n    print(clock_ns())\n}\n", "clock 3\ncall get 2 = 7\ncall put 7 =\ncall put 1 =\n", "3\n", ""},
+		{"defer", "fn main() {\n    defer put(1)\n    defer put(ask(2))\n    print(clock_ns())\n}\n", "clock 3\ncall get 2 = 7\ncall put 7 =\ncall put 1 =\n", "3\n", ""},
 		{"defer stops", "fn main() {\n    defer put(1)\n    print(8)\n}\n", "call put 2 =\n", "8\n", "R0601 6:11"},
-		{"stop keeps its code", "fn main() {\n    print(get(1))\n    print(1 / get(2))\n    put(3)\n}\n", "call get 1 = 4\ncall get 2 = 0\ncall put 3 =\n", "4\n", "R0102 7:13"},
-		{"assert with lines left", "fn main() {\n    assert(get(1) == 2)\n}\n", "call get 1 = 4\nclock 1\n", "", "R0301 6:5"},
-		{"later main", "fn main() {\n    if get(1) == 1 {\n        main()\n    }\n    print(clock_ns())\n}\n", "call get 1 = 1\ncall get 1 = 0\nclock 5\nclock 6\n", "5\n6\n", ""},
-		{"return in main", "fn main() {\n    print(1)\n    if get(1) == 1 {\n        return\n    }\n    put(1)\n}\n", "call get 1 = 1\ncall put 1 =\n", "1\n", "R0602 5:4"},
+		{"stop keeps its code", "fn main() {\n    print(ask(1))\n    print(1 / ask(2))\n    put(3)\n}\n", "call get 1 = 4\ncall get 2 = 0\ncall put 3 =\n", "4\n", "R0102 7:13"},
+		{"assert with lines left", "fn main() {\n    assert(ask(1) == 2)\n}\n", "call get 1 = 4\nclock 1\n", "", "R0301 6:5"},
+		{"later main", "fn main() {\n    if ask(1) == 1 {\n        main()\n    }\n    print(clock_ns())\n}\n", "call get 1 = 1\ncall get 1 = 0\nclock 5\nclock 6\n", "5\n6\n", ""},
+		{"return in main", "fn main() {\n    print(1)\n    if ask(1) == 1 {\n        return\n    }\n    put(1)\n}\n", "call get 1 = 1\ncall put 1 =\n", "1\n", "R0602 5:4"},
 		{"loop", "fn main() {\n    for i in 0..3 {\n        put(i)\n    }\n}\n", "call put 0 =\ncall put 1 =\ncall put 2 =\n", "", ""},
 		{"loop one short", "fn main() {\n    for i in 0..3 {\n        put(i)\n    }\n}\n", "call put 0 =\ncall put 1 =\n", "", "R0601 7:9"},
 		{"declared, not called", "fn main() {\n    print(1)\n}\n", "", "1\n", ""},
@@ -421,12 +409,12 @@ func TestReplayValues(t *testing.T) {
 			{"0x7fefffffffffffff", "1.7976931348623157e+308"}, {"0x3fb999999999999a", "0.10000000000000001"},
 		}, []string{"0", "1", "false", "0x3f800000", "0x00000000"}},
 	} {
-		src := fmt.Sprintf(`extern "get" fn get() -> %[1]s
+		src := fmt.Sprintf(`extern "get" fn ask() -> %[1]s
 
 extern "put" fn put(x: %[1]s)
 
 fn main() {
-    let x = get()
+    let x = ask()
     print(x)
     let kept = [x, x]
     put(kept[1])
@@ -705,7 +693,7 @@ func TestOpenRecordMemory(t *testing.T) {
 // TestReplayManyLines replays many calls, with the memory of a few.
 func TestReplayManyLines(t *testing.T) {
 	const calls = 200000
-	src := fmt.Sprintf("extern \"get\" fn get(x: i64) -> i64\n\nfn main() {\n    var sum: i64 = 0\n    for i in 0..%d {\n        sum += get(i)\n    }\n    print(sum)\n}\n", calls)
+	src := fmt.Sprintf("extern \"get\" fn ask(x: i64) -> i64\n\nfn main() {\n    var sum: i64 = 0\n    for i in 0..%d {\n        sum += ask(i)\n    }\n    print(sum)\n}\n", calls)
 	var body strings.Builder
 	for i := range calls {
 		fmt.Fprintf(&body, "call get %d = %d\n", i, i%7)

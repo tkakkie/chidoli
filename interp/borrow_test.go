@@ -6,7 +6,98 @@ import (
 	"testing"
 )
 
-func mustCheck(t *testing.T, src string) *CheckedProgram {
+// predeclaredNames lists all predeclared names from spec v0.0.5 section 2.6.
+var predeclaredNames = map[string]bool{
+	"i8": true, "i16": true, "i32": true, "i64": true,
+	"u8": true, "u16": true, "u32": true, "u64": true,
+	"f32": true, "f64": true, "bool": true, "str": true,
+	"Arena": true, "List": true, "Option": true, "Result": true,
+	"Some": true, "None": true, "Ok": true, "Err": true, "ok_or": true,
+	"Pool": true, "Handle": true, "Vec2": true, "Vec3": true, "Vec4": true,
+	"print": true, "assert": true, "select": true, "copy": true,
+	"zeroed": true, "filled": true, "clock_ns": true,
+	"wrapping_add": true, "wrapping_sub": true, "wrapping_mul": true,
+	"wrapping_neg": true, "wrapping_shl": true,
+	"checked_add": true, "checked_sub": true, "checked_mul": true,
+	"checked_div": true, "checked_rem": true,
+	"saturating_add": true, "saturating_sub": true, "saturating_mul": true,
+	"alloc_zeroed": true, "alloc_filled": true, "alloc_list": true,
+	"append": true, "clear": true, "copy_string": true, "is_utf8": true,
+	"alloc_pool": true, "insert": true, "get": true, "set": true,
+	"remove": true, "handle_at": true,
+	"dot": true, "cross": true, "sqrt": true,
+}
+
+// checkNoPredeclaredDecls fails t if prog declares any predeclared name (2.6).
+func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
+	t.Helper()
+	check := func(name string) {
+		if name != "" && predeclaredNames[name] {
+			t.Fatalf("declaration uses predeclared name %q (2.6)", name)
+		}
+	}
+	var walkBlock func(b *Block)
+	walkBlock = func(b *Block) {
+		if b == nil {
+			return
+		}
+		for _, s := range b.Stmts {
+			switch st := s.(type) {
+			case *LetDecl:
+				check(st.Name)
+			case *ForRangeStmt:
+				check(st.VarName)
+				walkBlock(st.Body)
+			case *ForCondStmt:
+				walkBlock(st.Body)
+			case *ArenaStmt:
+				check(st.Name)
+				walkBlock(st.Body)
+			case *IfStmt:
+				walkBlock(st.Then)
+				if el, ok := st.Else.(*Block); ok {
+					walkBlock(el)
+				} else if ei, ok := st.Else.(*IfStmt); ok {
+					walkBlock(&Block{Stmts: []Stmt{ei}})
+				}
+			case *MatchStmt:
+				for _, arm := range st.Arms {
+					check(arm.Binding)
+					walkBlock(arm.Body)
+				}
+			case *Block:
+				walkBlock(st)
+			}
+		}
+	}
+	for _, s := range prog.Structs {
+		check(s.Name)
+	}
+	for _, u := range prog.Unions {
+		check(u.Name)
+	}
+	for _, d := range prog.Distincts {
+		check(d.Name)
+	}
+	for _, g := range prog.Globals {
+		check(g.Name)
+	}
+	for _, x := range prog.Externs {
+		check(x.Name)
+		for _, p := range x.Params {
+			check(p.Name)
+		}
+	}
+	for _, f := range prog.Funcs {
+		check(f.Name)
+		for _, p := range f.Params {
+			check(p.Name)
+		}
+		walkBlock(f.Body)
+	}
+}
+
+func mustCheckAllowShadow(t testing.TB, src string) *CheckedProgram {
 	t.Helper()
 	toks, err := Lex([]byte(src))
 	if err != nil {
@@ -20,6 +111,13 @@ func mustCheck(t *testing.T, src string) *CheckedProgram {
 	if err != nil {
 		t.Fatalf("Check: %v", err)
 	}
+	return cp
+}
+
+func mustCheck(t testing.TB, src string) *CheckedProgram {
+	t.Helper()
+	cp := mustCheckAllowShadow(t, src)
+	checkNoPredeclaredDecls(t, cp.Program)
 	return cp
 }
 

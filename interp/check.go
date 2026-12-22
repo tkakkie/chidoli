@@ -741,20 +741,29 @@ func (c *checker) checkDefaultExpected(e Expr, def *Type) *Type {
 }
 
 func (c *checker) checkPair(left, right Expr, expected *Type) *Type {
+	_, _, t1, _ := c.checkPairWith(left, right, expected, nil)
+	return t1
+}
+
+// checkPairWith checks a pair of operands in literal-inference order: a
+// non-literal operand is checked first and gives its type to a literal peer.
+// If afterFirst is non-nil, it runs right after the first operand is typed.
+func (c *checker) checkPairWith(left, right Expr, expected *Type, afterFirst func(Expr, *Type)) (first, second Expr, t1, t2 *Type) {
 	lLit, rLit := c.isLiteralExpr(left), c.isLiteralExpr(right)
-	if !lLit && rLit {
-		lt := c.checkExpr(left, expected)
-		c.checkExpr(right, lt)
-		return lt
-	}
+	first, second = left, right
 	if lLit && !rLit {
-		rt := c.checkExpr(right, expected)
-		c.checkExpr(left, rt)
-		return rt
+		first, second = right, left
 	}
-	lt := c.checkExpr(left, expected)
-	c.checkExpr(right, expected)
-	return lt
+	t1 = c.checkExpr(first, expected)
+	if afterFirst != nil {
+		afterFirst(first, t1)
+	}
+	secondExp := expected
+	if lLit != rLit {
+		secondExp = t1
+	}
+	t2 = c.checkExpr(second, secondExp)
+	return first, second, t1, t2
 }
 
 func targetRoot(target Expr) (Expr, bool) {
@@ -1312,24 +1321,14 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 }
 
 func (c *checker) checkSelectNoExpected(left, right Expr) *Type {
-	lLit, rLit := c.isLiteralExpr(left), c.isLiteralExpr(right)
-	first, second := left, right
-	secondIsLit := rLit
-	if lLit && !rLit {
-		first, second = right, left
-		secondIsLit = true
-	}
-	t1 := c.checkExpr(first, nil)
-	firstPlace := isPlace(first, &c.stats.placeVisits)
-	if t1.IsNoCopy() && firstPlace {
-		pos := exprPos(first)
-		failf("E6003: cannot copy non-value place at %d:%d", pos.Line, pos.Col)
-	}
-	var secondExp *Type
-	if secondIsLit {
-		secondExp = t1
-	}
-	t2 := c.checkExpr(second, secondExp)
+	var firstPlace bool
+	first, second, t1, t2 := c.checkPairWith(left, right, nil, func(first Expr, t1 *Type) {
+		firstPlace = isPlace(first, &c.stats.placeVisits)
+		if t1.IsNoCopy() && firstPlace {
+			pos := exprPos(first)
+			failf("E6003: cannot copy non-value place at %d:%d", pos.Line, pos.Col)
+		}
+	})
 	secondPlace := isPlace(second, &c.stats.placeVisits)
 	if t2.IsNoCopy() && secondPlace {
 		pos := exprPos(second)
