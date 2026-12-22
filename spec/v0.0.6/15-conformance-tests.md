@@ -5,7 +5,7 @@ the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
 
 A test of several modules is a directory `<name>` in the place of the file: its main module is `main.chi`, with the header, and the
-other modules lie beside it and have none.
+other modules lie beside it and have no header.
 
 **15.2** Each test is one program that begins with header comments, before
 any code. Header lines count toward line numbers. Tests are written in the

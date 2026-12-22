@@ -29,7 +29,7 @@ pub fn total(a: i64, b: i64) -> i64 {
 ```
 
 Rejected: `import "score"`, `import game.score`, `import score, level` and `import score as s` (E2001, at the string, the `.`, the
-`,` and the `as`), an `import` after a declaration that is none (E2001 at `import`), and `score.total(3, 4)` in a file without
+`,` and the `as`), an `import` that stands after a declaration of another kind (E2001 at `import`), and `score.total(3, 4)` in a file without
 `import score` (E2002, 3.2).
 
 **23.2** Finding the file. The directory must have an entry whose name is, byte for byte, the name of the module followed by
@@ -203,8 +203,8 @@ A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64
 **23.14** Commands. `build`, `run`, `check` and the interpreter take the main module and find the others.
 
 - Where section 12 or 18.1 forbids that an output or a record is the source, this holds for the file of every module. All files are read
-  (23.3) before any output or record is created or changed; if an output or a record is then the file of a module other than
-  the main one, that is a usage error, found before the errors of phase 4.
+  (23.3) before any output or record is created or changed. Then an output or a record that is the file of a module other than
+  the main one is a usage error, found before the errors of phase 4.
 - The hash of a record (18.2) is the SHA-256 of this text: one line for each module in the order of 23.3, with the SHA-256 of the
   bytes of its file in 64 lower-case hexadecimal digits, for every module but the main one then a space and its name, and an LF.
 - `chidoli fmt` works on the one file that it is given and opens no import. So it needs no other file to be there, reports only errors of this
