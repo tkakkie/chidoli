@@ -1481,6 +1481,25 @@ func (g *structGen) emitBlockStmts(scope []rVar, depth, count int, hasRet bool, 
 	return scope
 }
 
+func (g *structGen) taggedArms(t genType) []genCase {
+	switch t.kind {
+	case gkUnion:
+		u := g.unions[t.unionIdx]
+		arms := make([]genCase, len(u.cases))
+		for i, c := range u.cases {
+			arms[i] = genCase{name: u.name + "." + c.name, hasPayload: c.hasPayload, payload: c.payload}
+		}
+		return arms
+	case gkOption:
+		return []genCase{{name: "Some", hasPayload: true, payload: *t.elem}, {name: "None"}}
+	case gkResult:
+		return []genCase{{name: "Ok", hasPayload: true, payload: *t.elem}, {name: "Err", hasPayload: true, payload: *t.errTyp}}
+	default:
+		unhandledKind("taggedArms", t.kind)
+		return nil
+	}
+}
+
 func (g *structGen) emitUseValue(expr string, t genType, ind string) {
 	switch t.kind {
 	case gkPrim:
@@ -1491,32 +1510,36 @@ func (g *structGen) emitUseValue(expr string, t genType, ind string) {
 		f := g.structs[t.structIdx].fields[0]
 		g.emitUseValue(expr+"."+f.name, f.typ, ind)
 	case gkUnion, gkOption, gkResult:
-		vn := g.freshVar()
-		g.wf("%slet %s: %s = %s\n", ind, vn, g.typeName(t), t.placeAsValue(expr, g.structs, g.unions...))
-		g.wf("%sprint(1)\n", ind)
+		g.wf("%smatch %s {\n", ind, t.placeAsValue(expr, g.structs, g.unions...))
+		armInd, bodyInd := ind+"    ", ind+"        "
+		for idx, arm := range g.taggedArms(t) {
+			if !arm.hasPayload {
+				g.wf("%s%s {\n%sprint(%d)\n%s}\n", armInd, arm.name, bodyInd, idx, armInd)
+				continue
+			}
+			vn := g.freshVar()
+			g.wf("%s%s(%s) {\n%sprint(%d)\n", armInd, arm.name, vn, bodyInd, idx)
+			g.emitUseValue(vn, arm.payload, bodyInd)
+			g.wf("%s}\n", armInd)
+		}
+		g.wf("%s}\n", ind)
 	default:
 		unhandledKind("emitUseValue", t.kind)
 	}
 }
 
 func (g *structGen) emitMatchStmt(scope []rVar, target genType, scrutinee, ind string, depth int, hasRet bool, retTyp genType) {
-	var arms []genCase
 	switch target.kind {
 	case gkUnion:
 		g.cov[covMatchUnion]++
-		u := g.unions[target.unionIdx]
-		for _, c := range u.cases {
-			arms = append(arms, genCase{name: u.name + "." + c.name, hasPayload: c.hasPayload, payload: c.payload})
-		}
 	case gkOption:
 		g.cov[covMatchOption]++
-		arms = []genCase{{name: "Some", hasPayload: true, payload: *target.elem}, {name: "None"}}
 	case gkResult:
 		g.cov[covMatchResult]++
-		arms = []genCase{{name: "Ok", hasPayload: true, payload: *target.elem}, {name: "Err", hasPayload: true, payload: *target.errTyp}}
 	default:
 		unhandledKind("emitMatchStmt", target.kind)
 	}
+	arms := g.taggedArms(target)
 	if g.rng.chance(1, 2) {
 		for l, r := 0, len(arms)-1; l < r; l, r = l+1, r-1 {
 			arms[l], arms[r] = arms[r], arms[l]

@@ -758,6 +758,42 @@ func TestViewsWalkerSiblingFields(t *testing.T) {
 	}
 }
 
+func TestEmitUseValueNestedPayload(t *testing.T) {
+	t.Parallel()
+	i32T := genType{kind: gkPrim, prim: intPrims[2]}
+	u0 := genUnion{
+		name: "U0",
+		cases: []genCase{
+			{name: "A", hasPayload: true, payload: i32T},
+			{name: "B"},
+		},
+	}
+	optU0 := genType{kind: gkOption, elem: &genType{kind: gkUnion, unionIdx: 0}}
+	g := &structGen{unions: []genUnion{u0}}
+	g.emitUseValue("p", optU0, "")
+	got := g.buf.String()
+	want := "match p {\n" +
+		"    Some(v1) {\n" +
+		"        print(0)\n" +
+		"        match v1 {\n" +
+		"            U0.A(v2) {\n" +
+		"                print(0)\n" +
+		"                print(v2)\n" +
+		"            }\n" +
+		"            U0.B {\n" +
+		"                print(1)\n" +
+		"            }\n" +
+		"        }\n" +
+		"    }\n" +
+		"    None {\n" +
+		"        print(1)\n" +
+		"    }\n" +
+		"}\n"
+	if got != want {
+		t.Fatalf("emitUseValue(Option[U0]) =\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func containsStr(xs []string, want string) bool {
 	for _, x := range xs {
 		if x == want {

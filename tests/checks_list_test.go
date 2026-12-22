@@ -164,6 +164,93 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:7:16: bounds check\n",
 		},
 		{
+			// Rule 12.10 point 2: R0201 omitted for s[i], t[i], l[i] in 0..x.len,
+			// listed when the upper bound is another slice, string, or list's .len.
+			name: "rule_12_10/r0201_point2_slice_list_str_len",
+			src: "fn check_views(s: ref []i32, other: ref []i32, t: ref str, other_str: ref str) {\n" +
+				"    for i in 0..s.len {\n" +
+				"        print(s[i])\n" +
+				"    }\n" +
+				"    for i in 0..other.len {\n" +
+				"        print(s[i])\n" +
+				"    }\n" +
+				"    for i in 0..t.len {\n" +
+				"        print(t[i])\n" +
+				"    }\n" +
+				"    for i in 0..other_str.len {\n" +
+				"        print(t[i])\n" +
+				"    }\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    arena a(128) {\n" +
+				"        let s: []i32 = alloc_zeroed(mut a, 2)\n" +
+				"        var l: List[i32] = alloc_list(mut a, 2)\n" +
+				"        var l2: List[i32] = alloc_list(mut a, 2)\n" +
+				"        check_views(s, s, \"hi\", \"hi\")\n" +
+				"        for i in 0..l.len {\n" +
+				"            print(l[i])\n" +
+				"        }\n" +
+				"        for i in 0..l2.len {\n" +
+				"            print(l[i])\n" +
+				"        }\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:6:16: bounds check\n" +
+				"a.chi:12:16: bounds check\n" +
+				"a.chi:26:20: bounds check\n",
+		},
+		{
+			// Rule 12.10 point 2: R0201 omitted for l[i] in 0..l.len when l is not
+			// passed as mut in the loop body, listed when clear(mut l) is in the body.
+			name: "rule_12_10/r0201_point2_list_changes",
+			src: "fn main() {\n" +
+				"    arena a(128) {\n" +
+				"        var l: List[i32] = alloc_list(mut a, 2)\n" +
+				"        for i in 0..l.len {\n" +
+				"            print(l[i])\n" +
+				"        }\n" +
+				"        for i in 0..l.len {\n" +
+				"            print(l[i])\n" +
+				"            clear(mut l)\n" +
+				"        }\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:8:20: bounds check\n",
+		},
+		{
+			// Rule 12.10 point 4, 11.2: R0103 omitted for wrapping_shl(x, 7) on u8,
+			// listed at wrapping_shl for wrapping_shl(x, 8).
+			name: "rule_12_10/r0103_wrapping_shl_proof_vs_listed",
+			src: "fn main() {\n" +
+				"    let x: u8 = 1\n" +
+				"    print(wrapping_shl(x, 7))\n" +
+				"    print(wrapping_shl(x, 8))\n" +
+				"}\n",
+			want: "a.chi:4:11: shift check\n",
+		},
+		{
+			// Rule 12.10 point 2: R0201 omitted for s[i] in 0..s.len when p.rows is
+			// passed as a slice parameter, listed for p.rows[i] in 0..p.rows.len.
+			name: "rule_12_10/r0201_point2_pool_rows",
+			src: "fn show(s: ref []i64) {\n" +
+				"    for i in 0..s.len {\n" +
+				"        print(s[i])\n" +
+				"    }\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    arena world(64) {\n" +
+				"        var p: Pool[i64] = alloc_pool(mut world, 2)\n" +
+				"        show(p.rows)\n" +
+				"        for i in 0..p.rows.len {\n" +
+				"            print(p.rows[i])\n" +
+				"        }\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:12:25: bounds check\n",
+		},
+		{
 			// Rule 12.10: program with no remaining checks produces no output.
 			name: "rule_12_10/no_checks",
 			src: "fn main() {\n" +
