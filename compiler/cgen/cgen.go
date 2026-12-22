@@ -144,6 +144,7 @@ type generator struct {
 	columnSliceCount                              int
 	columnHelpers                                 map[columnHelper]bool
 	columnTables                                  map[check.Type]bool
+	columnLayouts                                 map[check.Type][]columnLayout
 	pendingColumns                                []columnHelper
 	hasHandle                                     bool
 	constants                                     map[check.Constant]string
@@ -734,7 +735,6 @@ func (g *generator) paramType(mode lexer.Kind, t check.Type) string {
 const functionPrefix = "static __attribute__((used)) "
 const noinlineAttribute = "__attribute__((noinline)) "
 const noinlinePrefix = functionPrefix + noinlineAttribute
-const constAttribute = "__attribute__((const)) "
 
 // StackRetryDefinition returns the symbol and non-inline definition for a
 // generated function, or an empty symbol if line is not a definition.
@@ -746,7 +746,6 @@ func StackRetryDefinition(line string) (string, string) {
 		return "", line
 	}
 	tail = strings.TrimPrefix(tail, noinlineAttribute)
-	tail = strings.TrimPrefix(tail, constAttribute)
 	tail, inline := strings.CutPrefix(tail, "inline ")
 	head, _, _ := strings.Cut(tail, "(")
 	if inline {

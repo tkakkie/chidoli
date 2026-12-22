@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -43,13 +44,15 @@ fn main() {
 }
 
 func TestColumnAccessCSize(t *testing.T) {
-	const fields, few, many = 512, 2, 48
+	const fields, few, many = 4096, 2, 48
 	var record strings.Builder
 	record.WriteString("struct Wide {\n")
+	types := [...]string{"u8", "u16", "u32", "u8", "u64"}
 	for i := range fields {
-		fmt.Fprintf(&record, "    f%d: u8\n", i)
+		fmt.Fprintf(&record, "    f%d: %s\n", i, types[i%len(types)])
 	}
 	record.WriteString("}\n\n")
+	empty := len(translateConstantData(t, "fn main() {}\n"))
 
 	for _, tc := range []struct {
 		name, sequence string
@@ -57,7 +60,7 @@ func TestColumnAccessCSize(t *testing.T) {
 	}{
 		{"array element", "[2]", func(int) string { return "ps[0] = ps[1]" }},
 		{"slice element", "[]", func(int) string { return "ps[0] = ps[1]" }},
-		{"slice field", "[]", func(int) string { return "ps[0].f511 = 0" }},
+		{"slice field", "[]", func(int) string { return fmt.Sprintf("ps[0].f%d = 0", fields-1) }},
 		{"distinct slice fields", "[]", func(i int) string { return fmt.Sprintf("ps[0].f%d = 0", fields-1-i) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,10 +72,65 @@ func TestColumnAccessCSize(t *testing.T) {
 					fmt.Fprintln(&source, "    "+tc.statement(i))
 				}
 				source.WriteString("}\n\nfn main() {}\n")
-				return len(translateConstantData(t, source.String()))
+				code := translateConstantData(t, source.String())
+				// The declarations dominate source size. This bound catches
+				// quadratic growth in the number of fields. It does not measure
+				// the C generated for one access.
+				if growth := len(code) - empty; growth > 25*source.Len() {
+					t.Errorf("C grew by %d bytes for %d source bytes", growth, source.Len())
+				}
+				if tc.name == "slice field" || tc.name == "distinct slice fields" {
+					if strings.Contains(code, "_fields[] = {") {
+						t.Error("direct slice field access emitted a whole-row layout table")
+					}
+				}
+				return len(code)
 			}
 			if growth := size(many) - size(few); growth > 1024*(many-few) {
 				t.Errorf("%d additional accesses grew the C by %d bytes", many-few, growth)
+			}
+		})
+	}
+}
+
+func TestColumnTransferInlineLimit(t *testing.T) {
+	for _, fields := range []int{16, 17} {
+		t.Run(fmt.Sprint(fields), func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString("struct Row {\n")
+			for i := range fields {
+				fmt.Fprintf(&source, "    f%d: u8\n", i)
+			}
+			source.WriteString(`}
+
+fn update_array(rows: mut soa [3]Row) {
+    rows[2] = rows[1]
+}
+
+fn update_slice(rows: mut soa []Row) {
+    rows[2] = rows[1]
+}
+
+fn main() {}
+`)
+			code := translateConstantData(t, source.String())
+			for _, sequence := range []string{"soa", "cols"} {
+				for _, op := range []string{"read", "write"} {
+					pattern := fmt.Sprintf(`(?m)^(.*)void chd_%s_[0-9]+_%s\([^\n]*\) \{\n([^}]*)`, sequence, op)
+					definition := regexp.MustCompile(pattern).FindStringSubmatch(code)
+					if definition == nil {
+						t.Errorf("missing %s %s helper", sequence, op)
+						continue
+					}
+					wantInline := fields == 16
+					if got := strings.HasSuffix(definition[1], "inline "); got != wantInline {
+						t.Errorf("%s %s helper inline = %t, want %t", sequence, op, got, wantInline)
+					}
+					loop := fmt.Sprintf("for (int f = 0; f < %d; ++f)", fields)
+					if got := strings.Contains(definition[2], loop); got != !wantInline {
+						t.Errorf("%s %s helper has %d-field loop = %t, want %t", sequence, op, fields, got, !wantInline)
+					}
+				}
 			}
 		})
 	}
