@@ -139,7 +139,7 @@ anchored at the first byte of:
 - E1006: the `/*`.
 - E1008: the opening `"` of a literal that is not closed, otherwise the `\`.
 
-Section 3 gives the anchor of syntax errors. For the rest:
+Syntax errors: section 3. The others:
 
 | Code | Anchor (with 23.12) |
 | --- | --- |
@@ -196,7 +196,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes, with 23.13:
+**13.4** Compile error codes (also 23.13, 24.10):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -275,7 +275,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7 and 23.13. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7, 23.13, 24.10. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).

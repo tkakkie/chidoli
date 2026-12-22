@@ -209,7 +209,7 @@ A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64
   bytes of its file in 64 lower-case hexadecimal digits, for every module but the main one then a space and its name, and an LF.
 - `chidoli fmt` works on the one file that it is given and opens no import. So it needs no other file to be there, reports only errors of this
   file, and does not count modules; the limits of 12.6 are those of this file.
-- In the lines of 12.11, a type is written as the file of the position names it: `soa [8]shapes.Point`.
+- In the lines of 12.11, the element type of a column array is written with its module, unless that is the main one: `soa [8]shapes.Point`.
 
 Accepted: `chidoli fmt main.chi` with `import lost` and no such file. Rejected: `chidoli build main.chi -o score.chi` with
 `import score` (a usage error, and `score.chi` is unchanged).

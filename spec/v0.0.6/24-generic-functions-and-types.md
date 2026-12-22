@@ -1,0 +1,180 @@
+# 24. Generic functions and types
+
+**24.1** Declarations. A function, a struct and a union can have **type parameters**, in brackets after its name; it is
+then **generic**. In its declaration, the body of a function included, a type parameter is a name of a type. It is written as a
+type name (4.1, **E3004**), in an expression it is in the wrong role (E3005) as the name of a struct is, and it is no predeclared name (2.6), no top-level declaration of the file (4.2) and no other type parameter of
+the declaration (**E3002**, at the type parameter).
+
+Every type parameter of a function stands in the type of one of its parameters, in brackets too; otherwise error **E4031**, at the
+type parameter. `main` has none: with type parameters it is E3006 (4.7).
+
+Accepted:
+
+```text
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+union Tree[T] {
+    Leaf
+    Node(T)
+}
+
+fn swap[A, B](p: ref Pair[A, B]) -> Pair[B, A] {
+    return Pair{first: copy(p.second), second: copy(p.first)}
+}
+
+fn main() {
+    let p = swap(Pair{first: 1, second: true})
+    assert(p.first)
+    print(p.second)
+}
+```
+
+Rejected: `fn make[T]() -> Option[T] {` (E4031 at `T`), `struct Box[t] {` (E3004), `struct Box[T, T] {` and `struct Box[i32] {` (E3002),
+`struct Box[] {` (E2001 at `]`), `type Id[T] = distinct i64` and `extern "f" fn f[T](x: i64)` (E2001 at the `[`).
+
+**24.2** Types. The name of a generic struct or union in a type has as many **type arguments** in brackets as it has type parameters;
+no other name but those of 3.15 has any. Otherwise error **E4032**, at the name. A type argument is a value type
+(**E4020**). Two such types are the same if they have the same declaration and the same type arguments. What another section says of a struct
+or a union, its size (5.5) and whether it is an explicit-copy type (5.7) for example, holds for the declaration with the type arguments
+in the place of the type parameters.
+
+A type parameter is a value type, and an explicit-copy type, but no struct, so `soa []T` is E4020 (21.1). So is each type that contains one, as 5.4 says "contain": `Option[T]`,
+`Pair[i32, T]`, but not `Handle[T]`.
+
+Accepted: `let p: Pair[i32, f32] = Pair{first: 1, second: 2.0}`, `var bodies: Pool[Pair[u8, u8]] = alloc_pool(mut a, 4)`,
+`let o: Option[Tree[i64]] = None`.
+Rejected: `let p: Pair = q`, `let p: Pair[i32] = q` and, with a struct `Point`, `let p: Point[i32] = q` (E4032 at the name),
+`fn f(p: ref Pair[str, i32]) {` (E4020 at `str`).
+
+**24.3** The body. A generic declaration is checked once, where it stands, for all types alike. A type parameter is a type different
+from every other, of which nothing is known. So a value of it can be stored, passed, returned, put into a list or a pool and copied with
+`copy`, and that is all: every other use is the error that a value of a wrong type has there, such as E4002 for an operator, `==` too,
+E4001 for `print`, E4005 for a field, E4014 for a conversion.
+
+`zeroed()` and `alloc_zeroed` for a type that contains a type parameter are error **E4020**, at their name.
+
+Accepted, prints `3` and `9`:
+
+```text
+fn value_or[T](o: Option[T], other: T) -> T {
+    match o {
+        Some(v) {
+            return copy(v)
+        }
+        None {
+            return copy(other)
+        }
+    }
+}
+
+fn main() {
+    let none: Option[u8] = None
+    print(value_or(none, 3))
+    print(value_or(Some(9), 1))
+}
+```
+
+Rejected in a function with the type parameter `T` and `a, b: T`: `let c = a` (E6001), `a == b` (E4002), `print(a)` (E4001), `a.x`
+(E4005), `var t: [4]T = zeroed()` (E4020).
+
+**24.4** Type arguments of a call, a literal and a case are never written; they follow from the values. In a call of a
+generic function:
+
+1. An argument is **open** if it is a literal expression (6.1), `None`, `Some(x)` with an open `x`, or an array literal with only open
+   elements, `[]` too, possibly in parentheses.
+2. The arguments are typed in this order: those that are not open; those that are open and contain neither `None` nor `[]`; the others.
+   Each time, from left to right.
+3. An argument whose parameter type has only settled type parameters, or none, has that type, with the settled types in it, as its
+   expected type. It is then checked as in 6.19 and 6.20.
+4. Any other argument is typed without an expected type. The parameter type is laid over the type of the argument: where
+   a type parameter stands that is not settled, what is found there **settles** it; everything else must be the same. If not, that is
+   **E4001** at the argument. For a parameter `ref []P` or `mut []P`, the type of an array, a list or `b.rows` (6.20) is taken as a slice of its elements.
+5. The result has the result type with the settled types in it.
+
+A type that would settle a type parameter and is no value type is error **E4020** at the argument, which has no E6003 then (as in 5.14). An argument with
+an error, or with an unknown type (13.3), leaves its type parameters unknown, and what depends on them has no error. These steps
+settle types alone: values are evaluated from left to right (6.17), and the expected type of a call never settles anything.
+
+Accepted, with `b: u8`, `o: Option[u8]` and `value_or` of 24.3: `value_or(o, 1)` and `value_or(Some(1), b)` (a `u8` each),
+`value_or(None, 1)` (an `i64`), `value_or(None, b)`.
+Rejected: `value_or(None, None)` (E4009 at the first `None`), `value_or(o, true)` (E4001 at `true`), `value_or(b, b)` (E4001 at the first
+`b`), `let n: i32 = value_or(Some(1), 2)` (E4001 at `value_or`), `value_or(o, "x")` (E4001 at `"x"`), and `keep("x")` with
+`fn keep[T](v: T) -> T` (E4020 at `"x"`).
+
+**24.5** Literals and cases. A struct literal and a `case_value` are written with the name alone: `Pair{first: a, second: b}`,
+`Tree.Node(1)`. With an expected type that is a type of this declaration, its type arguments are taken. With another expected type,
+that is error **E4001** at the name, a wrong shape (13.3). With none, its fields or its payload settle the type parameters as the arguments of a
+call for parameters without a mode do; one that is not settled then is error **E4009**, at the name, and also a wrong shape if no field or
+payload names it. A pattern has no type arguments either: `Tree.Node(v)` stands for that case of the type after `match`.
+
+Accepted: `let a = Tree.Node(1)` (a `Tree[i64]`), `let b: Tree[u8] = Tree.Leaf`.
+Rejected: `let a = Tree.Leaf` (E4009 at `Tree`), `let a: i64 = Tree.Leaf` (E4001 at `Tree`),
+`let a: Pair[u8, u8] = Pair{first: 1, second: true}` (E4001 at `true`).
+
+**24.6** Uses. A generic function or type with type arguments that contain no type parameter is a **use** of it. A program has
+the uses that its text outside generic declarations calls or names, also in functions that are never called, and those that the bodies, fields and payloads of these
+uses call or name with their types put in. Each use has one **origin**: the first place, in the order of the program (23.3), outside generic
+declarations that leads to it, at the name in the call, literal, case or type.
+
+A type that stands outside generic declarations, or that an expression there has, is checked as always. If a type inside a generic
+declaration makes it too large or too deep (5.6), the error is where its name, or the literal, call or case that gives it, stands. For 5.4, a
+type argument counts as contained in a type if the declaration contains its type parameter.
+
+In the bodies of uses of functions, only what depends on the types is checked again: the limits of 5.6 (E4012) and the cost of the frame
+(E4019), each reported at the origin of the use. What exceeds a limit whatever the types are is reported in the declaration, as
+always. A program has at most 65,536 uses; one more is **E9001**, at the origin of the first use that is one too many, where the uses count in the
+order of their origins. A column array type that only a use gives stands, for 12.6, at the origin.
+
+All this belongs to phase 7 (13.3), of which one error is reported: E4033 (24.7) before these, then the one whose origin comes first, with the
+lower code if there are two, then the column limit.
+
+Accepted: a generic function that nothing calls, with any body that 24.3 accepts. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
+`return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`).
+
+**24.7** No growing chain. Take an arrow from a type parameter `A` to a type parameter `B`, if in the declaration of `A` a use of the
+declaration of `B` is called or named whose type argument for `B` contains `A`, inside a `Handle` too. The arrow **grows** if that argument is not
+`A` alone. If a circle of arrows has one that grows, that is error **E4033**: at the name, in its declaration, of the first
+declaration, in the order of the program, whose type parameters are in such a circle; once for each group of declarations
+connected by such circles. For a circle of types alone it is an error of phase 4, and 17 treats it as it does E4011; for one with a function it is of
+phase 7, and only the first one is reported.
+
+So each program has finitely many uses, and this is seen without counting them.
+
+Accepted: `fn walk[T](t: ref Tree[T], n: i64)` that calls `walk(t, n - 1)`. Rejected: `fn deep[T](v: T, n: i64)` whose body has
+`deep(Some(copy(v)), n - 1)` (E4033 at `deep`), and `struct Chain[T] {` with a field `next: Handle[Chain[Option[T]]]` (E4033 at `Chain`).
+
+**24.8** Lists of `check`. In a generic declaration, what depends on the types is listed for its uses:
+
+- `copy` of a type that contains a type parameter (12.7): one line with the size of the largest copy of all uses, and none if there is no
+  use.
+- `--checks` (12.10): as for any function, one line for a place, whatever the types and however many uses there are.
+- `--layout` (12.11): a generic struct or union has a group for each use, all at the place of its declaration, in the order of their
+  origins, and in one origin in the order in which the types are written in full, compared by bytes. The name is written with its type arguments:
+  `Pair[i32, f32]`. A type in brackets is written as in a program, with one space after each `,` and no other, lengths as decimal numbers, and
+  a declared type of a module other than the main one with its module: `Pair[level.Tile, i32]`.
+
+Accepted, `chidoli check --layout a.chi` with `Pair` declared at line 1 and used as `Pair[u8, u32]` writes
+`a.chi:1:8: struct Pair[u8, u32]: size 8, alignment 4, padding 3` and the lines of its two fields.
+
+**24.9** Translation to C. Each use of a function is a C function of its own, and each use of a type a C type; the declaration alone gives
+no C. Their C names begin with `chdg_`, followed by a number that is different for each use, then `_` and the name of 14.2. Everything
+that 11 and 14 say of a function, its cost, its checks and its frame, holds for each use.
+
+A stop (13.2) in the body of a generic function is reported there, without its types.
+
+**24.10** Codes and help texts, beside 13.4 and 13.5. The anchors are in the rules.
+
+| Code | Rule | Meaning |
+| --- | --- | --- |
+| E4031 | 24.1 | Type parameter that the parameters do not have |
+| E4032 | 24.2 | Wrong number of type arguments |
+| E4033 | 24.7 | Generic declarations that need ever new types |
+
+| Trigger | Code | Help |
+| --- | --- | --- |
+| `(` directly after the `]` of an index, as in `f[i32](x)` | E2001 | A call has no types in brackets; they follow from the arguments. |
+| An operator, `print` or a field for a value whose type is a type parameter | E4002, E4001, E4005 | The function must hold for every `T`, so it can only store, pass, return and copy a `T`. |
+| `zeroed()`, `alloc_zeroed` for a type with a type parameter | E4020 | Use `None`, or `alloc_filled` with a value. |
