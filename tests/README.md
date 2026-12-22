@@ -29,7 +29,8 @@ build say `--no-cache` themselves.
   includes the generated rule 12.6 limit tests in `limits_test.go` when at
   least one test of a `12/` section is listed, the `chidoli
   check` limit tests in `limits_test.go` when such a test and `check` are both
-  listed, the `chidoli check` tests in `check_test.go` when
+  listed, the limit of columns (12.6) in `limits_columns_test.go` when tests of
+  `v0.0.5/12/` and `v0.0.5/21/` are listed as well, the `chidoli check` tests in `check_test.go` when
   `compiler/conformance.txt` lists `check`, and the `chidoli fmt` /
   `fmt --check` tests in `fmt_test.go` for each version whose `<version>/16/`
   is listed in `compiler/conformance.txt`. The tests of records in `replay_test.go`
