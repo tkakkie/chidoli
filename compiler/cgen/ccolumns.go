@@ -132,6 +132,11 @@ type columnHelper struct {
 	op       columnOperation
 }
 
+func (h columnHelper) inlineTransfer(fieldCount int) bool {
+	// Four fields cover the vector types and keep the inline body small.
+	return fieldCount <= 4 && (h.op == columnRead || h.op == columnWrite)
+}
+
 func (g *generator) useColumnHelper(t check.Type, op columnOperation) string {
 	helper := columnHelper{t, op}
 	if g.columnHelpers == nil {
@@ -154,7 +159,7 @@ func (g *generator) emitColumnHelpers(costs map[string]int64) {
 		t := helper.sequence
 		name := g.cType(t)
 		table := name + "_fields"
-		if !g.columnTables[t] {
+		if !helper.inlineTransfer(g.program.FieldCount(t.Elem())) && !g.columnTables[t] {
 			g.columnTables[t] = true
 			g.emitColumnTable(t, table)
 		}
@@ -196,7 +201,9 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	count := g.program.FieldCount(t.Elem())
 	const attributes = "static __attribute__((used)) __attribute__((noinline))"
 	if h.op == columnOffset {
-		fmt.Fprintf(g.code, "%s int64_t %s(int64_t len, int field) {\n", attributes, symbol)
+		// Only the length, field index and an immutable table determine the
+		// offset. The C compiler can move loop-invariant calls out of loops.
+		fmt.Fprintf(g.code, "%s __attribute__((const)) int64_t %s(int64_t len, int field) {\n", attributes, symbol)
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
 		fmt.Fprintf(g.code, "for (int f = 0; f < field; ++f) {\noffset = chd_align_up(offset, %s[f].align) + len * %s[f].size;\n}\n", table, table)
 		fmt.Fprintf(g.code, "return chd_align_up(offset, field == %d ? _Alignof(%s) : %s[field].align);\n}\n", count, row, table)
@@ -205,13 +212,21 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 
 	slice := t.Kind() == check.SliceKind
 	baseType, valueType := sequence, "const "+row
+	if slice || h.op == columnRead {
+		baseType = "const " + baseType
+	}
+	if h.op == columnRead {
+		valueType = row
+	}
+	if h.inlineTransfer(count) {
+		fmt.Fprintf(g.code, "static __attribute__((used)) inline void %s(%s *base, %s *value, int64_t i) {\n", symbol, baseType, valueType)
+		g.emitInlineColumnTransfer(h)
+		return
+	}
 	base := "(unsigned char *)(void *)base"
 	length, offset := fmt.Sprint(t.Length()), table+"[f].offset"
 	if slice {
 		base, length, offset = "base->p", "base->len", "offset"
-	}
-	if slice || h.op == columnRead {
-		baseType = "const " + baseType
 	}
 	index := ", int64_t i"
 	if h.op == columnFill {
@@ -219,7 +234,7 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	}
 	valueBytes := "(const unsigned char *)(const void *)value"
 	if h.op == columnRead {
-		valueType, valueBytes = row, "(unsigned char *)(void *)value"
+		valueBytes = "(unsigned char *)(void *)value"
 		if !slice {
 			base = "(const unsigned char *)(const void *)base"
 		}
@@ -248,4 +263,34 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 		fmt.Fprintln(g.code, "offset += base->len * size;")
 	}
 	fmt.Fprintln(g.code, "}\n}")
+}
+
+func (g *generator) emitInlineColumnTransfer(h columnHelper) {
+	t := h.sequence
+	elem := t.Elem()
+	count := g.program.FieldCount(elem)
+	p := cPlace{sequence: t, designator: "(*base)", index: "i"}
+	slice := t.Kind() == check.SliceKind
+	if slice && count > 1 {
+		fmt.Fprintln(g.code, "int64_t offset = 0;")
+	}
+	for i := range count {
+		field, ft := g.program.Field(elem, i)
+		offset := "0"
+		if slice && i != 0 {
+			fmt.Fprintf(g.code, "offset = chd_align_up(offset, _Alignof(%s));\n", g.cType(ft))
+			offset = "offset"
+		}
+		entry := g.columnEntry(p, field, ft, offset)
+		member := cLvalue("value->" + fieldName(elem, field))
+		if h.op == columnRead {
+			fmt.Fprintln(g.code, member.store(entry.load()))
+		} else {
+			fmt.Fprintln(g.code, entry.store(member.load()))
+		}
+		if slice && i+1 < count {
+			fmt.Fprintf(g.code, "offset += base->len * (int64_t)sizeof(%s);\n", g.cType(ft))
+		}
+	}
+	fmt.Fprintln(g.code, "}")
 }

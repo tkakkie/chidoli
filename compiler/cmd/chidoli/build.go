@@ -655,15 +655,22 @@ func writeStackRetry(source, retry string, marked map[string]bool) (err error) {
 		if err != nil && err != io.EOF {
 			return err
 		}
-		// Match a definition emitted by cgen.signature. Declarations end
-		// with a semicolon, and wrapper definitions are never in marked.
-		const signature = "static __attribute__((used)) __attribute__((noinline)) "
-		if tail, ok := strings.CutPrefix(line, signature); ok && strings.HasSuffix(tail, ") {\n") {
+		// Match user and column helper definitions. Declarations end with
+		// a semicolon, and wrapper definitions are never in marked.
+		const used = "static __attribute__((used)) "
+		const noinline = "__attribute__((noinline)) "
+		if tail, ok := strings.CutPrefix(line, used); ok && strings.HasSuffix(tail, ") {\n") {
+			tail = strings.TrimPrefix(tail, noinline)
+			tail = strings.TrimPrefix(tail, "__attribute__((const)) ")
+			tail, inline := strings.CutPrefix(tail, "inline ")
 			head, _, _ := strings.Cut(tail, "(")
 			name := head[strings.LastIndexByte(head, ' ')+1:]
 			if marked[name] {
 				if _, err := writer.WriteString("CHD_STACK_UNOPTIMIZED "); err != nil {
 					return err
+				}
+				if inline {
+					line = used + noinline + tail
 				}
 				delete(marked, name)
 			}
