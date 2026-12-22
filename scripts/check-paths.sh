@@ -70,8 +70,11 @@ fi
 # otherwise inbox files may only be added. Lowercase filters exclude, so any
 # other change (delete, type change, ...) is listed.
 if [[ "$branch" == spec/* ]]; then
-  modified=$(git diff --name-only --no-renames --diff-filter=am "$merge_base" -- inbox/questions/
-             git diff --name-only --no-renames --diff-filter=a "$merge_base" -- inbox/change-requests/)
+  # One assignment each: a substitution has the status of its last command
+  # only, so a failure of the first git diff would go unseen (#587).
+  modified=$(git diff --name-only --no-renames --diff-filter=am "$merge_base" -- inbox/questions/)
+  requests=$(git diff --name-only --no-renames --diff-filter=a "$merge_base" -- inbox/change-requests/)
+  modified="$modified"$'\n'"$requests"
 else
   modified=$(git diff --name-only --no-renames --diff-filter=a "$merge_base" -- inbox/)
 fi

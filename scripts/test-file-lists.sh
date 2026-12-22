@@ -7,7 +7,7 @@
 # in any bash, where no file can be written (a file size limit of 0, with
 # SIGXFSZ ignored). The test first checks that a here-string really fails
 # there, so it never passes without testing anything. Run by
-# scripts/test-scripts.sh.
+# scripts/test-scripts.sh. Also tests the inbox check of check-paths.sh (#587).
 # Usage: scripts/test-file-lists.sh
 set -euo pipefail
 export LC_ALL=C
@@ -184,5 +184,47 @@ out=$(plain "$g" "$src/check-paths.sh" spec/x main)
 [ "$(status_of "$out")" = 1 ] && [ "$(refused "$out" spec/x)" = '[t]ests/a.md' ] &&
   ok "check-paths.sh reads a path with a space or a pattern as it is" ||
   bad "check-paths.sh reads a path with a space or a pattern as it is (status $(status_of "$out"))"
+
+
+# The inbox check of a spec/ branch asks git twice. A failure of either call
+# must stop the script, and a change that either lists must be refused (#587).
+b="$tmp/inbox"
+mkdir -p "$b/inbox/questions" "$b/inbox/change-requests" "$tmp/git-fails"
+git -C "$b" init -q -b main .
+echo x > "$b/inbox/questions/a.md"
+echo x > "$b/inbox/change-requests/b.md"
+in_b() { git -C "$b" -c user.name=t -c user.email=t@example.com "$@"; }
+in_b add -A
+in_b commit -q -m base
+# inbox_case <branch> <file> <change|delete>: that branch, from main.
+inbox_case() {
+  in_b checkout -q -b "$1" main
+  if [ "$3" = delete ]; then rm "$b/$2"; else echo y > "$b/$2"; fi
+  in_b commit -q -a -m "$3"
+}
+inbox_case answer inbox/questions/a.md change
+printf '%s\n' '#!/bin/sh' 'for a; do [ "$a" != "$FAIL_ON" ] || exit 42; done' \
+  "exec '$(command -v git)' \"\$@\"" > "$tmp/git-fails/git"
+chmod +x "$tmp/git-fails/git"
+for sh in "${shells[@]}"; do
+  v=$(version "$sh")
+  for dir in none inbox/questions/ inbox/change-requests/; do
+    want=42; [ "$dir" != none ] || want=0
+    out=$(FAIL_ON="$dir" PATH="$tmp/git-fails:$PATH" plain "$b" "$sh" "$src/check-paths.sh" spec/x main)
+    [ "$(status_of "$out")" = "$want" ] &&
+      ok "$v: check-paths.sh ends with $want when git fails on: $dir" ||
+      bad "$v: check-paths.sh ends with $want when git fails on: $dir (status $(status_of "$out"))"
+  done
+done
+inbox_case gone inbox/questions/a.md delete
+out=$(plain "$b" "$src/check-paths.sh" spec/x main)
+[ "$(status_of "$out")" = 1 ] && [ "$(last_line "$out")" = inbox/questions/a.md ] &&
+  ok "check-paths.sh refuses a deleted question on a spec/ branch" ||
+  bad "check-paths.sh refuses a deleted question on a spec/ branch (status $(status_of "$out"))"
+inbox_case request inbox/change-requests/b.md change
+out=$(plain "$b" "$src/check-paths.sh" spec/x main)
+[ "$(status_of "$out")" = 1 ] && [ "$(last_line "$out")" = inbox/change-requests/b.md ] &&
+  ok "check-paths.sh refuses a changed change request on a spec/ branch" ||
+  bad "check-paths.sh refuses a changed change request on a spec/ branch (status $(status_of "$out"))"
 
 exit $failed
