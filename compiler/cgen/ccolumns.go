@@ -184,7 +184,8 @@ type columnHelper struct {
 }
 
 func (h columnHelper) inlineTransfer(fieldCount int) bool {
-	// Inline up to 16 fields to avoid a layout-table walk while keeping helper bodies small.
+	// 16 is a chosen round number that keeps inline helper bodies small
+	// while avoiding a layout-table walk. Tests cover both sides of the limit.
 	return fieldCount <= 16 && (h.op == columnRead || h.op == columnWrite)
 }
 

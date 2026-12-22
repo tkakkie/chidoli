@@ -74,7 +74,8 @@ func TestColumnAccessCSize(t *testing.T) {
 				source.WriteString("}\n\nfn main() {}\n")
 				code := translateConstantData(t, source.String())
 				// The declarations dominate source size. This bound catches
-				// quadratic growth in the number of fields.
+				// quadratic growth in the number of fields. It does not measure
+				// the C generated for one access.
 				if growth := len(code) - empty; growth > 25*source.Len() {
 					t.Errorf("C grew by %d bytes for %d source bytes", growth, source.Len())
 				}

@@ -280,6 +280,9 @@ func TestColumnTransfersAtInlineLimit(t *testing.T) {
 				name  string
 				scale int64
 			}{{"u8", 1}, {"u16", 1 << 8}, {"u8", 1}, {"u32", 1 << 16}, {"u64", 1 << 32}}
+			updatedValue := func(i int) int64 {
+				return 2*types[i%len(types)].scale + int64(100+i)
+			}
 			for i := range fields {
 				fmt.Fprintf(&source, "    f%d: %s\n", i, types[i%len(types)].name)
 			}
@@ -295,12 +298,13 @@ func TestColumnTransfersAtInlineLimit(t *testing.T) {
 			for _, rows := range []string{"fixed", "dynamic"} {
 				for i := range fields {
 					fmt.Fprintf(&source, "        assert(%s[2].f%d == initial.f%d)\n", rows, i, i)
-					updated := 2*types[i%len(types)].scale + int64(100+i)
-					fmt.Fprintf(&source, "        %s[1].f%d = %d\n", rows, i, updated)
+					fmt.Fprintf(&source, "        %s[1].f%d = %d\n", rows, i, updatedValue(i))
 				}
 				fmt.Fprintf(&source, "        %s[2] = %s[1]\n", rows, rows)
 				fmt.Fprintf(&source, "        let %s_row = %s[2]\n", rows, rows)
 				for i := range fields {
+					fmt.Fprintf(&source, "        assert(%s[0].f%d == initial.f%d)\n", rows, i, i)
+					fmt.Fprintf(&source, "        assert(%s[2].f%d == %d)\n", rows, i, updatedValue(i))
 					fmt.Fprintf(&source, "        assert(%s[2].f%d == %s[1].f%d)\n", rows, i, rows, i)
 					fmt.Fprintf(&source, "        assert(%s_row.f%d == %s[2].f%d)\n", rows, i, rows, i)
 				}
