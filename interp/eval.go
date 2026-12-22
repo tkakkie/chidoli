@@ -9,11 +9,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"weak"
 )
 
 const (
 	StackBudget int64 = 64 * 1024 * 1024
 	ArenaBudget int64 = 1024 * 1024 * 1024
+
+	// arenaTrackPoolMinCap is the smallest pool capacity an arena tracks to
+	// clear its tables on close. Smaller pools have small tables and are
+	// collected with the value that refers to them, so skipping them avoids
+	// growing arenaObj.pools when many small pools are made in one arena.
+	arenaTrackPoolMinCap int64 = 256
 )
 
 type arenaObj struct {
@@ -21,7 +28,9 @@ type arenaObj struct {
 	used     int64
 	closed   bool
 	mem      *memObj
-	pools    []*poolObj
+	// Weak pointers let out-of-scope pools be collected while the arena is
+	// open, while still clearing tables of live pools when the arena closes.
+	pools []weak.Pointer[poolObj]
 }
 
 type wordState = uint8
@@ -488,8 +497,8 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 		capacity: n,
 		initGen:  initGen,
 	}
-	if n > 0 {
-		ar.pools = append(ar.pools, p)
+	if n >= arenaTrackPoolMinCap {
+		ar.pools = append(ar.pools, weak.Make(p))
 	}
 	return p
 }
