@@ -93,6 +93,14 @@ func (ev *evaluator) closeLastArena() {
 	ev.openArenas[last] = nil
 	ev.openArenas = ev.openArenas[:last]
 	ar.closed = true
+	for _, wp := range ar.pools {
+		if p := wp.Value(); p != nil {
+			p.slots = nil
+			p.rowToSlot = nil
+			p.freeStack = nil
+		}
+	}
+	ar.pools = nil
 	if ar.mem != nil && ar.mem.buf != nil {
 		buf := ar.mem.buf
 		ar.mem.buf = nil
