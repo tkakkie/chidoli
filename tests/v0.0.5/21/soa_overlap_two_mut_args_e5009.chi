@@ -1,4 +1,4 @@
-// rule: 21.4, 8.7
+// rule: 21.4, 8.7, 13.3
 // expect: compile-error E5009 line 17 column 14
 struct Pair {
     x: f32

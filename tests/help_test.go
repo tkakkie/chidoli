@@ -80,6 +80,7 @@ var helpDueEntries = map[string]bool{
 	// E2001: .. inside an index (a[1..3])
 	"03/slice_range_index.chi": true,
 	// E2001: what is E2001 by 3.22 (21.7)
+	"02/keyword_soa_as_local.chi":      true,
 	"03/soa_expr_array_lit_e2001.chi":  true,
 	"03/soa_struct_decl_e2001.chi":     true,
 	"03/soa_type_double_soa_e2001.chi": true,
@@ -173,7 +174,6 @@ var helpNotDueEntries = map[string]bool{
 	"02/keyword_extern_as_field.chi":             true,
 	"02/keyword_match_as_case.chi":               true,
 	"02/keyword_match_as_local.chi":              true,
-	"02/keyword_soa_as_local.chi":                true,
 	"02/keyword_type_as_fn_name.chi":             true,
 	"02/keyword_type_as_loop_var.chi":            true,
 	"02/keyword_union_as_payload.chi":            true,
@@ -358,10 +358,30 @@ func lineTextAt(src []byte, line, col int) (string, string, bool) {
 
 func leadingIdent(s string) string {
 	i := 0
-	for i < len(s) && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+	for i < len(s) && isIdentByte(s[i]) {
 		i++
 	}
 	return s[:i]
+}
+
+// containsWord reports whether src contains word as a whole identifier word.
+func containsWord(src []byte, word string) bool {
+	w := []byte(word)
+	for off := 0; off < len(src); {
+		i := bytes.Index(src[off:], w)
+		if i < 0 {
+			return false
+		}
+		pos := off + i
+		beforeOK := pos == 0 || !isIdentByte(src[pos-1])
+		afterPos := pos + len(w)
+		afterOK := afterPos == len(src) || !isIdentByte(src[afterPos])
+		if beforeOK && afterOK {
+			return true
+		}
+		off = pos + 1
+	}
+	return false
 }
 
 // startsWithIntLiteral reports whether s begins with a Chidoli integer literal
@@ -470,7 +490,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 			return helpNotDue
 		}
 	case "E4001":
-		if !startsWithIntLiteral(rest) && !bytes.Contains(src, []byte("is_utf8")) && !bytes.Contains(src, []byte("copy_string")) && !bytes.Contains(src, []byte("soa ")) {
+		if !startsWithIntLiteral(rest) && !bytes.Contains(src, []byte("is_utf8")) && !bytes.Contains(src, []byte("copy_string")) && !containsWord(src, "soa") {
 			return helpNotDue
 		}
 	case "E4002":
@@ -482,7 +502,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if strings.HasPrefix(trimmed, "extern ") {
 			return helpDue
 		}
-		if (strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ")) && !bytes.Contains(src, []byte("soa ")) {
+		if (strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ")) && !containsWord(src, "soa") {
 			return helpNotDue
 		}
 	case "E5008":
@@ -732,6 +752,8 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"int_before_range", "fn main() {\n    for i in 1..n {}\n}\n", expectedError{code: "E4001", line: 2, column: 14}, helpUnclassified},
 		{"float_literal", "fn main() {\n    let x: i32 = 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
 		{"neg_float_with_space", "fn main() {\n    let x: i32 = - 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
+		{"soa_newline_e4001", "fn main() {\n    let a: soa\n        [2]P = b\n}\n", expectedError{code: "E4001", line: 3, column: 16}, helpUnclassified},
+		{"soa_newline_e4020", "fn main() {\n    let a: soa\n        [2]i32 = zeroed()\n}\n", expectedError{code: "E4020", line: 2, column: 12}, helpUnclassified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
