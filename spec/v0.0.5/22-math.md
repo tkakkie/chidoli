@@ -23,7 +23,9 @@ in constant expressions (6.9). In particular:
    one of its operands has a negative sign, and positive otherwise: `-0.0 * 2.0`
    and `0.0 / -2.0` are `-0.0`, and so is `1.0 / -inf`. A result other than zero
    that rounds to zero keeps the sign of the exact result, and a conversion
-   between `f32` and `f64` keeps the sign of a zero. Unary `-` changes the sign
+   between `f32` and `f64` keeps the sign of a zero. A float literal with a folded
+   sign (6.3) is negative, also when it rounds to zero: `-0.0` is `-0.0`. An integer
+   converted to `f32` or `f64` (6.14) is `0.0` for `0`. Unary `-` changes the sign
    and nothing else, so `-x` is not `0.0 - x`. Subnormal values are kept, as
    operands and as results; none is replaced by zero.
 4. **No stops.** A result is an infinity with its sign if the exact result,
@@ -133,20 +135,25 @@ Rejected, with `a, b: Vec2` and `c: Vec3`: `a * b`, `a * c`, `a / b`, `1.0 / a`,
 follow it too, in its single pass and in the order of its pairs, with these
 changes:
 
-- An expected vector type of the whole is not passed on to the operands. Any
-  other expected type is passed on as 6.2 says.
-- When the operand typed first (6.2) is a vector, and it is not the right operand
-  of `/`, the other operand has the required expected type `f32`, whatever the
-  expected type of the whole is. A literal expression takes this type too.
-- When the operand typed second is a vector and the first is not, the first must
-  be an `f32`; otherwise that is E4001 at the first. It was typed before the
-  vector was seen, and nothing is inferred backwards.
+- An expected vector type of the whole is not passed on to the operands. It is
+  checked against the result instead: E4001 at the first token of the whole
+  expression, unless an operand has an error or an unknown type (13.3). Any
+  other expected type is passed on, and checked at the operands, as 6.2 says.
+- When the operand typed first (6.2) is a vector without an error, and it is not
+  the right operand of `/`, the other operand is typed by itself, not as its
+  partner (step 1 of 6.1 does not apply), with the required expected type `f32`,
+  whatever the expected type of the whole is. A literal expression takes this
+  type too. A vector that is E4001 against a required expected type (6.2) leaves
+  the other operand an unknown expected type (13.3).
+- When the operand typed second is a vector and the first is not, a first operand
+  with an error or an unknown type gives no further error (13.3). Otherwise the
+  first must be an `f32`, or that is E4001 at it; it was typed before the vector
+  was seen, and nothing is inferred backwards. If the expected type of the whole
+  is required and is no vector type, the vector is then E4001 at its first token,
+  as an operand typed second that differs from it.
 - Two vectors, or a vector as the right operand of `/`, are E4002 at the
   operator, and that is the only error: an operand not typed yet then has an
   unknown expected type (13.3), so `1 / a` is E4002 only.
-- When an operand is a vector, or the expected type of the whole is a vector
-  type, a required expected type is checked against the result, not at the
-  operands: E4001 at the first token of the whole expression.
 
 In `a *= s` and `a /= s`, the place `a` is the operand typed first. A place `s` of
 the type `f32` makes no vector operator: `s *= a` is E4001 at `a` (7.3).
@@ -154,9 +161,11 @@ the type `f32` makes no vector operator: `s *= a` is E4001 at `a` (7.3).
 Accepted, with `a: Vec2` and `s: f32`: `a * 2.0`, `-0.5 * a`, `a / sqrt(2.0)`, `s * a`,
 `let v: Vec2 = s * a`.
 Rejected: `a * 2` (E4001 at `2`), `a * n` and `n * a` with `n: f64` (E4001 at `n`),
-`sqrt(2.0) * a` (E4001 at `sqrt`: its argument is typed first and is an `f64`;
+`sqrt(2.0) * a` (E4001 at `sqrt`: it is typed first, with no expected type, and is an `f64`;
 write `a * sqrt(2.0)`), `let v: Vec2 = zeroed() * 2.0` (E4009 at `zeroed`),
-`let v: Vec3 = a * 2.0` and `let v: Vec2 = s * s` (E4001 at the first token after `=`).
+`let v: Vec3 = a * 2.0` and `let v: Vec2 = s * s` (E4001 at the first token after `=`),
+`let v: Vec2 = s * 1` (E4001 at `1` only), `let x: f32 = s * a` and
+`let x: i32 = 2.0 * a` (E4001 at `a`), `let x: i32 = s * a` (E4001 at `s` only).
 
 **22.5** Functions. These built-ins (10.1) join those of section 10:
 
@@ -208,6 +217,8 @@ A swizzle is a value and not a place, also when `v` is a place:
   returns (6.20).
 - The place that it uses (8.7) is `v`, as for `.len`, and `v` must be initialized (8.1).
 - In a constant expression it is E7002, like a field access (6.9).
+- In the cost of 11.3 it counts as an expression of its own type, and a place `v`
+  before it as the receiver of a `.field`.
 
 Accepted, prints `2`, `1` and `3`:
 
@@ -232,4 +243,4 @@ Rejected, with `var v: Vec3`, `a: Vec2` and `fn turn(v: mut Vec2)`: `a.xz` and
 | `a * b` with two vectors | E4002 | Write `dot(a, b)` for the dot product, or multiply the components one by one. |
 | `a / b` or `s / b` with a vector `b` | E4002 | Divide the components one by one. |
 | `Vec2(1.0, 0.0)`, and the same with `Vec3` or `Vec4` | E3005 | Name the components: `Vec2{x: 1.0, y: 0.0}`. |
-| A swizzle that is assigned or passed as `mut` | E5008 | A swizzle is a value. Assign the fields one by one. |
+| A target or `mut` argument whose chain contains a swizzle (22.6) | E5008 | A swizzle is a value. Assign the fields one by one. |
