@@ -1,8 +1,8 @@
 # Review tiers and workflow reviews
 
-This says who reviews a change, by risk, with which model, when round 2
-runs, and how the workflow is reviewed. The limits in
-[Reviews](workflow.md#reviews) apply.
+Who reviews a change, by risk, with which model, when round 2 runs, and
+how the workflow is reviewed. Limits:
+[Reviews](workflow.md#reviews).
 
 ## Who reviews
 
@@ -56,19 +56,23 @@ orchestrating session (not the tier-H subagent, which reads only the diff)
 breaks what they protect and sees them fail:
 
 1. It lists the rules and limits the changed tests are for, from the
-   specification and the description, so that a missing test shows up too.
+   specification and the description, so a missing test shows up too.
 2. It sees the tests pass.
 3. For each rule or side of a limit, it puts one fault into a scratch copy
    of the program under test: it removes the check, moves the limit by one
    or leaves out the cleanup. A test meant for the rule must fail, for that
    reason.
 
+In round 1, the session also reads each added or changed `run` or `stop`
+program that the compiler does not run yet for compile errors, above all
+copies (9), initialization (8) and borrows (8.7); its answer says it did.
+
 A fault that no such test notices is a blocking finding if a program shows
 that it breaks the rule; it names the rule and the test, never `compiler/`
 code. Faults are never committed. What nothing implements yet is checked in
 round 1 of the pull request that brings it. On `spec/` and `human/`, the
 reviewer names the faults and judges the results; Claude Code only applies
-them. The answer comment has one line before its `Tally:` lines:
+them. The answer has a line before its `Tally:` lines:
 
 ```text
 Faults: 12 tried, 11 noticed, 1 not (finding 2); later: 8.7
@@ -125,8 +129,8 @@ other. If the move comes once round 2 has started or the rounds have
 ended, no round is left: the pull request gets `needs-human`, and the
 reviews the new tier adds, including a round 2 the new tier would have run
 with another model, are recorded as not run (see above).
-A reviewer added within H counts as a move up. A move down is never made
-during review.
+A reviewer added within H counts as a move up. Never move down during
+review.
 
 ## Blocking or not
 
@@ -150,7 +154,7 @@ after the freeze, and
 settles them before the version is accepted, except for those that the
 codebase review defers.
 
-Each `found-in-review` issue names where it came from on its first line:
+Each `found-in-review` issue names its origin on its first line:
 `Source: #<pull request>, round <n>, <reviewer>` (or `freeze review`,
 `codebase review #<issue>, part <letter>`, `Copilot`, `CI of main`).
 
@@ -171,8 +175,8 @@ The answers add up to the findings. `alone` counts the findings whose
 underlying problem no other reviewer of that round named, in whatever class.
 Each line of a round with two or more reviewers has it, those added by a move
 up included, and each of an `extra review`, which is compared with the
-earlier rounds and other extra reviews of the same change. The command sees
-only one comment, so Claude Code makes the comparison. Reviewers are `codex`, `claude-code
+earlier rounds and other extra reviews of the same change. Claude Code
+makes the comparison. Reviewers are `codex`, `claude-code
 session`, `claude-code subagent` and `antigravity`; `high` may follow the
 model; a missing review run later has `extra review` for `round <n>`. Only
 `as-app.sh <token> -- comment <number> <file>` posts them, in no
@@ -183,7 +187,7 @@ other form.
 **When.** At the end of an orchestration session, before the digest, if no
 issue (open or closed) opened by the App has a title starting with
 "Workflow review ", or the
-newest is more than 30 days old, or a version was frozen or accepted after
+newest is over 30 days old, or a version was frozen or accepted after
 it.
 
 **What.** Since the previous review (or from the start):
@@ -204,12 +208,12 @@ it.
 - CI time of completed, not skipped tests, first job's start to last's end,
   against [Keeping CI fast](workflow.md#keeping-ci-fast).
 
-Only the App's own comments and Copilot's are read, never other people's.
+Only the App's and Copilot's comments are read.
 Missing data is reported as missing, not estimated.
 
 **Output.** One issue, "Workflow review <date>", with no milestone, labeled
 `needs-human` and `ready-for-human`, in *Needs human* and in the digest. It
-gives the figures, what they show (such as a reviewer that keeps finding
+gives the figures, what they show (such as a reviewer that finds
 nothing) and the proposed changes, written out. A
 `human/` pull request is opened only when the maintainer asks for it on the
 digest.
