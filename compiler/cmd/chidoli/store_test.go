@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"hash"
 	"io"
@@ -83,7 +84,7 @@ func resultEntries(t *testing.T, dir string, n int) []string {
 	t.Helper()
 	paths, err := filepath.Glob(dir + "/result-*")
 	if err != nil || len(paths) != n {
-		t.Fatalf("entries %v, %v, want %d", paths, err, n)
+		t.Fatalf("found %d results, want %d (glob error: %v)", len(paths), n, err)
 	}
 	return paths
 }
@@ -456,13 +457,121 @@ func TestResultLimit(t *testing.T) {
 		t.Fatal("expected hit")
 	}
 	interrupts(nil).withResults(true, func(root *os.Root) {
-		if !makeRoom(root, next.name(), 1<<30-39, resultLimit) {
+		if !makeRoom(root, next.name(), 1<<30-39) {
 			t.Fatal("could not make room")
 		}
 	})
 	paths := resultEntries(t, dir, 1)
 	if filepath.Base(paths[0]) != old.name() {
 		t.Fatal("most recently used entry evicted")
+	}
+}
+
+func TestResultCountLimit(t *testing.T) {
+	dir := setupResults(t)
+	paths := seedResultLimit(t, dir, 2000)
+	next := resultKey{}
+	image := next.capture(testFile(t, "next", "new binary", 0700))
+	next.publish(image, nil)
+
+	resultEntries(t, dir, 2000)
+	checkAbsent(t, paths[0])
+	if _, err := os.Stat(paths[1]); err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, filepath.Join(dir, next.name()), string(image))
+}
+
+func TestResultCountLimitLegacy(t *testing.T) {
+	dir := setupResults(t)
+	paths := seedResultLimit(t, dir, 2100)
+	unsafe := filepath.Join(dir, (resultKey{0xff}).name())
+	if err := os.Symlink("missing", unsafe); err != nil {
+		t.Fatal(err)
+	}
+	next := resultKey{}
+	image := next.capture(testFile(t, "next", "new binary", 0700))
+	next.publish(image, nil)
+
+	resultEntries(t, dir, 2001) // 2,000 safe results and the symlink.
+	for _, path := range paths[:101] {
+		checkAbsent(t, path)
+	}
+	if _, err := os.Stat(paths[101]); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(unsafe); err != nil || target != "missing" {
+		t.Fatalf("unsafe entry changed: %q, %v", target, err)
+	}
+	requireFileContents(t, filepath.Join(dir, next.name()), string(image))
+}
+
+func TestResultCountLimitReplace(t *testing.T) {
+	dir := setupResults(t)
+	paths := seedResultLimit(t, dir, 1999)
+	key := resultKey{}
+	path := filepath.Join(dir, key.name())
+	key.publish(key.capture(testFile(t, "first", "old binary", 0700)), nil)
+	setResultTime(t, path, 2000)
+	image := key.capture(testFile(t, "next", "new binary", 0700))
+	key.publish(image, nil)
+
+	resultEntries(t, dir, 2000)
+	if _, err := os.Stat(paths[0]); err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, path, string(image))
+}
+
+func TestResultCountAndSizeLimits(t *testing.T) {
+	dir := setupResults(t)
+	paths := seedResultLimit(t, dir, 2000)
+	info, err := os.Stat(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fill the byte budget with a sparse second-oldest entry. Replacing
+	// the oldest entry with a larger one still leaves too many bytes.
+	if err := os.Truncate(paths[1], resultLimit-int64(len(paths)-1)*info.Size()); err != nil {
+		t.Fatal(err)
+	}
+	setResultTime(t, paths[1], 2)
+	next := resultKey{}
+	image := next.capture(testFile(t, "next", "new binary", 0700))
+	next.publish(image, nil)
+
+	resultEntries(t, dir, 1999)
+	checkAbsent(t, paths[0])
+	checkAbsent(t, paths[1])
+	if _, err := os.Stat(paths[2]); err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, filepath.Join(dir, next.name()), string(image))
+}
+
+func seedResultLimit(t *testing.T, dir string, count int) []string {
+	t.Helper()
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe := testFile(t, "image", "binary", 0700)
+	paths := make([]string, count)
+	for i := range paths {
+		var key resultKey
+		// Name order is the reverse of last-use order.
+		binary.BigEndian.PutUint64(key[:8], uint64(count-i))
+		path := filepath.Join(dir, key.name())
+		paths[i] = testFile(t, path, string(key.capture(exe)), 0600)
+		setResultTime(t, path, i+1)
+	}
+	return paths
+}
+
+func setResultTime(t *testing.T, path string, seconds int) {
+	t.Helper()
+	stamp := time.Unix(int64(seconds), 0)
+	if err := os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -545,10 +654,10 @@ func TestResultUnsafeSpace(t *testing.T) {
 		t.Fatal(err)
 	}
 	interrupts(nil).withResults(true, func(root *os.Root) {
-		if makeRoom(root, resultKey{1}.name(), resultLimit-st.Size()+1, resultLimit) {
+		if makeRoom(root, resultKey{1}.name(), resultLimit-st.Size()+1) {
 			t.Fatal("ignored hard link size")
 		}
-		if !makeRoom(root, resultKey{1}.name(), resultLimit-st.Size(), resultLimit) {
+		if !makeRoom(root, resultKey{1}.name(), resultLimit-st.Size()) {
 			t.Fatal("cannot use remaining space")
 		}
 	})
