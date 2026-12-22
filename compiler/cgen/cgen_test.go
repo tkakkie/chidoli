@@ -991,6 +991,7 @@ func parse(t *testing.T, source string) *ast.Program {
 // Arena and pool element layout must fit the runtime's alignment.
 func TestAssertLayoutAlignment(t *testing.T) {
 	var g generator
+	g.types.Reset(io.Discard)
 	g.assertLayout("element", 8, 8)
 	defer func() {
 		if got := recover(); got != "unsupported C alignment 16 for element" {

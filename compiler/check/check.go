@@ -191,6 +191,7 @@ type checker struct {
 	inDefer       bool
 	missingHelp   func() string
 	composites    map[typeKey]*checkedType
+	columnSizes   map[*ast.Struct]*[viewAlignment]columnSize
 	literals      []literalClass
 	report        func(lexer.Diagnostic)
 	afterPrepare  []func()

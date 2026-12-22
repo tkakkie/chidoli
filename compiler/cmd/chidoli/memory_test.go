@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestBuildPeakMemory(t *testing.T) {
@@ -34,14 +36,43 @@ func TestSingleDivisionChainPeakMemory(t *testing.T) {
 	checkBuildPeakMemory(t, source, 750)
 }
 
+// 12.6 and 13.3. Every individual array fits, but the file names
+// 16,777,216 columns. Checking the limit needs no per-column storage.
+func TestColumnLimitPeakMemory(t *testing.T) {
+	requirePeakMemory(t)
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "chidoli")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build chidoli: %v\n%s", err, out)
+	}
+	var source strings.Builder
+	source.WriteString(columnLimitStruct(1024))
+	source.WriteString("fn g0(\n")
+	for i := 1; i <= 16_384; i++ {
+		fmt.Fprintf(&source, "    p%d: ref soa [%d]T0,\n", i, i)
+	}
+	source.WriteString(") {}\n\nfn main() {}\n")
+	path := filepath.Join(dir, "source.chi")
+	if err := os.WriteFile(path, []byte(source.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Plain check keeps the regression test safe even without the limit.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "check", path)
+	cmd.Env = append(os.Environ(), "GOGC=100", "GOMEMLIMIT=off")
+	out, err := cmd.CombinedOutput()
+	exit, ok := err.(*exec.ExitError)
+	want := fmt.Sprintf("error[E9001] %s:1285:15: column array types exceed 262,144 columns\n", path)
+	if !ok || exit.ExitCode() != 1 || string(out) != want {
+		t.Fatalf("check: %v\n%s\nwant %s", err, out, want)
+	}
+	checkPeakMemory(t, cmd.ProcessState, 128)
+}
+
 func checkBuildPeakMemory(t *testing.T, source string, limitMiB int64) {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("skipping near-limit build")
-	}
-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
-		t.Skip("peak RSS units are known on macOS and Linux")
-	}
+	requirePeakMemory(t)
 
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "chidoli")
@@ -74,7 +105,22 @@ exit 1
 	if !ok || exit.ExitCode() != 2 || string(out) != fmt.Sprintf("usage error: C compiler %q: exit status 77\n", cc) {
 		t.Fatalf("build did not reach the C compiler stub: %v\n%s", err, out)
 	}
-	usage := cmd.ProcessState.SysUsage().(*syscall.Rusage)
+	checkPeakMemory(t, cmd.ProcessState, limitMiB)
+}
+
+func requirePeakMemory(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping compiler peak-memory test")
+	}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("peak RSS units are known on macOS and Linux")
+	}
+}
+
+func checkPeakMemory(t *testing.T, state *os.ProcessState, limitMiB int64) {
+	t.Helper()
+	usage := state.SysUsage().(*syscall.Rusage)
 	peak := int64(usage.Maxrss)
 	if runtime.GOOS == "linux" {
 		// Linux reports at least the test process's own peak, which can only raise the figure.

@@ -3,10 +3,82 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func columnLimitStruct(fields int) string {
+	var source strings.Builder
+	source.WriteString("struct T0 {\n")
+	for i := range fields {
+		fmt.Fprintf(&source, "    f%d: u8\n", i)
+	}
+	source.WriteString("}\n\n")
+	return source.String()
+}
+
+// 12.6, 12.7, 13.3 and 17.1. The fourth distinct column array of T0
+// occurs inside a field type. An unused body first names the next type.
+func TestColumnArrayLimit(t *testing.T) {
+	prefix := columnLimitStruct(65_536) + `let two = 2
+
+fn unused(
+    a: ref soa [two]T0,
+    b: ref soa [1 + 1]T0,
+    c: ref soa [1]T0,
+    d: ref soa [0]T0,
+) {}
+
+struct Wrapped {
+    cols: Option[soa [3]T0]
+}
+
+struct One {
+    value: u8
+}
+
+`
+	main := "fn main() {\n    let a: [1]u8 = zeroed()\n    let b = copy(a)\n"
+	over := "fn over() {\n    let cols: soa [0]One = zeroed()\n"
+	closeOver := "}\n\n"
+	columnError := fmt.Sprintf("error[E9001] a.chi:%d:15: column array types exceed 262,144 columns\n",
+		strings.Count(prefix, "\n")+2)
+	for _, tc := range []struct {
+		name, extra, body, wantError string
+	}{
+		{name: "exactly at limit"},
+		{name: "one over", extra: over + closeOver, wantError: columnError},
+		{name: "first excess type", extra: over + "    let more: soa [1]One = zeroed()\n" + closeOver, wantError: columnError},
+		{name: "type error takes priority", extra: over + closeOver, body: "    print(unknown)\n", wantError: "error[E3001]"},
+		{name: "flow error takes priority", extra: over + closeOver, body: "    let x: i64\n    print(x)\n", wantError: "error[E5001]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := []byte(prefix + tc.extra + main + tc.body + "}\n")
+			opts := options{source: "a.chi", checks: true, layout: tc.wantError != ""}
+			var stdout, stderr bytes.Buffer
+			code := checkSource(opts, source, &stdout, &stderr)
+			if tc.wantError == "" {
+				if code != 0 || stderr.Len() != 0 || !strings.HasSuffix(stdout.String(), ": copy of 1 bytes\n") {
+					t.Fatalf("check at limit: exit %d, stdout %q, stderr %q", code, &stdout, &stderr)
+				}
+				return
+			}
+			if code != 1 || stdout.Len() != 0 || !strings.HasPrefix(stderr.String(), tc.wantError) ||
+				strings.Count(stderr.String(), "error[") != 1 {
+				t.Fatalf("check: exit %d, stdout has %d bytes, stderr %q; want %q", code, stdout.Len(), &stderr, tc.wantError)
+			}
+			_, diagnostic, err := sourceToC(opts, source, func() (io.Writer, error) {
+				t.Fatal("opened C output for a rejected program")
+				return nil, nil
+			})
+			if err != nil || diagnostic == nil || diagnostic.Format(opts.source)+"\n" != stderr.String() {
+				t.Fatalf("translation: diagnostic %v, error %v; check reported %q", diagnostic, err, &stderr)
+			}
+		})
+	}
+}
 
 // 11.3, 14.7 and 21.8. Small field and index values count only a few
 // bytes per assignment, even when the C compiler retries without optimization.

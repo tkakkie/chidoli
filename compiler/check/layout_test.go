@@ -1,12 +1,60 @@
 package check
 
 import (
+	"fmt"
+	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
+
+// 5.6 and 21.2. Exercise all positive length residues, plus zero.
+func TestColumnArraySizeByResidue(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("struct Row {\n    first: u8\n    second: u16\n    third: u8\n    last: u64\n}\n\nfn g(\n")
+	for n := range 17 {
+		fmt.Fprintf(&source, "    p%d: ref soa [%d]Row,\n", n, n)
+	}
+	source.WriteString(") {}\n\nfn main() {}\n")
+	tree := parse(t, source.String())
+	c, diagnostic := analyze(tree)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	for n, p := range tree.Decls[1].(*ast.Function).Params {
+		layout := columnLayout{length: int64(n), align: 1}
+		for _, typ := range []string{"u8", "u16", "u8", "u64"} {
+			layout.add(primitives[typ])
+		}
+		assertLayout(t, fmt.Sprintf("soa [%d]Row", n), c.types[p.Type],
+			roundUp(layout.end, layout.align), layout.align, 2)
+	}
+}
+
+func TestColumnArraySizeOverflow(t *testing.T) {
+	const source = `struct Wide {
+    first: u64
+}
+
+fn main() {}
+`
+	c, diagnostic := analyze(parse(t, source))
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	var reported []lexer.Diagnostic
+	c.report = func(d lexer.Diagnostic) { reported = append(reported, d) }
+	at := lexer.Position{Line: 5, Column: 17}
+	row := c.records[c.names["Wide"]]
+	result := c.arrayLayout(at, math.MaxInt64, row, true)
+	want := []lexer.Diagnostic{{Position: at, Code: "E4012", Message: "type exceeds 16 MiB"}}
+	if result.size != 0 || !slices.Equal(reported, want) {
+		t.Fatalf("size %d, diagnostics %v; want size 0 and %v", result.size, reported, want)
+	}
+}
 
 // 5.5, 5.6, 5.11 and 14.3: fixed layouts do not depend on element layout.
 func TestFixedTypeLayouts(t *testing.T) {
