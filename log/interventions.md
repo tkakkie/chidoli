@@ -45,3 +45,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-22 | v0.0.5 | judgment | Confirmed the syntax of v0.0.5 (#584, all seven questions A; D30), asking that the specification define the determinism of floating-point arithmetic and the borrow, exclusivity and escape rules of structures of arrays strictly |
 | 2026-12-22 | v0.0.5 | judgment | Chose A on #583: a `human/` branch makes `needs-go.sh` and `check-paths.sh` fail closed, with regression tests; other places of the same kind are looked at in an issue of their own |
 | 2026-12-22 | v0.0.5 | judgment | Asked for Claude Opus 5.6 in place of Opus 5.5, and Sonnet 5.6 wherever Sonnet 5.5 is used |
+| 2026-12-22 | v0.0.5 | judgment | Asked for `docs/workflow.md` to name Helium in place of Hydrogen, which it has replaced in the work since 2026-12-20 |

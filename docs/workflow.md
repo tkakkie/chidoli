@@ -36,7 +36,7 @@ Model choices:
   later). The initialization checker and the exclusivity/escape
   checkers start with Astra.
 - Antigravity: Gemini 4 Neon (`gemini-4-neon-medium`); for conformance tests
-  whose cases the prompt lists, Hydrogen (`gemini-4-hydrogen-medium`), or
+  whose cases the prompt lists, Helium (`gemini-helium-medium`), or
   Neon if one correction is not enough.
 
 ## The loop for one version
