@@ -1,6 +1,7 @@
 package check
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -32,6 +33,8 @@ func TestVectorOperatorTyping(t *testing.T) {
 		{"let v: Vec2 = @zeroed() * 2.0", "E4009"},
 		{"let v: Vec3 = @a * 2.0", "E4001"},
 		{"let v: Vec2 = @s * s", "E4001"},
+		{"let v: Vec3 = @a * 2.0 + c", "E4001"},
+		{"let v: Vec2 = @s * s + a", "E4001"},
 		{"let v: Vec2 = s * @1", "E4001"},
 		{"let x: f32 = s * @a", "E4001"},
 		{"let x: i32 = 2.0 * @a", "E4001"},
@@ -103,6 +106,88 @@ fn main() {
     let x = sqrt(missing)
 }
 `, "E3002@1:8 E3002@4:4 E4001@15:18 E3001@18:18")
+}
+
+// 22.4, 22.5, 13.3 and 17.2. A doubtful operand leaves its partner
+// with an unknown expectation, which reaches the arguments of sqrt.
+func TestDoubtfulVectorOperatorPartners(t *testing.T) {
+	for _, stmt := range []string{
+		"let w = v * zeroed()",
+		"let w = v / zeroed()",
+		"let w = v * sqrt(zeroed())",
+		"let w: Vec3 = v * zeroed()",
+	} {
+		t.Run(stmt, func(t *testing.T) {
+			checkDiagnostics(t, `struct Vec2 {
+    x: f32
+}
+
+fn f(v: Vec2) {
+    `+stmt+`
+}
+
+fn main() {}
+`, "E3002@1:8")
+		})
+	}
+}
+
+// 17.2 and 22.2.
+func TestDoubtfulVectorCall(t *testing.T) {
+	checkDiagnostics(t, `struct Vec2 {
+    x: f32
+}
+
+fn main() {
+    let v = Vec2(1.0)
+}
+`, "E3002@1:8")
+}
+
+// 22.7. Check the help text as well as the error code and anchor.
+func TestVectorOperatorHelp(t *testing.T) {
+	for _, tc := range []struct{ expr, code, help string }{
+		{"a @/ b", "E4002", "Divide the components one by one."},
+		{"1.0 @/ a", "E4002", "Divide the components one by one."},
+		{"@Vec3(1.0, 0.0, 0.0)", "E3005", "Name the components: `Vec3{x: 1.0, y: 0.0, z: 0.0}`."},
+		{"a @* v", "E4002", ""},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			source, at := marked(t, `fn f(a: Vec2, b: Vec2, v: Vec3) {
+    let result = `+tc.expr+`
+}
+
+fn main() {}
+`)
+			got := Check(parse(t, source))
+			if got == nil || got.Code != tc.code || got.Position != at {
+				t.Fatalf("got %#v, want %s at %v", got, tc.code, at)
+			}
+			if tc.help == "" {
+				if strings.Contains(got.Help, "dot") {
+					t.Fatalf("unexpected dot help for different vector types: %q", got.Help)
+				}
+			} else if got.Help != tc.help {
+				t.Fatalf("got %#v, want %s at %v with help %q", got, tc.code, at, tc.help)
+			}
+		})
+	}
+}
+
+// 22.6, 8.1 and 8.7. Reading a field of the swizzled value still
+// reads the original vector place for initialization and borrow checks.
+func TestSwizzleFieldReads(t *testing.T) {
+	checkDiagnostics(t, `fn hit(x: mut f32, y: f32) {}
+
+fn overlap(v: mut Vec3) {
+    hit(mut v.x, v.yz.x)
+}
+
+fn main() {
+    var v: Vec3
+    print(v.xy.x)
+}
+`, "E5009@4:9 E5001@9:11")
 }
 
 func TestDoubtfulSwizzleTargets(t *testing.T) {

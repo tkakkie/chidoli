@@ -5,7 +5,31 @@ import (
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
+
+// 6.1, 6.2 and 13.3. Report the literal's own mismatch and suppress
+// errors that depend on the rejected expression.
+func TestLiteralExpressionDiagnosticAnchors(t *testing.T) {
+	for _, stmt := range []string{
+		"let x: bool = 2.0 + @1",
+		"print(1 == (2.0 + @1))",
+		"let y: bool = b + @1",
+	} {
+		t.Run(stmt, func(t *testing.T) {
+			source, at := marked(t, "fn f(b: bool) {\n    "+stmt+"\n}\n\nfn main() {}\n")
+			tree := parse(t, source)
+			var got []lexer.Diagnostic
+			c := newChecker(tree, func(d lexer.Diagnostic) { got = append(got, d) })
+			c.declare(tree)
+			c.bodyInfo = newBodyInfo(tree)
+			c.checkBodies(tree)
+			if len(got) != 1 || got[0].Code != "E4001" || got[0].Position != at {
+				t.Fatalf("got %+v, want only E4001 at %v", got, at)
+			}
+		})
+	}
+}
 
 func TestLiteralKindClassifications(t *testing.T) {
 	for _, test := range []struct {

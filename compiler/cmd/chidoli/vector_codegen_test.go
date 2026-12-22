@@ -2,10 +2,137 @@ package main
 
 import (
 	"bytes"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
 )
+
+// 22.1 rule 3 and 22.3. Negating positive zero flips its sign both
+// in global constants and for operands supplied at run time.
+func TestVectorNegationSignedZero(t *testing.T) {
+	t.Run("run time", func(t *testing.T) {
+		linkDir(t)
+		testFile(t, "zero.c", "static volatile float value;\nfloat get_zero(void) { return value; }\n", 0600)
+		runProgram(t, `extern "get_zero" fn get_zero() -> f32
+
+fn main() {
+    let z = get_zero()
+    let two = -Vec2{x: 1.0, y: z}
+    let three = -Vec3{x: 1.0, y: 2.0, z: z}
+    let four = -Vec4{x: 1.0, y: 2.0, z: 3.0, w: z}
+    print(two.y)
+    print(three.z)
+    print(four.w)
+}
+`, "-0\n-0\n-0\n", "", "--link", "zero.c")
+	})
+	t.Run("constant", func(t *testing.T) {
+		runProgram(t, `let two: Vec2 = zeroed()
+let three: Vec3 = zeroed()
+let four: Vec4 = zeroed()
+let neg_two = -two
+let neg_three = -three
+let neg_four = -four
+
+fn main() {
+    print(neg_two.y)
+    print(neg_three.z)
+    print(neg_four.w)
+}
+`, "-0\n-0\n-0\n", "")
+	})
+}
+
+// 22.3, 22.5 and 22.6. Cancellation exposes changes to dot's
+// grouping, and w must participate in both scaling and swizzling.
+func TestVec4RuntimeOperations(t *testing.T) {
+	runProgram(t, `fn main() {
+    let live = f32(clock_ns() + 1)
+    let a = Vec4{x: 1.0e20, y: 1.0, z: -1.0e20, w: 3.0}
+    let b = Vec4{x: live, y: live, z: live, w: live}
+    print(dot(a, b))
+    let scaled = a * (live + 1.0)
+    let ends = scaled.wx
+    print(ends.x)
+    print(ends.y == 2.0e20)
+}
+`, "3\n6\ntrue\n", "")
+}
+
+// 22.3 and 6.18. Read a scalar from the old vector before
+// writing any result components.
+func TestVectorCompoundSelfRead(t *testing.T) {
+	runProgram(t, `fn main() {
+    let live = f32(clock_ns() + 2)
+    var a = Vec2{x: live, y: 6.0}
+    a /= a.x
+    print(a.x)
+    print(a.y)
+    var v = Vec4{x: 1.0, y: live, z: 3.0, w: 4.0}
+    v *= v.y
+    print(v.x)
+    print(v.y)
+    print(v.z)
+    print(v.w)
+}
+`, "1\n3\n2\n4\n6\n8\n", "")
+}
+
+// 11.3 and 14.7. The 500 assignments count only their scalar
+// operands toward the frame cost. Check the unoptimized C frame.
+func TestVectorCompoundStackFrame(t *testing.T) {
+	stmts := strings.Repeat("    a *= s\n", 500)
+	source := "fn scale(a: mut Vec4, s: f32) {\n" +
+		stmts + "}\n\nfn scale_ref(a: mut Vec4, s: ref f32) {\n" +
+		stmts + `}
+
+fn main() {
+    var a: Vec4 = zeroed()
+    scale(mut a, 1.0)
+    scale_ref(mut a, 1.0)
+}
+`
+	tokens, d := lexer.Scan([]byte(source))
+	if d != nil {
+		t.Fatal(d.Format("vectors.chi"))
+	}
+	tree, d := parser.Parse(tokens)
+	if d != nil {
+		t.Fatal(d.Format("vectors.chi"))
+	}
+	var code bytes.Buffer
+	costs, ds, err := cgen.Translate(tree, "vectors.chi", false, &code)
+	if ds != nil || err != nil {
+		t.Fatalf("translate: %v, %v", ds, err)
+	}
+	const baseCost = 256 + 16 + 500*4
+	for _, tc := range []struct {
+		name       string
+		scalarCost int64
+	}{{"chdu_scale", 4}, {"chdu_scale_ref", 16}} {
+		if got, want := costs[tc.name], baseCost+tc.scalarCost; got != want {
+			t.Fatalf("%s frame cost = %d, want %d", tc.name, got, want)
+		}
+	}
+	dir := t.TempDir()
+	path := testFile(t, filepath.Join(dir, "vectors.c"), code.String(), 0600)
+	args := append(cCompilerFlags(false), "-O0", "-c", path, "-o", filepath.Join(dir, "vectors.o"))
+	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
+		t.Fatalf("compile: %v: %s", err, out)
+	}
+	failures, err := checkStackReports(dir, costs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, failure := range failures {
+		t.Error(failure.err)
+	}
+}
 
 // 22.1, 22.3, 22.5 and 22.8. The exact product 4097*4097 is
 // 16785409, but rounds to 16785408 in f32 before the subtraction.

@@ -16,6 +16,11 @@ func fieldName(t check.Type, name string) string {
 
 func (g *generator) vectorOperator(op lexer.Token, t check.Type, a, b string, leftVector, rightVector bool) string {
 	r := g.storage(op.Position, t, "")
+	g.vectorComponents(op, t, r, a, b, leftVector, rightVector)
+	return r
+}
+
+func (g *generator) vectorComponents(op lexer.Token, t check.Type, r, a, b string, leftVector, rightVector bool) {
 	for i := range t.VectorWidth() {
 		field, _ := g.program.Field(t, i)
 		left, right := a, b
@@ -31,7 +36,6 @@ func (g *generator) vectorOperator(op lexer.Token, t check.Type, a, b string, le
 			g.emit(op.Position, "%s.%s = %s %s %s;", r, field, left, op.Kind, right)
 		}
 	}
-	return r
 }
 
 func (g *generator) dotCode(at lexer.Position, scalar, vector check.Type, a, b string) string {

@@ -102,6 +102,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			if pass.peak.ref != 0 {
 				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
 			}
+			for width, typ := range pass.vectorUpdates {
+				if typ != "" {
+					g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
+				}
+			}
 			for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
 				for _, slot := range pass.callSlots[callee].names {
 					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
@@ -152,6 +157,7 @@ type bodyState struct {
 	next                     int
 	calls, userCalls         int
 	live, peak               placeSlots
+	vectorUpdates            [5]string
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[string]string
 	blocks                   []exitBlock
@@ -887,8 +893,18 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			t := g.program.Expression(n.Target).Type
 			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
 			if n.Op.Kind != "=" {
-				left := g.storage(n.Op.Position, t, place)
-				right = g.binaryCode(op, t, g.program.Expression(n.Value).Type, left, right)
+				if width := t.VectorWidth(); width != 0 && (op.Kind == "*" || op.Kind == "/") {
+					// The snapshot is live only after the RHS is evaluated
+					// and each component needs only its own old value.
+					g.vectorUpdates[width] = g.cType(t)
+					update := fmt.Sprintf("chd_vec_update%d", width)
+					g.emit(n.Op.Position, "%s = %s;", update, place)
+					g.vectorComponents(op, t, update, update, right, true, false)
+					right = update
+				} else {
+					left := g.storage(n.Op.Position, t, place)
+					right = g.binaryCode(op, t, g.program.Expression(n.Value).Type, left, right)
+				}
 			}
 			g.emit(at, "%s = %s;", place, right)
 			g.live = live

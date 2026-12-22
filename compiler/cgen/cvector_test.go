@@ -41,12 +41,13 @@ fn main() {
 		mul[2] != mul[6] || mul[2] != mul[9] {
 		t.Fatal("multiplication does not use the same operand and result temporaries for both components")
 	}
-	div := match(`int64_t ` + tmp + ` = chdu_pick\(\);.*?float ` + tmp + ` = chdu_factor\(\);.*?chd_vec2 ` +
-		tmp + ` = chdu_items\.e\[` + tmp + `\]; chd_vec2 ` + tmp + `; ` +
-		tmp + `\.x = ` + tmp + `\.x / ` + tmp + `; ` +
-		tmp + `\.y = ` + tmp + `\.y / ` + tmp + `; chdu_items\.e\[` + tmp + `\] = ` + tmp + `;`)
-	if div[1] != div[4] || div[1] != div[12] || div[2] != div[8] || div[2] != div[11] ||
-		div[3] != div[7] || div[3] != div[10] || div[5] != div[6] || div[5] != div[9] || div[5] != div[13] {
+	const update = `chd_vec_update2`
+	match(`chd_vec2 ` + update + `;`)
+	div := match(`int64_t ` + tmp + ` = chdu_pick\(\);.*?float ` + tmp + ` = chdu_factor\(\);.*?` +
+		update + ` = chdu_items\.e\[` + tmp + `\]; ` +
+		update + `\.x = ` + update + `\.x / ` + tmp + `; ` +
+		update + `\.y = ` + update + `\.y / ` + tmp + `; chdu_items\.e\[` + tmp + `\] = ` + update + `;`)
+	if div[1] != div[3] || div[1] != div[6] || div[2] != div[4] || div[2] != div[5] {
 		t.Fatal("compound assignment does not reuse its evaluated place, operands and result")
 	}
 	for _, fn := range []string{"pick", "factor"} {
