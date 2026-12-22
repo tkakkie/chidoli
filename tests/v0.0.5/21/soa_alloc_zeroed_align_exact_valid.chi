@@ -1,0 +1,65 @@
+// rule: 21.6, 10.5
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 0
+// end
+struct A1 {
+    a: u8
+    b: bool
+}
+
+struct A2 {
+    a: u8
+    b: u16
+}
+
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+struct A8 {
+    a: u8
+    b: i64
+    c: u8
+}
+
+fn main() {
+    let z: i64 = clock_ns()
+
+    // align 1: 1 + 6 = 7
+    arena c1(7) {
+        var pad: []u8 = alloc_zeroed(mut c1, 1)
+        var s: soa []A1 = alloc_zeroed(mut c1, z + 3)
+        pad[0] = 1
+        print(s[2].a)
+    }
+
+    // align 2: roundUp(1, 2) = 2; soa [3]A2 = 4 + 6 = 10; end = 12
+    arena c2(12) {
+        var pad: []u8 = alloc_zeroed(mut c2, 1)
+        var s: soa []A2 = alloc_zeroed(mut c2, z + 3)
+        pad[0] = 1
+        print(s[2].b)
+    }
+
+    // align 4: roundUp(1, 4) = 4; soa [3]Tile = 28; end = 32
+    arena c4(32) {
+        var pad: []u8 = alloc_zeroed(mut c4, 1)
+        var s: soa []Tile = alloc_zeroed(mut c4, z + 3)
+        pad[0] = 1
+        print(s[2].kind)
+    }
+
+    // align 8: roundUp(1, 8) = 8; soa [3]A8 = 40; end = 48
+    arena c8(48) {
+        var pad: []u8 = alloc_zeroed(mut c8, 1)
+        var s: soa []A8 = alloc_zeroed(mut c8, z + 3)
+        pad[0] = 1
+        print(s[2].b)
+    }
+}
