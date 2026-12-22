@@ -1,0 +1,141 @@
+package check
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+// 5.5, 5.6, 5.11 and 14.3: fixed layouts do not depend on element layout.
+func TestFixedTypeLayouts(t *testing.T) {
+	for i, names := range [][]string{
+		{"bool", "i8", "u8"},
+		{"i16", "u16"},
+		{"i32", "u32", "f32"},
+		{"i64", "u64", "f64"},
+	} {
+		for _, name := range names {
+			size := int64(1 << i)
+			assertLayout(t, name, primitives[name], size, size, 0)
+		}
+	}
+	c := newChecker(&ast.Program{}, nil)
+	elem := c.array(lexer.Position{}, 1, primitives["f64"])
+	assertLayout(t, "distinct f64", newDistinctType(primitives["f64"]), 8, 8, 0)
+	assertLayout(t, "str", stringType, 16, 8, 0)
+	assertLayout(t, "slice", newSliceType(elem), 16, 8, 0)
+	assertLayout(t, "list", newListType(elem), 24, 8, 0)
+	assertLayout(t, "pool", newPoolType(elem), 40, 8, 0)
+	assertLayout(t, "handle", c.handle(elem), 12, 4, 0)
+}
+
+// 5.5, 5.6 and 5.11: padding, offsets and the tag-only representation.
+func TestAggregateTypeLayouts(t *testing.T) {
+	const source = `struct Padded {
+    first: u8
+    wide: i64
+    last: [0]i64
+}
+
+struct Managed {
+    first: u8
+    pool: Pool[Padded]
+    last: u8
+}
+
+union Tagged {
+    Empty
+    Bytes([9]u8)
+    Wide(f64)
+}
+
+union TagOnly {
+    First
+    Second
+}
+
+fn main() {}
+`
+	c, diagnostic := analyze(parse(t, source))
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	padded := c.records[c.names["Padded"]]
+	managed := c.records[c.names["Managed"]]
+	assertLayout(t, "Padded", padded, 24, 8, 2)
+	assertLayout(t, "Managed", managed, 56, 8, 1)
+	if !slices.Equal(padded.fieldOffsets, []int64{0, 8, 16}) {
+		t.Errorf("Padded field offsets = %v, want [0 8 16]", padded.fieldOffsets)
+	}
+	if !slices.Equal(managed.fieldOffsets, []int64{0, 8, 48}) {
+		t.Errorf("Managed field offsets = %v, want [0 8 48]", managed.fieldOffsets)
+	}
+	zero := c.types[padded.record.Fields[2].Type]
+	assertLayout(t, "[0]i64", zero, 1, 1, 1)
+	at := lexer.Position{}
+	bytes := c.array(at, 9, primitives["u8"])
+	assertLayout(t, "[9]u8", bytes, 9, 1, 1)
+	assertLayout(t, "[3]i64", c.array(at, 3, primitives["i64"]), 24, 8, 1)
+	for _, tc := range []struct {
+		name                string
+		typ                 *checkedType
+		size, align, offset int64
+		depth               int
+	}{
+		{"Tagged", c.records[c.names["Tagged"]], 24, 8, 8, 2},
+		{"TagOnly", c.records[c.names["TagOnly"]], 4, 4, 0, 1},
+		{"Option[u8]", c.tagged(at, primitives["u8"], nil), 8, 4, 4, 1},
+		{"Result[[9]u8, f64]", c.tagged(at, bytes, primitives["f64"]), 24, 8, 8, 2},
+	} {
+		assertLayout(t, tc.name, tc.typ, tc.size, tc.align, tc.depth)
+		if tc.typ.payloadOffset != tc.offset {
+			t.Errorf("%s payload offset = %d, want %d", tc.name, tc.typ.payloadOffset, tc.offset)
+		}
+	}
+}
+
+// 5.6: arrays and tagged values accept the exact limits and reject one more.
+func TestTypeLayoutLimits(t *testing.T) {
+	var diagnostics []lexer.Diagnostic
+	c := newChecker(&ast.Program{}, func(d lexer.Diagnostic) {
+		diagnostics = append(diagnostics, d)
+	})
+	at := lexer.Position{Line: 1, Column: 2}
+	u8 := primitives["u8"]
+	assertLayout(t, "array at size limit", c.array(at, 16_777_216, u8), 16_777_216, 1, 1)
+	assertLayout(t, "oversized array", c.array(at, 16_777_217, u8), 0, 0, 0)
+	last := c.array(at, 16_777_212, u8)
+	assertLayout(t, "option at size limit", c.tagged(at, last, nil), 16_777_216, 4, 2)
+	// The unpadded size exceeds the limit by one before tail padding.
+	excess := c.array(at, 16_777_213, u8)
+	assertLayout(t, "oversized option", c.tagged(at, excess, nil), 0, 0, 0)
+	deep := u8
+	for range 999 {
+		deep = c.array(at, 1, deep)
+	}
+	array := c.array(at, 1, deep)
+	assertLayout(t, "array at depth limit", array, 1, 1, 1000)
+	assertLayout(t, "overdepth zero-length array", c.array(at, 0, array), 0, 0, 0)
+	result := c.tagged(at, u8, deep)
+	assertLayout(t, "result at depth limit", result, 8, 4, 1000)
+	assertLayout(t, "overdepth result", c.tagged(at, u8, array), 0, 0, 0)
+	want := []lexer.Diagnostic{
+		{Position: at, Code: "E4012", Message: "type exceeds 16 MiB"},
+		{Position: at, Code: "E4012", Message: "type exceeds 16 MiB"},
+		{Position: at, Code: "E4012", Message: "type depth exceeds 1,000"},
+		{Position: at, Code: "E4012", Message: "type depth exceeds 1,000"},
+	}
+	if !slices.Equal(diagnostics, want) {
+		t.Errorf("diagnostics = %+v, want %+v", diagnostics, want)
+	}
+}
+
+func assertLayout(t *testing.T, name string, typ *checkedType, size, align int64, depth int) {
+	t.Helper()
+	if typ.size != size || typ.align != align || typ.depth != depth {
+		t.Errorf("%s layout = (%d, %d, %d), want (%d, %d, %d)",
+			name, typ.size, typ.align, typ.depth, size, align, depth)
+	}
+}
