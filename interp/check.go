@@ -1637,6 +1637,8 @@ func isPlace(e Expr, visits *uint64) bool {
 			x.placeState = m
 		case *IndexExpr:
 			x.placeState = m
+		default:
+			panic(fmt.Sprintf("unexpected Expr: %T", node))
 		}
 	}
 	return res

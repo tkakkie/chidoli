@@ -135,17 +135,21 @@ func (t *Type) soaPadFor(l *soaLayout, r int64) []int64 {
 	return pad
 }
 
+func (l *soaLayout) colOffset(pad []int64, n int64, fi int) int64 {
+	off := n * l.sizePrefix[fi]
+	if pad != nil {
+		off += pad[fi]
+	}
+	return off
+}
+
 // SoaColOffset returns the byte offset of column fi in a soa [length]t layout (21.2).
 func (t *Type) SoaColOffset(length int64, fi int) int64 {
 	if length == 0 {
 		return int64(fi)
 	}
 	l := t.getSoaLayout()
-	off := length * l.sizePrefix[fi]
-	if pad := t.soaPadFor(l, length&7); pad != nil {
-		off += pad[fi]
-	}
-	return off
+	return l.colOffset(t.soaPadFor(l, length&7), length, fi)
 }
 
 func (t *Type) soaLayoutTables() int64 {
@@ -258,11 +262,7 @@ func NewSoaArrayType(elem *Type, length int64) *Type {
 		}
 	}
 	l := elem.getSoaLayout()
-	pad := elem.soaPadFor(l, length&7)
-	size := length * l.sizePrefix[len(elem.Fields)]
-	if pad != nil {
-		size += pad[len(elem.Fields)]
-	}
+	size := l.colOffset(elem.soaPadFor(l, length&7), length, len(elem.Fields))
 	return &Type{
 		Kind:  TySoaArray,
 		Elem:  elem,

@@ -571,25 +571,32 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 
 func TestSwizzleChainEvalOnceAndOrder(t *testing.T) {
 	t.Parallel()
-	// Rule 22.6: make() is evaluated once, then .wzyx -> (4,3,2,1), then .ywwx -> (3,1,1,4).
+	// Rule 22.6: make() is evaluated once, then .wzyx -> (4,3,2,1), then .ywwx -> (3,1,1,4);
+	// the same chain from a variable produces the same components.
 	src := `fn make() -> Vec4 {
     print(9)
     return Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
 }
 
 fn main() {
-    let v = make().wzyx.ywwx
-    print(v.x)
-    print(v.y)
-    print(v.z)
-    print(v.w)
+    let a = make().wzyx.ywwx
+    print(a.x)
+    print(a.y)
+    print(a.z)
+    print(a.w)
+    let v = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
+    let b = v.wzyx.ywwx
+    print(b.x)
+    print(b.y)
+    print(b.z)
+    print(b.w)
 }
 `
 	out, stop, _ := runCollect(t, src)
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
-	want := "9\n3\n1\n1\n4\n"
+	want := "9\n3\n1\n1\n4\n3\n1\n1\n4\n"
 	if out != want {
 		t.Fatalf("got %q, want %q", out, want)
 	}

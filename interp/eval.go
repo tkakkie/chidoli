@@ -433,14 +433,9 @@ func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
 	if ev.mutBorrows.count > 0 {
 		if p.soaLen > 0 {
 			l := p.typ.getSoaLayout()
-			prefix := l.sizePrefix
 			pad := p.typ.soaPadFor(l, p.soaLen&7)
 			for fi, f := range p.typ.Fields {
-				colOff := p.soaLen * prefix[fi]
-				if pad != nil {
-					colOff += pad[fi]
-				}
-				start := p.off + colOff + p.soaIndex*f.Type.Size
+				start := p.off + l.colOffset(pad, p.soaLen, fi) + p.soaIndex*f.Type.Size
 				ev.checkMutRead(borrowRec{mem: p.mem, start: start, end: start + f.Type.Size})
 			}
 			return
@@ -1052,15 +1047,10 @@ func writeVal(buf []byte, off int64, typ *Type, v Value) {
 func readSoaElem(buf []byte, baseOff int64, elem *Type, n, idx int64) Value {
 	dst := make([]byte, elem.Size)
 	l := elem.getSoaLayout()
-	prefix := l.sizePrefix
 	pad := elem.soaPadFor(l, n&7)
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
-		colOff := n * prefix[fi]
-		if pad != nil {
-			colOff += pad[fi]
-		}
-		srcOff := baseOff + colOff + idx*fSz
+		srcOff := baseOff + l.colOffset(pad, n, fi) + idx*fSz
 		copy(dst[f.Offset:f.Offset+fSz], buf[srcOff:srcOff+fSz])
 	}
 	return Value{ref: dst}
@@ -1072,15 +1062,10 @@ func writeSoaElem(buf []byte, baseOff int64, elem *Type, n, idx int64, v Value) 
 		panic(fmt.Sprintf("value of %d bytes stored as soa element of size %d", len(src), elem.Size))
 	}
 	l := elem.getSoaLayout()
-	prefix := l.sizePrefix
 	pad := elem.soaPadFor(l, n&7)
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
-		colOff := n * prefix[fi]
-		if pad != nil {
-			colOff += pad[fi]
-		}
-		dstOff := baseOff + colOff + idx*fSz
+		dstOff := baseOff + l.colOffset(pad, n, fi) + idx*fSz
 		copy(buf[dstOff:dstOff+fSz], src[f.Offset:f.Offset+fSz])
 	}
 }
@@ -1101,14 +1086,10 @@ func fillSoaColumns(dst []byte, elem *Type, n int64, v Value) {
 	}
 	src := v.bytes()
 	l := elem.getSoaLayout()
-	prefix := l.sizePrefix
 	pad := elem.soaPadFor(l, n&7)
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
-		colOff := n * prefix[fi]
-		if pad != nil {
-			colOff += pad[fi]
-		}
+		colOff := l.colOffset(pad, n, fi)
 		col := dst[colOff : colOff+n*fSz]
 		copy(col[:fSz], src[f.Offset:f.Offset+fSz])
 		repeatBytes(col, fSz)
