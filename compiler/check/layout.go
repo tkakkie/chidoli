@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -97,15 +98,48 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 }
 
 func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
-	layout := columnLayout{length: t.length, align: 1}
-	for _, field := range c.fields[t.elem.record] {
-		layout.add(c.resolveField(field.Type))
-		if layout.end > maxTypeSize {
-			break
-		}
+	record := t.elem.record
+	fields := c.fields[record]
+	if t.length == 0 {
+		c.setLayout(t, at, int64(len(fields)), 1, depth)
+		return
 	}
-	c.setLayout(t, at, roundUp(layout.end, layout.align), layout.align, depth)
+	sizes := c.columnSizes[record]
+	if sizes == nil {
+		if c.columnSizes == nil {
+			c.columnSizes = make(map[*ast.Struct]*[viewAlignment]columnSize)
+		}
+		sizes = new([viewAlignment]columnSize)
+		c.columnSizes[record] = sizes
+	}
+	residue := t.length % viewAlignment
+	size := &sizes[residue]
+	if size.payload == 0 {
+		// Adding eight rows adds a multiple of every field alignment
+		// to each column's end. Only the residue changes the padding.
+		// Use eight for residue zero to model a positive length.
+		sample := (t.length-1)%viewAlignment + 1
+		layout := columnLayout{length: sample, align: 1}
+		for _, field := range fields {
+			ft := c.resolveField(field.Type)
+			if ft.align <= 0 || viewAlignment%ft.align != 0 {
+				panic("unsupported column alignment")
+			}
+			layout.add(ft)
+			size.payload += ft.size
+		}
+		size.padding = roundUp(layout.end, layout.align) - sample*size.payload
+		size.align = layout.align
+	}
+	// Bound the product before multiplying by the requested length.
+	if t.length > (maxTypeSize-size.padding)/size.payload {
+		c.error(at, "E4012", "type exceeds 16 MiB", "")
+		return
+	}
+	c.setLayout(t, at, t.length*size.payload+size.padding, size.align, depth)
 }
+
+type columnSize struct{ payload, padding, align int64 }
 
 type columnLayout struct{ length, end, align int64 }
 
@@ -336,13 +370,7 @@ func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notic
 			kind, name.Text, typ.size, typ.align, typ.size-contentsSize)
 		groups[name.Position] = append([]Notice{{name.Position, text}}, members...)
 	}
-	first := make(map[*checkedType]ast.Type)
-	for node, t := range c.types {
-		if t.array() && t.columns && (first[t] == nil || earlier(node, first[t])) {
-			first[t] = node
-		}
-	}
-	for t, node := range first {
+	for t, node := range c.firstColumnTypes() {
 		at := node.Position()
 		var contentsSize int64
 		members := []Notice{{Position: at}}
@@ -358,4 +386,51 @@ func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notic
 		groups[at] = members
 	}
 	return groups
+}
+
+// Column array types are interned. Only types named in the source count.
+func (c *checker) firstColumnTypes() map[*checkedType]ast.Type {
+	first := make(map[*checkedType]ast.Type)
+	for node, t := range c.types {
+		if t.array() && t.columns && (first[t] == nil || earlier(node, first[t])) {
+			first[t] = node
+		}
+	}
+	return first
+}
+
+func (c *checker) columnLimit() *Diagnostics {
+	const maxColumns = 262_144
+	first := c.firstColumnTypes()
+	total := 0
+	for t := range first {
+		total += len(c.fields[t.elem.record])
+		if total > maxColumns {
+			break
+		}
+	}
+	if total <= maxColumns {
+		return nil
+	}
+	type namedColumns struct {
+		node  ast.Type
+		count int
+	}
+	types := make([]namedColumns, 0, len(first))
+	for t, node := range first {
+		types = append(types, namedColumns{node, len(c.fields[t.elem.record])})
+	}
+	sort.Slice(types, func(i, j int) bool { return earlier(types[i].node, types[j].node) })
+	total = 0
+	for _, t := range types {
+		total += t.count
+		if total > maxColumns {
+			return &Diagnostics{Diagnostic: lexer.Diagnostic{
+				Position: t.node.Position(),
+				Code:     "E9001",
+				Message:  "column array types exceed 262,144 columns",
+			}}
+		}
+	}
+	panic("column count changed")
 }

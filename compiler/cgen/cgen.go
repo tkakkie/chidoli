@@ -68,14 +68,28 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	if err != nil {
 		return costs, err
 	}
+	// Registration selects the optional runtime sections, which must
+	// precede the streamed typedefs.
 	runtime, entry := g.runtime()
-	for _, part := range []string{runtime, operationMacros, g.types.String(), g.declarations.String(), g.initializers.String(),
+	for _, part := range []string{runtime, operationMacros} {
+		if _, err := io.WriteString(out, part); err != nil {
+			return costs, err
+		}
+	}
+	g.types.Reset(out)
+	for _, t := range g.typeOrder {
+		g.emitType(t)
+	}
+	if err := g.types.Flush(); err != nil {
+		return costs, err
+	}
+	g.typeOrder = nil
+	for _, part := range []string{g.declarations.String(), g.initializers.String(),
 		"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n"} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return costs, err
 		}
 	}
-	g.types.Reset()
 	g.declarations.Reset()
 	g.initializers.Reset()
 	g.globalInit.Reset()
@@ -137,19 +151,21 @@ type generator struct {
 	fragment  [cLineLimit]byte
 	directive [32]byte
 	// Temporary names run across functions. Advance only after the final pass.
-	tempBase                                      int
-	typeNames                                     map[check.Type]string
-	arrayCount, viewCount, taggedCount            int
-	poolCount                                     int
-	columnSliceCount                              int
-	columnHelpers                                 map[columnHelper]bool
-	columnTables                                  map[check.Type]bool
-	columnLayouts                                 map[check.Type][]columnLayout
-	pendingColumns                                []columnHelper
-	hasHandle                                     bool
-	constants                                     map[check.Constant]string
-	staticBytes                                   int
-	types, declarations, initializers, globalInit strings.Builder
+	tempBase                               int
+	typeNames                              map[check.Type]string
+	arrayCount, viewCount, taggedCount     int
+	poolCount                              int
+	columnSliceCount                       int
+	columnHelpers                          map[columnHelper]bool
+	columnTables                           map[check.Type]bool
+	columnLayouts                          map[check.Type][]columnLayout
+	pendingColumns                         []columnHelper
+	hasHandle                              bool
+	constants                              map[check.Constant]string
+	staticBytes                            int
+	typeOrder                              []check.Type
+	types                                  bufio.Writer
+	declarations, initializers, globalInit strings.Builder
 }
 
 type bodyState struct {
@@ -260,7 +276,7 @@ func (g *generator) cType(t check.Type) string {
 	if name := g.typeNames[t]; name != "" {
 		return name
 	}
-	// Emit each typedef after its dependencies, visiting fields in order.
+	// Register each typedef after its dependencies, visiting fields in order.
 	type frame struct {
 		typ  check.Type
 		next int
@@ -305,7 +321,10 @@ func (g *generator) cType(t check.Type) string {
 			}
 			continue
 		}
-		g.emitType(f.typ)
+		g.typeNames[f.typ] = g.nameType(f.typ)
+		if g.code == nil {
+			g.typeOrder = append(g.typeOrder, f.typ)
+		}
 		stack = stack[:i]
 	}
 	return g.typeNames[t]
@@ -320,16 +339,26 @@ func (g *generator) assertLayout(name string, size, align int64) {
 		name, size, name, align, name)
 }
 
-func (g *generator) emitType(t check.Type) {
+func (g *generator) nameType(t check.Type) string {
 	var name string
 	// exhaustiveness: omit UnknownKind
 	switch t.Kind() {
 	case check.DistinctKind:
 		name = g.typeNames[t.Underlying()]
-		g.assertLayout(name, t.Size(), t.Align())
 	case check.UnionKind, check.OptionKind, check.ResultKind:
-		name = g.taggedType(t)
-		g.assertLayout(name, t.Size(), t.Align())
+		if g.code != nil {
+			panic("missing tagged typedef")
+		}
+		if t.Kind() == check.UnionKind {
+			name = user(t.Name())
+		} else {
+			prefix := "opt"
+			if t.Kind() == check.ResultKind {
+				prefix = "res"
+			}
+			name = fmt.Sprintf("chd_%s_%d", prefix, g.taggedCount)
+			g.taggedCount++
+		}
 	case check.StringKind:
 		name = "chd_str" // Defined and checked by the runtime.
 	case check.ArenaKind:
@@ -346,27 +375,21 @@ func (g *generator) emitType(t check.Type) {
 		}
 		name = fmt.Sprintf("chd_pool_%d", g.poolCount)
 		g.poolCount++
-		fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.typeNames[t.Elem()])
-		g.assertLayout(name, t.Size(), t.Align())
 	case check.SliceKind, check.ListKind:
-		elem := g.typeNames[t.Elem()]
 		if g.code != nil {
 			panic("missing C view typedef")
 		}
-		kind, capacity := "slice", ""
 		if t.Columns() {
 			name = fmt.Sprintf("chd_cols_%d", g.columnSliceCount)
 			g.columnSliceCount++
-			elem = "unsigned char"
-		} else if t.Kind() == check.ListKind {
-			kind, capacity = "list", " int64_t cap;"
-		}
-		if name == "" {
+		} else {
+			kind := "slice"
+			if t.Kind() == check.ListKind {
+				kind = "list"
+			}
 			name = fmt.Sprintf("chd_%s_%d", kind, g.viewCount)
 			g.viewCount++
 		}
-		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
-		g.assertLayout(name, t.Size(), t.Align())
 	case check.StructKind:
 		if width := t.VectorWidth(); width != 0 {
 			name = fmt.Sprintf("chd_vec%d", width)
@@ -376,30 +399,16 @@ func (g *generator) emitType(t check.Type) {
 			panic("missing C record typedef")
 		}
 		name = user(t.Name())
-		count := g.program.FieldCount(t)
-		fmt.Fprintf(&g.types, "typedef struct %s {\n", name)
-		for i := range count {
-			field, typ := g.program.Field(t, i)
-			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[typ], user(field))
-		}
-		fmt.Fprintf(&g.types, "} %s;\n", name)
-		g.assertLayout(name, t.Size(), t.Align())
 	case check.ArrayKind:
 		if g.code != nil {
 			panic("missing C array typedef")
 		}
+		prefix := "arr"
 		if t.Columns() {
-			name = g.columnArrayType(t)
-			break
+			prefix = "soa"
 		}
-		name = fmt.Sprintf("chd_arr_%d", g.arrayCount)
+		name = fmt.Sprintf("chd_%s_%d", prefix, g.arrayCount)
 		g.arrayCount++
-		if t.Length() == 0 {
-			fmt.Fprintf(&g.types, "typedef struct { char unused; } %s;\n", name)
-		} else {
-			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", g.typeNames[t.Elem()], t.Length(), name)
-		}
-		g.assertLayout(name, t.Size(), t.Align())
 	case check.IntegerKind:
 		prefix := ""
 		if t.Unsigned() {
@@ -420,7 +429,51 @@ func (g *generator) emitType(t check.Type) {
 	default:
 		panic("unexpected checked type")
 	}
-	g.typeNames[t] = name
+	return name
+}
+
+func (g *generator) emitType(t check.Type) {
+	name := g.typeNames[t]
+	// exhaustiveness: omit UnknownKind
+	switch t.Kind() {
+	case check.DistinctKind:
+		// The underlying primitive needs only a layout assertion.
+	case check.UnionKind, check.OptionKind, check.ResultKind:
+		g.emitTaggedType(t, name)
+	case check.PoolKind:
+		fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.typeNames[t.Elem()])
+	case check.SliceKind, check.ListKind:
+		elem, capacity := g.typeNames[t.Elem()], ""
+		if t.Columns() {
+			elem = "unsigned char"
+		} else if t.Kind() == check.ListKind {
+			capacity = " int64_t cap;"
+		}
+		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
+	case check.StructKind:
+		if t.VectorWidth() != 0 {
+			return
+		}
+		fmt.Fprintf(&g.types, "typedef struct %s {\n", name)
+		for i := range g.program.FieldCount(t) {
+			field, typ := g.program.Field(t, i)
+			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[typ], user(field))
+		}
+		fmt.Fprintf(&g.types, "} %s;\n", name)
+	case check.ArrayKind:
+		if t.Columns() {
+			g.emitColumnArrayType(t, name)
+		} else if t.Length() == 0 {
+			fmt.Fprintf(&g.types, "typedef struct { char unused; } %s;\n", name)
+		} else {
+			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", g.typeNames[t.Elem()], t.Length(), name)
+		}
+	case check.StringKind, check.ArenaKind, check.HandleKind, check.IntegerKind, check.BoolKind, check.FloatKind:
+		return
+	default:
+		panic("unexpected checked type")
+	}
+	g.assertLayout(name, t.Size(), t.Align())
 }
 
 func scalarConstant(t check.Type) bool {

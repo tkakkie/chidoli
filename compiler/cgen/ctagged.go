@@ -9,21 +9,7 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func (g *generator) taggedType(t check.Type) string {
-	if g.code != nil {
-		panic("missing tagged typedef")
-	}
-	var name string
-	if t.Kind() == check.UnionKind {
-		name = user(t.Name())
-	} else {
-		prefix := "opt"
-		if t.Kind() == check.ResultKind {
-			prefix = "res"
-		}
-		name = fmt.Sprintf("chd_%s_%d", prefix, g.taggedCount)
-		g.taggedCount++
-	}
+func (g *generator) emitTaggedType(t check.Type, name string) {
 	g.types.WriteString("typedef struct { uint32_t tag;")
 	hasPayload := false
 	for tag := range t.CaseCount() {
@@ -39,7 +25,6 @@ func (g *generator) taggedType(t check.Type) string {
 		g.types.WriteString("} u;")
 	}
 	fmt.Fprintf(&g.types, " } %s;\n", name)
-	return name
 }
 
 func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value string) string {

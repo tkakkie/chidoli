@@ -136,6 +136,9 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 			c.literals = nil
 			c.checkFlow(p)
 		}
+		if len(c.problems) == 0 {
+			return c, c.columnLimit()
+		}
 		return c, c.diagnostics(p)
 	}
 }

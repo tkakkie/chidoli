@@ -7,9 +7,7 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-func (g *generator) columnArrayType(t check.Type) string {
-	name := fmt.Sprintf("chd_soa_%d", g.arrayCount)
-	g.arrayCount++
+func (g *generator) emitColumnArrayType(t check.Type, name string) {
 	count := g.program.FieldCount(t.Elem())
 	if t.Length() == 0 {
 		fmt.Fprintf(&g.types, "typedef struct { char unused[%d]; } %s;\n", count, name)
@@ -25,8 +23,6 @@ func (g *generator) columnArrayType(t check.Type) string {
 				name, user(field), offset)
 		}
 	}
-	g.assertLayout(name, t.Size(), t.Align())
-	return name
 }
 
 func (g *generator) columnEntry(p cPlace, field string, ft check.Type, offset string) cPlace {
