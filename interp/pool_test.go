@@ -973,12 +973,20 @@ func TestPoolSlotOrderAndGenerationsPastFirstUse(t *testing.T) {
 	}
 }
 
-func TestOpenArenaDropsOutOfScopeSmallPools(t *testing.T) {
-	const (
-		poolCount = 400000
-		arenaCap  = 16 * 1024 * 1024
-	)
-	src := fmt.Sprintf(`fn main() {
+func TestOpenArenaDropsOutOfScopePools(t *testing.T) {
+	// Rule 10.10 & 20: each Pool[u8] of capacity n reserves align8(n*12) bytes
+	// for its slot table and n bytes for its rows, with the next pool starting
+	// at an 8-byte boundary. For n = 1024, both n*12 (12288) and n (1024) are
+	// multiples of 8, so each pool takes 13312 bytes in the arena.
+	const maxRetained = 8 * 1024 * 1024
+
+	cases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "below_threshold",
+			src: fmt.Sprintf(`fn main() {
     arena a(%d) {
         for i in 0..%d {
             var p: Pool[u8] = alloc_pool(mut a, 1)
@@ -987,39 +995,59 @@ func TestOpenArenaDropsOutOfScopeSmallPools(t *testing.T) {
         print(1)
     }
 }
-`, arenaCap, poolCount)
-
-	cp := mustCheck(t, src)
-	runtime.GC()
-	runtime.GC()
-	var before, atPrint runtime.MemStats
-	runtime.ReadMemStats(&before)
-
-	var writes [][]byte
-	stop := Run(cp, RunOptions{
-		VirtualClock: true,
-		WriteLine: func(b []byte) error {
-			writes = append(writes, append([]byte(nil), b...))
-			runtime.GC()
-			runtime.GC()
-			runtime.ReadMemStats(&atPrint)
-			return nil
+`, 16*1024*1024, 400000),
 		},
-	})
-	if stop != nil {
-		t.Fatalf("unexpected stop: %+v", stop)
+		{
+			name: "above_threshold",
+			src: fmt.Sprintf(`fn main() {
+    arena a(%d) {
+        for i in 0..%d {
+            var p: Pool[u8] = alloc_pool(mut a, %d)
+            for j in 0..%d {
+                let h = insert(mut p, u8(j & 255))
+            }
+        }
+        print(1)
+    }
+}
+`, 2000*(1024*12+1024), 2000, 1024, 1024),
+		},
 	}
-	if len(writes) != 1 || string(writes[0]) != "1\n" {
-		t.Fatalf("got writes=%q, want [\"1\\n\"]", writes)
-	}
-	var delta uint64
-	if atPrint.HeapAlloc > before.HeapAlloc {
-		delta = atPrint.HeapAlloc - before.HeapAlloc
-	}
-	t.Logf("open arena small pools HeapAlloc: before=%d atPrint=%d delta=%d", before.HeapAlloc, atPrint.HeapAlloc, delta)
-	const maxRetained = 8 * 1024 * 1024
-	if delta > maxRetained {
-		t.Fatalf("open arena retained out-of-scope small pools: HeapAlloc=%d (before=%d, delta=%d), want delta <= %d",
-			atPrint.HeapAlloc, before.HeapAlloc, delta, maxRetained)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := mustCheck(t, tc.src)
+			runtime.GC()
+			runtime.GC()
+			var before, atPrint runtime.MemStats
+			runtime.ReadMemStats(&before)
+
+			var writes [][]byte
+			stop := Run(cp, RunOptions{
+				VirtualClock: true,
+				WriteLine: func(b []byte) error {
+					writes = append(writes, append([]byte(nil), b...))
+					runtime.GC()
+					runtime.GC()
+					runtime.ReadMemStats(&atPrint)
+					return nil
+				},
+			})
+			if stop != nil {
+				t.Fatalf("unexpected stop: %+v", stop)
+			}
+			if len(writes) != 1 || string(writes[0]) != "1\n" {
+				t.Fatalf("got writes=%q, want [\"1\\n\"]", writes)
+			}
+			var delta uint64
+			if atPrint.HeapAlloc > before.HeapAlloc {
+				delta = atPrint.HeapAlloc - before.HeapAlloc
+			}
+			t.Logf("open arena %s HeapAlloc: before=%d atPrint=%d delta=%d", tc.name, before.HeapAlloc, atPrint.HeapAlloc, delta)
+			if delta > maxRetained {
+				t.Fatalf("open arena retained out-of-scope pools (%s): HeapAlloc=%d (before=%d, delta=%d), want delta <= %d",
+					tc.name, atPrint.HeapAlloc, before.HeapAlloc, delta, maxRetained)
+			}
+		})
 	}
 }
