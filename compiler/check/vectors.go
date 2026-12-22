@@ -35,14 +35,14 @@ func (t *checkedType) vector() bool { return t != nil && t.vectorWidth != 0 }
 
 func (c *checker) predeclareVectors() {
 	for _, t := range vectors[2:] {
-		fields := make(map[string]*ast.Member)
+		fields := make(map[string]int)
 		for i := range t.record.Fields {
 			f := &t.record.Fields[i]
-			fields[f.Name.Text] = f
+			fields[f.Name.Text] = i
 			c.fields[t.record] = append(c.fields[t.record], f)
 			c.types[f.Type] = primitives["f32"]
 		}
-		c.fieldByName[t.record] = fields
+		c.fieldIndex[t.record] = fields
 	}
 }
 

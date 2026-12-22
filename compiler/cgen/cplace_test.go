@@ -22,7 +22,8 @@ func TestCPlaceOperations(t *testing.T) {
 		}
 	}
 
-	rows := cPlace{check.PoolRowsPlace, "(*chdt_0)"}
+	rows := cPlace{kind: check.PoolRowsPlace, designator: "(*chdt_0)"}
+	column := cPlace{kind: check.ColumnElementPlace}
 	data, length := rows.rowsView()
 	if data != "(*chdt_0).rows" || length != "(int64_t)(*chdt_0).len" {
 		t.Errorf("rows view = (%q, %q)", data, length)
@@ -34,6 +35,7 @@ func TestCPlaceOperations(t *testing.T) {
 		{"rows load", func() { rows.load() }},
 		{"rows store", func() { rows.store("chdt_rhs") }},
 		{"rows address", func() { rows.address() }},
+		{"column address", func() { column.address() }},
 		{"unknown kind", func() { (cPlace{kind: check.PlaceKind(255)}).load() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,6 +46,53 @@ func TestCPlaceOperations(t *testing.T) {
 			}()
 			tc.call()
 		})
+	}
+}
+
+func TestCColumnSlicePlaces(t *testing.T) {
+	code := translateConstantData(t, `struct Tile {
+    kind: u8
+    links: [2]u16
+}
+
+fn pick() -> i64 {
+    return 0
+}
+
+fn change(link: mut u16) {}
+
+fn visit(tiles: mut soa []Tile) {
+    change(mut tiles[pick()].links[pick()])
+    tiles[1] = copy(tiles[0])
+}
+
+fn main() {
+    var fixed: soa [3]Tile = zeroed()
+    visit(mut fixed)
+}
+`)
+	for _, want := range []string{
+		"typedef struct { unsigned char *p; int64_t len; } chd_cols_",
+		"uint8_t chdu_kind[3];",
+		"chdu_links[3];",
+		"chdu_links) == 4",
+		"(unsigned char *)(void *)&chdu_fixed",
+		"{ sizeof(uint8_t), offsetof(chdu_Tile, chdu_kind), _Alignof(uint8_t) }",
+		"__attribute__((const)) int64_t chd_cols_0_offset(",
+		"chd_cols_0_offset(chdu_tiles.len, 1)",
+		"inline void chd_cols_0_read(",
+		"value->chdu_links = ((chd_arr_0 *)(void *)((*base).p + offset))[i];",
+		"inline void chd_cols_0_write(",
+		"((chd_arr_0 *)(void *)((*base).p + offset))[i] = value->chdu_links;",
+		"((chd_arr_0 *)(void *)(chdu_tiles.p + ",
+		"chd_mut[0] = &((chd_arr_0 *)(void *)(chdu_tiles.p + ",
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("missing generated C %q", want)
+		}
+	}
+	if strings.Contains(code, "(chdu_Tile *)(void *)") {
+		t.Error("generated C addresses a whole Tile in column storage")
 	}
 }
 

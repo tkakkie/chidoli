@@ -53,6 +53,9 @@ var cHandle string
 //go:embed runtime/pool.c
 var cPool string
 
+//go:embed runtime/columns.c
+var cColumns string
+
 // The ordinary run emits the preamble before the program and start, return,
 // main, signals and stack setup after it. Recording and replay add the trace
 // header, shared helpers and mode-specific helpers after the preamble. Both use
@@ -78,14 +81,17 @@ func (g *generator) runtime() (string, string) {
 		}
 	}
 	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails)
-	var handles, pools string
+	var handles, pools, columns string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
 	}
 	if g.poolCount != 0 {
 		pools = cPool
 	}
-	return preamble + trace + mode + handles + pools, cStart + finish + cReturn + main + cSignals + begin + cStack
+	if g.columnSliceCount != 0 {
+		columns = cColumns
+	}
+	return preamble + trace + mode + handles + pools + columns, cStart + finish + cReturn + main + cSignals + begin + cStack
 }
 
 func fillRuntimePlaceholder(source, placeholder, value string) string {

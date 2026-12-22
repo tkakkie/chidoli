@@ -128,6 +128,9 @@ func (p *parser) expectedWithHelp(message, help string) {
 	if at.Kind == ".." && p.indexDepth > 0 {
 		help = helpIndex
 	}
+	if at.Kind == "soa" && help == "" {
+		help = helpSoA
+	}
 	fail(at, "E2001", message, help)
 }
 
@@ -282,20 +285,29 @@ func (p *parser) member(inside bool) ast.Member {
 	return m
 }
 
+const helpSoA = "`soa` stands before an array or slice type: `soa [N]T` or `soa []T`."
+
 func (p *parser) parseType(inside bool) ast.Type {
 	// Consecutive array and slice dimensions do not increase bracket depth.
 	var root ast.Type
 	tail := &root
-	for p.peek().Kind == "[" {
+	for hasKind(p.peek().Kind, "[", "soa") {
+		var soa lexer.Position
+		if p.accept("soa") {
+			soa = p.prev().Position
+			if p.peek().Kind != "[" {
+				p.expectedWithHelp("expected [ after soa", helpSoA)
+			}
+		}
 		open := p.take()
 		if p.accept("]") {
 			p.mark(p.next-1, TightAfter)
-			slice := &ast.SliceType{At: ast.At(open.Position)}
+			slice := &ast.SliceType{At: ast.At(open.Position), SoA: soa}
 			*tail = slice
 			tail = &slice.Elem
 			continue
 		}
-		dim := &ast.ArrayType{At: ast.At(open.Position), Length: p.delimitedExpr("]")}
+		dim := &ast.ArrayType{At: ast.At(open.Position), SoA: soa, Length: p.delimitedExpr("]")}
 		p.mark(p.next-1, TightAfter)
 		*tail = dim
 		tail = &dim.Elem

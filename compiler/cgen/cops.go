@@ -93,7 +93,7 @@ func (g *generator) expression(e ast.Expr) string {
 		live := g.live
 		value := g.postfix(n, "")
 		g.live = live // The load is now in a temporary.
-		return value
+		return value.load()
 	case *ast.Literal:
 		return g.literal(at, t, n.Token, info.Number)
 	case *ast.Unary:
@@ -218,7 +218,7 @@ func (g *generator) access(e ast.Expr, mode lexer.Kind) cPlace {
 	if n, ok := e.(*ast.Name); ok {
 		return g.nameAccess(n)
 	}
-	return cPlace{kind, g.postfix(e, mode)}
+	return g.postfix(e, mode)
 }
 
 func (g *generator) nameAccess(n *ast.Name) cPlace {
@@ -230,7 +230,7 @@ func (g *generator) nameAccess(n *ast.Name) cPlace {
 
 // Each step either extends a designator or loads a value from it. Keep the
 // designator in a builder so extending a deep place does not copy its prefix.
-func (g *generator) postfix(e ast.Expr, mode lexer.Kind) string {
+func (g *generator) postfix(e ast.Expr, mode lexer.Kind) cPlace {
 	load := mode == ""
 	if load {
 		mode = "ref"
@@ -244,6 +244,14 @@ func (g *generator) postfix(e ast.Expr, mode lexer.Kind) string {
 	var inline [8]step
 	stack := inline[:0]
 	var designator strings.Builder
+	var place cPlace
+	reset := func(next cPlace) {
+		place = next
+		designator.Reset()
+		if next.kind == checker.OrdinaryPlace {
+			designator.WriteString(next.designator)
+		}
+	}
 descend:
 	for {
 		e = checker.Ungroup(e)
@@ -270,9 +278,11 @@ descend:
 		stack = append(stack, step{e, load})
 		e, load = base, !g.program.Expression(base).Place.IsPlace()
 	}
+	columnCalls := false
 	for i := len(stack) - 1; i >= 0; i-- {
 		step := stack[i]
 		var at lexer.Position
+		var pin bool
 		// exhaustiveness: omit *ArrayLiteral *Binary *Call *Group *Literal *Name
 		// exhaustiveness: omit *StructLiteral *Unary
 		// exhaustiveness: omit *CaseValue *Propagate
@@ -287,16 +297,20 @@ descend:
 				if step.load {
 					panic("unexpected load of pool rows")
 				}
+				place = cPlace{kind: checker.PoolRowsPlace, designator: designator.String()}
 				continue
 			}
 			if info.Swizzle != "" {
+				if place.kind == checker.ColumnElementPlace {
+					reset(cLvalue(g.swizzleColumns(at, place, info.Type, info.Swizzle)))
+					continue
+				}
 				receiver := designator.String()
 				if baseInfo.Place.IsPlace() {
-					receiver = g.storage(at, base, (cPlace{baseInfo.Place, receiver}).load())
+					receiver = g.storage(at, base, receiver)
 				}
 				temp := g.swizzleCode(at, info.Type, receiver, info.Swizzle)
-				designator.Reset()
-				designator.WriteString(temp)
+				reset(cLvalue(temp))
 				continue
 			}
 			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind
@@ -312,42 +326,54 @@ descend:
 					designator.WriteString("(int64_t)" + length)
 				}
 			case checker.StructKind:
-				designator.WriteString(".")
-				designator.WriteString(fieldName(base, n.Name.Text))
+				if place.kind == checker.ColumnElementPlace {
+					reset(g.columnMember(at, place, g.program.FieldIndex(base, n.Name.Text)))
+					pin = columnCalls || address != ""
+				} else {
+					designator.WriteString(".")
+					designator.WriteString(fieldName(base, n.Name.Text))
+				}
 			default:
 				panic("unexpected field receiver type")
 			}
 		case *ast.Index:
 			at = n.Open
 			calls := g.calls
-			g.indexCode(n, &designator)
-			// After the first call, fold each later index into the same pointer.
-			if !step.load && i > lastIndex && (calls != g.calls || address != "") {
-				g.indexAddress(n, mode, &designator, &address)
+			if column := g.indexCode(n, &designator); column.kind == checker.ColumnElementPlace {
+				reset(column)
+				columnCalls = calls != g.calls
+			} else {
+				pin = calls != g.calls || address != ""
 			}
 		default:
 			panic("unexpected postfix syntax")
 		}
+		// Fold later indexed accesses into the same pointer after the first call.
+		// For columns this can only happen after a field has selected storage.
+		if pin && !step.load && i > lastIndex && lastIndex >= 0 {
+			g.indexAddress(step.node, at, mode, &designator, &address)
+		}
+		if place.kind == checker.ColumnElementPlace {
+			if i == 0 {
+				if step.load {
+					return cLvalue(g.loadColumnElement(at, place))
+				}
+				return g.holdColumnBase(at, place, mode)
+			}
+			continue
+		}
+		place = cLvalue(designator.String())
 		if step.load {
 			info := g.program.Expression(step.node)
-			value := designator.String()
-			if info.Place.IsPlace() {
-				value = (cPlace{info.Place, value}).load()
-			}
-			temp := g.storage(at, info.Type, value)
-			if i == 0 {
-				return temp
-			}
-			designator.Reset()
-			designator.WriteString(temp)
+			reset(cLvalue(g.storage(at, info.Type, place.load())))
 		}
 	}
-	return designator.String()
+	return place
 }
 
 // Keep only the address of the checked element across the next index.
 // Taking its address reads no element, even through a ref or a list.
-func (g *generator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Builder, address *string) {
+func (g *generator) indexAddress(n ast.Expr, at lexer.Position, mode lexer.Kind, d *strings.Builder, address *string) {
 	typ := g.paramType(mode, g.program.Expression(n).Type)
 	// Clang can defer even typed address calculations past calls, spilling
 	// each small result in a full register slot (14.7). Reuse one volatile
@@ -363,23 +389,26 @@ func (g *generator) indexAddress(n *ast.Index, mode lexer.Kind, d *strings.Build
 			g.peak.mut = max(g.peak.mut, g.live.mut)
 		}
 	}
-	g.emit(n.Open, "%s", cLvalue(*address).store(cLvalue(d.String()).address()))
+	g.emit(at, "%s", cLvalue(*address).store(cLvalue(d.String()).address()))
 	d.Reset()
 	fmt.Fprintf(d, "(*(%s)%s)", typ, *address)
 }
 
-func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
+func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace {
 	i := g.operand(n.Index, true)
 	baseInfo := g.program.Expression(n.Base)
 	base := baseInfo.Type
 	check := g.program.Checks(n.Open)&checker.BoundsCheck != 0
 	if check && base.Kind() == checker.ArrayKind && base.Length() == 0 {
 		g.emit(n.Open, "chd_stop(\"R0201\", %d, %d, chd_oob);", n.Open.Line, n.Open.Column)
+		if base.Columns() {
+			return cPlace{kind: checker.ColumnElementPlace, sequence: base, index: i}
+		}
 		// Supply a designator for subsequent dead C without accessing a
 		// member absent from the zero-length representation.
 		designator.Reset()
 		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.program.Expression(n).Type))
-		return
+		return cPlace{}
 	}
 	var length, elements string
 	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind
@@ -404,9 +433,13 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) {
 		}
 		g.emit(n.Open, "CHD_INDEX(%s, %s, %d, %d, %d);", i, length, sign, n.Open.Line, n.Open.Column)
 	}
+	if base.Columns() {
+		return cPlace{kind: checker.ColumnElementPlace, designator: designator.String(), sequence: base, index: i}
+	}
 	designator.WriteString(elements)
 	designator.WriteString(i)
 	designator.WriteByte(']')
+	return cPlace{}
 }
 
 func (g *generator) checkedArithmetic(t checker.Type, at lexer.Position, op, a, b string) string {
@@ -641,7 +674,12 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		if t.Length() == 0 {
 			return g.zeroed(at, t)
 		}
-		r, i := g.storage(at, t, ""), g.temp()
+		r := g.storage(at, t, "")
+		if t.Columns() {
+			g.fillColumns(at, t, r, args[0])
+			return r
+		}
+		i := g.temp()
 		element := cLvalue(fmt.Sprintf("%s.e[%s]", r, i))
 		g.emit(at, "for (size_t %s = 0; %s < %d; ++%s) %s", i, i, t.Length(), i, element.store(args[0]))
 		return r
@@ -691,6 +729,9 @@ func (g *generator) viewHeader(at lexer.Position, t checker.Type, p, length stri
 }
 
 func (g *generator) allocationCode(at lexer.Position, b builtin.Function, t checker.Type, args []string) string {
+	if t.Columns() {
+		return g.allocateColumns(at, t, b.Op == builtin.AllocateZeroed, args)
+	}
 	p, element, n := g.temp(), g.cType(t.Elem()), args[1]
 	alloc := "chd_alloc"
 	if b.Op == builtin.AllocateZeroed {
@@ -737,6 +778,12 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 		p := g.temp()
 		g.emit(at, "%s %s = %s;", g.paramType(mode, want), p, base.address())
 		return p
+	case want.Columns() && want.Kind() == checker.SliceKind && info.Type.Kind() == checker.ArrayKind:
+		p := "NULL"
+		if info.Type.Length() != 0 {
+			p = "(unsigned char *)(void *)" + base.address()
+		}
+		return g.viewHeader(at, want, p, strconv.FormatInt(info.Type.Length(), 10))
 	case want.Kind() == checker.SliceKind && info.Type.Kind() == checker.ArrayKind:
 		p := "NULL"
 		if info.Type.Length() != 0 {

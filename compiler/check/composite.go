@@ -150,7 +150,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 		c.error(n.Position(), "E4009", "cannot determine type of empty array", "")
 		return invalid()
 	case want == nil:
-	case !want.array():
+	case !want.array() || want.columns:
 		c.error(n.Position(), "E4001", "array literal requires an array type", "")
 		want, elem = unknown, unknown
 	case want.length >= 0 && want.length != length:

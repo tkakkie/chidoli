@@ -1,6 +1,8 @@
 package check
 
 import (
+	"iter"
+
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
@@ -47,6 +49,7 @@ func (t Type) Align() int64       { return t.t.align }
 func (t Type) Depth() int         { return t.t.depth }
 func (t Type) VectorWidth() int   { return t.t.vectorWidth }
 func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
+func (t Type) Columns() bool      { return t.t.columns }
 func (t Type) Name() string {
 	if t.t.kind == unionKind {
 		return t.t.union.Name.Text
@@ -85,9 +88,29 @@ func (p *Program) DeclType(d ast.Decl) Type               { return Type{p.record
 func (p *Program) Resolve(t ast.Type) Type                { return Type{p.types[t]} }
 func (p *Program) ByteSlice() Type                        { return Type{p.byteSlice} }
 func (p *Program) FieldCount(t Type) int                  { return len(p.fields[t.t.record]) }
+func (p *Program) FieldIndex(t Type, name string) int {
+	i, ok := p.fieldIndex[t.t.record][name]
+	if !ok {
+		panic("missing checked field")
+	}
+	return i
+}
 func (p *Program) Field(t Type, i int) (string, Type) {
 	f := p.fields[t.t.record][i]
 	return f.Name.Text, p.Resolve(f.Type)
+}
+
+// ColumnOffsets walks the array layout without retaining per-array offsets.
+func (p *Program) ColumnOffsets(t Type) iter.Seq2[string, int64] {
+	return func(yield func(string, int64) bool) {
+		layout := columnLayout{length: t.Length(), align: 1}
+		for _, field := range p.fields[t.Elem().t.record] {
+			offset, _ := layout.add(p.Resolve(field.Type).t)
+			if !yield(field.Name.Text, offset) {
+				return
+			}
+		}
+	}
 }
 func (p *Program) Global(b *ast.Binding) (Type, Constant) {
 	g := p.globals[b]
@@ -110,13 +133,14 @@ const (
 	NotPlace PlaceKind = iota
 	OrdinaryPlace
 	PoolRowsPlace
+	ColumnElementPlace
 )
 
 func (k PlaceKind) IsPlace() bool {
 	switch k {
 	case NotPlace:
 		return false
-	case OrdinaryPlace, PoolRowsPlace:
+	case OrdinaryPlace, PoolRowsPlace, ColumnElementPlace:
 		return true
 	default:
 		panic("unexpected place kind")

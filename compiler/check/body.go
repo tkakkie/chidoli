@@ -273,7 +273,8 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 		return expression{typ: primitives["i64"]}
 	}
 	if base.typ.kind == structKind {
-		if field := c.fieldByName[base.typ.record][n.Name.Text]; field != nil {
+		if i, ok := c.fieldIndex[base.typ.record][n.Name.Text]; ok {
+			field := c.fields[base.typ.record][i]
 			return base.subplace(c.resolveField(field.Type))
 		}
 		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
@@ -300,6 +301,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 	}
 	c.planIndex(n, base, i)
 	e := base.subplace(base.typ.elem)
+	e.columnElement = base.typ.columns
 	e.stringElement = base.typ.kind == stringKind
 	return e
 }

@@ -1,0 +1,319 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"testing"
+)
+
+func TestColumnArenaRequestBeyondArrayTypeLimit(t *testing.T) {
+	const source = `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(%d) {
+        let prefix: []u8 = alloc_zeroed(mut a, 1)
+        var tiles: soa []Tile = alloc_zeroed(mut a, %d)
+        let last = tiles.len - 1
+        tiles[0].kind = 3
+        tiles[0].height = 2.5
+        tiles[0].links[0] = 11
+        tiles[0].links[1] = 13
+        tiles[last].kind = 5
+        tiles[last].height = 4.5
+        tiles[last].links[0] = 17
+        tiles[last].links[1] = 19
+        let first_tile = copy(tiles[0])
+        let last_tile = copy(tiles[last])
+        print(first_tile.kind)
+        print(first_tile.height)
+        print(first_tile.links[0])
+        print(first_tile.links[1])
+        print(last_tile.kind)
+        print(last_tile.height)
+        print(last_tile.links[0])
+        print(last_tile.links[1])
+        let empty: soa []Tile = alloc_zeroed(mut a, 0)
+        print(empty.len)
+    }
+}
+`
+	// 1 byte plus alignment to 4, then 1,864,136 elements in 16,777,224 bytes.
+	runProgram(t, fmt.Sprintf(source, 16_777_228, 1_864_136), "3\n2.5\n11\n13\n5\n4.5\n17\n19\n0\n", "", "--sanitize")
+	runProgram(t, fmt.Sprintf(source, 16_777_227, 1_864_136), "", "R0503", "--sanitize")
+	runProgram(t, fmt.Sprintf(source, 64, int64(1<<63-1)), "", "R0503", "--sanitize")
+}
+
+func TestColumnBorrowAndValueCodegen(t *testing.T) {
+	runProgram(t, `struct Tile {
+    kind: u8
+    links: [2]u16
+}
+
+fn pick(mark: i64) -> i64 {
+    print(mark)
+    return 0
+}
+
+fn set_link(link: mut u16, kind: ref u8) {
+    link = u16(kind)
+}
+
+fn update(tiles: mut soa []Tile) {
+    set_link(mut tiles[pick(1)].links[pick(2)], tiles[1].kind)
+    tiles[pick(3)] = copy(tiles[pick(4)])
+    print(tiles[0].links[0])
+}
+
+fn make() -> soa [2]Vec3 {
+    return filled(Vec3{x: 1.0, y: 2.0, z: 3.0})
+}
+
+fn inspect(v: ref Vec3) {
+    print(v.z)
+}
+
+fn main() {
+    var tiles: soa [2]Tile = filled(Tile{kind: 9, links: [0, 0]})
+    update(mut tiles)
+    print(tiles[0].links[0])
+    print(make()[0].x)
+    print(make()[0].yx.x)
+    inspect((make()[1]))
+}
+`, "1\n2\n3\n4\n9\n9\n1\n2\n3\n", "", "--sanitize")
+}
+
+func TestWideColumnHelpers(t *testing.T) {
+	// 21.2, 21.3, 21.5, 21.6 and 21.8: six fields exercise the loop helpers.
+	const source = `struct Row {
+    kind: u8
+    height: f64
+    count: u16
+    links: [3]u8
+    extra: Option[u8]
+    total: i64
+}
+
+fn inspect(rows: ref soa []Row) {
+    for i in 0..rows.len {
+        print(rows[i].kind)
+        print(rows[i].height)
+        print(rows[i].count)
+        print(rows[i].links[0])
+        print(rows[i].links[1])
+        print(rows[i].links[2])
+        match rows[i].extra {
+            Some(value) {
+                print(value)
+            }
+            None {
+                print("none")
+            }
+        }
+        print(rows[i].total)
+    }
+}
+
+fn main() {
+    let initial = Row{
+        kind: 7,
+        height: 2.5,
+        count: 513,
+        links: [11, 13, 17],
+        extra: Some(19),
+        total: -4294967297,
+    }
+    let updated = Row{
+        kind: 23,
+        height: -4.25,
+        count: 1027,
+        links: [29, 31, 37],
+        extra: Some(41),
+        total: 8589934595,
+    }
+    let zero: Row = zeroed()
+    var fixed: soa [3]Row = filled(copy(initial))
+    fixed[1] = copy(updated)
+    fixed[2] = copy(fixed[1])
+    fixed[1] = copy(zero)
+    inspect(fixed)
+
+    arena a(128) {
+        let prefix: []u8 = alloc_zeroed(mut a, 1)
+        var dynamic: soa []Row = alloc_filled(mut a, 3, copy(initial))
+        dynamic[1] = copy(updated)
+        dynamic[2] = copy(dynamic[1])
+        dynamic[1] = copy(zero)
+        inspect(dynamic)
+    }
+}
+`
+	const want = "7\n2.5\n513\n11\n13\n17\n19\n-4294967297\n" +
+		"0\n0\n0\n0\n0\n0\nnone\n0\n" +
+		"23\n-4.25\n1027\n29\n31\n37\n41\n8589934595\n"
+	runProgram(t, source, want+want, "", "--sanitize")
+}
+
+func TestColumnCheckNotices(t *testing.T) {
+	const source = `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    var tiles: soa [3]Tile = zeroed()
+    let dup: soa [1 + 2]Tile = copy(tiles)
+    let empty: soa [0]Tile = zeroed()
+    let vectors: soa [2]Vec2 = zeroed()
+    print(dup[clock_ns()].kind)
+    print(dup[0].kind)
+}
+`
+	const want = `a.chi:1:8: struct Tile: size 12, alignment 4, padding 3
+a.chi:2:5:   field kind: offset 0, size 1
+a.chi:3:5:   field height: offset 4, size 4
+a.chi:4:5:   field links: offset 8, size 4
+a.chi:8:16: soa [3]Tile: size 28, alignment 4, padding 1
+a.chi:8:16:   column kind: offset 0, size 3
+a.chi:8:16:   column height: offset 4, size 12
+a.chi:8:16:   column links: offset 16, size 12
+a.chi:9:32: copy of 28 bytes
+a.chi:10:16: soa [0]Tile: size 3, alignment 1, padding 0
+a.chi:10:16:   column kind: offset 0, size 1
+a.chi:10:16:   column height: offset 1, size 1
+a.chi:10:16:   column links: offset 2, size 1
+a.chi:11:18: soa [2]Vec2: size 16, alignment 4, padding 0
+a.chi:11:18:   column x: offset 0, size 8
+a.chi:11:18:   column y: offset 8, size 8
+a.chi:12:14: bounds check
+`
+	opts, err := parseOptions([]string{"check", "--layout", "--checks", "a.chi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := checkSource(opts, []byte(source), &stdout, &stderr); code != 0 || stdout.String() != want || stderr.Len() != 0 {
+		t.Fatalf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, &stderr, &stdout, want)
+	}
+}
+
+func TestColumnVectorUpdates(t *testing.T) {
+	runProgram(t, `fn pick(mark: i64) -> i64 {
+    print(mark)
+    return 1
+}
+
+fn adjust(ps: mut soa []Vec3, v: Vec3) {
+    ps[pick(3)] += v
+    ps[pick(4)] *= 2.0
+    let swizzle = ps[pick(5)].zxy
+    print(swizzle.x)
+    print(swizzle.y)
+    print(swizzle.z)
+}
+
+fn main() {
+    let v = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    var ps: soa [2]Vec3 = filled(v)
+    ps[pick(1)] += v
+    ps[pick(2)] *= 2.0
+    print(ps[1].x)
+    print(ps[1].y)
+    print(ps[1].z)
+    adjust(mut ps, v)
+    print(ps[0].z)
+}
+`, "1\n2\n4\n8\n12\n3\n4\n5\n30\n10\n20\n3\n", "", "--sanitize")
+}
+
+func TestNestedColumnIndices(t *testing.T) {
+	runProgram(t, `struct Row {
+    cells: soa [2]Vec2
+}
+
+fn index(mark: i64, value: i64) -> i64 {
+    print(mark)
+    return value
+}
+
+fn main() {
+    var rows: soa [2]Row = zeroed()
+    rows[index(1, 1)].cells[index(2, 0)] = Vec2{x: 2.0, y: 7.0}
+    rows[index(3, 0)].cells[index(4, 1)] = rows[index(5, 1)].cells[index(6, 0)]
+    let v = rows[index(7, 0)].cells[index(8, 1)]
+    print(v.x)
+    print(v.y)
+    print(rows[0].cells[0].x)
+}
+`, "1\n2\n3\n4\n5\n6\n7\n8\n2\n7\n0\n", "", "--sanitize")
+}
+
+func TestGlobalColumnConstants(t *testing.T) {
+	runProgram(t, `struct Tile {
+    kind: u8
+    height: f32
+}
+
+struct Board {
+    tiles: soa [3]Tile
+    empty: soa [0]Tile
+    zeros: soa [2]Tile
+}
+
+let tiles: soa [3]Tile = filled(Tile{kind: 7, height: 2.5})
+let empty: soa [0]Tile = filled(Tile{kind: 9, height: 6.5})
+let zeros: soa [2]Tile = zeroed()
+let board = Board{tiles: copy(tiles), empty: copy(empty), zeros: copy(zeros)}
+
+fn inspect(ps: ref soa []Tile) {
+    print(ps.len)
+    if ps.len > 0 {
+        let i = ps.len - 1
+        let tile = ps[i]
+        print(tile.kind)
+        print(tile.height)
+    }
+}
+
+fn main() {
+    inspect(tiles)
+    inspect(empty)
+    inspect(zeros)
+    inspect(board.tiles)
+    inspect(board.empty)
+    inspect(board.zeros)
+}
+`, "3\n7\n2.5\n0\n2\n0\n0\n3\n7\n2.5\n0\n2\n0\n0\n", "", "--sanitize")
+}
+
+func TestColumnFieldBorrowInListAndPool(t *testing.T) {
+	runProgram(t, `struct Row {
+    cells: soa [2]Vec2
+}
+
+fn set_x(x: mut f32, y: ref f32) {
+    x = y + 1.0
+}
+
+fn main() {
+    arena a(4096) {
+        let row = Row{cells: filled(Vec2{x: 1.0, y: 2.0})}
+        var list: List[Row] = alloc_list(mut a, 2)
+        var pool: Pool[Row] = alloc_pool(mut a, 2)
+        append(mut list, copy(row))
+        let h = insert(mut pool, copy(row))
+        set_x(mut list[0].cells[1].x, list[0].cells[1].y)
+        set_x(mut pool.rows[0].cells[0].x, pool.rows[0].cells[0].y)
+        print(list[0].cells[0].x)
+        print(list[0].cells[1].x)
+        print(pool.rows[0].cells[0].x)
+        print(pool.rows[0].cells[1].x)
+    }
+}
+`, "1\n3\n3\n1\n", "", "--sanitize")
+}

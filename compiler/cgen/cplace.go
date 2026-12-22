@@ -7,10 +7,12 @@ import "github.com/tkakkie/chidoli/compiler/check"
 type cPlace struct {
 	kind       check.PlaceKind
 	designator string
+	sequence   check.Type
+	index      string
 }
 
 func cLvalue(designator string) cPlace {
-	return cPlace{check.OrdinaryPlace, designator}
+	return cPlace{kind: check.OrdinaryPlace, designator: designator}
 }
 
 func (p cPlace) lvalue() string {
@@ -19,6 +21,8 @@ func (p cPlace) lvalue() string {
 		return p.designator
 	case check.PoolRowsPlace:
 		panic("pool rows require an index, length or slice borrow")
+	case check.ColumnElementPlace:
+		panic("a column element has no whole designator")
 	default:
 		panic("unexpected C place kind")
 	}

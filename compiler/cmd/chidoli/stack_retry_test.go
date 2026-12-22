@@ -197,7 +197,8 @@ func TestStackRetryOutcomes(t *testing.T) {
 	}
 }
 
-// Rule 14.7. Force a retry while using the real compiler to build and link.
+// Rules 14.7 and 21.8. Force a retry on a user function and column helpers
+// while using the real compiler to build and link.
 func TestStackRetryReusesLinkObject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("REAL_CC", compilerName())
@@ -209,11 +210,27 @@ for arg do
 done
 case "$TMPDIR" in
     */retry) ;;
-    *) printf 'p.chi:1:chdu_main\t4096\tstatic\n' > "$TMPDIR/forced.su" ;;
+    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write > "$TMPDIR/forced.su" ;;
 esac
 `, 0700))
 	testFile(t, "ext.c", "#warning external warning\nint external(void) { return 42; }\n", 0600)
-	testFile(t, "p.chi", "extern \"external\" fn ext() -> i32\n\nfn main() {\n    print(ext())\n}\n", 0600)
+	testFile(t, "p.chi", `extern "external" fn ext() -> i32
+
+struct Tile {
+    kind: u8
+    links: [2]i32
+}
+
+fn main() {
+    arena work(64) {
+        var tiles: soa []Tile = alloc_zeroed(mut work, 3)
+        tiles[0].kind = 1
+        tiles[0].links[1] = ext()
+        tiles[2] = copy(tiles[0])
+        print(tiles[2].links[1])
+    }
+}
+`, 0600)
 	var stderr bytes.Buffer
 	if code := run([]string{"build", "p.chi", "-o", "out", "--no-cache", "--link", "ext.c"}, &stderr); code != 0 {
 		t.Fatalf("build exited %d: %s", code, &stderr)
