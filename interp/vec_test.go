@@ -568,3 +568,79 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 		})
 	}
 }
+
+func TestSwizzleChainEvalOnceAndOrder(t *testing.T) {
+	t.Parallel()
+	// Rule 22.6: make() is evaluated once, then .wzyx -> (4,3,2,1), then .ywwx -> (3,1,1,4).
+	src := `fn make() -> Vec4 {
+    print(9)
+    return Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
+}
+
+fn main() {
+    let v = make().wzyx.ywwx
+    print(v.x)
+    print(v.y)
+    print(v.z)
+    print(v.w)
+}
+`
+	out, stop, _ := runCollect(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := "9\n3\n1\n1\n4\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}
+
+func TestMathBuiltinsFromProgram(t *testing.T) {
+	t.Parallel()
+	// Rule 22.1, 22.5: dot and cross argument order, sqrt(-0.0), and sqrt of subnormal f32 and f64.
+	src := `fn first2() -> Vec2 {
+    print(10)
+    return Vec2{x: 1.0, y: 2.0}
+}
+
+fn second2() -> Vec2 {
+    print(20)
+    return Vec2{x: 3.0, y: 5.0}
+}
+
+fn first3() -> Vec3 {
+    print(30)
+    return Vec3{x: 1.0, y: 2.0, z: 3.0}
+}
+
+fn second3() -> Vec3 {
+    print(40)
+    return Vec3{x: 4.0, y: 5.0, z: 7.0}
+}
+
+fn main() {
+    print(dot(first2(), second2()))
+    let c = cross(first3(), second3())
+    print(c.x)
+    print(c.y)
+    print(c.z)
+    let nz32: f32 = -0.0
+    print(sqrt(nz32))
+    print(sqrt(-0.0))
+    let sub32: f32 = 2.80259693e-45
+    print(sqrt(sub32))
+    let sub64: f64 = 1.9762625833649862e-323
+    print(sqrt(sub64))
+}
+`
+	out, stop, _ := runCollect(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	// dot((1,2),(3,5)) = 13; cross((1,2,3),(4,5,7)) = (-1, 5, -3) (swapped would be (1,-5,3));
+	// sqrt(-0.0) = -0; sqrt(2^-148) = 2^-74 = 5.29395592e-23; sqrt(2^-1072) = 2^-536 = 4.445517498970155e-162.
+	want := "10\n20\n13\n30\n40\n-1\n5\n-3\n-0\n-0\n5.29395592e-23\n4.445517498970155e-162\n"
+	if out != want {
+		t.Fatalf("got %q, want %q", out, want)
+	}
+}

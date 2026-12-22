@@ -1548,6 +1548,34 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		}
 	})
 
+	// Rule 12.5, 12.6, 22.6: chain of 220,000 `.yx` swizzles before `.x` on a Vec2,
+	// once from a variable and once from a function result.
+	t.Run("swizzle_220000_var", func(t *testing.T) {
+		t.Parallel()
+		const reps = 220_000
+		var b strings.Builder
+		b.Grow(reps*3 + 128)
+		b.WriteString("fn main() {\n    let v = Vec2{x: 1.0, y: 2.0}\n    print(v")
+		for range reps {
+			b.WriteString(".yx")
+		}
+		b.WriteString(".x)\n}\n")
+		runWithin126(t, b.String(), "1\n")
+	})
+
+	t.Run("swizzle_220000_call_result", func(t *testing.T) {
+		t.Parallel()
+		const reps = 220_000
+		var b strings.Builder
+		b.Grow(reps*3 + 160)
+		b.WriteString("fn make() -> Vec2 {\n    return Vec2{x: 1.0, y: 2.0}\n}\n\nfn main() {\n    print(make()")
+		for range reps {
+			b.WriteString(".yx")
+		}
+		b.WriteString(".x)\n}\n")
+		runWithin126(t, b.String(), "1\n")
+	})
+
 	// Rule 6.9, 6.10, 12.5, 12.6: chain of Option[[n]i64] global constants whose
 	// declared array lengths depend on a long chain of integer constants with
 	// 256 unary `~` operators each, near the 1,000,000-token limit.

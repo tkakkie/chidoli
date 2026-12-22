@@ -204,26 +204,28 @@ func (p *parser) parseStructDecl() *StructDecl {
 }
 
 func (p *parser) parseType() TypeExpr {
-	if p.peek().Kind == TokSoa {
-		soaTok := p.next()
+	if isSoa := p.peek().Kind == TokSoa; isSoa || p.peek().Kind == TokLBracket {
+		start := p.peek().Pos
+		if isSoa {
+			p.next()
+		}
 		lbr := p.expect(TokLBracket)
-		if p.peek().Kind == TokRBracket {
-			p.next()
-			return &SoaSliceTypeExpr{Elem: p.parseType(), Pos: soaTok.Pos}
+		var lenExpr Expr
+		if p.peek().Kind != TokRBracket {
+			lenExpr = p.parseExprAllowStructLit()
 		}
-		lenExpr := p.parseExprAllowStructLit()
 		p.expect(TokRBracket)
-		return &SoaArrayTypeExpr{Len: lenExpr, Elem: p.parseType(), Pos: lbr.Pos}
-	}
-	if p.peek().Kind == TokLBracket {
-		lbr := p.next()
-		if p.peek().Kind == TokRBracket {
-			p.next()
-			return &SliceTypeExpr{Elem: p.parseType(), Pos: lbr.Pos}
+		elem := p.parseType()
+		switch {
+		case isSoa && lenExpr == nil:
+			return &SoaSliceTypeExpr{Elem: elem, Pos: start}
+		case isSoa:
+			return &SoaArrayTypeExpr{Len: lenExpr, Elem: elem, Pos: lbr.Pos}
+		case lenExpr == nil:
+			return &SliceTypeExpr{Elem: elem, Pos: lbr.Pos}
+		default:
+			return &ArrayTypeExpr{Len: lenExpr, Elem: elem, Pos: lbr.Pos}
 		}
-		lenExpr := p.parseExprAllowStructLit()
-		p.expect(TokRBracket)
-		return &ArrayTypeExpr{Len: lenExpr, Elem: p.parseType(), Pos: lbr.Pos}
 	}
 	tok := p.expect(TokIdent)
 	switch tok.Text {
@@ -350,18 +352,27 @@ func (p *parser) parseExprAllowStructLit() Expr {
 
 func (p *parser) parseIfStmt() *IfStmt {
 	p.expect(TokIf)
-	cond := p.parseExprNoStructLit()
-	thenBlk := p.parseBlock()
-	var elseStmt Stmt
-	if p.peek().Kind == TokElse {
+	root := &IfStmt{
+		Cond: p.parseExprNoStructLit(),
+		Then: p.parseBlock(),
+	}
+	cur := root
+	for p.peek().Kind == TokElse {
 		p.next()
 		if p.peek().Kind == TokIf {
-			elseStmt = p.parseIfStmt()
-		} else {
-			elseStmt = p.parseBlock()
+			p.next()
+			next := &IfStmt{
+				Cond: p.parseExprNoStructLit(),
+				Then: p.parseBlock(),
+			}
+			cur.Else = next
+			cur = next
+			continue
 		}
+		cur.Else = p.parseBlock()
+		break
 	}
-	return &IfStmt{Cond: cond, Then: thenBlk, Else: elseStmt}
+	return root
 }
 
 func (p *parser) parseForStmt() Stmt {
@@ -472,11 +483,15 @@ func (p *parser) parseAdd() Expr   { return p.parseBinLeft(p.parseMul, TokPlus, 
 func (p *parser) parseMul() Expr   { return p.parseBinLeft(p.parseUnary, TokStar, TokSlash, TokPercent) }
 
 func (p *parser) parseNot() Expr {
-	if p.peek().Kind == TokNot {
-		op := p.next()
-		return &UnaryExpr{Op: op.Kind, OpPos: op.Pos, Operand: p.parseNot()}
+	var ops []Token
+	for p.peek().Kind == TokNot {
+		ops = append(ops, p.next())
 	}
-	return p.parseCmp()
+	e := p.parseCmp()
+	for i := len(ops) - 1; i >= 0; i-- {
+		e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
+	}
+	return e
 }
 
 func (p *parser) parseCmp() Expr {
@@ -490,22 +505,33 @@ func (p *parser) parseCmp() Expr {
 }
 
 func (p *parser) parseUnary() Expr {
-	if p.peek().Kind == TokMinus {
+	var ops []Token
+	for p.peek().Kind == TokMinus || p.peek().Kind == TokTilde {
 		op := p.next()
 		// Fold unary '-' directly on a numeric literal token (6.3, 11.3).
-		if p.peek().Kind == TokInt {
-			return &IntLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos}
+		if op.Kind == TokMinus {
+			if p.peek().Kind == TokInt {
+				e := Expr(&IntLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos})
+				for i := len(ops) - 1; i >= 0; i-- {
+					e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
+				}
+				return e
+			}
+			if p.peek().Kind == TokFloat {
+				e := Expr(&FloatLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos})
+				for i := len(ops) - 1; i >= 0; i-- {
+					e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
+				}
+				return e
+			}
 		}
-		if p.peek().Kind == TokFloat {
-			return &FloatLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos}
-		}
-		return &UnaryExpr{Op: op.Kind, OpPos: op.Pos, Operand: p.parseUnary()}
+		ops = append(ops, op)
 	}
-	if p.peek().Kind == TokTilde {
-		op := p.next()
-		return &UnaryExpr{Op: op.Kind, OpPos: op.Pos, Operand: p.parseUnary()}
+	e := p.parsePostfix()
+	for i := len(ops) - 1; i >= 0; i-- {
+		e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
 	}
-	return p.parsePostfix()
+	return e
 }
 
 func (p *parser) parsePostfix() Expr {
