@@ -326,6 +326,77 @@ fn main() {
 	}
 }
 
+// 14.3 and 21.2. Each emitted type definition has one size and
+// alignment assertion, and each nonempty column has an offset assertion.
+func TestCTypeLayoutAssertions(t *testing.T) {
+	const source = `type Distance = distinct i16
+
+struct Row {
+    kind: u8
+    value: u32
+}
+
+union Choice {
+    Empty
+    Value(Distance)
+}
+
+fn inspect(
+    option: ref Option[[0]u8],
+    result: ref Result[Row, Choice],
+    pool: ref Pool[Row],
+    slice: ref []u8,
+    list: ref List[Row],
+    columns: ref soa []Row,
+    array: ref [3]Row,
+    rows: ref soa [3]Row,
+    empty: ref soa [0]Row,
+) {}
+
+fn again(pool: ref Pool[Row], rows: ref soa [1 + 2]Row) {}
+
+fn main() {}
+`
+	var out strings.Builder
+	if _, diagnostic, err := Translate(parse(t, source), "layout.chi", false, &out); diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	checkLine := func(line string) {
+		t.Helper()
+		if count := strings.Count(out.String(), line+"\n"); count != 1 {
+			t.Errorf("found %d copies of %q, want 1", count, line)
+		}
+	}
+	for _, tc := range []struct {
+		name        string
+		size, align int
+		definition  string
+	}{
+		// Distinct types use the base C type.
+		{"int16_t", 2, 2, ""},
+		{"chdu_Row", 8, 4, "} chdu_Row;"},
+		{"chdu_Choice", 8, 4, "} chdu_Choice;"},
+		{"chd_arr_0", 1, 1, "typedef struct { char unused; } chd_arr_0;"},
+		{"chd_opt_0", 8, 4, "} chd_opt_0;"},
+		{"chd_res_1", 12, 4, "} chd_res_1;"},
+		{"chd_pool_0", 40, 8, "CHD_DEFINE_POOL(chd_pool_0, chdu_Row)"},
+		{"chd_slice_0", 16, 8, "} chd_slice_0;"},
+		{"chd_list_1", 24, 8, "} chd_list_1;"},
+		{"chd_cols_0", 16, 8, "} chd_cols_0;"},
+		{"chd_arr_1", 24, 4, "} chd_arr_1;"},
+		{"chd_soa_2", 16, 4, "} chd_soa_2;"},
+		{"chd_soa_3", 2, 1, "typedef struct { char unused[2]; } chd_soa_3;"},
+	} {
+		if tc.definition != "" {
+			checkLine(tc.definition)
+		}
+		checkLine(fmt.Sprintf("_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");",
+			tc.name, tc.size, tc.name, tc.align, tc.name))
+	}
+	checkLine(`_Static_assert(offsetof(chd_soa_2, chdu_kind) == 0, "column offset");`)
+	checkLine(`_Static_assert(offsetof(chd_soa_2, chdu_value) == 4, "column offset");`)
+}
+
 func TestCDedicatedParameterSlots(t *testing.T) {
 	const source = `fn one(x: i64) -> i64 {
     return x

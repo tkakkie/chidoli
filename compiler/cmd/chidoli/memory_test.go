@@ -39,7 +39,9 @@ func TestSingleDivisionChainPeakMemory(t *testing.T) {
 // 12.6 and 13.3. Every individual array fits, but the file names
 // 16,777,216 columns. Checking the limit needs no per-column storage.
 func TestColumnLimitPeakMemory(t *testing.T) {
-	requirePeakMemory(t)
+	if runPeakMemoryInTestProcess(t) {
+		return
+	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "chidoli")
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
@@ -68,6 +70,49 @@ func TestColumnLimitPeakMemory(t *testing.T) {
 		t.Fatalf("check: %v\n%s\nwant %s", err, out, want)
 	}
 	checkPeakMemory(t, cmd.ProcessState, 128)
+}
+
+// 12.6 and 21.2. A small source names exactly 262,144 columns.
+// Long field names make buffering all C typedefs and assertions exceed the bound.
+func TestColumnBuildPeakMemory(t *testing.T) {
+	if runPeakMemoryInTestProcess(t) {
+		return
+	}
+	var source strings.Builder
+	source.WriteString("struct Row {\n")
+	suffix := strings.Repeat("x", 240)
+	for i := range 256 {
+		fmt.Fprintf(&source, "    field_%d_%s: u8\n", i, suffix)
+	}
+	source.WriteString("}\n\nfn use(\n")
+	for n := 1; n <= 1024; n++ {
+		fmt.Fprintf(&source, "    p%d: ref soa [%d]Row,\n", n, n)
+	}
+	source.WriteString(") {}\n\nfn main() {}\n")
+	checkBuildPeakMemory(t, source.String(), 128)
+}
+
+// Linux can include the launching process's RSS in the compiler's peak.
+// Start these low-bound tests in a fresh process that runs just one test.
+func runPeakMemoryInTestProcess(t *testing.T) bool {
+	t.Helper()
+	requirePeakMemory(t)
+	const env = "CHIDOLI_PEAK_MEMORY_TEST"
+	if os.Getenv(env) == t.Name() {
+		return false
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd.Env = append(os.Environ(), env+"="+t.Name())
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("peak memory test process: %v\n%s", err, out)
+	}
+	t.Logf("%s", out)
+	return true
 }
 
 func checkBuildPeakMemory(t *testing.T, source string, limitMiB int64) {
@@ -123,7 +168,7 @@ func checkPeakMemory(t *testing.T, state *os.ProcessState, limitMiB int64) {
 	usage := state.SysUsage().(*syscall.Rusage)
 	peak := int64(usage.Maxrss)
 	if runtime.GOOS == "linux" {
-		// Linux reports at least the test process's own peak, which can only raise the figure.
+		// Linux reports KiB and macOS reports bytes.
 		peak *= 1024
 	}
 	t.Logf("peak resident memory: %.1f MiB", float64(peak)/(1<<20))

@@ -22,17 +22,22 @@ func columnLimitStruct(fields int) string {
 // 12.6, 12.7, 13.3 and 17.1. The fourth distinct column array of T0
 // occurs inside a field type. An unused body first names the next type.
 func TestColumnArrayLimit(t *testing.T) {
-	prefix := columnLimitStruct(65_536) + `let two = 2
+	// Four arrays of T0, one Vec3 array and one One array contribute
+	// 4*65,535 + 3 + 1 columns. The equivalent length and slice add none.
+	prefix := columnLimitStruct(65_535) + `let two = 2
 
 fn unused(
     a: ref soa [two]T0,
     b: ref soa [1 + 1]T0,
     c: ref soa [1]T0,
     d: ref soa [0]T0,
+    e: ref soa []T0,
+    f: ref soa [2]Vec3,
 ) {}
 
 struct Wrapped {
     cols: Option[soa [3]T0]
+    last: soa [1]One
 }
 
 struct One {
@@ -40,22 +45,30 @@ struct One {
 }
 
 `
-	main := "fn main() {\n    let a: [1]u8 = zeroed()\n    let b = copy(a)\n"
+	const body = "() {\n    let a: [1]u8 = zeroed()\n    let b = copy(a)\n"
 	over := "fn over() {\n    let cols: soa [0]One = zeroed()\n"
 	closeOver := "}\n\n"
 	columnError := fmt.Sprintf("error[E9001] a.chi:%d:15: column array types exceed 262,144 columns\n",
 		strings.Count(prefix, "\n")+2)
 	for _, tc := range []struct {
 		name, extra, body, wantError string
+		missingMain                  bool
 	}{
 		{name: "exactly at limit"},
 		{name: "one over", extra: over + closeOver, wantError: columnError},
-		{name: "first excess type", extra: over + "    let more: soa [1]One = zeroed()\n" + closeOver, wantError: columnError},
+		{name: "first excess type", extra: over + "    let more: soa [2]One = zeroed()\n" + closeOver, wantError: columnError},
+		{name: "missing main takes priority", extra: over + closeOver, missingMain: true, wantError: "error[E3006] a.chi:1:1: "},
+		{name: "field type error takes priority", extra: over + closeOver + "struct Broken {\n    field: Unknown\n}\n", wantError: "error[E3001]"},
 		{name: "type error takes priority", extra: over + closeOver, body: "    print(unknown)\n", wantError: "error[E3001]"},
+		{name: "frame cost error takes priority", extra: over + closeOver, body: "    let big: [4194304]i32 = zeroed()\n    let too_big: [4194304]i32 = zeroed()\n", wantError: "error[E4019]"},
 		{name: "flow error takes priority", extra: over + closeOver, body: "    let x: i64\n    print(x)\n", wantError: "error[E5001]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			source := []byte(prefix + tc.extra + main + tc.body + "}\n")
+			entry := "main"
+			if tc.missingMain {
+				entry = "helper"
+			}
+			source := []byte(prefix + tc.extra + "fn " + entry + body + tc.body + "}\n")
 			opts := options{source: "a.chi", checks: true, layout: tc.wantError != ""}
 			var stdout, stderr bytes.Buffer
 			code := checkSource(opts, source, &stdout, &stderr)

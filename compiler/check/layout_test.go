@@ -34,6 +34,35 @@ func TestColumnArraySizeByResidue(t *testing.T) {
 	}
 }
 
+// 5.5, 5.6 and 21.2. An invalid row must be diagnosed before its
+// column layout is used, even when the array has no rows.
+func TestColumnArrayInvalidRow(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, code string
+	}{
+		{"empty", "", "E4013"},
+		{"unknown field type", "    value: Unknown\n", "E3001"},
+		{"oversized field", "    value: [16777217]u8\n", "E4012"},
+		{"direct cycle", "    value: Row\n", "E4011"},
+		{"column array cycle", "    value: soa [2]Row\n", "E4011"},
+	} {
+		row := "struct Row {\n" + tc.field + "}\n\n"
+		for _, length := range []int{3, 0} {
+			use := fmt.Sprintf("struct Uses {\n    rows: soa [%d]Row\n}\n\n", length)
+			for _, order := range []struct{ name, source string }{
+				{"before", use + row},
+				{"after", row + use},
+			} {
+				t.Run(fmt.Sprintf("%s/length %d/%s", tc.name, length, order.name), func(t *testing.T) {
+					if d := Check(parse(t, order.source+"fn main() {}\n")); d == nil || d.Code != tc.code {
+						t.Fatalf("got diagnostic %+v, want %s", d, tc.code)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestColumnArraySizeOverflow(t *testing.T) {
 	const source = `struct Wide {
     first: u64
