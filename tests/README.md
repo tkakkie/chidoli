@@ -7,8 +7,8 @@ this tree:
 
 - `tests/v0.0.4/`: the conformance suite for v0.0.4 (frozen).
 - `tests/v0.0.5/`: the conformance suite for v0.0.5 (current), carried over from
-  v0.0.4 with updates for v0.0.5 rules (including `soa` as a keyword in 2.4, the
-  new predeclared names of 2.6, and the v0.0.5 record header of 18.2).
+  v0.0.4; programs that v0.0.5 makes invalid were removed or renamed, and tests
+  of the new rules follow.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
@@ -40,12 +40,14 @@ build say `--no-cache` themselves.
   records on the compiler, and the formatter tests, skipping any unlisted case that
   does not pass yet.
 - `CHIDOLI_REQUIRE_ALL=1 go test ./tests/...` fails if any conformance test or
-  formatter section of the current version (the last in `suiteVersions`) is missing
-  from `compiler/conformance.txt`; the compiler has that version's behaviour only,
-  so tests of older versions are not required of it (without this
-  variable, missing compiler entries are printed without failing, which requires
-  `-v` to see on a passing run: `go test -v ./tests/...`). Run and stop tests
-  missing from `interp/conformance.txt` always fail.
+  formatter section of the current version (the last in `suiteVersions`) — or of
+  the newest version that has a listed test, while the compiler still implements
+  an older version — is missing from `compiler/conformance.txt`; once the list
+  names tests of the current version, tests of older versions are no longer
+  required of it (without this variable, missing compiler entries are printed
+  without failing, which requires `-v` to see on a passing run:
+  `go test -v ./tests/...`). Run and stop tests missing from
+  `interp/conformance.txt` always fail.
 - `go test -short ./tests/...` skips the generated rule 5.6 and 12.6 limit tests, the
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop

@@ -638,36 +638,62 @@ func checkErrSubstr(t *testing.T, err error, want string) {
 
 func TestMissingConformanceHelpers(t *testing.T) {
 	t.Parallel()
+	prev := suiteVersions[0].dir
 	cur := currentVersion().dir
 	all := []string{
-		"v0.0.2/06/old.chi",
+		prev + "/06/old_listed.chi",
+		prev + "/06/old_missing.chi",
 		cur + "/02/err.chi",
 		cur + "/06/run.chi",
 		cur + "/06/stop.chi",
 	}
 	kinds := map[string]expectKind{
-		"v0.0.2/06/old.chi":  expectRun,
-		cur + "/02/err.chi":  expectCompileError,
-		cur + "/06/run.chi":  expectRun,
-		cur + "/06/stop.chi": expectStop,
+		prev + "/06/old_listed.chi":  expectRun,
+		prev + "/06/old_missing.chi": expectRun,
+		cur + "/02/err.chi":          expectCompileError,
+		cur + "/06/run.chi":          expectRun,
+		cur + "/06/stop.chi":         expectStop,
 	}
 	headerKind := func(p string) (expectKind, error) { return kinds[p], nil }
-	required := map[string]bool{cur + "/06/run.chi": true}
 
-	compMissing, err := findMissingConformance(all, implCompiler, headerKind, required)
+	// When the compiler lists a test of the current version, older versions are not required.
+	requiredCur := map[string]bool{prev + "/06/old_listed.chi": true, cur + "/06/run.chi": true}
+	compMissing, err := findMissingConformance(all, implCompiler, headerKind, requiredCur)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A test of an older version is not required of the compiler.
 	if want := []string{cur + "/02/err.chi", cur + "/06/stop.chi"}; !reflect.DeepEqual(compMissing, want) {
-		t.Fatalf("compiler missing = %v, want %v", compMissing, want)
+		t.Fatalf("compiler missing (cur listed) = %v, want %v", compMissing, want)
 	}
 
-	interpMissing, err := findMissingConformance(all, implInterp, headerKind, required)
+	// When the compiler lists only tests of an older version, missing entries of both
+	// that version and the current version are reported.
+	if prev != cur {
+		requiredPrev := map[string]bool{prev + "/06/old_listed.chi": true}
+		prevMissing, err := findMissingConformance(all, implCompiler, headerKind, requiredPrev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{prev + "/06/old_missing.chi", cur + "/02/err.chi", cur + "/06/run.chi", cur + "/06/stop.chi"}
+		if !reflect.DeepEqual(prevMissing, want) {
+			t.Fatalf("compiler missing (prev only) = %v, want %v", prevMissing, want)
+		}
+	}
+
+	// With an empty list, only the current version is reported.
+	emptyMissing, err := findMissingConformance(all, implCompiler, headerKind, map[string]bool{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"v0.0.2/06/old.chi", cur + "/06/stop.chi"}; !reflect.DeepEqual(interpMissing, want) {
+	if want := []string{cur + "/02/err.chi", cur + "/06/run.chi", cur + "/06/stop.chi"}; !reflect.DeepEqual(emptyMissing, want) {
+		t.Fatalf("compiler missing (empty) = %v, want %v", emptyMissing, want)
+	}
+
+	interpMissing, err := findMissingConformance(all, implInterp, headerKind, requiredCur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{prev + "/06/old_missing.chi", cur + "/06/stop.chi"}; !reflect.DeepEqual(interpMissing, want) {
 		t.Fatalf("interp missing = %v, want %v", interpMissing, want)
 	}
 
@@ -695,6 +721,40 @@ func TestMissingConformanceHelpers(t *testing.T) {
 	}
 	if got, want := findMissingFmtPairs("v0.0.2/16/", []string{"b", "a"}, false), []string{"v0.0.2/16/a", "v0.0.2/16/b"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("unlisted fmt pairs = %v, want %v", got, want)
+	}
+
+	pairsFor := func(string) ([]string, error) { return []string{"b", "a"}, nil }
+	fmtCases := []struct {
+		name     string
+		required map[string]bool
+		want     []string
+	}{
+		{"cur_listed_no_fmt", requiredCur, []string{cur + "/16/a", cur + "/16/b"}},
+		{"cur_listed_with_fmt", map[string]bool{cur + "/06/run.chi": true, cur + "/16/": true}, nil},
+		{"empty_list", map[string]bool{}, []string{cur + "/16/a", cur + "/16/b"}},
+	}
+	if prev != cur {
+		fmtCases = append(fmtCases,
+			struct {
+				name     string
+				required map[string]bool
+				want     []string
+			}{"prev_only_no_fmt", map[string]bool{prev + "/06/old_listed.chi": true}, []string{prev + "/16/a", prev + "/16/b", cur + "/16/a", cur + "/16/b"}},
+			struct {
+				name     string
+				required map[string]bool
+				want     []string
+			}{"prev_only_with_prev_fmt", map[string]bool{prev + "/06/old_listed.chi": true, prev + "/16/": true}, []string{cur + "/16/a", cur + "/16/b"}},
+		)
+	}
+	for _, tc := range fmtCases {
+		got, err := findMissingFmtVersions(all, tc.required, pairsFor)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: findMissingFmtVersions = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 
