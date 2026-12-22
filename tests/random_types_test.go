@@ -72,7 +72,9 @@ type (
 func (t genType) isValue() bool {
 	return t.kind == gkPrim || t.kind == gkArray || t.kind == gkStruct || t.isTagged()
 }
-func (t genType) isTagged() bool    { return t.kind == gkUnion || t.kind == gkOption || t.kind == gkResult }
+func (t genType) isTagged() bool {
+	return t.kind == gkUnion || t.kind == gkOption || t.kind == gkResult
+}
 func (t genType) isView() bool      { return t.kind == gkSlice || t.kind == gkList || t.kind == gkStr }
 func (t genType) isBool() bool      { return t.kind == gkPrim && t.prim.name == "bool" }
 func (t genType) isFloat() bool     { return t.kind == gkPrim && t.prim.isFloat }

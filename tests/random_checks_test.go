@@ -868,12 +868,56 @@ func TestChecksGeneratorModel(t *testing.T) {
 
 var (
 	declNameRe = regexp.MustCompile(`\b(?:let|var|fn|for|arena|type)\s+([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*):\s`)
-	// predeclaredNames are the predeclared names of the quick reference.
-	predeclaredNames = strings.Fields(`i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str List Option Result
-		Arena true false None Some Ok Err print assert append clear copy select zeroed filled alloc_zeroed
-		alloc_filled alloc_list copy_string is_utf8 clock_ns ok_or wrapping_add wrapping_sub wrapping_mul
-		wrapping_neg wrapping_shl checked_add saturating_add`)
+	// predeclaredNames are the predeclared names of rule 2.6.
+	predeclaredNames = strings.Fields(`
+		i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str Arena List
+		Option Result Some None Ok Err ok_or Pool Handle Vec2 Vec3 Vec4
+		print assert select copy zeroed filled clock_ns
+		wrapping_add wrapping_sub wrapping_mul wrapping_neg wrapping_shl
+		checked_add checked_sub checked_mul checked_div checked_rem
+		saturating_add saturating_sub saturating_mul
+		alloc_zeroed alloc_filled alloc_list append clear copy_string is_utf8
+		alloc_pool insert get set remove handle_at
+		dot cross sqrt
+	`)
 )
+
+// TestPredeclaredNamesMatchSpec checks that predeclaredNames matches the
+// predeclared names listed in rule 2.6 of the current spec version.
+func TestPredeclaredNamesMatchSpec(t *testing.T) {
+	t.Parallel()
+	specPath := filepath.Join("..", "spec", currentVersion().dir, "02-source-text-and-tokens.md")
+	data, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(string(data), "**2.6**")
+	if !ok {
+		t.Fatalf("rule 2.6 not found in %s", specPath)
+	}
+	_, after, ok = strings.Cut(after, "```text\n")
+	if !ok {
+		t.Fatal("code block not found in rule 2.6")
+	}
+	block, _, ok := strings.Cut(after, "\n```")
+	if !ok {
+		t.Fatal("closing fence not found in rule 2.6")
+	}
+	specNames := strings.Fields(block)
+	if len(specNames) == 0 {
+		t.Fatal("empty rule 2.6 list")
+	}
+	for _, name := range specNames {
+		if !slices.Contains(predeclaredNames, name) {
+			t.Errorf("predeclaredNames is missing %q from rule 2.6", name)
+		}
+	}
+	for _, name := range predeclaredNames {
+		if !slices.Contains(specNames, name) {
+			t.Errorf("predeclaredNames has %q which is not in rule 2.6", name)
+		}
+	}
+}
 
 // predeclaredDecls returns the names that src declares and that are predeclared.
 func predeclaredDecls(src string) []string {

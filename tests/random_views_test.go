@@ -912,20 +912,16 @@ func (g *viewsGen) emitViewsHazard(scope []vVar, arenaName, ind string) {
 	}
 }
 
-func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *genType, maxDepth int, forMutArg bool) []vPlace {
+func (g *viewsGen) walkPlaces(scope []vVar, mutOnly bool, maxDepth int, forMutArg, skipLockedLists bool, match func(genType) bool) []vPlace {
 	var out []vPlace
 	var walk func(code string, t genType, path placePath, mut bool, depth int)
 	walk = func(code string, t genType, path placePath, mut bool, depth int) {
-		allowed := g.sb.canUse(path)
-		canDescend := g.sb.canDescendUse(path)
+		allowed, canDescend := g.sb.canUse(path), g.sb.canDescendUse(path)
 		if forMutArg {
-			allowed = g.sb.canMut(path)
-			canDescend = g.sb.canDescendMut(path)
+			allowed, canDescend = g.sb.canMut(path), g.sb.canDescendMut(path)
 		}
-		if allowed && (target == nil || t.equal(*target)) && (!mutOnly || mut) {
-			if !(mutOnly && !forMutArg && !t.isValue()) {
-				out = append(out, vPlace{code: code, typ: t, path: path, mutable: mut})
-			}
+		if allowed && (!mutOnly || mut) && match(t) {
+			out = append(out, vPlace{code: code, typ: t, path: path, mutable: mut})
 		}
 		if depth <= 0 || !canDescend {
 			return
@@ -943,8 +939,7 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *genType, ma
 					idxDescend = g.sb.canDescendMut(ip)
 				}
 				if idxDescend {
-					idx := g.rng.intn(t.arrLen)
-					walk(fmt.Sprintf("%s[%d]", code, idx), *t.elem, ip, mut, depth-1)
+					walk(fmt.Sprintf("%s[%d]", code, g.rng.intn(t.arrLen)), *t.elem, ip, mut, depth-1)
 				}
 			}
 		case gkSlice, gkList:
@@ -961,14 +956,14 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *genType, ma
 			}
 		case gkPrim, gkStr, gkArena:
 		default:
-			unhandledKind("collectPlaces walk", t.kind)
+			unhandledKind("walkPlaces", t.kind)
 		}
 	}
 	for _, v := range scope {
 		if mutOnly && !v.mutable {
 			continue
 		}
-		if forMutArg && g.lockedLists[v.name] && v.typ.kind == gkList {
+		if skipLockedLists && g.lockedLists[v.name] && v.typ.kind == gkList {
 			continue
 		}
 		walk(v.name, v.typ, placePath{root: v.name}, v.mutable, maxDepth)
@@ -976,65 +971,17 @@ func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *genType, ma
 	return out
 }
 
+func (g *viewsGen) collectPlaces(scope []vVar, mutOnly bool, target *genType, maxDepth int, forMutArg bool) []vPlace {
+	return g.walkPlaces(scope, mutOnly, maxDepth, forMutArg, forMutArg, func(t genType) bool {
+		return (target == nil || t.equal(*target)) && !(mutOnly && !forMutArg && !t.isValue())
+	})
+}
+
 // collectSliceArgPlaces returns places valid for `ref []E` or `mut []E` (slices, arrays, lists).
 func (g *viewsGen) collectSliceArgPlaces(scope []vVar, elem genType, mutOnly bool) []vPlace {
-	var out []vPlace
-	var walk func(code string, t genType, path placePath, mut bool, depth int)
-	walk = func(code string, t genType, path placePath, mut bool, depth int) {
-		allowed := g.sb.canUse(path)
-		canDescend := g.sb.canDescendUse(path)
-		if mutOnly {
-			allowed = g.sb.canMut(path)
-			canDescend = g.sb.canDescendMut(path)
-		}
-		isSeq := (t.kind == gkSlice && t.elem.equal(elem)) ||
-			(t.kind == gkList && t.elem.equal(elem)) ||
-			(t.kind == gkArray && t.elem.equal(elem))
-		if allowed && isSeq && (!mutOnly || mut) {
-			out = append(out, vPlace{code: code, typ: t, path: path, mutable: mut})
-		}
-		if depth <= 0 || !canDescend {
-			return
-		}
-		switch t.kind {
-		case gkStruct:
-			for _, f := range g.structs[t.structIdx].fields {
-				walk(code+"."+f.name, f.typ, path.withField(f.name), mut, depth-1)
-			}
-		case gkArray:
-			if t.arrLen > 0 {
-				ip := path.withIndex()
-				idxDescend := g.sb.canDescendUse(ip)
-				if mutOnly {
-					idxDescend = g.sb.canDescendMut(ip)
-				}
-				if idxDescend {
-					walk(fmt.Sprintf("%s[%d]", code, g.rng.intn(t.arrLen)), *t.elem, ip, mut, depth-1)
-				}
-			}
-		case gkSlice, gkList:
-			if idxExpr, ok := g.nonEmptySeqs[code]; ok {
-				ip := path.withIndex()
-				idxDescend := g.sb.canDescendUse(ip)
-				if mutOnly {
-					idxDescend = g.sb.canDescendMut(ip)
-				}
-				if idxDescend && (idxExpr == "0" || g.sb.canUse(placePath{root: idxExpr})) {
-					walk(fmt.Sprintf("%s[%s]", code, idxExpr), *t.elem, ip, mut, depth-1)
-				}
-			}
-		case gkPrim, gkStr, gkArena:
-		default:
-			unhandledKind("collectSliceArgPlaces walk", t.kind)
-		}
-	}
-	for _, v := range scope {
-		if mutOnly && !v.mutable {
-			continue
-		}
-		walk(v.name, v.typ, placePath{root: v.name}, v.mutable, 2)
-	}
-	return out
+	return g.walkPlaces(scope, mutOnly, 2, mutOnly, false, func(t genType) bool {
+		return (t.kind == gkSlice || t.kind == gkList || t.kind == gkArray) && t.elem.equal(elem)
+	})
 }
 
 func (g *viewsGen) recordIndexIfVar(code string) {

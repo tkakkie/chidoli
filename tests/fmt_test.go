@@ -58,10 +58,7 @@ func nonCanonicalEntryExists(path string) bool {
 
 const maxIdentLimit = 255 // 12.6 identifier length limit
 
-var (
-	e5008TargetRe    = regexp.MustCompile(`^([a-z]\w*(?:\.\w+|\[[^\[\]]*\])*)(?:(\[)| *(?:[,)]|(?:<<|>>|[+\-*/%&|^])=|=(?:[^=]|$)))`)
-	e9001GlobalLetRe = regexp.MustCompile(`^let ([A-Za-z_]\w*)`)
-)
+var e9001GlobalLetRe = regexp.MustCompile(`^let ([A-Za-z_]\w*)`)
 
 func anchorLine(src []byte, line, col int) (string, error) {
 	if line < 1 || col < 1 {
@@ -92,6 +89,26 @@ func isSwizzleName(name string) bool {
 	return true
 }
 
+func isWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func hasTargetFollow(s string) bool {
+	s = strings.TrimLeft(s, " ")
+	if s == "" {
+		return false
+	}
+	if s[0] == ',' || s[0] == ')' {
+		return true
+	}
+	for _, op := range []string{"<<=", ">>=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^="} {
+		if strings.HasPrefix(s, op) {
+			return true
+		}
+	}
+	return s[0] == '=' && (len(s) == 1 || s[1] != '=')
+}
+
 // isPhase5E5008 reports whether the E5008 error at 1-based (line, col) in src
 // is a phase 5 .len or swizzle error (3.7, 3.14, 13.3, 22.6) rather than a
 // phase 3 shape error.
@@ -100,21 +117,52 @@ func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	m := e5008TargetRe.FindStringSubmatch(text[col-1:])
-	if m == nil {
+	s := text[col-1:]
+	if len(s) == 0 || s[0] < 'a' || s[0] > 'z' {
 		return false, nil
 	}
-	if m[2] != "" {
-		return false, fmt.Errorf("E5008 anchor at line %d column %d has nested index brackets", line, col)
+	i := 1
+	for i < len(s) && isWordByte(s[i]) {
+		i++
 	}
-	path := m[1]
-	for i := strings.IndexByte(path, '['); i >= 0; i = strings.IndexByte(path, '[') {
-		path = path[:i] + path[i+strings.IndexByte(path[i:], ']')+1:]
-	}
-	for _, field := range strings.Split(path, ".")[1:] {
-		if field == "len" || isSwizzleName(field) {
-			return true, nil
+	hasLenOrSwizzle := false
+path:
+	for i < len(s) {
+		switch s[i] {
+		case '.':
+			i++
+			start := i
+			for i < len(s) && isWordByte(s[i]) {
+				i++
+			}
+			if i == start {
+				return false, nil
+			}
+			field := s[start:i]
+			if field == "len" || isSwizzleName(field) {
+				hasLenOrSwizzle = true
+			}
+		case '[':
+			depth := 1
+			for i++; i < len(s) && depth > 0; i++ {
+				if s[i] == '[' {
+					depth++
+				} else if s[i] == ']' {
+					depth--
+				}
+			}
+			if depth != 0 {
+				return false, nil
+			}
+		default:
+			break path
 		}
+	}
+	if !hasTargetFollow(s[i:]) {
+		return false, nil
+	}
+	if hasLenOrSwizzle {
+		return true, nil
 	}
 	return false, fmt.Errorf("E5008 anchor at line %d column %d is a target path without .len or swizzle", line, col)
 }
@@ -1023,7 +1071,11 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"valid_assign_five_letter_swizzle", "fn main() {\n    v.xyzxy = a\n}\n", 2, 5, false, "without .len or swizzle"},
 		{"valid_assign_non_swizzle_letter", "fn main() {\n    v.xya = a\n}\n", 2, 5, false, "without .len or swizzle"},
 		{"valid_assign_upper_swizzle_letter", "fn main() {\n    v.XY = a\n}\n", 2, 5, false, "without .len or swizzle"},
-		{"nested_index_brackets", "fn main() {\n    a[b[0]].len = 1\n}\n", 2, 5, false, "nested index brackets"},
+		{"nested_index_brackets_len", "fn main() {\n    a[b[0]].len = 1\n}\n", 2, 5, true, ""},
+		{"nested_index_brackets_deep_swizzle", "fn main() {\n    a[b[c[0]]].xy = v\n}\n", 2, 5, true, ""},
+		{"nested_index_brackets_mut_arg", "fn main() {\n    f(mut a[b[0]].len)\n}\n", 2, 11, true, ""},
+		{"nested_index_brackets_no_len", "fn main() {\n    a[b[c.len]] = 1\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"nested_index_brackets_unclosed", "fn main() {\n    a[b[0] = 1\n}\n", 2, 5, false, ""},
 		{"out_of_range_line", "fn main() {}\n", 9, 1, false, "out of range"},
 		{"out_of_range_col", "fn main() {}\n", 1, 20, false, "out of range"},
 	}
