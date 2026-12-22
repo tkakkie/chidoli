@@ -138,6 +138,7 @@ size, that exceeds the limit:
 | Parameters of an external function | 127 | While parsing |
 | Unary operators (`-`, `~`, `not`) applied directly one to another | 256 | While parsing |
 | Total size of the types of all global constants | 64 MiB | With the declarations (13.3 phase 4), at the name of the first constant in the file that makes the total exceed it |
+| Columns of all column array types together | 262,144 | After all other checks (13.3 phase 7), at the word `soa` where the file first names the type that makes the total exceed it |
 
 The three limits checked lexically are checked on the tokens the lexer of
 section 2 produces when it goes on past lexical errors (13.3 phase 1):
@@ -179,8 +180,14 @@ The unary limit counts a run of prefix `-`, `~` and `not` tokens with no
 other token between them, wherever they bind (3.8); it is exceeded at the
 257th token of the run.
 
+Each column array type `soa [N]T` that the file names, in any position, counts once (5.8), with one column for each field that `T`
+declares, also if `N` is 0. The types count in the order of the positions where the file first names them.
+Column slice types do not count.
+
 Accepted: an identifier of 255 characters. Rejected (E9001, at its first
-character): an identifier of 256 characters.
+character): an identifier of 256 characters. With a struct `Wide` of 65,536 fields, accepted: a program that names `soa [1]Wide`,
+`soa [2]Wide`, `soa [3]Wide` and `soa [4]Wide`, each as often as it likes. Rejected: one that then names `soa [5]Wide` (E9001, at the
+first `soa` of this type).
 
 With these limits, constant evaluation, type sizes and frame costs are
 computed in time and memory linear in the source size. The compiler's own
