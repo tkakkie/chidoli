@@ -11,7 +11,8 @@ history keeps the older suites.
 
 When the suite of a new version is added, the compiler and the interpreter must move
 to its records in the same step: each replays only records of its own version (18.2),
-and the runner has the interpreter replay what the compiler wrote.
+and the runner has the interpreter replay what the compiler wrote. For the same reason
+the tests of the older suite with external functions leave the compiler's list then.
 
 ## Running
 
