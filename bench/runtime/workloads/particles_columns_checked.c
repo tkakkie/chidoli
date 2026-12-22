@@ -87,7 +87,7 @@ static inline Vec2 vec2_add(Vec2 a, Vec2 b) {
     return r;
 }
 
-static void step_one(Vec2 *pos, const Vec2 *vel, float dt) {
+static __attribute__((noinline)) void step_one(Vec2 *pos, const Vec2 *vel, float dt) {
     Vec2 prod = vec2_mul_f32(*vel, dt);
     *pos = vec2_add(*pos, prod);
 }

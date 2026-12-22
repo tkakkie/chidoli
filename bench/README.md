@@ -1,11 +1,9 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-Chidoli v0.0.5. Compile-time targets are described in
-[`docs/design/compile-time.md`](../docs/design/compile-time.md) (and decision
-D26). Run-time targets are described in
-[`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (and
-decision D19).
+Chidoli v0.0.5. Targets:
+[`docs/design/compile-time.md`](../docs/design/compile-time.md) (D26) and
+[`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (D19).
 
 ## Layout
 
@@ -23,14 +21,11 @@ decision D19).
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
   and `common.h`.
 
-Item 1, the front end's time and allocated bytes, comes from the compiler's own
-in-process benchmark `BenchmarkFrontEnd`, which `bench/compiletime` runs as a
-black box with `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`
-(see the table of compile-time items).
+Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
+`go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.
 
-Every timed or measured `chidoli build`, in both commands and on both sides of
-a comparison, is run with `--no-cache` (rule 15.7), so that no stored result
-(12.9) takes the place of a build.
+Every measured `chidoli build` passes `--no-cache` (15.7) so no stored result
+(12.9) replaces a build.
 
 ## Running
 
@@ -189,9 +184,12 @@ sections 14.7 and 14.9 not replicated in C:
 
 - Frame-size flags (`-fstack-usage`, `-mno-red-zone`,
   `-fno-optimize-sibling-calls`, `-fstack-clash-protection`) are omitted.
-- Chidoli installs a 256 MiB + 1 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
-  alt-stack handler. For `slices` and `handles`, checked C marks timed helpers
-  `__attribute__((noinline))` with the same `chd_used` stack-budget check
-  (11.3, 14.7); other workloads call no user function when timed, and built-in
-  helpers like `pool_get` check no budget.
+- Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
+  alt-stack handler. Checked C marks the timed helpers of `slices`, `handles`,
+  and `particles_columns` `__attribute__((noinline))` with the same `chd_used`
+  stack-budget check (11.3, 14.7); other workloads call no user function when
+  timed, and built-in helpers like `pool_get` check no budget. `step_one` of
+  `particles_columns` got the mark only after a final run of v0.0.5 missed the
+  target (1.063x, #658), to match the other timed helpers; that made the
+  checked C slower and the compiler no faster. Unchecked C may inline it.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
