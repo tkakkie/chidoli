@@ -215,6 +215,8 @@ in an arena that is full.
 | An argument that is E5012 by 21.4 | E5012 | An element of a column array or column slice is no single piece of memory. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
 | A column array or column slice of `T` for `[N]T` or `[]T`, or a `[N]T`, `[]T` or `List[T]` for `soa [N]T` or `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |
 
+The last row is about values that have a type. An array literal that is E4001 by 21.5 has none, and needs no help line.
+
 **21.8** Translation to C. This continues 14. `T` has the fields `f1: F1` to `fm: Fm`
 with the C types `C1` to `Cm`.
 
