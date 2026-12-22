@@ -1,0 +1,15 @@
+// rule: 18.1, 18.3, 21.3
+// expect: stop R0201 line 14 column 13
+// stdout:
+// 0
+// end
+struct P {
+    x: i64
+}
+
+fn main() {
+    var ps: soa [2]P = zeroed()
+    ps[0].x = clock_ns()
+    print(ps[0].x)
+    print(ps[2].x)
+}

@@ -51,6 +51,7 @@ var helpDueEntries = map[string]bool{
 	"21/soa_element_primitive_e4020.chi":           true,
 	"21/soa_element_view_e4020.chi":                true,
 	"22/swizzle_field_assign_target_e5008.chi":     true,
+	"22/vec_swizzle_soa_assign_e5008.chi":          true,
 	"21/soa_slice_escape_param_no_mode_e4020.chi":  true,
 	// E2001: operand right after ? (c ? a : b)
 	"03/disallowed_ternary.chi":                                true,

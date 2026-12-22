@@ -1,0 +1,25 @@
+// rule: 21.2, 11.3
+// expect: stop R0401 line 20 column 5
+// stdout:
+// 0
+// 10000
+// 20000
+// end
+struct P {
+    a: u8
+    b: i64
+    c: u8
+}
+
+fn rec(n: i64) {
+    var ps: soa [100]P = zeroed()
+    ps[0].b = n
+    if n % 10000 == 0 {
+        print(n)
+    }
+    rec(n + 1)
+}
+
+fn main() {
+    rec(0)
+}

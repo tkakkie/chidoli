@@ -1,0 +1,14 @@
+// rule: 21.6, 11.2
+// expect: stop R0503 line 11 column 26
+struct T {
+    a: u8
+    b: i64
+}
+
+fn main() {
+    arena mem(23) {
+        let pad: []u8 = alloc_zeroed(mut mem, 1)
+        var s: soa []T = alloc_filled(mut mem, 1, T{a: 1, b: 42})
+        print(s[0].b)
+    }
+}

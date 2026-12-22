@@ -1,0 +1,25 @@
+// rule: 22.1, 22.3, 6.9
+// expect: run
+// stdout:
+// true
+// true
+// inf
+// nan
+// -0
+// -inf
+// end
+let c: Vec2 = Vec2{x: 16777216.0, y: 16777218.0} + Vec2{x: 1.0, y: 1.0}
+let g: Vec3 = Vec3{x: 1.0, y: 0.0, z: -0.0} / 0.0
+let nz: Vec2 = Vec2{x: -0.0, y: 0.0} * 2.0
+
+fn main() {
+    let a = Vec2{x: 16777216.0, y: 16777218.0}
+    let b = Vec2{x: 1.0, y: 1.0}
+    let r = a + b
+    print(c.x == r.x and c.x == 16777216.0)
+    print(c.y == r.y and c.y == 16777220.0)
+    print(g.x)
+    print(g.y)
+    print(nz.x)
+    print(1.0 / nz.x)
+}

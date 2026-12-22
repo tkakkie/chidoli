@@ -1,0 +1,24 @@
+// rule: 22.1, 22.5
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 0
+// 0
+// 2
+// end
+fn main() {
+    let eps: f32 = 1.0 / 8388608.0
+    let p: f32 = 1.0 + eps
+    let m: f32 = 1.0 - eps
+    print(dot(Vec2{x: p, y: 1.0}, Vec2{x: m, y: -1.0}))
+    let c = cross(Vec3{x: p, y: p, z: 1.0}, Vec3{x: 1.0, y: 1.0, z: m})
+    print(c.x)
+    print(c.y)
+    print(c.z)
+    let big: f32 = 16777216.0
+    let ones = Vec4{x: 1.0, y: 1.0, z: 1.0, w: 1.0}
+    print(dot(Vec4{x: big, y: 1.0, z: 1.0, w: -big}, ones))
+    print(dot(Vec4{x: big, y: -big, z: 1.0, w: 1.0}, ones))
+}

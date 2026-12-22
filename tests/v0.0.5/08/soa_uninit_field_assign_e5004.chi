@@ -1,0 +1,10 @@
+// rule: 8.2, 21.1
+// expect: compile-error E5004 line 9 column 5
+struct P {
+    x: i32
+}
+
+fn main() {
+    var ps: soa [2]P
+    ps[0].x = 1
+}

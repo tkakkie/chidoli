@@ -1,0 +1,17 @@
+// rule: 21.6
+// expect: run
+// stdout:
+// 42
+// end
+struct T {
+    a: u8
+    b: i64
+}
+
+fn main() {
+    arena mem(24) {
+        let pad: []u8 = alloc_zeroed(mut mem, 1)
+        var s: soa []T = alloc_filled(mut mem, 1, T{a: 1, b: 42})
+        print(s[0].b)
+    }
+}

@@ -1,0 +1,28 @@
+// rule: 22.6, 21.3, 20.1
+// expect: run
+// stdout:
+// 3
+// 2
+// 1
+// 2
+// 4
+// end
+struct Body {
+    pos: Vec3
+}
+
+fn main() {
+    arena a(256) {
+        var bs: soa []Body = alloc_filled(mut a, 2, Body{pos: Vec3{x: 1.0, y: 2.0, z: 3.0}})
+        let w = bs[1].pos.zyx
+        print(w.x)
+        print(w.y)
+        print(w.z)
+        var p: Pool[Body] = alloc_pool(mut a, 2)
+        let h = insert(mut p, Body{pos: Vec3{x: 1.0, y: 2.0, z: 3.0}})
+        var l: List[Vec4] = alloc_list(mut a, 2)
+        append(mut l, Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0})
+        print(p.rows[0].pos.yx.x)
+        print(l[0].wz.x)
+    }
+}

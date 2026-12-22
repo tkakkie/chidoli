@@ -1,0 +1,24 @@
+// rule: 18.1, 21.1, 22.2
+// expect: run
+// stdout:
+// 0
+// 2
+// 0
+// end
+struct P {
+    t: i64
+    v: Vec2
+}
+
+fn main() {
+    arena a(256) {
+        var ps: soa []P = alloc_zeroed(mut a, 3)
+        for i in 0..ps.len {
+            ps[i].t = clock_ns()
+            ps[i].v = Vec2{x: f32(i), y: f32(ps[i].t % 100)}
+        }
+        print(ps[0].t)
+        print(ps[2].v.x)
+        print(ps[2].v.y)
+    }
+}
