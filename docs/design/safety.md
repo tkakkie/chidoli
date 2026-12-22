@@ -38,7 +38,7 @@ lists or pools, nor in the payload of tagged unions.
 | `p: Player` | Copy | Nothing |
 | `p: ref Player` | Read-only borrow; many may coexist | Nothing |
 | `p: mut Player` | Exclusive mutable borrow | `mut` is written explicitly |
-| `f: move File` | Takes a resource over (v0.0.6) | `move` is written explicitly |
+| `f: move File` | Takes a resource over (v0.0.6) | `move` before a variable; nothing before a call or a constructor |
 
 A borrow always ends when the call returns. Fixed-size arrays, and structs,
 unions, `Option` and `Result` that contain them, are never copied implicitly:
