@@ -32,8 +32,9 @@ declares, in the order of the declaration. The column of a field `f: F` holds th
 `f` of all elements, from element 0 on, one directly after the other. A field that
 is itself a struct, a vector, a union or an array stays whole in its column.
 
-`soa [N]T` has the size, the alignment and the offsets (5.5) of a struct whose
-fields are `[N]F`, one for each field `f: F` of `T`, in the same order. Its depth
+`soa [N]T` has the size and the alignment, and each of its columns the offset and the
+size, of a struct (5.5) whose fields are `[N]F`, one for each field `f: F` of `T`, in the
+same order. Its depth
 is that of `[N]T`, and 5.6 applies to it; E4012 is at the `[`.
 
 The elements of a column slice of `n` elements, `n` above 0, have the layout of
@@ -50,7 +51,8 @@ struct Tile {
 ```
 
 `[3]Tile` has the size 36. `soa [3]Tile` has the size 28 and the alignment 4: the
-column `kind` is at the offset 0, `height` at 4 and `links` at 16.
+column `kind` is at the offset 0, `height` at 4 and `links` at 16. `soa [0]Tile` has the size 3 and the alignment 1, and each of its columns the
+size 1, as `[0]F` has.
 
 Accepted, with this `Tile`: the type `soa [1864135]Tile`, whose size is exactly 16,777,216, the limit of 5.6.
 Rejected (E4012, at the `[`): `soa [1864136]Tile`, and `[1864135]Tile`, which has 12 bytes for each element.
@@ -164,8 +166,8 @@ two `var`s of the type `soa []Tile`.
   (13.3), as in 6.16 for a type that is no array type, so no element is checked
   against `T`.
 - `alloc_zeroed` and `alloc_filled`, with `v: T`, take an expected type `soa []T`
-  (21.6). There are no lists and no pools of columns: `alloc_list` and `alloc_pool` with
-  this expected type are E4001 (10.2).
+  (21.6). A list and a pool store whole elements one after the other, also those of a type
+  `soa [N]T`, so `alloc_list` and `alloc_pool` with the expected type `soa []T` are E4001 (10.2).
 
 Accepted, prints `4` and `2.5`:
 
@@ -208,9 +210,9 @@ in an arena that is full.
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| `soa` before anything but `[` in a type, or before `struct` | E2001 | `soa` stands before an array or slice type: `soa [N]T` or `soa []T`. |
+| What is E2001 by 3.22 | E2001 | `soa` stands before an array or slice type: `soa [N]T` or `soa []T`. |
 | An element type after `soa [N]` or `soa []` that 21.1 does not allow | E4020 | Only an array or slice of structs that are values can be stored by column. |
-| An argument that is E5012 by 21.4 | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
+| An argument that is E5012 by 21.4 | E5012 | An element of a column array or column slice is no single piece of memory. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
 | A column array or column slice of `T` for `[N]T` or `[]T`, or a `[N]T`, `[]T` or `List[T]` for `soa [N]T` or `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |
 
 **21.8** Translation to C. This continues 14. `T` has the fields `f1: F1` to `fm: Fm`

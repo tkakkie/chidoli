@@ -12,7 +12,9 @@ tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. The rules that v0.0.5 shares with
 [v0.0.4](../v0.0.4/README.md) keep their numbers.
 
-The new syntax is confirmed ([#584](https://github.com/tkakkie/chidoli/pull/584)).
+A [quick reference](../v0.0.5-quick-reference.md) for writing programs sums it up.
+
+The new syntax is confirmed (D30).
 Its design is in
 [`docs/design/syntax-v0.0.5.md`](../../docs/design/syntax-v0.0.5.md).
 
