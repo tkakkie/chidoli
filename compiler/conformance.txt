@@ -2201,7 +2201,6 @@ v0.0.5/12/program_main_bare_return.chi
 v0.0.5/12/program_main_called_recursively.chi
 v0.0.5/12/program_main_output_and_return.chi
 check
-v0.0.4/16/
 v0.0.5/16/
 v0.0.5/17/assign_element_unknown_index_e5003.chi
 v0.0.5/17/assign_element_unknown_local_index_e5003.chi
