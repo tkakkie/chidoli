@@ -1,0 +1,25 @@
+// rule: 21.3, 21.4, 6.21, 11.2
+// expect: stop R0201 line 24 column 20
+// stdout:
+// 1
+// end
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn nudge(x: mut f32, by: f32) {
+    x += by
+}
+
+fn amount() -> f32 {
+    print(2)
+    return 1.5
+}
+
+fn main() {
+    var cells: soa [2]Cell = zeroed()
+    let idx: i64 = cells.len + clock_ns()
+    print(1)
+    nudge(mut cells[idx].heat, amount())
+}

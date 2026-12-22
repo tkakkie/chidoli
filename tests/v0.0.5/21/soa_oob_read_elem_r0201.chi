@@ -1,0 +1,17 @@
+// rule: 21.3, 6.12, 11.2
+// expect: stop R0201 line 15 column 18
+// stdout:
+// 1
+// end
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn main() {
+    var cells: soa [2]Cell = zeroed()
+    let idx: i64 = clock_ns() - 1
+    print(1)
+    let c = cells[idx]
+    print(c.kind)
+}
