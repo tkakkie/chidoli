@@ -151,18 +151,22 @@ changes:
   type too. A vector that is E4001 against a required expected type (6.2) leaves
   the other operand an unknown expected type (13.3).
 - When the operand typed second is a vector and the first is not, a first operand
-  with an error or an unknown type gives no further error (13.3). Otherwise the
-  first must be an `f32`, or that is E4001 at it; it was typed before the vector
+  with an error or an unknown type gives no further error (13.3). Otherwise, for
+  `*` (for `/` see the next point), the first must be an `f32`, or that is E4001 at it; it was typed before the vector
   was seen, and nothing is inferred backwards. Only if the first is an `f32`
   without an error, and the expected type of the whole is required and is no
   vector type, the vector is then E4001 at its first token,
   as an operand typed second that differs from it.
-- Two vectors, or a vector as the right operand of `/`, are E4002 at the
-  operator, and that is the only error: an operand not typed yet then has an
-  unknown expected type (13.3), so `1 / a` is E4002 only.
+- A vector typed second after a vector, and a vector as the right operand of `/`,
+  is E4002 at the operator. It is not checked against its expected type, neither
+  the `f32` above nor that of the whole. This is about the operand itself,
+  parentheses aside: a part of it to which 6.2 or 22.5 passes the expected type is
+  checked, and if that part is E4001, as `b` in `a * -b`, the operand has an error.
+  If either operand has an error, there is no E4002 (13.3). An operand not typed
+  yet when the E4002 is found has an unknown expected type, so `1 / a` is E4002 only.
 
-In `a *= s` and `a /= s`, the place `a` is the operand typed first. A place `s` of
-the type `f32` makes no vector operator: `s *= a` is E4001 at `a` (7.3).
+In `a *= s` and `a /= s`, the place `a` is the operand typed first. A place `s` whose
+type is no vector type makes no vector operator: `s *= a` and `s /= a` are E4001 at `a` (7.3).
 
 Accepted, with `a: Vec2` and `s: f32`: `a * 2.0`, `-0.5 * a`, `a / sqrt(2.0)`, `s * a`,
 `let v: Vec2 = s * a`.
@@ -172,6 +176,9 @@ write `a * sqrt(2.0)`), `let v: Vec2 = zeroed() * 2.0` (E4009 at `zeroed`),
 `let v: Vec3 = a * 2.0` and `let v: Vec2 = s * s` (E4001 at the first token after `=`),
 `let v: Vec2 = s * 1` (E4001 at `1` only), `let x: f32 = s * a` and
 `let x: i32 = 2.0 * a` (E4001 at `a`), `let x: i32 = s * a` (E4001 at `s` only).
+Rejected, also with `b: Vec2`: `a * -b`, `a * (b + b)` and `a * sqrt(b)` (E4001 at the first `b` only),
+`let x: f32 = a * b` (E4001 at `a` only), `true / a`, `let x: f32 = 1.0 / a` and
+`let x: f32 = s / a` (E4002 only), `let x: f32 = 1.0 / -a` (E4001 at `a` only).
 
 **22.5** Functions. These built-ins (10.1) join those of section 10:
 
@@ -241,13 +248,14 @@ fn main() {
 
 Rejected, with `var v: Vec3`, `a: Vec2` and `fn turn(v: mut Vec2)`: `a.xz` and
 `v.xyzxy` (E4005 at the name), `v.xy = a`, `v.xy.x = 1.0` and `turn(mut v.xy)` (E5008 at `v`), and
-`push(mut v.x, v.yz)` (E5009) with `fn push(x: mut f32, by: Vec2)`.
+`push(mut v.x, v.yz)` (E5009) with `fn push(x: mut f32, by: Vec2)`; `show(mut v.xy)` with
+`fn show(x: Vec2)` (E4021 only, 6.20).
 
 **22.7** Help texts. These rows belong to the table of 13.5:
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| `a * b` with two vectors | E4002 | Write `dot(a, b)` for the dot product, or multiply the components one by one. |
+| `a * b` with two vectors of the same type | E4002 | Write `dot(a, b)` for the dot product, or multiply the components one by one. |
 | `a / b` or `s / b` with a vector `b` | E4002 | Divide the components one by one. |
 | `Vec2(1.0, 0.0)`, and the same with `Vec3` or `Vec4` | E3005 | Name the components: `Vec2{x: 1.0, y: 0.0}`. |
 | A target or `mut` argument whose chain contains a swizzle (22.6) | E5008 | A swizzle is a value. Assign the fields one by one. |

@@ -106,7 +106,7 @@ So `take(1 << 2, 0)` with `fn take(x: i32)` is E4007 only, and after
 A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion, and the parentheses of a `case_value` (5.13) (E4007; with a wrong count, the
 call has no other shape error), the field list of a struct literal (E4008), an expected type that
-is not an array type for an array literal or `filled`, or not a value type for `zeroed` (E4001), no expected
+is not an array type for an array literal (21.5) or `filled`, or not a value type for `zeroed` (E4001), no expected
 type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err`, `ok_or` or a `checked_` function (E4001), an expected type that 10.2 does not allow for an
 `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
@@ -224,8 +224,8 @@ are not such cases.
 | E3005 | 4.6, 5.16 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
 | E3007 | 4.8 | Bad or repeated name in C |
-| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3, 21.5, 22.4, 22.5 | Type mismatch |
-| E4002 | 5.13, 5.15, 5.17, 6.3, 6.4, 7.5, 22.3 | Operator not defined for the type |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1–7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3, 21.5, 22.4, 22.5 | Type mismatch |
+| E4002 | 5.13, 5.15, 5.17, 6.3, 6.4, 7.5, 22.3, 22.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
 | E4005 | 5.13, 5.17, 6.11, 7.10, 20.1, 22.6 | Unknown field or case |
