@@ -22,7 +22,7 @@ const (
 var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true,
 	"E2010": true, "E3003": true, "E3004": true, "E4021": true, "E4022": true, "E4026": true, "E4028": true,
-	"E5009": true, "E6001": true, "E6003": true,
+	"E5009": true, "E5012": true, "E6001": true, "E6003": true,
 }
 
 // helpPartialCodes lists the codes for which 13.5 has one or more triggers,
@@ -30,7 +30,9 @@ var helpAlwaysDue = map[string]bool{
 var helpPartialCodes = map[string]bool{
 	"E1003": true, "E1004": true, "E1008": true,
 	"E2001": true, "E2006": true,
-	"E4001": true, "E4020": true, "E4024": true,
+	"E3005": true,
+	"E4001": true, "E4002": true, "E4020": true, "E4024": true,
+	"E5008": true,
 }
 
 // helpDueEntries lists diagnostics (by "path" for single-error programs, or
@@ -77,6 +79,15 @@ var helpDueEntries = map[string]bool{
 	"03/for_in_without_range.chi": true,
 	// E2001: .. inside an index (a[1..3])
 	"03/slice_range_index.chi": true,
+	// E2001: what is E2001 by 3.22 (21.7)
+	"02/keyword_soa_as_local.chi":      true,
+	"03/soa_expr_array_lit_e2001.chi":  true,
+	"03/soa_struct_decl_e2001.chi":     true,
+	"03/soa_type_double_soa_e2001.chi": true,
+
+	// E3005: Vec2(...), Vec3(...), Vec4(...) (22.7)
+	"22/vec2_call_e3005.chi": true,
+	"22/vec3_call_e3005.chi": true,
 
 	// E2006: , after a struct field declaration
 	"03/struct_field_trailing_comma.chi": true,
@@ -94,12 +105,31 @@ var helpDueEntries = map[string]bool{
 	"10/copy_string_str_arg.chi": true,
 	"10/is_utf8_str_arg.chi":     true,
 	// E4001: integer literal where f32, f64 or distinct float is expected
-	"05/distinct_float_literal_int_e4001.chi":  true,
-	"05/distinct_from_int_literal_e4001.chi":   true,
-	"05/union_payload_int_for_float_e4001.chi": true,
-	"06/literal_expr_mixed_default_float.chi":  true,
-	"06/literal_if_mixed_no_e4003.chi":         true,
-	"06/literal_int_for_float_type.chi":        true,
+	"05/distinct_float_literal_int_e4001.chi":   true,
+	"05/distinct_from_int_literal_e4001.chi":    true,
+	"05/union_payload_int_for_float_e4001.chi":  true,
+	"06/literal_expr_mixed_default_float.chi":   true,
+	"06/literal_if_mixed_no_e4003.chi":          true,
+	"06/literal_int_for_float_type.chi":         true,
+	"22/vec2_expected_scalar_mul_int_e4001.chi": true,
+	// E4001: column array/slice vs plain array/slice/list (21.7)
+	"21/soa_mismatch_array_type_e4001.chi":           true,
+	"21/soa_mismatch_slice_type_e4001.chi":           true,
+	"21/soa_pass_list_to_soa_slice_e4001.chi":        true,
+	"21/soa_pass_plain_array_to_soa_slice_e4001.chi": true,
+	"21/soa_pass_soa_array_to_plain_slice_e4001.chi": true,
+	"21/soa_pass_soa_slice_to_plain_slice_e4001.chi": true,
+
+	// E4002: two vectors of the same type for *, or a vector on the right of / (22.7)
+	"17/doubtful_vec_const_error_e4002.chi:4:42": true,
+	"22/vec2_bool_div_vec2_e4002.chi":            true,
+	"22/vec2_const_mul_vec2_e4002.chi":           true,
+	"22/vec2_div_vec2_e4002.chi":                 true,
+	"22/vec2_f32_div_expected_f32_e4002.chi":     true,
+	"22/vec2_mul_assign_vec2_e4002.chi":          true,
+	"22/vec2_mul_vec2_e4002.chi":                 true,
+	"22/vec3_mul_vec3_e4002.chi":                 true,
+	"22/vec4_div_vec4_e4002.chi":                 true,
 
 	// E4020: view or managed parameter without a mode (extern is handled by rule)
 	"05/type_pos_param_pool_no_mode.chi":        true,
@@ -108,10 +138,21 @@ var helpDueEntries = map[string]bool{
 	// E4020: str as result of a function
 	"05/type_pos_return_str.chi": true,
 	// E4020: view or managed type as result of a function
-	"05/type_pos_return_list.chi":        true,
-	"05/type_pos_return_pool.chi":        true,
-	"05/type_pos_return_pool_struct.chi": true,
-	"05/type_pos_return_slice.chi":       true,
+	"05/type_pos_return_list.chi":          true,
+	"05/type_pos_return_pool.chi":          true,
+	"05/type_pos_return_pool_struct.chi":   true,
+	"05/type_pos_return_slice.chi":         true,
+	"21/soa_slice_escape_return_e4020.chi": true,
+	// E4020: disallowed element type after soa [N] or soa [] (21.7)
+	"17/doubtful_soa_column_array_e4020.chi:5:18": true,
+	"21/soa_element_array_e4020.chi":              true,
+	"21/soa_element_pool_struct_e4020.chi":        true,
+	"21/soa_element_union_e4020.chi":              true,
+
+	// E5008: target or mut argument whose chain contains a swizzle (22.7)
+	"22/swizzle_assign_target_e5008.chi":   true,
+	"22/swizzle_compound_assign_e5008.chi": true,
+	"22/swizzle_mut_arg_e5008.chi":         true,
 
 	// E4024: pattern without the name of its union
 	"07/match_e4024_not_checked_for_second_arm_e4024.chi": true,
@@ -194,41 +235,59 @@ var helpNotDueEntries = map[string]bool{
 	"03/union_two_cases_one_line.chi":              true,
 
 	// E4001: integer literal where a non-float type is expected
-	"05/handle_eq_int_e4001.chi":                       true,
-	"05/ok_or_error_literal_e4001.chi":                 true,
-	"05/ok_or_first_not_option_e4001.chi":              true,
-	"05/option_expected_got_int_e4001.chi":             true,
-	"06/literal_non_numeric_partner_left.chi":          true,
-	"06/literal_non_numeric_partner_right.chi":         true,
-	"06/required_expected_select_literals.chi":         true,
-	"07/assign_compound_pair_bool_int.chi":             true,
-	"10/assert_non_bool_int.chi":                       true,
-	"10/get_wrong_handle_e4001.chi":                    true,
-	"10/insert_wrong_value_e4001.chi":                  true,
-	"10/remove_wrong_handle_e4001.chi":                 true,
-	"10/select_non_bool_cond.chi":                      true,
-	"10/set_wrong_handle_e4001.chi":                    true,
-	"10/set_wrong_value_e4001.chi":                     true,
-	"17/only_following_errors_constant_first.chi:3:14": true,
+	"05/handle_eq_int_e4001.chi":                            true,
+	"05/ok_or_error_literal_e4001.chi":                      true,
+	"05/ok_or_first_not_option_e4001.chi":                   true,
+	"05/option_expected_got_int_e4001.chi":                  true,
+	"06/literal_non_numeric_partner_left.chi":               true,
+	"06/literal_non_numeric_partner_right.chi":              true,
+	"06/required_expected_select_literals.chi":              true,
+	"07/assign_compound_pair_bool_int.chi":                  true,
+	"10/assert_non_bool_int.chi":                            true,
+	"10/get_wrong_handle_e4001.chi":                         true,
+	"10/insert_wrong_value_e4001.chi":                       true,
+	"10/remove_wrong_handle_e4001.chi":                      true,
+	"10/select_non_bool_cond.chi":                           true,
+	"10/set_wrong_handle_e4001.chi":                         true,
+	"10/set_wrong_value_e4001.chi":                          true,
+	"17/doubtful_soa_column_array_e4020.chi:15:18":          true,
+	"17/only_following_errors_constant_first.chi:3:14":      true,
+	"21/soa_alloc_list_e4001.chi":                           true,
+	"21/soa_alloc_pool_e4001.chi":                           true,
+	"21/soa_array_lit_empty_e4001.chi":                      true,
+	"21/soa_array_lit_nonempty_e4001.chi":                   true,
+	"21/soa_array_lit_wrong_shape_unchecked_elem_e4001.chi": true,
+	"21/soa_borrow_elem_wrong_type_e4001.chi":               true,
+	"21/soa_mismatch_element_types_e4001.chi":               true,
+	"21/soa_mismatch_lengths_e4001.chi":                     true,
+	"21/soa_pass_array_lit_to_soa_slice_e4001.chi":          true,
+	"22/sqrt_int_lit_e4001.chi":                             true,
+
+	// E4002: vector operators not covered by 22.7
+	"22/vec2_eq_e4002.chi": true,
+	"22/vec2_lt_e4002.chi": true,
 
 	// E4020: non-extern, non-view/managed-param-without-mode, non-view/managed-return
-	"05/type_pos_field_list.chi":          true,
-	"05/type_pos_field_str.chi":           true,
-	"05/type_pos_option_arena.chi":        true,
-	"05/type_pos_option_list.chi":         true,
-	"05/type_pos_option_slice.chi":        true,
-	"05/type_pos_option_str.chi":          true,
-	"05/type_pos_param_arena_no_mode.chi": true,
-	"05/type_pos_param_mut_str.chi":       true,
-	"05/type_pos_param_ref_arena.chi":     true,
-	"05/type_pos_result_err_arena.chi":    true,
-	"05/type_pos_result_err_slice.chi":    true,
-	"05/type_pos_result_ok_list.chi":      true,
-	"05/type_pos_result_ok_str.chi":       true,
-	"05/type_pos_union_payload_arena.chi": true,
-	"05/type_pos_union_payload_list.chi":  true,
-	"05/type_pos_union_payload_slice.chi": true,
-	"05/type_pos_union_payload_str.chi":   true,
+	"05/type_pos_field_list.chi":               true,
+	"05/type_pos_field_str.chi":                true,
+	"05/type_pos_option_arena.chi":             true,
+	"05/type_pos_option_list.chi":              true,
+	"05/type_pos_option_slice.chi":             true,
+	"05/type_pos_option_str.chi":               true,
+	"05/type_pos_param_arena_no_mode.chi":      true,
+	"05/type_pos_param_mut_str.chi":            true,
+	"05/type_pos_param_ref_arena.chi":          true,
+	"05/type_pos_result_err_arena.chi":         true,
+	"05/type_pos_result_err_slice.chi":         true,
+	"05/type_pos_result_ok_list.chi":           true,
+	"05/type_pos_result_ok_str.chi":            true,
+	"05/type_pos_union_payload_arena.chi":      true,
+	"05/type_pos_union_payload_list.chi":       true,
+	"05/type_pos_union_payload_slice.chi":      true,
+	"05/type_pos_union_payload_str.chi":        true,
+	"21/soa_slice_escape_array_elem_e4020.chi": true,
+	"21/soa_slice_escape_payload_e4020.chi":    true,
+	"21/soa_slice_escape_type_arg_e4020.chi":   true,
 
 	// E4024: pattern errors other than missing union name
 	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,
@@ -299,10 +358,30 @@ func lineTextAt(src []byte, line, col int) (string, string, bool) {
 
 func leadingIdent(s string) string {
 	i := 0
-	for i < len(s) && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '_') {
+	for i < len(s) && isIdentByte(s[i]) {
 		i++
 	}
 	return s[:i]
+}
+
+// containsWord reports whether src contains word as a whole identifier word.
+func containsWord(src []byte, word string) bool {
+	w := []byte(word)
+	for off := 0; off < len(src); {
+		i := bytes.Index(src[off:], w)
+		if i < 0 {
+			return false
+		}
+		pos := off + i
+		beforeOK := pos == 0 || !isIdentByte(src[pos-1])
+		afterPos := pos + len(w)
+		afterOK := afterPos == len(src) || !isIdentByte(src[afterPos])
+		if beforeOK && afterOK {
+			return true
+		}
+		off = pos + 1
+	}
+	return false
 }
 
 // startsWithIntLiteral reports whether s begins with a Chidoli integer literal
@@ -406,8 +485,16 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if strings.HasPrefix(rest, "\"") {
 			return helpNotDue
 		}
+	case "E3005":
+		if !strings.HasPrefix(rest, "Vec2(") && !strings.HasPrefix(rest, "Vec3(") && !strings.HasPrefix(rest, "Vec4(") {
+			return helpNotDue
+		}
 	case "E4001":
-		if !startsWithIntLiteral(rest) && !bytes.Contains(src, []byte("is_utf8")) && !bytes.Contains(src, []byte("copy_string")) {
+		if !startsWithIntLiteral(rest) && !bytes.Contains(src, []byte("is_utf8")) && !bytes.Contains(src, []byte("copy_string")) && !containsWord(src, "soa") {
+			return helpNotDue
+		}
+	case "E4002":
+		if !bytes.Contains(src, []byte("Vec2")) && !bytes.Contains(src, []byte("Vec3")) && !bytes.Contains(src, []byte("Vec4")) {
 			return helpNotDue
 		}
 	case "E4020":
@@ -415,7 +502,11 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if strings.HasPrefix(trimmed, "extern ") {
 			return helpDue
 		}
-		if strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ") {
+		if (strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ")) && !containsWord(src, "soa") {
+			return helpNotDue
+		}
+	case "E5008":
+		if !bytes.Contains(src, []byte("Vec2")) && !bytes.Contains(src, []byte("Vec3")) && !bytes.Contains(src, []byte("Vec4")) {
 			return helpNotDue
 		}
 	}
@@ -425,15 +516,21 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 // parseSpec135Codes extracts the error codes listed in the 13.5 table of
 // 13-diagnostics.md.
 func parseSpec135Codes(md []byte) (map[string]bool, error) {
+	return parseSpecHelpTableCodes(md, "**13.5**")
+}
+
+// parseSpecHelpTableCodes extracts the error codes listed in the help table
+// introduced by heading (such as "**13.5**", "**21.7**" or "**22.7**").
+func parseSpecHelpTableCodes(md []byte, heading string) (map[string]bool, error) {
 	lines := strings.Split(string(md), "\n")
-	in135 := false
+	inSection := false
 	inTable := false
 	codes := make(map[string]bool)
 	for _, raw := range lines {
 		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
-		if !in135 {
-			if strings.HasPrefix(line, "**13.5**") {
-				in135 = true
+		if !inSection {
+			if strings.HasPrefix(line, heading) {
+				inSection = true
 			}
 			continue
 		}
@@ -451,16 +548,16 @@ func parseSpec135Codes(md []byte) (map[string]bool, error) {
 		}
 		cols := splitMarkdownRow(line)
 		if len(cols) < 2 {
-			return nil, fmt.Errorf("malformed 13.5 table row: %q", line)
+			return nil, fmt.Errorf("malformed %s table row: %q", heading, line)
 		}
 		code := strings.TrimSpace(cols[1])
 		if len(code) != 5 || code[0] != 'E' {
-			return nil, fmt.Errorf("unexpected error code %q in 13.5 table row %q", code, line)
+			return nil, fmt.Errorf("unexpected error code %q in %s table row %q", code, heading, line)
 		}
 		codes[code] = true
 	}
 	if !inTable || len(codes) == 0 {
-		return nil, fmt.Errorf("13.5 table not found or empty")
+		return nil, fmt.Errorf("%s table not found or empty", heading)
 	}
 	return codes, nil
 }
@@ -523,14 +620,27 @@ func checkHelpCodeSets(specCodes, alwaysDue, partial map[string]bool) error {
 // programs), and that helpAlwaysDue and helpPartialCodes match the 13.5 table.
 func TestHelpClassificationComplete(t *testing.T) {
 	t.Parallel()
-	specPath := filepath.Join("..", "spec", currentVersion().dir, "13-diagnostics.md")
-	specRaw, err := os.ReadFile(specPath)
-	if err != nil {
-		t.Fatalf("reading %s: %v", specPath, err)
-	}
-	specCodes, err := parseSpec135Codes(specRaw)
-	if err != nil {
-		t.Fatalf("parsing %s: %v", specPath, err)
+	specCodes := make(map[string]bool)
+	for _, tbl := range []struct {
+		file    string
+		heading string
+	}{
+		{"13-diagnostics.md", "**13.5**"},
+		{"21-structures-of-arrays.md", "**21.7**"},
+		{"22-math.md", "**22.7**"},
+	} {
+		specPath := filepath.Join("..", "spec", currentVersion().dir, tbl.file)
+		specRaw, err := os.ReadFile(specPath)
+		if err != nil {
+			t.Fatalf("reading %s: %v", specPath, err)
+		}
+		codes, err := parseSpecHelpTableCodes(specRaw, tbl.heading)
+		if err != nil {
+			t.Fatalf("parsing %s (%s): %v", specPath, tbl.heading, err)
+		}
+		for c := range codes {
+			specCodes[c] = true
+		}
 	}
 	if err := checkHelpCodeSets(specCodes, helpAlwaysDue, helpPartialCodes); err != nil {
 		t.Error(err)
@@ -642,6 +752,8 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"int_before_range", "fn main() {\n    for i in 1..n {}\n}\n", expectedError{code: "E4001", line: 2, column: 14}, helpUnclassified},
 		{"float_literal", "fn main() {\n    let x: i32 = 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
 		{"neg_float_with_space", "fn main() {\n    let x: i32 = - 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
+		{"soa_newline_e4001", "fn main() {\n    let a: soa\n        [2]P = b\n}\n", expectedError{code: "E4001", line: 3, column: 16}, helpUnclassified},
+		{"soa_newline_e4020", "fn main() {\n    let a: Option[soa\n        []Tile] = None\n}\n", expectedError{code: "E4020", line: 2, column: 19}, helpUnclassified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
