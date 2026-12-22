@@ -1,8 +1,11 @@
 # 15. Conformance tests
 
-**15.1** Location: `tests/v0.0.5/<section>/<name>.chi`, where `<section>` is
+**15.1** Location: `tests/v0.0.6/<section>/<name>.chi`, where `<section>` is
 the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
+
+A test of several modules is a directory `<name>` in the place of the file: its main module is `main.chi`, with the header, and the
+other modules lie beside it and have no header.
 
 **15.2** Each test is one program that begins with header comments, before
 any code. Header lines count toward line numbers. Tests are written in the
@@ -44,7 +47,8 @@ fn main() {
   `stop <code> line <n> column <c>`, `run`. The line and column are the
   anchor of the error (13.3) or the location of the stop (11.2). A test that expects several
   errors (section 17) has one `expect: compile-error` line for each, one after the other, in the order in which they are reported,
-  and then a line `more-errors: <n>` if 17.3 asks for the last line.
+  and then a line `more-errors: <n>` if 17.3 asks for the last line. For a place in another module, its file stands before `line`:
+  `expect: compile-error E3010 score.chi line 4 column 9`.
 - `stdout:` ... `end` gives the exact expected standard output, one line per
   comment line. Each line is written after `// `; an empty output line is
   written as `//` alone. If `stdout:` is absent, standard output must be
@@ -180,6 +184,15 @@ is accepted ("success" tests catch rules that are too strict).
   `--checks` and of copies, and a program that declares no struct and no union and names no column array type, which has none of
   these lines.
 
+- Modules (23): each rule from the main module and from another one; a module reached by two ways, in chains, and alone in having an
+  error; the order of 23.3 in diagnostics, in the lists of `check` and in limits; the same name in two modules, private and visible, for
+  every kind of declaration; pairs in every position of the grammar (types, calls, literals, cases, patterns, constants, array
+  lengths, `defer`, targets and `mut` arguments); each kind of type in each place of 23.6; circles of one, two and more modules;
+  a stop in another module; a record of a program of several files, after a change to each; the outputs of 23.14 that are refused.
+
+For 15.7, `fmt` runs on each file of such a test by itself, and only an error of phases 1 to 3 that this file has alone is expected:
+neither one in another module nor one of the totals and limits of 23.3.
+
 **15.6** Beyond the conformance suite, the compiler is fuzzed with Go's native
 fuzzing on random and mutated source files, checking 12.3: it always exits 0,
 1 or 2, never 3, never crashes and never exceeds the limits of 12.6.
@@ -195,7 +208,7 @@ the same time; after a change to each thing that a result depends on, and after 
 except to measure the reuse itself. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
 to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
 other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
-pairs of files in `tests/v0.0.5/16/`: formatting `<name>.in` gives
+pairs of files in `tests/v0.0.6/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
 

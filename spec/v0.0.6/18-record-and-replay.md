@@ -18,13 +18,13 @@ with these values and calls no external function.
 **18.2** The record. It is a text file. Every line ends with LF, its parts are separated by exactly one space, and it has no other space or tab:
 
 ```text
-chidoli-record v0.0.5
+chidoli-record v0.0.6
 program <hash>
 clock <value>
 call <name> <argument> ... = <result>
 ```
 
-The first two lines stand once, at the start; `<hash>` is the SHA-256 of the bytes of the source file in 64 lower-case hexadecimal
+The first two lines stand once, at the start; `<hash>` is made from the bytes of all files of the program (23.14) and has 64 lower-case hexadecimal
 digits. After them follows one line for each call, in the order of the calls: `clock` for `clock_ns()` with the value it returned, and `call` for an external function
 with its name in C (4.8), its arguments in order, if it has any, `=` and its result. Without a result type, the line ends after the `=`.
 
@@ -60,7 +60,7 @@ conditions of 4.8 on the name, nor a number of values that no function can have 
 For example, `clock true` and `call main -3 = 3` pass this check, and `call abs -03 = 3` does not. What an incomplete line holds is not checked. A record of another version of Chidoli is
 therefore refused, and a well-formed line that does not fit the program is found at its call (R0601).
 
-A hash that differs from that of the source is no error, so that a corrected program can be tried with an old record. But if
+A hash that differs from that of the program is no error, so that a corrected program can be tried with an old record. But if
 such a replay stops with R0601 or R0602, the message (13.2) says that the program is not the one that was recorded.
 
 **18.5** What a replay reproduces. If the external functions keep to 10.9, a replay of a run of the same program gives
@@ -82,7 +82,7 @@ fn main() {
 ```
 
 ```text
-chidoli-record v0.0.5
+chidoli-record v0.0.6
 program <hash>
 call abs -3 = 3
 call sqrt 0x4002000000000000 = 0x3ff8000000000000

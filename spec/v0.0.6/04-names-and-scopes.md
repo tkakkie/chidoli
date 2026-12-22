@@ -24,8 +24,8 @@ PascalCase capitalizes each word and lowers the rest. So `HTTPServer2` →
 `kind_of_x` (E3003) or `KindOfX` (E3004). A result that is not a valid name of the kind, or is a
 keyword, reserved or predeclared (2.4–2.6), gives no suggestion.
 
-**4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, global `let`s) are visible
-in the whole file, regardless of order. Two top-level declarations with the
+**4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, global `let`s) and module names (23.4) are visible
+in their whole file, regardless of order; how another file names the declarations is in 23.4. Two top-level declarations with the
 same name are error **E3002**; a use of such a name refers to the first of
 them in the file, for every check and for 6.10. A top-level declaration of
 a predeclared name (2.6) binds no name, however many there are, so after
@@ -76,7 +76,7 @@ fn main() {
 ```
 
 **4.4** No redeclaration. A local name cannot equal any name visible at its
-declaration: another local, a parameter, a top-level declaration, or a
+declaration: another local, a parameter, a top-level declaration, a module name, or a
 predeclared name (2.6). Violations are error **E3002**. A declaration with
 E3002, here or at the top level (2.6, 4.2), binds no name: the name keeps referring to what was visible
 before, so after `let print = 1`, `print(2)` is the built-in and the only
@@ -134,8 +134,8 @@ a name that is not a struct (`Arena{}`), a `case_value` (3.6) whose first name i
 Accepted: `let n = i64(k)` where `k: i32`, `let p: Point = zeroed()`.
 Rejected: `let t = i32` (E3005), `n(1)` where `n` is a local (E3005).
 
-**4.7** The program must declare `fn main()` with no parameters and no result
-type, and every top-level declaration named `main` must be such a
+**4.7** The main module (23.1) must declare `fn main()` with no parameters and no result
+type, and every top-level declaration named `main` in it must be such a
 `fn main()`. A
 missing or different `main` is error **E3006**, so `let main = 2` before
 `fn main() {}` has E3006 at the first `main` and E3002 at the second.
@@ -147,7 +147,7 @@ Rejected: `fn main(n: i64) {}` (E3006), and a file whose only declaration is
 **4.8** Names in C. The string of an external function (3.21) is the name of the
 function in C. Its value (2.14) has 1 to 255 characters and matches `[A-Za-z_][A-Za-z0-9_]*`; it is
 not `main`, does not begin with `__`, `chd_`, `chdu_` or `chdt_` (14.2), and is not the value of the string of
-an earlier external function in the file. Otherwise error **E3007**, at the string. A function with
+an earlier external function in the file (for other files see 23.10). Otherwise error **E3007**, at the string. A function with
 E3007 is otherwise declared and checked like any other.
 
 The name may also be one that the C library or the translation to C uses itself, such as `write`: the translation keeps

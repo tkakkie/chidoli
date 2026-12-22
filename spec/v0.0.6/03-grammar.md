@@ -5,7 +5,8 @@ are in double quotes. `NL` is the terminator from 2.12. The grammar does not
 describe line layout; rules 3.10 and 3.11 add it.
 
 ```ebnf
-program      = { top_decl NL } EOF ;
+program      = { import_decl NL } { [ "pub" ] top_decl NL } EOF ;
+import_decl  = "import" ident ;            (* section 23 *)
 top_decl     = fn_decl | struct_decl | union_decl | distinct_decl
              | extern_decl | let_decl ;
 
@@ -26,7 +27,8 @@ extern_decl  = "extern" string_lit "fn" ident
                [ "->" type ] ;
 extern_param = ident ":" type ;
 
-type         = ident | array_type | slice_type | soa_type | list_type
+qual         = ident "." ;                 (* 3.23 *)
+type         = [ qual ] ident | array_type | slice_type | soa_type | list_type
              | option_type | result_type | pool_type | handle_type ;
 array_type   = "[" expr "]" type ;
 slice_type   = "[" "]" type ;
@@ -55,7 +57,7 @@ arena_stmt   = "arena" ident "(" expr ")" block ;
 
 match_stmt   = "match" expr "{" { arm NL } "}" ;
 arm          = pattern block ;
-pattern      = ident [ "." ident ] [ "(" ident ")" ] ;
+pattern      = [ qual ] ident [ "." ident ] [ "(" ident ")" ] ;
 defer_stmt   = "defer" call ;
 
 expr         = or_expr ;
@@ -73,13 +75,14 @@ mul_expr     = unary_expr { ( "*" | "/" | "%" ) unary_expr } ;
 unary_expr   = ( "-" | "~" ) unary_expr | postfix ;
 postfix      = primary { "." ident | "[" expr "]" } [ "?" ] ;
 primary      = int_lit | float_lit | string_lit | "true" | "false"
-             | call | case_value | struct_lit | array_lit | ident
+             | call | case_value | struct_lit | array_lit
+             | [ qual ] ident
              | "(" expr ")" ;
-call         = ident "(" [ arg { "," arg } [ "," ] ] ")" ;
+call         = [ qual ] ident "(" [ arg { "," arg } [ "," ] ] ")" ;
 arg          = [ "mut" ] expr ;           (* after "mut", see 3.14 *)
-case_value   = ident "." ident [ "(" [ expr { "," expr } [ "," ] ] ")" ] ;
+case_value   = [ qual ] ident "." ident [ "(" [ expr { "," expr } [ "," ] ] ")" ] ;
                                           (* 3.6 *)
-struct_lit   = ident "{" [ field_init { "," field_init } [ "," ] ] "}" ;
+struct_lit   = [ qual ] ident "{" [ field_init { "," field_init } [ "," ] ] "}" ;
 field_init   = ident ":" expr ;
 array_lit    = "[" [ expr { "," expr } [ "," ] ] "]" ;
 ```
@@ -113,7 +116,7 @@ fn add(a: i32, b: i32): i32 {
 ```
 
 **3.2** Method syntax. A call written as `x.f(...)` (a field access `.ident`
-directly followed by `(`) is error **E2002**, reported at the `.`, with the help "There is no
+directly followed by `(`), where `x.` is no `qual` (3.23), is error **E2002**, reported at the `.`, with the help "There is no
 method syntax. Write `f(x, ...)`." A `case_value` (3.6), such as
 `Shape.Circle(2.0)`, is not such a call. The same error is reported for
 `x.f(...)` after `defer`. Calling anything else that is not a name,
@@ -175,7 +178,7 @@ Accepted: `if a < b and b < c {`.
 Rejected: `if a < b < c {` (E2005), `let same = x == y == z` (E2005).
 
 **3.6** `struct_lit` and `case_value` are only recognized when their first
-identifier starts with an upper-case letter (a type name, see 4.1). Such an
+identifier after a `qual` starts with an upper-case letter (a type name, see 4.1). Such an
 identifier followed by `.` always begins a `case_value`, also when it names no
 union. In the header of an `if`, `for` or `match` (between the keyword and the
 `{` of its body), a struct literal must be inside `( )` or `[ ]`; otherwise the
@@ -483,3 +486,22 @@ Rejected (E2001): `soa struct Tile {` (at `soa`), `var t: soa Tile` (at `Tile`),
 `var t: soa List[Tile]` and `var t: soa Pool[Tile]` (at the name),
 `var t: soa soa [4]Tile` (at the second `soa`), `let t = soa [a, b]` (at `soa`).
 Rejected: `fn step(tiles: soa mut []Tile) {` (E2010 at `mut`, 3.14).
+
+**3.23** Module names in the grammar. `qual` is read exactly where an identifier that is a module name of the file (23.4) is
+followed by `.`, and only at the start of a `type`, a `pattern`, or an operand; after `defer` and `mut` too. So `score.total(1)` with
+`import score` is a call, `score.total(1).x` is a field of its result, and `p.score.total(1)` is E2002 at the second `.`. The imports stand
+before everything else, so a file alone settles how it is read. An `import` and its name stand on one line; a name on a later line is
+error **E2006**, at the name.
+
+A type with a `qual` is that and one identifier: the forms with brackets (3.15) are read only where no `qual` stands before their name. So
+`score.List` is a name of `score`, and in `score.List[i32]` the `[` is E2001.
+
+Where 3.7 and 3.14 speak of the identifier at the start of a target, a `qual` may stand before it. Every other rule about targets
+holds unchanged: a global constant of another module is a root that cannot be changed, as one of this file is.
+
+`pub` stands directly before a top-level declaration other than an import, once.
+
+Accepted: `pub fn total() -> i64 {`, `pub let limit = 3`, `match level.Shape.Nothing {`.
+Rejected: `pub import score` (E2001 at `import`), `pub pub fn f() {}` (E2001 at the second `pub`), `pub let x = 1` in a function (E2001
+at `pub`), `score.limit = 3` with `pub let limit = 1` in `score` (E5003 at `score`), `score.values.len = 0` with an array `values` there (E5008 at
+`score`), and `import` with `score` on the next line (E2006 at `score`).
