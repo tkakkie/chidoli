@@ -1,0 +1,17 @@
+// rule: 21.4
+// expect: compile-error E5012 line 16 column 10
+struct Particle {
+    x: f32
+    y: f32
+}
+
+struct Outer {
+    inner: soa [2]Particle
+}
+
+fn show(p: ref Particle) {}
+
+fn main() {
+    var ps: soa [2]Outer = zeroed()
+    show(ps[0].inner[0])
+}
