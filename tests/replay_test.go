@@ -1051,6 +1051,7 @@ func TestReplayPrograms(t *testing.T) {
 	}
 }
 
+// It changes suiteVersions, so it is not parallel.
 func TestCompilerRecordVersion(t *testing.T) {
 	saved := suiteVersions
 	prev := currentVersion()
@@ -1079,8 +1080,8 @@ func TestCompilerRecordVersion(t *testing.T) {
 			t.Errorf("versionBefore(%s) = %q, want %s", suiteVersions[i], got, want)
 		}
 	}
-	if got := versionBefore(suiteVersions[0]); got != "v0.0.4" {
-		t.Errorf("versionBefore(%s) = %q, want v0.0.4", suiteVersions[0], got)
+	if got := versionBefore(suiteVersions[0]); got != beforeFirstSuite {
+		t.Errorf("versionBefore(%s) = %q, want %s", suiteVersions[0], got, beforeFirstSuite)
 	}
 }
 

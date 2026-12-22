@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	recordPrefix = "chidoli-record v0.0.5\nprogram "
-	hashDigits   = 2 * sha256.Size
+	recordVersion = "v0.0.5"
+	recordPrefix  = "chidoli-record " + recordVersion + "\nprogram "
+	hashDigits    = 2 * sha256.Size
 
 	// maxName is the longest name in C (4.8, 18.4). No value is as long.
 	maxName = 255
@@ -145,7 +146,7 @@ func checkRecord(r io.Reader) (hash string, err error) {
 	rest, ok := strings.CutPrefix(string(head), recordPrefix)
 	hash, ended := strings.CutSuffix(rest, "\n")
 	if !ok || !ended || strings.Trim(hash, "0123456789abcdef") != "" {
-		return "", errors.New("it does not begin with the two first lines of a record of v0.0.5")
+		return "", errors.New("it does not begin with the two first lines of a record of " + recordVersion)
 	}
 	state, line := lineStart, 3
 	part := make([]byte, 0, maxName+1)

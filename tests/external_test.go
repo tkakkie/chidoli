@@ -30,7 +30,9 @@ type replayer struct {
 }
 
 // replayers gives the implementations that r replays records with: the compiler
-// and, if there is one, the interpreter.
+// and, if there is one, the interpreter. Each accepts only records of the version it
+// implements (18.2), so both must move to the version of a new suite in one step;
+// or the interpreter needs a way to be told the version of a record.
 func (r testRunner) replayers() []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
@@ -113,8 +115,11 @@ func recordHead(source []byte) string {
 	return recordHeadFor(currentVersion(), source)
 }
 
+// beforeFirstSuite is the version before the oldest one in suiteVersions.
+const beforeFirstSuite = "v0.0.4"
+
 // versionBefore returns the record version immediately before version in
-// suiteVersions, or "v0.0.4" for the oldest suite, for building a record of an
+// suiteVersions, or beforeFirstSuite for the oldest one, for building a record of an
 // older version that 18.4 refuses.
 func versionBefore(version string) string {
 	for i, v := range suiteVersions {
@@ -122,10 +127,10 @@ func versionBefore(version string) string {
 			if i > 0 {
 				return suiteVersions[i-1]
 			}
-			return "v0.0.4"
+			return beforeFirstSuite
 		}
 	}
-	return "v0.0.4"
+	return beforeFirstSuite
 }
 
 // checkRecordForm checks that the compiler wrote the record of the source for
@@ -777,6 +782,9 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 	}
 	// A test of the earlier version rejects a record whose header names the later version.
 	{
+		if got := versionOf(prev + "/10/sample.chi"); got != prev {
+			t.Errorf("versionOf gives %q for a test of %s", got, prev)
+		}
 		env := []string{
 			"CHIDOLI_FAKE_HELPER=extern",
 			"CHIDOLI_FAKE_FAULT=",

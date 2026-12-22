@@ -636,6 +636,7 @@ func checkErrSubstr(t *testing.T, err error, want string) {
 	}
 }
 
+// It changes suiteVersions, so it is not parallel.
 func TestMissingConformanceHelpers(t *testing.T) {
 	saved := suiteVersions
 	prev, cur := "v0.8.0", "v0.9.0"

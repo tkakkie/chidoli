@@ -9,6 +9,10 @@ format is defined by section 15 of the specification.
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
 
+When the suite of a new version is added, the compiler and the interpreter must move
+to its records in the same step: each replays only records of its own version (18.2),
+and the runner has the interpreter replay what the compiler wrote.
+
 ## Running
 
 Every program that the tests start, the compiler above all, gets an `XDG_CACHE_HOME`
