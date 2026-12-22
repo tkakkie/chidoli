@@ -1,0 +1,9 @@
+// rule: 21.4, 5.10
+// expect: compile-error E4020 line 8 column 16
+struct Tile {
+    x: f32
+}
+
+fn main() {
+    var xs: [2]soa []Tile = zeroed()
+}

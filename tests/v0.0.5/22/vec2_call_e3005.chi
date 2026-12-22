@@ -1,0 +1,5 @@
+// rule: 22.2
+// expect: compile-error E3005 line 4 column 13
+fn main() {
+    let v = Vec2(0.0, 1.0)
+}
