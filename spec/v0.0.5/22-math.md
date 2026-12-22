@@ -19,8 +19,8 @@ in constant expressions (6.9). In particular:
    (it is `0.0` for `-0.0`), and `x * 0.0` and `x - x` are not `0.0` (they can be NaN).
 3. **Signed zeros and subnormals.** Both zeros exist, and an exact sum or
    difference of zero is `0.0`, but `-0.0` for `-0.0 + -0.0` and `-0.0 - 0.0`.
-   A product or quotient other than NaN, zero and infinity included, is negative if exactly
-   one of its operands has a negative sign, and positive otherwise: `-0.0 * 2.0`
+   A product or quotient that is not NaN, including one that is zero or an infinity, is
+   negative if exactly one of its operands has a negative sign, and positive otherwise: `-0.0 * 2.0`
    and `0.0 / -2.0` are `-0.0`, and so is `1.0 / -inf`. A result other than zero
    that rounds to zero keeps the sign of the exact result, and a conversion
    between `f32` and `f64` keeps the sign of a zero. A float literal with a folded
@@ -37,7 +37,7 @@ in constant expressions (6.9). In particular:
    value are NaN: `0.0 / 0.0`, an infinity divided by an infinity, zero times an infinity,
    the difference of two infinities of the same sign (or the sum of two of
    different signs), and `sqrt` of a number or an infinity below zero.
-5. **NaN.** An operation with a NaN operand gives NaN. Every comparison with a NaN is
+5. **NaN.** An operation of rule 1 with a NaN operand gives NaN. Every comparison with a NaN is
    `false`, except `!=`, which is `true`. The sign and the other bits of a NaN are not
    specified, and nothing in the language depends on them: `print` writes `nan` (12.4), a conversion
    to an integer type stops with R0104 (6.14) and a record holds `nan` (18.2). Only a C function
@@ -177,10 +177,11 @@ write `a * sqrt(2.0)`), `let v: Vec2 = zeroed() * 2.0` (E4009 at `zeroed`),
 | `cross(a, b)` | `a`, `b`: `Vec3` → `Vec3` | The vector with `x` = `a.y * b.z - a.z * b.y`, `y` = `a.z * b.x - a.x * b.z` and `z` = `a.x * b.y - a.y * b.x`, each evaluated as this expression is |
 | `sqrt(x)` | `x`: `f32` or `f64`; the result has the type of `x` | The square root, rounded as 22.1 says. `sqrt(-0.0)` is `-0.0`, the root of `inf` is `inf`, and for any other `x` below zero the result is NaN |
 
-- `a` and `b` of `dot` are a pair with no expected type (6.2); a pair of another type is E4001 at its left operand.
+- `a` and `b` of `dot` are a pair with no expected type (6.2): two operands of different types are E4001 at the
+  one typed second (6.2), and two of one type that is no vector type are E4001 at the left one.
 - `a` and `b` of `cross` expect `Vec3`.
-- `x` of `sqrt` gets the expected type of the whole, and with none a literal is an `f64`. An `x` that is then no `f32`
-  and no `f64` is E4001 at `x`, one of a distinct type (5.15) included.
+- `x` of `sqrt` gets the expected type of the whole, and with none a literal is an `f64`. If `x` is then
+  neither an `f32` nor an `f64`, also if it is of a distinct type (5.15), that is E4001 at `x`.
 - As for the other built-ins, a wrong number of arguments is E4007, an unused result
   E4017 (7.4), and a call in a constant expression E7002 (6.9).
 

@@ -1,6 +1,6 @@
 # 10. Built-in and external functions
 
-**10.1** The built-ins are these, and `dot`, `cross` and `sqrt` (22.5):
+**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5):
 
 | Built-in | Signature | Meaning |
 | --- | --- | --- |
