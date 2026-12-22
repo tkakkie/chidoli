@@ -1178,6 +1178,32 @@ fn main() {
 `,
 			wantMsg: "expected column slice",
 		},
+		{
+			name: "temp_soa_slice_mismatch",
+			src: `struct Small {
+    x: u8
+}
+
+struct Wide {
+    x: i64
+    y: i64
+}
+
+fn make_small(a: mut Arena) -> soa []Small {
+    return alloc_zeroed(mut a, 2)
+}
+
+fn take(xs: ref soa []Wide) {
+}
+
+fn main() {
+    arena a(64) {
+        take(make_small(mut a))
+    }
+}
+`,
+			wantMsg: "column slice element type mismatch",
+		},
 	}
 
 	for _, tc := range rejected {
@@ -1225,10 +1251,12 @@ func TestStrReadOnlyAndNotSlice(t *testing.T) {
 	t.Parallel()
 
 	rejected := []struct {
-		name           string
-		src            string
-		wantMsg        string
-		clearBorrowMut bool // simulate a ref parameter that bypassed E5003 on assignment
+		name    string
+		src     string
+		wantMsg string
+		// Clear the mut flag of each opPushArgBorrow so the check at the borrow
+		// is skipped and the check at the assignment is tested.
+		clearBorrowMut bool
 	}{
 		{
 			name: "assign_literal_byte",

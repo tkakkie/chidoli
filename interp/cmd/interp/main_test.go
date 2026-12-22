@@ -296,8 +296,8 @@ fn main() {
 		if err := os.WriteFile(name, []byte(rec), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if code, stdout, stderr := run("a.chi", "--replay", name); code != 2 || stdout != "" || !strings.Contains(stderr, "invalid replay path") {
-			t.Errorf("replay %q: code=%d stdout=%q stderr=%q, want 2, empty, invalid replay path", name, code, stdout, stderr)
+		if code, stdout, stderr := run("a.chi", "--replay", name); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "usage error") || !strings.Contains(stderr, "invalid replay path") {
+			t.Errorf("replay %q: code=%d stdout=%q stderr=%q, want 2, empty, usage error / invalid replay path", name, code, stdout, stderr)
 		}
 	}
 
@@ -305,16 +305,19 @@ fn main() {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"", "/", "dir/", "ok .rec/"} {
-		if code, stdout, stderr := run("a.chi", "--replay", bad); code != 2 || stdout != "" || !strings.Contains(stderr, "invalid replay path") {
-			t.Errorf("replay %q: code=%d stdout=%q stderr=%q, want 2, empty, invalid replay path", bad, code, stdout, stderr)
+		if code, stdout, stderr := run("a.chi", "--replay", bad); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "usage error") || !strings.Contains(stderr, "invalid replay path") {
+			t.Errorf("replay %q: code=%d stdout=%q stderr=%q, want 2, empty, usage error / invalid replay path", bad, code, stdout, stderr)
 		}
+	}
+	if code, stdout, stderr := run("a.chi", "--replay", "dir"); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "usage error") || !strings.Contains(stderr, "not a regular file") {
+		t.Errorf("replay %q: code=%d stdout=%q stderr=%q, want 2, empty, usage error / not a regular file", "dir", code, stdout, stderr)
 	}
 
 	badSrc := "bad\x01.chi"
 	if err := os.WriteFile(badSrc, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, stdout, stderr := run(badSrc, "--replay", "ok .rec"); code != 2 || stdout != "" || !strings.Contains(stderr, "invalid source path") {
-		t.Errorf("source %q: code=%d stdout=%q stderr=%q, want 2, empty, invalid source path", badSrc, code, stdout, stderr)
+	if code, stdout, stderr := run(badSrc, "--replay", "ok .rec"); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "usage error") || !strings.Contains(stderr, "invalid source path") {
+		t.Errorf("source %q: code=%d stdout=%q stderr=%q, want 2, empty, usage error / invalid source path", badSrc, code, stdout, stderr)
 	}
 }

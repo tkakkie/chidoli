@@ -397,6 +397,7 @@ func (ev *evaluator) exec() {
 			base := ev.popPlace()
 			switch base.typ.Kind {
 			case TyArray:
+				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
 				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound})
@@ -405,6 +406,7 @@ func (ev *evaluator) exec() {
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
 				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemType.Size, typ: base.typ.Elem})
 			case TySoaArray:
+				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
 				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, soaColOffs: base.typ.ColOffsets, soaIndex: idx})
