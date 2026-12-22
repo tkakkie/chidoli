@@ -25,6 +25,11 @@ The checks need no annotation beyond `move` and no flag at run time:
   apart: `f(open_file(a)?, open_file(b)?)` is an error, since the second `?`
   would lose the first file. Give the first one a name, with a `defer`. No
   variable is moved on the right of `and` or `or`, which may not run.
+- **Results.** A resource that a call returns is moved on at once: into a
+  variable, a `move` parameter, `return`, `Some( )` or `Ok( )`, or it is taken
+  apart by `match`, `ok_or` or `?`, whose payload follows the same rule. It is
+  never lent: `inspect(open_file(path)?)` with a `ref` parameter is an error,
+  since nobody would end it. Only a variable, a payload or a parameter is lent.
 - **Loops.** The body and the condition of a loop do not end a resource of a
   variable declared outside it, except on a path that leaves the loop.
 - **`defer`.** From a `defer` that names a resource to the end of its block, no
