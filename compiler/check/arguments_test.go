@@ -1,6 +1,11 @@
 package check
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
 
 func TestArgumentHelp(t *testing.T) {
 	const stringHelp = "A string is always valid UTF-8. These take a slice, list or array of `u8`."
@@ -15,6 +20,52 @@ func TestArgumentHelp(t *testing.T) {
 			got := Check(parse(t, source))
 			if got == nil || got.Code != tt.code || got.Position != at || got.Help != tt.help {
 				t.Fatalf("got %+v, want %s at %v with help %q", got, tt.code, at, tt.help)
+			}
+		})
+	}
+}
+
+// Check all diagnostics for 6.20 and 20.1 before 13.3 selects one.
+func TestArgumentModeDependencies(t *testing.T) {
+	const prefix = `fn change(x: mut i64) {}
+
+fn f(items: mut []i64) {}
+
+fn probe(b: mut Pool[i64], view: mut []i64) {
+    let row: [1]i64 = zeroed()
+`
+	for _, tc := range []struct {
+		call  string
+		codes []string
+	}{
+		{"print(mut row.len)", []string{"E4021"}},
+		{"print(mut row[missing].len)", []string{"E4021", "E3001"}},
+		{"print(mut row[0])", []string{"E4021"}},
+		{"print(mut row)", []string{"E4021"}},
+		{"print(mut b.rows)", []string{"E4021"}},
+		{"print(mut b.rows.len)", []string{"E4021"}},
+		{"print(mut b.rows.cap)", []string{"E4021", "E4029"}},
+		{"f(b.rows)", []string{"E4021"}},
+		{"f((b.rows))", []string{"E4021"}},
+		{"f(view)", []string{"E4021"}},
+		{"f(row)", []string{"E4021"}},
+		{"change(row.len)", []string{"E4021"}},
+		{"change((row.len))", []string{"E4021"}},
+		{"change(zeroed())", []string{"E4021"}},
+		{"change(print(1))", []string{"E4021", "E4017"}},
+		{"change(mut row.len)", []string{"E5008"}},
+		{"change(mut row[0])", []string{"E5003"}},
+	} {
+		t.Run(tc.call, func(t *testing.T) {
+			src := prefix + "    " + tc.call + "\n}\n\nfn main() {}\n"
+			tree := parse(t, src)
+			var codes []string
+			c := newChecker(tree, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+			c.declare(tree)
+			c.bodyInfo = newBodyInfo(tree)
+			c.checkBodies(tree)
+			if !slices.Equal(codes, tc.codes) {
+				t.Fatalf("got %v, want %v", codes, tc.codes)
 			}
 		})
 	}

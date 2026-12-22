@@ -466,7 +466,7 @@ func TestDiagnosticLimit(t *testing.T) {
 		if n > 20 {
 			fmt.Fprintf(&want, "more errors: %d\n", n-20)
 		}
-		_, ds := Notices(parse(t, source.String()), nil, false)
+		_, ds := Notices(parse(t, source.String()), nil, false, false)
 		if ds == nil || ds.Format("p.chi")+"\n" != want.String() {
 			t.Errorf("17.3: wrong report for %d errors: %+v", n, ds)
 		}

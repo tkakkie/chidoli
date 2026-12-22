@@ -15,7 +15,7 @@ import (
 
 // FuzzSourceToC checks the in-process part of build against rules 12.3 and 15.6.
 func FuzzSourceToC(f *testing.F) {
-	root := filepath.Join("..", "..", "..", "tests", "v0.0.4")
+	root := filepath.Join("..", "..", "..", "tests", "v0.0.5")
 	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
