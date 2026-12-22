@@ -9,8 +9,8 @@ input. Games and simulations are the first targets.
 > programs of numbers, booleans, vectors, structs, fixed-size arrays, slices,
 > structures of arrays, lists, strings, tagged unions, `Option`, `Result`, and
 > pools whose elements are reached through handles compile and run, and they
-> can call C functions that take and return only numbers and `bool`. Slices,
-> also those of columns, lists and strings cannot be stored in a struct;
+> can call C functions that take and return only numbers and `bool`. Slices
+> (column slices included), lists and strings cannot be stored in a struct;
 > neither they nor pools, nor structs that hold pools, can be returned from a
 > function. A whole element that lies in a structure of arrays cannot be
 > passed by reference. The
