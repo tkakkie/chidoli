@@ -10,9 +10,9 @@
 | `copy(x)` | see 9.4 | A copy of `x` |
 | `zeroed()` | expected type `T`, a value type (5.9) | A value of `T` with every integer `0`, every float `+0.0`, every `bool` `false`, and the first case of every union, `Option` and `Result` (5.16) |
 | `Some(x)`, `None`, `Ok(x)`, `Err(x)`, `ok_or(o, e)` | see 5.14 | The values of `Option` and `Result` |
-| `filled(v)` | expected type `[N]E`, `v: E` | Evaluates `v` once, also when `N` is 0, then returns an array whose every element is `v` |
-| `alloc_zeroed(mut a, n)` | expected type `[]E`; `a: mut Arena`, `n: i64` | A slice of `n` new elements, each the `zeroed()` of `E` (10.5) |
-| `alloc_filled(mut a, n, v)` | expected type `[]E`; `a: mut Arena`, `n: i64`, `v: E` | Evaluates `v` once, also when `n` is 0, then gives a slice of `n` new elements that are all `v` (10.5) |
+| `filled(v)` | expected type `[N]E` or `soa [N]E` (21.5), `v: E` | Evaluates `v` once, also when `N` is 0, then returns an array whose every element is `v` |
+| `alloc_zeroed(mut a, n)` | expected type `[]E` or `soa []E` (21.6); `a: mut Arena`, `n: i64` | A slice of `n` new elements, each the `zeroed()` of `E` (10.5) |
+| `alloc_filled(mut a, n, v)` | expected type `[]E` or `soa []E` (21.6); `a: mut Arena`, `n: i64`, `v: E` | Evaluates `v` once, also when `n` is 0, then gives a slice of `n` new elements that are all `v` (10.5) |
 | `alloc_list(mut a, n)` | expected type `List[E]`; `a: mut Arena`, `n: i64` | An empty list with the capacity `n` (10.5) |
 | `append(mut l, v)` | `l: mut List[E]`, `v: E` | Adds `v` after the last element of `l`; stops with **R0504** if the length of `l` is its capacity (10.6) |
 | `clear(mut l)` | `l: mut List[E]` | Sets the length of `l` to 0 (10.6) |
@@ -42,7 +42,7 @@ arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
 error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
 unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)` or `alloc_pool(...)`
-with no expected type is error **E4009**. `filled` with an expected type that is not an array is error
+with no expected type is error **E4009**. `filled` with an expected type that is neither an array nor a column array (21.5) is error
 **E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
 functions whose expected type is not the kind of view or pool it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a

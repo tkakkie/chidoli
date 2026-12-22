@@ -61,8 +61,9 @@ written.
 - Using `ps[i]` as a value reads its field in every column. If `T` is an
   explicit-copy type, that is E6001 without `copy`, as for any other place (9.3).
 - `ps[i] = e` evaluates `e` completely and then writes the field of element `i`
-  in every column. So `ps[i] = ps[j]` stores the element `j` as it was before the
-  statement, also when `i` and `j` are equal.
+  in every column. So `ps[i] = copy(ps[j])`, or `ps[i] = ps[j]` if `T` is no
+  explicit-copy type, stores the element `j` as it was before the statement, also
+  when `i` and `j` are equal.
 
 There is no way to name a column as a whole: `ps.f` is E4005, since an array has
 no fields (6.11).
@@ -206,5 +207,5 @@ in an arena that is full.
 | --- | --- | --- |
 | `soa` before anything but `[` in a type, or before `struct` | E2001 | `soa` stands before an array or slice type: `soa [N]T` or `soa []T`. |
 | An element type after `soa [N]` or `soa []` that is not a struct | E4020 | Only an array or slice of structs can be stored by column. |
-| An element of a column array or column slice passed as `ref` or `mut` | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, pass that and write it back. |
+| An element of a column array or column slice passed as `ref` or `mut` | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
 | A column array or column slice of `T` for `[N]T` or `[]T`, or a `[N]T`, `[]T` or `List[T]` for `soa [N]T` or `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |
