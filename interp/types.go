@@ -416,6 +416,20 @@ func (t *Type) IsView() bool {
 	}
 }
 
+// isIndexable reports whether a type can be indexed and has .len (arrays,
+// slices, column arrays and slices, lists, strings and pool rows).
+func (t *Type) isIndexable() bool {
+	switch t.Kind {
+	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows:
+		return true
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
+		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle:
+		return false
+	default:
+		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
+	}
+}
+
 // IsManaged reports a Pool[T] or a struct with a Pool[T] field (5.9).
 func (t *Type) IsManaged() bool {
 	return t.Kind == TyPool || (t.Kind == TyStruct && t.IsPoolStruct)

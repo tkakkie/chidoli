@@ -386,10 +386,9 @@ func (ev *evaluator) exec() {
 
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
-			switch p.typ.Kind {
-			case TySlice, TySoaSlice, TyList, TyStr, TyPoolRows:
+			if p.typ.isIndexable() && p.typ.storage() == storeRef {
 				checkRef(p.typ.Kind, p.ref)
-			default:
+			} else {
 				internalf("cannot index type kind %d", p.typ.Kind)
 			}
 
@@ -420,7 +419,7 @@ func (ev *evaluator) exec() {
 			case TyPoolRows:
 				pool := base.ref.(*poolObj)
 				idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
-				ev.pushPlace(placeRef{mem: pool.mem, off: pool.rowsOff + idx*pool.elemSize, typ: base.typ.Elem, bound: placeBound{owner: pool, index: idx}})
+				ev.pushPlace(placeRef{mem: pool.mem, off: pool.rowOff(idx), typ: base.typ.Elem, bound: placeBound{owner: pool, index: idx}})
 			case TyStr:
 				sv := base.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -533,10 +532,9 @@ func (ev *evaluator) exec() {
 			ev.pushOp(Value{ref: dst})
 
 		case opCheckValIndexBase:
-			switch ins.typ.Kind {
-			case TySlice, TySoaSlice, TyList, TyStr:
+			if ins.typ.isIndexable() && ins.typ.storage() == storeRef && ins.typ.Kind != TyPoolRows {
 				checkRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
-			default:
+			} else {
 				internalf("cannot index type kind %d", ins.typ.Kind)
 			}
 
@@ -950,7 +948,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			ev.pushOp(makeCase(ins.typ, 0, Value{}))
 			return
 		}
-		val := readVal(pool.mem.buf, pool.rowsOff+row*pool.elemSize, pool.elemType)
+		val := pool.readRow(row)
 		ev.pushOp(makeCase(ins.typ, 1, val))
 
 	case CallSet:
@@ -963,9 +961,8 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			ev.pushOp(makeCase(ins.typ, 0, Value{}))
 			return
 		}
-		off := pool.rowsOff + row*pool.elemSize
-		old := readVal(pool.mem.buf, off, pool.elemType)
-		writeVal(pool.mem.buf, off, pool.elemType, v)
+		old := pool.readRow(row)
+		pool.writeRow(row, v)
 		ev.pushOp(makeCase(ins.typ, 1, old))
 
 	case CallRemove:

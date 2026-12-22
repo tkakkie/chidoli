@@ -314,7 +314,11 @@ func (l *lowerer) lowerPlace(e Expr) {
 		}
 	case *IndexExpr:
 		l.lowerPlace(x.Base)
-		if k := x.Base.GetType().Kind; k == TySlice || k == TySoaSlice || k == TyList || k == TyStr || k == TyPoolRows {
+		// Only reference-stored indexable bases (slices, column slices, lists,
+		// strings and pool rows) hold a ref/arena that must be checked before
+		// the index runs; arrays and column arrays are byte-stored with a fixed
+		// length and check their memory when the resulting place is used.
+		if bt := x.Base.GetType(); bt.isIndexable() && bt.storage() == storeRef {
 			l.emit(instr{op: opCheckPlaceIndexBase})
 		}
 		l.lowerExpr(x.Index)
@@ -411,7 +415,10 @@ func (l *lowerer) lowerExpr(e Expr) {
 		}
 		bt := x.Base.GetType()
 		l.lowerExpr(x.Base)
-		if k := bt.Kind; k == TySlice || k == TySoaSlice || k == TyList || k == TyStr {
+		// Non-place index bases need checkRef only when reference-stored (arrays
+		// and column arrays are plain byte values); TyPoolRows is excluded
+		// because pool.rows is always a place (20.1) and never a value.
+		if bt.isIndexable() && bt.storage() == storeRef && bt.Kind != TyPoolRows {
 			l.emit(instr{op: opCheckValIndexBase, typ: bt})
 		}
 		l.lowerExpr(x.Index)
