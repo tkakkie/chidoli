@@ -339,7 +339,7 @@ func (g *generator) emitType(t check.Type) {
 		name = fmt.Sprintf("chd_pool_%d", g.poolCount)
 		g.poolCount++
 		fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.typeNames[t.Elem()])
-		g.assertLayout(name, t.Size(), 8)
+		g.assertLayout(name, t.Size(), t.Align())
 	case check.SliceKind, check.ListKind:
 		elem := g.typeNames[t.Elem()]
 		if g.code != nil {
@@ -352,7 +352,7 @@ func (g *generator) emitType(t check.Type) {
 		name = fmt.Sprintf("chd_%s_%d", kind, g.viewCount)
 		g.viewCount++
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
-		g.assertLayout(name, t.Size(), 8)
+		g.assertLayout(name, t.Size(), t.Align())
 	case check.StructKind:
 		if g.code != nil {
 			panic("missing C record typedef")
