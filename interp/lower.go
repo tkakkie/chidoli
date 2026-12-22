@@ -522,7 +522,7 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 				borrows++
 			case p.typ.Kind == TySlice:
 				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefSlice, typ: arg.GetType()})
+				l.emit(instr{op: opPushArgRefSlice, typ: p.typ, typ2: arg.GetType()})
 			default:
 				l.lowerExpr(arg)
 				l.emit(instr{op: opPushArgRefVal, typ: p.typ, typ2: arg.GetType()})
