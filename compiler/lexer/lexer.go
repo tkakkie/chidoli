@@ -27,8 +27,21 @@ const (
 	EOF        Kind = "EOF"
 )
 
+// FileIndex identifies a source file within a compilation. Single-file callers use zero.
+type FileIndex uint16
+
 type Position struct {
-	Line, Column int
+	// Both coordinates are bounded by MaxSourceBytes + 1.
+	Line, Column int32
+	File         FileIndex
+}
+
+// Before orders positions by file, then line, then byte column.
+func (p Position) Before(other Position) bool {
+	if p.File != other.File {
+		return p.File < other.File
+	}
+	return p.Line < other.Line || p.Line == other.Line && p.Column < other.Column
 }
 
 type Token struct {
@@ -53,7 +66,12 @@ func (d Diagnostic) Format(path string) string {
 
 // Scan returns tokens through EOF, or the first diagnostic in phase order.
 func Scan(source []byte) ([]Token, *Diagnostic) {
-	return scan(source, nil)
+	return ScanFile(source, 0)
+}
+
+// ScanFile scans a source with the given file index on every position.
+func ScanFile(source []byte, file FileIndex) ([]Token, *Diagnostic) {
+	return scan(source, file, nil)
 }
 
 // Comment is the original text from // through the last byte before the line ending.
@@ -65,20 +83,24 @@ type Comment struct {
 // ScanWithComments scans the same tokens as Scan and also retains comments.
 func ScanWithComments(source []byte) ([]Token, []Comment, *Diagnostic) {
 	var comments []Comment
-	tokens, diagnostic := scan(source, &comments)
+	tokens, diagnostic := scan(source, 0, &comments)
 	if diagnostic != nil {
 		return nil, nil, diagnostic
 	}
 	return tokens, comments, diagnostic
 }
 
-func scan(source []byte, comments *[]Comment) ([]Token, *Diagnostic) {
+func scan(source []byte, file FileIndex, comments *[]Comment) ([]Token, *Diagnostic) {
 	if len(source) > MaxSourceBytes {
 		prefix := source[:MaxSourceBytes]
-		pos := Position{bytes.Count(prefix, []byte{'\n'}) + 1, len(prefix) - bytes.LastIndexByte(prefix, '\n')}
+		pos := Position{
+			Line:   int32(bytes.Count(prefix, []byte{'\n'}) + 1),
+			Column: int32(len(prefix) - bytes.LastIndexByte(prefix, '\n')),
+			File:   file,
+		}
 		return nil, &Diagnostic{"E9001", "source exceeds 4 MiB", "", pos}
 	}
-	s := scanner{rest: string(source), pos: Position{1, 1}, comments: comments}
+	s := scanner{rest: string(source), pos: Position{Line: 1, Column: 1, File: file}, comments: comments}
 	for len(s.rest) != 0 {
 		if limit := s.step(); limit != nil {
 			return nil, limit
@@ -113,7 +135,8 @@ func (s *scanner) step() *Diagnostic {
 		if c == '\r' {
 			s.rest = text[2:]
 		}
-		s.pos = Position{s.pos.Line + 1, 1}
+		s.pos.Line++
+		s.pos.Column = 1
 		s.comment = false
 	case c >= utf8.RuneSelf:
 		r, width := utf8.DecodeRuneInString(text)
@@ -205,7 +228,7 @@ func (s *scanner) scanToken() *Diagnostic {
 
 func (s *scanner) advance(width int) {
 	s.rest = s.rest[width:]
-	s.pos.Column += width
+	s.pos.Column += int32(width)
 }
 
 func (s *scanner) endLine() {
@@ -241,7 +264,9 @@ func (s *scanner) fail(code, message, help string) {
 
 func (s *scanner) failAt(offset int, code, message, help string) {
 	if s.first == nil {
-		s.first = &Diagnostic{code, message, help, Position{s.pos.Line, s.pos.Column + offset}}
+		at := s.pos
+		at.Column += int32(offset)
+		s.first = &Diagnostic{code, message, help, at}
 	}
 }
 

@@ -141,8 +141,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 
 func (f *flowCheck) error(at lexer.Position, code, message string) {
 	d := f.first
-	if d == nil || at.Line < d.Line ||
-		at.Line == d.Line && (at.Column < d.Column || at.Column == d.Column && code < d.Code) {
+	if d == nil || at.Before(d.Position) || at == d.Position && code < d.Code {
 		f.first = &lexer.Diagnostic{Position: at, Code: code, Message: message}
 		if code == "E5009" {
 			f.first.Help = "Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`."

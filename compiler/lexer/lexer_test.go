@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestScanFileRetainsIndexOnDiagnostic(t *testing.T) {
+	_, d := ScanFile([]byte("first\r\n  \"\\q\""), 17)
+	want := Position{File: 17, Line: 2, Column: 4}
+	if d == nil || d.Code != "E1008" || d.Position != want {
+		t.Fatalf("diagnostic = %+v, want E1008 at %+v", d, want)
+	}
+	_, d = ScanFile([]byte("\n"+strings.Repeat(" ", MaxSourceBytes)), 17)
+	want = Position{File: 17, Line: 2, Column: MaxSourceBytes}
+	if d == nil || d.Code != "E9001" || d.Position != want {
+		t.Fatalf("diagnostic = %+v, want E9001 at %+v", d, want)
+	}
+}
+
 func TestTokens(t *testing.T) {
 	const source = "fn struct let var if else for in break continue return and or not true false ref mut arena " +
 		"match type distinct defer union extern " +
@@ -52,32 +65,32 @@ func TestTokens(t *testing.T) {
 func TestTerminators(t *testing.T) {
 	const source = "\r\n// only comment\r\na + // keep going\r\n  b // é\ufeff\r\n\t\n(\ntrue\nfalse\n)\n1\n0.5\nbreak\ncontinue\nreturn\n]\n}"
 	want := []Token{
-		{Identifier, "a", Position{3, 1}, nil},
-		{"+", "+", Position{3, 3}, nil},
-		{Identifier, "b", Position{4, 3}, nil},
-		{NL, "", Position{4, 13}, nil},
-		{"(", "(", Position{6, 1}, nil},
-		{"true", "true", Position{7, 1}, nil},
-		{NL, "", Position{7, 5}, nil},
-		{"false", "false", Position{8, 1}, nil},
-		{NL, "", Position{8, 6}, nil},
-		{")", ")", Position{9, 1}, nil},
-		{NL, "", Position{9, 2}, nil},
-		{Integer, "1", Position{10, 1}, nil},
-		{NL, "", Position{10, 2}, nil},
-		{Float, "0.5", Position{11, 1}, nil},
-		{NL, "", Position{11, 4}, nil},
-		{"break", "break", Position{12, 1}, nil},
-		{NL, "", Position{12, 6}, nil},
-		{"continue", "continue", Position{13, 1}, nil},
-		{NL, "", Position{13, 9}, nil},
-		{"return", "return", Position{14, 1}, nil},
-		{NL, "", Position{14, 7}, nil},
-		{"]", "]", Position{15, 1}, nil},
-		{NL, "", Position{15, 2}, nil},
-		{"}", "}", Position{16, 1}, nil},
-		{NL, "", Position{16, 2}, nil},
-		{EOF, "", Position{16, 2}, nil},
+		{Identifier, "a", Position{Line: 3, Column: 1}, nil},
+		{"+", "+", Position{Line: 3, Column: 3}, nil},
+		{Identifier, "b", Position{Line: 4, Column: 3}, nil},
+		{NL, "", Position{Line: 4, Column: 13}, nil},
+		{"(", "(", Position{Line: 6, Column: 1}, nil},
+		{"true", "true", Position{Line: 7, Column: 1}, nil},
+		{NL, "", Position{Line: 7, Column: 5}, nil},
+		{"false", "false", Position{Line: 8, Column: 1}, nil},
+		{NL, "", Position{Line: 8, Column: 6}, nil},
+		{")", ")", Position{Line: 9, Column: 1}, nil},
+		{NL, "", Position{Line: 9, Column: 2}, nil},
+		{Integer, "1", Position{Line: 10, Column: 1}, nil},
+		{NL, "", Position{Line: 10, Column: 2}, nil},
+		{Float, "0.5", Position{Line: 11, Column: 1}, nil},
+		{NL, "", Position{Line: 11, Column: 4}, nil},
+		{"break", "break", Position{Line: 12, Column: 1}, nil},
+		{NL, "", Position{Line: 12, Column: 6}, nil},
+		{"continue", "continue", Position{Line: 13, Column: 1}, nil},
+		{NL, "", Position{Line: 13, Column: 9}, nil},
+		{"return", "return", Position{Line: 14, Column: 1}, nil},
+		{NL, "", Position{Line: 14, Column: 7}, nil},
+		{"]", "]", Position{Line: 15, Column: 1}, nil},
+		{NL, "", Position{Line: 15, Column: 2}, nil},
+		{"}", "}", Position{Line: 16, Column: 1}, nil},
+		{NL, "", Position{Line: 16, Column: 2}, nil},
+		{EOF, "", Position{Line: 16, Column: 2}, nil},
 	}
 	got, err := Scan([]byte(source))
 	if err != nil {
@@ -91,19 +104,19 @@ func TestTerminators(t *testing.T) {
 func TestQuestionMark(t *testing.T) {
 	const source = "a? & b? // end of statement\r\nlet x = c?"
 	want := []Token{
-		{Identifier, "a", Position{1, 1}, nil},
-		{"?", "?", Position{1, 2}, nil},
-		{"&", "&", Position{1, 4}, nil},
-		{Identifier, "b", Position{1, 6}, nil},
-		{"?", "?", Position{1, 7}, nil},
-		{NL, "", Position{1, 28}, nil},
-		{"let", "let", Position{2, 1}, nil},
-		{Identifier, "x", Position{2, 5}, nil},
-		{"=", "=", Position{2, 7}, nil},
-		{Identifier, "c", Position{2, 9}, nil},
-		{"?", "?", Position{2, 10}, nil},
-		{NL, "", Position{2, 11}, nil},
-		{EOF, "", Position{2, 11}, nil},
+		{Identifier, "a", Position{Line: 1, Column: 1}, nil},
+		{"?", "?", Position{Line: 1, Column: 2}, nil},
+		{"&", "&", Position{Line: 1, Column: 4}, nil},
+		{Identifier, "b", Position{Line: 1, Column: 6}, nil},
+		{"?", "?", Position{Line: 1, Column: 7}, nil},
+		{NL, "", Position{Line: 1, Column: 28}, nil},
+		{"let", "let", Position{Line: 2, Column: 1}, nil},
+		{Identifier, "x", Position{Line: 2, Column: 5}, nil},
+		{"=", "=", Position{Line: 2, Column: 7}, nil},
+		{Identifier, "c", Position{Line: 2, Column: 9}, nil},
+		{"?", "?", Position{Line: 2, Column: 10}, nil},
+		{NL, "", Position{Line: 2, Column: 11}, nil},
+		{EOF, "", Position{Line: 2, Column: 11}, nil},
 	}
 	got, diagnostic := Scan([]byte(source))
 	if diagnostic != nil || !reflect.DeepEqual(got, want) {
@@ -160,7 +173,7 @@ func TestDiagnostics(t *testing.T) {
 		{"integer range", "x = -0x1_0000_0000_0000_0000", "E1007", 1, 6, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := checkDiagnostic(t, tc.source, tc.code, Position{tc.line, tc.column})
+			got := checkDiagnostic(t, tc.source, tc.code, Position{Line: int32(tc.line), Column: int32(tc.column)})
 			if got.Help != tc.help {
 				t.Errorf("help = %q, want %q", got.Help, tc.help)
 			}
@@ -175,7 +188,7 @@ func TestMalformedNumbers(t *testing.T) {
 		"0x1.0", "0b1.0", ".5", "1.2.3",
 	} {
 		t.Run(number, func(t *testing.T) {
-			checkDiagnostic(t, "x = "+number, "E1002", Position{1, 5})
+			checkDiagnostic(t, "x = "+number, "E1002", Position{Line: 1, Column: 5})
 		})
 	}
 }
@@ -194,7 +207,7 @@ func TestIntegerLimits(t *testing.T) {
 			if diagnostic != nil || len(tokens) == 0 || tokens[0].Kind != Integer || tokens[0].Text != tc.maximum {
 				t.Fatalf("maximum integer %s: got %v, %v", tc.maximum, tokens, diagnostic)
 			}
-			got := checkDiagnostic(t, "x = "+tc.overflow, "E1007", Position{1, 5})
+			got := checkDiagnostic(t, "x = "+tc.overflow, "E1007", Position{Line: 1, Column: 5})
 			if got.Message != "integer exceeds 2^64 - 1" || got.Help != "" {
 				t.Fatalf("unexpected overflow diagnostic: %+v", got)
 			}
@@ -207,10 +220,10 @@ func TestLimits(t *testing.T) {
 		name, atLimit, extra string
 		over                 Position
 	}{
-		{"source size", "\r\n" + strings.Repeat(" ", (4<<20)-2), ";", Position{2, (4 << 20) - 1}},
-		{"tokens", strings.Repeat("x?\n", 499_998) + "union U{}\n", "extern", Position{500_000, 1}},
-		{"identifier", strings.Repeat("a", 255), "b", Position{1, 1}},
-		{"brackets", "))(]" + strings.Repeat("(", 256), "[", Position{1, 261}},
+		{"source size", "\r\n" + strings.Repeat(" ", (4<<20)-2), ";", Position{Line: 2, Column: (4 << 20) - 1}},
+		{"tokens", strings.Repeat("x?\n", 499_998) + "union U{}\n", "extern", Position{Line: 500_000, Column: 1}},
+		{"identifier", strings.Repeat("a", 255), "b", Position{Line: 1, Column: 1}},
+		{"brackets", "))(]" + strings.Repeat("(", 256), "[", Position{Line: 1, Column: 261}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := Scan([]byte(tc.atLimit)); err != nil {
@@ -224,13 +237,13 @@ func TestLimits(t *testing.T) {
 func TestLimitPriorityAndRecovery(t *testing.T) {
 	const malformed = "/*;while && & _ 1.2.3 0b1.0 1.0e-2x\ufeff+\xff\r\t"
 	prefix := strings.Repeat("~", 1_000_000-10) + malformed
-	checkDiagnostic(t, prefix, "E1006", Position{1, 999_991})
-	checkDiagnostic(t, prefix+"x", "E9001", Position{1, len(prefix) + 1})
+	checkDiagnostic(t, prefix, "E1006", Position{Line: 1, Column: 999_991})
+	checkDiagnostic(t, prefix+"x", "E9001", Position{Line: 1, Column: int32(len(prefix) + 1)})
 	checkDiagnostic(t, ";;\n_"+strings.Repeat("a", 255)+" "+strings.Repeat("(", 257),
-		"E9001", Position{2, 1})
-	checkDiagnostic(t, ";;\n"+strings.Repeat("(", 257), "E9001", Position{2, 257})
+		"E9001", Position{Line: 2, Column: 1})
+	checkDiagnostic(t, ";;\n"+strings.Repeat("(", 257), "E9001", Position{Line: 2, Column: 257})
 	checkDiagnostic(t, "_"+strings.Repeat("a", 255)+strings.Repeat(" ", (4<<20)-255),
-		"E9001", Position{1, (4 << 20) + 1})
+		"E9001", Position{Line: 1, Column: (4 << 20) + 1})
 }
 
 func checkDiagnostic(t *testing.T, source, code string, pos Position) *Diagnostic {

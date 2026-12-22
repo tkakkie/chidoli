@@ -170,7 +170,8 @@ type generator struct {
 
 type bodyState struct {
 	path                     string
-	sourceLine, lineBytes    int
+	sourceLine               int32
+	lineBytes                int
 	code                     *bufio.Writer
 	next                     int
 	calls, userCalls         int
@@ -215,6 +216,7 @@ const cLineLimit = 4000
 
 // emit appends a C fragment to its logical source line. Only these fragments
 // are packed. Directives, runtime code and global declarations stay separate.
+// A generator writes the code of one file, so lines alone tell places apart.
 func (g *generator) emit(at lexer.Position, format string, args ...any) {
 	fragment := fmt.Appendf(g.fragment[:0], format, args...)
 	if g.sourceLine != at.Line || g.lineBytes+1+len(fragment) > cLineLimit {
@@ -227,7 +229,7 @@ func (g *generator) emit(at lexer.Position, format string, args ...any) {
 		directive = strconv.AppendInt(directive, int64(at.Line), 10)
 		directive = append(directive, '\n')
 		gap := at.Line - g.sourceLine
-		if gap > 0 && gap < len(directive) {
+		if gap > 0 && int(gap) < len(directive) {
 			for range gap {
 				g.code.WriteByte('\n')
 			}

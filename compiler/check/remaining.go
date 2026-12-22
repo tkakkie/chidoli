@@ -127,9 +127,11 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 		case t.integer() && t == primitives[n.Callee.Text] && len(n.Args) == 1:
 			from := c.runtimeType(n.Args[0].Value)
 			low, high := integerConversionLimits(t, from)
+			var checks runtimeChecks
 			if from != nil && (from.kind == floatKind || low || high) {
-				c.checks[n.Callee.Position] = conversionCheck
+				checks = conversionCheck
 			}
+			c.checks[n.Callee.Position] = checks
 		}
 	case *ast.Group, *ast.Literal, *ast.Name, *ast.Field, *ast.Index, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
 	default:
@@ -181,10 +183,10 @@ func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t *checkedTyp
 		if op == "<<" {
 			checks |= overflowCheck
 		}
+	default:
+		return
 	}
-	if checks != 0 {
-		c.checks[at] = checks
-	}
+	c.checks[at] = checks
 }
 
 type rangeProof struct {
@@ -240,16 +242,19 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	t := base.typ
 	if t.array() && t.length > 0 {
 		if i, negative, known := c.knownNumber(n.Index); known && !negative && i < uint64(t.length) {
+			c.checks[n.Open] = 0
 			return
 		}
 	}
 	if _, name := ungroup(n.Index).(*ast.Name); name && index.local != nil {
 		if proof := index.local.rangeProof; proof != nil {
 			if proof.view == nil && t.array() && t.length > 0 && proof.arrayEnd <= uint64(t.length) {
+				c.checks[n.Open] = 0
 				return
 			}
 			if _, name := ungroup(n.Base).(*ast.Name); name && proof.view != nil && proof.view == base.local {
 				if t.kind != listKind {
+					c.checks[n.Open] = 0
 					return
 				}
 				// A later statement, nested loop or defer can mutate the list.
@@ -272,7 +277,7 @@ func recordMutArgument(place expression) {
 func (c *checker) finishRange(proof *rangeProof) {
 	if proof != nil && proof.view != nil && proof.view.mutUses == proof.mutUses {
 		for _, at := range proof.listIndices {
-			delete(c.checks, at)
+			c.checks[at] = 0
 		}
 	}
 }

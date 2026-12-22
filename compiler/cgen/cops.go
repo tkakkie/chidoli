@@ -110,7 +110,7 @@ func (g *generator) expression(e ast.Expr) string {
 			if t.VectorWidth() != 0 {
 				return g.vectorOperator(n.Op, t, a, "", true, false)
 			}
-			if g.program.Checks(at)&checker.OverflowCheck != 0 {
+			if t.Underlying().Kind() == checker.IntegerKind && g.program.Checks(n.Op.Position)&checker.OverflowCheck != 0 {
 				return g.checkedArithmetic(t, at, "SUB", "0", a)
 			}
 			return g.storage(at, t, "-"+a)
@@ -459,11 +459,14 @@ func (g *generator) binaryCode(op lexer.Token, t, right checker.Type, a, b strin
 	at := op.Position
 	switch op.Kind {
 	case "+", "-", "*":
-		if g.program.Checks(at)&checker.OverflowCheck != 0 {
+		if t.Kind() == checker.IntegerKind && g.program.Checks(at)&checker.OverflowCheck != 0 {
 			arithmeticOp := map[lexer.Kind]string{"+": "ADD", "-": "SUB", "*": "MUL"}[op.Kind]
 			return g.checkedArithmetic(t, at, arithmeticOp, a, b)
 		}
 	case "/", "%":
+		if t.Kind() != checker.IntegerKind {
+			break
+		}
 		checks := g.program.Checks(at)
 		if checks&checker.ZeroCheck != 0 {
 			g.guard(b+" == 0", "R0102", at, "division by zero")
@@ -515,7 +518,7 @@ func (g *generator) shiftCode(t checker.Type, at lexer.Position, a, b string, ri
 }
 
 func (g *generator) conversion(to, from checker.Type, at lexer.Position, a string) string {
-	if g.program.Checks(at)&checker.ConversionCheck == 0 {
+	if to.Kind() != checker.IntegerKind || g.program.Checks(at)&checker.ConversionCheck == 0 {
 		return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
 	}
 	if from.Kind() == checker.FloatKind {

@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"iter"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -82,12 +83,21 @@ const (
 	BoundsCheck     = boundsCheck
 )
 
-func (p *Program) Checks(at lexer.Position) RuntimeChecks { return p.checks[at] }
-func (p *Program) Decl(name string) ast.Decl              { return p.names[name] }
-func (p *Program) DeclType(d ast.Decl) Type               { return Type{p.records[d]} }
-func (p *Program) Resolve(t ast.Type) Type                { return Type{p.types[t]} }
-func (p *Program) ByteSlice() Type                        { return Type{p.byteSlice} }
-func (p *Program) FieldCount(t Type) int                  { return len(p.fields[t.t.record]) }
+// Checks returns the checks still required at a planned site. It panics if the
+// checker never planned the site.
+func (p *Program) Checks(at lexer.Position) RuntimeChecks {
+	checks, planned := p.checks[at]
+	if !planned {
+		panic(fmt.Sprintf("missing runtime check plan at file %d, line %d, column %d", at.File, at.Line, at.Column))
+	}
+	return checks
+}
+
+func (p *Program) Decl(name string) ast.Decl { return p.names[name] }
+func (p *Program) DeclType(d ast.Decl) Type  { return Type{p.records[d]} }
+func (p *Program) Resolve(t ast.Type) Type   { return Type{p.types[t]} }
+func (p *Program) ByteSlice() Type           { return Type{p.byteSlice} }
+func (p *Program) FieldCount(t Type) int     { return len(p.fields[t.t.record]) }
 func (p *Program) FieldIndex(t Type, name string) int {
 	i, ok := p.fieldIndex[t.t.record][name]
 	if !ok {
