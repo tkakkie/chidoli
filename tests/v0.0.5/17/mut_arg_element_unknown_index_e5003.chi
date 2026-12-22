@@ -1,0 +1,12 @@
+// rule: 17.2, 6.20, 8.3
+// expect: compile-error E3001 line 4 column 9
+// expect: compile-error E5003 line 9 column 11
+let n = missing
+
+fn f(x: mut i32) {}
+
+fn g(a: ref [2]i32) {
+    f(mut a[n])
+}
+
+fn main() {}

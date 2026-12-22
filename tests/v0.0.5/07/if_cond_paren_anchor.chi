@@ -1,0 +1,6 @@
+// rule: 7.5, 13.3
+// expect: compile-error E4003 line 5 column 9
+fn main() {
+    let n: i32 = 1
+    if (n) {}
+}

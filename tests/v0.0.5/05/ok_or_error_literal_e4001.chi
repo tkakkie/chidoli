@@ -1,0 +1,6 @@
+// rule: 5.14, 15.5
+// expect: compile-error E4001 line 5 column 41
+fn main() {
+    let o: Option[i64] = None
+    let r: Result[i64, bool] = ok_or(o, 1)
+}

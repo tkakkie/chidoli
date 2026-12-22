@@ -1,0 +1,9 @@
+// rule: 3.12
+// expect: compile-error E2008 line 8 column 5
+fn f(x: i64) -> i64 {
+    return x
+}
+
+fn main() {
+    (f(1))
+}

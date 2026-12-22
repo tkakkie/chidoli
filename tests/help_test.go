@@ -36,211 +36,213 @@ var helpPartialCodes = map[string]bool{
 // helpDueEntries lists diagnostics (by "path" for single-error programs, or
 // "path:line:col" for multi-error programs) whose code is in helpPartialCodes
 // and whose trigger is a row of 13.5, where an exact source-text rule is not
-// used instead. Grouped by trigger.
+// used instead. Grouped by trigger. Paths without a version prefix apply to
+// every version in testVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
 	// E2001: operand right after ? (c ? a : b)
-	"v0.0.4/03/disallowed_ternary.chi":                                true,
-	"v0.0.4/03/question_identifier_same_line_else_if_e2001.chi":       true,
-	"v0.0.4/03/question_identifier_same_line_for_condition_e2001.chi": true,
-	"v0.0.4/03/question_identifier_same_line_for_range_e2001.chi":     true,
-	"v0.0.4/03/question_identifier_same_line_if_e2001.chi":            true,
-	"v0.0.4/03/question_identifier_same_line_match_e2001.chi":         true,
-	"v0.0.4/03/question_ternary_literals.chi":                         true,
-	"v0.0.4/03/question_ternary_names.chi":                            true,
+	"03/disallowed_ternary.chi":                                true,
+	"03/question_identifier_same_line_else_if_e2001.chi":       true,
+	"03/question_identifier_same_line_for_condition_e2001.chi": true,
+	"03/question_identifier_same_line_for_range_e2001.chi":     true,
+	"03/question_identifier_same_line_if_e2001.chi":            true,
+	"03/question_identifier_same_line_match_e2001.chi":         true,
+	"03/question_ternary_literals.chi":                         true,
+	"03/question_ternary_names.chi":                            true,
 	// E2001: type without distinct
-	"v0.0.4/03/distinct_without_distinct.chi": true,
-	"v0.0.4/17/syntax_error_alone.chi":        true,
+	"03/distinct_without_distinct.chi": true,
+	"17/syntax_error_alone.chi":        true,
 	// E2001: extern without a string
-	"v0.0.4/03/extern_name_not_string.chi": true,
-	"v0.0.4/03/extern_without_name.chi":    true,
+	"03/extern_name_not_string.chi": true,
+	"03/extern_without_name.chi":    true,
 	// E2001: else where an arm is expected
-	"v0.0.4/03/match_arm_else.chi": true,
+	"03/match_arm_else.chi": true,
 	// E2001: List, Option, Result, Pool or Handle without [ in a type
-	"v0.0.4/03/handle_type_missing_brackets.chi":        true,
-	"v0.0.4/03/list_type_angle_brackets.chi":            true,
-	"v0.0.4/03/list_type_missing_brackets.chi":          true,
-	"v0.0.4/03/option_type_missing_brackets.chi":        true,
-	"v0.0.4/03/pool_type_missing_brackets.chi":          true,
-	"v0.0.4/03/result_type_missing_brackets.chi":        true,
-	"v0.0.4/03/type_brackets_option_angle.chi":          true,
-	"v0.0.4/03/type_brackets_option_field_missing.chi":  true,
-	"v0.0.4/03/type_brackets_option_nested_missing.chi": true,
-	"v0.0.4/03/type_brackets_option_param_missing.chi":  true,
-	"v0.0.4/03/type_brackets_result_angle.chi":          true,
-	"v0.0.4/03/type_brackets_result_return_missing.chi": true,
+	"03/handle_type_missing_brackets.chi":        true,
+	"03/list_type_angle_brackets.chi":            true,
+	"03/list_type_missing_brackets.chi":          true,
+	"03/option_type_missing_brackets.chi":        true,
+	"03/pool_type_missing_brackets.chi":          true,
+	"03/result_type_missing_brackets.chi":        true,
+	"03/type_brackets_option_angle.chi":          true,
+	"03/type_brackets_option_field_missing.chi":  true,
+	"03/type_brackets_option_nested_missing.chi": true,
+	"03/type_brackets_option_param_missing.chi":  true,
+	"03/type_brackets_result_angle.chi":          true,
+	"03/type_brackets_result_return_missing.chi": true,
 	// E2001: arena name {
-	"v0.0.4/03/arena_missing_capacity.chi": true,
+	"03/arena_missing_capacity.chi": true,
 	// E2001: fn f(): T
-	"v0.0.4/03/fn_colon_return_type.chi": true,
+	"03/fn_colon_return_type.chi": true,
 	// E2001: for x in a with no ..
-	"v0.0.4/03/for_in_without_range.chi": true,
+	"03/for_in_without_range.chi": true,
 	// E2001: .. inside an index (a[1..3])
-	"v0.0.4/03/slice_range_index.chi": true,
+	"03/slice_range_index.chi": true,
 
 	// E2006: , after a struct field declaration
-	"v0.0.4/03/struct_field_trailing_comma.chi": true,
+	"03/struct_field_trailing_comma.chi": true,
 	// E2006: if x { return } (statement on same line as {)
-	"v0.0.4/03/block_stmt_same_line_as_brace.chi": true,
-	"v0.0.4/03/match_arm_body_on_brace_line.chi":  true,
+	"03/block_stmt_same_line_as_brace.chi": true,
+	"03/match_arm_body_on_brace_line.chi":  true,
 	// E2006: { on its own line
-	"v0.0.4/03/arena_block_brace_own_line.chi": true,
-	"v0.0.4/03/block_brace_own_line.chi":       true,
-	"v0.0.4/03/match_arm_brace_own_line.chi":   true,
-	"v0.0.4/03/match_brace_own_line.chi":       true,
-	"v0.0.4/03/union_brace_own_line.chi":       true,
+	"03/arena_block_brace_own_line.chi": true,
+	"03/block_brace_own_line.chi":       true,
+	"03/match_arm_brace_own_line.chi":   true,
+	"03/match_brace_own_line.chi":       true,
+	"03/union_brace_own_line.chi":       true,
 
 	// E4001: str as argument of is_utf8 or second argument of copy_string
-	"v0.0.4/10/copy_string_str_arg.chi": true,
-	"v0.0.4/10/is_utf8_str_arg.chi":     true,
+	"10/copy_string_str_arg.chi": true,
+	"10/is_utf8_str_arg.chi":     true,
 	// E4001: integer literal where f32, f64 or distinct float is expected
-	"v0.0.4/05/distinct_float_literal_int_e4001.chi":  true,
-	"v0.0.4/05/distinct_from_int_literal_e4001.chi":   true,
-	"v0.0.4/05/union_payload_int_for_float_e4001.chi": true,
-	"v0.0.4/06/literal_expr_mixed_default_float.chi":  true,
-	"v0.0.4/06/literal_if_mixed_no_e4003.chi":         true,
-	"v0.0.4/06/literal_int_for_float_type.chi":        true,
+	"05/distinct_float_literal_int_e4001.chi":  true,
+	"05/distinct_from_int_literal_e4001.chi":   true,
+	"05/union_payload_int_for_float_e4001.chi": true,
+	"06/literal_expr_mixed_default_float.chi":  true,
+	"06/literal_if_mixed_no_e4003.chi":         true,
+	"06/literal_int_for_float_type.chi":        true,
 
 	// E4020: view or managed parameter without a mode (extern is handled by rule)
-	"v0.0.4/05/type_pos_param_pool_no_mode.chi":        true,
-	"v0.0.4/05/type_pos_param_pool_struct_no_mode.chi": true,
-	"v0.0.4/05/type_pos_param_slice_no_mode.chi":       true,
+	"05/type_pos_param_pool_no_mode.chi":        true,
+	"05/type_pos_param_pool_struct_no_mode.chi": true,
+	"05/type_pos_param_slice_no_mode.chi":       true,
 	// E4020: str as result of a function
-	"v0.0.4/05/type_pos_return_str.chi": true,
+	"05/type_pos_return_str.chi": true,
 	// E4020: view or managed type as result of a function
-	"v0.0.4/05/type_pos_return_list.chi":        true,
-	"v0.0.4/05/type_pos_return_pool.chi":        true,
-	"v0.0.4/05/type_pos_return_pool_struct.chi": true,
-	"v0.0.4/05/type_pos_return_slice.chi":       true,
+	"05/type_pos_return_list.chi":        true,
+	"05/type_pos_return_pool.chi":        true,
+	"05/type_pos_return_pool_struct.chi": true,
+	"05/type_pos_return_slice.chi":       true,
 
 	// E4024: pattern without the name of its union
-	"v0.0.4/07/match_e4024_not_checked_for_second_arm_e4024.chi": true,
-	"v0.0.4/07/match_e4024_payload_name_unknown_e4024.chi":       true,
-	"v0.0.4/07/match_e4024_suppresses_missing_arm_e4024.chi":     true,
-	"v0.0.4/07/match_pattern_without_union_e4024.chi":            true,
-	"v0.0.4/07/match_unqualified_case_without_payload_e4024.chi": true,
+	"07/match_e4024_not_checked_for_second_arm_e4024.chi": true,
+	"07/match_e4024_payload_name_unknown_e4024.chi":       true,
+	"07/match_e4024_suppresses_missing_arm_e4024.chi":     true,
+	"07/match_pattern_without_union_e4024.chi":            true,
+	"07/match_unqualified_case_without_payload_e4024.chi": true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
 // that are not covered by an exact source-text rule, where 13.5 does not
-// require a help line.
+// require a help line. Paths without a version prefix apply to every version in
+// testVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
 	// E2001: syntax errors without a 13.5 trigger
-	"v0.0.4/02/keyword_defer_as_field_access.chi":       true,
-	"v0.0.4/02/keyword_defer_as_global.chi":             true,
-	"v0.0.4/02/keyword_distinct_as_param.chi":           true,
-	"v0.0.4/02/keyword_extern_as_field.chi":             true,
-	"v0.0.4/02/keyword_match_as_case.chi":               true,
-	"v0.0.4/02/keyword_match_as_local.chi":              true,
-	"v0.0.4/02/keyword_type_as_fn_name.chi":             true,
-	"v0.0.4/02/keyword_type_as_loop_var.chi":            true,
-	"v0.0.4/02/keyword_union_as_payload.chi":            true,
-	"v0.0.4/02/keyword_union_as_struct_name.chi":        true,
-	"v0.0.4/03/arena_in_expr.chi":                       true,
-	"v0.0.4/03/arena_top_level.chi":                     true,
-	"v0.0.4/03/block_open_same_line_unary_minus.chi":    true,
-	"v0.0.4/03/defer_assignment.chi":                    true,
-	"v0.0.4/03/defer_block.chi":                         true,
-	"v0.0.4/03/defer_question.chi":                      true,
-	"v0.0.4/03/distinct_inside_function.chi":            true,
-	"v0.0.4/03/distinct_without_equals.chi":             true,
-	"v0.0.4/03/eof_unclosed_paren.chi":                  true,
-	"v0.0.4/03/extern_inside_function.chi":              true,
-	"v0.0.4/03/extern_with_body.chi":                    true,
-	"v0.0.4/03/for_range_nl_before_dots.chi":            true,
-	"v0.0.4/03/if_cond_nl_before_and.chi":               true,
-	"v0.0.4/03/incomplete_expr_before_brace.chi":        true,
-	"v0.0.4/03/index_call_rejected.chi":                 true,
-	"v0.0.4/03/match_arm_empty_payload.chi":             true,
-	"v0.0.4/03/match_arm_literal_pattern.chi":           true,
-	"v0.0.4/03/match_arm_literal_payload.chi":           true,
-	"v0.0.4/03/match_arm_nested_pattern.chi":            true,
-	"v0.0.4/03/match_arm_two_payloads.chi":              true,
-	"v0.0.4/03/missing_block_non_stmt_start.chi":        true,
-	"v0.0.4/03/mut_arg_missing_expr.chi":                true,
-	"v0.0.4/03/precedence_comparison_rhs_not.chi":       true,
-	"v0.0.4/03/question_alone.chi":                      true,
-	"v0.0.4/03/question_index_after.chi":                true,
-	"v0.0.4/03/question_twice.chi":                      true,
-	"v0.0.4/03/type_brackets_option_empty.chi":          true,
-	"v0.0.4/03/type_brackets_option_trailing_comma.chi": true,
-	"v0.0.4/03/type_brackets_option_two_types.chi":      true,
-	"v0.0.4/03/type_brackets_result_empty.chi":          true,
-	"v0.0.4/03/type_brackets_result_missing_second.chi": true,
-	"v0.0.4/03/type_brackets_result_one_type.chi":       true,
-	"v0.0.4/03/type_brackets_result_three_types.chi":    true,
-	"v0.0.4/03/type_brackets_result_trailing_comma.chi": true,
-	"v0.0.4/03/type_non_list_brackets.chi":              true,
-	"v0.0.4/03/union_case_empty_parens.chi":             true,
-	"v0.0.4/03/union_case_two_payload_types.chi":        true,
-	"v0.0.4/03/union_inside_function.chi":               true,
+	"02/keyword_defer_as_field_access.chi":       true,
+	"02/keyword_defer_as_global.chi":             true,
+	"02/keyword_distinct_as_param.chi":           true,
+	"02/keyword_extern_as_field.chi":             true,
+	"02/keyword_match_as_case.chi":               true,
+	"02/keyword_match_as_local.chi":              true,
+	"02/keyword_type_as_fn_name.chi":             true,
+	"02/keyword_type_as_loop_var.chi":            true,
+	"02/keyword_union_as_payload.chi":            true,
+	"02/keyword_union_as_struct_name.chi":        true,
+	"03/arena_in_expr.chi":                       true,
+	"03/arena_top_level.chi":                     true,
+	"03/block_open_same_line_unary_minus.chi":    true,
+	"03/defer_assignment.chi":                    true,
+	"03/defer_block.chi":                         true,
+	"03/defer_question.chi":                      true,
+	"03/distinct_inside_function.chi":            true,
+	"03/distinct_without_equals.chi":             true,
+	"03/eof_unclosed_paren.chi":                  true,
+	"03/extern_inside_function.chi":              true,
+	"03/extern_with_body.chi":                    true,
+	"03/for_range_nl_before_dots.chi":            true,
+	"03/if_cond_nl_before_and.chi":               true,
+	"03/incomplete_expr_before_brace.chi":        true,
+	"03/index_call_rejected.chi":                 true,
+	"03/match_arm_empty_payload.chi":             true,
+	"03/match_arm_literal_pattern.chi":           true,
+	"03/match_arm_literal_payload.chi":           true,
+	"03/match_arm_nested_pattern.chi":            true,
+	"03/match_arm_two_payloads.chi":              true,
+	"03/missing_block_non_stmt_start.chi":        true,
+	"03/mut_arg_missing_expr.chi":                true,
+	"03/precedence_comparison_rhs_not.chi":       true,
+	"03/question_alone.chi":                      true,
+	"03/question_index_after.chi":                true,
+	"03/question_twice.chi":                      true,
+	"03/type_brackets_option_empty.chi":          true,
+	"03/type_brackets_option_trailing_comma.chi": true,
+	"03/type_brackets_option_two_types.chi":      true,
+	"03/type_brackets_result_empty.chi":          true,
+	"03/type_brackets_result_missing_second.chi": true,
+	"03/type_brackets_result_one_type.chi":       true,
+	"03/type_brackets_result_three_types.chi":    true,
+	"03/type_brackets_result_trailing_comma.chi": true,
+	"03/type_non_list_brackets.chi":              true,
+	"03/union_case_empty_parens.chi":             true,
+	"03/union_case_two_payload_types.chi":        true,
+	"03/union_inside_function.chi":               true,
 
 	// E2006: layout errors without a 13.5 trigger
-	"v0.0.4/03/block_close_same_line_as_stmt.chi":         true,
-	"v0.0.4/03/match_arm_close_brace_after_statement.chi": true,
-	"v0.0.4/03/match_arm_comma.chi":                       true,
-	"v0.0.4/03/match_close_brace_after_arm.chi":           true,
-	"v0.0.4/03/match_first_arm_after_brace.chi":           true,
-	"v0.0.4/03/match_text_after_close_brace.chi":          true,
-	"v0.0.4/03/match_two_arms_one_line.chi":               true,
-	"v0.0.4/03/struct_field_same_line_as_brace.chi":       true,
-	"v0.0.4/03/token_after_closing_brace.chi":             true,
-	"v0.0.4/03/two_stmts_same_line.chi":                   true,
-	"v0.0.4/03/union_case_trailing_comma.chi":             true,
-	"v0.0.4/03/union_close_brace_after_case.chi":          true,
-	"v0.0.4/03/union_first_case_after_brace.chi":          true,
-	"v0.0.4/03/union_text_after_close_brace.chi":          true,
-	"v0.0.4/03/union_two_cases_one_line.chi":              true,
+	"03/block_close_same_line_as_stmt.chi":         true,
+	"03/match_arm_close_brace_after_statement.chi": true,
+	"03/match_arm_comma.chi":                       true,
+	"03/match_close_brace_after_arm.chi":           true,
+	"03/match_first_arm_after_brace.chi":           true,
+	"03/match_text_after_close_brace.chi":          true,
+	"03/match_two_arms_one_line.chi":               true,
+	"03/struct_field_same_line_as_brace.chi":       true,
+	"03/token_after_closing_brace.chi":             true,
+	"03/two_stmts_same_line.chi":                   true,
+	"03/union_case_trailing_comma.chi":             true,
+	"03/union_close_brace_after_case.chi":          true,
+	"03/union_first_case_after_brace.chi":          true,
+	"03/union_text_after_close_brace.chi":          true,
+	"03/union_two_cases_one_line.chi":              true,
 
 	// E4001: integer literal where a non-float type is expected
-	"v0.0.4/05/handle_eq_int_e4001.chi":                       true,
-	"v0.0.4/05/ok_or_error_literal_e4001.chi":                 true,
-	"v0.0.4/05/ok_or_first_not_option_e4001.chi":              true,
-	"v0.0.4/05/option_expected_got_int_e4001.chi":             true,
-	"v0.0.4/06/literal_non_numeric_partner_left.chi":          true,
-	"v0.0.4/06/literal_non_numeric_partner_right.chi":         true,
-	"v0.0.4/06/required_expected_select_literals.chi":         true,
-	"v0.0.4/07/assign_compound_pair_bool_int.chi":             true,
-	"v0.0.4/10/assert_non_bool_int.chi":                       true,
-	"v0.0.4/10/get_wrong_handle_e4001.chi":                    true,
-	"v0.0.4/10/insert_wrong_value_e4001.chi":                  true,
-	"v0.0.4/10/remove_wrong_handle_e4001.chi":                 true,
-	"v0.0.4/10/select_non_bool_cond.chi":                      true,
-	"v0.0.4/10/set_wrong_handle_e4001.chi":                    true,
-	"v0.0.4/10/set_wrong_value_e4001.chi":                     true,
-	"v0.0.4/17/only_following_errors_constant_first.chi:3:14": true,
+	"05/handle_eq_int_e4001.chi":                       true,
+	"05/ok_or_error_literal_e4001.chi":                 true,
+	"05/ok_or_first_not_option_e4001.chi":              true,
+	"05/option_expected_got_int_e4001.chi":             true,
+	"06/literal_non_numeric_partner_left.chi":          true,
+	"06/literal_non_numeric_partner_right.chi":         true,
+	"06/required_expected_select_literals.chi":         true,
+	"07/assign_compound_pair_bool_int.chi":             true,
+	"10/assert_non_bool_int.chi":                       true,
+	"10/get_wrong_handle_e4001.chi":                    true,
+	"10/insert_wrong_value_e4001.chi":                  true,
+	"10/remove_wrong_handle_e4001.chi":                 true,
+	"10/select_non_bool_cond.chi":                      true,
+	"10/set_wrong_handle_e4001.chi":                    true,
+	"10/set_wrong_value_e4001.chi":                     true,
+	"17/only_following_errors_constant_first.chi:3:14": true,
 
 	// E4020: non-extern, non-view/managed-param-without-mode, non-view/managed-return
-	"v0.0.4/05/type_pos_field_list.chi":          true,
-	"v0.0.4/05/type_pos_field_str.chi":           true,
-	"v0.0.4/05/type_pos_option_arena.chi":        true,
-	"v0.0.4/05/type_pos_option_list.chi":         true,
-	"v0.0.4/05/type_pos_option_slice.chi":        true,
-	"v0.0.4/05/type_pos_option_str.chi":          true,
-	"v0.0.4/05/type_pos_param_arena_no_mode.chi": true,
-	"v0.0.4/05/type_pos_param_mut_str.chi":       true,
-	"v0.0.4/05/type_pos_param_ref_arena.chi":     true,
-	"v0.0.4/05/type_pos_result_err_arena.chi":    true,
-	"v0.0.4/05/type_pos_result_err_slice.chi":    true,
-	"v0.0.4/05/type_pos_result_ok_list.chi":      true,
-	"v0.0.4/05/type_pos_result_ok_str.chi":       true,
-	"v0.0.4/05/type_pos_union_payload_arena.chi": true,
-	"v0.0.4/05/type_pos_union_payload_list.chi":  true,
-	"v0.0.4/05/type_pos_union_payload_slice.chi": true,
-	"v0.0.4/05/type_pos_union_payload_str.chi":   true,
+	"05/type_pos_field_list.chi":          true,
+	"05/type_pos_field_str.chi":           true,
+	"05/type_pos_option_arena.chi":        true,
+	"05/type_pos_option_list.chi":         true,
+	"05/type_pos_option_slice.chi":        true,
+	"05/type_pos_option_str.chi":          true,
+	"05/type_pos_param_arena_no_mode.chi": true,
+	"05/type_pos_param_mut_str.chi":       true,
+	"05/type_pos_param_ref_arena.chi":     true,
+	"05/type_pos_result_err_arena.chi":    true,
+	"05/type_pos_result_err_slice.chi":    true,
+	"05/type_pos_result_ok_list.chi":      true,
+	"05/type_pos_result_ok_str.chi":       true,
+	"05/type_pos_union_payload_arena.chi": true,
+	"05/type_pos_union_payload_list.chi":  true,
+	"05/type_pos_union_payload_slice.chi": true,
+	"05/type_pos_union_payload_str.chi":   true,
 
 	// E4024: pattern errors other than missing union name
-	"v0.0.4/07/match_e4024_not_checked_for_payload_name_e4024.chi": true,
-	"v0.0.4/07/match_lowercase_name_pattern_e4024.chi":             true,
-	"v0.0.4/07/match_option_pattern_on_result_e4024.chi":           true,
-	"v0.0.4/07/match_option_pattern_on_union_e4024.chi":            true,
-	"v0.0.4/07/match_other_union_pattern_e4024.chi":                true,
-	"v0.0.4/07/match_qualified_option_pattern_e4024.chi":           true,
-	"v0.0.4/07/match_qualified_result_pattern_e4024.chi":           true,
-	"v0.0.4/07/match_result_pattern_on_option_e4024.chi":           true,
-	"v0.0.4/07/match_struct_name_pattern_e4024.chi":                true,
-	"v0.0.4/07/match_undeclared_union_pattern_e4024.chi":           true,
-	"v0.0.4/07/match_union_pattern_on_option_e4024.chi":            true,
-	"v0.0.4/07/match_wrong_pattern_in_loop_e4024.chi":              true,
+	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,
+	"07/match_lowercase_name_pattern_e4024.chi":             true,
+	"07/match_option_pattern_on_result_e4024.chi":           true,
+	"07/match_option_pattern_on_union_e4024.chi":            true,
+	"07/match_other_union_pattern_e4024.chi":                true,
+	"07/match_qualified_option_pattern_e4024.chi":           true,
+	"07/match_qualified_result_pattern_e4024.chi":           true,
+	"07/match_result_pattern_on_option_e4024.chi":           true,
+	"07/match_struct_name_pattern_e4024.chi":                true,
+	"07/match_undeclared_union_pattern_e4024.chi":           true,
+	"07/match_union_pattern_on_option_e4024.chi":            true,
+	"07/match_wrong_pattern_in_loop_e4024.chi":              true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -351,19 +353,21 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	}
 	if relPath != "" {
 		relPath = filepath.ToSlash(relPath)
-		dk := helpDiagKey(relPath, want)
-		if due[dk] {
-			return helpDue
-		}
-		if notDue[dk] {
-			return helpNotDue
-		}
-		if !multiErr {
-			if due[relPath] {
+		for _, p := range []string{relPath, versionRelativePath(relPath)} {
+			dk := helpDiagKey(p, want)
+			if due[dk] {
 				return helpDue
 			}
-			if notDue[relPath] {
+			if notDue[dk] {
 				return helpNotDue
+			}
+			if !multiErr {
+				if due[p] {
+					return helpDue
+				}
+				if notDue[p] {
+					return helpNotDue
+				}
 			}
 		}
 	}
@@ -562,12 +566,19 @@ func TestHelpClassificationComplete(t *testing.T) {
 			errs = []expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}
 		}
 		multi := len(errs) > 1
+		rel := versionRelativePath(relPath)
 		if multi {
 			if helpDueEntries[relPath] {
 				t.Errorf("helpDueEntries uses bare path %q for multi-error program; use path:line:column", relPath)
 			}
+			if helpDueEntries[rel] {
+				t.Errorf("helpDueEntries uses bare path %q for multi-error program; use path:line:column", rel)
+			}
 			if helpNotDueEntries[relPath] {
 				t.Errorf("helpNotDueEntries uses bare path %q for multi-error program; use path:line:column", relPath)
+			}
+			if helpNotDueEntries[rel] {
+				t.Errorf("helpNotDueEntries uses bare path %q for multi-error program; use path:line:column", rel)
 			}
 		}
 		for _, want := range errs {
@@ -575,15 +586,26 @@ func TestHelpClassificationComplete(t *testing.T) {
 				continue
 			}
 			dk := helpDiagKey(relPath, want)
-			if helpDueEntries[dk] {
+			relDK := helpDiagKey(rel, want)
+			switch {
+			case helpDueEntries[dk]:
 				usedDue[dk] = true
-			} else if !multi && helpDueEntries[relPath] {
+			case !multi && helpDueEntries[relPath]:
 				usedDue[relPath] = true
+			case helpDueEntries[relDK]:
+				usedDue[relDK] = true
+			case !multi && helpDueEntries[rel]:
+				usedDue[rel] = true
 			}
-			if helpNotDueEntries[dk] {
+			switch {
+			case helpNotDueEntries[dk]:
 				usedNotDue[dk] = true
-			} else if !multi && helpNotDueEntries[relPath] {
+			case !multi && helpNotDueEntries[relPath]:
 				usedNotDue[relPath] = true
+			case helpNotDueEntries[relDK]:
+				usedNotDue[relDK] = true
+			case !multi && helpNotDueEntries[rel]:
+				usedNotDue[rel] = true
 			}
 			if classifyHelp(relPath, raw, want, multi) == helpUnclassified {
 				unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, want.code))
@@ -668,84 +690,85 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 // and that multi-error programs tie the requirement to the single diagnostic.
 func TestHelpDueMissingFails(t *testing.T) {
 	t.Parallel()
+	cur := currentVersion().dir
 	cases := []struct {
 		trigger string
 		path    string
 		diagIdx int // 0-based index of the due diagnostic in hdr.errors
 	}{
 		// E2002
-		{"method_syntax", "v0.0.4/03/method_call_rejected.chi", 0},
-		{"a_len_call", "v0.0.4/03/array_len_call_rejected.chi", 0},
+		{"method_syntax", "03/method_call_rejected.chi", 0},
+		{"a_len_call", "03/array_len_call_rejected.chi", 0},
 		// E1003
-		{"and_and", "v0.0.4/02/disallowed_and_and.chi", 0},
-		{"inc_dec", "v0.0.4/02/disallowed_inc.chi", 0},
-		{"walrus", "v0.0.4/02/disallowed_walrus.chi", 0},
-		{"inclusive_range", "v0.0.4/02/disallowed_inclusive_range.chi", 0},
-		{"question_dot", "v0.0.4/02/op_question_dot_e1003.chi", 0},
-		{"question_question", "v0.0.4/02/op_question_question_e1003.chi", 0},
-		{"unary_amp", "v0.0.4/02/disallowed_unary_amp.chi", 0},
-		{"single_quote", "v0.0.4/02/disallowed_single_quote.chi", 0},
+		{"and_and", "02/disallowed_and_and.chi", 0},
+		{"inc_dec", "02/disallowed_inc.chi", 0},
+		{"walrus", "02/disallowed_walrus.chi", 0},
+		{"inclusive_range", "02/disallowed_inclusive_range.chi", 0},
+		{"question_dot", "02/op_question_dot_e1003.chi", 0},
+		{"question_question", "02/op_question_question_e1003.chi", 0},
+		{"unary_amp", "02/disallowed_unary_amp.chi", 0},
+		{"single_quote", "02/disallowed_single_quote.chi", 0},
 		// E2001
-		{"ternary", "v0.0.4/03/disallowed_ternary.chi", 0},
-		{"type_without_distinct", "v0.0.4/03/distinct_without_distinct.chi", 0},
-		{"extern_without_string", "v0.0.4/03/extern_without_name.chi", 0},
-		{"match_arm_else", "v0.0.4/03/match_arm_else.chi", 0},
-		{"type_without_brackets", "v0.0.4/03/type_brackets_option_param_missing.chi", 0},
-		{"arena_without_capacity", "v0.0.4/03/arena_missing_capacity.chi", 0},
-		{"fn_colon_return", "v0.0.4/03/fn_colon_return_type.chi", 0},
-		{"for_in_without_range", "v0.0.4/03/for_in_without_range.chi", 0},
-		{"slice_range_index", "v0.0.4/03/slice_range_index.chi", 0},
+		{"ternary", "03/disallowed_ternary.chi", 0},
+		{"type_without_distinct", "03/distinct_without_distinct.chi", 0},
+		{"extern_without_string", "03/extern_without_name.chi", 0},
+		{"match_arm_else", "03/match_arm_else.chi", 0},
+		{"type_without_brackets", "03/type_brackets_option_param_missing.chi", 0},
+		{"arena_without_capacity", "03/arena_missing_capacity.chi", 0},
+		{"fn_colon_return", "03/fn_colon_return_type.chi", 0},
+		{"for_in_without_range", "03/for_in_without_range.chi", 0},
+		{"slice_range_index", "03/slice_range_index.chi", 0},
 		// E4026, E4028, E4024
-		{"missing_match_arm", "v0.0.4/07/match_missing_arm_e4026.chi", 0},
-		{"question_wrong_result", "v0.0.4/07/question_in_main_e4028.chi", 0},
-		{"pattern_without_union", "v0.0.4/07/match_pattern_without_union_e4024.chi", 0},
+		{"missing_match_arm", "07/match_missing_arm_e4026.chi", 0},
+		{"question_wrong_result", "07/question_in_main_e4028.chi", 0},
+		{"pattern_without_union", "07/match_pattern_without_union_e4024.chi", 0},
 		// E4001
-		{"is_utf8_str", "v0.0.4/10/is_utf8_str_arg.chi", 0},
-		{"int_literal_for_float", "v0.0.4/05/union_payload_int_for_float_e4001.chi", 0},
+		{"is_utf8_str", "10/is_utf8_str_arg.chi", 0},
+		{"int_literal_for_float", "05/union_payload_int_for_float_e4001.chi", 0},
 		// E1008, E1005, E1006, E1004
-		{"invalid_escape", "v0.0.4/02/string_invalid_escape.chi", 0},
-		{"semicolon", "v0.0.4/02/semicolon_rejected.chi", 0},
-		{"block_comment", "v0.0.4/02/block_comment.chi", 0},
-		{"while_loop_do", "v0.0.4/02/reserved_while.chi", 0},
-		{"const_static", "v0.0.4/02/reserved_const.chi", 0},
+		{"invalid_escape", "02/string_invalid_escape.chi", 0},
+		{"semicolon", "02/semicolon_rejected.chi", 0},
+		{"block_comment", "02/block_comment.chi", 0},
+		{"while_loop_do", "02/reserved_while.chi", 0},
+		{"const_static", "02/reserved_const.chi", 0},
 		// E2010
-		{"let_mut", "v0.0.4/03/mode_let_mut.chi", 0},
-		{"ref_arg", "v0.0.4/03/mode_ref_arg.chi", 0},
-		{"mode_before_param", "v0.0.4/03/mode_before_parameter_name.chi", 0},
-		{"extern_param_mode", "v0.0.4/03/extern_param_mut.chi", 0},
-		{"mode_elsewhere", "v0.0.4/03/mode_ref_return_type.chi", 0},
+		{"let_mut", "03/mode_let_mut.chi", 0},
+		{"ref_arg", "03/mode_ref_arg.chi", 0},
+		{"mode_before_param", "03/mode_before_parameter_name.chi", 0},
+		{"extern_param_mode", "03/extern_param_mut.chi", 0},
+		{"mode_elsewhere", "03/mode_ref_return_type.chi", 0},
 		// E2006
-		{"struct_field_comma", "v0.0.4/03/struct_field_trailing_comma.chi", 0},
-		{"stmt_on_brace_line", "v0.0.4/03/block_stmt_same_line_as_brace.chi", 0},
-		{"brace_own_line", "v0.0.4/03/match_arm_brace_own_line.chi", 0},
+		{"struct_field_comma", "03/struct_field_trailing_comma.chi", 0},
+		{"stmt_on_brace_line", "03/block_stmt_same_line_as_brace.chi", 0},
+		{"brace_own_line", "03/match_arm_brace_own_line.chi", 0},
 		// E2003, E2007, E2008, E2009
-		{"else_own_line", "v0.0.4/02/newline_else_own_line.chi", 0},
-		{"line_starts_with_op", "v0.0.4/02/newline_leading_plus.chi", 0},
-		{"line_starts_with_question", "v0.0.4/02/op_question_at_line_start_e2007.chi", 0},
-		{"nl_in_list", "v0.0.4/03/case_value_multiline_no_final_comma.chi", 0},
-		{"expr_stmt", "v0.0.4/03/expr_stmt_implicit_return.chi", 0},
-		{"if_expr", "v0.0.4/03/if_expr_in_let.chi", 0},
+		{"else_own_line", "02/newline_else_own_line.chi", 0},
+		{"line_starts_with_op", "02/newline_leading_plus.chi", 0},
+		{"line_starts_with_question", "02/op_question_at_line_start_e2007.chi", 0},
+		{"nl_in_list", "03/case_value_multiline_no_final_comma.chi", 0},
+		{"expr_stmt", "03/expr_stmt_implicit_return.chi", 0},
+		{"if_expr", "03/if_expr_in_let.chi", 0},
 		// E3003, E3004
-		{"bad_snake_case", "v0.0.4/04/naming_fn_camel_case.chi", 0},
-		{"bad_pascal_case", "v0.0.4/04/naming_struct_snake_case.chi", 0},
+		{"bad_snake_case", "04/naming_fn_camel_case.chi", 0},
+		{"bad_pascal_case", "04/naming_struct_snake_case.chi", 0},
 		// E6001, E6003
-		{"implicit_copy", "v0.0.4/05/explicit_copy_argument_e6001.chi", 0},
-		{"copy_view", "v0.0.4/09/view_e6003_copy_slice.chi", 0},
-		{"copy_arena", "v0.0.4/09/arena_e6003_as_value.chi", 0},
-		{"copy_pool", "v0.0.4/09/pool_copy_e6003.chi", 0},
+		{"implicit_copy", "05/explicit_copy_argument_e6001.chi", 0},
+		{"copy_view", "09/view_e6003_copy_slice.chi", 0},
+		{"copy_arena", "09/arena_e6003_as_value.chi", 0},
+		{"copy_pool", "09/pool_copy_e6003.chi", 0},
 		// E4020
-		{"extern_non_primitive", "v0.0.4/05/type_pos_extern_param_array.chi", 0},
-		{"view_param_no_mode", "v0.0.4/05/type_pos_param_slice_no_mode.chi", 0},
-		{"return_str", "v0.0.4/05/type_pos_return_str.chi", 0},
-		{"return_view_or_managed", "v0.0.4/05/type_pos_return_pool.chi", 0},
+		{"extern_non_primitive", "05/type_pos_extern_param_array.chi", 0},
+		{"view_param_no_mode", "05/type_pos_param_slice_no_mode.chi", 0},
+		{"return_str", "05/type_pos_return_str.chi", 0},
+		{"return_view_or_managed", "05/type_pos_return_pool.chi", 0},
 		// E4021, E5009, E4022
-		{"missing_mut_arg", "v0.0.4/06/mode_e4021_missing_user_fn.chi", 0},
-		{"extra_mut_arg", "v0.0.4/06/mode_e4021_extra_value_param.chi", 0},
-		{"overlapping_mut", "v0.0.4/08/borrow_e5009_binary_rhs.chi", 0},
-		{"view_or_managed_no_init", "v0.0.4/07/decl_e4022_slice_no_init.chi", 0},
-		{"str_no_init", "v0.0.4/07/decl_e4022_str_no_init.chi", 0},
+		{"missing_mut_arg", "06/mode_e4021_missing_user_fn.chi", 0},
+		{"extra_mut_arg", "06/mode_e4021_extra_value_param.chi", 0},
+		{"overlapping_mut", "08/borrow_e5009_binary_rhs.chi", 0},
+		{"view_or_managed_no_init", "07/decl_e4022_slice_no_init.chi", 0},
+		{"str_no_init", "07/decl_e4022_str_no_init.chi", 0},
 		// Multi-error program: due diagnostic tied to single entry
-		{"multi_error_extern_non_primitive", "v0.0.4/17/no_primitive_type_still_checked.chi", 2},
+		{"multi_error_extern_non_primitive", "17/no_primitive_type_still_checked.chi", 2},
 	}
 
 	buildStderr := func(baseName string, hdr testHeader, skipHelpIdx int) string {
@@ -765,26 +788,27 @@ func TestHelpDueMissingFails(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.trigger, func(t *testing.T) {
 			t.Parallel()
-			raw, err := os.ReadFile(filepath.FromSlash(tc.path))
+			fullPath := cur + "/" + tc.path
+			raw, err := os.ReadFile(filepath.FromSlash(fullPath))
 			if err != nil {
-				t.Fatalf("reading %s: %v", tc.path, err)
+				t.Fatalf("reading %s: %v", fullPath, err)
 			}
 			hdr, issues := parseTestHeader(raw)
 			if len(issues) > 0 {
-				t.Fatalf("%s:%d: %s", tc.path, issues[0].line, issues[0].msg)
+				t.Fatalf("%s:%d: %s", fullPath, issues[0].line, issues[0].msg)
 			}
-			base := filepath.Base(tc.path)
+			base := filepath.Base(fullPath)
 			withHelp := buildStderr(base, hdr, -1)
-			if err := checkCompileErrorDiagnosticsForPath(withHelp, base, tc.path, hdr); err != nil {
+			if err := checkCompileErrorDiagnosticsForPath(withHelp, base, fullPath, hdr); err != nil {
 				t.Fatalf("with help line failed: %v", err)
 			}
 			withoutHelp := buildStderr(base, hdr, tc.diagIdx)
-			err = checkCompileErrorDiagnosticsForPath(withoutHelp, base, tc.path, hdr)
+			err = checkCompileErrorDiagnosticsForPath(withoutHelp, base, fullPath, hdr)
 			if err == nil {
-				t.Fatalf("omitting required help line for %s (diag %d) unexpectedly passed", tc.path, tc.diagIdx)
+				t.Fatalf("omitting required help line for %s (diag %d) unexpectedly passed", fullPath, tc.diagIdx)
 			}
 			if !strings.Contains(err.Error(), "missing required help line") {
-				t.Fatalf("unexpected error when omitting help line for %s: %v", tc.path, err)
+				t.Fatalf("unexpected error when omitting help line for %s: %v", fullPath, err)
 			}
 		})
 	}
@@ -792,7 +816,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 	// Verify multi-error program allows omitting help on its non-due E4020 (index 1: type Boxed = distinct Box).
 	t.Run("multi_error_non_due_allows_no_help", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.4/17/no_primitive_type_still_checked.chi"
+		p := cur + "/17/no_primitive_type_still_checked.chi"
 		raw, err := os.ReadFile(filepath.FromSlash(p))
 		if err != nil {
 			t.Fatal(err)

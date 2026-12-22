@@ -1,0 +1,24 @@
+// rule: 7.10, 9.3
+// expect: run
+// stdout:
+// 1
+// 2
+// 9
+// end
+fn main() {
+    var a: Option[[2]i32] = Some([1, 2])
+    match copy(a) {
+        Some(items) {
+            a = Some([9, 9])
+            print(items[0])
+            print(items[1])
+        }
+        None {}
+    }
+    match copy(a) {
+        Some(items) {
+            print(items[0])
+        }
+        None {}
+    }
+}

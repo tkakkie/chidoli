@@ -1,0 +1,10 @@
+// rule: 8.1, 6.20
+// expect: compile-error E5001 line 9 column 20
+fn zero_slice(xs: mut []i32) {
+    xs[0] = 0
+}
+
+fn main() {
+    var a: [2]i32
+    zero_slice(mut a)
+}

@@ -1,0 +1,5 @@
+// rule: 3.1
+// expect: compile-error E2001 line 5 column 1
+fn main() {
+    let x = 1 +
+}

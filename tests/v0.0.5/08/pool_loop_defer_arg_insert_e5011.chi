@@ -1,0 +1,12 @@
+// rule: 8.8, 7.12
+// expect: compile-error E5011 line 9 column 32
+fn use_h(h: Handle[i64]) {}
+
+fn main() {
+    arena a(256) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        for i in 0..p.rows.len {
+            defer use_h(insert(mut p, 1))
+        }
+    }
+}

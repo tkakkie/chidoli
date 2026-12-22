@@ -1,0 +1,8 @@
+// rule: 3.7
+// expect: compile-error E5008 line 6 column 5
+fn main() {
+    var a = 1
+    var b = 2
+    a + b = 1
+    print(a)
+}

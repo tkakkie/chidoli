@@ -1,0 +1,7 @@
+// rule: 4.4, 13.3
+// expect: compile-error E3002 line 4 column 9
+fn main() {
+    let limit: i64 = 1
+}
+
+let limit: i64 = 10

@@ -1,0 +1,12 @@
+// rule: 17.2, 4.6
+// expect: compile-error E4001 line 4 column 18
+// expect: compile-error E3001 line 7 column 11
+let limit: i64 = true
+
+fn show(a: limit) {
+    print(unknown)
+}
+
+fn main() {
+    show(1, 2)
+}

@@ -2,9 +2,16 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification. The tests of the
-current version are in `tests/v0.0.4/`. A suite is removed once a later version
-replaces it and nothing lists it; git history keeps the older suites.
+format is defined by section 15 of the specification. There are two versions in
+this tree:
+
+- `tests/v0.0.4/`: the conformance suite for v0.0.4 (frozen).
+- `tests/v0.0.5/`: the conformance suite for v0.0.5 (current), carried over from
+  v0.0.4; programs that v0.0.5 makes invalid were removed or renamed, and tests
+  of the new rules follow.
+
+A suite is removed once a later version replaces it and nothing lists it; git
+history keeps the older suites.
 
 ## Running
 
@@ -15,7 +22,7 @@ directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.4/16/`), runner unit
+  `tests/v0.0.4/16/` and `tests/v0.0.5/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section is listed. It
@@ -33,12 +40,14 @@ build say `--no-cache` themselves.
   records on the compiler, and the formatter tests, skipping any unlisted case that
   does not pass yet.
 - `CHIDOLI_REQUIRE_ALL=1 go test ./tests/...` fails if any conformance test or
-  formatter section of the current version (the last in `suiteVersions`) is missing
-  from `compiler/conformance.txt`; the compiler has that version's behaviour only,
-  so tests of older versions are not required of it (without this
-  variable, missing compiler entries are printed without failing, which requires
-  `-v` to see on a passing run: `go test -v ./tests/...`). Run and stop tests
-  missing from `interp/conformance.txt` always fail.
+  formatter section of the current version (the last in `suiteVersions`) — or of
+  the newest version that has a listed test, while the compiler still implements
+  an older version — is missing from `compiler/conformance.txt`; once the list
+  names tests of the current version, tests of older versions are no longer
+  required of it (without this variable, missing compiler entries are printed
+  without failing, which requires `-v` to see on a passing run:
+  `go test -v ./tests/...`). Run and stop tests missing from
+  `interp/conformance.txt` always fail.
 - `go test -short ./tests/...` skips the generated rule 5.6 and 12.6 limit tests, the
   random differential tests, and the interpreter stop-share check.
 - `CHIDOLI_SANITIZE=1 go test ./tests/...` builds every compiler run and stop

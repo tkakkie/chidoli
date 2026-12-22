@@ -1,0 +1,9 @@
+// rule: 8.1, 7.10
+// expect: compile-error E5001 line 5 column 11
+fn main() {
+    var o: Option[i64]
+    match o {
+        Some(v) {}
+        None {}
+    }
+}

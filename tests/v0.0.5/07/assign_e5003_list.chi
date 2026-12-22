@@ -1,0 +1,9 @@
+// rule: 7.3, 8.3
+// expect: compile-error E5003 line 7 column 9
+fn main() {
+    arena frame(64) {
+        var now: List[i32] = alloc_list(mut frame, 2)
+        let next: List[i32] = alloc_list(mut frame, 2)
+        now = next
+    }
+}

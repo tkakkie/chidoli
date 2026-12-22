@@ -28,6 +28,7 @@ type suiteVersion struct {
 // suiteVersions lists the versions in the tree, the current one last.
 var suiteVersions = []suiteVersion{
 	{dir: "v0.0.4", externs: true, record: "v0.0.4"},
+	{dir: "v0.0.5", externs: true, record: "v0.0.5"},
 }
 
 var testVersions = func() []string {
@@ -38,7 +39,8 @@ var testVersions = func() []string {
 	return dirs
 }()
 
-// currentVersion is the version whose behaviour the compiler has.
+// currentVersion is the newest version in suiteVersions. The compiler may still
+// implement an older version until its conformance list names tests of this one.
 func currentVersion() suiteVersion { return suiteVersions[len(suiteVersions)-1] }
 
 // versionOf gives the version of a test path; a path of no version gets the zero value.
@@ -482,15 +484,37 @@ func readTestHeaderKind(relPath string) (expectKind, error) {
 	return hdr.kind, nil
 }
 
+// compilerCheckedVersions returns the version directories whose missing entries
+// are reported for the compiler: the current version and also the newest version
+// in suiteVersions that has a listed test in required.
+func compilerCheckedVersions(allTests []string, required map[string]bool) map[string]bool {
+	checked := map[string]bool{currentVersion().dir: true}
+	for i := len(suiteVersions) - 1; i >= 0; i-- {
+		dir := suiteVersions[i].dir
+		for _, p := range allTests {
+			if versionOf(p).dir == dir && required[p] {
+				checked[dir] = true
+				return checked
+			}
+		}
+	}
+	return checked
+}
+
 // findMissingConformance returns the test paths from allTests that the given
 // implementation's conformance list should contain but does not: for the
-// interpreter every run and stop test, for the compiler every test of the current
-// version. The compiler has the behaviour of the current version only, so a test of
-// an older one whose meaning has changed since is not required of it.
+// interpreter every run and stop test, and for the compiler every test of the
+// current version and also of the newest version that has a listed test. The
+// compiler implements an older version until its list names tests of the
+// current one; once it does, older versions are no longer required of it.
 func findMissingConformance(allTests []string, kind implKind, headerKind func(string) (expectKind, error), required map[string]bool) ([]string, error) {
+	var checked map[string]bool
+	if kind == implCompiler {
+		checked = compilerCheckedVersions(allTests, required)
+	}
 	var missing []string
 	for _, relPath := range allTests {
-		if kind == implCompiler && versionOf(relPath).dir != currentVersion().dir {
+		if kind == implCompiler && !checked[versionOf(relPath).dir] {
 			continue
 		}
 		if kind == implInterp {

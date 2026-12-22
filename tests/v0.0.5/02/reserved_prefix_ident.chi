@@ -1,0 +1,13 @@
+// rule: 2.5
+// expect: run
+// stdout:
+// 7
+// end
+struct Options {
+    nil_count: i32
+}
+
+fn main() {
+    let opts = Options{nil_count: 7}
+    print(opts.nil_count)
+}

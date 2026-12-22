@@ -109,7 +109,7 @@ fn main() {
     print(absolute(-3))
 }
 `
-	head := fmt.Sprintf("chidoli-record v0.0.4\nprogram %x\n", sha256.Sum256([]byte(src)))
+	head := fmt.Sprintf("chidoli-record v0.0.5\nprogram %x\n", sha256.Sum256([]byte(src)))
 	t.Chdir(t.TempDir())
 	for name, data := range map[string]string{
 		"a.chi":           src,
@@ -122,7 +122,7 @@ fn main() {
 		"left.rec":        head + "call abs -3 = 3\nclock 1\n",
 		"bad.rec":         head + "call abs -03 = 3\n",
 		"bad_later.rec":   head + "call abs -3 = 3\nclock\n",
-		"old.rec":         strings.Replace(head, "v0.0.4", "v0.0.3", 1) + "call abs -3 = 3\n",
+		"old.rec":         strings.Replace(head, "v0.0.5", "v0.0.4", 1) + "call abs -3 = 3\n",
 		"empty.rec":       "",
 		"secret.rec":      head + "call abs -3 = 3\n",
 	} {
@@ -207,9 +207,15 @@ fn main() {
 		{"a.chi --replay old.rec", 2, "", usage},
 		{"a.chi --replay empty.rec", 2, "", usage},
 
+		{"a.chi --replay old.rec --record-version v0.0.4", 0, "1\n3\n", ""},
+		{"--record-version v0.0.4 a.chi --replay old.rec", 0, "1\n3\n", ""},
+		{"a.chi --replay a.rec --record-version v0.0.5", 0, "1\n3\n", ""},
 		{"a.chi --replay a.rec --record-version v0.0.4", 2, "", usage},
-		{"--record-version v0.0.4 a.chi --replay a.rec", 2, "", usage},
+		{"a.chi --replay old.rec --record-version v0.0.5", 2, "", usage},
 		{"a.chi --replay old.rec --record-version v0.0.3", 2, "", usage},
+		{"a.chi --replay a.rec --record-version", 2, "", usage},
+		{"a.chi --replay a.rec --record-version ", 2, "", usage},
+		{"a.chi --replay a.rec --record-version v0.0.4 --record-version v0.0.5", 2, "", usage},
 		{"a.chi --record-version v0.0.4", 2, "", usage},
 	}
 	if os.Getuid() != 0 {

@@ -1,0 +1,10 @@
+// rule: 7.11, 5.13
+// expect: compile-error E4027 line 9 column 26
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn main() {
+    let s = Shape.Nothing?
+}

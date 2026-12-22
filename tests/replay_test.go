@@ -329,7 +329,7 @@ fn main() {
 // 10.9 on all platforms of 1.3, so 15.8 lets the tests use a C file of their own.
 // The compiler makes the record (TestCompilerRecord), and both implementations
 // replay it. Each limit of f32 and f64, NaN and negative zero included, is passed
-// and returned by copysign and copysignf in the tests of tests/v0.0.4/18/.
+// and returned by copysign and copysignf in the tests of tests/v0.0.5/18/.
 func flipProgram() *replayProgram {
 	rows := []struct {
 		typ   string
@@ -571,17 +571,14 @@ type replaySuite struct {
 }
 
 // compilerRecordVersion returns the record version (18.2) that the compiler
-// implements: with runAll (CHIDOLI_ALL=1), the newest version in suiteVersions;
-// otherwise, the newest version in suiteVersions that has a record header and a
-// test of its 18/ section listed in required, or the newest version if none is
-// listed.
-func compilerRecordVersion(allTests []string, required map[string]bool, runAll bool) string {
-	if !runAll {
-		for i := len(suiteVersions) - 1; i >= 0; i-- {
-			v := suiteVersions[i]
-			if v.record != "" && anySectionTestListed(allTests, required, []string{v.dir}, "18") {
-				return v.record
-			}
+// implements: the newest version in suiteVersions that has a record header and
+// a test of its 18/ section listed in required, or the newest version if none
+// is listed.
+func compilerRecordVersion(allTests []string, required map[string]bool) string {
+	for i := len(suiteVersions) - 1; i >= 0; i-- {
+		v := suiteVersions[i]
+		if v.record != "" && anySectionTestListed(allTests, required, []string{v.dir}, "18") {
+			return v.record
 		}
 	}
 	return currentVersion().record
@@ -646,7 +643,7 @@ func setupCompilerReplay(t *testing.T) replaySuite {
 		runner:        runner,
 		impl:          runner.replayers()[0],
 		listed:        listed,
-		recordVersion: compilerRecordVersion(allTests, required, runAll),
+		recordVersion: compilerRecordVersion(allTests, required),
 	}
 }
 
@@ -735,7 +732,7 @@ func refusedRecords(version string, p *replayProgram) map[string]string {
 		"second_incomplete":     strings.TrimSuffix(head, "\n"),
 		"first_twice":           start + head + body,
 		"second_twice":          head + "program " + hash + "\n" + body,
-		"version_before":        strings.Replace(head, version, "v0.0.3", 1) + body,
+		"version_before":        strings.Replace(head, version, versionBefore(version), 1) + body,
 		"version_longer":        strings.Replace(head, version, version+"0", 1) + body,
 		"first_line_space":      strings.TrimSuffix(start, "\n") + " \nprogram " + hash + "\n" + body,
 		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
@@ -884,7 +881,7 @@ func TestCompilerRecord(t *testing.T) {
 			}
 			// 15.8: both implementations replay the record that the compiler wrote
 			// and agree with the run.
-			for _, rp := range r.replayers() {
+			for _, rp := range r.replayersFor(s.recordVersion) {
 				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
 				}
@@ -920,7 +917,7 @@ fn main() {
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
 		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
-		for _, p := range r.replayers() {
+		for _, p := range r.replayersFor(s.recordVersion) {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
 			}
@@ -1060,28 +1057,34 @@ func TestReplayPrograms(t *testing.T) {
 
 func TestCompilerRecordVersion(t *testing.T) {
 	saved := suiteVersions
-	prev := currentVersion().dir
+	prev := currentVersion()
 	suiteVersions = append(append([]suiteVersion{}, saved...), suiteVersion{dir: laterVersionDir, externs: true, record: laterVersionDir})
 	defer func() { suiteVersions = saved }()
 
 	allTests := []string{
-		prev + "/18/record_example_valid.chi",
+		prev.dir + "/18/record_example_valid.chi",
 		laterVersionDir + "/18/record_example_valid.chi",
 	}
 	for _, tc := range []struct {
 		name     string
 		required map[string]bool
-		runAll   bool
 		want     string
 	}{
-		{"prev_only", map[string]bool{prev + "/18/record_example_valid.chi": true}, false, prev},
-		{"prev_only_run_all", map[string]bool{prev + "/18/record_example_valid.chi": true}, true, laterVersionDir},
-		{"prev_and_later", map[string]bool{prev + "/18/record_example_valid.chi": true, laterVersionDir + "/18/record_example_valid.chi": true}, false, laterVersionDir},
-		{"none_run_all", map[string]bool{}, true, laterVersionDir},
+		{"prev_only", map[string]bool{prev.dir + "/18/record_example_valid.chi": true}, prev.record},
+		{"prev_and_later", map[string]bool{prev.dir + "/18/record_example_valid.chi": true, laterVersionDir + "/18/record_example_valid.chi": true}, laterVersionDir},
+		{"none", map[string]bool{}, laterVersionDir},
 	} {
-		if got := compilerRecordVersion(allTests, tc.required, tc.runAll); got != tc.want {
+		if got := compilerRecordVersion(allTests, tc.required); got != tc.want {
 			t.Errorf("%s: compilerRecordVersion = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+	for i := 1; i < len(suiteVersions); i++ {
+		if got, want := versionBefore(suiteVersions[i].record), suiteVersions[i-1].record; got != want {
+			t.Errorf("versionBefore(%s) = %q, want %s", suiteVersions[i].record, got, want)
+		}
+	}
+	if got := versionBefore(suiteVersions[0].record); got != "v0.0.3" {
+		t.Errorf("versionBefore(%s) = %q, want v0.0.3", suiteVersions[0].record, got)
 	}
 }
 

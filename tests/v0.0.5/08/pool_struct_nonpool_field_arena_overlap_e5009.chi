@@ -1,0 +1,19 @@
+// rule: 8.7, 20.2
+// expect: compile-error E5009 line 15 column 27
+struct World {
+    a: Pool[i64]
+    score: i64
+}
+
+fn count(ar: mut Arena) -> i64 {
+    return 1
+}
+
+fn main() {
+    arena ar(256) {
+        var w = World{
+            a: alloc_pool(mut ar, 4),
+            score: count(mut ar),
+        }
+    }
+}

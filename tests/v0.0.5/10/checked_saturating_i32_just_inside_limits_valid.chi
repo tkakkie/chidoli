@@ -1,0 +1,221 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 2147483646
+// 2147483646
+// 2147483646
+// 2147483647
+// none
+// 2147483646
+// 2147483646
+// 2147483645
+// 2147483646
+// 2147483646
+// none
+// -2147483647
+// -2147483647
+// -2147483648
+// none
+// -1
+// -2147483647
+// -2147483647
+// -2147483648
+// none
+// none
+// 2147483647
+// none
+// -2147483647
+// -2147483647
+// -2147483647
+// 2147483647
+// -2147483646
+// -2147483648
+// none
+// 2147483647
+// 1073741823
+// 1
+// 0
+// 0
+// 1
+// none
+// 0
+// none
+// -2147483648
+// -2147483647
+// 2147483647
+// -1073741824
+// -1
+// 0
+// 0
+// 0
+// none
+// 1
+// 1
+// 0
+// 1
+// 1
+// 2147483646
+// 1
+// 0
+// none
+// 0
+// none
+// 0
+// 0
+// 0
+// 0
+// -1
+// 2147483647
+// -2147483647
+// -1
+// none
+// -1
+// 0
+// 2147483646
+// 2147483646
+// 2147483646
+// 2147483647
+// 2147483647
+// 2147483646
+// 2147483646
+// 2147483645
+// 2147483646
+// 2147483646
+// 2147483647
+// -2147483647
+// -2147483647
+// -2147483648
+// -2147483648
+// -1
+// -2147483647
+// -2147483647
+// -2147483648
+// -2147483648
+// -2147483648
+// 2147483647
+// 2147483647
+// -2147483647
+// -2147483647
+// -2147483647
+// 2147483647
+// -2147483646
+// -2147483648
+// -2147483648
+// end
+fn show_option(result: Option[i32]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_value(value: i32) {
+    print(value)
+}
+
+fn main() {
+    show_option(checked_add(2147483645, 1))
+    show_option(checked_add(1, 2147483645))
+    show_option(checked_add(2147483646, 0))
+    show_option(checked_add(2147483646, 1))
+    show_option(checked_add(2147483646, 2))
+    show_option(checked_sub(2147483647, 1))
+    show_option(checked_sub(2147483646, 0))
+    show_option(checked_sub(2147483646, 1))
+    show_option(checked_mul(1073741823, 2))
+    show_option(checked_mul(2147483646, 1))
+    show_option(checked_mul(1073741824, 2))
+    show_option(checked_add(-2147483646, -1))
+    show_option(checked_add(-2147483647, 0))
+    show_option(checked_add(-2147483647, -1))
+    show_option(checked_add(-2147483647, -2))
+    show_option(checked_add(2147483646, -2147483647))
+    show_option(checked_sub(-2147483648, -1))
+    show_option(checked_sub(0, 2147483647))
+    show_option(checked_sub(-2147483647, 1))
+    show_option(checked_sub(-2147483647, 2))
+    show_option(checked_sub(-2, 2147483647))
+    show_option(checked_sub(2147483646, -1))
+    show_option(checked_sub(2147483646, -2))
+    show_option(checked_mul(2147483647, -1))
+    show_option(checked_mul(-1, 2147483647))
+    show_option(checked_mul(-2147483647, 1))
+    show_option(checked_mul(-2147483647, -1))
+    show_option(checked_mul(-1073741823, 2))
+    show_option(checked_mul(-1073741824, 2))
+    show_option(checked_mul(-1073741825, 2))
+    show_option(checked_div(2147483647, 1))
+    show_option(checked_div(2147483647, 2))
+    show_option(checked_div(2147483647, 2147483646))
+    show_option(checked_div(2147483646, 2147483647))
+    show_option(checked_div(1, 2147483647))
+    show_option(checked_div(2147483647, 2147483647))
+    show_option(checked_div(2147483647, 0))
+    show_option(checked_div(0, 2147483647))
+    show_option(checked_div(-2147483648, -1))
+    show_option(checked_div(-2147483648, 1))
+    show_option(checked_div(2147483647, -1))
+    show_option(checked_div(-2147483647, -1))
+    show_option(checked_div(-2147483648, 2))
+    show_option(checked_div(-2147483648, 2147483647))
+    show_option(checked_div(2147483647, -2147483648))
+    show_option(checked_div(-2147483647, -2147483648))
+    show_option(checked_div(-1, -2147483648))
+    show_option(checked_div(-2147483648, 0))
+    show_option(checked_div(-2147483648, -2147483647))
+    show_option(checked_div(-2147483648, -2147483648))
+    show_option(checked_rem(2147483647, 1))
+    show_option(checked_rem(2147483647, 2))
+    show_option(checked_rem(2147483647, 2147483646))
+    show_option(checked_rem(2147483646, 2147483647))
+    show_option(checked_rem(1, 2147483647))
+    show_option(checked_rem(2147483647, 2147483647))
+    show_option(checked_rem(2147483647, 0))
+    show_option(checked_rem(0, 2147483647))
+    show_option(checked_rem(-2147483648, -1))
+    show_option(checked_rem(-2147483648, 1))
+    show_option(checked_rem(2147483647, -1))
+    show_option(checked_rem(-2147483647, -1))
+    show_option(checked_rem(-2147483648, 2))
+    show_option(checked_rem(-2147483648, 2147483647))
+    show_option(checked_rem(2147483647, -2147483648))
+    show_option(checked_rem(-2147483647, -2147483648))
+    show_option(checked_rem(-1, -2147483648))
+    show_option(checked_rem(-2147483648, 0))
+    show_option(checked_rem(-2147483648, -2147483647))
+    show_option(checked_rem(-2147483648, -2147483648))
+    show_value(saturating_add(2147483645, 1))
+    show_value(saturating_add(1, 2147483645))
+    show_value(saturating_add(2147483646, 0))
+    show_value(saturating_add(2147483646, 1))
+    show_value(saturating_add(2147483646, 2))
+    show_value(saturating_sub(2147483647, 1))
+    show_value(saturating_sub(2147483646, 0))
+    show_value(saturating_sub(2147483646, 1))
+    show_value(saturating_mul(1073741823, 2))
+    show_value(saturating_mul(2147483646, 1))
+    show_value(saturating_mul(1073741824, 2))
+    show_value(saturating_add(-2147483646, -1))
+    show_value(saturating_add(-2147483647, 0))
+    show_value(saturating_add(-2147483647, -1))
+    show_value(saturating_add(-2147483647, -2))
+    show_value(saturating_add(2147483646, -2147483647))
+    show_value(saturating_sub(-2147483648, -1))
+    show_value(saturating_sub(0, 2147483647))
+    show_value(saturating_sub(-2147483647, 1))
+    show_value(saturating_sub(-2147483647, 2))
+    show_value(saturating_sub(-2, 2147483647))
+    show_value(saturating_sub(2147483646, -1))
+    show_value(saturating_sub(2147483646, -2))
+    show_value(saturating_mul(2147483647, -1))
+    show_value(saturating_mul(-1, 2147483647))
+    show_value(saturating_mul(-2147483647, 1))
+    show_value(saturating_mul(-2147483647, -1))
+    show_value(saturating_mul(-1073741823, 2))
+    show_value(saturating_mul(-1073741824, 2))
+    show_value(saturating_mul(-1073741825, 2))
+}

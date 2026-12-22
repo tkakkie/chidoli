@@ -1,0 +1,8 @@
+// rule: 17.2, 4.4
+// expect: compile-error E4001 line 4 column 18
+// expect: compile-error E3002 line 7 column 9
+let limit: i64 = true
+
+fn main() {
+    let limit = 1
+}
