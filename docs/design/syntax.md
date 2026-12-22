@@ -27,9 +27,10 @@ The syntax stays close to familiar languages, so that a line can be
 understood by reading only the lines near it. When an AI meets unfamiliar
 syntax, it fills the gap with the habits of familiar languages, so new symbols
 are avoided. The grammar is fixed formally in the v0.0.1 specification. The
-forms that v0.0.2 to v0.0.5 add are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md),
-[`syntax-v0.0.3.md`](syntax-v0.0.3.md), [`syntax-v0.0.4.md`](syntax-v0.0.4.md)
-and [`syntax-v0.0.5.md`](syntax-v0.0.5.md).
+forms that v0.0.2 to v0.0.6 add are in [`syntax-v0.0.2.md`](syntax-v0.0.2.md),
+[`syntax-v0.0.3.md`](syntax-v0.0.3.md), [`syntax-v0.0.4.md`](syntax-v0.0.4.md),
+[`syntax-v0.0.5.md`](syntax-v0.0.5.md) and
+[`syntax-v0.0.6.md`](syntax-v0.0.6.md).
 
 The maintainer confirmed this syntax on 2026-12-13 (decision D24). The
 priorities are: easy for AI to write, fix and review; easy for people to
@@ -49,7 +50,7 @@ not pull that feature into an earlier version.
 | Type inference | Only from the initializer of `let` or `var`. Parameters and result types are always written; a declaration without an initializer writes its type | A function's first line tells how to use it | v0.0.1 |
 | Arrays and slices | `[100]Player`, `[]Player` | Reads left to right | Arrays v0.0.1, slices v0.0.2 |
 | Type arguments | `Option[T]`, `Result[T, E]` with square brackets; never angle brackets | `<` is ambiguous with comparison | v0.0.2 (`List`), v0.0.3 (`Option`, `Result`), v0.0.4 (`Pool`, `Handle`), v0.0.6 (generics) |
-| Calls | Only `f(x)`. No method syntax `x.f()`. Only `mut` is written at the call site: `f(mut p)`; an argument for a `ref` parameter has no mark, and `f(ref x)` is an error (E2010) | One shape for calls; what a call may change is visible | v0.0.1; modes v0.0.2 |
+| Calls | Only `f(x)`. No method syntax `x.f()`. Only `mut` and, for a resource, `move` are written at the call site: `f(mut p)`; an argument for a `ref` parameter has no mark, and `f(ref x)` is an error (E2010) | One shape for calls; what a call may change is visible | v0.0.1; modes v0.0.2, `move` v0.0.6 |
 | Blocks | Braces are mandatory, even for one statement. Indentation has no meaning | No variation | v0.0.1 |
 | Block layout | A non-empty block or struct body never fits on one line: a newline after `{`, each statement or field on its own line, `}` on its own line. Empty `{}` is allowed. Only `} else {` and `} else if c {` | Edits and diffs touch whole lines; one shape | v0.0.1 |
 | Statement ends | Newlines only. A semicolon is an error, never optional. A line that ends with an operator or `,` continues; a statement may not start with an operator; a multi-line list puts `,` after every element | One rule decides where a statement ends | v0.0.1 |
@@ -171,7 +172,7 @@ effects.
 
 Floating-point reproducibility, alignment, and the distinction between UTF-8
 text and bytes are specified before FFI. Every value type has its natural
-alignment; an alignment chosen by the program is asked about again when FFI
-with pointers (v0.0.6) or SIMD (v0.0.7) is designed. The reproducibility guarantee also
+alignment; an alignment chosen by the program is asked about again when SIMD
+(v0.0.7) is designed. The reproducibility guarantee also
 states its scope: random numbers, iteration order, and the order in which
 parallel results are applied.
