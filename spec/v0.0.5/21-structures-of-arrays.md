@@ -32,9 +32,9 @@ declares, in the order of the declaration. The column of a field `f: F` holds th
 `f` of all elements, from element 0 on, one directly after the other. A field that
 is itself a struct, a vector, a union or an array stays whole in its column.
 
-`soa [N]T` has the size and the alignment, and each of its columns the offset and the
-size, of a struct (5.5) whose fields are `[N]F`, one for each field `f: F` of `T`, in the
-same order. Its depth
+`soa [N]T` has the size and the alignment (5.5) of a struct whose fields are `[N]F`, one for
+each field `f: F` of `T`, in the same order, and the column of `f` has the offset and the size
+of that field `[N]F`. The depth of `soa [N]T`
 is that of `[N]T`, and 5.6 applies to it; E4012 is at the `[`.
 
 The elements of a column slice of `n` elements, `n` above 0, have the layout of
