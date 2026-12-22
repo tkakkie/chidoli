@@ -669,48 +669,13 @@ func TestRefBindingTypeMismatch(t *testing.T) {
 	t.Parallel()
 
 	rejected := []struct {
-		name string
-		src  string
+		name    string
+		src     string
+		wantMsg string
 	}{
-		// Item 1: exact programs from the review finding.
-		{
-			name: "var_soa_slice_wide_from_small",
-			src: `struct Small {
-    x: u8
-}
-
-struct Wide {
-    x: i64
-    y: i64
-}
-
-fn main() {
-    arena a(256) {
-        var xs: soa []Small = alloc_zeroed(mut a, 1)
-        var guard: []i64 = alloc_filled(mut a, 2, 7)
-        var ys: soa []Wide = xs
-        ys[0].x = 99
-        print(guard[0])
-    }
-}
-`,
-		},
-		{
-			name: "var_slice_i64_from_u8",
-			src: `fn main() {
-    arena a(256) {
-        var xs: []u8 = alloc_zeroed(mut a, 1)
-        var guard: []i64 = alloc_filled(mut a, 2, 7)
-        var ys: []i64 = xs
-        ys[0] = 99
-        print(guard[0])
-    }
-}
-`,
-		},
 		// Variable bindings without any subsequent access (must fail at binding).
 		{
-			name: "var_slice_mismatch_no_access",
+			name: "var_slice_mismatch",
 			src: `fn main() {
     arena a(64) {
         var xs: []u8 = alloc_zeroed(mut a, 2)
@@ -718,9 +683,10 @@ fn main() {
     }
 }
 `,
+			wantMsg: "slice element type mismatch",
 		},
 		{
-			name: "var_soa_slice_mismatch_no_access",
+			name: "var_soa_slice_mismatch",
 			src: `struct Small {
     x: u8
 }
@@ -737,9 +703,10 @@ fn main() {
     }
 }
 `,
+			wantMsg: "column slice element type mismatch",
 		},
 		{
-			name: "var_list_mismatch_no_access",
+			name: "var_list_mismatch",
 			src: `fn main() {
     arena a(64) {
         var xs: List[u8] = alloc_list(mut a, 4)
@@ -747,9 +714,10 @@ fn main() {
     }
 }
 `,
+			wantMsg: "list element type mismatch",
 		},
 		{
-			name: "var_pool_mismatch_no_access",
+			name: "var_pool_mismatch",
 			src: `fn main() {
     arena a(128) {
         var xs: Pool[u8] = alloc_pool(mut a, 2)
@@ -757,9 +725,10 @@ fn main() {
     }
 }
 `,
+			wantMsg: "pool element type mismatch",
 		},
 		{
-			name: "var_pool_struct_mismatch_no_access",
+			name: "var_pool_struct_mismatch",
 			src: `struct SmallWorld {
     p: Pool[u8]
 }
@@ -774,12 +743,12 @@ fn main() {
     }
 }
 `,
+			wantMsg: "pool struct type mismatch",
 		},
-		// Parameter bindings (ref and value).
+		// Parameter bindings (ref, mut and value).
 		{
 			name: "param_slice_mismatch",
 			src: `fn take(ys: ref []i64) {
-    print(ys.len)
 }
 
 fn main() {
@@ -789,11 +758,11 @@ fn main() {
     }
 }
 `,
+			wantMsg: "cannot borrow type kind",
 		},
 		{
 			name: "param_slice_val_mismatch",
 			src: `fn take(ys: []i64) {
-    print(ys.len)
 }
 
 fn main() {
@@ -803,6 +772,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "slice element type mismatch",
 		},
 		{
 			name: "param_soa_slice_mismatch",
@@ -816,7 +786,6 @@ struct Wide {
 }
 
 fn take(ys: ref soa []Wide) {
-    print(ys.len)
 }
 
 fn main() {
@@ -826,6 +795,7 @@ fn main() {
     }
 }
 `,
+			wantMsg: "cannot borrow type kind",
 		},
 		{
 			name: "param_soa_slice_val_mismatch",
@@ -839,7 +809,6 @@ struct Wide {
 }
 
 fn take(ys: soa []Wide) {
-    print(ys.len)
 }
 
 fn main() {
@@ -849,11 +818,11 @@ fn main() {
     }
 }
 `,
+			wantMsg: "column slice element type mismatch",
 		},
 		{
 			name: "param_list_mismatch",
 			src: `fn take(ys: ref List[i64]) {
-    print(ys.len)
 }
 
 fn main() {
@@ -863,11 +832,11 @@ fn main() {
     }
 }
 `,
+			wantMsg: "cannot borrow type kind",
 		},
 		{
 			name: "param_list_val_mismatch",
 			src: `fn take(ys: List[i64]) {
-    print(ys.len)
 }
 
 fn main() {
@@ -877,6 +846,100 @@ fn main() {
     }
 }
 `,
+			wantMsg: "list element type mismatch",
+		},
+		{
+			name: "param_pool_ref_mismatch",
+			src: `fn take(p: ref Pool[i64]) {
+}
+
+fn main() {
+    arena a(128) {
+        var p: Pool[u8] = alloc_pool(mut a, 2)
+        take(p)
+    }
+}
+`,
+			wantMsg: "cannot borrow type kind",
+		},
+		{
+			name: "param_pool_mut_mismatch",
+			src: `fn take(p: mut Pool[i64]) {
+}
+
+fn main() {
+    arena a(128) {
+        var p: Pool[u8] = alloc_pool(mut a, 2)
+        take(mut p)
+    }
+}
+`,
+			wantMsg: "cannot borrow type kind",
+		},
+		{
+			name: "param_pool_struct_ref_mismatch",
+			src: `struct SmallWorld {
+    p: Pool[u8]
+}
+
+struct WideWorld {
+    p: Pool[i64]
+}
+
+fn take(w: ref WideWorld) {
+}
+
+fn main() {
+    arena a(128) {
+        var w: SmallWorld = SmallWorld{p: alloc_pool(mut a, 2)}
+        take(w)
+    }
+}
+`,
+			wantMsg: "cannot borrow type kind",
+		},
+		{
+			name: "param_pool_struct_mut_mismatch",
+			src: `struct SmallWorld {
+    p: Pool[u8]
+}
+
+struct WideWorld {
+    p: Pool[i64]
+}
+
+fn take(w: mut WideWorld) {
+}
+
+fn main() {
+    arena a(128) {
+        var w: SmallWorld = SmallWorld{p: alloc_pool(mut a, 2)}
+        take(mut w)
+    }
+}
+`,
+			wantMsg: "cannot borrow type kind",
+		},
+		{
+			name: "param_pool_struct_ref_temp_mismatch",
+			src: `struct SmallWorld {
+    p: Pool[u8]
+}
+
+struct WideWorld {
+    p: Pool[i64]
+}
+
+fn take(w: ref WideWorld) {
+}
+
+fn main() {
+    arena a(128) {
+        take(SmallWorld{p: alloc_pool(mut a, 2)})
+    }
+}
+`,
+			wantMsg: "pool struct type mismatch",
 		},
 		// Result bindings (must fail on return before any access by caller).
 		{
@@ -888,10 +951,11 @@ fn main() {
 
 fn main() {
     arena a(64) {
-        print(bad(mut a).len)
+        bad(mut a)
     }
 }
 `,
+			wantMsg: "slice element type mismatch",
 		},
 		{
 			name: "result_soa_slice_mismatch",
@@ -911,10 +975,11 @@ fn bad(a: mut Arena) -> soa []Wide {
 
 fn main() {
     arena a(64) {
-        print(bad(mut a).len)
+        bad(mut a)
     }
 }
 `,
+			wantMsg: "column slice element type mismatch",
 		},
 		{
 			name: "result_list_mismatch",
@@ -925,10 +990,11 @@ fn main() {
 
 fn main() {
     arena a(64) {
-        print(bad(mut a).len)
+        bad(mut a)
     }
 }
 `,
+			wantMsg: "list element type mismatch",
 		},
 		// Field of a pool struct.
 		{
@@ -941,10 +1007,10 @@ fn main() {
     arena a(128) {
         var p: Pool[u8] = alloc_pool(mut a, 2)
         var w: WideWorld = WideWorld{p: p}
-        print(w.p.rows.len)
     }
 }
 `,
+			wantMsg: "pool element type mismatch",
 		},
 	}
 
@@ -952,8 +1018,8 @@ fn main() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, stop, _ := runCollect(t, tc.src)
-			if stop == nil || !stop.IsInternal {
-				t.Fatalf("stop = %+v, want internal error", stop)
+			if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, tc.wantMsg) {
+				t.Fatalf("stop = %+v, want internal error containing %q", stop, tc.wantMsg)
 			}
 		})
 	}
@@ -963,7 +1029,7 @@ fn main() {
 		t.Parallel()
 		ev := newConstEvaluator(1)
 		sv := &sliceView{mem: &memObj{buf: make([]byte, 4)}, elemType: TypeU8, length: 4}
-		expectInternal(t, "global_slice_mismatch", "mismatch", func() {
+		expectInternal(t, "global_slice_mismatch", "slice element type mismatch", func() {
 			ev.setGlobal(0, NewSliceType(TypeI64), Value{ref: sv})
 		})
 	})
@@ -1048,8 +1114,9 @@ func TestTempSliceTypeMismatch(t *testing.T) {
 	t.Parallel()
 
 	rejected := []struct {
-		name string
-		src  string
+		name    string
+		src     string
+		wantMsg string
 	}{
 		{
 			name: "temp_array_u8_as_ref_slice_i64",
@@ -1058,13 +1125,13 @@ func TestTempSliceTypeMismatch(t *testing.T) {
 }
 
 fn take(xs: ref []i64) {
-    print(xs[0])
 }
 
 fn main() {
     take(small())
 }
 `,
+			wantMsg: "cannot borrow temporary as slice",
 		},
 		{
 			name: "temp_array_i64_to_is_utf8",
@@ -1073,9 +1140,10 @@ fn main() {
 }
 
 fn main() {
-    print(is_utf8(small()))
+    is_utf8(small())
 }
 `,
+			wantMsg: "cannot borrow temporary as slice",
 		},
 		{
 			name: "temp_slice_i64_to_is_utf8",
@@ -1085,34 +1153,30 @@ fn main() {
 
 fn main() {
     arena a(64) {
-        print(is_utf8(make_slice(mut a)))
+        is_utf8(make_slice(mut a))
     }
 }
 `,
+			wantMsg: "slice element type mismatch",
 		},
 		{
-			name: "temp_soa_array_as_ref_soa_slice",
+			name: "temp_soa_array_is_no_soa_slice",
 			src: `struct Small {
     x: u8
-}
-
-struct Wide {
-    x: i64
-    y: i64
 }
 
 fn small() -> soa [1]Small {
     return zeroed()
 }
 
-fn take(xs: ref soa []Wide) {
-    print(xs[0].x)
+fn take(xs: ref soa []Small) {
 }
 
 fn main() {
     take(small())
 }
 `,
+			wantMsg: "expected column slice",
 		},
 	}
 
@@ -1120,8 +1184,8 @@ fn main() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, stop, _ := runCollect(t, tc.src)
-			if stop == nil || !stop.IsInternal {
-				t.Fatalf("stop = %+v, want internal error", stop)
+			if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, tc.wantMsg) {
+				t.Fatalf("stop = %+v, want internal error containing %q", stop, tc.wantMsg)
 			}
 		})
 	}
@@ -1155,23 +1219,25 @@ fn main() {
 }
 
 // 5.12, 6.20: a place derived from a str is read-only (assignment, compound
-// assignment and mut borrow end in an internal error), and a str never becomes
-// a slice.
+// assignment and mut borrow end in an internal error, directly or forwarded
+// through ref parameters), and a str never becomes a slice.
 func TestStrReadOnlyAndNotSlice(t *testing.T) {
 	t.Parallel()
 
 	rejected := []struct {
-		name string
-		src  string
+		name           string
+		src            string
+		wantMsg        string
+		clearBorrowMut bool // simulate a ref parameter that bypassed E5003 on assignment
 	}{
 		{
 			name: "assign_literal_byte",
 			src: `fn main() {
     var s = "a"
     s[0] = 255
-    print("a")
 }
 `,
+			wantMsg: "cannot assign to read-only place",
 		},
 		{
 			name: "assign_copy_string_byte",
@@ -1179,19 +1245,19 @@ func TestStrReadOnlyAndNotSlice(t *testing.T) {
     arena a(64) {
         var s: str = copy_string(mut a, [97])
         s[0] = 98
-        print(s)
     }
 }
 `,
+			wantMsg: "cannot assign to read-only place",
 		},
 		{
 			name: "compound_assign_str_byte",
 			src: `fn main() {
     var s = "a"
     s[0] += 1
-    print(s)
 }
 `,
+			wantMsg: "cannot assign to read-only place",
 		},
 		{
 			name: "mut_borrow_str_byte",
@@ -1202,42 +1268,143 @@ func TestStrReadOnlyAndNotSlice(t *testing.T) {
 fn main() {
     var s = "a"
     bump(mut s[0])
-    print(s)
 }
 `,
+			wantMsg: "cannot borrow read-only place as mut",
+		},
+		{
+			name: "mut_borrow_forwarded_once",
+			src: `fn bump(b: mut u8) {
+    b += 1
+}
+
+fn forward(b: ref u8) {
+    bump(mut b)
+}
+
+fn main() {
+    var s = "a"
+    forward(s[0])
+}
+`,
+			wantMsg: "cannot borrow read-only place as mut",
+		},
+		{
+			name: "mut_borrow_forwarded_twice",
+			src: `fn bump(b: mut u8) {
+    b += 1
+}
+
+fn forward2(b: ref u8) {
+    bump(mut b)
+}
+
+fn forward1(b: ref u8) {
+    forward2(b)
+}
+
+fn main() {
+    var s = "a"
+    forward1(s[0])
+}
+`,
+			wantMsg: "cannot borrow read-only place as mut",
+		},
+		{
+			name: "assign_forwarded_once",
+			src: `fn write(b: mut u8) {
+    b = 98
+}
+
+fn main() {
+    var s = "a"
+    write(mut s[0])
+}
+`,
+			wantMsg:        "cannot assign to read-only place",
+			clearBorrowMut: true,
+		},
+		{
+			name: "assign_forwarded_twice",
+			src: `fn write2(b: mut u8) {
+    b = 98
+}
+
+fn write1(b: ref u8) {
+    write2(mut b)
+}
+
+fn main() {
+    var s = "a"
+    write1(s[0])
+}
+`,
+			wantMsg:        "cannot assign to read-only place",
+			clearBorrowMut: true,
+		},
+		{
+			name: "compound_assign_forwarded_once",
+			src: `fn inc(b: mut u8) {
+    b += 1
+}
+
+fn main() {
+    var s = "a"
+    inc(mut s[0])
+}
+`,
+			wantMsg:        "cannot assign to read-only place",
+			clearBorrowMut: true,
+		},
+		{
+			name: "compound_assign_forwarded_twice",
+			src: `fn inc2(b: mut u8) {
+    b += 1
+}
+
+fn inc1(b: ref u8) {
+    inc2(mut b)
+}
+
+fn main() {
+    var s = "a"
+    inc1(s[0])
+}
+`,
+			wantMsg:        "cannot assign to read-only place",
+			clearBorrowMut: true,
 		},
 		{
 			name: "str_literal_to_slice_var",
 			src: `fn main() {
     var xs: []u8 = "a"
-    print(xs[0])
 }
 `,
+			wantMsg: "expected slice",
 		},
 		{
 			name: "str_var_to_slice_var",
 			src: `fn main() {
     var s = "a"
     var xs: []u8 = s
-    print(xs[0])
 }
 `,
+			wantMsg: "expected slice",
 		},
 		{
 			name: "str_literal_to_ref_slice_param",
 			src: `fn take(xs: ref []u8) {
-    print(xs[0])
 }
 
 fn main() {
     take("a")
 }
 `,
+			wantMsg: "expected slice",
 		},
 		{
 			name: "str_var_to_ref_slice_param",
 			src: `fn take(xs: ref []u8) {
-    print(xs[0])
 }
 
 fn main() {
@@ -1245,13 +1412,15 @@ fn main() {
     take(s)
 }
 `,
+			wantMsg: "cannot borrow type kind",
 		},
 		{
 			name: "str_to_is_utf8",
 			src: `fn main() {
-    print(is_utf8("a"))
+    is_utf8("a")
 }
 `,
+			wantMsg: "expected slice",
 		},
 		{
 			name: "str_returned_as_slice",
@@ -1260,27 +1429,56 @@ fn main() {
 }
 
 fn main() {
-    print(bad().len)
+    bad()
 }
 `,
+			wantMsg: "expected slice",
 		},
 	}
 
 	for _, tc := range rejected {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, stop, _ := runCollect(t, tc.src)
-			if stop == nil || !stop.IsInternal {
-				t.Fatalf("stop = %+v, want internal error", stop)
+			cp := mustCheck(t, tc.src)
+			var origStrings []string
+			for _, fn := range cp.Program.Funcs {
+				for i := range fn.code {
+					if tc.clearBorrowMut && fn.code[i].op == opPushArgBorrow {
+						fn.code[i].flag = false
+					}
+					if fn.code[i].op == opPushString {
+						origStrings = append(origStrings, string(fn.code[i].bytes))
+					}
+				}
+			}
+			_, stop, _ := runCheckedCollect(cp)
+			if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, tc.wantMsg) {
+				t.Fatalf("stop = %+v, want internal error containing %q", stop, tc.wantMsg)
+			}
+			idx := 0
+			for _, fn := range cp.Program.Funcs {
+				for _, ins := range fn.code {
+					if ins.op == opPushString {
+						if got := string(ins.bytes); got != origStrings[idx] {
+							t.Fatalf("string literal mutated: got %q, want %q", got, origStrings[idx])
+						}
+						idx++
+					}
+				}
 			}
 		})
 	}
 
-	// Valid neighbors: reading str bytes, ref borrow of str and of str element.
+	// Valid neighbors: reading str bytes, ref borrow of str and of str element
+	// through one and two ref parameters.
 	t.Run("valid_neighbors", func(t *testing.T) {
 		t.Parallel()
 		src := `fn read_byte(b: ref u8) -> u8 {
     return b
+}
+
+fn read_byte_twice(b: ref u8) -> u8 {
+    return read_byte(b)
 }
 
 fn read_str(s: ref str) -> u8 {
@@ -1290,6 +1488,7 @@ fn read_str(s: ref str) -> u8 {
 fn main() {
     let s = "ab"
     print(read_byte(s[1]))
+    print(read_byte_twice(s[1]))
     print(read_str(s))
     print(read_str("z"))
 }
@@ -1298,8 +1497,8 @@ fn main() {
 		if stop != nil {
 			t.Fatalf("unexpected stop: %+v", stop)
 		}
-		if out != "98\n97\n122\n" {
-			t.Fatalf("stdout = %q, want %q", out, "98\n97\n122\n")
+		if out != "98\n98\n97\n122\n" {
+			t.Fatalf("stdout = %q, want %q", out, "98\n98\n97\n122\n")
 		}
 	})
 }

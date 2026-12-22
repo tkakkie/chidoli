@@ -137,6 +137,8 @@ func TestRecordHead(t *testing.T) {
 		if err == nil {
 			rec.Close()
 			t.Errorf("OpenRecordVersion with bad version %q accepted", badVer)
+		} else if !strings.Contains(err.Error(), "invalid record version") {
+			t.Errorf("OpenRecordVersion(%q) error = %q, want %q", badVer, err.Error(), "invalid record version")
 		}
 	}
 }

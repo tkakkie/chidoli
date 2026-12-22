@@ -199,7 +199,7 @@ func (ev *evaluator) identPlace(fr *frame, ins instr) placeRef {
 		return placeRef{mem: fr.scalars, off: int64(ins.arg) * 8, typ: ins.typ, whole: true}
 	}
 	s := fr.locals[ins.arg]
-	return placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true}
+	return placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true, readOnly: s.readOnly}
 }
 
 func (ev *evaluator) exec() {
@@ -399,7 +399,7 @@ func (ev *evaluator) exec() {
 			case TyArray:
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
-				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound, readOnly: base.readOnly})
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound})
 			case TySlice:
 				sv := base.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -407,7 +407,7 @@ func (ev *evaluator) exec() {
 			case TySoaArray:
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
-				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, readOnly: base.readOnly, soaColOffs: base.typ.ColOffsets, soaIndex: idx})
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, soaColOffs: base.typ.ColOffsets, soaIndex: idx})
 			case TySoaSlice:
 				sv := base.ref.(*soaSliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)

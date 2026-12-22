@@ -177,9 +177,10 @@ func (v Value) bytes() []byte {
 }
 
 type localSlot struct {
-	mem *memObj
-	off int64
-	ref any // *sliceView, *listHeader, *strView, or *arenaObj
+	mem      *memObj
+	off      int64
+	ref      any // *sliceView, *listHeader, *strView, or *arenaObj
+	readOnly bool
 }
 
 // placeBound tracks a dynamic container element (a list element or pool row)
@@ -1362,11 +1363,11 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}
 		p.checkBytePlace("access to", true)
-		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
+		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
 		p.checkBytePlace("access to", true)
-		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
+		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	default:
 		panic(fmt.Sprintf("unexpected borrowed type kind %d", pt.Kind))
 	}
