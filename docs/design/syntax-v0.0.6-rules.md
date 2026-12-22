@@ -138,7 +138,7 @@ the syntax tree is enough.
 | `pub` on what is visible | `private` on what is not | What others depend on should be a decision |
 | Types are found from the arguments | `retain[Enemy](...)` | A second way to write each call, and `a[i](x)` would look the same |
 | The body is checked once | Checked for each use | An error would appear at a use, in code its author may not have written |
-| `move file` at the call | Nothing at the call | After the line the variable is gone; that is worth a word, as a change is |
+| `move file` at the call | Nothing at the call | After the line the variable is gone. A reader should see that where it happens, as `mut` shows a change |
 | A forgotten end is an error | An end added by the compiler | A call that the code does not show, at a place that is easy to miss |
 | A resource comes only from C | A resource with fields, built in Chidoli | It would need a second way to end one; nothing needs it yet |
 | `Option[File]` for a null pointer | A stop on null | A missing file is a normal event (D7) |

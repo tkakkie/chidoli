@@ -10,8 +10,8 @@ specification.
 
 ## The main forms in one program
 
-It reads a level from a file and clears two pools of different types with one
-function. With the bytes `E.C.E` and a line feed in `level.txt`, it prints `1`,
+It reads a level from a file and removes chosen rows from two pools of
+different types with one function. With the bytes `E.C.E` and a line feed in `level.txt`, it prints `1`,
 `0`, `4` and `2`.
 
 `level.chi`, which reaches the file through C:
@@ -170,7 +170,9 @@ imported module, which the imports at the top of the file tell.
   a function stands in the type of a parameter.
 - A type argument is a value type. The one exception is a resource in the
   built-in `Option` and `Result` (4).
-- **The body is checked once, for every `T`.** It can store, pass, return and
+- **The body is checked once, where it is written, and then holds for every
+  `T`.** Only limits that depend on the size of a type are checked for each
+  use. The body can store, pass, return and
   `copy` a `T`, but not add, compare or print one, or name a field of it. So an
   error in a generic function is found where the function is written, never where it is used.
 - A `T` may contain an array, so for copies it always counts as if it did:
