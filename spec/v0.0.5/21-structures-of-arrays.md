@@ -223,16 +223,18 @@ The C asserts the sizes and alignments as 14.3 says (16 and 8 for a column slice
 `offsetof` the offset of every column of a `soa [N]T` with N > 0 (21.2).
 
 - **Columns of a slice.** In `int64_t`, the offset of the first column is 0, and that
-  of each other one is the offset of the column before it plus `len` times the size of its C type,
-  rounded up to a multiple of `_Alignof` of its own C type. Element `i` of the column `j` is
+  of each other one `j` is the offset of the column `j - 1` plus `len` times `sizeof` of the C type of
+  the column `j - 1`, rounded up to a multiple of `_Alignof` of the C type of the column `j`. The size
+  of the elements is the end of the last column, rounded up to a multiple of the alignment of `T`. Element `i` of the column `j` is
   `((Cj *)(void *)(p + offset))[i]`. The C may compute an offset once and use it again,
   because the `len` of a slice never changes. No column of a slice without elements is addressed.
 - **`ps[i].f`**: evaluate and check `i` as 14.5 says for `a[i]`, then use the element of the one
   column: `a.chdu_f[i]`, or as above for a slice.
 - **`ps[i]` as a value**: after the check, copy each field from its column into a temporary of
   the C type of `T`. **`ps[i] = e`**: after the check, evaluate `e` into such a temporary,
-  then copy each of its fields into its column. The C never makes a pointer to a whole
-  element.
+  then copy each of its fields into its column. The C never makes a pointer into a column
+  as if it were a whole element; a `ref` argument that is an element not in a place (21.4)
+  is the address of such a temporary, as 14.14 says for other values.
 - **`soa [N]T` as the argument of a parameter `soa []T`**: `{p, N}` with the address of the
   struct as `p`, or a null pointer for `N` = 0. As in 14.14, `const` is cast away where the struct is `const`.
   The parameter struct holds a column slice itself, as it holds a slice.
