@@ -39,7 +39,7 @@ build say `--no-cache` themselves.
   structs, while `TestCompilerLayoutListColumns` (column arrays) runs when
   `compiler/conformance.txt` lists a test below `v0.0.5/21/` and
   `TestCompilerLayoutListVectors` (vectors) when it lists a test below
-  `v0.0.5/22/` (or under `CHIDOLI_ALL=1`).
+  `v0.0.5/22/`; both also run under `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that

@@ -542,6 +542,7 @@ func setupLayoutSectionTest(t *testing.T, section string) (testRunner, bool) {
 
 // TestCompilerLayoutListColumns checks rule 12.11 (and 21.1, 21.2) on the
 // exact standard output of `chidoli check --layout` for column array types.
+// The cases with Vec2 rely on the compiler having vectors (section 22) first.
 func TestCompilerLayoutListColumns(t *testing.T) {
 	runner, listed := setupLayoutSectionTest(t, "21")
 
