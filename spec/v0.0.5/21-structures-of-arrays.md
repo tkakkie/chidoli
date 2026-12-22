@@ -135,8 +135,8 @@ name declared in its block has gone (7.9), or in the argument that a parameter
 borrows, which lives until the call returns (6.20). So:
 
 - a column slice is never used after its elements are gone;
-- in one function, two names never refer to the same element, except two
-  parameters that are both `ref`;
+- if two names that can be used at the same point refer to the same element,
+  neither of them can write it: each is a `ref` parameter or a global constant;
 - a value read from an element shares nothing with it, and may go anywhere.
 
 Rejected, with `Tile` of 21.2: `fn make(a: mut Arena) -> soa []Tile {`, a struct
@@ -183,17 +183,19 @@ fn main() {
 ```
 
 Rejected (E4001), in that `main`: `warm(mut plain, 1.5)` with
-`var plain: [4]Cell = zeroed()`, `total(cells)` with `fn total(cells: ref []Cell) -> f32`,
+`var plain: [4]Cell = zeroed()`, `print(total(cells))` with `fn total(cells: ref []Cell) -> f32`,
 and `let two: soa [2]Cell = [cells[0], cells[1]]` (at the `[`).
 
 **21.6** Allocation. For an expected type `soa []T`, 10.5 holds with these two
 numbers in step 2: the start is `used` rounded up to a multiple of the alignment of
-`T`, and the end is the start plus the size of `soa [n]T` (21.2), or the start itself
-if `n` is 0. The size is exact, and 5.6 does not limit it.
+`T`, and the end is the start plus the size of `soa [n]T` (21.2). The size is exact,
+and 5.6 does not limit it. If `n` is 0, start and end are both `used` as it is: unlike
+for `[]T`, a request for no elements takes no byte, also none for the alignment, and never stops.
 
 Accepted, with `Tile` of 21.2: `arena a(28) {` and in it
 `var tiles: soa []Tile = alloc_zeroed(mut a, 3)`. Stops with R0503 at
-`alloc_zeroed`: the same with `arena a(27) {`.
+`alloc_zeroed`: the same with `arena a(27) {`. With `n` = 0 it needs no space, also
+in an arena that is full.
 
 **21.7** Help texts. These rows belong to the table of 13.5:
 
@@ -202,4 +204,4 @@ Accepted, with `Tile` of 21.2: `arena a(28) {` and in it
 | `soa` before anything but `[` in a type, or before `struct` | E2001 | `soa` stands before an array or slice type: `soa [N]T` or `soa []T`. |
 | An element type after `soa [N]` or `soa []` that is not a struct | E4020 | Only an array or slice of structs can be stored by column. |
 | An element of a column array or column slice passed as `ref` or `mut` | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, pass that and write it back. |
-| A column array or column slice for `[]T`, or an array, slice or list for `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |
+| A column array or column slice of `T` for `[N]T` or `[]T`, or a `[N]T`, `[]T` or `List[T]` for `soa [N]T` or `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |
