@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -210,22 +211,22 @@ fn main() {
 
 func TestVectorUnexpectedKindPanics(t *testing.T) {
 	t.Parallel()
-	expectPanic := func(name string, fn func()) {
+	expectPanic := func(name, want string, fn func()) {
 		t.Helper()
 		defer func() {
-			if recover() == nil {
-				t.Errorf("%s: did not panic", name)
+			if got := fmt.Sprint(recover()); !strings.HasPrefix(got, want) {
+				t.Errorf("%s: panic %q, want %q", name, got, want)
 			}
 		}()
 		fn()
 	}
-	expectPanic("VectorTypeOfLen", func() { VectorTypeOfLen(5) })
-	expectPanic("evalVecBin_vec_vec", func() { evalVecBin(TokStar, TypeVec2, TypeVec2, zeroVal(TypeVec2), zeroVal(TypeVec2)) })
-	expectPanic("evalVecBin_vec_mismatch", func() { evalVecBin(TokPlus, TypeVec2, TypeVec3, zeroVal(TypeVec2), zeroVal(TypeVec3)) })
-	expectPanic("evalVecBin_vec_scalar", func() { evalVecBin(TokPlus, TypeVec2, TypeF32, zeroVal(TypeVec2), Value{}) })
-	expectPanic("evalVecBin_scalar_vec", func() { evalVecBin(TokSlash, TypeF32, TypeVec2, Value{}, zeroVal(TypeVec2)) })
-	expectPanic("evalSqrt_int", func() { evalSqrt(TypeI32, Value{}) })
-	expectPanic("checkMulDiv_nonlit_left", func() {
+	expectPanic("VectorTypeOfLen", "unexpected vector length: 5", func() { VectorTypeOfLen(5) })
+	expectPanic("evalVecBin_vec_vec", "unexpected vector binary op", func() { evalVecBin(TokStar, TypeVec2, TypeVec2, zeroVal(TypeVec2), zeroVal(TypeVec2)) })
+	expectPanic("evalVecBin_vec_mismatch", "mismatched vector types", func() { evalVecBin(TokPlus, TypeVec2, TypeVec3, zeroVal(TypeVec2), zeroVal(TypeVec3)) })
+	expectPanic("evalVecBin_vec_scalar", "unexpected vector-scalar binary op", func() { evalVecBin(TokPlus, TypeVec2, TypeF32, zeroVal(TypeVec2), Value{}) })
+	expectPanic("evalVecBin_scalar_vec", "unexpected scalar-vector binary op", func() { evalVecBin(TokSlash, TypeF32, TypeVec2, Value{}, zeroVal(TypeVec2)) })
+	expectPanic("evalSqrt_int", "unexpected sqrt type kind", func() { evalSqrt(TypeI32, Value{}) })
+	expectPanic("checkMulDiv_nonlit_left", "checkMulDiv requires", func() {
 		c := &checker{}
 		c.checkMulDiv(&BinaryExpr{
 			Op:    TokStar,
@@ -233,7 +234,7 @@ func TestVectorUnexpectedKindPanics(t *testing.T) {
 			Right: &FloatLitExpr{Text: "2.0"},
 		}, nil)
 	})
-	expectPanic("checkMulDiv_lit_both", func() {
+	expectPanic("checkMulDiv_lit_both", "checkMulDiv requires", func() {
 		c := &checker{}
 		c.checkMulDiv(&BinaryExpr{
 			Op:    TokStar,

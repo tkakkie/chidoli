@@ -1,0 +1,8 @@
+// rule: 22.6, 8.7
+// expect: compile-error E5009 line 7 column 10
+fn push(x: mut f32, by: Vec2) {}
+
+fn main() {
+    var v = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    push(mut v.x, v.yz)
+}
