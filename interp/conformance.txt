@@ -1823,3 +1823,17 @@ v0.0.5/20/pool_struct_lit_example_valid.chi
 v0.0.5/20/pool_struct_lit_parens_valid.chi
 v0.0.5/20/pool_typing_zeroed_none_ok_valid.chi
 v0.0.5/20/rows_example_valid.chi
+v0.0.5/22/fp_example_valid.chi
+v0.0.5/22/fp_largest_and_overflow_valid.chi
+v0.0.5/22/fp_nan_and_inf_valid.chi
+v0.0.5/22/fp_signed_zeros_valid.chi
+v0.0.5/22/fp_sqrt_neg_r0104.chi
+v0.0.5/22/fp_subnormals_valid.chi
+v0.0.5/22/fp_ties_valid.chi
+v0.0.5/22/vec_builtins_example_valid.chi
+v0.0.5/22/vec_compound_assign_eval_once_valid.chi
+v0.0.5/22/vec_frame_cost_r0401.chi
+v0.0.5/22/vec_sqrt_valid.chi
+v0.0.5/22/vec_swizzle_eval_once_valid.chi
+v0.0.5/22/vec_swizzle_example_valid.chi
+v0.0.5/22/vec_swizzle_ref_and_mut_valid.chi

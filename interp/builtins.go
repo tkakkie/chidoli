@@ -82,6 +82,9 @@ var builtinTable = map[CallKind]builtinInfo{
 	CallSet:           {name: "set", params: []builtinParam{mutOwn, value, value}},
 	CallRemove:        {name: "remove", params: []builtinParam{mutOwn, value}},
 	CallHandleAt:      {name: "handle_at", params: []builtinParam{refOwn, value}},
+	CallDot:           {name: "dot", params: values(2)},
+	CallCross:         {name: "cross", params: values(2)},
+	CallSqrt:          {name: "sqrt", params: values(1)},
 }
 
 var builtinByName = func() map[string]CallKind {

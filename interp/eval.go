@@ -1225,11 +1225,20 @@ func evalUnaryOp(op TokenKind, pos Pos, typ *Type, v Value) Value {
 	case TokTilde:
 		return truncateInt(typ, ^v.u)
 	case TokMinus:
+		if typ.IsVector() {
+			src := v.bytes()
+			dst := make([]byte, len(src))
+			for off := 0; off < len(src); off += 4 {
+				u := binary.LittleEndian.Uint32(src[off:]) ^ (1 << 31)
+				binary.LittleEndian.PutUint32(dst[off:], u)
+			}
+			return Value{ref: dst}
+		}
 		switch typ.Kind {
 		case TyF32:
-			return Value{u: uint64(math.Float32bits(-math.Float32frombits(uint32(v.u))))}
+			return Value{u: uint64(uint32(v.u) ^ (1 << 31))}
 		case TyF64:
-			return Value{u: math.Float64bits(-math.Float64frombits(v.u))}
+			return Value{u: v.u ^ (1 << 63)}
 		case TyI8, TyI16, TyI32, TyI64:
 			x := int64(v.u)
 			if x == typ.MinSigned() {
@@ -1247,13 +1256,13 @@ func evalUnaryOp(op TokenKind, pos Pos, typ *Type, v Value) Value {
 func evalFloatBin[T float32 | float64](op TokenKind, a, b T, toBits func(T) uint64) Value {
 	switch op {
 	case TokPlus:
-		return Value{u: toBits(a + b)}
+		return Value{u: toBits(T(a + b))}
 	case TokMinus:
-		return Value{u: toBits(a - b)}
+		return Value{u: toBits(T(a - b))}
 	case TokStar:
-		return Value{u: toBits(a * b)}
+		return Value{u: toBits(T(a * b))}
 	case TokSlash:
-		return Value{u: toBits(a / b)}
+		return Value{u: toBits(T(a / b))}
 	case TokEqEq:
 		return boolVal(a == b)
 	case TokNotEq:
@@ -1389,8 +1398,113 @@ func saturatingArith(op TokenKind, typ *Type, lv, rv Value) Value {
 	return Value{u: uint64(typ.MinSigned())}
 }
 
-func evalBinaryOp(op TokenKind, pos Pos, typ *Type, lv, rv Value) Value {
-	typ = typ.Prim()
+func readF32(b []byte, i int) float32 {
+	return math.Float32frombits(binary.LittleEndian.Uint32(b[i*4:]))
+}
+
+func writeF32(b []byte, i int, f float32) {
+	binary.LittleEndian.PutUint32(b[i*4:], math.Float32bits(f))
+}
+
+func evalVecBin(op TokenKind, lt, rt *Type, lv, rv Value) Value {
+	switch {
+	case lt.IsVector() && rt.IsVector():
+		if lt != rt {
+			panic(fmt.Sprintf("mismatched vector types in evalVecBin: %s, %s", lt.Name, rt.Name))
+		}
+		a, b := lv.bytes(), rv.bytes()
+		n := len(lt.Fields)
+		dst := make([]byte, n*4)
+		switch op {
+		case TokPlus:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)+readF32(b, i)))
+			}
+		case TokMinus:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)-readF32(b, i)))
+			}
+		default:
+			panic(fmt.Sprintf("unexpected vector binary op: %d", op))
+		}
+		return Value{ref: dst}
+	case lt.IsVector() && rt.Kind == TyF32:
+		a := lv.bytes()
+		s := math.Float32frombits(uint32(rv.u))
+		n := len(lt.Fields)
+		dst := make([]byte, n*4)
+		switch op {
+		case TokStar:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)*s))
+			}
+		case TokSlash:
+			for i := range n {
+				writeF32(dst, i, float32(readF32(a, i)/s))
+			}
+		default:
+			panic(fmt.Sprintf("unexpected vector-scalar binary op: %d", op))
+		}
+		return Value{ref: dst}
+	case lt.Kind == TyF32 && rt.IsVector():
+		s := math.Float32frombits(uint32(lv.u))
+		a := rv.bytes()
+		n := len(rt.Fields)
+		dst := make([]byte, n*4)
+		switch op {
+		case TokStar:
+			for i := range n {
+				writeF32(dst, i, float32(s*readF32(a, i)))
+			}
+		default:
+			panic(fmt.Sprintf("unexpected scalar-vector binary op: %d", op))
+		}
+		return Value{ref: dst}
+	default:
+		panic(fmt.Sprintf("unexpected vector operand kinds: %d, %d", lt.Kind, rt.Kind))
+	}
+}
+
+func evalDot(vecTyp *Type, av, bv Value) Value {
+	a, b := av.bytes(), bv.bytes()
+	n := len(vecTyp.Fields)
+	sum := float32(readF32(a, 0) * readF32(b, 0))
+	for i := 1; i < n; i++ {
+		prod := float32(readF32(a, i) * readF32(b, i))
+		sum = float32(sum + prod)
+	}
+	return Value{u: uint64(math.Float32bits(sum))}
+}
+
+func evalCross(av, bv Value) Value {
+	a, b := av.bytes(), bv.bytes()
+	ax, ay, az := readF32(a, 0), readF32(a, 1), readF32(a, 2)
+	bx, by, bz := readF32(b, 0), readF32(b, 1), readF32(b, 2)
+	dst := make([]byte, 12)
+	writeF32(dst, 0, float32(float32(ay*bz)-float32(az*by)))
+	writeF32(dst, 1, float32(float32(az*bx)-float32(ax*bz)))
+	writeF32(dst, 2, float32(float32(ax*by)-float32(ay*bx)))
+	return Value{ref: dst}
+}
+
+func evalSqrt(typ *Type, v Value) Value {
+	switch typ.Kind {
+	case TyF32:
+		x := math.Float32frombits(uint32(v.u))
+		return Value{u: uint64(math.Float32bits(float32(math.Sqrt(float64(x)))))}
+	case TyF64:
+		x := math.Float64frombits(v.u)
+		return Value{u: math.Float64bits(math.Sqrt(x))}
+	default:
+		panic(fmt.Sprintf("unexpected sqrt type kind: %d", typ.Kind))
+	}
+}
+
+func evalBinaryOp(op TokenKind, pos Pos, lt, rt *Type, lv, rv Value) Value {
+	if lt.IsVector() || rt.IsVector() {
+		return evalVecBin(op, lt, rt, lv, rv)
+	}
+	typ := lt.Prim()
 	switch {
 	case typ.Kind == TyBool:
 		switch op {

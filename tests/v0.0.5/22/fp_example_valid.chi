@@ -1,0 +1,22 @@
+// rule: 22.1, 12.4
+// expect: run
+// stdout:
+// 0.300000012
+// inf
+// -0
+// nan
+// false
+// end
+fn main() {
+    // 0.1_f32 = 13421773 * 2^-27, 0.2_f32 = 26843546 * 2^-27;
+    // sum = 40265319 * 2^-27 rounds to even 20132660 * 2^-26 = 0.300000011920928955...
+    let a: f32 = 0.1
+    let b: f32 = 0.2
+    let zero = 0.0
+    let none = zero / zero
+    print(a + b)
+    print(1.0 / zero)
+    print(-zero)
+    print(none)
+    print(none == none)
+}
