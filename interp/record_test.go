@@ -127,9 +127,18 @@ func TestRecordHead(t *testing.T) {
 	if _, err := checkRecordVersion(strings.NewReader(testHead), "v0.0.4"); err == nil {
 		t.Error("v0.0.5 record with version v0.0.4 accepted")
 	}
-	for _, badVer := range []string{"", "v0.0.4 ", "v0.0.4\n", "v0.0.4\t"} {
-		if _, err := OpenRecordVersion(filepath.Join(t.TempDir(), "a.rec"), nil, badVer); err == nil {
+	for _, badVer := range []string{"", "v0.0.4 ", "v0.0.4\n", "v0.0.4\t", "v0.0.4\r"} {
+		path := filepath.Join(t.TempDir(), "a.rec")
+		data := recordPrefix(badVer) + testHash + "\n"
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := OpenRecordVersion(path, nil, badVer)
+		if err == nil {
+			rec.Close()
 			t.Errorf("OpenRecordVersion with bad version %q accepted", badVer)
+		} else if !strings.Contains(err.Error(), "invalid record version") {
+			t.Errorf("OpenRecordVersion(%q) error = %q, want %q", badVer, err.Error(), "invalid record version")
 		}
 	}
 }
