@@ -43,13 +43,15 @@ fn main() {
 }
 
 func TestColumnAccessCSize(t *testing.T) {
-	const fields, few, many = 512, 2, 48
+	const fields, few, many = 4096, 2, 48
 	var record strings.Builder
 	record.WriteString("struct Wide {\n")
+	types := [...]string{"u8", "u16", "u32", "u8", "u64"}
 	for i := range fields {
-		fmt.Fprintf(&record, "    f%d: u8\n", i)
+		fmt.Fprintf(&record, "    f%d: %s\n", i, types[i%len(types)])
 	}
 	record.WriteString("}\n\n")
+	empty := len(translateConstantData(t, "fn main() {}\n"))
 
 	for _, tc := range []struct {
 		name, sequence string
@@ -57,7 +59,7 @@ func TestColumnAccessCSize(t *testing.T) {
 	}{
 		{"array element", "[2]", func(int) string { return "ps[0] = ps[1]" }},
 		{"slice element", "[]", func(int) string { return "ps[0] = ps[1]" }},
-		{"slice field", "[]", func(int) string { return "ps[0].f511 = 0" }},
+		{"slice field", "[]", func(int) string { return fmt.Sprintf("ps[0].f%d = 0", fields-1) }},
 		{"distinct slice fields", "[]", func(i int) string { return fmt.Sprintf("ps[0].f%d = 0", fields-1-i) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,7 +71,16 @@ func TestColumnAccessCSize(t *testing.T) {
 					fmt.Fprintln(&source, "    "+tc.statement(i))
 				}
 				source.WriteString("}\n\nfn main() {}\n")
-				return len(translateConstantData(t, source.String()))
+				code := translateConstantData(t, source.String())
+				if growth := len(code) - empty; growth > 25*source.Len() {
+					t.Errorf("C grew by %d bytes for %d source bytes", growth, source.Len())
+				}
+				if tc.name == "slice field" || tc.name == "distinct slice fields" {
+					if strings.Contains(code, "_fields[] = {") {
+						t.Error("direct slice field access emitted a whole-row layout table")
+					}
+				}
+				return len(code)
 			}
 			if growth := size(many) - size(few); growth > 1024*(many-few) {
 				t.Errorf("%d additional accesses grew the C by %d bytes", many-few, growth)

@@ -144,6 +144,7 @@ type generator struct {
 	columnSliceCount                              int
 	columnHelpers                                 map[columnHelper]bool
 	columnTables                                  map[check.Type]bool
+	columnLayouts                                 map[check.Type][]columnLayout
 	pendingColumns                                []columnHelper
 	hasHandle                                     bool
 	constants                                     map[check.Constant]string

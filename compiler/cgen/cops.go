@@ -327,7 +327,7 @@ descend:
 				}
 			case checker.StructKind:
 				if place.kind == checker.ColumnElementPlace {
-					reset(g.columnMember(at, place, g.program.FieldIndex(base, n.Name.Text)))
+					reset(g.columnMember(place, g.program.FieldIndex(base, n.Name.Text)))
 					pin = columnCalls || address != ""
 				} else {
 					designator.WriteString(".")
