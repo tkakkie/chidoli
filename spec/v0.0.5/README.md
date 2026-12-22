@@ -9,14 +9,12 @@ of its own so that a task loads only the sections it needs.
 The specification states rules only; reasons live in
 [`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
 tests refer to them by number. Each rule that can be violated names the error
-code a conforming compiler reports. This draft starts with the rules and
-numbers of [v0.0.4](../v0.0.4/README.md), revision 14: until a section is
-changed for v0.0.5, its text is the one of v0.0.4 and names that version.
+code a conforming compiler reports. The rules that v0.0.5 shares with
+[v0.0.4](../v0.0.4/README.md) keep their numbers.
 
 The new syntax is confirmed ([#584](https://github.com/tkakkie/chidoli/pull/584)).
 Its design is in
-[`docs/design/syntax-v0.0.5.md`](../../docs/design/syntax-v0.0.5.md); the
-sections take it up one after the other.
+[`docs/design/syntax-v0.0.5.md`](../../docs/design/syntax-v0.0.5.md).
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as

@@ -52,6 +52,9 @@ struct Tile {
 `[3]Tile` has the size 36. `soa [3]Tile` has the size 28 and the alignment 4: the
 column `kind` is at the offset 0, `height` at 4 and `links` at 16.
 
+Accepted, with this `Tile`: the type `soa [1864135]Tile`, whose size is exactly 16,777,216, the limit of 5.6.
+Rejected (E4012, at the `[`): `soa [1864136]Tile`, and `[1864135]Tile`, which has 12 bytes for each element.
+
 **21.3** Elements. If `ps` is a place of a column type, `ps[i]` and `ps[i].f` are
 places (9.2) of the type `T` and of the type of the field `f`. The index is
 evaluated and checked once, as in 6.12 and 6.18, before any column is read or
@@ -66,7 +69,7 @@ written.
   when `i` and `j` are equal.
 
 There is no way to name a column as a whole: `ps.f` is E4005, since an array has
-no fields (6.11).
+no fields (6.11). `ps.len` is the number of elements, also if `T` has a field `len`.
 
 Accepted, prints `7`, `2` and `7`:
 
@@ -206,8 +209,8 @@ in an arena that is full.
 | Trigger | Code | Help |
 | --- | --- | --- |
 | `soa` before anything but `[` in a type, or before `struct` | E2001 | `soa` stands before an array or slice type: `soa [N]T` or `soa []T`. |
-| An element type after `soa [N]` or `soa []` that is not a struct | E4020 | Only an array or slice of structs can be stored by column. |
-| An element of a column array or column slice passed as `ref` or `mut` | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
+| An element type after `soa [N]` or `soa []` that 21.1 does not allow | E4020 | Only an array or slice of structs that are values can be stored by column. |
+| An argument that is E5012 by 21.4 | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
 | A column array or column slice of `T` for `[N]T` or `[]T`, or a `[N]T`, `[]T` or `List[T]` for `soa [N]T` or `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |
 
 **21.8** Translation to C. This continues 14. `T` has the fields `f1: F1` to `fm: Fm`
