@@ -14,13 +14,13 @@ struct World {
 }
 
 fn main() {
-    arena s(160) {
-        arena t(160) {
+    arena s(184) {
+        arena t(64) {
             var w = World{
                 a: alloc_pool(mut s, 4),
-                b: alloc_pool(mut t, 4),
-                c: alloc_pool(mut s, 4),
-                d: alloc_pool(mut t, 4),
+                b: alloc_pool(mut t, 1),
+                c: alloc_pool(mut s, 5),
+                d: alloc_pool(mut t, 2),
             }
             let ha = insert(mut w.a, 10)
             let hb = insert(mut w.b, 20)

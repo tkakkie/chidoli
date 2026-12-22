@@ -230,7 +230,7 @@ func TestCheckConformanceCorpus(t *testing.T) {
 	t.Cleanup(func() {
 		mu.Lock()
 		defer mu.Unlock()
-		if ran != scheduled {
+		if t.Failed() || ran != scheduled {
 			return
 		}
 		var unused []string
