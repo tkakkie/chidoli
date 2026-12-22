@@ -564,7 +564,7 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -572,7 +572,7 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	cur := []string{currentVersion().dir}
+	cur := []string{currentVersion()}
 	limitsListed := anySectionTestListed(allTests, required, cur, "12") &&
 		anySectionTestListed(allTests, required, cur, "21") &&
 		required[checkSectionEntry]
