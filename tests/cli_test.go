@@ -286,7 +286,13 @@ func TestInterpCLI(t *testing.T) {
 			writeCLIFile(t, filepath.Join(dir, ".chi"), cliValidProgram)
 		}, []string{".chi"}},
 		{"unreadable_missing_file", nil, []string{"missing.chi"}},
-		{"control_byte_in_path", nil, []string{"bad\tname.chi"}},
+		{"control_byte_in_path", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "bad\tname.chi"), cliValidProgram)
+		}, []string{"bad\tname.chi"}},
+		{"control_byte_in_replay_path", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
+			writeCLIFile(t, filepath.Join(dir, "bad\trec.rec"), recordHead([]byte(cliValidProgram)))
+		}, []string{"--replay", "bad\trec.rec", "ok.chi"}},
 	}
 	for _, tc := range errCases {
 		tc := tc
@@ -299,6 +305,9 @@ func TestInterpCLI(t *testing.T) {
 			res := runner.execCmd(dir, runner.bin, tc.args...)
 			if err := runner.checkExecOK(res, 2, "interp", nil); err != nil {
 				t.Fatal(err)
+			}
+			if res.stdout != "" {
+				t.Fatalf("stdout = %q, want empty", res.stdout)
 			}
 		})
 	}

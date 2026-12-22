@@ -279,8 +279,29 @@ var helpNotDueEntries = map[string]bool{
 	"22/sqrt_int_lit_e4001.chi":                             true,
 
 	// E4002: vector operators not covered by 22.7
-	"22/vec2_eq_e4002.chi": true,
-	"22/vec2_lt_e4002.chi": true,
+	"22/vec2_and_lhs_e4002.chi":       true,
+	"22/vec2_and_rhs_e4002.chi":       true,
+	"22/vec2_bitand_assign_e4002.chi": true,
+	"22/vec2_bitand_e4002.chi":        true,
+	"22/vec2_bitnot_e4002.chi":        true,
+	"22/vec2_bitor_assign_e4002.chi":  true,
+	"22/vec2_bitor_e4002.chi":         true,
+	"22/vec2_bitxor_assign_e4002.chi": true,
+	"22/vec2_bitxor_e4002.chi":        true,
+	"22/vec2_eq_e4002.chi":            true,
+	"22/vec2_ge_e4002.chi":            true,
+	"22/vec2_gt_e4002.chi":            true,
+	"22/vec2_le_e4002.chi":            true,
+	"22/vec2_lt_e4002.chi":            true,
+	"22/vec2_ne_e4002.chi":            true,
+	"22/vec2_not_e4002.chi":           true,
+	"22/vec2_or_lhs_e4002.chi":        true,
+	"22/vec2_or_rhs_e4002.chi":        true,
+	"22/vec2_rem_assign_e4002.chi":    true,
+	"22/vec2_rem_e4002.chi":           true,
+	"22/vec2_shl_assign_e4002.chi":    true,
+	"22/vec2_shr_assign_e4002.chi":    true,
+	"22/vec2_shr_e4002.chi":           true,
 
 	// E4020: non-extern, non-view/managed-param-without-mode, non-view/managed-return
 	"05/type_pos_field_list.chi":               true,
@@ -894,6 +915,17 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"overlapping_mut", "08/borrow_e5009_binary_rhs.chi", 0},
 		{"view_or_managed_no_init", "07/decl_e4022_slice_no_init.chi", 0},
 		{"str_no_init", "07/decl_e4022_str_no_init.chi", 0},
+		// 21.7
+		{"soa_syntax_e2001", "03/soa_type_ident_e2001.chi", 0},
+		{"soa_bad_elem_e4020", "21/soa_element_primitive_e4020.chi", 0},
+		{"soa_borrow_elem_e5012", "21/soa_borrow_mut_elem_e5012.chi", 0},
+		{"soa_layout_mismatch_e4001", "21/soa_mismatch_array_type_e4001.chi", 0},
+		// 22.7
+		{"vec_mul_vec_e4002", "22/vec2_mul_vec2_e4002.chi", 0},
+		{"vec_div_vec_e4002", "22/vec2_div_vec2_e4002.chi", 0},
+		{"scalar_div_vec_e4002", "22/vec2_scalar_div_vec2_e4002.chi", 0},
+		{"vec_call_e3005", "22/vec2_call_e3005.chi", 0},
+		{"swizzle_target_e5008", "22/swizzle_assign_target_e5008.chi", 0},
 		// Multi-error program: due diagnostic tied to single entry
 		{"multi_error_extern_non_primitive", "17/no_primitive_type_still_checked.chi", 2},
 	}

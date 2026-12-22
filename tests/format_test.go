@@ -15,6 +15,7 @@ var (
 	sectionDirRe    = regexp.MustCompile(`^[0-9]{2}$`)
 	testFileNameRe  = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*\.chi$`)
 	ruleLineRe      = regexp.MustCompile(`^// rule: ([1-9][0-9]*)\.[1-9][0-9]*(, [1-9][0-9]*\.[1-9][0-9]*)*$`)
+	specRuleHeadRe  = regexp.MustCompile(`^\*\*([1-9][0-9]*\.[1-9][0-9]*)\*\*`)
 	expectCompileRe = regexp.MustCompile(`^// expect: compile-error (E[0-9]{4}) line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
 	expectStopRe    = regexp.MustCompile(`^// expect: stop (R[0-9]{4}) line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
 	moreErrorsRe    = regexp.MustCompile(`^// more-errors: ([1-9][0-9]*)$`)
@@ -38,6 +39,7 @@ type expectedError struct {
 
 type testHeader struct {
 	mainSection int
+	rules       []string
 	kind        expectKind
 	code        string
 	line        int
@@ -103,9 +105,11 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 			if idx == 0 {
 				hdr.mainSection = sec
 			}
+			hdr.rules = append(hdr.rules, item)
 		}
 		if !ruleOK {
 			hdr.mainSection = 0
+			hdr.rules = nil
 		}
 	}
 
@@ -288,11 +292,51 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 	return hdr, issues
 }
 
+func loadSpecRules(version string) (map[string]bool, error) {
+	specDir := filepath.Join("..", "spec", version)
+	entries, err := os.ReadDir(specDir)
+	if err != nil {
+		return nil, err
+	}
+	rules := make(map[string]bool)
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(specDir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		inFence := false
+		for _, line := range strings.Split(string(raw), "\n") {
+			line = strings.TrimSuffix(line, "\r")
+			if strings.HasPrefix(line, "```") {
+				inFence = !inFence
+				continue
+			}
+			if inFence {
+				continue
+			}
+			if m := specRuleHeadRe.FindStringSubmatch(line); m != nil {
+				rules[m[1]] = true
+			}
+		}
+	}
+	if len(rules) == 0 {
+		return nil, fmt.Errorf("no rule headings found in %s", specDir)
+	}
+	return rules, nil
+}
+
 func TestConformanceFormat(t *testing.T) {
 	for _, root := range testVersions {
+		specRules, err := loadSpecRules(root)
+		if err != nil {
+			t.Fatalf("loading spec rules for %s: %v", root, err)
+		}
 		count := 0
 
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				t.Errorf("%s: walk error: %v", displayPath(path), walkErr)
 				return nil
@@ -301,7 +345,7 @@ func TestConformanceFormat(t *testing.T) {
 				return nil
 			}
 			count++
-			checkTestFile(t, root, path)
+			checkTestFile(t, root, path, specRules)
 			return nil
 		})
 		if err != nil {
@@ -317,7 +361,7 @@ func displayPath(path string) string {
 	return "tests/" + filepath.ToSlash(path)
 }
 
-func checkTestFile(t *testing.T, root, path string) {
+func checkTestFile(t *testing.T, root, path string, specRules map[string]bool) {
 	t.Helper()
 
 	disp := displayPath(path)
@@ -349,11 +393,32 @@ func checkTestFile(t *testing.T, root, path string) {
 	for _, iss := range issues {
 		t.Errorf("%s:%d: %s", disp, iss.line, iss.msg)
 	}
+	for _, rule := range hdr.rules {
+		if !specRules[rule] {
+			t.Errorf("%s:1: rule %s has no heading in spec/%s/", disp, rule, root)
+		}
+	}
 	if hdr.mainSection > 0 && sectionDirRe.MatchString(sectionDir) {
 		wantDir := fmt.Sprintf("%02d", hdr.mainSection)
 		if sectionDir != wantDir {
 			t.Errorf("%s:1: section directory %q does not match main rule section %q", disp, sectionDir, wantDir)
 		}
+	}
+}
+
+func TestSpecRulesLookup(t *testing.T) {
+	t.Parallel()
+	rules, err := loadSpecRules("v0.0.5")
+	if err != nil {
+		t.Fatalf("loadSpecRules(v0.0.5): %v", err)
+	}
+	for _, want := range []string{"2.1", "15.1", "21.6", "22.1"} {
+		if !rules[want] {
+			t.Errorf("expected rule %s in spec/v0.0.5/", want)
+		}
+	}
+	if rules["22.999"] {
+		t.Errorf("unexpected rule 22.999 in spec/v0.0.5/")
 	}
 }
 
