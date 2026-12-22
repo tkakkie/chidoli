@@ -1,6 +1,10 @@
 package interp
 
-import "fmt"
+import (
+	"fmt"
+	"sync"
+	"sync/atomic"
+)
 
 type TypeKind int
 
@@ -47,14 +51,13 @@ type UnionCase struct {
 }
 
 type Type struct {
-	Kind       TypeKind
-	Name       string
-	Size       int64
-	Align      int64
-	Fields     []StructField
-	Elem       *Type
-	Len        int64
-	ColOffsets []int64 // column offsets for TySoaArray (21.2)
+	Kind   TypeKind
+	Name   string
+	Size   int64
+	Align  int64
+	Fields []StructField
+	Elem   *Type
+	Len    int64
 	// Cases and PayloadOff describe a union, Option or Result: the tag is
 	// 4 bytes at offset 0, every payload starts at PayloadOff (5.5).
 	Cases      []UnionCase
@@ -66,6 +69,97 @@ type Type struct {
 
 	fieldIndex map[string]int
 	caseIndex  map[string]int
+	soa        atomic.Pointer[soaLayout]
+}
+
+var soaLayoutMu sync.Mutex
+
+// soaLayout holds column offset data once per struct element type (21.2).
+// For any length n > 0, column i starts at n*sizePrefix[i] + pad[n&7][i],
+// and the total size is n*sizePrefix[m] + pad[n&7][m] (m = len(Fields)).
+// Every alignment divides 8 (5.5), so padding depends only on n&7 and is
+// identically zero when n&7 == 0.
+type soaLayout struct {
+	sizePrefix  []int64
+	pad         [8]atomic.Pointer[[]int64]
+	tablesBuilt atomic.Int64
+}
+
+func (t *Type) getSoaLayout() *soaLayout {
+	if l := t.soa.Load(); l != nil {
+		return l
+	}
+	soaLayoutMu.Lock()
+	defer soaLayoutMu.Unlock()
+	if l := t.soa.Load(); l != nil {
+		return l
+	}
+	prefix := make([]int64, len(t.Fields)+1)
+	var sum int64
+	for i, f := range t.Fields {
+		prefix[i] = sum
+		sum += f.Type.Size
+	}
+	prefix[len(t.Fields)] = sum
+	l := &soaLayout{sizePrefix: prefix}
+	l.tablesBuilt.Store(1)
+	t.soa.Store(l)
+	return l
+}
+
+func (t *Type) soaPadFor(l *soaLayout, r int64) []int64 {
+	if r == 0 {
+		return nil
+	}
+	if p := l.pad[r].Load(); p != nil {
+		return *p
+	}
+	soaLayoutMu.Lock()
+	defer soaLayoutMu.Unlock()
+	if p := l.pad[r].Load(); p != nil {
+		return *p
+	}
+	pad := make([]int64, len(t.Fields)+1)
+	var off, cumPad int64
+	for i, f := range t.Fields {
+		aligned := roundUp(off, f.Type.Align)
+		cumPad += aligned - off
+		pad[i] = cumPad
+		off = aligned + r*f.Type.Size
+	}
+	aligned := roundUp(off, t.Align)
+	cumPad += aligned - off
+	pad[len(t.Fields)] = cumPad
+	l.pad[r].Store(&pad)
+	l.tablesBuilt.Add(1)
+	return pad
+}
+
+// colOffset returns the byte offset of column fi for length n > 0 using pad,
+// the padding table for n&7 (nil when n&7 == 0). Passing fi == len(Fields)
+// gives the whole size.
+func (l *soaLayout) colOffset(pad []int64, n int64, fi int) int64 {
+	off := n * l.sizePrefix[fi]
+	if pad != nil {
+		off += pad[fi]
+	}
+	return off
+}
+
+// SoaColOffset returns the byte offset of column fi in a soa [length]t layout (21.2).
+func (t *Type) SoaColOffset(length int64, fi int) int64 {
+	if length == 0 {
+		return int64(fi)
+	}
+	l := t.getSoaLayout()
+	return l.colOffset(t.soaPadFor(l, length&7), length, fi)
+}
+
+func (t *Type) soaLayoutTables() int64 {
+	if l := t.soa.Load(); l != nil {
+		return l.tablesBuilt.Load()
+	}
+	return 0
 }
 
 // nameIndexMin is the smallest field or case count for which Type builds a
@@ -161,38 +255,23 @@ func NewSliceType(elem *Type) *Type {
 }
 
 func NewSoaArrayType(elem *Type, length int64) *Type {
-	offsets := make([]int64, len(elem.Fields))
 	if length == 0 {
-		for i := range elem.Fields {
-			offsets[i] = int64(i)
-		}
 		return &Type{
-			Kind:       TySoaArray,
-			Elem:       elem,
-			Len:        0,
-			Size:       int64(len(elem.Fields)),
-			Align:      1,
-			ColOffsets: offsets,
+			Kind:  TySoaArray,
+			Elem:  elem,
+			Len:   0,
+			Size:  int64(len(elem.Fields)),
+			Align: 1,
 		}
 	}
-	var off int64
-	var maxAlign int64 = 1
-	for i, f := range elem.Fields {
-		a := f.Type.Align
-		if a > maxAlign {
-			maxAlign = a
-		}
-		off = roundUp(off, a)
-		offsets[i] = off
-		off += length * f.Type.Size
-	}
+	l := elem.getSoaLayout()
+	size := l.colOffset(elem.soaPadFor(l, length&7), length, len(elem.Fields))
 	return &Type{
-		Kind:       TySoaArray,
-		Elem:       elem,
-		Len:        length,
-		Size:       roundUp(off, maxAlign),
-		Align:      maxAlign,
-		ColOffsets: offsets,
+		Kind:  TySoaArray,
+		Elem:  elem,
+		Len:   length,
+		Size:  size,
+		Align: elem.Align,
 	}
 }
 

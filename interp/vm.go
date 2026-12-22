@@ -342,12 +342,12 @@ func (ev *evaluator) exec() {
 		case opPlaceField:
 			p := &ev.places[len(ev.places)-1]
 			f := p.typ.Fields[ins.arg]
-			if p.soaColOffs != nil {
-				p.off = p.off + p.soaColOffs[ins.arg] + p.soaIndex*f.Type.Size
+			if p.soaLen > 0 {
+				p.off = p.off + p.typ.SoaColOffset(p.soaLen, ins.arg) + p.soaIndex*f.Type.Size
 				p.typ = f.Type
 				p.ref = nil
 				p.whole = false
-				p.soaColOffs = nil
+				p.soaLen = 0
 				p.soaIndex = 0
 			} else if p.typ.IsPoolStruct {
 				ps, _ := p.ref.(*poolStructObj)
@@ -409,11 +409,11 @@ func (ev *evaluator) exec() {
 				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
-				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, soaColOffs: base.typ.ColOffsets, soaIndex: idx})
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, soaLen: base.typ.Len, soaIndex: idx})
 			case TySoaSlice:
 				sv := base.ref.(*soaSliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
-				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off, typ: base.typ.Elem, soaColOffs: sv.colOffsets, soaIndex: idx})
+				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off, typ: base.typ.Elem, soaLen: sv.length, soaIndex: idx})
 			case TyList:
 				lh := base.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
@@ -440,8 +440,8 @@ func (ev *evaluator) exec() {
 				internalf("cannot read place of type kind %d", p.typ.Kind)
 			}
 			ev.checkPlace(p, "access to", true)
-			if p.soaColOffs != nil {
-				ev.pushOp(readSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex))
+			if p.soaLen > 0 {
+				ev.pushOp(readSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex))
 			} else {
 				ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
 			}
@@ -458,15 +458,15 @@ func (ev *evaluator) exec() {
 			ev.checkPlace(p, "assignment to", ins.tok != TokEq)
 			if ins.tok == TokEq {
 				p.mem.markInit(p.off, p.whole)
-				if p.soaColOffs != nil {
-					writeSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex, rhs)
+				if p.soaLen > 0 {
+					writeSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex, rhs)
 				} else {
 					writeVal(p.mem.buf, p.off, p.typ, rhs)
 				}
-			} else if p.soaColOffs != nil {
-				old := readSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex)
+			} else if p.soaLen > 0 {
+				old := readSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex)
 				res := evalBinaryOp(ins.tok, ins.pos, p.typ, ins.typ2, old, rhs)
-				writeSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex, res)
+				writeSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex, res)
 			} else {
 				res := evalBinaryOp(ins.tok, ins.pos, p.typ, ins.typ2, readVal(p.mem.buf, p.off, p.typ), rhs)
 				writeVal(p.mem.buf, p.off, p.typ, res)
@@ -557,12 +557,12 @@ func (ev *evaluator) exec() {
 				ev.pushOp(readVal(sv.mem.buf, sv.off+idx*sv.elemType.Size, ins.typ.Elem))
 			case TySoaArray:
 				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
-				ev.pushOp(readSoaElem(bv.bytes(), 0, ins.typ.Elem, ins.typ.ColOffsets, idx))
+				ev.pushOp(readSoaElem(bv.bytes(), 0, ins.typ.Elem, ins.typ.Len, idx))
 			case TySoaSlice:
 				sv := bv.ref.(*soaSliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
 				checkArena(sv.mem)
-				ev.pushOp(readSoaElem(sv.mem.buf, sv.off, sv.elemType, sv.colOffsets, idx))
+				ev.pushOp(readSoaElem(sv.mem.buf, sv.off, sv.elemType, sv.length, idx))
 			case TyList:
 				lh := bv.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
@@ -789,7 +789,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		v := ev.popOp()
 		buf := make([]byte, ins.typ.Size)
 		if ins.typ.Kind == TySoaArray {
-			fillSoaColumns(buf, ins.typ.Elem, ins.typ.ColOffsets, ins.typ.Len, v)
+			fillSoaColumns(buf, ins.typ.Elem, ins.typ.Len, v)
 		} else if ins.typ.Len > 0 {
 			writeVal(buf, 0, ins.typ.Elem, v)
 			repeatBytes(buf[:ins.typ.Len*ins.typ.Elem.Size], ins.typ.Elem.Size)
@@ -860,11 +860,11 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		slot := ev.popArg()
 		elem := ins.typ.Elem
 		if ins.typ.Kind == TySoaSlice {
-			mem, start, offsets, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
+			mem, start, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
 			if total > 0 {
 				clear(mem.buf[start : start+total])
 			}
-			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, colOffsets: offsets, totalSize: total}})
+			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, totalSize: total}})
 			return
 		}
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
@@ -879,12 +879,12 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		slot := ev.popArg()
 		elem := ins.typ.Elem
 		if ins.typ.Kind == TySoaSlice {
-			mem, start, offsets, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
+			mem, start, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
 			if total > 0 {
 				clear(mem.buf[start : start+total])
-				fillSoaColumns(mem.buf[start:start+total], elem, offsets, n, v)
+				fillSoaColumns(mem.buf[start:start+total], elem, n, v)
 			}
-			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, colOffsets: offsets, totalSize: total}})
+			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, totalSize: total}})
 			return
 		}
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
