@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -83,21 +84,41 @@ func TestVectorCompoundSelfRead(t *testing.T) {
 `, "1\n3\n2\n4\n6\n8\n", "")
 }
 
-// 11.3 and 14.7. The 500 assignments count only their scalar
-// operands toward the frame cost. Check the unoptimized C frame.
+// 11.3 and 14.7. Each compound assignment counts only its RHS.
+// A swizzle counts its result, but its receiver is a place.
 func TestVectorCompoundStackFrame(t *testing.T) {
-	stmts := strings.Repeat("    a *= s\n", 500)
-	source := "fn scale(a: mut Vec4, s: f32) {\n" +
-		stmts + "}\n\nfn scale_ref(a: mut Vec4, s: ref f32) {\n" +
-		stmts + `}
-
-fn main() {
+	const assignments = 500
+	var source, main strings.Builder
+	stmts := strings.Repeat("    a *= s\n", assignments)
+	fmt.Fprintf(&source, "fn scale(a: mut Vec4, s: f32) {\n%s}\n\n", stmts)
+	fmt.Fprintf(&source, "fn scale_ref(a: mut Vec4, s: ref f32) {\n%s}\n\n", stmts)
+	main.WriteString(`fn main() {
     var a: Vec4 = zeroed()
     scale(mut a, 1.0)
     scale_ref(mut a, 1.0)
-}
-`
-	tokens, d := lexer.Scan([]byte(source))
+`)
+	wantCosts := map[string]int64{
+		"chdu_scale":     256 + 16 + 4 + assignments*4,
+		"chdu_scale_ref": 256 + 16 + 16 + assignments*4,
+	}
+	for _, widths := range [][2]int{{2, 4}, {2, 3}, {3, 4}} {
+		dst, src := widths[0], widths[1]
+		fmt.Fprintf(&main, "    var a%d%d: Vec%d = zeroed()\n    let v%d%d: Vec%d = zeroed()\n",
+			dst, src, dst, dst, src, src)
+		for _, op := range []struct{ name, token string }{{"add", "+="}, {"sub", "-="}} {
+			name := fmt.Sprintf("%s%d%d", op.name, dst, src)
+			stmts := strings.Repeat(fmt.Sprintf("    a %s v.%s\n", op.token, "xyz"[:dst]), assignments)
+			fmt.Fprintf(&source, "fn %s() {\n    var a: Vec%d = zeroed()\n    let v: Vec%d = zeroed()\n%s}\n\n",
+				name, dst, src, stmts)
+			fmt.Fprintf(&source, "fn %s_ref(a: mut Vec%d, v: ref Vec%d) {\n%s}\n\n", name, dst, src, stmts)
+			fmt.Fprintf(&main, "    %s()\n    %s_ref(mut a%d%d, v%d%d)\n", name, name, dst, src, dst, src)
+			wantCosts["chdu_"+name] = int64(256 + 2*4*(dst+src) + assignments*4*dst)
+			wantCosts["chdu_"+name+"_ref"] = int64(256 + 2*16 + assignments*4*dst)
+		}
+	}
+	main.WriteString("}\n")
+	source.WriteString(main.String())
+	tokens, d := lexer.Scan([]byte(source.String()))
 	if d != nil {
 		t.Fatal(d.Format("vectors.chi"))
 	}
@@ -110,13 +131,9 @@ fn main() {
 	if ds != nil || err != nil {
 		t.Fatalf("translate: %v, %v", ds, err)
 	}
-	const baseCost = 256 + 16 + 500*4
-	for _, tc := range []struct {
-		name       string
-		scalarCost int64
-	}{{"chdu_scale", 4}, {"chdu_scale_ref", 16}} {
-		if got, want := costs[tc.name], baseCost+tc.scalarCost; got != want {
-			t.Fatalf("%s frame cost = %d, want %d", tc.name, got, want)
+	for name, want := range wantCosts {
+		if got := costs[name]; got != want {
+			t.Errorf("%s frame cost = %d, want %d", name, got, want)
 		}
 	}
 	dir := t.TempDir()
@@ -125,6 +142,7 @@ fn main() {
 	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
 		t.Fatalf("compile: %v: %s", err, out)
 	}
+	// This also rejects a missing report for any function in costs.
 	failures, err := checkStackReports(dir, costs)
 	if err != nil {
 		t.Fatal(err)

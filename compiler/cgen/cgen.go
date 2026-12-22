@@ -893,17 +893,18 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			t := g.program.Expression(n.Target).Type
 			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
 			if n.Op.Kind != "=" {
-				if width := t.VectorWidth(); width != 0 && (op.Kind == "*" || op.Kind == "/") {
+				rightType := g.program.Expression(n.Value).Type
+				if width := t.VectorWidth(); width != 0 {
 					// The snapshot is live only after the RHS is evaluated
 					// and each component needs only its own old value.
 					g.vectorUpdates[width] = g.cType(t)
 					update := fmt.Sprintf("chd_vec_update%d", width)
 					g.emit(n.Op.Position, "%s = %s;", update, place)
-					g.vectorComponents(op, t, update, update, right, true, false)
+					g.vectorComponents(op, t, update, update, right, true, rightType.VectorWidth() != 0)
 					right = update
 				} else {
 					left := g.storage(n.Op.Position, t, place)
-					right = g.binaryCode(op, t, g.program.Expression(n.Value).Type, left, right)
+					right = g.binaryCode(op, t, rightType, left, right)
 				}
 			}
 			g.emit(at, "%s = %s;", place, right)

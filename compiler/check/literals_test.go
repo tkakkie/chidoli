@@ -31,6 +31,25 @@ func TestLiteralExpressionDiagnosticAnchors(t *testing.T) {
 	}
 }
 
+// 6.1. The invalid literal expression still gives x the type f64.
+func TestLiteralExpressionKeepsTypeAfterMismatch(t *testing.T) {
+	tree := parse(t, `fn main() {
+    let x = 1 + 2.0
+    let y: i32 = x
+}
+`)
+	var got []lexer.Diagnostic
+	c := newChecker(tree, func(d lexer.Diagnostic) { got = append(got, d) })
+	c.declare(tree)
+	c.bodyInfo = newBodyInfo(tree)
+	c.checkBodies(tree)
+	if len(got) != 2 ||
+		got[0].Code != "E4001" || got[0].Line != 2 || got[0].Column != 13 ||
+		got[1].Code != "E4001" || got[1].Line != 3 || got[1].Column != 18 {
+		t.Fatalf("got %+v, want E4001 at 2:13 and 3:18", got)
+	}
+}
+
 func TestLiteralKindClassifications(t *testing.T) {
 	for _, test := range []struct {
 		expr string
