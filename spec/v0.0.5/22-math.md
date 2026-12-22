@@ -19,7 +19,7 @@ in constant expressions (6.9). In particular:
    (it is `0.0` for `-0.0`), and `x * 0.0` and `x - x` are not `0.0` (they can be NaN).
 3. **Signed zeros and subnormals.** Both zeros exist, and an exact sum or
    difference of zero is `0.0`, but `-0.0` for `-0.0 + -0.0` and `-0.0 - 0.0`.
-   A product or quotient, zero and infinity included, is negative if exactly
+   A product or quotient other than NaN, zero and infinity included, is negative if exactly
    one of its operands has a negative sign, and positive otherwise: `-0.0 * 2.0`
    and `0.0 / -2.0` are `-0.0`, and so is `1.0 / -inf`. A result other than zero
    that rounds to zero keeps the sign of the exact result, and a conversion
@@ -107,10 +107,11 @@ Each component is one operation of 22.1; a division is never a multiplication by
 operands have the same type, and `a *= s` and `a /= s` to the pair of 7.3. `a += b`, `a -= b`, `a *= s` and `a /= s` follow 7.3 and 6.18. The place is
 evaluated once, and its old value is read as a whole before any component is written.
 
-Every other operator with a vector operand follows 6.4: two operands of
-different types are E4001 (6.2), and since its table has no vectors, the
-operator is otherwise error **E4002**, at the operator, and a vector to the right
-of `<<` or `>>` is E4015. `a * b` and `a / b` for two vectors, of the same type or
+Every other operator with a vector operand follows 6.4 as it stands: the two
+operands of a pair of different types are E4001 (6.2); each operand of `and`
+and `or`, and the left operand of `<<` and `>>`, is checked on its own; and since
+its table has no vectors, the operator is otherwise error **E4002**, at the
+operator, except a vector to the right of `<<` or `>>`, which is E4015. `a * b` and `a / b` for two vectors, of the same type or
 not, and `s / a` are E4002 only, as 22.4 says.
 
 The operators are allowed in constant expressions (6.9).
@@ -148,8 +149,9 @@ changes:
 - When the operand typed second is a vector and the first is not, a first operand
   with an error or an unknown type gives no further error (13.3). Otherwise the
   first must be an `f32`, or that is E4001 at it; it was typed before the vector
-  was seen, and nothing is inferred backwards. If the expected type of the whole
-  is required and is no vector type, the vector is then E4001 at its first token,
+  was seen, and nothing is inferred backwards. Only if the first is an `f32`
+  without an error, and the expected type of the whole is required and is no
+  vector type, the vector is then E4001 at its first token,
   as an operand typed second that differs from it.
 - Two vectors, or a vector as the right operand of `/`, are E4002 at the
   operator, and that is the only error: an operand not typed yet then has an
