@@ -9,7 +9,7 @@ error[<code>] <path>:<line>:<column>: <message>
 
 It may be followed by one line `help: <text>`. `<path>` is the path given on
 the command line; a `<file.chi>` path with a byte below 0x20 is a usage error (12.3) for every
-command, before the file is read. Lines and columns start at 1; columns count bytes.
+command, before the file is read. For another module, `<path>` is that of 23.1. Lines and columns start at 1; columns count bytes.
 For the same file, command line and options, the compiler writes the same
 diagnostics in the same order every time, including where this specification leaves the
 choice open.
@@ -141,10 +141,10 @@ anchored at the first byte of:
 
 Section 3 gives the anchor of syntax errors. For the rest:
 
-| Code | Anchor |
+| Code | Anchor (with 23.12) |
 | --- | --- |
 | E3001, E3005 | The name |
-| E3002 | For 2.6, the name in the declaration; for 4.4, the name in the local declaration (also when the other name is declared later in the file); otherwise the name in the later declaration |
+| E3002 | For 2.6, the name in the declaration; for 4.4, the name in the local declaration (also when the other is declared later); otherwise the name in the later declaration |
 | E3003, E3004 | The name in the declaration |
 | E3006 | The name of the first top-level declaration named `main` that is not a valid `fn main` (`let main = 2` included), or line 1, column 1 if there is none |
 | E3007 | The string with the name in C |
@@ -192,12 +192,11 @@ applicable code, which anchor or which `help:` line it gets, the compiler
 reports an applicable code, an anchor that one of those rules gives for
 that code (a token of the erroneous construct if none gives one) and a matching `help:`
 line if any. No test
-requires a choice this rule leaves open (15.4). Such a case remains open
-until a revision specifies it. Choices that this specification allows on
+requires a choice this rule leaves open (15.4). Choices that this specification allows on
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes:
+**13.4** Compile error codes, with 23.13:
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -209,7 +208,7 @@ are not such cases.
 | E1006 | 2.2 | Block comment |
 | E1007 | 2.7, 2.8 | Integer literal larger than any integer type |
 | E1008 | 2.14 | Malformed string literal |
-| E2001 | 3.1, 3.2, 3.4, 3.10, 3.12, 3.15, 3.17, 3.19, 3.22 | Syntax error |
+| E2001 | 3.1, 3.2, 3.4, 3.10, 3.12, 3.15, 3.17, 3.19, 3.22, 3.23 | Syntax error |
 | E2002 | 3.2 | Method syntax |
 | E2003 | 3.3 | `else` or what follows it on a new line |
 | E2004 | 3.4 | Missing block |
@@ -276,7 +275,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7 and 22.7. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and 23.13. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).

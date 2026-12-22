@@ -17,7 +17,7 @@ does not check floating-point division by zero, 14.10.)
 constants, parameters, locals, loop variables, payload names and arenas — is emitted with the prefix
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
 keyword, a C library name, a runtime name or a temporary. Runtime identifiers at file scope use the prefix `chd_`.
-Temporaries use `chdt_<n>`. External functions are in 19.1. Every function and object that the C defines is
+Temporaries use `chdt_<n>`. External functions: 19.1; modules: 23.15. Every function and object that the C defines is
 `static`, except `main` and what the sanitizers look up by name (14.10).
 
 **14.3** Types:

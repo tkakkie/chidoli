@@ -43,7 +43,7 @@ Rejected: `let _x = 0` (E1001).
 
 ```text
 fn struct let var if else for in break continue return and or not true false
-ref mut arena match type distinct defer union extern soa
+ref mut arena match type distinct defer union extern soa import pub
 ```
 
 **2.5** Words reserved for later versions or deliberately absent. Using any
@@ -51,7 +51,7 @@ of them as a token is error **E1004**, with the help text from section 13.5
 where one is listed:
 
 ```text
-enum pub import module
+enum module
 while loop do switch case null nil self impl trait const static
 ```
 
@@ -59,7 +59,7 @@ Accepted: `let nil_count = 0`, `struct Module`.
 Rejected: `while x > 0 {` (E1004), `const size = 4` (E1004).
 
 **2.6** Predeclared names. These are not keywords, but cannot be used as the
-name of a function, struct, union, distinct type, global constant, parameter,
+name of a function, struct, union, distinct type, global constant, module (23.4), parameter,
 local, loop variable, payload or arena (**E3002**). The names of fields and of
 the cases of a union are exempt (4.1):
 
