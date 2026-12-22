@@ -180,7 +180,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E6001, E6003 | The first token of the place |
 | E6002 | The name `copy` |
 | E7001 | The location the stop would have (11.2) |
-| E7002 | The first token of the part that is not allowed (the `.` of a field access or `.len`, the `[` of an index, the `?`, the name of a call), or the name of a global `let` without an initializer |
+| E7002 | The first token of the part that is not allowed (the `.` of a field access, a swizzle or `.len`, the `[` of an index, the `?`, the name of a call), or the name of a global `let` without an initializer |
 | E7003 | The name, in its declaration, of the constant of the cycle declared first in the file |
 | E9001 | See 12.6 and 16.3 |
 
@@ -230,7 +230,7 @@ are not such cases.
 | E4004 | 6.3 | Literal out of range for its type |
 | E4005 | 5.13, 5.17, 6.11, 7.10, 20.1, 22.6 | Unknown field or case |
 | E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
-| E4007 | 5.13–5.15, 6.14, 6.19, 7.10, 10.2 | Wrong number of arguments, or a payload missing or not wanted |
+| E4007 | 5.13–5.15, 6.14, 6.19, 7.10, 10.2, 22.5 | Wrong number of arguments, or a payload missing or not wanted |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |
 | E4009 | 5.14, 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
@@ -240,7 +240,7 @@ are not such cases.
 | E4014 | 5.15, 6.14 | Invalid conversion |
 | E4015 | 5.15, 6.6, 10.2 | Shift amount is not unsigned |
 | E4016 | 7.8 | `return` with or without a value in the wrong function |
-| E4017 | 7.4 | Value discarded, or no-value call used as a value |
+| E4017 | 7.4, 22.5 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
 | E4020 | 5.10, 5.14, 6.16, 21.1 | Type not allowed in this position |
@@ -252,7 +252,7 @@ are not such cases.
 | E4026 | 7.10 | Case without an arm |
 | E4027 | 7.11 | `?` on a type without it |
 | E4028 | 7.11 | `?` that does not fit the result type of the function |
-| E4029 | 20.1 | Misused rows of a pool |
+| E4029 | 20.1, 21.5 | Misused rows of a pool |
 | E4030 | 20.2 | Pool struct literal not as a whole initializer |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
@@ -270,7 +270,7 @@ are not such cases.
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.4, 9.6, 10.2 | Copy of a view, an arena or a managed type |
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
-| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11 | Global constant without an initializer, or not a constant expression |
+| E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11, 22.5, 22.6 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 

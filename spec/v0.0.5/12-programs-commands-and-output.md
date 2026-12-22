@@ -336,7 +336,9 @@ cases or columns, in the order of the declaration:
 - In a struct that holds pools, a pool counts with the size 40 and the alignment 8 (5.11).
 
 The lines of one type stand together. These groups, and the lines of 12.7 and 12.10, are in the order of the position of their first line.
-Predeclared types, `Option` and `Result` have no group of their own, and a program without errors that declares no such type has no such lines.
+Predeclared types, `Option` and `Result` have no group of their own, but a column array type
+whose element type is predeclared, such as `soa [4]Vec2`, has one. A program without errors that declares no struct and no
+union and names no column array type has no such lines.
 
 Accepted, `chidoli check --layout a.chi` writes the lines after the program:
 

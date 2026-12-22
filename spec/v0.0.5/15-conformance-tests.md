@@ -176,8 +176,8 @@ is accepted ("success" tests catch rules that are too strict).
   (E5001), with a name that is no swizzle and on a struct of the program (E4005), in a constant expression (E7002), and
   on a receiver whose evaluation prints, seen once.
 - `check --layout` (12.11): structs, also with padding inside a field's struct, unions with and without payloads, column
-  arrays of length 0 and more, one column array type written twice, a struct that holds pools, the lines next to those of
-  `--checks` and of copies, and a program whose only types are predeclared, `Option` and `Result`, which has none of
+  arrays of length 0 and more, one column array type written twice, `soa [N]Vec2` in a program that declares no struct, a struct that holds pools, the lines next to those of
+  `--checks` and of copies, and a program that declares no struct and no union and names no column array type, which has none of
   these lines.
 
 **15.6** Beyond the conformance suite, the compiler is fuzzed with Go's native

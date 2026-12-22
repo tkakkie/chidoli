@@ -94,7 +94,7 @@ swizzles.
 Accepted: `let up = Vec2{x: 0.0, y: 1.0}`, `up.y`, `var v: Vec3 = zeroed()`,
 `v.z = 1.0`, a struct field `pos: Vec2`.
 Rejected: `Vec2(0.0, 1.0)` (E3005), `Vec2{x: 1.0}` (E4008), `up == up`
-(E4002), `struct Vec2 {` (E3002).
+(E4002), `print(up)` (E4001), `struct Vec2 {` (E3002).
 
 **22.3** Vector operators. With `a` and `b` of the same vector type `V` and `s` of the type
 `f32`, these operators are defined in addition to those of 6.4:
@@ -184,7 +184,7 @@ write `a * sqrt(2.0)`), `let v: Vec2 = zeroed() * 2.0` (E4009 at `zeroed`),
 - `a` and `b` of `dot` are a pair with no expected type (6.2): two operands of different types are E4001 at the
   one typed second (6.2), and two of one type that is no vector type are E4001 at the left one.
 - `a` and `b` of `cross` expect `Vec3`.
-- `x` of `sqrt` gets the expected type of the whole, and with none a literal is an `f64`. If `x` is then
+- `x` of `sqrt` gets the expected type of the whole, and with none it is typed as 6.1 says. If `x` is then
   neither an `f32` nor an `f64`, also if it is of a distinct type (5.15), that is E4001 at `x`.
 - As for the other built-ins, a wrong number of arguments is E4007, an unused result
   E4017 (7.4), and a call in a constant expression E7002 (6.9).
