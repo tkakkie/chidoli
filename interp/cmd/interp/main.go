@@ -91,8 +91,12 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		fmt.Fprintf(stderr, "usage error: missing source file\n")
 		return 2
 	}
-	if !validSourcePath(filePath) {
+	if !validPath(filePath, true) {
 		fmt.Fprintf(stderr, "usage error: invalid source path %q\n", filePath)
+		return 2
+	}
+	if replay && !validPath(recordPath, false) {
+		fmt.Fprintf(stderr, "usage error: invalid replay path %q\n", recordPath)
 		return 2
 	}
 
@@ -166,14 +170,17 @@ func exitCode(stop *interp.StopError, filePath string, stderr io.Writer) int {
 	return 101
 }
 
-func validSourcePath(p string) bool {
+func validPath(p string, requireChi bool) bool {
+	if p == "" || strings.HasSuffix(p, "/") {
+		return false
+	}
 	for i := 0; i < len(p); i++ {
 		if p[i] < 0x20 {
 			return false
 		}
 	}
-	if strings.HasSuffix(p, "/") {
-		return false
+	if !requireChi {
+		return true
 	}
 	base := p
 	if idx := strings.LastIndexByte(p, '/'); idx >= 0 {

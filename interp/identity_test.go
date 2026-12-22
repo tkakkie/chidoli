@@ -29,7 +29,7 @@ func TestBorrowIdentities(t *testing.T) {
 	ev := &evaluator{}
 	borrowView := func() (*sliceView, borrowRec) {
 		// As alloc_zeroed(mut a, 0) makes it.
-		sv := &sliceView{mem: mem, elemSize: 1}
+		sv := &sliceView{mem: mem, elemType: TypeU8}
 		_, rec := ev.makeBorrow(placeRef{ref: sv, typ: slice}, slice, true)
 		if rec.obj != sv || rec.start != rec.end {
 			t.Fatalf("borrow of an empty slice: key %v, span %d..%d, want the view %p and no bytes", rec.obj, rec.start, rec.end, sv)

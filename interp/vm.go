@@ -199,7 +199,7 @@ func (ev *evaluator) identPlace(fr *frame, ins instr) placeRef {
 		return placeRef{mem: fr.scalars, off: int64(ins.arg) * 8, typ: ins.typ, whole: true}
 	}
 	s := fr.locals[ins.arg]
-	return placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true}
+	return placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true, readOnly: s.readOnly}
 }
 
 func (ev *evaluator) exec() {
@@ -397,14 +397,16 @@ func (ev *evaluator) exec() {
 			base := ev.popPlace()
 			switch base.typ.Kind {
 			case TyArray:
+				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
 				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound})
 			case TySlice:
 				sv := base.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
-				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemSize, typ: base.typ.Elem})
+				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemType.Size, typ: base.typ.Elem})
 			case TySoaArray:
+				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
 				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, soaLen: base.typ.Len, soaIndex: idx})
@@ -415,7 +417,7 @@ func (ev *evaluator) exec() {
 			case TyList:
 				lh := base.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
-				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemSize, typ: base.typ.Elem, bound: placeBound{owner: lh, index: idx}})
+				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemType.Size, typ: base.typ.Elem, bound: placeBound{owner: lh, index: idx}})
 			case TyPoolRows:
 				pool := base.ref.(*poolObj)
 				idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
@@ -423,7 +425,7 @@ func (ev *evaluator) exec() {
 			case TyStr:
 				sv := base.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
-				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx, typ: TypeU8})
+				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx, typ: TypeU8, readOnly: true})
 			default:
 				internalf("cannot index type kind %d", base.typ.Kind)
 			}
@@ -449,6 +451,9 @@ func (ev *evaluator) exec() {
 			p := ev.popPlace()
 			if p.typ.storage() == storeRef {
 				internalf("cannot assign to place of type kind %d", p.typ.Kind)
+			}
+			if p.readOnly {
+				internalf("cannot assign to read-only place")
 			}
 			ev.checkPlace(p, "assignment to", ins.tok != TokEq)
 			if ins.tok == TokEq {
@@ -549,7 +554,7 @@ func (ev *evaluator) exec() {
 				sv := bv.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
 				checkArena(sv.mem)
-				ev.pushOp(readVal(sv.mem.buf, sv.off+idx*sv.elemSize, ins.typ.Elem))
+				ev.pushOp(readVal(sv.mem.buf, sv.off+idx*sv.elemType.Size, ins.typ.Elem))
 			case TySoaArray:
 				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
 				ev.pushOp(readSoaElem(bv.bytes(), 0, ins.typ.Elem, ins.typ.Len, idx))
@@ -562,7 +567,7 @@ func (ev *evaluator) exec() {
 				lh := bv.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
 				checkArena(lh.mem)
-				ev.pushOp(readVal(lh.mem.buf, lh.off+idx*lh.elemSize, ins.typ.Elem))
+				ev.pushOp(readVal(lh.mem.buf, lh.off+idx*lh.elemType.Size, ins.typ.Elem))
 			case TyStr:
 				sv := bv.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -575,6 +580,7 @@ func (ev *evaluator) exec() {
 		case opNewComposite:
 			if ins.typ.IsPoolStruct {
 				ev.pushOp(Value{ref: &poolStructObj{
+					typ:   ins.typ,
 					mem:   &memObj{buf: make([]byte, ins.typ.Size)},
 					pools: make([]*poolObj, len(ins.typ.Fields)),
 				}})
@@ -587,6 +593,7 @@ func (ev *evaluator) exec() {
 			dst := ev.operands[len(ev.operands)-1]
 			if ps, ok := dst.ref.(*poolStructObj); ok {
 				if ins.typ.Kind == TyPool {
+					checkRefType(ins.typ, v.ref)
 					ps.pools[ins.arg2] = v.ref.(*poolObj)
 				} else {
 					writeVal(ps.mem.buf, int64(ins.arg), ins.typ, v)
@@ -601,8 +608,7 @@ func (ev *evaluator) exec() {
 		case opPushArgRefVal:
 			v := ev.popOp()
 			if ins.typ.Kind == TySlice && ins.typ2.Kind == TyArray {
-				mem := &memObj{buf: v.bytes()}
-				ev.pushArg(localSlot{ref: &sliceView{mem: mem, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ2.Len}})
+				ev.pushArg(makeTempSlice(ins.typ, ins.typ2, v))
 			} else {
 				ev.pushArg(ev.newValueSlot(ins.typ, v))
 			}
@@ -615,12 +621,12 @@ func (ev *evaluator) exec() {
 
 		case opPushArgRefSlice:
 			v := ev.popOp()
-			switch ins.typ.Kind {
+			switch ins.typ2.Kind {
 			case TyArray:
-				sv := &sliceView{mem: &memObj{buf: v.bytes()}, off: 0, elemSize: ins.typ.Elem.Size, length: ins.typ.Len}
-				ev.pushArg(localSlot{ref: sv})
+				ev.pushArg(makeTempSlice(ins.typ, ins.typ2, v))
 			case TySlice:
 				checkRef(TySlice, v.ref)
+				checkRefType(ins.typ, v.ref)
 				ev.pushArg(localSlot{ref: v.ref})
 			default:
 				internalf("expected slice or array literal argument")
@@ -667,6 +673,9 @@ func (ev *evaluator) exec() {
 
 		case opReturnVal:
 			retVal := ev.popOp()
+			if fr.fn != nil && fr.fn.ReturnType != nil && fr.fn.ReturnType.storage() == storeRef {
+				checkRefType(fr.fn.ReturnType, retVal.ref)
+			}
 			ev.unwindFrame(fr)
 			ev.pushOp(retVal)
 
@@ -862,7 +871,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if total := n * elem.Size; total > 0 {
 			clear(mem.buf[start : start+total])
 		}
-		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n}})
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemType: elem, length: n}})
 
 	case CallAllocFilled:
 		v := ev.popOp()
@@ -884,14 +893,14 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			writeVal(dst, 0, elem, v)
 			repeatBytes(dst, elem.Size)
 		}
-		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n}})
+		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemType: elem, length: n}})
 
 	case CallAllocList:
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
 		elem := ins.typ.Elem
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
-		ev.pushOp(Value{ref: &listHeader{mem: mem, off: start, elemSize: elem.Size, length: 0, capacity: n}})
+		ev.pushOp(Value{ref: &listHeader{mem: mem, off: start, elemType: elem, length: 0, capacity: n}})
 
 	case CallAppend:
 		v := ev.popOp()
@@ -901,7 +910,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if lh.length >= lh.capacity {
 			stopf("R0504", ins.pos, "append to full list")
 		}
-		writeVal(lh.mem.buf, lh.off+lh.length*lh.elemSize, ins.typ2.Elem, v)
+		writeVal(lh.mem.buf, lh.off+lh.length*lh.elemType.Size, ins.typ2.Elem, v)
 		lh.length++
 
 	case CallClear:
