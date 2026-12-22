@@ -39,7 +39,7 @@ func initWideStructs() {
 			}
 			line := fmt.Sprintf("    f%d: u8\n", i)
 			full.WriteString(line)
-			if i < limitColumnsFields-3 {
+			if i < limitColumnsFields-4 {
 				comp.WriteString(line)
 			}
 		}
@@ -49,6 +49,7 @@ func initWideStructs() {
 		comp.WriteString("    p: Pair\n")
 		comp.WriteString("    arr: [4]u8\n")
 		comp.WriteString("    v: Vec4\n")
+		comp.WriteString("    u: Either\n")
 		comp.WriteString("}\n")
 		wideCompSrc = comp.String()
 	})
@@ -86,7 +87,8 @@ func wideAndNarrowDecls() string {
 
 func wideCompDecls() string {
 	initWideStructs()
-	return "struct Pair {\n    a: u8\n    b: u8\n}\n\n" + wideCompSrc + "\n"
+	return "struct Pair {\n    a: u8\n    b: u8\n}\n\n" +
+		"union Either {\n    Left(u8)\n    Right(u16)\n}\n\n" + wideCompSrc + "\n"
 }
 
 const oneStructDecl = "struct One {\n    x: u8\n}\n\n"
@@ -119,19 +121,21 @@ func generateColumnsLimitCases() []limitCase {
 	)
 	c1 := makeLimitCase("rule_12_6/v5_at_limit", "limit_v5_columns_ok.chi", src1, -1)
 
-	// 2. Rejected: soa [5]Wide after them, named twice -> E9001 at the first soa [5]Wide.
+	// 2. Rejected: soa [5]Wide after them, named twice, first through a
+	// constant (5.8) -> E9001 at that first soa.
 	src2, a2 := buildColumnsSrc(
 		wideDecls(),
-		"fn take(\n"+
+		"let n5: i64 = 5\n\n"+
+			"fn take(\n"+
 			"    a: ref soa [1]Wide,\n"+
 			"    b: ref soa [2]Wide,\n"+
 			"    c: ref soa [3]Wide,\n"+
 			"    d: ref soa [4]Wide,\n"+
-			"    e: ref soa [5]Wide,\n"+
+			"    e: ref soa [n5]Wide,\n"+
 			"    f: ref soa [5]Wide,\n"+
 			") {}\n\n"+
 			"fn main() {}\n",
-		overMark,
+		"soa [n5]Wide",
 	)
 	c2 := makeLimitCase("rule_12_6/v5_over_limit_repeated", "limit_v5_columns_over.chi", src2, a2)
 
@@ -202,7 +206,7 @@ func generateColumnsLimitCases() []limitCase {
 	)
 	c5 := makeLimitCase("rule_12_6/v5_const_len_same_type", "limit_v5_columns_const_len_ok.chi", src5, -1)
 
-	// 6. Struct, array and vector fields each count as one column (21.2).
+	// 6. Struct, array, vector and union fields each count as one column (21.2).
 	src6, _ := buildColumnsSrc(
 		wideCompDecls(),
 		"fn take(\n"+
@@ -283,6 +287,24 @@ func generateColumnsLimitCases() []limitCase {
 	)
 	c9End := makeLimitCase("rule_12_6/v5_order_decl_at_end", "limit_v5_columns_order_end.chi", src9End, a9End)
 
+	// 9c. File order: a struct field stands before the function that names the rest,
+	// so the total is exceeded at the last of the function's types.
+	src9First, a9First := buildColumnsSrc(
+		wideDecls(),
+		"struct Early {\n"+
+			"    g: soa [5]Wide\n"+
+			"}\n\n"+
+			"fn take(\n"+
+			"    a: ref soa [1]Wide,\n"+
+			"    b: ref soa [2]Wide,\n"+
+			"    c: ref soa [3]Wide,\n"+
+			"    d: ref soa [4]Wide,\n"+
+			") {}\n\n"+
+			"fn main() {}\n",
+		"soa [4]Wide",
+	)
+	c9First := makeLimitCase("rule_12_6/v5_order_decl_before_fn", "limit_v5_columns_order_first.chi", src9First, a9First)
+
 	// 10a. Phase 4 error (unknown type in a declaration after the exceeding type) hides E9001.
 	src10P4, a10P4 := buildColumnsSrc(
 		wideDecls(),
@@ -351,7 +373,7 @@ func generateColumnsLimitCases() []limitCase {
 	c10NoMain := makeLimitCaseWithCode("rule_12_6/v5_e3006_before_limit", "limit_v5_columns_e3006.chi", "E3006", src10NoMain, 0)
 
 	return []limitCase{
-		c1, c2, c3Over, c3Ok, c4, c5, c6, c7, c8, c9Body, c9End, c10P4, c10P5, c10P6, c10NoMain,
+		c1, c2, c3Over, c3Ok, c4, c5, c6, c7, c8, c9Body, c9End, c9First, c10P4, c10P5, c10P6, c10NoMain,
 	}
 }
 
@@ -461,8 +483,8 @@ func TestLimitGeneratorsV5(t *testing.T) {
 	t.Parallel()
 
 	cases := generateColumnsLimitCases()
-	if len(cases) != 15 {
-		t.Fatalf("got %d cases, want 15", len(cases))
+	if len(cases) != 16 {
+		t.Fatalf("got %d cases, want 16", len(cases))
 	}
 
 	wantTotals := map[string]int{
@@ -477,6 +499,7 @@ func TestLimitGeneratorsV5(t *testing.T) {
 		"rule_12_6/v5_vec_element_over_limit":      limitColumns + 1,
 		"rule_12_6/v5_order_body_before_decl":      limitColumns + 2*limitColumnsFields,
 		"rule_12_6/v5_order_decl_at_end":           limitColumns + limitColumnsFields,
+		"rule_12_6/v5_order_decl_before_fn":        limitColumns + limitColumnsFields,
 		"rule_12_6/v5_phase4_before_limit":         limitColumns + limitColumnsFields,
 		"rule_12_6/v5_phase5_before_limit":         limitColumns + limitColumnsFields,
 		"rule_12_6/v5_phase6_e5001_before_limit":   limitColumns + limitColumnsFields,
@@ -572,9 +595,6 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 		listed := limitsListed
 		if needsVec {
 			listed = vecListed
-			if !listed && !runAll {
-				continue
-			}
 		}
 		if tc.name == "rule_12_6/v5_at_limit" {
 			atLimit = tc
@@ -584,6 +604,9 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			if !listed && !runAll {
+				t.Skipf("no test of %s/22/ listed in %s", cur[0], listFile)
+			}
 			failListed(t, listed, runner.runLimitCheckCase(t.TempDir(), tc))
 		})
 	}
@@ -620,34 +643,39 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 		}
 		failListed(t, limitsListed, err)
 	})
-	if fmtListed || runAll {
-		t.Run("rule_12_6/v5_cmd_fmt_check", func(t *testing.T) {
-			t.Parallel()
-			workDir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(workDir, overLimit.fileName), overLimit.src, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			res := runner.execCmd(workDir, runner.bin, "fmt", "--check", overLimit.fileName)
-			failListed(t, fmtListed, checkCleanSuccess(runner, res, "fmt --check"))
-		})
-		t.Run("rule_12_6/v5_cmd_fmt", func(t *testing.T) {
-			t.Parallel()
-			workDir := t.TempDir()
-			p := filepath.Join(workDir, overLimit.fileName)
-			if err := os.WriteFile(p, overLimit.src, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			res := runner.execCmd(workDir, runner.bin, "fmt", overLimit.fileName)
-			err := checkCleanSuccess(runner, res, "fmt")
-			if err == nil {
-				after, readErr := os.ReadFile(p)
-				if readErr != nil {
-					err = readErr
-				} else if !bytes.Equal(after, overLimit.src) {
-					err = errors.New("fmt changed a canonical file that only exceeds phase 7 column limit")
-				}
-			}
-			failListed(t, fmtListed, err)
-		})
+	skipFmt := func(t *testing.T) {
+		if !fmtListed && !runAll {
+			t.Skipf("no 16/ section listed in %s", listFile)
+		}
 	}
+	t.Run("rule_12_6/v5_cmd_fmt_check", func(t *testing.T) {
+		t.Parallel()
+		skipFmt(t)
+		workDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(workDir, overLimit.fileName), overLimit.src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res := runner.execCmd(workDir, runner.bin, "fmt", "--check", overLimit.fileName)
+		failListed(t, fmtListed, checkCleanSuccess(runner, res, "fmt --check"))
+	})
+	t.Run("rule_12_6/v5_cmd_fmt", func(t *testing.T) {
+		t.Parallel()
+		skipFmt(t)
+		workDir := t.TempDir()
+		p := filepath.Join(workDir, overLimit.fileName)
+		if err := os.WriteFile(p, overLimit.src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		res := runner.execCmd(workDir, runner.bin, "fmt", overLimit.fileName)
+		err := checkCleanSuccess(runner, res, "fmt")
+		if err == nil {
+			after, readErr := os.ReadFile(p)
+			if readErr != nil {
+				err = readErr
+			} else if !bytes.Equal(after, overLimit.src) {
+				err = errors.New("fmt changed a canonical file that only exceeds phase 7 column limit")
+			}
+		}
+		failListed(t, fmtListed, err)
+	})
 }
