@@ -203,14 +203,14 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if sd, ok := c.structs[t.Name]; ok {
 			return c.resolveStruct(sd)
 		}
-		if vt := VectorType(t.Name); vt != nil {
-			return vt
-		}
 		if ud, ok := c.unions[t.Name]; ok {
 			return c.resolveUnion(ud)
 		}
 		if dd, ok := c.distincts[t.Name]; ok {
 			return c.resolveDistinct(dd)
+		}
+		if vt := VectorType(t.Name); vt != nil {
+			return vt
 		}
 		failf("unknown type %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 		return nil
@@ -949,40 +949,24 @@ doneSpine:
 	return lt
 }
 
+// checkMulDiv checks a * or / expression whose left operand is a literal
+// expression and whose right operand is not; the caller handles literal-only
+// expressions and non-literal left operands before calling this.
 func (c *checker) checkMulDiv(b *BinaryExpr, expected *Type) *Type {
+	if !c.isLiteralExpr(b.Left) || c.isLiteralExpr(b.Right) {
+		panic("checkMulDiv requires a literal left operand and a non-literal right operand")
+	}
 	opExp := expected
 	if opExp != nil && opExp.IsVector() {
 		opExp = nil
 	}
-	lLit, rLit := c.isLiteralExpr(b.Left), c.isLiteralExpr(b.Right)
-	if !lLit && rLit {
-		lt := c.checkExpr(b.Left, opExp)
-		if lt.IsVector() {
-			c.checkExpr(b.Right, TypeF32)
-		} else {
-			c.checkExpr(b.Right, lt)
-		}
-		return lt
-	}
-	if lLit && !rLit {
-		rt := c.checkExpr(b.Right, opExp)
-		if rt.IsVector() && b.Op == TokStar {
-			c.checkExpr(b.Left, TypeF32)
-		} else {
-			c.checkExpr(b.Left, rt)
-		}
-		return rt
-	}
-	lt := c.checkExpr(b.Left, opExp)
-	if lt.IsVector() {
-		c.checkExpr(b.Right, TypeF32)
-		return lt
-	}
 	rt := c.checkExpr(b.Right, opExp)
 	if rt.IsVector() && b.Op == TokStar {
-		return rt
+		c.checkExpr(b.Left, TypeF32)
+	} else {
+		c.checkExpr(b.Left, rt)
 	}
-	return lt
+	return rt
 }
 
 func (c *checker) checkExpr(e Expr, expected *Type) *Type {

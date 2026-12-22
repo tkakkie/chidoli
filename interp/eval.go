@@ -1409,6 +1409,9 @@ func writeF32(b []byte, i int, f float32) {
 func evalVecBin(op TokenKind, lt, rt *Type, lv, rv Value) Value {
 	switch {
 	case lt.IsVector() && rt.IsVector():
+		if lt != rt {
+			panic(fmt.Sprintf("mismatched vector types in evalVecBin: %s, %s", lt.Name, rt.Name))
+		}
 		a, b := lv.bytes(), rv.bytes()
 		n := len(lt.Fields)
 		dst := make([]byte, n*4)

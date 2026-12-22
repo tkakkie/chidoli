@@ -221,9 +221,26 @@ func TestVectorUnexpectedKindPanics(t *testing.T) {
 	}
 	expectPanic("VectorTypeOfLen", func() { VectorTypeOfLen(5) })
 	expectPanic("evalVecBin_vec_vec", func() { evalVecBin(TokStar, TypeVec2, TypeVec2, zeroVal(TypeVec2), zeroVal(TypeVec2)) })
+	expectPanic("evalVecBin_vec_mismatch", func() { evalVecBin(TokPlus, TypeVec2, TypeVec3, zeroVal(TypeVec2), zeroVal(TypeVec3)) })
 	expectPanic("evalVecBin_vec_scalar", func() { evalVecBin(TokPlus, TypeVec2, TypeF32, zeroVal(TypeVec2), Value{}) })
 	expectPanic("evalVecBin_scalar_vec", func() { evalVecBin(TokSlash, TypeF32, TypeVec2, Value{}, zeroVal(TypeVec2)) })
 	expectPanic("evalSqrt_int", func() { evalSqrt(TypeI32, Value{}) })
+	expectPanic("checkMulDiv_nonlit_left", func() {
+		c := &checker{}
+		c.checkMulDiv(&BinaryExpr{
+			Op:    TokStar,
+			Left:  &IdentExpr{Name: "v"},
+			Right: &FloatLitExpr{Text: "2.0"},
+		}, nil)
+	})
+	expectPanic("checkMulDiv_lit_both", func() {
+		c := &checker{}
+		c.checkMulDiv(&BinaryExpr{
+			Op:    TokStar,
+			Left:  &FloatLitExpr{Text: "2.0"},
+			Right: &FloatLitExpr{Text: "3.0"},
+		}, nil)
+	})
 }
 
 func vecVal(fs ...float32) Value {
@@ -309,6 +326,13 @@ func TestEvalCrossExact(t *testing.T) {
 			a:        [3]float32{4.0, 5.0, 7.0},
 			b:        [3]float32{1.0, 2.0, 3.0},
 			wantBits: [3]uint32{0x3f800000, 0xc0a00000, 0x40400000},
+		},
+		{
+			// Unfused: f32(1.1*1.1) - f32(1.1*1.1) = +0.0 (fused multiply-add is nonzero).
+			name:     "1.1_self_unfused",
+			a:        [3]float32{1.1, 1.1, 0.0},
+			b:        [3]float32{1.1, 1.1, 0.0},
+			wantBits: [3]uint32{0x00000000, 0x00000000, 0x00000000},
 		},
 	}
 	for _, c := range cases {
@@ -445,9 +469,9 @@ func TestVectorScalarLiteralTyping(t *testing.T) {
 
 func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 	t.Parallel()
-	// A v0.0.4 program may declare its own struct named Vec2/Vec3/Vec4 with
-	// arbitrary fields and use it as a parameter type; resolveType must resolve
-	// the program's struct before the predeclared vector type.
+	// A v0.0.4 program may declare its own struct, union, or distinct type
+	// named Vec2/Vec3/Vec4; resolveType must resolve every declaration of the
+	// program before the predeclared vector types.
 	cases := []struct {
 		name string
 	}{
@@ -456,7 +480,7 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 		{"Vec4"},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run("struct_"+c.name, func(t *testing.T) {
 			src := "struct " + c.name + " {\n    a: i64\n    b: i64\n}\n\n" +
 				"fn sum(p: " + c.name + ") -> i64 {\n    return p.a + p.b\n}\n\n" +
 				"fn main() {\n    let p = " + c.name + "{a: 3, b: 4}\n    print(sum(p))\n}\n"
@@ -485,6 +509,60 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 			}
 			if out != "7\n" {
 				t.Errorf("output = %q, want %q", out, "7\n")
+			}
+		})
+		t.Run("union_"+c.name, func(t *testing.T) {
+			src := "union " + c.name + " {\n    A(i64)\n    B\n}\n\n" +
+				"fn get(p: " + c.name + ") -> i64 {\n    match p {\n        " + c.name + ".A(n) {\n            return n\n        }\n        " + c.name + ".B {\n            return 0\n        }\n    }\n}\n\n" +
+				"fn main() {\n    let p = " + c.name + ".A(9)\n    print(get(p))\n}\n"
+			cp := mustCheck(t, src)
+			var getFn *FnDecl
+			for _, fn := range cp.Program.Funcs {
+				if fn.Name == "get" {
+					getFn = fn
+					break
+				}
+			}
+			if getFn == nil {
+				t.Fatalf("function get not found")
+			}
+			pt := getFn.ParamTypes[0]
+			if pt.IsVector() || pt.Kind != TyUnion {
+				t.Fatalf("param type resolved to %s (kind=%d), want user union", pt.Name, pt.Kind)
+			}
+			out, stop, _ := runCollect(t, src)
+			if stop != nil {
+				t.Fatalf("unexpected stop: %+v", stop)
+			}
+			if out != "9\n" {
+				t.Errorf("output = %q, want %q", out, "9\n")
+			}
+		})
+		t.Run("distinct_"+c.name, func(t *testing.T) {
+			src := "type " + c.name + " = distinct f32\n\n" +
+				"fn val(p: " + c.name + ") -> f32 {\n    return f32(p)\n}\n\n" +
+				"fn main() {\n    let p = " + c.name + "(2.5)\n    print(val(p))\n}\n"
+			cp := mustCheck(t, src)
+			var valFn *FnDecl
+			for _, fn := range cp.Program.Funcs {
+				if fn.Name == "val" {
+					valFn = fn
+					break
+				}
+			}
+			if valFn == nil {
+				t.Fatalf("function val not found")
+			}
+			pt := valFn.ParamTypes[0]
+			if pt.IsVector() || pt.Kind != TyDistinct || pt.Base != TypeF32 {
+				t.Fatalf("param type resolved to %s (kind=%d, base=%v), want distinct f32", pt.Name, pt.Kind, pt.Base)
+			}
+			out, stop, _ := runCollect(t, src)
+			if stop != nil {
+				t.Fatalf("unexpected stop: %+v", stop)
+			}
+			if out != "2.5\n" {
+				t.Errorf("output = %q, want %q", out, "2.5\n")
 			}
 		})
 	}

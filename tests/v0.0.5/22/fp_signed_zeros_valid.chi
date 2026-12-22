@@ -18,6 +18,9 @@
 // -0
 // 0
 // 0
+// -0
+// -0
+// 0
 // 0
 // -0
 // 0
@@ -33,6 +36,9 @@
 // -0
 // -0
 // 0
+// 0
+// -0
+// -0
 // true
 // false
 // false
@@ -60,6 +66,12 @@ let c_f64_from_nz32: f64 = f64(c_nz32)
 let c_f32_from_nz64: f32 = f32(c_nz64)
 let c_f32_from_zero: f32 = f32(0)
 let c_f64_from_zero: f64 = f64(0)
+let c_inv_inf32: f32 = 1.0 / c_inf32
+let c_inv_ninf32: f32 = 1.0 / -c_inf32
+let c_half_nsub32: f32 = -c_sub32 / 2.0
+let c_inv_inf64: f64 = 1.0 / c_inf64
+let c_inv_ninf64: f64 = 1.0 / -c_inf64
+let c_half_nsub64: f64 = -c_sub64 / 2.0
 
 fn main() {
     let tick = clock_ns() + 1
@@ -87,6 +99,9 @@ fn main() {
     print(c_f32_from_nz64)
     print(c_uf32)
     print(c_f32_from_zero)
+    print(c_inv_inf32)
+    print(c_inv_ninf32)
+    print(c_half_nsub32)
 
     let pz64: f64 = 0.0 * one64
     let nz64: f64 = -0.0 * one64
@@ -109,6 +124,9 @@ fn main() {
     print(c_f64_from_nz32)
     print(c_uf64)
     print(c_f64_from_zero)
+    print(c_inv_inf64)
+    print(c_inv_ninf64)
+    print(c_half_nsub64)
 
     print(pz32 == nz32 and c_pz32 == c_nz32)
     print(pz32 != nz32 or c_pz32 != c_nz32)
