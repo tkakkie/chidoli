@@ -485,7 +485,7 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 			src := "struct " + c.name + " {\n    a: i64\n    b: i64\n}\n\n" +
 				"fn sum(p: " + c.name + ") -> i64 {\n    return p.a + p.b\n}\n\n" +
 				"fn main() {\n    let p = " + c.name + "{a: 3, b: 4}\n    print(sum(p))\n}\n"
-			cp := mustCheck(t, src)
+			cp := mustCheckAllowShadow(t, src)
 			var sumFn *FnDecl
 			for _, fn := range cp.Program.Funcs {
 				if fn.Name == "sum" {
@@ -504,7 +504,7 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 				pt.Fields[1].Name != "b" || pt.Fields[1].Type != TypeI64 {
 				t.Fatalf("unexpected resolved struct fields: %+v", pt.Fields)
 			}
-			out, stop, _ := runCollect(t, src)
+			out, stop, _ := runCheckedCollect(cp)
 			if stop != nil {
 				t.Fatalf("unexpected stop: %+v", stop)
 			}
@@ -514,24 +514,24 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 		})
 		t.Run("union_"+c.name, func(t *testing.T) {
 			src := "union " + c.name + " {\n    A(i64)\n    B\n}\n\n" +
-				"fn get(p: " + c.name + ") -> i64 {\n    match p {\n        " + c.name + ".A(n) {\n            return n\n        }\n        " + c.name + ".B {\n            return 0\n        }\n    }\n}\n\n" +
-				"fn main() {\n    let p = " + c.name + ".A(9)\n    print(get(p))\n}\n"
-			cp := mustCheck(t, src)
-			var getFn *FnDecl
+				"fn ask(p: " + c.name + ") -> i64 {\n    match p {\n        " + c.name + ".A(n) {\n            return n\n        }\n        " + c.name + ".B {\n            return 0\n        }\n    }\n}\n\n" +
+				"fn main() {\n    let p = " + c.name + ".A(9)\n    print(ask(p))\n}\n"
+			cp := mustCheckAllowShadow(t, src)
+			var askFn *FnDecl
 			for _, fn := range cp.Program.Funcs {
-				if fn.Name == "get" {
-					getFn = fn
+				if fn.Name == "ask" {
+					askFn = fn
 					break
 				}
 			}
-			if getFn == nil {
-				t.Fatalf("function get not found")
+			if askFn == nil {
+				t.Fatalf("function ask not found")
 			}
-			pt := getFn.ParamTypes[0]
+			pt := askFn.ParamTypes[0]
 			if pt.IsVector() || pt.Kind != TyUnion {
 				t.Fatalf("param type resolved to %s (kind=%d), want user union", pt.Name, pt.Kind)
 			}
-			out, stop, _ := runCollect(t, src)
+			out, stop, _ := runCheckedCollect(cp)
 			if stop != nil {
 				t.Fatalf("unexpected stop: %+v", stop)
 			}
@@ -543,7 +543,7 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 			src := "type " + c.name + " = distinct f32\n\n" +
 				"fn val(p: " + c.name + ") -> f32 {\n    return f32(p)\n}\n\n" +
 				"fn main() {\n    let p = " + c.name + "(2.5)\n    print(val(p))\n}\n"
-			cp := mustCheck(t, src)
+			cp := mustCheckAllowShadow(t, src)
 			var valFn *FnDecl
 			for _, fn := range cp.Program.Funcs {
 				if fn.Name == "val" {
@@ -558,7 +558,7 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 			if pt.IsVector() || pt.Kind != TyDistinct || pt.Base != TypeF32 {
 				t.Fatalf("param type resolved to %s (kind=%d, base=%v), want distinct f32", pt.Name, pt.Kind, pt.Base)
 			}
-			out, stop, _ := runCollect(t, src)
+			out, stop, _ := runCheckedCollect(cp)
 			if stop != nil {
 				t.Fatalf("unexpected stop: %+v", stop)
 			}

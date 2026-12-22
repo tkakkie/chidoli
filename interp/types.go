@@ -363,51 +363,41 @@ func (t *Type) storage() storage {
 	}
 }
 
-func (t *Type) IsSigned() bool {
+type numClass uint8
+
+const (
+	numNone numClass = iota
+	numSigned
+	numUnsigned
+	numFloat
+)
+
+func (t *Type) numClass() numClass {
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64:
-		return true
-	case TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
+		return numSigned
+	case TyU8, TyU16, TyU32, TyU64:
+		return numUnsigned
+	case TyF32, TyF64:
+		return numFloat
+	case TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
 		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
-		return false
+		return numNone
 	case TyDistinct:
-		return t.Base.IsSigned()
+		return t.Base.numClass()
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
 	}
 }
 
-func (t *Type) IsUnsigned() bool {
-	switch t.Kind {
-	case TyU8, TyU16, TyU32, TyU64:
-		return true
-	case TyI8, TyI16, TyI32, TyI64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
-		return false
-	case TyDistinct:
-		return t.Base.IsUnsigned()
-	default:
-		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
-	}
-}
+func (t *Type) IsSigned() bool   { return t.numClass() == numSigned }
+func (t *Type) IsUnsigned() bool { return t.numClass() == numUnsigned }
 
 func (t *Type) IsInt() bool {
 	return t.IsSigned() || t.IsUnsigned()
 }
 
-func (t *Type) IsFloat() bool {
-	switch t.Kind {
-	case TyF32, TyF64:
-		return true
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
-		return false
-	case TyDistinct:
-		return t.Base.IsFloat()
-	default:
-		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
-	}
-}
+func (t *Type) IsFloat() bool { return t.numClass() == numFloat }
 
 // IsNumeric includes a distinct type with a numeric base type (5.15).
 func (t *Type) IsNumeric() bool {

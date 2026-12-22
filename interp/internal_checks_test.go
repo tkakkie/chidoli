@@ -421,6 +421,41 @@ func TestPlaceFieldAndPoolRowsNilRef(t *testing.T) {
 			})
 		})
 	})
+
+	t.Run("opPlaceField_pool_struct_checks_only_accessed_pool", func(t *testing.T) {
+		t.Parallel()
+		openPool := &poolObj{mem: &memObj{buf: make([]byte, 16), arena: &arenaObj{closed: false}}}
+		closedPool := &poolObj{mem: &memObj{buf: make([]byte, 16), arena: &arenaObj{closed: true}}}
+		psTyp := ComputeStructLayout("PS", []StructField{
+			{Name: "a", Type: NewPoolType(TypeI64)},
+			{Name: "b", Type: NewPoolType(TypeI64)},
+			{Name: "n", Type: TypeI64},
+		})
+		ps := &poolStructObj{
+			mem:   &memObj{buf: make([]byte, psTyp.Size)},
+			pools: []*poolObj{openPool, closedPool, nil},
+		}
+
+		// Accessing the open pool field or the non-pool field succeeds.
+		for _, fieldIdx := range []int{0, 2} {
+			ev := &evaluator{}
+			ev.pushPlace(placeRef{typ: psTyp, ref: ps})
+			runVMCode(ev, []instr{
+				{op: opPlaceField, arg: fieldIdx},
+				{op: opReturnVoid},
+			})
+		}
+
+		// Accessing the closed pool field fails with closed arena.
+		ev := &evaluator{}
+		ev.pushPlace(placeRef{typ: psTyp, ref: ps})
+		expectInternal(t, "opPlaceField/closed_pool", "access through closed arena", func() {
+			runVMCode(ev, []instr{
+				{op: opPlaceField, arg: 1},
+				{op: opReturnVoid},
+			})
+		})
+	})
 }
 
 func TestMakeBorrowRejectsRefTypeMismatch(t *testing.T) {

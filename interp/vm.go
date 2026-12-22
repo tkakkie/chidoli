@@ -350,12 +350,16 @@ func (ev *evaluator) exec() {
 				p.soaColOffs = nil
 				p.soaIndex = 0
 			} else if p.typ.IsPoolStruct {
-				checkRef(TyStruct, p.ref)
-				ps := p.ref.(*poolStructObj)
+				ps, _ := p.ref.(*poolStructObj)
+				if ps == nil {
+					internalf("access through uninitialized pool struct")
+				}
 				if f.Type.Kind == TyPool {
+					pool := ps.pools[ins.arg]
+					checkPool(pool)
 					p.mem = nil
 					p.off = 0
-					p.ref = ps.pools[ins.arg]
+					p.ref = pool
 				} else {
 					p.mem = ps.mem
 					p.off = f.Offset
@@ -780,14 +784,8 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		if ins.typ.Kind == TySoaArray {
 			fillSoaColumns(buf, ins.typ.Elem, ins.typ.ColOffsets, ins.typ.Len, v)
 		} else if ins.typ.Len > 0 {
-			elemSz := ins.typ.Elem.Size
 			writeVal(buf, 0, ins.typ.Elem, v)
-			total := ins.typ.Len * elemSz
-			for filled := elemSz; filled < total; {
-				n := min(filled, total-filled)
-				copy(buf[filled:filled+n], buf[:n])
-				filled += n
-			}
+			repeatBytes(buf[:ins.typ.Len*ins.typ.Elem.Size], ins.typ.Elem.Size)
 		}
 		ev.pushOp(Value{ref: buf})
 
@@ -884,15 +882,9 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		}
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
 		if n > 0 {
-			elemSz := elem.Size
-			total := n * elemSz
-			dst := mem.buf[start : start+total]
+			dst := mem.buf[start : start+n*elem.Size]
 			writeVal(dst, 0, elem, v)
-			for filled := elemSz; filled < total; {
-				chunk := min(filled, total-filled)
-				copy(dst[filled:filled+chunk], dst[:chunk])
-				filled += chunk
-			}
+			repeatBytes(dst, elem.Size)
 		}
 		ev.pushOp(Value{ref: &sliceView{mem: mem, off: start, elemSize: elem.Size, length: n}})
 

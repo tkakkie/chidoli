@@ -254,7 +254,7 @@ fn main() {
     var u4: u32 = 4000000000
     var f4: f32 = 1.5
     var e: i64 = -900000000000
-    var u8: u64 = 18000000000000000000
+    var u8v: u64 = 18000000000000000000
     var f8: f64 = 2.25
     var k: Count = 777
     bump(mut b, mut c, mut d, mut e)
@@ -267,7 +267,7 @@ fn main() {
     print(u4)
     print(f4)
     print(e)
-    print(u8)
+    print(u8v)
     print(f8)
     print(u16(k))
 }

@@ -751,6 +751,30 @@ fn main() {
 	}
 }
 
+func TestSelectMismatchedLiteralsRejected(t *testing.T) {
+	t.Parallel()
+	src := `fn main() {
+    let x = select(true, 1, 2.0)
+}
+`
+	toks, err := Lex([]byte(src))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	cp, err := Check(prog)
+	if err != nil {
+		return
+	}
+	stop := Run(cp, RunOptions{VirtualClock: true})
+	if stop == nil || !stop.IsInternal {
+		t.Fatalf("Run succeeded or stopped cleanly (stop=%+v), want check error or internal error", stop)
+	}
+}
+
 func TestClosedArenaDropsPoolMemoryDuringRecursion(t *testing.T) {
 	const (
 		depth     = 8
