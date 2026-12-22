@@ -39,23 +39,29 @@ func TestColumnArraySizeByResidue(t *testing.T) {
 func TestColumnArrayInvalidRow(t *testing.T) {
 	for _, tc := range []struct {
 		name, field, code string
+		line, column      int // from the line of the struct
 	}{
-		{"empty", "", "E4013"},
-		{"unknown field type", "    value: Unknown\n", "E3001"},
-		{"oversized field", "    value: [16777217]u8\n", "E4012"},
-		{"direct cycle", "    value: Row\n", "E4011"},
-		{"column array cycle", "    value: soa [2]Row\n", "E4011"},
+		{"empty", "", "E4013", 0, 8},
+		{"unknown field type", "    value: Unknown\n", "E3001", 1, 12},
+		{"oversized field", "    value: [16777217]u8\n", "E4012", 1, 12},
+		{"direct cycle", "    value: Row\n", "E4011", 0, 8},
+		{"column array cycle", "    value: soa [2]Row\n", "E4011", 0, 8},
 	} {
 		row := "struct Row {\n" + tc.field + "}\n\n"
 		for _, length := range []int{3, 0} {
 			use := fmt.Sprintf("struct Uses {\n    rows: soa [%d]Row\n}\n\n", length)
-			for _, order := range []struct{ name, source string }{
-				{"before", use + row},
-				{"after", row + use},
+			for _, order := range []struct {
+				name, source string
+				line         int
+			}{
+				{"before", use + row, 5},
+				{"after", row + use, 1},
 			} {
 				t.Run(fmt.Sprintf("%s/length %d/%s", tc.name, length, order.name), func(t *testing.T) {
-					if d := Check(parse(t, order.source+"fn main() {}\n")); d == nil || d.Code != tc.code {
-						t.Fatalf("got diagnostic %+v, want %s", d, tc.code)
+					_, ds := analyzeAll(parse(t, order.source+"fn main() {}\n"), nil)
+					want := lexer.Position{Line: order.line + tc.line, Column: tc.column}
+					if ds == nil || ds.Code != tc.code || ds.Position != want || len(ds.Rest) != 0 || ds.More != 0 {
+						t.Fatalf("got diagnostics %+v, want only %s at %v", ds, tc.code, want)
 					}
 				})
 			}

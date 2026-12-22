@@ -105,7 +105,7 @@ func runPeakMemoryInTestProcess(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(exe, "-test.run=^"+t.Name()+"$", "-test.v")
+	cmd := exec.Command(exe, "-test.run=^"+t.Name()+"$", "-test.v", "-test.timeout=5m")
 	cmd.Env = append(os.Environ(), env+"="+t.Name())
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -168,7 +168,8 @@ func checkPeakMemory(t *testing.T, state *os.ProcessState, limitMiB int64) {
 	usage := state.SysUsage().(*syscall.Rusage)
 	peak := int64(usage.Maxrss)
 	if runtime.GOOS == "linux" {
-		// Linux reports KiB and macOS reports bytes.
+		// Linux reports KiB and macOS reports bytes. The figure of Linux is at
+		// least the peak of the process that started the compiler.
 		peak *= 1024
 	}
 	t.Logf("peak resident memory: %.1f MiB", float64(peak)/(1<<20))
