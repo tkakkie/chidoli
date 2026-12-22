@@ -7,7 +7,7 @@ error belongs to the declaration in which its anchor (13.3) stands.
 1. If the program has an error of phases 1 to 3 (13.3), only one is reported.
 2. Otherwise, if it has errors of phase 4 or 5 or both, one is reported for each declaration that
    has any. A missing `main` (E3006 at line 1, column 1) belongs to no declaration and is reported too.
-3. Otherwise, one error of phase 6 is reported for each function that has any.
+3. Otherwise, if it has errors of phase 6, one is reported for each function that has any.
 4. Otherwise, the error of phase 7 is reported, if there is one.
 
 Constants that all depend on each other, directly or not, form one cycle together, with one E7003 (6.10), and structs and
