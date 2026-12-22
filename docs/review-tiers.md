@@ -144,8 +144,8 @@ blocking:
   always blocking. Findings of the codebase review take the classes of
   [`codebase-review.md`](codebase-review.md#findings) instead.
 
-Every other issue gets `non-blocking` at once, with one sentence saying
-why; that includes a finding a reviewer called blocking. Never an issue
+Every other issue gets `non-blocking` at once, with one sentence why;
+that includes a finding a reviewer called blocking. Never an issue
 that needs a decision or the maintainer, nor one labeled `needs-human`,
 `question` or `safety-hole`: those are not deferred. `non-blocking` is
 removed as soon as new facts make the issue blocking or such a label is
@@ -162,7 +162,7 @@ Each `found-in-review` issue names its origin on its first line:
 
 Each comment that answers a review round (with its tier) or a decision
 review ends with one line per reviewer and model. After answering Copilot and
-resolving its threads, the App adds one. The forms:
+resolving its threads, the App adds one. Forms:
 
 ```text
 Tally: tier M, round 1, codex gpt-6.3-astra: 1 blocking, 2 non-blocking, 0 nit; fixed 3, issue 0, won't fix 0
@@ -175,8 +175,8 @@ The answers add up to the findings. `alone` counts the findings whose
 underlying problem no other reviewer of that round named, in whatever class.
 Each line of a round with two or more reviewers has it, those added by a move
 up included, and each of an `extra review`, which is compared with the
-earlier rounds and other extra reviews of the same change. Claude Code
-makes the comparison. Reviewers are `codex`, `claude-code
+earlier rounds and other extra reviews of the same change. The command
+sees one comment, so Claude Code makes the comparison. Reviewers are `codex`, `claude-code
 session`, `claude-code subagent` and `antigravity`; `high` may follow the
 model; a missing review run later has `extra review` for `round <n>`. Only
 `as-app.sh <token> -- comment <number> <file>` posts them, in no
@@ -199,11 +199,11 @@ it.
   comments fixed; `found-in-review` issues by `Source:` and how many were
   blocking.
 - Items that reached *Needs human*, from the `ready-for-human` label events,
-  with the reason from the App's comment on the item. The App adds that
+  with the reason from the App's comment. The App adds that
   comment, naming the decision needed, whenever it adds
   `ready-for-human`.
 - Claude Code's own time and tokens, for the orchestration session and
-  each of its subagents, from its session transcripts
+  each subagent, from the transcripts
   (`~/.claude/projects/`), if readable.
 - CI time of completed, not skipped tests, first job's start to last's end,
   against [Keeping CI fast](workflow.md#keeping-ci-fast).
@@ -213,7 +213,7 @@ Missing data is reported as missing, not estimated.
 
 **Output.** One issue, "Workflow review <date>", with no milestone, labeled
 `needs-human` and `ready-for-human`, in *Needs human* and in the digest. It
-gives the figures, what they show (such as a reviewer that finds
-nothing) and the proposed changes, written out. A
+gives the figures, what they show (such as a reviewer that keeps
+finding nothing) and the proposed changes, written out. A
 `human/` pull request is opened only when the maintainer asks for it on the
 digest.
