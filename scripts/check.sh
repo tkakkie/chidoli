@@ -31,7 +31,10 @@ echo "== go"
 run=$("$here/needs-go.sh" "$base")
 # In an assignment of its own, so that a failure of git stops the check
 # instead of looking like a repository without Go code (#587).
-go_files=$(git ls-files --cached --others --exclude-standard -- '*.go')
+go_files=""
+if [ "$run" != false ]; then
+  go_files=$(git ls-files --cached --others --exclude-standard -- '*.go')
+fi
 if [ "$run" = false ]; then
   :
 elif [ -z "$go_files" ]; then

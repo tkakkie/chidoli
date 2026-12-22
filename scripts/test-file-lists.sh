@@ -8,8 +8,8 @@
 # SIGXFSZ ignored). The test first checks that a here-string really fails
 # there, so it never passes without testing anything. Run by
 # scripts/test-scripts.sh. Also tests that check-paths.sh, check-inbox.sh,
-# held-back.sh and check.sh do not pass over such a failure or one of git
-# (#587).
+# held-back.sh and check.sh do not pass over a failure of git or of a
+# temporary file (#587).
 # Usage: scripts/test-file-lists.sh
 set -euo pipefail
 export LC_ALL=C
@@ -255,7 +255,8 @@ out=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
 [ "$(status_of "$out")" = 1 ] && [[ "$out" == *"a name has a line break"* ]] &&
   ok "held-back.sh refuses a name with a line break" || bad "held-back.sh refuses a name with a line break ($(last_line "$out"))"
 rm "$nl"
-# Both are right with one only as long as its temporary file can be made.
+# With a here-string, either script would be correct only when the shell can
+# create its temporary file.
 for s in held-back.sh check-inbox.sh; do
   st=0; grep -q '<<<' "$src/$s" || st=$?
   [ "$st" -eq 1 ] && ok "$s has no here-string" || bad "$s has no here-string"
@@ -268,14 +269,15 @@ mkdir -p "$k/scripts" "$k/bin"
 git init -q -b main "$k/repo"
 cp "$src/check.sh" "$k/scripts/"
 printf '%s\n' '#!/bin/sh' 'exit 0' | tee "$k/scripts/check-paths.sh" "$k/scripts/check-docs.sh" > /dev/null
-printf '%s\n' '#!/bin/sh' 'echo true' > "$k/scripts/needs-go.sh"
+printf '%s\n' '#!/bin/sh' 'echo "$NEEDS_GO"' > "$k/scripts/needs-go.sh"
 printf '%s\n' '#!/bin/sh' '[ "$1" != "$FAIL_ON" ] || exit 42' "exec '$(command -v git)' \"\$@\"" > "$k/bin/git"
 chmod +x "$k"/scripts/*.sh "$k/bin/git"
-for pair in "none 0" "ls-files 42"; do
-  out=$(CHIDOLI_UNISOLATED=1 FAIL_ON="${pair% *}" PATH="$k/bin:$PATH" plain "$k/repo" "$k/scripts/check.sh" spec/x main)
+for row in "true none 0" "true ls-files 42" "false ls-files 0"; do
+  pair="${row#* }"
+  out=$(CHIDOLI_UNISOLATED=1 NEEDS_GO="${row%% *}" FAIL_ON="${pair% *}" PATH="$k/bin:$PATH" plain "$k/repo" "$k/scripts/check.sh" spec/x main)
   [ "$(status_of "$out")" = "${pair#* }" ] &&
-    ok "check.sh ends with ${pair#* } when git fails on: ${pair% *}" ||
-    bad "check.sh ends with ${pair#* } when git fails on: ${pair% *} (status $(status_of "$out"), $(last_line "$out"))"
+    ok "check.sh (Go checks needed: ${row%% *}) ends with ${pair#* } when git fails on: ${pair% *}" ||
+    bad "check.sh (Go checks needed: ${row%% *}) ends with ${pair#* } when git fails on: ${pair% *} (status $(status_of "$out"), $(last_line "$out"))"
 done
 
 exit $failed
