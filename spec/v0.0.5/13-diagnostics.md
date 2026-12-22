@@ -157,7 +157,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4009 | The first token of the expression whose type cannot be found, or the declared name for `let x` / `var x` alone |
 | E4010 | The first token of the length expression |
 | E4011 | The name, in its declaration, of the struct or union of the cycle declared first in the file |
-| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type, a column array type or an array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise the name of the built-in that gives it) |
+| E4012, E4013 | The struct's or union's name in its declaration (for E4012 on an array type or array literal, the `[`; on an `Option` or `Result`, that word where the type is written, otherwise the name of the built-in that gives it) |
 | E4014 | The type name of the conversion |
 | E4016 | The `return` |
 | E4019 | The function's name in its declaration |
