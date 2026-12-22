@@ -37,7 +37,7 @@ build say `--no-cache` themselves.
   test of a `18/` section is listed. The `chidoli check --layout` tests in
   `layout_list_test.go` (rule 12.11) always run for structs, unions and pool
   structs, while `TestCompilerLayoutListColumns` (column arrays) runs when
-  `compiler/conformance.txt` lists a test below `v0.0.5/21/` and
+  `compiler/conformance.txt` lists tests below `v0.0.5/21/` and `v0.0.5/22/` (some of its cases use vectors), and
   `TestCompilerLayoutListVectors` (vectors) when it lists a test below
   `v0.0.5/22/`; both also run under `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the

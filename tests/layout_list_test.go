@@ -509,11 +509,11 @@ const orderWithChecksWant = "a.chi:2:19: copy of 8 bytes\n" +
 	"a.chi:35:13: copy of 3 bytes\n" +
 	"a.chi:36:14: overflow check\n"
 
-// setupLayoutSectionTest builds the compiler for layout tests that depend on a
-// v0.0.5 section (e.g. "21" for column arrays, "22" for vectors). It skips
-// until compiler/conformance.txt lists a program below v0.0.5/<section>/,
+// setupLayoutSectionTest builds the compiler for layout tests that depend on
+// sections of v0.0.5 ("21" for column arrays, "22" for vectors). It skips until
+// compiler/conformance.txt lists a program below v0.0.5/<section>/ for each,
 // unless CHIDOLI_ALL=1 is set.
-func setupLayoutSectionTest(t *testing.T, section string) (testRunner, bool) {
+func setupLayoutSectionTest(t *testing.T, sections ...string) (testRunner, bool) {
 	t.Helper()
 	const (
 		cmdDir   = "../compiler/cmd/chidoli"
@@ -530,10 +530,15 @@ func setupLayoutSectionTest(t *testing.T, section string) (testRunner, bool) {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 
-	listed := anySectionTestListed(allTests, required, []string{"v0.0.5"}, section)
-	runAll := os.Getenv("CHIDOLI_ALL") == "1"
-	if !listed && !runAll {
-		t.Skipf("no test of v0.0.5/%s/ listed in %s; set CHIDOLI_ALL=1 to run", section, listFile)
+	listed := true
+	for _, section := range sections {
+		if anySectionTestListed(allTests, required, []string{"v0.0.5"}, section) {
+			continue
+		}
+		listed = false
+		if os.Getenv("CHIDOLI_ALL") != "1" {
+			t.Skipf("no test of v0.0.5/%s/ listed in %s; set CHIDOLI_ALL=1 to run", section, listFile)
+		}
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
@@ -542,9 +547,9 @@ func setupLayoutSectionTest(t *testing.T, section string) (testRunner, bool) {
 
 // TestCompilerLayoutListColumns checks rule 12.11 (and 21.1, 21.2) on the
 // exact standard output of `chidoli check --layout` for column array types.
-// The cases with Vec2 rely on the compiler having vectors (section 22) first.
+// Some cases use Vec2, so it needs vectors (section 22) as well.
 func TestCompilerLayoutListColumns(t *testing.T) {
-	runner, listed := setupLayoutSectionTest(t, "21")
+	runner, listed := setupLayoutSectionTest(t, "21", "22")
 
 	cases := []layoutListCase{
 		{
