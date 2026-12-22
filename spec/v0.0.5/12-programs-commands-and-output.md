@@ -181,8 +181,7 @@ other token between them, wherever they bind (3.8); it is exceeded at the
 257th token of the run.
 
 Each column array type `soa [N]T` that the file names, in any position, counts once (5.8), with one column for each field that `T`
-declares, also if `N` is 0. The types count in the order of the positions where the file first names them.
-Column slice types do not count.
+declares, also if `N` is 0. The types count in the order in which the file first names them.
 
 Accepted: an identifier of 255 characters. Rejected (E9001, at its first
 character): an identifier of 256 characters. With a struct `Wide` of 65,536 fields, accepted: `soa [1]Wide` to `soa [4]Wide`,
