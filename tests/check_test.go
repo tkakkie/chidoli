@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -89,7 +91,29 @@ func findCopyCalls(src []byte) []copyCallPos {
 	return calls
 }
 
-func checkCopyOutput(res execResult, path string, want []copyCallPos) error {
+// knownCopySizes records the exact byte size (5.5, 21.2) of each copy call in a
+// sample of conformance programs covering different explicit-copy types.
+// Section 15.2 has no header field for copy sizes, so these are kept here.
+var knownCopySizes = map[string][]int{
+	"v0.0.5/05/explicit_copy_types_valid.chi":               {12, 12, 12, 12},
+	"v0.0.5/06/call_valid.chi":                              {8},
+	"v0.0.5/06/const_expr_valid.chi":                        {8, 8},
+	"v0.0.5/07/match_explicit_copy_union_valid.chi":         {12},
+	"v0.0.5/07/question_explicit_copy_valid.chi":            {12},
+	"v0.0.5/09/copy_field_elem_nested_and_global_valid.chi": {8, 8, 8, 8, 8, 1, 8, 8, 8},
+	"v0.0.5/09/copy_for_filled_and_append_valid.chi":        {8, 8, 8},
+	"v0.0.5/09/copy_independence_runtime_valid.chi":         {8, 8, 8, 8},
+	"v0.0.5/09/explicit_copy_array_and_struct_valid.chi":    {8, 8, 8, 8, 8, 8, 8, 8},
+	"v0.0.5/10/pool_explicit_copy_remove_moves_valid.chi":   {32, 32},
+	"v0.0.5/10/select_types_valid.chi":                      {8, 8},
+	"v0.0.5/21/soa_borrow_fields_and_rvalue_valid.chi":      {36},
+	"v0.0.5/21/soa_elements_copy_self_swap_valid.chi":       {6, 6, 6, 6, 6},
+	"v0.0.5/21/soa_elements_example_valid.chi":              {12, 12},
+	"v0.0.5/21/soa_more_places_valid.chi":                   {12, 12, 12, 12},
+	"v0.0.5/21/soa_types_and_contexts_valid.chi":            {20, 36, 20, 24, 20, 24, 20, 20},
+}
+
+func checkCopyOutput(res execResult, path string, want []copyCallPos, wantSizes []int) error {
 	if res.stderr != "" {
 		return errors.New(formatFailure("expected empty stderr", res, nil))
 	}
@@ -98,6 +122,9 @@ func checkCopyOutput(res execResult, path string, want []copyCallPos) error {
 			return errors.New(formatFailure("expected empty stdout", res, nil))
 		}
 		return nil
+	}
+	if wantSizes != nil && len(wantSizes) != len(want) {
+		return fmt.Errorf("internal test error: %d expected copy sizes for %d copy calls", len(wantSizes), len(want))
 	}
 	if !strings.HasSuffix(res.stdout, "\n") {
 		return errors.New(formatFailure("expected stdout to end with newline", res, nil))
@@ -116,8 +143,31 @@ func checkCopyOutput(res execResult, path string, want []copyCallPos) error {
 		if err != nil || n <= 0 {
 			return errors.New(formatFailure(fmt.Sprintf("line %d invalid byte count %q", i+1, numStr), res, nil))
 		}
+		if wantSizes != nil && n != wantSizes[i] {
+			return errors.New(formatFailure(fmt.Sprintf("line %d copy size = %d bytes, want %d bytes", i+1, n, wantSizes[i]), res, nil))
+		}
 	}
 	return nil
+}
+
+func TestKnownCopySizes(t *testing.T) {
+	t.Parallel()
+	for relPath, sizes := range knownCopySizes {
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Errorf("%s: %v", relPath, err)
+			continue
+		}
+		calls := findCopyCalls(raw)
+		if len(calls) != len(sizes) {
+			t.Errorf("%s: knownCopySizes has %d entries, found %d copy calls", relPath, len(sizes), len(calls))
+		}
+	}
+	pos := []copyCallPos{{3, 13}}
+	if err := checkCopyOutput(execResult{stdout: "a.chi:3:13: copy of 16 bytes\n"}, "a.chi", pos, []int{16}); err != nil {
+		t.Errorf("exact size rejected: %v", err)
+	}
+	checkErrSubstr(t, checkCopyOutput(execResult{stdout: "a.chi:3:13: copy of 8 bytes\n"}, "a.chi", pos, []int{16}), "copy size = 8 bytes, want 16 bytes")
 }
 
 func TestParseConformanceListCheckEntry(t *testing.T) {
@@ -171,6 +221,30 @@ func TestCheckConformanceCorpus(t *testing.T) {
 	}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 
+	var (
+		mu        sync.Mutex
+		scheduled int
+		ran       int
+		usedKeys  = make(map[string]bool, len(knownCopySizes))
+	)
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if t.Failed() || ran != scheduled {
+			return
+		}
+		var unused []string
+		for k := range knownCopySizes {
+			if !usedKeys[k] {
+				unused = append(unused, k)
+			}
+		}
+		sort.Strings(unused)
+		for _, k := range unused {
+			t.Errorf("knownCopySizes entry %q was never looked up in corpus test", k)
+		}
+	})
+
 	for _, relPath := range allTests {
 		relPath := relPath
 		if !required[relPath] && !runAll {
@@ -186,8 +260,12 @@ func TestCheckConformanceCorpus(t *testing.T) {
 			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 		}
 
+		scheduled++
 		t.Run(relPath, func(t *testing.T) {
 			t.Parallel()
+			mu.Lock()
+			ran++
+			mu.Unlock()
 			dir := t.TempDir()
 			baseName := filepath.Base(relPath)
 			if err := os.WriteFile(filepath.Join(dir, baseName), raw, 0o644); err != nil {
@@ -206,9 +284,15 @@ func TestCheckConformanceCorpus(t *testing.T) {
 				return
 			}
 
+			wantSizes, ok := knownCopySizes[relPath]
+			if ok {
+				mu.Lock()
+				usedKeys[relPath] = true
+				mu.Unlock()
+			}
 			failListed(t, testListed, runner.checkExecOK(res, 0, "check", nil))
 			wantCopies := findCopyCalls(raw)
-			failListed(t, testListed, checkCopyOutput(res, baseName, wantCopies))
+			failListed(t, testListed, checkCopyOutput(res, baseName, wantCopies, wantSizes))
 		})
 	}
 }

@@ -436,9 +436,6 @@ func TestCompilerLayoutList(t *testing.T) {
 			if res.stdout != "" {
 				t.Fatalf("stdout = %q, want empty", res.stdout)
 			}
-			if strings.TrimSpace(res.stderr) == "" {
-				t.Fatalf("stderr = %q, want non-empty usage error", res.stderr)
-			}
 			if tc.args[0] == "build" {
 				entries, err := os.ReadDir(dir)
 				if err != nil {

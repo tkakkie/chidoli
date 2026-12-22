@@ -1,0 +1,18 @@
+// rule: 8.8
+// expect: compile-error E5011 line 15 column 18
+struct World {
+    en: Pool[i64]
+}
+
+fn grow(w: mut World) {
+    let h = insert(mut w.en, 1)
+}
+
+fn main() {
+    arena s(1024) {
+        var w = World{en: alloc_pool(mut s, 4)}
+        for i in 0..(w.en).rows.len {
+            grow(mut w)
+        }
+    }
+}

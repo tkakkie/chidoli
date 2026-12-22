@@ -1,0 +1,17 @@
+// rule: 21.6, 10.5, 11.2
+// expect: stop R0503 line 14 column 27
+struct A8 {
+    a: u8
+    b: i64
+    c: u8
+}
+
+fn main() {
+    let n: i64 = clock_ns() + 3
+    // 1 byte used, rounded up to 8 -> start = 8; soa [3]A8 = 40; needs 48 bytes.
+    arena a(47) {
+        var pad: []u8 = alloc_zeroed(mut a, 1)
+        var s: soa []A8 = alloc_zeroed(mut a, n)
+        print(pad.len + s.len)
+    }
+}
