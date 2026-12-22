@@ -34,7 +34,12 @@ build say `--no-cache` themselves.
   `fmt --check` tests in `fmt_test.go` for each version whose `<version>/16/`
   is listed in `compiler/conformance.txt`. The tests of records in `replay_test.go`
   (rule 15.8) always run on the interpreter, and on the compiler when at least one
-  test of a `18/` section is listed.
+  test of a `18/` section is listed. The `chidoli check --layout` tests in
+  `layout_list_test.go` (rule 12.11) always run for structs, unions and pool
+  structs, while `TestCompilerLayoutListColumns` (column arrays) runs when
+  `compiler/conformance.txt` lists tests below `v0.0.5/21/` and `v0.0.5/22/` (some of its cases use vectors), and
+  `TestCompilerLayoutListVectors` (vectors) when it lists a test below
+  `v0.0.5/22/`; both also run under `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that
