@@ -36,14 +36,14 @@ Rejected: `let n = 1 /* one */` (E1006).
 **2.3** Identifiers match `[A-Za-z][A-Za-z0-9_]*`. An identifier that begins
 with `_`, including `_` alone, is error **E1001**.
 
-Accepted: `let x_1 = 0`, `struct Vec2`.
+Accepted: `let x_1 = 0`, `struct Tile2`.
 Rejected: `let _x = 0` (E1001).
 
 **2.4** Keywords:
 
 ```text
 fn struct let var if else for in break continue return and or not true false
-ref mut arena match type distinct defer union extern
+ref mut arena match type distinct defer union extern soa
 ```
 
 **2.5** Words reserved for later versions or deliberately absent. Using any
@@ -51,7 +51,7 @@ of them as a token is error **E1004**, with the help text from section 13.5
 where one is listed:
 
 ```text
-enum pub import module soa
+enum pub import module
 while loop do switch case null nil self impl trait const static
 ```
 
@@ -65,19 +65,21 @@ the cases of a union are exempt (4.1):
 
 ```text
 i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool str Arena List
-Option Result Some None Ok Err ok_or Pool Handle
+Option Result Some None Ok Err ok_or Pool Handle Vec2 Vec3 Vec4
 print assert select copy zeroed filled clock_ns
 wrapping_add wrapping_sub wrapping_mul wrapping_neg wrapping_shl
 checked_add checked_sub checked_mul checked_div checked_rem
 saturating_add saturating_sub saturating_mul
 alloc_zeroed alloc_filled alloc_list append clear copy_string is_utf8
 alloc_pool insert get set remove handle_at
+dot cross sqrt
 ```
 
-Accepted: `let print_count = 0`, a struct field `copy: bool`, a case
+Accepted: `let print_count = 0`, a struct field `dot: bool`, a case
 `None` of a union.
 Rejected: `let print = 1` (E3002), `fn append() {}` (E3002),
-`struct List {` (E3002), `let get = 0` (E3002), `struct Pool {` (E3002).
+`struct List {` (E3002), `let get = 0` (E3002), `struct Pool {` (E3002),
+`struct Vec2 {` (E3002), `fn dot() {}` (E3002).
 
 **2.7** Integer literals: decimal (`0`, `42`), hexadecimal (`0x1F`), binary
 (`0b1010`). Hex digits may be upper or lower case; prefixes are lower case.

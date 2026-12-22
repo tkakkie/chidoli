@@ -26,10 +26,11 @@ extern_decl  = "extern" string_lit "fn" ident
                [ "->" type ] ;
 extern_param = ident ":" type ;
 
-type         = ident | array_type | slice_type | list_type
+type         = ident | array_type | slice_type | soa_type | list_type
              | option_type | result_type | pool_type | handle_type ;
 array_type   = "[" expr "]" type ;
 slice_type   = "[" "]" type ;
+soa_type     = "soa" ( array_type | slice_type ) ;    (* 3.22 *)
 list_type    = "List" "[" type "]" ;      (* 3.15 *)
 option_type  = "Option" "[" type "]" ;
 result_type  = "Result" "[" type "," type "]" ;
@@ -469,3 +470,16 @@ parameters have no mode, so `ref` or `mut` there is E2010.
 Accepted: `extern "InitWindow" fn init_window(width: i32, height: i32)`.
 Rejected: `extern fn init_window()` (E2001 at `fn`), and a `{` after the head
 (E2001 at the `{`).
+
+**3.22** `soa` stands directly before an array type or a slice type, and nowhere
+else. It belongs to that one `[N]` or `[]`: in `soa [4][8]Tile` the element type
+is `[8]Tile`, and in `[4]soa [8]Tile` it is `soa [8]Tile`. Which element types
+are right is in 21.1. After `ref` or `mut`, `soa` begins the type of the
+parameter: `mut soa []Tile`.
+
+Accepted: `var tiles: soa [64]Tile = zeroed()`,
+`fn step(tiles: mut soa []Tile) {`.
+Rejected (E2001): `soa struct Tile {` (at `soa`), `var t: soa Tile` (at `Tile`),
+`var t: soa List[Tile]` and `var t: soa Pool[Tile]` (at the name),
+`var t: soa soa [4]Tile` (at the second `soa`), `let t = soa [a, b]` (at `soa`).
+Rejected: `fn step(tiles: soa mut []Tile) {` (E2010 at `mut`, 3.14).
