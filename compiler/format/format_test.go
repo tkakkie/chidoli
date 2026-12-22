@@ -178,8 +178,8 @@ func signature(t *testing.T, source []byte, dropComma bool) []string {
 		t.Fatal(d)
 	}
 	var sig []string
-	var opens []int
-	lastCode := 0
+	var opens []int32
+	var lastCode int32
 	for i, token := range tokens {
 		for len(comments) != 0 && (comments[0].Line < token.Line ||
 			comments[0].Line == token.Line && (token.Kind == lexer.NL || token.Kind == lexer.EOF)) {

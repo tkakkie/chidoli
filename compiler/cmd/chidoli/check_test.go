@@ -235,7 +235,7 @@ func BenchmarkCheckReport(b *testing.B) {
 	notices := make([]check.Notice, 340_000)
 	for i := range notices {
 		notices[i] = check.Notice{
-			Position: lexer.Position{Line: i + 1, Column: 12},
+			Position: lexer.Position{Line: int32(i + 1), Column: 12},
 			Text:     "bounds check",
 		}
 	}

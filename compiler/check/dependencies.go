@@ -118,8 +118,7 @@ func appendCycle(order, group []ast.Decl, containment map[ast.Decl][]ast.Decl) [
 }
 
 func earlier(a, b ast.Node) bool {
-	x, y := a.Position(), b.Position()
-	return x.Line < y.Line || x.Line == y.Line && x.Column < y.Column
+	return a.Position().Before(b.Position())
 }
 
 // Length dependencies and names in a global's declared type follow the

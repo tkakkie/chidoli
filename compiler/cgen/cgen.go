@@ -170,7 +170,8 @@ type generator struct {
 
 type bodyState struct {
 	path                     string
-	sourceLine, lineBytes    int
+	sourceLine               int32
+	lineBytes                int
 	code                     *bufio.Writer
 	next                     int
 	calls, userCalls         int
@@ -227,7 +228,7 @@ func (g *generator) emit(at lexer.Position, format string, args ...any) {
 		directive = strconv.AppendInt(directive, int64(at.Line), 10)
 		directive = append(directive, '\n')
 		gap := at.Line - g.sourceLine
-		if gap > 0 && gap < len(directive) {
+		if gap > 0 && int(gap) < len(directive) {
 			for range gap {
 				g.code.WriteByte('\n')
 			}
