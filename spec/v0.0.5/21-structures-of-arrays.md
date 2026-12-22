@@ -36,8 +36,8 @@ is itself a struct, a vector, a union or an array stays whole in its column.
 fields are `[N]F`, one for each field `f: F` of `T`, in the same order. Its depth
 is that of `[N]T`, and 5.6 applies to it; E4012 is at the `[`.
 
-The elements of a column slice of `n` elements have the layout of `soa [n]T`. So
-no two columns, and no two elements in a column, share a byte.
+The elements of a column slice of `n` elements, `n` above 0, have the layout of
+`soa [n]T`; a column slice of no elements has none (21.6). So no two columns, and no two elements in a column, share a byte.
 
 With
 
@@ -150,12 +150,15 @@ two `var`s of the type `soa []Tile`.
 - The whole argument for a parameter `ref soa []T` or `mut soa []T` may also be a
   place of type `soa [N]T`, possibly in parentheses for `ref`. The parameter is
   then a column slice of all its elements. None of the other arguments that 6.20
-  allows for `[]T` is allowed here: a place of type `[N]T` or `List[T]`, the rows
-  of a pool and an array literal are E4001. A place of type `soa [N]T` or
+  allows for `[]T` is allowed here: a place of type `[N]T` or `List[T]` and an
+  array literal are E4001, and the rows of a pool are E4029 at `rows`, as any
+  other use of them (20.1). A place of type `soa [N]T` or
   `soa []T` is E4001 for a parameter `ref []T` or `mut []T`.
 - `zeroed()` and `filled(v)`, with `v: T`, take an expected type `soa [N]T`.
 - There is no literal of a column type. An array literal with such an expected
-  type, empty or not, is E4001 at its `[`, as in 6.16 for a type that is no array type.
+  type, empty or not, `[]` of 7.2 included, is E4001 at its `[`: a wrong shape
+  (13.3), as in 6.16 for a type that is no array type, so no element is checked
+  against `T`.
 - `alloc_zeroed` and `alloc_filled`, with `v: T`, take an expected type `soa []T`
   (21.6). There are no lists and no pools of columns: `alloc_list` and `alloc_pool` with
   this expected type are E4001 (10.2).
