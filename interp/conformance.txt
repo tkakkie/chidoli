@@ -1483,6 +1483,7 @@ v0.0.5/08/pool_loop_other_field_and_nested_valid.chi
 v0.0.5/08/pool_loop_uncovered_var_bound_r0201.chi
 v0.0.5/08/pool_rows_elem_disjoint_fields_valid.chi
 v0.0.5/08/pool_struct_shared_arena_lit_valid.chi
+v0.0.5/08/pool_struct_two_shared_arenas_lit_valid.chi
 v0.0.5/08/reachable_after_assert_ok.chi
 v0.0.5/08/reachable_after_for_infinite_break_ok.chi
 v0.0.5/08/return_early_ok.chi
