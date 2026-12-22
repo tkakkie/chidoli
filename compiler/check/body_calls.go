@@ -39,7 +39,7 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 	decl := c.names[name]
 	fn, userFunction := decl.(*ast.Function)
 	if ext, ok := decl.(*ast.Extern); ok {
-		fn, userFunction = externalHead(ext), true
+		fn, userFunction = ext.Head(), true
 	}
 	b := builtin.Lookup(name)
 	conversion := c.conversionType(name)

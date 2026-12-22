@@ -39,7 +39,7 @@ func parse(tb testing.TB, tokens []lexer.Token) *ast.Program {
 }
 
 func translate(tb testing.TB, tree *ast.Program) {
-	_, diagnostic, err := cgen.Translate(tree, benchmarkPath, false, io.Discard)
+	_, diagnostic, err := cgen.Recording{}.Translate(tree, benchmarkPath, false, io.Discard)
 	if diagnostic != nil {
 		tb.Helper()
 		tb.Fatalf("translate: %s", diagnostic.Format(benchmarkPath))

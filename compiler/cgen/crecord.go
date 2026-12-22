@@ -8,8 +8,11 @@ import (
 	"github.com/tkakkie/chidoli/compiler/check"
 )
 
+// Version identifies the Chidoli release in records and stored result keys.
+const Version = "v0.0.5"
+
 // RecordHeader is the first line written by run --record and read by run --replay.
-const RecordHeader = "chidoli-record v0.0.5\n"
+const RecordHeader = "chidoli-record " + Version + "\n"
 
 // Recording selects the translation of section 19.5. A zero value emits
 // ordinary C. Only the source hash, never a record path, enters the C.

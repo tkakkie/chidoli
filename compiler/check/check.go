@@ -171,10 +171,6 @@ func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
 	return c.Program, nil
 }
 
-func externalHead(e *ast.Extern) *ast.Function {
-	return &ast.Function{Name: e.Name, Params: e.Params, Result: e.Result}
-}
-
 func boolNumber(b bool) int {
 	if b {
 		return 1

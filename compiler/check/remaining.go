@@ -2,7 +2,6 @@ package check
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
@@ -88,10 +87,7 @@ func (c *checker) knownNumber(e ast.Expr) (bits uint64, negative, known bool) {
 		if c.locals[n.Token.Text] == nil && info.typ.integer() {
 			if decl, ok := c.names[n.Token.Text].(*ast.Binding); ok {
 				if v := c.globals[decl].value; v != nil {
-					if v.integer.Sign() < 0 {
-						return uint64(v.integer.Int64()), true, true
-					}
-					return v.integer.Uint64(), false, true
+					return Constant{v}.IntegerBits(), v.integer.Sign() < 0, true
 				}
 			}
 		}
@@ -156,8 +152,7 @@ func integerConversionLimits(to, from *checkedType) (low, high bool) {
 // same arithmetic checks as the corresponding binary expressions.
 func (c *checker) planAssignment(n *ast.Assign, left expression) {
 	if left.known() && n.Op.Kind != "=" {
-		op := lexer.Kind(strings.TrimSuffix(string(n.Op.Kind), "="))
-		c.planArithmetic(n.Op.Position, op, left.typ, n.Value)
+		c.planArithmetic(n.Op.Position, n.BinaryOp().Kind, left.typ, n.Value)
 	}
 }
 

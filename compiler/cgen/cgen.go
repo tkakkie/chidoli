@@ -19,10 +19,6 @@ import (
 // Translate checks program and, on success, writes its standalone C translation.
 // The returned costs are keyed by the C symbols checked against -fstack-usage.
 // Zero denotes an external wrapper with a fixed frame limit (19.2).
-func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {
-	return Recording{}.Translate(program, path, virtualClock, out)
-}
-
 func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {
 	checked, diagnostic := check.AnalyzeForTranslation(program)
 	if diagnostic != nil {
@@ -734,13 +730,37 @@ func (g *generator) paramType(mode lexer.Kind, t check.Type) string {
 	return name
 }
 
+// Keep even uncalled static functions in the stack report.
+const functionPrefix = "static __attribute__((used)) "
+const noinlineAttribute = "__attribute__((noinline)) "
+const noinlinePrefix = functionPrefix + noinlineAttribute
+const constAttribute = "__attribute__((const)) "
+
+// StackRetryDefinition returns the symbol and non-inline definition for a
+// generated function, or an empty symbol if line is not a definition.
+// Declarations end with a semicolon. The caller never marks wrappers of
+// external functions.
+func StackRetryDefinition(line string) (string, string) {
+	tail, ok := strings.CutPrefix(line, functionPrefix)
+	if !ok || !strings.HasSuffix(tail, ") {\n") {
+		return "", line
+	}
+	tail = strings.TrimPrefix(tail, noinlineAttribute)
+	tail = strings.TrimPrefix(tail, constAttribute)
+	tail, inline := strings.CutPrefix(tail, "inline ")
+	head, _, _ := strings.Cut(tail, "(")
+	if inline {
+		line = noinlinePrefix + tail
+	}
+	return head[strings.LastIndexByte(head, ' ')+1:], line
+}
+
 func (g *generator) signature(fn *ast.Function) string {
 	params := "void"
 	if len(fn.Params) != 0 {
 		params = "const " + paramsType(fn.Name.Text) + " *chd_args"
 	}
-	// Keep even uncalled static functions in the stack report.
-	return fmt.Sprintf("static __attribute__((used)) __attribute__((noinline)) %s %s(%s)", g.cType(g.program.Resolve(fn.Result)), user(fn.Name.Text), params)
+	return fmt.Sprintf(noinlinePrefix+"%s %s(%s)", g.cType(g.program.Resolve(fn.Result)), user(fn.Name.Text), params)
 }
 
 func (g *generator) parameterStruct(fn *ast.Function) {
@@ -759,7 +779,7 @@ func (g *generator) functionDecl(fn *ast.Function) {
 }
 
 func (g *generator) externalDecl(e *ast.Extern) {
-	fn := &ast.Function{Name: e.Name, Params: e.Params, Result: e.Result}
+	fn := e.Head()
 	g.parameterStruct(fn)
 	types, args := []string{}, []string{}
 	for _, p := range fn.Params {
@@ -920,8 +940,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 		case *ast.Assign:
 			live := g.live
 			place := g.access(n.Target, "mut")
-			op := n.Op
-			op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
+			op := n.BinaryOp()
 			t := g.program.Expression(n.Target).Type
 			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
 			if n.Op.Kind != "=" {

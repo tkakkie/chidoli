@@ -1,7 +1,11 @@
 // Package ast defines the Chidoli syntax tree.
 package ast
 
-import "github.com/tkakkie/chidoli/compiler/lexer"
+import (
+	"strings"
+
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
 
 type Node interface {
 	Position() lexer.Position
@@ -96,6 +100,10 @@ type Extern struct {
 	Name   lexer.Token
 	Params []Member
 	Result Type
+}
+
+func (e *Extern) Head() *Function {
+	return &Function{Name: e.Name, Params: e.Params, Result: e.Result}
 }
 
 // Member is a parameter or a declared struct field.
@@ -207,6 +215,13 @@ type Assign struct {
 	Target Expr
 	Op     lexer.Token
 	Value  Expr
+}
+
+// BinaryOp returns the underlying operator, with an empty kind for plain assignment.
+func (a *Assign) BinaryOp() lexer.Token {
+	op := a.Op
+	op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
+	return op
 }
 
 type CallStmt struct {
