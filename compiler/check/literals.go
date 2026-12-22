@@ -153,10 +153,13 @@ func (c *checker) literalExpr(e ast.Expr, t *checkedType) expression {
 		for i := len(stack) - 1; i >= 0; i-- {
 			n := stack[i]
 			right := c.literalExpr(n.Right, t)
-			if !left.bad && !right.bad {
+			switch {
+			case !left.bad && !right.bad:
 				left = c.recordBodyExpr(n, c.numericOperator(n.Op, left, right))
-			} else {
+			case left.typ == unknown || right.typ == unknown:
 				left = invalid()
+			default:
+				left = expression{typ: t, bad: true}
 			}
 		}
 		return left
@@ -186,7 +189,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 				help += " or a distinct type of one"
 			}
 			c.error(at, "E4001", "integer literal requires an integer type", help+".")
-			return invalid()
+			return expression{typ: t, bad: true}
 		}
 		bits = magnitude
 		if base.unsigned {
@@ -201,7 +204,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 	case lexer.Float:
 		if base.kind != floatKind {
 			c.error(at, "E4001", "float literal requires a float type", "")
-			return invalid()
+			return expression{typ: t, bad: true}
 		}
 		f := floatLiteralValue(token.Text, base.bits)
 		if negative {

@@ -44,7 +44,11 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 	b := builtin.Lookup(name)
 	conversion := c.conversionType(name)
 	if !userFunction && b.Op == builtin.Unknown && conversion == nil {
-		c.wrongName(n.Callee)
+		if t := namedBuiltinTypes[name]; t.vector() {
+			c.error(n.Callee.Position, "E3005", "name used in the wrong role: "+name, vectorCallHelp(t))
+		} else {
+			c.wrongName(n.Callee)
+		}
 		c.uncheckedArguments(n)
 		return invalid()
 	}
@@ -95,6 +99,29 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 
 func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checkedType) expression {
 	switch entry.Op {
+	case builtin.Dot:
+		a, b := c.argumentPair(n.Args[0], n.Args[1], nil, false)
+		if a.known() && b.known() {
+			if a.typ.vector() {
+				return expression{typ: primitives["f32"]}
+			}
+			c.error(anchor(n.Args[0].Value), "E4001", "dot requires vectors", "")
+		}
+	case builtin.Cross:
+		t := vectors[3]
+		a := c.unmarkedArgument(n.Args[0], t, false)
+		b := c.unmarkedArgument(n.Args[1], t, false)
+		if a.known() && b.known() {
+			return expression{typ: t}
+		}
+	case builtin.Sqrt:
+		arg := c.unmarkedArgument(n.Args[0], want, false)
+		if arg.known() {
+			if arg.typ.kind == floatKind {
+				return expression{typ: arg.typ}
+			}
+			c.error(anchor(n.Args[0].Value), "E4001", "sqrt requires f32 or f64", "")
+		}
 	case builtin.OptionOr:
 		return c.constructor(n.Callee, n.Args, entry, want)
 	case builtin.Print:

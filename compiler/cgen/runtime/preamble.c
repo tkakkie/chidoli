@@ -3,6 +3,7 @@
 #define _DEFAULT_SOURCE 1
 #define _DARWIN_C_SOURCE 1
 #include <errno.h>
+#include <float.h>
 #include <inttypes.h>
 #include <math.h>
 #include <pthread.h>
@@ -33,6 +34,15 @@
 #define chd_stringify(x) chd_stringify_raw(x)
 
 static uint64_t chd_used;
+
+_Static_assert(FLT_EVAL_METHOD == 0, "floating-point expressions use their own precision");
+
+typedef struct chd_vec2 { float x, y; } chd_vec2;
+typedef struct chd_vec3 { float x, y, z; } chd_vec3;
+typedef struct chd_vec4 { float x, y, z, w; } chd_vec4;
+_Static_assert(sizeof(chd_vec2) == 8 && _Alignof(chd_vec2) == 4, "layout of chd_vec2");
+_Static_assert(sizeof(chd_vec3) == 12 && _Alignof(chd_vec3) == 4, "layout of chd_vec3");
+_Static_assert(sizeof(chd_vec4) == 16 && _Alignof(chd_vec4) == 4, "layout of chd_vec4");
 
 typedef struct { const uint8_t *p; int64_t len; } chd_str;
 _Static_assert(sizeof(chd_str) == 16 && _Alignof(chd_str) == 8, "layout of chd_str");

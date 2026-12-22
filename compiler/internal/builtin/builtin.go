@@ -32,6 +32,9 @@ const (
 	Clear
 	CopyString
 	IsUTF8
+	Dot
+	Cross
+	Sqrt
 )
 
 type Param uint8
@@ -98,6 +101,9 @@ var functions = map[string]Function{
 	"clear":          {Op: Clear, Arity: 1, NoResult: true, Params: [2]Param{MutList}},
 	"copy_string":    {Op: CopyString, Arity: 2, Params: [2]Param{MutArena, RefUTF8}},
 	"is_utf8":        {Op: IsUTF8, Arity: 1, Params: [2]Param{RefUTF8}},
+	"dot":            {Op: Dot, Arity: 2},
+	"cross":          {Op: Cross, Arity: 2},
+	"sqrt":           {Op: Sqrt, Arity: 1},
 }
 
 // Lookup returns a function with operation Unknown for an undeclared name.

@@ -237,6 +237,9 @@ func (c *checker) operatorResult(t *checkedType, op lexer.Token, args ...express
 
 func operationExpr(t *checkedType, op lexer.Token, args ...expression) expression {
 	e := computed(t, args, func(v []*value) *value {
+		if t.vector() {
+			return vectorConstant(t, op.Kind, args, v)
+		}
 		left := v[0]
 		if op.Kind == "not" {
 			return &value{boolean: !left.boolean}
@@ -307,13 +310,13 @@ func compare[T int | float64](op lexer.Kind, a, b T) bool {
 func floatOp[T float32 | float64](op lexer.Kind, a, b T) T {
 	switch op {
 	case "+":
-		return a + b
+		return T(a + b)
 	case "-":
-		return a - b
+		return T(a - b)
 	case "*":
-		return a * b
+		return T(a * b)
 	case "/":
-		return a / b
+		return T(a / b)
 	default:
 		panic("unexpected float operator")
 	}

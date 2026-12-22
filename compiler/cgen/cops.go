@@ -107,6 +107,9 @@ func (g *generator) expression(e ast.Expr) string {
 		case "~":
 			return g.storage(at, t, fmt.Sprintf("(%s)(~(uint64_t)%s)", g.cType(t), a))
 		case "-":
+			if t.VectorWidth() != 0 {
+				return g.vectorOperator(n.Op, t, a, "", true, false)
+			}
 			if g.program.Checks(at)&checker.OverflowCheck != 0 {
 				return g.checkedArithmetic(t, at, "SUB", "0", a)
 			}
@@ -127,7 +130,7 @@ func (g *generator) expression(e ast.Expr) string {
 			}
 			n = child
 		}
-		a := g.operand(left, inlineBinaryLiteral(n.Op.Kind))
+		a := g.binaryOperand(n, left)
 		for i := len(stack) - 1; i >= 0; i-- {
 			a = g.binaryExprCode(stack[i], a)
 		}
@@ -153,9 +156,17 @@ func (g *generator) expression(e ast.Expr) string {
 }
 
 func (g *generator) structFields(n *ast.StructLiteral, dest string) {
+	t := g.program.Expression(n).Type
 	for _, field := range n.Fields {
-		g.emit(field.Position(), "%s.%s = %s;", dest, user(field.Name.Text), g.expression(field.Value))
+		g.emit(field.Position(), "%s.%s = %s;", dest, fieldName(t, field.Name.Text), g.expression(field.Value))
 	}
+}
+
+func (g *generator) binaryOperand(n *ast.Binary, e ast.Expr) string {
+	if g.program.Expression(n).Type.VectorWidth() != 0 {
+		return g.expression(e)
+	}
+	return g.operand(e, inlineBinaryLiteral(n.Op.Kind))
 }
 
 func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
@@ -171,8 +182,8 @@ func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
 		g.emit(at, "%s: ;", end)
 		return r
 	}
-	b := g.operand(n.Right, inlineBinaryLiteral(n.Op.Kind))
-	return g.binaryCode(n.Op, g.program.Expression(n.Left).Type, a, b)
+	b := g.binaryOperand(n, n.Right)
+	return g.binaryCode(n.Op, g.program.Expression(n.Left).Type, g.program.Expression(n.Right).Type, a, b)
 }
 
 func (g *generator) literal(at lexer.Position, t checker.Type, token lexer.Token, bits uint64) string {
@@ -263,6 +274,17 @@ descend:
 		case *ast.Field:
 			at = n.Dot
 			base := g.program.Expression(n.Base).Type
+			info := g.program.Expression(n)
+			if info.Swizzle != "" {
+				receiver := designator.String()
+				if g.program.Expression(n.Base).Place {
+					receiver = g.storage(at, base, receiver)
+				}
+				temp := g.swizzleCode(at, info.Type, receiver, info.Swizzle)
+				designator.Reset()
+				designator.WriteString(temp)
+				continue
+			}
 			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind
 			switch base.Kind() {
 			case checker.ArrayKind:
@@ -282,7 +304,7 @@ descend:
 				}
 			case checker.StructKind:
 				designator.WriteString(".")
-				designator.WriteString(user(n.Name.Text))
+				designator.WriteString(fieldName(base, n.Name.Text))
 			default:
 				panic("unexpected field receiver type")
 			}
@@ -378,7 +400,13 @@ func (g *generator) checkedArithmetic(t checker.Type, at lexer.Position, op, a, 
 	return r
 }
 
-func (g *generator) binaryCode(op lexer.Token, t checker.Type, a, b string) string {
+func (g *generator) binaryCode(op lexer.Token, t, right checker.Type, a, b string) string {
+	if t.VectorWidth() != 0 {
+		return g.vectorOperator(op, t, a, b, true, right.VectorWidth() != 0)
+	}
+	if right.VectorWidth() != 0 {
+		return g.vectorOperator(op, right, a, b, false, true)
+	}
 	t = t.Underlying()
 	at := op.Position
 	switch op.Kind {
@@ -533,6 +561,16 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		return g.conversion(t, from, at, args[0])
 	}
 	switch b.Op {
+	case builtin.Dot:
+		return g.dotCode(at, t, g.program.Expression(n.Args[0].Value).Type, args[0], args[1])
+	case builtin.Cross:
+		return g.crossCode(at, t, args[0], args[1])
+	case builtin.Sqrt:
+		name := "sqrt"
+		if t.Bits() == 32 {
+			name = "sqrtf"
+		}
+		return g.storage(at, t, fmt.Sprintf("%s(%s)", name, args[0]))
 	case builtin.Tagged:
 		return g.caseCode(at, t, int(b.Tag), args[0])
 	case builtin.OptionOr:

@@ -13,6 +13,7 @@ type expression struct {
 	global        *ast.Binding
 	local         *local
 	stringElement bool
+	swizzle       string
 	op            *operation
 }
 
@@ -180,6 +181,10 @@ func (c *checker) requireMatch(node ast.Expr, e expression, match int) expressio
 	switch match {
 	case mismatch:
 		c.error(anchor(node), "E4001", "type mismatch", "")
+		if c.literalKind(node) != nonLiteral {
+			e.bad = true
+			return e
+		}
 		return invalid()
 	case undetermined:
 		return expression{typ: unknown}
@@ -402,16 +407,19 @@ func (c *checker) argumentPair(left, right ast.Argument, want *checkedType, copy
 	return a, b
 }
 
-func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, mixed, copyValues bool) expression {
-	firstKnown := a.known()
-	otherWant := want
-	if !firstKnown && (want != nil || mixed) {
-		otherWant = unknown
+func (c *checker) partnerWant(want *checkedType, a expression, mixed bool) *checkedType {
+	if !a.known() && (want != nil || mixed) {
+		return unknown
 	} else if mixed && a.typ.underlying().numeric() {
-		otherWant = a.typ
+		return a.typ
 	}
+	return want
+}
+
+func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, mixed, copyValues bool) expression {
+	otherWant := c.partnerWant(want, a, mixed)
 	b := c.expr(second, otherWant)
-	if firstKnown {
+	if a.known() {
 		b = c.require(second, b, a.typ)
 	}
 	if copyValues {
@@ -454,12 +462,23 @@ func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 			paired = false
 		case "==", "!=", "<", "<=", ">", ">=":
 			leftWant = nil
-		case "+", "-", "*", "/", "%", "&", "|", "^":
+		case "*", "/":
+			leftWant = multiplyWant(want)
+		case "+", "-", "%", "&", "|", "^":
 		default:
 			panic("unexpected binary operator")
 		}
 		if paired && c.literalKind(n.Left) != nonLiteral && c.literalKind(n.Right) == nonLiteral {
 			// Type the nonliteral first. The literal has its own walk.
+			if n.Op.Kind == "*" || n.Op.Kind == "/" {
+				right := c.exprType(n.Right, leftWant)
+				if n.Op.Kind != "/" || !right.typ.vector() {
+					right = c.require(n.Right, right, leftWant)
+				}
+				c.recordBodyExpr(ungroup(n.Right), right)
+				result = c.multiplySecond(n.Op, n.Right, n.Left, right, leftWant, true, true)
+				break
+			}
 			right := c.expr(n.Right, leftWant)
 			left := c.pairSecond(n.Left, leftWant, right, true, false)
 			result = c.numericOperator(n.Op, left, right)
@@ -487,6 +506,8 @@ func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression) expression {
 	op := n.Op
 	switch op.Kind {
+	case "*", "/":
+		return c.multiplySecond(op, n.Left, n.Right, a, multiplyWant(want), c.literalKind(n.Right) != nonLiteral, false)
 	case "and", "or":
 		t := primitives["bool"]
 		b := c.defaultExpr(n.Right, t)
@@ -501,7 +522,7 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 	case "==", "!=", "<", "<=", ">", ">=":
 		want = nil
 		fallthrough
-	case "+", "-", "*", "/", "%", "&", "|", "^":
+	case "+", "-", "%", "&", "|", "^":
 		b := c.pairSecond(n.Right, want, a, (c.literalKind(n.Left) != nonLiteral) != (c.literalKind(n.Right) != nonLiteral), false)
 		return c.numericOperator(op, a, b)
 	default:
@@ -529,6 +550,7 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 	switch op.Kind {
 	case "-", "+", "*", "/":
 		valid = valid && (len(args) != 1 || !t.unsigned)
+		valid = valid || t.vector() && (op.Kind == "-" || op.Kind == "+")
 	case "%", "&", "|", "^", "~":
 		valid = t.integer()
 	case "==", "!=":

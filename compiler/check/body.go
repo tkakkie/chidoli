@@ -221,6 +221,11 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 						}
 					} else {
 						base = c.field(access, base)
+						if target != nil && base.swizzle != "" {
+							c.error(*target, "E5008", "swizzle cannot be used as a target",
+								"A swizzle is a value. Assign the fields one by one.")
+							return invalid()
+						}
 					}
 				case *ast.Index:
 					base = c.index(access, base)
@@ -252,8 +257,9 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 		return c.forbidden(n.Dot)
 	}
 	if !base.known() {
-		if n.Name.Text == "len" {
-			// A length would rule out E5003, even further down the chain (3.7).
+		if n.Name.Text == "len" || vectors[4].swizzle(n.Name.Text) != "" {
+			// An access that might be a length or swizzle cannot establish
+			// that the chain is a place, even if its root is immutable.
 			return invalid()
 		}
 		return base.unknownAccess()
@@ -264,6 +270,9 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	if base.typ.kind == structKind {
 		if field := c.fieldByName[base.typ.record][n.Name.Text]; field != nil {
 			return expression{typ: c.resolveField(field.Type), local: base.local, global: base.global}
+		}
+		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
+			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
 		}
 	}
 	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
@@ -315,10 +324,13 @@ func (c *checker) assignment(n *ast.Assign) {
 		c.shiftAmount(n.Op, n.Value)
 		c.shiftLeft(n.Op, left)
 	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
-		right := c.expr(n.Value, want)
 		op := n.Op
 		op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
-		c.numericOperator(op, left, right)
+		if left.known() && left.typ.vector() && (op.Kind == "*" || op.Kind == "/") {
+			c.multiplySecond(op, n.Target, n.Value, left, nil, false, false)
+		} else {
+			c.numericOperator(op, left, c.expr(n.Value, want))
+		}
 	default:
 		panic("unexpected assignment operator")
 	}

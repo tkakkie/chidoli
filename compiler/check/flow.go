@@ -39,6 +39,7 @@ type bodyExpression struct {
 	place    bool
 	borrowed bool
 	stable   bool
+	swizzle  string
 	number   uint64 // Integer bits or the rounded float encoded as float64.
 }
 
@@ -51,6 +52,7 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	if !c.constantContext() {
 		info := &c.bodyInfo.expressions[node.ExprID()]
 		info.typ, info.place = e.typ, e.place()
+		info.swizzle = e.swizzle
 		info.binding, info.borrowed = nil, false
 		info.stable = e.global != nil
 		if e.local != nil {
