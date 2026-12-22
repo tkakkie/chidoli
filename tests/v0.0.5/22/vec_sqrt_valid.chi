@@ -1,0 +1,70 @@
+// rule: 22.5, 22.1
+// expect: run
+// stdout:
+// 0
+// -0
+// inf
+// nan
+// nan
+// nan
+// 2
+// 1.41421354
+// 1.73205078
+// true
+// 0
+// -0
+// inf
+// nan
+// nan
+// nan
+// 2
+// 1.4142135623730951
+// true
+// end
+fn main() {
+    let tick = clock_ns() + 1
+    let one32 = f32(tick)
+    let one64 = f64(tick)
+
+    let z32: f32 = 0.0 * one32
+    let nz32: f32 = -0.0 * one32
+    let inf32: f32 = 1.0 / z32
+    let nan32: f32 = z32 / z32
+    let sub32: f32 = 1.401298464324817e-45 * one32
+    print(sqrt(z32))
+    print(sqrt(nz32))
+    print(sqrt(inf32))
+    print(sqrt(-inf32))
+    let neg32: f32 = -1.0 * one32
+    print(sqrt(neg32))
+    print(sqrt(nan32))
+    let four32: f32 = 4.0 * one32
+    print(sqrt(four32))
+    // sqrt(2)_f32 = 0x1.6a09e6p+0 = 1.414213538... -> 1.41421354
+    // sqrt(3)_f32 = 0x1.bb67aep+0 = 1.732050776... -> 1.73205078
+    let r2_32: f32 = sqrt(2.0 * one32)
+    let r3_32: f32 = sqrt(3.0 * one32)
+    print(r2_32)
+    print(r3_32)
+    // sqrt(2^-148) = 2^-74 exact in f32.
+    let rs32 = sqrt(sub32 * 2.0)
+    print(rs32 * rs32 == sub32 * 2.0)
+
+    let z64: f64 = 0.0 * one64
+    let nz64: f64 = -0.0 * one64
+    let inf64: f64 = 1.0 / z64
+    let nan64: f64 = z64 / z64
+    let sub64: f64 = 4.9406564584124654e-324 * one64
+    print(sqrt(z64))
+    print(sqrt(nz64))
+    print(sqrt(inf64))
+    print(sqrt(-inf64))
+    print(sqrt(-1.0 * one64))
+    print(sqrt(nan64))
+    print(sqrt(4.0 * one64))
+    // sqrt(2)_f64 = 0x1.6a09e667f3bcdp+0 = 1.41421356237309514... -> 1.4142135623730951
+    print(sqrt(2.0 * one64))
+    // sqrt(2^-1074) = 2^-537 exact in f64.
+    let rs64 = sqrt(sub64)
+    print(rs64 * rs64 == sub64)
+}

@@ -35,6 +35,7 @@ const (
 	opPlaceLen
 	opValLen
 	opValField
+	opSwizzle
 	opCheckValIndexBase
 	opValIndex
 	opNewComposite
@@ -172,7 +173,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		if s.Op == TokEq {
 			l.emit(instr{op: opAssign, tok: TokEq})
 		} else {
-			l.emit(instr{op: opAssign, tok: assignToBinaryOp(s.Op), pos: s.OpPos})
+			l.emit(instr{op: opAssign, tok: assignToBinaryOp(s.Op), pos: s.OpPos, typ2: s.Value.GetType()})
 		}
 	case *CallStmt:
 		l.lowerCall(s.Call)
@@ -367,7 +368,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 				continue
 			}
 			l.lowerExpr(b.Right)
-			l.emit(instr{op: opBinary, tok: b.Op, pos: b.OpPos, typ: b.Left.GetType()})
+			l.emit(instr{op: opBinary, tok: b.Op, pos: b.OpPos, typ: b.Left.GetType(), typ2: b.Right.GetType()})
 		}
 	case *FieldExpr:
 		if x.IsLen {
@@ -378,6 +379,20 @@ func (l *lowerer) lowerExpr(e Expr) {
 				l.lowerExpr(x.Base)
 				l.emit(instr{op: opValLen, typ: x.Base.GetType()})
 			}
+			return
+		}
+		if x.IsSwizzle {
+			if isPlace(x.Base, l.placeVisits) {
+				l.lowerPlace(x.Base)
+				l.emit(instr{op: opReadPlace})
+			} else {
+				l.lowerExpr(x.Base)
+			}
+			packed := 0
+			for i := range x.SwizzleLen {
+				packed |= int(x.Swizzle[i]) << (i * 2)
+			}
+			l.emit(instr{op: opSwizzle, typ: x.Typ, arg: packed, arg2: x.SwizzleLen})
 			return
 		}
 		if isPlace(x.Base, l.placeVisits) {

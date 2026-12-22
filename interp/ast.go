@@ -293,6 +293,9 @@ type FieldExpr struct {
 	Typ        *Type
 	IsLen      bool
 	IsRows     bool
+	IsSwizzle  bool
+	Swizzle    [4]uint8
+	SwizzleLen int
 	FieldIdx   int
 	placeState uint8
 }
@@ -344,6 +347,9 @@ const (
 	CallSet
 	CallRemove
 	CallHandleAt
+	CallDot
+	CallCross
+	CallSqrt
 	callKindEnd
 )
 

@@ -203,6 +203,9 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if sd, ok := c.structs[t.Name]; ok {
 			return c.resolveStruct(sd)
 		}
+		if vt := VectorType(t.Name); vt != nil {
+			return vt
+		}
 		if ud, ok := c.unions[t.Name]; ok {
 			return c.resolveUnion(ud)
 		}
@@ -462,6 +465,8 @@ func (c *checker) checkStmt(st Stmt) {
 		c.checkAssignTargetLocalMutable(s.Target, s.Op)
 		if s.Op == TokShlEq || s.Op == TokShrEq {
 			c.checkDefaultExpected(s.Value, TypeU32)
+		} else if tTyp.IsVector() && (s.Op == TokStarEq || s.Op == TokSlashEq) {
+			c.checkExpr(s.Value, TypeF32)
 		} else {
 			vTyp := c.checkExprAllowRows(s.Value, tTyp)
 			if vTyp != nil && vTyp.Kind == TyPoolRows {
@@ -852,7 +857,16 @@ func (c *checker) checkBinaryExpr(x *BinaryExpr, expected *Type) *Type {
 			leftExp = nil
 		case TokShl, TokShr:
 			leftExp = exp
-		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+		case TokStar, TokSlash:
+			if c.isLiteralExpr(b.Left) {
+				goto doneSpine
+			}
+			if exp != nil && exp.IsVector() {
+				leftExp = nil
+			} else {
+				leftExp = exp
+			}
+		case TokPlus, TokMinus, TokPercent, TokAmp, TokPipe, TokCaret:
 			if c.isLiteralExpr(b.Left) {
 				goto doneSpine
 			}
@@ -871,7 +885,10 @@ doneSpine:
 			c.checkPair(x.Left, x.Right, nil)
 			x.Typ = TypeBool
 			return TypeBool
-		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+		case TokStar, TokSlash:
+			x.Typ = c.checkMulDiv(x, expected)
+			return x.Typ
+		case TokPlus, TokMinus, TokPercent, TokAmp, TokPipe, TokCaret:
 			x.Typ = c.checkPair(x.Left, x.Right, expected)
 			return x.Typ
 		default:
@@ -898,7 +915,27 @@ doneSpine:
 		case TokShl, TokShr:
 			b.Typ = lt
 			c.checkDefaultExpected(b.Right, TypeU32)
-		case TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret:
+		case TokStar, TokSlash:
+			opExp := bExp
+			if opExp != nil && opExp.IsVector() {
+				opExp = nil
+			}
+			if lt.IsVector() {
+				c.checkExpr(b.Right, TypeF32)
+				b.Typ = lt
+			} else if c.isLiteralExpr(b.Right) {
+				c.checkExpr(b.Right, lt)
+				b.Typ = lt
+			} else {
+				rt := c.checkExpr(b.Right, opExp)
+				if rt.IsVector() && b.Op == TokStar {
+					b.Typ = rt
+					lt = rt
+				} else {
+					b.Typ = lt
+				}
+			}
+		case TokPlus, TokMinus, TokPercent, TokAmp, TokPipe, TokCaret:
 			if c.isLiteralExpr(b.Right) {
 				c.checkExpr(b.Right, lt)
 			} else {
@@ -908,6 +945,42 @@ doneSpine:
 		default:
 			panic(fmt.Sprintf("unexpected binary op: %d", b.Op))
 		}
+	}
+	return lt
+}
+
+func (c *checker) checkMulDiv(b *BinaryExpr, expected *Type) *Type {
+	opExp := expected
+	if opExp != nil && opExp.IsVector() {
+		opExp = nil
+	}
+	lLit, rLit := c.isLiteralExpr(b.Left), c.isLiteralExpr(b.Right)
+	if !lLit && rLit {
+		lt := c.checkExpr(b.Left, opExp)
+		if lt.IsVector() {
+			c.checkExpr(b.Right, TypeF32)
+		} else {
+			c.checkExpr(b.Right, lt)
+		}
+		return lt
+	}
+	if lLit && !rLit {
+		rt := c.checkExpr(b.Right, opExp)
+		if rt.IsVector() && b.Op == TokStar {
+			c.checkExpr(b.Left, TypeF32)
+		} else {
+			c.checkExpr(b.Left, rt)
+		}
+		return rt
+	}
+	lt := c.checkExpr(b.Left, opExp)
+	if lt.IsVector() {
+		c.checkExpr(b.Right, TypeF32)
+		return lt
+	}
+	rt := c.checkExpr(b.Right, opExp)
+	if rt.IsVector() && b.Op == TokStar {
+		return rt
 	}
 	return lt
 }
@@ -991,6 +1064,12 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		}
 		idx := bt.FieldIndex(x.Field)
 		if idx < 0 {
+			if bt.IsVector() {
+				if sw, n, ok := parseSwizzle(bt, x.Field); ok {
+					x.IsSwizzle, x.Swizzle, x.SwizzleLen, x.Typ = true, sw, n, VectorTypeOfLen(n)
+					return x.Typ
+				}
+			}
 			failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
 		}
 		x.FieldIdx, x.Typ = idx, bt.Fields[idx].Type
@@ -1010,11 +1089,14 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *CallExpr:
 		return c.checkCall(x, expected)
 	case *StructLitExpr:
-		sd, ok := c.structs[x.Name]
-		if !ok {
+		var st *Type
+		if sd, ok := c.structs[x.Name]; ok {
+			st = c.resolveStruct(sd)
+		} else if vt := VectorType(x.Name); vt != nil {
+			st = vt
+		} else {
 			failf("E3001: unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
 		}
-		st := c.resolveStruct(sd)
 		if len(x.Fields) != len(st.Fields) {
 			failf("E4008: struct literal %q field count mismatch at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
 		}
@@ -1422,10 +1504,57 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		}
 		c.checkDefaultExpected(args[1], TypeI64)
 		call.Typ = NewHandleType(pt.Elem)
+	case CallDot:
+		vt := c.checkPair(args[0], args[1], nil)
+		if !vt.IsVector() {
+			pos := exprPos(args[0])
+			failf("E4001: dot() requires vector arguments at %d:%d", pos.Line, pos.Col)
+		}
+		call.Typ = TypeF32
+	case CallCross:
+		c.checkExpr(args[0], TypeVec3)
+		c.checkExpr(args[1], TypeVec3)
+		call.Typ = TypeVec3
+	case CallSqrt:
+		t := c.checkExpr(args[0], expected)
+		if t.Kind != TyF32 && t.Kind != TyF64 {
+			pos := exprPos(args[0])
+			failf("E4001: sqrt() requires f32 or f64 at %d:%d", pos.Line, pos.Col)
+		}
+		call.Typ = t
 	default:
 		panic(fmt.Sprintf("unexpected built-in CallKind: %d", kind))
 	}
 	return call.Typ
+}
+
+func parseSwizzle(bt *Type, name string) ([4]uint8, int, bool) {
+	n := len(name)
+	if n < 2 || n > 4 {
+		return [4]uint8{}, 0, false
+	}
+	var out [4]uint8
+	maxIdx := len(bt.Fields)
+	for i := range n {
+		var idx int
+		switch name[i] {
+		case 'x':
+			idx = 0
+		case 'y':
+			idx = 1
+		case 'z':
+			idx = 2
+		case 'w':
+			idx = 3
+		default:
+			return [4]uint8{}, 0, false
+		}
+		if idx >= maxIdx {
+			return [4]uint8{}, 0, false
+		}
+		out[i] = uint8(idx)
+	}
+	return out, n, true
 }
 
 func isPlace(e Expr, visits *uint64) bool {
@@ -1446,7 +1575,7 @@ func isPlace(e Expr, visits *uint64) bool {
 		if x.placeState != memoUnknown {
 			return x.placeState == memoTrue
 		}
-		res := !x.IsLen && isPlace(x.Base, visits)
+		res := !x.IsLen && !x.IsSwizzle && isPlace(x.Base, visits)
 		x.placeState = boolToMemo(res)
 		return res
 	case *IndexExpr:
