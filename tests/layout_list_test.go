@@ -8,6 +8,47 @@ import (
 	"testing"
 )
 
+type layoutListCase struct {
+	name string
+	file string   // relative path to write and pass; default "a.chi"
+	args []string // arguments after "check"; default ["--layout", file]
+	src  string
+	want string
+}
+
+func runLayoutListCases(t *testing.T, runner testRunner, listed bool, cases []layoutListCase) {
+	t.Helper()
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			file := tc.file
+			if file == "" {
+				file = "a.chi"
+			}
+			fullPath := filepath.Join(dir, filepath.FromSlash(file))
+			if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+				t.Fatalf("creating dir for %s: %v", file, err)
+			}
+			writeCLIFile(t, fullPath, tc.src)
+			args := tc.args
+			if args == nil {
+				args = []string{"--layout", file}
+			}
+			cmdArgs := append([]string{"check"}, args...)
+			res := runner.execCmd(dir, runner.bin, cmdArgs...)
+			failListed(t, listed, runner.checkExecOK(res, 0, strings.Join(cmdArgs, " "), &tc.want))
+			if res.stderr != "" {
+				failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &tc.want)))
+			}
+			if res.stdout != tc.want {
+				failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &tc.want)))
+			}
+		})
+	}
+}
+
 // TestCompilerLayoutList checks rule 12.11 (and 12.2, 5.5, 5.11) on the exact
 // standard output of `chidoli check --layout` for structs, unions, pool structs,
 // ordering with copies and `--checks`, and CLI/compile errors.
@@ -17,12 +58,7 @@ func TestCompilerLayoutList(t *testing.T) {
 		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
 	})
 
-	cases := []struct {
-		name string
-		args []string // flags before "a.chi"; default ["--layout"]
-		src  string
-		want string
-	}{
+	cases := []layoutListCase{
 		{
 			// Rule 12.11, 5.5: struct with one field.
 			name: "rule_12_11/struct_one_field",
@@ -214,13 +250,32 @@ func TestCompilerLayoutList(t *testing.T) {
 				"a.chi:9:5:   field scores: offset 56, size 40\n",
 		},
 		{
+			// Rule 12.7, 12.11: without flags, only the copy lines are written (no layout or checks).
+			name: "rule_12_11/order_without_flags",
+			args: []string{"a.chi"},
+			src:  orderTestSrc,
+			want: "a.chi:2:19: copy of 8 bytes\n" +
+				"a.chi:11:13: copy of 8 bytes\n" +
+				"a.chi:35:13: copy of 3 bytes\n",
+		},
+		{
+			// Rule 12.10, 12.11: with --checks alone, only copies and checks are written (no layout).
+			name: "rule_12_11/order_with_checks_only",
+			args: []string{"--checks", "a.chi"},
+			src:  orderTestSrc,
+			want: "a.chi:2:19: copy of 8 bytes\n" +
+				"a.chi:11:13: copy of 8 bytes\n" +
+				"a.chi:13:35: bounds check\n" +
+				"a.chi:35:13: copy of 3 bytes\n" +
+				"a.chi:36:14: overflow check\n",
+		},
+		{
 			// Rule 12.11, 12.7: declarations after use, union before and after struct,
 			// copies before, between and after groups, ordered by first line.
 			// Third: tag 4 + u8 at 4 -> size 8, align 4, padding 3.
 			// Second: a: i32 (0..4), t: Third (4..12) -> size 12, align 4, padding 0.
 			// First: tag 4 + Second at 4 (size 12, align 4) -> size 16, align 4, padding 0.
 			name: "rule_12_11/order_with_copies",
-			args: []string{"--layout"},
 			src:  orderTestSrc,
 			want: "a.chi:2:19: copy of 8 bytes\n" +
 				"a.chi:4:7: union First: size 16, alignment 4, padding 0\n" +
@@ -238,16 +293,46 @@ func TestCompilerLayoutList(t *testing.T) {
 		{
 			// Rule 12.11, 12.10: same program with --checks --layout.
 			name: "rule_12_11/order_with_checks_then_layout",
-			args: []string{"--checks", "--layout"},
+			args: []string{"--checks", "--layout", "a.chi"},
 			src:  orderTestSrc,
 			want: orderWithChecksWant,
 		},
 		{
 			// Rule 12.11, 12.10: same program with --layout --checks.
 			name: "rule_12_11/order_with_layout_then_checks",
-			args: []string{"--layout", "--checks"},
+			args: []string{"--layout", "--checks", "a.chi"},
 			src:  orderTestSrc,
 			want: orderWithChecksWant,
+		},
+		{
+			// Rule 12.2, 12.11: option given after the file name.
+			// Pair: a (0..1), 3 pad, b (4..8) -> size 8, align 4, padding 3.
+			name: "rule_12_2/option_after_file",
+			args: []string{"a.chi", "--layout"},
+			src: "struct Pair {\n" +
+				"    a: u8\n" +
+				"    b: i32\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Pair: size 8, alignment 4, padding 3\n" +
+				"a.chi:2:5:   field a: offset 0, size 1\n" +
+				"a.chi:3:5:   field b: offset 4, size 4\n",
+		},
+		{
+			// Rule 12.11: file named by a path with a directory; lines start with the given path.
+			// Pair: a (0..1), 3 pad, b (4..8) -> size 8, align 4, padding 3.
+			name: "rule_12_11/path_with_directory",
+			file: "sub/a.chi",
+			src: "struct Pair {\n" +
+				"    a: u8\n" +
+				"    b: i32\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "sub/a.chi:1:8: struct Pair: size 8, alignment 4, padding 3\n" +
+				"sub/a.chi:2:5:   field a: offset 0, size 1\n" +
+				"sub/a.chi:3:5:   field b: offset 4, size 4\n",
 		},
 		{
 			// Rule 12.11, 12.7: uncalled functions and unused types still count.
@@ -300,29 +385,7 @@ func TestCompilerLayoutList(t *testing.T) {
 		},
 	}
 
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			writeCLIFile(t, filepath.Join(dir, "a.chi"), tc.src)
-			flags := tc.args
-			if len(flags) == 0 {
-				flags = []string{"--layout"}
-			}
-			cmdArgs := append([]string{"check"}, append(flags, "a.chi")...)
-			res := runner.execCmd(dir, runner.bin, cmdArgs...)
-			if err := runner.checkExecOK(res, 0, strings.Join(cmdArgs, " "), nil); err != nil {
-				t.Fatal(err)
-			}
-			if res.stdout != tc.want {
-				t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, tc.want)
-			}
-			if res.stderr != "" {
-				t.Fatalf("stderr = %q, want none", res.stderr)
-			}
-		})
-	}
+	runLayoutListCases(t, runner, true, cases)
 
 	// Rule 12.11, 12.7: a program with a compile error writes nothing to stdout and exits 1.
 	t.Run("rule_12_11/compile_error_no_stdout", func(t *testing.T) {
@@ -372,6 +435,22 @@ func TestCompilerLayoutList(t *testing.T) {
 			}
 			if res.stdout != "" {
 				t.Fatalf("stdout = %q, want empty", res.stdout)
+			}
+			if strings.TrimSpace(res.stderr) == "" {
+				t.Fatalf("stderr = %q, want non-empty usage error", res.stderr)
+			}
+			if tc.args[0] == "build" {
+				entries, err := os.ReadDir(dir)
+				if err != nil {
+					t.Fatalf("reading dir: %v", err)
+				}
+				if len(entries) != 1 || entries[0].Name() != "a.chi" {
+					names := make([]string, len(entries))
+					for i, e := range entries {
+						names[i] = e.Name()
+					}
+					t.Fatalf("dir entries after build --layout = %v, want [a.chi]", names)
+				}
 			}
 		})
 	}
@@ -430,10 +509,11 @@ const orderWithChecksWant = "a.chi:2:19: copy of 8 bytes\n" +
 	"a.chi:35:13: copy of 3 bytes\n" +
 	"a.chi:36:14: overflow check\n"
 
-// setupLayoutColumnsTest builds the compiler for column array layout tests.
-// It skips until compiler/conformance.txt lists a program below v0.0.5/21/,
+// setupLayoutSectionTest builds the compiler for layout tests that depend on a
+// v0.0.5 section (e.g. "21" for column arrays, "22" for vectors). It skips
+// until compiler/conformance.txt lists a program below v0.0.5/<section>/,
 // unless CHIDOLI_ALL=1 is set.
-func setupLayoutColumnsTest(t *testing.T) (testRunner, bool) {
+func setupLayoutSectionTest(t *testing.T, section string) (testRunner, bool) {
 	t.Helper()
 	const (
 		cmdDir   = "../compiler/cmd/chidoli"
@@ -450,27 +530,22 @@ func setupLayoutColumnsTest(t *testing.T) (testRunner, bool) {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 
-	listed := anySectionTestListed(allTests, required, []string{"v0.0.5"}, "21")
+	listed := anySectionTestListed(allTests, required, []string{"v0.0.5"}, section)
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
-		t.Skipf("no test of v0.0.5/21/ listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("no test of v0.0.5/%s/ listed in %s; set CHIDOLI_ALL=1 to run", section, listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
 	return testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}, listed
 }
 
-// TestCompilerLayoutListColumns checks rule 12.11 (and 21.1, 21.2, 22.2) on the
+// TestCompilerLayoutListColumns checks rule 12.11 (and 21.1, 21.2) on the
 // exact standard output of `chidoli check --layout` for column array types.
 func TestCompilerLayoutListColumns(t *testing.T) {
-	runner, listed := setupLayoutColumnsTest(t)
+	runner, listed := setupLayoutSectionTest(t, "21")
 
-	cases := []struct {
-		name string
-		args []string // flags before "a.chi"; default ["--layout"]
-		src  string
-		want string
-	}{
+	cases := []layoutListCase{
 		{
 			// Rule 12.11: the example of 12.11.
 			// Tile: kind (0..1), 3 pad, height (4..8) -> size 8, align 4, padding 3.
@@ -658,6 +733,107 @@ func TestCompilerLayoutListColumns(t *testing.T) {
 				"a.chi:7:12:   column b: offset 4, size 8\n",
 		},
 		{
+			// Rule 12.11: first `soa` of a type is in main's body, before a later struct
+			// field and a later function signature that name the same type.
+			// Spot: a (0..1), 3 pad, b (4..8) -> size 8, align 4, padding 3.
+			// soa [3]Spot: a [3]u8 (0..3), 1 pad, b [3]i32 (4..16) -> size 16, align 4, padding 1.
+			// Holder: items (0..16) -> size 16, align 4, padding 0.
+			name: "rule_12_11/soa_first_in_main_body",
+			src: "struct Spot {\n" +
+				"    a: u8\n" +
+				"    b: i32\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let xs: soa [3]Spot = zeroed()\n" +
+				"    print(xs.len)\n" +
+				"}\n" +
+				"\n" +
+				"struct Holder {\n" +
+				"    items: soa [3]Spot\n" +
+				"}\n" +
+				"\n" +
+				"fn later(a: ref soa [3]Spot) -> soa [3]Spot {\n" +
+				"    return zeroed()\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Spot: size 8, alignment 4, padding 3\n" +
+				"a.chi:2:5:   field a: offset 0, size 1\n" +
+				"a.chi:3:5:   field b: offset 4, size 4\n" +
+				"a.chi:7:13: soa [3]Spot: size 16, alignment 4, padding 1\n" +
+				"a.chi:7:13:   column a: offset 0, size 3\n" +
+				"a.chi:7:13:   column b: offset 4, size 12\n" +
+				"a.chi:11:8: struct Holder: size 16, alignment 4, padding 0\n" +
+				"a.chi:12:5:   field items: offset 0, size 16\n",
+		},
+		{
+			// Rule 12.11, 5.10, 21.1, 21.2: column array types of distinct lengths named in
+			// a global constant, a union payload, slice and List parameters, Pool and Handle
+			// parameters, Option, and both sides of Result.
+			// Tag: k (0..1), 1 pad, v (2..4) -> size 4, align 2, padding 1.
+			// soa [N]Tag: k [N]u8 at 0 (size N), v [N]i16 at round_up(N, 2) (size 2N),
+			// align 2, size = round_up(N, 2) + 2N, padding = round_up(N, 2) - N:
+			//   N=1: size 4, pad 1;  N=2: size 6, pad 0;  N=3: size 10, pad 1;
+			//   N=4: size 12, pad 0; N=5: size 16, pad 1; N=6: size 18, pad 0;
+			//   N=7: size 22, pad 1; N=8: size 24, pad 0; N=9: size 28, pad 1.
+			// Bag: tag 4, Pack (soa [2]Tag, size 6, align 2) at 4, 2 trailing pad
+			// -> size 12, align 4, padding = 12 - 4 - 6 = 2.
+			name: "rule_12_11/soa_in_further_positions",
+			src: "struct Tag {\n" +
+				"    k: u8\n" +
+				"    v: i16\n" +
+				"}\n" +
+				"\n" +
+				"let g: soa [1]Tag = zeroed()\n" +
+				"\n" +
+				"union Bag {\n" +
+				"    Empty\n" +
+				"    Pack(soa [2]Tag)\n" +
+				"}\n" +
+				"\n" +
+				"fn take_views(xs: ref []soa [3]Tag, ys: ref List[soa [4]Tag]) {}\n" +
+				"\n" +
+				"fn take_pool(p: ref Pool[soa [5]Tag], h: Handle[soa [6]Tag]) {}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let o: Option[soa [7]Tag] = None\n" +
+				"    let r: Result[soa [8]Tag, soa [9]Tag] = Ok(zeroed())\n" +
+				"    print(g.len)\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Tag: size 4, alignment 2, padding 1\n" +
+				"a.chi:2:5:   field k: offset 0, size 1\n" +
+				"a.chi:3:5:   field v: offset 2, size 2\n" +
+				"a.chi:6:8: soa [1]Tag: size 4, alignment 2, padding 1\n" +
+				"a.chi:6:8:   column k: offset 0, size 1\n" +
+				"a.chi:6:8:   column v: offset 2, size 2\n" +
+				"a.chi:8:7: union Bag: size 12, alignment 4, padding 2\n" +
+				"a.chi:9:5:   case Empty: no payload\n" +
+				"a.chi:10:5:   case Pack: offset 4, size 6\n" +
+				"a.chi:10:10: soa [2]Tag: size 6, alignment 2, padding 0\n" +
+				"a.chi:10:10:   column k: offset 0, size 2\n" +
+				"a.chi:10:10:   column v: offset 2, size 4\n" +
+				"a.chi:13:25: soa [3]Tag: size 10, alignment 2, padding 1\n" +
+				"a.chi:13:25:   column k: offset 0, size 3\n" +
+				"a.chi:13:25:   column v: offset 4, size 6\n" +
+				"a.chi:13:50: soa [4]Tag: size 12, alignment 2, padding 0\n" +
+				"a.chi:13:50:   column k: offset 0, size 4\n" +
+				"a.chi:13:50:   column v: offset 4, size 8\n" +
+				"a.chi:15:26: soa [5]Tag: size 16, alignment 2, padding 1\n" +
+				"a.chi:15:26:   column k: offset 0, size 5\n" +
+				"a.chi:15:26:   column v: offset 6, size 10\n" +
+				"a.chi:15:49: soa [6]Tag: size 18, alignment 2, padding 0\n" +
+				"a.chi:15:49:   column k: offset 0, size 6\n" +
+				"a.chi:15:49:   column v: offset 6, size 12\n" +
+				"a.chi:18:19: soa [7]Tag: size 22, alignment 2, padding 1\n" +
+				"a.chi:18:19:   column k: offset 0, size 7\n" +
+				"a.chi:18:19:   column v: offset 8, size 14\n" +
+				"a.chi:19:19: soa [8]Tag: size 24, alignment 2, padding 0\n" +
+				"a.chi:19:19:   column k: offset 0, size 8\n" +
+				"a.chi:19:19:   column v: offset 8, size 16\n" +
+				"a.chi:19:31: soa [9]Tag: size 28, alignment 2, padding 1\n" +
+				"a.chi:19:31:   column k: offset 0, size 9\n" +
+				"a.chi:19:31:   column v: offset 10, size 18\n",
+		},
+		{
 			// Rule 12.11, 22.2: soa [4]Vec2 in a program that declares no struct.
 			// Vec2 has x: f32, y: f32 -> column x [4]f32 (0..16), column y [4]f32 (16..32),
 			// size 32, align 4, padding 0.
@@ -669,16 +845,6 @@ func TestCompilerLayoutListColumns(t *testing.T) {
 			want: "a.chi:2:14: soa [4]Vec2: size 32, alignment 4, padding 0\n" +
 				"a.chi:2:14:   column x: offset 0, size 16\n" +
 				"a.chi:2:14:   column y: offset 16, size 16\n",
-		},
-		{
-			// Rule 12.11, 22.2: no struct, no union, no column array -> empty stdout,
-			// even when a predeclared vector type (Vec2) is used.
-			name: "rule_12_11/no_declared_types_with_vec2",
-			src: "fn main() {\n" +
-				"    let v = Vec2{x: 1.0, y: 2.0}\n" +
-				"    print(v.x)\n" +
-				"}\n",
-			want: "",
 		},
 		{
 			// Rule 12.11, 21.2: a column array inside an array type, and one that is a column of another.
@@ -732,7 +898,7 @@ func TestCompilerLayoutListColumns(t *testing.T) {
 			// soa [2]First: a [2]u8 (0..2), 2 pad, b [2]i32 (4..12) -> size 12, align 4, padding 2.
 			// Last: v (0..8) -> size 8, align 8, padding 0.
 			name: "rule_12_11/soa_order_with_groups_copies_checks",
-			args: []string{"--layout", "--checks"},
+			args: []string{"--layout", "--checks", "a.chi"},
 			src: "struct First {\n" +
 				"    a: u8\n" +
 				"    b: i32\n" +
@@ -765,25 +931,26 @@ func TestCompilerLayoutListColumns(t *testing.T) {
 		},
 	}
 
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			writeCLIFile(t, filepath.Join(dir, "a.chi"), tc.src)
-			flags := tc.args
-			if len(flags) == 0 {
-				flags = []string{"--layout"}
-			}
-			cmdArgs := append([]string{"check"}, append(flags, "a.chi")...)
-			res := runner.execCmd(dir, runner.bin, cmdArgs...)
-			failListed(t, listed, runner.checkExecOK(res, 0, strings.Join(cmdArgs, " "), &tc.want))
-			if res.stderr != "" {
-				failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &tc.want)))
-			}
-			if res.stdout != tc.want {
-				failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &tc.want)))
-			}
-		})
+	runLayoutListCases(t, runner, listed, cases)
+}
+
+// TestCompilerLayoutListVectors checks rule 12.11 (and 22.2) on `chidoli check --layout`
+// for predeclared vector types.
+func TestCompilerLayoutListVectors(t *testing.T) {
+	runner, listed := setupLayoutSectionTest(t, "22")
+
+	cases := []layoutListCase{
+		{
+			// Rule 12.11, 22.2: no struct, no union, no column array -> empty stdout,
+			// even when a predeclared vector type (Vec2) is used.
+			name: "rule_12_11/no_declared_types_with_vec2",
+			src: "fn main() {\n" +
+				"    let v = Vec2{x: 1.0, y: 2.0}\n" +
+				"    print(v.x)\n" +
+				"}\n",
+			want: "",
+		},
 	}
+
+	runLayoutListCases(t, runner, listed, cases)
 }
