@@ -45,8 +45,9 @@ within a declaration one is chosen by phase and then as below:
    E4019), E5003, E5010, E5012, E5008 for `.len` and swizzles, E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E5009, E5011, E4019.
-   This phase runs only on a program with no error in the earlier phases.
-7. The limit on columns of 12.6. This phase, too, runs only on a program with no error in the earlier phases.
+7. The limit on columns of 12.6.
+
+Phases 6 and 7 run only on a program with no error in the earlier phases.
 
 In phases 4 and 5, any one error of the earliest phase in which the declaration has one may be
 reported. In the other phases, the error whose anchor comes first (by line, then column) is

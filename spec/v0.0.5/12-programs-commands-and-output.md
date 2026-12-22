@@ -185,9 +185,8 @@ declares, also if `N` is 0. The types count in the order of the positions where 
 Column slice types do not count.
 
 Accepted: an identifier of 255 characters. Rejected (E9001, at its first
-character): an identifier of 256 characters. With a struct `Wide` of 65,536 fields, accepted: a program that names `soa [1]Wide`,
-`soa [2]Wide`, `soa [3]Wide` and `soa [4]Wide`, each as often as it likes. Rejected: one that then names `soa [5]Wide` (E9001, at the
-first `soa` of this type).
+character): an identifier of 256 characters. With a struct `Wide` of 65,536 fields, accepted: `soa [1]Wide` to `soa [4]Wide`,
+each named any number of times. Rejected: `soa [5]Wide` named after them (E9001, at its first `soa`).
 
 With these limits, constant evaluation, type sizes and frame costs are
 computed in time and memory linear in the source size. The compiler's own
