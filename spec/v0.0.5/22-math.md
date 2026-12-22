@@ -158,7 +158,7 @@ changes:
   vector type, the vector is then E4001 at its first token,
   as an operand typed second that differs from it.
 - A vector typed second after a vector, and a vector as the right operand of `/`,
-  is E4002 at the operator. It is not checked against its expected type, neither
+  are E4002 at the operator. Such a vector is not checked against its expected type, neither
   the `f32` above nor that of the whole. This is about the operand itself,
   parentheses aside: a part of it to which 6.2 or 22.5 passes the expected type is
   checked, and if that part is E4001, as `b` in `a * -b`, the operand has an error.
@@ -166,7 +166,7 @@ changes:
   yet when the E4002 is found has an unknown expected type, so `1 / a` is E4002 only.
 
 In `a *= s` and `a /= s`, the place `a` is the operand typed first. A place `s` whose
-type is no vector type makes no vector operator: `s *= a` and `s /= a` are E4001 at `a` (7.3).
+type is not a vector type makes no vector operator: `s *= a` and `s /= a` are E4001 at `a` (7.3).
 
 Accepted, with `a: Vec2` and `s: f32`: `a * 2.0`, `-0.5 * a`, `a / sqrt(2.0)`, `s * a`,
 `let v: Vec2 = s * a`.
