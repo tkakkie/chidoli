@@ -184,7 +184,7 @@ sections 14.7 and 14.9 not replicated in C:
 
 - Frame-size flags (`-fstack-usage`, `-mno-red-zone`,
   `-fno-optimize-sibling-calls`, `-fstack-clash-protection`) are omitted.
-- Chidoli installs a 256 MiB + 1 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
+- Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C marks the timed helpers of `slices`, `handles`,
   and `particles_columns` `__attribute__((noinline))` with the same `chd_used`
   stack-budget check (11.3, 14.7); other workloads call no user function when
