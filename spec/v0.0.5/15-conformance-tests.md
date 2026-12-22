@@ -165,7 +165,7 @@ is accepted ("success" tests catch rules that are too strict).
 - Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
   ties where an operation, conversion or literal can have them; `sqrt` at run time, and E7002 for it in a constant
   expression; `a * b + c` and regrouped sums giving the results of rounding each step; `x / s` where it differs from
-  `x * (1.0 / s)`, for scalars and vectors; `x + 0.0`, `x * 0.0` and `x - x`; the sign of zero of every operation,
+  `x * (1.0 / s)`, for scalars of both types and for vectors, whose divisor is an `f32`; `x + 0.0`, `x * 0.0` and `x - x`; the sign of zero of every operation,
   conversion and folded literal; results just at and just above the largest finite value; subnormal operands and results;
   NaN and infinities in every operator and comparison.
 - Vectors (22.2 to 22.6): every operator for each vector type, the scalar on either side, compound assignments, whose place is
