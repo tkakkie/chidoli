@@ -631,7 +631,7 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 	// Reserve the name on entry and emit its definition after its children.
 	add := func(t check.Type, v check.Constant, place string, out []byte) []byte {
 		if scalarConstant(t) {
-			return fmt.Appendf(out, "%s = %s;\n", place, g.formatScalarConstant(t, v))
+			return fmt.Appendf(out, "%s\n", cLvalue(place).store(g.formatScalarConstant(t, v)))
 		}
 		if v.IsZero() {
 			return out
@@ -646,7 +646,7 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 			}
 			stack = append(stack, f)
 		}
-		return fmt.Appendf(out, "%s(&%s);\n", name, place)
+		return fmt.Appendf(out, "%s(%s);\n", name, cLvalue(place).address())
 	}
 	g.globalInit.Write(add(t, v, place, nil))
 	for len(stack) != 0 {
@@ -664,7 +664,8 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 			stack[i].body = body
 		case t.Kind() == check.ArrayKind && v.Repeated() != (check.Constant{}):
 			body := add(t.Elem(), v.Repeated(), "chd_out->e[0]", f.body)
-			stack[i].body = fmt.Appendf(body, "for (size_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) chd_out->e[chdt_0] = chd_out->e[0];\n", t.Length())
+			store := cLvalue("chd_out->e[chdt_0]").store(cLvalue("chd_out->e[0]").load())
+			stack[i].body = fmt.Appendf(body, "for (size_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) %s\n", t.Length(), store)
 		case t.Kind() == check.ArrayKind:
 			body := add(t.Elem(), v.Element(next), fmt.Sprintf("chd_out->e[%d]", next), f.body)
 			stack[i].body = body
@@ -899,15 +900,15 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 					// and each component needs only its own old value.
 					g.vectorUpdates[width] = g.cType(t)
 					update := fmt.Sprintf("chd_vec_update%d", width)
-					g.emit(n.Op.Position, "%s = %s;", update, place)
+					g.emit(n.Op.Position, "%s", cLvalue(update).store(place.load()))
 					g.vectorComponents(op, t, update, update, right, true, rightType.VectorWidth() != 0)
 					right = update
 				} else {
-					left := g.storage(n.Op.Position, t, place)
+					left := g.storage(n.Op.Position, t, place.load())
 					right = g.binaryCode(op, t, rightType, left, right)
 				}
 			}
-			g.emit(at, "%s = %s;", place, right)
+			g.emit(at, "%s", place.store(right))
 			g.live = live
 		case *ast.CallStmt:
 			g.callCode(n.Call, check.Type{})

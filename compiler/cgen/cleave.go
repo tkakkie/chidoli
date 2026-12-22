@@ -1,7 +1,6 @@
 package cgen
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 
@@ -53,7 +52,7 @@ func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
 		b := &g.blocks[i]
 		if len(b.calls) != 0 {
 			if value != "" && value != g.returnValue {
-				g.emit(at, "%s = %s;", g.returnValue, value)
+				g.emit(at, "%s", cLvalue(g.returnValue).store(value))
 			}
 			g.restore(at, mark)
 			target := slices.Index(destinations[:], kind)
@@ -61,7 +60,7 @@ func (g *generator) leave(at lexer.Position, kind lexer.Kind, value string) {
 				b.labels[target] = g.temp()
 			}
 			label := g.throughMatches(i, b.calls[len(b.calls)-1].label)
-			g.emit(at, "%s = %d; goto %s;", g.destination, target, label)
+			g.emit(at, "%s goto %s;", cLvalue(g.destination).store(strconv.Itoa(target)), label)
 			return
 		}
 		if b.mark != "" {
@@ -157,11 +156,13 @@ func (g *generator) propagate(n *ast.Propagate) string {
 		tag = 0 // Ok
 	}
 	g.emit(at, "if (%s.tag == %d) goto %s;", x, tag, success)
-	g.emit(at, "%s.tag = %d;", g.returnValue, 1-tag)
+	result := cLvalue(g.returnValue)
+	source := cLvalue(x)
+	g.emit(at, "%s", result.member("tag").store(strconv.Itoa(1-tag)))
 	if tag == 0 {
-		g.emit(at, "%s.u.e1 = %s.u.e1;", g.returnValue, x)
+		g.emit(at, "%s", result.member("u.e1").store(source.member("u.e1").load()))
 	}
 	g.leave(at, "return", g.returnValue)
 	g.emit(at, "%s: ;", success)
-	return g.storage(at, g.program.Expression(n).Type, fmt.Sprintf("%s.u.e%d", x, tag))
+	return g.storage(at, g.program.Expression(n).Type, source.member("u.e"+strconv.Itoa(tag)).load())
 }

@@ -104,15 +104,35 @@ func (p *Program) PayloadBinding(b *ast.Block) Type { return Type{p.bodyInfo.pay
 func (p *Program) CompositeCount() int              { return len(p.bodyInfo.compositeTypes) }
 func (p *Program) Composite(i int) Type             { return Type{p.bodyInfo.compositeTypes[i]} }
 
+type PlaceKind uint8
+
+const (
+	NotPlace PlaceKind = iota
+	OrdinaryPlace
+	PoolRowsPlace
+)
+
+func (k PlaceKind) IsPlace() bool {
+	switch k {
+	case NotPlace:
+		return false
+	case OrdinaryPlace, PoolRowsPlace:
+		return true
+	default:
+		panic("unexpected place kind")
+	}
+}
+
 // Expression is a copy of the facts used to evaluate an expression. Number
 // holds integer bits or a rounded float encoded as float64.
 // Stable marks places whose binding cannot change during expression evaluation.
 type Expression struct {
-	Type            Type
-	Number          uint64
-	Place, Borrowed bool
-	Stable          bool
-	Swizzle         string
+	Type     Type
+	Number   uint64
+	Place    PlaceKind
+	Borrowed bool
+	Stable   bool
+	Swizzle  string
 }
 
 func (p *Program) Expression(e ast.Expr) Expression {

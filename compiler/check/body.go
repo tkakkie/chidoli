@@ -181,7 +181,7 @@ func (c *checker) condition(node ast.Expr) {
 
 // Accesses on an assignment target or mut argument must form a place,
 // including intermediate accesses. Index expressions are ordinary expressions.
-// Target accesses bypass expr, so record their types here for flow checking.
+// Target accesses bypass expr, so record their expression facts here.
 func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bool) expression {
 	var inline [8]ast.Expr
 	stack := inline[:0]
@@ -207,7 +207,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 						return invalid()
 					}
 					if base.typ.kind == poolKind && access.Name.Text == "rows" && !c.constantContext() {
-						// Represent rows as a slice only for the uses in 20.1.
+						// Use a slice type for the typing rules of 20.1.
 						allowed := allowRows
 						if i > 0 {
 							next, field := stack[i-1].(*ast.Field)
@@ -218,6 +218,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 							base = invalid()
 						} else {
 							base.typ = c.sliceType(base.typ.elem)
+							base.poolRows = base.place()
 						}
 					} else {
 						base = c.field(access, base)
@@ -252,6 +253,10 @@ func (base expression) unknownAccess() expression {
 	return e
 }
 
+func (base expression) subplace(typ *checkedType) expression {
+	return rootedExpression(typ, base.local, base.global)
+}
+
 func (c *checker) field(n *ast.Field, base expression) expression {
 	if c.constantContext() {
 		return c.forbidden(n.Dot)
@@ -269,7 +274,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	}
 	if base.typ.kind == structKind {
 		if field := c.fieldByName[base.typ.record][n.Name.Text]; field != nil {
-			return expression{typ: c.resolveField(field.Type), local: base.local, global: base.global}
+			return base.subplace(c.resolveField(field.Type))
 		}
 		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
@@ -294,7 +299,9 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		return e
 	}
 	c.planIndex(n, base, i)
-	return expression{typ: base.typ.elem, local: base.local, global: base.global, stringElement: base.typ.kind == stringKind}
+	e := base.subplace(base.typ.elem)
+	e.stringElement = base.typ.kind == stringKind
+	return e
 }
 
 func (c *checker) assignment(n *ast.Assign) {

@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
@@ -43,9 +44,10 @@ func (g *generator) taggedType(t check.Type) string {
 
 func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value string) string {
 	r := g.storage(at, t, "")
-	g.emit(at, "%s.tag = %d;", r, tag)
+	result := cLvalue(r)
+	g.emit(at, "%s", result.member("tag").store(strconv.Itoa(tag)))
 	if value != "" {
-		g.emit(at, "%s.u.e%d = %s;", r, tag, value)
+		g.emit(at, "%s", result.member("u.e"+strconv.Itoa(tag)).store(value))
 	}
 	return r
 }
@@ -69,7 +71,8 @@ func (g *generator) matchCode(n *ast.Match) {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
 		if p := g.program.PayloadBinding(arm.Body); p != (check.Type{}) {
-			g.emit(arm.Binding.Position, "const %s %s = %s.u.e%d;", g.cType(p), user(arm.Binding.Text), x, t.CaseTag(arm.Case.Text))
+			value := cLvalue(x).member("u.e" + strconv.Itoa(t.CaseTag(arm.Case.Text))).load()
+			g.emit(arm.Binding.Position, "const %s %s = %s;", g.cType(p), user(arm.Binding.Text), value)
 		}
 		g.blockCode(arm.Body, "")
 		g.emit(arm.Body.Close, "goto %s; }", exit)
