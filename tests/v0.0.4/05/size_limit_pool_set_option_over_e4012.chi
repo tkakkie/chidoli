@@ -1,7 +1,0 @@
-// rule: 5.6, 10.10, 13.3
-// expect: compile-error E4012 line 4 column 13
-fn probe(p: mut Pool[[16777213]u8], h: Handle[[16777213]u8]) {
-    let x = set(mut p, h, zeroed())
-}
-
-fn main() {}

@@ -324,25 +324,25 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	}{
 		{
 			"trigger_missing_help",
-			"v0.0.4/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.5/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\n",
 			"missing required help line",
 		},
 		{
 			"trigger_blank_help",
-			"v0.0.4/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.5/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp:    \n",
 			"empty help line",
 		},
 		{
 			"trigger_with_help",
-			"v0.0.4/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.5/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp: Write `and`, `or`, `not`.\n",
 			"",
 		},
 		{
 			"other_e1003_without_help",
-			"v0.0.4/02/disallowed_at.chi", atSrc, atHdr,
+			"v0.0.5/02/disallowed_at.chi", atSrc, atHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"",
 		},
@@ -357,10 +357,10 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	t.Run("missing_listed_path_fails", func(t *testing.T) {
 		t.Parallel()
 		err := checkHelpDuePathsExist(map[string]bool{
-			"v0.0.4/02/disallowed_or_or.chi": true,
-			"v0.0.4/02/does_not_exist.chi":   true,
+			"v0.0.5/02/disallowed_or_or.chi": true,
+			"v0.0.5/02/does_not_exist.chi":   true,
 		})
-		checkErrSubstr(t, err, "v0.0.4/02/does_not_exist.chi")
+		checkErrSubstr(t, err, "v0.0.5/02/does_not_exist.chi")
 	})
 }
 
@@ -637,13 +637,10 @@ func checkErrSubstr(t *testing.T, err error, want string) {
 }
 
 func TestMissingConformanceHelpers(t *testing.T) {
-	t.Parallel()
-	prev := suiteVersions[0].dir
-	cur := currentVersion().dir
-	twoSuites := prev != cur
-	if !twoSuites {
-		prev = "v0.0.0" // an older version whose suite is gone
-	}
+	saved := suiteVersions
+	prev, cur := "v0.8.0", "v0.9.0"
+	suiteVersions = []string{prev, cur}
+	defer func() { suiteVersions = saved }()
 	all := []string{
 		prev + "/06/old_listed.chi",
 		prev + "/06/old_missing.chi",
@@ -672,16 +669,13 @@ func TestMissingConformanceHelpers(t *testing.T) {
 
 	// When the compiler lists only tests of an older version, missing entries of both
 	// that version and the current version are reported.
-	if twoSuites {
-		requiredPrev := map[string]bool{prev + "/06/old_listed.chi": true}
-		prevMissing, err := findMissingConformance(all, implCompiler, headerKind, requiredPrev)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := []string{prev + "/06/old_missing.chi", cur + "/02/err.chi", cur + "/06/run.chi", cur + "/06/stop.chi"}
-		if !reflect.DeepEqual(prevMissing, want) {
-			t.Fatalf("compiler missing (prev only) = %v, want %v", prevMissing, want)
-		}
+	requiredPrev := map[string]bool{prev + "/06/old_listed.chi": true}
+	prevMissing, err := findMissingConformance(all, implCompiler, headerKind, requiredPrev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{prev + "/06/old_missing.chi", cur + "/02/err.chi", cur + "/06/run.chi", cur + "/06/stop.chi"}; !reflect.DeepEqual(prevMissing, want) {
+		t.Fatalf("compiler missing (prev only) = %v, want %v", prevMissing, want)
 	}
 
 	// With an empty list, only the current version is reported.
@@ -736,20 +730,8 @@ func TestMissingConformanceHelpers(t *testing.T) {
 		{"cur_listed_no_fmt", requiredCur, []string{cur + "/16/a", cur + "/16/b"}},
 		{"cur_listed_with_fmt", map[string]bool{cur + "/06/run.chi": true, cur + "/16/": true}, nil},
 		{"empty_list", map[string]bool{}, []string{cur + "/16/a", cur + "/16/b"}},
-	}
-	if twoSuites {
-		fmtCases = append(fmtCases,
-			struct {
-				name     string
-				required map[string]bool
-				want     []string
-			}{"prev_only_no_fmt", map[string]bool{prev + "/06/old_listed.chi": true}, []string{prev + "/16/a", prev + "/16/b", cur + "/16/a", cur + "/16/b"}},
-			struct {
-				name     string
-				required map[string]bool
-				want     []string
-			}{"prev_only_with_prev_fmt", map[string]bool{prev + "/06/old_listed.chi": true, prev + "/16/": true}, []string{cur + "/16/a", cur + "/16/b"}},
-		)
+		{"prev_only_no_fmt", map[string]bool{prev + "/06/old_listed.chi": true}, []string{prev + "/16/a", prev + "/16/b", cur + "/16/a", cur + "/16/b"}},
+		{"prev_only_with_prev_fmt", map[string]bool{prev + "/06/old_listed.chi": true, prev + "/16/": true}, []string{cur + "/16/a", cur + "/16/b"}},
 	}
 	for _, tc := range fmtCases {
 		got, err := findMissingFmtVersions(all, tc.required, pairsFor)
@@ -1195,7 +1177,7 @@ func TestAnySectionTestListed(t *testing.T) {
 
 func TestAnyFmtSectionListed(t *testing.T) {
 	t.Parallel()
-	cur := currentVersion().dir
+	cur := currentVersion()
 	if !anyFmtSectionListed(map[string]bool{fmtSectionEntryFor(cur): true}) {
 		t.Error("current version 16/ does not satisfy anyFmtSectionListed")
 	}

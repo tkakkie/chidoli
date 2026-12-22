@@ -1,6 +1,0 @@
-// rule: 6.6, 6.9
-// expect: compile-error E7001 line 4 column 11
-let a: u8 = 0
-let b = a << 8
-
-fn main() {}

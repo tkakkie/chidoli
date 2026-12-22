@@ -1215,7 +1215,7 @@ var (
 // predeclared names listed in rule 2.6 of the current spec version.
 func TestPredeclaredNamesMatchSpec(t *testing.T) {
 	t.Parallel()
-	specPath := filepath.Join("..", "spec", currentVersion().dir, "02-source-text-and-tokens.md")
+	specPath := filepath.Join("..", "spec", currentVersion(), "02-source-text-and-tokens.md")
 	data, err := os.ReadFile(specPath)
 	if err != nil {
 		t.Fatal(err)

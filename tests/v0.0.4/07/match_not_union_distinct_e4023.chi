@@ -1,8 +1,0 @@
-// rule: 7.10, 5.15
-// expect: compile-error E4023 line 7 column 11
-type Meters = distinct f32
-
-fn main() {
-    let m: Meters = 1.5
-    match m {}
-}

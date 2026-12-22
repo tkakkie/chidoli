@@ -1,5 +1,0 @@
-// rule: 10.2
-// expect: compile-error E4007 line 4 column 13
-fn main() {
-    let x = select(true, 1)
-}

@@ -1,7 +1,0 @@
-// rule: 2.6, 15.5
-// expect: compile-error E3002 line 3 column 7
-union Option {
-    A
-}
-
-fn main() {}

@@ -1,9 +1,0 @@
-// rule: 2.10, 15.5
-// expect: run
-// stdout:
-// a?.b ?? c ? d
-// end
-fn main() {
-    // a?.b ?? c
-    print("a?.b ?? c ? d")
-}

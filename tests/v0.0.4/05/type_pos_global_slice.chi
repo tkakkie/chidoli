@@ -1,5 +1,0 @@
-// rule: 5.10, 13.3
-// expect: compile-error E4020 line 3 column 9
-let xs: []i32 = zeroed()
-
-fn main() {}

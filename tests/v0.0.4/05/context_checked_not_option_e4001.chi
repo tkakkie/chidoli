@@ -1,6 +1,0 @@
-// rule: 5.16, 10.8, 15.5
-// expect: compile-error E4001 line 5 column 18
-fn main() {
-    let a: i64 = 1
-    let n: i64 = checked_add(a, 1)
-}

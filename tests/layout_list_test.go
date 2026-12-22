@@ -518,7 +518,7 @@ func setupLayoutSectionTest(t *testing.T, sections ...string) (testRunner, bool)
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}

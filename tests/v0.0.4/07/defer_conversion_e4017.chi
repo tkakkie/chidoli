@@ -1,6 +1,0 @@
-// rule: 7.12, 7.4
-// expect: compile-error E4017 line 5 column 11
-fn main() {
-    let n: i32 = 1
-    defer i64(n)
-}

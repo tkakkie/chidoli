@@ -1,5 +1,0 @@
-// rule: 2.6, 4.2
-// expect: compile-error E3002 line 3 column 5
-let handle_at: i64 = 1
-
-fn main() {}

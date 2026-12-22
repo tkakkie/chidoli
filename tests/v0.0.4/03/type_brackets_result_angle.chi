@@ -1,5 +1,0 @@
-// rule: 3.15, 3.1, 15.5
-// expect: compile-error E2001 line 3 column 18
-fn show(a: Result<i64, bool>) {}
-
-fn main() {}

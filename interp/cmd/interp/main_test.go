@@ -206,17 +206,7 @@ fn main() {
 		{"a.chi --replay bad_later.rec", 2, "", usage},
 		{"a.chi --replay old.rec", 2, "", usage},
 		{"a.chi --replay empty.rec", 2, "", usage},
-
-		{"a.chi --replay old.rec --record-version v0.0.4", 0, "1\n3\n", ""},
-		{"--record-version v0.0.4 a.chi --replay old.rec", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.0.5", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.0.4", 2, "", usage},
-		{"a.chi --replay old.rec --record-version v0.0.5", 2, "", usage},
-		{"a.chi --replay old.rec --record-version v0.0.3", 2, "", usage},
-		{"a.chi --replay a.rec --record-version", 2, "", usage},
-		{"a.chi --replay a.rec --record-version ", 2, "", usage},
-		{"a.chi --replay a.rec --record-version v0.0.4 --record-version v0.0.5", 2, "", usage},
-		{"a.chi --record-version v0.0.4", 2, "", usage},
+		{"a.chi --replay old.rec --record-version v0.0.4", 2, "", "usage error: unknown option --record-version"},
 	}
 	if os.Getuid() != 0 {
 		cases = append(cases, struct {

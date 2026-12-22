@@ -1,8 +1,0 @@
-// rule: 10.6, 11.2
-// expect: stop R0504 line 6 column 9
-fn main() {
-    arena frame(64) {
-        var hits: List[i32] = alloc_list(mut frame, 0)
-        append(mut hits, 1)
-    }
-}

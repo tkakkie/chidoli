@@ -470,9 +470,9 @@ func TestVectorScalarLiteralTyping(t *testing.T) {
 
 func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 	t.Parallel()
-	// A v0.0.4 program may declare its own struct, union, or distinct type
-	// named Vec2/Vec3/Vec4; resolveType must resolve every declaration of the
-	// program before the predeclared vector types.
+	// resolveType must resolve every declaration of the program before the
+	// predeclared vector types when a program declares its own struct, union,
+	// or distinct type named Vec2/Vec3/Vec4.
 	cases := []struct {
 		name string
 	}{

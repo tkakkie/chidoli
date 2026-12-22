@@ -1,5 +1,0 @@
-// rule: 6.16
-// expect: compile-error E4009 line 4 column 13
-fn main() {
-    let e = []
-}

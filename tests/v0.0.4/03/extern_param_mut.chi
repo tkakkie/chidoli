@@ -1,5 +1,0 @@
-// rule: 3.21, 3.14, 15.5
-// expect: compile-error E2010 line 3 column 26
-extern "show" fn show(x: mut i32)
-
-fn main() {}

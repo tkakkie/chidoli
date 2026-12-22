@@ -1,6 +1,0 @@
-// rule: 9.3
-// expect: compile-error E4001 line 5 column 21
-fn main() {
-    let a: [2]i32 = [1, 2]
-    let x: [3]i32 = a
-}

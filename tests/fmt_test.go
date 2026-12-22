@@ -48,7 +48,7 @@ var nonCanonicalConformanceTests = []struct {
 // nonCanonicalEntryExists reports whether a file of nonCanonicalConformanceTests
 // (relative to its version directory) exists in at least one version.
 func nonCanonicalEntryExists(path string) bool {
-	for _, v := range testVersions {
+	for _, v := range suiteVersions {
 		if _, err := os.Stat(filepath.Join(v, path)); err == nil {
 			return true
 		}
@@ -217,7 +217,7 @@ func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -243,7 +243,7 @@ func setupListedTest(t *testing.T, entry string) (runner testRunner, listed bool
 }
 
 // setupFmtVersions builds the compiler for formatter tests across all versions
-// in testVersions. It skips if no version's 16/ section is listed and
+// in suiteVersions. It skips if no version's 16/ section is listed and
 // CHIDOLI_ALL=1 is not set.
 func setupFmtVersions(t *testing.T) (runner testRunner, required map[string]bool, anyListed, runAll bool) {
 	t.Helper()
@@ -254,7 +254,7 @@ func setupFmtVersions(t *testing.T) (runner testRunner, required map[string]bool
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -266,7 +266,7 @@ func setupFmtVersions(t *testing.T) (runner testRunner, required map[string]bool
 	runAll = os.Getenv("CHIDOLI_ALL") == "1"
 	requireAll := os.Getenv("CHIDOLI_REQUIRE_ALL") == "1"
 
-	for _, v := range testVersions {
+	for _, v := range suiteVersions {
 		if required[fmtSectionEntryFor(v)] {
 			anyListed = true
 		}
@@ -396,8 +396,8 @@ func findMissingFmtVersions(allTests []string, required map[string]bool, pairsFo
 	checked := compilerCheckedVersions(allTests, required)
 	var missing []string
 	for _, v := range suiteVersions {
-		entry := fmtSectionEntryFor(v.dir)
-		if required[entry] || !checked[v.dir] {
+		entry := fmtSectionEntryFor(v)
+		if required[entry] || !checked[v] {
 			continue
 		}
 		pairs, err := pairsFor(entry)
@@ -431,7 +431,7 @@ func findMissingFmtPairs(sectionEntry string, pairs []string, listed bool) []str
 func TestFmtPairsStructure(t *testing.T) {
 	t.Parallel()
 
-	for _, version := range testVersions {
+	for _, version := range suiteVersions {
 		sectionEntry := fmtSectionEntryFor(version)
 		t.Run(version, func(t *testing.T) {
 			t.Parallel()
@@ -505,12 +505,12 @@ func TestFirstDiffLine(t *testing.T) {
 func TestParseConformanceListFmtSection(t *testing.T) {
 	t.Parallel()
 	var all []string
-	for _, v := range testVersions {
+	for _, v := range suiteVersions {
 		all = append(all, v+"/02/a.chi")
 	}
 
 	// Every version of suiteVersions has its line.
-	for _, v := range testVersions {
+	for _, v := range suiteVersions {
 		entry := fmtSectionEntryFor(v)
 		got, err := parseConformanceListMode(entry+"\n", all, true)
 		if err != nil || !got[entry] {
@@ -525,7 +525,7 @@ func TestParseConformanceListFmtSection(t *testing.T) {
 func TestFmtPairs(t *testing.T) {
 	runner, required, _, runAll := setupFmtVersions(t)
 
-	for _, version := range testVersions {
+	for _, version := range suiteVersions {
 		sectionEntry := fmtSectionEntryFor(version)
 		listed := required[sectionEntry]
 		if !listed && !runAll {
@@ -600,7 +600,7 @@ func TestFmtPairs(t *testing.T) {
 func TestFmtConformanceCorpus(t *testing.T) {
 	runner, required, _, runAll := setupFmtVersions(t)
 
-	for _, version := range testVersions {
+	for _, version := range suiteVersions {
 		sectionEntry := fmtSectionEntryFor(version)
 		listed := required[sectionEntry]
 		if !listed && !runAll {

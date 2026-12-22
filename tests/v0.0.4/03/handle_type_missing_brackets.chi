@@ -1,5 +1,0 @@
-// rule: 3.15, 13.5
-// expect: compile-error E2001 line 3 column 15
-fn f(h: Handle) {}
-
-fn main() {}

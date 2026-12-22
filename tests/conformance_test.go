@@ -18,39 +18,23 @@ import (
 	"time"
 )
 
-// suiteVersion is what the runner needs to know of one version of the suite.
-type suiteVersion struct {
-	dir     string // the tests are in tests/<dir>/
-	externs bool   // "extern" declares external functions (15.3); before, it is an ordinary name
-	record  string // the version in the first line of a record (18.2), empty without records
-}
-
 // suiteVersions lists the versions in the tree, the current one last.
-var suiteVersions = []suiteVersion{
-	{dir: "v0.0.4", externs: true, record: "v0.0.4"},
-	{dir: "v0.0.5", externs: true, record: "v0.0.5"},
+var suiteVersions = []string{
+	"v0.0.5",
 }
-
-var testVersions = func() []string {
-	dirs := make([]string, len(suiteVersions))
-	for i, v := range suiteVersions {
-		dirs[i] = v.dir
-	}
-	return dirs
-}()
 
 // currentVersion is the newest version in suiteVersions. The compiler may still
 // implement an older version until its conformance list names tests of this one.
-func currentVersion() suiteVersion { return suiteVersions[len(suiteVersions)-1] }
+func currentVersion() string { return suiteVersions[len(suiteVersions)-1] }
 
-// versionOf gives the version of a test path; a path of no version gets the zero value.
-func versionOf(relPath string) suiteVersion {
+// versionOf gives the version of a test path, or "" if it is of no version.
+func versionOf(relPath string) string {
 	for _, v := range suiteVersions {
-		if strings.HasPrefix(relPath, v.dir+"/") {
+		if strings.HasPrefix(relPath, v+"/") {
 			return v
 		}
 	}
-	return suiteVersion{}
+	return ""
 }
 
 // cacheHome is the XDG_CACHE_HOME of every program that the tests start, made for
@@ -221,7 +205,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	requireImplDir(t, cfg.name, cfg.cmdDir)
 
 	bin := buildImpl(t, cfg.cmdDir, cfg.binName)
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -414,7 +398,7 @@ func discoverTests(roots ...string) ([]string, error) {
 var compilerSpecialEntries = func() map[string]bool {
 	entries := map[string]bool{checkSectionEntry: true}
 	for _, v := range suiteVersions {
-		entries[fmtSectionEntryFor(v.dir)] = true
+		entries[fmtSectionEntryFor(v)] = true
 	}
 	return entries
 }()
@@ -488,11 +472,11 @@ func readTestHeaderKind(relPath string) (expectKind, error) {
 // are reported for the compiler: the current version and also the newest version
 // in suiteVersions that has a listed test in required.
 func compilerCheckedVersions(allTests []string, required map[string]bool) map[string]bool {
-	checked := map[string]bool{currentVersion().dir: true}
+	checked := map[string]bool{currentVersion(): true}
 	for i := len(suiteVersions) - 1; i >= 0; i-- {
-		dir := suiteVersions[i].dir
+		dir := suiteVersions[i]
 		for _, p := range allTests {
-			if versionOf(p).dir == dir && required[p] {
+			if versionOf(p) == dir && required[p] {
 				checked[dir] = true
 				return checked
 			}
@@ -514,7 +498,7 @@ func findMissingConformance(allTests []string, kind implKind, headerKind func(st
 	}
 	var missing []string
 	for _, relPath := range allTests {
-		if kind == implCompiler && !checked[versionOf(relPath).dir] {
+		if kind == implCompiler && !checked[versionOf(relPath)] {
 			continue
 		}
 		if kind == implInterp {
@@ -610,7 +594,7 @@ func declaresExtern(src []byte) bool {
 
 func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader) error {
 	baseName := filepath.Base(relPath)
-	extern := versionOf(relPath).externs && declaresExtern(raw)
+	extern := declaresExtern(raw)
 	if err := os.WriteFile(filepath.Join(workDir, baseName), raw, 0o644); err != nil {
 		return fmt.Errorf("copying %s: %w", relPath, err)
 	}

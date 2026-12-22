@@ -1,3 +1,0 @@
-// rule: 2.5
-// expect: compile-error E1004 line 3 column 1
-pub fn main() {}

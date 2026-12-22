@@ -120,27 +120,6 @@ func TestRecordHead(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	v4Head := strings.Replace(testHead, "v0.0.5", "v0.0.4", 1)
-	if _, err := checkRecordVersion(strings.NewReader(v4Head+"clock 1\n"), "v0.0.4"); err != nil {
-		t.Errorf("v0.0.4 record with version v0.0.4 refused: %v", err)
-	}
-	if _, err := checkRecordVersion(strings.NewReader(testHead), "v0.0.4"); err == nil {
-		t.Error("v0.0.5 record with version v0.0.4 accepted")
-	}
-	for _, badVer := range []string{"", "v0.0.4 ", "v0.0.4\n", "v0.0.4\t", "v0.0.4\r"} {
-		path := filepath.Join(t.TempDir(), "a.rec")
-		data := recordPrefix(badVer) + testHash + "\n"
-		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		rec, err := OpenRecordVersion(path, nil, badVer)
-		if err == nil {
-			rec.Close()
-			t.Errorf("OpenRecordVersion with bad version %q accepted", badVer)
-		} else if !strings.Contains(err.Error(), "invalid record version") {
-			t.Errorf("OpenRecordVersion(%q) error = %q, want %q", badVer, err.Error(), "invalid record version")
-		}
-	}
 }
 
 // TestRecordLines checks the forms of later lines and of values (18.2, 18.4).
@@ -803,7 +782,7 @@ func FuzzRecord(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rec, err := newRecord(strings.NewReader(record), hash, nil, DefaultRecordVersion)
+		rec, err := newRecord(strings.NewReader(record), hash, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

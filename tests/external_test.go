@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -30,26 +29,16 @@ type replayer struct {
 	args      []string // what stands before the source file
 }
 
-// replayers gives the implementations that r replays records of the current
-// version with: the compiler and, if there is one, the interpreter.
+// replayers gives the implementations that r replays records with: the compiler
+// and, if there is one, the interpreter.
 func (r testRunner) replayers() []replayer {
-	return r.replayersFor(currentVersion().record)
-}
-
-// replayersFor gives the implementations that r replays records of
-// recordVersion with: the compiler and, if there is one, the interpreter.
-func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
 		comp.args = append(comp.args, "--sanitize")
 	}
 	all := []replayer{comp}
 	if r.interp != "" {
-		var args []string
-		if recordVersion != "" && recordVersion != currentVersion().record {
-			args = []string{"--record-version", recordVersion}
-		}
-		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
+		all = append(all, replayer{name: "interpreter", bin: r.interp})
 	}
 	return all
 }
@@ -121,30 +110,28 @@ func recordHeadFor(version string, source []byte) string {
 // recordHead gives the first two lines of a record of the source for the
 // current version (18.2).
 func recordHead(source []byte) string {
-	return recordHeadFor(currentVersion().record, source)
+	return recordHeadFor(currentVersion(), source)
 }
 
 // versionBefore returns the record version immediately before version in
-// suiteVersions, or "v0.0.3" for the oldest suite, for building a record of an
+// suiteVersions, or "v0.0.4" for the oldest suite, for building a record of an
 // older version that 18.4 refuses.
 func versionBefore(version string) string {
 	for i, v := range suiteVersions {
-		if v.record == version {
-			for j := i - 1; j >= 0; j-- {
-				if suiteVersions[j].record != "" {
-					return suiteVersions[j].record
-				}
+		if v == version {
+			if i > 0 {
+				return suiteVersions[i-1]
 			}
-			return "v0.0.3"
+			return "v0.0.4"
 		}
 	}
-	return "v0.0.3"
+	return "v0.0.4"
 }
 
 // checkRecordForm checks that the compiler wrote the record of the source for
 // the current version as 18.2 says.
 func checkRecordForm(record string, source []byte) error {
-	return checkRecordFormFor(currentVersion().record, record, source)
+	return checkRecordFormFor(currentVersion(), record, source)
 }
 
 // checkRecordFormFor checks that the compiler wrote the record of the source
@@ -291,8 +278,7 @@ var firstExternCalls = map[string]firstExternCall{
 	"10/extern_many_calls_valid.chi":              {"14:16", ""},
 	"10/extern_mixed_types_valid.chi":             {"22:11", ""},
 	"10/extern_name_escape_valid.chi":             {"9:11", ""},
-	"10/extern_names_valid.chi":                   {"10:11", ""},
-	"v0.0.5/10/extern_names_valid.chi":            {"11:11", ""},
+	"10/extern_names_valid.chi":                   {"11:11", ""},
 	"10/extern_no_parameters_valid.chi":           {"12:11", ""},
 	"10/extern_no_result_valid.chi":               {"14:5", "1\n"},
 	"10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
@@ -361,11 +347,11 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 	if err != nil {
 		return fmt.Errorf("compiler with --record: %w", err)
 	}
-	ver := versionOf(relPath).record
+	ver := versionOf(relPath)
 	if err := checkRecordFormFor(ver, string(raw), source); err != nil {
 		return err
 	}
-	replayers := r.replayersFor(ver)
+	replayers := r.replayers()
 	for _, p := range replayers {
 		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
 			return fmt.Errorf("%s with --replay: %w", p.name, err)
@@ -475,12 +461,9 @@ func TestExternHelperProcess(t *testing.T) {
 	// The later version of TestRunnerExternalLaterVersion, which this process does not
 	// get from its parent.
 	if later := os.Getenv("CHIDOLI_FAKE_LATER_VERSION"); later != "" {
-		suiteVersions = append(suiteVersions, suiteVersion{dir: later, externs: true, record: later})
+		suiteVersions = append(suiteVersions, later)
 	}
-	recordVersion := os.Getenv("CHIDOLI_FAKE_RECORD_VERSION")
-	if recordVersion == "" {
-		recordVersion = currentVersion().record
-	}
+	recordVersion := currentVersion()
 	_, args, _ := strings.Cut(strings.Join(os.Args, " "), " -- ")
 	end := func(code int, stdout, stderr string) {
 		fmt.Fprint(os.Stdout, stdout)
@@ -500,22 +483,6 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
-	gotRecordVersion := false
-	if after, ok := strings.CutPrefix(rest, "--record-version "); ok {
-		if impl == "compiler" {
-			end(2, "", "usage error: compiler does not accept --record-version\n")
-		}
-		gotVer, next, found := strings.Cut(after, " ")
-		if !found || gotVer != recordVersion {
-			end(2, "", fmt.Sprintf("usage error: unexpected --record-version %q, want %q\n", gotVer, recordVersion))
-		}
-		gotRecordVersion = true
-		rest = next
-	}
-	if impl == "interpreter" && strings.HasPrefix(rest, "sample.chi --replay ") &&
-		recordVersion != currentVersion().record && !gotRecordVersion {
-		end(2, "", fmt.Sprintf("usage error: missing --record-version for %s\n", recordVersion))
-	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
 		record := recordHeadFor(recordVersion, source) + lines
@@ -717,8 +684,8 @@ func TestRunnerExternal(t *testing.T) {
 			t.Fatal(issues)
 		}
 		name := fmt.Sprintf("%s_%d", tc.fault, tc.where)
-		cur := currentVersion().dir
-		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault, "CHIDOLI_FAKE_RECORD_VERSION=" + cur}
+		cur := currentVersion()
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + tc.fault}
 		if tc.where&onCompiler != 0 {
 			for mode, sanitize := range map[string]sanitizeMode{"plain": sanitizeNone, "sanitize": sanitizeUBSan} {
 				if sanitize != sanitizeNone && tc.fault != "" {
@@ -741,19 +708,19 @@ func TestRunnerExternal(t *testing.T) {
 	}
 
 	// Without an interpreter the compiler is still tested alone.
-	cur := currentVersion().dir
+	cur := currentVersion()
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for fault, wantErr := range map[string]string{
 		"": "", "compiler_cut_place": "is not one of the external function", "later_call_both": "the first external call is at",
 		"record_no_call": "the record has no call line",
 	} {
-		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault, "CHIDOLI_FAKE_RECORD_VERSION=" + cur}
+		env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=" + fault}
 		r := testRunner{kind: implCompiler, bin: compiler, env: env, firstCalls: fakeFirstCalls}
 		checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", []byte(fakeCallSource), hdr), wantErr)
 	}
 
 	// A test that calls an external function and has no first call given fails.
-	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=", "CHIDOLI_FAKE_RECORD_VERSION=" + cur}
+	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT="}
 	r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: map[string]firstExternCall{}}
 	checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", []byte(fakeCallSource), hdr), "gives no first external call")
 }
@@ -761,8 +728,8 @@ func TestRunnerExternal(t *testing.T) {
 // fakeFirstCalls gives the first external call of fakeCallSource, in the current
 // version and in the later one of TestRunnerExternalLaterVersion.
 var fakeFirstCalls = map[string]firstExternCall{
-	currentVersion().dir + "/10/sample.chi": {"13:11", "0\n"},
-	laterVersionDir + "/10/sample.chi":      {"13:11", "0\n"},
+	currentVersion() + "/10/sample.chi": {"13:11", "0\n"},
+	laterVersionDir + "/10/sample.chi":  {"13:11", "0\n"},
 }
 
 // laterVersionDir is a version after all others, which has external functions and
@@ -776,8 +743,8 @@ const laterVersionDir = "v0.9.0"
 // runs before it ends.
 func TestRunnerExternalLaterVersion(t *testing.T) {
 	saved := suiteVersions
-	prev := currentVersion().dir
-	suiteVersions = append(append([]suiteVersion{}, saved...), suiteVersion{dir: laterVersionDir, externs: true, record: laterVersionDir})
+	prev := currentVersion()
+	suiteVersions = append(append([]string{}, saved...), laterVersionDir)
 	defer func() { suiteVersions = saved }()
 
 	const wantHead = "chidoli-record v0.9.0\nprogram 536e506bb90914c243a12b397b9a998f85ae2cbd9ba02dfd03a9e155ca5ca0f4\n"
@@ -787,16 +754,6 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 
 	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
 
-	// The interpreter is told the version of a record that is not the current one's.
-	for _, tc := range []struct {
-		record string
-		want   []string
-	}{{prev, []string{"--record-version", prev}}, {laterVersionDir, nil}} {
-		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter}.replayersFor(tc.record)
-		if got := all[len(all)-1].args; !slices.Equal(got, tc.want) {
-			t.Errorf("records of %s: the interpreter gets %q, want %q", tc.record, got, tc.want)
-		}
-	}
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for _, tc := range []struct{ fault, wantErr string }{
 		{"", ""},
@@ -807,19 +764,15 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 		{"compiler_replay_stdout", "compiler with --replay"},
 		{"interpreter_replay_stdout", "interpreter with --replay"},
 	} {
-		// Each version's test expects the record header of that version (18.2).
-		for _, dir := range []string{laterVersionDir, prev} {
-			env := []string{
-				"CHIDOLI_FAKE_HELPER=extern",
-				"CHIDOLI_FAKE_FAULT=" + tc.fault,
-				"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
-				"CHIDOLI_FAKE_RECORD_VERSION=" + dir,
-			}
-			r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
-			err := r.runTest(t.TempDir(), dir+"/10/sample.chi", []byte(fakeCallSource), hdr)
-			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Errorf("compiler, %s, fault %q: got error %v, want %q", dir, tc.fault, err, tc.wantErr)
-			}
+		env := []string{
+			"CHIDOLI_FAKE_HELPER=extern",
+			"CHIDOLI_FAKE_FAULT=" + tc.fault,
+			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
+		}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		err := r.runTest(t.TempDir(), laterVersionDir+"/10/sample.chi", []byte(fakeCallSource), hdr)
+		if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+			t.Errorf("compiler, %s, fault %q: got error %v, want %q", laterVersionDir, tc.fault, err, tc.wantErr)
 		}
 	}
 	// A test of the earlier version rejects a record whose header names the later version.
@@ -828,7 +781,6 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 			"CHIDOLI_FAKE_HELPER=extern",
 			"CHIDOLI_FAKE_FAULT=",
 			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
-			"CHIDOLI_FAKE_RECORD_VERSION=" + laterVersionDir,
 		}
 		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
 		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "does not begin with")
@@ -859,7 +811,7 @@ func TestFirstExternCalls(t *testing.T) {
 			return
 		}
 		hdr, issues := parseTestHeader(raw)
-		if len(issues) > 0 || hdr.kind == expectCompileError || !versionOf(relPath).externs || !declaresExtern(raw) {
+		if len(issues) > 0 || hdr.kind == expectCompileError || !declaresExtern(raw) {
 			t.Errorf("%s: not a run or stop test that declares external functions", relPath)
 			return
 		}
@@ -877,16 +829,13 @@ func TestFirstExternCalls(t *testing.T) {
 		}
 	}
 	for key, want := range firstExternCalls {
-		if versionOf(key).dir != "" {
+		if versionOf(key) != "" {
 			checkOne(key, want)
 			continue
 		}
 		matched := 0
 		for _, v := range suiteVersions {
-			if !v.externs {
-				continue
-			}
-			relPath := v.dir + "/" + key
+			relPath := v + "/" + key
 			if _, ok := firstExternCalls[relPath]; ok {
 				continue
 			}

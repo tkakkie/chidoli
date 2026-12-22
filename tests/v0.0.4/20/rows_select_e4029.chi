@@ -1,8 +1,0 @@
-// rule: 20.1
-// expect: compile-error E4029 line 6 column 32
-fn main() {
-    arena a(256) {
-        var p: Pool[i64] = alloc_pool(mut a, 4)
-        let x = select(true, p.rows, 1)
-    }
-}
