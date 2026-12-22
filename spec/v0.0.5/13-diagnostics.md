@@ -42,7 +42,7 @@ within a declaration one is chosen by phase and then as below:
    struct fields, array lengths, global constants, `main` (E3006), and the
    limit on global constants of 12.6.
 5. Names, types and copies in function bodies: E3xxx, E4xxx (except
-   E4019), E5003, E5010, E5008 for a length (`.len`), E6xxx, E7xxx.
+   E4019), E5003, E5010, E5012, E5008 for a length (`.len`), E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E5009, E5011, E4019.
    This phase runs only on a program with no error in the earlier phases.
@@ -172,6 +172,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | E4030 | The struct name of the literal |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
+| E5012 | See 21.4 |
 | E5009, E5011 | The `mut` of the argument |
 | E5005 | The closing `}` of the function body |
 | E5006 | The first token of the unreachable statement |
@@ -206,7 +207,7 @@ are not such cases.
 | E1006 | 2.2 | Block comment |
 | E1007 | 2.7, 2.8 | Integer literal larger than any integer type |
 | E1008 | 2.14 | Malformed string literal |
-| E2001 | 3.1, 3.2, 3.4, 3.10, 3.12, 3.15, 3.17, 3.19 | Syntax error |
+| E2001 | 3.1, 3.2, 3.4, 3.10, 3.12, 3.15, 3.17, 3.19, 3.22 | Syntax error |
 | E2002 | 3.2 | Method syntax |
 | E2003 | 3.3 | `else` or what follows it on a new line |
 | E2004 | 3.4 | Missing block |
@@ -223,7 +224,7 @@ are not such cases.
 | E3005 | 4.6, 5.16 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
 | E3007 | 4.8 | Bad or repeated name in C |
-| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3 | Type mismatch |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1, 7.2, 7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3, 21.5 | Type mismatch |
 | E4002 | 5.13, 5.15, 5.17, 6.3, 6.4, 7.5 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
@@ -234,7 +235,7 @@ are not such cases.
 | E4009 | 5.14, 6.16, 7.1, 7.2, 10.2 | Type cannot be determined |
 | E4010 | 5.3 | Bad array length |
 | E4011 | 5.4 | Recursive struct or union |
-| E4012 | 5.6, 6.20 | Type larger than 16 MiB, or more than 1,000 types deep |
+| E4012 | 5.6, 6.20, 21.2 | Type larger than 16 MiB, or more than 1,000 types deep |
 | E4013 | 5.2, 5.13 | Struct with no fields, or union with no cases |
 | E4014 | 5.15, 6.14 | Invalid conversion |
 | E4015 | 5.15, 6.6, 10.2 | Shift amount is not unsigned |
@@ -242,7 +243,7 @@ are not such cases.
 | E4017 | 7.4 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
-| E4020 | 5.10, 5.14, 6.16 | Type not allowed in this position |
+| E4020 | 5.10, 5.14, 6.16, 21.1 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
 | E4022 | 7.1 | A view or managed type without an initializer |
 | E4023 | 7.10 | `match` on a type without cases |
@@ -261,9 +262,10 @@ are not such cases.
 | E5006 | 8.6 | Unreachable statement |
 | E5007 | 7.7 | `break` or `continue` outside a loop |
 | E5008 | 3.7, 3.14, 20.1 | Invalid assignment target or `mut` argument |
-| E5009 | 8.7 | A place passed as `mut` is used elsewhere in the statement |
+| E5009 | 8.7, 21.4 | A place passed as `mut` is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
 | E5011 | 8.8 | Rows changed in a loop that holds them |
+| E5012 | 21.4 | Element of a column array or slice passed as `ref` or `mut` |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
 | E6003 | 9.4, 9.6, 10.2 | Copy of a view, an arena or a managed type |
@@ -272,7 +274,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
-**13.5** Required help texts. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).

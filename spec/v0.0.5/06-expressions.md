@@ -439,7 +439,7 @@ otherwise error **E4021**, also for built-ins (10.1) and conversions. An
 argument with E4021 has an unknown expected type (13.3) and is not checked for
 E5003.
 
-A parameter with a mode is a **borrow**: no element or field is copied.
+A parameter with a mode is a **borrow**: no element or field is copied (21.4).
 
 - **`mut`**: the parameter is another name for the argument's place until the
   call returns, so every write to it changes that place. The place must be
