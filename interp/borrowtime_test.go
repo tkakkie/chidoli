@@ -112,13 +112,17 @@ func TestPoolStructRepeatedBorrowSkipsReenteringSpans(t *testing.T) {
 // whole struct.
 func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	t.Parallel()
-	ps, pools := makeTestPoolStruct(2)
-	p0, p1 := pools[0], pools[1]
+	ps, pools := makeTestPoolStruct(3)
+	p0, p1, empty := pools[0], pools[1], pools[2]
+	// A pool of capacity 0 holds no bytes, so only its identity conflicts.
+	empty.capacity = 0
 
 	wholeRef := poolStructBorrowRec(ps, false)
 	wholeMut := poolStructBorrowRec(ps, true)
 	p0Mut := poolBorrowRec(p0, true)
 	p1Mut := poolBorrowRec(p1, true)
+	emptyMut := poolBorrowRec(empty, true)
+	emptyRowsMut := sliceBorrowRec(empty.rowsSlice(), true)
 	row0Mut := borrowRec{isMut: true, mem: p0.mem, start: p0.rowOff(0), end: p0.rowOff(1)}
 	fieldMut := borrowRec{isMut: true, mem: ps.mem, start: 0, end: 8}
 
@@ -131,6 +135,9 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 			{"whole", wholeMut},
 			{"pool0", p0Mut},
 			{"row0", row0Mut},
+			{"pool1", p1Mut},
+			{"empty pool", emptyMut},
+			{"rows of the empty pool", emptyRowsMut},
 			{"field", fieldMut},
 		} {
 			var cmp uint64
