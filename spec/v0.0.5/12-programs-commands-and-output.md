@@ -314,7 +314,7 @@ Rejected: `chidoli build --checks a.chi` (a usage error, 12.2).
 
 **12.11** Layout. `chidoli check --layout` lists, besides the copies of 12.7 and with `--checks` the checks of
 12.10, the layout (5.5, 21.2) of every struct and every union that the program declares, and of every column array
-type `soa [N]T` that it writes. For each type there is a line for the type and then one for each of its fields,
+type `soa [N]T` that it names, in any position. For each type there is a line for the type and then one for each of its fields,
 cases or columns, in the order of the declaration:
 
 ```text
@@ -328,7 +328,7 @@ cases or columns, in the order of the declaration:
 ```
 
 - The position of a struct, a union, a field or a case is that of its name in the declaration. That of a column
-  array type and of all its columns is the word `soa` where the file writes the type first; the same type (5.8) is listed once. `<N>` is
+  array type and of all its columns is the word `soa` where the file names the type first; the same type (5.8) is listed once. `<N>` is
   its length as a decimal number and `<name>` the name of `T`.
 - Offsets and sizes are in bytes, `<path>` is as in 13.1. The offset of a payload is counted from the start of the union.
 - The padding is the size of the type without the sizes of its fields or columns, for a union without the 4 bytes of the tag and
