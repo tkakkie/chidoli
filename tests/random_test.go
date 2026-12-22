@@ -69,7 +69,7 @@ var (
 	siblingCallRe   = regexp.MustCompile(`fn0\(mut (v[0-9]+)\.f0, (v[0-9]+)\.f1,`)
 	mixedFnDeclRe   = regexp.MustCompile(`^fn (fn[0-9]+)\(([^)]+)\)`)
 	mixedCallExprRe = regexp.MustCompile(`(wrapping_add|wrapping_sub|select\(| \^ | \+ | - | \* )`)
-	posInfExprRe    = regexp.MustCompile(`(?:^|[^-0-9.])1\.0 / 0\.0`)
+	posInfExprRe    = regexp.MustCompile(`(?:^|[^-0-9.])1\.0 / 0\.0(?:[^0-9eE.]|$)`)
 	filledCallRe    = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])filled\(`)
 	soaArrRe        = regexp.MustCompile(`\bsoa \[[0-9A-Za-z_]+\]`)
 	soaSliceRe      = regexp.MustCompile(`\bsoa \[\]`)
@@ -80,7 +80,7 @@ var (
 	crossCallRe     = regexp.MustCompile(`\bcross\(`)
 	sqrtCallRe      = regexp.MustCompile(`\bsqrt\(`)
 	swizzleSuffixRe = regexp.MustCompile(`\.([xyzw]{2,4})\b`)
-	stopLineNumRe   = regexp.MustCompile(`^stop\[R[0-9]{4}\] [^:]+:([1-9][0-9]*):[1-9][0-9]*:`)
+	stopLineColRe   = regexp.MustCompile(`^stop\[R[0-9]{4}\] [^:]+:([1-9][0-9]*):([1-9][0-9]*):`)
 )
 
 // validateRandomRun checks that a single execution of a generated program
@@ -401,6 +401,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		{covPoolStopRowsOOB, "R0201"},
 		{covPoolStopNegCap, "R0501"},
 		{covPoolStopNoFit, "R0503"},
+		{covSoaStopNoFit, "R0503"},
 	}
 	var stops atomic.Int64
 	var recFinVerified atomic.Int64
@@ -859,7 +860,16 @@ type emittedV005 struct {
 	colWholeRead   int
 	colWholeWrite  int
 	colZeroLen     int
-	vecOp          int
+	vecAdd         int
+	vecSub         int
+	vecNeg         int
+	vecMulR        int
+	vecMulL        int
+	vecDiv         int
+	vecAddAssign   int
+	vecSubAssign   int
+	vecMulAssign   int
+	vecDivAssign   int
 	swizzle        int
 	swizzleRepeat  int
 	dot            int
@@ -874,7 +884,16 @@ func (e *emittedV005) add(o emittedV005) {
 	e.colWholeRead += o.colWholeRead
 	e.colWholeWrite += o.colWholeWrite
 	e.colZeroLen += o.colZeroLen
-	e.vecOp += o.vecOp
+	e.vecAdd += o.vecAdd
+	e.vecSub += o.vecSub
+	e.vecNeg += o.vecNeg
+	e.vecMulR += o.vecMulR
+	e.vecMulL += o.vecMulL
+	e.vecDiv += o.vecDiv
+	e.vecAddAssign += o.vecAddAssign
+	e.vecSubAssign += o.vecSubAssign
+	e.vecMulAssign += o.vecMulAssign
+	e.vecDivAssign += o.vecDivAssign
 	e.swizzle += o.swizzle
 	e.swizzleRepeat += o.swizzleRepeat
 	e.dot += o.dot
@@ -896,7 +915,16 @@ func (e emittedV005) items() []struct {
 		{"whole element read", e.colWholeRead},
 		{"whole element written", e.colWholeWrite},
 		{"zero length", e.colZeroLen},
-		{"vector operator", e.vecOp},
+		{"vector +", e.vecAdd},
+		{"vector -", e.vecSub},
+		{"vector unary -", e.vecNeg},
+		{"vector * scalar", e.vecMulR},
+		{"scalar * vector", e.vecMulL},
+		{"vector / scalar", e.vecDiv},
+		{"vector +=", e.vecAddAssign},
+		{"vector -=", e.vecSubAssign},
+		{"vector *=", e.vecMulAssign},
+		{"vector /=", e.vecDivAssign},
 		{"swizzle", e.swizzle},
 		{"swizzle with repeated letter", e.swizzleRepeat},
 		{"dot", e.dot},
@@ -917,18 +945,6 @@ func declaredSoaVars(src string) map[string]bool {
 	return out
 }
 
-func declaredVecVars(src string) map[string]bool {
-	out := map[string]bool{}
-	for _, m := range vecVarDeclRe.FindAllStringSubmatch(src, -1) {
-		if m[1] != "" {
-			out[m[1]] = true
-		} else if m[2] != "" {
-			out[m[2]] = true
-		}
-	}
-	return out
-}
-
 func hasRepeatedLetter(s string) bool {
 	for i := 0; i < len(s); i++ {
 		for j := i + 1; j < len(s); j++ {
@@ -940,24 +956,80 @@ func hasRepeatedLetter(s string) bool {
 	return false
 }
 
+func isSingleFieldAccess(after string) bool {
+	if len(after) < 2 || after[0] != '.' {
+		return false
+	}
+	c := after[1]
+	isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+	return isLetter && (len(after) == 2 || !isIdentByte(after[2]))
+}
+
+func addMatchedVars(dst map[string]bool, re *regexp.Regexp, line string) {
+	for _, m := range re.FindAllStringSubmatch(line, -1) {
+		if m[1] != "" {
+			dst[m[1]] = true
+		} else if m[2] != "" {
+			dst[m[2]] = true
+		}
+	}
+}
+
 // countEmittedV005 counts v0.0.5 constructs directly from emitted Chidoli source.
+// Vector operators, swizzles, dot, cross and sqrt are counted only outside the
+// fixed vec_ops_check helper so random-generator coverage is measured directly.
 func countEmittedV005(src string) emittedV005 {
 	var c emittedV005
 	c.colArray = len(soaArrRe.FindAllStringIndex(src, -1))
 	c.colSlice = len(soaSliceRe.FindAllStringIndex(src, -1))
 	c.colZeroLen = len(soaZeroLenRe.FindAllStringIndex(src, -1))
-	c.dot = len(dotCallRe.FindAllStringIndex(src, -1))
-	c.cross = len(crossCallRe.FindAllStringIndex(src, -1))
-	c.sqrt = len(sqrtCallRe.FindAllStringIndex(src, -1))
 
-	soaVars := declaredSoaVars(src)
-	vecVars := declaredVecVars(src)
+	globalSoa := map[string]bool{}
+	globalVec := map[string]bool{}
+	soaVars := map[string]bool{}
+	vecVars := map[string]bool{}
 
+	inFn := false
+	inVecFixed := false
 	for _, line := range strings.Split(src, "\n") {
-		trim := strings.TrimSpace(line)
-		if trim == "" || strings.HasPrefix(trim, "fn ") || strings.HasPrefix(trim, "struct ") {
+		if !inFn && strings.HasPrefix(line, "let ") {
+			addMatchedVars(globalSoa, soaVarDeclRe, line)
+			addMatchedVars(globalVec, vecVarDeclRe, line)
 			continue
 		}
+		if strings.HasPrefix(line, "fn ") {
+			inFn = true
+			inVecFixed = strings.HasPrefix(line, "fn vec_ops_check(")
+			soaVars = map[string]bool{}
+			for k := range globalSoa {
+				soaVars[k] = true
+			}
+			vecVars = map[string]bool{}
+			for k := range globalVec {
+				vecVars[k] = true
+			}
+			addMatchedVars(soaVars, soaVarDeclRe, line)
+			addMatchedVars(vecVars, vecVarDeclRe, line)
+			continue
+		}
+		if line == "}" {
+			inFn = false
+			inVecFixed = false
+			continue
+		}
+		if inVecFixed {
+			continue
+		}
+		trim := strings.TrimSpace(line)
+		if trim == "" || strings.HasPrefix(trim, "struct ") {
+			continue
+		}
+		addMatchedVars(soaVars, soaVarDeclRe, trim)
+		addMatchedVars(vecVars, vecVarDeclRe, trim)
+		c.dot += len(dotCallRe.FindAllStringIndex(trim, -1))
+		c.cross += len(crossCallRe.FindAllStringIndex(trim, -1))
+		c.sqrt += len(sqrtCallRe.FindAllStringIndex(trim, -1))
+
 		for v := range soaVars {
 			needle := v + "["
 			for off := 0; off < len(trim); {
@@ -1001,7 +1073,7 @@ func countEmittedV005(src string) emittedV005 {
 			}
 		}
 
-		// Vector operators on declared vector variables.
+		// Vector operators on declared vector variables (excluding scalar component accesses like v.x).
 		for v := range vecVars {
 			for off := 0; off < len(trim); {
 				idx := strings.Index(trim[off:], v)
@@ -1021,13 +1093,33 @@ func countEmittedV005(src string) emittedV005 {
 					}
 				}
 				after := trim[end:]
+				if isSingleFieldAccess(after) {
+					continue
+				}
 				before := trim[:pos]
-				if strings.HasPrefix(after, " += ") || strings.HasPrefix(after, " -= ") ||
-					strings.HasPrefix(after, " *= ") || strings.HasPrefix(after, " /= ") ||
-					strings.HasPrefix(after, " + ") || strings.HasPrefix(after, " - ") ||
-					strings.HasPrefix(after, " * ") || strings.HasPrefix(after, " / ") ||
-					strings.HasSuffix(before, " * ") || strings.HasSuffix(before, "(-") {
-					c.vecOp++
+				switch {
+				case strings.HasPrefix(after, " += "):
+					c.vecAddAssign++
+				case strings.HasPrefix(after, " -= "):
+					c.vecSubAssign++
+				case strings.HasPrefix(after, " *= "):
+					c.vecMulAssign++
+				case strings.HasPrefix(after, " /= "):
+					c.vecDivAssign++
+				case strings.HasPrefix(after, " + "):
+					c.vecAdd++
+				case strings.HasPrefix(after, " - "):
+					c.vecSub++
+				case strings.HasPrefix(after, " * "):
+					c.vecMulR++
+				case strings.HasPrefix(after, " / "):
+					c.vecDiv++
+				}
+				if strings.HasSuffix(before, " * ") {
+					c.vecMulL++
+				}
+				if strings.HasSuffix(before, "-") {
+					c.vecNeg++
 				}
 			}
 		}
@@ -1061,15 +1153,16 @@ func countEmittedV005(src string) emittedV005 {
 	return c
 }
 
-// isColumnBoundsStop reports whether stderr names a stop on a line of src that
-// indexes one of src's declared soa variables.
+// isColumnBoundsStop reports whether stderr names a stop whose line and column
+// match the '[' of an index into one of src's declared soa variables.
 func isColumnBoundsStop(src, stderr string) bool {
-	m := stopLineNumRe.FindStringSubmatch(firstLine(stderr))
+	m := stopLineColRe.FindStringSubmatch(firstLine(stderr))
 	if m == nil {
 		return false
 	}
-	lineNum, err := strconv.Atoi(m[1])
-	if err != nil || lineNum < 1 {
+	lineNum, err1 := strconv.Atoi(m[1])
+	colNum, err2 := strconv.Atoi(m[2])
+	if err1 != nil || err2 != nil || lineNum < 1 || colNum < 1 {
 		return false
 	}
 	lines := strings.Split(src, "\n")
@@ -1086,7 +1179,7 @@ func isColumnBoundsStop(src, stderr string) bool {
 			}
 			pos := off + idx
 			off = pos + len(needle)
-			if pos == 0 || !isIdentByte(line[pos-1]) {
+			if (pos == 0 || !isIdentByte(line[pos-1])) && colNum == pos+len(v)+1 {
 				return true
 			}
 		}
@@ -1098,6 +1191,9 @@ func TestRequiredWholeExprMatch(t *testing.T) {
 	t.Parallel()
 	if posInfExprRe.MatchString("let x: f64 = -1.0 / 0.0") {
 		t.Error("posInfExprRe matched -1.0 / 0.0")
+	}
+	if posInfExprRe.MatchString("let x: f64 = 1.0 / 0.05") {
+		t.Error("posInfExprRe matched 1.0 / 0.05")
 	}
 	if !posInfExprRe.MatchString("let x: f64 = (1.0 / 0.0)") {
 		t.Error("posInfExprRe missed (1.0 / 0.0)")
@@ -1115,7 +1211,13 @@ func TestRequiredWholeExprMatch(t *testing.T) {
 
 func TestCountEmittedV005(t *testing.T) {
 	t.Parallel()
-	src := `fn main() {
+	src := `fn vec_ops_check(v: Vec3) {
+    let fixed: Vec3 = -v + v * 2.0
+    print(dot(v, fixed))
+    print(sqrt(1.0))
+}
+
+fn main() {
     var ca: soa [2]P = zeroed()
     var cz: soa [0]P = zeroed()
     var cs: soa []P = alloc_zeroed(mut ar, 2)
@@ -1123,7 +1225,12 @@ func TestCountEmittedV005(t *testing.T) {
     let w: P = copy(ca[0])
     cs[0] = copy(ca[1])
     var v: Vec3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    v += v
+    v -= v
     v *= 2.0
+    v /= 2.0
+    let a: Vec3 = v + v - (-v)
+    let b: Vec3 = 2.0 * v + v * 3.0 + v / 4.0
     let s: Vec3 = v.xxy
     let d: f32 = dot(v, s)
     let c: Vec3 = cross(v, s)
@@ -1136,10 +1243,49 @@ func TestCountEmittedV005(t *testing.T) {
 			t.Errorf("countEmittedV005 missed %s (got 0)", it.name)
 		}
 	}
-	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:7:5: bounds\n") {
-		t.Error("isColumnBoundsStop missed column index on line 7")
+	// R4: fixed vec_ops_check body must not contribute to counts.
+	fixedOnly := `fn vec_ops_check(v: Vec3) {
+    let fixed: Vec3 = -v + v * 2.0
+    let sw: Vec2 = v.xx
+    let c: Vec3 = cross(v, fixed)
+    print(dot(v, c))
+    print(sqrt(1.0))
+}
+`
+	fGot := countEmittedV005(fixedOnly)
+	if fGot.vecNeg != 0 || fGot.vecAdd != 0 || fGot.vecMulR != 0 || fGot.swizzle != 0 || fGot.cross != 0 || fGot.dot != 0 || fGot.sqrt != 0 {
+		t.Errorf("countEmittedV005 counted constructs inside vec_ops_check: %+v", fGot)
 	}
-	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:9:5: bounds\n") {
-		t.Error("isColumnBoundsStop falsely matched non-column line 9")
+	// R5: scalar arithmetic on a single component (v.x) must not count as a vector operator.
+	compOnly := `fn main() {
+    var v: Vec3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    let a: f32 = 2.0 * v.x
+    let b: f32 = (-v.x) + v.y - v.z / 2.0
+    v.x += 1.0
+}
+`
+	cGot := countEmittedV005(compOnly)
+	if cGot.vecAdd != 0 || cGot.vecSub != 0 || cGot.vecNeg != 0 || cGot.vecMulL != 0 || cGot.vecMulR != 0 || cGot.vecDiv != 0 || cGot.vecAddAssign != 0 {
+		t.Errorf("countEmittedV005 counted scalar component arithmetic as vector op: %+v", cGot)
+	}
+	// R7: column must match the '[' of a column variable, not another position or non-column index.
+	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:13:7: bounds\n") {
+		t.Error("isColumnBoundsStop missed cs[ on line 13 col 7")
+	}
+	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:13:20: bounds\n") {
+		t.Error("isColumnBoundsStop missed ca[ on line 13 col 20")
+	}
+	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:13:5: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched col 5 (not '[') on line 13")
+	}
+	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:15:5: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched non-column line 15")
+	}
+	mixedLine := "fn main() {\n    var cs: soa []P = alloc_zeroed(mut ar, 2)\n    cs[0].f0 = arr[3]\n}\n"
+	if isColumnBoundsStop(mixedLine, "stop[R0201] p_0.chi:3:19: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched arr[ on a line that also names cs")
+	}
+	if !isColumnBoundsStop(mixedLine, "stop[R0201] p_0.chi:3:7: bounds\n") {
+		t.Error("isColumnBoundsStop missed cs[ on mixed line")
 	}
 }

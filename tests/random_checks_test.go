@@ -419,15 +419,27 @@ func seqElemStr(kind string, n, idx int) string {
 	case "t":
 		return fmt.Sprint(int('a') + idx)
 	case "s":
-		return fmt.Sprint(5 + n)
+		return fmt.Sprint(5 + n + 7*idx)
 	case "l":
 		return fmt.Sprint(3*idx + 1)
 	case "ca":
-		return fmt.Sprint(10 + n)
+		return fmt.Sprint(10 + n + 7*idx)
 	case "cs":
-		return fmt.Sprint(20 + n)
+		return fmt.Sprint(20 + n + 7*idx)
 	default:
 		panic("seqElemStr: unknown kind " + kind)
+	}
+}
+
+// colElemAStr returns the printed value of column a at element idx of a column array or slice.
+func colElemAStr(kind string, idx int) string {
+	switch kind {
+	case "ca":
+		return fmt.Sprint(1 + 2*idx)
+	case "cs":
+		return fmt.Sprint(2 + 3*idx)
+	default:
+		panic("colElemAStr: unknown kind " + kind)
 	}
 }
 
@@ -489,7 +501,8 @@ func (g *checksGen) probeViewIndex(kind string, n, k int, f form) probeCode {
 	return p
 }
 
-// colSeqOf makes a column array ("ca") or column slice ("cs") of length n.
+// colSeqOf makes a column array ("ca") or column slice ("cs") of length n
+// whose elements depend on the index in both columns a and b.
 func (g *checksGen) colSeqOf(isSlice bool, n int, mut bool, p *probeCode) seqVal {
 	g.uses["ColRow"] = true
 	kind := "ca"
@@ -498,26 +511,36 @@ func (g *checksGen) colSeqOf(isSlice bool, n int, mut bool, p *probeCode) seqVal
 	}
 	v := seqVal{name: fmt.Sprintf("%s_%d", g.name(kind), len(p.pre)+len(p.setup)), n: n}
 	if !isSlice {
+		if n == 0 {
+			kw := "let"
+			if mut {
+				kw = "var"
+			}
+			p.pre = append(p.pre, fmt.Sprintf("%s %s: soa [0]ColRow = zeroed()", kw, v.name))
+			return v
+		}
+		p.pre = append(p.pre, fmt.Sprintf("var %s: soa [%d]ColRow = filled(ColRow{a: 1, b: %d})", v.name, n, 10+n))
+		for j := 0; j < n; j++ {
+			p.pre = append(p.pre, fmt.Sprintf("%s[%d] = ColRow{a: %d, b: %d}", v.name, j, 1+2*j, 10+n+7*j))
+		}
+		return v
+	}
+	mode, argPref := "ref", ""
+	if mut {
+		mode, argPref = "mut", "mut "
+	}
+	if n == 0 {
 		kw := "let"
 		if mut {
 			kw = "var"
 		}
-		initExpr := fmt.Sprintf("filled(ColRow{a: 1, b: %d})", 10+n)
-		if n == 0 {
-			initExpr = "zeroed()"
+		p.setup = append(p.setup, fmt.Sprintf("%s %s: soa []ColRow = alloc_zeroed(mut ar, 0)", kw, v.name))
+	} else {
+		p.setup = append(p.setup, fmt.Sprintf("var %s: soa []ColRow = alloc_filled(mut ar, %d, ColRow{a: 1, b: %d})", v.name, n, 20+n))
+		for j := 0; j < n; j++ {
+			p.setup = append(p.setup, fmt.Sprintf("%s[%d] = ColRow{a: %d, b: %d}", v.name, j, 2+3*j, 20+n+7*j))
 		}
-		p.pre = append(p.pre, fmt.Sprintf("%s %s: soa [%d]ColRow = %s", kw, v.name, n, initExpr))
-		return v
 	}
-	kw, mode, argPref := "let", "ref", ""
-	if mut {
-		kw, mode, argPref = "var", "mut", "mut "
-	}
-	initExpr := fmt.Sprintf("alloc_filled(mut ar, %d, ColRow{a: 1, b: %d})", n, 20+n)
-	if n == 0 {
-		initExpr = "alloc_zeroed(mut ar, 0)"
-	}
-	p.setup = append(p.setup, fmt.Sprintf("%s %s: soa []ColRow = %s", kw, v.name, initExpr))
 	p.params = append(p.params, fmt.Sprintf("%s: %s soa []ColRow", v.name, mode))
 	p.args = append(p.args, argPref+v.name)
 	return v
@@ -525,7 +548,8 @@ func (g *checksGen) colSeqOf(isSlice bool, n int, mut bool, p *probeCode) seqVal
 
 // probeColIndex: bounds check on a column array (12.10 item 1) or column slice
 // (21.1, 21.3). When store is true, writes via make_row(77) so a stopping store
-// is seen to stop before evaluating its right-hand side or writing.
+// is seen to stop before evaluating its right-hand side or writing; on a quiet
+// store, prints both columns of the stored element and of one neighbour.
 func (g *checksGen) probeColIndex(isSlice bool, n, k int, f form, store bool) probeCode {
 	var p probeCode
 	c := g.colSeqOf(isSlice, n, store, &p)
@@ -535,19 +559,33 @@ func (g *checksGen) probeColIndex(isSlice bool, n, k int, f form, store bool) pr
 		kind, item = "cs", "1-soa-slice"
 	}
 	mode := "read"
+	nb := -1
 	if store {
 		mode = "store"
 		g.uses["make_row"] = true
 		p.pre = append(p.pre, fmt.Sprintf("%s[%s] = make_row(77)", c.name, idx))
 		p.opInPre = true
 		if k >= 0 && k < n {
-			p.expr = fmt.Sprintf("%s[%d].b", c.name, k)
+			p.pre = append(p.pre, fmt.Sprintf("print(%s[%d].a)", c.name, k))
+			if n > 1 {
+				nb = k - 1
+				if nb < 0 {
+					nb = k + 1
+				}
+				p.pre = append(p.pre, fmt.Sprintf("print(%s[%d].b)", c.name, k))
+				p.pre = append(p.pre, fmt.Sprintf("print(%s[%d].a)", c.name, nb))
+				p.expr = fmt.Sprintf("%s[%d].b", c.name, nb)
+			} else {
+				p.expr = fmt.Sprintf("%s[%d].b", c.name, k)
+			}
 		} else if n > 0 {
 			p.expr = c.name + "[0].b"
 		} else {
 			p.expr = c.name + ".len"
 		}
 	} else {
+		p.pre = append(p.pre, fmt.Sprintf("print(%s[%s].a)", c.name, idx))
+		p.opInPre = true
 		p.expr = fmt.Sprintf("%s[%s].b", c.name, idx)
 	}
 	leftOut := !isSlice && f < fLocal && k >= 0 && k < n
@@ -555,9 +593,12 @@ func (g *checksGen) probeColIndex(isSlice bool, n, k int, f form, store bool) pr
 	p.probe = boundsProbe(item, fmt.Sprintf("%s/%s/%s/%s", item, mode, relLabel(k, n), formNames[f]), leftOut, stops)
 	if !stops {
 		if store {
-			p.probe.out = []string{"eval_rhs", "77"}
+			p.probe.out = []string{"eval_rhs", "77", "77"}
+			if nb >= 0 {
+				p.probe.out = append(p.probe.out, colElemAStr(kind, nb), seqElemStr(kind, n, nb))
+			}
 		} else {
-			p.probe.out = []string{seqElemStr(kind, n, k)}
+			p.probe.out = []string{colElemAStr(kind, k), seqElemStr(kind, n, k)}
 		}
 	} else if store {
 		p.probe.forbidOut = "eval_rhs"
@@ -595,12 +636,12 @@ func (g *checksGen) probeColLoop(isSlice bool, n, kv int, kf form, mode, ev int,
 		eOK = ef < fLocal && !isSlice && ev <= n
 	}
 	i := g.name("i")
-	p.pre = append(p.pre, fmt.Sprintf("for %s in %s..%s {\n    print(%s[%s].b)\n}", i, k, e, c.name, i))
+	p.pre = append(p.pre, fmt.Sprintf("for %s in %s..%s {\n    print(%s[%s].a)\n    print(%s[%s].b)\n}", i, k, e, c.name, i, c.name, i))
 	p.probe = boundsProbe("2-soa", fmt.Sprintf("2-soa/%s/k%d/%s/%s/%s", kind, kv, formNames[kf], eLabel, formNames[ef]),
 		kf < fLocal && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
 	if p.probe.stop == "" {
 		for idx := kv; idx < ev; idx++ {
-			p.probe.out = append(p.probe.out, seqElemStr(kind, n, idx))
+			p.probe.out = append(p.probe.out, colElemAStr(kind, idx), seqElemStr(kind, n, idx))
 		}
 	}
 	return p
@@ -620,7 +661,10 @@ func (g *checksGen) seqOf(kind string, n int, p *probeCode) seqVal {
 	case "t":
 		p.pre = append(p.pre, fmt.Sprintf("let %s: str = %q", v.name, "abcdefgh"[:n]))
 	default:
-		p.setup = append(p.setup, fmt.Sprintf("let %s: []i64 = alloc_filled(mut ar, %d, %d)", v.name, n, 5+n))
+		p.setup = append(p.setup, fmt.Sprintf("var %s: []i64 = alloc_zeroed(mut ar, %d)", v.name, n))
+		for j := 0; j < n; j++ {
+			p.setup = append(p.setup, fmt.Sprintf("%s[%d] = %d", v.name, j, 5+n+7*j))
+		}
 		p.params = append(p.params, v.name+": ref []i64")
 		p.args = append(p.args, v.name)
 	}

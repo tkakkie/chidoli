@@ -462,10 +462,17 @@ func TestRandomTypeRules(t *testing.T) {
 	padStructs := []genStruct{
 		{name: "Pad", fields: []genField{{"a", u8}, {"b", i64}, {"c", u8}}},
 		{name: "Tile", fields: []genField{{"kind", u8}, {"height", f32}, {"links", u16Arr2}}},
+		{name: "TailPad", fields: []genField{{"a", i64}, {"b", u8}}},
+		{name: "Mix", fields: []genField{{"a", u8}, {"b", v3}, {"c", i64}}},
 	}
 	tile := genType{kind: gkStruct, structIdx: 1}
+	tailPad := genType{kind: gkStruct, structIdx: 2}
+	mix := genType{kind: gkStruct, structIdx: 3}
 	soaTile3 := genType{kind: gkSoaArray, elem: &tile, arrLen: 3, arrLenStr: "3"}
 	soaTile0 := genType{kind: gkSoaArray, elem: &tile, arrLen: 0, arrLenStr: "0"}
+	soaTailPad3 := genType{kind: gkSoaArray, elem: &tailPad, arrLen: 3, arrLenStr: "3"}
+	soaMix2 := genType{kind: gkSoaArray, elem: &mix, arrLen: 2, arrLenStr: "2"}
+	soaMix3 := genType{kind: gkSoaArray, elem: &mix, arrLen: 3, arrLenStr: "3"}
 	emptyUnion := []genUnion{{name: "E", cases: []genCase{{name: "A"}, {name: "B"}}}}
 	for _, tc := range []struct {
 		typ       genType
@@ -485,6 +492,9 @@ func TestRandomTypeRules(t *testing.T) {
 		{genType{kind: gkStruct, structIdx: 0}, padStructs, nil, 24, 8},
 		{soaTile3, padStructs, nil, 28, 4},
 		{soaTile0, padStructs, nil, 3, 1},
+		{soaTailPad3, padStructs, nil, 32, 8},
+		{soaMix2, padStructs, nil, 48, 8},
+		{soaMix3, padStructs, nil, 64, 8},
 		{soaSl, structs, unions, 16, 8},
 		{genType{kind: gkOption, elem: &u8}, nil, nil, 8, 4},
 		{genType{kind: gkOption, elem: &f64}, nil, nil, 16, 8},
@@ -500,9 +510,12 @@ func TestRandomTypeRules(t *testing.T) {
 				tc.typ.name(tc.st, tc.un...), gotS, gotA, tc.wantSize, tc.wantAlign)
 		}
 	}
-	// 21.6: column slice arena usage (exact size, and 0 takes no byte).
+	// 21.6: column slice arena usage (exact size, alignment rounding, and 0 takes no byte).
 	if got := soaArenaStep(0, 3, tile, padStructs); got != 28 {
 		t.Errorf("21.6: soaArenaStep(0, 3, Tile) = %d, want 28", got)
+	}
+	if got := soaArenaStep(5, 3, tile, padStructs); got != 36 {
+		t.Errorf("21.6: soaArenaStep(5, 3, Tile) = %d, want 36", got)
 	}
 	if got := soaArenaStep(5, 0, tile, padStructs); got != 5 {
 		t.Errorf("21.6: soaArenaStep(5, 0, Tile) = %d, want 5", got)
