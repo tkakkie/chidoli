@@ -227,7 +227,7 @@ The C asserts the sizes and alignments as 14.3 says (16 and 8 for a column slice
   the column `j - 1`, rounded up to a multiple of `_Alignof` of the C type of the column `j`. The size
   of the elements is the end of the last column, rounded up to a multiple of the alignment of `T`. Element `i` of the column `j` is
   `((Cj *)(void *)(p + offset))[i]`. The C may compute an offset once and use it again,
-  because the `len` of a slice never changes. No column of a slice without elements is addressed.
+  because the `len` of a slice never changes. For a slice without elements no offset is computed and no column is addressed.
 - **`ps[i].f`**: evaluate and check `i` as 14.5 says for `a[i]`, then use the element of the one
   column: `a.chdu_f[i]`, or as above for a slice.
 - **`ps[i]` as a value**: after the check, copy each field from its column into a temporary of
