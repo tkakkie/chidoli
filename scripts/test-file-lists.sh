@@ -249,9 +249,16 @@ for size in 40 400; do
       bad "$(version "$sh"), no temporary file: held-back.sh picks the same of $size programs ($(last_line "$out"))"
   done
 done
+nl="$h/tests/v0.0.5/21/a"$'\n'"b.chi"
+echo x > "$nl"
+out=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
+[ "$(status_of "$out")" = 1 ] && [[ "$out" == *"a name has a line break"* ]] &&
+  ok "held-back.sh refuses a name with a line break" || bad "held-back.sh refuses a name with a line break ($(last_line "$out"))"
+rm "$nl"
 # Both are right with one only as long as its temporary file can be made.
 for s in held-back.sh check-inbox.sh; do
-  ! grep -q '<<<' "$src/$s" && ok "$s has no here-string" || bad "$s has no here-string"
+  st=0; grep -q '<<<' "$src/$s" || st=$?
+  [ "$st" -eq 1 ] && ok "$s has no here-string" || bad "$s has no here-string"
 done
 
 # check.sh must stop when git cannot list the Go files, instead of taking

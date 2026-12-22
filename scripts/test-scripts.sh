@@ -511,11 +511,12 @@ expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"
 echo "plain report" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
 [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "and records its tokens as missing" || bad "and records its tokens as missing"
 
-# A review whose worktree cannot be read before or after it does not pass (#587).
+# A review whose worktree cannot be read before or after it does not pass, even
+# if git printed the right commit before it failed (#587).
 mkdir "$aux/git"
-printf '%s\n' '#!/bin/sh' 'case " $* " in *" rev-parse HEAD "*) if [ "$GIT_FAILS" = before ] || [ -e "$AGENT_RAN" ]; then exit 42; fi ;; esac' \
-  "exec '$(command -v git)' \"\$@\"" > "$aux/git/git"; chmod +x "$aux/git/git"
-RG=(PATH="$aux/git:$aux/bin:$PATH" AGENT_RAN="$aux/agent" scripts/run-agent.sh agy dummy review "$aux/wt" "$aux/prompt" "$aux/out")
+printf '%s\n' '#!/bin/sh' 'case " $* " in *" rev-parse HEAD "*) if [ "$GIT_FAILS" = before ] || [ -e "$AGENT_RAN" ]; then "$REAL_GIT" "$@"; exit 42; fi ;; esac' \
+  'exec "$REAL_GIT" "$@"' > "$aux/git/git"; chmod +x "$aux/git/git"
+RG=(REAL_GIT="$(command -v git)" PATH="$aux/git:$aux/bin:$PATH" AGENT_RAN="$aux/agent" scripts/run-agent.sh agy dummy review "$aux/wt" "$aux/prompt" "$aux/out")
 fresh
 expect 42 "a worktree that cannot be read before the review stops the run" env GIT_FAILS=before "${RG[@]}"
 [ ! -e "$aux/agent" ] && ok "and no agent starts" || bad "and no agent starts"

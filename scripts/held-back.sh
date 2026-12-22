@@ -109,6 +109,9 @@ pick() {
   git -C "$1" cat-file -e "$before" 2>/dev/null || die "$before is not in this repository"
   git -C "$1" diff --cached --quiet || die "the worktree has staged changes; unstage them first"
   [ -d "$1/tests/$version" ] || return 0
+  # The lists here are one path a line.
+  list=$(cd "$1" && find "tests/$version" -name $'*\n*') || die "the worktree cannot be read"
+  [ -z "$list" ] || die "a name has a line break: $list"
   list=$(cd "$1" && find "tests/$version" -name '*.chi' | sort) || die "the worktree cannot be read"
   [ -n "$list" ] || return 0
   split "$list"
