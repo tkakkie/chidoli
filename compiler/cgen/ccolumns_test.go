@@ -6,6 +6,42 @@ import (
 	"testing"
 )
 
+func TestSourceLineAfterColumnHelper(t *testing.T) {
+	// 14.12: a helper between user functions changes the active source path.
+	const source = `struct Row {
+    value: u8
+}
+
+fn before() {}
+
+fn main() {
+    let rows: soa [3]Row = filled(Row{value: 7})
+    print(rows[0].value)
+}
+`
+	const path = "columns.chi"
+	var out strings.Builder
+	_, diagnostic, err := Translate(parse(t, source), path, false, &out)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	_, afterFirst, found := strings.Cut(out.String(), "void chdu_before(void) {\n")
+	if !found {
+		t.Fatal("missing first function definition")
+	}
+	const signature = "static __attribute__((used)) __attribute__((noinline)) void chdu_main(void) {\n"
+	beforeSecond, _, found := strings.Cut(afterFirst, signature)
+	if !found {
+		t.Fatal("missing second function definition")
+	}
+	if !strings.Contains(beforeSecond, "\n#line 1 \"<chidoli columns>\"\n") {
+		t.Fatal("missing column helper between function definitions")
+	}
+	if want := fmt.Sprintf("\n#line 7 %q\n", path); !strings.HasSuffix(beforeSecond, want) {
+		t.Errorf("expected %q directly before the second function signature, got:\n%s", want, beforeSecond)
+	}
+}
+
 func TestColumnAccessCSize(t *testing.T) {
 	const fields, few, many = 512, 2, 48
 	var record strings.Builder

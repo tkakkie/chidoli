@@ -87,6 +87,77 @@ fn main() {
 `, "1\n2\n3\n4\n9\n9\n1\n2\n3\n", "", "--sanitize")
 }
 
+func TestWideColumnHelpers(t *testing.T) {
+	// 21.2, 21.3, 21.5, 21.6 and 21.8: six fields exercise the loop helpers.
+	const source = `struct Row {
+    kind: u8
+    height: f64
+    count: u16
+    links: [3]u8
+    extra: Option[u8]
+    total: i64
+}
+
+fn inspect(rows: ref soa []Row) {
+    for i in 0..rows.len {
+        print(rows[i].kind)
+        print(rows[i].height)
+        print(rows[i].count)
+        print(rows[i].links[0])
+        print(rows[i].links[1])
+        print(rows[i].links[2])
+        match rows[i].extra {
+            Some(value) {
+                print(value)
+            }
+            None {
+                print("none")
+            }
+        }
+        print(rows[i].total)
+    }
+}
+
+fn main() {
+    let initial = Row{
+        kind: 7,
+        height: 2.5,
+        count: 513,
+        links: [11, 13, 17],
+        extra: Some(19),
+        total: -4294967297,
+    }
+    let updated = Row{
+        kind: 23,
+        height: -4.25,
+        count: 1027,
+        links: [29, 31, 37],
+        extra: Some(41),
+        total: 8589934595,
+    }
+    let zero: Row = zeroed()
+    var fixed: soa [3]Row = filled(copy(initial))
+    fixed[1] = copy(updated)
+    fixed[2] = copy(fixed[1])
+    fixed[1] = copy(zero)
+    inspect(fixed)
+
+    arena a(128) {
+        let prefix: []u8 = alloc_zeroed(mut a, 1)
+        var dynamic: soa []Row = alloc_filled(mut a, 3, copy(initial))
+        dynamic[1] = copy(updated)
+        dynamic[2] = copy(dynamic[1])
+        dynamic[1] = copy(zero)
+        inspect(dynamic)
+    }
+}
+`
+	const want = "7\n2.5\n513\n11\n13\n17\n19\n-4294967297\n" +
+		"0\n0\n0\n0\n0\n0\nnone\n0\n" +
+		"23\n-4.25\n1027\n29\n31\n37\n41\n8589934595\n"
+	runProgram(t, source, want+want, "", "--sanitize")
+}
+
 func TestColumnCheckNotices(t *testing.T) {
 	const source = `struct Tile {
     kind: u8
