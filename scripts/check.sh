@@ -29,9 +29,12 @@ echo "== docs"
 "$here/check-docs.sh" "$base"
 echo "== go"
 run=$("$here/needs-go.sh" "$base")
+# In an assignment of its own, so that a failure of git stops the check
+# instead of looking like a repository without Go code (#587).
+go_files=$(git ls-files --cached --others --exclude-standard -- '*.go')
 if [ "$run" = false ]; then
   :
-elif [ -z "$(git ls-files --cached --others --exclude-standard -- '*.go')" ]; then
+elif [ -z "$go_files" ]; then
   echo "No Go code yet."
 else
   go vet ./...

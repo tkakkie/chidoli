@@ -48,6 +48,18 @@ usage() { sed -n '5,21p' "$0" >&2; exit 2; }
 die() { echo "held-back.sh: $1" >&2; exit 1; }
 sum() { shasum -a 256 | cut -d ' ' -f 1; }
 
+# split <list>: sets lines to the lines of a list that is not empty. The loops
+# below walk it in the shell itself: a loop fed by a here-string is skipped
+# when bash cannot make the temporary file that it may need (#587).
+split() {
+  local IFS=$'\n'
+  set -f
+  # shellcheck disable=SC2206
+  lines=($1)
+  set +f
+  [ "${#lines[@]}" -gt 0 ] || die "a list has no lines"
+}
+
 # files <store>: its programs, one path a line, in order. Anything else in
 # it is an error.
 files() {
@@ -64,11 +76,12 @@ status_of() {
   local list f hash n=0 all=""
   list=$(files "$1") || return 1
   [ -n "$list" ] || { echo "0 -"; return 0; }
-  while IFS= read -r f; do
+  split "$list"
+  for f in "${lines[@]}"; do
     hash=$(sum < "$1/$f") || return 1
     all="$all$hash  $f"$'\n'
     n=$((n + 1))
-  done <<< "$list"
+  done
   hash=$(printf '%s' "$all" | sum) || return 1
   printf '%s %s\n' "$n" "$hash"
 }
@@ -98,19 +111,20 @@ pick() {
   [ -d "$1/tests/$version" ] || return 0
   list=$(cd "$1" && find "tests/$version" -name '*.chi' | sort) || die "the worktree cannot be read"
   [ -n "$list" ] || return 0
-  while IFS= read -r f; do
+  split "$list"
+  for f in "${lines[@]}"; do
     ! git -C "$1" cat-file -e "HEAD:$f" 2>/dev/null || continue
     ! git -C "$1" cat-file -e "$before/${f#"tests/$version/"}" 2>/dev/null || continue
     hash=$(printf '%s' "$f" | sum) || die "no checksum"
     [ $((16#${hash:0:8} % 5)) -ne 0 ] || printf '%s\n' "$f"
-  done <<< "$list"
+  done
 }
 
 # hidden (<review|write> <worktree> <out-dir>, or nothing): the sandbox of such a Codex
 # run refuses to read the first program and to list the store, while it
 # reads the worktree, which has no copy of a program itself.
 hidden() {
-  local mode=review tree="$here/.." out="" made="" first f st=0
+  local mode=review tree="$here/.." out="" made="" first list f st=0
   if [ $# -gt 0 ]; then
     [ $# -eq 3 ] && [ -d "$2" ] && [ -d "$3" ] || die "no such run: $*"
     mode="$1" tree="$2" out="$3"
@@ -118,9 +132,11 @@ hidden() {
   first=$(files "$store" | sed -n 1p)
   [ -n "$first" ] || die "the store is empty"
   if [ $# -gt 0 ]; then
-    while IFS= read -r f; do
+    list=$(files "$store") || die "the store cannot be read"
+    split "$list"
+    for f in "${lines[@]}"; do
       [ ! -e "$tree/$f" ] || die "the worktree of the run has $f"
-    done <<< "$(files "$store")"
+    done
   fi
   [ -n "$out" ] || { out=$(mktemp -d); made="$out"; }
   local run=("$here/isolate.sh")
@@ -143,7 +159,8 @@ take() {
   local list f name where status st
   list=$(pick "$1") || exit 1
   if [ -z "$list" ]; then status_of "$store"; return; fi
-  while IFS= read -r f; do
+  split "$list"
+  for f in "${lines[@]}"; do
     [ -f "$1/$f" ] && [ ! -L "$1/$f" ] || die "$f is not a file"
     [ "$2" = correct ] || [ ! -e "$store/$f" ] || cmp -s "$1/$f" "$store/$f" || die "the store has another $f; rename the new one, or use correct"
     # A list or a test that names one would show it, and miss it.
@@ -152,15 +169,16 @@ take() {
     where=$(git -C "$1" grep -lF --untracked -e "$name" -- . ":(exclude)$f") || st=$?
     [ "$st" -le 1 ] || die "the worktree could not be searched for $name (status $st)"
     [ -z "$where" ] || die "$name is named in: $where"
-  done <<< "$list"
+  done
   mkdir -p "$root"
   chmod 700 "$root"
   new=$(mktemp -d "$root/new.XXXXXX")
   [ ! -d "$store" ] || cp -Rp "$store/." "$new/"
-  while IFS= read -r f; do
+  split "$list"
+  for f in "${lines[@]}"; do
     mkdir -p "$new/${f%/*}"
     cp "$1/$f" "$new/$f"
-  done <<< "$list"
+  done
   status=$(status_of "$new") || die "the new store cannot be read"
   # An earlier run may have made the same one.
   if [ -d "$root/${status/ /-}" ]; then
@@ -176,10 +194,11 @@ clear() {
   local list f
   list=$(pick "$1") || exit 1
   [ -n "$list" ] || return 0
-  while IFS= read -r f; do
+  split "$list"
+  for f in "${lines[@]}"; do
     cmp -s "$1/$f" "$store/$f" || die "the store has not this $f; take it first"
-  done <<< "$list"
-  while IFS= read -r f; do rm "$1/$f"; done <<< "$list"
+  done
+  for f in "${lines[@]}"; do rm "$1/$f"; done
 }
 
 # give <worktree>
@@ -191,15 +210,17 @@ give() {
     case "$1/" in "$f"/*) die "$1 is inside $f, which every Codex run can read" ;; esac
   done
   list=$(files "$store") || die "the store cannot be read"
-  while IFS= read -r f; do
+  split "$list"
+  for f in "${lines[@]}"; do
     [ ! -e "$1/$f" ] || cmp -s "$store/$f" "$1/$f" || die "the worktree has another $f"
-  done <<< "$list"
+  done
   # Each copy appears whole, so a give that was interrupted is run again.
-  while IFS= read -r f; do
+  split "$list"
+  for f in "${lines[@]}"; do
     mkdir -p "$1/${f%/*}"
     cp "$store/$f" "$1/$f.part"
     mv -f "$1/$f.part" "$1/$f"
-  done <<< "$list"
+  done
 }
 
 new=""

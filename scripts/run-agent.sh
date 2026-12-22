@@ -98,9 +98,10 @@ fi
 run_log="${CHIDOLI_RUN_LOG:-$HOME/.local/state/chidoli/runs.tsv}"
 case "$run_log" in /*) ;; *) run_log="$PWD/$run_log" ;; esac
 prompt=$(cat "$prompt_file")
+# Fails if either call of git does, so that two states that could not be
+# read never count as the same (#587).
 state() {
-  git -C "$worktree" rev-parse HEAD
-  git -C "$worktree" status --porcelain
+  git -C "$worktree" rev-parse HEAD && git -C "$worktree" status --porcelain
 }
 before=$(state)
 
@@ -214,11 +215,16 @@ if [ "$status" -eq 0 ] && { [ -n "$report_failed" ] || [ ! -f "$out/report.md" ]
   status=4
 fi
 
-if [ "$mode" = review ] && [ "$(state)" != "$before" ]; then
-  echo "The review changed files or commits in $worktree:" >&2
-  git -C "$worktree" status --short >&2
-  git -C "$worktree" log --oneline -3 >&2
-  status=3
+if [ "$mode" = review ]; then
+  if ! after=$(state); then
+    echo "Could not read the state of $worktree after the review." >&2
+    status=3
+  elif [ "$after" != "$before" ]; then
+    echo "The review changed files or commits in $worktree:" >&2
+    git -C "$worktree" status --short >&2
+    git -C "$worktree" log --oneline -3 >&2
+    status=3
+  fi
 fi
 
 record 2>/dev/null || echo "Could not write the cost record." >&2

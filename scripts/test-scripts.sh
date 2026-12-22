@@ -511,6 +511,18 @@ expect 0 "an agent with plain-text output" env DUMMY_RAW=1 "${RA[@]}"
 echo "plain report" | cmp -s - "$aux/out/report.md" && ok "keeps that output as its report" || bad "keeps that output as its report"
 [ "$(tail -1 "$aux/runs.tsv" | cut -f7)" = missing ] && ok "and records its tokens as missing" || bad "and records its tokens as missing"
 
+# A review whose worktree cannot be read before or after it does not pass (#587).
+mkdir "$aux/git"
+printf '%s\n' '#!/bin/sh' 'case " $* " in *" rev-parse HEAD "*) if [ "$GIT_FAILS" = before ] || [ -e "$AGENT_RAN" ]; then exit 42; fi ;; esac' \
+  "exec '$(command -v git)' \"\$@\"" > "$aux/git/git"; chmod +x "$aux/git/git"
+RG=(PATH="$aux/git:$aux/bin:$PATH" AGENT_RAN="$aux/agent" scripts/run-agent.sh agy dummy review "$aux/wt" "$aux/prompt" "$aux/out")
+fresh
+expect 42 "a worktree that cannot be read before the review stops the run" env GIT_FAILS=before "${RG[@]}"
+[ ! -e "$aux/agent" ] && ok "and no agent starts" || bad "and no agent starts"
+fresh
+expect 3 "a worktree that cannot be read after the review fails the run" env GIT_FAILS=after "${RG[@]}"
+[ -e "$aux/agent" ] && ok "after the agent ran" || bad "after the agent ran"
+
 fresh
 expect 1 "an agent that fails with no output" env DUMMY_SILENT=1 "${RA[@]}"
 [ ! -e "$aux/out/report.md" ] && ok "leaves no report from an earlier run" || bad "leaves no report from an earlier run"
