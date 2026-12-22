@@ -514,20 +514,20 @@ func TestUserStructShadowsPredeclaredVec(t *testing.T) {
 		})
 		t.Run("union_"+c.name, func(t *testing.T) {
 			src := "union " + c.name + " {\n    A(i64)\n    B\n}\n\n" +
-				"fn get(p: " + c.name + ") -> i64 {\n    match p {\n        " + c.name + ".A(n) {\n            return n\n        }\n        " + c.name + ".B {\n            return 0\n        }\n    }\n}\n\n" +
-				"fn main() {\n    let p = " + c.name + ".A(9)\n    print(get(p))\n}\n"
+				"fn ask(p: " + c.name + ") -> i64 {\n    match p {\n        " + c.name + ".A(n) {\n            return n\n        }\n        " + c.name + ".B {\n            return 0\n        }\n    }\n}\n\n" +
+				"fn main() {\n    let p = " + c.name + ".A(9)\n    print(ask(p))\n}\n"
 			cp := mustCheckAllowShadow(t, src)
-			var getFn *FnDecl
+			var askFn *FnDecl
 			for _, fn := range cp.Program.Funcs {
-				if fn.Name == "get" {
-					getFn = fn
+				if fn.Name == "ask" {
+					askFn = fn
 					break
 				}
 			}
-			if getFn == nil {
-				t.Fatalf("function get not found")
+			if askFn == nil {
+				t.Fatalf("function ask not found")
 			}
-			pt := getFn.ParamTypes[0]
+			pt := askFn.ParamTypes[0]
 			if pt.IsVector() || pt.Kind != TyUnion {
 				t.Fatalf("param type resolved to %s (kind=%d), want user union", pt.Name, pt.Kind)
 			}
