@@ -20,8 +20,9 @@ import (
 // build target is built and timed (item 2b or 3) under buildLabel and must
 // exit with wantExit and, if set, a standard error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target: D26
-// item 3 binds 300 ms to the sample of the version measured, Appendix D, only.
-// A workload with measureC is part of item 4.
+// item 3 binds 300 ms to the sample of the version measured only. The target
+// moves with each version (for v0.0.5 it is on Appendix E; earlier samples
+// stay recorded without a target). A workload with measureC is part of item 4.
 type workload struct {
 	name, file, group string
 	measureC          bool
@@ -53,7 +54,9 @@ func buildWorkloads() []*workload {
 		timed(mk("Appendix A", "appa.chi", "", true, gen.AppendixA()), "3: Build Appendix A", 0),
 		timed(mk("Appendix B", "appb.chi", "", true, gen.AppendixB()), "3: Build Appendix B", 0),
 		timed(appC, "3: Build Appendix C", 0),
-		timed(mk("Appendix D", "appd.chi", "", true, gen.AppendixD()), "3: Build Appendix D", target3Sample),
+		timed(mk("Appendix D", "appd.chi", "", true, gen.AppendixD()), "3: Build Appendix D", 0),
+		// The 300 ms sample target (D26, 3) moves with each version.
+		timed(mk("Appendix E", "appe.chi", "", true, gen.AppendixE()), "3: Build Appendix E", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
@@ -234,10 +237,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	var prev1, prev2 jsonReport
 	if len(prevPaths) == 2 {
 		var err error
-		if prev1, err = readJSON(prevPaths[0]); err != nil {
-			return 2, err
-		}
-		if prev2, err = readJSON(prevPaths[1]); err != nil {
+		if prev1, prev2, err = readPreviousReports(prevPaths[0], prevPaths[1]); err != nil {
 			return 2, err
 		}
 	}

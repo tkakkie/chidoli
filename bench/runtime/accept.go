@@ -227,8 +227,8 @@ func evaluateAccept(specs []workloadSpec, runs []runRatios) (acceptResult, error
 					i+1, spec.name, wr.Unchecked, wantUnchecked)
 			}
 
-			chkRatios[i] = wr.Checked
-			uncRatios[i] = wr.Unchecked
+			chkRatios[i] = wantChecked
+			uncRatios[i] = wantUnchecked
 			for v := 0; v < 3; v++ {
 				res.places = append(res.places, acceptPlaceRow{
 					workload: spec.name,

@@ -180,6 +180,8 @@ type columnHelper struct {
 }
 
 func (h columnHelper) inlineTransfer(fieldCount int) bool {
+	// 16 is a chosen round number that keeps inline helper bodies small
+	// while avoiding a layout-table walk. Tests cover both sides of the limit.
 	return fieldCount <= 16 && (h.op == columnRead || h.op == columnWrite)
 }
 
@@ -266,7 +268,7 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	count := g.program.FieldCount(t.Elem())
 	if h.op == columnOffset {
 		// Allocation walks the fields once to compute the full size.
-		fmt.Fprintf(g.code, noinlinePrefix+constAttribute+"int64_t %s(int64_t len, int field) {\n", symbol)
+		fmt.Fprintf(g.code, noinlinePrefix+"int64_t %s(int64_t len, int field) {\n", symbol)
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
 		fmt.Fprintf(g.code, "for (int f = 0; f < field; ++f) {\noffset = chd_align_up(offset, %s[f].align) + len * %s[f].size;\n}\n", table, table)
 		fmt.Fprintf(g.code, "return chd_align_up(offset, field == %d ? _Alignof(%s) : %s[field].align);\n}\n", count, row, table)

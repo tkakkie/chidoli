@@ -386,17 +386,31 @@ func (l *lowerer) lowerExpr(e Expr) {
 			return
 		}
 		if x.IsSwizzle {
-			if isPlace(x.Base, l.placeVisits) {
-				l.lowerPlace(x.Base)
+			var buf [8]*FieldExpr
+			spine := buf[:0]
+			var cur Expr = x
+			for {
+				f, ok := cur.(*FieldExpr)
+				if !ok || !f.IsSwizzle {
+					break
+				}
+				spine = append(spine, f)
+				cur = f.Base
+			}
+			if isPlace(cur, l.placeVisits) {
+				l.lowerPlace(cur)
 				l.emit(instr{op: opReadPlace})
 			} else {
-				l.lowerExpr(x.Base)
+				l.lowerExpr(cur)
 			}
-			packed := 0
-			for i := range x.SwizzleLen {
-				packed |= int(x.Swizzle[i]) << (i * 2)
+			for i := len(spine) - 1; i >= 0; i-- {
+				f := spine[i]
+				packed := 0
+				for j := range f.SwizzleLen {
+					packed |= int(f.Swizzle[j]) << (j * 2)
+				}
+				l.emit(instr{op: opSwizzle, typ: f.Typ, arg: packed, arg2: f.SwizzleLen})
 			}
-			l.emit(instr{op: opSwizzle, typ: x.Typ, arg: packed, arg2: x.SwizzleLen})
 			return
 		}
 		if isPlace(x.Base, l.placeVisits) {
@@ -522,7 +536,7 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 				borrows++
 			case p.typ.Kind == TySlice:
 				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefSlice, typ: arg.GetType()})
+				l.emit(instr{op: opPushArgRefSlice, typ: p.typ, typ2: arg.GetType()})
 			default:
 				l.lowerExpr(arg)
 				l.emit(instr{op: opPushArgRefVal, typ: p.typ, typ2: arg.GetType()})

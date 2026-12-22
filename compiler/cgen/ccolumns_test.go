@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -72,6 +73,9 @@ func TestColumnAccessCSize(t *testing.T) {
 				}
 				source.WriteString("}\n\nfn main() {}\n")
 				code := translateConstantData(t, source.String())
+				// The declarations dominate source size. This bound catches
+				// quadratic growth in the number of fields. It does not measure
+				// the C generated for one access.
 				if growth := len(code) - empty; growth > 25*source.Len() {
 					t.Errorf("C grew by %d bytes for %d source bytes", growth, source.Len())
 				}
@@ -84,6 +88,49 @@ func TestColumnAccessCSize(t *testing.T) {
 			}
 			if growth := size(many) - size(few); growth > 1024*(many-few) {
 				t.Errorf("%d additional accesses grew the C by %d bytes", many-few, growth)
+			}
+		})
+	}
+}
+
+func TestColumnTransferInlineLimit(t *testing.T) {
+	for _, fields := range []int{16, 17} {
+		t.Run(fmt.Sprint(fields), func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString("struct Row {\n")
+			for i := range fields {
+				fmt.Fprintf(&source, "    f%d: u8\n", i)
+			}
+			source.WriteString(`}
+
+fn update_array(rows: mut soa [3]Row) {
+    rows[2] = rows[1]
+}
+
+fn update_slice(rows: mut soa []Row) {
+    rows[2] = rows[1]
+}
+
+fn main() {}
+`)
+			code := translateConstantData(t, source.String())
+			for _, sequence := range []string{"soa", "cols"} {
+				for _, op := range []string{"read", "write"} {
+					pattern := fmt.Sprintf(`(?m)^(.*)void chd_%s_[0-9]+_%s\([^\n]*\) \{\n([^}]*)`, sequence, op)
+					definition := regexp.MustCompile(pattern).FindStringSubmatch(code)
+					if definition == nil {
+						t.Errorf("missing %s %s helper", sequence, op)
+						continue
+					}
+					wantInline := fields == 16
+					if got := strings.HasSuffix(definition[1], "inline "); got != wantInline {
+						t.Errorf("%s %s helper inline = %t, want %t", sequence, op, got, wantInline)
+					}
+					loop := fmt.Sprintf("for (int f = 0; f < %d; ++f)", fields)
+					if got := strings.Contains(definition[2], loop); got != !wantInline {
+						t.Errorf("%s %s helper has %d-field loop = %t, want %t", sequence, op, fields, got, !wantInline)
+					}
+				}
 			}
 		})
 	}

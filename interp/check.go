@@ -188,6 +188,22 @@ func (c *checker) resolveDistinct(dd *DistinctDecl) *Type {
 	return dd.Resolved
 }
 
+func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
+	savedFn, savedScopes := c.curFn, c.scopes
+	c.curFn, c.scopes = nil, nil
+	c.checkExpr(lenExpr, nil)
+	c.curFn, c.scopes = savedFn, savedScopes
+	v, stop := c.evalConst(lenExpr)
+	if stop != nil {
+		failf("const eval stop: %s", stop.Msg)
+	}
+	n := int64(v.u)
+	if n < 0 {
+		failf("negative array length %d at %d:%d", n, pos.Line, pos.Col)
+	}
+	return n
+}
+
 func (c *checker) resolveType(te TypeExpr) *Type {
 	switch t := te.(type) {
 	case *NamedTypeExpr:
@@ -215,34 +231,12 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		failf("unknown type %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 		return nil
 	case *ArrayTypeExpr:
-		savedFn, savedScopes := c.curFn, c.scopes
-		c.curFn, c.scopes = nil, nil
-		c.checkExpr(t.Len, nil)
-		c.curFn, c.scopes = savedFn, savedScopes
-		v, stop := c.evalConst(t.Len)
-		if stop != nil {
-			failf("const eval stop: %s", stop.Msg)
-		}
-		n := int64(v.u)
-		if n < 0 {
-			failf("negative array length %d at %d:%d", n, t.Pos.Line, t.Pos.Col)
-		}
+		n := c.resolveArrayLen(t.Len, t.Pos)
 		return NewArrayType(c.resolveType(t.Elem), n)
 	case *SliceTypeExpr:
 		return NewSliceType(c.resolveType(t.Elem))
 	case *SoaArrayTypeExpr:
-		savedFn, savedScopes := c.curFn, c.scopes
-		c.curFn, c.scopes = nil, nil
-		c.checkExpr(t.Len, nil)
-		c.curFn, c.scopes = savedFn, savedScopes
-		v, stop := c.evalConst(t.Len)
-		if stop != nil {
-			failf("const eval stop: %s", stop.Msg)
-		}
-		n := int64(v.u)
-		if n < 0 {
-			failf("negative array length %d at %d:%d", n, t.Pos.Line, t.Pos.Col)
-		}
+		n := c.resolveArrayLen(t.Len, t.Pos)
 		elem := c.resolveType(t.Elem)
 		if elem.Kind != TyStruct || elem.IsPoolStruct {
 			failf("E4020: column array element type must be a value struct at %d:%d", t.Pos.Line, t.Pos.Col)
@@ -1062,35 +1056,58 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *BinaryExpr:
 		return c.checkBinaryExpr(x, expected)
 	case *FieldExpr:
+		var buf [8]*FieldExpr
+		spine := buf[:0]
+		var cur Expr = x
+		for {
+			f, ok := cur.(*FieldExpr)
+			if !ok {
+				break
+			}
+			spine = append(spine, f)
+			cur = f.Base
+		}
+		first := spine[len(spine)-1]
 		var bt *Type
-		if x.Field == "len" {
-			bt = c.checkExprAllowRows(x.Base, nil)
+		if first.Field == "len" {
+			bt = c.checkExprAllowRows(cur, nil)
 		} else {
-			bt = c.checkExpr(x.Base, nil)
+			bt = c.checkExpr(cur, nil)
 		}
-		if bt.Kind == TyPool {
-			if x.Field != "rows" {
-				failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+		for i := len(spine) - 1; i >= 0; i-- {
+			f := spine[i]
+			if i < len(spine)-1 && f.Field != "len" && bt != nil && bt.Kind == TyPoolRows {
+				pos := poolRowsPos(spine[i+1])
+				failf("E4029: invalid use of pool rows at %d:%d", pos.Line, pos.Col)
 			}
-			x.IsRows, x.Typ = true, NewPoolRowsType(bt.Elem)
-			return x.Typ
-		}
-		if bt.isIndexable() && x.Field == "len" {
-			x.IsLen, x.Typ = true, TypeI64
-			return TypeI64
-		}
-		idx := bt.FieldIndex(x.Field)
-		if idx < 0 {
-			if bt.IsVector() {
-				if sw, n, ok := parseSwizzle(bt, x.Field); ok {
-					x.IsSwizzle, x.Swizzle, x.SwizzleLen, x.Typ = true, sw, n, VectorTypeOfLen(n)
-					return x.Typ
+			if bt.Kind == TyPool {
+				if f.Field != "rows" {
+					failf("E4005: unknown field %q at %d:%d", f.Field, f.Pos.Line, f.Pos.Col)
 				}
+				f.IsRows, f.Typ = true, NewPoolRowsType(bt.Elem)
+				bt = f.Typ
+				continue
 			}
-			failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+			if bt.isIndexable() && f.Field == "len" {
+				f.IsLen, f.Typ = true, TypeI64
+				bt = TypeI64
+				continue
+			}
+			idx := bt.FieldIndex(f.Field)
+			if idx < 0 {
+				if bt.IsVector() {
+					if sw, n, ok := parseSwizzle(bt, f.Field); ok {
+						f.IsSwizzle, f.Swizzle, f.SwizzleLen, f.Typ = true, sw, n, VectorTypeOfLen(n)
+						bt = f.Typ
+						continue
+					}
+				}
+				failf("E4005: unknown field %q at %d:%d", f.Field, f.Pos.Line, f.Pos.Col)
+			}
+			f.FieldIdx, f.Typ = idx, bt.Fields[idx].Type
+			bt = f.Typ
 		}
-		x.FieldIdx, x.Typ = idx, bt.Fields[idx].Type
-		return x.Typ
+		return bt
 	case *IndexExpr:
 		bt := c.checkExprAllowRows(x.Base, nil)
 		c.checkDefaultExpected(x.Index, TypeI64)
@@ -1565,39 +1582,66 @@ func parseSwizzle(bt *Type, name string) ([4]uint8, int, bool) {
 }
 
 func isPlace(e Expr, visits *uint64) bool {
-	if visits != nil {
-		*visits++
+	var buf [8]Expr
+	path := buf[:0]
+	cur := e
+	var res bool
+	for {
+		if visits != nil {
+			*visits++
+		}
+		switch x := cur.(type) {
+		case *IdentExpr:
+			res = true
+		case *ParenExpr:
+			if x.placeState != memoUnknown {
+				res = x.placeState == memoTrue
+			} else {
+				path = append(path, x)
+				cur = x.Inner
+				continue
+			}
+		case *FieldExpr:
+			if x.placeState != memoUnknown {
+				res = x.placeState == memoTrue
+			} else if x.IsLen || x.IsSwizzle {
+				x.placeState = memoFalse
+				res = false
+			} else {
+				path = append(path, x)
+				cur = x.Base
+				continue
+			}
+		case *IndexExpr:
+			if x.placeState != memoUnknown {
+				res = x.placeState == memoTrue
+			} else {
+				path = append(path, x)
+				cur = x.Base
+				continue
+			}
+		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
+			*CaseValueExpr, *QuestionExpr:
+			res = false
+		default:
+			panic(fmt.Sprintf("unexpected Expr: %T", cur))
+		}
+		break
 	}
-	switch x := e.(type) {
-	case *IdentExpr:
-		return true
-	case *ParenExpr:
-		if x.placeState != memoUnknown {
-			return x.placeState == memoTrue
+	m := boolToMemo(res)
+	for _, node := range path {
+		switch x := node.(type) {
+		case *ParenExpr:
+			x.placeState = m
+		case *FieldExpr:
+			x.placeState = m
+		case *IndexExpr:
+			x.placeState = m
+		default:
+			panic(fmt.Sprintf("unexpected Expr: %T", node))
 		}
-		res := isPlace(x.Inner, visits)
-		x.placeState = boolToMemo(res)
-		return res
-	case *FieldExpr:
-		if x.placeState != memoUnknown {
-			return x.placeState == memoTrue
-		}
-		res := !x.IsLen && !x.IsSwizzle && isPlace(x.Base, visits)
-		x.placeState = boolToMemo(res)
-		return res
-	case *IndexExpr:
-		if x.placeState != memoUnknown {
-			return x.placeState == memoTrue
-		}
-		res := isPlace(x.Base, visits)
-		x.placeState = boolToMemo(res)
-		return res
-	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
-		*CaseValueExpr, *QuestionExpr:
-		return false
-	default:
-		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}
+	return res
 }
 
 // computeFrameCost computes cost(f) per section 11.3.
@@ -1709,7 +1753,19 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 		}
 		return cost + exprCost(cur, false, placeVisits)
 	case *FieldExpr:
-		return self + exprCost(x.Base, isPlace(x.Base, placeVisits), placeVisits)
+		cost := self
+		cur := x.Base
+		for {
+			f, ok := cur.(*FieldExpr)
+			if !ok {
+				break
+			}
+			if !isPlace(f, placeVisits) && f.GetType() != nil {
+				cost += f.GetType().Size
+			}
+			cur = f.Base
+		}
+		return cost + exprCost(cur, isPlace(cur, placeVisits), placeVisits)
 	case *IndexExpr:
 		return self + exprCost(x.Base, isPlace(x.Base, placeVisits), placeVisits) + exprCost(x.Index, false, placeVisits)
 	case *CallExpr:
