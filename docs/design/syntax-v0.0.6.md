@@ -141,8 +141,9 @@ fn main() {
 
 - **One file is one module**, and its name is the name of the file. `import
   level` names `level.chi` in the directory of the file given to the command.
-  Imports stand first in a file, one on each line. There are no
-  subdirectories yet.
+  Imports stand first in a file, one on each line. The name of a file that is
+  imported is written in `snake_case`; that of the file given to the command
+  is free. There are no subdirectories yet.
 - **A name of another module is always written with the module**:
   `level.load(...)`, `level.LoadError`, `level.LoadError.NotFound`. There is no
   import of single names and no second name for a module, so a line says where
@@ -167,12 +168,14 @@ imported module, which the imports at the top of the file tell.
   `Pair{first: a, second: b}`. They follow from the arguments, or for a literal
   or a case also from the context, as for `Some(x)`. So each type parameter of
   a function stands in the type of a parameter.
-- A type argument is a value type.
+- A type argument is a value type. The one exception is a resource in the
+  built-in `Option` and `Result` (4).
 - **The body is checked once, for every `T`.** It can store, pass, return and
   `copy` a `T`, but not add, compare or print one, or name a field of it. So an
   error in a generic function is found where the function is written, never where it is used.
 - A `T` may contain an array, so for copies it always counts as if it did:
-  `let a = copy(items[i])`.
+  `let a = copy(items[i])`. The same holds for each type that contains a `T`,
+  such as `Option[T]`, and `copy` then fits every use of the function.
 
 ### 3. A map
 
@@ -184,7 +187,7 @@ imported module, which the imports at the top of the file tell.
 | `put(mut m, k, v)` | `Option[V]` | Stores `v` under `k`; gives the value that was there. Stops if a new key finds no room |
 | `get(m, k)` | `Option[V]` | A copy of the value |
 | `remove(mut m, k)` | `Option[V]` | Removes the key and gives its value. The last entry moves into the hole |
-| `m.keys`, `m.values` | `[]K`, `[]V` | The entries as rows, in the order in which the keys came until one is removed. `keys` is read only |
+| `m.keys`, `m.values` | `[]K`, `[]V` | The entries as rows, in the order in which the keys came until one is removed. Used as the rows of a pool are: `m.keys[i]`, `m.keys.len`, or whole as an argument; never in a variable. `keys` is read only |
 
 - A key is an integer, a `bool`, a `Handle`, or a distinct type of an integer
   or a `bool`. The order of the rows never depends on how keys are hashed.
@@ -198,13 +201,22 @@ imported module, which the imports at the top of the file tell.
   twice and using it afterwards are compile errors.
 - **`move`** is an argument mode beside `ref` and `mut`: `file: move File`
   takes the resource over. As with `mut`, the word stands at the call too:
-  `close_file(move file)`. It is written wherever a variable gives its resource
-  away: `return move file`, `let b = move a`, `Some(move file)`,
-  `match move found {`. The result of a call needs none.
+  `close_file(move file)`. A parameter of a resource type always has a mode.
+- **`move` stands before the name of a variable, wherever it gives its resource
+  away, and nowhere else**: as an argument, in `let b = move a`,
+  `return move file`, `Some(move file)`, `ok_or(move found, e)` and
+  `match move found {`. A call or a constructor needs none:
+  `match open_file(path) {`. Before `?` stands a call, never a variable.
+- **Only an owner can give a resource away**: a variable, the payload of a
+  `match`, or a `move` parameter. What a function got as `ref` or `mut` is
+  lent, so it neither ends it nor has to.
+- A variable that is moved in a statement appears nowhere else in that
+  statement, as one passed as `mut`.
 - `defer close_file(move file)` counts as the end of `file` when the block is
   left. Until then `file` can be passed as `ref` or `mut`, but not moved.
-- A resource stands in a variable, a parameter, a result, an `Option` or a
-  `Result`, and nowhere else.
+- A resource stands in a variable, a parameter, a result, an `Option[File]` or
+  as the first type of a `Result[File, E]`, and nowhere else. These two do not
+  nest, and are resources themselves.
 - A stop ends no resource; the operating system takes back what the process had.
 
 ### 5. C functions with pointers
@@ -217,13 +229,15 @@ imported module, which the imports at the top of the file tell.
 | `f: ref File`, `f: mut File`, `f: move File` | `const File *`, `File *`, `File *` |
 
 - `T` is a number, a vector, or a distinct type, array or struct made of
-  these. With `ref` it may also hold `bool`. C would otherwise have to know
-  which bytes are a valid union.
+  these; arrays have at least one element, and structs are not generic. With
+  `ref` it may also hold `bool`. C would otherwise have to know which bytes are
+  a valid union.
 - A result is a number, a `bool`, or `Option[File]`, where a null pointer is
   `None`. Opening can fail, so a resource never comes from C without `Option`.
-- C may use a pointer only during the call, except the one of a resource. That
-  is a promise of the C code, as today's rules for external functions are
-  (10.9 of v0.0.5).
+- Two promises of the C code, beside today's (10.9 of v0.0.5): it uses a
+  pointer only during the call, except the one of a resource; and each
+  resource it returns is a new one, which no other living resource shares and
+  which stays valid until it is moved into C, whatever is lent to C before.
 - `chidoli check --c-header game.chi` prints the C declarations of these
   functions and of the structs they name, so that the C file cannot quietly
   have another layout.
