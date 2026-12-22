@@ -13,6 +13,7 @@ import (
 )
 
 const resultLimit = 1 << 30
+const resultCountLimit = 2000
 const maxExecutable = 64 << 20
 
 type resultKey [sha256.Size]byte
@@ -131,7 +132,7 @@ func (k resultKey) capture(exe string) []byte {
 
 func (k resultKey) publish(data []byte, signals interrupts) {
 	signals.withResults(true, func(root *os.Root) {
-		if !makeRoom(root, k.name(), int64(len(data)), resultLimit) {
+		if !makeRoom(root, k.name(), int64(len(data))) {
 			return
 		}
 		// Exclusive creation under the directory lock. A partial write left
@@ -150,7 +151,7 @@ func (k resultKey) publish(data []byte, signals interrupts) {
 	})
 }
 
-func makeRoom(root *os.Root, name string, size, limit int64) bool {
+func makeRoom(root *os.Root, name string, size int64) bool {
 	dir, err := root.Open(".")
 	if err != nil {
 		return false
@@ -161,6 +162,7 @@ func makeRoom(root *os.Root, name string, size, limit int64) bool {
 		return false
 	}
 	var old []os.FileInfo
+	limit := int64(resultLimit)
 	for _, n := range names {
 		suffix, ok := strings.CutPrefix(n, "result-")
 		if !ok || len(suffix) != 64 {
@@ -189,15 +191,20 @@ func makeRoom(root *os.Root, name string, size, limit int64) bool {
 		size += st.Size()
 		old = append(old, st)
 	}
+	count := len(old) + 1 // Include the result about to be stored.
+	if size <= limit && count <= resultCountLimit {
+		return true
+	}
 	slices.SortFunc(old, func(a, b os.FileInfo) int { return a.ModTime().Compare(b.ModTime()) })
 	for _, st := range old {
-		if size <= limit {
-			break
-		}
 		if root.Remove(st.Name()) != nil {
 			return false
 		}
 		size -= st.Size()
+		count--
+		if size <= limit && count <= resultCountLimit {
+			return true
+		}
 	}
-	return size <= limit
+	return false
 }
