@@ -83,7 +83,8 @@ const (
 	BoundsCheck     = boundsCheck
 )
 
-// Checks returns the checks still required at a planned site.
+// Checks returns the checks still required at a planned site. It panics if the
+// checker never planned the site.
 func (p *Program) Checks(at lexer.Position) RuntimeChecks {
 	checks, planned := p.checks[at]
 	if !planned {

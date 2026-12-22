@@ -216,6 +216,7 @@ const cLineLimit = 4000
 
 // emit appends a C fragment to its logical source line. Only these fragments
 // are packed. Directives, runtime code and global declarations stay separate.
+// A generator writes the code of one file, so lines alone tell places apart.
 func (g *generator) emit(at lexer.Position, format string, args ...any) {
 	fragment := fmt.Appendf(g.fragment[:0], format, args...)
 	if g.sourceLine != at.Line || g.lineBytes+1+len(fragment) > cLineLimit {

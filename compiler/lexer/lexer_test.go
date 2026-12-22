@@ -13,6 +13,11 @@ func TestScanFileRetainsIndexOnDiagnostic(t *testing.T) {
 	if d == nil || d.Code != "E1008" || d.Position != want {
 		t.Fatalf("diagnostic = %+v, want E1008 at %+v", d, want)
 	}
+	_, d = ScanFile([]byte("\n"+strings.Repeat(" ", MaxSourceBytes)), 17)
+	want = Position{File: 17, Line: 2, Column: MaxSourceBytes}
+	if d == nil || d.Code != "E9001" || d.Position != want {
+		t.Fatalf("diagnostic = %+v, want E9001 at %+v", d, want)
+	}
 }
 
 func TestTokens(t *testing.T) {
