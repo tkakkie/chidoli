@@ -102,6 +102,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			if pass.peak.ref != 0 {
 				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
 			}
+			for width, typ := range pass.vectorUpdates {
+				if typ != "" {
+					g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
+				}
+			}
 			for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
 				for _, slot := range pass.callSlots[callee].names {
 					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
@@ -152,6 +157,7 @@ type bodyState struct {
 	next                     int
 	calls, userCalls         int
 	live, peak               placeSlots
+	vectorUpdates            [5]string
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[string]string
 	blocks                   []exitBlock
@@ -354,6 +360,10 @@ func (g *generator) emitType(t check.Type) {
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
 		g.assertLayout(name, t.Size(), t.Align())
 	case check.StructKind:
+		if width := t.VectorWidth(); width != 0 {
+			name = fmt.Sprintf("chd_vec%d", width)
+			break
+		}
 		if g.code != nil {
 			panic("missing C record typedef")
 		}
@@ -446,13 +456,20 @@ func (g *generator) scalar(t check.Type, bits uint64) string {
 		return fmt.Sprintf("(%s)INT64_C(%d)", g.cType(t), n)
 	case check.FloatKind:
 		f := math.Float64frombits(bits)
+		var special string
 		switch {
 		case math.IsNaN(f):
-			return "NAN"
+			special = "NAN"
 		case math.IsInf(f, 1):
-			return "INFINITY"
+			special = "INFINITY"
 		case math.IsInf(f, -1):
-			return "-INFINITY"
+			special = "-INFINITY"
+		}
+		if special != "" {
+			if t.Bits() == 64 {
+				return "(double)(" + special + ")"
+			}
+			return special
 		}
 		s := strconv.FormatFloat(f, 'x', -1, t.Bits())
 		if t.Bits() == 32 {
@@ -555,7 +572,7 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 					continue
 				}
 				field, typ := g.program.Field(t, i)
-				if !walk(typ, child, extend(path, "."+userPrefix, field)) {
+				if !walk(typ, child, extend(path, ".", fieldName(t, field))) {
 					return false
 				}
 			}
@@ -643,7 +660,7 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 			stack = stack[:i]
 		case t.Kind() == check.StructKind:
 			field, typ := g.program.Field(t, next)
-			body := add(typ, v.Element(next), "chd_out->"+user(field), f.body)
+			body := add(typ, v.Element(next), "chd_out->"+fieldName(t, field), f.body)
 			stack[i].body = body
 		case t.Kind() == check.ArrayKind && v.Repeated() != (check.Constant{}):
 			body := add(t.Elem(), v.Repeated(), "chd_out->e[0]", f.body)
@@ -873,11 +890,22 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			place := g.access(n.Target, "mut")
 			op := n.Op
 			op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
-			right := g.operand(n.Value, n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind))
+			t := g.program.Expression(n.Target).Type
+			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
 			if n.Op.Kind != "=" {
-				t := g.program.Expression(n.Target).Type
-				left := g.storage(n.Op.Position, t, place)
-				right = g.binaryCode(op, t, left, right)
+				rightType := g.program.Expression(n.Value).Type
+				if width := t.VectorWidth(); width != 0 {
+					// The snapshot is live only after the RHS is evaluated
+					// and each component needs only its own old value.
+					g.vectorUpdates[width] = g.cType(t)
+					update := fmt.Sprintf("chd_vec_update%d", width)
+					g.emit(n.Op.Position, "%s = %s;", update, place)
+					g.vectorComponents(op, t, update, update, right, true, rightType.VectorWidth() != 0)
+					right = update
+				} else {
+					left := g.storage(n.Op.Position, t, place)
+					right = g.binaryCode(op, t, rightType, left, right)
+				}
 			}
 			g.emit(at, "%s = %s;", place, right)
 			g.live = live

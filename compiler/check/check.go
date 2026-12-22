@@ -26,6 +26,7 @@ type checkedType struct {
 	length        int64 // -1 means unknown
 	record        *ast.Struct
 	poolStruct    bool
+	vectorWidth   int
 	size, align   int64   // size 0 means unknown
 	depth         int     // valid when size is known for a value type
 	fieldOffsets  []int64 // In the same order as Program.fields, once layout is known.
@@ -111,10 +112,13 @@ func (t *checkedType) indexable() bool {
 
 var unknown = &checkedType{kind: unknownKind}
 
-var namedBuiltinTypes = map[string]*checkedType{
-	ast.StringName: stringType,
-	ast.ArenaName:  arenaType,
-}
+var namedBuiltinTypes = func() map[string]*checkedType {
+	types := map[string]*checkedType{ast.StringName: stringType, ast.ArenaName: arenaType}
+	for _, t := range vectors[2:] {
+		types[t.record.Name.Text] = t
+	}
+	return types
+}()
 
 var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var cIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -205,7 +209,7 @@ type checker struct {
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
-	return &checker{
+	c := &checker{
 		cyclic: make(map[ast.Decl]bool), declared: make(map[ast.Decl]string),
 		Program: Program{
 			names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
@@ -218,6 +222,8 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 		literals:    make([]literalClass, program.ExprCount),
 		report:      report,
 	}
+	c.predeclareVectors()
+	return c
 }
 
 func (c *checker) sizeDeclarations(program *ast.Program) {

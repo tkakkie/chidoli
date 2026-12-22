@@ -189,8 +189,16 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	t := unknown
 	var fields []*ast.Member
-	if record, ok := c.names[n.Name.Text].(*ast.Struct); ok && !c.hidden(n.Name.Text) {
-		t, fields = c.records[record], c.fields[record]
+	var record *ast.Struct
+	if !c.hidden(n.Name.Text) {
+		if predeclared := namedBuiltinTypes[n.Name.Text]; predeclared.vector() {
+			record, t = predeclared.record, predeclared
+		} else if declared, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+			record, t = declared, c.records[declared]
+		}
+	}
+	if record != nil {
+		fields = c.fields[record]
 		if t.poolStruct && n != c.initializer {
 			c.error(n.Position(), "E4030", "pool struct literal must initialize a local directly", "")
 		}
@@ -205,7 +213,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 	} else {
 		c.wrongName(n.Name)
 	}
-	if c.lengthLiteral != nil {
+	if c.lengthLiteral != nil && !t.vector() {
 		// A struct literal cannot contribute to an integer constant length.
 		// Keep its type for the enclosing checks without sizing it or its fields.
 		*c.lengthLiteral = true

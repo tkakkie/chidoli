@@ -45,6 +45,7 @@ func (t Type) Length() int64      { return t.t.length }
 func (t Type) Size() int64        { return t.t.size }
 func (t Type) Align() int64       { return t.t.align }
 func (t Type) Depth() int         { return t.t.depth }
+func (t Type) VectorWidth() int   { return t.t.vectorWidth }
 func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
 func (t Type) Name() string {
 	if t.t.kind == unionKind {
@@ -111,6 +112,7 @@ type Expression struct {
 	Number          uint64
 	Place, Borrowed bool
 	Stable          bool
+	Swizzle         string
 }
 
 func (p *Program) Expression(e ast.Expr) Expression {
@@ -118,7 +120,7 @@ func (p *Program) Expression(e ast.Expr) Expression {
 	if x.typ == nil {
 		panic("missing checked expression")
 	}
-	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable}
+	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable, x.swizzle}
 }
 
 func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checkedType) {
