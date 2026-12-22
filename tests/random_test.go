@@ -1521,6 +1521,9 @@ func TestUnalignedColumnCounters(t *testing.T) {
 	}
 }
 
+// TestParseSourceAligns holds parseSourceAligns to the layout rules. 5.11 gives
+// str, slices, column slices and lists a size but no alignment; the 8 expected
+// for them is only what the counters use.
 func TestParseSourceAligns(t *testing.T) {
 	t.Parallel()
 	alignOf := parseSourceAligns(`type Meters = distinct i64
