@@ -10,7 +10,7 @@ func (c *checker) byteSliceType() *checkedType {
 }
 
 func (c *checker) sliceType(elem *checkedType) *checkedType {
-	return c.internComposite(checkedType{kind: sliceKind, elem: elem, size: 16})
+	return c.internComposite(*newSliceType(elem))
 }
 
 // builtinArgument uses want and copyValue only for parameters without a mode.
