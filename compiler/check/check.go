@@ -157,7 +157,7 @@ type Program struct {
 	byteSlice  *checkedType // Set only for translation. Analysis uses byteSliceType().
 	globals    map[*ast.Binding]*global
 	bodyInfo   *bodyInfo
-	checks     map[lexer.Position]runtimeChecks
+	checks     map[lexer.Position]runtimeChecks // A zero entry records a site with no checks remaining.
 }
 
 // AnalyzeForTranslation completes type interning before returning the facts.
@@ -415,7 +415,9 @@ func (c *checker) declare(program *ast.Program) {
 	}
 	if !hasMain {
 		c.current = nil
-		c.error(lexer.Position{Line: 1, Column: 1}, "E3006", "missing fn main()", "")
+		at := program.Position()
+		at.Line, at.Column = 1, 1
+		c.error(at, "E3006", "missing fn main()", "")
 	}
 	for _, decl := range program.Decls {
 		c.current = decl

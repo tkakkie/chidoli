@@ -35,8 +35,8 @@ func rejected(t *testing.T, marked, code, help string) {
 		t.Fatal("missing anchor marker")
 	}
 	want := lexer.Position{
-		Line:   strings.Count(before, "\n") + 1,
-		Column: len(before) - strings.LastIndexByte(before, '\n'),
+		Line:   int32(strings.Count(before, "\n") + 1),
+		Column: int32(len(before) - strings.LastIndexByte(before, '\n')),
 	}
 	tree, err := parse(t, before+after)
 	if tree != nil || err == nil || err.Code != code || err.Position != want {

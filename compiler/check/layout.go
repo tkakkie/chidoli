@@ -230,16 +230,16 @@ func (c *checker) layout(t *checkedType) int64 {
 			valid = false
 			continue
 		}
-		if size <= maxTypeSize {
-			offsets[i] = roundUp(size, ft.align)
-			size = offsets[i] + ft.size
-		}
+		// The field count and individual size limits keep the sum within int64.
+		offsets[i] = roundUp(size, ft.align)
+		size = offsets[i] + ft.size
 		align = max(align, ft.align)
 		depth = max(depth, ft.depth+1)
 	}
 	if valid {
 		size = roundUp(size, align)
 		c.setLayout(t, record.Name.Position, size, align, depth)
+		// A record that exceeds the size or depth limit has no field offsets.
 		if t.size != 0 {
 			t.fieldOffsets = offsets
 		}
@@ -296,6 +296,7 @@ func (l taggedLayout) finish(c *checker, t *checkedType, at lexer.Position) {
 	if !l.incomplete {
 		align := max(4, l.align)
 		c.setLayout(t, at, roundUp(align+l.size, align), align, l.depth+1)
+		// A rejected layout or a payloadless union has no payload offset.
 		if t.size != 0 && l.size != 0 {
 			t.payloadOffset = align
 		}

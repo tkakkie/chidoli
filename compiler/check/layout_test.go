@@ -59,7 +59,7 @@ func TestColumnArrayInvalidRow(t *testing.T) {
 			} {
 				t.Run(fmt.Sprintf("%s/length %d/%s", tc.name, length, order.name), func(t *testing.T) {
 					_, ds := analyzeAll(parse(t, order.source+"fn main() {}\n"), nil)
-					want := lexer.Position{Line: order.line + tc.line, Column: tc.column}
+					want := lexer.Position{Line: int32(order.line + tc.line), Column: int32(tc.column)}
 					if ds == nil || ds.Code != tc.code || ds.Position != want || len(ds.Rest) != 0 || ds.More != 0 {
 						t.Fatalf("got diagnostics %+v, want only %s at %v", ds, tc.code, want)
 					}

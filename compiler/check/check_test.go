@@ -22,7 +22,7 @@ func TestPoolNamesArePredeclared(t *testing.T) {
 				"let " + name + " = 0\nfn main() {}\n",
 				"fn main() {\n    let " + name + " = 0\n}\n",
 			} {
-				if d := Check(parse(t, source)); d == nil || d.Code != "E3002" || d.Line != i+1 || d.Column != 5+4*i {
+				if d := Check(parse(t, source)); d == nil || d.Code != "E3002" || int(d.Line) != i+1 || int(d.Column) != 5+4*i {
 					t.Errorf("declaration of %s gave %+v, want E3002 at the name", name, d)
 				}
 			}
@@ -77,6 +77,27 @@ fn main() {}
 	}
 }
 
+func TestParameterWithUnknownTypeDoesNotCauseBodyError(t *testing.T) {
+	const source = `fn read(value: Missing) {
+    let number: i32 = value
+}
+
+fn main() {}
+`
+	tree := parse(t, source)
+	var reported []lexer.Diagnostic
+	c := newChecker(tree, func(d lexer.Diagnostic) { reported = append(reported, d) })
+	c.declare(tree)
+	c.sizeDeclarations(tree)
+	c.bodyInfo = newBodyInfo(tree)
+	c.checkBodies(tree)
+	// Inspect every reported error before normal per-declaration filtering (13.3).
+	at := lexer.Position{Line: 1, Column: 16}
+	if len(reported) != 1 || reported[0].Code != "E3001" || reported[0].Position != at {
+		t.Fatalf("got diagnostics %+v, want only E3001 at %+v", reported, at)
+	}
+}
+
 // @ marks the expected diagnostic anchor.
 func marked(t *testing.T, source string) (string, lexer.Position) {
 	t.Helper()
@@ -85,7 +106,7 @@ func marked(t *testing.T, source string) (string, lexer.Position) {
 		t.Fatal("expected one anchor marker")
 	}
 	return before + after, lexer.Position{
-		Line: strings.Count(before, "\n") + 1, Column: len(before) - strings.LastIndex(before, "\n"),
+		Line: int32(strings.Count(before, "\n") + 1), Column: int32(len(before) - strings.LastIndex(before, "\n")),
 	}
 }
 

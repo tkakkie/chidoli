@@ -38,20 +38,17 @@ type Expr interface {
 
 // ExprAt identifies an expression in a parsed program.
 type ExprAt struct {
-	// Positions from the lexer fit within the 4 MiB source limit.
-	line, column uint32
-	id           int
+	pos lexer.Position
+	// The lexer caps a file at one million tokens, which bounds parser IDs.
+	id uint32
 }
 
 func NewExprAt(pos lexer.Position, id int) ExprAt {
-	return ExprAt{line: uint32(pos.Line), column: uint32(pos.Column), id: id}
+	return ExprAt{pos: pos, id: uint32(id)}
 }
 
-func (at ExprAt) Position() lexer.Position {
-	return lexer.Position{Line: int(at.line), Column: int(at.column)}
-}
-
-func (at ExprAt) ExprID() int { return at.id }
+func (at ExprAt) Position() lexer.Position { return at.pos }
+func (at ExprAt) ExprID() int              { return int(at.id) }
 
 type Program struct {
 	At

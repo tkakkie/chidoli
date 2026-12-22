@@ -21,9 +21,9 @@ func TestStringValues(t *testing.T) {
 			if err != nil {
 				t.Fatal(err.Format("string.chi"))
 			}
-			end := Position{1, len(tc.source) + 1}
+			end := Position{Line: 1, Column: int32(len(tc.source) + 1)}
 			if len(tokens) != 3 || tokens[0].Kind != String || tokens[0].Text != tc.source ||
-				tokens[0].Position != (Position{1, 1}) || !bytes.Equal(tokens[0].Value, []byte(tc.want)) ||
+				tokens[0].Position != (Position{Line: 1, Column: 1}) || !bytes.Equal(tokens[0].Value, []byte(tc.want)) ||
 				tokens[1].Kind != NL || tokens[1].Position != end || tokens[2].Kind != EOF || tokens[2].Position != end {
 				t.Fatalf("tokens = %+v, want string %q followed by NL and EOF at %+v", tokens, tc.want, end)
 			}
@@ -45,10 +45,10 @@ func TestStringTerminator(t *testing.T) {
 			t.Errorf("token %d has kind %q, want %q", i, tokens[i].Kind, kind)
 		}
 	}
-	if tokens[1].Position != (Position{1, 16}) || tokens[2].Position != (Position{2, 1}) {
+	if tokens[1].Position != (Position{Line: 1, Column: 16}) || tokens[2].Position != (Position{Line: 2, Column: 1}) {
 		t.Errorf("wrong positions near CRLF: %+v", tokens)
 	}
-	checkDiagnostic(t, "\"a\"\n& x", "E1003", Position{2, 1})
+	checkDiagnostic(t, "\"a\"\n& x", "E1003", Position{Line: 2, Column: 1})
 }
 
 func TestBadStringEscapes(t *testing.T) {
@@ -59,7 +59,7 @@ func TestBadStringEscapes(t *testing.T) {
 		`\u{110000}`, `\u{D800}`, `\u{dfff}`,
 	} {
 		t.Run(escape, func(t *testing.T) {
-			got := checkDiagnostic(t, "\"é"+escape+"\"", "E1008", Position{1, 4})
+			got := checkDiagnostic(t, "\"é"+escape+"\"", "E1008", Position{Line: 1, Column: 4})
 			if got.Help != wantHelp {
 				t.Errorf("help = %q, want %q", got.Help, wantHelp)
 			}
@@ -72,24 +72,24 @@ func TestStringErrorOrder(t *testing.T) {
 		name, source, code string
 		pos                Position
 	}{
-		{"escaped final quote", `"a\"`, "E1008", Position{1, 1}},
-		{"final backslash", `"a\`, "E1008", Position{1, 1}},
-		{"empty unclosed at EOF", `"`, "E1008", Position{1, 1}},
-		{"LF ends unclosed string", "\"a\nx\"", "E1008", Position{1, 1}},
-		{"CRLF ends unclosed string", "x\r\n  \"a\r\n\"", "E1008", Position{2, 3}},
-		{"tab", "\"é\t\"", "E1001", Position{1, 4}},
-		{"BOM", "\"é\ufeff\"", "E1001", Position{1, 4}},
-		{"NUL", "\"é\x00\"", "E1001", Position{1, 4}},
-		{"DEL", "\"é\x7f\"", "E1001", Position{1, 4}},
-		{"lone CR", "\"é\r\"", "E1001", Position{1, 4}},
-		{"invalid UTF-8", "\"é\xff\"", "E1001", Position{1, 4}},
-		{"truncated UTF-8", "\"é\xe2\x82\"", "E1001", Position{1, 4}},
-		{"unclosed before invalid characters", "\"a\\d\t\xff", "E1008", Position{1, 1}},
-		{"invalid character before escape", "\"\t\\d\"", "E1001", Position{1, 2}},
-		{"escape before invalid character", "\"\\d\t\"", "E1008", Position{1, 2}},
-		{"earlier error outside string", `; "a`, "E1005", Position{1, 1}},
-		{"earlier error inside string", `"\d" ;`, "E1008", Position{1, 2}},
-		{"error after closed string", "\"é\" ;", "E1005", Position{1, 6}},
+		{"escaped final quote", `"a\"`, "E1008", Position{Line: 1, Column: 1}},
+		{"final backslash", `"a\`, "E1008", Position{Line: 1, Column: 1}},
+		{"empty unclosed at EOF", `"`, "E1008", Position{Line: 1, Column: 1}},
+		{"LF ends unclosed string", "\"a\nx\"", "E1008", Position{Line: 1, Column: 1}},
+		{"CRLF ends unclosed string", "x\r\n  \"a\r\n\"", "E1008", Position{Line: 2, Column: 3}},
+		{"tab", "\"é\t\"", "E1001", Position{Line: 1, Column: 4}},
+		{"BOM", "\"é\ufeff\"", "E1001", Position{Line: 1, Column: 4}},
+		{"NUL", "\"é\x00\"", "E1001", Position{Line: 1, Column: 4}},
+		{"DEL", "\"é\x7f\"", "E1001", Position{Line: 1, Column: 4}},
+		{"lone CR", "\"é\r\"", "E1001", Position{Line: 1, Column: 4}},
+		{"invalid UTF-8", "\"é\xff\"", "E1001", Position{Line: 1, Column: 4}},
+		{"truncated UTF-8", "\"é\xe2\x82\"", "E1001", Position{Line: 1, Column: 4}},
+		{"unclosed before invalid characters", "\"a\\d\t\xff", "E1008", Position{Line: 1, Column: 1}},
+		{"invalid character before escape", "\"\t\\d\"", "E1001", Position{Line: 1, Column: 2}},
+		{"escape before invalid character", "\"\\d\t\"", "E1008", Position{Line: 1, Column: 2}},
+		{"earlier error outside string", `; "a`, "E1005", Position{Line: 1, Column: 1}},
+		{"earlier error inside string", `"\d" ;`, "E1008", Position{Line: 1, Column: 2}},
+		{"error after closed string", "\"é\" ;", "E1005", Position{Line: 1, Column: 6}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			checkDiagnostic(t, tc.source, tc.code, tc.pos)
@@ -114,17 +114,17 @@ func TestStringLimits(t *testing.T) {
 			for _, prefix := range []string{brackets, tokenPrefix} {
 				source := prefix + tc.literal
 				if tc.code != "" {
-					checkDiagnostic(t, source, tc.code, Position{1, len(prefix) + 1 + tc.offset})
+					checkDiagnostic(t, source, tc.code, Position{Line: 1, Column: int32(len(prefix) + 1 + tc.offset)})
 				} else if _, err := Scan([]byte(source)); err != nil {
 					t.Fatal(err.Format("limit.chi"))
 				}
 			}
-			checkDiagnostic(t, brackets+tc.literal+"\r\n(", "E9001", Position{2, 1})
-			checkDiagnostic(t, tokenPrefix+tc.literal+"\nx", "E9001", Position{2, 1})
-			checkDiagnostic(t, tokenPrefix+"~"+tc.literal, "E9001", Position{1, 1_000_001})
+			checkDiagnostic(t, brackets+tc.literal+"\r\n(", "E9001", Position{Line: 2, Column: 1})
+			checkDiagnostic(t, tokenPrefix+tc.literal+"\nx", "E9001", Position{Line: 2, Column: 1})
+			checkDiagnostic(t, tokenPrefix+"~"+tc.literal, "E9001", Position{Line: 1, Column: 1_000_001})
 		})
 	}
 
 	// Closers in a string cannot create space for another open bracket.
-	checkDiagnostic(t, brackets+`")]}"(`, "E9001", Position{1, 262})
+	checkDiagnostic(t, brackets+`")]}"(`, "E9001", Position{Line: 1, Column: 262})
 }
