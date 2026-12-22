@@ -166,7 +166,10 @@ jobs:
             # A run without results breaks the row; results that cannot be
             # fetched fail the job.
             n=0
-            for id in $(awk '$1 == "previous" { print $2, $3 }' "$RUNNER_TEMP/history"); do
+            # An assignment of its own: a failing awk in the list of a for
+            # loop would not stop the step (#601).
+            previous_runs=$(awk '$1 == "previous" { print $2, $3 }' "$RUNNER_TEMP/history")
+            for id in $previous_runs; do
               found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?name=compile-time" \
                 --jq '[.artifacts[] | select(.expired | not)] | length')
               if [ "$found" -gt 0 ]; then
