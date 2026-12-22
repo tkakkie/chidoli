@@ -573,6 +573,73 @@ fn main() {
 // AppendixD returns the Appendix D bodies sample of v0.0.4 in canonical layout.
 func AppendixD() []byte { return []byte(appendixDSource) }
 
+const appendixESource = `struct Particle {
+    pos: Vec2
+    vel: Vec2
+    alive: bool
+}
+
+fn step_rows(ps: mut []Particle, dt: f32) {
+    for i in 0..ps.len {
+        if ps[i].alive {
+            ps[i].pos += ps[i].vel * dt
+        }
+    }
+}
+
+fn step_columns(ps: mut soa []Particle, dt: f32) {
+    for i in 0..ps.len {
+        if ps[i].alive {
+            ps[i].pos += ps[i].vel * dt
+        }
+    }
+}
+
+fn energy_rows(ps: ref []Particle) -> f32 {
+    var sum: f32 = 0.0
+    for i in 0..ps.len {
+        sum += dot(ps[i].vel, ps[i].vel)
+    }
+    return sum
+}
+
+fn energy_columns(ps: ref soa []Particle) -> f32 {
+    var sum: f32 = 0.0
+    for i in 0..ps.len {
+        sum += dot(ps[i].vel, ps[i].vel)
+    }
+    return sum
+}
+
+fn make(i: i64) -> Particle {
+    let f = f32(i)
+    return Particle{pos: Vec2{x: f, y: 0.0}, vel: Vec2{x: 0.5, y: f * 0.25}, alive: i != 2}
+}
+
+fn main() {
+    var rows: [4]Particle = zeroed()
+    var columns: soa [4]Particle = zeroed()
+    for i in 0..rows.len {
+        rows[i] = make(i)
+        columns[i] = make(i)
+    }
+    for step in 0..3 {
+        step_rows(mut rows, 0.5)
+        step_columns(mut columns, 0.5)
+    }
+    print(rows[3].pos.x == columns[3].pos.x)
+    print(columns[3].pos.y)
+    print(energy_rows(rows) == energy_columns(columns))
+    print(energy_columns(columns))
+    let far = columns[1].pos.yx
+    print(far.x)
+    print(columns[2].pos.x)
+}
+`
+
+// AppendixE returns the Appendix E columns sample of v0.0.5 in canonical layout.
+func AppendixE() []byte { return []byte(appendixESource) }
+
 // Program returns a valid Chidoli program in canonical layout with exactly
 // lines non-blank, non-comment lines.
 func Program(lines int) []byte {
@@ -662,7 +729,11 @@ func LateError(lines int) []byte {
 		return []byte(s)
 	}
 	prevStart := strings.LastIndexByte(s[:idx-1], '\n') + 1
-	return []byte(s[:prevStart] + "    let bad_val: i32 = true" + s[idx-1:])
+	replacement := "    let bad_val: i32 = true"
+	if s[prevStart:idx-1] == "    var total: i64 = 1" {
+		replacement = "    var total: i64 = true"
+	}
+	return []byte(s[:prevStart] + replacement + s[idx-1:])
 }
 
 func emitMain(b *bytes.Buffer, roots []string, target int) {

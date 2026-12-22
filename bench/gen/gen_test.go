@@ -47,7 +47,7 @@ func TestLineCountsAndLimits(t *testing.T) {
 		}
 	}
 
-	for _, n := range []int{100, 1000, 10000} {
+	for _, n := range []int{4, 100, 1000, 10000} {
 		src := LateError(n)
 		st := Measure(src)
 		if st.Lines != n {
@@ -60,6 +60,7 @@ func TestLineCountsAndLimits(t *testing.T) {
 	checkCanonicalLayout(t, "AppendixB", AppendixB())
 	checkCanonicalLayout(t, "AppendixC", AppendixC())
 	checkCanonicalLayout(t, "AppendixD", AppendixD())
+	checkCanonicalLayout(t, "AppendixE", AppendixE())
 }
 
 const (
@@ -123,6 +124,27 @@ func TestAppendixDMatchesSpec(t *testing.T) {
 	}
 	if !bytes.Equal(AppendixD(), blocks[0]) {
 		t.Fatalf("AppendixD() differs from first code block in %s", specPath)
+	}
+}
+
+// TestAppendixEMatchesSpec checks that the sample of v0.0.5 is the code block
+// of Appendix E.
+func TestAppendixEMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.0.5", "appendix-e-columns-sample.md")
+	blocks := fencedBlocks(t, specPath)
+	if len(blocks) != 1 {
+		t.Fatalf("%s: %d code blocks, want 1", specPath, len(blocks))
+	}
+	if !bytes.Equal(AppendixE(), blocks[0]) {
+		t.Fatalf("AppendixE() differs from first code block in %s", specPath)
+	}
+}
+
+func TestLateError4KeepsTotalDecl(t *testing.T) {
+	src := string(LateError(4))
+	want := "fn main() {\n    var total: i64 = true\n    print(total)\n}\n"
+	if src != want {
+		t.Fatalf("LateError(4) =\n%s\nwant:\n%s", src, want)
 	}
 }
 
@@ -390,18 +412,46 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		}
 	})
 
-	for _, n := range []int{1000, 10000} {
-		t.Run(fmt.Sprintf("late_error_%d", n), func(t *testing.T) {
-			src := LateError(n)
-			wantLine := findLine(src, "let bad_val: i32 = true")
+	t.Run("appendix_e.chi", func(t *testing.T) {
+		if err := os.WriteFile(filepath.Join(tmp, "appendix_e.chi"), AppendixE(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(tmp, "appendix_e")
+		cmd := exec.Command(bin, "build", "appendix_e.chi", "-o", exePath)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build appendix_e.chi failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_e failed: %v\n%s", err, out)
+		}
+		// The output that Appendix E gives.
+		want := "true\n1.125\ntrue\n1.875\n0.375\n2\n"
+		if string(out) != want {
+			t.Fatalf("appendix_e printed %q, want %q", out, want)
+		}
+	})
+
+	for _, tc := range []struct {
+		n      int
+		needle string
+	}{
+		{4, "var total: i64 = true"},
+		{1000, "let bad_val: i32 = true"},
+		{10000, "let bad_val: i32 = true"},
+	} {
+		t.Run(fmt.Sprintf("late_error_%d", tc.n), func(t *testing.T) {
+			src := LateError(tc.n)
+			wantLine := findLine(src, tc.needle)
 			if wantLine == 0 {
-				t.Fatal("could not locate injected error line")
+				t.Fatalf("could not locate injected error line %q", tc.needle)
 			}
-			name := fmt.Sprintf("late_%d.chi", n)
+			name := fmt.Sprintf("late_%d.chi", tc.n)
 			if err := os.WriteFile(filepath.Join(tmp, name), src, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			exePath := filepath.Join(tmp, fmt.Sprintf("late_%d", n))
+			exePath := filepath.Join(tmp, fmt.Sprintf("late_%d", tc.n))
 			cmd := exec.Command(bin, "build", name, "-o", exePath)
 			cmd.Dir = tmp
 			out, err := cmd.CombinedOutput()
@@ -412,6 +462,9 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			wantPrefix := fmt.Sprintf("error[E4001] %s:%d:", name, wantLine)
 			if !strings.HasPrefix(string(out), wantPrefix) {
 				t.Fatalf("stderr = %q, want prefix %q", string(out), wantPrefix)
+			}
+			if got := strings.Count(string(out), "error["); got != 1 {
+				t.Fatalf("expected 1 error, got %d:\n%s", got, out)
 			}
 		})
 	}

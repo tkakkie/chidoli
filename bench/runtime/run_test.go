@@ -284,3 +284,35 @@ func TestRatioStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestParticlesColumnsWorkloadSpec(t *testing.T) {
+	var found *workloadSpec
+	for i := range defaultWorkloads {
+		if defaultWorkloads[i].name == "particles_columns" {
+			found = &defaultWorkloads[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("particles_columns missing from defaultWorkloads")
+	}
+	if found.targetChecked != 1.05 || found.targetUnchecked != 1.10 {
+		t.Fatalf("particles_columns targets = (%v, %v), want (1.05, 1.10)", found.targetChecked, found.targetUnchecked)
+	}
+	for _, f := range []struct {
+		name string
+		isC  bool
+	}{
+		{"workloads/particles_columns.chi", false},
+		{"workloads/particles_columns_checked.c", true},
+		{"workloads/particles_columns_unchecked.c", true},
+	} {
+		raw, err := workloadFS.ReadFile(f.name)
+		if err != nil {
+			t.Fatalf("read %s: %v", f.name, err)
+		}
+		if _, err := patchSource(raw, f.isC, 64, 2, 5); err != nil {
+			t.Fatalf("patchSource(%s): %v", f.name, err)
+		}
+	}
+}
