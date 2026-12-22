@@ -19,6 +19,8 @@ const (
 	TyStruct
 	TyArray
 	TySlice
+	TySoaArray
+	TySoaSlice
 	TyList
 	TyStr
 	TyArena
@@ -45,13 +47,14 @@ type UnionCase struct {
 }
 
 type Type struct {
-	Kind   TypeKind
-	Name   string
-	Size   int64
-	Align  int64
-	Fields []StructField
-	Elem   *Type
-	Len    int64
+	Kind       TypeKind
+	Name       string
+	Size       int64
+	Align      int64
+	Fields     []StructField
+	Elem       *Type
+	Len        int64
+	ColOffsets []int64 // column offsets for TySoaArray (21.2)
 	// Cases and PayloadOff describe a union, Option or Result: the tag is
 	// 4 bytes at offset 0, every payload starts at PayloadOff (5.5).
 	Cases      []UnionCase
@@ -155,6 +158,46 @@ func NewArrayType(elem *Type, length int64) *Type {
 
 func NewSliceType(elem *Type) *Type {
 	return &Type{Kind: TySlice, Elem: elem, Size: 16, Align: 1}
+}
+
+func NewSoaArrayType(elem *Type, length int64) *Type {
+	offsets := make([]int64, len(elem.Fields))
+	if length == 0 {
+		for i := range elem.Fields {
+			offsets[i] = int64(i)
+		}
+		return &Type{
+			Kind:       TySoaArray,
+			Elem:       elem,
+			Len:        0,
+			Size:       int64(len(elem.Fields)),
+			Align:      1,
+			ColOffsets: offsets,
+		}
+	}
+	var off int64
+	var maxAlign int64 = 1
+	for i, f := range elem.Fields {
+		a := f.Type.Align
+		if a > maxAlign {
+			maxAlign = a
+		}
+		off = roundUp(off, a)
+		offsets[i] = off
+		off += length * f.Type.Size
+	}
+	return &Type{
+		Kind:       TySoaArray,
+		Elem:       elem,
+		Len:        length,
+		Size:       roundUp(off, maxAlign),
+		Align:      maxAlign,
+		ColOffsets: offsets,
+	}
+}
+
+func NewSoaSliceType(elem *Type) *Type {
+	return &Type{Kind: TySoaSlice, Elem: elem, Size: 16, Align: 1}
 }
 
 func NewListType(elem *Type) *Type {
@@ -309,9 +352,9 @@ func (t *Type) storage() storage {
 			return storeRef
 		}
 		return storeBytes
-	case TyArray, TyUnion, TyOption, TyResult, TyHandle:
+	case TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyHandle:
 		return storeBytes
-	case TySlice, TyList, TyStr, TyArena, TyPool, TyPoolRows:
+	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows:
 		return storeRef
 	case TyDistinct:
 		return t.Base.storage()
@@ -324,7 +367,7 @@ func (t *Type) IsSigned() bool {
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64:
 		return true
-	case TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
+	case TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
 		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
 		return false
 	case TyDistinct:
@@ -338,7 +381,7 @@ func (t *Type) IsUnsigned() bool {
 	switch t.Kind {
 	case TyU8, TyU16, TyU32, TyU64:
 		return true
-	case TyI8, TyI16, TyI32, TyI64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
+	case TyI8, TyI16, TyI32, TyI64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
 		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
 		return false
 	case TyDistinct:
@@ -356,7 +399,7 @@ func (t *Type) IsFloat() bool {
 	switch t.Kind {
 	case TyF32, TyF64:
 		return true
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyBool, TyStruct, TyArray, TySlice, TyList, TyStr, TyArena,
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
 		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
 		return false
 	case TyDistinct:
@@ -373,9 +416,9 @@ func (t *Type) IsNumeric() bool {
 
 func (t *Type) IsView() bool {
 	switch t.Kind {
-	case TySlice, TyList, TyStr:
+	case TySlice, TySoaSlice, TyList, TyStr:
 		return true
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TyArena,
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray, TyArena,
 		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows:
 		return false
 	default:
@@ -406,9 +449,9 @@ func (t *Type) Equal(other *Type) bool {
 		return true
 	case TyStruct, TyUnion, TyDistinct:
 		return false
-	case TyArray:
+	case TyArray, TySoaArray:
 		return t.Len == other.Len && t.Elem.Equal(other.Elem)
-	case TySlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows:
+	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows:
 		return t.Elem.Equal(other.Elem)
 	case TyResult:
 		return t.Cases[0].Payload.Equal(other.Cases[0].Payload) && t.Cases[1].Payload.Equal(other.Cases[1].Payload)
@@ -422,8 +465,8 @@ func (t *Type) IsTagged() bool {
 	switch t.Kind {
 	case TyUnion, TyOption, TyResult:
 		return true
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray,
-		TySlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray,
+		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))

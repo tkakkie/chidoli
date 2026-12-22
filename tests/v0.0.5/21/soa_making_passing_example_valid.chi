@@ -1,0 +1,23 @@
+// rule: 21.5, 6.20
+// expect: run
+// stdout:
+// 4
+// 2.5
+// end
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn warm(cells: mut soa []Cell, by: f32) {
+    for i in 0..cells.len {
+        cells[i].heat += by
+    }
+}
+
+fn main() {
+    var cells: soa [4]Cell = filled(Cell{heat: 1.0, kind: 3})
+    warm(mut cells, 1.5)
+    print(cells.len)
+    print(cells[3].heat)
+}

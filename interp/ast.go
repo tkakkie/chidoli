@@ -104,6 +104,15 @@ type SliceTypeExpr struct {
 	Elem TypeExpr
 	Pos  Pos
 }
+type SoaArrayTypeExpr struct {
+	Len  Expr
+	Elem TypeExpr
+	Pos  Pos
+}
+type SoaSliceTypeExpr struct {
+	Elem TypeExpr
+	Pos  Pos
+}
 type ListTypeExpr struct {
 	Elem TypeExpr
 	Pos  Pos
@@ -125,14 +134,16 @@ type HandleTypeExpr struct {
 	Pos  Pos
 }
 
-func (*NamedTypeExpr) typeExprNode()  {}
-func (*ArrayTypeExpr) typeExprNode()  {}
-func (*SliceTypeExpr) typeExprNode()  {}
-func (*ListTypeExpr) typeExprNode()   {}
-func (*OptionTypeExpr) typeExprNode() {}
-func (*ResultTypeExpr) typeExprNode() {}
-func (*PoolTypeExpr) typeExprNode()   {}
-func (*HandleTypeExpr) typeExprNode() {}
+func (*NamedTypeExpr) typeExprNode()    {}
+func (*ArrayTypeExpr) typeExprNode()    {}
+func (*SliceTypeExpr) typeExprNode()    {}
+func (*SoaArrayTypeExpr) typeExprNode() {}
+func (*SoaSliceTypeExpr) typeExprNode() {}
+func (*ListTypeExpr) typeExprNode()     {}
+func (*OptionTypeExpr) typeExprNode()   {}
+func (*ResultTypeExpr) typeExprNode()   {}
+func (*PoolTypeExpr) typeExprNode()     {}
+func (*HandleTypeExpr) typeExprNode()   {}
 
 type Stmt interface{ stmtNode() }
 

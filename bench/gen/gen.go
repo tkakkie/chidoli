@@ -34,13 +34,13 @@ func (r *rng) intn(n int) int {
 	return int(x % uint64(n))
 }
 
-const preamble = `struct Vec2 {
+const preamble = `struct Spot {
     x: f32
     y: f32
 }
 
 struct Cell {
-    pos: Vec2
+    pos: Spot
     mass: i64
     tag: i32
 }
@@ -700,7 +700,7 @@ func emitWorker(b *bytes.Buffer, name string, target int, leafPool []string, r *
 	b.WriteString("    var acc: i64 = seed & 511\n")
 	b.WriteString("    var fsum: f32 = f32(acc) * scale_f\n")
 	b.WriteString("    var arr: [stride]i64 = zeroed()\n")
-	b.WriteString("    var cell = Cell{pos: Vec2{x: fsum, y: 1.0}, mass: acc + 1, tag: 1}\n")
+	b.WriteString("    var cell = Cell{pos: Spot{x: fsum, y: 1.0}, mass: acc + 1, tag: 1}\n")
 	rem := target - 8
 	for id := 1; rem > 0; id++ {
 		rem -= emitChunk(b, rem, id, leafPool, r)
@@ -752,7 +752,7 @@ func emitChunk(b *bytes.Buffer, rem, id int, leafPool []string, r *rng) int {
 		}
 	case 5:
 		if rem >= 2 {
-			b.WriteString("    cell.pos = Vec2{x: cell.pos.x * 0.5 + 0.25, y: cell.pos.y * 0.5 + 0.125}\n")
+			b.WriteString("    cell.pos = Spot{x: cell.pos.x * 0.5 + 0.25, y: cell.pos.y * 0.5 + 0.125}\n")
 			b.WriteString("    fsum = fsum * 0.5 + cell.pos.x\n")
 			return 2
 		}
