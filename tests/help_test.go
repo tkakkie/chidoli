@@ -41,6 +41,17 @@ var helpPartialCodes = map[string]bool{
 // used instead. Grouped by trigger. Paths without a version prefix apply to
 // every version in testVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
+	"03/soa_type_ident_e2001.chi":                  true,
+	"03/soa_type_list_e2001.chi":                   true,
+	"03/soa_type_pool_e2001.chi":                   true,
+	"22/vec4_call_e3005.chi":                       true,
+	"22/vec2_mul_int_lit_e4001.chi":                true,
+	"22/vec2_float_lit_div_expected_f32_e4002.chi": true,
+	"22/vec2_scalar_div_vec2_e4002.chi":            true,
+	"21/soa_element_primitive_e4020.chi":           true,
+	"21/soa_element_view_e4020.chi":                true,
+	"22/swizzle_field_assign_target_e5008.chi":     true,
+	"21/soa_slice_escape_param_no_mode_e4020.chi":  true,
 	// E2001: operand right after ? (c ? a : b)
 	"03/disallowed_ternary.chi":                                true,
 	"03/question_identifier_same_line_else_if_e2001.chi":       true,
@@ -167,6 +178,9 @@ var helpDueEntries = map[string]bool{
 // require a help line. Paths without a version prefix apply to every version in
 // testVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
+	"22/vec2_mul_vec3_e4002.chi":          true,
+	"22/vec2_shl_e4002.chi":               true,
+	"21/soa_slice_escape_field_e4020.chi": true,
 	// E2001: syntax errors without a 13.5 trigger
 	"02/keyword_defer_as_field_access.chi":       true,
 	"02/keyword_defer_as_global.chi":             true,

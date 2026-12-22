@@ -1,0 +1,61 @@
+// rule: 21.3, 6.18, 7.3
+// expect: run
+// stdout:
+// 100
+// 200
+// 4.5
+// 7
+// 1
+// 100
+// 200
+// 4.5
+// 7
+// 1
+// 300
+// 400
+// 3
+// 5
+// end
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn pick_index(tag: i64, idx: i64) -> i64 {
+    print(tag)
+    return idx
+}
+
+fn add_heat(tag: i64, amount: f32) -> f32 {
+    print(tag)
+    return amount
+}
+
+fn make_vec(tag: i64) -> Vec2 {
+    print(tag)
+    return Vec2{x: 2.0, y: 3.0}
+}
+
+fn main() {
+    let idx: i64 = clock_ns() + 1
+
+    var cells: soa [3]Cell = filled(Cell{heat: 1.0, kind: 7})
+    cells[pick_index(100, idx)].heat += add_heat(200, 3.5)
+    print(cells[1].heat)
+    print(cells[1].kind)
+    print(cells[0].heat)
+
+    arena a(64) {
+        var scells: soa []Cell = alloc_filled(mut a, 3, Cell{heat: 1.0, kind: 7})
+        scells[pick_index(100, idx)].heat += add_heat(200, 3.5)
+        print(scells[1].heat)
+        print(scells[1].kind)
+        print(scells[0].heat)
+    }
+
+    // Compound assignment to a whole vector element in a column array.
+    var vs: soa [2]Vec2 = filled(Vec2{x: 1.0, y: 2.0})
+    vs[pick_index(300, idx)] += make_vec(400)
+    print(vs[1].x)
+    print(vs[1].y)
+}

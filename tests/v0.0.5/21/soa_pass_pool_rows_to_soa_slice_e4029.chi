@@ -1,0 +1,15 @@
+// rule: 21.5, 20.1
+// expect: compile-error E4029 line 13 column 23
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn warm(cells: mut soa []Cell) {}
+
+fn main() {
+    arena storage(256) {
+        var pool: Pool[Cell] = alloc_pool(mut storage, 4)
+        warm(mut pool.rows)
+    }
+}
