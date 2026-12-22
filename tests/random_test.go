@@ -302,14 +302,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		progs[i], st = generateRandomProgramWithStats(1, i)
 		stats[i] = st
 		totCov.add(st.cov)
-		emitted := countEmittedV005(progs[i])
-		totV005.add(emitted)
-		// The generator counts only arenas of exact size or one byte less; the
-		// count from the source text has every arena.
-		if n := st.cov[covSoaUnalignedExact] + st.cov[covSoaUnalignedNoFit]; n > emitted.soaUnalignedPrefix {
-			t.Errorf("seed=1 index=%d: the generator counts %d unaligned column allocations, the program has %d\nprogram:\n%s",
-				i, n, emitted.soaUnalignedPrefix, progs[i])
-		}
+		totV005.add(countEmittedV005(progs[i]))
 		for j, tok := range required {
 			if !seen[j] && strings.Contains(progs[i], tok) {
 				seen[j] = true
@@ -1500,6 +1493,29 @@ func TestRequiredWholeExprMatch(t *testing.T) {
 	}
 	if !filledCallRe.MatchString("let xs: [2]i32 = filled(7)") {
 		t.Error("filledCallRe missed filled(")
+	}
+}
+
+// TestUnalignedColumnCounters compares the generator's counters of unaligned
+// column allocations with the count from the source text. The generator counts
+// only arenas of exact size or one byte less, the source count has every arena.
+// It takes more programs than the default run: aligned prefixes are rare in
+// arenas that are one byte too small.
+func TestUnalignedColumnCounters(t *testing.T) {
+	t.Parallel()
+	const programs = 5000
+	noFit := 0
+	for i := 0; i < programs; i++ {
+		src, st := generateRandomProgramWithStats(1, i)
+		noFit += st.cov[covSoaUnalignedNoFit]
+		n := st.cov[covSoaUnalignedExact] + st.cov[covSoaUnalignedNoFit]
+		if got := countEmittedV005(src).soaUnalignedPrefix; n > got {
+			t.Errorf("seed=1 index=%d: the generator counts %d unaligned column allocations, the program has %d\nprogram:\n%s",
+				i, n, got, src)
+		}
+	}
+	if noFit == 0 {
+		t.Errorf("no unaligned column allocation that does not fit in %d programs", programs)
 	}
 }
 
