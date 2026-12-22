@@ -434,7 +434,7 @@ rejected, `let y = scale(1.0)` (E4007) and `let y = scale(d, 2.0)` with
 **6.20** Modes. An argument has `mut` exactly when its parameter is `mut`;
 otherwise error **E4021**, also for built-ins (10.1) and conversions. An
 argument with E4021 has an unknown expected type (13.3) and is not checked for
-E5003.
+E5003, nor for the E5008 of a `.len` or a swizzle (3.14, 22.6).
 
 A parameter with a mode is a **borrow**: no element or field is copied (21.4).
 
