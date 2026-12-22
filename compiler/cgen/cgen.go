@@ -144,6 +144,7 @@ type generator struct {
 	typeNames                                     map[check.Type]string
 	arrayCount, viewCount, taggedCount            int
 	poolCount                                     int
+	columnSliceCount                              int
 	hasHandle                                     bool
 	constants                                     map[check.Constant]string
 	staticBytes                                   int
@@ -352,11 +353,17 @@ func (g *generator) emitType(t check.Type) {
 			panic("missing C view typedef")
 		}
 		kind, capacity := "slice", ""
-		if t.Kind() == check.ListKind {
+		if t.Columns() {
+			name = fmt.Sprintf("chd_cols_%d", g.columnSliceCount)
+			g.columnSliceCount++
+			elem = "unsigned char"
+		} else if t.Kind() == check.ListKind {
 			kind, capacity = "list", " int64_t cap;"
 		}
-		name = fmt.Sprintf("chd_%s_%d", kind, g.viewCount)
-		g.viewCount++
+		if name == "" {
+			name = fmt.Sprintf("chd_%s_%d", kind, g.viewCount)
+			g.viewCount++
+		}
 		fmt.Fprintf(&g.types, "typedef struct { %s *p; int64_t len;%s } %s;\n", elem, capacity, name)
 		g.assertLayout(name, t.Size(), t.Align())
 	case check.StructKind:
@@ -379,6 +386,10 @@ func (g *generator) emitType(t check.Type) {
 	case check.ArrayKind:
 		if g.code != nil {
 			panic("missing C array typedef")
+		}
+		if t.Columns() {
+			name = g.columnArrayType(t)
+			break
 		}
 		name = fmt.Sprintf("chd_arr_%d", g.arrayCount)
 		g.arrayCount++
@@ -577,6 +588,9 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 				}
 			}
 		case check.ArrayKind:
+			if t.Columns() {
+				return false // The initializer helper fills each column in a loop.
+			}
 			if t.Length() > int64(entries) {
 				return false
 			}
@@ -654,10 +668,23 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 		f := &stack[i]
 		t, v, next := f.typ, f.val, f.next
 		f.next++
+		count := v.Len()
+		if t.Columns() {
+			count = g.program.FieldCount(t.Elem())
+		} else if v.Repeated() != (check.Constant{}) {
+			count = 1
+		}
 		switch {
-		case v.Repeated() == (check.Constant{}) && next == v.Len() || v.Repeated() != (check.Constant{}) && next == 1:
+		case next == count:
 			fmt.Fprintf(&g.initializers, "static void %s(%s *chd_out) {\n%s}\n", g.constants[v], g.cType(t), f.body)
 			stack = stack[:i]
+		case t.Columns():
+			field, ft := g.program.Field(t.Elem(), next)
+			column := "chd_out->" + user(field)
+			child := v.Repeated().Element(next)
+			body := add(ft, child, column+"[0]", f.body)
+			store := cLvalue(column + "[chdt_0]").store(column + "[0]")
+			stack[i].body = fmt.Appendf(body, "for (size_t chdt_0 = 1; chdt_0 < %d; ++chdt_0) %s\n", t.Length(), store)
 		case t.Kind() == check.StructKind:
 			field, typ := g.program.Field(t, next)
 			body := add(typ, v.Element(next), "chd_out->"+fieldName(t, field), f.body)
@@ -900,7 +927,11 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 					// and each component needs only its own old value.
 					g.vectorUpdates[width] = g.cType(t)
 					update := fmt.Sprintf("chd_vec_update%d", width)
-					g.emit(n.Op.Position, "%s", cLvalue(update).store(place.load()))
+					if place.kind == check.ColumnElementPlace {
+						g.readColumnElement(n.Op.Position, place, update)
+					} else {
+						g.emit(n.Op.Position, "%s", cLvalue(update).store(place.load()))
+					}
 					g.vectorComponents(op, t, update, update, right, true, rightType.VectorWidth() != 0)
 					right = update
 				} else {
@@ -908,7 +939,11 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 					right = g.binaryCode(op, t, rightType, left, right)
 				}
 			}
-			g.emit(at, "%s", place.store(right))
+			if place.kind == check.ColumnElementPlace {
+				g.storeColumnElement(at, place, right)
+			} else {
+				g.emit(at, "%s", place.store(right))
+			}
 			g.live = live
 		case *ast.CallStmt:
 			g.callCode(n.Call, check.Type{})

@@ -53,13 +53,30 @@ func newDistinctType(base *checkedType) *checkedType {
 }
 
 func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *checkedType {
-	t := checkedType{kind: arrayKind, elem: elem, length: length}
+	return c.arrayLayout(at, length, elem, false)
+}
+
+func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType, columns bool) *checkedType {
+	t := checkedType{kind: arrayKind, elem: elem, length: length, columns: columns}
+	if columns {
+		if existing := c.composites[t.key()]; existing != nil && existing.size != 0 {
+			if c.bodyInfo != nil {
+				c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, existing)
+			}
+			return existing
+		}
+	}
 	if length >= 0 && c.deferElementLayout(at, t) {
 		return c.internShape(t)
 	}
 	if size := c.layout(elem); length >= 0 && size != 0 {
 		depth := elem.depth + 1
 		switch {
+		case columns:
+			c.layoutColumns(&t, at, depth)
+			if t.size == 0 {
+				t.length = -1
+			}
 		case length > maxTypeSize/size:
 			c.error(at, "E4012", "type exceeds 16 MiB", "")
 			t.length = -1
@@ -77,6 +94,31 @@ func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *che
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, result)
 	}
 	return result
+}
+
+func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
+	fields := c.fields[t.elem.record]
+	offsets := make([]int64, len(fields))
+	var end int64
+	align := int64(1)
+	for i, field := range fields {
+		ft := c.resolveField(field.Type)
+		size := int64(1)
+		if t.length != 0 {
+			align = max(align, ft.align)
+			end = roundUp(end, ft.align)
+			size = t.length * ft.size
+		}
+		offsets[i] = end
+		end += size
+		if end > maxTypeSize {
+			break
+		}
+	}
+	c.setLayout(t, at, roundUp(end, align), align, depth)
+	if t.size != 0 {
+		t.fieldOffsets = offsets
+	}
 }
 
 func (c *checker) handle(elem *checkedType) *checkedType {
@@ -104,7 +146,7 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) bool {
 		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind handleKind arenaKind unionKind distinctKind
 		switch t.kind {
 		case arrayKind:
-			c.array(at, t.length, t.elem)
+			c.arrayLayout(at, t.length, t.elem, t.columns)
 		case optionKind, resultKind:
 			c.tagged(at, t.elem, t.errType)
 		default:
@@ -293,6 +335,26 @@ func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notic
 		text := fmt.Sprintf("%s %s: size %d, alignment %d, padding %d",
 			kind, name.Text, typ.size, typ.align, typ.size-contentsSize)
 		groups[name.Position] = append([]Notice{{name.Position, text}}, members...)
+	}
+	first := make(map[*checkedType]ast.Type)
+	for node, t := range c.types {
+		if t.array() && t.columns && (first[t] == nil || earlier(node, first[t])) {
+			first[t] = node
+		}
+	}
+	for t, node := range first {
+		at := node.Position()
+		var contentsSize int64
+		members := []Notice{{Position: at}}
+		for i, field := range c.fields[t.elem.record] {
+			size := max(1, t.length*c.resolveField(field.Type).size)
+			contentsSize += size
+			text := fmt.Sprintf("  column %s: offset %d, size %d", field.Name.Text, t.fieldOffsets[i], size)
+			members = append(members, Notice{at, text})
+		}
+		members[0].Text = fmt.Sprintf("soa [%d]%s: size %d, alignment %d, padding %d",
+			t.length, t.elem.record.Name.Text, t.size, t.align, t.size-contentsSize)
+		groups[at] = members
 	}
 	return groups
 }

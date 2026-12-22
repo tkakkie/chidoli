@@ -24,6 +24,7 @@ type checkedType struct {
 	cases         []*ast.UnionCase
 	caseByName    map[string]int
 	length        int64 // -1 means unknown
+	columns       bool  // Column representation of an array or slice.
 	record        *ast.Struct
 	poolStruct    bool
 	vectorWidth   int
@@ -37,9 +38,10 @@ type checkedType struct {
 }
 
 type typeKey struct {
-	kind   typeKind
-	args   [2]*checkedType
-	length int64
+	kind    typeKind
+	args    [2]*checkedType
+	length  int64
+	columns bool
 }
 
 type typeKind uint8
@@ -147,14 +149,15 @@ type global struct {
 // Program holds the checked facts for a syntax tree. Use the original tree
 // unchanged as the source of declarations and keys for its lifetime.
 type Program struct {
-	names     map[string]ast.Decl
-	records   map[ast.Decl]*checkedType
-	fields    map[*ast.Struct][]*ast.Member
-	types     map[ast.Type]*checkedType
-	byteSlice *checkedType // Set only for translation. Analysis uses byteSliceType().
-	globals   map[*ast.Binding]*global
-	bodyInfo  *bodyInfo
-	checks    map[lexer.Position]runtimeChecks
+	names      map[string]ast.Decl
+	records    map[ast.Decl]*checkedType
+	fields     map[*ast.Struct][]*ast.Member
+	fieldIndex map[*ast.Struct]map[string]int
+	types      map[ast.Type]*checkedType
+	byteSlice  *checkedType // Set only for translation. Analysis uses byteSliceType().
+	globals    map[*ast.Binding]*global
+	bodyInfo   *bodyInfo
+	checks     map[lexer.Position]runtimeChecks
 }
 
 // AnalyzeForTranslation completes type interning before returning the facts.
@@ -191,7 +194,6 @@ type checker struct {
 	result        *checkedType
 	inDefer       bool
 	missingHelp   func() string
-	fieldByName   map[*ast.Struct]map[string]*ast.Member
 	composites    map[typeKey]*checkedType
 	literals      []literalClass
 	report        func(lexer.Diagnostic)
@@ -214,13 +216,13 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 		Program: Program{
 			names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
 			fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
-			globals: make(map[*ast.Binding]*global),
-			checks:  make(map[lexer.Position]runtimeChecks),
+			fieldIndex: make(map[*ast.Struct]map[string]int),
+			globals:    make(map[*ast.Binding]*global),
+			checks:     make(map[lexer.Position]runtimeChecks),
 		},
-		fieldByName: make(map[*ast.Struct]map[string]*ast.Member),
-		composites:  make(map[typeKey]*checkedType),
-		literals:    make([]literalClass, program.ExprCount),
-		report:      report,
+		composites: make(map[typeKey]*checkedType),
+		literals:   make([]literalClass, program.ExprCount),
+		report:     report,
 	}
 	c.predeclareVectors()
 	return c
@@ -238,7 +240,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			if len(c.fields[d]) != len(d.Fields) {
 				for i := range d.Fields {
 					field := &d.Fields[i]
-					if field != c.fieldByName[d][field.Name.Text] {
+					if field != c.fields[d][c.fieldIndex[d][field.Name.Text]] {
 						c.resolveField(field.Type)
 					}
 				}
@@ -460,23 +462,25 @@ func (c *checker) declare(program *ast.Program) {
 }
 
 func (c *checker) members(members []ast.Member, record *ast.Struct) {
-	seen := make(map[string]*ast.Member)
+	seen := make(map[string]int)
 	if record != nil {
-		c.fieldByName[record] = seen
+		c.fieldIndex[record] = seen
 	}
 	for i := range members {
 		m := &members[i]
 		name := m.Name.Text
-		if seen[name] != nil || record == nil && (c.names[name] != nil || predeclared(name)) {
+		_, duplicate := seen[name]
+		if duplicate || record == nil && (c.names[name] != nil || predeclared(name)) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
+			seen[name] = len(c.fields[record])
 			c.fields[record] = append(c.fields[record], m)
 			if p, ok := m.Type.(*ast.PoolSyntaxType); ok && p.Name.Text == ast.PoolName && !c.hidden(ast.PoolName) {
 				c.records[record].poolStruct = true
 			}
 		}
-		if seen[name] == nil {
-			seen[name] = m
+		if record == nil {
+			seen[name] = i
 		}
 		if record != nil || !predeclared(name) {
 			c.naming(m.Name, false)
@@ -526,6 +530,7 @@ const (
 	resultType
 	distinctBase
 	externalType
+	columnElementType
 )
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
@@ -564,13 +569,18 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 	}
 	// Adjacent dimensions do not count against the open bracket limit.
 	// Resolve inside out so each element lookup below hits the cache.
-	var dims []ast.Type
-	inner := node
+	type dimension struct {
+		node    ast.Type
+		context typePosition
+	}
+	var dims []dimension
+	inner, context := node, position
 	for {
 		if a, ok := inner.(*ast.ArrayType); ok {
 			inner = a.Elem
+			context = elementContext(a.SoA)
 		} else if s, ok := inner.(*ast.SliceType); ok {
-			if (inner != node || position == valueTypeOnly || position == fieldType) && c.types[inner] == nil {
+			if (context == valueTypeOnly || context == fieldType) && c.types[inner] == nil {
 				// Report the forbidden slice before checking its element.
 				c.error(s.Position(), "E4020", "type is not allowed here", "")
 				c.types[inner] = unknown
@@ -579,15 +589,23 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 				}
 			}
 			inner = s.Elem
+			context = elementContext(s.SoA)
 		} else {
 			break
 		}
-		dims = append(dims, inner)
+		dims = append(dims, dimension{inner, context})
 	}
 	for i := len(dims) - 1; i >= 0; i-- {
-		c.resolveOne(dims[i], valueTypeOnly)
+		c.resolveOne(dims[i].node, dims[i].context)
 	}
 	return c.resolveOne(node, position)
+}
+
+func elementContext(soa lexer.Position) typePosition {
+	if soa.Line != 0 {
+		return columnElementType
+	}
+	return valueTypeOnly
 }
 
 // A forbidden view contributes no containment edges. Check its element
@@ -694,10 +712,19 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			c.wrongName(n.Name)
 		}
 	case *ast.ArrayType:
-		elem := c.resolve(n.Elem)
-		t = c.array(node.Position(), c.arrayLength(n.Length), elem)
+		elem := c.resolveIn(n.Elem, elementContext(n.SoA))
+		length := c.arrayLength(n.Length)
+		if n.SoA.Line == 0 {
+			t = c.array(n.Position(), length, elem.valueContext())
+		} else if c.columnElement(n.Elem, elem) {
+			t = c.arrayLayout(n.At.Position(), length, elem, true)
+		}
 	case *ast.SliceType:
-		t = newSliceType(c.resolve(n.Elem))
+		elem := c.resolveIn(n.Elem, elementContext(n.SoA))
+		if n.SoA.Line == 0 || c.columnElement(n.Elem, elem) {
+			t = newSliceType(elem.valueContext())
+			t.columns = n.SoA.Line != 0
+		}
 	case *ast.ListType:
 		if position == valueTypeOnly || position == fieldType {
 			c.error(n.Position(), "E4020", "type is not allowed here", "")
@@ -721,7 +748,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	default:
 		panic("unexpected type syntax")
 	}
-	if !t.valueOrUnknown() {
+	if !t.valueOrUnknown() && position != columnElementType {
 		allowed := (t.view() || t.managed()) && (position == localType || position == refParam) ||
 			position == fieldType && t.kind == poolKind ||
 			position == mutParam && t.kind != stringKind
@@ -751,6 +778,18 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
 	}
 	return t
+}
+
+func (c *checker) columnElement(node ast.Type, elem *checkedType) bool {
+	if elem == unknown {
+		return false
+	}
+	if elem.kind != structKind || elem.poolStruct {
+		c.error(node.Position(), "E4020", "invalid column element type",
+			"Only an array or slice of structs that are values can be stored by column.")
+		return false
+	}
+	return true
 }
 
 func (c *checker) arrayLength(node ast.Expr) int64 {
@@ -821,7 +860,7 @@ func (t *checkedType) hasIdentity() bool {
 }
 
 func (c *checker) internShape(t checkedType) *checkedType {
-	key := typeKey{kind: t.kind, args: [2]*checkedType{t.elem, t.errType}, length: t.length}
+	key := t.key()
 	if existing := c.composites[key]; existing != nil {
 		if existing.size == 0 && t.size != 0 {
 			t.interned = true
@@ -832,4 +871,8 @@ func (c *checker) internShape(t checkedType) *checkedType {
 	t.interned = true
 	c.composites[key] = &t
 	return &t
+}
+
+func (t checkedType) key() typeKey {
+	return typeKey{kind: t.kind, args: [2]*checkedType{t.elem, t.errType}, length: t.length, columns: t.columns}
 }

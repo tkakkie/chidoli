@@ -141,13 +141,29 @@ type NamedType struct {
 
 type ArrayType struct {
 	At
+	SoA    lexer.Position
 	Length Expr
 	Elem   Type
 }
 
 type SliceType struct {
 	At
+	SoA  lexer.Position
 	Elem Type
+}
+
+func (a *ArrayType) Position() lexer.Position {
+	if a.SoA.Line != 0 {
+		return a.SoA
+	}
+	return a.At.Position()
+}
+
+func (s *SliceType) Position() lexer.Position {
+	if s.SoA.Line != 0 {
+		return s.SoA
+	}
+	return s.At.Position()
 }
 
 type ListType struct {

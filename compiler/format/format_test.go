@@ -49,6 +49,8 @@ func TestFormat(t *testing.T) {
 		{"literal spelling", "let AbC_0=0xA_B+0b01\nlet y=1.0E+02\nlet s=\"//\\u{E9}\"\n",
 			"let AbC_0 = 0xA_B + 0b01\nlet y = 1.0E+02\nlet s = \"//\\u{E9}\"\n"},
 		{"16.3 accepted", "//x\nfn main() {}\n", "// x\nfn main() {}\n"},
+		{"16.2 column types", "fn f(p:mut soa[]Tile)->[2] soa[3]Tile{}\n",
+			"fn f(p: mut soa []Tile) -> [2]soa [3]Tile {}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, d := Format([]byte(tc.in))

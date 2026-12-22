@@ -11,6 +11,7 @@ type expression struct {
 	bad           bool
 	immutableRoot bool // Access known to be immutable despite its unknown type.
 	poolRows      bool
+	columnElement bool
 	global        *ast.Binding
 	local         *local
 	stringElement bool
@@ -33,6 +34,9 @@ func (e expression) placeKind() PlaceKind {
 	}
 	if e.poolRows {
 		return PoolRowsPlace
+	}
+	if e.columnElement {
+		return ColumnElementPlace
 	}
 	return OrdinaryPlace
 }
@@ -189,13 +193,20 @@ func (c *checker) require(node ast.Expr, e expression, want *checkedType) expres
 	if !e.known() || want == nil || want == unknown {
 		return e
 	}
-	return c.requireMatch(node, e, c.matchTypes(e.typ, want))
+	return c.requireMatch(node, e, c.matchTypes(e.typ, want), want)
 }
 
-func (c *checker) requireMatch(node ast.Expr, e expression, match int) expression {
+func (c *checker) requireMatch(node ast.Expr, e expression, match int, want *checkedType) expression {
 	switch match {
 	case mismatch:
-		c.error(anchor(node), "E4001", "type mismatch", "")
+		help := ""
+		if e.typ.columns != want.columns &&
+			(e.typ.array() || e.typ.kind == sliceKind || e.typ.kind == listKind) &&
+			(want.array() || want.kind == sliceKind) &&
+			e.typ.elem != nil && want.elem != nil && c.matchTypes(e.typ.elem, want.elem) == matching {
+			help = "The two layouts are different types. Declare both with the same one, or copy the elements in a loop."
+		}
+		c.error(anchor(node), "E4001", "type mismatch", help)
 		if c.literalKind(node) != nonLiteral {
 			e.bad = true
 			return e
@@ -252,7 +263,7 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 		if a.kind == unknownKind || b.kind == unknownKind {
 			return undetermined
 		}
-		if a.kind != b.kind {
+		if a.kind != b.kind || a.columns != b.columns {
 			return mismatch
 		}
 		if a.interned && b.interned {

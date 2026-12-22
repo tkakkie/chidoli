@@ -36,17 +36,19 @@ const (
 
 func BoolType() Type { return Type{primitives["bool"]} }
 
-func (t Type) Kind() TypeKind     { return t.t.kind }
-func (t Type) Bits() int          { return t.t.bits }
-func (t Type) Unsigned() bool     { return t.t.unsigned }
-func (t Type) Elem() Type         { return Type{t.t.elem} }
-func (t Type) Underlying() Type   { return Type{t.t.underlying()} }
-func (t Type) Length() int64      { return t.t.length }
-func (t Type) Size() int64        { return t.t.size }
-func (t Type) Align() int64       { return t.t.align }
-func (t Type) Depth() int         { return t.t.depth }
-func (t Type) VectorWidth() int   { return t.t.vectorWidth }
-func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
+func (t Type) Kind() TypeKind           { return t.t.kind }
+func (t Type) Bits() int                { return t.t.bits }
+func (t Type) Unsigned() bool           { return t.t.unsigned }
+func (t Type) Elem() Type               { return Type{t.t.elem} }
+func (t Type) Underlying() Type         { return Type{t.t.underlying()} }
+func (t Type) Length() int64            { return t.t.length }
+func (t Type) Size() int64              { return t.t.size }
+func (t Type) Align() int64             { return t.t.align }
+func (t Type) Depth() int               { return t.t.depth }
+func (t Type) VectorWidth() int         { return t.t.vectorWidth }
+func (t Type) IsPoolStruct() bool       { return t.t.poolStruct }
+func (t Type) Columns() bool            { return t.t.columns }
+func (t Type) ColumnOffset(i int) int64 { return t.t.fieldOffsets[i] }
 func (t Type) Name() string {
 	if t.t.kind == unionKind {
 		return t.t.union.Name.Text
@@ -85,6 +87,13 @@ func (p *Program) DeclType(d ast.Decl) Type               { return Type{p.record
 func (p *Program) Resolve(t ast.Type) Type                { return Type{p.types[t]} }
 func (p *Program) ByteSlice() Type                        { return Type{p.byteSlice} }
 func (p *Program) FieldCount(t Type) int                  { return len(p.fields[t.t.record]) }
+func (p *Program) FieldIndex(t Type, name string) int {
+	i, ok := p.fieldIndex[t.t.record][name]
+	if !ok {
+		panic("missing checked field")
+	}
+	return i
+}
 func (p *Program) Field(t Type, i int) (string, Type) {
 	f := p.fields[t.t.record][i]
 	return f.Name.Text, p.Resolve(f.Type)
@@ -110,13 +119,14 @@ const (
 	NotPlace PlaceKind = iota
 	OrdinaryPlace
 	PoolRowsPlace
+	ColumnElementPlace
 )
 
 func (k PlaceKind) IsPlace() bool {
 	switch k {
 	case NotPlace:
 		return false
-	case OrdinaryPlace, PoolRowsPlace:
+	case OrdinaryPlace, PoolRowsPlace, ColumnElementPlace:
 		return true
 	default:
 		panic("unexpected place kind")
