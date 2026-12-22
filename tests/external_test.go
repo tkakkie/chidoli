@@ -309,6 +309,8 @@ var firstExternCalls = map[string]firstExternCall{
 	"18/record_example_valid.chi":                 {"12:11", ""},
 	"18/record_f32_values_valid.chi":              {"26:11", ""},
 	"18/record_f64_values_valid.chi":              {"27:11", ""},
+	"18/record_soa_clock_valid.chi":               {"24:23", ""},
+	"18/record_soa_stop_oob_after_clock.chi":      {"18:15", ""},
 	"18/stop_record_after_calls.chi":              {"17:48", ""},
 }
 
