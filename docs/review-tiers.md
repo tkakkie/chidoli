@@ -56,16 +56,16 @@ orchestrating session (not the tier-H subagent, which reads only the diff)
 breaks what they protect and sees them fail:
 
 1. It lists the rules and limits the changed tests are for, from the
-   specification and the description, so a missing test shows up too.
+   specification and the description, so a missing test shows too.
 2. It sees the tests pass.
 3. For each rule or side of a limit, it puts one fault into a scratch copy
    of the program under test: it removes the check, moves the limit by one
    or leaves out the cleanup. A test meant for the rule must fail, for that
    reason.
 
-In round 1, the session also reads each added or changed `run` or `stop`
-program that the compiler does not run yet for compile errors, above all
-copies (9), initialization (8) and borrows (8.7); its answer says it did.
+In round 1, the session also reads for compile errors each added or changed
+`run` or `stop` program that the compiler does not run yet, above all
+copies (9), initialization (8) and borrows (8.7); its answer says so.
 
 A fault that no such test notices is a blocking finding if a program shows
 that it breaks the rule; it names the rule and the test, never `compiler/`
@@ -144,8 +144,8 @@ blocking:
   always blocking. Findings of the codebase review take the classes of
   [`codebase-review.md`](codebase-review.md#findings) instead.
 
-Every other issue gets `non-blocking` at once, with one sentence why;
-that includes a finding a reviewer called blocking. Never an issue
+Every other issue gets `non-blocking` at once, with one sentence saying
+why; that includes a finding a reviewer called blocking. Never an issue
 that needs a decision or the maintainer, nor one labeled `needs-human`,
 `question` or `safety-hole`: those are not deferred. `non-blocking` is
 removed as soon as new facts make the issue blocking or such a label is
