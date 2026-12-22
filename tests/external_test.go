@@ -124,15 +124,21 @@ func recordHead(source []byte) string {
 	return recordHeadFor(currentVersion().record, source)
 }
 
-// versionBefore returns the dir of the version immediately before version in
-// suiteVersions, for building a record of an older version that 18.4 refuses.
+// versionBefore returns the record version immediately before version in
+// suiteVersions, or "v0.0.3" for the oldest suite, for building a record of an
+// older version that 18.4 refuses.
 func versionBefore(version string) string {
 	for i, v := range suiteVersions {
-		if v.record == version && i > 0 {
-			return suiteVersions[i-1].dir
+		if v.record == version {
+			for j := i - 1; j >= 0; j-- {
+				if suiteVersions[j].record != "" {
+					return suiteVersions[j].record
+				}
+			}
+			return "v0.0.3"
 		}
 	}
-	return "v0.0.0"
+	return "v0.0.3"
 }
 
 // checkRecordForm checks that the compiler wrote the record of the source for
@@ -286,6 +292,7 @@ var firstExternCalls = map[string]firstExternCall{
 	"10/extern_mixed_types_valid.chi":             {"22:11", ""},
 	"10/extern_name_escape_valid.chi":             {"9:11", ""},
 	"10/extern_names_valid.chi":                   {"10:11", ""},
+	"v0.0.5/10/extern_names_valid.chi":            {"11:11", ""},
 	"10/extern_no_parameters_valid.chi":           {"12:11", ""},
 	"10/extern_no_result_valid.chi":               {"14:5", "1\n"},
 	"10/extern_no_stack_cost_valid.chi":           {"14:11", ""},
@@ -491,12 +498,21 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
+	gotRecordVersion := false
 	if after, ok := strings.CutPrefix(rest, "--record-version "); ok {
+		if impl == "compiler" {
+			end(2, "", "usage error: compiler does not accept --record-version\n")
+		}
 		gotVer, next, found := strings.Cut(after, " ")
 		if !found || gotVer != recordVersion {
 			end(2, "", fmt.Sprintf("usage error: unexpected --record-version %q, want %q\n", gotVer, recordVersion))
 		}
+		gotRecordVersion = true
 		rest = next
+	}
+	if impl == "interpreter" && strings.HasPrefix(rest, "sample.chi --replay ") &&
+		recordVersion != currentVersion().record && !gotRecordVersion {
+		end(2, "", fmt.Sprintf("usage error: missing --record-version for %s\n", recordVersion))
 	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":

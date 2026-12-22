@@ -204,21 +204,14 @@ func setupFmtVersions(t *testing.T) (runner testRunner, required map[string]bool
 	runAll = os.Getenv("CHIDOLI_ALL") == "1"
 	requireAll := os.Getenv("CHIDOLI_REQUIRE_ALL") == "1"
 
-	var missing []string
 	for _, v := range testVersions {
-		entry := fmtSectionEntryFor(v)
-		if required[entry] {
+		if required[fmtSectionEntryFor(v)] {
 			anyListed = true
-			continue
 		}
-		if v != currentVersion().dir {
-			continue // see findMissingConformance
-		}
-		pairs, pErr := discoverFmtPairs(entry)
-		if pErr != nil && !errors.Is(pErr, os.ErrNotExist) {
-			t.Fatalf("discovering fmt pairs in %s: %v", entry, pErr)
-		}
-		missing = append(missing, findMissingFmtPairs(entry, pairs, false)...)
+	}
+	missing, err := findMissingFmtVersions(allTests, required, discoverFmtPairs)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := reportMissingConformance(listFile, implCompiler, missing, requireAll, os.Stderr); err != nil {
 		t.Fatal(err)
@@ -332,6 +325,29 @@ func discoverFmtPairs(sectionEntry string) ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// findMissingFmtVersions returns the missing formatter pair paths across the
+// versions checked for the compiler: the current version and also the newest
+// version in suiteVersions that has a listed test in required.
+func findMissingFmtVersions(allTests []string, required map[string]bool, pairsFor func(string) ([]string, error)) ([]string, error) {
+	checked := compilerCheckedVersions(allTests, required)
+	var missing []string
+	for _, v := range suiteVersions {
+		entry := fmtSectionEntryFor(v.dir)
+		if required[entry] || !checked[v.dir] {
+			continue
+		}
+		pairs, err := pairsFor(entry)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("discovering fmt pairs in %s: %w", entry, err)
+		}
+		missing = append(missing, findMissingFmtPairs(entry, pairs, false)...)
+	}
+	return missing, nil
 }
 
 // findMissingFmtPairs returns every formatter pair path when the formatter
