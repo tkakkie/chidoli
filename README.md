@@ -12,8 +12,8 @@ input. Games and simulations are the first targets.
 > can call C functions that take and return only numbers and `bool`. Slices,
 > also those of columns, lists and strings cannot be stored in a struct;
 > neither they nor pools, nor structs that hold pools, can be returned from a
-> function. A whole element of a structure of arrays cannot be passed by
-> reference. The
+> function. A whole element that lies in a structure of arrays cannot be
+> passed by reference. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
 > everything may still change.
 
