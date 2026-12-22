@@ -41,13 +41,30 @@ case "$branch" in
     ;;
 esac
 
+# Walk the list in the shell itself: a loop fed by a here-string needs a
+# temporary file, and bash skips the loop when it cannot make one (#583).
+# Count what was read, so that a list not read to its end fails.
+total=$(printf '%s\n' "$changed" | wc -l | tr -d ' ')
+read_count=0
 status=0
-while IFS= read -r path; do
+old_ifs=$IFS
+IFS=$'\n'
+set -f
+for path in $changed; do
+  read_count=$((read_count + 1))
   if [[ "$path" =~ $protected ]] || ! [[ "$path" =~ $allowed ]]; then
     echo "Not allowed for '$branch': $path"
     status=1
   fi
-done <<< "$changed"
+done
+set +f
+IFS=$old_ifs
+# If the count is not a number, the comparison fails, and this check reports a
+# failure.
+if ! [ "$read_count" -eq "$total" ] 2> /dev/null; then
+  echo "Read $read_count of $total changed files; failing."
+  status=1
+fi
 
 # Only spec/ may edit existing files in inbox/questions/ (to answer them);
 # otherwise inbox files may only be added. Lowercase filters exclude, so any
