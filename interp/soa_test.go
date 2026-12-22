@@ -423,6 +423,44 @@ fn main() {
 			wantMsg: "read of place with pending mut borrow",
 		},
 		{
+			name: "mut_second_column_and_read_whole_same_element_array",
+			src: `struct Pair {
+    x: i32
+    y: i32
+}
+
+fn add(a: mut i32, b: Pair) {
+    a += b.x
+}
+
+fn main() {
+    var ps: soa [2]Pair = zeroed()
+    add(mut ps[1].y, ps[1])
+}
+`,
+			wantMsg: "read of place with pending mut borrow",
+		},
+		{
+			name: "mut_second_column_and_read_whole_same_element_slice",
+			src: `struct Pair {
+    x: i32
+    y: i32
+}
+
+fn add(a: mut i32, b: Pair) {
+    a += b.x
+}
+
+fn main() {
+    arena a(64) {
+        var ps: soa []Pair = alloc_zeroed(mut a, 2)
+        add(mut ps[1].y, ps[1])
+    }
+}
+`,
+			wantMsg: "read of place with pending mut borrow",
+		},
+		{
 			name: "mut_and_ref_zero_len_soa_array",
 			src: `struct Pair {
     x: i32

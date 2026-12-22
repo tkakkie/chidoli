@@ -1835,9 +1835,11 @@ v0.0.5/21/soa_alloc_wrap_r0503.chi
 v0.0.5/21/soa_alloc_zeroed_neg_r0501.chi
 v0.0.5/21/soa_alloc_zeroed_short_r0503.chi
 v0.0.5/21/soa_assign_eval_order_valid.chi
+v0.0.5/21/soa_assign_index_before_rhs_valid.chi
 v0.0.5/21/soa_borrow_fields_and_rvalue_valid.chi
 v0.0.5/21/soa_elements_copy_self_swap_valid.chi
 v0.0.5/21/soa_elements_example_valid.chi
+v0.0.5/21/soa_filled_eval_once_valid.chi
 v0.0.5/21/soa_making_passing_example_valid.chi
 v0.0.5/21/soa_max_size_type_valid.chi
 v0.0.5/21/soa_more_places_valid.chi
