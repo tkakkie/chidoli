@@ -1,7 +1,0 @@
-// rule: 5.10, 5.15, 15.5
-// expect: compile-error E4020 line 5 column 25
-type Meters = distinct f32
-
-type Wrapped = distinct Meters
-
-fn main() {}

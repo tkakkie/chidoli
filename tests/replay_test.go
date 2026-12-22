@@ -571,17 +571,16 @@ type replaySuite struct {
 }
 
 // compilerRecordVersion returns the record version (18.2) that the compiler
-// implements: the newest version in suiteVersions that has a record header and
-// a test of its 18/ section listed in required, or the newest version if none
-// is listed.
+// implements: the newest version in suiteVersions that has a test of its 18/
+// section listed in required, or the newest version if none is listed.
 func compilerRecordVersion(allTests []string, required map[string]bool) string {
 	for i := len(suiteVersions) - 1; i >= 0; i-- {
 		v := suiteVersions[i]
-		if v.record != "" && anySectionTestListed(allTests, required, []string{v.dir}, "18") {
-			return v.record
+		if anySectionTestListed(allTests, required, []string{v}, "18") {
+			return v
 		}
 	}
-	return currentVersion().record
+	return currentVersion()
 }
 
 func (s replaySuite) check(t *testing.T, err error) {
@@ -605,7 +604,7 @@ func setupInterpReplay(t *testing.T) replaySuite {
 		runner:        runner,
 		impl:          replayer{name: "interpreter", bin: runner.bin},
 		listed:        true,
-		recordVersion: currentVersion().record,
+		recordVersion: currentVersion(),
 	}
 }
 
@@ -625,7 +624,7 @@ func setupCompilerReplay(t *testing.T) replaySuite {
 	if sanitize == sanitizeAddress {
 		t.Skip("CHIDOLI_SANITIZE=address compiles the C of build, which has no --record and no --replay")
 	}
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +633,7 @@ func setupCompilerReplay(t *testing.T) replaySuite {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
-	listed := anySectionTestListed(allTests, required, testVersions, "18")
+	listed := anySectionTestListed(allTests, required, suiteVersions, "18")
 	if !listed && !runAll {
 		t.Skipf("no test of a 18/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
@@ -733,6 +732,7 @@ func refusedRecords(version string, p *replayProgram) map[string]string {
 		"first_twice":           start + head + body,
 		"second_twice":          head + "program " + hash + "\n" + body,
 		"version_before":        strings.Replace(head, version, versionBefore(version), 1) + body,
+		"version_later":         strings.Replace(head, version, laterVersionDir, 1) + body,
 		"version_longer":        strings.Replace(head, version, version+"0", 1) + body,
 		"first_line_space":      strings.TrimSuffix(start, "\n") + " \nprogram " + hash + "\n" + body,
 		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
@@ -881,7 +881,7 @@ func TestCompilerRecord(t *testing.T) {
 			}
 			// 15.8: both implementations replay the record that the compiler wrote
 			// and agree with the run.
-			for _, rp := range r.replayersFor(s.recordVersion) {
+			for _, rp := range r.replayers() {
 				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
 				}
@@ -917,7 +917,7 @@ fn main() {
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
 		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
-		for _, p := range r.replayersFor(s.recordVersion) {
+		for _, p := range r.replayers() {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
 			}
@@ -1038,13 +1038,10 @@ func TestReplayPrograms(t *testing.T) {
 	}
 	// What 18.4 refuses is no record that the compiler writes, whatever the version.
 	for _, v := range suiteVersions {
-		if v.record == "" {
-			continue
-		}
 		for _, p := range replayPrograms() {
-			for name, record := range refusedRecords(v.record, p) {
-				if checkRecordFormFor(v.record, record, []byte(p.source)) == nil {
-					t.Errorf("%s (%s): the refused record %s has the form of 18.2", p.name, v.record, name)
+			for name, record := range refusedRecords(v, p) {
+				if checkRecordFormFor(v, record, []byte(p.source)) == nil {
+					t.Errorf("%s (%s): the refused record %s has the form of 18.2", p.name, v, name)
 				}
 			}
 		}
@@ -1055,14 +1052,15 @@ func TestReplayPrograms(t *testing.T) {
 	}
 }
 
+// It changes suiteVersions, so it is not parallel.
 func TestCompilerRecordVersion(t *testing.T) {
 	saved := suiteVersions
 	prev := currentVersion()
-	suiteVersions = append(append([]suiteVersion{}, saved...), suiteVersion{dir: laterVersionDir, externs: true, record: laterVersionDir})
+	suiteVersions = append(append([]string{}, saved...), laterVersionDir)
 	defer func() { suiteVersions = saved }()
 
 	allTests := []string{
-		prev.dir + "/18/record_example_valid.chi",
+		prev + "/18/record_example_valid.chi",
 		laterVersionDir + "/18/record_example_valid.chi",
 	}
 	for _, tc := range []struct {
@@ -1070,8 +1068,8 @@ func TestCompilerRecordVersion(t *testing.T) {
 		required map[string]bool
 		want     string
 	}{
-		{"prev_only", map[string]bool{prev.dir + "/18/record_example_valid.chi": true}, prev.record},
-		{"prev_and_later", map[string]bool{prev.dir + "/18/record_example_valid.chi": true, laterVersionDir + "/18/record_example_valid.chi": true}, laterVersionDir},
+		{"prev_only", map[string]bool{prev + "/18/record_example_valid.chi": true}, prev},
+		{"prev_and_later", map[string]bool{prev + "/18/record_example_valid.chi": true, laterVersionDir + "/18/record_example_valid.chi": true}, laterVersionDir},
 		{"none", map[string]bool{}, laterVersionDir},
 	} {
 		if got := compilerRecordVersion(allTests, tc.required); got != tc.want {
@@ -1079,12 +1077,12 @@ func TestCompilerRecordVersion(t *testing.T) {
 		}
 	}
 	for i := 1; i < len(suiteVersions); i++ {
-		if got, want := versionBefore(suiteVersions[i].record), suiteVersions[i-1].record; got != want {
-			t.Errorf("versionBefore(%s) = %q, want %s", suiteVersions[i].record, got, want)
+		if got, want := versionBefore(suiteVersions[i]), suiteVersions[i-1]; got != want {
+			t.Errorf("versionBefore(%s) = %q, want %s", suiteVersions[i], got, want)
 		}
 	}
-	if got := versionBefore(suiteVersions[0].record); got != "v0.0.3" {
-		t.Errorf("versionBefore(%s) = %q, want v0.0.3", suiteVersions[0].record, got)
+	if got := versionBefore(suiteVersions[0]); got != beforeFirstSuite {
+		t.Errorf("versionBefore(%s) = %q, want %s", suiteVersions[0], got, beforeFirstSuite)
 	}
 }
 

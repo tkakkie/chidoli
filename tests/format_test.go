@@ -329,7 +329,7 @@ func loadSpecRules(version string) (map[string]bool, error) {
 }
 
 func TestConformanceFormat(t *testing.T) {
-	for _, root := range testVersions {
+	for _, root := range suiteVersions {
 		specRules, err := loadSpecRules(root)
 		if err != nil {
 			t.Fatalf("loading spec rules for %s: %v", root, err)

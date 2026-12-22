@@ -397,7 +397,7 @@ func checkLimitDiagnostics(res execResult, tc limitCase) error {
 // anyFmtSectionListed reports whether any version's 16/ formatter section is
 // listed in required.
 func anyFmtSectionListed(required map[string]bool) bool {
-	for _, v := range testVersions {
+	for _, v := range suiteVersions {
 		if required[fmtSectionEntryFor(v)] {
 			return true
 		}
@@ -434,7 +434,7 @@ func TestCompilerLimits(t *testing.T) {
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestCompilerLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, testVersions, "12")
+	listed := anySectionTestListed(allTests, required, suiteVersions, "12")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("no test of a 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
@@ -479,7 +479,7 @@ func TestCompilerLimitCommands(t *testing.T) {
 		listFile = "../compiler/conformance.txt"
 	)
 	requireImplDir(t, "compiler", cmdDir)
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -487,7 +487,7 @@ func TestCompilerLimitCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	limitsListed := anySectionTestListed(allTests, required, testVersions, "12")
+	limitsListed := anySectionTestListed(allTests, required, suiteVersions, "12")
 	cmdListed := []bool{required[checkSectionEntry], anyFmtSectionListed(required)}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !runAll && !(limitsListed && (cmdListed[0] || cmdListed[1])) {
@@ -1005,7 +1005,7 @@ func TestCompilerLimitsV2(t *testing.T) {
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -1013,7 +1013,7 @@ func TestCompilerLimitsV2(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, testVersions, "12") && required[checkSectionEntry]
+	listed := anySectionTestListed(allTests, required, suiteVersions, "12") && required[checkSectionEntry]
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("no test of a 12/ section or %q not listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
@@ -1335,7 +1335,7 @@ func TestCompilerTypeDepthLimits(t *testing.T) {
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -1343,7 +1343,7 @@ func TestCompilerTypeDepthLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, testVersions, "05")
+	listed := anySectionTestListed(allTests, required, suiteVersions, "05")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("no test of a 05/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
@@ -1600,7 +1600,7 @@ func TestCompilerCBracketDepth(t *testing.T) {
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -1608,7 +1608,7 @@ func TestCompilerCBracketDepth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, testVersions, "12")
+	listed := anySectionTestListed(allTests, required, suiteVersions, "12")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("no test of a 12/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
@@ -1805,7 +1805,7 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -1813,7 +1813,7 @@ func TestCompilerTypeDepthLimitsV3(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, testVersions, "05")
+	listed := anySectionTestListed(allTests, required, suiteVersions, "05")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("no test of a 05/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
@@ -1869,7 +1869,7 @@ func genTypeDepthV4HandleZeroTail() string {
 }
 
 // generateTypeDepthV4LimitCases returns the rule 5.6 and 5.17 depth cases for
-// v0.0.4 constructs: Handle, Pool, a pool struct, the Option that get, set and
+// Handle, Pool, a pool struct, the Option that get, set and
 // remove give, and that an element's depth does not count through a handle (5.6, 5.17).
 func generateTypeDepthV4LimitCases() []limitCase {
 	const code = "E4012"
@@ -1943,7 +1943,7 @@ func TestLimitGeneratorsV4(t *testing.T) {
 // when a test of a 05/ section is listed in compiler/conformance.txt (or with CHIDOLI_ALL=1).
 func TestCompilerTypeDepthLimitsV4(t *testing.T) {
 	if testing.Short() {
-		t.Skip("skipping generated 5.6 v0.0.4 type depth limit tests in -short mode")
+		t.Skip("skipping generated 5.6 Handle/Pool type depth limit tests in -short mode")
 	}
 
 	const (
@@ -1952,7 +1952,7 @@ func TestCompilerTypeDepthLimitsV4(t *testing.T) {
 	)
 	requireImplDir(t, "compiler", cmdDir)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -1960,7 +1960,7 @@ func TestCompilerTypeDepthLimitsV4(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, testVersions, "05")
+	listed := anySectionTestListed(allTests, required, suiteVersions, "05")
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !listed && !runAll {
 		t.Skipf("no test of a 05/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)

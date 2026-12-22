@@ -1,6 +1,0 @@
-// rule: 7.3, 6.4
-// expect: compile-error E4002 line 5 column 7
-fn main() {
-    var b: bool = true
-    b += false
-}

@@ -2,16 +2,17 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification. There are two versions in
-this tree:
+format is defined by section 15 of the specification.
 
-- `tests/v0.0.4/`: the conformance suite for v0.0.4 (frozen).
-- `tests/v0.0.5/`: the conformance suite for v0.0.5 (current), carried over from
-  v0.0.4; programs that v0.0.5 makes invalid were removed or renamed, and tests
-  of the new rules follow.
+- `tests/v0.0.5/`: the conformance suite for v0.0.5 (current).
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
+
+When the suite of a new version is added, the compiler and the interpreter must move
+to its records in the same step: each replays only records of its own version (18.2),
+and the runner has the interpreter replay what the compiler wrote. For the same reason
+the tests of the older suite with external functions leave the compiler's list then.
 
 ## Running
 
@@ -22,7 +23,7 @@ directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.4/16/` and `tests/v0.0.5/16/`), runner unit
+  `tests/v0.0.5/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section is listed. It

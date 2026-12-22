@@ -1,6 +1,0 @@
-// rule: 7.3, 3.7
-// expect: compile-error E5008 line 5 column 5
-fn main() {
-    var a: [2]i32 = zeroed()
-    a.len += 1
-}

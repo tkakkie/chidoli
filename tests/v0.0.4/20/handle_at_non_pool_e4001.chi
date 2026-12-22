@@ -1,6 +1,0 @@
-// rule: 20.3, 10.10
-// expect: compile-error E4001 line 5 column 23
-fn main() {
-    let n: i64 = 1
-    let h = handle_at(n, 0)
-}

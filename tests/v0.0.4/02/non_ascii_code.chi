@@ -1,5 +1,0 @@
-// rule: 2.1
-// expect: compile-error E1001 line 4 column 15
-fn main() {
-    let a = 3 × 4
-}

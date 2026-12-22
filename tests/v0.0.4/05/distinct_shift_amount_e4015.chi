@@ -1,9 +1,0 @@
-// rule: 5.15, 6.6, 15.5
-// expect: compile-error E4015 line 8 column 15
-type Count = distinct u8
-
-fn main() {
-    let c: Count = 1
-    let x: i64 = 4
-    let y = x << c
-}

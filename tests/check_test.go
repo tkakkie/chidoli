@@ -211,7 +211,7 @@ fn main() {
 func TestCheckConformanceCorpus(t *testing.T) {
 	runner, listed := setupListedTest(t, checkSectionEntry)
 
-	allTests, err := discoverTests(testVersions...)
+	allTests, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}

@@ -1,9 +1,0 @@
-// rule: 10.10, 5.5, 20.4
-// expect: stop R0503 line 6 column 28
-fn main() {
-    arena a4(27) {
-        let pad: []u8 = alloc_zeroed(mut a4, 1)
-        let p: Pool[i32] = alloc_pool(mut a4, 1)
-        print(p.rows.len)
-    }
-}

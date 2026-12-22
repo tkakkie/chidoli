@@ -1,5 +1,0 @@
-// rule: 7.10
-// expect: compile-error E4023 line 4 column 11
-fn main() {
-    match 1 {}
-}

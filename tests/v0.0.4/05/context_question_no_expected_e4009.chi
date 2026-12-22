@@ -1,8 +1,0 @@
-// rule: 5.16, 7.11, 15.5
-// expect: compile-error E4009 line 4 column 13
-fn find() -> Option[i64] {
-    let n = None?
-    return Some(n)
-}
-
-fn main() {}

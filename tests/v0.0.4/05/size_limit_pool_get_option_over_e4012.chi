@@ -1,7 +1,0 @@
-// rule: 5.6, 10.10
-// expect: compile-error E4012 line 4 column 13
-fn probe(p: ref Pool[[16777216]u8], h: Handle[[16777216]u8]) {
-    let x = get(p, h)
-}
-
-fn main() {}

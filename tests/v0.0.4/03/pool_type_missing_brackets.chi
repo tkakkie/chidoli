@@ -1,5 +1,0 @@
-// rule: 3.15, 13.5
-// expect: compile-error E2001 line 3 column 17
-fn f(p: mut Pool) {}
-
-fn main() {}

@@ -39,7 +39,7 @@ var helpPartialCodes = map[string]bool{
 // "path:line:col" for multi-error programs) whose code is in helpPartialCodes
 // and whose trigger is a row of 13.5, where an exact source-text rule is not
 // used instead. Grouped by trigger. Paths without a version prefix apply to
-// every version in testVersions; version-prefixed paths override them for one.
+// every version in suiteVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
 	"03/soa_type_ident_e2001.chi":                  true,
 	"03/soa_type_list_e2001.chi":                   true,
@@ -177,7 +177,7 @@ var helpDueEntries = map[string]bool{
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
 // that are not covered by an exact source-text rule, where 13.5 does not
 // require a help line. Paths without a version prefix apply to every version in
-// testVersions; version-prefixed paths override them for one.
+// suiteVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
 	"22/vec2_mul_vec3_e4002.chi":          true,
 	"22/vec2_shl_e4002.chi":               true,
@@ -650,7 +650,7 @@ func checkHelpCodeSets(specCodes, alwaysDue, partial map[string]bool) error {
 }
 
 // TestHelpClassificationComplete checks that every compile-error diagnostic in
-// testVersions whose code has a trigger in 13.5 is classified as due or not
+// suiteVersions whose code has a trigger in 13.5 is classified as due or not
 // due, that every entry in helpDueEntries and helpNotDueEntries matches a real
 // diagnostic without overlap (requiring path:line:column for multi-error
 // programs), and that helpAlwaysDue and helpPartialCodes match the 13.5 table.
@@ -665,7 +665,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"21-structures-of-arrays.md", "**21.7**"},
 		{"22-math.md", "**22.7**"},
 	} {
-		specPath := filepath.Join("..", "spec", currentVersion().dir, tbl.file)
+		specPath := filepath.Join("..", "spec", currentVersion(), tbl.file)
 		specRaw, err := os.ReadFile(specPath)
 		if err != nil {
 			t.Fatalf("reading %s: %v", specPath, err)
@@ -682,7 +682,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		t.Error(err)
 	}
 
-	paths, err := discoverTests(testVersions...)
+	paths, err := discoverTests(suiteVersions...)
 	if err != nil {
 		t.Fatalf("discovering tests: %v", err)
 	}
@@ -801,7 +801,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.4/17/fake_multi.chi"
+		const p = "v0.0.5/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -838,7 +838,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 // and that multi-error programs tie the requirement to the single diagnostic.
 func TestHelpDueMissingFails(t *testing.T) {
 	t.Parallel()
-	cur := currentVersion().dir
+	cur := currentVersion()
 	cases := []struct {
 		trigger string
 		path    string

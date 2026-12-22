@@ -1,9 +1,0 @@
-// rule: 5.15, 6.2, 15.5
-// expect: compile-error E4001 line 8 column 17
-type Count = distinct u8
-
-fn main() {
-    let c: Count = 1
-    let n: u8 = 2
-    let x = c + n
-}

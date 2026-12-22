@@ -1,5 +1,0 @@
-// rule: 7.5
-// expect: compile-error E4003 line 4 column 9
-fn main() {
-    for 1 {}
-}

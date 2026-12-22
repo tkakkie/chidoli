@@ -98,6 +98,7 @@ func TestRecordHead(t *testing.T) {
 		"incomplete hash line":  strings.TrimSuffix(testHead, "\n"),
 		"incomplete hash":       testHead[:len(testHead)-2],
 		"v0.0.4":                strings.Replace(testHead, "v0.0.5", "v0.0.4", 1),
+		"v0.0.6":                strings.Replace(testHead, "v0.0.5", "v0.0.6", 1),
 		"v0.0.50":               strings.Replace(testHead, "v0.0.5", "v0.0.50", 1),
 		"no version":            strings.Replace(testHead, " v0.0.5", "", 1),
 		"short hash":            strings.Replace(testHead, "f\n", "\n", 1),
@@ -118,27 +119,6 @@ func TestRecordHead(t *testing.T) {
 	} {
 		if _, err := checkRecord(strings.NewReader(record)); err == nil {
 			t.Errorf("%s: accepted", name)
-		}
-	}
-	v4Head := strings.Replace(testHead, "v0.0.5", "v0.0.4", 1)
-	if _, err := checkRecordVersion(strings.NewReader(v4Head+"clock 1\n"), "v0.0.4"); err != nil {
-		t.Errorf("v0.0.4 record with version v0.0.4 refused: %v", err)
-	}
-	if _, err := checkRecordVersion(strings.NewReader(testHead), "v0.0.4"); err == nil {
-		t.Error("v0.0.5 record with version v0.0.4 accepted")
-	}
-	for _, badVer := range []string{"", "v0.0.4 ", "v0.0.4\n", "v0.0.4\t", "v0.0.4\r"} {
-		path := filepath.Join(t.TempDir(), "a.rec")
-		data := recordPrefix(badVer) + testHash + "\n"
-		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		rec, err := OpenRecordVersion(path, nil, badVer)
-		if err == nil {
-			rec.Close()
-			t.Errorf("OpenRecordVersion with bad version %q accepted", badVer)
-		} else if !strings.Contains(err.Error(), "invalid record version") {
-			t.Errorf("OpenRecordVersion(%q) error = %q, want %q", badVer, err.Error(), "invalid record version")
 		}
 	}
 }
@@ -803,7 +783,7 @@ func FuzzRecord(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rec, err := newRecord(strings.NewReader(record), hash, nil, DefaultRecordVersion)
+		rec, err := newRecord(strings.NewReader(record), hash, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

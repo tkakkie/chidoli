@@ -1,6 +1,0 @@
-// rule: 5.7, 9.4, 15.5
-// expect: compile-error E6002 line 5 column 13
-fn main() {
-    let a: Option[i64] = Some(1)
-    let b = copy(a)
-}

@@ -1,5 +1,0 @@
-// rule: 5.3, 13.3
-// expect: compile-error E4010 line 4 column 13
-fn main() {
-    var a: [2147483648]u8
-}

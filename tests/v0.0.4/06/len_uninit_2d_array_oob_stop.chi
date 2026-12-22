@@ -1,6 +1,0 @@
-// rule: 6.11, 6.12, 8.1, 11.2
-// expect: stop R0201 line 5 column 12
-fn main() {
-    var a: [2][3]i32
-    print(a[5].len)
-}

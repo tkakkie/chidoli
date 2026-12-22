@@ -1,6 +1,0 @@
-// rule: 5.16, 6.9, 15.5
-// expect: compile-error E7002 line 4 column 27
-let start: Option[i64] = None
-let r: Result[i64, i64] = ok_or(start, 1)
-
-fn main() {}
