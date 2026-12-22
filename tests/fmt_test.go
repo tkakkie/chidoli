@@ -78,10 +78,24 @@ func anchorLine(src []byte, line, col int) (string, error) {
 	return text, nil
 }
 
-// isPhase5LenE5008 reports whether the E5008 error at 1-based (line, col) in
-// src is a phase 5 .len error (3.7, 3.14, 13.3) rather than a phase 3 shape
-// error.
-func isPhase5LenE5008(src []byte, line, col int) (bool, error) {
+func isSwizzleName(name string) bool {
+	if len(name) < 2 || len(name) > 4 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		switch name[i] {
+		case 'x', 'y', 'z', 'w':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// isPhase5E5008 reports whether the E5008 error at 1-based (line, col) in src
+// is a phase 5 .len or swizzle error (3.7, 3.14, 13.3, 22.6) rather than a
+// phase 3 shape error.
+func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	text, err := anchorLine(src, line, col)
 	if err != nil {
 		return false, err
@@ -98,11 +112,11 @@ func isPhase5LenE5008(src []byte, line, col int) (bool, error) {
 		path = path[:i] + path[i+strings.IndexByte(path[i:], ']')+1:]
 	}
 	for _, field := range strings.Split(path, ".")[1:] {
-		if field == "len" {
+		if field == "len" || isSwizzleName(field) {
 			return true, nil
 		}
 	}
-	return false, fmt.Errorf("E5008 anchor at line %d column %d is a target path without .len", line, col)
+	return false, fmt.Errorf("E5008 anchor at line %d column %d is a target path without .len or swizzle", line, col)
 }
 
 // isPhase4GlobalConstE9001 reports whether the E9001 error at 1-based
@@ -128,11 +142,11 @@ func isPhase1To3Error(src []byte, hdr testHeader) (bool, error) {
 	case strings.HasPrefix(hdr.code, "E1"), strings.HasPrefix(hdr.code, "E2"):
 		return true, nil
 	case hdr.code == "E5008":
-		isLen, err := isPhase5LenE5008(src, hdr.line, hdr.column)
+		isPhase5, err := isPhase5E5008(src, hdr.line, hdr.column)
 		if err != nil {
 			return false, err
 		}
-		return !isLen, nil
+		return !isPhase5, nil
 	case hdr.code == "E9001":
 		isGlobalConst, err := isPhase4GlobalConstE9001(src, hdr.line, hdr.column)
 		if err != nil {
@@ -962,7 +976,7 @@ func TestCheckCommentLimitResult(t *testing.T) {
 	}
 }
 
-func TestIsPhase5LenE5008(t *testing.T) {
+func TestIsPhase5E5008(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name    string
@@ -984,6 +998,12 @@ func TestIsPhase5LenE5008(t *testing.T) {
 		{"mut_arg_rows_len", "fn main() {\n    take(mut bodies.rows.len)\n}\n", 2, 14, true, ""},
 		{"mut_arg_fields_indices_len_comma", "fn main() {\n    take(mut g.items[i].rows.len, 1)\n}\n", 2, 14, true, ""},
 		{"mut_arg_len_then_index", "fn main() {\n    f(mut a.len[0])\n}\n", 2, 11, true, ""},
+		{"assign_swizzle", "fn main() {\n    v.xy = a\n}\n", 2, 5, true, ""},
+		{"assign_swizzle_four", "fn main() {\n    v.wzyx = a\n}\n", 2, 5, true, ""},
+		{"assign_swizzle_compound", "fn main() {\n    v.xy += a\n}\n", 2, 5, true, ""},
+		{"mut_arg_swizzle", "fn main() {\n    turn(mut v.xy)\n}\n", 2, 14, true, ""},
+		{"assign_fields_indices_swizzle", "fn main() {\n    g.items[i + 1].pos[0].xyz = a\n}\n", 2, 5, true, ""},
+		{"assign_swizzle_then_field", "fn main() {\n    v.xy.x = 1.0\n}\n", 2, 5, true, ""},
 		{"assign_paren", "fn main() {\n    (a)[0] = 3\n}\n", 2, 5, false, ""},
 		{"assign_paren_len", "fn main() {\n    (a.len) = 3\n}\n", 2, 5, false, ""},
 		{"assign_call", "fn main() {\n    f() = 1\n}\n", 2, 5, false, ""},
@@ -996,9 +1016,13 @@ func TestIsPhase5LenE5008(t *testing.T) {
 		{"mut_arg_literal", "fn main() {\n    f(mut 1)\n}\n", 2, 11, false, ""},
 		{"mut_arg_binary", "fn main() {\n    f(mut a + b)\n}\n", 2, 11, false, ""},
 		{"mut_arg_case_value", "fn main() {\n    f(mut Shape.Nothing)\n}\n", 2, 11, false, ""},
-		{"valid_assign_no_len", "fn main() {\n    a = 1\n}\n", 2, 5, false, "without .len"},
-		{"valid_assign_len_in_index_only", "fn main() {\n    a[b.len] = 1\n}\n", 2, 5, false, "without .len"},
-		{"valid_mut_arg_no_len", "fn main() {\n    f(mut a[b.len])\n}\n", 2, 11, false, "without .len"},
+		{"valid_assign_no_len", "fn main() {\n    a = 1\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"valid_assign_len_in_index_only", "fn main() {\n    a[b.len] = 1\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"valid_mut_arg_no_len", "fn main() {\n    f(mut a[b.len])\n}\n", 2, 11, false, "without .len or swizzle"},
+		{"valid_assign_one_letter_field", "fn main() {\n    v.x = 1.0\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"valid_assign_five_letter_swizzle", "fn main() {\n    v.xyzxy = a\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"valid_assign_non_swizzle_letter", "fn main() {\n    v.xya = a\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"valid_assign_upper_swizzle_letter", "fn main() {\n    v.XY = a\n}\n", 2, 5, false, "without .len or swizzle"},
 		{"nested_index_brackets", "fn main() {\n    a[b[0]].len = 1\n}\n", 2, 5, false, "nested index brackets"},
 		{"out_of_range_line", "fn main() {}\n", 9, 1, false, "out of range"},
 		{"out_of_range_col", "fn main() {}\n", 1, 20, false, "out of range"},
@@ -1007,7 +1031,7 @@ func TestIsPhase5LenE5008(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := isPhase5LenE5008([]byte(tc.src), tc.line, tc.col)
+			got, err := isPhase5E5008([]byte(tc.src), tc.line, tc.col)
 			if tc.wantErr != "" {
 				checkErrSubstr(t, err, tc.wantErr)
 				return
@@ -1016,7 +1040,7 @@ func TestIsPhase5LenE5008(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 			if got != tc.want {
-				t.Fatalf("isPhase5LenE5008 = %v, want %v", got, tc.want)
+				t.Fatalf("isPhase5E5008 = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -1081,10 +1105,11 @@ func TestIsPhase1To3Error(t *testing.T) {
 		{"name_e3", "fn main() {}\n", testHeader{kind: expectCompileError, code: "E3001", line: 1, column: 1}, false, ""},
 		{"e5008_phase3", "fn main() {\n    (a)[0] = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, true, ""},
 		{"e5008_phase5", "fn main() {\n    a.len = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, ""},
+		{"e5008_phase5_swizzle", "fn main() {\n    v.xy = a\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, ""},
 		{"e9001_phase1_to_3", "fn main() {\n    let x = - - a\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 15}, true, ""},
 		{"e9001_phase4", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, false, ""},
 		{"multi_error_keeps_first_code", "fn main() {\n    let x: bool = e\n}\nlet e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E4001", line: 2, column: 19, errors: []expectedError{{code: "E4001", line: 2, column: 19}, {code: "E9001", line: 4, column: 5}}}, false, ""},
-		{"e5008_bad_anchor", "fn main() {\n    a = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, "without .len"},
+		{"e5008_bad_anchor", "fn main() {\n    a = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, "without .len or swizzle"},
 		{"e9001_bad_anchor", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 9, column: 1}, false, "out of range"},
 	}
 	for _, tc := range cases {
