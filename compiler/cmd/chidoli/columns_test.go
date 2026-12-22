@@ -11,11 +11,21 @@ import (
 // 11.3, 14.7 and 21.8. Small field and index values count only a few
 // bytes per assignment, even when the C compiler retries without optimization.
 func TestColumnAccessStackFrame(t *testing.T) {
+	t.Run("bytes", func(t *testing.T) {
+		testColumnAccessStackFrame(t, []string{"u8"})
+	})
+	t.Run("mixed", func(t *testing.T) {
+		testColumnAccessStackFrame(t, []string{"u8", "u16"})
+	})
+}
+
+func testColumnAccessStackFrame(t *testing.T, types []string) {
+	t.Helper()
 	const fields = 320
 	var source strings.Builder
 	source.WriteString("struct Row {\n")
 	for i := range fields {
-		fmt.Fprintf(&source, "    f%d: u8\n", i)
+		fmt.Fprintf(&source, "    f%d: %s\n", i, types[i%len(types)])
 	}
 	source.WriteString(`}
 
@@ -257,6 +267,48 @@ fn main() {
 		"0\n0\n0\n0\n0\n0\nnone\n0\n" +
 		"23\n-4.25\n1027\n29\n31\n37\n41\n8589934595\n"
 	runProgram(t, source, want+want, "", "--sanitize")
+}
+
+func TestColumnTransfersAtInlineLimit(t *testing.T) {
+	// 21.3, 21.5, 21.6 and 21.8: check whole-element transfers against
+	// direct field accesses on both sides of the inline limit.
+	for _, fields := range []int{16, 17} {
+		t.Run(fmt.Sprint(fields), func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString("struct Row {\n")
+			types := [...]struct {
+				name  string
+				scale int64
+			}{{"u8", 1}, {"u16", 1 << 8}, {"u8", 1}, {"u32", 1 << 16}, {"u64", 1 << 32}}
+			for i := range fields {
+				fmt.Fprintf(&source, "    f%d: %s\n", i, types[i%len(types)].name)
+			}
+			source.WriteString("}\n\nfn main() {\n    let initial = Row{\n")
+			for i := range fields {
+				fmt.Fprintf(&source, "        f%d: %d,\n", i, types[i%len(types)].scale+int64(i))
+			}
+			source.WriteString(`    }
+    arena work(1024) {
+        var fixed: soa [3]Row = filled(initial)
+        var dynamic: soa []Row = alloc_filled(mut work, 3, initial)
+`)
+			for _, rows := range []string{"fixed", "dynamic"} {
+				for i := range fields {
+					fmt.Fprintf(&source, "        assert(%s[2].f%d == initial.f%d)\n", rows, i, i)
+					updated := 2*types[i%len(types)].scale + int64(100+i)
+					fmt.Fprintf(&source, "        %s[1].f%d = %d\n", rows, i, updated)
+				}
+				fmt.Fprintf(&source, "        %s[2] = %s[1]\n", rows, rows)
+				fmt.Fprintf(&source, "        let %s_row = %s[2]\n", rows, rows)
+				for i := range fields {
+					fmt.Fprintf(&source, "        assert(%s[2].f%d == %s[1].f%d)\n", rows, i, rows, i)
+					fmt.Fprintf(&source, "        assert(%s_row.f%d == %s[2].f%d)\n", rows, i, rows, i)
+				}
+			}
+			source.WriteString("    }\n}\n")
+			runProgram(t, source.String(), "", "", "--sanitize")
+		})
+	}
 }
 
 func TestColumnCheckNotices(t *testing.T) {
