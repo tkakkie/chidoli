@@ -160,7 +160,7 @@ is accepted ("success" tests catch rules that are too strict).
   stand (parentheses for `ref`), next to the field borrows that are accepted and an element that is not in a place (21.4);
   8.7 between two columns and within one; each escape of 21.4 (E4020, E4022, E5003, E6003); every argument of 21.5,
   accepted and rejected, with its code; `alloc_zeroed` and `alloc_filled` that fill an arena exactly or by one byte too
-  much, at every alignment, with counts of 0 (also in a full arena), -1 and the maximum of `i64`, and one of more than
+  much, at every alignment, with counts of 0 (also in a full arena), -1 and the maximum of `i64`, and an allocation of more than
   16 MiB, which 5.6 does not limit (21.6), next to the column array of that size, which is E4012.
 - Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
   ties where an operation, conversion or literal can have them; `sqrt` at run time, and E7002 for it in a constant
