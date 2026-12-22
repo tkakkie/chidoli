@@ -73,9 +73,10 @@ var (
 	filledCallRe    = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])filled\(`)
 	soaArrRe        = regexp.MustCompile(`\bsoa \[[0-9A-Za-z_]+\]`)
 	soaSliceRe      = regexp.MustCompile(`\bsoa \[\]`)
+	soaSliceAllocRe = regexp.MustCompile(`\bsoa \[\]([A-Za-z_][A-Za-z0-9_]*)\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*([0-9]+)`)
 	soaZeroLenRe    = regexp.MustCompile(`\bsoa \[0\]|:\s*soa \[\][A-Za-z0-9_]+\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*0\b`)
 	soaVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*soa \[|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?soa \[)`)
-	u8PrefixAllocRe = regexp.MustCompile(`:\s*\[\]u8\s*=\s*alloc_zeroed\([^,]+,\s*[1-7]\)`)
+	u8PrefixAllocRe = regexp.MustCompile(`:\s*\[\]u8\s*=\s*alloc_zeroed\([^,]+,\s*([1-9][0-9]*)\)`)
 	vecVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*Vec[234]\b|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?Vec[234]\s*(?:[,)]|$))`)
 	dotCallRe       = regexp.MustCompile(`\bdot\(`)
 	crossCallRe     = regexp.MustCompile(`\bcross\(`)
@@ -301,7 +302,14 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		progs[i], st = generateRandomProgramWithStats(1, i)
 		stats[i] = st
 		totCov.add(st.cov)
-		totV005.add(countEmittedV005(progs[i]))
+		emitted := countEmittedV005(progs[i])
+		totV005.add(emitted)
+		// The generator counts only arenas of exact size or one byte less; the
+		// count from the source text has every arena.
+		if n := st.cov[covSoaUnalignedExact] + st.cov[covSoaUnalignedNoFit]; n > emitted.soaUnalignedPrefix {
+			t.Errorf("seed=1 index=%d: the generator counts %d unaligned column allocations, the program has %d\nprogram:\n%s",
+				i, n, emitted.soaUnalignedPrefix, progs[i])
+		}
 		for j, tok := range required {
 			if !seen[j] && strings.Contains(progs[i], tok) {
 				seen[j] = true
@@ -403,6 +411,7 @@ func TestRandomGeneratorProperties(t *testing.T) {
 		{covPoolStopNegCap, "R0501"},
 		{covPoolStopNoFit, "R0503"},
 		{covSoaStopNoFit, "R0503"},
+		{covSoaStopBounds, "R0201"},
 	}
 	var stops atomic.Int64
 	var recFinVerified atomic.Int64
@@ -467,9 +476,14 @@ func TestRandomGeneratorProperties(t *testing.T) {
 				}
 				if builtPoolStop >= 0 {
 					ps := poolStopChecks[builtPoolStop]
-					if code != ps.code {
-						t.Errorf("seed=1 index=%d: built to reach %s (%s), got stop %q\nprogram:\n%s",
-							i, covNames[ps.cov], ps.code, code, progs[i])
+					wantLine, wantCol := stats[i].wantStopLine, stats[i].wantStopCol
+					gotLine, gotCol, hasLoc := parseStopLineCol(res.stderr)
+					if wantLine == 0 || wantCol == 0 {
+						t.Errorf("seed=1 index=%d: generator did not record stop location for %s (%s)\nprogram:\n%s",
+							i, covNames[ps.cov], ps.code, progs[i])
+					} else if code != ps.code || !hasLoc || gotLine != wantLine || gotCol != wantCol {
+						t.Errorf("seed=1 index=%d: built to reach %s (%s at %d:%d), got stop %q at %d:%d (stderr=%q)\nprogram:\n%s",
+							i, covNames[ps.cov], ps.code, wantLine, wantCol, code, gotLine, gotCol, firstLine(res.stderr), progs[i])
 					} else {
 						poolStopReached[builtPoolStop].Add(1)
 					}
@@ -1030,6 +1044,139 @@ func addMatchedVars(dst map[string]bool, re *regexp.Regexp, line string) {
 	}
 }
 
+// parseSourceAligns parses top-level struct, union and distinct type
+// declarations from Chidoli source and returns a lookup for type alignments
+// (5.5, 5.11, 5.15, 21.2, 22.2).
+func parseSourceAligns(src string) func(string) int64 {
+	structFields := map[string][]string{}
+	unionPayloads := map[string][]string{}
+	distinctBase := map[string]string{}
+	var curStruct, curUnion string
+	for _, line := range strings.Split(src, "\n") {
+		trim := strings.TrimSpace(line)
+		if curStruct != "" {
+			if line == "}" {
+				curStruct = ""
+				continue
+			}
+			if _, typ, ok := strings.Cut(trim, ":"); ok {
+				structFields[curStruct] = append(structFields[curStruct], strings.TrimSpace(typ))
+			}
+			continue
+		}
+		if curUnion != "" {
+			if line == "}" {
+				curUnion = ""
+				continue
+			}
+			if open := strings.IndexByte(trim, '('); open >= 0 {
+				if close := strings.LastIndexByte(trim, ')'); close > open {
+					unionPayloads[curUnion] = append(unionPayloads[curUnion], strings.TrimSpace(trim[open+1:close]))
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "struct ") {
+			if name, _, ok := strings.Cut(strings.TrimPrefix(line, "struct "), " "); ok {
+				curStruct = name
+				structFields[name] = nil
+			}
+		} else if strings.HasPrefix(line, "union ") {
+			if name, _, ok := strings.Cut(strings.TrimPrefix(line, "union "), " "); ok {
+				curUnion = name
+				unionPayloads[name] = nil
+			}
+		} else if strings.HasPrefix(line, "type ") {
+			if name, base, ok := strings.Cut(strings.TrimPrefix(line, "type "), "="); ok {
+				distinctBase[strings.TrimSpace(name)] = strings.TrimSpace(base)
+			}
+		}
+	}
+	memo := map[string]int64{}
+	visiting := map[string]bool{}
+	var alignOf func(string) int64
+	alignOf = func(t string) int64 {
+		t = strings.TrimSpace(t)
+		if a, ok := memo[t]; ok {
+			return a
+		}
+		if visiting[t] {
+			return 1
+		}
+		visiting[t] = true
+		defer delete(visiting, t)
+		var a int64 = 1
+		switch {
+		case t == "bool" || t == "i8" || t == "u8":
+			a = 1
+		case t == "i16" || t == "u16":
+			a = 2
+		case t == "i32" || t == "u32" || t == "f32" || t == "Vec2" || t == "Vec3" || t == "Vec4":
+			a = 4
+		case t == "i64" || t == "u64" || t == "f64" || t == "string":
+			a = 8
+		case strings.HasPrefix(t, "soa ["):
+			if close := strings.IndexByte(t, ']'); close > 5 {
+				lenStr := strings.TrimSpace(t[5:close])
+				if lenStr == "" {
+					a = 8
+				} else if lenStr == "0" {
+					a = 1
+				} else {
+					a = alignOf(t[close+1:])
+				}
+			}
+		case strings.HasPrefix(t, "["):
+			if close := strings.IndexByte(t, ']'); close > 0 {
+				lenStr := strings.TrimSpace(t[1:close])
+				if lenStr == "" {
+					a = 8
+				} else if lenStr == "0" {
+					a = 1
+				} else {
+					a = alignOf(t[close+1:])
+				}
+			}
+		case strings.HasPrefix(t, "List[") || strings.HasPrefix(t, "Pool[") || strings.HasPrefix(t, "Handle["):
+			a = 8
+		case strings.HasPrefix(t, "Option[") && strings.HasSuffix(t, "]"):
+			a = max(4, alignOf(t[len("Option["):len(t)-1]))
+		case strings.HasPrefix(t, "Result[") && strings.HasSuffix(t, "]"):
+			inner := t[len("Result[") : len(t)-1]
+			depth := 0
+			a = 4
+			for i := 0; i < len(inner); i++ {
+				switch inner[i] {
+				case '[':
+					depth++
+				case ']':
+					depth--
+				case ',':
+					if depth == 0 {
+						a = max(a, alignOf(inner[:i]), alignOf(inner[i+1:]))
+					}
+				}
+			}
+		default:
+			if fs, ok := structFields[t]; ok {
+				for _, ft := range fs {
+					a = max(a, alignOf(ft))
+				}
+			} else if ps, ok := unionPayloads[t]; ok {
+				a = 4
+				for _, pt := range ps {
+					a = max(a, alignOf(pt))
+				}
+			} else if base, ok := distinctBase[t]; ok {
+				a = alignOf(base)
+			}
+		}
+		memo[t] = a
+		return a
+	}
+	return alignOf
+}
+
 // countEmittedV005 counts v0.0.5 constructs directly from emitted Chidoli source.
 // Vector operators, swizzles, dot, cross and sqrt are counted only outside the
 // fixed vec_ops_check helper so random-generator coverage is measured directly.
@@ -1044,6 +1191,7 @@ func countEmittedV005(src string) emittedV005 {
 	soaVars := map[string]bool{}
 	vecVars := map[string]bool{}
 
+	alignOf := parseSourceAligns(src)
 	inFn := false
 	inVecFixed := false
 	inStruct := false
@@ -1051,8 +1199,9 @@ func countEmittedV005(src string) emittedV005 {
 	soaElemFields := 0
 	inArena := false
 	arenaIndent := 0
-	arenaHasU8Prefix := false
-	arenaHasSoaSlice := false
+	var arenaPrefixBytes int64
+	arenaSawSoaSlice := false
+	arenaUnalignedSoa := false
 	for _, line := range strings.Split(src, "\n") {
 		if !inFn && !inStruct && strings.HasPrefix(line, "struct ") {
 			inStruct = true
@@ -1129,20 +1278,29 @@ func countEmittedV005(src string) emittedV005 {
 		if strings.HasPrefix(trim, "arena ") {
 			inArena = true
 			arenaIndent = indent
-			arenaHasU8Prefix = false
-			arenaHasSoaSlice = false
+			arenaPrefixBytes = 0
+			arenaSawSoaSlice = false
+			arenaUnalignedSoa = false
 		} else if inArena {
 			if trim == "}" && indent == arenaIndent {
-				if arenaHasU8Prefix && arenaHasSoaSlice {
+				if arenaUnalignedSoa {
 					c.soaUnalignedPrefix++
 				}
 				inArena = false
-			} else {
-				if !arenaHasSoaSlice && u8PrefixAllocRe.MatchString(trim) {
-					arenaHasU8Prefix = true
+			} else if !arenaSawSoaSlice {
+				if m := u8PrefixAllocRe.FindStringSubmatch(trim); m != nil {
+					if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+						arenaPrefixBytes += n
+					}
 				}
-				if soaSliceRe.MatchString(trim) && (strings.Contains(trim, "alloc_zeroed(") || strings.Contains(trim, "alloc_filled(")) {
-					arenaHasSoaSlice = true
+				if m := soaSliceAllocRe.FindStringSubmatch(trim); m != nil {
+					if n, err := strconv.ParseInt(m[2], 10, 64); err == nil && n > 0 {
+						arenaSawSoaSlice = true
+						elemAlign := alignOf(m[1])
+						if alignUp(arenaPrefixBytes, elemAlign) > arenaPrefixBytes {
+							arenaUnalignedSoa = true
+						}
+					}
 				}
 			}
 		}
@@ -1275,6 +1433,20 @@ func countEmittedV005(src string) emittedV005 {
 	return c
 }
 
+// parseStopLineCol extracts the 1-based line and column from a 13.2 stop line.
+func parseStopLineCol(stderr string) (line, col int, ok bool) {
+	m := stopLineColRe.FindStringSubmatch(firstLine(stderr))
+	if m == nil {
+		return 0, 0, false
+	}
+	line, err1 := strconv.Atoi(m[1])
+	col, err2 := strconv.Atoi(m[2])
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return line, col, true
+}
+
 // isColumnBoundsStop reports whether stderr names a stop whose line and column
 // match the '[' of an index into one of src's declared soa variables.
 func isColumnBoundsStop(src, stderr string) bool {
@@ -1333,7 +1505,12 @@ func TestRequiredWholeExprMatch(t *testing.T) {
 
 func TestCountEmittedV005(t *testing.T) {
 	t.Parallel()
-	src := `struct Holder {
+	src := `struct P {
+    f0: i32
+    f1: i32
+}
+
+struct Holder {
     cols: soa [2]P
 }
 
@@ -1454,18 +1631,42 @@ fn main() {
 	if cGot.vecAdd != 0 || cGot.vecSub != 0 || cGot.vecNeg != 0 || cGot.vecMulL != 0 || cGot.vecMulR != 0 || cGot.vecDiv != 0 || cGot.vecAddAssign != 0 {
 		t.Errorf("countEmittedV005 counted scalar component arithmetic as vector op: %+v", cGot)
 	}
+	// A prefix whose size is already a multiple of the
+	// element alignment must not count as an unaligned column allocation.
+	alignedPrefixes := `struct Align4 {
+    f0: i32
+}
+
+struct Align1 {
+    f0: u8
+}
+
+fn main() {
+    arena a1(64) {
+        let pad: []u8 = alloc_zeroed(mut a1, 4)
+        var cs: soa []Align4 = alloc_zeroed(mut a1, 2)
+    }
+    arena a2(64) {
+        let pad: []u8 = alloc_zeroed(mut a2, 3)
+        var cs: soa []Align1 = alloc_zeroed(mut a2, 2)
+    }
+}
+`
+	if got := countEmittedV005(alignedPrefixes); got.soaUnalignedPrefix != 0 {
+		t.Errorf("countEmittedV005 counted already-aligned prefixes as unaligned: %d", got.soaUnalignedPrefix)
+	}
 	// R7: column must match the '[' of a column variable in scope at that line.
-	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:43:11: bounds\n") {
-		t.Error("isColumnBoundsStop missed cs[ on line 43 col 11")
+	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:48:11: bounds\n") {
+		t.Error("isColumnBoundsStop missed cs[ on line 48 col 11")
 	}
-	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:43:24: bounds\n") {
-		t.Error("isColumnBoundsStop missed ca[ on line 43 col 24")
+	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:48:24: bounds\n") {
+		t.Error("isColumnBoundsStop missed ca[ on line 48 col 24")
 	}
-	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:43:9: bounds\n") {
-		t.Error("isColumnBoundsStop falsely matched col 9 (not '[') on line 43")
+	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:48:9: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched col 9 (not '[') on line 48")
 	}
-	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:45:5: bounds\n") {
-		t.Error("isColumnBoundsStop falsely matched non-column line 45")
+	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:50:5: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched non-column line 50")
 	}
 	mixedLine := "fn main() {\n    var cs: soa []P = alloc_zeroed(mut ar, 2)\n    cs[0].f0 = arr[3]\n}\n"
 	if isColumnBoundsStop(mixedLine, "stop[R0201] p_0.chi:3:19: bounds\n") {

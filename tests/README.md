@@ -120,7 +120,7 @@ both sides of each item of rule 12.10, in `main`, a function, an inner loop and
 a `defer`, so that a check the compiler leaves out wrongly changes the result.
 Program `i` ends with the `i`-th required case that must stop, each group of
 them in every context, so a run has at least as many of these programs as
-required cases (110), whatever `CHIDOLI_RANDOM_COUNT` says.
+required cases (`len(checksStops)`), whatever `CHIDOLI_RANDOM_COUNT` says.
 `TestChecksGeneratorModel` fails if the default run misses a required case or
 context, and, with the interpreter alone, checks that every program stops as
 its model says, in its last probe.
