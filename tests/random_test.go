@@ -74,8 +74,9 @@ var (
 	soaArrRe        = regexp.MustCompile(`\bsoa \[[0-9A-Za-z_]+\]`)
 	soaSliceRe      = regexp.MustCompile(`\bsoa \[\]`)
 	soaZeroLenRe    = regexp.MustCompile(`\bsoa \[0\]|:\s*soa \[\][A-Za-z0-9_]+\s*=\s*alloc_(?:zeroed|filled)\([^,]+,\s*0\b`)
-	soaVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*soa \[|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:ref|mut)\s+soa \[)`)
-	vecVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*Vec[234]\b|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?Vec[234]\b)`)
+	soaVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*soa \[|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?soa \[)`)
+	u8PrefixAllocRe = regexp.MustCompile(`:\s*\[\]u8\s*=\s*alloc_zeroed\([^,]+,\s*[1-7]\)`)
+	vecVarDeclRe    = regexp.MustCompile(`(?:(?:let|var)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*:\s*Vec[234]\b|([a-zA-Z_][a-zA-Z0-9_]*):\s*(?:(?:ref|mut)\s+)?Vec[234]\s*(?:[,)]|$))`)
 	dotCallRe       = regexp.MustCompile(`\bdot\(`)
 	crossCallRe     = regexp.MustCompile(`\bcross\(`)
 	sqrtCallRe      = regexp.MustCompile(`\bsqrt\(`)
@@ -477,6 +478,9 @@ func TestRandomGeneratorProperties(t *testing.T) {
 						t.Errorf("seed=1 index=%d: non-hazard pool setup stopped unexpectedly with %s\nprogram:\n%s",
 							i, code, progs[i])
 					}
+				} else if stats[i].cov[covSoaExactArena] > 0 && code == "R0503" {
+					t.Errorf("seed=1 index=%d: exact-size column arena stopped unexpectedly with R0503\nprogram:\n%s",
+						i, progs[i])
 				}
 			})
 		}
@@ -854,36 +858,46 @@ func containsStr(xs []string, want string) bool {
 }
 
 type emittedV005 struct {
-	colArray       int
-	colSlice       int
-	colFieldBorrow int
-	colWholeRead   int
-	colWholeWrite  int
-	colZeroLen     int
-	vecAdd         int
-	vecSub         int
-	vecNeg         int
-	vecMulR        int
-	vecMulL        int
-	vecDiv         int
-	vecAddAssign   int
-	vecSubAssign   int
-	vecMulAssign   int
-	vecDivAssign   int
-	swizzle        int
-	swizzleRepeat  int
-	dot            int
-	cross          int
-	sqrt           int
+	colArray           int
+	colArrayField      int
+	colArrayParam      int
+	colArrayResult     int
+	colSlice           int
+	colFieldBorrow     int
+	colWholeRead       int
+	colWholeWrite      int
+	colZeroLen         int
+	soaWideElem        int
+	soaUnalignedPrefix int
+	vecAdd             int
+	vecSub             int
+	vecNeg             int
+	vecMulR            int
+	vecMulL            int
+	vecDiv             int
+	vecAddAssign       int
+	vecSubAssign       int
+	vecMulAssign       int
+	vecDivAssign       int
+	swizzle            int
+	swizzleRepeat      int
+	dot                int
+	cross              int
+	sqrt               int
 }
 
 func (e *emittedV005) add(o emittedV005) {
 	e.colArray += o.colArray
+	e.colArrayField += o.colArrayField
+	e.colArrayParam += o.colArrayParam
+	e.colArrayResult += o.colArrayResult
 	e.colSlice += o.colSlice
 	e.colFieldBorrow += o.colFieldBorrow
 	e.colWholeRead += o.colWholeRead
 	e.colWholeWrite += o.colWholeWrite
 	e.colZeroLen += o.colZeroLen
+	e.soaWideElem += o.soaWideElem
+	e.soaUnalignedPrefix += o.soaUnalignedPrefix
 	e.vecAdd += o.vecAdd
 	e.vecSub += o.vecSub
 	e.vecNeg += o.vecNeg
@@ -910,11 +924,16 @@ func (e emittedV005) items() []struct {
 		count int
 	}{
 		{"column array", e.colArray},
+		{"column array field", e.colArrayField},
+		{"column array parameter", e.colArrayParam},
+		{"column array result", e.colArrayResult},
 		{"column slice", e.colSlice},
 		{"field borrow", e.colFieldBorrow},
 		{"whole element read", e.colWholeRead},
 		{"whole element written", e.colWholeWrite},
 		{"zero length", e.colZeroLen},
+		{"SoaElem >=17 fields", e.soaWideElem},
+		{"unaligned []u8 prefix before column slice", e.soaUnalignedPrefix},
 		{"vector +", e.vecAdd},
 		{"vector -", e.vecSub},
 		{"vector unary -", e.vecNeg},
@@ -933,13 +952,49 @@ func (e emittedV005) items() []struct {
 	}
 }
 
-func declaredSoaVars(src string) map[string]bool {
+// soaVarsAtLine returns the names of soa variables in scope at 1-indexed lineNum:
+// top-level globals plus parameters and locals of the function containing lineNum.
+func soaVarsAtLine(lines []string, lineNum int) map[string]bool {
 	out := map[string]bool{}
-	for _, m := range soaVarDeclRe.FindAllStringSubmatch(src, -1) {
-		if m[1] != "" {
-			out[m[1]] = true
-		} else if m[2] != "" {
-			out[m[2]] = true
+	var curFn map[string]bool
+	inFn := false
+	curHasTarget := false
+	for i, l := range lines {
+		ln := i + 1
+		if !inFn && strings.HasPrefix(l, "let ") {
+			addMatchedVars(out, soaVarDeclRe, l)
+			continue
+		}
+		if strings.HasPrefix(l, "fn ") {
+			inFn = true
+			curFn = map[string]bool{}
+			curHasTarget = (ln == lineNum)
+			addMatchedVars(curFn, soaVarDeclRe, l)
+			continue
+		}
+		if l == "}" {
+			if curHasTarget {
+				for v := range curFn {
+					out[v] = true
+				}
+			}
+			inFn = false
+			curFn = nil
+			curHasTarget = false
+			continue
+		}
+		if inFn {
+			if ln == lineNum {
+				curHasTarget = true
+			}
+			if ln <= lineNum {
+				addMatchedVars(curFn, soaVarDeclRe, strings.TrimSpace(l))
+			}
+		}
+	}
+	if curHasTarget {
+		for v := range curFn {
+			out[v] = true
 		}
 	}
 	return out
@@ -991,7 +1046,38 @@ func countEmittedV005(src string) emittedV005 {
 
 	inFn := false
 	inVecFixed := false
+	inStruct := false
+	inSoaElem := false
+	soaElemFields := 0
+	inArena := false
+	arenaIndent := 0
+	arenaHasU8Prefix := false
+	arenaHasSoaSlice := false
 	for _, line := range strings.Split(src, "\n") {
+		if !inFn && !inStruct && strings.HasPrefix(line, "struct ") {
+			inStruct = true
+			inSoaElem = strings.HasPrefix(line, "struct SoaElem ")
+			soaElemFields = 0
+			continue
+		}
+		if inStruct {
+			if line == "}" {
+				if inSoaElem && soaElemFields >= 17 {
+					c.soaWideElem++
+				}
+				inStruct = false
+				inSoaElem = false
+				continue
+			}
+			trim := strings.TrimSpace(line)
+			if trim != "" {
+				if inSoaElem {
+					soaElemFields++
+				}
+				c.colArrayField += len(soaArrRe.FindAllStringIndex(trim, -1))
+			}
+			continue
+		}
 		if !inFn && strings.HasPrefix(line, "let ") {
 			addMatchedVars(globalSoa, soaVarDeclRe, line)
 			addMatchedVars(globalVec, vecVarDeclRe, line)
@@ -1000,6 +1086,20 @@ func countEmittedV005(src string) emittedV005 {
 		if strings.HasPrefix(line, "fn ") {
 			inFn = true
 			inVecFixed = strings.HasPrefix(line, "fn vec_ops_check(")
+			inArena = false
+			if openIdx := strings.IndexByte(line, '('); openIdx > 3 {
+				fnName := line[3:openIdx]
+				if fnName != "main" && !strings.HasPrefix(fnName, "soa_") {
+					if closeIdx := strings.IndexByte(line[openIdx+1:], ')'); closeIdx >= 0 {
+						params := line[openIdx+1 : openIdx+1+closeIdx]
+						c.colArrayParam += len(soaArrRe.FindAllStringIndex(params, -1))
+						afterParams := line[openIdx+1+closeIdx+1:]
+						if _, retPart, ok := strings.Cut(afterParams, "->"); ok {
+							c.colArrayResult += len(soaArrRe.FindAllStringIndex(retPart, -1))
+						}
+					}
+				}
+			}
 			soaVars = map[string]bool{}
 			for k := range globalSoa {
 				soaVars[k] = true
@@ -1015,6 +1115,7 @@ func countEmittedV005(src string) emittedV005 {
 		if line == "}" {
 			inFn = false
 			inVecFixed = false
+			inArena = false
 			continue
 		}
 		if inVecFixed {
@@ -1023,6 +1124,27 @@ func countEmittedV005(src string) emittedV005 {
 		trim := strings.TrimSpace(line)
 		if trim == "" || strings.HasPrefix(trim, "struct ") {
 			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if strings.HasPrefix(trim, "arena ") {
+			inArena = true
+			arenaIndent = indent
+			arenaHasU8Prefix = false
+			arenaHasSoaSlice = false
+		} else if inArena {
+			if trim == "}" && indent == arenaIndent {
+				if arenaHasU8Prefix && arenaHasSoaSlice {
+					c.soaUnalignedPrefix++
+				}
+				inArena = false
+			} else {
+				if !arenaHasSoaSlice && u8PrefixAllocRe.MatchString(trim) {
+					arenaHasU8Prefix = true
+				}
+				if soaSliceRe.MatchString(trim) && (strings.Contains(trim, "alloc_zeroed(") || strings.Contains(trim, "alloc_filled(")) {
+					arenaHasSoaSlice = true
+				}
+			}
 		}
 		addMatchedVars(soaVars, soaVarDeclRe, trim)
 		addMatchedVars(vecVars, vecVarDeclRe, trim)
@@ -1170,7 +1292,7 @@ func isColumnBoundsStop(src, stderr string) bool {
 		return false
 	}
 	line := lines[lineNum-1]
-	for v := range declaredSoaVars(src) {
+	for v := range soaVarsAtLine(lines, lineNum) {
 		needle := v + "["
 		for off := 0; off < len(line); {
 			idx := strings.Index(line[off:], needle)
@@ -1211,7 +1333,35 @@ func TestRequiredWholeExprMatch(t *testing.T) {
 
 func TestCountEmittedV005(t *testing.T) {
 	t.Parallel()
-	src := `fn vec_ops_check(v: Vec3) {
+	src := `struct Holder {
+    cols: soa [2]P
+}
+
+struct SoaElem {
+    f0: i32
+    f1: i32
+    f2: i32
+    f3: i32
+    f4: i32
+    f5: i32
+    f6: i32
+    f7: i32
+    f8: i32
+    f9: i32
+    f10: i32
+    f11: i32
+    f12: i32
+    f13: i32
+    f14: i32
+    f15: i32
+    f16: i32
+}
+
+fn fn0(p0: soa [2]P) -> soa [2]P {
+    return copy(p0)
+}
+
+fn vec_ops_check(v: Vec3) {
     let fixed: Vec3 = -v + v * 2.0
     print(dot(v, fixed))
     print(sqrt(1.0))
@@ -1220,10 +1370,13 @@ func TestCountEmittedV005(t *testing.T) {
 fn main() {
     var ca: soa [2]P = zeroed()
     var cz: soa [0]P = zeroed()
-    var cs: soa []P = alloc_zeroed(mut ar, 2)
-    soa_borrow_pair(mut ca[0].f0, ca[1].f1)
-    let w: P = copy(ca[0])
-    cs[0] = copy(ca[1])
+    arena ar(64) {
+        let pad: []u8 = alloc_zeroed(mut ar, 3)
+        var cs: soa []P = alloc_zeroed(mut ar, 2)
+        soa_borrow_pair(mut ca[0].f0, ca[1].f1)
+        let w: P = copy(ca[0])
+        cs[0] = copy(ca[1])
+    }
     var v: Vec3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
     v += v
     v -= v
@@ -1242,6 +1395,39 @@ fn main() {
 		if it.count == 0 {
 			t.Errorf("countEmittedV005 missed %s (got 0)", it.name)
 		}
+	}
+	// Column arrays in main and soa_* helpers must not count as outside-main shapes,
+	// and SoaElem with 16 fields must not count as >=17 fields.
+	narrowOnly := `struct SoaElem {
+    f0: i32
+    f1: i32
+    f2: i32
+    f3: i32
+    f4: i32
+    f5: i32
+    f6: i32
+    f7: i32
+    f8: i32
+    f9: i32
+    f10: i32
+    f11: i32
+    f12: i32
+    f13: i32
+    f14: i32
+    f15: i32
+}
+
+fn soa_helper(p0: soa [2]SoaElem) -> soa [2]SoaElem {
+    return copy(p0)
+}
+
+fn main() {
+    var ca: soa [2]SoaElem = zeroed()
+}
+`
+	nGot := countEmittedV005(narrowOnly)
+	if nGot.colArrayField != 0 || nGot.colArrayParam != 0 || nGot.colArrayResult != 0 || nGot.soaWideElem != 0 {
+		t.Errorf("countEmittedV005 counted narrow/helper/main shapes: %+v", nGot)
 	}
 	// R4: fixed vec_ops_check body must not contribute to counts.
 	fixedOnly := `fn vec_ops_check(v: Vec3) {
@@ -1268,18 +1454,18 @@ fn main() {
 	if cGot.vecAdd != 0 || cGot.vecSub != 0 || cGot.vecNeg != 0 || cGot.vecMulL != 0 || cGot.vecMulR != 0 || cGot.vecDiv != 0 || cGot.vecAddAssign != 0 {
 		t.Errorf("countEmittedV005 counted scalar component arithmetic as vector op: %+v", cGot)
 	}
-	// R7: column must match the '[' of a column variable, not another position or non-column index.
-	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:13:7: bounds\n") {
-		t.Error("isColumnBoundsStop missed cs[ on line 13 col 7")
+	// R7: column must match the '[' of a column variable in scope at that line.
+	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:43:11: bounds\n") {
+		t.Error("isColumnBoundsStop missed cs[ on line 43 col 11")
 	}
-	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:13:20: bounds\n") {
-		t.Error("isColumnBoundsStop missed ca[ on line 13 col 20")
+	if !isColumnBoundsStop(src, "stop[R0201] p_0.chi:43:24: bounds\n") {
+		t.Error("isColumnBoundsStop missed ca[ on line 43 col 24")
 	}
-	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:13:5: bounds\n") {
-		t.Error("isColumnBoundsStop falsely matched col 5 (not '[') on line 13")
+	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:43:9: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched col 9 (not '[') on line 43")
 	}
-	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:15:5: bounds\n") {
-		t.Error("isColumnBoundsStop falsely matched non-column line 15")
+	if isColumnBoundsStop(src, "stop[R0201] p_0.chi:45:5: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched non-column line 45")
 	}
 	mixedLine := "fn main() {\n    var cs: soa []P = alloc_zeroed(mut ar, 2)\n    cs[0].f0 = arr[3]\n}\n"
 	if isColumnBoundsStop(mixedLine, "stop[R0201] p_0.chi:3:19: bounds\n") {
@@ -1287,5 +1473,27 @@ fn main() {
 	}
 	if !isColumnBoundsStop(mixedLine, "stop[R0201] p_0.chi:3:7: bounds\n") {
 		t.Error("isColumnBoundsStop missed cs[ on mixed line")
+	}
+	// Same local name in two functions: soa in one, plain array in the other.
+	sameNameFns := "fn f0() {\n    var v3: soa [2]S0 = zeroed()\n    print(v3[2].f0)\n}\n\nfn main() {\n    var v3: [2]i32 = zeroed()\n    print(v3[2])\n}\n"
+	if isColumnBoundsStop(sameNameFns, "stop[R0201] p_0.chi:8:13: bounds\n") {
+		t.Error("isColumnBoundsStop falsely matched plain array v3[ in main because f0 declared v3: soa [2]S0")
+	}
+	if !isColumnBoundsStop(sameNameFns, "stop[R0201] p_0.chi:3:13: bounds\n") {
+		t.Error("isColumnBoundsStop missed soa v3[ in f0")
+	}
+}
+
+func TestVecVarDeclRe(t *testing.T) {
+	t.Parallel()
+	for line, want := range map[string]bool{
+		"let v1: Vec3 = zeroed()":                      true,
+		"fn f(v2: Vec2, n: i64) {":                     true,
+		"fn f(v2: mut Vec4) -> i64 {":                  true,
+		"let s = S0{f0: Vec3{x: 1.0, y: 2.0, z: 3.0}}": false,
+	} {
+		if got := vecVarDeclRe.MatchString(line); got != want {
+			t.Errorf("vecVarDeclRe on %q = %t, want %t", line, got, want)
+		}
 	}
 }

@@ -107,6 +107,9 @@ const (
 	covPoolStopNegCap
 	covPoolStopNoFit
 	covSoaStopNoFit
+	covSoaExactArena
+	covSoaUnalignedExact
+	covSoaUnalignedNoFit
 	covCount
 )
 
@@ -126,6 +129,9 @@ var covNames = [covCount]string{
 	"pool stop R0506 full", "pool stop R0201 handle_at", "pool stop R0201 rows",
 	"pool stop R0501 alloc_pool", "pool stop R0503 alloc_pool",
 	"soa stop R0503 alloc",
+	"soa exact arena",
+	"soa unaligned prefix exact arena",
+	"soa unaligned prefix no-fit arena",
 }
 
 // genCoverage records constructs emitted by the structured generator so tests
@@ -676,6 +682,18 @@ func (g *structGen) randType(maxStruct, arrDepth int) genType {
 	return g.randPrimType()
 }
 
+// randTaggedPayloadType picks a payload type for Option or Result.
+// Column arrays are replaced by a primitive type because a column array has no
+// literal (21.5), so Option[soa [N]T] and Result[soa [N]T, E] stay uncovered by
+// the random generator.
+func (g *structGen) randTaggedPayloadType() genType {
+	t := g.randType(len(g.structs), 1)
+	if t.kind == gkSoaArray {
+		return g.randPrimType()
+	}
+	return t
+}
+
 func (g *structGen) randTaggedType() genType {
 	switch g.rng.intn(3) {
 	case 0:
@@ -684,19 +702,13 @@ func (g *structGen) randTaggedType() genType {
 		}
 		fallthrough
 	case 1:
-		elem := g.randType(len(g.structs), 1)
-		if elem.kind == gkSoaArray {
-			elem = g.randPrimType()
-		}
+		elem := g.randTaggedPayloadType()
 		if len(g.unions) > 0 && g.rng.chance(1, 4) {
 			elem = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
 		}
 		return genType{kind: gkOption, elem: &elem}
 	default:
-		okT := g.randType(len(g.structs), 1)
-		if okT.kind == gkSoaArray {
-			okT = g.randPrimType()
-		}
+		okT := g.randTaggedPayloadType()
 		errT := g.randType(len(g.structs), 0)
 		if len(g.unions) > 0 && g.rng.chance(2, 3) {
 			errT = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
@@ -827,19 +839,13 @@ func (g *structGen) buildDecls() {
 		fn := rFunc{name: fmt.Sprintf("fn%d", i), params: params}
 		switch {
 		case g.hasTagged && (i == 0 || i == 1):
-			elem := g.randType(len(g.structs), 1)
-			if elem.kind == gkSoaArray {
-				elem = g.randPrimType()
-			}
+			elem := g.randTaggedPayloadType()
 			if g.rng.chance(1, 4) {
 				elem = genType{kind: gkUnion, unionIdx: g.rng.intn(len(g.unions))}
 			}
 			fn.hasRet, fn.retTyp = true, genType{kind: gkOption, elem: &elem}
 		case g.hasTagged && (i == 2 || i == 3):
-			okT, errT := g.randType(len(g.structs), 1), sharedErr
-			if okT.kind == gkSoaArray {
-				okT = g.randPrimType()
-			}
+			okT, errT := g.randTaggedPayloadType(), sharedErr
 			fn.hasRet, fn.retTyp = true, genType{kind: gkResult, elem: &okT, errTyp: &errT}
 		case g.hasTagged && i == 4:
 			// Leave fn4 without a result type so defer and call statements can call it.
@@ -1816,10 +1822,7 @@ func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar
 			p := optPlaces[g.rng.intn(len(optPlaces))]
 			expr, okT = p.typ.placeAsValue(p.code, g.structs, g.unions...), *p.typ.elem
 		default:
-			okT = g.randType(len(g.structs), 1)
-			if okT.kind == gkSoaArray {
-				okT = g.randPrimType()
-			}
+			okT = g.randTaggedPayloadType()
 			g.cov[covOptionSome]++
 			expr = fmt.Sprintf("Some(%s)", g.genTyped(scope, okT, 1, false).code)
 		}
@@ -1835,10 +1838,7 @@ func (g *structGen) emitTryStmt(scope []rVar, ind string, retTyp genType) []rVar
 			g.cov[covResultOkOr]++
 			expr, okT = fmt.Sprintf("ok_or(%s, %s)", g.genCall(scope, fi, 1).code, g.genTyped(scope, errT, 1, false).code), *g.funcs[fi].retTyp.elem
 		default:
-			okT = g.randType(len(g.structs), 1)
-			if okT.kind == gkSoaArray {
-				okT = g.randPrimType()
-			}
+			okT = g.randTaggedPayloadType()
 			g.cov[covOptionSome]++
 			g.cov[covResultOkOr]++
 			expr = fmt.Sprintf("ok_or(Some(%s), %s)", g.genTyped(scope, okT, 1, false).code, g.genTyped(scope, errT, 1, false).code)
@@ -2625,6 +2625,23 @@ func (g *structGen) emitMutFieldBody(name string, t genType, ind string) {
 	}
 }
 
+func (g *structGen) canSeedByIndex(t genType) bool {
+	switch t.kind {
+	case gkPrim, gkVec:
+		return true
+	case gkArray, gkSoaArray:
+		return t.arrLen > 0 && g.canSeedByIndex(*t.elem)
+	case gkStruct:
+		fs := g.structs[t.structIdx].fields
+		return len(fs) > 0 && g.canSeedByIndex(fs[0].typ)
+	case gkUnion, gkOption, gkResult:
+		return false
+	default:
+		unhandledKind("canSeedByIndex", t.kind)
+		return false
+	}
+}
+
 func (g *structGen) emitIndexMutField(name string, t genType, idxVar, baseVar, ind string) {
 	switch t.kind {
 	case gkPrim:
@@ -2732,10 +2749,45 @@ func (g *structGen) emitSoaHelpers() {
 
 	g.wf("fn soa_seed(cols: mut soa []%s, base: i64) {\n", eName)
 	g.wf("    for i in 0..cols.len {\n")
-	g.emitIndexMutField("cols[i]."+f0.name, f0.typ, "i", "base", "        ")
-	if len(st.fields) >= 2 {
-		fLast := st.fields[len(st.fields)-1]
-		g.emitIndexMutField("cols[i]."+fLast.name, fLast.typ, "i", "base", "        ")
+	nf := len(st.fields)
+	firstIdx := -1
+	for j := 0; j < nf; j++ {
+		if g.canSeedByIndex(st.fields[j].typ) {
+			firstIdx = j
+			break
+		}
+	}
+	if firstIdx < 0 {
+		firstIdx = 0
+	}
+	lastIdx := -1
+	for j := nf - 1; j >= 0; j-- {
+		if g.canSeedByIndex(st.fields[j].typ) {
+			lastIdx = j
+			break
+		}
+	}
+	if lastIdx < 0 {
+		lastIdx = nf - 1
+	}
+	g.emitIndexMutField("cols[i]."+st.fields[firstIdx].name, st.fields[firstIdx].typ, "i", "base", "        ")
+	if lastIdx-firstIdx > 1 {
+		var midSeedable []int
+		for j := firstIdx + 1; j < lastIdx; j++ {
+			if g.canSeedByIndex(st.fields[j].typ) {
+				midSeedable = append(midSeedable, j)
+			}
+		}
+		var midIdx int
+		if len(midSeedable) > 0 {
+			midIdx = midSeedable[g.rng.intn(len(midSeedable))]
+		} else {
+			midIdx = firstIdx + 1 + g.rng.intn(lastIdx-firstIdx-1)
+		}
+		g.emitIndexMutField("cols[i]."+st.fields[midIdx].name, st.fields[midIdx].typ, "i", "base", "        ")
+	}
+	if lastIdx != firstIdx {
+		g.emitIndexMutField("cols[i]."+st.fields[lastIdx].name, st.fields[lastIdx].typ, "i", "base", "        ")
 	}
 	g.wf("    }\n")
 	g.wf("}\n\n")
@@ -2840,15 +2892,29 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	nSl1 := 1 + g.rng.intn(17)
 	cs0Last, cs0Mid := nSl0-1, g.randMidIdx(nSl0)
 	cs1Last, cs1Mid := nSl1-1, g.randMidIdx(nSl1)
-	used := soaArenaStep(0, int64(nSl0), elemT, g.structs, g.unions...)
+	var padLen int64
+	if g.rng.chance(1, 2) {
+		padLen = int64(1 + g.rng.intn(7))
+	}
+	used := soaArenaStep(padLen, int64(nSl0), elemT, g.structs, g.unions...)
 	used = soaArenaStep(used, int64(nSl1), elemT, g.structs, g.unions...)
 	arCap := used
 	if g.rng.chance(1, 3) {
 		arCap = used + 256
+	} else {
+		g.cov[covSoaExactArena]++
+		if padLen > 0 {
+			g.cov[covSoaUnalignedExact]++
+		}
 	}
 	ar := g.freshVar()
 	cs0, cs1, csz := g.freshVar(), g.freshVar(), g.freshVar()
 	g.wf("    arena %s(%d) {\n", ar, arCap)
+	if padLen > 0 {
+		pad := g.freshVar()
+		g.wf("        let %s: []u8 = alloc_zeroed(mut %s, %d)\n", pad, ar, padLen)
+		g.wf("        print(%s.len)\n", pad)
+	}
 	g.wf("        var %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs0, eName, ar, nSl0)
 	g.wf("        var %s: soa []%s = alloc_filled(mut %s, %d, %s)\n", cs1, eName, ar, nSl1, g.genExpr(scope, elemT, 1, true).code)
 	if g.rng.chance(1, 2) {
@@ -2933,14 +2999,28 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 		g.emitPrintFields(cz+"[0]."+f0.name, f0.typ, "    ")
 	case 3: // soa []T out-of-bounds read or store
 		n := 1 + g.rng.intn(17)
-		used := soaArenaStep(0, int64(n), elemT, g.structs, g.unions...)
+		var padLen int64
+		if g.rng.chance(1, 2) {
+			padLen = int64(1 + g.rng.intn(7))
+		}
+		used := soaArenaStep(padLen, int64(n), elemT, g.structs, g.unions...)
 		arCap := used
 		if g.rng.chance(1, 3) {
 			arCap = used + 256
+		} else {
+			g.cov[covSoaExactArena]++
+			if padLen > 0 {
+				g.cov[covSoaUnalignedExact]++
+			}
 		}
 		ar := g.freshVar()
 		cs := g.freshVar()
 		g.wf("    arena %s(%d) {\n", ar, arCap)
+		if padLen > 0 {
+			pad := g.freshVar()
+			g.wf("        let %s: []u8 = alloc_zeroed(mut %s, %d)\n", pad, ar, padLen)
+			g.wf("        print(%s.len)\n", pad)
+		}
 		g.wf("        var %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs, eName, ar, n)
 		idx := []string{cs + ".len", "-1"}[g.rng.intn(2)]
 		if g.rng.chance(1, 2) {
@@ -2952,7 +3032,12 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 	default: // soa []T arena capacity used - 1 must stop with R0503 (21.6)
 		g.cov[covSoaStopNoFit]++
 		n1 := 1 + g.rng.intn(17)
-		used := soaArenaStep(0, int64(n1), elemT, g.structs, g.unions...)
+		var padLen int64
+		if g.rng.chance(1, 2) {
+			padLen = int64(1 + g.rng.intn(7))
+			g.cov[covSoaUnalignedNoFit]++
+		}
+		used := soaArenaStep(padLen, int64(n1), elemT, g.structs, g.unions...)
 		twoSlices := g.rng.chance(1, 2)
 		var n2 int
 		if twoSlices {
@@ -2961,6 +3046,11 @@ func (g *structGen) emitSoaHazardMain(scope []rVar) {
 		}
 		ar := g.freshVar()
 		g.wf("    arena %s(%d) {\n", ar, used-1)
+		if padLen > 0 {
+			pad := g.freshVar()
+			g.wf("        let %s: []u8 = alloc_zeroed(mut %s, %d)\n", pad, ar, padLen)
+			g.wf("        print(%s.len)\n", pad)
+		}
 		if twoSlices {
 			cs1, cs2 := g.freshVar(), g.freshVar()
 			g.wf("        let %s: soa []%s = alloc_zeroed(mut %s, %d)\n", cs1, eName, ar, n1)
