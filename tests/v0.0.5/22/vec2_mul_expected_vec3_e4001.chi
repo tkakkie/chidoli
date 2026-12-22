@@ -1,0 +1,6 @@
+// rule: 22.4
+// expect: compile-error E4001 line 5 column 19
+fn main() {
+    let a = Vec2{x: 1.0, y: 2.0}
+    let v: Vec3 = a * 2.0
+}

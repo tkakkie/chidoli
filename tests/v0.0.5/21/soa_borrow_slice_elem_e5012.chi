@@ -1,0 +1,14 @@
+// rule: 21.4
+// expect: compile-error E5012 line 11 column 10
+struct Particle {
+    x: f32
+    y: f32
+}
+
+fn show(p: ref Particle) {}
+
+fn use_slice(ps: ref soa []Particle) {
+    show(ps[0])
+}
+
+fn main() {}
