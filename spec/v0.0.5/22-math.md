@@ -46,7 +46,9 @@ in constant expressions (6.9). In particular:
    mathematical values, an infinity being larger or smaller than every number.
 
 A program cannot change the rounding or any other part of the floating-point
-environment, and a C function must not (10.9).
+environment that 10.9 names, and a C function must not. The flags that C keeps of
+earlier exceptions, such as an inexact result, are no part of it: any operation may set them, and what they
+hold when a C function is called is not specified.
 
 Accepted, prints `0.300000012`, `inf`, `-0`, `nan` and `false`:
 
@@ -63,6 +65,8 @@ fn main() {
     print(none == none)
 }
 ```
+
+Stops with R0104 at `i64`, since the root is NaN (6.14): `print(i64(sqrt(-1.0)))`.
 
 Accepted, prints `0` and `false`: the product is rounded before the subtraction,
 and the two sums are grouped as they are written.
@@ -265,6 +269,6 @@ Rejected, with `var v: Vec3`, `a: Vec2` and `fn turn(v: mut Vec2)`: `a.xz` and
 
 With the flags of 14.9, C does what 22.1 asks: `-ffp-contract=off` forbids fused operations, `FLT_EVAL_METHOD == 0`
 (14.1) means no extra precision, and no flag lets the C compiler regroup operations, ignore NaN, infinities or the sign of zero, or
-treat subnormal values as zero. The generated C and the runtime never change the floating-point environment,
+treat subnormal values as zero. The generated C and the runtime never change the floating-point environment (22.1),
 and use no `#pragma` and no attribute that would allow any of this.
 The accepted examples of 22.1 to 22.6 apply to this translation.

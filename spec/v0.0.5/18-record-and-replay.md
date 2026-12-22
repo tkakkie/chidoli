@@ -18,7 +18,7 @@ with these values and calls no external function.
 **18.2** The record. It is a text file. Every line ends with LF, its parts are separated by exactly one space, and it has no other space or tab:
 
 ```text
-chidoli-record v0.0.4
+chidoli-record v0.0.5
 program <hash>
 clock <value>
 call <name> <argument> ... = <result>
@@ -82,7 +82,7 @@ fn main() {
 ```
 
 ```text
-chidoli-record v0.0.4
+chidoli-record v0.0.5
 program <hash>
 call abs -3 = 3
 call sqrt 0x4002000000000000 = 0x3ff8000000000000
