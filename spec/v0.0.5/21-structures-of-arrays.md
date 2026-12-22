@@ -1,0 +1,211 @@
+# 21. Structures of arrays
+
+The syntax is in 3.22.
+
+**21.1** Types. `soa [N]T` is a **column array**: `N` elements of type `T`,
+stored as one column for each field of `T` (21.2). `soa []T` is a **column
+slice**: a fixed number of such elements, stored elsewhere. `T` is a struct that
+is a value type (5.9), `Vec2`, `Vec3` and `Vec4` included; any other `T` is
+error **E4020**, at its first token.
+
+A column array is a value type and a column slice a view type (5.9). What this
+specification says of arrays and `[N]T` holds for column arrays too, and what it
+says of slices and `[]T` for column slices too, except where this section says
+otherwise. So a column array is an explicit-copy type (5.7), `.len` is an
+`i64` (6.11), and an index out of bounds stops with R0201 (6.12).
+
+`soa [N]T` and `[N]T` are different types, and so are `soa []T` and `[]T`. Two
+column arrays have the same type only if they have the same length and the same
+element type, two column slices only if they have the same element type (5.8).
+
+Accepted, with `Tile` a struct and `n: i64`: `var tiles: soa [64]Tile = zeroed()`,
+`var free: soa []Tile = alloc_zeroed(mut a, n)`, a struct field
+`tiles: soa [64]Tile`, `fn make() -> soa [4]Tile {`, `[4]soa [8]Tile`,
+`Option[soa [2]Tile]`.
+Rejected (E4020): `var a: soa [4]i32 = zeroed()` (at `i32`), `soa [4][8]Tile`
+(at the second `[`), `soa [4]Shape` with a union `Shape`, `soa [4]World` with a
+pool struct `World`.
+Rejected (E4001): `let b: [4]Tile = a` with `a: soa [4]Tile`.
+
+**21.2** Columns. A column array has one **column** for each field that `T`
+declares, in the order of the declaration. The column of a field `f: F` holds the
+`f` of all elements, from element 0 on, one directly after the other. A field that
+is itself a struct, a vector, a union or an array stays whole in its column.
+
+`soa [N]T` has the size, the alignment and the offsets (5.5) of a struct whose
+fields are `[N]F`, one for each field `f: F` of `T`, in the same order. Its depth
+is that of `[N]T`, and 5.6 applies to it; E4012 is at the `[`.
+
+The elements of a column slice of `n` elements, `n` above 0, have the layout of
+`soa [n]T`; a column slice of no elements has none (21.6). So no two columns, and no two elements in a column, share a byte.
+
+With
+
+```text
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+```
+
+`[3]Tile` has the size 36. `soa [3]Tile` has the size 28 and the alignment 4: the
+column `kind` is at the offset 0, `height` at 4 and `links` at 16.
+
+**21.3** Elements. If `ps` is a place of a column type, `ps[i]` and `ps[i].f` are
+places (9.2) of the type `T` and of the type of the field `f`. The index is
+evaluated and checked once, as in 6.12 and 6.18, before any column is read or
+written.
+
+- Reading or writing `ps[i].f`, or a part of it, touches only the column `f`.
+- Using `ps[i]` as a value reads its field in every column. If `T` is an
+  explicit-copy type, that is E6001 without `copy`, as for any other place (9.3).
+- `ps[i] = e` evaluates `e` completely and then writes the field of element `i`
+  in every column. So `ps[i] = copy(ps[j])`, or `ps[i] = ps[j]` if `T` is no
+  explicit-copy type, stores the element `j` as it was before the statement, also
+  when `i` and `j` are equal.
+
+There is no way to name a column as a whole: `ps.f` is E4005, since an array has
+no fields (6.11).
+
+Accepted, prints `7`, `2` and `7`:
+
+```text
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    var tiles: soa [3]Tile = zeroed()
+    tiles[1].kind = 7
+    tiles[1].links[0] = 2
+    tiles[2] = copy(tiles[1])
+    print(tiles[2].kind)
+    print(tiles[2].links[0])
+    let first = copy(tiles[1])
+    tiles[1].kind = 0
+    print(first.kind)
+}
+```
+
+Rejected, in that `main`: `let t = tiles[1]` (E6001), `tiles.kind` (E4005).
+Stops with R0201 at the `[`: `tiles[tiles.len] = make()` with
+`fn make() -> Tile`, before `make` is called (6.18).
+
+**21.4** Borrowing. A parameter with a mode names one piece of memory (6.20).
+
+- **An element is not one piece.** An argument for a parameter with a mode
+  that is a place whose last step, parentheses aside, is an index into a column
+  array or a column slice is error **E5012**, at the first token of the argument
+  (after `mut` if it stands there). This does not depend on the number of fields of
+  `T` or on the length. It is reported only for an argument without
+  E4001, E4021 and E5003.
+- **A field of an element is one piece**, and so is every part of it. `ps[i].f`,
+  `ps[i].f.g` and `ps[i].f[j]` are borrowed like any other place, unless the last
+  of these steps is itself an index into a column array.
+- **An element that is not in a place** (6.13), such as `make()[0]` with
+  `fn make() -> soa [4]Tile`, is a value, which 6.20 keeps for a `ref` parameter.
+
+**Exclusivity.** 8.7 applies to column arrays and column slices as it stands. A
+column is reached by a field step, so while `ps[i].f` is passed as `mut`:
+
+- a place that begins with `ps[j].g`, for another field `g`, does not overlap it,
+  whatever `i` and `j` are; the two lie in different columns and share no byte
+  (21.2);
+- `ps[j].f`, `ps[j]`, `ps` and `ps.len` do overlap it (**E5009**), whatever `i`
+  and `j` are.
+
+Accepted, with `ps` a `var` of a column type whose elements have the fields
+`pos` and `vel`, both of a struct `Pair` with the field `x: f32`, with
+`fn push(v: mut Pair, by: ref Pair)` and `fn nudge(x: mut f32)`:
+`push(mut ps[i].pos, ps[i].vel)`, `push(mut ps[i].pos, ps[j].vel)`,
+`nudge(mut ps[i].pos.x)`.
+Rejected (E5009, at the `mut`): `push(mut ps[i].pos, ps[j].pos)`.
+Rejected (E5012, at `ps`), with `fn stop(p: mut Particle)` and
+`fn show(p: ref Particle)` for the element type `Particle`: `stop(mut ps[i])`,
+`show(ps[i])`, `show((ps[i]))`.
+
+**Escape.** A column slice is a view type, so every rule that keeps a slice from
+outliving its elements holds for it. It is no result of a function, field, payload,
+element or type argument (**E4020**, 5.10); it gets its value where it is declared
+(**E4022**, 7.1); it is never assigned as a whole (**E5003**, 7.3) and never
+copied (**E6003**, 9.6). Its elements are in an arena, which closes after every
+name declared in its block has gone (7.9), or in the argument that a parameter
+borrows, which lives until the call returns (6.20). So:
+
+- a column slice is never used after its elements are gone;
+- if two names that can be used at the same point refer to the same element,
+  neither of them can write it: each is a `ref` parameter or a global constant;
+- a value read from an element shares nothing with it, and may go anywhere.
+
+Rejected, with `Tile` of 21.2: `fn make(a: mut Arena) -> soa []Tile {`, a struct
+field `tiles: soa []Tile`, `fn f(tiles: soa []Tile) {` and `List[soa []Tile]`
+(E4020, at the `soa` of the column slice); `var tiles: soa []Tile` alone (E4022);
+`let other = tiles` (E6003) and `tiles = more` (E5003), with `tiles` and `more`
+two `var`s of the type `soa []Tile`.
+
+**21.5** Making and passing.
+
+- The whole argument for a parameter `ref soa []T` or `mut soa []T` may also be a
+  place of type `soa [N]T`, possibly in parentheses for `ref`. The parameter is
+  then a column slice of all its elements. None of the other arguments that 6.20
+  allows for `[]T` is allowed here: a place of type `[N]T` or `List[T]` and an
+  array literal are E4001, and the rows of a pool are E4029 at `rows`, as any
+  other use of them (20.1). A place of type `soa [N]T` or
+  `soa []T` is E4001 for a parameter `ref []T` or `mut []T`.
+- `zeroed()` and `filled(v)`, with `v: T`, take an expected type `soa [N]T`.
+- There is no literal of a column type. An array literal with such an expected
+  type, empty or not, `[]` of 7.2 included, is E4001 at its `[`: a wrong shape
+  (13.3), as in 6.16 for a type that is no array type, so no element is checked
+  against `T`.
+- `alloc_zeroed` and `alloc_filled`, with `v: T`, take an expected type `soa []T`
+  (21.6). There are no lists and no pools of columns: `alloc_list` and `alloc_pool` with
+  this expected type are E4001 (10.2).
+
+Accepted, prints `4` and `2.5`:
+
+```text
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn warm(cells: mut soa []Cell, by: f32) {
+    for i in 0..cells.len {
+        cells[i].heat += by
+    }
+}
+
+fn main() {
+    var cells: soa [4]Cell = filled(Cell{heat: 1.0, kind: 3})
+    warm(mut cells, 1.5)
+    print(cells.len)
+    print(cells[3].heat)
+}
+```
+
+Rejected (E4001), in that `main`: `warm(mut plain, 1.5)` with
+`var plain: [4]Cell = zeroed()`, `print(total(cells))` with `fn total(cells: ref []Cell) -> f32`,
+and `let two: soa [2]Cell = [cells[0], cells[1]]` (at the `[`).
+
+**21.6** Allocation. For an expected type `soa []T`, 10.5 holds with these two
+numbers in step 2: the start is `used` rounded up to a multiple of the alignment of
+`T`, and the end is the start plus the size of `soa [n]T` (21.2). The size is exact,
+and 5.6 does not limit it. If `n` is 0, start and end are both `used` as it is: unlike
+for `[]T`, a request for no elements takes no byte, also none for the alignment, and never stops.
+
+Accepted, with `Tile` of 21.2: `arena a(28) {` and in it
+`var tiles: soa []Tile = alloc_zeroed(mut a, 3)`. Stops with R0503 at
+`alloc_zeroed`: the same with `arena a(27) {`. With `n` = 0 it needs no space, also
+in an arena that is full.
+
+**21.7** Help texts. These rows belong to the table of 13.5:
+
+| Trigger | Code | Help |
+| --- | --- | --- |
+| `soa` before anything but `[` in a type, or before `struct` | E2001 | `soa` stands before an array or slice type: `soa [N]T` or `soa []T`. |
+| An element type after `soa [N]` or `soa []` that is not a struct | E4020 | Only an array or slice of structs can be stored by column. |
+| An element of a column array or column slice passed as `ref` or `mut` | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
+| A column array or column slice of `T` for `[N]T` or `[]T`, or a `[N]T`, `[]T` or `List[T]` for `soa [N]T` or `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |

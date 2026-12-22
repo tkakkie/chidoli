@@ -131,8 +131,12 @@ even when they look convenient.
 
 ## Math types
 
-`Vec2`, `Vec3`, `Vec4`, matrices and quaternions are built-in types with
-arithmetic operators and swizzles such as `v.xyz`. There are no user-defined
+`Vec2`, `Vec3` and `Vec4` are built-in types from v0.0.5, with arithmetic
+operators and read-only swizzles such as `v.xyz`
+([syntax of v0.0.5](syntax-v0.0.5.md)). Matrices and quaternions come later,
+when a sample needs them: each needs decisions of its own, such as the order
+of rows and columns and what `*` means, and making one from an angle needs
+sine and cosine with the same result everywhere. There are no user-defined
 operators.
 
 ## Features that stay
@@ -166,6 +170,8 @@ effects.
 ## Before talking to the outside world
 
 Floating-point reproducibility, alignment, and the distinction between UTF-8
-text and bytes are specified before FFI. The reproducibility guarantee also
+text and bytes are specified before FFI. Every value type has its natural
+alignment; an alignment chosen by the program is asked about again when FFI
+with pointers (v0.0.6) or SIMD (v0.0.7) is designed. The reproducibility guarantee also
 states its scope: random numbers, iteration order, and the order in which
 parallel results are applied.
