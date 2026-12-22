@@ -209,3 +209,41 @@ in an arena that is full.
 | An element type after `soa [N]` or `soa []` that is not a struct | E4020 | Only an array or slice of structs can be stored by column. |
 | An element of a column array or column slice passed as `ref` or `mut` | E5012 | The element is stored in several columns. Pass the fields that are needed, `f(mut a[i].x)`, or read the element with `let` or `var`, with `copy` if its type needs it, pass that and write it back. |
 | A column array or column slice of `T` for `[N]T` or `[]T`, or a `[N]T`, `[]T` or `List[T]` for `soa [N]T` or `soa []T` | E4001 | The two layouts are different types. Declare both with the same one, or copy the elements in a loop. |
+
+**21.8** Translation to C. This continues 14. `T` has the fields `f1: F1` to `fm: Fm`
+with the C types `C1` to `Cm`.
+
+| Chidoli | C |
+| --- | --- |
+| `soa [N]T`, N > 0 | `typedef struct { C1 chdu_f1[N]; ... Cm chdu_fm[N]; } chd_soa_<k>;` one typedef per distinct type |
+| `soa [0]T` | `typedef struct { char unused[m]; } chd_soa_<k>;` every index stops |
+| `soa []T` | `typedef struct { unsigned char *p; int64_t len; } chd_cols_<k>;` one typedef per distinct element type, where `p` is the address of the first byte of the first column |
+
+The C asserts the sizes and alignments as 14.3 says (16 and 8 for a column slice), and with
+`offsetof` the offset of every column of a `soa [N]T` with N > 0 (21.2).
+
+- **Columns of a slice.** In `int64_t`, the offset of the first column is 0, and that
+  of each other one is the offset of the column before it plus `len` times the size of its C type,
+  rounded up to a multiple of `_Alignof` of its own C type. Element `i` of the column `j` is
+  `((Cj *)(void *)(p + offset))[i]`. The C may compute an offset once and use it again,
+  because the `len` of a slice never changes. No column of a slice without elements is addressed.
+- **`ps[i].f`**: evaluate and check `i` as 14.5 says for `a[i]`, then use the element of the one
+  column: `a.chdu_f[i]`, or as above for a slice.
+- **`ps[i]` as a value**: after the check, copy each field from its column into a temporary of
+  the C type of `T`. **`ps[i] = e`**: after the check, evaluate `e` into such a temporary,
+  then copy each of its fields into its column. The C never makes a pointer to a whole
+  element.
+- **`soa [N]T` as the argument of a parameter `soa []T`**: `{p, N}` with the address of the
+  struct as `p`, or a null pointer for `N` = 0. As in 14.14, `const` is cast away where the struct is `const`.
+  The parameter struct holds a column slice itself, as it holds a slice.
+- **`zeroed()`** sets all bytes of the struct to zero, **`copy`** is a C assignment, and
+  **`filled(v)`** evaluates `v` once into a temporary and copies each of its fields into every element of its column.
+- **`alloc_zeroed`, `alloc_filled`**: check that `n` is not negative (R0501). If `n` is 0, leave `a->used` as it is and
+  make `{p, 0}` with a null pointer as `p`; nothing stops (21.6). Otherwise `start` is `a->used` rounded up
+  to a multiple of `_Alignof` of the C type of `T`. Stop with R0503 if `start > a->cap` or `n > a->cap - start`: every
+  element takes at least one byte. Now `n` is at most 2^30, and the size of `T` is at most 2^24 (5.6), so
+  the size of `soa [n]T`, computed in `int64_t` from the offsets above and rounded up to a multiple of the alignment of `T`, does not
+  overflow. Stop with R0503 if it is larger than `a->cap - start`. Then set `a->used` to
+  `start` plus this size, and write every column: all bytes zero, or the fields of `v` from its temporary.
+
+The accepted and stopping examples of 21.3 to 21.6 apply to this translation.
