@@ -42,3 +42,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-17 | — | judgment | Asked for a `human/` branch that changes `.github/workflows/labels.yml`, so that adding the role label no longer removes others such as `needs-human` (#253, A) |
 | 2026-12-17 | — | judgment | Approved #259 (the supervision of agent runs in Go) |
 | 2026-12-18 | — | judgment | Asked for this log to be brought up to date, with a larger size limit for it |
+| 2026-12-23 | v0.0.6 | judgment | Confirmed the syntax of v0.0.6 (#664, all seven questions A; D31) and said when to judge D11: once the specification is settled, before resources are implemented; approved #663 and #666 and asked for their merge |
