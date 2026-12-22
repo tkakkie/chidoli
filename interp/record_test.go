@@ -98,6 +98,7 @@ func TestRecordHead(t *testing.T) {
 		"incomplete hash line":  strings.TrimSuffix(testHead, "\n"),
 		"incomplete hash":       testHead[:len(testHead)-2],
 		"v0.0.4":                strings.Replace(testHead, "v0.0.5", "v0.0.4", 1),
+		"v0.0.6":                strings.Replace(testHead, "v0.0.5", "v0.0.6", 1),
 		"v0.0.50":               strings.Replace(testHead, "v0.0.5", "v0.0.50", 1),
 		"no version":            strings.Replace(testHead, " v0.0.5", "", 1),
 		"short hash":            strings.Replace(testHead, "f\n", "\n", 1),

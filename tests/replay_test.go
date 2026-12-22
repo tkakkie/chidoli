@@ -732,6 +732,7 @@ func refusedRecords(version string, p *replayProgram) map[string]string {
 		"first_twice":           start + head + body,
 		"second_twice":          head + "program " + hash + "\n" + body,
 		"version_before":        strings.Replace(head, version, versionBefore(version), 1) + body,
+		"version_later":         strings.Replace(head, version, laterVersionDir, 1) + body,
 		"version_longer":        strings.Replace(head, version, version+"0", 1) + body,
 		"first_line_space":      strings.TrimSuffix(start, "\n") + " \nprogram " + hash + "\n" + body,
 		"byte_order_mark":       "\xef\xbb\xbf" + head + body,
