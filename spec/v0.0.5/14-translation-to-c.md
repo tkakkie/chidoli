@@ -1,6 +1,6 @@
 # 14. Translation to C
 
-The compiler emits one C11 file. These rules are binding: they keep the
+The compiler emits one C11 file. These rules, with 21.8 and 22.8, are binding: they keep the
 generated C free of undefined behavior.
 
 **14.1** Allowed assumptions. The C may rely on behavior that Clang and GCC

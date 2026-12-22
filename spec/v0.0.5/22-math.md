@@ -247,3 +247,24 @@ Rejected, with `var v: Vec3`, `a: Vec2` and `fn turn(v: mut Vec2)`: `a.xz` and
 | `a / b` or `s / b` with a vector `b` | E4002 | Divide the components one by one. |
 | `Vec2(1.0, 0.0)`, and the same with `Vec3` or `Vec4` | E3005 | Name the components: `Vec2{x: 1.0, y: 0.0}`. |
 | A target or `mut` argument whose chain contains a swizzle (22.6) | E5008 | A swizzle is a value. Assign the fields one by one. |
+
+**22.8** Translation to C. This continues 14.
+
+- `Vec2`, `Vec3` and `Vec4` are the structs `chd_vec2`, `chd_vec3` and `chd_vec4` of the runtime, with
+  `float` members `x`, `y`, `z` and `w` as far as the type has them, and with the assertions of 14.3.
+- A vector operator evaluates its operands into temporaries (14.6), then computes each component with one
+  C operator on `float`, from `x` on, into a temporary that holds the result. For `op=` the
+  result is stored after all its components are computed.
+- `dot` and `cross` evaluate `a` and `b` into temporaries, then compute the expressions of 22.5 with C
+  operators on `float`, grouped as they are there.
+- `sqrt` is `sqrtf` for `f32` and `sqrt` for `f64`, from `<math.h>`. On the platforms of 1.3 both give
+  the nearest value.
+- A swizzle evaluates `v` as 6.11 says and copies the members that it names.
+- A float literal or a constant is written so that C gets exactly the value of 6.3 and 6.9, with the
+  type `float` for an `f32`. So it is rounded once.
+
+With the flags of 14.9, C does what 22.1 asks: `-ffp-contract=off` forbids fused operations, `FLT_EVAL_METHOD == 0`
+(14.1) means no extra precision, and no flag lets the C compiler regroup operations, ignore NaN, infinities or the sign of zero, or
+treat subnormal values as zero. The generated C and the runtime never change the floating-point environment,
+and use no `#pragma` and no attribute that would allow any of this.
+The accepted examples of 22.1 to 22.6 apply to this translation.
