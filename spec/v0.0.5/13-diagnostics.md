@@ -36,8 +36,8 @@ within a declaration one is chosen by phase and then as below:
    which a parsing limit is exceeded gives neither. So a statement
    `1 + - - … 1` with 257 `-` is E9001 at the 257th `-`, not E2008 at `1`.
 4. Declaration errors: every error outside function bodies, whatever its
-   code (E3xxx, E4xxx, E6xxx and others), except those of phases 1 to 3 and
-   E4019 (phase 6), including
+   code (E3xxx, E4xxx, E6xxx and others), except those of phases 1 to 3, 6 and
+   7, including
    parameters (names and types) and result types — names and types of top-level declarations,
    struct fields, array lengths, global constants, `main` (E3006), and the
    limit on global constants of 12.6.
@@ -45,7 +45,9 @@ within a declaration one is chosen by phase and then as below:
    E4019), E5003, E5010, E5012, E5008 for `.len` and swizzles, E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E5009, E5011, E4019.
-   This phase runs only on a program with no error in the earlier phases.
+7. Column limit of 12.6.
+
+Phases 6 and 7 run only without earlier errors.
 
 In phases 4 and 5, any one error of the earliest phase in which the declaration has one may be
 reported. In the other phases, the error whose anchor comes first (by line, then column) is

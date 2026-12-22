@@ -120,7 +120,38 @@ func validateConfig(cfg config, refCal time.Duration) ([]string, error) {
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
 		return nil, errors.New("-previous requires two comma-separated file paths")
 	}
-	return []string{strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])}, nil
+	p1, p2 := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+	if err := checkDistinctPreviousPaths(p1, p2); err != nil {
+		return nil, err
+	}
+	return []string{p1, p2}, nil
+}
+
+func checkDistinctPreviousPaths(p1, p2 string) error {
+	if p1 == p2 {
+		return errors.New("-previous requires two distinct files")
+	}
+	info1, err1 := os.Stat(p1)
+	info2, err2 := os.Stat(p2)
+	if err1 == nil && err2 == nil && os.SameFile(info1, info2) {
+		return errors.New("-previous requires two distinct files")
+	}
+	return nil
+}
+
+func readPreviousReports(p1, p2 string) (jsonReport, jsonReport, error) {
+	if err := checkDistinctPreviousPaths(p1, p2); err != nil {
+		return jsonReport{}, jsonReport{}, err
+	}
+	r1, err := readJSON(p1)
+	if err != nil {
+		return jsonReport{}, jsonReport{}, err
+	}
+	r2, err := readJSON(p2)
+	if err != nil {
+		return jsonReport{}, jsonReport{}, err
+	}
+	return r1, r2, nil
 }
 
 func maxFloat(a, b float64) float64 {

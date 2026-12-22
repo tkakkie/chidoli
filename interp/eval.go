@@ -112,7 +112,7 @@ func checkInit(mem *memObj, off int64) {
 type listHeader struct {
 	mem      *memObj
 	off      int64
-	elemSize int64
+	elemType *Type
 	length   int64
 	capacity int64
 }
@@ -120,18 +120,17 @@ type listHeader struct {
 type sliceView struct {
 	mem      *memObj
 	off      int64
-	elemSize int64
+	elemType *Type
 	length   int64
 	owner    any // *listHeader or *poolObj when seen as a slice; nil for a plain slice
 }
 
 type soaSliceView struct {
-	mem        *memObj
-	off        int64
-	elemType   *Type
-	length     int64
-	colOffsets []int64 // column offsets relative to off; nil when length == 0
-	totalSize  int64   // total size of soa [length]T; 0 when length == 0
+	mem       *memObj
+	off       int64
+	elemType  *Type
+	length    int64
+	totalSize int64 // total size of soa [length]T; 0 when length == 0
 }
 
 type poolSlot struct {
@@ -155,6 +154,7 @@ type poolObj struct {
 }
 
 type poolStructObj struct {
+	typ   *Type
 	mem   *memObj
 	pools []*poolObj // indexed by field index; nil for non-pool fields
 }
@@ -176,9 +176,10 @@ func (v Value) bytes() []byte {
 }
 
 type localSlot struct {
-	mem *memObj
-	off int64
-	ref any // *sliceView, *listHeader, *strView, or *arenaObj
+	mem      *memObj
+	off      int64
+	ref      any // *sliceView, *listHeader, *strView, or *arenaObj
+	readOnly bool
 }
 
 // placeBound tracks a dynamic container element (a list element or pool row)
@@ -207,14 +208,15 @@ func (b placeBound) check(verb string) {
 }
 
 type placeRef struct {
-	mem        *memObj
-	off        int64
-	typ        *Type
-	ref        any        // *sliceView, *soaSliceView, *listHeader, *strView, *arenaObj, *poolObj, or *poolStructObj
-	bound      placeBound // non-nil owner when rooted in a list element or pool row
-	whole      bool       // true only for a variable itself, not a field or element
-	soaColOffs []int64    // non-nil when this place is an element ps[i] of a column array or slice
-	soaIndex   int64      // element index i when soaColOffs != nil
+	mem      *memObj
+	off      int64
+	typ      *Type
+	ref      any        // *sliceView, *soaSliceView, *listHeader, *strView, *arenaObj, *poolObj, or *poolStructObj
+	bound    placeBound // non-nil owner when rooted in a list element or pool row
+	whole    bool       // true only for a variable itself, not a field or element
+	readOnly bool       // true for a place derived from a str
+	soaLen   int64      // > 0 when this place is an element ps[i] of a column array or slice
+	soaIndex int64      // element index i when soaLen > 0
 }
 
 type borrowRec struct {
@@ -343,6 +345,69 @@ func checkPoolStruct(ps *poolStructObj) {
 	}
 }
 
+func sameType(a, b *Type) bool {
+	return a != nil && (a == b || a.Equal(b))
+}
+
+// checkRefType checks that ref is a value of the reference-stored type typ,
+// with the same kind and element type (5.8).
+func checkRefType(typ *Type, ref any) {
+	switch typ.Kind {
+	case TySlice:
+		sv, ok := ref.(*sliceView)
+		if !ok || sv == nil {
+			internalf("expected slice, got %T", ref)
+		}
+		if !sameType(sv.elemType, typ.Elem) {
+			internalf("slice element type mismatch")
+		}
+	case TySoaSlice:
+		sv, ok := ref.(*soaSliceView)
+		if !ok || sv == nil {
+			internalf("expected column slice, got %T", ref)
+		}
+		if !sameType(sv.elemType, typ.Elem) {
+			internalf("column slice element type mismatch")
+		}
+	case TyList:
+		lh, ok := ref.(*listHeader)
+		if !ok || lh == nil {
+			internalf("expected list, got %T", ref)
+		}
+		if !sameType(lh.elemType, typ.Elem) {
+			internalf("list element type mismatch")
+		}
+	case TyStr:
+		sv, ok := ref.(*strView)
+		if !ok || sv == nil {
+			internalf("expected string, got %T", ref)
+		}
+	case TyArena:
+		ar, ok := ref.(*arenaObj)
+		if !ok || ar == nil {
+			internalf("expected arena, got %T", ref)
+		}
+	case TyPool:
+		p, ok := ref.(*poolObj)
+		if !ok || p == nil {
+			internalf("expected pool, got %T", ref)
+		}
+		if !sameType(p.elemType, typ.Elem) {
+			internalf("pool element type mismatch")
+		}
+	case TyStruct:
+		ps, ok := ref.(*poolStructObj)
+		if !ok || ps == nil {
+			internalf("expected pool struct, got %T", ref)
+		}
+		if !sameType(ps.typ, typ) {
+			internalf("pool struct type mismatch")
+		}
+	default:
+		internalf("unexpected reference type kind %d", typ.Kind)
+	}
+}
+
 // checkRef checks that a reference/view/container value is initialized and its
 // arena(s) are still open.
 func checkRef(kind TypeKind, ref any) {
@@ -432,9 +497,11 @@ func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
 		p.checkBytePlace(verb, needInit)
 	}
 	if ev.mutBorrows.count > 0 {
-		if p.soaColOffs != nil {
+		if p.soaLen > 0 {
+			l := p.typ.getSoaLayout()
+			pad := p.typ.soaPadFor(l, p.soaLen&7)
 			for fi, f := range p.typ.Fields {
-				start := p.off + p.soaColOffs[fi] + p.soaIndex*f.Type.Size
+				start := p.off + l.colOffset(pad, p.soaLen, fi) + p.soaIndex*f.Type.Size
 				ev.checkMutRead(borrowRec{mem: p.mem, start: start, end: start + f.Type.Size})
 			}
 			return
@@ -531,7 +598,7 @@ func (p *poolObj) rowsSlice() *sliceView {
 	return &sliceView{
 		mem:      p.mem,
 		off:      p.rowsOff,
-		elemSize: p.elemSize,
+		elemType: p.elemType,
 		length:   p.length,
 		owner:    p,
 	}
@@ -619,48 +686,32 @@ func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos 
 
 // allocSoaArena allocates a column slice of n elements of struct type elem
 // per 21.6 and 10.5.
-func (ev *evaluator) allocSoaArena(ar *arenaObj, n int64, elem *Type, pos Pos) (*memObj, int64, []int64, int64) {
+func (ev *evaluator) allocSoaArena(ar *arenaObj, n int64, elem *Type, pos Pos) (*memObj, int64, int64) {
 	checkArenaObj(ar)
 	if n < 0 {
 		stopf("R0501", pos, "negative allocation count")
 	}
 	if n == 0 {
-		return ar.mem, ar.used, nil, 0
+		return ar.mem, ar.used, 0
 	}
 	start := roundUp(ar.used, elem.Align)
 	if start > ar.capacity {
 		stopf("R0503", pos, "arena out of space")
 	}
 	avail := uint64(ar.capacity - start)
-	offsets := make([]int64, len(elem.Fields))
-	var off uint64
-	for i, f := range elem.Fields {
-		align := uint64(f.Type.Align)
-		if rem := off % align; rem != 0 {
-			pad := align - rem
-			if pad > avail-off {
-				stopf("R0503", pos, "arena out of space")
-			}
-			off += pad
-		}
-		offsets[i] = int64(off)
-		hi, lo := bits.Mul64(uint64(n), uint64(f.Type.Size))
-		if hi != 0 || lo > avail-off {
-			stopf("R0503", pos, "arena out of space")
-		}
-		off += lo
+	l := elem.getSoaLayout()
+	pad := elem.soaPadFor(l, n&7)
+	hi, lo := bits.Mul64(uint64(n), uint64(l.sizePrefix[len(elem.Fields)]))
+	var totalPad uint64
+	if pad != nil {
+		totalPad = uint64(pad[len(elem.Fields)])
 	}
-	align := uint64(elem.Align)
-	if rem := off % align; rem != 0 {
-		pad := align - rem
-		if pad > avail-off {
-			stopf("R0503", pos, "arena out of space")
-		}
-		off += pad
+	if hi != 0 || lo > avail || totalPad > avail-lo {
+		stopf("R0503", pos, "arena out of space")
 	}
-	totalSize := int64(off)
+	totalSize := int64(lo + totalPad)
 	ar.used = start + totalSize
-	return ar.mem, start, offsets, totalSize
+	return ar.mem, start, totalSize
 }
 
 func (idx *borrowIndex) addObj(obj any) {
@@ -781,7 +832,7 @@ func sliceBorrowRec(sv *sliceView, isMut bool) borrowRec {
 		obj:   sliceViewKey(sv),
 		mem:   sv.mem,
 		start: sv.off,
-		end:   sv.off + sv.length*sv.elemSize,
+		end:   sv.off + sv.length*sv.elemType.Size,
 	}
 }
 
@@ -822,7 +873,7 @@ func listBorrowRec(lh *listHeader, isMut bool) borrowRec {
 		obj:   lh,
 		mem:   lh.mem,
 		start: lh.off,
-		end:   lh.off + lh.capacity*lh.elemSize,
+		end:   lh.off + lh.capacity*lh.elemType.Size,
 	}
 }
 
@@ -864,6 +915,7 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 func (ev *evaluator) newValueSlot(typ *Type, v Value) localSlot {
 	switch typ.storage() {
 	case storeRef:
+		checkRefType(typ, v.ref)
 		return localSlot{ref: v.ref}
 	case storeScalar, storeBytes:
 		buf := make([]byte, typ.Size)
@@ -1059,24 +1111,28 @@ func writeVal(buf []byte, off int64, typ *Type, v Value) {
 	}
 }
 
-func readSoaElem(buf []byte, baseOff int64, elem *Type, colOffsets []int64, idx int64) Value {
+func readSoaElem(buf []byte, baseOff int64, elem *Type, n, idx int64) Value {
 	dst := make([]byte, elem.Size)
+	l := elem.getSoaLayout()
+	pad := elem.soaPadFor(l, n&7)
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
-		srcOff := baseOff + colOffsets[fi] + idx*fSz
+		srcOff := baseOff + l.colOffset(pad, n, fi) + idx*fSz
 		copy(dst[f.Offset:f.Offset+fSz], buf[srcOff:srcOff+fSz])
 	}
 	return Value{ref: dst}
 }
 
-func writeSoaElem(buf []byte, baseOff int64, elem *Type, colOffsets []int64, idx int64, v Value) {
+func writeSoaElem(buf []byte, baseOff int64, elem *Type, n, idx int64, v Value) {
 	src, ok := v.ref.([]byte)
 	if !ok || int64(len(src)) != elem.Size {
 		panic(fmt.Sprintf("value of %d bytes stored as soa element of size %d", len(src), elem.Size))
 	}
+	l := elem.getSoaLayout()
+	pad := elem.soaPadFor(l, n&7)
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
-		dstOff := baseOff + colOffsets[fi] + idx*fSz
+		dstOff := baseOff + l.colOffset(pad, n, fi) + idx*fSz
 		copy(buf[dstOff:dstOff+fSz], src[f.Offset:f.Offset+fSz])
 	}
 }
@@ -1091,14 +1147,17 @@ func repeatBytes(dst []byte, elemSize int64) {
 	}
 }
 
-func fillSoaColumns(dst []byte, elem *Type, colOffsets []int64, n int64, v Value) {
+func fillSoaColumns(dst []byte, elem *Type, n int64, v Value) {
 	if n <= 0 {
 		return
 	}
 	src := v.bytes()
+	l := elem.getSoaLayout()
+	pad := elem.soaPadFor(l, n&7)
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
-		col := dst[colOffsets[fi] : colOffsets[fi]+n*fSz]
+		colOff := l.colOffset(pad, n, fi)
+		col := dst[colOff : colOff+n*fSz]
 		copy(col[:fSz], src[f.Offset:f.Offset+fSz])
 		repeatBytes(col, fSz)
 	}
@@ -1167,34 +1226,53 @@ func assignToBinaryOp(op TokenKind) TokenKind {
 
 var sliceU8Type = NewSliceType(TypeU8)
 
+// makeTempSlice wraps a temporary array value as a sliceView for a ref []T
+// parameter, checking the element type as makeBorrow does.
+func makeTempSlice(pt, argTyp *Type, v Value) localSlot {
+	if argTyp == nil || argTyp.Kind != TyArray || !sameType(argTyp.Elem, pt.Elem) {
+		internalf("cannot borrow temporary as slice")
+	}
+	b, ok := v.ref.([]byte)
+	if !ok || int64(len(b)) != argTyp.Size {
+		internalf("temporary array size mismatch")
+	}
+	return localSlot{ref: &sliceView{
+		mem:      &memObj{buf: b},
+		off:      0,
+		elemType: pt.Elem,
+		length:   argTyp.Len,
+	}}
+}
+
 func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, borrowRec) {
-	if p.soaColOffs != nil {
+	if p.soaLen > 0 {
 		internalf("cannot borrow element of column array or slice")
 	}
+	if isMut && p.readOnly {
+		internalf("cannot borrow read-only place as mut")
+	}
 	if pt.Kind == TySoaSlice {
-		if (p.typ.Kind != TySoaSlice && p.typ.Kind != TySoaArray) || !p.typ.Elem.Equal(pt.Elem) {
+		if (p.typ.Kind != TySoaSlice && p.typ.Kind != TySoaArray) || !sameType(p.typ.Elem, pt.Elem) {
 			internalf("cannot borrow type kind %d as column slice", p.typ.Kind)
 		}
 		switch p.typ.Kind {
 		case TySoaSlice:
 			checkRef(TySoaSlice, p.ref)
+			checkRefType(pt, p.ref)
 			sv := p.ref.(*soaSliceView)
 			return localSlot{ref: sv}, soaSliceBorrowRec(sv, isMut)
 		case TySoaArray:
 			p.checkBytePlace("access to", true)
-			var colOffsets []int64
 			var totalSize int64
 			if p.typ.Len > 0 {
-				colOffsets = p.typ.ColOffsets
 				totalSize = p.typ.Size
 			}
 			sv := &soaSliceView{
-				mem:        p.mem,
-				off:        p.off,
-				elemType:   p.typ.Elem,
-				length:     p.typ.Len,
-				colOffsets: colOffsets,
-				totalSize:  totalSize,
+				mem:       p.mem,
+				off:       p.off,
+				elemType:  p.typ.Elem,
+				length:    p.typ.Len,
+				totalSize: totalSize,
 			}
 			rec := borrowRec{
 				isMut: isMut,
@@ -1207,12 +1285,13 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		}
 	}
 	if pt.Kind == TySlice {
-		if !p.typ.Elem.Equal(pt.Elem) {
+		if !sameType(p.typ.Elem, pt.Elem) {
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
 		}
 		switch p.typ.Kind {
 		case TySlice:
 			checkRef(TySlice, p.ref)
+			checkRefType(pt, p.ref)
 			sv := p.ref.(*sliceView)
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		case TyArray:
@@ -1220,7 +1299,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			sv := &sliceView{
 				mem:      p.mem,
 				off:      p.off,
-				elemSize: p.typ.Elem.Size,
+				elemType: p.typ.Elem,
 				length:   p.typ.Len,
 			}
 			rec := borrowRec{
@@ -1234,10 +1313,13 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		case TyList:
 			checkRef(TyList, p.ref)
 			lh := p.ref.(*listHeader)
+			if !sameType(lh.elemType, pt.Elem) {
+				internalf("list element type mismatch")
+			}
 			sv := &sliceView{
 				mem:      lh.mem,
 				off:      lh.off,
-				elemSize: lh.elemSize,
+				elemType: lh.elemType,
 				length:   lh.length,
 				owner:    lh,
 			}
@@ -1245,6 +1327,9 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		case TyPoolRows:
 			checkRef(TyPoolRows, p.ref)
 			pool := p.ref.(*poolObj)
+			if !sameType(pool.elemType, pt.Elem) {
+				internalf("pool element type mismatch")
+			}
 			sv := pool.rowsSlice()
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		default:
@@ -1258,18 +1343,20 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 	switch pt.Kind {
 	case TyList, TyPool, TyStr, TyArena:
 		checkRef(pt.Kind, p.ref)
+		checkRefType(pt, p.ref)
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
 		if pt.IsPoolStruct {
 			checkRef(TyStruct, p.ref)
+			checkRefType(pt, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}
 		p.checkBytePlace("access to", true)
-		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
+		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
 		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
 		p.checkBytePlace("access to", true)
-		return localSlot{mem: p.mem, off: p.off}, p.borrowRec(isMut)
+		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	default:
 		panic(fmt.Sprintf("unexpected borrowed type kind %d", pt.Kind))
 	}

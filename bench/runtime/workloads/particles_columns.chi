@@ -1,0 +1,70 @@
+let count: i64 = 1000000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+struct Particle {
+    pos: Vec2
+    vel: Vec2
+    mass: f32
+    kind: u8
+    tag: i64
+}
+
+fn step_one(pos: mut Vec2, vel: ref Vec2, dt: f32) {
+    pos += vel * dt
+}
+
+fn step_columns(ps: mut soa []Particle, dt: f32) {
+    let tail = ps.len / 16
+    let field_end = ps.len - tail * 2
+    let whole_end = ps.len - tail
+    for i in 0..field_end {
+        ps[i].pos += ps[i].vel * dt
+    }
+    for i in field_end..whole_end {
+        var p = ps[i]
+        p.pos += p.vel * dt
+        ps[i] = p
+    }
+    for i in whole_end..ps.len {
+        step_one(mut ps[i].pos, ps[i].vel, dt)
+    }
+}
+
+fn main() {
+    let cap_bytes = count * 32 + 128
+    var times: [measured_frames]i64 = zeroed()
+    var sum: f64 = 0.0
+    arena mem(cap_bytes) {
+        var ps: soa []Particle = alloc_zeroed(mut mem, count)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        for i in 0..ps.len {
+            ps[i] = Particle{
+                pos: Vec2{x: f32(i + bias) * 0.25, y: f32(i + bias) * 0.125},
+                vel: Vec2{x: f32(i % 1024 + bias) * 0.5 + 0.1, y: f32(i % 512 + bias) * 0.25 + 1.0},
+                mass: 1.0,
+                kind: u8(i % 4),
+                tag: i,
+            }
+        }
+
+        let dt: f32 = 0.016
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            step_columns(mut ps, dt)
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        for i in 0..ps.len {
+            sum += f64(ps[i].pos.x) + f64(ps[i].pos.y) + f64(ps[i].vel.x) + f64(ps[i].vel.y)
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(sum)
+}
