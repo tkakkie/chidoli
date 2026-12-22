@@ -256,3 +256,56 @@ func TestCLIExits103OnUnreadableCopy(t *testing.T) {
 		t.Errorf("exit code %d, stderr %q, want 103 and none", code, stderr.String())
 	}
 }
+
+// TestCLIPathControlBytes checks 12.5: both the source path and the --replay
+// path reject any byte below 0x20 as a usage error, even when the file exists
+// and is valid; 0x20 (space) is allowed.
+func TestCLIPathControlBytes(t *testing.T) {
+	const src = `extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    print(absolute(-3))
+}
+`
+	rec := fmt.Sprintf("chidoli-record v0.0.5\nprogram %x\ncall abs -3 = 3\n", sha256.Sum256([]byte(src)))
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("a.chi", []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("ok .rec", []byte(rec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(args ...string) (int, string, string) {
+		var stdout, stderr bytes.Buffer
+		code := runCLIWithOpts(args, interp.RunOptions{
+			WriteLine: func(b []byte) error {
+				_, err := stdout.Write(b)
+				return err
+			},
+		}, &stderr)
+		return code, stdout.String(), stderr.String()
+	}
+
+	// Space (0x20) is allowed in a replay path.
+	if code, stdout, stderr := run("a.chi", "--replay", "ok .rec"); code != 0 || stdout != "3\n" || stderr != "" {
+		t.Errorf("replay with space: code=%d stdout=%q stderr=%q, want 0, %q, empty", code, stdout, stderr, "3\n")
+	}
+
+	for _, name := range []string{"ctrl\x01.rec", "ctrl\x1f.rec", "ctrl\t.rec", "ctrl\n.rec"} {
+		if err := os.WriteFile(name, []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if code, stdout, stderr := run("a.chi", "--replay", name); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "usage error") {
+			t.Errorf("replay %q: code=%d stdout=%q stderr=%q, want 2, empty, usage error", name, code, stdout, stderr)
+		}
+	}
+
+	badSrc := "bad\x01.chi"
+	if err := os.WriteFile(badSrc, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, stdout, stderr := run(badSrc, "--replay", "ok .rec"); code != 2 || stdout != "" || !strings.HasPrefix(stderr, "usage error") {
+		t.Errorf("source %q: code=%d stdout=%q stderr=%q, want 2, empty, usage error", badSrc, code, stdout, stderr)
+	}
+}

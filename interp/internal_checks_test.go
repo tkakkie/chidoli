@@ -28,9 +28,9 @@ func runVMCode(ev *evaluator, code []instr) {
 
 func makeValidPoolAndStruct() (*Type, *poolObj, *Type, *poolStructObj) {
 	poolTyp := NewPoolType(TypeI64)
-	pool := &poolObj{mem: &memObj{buf: make([]byte, 8)}, elemSize: 8}
+	pool := &poolObj{mem: &memObj{buf: make([]byte, 8)}, elemSize: 8, elemType: TypeI64}
 	psTyp := &Type{Kind: TyStruct, Name: "PS", IsPoolStruct: true}
-	ps := &poolStructObj{mem: &memObj{buf: make([]byte, 8)}, pools: []*poolObj{pool}}
+	ps := &poolStructObj{typ: psTyp, mem: &memObj{buf: make([]byte, 8)}, pools: []*poolObj{pool}}
 	return poolTyp, pool, psTyp, ps
 }
 
@@ -129,7 +129,7 @@ func TestMakeBorrowRejectsKindMismatch(t *testing.T) {
 	t.Parallel()
 	poolTyp, pool, psTyp, ps := makeValidPoolAndStruct()
 	listTyp := NewListType(TypeU8)
-	lh := &listHeader{mem: &memObj{buf: make([]byte, 8)}, elemSize: 1}
+	lh := &listHeader{mem: &memObj{buf: make([]byte, 8)}, elemType: TypeU8}
 	sv := &strView{mem: &memObj{buf: []byte("hi")}, length: 2}
 	ar := &arenaObj{}
 	ar.mem = &memObj{arena: ar}
@@ -165,8 +165,8 @@ func TestReadPlaceAndAssignRejectStoreRef(t *testing.T) {
 	poolTyp, pool, psTyp, ps := makeValidPoolAndStruct()
 	sliceTyp := NewSliceType(TypeU8)
 	listTyp := NewListType(TypeU8)
-	sv := &sliceView{mem: &memObj{buf: make([]byte, 4)}, elemSize: 1, length: 4}
-	lh := &listHeader{mem: &memObj{buf: make([]byte, 4)}, elemSize: 1}
+	sv := &sliceView{mem: &memObj{buf: make([]byte, 4)}, elemType: TypeU8, length: 4}
+	lh := &listHeader{mem: &memObj{buf: make([]byte, 4)}, elemType: TypeU8}
 	str := &strView{mem: &memObj{buf: []byte("ab")}, length: 2}
 	ar := &arenaObj{}
 	ar.mem = &memObj{arena: ar}
@@ -559,13 +559,13 @@ fn main() {
 		psI64 := ComputeStructLayout("PSI64", []StructField{{Name: "p", Type: poolI64}})
 		plainStruct := ComputeStructLayout("Plain", []StructField{{Name: "x", Type: TypeI64}})
 
-		svI64 := &sliceView{mem: mem, elemSize: 8, length: 2}
-		svU8 := &sliceView{mem: mem, elemSize: 1, length: 2}
-		lhI64 := &listHeader{mem: mem, elemSize: 8, length: 2, capacity: 2}
-		lhU8 := &listHeader{mem: mem, elemSize: 1, length: 2, capacity: 2}
-		pU8 := &poolObj{mem: mem, elemSize: 1, length: 1}
-		pI64 := &poolObj{mem: mem, elemSize: 8, length: 1}
-		psU8Obj := &poolStructObj{mem: mem, pools: []*poolObj{pU8}}
+		svI64 := &sliceView{mem: mem, elemType: TypeI64, length: 2}
+		svU8 := &sliceView{mem: mem, elemType: TypeU8, length: 2}
+		lhI64 := &listHeader{mem: mem, elemType: TypeI64, length: 2, capacity: 2}
+		lhU8 := &listHeader{mem: mem, elemType: TypeU8, length: 2, capacity: 2}
+		pU8 := &poolObj{mem: mem, elemSize: 1, elemType: TypeU8, length: 1}
+		pI64 := &poolObj{mem: mem, elemSize: 8, elemType: TypeI64, length: 1}
+		psU8Obj := &poolStructObj{typ: psU8, mem: mem, pools: []*poolObj{pU8}}
 		strObj := &strView{mem: &memObj{buf: []byte("hi")}, length: 2}
 		ar := &arenaObj{}
 		ar.mem = &memObj{arena: ar}
@@ -659,4 +659,647 @@ fn main() {
 	if out != want {
 		t.Fatalf("stdout = %q, want %q", out, want)
 	}
+}
+
+// 5.8, 9.6, 21.5: binding a value held by reference (slice, column slice, list,
+// pool, pool struct) with a mismatched kind or element type must fail with an
+// internal error before any access, for variables, parameters, results, fields
+// of pool structs and globals.
+func TestRefBindingTypeMismatch(t *testing.T) {
+	t.Parallel()
+
+	rejected := []struct {
+		name string
+		src  string
+	}{
+		// Item 1: exact programs from the review finding.
+		{
+			name: "var_soa_slice_wide_from_small",
+			src: `struct Small {
+    x: u8
+}
+
+struct Wide {
+    x: i64
+    y: i64
+}
+
+fn main() {
+    arena a(256) {
+        var xs: soa []Small = alloc_zeroed(mut a, 1)
+        var guard: []i64 = alloc_filled(mut a, 2, 7)
+        var ys: soa []Wide = xs
+        ys[0].x = 99
+        print(guard[0])
+    }
+}
+`,
+		},
+		{
+			name: "var_slice_i64_from_u8",
+			src: `fn main() {
+    arena a(256) {
+        var xs: []u8 = alloc_zeroed(mut a, 1)
+        var guard: []i64 = alloc_filled(mut a, 2, 7)
+        var ys: []i64 = xs
+        ys[0] = 99
+        print(guard[0])
+    }
+}
+`,
+		},
+		// Variable bindings without any subsequent access (must fail at binding).
+		{
+			name: "var_slice_mismatch_no_access",
+			src: `fn main() {
+    arena a(64) {
+        var xs: []u8 = alloc_zeroed(mut a, 2)
+        var ys: []i64 = xs
+    }
+}
+`,
+		},
+		{
+			name: "var_soa_slice_mismatch_no_access",
+			src: `struct Small {
+    x: u8
+}
+
+struct Wide {
+    x: i64
+    y: i64
+}
+
+fn main() {
+    arena a(64) {
+        var xs: soa []Small = alloc_zeroed(mut a, 2)
+        var ys: soa []Wide = xs
+    }
+}
+`,
+		},
+		{
+			name: "var_list_mismatch_no_access",
+			src: `fn main() {
+    arena a(64) {
+        var xs: List[u8] = alloc_list(mut a, 4)
+        var ys: List[i64] = xs
+    }
+}
+`,
+		},
+		{
+			name: "var_pool_mismatch_no_access",
+			src: `fn main() {
+    arena a(128) {
+        var xs: Pool[u8] = alloc_pool(mut a, 2)
+        var ys: Pool[i64] = xs
+    }
+}
+`,
+		},
+		{
+			name: "var_pool_struct_mismatch_no_access",
+			src: `struct SmallWorld {
+    p: Pool[u8]
+}
+
+struct WideWorld {
+    p: Pool[i64]
+}
+
+fn main() {
+    arena a(128) {
+        var w: WideWorld = SmallWorld{p: alloc_pool(mut a, 2)}
+    }
+}
+`,
+		},
+		// Parameter bindings (ref and value).
+		{
+			name: "param_slice_mismatch",
+			src: `fn take(ys: ref []i64) {
+    print(ys.len)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: []u8 = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+		},
+		{
+			name: "param_slice_val_mismatch",
+			src: `fn take(ys: []i64) {
+    print(ys.len)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: []u8 = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+		},
+		{
+			name: "param_soa_slice_mismatch",
+			src: `struct Small {
+    x: u8
+}
+
+struct Wide {
+    x: i64
+    y: i64
+}
+
+fn take(ys: ref soa []Wide) {
+    print(ys.len)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: soa []Small = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+		},
+		{
+			name: "param_soa_slice_val_mismatch",
+			src: `struct Small {
+    x: u8
+}
+
+struct Wide {
+    x: i64
+    y: i64
+}
+
+fn take(ys: soa []Wide) {
+    print(ys.len)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: soa []Small = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+		},
+		{
+			name: "param_list_mismatch",
+			src: `fn take(ys: ref List[i64]) {
+    print(ys.len)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[u8] = alloc_list(mut a, 4)
+        take(xs)
+    }
+}
+`,
+		},
+		{
+			name: "param_list_val_mismatch",
+			src: `fn take(ys: List[i64]) {
+    print(ys.len)
+}
+
+fn main() {
+    arena a(64) {
+        var xs: List[u8] = alloc_list(mut a, 4)
+        take(xs)
+    }
+}
+`,
+		},
+		// Result bindings (must fail on return before any access by caller).
+		{
+			name: "result_slice_mismatch",
+			src: `fn bad(a: mut Arena) -> []i64 {
+    var xs: []u8 = alloc_zeroed(mut a, 2)
+    return xs
+}
+
+fn main() {
+    arena a(64) {
+        print(bad(mut a).len)
+    }
+}
+`,
+		},
+		{
+			name: "result_soa_slice_mismatch",
+			src: `struct Small {
+    x: u8
+}
+
+struct Wide {
+    x: i64
+    y: i64
+}
+
+fn bad(a: mut Arena) -> soa []Wide {
+    var xs: soa []Small = alloc_zeroed(mut a, 2)
+    return xs
+}
+
+fn main() {
+    arena a(64) {
+        print(bad(mut a).len)
+    }
+}
+`,
+		},
+		{
+			name: "result_list_mismatch",
+			src: `fn bad(a: mut Arena) -> List[i64] {
+    var xs: List[u8] = alloc_list(mut a, 4)
+    return xs
+}
+
+fn main() {
+    arena a(64) {
+        print(bad(mut a).len)
+    }
+}
+`,
+		},
+		// Field of a pool struct.
+		{
+			name: "pool_struct_field_mismatch",
+			src: `struct WideWorld {
+    p: Pool[i64]
+}
+
+fn main() {
+    arena a(128) {
+        var p: Pool[u8] = alloc_pool(mut a, 2)
+        var w: WideWorld = WideWorld{p: p}
+        print(w.p.rows.len)
+    }
+}
+`,
+		},
+	}
+
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal {
+				t.Fatalf("stop = %+v, want internal error", stop)
+			}
+		})
+	}
+
+	// Global binding mismatch (direct evaluator check via setGlobal).
+	t.Run("global_slice_mismatch", func(t *testing.T) {
+		t.Parallel()
+		ev := newConstEvaluator(1)
+		sv := &sliceView{mem: &memObj{buf: make([]byte, 4)}, elemType: TypeU8, length: 4}
+		expectInternal(t, "global_slice_mismatch", "mismatch", func() {
+			ev.setGlobal(0, NewSliceType(TypeI64), Value{ref: sv})
+		})
+	})
+}
+
+// 5.8, 6.20, 21.5: valid neighbors of TestRefBindingTypeMismatch, including
+// both identical type pointers and structurally equal types written twice.
+func TestRefBindingValidNeighbors(t *testing.T) {
+	t.Parallel()
+	src := `struct Small {
+    x: u8
+    y: [2]i64
+}
+
+struct World {
+    p: Pool[[2]i64]
+}
+
+fn sum_slice(xs: ref []i64) -> i64 {
+    return xs[0] + xs[1]
+}
+
+fn bump_pairs(xs: mut [][2]i64) {
+    xs[0][1] += 5
+}
+
+fn sum_soa(xs: ref soa []Small) -> i64 {
+    return i64(xs[0].x) + xs[0].y[1]
+}
+
+fn bump_list(xs: mut List[[2]i64]) {
+    append(mut xs, [3, 4])
+}
+
+fn count_world(w: mut World) -> i64 {
+    let h = insert(mut w.p, [10, 20])
+    match get(w.p, h) {
+        Some(v) {
+            return v[0] + v[1]
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn main() {
+    arena a(512) {
+        var sl: []i64 = alloc_filled(mut a, 2, 4)
+        print(sum_slice(sl))
+
+        var pairs: [][2]i64 = alloc_zeroed(mut a, 1)
+        pairs[0] = [1, 2]
+        bump_pairs(mut pairs)
+        print(pairs[0][1])
+
+        var cols: soa []Small = alloc_filled(mut a, 1, Small{x: 3, y: [8, 9]})
+        print(sum_soa(cols))
+
+        var ls: List[[2]i64] = alloc_list(mut a, 2)
+        bump_list(mut ls)
+        print(ls[0][0] + ls[0][1])
+
+        var w: World = World{p: alloc_pool(mut a, 2)}
+        print(count_world(mut w))
+    }
+}
+`
+	out, stop, _ := runCollect(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := "8\n7\n12\n7\n30\n"
+	if out != want {
+		t.Fatalf("stdout = %q, want %q", out, want)
+	}
+}
+
+// 6.20, 21.5: a temporary array borrowed as a slice with another element type
+// must end in an internal error instead of panicking in readVal or misreading.
+func TestTempSliceTypeMismatch(t *testing.T) {
+	t.Parallel()
+
+	rejected := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "temp_array_u8_as_ref_slice_i64",
+			src: `fn small() -> [1]u8 {
+    return [7]
+}
+
+fn take(xs: ref []i64) {
+    print(xs[0])
+}
+
+fn main() {
+    take(small())
+}
+`,
+		},
+		{
+			name: "temp_array_i64_to_is_utf8",
+			src: `fn small() -> [1]i64 {
+    return [65]
+}
+
+fn main() {
+    print(is_utf8(small()))
+}
+`,
+		},
+		{
+			name: "temp_slice_i64_to_is_utf8",
+			src: `fn make_slice(a: mut Arena) -> []i64 {
+    return alloc_filled(mut a, 1, 65)
+}
+
+fn main() {
+    arena a(64) {
+        print(is_utf8(make_slice(mut a)))
+    }
+}
+`,
+		},
+		{
+			name: "temp_soa_array_as_ref_soa_slice",
+			src: `struct Small {
+    x: u8
+}
+
+struct Wide {
+    x: i64
+    y: i64
+}
+
+fn small() -> soa [1]Small {
+    return zeroed()
+}
+
+fn take(xs: ref soa []Wide) {
+    print(xs[0].x)
+}
+
+fn main() {
+    take(small())
+}
+`,
+		},
+	}
+
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal {
+				t.Fatalf("stop = %+v, want internal error", stop)
+			}
+		})
+	}
+
+	// Valid neighbors: array literal with matching element type (same type and
+	// equal array type written twice), and is_utf8 on []u8 array literal.
+	t.Run("valid_neighbors", func(t *testing.T) {
+		t.Parallel()
+		src := `fn sum_u8(xs: ref []u8) -> i64 {
+    return i64(xs[0]) + i64(xs[1])
+}
+
+fn sum_pairs(xs: ref [][2]i64) -> i64 {
+    return xs[0][0] + xs[1][1]
+}
+
+fn main() {
+    print(sum_u8([3, 4]))
+    print(sum_pairs([[1, 2], [3, 4]]))
+    print(is_utf8([65, 66]))
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if out != "7\n5\ntrue\n" {
+			t.Fatalf("stdout = %q, want %q", out, "7\n5\ntrue\n")
+		}
+	})
+}
+
+// 5.12, 6.20: a place derived from a str is read-only (assignment, compound
+// assignment and mut borrow end in an internal error), and a str never becomes
+// a slice.
+func TestStrReadOnlyAndNotSlice(t *testing.T) {
+	t.Parallel()
+
+	rejected := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "assign_literal_byte",
+			src: `fn main() {
+    var s = "a"
+    s[0] = 255
+    print("a")
+}
+`,
+		},
+		{
+			name: "assign_copy_string_byte",
+			src: `fn main() {
+    arena a(64) {
+        var s: str = copy_string(mut a, [97])
+        s[0] = 98
+        print(s)
+    }
+}
+`,
+		},
+		{
+			name: "compound_assign_str_byte",
+			src: `fn main() {
+    var s = "a"
+    s[0] += 1
+    print(s)
+}
+`,
+		},
+		{
+			name: "mut_borrow_str_byte",
+			src: `fn bump(b: mut u8) {
+    b += 1
+}
+
+fn main() {
+    var s = "a"
+    bump(mut s[0])
+    print(s)
+}
+`,
+		},
+		{
+			name: "str_literal_to_slice_var",
+			src: `fn main() {
+    var xs: []u8 = "a"
+    print(xs[0])
+}
+`,
+		},
+		{
+			name: "str_var_to_slice_var",
+			src: `fn main() {
+    var s = "a"
+    var xs: []u8 = s
+    print(xs[0])
+}
+`,
+		},
+		{
+			name: "str_literal_to_ref_slice_param",
+			src: `fn take(xs: ref []u8) {
+    print(xs[0])
+}
+
+fn main() {
+    take("a")
+}
+`,
+		},
+		{
+			name: "str_var_to_ref_slice_param",
+			src: `fn take(xs: ref []u8) {
+    print(xs[0])
+}
+
+fn main() {
+    var s = "a"
+    take(s)
+}
+`,
+		},
+		{
+			name: "str_to_is_utf8",
+			src: `fn main() {
+    print(is_utf8("a"))
+}
+`,
+		},
+		{
+			name: "str_returned_as_slice",
+			src: `fn bad() -> []u8 {
+    return "a"
+}
+
+fn main() {
+    print(bad().len)
+}
+`,
+		},
+	}
+
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, stop, _ := runCollect(t, tc.src)
+			if stop == nil || !stop.IsInternal {
+				t.Fatalf("stop = %+v, want internal error", stop)
+			}
+		})
+	}
+
+	// Valid neighbors: reading str bytes, ref borrow of str and of str element.
+	t.Run("valid_neighbors", func(t *testing.T) {
+		t.Parallel()
+		src := `fn read_byte(b: ref u8) -> u8 {
+    return b
+}
+
+fn read_str(s: ref str) -> u8 {
+    return s[0]
+}
+
+fn main() {
+    let s = "ab"
+    print(read_byte(s[1]))
+    print(read_str(s))
+    print(read_str("z"))
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if out != "98\n97\n122\n" {
+			t.Fatalf("stdout = %q, want %q", out, "98\n97\n122\n")
+		}
+	})
 }
