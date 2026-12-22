@@ -1,0 +1,87 @@
+// rule: 21.4, 6.13, 6.20, 8.7
+// expect: run
+// stdout:
+// 11
+// 11.5
+// 12.5
+// 14
+// 11
+// 11.5
+// 12.5
+// 14
+// 7
+// end
+struct Pair {
+    x: f32
+    y: f32
+}
+
+struct Particle {
+    pos: Pair
+    vel: Pair
+    links: [2]u16
+}
+
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn push(v: mut Pair, by: ref Pair) {
+    v.x += by.x
+    v.y += by.y
+}
+
+fn nudge(x: mut f32) {
+    x += 1.0
+}
+
+fn bump(link: mut u16) {
+    link += 5
+}
+
+fn make() -> soa [4]Tile {
+    var out: soa [4]Tile = zeroed()
+    out[0].kind = 7
+    return out
+}
+
+fn show(t: ref Tile) {
+    print(t.kind)
+}
+
+fn main() {
+    let i: i64 = clock_ns()
+    let j: i64 = i + 1
+
+    var ps: soa [2]Particle = zeroed()
+    ps[0] = Particle{pos: Pair{x: 10.0, y: 20.0}, vel: Pair{x: 1.0, y: 2.0}, links: [3, 9]}
+    ps[1] = Particle{pos: Pair{x: 30.0, y: 40.0}, vel: Pair{x: 0.5, y: 1.5}, links: [4, 5]}
+
+    push(mut ps[i].pos, ps[i].vel)
+    print(ps[0].pos.x)
+    push(mut ps[i].pos, ps[j].vel)
+    print(ps[0].pos.x)
+    nudge(mut ps[i].pos.x)
+    print(ps[0].pos.x)
+    bump(mut ps[i].links[1])
+    print(ps[0].links[1])
+
+    arena a(128) {
+        var sps: soa []Particle = alloc_zeroed(mut a, 2)
+        sps[0] = Particle{pos: Pair{x: 10.0, y: 20.0}, vel: Pair{x: 1.0, y: 2.0}, links: [3, 9]}
+        sps[1] = Particle{pos: Pair{x: 30.0, y: 40.0}, vel: Pair{x: 0.5, y: 1.5}, links: [4, 5]}
+        push(mut sps[i].pos, sps[i].vel)
+        print(sps[0].pos.x)
+        push(mut sps[i].pos, sps[j].vel)
+        print(sps[0].pos.x)
+        nudge(mut sps[i].pos.x)
+        print(sps[0].pos.x)
+        bump(mut sps[i].links[1])
+        print(sps[0].links[1])
+    }
+
+    // An element that is not in a place (6.13, 21.4) is allowed for a ref parameter.
+    show(make()[0])
+}
