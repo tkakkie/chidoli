@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,9 +12,14 @@ import (
 	"text/scanner"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
+
+func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {
+	return Recording{}.Translate(program, path, virtualClock, out)
+}
 
 func TestCStaticConstantTable(t *testing.T) {
 	const source = `let table: [16]i32 = filled(7)

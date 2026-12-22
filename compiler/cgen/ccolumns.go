@@ -199,11 +199,10 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	t := h.sequence
 	sequence, row := g.cType(t), g.cType(t.Elem())
 	count := g.program.FieldCount(t.Elem())
-	const attributes = "static __attribute__((used)) __attribute__((noinline))"
 	if h.op == columnOffset {
 		// Only the length, field index and an immutable table determine the
 		// offset. The C compiler can move loop-invariant calls out of loops.
-		fmt.Fprintf(g.code, "%s __attribute__((const)) int64_t %s(int64_t len, int field) {\n", attributes, symbol)
+		fmt.Fprintf(g.code, noinlinePrefix+constAttribute+"int64_t %s(int64_t len, int field) {\n", symbol)
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
 		fmt.Fprintf(g.code, "for (int f = 0; f < field; ++f) {\noffset = chd_align_up(offset, %s[f].align) + len * %s[f].size;\n}\n", table, table)
 		fmt.Fprintf(g.code, "return chd_align_up(offset, field == %d ? _Alignof(%s) : %s[field].align);\n}\n", count, row, table)
@@ -219,7 +218,7 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 		valueType = row
 	}
 	if h.inlineTransfer(count) {
-		fmt.Fprintf(g.code, "static __attribute__((used)) inline void %s(%s *base, %s *value, int64_t i) {\n", symbol, baseType, valueType)
+		fmt.Fprintf(g.code, functionPrefix+"inline void %s(%s *base, %s *value, int64_t i) {\n", symbol, baseType, valueType)
 		g.emitInlineColumnTransfer(h)
 		return
 	}
@@ -239,7 +238,7 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 			base = "(const unsigned char *)(const void *)base"
 		}
 	}
-	fmt.Fprintf(g.code, "%s void %s(%s *base, %s *value%s) {\n", attributes, symbol, baseType, valueType, index)
+	fmt.Fprintf(g.code, noinlinePrefix+"void %s(%s *base, %s *value%s) {\n", symbol, baseType, valueType, index)
 	if slice {
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
 	}

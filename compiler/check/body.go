@@ -1,8 +1,6 @@
 package check
 
 import (
-	"strings"
-
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
@@ -333,8 +331,7 @@ func (c *checker) assignment(n *ast.Assign) {
 		c.shiftAmount(n.Op, n.Value)
 		c.shiftLeft(n.Op, left)
 	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
-		op := n.Op
-		op.Kind = lexer.Kind(strings.TrimSuffix(string(op.Kind), "="))
+		op := n.BinaryOp()
 		if left.known() && left.typ.vector() && (op.Kind == "*" || op.Kind == "/") {
 			c.multiplySecond(op, n.Target, n.Value, left, nil, false, false)
 		} else {
