@@ -157,3 +157,25 @@ func TestFloatLitTrailingZeros(t *testing.T) {
 		}
 	}
 }
+
+// TestFloatLitUnderflow checks that literals smaller than half the smallest
+// subnormal round to zero with the literal's sign, for both f32 and f64 (6.3, 22.1).
+func TestFloatLitUnderflow(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		text string
+		neg  bool
+		typ  *Type
+		want uint64
+	}{
+		{"f32 positive underflow", "1.0e-50", false, TypeF32, 0},
+		{"f32 negative underflow", "1.0e-50", true, TypeF32, 1 << 31},
+		{"f64 positive underflow", "1.0e-350", false, TypeF64, 0},
+		{"f64 negative underflow", "1.0e-350", true, TypeF64, 1 << 63},
+	} {
+		got := evalFloatLit(&FloatLitExpr{Text: c.text, Neg: c.neg, Typ: c.typ})
+		if got.u != c.want {
+			t.Errorf("%s: got bits %#x, want %#x", c.name, got.u, c.want)
+		}
+	}
+}

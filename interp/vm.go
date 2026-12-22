@@ -246,7 +246,7 @@ func (ev *evaluator) exec() {
 		case opBinary:
 			rv := ev.popOp()
 			lv := ev.popOp()
-			ev.pushOp(evalBinaryOp(ins.tok, ins.pos, ins.typ, lv, rv))
+			ev.pushOp(evalBinaryOp(ins.tok, ins.pos, ins.typ, ins.typ2, lv, rv))
 
 		case opConv:
 			v := ev.popOp()
@@ -425,7 +425,7 @@ func (ev *evaluator) exec() {
 				p.mem.markInit(p.off, p.whole)
 				writeVal(p.mem.buf, p.off, p.typ, rhs)
 			} else {
-				res := evalBinaryOp(ins.tok, ins.pos, p.typ, readVal(p.mem.buf, p.off, p.typ), rhs)
+				res := evalBinaryOp(ins.tok, ins.pos, p.typ, ins.typ2, readVal(p.mem.buf, p.off, p.typ), rhs)
 				writeVal(p.mem.buf, p.off, p.typ, res)
 			}
 
@@ -475,6 +475,17 @@ func (ev *evaluator) exec() {
 			bv := ev.popOp()
 			f := ins.typ.Fields[ins.arg]
 			ev.pushOp(readVal(bv.bytes(), f.Offset, f.Type))
+
+		case opSwizzle:
+			src := ev.popOp().bytes()
+			n := ins.arg2
+			dst := make([]byte, n*4)
+			packed := ins.arg
+			for i := range n {
+				idx := (packed >> (i * 2)) & 3
+				copy(dst[i*4:i*4+4], src[idx*4:idx*4+4])
+			}
+			ev.pushOp(Value{ref: dst})
 
 		case opCheckValIndexBase:
 			switch ins.typ.Kind {
@@ -909,6 +920,20 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
 		sIdx := pool.rowToSlot[idx]
 		ev.pushOp(makeHandle(pool.id, sIdx, pool.slots[sIdx].gen))
+
+	case CallDot:
+		bv := ev.popOp()
+		av := ev.popOp()
+		ev.pushOp(evalDot(ins.typ2, av, bv))
+
+	case CallCross:
+		bv := ev.popOp()
+		av := ev.popOp()
+		ev.pushOp(evalCross(av, bv))
+
+	case CallSqrt:
+		v := ev.popOp()
+		ev.pushOp(evalSqrt(ins.typ, v))
 
 	default:
 		panic(fmt.Sprintf("unexpected CallKind: %d", ins.callKind))

@@ -1,0 +1,73 @@
+// rule: 22.1, 6.14, 6.9
+// expect: run
+// stdout:
+// true
+// inf
+// -inf
+// true
+// inf
+// -inf
+// true
+// inf
+// true
+// inf
+// true
+// inf
+// -inf
+// true
+// inf
+// -inf
+// end
+// Largest f32 is 2^128 - 2^104; half-ULP above it is 2^103.
+// Adding 2^103 - 2^80 stays at max_f32; adding 2^103 overflows to inf.
+let c_max32: f32 = 3.4028234663852886e38
+let c_half32: f32 = 1.0141204801825835e31
+let c_below32: f32 = c_half32 - c_half32 / 8388608.0
+let c_stay32: bool = c_max32 + c_below32 == c_max32
+let c_over32: f32 = c_max32 + c_half32
+let c_nover32: f32 = -c_max32 - c_half32
+let c_conv_stay32: bool = f32(f64(c_max32) + f64(c_below32)) == c_max32
+let c_conv_over32: f32 = f32(f64(c_max32) + f64(c_half32))
+
+// Largest f64 is 2^1024 - 2^971; half-ULP above it is 2^970.
+let c_max64: f64 = 1.7976931348623157e308
+let c_p64: f64 = 18446744073709551616.0
+let c_p128: f64 = c_p64 * c_p64
+let c_p256: f64 = c_p128 * c_p128
+let c_p512: f64 = c_p256 * c_p256
+let c_half64: f64 = c_p512 * c_p256 * c_p128 * c_p64 * 1024.0
+let c_below64: f64 = c_half64 - c_half64 / 4503599627370496.0
+let c_stay64: bool = c_max64 + c_below64 == c_max64
+let c_over64: f64 = c_max64 + c_half64
+let c_nover64: f64 = -c_max64 - c_half64
+
+fn main() {
+    let tick = clock_ns() + 1
+    let one32 = f32(tick)
+    let one64 = f64(tick)
+
+    let max32: f32 = 3.4028234663852886e38 * one32
+    let half32: f32 = 1.0141204801825835e31 * one32
+    let below32: f32 = half32 - half32 / 8388608.0
+    print(max32 + below32 == max32)
+    print(max32 + half32)
+    print(-max32 - half32)
+    print(c_stay32)
+    print(c_over32)
+    print(c_nover32)
+
+    print(f32(f64(max32) + f64(below32)) == max32)
+    print(f32(f64(max32) + f64(half32)))
+    print(c_conv_stay32)
+    print(c_conv_over32)
+
+    let max64: f64 = 1.7976931348623157e308 * one64
+    let half64: f64 = c_half64 * one64
+    let below64: f64 = half64 - half64 / 4503599627370496.0
+    print(max64 + below64 == max64)
+    print(max64 + half64)
+    print(-max64 - half64)
+    print(c_stay64)
+    print(c_over64)
+    print(c_nover64)
+}

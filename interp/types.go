@@ -83,7 +83,50 @@ var (
 	TypeBool  = &Type{Kind: TyBool, Name: "bool", Size: 1, Align: 1}
 	TypeStr   = &Type{Kind: TyStr, Name: "str", Size: 16, Align: 1}
 	TypeArena = &Type{Kind: TyArena, Name: "Arena", Size: 0, Align: 1}
+
+	TypeVec2 = ComputeStructLayout("Vec2", []StructField{
+		{Name: "x", Type: TypeF32},
+		{Name: "y", Type: TypeF32},
+	})
+	TypeVec3 = ComputeStructLayout("Vec3", []StructField{
+		{Name: "x", Type: TypeF32},
+		{Name: "y", Type: TypeF32},
+		{Name: "z", Type: TypeF32},
+	})
+	TypeVec4 = ComputeStructLayout("Vec4", []StructField{
+		{Name: "x", Type: TypeF32},
+		{Name: "y", Type: TypeF32},
+		{Name: "z", Type: TypeF32},
+		{Name: "w", Type: TypeF32},
+	})
 )
+
+var vectorTypes = map[string]*Type{
+	"Vec2": TypeVec2,
+	"Vec3": TypeVec3,
+	"Vec4": TypeVec4,
+}
+
+func VectorType(name string) *Type {
+	return vectorTypes[name]
+}
+
+func VectorTypeOfLen(n int) *Type {
+	switch n {
+	case 2:
+		return TypeVec2
+	case 3:
+		return TypeVec3
+	case 4:
+		return TypeVec4
+	default:
+		panic(fmt.Sprintf("unexpected vector length: %d", n))
+	}
+}
+
+func (t *Type) IsVector() bool {
+	return t == TypeVec2 || t == TypeVec3 || t == TypeVec4
+}
 
 var primitiveTypes = map[string]*Type{
 	"i8":   TypeI8,
