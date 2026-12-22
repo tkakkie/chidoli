@@ -813,6 +813,7 @@ func (c *checker) internComposite(t checkedType) *checkedType {
 func (t *checkedType) hasIdentity() bool {
 	return t.interned || t.record != nil || t.union != nil || t.size != 0 && t.elem == nil
 }
+
 func (c *checker) internShape(t checkedType) *checkedType {
 	key := typeKey{kind: t.kind, args: [2]*checkedType{t.elem, t.errType}, length: t.length}
 	if existing := c.composites[key]; existing != nil {

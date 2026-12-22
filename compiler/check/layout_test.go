@@ -22,13 +22,17 @@ func TestFixedTypeLayouts(t *testing.T) {
 		}
 	}
 	c := newChecker(&ast.Program{}, nil)
-	elem := c.array(lexer.Position{}, 1, primitives["f64"])
 	assertLayout(t, "distinct f64", newDistinctType(primitives["f64"]), 8, 8, 0)
 	assertLayout(t, "str", stringType, 16, 8, 0)
-	assertLayout(t, "slice", newSliceType(elem), 16, 8, 0)
-	assertLayout(t, "list", newListType(elem), 24, 8, 0)
-	assertLayout(t, "pool", newPoolType(elem), 40, 8, 0)
-	assertLayout(t, "handle", c.handle(elem), 12, 4, 0)
+	for _, name := range []string{"u8", "f64"} {
+		t.Run("[1]"+name, func(t *testing.T) {
+			elem := c.array(lexer.Position{}, 1, primitives[name])
+			assertLayout(t, "slice", newSliceType(elem), 16, 8, 0)
+			assertLayout(t, "list", newListType(elem), 24, 8, 0)
+			assertLayout(t, "pool", newPoolType(elem), 40, 8, 0)
+			assertLayout(t, "handle", c.handle(elem), 12, 4, 0)
+		})
+	}
 }
 
 // 5.5, 5.6 and 5.11: padding, offsets and the tag-only representation.
@@ -94,6 +98,31 @@ fn main() {}
 			t.Errorf("%s payload offset = %d, want %d", tc.name, tc.typ.payloadOffset, tc.offset)
 		}
 	}
+}
+
+// 5.5 and 5.11: handle arguments get their layout after the containing struct.
+func TestDeferredTypeLayouts(t *testing.T) {
+	const source = `struct Cell {
+    value: i64
+    next: Handle[Option[Cell]]
+    pair: Handle[[2]Cell]
+}
+
+fn main() {}
+`
+	c, diagnostic := analyze(parse(t, source))
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("test.chi"))
+	}
+	cell := c.records[c.names["Cell"]]
+	// Read the original argument types held by the handles after analysis.
+	option := c.types[cell.record.Fields[1].Type].elem
+	assertLayout(t, "Option[Cell]", option, 40, 8, 2)
+	if option.payloadOffset != 8 {
+		t.Errorf("Option[Cell] payload offset = %d, want 8", option.payloadOffset)
+	}
+	array := c.types[cell.record.Fields[2].Type].elem
+	assertLayout(t, "[2]Cell", array, 64, 8, 2)
 }
 
 // 5.6: arrays and tagged values accept the exact limits and reject one more.
