@@ -114,8 +114,8 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
-| 3 | Full `chidoli build` (including C compilation) of Appendix A, Appendix B, Appendix C (with its C file given by `--link`), Appendix D, Appendix E (the sample of v0.0.5), 1,000 lines, and 10,000 lines | none (recorded); none (recorded); none (recorded); none (recorded); 300 ms; 500 ms; 5 s |
-| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendix A, Appendix B, Appendix C, Appendix D, Appendix E, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
+| 3 | Full `chidoli build` (including C compilation) of Appendices A to D (C with its C file by `--link`), Appendix E (the sample of v0.0.5), 1,000 lines, and 10,000 lines | A to D recorded only; 300 ms; 500 ms; 5 s |
+| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across Appendices A to E, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |
@@ -148,7 +148,7 @@ per-frame arena reuse; `particles_columns` measures v0.0.5 column slices
 | `spawn` | Mass `remove` and `insert` of 25% of a `Pool[Entity]` in mixed slot order, then row update | 160,000 | 1.05x | 1.50x |
 | `large_structs` | `get`, field updates, and `set` of 224-byte structs by handle in shuffled order | 64,000 | 1.05x | 1.50x |
 | `frame_arena` | Per-frame `arena` with three slices and a `List[f32]`, filled, appended, read, and reused | 400,000 | 1.05x | 1.50x |
-| `particles_columns` | Same particle update as `particles_soa` over `soa []Particle` (5 fields, `Vec2` `pos`/`vel`) with field-loop, whole-element, and per-element call updates | 1,000,000 | 1.05x | 1.10x |
+| `particles_columns` | The update of `particles_soa` on `soa []Particle` with `Vec2`: by field, by whole element, and by a call for one element | 1,000,000 | 1.05x | 1.10x |
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
 workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
