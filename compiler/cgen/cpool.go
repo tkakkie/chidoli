@@ -2,23 +2,11 @@ package cgen
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 )
-
-func poolRuntime(template string) string {
-	row := cLvalue("p->rows[row]")
-	value := cLvalue("*value").load()
-	return strings.NewReplacer(
-		"CHD_POOL_INSERT_ROW;", cLvalue("p->rows[p->len++]").store(value),
-		"CHD_POOL_READ_ROW;", cLvalue("*out").store(row.load()),
-		"CHD_POOL_REPLACE_ROW;", row.store(value),
-		"CHD_POOL_MOVE_ROW;", row.store(cLvalue("p->rows[last]").load()),
-	).Replace(template)
-}
 
 func (g *generator) poolCall(n *ast.Call, b builtin.Function, t check.Type, args []string) string {
 	at := n.Callee.Position

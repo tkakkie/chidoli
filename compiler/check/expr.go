@@ -10,7 +10,7 @@ type expression struct {
 	typ           *checkedType
 	bad           bool
 	immutableRoot bool // Access known to be immutable despite its unknown type.
-	placeKind     PlaceKind
+	poolRows      bool
 	global        *ast.Binding
 	local         *local
 	stringElement bool
@@ -21,7 +21,21 @@ type expression struct {
 func invalid() expression        { return expression{typ: unknown, bad: true} }
 func (e expression) known() bool { return !e.bad && e.typ != unknown }
 
-func (e expression) place() bool { return e.placeKind.IsPlace() }
+func rootedExpression(typ *checkedType, local *local, global *ast.Binding) expression {
+	return expression{typ: typ, local: local, global: global}
+}
+
+func (e expression) place() bool { return e.local != nil || e.global != nil }
+
+func (e expression) placeKind() PlaceKind {
+	if !e.place() {
+		return NotPlace
+	}
+	if e.poolRows {
+		return PoolRowsPlace
+	}
+	return OrdinaryPlace
+}
 
 func ungroup(e ast.Expr) ast.Expr {
 	for {
@@ -115,18 +129,18 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		if n.Token.Text == "None" {
 			return c.constructor(n.Token, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
 		}
-		if local := c.locals[n.Token.Text]; local != nil {
+		if l := c.locals[n.Token.Text]; l != nil {
 			if c.constantContext() {
 				return c.forbidden(n.Token.Position)
 			}
-			result = expression{typ: local.typ, local: local, placeKind: OrdinaryPlace}
+			result = rootedExpression(l.typ, l, nil)
 		} else if d, ok := c.names[n.Token.Text].(*ast.Binding); ok {
 			g := c.typeGlobal(d)
 			t := g.typ
 			if t == nil {
 				t = unknown
 			}
-			result = expression{typ: t, global: d, placeKind: OrdinaryPlace}
+			result = rootedExpression(t, nil, d)
 		} else {
 			c.wrongName(n.Token)
 			return invalid()

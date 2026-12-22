@@ -86,7 +86,7 @@ static void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
     } \
     static chd_handle P##_insert(P *p, const T *value, int line, int column) { \
         uint32_t slot = chd_pool_take(p->slots, p->cap, &p->free, &p->fresh, p->len, line, column); \
-        CHD_POOL_INSERT_ROW; \
+        p->rows[p->len++] = *value; \
         return (chd_handle){p->id, slot, p->slots[slot].gen}; \
     } \
     static chd_handle P##_handle_at(const P *p, uint64_t row, int line, int column) { \
@@ -97,22 +97,22 @@ static void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
     static uint32_t P##_get(const P *p, chd_handle h, T *out) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
-        CHD_POOL_READ_ROW; \
+        *out = p->rows[row]; \
         return 1; \
     } \
     static uint32_t P##_set(P *p, chd_handle h, T *out, const T *value) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
-        CHD_POOL_READ_ROW; \
-        CHD_POOL_REPLACE_ROW; \
+        *out = p->rows[row]; \
+        p->rows[row] = *value; \
         return 1; \
     } \
     static uint32_t P##_remove(P *p, chd_handle h, T *out) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
-        CHD_POOL_READ_ROW; \
+        *out = p->rows[row]; \
         uint32_t last = --p->len; \
-        if (row != last) CHD_POOL_MOVE_ROW; \
+        if (row != last) p->rows[row] = p->rows[last]; \
         chd_pool_release(p->slots, &p->free, h.slot, row, last); \
         return 1; \
     }

@@ -84,3 +84,60 @@ fn main() {
 		t.Errorf("found %d row addresses, want one each for ref and mut", got)
 	}
 }
+
+// 20.1 and 20.4. Rows use the pool designator for a field or a borrowed pool.
+func TestCPoolRowsReceivers(t *testing.T) {
+	code := translateConstantData(t, `struct World {
+    bodies: Pool[i64]
+}
+
+fn read_rows(xs: ref []i64) {}
+
+fn change_rows(xs: mut []i64) {}
+
+fn inspect(p: ref Pool[i64]) {
+    read_rows((p.rows))
+    let n = (p.rows).len
+    let value = p.rows[0]
+}
+
+fn change(q: mut Pool[i64]) {
+    change_rows(mut q.rows)
+    let n = q.rows.len
+    q.rows[0] = 7
+}
+
+fn main() {
+    arena a(128) {
+        var w = World{bodies: alloc_pool(mut a, 1)}
+        let h = insert(mut w.bodies, 0)
+        change_rows(mut w.bodies.rows)
+        let n = w.bodies.rows.len
+        let value = w.bodies.rows[0]
+        inspect(w.bodies)
+        change(mut w.bodies)
+    }
+}
+`)
+	const index = "[(int64_t)INT64_C(0)]"
+	for _, tc := range []struct {
+		pool, access string
+	}{
+		{"chdu_w.chdu_bodies", " = chdu_w.chdu_bodies.rows" + index + ";"},
+		{"(*chdu_p)", " = (*chdu_p).rows" + index + ";"},
+		{"(*chdu_q)", "(*chdu_q).rows" + index + " = (int64_t)INT64_C(7);"},
+	} {
+		for _, want := range []string{
+			".p = " + tc.pool + ".rows;",
+			".len = (int64_t)" + tc.pool + ".len;",
+			tc.access,
+		} {
+			if !strings.Contains(code, want) {
+				t.Errorf("missing generated C %q", want)
+			}
+		}
+		if got := strings.Count(code, " = (int64_t)"+tc.pool+".len;"); got != 2 {
+			t.Errorf("found %d length reads for %s, want one for the slice and one for the binding", got, tc.pool)
+		}
+	}
+}

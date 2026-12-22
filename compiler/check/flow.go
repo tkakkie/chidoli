@@ -51,7 +51,7 @@ type bodyBinding struct {
 func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	if !c.constantContext() {
 		info := &c.bodyInfo.expressions[node.ExprID()]
-		info.typ, info.place = e.typ, e.placeKind
+		info.typ, info.place = e.typ, e.placeKind()
 		info.swizzle = e.swizzle
 		info.binding, info.borrowed = nil, false
 		info.stable = e.global != nil

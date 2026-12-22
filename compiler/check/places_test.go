@@ -74,3 +74,20 @@ fn main() {}
 		}
 	}
 }
+
+// 8.8 and 20.1. A grouped rows access holds the pool field for the loop body.
+func TestInsertIntoHeldPoolField(t *testing.T) {
+	checkPools(t, `struct World {
+    bodies: Pool[i64]
+}
+
+fn main() {
+    arena a(128) {
+        var w = World{bodies: alloc_pool(mut a, 1)}
+        for i in 0..(w.bodies.rows).len {
+            let h = insert(mut w.bodies, 0)
+        }
+    }
+}
+`, "E5011")
+}

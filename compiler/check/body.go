@@ -218,9 +218,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 							base = invalid()
 						} else {
 							base.typ = c.sliceType(base.typ.elem)
-							if base.place() {
-								base.placeKind = PoolRowsPlace
-							}
+							base.poolRows = base.place()
 						}
 					} else {
 						base = c.field(access, base)
@@ -256,11 +254,7 @@ func (base expression) unknownAccess() expression {
 }
 
 func (base expression) subplace(typ *checkedType) expression {
-	e := expression{typ: typ, local: base.local, global: base.global}
-	if base.place() {
-		e.placeKind = OrdinaryPlace
-	}
-	return e
+	return rootedExpression(typ, base.local, base.global)
 }
 
 func (c *checker) field(n *ast.Field, base expression) expression {

@@ -51,9 +51,7 @@ var cStack string
 var cHandle string
 
 //go:embed runtime/pool.c
-var cPoolTemplate string
-
-var cPool = poolRuntime(cPoolTemplate)
+var cPool string
 
 // The ordinary run emits the preamble before the program and start, return,
 // main, signals and stack setup after it. Recording and replay add the trace
