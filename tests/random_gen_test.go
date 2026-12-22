@@ -1518,7 +1518,7 @@ func (g *structGen) emitUseValue(expr string, t genType, ind string) {
 				continue
 			}
 			vn := g.freshVar()
-			g.wf("%s%s(%s) {\n", armInd, arm.name, vn)
+			g.wf("%s%s(%s) {\n%sprint(%d)\n", armInd, arm.name, vn, bodyInd, idx)
 			g.emitUseValue(vn, arm.payload, bodyInd)
 			g.wf("%s}\n", armInd)
 		}

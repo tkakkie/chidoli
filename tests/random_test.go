@@ -774,8 +774,10 @@ func TestEmitUseValueNestedPayload(t *testing.T) {
 	got := g.buf.String()
 	want := "match p {\n" +
 		"    Some(v1) {\n" +
+		"        print(0)\n" +
 		"        match v1 {\n" +
 		"            U0.A(v2) {\n" +
+		"                print(0)\n" +
 		"                print(v2)\n" +
 		"            }\n" +
 		"            U0.B {\n" +

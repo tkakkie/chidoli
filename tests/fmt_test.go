@@ -152,7 +152,7 @@ path:
 				}
 			}
 			if depth != 0 {
-				return false, nil
+				return false, fmt.Errorf("E5008 anchor at line %d column %d has unclosed index bracket", line, col)
 			}
 		default:
 			break path
@@ -1075,7 +1075,7 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"nested_index_brackets_deep_swizzle", "fn main() {\n    a[b[c[0]]].xy = v\n}\n", 2, 5, true, ""},
 		{"nested_index_brackets_mut_arg", "fn main() {\n    f(mut a[b[0]].len)\n}\n", 2, 11, true, ""},
 		{"nested_index_brackets_no_len", "fn main() {\n    a[b[c.len]] = 1\n}\n", 2, 5, false, "without .len or swizzle"},
-		{"nested_index_brackets_unclosed", "fn main() {\n    a[b[0] = 1\n}\n", 2, 5, false, ""},
+		{"nested_index_brackets_unclosed", "fn main() {\n    a[b[0] = 1\n}\n", 2, 5, false, "unclosed index bracket"},
 		{"out_of_range_line", "fn main() {}\n", 9, 1, false, "out of range"},
 		{"out_of_range_col", "fn main() {}\n", 1, 20, false, "out of range"},
 	}
