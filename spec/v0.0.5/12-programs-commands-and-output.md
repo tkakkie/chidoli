@@ -332,7 +332,7 @@ cases or columns, in the order of the declaration:
   its length as a decimal number and `<name>` the name of `T`.
 - Offsets and sizes are in bytes, `<path>` is as in 13.1. The offset of a payload is counted from the start of the union.
 - The padding is the size of the type without the sizes of its fields or columns, for a union without the 4 bytes of the tag and
-  the size of the largest payload. Padding inside the type of a field is not counted again.
+  the size of the largest payload, 0 if no case has one. Padding inside the type of a field is not counted again.
 - In a struct that holds pools, a pool counts with the size 40 and the alignment 8 (5.11).
 
 The lines of one type stand together. These groups, and the lines of 12.7 and 12.10, are in the order of the position of their first line.
