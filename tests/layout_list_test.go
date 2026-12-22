@@ -1,0 +1,789 @@
+package tests
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestCompilerLayoutList checks rule 12.11 (and 12.2, 5.5, 5.11) on the exact
+// standard output of `chidoli check --layout` for structs, unions, pool structs,
+// ordering with copies and `--checks`, and CLI/compile errors.
+func TestCompilerLayoutList(t *testing.T) {
+	runner := setupCLITest(t, implConfig{
+		name: "compiler", kind: implCompiler,
+		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
+	})
+
+	cases := []struct {
+		name string
+		args []string // flags before "a.chi"; default ["--layout"]
+		src  string
+		want string
+	}{
+		{
+			// Rule 12.11, 5.5: struct with one field.
+			name: "rule_12_11/struct_one_field",
+			src: "struct One {\n" +
+				"    x: i32\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct One: size 4, alignment 4, padding 0\n" +
+				"a.chi:2:5:   field x: offset 0, size 4\n",
+		},
+		{
+			// Rule 12.11, 5.5: struct with padding between fields and at the end.
+			// a: u8 (0..1), 3 pad, b: i32 (4..8), c: u8 (8..9), 1 pad,
+			// d: i16 (10..12), e: u8 (12..13), 3 trailing pad -> size 16, align 4;
+			// field sizes sum to 9, padding = 16 - 9 = 7.
+			name: "rule_12_11/struct_padding_between_and_end",
+			src: "struct Padded {\n" +
+				"    a: u8\n" +
+				"    b: i32\n" +
+				"    c: u8\n" +
+				"    d: i16\n" +
+				"    e: u8\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Padded: size 16, alignment 4, padding 7\n" +
+				"a.chi:2:5:   field a: offset 0, size 1\n" +
+				"a.chi:3:5:   field b: offset 4, size 4\n" +
+				"a.chi:4:5:   field c: offset 8, size 1\n" +
+				"a.chi:5:5:   field d: offset 10, size 2\n" +
+				"a.chi:6:5:   field e: offset 12, size 1\n",
+		},
+		{
+			// Rule 12.11, 5.5: padding inside a field's struct is not counted again.
+			// Inner: flag (0..1), 3 pad, val (4..8) -> size 8, align 4, padding 3.
+			// Outer: head (0..1), 3 pad, inner (4..12), tail (12..13), 3 trailing pad
+			// -> size 16, align 4; field sizes = 1 + 8 + 1 = 10, padding = 16 - 10 = 6.
+			name: "rule_12_11/struct_nested_padding_not_recounted",
+			src: "struct Inner {\n" +
+				"    flag: bool\n" +
+				"    val: i32\n" +
+				"}\n" +
+				"\n" +
+				"struct Outer {\n" +
+				"    head: u8\n" +
+				"    inner: Inner\n" +
+				"    tail: u8\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Inner: size 8, alignment 4, padding 3\n" +
+				"a.chi:2:5:   field flag: offset 0, size 1\n" +
+				"a.chi:3:5:   field val: offset 4, size 4\n" +
+				"a.chi:6:8: struct Outer: size 16, alignment 4, padding 6\n" +
+				"a.chi:7:5:   field head: offset 0, size 1\n" +
+				"a.chi:8:5:   field inner: offset 4, size 8\n" +
+				"a.chi:9:5:   field tail: offset 12, size 1\n",
+		},
+		{
+			// Rule 12.11, 5.5: array fields (zero length and named constant length) and distinct type.
+			// empty: [0]i64 (size 1, align 1) at 0..1; 1 pad;
+			// items: [3]u16 (size 6, align 2) at 2..8;
+			// dist: Meters (distinct f64, size 8, align 8) at 8..16;
+			// tag: u8 (size 1, align 1) at 16..17; 7 trailing pad -> size 24, align 8;
+			// field sizes = 1 + 6 + 8 + 1 = 16, padding = 24 - 16 = 8.
+			name: "rule_12_11/struct_array_distinct_const_length",
+			src: "let count: i64 = 3\n" +
+				"\n" +
+				"type Meters = distinct f64\n" +
+				"\n" +
+				"struct Row {\n" +
+				"    empty: [0]i64\n" +
+				"    items: [count]u16\n" +
+				"    dist: Meters\n" +
+				"    tag: u8\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:5:8: struct Row: size 24, alignment 8, padding 8\n" +
+				"a.chi:6:5:   field empty: offset 0, size 1\n" +
+				"a.chi:7:5:   field items: offset 2, size 6\n" +
+				"a.chi:8:5:   field dist: offset 8, size 8\n" +
+				"a.chi:9:5:   field tag: offset 16, size 1\n",
+		},
+		{
+			// Rule 12.11, 5.5: fields of predeclared value types Option, Result and Handle.
+			// lead: u8 (0..1), 3 pad;
+			// opt: Option[u8] (tag 4 + u8 at 4 -> size 8, align 4) at 4..12, 4 pad;
+			// res: Result[i32, f64] (tag 4 + 4 pad + f64 at 8 -> size 16, align 8) at 16..32;
+			// h: Handle[i64] (size 12, align 4) at 32..44, 4 trailing pad -> size 48, align 8;
+			// field sizes = 1 + 8 + 16 + 12 = 37, padding = 48 - 37 = 11.
+			name: "rule_12_11/struct_option_result_handle",
+			src: "struct Predeclared {\n" +
+				"    lead: u8\n" +
+				"    opt: Option[u8]\n" +
+				"    res: Result[i32, f64]\n" +
+				"    h: Handle[i64]\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Predeclared: size 48, alignment 8, padding 11\n" +
+				"a.chi:2:5:   field lead: offset 0, size 1\n" +
+				"a.chi:3:5:   field opt: offset 4, size 8\n" +
+				"a.chi:4:5:   field res: offset 16, size 16\n" +
+				"a.chi:5:5:   field h: offset 32, size 12\n",
+		},
+		{
+			// Rule 12.11, 5.5: union with payloads of different size and alignment, plus empty case.
+			// Tag 4 bytes; largest payload align = 8 (f64) -> payload offset = 8 for every payload;
+			// largest payload size = 9 ([9]u8); align = max(4, 8) = 8;
+			// size = round_up(8 + 9, 8) = 24; padding = 24 - 4 - 9 = 11.
+			name: "rule_12_11/union_mixed_payloads_and_empty_case",
+			src: "union Packet {\n" +
+				"    Empty\n" +
+				"    Byte(u8)\n" +
+				"    Raw([9]u8)\n" +
+				"    Wide(f64)\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:7: union Packet: size 24, alignment 8, padding 11\n" +
+				"a.chi:2:5:   case Empty: no payload\n" +
+				"a.chi:3:5:   case Byte: offset 8, size 1\n" +
+				"a.chi:4:5:   case Raw: offset 8, size 9\n" +
+				"a.chi:5:5:   case Wide: offset 8, size 8\n",
+		},
+		{
+			// Rule 12.11, 5.5: union where no case has a payload -> size 4, align 4, padding 0.
+			name: "rule_12_11/union_no_payloads",
+			src: "union Color {\n" +
+				"    Red\n" +
+				"    Green\n" +
+				"    Blue\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:7: union Color: size 4, alignment 4, padding 0\n" +
+				"a.chi:2:5:   case Red: no payload\n" +
+				"a.chi:3:5:   case Green: no payload\n" +
+				"a.chi:4:5:   case Blue: no payload\n",
+		},
+		{
+			// Rule 12.11, 5.5: union with a struct payload whose internal padding is not recounted.
+			// Box: tag (0..1), 1 pad, span (2..4) -> size 4, align 2, padding 1.
+			// Item: tag 4, Box at offset 4 (size 4, align 2) -> size 8, align 4, padding 8 - 4 - 4 = 0.
+			name: "rule_12_11/union_struct_payload",
+			src: "struct Box {\n" +
+				"    tag: u8\n" +
+				"    span: i16\n" +
+				"}\n" +
+				"\n" +
+				"union Item {\n" +
+				"    NoneFound\n" +
+				"    Boxed(Box)\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Box: size 4, alignment 2, padding 1\n" +
+				"a.chi:2:5:   field tag: offset 0, size 1\n" +
+				"a.chi:3:5:   field span: offset 2, size 2\n" +
+				"a.chi:6:7: union Item: size 8, alignment 4, padding 0\n" +
+				"a.chi:7:5:   case NoneFound: no payload\n" +
+				"a.chi:8:5:   case Boxed: offset 4, size 4\n",
+		},
+		{
+			// Rule 12.11, 5.11: pool struct with each Pool[T] counted as size 40, alignment 8.
+			// World: tick (0..1), 7 pad, bodies (8..48), active (48..49), 7 pad,
+			// scores (56..96) -> size 96, align 8; field sizes = 1 + 40 + 1 + 40 = 82, padding = 14.
+			name: "rule_12_11/pool_struct",
+			src: "struct Body {\n" +
+				"    id: i32\n" +
+				"}\n" +
+				"\n" +
+				"struct World {\n" +
+				"    tick: u8\n" +
+				"    bodies: Pool[Body]\n" +
+				"    active: bool\n" +
+				"    scores: Pool[i64]\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct Body: size 4, alignment 4, padding 0\n" +
+				"a.chi:2:5:   field id: offset 0, size 4\n" +
+				"a.chi:5:8: struct World: size 96, alignment 8, padding 14\n" +
+				"a.chi:6:5:   field tick: offset 0, size 1\n" +
+				"a.chi:7:5:   field bodies: offset 8, size 40\n" +
+				"a.chi:8:5:   field active: offset 48, size 1\n" +
+				"a.chi:9:5:   field scores: offset 56, size 40\n",
+		},
+		{
+			// Rule 12.11, 12.7: declarations after use, union before and after struct,
+			// copies before, between and after groups, ordered by first line.
+			// Third: tag 4 + u8 at 4 -> size 8, align 4, padding 3.
+			// Second: a: i32 (0..4), t: Third (4..12) -> size 12, align 4, padding 0.
+			// First: tag 4 + Second at 4 (size 12, align 4) -> size 16, align 4, padding 0.
+			name: "rule_12_11/order_with_copies",
+			args: []string{"--layout"},
+			src:  orderTestSrc,
+			want: "a.chi:2:19: copy of 8 bytes\n" +
+				"a.chi:4:7: union First: size 16, alignment 4, padding 0\n" +
+				"a.chi:5:5:   case Wrap: offset 4, size 12\n" +
+				"a.chi:6:5:   case NoneYet: no payload\n" +
+				"a.chi:11:13: copy of 8 bytes\n" +
+				"a.chi:23:8: struct Second: size 12, alignment 4, padding 0\n" +
+				"a.chi:24:5:   field a: offset 0, size 4\n" +
+				"a.chi:25:5:   field t: offset 4, size 8\n" +
+				"a.chi:28:7: union Third: size 8, alignment 4, padding 3\n" +
+				"a.chi:29:5:   case Empty: no payload\n" +
+				"a.chi:30:5:   case Val: offset 4, size 1\n" +
+				"a.chi:35:13: copy of 3 bytes\n",
+		},
+		{
+			// Rule 12.11, 12.10: same program with --checks --layout.
+			name: "rule_12_11/order_with_checks_then_layout",
+			args: []string{"--checks", "--layout"},
+			src:  orderTestSrc,
+			want: orderWithChecksWant,
+		},
+		{
+			// Rule 12.11, 12.10: same program with --layout --checks.
+			name: "rule_12_11/order_with_layout_then_checks",
+			args: []string{"--layout", "--checks"},
+			src:  orderTestSrc,
+			want: orderWithChecksWant,
+		},
+		{
+			// Rule 12.11, 12.7: uncalled functions and unused types still count.
+			name: "rule_12_11/unused_types_and_uncalled_fn",
+			src: "struct NeverUsed {\n" +
+				"    a: u8\n" +
+				"    b: u16\n" +
+				"}\n" +
+				"\n" +
+				"union AlsoUnused {\n" +
+				"    Only\n" +
+				"}\n" +
+				"\n" +
+				"fn uncalled() -> [2]i32 {\n" +
+				"    let x: [2]i32 = [1, 2]\n" +
+				"    return copy(x)\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:1:8: struct NeverUsed: size 4, alignment 2, padding 1\n" +
+				"a.chi:2:5:   field a: offset 0, size 1\n" +
+				"a.chi:3:5:   field b: offset 2, size 2\n" +
+				"a.chi:6:7: union AlsoUnused: size 4, alignment 4, padding 0\n" +
+				"a.chi:7:5:   case Only: no payload\n" +
+				"a.chi:12:12: copy of 8 bytes\n",
+		},
+		{
+			// Rule 12.11: no struct, no union, no column array -> empty stdout,
+			// even when Option and Result are used.
+			name: "rule_12_11/no_declared_types_with_option_result",
+			src: "fn main() {\n" +
+				"    let o: Option[i64] = Some(1)\n" +
+				"    let r: Result[i32, u8] = Ok(2)\n" +
+				"    match o {\n" +
+				"        Some(n) {\n" +
+				"            print(n)\n" +
+				"        }\n" +
+				"        None {}\n" +
+				"    }\n" +
+				"    match r {\n" +
+				"        Ok(k) {\n" +
+				"            print(k)\n" +
+				"        }\n" +
+				"        Err(e) {\n" +
+				"            print(e)\n" +
+				"        }\n" +
+				"    }\n" +
+				"}\n",
+			want: "",
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), tc.src)
+			flags := tc.args
+			if len(flags) == 0 {
+				flags = []string{"--layout"}
+			}
+			cmdArgs := append([]string{"check"}, append(flags, "a.chi")...)
+			res := runner.execCmd(dir, runner.bin, cmdArgs...)
+			if err := runner.checkExecOK(res, 0, strings.Join(cmdArgs, " "), nil); err != nil {
+				t.Fatal(err)
+			}
+			if res.stdout != tc.want {
+				t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, tc.want)
+			}
+			if res.stderr != "" {
+				t.Fatalf("stderr = %q, want none", res.stderr)
+			}
+		})
+	}
+
+	// Rule 12.11, 12.7: a program with a compile error writes nothing to stdout and exits 1.
+	t.Run("rule_12_11/compile_error_no_stdout", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		src := "struct Valid {\n" +
+			"    x: i32\n" +
+			"}\n" +
+			"\n" +
+			"fn main() {\n" +
+			"    let n: i32 = true\n" +
+			"}\n"
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), src)
+		res := runner.execCmd(dir, runner.bin, "check", "--layout", "a.chi")
+		if err := runner.checkExecOK(res, 1, "check --layout", nil); err != nil {
+			t.Fatal(err)
+		}
+		if res.stdout != "" {
+			t.Fatalf("stdout = %q, want empty", res.stdout)
+		}
+		if err := checkCompileErrorDiagnostic(res.stderr, "error[E4001] a.chi:6:18:", false); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	// Rule 12.2: --layout with build, run, fmt, and repeated options are usage errors (exit 2).
+	const minimalValid = "fn main() {}\n"
+	usageCases := []struct {
+		name string
+		args []string
+	}{
+		{"rule_12_2/build_layout", []string{"build", "--layout", "a.chi"}},
+		{"rule_12_2/run_layout", []string{"run", "--layout", "a.chi"}},
+		{"rule_12_2/fmt_layout", []string{"fmt", "--layout", "a.chi"}},
+		{"rule_12_2/repeated_layout", []string{"check", "--layout", "--layout", "a.chi"}},
+		{"rule_12_2/repeated_checks_with_layout", []string{"check", "--checks", "--layout", "--checks", "a.chi"}},
+	}
+	for _, tc := range usageCases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), minimalValid)
+			res := runner.execCmd(dir, runner.bin, tc.args...)
+			if err := runner.checkExecOK(res, 2, strings.Join(tc.args, " "), nil); err != nil {
+				t.Fatal(err)
+			}
+			if res.stdout != "" {
+				t.Fatalf("stdout = %q, want empty", res.stdout)
+			}
+		})
+	}
+}
+
+const orderTestSrc = "let base: [2]i32 = [1, 2]\n" +
+	"let dup: [2]i32 = copy(base)\n" +
+	"\n" +
+	"union First {\n" +
+	"    Wrap(Second)\n" +
+	"    NoneYet\n" +
+	"}\n" +
+	"\n" +
+	"fn main() {\n" +
+	"    let x: [2]i32 = [1, 2]\n" +
+	"    let y = copy(x)\n" +
+	"    let k = clock_ns() % 2\n" +
+	"    let f = First.Wrap(Second{a: y[k], t: Third.Empty})\n" +
+	"    match f {\n" +
+	"        First.Wrap(s) {\n" +
+	"            print(s.a)\n" +
+	"        }\n" +
+	"        First.NoneYet {}\n" +
+	"    }\n" +
+	"    print(dup[0])\n" +
+	"}\n" +
+	"\n" +
+	"struct Second {\n" +
+	"    a: i32\n" +
+	"    t: Third\n" +
+	"}\n" +
+	"\n" +
+	"union Third {\n" +
+	"    Empty\n" +
+	"    Val(u8)\n" +
+	"}\n" +
+	"\n" +
+	"fn after(n: i32) -> i32 {\n" +
+	"    let z: [3]u8 = [1, 2, 3]\n" +
+	"    let w = copy(z)\n" +
+	"    return n + i32(w[0])\n" +
+	"}\n"
+
+const orderWithChecksWant = "a.chi:2:19: copy of 8 bytes\n" +
+	"a.chi:4:7: union First: size 16, alignment 4, padding 0\n" +
+	"a.chi:5:5:   case Wrap: offset 4, size 12\n" +
+	"a.chi:6:5:   case NoneYet: no payload\n" +
+	"a.chi:11:13: copy of 8 bytes\n" +
+	"a.chi:13:35: bounds check\n" +
+	"a.chi:23:8: struct Second: size 12, alignment 4, padding 0\n" +
+	"a.chi:24:5:   field a: offset 0, size 4\n" +
+	"a.chi:25:5:   field t: offset 4, size 8\n" +
+	"a.chi:28:7: union Third: size 8, alignment 4, padding 3\n" +
+	"a.chi:29:5:   case Empty: no payload\n" +
+	"a.chi:30:5:   case Val: offset 4, size 1\n" +
+	"a.chi:35:13: copy of 3 bytes\n" +
+	"a.chi:36:14: overflow check\n"
+
+// setupLayoutColumnsTest builds the compiler for column array layout tests.
+// It skips until compiler/conformance.txt lists a program below v0.0.5/21/,
+// unless CHIDOLI_ALL=1 is set.
+func setupLayoutColumnsTest(t *testing.T) (testRunner, bool) {
+	t.Helper()
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	requireImplDir(t, "compiler", cmdDir)
+
+	allTests, err := discoverTests(testVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+
+	listed := anySectionTestListed(allTests, required, []string{"v0.0.5"}, "21")
+	runAll := os.Getenv("CHIDOLI_ALL") == "1"
+	if !listed && !runAll {
+		t.Skipf("no test of v0.0.5/21/ listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	}
+
+	bin := buildImpl(t, cmdDir, "chidoli")
+	return testRunner{kind: implCompiler, bin: bin, timeout: processTimeout}, listed
+}
+
+// TestCompilerLayoutListColumns checks rule 12.11 (and 21.1, 21.2, 22.2) on the
+// exact standard output of `chidoli check --layout` for column array types.
+func TestCompilerLayoutListColumns(t *testing.T) {
+	runner, listed := setupLayoutColumnsTest(t)
+
+	cases := []struct {
+		name string
+		args []string // flags before "a.chi"; default ["--layout"]
+		src  string
+		want string
+	}{
+		{
+			// Rule 12.11: the example of 12.11.
+			// Tile: kind (0..1), 3 pad, height (4..8) -> size 8, align 4, padding 3.
+			// Shape: tag 4, 4 pad, Circle (8..16) -> size 16, align 8, padding 4.
+			// soa [3]Tile: kind [3]u8 (0..3), 1 pad, height [3]f32 (4..16) -> size 16, align 4, padding 1.
+			name: "rule_12_11/spec_example",
+			src: "struct Tile {\n" +
+				"    kind: u8\n" +
+				"    height: f32\n" +
+				"}\n" +
+				"\n" +
+				"union Shape {\n" +
+				"    Circle(f64)\n" +
+				"    Nothing\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let tiles: soa [3]Tile = zeroed()\n" +
+				"    print(tiles.len)\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Tile: size 8, alignment 4, padding 3\n" +
+				"a.chi:2:5:   field kind: offset 0, size 1\n" +
+				"a.chi:3:5:   field height: offset 4, size 4\n" +
+				"a.chi:6:7: union Shape: size 16, alignment 8, padding 4\n" +
+				"a.chi:7:5:   case Circle: offset 8, size 8\n" +
+				"a.chi:8:5:   case Nothing: no payload\n" +
+				"a.chi:12:16: soa [3]Tile: size 16, alignment 4, padding 1\n" +
+				"a.chi:12:16:   column kind: offset 0, size 3\n" +
+				"a.chi:12:16:   column height: offset 4, size 12\n",
+		},
+		{
+			// Rule 12.11, 21.2: length 0 and named constant length (written decimal),
+			// with padding between columns and at the end.
+			// Row: tag (0..1), 3 pad, val (4..8), tail (8..9), 3 pad -> size 12, align 4, padding 6.
+			// soa [0]Row: three [0]F columns (size 1, align 1 each) -> size 3, align 1, padding 0.
+			// soa [3]Row: tag [3]u8 (0..3), 1 pad, val [3]i32 (4..16), tail [3]u8 (16..19),
+			// 1 trailing pad -> size 20, align 4; columns sum to 18, padding = 2.
+			name: "rule_12_11/soa_length_zero_and_const_padding",
+			src: "let count: i64 = 3\n" +
+				"\n" +
+				"struct Row {\n" +
+				"    tag: u8\n" +
+				"    val: i32\n" +
+				"    tail: u8\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let empty: soa [0]Row = zeroed()\n" +
+				"    let rows: soa [count]Row = zeroed()\n" +
+				"    print(empty.len + rows.len)\n" +
+				"}\n",
+			want: "a.chi:3:8: struct Row: size 12, alignment 4, padding 6\n" +
+				"a.chi:4:5:   field tag: offset 0, size 1\n" +
+				"a.chi:5:5:   field val: offset 4, size 4\n" +
+				"a.chi:6:5:   field tail: offset 8, size 1\n" +
+				"a.chi:10:16: soa [0]Row: size 3, alignment 1, padding 0\n" +
+				"a.chi:10:16:   column tag: offset 0, size 1\n" +
+				"a.chi:10:16:   column val: offset 1, size 1\n" +
+				"a.chi:10:16:   column tail: offset 2, size 1\n" +
+				"a.chi:11:15: soa [3]Row: size 20, alignment 4, padding 2\n" +
+				"a.chi:11:15:   column tag: offset 0, size 3\n" +
+				"a.chi:11:15:   column val: offset 4, size 12\n" +
+				"a.chi:11:15:   column tail: offset 16, size 3\n",
+		},
+		{
+			// Rule 12.11, 21.2: columns that are a struct with padding, an array, a vector and a union.
+			// Padded: a (0..1), 1 pad, b (2..4) -> size 4, align 2, padding 1.
+			// Kind: tag 4, 4 pad, Num (8..16) -> size 16, align 8, padding 4.
+			// Entry: lead (0..1), 1 pad, sub (2..6), arr (6..9), 3 pad, pos (12..20), 4 pad,
+			// kind (24..40) -> size 40, align 8; field sizes = 1+4+3+8+16 = 32, padding = 8.
+			// soa [3]Entry: lead [3]u8 (0..3), 1 pad, sub [3]Padded (4..16, align 2),
+			// arr [3][3]u8 (16..25, align 1), 3 pad, pos [3]Vec2 (28..52, align 4), 4 pad,
+			// kind [3]Kind (56..104, align 8) -> size 104, align 8;
+			// column sizes = 3+12+9+24+48 = 96, padding = 104 - 96 = 8.
+			name: "rule_12_11/soa_composite_columns",
+			src: "struct Padded {\n" +
+				"    a: u8\n" +
+				"    b: i16\n" +
+				"}\n" +
+				"\n" +
+				"union Kind {\n" +
+				"    Empty\n" +
+				"    Num(f64)\n" +
+				"}\n" +
+				"\n" +
+				"struct Entry {\n" +
+				"    lead: u8\n" +
+				"    sub: Padded\n" +
+				"    arr: [3]u8\n" +
+				"    pos: Vec2\n" +
+				"    kind: Kind\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let es: soa [3]Entry = zeroed()\n" +
+				"    print(es.len)\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Padded: size 4, alignment 2, padding 1\n" +
+				"a.chi:2:5:   field a: offset 0, size 1\n" +
+				"a.chi:3:5:   field b: offset 2, size 2\n" +
+				"a.chi:6:7: union Kind: size 16, alignment 8, padding 4\n" +
+				"a.chi:7:5:   case Empty: no payload\n" +
+				"a.chi:8:5:   case Num: offset 8, size 8\n" +
+				"a.chi:11:8: struct Entry: size 40, alignment 8, padding 8\n" +
+				"a.chi:12:5:   field lead: offset 0, size 1\n" +
+				"a.chi:13:5:   field sub: offset 2, size 4\n" +
+				"a.chi:14:5:   field arr: offset 6, size 3\n" +
+				"a.chi:15:5:   field pos: offset 12, size 8\n" +
+				"a.chi:16:5:   field kind: offset 24, size 16\n" +
+				"a.chi:20:13: soa [3]Entry: size 104, alignment 8, padding 8\n" +
+				"a.chi:20:13:   column lead: offset 0, size 3\n" +
+				"a.chi:20:13:   column sub: offset 4, size 12\n" +
+				"a.chi:20:13:   column arr: offset 16, size 9\n" +
+				"a.chi:20:13:   column pos: offset 28, size 24\n" +
+				"a.chi:20:13:   column kind: offset 56, size 48\n",
+		},
+		{
+			// Rule 12.11, 5.8, 21.1: same column array type written twice (with alias length four == 4)
+			// is listed once at the first `soa`, including in an uncalled function's parameter or result;
+			// two lengths of one struct are two distinct types.
+			// Pair: x (0..1), 3 pad, y (4..8) -> size 8, align 4, padding 3.
+			// soa [4]Pair: x [4]u8 (0..4), y [4]i32 (4..20) -> size 20, align 4, padding 0.
+			// soa [2]Pair: x [2]u8 (0..2), 2 pad, y [2]i32 (4..12) -> size 12, align 4, padding 2.
+			name: "rule_12_11/soa_dedup_param_result_alias_two_lengths",
+			src: "let four: i64 = 4\n" +
+				"\n" +
+				"struct Pair {\n" +
+				"    x: u8\n" +
+				"    y: i32\n" +
+				"}\n" +
+				"\n" +
+				"fn unused(a: ref soa [four]Pair) -> soa [4]Pair {\n" +
+				"    return copy(a)\n" +
+				"}\n" +
+				"\n" +
+				"fn make_two() -> soa [2]Pair {\n" +
+				"    let out: soa [2]Pair = zeroed()\n" +
+				"    return copy(out)\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let p: soa [4]Pair = zeroed()\n" +
+				"    let q: soa [2]Pair = make_two()\n" +
+				"    print(p.len + q.len)\n" +
+				"}\n",
+			want: "a.chi:3:8: struct Pair: size 8, alignment 4, padding 3\n" +
+				"a.chi:4:5:   field x: offset 0, size 1\n" +
+				"a.chi:5:5:   field y: offset 4, size 4\n" +
+				"a.chi:8:18: soa [4]Pair: size 20, alignment 4, padding 0\n" +
+				"a.chi:8:18:   column x: offset 0, size 4\n" +
+				"a.chi:8:18:   column y: offset 4, size 16\n" +
+				"a.chi:9:12: copy of 20 bytes\n" +
+				"a.chi:12:18: soa [2]Pair: size 12, alignment 4, padding 2\n" +
+				"a.chi:12:18:   column x: offset 0, size 2\n" +
+				"a.chi:12:18:   column y: offset 4, size 8\n" +
+				"a.chi:14:12: copy of 12 bytes\n",
+		},
+		{
+			// Rule 12.11: first `soa` in a struct field; struct group (6:8) precedes soa group (7:12),
+			// and the second mention in main is not listed again.
+			// Cell: a (0..1), 1 pad, b (2..4) -> size 4, align 2, padding 1.
+			// soa [4]Cell: a [4]u8 (0..4), b [4]i16 (4..12) -> size 12, align 2, padding 0.
+			// Grid: cells (0..12) -> size 12, align 2, padding 0.
+			name: "rule_12_11/soa_first_in_struct_field",
+			src: "struct Cell {\n" +
+				"    a: u8\n" +
+				"    b: i16\n" +
+				"}\n" +
+				"\n" +
+				"struct Grid {\n" +
+				"    cells: soa [4]Cell\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let c: soa [4]Cell = zeroed()\n" +
+				"    print(c.len)\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Cell: size 4, alignment 2, padding 1\n" +
+				"a.chi:2:5:   field a: offset 0, size 1\n" +
+				"a.chi:3:5:   field b: offset 2, size 2\n" +
+				"a.chi:6:8: struct Grid: size 12, alignment 2, padding 0\n" +
+				"a.chi:7:5:   field cells: offset 0, size 12\n" +
+				"a.chi:7:12: soa [4]Cell: size 12, alignment 2, padding 0\n" +
+				"a.chi:7:12:   column a: offset 0, size 4\n" +
+				"a.chi:7:12:   column b: offset 4, size 8\n",
+		},
+		{
+			// Rule 12.11, 22.2: soa [4]Vec2 in a program that declares no struct.
+			// Vec2 has x: f32, y: f32 -> column x [4]f32 (0..16), column y [4]f32 (16..32),
+			// size 32, align 4, padding 0.
+			name: "rule_12_11/soa_predeclared_vec2_no_struct",
+			src: "fn main() {\n" +
+				"    let pts: soa [4]Vec2 = zeroed()\n" +
+				"    print(pts.len)\n" +
+				"}\n",
+			want: "a.chi:2:14: soa [4]Vec2: size 32, alignment 4, padding 0\n" +
+				"a.chi:2:14:   column x: offset 0, size 16\n" +
+				"a.chi:2:14:   column y: offset 16, size 16\n",
+		},
+		{
+			// Rule 12.11, 22.2: no struct, no union, no column array -> empty stdout,
+			// even when a predeclared vector type (Vec2) is used.
+			name: "rule_12_11/no_declared_types_with_vec2",
+			src: "fn main() {\n" +
+				"    let v = Vec2{x: 1.0, y: 2.0}\n" +
+				"    print(v.x)\n" +
+				"}\n",
+			want: "",
+		},
+		{
+			// Rule 12.11, 21.2: a column array inside an array type, and one that is a column of another.
+			// Dot: v (0..2) -> size 2, align 2. soa [2]Dot: v [2]u16 (0..4) -> size 4, align 2.
+			// Strip: dots (0..4), id (4..5), 1 trailing pad -> size 6, align 2, padding 1.
+			// soa [3]Strip: dots [3]soa [2]Dot (0..12), id [3]u8 (12..15), 1 trailing pad
+			// -> size 16, align 2, padding 1.
+			name: "rule_12_11/soa_nested",
+			src: "struct Dot {\n" +
+				"    v: u16\n" +
+				"}\n" +
+				"\n" +
+				"struct Strip {\n" +
+				"    dots: soa [2]Dot\n" +
+				"    id: u8\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let strips: [2]soa [3]Strip = zeroed()\n" +
+				"    print(strips.len)\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Dot: size 2, alignment 2, padding 0\n" +
+				"a.chi:2:5:   field v: offset 0, size 2\n" +
+				"a.chi:5:8: struct Strip: size 6, alignment 2, padding 1\n" +
+				"a.chi:6:5:   field dots: offset 0, size 4\n" +
+				"a.chi:7:5:   field id: offset 4, size 1\n" +
+				"a.chi:6:11: soa [2]Dot: size 4, alignment 2, padding 0\n" +
+				"a.chi:6:11:   column v: offset 0, size 4\n" +
+				"a.chi:11:20: soa [3]Strip: size 16, alignment 2, padding 1\n" +
+				"a.chi:11:20:   column dots: offset 0, size 12\n" +
+				"a.chi:11:20:   column id: offset 12, size 3\n",
+		},
+		{
+			// Rule 12.11: a column slice type `soa []T` alone gives no group.
+			name: "rule_12_11/soa_slice_alone_no_group",
+			src: "fn touch(pts: ref soa []Vec2) -> i64 {\n" +
+				"    return pts.len\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    arena a(64) {\n" +
+				"        let pts: soa []Vec2 = alloc_zeroed(mut a, 2)\n" +
+				"        print(touch(pts))\n" +
+				"    }\n" +
+				"}\n",
+			want: "",
+		},
+		{
+			// Rule 12.11, 12.7, 12.10: column array between other groups, copies and checks.
+			// First: a (0..1), 3 pad, b (4..8) -> size 8, align 4, padding 3.
+			// soa [2]First: a [2]u8 (0..2), 2 pad, b [2]i32 (4..12) -> size 12, align 4, padding 2.
+			// Last: v (0..8) -> size 8, align 8, padding 0.
+			name: "rule_12_11/soa_order_with_groups_copies_checks",
+			args: []string{"--layout", "--checks"},
+			src: "struct First {\n" +
+				"    a: u8\n" +
+				"    b: i32\n" +
+				"}\n" +
+				"\n" +
+				"fn middle(k: i64) -> i64 {\n" +
+				"    let xs: soa [2]First = zeroed()\n" +
+				"    let ys = copy(xs)\n" +
+				"    return i64(ys[k].a)\n" +
+				"}\n" +
+				"\n" +
+				"struct Last {\n" +
+				"    v: i64\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let x = middle(0)\n" +
+				"    print(x)\n" +
+				"}\n",
+			want: "a.chi:1:8: struct First: size 8, alignment 4, padding 3\n" +
+				"a.chi:2:5:   field a: offset 0, size 1\n" +
+				"a.chi:3:5:   field b: offset 4, size 4\n" +
+				"a.chi:7:13: soa [2]First: size 12, alignment 4, padding 2\n" +
+				"a.chi:7:13:   column a: offset 0, size 2\n" +
+				"a.chi:7:13:   column b: offset 4, size 8\n" +
+				"a.chi:8:14: copy of 12 bytes\n" +
+				"a.chi:9:18: bounds check\n" +
+				"a.chi:12:8: struct Last: size 8, alignment 8, padding 0\n" +
+				"a.chi:13:5:   field v: offset 0, size 8\n",
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "a.chi"), tc.src)
+			flags := tc.args
+			if len(flags) == 0 {
+				flags = []string{"--layout"}
+			}
+			cmdArgs := append([]string{"check"}, append(flags, "a.chi")...)
+			res := runner.execCmd(dir, runner.bin, cmdArgs...)
+			failListed(t, listed, runner.checkExecOK(res, 0, strings.Join(cmdArgs, " "), &tc.want))
+			if res.stderr != "" {
+				failListed(t, listed, errors.New(formatFailure("expected empty stderr", res, &tc.want)))
+			}
+			if res.stdout != tc.want {
+				failListed(t, listed, errors.New(formatFailure("stdout mismatch", res, &tc.want)))
+			}
+		})
+	}
+}
