@@ -1,15 +1,22 @@
-// rule: 18.1, 18.3, 21.3
-// expect: stop R0201 line 14 column 13
+// rule: 18.1, 18.3, 18.5, 21.3
+// expect: stop R0201 line 21 column 13
 // stdout:
-// 0
+// 1000
+// 9
 // end
+extern "abs" fn absolute(x: i32) -> i32
+
 struct P {
-    x: i64
+    t: i64
+    a: i32
 }
 
 fn main() {
     var ps: soa [2]P = zeroed()
-    ps[0].x = clock_ns()
-    print(ps[0].x)
-    print(ps[2].x)
+    ps[0].t = clock_ns()
+    ps[1].t = clock_ns()
+    ps[1].a = absolute(-9)
+    print(ps[1].t)
+    print(ps[1].a)
+    print(ps[2].t)
 }

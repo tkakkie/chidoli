@@ -1,12 +1,18 @@
-// rule: 18.1, 21.1, 22.2
+// rule: 18.1, 18.2, 18.5, 21.1, 22.2
 // expect: run
 // stdout:
-// 0
+// 1000
+// 2000
+// 7
+// 11
 // 2
-// 0
+// 10
 // end
+extern "abs" fn absolute(x: i32) -> i32
+
 struct P {
     t: i64
+    a: i32
     v: Vec2
 }
 
@@ -15,9 +21,13 @@ fn main() {
         var ps: soa []P = alloc_zeroed(mut a, 3)
         for i in 0..ps.len {
             ps[i].t = clock_ns()
-            ps[i].v = Vec2{x: f32(i), y: f32(ps[i].t % 100)}
+            ps[i].a = absolute(i32(-3 - i * 4))
+            ps[i].v = Vec2{x: f32(i), y: f32(ps[i].t / 200)}
         }
-        print(ps[0].t)
+        print(ps[1].t)
+        print(ps[2].t)
+        print(ps[1].a)
+        print(ps[2].a)
         print(ps[2].v.x)
         print(ps[2].v.y)
     }

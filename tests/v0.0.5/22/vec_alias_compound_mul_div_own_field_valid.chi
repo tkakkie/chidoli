@@ -1,4 +1,4 @@
-// rule: 22.3, 22.6
+// rule: 22.2, 22.3, 21.3
 // expect: run
 // stdout:
 // 4

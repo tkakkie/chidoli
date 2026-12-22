@@ -192,4 +192,32 @@ func TestCompilerChecksList(t *testing.T) {
 			}
 		})
 	}
+
+	// Rule 12.10, 21.1: 0..os.len proves os[i], 0..n does not; nested soa [3]Inner is proved in both.
+	t.Run("rule_12_10/soa_slice_len_var_and_nested", func(t *testing.T) {
+		t.Parallel()
+		const rel = "v0.0.5/12/checks_soa_slice_len_var_and_nested_valid.chi"
+		res := runner.execCmd("", runner.bin, "check", "--checks", rel)
+		if err := runner.checkExecOK(res, 0, "check --checks", nil); err != nil {
+			t.Fatal(err)
+		}
+		want := rel + ":18:11: bounds check\n" +
+			rel + ":19:11: bounds check\n" +
+			rel + ":20:11: bounds check\n" +
+			rel + ":21:11: bounds check\n" +
+			rel + ":22:11: bounds check\n" +
+			rel + ":23:11: bounds check\n" +
+			rel + ":27:25: overflow check\n" +
+			rel + ":27:30: overflow check\n" +
+			rel + ":33:27: bounds check\n" +
+			rel + ":34:25: overflow check\n" +
+			rel + ":34:30: overflow check\n" +
+			rel + ":34:34: bounds check\n"
+		if res.stdout != want {
+			t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, want)
+		}
+		if res.stderr != "" {
+			t.Fatalf("stderr = %q, want none", res.stderr)
+		}
+	})
 }

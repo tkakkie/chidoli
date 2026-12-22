@@ -1,9 +1,7 @@
 // rule: 21.2, 11.3
-// expect: stop R0401 line 20 column 5
+// expect: stop R0401 line 16 column 16
 // stdout:
-// 0
-// 10000
-// 20000
+// 7
 // end
 struct P {
     a: u8
@@ -11,15 +9,16 @@ struct P {
     c: u8
 }
 
-fn rec(n: i64) {
+fn down(n: i64) -> i64 {
     var ps: soa [100]P = zeroed()
-    ps[0].b = n
-    if n % 10000 == 0 {
-        print(n)
+    ps[0].b = 7
+    if n > 0 {
+        return down(n - 1)
     }
-    rec(n + 1)
+    return ps[0].b
 }
 
 fn main() {
-    rec(0)
+    print(down(28326))
+    print(down(28327))
 }

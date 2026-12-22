@@ -1,8 +1,8 @@
 // rule: 12.10, 21.1
 // expect: run
 // stdout:
-// 12
-// 12
+// 123456
+// 123456
 // end
 struct Inner {
     x: i32
@@ -14,18 +14,24 @@ struct Outer {
 
 fn main() {
     arena a(256) {
-        let os: soa []Outer = alloc_filled(mut a, 2, Outer{inners: filled(Inner{x: 2})})
+        var os: soa []Outer = alloc_zeroed(mut a, 2)
+        os[0].inners[0].x = 1
+        os[0].inners[1].x = 2
+        os[0].inners[2].x = 3
+        os[1].inners[0].x = 4
+        os[1].inners[1].x = 5
+        os[1].inners[2].x = 6
         var s1: i32 = 0
         for i in 0..os.len {
             for j in 0..os[i].inners.len {
-                s1 += os[i].inners[j].x
+                s1 = s1 * 10 + os[i].inners[j].x
             }
         }
         let n = os.len
         var s2: i32 = 0
         for i in 0..n {
             for j in 0..os[i].inners.len {
-                s2 += os[i].inners[j].x
+                s2 = s2 * 10 + os[i].inners[j].x
             }
         }
         print(s1)

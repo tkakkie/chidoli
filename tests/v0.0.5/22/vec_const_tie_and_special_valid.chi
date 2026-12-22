@@ -3,21 +3,28 @@
 // stdout:
 // true
 // true
+// true
+// true
 // inf
 // nan
 // -0
 // -inf
 // end
 let c: Vec2 = Vec2{x: 16777216.0, y: 16777218.0} + Vec2{x: 1.0, y: 1.0}
+let c2: Vec2 = (Vec2{x: 16777216.0, y: 16777218.0} + Vec2{x: 1.0, y: 1.0}) + Vec2{x: 1.0, y: 1.0}
 let g: Vec3 = Vec3{x: 1.0, y: 0.0, z: -0.0} / 0.0
 let nz: Vec2 = Vec2{x: -0.0, y: 0.0} * 2.0
 
 fn main() {
-    let a = Vec2{x: 16777216.0, y: 16777218.0}
-    let b = Vec2{x: 1.0, y: 1.0}
+    let one = f32(clock_ns() + 1)
+    let a = Vec2{x: 16777216.0 * one, y: 16777218.0 * one}
+    let b = Vec2{x: one, y: one}
     let r = a + b
+    let r2 = r + b
     print(c.x == r.x and c.x == 16777216.0)
     print(c.y == r.y and c.y == 16777220.0)
+    print(c2.x == r2.x and c2.x == 16777216.0)
+    print(c2.y == r2.y and c2.y == 16777220.0)
     print(g.x)
     print(g.y)
     print(nz.x)

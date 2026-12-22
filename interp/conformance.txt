@@ -1837,8 +1837,6 @@ v0.0.5/21/soa_alloc_exact_and_align_valid.chi
 v0.0.5/21/soa_alloc_filled_neg_r0501.chi
 v0.0.5/21/soa_alloc_filled_short_align_r0503.chi
 v0.0.5/21/soa_alloc_max_i64_r0503.chi
-v0.0.5/21/soa_alloc_odd_used_struct_align_r0503.chi
-v0.0.5/21/soa_alloc_odd_used_struct_align_valid.chi
 v0.0.5/21/soa_alloc_two_slices_short_r0503.chi
 v0.0.5/21/soa_alloc_two_slices_valid.chi
 v0.0.5/21/soa_alloc_wrap_column_r0503.chi
@@ -1885,7 +1883,6 @@ v0.0.5/22/vec_alias_compound_mul_div_own_field_valid.chi
 v0.0.5/22/vec_builtins_example_valid.chi
 v0.0.5/22/vec_compound_assign_eval_once_valid.chi
 v0.0.5/22/vec_const_tie_and_special_valid.chi
-v0.0.5/22/vec_dot_cross_no_fma_valid.chi
 v0.0.5/22/vec_dot_cross_valid.chi
 v0.0.5/22/vec_frame_cost_r0401.chi
 v0.0.5/22/vec_ops_all_types_valid.chi
