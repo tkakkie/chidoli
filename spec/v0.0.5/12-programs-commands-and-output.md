@@ -10,7 +10,7 @@ with code **0**. Later calls of `main` are ordinary.
 | --- | --- |
 | `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4). `--no-cache` builds without stored results (12.9) |
 | `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache] [--record <file>] [--replay <file>]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code. `--record` and `--replay` are in section 18 |
-| `chidoli check [--checks] <file.chi>` | Reports the compile errors that `build` would, or lists the copies (12.7), with `--checks` also the checks that remain (12.10). Builds nothing |
+| `chidoli check [--checks] [--layout] <file.chi>` | Reports the compile errors that `build` would, or lists the copies (12.7), with `--checks` also the checks that remain (12.10) and with `--layout` also the layout of types (12.11). Builds nothing |
 | `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
 
 A `<file.chi>` path whose last component is not one or more characters
@@ -311,3 +311,62 @@ fn main() {
 ```
 
 Rejected: `chidoli build --checks a.chi` (a usage error, 12.2).
+
+**12.11** Layout. `chidoli check --layout` lists, besides the copies of 12.7 and with `--checks` the checks of
+12.10, the layout (5.5, 21.2) of every struct and every union that the program declares, and of every column array
+type `soa [N]T` that it names, in any position. For each type there is a line for the type and then one for each of its fields,
+cases or columns, in the order of the declaration:
+
+```text
+<path>:<line>:<column>: struct <name>: size <n>, alignment <n>, padding <n>
+<path>:<line>:<column>:   field <name>: offset <n>, size <n>
+<path>:<line>:<column>: union <name>: size <n>, alignment <n>, padding <n>
+<path>:<line>:<column>:   case <name>: offset <n>, size <n>
+<path>:<line>:<column>:   case <name>: no payload
+<path>:<line>:<column>: soa [<N>]<name>: size <n>, alignment <n>, padding <n>
+<path>:<line>:<column>:   column <name>: offset <n>, size <n>
+```
+
+- The position of a struct, a union, a field or a case is that of its name in the declaration. That of a column
+  array type and of all its columns is the word `soa` where the file names the type first; the same type (5.8) is listed once. `<N>` is
+  its length as a decimal number and `<name>` the name of `T`.
+- Offsets and sizes are in bytes, `<path>` is as in 13.1. The offset of a payload is counted from the start of the union.
+- The padding is the size of the type without the sizes of its fields or columns, for a union without the 4 bytes of the tag and
+  the size of the largest payload, 0 if no case has one. Padding inside the type of a field is not counted again.
+- In a struct that holds pools, a pool counts with the size 40 and the alignment 8 (5.11).
+
+The lines of one type stand together. These groups, and the lines of 12.7 and 12.10, are in the order of the position of their first line.
+Predeclared types, `Option` and `Result` have no group of their own, and a program without errors that declares no such type has no such lines.
+
+Accepted, `chidoli check --layout a.chi` writes the lines after the program:
+
+```text
+struct Tile {
+    kind: u8
+    height: f32
+}
+
+union Shape {
+    Circle(f64)
+    Nothing
+}
+
+fn main() {
+    let tiles: soa [3]Tile = zeroed()
+    print(tiles.len)
+}
+```
+
+```text
+a.chi:1:8: struct Tile: size 8, alignment 4, padding 3
+a.chi:2:5:   field kind: offset 0, size 1
+a.chi:3:5:   field height: offset 4, size 4
+a.chi:6:7: union Shape: size 16, alignment 8, padding 4
+a.chi:7:5:   case Circle: offset 8, size 8
+a.chi:8:5:   case Nothing: no payload
+a.chi:12:16: soa [3]Tile: size 16, alignment 4, padding 1
+a.chi:12:16:   column kind: offset 0, size 3
+a.chi:12:16:   column height: offset 4, size 12
+```
+
+Rejected: `chidoli build --layout a.chi` (a usage error, 12.2).
