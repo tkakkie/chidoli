@@ -753,7 +753,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"float_literal", "fn main() {\n    let x: i32 = 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
 		{"neg_float_with_space", "fn main() {\n    let x: i32 = - 1.0\n}\n", expectedError{code: "E4001", line: 2, column: 18}, helpNotDue},
 		{"soa_newline_e4001", "fn main() {\n    let a: soa\n        [2]P = b\n}\n", expectedError{code: "E4001", line: 3, column: 16}, helpUnclassified},
-		{"soa_newline_e4020", "fn main() {\n    let a: soa\n        [2]i32 = zeroed()\n}\n", expectedError{code: "E4020", line: 2, column: 12}, helpUnclassified},
+		{"soa_newline_e4020", "fn main() {\n    let a: Option[soa\n        []Tile] = None\n}\n", expectedError{code: "E4020", line: 2, column: 19}, helpUnclassified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
