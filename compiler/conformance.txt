@@ -1677,6 +1677,8 @@ v0.0.5/08/pool_insert_overlap_e5009.chi
 v0.0.5/08/pool_loop_call_e5011.chi
 v0.0.5/08/pool_loop_defer_arg_insert_e5011.chi
 v0.0.5/08/pool_loop_defer_e5011.chi
+v0.0.5/08/pool_loop_e5011_in_dot_arg.chi
+v0.0.5/08/pool_loop_e5011_in_swizzle_receiver.chi
 v0.0.5/08/pool_loop_else_if_cond_mut_e5011.chi
 v0.0.5/08/pool_loop_example_valid.chi
 v0.0.5/08/pool_loop_expr_end_e5011.chi
@@ -1710,6 +1712,11 @@ v0.0.5/08/return_missing_for_infinite_with_break.chi
 v0.0.5/08/return_missing_if_else_one_branch.chi
 v0.0.5/08/return_missing_if_no_else.chi
 v0.0.5/08/return_missing_if_true_no_else.chi
+v0.0.5/08/soa_init_after_question_valid.chi
+v0.0.5/08/soa_uninit_compound_assign_e5001.chi
+v0.0.5/08/soa_uninit_defer_e5001.chi
+v0.0.5/08/soa_uninit_field_assign_e5004.chi
+v0.0.5/08/soa_uninit_mut_slice_arg_e5001.chi
 v0.0.5/08/unreachable_after_break.chi
 v0.0.5/08/unreachable_after_continue.chi
 v0.0.5/08/unreachable_after_for_infinite.chi
@@ -1721,6 +1728,7 @@ v0.0.5/08/unreachable_skips_let_reassign.chi
 v0.0.5/08/unreachable_skips_partial_init.chi
 v0.0.5/08/unreachable_skips_uninit_read.chi
 v0.0.5/08/var_declared_in_loop_uninit.chi
+v0.0.5/08/vec_uninit_compound_add_e5001.chi
 v0.0.5/08/whole_init_array_compound_assign.chi
 v0.0.5/08/whole_init_array_element.chi
 v0.0.5/08/whole_init_array_ok.chi
@@ -2174,9 +2182,15 @@ v0.0.5/12/checks_array_index_slice_len_bound_r0201.chi
 v0.0.5/12/checks_distinct_shift_by_constant_width_r0103.chi
 v0.0.5/12/checks_list_loop_kept_for_clear_before_question_r0201.chi
 v0.0.5/12/checks_list_loop_kept_for_clear_in_arena_capacity_r0201.chi
+v0.0.5/12/checks_list_loop_kept_for_clear_in_dot_r0201.chi
 v0.0.5/12/checks_list_loop_kept_for_clear_in_else_if_cond_r0201.chi
 v0.0.5/12/checks_list_loop_kept_for_clear_in_match_operand_r0201.chi
+v0.0.5/12/checks_list_loop_kept_for_clear_in_soa_index_r0201.chi
+v0.0.5/12/checks_list_loop_kept_for_clear_in_swizzle_r0201.chi
 v0.0.5/12/checks_list_loop_kept_for_deferred_clear_r0201.chi
+v0.0.5/12/checks_soa_slice_defer_break_valid.chi
+v0.0.5/12/checks_soa_slice_len_var_and_nested_valid.chi
+v0.0.5/12/checks_soa_slice_two_diff_len_r0201.chi
 v0.0.5/12/limit_brackets_256_accepted.chi
 v0.0.5/12/limit_brackets_257_exceeded.chi
 v0.0.5/12/limit_brackets_leading_close_then_257.chi
@@ -2299,6 +2313,8 @@ v0.0.5/18/record_example_valid.chi
 v0.0.5/18/record_f32_values_valid.chi
 v0.0.5/18/record_f64_values_valid.chi
 v0.0.5/18/record_nothing_from_outside_valid.chi
+v0.0.5/18/record_soa_clock_valid.chi
+v0.0.5/18/record_soa_stop_oob_after_clock.chi
 v0.0.5/18/stop_record_after_calls.chi
 v0.0.5/20/alloc_pool_bool_cap_e4001.chi
 v0.0.5/20/get_non_pool_e4001.chi
@@ -2354,11 +2370,16 @@ v0.0.5/21/soa_borrow_elem_wrong_type_e4001.chi
 v0.0.5/21/soa_borrow_fields_and_rvalue_valid.chi
 v0.0.5/21/soa_borrow_len_one_e5012.chi
 v0.0.5/21/soa_borrow_let_elem_mut_e5003.chi
+v0.0.5/21/soa_borrow_match_payload_elem_e5012.chi
 v0.0.5/21/soa_borrow_mut_elem_e5012.chi
 v0.0.5/21/soa_borrow_nested_col_array_e5012.chi
+v0.0.5/21/soa_borrow_nested_diff_leaf_valid.chi
+v0.0.5/21/soa_borrow_nested_same_leaf_e5009.chi
 v0.0.5/21/soa_borrow_one_field_struct_e5012.chi
+v0.0.5/21/soa_borrow_pool_rows_elem_e5012.chi
 v0.0.5/21/soa_borrow_ref_elem_e5012.chi
 v0.0.5/21/soa_borrow_ref_paren_elem_e5012.chi
+v0.0.5/21/soa_borrow_self_index_diff_col_valid.chi
 v0.0.5/21/soa_borrow_slice_elem_e5012.chi
 v0.0.5/21/soa_column_whole_access_e4005.chi
 v0.0.5/21/soa_compound_assign_eval_once_valid.chi
@@ -2372,6 +2393,7 @@ v0.0.5/21/soa_element_view_e4020.chi
 v0.0.5/21/soa_elements_copy_self_swap_valid.chi
 v0.0.5/21/soa_elements_example_valid.chi
 v0.0.5/21/soa_filled_eval_once_valid.chi
+v0.0.5/21/soa_frame_cost_r0401.chi
 v0.0.5/21/soa_making_passing_example_valid.chi
 v0.0.5/21/soa_max_size_type_valid.chi
 v0.0.5/21/soa_mismatch_array_type_e4001.chi
@@ -2496,8 +2518,10 @@ v0.0.5/22/vec3_call_e3005.chi
 v0.0.5/22/vec3_mul_vec3_e4002.chi
 v0.0.5/22/vec4_call_e3005.chi
 v0.0.5/22/vec4_div_vec4_e4002.chi
+v0.0.5/22/vec_alias_compound_mul_div_own_field_valid.chi
 v0.0.5/22/vec_builtins_example_valid.chi
 v0.0.5/22/vec_compound_assign_eval_once_valid.chi
+v0.0.5/22/vec_const_tie_and_special_valid.chi
 v0.0.5/22/vec_dot_cross_valid.chi
 v0.0.5/22/vec_frame_cost_r0401.chi
 v0.0.5/22/vec_ops_all_types_valid.chi
@@ -2508,4 +2532,6 @@ v0.0.5/22/vec_swizzle_eval_once_valid.chi
 v0.0.5/22/vec_swizzle_example_valid.chi
 v0.0.5/22/vec_swizzle_lengths_and_repeats_valid.chi
 v0.0.5/22/vec_swizzle_ref_and_mut_valid.chi
+v0.0.5/22/vec_swizzle_soa_assign_e5008.chi
+v0.0.5/22/vec_swizzle_soa_pool_list_valid.chi
 check
