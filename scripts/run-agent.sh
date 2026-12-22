@@ -86,7 +86,7 @@ worktree=$(cd "$worktree" && pwd)
 # only with their recorded status, and only if this very run could not read
 # them. A status without a store is refused too: the store is lost. Before
 # the first program is held back, the status is "0 -".
-held="$HOME/.local/state/chidoli/held-back/v0.0.5"
+held="$HOME/.local/state/chidoli/held-back/v0.0.6"
 held_status="${CHIDOLI_HELD_BACK_STATUS:-}"
 if [ "$agent" = codex ] && { [ -n "$held_status" ] || [ -e "$held" ] || [ -L "$held" ]; }; then
   if { [ "$held_status" != "0 -" ] && ! [[ "$held_status" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]]; } ||

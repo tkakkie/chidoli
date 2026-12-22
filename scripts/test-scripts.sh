@@ -1358,8 +1358,8 @@ expect 0 "languages: text of a test that looks like a script" $C
 cd "$tmp"
 
 # --- scripts/held-back.sh, in a repository of its own ---
-hb="$tmp/hb"; hv=v0.0.5; hs="$hb/home/.local/state/chidoli/held-back/$hv"
-mkdir -p "$hb/scripts" "$hb/home" "$hb/w/tests/v0.0.4/05" "$hb/w/tests/$hv/05" "$hb/w/interp"
+hb="$tmp/hb"; hv=v0.0.6; hs="$hb/home/.local/state/chidoli/held-back/$hv"
+mkdir -p "$hb/scripts" "$hb/home" "$hb/w/tests/v0.0.5/05" "$hb/w/tests/$hv/05" "$hb/w/interp"
 # The sandbox of the tests, for the probe of held-back.sh: it hides the
 # store by giving the probe paths that do not exist. With OPEN=file the probe
 # gets the real path of the program, with OPEN=list that of the directory;
@@ -1390,25 +1390,25 @@ for hi in $(seq 1 60); do
   if [ $(( $(printf "%d" "0x$(printf "%s" "$hn" | shasum -a 256 | cut -c1-8)") % 5 )) -eq 0 ]; then hp+=("$hn"); else hout="$hn"; fi
 done
 [ "${#hp[@]}" -ge 5 ] && ok "held-back: enough paths" || bad "held-back: enough paths"
-# Every one of the 60 paths, alone in a worktree without v0.0.4.
+# Every one of the 60 paths, alone in a worktree without v0.0.5.
 mkdir -p "$hb/all/tests/$hv/05"; git -C "$hb/all" init -q
 for hi in $(seq 1 60); do echo x > "$hb/all/tests/$hv/05/p$hi.chi"; done
 git -C "$hb/all" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x
 hold="${hp[2]}" htracked="${hp[3]}"
-echo old > "$hb/w/${hold/$hv/v0.0.4}"
+echo old > "$hb/w/${hold/$hv/v0.0.5}"
 hq add -A; hq commit -m before
 hc=$(git -C "$hb/w" rev-parse HEAD)
-sed "s|^before=.*|before=$hc:tests/v0.0.4|" "$src/held-back.sh" > "$hb/scripts/held-back.sh"; chmod +x "$hb/scripts/held-back.sh"
+sed "s|^before=.*|before=$hc:tests/v0.0.5|" "$src/held-back.sh" > "$hb/scripts/held-back.sh"; chmod +x "$hb/scripts/held-back.sh"
 sed "s|^before=.*|before=$(git -C "$hb/all" rev-parse HEAD):|" "$src/held-back.sh" > "$hb/scripts/all.sh"; chmod +x "$hb/scripts/all.sh"
 [ "$("$hb/scripts/all.sh" pick "$hb/all")" = "$(printf '%s\n' "${hp[@]}" | sort)" ] && ok "held-back: picks every path of the rule and no other" || bad "held-back: picks every path of the rule and no other"
-# The suite of v0.0.4 is gone from main since.
-hq rm -r tests/v0.0.4
-echo tracked > "$hb/w/$htracked"; echo "v0.0.4/05" > "$hb/w/interp/conformance.txt"
+# The suite of v0.0.5 is gone from main since.
+hq rm -r tests/v0.0.5
+echo tracked > "$hb/w/$htracked"; echo "v0.0.5/05" > "$hb/w/interp/conformance.txt"
 hq add -A; hq commit -m now
 for hn in "${hp[0]}" "${hp[1]}" "$hold" "$hout"; do echo "// $hn" > "$hb/w/$hn"; done
 echo x > "$hb/w/tests/$hv/05/notes.txt"
 hw=$(printf '%s\n' "${hp[0]}" "${hp[1]}" | sort)
-[ "$(H pick "$hb/w")" = "$hw" ] && ok "held-back: picks by the path, not what v0.0.4 or HEAD has" || bad "held-back: picks by the path, not what v0.0.4 or HEAD has"
+[ "$(H pick "$hb/w")" = "$hw" ] && ok "held-back: picks by the path, not what v0.0.5 or HEAD has" || bad "held-back: picks by the path, not what v0.0.5 or HEAD has"
 hq add "${hp[0]}"
 expect 1 "held-back: pick refuses a staged program" H pick "$hb/w"
 expect 1 "held-back: take refuses a staged program" H take 0 - "$hb/w"
@@ -1586,6 +1586,15 @@ if [ "$(uname -s)" = Darwin ]; then
   done
   rm -rf "$beside"
 fi
+# The effort: a line for each command but pick, also one that fails.
+hf="${hs%/*}/effort.tsv"; hn=$(wc -l < "$hf")
+H check $h2 >/dev/null 2>&1 || true; H check 3 "$hz" >/dev/null 2>&1 || true; H pick "$hb/w" >/dev/null 2>&1 || true
+he=$(tail -n "+$((hn + 1))" "$hf" | cut -f 2,4 | tr '\t\n' ' ;')
+[ "$he" = "check 0;check 1;" ] && ok "held-back: the effort of each command but pick" || bad "held-back: the effort of each command but pick ($he)"
+tail -n 1 "$hf" | grep -Eq '^20[0-9-]{8}T[0-9:]{8}Z.check.[0-9]+.1$' && ok "held-back: the form of the effort" || bad "held-back: the form of the effort"
+chmod 400 "$hf"
+expect 0 "held-back: an effort that cannot be written changes nothing" H check $h2
+chmod 600 "$hf"
 # The release, last. It is run again as after an interruption.
 expect 1 "held-back: release refuses another status" H release 3 "$hz"
 [ -d "$hs" ] && [ ! -e "$hs.released" ] && ok "held-back: a refused release renames nothing" || bad "held-back: a refused release renames nothing"

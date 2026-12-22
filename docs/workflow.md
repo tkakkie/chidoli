@@ -46,7 +46,7 @@ Model choices:
    [Freezing a specification](#freezing-a-specification)). Nothing in
    steps 2–4 starts before the freeze.
 2. **Antigravity** writes conformance tests and the reference interpreter
-   from the specification only. In v0.0.5 some are
+   from the specification only. In v0.0.6 some are
    [held back](held-back-tests.md) from Codex.
 3. **Codex** implements until all tests pass.
 4. **Antigravity** looks for programs that slip past the safety rules and

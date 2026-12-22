@@ -1,23 +1,25 @@
 # Tests held back from the implementer
 
-An experiment for v0.0.5 only, decided on #577: about one in five of the
-version's new conformance programs is kept from Codex until its work is done.
-How many fail then says how far the compiler follows the specification, and
-not only the tests it saw. The next workflow review reports the result and
-asks whether to go on.
+About one in five of a version's new conformance programs is kept from Codex
+until its work is done. How many fail then says how far the compiler follows
+the specification, and not only the tests it saw. The experiment began with
+v0.0.5 (#577), where none of 47 failed (#611). It goes on in v0.0.6 only
+(#665), because resources and moves matter so much there. The workflow review
+after v0.0.6 is accepted reports the result and [the effort](#the-effort),
+and asks whether to go on or stop.
 
 ## The rule
 
 [`scripts/held-back.sh`](../scripts/held-back.sh) picks the programs, by a
 number made from the path of each, so the choice does not depend on what they
-test or on when they were written. A program carried over from v0.0.4 is
+test or on when they were written. A program carried over from v0.0.5 is
 never held back, since the implementer has seen it.
 
 The programs are kept in a store outside the repository, on the maintainer's
 Mac. They reach no commit, branch, pull request, issue or prompt of Codex
 before their release.
 
-An issue, "Held-back tests of v0.0.5", is opened before the first new program
+An issue, "Held-back tests of v0.0.6", is opened before the first new program
 is written. It has the **status** of the store, a number and a checksum, and
 names no program. Its newest App comment that begins `Status:` counts, the
 first being `Status: 0 -`: no program is held back, and there is no store.
@@ -38,7 +40,7 @@ bring every result to GitHub.
 **If the store is lost or damaged**, no run of Codex starts, and the issue
 gets `needs-human` with a comment that says so. Once the maintainer agrees,
 the experiment ends without a result: what is left of the store is renamed
-to `v0.0.5.released`, and a comment `Released: lost` follows. Nobody knows
+to `v0.0.6.released`, and a comment `Released: lost` follows. Nobody knows
 then which rules the lost programs were for, so Claude Code compares the
 tests of each chapter with its rules, and Antigravity writes programs for
 those without one, as for any gap.
@@ -75,7 +77,7 @@ how many programs were held back.
 
 The held-back programs of one run of Antigravity are reviewed like a pull
 request on `test/`, also when nothing else is left of that run: round 1 by
-Claude Code, in tier H also by its subagent, then at most a round 2. What a
+Claude Code, in tiers M and H also by its subagent, then at most a round 2. What a
 round reads is `diff -ruN <before> <after>` of two directories of the store,
 each named after its status; the first `<before>` is an empty directory. The
 diff stays in the session's scratch directory.
@@ -100,6 +102,24 @@ diff stays in the session's scratch directory.
   to the maintainer as always, without naming the program.
 - Codex's review, which tier H asks for on `test/`, comes after the release,
   in the pull request that brings the programs.
+
+## The effort
+
+What the holding back costs is measured as far as it can be:
+
+- `scripts/held-back.sh` adds a line to `effort.tsv`, beside the store, for
+  each command but `pick`: the time, the command, its seconds and its exit
+  status. The checks before runs of Codex are among them.
+- When the work on one run of Antigravity's programs ends, and again after
+  the release, an App comment on the issue begins `Effort:` and gives what
+  came only from the holding back: the minutes from the start to the end of
+  each stretch of such work by the session, the subagents and the runs of
+  agents with their seconds and tokens, and any step that had to be repeated,
+  with the reason. It names no program. What was not measured is called
+  missing, never estimated.
+
+A review that the programs would have had in any case, in an ordinary pull
+request, is counted apart from the rest.
 
 ## Before each run of Codex
 
@@ -142,7 +162,7 @@ status `0 -` has nothing to review and needs none):
    Claude Code rules, as arbiter, whether it is a fault of
    the compiler, a wrong test or a gap in the specification, and counts the
    distinct faults.
-5. The programs, now in `v0.0.5.released`, then go through ordinary `test/`
+5. The programs, now in `v0.0.6.released`, then go through ordinary `test/`
    pull requests, with the interpreter's list, and the fixes and the
    compiler's list through `impl/` ones. Nothing merges with a failing check.
    Once all of them are on `main`, that directory and `notes` are removed.

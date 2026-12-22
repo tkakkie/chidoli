@@ -11,8 +11,7 @@ Never the author of the change. By branch:
 | Branch | Reviewers |
 | --- | --- |
 | `spec/`, `human/` | Codex; on `spec/`, also Antigravity for `safety-hole` and the initialization, exclusivity or escape checks |
-| `test/` | Claude Code, as on `impl/`; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
-| `test/`, the first ten of v0.0.5 that begin round 1 in tier M | As above, and a Claude Code subagent that reads only the diff (#577); the next workflow review says what it found alone |
+| `test/` | Claude Code, with its session's model; in M and H, also a separate Claude Code subagent that reads only the diff, in H at high effort; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
 | `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
 A `Reviewers:` line in the PR body names round-1 reviewers and why.
@@ -35,7 +34,7 @@ or its reason is missing or the diff contradicts it.
 
 The models are those of Codex and, where it reviews, Antigravity. `impl/`
 and `test/` follow [Who reviews](#who-reviews) in every tier; Codex
-(`test/`, H) uses `gpt-6.3-astra`. The tier-H subagent is a reviewer of its
+(`test/`, H) uses `gpt-6.3-astra`. The subagent is a reviewer of its
 own, also when moving up and in round 2.
 
 A change to a protected path ([Rules for running
@@ -52,7 +51,7 @@ models.
 ## Tests that can fail
 
 In round 1 of a pull request that adds or changes tests, in every tier, the
-orchestrating session (not the tier-H subagent, which reads only the diff)
+orchestrating session (not the subagent, which reads only the diff)
 breaks what they protect and sees them fail:
 
 1. It lists the rules and limits the changed tests are for, from the
