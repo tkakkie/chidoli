@@ -43,7 +43,7 @@ fn bump(link: mut u16) {
 
 fn make() -> soa [4]Tile {
     var out: soa [4]Tile = zeroed()
-    out[0].kind = 7
+    out[2].kind = 7
     return copy(out)
 }
 
@@ -83,5 +83,5 @@ fn main() {
     }
 
     // An element that is not in a place (6.13, 21.4) is allowed for a ref parameter.
-    show(make()[0])
+    show(make()[2])
 }
