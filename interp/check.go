@@ -1075,7 +1075,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 			x.IsRows, x.Typ = true, NewPoolRowsType(bt.Elem)
 			return x.Typ
 		}
-		if (bt.Kind == TyArray || bt.Kind == TySlice || bt.Kind == TySoaArray || bt.Kind == TySoaSlice || bt.Kind == TyList || bt.Kind == TyStr || bt.Kind == TyPoolRows) && x.Field == "len" {
+		if bt.isIndexable() && x.Field == "len" {
 			x.IsLen, x.Typ = true, TypeI64
 			return TypeI64
 		}

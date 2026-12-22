@@ -227,12 +227,14 @@ type borrowRec struct {
 }
 
 // borrowIndex holds the pending borrows of one kind (mut or ref) for overlap
-// queries: counts of borrowed objects (arenas, lists, pools and views) and a
-// tree of byte spans for each memory.
+// queries: counts of borrowed objects (arenas, lists, pools and views), counts
+// of whole-borrowed pool structs (so repeated borrows of one struct enter its
+// spans once), and a tree of byte spans for each memory.
 type borrowIndex struct {
-	count int
-	objs  map[any]int
-	spans map[*memObj]*spanNode
+	count       int
+	objs        map[any]int
+	poolStructs map[*poolStructObj]int
+	spans       map[*memObj]*spanNode
 }
 
 type StopError struct {
@@ -503,6 +505,38 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 	return p
 }
 
+func (p *poolObj) rowOff(row int64) int64 {
+	return p.rowsOff + row*p.elemSize
+}
+
+func (p *poolObj) readRow(row int64) Value {
+	return readVal(p.mem.buf, p.rowOff(row), p.elemType)
+}
+
+func (p *poolObj) writeRow(row int64, v Value) {
+	writeVal(p.mem.buf, p.rowOff(row), p.elemType, v)
+}
+
+func (p *poolObj) moveRow(dst, src int64) {
+	dstOff := p.rowOff(dst)
+	srcOff := p.rowOff(src)
+	copy(p.mem.buf[dstOff:dstOff+p.elemSize], p.mem.buf[srcOff:srcOff+p.elemSize])
+}
+
+func (p *poolObj) rowsSpan() (int64, int64) {
+	return p.rowsOff, p.rowsOff + p.capacity*p.elemSize
+}
+
+func (p *poolObj) rowsSlice() *sliceView {
+	return &sliceView{
+		mem:      p.mem,
+		off:      p.rowsOff,
+		elemSize: p.elemSize,
+		length:   p.length,
+		owner:    p,
+	}
+}
+
 func (p *poolObj) insert(v Value, pos Pos) Value {
 	checkPool(p)
 	row := p.length
@@ -522,7 +556,7 @@ func (p *poolObj) insert(v Value, pos Pos) Value {
 	} else {
 		stopf("R0506", pos, "insert into full pool")
 	}
-	writeVal(p.mem.buf, p.rowsOff+row*p.elemSize, p.elemType, v)
+	p.writeRow(row, v)
 	p.rowToSlot = append(p.rowToSlot, sIdx)
 	p.length++
 	return makeHandle(p.id, sIdx, p.slots[sIdx].gen)
@@ -544,12 +578,10 @@ func (p *poolObj) remove(hv Value, optTyp *Type) Value {
 		return makeCase(optTyp, 0, Value{})
 	}
 	s := &p.slots[hslot]
-	off := p.rowsOff + row*p.elemSize
-	old := readVal(p.mem.buf, off, p.elemType)
+	old := p.readRow(row)
 	lastRow := p.length - 1
 	if row != lastRow {
-		lastOff := p.rowsOff + lastRow*p.elemSize
-		copy(p.mem.buf[off:off+p.elemSize], p.mem.buf[lastOff:lastOff+p.elemSize])
+		p.moveRow(row, lastRow)
 		movedSlot := p.rowToSlot[lastRow]
 		p.rowToSlot[row] = movedSlot
 		p.slots[movedSlot].row = uint32(row)
@@ -676,10 +708,18 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		idx.addObj(rec.obj)
 	}
 	if rec.poolStruct != nil {
+		if idx.poolStructs == nil {
+			idx.poolStructs = make(map[*poolStructObj]int)
+		}
+		idx.poolStructs[rec.poolStruct]++
+		if idx.poolStructs[rec.poolStruct] > 1 {
+			return
+		}
 		for _, p := range rec.poolStruct.pools {
 			if p != nil {
 				idx.addObj(p)
-				idx.addSpan(p.mem, p.rowsOff, p.rowsOff+p.capacity*p.elemSize, steps)
+				start, end := p.rowsSpan()
+				idx.addSpan(p.mem, start, end, steps)
 			}
 		}
 	}
@@ -693,10 +733,16 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 		idx.removeObj(rec.obj)
 	}
 	if rec.poolStruct != nil {
+		if n := idx.poolStructs[rec.poolStruct] - 1; n > 0 {
+			idx.poolStructs[rec.poolStruct] = n
+			return
+		}
+		delete(idx.poolStructs, rec.poolStruct)
 		for _, p := range rec.poolStruct.pools {
 			if p != nil {
 				idx.removeObj(p)
-				idx.removeSpan(p.mem, p.rowsOff, p.rowsOff+p.capacity*p.elemSize, steps)
+				start, end := p.rowsSpan()
+				idx.removeSpan(p.mem, start, end, steps)
 			}
 		}
 	}
@@ -709,13 +755,18 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 		return true
 	}
 	if rec.poolStruct != nil {
+		if idx.poolStructs[rec.poolStruct] > 0 {
+			*comparisons++
+			return true
+		}
 		for _, p := range rec.poolStruct.pools {
 			if p != nil {
 				if idx.objs[p] > 0 {
 					*comparisons++
 					return true
 				}
-				if idx.overlapsSpan(p.mem, p.rowsOff, p.rowsOff+p.capacity*p.elemSize, comparisons) {
+				start, end := p.rowsSpan()
+				if idx.overlapsSpan(p.mem, start, end, comparisons) {
 					return true
 				}
 			}
@@ -745,12 +796,13 @@ func soaSliceBorrowRec(sv *soaSliceView, isMut bool) borrowRec {
 }
 
 func poolBorrowRec(p *poolObj, isMut bool) borrowRec {
+	start, end := p.rowsSpan()
 	return borrowRec{
 		isMut: isMut,
 		obj:   p,
 		mem:   p.mem,
-		start: p.rowsOff,
-		end:   p.rowsOff + p.capacity*p.elemSize,
+		start: start,
+		end:   end,
 	}
 }
 
@@ -1193,13 +1245,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		case TyPoolRows:
 			checkRef(TyPoolRows, p.ref)
 			pool := p.ref.(*poolObj)
-			sv := &sliceView{
-				mem:      pool.mem,
-				off:      pool.rowsOff,
-				elemSize: pool.elemSize,
-				length:   pool.length,
-				owner:    pool,
-			}
+			sv := pool.rowsSlice()
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
 		default:
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)

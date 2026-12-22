@@ -37,3 +37,154 @@ func TestPendingMutBorrowsNoQuadraticWork(t *testing.T) {
 		}
 	}
 }
+
+func makeTestPoolStruct(numPools int) (*poolStructObj, []*poolObj) {
+	arenaMem := &memObj{buf: make([]byte, numPools*64)}
+	pools := make([]*poolObj, numPools)
+	for i := range numPools {
+		pools[i] = &poolObj{
+			id:       uint32(i + 1),
+			mem:      arenaMem,
+			rowsOff:  int64(i * 64),
+			elemSize: 8,
+			elemType: TypeI64,
+			capacity: 8,
+		}
+	}
+	ps := &poolStructObj{
+		mem:   &memObj{buf: make([]byte, 8)},
+		pools: pools,
+	}
+	return ps, pools
+}
+
+// TestPoolStructRepeatedBorrowSkipsReenteringSpans checks that borrowing the
+// same pool struct many times in one call enters its spans only on the first
+// borrow and removes them only on the last, leaving no zero count behind.
+func TestPoolStructRepeatedBorrowSkipsReenteringSpans(t *testing.T) {
+	t.Parallel()
+	const numPools = 64
+	const repeats = 100
+	ps, _ := makeTestPoolStruct(numPools)
+	rec := poolStructBorrowRec(ps, false)
+
+	ev := &evaluator{}
+	ev.pushPendingBorrow(rec, "take")
+	stepsAfterFirst := ev.indexSteps
+	if stepsAfterFirst == 0 {
+		t.Fatalf("expected non-zero indexSteps on first borrow")
+	}
+
+	for range repeats {
+		ev.pushPendingBorrow(rec, "take")
+	}
+	if ev.indexSteps != stepsAfterFirst {
+		t.Fatalf("repeated borrows re-entered spans: indexSteps = %d, want %d", ev.indexSteps, stepsAfterFirst)
+	}
+	if got := ev.refBorrows.poolStructs[ps]; got != 1+repeats {
+		t.Fatalf("poolStructs count = %d, want %d", got, 1+repeats)
+	}
+
+	ev.popBorrows(repeats)
+	if ev.indexSteps != stepsAfterFirst {
+		t.Fatalf("non-final removals touched spans: indexSteps = %d, want %d", ev.indexSteps, stepsAfterFirst)
+	}
+	if got := ev.refBorrows.poolStructs[ps]; got != 1 {
+		t.Fatalf("poolStructs count after popping %d = %d, want 1", repeats, got)
+	}
+
+	ev.popBorrows(1)
+	if ev.indexSteps <= stepsAfterFirst {
+		t.Fatalf("final removal did not remove spans: indexSteps = %d, want > %d", ev.indexSteps, stepsAfterFirst)
+	}
+	if len(ev.refBorrows.poolStructs) != 0 {
+		t.Fatalf("poolStructs entry left behind at zero: %v", ev.refBorrows.poolStructs)
+	}
+	if ev.refBorrows.count != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("borrowIndex not empty after final removal: count=%d objs=%d spans=%d",
+			ev.refBorrows.count, len(ev.refBorrows.objs), len(ev.refBorrows.spans))
+	}
+}
+
+// TestPoolStructRefCountConflictLifetime checks that conflicts with a whole
+// pool struct borrow persist after one of two borrows ends, disappear after
+// both end, and remain accurate when a single pool is borrowed beside the
+// whole struct.
+func TestPoolStructRefCountConflictLifetime(t *testing.T) {
+	t.Parallel()
+	ps, pools := makeTestPoolStruct(3)
+	p0, p1, empty := pools[0], pools[1], pools[2]
+	// A pool of capacity 0 holds no bytes, so only its identity conflicts.
+	empty.capacity = 0
+
+	wholeRef := poolStructBorrowRec(ps, false)
+	wholeMut := poolStructBorrowRec(ps, true)
+	p0Mut := poolBorrowRec(p0, true)
+	p1Mut := poolBorrowRec(p1, true)
+	emptyMut := poolBorrowRec(empty, true)
+	emptyRowsMut := sliceBorrowRec(empty.rowsSlice(), true)
+	row0Mut := borrowRec{isMut: true, mem: p0.mem, start: p0.rowOff(0), end: p0.rowOff(1)}
+	fieldMut := borrowRec{isMut: true, mem: ps.mem, start: 0, end: 8}
+
+	checkAll := func(t *testing.T, ev *evaluator, want bool, label string) {
+		t.Helper()
+		for _, tc := range []struct {
+			name string
+			rec  borrowRec
+		}{
+			{"whole", wholeMut},
+			{"pool0", p0Mut},
+			{"row0", row0Mut},
+			{"pool1", p1Mut},
+			{"empty pool", emptyMut},
+			{"rows of the empty pool", emptyRowsMut},
+			{"field", fieldMut},
+		} {
+			var cmp uint64
+			if got := ev.refBorrows.conflicts(tc.rec, &cmp); got != want {
+				t.Fatalf("%s (%s): conflicts = %v, want %v", label, tc.name, got, want)
+			}
+		}
+	}
+
+	ev := &evaluator{}
+	ev.pushPendingBorrow(wholeRef, "take")
+	ev.pushPendingBorrow(wholeRef, "take")
+	checkAll(t, ev, true, "with two borrows")
+
+	ev.popBorrows(1)
+	checkAll(t, ev, true, "after one of two borrows ended")
+
+	ev.popBorrows(1)
+	checkAll(t, ev, false, "after both borrows ended")
+	if len(ev.refBorrows.poolStructs) != 0 {
+		t.Fatalf("poolStructs entry left behind at zero: %v", ev.refBorrows.poolStructs)
+	}
+
+	// Borrowing one pool beside the whole struct: ending the whole struct
+	// borrow keeps the conflict on that pool and drops it on the other pool
+	// and non-pool field.
+	ev.pushPendingBorrow(poolBorrowRec(p0, false), "take")
+	ev.pushPendingBorrow(wholeRef, "take")
+	ev.popBorrows(1) // end whole struct borrow
+	var cmp uint64
+	if !ev.refBorrows.conflicts(wholeMut, &cmp) || !ev.refBorrows.conflicts(p0Mut, &cmp) || !ev.refBorrows.conflicts(row0Mut, &cmp) {
+		t.Fatalf("expected conflict on p0 and whole struct while p0 is still borrowed")
+	}
+	if ev.refBorrows.conflicts(p1Mut, &cmp) || ev.refBorrows.conflicts(fieldMut, &cmp) {
+		t.Fatalf("unexpected conflict on p1 or non-pool field after whole struct borrow ended")
+	}
+	ev.popBorrows(1) // end p0 borrow
+	checkAll(t, ev, false, "after p0 borrow also ended")
+
+	// The other way round: only the empty pool is held.
+	ev.pushPendingBorrow(poolBorrowRec(empty, false), "take")
+	if !ev.refBorrows.conflicts(wholeMut, &cmp) {
+		t.Fatalf("expected conflict on whole struct while its empty pool is borrowed")
+	}
+	ev.popBorrows(1)
+	checkAll(t, ev, false, "after the borrow of the empty pool ended")
+	if len(ev.refBorrows.poolStructs) != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("borrowIndex not empty after all borrows ended")
+	}
+}

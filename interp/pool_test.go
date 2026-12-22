@@ -990,7 +990,7 @@ func TestPoolSlotOrderAndGenerationsPastFirstUse(t *testing.T) {
 		if p.rowToSlot[row] != slot {
 			t.Fatalf("rowToSlot[%d] = %d, want %d", row, p.rowToSlot[row], slot)
 		}
-		got := readVal(p.mem.buf, p.rowsOff+row*p.elemSize, TypeI64).u
+		got := p.readRow(row).u
 		if got != tc.val {
 			t.Fatalf("row %d value = %d, want %d", row, got, tc.val)
 		}
