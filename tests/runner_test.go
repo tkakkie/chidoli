@@ -640,6 +640,10 @@ func TestMissingConformanceHelpers(t *testing.T) {
 	t.Parallel()
 	prev := suiteVersions[0].dir
 	cur := currentVersion().dir
+	twoSuites := prev != cur
+	if !twoSuites {
+		prev = "v0.0.0" // an older version whose suite is gone
+	}
 	all := []string{
 		prev + "/06/old_listed.chi",
 		prev + "/06/old_missing.chi",
@@ -668,7 +672,7 @@ func TestMissingConformanceHelpers(t *testing.T) {
 
 	// When the compiler lists only tests of an older version, missing entries of both
 	// that version and the current version are reported.
-	if prev != cur {
+	if twoSuites {
 		requiredPrev := map[string]bool{prev + "/06/old_listed.chi": true}
 		prevMissing, err := findMissingConformance(all, implCompiler, headerKind, requiredPrev)
 		if err != nil {
@@ -733,7 +737,7 @@ func TestMissingConformanceHelpers(t *testing.T) {
 		{"cur_listed_with_fmt", map[string]bool{cur + "/06/run.chi": true, cur + "/16/": true}, nil},
 		{"empty_list", map[string]bool{}, []string{cur + "/16/a", cur + "/16/b"}},
 	}
-	if prev != cur {
+	if twoSuites {
 		fmtCases = append(fmtCases,
 			struct {
 				name     string
