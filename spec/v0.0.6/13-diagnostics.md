@@ -144,7 +144,7 @@ Section 3 gives the anchor of syntax errors. For the rest:
 | Code | Anchor (with 23.12) |
 | --- | --- |
 | E3001, E3005 | The name |
-| E3002 | For 2.6, the name in the declaration; for 4.4, the name in the local declaration (also when the other is declared later); otherwise the name in the later declaration |
+| E3002 | For 2.6, the name in the declaration; for 4.4, the name in the local declaration (also if the other comes later); otherwise the name in the later declaration |
 | E3003, E3004 | The name in the declaration |
 | E3006 | The name of the first top-level declaration named `main` that is not a valid `fn main` (`let main = 2` included), or line 1, column 1 if there is none |
 | E3007 | The string with the name in C |
@@ -213,7 +213,7 @@ are not such cases.
 | E2003 | 3.3 | `else` or what follows it on a new line |
 | E2004 | 3.4 | Missing block |
 | E2005 | 3.5 | Chained comparison |
-| E2006 | 3.10 | Block layout: `{`, `}`, statements or fields on the wrong line |
+| E2006 | 3.10, 3.23 | Block layout: `{`, `}`, statements or fields on the wrong line |
 | E2007 | 2.12, 3.10, 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
 | E2009 | 3.13 | `if` or `match` used as an expression |

@@ -33,7 +33,7 @@ Rejected: `import "score"`, `import game.score`, `import score, level` and `impo
 `import score` (E2002, 3.2).
 
 **23.2** Finding the file. The directory must have an entry whose name is, byte for byte, the name of the module followed by
-`.chi`, also where the file system does not tell upper-case from lower-case letters. Otherwise the import is error **E3008**. An entry that is there but is not a file that
+`.chi`, also where the file system does not tell upper-case from lower-case letters. Otherwise each import of this name is error **E3008**. An entry that is there but is not a file that
 can be read, and a directory that cannot be read, are usage errors (12.3). A symbolic link is followed to read the file; two
 names are two modules, even if they lead to the same file.
 
@@ -51,7 +51,8 @@ modules that it imports, in the order of its imports, without those that already
   and for the limits of 12.6. What is **visible** in a file is not changed by this.
 - Size and tokens (12.6) are counted over the program: its files have at most 4 MiB and 1,000,000 tokens together, and the
   file that makes a total exceed its limit has the error. A program has at most 1,024 modules; **E9001** is reported at the
-  name in the first import that names one more, as an error of phase 3 of the file with that import. The other limits stay
+  name in the first import that names one more, as an error of phase 3 of the file with that import. Counted are the main module and each
+  different name that is looked for (23.2, 23.4), whether its file exists or not. The other limits stay
   as they are.
 
 Accepted: a program of 1,024 modules. Rejected: one more (E9001). With a syntax error in `a` and in `b` above, only that of `a` is reported.
@@ -63,12 +64,19 @@ but its name stays a module name for the grammar (3.23).
 
 A declaration of another module is named by the module name, `.` and its name: `score.total`. This is the only way: its
 name alone means nothing in this file, and there is no such form for the declarations of the file itself. Such a pair is a **name** wherever this specification speaks
-of the name of a function, type or global constant, not a field access: so `[score.limit]i32` and `copy(score.table)` are
-constant expressions (6.9), and `score.limit` is a known number of 12.10.
+of the name of a function, type or global constant, not a field access: so `score.limit` is a constant expression (6.9) in
+`[score.limit]i32`, and a known number where 12.10 says that of a constant.
 
 - A pair whose second name is no top-level declaration of that module is error **E3001**.
 - A pair in the wrong role is **E3005** (4.6), and so is a module name without a `.` after it.
 - Module names and imported modules of another module cannot be reached: with `import a` in `score`, `score.a` is E3001.
+
+In a pattern (7.10) the pair is resolved first. If it has one of these errors or that of 23.5, only this is reported, and the pattern
+counts as one with E4024 for the other rules of 7.10. Otherwise the union is compared by its declaration (23.9): a pattern with another
+union, and one with a pair for an `Option` or a `Result`, is E4024. Only then is the case looked for.
+
+In a constant expression a call with a pair is looked at first: if the pair names a distinct type, visible or not, the rules here and in 5.15
+hold; otherwise the call is E7002 alone (6.9), at the second name, also if nothing has this name or it is private.
 
 Fields, cases, payloads and locals have no module: `p.score` is a field, whatever is imported.
 
@@ -87,9 +95,11 @@ A file may have a value of a type that it does not name or import: with `pub fn 
 Accepted: `score.total(1, 2)` with `pub fn total`. Rejected (E3010 at `total`): the same with `fn total`.
 
 **23.6** No private type in what is visible. The types of the fields of a visible struct, of the payloads of a visible union, of the
-parameters and the result of a visible function or external function, and of a visible global constant name no private type of
-their module, in brackets neither. Otherwise error **E3011**. The length of an array may use a private constant, and the body of
-a function and the value of a constant may use anything.
+parameters and the result of a visible function or external function, and of a visible global constant contain no private type.
+Otherwise error **E3011**. What counts is the type itself, whether it is written or follows from a value: it, its element types and its types in
+brackets, that of a `Handle` too, and so on inwards. A named type met there must be visible; what it contains itself is checked at its own
+declaration. The length of an array may use a private constant, and the body of a function and the value of a constant may use
+anything.
 
 Accepted:
 
@@ -113,17 +123,18 @@ fn main() {}
 ```
 
 Rejected, with this `Cursor`: `pub fn start() -> Option[Cursor] {` (E3011 at `Option`), `pub struct Page {` with the field
-`c: Cursor` (E3011 at that `Cursor`), and `pub let origin = Cursor{at: 0}` (E3011 at `origin`).
+`c: Cursor` (E3011 at that `Cursor`), and `pub let origin = Cursor{at: 0}` and
+`pub let start = Some(hidden)` with `let hidden = Cursor{at: 0}` (E3011 at `origin` and `start`).
 
 **23.7** No circle. A module does not import itself, directly or through others; so none imports the main module. Otherwise error **E3009**.
-Modules that all reach each other form one circle together, with one error, at the name in the first import, in the order of 23.3, that stands in one of
-them and names one of them.
+Modules that all reach each other form one circle together, as many of them as there are, with one error: at the name in the first
+import, in the order of 23.3, that stands in one of them and names one of them.
 
-Accepted: `a` and `b` both import `c`. Rejected: `import main` in `main.chi` (E3009 at that `main`), and `import b` in `a` and `import a` in `b` (E3009 at `b` in `a`, if the main
+Accepted: `a` and `b` both import `c`. Rejected: `import main` in `main.chi` (E3009 at that `main`, and E3002 at the `main` of `fn main`), and `import b` in `a` and `import a` in `b` (E3009 at `b` in `a`, if the main
 module imports `a` first).
 
-**23.8** `main`. The rule 4.7 is about the main module. In any other module, a top-level declaration named `main` is error
-**E3006**.
+**23.8** `main`. The rule 4.7 and what 13.3 and 17 say of a missing or wrong `main` are about the main module alone, and about its declarations
+other than imports. In any other module, each top-level declaration named `main`, whatever it is, is error **E3006**, at that name.
 
 Rejected: `fn main() {}` in `score.chi` (E3006 at that `main`). Accepted: a field `main` there.
 
@@ -140,10 +151,11 @@ is still E3007. All of them stand for one function in C (10.9, 19).
 Accepted: `extern "abs" fn absolute(x: i32) -> i32` in `a` and `extern "abs" fn size_of(n: i32) -> i32` in `b`.
 Rejected: `extern "abs" fn size_of(n: i64) -> i64` in `b` (E3007 at the string in `b`).
 
-**23.11** Several errors. In section 17 an import is a declaration, and a name is doubtful in every file in which it can be named:
-if `total` in `score` has an error of phase 4, `score.total` counts as one with an error everywhere. Every pair with the
-module name of an import that has an error counts as such too. For this, each import in a circle of 23.7 that names a module of the same
-circle has an error, though only one is reported. A pair with E3001, E3005 or E3010 is unknown (13.3), as a name is.
+**23.11** Several errors. In section 17 an import is a declaration. A name is doubtful together with its module: if `total` in `score` has an
+error of phase 4, `score.total` is doubtful in every file, and a `total` of another module is not. A predeclared name is doubtful only in the file
+that tries to declare it. Every pair with the module name of an import that has an error is doubtful too, in the file of that import. For this, each import in a circle of 23.7 that names a module of the same
+circle has an error, though only one is reported. The circles of 5.4 and 6.10 are found before, through these pairs too, so their errors are
+reported beside E3009. A pair with E3001, E3005 or E3010 is unknown (13.3), as a name is.
 
 Rejected. With no file `lost.chi`, the only error is E3008 at `lost`:
 
@@ -165,7 +177,7 @@ expression, a type, a pattern or a target that begins with a pair is the module 
 | E3010 | The second name of the pair |
 | E3011 | The first token of the type in the declaration, or the name of a constant without a declared type |
 
-With `pub fn twice(n: i64) -> i64` in `score`: `score.twice(true)` is E4001 at `true`, `score.twice()` is E4007 at `twice`,
+With `pub fn twice(n: i64) -> i64` in `score`: `let a = score.twice(true)` is E4001 at `true`, `let a = score.twice()` is E4007 at `twice`,
 `let b: bool = score.twice(1)` is E4001 at `score`, and a stop of the stack budget (R0401) at `score.twice(1)` is at `twice`.
 A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64 = score.twice(1)`.
 
@@ -181,7 +193,7 @@ A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| `x.f(...)`, together with the text of 13.5 | E2002 | To call a function of the file `x.chi`, write `import x` at the top of this file. |
+| `x.f(...)` with a single identifier `x` that could be a module name and is not one, after the text of 13.5; not where 13.5 has a text for `.len()` | E2002 | To call a function of the file `x.chi`, write `import x` at the top of this file. |
 | `import` followed by anything but a name, or a name followed by `.`, `,` or a name | E2001 | Write one import on each line, with the name of the file without `.chi`: `import level`. |
 | `import` after another declaration | E2001 | Imports stand first in the file. |
 | No file for an import | E3008 | The path at which the file is expected. |
@@ -195,7 +207,8 @@ A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64
   the main one, that is a usage error, found before the errors of phase 4.
 - The hash of a record (18.2) is the SHA-256 of this text: one line for each module in the order of 23.3, with the SHA-256 of the
   bytes of its file in 64 lower-case hexadecimal digits, for every module but the main one then a space and its name, and an LF.
-- `chidoli fmt` works on the one file that it is given and opens no import. So it needs no other file to be there.
+- `chidoli fmt` works on the one file that it is given and opens no import. So it needs no other file to be there, reports only errors of this
+  file, and does not count modules; the limits of 12.6 are those of this file.
 - In the lines of 12.11, a type is written as the file of the position names it: `soa [8]shapes.Point`.
 
 Accepted: `chidoli fmt main.chi` with `import lost` and no such file. Rejected: `chidoli build main.chi -o score.chi` with
@@ -204,6 +217,9 @@ Accepted: `chidoli fmt main.chi` with `import lost` and no such file. Rejected: 
 **23.15** Translation to C. The program becomes one C file (14). A top-level declaration `name` of a module `m` other than the main one has the C name
 `chdu_m__name`. No identifier of 4.1 has two `_` in a row, so no two names of 14.2 are the same. An external function is declared once
 (19.1), however many modules declare it.
+
+Each place that can stop gives `chd_stop` (14.8) also the path (23.1) of the module in whose text it stands, or a number for it; so the
+`<path>` of 13.2 is that of the module with the call, for a stop at a call.
 
 The C and the program do not depend on whether a function stands in one module or another, but for names, paths and positions.
 The examples of 23.1 and 23.9 apply to this translation.

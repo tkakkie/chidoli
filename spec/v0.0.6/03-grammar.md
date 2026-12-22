@@ -490,13 +490,18 @@ Rejected: `fn step(tiles: soa mut []Tile) {` (E2010 at `mut`, 3.14).
 **3.23** Module names in the grammar. `qual` is read exactly where an identifier that is a module name of the file (23.4) is
 followed by `.`, and only at the start of a `type`, a `pattern`, or an operand; after `defer` and `mut` too. So `score.total(1)` with
 `import score` is a call, `score.total(1).x` is a field of its result, and `p.score.total(1)` is E2002 at the second `.`. The imports stand
-before everything else, so a file alone settles how it is read.
+before everything else, so a file alone settles how it is read. An `import` and its name stand on one line; a name on a later line is
+error **E2006**, at the name.
 
-Where 3.7 and 3.14 speak of the identifier at the start of a target, a `qual` may stand before it. Such a target names a global
-constant, so it is E5003 (7.3), not E5008.
+A type with a `qual` is that and one identifier: the forms with brackets (3.15) are read only where no `qual` stands before their name. So
+`score.List` is a name of `score`, and in `score.List[i32]` the `[` is E2001.
+
+Where 3.7 and 3.14 speak of the identifier at the start of a target, a `qual` may stand before it. Every other rule about targets
+holds unchanged: a global constant of another module is a root that cannot be changed, as one of this file is.
 
 `pub` stands directly before a top-level declaration other than an import, once.
 
 Accepted: `pub fn total() -> i64 {`, `pub let limit = 3`, `match level.Shape.Nothing {`.
 Rejected: `pub import score` (E2001 at `import`), `pub pub fn f() {}` (E2001 at the second `pub`), `pub let x = 1` in a function (E2001
-at `pub`), `score.limit = 3` with `pub let limit = 1` in `score` (E5003 at `score`).
+at `pub`), `score.limit = 3` with `pub let limit = 1` in `score` (E5003 at `score`), `score.values.len = 0` with an array `values` there (E5008 at
+`score`), and `import` with `score` on the next line (E2006 at `score`).

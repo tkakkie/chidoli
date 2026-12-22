@@ -190,6 +190,9 @@ is accepted ("success" tests catch rules that are too strict).
   lengths, `defer`, targets and `mut` arguments); each kind of type in each place of 23.6; circles of one, two and more modules;
   a stop in another module; a record of a program of several files, after a change to each; the outputs of 23.14 that are refused.
 
+For 15.7, `fmt` runs on each file of such a test by itself, and only an error of phases 1 to 3 that this file has alone is expected:
+neither one in another module nor one of the totals and limits of 23.3.
+
 **15.6** Beyond the conformance suite, the compiler is fuzzed with Go's native
 fuzzing on random and mutated source files, checking 12.3: it always exits 0,
 1 or 2, never 3, never crashes and never exceeds the limits of 12.6.
