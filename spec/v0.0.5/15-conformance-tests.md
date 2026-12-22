@@ -153,23 +153,32 @@ is accepted ("success" tests catch rules that are too strict).
   gives no error and an independent error next to it that is reported; 20 and 21 errors; errors of phases 4, 5
   and 6 in one program.
 - Structures of arrays (21): column arrays and column slices of structs with one field and with many, fields of every
-  size and alignment, and fields that are structs, vectors, unions and arrays; length 0. Writes to `ps[i].f` seen not to change
-  another column; `ps[i] = ps[i]`, `ps[i] = copy(ps[j])` and the other forms of 21.3, with a stop at the index before any write.
-  E5012 for every way of naming an element as a `ref` or `mut` argument, parentheses included, next to the field borrows that are
-  accepted; 8.7 between two columns and within one; each escape of 21.4 (E4020, E4022, E5003, E6003); every argument of 21.5,
-  accepted and rejected, with its code; `alloc_zeroed` and `alloc_filled` that fill an arena exactly or by one byte too much, at
-  every alignment, with counts of 0 (also in a full arena), -1 and the maximum of `i64`.
-- Floating point (22.1), for `f32` and for `f64`, at run time and in constant expressions: ties of every operation and of
-  conversions and literals; `a * b + c` and regrouped sums giving the results of rounding each step; `x + 0.0`, `x * 0.0` and
-  `x - x`; the sign of zero of every operation, conversion and folded literal; results just at and just above the largest
-  finite value; subnormal operands and results; NaN and infinities in every operator and comparison.
+  size and alignment, and fields that are structs, vectors, unions and arrays; vectors as element types; length 0; element
+  types that are E4020 (not a struct, a pool struct) and column arrays that are E4012 at the `[` (too large, too deep). Writes
+  to `ps[i].f` seen not to change another column; `ps[i] = ps[i]`, `ps[i] = copy(ps[j])` and the other forms of 21.3, with a
+  stop at the index before any write. E5012 for every way of naming an element as a `ref` or `mut` argument that 3.14 lets
+  stand (parentheses for `ref`), next to the field borrows that are accepted and an element that is not in a place (21.4);
+  8.7 between two columns and within one; each escape of 21.4 (E4020, E4022, E5003, E6003); every argument of 21.5,
+  accepted and rejected, with its code; `alloc_zeroed` and `alloc_filled` that fill an arena exactly or by one byte too
+  much, at every alignment, with counts of 0 (also in a full arena), -1 and the maximum of `i64`, and one of more than
+  16 MiB, which 5.6 does not limit (21.6), next to the column array of that size, which is E4012.
+- Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
+  ties where an operation, conversion or literal can have them; `sqrt` at run time, and E7002 for it in a constant
+  expression; `a * b + c` and regrouped sums giving the results of rounding each step; `x / s` where it differs from
+  `x * (1.0 / s)`, for scalars and vectors; `x + 0.0`, `x * 0.0` and `x - x`; the sign of zero of every operation,
+  conversion and folded literal; results just at and just above the largest finite value; subnormal operands and results;
+  NaN and infinities in every operator and comparison.
 - Vectors (22.2 to 22.6): every operator for each vector type, the scalar on either side, compound assignments, whose place is
   read once; every rejected operator and typing case of 22.3 and 22.4 at its anchor; `dot`, `cross`, and `sqrt` of `0.0`,
-  `-0.0`, an infinity, a subnormal and a negative number; swizzles of every length with repeated letters, as targets and
-  `mut` arguments (E5008), as `ref` arguments, beside a `mut` argument (8.7) and before the vector has a value (E5001).
-- `check --layout` (12.11): structs, unions with and without payloads, column arrays of length 0 and more, one column array
-  type written twice, a struct that holds pools, the lines next to those of `--checks` and of copies, and a program with
-  none of these types.
+  `-0.0`, an infinity, a subnormal and a negative number, and each error of 22.5 (arguments of other types, a distinct type,
+  a wrong count, an unused result, a call in a constant expression); swizzles of every length with repeated letters, as
+  targets and `mut` arguments (E5008), as `ref` arguments, beside a `mut` argument (8.7), before the vector has a value
+  (E5001), with a name that is no swizzle and on a struct of the program (E4005), in a constant expression (E7002), and
+  on a receiver whose evaluation prints, seen once.
+- `check --layout` (12.11): structs, also with padding inside a field's struct, unions with and without payloads, column
+  arrays of length 0 and more, one column array type written twice, a struct that holds pools, the lines next to those of
+  `--checks` and of copies, and a program whose only types are predeclared, `Option` and `Result`, which has none of
+  these lines.
 
 **15.6** Beyond the conformance suite, the compiler is fuzzed with Go's native
 fuzzing on random and mutated source files, checking 12.3: it always exits 0,
