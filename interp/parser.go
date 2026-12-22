@@ -204,6 +204,17 @@ func (p *parser) parseStructDecl() *StructDecl {
 }
 
 func (p *parser) parseType() TypeExpr {
+	if p.peek().Kind == TokSoa {
+		soaTok := p.next()
+		lbr := p.expect(TokLBracket)
+		if p.peek().Kind == TokRBracket {
+			p.next()
+			return &SoaSliceTypeExpr{Elem: p.parseType(), Pos: soaTok.Pos}
+		}
+		lenExpr := p.parseExprAllowStructLit()
+		p.expect(TokRBracket)
+		return &SoaArrayTypeExpr{Len: lenExpr, Elem: p.parseType(), Pos: lbr.Pos}
+	}
 	if p.peek().Kind == TokLBracket {
 		lbr := p.next()
 		if p.peek().Kind == TokRBracket {
@@ -422,7 +433,7 @@ func isAssignOp(k TokenKind) bool {
 	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
 		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
-		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern,
+		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow,

@@ -334,7 +334,14 @@ func (ev *evaluator) exec() {
 		case opPlaceField:
 			p := &ev.places[len(ev.places)-1]
 			f := p.typ.Fields[ins.arg]
-			if p.typ.IsPoolStruct {
+			if p.soaColOffs != nil {
+				p.off = p.off + p.soaColOffs[ins.arg] + p.soaIndex*f.Type.Size
+				p.typ = f.Type
+				p.ref = nil
+				p.whole = false
+				p.soaColOffs = nil
+				p.soaIndex = 0
+			} else if p.typ.IsPoolStruct {
 				checkRef(TyStruct, p.ref)
 				ps := p.ref.(*poolStructObj)
 				if f.Type.Kind == TyPool {
@@ -368,7 +375,7 @@ func (ev *evaluator) exec() {
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
 			switch p.typ.Kind {
-			case TySlice, TyList, TyStr, TyPoolRows:
+			case TySlice, TySoaSlice, TyList, TyStr, TyPoolRows:
 				checkRef(p.typ.Kind, p.ref)
 			default:
 				internalf("cannot index type kind %d", p.typ.Kind)
@@ -386,6 +393,14 @@ func (ev *evaluator) exec() {
 				sv := base.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
 				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemSize, typ: base.typ.Elem})
+			case TySoaArray:
+				base.bound.check("access to")
+				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, soaColOffs: base.typ.ColOffsets, soaIndex: idx})
+			case TySoaSlice:
+				sv := base.ref.(*soaSliceView)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off, typ: base.typ.Elem, soaColOffs: sv.colOffsets, soaIndex: idx})
 			case TyList:
 				lh := base.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
@@ -412,7 +427,11 @@ func (ev *evaluator) exec() {
 				internalf("cannot read place of type kind %d", p.typ.Kind)
 			}
 			ev.checkPlace(p, "access to", true)
-			ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
+			if p.soaColOffs != nil {
+				ev.pushOp(readSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex))
+			} else {
+				ev.pushOp(readVal(p.mem.buf, p.off, p.typ))
+			}
 
 		case opAssign:
 			rhs := ev.popOp()
@@ -423,7 +442,15 @@ func (ev *evaluator) exec() {
 			ev.checkPlace(p, "assignment to", ins.tok != TokEq)
 			if ins.tok == TokEq {
 				p.mem.markInit(p.off, p.whole)
-				writeVal(p.mem.buf, p.off, p.typ, rhs)
+				if p.soaColOffs != nil {
+					writeSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex, rhs)
+				} else {
+					writeVal(p.mem.buf, p.off, p.typ, rhs)
+				}
+			} else if p.soaColOffs != nil {
+				old := readSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex)
+				res := evalBinaryOp(ins.tok, ins.pos, p.typ, ins.typ2, old, rhs)
+				writeSoaElem(p.mem.buf, p.off, p.typ, p.soaColOffs, p.soaIndex, res)
 			} else {
 				res := evalBinaryOp(ins.tok, ins.pos, p.typ, ins.typ2, readVal(p.mem.buf, p.off, p.typ), rhs)
 				writeVal(p.mem.buf, p.off, p.typ, res)
@@ -432,7 +459,7 @@ func (ev *evaluator) exec() {
 		case opPlaceLen:
 			p := ev.popPlace()
 			switch p.typ.Kind {
-			case TyArray:
+			case TyArray, TySoaArray:
 				if p.mem != nil {
 					ev.checkPlace(p, "access to", false)
 				}
@@ -440,6 +467,9 @@ func (ev *evaluator) exec() {
 			case TySlice:
 				ev.checkPlace(p, "access to", false)
 				ev.pushOp(Value{u: uint64(p.ref.(*sliceView).length)})
+			case TySoaSlice:
+				ev.checkPlace(p, "access to", false)
+				ev.pushOp(Value{u: uint64(p.ref.(*soaSliceView).length)})
 			case TyList:
 				ev.checkPlace(p, "access to", false)
 				ev.pushOp(Value{u: uint64(p.ref.(*listHeader).length)})
@@ -456,11 +486,14 @@ func (ev *evaluator) exec() {
 		case opValLen:
 			bv := ev.popOp()
 			switch ins.typ.Kind {
-			case TyArray:
+			case TyArray, TySoaArray:
 				ev.pushOp(Value{u: uint64(ins.typ.Len)})
 			case TySlice:
 				checkRef(TySlice, bv.ref)
 				ev.pushOp(Value{u: uint64(bv.ref.(*sliceView).length)})
+			case TySoaSlice:
+				checkRef(TySoaSlice, bv.ref)
+				ev.pushOp(Value{u: uint64(bv.ref.(*soaSliceView).length)})
 			case TyList:
 				checkRef(TyList, bv.ref)
 				ev.pushOp(Value{u: uint64(bv.ref.(*listHeader).length)})
@@ -489,7 +522,7 @@ func (ev *evaluator) exec() {
 
 		case opCheckValIndexBase:
 			switch ins.typ.Kind {
-			case TySlice, TyList, TyStr:
+			case TySlice, TySoaSlice, TyList, TyStr:
 				checkRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
 			default:
 				internalf("cannot index type kind %d", ins.typ.Kind)
@@ -507,6 +540,14 @@ func (ev *evaluator) exec() {
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
 				checkArena(sv.mem)
 				ev.pushOp(readVal(sv.mem.buf, sv.off+idx*sv.elemSize, ins.typ.Elem))
+			case TySoaArray:
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				ev.pushOp(readSoaElem(bv.bytes(), 0, ins.typ.Elem, ins.typ.ColOffsets, idx))
+			case TySoaSlice:
+				sv := bv.ref.(*soaSliceView)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				checkArena(sv.mem)
+				ev.pushOp(readSoaElem(sv.mem.buf, sv.off, sv.elemType, sv.colOffsets, idx))
 			case TyList:
 				lh := bv.ref.(*listHeader)
 				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
@@ -728,7 +769,9 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallFilled:
 		v := ev.popOp()
 		buf := make([]byte, ins.typ.Size)
-		if ins.typ.Len > 0 {
+		if ins.typ.Kind == TySoaArray {
+			fillSoaColumns(buf, ins.typ.Elem, ins.typ.ColOffsets, ins.typ.Len, v)
+		} else if ins.typ.Len > 0 {
 			elemSz := ins.typ.Elem.Size
 			writeVal(buf, 0, ins.typ.Elem, v)
 			total := ins.typ.Len * elemSz
@@ -803,6 +846,14 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
 		elem := ins.typ.Elem
+		if ins.typ.Kind == TySoaSlice {
+			mem, start, offsets, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
+			if total > 0 {
+				clear(mem.buf[start : start+total])
+			}
+			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, colOffsets: offsets, totalSize: total}})
+			return
+		}
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
 		if total := n * elem.Size; total > 0 {
 			clear(mem.buf[start : start+total])
@@ -814,6 +865,15 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
 		elem := ins.typ.Elem
+		if ins.typ.Kind == TySoaSlice {
+			mem, start, offsets, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
+			if total > 0 {
+				clear(mem.buf[start : start+total])
+				fillSoaColumns(mem.buf[start:start+total], elem, offsets, n, v)
+			}
+			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, colOffsets: offsets, totalSize: total}})
+			return
+		}
 		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
 		if n > 0 {
 			elemSz := elem.Size

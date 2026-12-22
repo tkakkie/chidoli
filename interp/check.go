@@ -230,6 +230,30 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		return NewArrayType(c.resolveType(t.Elem), n)
 	case *SliceTypeExpr:
 		return NewSliceType(c.resolveType(t.Elem))
+	case *SoaArrayTypeExpr:
+		savedFn, savedScopes := c.curFn, c.scopes
+		c.curFn, c.scopes = nil, nil
+		c.checkExpr(t.Len, nil)
+		c.curFn, c.scopes = savedFn, savedScopes
+		v, stop := c.evalConst(t.Len)
+		if stop != nil {
+			failf("const eval stop: %s", stop.Msg)
+		}
+		n := int64(v.u)
+		if n < 0 {
+			failf("negative array length %d at %d:%d", n, t.Pos.Line, t.Pos.Col)
+		}
+		elem := c.resolveType(t.Elem)
+		if elem.Kind != TyStruct || elem.IsPoolStruct {
+			failf("E4020: column array element type must be a value struct at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewSoaArrayType(elem, n)
+	case *SoaSliceTypeExpr:
+		elem := c.resolveType(t.Elem)
+		if elem.Kind != TyStruct || elem.IsPoolStruct {
+			failf("E4020: column slice element type must be a value struct at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewSoaSliceType(elem)
 	case *ListTypeExpr:
 		return NewListType(c.resolveType(t.Elem))
 	case *OptionTypeExpr:
@@ -1042,7 +1066,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 			x.IsRows, x.Typ = true, NewPoolRowsType(bt.Elem)
 			return x.Typ
 		}
-		if (bt.Kind == TyArray || bt.Kind == TySlice || bt.Kind == TyList || bt.Kind == TyStr || bt.Kind == TyPoolRows) && x.Field == "len" {
+		if (bt.Kind == TyArray || bt.Kind == TySlice || bt.Kind == TySoaArray || bt.Kind == TySoaSlice || bt.Kind == TyList || bt.Kind == TyStr || bt.Kind == TyPoolRows) && x.Field == "len" {
 			x.IsLen, x.Typ = true, TypeI64
 			return TypeI64
 		}
@@ -1062,7 +1086,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		bt := c.checkExprAllowRows(x.Base, nil)
 		c.checkDefaultExpected(x.Index, TypeI64)
 		switch bt.Kind {
-		case TyArray, TySlice, TyList, TyPoolRows:
+		case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows:
 			x.Typ = bt.Elem
 		case TyStr:
 			x.Typ = TypeU8
@@ -1377,7 +1401,7 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		if expected == nil {
 			failf("E4009: filled() without expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
-		if expected.Kind != TyArray {
+		if expected.Kind != TyArray && expected.Kind != TySoaArray {
 			failf("E4001: filled() without expected array type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected
@@ -1418,14 +1442,14 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			call.Typ = NewResultType(ot.Elem, c.checkExpr(args[1], nil))
 		}
 	case CallAllocZeroed, CallAllocFilled, CallAllocList:
-		want := TySlice
-		if kind == CallAllocList {
-			want = TyList
-		}
 		if expected == nil {
 			failf("E4009: %s() without expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 		}
-		if expected.Kind != want {
+		if kind == CallAllocList {
+			if expected.Kind != TyList {
+				failf("E4001: %s() with wrong expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
+			}
+		} else if expected.Kind != TySlice && expected.Kind != TySoaSlice {
 			failf("E4001: %s() with wrong expected type at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected

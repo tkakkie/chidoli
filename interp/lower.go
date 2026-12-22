@@ -314,7 +314,7 @@ func (l *lowerer) lowerPlace(e Expr) {
 		}
 	case *IndexExpr:
 		l.lowerPlace(x.Base)
-		if k := x.Base.GetType().Kind; k == TySlice || k == TyList || k == TyStr || k == TyPoolRows {
+		if k := x.Base.GetType().Kind; k == TySlice || k == TySoaSlice || k == TyList || k == TyStr || k == TyPoolRows {
 			l.emit(instr{op: opCheckPlaceIndexBase})
 		}
 		l.lowerExpr(x.Index)
@@ -411,7 +411,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		}
 		bt := x.Base.GetType()
 		l.lowerExpr(x.Base)
-		if k := bt.Kind; k == TySlice || k == TyList || k == TyStr {
+		if k := bt.Kind; k == TySlice || k == TySoaSlice || k == TyList || k == TyStr {
 			l.emit(instr{op: opCheckValIndexBase, typ: bt})
 		}
 		l.lowerExpr(x.Index)
