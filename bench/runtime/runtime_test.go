@@ -30,6 +30,7 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 	}
 	cc := benchutil.CCompiler()
 
+	checksums := map[string]string{}
 	for _, w := range defaultWorkloads {
 		chiSrc := filepath.Join(repoRoot, "bench", "runtime", "workloads", w.name+".chi")
 		if out, err := exec.Command(compilerBin, "fmt", "--check", chiSrc).CombinedOutput(); err != nil {
@@ -47,7 +48,12 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", w.name, err)
 		}
+		checksums[w.name] = res.checksum
 		t.Logf("%s: checksum=%s", w.name, res.checksum)
+	}
+	if checksums["particles_columns"] != checksums["particles_soa"] {
+		t.Fatalf("particles_columns checksum %q != particles_soa checksum %q",
+			checksums["particles_columns"], checksums["particles_soa"])
 	}
 }
 

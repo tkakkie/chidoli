@@ -530,6 +530,65 @@ func TestEvaluateAcceptPlaceRefusals(t *testing.T) {
 		}
 	})
 
+	t.Run("decides with recomputed ratio when stored differs within tolerance", func(t *testing.T) {
+		oneSpec := []workloadSpec{
+			{name: "particles_aos", targetChecked: 1.05, targetUnchecked: 1.10},
+		}
+		// Place medians give exact recomputed checked ratio 1.0500000005 (> 1.05)
+		// and unchecked ratio 1.1000000005 (> 1.10), while stored ratios are
+		// exactly 1.05 and 1.10 (within 1e-9 relative tolerance).
+		// Decision must follow the recomputed ratios (missed).
+		var missRuns []runRatios
+		for i := 0; i < acceptRuns; i++ {
+			missRuns = append(missRuns, runRatios{Workloads: []workloadRatio{{
+				Name:      "particles_aos",
+				Checked:   1.05,
+				Unchecked: 1.10,
+				Places: placeMedians{
+					Chidoli:   [numPlaces]float64{1050000000.5, 1050000000.5, 1050000000.5, 1050000000.5},
+					Checked:   [numPlaces]float64{1000000000.0, 1000000000.0, 1000000000.0, 1000000000.0},
+					Unchecked: [numPlaces]float64{1050000000.5 / 1.1000000005, 1050000000.5 / 1.1000000005, 1050000000.5 / 1.1000000005, 1050000000.5 / 1.1000000005},
+				},
+			}}})
+		}
+		res, err := evaluateAccept(oneSpec, missRuns)
+		if err != nil {
+			t.Fatalf("evaluateAccept unexpected error: %v", err)
+		}
+		if res.rows[0].met || res.rows[0].median <= 1.05 {
+			t.Fatalf("checked row = %+v, want missed using recomputed ratio > 1.05", res.rows[0])
+		}
+		if res.rows[1].met || res.rows[1].median <= 1.10 {
+			t.Fatalf("unchecked row = %+v, want missed using recomputed ratio > 1.10", res.rows[1])
+		}
+
+		// Opposite direction: recomputed ratios are exactly 1.05 and 1.10 (met),
+		// while stored ratios are 5e-10 above the targets.
+		var metRuns []runRatios
+		for i := 0; i < acceptRuns; i++ {
+			metRuns = append(metRuns, runRatios{Workloads: []workloadRatio{{
+				Name:      "particles_aos",
+				Checked:   1.05 * (1 + 5e-10),
+				Unchecked: 1.10 * (1 + 5e-10),
+				Places: placeMedians{
+					Chidoli:   [numPlaces]float64{1050.0, 1050.0, 1050.0, 1050.0},
+					Checked:   [numPlaces]float64{1000.0, 1000.0, 1000.0, 1000.0},
+					Unchecked: [numPlaces]float64{1050.0 / 1.10, 1050.0 / 1.10, 1050.0 / 1.10, 1050.0 / 1.10},
+				},
+			}}})
+		}
+		res, err = evaluateAccept(oneSpec, metRuns)
+		if err != nil {
+			t.Fatalf("evaluateAccept unexpected error: %v", err)
+		}
+		if !res.rows[0].met || res.rows[0].median != 1.05 {
+			t.Fatalf("checked row = %+v, want met at recomputed 1.05", res.rows[0])
+		}
+		if !res.rows[1].met || res.rows[1].median != 1.10 {
+			t.Fatalf("unchecked row = %+v, want met at recomputed 1.10", res.rows[1])
+		}
+	})
+
 	setVersionPlaces := func(wr *workloadRatio, v int, p [numPlaces]float64) {
 		switch v {
 		case 0:

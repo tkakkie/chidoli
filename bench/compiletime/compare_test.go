@@ -289,6 +289,49 @@ func TestValidateConfig(t *testing.T) {
 	}
 }
 
+func TestPreviousRefusesSameFile(t *testing.T) {
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "prev1.json")
+	f2 := filepath.Join(dir, "prev2.json")
+	rep := jsonReport{Items: []jsonItem{{Name: "x", Status: "miss"}}}
+	if err := writeJSON(f1, rep); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeJSON(f2, rep); err != nil {
+		t.Fatal(err)
+	}
+	sym := filepath.Join(dir, "prev1_link.json")
+	if err := os.Symlink(f1, sym); err != nil {
+		t.Fatal(err)
+	}
+	relSame := filepath.Join(dir, ".", "prev1.json")
+
+	for _, tc := range []struct {
+		name   string
+		p1, p2 string
+	}{
+		{"identical path", f1, f1},
+		{"dot segment to same file", f1, relSame},
+		{"symlink to same file", f1, sym},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := validateConfig(config{runs: 5, previous: tc.p1 + "," + tc.p2}, 0); err == nil {
+				t.Fatalf("validateConfig accepted same file (%q, %q)", tc.p1, tc.p2)
+			}
+			if _, _, err := readPreviousReports(tc.p1, tc.p2); err == nil {
+				t.Fatalf("readPreviousReports accepted same file (%q, %q)", tc.p1, tc.p2)
+			}
+		})
+	}
+
+	if _, err := validateConfig(config{runs: 5, previous: f1 + "," + f2}, 0); err != nil {
+		t.Fatalf("validateConfig rejected distinct files: %v", err)
+	}
+	if _, _, err := readPreviousReports(f1, f2); err != nil {
+		t.Fatalf("readPreviousReports rejected distinct files: %v", err)
+	}
+}
+
 func TestMeasureAlternatingOrderAndFallback(t *testing.T) {
 	t.Run("alternates versions and which goes first", func(t *testing.T) {
 		var order []string
