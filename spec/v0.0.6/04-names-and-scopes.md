@@ -146,7 +146,7 @@ Rejected: `fn main(n: i64) {}` (E3006), and a file whose only declaration is
 
 **4.8** Names in C. The string of an external function (3.21) is the name of the
 function in C. Its value (2.14) has 1 to 255 characters and matches `[A-Za-z_][A-Za-z0-9_]*`; it is
-not `main`, does not begin with `__`, `chd_`, `chdu_` or `chdt_` (14.2), and is not the value of the string of
+not `main`, does not begin with `__`, `chd_`, `chdu_`, `chdt_` or `chdg_` (14.2, 24.9), and is not the value of the string of
 an earlier external function in the file (for other files see 23.10). Otherwise error **E3007**, at the string. A function with
 E3007 is otherwise declared and checked like any other.
 

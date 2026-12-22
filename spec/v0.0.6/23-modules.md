@@ -98,7 +98,7 @@ Accepted: `score.total(1, 2)` with `pub fn total`. Rejected (E3010 at `total`): 
 parameters and the result of a visible function or external function, and of a visible global constant contain no private type.
 Otherwise error **E3011**. What counts is the type itself, whether it is written or follows from a value: it, its element types and its types in
 brackets, that of a `Handle` too, and so on inwards. A named type met there must be visible; what it contains itself is checked at its own
-declaration. The length of an array may use a private constant, and the body of a function and the value of a constant may use
+declaration. A type parameter (24.1) counts as visible, and type arguments that only a use has are not looked at, so a caller may give private types. The length of an array may use a private constant, and the body of a function and the value of a constant may use
 anything.
 
 Accepted:
