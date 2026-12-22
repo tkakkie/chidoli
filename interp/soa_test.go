@@ -734,7 +734,7 @@ func TestSoaPlaceBoundWatch(t *testing.T) {
 		wantMsg string
 	}{
 		{
-			name: "read_list_soa_elem_after_clear",
+			name: "read_list_soa_elem_field_after_clear",
 			src: `struct Tile {
     kind: u8
     links: [2]u16
@@ -756,7 +756,7 @@ fn main() {
 			wantMsg: "access to list element 0 past length 0",
 		},
 		{
-			name: "assign_list_soa_elem_after_clear",
+			name: "assign_list_soa_elem_field_after_clear",
 			src: `struct Tile {
     kind: u8
     links: [2]u16
@@ -778,7 +778,7 @@ fn main() {
 			wantMsg: "assignment to list element 0 past length 0",
 		},
 		{
-			name: "read_pool_soa_elem_after_remove",
+			name: "read_pool_soa_elem_field_after_remove",
 			src: `struct Tile {
     kind: u8
     links: [2]u16
@@ -800,7 +800,7 @@ fn main() {
 			wantMsg: "access to pool row 0 past length 0",
 		},
 		{
-			name: "assign_pool_soa_elem_after_remove",
+			name: "assign_pool_soa_elem_field_after_remove",
 			src: `struct Tile {
     kind: u8
     links: [2]u16
@@ -889,7 +889,7 @@ fn main() {
 }
 
 fn show(ts: ref soa []Tile) {
-    print(ts.len)
+    print("not reached")
 }
 
 fn main() {
