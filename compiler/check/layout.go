@@ -1,9 +1,11 @@
 package check
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -249,4 +251,48 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, result)
 	}
 	return result
+}
+
+// Layout notices use the checked sizes and offsets (12.11). Each group
+// stays together when merged with the other notices in source order.
+func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notice {
+	groups := make(map[lexer.Position][]Notice)
+	for _, decl := range program.Decls {
+		typ := c.records[decl]
+		var name lexer.Token
+		var kind string
+		var contentsSize int64
+		var members []Notice
+		switch d := decl.(type) {
+		case *ast.Struct:
+			name, kind = d.Name, "struct"
+			for i, field := range c.fields[d] {
+				size := c.resolveField(field.Type).size
+				contentsSize += size
+				text := fmt.Sprintf("  field %s: offset %d, size %d", field.Name.Text, typ.fieldOffsets[i], size)
+				members = append(members, Notice{field.Name.Position, text})
+			}
+		case *ast.Union:
+			name, kind = d.Name, "union"
+			var largestPayload int64
+			for _, item := range typ.cases {
+				text := fmt.Sprintf("  case %s: no payload", item.Name.Text)
+				if item.Payload != nil {
+					size := c.resolve(item.Payload).size
+					largestPayload = max(largestPayload, size)
+					text = fmt.Sprintf("  case %s: offset %d, size %d", item.Name.Text, typ.payloadOffset, size)
+				}
+				members = append(members, Notice{item.Name.Position, text})
+			}
+			contentsSize = 4 + largestPayload
+		case *ast.Binding, *ast.Distinct, *ast.Extern, *ast.Function:
+			continue
+		default:
+			panic("unexpected declaration syntax")
+		}
+		text := fmt.Sprintf("%s %s: size %d, alignment %d, padding %d",
+			kind, name.Text, typ.size, typ.align, typ.size-contentsSize)
+		groups[name.Position] = append([]Notice{{name.Position, text}}, members...)
+	}
+	return groups
 }

@@ -37,16 +37,21 @@ type Notice struct {
 	Text string
 }
 
-// Notices uses the original tokens to report copies and checks in source order.
-func Notices(program *ast.Program, tokens []lexer.Token, includeChecks bool) ([]Notice, *Diagnostics) {
+// Notices uses the original tokens to report copies, checks and type layouts in source order.
+func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeLayout bool) ([]Notice, *Diagnostics) {
 	copies := make(map[lexer.Position]*checkedType)
 	c, diagnostic := analyzeAll(program, copies)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
+	var layouts map[lexer.Position][]Notice
+	if includeLayout {
+		layouts = c.layoutNotices(program)
+	}
 	var notices []Notice
 	for _, token := range tokens {
 		at := token.Position
+		notices = append(notices, layouts[at]...)
 		if typ := copies[at]; typ != nil {
 			notices = append(notices, Notice{at, fmt.Sprintf("copy of %d bytes", typ.size)})
 		}

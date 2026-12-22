@@ -265,7 +265,7 @@ func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {
 	tree, tokens, diagnostic := sourceTokens(source)
 	var notices []check.Notice
 	if diagnostic == nil {
-		notices, diagnostic = check.Notices(tree, tokens, opts.checks)
+		notices, diagnostic = check.Notices(tree, tokens, opts.checks, opts.layout)
 	}
 	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
@@ -332,7 +332,7 @@ type options struct {
 	links                                []string
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
-	formatCheck, checks, noCache         bool
+	formatCheck, checks, layout, noCache bool
 }
 
 func parseOptions(args []string) (options, error) {
@@ -384,6 +384,8 @@ func parseOptions(args []string) (options, error) {
 			opts.formatCheck = true
 		case opts.command == "check" && arg == "--checks":
 			opts.checks = true
+		case opts.command == "check" && arg == "--layout":
+			opts.layout = true
 		case translates && arg == "--sanitize":
 			opts.sanitize = true
 		case translates && arg == "--virtual-clock":

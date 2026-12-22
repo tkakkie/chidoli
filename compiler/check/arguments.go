@@ -29,7 +29,13 @@ func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
 	} else {
 		c.error(arg.Mut, "E4021", "unexpected mut", "The function does not change this argument. Write it without `mut`.")
 	}
-	c.uncheckedArgument(arg)
+	// The wrong marker supplies no expected type or mutable target (6.20).
+	// Still check the expression, allowing rows as with an unknown borrow type.
+	if _, field := ungroup(arg.Value).(*ast.Field); field {
+		c.accessBase(arg.Value, nil, true)
+	} else {
+		c.expr(arg.Value, unknown)
+	}
 	return false
 }
 

@@ -9,7 +9,7 @@ import (
 )
 
 // RecordHeader is the first line written by run --record and read by run --replay.
-const RecordHeader = "chidoli-record v0.0.4\n"
+const RecordHeader = "chidoli-record v0.0.5\n"
 
 // Recording selects the translation of section 19.5. A zero value emits
 // ordinary C. Only the source hash, never a record path, enters the C.

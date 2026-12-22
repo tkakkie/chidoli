@@ -55,7 +55,7 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 		return resultKey{}, false
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "Chidoli v0.0.4/2 %s %q %q %q %t %t %t []",
+	fmt.Fprintf(h, "Chidoli v0.0.5/2 %s %q %q %q %t %t %t []",
 		tools.target, cc, cwd, buildEnvironment(),
 		o.virtualClock, o.record != "", o.replay != "")
 	cutoff := start.Add(-10 * time.Second)
