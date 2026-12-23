@@ -58,7 +58,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	return false
 }
 
-func (c *checker) conversionType(name lexer.Token) *checkedType {
+func (c *checker) conversionType(name ast.Reference) *checkedType {
 	if d, ok := c.lookup(name).(*ast.Distinct); ok {
 		return c.records[d]
 	}
@@ -361,7 +361,7 @@ func taggedValue(t *checkedType, tag int, args ...expression) expression {
 }
 
 // Arity is checked by the caller. Only Some and ok_or infer bracket types.
-func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.Function, want *checkedType) expression {
+func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin.Function, want *checkedType) expression {
 	kind := resultKind
 	if b.Option {
 		kind = optionKind

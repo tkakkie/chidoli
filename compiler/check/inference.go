@@ -1,9 +1,6 @@
 package check
 
-import (
-	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/lexer"
-)
+import "github.com/tkakkie/chidoli/compiler/ast"
 
 // inferenceOrder implements the three stable passes in 24.4. Only
 // delimiters can nest open expressions, so the lexer bounds this walk.
@@ -15,7 +12,7 @@ func (c *checker) inferenceOrder(node ast.Expr) int {
 	case *ast.Literal:
 		return 1
 	case *ast.Name:
-		if n.Token.Unqualified() == "None" {
+		if n.Ref.Unqualified() == "None" {
 			return 2
 		}
 	case *ast.ArrayLiteral:
@@ -328,7 +325,7 @@ func walkTypeArguments(roots []*checkedType, visit func(*checkedType) bool) {
 	}
 }
 
-func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name lexer.Token) *checkedType {
+func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name ast.Reference) *checkedType {
 	if want != nil && want != unknown && (want.generic == nil || want.generic.decl != g) {
 		c.error(name.Position, "E4001", "literal or case does not match expected type", "")
 		return unknown
@@ -352,7 +349,7 @@ func (c *checker) canInferType(g *genericDecl, values []inferenceArgument) bool 
 	return missing == 0
 }
 
-func (c *checker) inferType(g *genericDecl, name lexer.Token, values []inferenceArgument) (*checkedType, []expression) {
+func (c *checker) inferType(g *genericDecl, name ast.Reference, values []inferenceArgument) (*checkedType, []expression) {
 	if !c.canInferType(g, values) {
 		c.error(name.Position, "E4009", "cannot determine type arguments", "")
 		for _, value := range values {

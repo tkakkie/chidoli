@@ -115,7 +115,7 @@ func containsPrivate(root *checkedType, memo map[*checkedType]bool) bool {
 	return memo[root]
 }
 
-func (c *checker) importTarget(name lexer.Token) (ast.ImportTarget, bool) {
+func (c *checker) importTarget(name ast.Reference) (ast.ImportTarget, bool) {
 	d, ok := c.names[declarationKey{name.File, name.Qualifier}].(*ast.Import)
 	if !ok {
 		return ast.ImportTarget{}, false
@@ -124,8 +124,8 @@ func (c *checker) importTarget(name lexer.Token) (ast.ImportTarget, bool) {
 	return target, found && !target.Missing
 }
 
-func (c *checker) lookup(name lexer.Token) ast.Decl {
-	key := keyFor(name)
+func (c *checker) lookup(name ast.Reference) ast.Decl {
+	key := declarationKey{name.File, name.Text}
 	if name.Qualifier == "" {
 		return c.names[key]
 	}
@@ -142,7 +142,7 @@ func (c *checker) lookup(name lexer.Token) ast.Decl {
 }
 
 // available checks a pair before its role or the parts that depend on it.
-func (c *checker) available(name lexer.Token) bool {
+func (c *checker) available(name ast.Reference) bool {
 	if c.hidden(name) {
 		return false
 	}
@@ -164,7 +164,7 @@ func (c *checker) available(name lexer.Token) bool {
 	return true
 }
 
-func (c *checker) dependency(name lexer.Token) ast.Decl {
+func (c *checker) dependency(name ast.Reference) ast.Decl {
 	d := c.lookup(name)
 	if name.Qualifier != "" && !c.syntax.Public[d] {
 		return nil

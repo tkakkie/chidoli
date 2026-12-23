@@ -232,9 +232,9 @@ func (p *parser) matchStmt() ast.Stmt {
 		name := p.expect(lexer.Identifier)
 		checkCount(name, len(m.Arms), maxMembers, "arms")
 		pattern := ast.Pattern{At: ast.At(name.Position), Case: name}
-		name = p.qualify(name, false)
-		if name.Qualifier != "" || p.peek().Kind == "." {
-			pattern.Union = name
+		ref := p.qualify(name, false)
+		if ref.Qualifier != "" || p.peek().Kind == "." {
+			pattern.Union = ref
 			p.expect(".")
 			pattern.Case = p.expect(lexer.Identifier)
 		}
@@ -255,16 +255,16 @@ func (p *parser) deferStmt() ast.Stmt {
 	start := p.take()
 	name := p.expect(lexer.Identifier)
 	at := p.exprAt(name.Position)
-	name = p.qualify(name, false)
-	if !typeName(name) {
-		p.checkMethodSuffix(name)
+	ref := p.qualify(name, false)
+	if !typeName(ref.Text) {
+		p.checkMethodSuffix(ref)
 	}
-	call := p.call(name, at)
-	p.checkMethodSuffix(lexer.Token{})
+	call := p.call(ref, at)
+	p.checkMethodSuffix(ast.Reference{})
 	return &ast.Defer{At: ast.At(start.Position), Call: call}
 }
 
-func (p *parser) checkMethodSuffix(receiver lexer.Token) {
+func (p *parser) checkMethodSuffix(receiver ast.Reference) {
 	if p.peek().Kind == "." {
 		field := p.tokens[p.next+1]
 		if field.Kind == lexer.Identifier && p.tokens[p.next+2].Kind == "(" {
