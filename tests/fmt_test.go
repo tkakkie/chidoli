@@ -64,7 +64,11 @@ const maxIdentLimit = 255 // 12.6 identifier length limit
 // already has a phase 1-3 error (23.3), but `chidoli fmt` on that file alone
 // does (15.5, 23.14). Keys are file paths relative to the version directory
 // (e.g. "23/foo/b.chi").
-var fmtExtraModuleErrors = map[string]expectedError{}
+var fmtExtraModuleErrors = map[string]expectedError{
+	"23/order_phase3_bfs_b_before_c_e2001/c.chi": {code: "E2001", line: 1, column: 7},
+	"23/order_phase3_first_module_e2001/b.chi":   {code: "E2001", line: 1, column: 7},
+	"23/order_phase3_first_module_e2001/c.chi":   {code: "E2001", line: 1, column: 7},
+}
 
 var (
 	e9001GlobalLetRe = regexp.MustCompile(`^(?:pub )?let ([A-Za-z_]\w*)`)
@@ -450,6 +454,68 @@ func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (boo
 	return hasGenericDecl(src, ident), nil
 }
 
+// hasAnyGenericDecl reports whether src contains a top-level generic
+// declaration of the given kind ("fn", "struct", or "union") (24.1).
+func hasAnyGenericDecl(src []byte, kind string) bool {
+	for _, line := range strings.Split(string(src), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		s := strings.TrimPrefix(line, "pub ")
+		rest, ok := strings.CutPrefix(s, kind+" ")
+		if !ok {
+			continue
+		}
+		i := 0
+		for i < len(rest) && isWordByte(rest[i]) {
+			i++
+		}
+		if i > 0 && i < len(rest) && rest[i] == '[' {
+			return true
+		}
+	}
+	return false
+}
+
+// isPhase5GenericBodyE9001 reports whether the E9001 error at 1-based
+// (line, col) in src is the phase 5 body limit of 24.6 anchored at a field
+// access (after ".") on a generic struct or at a "match" keyword on a generic
+// union. Calls, struct literals, and case values are handled by
+// isPhase7GenericUseE9001.
+func isPhase5GenericBodyE9001(src []byte, line, col int) (bool, error) {
+	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
+		return false, nil
+	}
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	if isArrayElementLimitAnchor(src, line, col) {
+		return false, nil
+	}
+	s := text[col-1:]
+	if len(s) == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
+		return false, nil
+	}
+	end := 1
+	for end < len(s) && isWordByte(s[end]) {
+		end++
+	}
+	ident := s[:end]
+	if len(ident) > maxIdentLimit {
+		return false, nil
+	}
+	before := text[:col-1]
+	if strings.HasSuffix(before, ".") && len(before) >= 2 {
+		prev := before[len(before)-2]
+		if isWordByte(prev) || prev == ']' || prev == ')' {
+			return hasAnyGenericDecl(src, "struct"), nil
+		}
+	}
+	if ident == "match" && !strings.HasSuffix(before, ".") && end < len(s) && s[end] == ' ' {
+		return hasAnyGenericDecl(src, "union"), nil
+	}
+	return false, nil
+}
+
 // isMultiModuleTotalLimitE9001 reports whether an E9001 on fileName in a
 // multi-module test is a 23.3 program-total bytes or tokens limit that this
 // file alone does not exceed (so fmt on this file alone does not report it).
@@ -531,6 +597,13 @@ func classifyPhase1To3Error(src []byte, testRelPath, fileName string, isMulti bo
 			return expectedError{}, false, err
 		}
 		if isGenUse {
+			return expectedError{}, false, nil
+		}
+		isGenBody, err := isPhase5GenericBodyE9001(src, want.line, want.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		if isGenBody {
 			return expectedError{}, false, nil
 		}
 		if isMulti && testRelPath != "" {
@@ -2147,6 +2220,90 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 			}
 			if isPhase1To3 == tc.wantGenUse {
 				t.Fatalf("classifyPhase1To3Error = %v, want %v", isPhase1To3, !tc.wantGenUse)
+			}
+		})
+	}
+}
+
+func TestFmtPhase5GenericBodyE9001(t *testing.T) {
+	t.Parallel()
+	// The five phase 5 generic body E9001 tests under v0.0.6/24/ must all give false.
+	five := []string{
+		"v0.0.6/24/limit_body_tokens_after_e9001.chi",
+		"v0.0.6/24/limit_body_tokens_field_over_e9001.chi",
+		"v0.0.6/24/limit_body_tokens_match_e9001.chi",
+		"v0.0.6/24/limit_body_tokens_mixed_over_e9001.chi",
+		"v0.0.6/24/limit_body_tokens_soa_field_over_e9001.chi",
+	}
+	for _, p := range five {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("reading %s: %v", p, err)
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("%s: %v", p, issues)
+		}
+		got, err := isPhase1To3Error(raw, hdr)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		if got {
+			t.Errorf("%s: isPhase1To3Error = true, want false (phase 5 generic body E9001)", p)
+		}
+	}
+
+	id256 := strings.Repeat("a", 256)
+	overBytesSrc := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n}\n// " + strings.Repeat("x", limitFileSize) + "\n"
+	overTokensSrc := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n    let y = " + strings.Repeat("1+", 500_001) + "1\n}\n"
+	arr65536Field := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements-1) + "x.f]\n}\n"
+	arr65537Field := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "x.f]\n}\n"
+
+	cases := []struct {
+		name     string
+		src      string
+		line     int
+		col      int
+		wantBody bool
+	}{
+		// Acceptances: field on generic struct, indexed field, call-result field, match on generic union.
+		{"accept_field", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, true},
+		{"accept_pub_struct_field", "pub struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = xs[0].f\n}\n", 5, 19, true},
+		{"accept_call_field", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = get().f\n}\n", 5, 19, true},
+		{"accept_match", "union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, true},
+		{"accept_pub_union_match", "pub union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, true},
+		{"accept_array_at_element_limit_field", arr65536Field, 5, 16 + 2*(limitArrayElements-1), true},
+
+		// Refusals: limits, no generic decl, wrong anchor shape, nearest neighbors fmt refuses.
+		{"refuse_over_bytes", overBytesSrc, 5, 15, false},
+		{"refuse_over_tokens", overTokensSrc, 5, 15, false},
+		{"refuse_array_over_element_limit_field", arr65537Field, 5, 16 + 2*limitArrayElements, false},
+		{"refuse_field_ident_over_limit", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a." + id256 + "\n}\n", 5, 15, false},
+		{"refuse_field_without_generic_struct", "struct Box {\n    f: i32\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, false},
+		{"refuse_field_with_only_generic_union", "union U[T] {\n    A(T)\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, false},
+		{"refuse_match_without_generic_union", "union U {\n    A(i32)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, false},
+		{"refuse_match_with_only_generic_struct", "struct Box[T] {\n    f: T\n}\nfn main() {\n    match u {\n    }\n}\n", 5, 5, false},
+		{"refuse_match_as_field_name", "union U[T] {\n    A(T)\n}\nfn main() {\n    let x = a.match \n}\n", 5, 15, false},
+		{"refuse_match_prefix_ident", "union U[T] {\n    A(T)\n}\nfn main() {\n    matcher u\n}\n", 5, 5, false},
+		{"refuse_struct_field_decl", "struct Box[T] {\n    f: T\n}\n", 2, 5, false},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := isPhase5GenericBodyE9001([]byte(tc.src), tc.line, tc.col)
+			if err != nil {
+				t.Fatalf("isPhase5GenericBodyE9001 unexpected error: %v", err)
+			}
+			if got != tc.wantBody {
+				t.Fatalf("isPhase5GenericBodyE9001 = %v, want %v", got, tc.wantBody)
+			}
+			_, isPhase1To3, err := classifyPhase1To3Error([]byte(tc.src), "", "main.chi", false, expectedError{code: "E9001", line: tc.line, column: tc.col})
+			if err != nil {
+				t.Fatalf("classifyPhase1To3Error unexpected error: %v", err)
+			}
+			if isPhase1To3 == tc.wantBody {
+				t.Fatalf("classifyPhase1To3Error = %v, want %v", isPhase1To3, !tc.wantBody)
 			}
 		})
 	}
