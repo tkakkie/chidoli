@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -1055,6 +1056,67 @@ func TestFmtPairs(t *testing.T) {
 	}
 }
 
+// changedInCurrentVersion reports whether relPath is a test of an older version
+// that the current version has under the same path with another expected result.
+// A rule changed it, so an implementation of the current version cannot pass it.
+func changedInCurrentVersion(root, relPath string, hdr testHeader) (bool, error) {
+	if versionOf(relPath) == currentVersion() {
+		return false, nil
+	}
+	newer := filepath.Join(root, currentVersion(), filepath.FromSlash(versionRelativePath(relPath)))
+	raw, err := os.ReadFile(newer)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	now, issues := parseTestHeader(raw)
+	if len(issues) > 0 {
+		return false, fmt.Errorf("%s:%d: %s", newer, issues[0].line, issues[0].msg)
+	}
+	return hdr.kind != now.kind || hdr.file != now.file || hdr.code != now.code ||
+		hdr.line != now.line || hdr.column != now.column || !slices.Equal(hdr.errors, now.errors), nil
+}
+
+func TestChangedInCurrentVersion(t *testing.T) {
+	t.Parallel()
+	const older, rejected = "v0.0.5/03/x.chi", "// rule: 3.1\n// expect: compile-error E2001 line 7 column 15\n"
+	for _, tc := range []struct {
+		name, relPath, newer string
+		want                 bool
+	}{
+		{"another code and place", older, "// rule: 3.1\n// expect: compile-error E4032 line 7 column 9\n", true},
+		{"another place", older, "// rule: 3.1\n// expect: compile-error E2001 line 7 column 9\n", true},
+		{"another kind", older, "// rule: 3.1\n// expect: run\n", true},
+		{"one more error", older, rejected + "// expect: compile-error E3001 line 8 column 1\n", true},
+		{"only the rules differ", older, "// rule: 3.2\n// expect: compile-error E2001 line 7 column 15\n", false},
+		{"not in the current version", older, "", false},
+		{"a test of the current version", currentVersion() + "/03/x.chi", rejected, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if tc.newer != "" {
+				dir := filepath.Join(root, currentVersion(), "03")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "x.chi"), []byte(tc.newer), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			hdr, issues := parseTestHeader([]byte(rejected))
+			if len(issues) > 0 {
+				t.Fatal(issues[0].msg)
+			}
+			got, err := changedInCurrentVersion(root, tc.relPath, hdr)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestFmtConformanceCorpus(t *testing.T) {
 	runner, required, _, runAll := setupFmtVersions(t)
 
@@ -1105,6 +1167,16 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			hdr, issues := parseTestHeader(raw)
 			if len(issues) > 0 {
 				t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
+			}
+			// The list may still name it, while the compiler is behind the rule.
+			if !required[relPath] {
+				changed, err := changedInCurrentVersion(".", relPath, hdr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if changed {
+					continue
+				}
 			}
 			files, err := testModuleFiles(relPath)
 			if err != nil {
