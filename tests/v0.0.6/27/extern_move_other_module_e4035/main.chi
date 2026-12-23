@@ -1,0 +1,7 @@
+// rule: 27.1, 23.12
+// expect: compile-error E4035 line 5 column 42
+import level
+
+extern "level_close" fn close(file: move level.File)
+
+fn main() {}
