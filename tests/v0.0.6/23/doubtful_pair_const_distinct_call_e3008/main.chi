@@ -1,0 +1,7 @@
+// rule: 23.4, 23.11, 17.2
+// expect: compile-error E3008 line 3 column 8
+import lost
+
+let n: f64 = lost.Meters(1.0)
+
+fn main() {}

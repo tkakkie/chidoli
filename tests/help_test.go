@@ -280,11 +280,13 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/23/pub_import_e2001/main.chi": true,
 	"v0.0.6/23/pub_in_fn_e2001/main.chi":  true,
 	// E3005: a module name or a pair in the wrong role: no row (23.13)
-	"v0.0.6/23/module_name_as_value_e3005/main.chi":   true,
-	"v0.0.6/23/pair_const_as_call_e3005/main.chi":     true,
-	"v0.0.6/23/pair_fn_as_type_e3005/main.chi":        true,
-	"v0.0.6/23/pair_fn_as_value_e3005/main.chi":       true,
-	"v0.0.6/23/pair_type_as_array_len_e3005/main.chi": true,
+	"v0.0.6/23/assign_compound_wrong_role_module_e3005/main.chi": true,
+	"v0.0.6/23/assign_wrong_role_module_e3005/main.chi":          true,
+	"v0.0.6/23/module_name_as_value_e3005/main.chi":              true,
+	"v0.0.6/23/pair_const_as_call_e3005/main.chi":                true,
+	"v0.0.6/23/pair_fn_as_type_e3005/main.chi":                   true,
+	"v0.0.6/23/pair_fn_as_value_e3005/main.chi":                  true,
+	"v0.0.6/23/pair_type_as_array_len_e3005/main.chi":            true,
 	// E4001: types of two modules, or a result of another type: no row
 	"v0.0.6/23/anchor_pair_wrong_result_type_e4001/main.chi":        true,
 	"v0.0.6/23/doubtful_bad_decl_other_module_e3001/main.chi:16:18": true,
