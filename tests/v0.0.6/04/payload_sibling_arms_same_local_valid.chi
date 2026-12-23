@@ -1,0 +1,23 @@
+// rule: 4.4, 4.3, 7.10
+// expect: run
+// stdout:
+// 1
+// 2
+// end
+fn show(r: Result[i64, i64]) {
+    match r {
+        Ok(v) {
+            let w = v
+            print(w)
+        }
+        Err(v) {
+            let w = v + 1
+            print(w)
+        }
+    }
+}
+
+fn main() {
+    show(Ok(1))
+    show(Err(1))
+}

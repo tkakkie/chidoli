@@ -1,0 +1,8 @@
+// rule: 7.10, 5.15
+// expect: compile-error E4023 line 7 column 11
+type Count = distinct u8
+
+fn main() {
+    let c = Count(1)
+    match c {}
+}

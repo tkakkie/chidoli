@@ -529,12 +529,12 @@ func setupLayoutSectionTest(t *testing.T, sections ...string) (testRunner, bool)
 
 	listed := true
 	for _, section := range sections {
-		if anySectionTestListed(allTests, required, []string{"v0.0.5"}, section) {
+		if anySectionTestListed(allTests, required, suiteVersions, section) {
 			continue
 		}
 		listed = false
 		if os.Getenv("CHIDOLI_ALL") != "1" {
-			t.Skipf("no test of v0.0.5/%s/ listed in %s; set CHIDOLI_ALL=1 to run", section, listFile)
+			t.Skipf("no test of a %s/ section listed in %s; set CHIDOLI_ALL=1 to run", section, listFile)
 		}
 	}
 

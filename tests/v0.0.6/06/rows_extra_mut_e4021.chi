@@ -1,0 +1,16 @@
+// rule: 6.20, 20.1
+// expect: compile-error E4021 line 14 column 21
+struct Body {
+    life: i64
+}
+
+fn total(rows: ref []Body) -> i64 {
+    return rows.len
+}
+
+fn main() {
+    arena storage(128) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        print(total(mut bodies.rows))
+    }
+}

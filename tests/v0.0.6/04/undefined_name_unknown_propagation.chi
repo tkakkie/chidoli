@@ -1,0 +1,6 @@
+// rule: 4.5, 13.3
+// expect: compile-error E3001 line 4 column 13
+fn main() {
+    let x = unknown
+    let y: i32 = x + 1
+}

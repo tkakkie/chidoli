@@ -1,0 +1,6 @@
+// rule: 6.9
+// expect: compile-error E7002 line 4 column 10
+let a: [2]i32 = [1, 2]
+let x = a[0]
+
+fn main() {}

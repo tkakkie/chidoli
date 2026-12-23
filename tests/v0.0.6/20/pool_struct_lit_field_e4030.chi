@@ -1,0 +1,16 @@
+// rule: 20.2
+// expect: compile-error E4030 line 14 column 15
+struct Enemy {
+    life: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    score: i64
+}
+
+fn main() {
+    arena storage(1024) {
+        print(World{enemies: alloc_pool(mut storage, 4), score: 0}.score)
+    }
+}

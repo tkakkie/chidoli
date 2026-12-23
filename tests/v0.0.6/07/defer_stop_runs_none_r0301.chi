@@ -1,0 +1,11 @@
+// rule: 7.12, 11.1
+// expect: stop R0301 line 9 column 5
+// stdout:
+// 0
+// end
+fn main() {
+    defer print(1)
+    print(0)
+    assert(false)
+    print(2)
+}

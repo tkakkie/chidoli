@@ -1,0 +1,9 @@
+// rule: 6.19
+// expect: compile-error E4007 line 8 column 13
+fn scale(x: f32, k: f32) -> f32 {
+    return x * k
+}
+
+fn main() {
+    let y = scale(1.0)
+}

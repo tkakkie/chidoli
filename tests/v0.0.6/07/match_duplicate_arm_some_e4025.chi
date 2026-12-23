@@ -1,0 +1,11 @@
+// rule: 7.10
+// expect: compile-error E4025 line 7 column 9
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {}
+        None {}
+        Some(w) {}
+    }
+}
+
+fn main() {}

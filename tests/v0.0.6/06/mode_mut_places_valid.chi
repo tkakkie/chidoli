@@ -1,0 +1,82 @@
+// rule: 6.20
+// expect: run
+// stdout:
+// 2
+// 3
+// 13
+// 4
+// 21
+// 110
+// 9
+// 1001
+// 2
+// 5
+// 5
+// end
+struct Pair {
+    a: i32
+    b: i32
+}
+
+fn inc_i32(x: mut i32) {
+    x += 1
+}
+
+fn forward_i32(x: mut i32) {
+    inc_i32(mut x)
+}
+
+fn inc_pair(p: mut Pair) {
+    p.a += 10
+    inc_i32(mut p.b)
+}
+
+fn inc_arr(a: mut [2]i32) {
+    a[0] += 100
+}
+
+fn inc_slice(s: mut []i32) {
+    s[0] += 1000
+}
+
+fn push_and_bump(l: mut List[i32]) {
+    append(mut l, 5)
+    l[0] += 1
+}
+
+fn main() {
+    var v: i32 = 1
+    forward_i32(mut v)
+    print(v)
+
+    var p = Pair{a: 2, b: 3}
+    inc_i32(mut p.a)
+    print(p.a)
+    inc_pair(mut p)
+    print(p.a)
+    print(p.b)
+
+    var arr: [2]i32 = [10, 20]
+    inc_i32(mut arr[1])
+    print(arr[1])
+    inc_arr(mut arr)
+    print(arr[0])
+
+    var pairs: [1]Pair = [Pair{a: 7, b: 8}]
+    inc_i32(mut pairs[0].b)
+    print(pairs[0].b)
+
+    arena frame(64) {
+        var sl: []i32 = alloc_zeroed(mut frame, 2)
+        sl[0] = 1
+        inc_slice(mut sl)
+        print(sl[0])
+
+        var lst: List[i32] = alloc_list(mut frame, 4)
+        append(mut lst, 4)
+        push_and_bump(mut lst)
+        print(lst.len)
+        print(lst[0])
+        print(lst[1])
+    }
+}

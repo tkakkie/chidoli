@@ -1,0 +1,21 @@
+// rule: 8.5, 7.10
+// expect: run
+// stdout:
+// 6
+// -1
+// end
+fn sign(o: Option[i64]) -> i64 {
+    match o {
+        Some(v) {
+            return v
+        }
+        None {
+            return -1
+        }
+    }
+}
+
+fn main() {
+    print(sign(Some(6)))
+    print(sign(None))
+}

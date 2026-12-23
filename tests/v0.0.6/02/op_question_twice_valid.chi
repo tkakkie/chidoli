@@ -1,0 +1,33 @@
+// rule: 2.9, 3.20, 15.5
+// expect: run
+// stdout:
+// 5
+// -1
+// end
+fn read(n: i64) -> Option[i64] {
+    if n < 0 {
+        return None
+    }
+    return Some(n)
+}
+
+fn total(a: i64, b: i64) -> Option[i64] {
+    let n = read(a)? + read(b)?
+    return Some(n)
+}
+
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    show(total(2, 3))
+    show(total(2, -1))
+}

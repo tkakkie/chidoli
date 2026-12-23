@@ -1,0 +1,17 @@
+// rule: 21.6, 10.5, 11.2
+// expect: stop R0503 line 14 column 34
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    let n: i64 = clock_ns() + 3
+    // Two soa [3]Tile slices need 56 bytes; 55 stops at the second allocation.
+    arena a(55) {
+        var first: soa []Tile = alloc_zeroed(mut a, n)
+        var second: soa []Tile = alloc_zeroed(mut a, n)
+        print(first.len + second.len)
+    }
+}

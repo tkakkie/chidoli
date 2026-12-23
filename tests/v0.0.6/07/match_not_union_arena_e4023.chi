@@ -1,0 +1,7 @@
+// rule: 7.10, 9.6
+// expect: compile-error E4023 line 5 column 15
+fn main() {
+    arena frame(64) {
+        match frame {}
+    }
+}

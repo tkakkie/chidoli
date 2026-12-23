@@ -1,0 +1,7 @@
+// rule: 4.4
+// expect: compile-error E3002 line 5 column 11
+fn main() {
+    let frame = 1
+    arena frame(64) {}
+    print(frame)
+}

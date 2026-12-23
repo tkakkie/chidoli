@@ -1,0 +1,35 @@
+// rule: 10.10
+// expect: run
+// stdout:
+// 2
+// 7
+// 1
+// 9
+// end
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena world(256) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let a = insert(mut bodies, Body{life: 7})
+        let b = insert(mut bodies, Body{life: 9})
+        print(bodies.rows.len)
+        match remove(mut bodies, a) {
+            Some(body) {
+                print(body.life)
+            }
+            None {}
+        }
+        print(bodies.rows.len)
+        print(bodies.rows[0].life)
+        assert(handle_at(bodies, 0) == b)
+        match get(bodies, a) {
+            Some(body) {
+                print(0)
+            }
+            None {}
+        }
+    }
+}

@@ -1,0 +1,15 @@
+// rule: 10.9, 7.12
+// expect: stop R0301 line 14 column 5
+// stdout:
+// 2
+// end
+extern "abs" fn absolute(x: i32) -> i32
+
+extern "srand" fn seed(x: u32)
+
+fn main() {
+    defer seed(1)
+    defer print(absolute(-4))
+    print(absolute(-2))
+    assert(absolute(-3) == 4)
+}

@@ -408,17 +408,26 @@ func checkTestFile(t *testing.T, root, path string, specRules map[string]bool) {
 
 func TestSpecRulesLookup(t *testing.T) {
 	t.Parallel()
-	rules, err := loadSpecRules("v0.0.5")
-	if err != nil {
-		t.Fatalf("loadSpecRules(v0.0.5): %v", err)
-	}
-	for _, want := range []string{"2.1", "15.1", "21.6", "22.1"} {
-		if !rules[want] {
-			t.Errorf("expected rule %s in spec/v0.0.5/", want)
+	for _, tc := range []struct {
+		ver   string
+		wants []string
+		bad   string
+	}{
+		{"v0.0.5", []string{"2.1", "15.1", "21.6", "22.1"}, "22.999"},
+		{"v0.0.6", []string{"2.1", "15.1", "23.14", "27.1"}, "27.999"},
+	} {
+		rules, err := loadSpecRules(tc.ver)
+		if err != nil {
+			t.Fatalf("loadSpecRules(%s): %v", tc.ver, err)
 		}
-	}
-	if rules["22.999"] {
-		t.Errorf("unexpected rule 22.999 in spec/v0.0.5/")
+		for _, want := range tc.wants {
+			if !rules[want] {
+				t.Errorf("expected rule %s in spec/%s/", want, tc.ver)
+			}
+		}
+		if rules[tc.bad] {
+			t.Errorf("unexpected rule %s in spec/%s/", tc.bad, tc.ver)
+		}
 	}
 }
 

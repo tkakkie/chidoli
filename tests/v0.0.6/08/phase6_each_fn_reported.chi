@@ -1,0 +1,9 @@
+// rule: 8.5, 8.1, 13.3, 17.1
+// expect: compile-error E5005 line 4 column 22
+// expect: compile-error E5001 line 8 column 11
+fn missing() -> i32 {}
+
+fn main() {
+    var x: i32
+    print(x)
+}

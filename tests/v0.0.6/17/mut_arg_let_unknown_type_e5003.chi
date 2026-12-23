@@ -1,0 +1,13 @@
+// rule: 17.2, 6.20, 8.3
+// expect: compile-error E3001 line 5 column 8
+// expect: compile-error E5003 line 12 column 11
+struct S {
+    x: Missing
+}
+
+fn g(o: mut Option[S]) {}
+
+fn main() {
+    let q: Option[S] = None
+    g(mut q)
+}

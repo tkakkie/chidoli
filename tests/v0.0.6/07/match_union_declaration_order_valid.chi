@@ -1,0 +1,32 @@
+// rule: 7.10
+// expect: run
+// stdout:
+// red
+// 30
+// true
+// end
+union Light {
+    Red
+    Amber(i32)
+    Green(bool)
+}
+
+fn describe(light: Light) {
+    match light {
+        Light.Red {
+            print("red")
+        }
+        Light.Amber(n) {
+            print(n)
+        }
+        Light.Green(on) {
+            print(on)
+        }
+    }
+}
+
+fn main() {
+    describe(Light.Red)
+    describe(Light.Amber(30))
+    describe(Light.Green(true))
+}

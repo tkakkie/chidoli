@@ -1,0 +1,9 @@
+// rule: 2.2, 2.11
+// expect: run
+// stdout:
+// 1
+// end
+fn main() {
+    let n = 1  // /* ; && mut
+    print(n)
+}

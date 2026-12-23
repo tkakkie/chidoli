@@ -2,17 +2,21 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification.
+format is defined by section 15 of the specification. There are two versions in
+this tree:
 
-- `tests/v0.0.5/`: the conformance suite for v0.0.5 (current).
+- `tests/v0.0.5/`: the conformance suite for v0.0.5 (frozen).
+- `tests/v0.0.6/`: the conformance suite for v0.0.6 (current), carried over from
+  v0.0.5; programs that v0.0.6 makes invalid were removed or updated, and tests
+  of the new rules follow.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
 
-When the suite of a new version is added, the compiler and the interpreter must move
-to its records in the same step: each replays only records of its own version (18.2),
-and the runner has the interpreter replay what the compiler wrote. For the same reason
-the tests of the older suite with external functions leave the compiler's list then.
+While two versions stand side by side, the interpreter accepts records of the
+current version (`v0.0.6`) by default and records of the older version with
+`--record-version v0.0.5`, which the runner passes when replaying records of
+`v0.0.5`.
 
 ## Running
 
@@ -23,7 +27,7 @@ directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.5/16/`), runner unit
+  `tests/v0.0.5/16/` and `tests/v0.0.6/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section is listed. It
@@ -31,8 +35,8 @@ build say `--no-cache` themselves.
   least one test of a `12/` section is listed, the `chidoli
   check` limit tests in `limits_test.go` when such a test and `check` are both
   listed, the limit of columns (12.6) in `limits_columns_test.go` when tests of
-  `v0.0.5/12/` and `v0.0.5/21/` and `check` are listed (some of its cases also need one of
-  `v0.0.5/22/` or a `16/` section), the `chidoli check` tests in `check_test.go` when
+  a `12/` and a `21/` section and `check` are listed (some of its cases also need a
+  `22/` or a `16/` section), the `chidoli check` tests in `check_test.go` when
   `compiler/conformance.txt` lists `check`, and the `chidoli fmt` /
   `fmt --check` tests in `fmt_test.go` for each version whose `<version>/16/`
   is listed in `compiler/conformance.txt`. The tests of records in `replay_test.go`
@@ -40,9 +44,9 @@ build say `--no-cache` themselves.
   test of a `18/` section is listed. The `chidoli check --layout` tests in
   `layout_list_test.go` (rule 12.11) always run for structs, unions and pool
   structs, while `TestCompilerLayoutListColumns` (column arrays) runs when
-  `compiler/conformance.txt` lists tests below `v0.0.5/21/` and `v0.0.5/22/` (some of its cases use vectors), and
-  `TestCompilerLayoutListVectors` (vectors) when it lists a test below
-  `v0.0.5/22/`; both also run under `CHIDOLI_ALL=1`.
+  `compiler/conformance.txt` lists tests of a `21/` and a `22/` section (some of its cases use vectors), and
+  `TestCompilerLayoutListVectors` (vectors) when it lists a test of a
+  `22/` section; both also run under `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that

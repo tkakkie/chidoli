@@ -1,0 +1,6 @@
+// rule: 5.16, 10.8, 15.5
+// expect: compile-error E4007 line 5 column 13
+fn main() {
+    let a: i64 = 1
+    let n = checked_add(a)
+}

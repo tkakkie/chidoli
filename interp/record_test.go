@@ -19,11 +19,11 @@ import (
 const testHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // testHead is the first two lines of a record of some other program.
-const testHead = "chidoli-record v0.0.5\nprogram " + testHash + "\n"
+const testHead = "chidoli-record v0.0.6\nprogram " + testHash + "\n"
 
 // recordOf puts the two first lines for src before the lines in body.
 func recordOf(src, body string) string {
-	return fmt.Sprintf("chidoli-record v0.0.5\nprogram %x\n%s", sha256.Sum256([]byte(src)), body)
+	return fmt.Sprintf("chidoli-record v0.0.6\nprogram %x\n%s", recordProgramHash(DefaultRecordVersion, []byte(src)), body)
 }
 
 func compileSrc(t testing.TB, src string) *CheckedProgram {
@@ -93,32 +93,81 @@ func TestRecordHead(t *testing.T) {
 	}
 	for name, record := range map[string]string{
 		"empty":                 "",
-		"first line only":       "chidoli-record v0.0.5\n",
-		"incomplete first line": "chidoli-record v0.0.5",
+		"first line only":       "chidoli-record v0.0.6\n",
+		"incomplete first line": "chidoli-record v0.0.6",
 		"incomplete hash line":  strings.TrimSuffix(testHead, "\n"),
 		"incomplete hash":       testHead[:len(testHead)-2],
-		"v0.0.4":                strings.Replace(testHead, "v0.0.5", "v0.0.4", 1),
-		"v0.0.6":                strings.Replace(testHead, "v0.0.5", "v0.0.6", 1),
-		"v0.0.50":               strings.Replace(testHead, "v0.0.5", "v0.0.50", 1),
-		"no version":            strings.Replace(testHead, " v0.0.5", "", 1),
+		"v0.0.5":                strings.Replace(testHead, "v0.0.6", "v0.0.5", 1),
+		"v0.0.7":                strings.Replace(testHead, "v0.0.6", "v0.0.7", 1),
+		"v0.0.60":               strings.Replace(testHead, "v0.0.6", "v0.0.60", 1),
+		"no version":            strings.Replace(testHead, " v0.0.6", "", 1),
 		"short hash":            strings.Replace(testHead, "f\n", "\n", 1),
 		"short hash and line":   strings.Replace(testHead, "f\n", "\n", 1) + "clock 1\n",
 		"long hash":             strings.Replace(testHead, "f\n", "f0\n", 1),
 		"long hash at the end":  testHead[:len(testHead)-1] + "0",
 		"upper-case hash":       strings.Replace(testHead, "abcdef", "abcdeF", 1),
 		"letter in hash":        strings.Replace(testHead, "abcdef", "abcdeg", 1),
-		"no hash":               "chidoli-record v0.0.5\nprogram \n" + strings.Repeat("clock 1\n", 20),
+		"no hash":               "chidoli-record v0.0.6\nprogram \n" + strings.Repeat("clock 1\n", 20),
 		"two spaces":            strings.Replace(testHead, "program ", "program  ", 1),
 		"tab":                   strings.Replace(testHead, "program ", "program\t", 1),
 		"space at end":          strings.Replace(testHead, "f\n", "f \n", 1),
 		"CRLF":                  strings.ReplaceAll(testHead, "\n", "\r\n"),
 		"empty line first":      "\n" + testHead,
 		"byte order mark":       "\xEF\xBB\xBF" + testHead,
-		"other order":           "program " + testHash + "\nchidoli-record v0.0.5\n",
-		"no program line":       "chidoli-record v0.0.5\nclock 1\n" + strings.Repeat("clock 1\n", 20),
+		"other order":           "program " + testHash + "\nchidoli-record v0.0.6\n",
+		"no program line":       "chidoli-record v0.0.6\nclock 1\n" + strings.Repeat("clock 1\n", 20),
 	} {
 		if _, err := checkRecord(strings.NewReader(record)); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+	v5Head := strings.Replace(testHead, "v0.0.6", "v0.0.5", 1)
+	if _, err := checkRecordVersion(strings.NewReader(v5Head+"clock 1\n"), "v0.0.5"); err != nil {
+		t.Errorf("v0.0.5 record with version v0.0.5 refused: %v", err)
+	}
+	if _, err := checkRecordVersion(strings.NewReader(testHead), "v0.0.5"); err == nil {
+		t.Error("v0.0.6 record with version v0.0.5 accepted")
+	}
+	for _, badVer := range []string{"", "v0.0.5 ", "v0.0.5\n", "v0.0.5\t", "v0.0.5\r"} {
+		path := filepath.Join(t.TempDir(), "a.rec")
+		data := recordPrefix(badVer) + testHash + "\n"
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := OpenRecordVersion(path, nil, badVer)
+		if err == nil {
+			rec.Close()
+			t.Errorf("OpenRecordVersion with bad version %q accepted", badVer)
+		} else if !strings.Contains(err.Error(), "invalid record version") {
+			t.Errorf("OpenRecordVersion(%q) error = %q, want %q", badVer, err.Error(), "invalid record version")
+		}
+	}
+	// v0.0.6 uses the 23.14 hash; v0.0.5 uses the raw SHA-256 of src.
+	src := []byte(exampleSrc)
+	rawHash := fmt.Sprintf("%x", sha256.Sum256(src))
+	v6Hash := fmt.Sprintf("%x", sha256.Sum256([]byte(rawHash+"\n")))
+	for _, tc := range []struct {
+		name, ver, hash string
+		wantOther       bool
+	}{
+		{"v0.0.6 with 23.14 hash", "v0.0.6", v6Hash, false},
+		{"v0.0.6 with raw hash", "v0.0.6", rawHash, true},
+		{"v0.0.5 with raw hash", "v0.0.5", rawHash, false},
+		{"v0.0.5 with 23.14 hash", "v0.0.5", v6Hash, true},
+	} {
+		path := filepath.Join(t.TempDir(), "h.rec")
+		data := recordPrefix(tc.ver) + tc.hash + "\n"
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := OpenRecordVersion(path, src, tc.ver)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got := rec.otherProgram
+		rec.Close()
+		if got != tc.wantOther {
+			t.Errorf("%s: otherProgram = %v, want %v", tc.name, got, tc.wantOther)
 		}
 	}
 }
@@ -174,7 +223,7 @@ func TestRecordLines(t *testing.T) {
 		"call f " + strings.Repeat("0", 5000) + " =":                    false,
 		"call f = 1" + strings.Repeat("0", 5000):                        false,
 		"program " + testHash:                                           false,
-		"chidoli-record v0.0.5":                                         false,
+		"chidoli-record v0.0.6":                                         false,
 		"# comment":                                                     false,
 		"return 1":                                                      false,
 	}
@@ -719,7 +768,7 @@ func TestReplayManyLines(t *testing.T) {
 // takes for a value is checked by wantValue.
 var (
 	valuePat  = `(?:true|false|nan|0|-?[1-9][0-9]*|0x[0-9a-f]{8}|0x[0-9a-f]{16})`
-	recordPat = regexp.MustCompile(`\Achidoli-record v0\.0\.5\nprogram [0-9a-f]{64}\n(?:(?:clock ` + valuePat +
+	recordPat = regexp.MustCompile(`\Achidoli-record v0\.0\.6\nprogram [0-9a-f]{64}\n(?:(?:clock ` + valuePat +
 		`|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + valuePat + `)* =(?: ` + valuePat + `)?)\n)*[^\n]*\z`)
 	numberPat = regexp.MustCompile(`[ ](-?[0-9][0-9a-fx]*)`)
 )
@@ -773,7 +822,7 @@ func FuzzRecord(f *testing.F) {
 		f.Add(testHead + body)
 	}
 	f.Add("")
-	f.Add("chidoli-record v0.0.4\nprogram " + testHash + "\n")
+	f.Add("chidoli-record v0.0.5\nprogram " + testHash + "\n")
 	cp := compileSrc(f, replayMixedSrc)
 	f.Fuzz(func(t *testing.T, record string) {
 		hash, err := checkRecord(strings.NewReader(record))
@@ -783,7 +832,7 @@ func FuzzRecord(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rec, err := newRecord(strings.NewReader(record), hash, nil)
+		rec, err := newRecord(strings.NewReader(record), hash, nil, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,0 +1,37 @@
+// rule: 10.10, 9.4
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// 9
+// 8
+// 7
+// 6
+// end
+fn main() {
+    arena a(1024) {
+        var p: Pool[[4]i64] = alloc_pool(mut a, 4)
+        let arr1: [4]i64 = [1, 2, 3, 4]
+        let arr2: [4]i64 = [9, 8, 7, 6]
+        let h1 = insert(mut p, copy(arr1))
+        let h2 = insert(mut p, copy(arr2))
+        match remove(mut p, h1) {
+            Some(v) {
+                for i in 0..4 {
+                    print(v[i])
+                }
+            }
+            None {}
+        }
+        match get(p, h2) {
+            Some(v) {
+                for i in 0..4 {
+                    print(v[i])
+                }
+            }
+            None {}
+        }
+    }
+}

@@ -1,0 +1,9 @@
+// rule: 6.14, 11.1, 11.2
+// expect: stop R0104 line 8 column 11
+// stdout:
+// 1
+// end
+fn main() {
+    print(1)
+    print(i64(9223372036854775808.0))
+}

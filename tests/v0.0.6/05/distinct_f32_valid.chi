@@ -1,0 +1,62 @@
+// rule: 5.15, 15.5
+// expect: run
+// stdout:
+// 1.75
+// 1.25
+// 0.375
+// 6
+// -1.5
+// false
+// true
+// false
+// false
+// true
+// true
+// inf
+// -inf
+// nan
+// -0
+// true
+// false
+// true
+// 2.5
+// 0.75
+// 0
+// end
+type Real = distinct f32
+
+fn main() {
+    let a: Real = 1.5
+    let b: Real = 0.25
+    print(f32(a + b))
+    print(f32(a - b))
+    print(f32(a * b))
+    print(f32(a / b))
+    print(f32(-a))
+    print(a == b)
+    print(a != b)
+    print(a < b)
+    print(a <= b)
+    print(a > b)
+    print(a >= b)
+    let zero: Real = 0.0
+    print(f32(a / zero))
+    print(f32(-a / zero))
+    print(f32(zero / zero))
+    print(f32(-zero))
+    print(zero == -zero)
+    let nan = zero / zero
+    print(nan == nan)
+    print(nan != nan)
+    var c: Real = 1.0
+    c += 0.5
+    c *= 4.0
+    c -= 1.0
+    c /= 2.0
+    print(f32(c))
+    let raw: f32 = 0.75
+    let n = Real(raw)
+    print(f32(n))
+    let z: Real = zeroed()
+    print(f32(z))
+}

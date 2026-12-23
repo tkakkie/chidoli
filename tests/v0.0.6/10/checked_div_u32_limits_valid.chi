@@ -1,0 +1,41 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 4294967295
+// 1
+// 2147483647
+// 0
+// 0
+// none
+// 3
+// 0
+// none
+// none
+// 0
+// end
+fn show(result: Option[u32]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: u32 = 4294967295
+    let low: u32 = 0
+    show(checked_div(high, 1))
+    show(checked_div(high, high))
+    show(checked_div(high, 2))
+    show(checked_div(low, 1))
+    show(checked_div(low, 2))
+    show(checked_div(low, low))
+    show(checked_div(7, 2))
+    show(checked_div(low, 5))
+    show(checked_div(5, low))
+    show(checked_div(high, low))
+    show(checked_div(1, high))
+}

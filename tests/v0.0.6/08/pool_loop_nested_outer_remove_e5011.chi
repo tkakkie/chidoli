@@ -1,0 +1,14 @@
+// rule: 8.8
+// expect: compile-error E5011 line 10 column 32
+fn main() {
+    arena a(256) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        var q: Pool[i64] = alloc_pool(mut a, 4)
+        let h = insert(mut p, 1)
+        for i in 0..p.rows.len {
+            for j in 0..q.rows.len {
+                let g = remove(mut p, h)
+            }
+        }
+    }
+}

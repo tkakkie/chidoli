@@ -1,0 +1,31 @@
+// rule: 3.10, 16.2, 15.5
+// expect: run
+// stdout:
+// 1.5
+// end
+// leading comment
+union Shape {  // the shapes
+    // a round one
+    Circle(f32)  // radius
+    // no payload
+    Nothing
+    // last comment
+}
+
+fn show(shape: Shape) {
+    match shape {  // all cases
+        // a circle
+        Shape.Circle(r) {  // radius
+            // print it
+            print(r)
+        }  // end of arm
+        // nothing
+        Shape.Nothing {}  // empty
+        // done
+    }
+}
+
+fn main() {
+    show(Shape.Circle(1.5))
+    show(Shape.Nothing)
+}

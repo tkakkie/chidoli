@@ -1,0 +1,20 @@
+// rule: 21.3, 6.18, 11.2
+// expect: stop R0201 line 19 column 7
+// stdout:
+// before
+// end
+struct Pair {
+    x: i32
+    y: i32
+}
+
+fn make() -> Pair {
+    print("make")
+    return Pair{x: 1, y: 2}
+}
+
+fn main() {
+    var ps: soa [2]Pair = zeroed()
+    print("before")
+    ps[ps.len] = make()
+}

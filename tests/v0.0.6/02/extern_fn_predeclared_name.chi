@@ -1,0 +1,5 @@
+// rule: 2.6, 4.4, 15.5
+// expect: compile-error E3002 line 3 column 17
+extern "abs" fn print(x: i32) -> i32
+
+fn main() {}

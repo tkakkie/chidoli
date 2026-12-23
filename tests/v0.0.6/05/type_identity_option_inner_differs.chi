@@ -1,0 +1,6 @@
+// rule: 5.8, 15.5
+// expect: compile-error E4001 line 5 column 26
+fn main() {
+    let a: Option[i64] = Some(1)
+    let b: Option[i32] = a
+}

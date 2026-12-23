@@ -1,0 +1,17 @@
+// rule: 20.2, 17.1, 17.2
+// expect: compile-error E4001 line 13 column 16
+// expect: compile-error E4030 line 15 column 13
+struct Enemy {
+    life: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    score: i64
+}
+
+let bad: i64 = true
+
+let world = World{enemies: bad, score: 0}
+
+fn main() {}

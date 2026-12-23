@@ -1,0 +1,5 @@
+// rule: 7.9
+// expect: compile-error E4001 line 4 column 17
+fn main() {
+    arena frame(1.5) {}
+}

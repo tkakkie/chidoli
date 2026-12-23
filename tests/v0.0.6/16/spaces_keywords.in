@@ -1,0 +1,16 @@
+fn f() -> i32 {
+    let   x: i32
+    if(a){
+        for{
+            break
+        }
+    }  else  if  b{
+        for i in(a)..b {
+            continue
+        }
+    }else{
+        let arr = [true , false ]
+        g(true , false )
+        return(a)
+    }
+}

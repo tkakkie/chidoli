@@ -1,0 +1,5 @@
+// rule: 2.5, 13.5
+// expect: compile-error E1004 line 3 column 1
+const limit: i32 = 1
+
+fn main() {}

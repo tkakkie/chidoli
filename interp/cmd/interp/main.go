@@ -28,6 +28,8 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 	var virtualClock bool
 	var recordPath string
 	var replay bool
+	var recordVersion string
+	var hasRecordVersion bool
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
@@ -53,6 +55,19 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 				replay, recordPath = true, args[i]
 				continue
 			}
+			if arg == "--record-version" {
+				if hasRecordVersion {
+					fmt.Fprintf(stderr, "usage error: repeated option %s\n", arg)
+					return 2
+				}
+				i++
+				if i == len(args) {
+					fmt.Fprintf(stderr, "usage error: option %s without its value\n", arg)
+					return 2
+				}
+				hasRecordVersion, recordVersion = true, args[i]
+				continue
+			}
 			fmt.Fprintf(stderr, "usage error: unknown option %s\n", arg)
 			return 2
 		}
@@ -66,6 +81,10 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 
 	if replay && virtualClock {
 		fmt.Fprintf(stderr, "usage error: --replay together with --virtual-clock\n")
+		return 2
+	}
+	if hasRecordVersion && !replay {
+		fmt.Fprintf(stderr, "usage error: --record-version without --replay\n")
 		return 2
 	}
 	if !hasFile {
@@ -93,7 +112,11 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 	}
 
 	if replay {
-		rec, err := interp.OpenRecord(recordPath, src)
+		ver := interp.DefaultRecordVersion
+		if hasRecordVersion {
+			ver = recordVersion
+		}
+		rec, err := interp.OpenRecordVersion(recordPath, src, ver)
 		if err != nil {
 			fmt.Fprintf(stderr, "usage error: cannot replay %q: %v\n", recordPath, err)
 			return 2

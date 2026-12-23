@@ -1,0 +1,17 @@
+// rule: 10.10, 6.17, 20.4, 11.2
+// expect: stop R0506 line 15 column 18
+// stdout:
+// 1
+// end
+fn make_value() -> i64 {
+    print(1)
+    return 9
+}
+
+fn main() {
+    arena a(256) {
+        var p: Pool[i64] = alloc_pool(mut a, 1)
+        let h = insert(mut p, 7)
+        let h2 = insert(mut p, make_value())
+    }
+}

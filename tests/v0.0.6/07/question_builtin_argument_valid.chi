@@ -1,0 +1,30 @@
+// rule: 7.11
+// expect: run
+// stdout:
+// 4
+// none
+// end
+fn half(n: i64) -> Option[i64] {
+    if n % 2 != 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn show_half(n: i64) -> Option[i64] {
+    print(half(n)?)
+    return Some(0)
+}
+
+fn main() {
+    match show_half(8) {
+        Some(v) {}
+        None {}
+    }
+    match show_half(7) {
+        Some(v) {}
+        None {
+            print("none")
+        }
+    }
+}

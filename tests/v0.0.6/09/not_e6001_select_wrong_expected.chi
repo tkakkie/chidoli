@@ -1,0 +1,6 @@
+// rule: 9.3, 6.2
+// expect: compile-error E4001 line 5 column 31
+fn main() {
+    let a: [1]i32 = [1]
+    let x: i32 = select(true, a, 1)
+}
