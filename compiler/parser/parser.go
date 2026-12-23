@@ -36,6 +36,7 @@ const (
 	helpArm      = "`match` has no arm for all other cases. Write an arm for each case."
 	helpArena    = "Write the capacity in bytes: `arena name(65536) {`."
 	helpIndex    = "There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`."
+	helpImport   = "Write one import on each line, with the name of the file without `.chi`: `import level`."
 )
 
 type parser struct {
@@ -45,6 +46,7 @@ type parser struct {
 	indexDepth   int
 	layout       []Layout
 	externParams bool
+	imports      map[string]bool
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -53,10 +55,16 @@ type parseFailure struct{ diagnostic *lexer.Diagnostic }
 // Checks run in anchor order. The expression checks that use an earlier
 // anchor run as soon as the whole expression or target is known.
 func Parse(tokens []lexer.Token) (*ast.Program, *lexer.Diagnostic) {
-	return parse(tokens, nil)
+	return parse(tokens, nil, 0, nil)
 }
 
-func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic *lexer.Diagnostic) {
+// ParseModule assigns program-wide expression IDs and calls onImport after
+// the first complete import of each name, before parsing the rest of the file.
+func ParseModule(tokens []lexer.Token, firstExpr int, onImport func(*ast.Import) *lexer.Diagnostic) (*ast.Program, *lexer.Diagnostic) {
+	return parse(tokens, nil, firstExpr, onImport)
+}
+
+func parse(tokens []lexer.Token, layout []Layout, firstExpr int, onImport func(*ast.Import) *lexer.Diagnostic) (tree *ast.Program, diagnostic *lexer.Diagnostic) {
 	defer func() {
 		if failure := recover(); failure != nil {
 			if f, ok := failure.(parseFailure); ok {
@@ -66,8 +74,8 @@ func parse(tokens []lexer.Token, layout []Layout) (tree *ast.Program, diagnostic
 			panic(failure)
 		}
 	}()
-	p := parser{tokens: tokens, layout: layout}
-	program := p.program()
+	p := parser{tokens: tokens, layout: layout, exprCount: firstExpr}
+	program := p.program(onImport)
 	program.ExprCount = p.exprCount
 	program.TokenCount = len(p.tokens)
 	return program, nil
@@ -149,31 +157,87 @@ func (p *parser) expectInside(kind lexer.Kind) lexer.Token {
 	return p.expect(kind)
 }
 
-func (p *parser) program() *ast.Program {
-	program := &ast.Program{At: ast.At(p.peek().Position)}
+func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Program {
+	program := &ast.Program{At: ast.At(p.peek().Position), Modules: []ast.Module{{}}}
 	p.accept(lexer.NL)
+	for p.peek().Kind == "import" {
+		p.mark(p.next, Declaration)
+		start := p.take()
+		name := p.peek()
+		if name.Kind != lexer.Identifier {
+			fail(name, "E2001", "expected a module name", helpImport)
+		}
+		if name.Line != start.Line {
+			fail(name, "E2006", "module name must be on the import line", "")
+		}
+		p.take()
+		if p.peek().Kind != lexer.NL {
+			fail(p.peek(), "E2001", "expected end of import", helpImport)
+		}
+		p.take()
+		d := &ast.Import{At: ast.At(start.Position), Name: name}
+		program.Decls = append(program.Decls, d)
+		if p.imports == nil {
+			p.imports = make(map[string]bool)
+		}
+		if !p.imports[name.Text] {
+			p.imports[name.Text] = true
+			if onImport != nil {
+				if diagnostic := onImport(d); diagnostic != nil {
+					panic(parseFailure{diagnostic})
+				}
+			}
+		}
+	}
 	for p.peek().Kind != lexer.EOF {
 		p.mark(p.next, Declaration)
 		p.checkLeadingOperator()
+		if p.peek().Kind == "import" {
+			fail(p.peek(), "E2001", "import after a declaration", "Imports stand first in the file.")
+		}
+		public := p.accept("pub")
+		if public && p.peek().Kind == "let" {
+			p.mark(p.next-1, GlobalLet)
+		}
+		var decl ast.Decl
 		switch p.peek().Kind {
 		case "fn":
-			program.Decls = append(program.Decls, p.function())
+			decl = p.function()
 		case "struct":
-			program.Decls = append(program.Decls, p.structure())
+			decl = p.structure()
 		case "union":
-			program.Decls = append(program.Decls, p.union())
+			decl = p.union()
 		case "type":
-			program.Decls = append(program.Decls, p.distinct())
+			decl = p.distinct()
 		case "extern":
-			program.Decls = append(program.Decls, p.extern())
+			decl = p.extern()
 		case "let":
-			program.Decls = append(program.Decls, p.binding())
+			decl = p.binding()
 		default:
 			p.expected("expected a top-level declaration")
+		}
+		program.Decls = append(program.Decls, decl)
+		if public {
+			if program.Public == nil {
+				program.Public = make(map[ast.Decl]bool)
+			}
+			program.Public[decl] = true
 		}
 		p.expect(lexer.NL)
 	}
 	return program
+}
+
+func (p *parser) qualify(name lexer.Token, inside bool) lexer.Token {
+	if p.imports[name.Text] && p.accept(".") {
+		if inside {
+			p.inside()
+		}
+		member := p.expect(lexer.Identifier)
+		member.Qualifier = name.Text
+		return member
+	}
+	return name
 }
 
 func (p *parser) function() *ast.Function {
@@ -353,8 +417,13 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
+	name = p.qualify(name, inside)
 	arity := 1
-	switch name.Text {
+	builtin := name.Text
+	if name.Qualifier != "" {
+		builtin = ""
+	}
+	switch builtin {
 	case ast.ResultName:
 		arity = 2
 	case ast.ListName, ast.OptionName, ast.PoolName, ast.HandleName:

@@ -426,16 +426,16 @@ fn main() {}`
 	}
 	ints := map[string]int64{"count": -3, "rem": -1, "shift": -4, "bits": 255}
 	for name, want := range ints {
-		if got := c.globalValue(c.names[name].(*ast.Binding)); got == nil || got.integer.Int64() != want {
+		if got := c.globalValue(c.names[declarationKey{name: name}].(*ast.Binding)); got == nil || got.integer.Int64() != want {
 			t.Errorf("%s: got %v, want %d", name, got, want)
 		}
 	}
 	for _, name := range []string{"equal", "unordered"} {
-		if got := c.globalValue(c.names[name].(*ast.Binding)); got == nil || !got.boolean {
+		if got := c.globalValue(c.names[declarationKey{name: name}].(*ast.Binding)); got == nil || !got.boolean {
 			t.Errorf("%s: got %v, want true", name, got)
 		}
 	}
-	layout := c.records[c.names["Layout"].(*ast.Struct)]
+	layout := c.records[c.names[declarationKey{name: "Layout"}].(*ast.Struct)]
 	if c.layout(layout) != 16 || layout.align != 8 {
 		t.Errorf("layout is %d bytes, alignment %d", layout.size, layout.align)
 	}

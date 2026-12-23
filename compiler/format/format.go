@@ -62,9 +62,14 @@ type renderer struct {
 
 func (r *renderer) token(t lexer.Token, role parser.Layout) {
 	top := role&parser.Declaration != 0
-	separate := top && r.declaration != "" && (r.declaration != "let" || t.Kind != "let")
+	kind := t.Kind
+	if role&parser.GlobalLet != 0 {
+		kind = "let"
+	}
+	separate := top && r.declaration != "" &&
+		(r.declaration != kind || kind != "let" && kind != "import")
 	if top {
-		r.declaration = t.Kind
+		r.declaration = kind
 	}
 	if role&parser.BodyClose != 0 {
 		r.depth--

@@ -1,7 +1,10 @@
 package parser
 
 import (
+	"fmt"
+
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -81,7 +84,12 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			}
 			name := p.expect(lexer.Identifier)
 			if p.peek().Kind == "(" {
-				methodSyntax(dot, name)
+				base, _ := e.(*ast.Name)
+				var receiver lexer.Token
+				if base != nil {
+					receiver = base.Token
+				}
+				p.methodSyntax(dot, name, receiver)
 			}
 			e = &ast.Field{ExprAt: at, Base: e, Dot: dot.Position, Name: name}
 		case "[":
@@ -124,6 +132,7 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 		return &ast.Literal{ExprAt: at, Token: p.take()}
 	case lexer.Identifier:
 		p.take()
+		t = p.qualify(t, inside)
 		if p.peek().Kind == "(" {
 			return p.call(t, at)
 		}
@@ -158,12 +167,65 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 
 func typeName(t lexer.Token) bool { return t.Text[0] >= 'A' && t.Text[0] <= 'Z' }
 
-func methodSyntax(dot, name lexer.Token) {
+func (p *parser) methodSyntax(dot, name, receiver lexer.Token) {
 	help := helpMethod
 	if name.Text == "len" {
 		help = helpLen
+	} else if x := receiver.Unqualified(); builtin.Importable(x) && !p.hasImportConflict(x) {
+		help += fmt.Sprintf(" To call a function of the file `%s.chi`, write `import %s` at the top of this file.", x, x)
 	}
 	fail(dot, "E2002", "method syntax", help)
+}
+
+// Only a method error needs to scan the entire file for names that would
+// conflict with an import suggestion. Fields and cases do not conflict.
+func (p *parser) hasImportConflict(name string) bool {
+	depth := 0
+	signature := false
+	for i, token := range p.tokens {
+		switch token.Kind {
+		case "{", lexer.NL:
+			if depth == 0 {
+				signature = false
+			}
+			if token.Kind == "{" {
+				depth++
+			}
+		case "[", "(":
+			depth++
+		case "}", "]", ")":
+			depth = max(0, depth-1)
+		case "fn":
+			signature = depth == 0
+			if signature && p.tokens[i+1].Text == name {
+				return true
+			}
+		case "import", "struct", "union", "type", "let", "var", "arena", "resource":
+			if p.tokens[i+1].Text == name {
+				return true
+			}
+		case "for":
+			if p.tokens[i+1].Text == name && p.tokens[i+2].Kind == "in" {
+				return true
+			}
+		case lexer.Identifier:
+			if token.Text == name && (signature && depth == 1 && p.tokens[i+1].Kind == ":" || p.patternBindingAt(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (p *parser) patternBindingAt(i int) bool {
+	if i < 2 || p.tokens[i-1].Kind != "(" || p.tokens[i+1].Kind != ")" || p.tokens[i+2].Kind != "{" {
+		return false
+	}
+	start := i - 2
+	for start >= 2 && p.tokens[start-1].Kind == "." {
+		start -= 2
+	}
+	return start != 0 && hasKind(p.tokens[start-1].Kind, lexer.NL, "{")
 }
 
 func (p *parser) call(name lexer.Token, at ast.ExprAt) *ast.Call {

@@ -61,7 +61,7 @@ func TestBorrowFrameCosts(t *testing.T) {
 			if d != nil {
 				t.Fatal(d)
 			}
-			fn := c.names["cost"].(*ast.Function)
+			fn := c.names[declarationKey{name: "cost"}].(*ast.Function)
 			if got := c.Body(fn).FrameCost(); got != 256+tt.extra {
 				t.Fatalf("frame cost %d, want %d", got, 256+tt.extra)
 			}
@@ -163,13 +163,15 @@ func TestBorrowWork(t *testing.T) {
 	for _, tc := range []struct{ fields, allMut bool }{
 		{false, true}, {true, true}, {true, false},
 	} {
-		var f flowCheck
+		f := flowCheck{Body: &Body{fn: &ast.Function{}, expressions: make([]bodyExpression, count)}}
 		base := &ast.Name{Token: lexer.Token{Text: "p"}}
 		for i := range count {
 			name := lexer.Token{Text: fmt.Sprintf("x%d", i)}
-			var place ast.Expr = &ast.Name{Token: name}
+			var place ast.Expr = &ast.Name{Token: name, ExprAt: ast.NewExprAt(lexer.Position{}, i)}
+			f.expressions[i].token = &name
 			if tc.fields {
 				place = &ast.Field{Base: base, Name: name}
+				f.expressions[0].token = &base.Token
 			}
 			f.places = append(f.places, place)
 			if tc.allMut || i == 0 {

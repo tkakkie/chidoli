@@ -81,16 +81,17 @@ func FuzzSourceToC(f *testing.F) {
 			if diagnostic != nil {
 				diagnostics[i] = diagnostic.Format(opts.source)
 				if i == 0 && (len(diagnostic.Rest) != 0 || diagnostic.More != 0) {
-					p, failure := parseSource(source)
-					if failure != nil || len(diagnostic.Rest) >= 20 || diagnostic.More != 0 && len(diagnostic.Rest) != 19 {
+					program, failure, err := loadProgram(opts.source, source, nil)
+					if err != nil || failure != nil || len(diagnostic.Rest) >= 20 || diagnostic.More != 0 && len(diagnostic.Rest) != 19 {
 						t.Fatalf("invalid report length: %s", diagnostics[i])
 					}
 					next, last := 0, -1
+					p := program.tree
 					for j, d := range append([]lexer.Diagnostic{diagnostic.Diagnostic}, diagnostic.Rest...) {
 						if d.Code == "E3006" && d.Line == 1 && d.Column == 1 && j == 0 {
 							continue // Missing main belongs to no declaration.
 						}
-						for next < len(p.Decls) && p.Decls[next].Position().Line <= d.Line {
+						for next < len(p.Decls) && !d.Position.Before(p.Decls[next].Position()) {
 							next++
 						}
 						if next-1 <= last || d.Code == "" || d.Column < 1 {

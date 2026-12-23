@@ -26,9 +26,22 @@ func (c *checker) match(n *ast.Match) {
 		arm := &n.Arms[i]
 		payload := unknown
 		tag := 0
-		if t != unknown {
+		var qualified *ast.Union
+		validName := true
+		if name := arm.Union; name.Qualifier != "" {
+			validName = c.available(name)
+			if validName {
+				qualified, validName = c.lookup(name).(*ast.Union)
+				if !validName {
+					c.wrongName(name)
+				}
+			}
+		}
+		if !validName {
+			coverage = false
+		} else if t != unknown {
 			var valid bool
-			payload, tag, valid = c.pattern(t, arm.Pattern)
+			payload, tag, valid = c.pattern(t, arm.Pattern, qualified)
 			if !valid {
 				coverage = false
 			} else {
@@ -63,14 +76,14 @@ func (c *checker) match(n *ast.Match) {
 }
 
 // A nil payload denotes a recognized case without a payload.
-func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, int, bool) {
+func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union) (*checkedType, int, bool) {
 	name := p.Case.Text
 	help := ""
 	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind handleKind parameterKind
 	switch t.kind {
 	case unionKind:
 		tag, ok := t.caseByName[name]
-		if p.Union.Text == t.union.Name.Text {
+		if qualified == t.union || qualified == nil && p.Union.Text == t.union.Name.Text && p.Union.File == t.union.Name.File {
 			if !ok {
 				c.error(p.Case.Position, "E4005", "unknown case "+name, "")
 				return unknown, 0, false
@@ -81,10 +94,10 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, int, boo
 			break
 		}
 		if !ok {
-			help = "Begin the pattern with the union name `" + t.union.Name.Text + "` followed by a dot."
+			help = "Begin the pattern with the union name `" + t.declaredName + "` followed by a dot."
 			break
 		}
-		pattern := t.union.Name.Text + "." + name
+		pattern := t.declaredName + "." + name
 		if t.cases[tag].Payload != nil {
 			binding := p.Binding.Text
 			if binding == "" {

@@ -199,7 +199,7 @@ func TestCheckReportWriteError(t *testing.T) {
 				n, _ := written.Write(p[:min(len(p), len(prefix)-written.Len())])
 				return n, errors.New("output failed")
 			})
-			code := writeCheckNotices("a.chi", slices.Repeat([]check.Notice{notice}, tc.lines), stdout, &stderr)
+			code := writeCheckNotices("a.chi", nil, slices.Repeat([]check.Notice{notice}, tc.lines), stdout, &stderr)
 			want := "usage error: cannot write standard output: output failed\n"
 			if code != 2 || written.String() != prefix || stderr.String() != want {
 				t.Fatalf("exit %d, stdout %q, stderr %q; want exit 2, stdout %q, stderr %q",
@@ -221,7 +221,7 @@ func TestCheckReportFlushesOnPanic(t *testing.T) {
 		return written.Write(p)
 	})
 	code := recoverInternal(&stderr, func() int {
-		return writeCheckNotices("a.chi", slices.Repeat([]check.Notice{notice}, 4_096), stdout, &stderr)
+		return writeCheckNotices("a.chi", nil, slices.Repeat([]check.Notice{notice}, 4_096), stdout, &stderr)
 	})
 	if code != 3 || stderr.String() != "internal error: forced output panic\n" {
 		t.Fatalf("exit %d, stderr %q; want exit 3 and the panic message", code, &stderr)
@@ -248,7 +248,7 @@ func BenchmarkCheckReport(b *testing.B) {
 		if _, err := out.Seek(0, io.SeekStart); err != nil {
 			b.Fatal(err)
 		}
-		if code := writeCheckNotices("a.chi", notices, out, os.Stderr); code != 0 {
+		if code := writeCheckNotices("a.chi", nil, notices, out, os.Stderr); code != 0 {
 			b.Fatalf("writing report exited %d", code)
 		}
 	}

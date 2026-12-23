@@ -41,7 +41,7 @@ fn f(rows: mut soa []Row) {
 				if d != nil {
 					t.Fatal(d)
 				}
-				f := c.names["f"].(*ast.Function)
+				f := c.names[declarationKey{name: "f"}].(*ast.Function)
 				// One mode parameter, two mode arguments and four i64 indices.
 				if got := c.Body(f).FrameCost(); got != 256+16+32+32 {
 					t.Errorf("frame cost = %d, want 336", got)

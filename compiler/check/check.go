@@ -26,6 +26,7 @@ type checkedType struct {
 	length        int64 // -1 means unknown
 	columns       bool  // Column representation of an array or slice.
 	record        *ast.Struct
+	distinct      *ast.Distinct
 	poolStruct    bool
 	vectorWidth   int
 	size, align   int64   // size 0 means unknown
@@ -42,6 +43,7 @@ type checkedType struct {
 	layoutLimited bool
 	layoutError   string
 	declaredName  string
+	private       bool
 }
 
 type typeKey struct {
@@ -130,7 +132,6 @@ var namedBuiltinTypes = func() map[string]*checkedType {
 	return types
 }()
 
-var snake = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
 var cIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 func validSymbol(s string) bool {
@@ -154,11 +155,20 @@ type global struct {
 	value           *value
 }
 
+type declarationKey struct {
+	file lexer.FileIndex
+	name string
+}
+
+func keyFor(name lexer.Token) declarationKey {
+	return declarationKey{name.File, name.Text}
+}
+
 // Program holds the checked facts for a syntax tree. Use the original tree
 // unchanged as the source of declarations and keys for its lifetime.
 type Program struct {
 	main           *ast.Function
-	names          map[string]ast.Decl
+	names          map[declarationKey]ast.Decl
 	records        map[ast.Decl]*checkedType
 	fields         map[*ast.Struct][]*ast.Member
 	fieldIndex     map[*ast.Struct]map[string]int
@@ -179,7 +189,7 @@ func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
 	}
 	// The runtime needs this type even if no source expression used it.
 	c.byteSlice = c.byteSliceType()
-	c.main = c.names["main"].(*ast.Function)
+	c.main = c.names[declarationKey{program.Position().File, "main"}].(*ast.Function)
 	return c.Program, nil
 }
 
@@ -192,13 +202,15 @@ func boolNumber(b bool) int {
 
 type checker struct {
 	Program
+	syntax        *ast.Program
 	body          *Body
 	evaluating    *global
 	current       ast.Decl
-	doubtful      map[string]bool
+	doubtful      map[declarationKey]bool
 	problems      map[ast.Decl]lexer.Diagnostic
 	cyclic        map[ast.Decl]bool
-	declared      map[ast.Decl]string
+	importCycles  map[declarationKey]bool
+	declared      map[ast.Decl]declarationKey
 	limitHelp     int
 	result        *checkedType
 	inDefer       bool
@@ -238,9 +250,10 @@ type checker struct {
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 	c := &checker{
-		cyclic: make(map[ast.Decl]bool), declared: make(map[ast.Decl]string),
+		syntax: program,
+		cyclic: make(map[ast.Decl]bool), declared: make(map[ast.Decl]declarationKey),
 		Program: Program{
-			names: make(map[string]ast.Decl), records: make(map[ast.Decl]*checkedType),
+			names: make(map[declarationKey]ast.Decl), records: make(map[ast.Decl]*checkedType),
 			fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 			fieldIndex: make(map[*ast.Struct]map[string]int),
 			globals:    make(map[*ast.Binding]*global),
@@ -287,7 +300,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 					}
 				}
 			}
-		case *ast.Distinct: // Resolved during declaration.
+		case *ast.Import, *ast.Distinct: // Resolved during declaration.
 		case *ast.Extern:
 			for _, p := range d.Params {
 				c.resolveIn(p.Type, externalType)
@@ -322,7 +335,7 @@ func (c *checker) prepare(order []ast.Decl) {
 	for _, decl := range order {
 		c.prepareStep++
 		c.current = decl
-		// exhaustiveness: omit *Function *Distinct *Extern
+		// exhaustiveness: omit *Function *Distinct *Extern *Import
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
 			t := c.records[d]
@@ -366,7 +379,7 @@ func (c *checker) error(at lexer.Position, code, message, help string) {
 
 func (c *checker) naming(name lexer.Token, structure bool) {
 	code, message, help := "E3003", "invalid snake_case name", "Names other than those of types and cases are snake_case."
-	pattern := snake
+	pattern := builtin.SnakeName
 	if structure {
 		pattern = pascal
 		code, message, help = "E3004", "invalid PascalCase name", "Names of types and cases are PascalCase."
@@ -396,22 +409,20 @@ func (c *checker) naming(name lexer.Token, structure bool) {
 }
 
 func predeclared(name string) bool {
-	switch name {
-	case ast.ListName, ast.OptionName, ast.ResultName, ast.PoolName, ast.HandleName, "None":
-		return true
-	}
-	return primitives[name] != nil || namedBuiltinTypes[name] != nil || builtin.Lookup(name).Op != builtin.Unknown
+	return builtin.Predeclared(name)
 }
 
 func (c *checker) declare(program *ast.Program) {
 	hasMain, wrongMain := false, false
-	symbols := make(map[string]bool)
+	symbols := make(map[declarationKey]bool)
 	for _, decl := range program.Decls {
 		c.current = decl
 		var name lexer.Token
 		var mainSignature bool
 		typeName := true
 		switch d := decl.(type) {
+		case *ast.Import:
+			name, typeName = d.Name, false
 		case *ast.Union:
 			name = d.Name
 			c.records[d] = &checkedType{kind: unionKind, union: d, caseByName: make(map[string]int)}
@@ -431,30 +442,42 @@ func (c *checker) declare(program *ast.Program) {
 		default:
 			panic("unexpected declaration")
 		}
-		c.declared[decl] = name.Text
+		c.declared[decl] = keyFor(name)
 		if ext, ok := decl.(*ast.Extern); ok {
 			s := string(ext.Symbol.Value)
-			if !validSymbol(s) || symbols[s] {
+			key := declarationKey{name.File, s}
+			if !validSymbol(s) || symbols[key] {
 				c.error(ext.Symbol.Position, "E3007", "invalid or repeated C function name", "")
 			}
-			symbols[s] = true
+			symbols[key] = true
 		}
-		if name.Text == "main" {
-			hasMain = true
-			if !mainSignature && !wrongMain {
-				wrongMain = true
-				c.error(name.Position, "E3006", "main must be declared as fn main()", "")
+		_, imported := decl.(*ast.Import)
+		if !imported && name.Text == "main" {
+			if name.File != program.Position().File {
+				c.error(name.Position, "E3006", "main is only allowed in the main module", "")
+			} else {
+				hasMain = true
+				if !mainSignature && !wrongMain {
+					wrongMain = true
+					c.error(name.Position, "E3006", "main must be declared as fn main()", "")
+				}
 			}
 		}
-		if predeclared(name.Text) || c.names[name.Text] != nil {
+		if t := c.records[decl]; t != nil {
+			t.declaredName = program.QualifiedName(name, ".")
+			t.private = !program.Public[decl]
+		}
+		reserved := predeclared(name.Text) || imported && builtin.ReservedModuleName(name.Text)
+		if reserved || c.lookup(name) != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		} else {
-			c.names[name.Text] = decl
+			c.names[keyFor(name)] = decl
 		}
-		if !predeclared(name.Text) {
+		if !reserved {
 			c.naming(name, typeName)
 		}
 	}
+	c.importErrors(program)
 	if !hasMain {
 		c.current = nil
 		at := program.Position()
@@ -472,7 +495,9 @@ func (c *checker) declare(program *ast.Program) {
 				c.records[d] = unknown
 			} else {
 				c.records[d] = newDistinctType(base)
-				c.records[d].declaredName = d.Name.Text
+				c.records[d].distinct = d
+				c.records[d].declaredName = program.QualifiedName(d.Name, ".")
+				c.records[d].private = !program.Public[d]
 			}
 		case *ast.Union:
 			c.declareGeneric(d, d.Name, d.Generic)
@@ -499,7 +524,7 @@ func (c *checker) declare(program *ast.Program) {
 			if len(d.Fields) == 0 {
 				c.error(d.Name.Position, "E4013", "struct has no fields", "")
 			}
-		case *ast.Binding:
+		case *ast.Binding, *ast.Import:
 		default:
 			panic("unexpected declaration")
 		}
@@ -515,12 +540,12 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 		m := &members[i]
 		name := m.Name.Text
 		_, duplicate := seen[name]
-		if duplicate || record == nil && (c.names[name] != nil || predeclared(name) || c.typeParameter(name) != nil) {
+		if duplicate || record == nil && (c.lookup(m.Name) != nil || predeclared(name) || c.typeParameter(name) != nil) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
 			seen[name] = len(c.fields[record])
 			c.fields[record] = append(c.fields[record], m)
-			if p, ok := m.Type.(*ast.AppliedType); ok && p.Name.Text == ast.PoolName && !c.hidden(ast.PoolName) {
+			if p, ok := m.Type.(*ast.AppliedType); ok && p.Name.Unqualified() == ast.PoolName && !c.hidden(p.Name) {
 				c.records[record].poolStruct = true
 			}
 		}
@@ -680,7 +705,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	t := unknown
 	// A doubtful bracketed name supplies no type, even in primitive-only
 	// positions. Its arguments still have their own checks (17.2).
-	if n, ok := node.(*ast.AppliedType); ok && c.hidden(n.Name.Text) {
+	if n, ok := node.(*ast.AppliedType); ok && !c.available(n.Name) {
 		if position == distinctBase {
 			// Records and constants are not ready during declaration.
 			decl := c.current
@@ -699,13 +724,15 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	if position == externalType || position == distinctBase {
 		if n, ok := node.(*ast.NamedType); ok {
-			name := n.Name.Text
-			decl := c.names[name]
-			if c.hidden(name) {
+			name := n.Name.Unqualified()
+			decl := c.lookup(n.Name)
+			if c.hidden(n.Name) {
 				// Only a declaration rules out a primitive even when doubtful.
 				if decl == nil {
 					return unknown
 				}
+			} else if n.Name.Qualifier != "" && !c.available(n.Name) {
+				return unknown
 			} else if p := primitives[name]; p != nil {
 				facts[node] = p
 				return p
@@ -723,17 +750,18 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	switch n := node.(type) {
 	case *ast.NamedType:
-		if c.hidden(n.Name.Text) {
+		if !c.available(n.Name) {
 			return unknown
 		}
-		if param := c.typeParameter(n.Name.Text); param != nil {
+		name := n.Name.Unqualified()
+		if param := c.typeParameter(name); param != nil {
 			t = param
-		} else if primitive := primitives[n.Name.Text]; primitive != nil {
+		} else if primitive := primitives[name]; primitive != nil {
 			t = primitive
-		} else if builtin := namedBuiltinTypes[n.Name.Text]; builtin != nil {
+		} else if builtin := namedBuiltinTypes[name]; builtin != nil {
 			t = builtin
-		} else if named := c.records[c.names[n.Name.Text]]; named != nil {
-			if c.generics[c.names[n.Name.Text]] != nil {
+		} else if named := c.records[c.lookup(n.Name)]; named != nil {
+			if c.generics[c.lookup(n.Name)] != nil {
 				c.typeArity(n.Name)
 			} else {
 				t = named
@@ -757,7 +785,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 	case *ast.AppliedType:
 		elem := n.Args[0]
-		switch n.Name.Text {
+		switch n.Name.Unqualified() {
 		case ast.ListName:
 			if position == valueTypeOnly || position == fieldType {
 				c.error(n.Position(), "E4020", "type is not allowed here", "")
@@ -881,13 +909,14 @@ func (c *checker) checkLength(node ast.Expr) int64 {
 }
 
 func (c *checker) wrongName(name lexer.Token) {
-	if c.hidden(name.Text) {
+	if c.hidden(name) {
 		return
 	}
-	if predeclared(name.Text) || c.names[name.Text] != nil || c.locals[name.Text] != nil || c.typeParameter(name.Text) != nil {
-		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Text, "")
+	bare := name.Unqualified()
+	if predeclared(bare) || c.lookup(name) != nil || c.locals[bare] != nil || c.typeParameter(bare) != nil {
+		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Spelling(), "")
 	} else {
-		c.error(name.Position, "E3001", "undefined name "+name.Text, "")
+		c.error(name.Position, "E3001", "undefined name "+name.Spelling(), "")
 	}
 }
 

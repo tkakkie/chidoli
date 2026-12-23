@@ -1,0 +1,3 @@
+pub resource File
+
+extern "game_pass" fn give(count: i32, file: move File)

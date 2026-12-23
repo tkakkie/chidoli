@@ -1,0 +1,3 @@
+import a
+
+extern "game_file" fn touch(file: mut a.File)
