@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,8 +29,9 @@ func currentVersion() string { return suiteVersions[len(suiteVersions)-1] }
 
 // versionOf gives the version of a test path, or "" if it is of no version.
 func versionOf(relPath string) string {
+	slash := filepath.ToSlash(relPath)
 	for _, v := range suiteVersions {
-		if strings.HasPrefix(relPath, v+"/") {
+		if strings.HasPrefix(slash, v+"/") || strings.Contains(slash, "/"+v+"/") {
 			return v
 		}
 	}
@@ -380,14 +380,46 @@ func buildInterp(t *testing.T) string {
 func discoverTests(roots ...string) ([]string, error) {
 	var paths []string
 	for _, root := range roots {
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr == nil && !d.IsDir() && filepath.Ext(d.Name()) == ".chi" {
-				paths = append(paths, filepath.ToSlash(path))
-			}
-			return walkErr
-		})
+		ver := filepath.Base(filepath.Clean(root))
+		allowMulti := versionSupportsMultiModule(ver)
+		sections, err := os.ReadDir(root)
 		if err != nil {
 			return nil, err
+		}
+		for _, sec := range sections {
+			secPath := filepath.Join(root, sec.Name())
+			if !sec.IsDir() {
+				if filepath.Ext(sec.Name()) == ".chi" {
+					return nil, fmt.Errorf("%s: test file must stand in a section directory (15.1)", filepath.ToSlash(secPath))
+				}
+				continue
+			}
+			entries, err := os.ReadDir(secPath)
+			if err != nil {
+				return nil, err
+			}
+			for _, e := range entries {
+				entryPath := filepath.Join(secPath, e.Name())
+				isDir := e.IsDir()
+				if !isDir && e.Type()&os.ModeSymlink != 0 {
+					if info, statErr := os.Stat(entryPath); statErr == nil && info.IsDir() {
+						isDir = true
+					}
+				}
+				if !isDir {
+					if filepath.Ext(e.Name()) == ".chi" {
+						paths = append(paths, filepath.ToSlash(entryPath))
+					}
+					continue
+				}
+				if !allowMulti {
+					return nil, fmt.Errorf("%s: multi-module test directories are not allowed in %s", filepath.ToSlash(entryPath), ver)
+				}
+				if err := validateMultiModuleDir(entryPath); err != nil {
+					return nil, err
+				}
+				paths = append(paths, filepath.ToSlash(filepath.Join(entryPath, "main.chi")))
+			}
 		}
 	}
 	sort.Strings(paths)
@@ -594,11 +626,15 @@ func declaresExtern(src []byte) bool {
 }
 
 func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader) error {
-	baseName := filepath.Base(relPath)
-	extern := declaresExtern(raw)
-	if err := os.WriteFile(filepath.Join(workDir, baseName), raw, 0o644); err != nil {
-		return fmt.Errorf("copying %s: %w", relPath, err)
+	baseName, err := stageTestProgram(workDir, relPath, raw)
+	if err != nil {
+		return err
 	}
+	modules, err := loadProgramModules(relPath, raw)
+	if err != nil {
+		return err
+	}
+	extern := programDeclaresExtern(modules)
 	if r.kind == implInterp {
 		if hdr.kind == expectCompileError {
 			return nil
@@ -632,7 +668,7 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 	if !extern || r.sanitize == sanitizeAddress {
 		return nil
 	}
-	return r.runExternReplays(workDir, relPath, raw, hdr)
+	return r.runExternReplays(workDir, relPath, modules, hdr)
 }
 
 func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
@@ -782,7 +818,8 @@ func (r testRunner) checkRuntime(res execResult, baseName string, hdr testHeader
 		if err := r.checkExecOK(res, 101, "run", &hdr.stdout); err != nil {
 			return err
 		}
-		wantPrefix := fmt.Sprintf("stop[%s] %s:%d:%d:", hdr.code, baseName, hdr.line, hdr.column)
+		wantPath := expectedDiagPath(baseName, hdr.file)
+		wantPrefix := fmt.Sprintf("stop[%s] %s:%d:%d:", hdr.code, wantPath, hdr.line, hdr.column)
 		if err := checkStopDiagnostic(res.stderr, wantPrefix); err != nil {
 			return errors.New(formatFailure(err.Error(), res, &hdr.stdout))
 		}
@@ -834,35 +871,44 @@ func checkCompileErrorDiagnostics(stderr, baseName string, hdr testHeader) error
 }
 
 func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr testHeader) error {
+	return checkCompileErrorDiagnosticsWithHelp(stderr, baseName, relPath, hdr, false, helpDueEntries, helpNotDueEntries)
+}
+
+func checkCompileErrorDiagnosticsWithHelp(stderr, baseName, relPath string, hdr testHeader, exactHelpKey bool, due, notDue map[string]bool) error {
 	lines, err := splitStderrLines(stderr)
 	if err != nil {
 		return err
 	}
 	errs := hdr.errors
 	if len(errs) == 0 && hdr.code != "" {
-		errs = []expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}
+		errs = []expectedError{{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column}}
 	}
 	if len(errs) == 0 {
 		return errors.New("test header has no expected compile errors")
 	}
 
-	var src []byte
-	if relPath != "" {
-		for _, want := range errs {
-			if helpPartialCodes[want.code] {
-				// A test of the runner can name a program that does not exist.
-				src, err = os.ReadFile(filepath.FromSlash(relPath))
-				if err != nil && !errors.Is(err, os.ErrNotExist) {
-					return err
-				}
-				break
-			}
+	srcByFile := make(map[string][]byte)
+	loadDiagSrc := func(want expectedError) ([]byte, error) {
+		if relPath == "" || !helpPartialCodes[want.code] {
+			return nil, nil
 		}
+		p := diagFilePath(relPath, want.file)
+		if s, ok := srcByFile[p]; ok {
+			return s, nil
+		}
+		// A test of the runner can name a program that does not exist.
+		s, readErr := os.ReadFile(filepath.FromSlash(p))
+		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+			return nil, readErr
+		}
+		srcByFile[p] = s
+		return s, nil
 	}
 
 	idx := 0
 	for i, want := range errs {
-		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", want.code, baseName, want.line, want.column)
+		wantPath := expectedDiagPath(baseName, want.file)
+		wantPrefix := fmt.Sprintf("error[%s] %s:%d:%d:", want.code, wantPath, want.line, want.column)
 		if idx >= len(lines) {
 			return fmt.Errorf("stderr ended after %d error(s), missing error %d starting with %q: %q", i, i+1, wantPrefix, stderr)
 		}
@@ -873,9 +919,13 @@ func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr t
 			return err
 		}
 		idx++
-		status := classifyHelp(relPath, src, want, len(errs) > 1)
+		src, err := loadDiagSrc(want)
+		if err != nil {
+			return err
+		}
+		status := classifyHelpWithMaps(relPath, src, want, len(errs) > 1 || exactHelpKey, due, notDue)
 		if src != nil && status == helpUnclassified {
-			return fmt.Errorf("compile error %d (%s at %s:%d:%d) is not classified for 13.5 help requirement", i+1, want.code, relPath, want.line, want.column)
+			return fmt.Errorf("compile error %d (%s at %s:%d:%d) is not classified for 13.5 help requirement", i+1, want.code, diagFilePath(relPath, want.file), want.line, want.column)
 		}
 		if idx < len(lines) && strings.HasPrefix(lines[idx], "help: ") {
 			help := strings.TrimPrefix(lines[idx], "help: ")

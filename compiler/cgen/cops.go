@@ -29,10 +29,11 @@ static const char chd_ovf[] __attribute__((unused)) = "integer overflow";
 func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
 	e = checker.Ungroup(e)
 	if n, ok := e.(*ast.Name); ok {
-		info := g.program.Expression(n)
+		info := g.body.Expression(n)
+		name, global := g.body.Name(n)
 		kind := info.Type.Underlying().Kind()
 		if info.Stable && (kind == checker.IntegerKind || kind == checker.FloatKind || kind == checker.BoolKind) &&
-			g.paramAccess[n.Token.Text] == "" && (inlineLiteral || g.program.Decl(n.Token.Text) == nil) {
+			g.paramAccess[name.Position] == "" && (inlineLiteral || global == nil) {
 			return g.nameAccess(n).load()
 		}
 	}
@@ -40,7 +41,7 @@ func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
 		if n, ok := e.(*ast.Literal); ok {
 			switch n.Token.Kind {
 			case lexer.Integer, lexer.Float:
-				info := g.program.Expression(n)
+				info := g.body.Expression(n)
 				return g.scalar(info.Type, info.Number)
 			case "true", "false":
 				return "(bool)" + n.Token.Text
@@ -51,7 +52,7 @@ func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
 			}
 		}
 		if n, ok := e.(*ast.Unary); ok && checker.FoldedLiteral(n) {
-			info := g.program.Expression(n)
+			info := g.body.Expression(n)
 			return g.scalar(info.Type, info.Number)
 		}
 	}
@@ -71,7 +72,7 @@ func inlineBinaryLiteral(op lexer.Kind) bool {
 
 func (g *generator) expression(e ast.Expr) string {
 	e = checker.Ungroup(e)
-	info := g.program.Expression(e)
+	info := g.body.Expression(e)
 	t := info.Type
 	at := e.Position()
 	// exhaustiveness: omit *Group
@@ -83,9 +84,9 @@ func (g *generator) expression(e ast.Expr) string {
 		if len(n.Args) != 0 {
 			payload = g.expression(n.Args[0])
 		}
-		return g.caseCode(at, t, t.CaseTag(n.Case.Text), payload)
+		return g.caseCode(at, t, info.Member, payload)
 	case *ast.Name:
-		if n.Token.Text == "None" {
+		if name, _ := g.body.Name(n); name.Text == "" {
 			return g.caseCode(at, t, 0, "")
 		}
 		return g.storage(at, t, g.nameAccess(n).load())
@@ -110,7 +111,7 @@ func (g *generator) expression(e ast.Expr) string {
 			if t.VectorWidth() != 0 {
 				return g.vectorOperator(n.Op, t, a, "", true, false)
 			}
-			if t.Underlying().Kind() == checker.IntegerKind && g.program.Checks(n.Op.Position)&checker.OverflowCheck != 0 {
+			if t.Underlying().Kind() == checker.IntegerKind && g.body.Checks(n.Op.Position)&checker.OverflowCheck != 0 {
 				return g.checkedArithmetic(t, at, "SUB", "0", a)
 			}
 			return g.storage(at, t, "-"+a)
@@ -157,15 +158,16 @@ func (g *generator) expression(e ast.Expr) string {
 }
 
 func (g *generator) structFields(n *ast.StructLiteral, dest string) {
-	t := g.program.Expression(n).Type
-	for _, field := range n.Fields {
-		place := cLvalue(dest + "." + fieldName(t, field.Name.Text))
+	t := g.body.Expression(n).Type
+	for i, field := range n.Fields {
+		name, _ := g.program.Field(t, i)
+		place := cLvalue(dest + "." + fieldName(t, name))
 		g.emit(field.Position(), "%s", place.store(g.expression(field.Value)))
 	}
 }
 
 func (g *generator) binaryOperand(n *ast.Binary, e ast.Expr) string {
-	if g.program.Expression(n).Type.VectorWidth() != 0 {
+	if g.body.Expression(n).Type.VectorWidth() != 0 {
 		return g.expression(e)
 	}
 	return g.operand(e, inlineBinaryLiteral(n.Op.Kind))
@@ -174,7 +176,7 @@ func (g *generator) binaryOperand(n *ast.Binary, e ast.Expr) string {
 func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
 	if n.Op.Kind == "and" || n.Op.Kind == "or" {
 		at := n.Op.Position
-		r := g.storage(at, g.program.Expression(n).Type, a)
+		r := g.storage(at, g.body.Expression(n).Type, a)
 		test, end := r, g.temp()
 		if n.Op.Kind == "and" {
 			test = "!" + test
@@ -185,7 +187,7 @@ func (g *generator) binaryExprCode(n *ast.Binary, a string) string {
 		return r
 	}
 	b := g.binaryOperand(n, n.Right)
-	return g.binaryCode(n.Op, g.program.Expression(n.Left).Type, g.program.Expression(n.Right).Type, a, b)
+	return g.binaryCode(n.Op, g.body.Expression(n.Left).Type, g.body.Expression(n.Right).Type, a, b)
 }
 
 func (g *generator) literal(at lexer.Position, t checker.Type, token lexer.Token, bits uint64) string {
@@ -211,7 +213,7 @@ func (g *generator) literal(at lexer.Position, t checker.Type, token lexer.Token
 // The caller restores g.live only after emitting the last use of the designator.
 func (g *generator) access(e ast.Expr, mode lexer.Kind) cPlace {
 	e = checker.Ungroup(e)
-	kind := g.program.Expression(e).Place
+	kind := g.body.Expression(e).Place
 	if !kind.IsPlace() {
 		panic("expected a checked place")
 	}
@@ -222,10 +224,11 @@ func (g *generator) access(e ast.Expr, mode lexer.Kind) cPlace {
 }
 
 func (g *generator) nameAccess(n *ast.Name) cPlace {
-	if access := g.paramAccess[n.Token.Text]; access != "" {
+	name, _ := g.body.Name(n)
+	if access := g.paramAccess[name.Position]; access != "" {
 		return cLvalue(access)
 	}
-	return cLvalue(user(n.Token.Text))
+	return cLvalue(user(name.Text))
 }
 
 // Each step either extends a designator or loads a value from it. Keep the
@@ -276,7 +279,7 @@ descend:
 			panic("unexpected expression syntax")
 		}
 		stack = append(stack, step{e, load})
-		e, load = base, !g.program.Expression(base).Place.IsPlace()
+		e, load = base, !g.body.Expression(base).Place.IsPlace()
 	}
 	columnCalls := false
 	for i := len(stack) - 1; i >= 0; i-- {
@@ -289,9 +292,9 @@ descend:
 		switch n := step.node.(type) {
 		case *ast.Field:
 			at = n.Dot
-			baseInfo := g.program.Expression(n.Base)
+			baseInfo := g.body.Expression(n.Base)
 			base := baseInfo.Type
-			info := g.program.Expression(n)
+			info := g.body.Expression(n)
 			if info.Place == checker.PoolRowsPlace {
 				// Keep the pool designator until the next access or slice borrow.
 				if step.load {
@@ -327,11 +330,12 @@ descend:
 				}
 			case checker.StructKind:
 				if place.kind == checker.ColumnElementPlace {
-					reset(g.columnMember(place, g.program.FieldIndex(base, n.Name.Text)))
+					reset(g.columnMember(place, info.Member))
 					pin = columnCalls || address != ""
 				} else {
 					designator.WriteString(".")
-					designator.WriteString(fieldName(base, n.Name.Text))
+					name, _ := g.program.Field(base, info.Member)
+					designator.WriteString(fieldName(base, name))
 				}
 			default:
 				panic("unexpected field receiver type")
@@ -364,7 +368,7 @@ descend:
 		}
 		place = cLvalue(designator.String())
 		if step.load {
-			info := g.program.Expression(step.node)
+			info := g.body.Expression(step.node)
 			reset(cLvalue(g.storage(at, info.Type, place.load())))
 		}
 	}
@@ -374,7 +378,7 @@ descend:
 // Keep only the address of the checked element across the next index.
 // Taking its address reads no element, even through a ref or a list.
 func (g *generator) indexAddress(n ast.Expr, at lexer.Position, mode lexer.Kind, d *strings.Builder, address *string) {
-	typ := g.paramType(mode, g.program.Expression(n).Type)
+	typ := g.paramType(mode, g.body.Expression(n).Type)
 	// Clang can defer even typed address calculations past calls, spilling
 	// each small result in a full register slot (14.7). Reuse one volatile
 	// slot per live place. The pointed-to data stays ordinary.
@@ -396,9 +400,9 @@ func (g *generator) indexAddress(n ast.Expr, at lexer.Position, mode lexer.Kind,
 
 func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace {
 	i := g.operand(n.Index, true)
-	baseInfo := g.program.Expression(n.Base)
+	baseInfo := g.body.Expression(n.Base)
 	base := baseInfo.Type
-	check := g.program.Checks(n.Open)&checker.BoundsCheck != 0
+	check := g.body.Checks(n.Open)&checker.BoundsCheck != 0
 	if check && base.Kind() == checker.ArrayKind && base.Length() == 0 {
 		g.emit(n.Open, "chd_stop(\"R0201\", %d, %d, chd_oob);", n.Open.Line, n.Open.Column)
 		if base.Columns() {
@@ -407,7 +411,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace 
 		// Supply a designator for subsequent dead C without accessing a
 		// member absent from the zero-length representation.
 		designator.Reset()
-		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.program.Expression(n).Type))
+		fmt.Fprintf(designator, "(*(%s *)0)", g.cType(g.body.Expression(n).Type))
 		return cPlace{}
 	}
 	var length, elements string
@@ -428,7 +432,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace 
 	}
 	if check {
 		sign := 1
-		if g.program.Expression(n.Index).Type.Unsigned() {
+		if g.body.Expression(n.Index).Type.Unsigned() {
 			sign = 0
 		}
 		g.emit(n.Open, "CHD_INDEX(%s, %s, %d, %d, %d);", i, length, sign, n.Open.Line, n.Open.Column)
@@ -459,7 +463,7 @@ func (g *generator) binaryCode(op lexer.Token, t, right checker.Type, a, b strin
 	at := op.Position
 	switch op.Kind {
 	case "+", "-", "*":
-		if t.Kind() == checker.IntegerKind && g.program.Checks(at)&checker.OverflowCheck != 0 {
+		if t.Kind() == checker.IntegerKind && g.body.Checks(at)&checker.OverflowCheck != 0 {
 			arithmeticOp := map[lexer.Kind]string{"+": "ADD", "-": "SUB", "*": "MUL"}[op.Kind]
 			return g.checkedArithmetic(t, at, arithmeticOp, a, b)
 		}
@@ -467,7 +471,7 @@ func (g *generator) binaryCode(op lexer.Token, t, right checker.Type, a, b strin
 		if t.Kind() != checker.IntegerKind {
 			break
 		}
-		checks := g.program.Checks(at)
+		checks := g.body.Checks(at)
 		if checks&checker.ZeroCheck != 0 {
 			g.guard(b+" == 0", "R0102", at, "division by zero")
 		}
@@ -499,7 +503,7 @@ func (g *generator) binaryCode(op lexer.Token, t, right checker.Type, a, b strin
 
 func (g *generator) shiftCode(t checker.Type, at lexer.Position, a, b string, right bool) string {
 	t = t.Underlying()
-	checks := g.program.Checks(at)
+	checks := g.body.Checks(at)
 	if checks&checker.ShiftCheck != 0 {
 		g.guard(fmt.Sprintf("%s >= %d", b, t.Bits()), "R0103", at, "shift amount out of range")
 	}
@@ -518,7 +522,7 @@ func (g *generator) shiftCode(t checker.Type, at lexer.Position, a, b string, ri
 }
 
 func (g *generator) conversion(to, from checker.Type, at lexer.Position, a string) string {
-	if to.Kind() != checker.IntegerKind || g.program.Checks(at)&checker.ConversionCheck == 0 {
+	if to.Kind() != checker.IntegerKind || g.body.Checks(at)&checker.ConversionCheck == 0 {
 		return g.storage(at, to, fmt.Sprintf("(%s)%s", g.cType(to), a))
 	}
 	if from.Kind() == checker.FloatKind {
@@ -564,21 +568,22 @@ func (g *generator) conversion(to, from checker.Type, at lexer.Position, a strin
 
 func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	at, name := n.Callee.Position, n.Callee.Text
+	target := g.body.Call(n)
 	// exhaustiveness: omit *Binding *Struct *Union
-	switch d := g.program.Decl(name).(type) {
+	switch d := target.Decl.(type) {
 	case *ast.Function:
-		return g.userCall(name, d.Params, t, at, n.Args, false)
+		return g.userCall(d.Name.Text, d.Params, g.program.Body(d).Resolve, t, at, n.Args, false)
 	case *ast.Extern:
-		return g.userCall(name, d.Params, t, at, n.Args, true)
+		return g.userCall(d.Name.Text, d.Params, g.program.Resolve, t, at, n.Args, true)
 	case nil, *ast.Distinct:
 		// Builtin or conversion.
 	default:
 		panic("unexpected callee declaration")
 	}
-	b := builtin.Lookup(name)
+	b := target.Builtin
 	args := make([]string, len(n.Args))
 	for i, e := range n.Args {
-		info := g.program.Expression(e.Value)
+		info := g.body.Expression(e.Value)
 		mode, want := g.program.BuiltinParam(b, i, info.Type)
 		if (mode != "") != info.Borrowed || (mode == "mut") != (e.Mut.Line != 0) {
 			panic(fmt.Sprintf("%s argument %d: borrow does not match builtin parameter mode", name, i+1))
@@ -604,8 +609,8 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 		args[i] = g.borrow(e.Value, mode, want)
 	}
-	if g.program.IsConversion(name) {
-		from := g.program.Expression(n.Args[0].Value).Type
+	if target.Conversion != (checker.Type{}) {
+		from := g.body.Expression(n.Args[0].Value).Type
 		if t.Kind() == checker.DistinctKind || from.Kind() == checker.DistinctKind {
 			return args[0]
 		}
@@ -613,7 +618,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	}
 	switch b.Op {
 	case builtin.Dot:
-		return g.dotCode(at, t, g.program.Expression(n.Args[0].Value).Type, args[0], args[1])
+		return g.dotCode(at, t, g.body.Expression(n.Args[0].Value).Type, args[0], args[1])
 	case builtin.Cross:
 		return g.crossCode(at, t, args[0], args[1])
 	case builtin.Sqrt:
@@ -638,7 +643,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	case builtin.Saturating:
 		return g.saturating(at, t.Underlying(), b.Operator, args[0], args[1])
 	case builtin.Print:
-		argType := g.program.Expression(n.Args[0].Value).Type
+		argType := g.body.Expression(n.Args[0].Value).Type
 		if argType.Kind() == checker.StringKind {
 			g.emit(at, "chd_print_str(%s);", args[0])
 		} else {
@@ -764,7 +769,7 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 	// All paths materialize the pointer or view before the next argument.
 	live := g.live
 	defer func() { g.live = live }()
-	info := g.program.Expression(e)
+	info := g.body.Expression(e)
 	at := e.Position()
 	if info.Place == checker.PoolRowsPlace {
 		data, length := g.access(e, mode).rowsView()
@@ -811,7 +816,7 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 // structs after the first calls to bound the cost of compiling long bodies.
 const dedicatedParameterCalls = 64
 
-func (g *generator) userCall(name string, parameters []ast.Member, t checker.Type, at lexer.Position, args []ast.Argument, external bool) string {
+func (g *generator) userCall(name string, parameters []ast.Member, resolve func(ast.Type) checker.Type, t checker.Type, at lexer.Position, args []ast.Argument, external bool) string {
 	g.calls++
 	g.userCalls++
 	// Decide before recursing into arguments, which count as calls too.
@@ -832,7 +837,7 @@ func (g *generator) userCall(name string, parameters []ast.Member, t checker.Typ
 			if param.Mode.Kind == "" {
 				value = g.operand(a.Value, true)
 			} else {
-				value = g.borrow(a.Value, param.Mode.Kind, g.program.Resolve(param.Type))
+				value = g.borrow(a.Value, param.Mode.Kind, resolve(param.Type))
 			}
 			if shared && i == 0 {
 				// The struct is live from its first store through the call.

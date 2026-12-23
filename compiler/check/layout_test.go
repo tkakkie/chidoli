@@ -24,12 +24,13 @@ func TestColumnArraySizeByResidue(t *testing.T) {
 	if diagnostic != nil {
 		t.Fatal(diagnostic.Format("test.chi"))
 	}
-	for n, p := range tree.Decls[1].(*ast.Function).Params {
+	fn := tree.Decls[1].(*ast.Function)
+	for n, p := range fn.Params {
 		layout := columnLayout{length: int64(n), align: 1}
 		for _, typ := range []string{"u8", "u16", "u8", "u64"} {
 			layout.add(primitives[typ])
 		}
-		assertLayout(t, fmt.Sprintf("soa [%d]Row", n), c.types[p.Type],
+		assertLayout(t, fmt.Sprintf("soa [%d]Row", n), c.Body(fn).types[p.Type],
 			roundUp(layout.end, layout.align), layout.align, 2)
 	}
 }
@@ -58,7 +59,7 @@ func TestColumnArrayInvalidRow(t *testing.T) {
 				{"after", row + use, 1},
 			} {
 				t.Run(fmt.Sprintf("%s/length %d/%s", tc.name, length, order.name), func(t *testing.T) {
-					_, ds := analyzeAll(parse(t, order.source+"fn main() {}\n"), nil)
+					_, ds := analyzeAll(parse(t, order.source+"fn main() {}\n"))
 					want := lexer.Position{Line: int32(order.line + tc.line), Column: int32(tc.column)}
 					if ds == nil || ds.Code != tc.code || ds.Position != want || len(ds.Rest) != 0 || ds.More != 0 {
 						t.Fatalf("got diagnostics %+v, want only %s at %v", ds, tc.code, want)

@@ -54,11 +54,12 @@ fn main() {
 		t.Fatal(diagnostic)
 	}
 	types := make(map[string]*checkedType)
-	for _, p := range program.Decls[2].(*ast.Function).Params {
-		types[p.Name.Text] = c.types[p.Type]
+	fn := program.Decls[2].(*ast.Function)
+	for _, p := range fn.Params {
+		types[p.Name.Text] = c.Body(fn).types[p.Type]
 	}
 	inferred := program.Decls[3].(*ast.Function).Body.Stmts[0].(*ast.Binding)
-	types["inferred"] = c.bodyInfo.bindings[inferred].typ
+	types["inferred"] = c.Body(program.Decls[3].(*ast.Function)).bindings[inferred].typ
 	for _, test := range []struct {
 		a, b string
 		same bool

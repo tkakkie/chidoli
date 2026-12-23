@@ -15,6 +15,7 @@ import (
 const checkSectionEntry = "check"
 
 type copyCallPos struct {
+	file string
 	line int
 	col  int
 }
@@ -91,6 +92,19 @@ func findCopyCalls(src []byte) []copyCallPos {
 	return calls
 }
 
+// findProgramCopyCalls returns all copy calls across modules in 23.3 order,
+// tagged with each module's file name.
+func findProgramCopyCalls(modules []programModule) []copyCallPos {
+	var all []copyCallPos
+	for _, m := range modules {
+		for _, c := range findCopyCalls(m.src) {
+			c.file = m.file
+			all = append(all, c)
+		}
+	}
+	return all
+}
+
 // knownCopySizes records the exact byte size (5.5, 21.2) of each copy call in a
 // sample of conformance programs covering different explicit-copy types.
 // Section 15.2 has no header field for copy sizes, so these are kept here.
@@ -147,7 +161,11 @@ func checkCopyOutput(res execResult, path string, want []copyCallPos, wantSizes 
 		return errors.New(formatFailure(fmt.Sprintf("got %d copy lines, want %d", len(lines), len(want)), res, nil))
 	}
 	for i, line := range lines {
-		wantPrefix := fmt.Sprintf("%s:%d:%d: copy of ", path, want[i].line, want[i].col)
+		file := want[i].file
+		if file == "" {
+			file = path
+		}
+		wantPrefix := fmt.Sprintf("%s:%d:%d: copy of ", file, want[i].line, want[i].col)
 		if !strings.HasPrefix(line, wantPrefix) || !strings.HasSuffix(line, " bytes") {
 			return errors.New(formatFailure(fmt.Sprintf("line %d = %q, want %q<n> bytes", i+1, line, wantPrefix), res, nil))
 		}
@@ -171,7 +189,12 @@ func TestKnownCopySizes(t *testing.T) {
 			t.Errorf("%s: %v", relPath, err)
 			return
 		}
-		calls := findCopyCalls(raw)
+		modules, err := loadProgramModules(relPath, raw)
+		if err != nil {
+			t.Errorf("%s: %v", relPath, err)
+			return
+		}
+		calls := findProgramCopyCalls(modules)
 		if len(calls) != len(sizes) {
 			t.Errorf("%s: knownCopySizes has %d entries, found %d copy calls", relPath, len(sizes), len(calls))
 		}
@@ -197,7 +220,7 @@ func TestKnownCopySizes(t *testing.T) {
 			t.Errorf("%s: matches no test in suiteVersions", key)
 		}
 	}
-	pos := []copyCallPos{{3, 13}}
+	pos := []copyCallPos{{line: 3, col: 13}}
 	if err := checkCopyOutput(execResult{stdout: "a.chi:3:13: copy of 16 bytes\n"}, "a.chi", pos, []int{16}); err != nil {
 		t.Errorf("exact size rejected: %v", err)
 	}
@@ -231,7 +254,7 @@ fn main() {
 }
 `)
 	got := findCopyCalls(src)
-	want := []copyCallPos{{7, 13}, {8, 13}}
+	want := []copyCallPos{{line: 7, col: 13}, {line: 8, col: 13}}
 	if len(got) != len(want) {
 		t.Fatalf("findCopyCalls = %v, want %v", got, want)
 	}
@@ -301,34 +324,44 @@ func TestCheckConformanceCorpus(t *testing.T) {
 			ran++
 			mu.Unlock()
 			dir := t.TempDir()
-			baseName := filepath.Base(relPath)
-			if err := os.WriteFile(filepath.Join(dir, baseName), raw, 0o644); err != nil {
-				t.Fatalf("writing %s: %v", baseName, err)
-			}
-
-			res := runner.execCmd(dir, runner.bin, "check", baseName)
-			if hdr.kind == expectCompileError {
-				failListed(t, testListed, runner.checkExecOK(res, 1, "check", nil))
-				if res.stdout != "" {
-					failListed(t, testListed, errors.New(formatFailure("expected empty stdout", res, nil)))
-				}
-				if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
-					failListed(t, testListed, errors.New(formatFailure(err.Error(), res, nil)))
-				}
-				return
-			}
-
 			wantSizes, key := lookupKnownCopySizes(relPath)
-			if key != "" {
+			if hdr.kind != expectCompileError && key != "" {
 				mu.Lock()
 				usedKeys[key] = true
 				mu.Unlock()
 			}
-			failListed(t, testListed, runner.checkExecOK(res, 0, "check", nil))
-			wantCopies := findCopyCalls(raw)
-			failListed(t, testListed, checkCopyOutput(res, baseName, wantCopies, wantSizes))
+			failListed(t, testListed, runCheckConformanceTest(runner, dir, relPath, raw, hdr, wantSizes))
 		})
 	}
+}
+
+func runCheckConformanceTest(runner testRunner, workDir, relPath string, raw []byte, hdr testHeader, wantSizes []int) error {
+	baseName, err := stageTestProgram(workDir, relPath, raw)
+	if err != nil {
+		return err
+	}
+	res := runner.execCmd(workDir, runner.bin, "check", baseName)
+	if hdr.kind == expectCompileError {
+		if err := runner.checkExecOK(res, 1, "check", nil); err != nil {
+			return err
+		}
+		if res.stdout != "" {
+			return errors.New(formatFailure("expected empty stdout", res, nil))
+		}
+		if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
+			return errors.New(formatFailure(err.Error(), res, nil))
+		}
+		return nil
+	}
+	if err := runner.checkExecOK(res, 0, "check", nil); err != nil {
+		return err
+	}
+	modules, err := loadProgramModules(relPath, raw)
+	if err != nil {
+		return err
+	}
+	wantCopies := findProgramCopyCalls(modules)
+	return checkCopyOutput(res, baseName, wantCopies, wantSizes)
 }
 
 func TestCheckExactOutput(t *testing.T) {

@@ -498,7 +498,7 @@ var helpNotDueEntries = map[string]bool{
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
-	return fmt.Sprintf("%s:%d:%d", relPath, want.line, want.column)
+	return fmt.Sprintf("%s:%d:%d", diagFilePath(relPath, want.file), want.line, want.column)
 }
 
 func checkHelpDuePathsExist(paths map[string]bool) error {
@@ -654,6 +654,13 @@ func startsWithIntLiteral(s string) bool {
 // more than one error, explicit entries must use the path:line:column form.
 func classifyHelp(relPath string, src []byte, want expectedError, multiErr bool) helpStatus {
 	return classifyHelpWithMaps(relPath, src, want, multiErr, helpDueEntries, helpNotDueEntries)
+}
+
+// classifyExtraModuleHelp classifies an error from fmtExtraModuleErrors for
+// 13.5 help checks. A bare-path entry in due or notDue applies only to the
+// header's error, so extra module errors always require a placed key.
+func classifyExtraModuleHelp(relPath string, diagSrc []byte, ent expectedError, due, notDue map[string]bool) helpStatus {
+	return classifyHelpWithMaps(relPath, diagSrc, ent, true, due, notDue)
 }
 
 func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiErr bool, due, notDue map[string]bool) helpStatus {
@@ -938,7 +945,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		}
 		errs := hdr.errors
 		if len(errs) == 0 && hdr.code != "" {
-			errs = []expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}
+			errs = []expectedError{{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column}}
 		}
 		multi := len(errs) > 1
 		rel := versionRelativePath(relPath)
@@ -982,8 +989,47 @@ func TestHelpClassificationComplete(t *testing.T) {
 			case !multi && helpNotDueEntries[rel]:
 				usedNotDue[rel] = true
 			}
-			if classifyHelp(relPath, raw, want, multi) == helpUnclassified {
+			diagSrc := raw
+			if want.file != "" {
+				diagSrc, err = os.ReadFile(filepath.FromSlash(diagFilePath(relPath, want.file)))
+				if err != nil {
+					t.Fatalf("reading %s: %v", diagFilePath(relPath, want.file), err)
+				}
+			}
+			if classifyHelp(relPath, diagSrc, want, multi) == helpUnclassified {
 				unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, want.code))
+			}
+		}
+		if len(fmtExtraModuleErrors) > 0 && isMultiModuleTest(relPath) {
+			files, err := testModuleFiles(relPath)
+			if err != nil {
+				t.Fatalf("listing module files of %s: %v", relPath, err)
+			}
+			for _, f := range files {
+				ent, ok := fmtExtraModuleErrors[versionRelPath(f)]
+				if !ok || (!helpAlwaysDue[ent.code] && !helpPartialCodes[ent.code]) {
+					continue
+				}
+				if base := filepath.Base(filepath.FromSlash(f)); base != "main.chi" {
+					ent.file = base
+				}
+				dk := helpDiagKey(relPath, ent)
+				relDK := helpDiagKey(rel, ent)
+				for _, k := range []string{dk, relDK} {
+					if helpDueEntries[k] {
+						usedDue[k] = true
+					}
+					if helpNotDueEntries[k] {
+						usedNotDue[k] = true
+					}
+				}
+				diagSrc, err := os.ReadFile(filepath.FromSlash(f))
+				if err != nil {
+					t.Fatalf("reading %s: %v", f, err)
+				}
+				if classifyExtraModuleHelp(relPath, diagSrc, ent, helpDueEntries, helpNotDueEntries) == helpUnclassified {
+					unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, ent.code))
+				}
 			}
 		}
 	}
@@ -1061,6 +1107,29 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		}
 		if got := classifyHelpWithMaps(p, src, e2, true, exactDue, nil); got != helpUnclassified {
 			t.Fatalf("multi-error with exact key on e2 = %v, want helpUnclassified", got)
+		}
+	})
+
+	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
+		t.Parallel()
+		const p = "v0.0.6/23/fake_mod/main.chi"
+		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
+		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
+		bareDue := map[string]bool{p: true}
+		bareNotDue := map[string]bool{p: true}
+		if got := classifyExtraModuleHelp(p, src, ent, bareDue, nil); got != helpUnclassified {
+			t.Fatalf("extra module with bare path in due = %v, want helpUnclassified", got)
+		}
+		if got := classifyExtraModuleHelp(p, src, ent, nil, bareNotDue); got != helpUnclassified {
+			t.Fatalf("extra module with bare path in notDue = %v, want helpUnclassified", got)
+		}
+		exactDue := map[string]bool{helpDiagKey(p, ent): true}
+		if got := classifyExtraModuleHelp(p, src, ent, exactDue, bareNotDue); got != helpDue {
+			t.Fatalf("extra module with placed key in due = %v, want helpDue", got)
+		}
+		exactNotDue := map[string]bool{helpDiagKey(p, ent): true}
+		if got := classifyExtraModuleHelp(p, src, ent, bareDue, exactNotDue); got != helpNotDue {
+			t.Fatalf("extra module with placed key in notDue = %v, want helpNotDue", got)
 		}
 	})
 

@@ -112,14 +112,30 @@ func recordValuesFit(line string) bool {
 	return true
 }
 
+// recordHeadForModules gives the first two lines of a record of a program in
+// 23.3 module order for the given record version (18.2, 23.14).
+func recordHeadForModules(version string, modules []programModule) string {
+	if version == "v0.0.5" || version == "v0.0.4" {
+		sum := sha256.Sum256(modules[0].src)
+		return fmt.Sprintf("chidoli-record %s\nprogram %x\n", version, sum)
+	}
+	var b strings.Builder
+	for _, m := range modules {
+		sum := sha256.Sum256(m.src)
+		if m.name == "" {
+			fmt.Fprintf(&b, "%x\n", sum)
+		} else {
+			fmt.Fprintf(&b, "%x %s\n", sum, m.name)
+		}
+	}
+	total := sha256.Sum256([]byte(b.String()))
+	return fmt.Sprintf("chidoli-record %s\nprogram %x\n", version, total)
+}
+
 // recordHeadFor gives the first two lines of a record of the source for the
 // given record version (18.2, 23.14).
 func recordHeadFor(version string, source []byte) string {
-	sum := sha256.Sum256(source)
-	if version != "v0.0.5" && version != "v0.0.4" {
-		sum = sha256.Sum256([]byte(fmt.Sprintf("%x\n", sum)))
-	}
-	return fmt.Sprintf("chidoli-record %s\nprogram %x\n", version, sum)
+	return recordHeadForModules(version, []programModule{{src: source}})
 }
 
 // recordHead gives the first two lines of a record of the source for the
@@ -155,7 +171,13 @@ func checkRecordForm(record string, source []byte) error {
 // checkRecordFormFor checks that the compiler wrote the record of the source
 // for the given record version as 18.2 says.
 func checkRecordFormFor(version, record string, source []byte) error {
-	head := recordHeadFor(version, source)
+	return checkRecordFormForModules(version, record, []programModule{{src: source}})
+}
+
+// checkRecordFormForModules checks that the compiler wrote the record of a
+// program (in 23.3 module order) for the given record version as 18.2 and 23.14 say.
+func checkRecordFormForModules(version, record string, modules []programModule) error {
+	head := recordHeadForModules(version, modules)
 	body, ok := strings.CutPrefix(record, head)
 	if !ok {
 		return fmt.Errorf("the record does not begin with %q (18.2): %q", head, firstLines(record, 2))
@@ -186,8 +208,9 @@ func cutBeforeFirstCall(record string) (cut, name string) {
 }
 
 var (
-	externDeclRe = regexp.MustCompile(`(?m)^extern "((?:[^"\\]|\\.)*)" fn ([a-z0-9_]+)\(`)
+	externDeclRe = regexp.MustCompile(`(?m)^(?:pub )?extern "((?:[^"\\]|\\.)*)" fn ([a-z0-9_]+)\(`)
 	callStartRe  = regexp.MustCompile(`^([a-z0-9_]+)\(`)
+	modPrefixRe  = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])([a-z][a-z0-9_]*)\.$`)
 )
 
 // decodeEscapes gives the value of the text of a valid string literal (2.14),
@@ -220,21 +243,41 @@ func decodeEscapes(text string) string {
 // checkStopAtCall checks that stderr is one stop line with R0601 (18.4) at a call
 // of the external function that has the given name in C, and gives its place.
 func checkStopAtCall(stderr, baseName string, source []byte, cName string) (string, error) {
-	prefix := fmt.Sprintf("stop[R0601] %s:", baseName)
+	return checkStopAtCallInModules(stderr, []programModule{{file: baseName, src: source}}, cName)
+}
+
+// checkStopAtCallInModules checks that stderr is one stop line with R0601 (18.4)
+// at a call (in any module of modules, local or module-qualified) of the external
+// function that has the given name in C, and returns its place ("line:col" for the
+// main module, or "<file>:line:col" for another module).
+func checkStopAtCallInModules(stderr string, modules []programModule, cName string) (string, error) {
+	const head = "stop[R0601] "
 	first := firstLine(stderr)
-	if !strings.HasPrefix(first, prefix) {
-		return "", fmt.Errorf("stderr first line does not start with %q", prefix)
+	if !strings.HasPrefix(first, head) {
+		return "", fmt.Errorf("stderr first line does not start with %q", head+modules[0].file+":")
 	}
-	parts := strings.SplitN(strings.TrimPrefix(first, prefix), ":", 3)
-	if len(parts) != 3 {
+	rest := strings.TrimPrefix(first, head)
+	parts := strings.SplitN(rest, ":", 4)
+	if len(parts) != 4 {
 		return "", errors.New("the stop line has no line and column (13.2)")
 	}
-	if err := checkStopDiagnostic(stderr, prefix+parts[0]+":"+parts[1]+":"); err != nil {
+	file, lineStr, colStr := parts[0], parts[1], parts[2]
+	var mod *programModule
+	for i := range modules {
+		if modules[i].file == file {
+			mod = &modules[i]
+			break
+		}
+	}
+	if mod == nil {
+		return "", fmt.Errorf("stderr first line does not start with %q", head+modules[0].file+":")
+	}
+	if err := checkStopDiagnostic(stderr, fmt.Sprintf("%s%s:%s:%s:", head, file, lineStr, colStr)); err != nil {
 		return "", err
 	}
-	line, err1 := strconv.Atoi(parts[0])
-	column, err2 := strconv.Atoi(parts[1])
-	lines := strings.Split(string(source), "\n")
+	line, err1 := strconv.Atoi(lineStr)
+	column, err2 := strconv.Atoi(colStr)
+	lines := strings.Split(string(mod.src), "\n")
 	if err1 != nil || err2 != nil || line < 1 || line > len(lines) || column < 1 || column > len(lines[line-1]) {
 		return "", errors.New("the stop line has no place in the file")
 	}
@@ -243,9 +286,26 @@ func checkStopAtCall(stderr, baseName string, source []byte, cName string) (stri
 	if called == nil || strings.HasSuffix(text[:column-1], "fn ") {
 		return "", fmt.Errorf("no call begins at %d:%d", line, column)
 	}
-	for _, decl := range externDeclRe.FindAllStringSubmatch(string(source), -1) {
-		if decodeEscapes(decl[1]) == cName && decl[2] == called[1] {
-			return parts[0] + ":" + parts[1], nil
+	declSrc := mod.src
+	if m := modPrefixRe.FindStringSubmatch(text[:column-1]); m != nil {
+		targetName := m[1]
+		declSrc = nil
+		for i := range modules {
+			if modules[i].name == targetName {
+				declSrc = modules[i].src
+				break
+			}
+		}
+	}
+	if declSrc != nil {
+		for _, decl := range externDeclRe.FindAllStringSubmatch(string(declSrc), -1) {
+			if decodeEscapes(decl[1]) == cName && decl[2] == called[1] {
+				place := lineStr + ":" + colStr
+				if mod.name != "" {
+					place = mod.file + ":" + place
+				}
+				return place, nil
+			}
 		}
 	}
 	return "", fmt.Errorf("the call of %s at %d:%d is not one of the external function %q", called[1], line, column, cName)
@@ -356,8 +416,8 @@ func (r testRunner) runExternInterp(workDir, relPath string, hdr testHeader) err
 
 // runExternReplays does what 15.3 asks for, beyond the run of every test, for a
 // test that declares external functions.
-func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr testHeader) error {
-	baseName := filepath.Base(relPath)
+func (r testRunner) runExternReplays(workDir, relPath string, modules []programModule, hdr testHeader) error {
+	baseName := modules[0].file
 	if err := r.checkRuntime(r.recordRun(workDir, baseName), baseName, hdr); err != nil {
 		return fmt.Errorf("compiler with --record: %w", err)
 	}
@@ -366,7 +426,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 		return fmt.Errorf("compiler with --record: %w", err)
 	}
 	ver := versionOf(relPath)
-	if err := checkRecordFormFor(ver, string(raw), source); err != nil {
+	if err := checkRecordFormForModules(ver, string(raw), modules); err != nil {
 		return err
 	}
 	replayers := r.replayersFor(ver)
@@ -410,7 +470,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 		if err := r.checkExecOK(res, 101, "run", nil); err != nil {
 			return fail(err)
 		}
-		place, err := checkStopAtCall(res.stderr, baseName, source, cName)
+		place, err := checkStopAtCallInModules(res.stderr, modules, cName)
 		if err != nil {
 			return fail(errors.New(formatFailure(err.Error(), res, nil)))
 		}
@@ -423,7 +483,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 		if err := r.checkExecOK(misfit, 101, "run with a first call line that does not fit", nil); err != nil {
 			return fail(err)
 		}
-		if first, _ := checkStopAtCall(misfit.stderr, baseName, source, cName); first != place {
+		if first, _ := checkStopAtCallInModules(misfit.stderr, modules, cName); first != place {
 			return fail(errors.New(formatFailure(fmt.Sprintf("it stops at %s, not at the first call, where a line that does not fit stops it", place), misfit, nil)))
 		}
 		if misfit.stdout != res.stdout {
@@ -896,16 +956,26 @@ func TestFirstExternCalls(t *testing.T) {
 			t.Errorf("%s: %v", relPath, err)
 			return
 		}
+		modules, err := loadProgramModules(relPath, raw)
+		if err != nil {
+			t.Errorf("%s: %v", relPath, err)
+			return
+		}
 		hdr, issues := parseTestHeader(raw)
-		if len(issues) > 0 || hdr.kind == expectCompileError || !declaresExtern(raw) {
+		if len(issues) > 0 || hdr.kind == expectCompileError || !programDeclaresExtern(modules) {
 			t.Errorf("%s: not a run or stop test that declares external functions", relPath)
 			return
 		}
-		base := filepath.Base(relPath)
+		stopLoc := modules[0].file + ":" + want.place
+		if strings.Count(want.place, ":") == 2 {
+			stopLoc = want.place
+		}
 		found := false
-		for _, decl := range externDeclRe.FindAllStringSubmatch(string(raw), -1) {
-			place, err := checkStopAtCall(fmt.Sprintf("stop[R0601] %s:%s: no line left\n", base, want.place), base, raw, decodeEscapes(decl[1]))
-			found = found || err == nil && place == want.place
+		for _, m := range modules {
+			for _, decl := range externDeclRe.FindAllStringSubmatch(string(m.src), -1) {
+				place, err := checkStopAtCallInModules(fmt.Sprintf("stop[R0601] %s: no line left\n", stopLoc), modules, decodeEscapes(decl[1]))
+				found = found || err == nil && place == want.place
+			}
 		}
 		if !found {
 			t.Errorf("%s: no external call begins at %s", relPath, want.place)

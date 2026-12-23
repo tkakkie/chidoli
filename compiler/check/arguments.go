@@ -56,7 +56,7 @@ func (c *checker) borrowArgument(arg ast.Argument, want, mutExpected *checkedTyp
 }
 
 func (c *checker) recordBorrow(arg ast.Argument) {
-	c.bodyInfo.expressions[ungroup(arg.Value).ExprID()].borrowed = true
+	c.body.expression(ungroup(arg.Value)).borrowed = true
 }
 
 func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows bool) expression {
