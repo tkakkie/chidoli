@@ -1,0 +1,4 @@
+pub union Tree[T] {
+    Leaf
+    Node(T)
+}

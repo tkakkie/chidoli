@@ -1,0 +1,14 @@
+// rule: 24.2, 13.3
+// expect: compile-error E4032 line 8 column 17
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f(n: i32) -> Pair {
+    return n
+}
+
+fn main() {
+    let x: i32 = f(1) + 1
+}
