@@ -112,7 +112,6 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 		order := c.cycles(p.Decls)
 		c.prepare(order)
 		c.sizeDeclarations(p)
-		c.bodyInfo = newBodyInfo(p)
 		c.checkBodies(p)
 		c.reportStops(order)
 		if fallback == nil && len(doubtful) > 0 {

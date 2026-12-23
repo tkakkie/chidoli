@@ -46,7 +46,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		case *ast.Binding:
 			g.emitGlobal(n)
 		case *ast.Function:
-			costs[user(n.Name.Text)] = checked.FrameCost(n)
+			costs[user(n.Name.Text)] = checked.Body(n).FrameCost()
 			g.functionDecl(n)
 		default:
 			panic("unexpected declaration")
@@ -146,6 +146,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 
 type generator struct {
 	program check.Program
+	body    *check.Body
 	Recording
 	bodyState
 	fragment  [cLineLimit]byte
@@ -178,7 +179,7 @@ type bodyState struct {
 	live, peak               placeSlots
 	vectorUpdates            [5]string
 	callSlots                map[string]*parameterSlots
-	paramAccess              map[string]string
+	paramAccess              map[lexer.Position]string
 	blocks                   []exitBlock
 	matches                  []activeMatch
 	matchExits               map[*ast.Match]matchExit
@@ -829,7 +830,7 @@ func (g *generator) parameterStruct(fn *ast.Function) {
 
 func (g *generator) functionDecl(fn *ast.Function) {
 	g.parameterStruct(fn)
-	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn.Name.Text), g.program.FrameCost(fn), g.signature(fn))
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn.Name.Text), g.program.Body(fn).FrameCost(), g.signature(fn))
 }
 
 func (g *generator) externalDecl(e *ast.Extern) {
@@ -883,6 +884,7 @@ type parameterSlots struct {
 // The next pass reuses the parameter and call-slot maps and the block and
 // match stacks from prev. A second pass also takes the first pass's match exits.
 func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[*ast.Match]matchExit) bodyState {
+	g.body = g.program.Body(fn)
 	program := g.bodyState
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
@@ -894,7 +896,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
 	}
-	hasDefer, propagates := g.program.Exits(fn)
+	hasDefer, propagates := g.body.Exits()
 	if hasDefer {
 		g.destination = g.temp()
 		g.emit(fn.Position(), "int %s;", g.destination)
@@ -916,7 +918,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 
 func (g *generator) copyParams(fn *ast.Function) {
 	if g.paramAccess == nil {
-		g.paramAccess = make(map[string]string)
+		g.paramAccess = make(map[lexer.Position]string)
 	}
 	copied := false
 	for _, p := range fn.Params {
@@ -926,7 +928,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 		switch t.Underlying().Kind() {
 		case check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind:
 			if !pointerParam(p.Mode.Kind, t) {
-				g.paramAccess[p.Name.Text] = member
+				g.paramAccess[p.Name.Position] = member
 				continue
 			}
 		case check.UnknownKind, check.IntegerKind, check.FloatKind, check.StringKind, check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind:
@@ -935,7 +937,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 		}
 		g.emit(p.Position(), "%s const %s = %s;", g.paramType(p.Mode.Kind, t), name, member)
 		if pointerParam(p.Mode.Kind, t) {
-			g.paramAccess[p.Name.Text] = "(*" + name + ")"
+			g.paramAccess[p.Name.Position] = "(*" + name + ")"
 		}
 		g.emit(p.Position(), "(void)%s;", name)
 		copied = true
@@ -976,7 +978,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 		case *ast.Match:
 			g.matchCode(n)
 		case *ast.Binding:
-			t, name := g.program.Binding(n), user(n.Name.Text)
+			t, name := g.body.Binding(n), user(n.Name.Text)
 			if t.IsPoolStruct() && n.Value != nil {
 				literal, ok := check.Ungroup(n.Value).(*ast.StructLiteral)
 				if !ok {
@@ -995,10 +997,10 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			live := g.live
 			place := g.access(n.Target, "mut")
 			op := n.BinaryOp()
-			t := g.program.Expression(n.Target).Type
+			t := g.body.Expression(n.Target).Type
 			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
 			if n.Op.Kind != "=" {
-				rightType := g.program.Expression(n.Value).Type
+				rightType := g.body.Expression(n.Value).Type
 				if width := t.VectorWidth(); width != 0 {
 					// The snapshot is live only after the RHS is evaluated
 					// and each component needs only its own old value.
@@ -1092,7 +1094,7 @@ func (g *generator) loopCode(n *ast.For) {
 	if n.Start != nil {
 		start, end := g.expression(n.Start), g.expression(n.End)
 		counter := user(n.Counter.Text)
-		g.emit(n.Position(), "for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.program.Counter(n)), counter, start, counter, end, counter)
+		g.emit(n.Position(), "for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.body.Counter(n)), counter, start, counter, end, counter)
 	} else {
 		g.emit(n.Position(), "for (;;) {")
 		if n.Cond != nil {

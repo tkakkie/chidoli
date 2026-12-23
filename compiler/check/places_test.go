@@ -37,7 +37,8 @@ fn inspect(p: mut Pool[Vec2], label: ref Label, v: ref Vec2) {
 
 fn main() {}
 `, "")
-	stmts := c.names["inspect"].(*ast.Function).Body.Stmts
+	fn := c.names["inspect"].(*ast.Function)
+	stmts := fn.Body.Stmts
 	refRows := stmts[0].(*ast.CallStmt).Call.Args[0].Value
 	mutRows := stmts[1].(*ast.CallStmt).Call.Args[0].Value
 	length := stmts[2].(*ast.Binding).Value.(*ast.Field)
@@ -69,7 +70,7 @@ fn main() {}
 		{"assignment target", target, OrdinaryPlace},
 		{"rows of assignment target", target.Base, PoolRowsPlace},
 	} {
-		if got := c.Expression(tc.node).Place; got != tc.want {
+		if got := c.Body(fn).Expression(tc.node).Place; got != tc.want {
 			t.Errorf("%s has place kind %v, want %v", tc.label, got, tc.want)
 		}
 	}

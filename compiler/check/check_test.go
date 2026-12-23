@@ -89,7 +89,6 @@ fn main() {}
 	c := newChecker(tree, func(d lexer.Diagnostic) { reported = append(reported, d) })
 	c.declare(tree)
 	c.sizeDeclarations(tree)
-	c.bodyInfo = newBodyInfo(tree)
 	c.checkBodies(tree)
 	// Inspect every reported error before normal per-declaration filtering (13.3).
 	at := lexer.Position{Line: 1, Column: 16}

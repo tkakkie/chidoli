@@ -58,7 +58,7 @@ fn main() {
 		types[p.Name.Text] = c.types[p.Type]
 	}
 	inferred := program.Decls[3].(*ast.Function).Body.Stmts[0].(*ast.Binding)
-	types["inferred"] = c.bodyInfo.bindings[inferred].typ
+	types["inferred"] = c.Body(program.Decls[3].(*ast.Function)).bindings[inferred].typ
 	for _, test := range []struct {
 		a, b string
 		same bool

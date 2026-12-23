@@ -61,8 +61,8 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 	t := checkedType{kind: arrayKind, elem: elem, length: length, columns: columns}
 	if columns {
 		if existing := c.composites[t.key()]; existing != nil && existing.size != 0 {
-			if c.bodyInfo != nil {
-				c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, existing)
+			if c.body != nil {
+				c.compositeTypes = append(c.compositeTypes, existing)
 			}
 			return existing
 		}
@@ -91,8 +91,8 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 		}
 	}
 	result := c.internComposite(t)
-	if c.bodyInfo != nil {
-		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, result)
+	if c.body != nil {
+		c.compositeTypes = append(c.compositeTypes, result)
 	}
 	return result
 }
@@ -160,8 +160,8 @@ func (c *checker) handle(elem *checkedType) *checkedType {
 		return unknown
 	}
 	t := c.internComposite(checkedType{kind: handleKind, elem: elem, size: 12, align: 4})
-	if c.bodyInfo != nil {
-		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
+	if c.body != nil {
+		c.compositeTypes = append(c.compositeTypes, t)
 	}
 	return t
 }
@@ -324,8 +324,8 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	}
 	l.finish(c, &t, at)
 	result := c.internComposite(t)
-	if c.bodyInfo != nil {
-		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, result)
+	if c.body != nil {
+		c.compositeTypes = append(c.compositeTypes, result)
 	}
 	return result
 }
@@ -392,10 +392,16 @@ func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notic
 // Column array types are interned. Only types named in the source count.
 func (c *checker) firstColumnTypes() map[*checkedType]ast.Type {
 	first := make(map[*checkedType]ast.Type)
-	for node, t := range c.types {
-		if t.array() && t.columns && (first[t] == nil || earlier(node, first[t])) {
-			first[t] = node
+	add := func(types map[ast.Type]*checkedType) {
+		for node, t := range types {
+			if t.array() && t.columns && (first[t] == nil || earlier(node, first[t])) {
+				first[t] = node
+			}
 		}
+	}
+	add(c.types)
+	for _, body := range c.bodies {
+		add(body.types)
 	}
 	return first
 }

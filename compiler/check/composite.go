@@ -274,7 +274,9 @@ func (c *checker) caseValue(n *ast.CaseValue) expression {
 	for _, arg := range n.Args {
 		args = append(args, c.useValue(arg, payload))
 	}
-	return taggedValue(t, tag, args...)
+	e := taggedValue(t, tag, args...)
+	e.member = tag
+	return e
 }
 
 func taggedValue(t *checkedType, tag int, args ...expression) expression {

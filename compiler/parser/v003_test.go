@@ -159,11 +159,11 @@ fn f() {
 `)
 	u := tree.Decls[0].(*ast.Union)
 	c := u.Cases[0]
-	r := c.Payload.(*ast.ResultType)
+	r := c.Payload.(*ast.AppliedType)
 	if c.Name.Text != "Circle" || c.Position() != (lexer.Position{Line: 2, Column: 5}) ||
 		r.Position() != (lexer.Position{Line: 2, Column: 12}) ||
-		r.Elem.(*ast.OptionType).Elem.(*ast.NamedType).Name.Text != "i32" ||
-		r.Error.(*ast.NamedType).Name.Text != "bool" || u.Cases[1].Payload != nil {
+		r.Args[0].(*ast.AppliedType).Args[0].(*ast.NamedType).Name.Text != "i32" ||
+		r.Args[1].(*ast.NamedType).Name.Text != "bool" || u.Cases[1].Payload != nil {
 		t.Fatalf("wrong union case or payload: %+v, %+v", c, r)
 	}
 	if d := tree.Decls[1].(*ast.Distinct); d.Name.Text != "Meters" || d.Base.(*ast.NamedType).Name.Text != "f32" {

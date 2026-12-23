@@ -52,6 +52,7 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		c.uncheckedArguments(n)
 		return invalid()
 	}
+	c.body.calls[n] = CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	if statement && !noResult {

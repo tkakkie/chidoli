@@ -6,6 +6,7 @@ import (
 )
 
 type local struct {
+	name       lexer.Token
 	typ        *checkedType
 	binding    *ast.Binding // nil for a parameter, range counter, payload or arena
 	mutable    bool
@@ -21,12 +22,15 @@ func (c *checker) checkBodies(program *ast.Program) {
 			continue
 		}
 		c.current = fn
+		c.body = newBody(fn)
+		c.bodies[fn] = c.body
 		c.missingHelp = nil
 		c.locals = make(map[string]*local)
 		c.nextBindingID = 0
 		for _, param := range fn.Params {
 			c.locals[param.Name.Text] = &local{
-				typ: c.resolveParam(param).valueContext(), mutable: param.Mode.Kind == "mut",
+				name: param.Name,
+				typ:  c.resolveParam(param).valueContext(), mutable: param.Mode.Kind == "mut",
 				indirect: param.Mode.Kind != "",
 			}
 		}
@@ -38,7 +42,8 @@ func (c *checker) checkBodies(program *ast.Program) {
 			c.limitHelp--
 		}
 		c.result = nil
-		c.bodyInfo.bindingCounts[fn] = c.nextBindingID
+		c.body.bindingCount = c.nextBindingID
+		c.body = nil
 		c.locals = nil
 	}
 }
@@ -56,7 +61,7 @@ func (c *checker) declareLocal(name lexer.Token, typ *checkedType, binding *ast.
 	if binding != nil {
 		mutable = binding.Keyword == "var"
 	}
-	c.locals[name.Text] = &local{typ: typ, binding: binding, mutable: mutable}
+	c.locals[name.Text] = &local{name: name, typ: typ, binding: binding, mutable: mutable}
 	c.localNames = append(c.localNames, name.Text)
 }
 
@@ -109,7 +114,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			c.error(n.Name.Position, "E4022", "declaration requires an initializer", help)
 		}
 		c.declareLocal(n.Name, t, n)
-		c.bodyInfo.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
+		c.body.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
 		c.nextBindingID++
 	case *ast.Assign:
 		c.assignment(n)
@@ -137,7 +142,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 				}
 			}
 			proof = c.declareRangeCounter(n, t)
-			c.bodyInfo.counters[n] = t
+			c.body.counters[n] = t
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}
@@ -273,7 +278,9 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	if base.typ.kind == structKind {
 		if i, ok := c.fieldIndex[base.typ.record][n.Name.Text]; ok {
 			field := c.fields[base.typ.record][i]
-			return base.subplace(c.resolveField(field.Type))
+			e := base.subplace(c.resolveField(field.Type))
+			e.member = i
+			return e
 		}
 		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}

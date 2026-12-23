@@ -70,7 +70,6 @@ func TestVectorOperatorTyping(t *testing.T) {
 			var got []lexer.Diagnostic
 			c := newChecker(tree, func(d lexer.Diagnostic) { got = append(got, d) })
 			c.declare(tree)
-			c.bodyInfo = newBodyInfo(tree)
 			c.checkBodies(tree)
 			if tt.code == "" {
 				if len(got) != 0 {
@@ -234,7 +233,7 @@ fn main() {
 		t.Fatal(d)
 	}
 	fn := tree.Decls[1].(*ast.Function)
-	if got, want := p.FrameCost(fn), int64(256+12+12+16+8); got != want {
+	if got, want := p.Body(fn).FrameCost(), int64(256+12+12+16+8); got != want {
 		t.Fatalf("frame cost = %d, want %d", got, want)
 	}
 }

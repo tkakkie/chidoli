@@ -32,7 +32,7 @@ func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
 			continue
 		}
 		call, ok := ungroup(field.Value).(*ast.Call)
-		if !ok || builtin.Lookup(call.Callee.Text).Op != builtin.AllocatePool || len(call.Args) != 2 {
+		if !ok || f.Call(call).Builtin.Op != builtin.AllocatePool || len(call.Args) != 2 {
 			panic("expected a checked pool allocation")
 		}
 		arg := ungroup(call.Args[0].Value)

@@ -13,7 +13,7 @@ func checkedV003(t *testing.T, source string) *checker {
 	t.Helper()
 	tree := parse(t, source)
 	c, d := analyze(tree)
-	if c.bodyInfo == nil || d != nil {
+	if d != nil {
 		t.Fatalf("expected completed checks, got %+v", d)
 	}
 	return c
@@ -66,7 +66,7 @@ fn main() {
 		}
 	}
 	local := c.names["main"].(*ast.Function).Body.Stmts[0].(*ast.Binding)
-	if c.bodyInfo.bindings[local].typ != g("success").typ {
+	if c.Body(c.names["main"].(*ast.Function)).bindings[local].typ != g("success").typ {
 		t.Error("ok_or did not reuse the written Result type")
 	}
 	if g("total").value.integer.Int64() != 10 || !g("same").value.boolean || g("rounded").value.float != 16777216 {

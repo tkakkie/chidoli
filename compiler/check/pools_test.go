@@ -91,7 +91,7 @@ fn main() {}
 	if !handle.interned || handle != c.types[fn.Params[0].Type] {
 		t.Error("recursive and parameter handles must have the same identity")
 	}
-	if got := c.bodyInfo.frameCosts[fn]; got != 256+12 {
+	if got := c.Body(fn).FrameCost(); got != 256+12 {
 		t.Errorf("frame cost = %d, want 268", got)
 	}
 	for _, tc := range []struct {

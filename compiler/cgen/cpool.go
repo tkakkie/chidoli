@@ -15,7 +15,7 @@ func (g *generator) poolCall(n *ast.Call, b builtin.Function, t check.Type, args
 		return g.storage(at, t, fmt.Sprintf("%s_alloc(%s, %s, %d, %d)",
 			g.cType(t), args[0], args[1], at.Line, at.Column))
 	}
-	pool := g.cType(g.program.Expression(n.Args[0].Value).Type)
+	pool := g.cType(g.body.Expression(n.Args[0].Value).Type)
 	var suffix, extra string
 	switch b.Op {
 	case builtin.PoolElement:

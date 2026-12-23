@@ -149,15 +149,16 @@ type global struct {
 // Program holds the checked facts for a syntax tree. Use the original tree
 // unchanged as the source of declarations and keys for its lifetime.
 type Program struct {
-	names      map[string]ast.Decl
-	records    map[ast.Decl]*checkedType
-	fields     map[*ast.Struct][]*ast.Member
-	fieldIndex map[*ast.Struct]map[string]int
-	types      map[ast.Type]*checkedType
-	byteSlice  *checkedType // Set only for translation. Analysis uses byteSliceType().
-	globals    map[*ast.Binding]*global
-	bodyInfo   *bodyInfo
-	checks     map[lexer.Position]runtimeChecks // A zero entry records a site with no checks remaining.
+	main           *ast.Function
+	names          map[string]ast.Decl
+	records        map[ast.Decl]*checkedType
+	fields         map[*ast.Struct][]*ast.Member
+	fieldIndex     map[*ast.Struct]map[string]int
+	types          map[ast.Type]*checkedType
+	byteSlice      *checkedType // Set only for translation. Analysis uses byteSliceType().
+	globals        map[*ast.Binding]*global
+	bodies         map[*ast.Function]*Body
+	compositeTypes []*checkedType
 }
 
 // AnalyzeForTranslation completes type interning before returning the facts.
@@ -168,6 +169,7 @@ func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
 	}
 	// The runtime needs this type even if no source expression used it.
 	c.byteSlice = c.byteSliceType()
+	c.main = c.names["main"].(*ast.Function)
 	return c.Program, nil
 }
 
@@ -180,6 +182,7 @@ func boolNumber(b bool) int {
 
 type checker struct {
 	Program
+	body          *Body
 	evaluating    *global
 	current       ast.Decl
 	doubtful      map[string]bool
@@ -215,7 +218,7 @@ func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
 			fields: make(map[*ast.Struct][]*ast.Member), types: make(map[ast.Type]*checkedType),
 			fieldIndex: make(map[*ast.Struct]map[string]int),
 			globals:    make(map[*ast.Binding]*global),
-			checks:     make(map[lexer.Position]runtimeChecks),
+			bodies:     make(map[*ast.Function]*Body),
 		},
 		composites: make(map[typeKey]*checkedType),
 		literals:   make([]literalClass, program.ExprCount),
@@ -474,7 +477,7 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 		} else if record != nil {
 			seen[name] = len(c.fields[record])
 			c.fields[record] = append(c.fields[record], m)
-			if p, ok := m.Type.(*ast.PoolSyntaxType); ok && p.Name.Text == ast.PoolName && !c.hidden(ast.PoolName) {
+			if p, ok := m.Type.(*ast.AppliedType); ok && p.Name.Text == ast.PoolName && !c.hidden(ast.PoolName) {
 				c.records[record].poolStruct = true
 			}
 		}
@@ -563,7 +566,7 @@ func (t *checkedType) valueContext() *checkedType {
 }
 
 func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
-	if node == nil || c.types[node] != nil || position == distinctBase || position == externalType {
+	if node == nil || c.typeFacts(node)[node] != nil || position == distinctBase || position == externalType {
 		return c.resolveOne(node, position)
 	}
 	// Adjacent dimensions do not count against the open bracket limit.
@@ -579,10 +582,11 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 			inner = a.Elem
 			context = elementContext(a.SoA)
 		} else if s, ok := inner.(*ast.SliceType); ok {
-			if (context == valueTypeOnly || context == fieldType) && c.types[inner] == nil {
+			facts := c.typeFacts(inner)
+			if (context == valueTypeOnly || context == fieldType) && facts[inner] == nil {
 				// Report the forbidden slice before checking its element.
 				c.error(s.Position(), "E4020", "type is not allowed here", "")
-				c.types[inner] = unknown
+				facts[inner] = unknown
 				if c.deferViewElement(s.Elem) {
 					break
 				}
@@ -623,52 +627,30 @@ func (c *checker) deferViewElement(elem ast.Type) bool {
 
 // A doubtful bracketed name supplies no type, even in primitive-only
 // positions. Its arguments still have their own checks (17.2).
-func (c *checker) hiddenArguments(node ast.Type) (ast.Type, ast.Type) {
-	switch n := node.(type) {
-	case *ast.ListType:
-		if c.hidden(ast.ListName) {
-			return n.Elem, nil
-		}
-	case *ast.OptionType:
-		if c.hidden(ast.OptionName) {
-			return n.Elem, nil
-		}
-	case *ast.ResultType:
-		if c.hidden(ast.ResultName) {
-			return n.Elem, n.Error
-		}
-	case *ast.NamedType, *ast.ArrayType, *ast.SliceType:
-	case *ast.PoolSyntaxType:
-		if c.hidden(n.Name.Text) {
-			return n.Elem, nil
-		}
-	default:
-		panic("unexpected type syntax")
-	}
-	return nil, nil
-}
-
 func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType {
 	if node == nil {
 		return nil
 	}
-	if t := c.types[node]; t != nil {
+	facts := c.typeFacts(node)
+	if t := facts[node]; t != nil {
 		return t
 	}
-	c.types[node] = unknown // A length may refer back to this declaration.
+	facts[node] = unknown // A length may refer back to this declaration.
 	t := unknown
-	if elem, errType := c.hiddenArguments(node); elem != nil {
+	if n, ok := node.(*ast.AppliedType); ok && c.hidden(n.Name.Text) {
 		if position == distinctBase {
 			// Records and constants are not ready during declaration.
 			decl := c.current
 			c.afterPrepare = append(c.afterPrepare, func() {
 				c.current = decl
-				c.resolve(elem)
-				c.resolve(errType)
+				for _, arg := range n.Args {
+					c.resolve(arg)
+				}
 			})
 		} else {
-			c.resolve(elem)
-			c.resolve(errType)
+			for _, arg := range n.Args {
+				c.resolve(arg)
+			}
 		}
 		return unknown
 	}
@@ -682,7 +664,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 					return unknown
 				}
 			} else if p := primitives[name]; p != nil {
-				c.types[node] = p
+				facts[node] = p
 				return p
 			} else if _, distinct := decl.(*ast.Distinct); !distinct && namedBuiltinTypes[name] == nil && c.records[decl] == nil {
 				c.wrongName(n.Name)
@@ -724,25 +706,28 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = newSliceType(elem.valueContext())
 			t.columns = n.SoA.Line != 0
 		}
-	case *ast.ListType:
-		if position == valueTypeOnly || position == fieldType {
-			c.error(n.Position(), "E4020", "type is not allowed here", "")
-			if !c.deferViewElement(n.Elem) {
-				c.resolve(n.Elem)
+	case *ast.AppliedType:
+		elem := n.Args[0]
+		switch n.Name.Text {
+		case ast.ListName:
+			if position == valueTypeOnly || position == fieldType {
+				c.error(n.Position(), "E4020", "type is not allowed here", "")
+				if !c.deferViewElement(elem) {
+					c.resolve(elem)
+				}
+				return unknown
 			}
-			return unknown
-		}
-		t = newListType(c.resolve(n.Elem))
-	case *ast.OptionType:
-		t = c.tagged(n.Position(), c.resolve(n.Elem), nil)
-	case *ast.ResultType:
-		t = c.tagged(n.Position(), c.resolve(n.Elem), c.resolve(n.Error))
-	case *ast.PoolSyntaxType:
-		elem := c.resolve(n.Elem)
-		if n.Name.Text == ast.HandleName {
-			t = c.handle(elem)
-		} else {
-			t = newPoolType(elem)
+			t = newListType(c.resolve(elem))
+		case ast.OptionName:
+			t = c.tagged(n.Position(), c.resolve(elem), nil)
+		case ast.ResultName:
+			t = c.tagged(n.Position(), c.resolve(elem), c.resolve(n.Args[1]))
+		case ast.HandleName:
+			t = c.handle(c.resolve(elem))
+		case ast.PoolName:
+			t = newPoolType(c.resolve(elem))
+		default:
+			panic("unexpected applied type")
 		}
 	default:
 		panic("unexpected type syntax")
@@ -772,11 +757,24 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = c.internComposite(*t)
 		}
 	}
-	c.types[node] = t
-	if c.bodyInfo != nil && (t.kind == sliceKind || t.kind == listKind || t.kind == poolKind) {
-		c.bodyInfo.compositeTypes = append(c.bodyInfo.compositeTypes, t)
+	facts[node] = t
+	if c.body != nil && (t.kind == sliceKind || t.kind == listKind || t.kind == poolKind) {
+		c.compositeTypes = append(c.compositeTypes, t)
 	}
 	return t
+}
+
+// A body can resolve types written in other declarations while checking its
+// own annotations. Only syntax inside the body belongs to its instance.
+func (c *checker) typeFacts(node ast.Type) map[ast.Type]*checkedType {
+	if c.body != nil {
+		block := c.body.fn.Body
+		at := node.Position()
+		if block.Position().Before(at) && at.Before(block.Close) {
+			return c.body.types
+		}
+	}
+	return c.types
 }
 
 func (c *checker) columnElement(node ast.Type, elem *checkedType) bool {

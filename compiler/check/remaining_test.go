@@ -33,7 +33,8 @@ fn main() {}
 		t.Fatalf("%+v", ds)
 	}
 	proved, remaining := 0, 0
-	for at, checks := range p.checks {
+	plans := p.Body(tree.Decls[0].(*ast.Function)).checks
+	for at, checks := range plans {
 		if at.File != 3 {
 			t.Errorf("planned place %+v is not in file 3", at)
 		}
@@ -45,7 +46,7 @@ fn main() {}
 	}
 	// Proved: a[0], i64 and xs[i]. Remaining: +, a[n], +=, i32, <<, -=, -, / and wrapping_shl.
 	if proved != 3 || remaining != 9 {
-		t.Errorf("%d proved and %d remaining places, want 3 and 9: %v", proved, remaining, p.checks)
+		t.Errorf("%d proved and %d remaining places, want 3 and 9: %v", proved, remaining, plans)
 	}
 }
 
@@ -89,7 +90,7 @@ func TestCheckPlanKeysIncludeFile(t *testing.T) {
 	if pos := ast.NewExprAt(kept, 7).Position(); pos != kept {
 		t.Fatalf("expression position = %+v, want %+v", pos, kept)
 	}
-	p := Program{checks: make(map[lexer.Position]runtimeChecks)}
+	p := Body{checks: make(map[lexer.Position]runtimeChecks)}
 	p.checks[kept] = overflowCheck
 	p.checks[proved] = 0
 	if len(p.checks) != 2 || p.Checks(kept) != OverflowCheck || p.Checks(proved) != 0 {
@@ -99,7 +100,7 @@ func TestCheckPlanKeysIncludeFile(t *testing.T) {
 
 func TestChecksPanicsAtUnplannedPosition(t *testing.T) {
 	at := lexer.Position{File: 1, Line: 2, Column: 3}
-	p := Program{checks: map[lexer.Position]runtimeChecks{at: 0}}
+	p := Body{checks: map[lexer.Position]runtimeChecks{at: 0}}
 	defer func() {
 		const want = "missing runtime check plan at file 2, line 2, column 3"
 		if got := recover(); got != want {
