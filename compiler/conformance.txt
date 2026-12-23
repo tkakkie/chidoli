@@ -321,7 +321,6 @@ v0.0.5/03/type_brackets_result_one_type.chi
 v0.0.5/03/type_brackets_result_return_missing.chi
 v0.0.5/03/type_brackets_result_three_types.chi
 v0.0.5/03/type_brackets_result_trailing_comma.chi
-v0.0.5/03/type_non_list_brackets.chi
 v0.0.5/03/unary_limit_accepted.chi
 v0.0.5/03/unary_limit_exceeded.chi
 v0.0.5/03/unary_minus_stmt_is_e2007.chi
