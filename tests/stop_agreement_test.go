@@ -154,7 +154,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 			continue
 		}
 		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
-			return required[twin] || (!listed && runAll)
+			return twinRuns(required, relPath, twin, runAll)
 		})
 		if err != nil {
 			t.Fatalf("checking twin of %s: %v", relPath, err)

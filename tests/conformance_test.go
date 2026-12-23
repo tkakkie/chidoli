@@ -193,6 +193,15 @@ func TestCheckImplDir(t *testing.T) {
 	}
 }
 
+// twinRuns reports whether twin runs with at least the same failure strength as
+// entry: if twin is listed in required, it always runs and fails on error; if
+// neither is listed, runAll runs both with skip-on-failure. When entry is
+// listed and twin is not, twin must not cover entry even with runAll, because a
+// failure of an unlisted twin only skips.
+func twinRuns(required map[string]bool, entry, twin string, runAll bool) bool {
+	return required[twin] || (!required[entry] && runAll)
+}
+
 // currentVersionTwin returns the path of relPath's twin in currentVersion(),
 // or "" if relPath has no version or is already in currentVersion().
 func currentVersionTwin(relPath string) string {
@@ -411,7 +420,19 @@ func TestCoveredByCurrentVersion(t *testing.T) {
 				prev + "/23/mod/helper.chi": "pub fn f() {}\n",
 				cur + "/23/mod/main.chi":    prog,
 				cur + "/23/mod/helper.chi":  "pub fn f() {}\n",
-				cur + "/23/mod/extra.chi":   "pub fn e() {}\n",
+				cur + "/23/mod/zz.chi":      "pub fn e() {}\n",
+			},
+			twinRuns: true,
+			want:     false,
+		},
+		{
+			name:    "multi_module_same_count_other_name",
+			relPath: prev + "/23/mod/main.chi",
+			files: map[string]string{
+				prev + "/23/mod/main.chi": prog,
+				prev + "/23/mod/a.chi":    "pub fn f() {}\n",
+				cur + "/23/mod/main.chi":  prog,
+				cur + "/23/mod/b.chi":     "pub fn f() {}\n",
 			},
 			twinRuns: true,
 			want:     false,
@@ -430,6 +451,149 @@ func TestCoveredByCurrentVersion(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Fatalf("coveredByCurrentVersion(%q) = %v, want %v", tc.relPath, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTwinRuns(t *testing.T) {
+	t.Parallel()
+	const entry = "v0.0.5/02/a.chi"
+	const twin = "v0.0.6/02/a.chi"
+	cases := []struct {
+		name     string
+		required map[string]bool
+		runAll   bool
+		want     bool
+	}{
+		{"both_listed", map[string]bool{entry: true, twin: true}, false, true},
+		{"both_listed_all", map[string]bool{entry: true, twin: true}, true, true},
+		{"entry_listed_twin_unlisted", map[string]bool{entry: true}, false, false},
+		{"entry_listed_twin_unlisted_all", map[string]bool{entry: true}, true, false},
+		{"neither_listed", map[string]bool{}, false, false},
+		{"neither_listed_all", map[string]bool{}, true, true},
+		{"entry_unlisted_twin_listed", map[string]bool{twin: true}, false, true},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := twinRuns(tc.required, entry, twin, tc.runAll); got != tc.want {
+				t.Fatalf("twinRuns(%v, %q, %q, %v) = %v, want %v", tc.required, entry, twin, tc.runAll, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunnerVersionMatters(t *testing.T) {
+	t.Parallel()
+	if currentVersion() == "v0.0.5" {
+		t.Skip("need a version newer than v0.0.5")
+	}
+
+	parse := func(t *testing.T, src string) ([]byte, testHeader) {
+		t.Helper()
+		raw := []byte(src)
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("parseTestHeader: %v", issues)
+		}
+		return raw, hdr
+	}
+
+	extRaw, extHdr := parse(t, "// rule: 18.1\n// expect: run\nextern fn abs(x: i32) -> i32\nfn main() {}\n")
+	plainRaw, plainHdr := parse(t, "// rule: 2.1\n// expect: run\nfn main() {}\n")
+	e4020ExternRaw, e4020ExternHdr := parse(t, "// rule: 18.1\n// expect: compile-error E4020 line 3 column 1\nextern fn f(x: str)\n")
+	e4020SameRaw, e4020SameHdr := parse(t, "// rule: 4.1\n// expect: compile-error E4020 line 3 column 1\ntype T = i32\n")
+
+	const extRel = "v0.0.5/18/fake_ext.chi"
+	extTwin := currentVersionTwin(extRel)
+
+	cases := []struct {
+		name    string
+		runner  testRunner
+		relPath string
+		raw     []byte
+		hdr     testHeader
+		want    bool
+	}{
+		{
+			name:    "compiler_extern_kept",
+			runner:  testRunner{kind: implCompiler, sanitize: sanitizeNone},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    true,
+		},
+		{
+			name:    "compiler_extern_asan_left_out",
+			runner:  testRunner{kind: implCompiler, sanitize: sanitizeAddress},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    false,
+		},
+		{
+			name:    "compiler_plain_run_left_out",
+			runner:  testRunner{kind: implCompiler, sanitize: sanitizeNone},
+			relPath: "v0.0.5/02/fake_plain.chi",
+			raw:     plainRaw,
+			hdr:     plainHdr,
+			want:    false,
+		},
+		{
+			name: "interp_extern_same_first_call_left_out",
+			runner: testRunner{
+				kind:       implInterp,
+				firstCalls: map[string]firstExternCall{"18/fake_ext.chi": {place: "4:12"}},
+			},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    false,
+		},
+		{
+			name: "interp_extern_different_first_call_kept",
+			runner: testRunner{
+				kind: implInterp,
+				firstCalls: map[string]firstExternCall{
+					extRel:  {place: "4:12"},
+					extTwin: {place: "5:12"},
+				},
+			},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    true,
+		},
+		{
+			name:    "compile_error_e4020_extern_v005_help_kept",
+			runner:  testRunner{kind: implCompiler},
+			relPath: "v0.0.5/18/fake_e4020.chi",
+			raw:     e4020ExternRaw,
+			hdr:     e4020ExternHdr,
+			want:    true,
+		},
+		{
+			name:    "compile_error_same_help_left_out",
+			runner:  testRunner{kind: implCompiler},
+			relPath: "v0.0.5/04/fake_e4020.chi",
+			raw:     e4020SameRaw,
+			hdr:     e4020SameHdr,
+			want:    false,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tc.runner.runnerVersionMatters(tc.relPath, tc.raw, tc.hdr)
+			if err != nil {
+				t.Fatalf("runnerVersionMatters: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("runnerVersionMatters(%q) = %v, want %v", tc.relPath, got, tc.want)
 			}
 		})
 	}
@@ -496,7 +660,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 			continue
 		}
 		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
-			return required[twin] || (!listed && runAll)
+			return twinRuns(required, relPath, twin, runAll)
 		})
 		if err != nil {
 			t.Fatalf("checking twin of %s: %v", relPath, err)
