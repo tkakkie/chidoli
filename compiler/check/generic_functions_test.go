@@ -278,6 +278,189 @@ func TestGivenTypesVisitSharedChainsOnce(t *testing.T) {
 	}
 }
 
+func TestZeroedStoredParameterWork(t *testing.T) {
+	const depth, assignments = 256, 1024
+	for _, test := range []struct{ base, code string }{
+		{"Handle[T]", ""},
+		{"T", "E4020"},
+	} {
+		t.Run(test.base, func(t *testing.T) {
+			var source strings.Builder
+			fmt.Fprintf(&source, "fn up[T](v: ref T) -> Option[T] {\n    return None\n}\n\nfn use[T](a0: ref %s) {\n", test.base)
+			for i := 1; i <= depth; i++ {
+				fmt.Fprintf(&source, "    let a%d = up(a%d)\n", i, i-1)
+			}
+			if test.code == "" {
+				fmt.Fprintf(&source, "    var z = a%d\n", depth-1)
+			} else {
+				fmt.Fprintf(&source, "    var z = copy(a%d)\n", depth-1)
+			}
+			for range assignments {
+				source.WriteString("    z = zeroed()\n")
+			}
+			source.WriteString("}\n\nfn main() {}\n")
+			tree := parse(t, source.String())
+			var diagnostics int
+			c := newChecker(tree, func(d lexer.Diagnostic) {
+				if d.Code != test.code {
+					t.Fatal(d)
+				}
+				diagnostics++
+			})
+			var steps int
+			c.storedTypeSteps = &steps
+			c.declare(tree)
+			c.prepare(c.cycles(tree.Decls))
+			c.sizeDeclarations(tree)
+			c.checkBodies(tree)
+			if test.code != "" && diagnostics != assignments {
+				t.Fatalf("got %d diagnostics, want %d", diagnostics, assignments)
+			}
+			if steps < assignments || steps > assignments+3*depth {
+				t.Fatalf("inspected %d stored types for %d wrappers and %d zeroed calls", steps, depth, assignments)
+			}
+		})
+	}
+}
+
+func TestZeroedStoredArguments(t *testing.T) {
+	const source = `struct Box[A, B] {
+    value: Result[A, B]
+}
+
+struct Phantom[T] {
+    n: u8
+}
+
+fn use[T](x: ref T) {
+    let ok: Box[Handle[T], Phantom[T]] = zeroed()
+    arena scratch(64) {
+        let values: []Box[Handle[T], Phantom[T]] = alloc_zeroed(mut scratch, 1)
+    }
+}
+
+fn main() {}
+`
+	checkedV003(t, source)
+	for _, test := range []struct{ old, replacement string }{
+		{"= zeroed()", "= @zeroed()"},
+		{"= alloc_zeroed(", "= @alloc_zeroed("},
+	} {
+		changed := strings.Replace(source, test.old, test.replacement, 1)
+		i := strings.Index(changed, "@")
+		start := strings.LastIndex(changed[:i], "\n")
+		changed = changed[:start] + strings.Replace(changed[start:], "Box[Handle[T], Phantom[T]]", "Box[Handle[T], [0]T]", 1)
+		genericError(t, changed, "E4020")
+	}
+}
+
+func TestWideInferenceWork(t *testing.T) {
+	const width, sites = 63, 512
+	var params, args []string
+	for i := 1; i <= width; i++ {
+		params = append(params, fmt.Sprintf("A%d", i))
+		args = append(args, fmt.Sprintf("[%d]T", i))
+	}
+	wide := "W[" + strings.Join(args, ", ") + "]"
+	partial := strings.Replace(wide, "[1]T", "[1]A", 1)
+	missing := "union Holder[" + strings.Join(params, ", ") + ", Missing] {\n    Item(W[" + strings.Join(params, ", ") + "])\n}"
+	for _, test := range []struct {
+		name, decl, signature, stmt string
+	}{
+		{"inferred", "fn f[T](w: ref " + wide + ") {}", "w: ref " + wide, "f(w)"},
+		{"partial", "fn f[A, T](v: ref A, w: ref " + partial + ") {}", "v: ref T, w: ref " + wide, "f(v, w)"},
+		{"settled", "fn f[T](v: ref T, w: ref " + wide + ", o: ref Option[" + wide + "]) {}", "v: ref T, w: ref " + wide + ", o: ref Option[" + wide + "]", "f(v, w, o)"},
+		{"literal", "struct Holder[T] {\n    value: " + wide + "\n}", "w: ref " + wide, "let a%d = Holder{value: w}"},
+		{"case", "union Holder[T] {\n    Item(" + wide + ")\n}", "w: ref " + wide, "let a%d = Holder.Item(w)"},
+		{"missing", missing, "w: ref " + wide, "let a%d = Holder.Item(w)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var source strings.Builder
+			fmt.Fprintf(&source, "struct W[%s] {\n    n: u8\n}\n\n%s\n\nfn use[T](%s) {\n", strings.Join(params, ", "), test.decl, test.signature)
+			for i := range sites {
+				stmt := strings.Replace(test.stmt, "%d", fmt.Sprint(i), 1)
+				fmt.Fprintf(&source, "    %s\n", stmt)
+			}
+			source.WriteString("}\n\nfn main() {}\n")
+			tree := parse(t, source.String())
+			var errors int
+			c := newChecker(tree, func(d lexer.Diagnostic) {
+				if test.name != "missing" || d.Code != "E4009" {
+					t.Fatal(d)
+				}
+				errors++
+			})
+			var inference, substitutions int
+			c.inferenceSteps, c.substituteSteps = &inference, &substitutions
+			c.declare(tree)
+			c.prepare(c.cycles(tree.Decls))
+			c.sizeDeclarations(tree)
+			c.checkBodies(tree)
+			if test.name == "missing" && errors != sites {
+				t.Fatalf("got %d missing type argument errors, want %d", errors, sites)
+			}
+			if inference < width || inference > 3*width+sites+8 {
+				t.Errorf("visited %d inference types for width %d and %d sites", inference, width, sites)
+			}
+			if test.name == "settled" && (substitutions < width || substitutions > 3*width+8) {
+				t.Errorf("made %d substitutions for width %d and %d sites", substitutions, width, sites)
+			}
+		})
+	}
+}
+
+func TestPrepareReusesOrdinaryGenericCopy(t *testing.T) {
+	const width, sites = 64, 512
+	var params, args []string
+	for i := range width {
+		params = append(params, fmt.Sprintf("A%d", i))
+		args = append(args, "u8")
+	}
+	var source strings.Builder
+	fmt.Fprintf(&source, "union W[%s] {\n", strings.Join(params, ", "))
+	for i, name := range params {
+		fmt.Fprintf(&source, "    C%d(%s)\n", i, name)
+	}
+	fmt.Fprintf(&source, "}\n\nlet saved: W[%s] = zeroed()\n", strings.Join(args, ", "))
+	for i := range sites {
+		fmt.Fprintf(&source, "let a%d = saved\n", i)
+	}
+	source.WriteString("\nfn main() {}\n")
+	tree := parse(t, source.String())
+	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+	var steps int
+	c.copyTypeSteps = &steps
+	c.declare(tree)
+	c.prepare(c.cycles(tree.Decls))
+	if steps < width || steps > 3*width {
+		t.Fatalf("visited %d copy types for width %d and %d global initializers", steps, width, sites)
+	}
+}
+
+func TestInferenceReusePreservesContext(t *testing.T) {
+	const source = `struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f[A, B](a: ref A, p: ref Pair[A, B], opt: ref Option[B], xs: ref []B, b: B) {}
+
+fn main() {
+    let small: u8 = 1
+    let wide: u32 = 2
+    let p = Pair{first: wide, second: small}
+    let q = Pair{first: wide, second: wide}
+    f(wide, p, None, [], 1)
+    f(wide, q, None, [], 256)
+    f(wide, p, Some(255), [1, 2], 255)
+    f(wide, p, None, [], 1)
+}
+`
+	checkedV003(t, source)
+	genericError(t, strings.Replace(source, "    f(wide, p, Some(255), [1, 2], 255)", "    f(small, @p, Some(255), [1, 2], 255)", 1), "E4001")
+	genericError(t, strings.Replace(source, "    f(wide, p, Some(255), [1, 2], 255)", "    f(wide, p, None, [], @256)", 1), "E4004")
+}
+
 func TestGenericFunctionLists(t *testing.T) {
 	const source = `struct Row[T] {
     value: T

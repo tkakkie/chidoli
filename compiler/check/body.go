@@ -211,7 +211,8 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 				case *ast.Field:
 					if target != nil && !c.constantContext() && base.known() && base.typ.indexable() && access.Name.Text == "len" {
 						c.error(*target, "E5008", "length cannot be used as a target", "")
-						return invalid()
+						base = invalid()
+						continue
 					}
 					if base.typ.kind == poolKind && access.Name.Text == "rows" && !c.constantContext() {
 						// Use a slice type for the typing rules of 20.1.
@@ -232,7 +233,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 						if target != nil && base.swizzle != "" {
 							c.error(*target, "E5008", "swizzle cannot be used as a target",
 								"A swizzle is a value. Assign the fields one by one.")
-							return invalid()
+							base = invalid()
 						}
 					}
 				case *ast.Index:

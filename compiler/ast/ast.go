@@ -104,6 +104,8 @@ type Function struct {
 	Params []Member
 	Result Type
 	Body   *Block
+	// HeadTokens counts a generic head from fn to before the opening brace, excluding NL.
+	HeadTokens int
 	// Body expressions occupy [ExprStart, ExprEnd) in the program's IDs.
 	ExprStart, ExprEnd int
 }

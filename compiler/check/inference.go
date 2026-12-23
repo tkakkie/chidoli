@@ -49,11 +49,66 @@ type inferenceArgument struct {
 	param *checkedType
 }
 
-func (c *checker) inferArguments(slots int, values []inferenceArgument,
+type inferenceShape struct {
+	parameters []int
+	binding    inferenceBinding // No prior bindings.
+}
+
+type inferenceBinding struct {
+	want     *checkedType
+	overlays map[*checkedType]overlayResult
+}
+
+type inferenceKey struct {
+	prev *inferenceBinding
+	slot int
+	typ  *checkedType
+}
+
+type overlayResult struct {
+	inferred map[int]*checkedType
+	code     string
+}
+
+func (c *checker) inferenceShape(param *checkedType) *inferenceShape {
+	if shape := c.inferenceShapes[param]; shape != nil {
+		return shape
+	}
+	shape := &inferenceShape{}
+	walkArguments(param, func(t *checkedType) bool {
+		if c.inferenceSteps != nil {
+			(*c.inferenceSteps)++
+		}
+		if t.kind == parameterKind {
+			shape.parameters = append(shape.parameters, t.parameter)
+		}
+		return t.open
+	})
+	if c.inferenceShapes == nil {
+		c.inferenceShapes = make(map[*checkedType]*inferenceShape)
+	}
+	c.inferenceShapes[param] = shape
+	return shape
+}
+
+func (c *checker) inferenceBinding(prev *inferenceBinding, slot int, typ *checkedType) *inferenceBinding {
+	key := inferenceKey{prev, slot, typ}
+	binding := c.inferenceBindings[key]
+	if binding == nil {
+		if c.inferenceBindings == nil {
+			c.inferenceBindings = make(map[inferenceKey]*inferenceBinding)
+		}
+		binding = &inferenceBinding{}
+		c.inferenceBindings[key] = binding
+	}
+	return binding
+}
+
+func (c *checker) inferArguments(g *genericDecl, values []inferenceArgument,
 	typeArgument func(int, *checkedType) expression,
 	useArgument func(int, expression, *checkedType) expression,
 ) ([]*checkedType, []expression) {
-	settled := make([]*checkedType, slots)
+	settled := make([]*checkedType, len(g.params))
 	typed := make([]expression, len(values))
 	order := make([]int, len(values))
 	for i, value := range values {
@@ -62,7 +117,12 @@ func (c *checker) inferArguments(slots int, values []inferenceArgument,
 	for rank := 0; rank < 3; rank++ {
 		for i, value := range values {
 			if order[i] == rank {
-				typed[i] = c.inferArgument(i, value, settled, typeArgument, useArgument)
+				// A nested call can reach the limit between arguments.
+				if g.fn != nil && c.callHeadsLimited {
+					typed[i] = useArgument(i, typeArgument(i, unknown), unknown)
+				} else {
+					typed[i] = c.inferArgument(i, value, settled, typeArgument, useArgument)
+				}
 			}
 		}
 	}
@@ -73,24 +133,38 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 	typeArgument func(int, *checkedType) expression,
 	useArgument func(int, expression, *checkedType) expression,
 ) expression {
-	if !arg.param.open {
-		return useArgument(i, typeArgument(i, arg.param), arg.param)
-	}
+	var binding *inferenceBinding
 	var unset []int
 	unresolved := false
-	walkArguments(arg.param, func(t *checkedType) bool {
-		if t.kind == parameterKind {
-			switch settled[t.parameter] {
+	if arg.param.open {
+		shape := c.inferenceShape(arg.param)
+		binding = &shape.binding
+		for _, slot := range shape.parameters {
+			switch typ := settled[slot]; typ {
 			case nil:
-				unset = append(unset, t.parameter)
+				unset = append(unset, slot)
 			case unknown:
 				unresolved = true
+			default:
+				if arg.param.kind != parameterKind {
+					binding = c.inferenceBinding(binding, slot, typ)
+				}
 			}
 		}
-		return t.open
-	})
+	}
 	if len(unset) == 0 && !unresolved {
-		want := c.substitute(arg.param, settled, make(map[*checkedType]*checkedType))
+		want := arg.param
+		if want.kind == parameterKind {
+			want = settled[want.parameter]
+		} else if binding != nil {
+			want = binding.want
+			if want == nil {
+				want = c.substitute(arg.param, settled, make(map[*checkedType]*checkedType))
+				if want.hasIdentity() {
+					binding.want = want
+				}
+			}
+		}
 		return useArgument(i, typeArgument(i, want), want)
 	}
 	var inferred map[int]*checkedType
@@ -101,14 +175,14 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 		before := c.errorCount
 		e = typeArgument(i, nil)
 		if e.known() && c.errorCount == before {
-			var code string
-			inferred, code = c.overlay(arg.param, e.typ, settled)
-			switch code {
+			result := c.inferOverlay(arg.param, e.typ, settled, binding)
+			inferred = result.inferred
+			switch result.code {
 			case "E4001":
-				c.error(anchor(arg.node), code, "type mismatch", "")
+				c.error(anchor(arg.node), result.code, "type mismatch", "")
 				e = invalid()
 			case "E4020":
-				c.error(anchor(arg.node), code, "type argument must be a value type", "")
+				c.error(anchor(arg.node), result.code, "type argument must be a value type", "")
 				e = invalid()
 			case "":
 				if inferred == nil {
@@ -133,9 +207,26 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 	return e
 }
 
+func (c *checker) inferOverlay(param, actual *checkedType, settled []*checkedType, binding *inferenceBinding) overlayResult {
+	// Inference reuses only the type comparison. Argument typing, errors
+	// and copy checks still run at each site with its own context.
+	if param.kind == parameterKind {
+		return c.overlay(param, actual, settled)
+	}
+	result, ok := binding.overlays[actual]
+	if !ok {
+		result = c.overlay(param, actual, settled)
+		if binding.overlays == nil {
+			binding.overlays = make(map[*checkedType]overlayResult)
+		}
+		binding.overlays[actual] = result
+	}
+	return result
+}
+
 // Provisional bindings belong to one argument. A failed comparison or copy
 // discards all of them, leaving prior bindings intact.
-func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (map[int]*checkedType, string) {
+func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) overlayResult {
 	inferred := make(map[int]*checkedType)
 	uncertain := false
 	type pair struct{ param, actual *checkedType }
@@ -149,6 +240,9 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (m
 			continue
 		}
 		seen[p] = true
+		if c.inferenceSteps != nil {
+			(*c.inferenceSteps)++
+		}
 		a, b := p.param, p.actual
 		match := a
 		switch {
@@ -162,7 +256,7 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (m
 				match = inferred[i]
 				if match == nil {
 					if !b.valueOrUnknown() {
-						return nil, "E4020"
+						return overlayResult{code: "E4020"}
 					}
 					uncertain = uncertain || !b.hasIdentity() && incompleteArguments(b)
 					inferred[i] = b
@@ -172,13 +266,13 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (m
 		case a.open:
 			if a.kind != b.kind || a.record != b.record || a.union != b.union ||
 				a.columns != b.columns || a.argumentCount() != b.argumentCount() {
-				return nil, "E4001"
+				return overlayResult{code: "E4001"}
 			}
 			if a.array() {
 				if a.length < 0 || b.length < 0 {
 					uncertain = true
 				} else if a.length != b.length {
-					return nil, "E4001"
+					return overlayResult{code: "E4001"}
 				}
 			}
 			for i := a.argumentCount() - 1; i >= 0; i-- {
@@ -188,7 +282,7 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (m
 		}
 		switch c.matchTypes(match, b) {
 		case mismatch:
-			return nil, "E4001"
+			return overlayResult{code: "E4001"}
 		case undetermined:
 			uncertain = true
 		case matching:
@@ -197,9 +291,9 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (m
 		}
 	}
 	if uncertain {
-		return nil, ""
+		return overlayResult{}
 	}
-	return inferred, ""
+	return overlayResult{inferred: inferred}
 }
 
 func incompleteArguments(root *checkedType) bool {
@@ -242,33 +336,38 @@ func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name lex
 	return want
 }
 
-func (c *checker) inferType(g *genericDecl, name lexer.Token, values []inferenceArgument) (*checkedType, []expression) {
+func (c *checker) canInferType(g *genericDecl, values []inferenceArgument) bool {
 	present := make([]bool, len(g.params))
+	missing := len(g.params)
 	for _, value := range values {
-		walkArguments(value.param, func(t *checkedType) bool {
-			if t.kind == parameterKind {
-				present[t.parameter] = true
+		if value.param != nil && value.param.open {
+			for _, slot := range c.inferenceShape(value.param).parameters {
+				if !present[slot] {
+					present[slot] = true
+					missing--
+				}
 			}
-			return t.open
-		})
-	}
-	for _, named := range present {
-		if !named {
-			c.error(name.Position, "E4009", "cannot determine type arguments", "")
-			for _, value := range values {
-				c.useValue(value.node, unknown)
-			}
-			return unknown, nil
 		}
 	}
-	args, typed := c.inferArguments(len(g.params), values,
+	return missing == 0
+}
+
+func (c *checker) inferType(g *genericDecl, name lexer.Token, values []inferenceArgument) (*checkedType, []expression) {
+	if !c.canInferType(g, values) {
+		c.error(name.Position, "E4009", "cannot determine type arguments", "")
+		for _, value := range values {
+			c.useValue(value.node, unknown)
+		}
+		return unknown, nil
+	}
+	settled, typed := c.inferArguments(g, values,
 		func(i int, want *checkedType) expression { return c.expr(values[i].node, want) },
 		func(i int, e expression, want *checkedType) expression { return c.checkCopy(values[i].node, e, want) },
 	)
-	for _, arg := range args {
+	for _, arg := range settled {
 		if arg == unknown {
 			return unknown, typed
 		}
 	}
-	return c.nameGeneric(c.instance(g, args), name.Position), typed
+	return c.nameGeneric(c.instance(g, settled), name.Position), typed
 }

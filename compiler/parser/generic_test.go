@@ -1,12 +1,38 @@
 package parser
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
+
+func TestTypeParameterLimit(t *testing.T) {
+	var names []string
+	for i := range 64 {
+		names = append(names, fmt.Sprintf("T%d", i))
+	}
+	params := strings.Join(names, ", ")
+	for _, decl := range []struct{ prefix, suffix string }{
+		{"fn f[", "](v: ref T0) {}\n"},
+		{"struct S[", "] {}\n"},
+		{"union U[", "] {\n    Empty\n}\n"},
+	} {
+		for _, extra := range []string{"", ", T64"} {
+			tokens, d := lexer.Scan([]byte(decl.prefix + params + extra + decl.suffix))
+			if d != nil {
+				t.Fatal(d)
+			}
+			_, d = Parse(tokens)
+			column := int32(len(decl.prefix) + len(params) + 3)
+			if extra == "" && d != nil || extra != "" && (d == nil || d.Code != "E9001" || d.Line != 1 || d.Column != column) {
+				t.Errorf("24.1: %s with extra %q gave %+v", decl.prefix, extra, d)
+			}
+		}
+	}
+}
 
 func TestGenericTypeSyntax(t *testing.T) {
 	const source = `struct Box[T] {

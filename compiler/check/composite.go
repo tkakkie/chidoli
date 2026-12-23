@@ -143,7 +143,7 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			want = unknown
 		}
 		if b.Op == builtin.Zeroed {
-			if c.containsParameter(want) {
+			if c.storesParameter(want) {
 				c.error(n.Callee.Position, "E4020", "zeroed type has a type parameter", genericZeroHelp)
 				return invalid()
 			}

@@ -284,7 +284,7 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	arena := c.builtinArgument(n, b, 0, nil, false)
 	count := c.builtinArgument(n, b, 1, primitives["i64"], false)
 	valid := arena.known() && count.known()
-	if b.Op == builtin.AllocateZeroed && want != unknown && c.containsParameter(want.elem) {
+	if b.Op == builtin.AllocateZeroed && want != unknown && c.storesParameter(want.elem) {
 		c.error(n.Callee.Position, "E4020", "allocation element has a type parameter", genericZeroHelp)
 		valid = false
 	}

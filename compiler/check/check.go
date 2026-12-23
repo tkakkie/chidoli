@@ -39,6 +39,7 @@ type checkedType struct {
 	generic       *genericType
 	parameter     int
 	open          bool
+	storesParam   bool // A type parameter occurs in storage, including in zero-length arrays.
 	pending       bool
 	layoutLimited bool
 	layoutError   string
@@ -231,21 +232,27 @@ type checker struct {
 	generics      map[ast.Decl]*genericDecl
 	namedUses     []genericUse
 	useColumns    map[*checkedType]lexer.Position
-	storedParams  map[*checkedType]bool
 
+	callHeadTokens      int
+	callHeadsLimited    bool
 	programLayoutBudget useBudget
 	genericLayoutBudget useBudget
 	givenLayoutErrors   map[*checkedType]string
 	symbolicCopies      map[*checkedType]symbolicCopyResult
+	inferenceShapes     map[*checkedType]*inferenceShape
+	inferenceBindings   map[inferenceKey]*inferenceBinding
 
 	declarationCopies map[lexer.Position]*checkedType
 
-	typeMatches    map[[2]*checkedType]int
-	typeMatchSteps *int // Counts structural comparison steps when set by a test.
-	copyShapeSteps *int // Counts computed generic copy shapes when set by a test.
-	useWalkSteps   *int // Counts generic uses visited when set by a test.
-	givenTypeSteps *int // Counts visits to given types when set by a test.
-	copyTypeSteps  *int // Counts symbolic copy visits when set by a test.
+	typeMatches     map[[2]*checkedType]int
+	typeMatchSteps  *int // Counts structural comparison steps when set by a test.
+	copyShapeSteps  *int // Counts computed generic copy shapes when set by a test.
+	useWalkSteps    *int // Counts generic uses visited when set by a test.
+	givenTypeSteps  *int // Counts visits to given types when set by a test.
+	copyTypeSteps   *int // Counts symbolic copy visits when set by a test.
+	storedTypeSteps *int // Counts stored type arguments inspected when set by a test.
+	inferenceSteps  *int // Counts type visits for inference when set by a test.
+	substituteSteps *int // Counts uncached substitutions when set by a test.
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
@@ -935,6 +942,11 @@ func (t *checkedType) hasIdentity() bool {
 }
 
 func (c *checker) internShape(t checkedType) *checkedType {
+	if t.open && (t.array() || t.kind == optionKind || t.kind == resultKind) {
+		t.storesParam = c.storesParameter(t.elem) || t.errType != nil && c.storesParameter(t.errType)
+	} else {
+		t.storesParam = false
+	}
 	if !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() || t.array() && t.length < 0 {
 		t.interned = false
 		return &t
@@ -950,6 +962,13 @@ func (c *checker) internShape(t checkedType) *checkedType {
 	t.interned = true
 	c.composites[key] = &t
 	return &t
+}
+
+func (c *checker) storesParameter(t *checkedType) bool {
+	if c.storedTypeSteps != nil {
+		(*c.storedTypeSteps)++
+	}
+	return t.storesParam
 }
 
 func (t checkedType) key() typeKey {

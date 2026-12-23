@@ -13,6 +13,7 @@ type genericDecl struct {
 	tokens    int
 	ready     bool
 	params    []*checkedType
+	stored    []int
 	names     map[string]*checkedType
 	instances map[argumentKey]*argumentPrefix
 	copy      *copyShape
@@ -60,7 +61,7 @@ func (c *checker) declareGeneric(decl ast.Decl, name lexer.Token, syntax ast.Gen
 	g.fn, _ = decl.(*ast.Function)
 	c.generics[decl] = g
 	for i, name := range syntax.TypeParams {
-		t := &checkedType{kind: parameterKind, parameter: i, open: true, interned: true}
+		t := &checkedType{kind: parameterKind, parameter: i, open: true, storesParam: true, interned: true}
 		g.params = append(g.params, t)
 		if predeclared(name.Text) || c.lookup(name) != nil || g.names[name.Text] != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
@@ -138,6 +139,14 @@ func (c *checker) instance(g *genericDecl, args []*checkedType) *checkedType {
 		}
 		t.generic = &genericType{decl: g, args: args}
 		t.interned, t.pending, t.open = interned, g.fn == nil, open
+		if open {
+			for _, i := range g.stored {
+				if c.storesParameter(args[i]) {
+					t.storesParam = true
+					break
+				}
+			}
+		}
 		prefix.instance = &t
 	}
 	return prefix.instance
@@ -207,6 +216,9 @@ func (c *checker) substitute(t *checkedType, args []*checkedType, memo map[*chec
 		switch {
 		case memo[s] != nil:
 		case s.kind == parameterKind:
+			if c.substituteSteps != nil {
+				(*c.substituteSteps)++
+			}
 			memo[s] = args[s.parameter]
 		case f.next < s.argumentCount():
 			child := s.argument(f.next)
@@ -216,6 +228,9 @@ func (c *checker) substitute(t *checkedType, args []*checkedType, memo map[*chec
 			}
 			continue
 		default:
+			if c.substituteSteps != nil {
+				(*c.substituteSteps)++
+			}
 			replaced := make([]*checkedType, s.argumentCount())
 			valid := true
 			for j := range replaced {
