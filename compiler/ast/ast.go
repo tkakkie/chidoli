@@ -183,6 +183,7 @@ const (
 	StringName = "str"
 	ArenaName  = "Arena"
 	ListName   = "List"
+	MapName    = "Map"
 	OptionName = "Option"
 	ResultName = "Result"
 	PoolName   = "Pool"

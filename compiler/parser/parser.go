@@ -429,7 +429,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 		builtin = ""
 	}
 	switch builtin {
-	case ast.ResultName:
+	case ast.ResultName, ast.MapName:
 		arity = 2
 	case ast.ListName, ast.OptionName, ast.PoolName, ast.HandleName:
 	default:
@@ -450,6 +450,9 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.inside()
 	}
 	if !p.accept("[") {
+		if builtin == ast.MapName {
+			p.expectedWithHelp("expected [ after Map", "Write the types in square brackets: `Map[K, V]`.")
+		}
 		p.expectedWithHelp("expected [ after "+name.Text, helpType)
 	}
 	p.mark(p.next-1, TightBefore)

@@ -4,6 +4,9 @@ import "github.com/tkakkie/chidoli/compiler/ast"
 
 var anyList = &checkedType{kind: listKind}
 var anyPool = &checkedType{kind: poolKind}
+var anyMap = &checkedType{kind: mapKind}
+var anyPoolOrMap = &checkedType{kind: poolKind}
+var anyListOrMap = &checkedType{kind: listKind}
 
 func (c *checker) uncheckedArguments(n *ast.Call) {
 	for _, arg := range n.Args {
@@ -67,6 +70,11 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows b
 		return c.recordBodyExpr(name, c.exprType(node, want))
 	}
 	at := node.Position()
+	// A whole keys argument is subject to the read-only rule even
+	// when the mutable parameter is not a slice (25.2).
+	if field, ok := ungroup(node).(*ast.Field); ok && field.Name.Text == "keys" {
+		allowRows = true
+	}
 	return c.accessBase(node, &at, allowRows)
 }
 
@@ -94,7 +102,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	var e expression
 	if _, field := ungroup(node).(*ast.Field); field && want.kind == sliceKind && !want.columns {
 		e = c.accessBase(node, nil, true)
-	} else if want == anyPool {
+	} else if want == anyPool || want == anyPoolOrMap {
 		e = c.exprType(node, nil)
 	} else {
 		e = c.exprType(node, want)
@@ -131,15 +139,23 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 	if !e.known() {
 		return e
 	}
-	if want == anyPool {
-		if e.typ.kind != poolKind {
+	if want == anyPool || want == anyPoolOrMap {
+		if e.typ.kind != poolKind && !(want == anyPoolOrMap && e.typ.kind == mapKind) {
 			c.error(anchor(node), "E4001", "expected a pool", "")
 			return invalid()
 		}
 		return e
 	}
-	if want == anyList && e.typ.kind == listKind {
+	if want == anyList && e.typ.kind == listKind ||
+		want == anyListOrMap && (e.typ.kind == listKind || e.typ.kind == mapKind) {
 		return e
+	}
+	if want == anyMap {
+		if e.typ.kind == mapKind {
+			return e
+		}
+		c.error(anchor(node), "E4001", "expected a map", "")
+		return invalid()
 	}
 	if want.kind == sliceKind && e.place() &&
 		(e.typ.array() && e.typ.columns == want.columns || e.typ.kind == listKind && !want.columns) {

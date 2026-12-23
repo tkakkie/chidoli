@@ -186,6 +186,7 @@ type generator struct {
 	typeNames                              map[check.Type]string
 	arrayCount, viewCount, taggedCount     int
 	poolCount                              int
+	mapCount                               int
 	columnSliceCount                       int
 	columnHelpers                          map[columnHelper]bool
 	columnTables                           map[check.Type]bool
@@ -287,7 +288,7 @@ func (g *generator) endLine() {
 }
 
 func primitiveName(t check.Type) string {
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
 	switch t.Kind() {
 	case check.BoolKind:
 		return "bool"
@@ -341,6 +342,13 @@ func (g *generator) cType(t check.Type) string {
 			}
 		case check.ArrayKind, check.StringKind, check.SliceKind, check.ListKind, check.PoolKind:
 			if f.next == 0 {
+				child = f.typ.Elem()
+			}
+		case check.MapKind:
+			switch f.next {
+			case 0:
+				child = f.typ.Key()
+			case 1:
 				child = f.typ.Elem()
 			}
 		case check.BoolKind, check.IntegerKind, check.FloatKind, check.ArenaKind, check.HandleKind:
@@ -416,6 +424,12 @@ func (g *generator) nameType(t check.Type) string {
 		}
 		name = fmt.Sprintf("chd_pool_%d", g.poolCount)
 		g.poolCount++
+	case check.MapKind:
+		if g.code != nil {
+			panic("missing C map typedef")
+		}
+		name = fmt.Sprintf("chd_map_%d", g.mapCount)
+		g.mapCount++
 	case check.SliceKind, check.ListKind:
 		if g.code != nil {
 			panic("missing C view typedef")
@@ -485,6 +499,8 @@ func (g *generator) emitType(t check.Type) {
 		g.emitTaggedType(t, name)
 	case check.PoolKind:
 		fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.typeNames[t.Elem()])
+	case check.MapKind:
+		g.emitMapType(t, name)
 	case check.SliceKind, check.ListKind:
 		elem, capacity := g.typeNames[t.Elem()], ""
 		if t.Columns() {
@@ -520,7 +536,7 @@ func (g *generator) emitType(t check.Type) {
 }
 
 func scalarConstant(t check.Type) bool {
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind parameterKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind parameterKind
 	switch t.Underlying().Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		return true
@@ -533,7 +549,7 @@ func scalarConstant(t check.Type) bool {
 
 func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		return g.scalar(t, v.IntegerBits())
@@ -548,7 +564,7 @@ func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string 
 
 func (g *generator) scalar(t check.Type, bits uint64) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		if t.Unsigned() {
@@ -664,7 +680,7 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 			return t.Depth() <= staticZeroPayloadDepth && entry(path, "{0}")
 		}
 		// Each child costs at least one entry, even when a fill shares it.
-		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind HandleKind parameterKind
+		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind HandleKind parameterKind
 		switch t.Kind() {
 		case check.StructKind:
 			if v.Len() > entries {
@@ -822,7 +838,7 @@ func pointerParam(mode lexer.Kind, t check.Type) bool {
 	switch t.Kind() {
 	case check.SliceKind, check.StringKind:
 		return false
-	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind:
+	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind, check.MapKind:
 		return mode != ""
 	default:
 		panic("unexpected parameter type")
@@ -986,7 +1002,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 				g.paramAccess[p.Name.Position] = member
 				continue
 			}
-		case check.UnknownKind, check.IntegerKind, check.FloatKind, check.StringKind, check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind:
+		case check.UnknownKind, check.IntegerKind, check.FloatKind, check.StringKind, check.SliceKind, check.ListKind, check.ArenaKind, check.PoolKind, check.MapKind:
 		default:
 			panic("unexpected parameter type")
 		}

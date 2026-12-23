@@ -10,7 +10,7 @@ type expression struct {
 	typ           *checkedType
 	bad           bool
 	immutableRoot bool // Access known to be immutable despite its unknown type.
-	poolRows      bool
+	rows          bool
 	columnElement bool
 	global        *ast.Binding
 	local         *local
@@ -33,8 +33,8 @@ func (e expression) placeKind() PlaceKind {
 	if !e.place() {
 		return NotPlace
 	}
-	if e.poolRows {
-		return PoolRowsPlace
+	if e.rows {
+		return RowsPlace
 	}
 	if e.columnElement {
 		return ColumnElementPlace
@@ -232,7 +232,7 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 	if a.kind == b.kind && !(a.interned && b.interned) {
 		structural := a.generic != nil || b.generic != nil
 		switch a.kind {
-		case arrayKind, sliceKind, listKind, poolKind, handleKind, optionKind, resultKind:
+		case arrayKind, sliceKind, listKind, poolKind, handleKind, optionKind, resultKind, mapKind:
 			structural = true
 		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
 		default:
@@ -306,6 +306,13 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 			case undetermined:
 				result = undetermined
 			}
+		case mapKind:
+			switch c.matchTypes(a.keyType, b.keyType) {
+			case mismatch:
+				return mismatch
+			case undetermined:
+				result = undetermined
+			}
 		case sliceKind, listKind, poolKind, handleKind, optionKind:
 		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
 			if a == b {
@@ -367,6 +374,9 @@ func (c *checker) forbidCopy(node ast.Expr, t *checkedType) {
 	if t.managed() {
 		help = "Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type."
 	}
+	if t.kind == mapKind {
+		help = "Pass it with `ref` or `mut`."
+	}
 	c.error(anchor(node), "E6003", "cannot copy this place", help)
 }
 
@@ -403,7 +413,7 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 			return copyUnknown
 		}
 		return t.copyKind
-	case stringKind, sliceKind, listKind, arenaKind, poolKind:
+	case stringKind, sliceKind, listKind, arenaKind, poolKind, mapKind:
 		return copyForbidden
 	case structKind:
 		if t.poolStruct {

@@ -54,11 +54,11 @@ fn main() {}
 		node  ast.Expr
 		want  PlaceKind
 	}{
-		{"ref rows", refRows, PoolRowsPlace},
-		{"mut rows", mutRows, PoolRowsPlace},
-		{"rows of length", length.Base, PoolRowsPlace},
+		{"ref rows", refRows, RowsPlace},
+		{"mut rows", mutRows, RowsPlace},
+		{"rows of length", length.Base, RowsPlace},
 		{"length", length, NotPlace},
-		{"rows of index", index.Base, PoolRowsPlace},
+		{"rows of index", index.Base, RowsPlace},
 		{"pool receiver", ungroup(index.Base).(*ast.Field).Base, OrdinaryPlace},
 		{"row", index, OrdinaryPlace},
 		{"row component", component, OrdinaryPlace},
@@ -68,7 +68,7 @@ fn main() {}
 		{"field of call result", callField, NotPlace},
 		{"global constant", global, OrdinaryPlace},
 		{"assignment target", target, OrdinaryPlace},
-		{"rows of assignment target", target.Base, PoolRowsPlace},
+		{"rows of assignment target", target.Base, RowsPlace},
 	} {
 		if got := c.Body(fn).Expression(tc.node).Place; got != tc.want {
 			t.Errorf("%s has place kind %v, want %v", tc.label, got, tc.want)

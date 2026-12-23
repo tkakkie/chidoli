@@ -69,7 +69,7 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 				for _, arg := range t.Args {
 					todo = append(todo, use{u.owner, arg})
 				}
-			case ast.ListName, ast.HandleName, ast.PoolName:
+			case ast.ListName, ast.HandleName, ast.PoolName, ast.MapName:
 			default:
 				d := c.dependency(t.Name)
 				if g := c.generics[d]; g != nil && c.records[d] != nil && len(g.params) == len(t.Args) {
