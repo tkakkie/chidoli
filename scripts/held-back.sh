@@ -228,8 +228,8 @@ take() {
       [ -f "$1/$f/main.chi" ] || die "$f has no main.chi"
       [ "$2" = correct ] || [ ! -e "$store/$f" ] || diff -r "$1/$f" "$store/$f" >/dev/null 2>&1 || die "the store has another $f; rename the new one as a whole, or use correct"
       # Not a longer name, nor the test of one file with the same name; but
-      # one at the end of a sentence.
-      where=$(git -C "$1" grep -lE --untracked -e "${name//./[.]}([^A-Za-z0-9_.-]|[.]([^A-Za-z0-9_]|\$)|\$)" -- . ":(exclude)$f") || st=$?
+      # one before the full stop of a sentence, or before several.
+      where=$(git -C "$1" grep -lE --untracked -e "${name//./[.]}[.]*([^A-Za-z0-9_.-]|\$)" -- . ":(exclude)$f") || st=$?
     fi
     [ "$st" -le 1 ] || die "the worktree could not be searched for $name (status $st)"
     [ -z "$where" ] || die "$name is named in: $where"
@@ -398,6 +398,8 @@ if [ $# -eq 5 ] && [ "$3" != review ] && [ "$3" != write ]; then usage; fi
 [ "$command" = pick ] || effort="$command"
 if [ -n "$worktree" ]; then
   worktree=$(cd "$worktree" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || die "$worktree is not a worktree"
+  # The lists have one path a line.
+  case "$worktree" in *$'\n'*) die "the path of the worktree has a line break" ;; esac
 elif [ "$command" != check ] && [ "$command" != release ]; then
   usage
 fi

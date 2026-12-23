@@ -1475,8 +1475,10 @@ rm "$hg/${hp[1]}"
 # A give that stopped after one program, and in the middle of another.
 mkdir -p "$hg/${hp[0]%/*}"
 echo "// ${hp[0]}" > "$hg/${hp[0]}"; echo half > "$hg/${hp[1]}.part"
+echo keep > "$tmp/hkeep"; ln -s "$tmp/hkeep" "$hg/${hp[0]}.part"
 expect 0 "held-back: give, run again" H give $h1 "$hg"
 [ ! -e "$hg/${hp[1]}.part" ] && ok "held-back: and leaves no part" || bad "held-back: and leaves no part"
+[ "$(cat "$tmp/hkeep")" = keep ] && [ ! -L "$hg/${hp[0]}" ] && ok "held-back: and writes through no link" || bad "held-back: and writes through no link"
 [ "$(cat "$hg/${hp[0]}")" = "// ${hp[0]}" ] && [ "$(cat "$hg/${hp[1]}")" = "// ${hp[1]}" ] && ok "held-back: give copies them all" || bad "held-back: give copies them all"
 # One is changed, one is new, and one that the worktree lacks stays.
 echo better > "$hb/w/${hp[0]}"; echo new > "$hb/w/${hp[4]}"
@@ -1552,12 +1554,12 @@ dw=$(for hn in "$da" "$db"; do printf '%s\n' "$hn/main.chi" "$hn/one.chi" "$hn/t
 [ "$(D pick . | grep /05/)" = "$(printf '%s\n' "${hp[@]}" | grep -vxF "$hold" | sort)" ] && ok "held-back: beside them, programs of one file are picked as before" || bad "held-back: beside them, programs of one file are picked as before"
 rm -r "./tests/$hv/05" "./$dn" "./$dc/new.chi"
 # A name that a list has, in each form, stops it; a longer or another one does not.
-for ha in "${da#tests/}" "${da#tests/}/main.chi" "${da#tests/}/one.chi" "x ${da#tests/}." "\"${da#tests/}\""; do
+for ha in "${da#tests/}" "${da#tests/}/main.chi" "${da#tests/}/one.chi" "x ${da#tests/}." "x ${da#tests/}..." "x ${da#tests/}.)" "\"${da#tests/}\""; do
   echo "$ha" > interp/conformance.txt
   expect 1 "held-back: take refuses a directory that a list names ($ha)" D take 0 - .
 done
 [ ! -e "$ds" ] && ok "held-back: and makes nothing" || bad "held-back: and makes nothing"
-printf '%s\n' "${da#tests/}0/main.chi" "${da#tests/}_2" "${da#tests/}.chi" "${da#tests/}.extra.chi" "${da#tests/}-2" > interp/conformance.txt
+printf '%s\n' "${da#tests/}0/main.chi" "${da#tests/}_2" "${da#tests/}.chi" "${da#tests/}.extra.chi" "${da#tests/}-2" "${da#tests/}.-more.chi" "${da#tests/}..chi" > interp/conformance.txt
 d1=$(D take 0 - . || true)
 [ "${d1%% *}" = 6 ] && [ "$(cd "$(dstore $d1)" && find tests -type f | sort)" = "$dw" ] && diff -r "$da" "$(dstore $d1)/$da" >/dev/null && ok "held-back: take copies whole directories" || bad "held-back: take copies whole directories"
 git checkout -q interp/conformance.txt
@@ -1646,6 +1648,29 @@ mkdir -p "$da"; echo mine > "$da/two.chi"
 expect 1 "held-back: clear refuses a rest that the store has not" D clear $d2 .
 [ "$(cat "$da/two.chi")" = mine ] && ok "held-back: and leaves it" || bad "held-back: and leaves it"
 rm -r "./$da"
+# Everything is checked before anything is removed, wherever the wrong one is
+# in the order of the names: a program of one file, then two directories.
+D3() { HOME="$hb/homed3" "$hb/scripts/held-back.sh" "$@"; }
+mkdir -p "tests/$hv/05"
+echo one > "${hp[0]}"; dmake "$da"; dmake "$dd"
+d7=$(D3 take 0 - . || true)
+[ "${d7%% *}" = 7 ] && ok "held-back: a file and two directories" || bad "held-back: a file and two directories"
+for ha in "${hp[0]}" "$da/one.chi" "$dd/one.chi"; do
+  cp "$ha" "$tmp/dkeep"; echo mine > "$ha"
+  he=$(find "tests/$hv" | sort)
+  expect 1 "held-back: clear refuses one of three ($ha)" D3 clear $d7 .
+  [ "$(find "tests/$hv" | sort)" = "$he" ] && ok "held-back: and removes none of them" || bad "held-back: and removes none of them"
+  cp "$tmp/dkeep" "$ha"
+done
+expect 0 "held-back: clear of the three" D3 clear $d7 .
+[ -z "$(git status --porcelain)" ] && ok "held-back: and nothing is left of them" || bad "held-back: and nothing is left of them"
+# A path with a line break would be two in the lists.
+hq worktree add --detach "$tmp/d"$'\n'"n"
+dmake "$tmp/d"$'\n'"n/$da"
+expect 1 "held-back: take refuses a worktree with a line break" D3 take $d7 "$tmp/d"$'\n'"n"
+expect 1 "held-back: clear refuses it" D3 clear $d7 "$tmp/d"$'\n'"n"
+[ "$(names "$tmp/d"$'\n'"n/$da")" = "main.chi one.chi two.chi " ] && ok "held-back: and changes nothing there" || bad "held-back: and changes nothing there"
+hq worktree remove --force "$tmp/d"$'\n'"n"
 # A program of one file may have the name of a directory. Another home.
 D2() { HOME="$hb/homed2" "$hb/scripts/held-back.sh" "$@"; }
 dmake "$dt"; echo "// file" > "$dt.chi"
@@ -1664,9 +1689,11 @@ expect 1 "held-back: give refuses a directory with another file" D give $d2 .
 [ "$(names "$da")" = "more.chi " ] && [ ! -e "$db" ] && ok "held-back: and copies nothing" || bad "held-back: and copies nothing"
 rm -r "./$da"
 # Links and directories where a file or the directory should be.
-dgive() { # what it is; the path that has to stay as it is
+dshape() { for ha in d f l; do echo "$ha"; find "$da" -type $ha | sort; done; find "$da" -type f -exec cksum {} +; }
+dgive() { # what it is
+  he=$(dshape)
   expect 1 "held-back: give refuses $1" D give $d2 .
-  [ ! -e "$db" ] && [ -z "$(ls "$tmp/doutside")" ] && [ "$(cat "$tmp/dfile")" = keep ] && ok "held-back: and writes nothing" || bad "held-back: and writes nothing"
+  [ "$(dshape)" = "$he" ] && [ ! -e "$db" ] && [ -z "$(ls "$tmp/doutside")" ] && [ "$(cat "$tmp/dfile")" = keep ] && ok "held-back: and writes nothing" || bad "held-back: and writes nothing"
   rm -r "./$da"
 }
 mkdir "$tmp/doutside"; echo keep > "$tmp/dfile"
