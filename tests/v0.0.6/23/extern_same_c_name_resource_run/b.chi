@@ -1,0 +1,3 @@
+import a
+
+extern "fflush" fn flush_other(file: mut a.File) -> i32
