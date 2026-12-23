@@ -93,14 +93,14 @@ generic function:
 3. An argument whose parameter type has only settled type parameters, or none, has that type, with the settled types in it, as its
    expected type. It is then checked as in 6.19 and 6.20.
 4. Any other argument is typed without an expected type. The parameter type is laid over the type of the argument: where
-   a type parameter stands that is not settled, what is found there **settles** it; everything else must be the same. If not, that is
+   a type parameter stands that is not settled, what is found there **settles** it; everything else must be the same, and what is found in several places for one of them too. If not, that is
    **E4001** at the argument. For a slice parameter, exactly the arguments that 6.20 and 21.5 allow
    for it are taken as a slice or a column slice of their elements first. All else that these rules, 6.21, 8.3 and 21.4 say of an argument holds for each one.
 5. The result has the result type with the settled types in it.
 
-A type that would settle a type parameter and is no value type is error **E4020** at the argument, which has no E6003 then (as in 5.14). An argument with
-an error, or with an unknown type (13.3), makes those of its type parameters that are not settled yet unknown, and nothing settles them later; an argument whose parameter type has an unknown one
-gets an unknown expected type. What is settled stays. These steps
+A type that would settle a type parameter and is no value type is error **E4020** at the first token of the argument, after a `mut`; it has no E6003 then (as in 5.14). An argument with
+an error, or with an unknown type (13.3), settles nothing: all type parameters in its parameter type that were not settled before it are unknown from then on. An argument whose parameter type has an unknown one
+gets an unknown expected type and is not laid over; the others in its parameter type that are not settled become unknown too. These steps
 settle types alone: values are evaluated from left to right (6.17), and the expected type of a call never settles anything.
 
 Accepted, with `b: u8`, `o: Option[u8]` and `value_or` of 24.3: `value_or(o, 1)` and `value_or(Some(1), b)` (a `u8` each),
@@ -119,7 +119,7 @@ Accepted: `let a = Tree.Node(1)` (a `Tree[i64]`), `let b: Tree[u8] = Tree.Leaf`.
 Rejected: `let a = Tree.Leaf` (E4009 at `Tree`), `let a: i64 = Tree.Leaf` (E4001 at `Tree`),
 `let a: Pair[u8, u8] = Pair{first: 1, second: true}` (E4001 at `true`).
 
-**24.6** Uses. A generic function or type with type arguments that contain no type parameter is a **use** of it. A program has
+**24.6** Uses. A generic function or type with type arguments in which no type parameter stands anywhere, not in a `Handle` or in an argument that is not stored either, is a **use** of it. A program has
 the uses that its text outside generic declarations calls or names, also in functions that are never called, and those that the bodies, fields and payloads of these
 uses call or name with their types put in. Each use has one **origin**: the first place, in the order of the program (23.3), outside generic
 declarations that leads to it, at the name in the call, literal, case or type.
@@ -127,16 +127,18 @@ declarations that leads to it, at the name in the call, literal, case or type.
 So the uses of a function are those in its parameter types, its result type and its body, there also in the types of expressions and declarations that are not
 written; those of a type are in its fields or payloads. A use in the type arguments of another one counts too, stored or not.
 
-An error that is there whatever the types are is reported in the declaration, in its usual phase. What first appears when types are put in is checked for each use, in phase 7 (13.3),
-and reported at the origin of the use: a type of the use, or in it, that is too large or too deep (E4012; in this order too only the innermost one, 5.6), and the cost
-of a frame (E4019). A type with such an error has an unknown size in the earlier phases, and the error makes no name doubtful (17.2). A column array type that only a use gives
-stands, for 12.6, at the origin.
+Limits are checked where they are settled:
 
-A program has at most 65,536 uses, and each of them, written as in 24.8, has at most 4,096 bytes. One more use or a longer one is **E9001**, in phase 7 too, at the origin of the first use
-that exceeds a limit, where the uses count in the order of their origins.
+- A type in which no type parameter stands is checked as always, in its usual phase, inside a generic declaration too, whether that has uses or not. If a use of a generic type is too large or
+  too deep (5.6), also by what its fields or payloads hold, the error E4012 is at its name there, or at the name of the literal, call or case that gives it.
+- What only follows when types are put into a generic declaration is checked for each use, in phase 7 (13.3), and reported at the origin: a type of 5.6 that is too large or too deep (E4012), and the
+  cost of the frame of a function (E4019; it is always checked for the uses alone).
+- The uses of a program are limited: for each use, the tokens of its declaration count, and together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
+  **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
+- A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. Its place is the first origin that gives it, or the
+  `soa` of the same type outside generic declarations if that is earlier. Several at one place are in the order in which they are written in full, compared by bytes.
 
-Of the errors of phase 7 one is reported: E4033 (24.7) before all others, then the one whose origin comes first, with the
-lower code if there are two at one place, then the column limit.
+Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then the one whose origin comes first, at one origin E9001 before E4012 before E4019; then the column limit.
 
 Accepted: a generic function that nothing calls, with any body that 24.3 accepts. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
 `return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`).
