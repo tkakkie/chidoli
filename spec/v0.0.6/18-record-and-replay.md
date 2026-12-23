@@ -22,12 +22,12 @@ with these values and calls no external function.
 chidoli-record v0.0.6
 program <hash>
 clock <value>
-call <name> <argument> ... = <result>
+call <name> <argument> ... = <result> <written> ...
 ```
 
 The first two lines stand once, at the start; `<hash>` is made from the bytes of all files of the program (23.14) and has 64 lower-case hexadecimal
 digits. After them follows one line for each call, in the order of the calls: `clock` for `clock_ns()` with the value it returned, and `call` for an external function
-with its name in C (4.8), its arguments in order, if it has any, `=` and its result. Without a result type, the line ends after the `=`.
+with its name in C (4.8), its arguments in order, if it has any, `=`, its result, if it has a result type, and what C wrote through `mut` (27.4). If there is nothing after the `=`, the line ends with it.
 
 | Type | Written as |
 | --- | --- |
@@ -45,8 +45,8 @@ cannot be written, with exit code **103**.
 **18.4** Replay. At each call of `clock_ns()` or of an external function, after its arguments are evaluated, the program takes the next line of the record, an incomplete one included.
 
 - The line must be complete and fit the call. For `clock_ns()` it is a `clock` line with a value of type `i64`. For an external function it is a
-  `call` line with the same name, the same arguments, and one result that is a value of its result type, or none if it has no result type.
-  Then the call gives the recorded result. Arguments are the same if they are written in the same way: every
+  `call` line with the same name, the same arguments, and after the `=` exactly the values that 27.4 asks for.
+  Then the call gives the recorded result and writes what C wrote. Arguments are the same if they are written in the same way: every
   NaN equals every other, and `-0.0` differs from `0.0`.
 - Otherwise, or if there is no line left, the program stops with **R0601** at the call.
 - If `main` returns from its first call (12.1) and lines are left, the program stops with **R0602** (examples of both in 18.5).
@@ -55,9 +55,9 @@ The check of the record before the build does not look at the program: a file th
 is not in one of these forms, is a usage error:
 
 - `clock` and one value;
-- `call`, a name that matches `[A-Za-z_][A-Za-z0-9_]*` and has at most 255 characters, any number of values, `=`, and at most one value.
+- `call`, a name that matches `[A-Za-z_][A-Za-z0-9_]*` and has at most 255 characters, any number of values, `=`, and any number of values.
 
-A value here is anything that the table of 18.2 writes for some type. Digits after `0x` that are the bits of a NaN are none. Nothing else is checked: not whether the value after `clock` is an `i64`, nor the other
+A value here is anything that the table of 18.2 or that of 27.4 writes for some type. Digits after `0x` that are the bits of a NaN are none. Nothing else is checked: not whether the value after `clock` is an `i64`, nor the other
 conditions of 4.8 on the name, nor a number of values that no function can have (12.6).
 For example, `clock true` and `call main -3 = 3` pass this check, and `call abs -03 = 3` does not. What an incomplete line holds is not checked. A record of another version of Chidoli is
 therefore refused, and a well-formed line that does not fit the program is found at its call (R0601).

@@ -217,7 +217,7 @@ are not such cases.
 | E2007 | 2.12, 3.10, 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
 | E2009 | 3.13 | `if` or `match` used as an expression |
-| E2010 | 3.14, 3.21 | `ref` or `mut` in the wrong place |
+| E2010 | 3.14, 26.2 | `ref` or `mut` in the wrong place |
 | E3001 | 4.3–4.5 | Undefined name |
 | E3002 | 2.6, 4.2, 4.4, 5.2, 5.13 | Redeclared name |
 | E3003 | 4.1 | Bad function, variable, parameter, field, constant, payload or arena name |
@@ -244,7 +244,7 @@ are not such cases.
 | E4017 | 7.4, 22.5 | Value discarded, or no-value call used as a value |
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
-| E4020 | 5.10, 5.14, 6.16, 21.1 | Type not allowed in this position |
+| E4020 | 5.10, 5.14, 6.16, 21.1, 26.1, 27.1 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
 | E4022 | 7.1 | View, managed or resource type uninitialized |
 | E4023 | 7.10 | `match` on a type without cases |
@@ -306,8 +306,7 @@ row).
 | `while`, `loop`, `do` | E1004 | Write `for cond {` or `for {`. |
 | `let mut` | E2010 | Write `var x = ...` or `var x: T` for a variable that changes. |
 | `ref` before an argument (`f(ref x)`) | E2010 | An argument for a `ref` parameter has no mark. Write `f(x)`. |
-| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`), not of an external function | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
-| `ref` or `mut` in the parameters of an external function | E2010 | A C function takes only values. Write the parameter without `ref` or `mut`. |
+| `ref` or `mut` before the name of a parameter (`fn f(mut p: T)`) | E2010 | Write the mode before the type: `p: ref T` or `p: mut T`. (The suggestion keeps the mode that was written.) |
 | `ref` or `mut` elsewhere | E2010 | `ref` and `mut` stand before the type of a parameter, and `mut` before an argument. |
 | `List`, `Option`, `Result`, `Pool` or `Handle` without `[` in a type (`List<T>`, `List`) | E2001 | Write the types in square brackets, such as `List[T]` or `Result[T, E]`. |
 | `arena name {` | E2001 | Write the capacity in bytes: `arena name(65536) {`. |
@@ -331,8 +330,7 @@ row).
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
 | A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, if its `Option` is too large or too deep, read `pool.rows[i]`, with `copy` if needed. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
-| A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
-| A parameter of a view or managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
+| A parameter of a view or managed type without a mode (for external functions first 27.7) | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |
 | A `str` as the result of a function | E4020 | A string cannot be returned. Let the caller pass a list of `u8` as `mut` to fill. |
 | A view or managed type as the result of a function | E4020 | Let the caller make it, and pass it as `mut`. |
 | `mut` missing before an argument | E4021 | The function changes this argument. Write `mut x`. |

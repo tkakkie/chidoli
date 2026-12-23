@@ -328,7 +328,7 @@ Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
 | The expression after `match` and before `?` | No expected type |
 | `saturating_add`/`_sub`/`_mul(a, b)` | `a` and `b` are a pair with the expected type of the whole |
 | `checked_add`/`_sub`/`_mul`/`_div`/`_rem(a, b)` | `a` and `b` are a pair; with the expected type `Option[T]` of the whole, `T` is expected for both, and with an unknown one (13.3) both have an unknown expected type |
-| Argument of an external function | Expected type is the parameter type |
+| Argument of an external function | As that of a user function (6.2, 6.20, 26.2) |
 
 What 6.2 says about a pair in `wrapping_add` holds for these functions too.
 
