@@ -90,9 +90,9 @@ generic function:
    elements, `[]` too, possibly in parentheses.
 2. The arguments are typed in this order: those that are not open; those that are open and contain neither `None` nor `[]`; the others.
    Each time, from left to right.
-3. An argument whose parameter type has only settled type parameters, or none, has that type, with the settled types in it, as its
-   expected type. It is then checked as in 6.19 and 6.20.
-4. Any other argument is typed without an expected type. The parameter type is laid over the type of the argument: where
+3. An argument whose parameter type has only settled type parameters, or none, is checked against that type, with the settled types in it,
+   as in 6.2, 6.19, 6.20 and 21.5.
+4. Any other argument is typed without an expected type. The parameter type, with the settled types in it, is laid over the type of the argument: where
    a type parameter stands that is not settled, what is found there **settles** it; everything else must be the same, and what is found in several places for one of them too. If not, that is
    **E4001** at the argument. For a slice parameter, exactly the arguments that 6.20 and 21.5 allow
    for it are taken as a slice or a column slice of their elements first. All else that these rules, 6.21, 8.3 and 21.4 say of an argument holds for each one.
@@ -134,12 +134,14 @@ nothing: that type is named where `saved` is declared.
 Limits are checked where they are settled:
 
 - A type is checked for 5.6 at the place that writes it or gives it, as it is there: with what follows from the values at that place (24.4, 24.5), but before types are put into the generic
-  declaration around it. A call of a generic function gives the types of its parameters and its result, with the settled types in them. With a type, each type that stands in it, at any depth, is checked too, each on its
+  declaration around it. These places write or give one: a type that is written; a call of a generic function, which gives the types of its parameters and its result, with the settled types in them; a struct literal or `case_value` of a
+  generic struct or union, with an expected type too; and the array literals, `Some`, `ok_or` and the calls of `get`, `set`, `remove` and `put` of 5.6. Nothing else in the body of a function is checked: a field, an element, a name
+  in a pattern, `?` or `copy`, for example, only passes a type on. With a type, each type that stands in it, at any depth, is checked too, each on its
   own: every type argument, also of the built-in types of 3.15, and every element type of an array, a slice or a column type, whatever the length. The types of its fields and payloads do not stand in it; they only count for its size and depth.
 - One in which no type parameter stands is checked there as always, in phase 4 or 5, inside a generic declaration too, whether that has uses or not. The error E4012 for a type that a call gives, whatever its kind, is at the
   name of the function, once for the call; for a generic struct or union, at its name in the type, the literal or the `case_value`, also when it is too large or too deep only because a field or payload already is with these type arguments.
-- One in which a type parameter stands there is checked for each use of the declaration around it, in phase 7 (13.3), with the type arguments put in, and an error E4012 is reported at the origin. So is a generic struct or
-  union itself, whatever its fields are: without uses it is not too large. The cost of the frame of a function (E4019) is, in a generic function, always checked for the uses alone, in phase 7 and at the origin too.
+- One in which a type parameter stands there is checked for each use of the declaration around it, in phase 7 (13.3), with the type arguments put in, and an error E4012 is reported at the origin. The types of the fields and payloads of a
+  generic struct or union are checked so for each use of it, and so is that struct or union itself, whatever its fields are: without uses it is not too large. The cost of the frame of a function (E4019) is, in a generic function, always checked for the uses alone, in phase 7 and at the origin too.
 - The uses of a program are limited: for each use, the tokens of its declaration count, from `fn`, `struct` or `union` to its last `}`, so without a `pub`, and without `NL` as in 12.6; together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
   **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
 - A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
@@ -152,11 +154,12 @@ Accepted: a generic function that nothing calls, with any body that 24.3 accepts
 `return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`), also in a generic function that nothing calls, since `[2][9000000]u8` has no type parameter in it.
 Accepted in such a function, and rejected outside generic declarations (E4012 at `hide`, in phase 7): `hide(big)`, with `fn hide[T](v: ref T)` whose body is `let two = pair(v)`; the `[2]T` there is checked only for the uses of `hide`.
 With `fn both[A, B](a: ref A, b: ref B) -> Option[Result[[2]A, B]]`, `both(big, v)` with a `v` of the type parameter `T` is E4012 at `both` in such a function too: `T` stands in the result, but not in its `[2][9000000]u8`. A result `[0][2]A` is E4012 there as well.
+Accepted, with `struct Mixed[A, B]` that has the fields `data: [2]A` and `other: B`: `fn length[T](m: ref Mixed[[9000000]u8, T])` that has no uses, with `print(m.data.len)`: `T` stands in the type of `m`, and `m.data` is no place that gives a type. With `let o = Some(copy(m.data))` in it, it is E4012 at `Some`. No use of it is accepted.
 
 **24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Let `A` be a type parameter of the generic declaration `D`, and `B` one of the generic declaration `E`, which may be `D` too. There is an arrow from `A` to `B` if a place in `D` names `E` (24.6) with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
 `A` alone. If a circle of arrows has one that grows, that is error **E4033**: at the name, in its declaration, of the first
 declaration, in the order of the program, whose type parameters are in such a circle; once for each group of declarations
-connected by such circles. For a circle of types alone it is an error of phase 4, and 17 treats it as it does E4011; for one with a function it is of
+connected by such circles. For a circle of types alone it is an error of phase 4, and 17 treats it as it does E4011, so all declarations of the group are doubtful; for one with a function it is of
 phase 7, and only the first one is reported.
 
 So each program has finitely many uses, and this is seen without counting them.
@@ -166,8 +169,7 @@ Accepted: `fn walk[T](t: ref Tree[T], n: i64)` that calls `walk(t, n - 1)`. Reje
 
 **24.8** Lists of `check`. In a generic declaration, what depends on the types is listed for its uses:
 
-- `copy` of a type that contains a type parameter (12.7): one line with the size of the largest copy of all uses, and none if there is no
-  use.
+- `copy` (12.7), whatever the type: one line with the size of the largest copy of all uses of the declaration around it, and none if it has no use.
 - `--checks` (12.10): as for any function, one line for a place, whatever the types and however many uses there are, also if there are none and the C has no such check.
 - `--layout` (12.11): a generic struct or union has a group for each use, all at the place of its declaration, in the order of their
   origins, and in one origin in the order in which the types are written in full, compared by bytes. The name is written with its type arguments:
@@ -178,7 +180,7 @@ Accepted, `chidoli check --layout a.chi` with `Pair` declared at line 1 and used
 `a.chi:1:8: struct Pair[u8, u32]: size 8, alignment 4, padding 3` and the lines of its two fields.
 
 **24.9** Translation to C. Each use of a function is a C function of its own, and each use of a type a C type; the declaration alone gives
-no C. Their C names begin with `chdg_`, followed by a number that is different for each use, then `_` and the name of 14.2; no name of an external function begins so (4.8). Everything
+no C. Their C names begin with `chdg_`, followed by a number that is different for each use, then `_` and the name of 14.2, with 23.15; no name of an external function begins so (4.8). Everything
 that 11 and 14 say of a function, its cost, its checks and its frame, holds for each use.
 
 A stop (13.2) in the body of a generic function is reported there, without its types.

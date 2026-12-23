@@ -141,7 +141,7 @@ other type is one. Copying rules
 are in section 9.
 
 **5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types, resources; 23.9) with the same type arguments (24.2), have the same name
-(primitives, `str` and `Arena`), are both arrays with the same length and the same element
+(primitives, `str`, `Arena` and the type parameters of one declaration), are both arrays with the same length and the same element
 type, are both slices, both lists, both pools or both handles with the same element type, are both maps with the same key and value types, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
 

@@ -194,11 +194,11 @@ resource use (excluding the C compiler) must stay below 1 GiB of memory and
 its size and time linear in it, which comes on top of the 60 seconds, for the compiler and the interpreter.
 
 **12.7** `chidoli check` looks for the errors of all phases of 13.3. It has no
-output files, so the checks of 12.2 on those do not apply, and it neither runs nor needs a C
+output files, so the checks of 12.2 on them do not apply, and it neither runs nor needs a C
 compiler. If the
 program has an error, it writes the same diagnostics as `build` and exits with code
 1. Otherwise it writes one line to standard output for every call of `copy` in the
-file, global constants and functions that are never called included, in the order of
+file, global constants and functions that are never called included (24.8), in the order of
 their positions, and exits with code 0:
 
 ```text

@@ -64,7 +64,7 @@ but its name stays a module name for the grammar (3.23).
 
 A declaration of another module is named by the module name, `.` and its name: `score.total`. This is the only way: its
 name alone means nothing in this file, and there is no such form for the declarations of the file itself. Such a pair is a **name** wherever this specification speaks
-of the name of a function, type or global constant, not a field access: so `score.limit` is a constant expression (6.9) in
+of the name of a function, type or global constant, that of the union in a `case_value` or a pattern too, not a field access: so `score.limit` is a constant expression (6.9) in
 `[score.limit]i32`, and a known number where 12.10 says that of a constant.
 
 - A pair whose second name is no top-level declaration of that module is error **E3001**.
@@ -168,7 +168,7 @@ fn main() {
 }
 ```
 
-**23.12** Anchors. In 13.3, 11.2 and the lists of 12, "the name" of what a pair names is its second name, and "the first token" of an
+**23.12** Anchors. In 13.3, 11.2, 24 and the lists of 12, "the name" of what a pair names is its second name, and "the first token" of an
 expression, a type, a pattern or a target that begins with a pair is the module name.
 
 | Code | Anchor |
@@ -178,7 +178,8 @@ expression, a type, a pattern or a target that begins with a pair is the module 
 | E3011 | The first token of the type in the declaration, or the name of a constant without a declared type |
 
 With `pub fn twice(n: i64) -> i64` in `score`: `let a = score.twice(true)` is E4001 at `true`, `let a = score.twice()` is E4007 at `twice`,
-`let b: bool = score.twice(1)` is E4001 at `score`, and a stop of the stack budget (R0401) at `score.twice(1)` is at `twice`.
+`let b: bool = score.twice(1)` is E4001 at `score`, and a stop of the stack budget (R0401) at `score.twice(1)` is at `twice`,
+and so is, for a generic `twice`, the origin of its use (24.6).
 A stop in the body of `twice` has the path of `score.chi`. Accepted: `let b: i64 = score.twice(1)`.
 
 **23.13** Codes and help texts, beside 13.4 and 13.5:
