@@ -89,7 +89,13 @@ calls `down(1000000)` instead: 220,028 calls fit (67,108,804 bytes); the
 **11.4** Because of 11.3, exactly where a deep recursion stops is the same in
 every conforming implementation, which reaches the budget before its real
 stack runs out (14.7). There is no tail-call elimination: every call
-counts.
+counts, also one that the C compiler inlines: the check and the counting of 11.3 stay in the C.
+
+The real stack is enough for this reason. At each moment, each C frame of a Chidoli function belongs to one call that has not returned, and no such call has two frames.
+A call that is inlined has none: what it needs is in the frame around it. Each frame, with what is inlined in it, is checked against the cost of its own function alone (14.7),
+so it takes at most four times what its call has added to `used`. The sum of these costs never exceeds the budget, so the sum of the frames never exceeds four times
+the budget. A piece that the C compiler takes out of a function under a longer name would be a second frame of the same call. GCC makes none that returns and is called (`-fno-partial-inlining`, 14.9); the others only
+end the program: they call no Chidoli function, so at most one is on the stack, above all other frames, in the 8 MiB that 14.7 leaves.
 
 **11.5** A function whose own cost exceeds the budget can never run and is
 error **E4019**.
