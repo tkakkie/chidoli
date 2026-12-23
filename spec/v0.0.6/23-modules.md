@@ -52,8 +52,8 @@ modules that it imports, in the order of its imports, without those that already
 - Size and tokens (12.6) are counted over the program: its files have at most 4 MiB and 1,000,000 tokens together, and the
   file that makes a total exceed its limit has the error. A program has at most 1,024 modules; **E9001** is reported at the
   name in the first import that names one more, as an error of phase 3 of the file with that import. Counted are the main module, once, and each
-  other name that is looked for (23.2, 23.4), whether its file exists or not. The other limits stay
-  as they are.
+  other name that is looked for (23.2, 23.4), whether its file exists or not. The other limits of phases 1 to 3
+  hold for each file alone, those of phases 4 and 7 for the program.
 
 Accepted: a program of 1,024 modules. Rejected: one more (E9001). With a syntax error in `a` and in `b` above, only that of `a` is reported.
 

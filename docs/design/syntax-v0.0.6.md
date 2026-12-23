@@ -228,7 +228,7 @@ imported module, which the imports at the top of the file tell.
 | `p: ref T`, `p: mut T` | `const T *`, `T *` |
 | `xs: ref []T`, `xs: mut []T` | A pointer and an `int64_t` with the length |
 | `s: ref str` | `const uint8_t *` and an `int64_t`; no byte 0 at the end |
-| `f: ref File`, `f: mut File`, `f: move File` | `const File *`, `File *`, `File *` |
+| `f: ref File`, `f: mut File`, `f: move File` | `const struct File *`, `struct File *`, `struct File *` |
 
 - `T` is a number, a vector, or a distinct type, array or struct made of
   these; arrays have at least one element, and structs are not generic. With

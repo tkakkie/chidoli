@@ -162,8 +162,8 @@ Accepted: `fn walk[T](t: ref Tree[T], n: i64)` that calls `walk(t, n - 1)`. Reje
 - `--checks` (12.10): as for any function, one line for a place, whatever the types and however many uses there are, also if there are none and the C has no such check.
 - `--layout` (12.11): a generic struct or union has a group for each use, all at the place of its declaration, in the order of their
   origins, and in one origin in the order in which the types are written in full, compared by bytes. The name is written with its type arguments:
-  `Pair[i32, f32]`. For the limit of 24.6, a use of a function or type is written in the same way, but its own name too has its module before it if that is not the main one: `level.swap[level.Tile, i32]`. A type in brackets is written as in a program, with one space after each `,` and no other, lengths as decimal numbers, and
-  a declared type of a module other than the main one with its module: `Pair[level.Tile, i32]`.
+  `Pair[i32, f32]`. For the limit of 24.6, a use of a function or type is written in the same way, but its own name too has its module before it if that is not the main one: `level.swap[level.Tile, i32]`. A type in brackets is written on one line in the canonical layout (16.2), so with one space after each `,` and each `soa` and no other, lengths as decimal numbers, and
+  a declared type of a module other than the main one with its module: `Pair[soa [2]level.Tile, i32]`.
 
 Accepted, `chidoli check --layout a.chi` with `Pair` declared at line 1 and used as `Pair[u8, u32]` writes
 `a.chi:1:8: struct Pair[u8, u32]: size 8, alignment 4, padding 3` and the lines of its two fields.

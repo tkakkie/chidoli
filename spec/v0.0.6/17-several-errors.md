@@ -54,7 +54,7 @@ Wherever a declaration uses a doubtful name where a top-level or predeclared nam
 a local, and does not mean itself, the name counts as one that has an
 error there (13.3), but that error is not reported, and the declaration does not have an error because of it. So what the name gives
 is unknown: a type, the parameters and result of a function, the fields or cases, a value. What does not
-need it is still checked. So a doubtful name after `distinct`, or as the whole type of a parameter without a mode or of the result of an external function, is E4020 (5.10, 27.1) if a declaration gives it, whatever declares it, because no declaration makes a primitive type.
+need it is still checked. So a doubtful name after `distinct`, or, in an external function, as the whole type of a parameter without a mode or of the result, is E4020 (5.10, 27.1) if a declaration gives it, whatever declares it, because no declaration makes a primitive type.
 A doubtful predeclared name (2.6) and a missing `main` are unknown there too, and give no error.
 
 An error in the body of a function is of phase 5 or 6 and makes no name doubtful: its head is right, so

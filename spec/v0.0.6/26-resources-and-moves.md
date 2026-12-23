@@ -128,8 +128,8 @@ Rejected: `fn forget(file: move File) {}` (E5014 at `}`). Rejected, with `let fi
 With `fn closed(file: move File) -> bool` and a `move` parameter `file`: accepted `for closed(move file) {` with only `break` in its block, rejected with only `continue` (E5015 at `for`).
 Accepted, too: `if closed(move file) {}`, since the condition runs on both paths.
 
-**26.6** `defer`. The arguments of a `defer` may contain `move x` anywhere, also in calls inside them; since they are evaluated when the block is left (7.12), the move happens then. Where the `defer` stands, each of these owners must have its resource; from there to the end of the block in which the `defer` stands,
-it counts as ended for rule 3 of 26.5, but may still be lent with `ref` and `mut`. On each path that leaves that block it has none after it, before the path meets others.
+**26.6** `defer`. The arguments of a `defer` may contain `move x` anywhere, also in calls inside them; since they are evaluated when the block is left (7.12), the move happens then. Where the `defer` stands, each owner that its arguments name, with `move` or without, counts as used for rule 1 of 26.5; where the call runs, nothing is checked again, as in 8.1.
+From the `defer` to the end of the block in which it stands, an owner that it moves counts as ended for rule 3 of 26.5, but may still be lent with `ref` and `mut`. On each path from the `defer` that leaves that block it has none after it, before the path meets others; a path that leaves the block before the `defer` changes nothing.
 
 From a `defer` that names an owner in any way to the end of the block in which it stands, a `move` of this owner is error **E5013**, at its name, also in a later `defer`. So a
 registered call never meets a resource that is gone: the calls run in the reverse order.
@@ -147,6 +147,10 @@ fn load(path: ref str, out: mut []u8) -> Option[i64] {
 
 Rejected, after that `defer`: `close_file(move file)`, `return Some(move file)` in a function with that result, and `defer close_file(move file)` once more (E5013). Rejected with
 `fn show(file: ref File)`: `defer show(file)` followed by `defer close_file(move file)` (E5013); the other order is accepted.
+Rejected, with a `move` parameter `file`: `close_file(move file)` followed by `defer show(file)` (E5013 at the second `file`), also if a `for {}` after them keeps the block from being left.
+
+With a `move` parameter `file` and `n: i64`, in a `for {`: accepted, `if clock_ns() < n {` with only `continue` in its block, then `defer close_file(move file)` and `break`.
+Rejected, the same with `break` for `continue` (E5015 at `for`), since only one of the two `break`s ends `file`.
 
 **26.7** Cost and translation. A resource is a pointer to a struct that is declared and never defined, for its name see 27.5. In 11.3, a parameter with `move` counts with the size of its type, as one without a mode, and is
 passed so in the parameter struct of 14.7; `move x` is one expression with the size of `x`. A parameter `ref R` or `mut R` is this pointer itself in the parameter struct, and one with `move` its value; 14.14

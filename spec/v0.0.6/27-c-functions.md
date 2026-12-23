@@ -31,7 +31,7 @@ and `Option[i64]`. Rejected (E4035): `extern "level_close" fn close(file: move l
 | --- | --- | --- |
 | `ref T`, `mut T` | `const T *`, `T *` | The address of the place, or for `ref` of a temporary with the value |
 | `ref []T`, `mut []T` | `const T *`, `T *`, and an `int64_t` after it | The address of element 0 and the number of elements |
-| `ref str` | `const uint8_t *` and an `int64_t` after it | The address of the first byte and the number of bytes. No byte 0 follows |
+| `ref str` | `const uint8_t *` and an `int64_t` after it | The address of the first byte and the number of bytes. No byte 0 is added after the last byte |
 | `ref R` | `const struct R *` | The pointer that C gave |
 | `mut R`, `move R` | `struct R *` | The pointer that C gave |
 
