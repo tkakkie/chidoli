@@ -24,6 +24,8 @@ type Body struct {
 	frameCost    int64
 	frameTypes   []*checkedType
 	layouts      []*checkedType
+	layoutSeen   map[*checkedType]bool
+	givenLayouts map[*checkedType]string
 	use          *genericType
 	exits        exitInfo
 }

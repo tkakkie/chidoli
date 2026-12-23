@@ -86,7 +86,7 @@ func (c *checker) checkTypeParameters(fn *ast.Function) {
 }
 
 type genericCallShape struct {
-	result      *checkedType
+	layouts     []*checkedType // Result first, followed by parameters.
 	layoutError string
 }
 
@@ -141,7 +141,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		for _, value := range values {
 			layouts = append(layouts, c.substitute(value.param, args, memo))
 		}
-		use.generic.call = &genericCallShape{result: result, layoutError: c.layoutGivenTypes(layouts)}
+		use.generic.call = &genericCallShape{layouts: layouts, layoutError: c.layoutGivenTypes(layouts)}
 	}
 	shape := use.generic.call
 	if shape.layoutError != "" {
@@ -149,11 +149,13 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		return invalid()
 	}
 	c.nameGeneric(use, n.Callee.Position)
+	c.noteGivenTypes(n.Callee.Position, shape.layouts)
 	c.body.calls[target].use = use
-	if shape.result == nil {
+	result := shape.layouts[0]
+	if result == nil {
 		return expression{typ: unknown}
 	}
-	return expression{typ: shape.result}
+	return expression{typ: result}
 }
 
 // Keep the actual expression facts for C. Only the type compared by inference
@@ -201,30 +203,91 @@ func (c *checker) givenLayouts(at lexer.Position, types ...*checkedType) bool {
 		c.error(at, "E4012", msg, "")
 		return false
 	}
+	c.noteGivenTypes(at, types)
 	return true
 }
 
+func (c *checker) noteGivenTypes(at lexer.Position, types []*checkedType) {
+	if !c.genericBody() {
+		return
+	}
+	for _, t := range types {
+		if t != nil && t.argumentCount() != 0 {
+			c.namedUses = append(c.namedUses, genericUse{owner: c.current, at: at, typ: t, given: true})
+		}
+	}
+}
+
 func (c *checker) layoutGivenTypes(types []*checkedType) string {
-	var message string
-	walkTypeArguments(types, func(t *checkedType) bool {
+	type frame struct {
+		typ  *checkedType
+		next int
+	}
+	if c.givenLayoutErrors == nil {
+		c.givenLayoutErrors = make(map[*checkedType]string)
+	}
+	var stack []frame
+	// Keep the same order as walking the roots on a stack, then visiting
+	// each type before its arguments from left to right.
+	for i := len(types) - 1; i >= 0; i-- {
+		if types[i] == nil {
+			continue
+		}
+		stack = append(stack, frame{types[i], -1})
+		var message string
+		for len(stack) != 0 {
+			last := len(stack) - 1
+			f := &stack[last]
+			t := f.typ
+			cache := c.givenLayoutErrors
+			if t.open {
+				if c.body.givenLayouts == nil {
+					c.body.givenLayouts = make(map[*checkedType]string)
+				}
+				cache = c.body.givenLayouts
+			}
+			if f.next == -1 {
+				if c.givenTypeSteps != nil {
+					(*c.givenTypeSteps)++
+				}
+				if cached, ok := cache[t]; ok {
+					message = cached
+					stack = stack[:last]
+					continue
+				}
+				if t.open {
+					c.body.noteLayout(t)
+				} else {
+					c.layout(t)
+					message = t.layoutError
+				}
+				f.next = 0
+			}
+			if message == "" && f.next < t.argumentCount() {
+				child := t.argument(f.next)
+				f.next++
+				stack = append(stack, frame{child, -1})
+				continue
+			}
+			cache[t] = message
+			stack = stack[:last]
+		}
 		if message != "" {
-			return false
+			return message
 		}
-		if t.open {
-			c.body.noteLayout(t)
-		} else {
-			c.layout(t)
-			message = t.layoutError
-		}
-		return message == ""
-	})
-	return message
+	}
+	return ""
 }
 
 func (b *Body) noteLayout(t *checkedType) {
-	if t != nil && t.open {
-		b.layouts = append(b.layouts, t)
+	if t == nil || !t.open || b.layoutSeen[t] {
+		return
 	}
+	if b.layoutSeen == nil {
+		b.layoutSeen = make(map[*checkedType]bool)
+	}
+	b.layoutSeen[t] = true
+	b.layouts = append(b.layouts, t)
 }
 
 func (c *checker) specializeNames(g *genericType) []*checkedType {

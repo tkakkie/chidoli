@@ -5267,6 +5267,7 @@ v0.0.6/24/type_param_shadows_top_level_e3002.chi
 v0.0.6/24/type_param_union_bad_name_e3004.chi
 v0.0.6/24/type_param_union_duplicate_e3002.chi
 v0.0.6/24/type_params_trailing_comma_e2001.chi
+v0.0.6/24/unused_generic_valid.chi
 v0.0.6/25/map_in_array_e4020.chi
 v0.0.6/27/extern_param_arena_e4020.chi
 v0.0.6/27/extern_param_handle_e4020.chi

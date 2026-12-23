@@ -45,6 +45,7 @@ type genericUse struct {
 	owner ast.Decl
 	at    lexer.Position
 	typ   *checkedType
+	given bool // A type given at this site, counted separately if its owner has no uses.
 }
 
 func (c *checker) declareGeneric(decl ast.Decl, name lexer.Token, syntax ast.Generic) {
@@ -151,7 +152,7 @@ func (c *checker) nameGeneric(t *checkedType, at lexer.Position) *checkedType {
 		owner.named = append(owner.named, t)
 	}
 	if !t.open {
-		c.namedUses = append(c.namedUses, genericUse{c.current, at, t})
+		c.namedUses = append(c.namedUses, genericUse{owner: c.current, at: at, typ: t})
 		if !c.preparing && !t.functionUse() {
 			c.layout(t)
 		}
