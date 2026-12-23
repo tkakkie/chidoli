@@ -3,7 +3,7 @@
 **24.1** Declarations. A function, a struct and a union can have **type parameters**, in brackets after its name; it is
 then **generic**. In its declaration, also in the body of a function, a type parameter is a name of a type. It is written as a
 type name (4.1, **E3004**), in an expression it is in the wrong role (E3005) as the name of a struct is, and it is no predeclared name (2.6; then E3002 alone, as in 4.1), no top-level declaration of the file (4.2) and no other type parameter of
-the declaration (**E3002**, at the type parameter).
+the declaration (**E3002**, at the type parameter). There are at most 64 of them; the 65th is error **E9001** in phase 3 (13.3), as for the parsing limits of 12.6.
 
 Every type parameter of a function stands in the type of one of its parameters, in brackets too; otherwise error **E4031**, at the
 type parameter. One with E3002 binds no name (4.4) and has no E4031. `main` has no type parameters: with them it is E3006 (4.7), and they have no E4031.
@@ -149,8 +149,9 @@ Limits are checked where they are settled:
   Nothing else is checked in phase 7 for these types: the types of their fields and payloads are not checked for 5.6 on their own, as those of a use of the program are.
 - The calls of generic functions are limited too, in every function, whether that is generic, has uses or is called or not. For each generic function and each different list of type arguments that calls settle for it (24.4), the tokens of its head count once: from `fn` to its last token before the `{`,
   as they are written in the declaration, without `NL` as in 12.6. A list can have type parameters of the function around the call in it, and those of two functions are never the same. A list with an unknown type (13.3) in it does not count. All heads of a program together are at most 1,000,000. Otherwise error **E9001** in phase 5,
-  at the name of the function in the first call that exceeds the limit together with all calls before it. The calls are taken in the order of the program, but a call in an argument of another one comes before that one. In this call, and in every later one with a list that is not among those counted, the types of the parameters and
-  of the result are unknown, and a later one has no error for this limit.
+  at the name of the function in the first call that exceeds the limit together with all calls before it. The calls are taken in the order of the program, but a call in an argument of another one comes before that one. The arguments of this call have
+  been checked by then, with their errors, and its result is unknown. From then on, in the order of 24.4, the types of the parameters and of the result of every call of a generic function are unknown, also for the arguments that a call around this one has not
+  begun to check, and whether its list was counted before or not; an argument with this call in it keeps its expected type; so no second call has an error for this limit.
 - Finding the size or the depth of a type can take more types than a limit allows. So in a program that exceeds one, an E4012 for a type with a generic struct or union in it, and an E4019 for a function with a value of such a type, can be left out, as if there were none; E9001 is still due.
 - A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
   column array type, for both, is the first of these in the order of the program: every `soa` that names it without a type parameter, also in a generic declaration, whether that has uses or not; and the origin of every use that gives it by putting a type for a
@@ -165,7 +166,8 @@ With `fn both[A, B](a: ref A, b: ref B) -> Option[Result[[2]A, B]]`, `both(big, 
 Accepted, with `struct Mixed[A, B]` that has the fields `data: [2]A` and `other: B`: `fn length[T](m: ref Mixed[[9000000]u8, T])` that has no uses, with `print(m.data.len)`: `T` stands in the type of `m`, and `m.data` is no place that gives a type. With `let o = Some(copy(m.data))` in it, it is E4012 at `Some`. No use of it is accepted.
 With `struct Two[A, B]` that has only a field `n: u8`, and functions `f1[T](v: ref T)`, `f2[T](v: ref T)` and so on, each with the body `let next: Two[T, T] = Two{n: 0}` and a call of the following one with `next`, the last one with an empty body:
 `f1(b)` with `b: u8` is accepted with eight of them, and with ten it is E9001 at that `f1`, since a use then has more than 4,096 bytes.
-With the same `Two` and `fn both[T](v: ref T) -> Two[T, T]`, whose head has 18 tokens, a function `fn chain[T](a0: ref T)` that has no uses, with the body `let a1 = both(a0)`, `let a2 = both(a1)` and so on: accepted with 55,555 such lines (999,990 tokens), and with one more it is E9001 at the `both` of the last one, in phase 5.
+With the same `Two` and `fn both[T](v: ref T) -> Two[T, T]`, whose head has 18 tokens, a function `fn chain[T](a0: ref T)` that has no uses, with the body `let a1 = both(a0)`, `let a2 = both(a1)` and so on: accepted with 55,555 such lines (999,990 tokens), and with one more it is E9001 at the `both` of the last one, in phase 5. In a function
+after this `chain`, `let y: i32 = both(b)` with `b: u8` has no E4001 then.
 Rejected, with `union S0[T]` that has the cases `A(S1[[1]T])` and `B(S1[[0]T])`, `S1` with the same cases of `S2`, and so on to `S39`, and `struct S40[T]` that has only a field `n: u8`: `struct Un[T]`, which nothing uses, with the field `h: Handle[S0[u8]]` (E9001 at that `S0`).
 Accepted, with `struct Box[T]` that has only a field `h: Handle[[2]T]`: the same `Un[T]` with the field `b: Handle[Box[[9000000]u8]]`. In a struct that is not generic, it is E4012 at `Box`, in phase 7.
 

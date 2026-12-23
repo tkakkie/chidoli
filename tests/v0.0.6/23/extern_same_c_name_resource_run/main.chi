@@ -1,0 +1,11 @@
+// rule: 23.10, 23.9, 27.1
+// expect: run
+// stdout:
+// ok
+// end
+import a
+import b
+
+fn main() {
+    print("ok")
+}
