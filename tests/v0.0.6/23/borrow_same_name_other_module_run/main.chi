@@ -1,0 +1,16 @@
+// rule: 23.9, 23.4, 8.7
+// expect: run
+// stdout:
+// 15
+// end
+import score
+
+fn bump(x: mut i64, delta: i64) {
+    x += delta
+}
+
+fn main() {
+    var limit: i64 = 10
+    bump(mut limit, score.limit)
+    print(limit)
+}
