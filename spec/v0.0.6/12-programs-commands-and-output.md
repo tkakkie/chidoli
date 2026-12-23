@@ -245,7 +245,7 @@ Accepted: `chidoli run game.chi --link draw.c --link libraylib.a`. Usage errors:
 Apart from the time it takes, a build that uses a stored result cannot be told from one that does not: the diagnostics,
 every output, `--emit-c` included, the exit code and the program are the same.
 
-- Section 13 is checked, and the C made, every time. Only the C compiler, the linker and the check of frames (14.7) can be
+- Section 13 is checked, and the C made, every time. Only the C compiler, the linker and the check of frames (11.8) can be
   left out, and only a build that ends with exit code 0 stores a result.
 - A result is used only if everything that it depends on is the same as when it was made: the C; the version of Chidoli; the
   options; the target; the system and its version; the C compiler, the linker and the other programs that they run; the variables of the

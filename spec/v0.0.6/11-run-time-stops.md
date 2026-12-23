@@ -88,14 +88,8 @@ calls `down(1000000)` instead: 220,028 calls fit (67,108,804 bytes); the
 
 **11.4** Because of 11.3, exactly where a deep recursion stops is the same in
 every conforming implementation, which reaches the budget before its real
-stack runs out (14.7). There is no tail-call elimination: every call
+stack runs out (11.8). There is no tail-call elimination: every call
 counts, also one that the C compiler inlines: the check and the counting of 11.3 stay in the C.
-
-The real stack is enough for this reason. At each moment, each C frame of a Chidoli function belongs to one call that has not returned, and no such call has two frames.
-A call that is inlined has none: what it needs is in the frame around it. Each frame, with what is inlined in it, is checked against the cost of its own function alone (14.7),
-so it takes at most four times what its call has added to `used`. The sum of these costs never exceeds the budget, so the sum of the frames never exceeds four times
-the budget. A piece that the C compiler takes out of a function under a longer name would be a second frame of the same call. GCC makes none that returns and is called (`-fno-partial-inlining`, 14.9); the others only
-end the program: they call no Chidoli function, so at most one is on the stack, above all other frames, in the 8 MiB that 14.7 leaves.
 
 **11.5** A function whose own cost exceeds the budget can never run and is
 error **E4019**.
@@ -125,3 +119,20 @@ any later use of its memory, the
 program ends at once with exit code **104** and writes nothing more. A system that
 ends the program itself instead is outside this specification. Both
 depend on the machine and are outside the agreement of 12.5.
+
+**11.8** The check of the frames, which the compiler makes in every build with the sizes that the C compiler reports (`-fstack-usage`).
+
+1. The reports of a Chidoli function `f` are those with its name in C, and those with this name followed by a `.` and more, which are copies and pieces that the C compiler makes. `f` **passes**
+   if there is a report with its name, each of its reports is `static` or `dynamic,bounded` (a maximum), and the sum of their sizes, each with 16 bytes added, is at most 4 × `cost(f)`. The 16 bytes cover
+   what a call uses outside the reported frame, such as the return address on x86-64, with 16-byte alignment.
+2. Every other report is one of the runtime, of the functions of 19.2 or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
+3. The C is compiled at most three times, with the same flags. If a Chidoli function does not pass the first time, all of them are marked `__attribute__((noinline))`. If one does not pass then, each one that did
+   not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC). If one still does not pass, the build fails. The other functions keep their marks throughout, and
+   `--emit-c` writes the C of the first time.
+
+A build that fails here exits with code 3, an internal error. That is a compiler bug, never a conforming result for a program within the limits of 12.6. The C of `--link` is no part of this check.
+
+So the budget is always reached before the real stack ends. At each moment, every frame of a report of 1 belongs to a call that has not returned and whose cost is in `used`: a call that is inlined has no
+frame of its own, and what it needs is in the reported frame around it. The frames of one call, several if the C compiler has taken pieces out of the function, are together at most the sum in 1, since a frame that comes again belongs to another call.
+So all these frames together take at most four times `used`, and that is at most four times the budget, 256 MiB. The runtime, the C library and external functions have the 8 MiB of 14.7 beside it. A function that is merged with
+an equal one would be measured with the wrong cost; the flags of 14.9 prevent that, and it would have no report of its own.

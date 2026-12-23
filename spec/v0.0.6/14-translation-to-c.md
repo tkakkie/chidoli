@@ -132,19 +132,8 @@ examples of 11.3 (one accepted, one stopping with R0401) apply.
 The real C stack is bounded by a check the build enforces, so the budget is
 always reached first (11.4):
 
-- Each Chidoli function is emitted as one C function, which the C compiler may inline. It runs with `-fstack-usage`;
-  the compiler checks the frame size reported for each such function and each
-  copy or piece of it under a longer name. A frame
-  fails the check if its size plus 16 bytes is larger than four times the
-  function's frame cost (11.3), or if it is neither `static` nor
-  `dynamic,bounded` (a maximum). If a frame fails, the C is compiled again with the same flags and with each function marked
-  `__attribute__((noinline))`; if one fails then too, once more, with each function that then has such a frame also marked not
-  to be optimized (`optnone` for Clang, `optimize("O0")` for GCC). `--emit-c` writes the C without all these marks. If a frame
-  still fails, the build fails (exit code 3, an internal error), which is a compiler bug,
-  never a conforming result for a program within the limits of 12.6. The 16
-  bytes cover what a call uses outside the reported frame, such as the
-  return address on x86-64, with 16-byte alignment.
-- So at each moment the frames of Chidoli functions take at most four times the budget, 256 MiB, return addresses included (11.4).
+- Each Chidoli function is emitted as one C function, marked `__attribute__((used))`, which the C compiler may inline into other Chidoli functions. `chdu_main` is
+  always `noinline`, so no Chidoli function is inlined into the runtime. The compiler checks the frames as 11.8 says.
 - A Chidoli function with parameters takes one C parameter: a pointer to a
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
@@ -213,7 +202,7 @@ is added for the linker, except with AddressSanitizer.
 On Linux,
 `-fstack-clash-protection` is added. The C compiler of macOS ignores it.
 
-GCC also gets `-fno-partial-inlining` (11.4).
+GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, so that it neither splits functions nor merges equal ones (11.8).
 
 No fast-math flags are ever used.
 

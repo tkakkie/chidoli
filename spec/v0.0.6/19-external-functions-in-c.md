@@ -15,8 +15,8 @@ library declares with other types, defines as a macro or that is a keyword cause
 **19.2** Calls. The arguments are evaluated into temporaries (14.6), which are members of a struct as in 14.7, and a `static` `noinline` C function
 made for `f` is called with its address, as a pointer to a `const` struct. It calls `chdx_f` with the members and returns its result. Without parameters there is no struct, and that function takes `void`. So the frame of a Chidoli function holds no
 arguments of a C call, whose size the C calling convention sets. There is no check of the
-stack budget, and the C of `--link` is not part of the check of frames (14.7). The functions made here are: each may have at most 16 KiB, which 127 parameters (12.6) never
-need, and none gets the mark of 14.7 against optimization. Only one of them runs at a time, on the 1 MiB that 10.9 leaves of the 8 MiB of 14.7.
+stack budget, and the C of `--link` is not part of the check of frames (11.8). The functions made here are: each may have at most 16 KiB, which 127 parameters (12.6) never
+need, and none gets the mark of 11.8 against optimization. Only one of them runs at a time, on the 1 MiB that 10.9 leaves of the 8 MiB of 14.7.
 
 **19.3** Every declared external function is looked for, called or not (10.9): a `static` object marked `__attribute__((used))` holds the address of each, so
 the C compiler cannot drop any. This finds out only whether the symbol exists; that it is a function with the right types is for the C code to keep (10.9).
