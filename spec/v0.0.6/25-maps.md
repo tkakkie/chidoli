@@ -18,8 +18,8 @@ Rejected: `Map[f32, i64]` and `Map[str, i64]` (E4020 at the key type), `Map[u8, 
 **25.2** Rows. A map `m` has two fields, `keys` and `values`; any other, `len` included, is E4005. `m.keys[i]` is the key of row `i`, of
 type `K`, and `m.values[i]` its value, of type `V`. What this specification says of the rows `b.rows` of a pool holds for both, as for a `Pool[K]` and a `Pool[V]`, with E4029 at `keys` or
 `values`: they are written with an index (6.12), with `.len`, which is the number of entries, or as the whole argument for a slice parameter (6.20). For
-loops see 25.5. The keys cannot be changed: a target or a `mut` argument that begins with `m.keys` is error **E5003**, also if `m` is a `var`; one with
-`m.keys.len` or `m.values.len` is E5008 alone (3.7, 3.14).
+loops see 25.5. The keys cannot be changed: a target or a `mut` argument that begins with `m.keys` is error **E5003**, whatever `m` is; but one with
+`m.keys.len` or `m.values.len` is E5008 alone (3.7, 3.14), `m.keys` itself as a target is E4029 alone, and a `mut` for a parameter that is not `mut` is E4021 alone (6.20).
 
 Accepted, with `m: mut Map[u8, i64]`, `fn total(xs: ref []i64) -> i64`, `fn double(xs: mut []i64)` and `fn fill(xs: mut []u8)`: `m.values[0] += 1`,
 `print(total(m.values))`, `double(mut m.values)`, `for i in 0..m.keys.len {`.
@@ -87,7 +87,7 @@ Accepted: the program of 25.3 with `arena a(64) {` (the table takes bytes 0 to 3
 A capacity of 0 takes no bytes for entries, but all the rounding is done: `alloc_map(mut a, 0)` with a `used` of 1 and the type `Map[u8, i64]` sets it to 8, and stops
 with R0503 in an arena of 7 bytes. Stops with R0501: `alloc_map(mut a, -1)`.
 
-**25.5** Borrows. In 8.7, `keys` and `values` are field steps, and in `m.keys.len` the place is `m.keys`. So `mix(mut m.values, m.keys)` with `fn mix(to: mut []i64, from: ref []u8)` is accepted, and
+**25.5** Borrows. In 8.7, `keys` and `values` are field steps, in `m.keys.len` the place is `m.keys`, and in `m.values.len` it is `m.values`, as 8.7 has it for the rows of a pool. So `mix(mut m.values, m.keys)` with `fn mix(to: mut []i64, from: ref []u8)` is accepted, and
 `let old = put(mut m, m.keys[0], 1)` is E5009.
 
 A range `for` whose end reads `m.keys.len` or `m.values.len` for a place `m` of a map type **holds the rows** of `m` in its whole body, as in
@@ -101,7 +101,7 @@ Rejected (E5011), in that body after `let k = m.keys[i]`: `let old = put(mut m, 
 **25.6** Translation to C. `Map[K, V]` is
 `typedef struct { uint32_t *table; K *keys; V *values; int64_t len; int64_t cap; } chd_map_<k>;`, one typedef for each pair of types, with the
 `_Static_assert` of 14.3 for the size 40 and the alignment 8. `alloc_map` is checked as 20.4 checks `alloc_pool`, so that nothing overflows: `n` is compared with
-`a->cap / 8` before `b` is computed. The table is set to 0 and finds the row of a key: how is left to the compiler, but it depends on nothing but the keys and
+`a->cap / 8` before `b` is computed. The table, if it has a place, is set to 0 and finds the row of a key: how is left to the compiler, but it depends on nothing but the keys and
 the calls, so two runs do the same, and it takes no other memory. Half of its places or more are always free. After `clear` no key is found, and after `remove` the
 entry that moved is found in its new row.
 
@@ -121,5 +121,5 @@ The examples of 25.3 to 25.5 apply to this translation.
 | A key type that cannot be one | E4020 | A key is an integer, a `bool`, a handle, or a distinct type of an integer or a `bool`. |
 | A map copied | E6003 | Pass it with `ref` or `mut`. |
 | A map without an initializer | E4022 | Write `var m: Map[K, V] = alloc_map(mut a, n)`. |
-| `m.len` | E4005 | The number of entries is `m.keys.len`. |
+| `.len` on a map | E4005 | The number of entries is `m.keys.len`. |
 | The map of a loop changed in its body | E5011 | Collect the keys in a list first, or end the loop with a number read before it. |
