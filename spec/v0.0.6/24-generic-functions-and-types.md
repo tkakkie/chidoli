@@ -3,7 +3,7 @@
 **24.1** Declarations. A function, a struct and a union can have **type parameters**, in brackets after its name; it is
 then **generic**. In its declaration, also in the body of a function, a type parameter is a name of a type. It is written as a
 type name (4.1, **E3004**), in an expression it is in the wrong role (E3005) as the name of a struct is, and it is no predeclared name (2.6; then E3002 alone, as in 4.1), no top-level declaration of the file (4.2) and no other type parameter of
-the declaration (**E3002**, at the type parameter). There are at most 64 of them, a parsing limit as those of 12.6: **E9001** at the 65th.
+the declaration (**E3002**, at the type parameter). There are at most 64 of them; the 65th is error **E9001** in phase 3 (13.3), as for the parsing limits of 12.6.
 
 Every type parameter of a function stands in the type of one of its parameters, in brackets too; otherwise error **E4031**, at the
 type parameter. One with E3002 binds no name (4.4) and has no E4031. `main` has no type parameters: with them it is E3006 (4.7), and they have no E4031.
@@ -150,8 +150,8 @@ Limits are checked where they are settled:
 - The calls of generic functions are limited too, in every function, whether that is generic, has uses or is called or not. For each generic function and each different list of type arguments that calls settle for it (24.4), the tokens of its head count once: from `fn` to its last token before the `{`,
   as they are written in the declaration, without `NL` as in 12.6. A list can have type parameters of the function around the call in it, and those of two functions are never the same. A list with an unknown type (13.3) in it does not count. All heads of a program together are at most 1,000,000. Otherwise error **E9001** in phase 5,
   at the name of the function in the first call that exceeds the limit together with all calls before it. The calls are taken in the order of the program, but a call in an argument of another one comes before that one. The arguments of this call have
-  been checked by then, with their errors, and its result is unknown. From then on, in the order of 24.4, the types of the parameters and of the result of every call of a generic function are unknown, also for the arguments that a call around this one still has
-  to check, and whether its list was counted before or not; so no second call has an error for this limit.
+  been checked by then, with their errors, and its result is unknown. From then on, in the order of 24.4, the types of the parameters and of the result of every call of a generic function are unknown, also for the arguments that a call around this one has not
+  begun to check, and whether its list was counted before or not; an argument with this call in it keeps its expected type; so no second call has an error for this limit.
 - Finding the size or the depth of a type can take more types than a limit allows. So in a program that exceeds one, an E4012 for a type with a generic struct or union in it, and an E4019 for a function with a value of such a type, can be left out, as if there were none; E9001 is still due.
 - A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
   column array type, for both, is the first of these in the order of the program: every `soa` that names it without a type parameter, also in a generic declaration, whether that has uses or not; and the origin of every use that gives it by putting a type for a
