@@ -1360,7 +1360,7 @@ fn main() {
 			},
 			stdout: "404\n3\n0\n3\n",
 		},
-		// 26.1, 27.1 (E4035): Option and Result of a resource through an imported module.
+		// 26.1, 27.1: Option and Result of a resource through an imported module.
 		{
 			name: "imported_module",
 			rule: "26.1, 27.1",
