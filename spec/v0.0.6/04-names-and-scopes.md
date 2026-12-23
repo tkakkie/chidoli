@@ -76,7 +76,7 @@ fn main() {
 ```
 
 **4.4** No redeclaration. A local name cannot equal any name visible at its
-declaration: another local, a parameter, a top-level declaration, a module name, or a
+declaration: another local, a parameter, a type parameter of the function (24.1), a top-level declaration, a module name, or a
 predeclared name (2.6). Violations are error **E3002**. A declaration with
 E3002, here or at the top level (2.6, 4.2), binds no name: the name keeps referring to what was visible
 before, so after `let print = 1`, `print(2)` is the built-in and the only
