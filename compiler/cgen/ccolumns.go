@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
@@ -123,7 +124,7 @@ func (g *generator) swizzleColumns(at lexer.Position, p cPlace, t check.Type, sw
 	result := cLvalue(g.storage(at, t, ""))
 	for i := range len(swizzle) {
 		out, _ := g.program.Field(t, i)
-		component := g.columnMember(p, g.program.FieldIndex(p.sequence.Elem(), swizzle[i:i+1]))
+		component := g.columnMember(p, strings.IndexByte("xyzw", swizzle[i]))
 		g.emit(at, "%s", result.member(out).store(component.load()))
 	}
 	return result.load()

@@ -4,8 +4,6 @@ import (
 	_ "embed"
 	"fmt"
 	"strings"
-
-	"github.com/tkakkie/chidoli/compiler/ast"
 )
 
 //go:embed runtime/preamble.c
@@ -72,7 +70,7 @@ func (g *generator) runtime() (string, string) {
 		main = cTraceMain
 		if g.Replay {
 			mode, begin = cReplay, cReplayBegin
-			at := g.program.Decl("main").(*ast.Function).Name.Position
+			at := g.program.Main().Name.Position
 			position := fmt.Sprintf("%d, %d", at.Line, at.Column)
 			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position)
 		} else {

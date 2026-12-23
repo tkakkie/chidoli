@@ -16,6 +16,7 @@ type expression struct {
 	local         *local
 	stringElement bool
 	swizzle       string
+	member        int
 	op            *operation
 }
 

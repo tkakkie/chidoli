@@ -179,7 +179,9 @@ func (p *parser) program() *ast.Program {
 func (p *parser) function() *ast.Function {
 	fn := &ast.Function{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
 	fn.Params, fn.Result = p.signature(false)
+	fn.ExprStart = p.exprCount
 	fn.Body = p.block(false)
+	fn.ExprEnd = p.exprCount
 	return fn
 }
 
@@ -317,8 +319,14 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
+	// Keep the current grammar's bracket requirements here. In particular,
+	// an unexpected bracket after an ordinary name belongs to the enclosing
+	// production's diagnostic, which can supply context-specific help.
+	arity := 1
 	switch name.Text {
-	case ast.ListName, ast.OptionName, ast.ResultName, ast.PoolName, ast.HandleName:
+	case ast.ResultName:
+		arity = 2
+	case ast.ListName, ast.OptionName, ast.PoolName, ast.HandleName:
 	default:
 		*tail = &ast.NamedType{At: at, Name: name}
 		return root
@@ -330,21 +338,15 @@ func (p *parser) parseType(inside bool) ast.Type {
 		p.expectedWithHelp("expected [ after "+name.Text, helpType)
 	}
 	p.mark(p.next-1, TightBefore)
-	elem := p.parseType(true)
-	switch name.Text {
-	case ast.ListName:
-		*tail = &ast.ListType{At: at, Elem: elem}
-	case ast.OptionName:
-		*tail = &ast.OptionType{At: at, Elem: elem}
-	case ast.ResultName:
-		p.expectInside(",")
-		*tail = &ast.ResultType{At: at, Elem: elem, Error: p.parseType(true)}
-	case ast.PoolName, ast.HandleName:
-		*tail = &ast.PoolSyntaxType{At: at, Name: name, Elem: elem}
-	default:
-		panic("unexpected bracketed type")
+	args := make([]ast.Type, arity)
+	for i := range args {
+		if i != 0 {
+			p.expectInside(",")
+		}
+		args[i] = p.parseType(true)
 	}
 	p.expectInside("]")
+	*tail = &ast.AppliedType{At: at, Name: name, Args: args}
 	return root
 }
 

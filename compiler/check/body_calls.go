@@ -52,6 +52,14 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		c.uncheckedArguments(n)
 		return invalid()
 	}
+	info := c.body.expression(n)
+	target := CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
+	if info.index == 0 {
+		c.body.calls = append(c.body.calls, target)
+		info.index = uint32(len(c.body.calls))
+	} else {
+		c.body.calls[info.index-1] = target
+	}
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
 	if statement && !noResult {
@@ -69,13 +77,17 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		if !c.arity(n, len(fn.Params)) {
 			return invalid()
 		}
+		types := c.types
+		if body := c.bodies[fn]; body != nil {
+			types = body.types
+		}
 		t := unknown
 		if fn.Result != nil {
-			t = c.resolveIn(fn.Result, resultType).valueContext()
+			t = types[fn.Result].valueContext()
 		}
 		for i, node := range n.Args {
 			param := fn.Params[i]
-			want := c.resolveParam(param).valueContext()
+			want := types[param.Type].valueContext()
 			var arg expression
 			if param.Mode.Kind == "" {
 				arg = c.unmarkedArgument(node, want, true)

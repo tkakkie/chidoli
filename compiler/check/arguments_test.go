@@ -62,7 +62,7 @@ fn probe(b: mut Pool[i64], view: mut []i64) {
 			var codes []string
 			c := newChecker(tree, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
 			c.declare(tree)
-			c.bodyInfo = newBodyInfo(tree)
+			c.sizeDeclarations(tree)
 			c.checkBodies(tree)
 			if !slices.Equal(codes, tc.codes) {
 				t.Fatalf("got %v, want %v", codes, tc.codes)

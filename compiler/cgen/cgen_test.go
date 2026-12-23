@@ -21,6 +21,32 @@ func Translate(program *ast.Program, path string, virtualClock bool, out io.Writ
 	return Recording{}.Translate(program, path, virtualClock, out)
 }
 
+func TestHandleSignatureDoesNotEmitPayloadTypedefs(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		signature string
+	}{
+		{"parameter", "fn keep(h: Handle[[3]i64]) {}"},
+		{"result", "fn keep() -> Handle[Option[[5]Row]] {\n    return zeroed()\n}"},
+		{"columns", "fn keep(h: Handle[soa [5]Row]) {}"},
+		{"option", "fn keep(h: Option[Handle[[3]i64]]) {}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := "struct Row {\n    value: i64\n}\n\n" + tc.signature +
+				"\n\nfn main() {\n    let a: [2]u8 = [1, 2]\n    print(a.len)\n}\n"
+			var out strings.Builder
+			if _, diagnostic, err := Translate(parse(t, source), "signature.chi", false, &out); diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+			const want = "typedef struct { uint8_t e[2]; } chd_arr_0;"
+			c := out.String()
+			if !strings.Contains(c, want) || strings.Contains(c, "chd_arr_1") || strings.Contains(c, "chd_soa_") {
+				t.Errorf("expected only the body array typedef %q", want)
+			}
+		})
+	}
+}
+
 func TestCStaticConstantTable(t *testing.T) {
 	const source = `let table: [16]i32 = filled(7)
 let larger: [17]i32 = filled(8)

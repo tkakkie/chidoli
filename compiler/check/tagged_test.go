@@ -13,7 +13,7 @@ func checkedV003(t *testing.T, source string) *checker {
 	t.Helper()
 	tree := parse(t, source)
 	c, d := analyze(tree)
-	if c.bodyInfo == nil || d != nil {
+	if d != nil {
 		t.Fatalf("expected completed checks, got %+v", d)
 	}
 	return c
@@ -66,7 +66,7 @@ fn main() {
 		}
 	}
 	local := c.names["main"].(*ast.Function).Body.Stmts[0].(*ast.Binding)
-	if c.bodyInfo.bindings[local].typ != g("success").typ {
+	if c.Body(c.names["main"].(*ast.Function)).bindings[local].typ != g("success").typ {
 		t.Error("ok_or did not reuse the written Result type")
 	}
 	if g("total").value.integer.Int64() != 10 || !g("same").value.boolean || g("rounded").value.float != 16777216 {
@@ -260,7 +260,7 @@ func TestMutNone(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			source, at := marked(t, tt.head+"fn main() {\n    "+tt.statement+"\n}\n")
-			_, d := analyzeAll(parse(t, source), nil)
+			_, d := analyzeAll(parse(t, source))
 			if d == nil || d.Code != tt.code || d.Position != at || len(d.Rest) != 0 || d.More != 0 {
 				t.Fatalf("got %+v, want only %s at %v", d, tt.code, at)
 			}
@@ -335,7 +335,7 @@ func TestImmutabilityWithUnknownTypeOrLength(t *testing.T) {
 			if strings.Contains(source, "@") {
 				source, second = marked(t, source)
 			}
-			_, d := analyzeAll(parse(t, source), nil)
+			_, d := analyzeAll(parse(t, source))
 			if d == nil || d.Code != "E3001" || d.Position != first || d.More != 0 {
 				t.Fatalf("got %+v, want E3001 at %v first", d, first)
 			}
@@ -361,7 +361,7 @@ fn main() {
     let v: Result[u8, Bad] = Err(None)
 }
 `
-	_, d := analyzeAll(parse(t, source), nil)
+	_, d := analyzeAll(parse(t, source))
 	if d == nil || d.Code != "E3001" || len(d.Rest) != 0 || d.More != 0 {
 		t.Errorf("got %+v, want only E3001 for the field type", d)
 	}
