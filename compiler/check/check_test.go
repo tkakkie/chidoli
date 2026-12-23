@@ -35,11 +35,7 @@ func TestPoolNamesArePredeclared(t *testing.T) {
 }
 
 func analyze(program *ast.Program) (*checker, *lexer.Diagnostic) {
-	return analyzeProgram(program, nil)
-}
-
-func analyzeProgram(program *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *lexer.Diagnostic) {
-	c, ds := analyzeAll(program, copies)
+	c, ds := analyzeAll(program)
 	if ds != nil {
 		return c, &ds.Diagnostic
 	}
@@ -67,11 +63,11 @@ struct Sized {
 fn main() {}
 `
 	at := lexer.Position{Line: 3, Column: 12}
-	copies := make(map[lexer.Position]*checkedType)
-	_, diagnostic := analyzeProgram(parse(t, source), copies)
+	c, diagnostic := analyze(parse(t, source))
 	if diagnostic == nil || diagnostic.Code != "E4010" || diagnostic.Position != at {
 		t.Fatalf("got diagnostic %+v, want E4010 at %+v", diagnostic, at)
 	}
+	copies := c.declarationCopies
 	if typ := copies[at]; len(copies) != 1 || typ == nil || typ.size != 8 {
 		t.Fatalf("got copies %v, want one 8-byte copy at %+v", copies, at)
 	}

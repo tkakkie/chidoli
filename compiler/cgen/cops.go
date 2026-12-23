@@ -572,9 +572,9 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	// exhaustiveness: omit *Binding *Struct *Union
 	switch d := target.Decl.(type) {
 	case *ast.Function:
-		return g.userCall(d.Name.Text, d.Params, t, at, n.Args, false)
+		return g.userCall(d.Name.Text, d.Params, g.program.Body(d).Resolve, t, at, n.Args, false)
 	case *ast.Extern:
-		return g.userCall(d.Name.Text, d.Params, t, at, n.Args, true)
+		return g.userCall(d.Name.Text, d.Params, g.program.Resolve, t, at, n.Args, true)
 	case nil, *ast.Distinct:
 		// Builtin or conversion.
 	default:
@@ -816,7 +816,7 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 // structs after the first calls to bound the cost of compiling long bodies.
 const dedicatedParameterCalls = 64
 
-func (g *generator) userCall(name string, parameters []ast.Member, t checker.Type, at lexer.Position, args []ast.Argument, external bool) string {
+func (g *generator) userCall(name string, parameters []ast.Member, resolve func(ast.Type) checker.Type, t checker.Type, at lexer.Position, args []ast.Argument, external bool) string {
 	g.calls++
 	g.userCalls++
 	// Decide before recursing into arguments, which count as calls too.
@@ -837,7 +837,7 @@ func (g *generator) userCall(name string, parameters []ast.Member, t checker.Typ
 			if param.Mode.Kind == "" {
 				value = g.operand(a.Value, true)
 			} else {
-				value = g.borrow(a.Value, param.Mode.Kind, g.program.Resolve(param.Type))
+				value = g.borrow(a.Value, param.Mode.Kind, resolve(param.Type))
 			}
 			if shared && i == 0 {
 				// The struct is live from its first store through the call.

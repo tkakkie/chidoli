@@ -123,6 +123,7 @@ func (p *Program) Body(f *ast.Function) *Body { return p.bodies[f] }
 func (p *Program) CompositeCount() int        { return len(p.compositeTypes) }
 func (p *Program) Composite(i int) Type       { return Type{p.compositeTypes[i]} }
 func (b *Body) FrameCost() int64              { return b.frameCost }
+func (b *Body) Resolve(t ast.Type) Type       { return Type{b.types[t]} }
 func (b *Body) Exits() (hasDefer, propagates bool) {
 	return b.exits.hasDefer, b.exits.propagates
 }
@@ -140,13 +141,21 @@ type CallTarget struct {
 	Conversion Type
 }
 
-func (b *Body) Call(node *ast.Call) CallTarget { return b.calls[node] }
+func (b *Body) Call(node *ast.Call) CallTarget {
+	if index := b.expression(node).call; index != 0 {
+		return b.calls[index-1]
+	}
+	return CallTarget{}
+}
 
 // Name returns the declaration token and, for a global, its binding.
 // None has no declaration token.
 func (b *Body) Name(node *ast.Name) (lexer.Token, *ast.Binding) {
-	name := b.names[node]
-	return name.token, name.global
+	info := b.expression(node)
+	if info.name != nil {
+		return *info.name, info.global
+	}
+	return lexer.Token{}, nil
 }
 
 type PlaceKind uint8

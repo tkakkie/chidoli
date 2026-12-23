@@ -105,7 +105,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			pass = g.functionBody(fn, buffered, pass, nil)
 			overflow := buffered.Flush() != nil
 			g.emitColumnHelpers(costs)
-			g.emit(fn.Position(), "%s {", g.signature(fn))
+			g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result)))
 			g.endLine()
 			if pass.peak.mut != 0 {
 				g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
@@ -810,32 +810,33 @@ func StackRetryDefinition(line string) (string, string) {
 	return head[strings.LastIndexByte(head, ' ')+1:], line
 }
 
-func (g *generator) signature(fn *ast.Function) string {
+func (g *generator) signature(fn *ast.Function, result check.Type) string {
 	params := "void"
 	if len(fn.Params) != 0 {
 		params = "const " + paramsType(fn.Name.Text) + " *chd_args"
 	}
-	return fmt.Sprintf(noinlinePrefix+"%s %s(%s)", g.cType(g.program.Resolve(fn.Result)), user(fn.Name.Text), params)
+	return fmt.Sprintf(noinlinePrefix+"%s %s(%s)", g.cType(result), user(fn.Name.Text), params)
 }
 
-func (g *generator) parameterStruct(fn *ast.Function) {
+func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type) {
 	if len(fn.Params) != 0 {
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
-			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, g.program.Resolve(p.Type)), user(p.Name.Text))
+			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, resolve(p.Type)), user(p.Name.Text))
 		}
 		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn.Name.Text))
 	}
 }
 
 func (g *generator) functionDecl(fn *ast.Function) {
-	g.parameterStruct(fn)
-	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn.Name.Text), g.program.Body(fn).FrameCost(), g.signature(fn))
+	body := g.program.Body(fn)
+	g.parameterStruct(fn, body.Resolve)
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn.Name.Text), body.FrameCost(), g.signature(fn, body.Resolve(fn.Result)))
 }
 
 func (g *generator) externalDecl(e *ast.Extern) {
 	fn := e.Head()
-	g.parameterStruct(fn)
+	g.parameterStruct(fn, g.program.Resolve)
 	types, args := []string{}, []string{}
 	for _, p := range fn.Params {
 		types = append(types, g.cType(g.program.Resolve(p.Type)))
@@ -844,7 +845,8 @@ func (g *generator) externalDecl(e *ast.Extern) {
 	if len(types) == 0 {
 		types = append(types, "void")
 	}
-	result, params := g.cType(g.program.Resolve(fn.Result)), strings.Join(types, ", ")
+	resultType := g.program.Resolve(fn.Result)
+	result, params := g.cType(resultType), strings.Join(types, ", ")
 	symbol := string(e.Symbol.Value)
 	out := &g.declarations
 	if !g.Replay {
@@ -859,7 +861,7 @@ func (g *generator) externalDecl(e *ast.Extern) {
 	if fn.Result != nil {
 		ret = "return "
 	}
-	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn), ret, symbol, strings.Join(args, ", "))
+	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn, resultType), ret, symbol, strings.Join(args, ", "))
 }
 
 // Keep generated C within a fixed memory budget even for a single huge
@@ -902,7 +904,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		g.emit(fn.Position(), "int %s;", g.destination)
 	}
 	if fn.Result != nil && (hasDefer || propagates) {
-		g.returnValue = g.storage(fn.Position(), g.program.Resolve(fn.Result), "")
+		g.returnValue = g.storage(fn.Position(), g.body.Resolve(fn.Result), "")
 	}
 	g.blockCode(fn.Body, "")
 	if fn.Result != nil {
@@ -922,7 +924,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 	}
 	copied := false
 	for _, p := range fn.Params {
-		t, name := g.program.Resolve(p.Type), user(p.Name.Text)
+		t, name := g.body.Resolve(p.Type), user(p.Name.Text)
 		member := "chd_args->" + name
 		// exhaustiveness: omit DistinctKind
 		switch t.Underlying().Kind() {

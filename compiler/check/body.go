@@ -6,7 +6,7 @@ import (
 )
 
 type local struct {
-	name       lexer.Token
+	name       *lexer.Token
 	typ        *checkedType
 	binding    *ast.Binding // nil for a parameter, range counter, payload or arena
 	mutable    bool
@@ -22,19 +22,19 @@ func (c *checker) checkBodies(program *ast.Program) {
 			continue
 		}
 		c.current = fn
-		c.body = newBody(fn)
-		c.bodies[fn] = c.body
+		c.body = c.bodies[fn]
 		c.missingHelp = nil
 		c.locals = make(map[string]*local)
 		c.nextBindingID = 0
-		for _, param := range fn.Params {
+		for i := range fn.Params {
+			param := &fn.Params[i]
 			c.locals[param.Name.Text] = &local{
-				name: param.Name,
-				typ:  c.resolveParam(param).valueContext(), mutable: param.Mode.Kind == "mut",
+				name: &param.Name,
+				typ:  c.body.types[param.Type].valueContext(), mutable: param.Mode.Kind == "mut",
 				indirect: param.Mode.Kind != "",
 			}
 		}
-		c.result = c.resolveIn(fn.Result, resultType).valueContext()
+		c.result = c.body.types[fn.Result].valueContext()
 		c.block(fn.Body)
 		if d := c.problems[fn]; d.Code == "E4026" && c.limitHelp > 0 {
 			d.Help = c.missingHelp()
@@ -48,15 +48,15 @@ func (c *checker) checkBodies(program *ast.Program) {
 	}
 }
 
-func (c *checker) declareLocal(name lexer.Token, typ *checkedType, binding *ast.Binding) {
+func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast.Binding) {
 	if c.locals[name.Text] != nil || c.names[name.Text] != nil || predeclared(name.Text) {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		if !predeclared(name.Text) {
-			c.naming(name, false)
+			c.naming(*name, false)
 		}
 		return
 	}
-	c.naming(name, false)
+	c.naming(*name, false)
 	mutable := typ.kind == arenaKind
 	if binding != nil {
 		mutable = binding.Keyword == "var"
@@ -113,7 +113,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			}
 			c.error(n.Name.Position, "E4022", "declaration requires an initializer", help)
 		}
-		c.declareLocal(n.Name, t, n)
+		c.declareLocal(&n.Name, t, n)
 		c.body.bindings[n] = bodyBinding{typ: t, id: c.nextBindingID}
 		c.nextBindingID++
 	case *ast.Assign:
@@ -167,7 +167,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 	case *ast.Arena:
 		c.expr(n.Capacity, primitives["i64"])
 		mark := len(c.localNames)
-		c.declareLocal(n.Name, arenaType, nil)
+		c.declareLocal(&n.Name, arenaType, nil)
 		c.block(n.Body)
 		c.leaveScope(mark)
 	default:

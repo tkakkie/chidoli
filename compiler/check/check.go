@@ -163,7 +163,7 @@ type Program struct {
 
 // AnalyzeForTranslation completes type interning before returning the facts.
 func AnalyzeForTranslation(program *ast.Program) (Program, *Diagnostics) {
-	c, diagnostic := analyzeAll(program, nil)
+	c, diagnostic := analyzeAll(program)
 	if diagnostic != nil {
 		return Program{}, diagnostic
 	}
@@ -204,7 +204,8 @@ type checker struct {
 	nextBindingID int
 	lengthLiteral *bool    // Set by a struct literal or case value while typing a length.
 	initializer   ast.Expr // Whole local initializer (20.2).
-	copies        map[lexer.Position]*checkedType
+
+	declarationCopies map[lexer.Position]*checkedType
 
 	typeMatches    map[[2]*checkedType]int
 	typeMatchSteps *int // Counts structural comparison steps when set by a test.
@@ -272,10 +273,13 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 				c.error(d.Name.Position, "E9001", "global constants exceed 64 MiB", "")
 			}
 		case *ast.Function:
+			c.body = newBody(d)
+			c.bodies[d] = c.body
 			for _, param := range d.Params {
 				c.resolveParam(param)
 			}
 			c.resolveIn(d.Result, resultType)
+			c.body = nil
 		default:
 			panic("unexpected declaration")
 		}
@@ -625,8 +629,6 @@ func (c *checker) deferViewElement(elem ast.Type) bool {
 	return true
 }
 
-// A doubtful bracketed name supplies no type, even in primitive-only
-// positions. Its arguments still have their own checks (17.2).
 func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType {
 	if node == nil {
 		return nil
@@ -637,6 +639,8 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	}
 	facts[node] = unknown // A length may refer back to this declaration.
 	t := unknown
+	// A doubtful bracketed name supplies no type, even in primitive-only
+	// positions. Its arguments still have their own checks (17.2).
 	if n, ok := node.(*ast.AppliedType); ok && c.hidden(n.Name.Text) {
 		if position == distinctBase {
 			// Records and constants are not ready during declaration.
@@ -758,21 +762,17 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 	}
 	facts[node] = t
-	if c.body != nil && (t.kind == sliceKind || t.kind == listKind || t.kind == poolKind) {
+	if c.locals != nil && (t.kind == sliceKind || t.kind == listKind || t.kind == poolKind) {
 		c.compositeTypes = append(c.compositeTypes, t)
 	}
 	return t
 }
 
-// A body can resolve types written in other declarations while checking its
-// own annotations. Only syntax inside the body belongs to its instance.
+// Only types written in the function's signature or block belong to its
+// body. Resolving a global or a field can reach another declaration.
 func (c *checker) typeFacts(node ast.Type) map[ast.Type]*checkedType {
-	if c.body != nil {
-		block := c.body.fn.Body
-		at := node.Position()
-		if block.Position().Before(at) && at.Before(block.Close) {
-			return c.body.types
-		}
+	if c.body != nil && c.body.contains(node.Position()) {
+		return c.body.types
 	}
 	return c.types
 }

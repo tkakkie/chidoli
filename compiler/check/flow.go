@@ -18,8 +18,8 @@ type Body struct {
 	arms         map[*ast.Block]matchArm
 	types        map[ast.Type]*checkedType
 	checks       map[lexer.Position]runtimeChecks
-	calls        map[*ast.Call]CallTarget
-	names        map[*ast.Name]resolvedName
+	calls        []CallTarget
+	copies       map[lexer.Position]*checkedType
 	bindingCount int
 	frameCost    int64
 	exits        exitInfo
@@ -34,9 +34,11 @@ func newBody(fn *ast.Function) *Body {
 		arms:        make(map[*ast.Block]matchArm),
 		types:       make(map[ast.Type]*checkedType),
 		checks:      make(map[lexer.Position]runtimeChecks),
-		calls:       make(map[*ast.Call]CallTarget),
-		names:       make(map[*ast.Name]resolvedName),
 	}
+}
+
+func (b *Body) contains(at lexer.Position) bool {
+	return b.fn.Position().Before(at) && at.Before(b.fn.Body.Close)
 }
 
 func (b *Body) expression(node ast.Expr) *bodyExpression {
@@ -46,6 +48,9 @@ func (b *Body) expression(node ast.Expr) *bodyExpression {
 type bodyExpression struct {
 	typ      *checkedType
 	binding  *ast.Binding
+	name     *lexer.Token
+	global   *ast.Binding
+	call     uint32 // Index plus one in Body.calls. Zero means no target.
 	place    PlaceKind
 	borrowed bool
 	stable   bool
@@ -57,11 +62,6 @@ type bodyExpression struct {
 type matchArm struct {
 	tag     int
 	payload *checkedType
-}
-
-type resolvedName struct {
-	token  lexer.Token
-	global *ast.Binding
 }
 
 type bodyBinding struct {
@@ -82,11 +82,12 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 			info.binding = local.binding
 			info.stable = !local.mutable && !local.indirect && (local.binding == nil || local.binding.Value != nil)
 		}
-		if name, ok := node.(*ast.Name); ok {
+		if _, ok := node.(*ast.Name); ok {
+			info.name, info.global = nil, e.global
 			if e.local != nil {
-				c.body.names[name] = resolvedName{token: e.local.name}
+				info.name = e.local.name
 			} else if e.global != nil {
-				c.body.names[name] = resolvedName{token: e.global.Name, global: e.global}
+				info.name = &e.global.Name
 			}
 		}
 		c.planExpression(node, &e)
@@ -139,12 +140,12 @@ func (c *checker) checkFlow(program *ast.Program) {
 				clear(f.localDepth)
 			}
 			f.exitInfo = exitInfo{}
-			f.frameCost = 256 + c.layout(c.resolve(n.Result))
+			f.frameCost = 256 + c.layout(f.types[n.Result])
 			for _, p := range n.Params {
 				if p.Mode.Kind != "" {
 					f.frameCost += 16
 				} else {
-					f.frameCost += c.layout(c.resolve(p.Type))
+					f.frameCost += c.layout(f.types[p.Type])
 				}
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)

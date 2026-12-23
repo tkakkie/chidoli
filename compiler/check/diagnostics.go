@@ -80,7 +80,7 @@ func (c *checker) reportStops(order []ast.Decl) {
 	}
 }
 
-func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checker, *Diagnostics) {
+func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
 	// Freeze the set before rechecking any use (17.2). Only phase 4
 	// contributes names, but a body may supply the fallback diagnostic.
 	doubtful := make(map[string]bool)
@@ -88,7 +88,7 @@ func analyzeAll(p *ast.Program, copies map[lexer.Position]*checkedType) (*checke
 	var fallback *Diagnostics
 	for {
 		c := newChecker(p, nil)
-		c.copies, c.limitHelp = copies, maxDiagnostics
+		c.limitHelp = maxDiagnostics
 		if fallback != nil {
 			c.doubtful = doubtful
 		}

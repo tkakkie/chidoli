@@ -22,7 +22,8 @@ func (c *checker) match(n *ast.Match) {
 	// matches on the same large union. Expand only the reported help.
 	seen := make(map[string]bool, len(n.Arms))
 	coverage := t != unknown
-	for _, arm := range n.Arms {
+	for i := range n.Arms {
+		arm := &n.Arms[i]
 		payload := unknown
 		tag := 0
 		if t != unknown {
@@ -43,7 +44,7 @@ func (c *checker) match(n *ast.Match) {
 		}
 		mark := len(c.localNames)
 		if arm.Binding.Text != "" {
-			c.declareLocal(arm.Binding, payload, nil)
+			c.declareLocal(&arm.Binding, payload, nil)
 		}
 		c.body.arms[arm.Body] = matchArm{tag: tag, payload: payload}
 		c.block(arm.Body)

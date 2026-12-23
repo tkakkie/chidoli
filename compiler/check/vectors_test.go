@@ -70,6 +70,7 @@ func TestVectorOperatorTyping(t *testing.T) {
 			var got []lexer.Diagnostic
 			c := newChecker(tree, func(d lexer.Diagnostic) { got = append(got, d) })
 			c.declare(tree)
+			c.sizeDeclarations(tree)
 			c.checkBodies(tree)
 			if tt.code == "" {
 				if len(got) != 0 {

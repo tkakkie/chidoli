@@ -38,8 +38,7 @@ type Notice struct {
 
 // Notices uses the original tokens to report copies, checks and type layouts in source order.
 func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeLayout bool) ([]Notice, *Diagnostics) {
-	copies := make(map[lexer.Position]*checkedType)
-	c, diagnostic := analyzeAll(program, copies)
+	c, diagnostic := analyzeAll(program)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
@@ -47,10 +46,22 @@ func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeL
 	if includeLayout {
 		layouts = c.layoutNotices(program)
 	}
+	copies := make(map[lexer.Position]*checkedType)
+	for at, typ := range c.declarationCopies {
+		copies[at] = typ
+	}
 	var plans map[lexer.Position]runtimeChecks
 	if includeChecks {
 		plans = make(map[lexer.Position]runtimeChecks)
-		for _, body := range c.bodies {
+	}
+	// A copy site has one notice, using the largest size across bodies (24.8).
+	for _, body := range c.bodies {
+		for at, typ := range body.copies {
+			if prev := copies[at]; prev == nil || prev.size < typ.size {
+				copies[at] = typ
+			}
+		}
+		if includeChecks {
 			for at, checks := range body.checks {
 				plans[at] |= checks
 			}
@@ -210,7 +221,7 @@ func (c *checker) declareRangeCounter(loop *ast.For, t *checkedType) *rangeProof
 		proof = c.rangeBounds(loop)
 	}
 	mark := len(c.localNames)
-	c.declareLocal(loop.Counter, t, nil)
+	c.declareLocal(&loop.Counter, t, nil)
 	if counter := c.locals[loop.Counter.Text]; counter != nil && len(c.localNames) > mark {
 		counter.rangeProof = proof
 	}

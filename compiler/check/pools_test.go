@@ -88,7 +88,7 @@ fn main() {}
 	cell := c.records[c.names["Cell"]]
 	handle := c.types[cell.record.Fields[0].Type]
 	fn := c.names["accept"].(*ast.Function)
-	if !handle.interned || handle != c.types[fn.Params[0].Type] {
+	if !handle.interned || handle != c.Body(fn).types[fn.Params[0].Type] {
 		t.Error("recursive and parameter handles must have the same identity")
 	}
 	if got := c.Body(fn).FrameCost(); got != 256+12 {
@@ -124,7 +124,7 @@ fn main() {}
 	cell := c.records[c.names["Cell"]]
 	handle := c.types[cell.record.Fields[0].Type]
 	fn := c.names["accept"].(*ast.Function)
-	if handle != c.types[fn.Params[0].Type] || handle.elem.size != 28 || handle.elem.elem.size != 24 {
+	if handle != c.Body(fn).types[fn.Params[0].Type] || handle.elem.size != 28 || handle.elem.elem.size != 24 {
 		t.Error("recursive handle must share its fully laid out argument with the parameter")
 	}
 	checkPools(t, `struct Cell {
