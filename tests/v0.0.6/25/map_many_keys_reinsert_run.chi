@@ -38,6 +38,14 @@ fn main() {
             sum1 += get_or(m, k * 7, 0)
         }
         print(sum1)
+        for i in 0..20 {
+            let k = i32(i)
+            if i % 2 == 0 {
+                assert(get_or(m, k * 7, -1) == -1)
+            } else {
+                assert(get_or(m, k * 7, -1) == k * 10)
+            }
+        }
         for i in 0..10 {
             let k = i32(i * 2)
             let old = put(mut m, k * 7, k * 100)
@@ -49,6 +57,14 @@ fn main() {
             sum2 += get_or(m, k * 7, 0)
         }
         print(sum2)
+        for i in 0..20 {
+            let k = i32(i)
+            if i % 2 == 0 {
+                assert(get_or(m, k * 7, -1) == k * 100)
+            } else {
+                assert(get_or(m, k * 7, -1) == k * 10)
+            }
+        }
         var sum3: i32 = 0
         for i in 0..m.values.len {
             sum3 += m.values[i]
