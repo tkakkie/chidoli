@@ -18,6 +18,10 @@ union Either[A, B] {
     Second(B)
 }
 
+fn keep[T](x: T) -> T {
+    return copy(x)
+}
+
 fn main() {}
 `
 	tokens, d := lexer.Scan([]byte(source))
@@ -30,9 +34,13 @@ fn main() {}
 	}
 	box := tree.Decls[0].(*ast.Struct)
 	either := tree.Decls[1].(*ast.Union)
+	keep := tree.Decls[2].(*ast.Function)
 	if len(box.TypeParams) != 1 || box.TypeParams[0].Text != "T" || box.Tokens != 10 ||
 		len(either.TypeParams) != 2 || either.TypeParams[1].Text != "B" {
 		t.Fatalf("incorrect generic declarations: %+v and %+v", box, either)
+	}
+	if len(keep.TypeParams) != 1 || keep.TypeParams[0].Text != "T" || keep.Tokens != 19 {
+		t.Fatalf("incorrect generic function: %+v", keep)
 	}
 	applied := either.Cases[0].Payload.(*ast.AppliedType)
 	if applied.Name.Text != "Box" || len(applied.Args) != 1 || applied.Args[0].(*ast.NamedType).Name.Text != "A" {
@@ -47,7 +55,7 @@ func TestGenericTypeSyntaxErrors(t *testing.T) {
 		{"union Box[T,@] {}\n", ""},
 		{"fn use(a: Box[@]) {}\n", ""},
 		{"fn use(a: Box[T,@]) {}\n", ""},
-		{"fn f@[T](x: T) {}\n", ""},
+		{"fn f[@](x: T) {}\n", ""},
 		{"fn main() {\n    f[u8]@(1)\n}\n", help},
 	} {
 		t.Run(tc.source, func(t *testing.T) {

@@ -98,8 +98,9 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 	if unresolved {
 		typeArgument(i, unknown)
 	} else {
+		before := c.errorCount
 		e = typeArgument(i, nil)
-		if e.known() {
+		if e.known() && c.errorCount == before {
 			var code string
 			inferred, code = c.overlay(arg.param, e.typ, settled)
 			switch code {
@@ -118,6 +119,9 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 			default:
 				panic("unexpected inference error")
 			}
+		}
+		if c.errorCount != before {
+			e = invalid()
 		}
 	}
 	for _, i := range unset {
@@ -208,7 +212,11 @@ func incompleteArguments(root *checkedType) bool {
 }
 
 func walkArguments(t *checkedType, visit func(*checkedType) bool) {
-	todo := []*checkedType{t}
+	walkTypeArguments([]*checkedType{t}, visit)
+}
+
+func walkTypeArguments(roots []*checkedType, visit func(*checkedType) bool) {
+	todo := append([]*checkedType(nil), roots...)
 	seen := make(map[*checkedType]bool)
 	for len(todo) != 0 {
 		last := len(todo) - 1

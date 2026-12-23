@@ -38,6 +38,8 @@ func (c *checker) checkBodies(program *ast.Program) {
 		firstUse := len(c.namedUses)
 		c.block(fn.Body)
 		c.checkNamedUses(firstUse)
+		c.body.layoutSeen = nil
+		c.body.givenLayouts = nil
 		if d := c.problems[fn]; d.Code == "E4026" && c.limitHelp > 0 {
 			d.Help = c.missingHelp()
 			c.problems[fn] = d
@@ -51,7 +53,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 }
 
 func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast.Binding) {
-	if c.locals[name.Text] != nil || c.names[name.Text] != nil || predeclared(name.Text) {
+	if c.locals[name.Text] != nil || c.names[name.Text] != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		if !predeclared(name.Text) {
 			c.naming(*name, false)
@@ -287,7 +289,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
 		}
 	}
-	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
+	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, typeParameterHelp(base.typ))
 	return invalid()
 }
 
@@ -361,7 +363,7 @@ func (c *checker) shiftAmount(op lexer.Token, node ast.Expr) expression {
 
 func (c *checker) shiftLeft(op lexer.Token, e expression) expression {
 	if e.known() && !e.typ.underlying().integer() {
-		return c.badOperator(op, "E4002")
+		return c.badOperator(op, "E4002", e)
 	}
 	return e
 }

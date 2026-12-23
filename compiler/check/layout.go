@@ -59,7 +59,7 @@ func (c *checker) array(at lexer.Position, length int64, elem *checkedType) *che
 }
 
 func (c *checker) registerBodyComposite(t *checkedType) *checkedType {
-	if c.locals != nil {
+	if c.locals != nil && len(c.body.fn.TypeParams) == 0 {
 		c.compositeTypes = append(c.compositeTypes, t)
 	}
 	return t
@@ -69,7 +69,11 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 	t := checkedType{kind: arrayKind, elem: elem, length: length, columns: columns}
 	if elem.open {
 		t.open, t.pending = true, true
-		return c.internShape(t)
+		typ := c.internShape(t)
+		if c.locals != nil && c.body != nil {
+			c.body.noteLayout(typ)
+		}
+		return typ
 	}
 	if columns {
 		if existing := c.composites[t.key()]; existing != nil && existing.size != 0 {
@@ -377,7 +381,11 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	}
 	if elem.open || errType != nil && errType.open {
 		t.open, t.pending = true, true
-		return c.internShape(t)
+		typ := c.internShape(t)
+		if c.locals != nil && c.body != nil {
+			c.body.noteLayout(typ)
+		}
+		return typ
 	}
 	if c.lengthLiteral != nil && *c.lengthLiteral {
 		return &t
