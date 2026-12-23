@@ -8,7 +8,7 @@ describe line layout; rules 3.10 and 3.11 add it.
 program      = { import_decl NL } { [ "pub" ] top_decl NL } EOF ;
 import_decl  = "import" ident ;            (* section 23 *)
 top_decl     = fn_decl | struct_decl | union_decl | distinct_decl
-             | resource_decl | extern_decl | let_decl ;
+             | resource_decl | extern_decl | global_let ;
 
 fn_decl      = "fn" ident [ type_params ] "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;
@@ -49,7 +49,8 @@ stmt         = let_decl | var_decl | assign | call_stmt
              | if_stmt | for_stmt | arena_stmt | match_stmt
              | defer_stmt | "break" | "continue"
              | "return" [ source ] ;
-let_decl     = "let" ident [ ":" type ] [ "=" source ] ;    (* not "move" at top level *)
+global_let   = "let" ident [ ":" type ] [ "=" expr ] ;
+let_decl     = "let" ident [ ":" type ] [ "=" source ] ;
 var_decl     = "var" ident [ ":" type ] [ "=" source ] ;
 source       = [ "move" ] expr ;           (* after "move", see 26.2 *)
 assign       = expr assign_op expr ;      (* target restricted by 3.7 *)

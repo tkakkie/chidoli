@@ -8,7 +8,7 @@ initializer, the type is required; `let x` or `var x` alone is error
 Accepted: `let a: i32 = 1`, `var b = 2.0`, `var c: bool`.
 Rejected: `var x` (E4009), `let y: i64 = true` (E4001).
 
-A local of a view type or a managed type (5.9) gets its value where it is declared, and keeps
+A local of a view type, a managed type (5.9) or a resource type (26.3) gets its value where it is declared, and keeps
 it: one declared without an initializer is error **E4022**.
 
 Accepted: `var hits: List[i32] = alloc_list(mut a, 8)`,

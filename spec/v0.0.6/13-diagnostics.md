@@ -246,7 +246,7 @@ are not such cases.
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
 | E4020 | 5.10, 5.14, 6.16, 21.1 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
-| E4022 | 7.1 | A view or managed type without an initializer |
+| E4022 | 7.1 | View, managed or resource type uninitialized |
 | E4023 | 7.10 | `match` on a type without cases |
 | E4024 | 7.10 | Pattern that does not belong to the type |
 | E4025 | 7.10 | Second arm for a case |

@@ -14,7 +14,7 @@ A **resource type** is a resource `R`, an `Option[R]` or a `Result[R, E]` with a
 A parameter of a generic function has no resource type, whatever its mode, and no type argument is one (24).
 
 Anywhere else, in brackets other than those above and without a mode for a parameter too, it is error **E4020**. So is a type after `move` that is no resource type. The size of an
-`R` is 8 and its alignment 8; those of the other two follow from 5.5.
+`R` is 8, its alignment 8 and its depth 0; those of the other two follow from 5.5, and the limits of 5.6 hold for them too.
 
 Accepted: `fn load(path: ref str) -> Option[File]`, `fn keep(found: move Option[File])`, `fn size(file: mut File) -> i64`,
 `let none: Option[File] = None`.
@@ -22,61 +22,63 @@ Rejected (E4020, at `File` unless said otherwise): a struct field `file: File`, 
 `Pair[File, i64]`, `fn f(found: ref Option[File])` (at `Option`), `fn f(n: move i64)` (at `i64`).
 
 **26.2** The word `move`. Beside the mode of a parameter, there is `move x`. It gives away the resource of the variable `x`. It stands only as an argument in a call, after the `=` of a
-`let` or `var`, after `return` and after `match`; anywhere else, in parentheses too, it is error **E2010**, at the `move`. What follows is an expression, as long as the
-grammar allows; if it is not an identifier alone, that is error **E5008** at its first token, a syntax error as in 3.14.
+`let` or `var` in a function, after `return` and after `match`. Anywhere else, in parentheses too, a `move` at which E2001 would be reported is error **E2010** instead, as in 3.14. What follows is an expression, as long as the
+grammar allows; if it is not an identifier alone, or is `None`, that is error **E5008** at its first token, a syntax error as in 3.14.
 
-- An argument for a `move` parameter is `move x` or an expression that is no place (9.2). The other arguments that take `move` are those of `Some` and `Ok` and the first
-  of `ok_or`. A place without `move` for a `move` parameter, and a `move` for any other argument, is error **E4021**, and then the only one for this argument.
+- An argument for a `move` parameter is `move x` or an expression that is no place (9.2). The arguments of `Some` and `Ok` and the first
+  of `ok_or` may have `move`; for them only E4034 and E6004 below apply. A place without `move` for a `move` parameter, and a `move` for any other argument, is error **E4021**, and then the only one for this argument.
 - `move x` has the type of `x`. If that is no resource type, that is error **E4034**, at `x`; if it is unknown (13.3), no error.
 - Only an **owner** gives its resource away: a variable, the payload name of a `match` or a `move` parameter. If `x` is a parameter with `ref` or `mut`, that is
   error **E6005**, at `x`.
-- A place of a resource type used as a value without `move`, in the positions of 9.3, or as the operand of `copy`, is error **E6004**, at the first token of the place, with the exceptions of 9.6; it keeps its type. That holds in `select` too, where 10.2 has E6003, and in `copy`, instead of E6002. So before
+- A place of a resource type used as a value without `move`, in the positions of 9.3, or as the operand of `copy`, is error **E6004**, at the first token of the place, with the exceptions of 9.6. In 5.14, 6.1, 6.16, 13.3 and 24.4 it counts as E6003 does: the place keeps its type, and E4020 goes before it. That holds in `select` too, where 10.2 has E6003, and in `copy`, instead of E6002. So before
   `?` never stands a variable of a resource type.
 
 Accepted, with `file: File`, `found: Option[File]` and `fn close_file(file: move File)`: `close_file(move file)`, `let other = move file`,
 `return Some(move file)`, `let r = ok_or(move found, 1)`, `match move found {`.
-Rejected: `close_file(file)` and `print(move n)` (E4021), `close_file(move (file))` (E5008 at `(`), `other = move file` and `(move found)` (E2010), `let m = move n`
+Rejected: `close_file(file)` and `print(move n)` (E4021), `close_file(move (file))` (E5008 at `(`), `keep(move None)` (E5008 at `None`), `other = move file` and `(move found)` (E2010), `let m = move n`
 with `n: i64` (E4034), `let other = file`, `return file`, `match found {` and `found?` (E6004), `move file` in `fn f(file: ref File)` (E6005).
 
 **26.3** Where a resource goes. A variable of a resource type has an initializer (otherwise **E4022**). A place of a resource type is never assigned, that of a `mut` parameter neither (**E5003**, 7.3). For `mut` it must be a `var` or a `mut` parameter;
 a payload and a `move` parameter are neither (E5003), so begin with `var own = move file`.
 
 An expression of a resource type that is no place stands only as the initializer of a `let` or `var`, as an argument that takes `move` (26.2), after `return`, after `match`
-or before `?`, possibly in parentheses. As an argument for a `ref` parameter, it would never be ended: error **E6006**, at its first token. In other places its type does not fit, or
+or before `?`, possibly in parentheses. As an argument for a parameter `ref R` with the same `R`, it would never be ended: error **E6006**, at its first token. In other places its type does not fit, or
 it is a result that is not used (E4017). For `select`, a resource type counts as a view type does (10.2).
 
 `Some`, `Ok` and `ok_or` take a resource `R` where 5.14 speaks of `T`, never an `Option` or a `Result` of one and never as the `E`, also when no type is written (E4020, at `Some` or `ok_or`), and `match` (7.10) and `?` (7.11) take apart a `Result` or an `Option` of one: its owner then
 is the payload name, or whatever takes the value of `e?`. `ok_or` drops an error that it does not need; it is a value.
 
 Accepted: `let file = open_file(path)?`, `close_file(ok_or(open_file(path), 1)?)`, `match open_file(path) {`.
-Rejected, with `fn size(file: ref File) -> i64`: `let n = size(open_file(path)?)` (E6006 at `open_file`), `open_file(path)` as a statement (E4017).
+Rejected, with `fn size(file: ref File) -> i64`: `let n = size(open_file(path)?)` (E6006 at `open_file`), `open_file(path)` as a statement (E4017),
+`var file: File` (E4022 at `file`), `file = open_file(path)?` (E5003 at `file`), `let twice = Some(open_file(path))` (E4020 at `Some`).
 
 **26.4** One statement. The parts of a statement are taken in the order in which they are evaluated.
 
-- After a `move`, or a call of a function whose result has a resource type, no `?` is evaluated in the same statement: error **E5016**, at the `?`. The one exception is
-  the resource that this `?` takes apart. For `e?` it is found from `e` on, without parentheses: in `Some(x)`, `Ok(x)` and `ok_or(x, y)` it is that of `x`; a call of any other function, or a `move y`, is where it
-  comes from. So a `move` among the arguments of that call is no exception.
+- After a `move`, or a call of a user or external function whose result has a resource type, no `?` is evaluated in the same statement: error **E5016**, at the `?`. The one exception is
+  the resource that this `?` takes apart. For `e?` it is found from `e` on: parentheses are left out, and `Some(x)`, `Ok(x)`, `ok_or(x, y)` and `x?` are replaced
+  by `x`, until a call of a user or external function or a `move y` is reached, which is where it comes from. So a `move` or such a call among the arguments of that call, or in the `y` of `ok_or`, is no exception.
 - A `move` in the right operand of `and` or `or` is error **E5017**, at the `move`, since that operand may not run.
 - `move x` counts as a `mut` argument in 8.7, wherever it stands: another use of `x` in the statement is **E5009**, at the `move`.
 
-Accepted: `let file = ok_or(open_file(path), LoadError.NotFound)?`, `let own = Some(move file)?`.
+Accepted: `let file = ok_or(open_file(path), LoadError.NotFound)?`, `let file = (open_file(path))?`, `let own = Some(move file)?`.
 Rejected: `join(open_file(a)?, open_file(b)?)` (E5016 at the second `?`), `ok_or(open_file(a), code()?)?` (at the first `?`), `reopen(move file)?` (E5016; use `match`),
 `ok and closed(move file)` (E5017), `rename(file, move file)` (E5009).
 
 **26.5** State. At each point of a function, each owner **has** its resource or has none. A variable has it after its declaration, a payload name at the start of its arm,
 and a `move` parameter at the start of the function. After `move x`, `x` has none. This is about the variable alone: one with the value `None` has it too.
-Paths are those of section 8, and nothing here is checked in a statement that no path reaches (8.6).
+Paths are those of section 8, and nothing here is checked in a statement that no path reaches (8.6). Within a statement, the points follow the order of evaluation (6.17, 6.18).
 
 1. A use of an owner that has none, with `move` or without, is error **E5013**, at its name.
-2. Where several paths meet, each owner that is visible there must have the same state on all of them: after an `if` or a `match`; in a `for`, directly before each evaluation of its condition, or with a range or nothing before the block, directly before each run of the block, where the path
+2. Where several paths meet, each owner that is visible there must have the same state on all of them, those with an unknown state left out: after an `if` or a `match`; in a `for`, directly before each evaluation of its condition, or with a range or nothing before the block, directly before each run of the block, where the path
    into the loop meets those from the end of its block and from `continue`; and after a `for`, where the paths from its `break`s meet the one on which it ends by itself. Otherwise error
-   **E5015**, at that `if`, `match` or `for`. An `if` without `else` has a path that skips it. The bounds of a range are evaluated once, before the
+   **E5015**, at that `if`, `match` or `for`. An `if` without `else` has a path from its condition past its block, and an `else if` is an `if` in the `else`. The bounds of a range are evaluated once, before the
    loop, and a loop ends by itself after its condition or its bounds; one with nothing before the block never does.
 3. Where a block is left, by its end, `break`, `continue`, `return` or `?`, no owner declared in the blocks that are left has its resource. Otherwise error **E5014**, at that
    `break`, `continue`, `return` or `?`, or at the `}` that ends the block. For `return` and `?` that is all blocks of the function, after the
    returned value is made. A payload belongs to the block of its arm, a `move` parameter to the body of the function.
 
-After an error of these rules for an owner, its state is unknown from there on. Where an unknown state meets another one, the result is unknown. An owner with an unknown state has no error of these rules; the others go on.
+After an error of 26.5 or 26.6 for an owner, its state is unknown from there on. Where paths meet, it is unknown afterwards if it is so on one of them or if there is an E5015 for it;
+in a loop, though, each state is the one with which the loop is entered, and only the state after the loop becomes unknown. An owner with an unknown state has no error of these two rules; the others go on.
 
 So each resource is ended exactly once on each path. A stop (11) ends none.
 
@@ -124,11 +126,12 @@ Rejected: `fn forget(file: move File) {}` (E5014 at `}`). Rejected, with `let fi
 - `for i in 0..2 {` with the same block (E5015 at `for`).
 
 With `fn closed(file: move File) -> bool` and a `move` parameter `file`: accepted `for closed(move file) {` with only `break` in its block, rejected with only `continue` (E5015 at `for`).
+Accepted, too: `if closed(move file) {}`, since the condition runs on both paths.
 
 **26.6** `defer`. The arguments of a `defer` may contain `move x` anywhere, also in calls inside them; since they are evaluated when the block is left (7.12), the move happens then. Where the `defer` stands, each of these owners must have its resource; from there to the end of the block in which the `defer` stands,
 it counts as ended for rule 3 of 26.5, but may still be lent with `ref` and `mut`. On each path that leaves that block it has none after it, before the path meets others.
 
-From a `defer` that names an owner in any way to the end of the block in which it stands, another `move` of this owner is error **E5013**, at its name, also in a later `defer`. So a
+From a `defer` that names an owner in any way to the end of the block in which it stands, a `move` of this owner is error **E5013**, at its name, also in a later `defer`. So a
 registered call never meets a resource that is gone: the calls run in the reverse order.
 
 Accepted, with the declarations of 26.5, `extern "level_read" fn read_file(file: mut File, out: mut []u8) -> i64` and `fn parse(n: i64) -> Option[i64]`:
@@ -152,7 +155,8 @@ gives no C, and no flag at run time tells who has a resource.
 
 A `move` is no copy in 12.7, and a resource has no line in `--layout`.
 
-**26.8** Codes and help texts, beside 13.4 and 13.5. In 13.3, E5013, E5014 and E5015 belong to phase 6, the other codes of this table to phase 5. The anchors are in the rules.
+**26.8** Codes and help texts, beside 13.4 and 13.5. In 13.3, E5013, E5014 and E5015 belong to phase 6, the other codes of this table to phase 5. The anchors are in the rules; where E4001 or E4023 has the first token of `move x`, it is `x`, as after a `mut`, and E4021
+is at the `move`. A row of the second table goes before those of 13.5.
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -168,6 +172,7 @@ A `move` is no copy in 12.7, and a resource has no line in `--layout`.
 
 | Trigger | Code | Help |
 | --- | --- | --- |
+| No `move`, or a `mut`, before an argument for a `move` parameter | E4021 | The function takes this over. Write `move x`. |
 | E5014 | E5014 | End it on this path too, or write `defer` with the call that ends it after the declaration. |
 | E5015 | E5015 | End it on every path, or on none. |
 | E5016 | E5016 | Give the first resource a name in a statement of its own, with a `defer`. |
