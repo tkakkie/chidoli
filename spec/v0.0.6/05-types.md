@@ -117,12 +117,12 @@ that of a struct, a union, an `Option` or a `Result` one more than the largest d
 or payloads (1 for a union without payloads). A handle type has the depth 0 and the size 12.
 A pool struct (5.9) is checked as a value type too, with each field of a pool
 type counted with the size 40, the alignment 8 and the depth 0 (5.11).
-The other types have no such limit, but the element type of a slice, list or pool does, as a
-value type.
+The other types have no such limit, but the element type of a slice, list or pool does, and so do the types in a map, as
+value types.
 
 The error is reported only for the innermost such type, at the anchor of 13.3: a struct
 whose field type is already too large or too deep is not E4012 itself. The type an array literal gets
-without an expected type (6.16) is checked too, at the literal's `[`, and so is the type that `Some` or `ok_or` gets without one (5.14), at that name, and the `Option[E]` that `get`, `set` and `remove` give, at their name. Size computations must not overflow: an implementation stops
+without an expected type (6.16) is checked too, at the literal's `[`, and so is the type that `Some` or `ok_or` gets without one (5.14), at that name, and the `Option[E]` that `get`, `set`, `remove` and `put` give, at their name. Size computations must not overflow: an implementation stops
 computing as soon as an intermediate size exceeds 16 MiB and reports E4012.
 
 Accepted: `[16777216]u8`, `[4194304]f32`. Rejected (E4012): `[16777217]u8`,
@@ -142,11 +142,11 @@ are in section 9.
 
 **5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types; 23.9) with the same type arguments (24.2), have the same name
 (primitives, `str` and `Arena`), are both arrays with the same length and the same element
-type, are both slices, both lists, both pools or both handles with the same element type, or are both `Option` or both `Result` with
+type, are both slices, both lists, both pools or both handles with the same element type, are both maps with the same key and value types, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
 
-**5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, `Option[T]`, `Result[T, E]` and `Handle[T]` are **value
-types**. Slices, lists and `str` are **view types**: a value of one refers to
+**5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, type parameters (24.2), `Option[T]`, `Result[T, E]` and `Handle[T]` are **value
+types**. Slices, lists, maps and `str` are **view types**: a value of one refers to
 elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
 a call, in an array (6.20).
 
@@ -154,6 +154,7 @@ a call, in an array (6.20).
 - `List[T]` is a list: a fixed capacity, and a length from 0 to that capacity.
   Its elements are the first ones, as many as its length.
 
+- `Map[K, V]` is a map: a fixed capacity, and from 0 to that many values, each found by a key (25).
 - `soa []T` is a column slice: a slice whose elements are stored by column (21.1).
 - `str` is a string: a fixed number of bytes that are always valid UTF-8
   (5.12) and never change.
@@ -172,12 +173,12 @@ statement (7.9) and is passed on as `mut`.
 
 | Position | Types allowed |
 | --- | --- |
-| Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; result of a function; global constant; parameter without a mode | Value types |
+| Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; `V` in `Map[K, V]` (for `K` see 25.1); result of a function; global constant; parameter without a mode | Value types |
 | Struct field | Value types and pools |
 | After `distinct`; parameter or result of an external function | Primitive types |
 | `let` or `var` in a function | Value types, view types and managed types |
 | Parameter with `ref` | Value types, view types and managed types |
-| Parameter with `mut` | Value types, slices, lists, `Arena` and managed types |
+| Parameter with `mut` | Value types, slices, lists, maps, `Arena` and managed types |
 
 Any other type written there is error **E4020**, reported at the first token of
 that type. An array literal whose type is not written is checked in 6.16.
@@ -199,7 +200,7 @@ Rejected (E4020): `fn f(bodies: Pool[Body]) {`, `fn make() -> Pool[Body] {`,
 
 **5.11** A view type and a managed type have a size of their own, used by 11.3 and 14.3
 only, and for a pool struct also by 5.6 and 12.11: 16 bytes for `[]T`, `soa []T` and `str`, 24 for `List[T]`, 40 for
-`Pool[T]`, and for a pool struct the size of 5.5 with each field of a pool
+`Pool[T]` and `Map[K, V]`, and for a pool struct the size of 5.5 with each field of a pool
 type counted with the size 40 and the alignment 8. The
 elements are not part of it.
 

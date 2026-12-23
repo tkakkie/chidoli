@@ -54,6 +54,7 @@ each must do and where they must agree.
 | [22. Floating-point arithmetic and vectors](22-math.md) |
 | [23. Modules](23-modules.md) |
 | [24. Generic functions and types](24-generic-functions-and-types.md) |
+| [25. Maps](25-maps.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |

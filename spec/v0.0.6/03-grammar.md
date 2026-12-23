@@ -30,7 +30,7 @@ extern_param = ident ":" type ;
 
 qual         = ident "." ;                 (* 3.23 *)
 type         = [ qual ] ident [ type_args ] | array_type | slice_type | soa_type | list_type
-             | option_type | result_type | pool_type | handle_type ;
+             | option_type | result_type | pool_type | map_type | handle_type ;
 type_args    = "[" type { "," type } "]" ;      (* 3.15 *)
 array_type   = "[" expr "]" type ;
 slice_type   = "[" "]" type ;
@@ -39,6 +39,7 @@ list_type    = "List" "[" type "]" ;      (* 3.15 *)
 option_type  = "Option" "[" type "]" ;
 result_type  = "Result" "[" type "," type "]" ;
 pool_type    = "Pool" "[" type "]" ;
+map_type     = "Map" "[" type "," type "]" ;
 handle_type  = "Handle" "[" type "]" ;
 
 block        = "{" { stmt NL } "}" ;
@@ -197,7 +198,7 @@ prefix of that chain; expressions inside `[ ]` are ordinary expressions, so
 operator expression such as `a + b`, a `case_value` such as `Shape.Nothing`, a parenthesized expression such as
 `(a) = v` or `(a)[0] = v` — is error **E5008**, reported at the first token of
 the target; this is a syntax error (13.3). The length `.len` of an array, slice, list or string,
-or of the rows of a pool (`b.rows.len`, 20.1),
+or of the rows of a pool or map (`b.rows.len`, 20.1, 25.2),
 cannot be assigned either, nor anything reached through it: a target whose
 chain contains `.len` on one of these, anywhere, is E5008 at its first token,
 found during checking (it depends on the type), and the rest of the chain,
@@ -355,7 +356,7 @@ error (13.3). It is about the whole expression after `mut`, the longest the
 grammar allows, so `f(mut a + b)` is E5008 at `a`. Where there is no
 expression the grammar allows, or it has a syntax error in it, only that error
 is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array, slice, list or string, or
-of the rows of a pool, is E5008 as in 3.7: `f(mut b.rows.len)` is E5008 at `b`.
+of the rows of a pool or map, is E5008 as in 3.7: `f(mut b.rows.len)` is E5008 at `b`.
 
 Accepted:
 
@@ -374,10 +375,10 @@ Rejected: `f(ref x)`, `let mut x = 0`, `fn f(mut p: Player) {}` and
 (E5008).
 
 **3.15** Types with brackets. `[N]T` is an array, `[]T` a slice, `List[T]`
-a list, `Option[T]` an option, `Result[T, E]` a result, `Pool[T]` a pool and
+a list, `Option[T]` an option, `Result[T, E]` a result, `Pool[T]` a pool, `Map[K, V]` a map and
 `Handle[T]` a handle. Where the grammar reads a `type`, the identifiers
 `List`, `Option`, `Pool` and `Handle` are always
-followed by `[`, one type and `]`, and `Result` by `[`, two types with a `,`
+followed by `[`, one type and `]`, and `Result` and `Map` by `[`, two types with a `,`
 between them and `]`. Any other identifier may be followed by `[`, one or more types with a `,` between them, and `]`: the type
 arguments of a generic struct or union (24.2). There is no `,` before the `]`. The length in `[N]T` is an ordinary
 expression: `[sizes[0]]i32` matches the grammar. The grammar lets
@@ -495,7 +496,7 @@ followed by `.`, and only at the start of a `type`, a `pattern`, or an operand; 
 before everything else, so a file alone settles how it is read. An `import` and its name stand on one line; a name on a later line is
 error **E2006**, at the name.
 
-`List`, `Option`, `Result`, `Pool` and `Handle` have their own forms (3.15) only where no `qual` stands before them. So
+`List`, `Option`, `Result`, `Pool`, `Map` and `Handle` have their own forms (3.15) only where no `qual` stands before them. So
 `score.List` and `score.List[i32]` both name a declaration `List` of `score`, which cannot exist (E3001).
 
 Where 3.7 and 3.14 speak of the identifier at the start of a target, a `qual` may stand before it. Every other rule about targets

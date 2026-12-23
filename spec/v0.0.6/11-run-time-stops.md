@@ -15,13 +15,14 @@ error (13.2), and exits with code **101**. No further code runs.
 | R0201 | Index out of bounds | The `[` token, or the name `handle_at` |
 | R0301 | Assertion failed | The name `assert` |
 | R0401 | Stack budget exceeded | The callee's name at the call |
-| R0501 | Negative capacity or count of elements (7.9, 10.5, 10.10) | `arena`, or the name of the built-in |
+| R0501 | Negative capacity or count of elements (7.9, 10.5, 10.10, 25.4) | `arena`, or the name of the built-in |
 | R0502 | Arena budget exceeded (11.6) | `arena` |
-| R0503 | A request does not fit in the arena (10.5, 10.7, 10.10, 21.6) | The name of the built-in |
+| R0503 | A request does not fit in the arena (10.5, 10.7, 10.10, 21.6, 25.4) | The name of the built-in |
 | R0504 | `append` to a full list (10.6) | The name `append` |
 | R0505 | Bytes that are not valid UTF-8 (10.7) | The name `copy_string` |
 | R0506 | `insert` into a pool with no free slot (10.10) | The name `insert` |
 | R0507 | No pool id left (10.10) | The name `alloc_pool` |
+| R0508 | `put` of a new key into a full map (25.3) | The name `put` |
 | R0601 | A call that differs from the record (18.4) | The name of the function at the call, or the name `clock_ns` |
 | R0602 | A record that is not used up (18.4) | The name `main` in its declaration |
 

@@ -1,6 +1,6 @@
 # 10. Built-in and external functions
 
-**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5):
+**10.1** The built-ins are those in the table below, plus `dot`, `cross` and `sqrt` (22.5), and those for maps (25.3). `get`, `remove` and `clear` have a form for maps too; the type of the first argument chooses the form:
 
 | Built-in | Signature | Meaning |
 | --- | --- | --- |
@@ -41,10 +41,10 @@ built-in and conversion call that is checked (a discarded one is only E4017,
 arguments are still checked, and E4017 of 7.4 still applies, 13.3), so
 `zeroed(4)` is E4007, not E4009; wrong argument types of a built-in are
 error **E4001** (of a conversion of 6.14, E4014; `Meters(x)` follows 5.15), except that a shift amount of `wrapping_shl` that is not an
-unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)` or `alloc_pool(...)`
+unsigned integer is error **E4015**, as for `<<`. `zeroed()`, `filled(...)`, `alloc_zeroed(...)`, `alloc_filled(...)`, `alloc_list(...)`, `alloc_pool(...)` or `alloc_map(...)`
 with no expected type is error **E4009**. `filled` with an expected type that is neither an array nor a column array (21.5) is error
 **E4001**, as is `select` with one that is not a value type, and one of the `alloc_`
-functions whose expected type is not the kind of view or pool it gives. These are wrong
+functions whose expected type is not the kind of view, pool or map it gives. These are wrong
 shapes (13.3), anchored at the name of the built-in. With no expected type, a
 place of a view type, of type `Arena` or of a managed type among the operands of `select` is E6003 where its type fits
 (9.6), also when the other operand has an error: `select(true, nope, s)` with `s: ref []i64` has E3001 at `nope` and E6003 at `s`, of which one is reported (13.3). An operand that is no place has no error for its view type: `let x = select(true, now, now)` is E6003 at either `now`, and `let x = select(true, "a", s)` with `s: str` at `s` only. If neither is a place and both have the same view type, that is E4001 at the operand typed first (6.2):

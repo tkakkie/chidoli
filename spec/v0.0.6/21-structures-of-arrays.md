@@ -157,8 +157,8 @@ two `var`s of the type `soa []Tile`.
   place of type `soa [N]T`, possibly in parentheses for `ref`. The parameter is
   then a column slice of all its elements. None of the other arguments that 6.20
   allows for `[]T` is allowed here: a place of type `[N]T` or `List[T]` and an
-  array literal are E4001, and the rows of a pool are E4029 at `rows`, as any
-  other use of them (20.1). A place of type `soa [N]T` or
+  array literal are E4001, and the rows of a pool or map are E4029 at `rows`, `keys` or `values`, as any
+  other use of them (20.1, 25.2). A place of type `soa [N]T` or
   `soa []T` is E4001 for a parameter `ref []T` or `mut []T`.
 - `zeroed()` and `filled(v)`, with `v: T`, take an expected type `soa [N]T`.
 - There is no literal of a column type. An array literal with such an expected

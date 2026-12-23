@@ -107,7 +107,7 @@ initializer; any `op=` on a `let`; assigning to a field or element of a
 parameter that is not `mut`, loop variable, payload name, global constant or `let` (so the
 elements of a slice or list declared with `let` never change); passing such a
 parameter, loop variable, payload name, global constant or `let`, or a field or element of
-one, as `mut` (6.20). Assigning to a slice, list, string, arena, pool or pool struct as a whole, or
+one, as `mut` (6.20). Assigning to a slice, list, map, string, arena, pool or pool struct as a whole, or
 to an element of a `str`, is E5003 too (7.3), whatever it is rooted in.
 
 Accepted: `x = 1` where `x` is a `var`, or a `let x: i32` not yet assigned.
@@ -287,7 +287,7 @@ var world = World{
 Rejected (E5009, at the first `mut`): `enemies: alloc_pool(mut storage, pick(mut storage))`
 in that literal, with `fn pick(a: mut Arena) -> i64`.
 
-**8.8** Rows held by a loop. A range `for` whose end reads `b.rows.len` for a
+**8.8** Rows held by a loop (for a map 25.5). A range `for` whose end reads `b.rows.len` for a
 place `b` of a pool type, anywhere in the expression (`0..b.rows.len`,
 `0..(b.rows.len)` and `0..b.rows.len - 1` alike), **holds the rows** of `b`
 in its whole body: its block, with the blocks, arms and `defer` calls nested

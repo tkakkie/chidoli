@@ -32,8 +32,8 @@ local or a `mut` parameter (the variable itself, or any field or element of it),
 is exactly the name of a `let` declared without an initializer (this
 initializes it, see 8.4). `place op= e` is allowed only when the place is
 rooted in a `var` local or a `mut` parameter. A place of a view type, of type
-`Arena` or of a managed type is never assigned, only the elements of a slice, list or
-pool (`b.rows[i]`) and the fields of a pool struct whose type is not a pool are; an element of a
+`Arena` or of a managed type is never assigned, only the elements of a slice, list,
+pool (`b.rows[i]`) or map (`m.values[i]`) and the fields of a pool struct whose type is not a pool are; an element of a
 `str` never changes, so it is neither assigned nor passed as `mut` (6.20). Every
 other assignment is error **E5003** (see 8.3);
 the expected type of its `e` is then unknown (13.3), also for `op=`.
