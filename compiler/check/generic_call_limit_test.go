@@ -1,0 +1,285 @@
+package check
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+func checkCallBudget(t *testing.T, source string, remaining int) (*checker, *Diagnostics) {
+	t.Helper()
+	tree := parse(t, source)
+	c := newChecker(tree, nil)
+	var substitutions int
+	c.substituteSteps = &substitutions
+	c.problems = make(map[ast.Decl]lexer.Diagnostic)
+	c.report = func(d lexer.Diagnostic) {
+		if _, ok := c.problems[c.current]; !ok {
+			c.problems[c.current] = d
+		}
+	}
+	c.declare(tree)
+	c.prepare(c.cycles(tree.Decls))
+	c.sizeDeclarations(tree)
+	c.checkNamedUses(0)
+	c.callHeadTokens = maxCallHeadTokens - remaining
+	c.checkBodies(tree)
+	return c, c.diagnostics(tree)
+}
+
+func TestCallHeadLimitIdentityAndRecovery(t *testing.T) {
+	const source = `fn keep[T](
+    v: ref T,
+) -> T {
+    return copy(v)
+}
+
+fn first[T](v: ref T) {
+    let a = keep(v)
+    let b = keep(v)
+}
+
+fn concrete(v: ref u8) {
+    let a = keep(v)
+}
+
+fn second[T](v: ref T) {
+    let a = keep(v)
+}
+
+fn later(v: ref u8) {
+    let counted = keep(v)
+    let blocked = keep(true)
+    let dependent = blocked.missing
+    print(missing)
+}
+
+fn main() {}
+`
+	c, ds := checkCallBudget(t, source, 2*14)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 17 || ds.Column != 13 ||
+		len(ds.Rest) != 1 || ds.Rest[0].Code != "E3001" || ds.Rest[0].Line != 24 {
+		t.Fatalf("24.6 and 17.1: want the first uncounted head and the other declaration's independent error, got %+v", ds)
+	}
+	fn := c.names["later"].(*ast.Function)
+	body := c.bodies[fn]
+	for i, want := range []*checkedType{primitives["u8"], unknown, unknown} {
+		binding := fn.Body.Stmts[i].(*ast.Binding)
+		if got := body.Binding(binding).t; got != want {
+			t.Errorf("24.6: unexpected type of %s", binding.Name.Text)
+		}
+	}
+	keep := c.generics[c.names["keep"]]
+	if len(keep.instances) != 2 {
+		t.Errorf("24.6: interned %d lists, want only the two counted lists", len(keep.instances))
+	}
+}
+
+func TestCallHeadLimitNested(t *testing.T) {
+	const source = `fn keep[T](v: ref T) -> T {
+    return copy(v)
+}
+
+fn wrap[T](v: ref T) -> T {
+    return copy(v)
+}
+
+fn main() {
+    let result = wrap(keep(true))
+}
+`
+	for _, test := range []struct {
+		remaining, column int
+	}{{0, 23}, {13, 18}} {
+		_, ds := checkCallBudget(t, source, test.remaining)
+		if ds == nil || ds.Code != "E9001" || ds.Line != 10 || int(ds.Column) != test.column || len(ds.Rest) != 0 {
+			t.Errorf("24.6: with %d tokens remaining want E9001 at 10:%d, got %+v", test.remaining, test.column, ds)
+		}
+	}
+}
+
+func TestCallHeadLimitSettledLists(t *testing.T) {
+	const source = `fn take[T](v: ref T, flag: bool) {}
+
+fn unknown_type() {
+    take(missing, true)
+}
+
+fn settled(v: ref u8) {
+    take(v, 1)
+}
+
+fn main() {
+    take(true, true)
+}
+`
+	_, ds := checkCallBudget(t, source, 15)
+	if ds == nil || ds.Code != "E3001" || ds.Line != 4 || len(ds.Rest) != 2 ||
+		ds.Rest[0].Code != "E4001" || ds.Rest[0].Line != 8 ||
+		ds.Rest[1].Code != "E9001" || ds.Rest[1].Line != 12 || ds.Rest[1].Column != 5 {
+		t.Fatalf("24.4 and 24.6: want only the settled list to spend the remaining tokens, got %+v", ds)
+	}
+}
+
+func TestCallHeadLimitParameterTypes(t *testing.T) {
+	const source = `fn take[A, B](v: ref B, xs: ref []Option[B], flag: bool, last: ref A) {}
+
+fn paid(v: ref u8, last: ref u8) {
+    take(v, [], true, last)
+}
+
+fn overflow(v: ref u8, last: ref bool) {
+    take(v, [], 1, last)
+}
+
+fn blocked(v: ref u8, last: ref bool, flag: i64) {
+    take(v, [], flag, last)
+}
+
+fn check_paid_again(v: ref u8, last: ref u8, flag: i64) {
+    take(v, [], flag, last)
+}
+
+fn check_independent_error(v: ref u8, last: ref bool) {
+    take(v, [], missing, last)
+}
+
+fn main() {}
+`
+	_, ds := checkCallBudget(t, source, 32)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 8 || ds.Column != 5 || len(ds.Rest) != 2 ||
+		ds.Rest[0].Code != "E4001" || ds.Rest[0].Line != 16 ||
+		ds.Rest[1].Code != "E3001" || ds.Rest[1].Line != 20 {
+		t.Fatalf("24.6 and 13.3: want unknown parameters of blocked calls, got %+v", ds)
+	}
+}
+
+func TestCallHeadLimitInsideInvalidStatement(t *testing.T) {
+	const source = `fn keep[T](v: ref T) -> T {
+    return copy(v)
+}
+
+fn outer(v: bool) -> bool {
+    return v
+}
+
+fn discard() {
+    outer(keep(true))
+}
+
+fn target() {
+    var a: [1]u8 = zeroed()
+    a.len[keep(1)] = 0
+}
+
+fn main() {
+    let result = keep(2)
+    let blocked = keep(false)
+}
+`
+	c, ds := checkCallBudget(t, source, 13)
+	if ds == nil || ds.Code != "E4017" || ds.Line != 10 || len(ds.Rest) != 2 ||
+		ds.Rest[0].Code != "E5008" || ds.Rest[0].Line != 15 ||
+		ds.Rest[1].Code != "E9001" || ds.Rest[1].Line != 20 {
+		t.Fatalf("7.4, 13.3 and 24.6: want the call in the index to spend the remaining tokens, got %+v", ds)
+	}
+	fn := c.names["main"].(*ast.Function)
+	body := c.bodies[fn]
+	for i, want := range []*checkedType{primitives["i64"], unknown} {
+		binding := fn.Body.Stmts[i].(*ast.Binding)
+		if got := body.Binding(binding).t; got != want {
+			t.Errorf("24.6: unexpected type of %s", binding.Name.Text)
+		}
+	}
+}
+
+func TestCallHeadLimitBoundsSubstitution(t *testing.T) {
+	const prefix = `fn give[T](v: ref T) -> Option[[2]T] {
+    return None
+}
+
+`
+	const atLimit = "    let first = give(v)\n"
+	const extra = `    let second = give(1)
+    let third = give(true)
+`
+	const end = "}\n\nfn main() {}\n"
+	for _, head := range []string{"fn calls[T](v: ref T) {\n", "fn calls(v: ref u8) {\n"} {
+		before, ds := checkCallBudget(t, prefix+head+atLimit+end, 19)
+		if ds != nil || *before.substituteSteps == 0 {
+			t.Fatalf("24.6: expected one admitted result specialization, got %+v", ds)
+		}
+		after, ds := checkCallBudget(t, prefix+head+atLimit+extra+end, 19)
+		if ds == nil || ds.Code != "E9001" || ds.Line != 7 || ds.Column != 18 || len(ds.Rest) != 0 {
+			t.Fatalf("24.6: want E9001 at the second call, got %+v", ds)
+		}
+		if *after.substituteSteps != *before.substituteSteps {
+			t.Errorf("24.6: rejected calls increased substitution work from %d to %d",
+				*before.substituteSteps, *after.substituteSteps)
+		}
+	}
+}
+
+func TestCallHeadLimitExampleAndPhase7(t *testing.T) {
+	const prefix = `struct Two[A, B] {
+    n: u8
+}
+
+fn both[T](v: ref T) -> Two[T, T] {
+    let result: Two[T, T] = Two{n: 0}
+    return result
+}
+
+`
+	const calls = 55_555
+	var body strings.Builder
+	for i := 1; i <= calls; i++ {
+		fmt.Fprintf(&body, "    let a%d = both(a%d)\n", i, i-1)
+	}
+	for _, head := range []string{"fn chain[T](a0: ref T) {\n", "fn chain(a0: ref u8) {\n"} {
+		for _, over := range []bool{false, true} {
+			source := prefix + head + body.String()
+			if over {
+				source += fmt.Sprintf("    let a%d = both(a%d)\n", calls+1, calls)
+			}
+			source += "}\n\nfn main() {}\n"
+			if over {
+				source += `
+fn phase_four(v: Missing) {}
+
+fn phase_five() {
+    print(missing)
+}
+
+fn phase_six() {
+    var v: u8
+    print(v)
+}
+`
+			}
+			_, ds := analyzeAll(parse(t, source))
+			switch {
+			case over:
+				if ds == nil || ds.Code != "E9001" || ds.Line != 10+calls+1 || ds.Column != 18 ||
+					ds.Message != "generic call heads exceed the token limit" {
+					t.Errorf("24.6 and 13.3: %s with %d calls should have the phase 5 error, got %+v", strings.TrimSpace(head), calls+1, ds)
+				}
+				if ds == nil || len(ds.Rest) != 2 || ds.Rest[0].Code != "E3001" || ds.Rest[1].Code != "E3001" {
+					t.Errorf("13.3 and 17.1: want phase 4 and 5 errors in other declarations, got %+v", ds)
+				}
+			case strings.Contains(head, "[T]"):
+				if ds != nil {
+					t.Errorf("24.6: accepted example with %d calls got %+v", calls, ds)
+				}
+			default:
+				if ds == nil || ds.Code != "E9001" || ds.Line >= 10+calls ||
+					ds.Message != "generic uses exceed the token or name limit" || len(ds.Rest) != 0 {
+					t.Errorf("24.6 and 13.3: want the earlier phase 7 use origin, got %+v", ds)
+				}
+			}
+		}
+	}
+}

@@ -9,6 +9,8 @@ import (
 
 const genericZeroHelp = "There is no zero of every `T`. Use a value that you have: `filled(copy(v))` for an array, `alloc_filled` for a slice; or `None` for an `Option`."
 
+const maxCallHeadTokens = 1_000_000
+
 func (c *checker) genericBody() bool {
 	return c.body != nil && len(c.body.fn.TypeParams) != 0
 }
@@ -61,6 +63,33 @@ type genericCallShape struct {
 	layoutError string
 }
 
+// Only admitted calls intern function instances in phase 5.
+func (g *genericDecl) countedCall(args []*checkedType) *checkedType {
+	var prefix *argumentPrefix
+	for _, arg := range args {
+		prefix = g.instances[argumentKey{prefix, arg}]
+		if prefix == nil {
+			return nil
+		}
+	}
+	return prefix.instance
+}
+
+func (c *checker) countCallHead(g *genericDecl, args []*checkedType, at lexer.Position) *checkedType {
+	if use := g.countedCall(args); use != nil {
+		return use
+	}
+	if c.callHeadTokens > maxCallHeadTokens {
+		return nil
+	}
+	c.callHeadTokens += g.fn.HeadTokens
+	if c.callHeadTokens > maxCallHeadTokens {
+		c.error(at, "E9001", "generic call heads exceed the token limit", "")
+		return nil
+	}
+	return c.instance(g, args)
+}
+
 func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, target uint32) expression {
 	head := c.bodies[fn]
 	values := make([]inferenceArgument, len(fn.Params))
@@ -68,7 +97,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		values[i] = inferenceArgument{n.Args[i].Value, head.types[p.Type].valueContext()}
 	}
 	validLayout := true
-	state, typed := c.inferArguments(len(g.params), values, func(i int, want *checkedType) expression {
+	state, typed := c.inferArguments(g, values, func(i int, want *checkedType) expression {
 		arg, param := n.Args[i], fn.Params[i]
 		if param.Mode.Kind == "" {
 			return c.unmarkedArgument(arg, want, false)
@@ -93,17 +122,20 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 		return e
 	})
-	for _, e := range typed {
-		if !e.known() {
-			return invalid()
-		}
-	}
 	for _, arg := range state.settled {
 		if arg == nil || arg == unknown || !arg.hasIdentity() {
 			return invalid()
 		}
 	}
-	use := c.instance(g, state.settled)
+	use := c.countCallHead(g, state.settled, n.Callee.Position)
+	if use == nil {
+		return invalid()
+	}
+	for _, e := range typed {
+		if !e.known() {
+			return invalid()
+		}
+	}
 	if use.generic.call == nil {
 		result := state.substitute(c, head.types[fn.Result])
 		layouts := make([]*checkedType, 0, len(values)+1)

@@ -181,6 +181,7 @@ func (p *parser) function() *ast.Function {
 	fn := &ast.Function{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
 	fn.TypeParams = p.typeParams()
 	fn.Params, fn.Result = p.signature(false)
+	fn.HeadTokens = p.genericTokens(start, fn.TypeParams)
 	fn.ExprStart = p.exprCount
 	fn.Body = p.block(false)
 	fn.ExprEnd = p.exprCount

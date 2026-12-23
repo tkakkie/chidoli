@@ -221,6 +221,7 @@ type checker struct {
 	namedUses     []genericUse
 	useColumns    map[*checkedType]lexer.Position
 
+	callHeadTokens      int
 	programLayoutBudget useBudget
 	genericLayoutBudget useBudget
 	givenLayoutErrors   map[*checkedType]string
