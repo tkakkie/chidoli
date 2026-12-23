@@ -1,0 +1,9 @@
+pub struct Body {
+    x: i32
+}
+
+struct Cursor {
+    at: i64
+}
+
+pub extern "game_draw" fn draw(body: ref Body, cursor: ref Cursor)
