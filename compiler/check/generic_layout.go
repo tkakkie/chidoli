@@ -111,7 +111,7 @@ walk:
 func (c *checker) checkNamedUses(from int) {
 	current := c.current
 	for _, use := range c.namedUses[from:] {
-		if use.typ.functionUse() {
+		if use.given || use.typ.functionUse() {
 			continue
 		}
 		c.current = use.owner
@@ -161,28 +161,21 @@ func (c *checker) symbolicCopy(todo []*checkedType) copyShape {
 			continue
 		}
 		seen[t] = true
-		var class copyKind
 		switch {
 		case t.kind == parameterKind:
 			result.params = append(result.params, t.parameter)
 			continue
-		case t.generic != nil:
-			shape := c.genericCopy(t.generic.decl)
-			for _, i := range shape.params {
-				todo = append(todo, t.generic.args[i])
-			}
-			class = shape.class
 		case t.kind == optionKind || t.kind == resultKind:
 			todo = append(todo, t.elem, t.errType)
 			continue
-		case c.preparing && (t.record != nil || t.union != nil) && !t.layoutStarted:
-			class = copyUnknown
-		default:
-			class = c.copyClass(t)
 		}
-		switch class {
+		shape := c.copyPart(t)
+		for _, i := range shape.params {
+			todo = append(todo, t.generic.args[i])
+		}
+		switch shape.class {
 		case copyExplicit, copyForbidden:
-			return copyShape{class: class}
+			return copyShape{class: shape.class}
 		case copyUnknown:
 			result.class = copyUnknown
 		case copyOrdinary:
@@ -195,10 +188,80 @@ func (c *checker) symbolicCopy(todo []*checkedType) copyShape {
 	return result
 }
 
+func (c *checker) copyPart(t *checkedType) copyShape {
+	if t.generic != nil {
+		return c.genericCopy(t.generic.decl)
+	}
+	if c.preparing && (t.record != nil || t.union != nil) && !t.layoutStarted {
+		return copyShape{class: copyUnknown}
+	}
+	return copyShape{class: c.copyClass(t)}
+}
+
+type symbolicCopyResult struct {
+	class     copyKind
+	parameter bool
+}
+
 func (c *checker) symbolicCopyClass(t *checkedType) copyKind {
+	if !c.preparing {
+		if c.symbolicCopies == nil {
+			c.symbolicCopies = make(map[*checkedType]symbolicCopyResult)
+		}
+		result := c.summarizeCopy(t)
+		if result.parameter {
+			return copyExplicit
+		}
+		return result.class
+	}
 	shape := c.symbolicCopy([]*checkedType{t})
-	if len(shape.params) != 0 {
+	if len(shape.params) > 0 {
 		return copyExplicit
 	}
 	return shape.class
+}
+
+// A copy site only needs to know whether a stored parameter occurs. Keep
+// that summary for each subtree, so successive wrappers reuse its result.
+func (c *checker) summarizeCopy(t *checkedType) symbolicCopyResult {
+	if c.copyTypeSteps != nil {
+		(*c.copyTypeSteps)++
+	}
+	if result, ok := c.symbolicCopies[t]; ok {
+		return result
+	}
+	result := symbolicCopyResult{class: copyOrdinary}
+	switch {
+	case t.kind == parameterKind:
+		result.parameter = true
+	case t.kind == optionKind || t.kind == resultKind:
+		if t.errType != nil {
+			result = c.summarizeCopy(t.errType)
+		}
+		if result.class != copyExplicit && result.class != copyForbidden {
+			result.add(c.summarizeCopy(t.elem))
+		}
+	default:
+		shape := c.copyPart(t)
+		result.class = shape.class
+		for i := len(shape.params) - 1; i >= 0 && result.class != copyExplicit && result.class != copyForbidden; i-- {
+			result.add(c.summarizeCopy(t.generic.args[shape.params[i]]))
+		}
+	}
+	c.symbolicCopies[t] = result
+	return result
+}
+
+func (r *symbolicCopyResult) add(part symbolicCopyResult) {
+	switch part.class {
+	case copyExplicit, copyForbidden:
+		*r = part
+	case copyUnknown:
+		r.class = copyUnknown
+		r.parameter = r.parameter || part.parameter
+	case copyOrdinary:
+		r.parameter = r.parameter || part.parameter
+	default:
+		panic("unexpected symbolic copy kind")
+	}
 }

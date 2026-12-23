@@ -1,0 +1,9 @@
+// rule: 27.1, 23.9, 23.12
+// expect: compile-error E4035 line 7 column 57
+import level
+
+resource File
+
+extern "level_pair" fn pair(own: move File, other: move level.File)
+
+fn main() {}

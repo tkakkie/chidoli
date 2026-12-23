@@ -48,9 +48,10 @@ func (c *checker) collectUses() *Diagnostics {
 	var unusedBudget useBudget
 	for _, root := range c.namedUses {
 		if owner := c.generics[root.owner]; owner != nil {
-			// Concrete names in unused declarations have no origin in 24.6.
-			// They share a separate budget, checked at their written names.
-			if !reachable[owner] && !unused[root.typ] && !c.walkUses(root.typ, unused, nil, &unusedBudget) {
+			// The types written or given in an unused declaration share
+			// a separate budget. A call contributes only its signature.
+			if !reachable[owner] && !root.typ.functionUse() && !unused[root.typ] &&
+				!c.walkUses(root.typ, unused, nil, &unusedBudget, true) {
 				return useLimit(root.at)
 			}
 			continue
@@ -74,7 +75,7 @@ func (c *checker) collectUses() *Diagnostics {
 					c.useColumn(col, root.at)
 				}
 			}
-		}, &budget) {
+		}, &budget, false) {
 			return useLimit(root.at)
 		}
 		var layoutError string
@@ -139,17 +140,17 @@ func useLimit(at lexer.Position) *Diagnostics {
 	}}
 }
 
-func (c *checker) walkUses(root *checkedType, seen map[*checkedType]bool, visit func(*checkedType), budget *useBudget) bool {
+func (c *checker) walkUses(root *checkedType, seen map[*checkedType]bool, visit func(*checkedType), budget *useBudget, unused bool) bool {
 	todo := []*checkedType{root}
 	for len(todo) != 0 {
 		i := len(todo) - 1
 		t := todo[i]
 		todo = todo[:i]
-		if t == nil || t.open || seen[t] {
+		if t == nil || t.open && !unused || seen[t] {
 			continue
 		}
 		seen[t] = true
-		if t.generic != nil {
+		if t.generic != nil && !t.open {
 			if c.useWalkSteps != nil {
 				(*c.useWalkSteps)++
 			}

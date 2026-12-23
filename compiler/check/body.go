@@ -38,6 +38,8 @@ func (c *checker) checkBodies(program *ast.Program) {
 		firstUse := len(c.namedUses)
 		c.block(fn.Body)
 		c.checkNamedUses(firstUse)
+		c.body.layoutSeen = nil
+		c.body.givenLayouts = nil
 		if d := c.problems[fn]; d.Code == "E4026" && c.limitHelp > 0 {
 			d.Help = c.missingHelp()
 			c.problems[fn] = d

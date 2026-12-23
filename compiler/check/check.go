@@ -235,6 +235,8 @@ type checker struct {
 
 	programLayoutBudget useBudget
 	genericLayoutBudget useBudget
+	givenLayoutErrors   map[*checkedType]string
+	symbolicCopies      map[*checkedType]symbolicCopyResult
 
 	declarationCopies map[lexer.Position]*checkedType
 
@@ -242,6 +244,8 @@ type checker struct {
 	typeMatchSteps *int // Counts structural comparison steps when set by a test.
 	copyShapeSteps *int // Counts computed generic copy shapes when set by a test.
 	useWalkSteps   *int // Counts generic uses visited when set by a test.
+	givenTypeSteps *int // Counts visits to given types when set by a test.
+	copyTypeSteps  *int // Counts symbolic copy visits when set by a test.
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {

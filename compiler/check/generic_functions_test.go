@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -17,6 +18,10 @@ func TestGenericFunctionErrors(t *testing.T) {
 		{"24.1 top-level type", "type Other = distinct u8\n\nfn f[@Other](v: ref Other) {}\n", "E3002"},
 		{"24.1 unused parameter", "fn f[@T](v: i64) -> Option[T] {\n    return None\n}\n", "E4031"},
 		{"24.1 type in expression", "fn f[T](v: T) {\n    print(@T)\n}\n", "E3005"},
+		{"4.4 parameter shadows type parameter", "fn f[T](@T: ref T) {}\n", "E3002"},
+		{"4.4 local shadows type parameter", "fn f[T](v: ref T) {\n    let @T = 1\n}\n", "E3002"},
+		{"4.6 function as global type", "fn f[T](v: ref T) {}\n\nlet x: @f[u8] = 1\n", "E3005"},
+		{"4.6 function in global type argument", "fn f[T](v: ref T) {}\n\nlet x: Option[@f[u8]] = 1\n", "E3005"},
 		{"24.2 column slice", "fn f[T](v: ref soa []@T) {}\n", "E4020"},
 		{"24.3 unused body copy", "fn f[T](v: T) {\n    let x = @v\n}\n", "E6001"},
 		{"24.3 unused body conversion", "fn f[T](v: T) {\n    print(@i64(v))\n}\n", "E4014"},
@@ -26,6 +31,8 @@ func TestGenericFunctionErrors(t *testing.T) {
 		{"24.4 self comparison", "fn f[T, U](x: ref T, y: ref U, z: ref T) {\n    f(y, x, @x)\n}\n", "E4001"},
 		{"24.4 non-value", "fn f[T](x: ref T) {}\n\nfn use(x: ref []i64) {\n    f(@x)\n}\n", "E4020"},
 		{"24.4 missing mut", "fn f[T](x: mut T) {}\n\nfn use() {\n    var x = 0\n    f(@x)\n}\n", "E4021"},
+		{"24.4 inferred mut immutability", "fn f[T](x: mut T) {}\n\nfn use() {\n    let x = 0\n    f(mut @x)\n}\n", "E5003"},
+		{"24.4 inferred column parameter with pool rows", "fn f[T](xs: ref soa []Cell[T]) {}\n\nstruct Cell[T] {\n    value: T\n}\n\nfn use(p: ref Pool[Cell[u8]]) {\n    f(p.@rows)\n}\n", "E4029"},
 		{"24.4 missing anchor type", "fn f[T](v: ref []T) {}\n\nfn use() {\n    f(@[])\n}\n", "E4009"},
 		{"24.6 no use, mixed Some", "struct Mixed[A, B] {\n    data: [2]A\n    other: B\n}\n\nfn f[T](v: ref Mixed[[9000000]u8, T]) {\n    let o = @Some(copy(v.data))\n}\n", "E4012"},
 		{"24.6 unused oversized call", "fn pair[T](v: ref T) -> [2]T {\n    return [copy(v), copy(v)]\n}\n\nfn unused[T](v: ref T, big: ref [9000000]u8) {\n    let x = @pair(big)\n}\n", "E4012"},
@@ -33,6 +40,7 @@ func TestGenericFunctionErrors(t *testing.T) {
 		{"24.6 dependent result", "fn pair[T](v: ref T) -> [2]T {\n    return [copy(v), copy(v)]\n}\n\nfn outer[T](v: ref T) {\n    let x = pair(v)\n}\n\nfn use(big: ref [9000000]u8) {\n    @outer(big)\n}\n", "E4012"},
 		{"24.6 dependent frame", "fn f[T](x: ref T) {\n    let a = copy(x)\n    let b = copy(x)\n}\n\nfn use(x: ref [16777216]u8) {\n    @f(x)\n}\n", "E4019"},
 		{"24.7 first unused cycle", "fn @first[T](x: ref T) {\n    next(Some(copy(x)))\n}\n\nfn next[T](x: ref T) {\n    first(x)\n}\n\nfn other[T](x: ref T) {\n    other(Some(copy(x)))\n}\n", "E4033"},
+		{"24.7 growing through unstored type argument", "struct Tag[T] {\n    number: i64\n}\n\nfn @g[T](v: ref Tag[T]) {\n    let next: Tag[Option[T]] = Tag{number: v.number}\n    g(next)\n}\n", "E4033"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			genericError(t, test.source+"\nfn main() {}\n", test.code)
@@ -64,10 +72,11 @@ func TestGenericFunctionHelp(t *testing.T) {
 }
 
 func TestGenericFunctionDoesNotSettleAfterAnError(t *testing.T) {
-	const source = `fn f[T](a: Option[T], b: T, c: Option[T]) {}
+	const source = `fn f[A, B](prior: ref A, attempt: Result[A, B], later: B, again: B, check: A) {}
 
 fn use() {
-    f(missing, 3, Some(false))
+    let known: u8 = 3
+    f(known, missing, known, true, 256)
 }
 
 fn main() {}
@@ -79,8 +88,193 @@ fn main() {}
 	c.prepare(c.cycles(tree.Decls))
 	c.sizeDeclarations(tree)
 	c.checkBodies(tree)
-	if !slices.Equal(codes, []string{"E3001"}) {
-		t.Fatalf("diagnostics = %v, want only the undefined name", codes)
+	if !slices.Equal(codes, []string{"E3001", "E4004"}) {
+		t.Fatalf("diagnostics = %v, want undefined name and overflow of the previously settled u8", codes)
+	}
+	fn := c.names[declarationKey{name: "use"}].(*ast.Function)
+	call := fn.Body.Stmts[1].(*ast.CallStmt).Call
+	body := c.bodies[fn]
+	if body.Call(call).use != nil {
+		t.Fatal("an erroneous call produced a specialization")
+	}
+}
+
+func TestGenericFunctionFrameBoundary(t *testing.T) {
+	const caller = "\nfn use(v: ref %s) {\n    %s\n}\n\nfn main() {}\n"
+	for _, test := range []struct {
+		name, signature, body, input, call string
+		base                               int64
+	}{
+		{"parameter", "(v: T)", "", "[64]u8", "f(copy(v))", 256 + 64},
+		{"result", "(v: ref T) -> T", "    return copy(v)\n", "[64]u8", "let value = f(v)", 256 + 16 + 64 + 64},
+		{"local", "(v: ref T)", "    let local: T\n", "[64]u8", "f(v)", 256 + 16 + 64},
+		{"payload", "(v: ref Option[T])", "    match copy(v) {\n        Some(value) {}\n        None {}\n    }\n", "Option[[64]u8]", "f(v)", 256 + 16 + 68 + 64},
+		{"temporary", "(v: ref T)", "    borrow(copy(v))\n", "[64]u8", "f(v)", 256 + 16 + 16 + 64},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// 11.3 and 24.6. Three uninitialized locals each use 16 MiB.
+			// The last local brings the cost up to the exact budget.
+			source := func(extra int64) string {
+				return "fn borrow[T](v: ref T) {}\n\nfn f[T]" + test.signature + " {\n" +
+					"    let pad0: [16777216]u8\n    let pad1: [16777216]u8\n    let pad2: [16777216]u8\n" +
+					fmt.Sprintf("    let pad3: [%d]u8\n", stackBudget-3*maxTypeSize-test.base+extra) +
+					test.body + "}\n" + fmt.Sprintf(caller, test.input, test.call)
+			}
+			c, d := analyzeAll(parse(t, source(0)))
+			if d != nil {
+				t.Fatalf("at the stack budget: %+v", d)
+			}
+			var found bool
+			for fn, body := range c.FunctionUses() {
+				if fn.Name.Text == "f" {
+					found = true
+					if got := body.FrameCost(); got != stackBudget {
+						t.Errorf("frame = %d, want %d", got, stackBudget)
+					}
+				}
+			}
+			if !found {
+				t.Fatal("missing specialization of f")
+			}
+			genericError(t, strings.Replace(source(1), test.call, strings.Replace(test.call, "f(", "@f(", 1), 1), "E4019")
+		})
+	}
+}
+
+func TestGenericFunctionEarlierLayoutError(t *testing.T) {
+	// The array in Deep has depth 999. The record and one more array
+	// take the depth to 1,001, although their size is only one byte.
+	const source = `fn grow[T](v: ref T) {
+    let bigger: [2]T
+}
+
+fn deeper[T](v: ref T) {
+    let nested: [1]T
+}
+
+fn use(deep: ref Deep, big: ref [9000000]u8) {
+    %s
+    %s
+}
+
+fn main() {}
+`
+	record := "struct Deep {\n    value: " + strings.Repeat("[1]", 999) + "u8\n}\n\n"
+	for _, test := range []struct{ first, second, message string }{
+		{"@deeper(deep)", "grow(big)", "type depth exceeds 1,000"},
+		{"@grow(big)", "deeper(deep)", "type exceeds 16 MiB"},
+	} {
+		program, at := marked(t, record+fmt.Sprintf(source, test.first, test.second))
+		d := Check(parse(t, program))
+		if d == nil || d.Code != "E4012" || d.Position != at || d.Message != test.message {
+			t.Fatalf("want E4012 %q at %+v, got %+v", test.message, at, d)
+		}
+	}
+}
+
+func TestGenericCallGivenLayoutErrorOrder(t *testing.T) {
+	const source = `fn check[T, U](v: ref T, w: ref U, %s) {}
+
+fn use(big: ref [9000000]u8, deep: ref Deep) {
+    @check(big, deep, zeroed(), zeroed())
+}
+
+fn main() {}
+`
+	record := "struct Deep {\n    value: " + strings.Repeat("[1]", 999) + "u8\n}\n\n"
+	const size = "size: ref Handle[[2]T]"
+	const depth = "depth: ref Handle[[1]U]"
+	for _, test := range []struct{ params, message string }{
+		{size + ", " + depth, "type depth exceeds 1,000"},
+		{depth + ", " + size, "type exceeds 16 MiB"},
+	} {
+		program, at := marked(t, record+fmt.Sprintf(source, test.params))
+		d := Check(parse(t, program))
+		if d == nil || d.Code != "E4012" || d.Position != at || d.Message != test.message {
+			t.Fatalf("want E4012 %q at %+v, got %+v", test.message, at, d)
+		}
+	}
+}
+
+func TestUnusedGenericCallsDoNotLeadToBodies(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("struct Two[A, B] {\n    value: u8\n}\n\n")
+	for i := range 10 {
+		fmt.Fprintf(&source, "fn step%d[T](v: ref T) {\n", i)
+		if i < 9 {
+			fmt.Fprintf(&source, "    let next: Two[T, T] = Two{value: 0}\n    step%d(next)\n", i+1)
+		}
+		source.WriteString("}\n\n")
+	}
+	source.WriteString("fn unused[T](v: ref T) {\n    let n: u8 = 0\n    step0(n)\n}\n\n")
+	if d := Check(parse(t, source.String()+"fn main() {}\n")); d != nil {
+		t.Fatalf("24.6 unused call: %+v", d)
+	}
+	genericError(t, source.String()+"fn main() {\n    let n: u8 = 0\n    @step0(n)\n}\n", "E9001")
+}
+
+func TestUnusedGenericCallsCountGivenTypes(t *testing.T) {
+	var types strings.Builder
+	for i := range 20 {
+		fmt.Fprintf(&types, "union S%d[T] {\n    A(S%d[[1]T])\n    B(S%d[[0]T])\n}\n\n", i, i+1, i+1)
+	}
+	types.WriteString("struct S20[T] {\n    value: u8\n}\n\n")
+	for _, test := range []struct{ name, callee, call string }{
+		{"result", "fn give[T](n: ref T) -> Handle[S0[T]] {\n    return zeroed()\n}\n", "let h = @give(n)"},
+		{"parameter", "fn take[T](n: ref T, h: ref Handle[S0[T]]) {}\n", "@take(n, zeroed())"},
+		{"partly open result", "fn give[T, U](n: ref T, v: ref U) -> Result[Handle[S0[T]], U] {\n    for {}\n}\n", "let h = @give(n, v)"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			genericError(t, types.String()+test.callee+"\nfn unused[T](v: ref T) {\n    let n: u8 = 0\n    "+test.call+"\n}\n\nfn main() {}\n", "E9001")
+		})
+	}
+}
+
+func TestGivenTypesVisitSharedChainsOnce(t *testing.T) {
+	const length = 512
+	for _, open := range []bool{true, false} {
+		t.Run(fmt.Sprint("open=", open), func(t *testing.T) {
+			var source strings.Builder
+			if open {
+				source.WriteString("fn unused[T](v: ref T) {\n    let a0 = Some(copy(v))\n")
+			} else {
+				source.WriteString("fn up[T](v: ref Option[T]) -> Option[Handle[Option[T]]] {\n    return None\n}\n\n")
+				source.WriteString("fn caller() {\n    let a0: Option[u8] = None\n")
+			}
+			for i := 1; i <= length; i++ {
+				if open {
+					fmt.Fprintf(&source, "    let a%d = Some(copy(a%d))\n", i, i-1)
+				} else {
+					fmt.Fprintf(&source, "    let a%d = up(a%d)\n", i, i-1)
+				}
+			}
+			source.WriteString("}\n\nfn main() {}\n")
+			tree := parse(t, source.String())
+			c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+			var given, copies int
+			c.givenTypeSteps, c.copyTypeSteps = &given, &copies
+			c.declare(tree)
+			c.prepare(c.cycles(tree.Decls))
+			c.sizeDeclarations(tree)
+			c.checkBodies(tree)
+			if given < length || given > 6*length {
+				t.Errorf("visited %d given types for %d chain links", given, length)
+			}
+			if open {
+				body := c.bodies[c.names[declarationKey{name: "unused"}].(*ast.Function)]
+				if len(body.layouts) != length+2 || copies < length || copies > 4*length {
+					t.Errorf("noted %d layouts and visited %d copy types for %d chain links", len(body.layouts), copies, length)
+				}
+				if d := c.collectUses(); d != nil {
+					t.Fatalf("unused open chain: %+v", d)
+				}
+			} else {
+				c.checkFlow(tree)
+				if d := c.collectUses(); d == nil || d.Code != "E9001" || d.Line != 263 || d.Column != 16 {
+					t.Fatalf("want first overlong use at 263:16, got %+v", d)
+				}
+			}
+		})
 	}
 }
 
