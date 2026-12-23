@@ -43,6 +43,8 @@ fn main() {}
 		{"signed", 512, 1031},
 		{"unsigned", 257, 521},
 		{"handle", 257, 521},
+		{"handle_generation", 257, 521},
+		{"handle_pool_id", 257, 521},
 		{"boolean", 2, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -183,6 +185,11 @@ static chd_handle handle_key(unsigned i) {
 static unsigned handle_id(chd_handle k) {
     return (k.slot >> 16) * 4 + (k.gen - 1) * 2 + (k.id - 1);
 }
+// Vary one field at a time so omitting it creates a single long probe chain.
+static chd_handle handle_generation_key(unsigned i) { return (chd_handle){1, 0, 1 + i}; }
+static unsigned handle_generation_id(chd_handle k) { return k.gen - 1; }
+static chd_handle handle_pool_key(unsigned i) { return (chd_handle){1 + i, 0, 1}; }
+static unsigned handle_pool_id(chd_handle k) { return k.id - 1; }
 static bool boolean_key(unsigned i) { return i != 0; }
 static unsigned boolean_id(bool key) { return key; }
 
@@ -230,6 +237,10 @@ int main(int argc, char **argv) {
         RUN_MAP(unsigned_map, uint64_t, unsigned, 257, 1024, CHD_MAP_EQUAL);
     else if (strcmp(argv[1], "handle") == 0)
         RUN_MAP(handle_map, chd_handle, handle, 257, 1024, chd_handle_equal);
+    else if (strcmp(argv[1], "handle_generation") == 0)
+        RUN_MAP(handle_map, chd_handle, handle_generation, 257, 1024, chd_handle_equal);
+    else if (strcmp(argv[1], "handle_pool_id") == 0)
+        RUN_MAP(handle_map, chd_handle, handle_pool, 257, 1024, chd_handle_equal);
     else if (strcmp(argv[1], "boolean") == 0)
         RUN_MAP(boolean_map, bool, boolean, 2, 4, CHD_MAP_EQUAL);
     else abort();

@@ -141,7 +141,11 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 	}
 	if want == anyPool || want == anyPoolOrMap {
 		if e.typ.kind != poolKind && !(want == anyPoolOrMap && e.typ.kind == mapKind) {
-			c.error(anchor(node), "E4001", "expected a pool", "")
+			message := "expected a pool"
+			if want == anyPoolOrMap {
+				message = "expected a pool or a map"
+			}
+			c.error(anchor(node), "E4001", message, "")
 			return invalid()
 		}
 		return e

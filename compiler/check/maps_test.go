@@ -60,6 +60,28 @@ fn probe(m: mut Map[u8, [1]u8], a: mut Arena, input: ref [1]u8) {
 	}
 }
 
+// Rules 20.3 and 25.3. Each builtin accepts only its declared container kinds.
+func TestMapBuiltinArgumentKinds(t *testing.T) {
+	const prefix = `fn probe(p: mut Pool[i64], m: mut Map[u8, i64], n: mut i64) {
+`
+	for _, tc := range []struct{ body, message string }{
+		{"clear(mut @p)", ""},
+		{"let h = insert(mut @m, 1)", "expected a pool"},
+		{"let old = set(mut @m, 1, 1)", "expected a pool"},
+		{"let h = handle_at(@m, 1)", "expected a pool"},
+		{"let value = get(@n, 1)", "expected a pool or a map"},
+		{"let old = remove(mut @n, 1)", "expected a pool or a map"},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			source, at := marked(t, prefix+"    "+tc.body+"\n}\n\nfn main() {}\n")
+			got := Check(parse(t, source))
+			if got == nil || got.Code != "E4001" || got.Position != at || tc.message != "" && got.Message != tc.message {
+				t.Fatalf("got %+v, want E4001 at %v, message %q", got, at, tc.message)
+			}
+		})
+	}
+}
+
 // Rule 25.5. Both row fields use the ordinary borrow paths.
 func TestMapBorrows(t *testing.T) {
 	const prefix = `fn write(m: mut Map[u8, u8]) {}

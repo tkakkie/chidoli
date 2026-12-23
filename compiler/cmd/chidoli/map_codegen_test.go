@@ -253,6 +253,37 @@ pub fn round_trip[T](a: mut Arena, h: Handle[T], value: ref T) -> Option[T] {
 	}
 }
 
+// Rules 24.4 and 25.1. The map parameter's only use of T is in its key.
+func TestMapGenericHandleKey(t *testing.T) {
+	const source = `fn f[T](h: Handle[T], m: ref Map[Handle[T], i64]) -> i64 {
+    match get(m, h) {
+        Some(value) {
+            return value
+        }
+        None {
+            return -1
+        }
+    }
+}
+
+fn main() {
+    arena a(256) {
+        var bytes: Pool[u8] = alloc_pool(mut a, 1)
+        var words: Pool[i64] = alloc_pool(mut a, 1)
+        let b = insert(mut bytes, 1)
+        let w = insert(mut words, 2)
+        var bm: Map[Handle[u8], i64] = alloc_map(mut a, 1)
+        var wm: Map[Handle[i64], i64] = alloc_map(mut a, 1)
+        let old_byte = put(mut bm, b, 17)
+        let old_word = put(mut wm, w, 29)
+        print(f(b, bm))
+        print(f(w, wm))
+    }
+}
+`
+	runProgram(t, source, "17\n29\n", "", "--sanitize")
+}
+
 // Rules 11.3, 12.7, 12.10 and 24.8. Map headers cost 40 bytes.
 // A borrowed map place costs just its mode slot, and an unused generic
 // body can still have a bounds check in the list.
