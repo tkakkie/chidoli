@@ -202,6 +202,7 @@ var helpDueEntries = map[string]bool{
 	"v0.0.6/25/key_f32_e4020.chi":            true,
 	"v0.0.6/25/key_option_e4020.chi":         true,
 	"v0.0.6/25/key_str_e4020.chi":            true,
+	"v0.0.6/26/resource_map_key_e4020.chi":   true,
 	// E4020: map parameter without a mode (13.5)
 	"v0.0.6/25/map_param_no_mode_e4020.chi": true,
 	// E2001: Map without [ in a type (25.7)
@@ -209,9 +210,8 @@ var helpDueEntries = map[string]bool{
 	// E4005: .len on a map (25.7)
 	"v0.0.6/25/map_len_e4005.chi": true,
 	// E5011: the map of a loop changed in its body (25.7)
-	"v0.0.6/25/map_loop_clear_e5011.chi":   true,
-	"v0.0.6/25/map_loop_fn_mut_e5011.chi":  true,
-	"v0.0.6/26/resource_map_key_e4020.chi": true,
+	"v0.0.6/25/map_loop_clear_e5011.chi":  true,
+	"v0.0.6/25/map_loop_fn_mut_e5011.chi": true,
 	// E4020: resource alone as result of an external function (27.7)
 	"v0.0.6/27/extern_result_resource_e4020.chi": true,
 	// E4020: bool, union, Option or handle in a mut parameter of an external function (27.7)
@@ -1189,6 +1189,11 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"type_param_alloc_zeroed_e4020", "24/body_alloc_zeroed_type_param_e4020.chi", 0},
 		// 25.7
 		{"map_key_type_param_e4020", "25/map_key_type_param_e4020.chi", 0},
+		{"map_type_missing_brackets_e2001", "25/map_type_missing_brackets_e2001.chi", 0},
+		{"map_copy_let_e6003", "25/map_copy_let_e6003.chi", 0},
+		{"map_uninit_e4022", "25/map_uninit_e4022.chi", 0},
+		{"map_len_e4005", "25/map_len_e4005.chi", 0},
+		{"map_loop_clear_e5011", "25/map_loop_clear_e5011.chi", 0},
 		// 26.8
 		{"move_missing_arg_e4021", "26/move_param_with_mut_arg_e4021.chi", 0},
 		{"move_extra_arg_e4021", "26/move_arg_for_ref_param_e4021.chi", 0},
