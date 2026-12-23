@@ -56,8 +56,11 @@ var helpDueEntries = map[string]bool{
 	// E2001: import after another declaration (23.13)
 	"v0.0.6/23/import_after_decl_e2001/main.chi": true,
 	// E2001: fn f(): T, in another module (13.5)
-	"v0.0.6/23/order_phase3_bfs_b_before_c_e2001/main.chi": true,
-	"v0.0.6/23/order_phase3_first_module_e2001/main.chi":   true,
+	"v0.0.6/23/order_phase3_bfs_b_before_c_e2001/main.chi":  true,
+	"v0.0.6/23/order_phase3_bfs_b_before_c_e2001/c.chi:1:7": true,
+	"v0.0.6/23/order_phase3_first_module_e2001/main.chi":    true,
+	"v0.0.6/23/order_phase3_first_module_e2001/b.chi:1:7":   true,
+	"v0.0.6/23/order_phase3_first_module_e2001/c.chi:1:7":   true,
 
 	"03/soa_type_ident_e2001.chi":                  true,
 	"03/soa_type_list_e2001.chi":                   true,

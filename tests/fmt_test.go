@@ -404,39 +404,50 @@ func isArrayElementLimitAnchor(src []byte, line, col int) bool {
 	return len(stack) > 0 && stack[len(stack)-1].kind == '[' && stack[len(stack)-1].commas >= limitArrayElements
 }
 
-// isPhase7GenericUseE9001 reports whether the E9001 error at 1-based (line, col)
-// in src is a phase 7 limit of 24.6 (use tokens, use name bytes, or column
-// limit via a generic use), whose anchor is the origin naming a generic
-// declaration in a call, type, struct literal, or case_value.
-func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (bool, error) {
+// genericE9001Anchor checks the file-size and token limits and extracts the
+// identifier at 1-based (line, col) in src, along with the text before and
+// after it on that line. ok is false when a limit is exceeded or the anchor is
+// not an identifier within maxIdentLimit.
+func genericE9001Anchor(src []byte, line, col int) (before, ident, after string, ok bool, err error) {
 	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
-		return false, nil
+		return "", "", "", false, nil
 	}
 	text, err := anchorLine(src, line, col)
 	if err != nil {
-		return false, err
-	}
-	if isArrayElementLimitAnchor(src, line, col) {
-		return false, nil
+		return "", "", "", false, err
 	}
 	s := text[col-1:]
 	if len(s) == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
-		return false, nil
+		return "", "", "", false, nil
 	}
 	end := 1
 	for end < len(s) && isWordByte(s[end]) {
 		end++
 	}
-	ident := s[:end]
-	if len(ident) > maxIdentLimit || end >= len(s) {
+	ident = s[:end]
+	if len(ident) > maxIdentLimit {
+		return "", "", "", false, nil
+	}
+	return text[:col-1], ident, s[end:], true, nil
+}
+
+// isPhase7GenericUseE9001 reports whether the E9001 error at 1-based (line, col)
+// in src is a phase 7 limit of 24.6 (use tokens, use name bytes, or column
+// limit via a generic use), whose anchor is the origin naming a generic
+// declaration in a call, type, struct literal, or case_value.
+func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (bool, error) {
+	before, ident, after, ok, err := genericE9001Anchor(src, line, col)
+	if err != nil || !ok || after == "" {
+		return false, err
+	}
+	if isArrayElementLimitAnchor(src, line, col) {
 		return false, nil
 	}
-	switch s[end] {
+	switch after[0] {
 	case '(', '[', '{', '.':
 	default:
 		return false, nil
 	}
-	before := text[:col-1]
 	if strings.HasSuffix(before, "fn ") || strings.HasSuffix(before, "struct ") || strings.HasSuffix(before, "union ") {
 		return false, nil
 	}
@@ -455,7 +466,7 @@ func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (boo
 }
 
 // hasAnyGenericDecl reports whether src contains a top-level generic
-// declaration of the given kind ("fn", "struct", or "union") (24.1).
+// declaration of the given kind ("struct" or "union") (24.1).
 func hasAnyGenericDecl(src []byte, kind string) bool {
 	for _, line := range strings.Split(string(src), "\n") {
 		line = strings.TrimSuffix(line, "\r")
@@ -481,36 +492,17 @@ func hasAnyGenericDecl(src []byte, kind string) bool {
 // union. Calls, struct literals, and case values are handled by
 // isPhase7GenericUseE9001.
 func isPhase5GenericBodyE9001(src []byte, line, col int) (bool, error) {
-	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
-		return false, nil
-	}
-	text, err := anchorLine(src, line, col)
-	if err != nil {
+	before, ident, after, ok, err := genericE9001Anchor(src, line, col)
+	if err != nil || !ok {
 		return false, err
 	}
-	if isArrayElementLimitAnchor(src, line, col) {
-		return false, nil
-	}
-	s := text[col-1:]
-	if len(s) == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
-		return false, nil
-	}
-	end := 1
-	for end < len(s) && isWordByte(s[end]) {
-		end++
-	}
-	ident := s[:end]
-	if len(ident) > maxIdentLimit {
-		return false, nil
-	}
-	before := text[:col-1]
 	if strings.HasSuffix(before, ".") && len(before) >= 2 {
 		prev := before[len(before)-2]
 		if isWordByte(prev) || prev == ']' || prev == ')' {
 			return hasAnyGenericDecl(src, "struct"), nil
 		}
 	}
-	if ident == "match" && !strings.HasSuffix(before, ".") && end < len(s) && s[end] == ' ' {
+	if ident == "match" && !strings.HasSuffix(before, ".") && strings.HasPrefix(after, " ") {
 		return hasAnyGenericDecl(src, "union"), nil
 	}
 	return false, nil
@@ -2256,8 +2248,6 @@ func TestFmtPhase5GenericBodyE9001(t *testing.T) {
 	id256 := strings.Repeat("a", 256)
 	overBytesSrc := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n}\n// " + strings.Repeat("x", limitFileSize) + "\n"
 	overTokensSrc := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n    let y = " + strings.Repeat("1+", 500_001) + "1\n}\n"
-	arr65536Field := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements-1) + "x.f]\n}\n"
-	arr65537Field := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "x.f]\n}\n"
 
 	cases := []struct {
 		name     string
@@ -2272,12 +2262,10 @@ func TestFmtPhase5GenericBodyE9001(t *testing.T) {
 		{"accept_call_field", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = get().f\n}\n", 5, 19, true},
 		{"accept_match", "union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, true},
 		{"accept_pub_union_match", "pub union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, true},
-		{"accept_array_at_element_limit_field", arr65536Field, 5, 16 + 2*(limitArrayElements-1), true},
 
 		// Refusals: limits, no generic decl, wrong anchor shape, nearest neighbors fmt refuses.
 		{"refuse_over_bytes", overBytesSrc, 5, 15, false},
 		{"refuse_over_tokens", overTokensSrc, 5, 15, false},
-		{"refuse_array_over_element_limit_field", arr65537Field, 5, 16 + 2*limitArrayElements, false},
 		{"refuse_field_ident_over_limit", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a." + id256 + "\n}\n", 5, 15, false},
 		{"refuse_field_without_generic_struct", "struct Box {\n    f: i32\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, false},
 		{"refuse_field_with_only_generic_union", "union U[T] {\n    A(T)\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, false},

@@ -77,16 +77,21 @@ func (r testRunner) recordRun(workDir, source string, extra ...string) execResul
 var recordLineRe, recordLineV006Re = func() (*regexp.Regexp, *regexp.Regexp) {
 	const integer = `(?:0|-?[1-9][0-9]*)`
 	const value = `(?:` + integer + `|true|false|nan|0x[0-9a-f]{8}|0x[0-9a-f]{16})`
-	const extValue = `(?:` + value + `|x(?:[0-9a-f]{2})*|#[1-9][0-9]*|none)`
+	const hexBytes = `x(?:[0-9a-f]{2})*`
+	const resID = `#[1-9][0-9]*`
+	const v6Arg = `(?:` + value + `|` + hexBytes + `|` + resID + `)`
+	const v6Res = `(?:` + value + `|` + resID + `|none)`
 	v5 := regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + value + `)* =(?: ` + value + `)?)$`)
-	v6 := regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + extValue + `)* =(?: ` + extValue + `)*)$`)
+	v6 := regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + v6Arg + `)* =(?: ` + v6Res + `)?(?: ` + hexBytes + `)*)$`)
 	return v5, v6
 }()
 
 // recordValuesFit reports whether every value of a line that matches recordLineRe
 // or recordLineV006Re is one that 18.2 (or 27.4) writes: after clock an i64,
 // otherwise an integer of some type, a resource number from 1 to 2^63 - 1, and
-// no bits of a NaN.
+// no bits of a NaN. Because the line alone does not give the types, the NaN
+// bits inside x... and the order of resource numbers are left to the replay on
+// the interpreter.
 func recordValuesFit(line string) bool {
 	parts := strings.Fields(line)
 	if parts[0] == "clock" {
@@ -1050,11 +1055,11 @@ func TestRecordHelpers(t *testing.T) {
 		"call f 18446744073709551615 =\n", "call f -9223372036854775808 = -9223372036854775808\n",
 		"call f 0x7f7fffff = 0x7f800000\n", "call f 0xff7fffff = 0xff800000\n", "call f 0x7fefffffffffffff = 0x7ff0000000000000\n",
 		"call f 0xffefffffffffffff = 0xfff0000000000000\n", "call f 0x000000007fc00000 =\n",
-		// v0.0.6 words and multiple values after '=' (18.2, 27.4).
+		// v0.0.6 words and multiple out-values after '=' (18.2, 27.4).
 		"call frexp 0x4018000000000000 x00000000 = 0x3fe8000000000000 x03000000\n",
 		"call f x = x\n", "call level_open x61 = #1\n", "call level_read #1 x0000 = 2 x4543\n",
-		"call f = #9223372036854775807\n", "call f = none\n", "call f = 1 2\n",
-		"call f x0123456789abcdef #1 none = #2 xff 0\n",
+		"call f = #9223372036854775807\n", "call f = none\n",
+		"call f x0123456789abcdef #1 = #2 xff\n",
 	} {
 		if err := checkRecordForm(head+good, source); err != nil {
 			t.Errorf("checkRecordForm refused %q: %v", good, err)
@@ -1074,6 +1079,8 @@ func TestRecordHelpers(t *testing.T) {
 		"call f #0 =\n", "call f = #0\n", "call f #01 =\n", "call f = #01\n",
 		"call f #9223372036854775808 =\n", "call f = #9223372036854775808\n",
 		"call f # =\n", "call f #-1 =\n", "call f None =\n", "call f = None\n",
+		"call f = 1 2\n", "call f x0123456789abcdef #1 none = #2 xff 0\n",
+		"call f none =\n", "call f = #1 #2\n", "call f = x00 3\n",
 	} {
 		if err := checkRecordForm(head+bad, source); err == nil {
 			t.Errorf("checkRecordForm accepted %q", bad)
