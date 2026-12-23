@@ -136,6 +136,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 	}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 
+	skipped := 0
 	for _, relPath := range allTests {
 		listed := required[relPath]
 		if !listed && !runAll {
@@ -150,6 +151,16 @@ func TestCompilerStopAgreement(t *testing.T) {
 			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 		}
 		if hdr.kind != expectStop {
+			continue
+		}
+		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
+			return twinRuns(required, relPath, twin, runAll)
+		})
+		if err != nil {
+			t.Fatalf("checking twin of %s: %v", relPath, err)
+		}
+		if covered {
+			skipped++
 			continue
 		}
 
@@ -188,6 +199,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 			}
 		})
 	}
+	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
 }
 
 func TestCompareStopRuns(t *testing.T) {

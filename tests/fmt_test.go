@@ -1151,9 +1151,102 @@ func TestSuperseded(t *testing.T) {
 	}
 }
 
+func fmtVersionMatters(relPath string, raw []byte, hdr testHeader, files []string, extra map[string]expectedError) (bool, error) {
+	if hdr.kind != expectCompileError {
+		return false, nil
+	}
+	for _, fileRelPath := range files {
+		if ent, ok := extra[versionRelativePath(fileRelPath)]; ok && ent != (expectedError{}) {
+			return true, nil
+		}
+	}
+	return helpClassificationDiffers(relPath, currentVersionTwin(relPath), raw, hdr)
+}
+
+func TestFmtVersionMatters(t *testing.T) {
+	t.Parallel()
+	if currentVersion() == "v0.0.5" {
+		t.Skip("need a version newer than v0.0.5")
+	}
+
+	parse := func(t *testing.T, src string) ([]byte, testHeader) {
+		t.Helper()
+		raw := []byte(src)
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("parseTestHeader: %v", issues)
+		}
+		return raw, hdr
+	}
+
+	runRaw, runHdr := parse(t, "// rule: 2.1\n// expect: run\nfn main() {}\n")
+	e4020ExternRaw, e4020ExternHdr := parse(t, "// rule: 18.1\n// expect: compile-error E4020 line 3 column 1\nextern fn f(x: str)\n")
+	e4020SameRaw, e4020SameHdr := parse(t, "// rule: 4.1\n// expect: compile-error E4020 line 3 column 1\ntype T = i32\n")
+
+	cases := []struct {
+		name    string
+		relPath string
+		raw     []byte
+		hdr     testHeader
+		files   []string
+		extra   map[string]expectedError
+		want    bool
+	}{
+		{
+			name:    "run_left_out",
+			relPath: "v0.0.5/02/fake.chi",
+			raw:     runRaw,
+			hdr:     runHdr,
+			files:   []string{"v0.0.5/02/fake.chi"},
+			want:    false,
+		},
+		{
+			name:    "compile_error_e4020_extern_v005_help_kept",
+			relPath: "v0.0.5/18/fake_e4020.chi",
+			raw:     e4020ExternRaw,
+			hdr:     e4020ExternHdr,
+			files:   []string{"v0.0.5/18/fake_e4020.chi"},
+			want:    true,
+		},
+		{
+			name:    "compile_error_same_help_left_out",
+			relPath: "v0.0.5/04/fake_e4020.chi",
+			raw:     e4020SameRaw,
+			hdr:     e4020SameHdr,
+			files:   []string{"v0.0.5/04/fake_e4020.chi"},
+			want:    false,
+		},
+		{
+			name:    "extra_module_error_kept",
+			relPath: "v0.0.5/23/mod/main.chi",
+			raw:     e4020SameRaw,
+			hdr:     e4020SameHdr,
+			files:   []string{"v0.0.5/23/mod/main.chi", "v0.0.5/23/mod/b.chi"},
+			extra:   map[string]expectedError{"23/mod/b.chi": {code: "E1001", line: 1, column: 1}},
+			want:    true,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := fmtVersionMatters(tc.relPath, tc.raw, tc.hdr, tc.files, tc.extra)
+			if err != nil {
+				t.Fatalf("fmtVersionMatters: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("fmtVersionMatters(%q) = %v, want %v", tc.relPath, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFmtConformanceCorpus(t *testing.T) {
 	runner, required, _, runAll := setupFmtVersions(t)
 
+	curFmtSection := fmtSectionEntryFor(currentVersion())
+	skipped := 0
 	for _, version := range suiteVersions {
 		sectionEntry := fmtSectionEntryFor(version)
 		listed := required[sectionEntry]
@@ -1214,6 +1307,22 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatalf("listing module files of %s: %v", relPath, err)
 			}
+			covered, err := coveredByCurrentVersion(".", relPath, func(string) bool {
+				return twinRuns(required, sectionEntry, curFmtSection, runAll)
+			})
+			if err != nil {
+				t.Fatalf("checking twin of %s: %v", relPath, err)
+			}
+			if covered {
+				keep, err := fmtVersionMatters(relPath, raw, hdr, files, fmtExtraModuleErrors)
+				if err != nil {
+					t.Fatalf("checking version dependence of %s: %v", relPath, err)
+				}
+				if !keep {
+					skipped++
+					continue
+				}
+			}
 
 			for _, fileRelPath := range files {
 				fileRelPath := fileRelPath
@@ -1231,6 +1340,7 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			}
 		}
 	}
+	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
 }
 
 func TestFmtExtraModuleErrorsValid(t *testing.T) {

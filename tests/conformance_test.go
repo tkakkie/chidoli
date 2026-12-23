@@ -193,6 +193,412 @@ func TestCheckImplDir(t *testing.T) {
 	}
 }
 
+// twinRuns reports whether twin runs with at least the same failure strength as
+// entry: if twin is listed in required, it always runs and fails on error; if
+// neither is listed, runAll runs both with skip-on-failure. When entry is
+// listed and twin is not, twin must not cover entry even with runAll, because a
+// failure of an unlisted twin only skips.
+func twinRuns(required map[string]bool, entry, twin string, runAll bool) bool {
+	return required[twin] || (!required[entry] && runAll)
+}
+
+// currentVersionTwin returns the path of relPath's twin in currentVersion(),
+// or "" if relPath has no version or is already in currentVersion().
+func currentVersionTwin(relPath string) string {
+	v := versionOf(relPath)
+	if v == "" || v == currentVersion() {
+		return ""
+	}
+	return currentVersion() + "/" + versionRelativePath(relPath)
+}
+
+// coveredByCurrentVersion reports whether relPath (under root) is a program of
+// an older version that currentVersion() has at the same relative path with the
+// same bytes (or, for a multi-module directory, the same files and bytes), and
+// that twin is itself run (twinRuns(twin)).
+func coveredByCurrentVersion(root, relPath string, twinRuns func(twin string) bool) (bool, error) {
+	twin := currentVersionTwin(relPath)
+	if twin == "" || !twinRuns(twin) {
+		return false, nil
+	}
+	if !isMultiModuleTest(relPath) {
+		oldRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(relPath)))
+		if err != nil {
+			return false, err
+		}
+		newRaw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(twin)))
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return bytes.Equal(oldRaw, newRaw), nil
+	}
+	oldDir := filepath.Dir(filepath.Join(root, filepath.FromSlash(relPath)))
+	newDir := filepath.Dir(filepath.Join(root, filepath.FromSlash(twin)))
+	oldEntries, err := os.ReadDir(oldDir)
+	if err != nil {
+		return false, err
+	}
+	newEntries, err := os.ReadDir(newDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if len(oldEntries) != len(newEntries) {
+		return false, nil
+	}
+	for i := range oldEntries {
+		name := oldEntries[i].Name()
+		if name != newEntries[i].Name() || oldEntries[i].IsDir() || newEntries[i].IsDir() {
+			return false, nil
+		}
+		oldRaw, err := os.ReadFile(filepath.Join(oldDir, name))
+		if err != nil {
+			return false, err
+		}
+		newRaw, err := os.ReadFile(filepath.Join(newDir, name))
+		if err != nil {
+			return false, err
+		}
+		if !bytes.Equal(oldRaw, newRaw) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// helpClassificationDiffers reports whether classifyHelp gives a different
+// result for relPath than for twin on any expected compile error of hdr.
+func helpClassificationDiffers(relPath, twin string, raw []byte, hdr testHeader) (bool, error) {
+	if hdr.kind != expectCompileError {
+		return false, nil
+	}
+	errs := hdr.errors
+	if len(errs) == 0 && hdr.code != "" {
+		errs = []expectedError{{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column}}
+	}
+	multi := len(errs) > 1
+	for _, want := range errs {
+		if !helpPartialCodes[want.code] {
+			continue
+		}
+		diagSrc := raw
+		if want.file != "" {
+			var err error
+			diagSrc, err = os.ReadFile(filepath.FromSlash(diagFilePath(relPath, want.file)))
+			if err != nil {
+				return false, err
+			}
+		}
+		if classifyHelp(relPath, diagSrc, want, multi) != classifyHelp(twin, diagSrc, want, multi) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// runnerVersionMatters reports whether runTest behaves differently for relPath
+// than for its currentVersion() twin.
+func (r testRunner) runnerVersionMatters(relPath string, raw []byte, hdr testHeader) (bool, error) {
+	twin := currentVersionTwin(relPath)
+	if hdr.kind == expectCompileError {
+		return helpClassificationDiffers(relPath, twin, raw, hdr)
+	}
+	modules, err := loadProgramModules(relPath, raw)
+	if err != nil {
+		return false, err
+	}
+	if !programDeclaresExtern(modules) {
+		return false, nil
+	}
+	if r.kind == implCompiler {
+		// runExternReplays checks the record version header and passes --record-version to the interpreter.
+		return r.sanitize != sanitizeAddress, nil
+	}
+	c1, ok1 := r.firstCall(relPath)
+	c2, ok2 := r.firstCall(twin)
+	return ok1 != ok2 || c1 != c2, nil
+}
+
+func TestCoveredByCurrentVersion(t *testing.T) {
+	t.Parallel()
+	prev := suiteVersions[0]
+	cur := currentVersion()
+	if prev == cur {
+		t.Skip("need at least two versions in suiteVersions")
+	}
+
+	write := func(t *testing.T, root string, files map[string]string) {
+		t.Helper()
+		for rel, content := range files {
+			p := filepath.Join(root, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	const prog = "// rule: 2.1\n// expect: run\nfn main() {}\n"
+	cases := []struct {
+		name     string
+		relPath  string
+		files    map[string]string
+		twinRuns bool
+		want     bool
+	}{
+		{
+			name:     "identical_listed_twin",
+			relPath:  prev + "/02/a.chi",
+			files:    map[string]string{prev + "/02/a.chi": prog, cur + "/02/a.chi": prog},
+			twinRuns: true,
+			want:     true,
+		},
+		{
+			name:     "twin_differs_one_byte",
+			relPath:  prev + "/02/a.chi",
+			files:    map[string]string{prev + "/02/a.chi": prog, cur + "/02/a.chi": "// rule: 2.2\n// expect: run\nfn main() {}\n"},
+			twinRuns: true,
+			want:     false,
+		},
+		{
+			name:     "twin_not_listed",
+			relPath:  prev + "/02/a.chi",
+			files:    map[string]string{prev + "/02/a.chi": prog, cur + "/02/a.chi": prog},
+			twinRuns: false,
+			want:     false,
+		},
+		{
+			name:     "no_twin",
+			relPath:  prev + "/02/a.chi",
+			files:    map[string]string{prev + "/02/a.chi": prog},
+			twinRuns: true,
+			want:     false,
+		},
+		{
+			name:     "current_version",
+			relPath:  cur + "/02/a.chi",
+			files:    map[string]string{prev + "/02/a.chi": prog, cur + "/02/a.chi": prog},
+			twinRuns: true,
+			want:     false,
+		},
+		{
+			name:    "multi_module_identical",
+			relPath: prev + "/23/mod/main.chi",
+			files: map[string]string{
+				prev + "/23/mod/main.chi":   prog,
+				prev + "/23/mod/helper.chi": "pub fn f() {}\n",
+				cur + "/23/mod/main.chi":    prog,
+				cur + "/23/mod/helper.chi":  "pub fn f() {}\n",
+			},
+			twinRuns: true,
+			want:     true,
+		},
+		{
+			name:    "multi_module_second_module_differs",
+			relPath: prev + "/23/mod/main.chi",
+			files: map[string]string{
+				prev + "/23/mod/main.chi":   prog,
+				prev + "/23/mod/helper.chi": "pub fn f() {}\n",
+				cur + "/23/mod/main.chi":    prog,
+				cur + "/23/mod/helper.chi":  "pub fn g() {}\n",
+			},
+			twinRuns: true,
+			want:     false,
+		},
+		{
+			name:    "multi_module_extra_file_in_twin",
+			relPath: prev + "/23/mod/main.chi",
+			files: map[string]string{
+				prev + "/23/mod/main.chi":   prog,
+				prev + "/23/mod/helper.chi": "pub fn f() {}\n",
+				cur + "/23/mod/main.chi":    prog,
+				cur + "/23/mod/helper.chi":  "pub fn f() {}\n",
+				cur + "/23/mod/zz.chi":      "pub fn e() {}\n",
+			},
+			twinRuns: true,
+			want:     false,
+		},
+		{
+			name:    "multi_module_same_count_other_name",
+			relPath: prev + "/23/mod/main.chi",
+			files: map[string]string{
+				prev + "/23/mod/main.chi": prog,
+				prev + "/23/mod/a.chi":    "pub fn f() {}\n",
+				cur + "/23/mod/main.chi":  prog,
+				cur + "/23/mod/b.chi":     "pub fn f() {}\n",
+			},
+			twinRuns: true,
+			want:     false,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			write(t, root, tc.files)
+			got, err := coveredByCurrentVersion(root, tc.relPath, func(string) bool { return tc.twinRuns })
+			if err != nil {
+				t.Fatalf("coveredByCurrentVersion: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("coveredByCurrentVersion(%q) = %v, want %v", tc.relPath, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTwinRuns(t *testing.T) {
+	t.Parallel()
+	const entry = "v0.0.5/02/a.chi"
+	const twin = "v0.0.6/02/a.chi"
+	cases := []struct {
+		name     string
+		required map[string]bool
+		runAll   bool
+		want     bool
+	}{
+		{"both_listed", map[string]bool{entry: true, twin: true}, false, true},
+		{"both_listed_all", map[string]bool{entry: true, twin: true}, true, true},
+		{"entry_listed_twin_unlisted", map[string]bool{entry: true}, false, false},
+		{"entry_listed_twin_unlisted_all", map[string]bool{entry: true}, true, false},
+		{"neither_listed", map[string]bool{}, false, false},
+		{"neither_listed_all", map[string]bool{}, true, true},
+		{"entry_unlisted_twin_listed", map[string]bool{twin: true}, false, true},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := twinRuns(tc.required, entry, twin, tc.runAll); got != tc.want {
+				t.Fatalf("twinRuns(%v, %q, %q, %v) = %v, want %v", tc.required, entry, twin, tc.runAll, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunnerVersionMatters(t *testing.T) {
+	t.Parallel()
+	if currentVersion() == "v0.0.5" {
+		t.Skip("need a version newer than v0.0.5")
+	}
+
+	parse := func(t *testing.T, src string) ([]byte, testHeader) {
+		t.Helper()
+		raw := []byte(src)
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("parseTestHeader: %v", issues)
+		}
+		return raw, hdr
+	}
+
+	extRaw, extHdr := parse(t, "// rule: 18.1\n// expect: run\nextern fn abs(x: i32) -> i32\nfn main() {}\n")
+	plainRaw, plainHdr := parse(t, "// rule: 2.1\n// expect: run\nfn main() {}\n")
+	e4020ExternRaw, e4020ExternHdr := parse(t, "// rule: 18.1\n// expect: compile-error E4020 line 3 column 1\nextern fn f(x: str)\n")
+	e4020SameRaw, e4020SameHdr := parse(t, "// rule: 4.1\n// expect: compile-error E4020 line 3 column 1\ntype T = i32\n")
+
+	const extRel = "v0.0.5/18/fake_ext.chi"
+	extTwin := currentVersionTwin(extRel)
+
+	cases := []struct {
+		name    string
+		runner  testRunner
+		relPath string
+		raw     []byte
+		hdr     testHeader
+		want    bool
+	}{
+		{
+			name:    "compiler_extern_kept",
+			runner:  testRunner{kind: implCompiler, sanitize: sanitizeNone},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    true,
+		},
+		{
+			name:    "compiler_extern_asan_left_out",
+			runner:  testRunner{kind: implCompiler, sanitize: sanitizeAddress},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    false,
+		},
+		{
+			name:    "compiler_plain_run_left_out",
+			runner:  testRunner{kind: implCompiler, sanitize: sanitizeNone},
+			relPath: "v0.0.5/02/fake_plain.chi",
+			raw:     plainRaw,
+			hdr:     plainHdr,
+			want:    false,
+		},
+		{
+			name: "interp_extern_same_first_call_left_out",
+			runner: testRunner{
+				kind:       implInterp,
+				firstCalls: map[string]firstExternCall{"18/fake_ext.chi": {place: "4:12"}},
+			},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    false,
+		},
+		{
+			name: "interp_extern_different_first_call_kept",
+			runner: testRunner{
+				kind: implInterp,
+				firstCalls: map[string]firstExternCall{
+					extRel:  {place: "4:12"},
+					extTwin: {place: "5:12"},
+				},
+			},
+			relPath: extRel,
+			raw:     extRaw,
+			hdr:     extHdr,
+			want:    true,
+		},
+		{
+			name:    "compile_error_e4020_extern_v005_help_kept",
+			runner:  testRunner{kind: implCompiler},
+			relPath: "v0.0.5/18/fake_e4020.chi",
+			raw:     e4020ExternRaw,
+			hdr:     e4020ExternHdr,
+			want:    true,
+		},
+		{
+			name:    "compile_error_same_help_left_out",
+			runner:  testRunner{kind: implCompiler},
+			relPath: "v0.0.5/04/fake_e4020.chi",
+			raw:     e4020SameRaw,
+			hdr:     e4020SameHdr,
+			want:    false,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := tc.runner.runnerVersionMatters(tc.relPath, tc.raw, tc.hdr)
+			if err != nil {
+				t.Fatalf("runnerVersionMatters: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("runnerVersionMatters(%q) = %v, want %v", tc.relPath, got, tc.want)
+			}
+		})
+	}
+}
+
 func runImplementationSuite(t *testing.T, cfg implConfig) {
 	var sanitize sanitizeMode
 	if cfg.kind == implCompiler {
@@ -236,6 +642,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 		runner.interp = buildInterp(t)
 	}
 
+	skipped := 0
 	for _, relPath := range allTests {
 		listed := required[relPath]
 		if !listed && !runAll {
@@ -252,6 +659,22 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 		if cfg.kind == implInterp && hdr.kind == expectCompileError {
 			continue
 		}
+		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
+			return twinRuns(required, relPath, twin, runAll)
+		})
+		if err != nil {
+			t.Fatalf("checking twin of %s: %v", relPath, err)
+		}
+		if covered {
+			keep, err := runner.runnerVersionMatters(relPath, raw, hdr)
+			if err != nil {
+				t.Fatalf("checking version dependence of %s: %v", relPath, err)
+			}
+			if !keep {
+				skipped++
+				continue
+			}
+		}
 		t.Run(relPath, func(t *testing.T) {
 			t.Parallel()
 			if sanitize == sanitizeAddress && hdr.kind == expectStop && hdr.code == "R0401" {
@@ -265,6 +688,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 			}
 		})
 	}
+	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
 }
 
 var (
