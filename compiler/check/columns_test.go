@@ -43,7 +43,7 @@ fn f(rows: mut soa []Row) {
 				}
 				f := c.names["f"].(*ast.Function)
 				// One mode parameter, two mode arguments and four i64 indices.
-				if got := c.bodyInfo.frameCosts[f]; got != 256+16+32+32 {
+				if got := c.Body(f).FrameCost(); got != 256+16+32+32 {
 					t.Errorf("frame cost = %d, want 336", got)
 				}
 				return
@@ -109,7 +109,6 @@ fn main() {
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
 	c.sizeDeclarations(tree)
-	c.bodyInfo = newBodyInfo(tree)
 	c.checkBodies(tree)
 	for _, d := range diagnostics {
 		// The unknown length cannot hide a definite layout mismatch.

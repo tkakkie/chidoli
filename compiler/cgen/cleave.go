@@ -152,7 +152,7 @@ func (g *generator) propagate(n *ast.Propagate) string {
 	x := g.expression(n.Value)
 	at, success := n.Question, g.temp()
 	tag := 1 // Some
-	if g.program.Expression(n.Value).Type.Kind() == check.ResultKind {
+	if g.body.Expression(n.Value).Type.Kind() == check.ResultKind {
 		tag = 0 // Ok
 	}
 	g.emit(at, "if (%s.tag == %d) goto %s;", x, tag, success)
@@ -164,5 +164,5 @@ func (g *generator) propagate(n *ast.Propagate) string {
 	}
 	g.leave(at, "return", g.returnValue)
 	g.emit(at, "%s: ;", success)
-	return g.storage(at, g.program.Expression(n).Type, source.member("u.e"+strconv.Itoa(tag)).load())
+	return g.storage(at, g.body.Expression(n).Type, source.member("u.e"+strconv.Itoa(tag)).load())
 }

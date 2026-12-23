@@ -85,6 +85,8 @@ var builtinTable = map[CallKind]builtinInfo{
 	CallDot:           {name: "dot", params: values(2)},
 	CallCross:         {name: "cross", params: values(2)},
 	CallSqrt:          {name: "sqrt", params: values(1)},
+	CallAllocMap:      {name: "alloc_map", params: []builtinParam{mutArena, value}},
+	CallPut:           {name: "put", params: []builtinParam{mutOwn, value, value}},
 }
 
 var builtinByName = func() map[string]CallKind {

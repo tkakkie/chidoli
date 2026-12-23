@@ -1,0 +1,14 @@
+// rule: 24.2, 5.5, 10.5
+// expect: stop R0503 line 12 column 33
+union Choice[T] {
+    Empty
+    Hold(T)
+}
+
+fn main() {
+    arena b(23) {
+        let u: u8 = 5
+        let c1: []Choice[u8] = alloc_filled(mut b, 1, Choice.Hold(u))
+        let c2: []Choice[f64] = alloc_filled(mut b, 1, Choice.Hold(3.5))
+    }
+}

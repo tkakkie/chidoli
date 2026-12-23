@@ -198,7 +198,20 @@ var helpDueEntries = map[string]bool{
 	"v0.0.6/24/body_zeroed_pair_e4020.chi":             true,
 	// E4020: map key type that cannot be one (25.7)
 	"v0.0.6/25/map_key_type_param_e4020.chi": true,
+	"v0.0.6/25/key_array_e4020.chi":          true,
+	"v0.0.6/25/key_f32_e4020.chi":            true,
+	"v0.0.6/25/key_option_e4020.chi":         true,
+	"v0.0.6/25/key_str_e4020.chi":            true,
 	"v0.0.6/26/resource_map_key_e4020.chi":   true,
+	// E4020: map parameter without a mode (13.5)
+	"v0.0.6/25/map_param_no_mode_e4020.chi": true,
+	// E2001: Map without [ in a type (25.7)
+	"v0.0.6/25/map_type_missing_brackets_e2001.chi": true,
+	// E4005: .len on a map (25.7)
+	"v0.0.6/25/map_len_e4005.chi": true,
+	// E5011: the map of a loop changed in its body (25.7)
+	"v0.0.6/25/map_loop_clear_e5011.chi":  true,
+	"v0.0.6/25/map_loop_fn_mut_e5011.chi": true,
 	// E4020: resource alone as result of an external function (27.7)
 	"v0.0.6/27/extern_result_resource_e4020.chi": true,
 	// E4020: bool, union, Option, Result or handle, at any depth, in a mut parameter of an external function (27.7)
@@ -243,6 +256,14 @@ var helpDueEntries = map[string]bool{
 // require a help line. Paths without a version prefix apply to every version in
 // suiteVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
+	// E4020: a map where none may stand, or a value type of a map that cannot be one: no row (25.7)
+	"v0.0.6/25/map_in_array_e4020.chi":        true,
+	"v0.0.6/25/map_in_struct_field_e4020.chi": true,
+	"v0.0.6/25/val_pool_struct_e4020.chi":     true,
+	"v0.0.6/25/val_slice_e4020.chi":           true,
+	// E4005: a field that a map does not have, other than len: no row (25.7)
+	"v0.0.6/25/map_unknown_field_e4005.chi": true,
+
 	"22/vec2_mul_vec3_e4002.chi":          true,
 	"22/vec2_shl_e4002.chi":               true,
 	"21/soa_slice_escape_field_e4020.chi": true,
@@ -477,7 +498,7 @@ var helpNotDueEntries = map[string]bool{
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
-	return fmt.Sprintf("%s:%d:%d", relPath, want.line, want.column)
+	return fmt.Sprintf("%s:%d:%d", diagFilePath(relPath, want.file), want.line, want.column)
 }
 
 func checkHelpDuePathsExist(paths map[string]bool) error {
@@ -633,6 +654,13 @@ func startsWithIntLiteral(s string) bool {
 // more than one error, explicit entries must use the path:line:column form.
 func classifyHelp(relPath string, src []byte, want expectedError, multiErr bool) helpStatus {
 	return classifyHelpWithMaps(relPath, src, want, multiErr, helpDueEntries, helpNotDueEntries)
+}
+
+// classifyExtraModuleHelp classifies an error from fmtExtraModuleErrors for
+// 13.5 help checks. A bare-path entry in due or notDue applies only to the
+// header's error, so extra module errors always require a placed key.
+func classifyExtraModuleHelp(relPath string, diagSrc []byte, ent expectedError, due, notDue map[string]bool) helpStatus {
+	return classifyHelpWithMaps(relPath, diagSrc, ent, true, due, notDue)
 }
 
 func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiErr bool, due, notDue map[string]bool) helpStatus {
@@ -917,7 +945,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		}
 		errs := hdr.errors
 		if len(errs) == 0 && hdr.code != "" {
-			errs = []expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}
+			errs = []expectedError{{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column}}
 		}
 		multi := len(errs) > 1
 		rel := versionRelativePath(relPath)
@@ -961,8 +989,47 @@ func TestHelpClassificationComplete(t *testing.T) {
 			case !multi && helpNotDueEntries[rel]:
 				usedNotDue[rel] = true
 			}
-			if classifyHelp(relPath, raw, want, multi) == helpUnclassified {
+			diagSrc := raw
+			if want.file != "" {
+				diagSrc, err = os.ReadFile(filepath.FromSlash(diagFilePath(relPath, want.file)))
+				if err != nil {
+					t.Fatalf("reading %s: %v", diagFilePath(relPath, want.file), err)
+				}
+			}
+			if classifyHelp(relPath, diagSrc, want, multi) == helpUnclassified {
 				unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, want.code))
+			}
+		}
+		if len(fmtExtraModuleErrors) > 0 && isMultiModuleTest(relPath) {
+			files, err := testModuleFiles(relPath)
+			if err != nil {
+				t.Fatalf("listing module files of %s: %v", relPath, err)
+			}
+			for _, f := range files {
+				ent, ok := fmtExtraModuleErrors[versionRelPath(f)]
+				if !ok || (!helpAlwaysDue[ent.code] && !helpPartialCodes[ent.code]) {
+					continue
+				}
+				if base := filepath.Base(filepath.FromSlash(f)); base != "main.chi" {
+					ent.file = base
+				}
+				dk := helpDiagKey(relPath, ent)
+				relDK := helpDiagKey(rel, ent)
+				for _, k := range []string{dk, relDK} {
+					if helpDueEntries[k] {
+						usedDue[k] = true
+					}
+					if helpNotDueEntries[k] {
+						usedNotDue[k] = true
+					}
+				}
+				diagSrc, err := os.ReadFile(filepath.FromSlash(f))
+				if err != nil {
+					t.Fatalf("reading %s: %v", f, err)
+				}
+				if classifyExtraModuleHelp(relPath, diagSrc, ent, helpDueEntries, helpNotDueEntries) == helpUnclassified {
+					unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, ent.code))
+				}
 			}
 		}
 	}
@@ -1040,6 +1107,29 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		}
 		if got := classifyHelpWithMaps(p, src, e2, true, exactDue, nil); got != helpUnclassified {
 			t.Fatalf("multi-error with exact key on e2 = %v, want helpUnclassified", got)
+		}
+	})
+
+	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
+		t.Parallel()
+		const p = "v0.0.6/23/fake_mod/main.chi"
+		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
+		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
+		bareDue := map[string]bool{p: true}
+		bareNotDue := map[string]bool{p: true}
+		if got := classifyExtraModuleHelp(p, src, ent, bareDue, nil); got != helpUnclassified {
+			t.Fatalf("extra module with bare path in due = %v, want helpUnclassified", got)
+		}
+		if got := classifyExtraModuleHelp(p, src, ent, nil, bareNotDue); got != helpUnclassified {
+			t.Fatalf("extra module with bare path in notDue = %v, want helpUnclassified", got)
+		}
+		exactDue := map[string]bool{helpDiagKey(p, ent): true}
+		if got := classifyExtraModuleHelp(p, src, ent, exactDue, bareNotDue); got != helpDue {
+			t.Fatalf("extra module with placed key in due = %v, want helpDue", got)
+		}
+		exactNotDue := map[string]bool{helpDiagKey(p, ent): true}
+		if got := classifyExtraModuleHelp(p, src, ent, bareDue, exactNotDue); got != helpNotDue {
+			t.Fatalf("extra module with placed key in notDue = %v, want helpNotDue", got)
 		}
 	})
 
@@ -1169,6 +1259,11 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"type_param_alloc_zeroed_e4020", "24/body_alloc_zeroed_type_param_e4020.chi", 0},
 		// 25.7
 		{"map_key_type_param_e4020", "25/map_key_type_param_e4020.chi", 0},
+		{"map_type_missing_brackets_e2001", "25/map_type_missing_brackets_e2001.chi", 0},
+		{"map_copy_let_e6003", "25/map_copy_let_e6003.chi", 0},
+		{"map_uninit_e4022", "25/map_uninit_e4022.chi", 0},
+		{"map_len_e4005", "25/map_len_e4005.chi", 0},
+		{"map_loop_clear_e5011", "25/map_loop_clear_e5011.chi", 0},
 		// 26.8
 		{"move_missing_arg_e4021", "26/move_param_with_mut_arg_e4021.chi", 0},
 		{"move_extra_arg_e4021", "26/move_arg_for_ref_param_e4021.chi", 0},

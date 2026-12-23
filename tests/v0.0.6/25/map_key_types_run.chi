@@ -1,0 +1,86 @@
+// rule: 25.1, 25.3
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// 40
+// 50
+// 60
+// 4
+// 1
+// 2
+// 3
+// 4
+// 70
+// 80
+// 90
+// 100
+// end
+type Id = distinct u16
+
+type Flag = distinct bool
+
+fn show_opt(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var mi: Map[i8, i64] = alloc_map(mut a, 2)
+        let a1 = put(mut mi, -128, 10)
+        let a2 = put(mut mi, 127, 20)
+        show_opt(get(mi, -128))
+        show_opt(get(mi, 127))
+
+        var mu: Map[u64, i64] = alloc_map(mut a, 2)
+        let b1 = put(mut mu, 0, 30)
+        let b2 = put(mut mu, 18446744073709551615, 40)
+        show_opt(get(mu, 0))
+        show_opt(get(mu, 18446744073709551615))
+
+        var mb: Map[bool, i64] = alloc_map(mut a, 2)
+        let c1 = put(mut mb, false, 50)
+        let c2 = put(mut mb, true, 60)
+        show_opt(get(mb, false))
+        show_opt(get(mb, true))
+
+        var p1: Pool[i64] = alloc_pool(mut a, 2)
+        var p2: Pool[i64] = alloc_pool(mut a, 2)
+        let h1 = insert(mut p1, 10)
+        let h2 = insert(mut p1, 20)
+        let gone = remove(mut p1, h1)
+        let h1_gen2 = insert(mut p1, 30)
+        let h3 = insert(mut p2, 40)
+
+        var mh: Map[Handle[i64], i64] = alloc_map(mut a, 4)
+        let d1 = put(mut mh, h1, 1)
+        let d2 = put(mut mh, h2, 2)
+        let d3 = put(mut mh, h1_gen2, 3)
+        let d4 = put(mut mh, h3, 4)
+        print(mh.keys.len)
+        show_opt(get(mh, h1))
+        show_opt(get(mh, h2))
+        show_opt(get(mh, h1_gen2))
+        show_opt(get(mh, h3))
+
+        var mid: Map[Id, i64] = alloc_map(mut a, 2)
+        let e1 = put(mut mid, 0, 70)
+        let e2 = put(mut mid, 65535, 80)
+        show_opt(get(mid, 0))
+        show_opt(get(mid, 65535))
+
+        var mf: Map[Flag, i64] = alloc_map(mut a, 2)
+        let f1 = put(mut mf, Flag(false), 90)
+        let f2 = put(mut mf, Flag(true), 100)
+        show_opt(get(mf, Flag(false)))
+        show_opt(get(mf, Flag(true)))
+    }
+}

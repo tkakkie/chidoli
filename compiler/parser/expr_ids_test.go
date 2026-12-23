@@ -101,15 +101,10 @@ fn vectors() {
 			walk(n.Elem)
 		case *ast.SliceType:
 			walk(n.Elem)
-		case *ast.ListType:
-			walk(n.Elem)
-		case *ast.OptionType:
-			walk(n.Elem)
-		case *ast.ResultType:
-			walk(n.Elem)
-			walk(n.Error)
-		case *ast.PoolSyntaxType:
-			walk(n.Elem)
+		case *ast.AppliedType:
+			for _, arg := range n.Args {
+				walk(arg)
+			}
 		case *ast.Block:
 			for _, stmt := range n.Stmts {
 				walk(stmt)

@@ -351,6 +351,9 @@ func parseOptions(args []string) (options, error) {
 			if len(args) == 0 || args[0] == "" {
 				return opts, fmt.Errorf("missing path for %s", arg)
 			}
+			if hasByteBelowSpace(args[0]) {
+				return opts, fmt.Errorf("invalid path for %s: %q", arg, args[0])
+			}
 			if arg == "--record" {
 				opts.record = args[0]
 			} else {
@@ -361,12 +364,8 @@ func parseOptions(args []string) (options, error) {
 			if len(args) == 0 {
 				return opts, errors.New("missing value for --link")
 			}
-			path := args[0]
+			opts.links = append(opts.links, args[0])
 			args = args[1:]
-			if err := validateLink(path); err != nil {
-				return opts, err
-			}
-			opts.links = append(opts.links, path)
 			continue
 		case translates && arg == "--no-cache":
 			opts.noCache = true
@@ -395,7 +394,7 @@ func parseOptions(args []string) (options, error) {
 		default:
 			_, base := filepath.Split(arg)
 			if opts.source != "" || len(base) <= len(".chi") || !strings.HasSuffix(base, ".chi") ||
-				strings.IndexFunc(arg, func(r rune) bool { return r < 0x20 }) >= 0 {
+				hasByteBelowSpace(arg) {
 				return opts, errors.New("expected exactly one valid .chi source path")
 			}
 			opts.source = arg
@@ -412,6 +411,11 @@ func parseOptions(args []string) (options, error) {
 	if opts.replay != "" && (opts.record != "" || opts.virtualClock) {
 		return opts, errors.New("--replay conflicts with --record and --virtual-clock")
 	}
+	for _, path := range opts.links {
+		if err := validateLink(path); err != nil {
+			return opts, err
+		}
+	}
 	if opts.record != "" {
 		_, err := opts.prepareRecord(false)
 		return opts, err
@@ -420,6 +424,15 @@ func parseOptions(args []string) (options, error) {
 		opts.exe = strings.TrimSuffix(filepath.Base(opts.source), ".chi")
 	}
 	return opts, nil
+}
+
+func hasByteBelowSpace(path string) bool {
+	for i := 0; i < len(path); i++ {
+		if path[i] < 0x20 {
+			return true
+		}
+	}
+	return false
 }
 
 func validateLink(path string) error {

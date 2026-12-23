@@ -1,0 +1,14 @@
+// rule: 25.3, 11.2
+// expect: stop R0508 line 12 column 18
+// stdout:
+// 2
+// end
+fn main() {
+    arena a(256) {
+        var m: Map[u8, i64] = alloc_map(mut a, 2)
+        let r1 = put(mut m, 97, 4)
+        let r2 = put(mut m, 98, 1)
+        print(m.keys.len)
+        let r3 = put(mut m, 99, 3)
+    }
+}

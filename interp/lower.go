@@ -27,6 +27,8 @@ const (
 	opPlaceIdent
 	opPlaceField
 	opPlacePoolRows
+	opPlaceMapKeys
+	opPlaceMapValues
 	opCheckPlaceIndexBase
 	opPlaceIndex
 	opCheckPlaceArena
@@ -309,6 +311,10 @@ func (l *lowerer) lowerPlace(e Expr) {
 		l.lowerPlace(x.Base)
 		if x.IsRows {
 			l.emit(instr{op: opPlacePoolRows, typ: x.Typ})
+		} else if x.IsMapKeys {
+			l.emit(instr{op: opPlaceMapKeys, typ: x.Typ})
+		} else if x.IsMapValues {
+			l.emit(instr{op: opPlaceMapValues, typ: x.Typ})
 		} else {
 			l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
 		}
@@ -432,7 +438,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		// Non-place index bases need checkRef only when reference-stored (arrays
 		// and column arrays are plain byte values); TyPoolRows is excluded
 		// because pool.rows is always a place (20.1) and never a value.
-		if bt.isIndexable() && bt.storage() == storeRef && bt.Kind != TyPoolRows {
+		if bt.isIndexable() && bt.storage() == storeRef && !bt.isRowsView() {
 			l.emit(instr{op: opCheckValIndexBase, typ: bt})
 		}
 		l.lowerExpr(x.Index)

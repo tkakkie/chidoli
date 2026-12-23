@@ -97,9 +97,15 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			c.forbidCopy(n.Args[0].Value, arg.typ)
 			return invalid()
 		case copyExplicit:
-			if c.copies != nil {
-				c.copies[n.Callee.Position] = arg.typ
+			at := n.Callee.Position
+			copies := &c.declarationCopies
+			if c.body != nil && c.body.contains(at) {
+				copies = &c.body.copies
 			}
+			if *copies == nil {
+				*copies = make(map[lexer.Position]*checkedType)
+			}
+			(*copies)[at] = arg.typ
 			return computed(arg.typ, []expression{arg}, func(v []*value) *value { return v[0] })
 		case copyUnknown:
 			return expression{typ: unknown}
@@ -274,7 +280,9 @@ func (c *checker) caseValue(n *ast.CaseValue) expression {
 	for _, arg := range n.Args {
 		args = append(args, c.useValue(arg, payload))
 	}
-	return taggedValue(t, tag, args...)
+	e := taggedValue(t, tag, args...)
+	e.member = tag
+	return e
 }
 
 func taggedValue(t *checkedType, tag int, args ...expression) expression {

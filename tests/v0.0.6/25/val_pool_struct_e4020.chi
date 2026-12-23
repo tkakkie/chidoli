@@ -1,0 +1,9 @@
+// rule: 25.1, 5.10
+// expect: compile-error E4020 line 7 column 21
+struct World {
+    items: Pool[i64]
+}
+
+fn f(m: ref Map[u8, World]) {}
+
+fn main() {}

@@ -159,8 +159,8 @@ func TestCompilerStopAgreement(t *testing.T) {
 			runs := make([]stopRun, 0, len(configs))
 			for _, cfg := range configs {
 				workDir := t.TempDir()
-				if err := os.WriteFile(filepath.Join(workDir, baseName), raw, 0o644); err != nil {
-					t.Fatalf("%s (%s): copying source: %v", relPath, cfg.name, err)
+				if _, err := stageTestProgram(workDir, relPath, raw); err != nil {
+					t.Fatalf("%s (%s): %v", relPath, cfg.name, err)
 				}
 				runner := testRunner{
 					kind:     implCompiler,

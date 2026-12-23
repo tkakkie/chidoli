@@ -85,26 +85,19 @@ const (
 
 // Checks returns the checks still required at a planned site. It panics if the
 // checker never planned the site.
-func (p *Program) Checks(at lexer.Position) RuntimeChecks {
-	checks, planned := p.checks[at]
+func (b *Body) Checks(at lexer.Position) RuntimeChecks {
+	checks, planned := b.checks[at]
 	if !planned {
 		panic(fmt.Sprintf("missing runtime check plan at file %d, line %d, column %d", at.File, at.Line, at.Column))
 	}
 	return checks
 }
 
-func (p *Program) Decl(name string) ast.Decl { return p.names[name] }
-func (p *Program) DeclType(d ast.Decl) Type  { return Type{p.records[d]} }
-func (p *Program) Resolve(t ast.Type) Type   { return Type{p.types[t]} }
-func (p *Program) ByteSlice() Type           { return Type{p.byteSlice} }
-func (p *Program) FieldCount(t Type) int     { return len(p.fields[t.t.record]) }
-func (p *Program) FieldIndex(t Type, name string) int {
-	i, ok := p.fieldIndex[t.t.record][name]
-	if !ok {
-		panic("missing checked field")
-	}
-	return i
-}
+func (p *Program) Main() *ast.Function      { return p.main }
+func (p *Program) DeclType(d ast.Decl) Type { return Type{p.records[d]} }
+func (p *Program) Resolve(t ast.Type) Type  { return Type{p.types[t]} }
+func (p *Program) ByteSlice() Type          { return Type{p.byteSlice} }
+func (p *Program) FieldCount(t Type) int    { return len(p.fields[t.t.record]) }
 func (p *Program) Field(t Type, i int) (string, Type) {
 	f := p.fields[t.t.record][i]
 	return f.Name.Text, p.Resolve(f.Type)
@@ -126,16 +119,50 @@ func (p *Program) Global(b *ast.Binding) (Type, Constant) {
 	g := p.globals[b]
 	return Type{g.typ}, Constant{g.value}
 }
-func (p *Program) FrameCost(f *ast.Function) int64 { return p.bodyInfo.frameCosts[f] }
-func (p *Program) Exits(f *ast.Function) (hasDefer, propagates bool) {
-	e := p.bodyInfo.exits[f]
-	return e.hasDefer, e.propagates
+func (p *Program) Body(f *ast.Function) *Body { return p.bodies[f] }
+func (p *Program) CompositeCount() int        { return len(p.compositeTypes) }
+func (p *Program) Composite(i int) Type       { return Type{p.compositeTypes[i]} }
+func (b *Body) FrameCost() int64              { return b.frameCost }
+func (b *Body) Resolve(t ast.Type) Type       { return Type{b.types[t]} }
+func (b *Body) Exits() (hasDefer, propagates bool) {
+	return b.exits.hasDefer, b.exits.propagates
 }
-func (p *Program) Binding(b *ast.Binding) Type      { return Type{p.bodyInfo.bindings[b].typ} }
-func (p *Program) Counter(f *ast.For) Type          { return Type{p.bodyInfo.counters[f]} }
-func (p *Program) PayloadBinding(b *ast.Block) Type { return Type{p.bodyInfo.payloads[b]} }
-func (p *Program) CompositeCount() int              { return len(p.bodyInfo.compositeTypes) }
-func (p *Program) Composite(i int) Type             { return Type{p.bodyInfo.compositeTypes[i]} }
+func (b *Body) Binding(node *ast.Binding) Type { return Type{b.bindings[node].typ} }
+func (b *Body) Counter(node *ast.For) Type     { return Type{b.counters[node]} }
+func (b *Body) MatchArm(node *ast.Block) (tag int, payload Type) {
+	arm := b.arms[node]
+	return arm.tag, Type{arm.payload}
+}
+
+// CallTarget is the callable selected during checking.
+type CallTarget struct {
+	Decl       ast.Decl
+	Builtin    builtin.Function
+	Conversion Type
+}
+
+func (b *Body) Call(node *ast.Call) CallTarget {
+	if index := b.expression(node).index; index != 0 {
+		return b.calls[index-1]
+	}
+	return CallTarget{}
+}
+
+// Name returns the declaration token and, for a global, its binding.
+// None has no declaration token.
+func (b *Body) Name(node *ast.Name) (lexer.Token, *ast.Binding) {
+	info := b.expression(node)
+	if info.binding != nil {
+		if info.global {
+			return info.binding.Name, info.binding
+		}
+		return info.binding.Name, nil
+	}
+	if info.token != nil {
+		return *info.token, nil
+	}
+	return lexer.Token{}, nil
+}
 
 type PlaceKind uint8
 
@@ -167,14 +194,24 @@ type Expression struct {
 	Borrowed bool
 	Stable   bool
 	Swizzle  string
+	Member   int // Struct field index or union case tag.
 }
 
-func (p *Program) Expression(e ast.Expr) Expression {
-	x := p.bodyInfo.expressions[ungroup(e).ExprID()]
+func (b *Body) Expression(e ast.Expr) Expression {
+	e = ungroup(e)
+	x := b.expression(e)
 	if x.typ == nil {
 		panic("missing checked expression")
 	}
-	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable, x.swizzle}
+	var swizzle string
+	if _, field := e.(*ast.Field); field && x.token != nil {
+		swizzle = x.token.Text
+	}
+	var member int
+	if _, call := e.(*ast.Call); !call {
+		member = int(x.index)
+	}
+	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable, swizzle, member}
 }
 
 func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checkedType) {
@@ -207,7 +244,6 @@ func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind,
 		return mode, Type{typ}
 	}
 }
-func (p *Program) IsConversion(name string) bool { return p.conversionType(name) != nil }
 func IntegerConversionLimits(to, from Type) (low, high bool) {
 	return integerConversionLimits(to.t, from.t)
 }
@@ -242,17 +278,4 @@ func (p *Program) Payload(t Type, tag int) Type {
 	default:
 		panic("unexpected tagged type")
 	}
-}
-
-func (t Type) CaseTag(name string) int {
-	if t.t.kind == unionKind {
-		return t.t.caseByName[name]
-	}
-	if name == "None" {
-		return 0
-	}
-	if b := builtin.Lookup(name); b.Op == builtin.Tagged {
-		return int(b.Tag)
-	}
-	panic("unexpected case")
 }

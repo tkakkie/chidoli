@@ -25,8 +25,8 @@ func TestV002SyntaxTree(t *testing.T) {
 	if view.Elem.(*ast.NamedType).Name.Text != "i32" || fn.Result.(*ast.SliceType).Elem.(*ast.NamedType).Name.Text != "u8" {
 		t.Fatal("unexpected slice element type")
 	}
-	list := fn.Params[1].Type.(*ast.ListType)
-	array := list.Elem.(*ast.ArrayType)
+	list := fn.Params[1].Type.(*ast.AppliedType)
+	array := list.Args[0].(*ast.ArrayType)
 	if array.Length.(*ast.Literal).Token.Text != "2" || array.Elem.(*ast.SliceType).Elem.(*ast.NamedType).Name.Text != "u8" {
 		t.Fatal("unexpected list element type")
 	}

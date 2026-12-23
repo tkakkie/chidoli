@@ -75,7 +75,6 @@ func checkAllDeclarationErrors(t *testing.T, source string) (*checker, []string)
 	order := c.cycles(p.Decls)
 	c.prepare(order)
 	c.sizeDeclarations(p)
-	c.bodyInfo = newBodyInfo(p)
 	c.checkBodies(p)
 	return c, codes
 }
@@ -237,7 +236,7 @@ fn main() {}
 	// Base, parameter, result, match operand, payload, deferred argument,
 	// Some, propagation result, propagation operand, None.
 	const want = 256 + 16 + 16 + 16 + 8 + 8 + 16 + 8 + 16 + 16
-	if got := c.bodyInfo.frameCosts[c.names["f"].(*ast.Function)]; got != want {
+	if got := c.Body(c.names["f"].(*ast.Function)).FrameCost(); got != want {
 		t.Fatalf("cost %d, want %d", got, want)
 	}
 	const chunk = stackBudget / 4

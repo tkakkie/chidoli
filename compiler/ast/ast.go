@@ -65,6 +65,8 @@ type Function struct {
 	Params []Member
 	Result Type
 	Body   *Block
+	// Body expressions occupy [ExprStart, ExprEnd) in the program's IDs.
+	ExprStart, ExprEnd int
 }
 
 type Struct struct {
@@ -171,35 +173,17 @@ func (s *SliceType) Position() lexer.Position {
 	return s.At.Position()
 }
 
-type ListType struct {
-	At
-	Elem Type
-}
-
-type OptionType struct {
-	At
-	Elem Type
-}
-
-type ResultType struct {
-	At
-	Elem, Error Type
-}
-
-// PoolSyntaxType represents Pool[T] and Handle[T] in the source.
-type PoolSyntaxType struct {
+// AppliedType is a type name followed by bracketed type arguments.
+type AppliedType struct {
 	At
 	Name lexer.Token
-	Elem Type
+	Args []Type
 }
 
-func (*NamedType) typ()      {}
-func (*ArrayType) typ()      {}
-func (*SliceType) typ()      {}
-func (*ListType) typ()       {}
-func (*OptionType) typ()     {}
-func (*ResultType) typ()     {}
-func (*PoolSyntaxType) typ() {}
+func (*NamedType) typ()   {}
+func (*ArrayType) typ()   {}
+func (*SliceType) typ()   {}
+func (*AppliedType) typ() {}
 
 type Block struct {
 	At
