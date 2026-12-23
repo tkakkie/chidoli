@@ -24,6 +24,12 @@ type checkStats struct {
 type handleFixup struct {
 	ht   *Type
 	elem TypeExpr
+	env  map[string]*typeBinding
+}
+
+type typeArgFixup struct {
+	dst     **Type
+	binding *typeBinding
 }
 
 const (
@@ -33,19 +39,32 @@ const (
 )
 
 type checker struct {
-	prog            *Program
-	structs         map[string]*StructDecl
-	unions          map[string]*UnionDecl
-	distincts       map[string]*DistinctDecl
-	funcs           map[string]*FnDecl
-	externs         map[string]*ExternDecl
-	globals         map[string]*LetDecl
-	globalVals      []Value
-	globalState     []uint8
-	constEv         *evaluator
-	stats           checkStats
-	deferHandleElem bool
-	pendingHandles  []handleFixup
+	prog             *Program
+	structs          map[string]*StructDecl
+	unions           map[string]*UnionDecl
+	distincts        map[string]*DistinctDecl
+	funcs            map[string]*FnDecl
+	externs          map[string]*ExternDecl
+	globals          map[string]*LetDecl
+	globalVals       []Value
+	globalState      []uint8
+	constEv          *evaluator
+	stats            checkStats
+	deferHandleDepth int
+	pendingHandles   []handleFixup
+	pendingTypeArgs  []typeArgFixup
+	draining         bool
+	resolvingStructs map[*StructDecl]bool
+	resolvingUnions  map[*UnionDecl]bool
+	resolvingInsts   map[string]bool
+
+	typeEnv      map[string]*typeBinding
+	structInsts  map[string]*Type
+	unionInsts   map[string]*Type
+	fnInsts      map[string]*FnDecl
+	useTokens    int
+	pendingFuncs []pendingFunc
+	instFuncs    []*FnDecl
 
 	curFn  *FnDecl
 	scopes []map[string]localVar
@@ -67,16 +86,22 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		}
 	}()
 	c := &checker{
-		prog:        prog,
-		structs:     make(map[string]*StructDecl, len(prog.Structs)),
-		unions:      make(map[string]*UnionDecl, len(prog.Unions)),
-		distincts:   make(map[string]*DistinctDecl, len(prog.Distincts)),
-		funcs:       make(map[string]*FnDecl, len(prog.Funcs)),
-		externs:     make(map[string]*ExternDecl, len(prog.Externs)),
-		globals:     make(map[string]*LetDecl, len(prog.Globals)),
-		globalVals:  make([]Value, len(prog.Globals)),
-		globalState: make([]uint8, len(prog.Globals)),
-		constEv:     newConstEvaluator(len(prog.Globals)),
+		prog:             prog,
+		structs:          make(map[string]*StructDecl, len(prog.Structs)),
+		unions:           make(map[string]*UnionDecl, len(prog.Unions)),
+		distincts:        make(map[string]*DistinctDecl, len(prog.Distincts)),
+		funcs:            make(map[string]*FnDecl, len(prog.Funcs)),
+		externs:          make(map[string]*ExternDecl, len(prog.Externs)),
+		globals:          make(map[string]*LetDecl, len(prog.Globals)),
+		globalVals:       make([]Value, len(prog.Globals)),
+		globalState:      make([]uint8, len(prog.Globals)),
+		constEv:          newConstEvaluator(len(prog.Globals)),
+		resolvingStructs: make(map[*StructDecl]bool),
+		resolvingUnions:  make(map[*UnionDecl]bool),
+		resolvingInsts:   make(map[string]bool),
+		structInsts:      make(map[string]*Type),
+		unionInsts:       make(map[string]*Type),
+		fnInsts:          make(map[string]*FnDecl),
 	}
 	for _, s := range prog.Structs {
 		c.structs[s.Name] = s
@@ -97,43 +122,62 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		g.Slot, g.IsGlobal = i, true
 		c.globals[g.Name] = g
 	}
-	c.deferHandleElem = true
+	c.deferHandleDepth = 1
 	for _, s := range prog.Structs {
-		c.resolveStruct(s)
+		if len(s.TypeParams) == 0 {
+			c.resolveStruct(s)
+		}
 	}
 	for _, u := range prog.Unions {
-		c.resolveUnion(u)
+		if len(u.TypeParams) == 0 {
+			c.resolveUnion(u)
+		}
 	}
 	for _, d := range prog.Distincts {
 		c.resolveDistinct(d)
 	}
-	c.deferHandleElem = false
-	for len(c.pendingHandles) > 0 {
-		batch := c.pendingHandles
-		c.pendingHandles = nil
-		for _, f := range batch {
-			f.ht.Elem = c.resolveType(f.elem)
-		}
-	}
+	c.deferHandleDepth = 0
+	c.drainPendingTypes()
 	for _, g := range prog.Globals {
 		c.resolveGlobal(g)
 	}
 	for _, f := range prog.Funcs {
-		f.ParamTypes, f.ReturnType = c.resolveSignature(f.Params, f.RetType)
+		if len(f.TypeParams) == 0 {
+			f.ParamTypes, f.ReturnType = c.resolveSignature(f.Params, f.RetType)
+		}
 	}
 	for _, x := range prog.Externs {
 		x.ParamTypes, x.ReturnType = c.resolveSignature(x.Params, x.RetType)
 	}
 	for _, f := range prog.Funcs {
-		c.checkFunc(f)
-		f.FrameCost = computeFrameCost(f, &c.stats.placeVisits)
+		if len(f.TypeParams) == 0 {
+			c.checkFunc(f)
+			f.FrameCost = computeFrameCost(f, &c.stats.placeVisits)
+		}
+	}
+	for len(c.pendingFuncs) > 0 {
+		pf := c.pendingFuncs[0]
+		c.pendingFuncs = c.pendingFuncs[1:]
+		c.typeEnv = pf.env
+		c.checkFunc(pf.fn)
+		c.typeEnv = nil
+		pf.fn.FrameCost = computeFrameCost(pf.fn, &c.stats.placeVisits)
+		c.instFuncs = append(c.instFuncs, pf.fn)
 	}
 	for _, f := range prog.Funcs {
+		if len(f.TypeParams) == 0 {
+			f.code = lowerFunc(f, &c.stats.placeVisits)
+		}
+	}
+	for _, f := range c.instFuncs {
 		f.code = lowerFunc(f, &c.stats.placeVisits)
 	}
 	mainFn := c.funcs["main"]
 	if mainFn == nil {
 		failf("missing main function")
+	}
+	if len(mainFn.TypeParams) != 0 {
+		failf("E3006: main must not have type parameters at %d:%d", mainFn.Pos.Line, mainFn.Pos.Col)
 	}
 	if len(mainFn.Params) != 0 {
 		failf("E3006: main must not take parameters at %d:%d", mainFn.Pos.Line, mainFn.Pos.Col)
@@ -158,11 +202,21 @@ func (c *checker) resolveStruct(sd *StructDecl) *Type {
 	if sd.Resolved != nil {
 		return sd.Resolved
 	}
+	if c.resolvingStructs[sd] {
+		failf("E4011: recursive type %q at %d:%d", sd.Name, sd.Pos.Line, sd.Pos.Col)
+	}
+	c.resolvingStructs[sd] = true
+	c.deferHandleDepth++
 	fields := make([]StructField, len(sd.Fields))
 	for i, fd := range sd.Fields {
 		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
 	}
 	sd.Resolved = ComputeStructLayout(sd.Name, fields)
+	delete(c.resolvingStructs, sd)
+	c.deferHandleDepth--
+	if c.deferHandleDepth == 0 {
+		c.drainPendingTypes()
+	}
 	return sd.Resolved
 }
 
@@ -170,6 +224,11 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 	if ud.Resolved != nil {
 		return ud.Resolved
 	}
+	if c.resolvingUnions[ud] {
+		failf("E4011: recursive type %q at %d:%d", ud.Name, ud.Pos.Line, ud.Pos.Col)
+	}
+	c.resolvingUnions[ud] = true
+	c.deferHandleDepth++
 	cases := make([]UnionCase, len(ud.Cases))
 	for i, cd := range ud.Cases {
 		cases[i].Name = cd.Name
@@ -178,6 +237,11 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 		}
 	}
 	ud.Resolved = NewUnionType(ud.Name, cases)
+	delete(c.resolvingUnions, ud)
+	c.deferHandleDepth--
+	if c.deferHandleDepth == 0 {
+		c.drainPendingTypes()
+	}
 	return ud.Resolved
 }
 
@@ -189,10 +253,10 @@ func (c *checker) resolveDistinct(dd *DistinctDecl) *Type {
 }
 
 func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
-	savedFn, savedScopes := c.curFn, c.scopes
-	c.curFn, c.scopes = nil, nil
+	savedFn, savedScopes, savedEnv := c.curFn, c.scopes, c.typeEnv
+	c.curFn, c.scopes, c.typeEnv = nil, nil, nil
 	c.checkExpr(lenExpr, nil)
-	c.curFn, c.scopes = savedFn, savedScopes
+	c.curFn, c.scopes, c.typeEnv = savedFn, savedScopes, savedEnv
 	v, stop := c.evalConst(lenExpr)
 	if stop != nil {
 		failf("const eval stop: %s", stop.Msg)
@@ -207,6 +271,25 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 func (c *checker) resolveType(te TypeExpr) *Type {
 	switch t := te.(type) {
 	case *NamedTypeExpr:
+		if len(t.TypeArgs) > 0 {
+			if sd, ok := c.structs[t.Name]; ok {
+				if len(sd.TypeParams) != len(t.TypeArgs) {
+					failf("E4032: wrong number of type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
+				}
+				return c.instantiateStruct(sd, c.makeTypeArgBindings(t.TypeArgs, t.Pos))
+			}
+			if ud, ok := c.unions[t.Name]; ok {
+				if len(ud.TypeParams) != len(t.TypeArgs) {
+					failf("E4032: wrong number of type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
+				}
+				return c.instantiateUnion(ud, c.makeTypeArgBindings(t.TypeArgs, t.Pos))
+			}
+			failf("E4032: type %q takes no type arguments at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
+			return nil
+		}
+		if tb, ok := c.typeEnv[t.Name]; ok {
+			return tb.get()
+		}
 		if pt := PrimitiveType(t.Name); pt != nil {
 			return pt
 		}
@@ -217,9 +300,15 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 			return TypeArena
 		}
 		if sd, ok := c.structs[t.Name]; ok {
+			if len(sd.TypeParams) > 0 {
+				failf("E4032: missing type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
+			}
 			return c.resolveStruct(sd)
 		}
 		if ud, ok := c.unions[t.Name]; ok {
+			if len(ud.TypeParams) > 0 {
+				failf("E4032: missing type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
+			}
 			return c.resolveUnion(ud)
 		}
 		if dd, ok := c.distincts[t.Name]; ok {
@@ -256,10 +345,21 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		return NewResultType(c.resolveType(t.Ok), c.resolveType(t.Err))
 	case *PoolTypeExpr:
 		return NewPoolType(c.resolveType(t.Elem))
+	case *MapTypeExpr:
+		key := c.resolveType(t.Key)
+		if !key.IsMapKey() {
+			failf("E4020: invalid map key type at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		val := c.resolveType(t.Val)
+		if val.IsNoCopy() {
+			failf("E4020: map value type must be a value type at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewMapType(key, val)
 	case *HandleTypeExpr:
-		if c.deferHandleElem {
+		if c.deferHandleDepth > 0 {
 			ht := NewHandleType(nil)
-			c.pendingHandles = append(c.pendingHandles, handleFixup{ht: ht, elem: t.Elem})
+			ht.elemKey = c.typeExprKey(t.Elem, c.typeEnv)
+			c.pendingHandles = append(c.pendingHandles, handleFixup{ht: ht, elem: t.Elem, env: c.typeEnv})
 			return ht
 		}
 		return NewHandleType(c.resolveType(t.Elem))
@@ -367,14 +467,14 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 }
 
 func (c *checker) evalGlobal(gl *LetDecl) {
+	savedFn, savedScopes, savedEnv := c.curFn, c.scopes, c.typeEnv
+	c.curFn, c.scopes, c.typeEnv = nil, nil, nil
 	var expected *Type
 	if gl.Type != nil {
 		expected = c.resolveType(gl.Type)
 	}
-	savedFn, savedScopes := c.curFn, c.scopes
-	c.curFn, c.scopes = nil, nil
 	initTyp := c.checkExpr(gl.Init, expected)
-	c.curFn, c.scopes = savedFn, savedScopes
+	c.curFn, c.scopes, c.typeEnv = savedFn, savedScopes, savedEnv
 	if expected != nil {
 		gl.ResolvedType = expected
 	} else {
@@ -487,13 +587,13 @@ func (c *checker) checkStmt(st Stmt) {
 			c.checkExpr(s.Value, TypeF32)
 		} else {
 			vTyp := c.checkExprAllowRows(s.Value, tTyp)
-			if vTyp != nil && vTyp.Kind == TyPoolRows {
+			if vTyp != nil && vTyp.isRowsView() {
 				if c.isImmutableAssignTarget(s.Target, tTyp) {
 					pos := exprPos(s.Target)
 					failf("E5003: cannot assign to immutable target at %d:%d", pos.Line, pos.Col)
 				}
 				pos := poolRowsPos(s.Value)
-				failf("E4029: invalid use of pool rows at %d:%d", pos.Line, pos.Col)
+				failf("E4029: invalid use of rows at %d:%d", pos.Line, pos.Col)
 			}
 		}
 	case *CallStmt:
@@ -998,9 +1098,9 @@ func (c *checker) checkMulDiv(b *BinaryExpr, expected *Type) *Type {
 
 func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 	t := c.checkExprAllowRows(e, expected)
-	if t != nil && t.Kind == TyPoolRows {
+	if t != nil && t.isRowsView() {
 		pos := poolRowsPos(e)
-		failf("E4029: invalid use of pool rows at %d:%d", pos.Line, pos.Col)
+		failf("E4029: invalid use of rows at %d:%d", pos.Line, pos.Col)
 	}
 	return t
 }
@@ -1076,15 +1176,27 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		}
 		for i := len(spine) - 1; i >= 0; i-- {
 			f := spine[i]
-			if i < len(spine)-1 && f.Field != "len" && bt != nil && bt.Kind == TyPoolRows {
+			if i < len(spine)-1 && f.Field != "len" && bt != nil && bt.isRowsView() {
 				pos := poolRowsPos(spine[i+1])
-				failf("E4029: invalid use of pool rows at %d:%d", pos.Line, pos.Col)
+				failf("E4029: invalid use of rows at %d:%d", pos.Line, pos.Col)
 			}
 			if bt.Kind == TyPool {
 				if f.Field != "rows" {
 					failf("E4005: unknown field %q at %d:%d", f.Field, f.Pos.Line, f.Pos.Col)
 				}
 				f.IsRows, f.Typ = true, NewPoolRowsType(bt.Elem)
+				bt = f.Typ
+				continue
+			}
+			if bt.Kind == TyMap {
+				switch f.Field {
+				case "keys":
+					f.IsMapKeys, f.Typ = true, NewMapKeysType(bt.Key)
+				case "values":
+					f.IsMapValues, f.Typ = true, NewMapValuesType(bt.Elem)
+				default:
+					failf("E4005: unknown field %q at %d:%d", f.Field, f.Pos.Line, f.Pos.Col)
+				}
 				bt = f.Typ
 				continue
 			}
@@ -1112,7 +1224,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		bt := c.checkExprAllowRows(x.Base, nil)
 		c.checkDefaultExpected(x.Index, TypeI64)
 		switch bt.Kind {
-		case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows:
+		case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows, TyMapKeys, TyMapValues:
 			x.Typ = bt.Elem
 		case TyStr:
 			x.Typ = TypeU8
@@ -1125,6 +1237,9 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *StructLitExpr:
 		var st *Type
 		if sd, ok := c.structs[x.Name]; ok {
+			if len(sd.TypeParams) > 0 {
+				return c.checkGenericStructLit(sd, x, expected)
+			}
 			st = c.resolveStruct(sd)
 		} else if vt := VectorType(x.Name); vt != nil {
 			st = vt
@@ -1204,6 +1319,9 @@ func (c *checker) checkCaseValue(x *CaseValueExpr, expected *Type) *Type {
 		if !ok {
 			failf("E3001: unknown union %q at %d:%d", x.Union, x.Pos.Line, x.Pos.Col)
 		}
+		if len(ud.TypeParams) > 0 {
+			return c.checkGenericCaseValue(ud, x, expected)
+		}
 		t = c.resolveUnion(ud)
 	} else {
 		switch x.Case {
@@ -1280,9 +1398,13 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 		}
 	}
 	t := c.checkExprAllowRows(arg, paramTyp)
-	if t.Kind == TyPoolRows && !t.Elem.Equal(paramTyp.Elem) {
+	if t.Kind == TyMapKeys && !isRef {
 		pos := exprPos(arg)
-		failf("E4001: pool rows element type mismatch at %d:%d", pos.Line, pos.Col)
+		failf("E5003: map keys cannot be mutated at %d:%d", pos.Line, pos.Col)
+	}
+	if t.isRowsView() && !t.Elem.Equal(paramTyp.Elem) {
+		pos := exprPos(arg)
+		failf("E4001: rows element type mismatch at %d:%d", pos.Line, pos.Col)
 	}
 	return t
 }
@@ -1316,6 +1438,9 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		return x.ReturnType
 	}
 	if fn, ok := c.funcs[call.Name]; ok {
+		if len(fn.TypeParams) > 0 {
+			return c.checkGenericCall(fn, call)
+		}
 		requireArgs(call, len(fn.Params))
 		for i := range call.Args {
 			checkArgMut(call, i, fn.Params[i].Mode == ModeMut)
@@ -1473,14 +1598,18 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		if kind == CallAllocFilled {
 			c.checkExpr(args[2], expected.Elem)
 		}
-	case CallAppend, CallClear:
+	case CallAppend:
 		lt := args[0].GetType()
 		if lt == nil || lt.Kind != TyList {
 			pos := exprPos(args[0])
-			failf("E4001: %s() target is not a list at %d:%d", call.Name, pos.Line, pos.Col)
+			failf("E4001: append() target is not a list at %d:%d", pos.Line, pos.Col)
 		}
-		if kind == CallAppend {
-			c.checkExpr(args[1], lt.Elem)
+		c.checkExpr(args[1], lt.Elem)
+	case CallClear:
+		lt := args[0].GetType()
+		if lt == nil || (lt.Kind != TyList && lt.Kind != TyMap) {
+			pos := exprPos(args[0])
+			failf("E4001: clear() target is not a list or map at %d:%d", pos.Line, pos.Col)
 		}
 	case CallCopyString:
 		call.Typ = TypeStr
@@ -1505,9 +1634,14 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		call.Typ = NewHandleType(pt.Elem)
 	case CallGet, CallRemove:
 		pt := args[0].GetType()
+		if pt != nil && pt.Kind == TyMap {
+			c.checkExpr(args[1], pt.Key)
+			call.Typ = NewOptionType(pt.Elem)
+			break
+		}
 		if pt == nil || pt.Kind != TyPool {
 			pos := exprPos(args[0])
-			failf("E4001: %s() target is not a pool at %d:%d", call.Name, pos.Line, pos.Col)
+			failf("E4001: %s() target is not a pool or map at %d:%d", call.Name, pos.Line, pos.Col)
 		}
 		c.checkExpr(args[1], NewHandleType(pt.Elem))
 		call.Typ = NewOptionType(pt.Elem)
@@ -1546,6 +1680,24 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			failf("E4001: sqrt() requires f32 or f64 at %d:%d", pos.Line, pos.Col)
 		}
 		call.Typ = t
+	case CallAllocMap:
+		if expected == nil {
+			failf("E4009: alloc_map() without expected map type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		if expected.Kind != TyMap {
+			failf("E4001: alloc_map() with non-map expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		}
+		call.Typ = expected
+		c.checkExpr(args[1], TypeI64)
+	case CallPut:
+		mt := args[0].GetType()
+		if mt == nil || mt.Kind != TyMap {
+			pos := exprPos(args[0])
+			failf("E4001: put() target is not a map at %d:%d", pos.Line, pos.Col)
+		}
+		c.checkExpr(args[1], mt.Key)
+		c.checkExpr(args[2], mt.Elem)
+		call.Typ = NewOptionType(mt.Elem)
 	default:
 		panic(fmt.Sprintf("unexpected built-in CallKind: %d", kind))
 	}
