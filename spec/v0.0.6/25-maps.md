@@ -109,8 +109,8 @@ entry that moved is found in its new row.
 `m.keys[i]` and `m.values[i]` are checked and read as `a[i]` on a list (14.5), with `m.len` as the length; both `.len` are `m.len`, and as a slice argument they are `{m.keys, m.len}` and
 `{m.values, m.len}`. What 14.5 says of `get`, `remove` and `clear` is for pools and lists alone.
 
-`get`, `put`, `remove` and `clear` evaluate their arguments into temporaries in order, the map to a pointer. A key is compared with its value in C, a handle by
-its three members. A map with a mode is a parameter as a list is (14.14).
+`get`, `put`, `remove` and `clear` evaluate their arguments into temporaries in order, the map to a pointer. The key `k` is compared with the stored keys, as `==` compares them in C; a handle by
+its three members (14.5). A map with a mode is a parameter as a list is (14.14).
 
 The examples of 25.3 to 25.5 apply to this translation.
 
