@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
@@ -1095,4 +1096,138 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 			t.Fatalf("buf endpoints = %02x..%02x, want 02..02", buf[0], buf[n-1])
 		}
 	})
+}
+
+// TestReplayExternNestedF32Array checks 27.4 for a nested [3][2]f32 array
+// with distinct values in every element.
+func TestReplayExternNestedF32Array(t *testing.T) {
+	t.Parallel()
+	const src = `extern "mat32" fn mat32(m: mut [3][2]f32)
+
+fn main() {
+    var m: [3][2]f32 = [[1.0, -2.0], [3.5, -4.25], [0.5, 6.0]]
+    mat32(mut m)
+    print(m[0][0])
+    print(m[0][1])
+    print(m[1][0])
+    print(m[1][1])
+    print(m[2][0])
+    print(m[2][1])
+}
+`
+	f32Hex := func(vals ...float32) string {
+		var b strings.Builder
+		var buf [4]byte
+		for _, v := range vals {
+			binary.LittleEndian.PutUint32(buf[:], math.Float32bits(v))
+			b.WriteString(hex.EncodeToString(buf[:]))
+		}
+		return b.String()
+	}
+	inHex := f32Hex(1.0, -2.0, 3.5, -4.25, 0.5, 6.0)
+	outHex := f32Hex(10.0, -20.0, 30.5, -40.25, 50.5, 60.0)
+	out, stop := replaySrc(t, src, recordOf(src, "call mat32 x"+inHex+" = x"+outHex+"\n"))
+	want := "10\n-20\n30.5\n-40.25\n50.5\n60\n"
+	if out != want || stop != nil {
+		t.Fatalf("output %q, stop %q, want %q, nil", out, place(stop), want)
+	}
+}
+
+// TestUnwrapSingleChainBuilt checks that a 1,000-level chain mixing one-field
+// structs and length-1 arrays stores the leaf type in singleInner at every
+// level, including the middle and outermost types.
+func TestUnwrapSingleChainBuilt(t *testing.T) {
+	t.Parallel()
+	leaf := TypeF32
+	cur := NewDistinctType("Leaf", leaf)
+	var mid *Type
+	for i := 0; i < 1000; i++ {
+		if i%2 == 0 {
+			cur = ComputeStructLayout(fmt.Sprintf("Wrap%d", i+1), []StructField{
+				{Name: "v", Type: cur},
+			})
+		} else {
+			cur = NewArrayType(cur, 1)
+		}
+		if i == 499 {
+			mid = cur
+		}
+	}
+	if mid.singleInner != leaf || unwrapSingle(mid) != leaf {
+		t.Fatalf("mid singleInner=%v unwrapSingle=%v, want %v", mid.singleInner, unwrapSingle(mid), leaf)
+	}
+	if cur.singleInner != leaf || unwrapSingle(cur) != leaf {
+		t.Fatalf("outer singleInner=%v unwrapSingle=%v, want %v", cur.singleInner, unwrapSingle(cur), leaf)
+	}
+}
+
+// TestUnwrapSingleChainFromSource checks that a 1,000-level chain mixing
+// one-field structs, length-1 arrays, a distinct type and a generic one-field
+// struct stores the leaf type in singleInner after checking from source text.
+func TestUnwrapSingleChainFromSource(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	b.WriteString("type Leaf = distinct f32\n\n")
+	b.WriteString("struct Box[T] {\n    v: T\n}\n\n")
+	// 500 one-field structs each holding a [1]... array = 1,000 wrapper levels
+	// around Box[Leaf].
+	b.WriteString("struct W0 {\n    v: [1]Box[Leaf]\n}\n\n")
+	const structs = 500
+	for i := 1; i < structs; i++ {
+		fmt.Fprintf(&b, "struct W%d {\n    v: [1]W%d\n}\n\n", i, i-1)
+	}
+	b.WriteString("extern \"touch\" fn touch(x: mut W499)\n\nfn main() {\n}\n")
+
+	cp := compileSrc(t, b.String())
+	var mid, outer *Type
+	for _, sd := range cp.Program.Structs {
+		switch sd.Name {
+		case "W249":
+			mid = sd.Resolved
+		case "W499":
+			outer = sd.Resolved
+		}
+	}
+	if mid == nil || outer == nil {
+		t.Fatalf("missing resolved structs: mid=%v outer=%v", mid, outer)
+	}
+	for _, tc := range []struct {
+		name string
+		typ  *Type
+	}{
+		{"mid_struct", mid},
+		{"mid_array", mid.Fields[0].Type},
+		{"outer_struct", outer},
+		{"outer_array", outer.Fields[0].Type},
+	} {
+		if tc.typ.singleInner != TypeF32 || unwrapSingle(tc.typ) != TypeF32 {
+			t.Errorf("%s: singleInner=%v unwrapSingle=%v, want f32", tc.name, tc.typ.singleInner, unwrapSingle(tc.typ))
+		}
+	}
+}
+
+// TestReplayExternSkipsSingleLevels checks that a replay never looks at the
+// levels inside a chain of single parts: their kind is made invalid here.
+func TestReplayExternSkipsSingleLevels(t *testing.T) {
+	t.Parallel()
+	chain := TypeU8
+	for range 3 {
+		chain = ComputeStructLayout("W", []StructField{{Name: "v", Type: chain}})
+		chain.Kind = TypeKind(99)
+	}
+	pair := ComputeStructLayout("Pair", []StructField{{Name: "a", Type: TypeU8}, {Name: "b", Type: chain}})
+	for _, elem := range []*Type{chain, NewArrayType(chain, 2), pair} {
+		buf := make([]byte, 2*elem.Size)
+		slot := localSlot{ref: &sliceView{mem: &memObj{buf: buf}, elemType: elem, length: 2}}
+		typ := NewSliceType(elem)
+		in := strings.Repeat("00", len(buf))
+		out := "01020304"[:2*len(buf)]
+		rec := &Record{lines: bufio.NewReader(strings.NewReader("x" + in + "x" + out))}
+		if !rec.matchSlotHex(typ, slot) || !rec.readSlotHex(typ, slot, true) {
+			t.Fatalf("element of size %d: the record does not match", elem.Size)
+		}
+		if got := hex.EncodeToString(buf); got != out {
+			t.Errorf("element of size %d: read %s, want %s", elem.Size, got, out)
+		}
+	}
 }
