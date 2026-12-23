@@ -1,0 +1,5 @@
+import a
+
+let step: i64 = 1
+
+extern "game_pass" fn touch(count: i32, file: mut a.File)
