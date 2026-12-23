@@ -213,10 +213,11 @@ it.
 - Claude Code's own time and tokens, for the orchestration session and
   each subagent, from the transcripts
   (`~/.claude/projects/`), if readable.
-- The reviews of [new sections](#new-sections) by Antigravity: what they
-  found, what of it no other reviewer named, what later reviews still found
-  in those sections, and the runs, time and tokens they used. A review with
-  none in its period says so, and the next one reports them.
+- In the next workflow review after #697, once: what the added reviews of
+  [new sections](#new-sections) by Antigravity found, what of it no other
+  reviewer named, what later reviews still found in those sections, and the
+  runs, time and tokens used. If none has run by then, it says so and the
+  next workflow review does this instead.
 - CI time of completed, not skipped tests, first job's start to last's end,
   against [Keeping CI fast](workflow.md#keeping-ci-fast).
 
