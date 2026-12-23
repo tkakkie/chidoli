@@ -702,7 +702,20 @@ fn take_move(f: move File) -> Option[File] {
 
 fn take_ref_mut(a: ref File, b: mut File) {}
 
-fn res_layout(r: move Result[File, u8], big: move Result[File, [3]i64]) {}
+fn res_layout(r: move Result[File, u8], big: move Result[File, [3]i64]) {
+    match move r {
+        Ok(f) {
+            close_file(move f)
+        }
+        Err(e) {}
+    }
+    match move big {
+        Ok(f) {
+            close_file(move f)
+        }
+        Err(e) {}
+    }
+}
 
 fn deep(n: i64, opt: move Option[File]) {
     if n > 0 {
@@ -984,11 +997,15 @@ func TestResourceAndMoveNewlines(t *testing.T) {
     File
 
 extern "open_file" fn open_file(name: ref str) -> Option[File]
-extern "close_file" fn close_file(f: move
-    File)
+extern "close_file" fn close_file(
+    f: move
+        File,
+)
 
-fn take_opt(opt: move
-    Option[File]) -> Option[File] {
+fn take_opt(
+    opt: move
+        Option[File],
+) -> Option[File] {
     let a = move
         opt
     var b = move
@@ -997,15 +1014,22 @@ fn take_opt(opt: move
         b
 }
 
-fn finish(opt: move
-    Option[File]) {
-    let res = ok_or(move
-        opt, 7)
+fn finish(
+    opt: move
+        Option[File],
+) {
+    let res = ok_or(
+        move
+            opt,
+        7,
+    )
     match move
         res {
         Ok(f) {
-            close_file(move
-                f)
+            close_file(
+                move
+                    f,
+            )
         }
         Err(e) {
             print(e)
@@ -1015,13 +1039,19 @@ fn finish(opt: move
 
 fn main() {
     let f1 = open_file("one")
-    let o1 = take_opt(move
-        f1)
-    finish(move
-        o1)
+    let o1 = take_opt(
+        move
+            f1,
+    )
+    finish(
+        move
+            o1,
+    )
     let f2 = open_file("two")
-    finish(move
-        f2)
+    finish(
+        move
+            f2,
+    )
 }
 `
 	body := strings.Join([]string{
@@ -1346,6 +1376,48 @@ fn main() {
 		}
 		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4022") {
 			t.Fatalf("got err %v, want E4022", err)
+		}
+	})
+
+	t.Run("check_move_non_resource_E4034", func(t *testing.T) {
+		t.Parallel()
+		const src = `fn main() {
+    let n = 1
+    let m = move n
+    print(m)
+}
+`
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4034") {
+			t.Fatalf("got err %v, want E4034", err)
+		}
+	})
+
+	t.Run("check_resource_param_without_mode_E4020", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+fn bad(f: File) {}
+
+fn main() {}
+`
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4020") {
+			t.Fatalf("got err %v, want E4020", err)
 		}
 	})
 }
