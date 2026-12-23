@@ -139,7 +139,7 @@ anchored at the first byte of:
 - E1006: the `/*`.
 - E1008: the opening `"` of a literal that is not closed, otherwise the `\`.
 
-Syntax errors: section 3. Others:
+Syntax: section 3. Others:
 
 | Code | Anchor (with 23.12) |
 | --- | --- |
@@ -275,7 +275,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7, 23.13, 24.10. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7, 23.13, 24.10, 25.7. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).
