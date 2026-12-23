@@ -169,12 +169,12 @@ fn main() {
 	recordRun(t, bin, source, 0, "1\n", "", "--replay", "r")
 }
 
-// Loading an unrelated module must preserve the legacy external diagnostic.
+// Rule 27.1 applies across modules even without resources.
 func TestResourceFreeExternal(t *testing.T) {
 	const src = "import a\n\nextern \"read\" fn read(n: ref i32)\n\nfn main() {}\n"
 	path := writeModules(t, map[string]string{"a": "pub let number = 1\n"})
 	_, d, err := loadProgram(path, []byte(src), nil)
-	if err != nil || d == nil || d.Code != "E2010" || d.Line != 3 || d.Column != 26 {
+	if err != nil || d != nil {
 		t.Fatalf("diagnostic %v, error %v", d, err)
 	}
 }
@@ -215,7 +215,7 @@ pub extern "close_file" fn close_file(file: move File)
 	if d != nil || err != nil {
 		t.Fatalf("%v %v", d, err)
 	}
-	for _, want := range []string{"typedef struct chdu_File chd_resource__chdu_chdu__File;", "typedef struct chdu__File {", "const chd_resource__chdu_chdu__File *", "chdu_chdu__File chdu_file;", "chdu_chdu__File e1;"} {
+	for _, want := range []string{"typedef struct chdu_File chd_resource__chdu_chdu__File;", "typedef struct chdu__File {", "const struct chdu_File *", "chdu_chdu__File chdu_file;", "chdu_chdu__File e1;"} {
 		if !strings.Contains(c.String(), want) {
 			t.Errorf("missing %s", want)
 		}

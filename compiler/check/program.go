@@ -39,7 +39,8 @@ const (
 	ResultKind   = resultKind
 )
 
-func BoolType() Type { return Type{primitives["bool"]} }
+func BoolType() Type            { return Type{primitives["bool"]} }
+func VectorType(width int) Type { return Type{vectors[width]} }
 
 func (t Type) Kind() TypeKind     { return t.t.kind }
 func (t Type) Bits() int          { return t.t.bits }
@@ -111,7 +112,8 @@ func (b *Body) Checks(at lexer.Position) RuntimeChecks {
 	return checks
 }
 
-func (p *Program) Main() *ast.Function { return p.main }
+func (p *Program) Main() *ast.Function      { return p.main }
+func (p *Program) Externals() []*ast.Extern { return p.externs }
 func (p *Program) DeclType(d ast.Decl) Type {
 	if s, ok := d.(*ast.Struct); ok && len(s.TypeParams) != 0 {
 		return Type{}
@@ -130,9 +132,10 @@ func (p *Program) GenericUses() iter.Seq[Type] {
 		}
 	}
 }
-func (p *Program) Resolve(t ast.Type) Type { return Type{p.types[t]} }
-func (p *Program) ByteSlice() Type         { return Type{p.byteSlice} }
-func (p *Program) FieldCount(t Type) int   { return len(p.fields[t.t.record]) }
+func (p *Program) Resolve(t ast.Type) Type         { return Type{p.types[t]} }
+func (p *Program) ByteSlice() Type                 { return Type{p.byteSlice} }
+func (p *Program) FieldCount(t Type) int           { return len(p.fields[t.t.record]) }
+func (p *Program) FieldOffset(t Type, i int) int64 { return t.t.fieldOffsets[i] }
 func (p *Program) Field(t Type, i int) (string, Type) {
 	f := p.fields[t.t.record][i]
 	if t.t.generic != nil {

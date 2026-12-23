@@ -17,13 +17,16 @@ func (g *generator) emitMapType(t check.Type, name string) {
 	}
 	value := g.typeNames[elem]
 	storage := value
-	if mapArrayStorage(elem) {
+	if g.nativeArray(elem) {
+		storage = g.elementType(elem)
+		value = storage
+	} else if arrayStorage(elem) {
 		// Array rows use the nested C array form of 14.16. The wrapper
 		// form remains the type of the Option payload and of a slice view.
 		storage = name + "_value"
 		var dims strings.Builder
 		base := elem
-		for mapArrayStorage(base) {
+		for arrayStorage(base) {
 			fmt.Fprintf(&dims, "[%d]", base.Length())
 			base = base.Elem()
 		}
@@ -34,7 +37,7 @@ func (g *generator) emitMapType(t check.Type, name string) {
 		name, g.typeNames[key], storage, value, hash, equal)
 }
 
-func mapArrayStorage(t check.Type) bool {
+func arrayStorage(t check.Type) bool {
 	return t.Kind() == check.ArrayKind && !t.Columns() && t.Length() > 0
 }
 
@@ -45,17 +48,27 @@ func (g *generator) mapCall(n *ast.Call, op builtin.Operation, t check.Type, arg
 		return g.storage(at, t, fmt.Sprintf("%s_alloc(%s, %s, %d, %d)",
 			g.cType(t), args[0], args[1], g.stopLine(at), at.Column))
 	}
-	m := g.cType(g.body.Expression(n.Args[0].Value).Type)
+	mapType := g.body.Expression(n.Args[0].Value).Type
+	m := g.cType(mapType)
 	if op == builtin.Clear {
 		g.emit(at, "%s_clear(%s);", m, args[0])
 		return ""
 	}
 	result := g.storage(at, t, "")
+	payload := cLvalue(result + ".u.e1")
+	native := g.nativeArray(mapType.Elem())
+	if native {
+		payload = payload.array()
+	}
 	var extra string
 	if op == builtin.MapPut {
-		extra = fmt.Sprintf(", &%s, %d, %d", args[2], g.stopLine(at), at.Column)
+		src := cLvalue(args[2]).address()
+		if native {
+			src = "(const " + g.elementType(mapType.Elem()) + " *)" + cLvalue(args[2]).array().address()
+		}
+		extra = fmt.Sprintf(", %s, %d, %d", src, g.stopLine(at), at.Column)
 	}
-	g.emit(at, "%s.tag = %s_%s(%s, %s, &%s.u.e1%s);",
-		result, m, n.Callee.Text, args[0], args[1], result, extra)
+	g.emit(at, "%s.tag = %s_%s(%s, %s, %s%s);",
+		result, m, n.Callee.Text, args[0], args[1], payload.address(), extra)
 	return result
 }

@@ -1,6 +1,9 @@
 package cgen
 
-import "github.com/tkakkie/chidoli/compiler/check"
+import (
+	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
 
 // cPlace is a lowered location. Access lowering evaluates its indices and
 // checks before any of these operations use it.
@@ -11,10 +14,15 @@ type cPlace struct {
 	index      string
 	rowMember  string // Empty for pool rows.
 	rowCast    string // Array wrapper type, when rows are C arrays.
+	wrapper    string // The by-value wrapper type of a native C array.
 }
 
 func cLvalue(designator string) cPlace {
 	return cPlace{kind: check.OrdinaryPlace, designator: designator}
+}
+
+func (g *generator) elementPlace(designator string, t check.Type) cPlace {
+	return cPlace{kind: check.OrdinaryPlace, designator: designator, wrapper: g.arrayWrapper(t)}
 }
 
 func (p cPlace) lvalue() string {
@@ -36,6 +44,32 @@ func (p cPlace) address() string           { return "&" + p.lvalue() }
 
 func (p cPlace) member(name string) cPlace {
 	return cLvalue(p.lvalue() + "." + name)
+}
+
+func (p cPlace) array() cPlace {
+	if p.wrapper != "" {
+		return p
+	}
+	return p.member("e")
+}
+
+func (p cPlace) copyFrom(src cPlace) string {
+	if p.wrapper != "" {
+		p = cLvalue("(*(" + p.wrapper + " *)" + p.address() + ")")
+	}
+	if src.wrapper != "" {
+		src = cLvalue("(*(const " + src.wrapper + " *)" + src.address() + ")")
+	}
+	return p.store(src.load())
+}
+
+func (g *generator) loadPlace(at lexer.Position, t check.Type, place cPlace) string {
+	if place.wrapper == "" {
+		return g.storage(at, t, place.load())
+	}
+	value := g.storage(at, t, "")
+	g.emit(at, "%s", cLvalue(value).copyFrom(place))
+	return value
 }
 
 func (p cPlace) rowsView() (data, length string) {

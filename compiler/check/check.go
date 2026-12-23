@@ -183,6 +183,7 @@ type Program struct {
 	fieldIndex     map[*ast.Struct]map[string]int
 	types          map[ast.Type]*checkedType
 	byteSlice      *checkedType // Set only for translation. Analysis uses byteSliceType().
+	externs        []*ast.Extern
 	globals        map[*ast.Binding]*global
 	bodies         map[*ast.Function]*Body
 	compositeTypes []*checkedType
@@ -212,7 +213,7 @@ func boolNumber(b bool) int {
 type checker struct {
 	transfers
 	shortCircuit bool
-	hasResources bool
+
 	Program
 	syntax        *ast.Program
 	body          *Body
@@ -251,6 +252,7 @@ type checker struct {
 	genericLayoutBudget useBudget
 	givenLayoutErrors   map[*checkedType]string
 	symbolicCopies      map[*checkedType]symbolicCopyResult
+	externalShapes      map[*checkedType]cValueShape
 	inferenceShapes     map[*checkedType]*inferenceShape
 	inferenceBindings   map[inferenceKey]*inferenceBinding
 
@@ -321,6 +323,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			}
 		case *ast.Import, *ast.Resource, *ast.Distinct: // Resolved during declaration.
 		case *ast.Extern:
+			c.externs = append(c.externs, d)
 			for _, p := range d.Params {
 				c.external(p.Type, p.Mode.Kind, false)
 			}
@@ -448,7 +451,6 @@ func (c *checker) declare(program *ast.Program) {
 			name = d.Name
 			c.records[d] = &checkedType{kind: unionKind, union: d, caseByName: make(map[string]int)}
 		case *ast.Resource:
-			c.hasResources = true
 			name = d.Name
 			c.records[d] = &checkedType{kind: resourceKind, resource: d, size: 8, align: 8}
 		case *ast.Distinct:
@@ -625,68 +627,11 @@ const (
 	resultType
 	distinctBase
 	externalType
-	externalArgument
 	moveParam
 	payloadType
 	columnElementType
 	mapKeyType
 )
-
-func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
-	if _, named := node.(*ast.NamedType); mode == "" && (named || !c.hasResources) {
-		c.resolveIn(node, externalType)
-		return
-	}
-	t := c.resolveIn(node, externalArgument)
-	if t == unknown {
-		return
-	}
-	allowed := false
-	help := "A C function takes and returns only numbers and `bool`."
-	switch mode {
-	case "":
-		allowed = result && t.kind == optionKind && t.owns()
-	case "move":
-		allowed = t.kind == resourceKind
-		help = ""
-	case "ref", "mut":
-		scalar := t
-		if t.kind == sliceKind && !t.columns {
-			scalar = t.elem
-		}
-		allowed = t.kind == resourceKind || scalar.numeric() || mode == "ref" && (t.kind == stringKind || scalar.kind == boolKind)
-		help = ""
-	default:
-		panic("unexpected C mode")
-	}
-	if !allowed {
-		base := t
-		for base.array() || base.kind == sliceKind {
-			base = base.elem
-		}
-		if mode != "" && (t.kind == listKind || t.kind == mapKind || t.kind == poolKind || t.kind == arenaKind) {
-			help = "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."
-		} else if mode == "mut" && (base.underlying().kind == boolKind || base.kind == unionKind || base.kind == optionKind || base.kind == resultKind || base.kind == handleKind) {
-			help = "C could write bytes that are no value. Pass numbers and convert them."
-		}
-		message := "expected a primitive type"
-		if mode != "" || t.owns() {
-			message = "invalid C function type"
-		}
-		if t.owns() && mode == "" {
-			help = ""
-		}
-		c.error(node.Position(), "E4020", message, help)
-		c.types[node] = unknown
-	} else if t.owns() && (result || mode == "move") {
-		if result {
-			t = t.elem
-		}
-		if t.resource.Name.File != node.Position().File {
-			c.error(node.Position(), "E4035", "C must take or give a resource in its declaring module", "")
-		}
-	}
-}
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
 	switch p.Mode.Kind {
@@ -728,7 +673,7 @@ func (t *checkedType) valueContext() *checkedType {
 }
 
 func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
-	if node == nil || c.typeFacts(node)[node] != nil || position == distinctBase || position == externalType {
+	if node == nil || c.typeFacts(node)[node] != nil || position == distinctBase {
 		return c.resolveOne(node, position)
 	}
 	// Adjacent dimensions do not count against the open bracket limit.
@@ -816,7 +761,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 		return unknown
 	}
-	if position == externalType || position == distinctBase {
+	if position == distinctBase {
 		if n, ok := node.(*ast.NamedType); ok {
 			name := n.Name.Unqualified()
 			decl := c.lookup(n.Name)
@@ -835,16 +780,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 				return unknown
 			}
 		}
-		help := ""
-		if position == externalType {
-			help = "A C function takes and returns only numbers and `bool`."
-			if n, ok := node.(*ast.NamedType); ok {
-				if _, resource := c.lookup(n.Name).(*ast.Resource); resource && node == c.current.(*ast.Extern).Result {
-					help = "Opening can fail: write `Option[R]`. A null pointer of C is `None`."
-				}
-			}
-		}
-		c.error(node.Position(), "E4020", "expected a primitive type", help)
+		c.error(node.Position(), "E4020", "expected a primitive type", "")
 		return unknown
 	}
 	switch n := node.(type) {
@@ -911,14 +847,14 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		panic("unexpected type syntax")
 	}
 	if t.owns() && position != mapKeyType || position == moveParam && t != unknown {
-		allowed := position == externalArgument || position == localType || position == resultType || position == payloadType && t.kind == resourceKind ||
+		allowed := position == externalType || position == localType || position == resultType || position == payloadType && t.kind == resourceKind ||
 			c.generics[c.current] == nil && t.owns() && (position == moveParam || (position == refParam || position == mutParam) && t.kind == resourceKind)
 		if !allowed {
 			c.error(node.Position(), "E4020", "type is not allowed here", "")
 			t = unknown
 		}
 	} else if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
-		allowed := position == externalArgument || (t.view() || t.managed()) && (position == localType || position == refParam) ||
+		allowed := position == externalType || (t.view() || t.managed()) && (position == localType || position == refParam) ||
 			position == fieldType && t.kind == poolKind ||
 			position == mutParam && t.kind != stringKind
 		if !allowed {
