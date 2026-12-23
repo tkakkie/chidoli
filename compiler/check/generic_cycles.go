@@ -228,15 +228,17 @@ func (c *checker) growingFunctionCycle(decls []ast.Decl) *Diagnostics {
 		return nil
 	}
 	var arguments []*checkedType
+	seen := make(map[*checkedType]bool)
 	for _, decl := range decls {
 		g := c.generics[decl]
 		if g == nil || g.fn == nil {
 			continue
 		}
 		for _, use := range g.named {
-			if !use.functionUse() || !use.open {
+			if !use.functionUse() || !use.open || seen[use] {
 				continue
 			}
+			seen[use] = true
 			for i, arg := range use.generic.args {
 				if !arg.open {
 					continue

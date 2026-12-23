@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	maxMembers = 65_536
-	maxExtern  = 127
-	maxUnary   = 256
+	maxMembers    = 65_536
+	maxTypeParams = 64
+	maxExtern     = 127
+	maxUnary      = 256
 
 	helpResult   = "Write the result type after `->`: `fn f() -> T`."
 	helpRange    = "Loop over indices: `for i in 0..a.len {`."
@@ -324,7 +325,7 @@ func (p *parser) typeParams() []lexer.Token {
 	names := []lexer.Token{p.expectInside(lexer.Identifier)}
 	for p.accept(",") {
 		name := p.expectInside(lexer.Identifier)
-		if len(names) == 64 {
+		if len(names) == maxTypeParams {
 			fail(name, "E9001", "more than 64 type parameters", "")
 		}
 		names = append(names, name)
