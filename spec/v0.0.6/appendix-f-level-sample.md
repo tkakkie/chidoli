@@ -3,7 +3,8 @@
 The v0.0.6 sample, a program of three files in one directory. `chidoli build main.chi --link level.c` must compile it with the C file at the end, and
 `chidoli fmt --check` must accept each file. It reads a level from a file through a resource, counts its bytes in a map, and removes rows from two pools of
 different types with one generic function. If the file `level.txt` in the current directory has the bytes `E.C.E` and a line feed, it prints `1`, `0`, `4` and `2`;
-if there is none, `no level`.
+if there is none, `no level`. It is made for small levels: a file with fewer than 2 or more than 16 different bytes, or with more than 16 `E` or 16 `C`,
+stops the program.
 
 `level.chi`:
 
@@ -152,7 +153,9 @@ struct level_File *level_open(const uint8_t *path, int64_t path_len_) {
     if (path_len_ >= (int64_t)sizeof name) {
         return NULL;
     }
-    memcpy(name, path, (size_t)path_len_);
+    if (path_len_ > 0) {
+        memcpy(name, path, (size_t)path_len_);
+    }
     name[path_len_] = 0;
     struct level_File *file = malloc(sizeof *file);
     if (file == NULL) {
@@ -167,6 +170,9 @@ struct level_File *level_open(const uint8_t *path, int64_t path_len_) {
 }
 
 int64_t level_read(struct level_File *file, uint8_t *out, int64_t out_len_) {
+    if (out_len_ == 0) {
+        return 0;
+    }
     return (int64_t)fread(out, 1, (size_t)out_len_, file->stream);
 }
 
