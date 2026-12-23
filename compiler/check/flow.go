@@ -47,16 +47,21 @@ func (b *Body) expression(node ast.Expr) *bodyExpression {
 
 type bodyExpression struct {
 	typ      *checkedType
-	binding  *ast.Binding
-	name     *lexer.Token
-	global   *ast.Binding
-	call     uint32 // Index plus one in Body.calls. Zero means no target.
+	binding  *ast.Binding // Local root, or the global declaration for a name.
+	token    *lexer.Token // Declaration of a non-binding local, or swizzle field.
+	index    uint32       // Call target index plus one, field index, or case tag.
 	place    PlaceKind
 	borrowed bool
 	stable   bool
-	swizzle  string
+	global   bool
 	number   uint64 // Integer bits or the rounded float encoded as float64.
-	member   int
+}
+
+func (e bodyExpression) localBinding() *ast.Binding {
+	if e.global {
+		return nil
+	}
+	return e.binding
 }
 
 type matchArm struct {
@@ -73,9 +78,11 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	if !c.constantContext() {
 		info := c.body.expression(node)
 		info.typ, info.place = e.typ, e.placeKind()
-		info.swizzle = e.swizzle
-		info.member = e.member
-		info.binding, info.borrowed = nil, false
+		if _, call := node.(*ast.Call); !call {
+			info.index = uint32(e.member)
+		}
+		info.binding, info.borrowed, info.global = nil, false, false
+		info.token = nil
 		info.stable = e.global != nil
 		if e.local != nil {
 			local := e.local
@@ -83,12 +90,13 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 			info.stable = !local.mutable && !local.indirect && (local.binding == nil || local.binding.Value != nil)
 		}
 		if _, ok := node.(*ast.Name); ok {
-			info.name, info.global = nil, e.global
-			if e.local != nil {
-				info.name = e.local.name
+			if e.local != nil && info.binding == nil {
+				info.token = e.local.name
 			} else if e.global != nil {
-				info.name = &e.global.Name
+				info.binding, info.global = e.global, true
 			}
+		} else if e.swizzle != "" {
+			info.token = &node.(*ast.Field).Name
 		}
 		c.planExpression(node, &e)
 	}
@@ -313,7 +321,7 @@ func (f *flowCheck) assign(n *ast.Assign, path flowPath, loop *flowLoop) flowPat
 	if !path.reachable {
 		return path
 	}
-	binding := f.expressionInfo(n.Target).binding
+	binding := f.expressionInfo(n.Target).localBinding()
 	// Writes through mut parameters, views and pools never initialize locals.
 	if binding == nil || !f.bindings[binding].typ.valueOrUnknown() {
 		return path
@@ -391,7 +399,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 				f.expr(arg, path, true, true)
 			}
 		case *ast.Name:
-			if b := info.binding; read && path.reachable && b != nil &&
+			if b := info.localBinding(); read && path.reachable && b != nil &&
 				!path.definite.has(f.bindings[b].id, f.setDepth) {
 				f.error(n.Position(), "E5001", "possibly uninitialized read of "+n.Token.Text)
 			}

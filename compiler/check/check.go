@@ -762,8 +762,8 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 	}
 	facts[node] = t
-	if c.locals != nil && (t.kind == sliceKind || t.kind == listKind || t.kind == poolKind) {
-		c.compositeTypes = append(c.compositeTypes, t)
+	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind {
+		c.registerBodyComposite(t)
 	}
 	return t
 }

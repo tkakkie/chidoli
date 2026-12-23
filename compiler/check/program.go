@@ -142,7 +142,7 @@ type CallTarget struct {
 }
 
 func (b *Body) Call(node *ast.Call) CallTarget {
-	if index := b.expression(node).call; index != 0 {
+	if index := b.expression(node).index; index != 0 {
 		return b.calls[index-1]
 	}
 	return CallTarget{}
@@ -152,8 +152,14 @@ func (b *Body) Call(node *ast.Call) CallTarget {
 // None has no declaration token.
 func (b *Body) Name(node *ast.Name) (lexer.Token, *ast.Binding) {
 	info := b.expression(node)
-	if info.name != nil {
-		return *info.name, info.global
+	if info.binding != nil {
+		if info.global {
+			return info.binding.Name, info.binding
+		}
+		return info.binding.Name, nil
+	}
+	if info.token != nil {
+		return *info.token, nil
 	}
 	return lexer.Token{}, nil
 }
@@ -192,11 +198,20 @@ type Expression struct {
 }
 
 func (b *Body) Expression(e ast.Expr) Expression {
-	x := b.expression(ungroup(e))
+	e = ungroup(e)
+	x := b.expression(e)
 	if x.typ == nil {
 		panic("missing checked expression")
 	}
-	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable, x.swizzle, x.member}
+	var swizzle string
+	if _, field := e.(*ast.Field); field && x.token != nil {
+		swizzle = x.token.Text
+	}
+	var member int
+	if _, call := e.(*ast.Call); !call {
+		member = int(x.index)
+	}
+	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable, swizzle, member}
 }
 
 func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checkedType) {

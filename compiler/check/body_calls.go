@@ -54,11 +54,11 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 	}
 	info := c.body.expression(n)
 	target := CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
-	if info.call == 0 {
+	if info.index == 0 {
 		c.body.calls = append(c.body.calls, target)
-		info.call = uint32(len(c.body.calls))
+		info.index = uint32(len(c.body.calls))
 	} else {
-		c.body.calls[info.call-1] = target
+		c.body.calls[info.index-1] = target
 	}
 
 	noResult := userFunction && fn.Result == nil || b.NoResult
