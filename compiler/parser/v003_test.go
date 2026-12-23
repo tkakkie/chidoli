@@ -52,7 +52,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 	for _, tc := range []struct{ source, code, help string }{
 		{"fn f(near: mut List@) {}", "E2001", typeHelp},
 		{"fn f(near: mut List@<i64>) {}", "E2001", typeHelp},
-		{"fn f(p: Player@[i32]) {}", "E2001", ""},
+		{"fn f(p: Player[i32,@]) {}", "E2001", ""},
 		{"fn f() -> Result[i32@] {}", "E2001", ""},
 		{"let x: Option @= 0", "E2001", typeHelp},
 		{"fn f(p: Result@) {}", "E2001", typeHelp},

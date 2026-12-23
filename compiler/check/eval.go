@@ -46,7 +46,7 @@ func computed(t *checkedType, args []expression, apply func([]*value) *value) ex
 }
 
 func zero(t *checkedType) *value {
-	// exhaustiveness: omit stringKind sliceKind listKind arenaKind poolKind
+	// exhaustiveness: omit stringKind sliceKind listKind arenaKind poolKind parameterKind
 	switch t.kind {
 	case integerKind:
 		return &value{integer: new(big.Int)}

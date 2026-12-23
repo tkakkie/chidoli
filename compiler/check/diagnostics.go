@@ -112,6 +112,7 @@ func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
 		order := c.cycles(p.Decls)
 		c.prepare(order)
 		c.sizeDeclarations(p)
+		c.checkNamedUses(0)
 		c.checkBodies(p)
 		c.reportStops(order)
 		if fallback == nil && len(doubtful) > 0 {
@@ -136,6 +137,9 @@ func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
 			c.checkFlow(p)
 		}
 		if len(c.problems) == 0 {
+			if ds := c.collectUses(); ds != nil {
+				return c, ds
+			}
 			return c, c.columnLimit()
 		}
 		return c, c.diagnostics(p)

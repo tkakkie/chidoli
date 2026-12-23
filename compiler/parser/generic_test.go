@@ -1,0 +1,67 @@
+package parser
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
+
+func TestGenericTypeSyntax(t *testing.T) {
+	const source = `struct Box[T] {
+    value: T
+}
+
+union Either[A, B] {
+    First(Box[A])
+    Second(B)
+}
+
+fn main() {}
+`
+	tokens, d := lexer.Scan([]byte(source))
+	if d != nil {
+		t.Fatal(d)
+	}
+	tree, d := Parse(tokens)
+	if d != nil {
+		t.Fatal(d)
+	}
+	box := tree.Decls[0].(*ast.Struct)
+	either := tree.Decls[1].(*ast.Union)
+	if len(box.TypeParams) != 1 || box.TypeParams[0].Text != "T" || box.Tokens != 10 ||
+		len(either.TypeParams) != 2 || either.TypeParams[1].Text != "B" {
+		t.Fatalf("incorrect generic declarations: %+v and %+v", box, either)
+	}
+	applied := either.Cases[0].Payload.(*ast.AppliedType)
+	if applied.Name.Text != "Box" || len(applied.Args) != 1 || applied.Args[0].(*ast.NamedType).Name.Text != "A" {
+		t.Fatalf("incorrect type application: %+v", applied)
+	}
+}
+
+func TestGenericTypeSyntaxErrors(t *testing.T) {
+	const help = "A call has no types in brackets; they follow from the arguments."
+	for _, tc := range []struct{ source, help string }{
+		{"struct Box[@] {}\n", ""},
+		{"union Box[T,@] {}\n", ""},
+		{"fn use(a: Box[@]) {}\n", ""},
+		{"fn use(a: Box[T,@]) {}\n", ""},
+		{"fn f@[T](x: T) {}\n", ""},
+		{"fn main() {\n    f[u8]@(1)\n}\n", help},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			left, right, _ := strings.Cut(tc.source, "@")
+			tokens, d := lexer.Scan([]byte(left + right))
+			if d != nil {
+				t.Fatal(d)
+			}
+			_, d = Parse(tokens)
+			line := int32(strings.Count(left, "\n") + 1)
+			column := int32(len(left) - strings.LastIndexByte(left, '\n'))
+			if d == nil || d.Code != "E2001" || d.Line != line || d.Column != column || d.Help != tc.help {
+				t.Fatalf("got %+v, want E2001 at %d:%d with help %q", d, line, column, tc.help)
+			}
+		})
+	}
+}
