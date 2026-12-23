@@ -64,7 +64,7 @@ The **bytes of a value** are here those of its numbers and `bool`s alone, in the
 `none` takes none, and no number is used again, also if a pointer comes again. A resource keeps its number wherever it is moved.
 
 Up to the `=`, the line is in the file before the call, the rest before the program goes on (18.3). In a replay (18.4), the line fits the call only if also the
-words after the `=` are as many as this call has, each of the form for its type and, after an `x`, with exactly as many bytes as the parameter has, counted as above,
+words after the `=` are as many as this call has, each of the form for its type, a number also within the range of that type, and, after an `x`, with exactly as many bytes as the parameter has, counted as above,
 and each NaN in it as above. A resource in a result has the next number. The program then writes each number of these bytes into its place
 in what the `mut` parameters were given, and has the resource with this number. A replay has no pointers of resources and needs none.
 
@@ -114,7 +114,7 @@ union unix unsigned void volatile while
 No other name of a program ends with `_`, so all names stay different. A C file that includes this text, before other headers, and defines the functions has the types and the layout that the program expects.
 
 A function has its own name in this text whatever it is (4.8). A C compiler refuses the text, with an error, if that is a name that C, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the
-platform. No C file can define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere.
+platform. A C file that includes the text cannot define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere.
 
 With `extern "send" fn send(long: ref [][3]f32, int: ref str)`, the line is `void send(const float (*long_)[3], int64_t long_len_, const uint8_t *int_, int64_t int_len_);`.
 

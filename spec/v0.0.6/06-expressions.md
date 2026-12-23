@@ -454,8 +454,8 @@ type `[]T`.
 - For `ref []T`, an array literal. Its expected type is `[n]T`, where `n` is
   the number of its elements, and 5.6 applies to that type at its `[`.
 
-The parameter is then a slice of its elements, and its length is the array's, or
-the list's or the pool's number of rows when the argument is evaluated.
+The parameter is then a slice of its elements, and its length is the array's or
+the list's, or the number of rows of the pool or map, when the argument is evaluated.
 
 Accepted, prints `6`, `9` and `0`:
 

@@ -12,6 +12,8 @@ tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. Sections 1 to 22 keep the numbers of
 [v0.0.5](../v0.0.5/README.md), revision 3.
 
+A [quick reference](../v0.0.6-quick-reference.md) for writing programs sums it up.
+
 The new syntax is confirmed ([#664](https://github.com/tkakkie/chidoli/pull/664)).
 Its design is in
 [`docs/design/syntax-v0.0.6.md`](../../docs/design/syntax-v0.0.6.md) and

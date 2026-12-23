@@ -18,7 +18,7 @@ Rejected: `Map[f32, i64]` and `Map[str, i64]` (E4020 at the key type), `Map[u8, 
 **25.2** Rows. A map `m` has two fields, `keys` and `values`; any other, `len` included, is E4005. `m.keys[i]` is the key of row `i`, of
 type `K`, and `m.values[i]` its value, of type `V`. What this specification says of the rows `b.rows` of a pool holds for both, as for a `Pool[K]` and a `Pool[V]`, with E4029 at `keys` or
 `values`: they are written with an index (6.12), with `.len`, which is the number of entries, or as the whole argument for a slice parameter (6.20). For
-loops see 25.5. The keys cannot be changed. An argument whose parameter is not `mut` has E4021 alone (6.20). Otherwise, for a target or a `mut` argument
+loops see 25.5. The keys cannot be changed. An argument that has a `mut` its parameter does not want, or lacks one that it wants, has E4021 alone (6.20). Otherwise, for a target or a `mut` argument
 that begins with `m.keys` or `m.values`: with `m.keys.len` or `m.values.len` it is E5008 alone (3.7, 3.14); `m.keys` itself as a target is E4029 alone, as `m.values` is; and any other one that begins with `m.keys`
 is error **E5003**, whatever `m` is.
 

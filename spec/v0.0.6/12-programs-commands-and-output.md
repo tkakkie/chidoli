@@ -272,7 +272,7 @@ any reason, the build goes on without them and reports nothing.
 Any number of builds may use the stored results at the same time, and an output is always a file of its own, never a link to a stored one.
 
 **12.10** Remaining checks. `chidoli check --checks` lists, besides the copies of 12.7, the checks that the C contains for a
-program without errors, in the same form and all together in the order of their positions:
+program without errors (generic functions: 24.8), in the same form and all together in the order of their positions:
 
 | Stop | Line after the position |
 | --- | --- |

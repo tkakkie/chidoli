@@ -2,7 +2,7 @@
 
 **24.1** Declarations. A function, a struct and a union can have **type parameters**, in brackets after its name; it is
 then **generic**. In its declaration, also in the body of a function, a type parameter is a name of a type. It is written as a
-type name (4.1, **E3004**), in an expression it is in the wrong role (E3005) as the name of a struct is, and it is no predeclared name (2.6), no top-level declaration of the file (4.2) and no other type parameter of
+type name (4.1, **E3004**), in an expression it is in the wrong role (E3005) as the name of a struct is, and it is no predeclared name (2.6; then E3002 alone, as in 4.1), no top-level declaration of the file (4.2) and no other type parameter of
 the declaration (**E3002**, at the type parameter).
 
 Every type parameter of a function stands in the type of one of its parameters, in brackets too; otherwise error **E4031**, at the
@@ -133,7 +133,7 @@ Limits are checked where they are settled:
   too deep (5.6), also by what its fields or payloads hold, the error E4012 is at its name there, or at the name of the literal, call or case that gives it.
 - What only follows when types are put into a generic declaration is checked for each use, in phase 7 (13.3), and reported at the origin: a type of 5.6 that is too large or too deep (E4012), and the
   cost of the frame of a function (E4019; it is always checked for the uses alone).
-- The uses of a program are limited: for each use, the tokens of its declaration count, and together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
+- The uses of a program are limited: for each use, the tokens of its declaration count, from `fn`, `struct` or `union` to its last `}`, so without a `pub`, and without `NL` as in 12.6; together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
   **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
 - A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. Its place is the first origin that gives it, or the
   `soa` of the same type outside generic declarations if that is earlier. Several at one place are in the order in which they are written in full, compared by bytes.
@@ -161,7 +161,7 @@ Accepted: `fn walk[T](t: ref Tree[T], n: i64)` that calls `walk(t, n - 1)`. Reje
 - `--checks` (12.10): as for any function, one line for a place, whatever the types and however many uses there are.
 - `--layout` (12.11): a generic struct or union has a group for each use, all at the place of its declaration, in the order of their
   origins, and in one origin in the order in which the types are written in full, compared by bytes. The name is written with its type arguments:
-  `Pair[i32, f32]`. A use of a function is written likewise, for the limit of 24.6. A type in brackets is written as in a program, with one space after each `,` and no other, lengths as decimal numbers, and
+  `Pair[i32, f32]`. For the limit of 24.6, a use of a function or type is written in the same way, but its own name too has its module before it if that is not the main one: `level.swap[level.Tile, i32]`. A type in brackets is written as in a program, with one space after each `,` and no other, lengths as decimal numbers, and
   a declared type of a module other than the main one with its module: `Pair[level.Tile, i32]`.
 
 Accepted, `chidoli check --layout a.chi` with `Pair` declared at line 1 and used as `Pair[u8, u32]` writes
