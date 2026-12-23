@@ -17,7 +17,16 @@ func (c *checker) layoutSpecialized(root *checkedType) {
 	}
 	stack := []frame{{typ: root, next: -1}}
 	active := map[*checkedType]bool{root: true}
-	var budget useBudget
+	budget, limit := &c.programLayoutBudget, maxUseTokens
+	inside := c.generics[c.current] != nil
+	var rootBudget useBudget
+	if inside {
+		// Before reachability is known, concrete names in generic
+		// declarations may draw from either of the two phase 7 budgets.
+		// A single closure must still fit in one budget.
+		budget, limit = &c.genericLayoutBudget, 2*maxUseTokens
+	}
+walk:
 	for len(stack) != 0 {
 		i := len(stack) - 1
 		f := &stack[i]
@@ -27,9 +36,12 @@ func (c *checker) layoutSpecialized(root *checkedType) {
 				if !t.generic.decl.ready {
 					return
 				}
-				if !budget.add(t) {
-					root.layoutLimited = true
-					return
+				// Cached members have already been expanded, either here
+				// or by the use walk after it accounted for the origin.
+				if t.generic.members == nil {
+					if inside && !rootBudget.add(t, maxUseTokens) || !budget.add(t, limit) {
+						break walk
+					}
 				}
 				f.args = c.specializeMembers(t)
 			}
@@ -49,8 +61,7 @@ func (c *checker) layoutSpecialized(root *checkedType) {
 			switch {
 			case child == nil:
 			case child.layoutLimited:
-				root.layoutLimited = true
-				return
+				break walk
 			case active[child]:
 				t.layoutError = "recursive type"
 			case child.layoutError != "":
@@ -90,6 +101,11 @@ func (c *checker) layoutSpecialized(root *checkedType) {
 		delete(active, t)
 		stack = stack[:i]
 	}
+	// A later request for an unfinished ancestor would hit the same limit.
+	// The ordered use walk can still lay out an affordable earlier origin.
+	for _, f := range stack {
+		f.typ.layoutLimited = true
+	}
 }
 
 func (c *checker) checkNamedUses(from int) {
@@ -115,16 +131,20 @@ func (c *checker) genericCopy(g *genericDecl) copyShape {
 	if !g.ready {
 		return copyShape{class: copyUnknown}
 	}
-	if g.copy == nil {
-		var members []*checkedType
-		c.recordTypes(g.decl, func(t ast.Type) { members = append(members, c.types[t]) })
-		shape := c.symbolicCopy(members)
-		if !c.preparing || shape.class != copyUnknown {
-			g.copy = &shape
-		}
-		return shape
+	if g.copy != nil && (g.copyStep == 0 || c.preparing && g.copyStep == c.prepareStep) {
+		return *g.copy
 	}
-	return *g.copy
+	if c.copyShapeSteps != nil {
+		(*c.copyShapeSteps)++
+	}
+	var members []*checkedType
+	c.recordTypes(g.decl, func(t ast.Type) { members = append(members, c.types[t]) })
+	shape := c.symbolicCopy(members)
+	g.copy, g.copyStep = &shape, 0
+	if c.preparing && shape.class == copyUnknown {
+		g.copyStep = c.prepareStep
+	}
+	return shape
 }
 
 func (c *checker) symbolicCopy(todo []*checkedType) copyShape {

@@ -14,6 +14,7 @@ type genericDecl struct {
 	names     map[string]*checkedType
 	instances map[argumentKey]*argumentPrefix
 	copy      *copyShape
+	copyStep  int // Preparation step for a provisional copyUnknown result.
 }
 
 type argumentKey struct {
@@ -29,6 +30,7 @@ type genericType struct {
 	decl        *genericDecl
 	args        []*checkedType
 	members     []*checkedType
+	memberMemo  map[*checkedType]*checkedType
 	columns     []*checkedType
 	spelling    string
 	nameTooLong bool
@@ -226,7 +228,10 @@ func (c *checker) specializeMembers(t *checkedType) []*checkedType {
 	if g.members != nil {
 		return g.members
 	}
-	memo := make(map[*checkedType]*checkedType)
+	memo := g.memberMemo
+	if memo == nil {
+		memo = make(map[*checkedType]*checkedType)
+	}
 	if t.record != nil {
 		g.members = make([]*checkedType, len(c.fields[t.record]))
 		for i, field := range c.fields[t.record] {
@@ -243,19 +248,41 @@ func (c *checker) specializeMembers(t *checkedType) []*checkedType {
 			g.columns = append(g.columns, concrete)
 		}
 	}
+	g.memberMemo = nil
 	return g.members
 }
 
-func (c *checker) fieldType(t *checkedType, i int) *checkedType {
-	if t.generic != nil {
-		return c.specializeMembers(t)[i]
+// An access can still be checked after its type's layout hits the limit.
+// Resolve just the requested member until a bounded walk expands the type.
+func (c *checker) specializeMember(g *genericType, i int, node ast.Type) *checkedType {
+	if g.members != nil {
+		return g.members[i]
 	}
-	return c.resolveField(c.fields[t.record][i].Type)
+	if !g.decl.ready {
+		panic("specializing unresolved members")
+	}
+	t := c.types[node]
+	if t == nil || !t.open {
+		return t
+	}
+	if g.memberMemo == nil {
+		g.memberMemo = make(map[*checkedType]*checkedType)
+	}
+	return c.substitute(t, g.args, g.memberMemo)
+}
+
+func (c *checker) fieldType(t *checkedType, i int) *checkedType {
+	node := c.fields[t.record][i].Type
+	if t.generic != nil {
+		return c.specializeMember(t.generic, i, node)
+	}
+	return c.resolveField(node)
 }
 
 func (c *checker) payloadType(t *checkedType, tag int) *checkedType {
+	node := t.cases[tag].Payload
 	if t.generic != nil {
-		return c.specializeMembers(t)[tag]
+		return c.specializeMember(t.generic, tag, node)
 	}
-	return c.resolve(t.cases[tag].Payload)
+	return c.resolve(node)
 }

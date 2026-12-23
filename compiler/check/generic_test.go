@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -383,6 +384,222 @@ func TestGenericSymbolicCopyDoesNotInstantiateStorage(t *testing.T) {
 	if count := instanceCount(c); count > 100 {
 		t.Fatalf("symbolic copy classification created %d instances", count)
 	}
+}
+
+// 24.2 and 24.6. Both branches ask for the same declaration's copy shape.
+func TestGenericUnknownCopyDuringPreparation(t *testing.T) {
+	const depth = 12
+	source := strings.Replace(branchingTypes(depth), "n: u8", "n: Undefined1", 1) +
+		"struct Holder {\n    a: S0[u8]\n}\n\nfn main() {}\n"
+	tree := parse(t, source)
+	var diagnostics []lexer.Diagnostic
+	c := newChecker(tree, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
+	var steps int
+	c.copyShapeSteps = &steps
+	c.declare(tree)
+	c.prepare(c.cycles(tree.Decls))
+	if len(diagnostics) != 1 || diagnostics[0].Code != "E3001" ||
+		diagnostics[0].Line != 5*depth+2 || diagnostics[0].Column != 8 {
+		t.Fatalf("want only E3001 at Undefined1, got %+v", diagnostics)
+	}
+	if steps > depth+1 {
+		t.Fatalf("computed %d copy shapes, want at most %d in Holder's preparation step", steps, depth+1)
+	}
+	t.Logf("computed %d copy shapes", steps)
+}
+
+func TestGenericCopyRechecksProvisionalUnknown(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		preparing bool
+		step      int
+	}{
+		{"next preparation step", true, 2},
+		{"preparation completed", false, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			tree := parse(t, "struct Box[T] {\n    n: Later\n}\n\nstruct Later {\n    n: u8\n}\n\nfn main() {}\n")
+			c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+			c.declare(tree)
+			box, later := tree.Decls[0], tree.Decls[1]
+			g := c.generics[box]
+			c.preparing, c.prepareStep, c.current = true, 1, box
+			c.recordTypes(box, func(node ast.Type) { c.resolveField(node) })
+			g.ready = true
+			if got := c.genericCopy(g).class; got != copyUnknown {
+				t.Fatalf("before Later's layout: copy kind = %d, want unknown", got)
+			}
+			c.preparing, c.prepareStep = test.preparing, test.step
+			c.layoutRecord(c.records[later])
+			if got := c.genericCopy(g).class; got != copyOrdinary {
+				t.Fatalf("after Later's layout: copy kind = %d, want ordinary", got)
+			}
+		})
+	}
+}
+
+// 24.6. Early storage layout shares one budget across all the function heads.
+func TestGenericLayoutSharesProgramBudget(t *testing.T) {
+	var source strings.Builder
+	const depth, functions = 12, 12
+	source.WriteString(branchingTypes(depth))
+	for i := range functions {
+		fmt.Fprintf(&source, "fn use%d(x: Handle[S0[[%d]u8]]) {}\n", i, i)
+	}
+	source.WriteString("\nfn main() {}\n")
+	c, ds := analyzeAll(parse(t, source.String()))
+	got := instanceCount(c)
+	if got > 68_000 {
+		t.Errorf("created %d instances, want at most 68,000", got)
+	}
+	t.Logf("created %d instances", got)
+	// Each closure has 2^depth leaves at 10 tokens and one fewer
+	// unions at 27 tokens. The seventh distinct closure exceeds the cap.
+	if ds == nil || ds.Code != "E9001" || ds.Line != depth*5+4+6+1 || ds.Column != 19 || len(ds.Rest) != 0 {
+		t.Fatalf("want only E9001 at the S0 named by use6, got %+v", ds)
+	}
+}
+
+func TestGenericEarlierOriginCanFinishLayout(t *testing.T) {
+	for _, arg := range []string{"Item[[9000000]u8]", "[1]Item[[9000000]u8]", "Option[Item[[9000000]u8]]"} {
+		t.Run(arg, func(t *testing.T) {
+			tree := parse(t, "struct Item[T] {\n    n: T\n}\n\nstruct Box[T] {\n    n: [2]T\n}\n\n"+
+				"fn use(x: Box["+arg+"]) {}\n\nfn main() {}\n")
+			c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+			c.declare(tree)
+			c.prepare(c.cycles(tree.Decls))
+			// Simulate later origins consuming the early layout budget, as function
+			// heads can do before a name in an earlier function's body is reached.
+			c.programLayoutBudget = maxUseTokens
+			c.sizeDeclarations(tree)
+			ds := c.collectUses()
+			if ds == nil || ds.Code != "E4012" || ds.Line != 9 || ds.Column != 11 {
+				t.Fatalf("want E4012 at the affordable earlier origin, got %+v", ds)
+			}
+		})
+	}
+}
+
+func TestGenericLimitedLayoutChecksOnlyAccessedMember(t *testing.T) {
+	const fields = 64
+	var source strings.Builder
+	source.WriteString("struct Small[T] {\n    n: u8\n}\n\nstruct Wide[T] {\n")
+	for i := range fields {
+		fmt.Fprintf(&source, "    a%d: Small[[%d]T]\n", i, i)
+	}
+	source.WriteString("}\n\nfn use(x: ref Wide[u8]) {\n    let a = x.a0\n}\n\nfn main() {}\n")
+	tree := parse(t, source.String())
+	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+	c.declare(tree)
+	c.prepare(c.cycles(tree.Decls))
+	c.programLayoutBudget = maxUseTokens
+	c.sizeDeclarations(tree)
+	c.checkBodies(tree)
+	if got := len(c.generics[c.names["Small"]].instances); got != fields+1 {
+		t.Fatalf("created %d Small instances, want %d symbolic and one for the field access", got, fields)
+	}
+}
+
+func handleChain(depth int) string {
+	var source strings.Builder
+	for i := range depth {
+		fmt.Fprintf(&source, "struct S%d[T] {\n    a: Handle[S%d[T]]\n}\n\n", i, i+1)
+	}
+	fmt.Fprintf(&source, "struct S%d[T] {\n    n: u8\n}\n\n", depth)
+	return source.String()
+}
+
+func TestGenericUnusedNamesShareBudget(t *testing.T) {
+	const depth, roots = 300, 260
+	var source strings.Builder
+	source.WriteString(handleChain(depth))
+	source.WriteString("struct Un[T] {\n")
+	for i := range roots {
+		fmt.Fprintf(&source, "    f%d: Handle[S0[[%d]u8]]\n", i, i)
+	}
+	source.WriteString("}\n\nfn main() {}\n")
+	c, ds := analyzeAll(parse(t, source.String()))
+	const tokensPerRoot = depth*16 + 10
+	const firstOver = maxUseTokens / tokensPerRoot
+	got := instanceCount(c)
+	if limit := (firstOver+1)*(depth+1) + depth + roots; got > limit {
+		t.Errorf("created %d instances, want at most %d", got, limit)
+	}
+	t.Logf("created %d instances", got)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 4*(depth+1)+2+firstOver || ds.Column != 18 || len(ds.Rest) != 0 {
+		t.Fatalf("want only E9001 at unused field f%d's S0, got %+v", firstOver, ds)
+	}
+}
+
+func TestGenericUnusedNamesShareVisitedTypes(t *testing.T) {
+	const depth = 128
+	var source strings.Builder
+	source.WriteString(handleChain(depth))
+	source.WriteString("struct Un[T] {\n")
+	for i := range depth + 1 {
+		fmt.Fprintf(&source, "    f%d: Handle[S%d[u8]]\n", i, i)
+	}
+	source.WriteString("}\n\nfn use(x: Handle[S0[u8]]) {}\n\nfn main() {}\n")
+	tree := parse(t, source.String())
+	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
+	var steps int
+	c.useWalkSteps = &steps
+	c.declare(tree)
+	c.prepare(c.cycles(tree.Decls))
+	c.sizeDeclarations(tree)
+	if ds := c.collectUses(); ds != nil {
+		t.Fatal(ds)
+	}
+	if steps != 2*(depth+1) || len(c.genericUses) != depth+1 {
+		t.Fatalf("visited %d types and listed %d uses, want %d visits across the two walks and %d program uses",
+			steps, len(c.genericUses), 2*(depth+1), depth+1)
+	}
+	t.Logf("visited %d types across the two walks", steps)
+}
+
+func TestGenericUseExactLimits(t *testing.T) {
+	t.Run("tokens", func(t *testing.T) {
+		makeRecord := func(name, params string, fields int) string {
+			var source strings.Builder
+			fmt.Fprintf(&source, "struct %s[%s] {\n", name, params)
+			for i := range fields {
+				fmt.Fprintf(&source, "    f%d: u8\n", i)
+			}
+			source.WriteString("}\n\n")
+			return source.String()
+		}
+		var shared strings.Builder
+		// Wide has 1,000 tokens. Distinct arguments make 999 uses of it.
+		shared.WriteString(makeRecord("Wide", "T", 331))
+		for i := range 999 {
+			fmt.Fprintf(&shared, "fn use%d(x: Handle[Wide[[%d]u8]]) {}\n", i, i)
+		}
+		shared.WriteString("\n")
+		exact := shared.String() + makeRecord("Last", "T", 331) +
+			"fn last(x: Handle[Last[u8]]) {}\n\nfn main() {}\n"
+		if ds := Check(parse(t, exact)); ds != nil {
+			t.Fatalf("1,000,000 tokens: %v", ds)
+		}
+		// Two additional parameters add four tokens and one fewer field
+		// subtracts three. Last now has 1,001 tokens.
+		genericError(t, shared.String()+makeRecord("Last", "T, U, V", 330)+
+			"fn last(x: Handle[@Last[u8, u8, u8]]) {}\n\nfn main() {}\n", "E9001")
+	})
+	t.Run("name bytes", func(t *testing.T) {
+		const tag = "struct Tag[A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P] {\n    n: u8\n}\n\n"
+		long := "Long" + strings.Repeat("x", 251)
+		for _, size := range []int{4096, 4097} {
+			tail := "Tail" + strings.Repeat("x", size-len("Tag[]")-15*(len(long)+2)-len("Tail"))
+			prefix := tag + "type " + long + " = distinct u8\n" + "type " + tail + " = distinct u8\n\n" +
+				"fn use(x: Handle["
+			suffix := "Tag[" + strings.Repeat(long+", ", 15) + tail + "]]) {}\n\nfn main() {}\n"
+			if size == 4097 {
+				genericError(t, prefix+"@"+suffix, "E9001")
+			} else if ds := Check(parse(t, prefix+suffix)); ds != nil {
+				t.Fatalf("4,096 bytes: %v", ds)
+			}
+		}
+	})
 }
 
 func TestGenericLayoutSpellingBudget(t *testing.T) {

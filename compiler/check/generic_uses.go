@@ -15,9 +15,9 @@ const maxUseTokens = 1_000_000
 
 type useBudget int
 
-func (b *useBudget) add(t *checkedType) bool {
+func (b *useBudget) add(t *checkedType, limit int) bool {
 	*b += useBudget(t.generic.decl.tokens)
-	if *b > maxUseTokens {
+	if *b > useBudget(limit) {
 		return false
 	}
 	g := t.generic
@@ -45,16 +45,13 @@ func (c *checker) collectUses() *Diagnostics {
 	var budget useBudget
 	reachable := c.usedGenericDeclarations()
 	unused := make(map[*checkedType]bool)
+	var unusedBudget useBudget
 	for _, root := range c.namedUses {
 		if owner := c.generics[root.owner]; owner != nil {
-			// A concrete name in an unused declaration has no origin in
-			// 24.6. Check its closure on its own, at the written name.
-			if !reachable[owner] && !unused[root.typ] {
-				unused[root.typ] = true
-				var alone useBudget
-				if !c.walkUses(root.typ, make(map[*checkedType]bool), nil, &alone) {
-					return useLimit(root.at)
-				}
+			// Concrete names in unused declarations have no origin in 24.6.
+			// They share a separate budget, checked at their written names.
+			if !reachable[owner] && !unused[root.typ] && !c.walkUses(root.typ, unused, nil, &unusedBudget) {
+				return useLimit(root.at)
 			}
 			continue
 		}
@@ -80,6 +77,13 @@ func (c *checker) collectUses() *Diagnostics {
 			return useLimit(root.at)
 		}
 		var layoutError string
+		// Early layout order can differ from origin order. The entire
+		// closure now fits and its generic members are already specialized.
+		for _, t := range types {
+			if t.layoutLimited {
+				t.layoutLimited = false
+			}
+		}
 		for _, t := range types {
 			c.layout(t)
 			if msg := t.layoutError; msg != "" && (layoutError == "" || msg < layoutError) {
@@ -118,7 +122,10 @@ func (c *checker) walkUses(root *checkedType, seen map[*checkedType]bool, visit 
 		}
 		seen[t] = true
 		if t.generic != nil {
-			if !budget.add(t) {
+			if c.useWalkSteps != nil {
+				(*c.useWalkSteps)++
+			}
+			if !budget.add(t, maxUseTokens) {
 				return false
 			}
 			members := c.specializeMembers(t)

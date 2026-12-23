@@ -208,6 +208,7 @@ type checker struct {
 	report        func(lexer.Diagnostic)
 	afterPrepare  []func()
 	preparing     bool
+	prepareStep   int
 	locals        map[string]*local
 	localNames    []string
 	nextBindingID int
@@ -217,10 +218,15 @@ type checker struct {
 	namedUses     []genericUse
 	useColumns    map[*checkedType]lexer.Position
 
+	programLayoutBudget useBudget
+	genericLayoutBudget useBudget
+
 	declarationCopies map[lexer.Position]*checkedType
 
 	typeMatches    map[[2]*checkedType]int
 	typeMatchSteps *int // Counts structural comparison steps when set by a test.
+	copyShapeSteps *int // Counts computed generic copy shapes when set by a test.
+	useWalkSteps   *int // Counts generic uses visited when set by a test.
 }
 
 func newChecker(program *ast.Program, report func(lexer.Diagnostic)) *checker {
@@ -306,6 +312,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 func (c *checker) prepare(order []ast.Decl) {
 	c.preparing = true
 	for _, decl := range order {
+		c.prepareStep++
 		c.current = decl
 		// exhaustiveness: omit *Function *Distinct *Extern
 		switch d := decl.(type) {

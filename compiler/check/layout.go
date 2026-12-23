@@ -82,6 +82,7 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 		}
 	}
 	c.sizeArray(&t, at)
+	t.pending = t.layoutLimited && t.length >= 0
 	if t.layoutError != "" {
 		t.length = -1
 	}
@@ -391,6 +392,7 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	}
 	l.finish(c, &t, at)
 	t.layoutLimited = elem.layoutLimited || errType != nil && errType.layoutLimited
+	t.pending = t.layoutLimited
 	return c.registerBodyComposite(c.internComposite(t))
 }
 
