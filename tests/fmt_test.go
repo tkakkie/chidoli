@@ -292,6 +292,7 @@ func countLexTokens(src []byte) int {
 		}
 		if i+2 < n {
 			s3 := string(src[i : i+3])
+			// 2.9 operators plus 2.10 error sequence "..=" (12.6 counts each as one token).
 			if s3 == "<<=" || s3 == ">>=" || s3 == "..=" {
 				count++
 				i += 3
@@ -303,6 +304,7 @@ func countLexTokens(src []byte) int {
 			switch s2 {
 			case "==", "!=", "<=", ">=", "<<", ">>", "->", "..",
 				"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+				// 2.10 error sequences and 2.2 "/*" (12.6 counts each as one token).
 				"&&", "||", "++", "--", ":=", "?.", "??", "/*":
 				count++
 				i += 2
@@ -310,9 +312,10 @@ func countLexTokens(src []byte) int {
 			}
 		}
 		switch b {
-		case '+', '-', '*', '/', '%', '&', '|', '^', '~', '!', '<', '>', '=',
-			'(', ')', '[', ']', '{', '}', ',', ':', '.', '?', ';', '\'',
-			'@', '#', '$', '\\', '`':
+		case '+', '-', '*', '/', '%', '&', '|', '^', '~', '<', '>', '=',
+			'(', ')', '[', ']', '{', '}', ',', ':', '.', '?',
+			// 2.10 error characters and 2.11 ";" (12.6 counts each as one token).
+			'!', ';', '\'', '@', '#', '$', '\\', '`':
 			count++
 		}
 		i++
@@ -336,6 +339,66 @@ func hasGenericDecl(src []byte, name string) bool {
 	return false
 }
 
+// isArrayElementLimitAnchor reports whether 1-based (line, col) in src is at
+// an element beyond the 65,536-element array literal limit of 12.6 (phase 3):
+// directly inside an open '[' that already has at least limitArrayElements
+// top-level commas before the anchor.
+func isArrayElementLimitAnchor(src []byte, line, col int) bool {
+	target := 0
+	for curLine := 1; curLine < line && target < len(src); target++ {
+		if src[target] == '\n' {
+			curLine++
+		}
+	}
+	target += col - 1
+	if target > len(src) {
+		target = len(src)
+	}
+	type frame struct {
+		kind   byte
+		commas int
+	}
+	var stack []frame
+	for i := 0; i < target; {
+		b := src[i]
+		if b == '/' && i+1 < len(src) && src[i+1] == '/' {
+			for i < target && src[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if b == '"' {
+			i++
+			for i < target && src[i] != '\n' {
+				if src[i] == '\\' && i+1 < target && src[i+1] != '\n' {
+					i += 2
+					continue
+				}
+				if src[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		switch b {
+		case '(', '[', '{':
+			stack = append(stack, frame{kind: b})
+		case ')', ']', '}':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		case ',':
+			if len(stack) > 0 && stack[len(stack)-1].kind == '[' {
+				stack[len(stack)-1].commas++
+			}
+		}
+		i++
+	}
+	return len(stack) > 0 && stack[len(stack)-1].kind == '[' && stack[len(stack)-1].commas >= limitArrayElements
+}
+
 // isPhase7GenericUseE9001 reports whether the E9001 error at 1-based (line, col)
 // in src is a phase 7 limit of 24.6 (use tokens, use name bytes, or column
 // limit via a generic use), whose anchor is the origin naming a generic
@@ -347,6 +410,9 @@ func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (boo
 	text, err := anchorLine(src, line, col)
 	if err != nil {
 		return false, err
+	}
+	if isArrayElementLimitAnchor(src, line, col) {
+		return false, nil
 	}
 	s := text[col-1:]
 	if len(s) == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
@@ -554,6 +620,9 @@ func validateFmtExtraModuleErrors(table map[string]expectedError, allTests []str
 		owner, ok := owners[key]
 		if !ok {
 			return fmt.Errorf("fmtExtraModuleErrors entry %q does not name any file of a test", key)
+		}
+		if !isMultiModuleTest(owner.testRelPath) {
+			return fmt.Errorf("fmtExtraModuleErrors entry %q is for a single-file test", key)
 		}
 		if ent.code == "" || ent.line < 1 || ent.column < 1 {
 			return fmt.Errorf("fmtExtraModuleErrors entry %q has invalid error %+v", key, ent)
@@ -1079,11 +1148,23 @@ func runFmtCorpusFile(runner testRunner, workDir, testRelPath, fileRelPath strin
 }
 
 func runFmtCorpusFileWithExtra(runner testRunner, workDir, testRelPath, fileRelPath string, fileRaw []byte, hdr testHeader, nonCanonicalLine int, extra map[string]expectedError) error {
+	return runFmtCorpusFileWithExtraAndHelp(runner, workDir, testRelPath, fileRelPath, fileRaw, hdr, nonCanonicalLine, extra, helpDueEntries, helpNotDueEntries)
+}
+
+func runFmtCorpusFileWithExtraAndHelp(runner testRunner, workDir, testRelPath, fileRelPath string, fileRaw []byte, hdr testHeader, nonCanonicalLine int, extra map[string]expectedError, due, notDue map[string]bool) error {
 	baseName := filepath.Base(fileRelPath)
 	isMulti := isMultiModuleTest(testRelPath)
-	wantErr, phase1To3, err := isPhase1To3ErrorForFileWithExtra(fileRaw, testRelPath, fileRelPath, isMulti, hdr, extra)
+	wantErr, phase1To3, err := isPhase1To3ErrorForFileWithExtra(fileRaw, testRelPath, fileRelPath, isMulti, hdr, nil)
 	if err != nil {
 		return fmt.Errorf("%s: %w", fileRelPath, err)
+	}
+	fromExtra := false
+	if !phase1To3 && len(extra) > 0 {
+		wantErr, phase1To3, err = isPhase1To3ErrorForFileWithExtra(fileRaw, testRelPath, fileRelPath, isMulti, hdr, extra)
+		if err != nil {
+			return fmt.Errorf("%s: %w", fileRelPath, err)
+		}
+		fromExtra = phase1To3
 	}
 	if phase1To3 {
 		fileHdr := testHeader{
@@ -1094,6 +1175,7 @@ func runFmtCorpusFileWithExtra(runner testRunner, workDir, testRelPath, fileRelP
 			column: wantErr.column,
 			errors: []expectedError{wantErr},
 		}
+		exactHelpKey := fromExtra || len(hdr.errors) > 1
 		for idx, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
 			dir := filepath.Join(workDir, fmt.Sprintf("run_%d", idx))
 			if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -1104,7 +1186,7 @@ func runFmtCorpusFileWithExtra(runner testRunner, workDir, testRelPath, fileRelP
 				return fmt.Errorf("writing %s: %w", p, err)
 			}
 			res := runner.execCmd(dir, runner.bin, args...)
-			if err := checkFmtCompileError(runner, res, strings.Join(args, " "), baseName, testRelPath, fileHdr); err != nil {
+			if err := checkFmtCompileErrorWithHelp(runner, res, strings.Join(args, " "), baseName, testRelPath, fileHdr, exactHelpKey, due, notDue); err != nil {
 				return err
 			}
 			got, err := os.ReadFile(p)
@@ -1395,13 +1477,17 @@ func TestFmtCLI(t *testing.T) {
 }
 
 func checkFmtCompileError(r testRunner, res execResult, command, baseName, relPath string, hdr testHeader) error {
+	return checkFmtCompileErrorWithHelp(r, res, command, baseName, relPath, hdr, false, helpDueEntries, helpNotDueEntries)
+}
+
+func checkFmtCompileErrorWithHelp(r testRunner, res execResult, command, baseName, relPath string, hdr testHeader, exactHelpKey bool, due, notDue map[string]bool) error {
 	if err := r.checkExecOK(res, 1, command, nil); err != nil {
 		return err
 	}
 	if res.stdout != "" {
 		return errors.New(formatFailure("expected empty stdout", res, nil))
 	}
-	if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
+	if err := checkCompileErrorDiagnosticsWithHelp(res.stderr, baseName, relPath, hdr, exactHelpKey, due, notDue); err != nil {
 		return errors.New(formatFailure(err.Error(), res, nil))
 	}
 	return nil
@@ -1604,6 +1690,10 @@ func TestIsPhase1To3Error(t *testing.T) {
 		{"e5008_phase5_swizzle", "fn main() {\n    v.xy = a\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, ""},
 		{"e9001_phase1_to_3", "fn main() {\n    let x = - - a\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 15}, true, ""},
 		{"e9001_phase4", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, false, ""},
+		{"e9001_phase4_pub_let", "pub let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, false, ""},
+		{"e9001_phase4_pub_let_wrong_col", "pub let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, true, ""},
+		{"e9001_phase1_pub_let_long_ident", "pub let " + strings.Repeat("a", 256) + ": u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, true, ""},
+		{"e9001_phase7_column_limit", "fn main() {\n    let a: soa [5]Wide = zeroed()\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 12}, false, ""},
 		{"multi_error_keeps_first_code", "fn main() {\n    let x: bool = e\n}\nlet e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E4001", line: 2, column: 19, errors: []expectedError{{code: "E4001", line: 2, column: 19}, {code: "E9001", line: 4, column: 5}}}, false, ""},
 		{"e5008_bad_anchor", "fn main() {\n    a = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, "without .len or swizzle"},
 		{"e9001_bad_anchor", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 9, column: 1}, false, "out of range"},
@@ -1709,6 +1799,34 @@ func TestFmtPhase3ModuleLimitE9001(t *testing.T) {
 	}
 }
 
+func TestCountLexTokens(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{"comments_and_newlines", "// /* ; &&\nlet x = 1 // trailing\n\nlet y = 2\n", 8},
+		{"strings_escape_and_eol", "\"a\\\"b\" \"a\\\\\" x\n\"unclosed\nlet y = 1\n\"esc\\\"\nz\n", 10},
+		{"numbers", "0 42 0x1F 0b1010 1.5e-3 .5 123abc 1.2.3 0..n 0x1e-3", 14},
+		{"words_and_e1001_skip", "fn _ _x while print a\u00d7b", 7},
+		{"ops_3char", "<<= >>= ..=", 3},
+		{"ops_2char_valid", "== != <= >= << >> -> .. += -= *= /= %= &= |= ^=", 16},
+		{"ops_2char_error_12_6", "&& || ++ -- := ?. ?? /*a", 9},
+		{"ops_1char_valid", "+ - * / % & | ^ ~ < > = ( ) [ ] { } , : . ?", 22},
+		{"ops_1char_error_12_6", "! ; ' @ # $ \\ `", 8},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := countLexTokens([]byte(tc.src)); got != tc.want {
+				t.Fatalf("countLexTokens(%q) = %d, want %d", tc.src, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFmtPhase7GenericUseE9001(t *testing.T) {
 	t.Parallel()
 	// The four phase 7 generic E9001 tests under v0.0.6/24/ must all give false.
@@ -1736,65 +1854,86 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		}
 	}
 
-	// Generic type, struct literal, and union case_value origins (24.6).
-	synthetic := []struct {
-		name string
-		src  string
-		line int
-		col  int
-		want bool
+	root := filepath.Join(t.TempDir(), "v0.0.6")
+	writeFiles(t, root, map[string]string{
+		"24/mod_gen/main.chi": "// rule: 24.6\n// expect: compile-error E9001 line 6 column 7\nimport g\n\nfn main() {\n    g.f1(1)\n}\n",
+		"24/mod_gen/g.chi":    "pub fn f1[T](x: T) {}\npub fn plain(x: i32) {}\n",
+	})
+	modMainPath := filepath.ToSlash(filepath.Join(root, "24/mod_gen/main.chi"))
+
+	id256 := strings.Repeat("a", 256)
+	overBytesSrc := "fn f[T](x: T) {}\nfn main() {\n    f(1)\n}\n// " + strings.Repeat("x", limitFileSize) + "\n"
+	overTokensSrc := "fn f[T](x: T) {}\nfn main() {\n    f(1)\n    let x = " + strings.Repeat("1+", 500_001) + "1\n}\n"
+	arr65536ElemsCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements-1) + "f(1)]\n}\n"
+	arr65537ElemsCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "f(1)]\n}\n"
+	arr65536ElemsLit := "struct Box[T] {\n    v: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements-1) + "Box{v: 1}]\n}\n"
+	arr65537ElemsLit := "struct Box[T] {\n    v: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "Box{v: 1}]\n}\n"
+
+	// Commas of a call's arguments, of a closed array, and brackets in strings and comments do not count.
+	manyArgsCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = g(" + strings.Repeat("0,", limitArrayElements) + "f(1))\n}\n"
+	afterFullArrayCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "]\n    let b = f(1)\n}\n"
+	arr65537StringsCall := "fn f[T](x: T) -> str {\n    return \"\"\n}\nfn main() {\n    let a = [ // ]\n" + strings.Repeat("\"]\",", limitArrayElements) + "f(1)]\n}\n"
+
+	cases := []struct {
+		name        string
+		src         string
+		testRelPath string
+		line        int
+		col         int
+		wantGenUse  bool // return value of isPhase7GenericUseE9001
 	}{
-		{
-			"generic_type_origin",
-			"struct Box[T] {\n    v: T\n}\nfn main() {\n    let x: Box[i32] = Box{v: 1}\n}\n",
-			5, 12, false,
-		},
-		{
-			"generic_struct_lit_origin",
-			"struct Box[T] {\n    v: T\n}\nfn main() {\n    let x = Box{v: 1}\n}\n",
-			5, 13, false,
-		},
-		{
-			"generic_union_case_origin",
-			"union Tree[T] {\n    Node(T)\n}\nfn main() {\n    let x = Tree.Node(1)\n}\n",
-			5, 13, false,
-		},
-		{
-			"ident_256_still_phase1",
-			"fn main() {\n    let " + strings.Repeat("a", 256) + " = 1\n}\n",
-			2, 9, true,
-		},
+		// Acceptances: call, type, literal, case value, through a module, and 24.6 inside an array within 65,536 elements.
+		{"accept_call", "fn f[T](x: T) {}\nfn main() {\n    f(1)\n}\n", "", 3, 5, true},
+		{"accept_type", "struct Box[T] {\n    v: T\n}\nfn main() {\n    let x: Box[i32] = Box{v: 1}\n}\n", "", 5, 12, true},
+		{"accept_struct_lit", "struct Box[T] {\n    v: T\n}\nfn main() {\n    let x = Box{v: 1}\n}\n", "", 5, 13, true},
+		{"accept_case_value", "union Tree[T] {\n    Node(T)\n}\nfn main() {\n    let x = Tree.Node(1)\n}\n", "", 5, 13, true},
+		{"accept_through_module", "import g\nfn main() {\n    g.f1(1)\n}\n", modMainPath, 3, 7, true},
+		{"accept_array_at_element_limit_call", arr65536ElemsCall, "", 5, 14 + 2*(limitArrayElements-1), true},
+		{"accept_array_at_element_limit_lit", arr65536ElemsLit, "", 5, 14 + 2*(limitArrayElements-1), true},
+		{"accept_many_call_args", manyArgsCall, "", 5, 15 + 2*limitArrayElements, true},
+		{"accept_after_full_array", afterFullArrayCall, "", 6, 13, true},
+
+		// Refusals: limits, anchor shape, declarations, module lookup, non-generic, array element limit.
+		{"refuse_over_bytes", overBytesSrc, "", 3, 5, false},
+		{"refuse_over_tokens", overTokensSrc, "", 3, 5, false},
+		{"refuse_anchor_digit", "fn f[T](x: T) {}\nfn main() {\n    let x = 1\n}\n", "", 3, 13, false},
+		{"refuse_anchor_underscore", "fn f[T](x: T) {}\nfn main() {\n    _f(1)\n}\n", "", 3, 5, false},
+		{"refuse_ident_over_limit", "fn " + id256 + "[T](x: T) {}\nfn main() {\n    " + id256 + "(1)\n}\n", "", 3, 5, false},
+		{"refuse_nothing_after_name", "fn f[T](x: T) {}\nfn main() {\n    f\n}\n", "", 3, 5, false},
+		{"refuse_other_char_after_name", "fn f[T](x: T) {}\nfn main() {\n    let x = f + 1\n}\n", "", 3, 13, false},
+		{"refuse_decl_fn", "fn f[T](x: T) {}\n", "", 1, 4, false},
+		{"refuse_decl_pub_fn", "pub fn f[T](x: T) {}\n", "", 1, 8, false},
+		{"refuse_decl_struct", "struct S[T] {\n    v: T\n}\n", "", 1, 8, false},
+		{"refuse_decl_pub_struct", "pub struct S[T] {\n    v: T\n}\n", "", 1, 12, false},
+		{"refuse_decl_union", "union U[T] {\n    A(T)\n}\n", "", 1, 7, false},
+		{"refuse_decl_pub_union", "pub union U[T] {\n    A(T)\n}\n", "", 1, 11, false},
+		{"refuse_module_non_generic", "import g\nfn main() {\n    g.plain(1)\n}\n", modMainPath, 3, 7, false},
+		{"refuse_module_missing_file", "import nope\nfn main() {\n    nope.f1(1)\n}\n", modMainPath, 3, 10, false},
+		{"refuse_module_empty_path", "import g\nfn main() {\n    g.f1(1)\n}\n", "", 3, 7, false},
+		{"refuse_not_generic", "fn f(x: i32) {}\nfn main() {\n    f(1)\n}\n", "", 3, 5, false},
+		{"refuse_array_over_element_limit_call", arr65537ElemsCall, "", 5, 14 + 2*limitArrayElements, false},
+		{"refuse_array_over_element_limit_strings", arr65537StringsCall, "", 6, 1 + 4*limitArrayElements, false},
+		{"refuse_array_over_element_limit_lit", arr65537ElemsLit, "", 5, 14 + 2*limitArrayElements, false},
 	}
-	for _, tc := range synthetic {
+	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			hdr := testHeader{kind: expectCompileError, code: "E9001", line: tc.line, column: tc.col}
-			got, err := isPhase1To3Error([]byte(tc.src), hdr)
+			got, err := isPhase7GenericUseE9001([]byte(tc.src), tc.testRelPath, tc.line, tc.col)
 			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+				t.Fatalf("isPhase7GenericUseE9001 unexpected error: %v", err)
 			}
-			if got != tc.want {
-				t.Fatalf("isPhase1To3Error = %v, want %v", got, tc.want)
+			if got != tc.wantGenUse {
+				t.Fatalf("isPhase7GenericUseE9001 = %v, want %v", got, tc.wantGenUse)
+			}
+			// Also check through classifyPhase1To3Error (opposite boolean: phase 7 generic use => not phase 1-3).
+			_, isPhase1To3, err := classifyPhase1To3Error([]byte(tc.src), tc.testRelPath, "main.chi", false, expectedError{code: "E9001", line: tc.line, column: tc.col})
+			if err != nil {
+				t.Fatalf("classifyPhase1To3Error unexpected error: %v", err)
+			}
+			if isPhase1To3 == tc.wantGenUse {
+				t.Fatalf("classifyPhase1To3Error = %v, want %v", isPhase1To3, !tc.wantGenUse)
 			}
 		})
 	}
-
-	// Cross-module generic call origin (23.12, 24.6).
-	t.Run("cross_module_generic_call", func(t *testing.T) {
-		t.Parallel()
-		root := filepath.Join(t.TempDir(), "v0.0.6")
-		mainSrc := "// rule: 24.6\n// expect: compile-error E9001 line 6 column 7\nimport g\n\nfn main() {\n    g.f1(1)\n}\n"
-		gSrc := "pub fn f1[T](x: T) {}\n"
-		writeFiles(t, root, map[string]string{
-			"24/mod_gen/main.chi": mainSrc,
-			"24/mod_gen/g.chi":    gSrc,
-		})
-		mainPath := filepath.ToSlash(filepath.Join(root, "24/mod_gen/main.chi"))
-		hdr, _ := parseTestHeader([]byte(mainSrc))
-		_, got, err := isPhase1To3ErrorForFileWithExtra([]byte(mainSrc), mainPath, mainPath, true, hdr, nil)
-		if err != nil || got {
-			t.Fatalf("cross-module generic call: got (%v, %v), want (false, nil)", got, err)
-		}
-	})
 }

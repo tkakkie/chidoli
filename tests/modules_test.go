@@ -523,6 +523,15 @@ func TestModuleDirDiscoveryAndFormat(t *testing.T) {
 			wantSub: "cannot be reached",
 		},
 		{
+			name: "unreachable_wrong_name_with_other_missing_import",
+			ver:  "v0.0.6",
+			files: map[string]string{
+				"23/bad_other/main.chi":  "// rule: 23.2\n// expect: compile-error E3008 line 3 column 8\nimport other\n\nfn main() {}\n",
+				"23/bad_other/Score.chi": "pub let x = 1\n",
+			},
+			wantSub: "cannot be reached",
+		},
+		{
 			name: "unreachable_digit_start_module",
 			ver:  "v0.0.6",
 			files: map[string]string{
@@ -1202,34 +1211,55 @@ func TestRunnerMultiModuleFmt(t *testing.T) {
 
 	// Second module with its own phase 1-3 error hidden by an earlier module's
 	// phase 1-3 error (23.3): fmt uses fmtExtraModuleErrors, with help checks,
-	// and stale/duplicate entries fail validation.
+	// and stale/duplicate/invalid/non-phase-1-3/single-file entries fail validation.
 	t.Run("extra_module_error_table", func(t *testing.T) {
 		t.Parallel()
 		root := filepath.Join(t.TempDir(), "v0.0.6")
 		mainSrc := "// rule: 23.3\n// expect: compile-error E1005 a.chi line 2 column 13\nimport a\nimport b\n\nfn main() {}\n"
 		aSrc := "pub fn fa() {\n    let x = 1;\n}\n"
 		bSrc := "pub fn fb() -> bool {\n    return x && y\n}\n"
+		singleSrc := "// rule: 23.1\n// expect: run\nfn main() {}\n"
 		writeFiles(t, root, map[string]string{
 			"23/two_errs/main.chi": mainSrc,
 			"23/two_errs/a.chi":    aSrc,
 			"23/two_errs/b.chi":    bSrc,
+			"23/single.chi":        singleSrc,
 		})
 		mainPath := filepath.ToSlash(filepath.Join(root, "23/two_errs/main.chi"))
 		bPath := filepath.ToSlash(filepath.Join(root, "23/two_errs/b.chi"))
+		singlePath := filepath.ToSlash(filepath.Join(root, "23/single.chi"))
 		hdr, _ := parseTestHeader([]byte(mainSrc))
 
 		extra := map[string]expectedError{
 			"23/two_errs/b.chi": {code: "E1003", line: 2, column: 14},
 		}
-		checkErrSubstr(t, validateFmtExtraModuleErrors(extra, []string{mainPath}), "")
+		checkErrSubstr(t, validateFmtExtraModuleErrors(extra, []string{mainPath, singlePath}), "")
 		// Entry naming no file of a test must fail.
 		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
 			"23/two_errs/missing.chi": {code: "E1005", line: 1, column: 1},
 		}, []string{mainPath}), "does not name any file")
+		// Entry for a single-file test must fail (never used).
+		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
+			"23/single.chi": {code: "E1005", line: 3, column: 1},
+		}, []string{mainPath, singlePath}), "single-file test")
+		// Invalid entries (empty code, line < 1, column < 1) must fail.
+		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
+			"23/two_errs/b.chi": {code: "", line: 2, column: 14},
+		}, []string{mainPath}), "has invalid error")
+		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
+			"23/two_errs/b.chi": {code: "E1003", line: 0, column: 14},
+		}, []string{mainPath}), "has invalid error")
+		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
+			"23/two_errs/b.chi": {code: "E1003", line: 2, column: 0},
+		}, []string{mainPath}), "has invalid error")
 		// Entry duplicating what the header already names for a.chi must fail.
 		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
 			"23/two_errs/a.chi": {code: "E1005", line: 2, column: 13},
 		}, []string{mainPath}), "already named in the header")
+		// Entry that is not a phase 1-3 error must fail.
+		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
+			"23/two_errs/b.chi": {code: "E4001", line: 2, column: 14},
+		}, []string{mainPath}), "not a phase 1-3 error")
 
 		rOK := testRunner{kind: implCompiler, bin: bin, env: []string{
 			"CHIDOLI_FAKE_HELPER=multimod",
@@ -1247,6 +1277,59 @@ func TestRunnerMultiModuleFmt(t *testing.T) {
 			"CHIDOLI_FAKE_CMD_STDERR=error[E1003] b.chi:2:14: disallowed\n",
 		}}
 		checkErrSubstr(t, runFmtCorpusFileWithExtra(rNoHelp, t.TempDir(), mainPath, bPath, []byte(bSrc), hdr, 0, extra), "missing required help line")
+
+		// A bare-path entry in helpDueEntries/helpNotDueEntries must decide only
+		// for the header's error, never for an extra module error in b.chi.
+		mainHelpSrc := "// rule: 23.3\n// expect: compile-error E2001 a.chi line 2 column 13\nimport a\nimport b\n\nfn main() {}\n"
+		aHelpSrc := "import c\npub fn fa() {\n    let x = f[i32](1)\n}\n"
+		bHelpSrc := "import c\npub fn fb() {\n    let x = f[i32](1)\n}\n"
+		writeFiles(t, root, map[string]string{
+			"23/help_bare/main.chi": mainHelpSrc,
+			"23/help_bare/a.chi":    aHelpSrc,
+			"23/help_bare/b.chi":    bHelpSrc,
+		})
+		mhPath := filepath.ToSlash(filepath.Join(root, "23/help_bare/main.chi"))
+		ahPath := filepath.ToSlash(filepath.Join(root, "23/help_bare/a.chi"))
+		bhPath := filepath.ToSlash(filepath.Join(root, "23/help_bare/b.chi"))
+		hdrH, _ := parseTestHeader([]byte(mainHelpSrc))
+		extraH := map[string]expectedError{
+			"23/help_bare/b.chi": {code: "E2001", line: 3, column: 19},
+		}
+		bareDue := map[string]bool{mhPath: true}
+		bareNotDue := map[string]bool{mhPath: true}
+		placedKey := helpDiagKey(mhPath, expectedError{file: "b.chi", code: "E2001", line: 3, column: 19})
+
+		rAWithHelp := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_REQUIRE_ALONE=1",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=error[E2001] a.chi:2:13: bad call\nhelp: A call has no types in brackets.\n",
+		}}
+		// Header error in a.chi IS decided by bare path.
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rAWithHelp, t.TempDir(), mhPath, ahPath, []byte(aHelpSrc), hdrH, 0, extraH, bareDue, nil), "")
+
+		rBNoHelp := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_REQUIRE_ALONE=1",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=error[E2001] b.chi:3:19: bad call\n",
+		}}
+		// Extra error in b.chi must NOT be decided by bare path in due or notDue.
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rBNoHelp, t.TempDir(), mhPath, bhPath, []byte(bHelpSrc), hdrH, 0, extraH, bareDue, nil), "is not classified")
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rBNoHelp, t.TempDir(), mhPath, bhPath, []byte(bHelpSrc), hdrH, 0, extraH, nil, bareNotDue), "is not classified")
+		// With several errors in the header, the bare path decides for none of them.
+		hdrTwo := hdrH
+		hdrTwo.errors = []expectedError{
+			{file: "a.chi", code: "E2001", line: 3, column: 14},
+			{file: "a.chi", code: "E2001", line: 3, column: 19},
+		}
+		rATwo := rAWithHelp
+		rATwo.env = append(append([]string{}, rAWithHelp.env[:3]...), "CHIDOLI_FAKE_CMD_STDERR=error[E2001] a.chi:3:14: bad call\nhelp: A call has no types in brackets.\n")
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rATwo, t.TempDir(), mhPath, ahPath, []byte(aHelpSrc), hdrTwo, 0, nil, bareDue, nil), "is not classified")
+		// Placed key in notDue decides for b.chi even when bare path is in due.
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rBNoHelp, t.TempDir(), mhPath, bhPath, []byte(bHelpSrc), hdrH, 0, extraH, bareDue, map[string]bool{placedKey: true}), "")
+		// Placed key in due decides for b.chi and requires help even when bare path is in notDue.
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rBNoHelp, t.TempDir(), mhPath, bhPath, []byte(bHelpSrc), hdrH, 0, extraH, map[string]bool{placedKey: true}, bareNotDue), "missing required help line")
 	})
 
 	// 23.3 program totals (bytes and tokens) across modules are not fmt errors

@@ -635,6 +635,13 @@ func classifyHelp(relPath string, src []byte, want expectedError, multiErr bool)
 	return classifyHelpWithMaps(relPath, src, want, multiErr, helpDueEntries, helpNotDueEntries)
 }
 
+// classifyExtraModuleHelp classifies an error from fmtExtraModuleErrors for
+// 13.5 help checks. A bare-path entry in due or notDue applies only to the
+// header's error, so extra module errors always require a placed key.
+func classifyExtraModuleHelp(relPath string, diagSrc []byte, ent expectedError, due, notDue map[string]bool) helpStatus {
+	return classifyHelpWithMaps(relPath, diagSrc, ent, true, due, notDue)
+}
+
 func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiErr bool, due, notDue map[string]bool) helpStatus {
 	if helpAlwaysDue[want.code] {
 		return helpDue
@@ -999,7 +1006,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 				if err != nil {
 					t.Fatalf("reading %s: %v", f, err)
 				}
-				if classifyHelp(relPath, diagSrc, ent, false) == helpUnclassified {
+				if classifyExtraModuleHelp(relPath, diagSrc, ent, helpDueEntries, helpNotDueEntries) == helpUnclassified {
 					unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, ent.code))
 				}
 			}
@@ -1079,6 +1086,29 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		}
 		if got := classifyHelpWithMaps(p, src, e2, true, exactDue, nil); got != helpUnclassified {
 			t.Fatalf("multi-error with exact key on e2 = %v, want helpUnclassified", got)
+		}
+	})
+
+	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
+		t.Parallel()
+		const p = "v0.0.6/23/fake_mod/main.chi"
+		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
+		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
+		bareDue := map[string]bool{p: true}
+		bareNotDue := map[string]bool{p: true}
+		if got := classifyExtraModuleHelp(p, src, ent, bareDue, nil); got != helpUnclassified {
+			t.Fatalf("extra module with bare path in due = %v, want helpUnclassified", got)
+		}
+		if got := classifyExtraModuleHelp(p, src, ent, nil, bareNotDue); got != helpUnclassified {
+			t.Fatalf("extra module with bare path in notDue = %v, want helpUnclassified", got)
+		}
+		exactDue := map[string]bool{helpDiagKey(p, ent): true}
+		if got := classifyExtraModuleHelp(p, src, ent, exactDue, bareNotDue); got != helpDue {
+			t.Fatalf("extra module with placed key in due = %v, want helpDue", got)
+		}
+		exactNotDue := map[string]bool{helpDiagKey(p, ent): true}
+		if got := classifyExtraModuleHelp(p, src, ent, bareDue, exactNotDue); got != helpNotDue {
+			t.Fatalf("extra module with placed key in notDue = %v, want helpNotDue", got)
 		}
 	})
 

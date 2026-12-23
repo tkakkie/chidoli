@@ -871,6 +871,10 @@ func checkCompileErrorDiagnostics(stderr, baseName string, hdr testHeader) error
 }
 
 func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr testHeader) error {
+	return checkCompileErrorDiagnosticsWithHelp(stderr, baseName, relPath, hdr, false, helpDueEntries, helpNotDueEntries)
+}
+
+func checkCompileErrorDiagnosticsWithHelp(stderr, baseName, relPath string, hdr testHeader, exactHelpKey bool, due, notDue map[string]bool) error {
 	lines, err := splitStderrLines(stderr)
 	if err != nil {
 		return err
@@ -919,7 +923,7 @@ func checkCompileErrorDiagnosticsForPath(stderr, baseName, relPath string, hdr t
 		if err != nil {
 			return err
 		}
-		status := classifyHelp(relPath, src, want, len(errs) > 1)
+		status := classifyHelpWithMaps(relPath, src, want, len(errs) > 1 || exactHelpKey, due, notDue)
 		if src != nil && status == helpUnclassified {
 			return fmt.Errorf("compile error %d (%s at %s:%d:%d) is not classified for 13.5 help requirement", i+1, want.code, diagFilePath(relPath, want.file), want.line, want.column)
 		}
