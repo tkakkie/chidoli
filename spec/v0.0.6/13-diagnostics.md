@@ -87,8 +87,8 @@ unknown and gives no error (its other parts are still checked):
   expression has an error, needs an unknown value or fails 5.3 (E4010,
   E7001, E7002): it is an array of its element type, of unknown length and
   size, so 5.6 does not apply to it.
-- A type written with a name that has an error (E3001, E3005), and a type with
-  E4020, is unknown, and so is its size. So are a type written with brackets that has an unknown type in it and a distinct type with an unknown base type. One with E4012 or with a type
+- A type written with a name that has an error (E3001, E3005, E4032), and a type with
+  E4020 or E4035, is unknown, and so is its size. So are a type written with brackets that has an unknown type in it and a distinct type with an unknown base type. One with E4012 or with a type
   of unknown size in its brackets has an unknown size. An array type with E4012 is an array of its element
   type, of unknown length and size; an array type whose element type has
   an unknown size, and a struct or union with E4011, E4012 or E4013 or with a field
