@@ -49,7 +49,7 @@ Rejected (E4030): `print(World{enemies: alloc_pool(mut storage, 4), score: 0}.sc
 | --- | --- |
 | `insert(mut p, v)`, `set(mut p, h, v)` | `v` gets the element type `E` of `p: Pool[E]` |
 | `h` in `get(p, h)`, `set(mut p, h, v)` and `remove(mut p, h)` | `h` gets `Handle[E]` for `p: Pool[E]` |
-| The pool argument of `insert`, `get`, `set`, `remove` and `handle_at` | No expected type; one that is not a pool is E4001, and `v` and `h` then have an unknown expected type (13.3) |
+| The pool argument of `insert`, `get`, `set`, `remove` and `handle_at` | No expected type; one that is not a pool (for `get` and `remove`, nor a map, 25.3) is E4001, and `v` and `h` then have an unknown expected type (13.3) |
 
 `n` in `alloc_pool` expects `i64` and the `i` of `handle_at` is an index
 (6.2), whatever its pool argument.

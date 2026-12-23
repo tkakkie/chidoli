@@ -30,7 +30,7 @@ extern_param = ident ":" type ;
 
 qual         = ident "." ;                 (* 3.23 *)
 type         = [ qual ] ident [ type_args ] | array_type | slice_type | soa_type | list_type
-             | option_type | result_type | pool_type | handle_type ;
+             | option_type | result_type | pool_type | map_type | handle_type ;
 type_args    = "[" type { "," type } "]" ;      (* 3.15 *)
 array_type   = "[" expr "]" type ;
 slice_type   = "[" "]" type ;
@@ -198,7 +198,7 @@ prefix of that chain; expressions inside `[ ]` are ordinary expressions, so
 operator expression such as `a + b`, a `case_value` such as `Shape.Nothing`, a parenthesized expression such as
 `(a) = v` or `(a)[0] = v` — is error **E5008**, reported at the first token of
 the target; this is a syntax error (13.3). The length `.len` of an array, slice, list or string,
-or of the rows of a pool (`b.rows.len`, 20.1),
+or of the rows of a pool or map (`b.rows.len`, 20.1, 25.2),
 cannot be assigned either, nor anything reached through it: a target whose
 chain contains `.len` on one of these, anywhere, is E5008 at its first token,
 found during checking (it depends on the type), and the rest of the chain,
@@ -356,7 +356,7 @@ error (13.3). It is about the whole expression after `mut`, the longest the
 grammar allows, so `f(mut a + b)` is E5008 at `a`. Where there is no
 expression the grammar allows, or it has a syntax error in it, only that error
 is reported: `f(mut)` is E2001 at `)`, and `f(mut (1 + ))` at the first `)`. A chain with the `.len` of an array, slice, list or string, or
-of the rows of a pool, is E5008 as in 3.7: `f(mut b.rows.len)` is E5008 at `b`.
+of the rows of a pool or map, is E5008 as in 3.7: `f(mut b.rows.len)` is E5008 at `b`.
 
 Accepted:
 

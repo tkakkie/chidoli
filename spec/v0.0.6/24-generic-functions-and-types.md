@@ -1,7 +1,7 @@
 # 24. Generic functions and types
 
 **24.1** Declarations. A function, a struct and a union can have **type parameters**, in brackets after its name; it is
-then **generic**. In its declaration, the body of a function included, a type parameter is a name of a type. It is written as a
+then **generic**. In its declaration, also in the body of a function, a type parameter is a name of a type. It is written as a
 type name (4.1, **E3004**), in an expression it is in the wrong role (E3005) as the name of a struct is, and it is no predeclared name (2.6), no top-level declaration of the file (4.2) and no other type parameter of
 the declaration (**E3002**, at the type parameter).
 
@@ -36,7 +36,7 @@ Rejected: `fn make[T]() -> Option[T] {` (E4031 at `T`), `struct Box[t] {` (E3004
 `struct Box[] {` (E2001 at `]`), `type Id[T] = distinct i64` and `extern "f" fn f[T](x: i64)` (E2001 at the `[`).
 
 **24.2** Types. The name of a generic struct or union in a type has as many **type arguments** in brackets as it has type parameters;
-no other name but those of 3.15 has any. Otherwise error **E4032**, at the name. A type argument is a value type
+the name of a type that is not generic has none; for `List`, `Option` and the like see 3.15. Otherwise error **E4032**, at the name. A type argument is a value type
 (**E4020**). Two such types are the same if they have the same declaration and the same type arguments. What another section says of a struct
 or a union, its size (5.5) and whether it is an explicit-copy type (5.7) for example, holds for the declaration with the type arguments
 in the place of the type parameters.
@@ -53,7 +53,7 @@ Rejected: `let p: Pair = q`, `let p: Pair[i32] = q` and, with a struct `Point`, 
 `fn f(p: ref Pair[str, i32]) {` (E4020 at `str`).
 
 **24.3** The body. A generic declaration is checked once, where it stands, for all types alike. A type parameter is a type different
-from every other, of which nothing is known. So a value of it can be stored, passed, returned, put into a list or a pool and copied with
+from every other, of which nothing is known. So a value of it can be stored, passed, returned, put into a list, a pool or, as a value, a map and copied with
 `copy`, and that is all: every other use is the error that a value of a wrong type has there, such as E4002 for an operator, `==` too,
 E4001 for `print`, E4005 for a field, E4014 for a conversion.
 
@@ -143,8 +143,7 @@ Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then t
 Accepted: a generic function that nothing calls, with any body that 24.3 accepts. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
 `return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`).
 
-**24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Take an arrow from a type parameter `A` to a type parameter `B`, if the
-declaration of `A` calls or names the declaration of `B`, also in a type that is not written (24.6), with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
+**24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Let `A` be a type parameter of the generic declaration `D`, and `B` one of the generic declaration `E`, which may be `D` too. There is an arrow from `A` to `B` if `D` calls or names `E`, also in a type that is not written (24.6), with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
 `A` alone. If a circle of arrows has one that grows, that is error **E4033**: at the name, in its declaration, of the first
 declaration, in the order of the program, whose type parameters are in such a circle; once for each group of declarations
 connected by such circles. For a circle of types alone it is an error of phase 4, and 17 treats it as it does E4011; for one with a function it is of

@@ -61,7 +61,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | Conversion `T(x)` of 6.14, `print(x)`, `copy(x)` | No expected type |
 | `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element type of the expected array or slice type |
 | `append(mut l, v)` | `v` gets the element type of `l` |
-| Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list` and `alloc_pool` | Expect `i64` |
+| Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map` | Expect `i64` |
 | Array length `N` in `[N]T` | No expected type (a literal is `i64`) |
 | `and` `or` `not`, `if` and `for` conditions, `assert` | Expect `bool` |
 
@@ -295,7 +295,7 @@ place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
 read (of a slice, list or string only its length), also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
-use of it as a value (9.3). Any field access on a type other than these, structs and pools (20.1), any field
+use of it as a value (9.3). Any field access on a type other than these, structs, pools (20.1) and maps (25.2), any field
 other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
 are error **E4005**.
 
@@ -303,7 +303,7 @@ Accepted, with `p` a struct with fields `x` and `y`, and `a: [4]i32`: `p.x`,
 `a.len`. Rejected (E4005): `p.z`, `p.len`, `n.len` and `n.x` with `n: i32`,
 `a.x`.
 
-**6.12** `a[i]` requires `a` to be an array, slice, list or string, or the rows of a pool (20.1) (otherwise **E4006**; an element of a
+**6.12** `a[i]` requires `a` to be an array, slice, list or string, or the rows of a pool or map (20.1, 25.2) (otherwise **E4006**; an element of a
 string is one byte, a `u8`) and `i` to
 have an integer type (otherwise **E4006**). If `i < 0` or `i >= a.len`, the
 program stops with **R0201** before any element is read or written. This
@@ -450,7 +450,7 @@ For a parameter `ref []T` or `mut []T`, the whole argument may also be one of
 these, possibly in parentheses for `ref`. Any other argument has the expected
 type `[]T`.
 
-- A place of type `[N]T` or `List[T]`, or `b.rows` of a pool `b: Pool[T]`.
+- A place of type `[N]T` or `List[T]`, or `b.rows` of a pool `b: Pool[T]`, or the rows of a map (25.2).
 - For `ref []T`, an array literal. Its expected type is `[n]T`, where `n` is
   the number of its elements, and 5.6 applies to that type at its `[`.
 

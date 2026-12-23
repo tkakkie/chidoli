@@ -12,7 +12,7 @@ is a field or element of something that is not a place (6.13).
 the right side of `=`, an argument for a parameter without a mode, a `return` value, a struct
 literal field, an array literal element, a payload, an argument of `Some`, `Ok`, `Err` or
 `ok_or`, the expression after `match` or before `?`, or an argument of `select`,
-`filled`, `alloc_filled` (its `v`), `append`, `insert` or `set` (their `v`) — is error **E6001**, with the help "Write `copy(x)` to copy it."
+`filled`, `alloc_filled` (its `v`), `append`, `insert`, `set` or `put` (their `v`) — is error **E6001**, with the help "Write `copy(x)` to copy it."
 Parentheses change nothing: `let b = (a)` is E6001 just like `let b = a`.
 The operand of `copy` (9.4) is not such a use, nor is a place whose
 expected type is unknown (13.3): `let x: i32 = [a]` is E4001 at `[` only,

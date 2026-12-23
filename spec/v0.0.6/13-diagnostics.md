@@ -45,7 +45,7 @@ within a declaration one is chosen by phase and then as below:
    E4019), E5003, E5010, E5012, E5008 for `.len` and swizzles, E6xxx, E7xxx.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E5009, E5011, E4019.
-7. 24.6, and the column limit of 12.6.
+7. 24.6, 24.7 for functions, and the column limit of 12.6.
 
 Phases 6 and 7 run only without earlier errors.
 
@@ -88,7 +88,7 @@ unknown and gives no error (its other parts are still checked):
   E7001, E7002): it is an array of its element type, of unknown length and
   size, so 5.6 does not apply to it.
 - A type written with a name that has an error (E3001, E3005), and a type with
-  E4020, is unknown, and so is its size. So are an array, slice, list, pool, handle, `Option` or `Result` type with an unknown type in it and a distinct type with an unknown base type. One with E4012 or with a type
+  E4020, is unknown, and so is its size. So are a type written with brackets that has an unknown type in it and a distinct type with an unknown base type. One with E4012 or with a type
   of unknown size in its brackets has an unknown size. An array type with E4012 is an array of its element
   type, of unknown length and size; an array type whose element type has
   an unknown size, and a struct or union with E4011, E4012 or E4013 or with a field
@@ -170,7 +170,7 @@ Syntax: section 3. Others:
 | E4024, E4025 | The first token of the pattern |
 | E4026 | The `match` |
 | E4027, E4028, E5010 | The `?` |
-| E4029 | The `rows` |
+| E4029 | The `rows`, `keys` or `values` |
 | E4030 | The struct name of the literal |
 | E5001 | The name that is read |
 | E5002, E5003, E5004, E5008 | The first token of the target, or of the argument after `mut` |
@@ -253,7 +253,7 @@ are not such cases.
 | E4026 | 7.10 | Case without an arm |
 | E4027 | 7.11 | `?` on a type without it |
 | E4028 | 7.11 | `?` that does not fit the result type of the function |
-| E4029 | 20.1, 21.5 | Misused rows of a pool |
+| E4029 | 20.1, 21.5, 25.2 | Misused rows |
 | E4030 | 20.2 | Pool struct literal not as a whole initializer |
 | E5001 | 8.1 | Possibly uninitialized read |
 | E5002 | 8.4 | `let` possibly assigned twice |
@@ -265,7 +265,7 @@ are not such cases.
 | E5008 | 3.7, 3.14, 20.1, 22.6 | Invalid assignment target or `mut` argument |
 | E5009 | 8.7, 21.4 | A place passed as `mut` is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
-| E5011 | 8.8 | Rows changed in a loop that holds them |
+| E5011 | 8.8, 25.5 | Rows changed in a loop that holds them |
 | E5012 | 21.4 | Element of a column array or slice passed as `ref` or `mut` |
 | E6001 | 9.3 | Implicit copy of an explicit-copy type |
 | E6002 | 9.4 | Unnecessary `copy` |
@@ -275,7 +275,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7, 23.13, 24.10, 25.7. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 27. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).
@@ -329,7 +329,7 @@ row).
 | Implicit copy | E6001 | Write `copy(x)` to copy it. |
 | A slice, list or string copied | E6003 | It cannot be copied. Pass it to a function, with two indices for a part of it. |
 | An arena copied | E6003 | An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`. |
-| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, when its `Option` is too large or too deep (5.6), read `pool.rows[i]`, with `copy` for an explicit-copy type. |
+| A pool, or a struct that holds one, copied | E6003 | Pass it with `ref` or `mut`. Copy an element with `get(pool, h)`, or, if its `Option` is too large, read `pool.rows[i]`, with `copy` if needed. |
 | `..` inside an index (`a[1..3]`) | E2001 | There are no parts of a slice. Pass the whole and two indices: `f(a, 1, 3)`. |
 | A type in an external function that is not primitive (this row before the next ones) | E4020 | A C function takes and returns only numbers and `bool`. |
 | A parameter of a view or managed type without a mode | E4020 | Write `ref` or `mut` before the type: `p: ref []T`. (For `str` only `ref`.) |

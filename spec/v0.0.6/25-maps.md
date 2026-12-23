@@ -16,15 +16,17 @@ Rejected: `Map[f32, i64]` and `Map[str, i64]` (E4020 at the key type), `Map[u8, 
 `let other = seen` (E6003), `fn f[K](m: ref Map[K, i64])` (E4020 at the second `K`).
 
 **25.2** Rows. A map `m` has two fields, `keys` and `values`; any other, `len` included, is E4005. `m.keys[i]` is the key of row `i`, of
-type `K`, and `m.values[i]` its value, of type `V`. Everything that 20.1 says of `b.rows` holds for both, with E4029 at `keys` or
-`values`: they are written with an index, with `.len`, which is the number of entries, or as the whole argument for a slice parameter. The
-keys cannot be changed: a target or a `mut` argument that begins with `m.keys` is error **E5003**, also if `m` is a `var`.
+type `K`, and `m.values[i]` its value, of type `V`. What this specification says of the rows `b.rows` of a pool holds for both, as for a `Pool[K]` and a `Pool[V]`, with E4029 at `keys` or
+`values`: they are written with an index (6.12), with `.len`, which is the number of entries, or as the whole argument for a slice parameter (6.20). For
+loops see 25.5. The keys cannot be changed: a target or a `mut` argument that begins with `m.keys` is error **E5003**, also if `m` is a `var`; one with
+`m.keys.len` or `m.values.len` is E5008 alone (3.7, 3.14).
 
-Accepted, with `m: mut Map[u8, i64]`, `fn total(xs: ref []i64) -> i64` and `fn double(xs: mut []i64)`: `m.values[0] += 1`,
+Accepted, with `m: mut Map[u8, i64]`, `fn total(xs: ref []i64) -> i64`, `fn double(xs: mut []i64)` and `fn fill(xs: mut []u8)`: `m.values[0] += 1`,
 `print(total(m.values))`, `double(mut m.values)`, `for i in 0..m.keys.len {`.
-Rejected: `m.keys[0] = 1` and `fill(mut m.keys)` (E5003 at `m`), `let k = m.keys` (E4029 at `keys`), `m.len` (E4005).
+Rejected: `m.keys[0] = 1` and `fill(mut m.keys)` (E5003 at `m`), `let k = m.keys` (E4029 at `keys`), `m.len` (E4005), `m.values.len = 1`
+and `m.keys.len = 1` (E5008 at `m`).
 
-**25.3** Functions. `m` is a map of the type `Map[K, V]`.
+**25.3** Functions, with `a: mut Arena`, `n: i64`, `k: K`, `v: V`, and `m: ref Map[K, V]` for `get`, `m: mut Map[K, V]` for the others.
 
 | Function | Result | Meaning |
 | --- | --- | --- |
@@ -67,7 +69,7 @@ fn main() {
 ```
 
 Stops with R0508 at the third `put` of a new key: the same with `alloc_map(mut a, 2)`.
-Rejected: `put(mut m, 97, 4)` as a statement (E4017), `put(m, 97, 4)` (E4021), `put(mut m, 300, 4)` (E4004), `get(m, "a")` (E4001),
+Rejected: `put(mut m, 97, 4)` as a statement (E4017); after `let old = `: `put(m, 97, 4)` (E4021), `put(mut m, 300, 4)` and `get(m, 300)` (E4004), `get(m, "a")` (E4001);
 `let m = alloc_map(mut a, 3)` (E4009).
 
 **25.4** Allocation. `alloc_map(mut a, n)` evaluates its arguments and then, in this order:
@@ -82,23 +84,29 @@ Rejected: `put(mut m, 97, 4)` as a statement (E4017), `put(m, 97, 4)` (E4021), `
 
 Accepted: the program of 25.3 with `arena a(64) {` (the table takes bytes 0 to 31, the keys 32 to 34, the values 40 to 63). Stops with R0503 at
 `alloc_map`: the same with `arena a(63) {`.
+A capacity of 0 takes no bytes for entries, but all the rounding is done: `alloc_map(mut a, 0)` with a `used` of 1 and the type `Map[u8, i64]` sets it to 8, and stops
+with R0503 in an arena of 7 bytes. Stops with R0501: `alloc_map(mut a, -1)`.
 
-**25.5** Borrows. In 8.7, `keys` and `values` are field steps, and in `m.keys.len` the place is `m.keys`. So `fill(mut m.values, m.keys)` is accepted, and
-`put(mut m, m.keys[0], 1)` is E5009.
+**25.5** Borrows. In 8.7, `keys` and `values` are field steps, and in `m.keys.len` the place is `m.keys`. So `mix(mut m.values, m.keys)` with `fn mix(to: mut []i64, from: ref []u8)` is accepted, and
+`let old = put(mut m, m.keys[0], 1)` is E5009.
 
 A range `for` whose end reads `m.keys.len` or `m.values.len` for a place `m` of a map type **holds the rows** of `m` in its whole body, as in
 8.8. There, these are error **E5011**, at the `mut`: `put`, `remove` or `clear` whose map has the path of `m`, and a `mut` argument with that path in a
 call of a function declared in the program. `mut m.values` and `mut m.values[i]` are allowed.
 
 Accepted, in the program of 25.3: `for i in 0..m.keys.len {` with `m.values[i] += 1` in its body.
-Rejected (E5011), in that body after `let k = m.keys[i]`: `let old = put(mut m, k, 1)`, `let gone = remove(mut m, k)`, `clear(mut m)` and
+Rejected (E5011), in that body after `let k = m.keys[i]`: `let old = put(mut m, k, 1)`, `let was = remove(mut m, k)`, `clear(mut m)` and
 `count(mut m, k)` with `fn count(m: mut Map[u8, i64], k: u8)`.
 
 **25.6** Translation to C. `Map[K, V]` is
 `typedef struct { uint32_t *table; K *keys; V *values; int64_t len; int64_t cap; } chd_map_<k>;`, one typedef for each pair of types, with the
 `_Static_assert` of 14.3 for the size 40 and the alignment 8. `alloc_map` is checked as 20.4 checks `alloc_pool`, so that nothing overflows: `n` is compared with
 `a->cap / 8` before `b` is computed. The table is set to 0 and finds the row of a key: how is left to the compiler, but it depends on nothing but the keys and
-the calls, so two runs do the same, and it takes no other memory. Half of its places or more are always free.
+the calls, so two runs do the same, and it takes no other memory. Half of its places or more are always free. After `clear` no key is found, and after `remove` the
+entry that moved is found in its new row.
+
+`m.keys[i]` and `m.values[i]` are checked and read as `a[i]` on a list (14.5), with `m.len` as the length; both `.len` are `m.len`, and as a slice argument they are `{m.keys, m.len}` and
+`{m.values, m.len}`. What 14.5 says of `get`, `remove` and `clear` is for pools and lists alone.
 
 `get`, `put`, `remove` and `clear` evaluate their arguments into temporaries in order, the map to a pointer. A key is compared with its value in C, a handle by
 its three members. A map with a mode is a parameter as a list is (14.14).
