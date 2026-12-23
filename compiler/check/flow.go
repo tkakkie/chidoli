@@ -497,6 +497,9 @@ func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 			f.propagates = true
 			f.expr(n.Value, path, true, true)
 			f.leave(*path, 0, n.Question)
+			if path.reachable {
+				path.owners = path.owners.forgetLive()
+			}
 		case *ast.CaseValue:
 			for _, arg := range n.Args {
 				f.expr(arg, path, true, true)

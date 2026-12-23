@@ -21,6 +21,10 @@ fn see(file: ref File) {}
 
 fn change(file: mut File) {}
 
+fn probe() -> Option[i64] {
+    return Some(1)
+}
+
 fn consume(file: move File) -> bool {
     close_file(move file)
     return true
@@ -85,12 +89,28 @@ func TestResourceDiagnostics(t *testing.T) {
 		{fn("@a = open_file()?"), "E5003", ""},
 		{fn("let d = c or consume(@move a)"), "E5017", ""},
 		{fn("let d = c and (c or consume(@move a))"), "E5017", ""},
+		{"fn f(file: move File, a: bool, b: bool) -> bool {\n    return a and ((a and b) == consume(@move file))\n}", "E5017", ""},
+		{"fn f(other: move File) -> Result[File, bool] {\n    let file = ok_or(open_file(), consume(move other))@?\n    return Ok(move file)\n}", "E5016", moved},
 		{fn("close_file(move a)\n    close_file(move a)\n    let x = reopen(move b)@?"), "E5016", moved},
 		{fn("pair(open_file()?, open_file()@?)"), "E5016", opened},
 		{fn("pair(move a, Some(move b)@?)"), "E5016", moved},
 		{fn("pair(@move a, move a)"), "E5009", "Nothing else in the statement may use what is given away. Do that in a statement before it."},
 		{fn("defer see(a)\n    close_file(move @a)"), "E5013", ""},
 		{fn("defer close_file(move a)\n    let x = open_file()@?"), "E5014", leak},
+		{fn("if c {\n        let n = probe()@?\n        close_file(move a)\n        close_file(move b)\n    }"), "E5014", leak},
+		{fn("for i in 0..2 {\n        let n = probe()@?\n        close_file(move b)\n    }"), "E5014", leak},
+		{fn("match probe() {\n        Some(value) {\n            let n = probe()@?\n            close_file(move a)\n        }\n        None {}\n    }"), "E5014", leak},
+		{`fn f(file: move File, n: i64) {
+    for i in 0..n {
+        @for {
+            if i == 1 {
+                close_file(move file)
+                break
+            }
+            close_file(move file)
+        }
+    }
+}`, "E5015", mismatch},
 		{fn("@if c {\n        close_file(move a)\n    }"), "E5015", mismatch},
 		{fn("@for consume(move a) {\n        continue\n    }"), "E5015", mismatch},
 		{fn("if c {\n        close_file(move a)\n        see(@a)\n    }"), "E5013", ""},
@@ -256,8 +276,25 @@ func TestResourceScaling(t *testing.T) {
 	}
 }
 
-// Independent finite path search for 26.5 and 26.6. All generated loops
-// have a condition. A back edge has to reproduce its input exactly, so
+// 12.6 and 26.5. Only the first ? has live owners to invalidate.
+func TestResourcePropagationScaling(t *testing.T) {
+	const count = 6000
+	var b strings.Builder
+	b.WriteString(resourceDecls + "fn work() -> Option[i64] {\n")
+	for i := range count {
+		fmt.Fprintf(&b, "    let x%d: Option[File] = None\n", i)
+	}
+	b.WriteString("    print(probe()@?)\n")
+	b.WriteString(strings.Repeat("    print(probe()?)\n", count))
+	b.WriteString("    return None\n}\n")
+	source, at := marked(t, b.String())
+	if d := Check(parse(t, source)); d == nil || d.Code != "E5014" || d.Position != at {
+		t.Fatalf("want E5014 at %v, got %v", at, d)
+	}
+}
+
+// Independent finite path search for 26.5 and 26.6. Loops in the action
+// list have a condition. A back edge has to reproduce its input exactly, so
 // exploring it a second time cannot add any new states.
 type action struct {
 	op          string
@@ -268,7 +305,7 @@ type action struct {
 func generateActions(r *rand.Rand, depth int, loop bool) []action {
 	var list []action
 	for range r.Intn(4) {
-		ops := []string{"see", "close", "later", "pin"}
+		ops := []string{"see", "close", "later", "pin", "?"}
 		if depth > 0 {
 			ops = append(ops, "if", "if", "for")
 		}
@@ -316,6 +353,10 @@ func writeActions(b *strings.Builder, list []action, indent string) {
 			fmt.Fprintf(b, "close_file(move %s)", x)
 		case "later":
 			fmt.Fprintf(b, "defer close_file(move %s)", x)
+		case "?":
+			b.WriteString("print(probe()?)")
+		case "return":
+			b.WriteString("return None")
 		default:
 			b.WriteString(a.op)
 		}
@@ -372,6 +413,12 @@ func searchPaths(input tracePath, list []action) ([]tracePath, bool) {
 						}
 					}
 				}
+			case "?":
+				next = append(next, p)
+				p.jump = "return"
+				if !finish(p) {
+					return nil, false
+				}
 			case "return", "break", "continue":
 				p.jump = a.op
 				if !finish(p) {
@@ -411,10 +458,12 @@ func searchPaths(input tracePath, list []action) ([]tracePath, bool) {
 
 func TestOwnerPathSearch(t *testing.T) {
 	r := rand.New(rand.NewSource(260506))
+	const prefix = resourceDecls + "fn work(a: move File, b: move File, c: bool) -> Option[i64] {\n"
 	accepted := 0
 	for range 3000 {
 		list := generateActions(r, 3, false)
-		if len(list) == 0 || list[len(list)-1].op != "return" {
+		fallsThrough := len(list) == 0 || list[len(list)-1].op != "return"
+		if fallsThrough {
 			for i := range 2 {
 				if r.Intn(3) != 0 {
 					list = append(list, action{op: "close", owner: i})
@@ -422,8 +471,11 @@ func TestOwnerPathSearch(t *testing.T) {
 			}
 		}
 		var src strings.Builder
-		src.WriteString(resourceDecls + "fn work(a: move File, b: move File, c: bool) {\n")
+		src.WriteString(prefix)
 		writeActions(&src, list, "    ")
+		if fallsThrough {
+			src.WriteString("    return None\n")
+		}
 		src.WriteString("}\n")
 		paths, valid := searchPaths(tracePath{holds: [2]bool{true, true}}, list)
 		for _, p := range paths {
@@ -435,6 +487,26 @@ func TestOwnerPathSearch(t *testing.T) {
 		}
 		if valid != (d == nil) || d != nil && d.Code != "E5013" && d.Code != "E5014" && d.Code != "E5015" {
 			t.Fatalf("search accepts=%t, checker=%v\n%s", valid, d, src.String())
+		}
+		// A valid fallthrough ends both owners. As a back edge it
+		// disagrees with the inner header, making both owners unknown
+		// on the break path. The outer header must see no disagreement.
+		if valid && fallsThrough {
+			src.Reset()
+			src.WriteString(prefix + `    for c {
+        @for {
+            if c {
+                close_file(move a)
+                close_file(move b)
+                break
+            }
+`)
+			writeActions(&src, list, "            ")
+			src.WriteString("        }\n    }\n    return None\n}\n")
+			source, at := marked(t, src.String())
+			if d := Check(parse(t, source)); d == nil || d.Code != "E5015" || d.Position != at {
+				t.Fatalf("want E5015 at %v, got %v\n%s", at, d, source)
+			}
 		}
 	}
 	if accepted < 100 || accepted > 2900 {

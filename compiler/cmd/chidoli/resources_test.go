@@ -96,9 +96,15 @@ func TestResourceRecordMoves(t *testing.T) {
 	testFile(t, "items.c", `struct Item { int n; };
 static struct Item items[41];
 static int next;
-struct Item *take(void) { return &items[next++]; }
+static struct Item *recycled;
+struct Item *take(void) {
+    if (!recycled) return &items[next++];
+    struct Item *p = recycled;
+    recycled = 0;
+    return p;
+}
 struct Item *replace(struct Item *p) { return p; }
-void discard(struct Item *p) { p->n = 1; }
+void discard(struct Item *p) { recycled = p; }
 `, 0600)
 	var src, lines strings.Builder
 	src.WriteString(`extern "take" fn take() -> Option[Item]
@@ -115,7 +121,14 @@ fn wrap(x: move Item) -> Result[Item, i64] {
 
 fn work() -> Option[i64] {
 `)
-	for i := 1; i <= 40; i++ {
+	for i := 1; i <= 41; i++ {
+		// Reuse #20 before the next growth. Rehashing reverses the
+		// bucket, so a stale entry would hide #21 at deferred discard.
+		if i == 20 {
+			src.WriteString("    let early = take()?\n    discard(move early)\n")
+			lines.WriteString("call take = #20\ncall discard #20 =\n")
+			continue
+		}
 		fmt.Fprintf(&src, "    let a%d = take()?\n    defer discard(move a%d)\n", i, i)
 		fmt.Fprintf(&lines, "call take = #%d\n", i)
 	}
@@ -143,8 +156,11 @@ fn main() {
     }
 }
 `)
-	lines.WriteString("call take = #41\ncall replace #41 = #42\ncall discard #42 =\n")
-	for i := 40; i > 0; i-- {
+	lines.WriteString("call take = #42\ncall replace #42 = #43\ncall discard #43 =\n")
+	for i := 41; i > 0; i-- {
+		if i == 20 {
+			continue
+		}
 		fmt.Fprintf(&lines, "call discard #%d =\n", i)
 	}
 	source := src.String()

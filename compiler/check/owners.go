@@ -24,6 +24,18 @@ const (
 var liveOwner = &owners{flags: live}
 var unknownOwner = &owners{flags: uncertain}
 
+// At a failed exit check on ?, only live owners become unknown (26.5).
+// A later ? skips entire subtrees until they acquire another live owner.
+func (s *owners) forgetLive() *owners {
+	if !s.has(live) {
+		return s
+	}
+	if s == liveOwner {
+		return unknownOwner
+	}
+	return s.branch(s.left.forgetLive(), s.right.forgetLive())
+}
+
 func (s *owners) has(flag uint8) bool { return s != nil && s.flags&flag != 0 }
 
 func (s *owners) branch(l, r *owners) *owners {
