@@ -33,6 +33,7 @@ const (
 	HandleKind   = handleKind
 	ArenaKind    = arenaKind
 	UnionKind    = unionKind
+	ResourceKind = resourceKind
 	DistinctKind = distinctKind
 	OptionKind   = optionKind
 	ResultKind   = resultKind
@@ -66,6 +67,8 @@ func (t Type) NameToken() lexer.Token {
 		return t.t.union.Name
 	case structKind:
 		return t.t.record.Name
+	case resourceKind:
+		return t.t.resource.Name
 	case distinctKind:
 		return t.t.distinct.Name
 	default:
@@ -331,7 +334,7 @@ func (t Type) CaseCount() int {
 
 // Tags are declaration indices, including cases without storage (5.5).
 func (p *Program) Payload(t Type, tag int) Type {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind parameterKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind
 	switch t.t.kind {
 	case unionKind:
 		if t.t.generic != nil {

@@ -15,7 +15,7 @@ type wordToken struct {
 var words = func() map[string]wordToken {
 	words := make(map[string]wordToken)
 	for _, word := range strings.Fields("fn struct let var if else for in break continue return and or not true false ref mut arena " +
-		"match type distinct defer union extern soa import pub") {
+		"match type distinct defer union extern soa resource move import pub") {
 		words[word] = wordToken{kind: Kind(word)}
 	}
 	reserve := func(spellings, help string) {

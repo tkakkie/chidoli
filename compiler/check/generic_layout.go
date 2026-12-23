@@ -81,7 +81,7 @@ walk:
 		t.pending = false
 		if t.layoutError == "" {
 			at := lexer.Position{}
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind parameterKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind
 			switch t.kind {
 			case structKind, unionKind:
 				c.layoutRecord(t)

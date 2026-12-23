@@ -11,7 +11,11 @@ import (
 func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	name := n.Callee.Unqualified()
 	if !c.constantContext() {
-		return c.bodyCall(n, want, false)
+		e := c.bodyCall(n, want, false)
+		if e.typ.owns() && c.lookup(n.Callee) != nil {
+			c.transfer(n.Close, false)
+		}
+		return e
 	}
 	if name == "None" {
 		c.wrongName(n.Callee)
@@ -58,7 +62,7 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	return false
 }
 
-func (c *checker) conversionType(name lexer.Token) *checkedType {
+func (c *checker) conversionType(name ast.Reference) *checkedType {
 	if d, ok := c.lookup(name).(*ast.Distinct); ok {
 		return c.records[d]
 	}
@@ -361,7 +365,7 @@ func taggedValue(t *checkedType, tag int, args ...expression) expression {
 }
 
 // Arity is checked by the caller. Only Some and ok_or infer bracket types.
-func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.Function, want *checkedType) expression {
+func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin.Function, want *checkedType) expression {
 	kind := resultKind
 	if b.Option {
 		kind = optionKind
@@ -379,6 +383,12 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.F
 		}
 		return invalid()
 	}
+	first := func(t *checkedType, copyValue bool) expression {
+		if name.Text != "Err" && moving(args[0].Value) {
+			return c.expr(args[0].Value, t)
+		}
+		return c.unmarkedArgument(args[0], t, copyValue)
+	}
 	if want != nil {
 		switch b.Op {
 		case builtin.Tagged:
@@ -389,9 +399,9 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.F
 			if kind == resultKind && b.Tag == 1 {
 				payload = want.errType
 			}
-			return taggedValue(want, int(b.Tag), c.unmarkedArgument(args[0], payload, true))
+			return taggedValue(want, int(b.Tag), first(payload, true))
 		case builtin.OptionOr:
-			o := c.unmarkedArgument(args[0], c.tagged(name.Position, want.elem, nil), true)
+			o := first(c.tagged(name.Position, want.elem, nil), true)
 			e := c.unmarkedArgument(args[1], want.errType, true)
 			if !o.known() || !e.known() {
 				return invalid()
@@ -403,7 +413,7 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.F
 	}
 	var elem *checkedType
 	if b.Op == builtin.OptionOr {
-		o := c.unmarkedArgument(args[0], nil, false)
+		o := first(nil, false)
 		if o.known() && o.typ.kind != optionKind {
 			c.error(anchor(args[0].Value), "E4001", "expected an Option", "")
 		} else if c.checkCopy(args[0].Value, o, nil).known() {
@@ -411,11 +421,16 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.F
 		}
 	}
 	arg := args[len(args)-1]
-	x := c.unmarkedArgument(arg, nil, false)
+	var x expression
+	if b.Option {
+		x = first(nil, false)
+	} else {
+		x = c.unmarkedArgument(arg, nil, false)
+	}
 	if !x.known() {
 		return invalid()
 	}
-	if !x.typ.valueOrUnknown() {
+	if !x.typ.valueOrUnknown() && !(b.Option && x.typ.kind == resourceKind) {
 		c.error(name.Position, "E4020", "payload must have a value type", "")
 		return invalid()
 	}

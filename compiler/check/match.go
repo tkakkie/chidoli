@@ -59,7 +59,7 @@ func (c *checker) match(n *ast.Match) {
 		if arm.Binding.Text != "" {
 			c.declareLocal(&arm.Binding, payload, nil)
 		}
-		c.body.arms[arm.Body] = matchArm{tag: tag, payload: payload}
+		c.body.arms[arm.Body] = matchArm{name: &arm.Binding, tag: tag, payload: payload}
 		c.block(arm.Body)
 		c.leaveScope(mark)
 	}
@@ -79,7 +79,7 @@ func (c *checker) match(n *ast.Match) {
 func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union) (*checkedType, int, bool) {
 	name := p.Case.Text
 	help := ""
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind parameterKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind
 	switch t.kind {
 	case unionKind:
 		tag, ok := t.caseByName[name]

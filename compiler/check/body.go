@@ -31,7 +31,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 			c.locals[param.Name.Text] = &local{
 				name: &param.Name,
 				typ:  c.body.types[param.Type].valueContext(), mutable: param.Mode.Kind == "mut",
-				indirect: param.Mode.Kind != "",
+				indirect: param.Mode.Kind == "ref" || param.Mode.Kind == "mut",
 			}
 		}
 		c.result = c.body.types[fn.Result].valueContext()
@@ -53,7 +53,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 }
 
 func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast.Binding) {
-	if c.locals[name.Text] != nil || c.lookup(*name) != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
+	if c.locals[name.Text] != nil || c.names[keyFor(*name)] != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		if !predeclared(name.Text) {
 			c.naming(*name, false)
@@ -77,9 +77,11 @@ func (c *checker) leaveScope(mark int) {
 }
 
 func (c *checker) block(block *ast.Block) {
+	c.finishStatement()
 	mark := len(c.localNames)
 	for _, stmt := range block.Stmts {
 		c.statement(stmt)
+		c.finishStatement()
 	}
 	c.leaveScope(mark)
 }
@@ -104,9 +106,11 @@ func (c *checker) statement(stmt ast.Stmt) {
 		} else if t == nil {
 			c.error(n.Name.Position, "E4009", "cannot determine type of local", "")
 			t = unknown
+		} else if t.owns() {
+			c.error(n.Name.Position, "E4022", "resource requires an initializer", "")
 		} else if t.view() || t.managed() {
 			var help string
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind parameterKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind
 			switch t.kind {
 			case mapKind:
 				help = "Write `var m: Map[K, V] = alloc_map(mut a, n)`."
@@ -350,7 +354,7 @@ func (c *checker) assignment(n *ast.Assign) {
 	case "=":
 		c.useValue(n.Value, want)
 	case "<<=", ">>=":
-		c.shiftAmount(n.Op, n.Value)
+		c.shiftAmount(n.Op.Position, n.Value)
 		c.shiftLeft(n.Op, left)
 	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
 		op := n.BinaryOp()
@@ -365,17 +369,18 @@ func (c *checker) assignment(n *ast.Assign) {
 	c.planAssignment(n, left)
 }
 
-func (c *checker) shiftAmount(op lexer.Token, node ast.Expr) expression {
+func (c *checker) shiftAmount(at lexer.Position, node ast.Expr) expression {
 	e := c.defaultExpr(node, primitives["u32"])
 	if e.known() && (!e.typ.integer() || !e.typ.unsigned) {
-		return c.badOperator(op, "E4015")
+		c.error(at, "E4015", "shift amount must be unsigned", "")
+		return invalid()
 	}
 	return e
 }
 
 func (c *checker) shiftLeft(op lexer.Token, e expression) expression {
 	if e.known() && !e.typ.underlying().integer() {
-		return c.badOperator(op, "E4002", e)
+		return c.badOperator(op, e)
 	}
 	return e
 }

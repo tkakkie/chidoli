@@ -63,7 +63,7 @@ func (c *checker) declareGeneric(decl ast.Decl, name lexer.Token, syntax ast.Gen
 	for i, name := range syntax.TypeParams {
 		t := &checkedType{kind: parameterKind, parameter: i, open: true, storesParam: true, interned: true}
 		g.params = append(g.params, t)
-		if predeclared(name.Text) || c.lookup(name) != nil || g.names[name.Text] != nil {
+		if predeclared(name.Text) || c.names[keyFor(name)] != nil || g.names[name.Text] != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 			continue
 		}
@@ -79,7 +79,7 @@ func (c *checker) typeParameter(name string) *checkedType {
 	return nil
 }
 
-func (c *checker) typeArity(name lexer.Token) {
+func (c *checker) typeArity(name ast.Reference) {
 	c.error(name.Position, "E4032", "wrong number of type arguments", "")
 }
 

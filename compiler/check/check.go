@@ -27,6 +27,7 @@ type checkedType struct {
 	length        int64 // -1 means unknown
 	columns       bool  // Column representation of an array or slice.
 	record        *ast.Struct
+	resource      *ast.Resource
 	distinct      *ast.Distinct
 	poolStruct    bool
 	vectorWidth   int
@@ -72,6 +73,7 @@ const (
 	handleKind
 	arenaKind
 	unionKind
+	resourceKind
 	distinctKind
 	optionKind
 	resultKind
@@ -94,19 +96,23 @@ func (t *checkedType) view() bool {
 	switch t.kind {
 	case stringKind, sliceKind, listKind, mapKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
 		return false
 	default:
 		panic("unexpected type kind")
 	}
 }
 
+func (t *checkedType) owns() bool {
+	return t != nil && (t.kind == resourceKind || (t.kind == optionKind || t.kind == resultKind) && t.elem.kind == resourceKind)
+}
+
 func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct }
 
 func (t *checkedType) valueOrUnknown() bool {
 	switch t.kind {
-	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, distinctKind, optionKind, resultKind, handleKind, parameterKind:
-		return !t.poolStruct
+	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, handleKind, parameterKind:
+		return !t.poolStruct && !t.owns()
 	case stringKind, sliceKind, listKind, arenaKind, poolKind, mapKind:
 		return false
 	default:
@@ -118,7 +124,7 @@ func (t *checkedType) indexable() bool {
 	switch t.kind {
 	case arrayKind, stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind, mapKind, parameterKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, mapKind, parameterKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -204,6 +210,9 @@ func boolNumber(b bool) int {
 }
 
 type checker struct {
+	transfers
+	shortCircuit bool
+	hasResources bool
 	Program
 	syntax        *ast.Program
 	body          *Body
@@ -309,12 +318,14 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 					}
 				}
 			}
-		case *ast.Import, *ast.Distinct: // Resolved during declaration.
+		case *ast.Import, *ast.Resource, *ast.Distinct: // Resolved during declaration.
 		case *ast.Extern:
 			for _, p := range d.Params {
-				c.resolveIn(p.Type, externalType)
+				c.external(p.Type, p.Mode.Kind, false)
 			}
-			c.resolveIn(d.Result, externalType)
+			if d.Result != nil {
+				c.external(d.Result, "", true)
+			}
 		case *ast.Binding:
 			g := c.typeGlobal(d)
 			previous := total
@@ -344,7 +355,7 @@ func (c *checker) prepare(order []ast.Decl) {
 	for _, decl := range order {
 		c.prepareStep++
 		c.current = decl
-		// exhaustiveness: omit *Function *Distinct *Extern *Import
+		// exhaustiveness: omit *Function *Resource *Distinct *Extern *Import
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
 			t := c.records[d]
@@ -435,6 +446,10 @@ func (c *checker) declare(program *ast.Program) {
 		case *ast.Union:
 			name = d.Name
 			c.records[d] = &checkedType{kind: unionKind, union: d, caseByName: make(map[string]int)}
+		case *ast.Resource:
+			c.hasResources = true
+			name = d.Name
+			c.records[d] = &checkedType{kind: resourceKind, resource: d, size: 8, align: 8}
 		case *ast.Distinct:
 			name = d.Name
 		case *ast.Extern:
@@ -477,7 +492,7 @@ func (c *checker) declare(program *ast.Program) {
 			t.private = !program.Public[decl]
 		}
 		reserved := predeclared(name.Text)
-		if reserved || c.lookup(name) != nil {
+		if reserved || c.names[keyFor(name)] != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		} else {
 			c.names[keyFor(name)] = decl
@@ -533,7 +548,7 @@ func (c *checker) declare(program *ast.Program) {
 			if len(d.Fields) == 0 {
 				c.error(d.Name.Position, "E4013", "struct has no fields", "")
 			}
-		case *ast.Binding, *ast.Import:
+		case *ast.Resource, *ast.Binding, *ast.Import:
 		default:
 			panic("unexpected declaration")
 		}
@@ -549,7 +564,7 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 		m := &members[i]
 		name := m.Name.Text
 		_, duplicate := seen[name]
-		if duplicate || record == nil && (c.lookup(m.Name) != nil || predeclared(name) || c.typeParameter(name) != nil) {
+		if duplicate || record == nil && (c.names[keyFor(m.Name)] != nil || predeclared(name) || c.typeParameter(name) != nil) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
 			seen[name] = len(c.fields[record])
@@ -609,9 +624,68 @@ const (
 	resultType
 	distinctBase
 	externalType
+	externalArgument
+	moveParam
+	payloadType
 	columnElementType
 	mapKeyType
 )
+
+func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
+	if _, named := node.(*ast.NamedType); mode == "" && (named || !c.hasResources) {
+		c.resolveIn(node, externalType)
+		return
+	}
+	t := c.resolveIn(node, externalArgument)
+	if t == unknown {
+		return
+	}
+	allowed := false
+	help := "A C function takes and returns only numbers and `bool`."
+	switch mode {
+	case "":
+		allowed = result && t.kind == optionKind && t.owns()
+	case "move":
+		allowed = t.kind == resourceKind
+		help = ""
+	case "ref", "mut":
+		scalar := t
+		if t.kind == sliceKind && !t.columns {
+			scalar = t.elem
+		}
+		allowed = t.kind == resourceKind || scalar.numeric() || mode == "ref" && (t.kind == stringKind || scalar.kind == boolKind)
+		help = ""
+	default:
+		panic("unexpected C mode")
+	}
+	if !allowed {
+		base := t
+		for base.array() || base.kind == sliceKind {
+			base = base.elem
+		}
+		if mode != "" && (t.kind == listKind || t.kind == mapKind || t.kind == poolKind || t.kind == arenaKind) {
+			help = "C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`."
+		} else if mode == "mut" && (base.underlying().kind == boolKind || base.kind == unionKind || base.kind == optionKind || base.kind == resultKind || base.kind == handleKind) {
+			help = "C could write bytes that are no value. Pass numbers and convert them."
+		}
+		message := "expected a primitive type"
+		if mode != "" || t.owns() {
+			message = "invalid C function type"
+		}
+		if t.owns() && mode == "" {
+			help = ""
+		}
+		c.error(node.Position(), "E4020", message, help)
+		c.types[node] = unknown
+	} else if t.owns() && (result || mode == "move") {
+		if result {
+			t = t.elem
+		}
+		if t.resource.Name.File != node.Position().File {
+			c.error(node.Position(), "E4035", "C must take or give a resource in its declaring module", "")
+		}
+	}
+}
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
 	switch p.Mode.Kind {
@@ -621,6 +695,8 @@ func (c *checker) resolveParam(p ast.Member) *checkedType {
 		return c.resolveIn(p.Type, refParam)
 	case "mut":
 		return c.resolveIn(p.Type, mutParam)
+	case "move":
+		return c.resolveIn(p.Type, moveParam)
 	default:
 		panic("unexpected parameter mode")
 	}
@@ -628,6 +704,13 @@ func (c *checker) resolveParam(p ast.Member) *checkedType {
 
 func (c *checker) resolve(node ast.Type) *checkedType {
 	return c.resolveIn(node, valueTypeOnly).valueContext()
+}
+
+func (c *checker) resolvePayload(node ast.Type) *checkedType {
+	if _, named := node.(*ast.NamedType); named {
+		return c.resolveIn(node, payloadType)
+	}
+	return c.resolve(node)
 }
 
 func (c *checker) resolveField(node ast.Type) *checkedType {
@@ -754,6 +837,11 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		help := ""
 		if position == externalType {
 			help = "A C function takes and returns only numbers and `bool`."
+			if n, ok := node.(*ast.NamedType); ok {
+				if _, resource := c.lookup(n.Name).(*ast.Resource); resource && node == c.current.(*ast.Extern).Result {
+					help = "Opening can fail: write `Option[R]`. A null pointer of C is `None`."
+				}
+			}
 		}
 		c.error(node.Position(), "E4020", "expected a primitive type", help)
 		return unknown
@@ -808,9 +896,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		case ast.MapName:
 			t = c.mapType(n, position)
 		case ast.OptionName:
-			t = c.tagged(n.Position(), c.resolve(elem), nil)
+			t = c.tagged(n.Position(), c.resolvePayload(elem), nil)
 		case ast.ResultName:
-			t = c.tagged(n.Position(), c.resolve(elem), c.resolve(n.Args[1]))
+			t = c.tagged(n.Position(), c.resolvePayload(elem), c.resolve(n.Args[1]))
 		case ast.HandleName:
 			t = c.handle(c.resolve(elem))
 		case ast.PoolName:
@@ -821,8 +909,15 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	default:
 		panic("unexpected type syntax")
 	}
-	if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
-		allowed := (t.view() || t.managed()) && (position == localType || position == refParam) ||
+	if t.owns() && position != mapKeyType || position == moveParam && t != unknown {
+		allowed := position == externalArgument || position == localType || position == resultType || position == payloadType && t.kind == resourceKind ||
+			c.generics[c.current] == nil && t.owns() && (position == moveParam || (position == refParam || position == mutParam) && t.kind == resourceKind)
+		if !allowed {
+			c.error(node.Position(), "E4020", "type is not allowed here", "")
+			t = unknown
+		}
+	} else if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
+		allowed := position == externalArgument || (t.view() || t.managed()) && (position == localType || position == refParam) ||
 			position == fieldType && t.kind == poolKind ||
 			position == mutParam && t.kind != stringKind
 		if !allowed {
@@ -920,7 +1015,7 @@ func (c *checker) checkLength(node ast.Expr) int64 {
 	return -1
 }
 
-func (c *checker) wrongName(name lexer.Token) {
+func (c *checker) wrongName(name ast.Reference) {
 	if c.hidden(name) {
 		return
 	}

@@ -5,7 +5,30 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 )
+
+func TestTokenSize(t *testing.T) {
+	type positionLayout struct {
+		line, column int32
+		file         uint16
+	}
+	// Token padding can hide growth of Position.
+	if size, maxSize := unsafe.Sizeof(Position{}), unsafe.Sizeof(positionLayout{}); size > maxSize {
+		t.Errorf("Position is %d bytes, want at most %d", size, maxSize)
+	}
+
+	// A token holds two strings, a position and a byte slice.
+	const maxSize = unsafe.Sizeof(struct {
+		kind  string
+		text  string
+		at    positionLayout
+		value []byte
+	}{})
+	if size := unsafe.Sizeof(Token{}); size > maxSize {
+		t.Errorf("Token is %d bytes, want at most %d", size, maxSize)
+	}
+}
 
 func TestModuleTokenBudgetPrecedesLexicalErrors(t *testing.T) {
 	const file = 7
@@ -78,32 +101,32 @@ func TestTokens(t *testing.T) {
 func TestTerminators(t *testing.T) {
 	const source = "\r\n// only comment\r\na + // keep going\r\n  b // é\ufeff\r\n\t\n(\ntrue\nfalse\n)\n1\n0.5\nbreak\ncontinue\nreturn\n]\n}"
 	want := []Token{
-		{Identifier, "a", Position{Line: 3, Column: 1}, nil, ""},
-		{"+", "+", Position{Line: 3, Column: 3}, nil, ""},
-		{Identifier, "b", Position{Line: 4, Column: 3}, nil, ""},
-		{NL, "", Position{Line: 4, Column: 13}, nil, ""},
-		{"(", "(", Position{Line: 6, Column: 1}, nil, ""},
-		{"true", "true", Position{Line: 7, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 7, Column: 5}, nil, ""},
-		{"false", "false", Position{Line: 8, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 8, Column: 6}, nil, ""},
-		{")", ")", Position{Line: 9, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 9, Column: 2}, nil, ""},
-		{Integer, "1", Position{Line: 10, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 10, Column: 2}, nil, ""},
-		{Float, "0.5", Position{Line: 11, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 11, Column: 4}, nil, ""},
-		{"break", "break", Position{Line: 12, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 12, Column: 6}, nil, ""},
-		{"continue", "continue", Position{Line: 13, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 13, Column: 9}, nil, ""},
-		{"return", "return", Position{Line: 14, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 14, Column: 7}, nil, ""},
-		{"]", "]", Position{Line: 15, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 15, Column: 2}, nil, ""},
-		{"}", "}", Position{Line: 16, Column: 1}, nil, ""},
-		{NL, "", Position{Line: 16, Column: 2}, nil, ""},
-		{EOF, "", Position{Line: 16, Column: 2}, nil, ""},
+		{Identifier, "a", Position{Line: 3, Column: 1}, nil},
+		{"+", "+", Position{Line: 3, Column: 3}, nil},
+		{Identifier, "b", Position{Line: 4, Column: 3}, nil},
+		{NL, "", Position{Line: 4, Column: 13}, nil},
+		{"(", "(", Position{Line: 6, Column: 1}, nil},
+		{"true", "true", Position{Line: 7, Column: 1}, nil},
+		{NL, "", Position{Line: 7, Column: 5}, nil},
+		{"false", "false", Position{Line: 8, Column: 1}, nil},
+		{NL, "", Position{Line: 8, Column: 6}, nil},
+		{")", ")", Position{Line: 9, Column: 1}, nil},
+		{NL, "", Position{Line: 9, Column: 2}, nil},
+		{Integer, "1", Position{Line: 10, Column: 1}, nil},
+		{NL, "", Position{Line: 10, Column: 2}, nil},
+		{Float, "0.5", Position{Line: 11, Column: 1}, nil},
+		{NL, "", Position{Line: 11, Column: 4}, nil},
+		{"break", "break", Position{Line: 12, Column: 1}, nil},
+		{NL, "", Position{Line: 12, Column: 6}, nil},
+		{"continue", "continue", Position{Line: 13, Column: 1}, nil},
+		{NL, "", Position{Line: 13, Column: 9}, nil},
+		{"return", "return", Position{Line: 14, Column: 1}, nil},
+		{NL, "", Position{Line: 14, Column: 7}, nil},
+		{"]", "]", Position{Line: 15, Column: 1}, nil},
+		{NL, "", Position{Line: 15, Column: 2}, nil},
+		{"}", "}", Position{Line: 16, Column: 1}, nil},
+		{NL, "", Position{Line: 16, Column: 2}, nil},
+		{EOF, "", Position{Line: 16, Column: 2}, nil},
 	}
 	got, err := Scan([]byte(source))
 	if err != nil {
@@ -117,19 +140,19 @@ func TestTerminators(t *testing.T) {
 func TestQuestionMark(t *testing.T) {
 	const source = "a? & b? // end of statement\r\nlet x = c?"
 	want := []Token{
-		{Identifier, "a", Position{Line: 1, Column: 1}, nil, ""},
-		{"?", "?", Position{Line: 1, Column: 2}, nil, ""},
-		{"&", "&", Position{Line: 1, Column: 4}, nil, ""},
-		{Identifier, "b", Position{Line: 1, Column: 6}, nil, ""},
-		{"?", "?", Position{Line: 1, Column: 7}, nil, ""},
-		{NL, "", Position{Line: 1, Column: 28}, nil, ""},
-		{"let", "let", Position{Line: 2, Column: 1}, nil, ""},
-		{Identifier, "x", Position{Line: 2, Column: 5}, nil, ""},
-		{"=", "=", Position{Line: 2, Column: 7}, nil, ""},
-		{Identifier, "c", Position{Line: 2, Column: 9}, nil, ""},
-		{"?", "?", Position{Line: 2, Column: 10}, nil, ""},
-		{NL, "", Position{Line: 2, Column: 11}, nil, ""},
-		{EOF, "", Position{Line: 2, Column: 11}, nil, ""},
+		{Identifier, "a", Position{Line: 1, Column: 1}, nil},
+		{"?", "?", Position{Line: 1, Column: 2}, nil},
+		{"&", "&", Position{Line: 1, Column: 4}, nil},
+		{Identifier, "b", Position{Line: 1, Column: 6}, nil},
+		{"?", "?", Position{Line: 1, Column: 7}, nil},
+		{NL, "", Position{Line: 1, Column: 28}, nil},
+		{"let", "let", Position{Line: 2, Column: 1}, nil},
+		{Identifier, "x", Position{Line: 2, Column: 5}, nil},
+		{"=", "=", Position{Line: 2, Column: 7}, nil},
+		{Identifier, "c", Position{Line: 2, Column: 9}, nil},
+		{"?", "?", Position{Line: 2, Column: 10}, nil},
+		{NL, "", Position{Line: 2, Column: 11}, nil},
+		{EOF, "", Position{Line: 2, Column: 11}, nil},
 	}
 	got, diagnostic := Scan([]byte(source))
 	if diagnostic != nil || !reflect.DeepEqual(got, want) {

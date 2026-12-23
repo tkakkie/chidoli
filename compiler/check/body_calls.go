@@ -94,6 +94,8 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 			var arg expression
 			if param.Mode.Kind == "" {
 				arg = c.unmarkedArgument(node, want, true)
+			} else if param.Mode.Kind == "move" {
+				arg = c.moveArgument(node, want)
 			} else {
 				arg = c.borrowArgument(node, want, want, param.Mode.Kind == "mut", false)
 			}
@@ -156,7 +158,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		}
 		cond := c.builtinArgument(n, entry, 0, primitives["bool"], false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
-		if want == nil && a.known() && b.known() && (a.typ.view() || a.typ.managed()) {
+		if want == nil && a.known() && b.known() && (a.typ.view() || a.typ.managed() || a.typ.owns()) {
 			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
 			return invalid()
 		}
@@ -183,7 +185,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		a := c.builtinArgument(n, entry, 0, want, false)
 		b := invalid()
 		if c.argumentMode(n.Args[1], false) {
-			b = c.shiftAmount(n.Callee, n.Args[1].Value)
+			b = c.shiftAmount(n.Callee.Position, n.Args[1].Value)
 		}
 		a = c.integerArgument(n.Args[0].Value, a)
 		if a.known() && b.known() {

@@ -76,7 +76,7 @@ fn step[T](
         P[P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
         P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]]]]]],
 ) -> Q[T] {
-    return Q{n: 0}
+    return zeroed()
 }
 
 fn before() {
