@@ -511,11 +511,11 @@ func (g *generator) emitType(t check.Type) {
 	case check.UnionKind, check.OptionKind, check.ResultKind:
 		g.emitTaggedType(t, name)
 	case check.PoolKind:
-		macro := "CHD_DEFINE_POOL"
-		if g.nativeArray(t.Elem()) {
-			macro = "CHD_DEFINE_ARRAY_POOL"
+		if wrapper := g.arrayWrapper(t.Elem()); wrapper != "" {
+			fmt.Fprintf(&g.types, "CHD_DEFINE_ARRAY_POOL(%s, %s, %s)\n", name, g.elementType(t.Elem()), wrapper)
+		} else {
+			fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.elementType(t.Elem()))
 		}
-		fmt.Fprintf(&g.types, "%s(%s, %s)\n", macro, name, g.elementType(t.Elem()))
 	case check.MapKind:
 		g.emitMapType(t, name)
 	case check.SliceKind, check.ListKind:

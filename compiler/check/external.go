@@ -10,8 +10,19 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	if t == unknown {
 		// A known declaration in this position rules out a primitive even
 		// when a diagnostic in the declaration hides its type.
-		if n, ok := node.(*ast.NamedType); ok && mode == "" && c.hidden(n.Name) {
-			if decl := c.lookup(n.Name); decl != nil {
+		if mode == "" {
+			var name ast.Reference
+			switch n := node.(type) {
+			case *ast.NamedType:
+				name = n.Name
+			case *ast.AppliedType:
+				name = n.Name
+			case *ast.ArrayType, *ast.SliceType:
+				return
+			default:
+				panic("unexpected external type syntax")
+			}
+			if decl := c.lookup(name); decl != nil && c.hidden(name) {
 				c.error(node.Position(), "E4020", "invalid C function type", externalHelp(c.records[decl], mode, result, false))
 			}
 		}
@@ -31,7 +42,11 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 		shape := c.externalShape(value)
 		badBits = shape.badBits
 		allowed = t.kind == resourceKind || mode == "ref" && t.kind == stringKind ||
-			!t.columns && shape.valid && (mode == "ref" || !badBits)
+			!t.columns && shape.status == cValueValid && (mode == "ref" || !badBits)
+		if shape.status == cValueUnknown && !t.columns && (mode == "ref" || !badBits) {
+			c.types[node] = unknown
+			return
+		}
 	default:
 		panic("unexpected C mode")
 	}
@@ -49,53 +64,74 @@ func (c *checker) external(node ast.Type, mode lexer.Kind, result bool) {
 	}
 }
 
+type cValueStatus uint8
+
+// Order by how decisively a part rules out a C value with bool.
+const (
+	cValueValid cValueStatus = iota
+	cValueUnknown
+	cValueInvalid
+)
+
 type cValueShape struct {
-	valid   bool // A C value with bool.
+	status  cValueStatus
 	badBits bool // C could write a representation that is not a value.
 }
 
 func (c *checker) externalShape(t *checkedType) cValueShape {
 	if t == nil {
-		return cValueShape{}
+		return cValueShape{status: cValueUnknown}
 	}
 	t = t.underlying()
 	// exhaustiveness: omit distinctKind
 	switch t.kind {
 	case integerKind, floatKind:
-		return cValueShape{valid: true}
+		return cValueShape{}
 	case boolKind:
-		return cValueShape{valid: true, badBits: true}
-	case unionKind, optionKind, resultKind, handleKind:
 		return cValueShape{badBits: true}
+	case unionKind, optionKind, resultKind, handleKind:
+		return cValueShape{status: cValueInvalid, badBits: true}
 	case arrayKind, structKind:
+		if t.kind == structKind && (c.cyclic[t.record] || len(c.fields[t.record]) == 0 ||
+			t.layoutError != "" || t.generic != nil && t.size == 0) {
+			return cValueShape{status: cValueUnknown}
+		}
 		if shape, ok := c.externalShapes[t]; ok {
 			return shape
 		}
 		if c.externalShapes == nil {
 			c.externalShapes = make(map[*checkedType]cValueShape)
 		}
-		c.externalShapes[t] = cValueShape{} // An erroneous recursive type is invalid.
+		c.externalShapes[t] = cValueShape{status: cValueUnknown}
 		var shape cValueShape
 		if t.array() {
 			shape = c.externalShape(t.elem)
-			shape.valid = shape.valid && !t.columns && t.length > 0
+			switch {
+			case t.columns || t.length == 0:
+				shape.status = cValueInvalid
+			case t.length < 0:
+				shape.status = max(shape.status, cValueUnknown)
+			}
 		} else {
-			fields := c.fields[t.record]
-			shape.valid = t.generic == nil && len(fields) > 0
-			for i, field := range fields {
+			if t.generic != nil {
+				shape.status = cValueInvalid
+			}
+			for i, field := range c.fields[t.record] {
 				ft := c.types[field.Type]
-				if t.generic != nil && i < len(t.generic.members) {
-					ft = t.generic.members[i]
+				if t.generic != nil {
+					ft = c.fieldType(t, i)
 				}
 				part := c.externalShape(ft)
-				shape.valid = shape.valid && part.valid
+				shape.status = max(shape.status, part.status)
 				shape.badBits = shape.badBits || part.badBits
 			}
 		}
 		c.externalShapes[t] = shape
 		return shape
-	case unknownKind, parameterKind, stringKind, sliceKind, listKind, mapKind, poolKind, arenaKind, resourceKind:
-		return cValueShape{}
+	case unknownKind, parameterKind:
+		return cValueShape{status: cValueUnknown}
+	case stringKind, sliceKind, listKind, mapKind, poolKind, arenaKind, resourceKind:
+		return cValueShape{status: cValueInvalid}
 	default:
 		panic("unexpected C value kind")
 	}

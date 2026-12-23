@@ -30,22 +30,23 @@ static bool chd_float_leaf(const chd_value_layout *type) {
     return type->scalar == CHD_HEX_f32 || type->scalar == CHD_HEX_f64;
 }
 
-typedef void (*chd_leaf)(const unsigned char *, const chd_value_layout *);
+typedef void (*chd_leaf)(const void *, size_t, const chd_value_layout *);
 
-static void chd_walk_value(const unsigned char *p, const chd_value_layout *type, chd_leaf visit) {
+static void chd_walk_value(const void *data, size_t offset, const chd_value_layout *type, chd_leaf visit) {
     if (type->element) {
         for (size_t i = 0; i < type->count; ++i)
-            chd_walk_value(p + i * type->element->size, type->element, visit);
+            chd_walk_value(data, offset + i * type->element->size, type->element, visit);
     } else if (type->fields) {
         for (size_t i = 0; i < type->count; ++i)
-            chd_walk_value(p + type->fields[i].offset, type->fields[i].type, visit);
+            chd_walk_value(data, offset + type->fields[i].offset, type->fields[i].type, visit);
     } else {
-        visit(p, type);
+        visit(data, offset, type);
     }
 }
 
-static void chd_put_leaf(const unsigned char *v, const chd_value_layout *type) {
+static void chd_put_leaf(const void *data, size_t offset, const chd_value_layout *type) {
     static const char hex[] = "0123456789abcdef";
+    const unsigned char *v = (const unsigned char *)data + offset;
     unsigned char boolean;
     if (type->scalar == CHD_HEX_bool) {
         boolean = *(const bool *)v;
@@ -61,5 +62,5 @@ static void chd_put_leaf(const unsigned char *v, const chd_value_layout *type) {
 }
 
 static void chd_put_value(const void *p, const chd_value_layout *type) {
-    chd_walk_value(p, type, chd_put_leaf);
+    chd_walk_value(p, 0, type, chd_put_leaf);
 }

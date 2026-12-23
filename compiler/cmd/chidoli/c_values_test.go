@@ -3,7 +3,68 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/check"
 )
+
+func TestCValuesUnknownAcrossModules(t *testing.T) {
+	const source = `import a
+
+extern "read" fn read(x: ref a.S)
+
+extern "write" fn write(x: mut []a.S)
+
+extern "write_array" fn write_array(x: mut [2]a.S)
+
+fn main() {}
+`
+	for _, tc := range []struct{ name, declarations, field, code string }{
+		{"recursive", "pub struct T {\n    a: T\n}\n", "T", "E4011"},
+		{"empty", "pub struct T {}\n", "T", "E4013"},
+		{"oversized", "pub struct T {\n    a: [16777216]u8\n    b: u8\n}\n", "T", "E4012"},
+		{"duplicate", "pub struct T {\n    a: f32\n}\npub struct T {\n    a: f32\n}\n", "T", "E3002"},
+		{"generic", "pub struct P[T] {\n    a: Nope\n}\n", "P[f32]", "E3001"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			module := tc.declarations + "\npub struct S {\n    a: " + tc.field + "\n}\n"
+			path := writeModules(t, map[string]string{"main": source, "a": module})
+			p, d, err := loadProgram(path, []byte(source), nil)
+			if err != nil || d != nil {
+				t.Fatalf("load: %v, %v", d, err)
+			}
+			_, diagnostic := check.AnalyzeForTranslation(p.tree)
+			if diagnostic == nil || diagnostic.Code != tc.code || len(diagnostic.Rest) != 0 ||
+				!strings.Contains(diagnostic.Format(path), "/a.chi:") {
+				t.Fatalf("want only %s from a.chi, got %+v", tc.code, diagnostic)
+			}
+		})
+	}
+}
+
+func TestCValuesDoubtfulAppliedNameAcrossModules(t *testing.T) {
+	const source = `import a
+
+extern "send" fn send(x: a.P[i32])
+
+extern "read" fn read() -> a.P[i32]
+
+fn main() {}
+`
+	path := writeModules(t, map[string]string{
+		"main": source,
+		"a":    "pub struct P[T] {\n    a: Nope\n}\n",
+	})
+	p, d, err := loadProgram(path, []byte(source), nil)
+	if err != nil || d != nil {
+		t.Fatalf("load: %v, %v", d, err)
+	}
+	_, diagnostic := check.AnalyzeForTranslation(p.tree)
+	if diagnostic == nil || diagnostic.Code != "E4020" || diagnostic.Line != 3 || len(diagnostic.Rest) != 2 ||
+		diagnostic.Rest[0].Code != "E4020" || diagnostic.Rest[0].Line != 5 ||
+		diagnostic.Rest[1].Code != "E3001" || diagnostic.Rest[1].File == diagnostic.File {
+		t.Fatalf("want E4020 on both external types and E3001 in a.chi, got %+v", diagnostic)
+	}
+}
 
 // 27.1–27.5. The C file uses the header types directly, including arrays
 // under both pointers and fields. The record skips the padding after st_mtime.

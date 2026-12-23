@@ -135,10 +135,11 @@ func (g *generator) runtime() (string, string) {
 		if g.nativePool {
 			_, macro, _ := strings.Cut(cPool, "#define CHD_DEFINE_POOL")
 			pools += "#define CHD_DEFINE_ARRAY_POOL" + strings.NewReplacer(
-				"p->rows[p->len++] = *value;", "__builtin_memcpy(&p->rows[p->len++], value, sizeof(T));",
-				"*out = p->rows[row];", "__builtin_memcpy(out, &p->rows[row], sizeof(T));",
-				"p->rows[row] = *value;", "__builtin_memcpy(&p->rows[row], value, sizeof(T));",
-				"p->rows[row] = p->rows[last];", "__builtin_memcpy(&p->rows[row], &p->rows[last], sizeof(T));",
+				"(P, T)", "(P, T, W)",
+				"p->rows[p->len++] = *value;", "*(W *)&p->rows[p->len++] = *(const W *)value;",
+				"*out = p->rows[row];", "*(W *)out = *(const W *)&p->rows[row];",
+				"p->rows[row] = *value;", "*(W *)&p->rows[row] = *(const W *)value;",
+				"p->rows[row] = p->rows[last];", "*(W *)&p->rows[row] = *(const W *)&p->rows[last];",
 			).Replace(macro)
 		}
 	}

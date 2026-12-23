@@ -14,7 +14,7 @@ type cPlace struct {
 	index      string
 	rowMember  string // Empty for pool rows.
 	rowCast    string // Array wrapper type, when rows are C arrays.
-	native     bool   // A C array, as opposed to its by-value wrapper.
+	wrapper    string // The by-value wrapper type of a native C array.
 }
 
 func cLvalue(designator string) cPlace {
@@ -22,9 +22,7 @@ func cLvalue(designator string) cPlace {
 }
 
 func (g *generator) elementPlace(designator string, t check.Type) cPlace {
-	p := cLvalue(designator)
-	p.native = g.nativeArray(t)
-	return p
+	return cPlace{kind: check.OrdinaryPlace, designator: designator, wrapper: g.arrayWrapper(t)}
 }
 
 func (p cPlace) lvalue() string {
@@ -49,22 +47,24 @@ func (p cPlace) member(name string) cPlace {
 }
 
 func (p cPlace) array() cPlace {
-	if p.native {
+	if p.wrapper != "" {
 		return p
 	}
 	return p.member("e")
 }
 
 func (p cPlace) copyFrom(src cPlace) string {
-	if p.native || src.native {
-		to, from := p.array(), src.array()
-		return "__builtin_memmove(" + to.address() + ", " + from.address() + ", sizeof " + to.lvalue() + ");"
+	if p.wrapper != "" {
+		p = cLvalue("(*(" + p.wrapper + " *)" + p.address() + ")")
+	}
+	if src.wrapper != "" {
+		src = cLvalue("(*(const " + src.wrapper + " *)" + src.address() + ")")
 	}
 	return p.store(src.load())
 }
 
 func (g *generator) loadPlace(at lexer.Position, t check.Type, place cPlace) string {
-	if !place.native {
+	if place.wrapper == "" {
 		return g.storage(at, t, place.load())
 	}
 	value := g.storage(at, t, "")

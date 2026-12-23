@@ -334,7 +334,7 @@ descend:
 			case checker.ArrayKind:
 				designator.Reset()
 				fmt.Fprintf(&designator, "(int64_t)%d", base.Length())
-				place.native = false
+				place.wrapper = ""
 			case checker.StringKind, checker.SliceKind, checker.ListKind:
 				if baseInfo.Place == checker.RowsPlace {
 					_, length := place.rowsView()
@@ -351,7 +351,7 @@ descend:
 					designator.WriteString(".")
 					name, _ := g.program.Field(base, info.Member)
 					designator.WriteString(g.fieldName(base, name))
-					place.native = g.nativeArray(info.Type)
+					place.wrapper = g.arrayWrapper(info.Type)
 				}
 			default:
 				panic("unexpected field receiver type")
@@ -364,7 +364,7 @@ descend:
 				columnCalls = calls != g.calls
 			} else {
 				pin = calls != g.calls || address != ""
-				place.native = g.nativeArray(g.body.Expression(n).Type)
+				place.wrapper = g.arrayWrapper(g.body.Expression(n).Type)
 			}
 		default:
 			panic("unexpected postfix syntax")
@@ -437,7 +437,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 	switch base.Kind() {
 	case checker.ArrayKind:
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
-		if place.native {
+		if place.wrapper != "" {
 			elements = "["
 		}
 	case checker.StringKind, checker.SliceKind, checker.ListKind:

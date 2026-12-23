@@ -200,6 +200,13 @@ func (g *generator) nativeArray(t check.Type) bool {
 	return g.abi.seen != nil && arrayStorage(t)
 }
 
+func (g *generator) arrayWrapper(t check.Type) string {
+	if g.nativeArray(t) {
+		return g.cType(t)
+	}
+	return ""
+}
+
 // elementType names the storage type of a field or a sequence element.
 func (g *generator) elementType(t check.Type) string {
 	name := g.typeNames[t]

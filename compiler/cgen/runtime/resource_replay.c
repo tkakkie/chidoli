@@ -25,19 +25,21 @@ static void chd_rewind_outputs(void) {
     if (fsetpos(chd_record, &chd_outputs) != 0) _Exit(103);
 }
 
-static void chd_restore_leaf(const unsigned char *p, const chd_value_layout *layout) {
+static void chd_restore_leaf(const void *data, size_t offset, const chd_value_layout *layout) {
     unsigned char bytes[8];
     for (size_t j = 0; j < layout->size; ++j) {
         unsigned hi = chd_digit();
         bytes[j] = (unsigned char)(16 * hi + chd_digit());
     }
     if (chd_float_leaf(layout) && !chd_canonical(bytes, layout->size)) chd_bad_call();
-    if (!p) return;
+    unsigned char *const *out = data;
+    if (!*out) return;
+    unsigned char *p = *out + offset;
     // Establish the number's effective type even in storage from an arena.
 #define CHD_RESTORE(suffix, T) case CHD_HEX_##suffix: { \
         T value; \
         memcpy(&value, bytes, sizeof value); \
-        memcpy((void *)p, &value, sizeof value); \
+        memcpy(p, &value, sizeof value); \
         break; \
     }
     switch (layout->scalar) {
@@ -57,11 +59,7 @@ static void chd_restore_leaf(const unsigned char *p, const chd_value_layout *lay
 #undef CHD_RESTORE
 }
 
-static void chd_check_leaf(const unsigned char *p, const chd_value_layout *layout) {
-    (void)p;
-    chd_restore_leaf(NULL, layout);
-}
-
 static void chd_read_value(void *p, const chd_value_layout *type, bool restore) {
-    chd_walk_value(p, type, restore ? chd_restore_leaf : chd_check_leaf);
+    unsigned char *out = restore ? p : NULL;
+    chd_walk_value(&out, 0, type, chd_restore_leaf);
 }
