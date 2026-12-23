@@ -6,7 +6,7 @@ type name (4.1, **E3004**), in an expression it is in the wrong role (E3005) as 
 the declaration (**E3002**, at the type parameter).
 
 Every type parameter of a function stands in the type of one of its parameters, in brackets too; otherwise error **E4031**, at the
-type parameter. `main` has none: with type parameters it is E3006 (4.7).
+type parameter. One with E3002 binds no name (4.4) and has no E4031. `main` has no type parameters: with them it is E3006 (4.7), and they have no E4031.
 
 Accepted:
 
@@ -32,7 +32,7 @@ fn main() {
 }
 ```
 
-Rejected: `fn make[T]() -> Option[T] {` (E4031 at `T`), `struct Box[t] {` (E3004), `struct Box[T, T] {` and `struct Box[i32] {` (E3002),
+Rejected: `fn make[T]() -> Option[T] {` (E4031 at `T`), `struct Box[t] {` (E3004), `struct Box[T, T] {`, `struct Box[i32] {` and `fn f[T, T](x: T) {` (E3002),
 `struct Box[] {` (E2001 at `]`), `type Id[T] = distinct i64` and `extern "f" fn f[T](x: i64)` (E2001 at the `[`).
 
 **24.2** Types. The name of a generic struct or union in a type has as many **type arguments** in brackets as it has type parameters;

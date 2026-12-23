@@ -15,7 +15,7 @@ depth. The types of an external function are:
 | Parameter with `move` | A resource |
 | Result | Primitive types, `Option[R]` for a resource `R` |
 
-Any other type there is error **E4020**, at its first token. An external function has no type parameters (24.1).
+Any other type there is error **E4020**, at its first token; but where a resource type stands in brackets in which 26.1 allows none, as in `ref []File`, the only error is the E4020 of 26.1, at `File`. An external function has no type parameters (24.1).
 
 An external function that has a parameter with `move`, or a result `Option[R]`, stands in the module that declares the resource; otherwise error **E4035**, at the first token of the type. So one
 file shows how its resources come and go. With `ref` and `mut` it may stand in any module that can name the resource.
@@ -185,6 +185,6 @@ void font_close(struct Font *font);
 | Trigger | Code | Help |
 | --- | --- | --- |
 | A resource `R` alone as the result of an external function | E4020 | Opening can fail: write `Option[R]`. A null pointer of C is `None`. |
-| `bool`, a union, `Option` or a handle in a `mut` parameter of an external function | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
+| `bool`, a union, `Option` or a handle in a `mut` parameter of an external function, also within an array, a slice or a struct, or as the base type of a distinct type | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
 | A list, a map, a pool or an arena in an external function, as a parameter with any mode or none, or as the result | E4020 | C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`. |
 | A struct without a mode | E4020 | Pass it with `ref`: C gets a pointer. |

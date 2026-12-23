@@ -56,7 +56,7 @@ Rejected, with `fn size(file: ref File) -> i64`: `let n = size(open_file(path)?)
 
 - After a `move`, or a call of a user or external function whose result has a resource type, no `?` is evaluated in the same statement: error **E5016**, at the `?`. The one exception is
   the resource that this `?` takes apart. For `e?` it is found from `e` on: parentheses are left out, and `Some(x)`, `Ok(x)`, `ok_or(x, y)` and `x?` are replaced
-  by `x`, until a call of a user or external function or a `move y` is reached, which is where it comes from. So a `move` or such a call among the arguments of that user or external function, or in the `y` of `ok_or`, is no exception.
+  by `x`, until a call of a user or external function or a `move y` is reached, which is where it comes from. So a `move` or such a call among the arguments of that user or external function, or in the `y` of `ok_or`, is no exception. `Ok(x)?` is E4009 (5.14) whatever `x` is; it is named here only because it then has no E5016 too.
 - A `move` in the right operand of `and` or `or` is error **E5017**, at the `move`, since that operand may not run.
 - `move x` counts as a `mut` argument in 8.7, wherever it stands: another use of `x` in the statement is **E5009**, at the `move`.
 
@@ -178,6 +178,7 @@ is at the first token of the argument, a `move` or `mut` included. In 13.4, E201
 | --- | --- | --- |
 | No `move`, or a `mut`, before an argument for a `move` parameter | E4021 | The function takes this over. Write `move x`. |
 | `move` before an argument that does not take it | E4021 | The function does not take this over. Write `x`, or `mut x` for a `mut` parameter. |
+| E5009 at a `move` | E5009 | Nothing else in the statement may use what is given away. Do that in a statement before it. |
 | `move` in a place that 26.2 does not name | E2010 | `move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`. |
 | E5014 | E5014 | End it on this path too, or write `defer` with the call that ends it after the declaration. |
 | E5015 | E5015 | End it on every path, or on none. |
