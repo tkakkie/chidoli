@@ -94,6 +94,10 @@ type Record struct {
 	otherProgram bool
 	// nextRes is the last resource number handed out by a result Some (27.4).
 	nextRes uint64
+	// hexPlans caches compiled per-type hex replay plans (27.4).
+	hexPlans map[*Type]*recordHexPlan
+	// hexSteps counts type nodes and plan ops visited during hex replay.
+	hexSteps int64
 }
 
 // SetProgramHash updates whether the record's hash matches sum (18.4, 23.14).
@@ -530,19 +534,133 @@ func (rec *Record) readHexByte() (byte, bool) {
 	return h<<4 | l, true
 }
 
-// unwrapSingle skips wrapper levels that hold a single child at offset 0:
-// distinct types, one-field structs and arrays of length 1.
-func unwrapSingle(typ *Type) *Type {
-	for {
-		typ = typ.Prim()
-		switch {
-		case typ.Kind == TyStruct && len(typ.Fields) == 1:
-			typ = typ.Fields[0].Type
-		case typ.Kind == TyArray && typ.Len == 1:
-			typ = typ.Elem
-		default:
-			return typ
+type hexOpKind uint8
+
+const (
+	hexOpRaw hexOpKind = iota
+	hexOpBool
+	hexOpF32
+	hexOpF64
+	hexOpRepeat
+	hexOpSub
+)
+
+// hexOp is one step of a compiled plan for matching or reading the recorded
+// bytes of a C value (27.4) without walking wrapper levels per element.
+type hexOp struct {
+	kind  hexOpKind
+	off   int64
+	size  int64          // byte length for hexOpRaw; element stride for hexOpRepeat
+	count int64          // element count for hexOpRepeat
+	sub   *recordHexPlan // child plan for hexOpRepeat and hexOpSub
+}
+
+type recordHexPlan struct {
+	ops []hexOp
+}
+
+// hexPlanInlineLimit caps how many ops a struct plan inlines from child
+// structs, preventing exponential plan growth on DAGs of nested structs (5.6).
+const hexPlanInlineLimit = 16
+
+func (p *recordHexPlan) isFullRaw(typeSize int64) bool {
+	return len(p.ops) == 1 && p.ops[0].kind == hexOpRaw && p.ops[0].off == 0 && p.ops[0].size == typeSize
+}
+
+func appendHexOp(ops []hexOp, op hexOp) []hexOp {
+	if op.kind == hexOpRaw && len(ops) > 0 {
+		last := &ops[len(ops)-1]
+		if last.kind == hexOpRaw && last.off+last.size == op.off {
+			last.size += op.size
+			return ops
 		}
+	}
+	return append(ops, op)
+}
+
+func appendHexSub(ops []hexOp, baseOff int64, sub *recordHexPlan) []hexOp {
+	if len(sub.ops) == 0 {
+		return ops
+	}
+	if len(sub.ops) == 1 || len(ops)+len(sub.ops) <= hexPlanInlineLimit {
+		for _, op := range sub.ops {
+			op.off += baseOff
+			ops = appendHexOp(ops, op)
+		}
+		return ops
+	}
+	return append(ops, hexOp{kind: hexOpSub, off: baseOff, sub: sub})
+}
+
+func (rec *Record) hexPlan(typ *Type) *recordHexPlan {
+	if p, ok := rec.hexPlans[typ]; ok {
+		return p
+	}
+	if rec.hexPlans == nil {
+		rec.hexPlans = make(map[*Type]*recordHexPlan)
+	}
+	p := rec.buildHexPlan(typ)
+	rec.hexPlans[typ] = p
+	return p
+}
+
+func (rec *Record) buildHexPlan(typ *Type) *recordHexPlan {
+	rec.hexSteps++
+	if typ.Kind == TyDistinct {
+		return rec.hexPlan(typ.Prim())
+	}
+	switch typ.Kind {
+	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64:
+		return &recordHexPlan{ops: []hexOp{{kind: hexOpRaw, off: 0, size: typ.Size}}}
+	case TyBool:
+		return &recordHexPlan{ops: []hexOp{{kind: hexOpBool, off: 0}}}
+	case TyF32:
+		return &recordHexPlan{ops: []hexOp{{kind: hexOpF32, off: 0}}}
+	case TyF64:
+		return &recordHexPlan{ops: []hexOp{{kind: hexOpF64, off: 0}}}
+	case TyStruct:
+		if len(typ.Fields) == 0 {
+			return &recordHexPlan{}
+		}
+		if len(typ.Fields) == 1 && typ.Fields[0].Offset == 0 {
+			return rec.hexPlan(typ.Fields[0].Type)
+		}
+		var ops []hexOp
+		for _, f := range typ.Fields {
+			ops = appendHexSub(ops, f.Offset, rec.hexPlan(f.Type))
+		}
+		return &recordHexPlan{ops: ops}
+	case TyArray:
+		if typ.Len == 0 {
+			return &recordHexPlan{}
+		}
+		sub := rec.hexPlan(typ.Elem)
+		if typ.Len == 1 {
+			return sub
+		}
+		if sub.isFullRaw(typ.Elem.Size) {
+			return &recordHexPlan{ops: []hexOp{{kind: hexOpRaw, off: 0, size: typ.Size}}}
+		}
+		if len(sub.ops) == 1 && sub.ops[0].kind == hexOpRepeat &&
+			sub.ops[0].off == 0 && sub.ops[0].count*sub.ops[0].size == typ.Elem.Size {
+			inner := sub.ops[0]
+			return &recordHexPlan{ops: []hexOp{{
+				kind:  hexOpRepeat,
+				off:   0,
+				count: typ.Len * inner.count,
+				size:  inner.size,
+				sub:   inner.sub,
+			}}}
+		}
+		return &recordHexPlan{ops: []hexOp{{
+			kind:  hexOpRepeat,
+			off:   0,
+			count: typ.Len,
+			size:  typ.Elem.Size,
+			sub:   sub,
+		}}}
+	default:
+		panic(fmt.Sprintf("unexpected type kind in record value: %d", typ.Kind))
 	}
 }
 
@@ -561,63 +679,77 @@ func (rec *Record) matchSlotHex(typ *Type, slot localSlot) bool {
 	case TySlice:
 		sv := slot.ref.(*sliceView)
 		checkArena(sv.mem)
-		elem := sv.elemType
-		stride := elem.Size
-		inner := unwrapSingle(elem)
+		if sv.length == 0 {
+			return true
+		}
+		plan := rec.hexPlan(sv.elemType)
+		stride := sv.elemType.Size
+		if plan.isFullRaw(stride) {
+			rec.hexSteps++
+			return rec.matchHexBytes(sv.mem.buf[sv.off : sv.off+sv.length*stride])
+		}
 		for i := int64(0); i < sv.length; i++ {
-			if !rec.matchValueHex(inner, sv.mem.buf, sv.off+i*stride) {
+			if !rec.matchPlanHex(plan, sv.mem.buf, sv.off+i*stride) {
 				return false
 			}
 		}
 		return true
 	default:
 		checkArena(slot.mem)
-		return rec.matchValueHex(unwrapSingle(typ), slot.mem.buf, slot.off)
+		return rec.matchPlanHex(rec.hexPlan(typ), slot.mem.buf, slot.off)
 	}
 }
 
-func (rec *Record) matchValueHex(typ *Type, buf []byte, off int64) bool {
-	typ = unwrapSingle(typ)
-	switch typ.Kind {
-	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64:
-		return rec.matchHexBytes(buf[off : off+typ.Size])
-	case TyBool:
-		b := buf[off]
-		if b != 0 {
-			b = 1
-		}
-		return rec.matchHexByte(b)
-	case TyF32:
-		bits := binary.LittleEndian.Uint32(buf[off : off+4])
-		if bits&0x7fffffff > 0x7f800000 {
-			return rec.matchHexBytes(canonF32NaNBytes[:])
-		}
-		return rec.matchHexBytes(buf[off : off+4])
-	case TyF64:
-		bits := binary.LittleEndian.Uint64(buf[off : off+8])
-		if bits&0x7fffffffffffffff > 0x7ff0000000000000 {
-			return rec.matchHexBytes(canonF64NaNBytes[:])
-		}
-		return rec.matchHexBytes(buf[off : off+8])
-	case TyStruct:
-		for _, f := range typ.Fields {
-			if !rec.matchValueHex(f.Type, buf, off+f.Offset) {
+func (rec *Record) matchPlanHex(plan *recordHexPlan, buf []byte, off int64) bool {
+	for _, op := range plan.ops {
+		rec.hexSteps++
+		p := off + op.off
+		switch op.kind {
+		case hexOpRaw:
+			if !rec.matchHexBytes(buf[p : p+op.size]) {
 				return false
 			}
-		}
-		return true
-	case TyArray:
-		stride := typ.Elem.Size
-		inner := unwrapSingle(typ.Elem)
-		for i := int64(0); i < typ.Len; i++ {
-			if !rec.matchValueHex(inner, buf, off+i*stride) {
+		case hexOpBool:
+			b := buf[p]
+			if b != 0 {
+				b = 1
+			}
+			if !rec.matchHexByte(b) {
 				return false
 			}
+		case hexOpF32:
+			bits := binary.LittleEndian.Uint32(buf[p : p+4])
+			if bits&0x7fffffff > 0x7f800000 {
+				if !rec.matchHexBytes(canonF32NaNBytes[:]) {
+					return false
+				}
+			} else if !rec.matchHexBytes(buf[p : p+4]) {
+				return false
+			}
+		case hexOpF64:
+			bits := binary.LittleEndian.Uint64(buf[p : p+8])
+			if bits&0x7fffffffffffffff > 0x7ff0000000000000 {
+				if !rec.matchHexBytes(canonF64NaNBytes[:]) {
+					return false
+				}
+			} else if !rec.matchHexBytes(buf[p : p+8]) {
+				return false
+			}
+		case hexOpRepeat:
+			for i := int64(0); i < op.count; i++ {
+				if !rec.matchPlanHex(op.sub, buf, p+i*op.size) {
+					return false
+				}
+			}
+		case hexOpSub:
+			if !rec.matchPlanHex(op.sub, buf, p) {
+				return false
+			}
+		default:
+			panic(fmt.Sprintf("unexpected hexOpKind: %d", op.kind))
 		}
-		return true
-	default:
-		panic(fmt.Sprintf("unexpected type kind in record argument: %d", typ.Kind))
 	}
+	return true
 }
 
 func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
@@ -633,11 +765,17 @@ func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
 				buf = sv.mem.buf
 			}
 		}
-		elem := sv.elemType
-		stride := elem.Size
-		inner := unwrapSingle(elem)
+		if sv.length == 0 {
+			return true
+		}
+		plan := rec.hexPlan(sv.elemType)
+		stride := sv.elemType.Size
+		if plan.isFullRaw(stride) {
+			rec.hexSteps++
+			return rec.readRawHexBytes(buf, sv.off, sv.length*stride, write)
+		}
 		for i := int64(0); i < sv.length; i++ {
-			if !rec.readValueHex(inner, buf, sv.off+i*stride, write) {
+			if !rec.readPlanHex(plan, buf, sv.off+i*stride, write) {
 				return false
 			}
 		}
@@ -648,53 +786,87 @@ func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
 		checkArena(slot.mem)
 		buf = slot.mem.buf
 	}
-	return rec.readValueHex(unwrapSingle(typ), buf, slot.off, write)
+	return rec.readPlanHex(rec.hexPlan(typ), buf, slot.off, write)
 }
 
-func (rec *Record) readValueHex(typ *Type, buf []byte, off int64, write bool) bool {
-	typ = unwrapSingle(typ)
-	switch typ.Kind {
-	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64, TyF32, TyF64:
-		var raw [8]byte
-		for i := int64(0); i < typ.Size; i++ {
-			b, ok := rec.readHexByte()
-			if !ok {
-				return false
-			}
-			raw[i] = b
-		}
-		if !write {
-			switch typ.Kind {
-			case TyF32:
-				bits := binary.LittleEndian.Uint32(raw[:4])
-				return bits&0x7fffffff <= 0x7f800000 || bits == canonF32NaN
-			case TyF64:
-				bits := binary.LittleEndian.Uint64(raw[:8])
-				return bits&0x7fffffffffffffff <= 0x7ff0000000000000 || bits == canonF64NaN
-			}
-			return true
-		}
-		copy(buf[off:off+typ.Size], raw[:typ.Size])
-		return true
-	case TyStruct:
-		for _, f := range typ.Fields {
-			if !rec.readValueHex(f.Type, buf, off+f.Offset, write) {
+func (rec *Record) readRawHexBytes(buf []byte, off, size int64, write bool) bool {
+	if !write {
+		for i := int64(0); i < size; i++ {
+			if _, ok := rec.readHexByte(); !ok {
 				return false
 			}
 		}
 		return true
-	case TyArray:
-		stride := typ.Elem.Size
-		inner := unwrapSingle(typ.Elem)
-		for i := int64(0); i < typ.Len; i++ {
-			if !rec.readValueHex(inner, buf, off+i*stride, write) {
-				return false
-			}
-		}
-		return true
-	default:
-		panic(fmt.Sprintf("unexpected type kind in record written value: %d", typ.Kind))
 	}
+	dst := buf[off : off+size]
+	for i := range dst {
+		b, ok := rec.readHexByte()
+		if !ok {
+			return false
+		}
+		dst[i] = b
+	}
+	return true
+}
+
+func (rec *Record) readPlanHex(plan *recordHexPlan, buf []byte, off int64, write bool) bool {
+	for _, op := range plan.ops {
+		rec.hexSteps++
+		p := off + op.off
+		switch op.kind {
+		case hexOpRaw:
+			if !rec.readRawHexBytes(buf, p, op.size, write) {
+				return false
+			}
+		case hexOpF32:
+			var raw [4]byte
+			for i := range raw {
+				b, ok := rec.readHexByte()
+				if !ok {
+					return false
+				}
+				raw[i] = b
+			}
+			if !write {
+				bits := binary.LittleEndian.Uint32(raw[:])
+				if bits&0x7fffffff > 0x7f800000 && bits != canonF32NaN {
+					return false
+				}
+			} else {
+				copy(buf[p:p+4], raw[:])
+			}
+		case hexOpF64:
+			var raw [8]byte
+			for i := range raw {
+				b, ok := rec.readHexByte()
+				if !ok {
+					return false
+				}
+				raw[i] = b
+			}
+			if !write {
+				bits := binary.LittleEndian.Uint64(raw[:])
+				if bits&0x7fffffffffffffff > 0x7ff0000000000000 && bits != canonF64NaN {
+					return false
+				}
+			} else {
+				copy(buf[p:p+8], raw[:])
+			}
+		case hexOpRepeat:
+			for i := int64(0); i < op.count; i++ {
+				if !rec.readPlanHex(op.sub, buf, p+i*op.size, write) {
+					return false
+				}
+			}
+		case hexOpSub:
+			if !rec.readPlanHex(op.sub, buf, p, write) {
+				return false
+			}
+		default:
+			panic(fmt.Sprintf("unexpected hexOpKind in record written value: %d", op.kind))
+		}
+	}
+	return true
 }
 
 func (rec *Record) badCall(pos Pos, cname string) {
