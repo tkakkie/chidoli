@@ -3,15 +3,15 @@
 // stdout:
 // ok
 // end
-struct P[A, B] {
+pub struct P[A, B] {
     n: u8
 }
 
-struct Q[A] {
+pub struct Q[A] {
     n: u8
 }
 
-fn step[T](
+pub fn step[T](
     v: ref T,
     w: ref Option[P[P[P[P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
         P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],

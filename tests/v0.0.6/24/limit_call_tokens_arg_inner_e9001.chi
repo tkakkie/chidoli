@@ -286,7 +286,7 @@ fn chain_b[T](v: ref T) {
 }
 
 fn after[T](v: ref T) {
-    let more = step(v, None)
+    let more: i32 = step(v, None)
 }
 
 fn main() {}
