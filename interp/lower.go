@@ -500,10 +500,24 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		}
 		l.emit(instr{op: opCallUser, fn: call.Fn, pos: call.NamePos, arg: borrows})
 	case CallExtern:
-		for _, arg := range call.Args {
-			l.lowerExpr(arg)
+		borrows := 0
+		for i, arg := range call.Args {
+			mode := call.Extern.Params[i].Mode
+			pt := call.Extern.ParamTypes[i]
+			if mode == ModeNone {
+				l.lowerExpr(arg)
+				continue
+			}
+			if isPlace(arg, l.placeVisits) {
+				l.lowerPlace(arg)
+				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, name: call.Name})
+				borrows++
+			} else {
+				l.lowerExpr(arg)
+				l.emit(instr{op: opPushArgRefVal, typ: pt, typ2: arg.GetType()})
+			}
 		}
-		l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos})
+		l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos, arg: borrows})
 	case CallConv:
 		l.lowerExpr(call.Args[0])
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})

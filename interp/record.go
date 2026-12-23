@@ -3,6 +3,7 @@ package interp
 import (
 	"bufio"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -24,10 +25,21 @@ const (
 	// (27.4) is as long.
 	maxName = 255
 
-	// maxCallLine is more than the longest line that fits a call: "call", a
-	// name, 127 arguments (12.6) and a result of at most 20 characters, less
-	// than 3000 bytes together. A longer line fits none.
-	maxCallLine = 4096
+	// recordBufSize is the fixed buffer size used to stream a record during
+	// replay, so memory does not grow with line or word length (12.6, 27.4).
+	recordBufSize = 16 * 1024
+
+	// Canonical NaN bit patterns in 27.4 (lowest byte first: 0000c07f and
+	// 000000000000f87f).
+	canonF32NaN uint32 = 0x7fc00000
+	canonF64NaN uint64 = 0x7ff8000000000000
+
+	hexDigitsLower = "0123456789abcdef"
+)
+
+var (
+	canonF32NaNBytes = [4]byte{0x00, 0x00, 0xc0, 0x7f}
+	canonF64NaNBytes = [8]byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x7f}
 )
 
 func validRecordVersion(version string) bool {
@@ -72,6 +84,7 @@ func RecordProgramHash(version string, mods []*Module) [sha256.Size]byte {
 // Record is a checked record (18.2) that a run reads line by line.
 type Record struct {
 	file  *os.File // the copy, which has no name any more
+	rs    io.ReadSeeker
 	lines *bufio.Reader
 	line  int    // number of the line read last
 	hash  string // hash recorded in line 2
@@ -162,14 +175,15 @@ func copyRecord(tmp *os.File, in io.Reader, src []byte, version string) (*Record
 }
 
 // newRecord reads a record that checkRecordVersion accepted, from its start.
-func newRecord(r io.Reader, hash string, src []byte, version string) (*Record, error) {
+func newRecord(r io.ReadSeeker, hash string, src []byte, version string) (*Record, error) {
 	prefix := recordPrefix(version)
 	if _, err := io.CopyN(io.Discard, r, int64(len(prefix)+hashDigits+1)); err != nil {
 		return nil, err
 	}
 	sum := recordProgramHash(version, src)
 	return &Record{
-		lines:        bufio.NewReaderSize(r, maxCallLine),
+		rs:           r,
+		lines:        bufio.NewReaderSize(r, recordBufSize),
 		line:         2,
 		hash:         hash,
 		otherProgram: hash != hex.EncodeToString(sum[:]),
@@ -397,47 +411,386 @@ func parseRecorded(typ *Type, text string) (Value, bool) {
 	return v, err == nil && formatRecorded(typ, v) == text
 }
 
+func fromLowerHex(c byte) (byte, bool) {
+	switch {
+	case c >= '0' && c <= '9':
+		return c - '0', true
+	case c >= 'a' && c <= 'f':
+		return c - 'a' + 10, true
+	default:
+		return 0, false
+	}
+}
+
+func (rec *Record) offset() int64 {
+	cur, err := rec.rs.Seek(0, io.SeekCurrent)
+	if err != nil {
+		panic(&StopError{IsReadErr: true})
+	}
+	return cur - int64(rec.lines.Buffered())
+}
+
+func (rec *Record) seekTo(off int64) {
+	if _, err := rec.rs.Seek(off, io.SeekStart); err != nil {
+		panic(&StopError{IsReadErr: true})
+	}
+	rec.lines.Reset(rec.rs)
+}
+
+func (rec *Record) readByte() (byte, bool) {
+	c, err := rec.lines.ReadByte()
+	if err == nil {
+		return c, true
+	}
+	if err == io.EOF {
+		return 0, false
+	}
+	panic(&StopError{IsReadErr: true})
+}
+
+func (rec *Record) matchByte(want byte) bool {
+	c, ok := rec.readByte()
+	return ok && c == want
+}
+
+func (rec *Record) matchLiteral(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !rec.matchByte(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (rec *Record) readSmallWord(buf []byte) (string, byte, bool) {
+	n := 0
+	for {
+		c, ok := rec.readByte()
+		if !ok {
+			return "", 0, false
+		}
+		if c == ' ' || c == '\n' {
+			return string(buf[:n]), c, n > 0
+		}
+		if n >= len(buf) {
+			return "", 0, false
+		}
+		buf[n] = c
+		n++
+	}
+}
+
+func (rec *Record) matchHexByte(b byte) bool {
+	hi, ok := rec.readByte()
+	if !ok || hi != hexDigitsLower[b>>4] {
+		return false
+	}
+	lo, ok := rec.readByte()
+	return ok && lo == hexDigitsLower[b&0x0f]
+}
+
+func (rec *Record) matchHexBytes(b []byte) bool {
+	for _, x := range b {
+		if !rec.matchHexByte(x) {
+			return false
+		}
+	}
+	return true
+}
+
+func (rec *Record) readHexByte() (byte, bool) {
+	hi, ok := rec.readByte()
+	if !ok {
+		return 0, false
+	}
+	h, ok := fromLowerHex(hi)
+	if !ok {
+		return 0, false
+	}
+	lo, ok := rec.readByte()
+	if !ok {
+		return 0, false
+	}
+	l, ok := fromLowerHex(lo)
+	if !ok {
+		return 0, false
+	}
+	return h<<4 | l, true
+}
+
+func (rec *Record) matchSlotHex(typ *Type, slot localSlot) bool {
+	if !rec.matchByte('x') {
+		return false
+	}
+	switch typ.Kind {
+	case TyStr:
+		sv := slot.ref.(*strView)
+		checkArena(sv.mem)
+		if sv.length == 0 {
+			return true
+		}
+		return rec.matchHexBytes(sv.mem.buf[sv.off : sv.off+sv.length])
+	case TySlice:
+		sv := slot.ref.(*sliceView)
+		checkArena(sv.mem)
+		elem := sv.elemType
+		for i := int64(0); i < sv.length; i++ {
+			if !rec.matchValueHex(elem, sv.mem.buf, sv.off+i*elem.Size) {
+				return false
+			}
+		}
+		return true
+	default:
+		checkArena(slot.mem)
+		return rec.matchValueHex(typ, slot.mem.buf, slot.off)
+	}
+}
+
+func (rec *Record) matchValueHex(typ *Type, buf []byte, off int64) bool {
+	typ = typ.Prim()
+	switch typ.Kind {
+	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64:
+		return rec.matchHexBytes(buf[off : off+typ.Size])
+	case TyBool:
+		b := buf[off]
+		if b != 0 {
+			b = 1
+		}
+		return rec.matchHexByte(b)
+	case TyF32:
+		bits := binary.LittleEndian.Uint32(buf[off : off+4])
+		if bits&0x7fffffff > 0x7f800000 {
+			return rec.matchHexBytes(canonF32NaNBytes[:])
+		}
+		return rec.matchHexBytes(buf[off : off+4])
+	case TyF64:
+		bits := binary.LittleEndian.Uint64(buf[off : off+8])
+		if bits&0x7fffffffffffffff > 0x7ff0000000000000 {
+			return rec.matchHexBytes(canonF64NaNBytes[:])
+		}
+		return rec.matchHexBytes(buf[off : off+8])
+	case TyStruct:
+		for _, f := range typ.Fields {
+			if !rec.matchValueHex(f.Type, buf, off+f.Offset) {
+				return false
+			}
+		}
+		return true
+	case TyArray:
+		for i := int64(0); i < typ.Len; i++ {
+			if !rec.matchValueHex(typ.Elem, buf, off+i*typ.Elem.Size) {
+				return false
+			}
+		}
+		return true
+	default:
+		panic(fmt.Sprintf("unexpected type kind in record argument: %d", typ.Kind))
+	}
+}
+
+func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
+	if !rec.matchByte('x') {
+		return false
+	}
+	if typ.Kind == TySlice {
+		sv := slot.ref.(*sliceView)
+		var buf []byte
+		if write {
+			checkArena(sv.mem)
+			if sv.length > 0 {
+				buf = sv.mem.buf
+			}
+		}
+		elem := sv.elemType
+		for i := int64(0); i < sv.length; i++ {
+			if !rec.readValueHex(elem, buf, sv.off+i*elem.Size, write) {
+				return false
+			}
+		}
+		return true
+	}
+	var buf []byte
+	if write {
+		checkArena(slot.mem)
+		buf = slot.mem.buf
+	}
+	return rec.readValueHex(typ, buf, slot.off, write)
+}
+
+func (rec *Record) readValueHex(typ *Type, buf []byte, off int64, write bool) bool {
+	typ = typ.Prim()
+	switch typ.Kind {
+	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64, TyBool, TyF32, TyF64:
+		var raw [8]byte
+		for i := int64(0); i < typ.Size; i++ {
+			b, ok := rec.readHexByte()
+			if !ok {
+				return false
+			}
+			raw[i] = b
+		}
+		if !write {
+			switch typ.Kind {
+			case TyBool:
+				return raw[0] <= 1
+			case TyF32:
+				bits := binary.LittleEndian.Uint32(raw[:4])
+				return bits&0x7fffffff <= 0x7f800000 || bits == canonF32NaN
+			case TyF64:
+				bits := binary.LittleEndian.Uint64(raw[:8])
+				return bits&0x7fffffffffffffff <= 0x7ff0000000000000 || bits == canonF64NaN
+			}
+			return true
+		}
+		copy(buf[off:off+typ.Size], raw[:typ.Size])
+		return true
+	case TyStruct:
+		for _, f := range typ.Fields {
+			if !rec.readValueHex(f.Type, buf, off+f.Offset, write) {
+				return false
+			}
+		}
+		return true
+	case TyArray:
+		for i := int64(0); i < typ.Len; i++ {
+			if !rec.readValueHex(typ.Elem, buf, off+i*typ.Elem.Size, write) {
+				return false
+			}
+		}
+		return true
+	default:
+		panic(fmt.Sprintf("unexpected type kind in record written value: %d", typ.Kind))
+	}
+}
+
+func (rec *Record) badCall(pos Pos, cname string) {
+	rec.stop("R0601", pos, fmt.Sprintf("line %d of the record does not fit this call: call %s", rec.line, cname))
+	panic("unreachable")
+}
+
 // clockNs replays a call of clock_ns() at pos.
 func (rec *Record) clockNs(pos Pos) Value {
-	return rec.take(pos, "clock", TypeI64)
-}
-
-// call replays a call at pos of the external function x.
-func (rec *Record) call(pos Pos, x *ExternDecl, args []Value) Value {
-	parts := []string{"call", x.CName}
-	for i, arg := range args {
-		parts = append(parts, formatRecorded(x.ParamTypes[i], arg))
-	}
-	return rec.take(pos, strings.Join(append(parts, "="), " "), x.ReturnType)
-}
-
-// take reads the next line, which must be complete and be start and then, if
-// result is not nil, one value of that type (18.4).
-func (rec *Record) take(pos Pos, start string, result *Type) Value {
 	rec.line++
-	line, err := rec.lines.ReadSlice('\n')
-	switch err {
-	case nil:
-		rest, ok := strings.CutPrefix(string(line[:len(line)-1]), start)
-		if ok && result == nil && rest == "" {
-			return Value{}
-		}
-		if text, one := strings.CutPrefix(rest, " "); ok && one && result != nil {
-			if v, ok := parseRecorded(result, text); ok {
+	if _, err := rec.lines.Peek(1); err == io.EOF {
+		rec.stop("R0601", pos, "the record has no line left for this call: clock")
+	} else if err != nil {
+		panic(&StopError{IsReadErr: true})
+	}
+	var buf [32]byte
+	if rec.matchLiteral("clock ") {
+		if word, delim, ok := rec.readSmallWord(buf[:]); ok && delim == '\n' {
+			if v, ok := parseRecorded(TypeI64, word); ok {
 				return v
 			}
 		}
-	case io.EOF:
-		if len(line) == 0 {
-			rec.stop("R0601", pos, "the record has no line left for this call: "+start)
-		}
-	case bufio.ErrBufferFull:
-		// Longer than any line that fits.
-	default:
+	}
+	rec.stop("R0601", pos, fmt.Sprintf("line %d of the record does not fit this call: clock", rec.line))
+	panic("unreachable")
+}
+
+// call replays a call at pos of the external function x (18.4, 27.4).
+// vals holds the arguments for parameters without a mode; slots holds the
+// arguments for parameters with ref or mut, each in parameter order.
+func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot) Value {
+	rec.line++
+	if _, err := rec.lines.Peek(1); err == io.EOF {
+		rec.stop("R0601", pos, "the record has no line left for this call: call "+x.CName)
+	} else if err != nil {
 		panic(&StopError{IsReadErr: true})
 	}
-	rec.stop("R0601", pos, fmt.Sprintf("line %d of the record does not fit this call: %s", rec.line, start))
-	panic("unreachable")
+	if !rec.matchLiteral("call ") || !rec.matchLiteral(x.CName) {
+		rec.badCall(pos, x.CName)
+	}
+	vi, si := 0, 0
+	hasMut := false
+	for i, p := range x.Params {
+		if !rec.matchByte(' ') {
+			rec.badCall(pos, x.CName)
+		}
+		if p.Mode == ModeNone {
+			if !rec.matchLiteral(formatRecorded(x.ParamTypes[i], vals[vi])) {
+				rec.badCall(pos, x.CName)
+			}
+			vi++
+		} else {
+			if !rec.matchSlotHex(x.ParamTypes[i], slots[si]) {
+				rec.badCall(pos, x.CName)
+			}
+			if p.Mode == ModeMut {
+				hasMut = true
+			}
+			si++
+		}
+	}
+	if !rec.matchLiteral(" =") {
+		rec.badCall(pos, x.CName)
+	}
+	var res Value
+	if x.ReturnType != nil {
+		if !rec.matchByte(' ') {
+			rec.badCall(pos, x.CName)
+		}
+		var buf [32]byte
+		word, delim, ok := rec.readSmallWord(buf[:])
+		wantDelim := byte('\n')
+		if hasMut {
+			wantDelim = ' '
+		}
+		if !ok || delim != wantDelim {
+			rec.badCall(pos, x.CName)
+		}
+		res, ok = parseRecorded(x.ReturnType, word)
+		if !ok {
+			rec.badCall(pos, x.CName)
+		}
+		if !hasMut {
+			return res
+		}
+	} else if !hasMut {
+		if !rec.matchByte('\n') {
+			rec.badCall(pos, x.CName)
+		}
+		return Value{}
+	} else {
+		if !rec.matchByte(' ') {
+			rec.badCall(pos, x.CName)
+		}
+	}
+	// Validate all written mut words and the terminating LF first, then seek
+	// back and write them into place (27.4).
+	writtenOff := rec.offset()
+	for _, write := range [2]bool{false, true} {
+		if write {
+			rec.seekTo(writtenOff)
+		}
+		fail := func() {
+			if write {
+				panic(&StopError{IsReadErr: true})
+			}
+			rec.badCall(pos, x.CName)
+		}
+		firstMut := true
+		si = 0
+		for i, p := range x.Params {
+			if p.Mode == ModeNone {
+				continue
+			}
+			if p.Mode == ModeMut {
+				if !firstMut && !rec.matchByte(' ') {
+					fail()
+				}
+				firstMut = false
+				if !rec.readSlotHex(x.ParamTypes[i], slots[si], write) {
+					fail()
+				}
+			}
+			si++
+		}
+		if !rec.matchByte('\n') {
+			fail()
+		}
+	}
+	return res
 }
 
 // finish checks that nothing is left when main returns from its first call.
