@@ -1,0 +1,56 @@
+// rule: 24.6, 24.8
+// expect: compile-error E9001 line 55 column 5
+struct ElevenBytes {
+    n: u8
+}
+
+struct A[X, Y] {
+    n: u8
+}
+
+fn last[T](v: ref T) {}
+
+fn f8[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    last(next)
+}
+
+fn f7[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    f8(next)
+}
+
+fn f6[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    f7(next)
+}
+
+fn f5[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    f6(next)
+}
+
+fn f4[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    f5(next)
+}
+
+fn f3[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    f4(next)
+}
+
+fn f2[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    f3(next)
+}
+
+fn f1[T](v: ref T) {
+    let next: A[T, T] = A{n: 0}
+    f2(next)
+}
+
+fn main() {
+    let start = ElevenBytes{n: 0}
+    f1(start)
+}

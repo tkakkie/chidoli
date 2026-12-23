@@ -316,6 +316,8 @@ var helpNotDueEntries = map[string]bool{
 	"03/union_two_cases_one_line.chi":              true,
 
 	// E4001: integer literal where a non-float type is expected
+	"v0.0.6/24/body_literal_for_type_param_e4001.chi":       true,
+	"v0.0.6/24/call_number_for_slice_e4001.chi":             true,
 	"05/handle_eq_int_e4001.chi":                            true,
 	"05/ok_or_error_literal_e4001.chi":                      true,
 	"05/ok_or_first_not_option_e4001.chi":                   true,
@@ -462,10 +464,15 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/26/resource_uninit_let_option_e4022.chi": true,
 	"v0.0.6/26/resource_uninit_var_e4022.chi":        true,
 
+	// E4020 (17.2): of a doubtful name only that it is no primitive type is known, so no row matches
+	"v0.0.6/17/doubtful_resource_in_external_function.chi:15:28": true,
+	"v0.0.6/17/doubtful_resource_in_external_function.chi:17:30": true,
+
 	// E5009 (13.5, 26.4): help left unchecked until inbox/questions/0016-help-line-move-overlap-e5009.md
 	// is answered; 26.4 says "`move x` counts as a `mut` argument in 8.7", while 13.5 names
 	// "A `mut` argument that overlaps another place" and 26.8 has no row for E5009.
-	"v0.0.6/26/move_overlap_before_e5009.chi": true,
+	"v0.0.6/26/move_overlap_before_e5009.chi":       true,
+	"v0.0.6/26/move_overlap_mut_and_move_e5009.chi": true,
 
 	// E4024: pattern errors other than missing union name
 	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,

@@ -1,0 +1,15 @@
+// rule: 24.7, 24.6
+// expect: compile-error E4033 line 3 column 4
+fn first_grow[T](v: T, n: i64) {
+    if n > 0 {
+        first_grow(Some(copy(v)), n - 1)
+    }
+}
+
+fn second_grow[T](v: T, n: i64) {
+    if n > 0 {
+        second_grow(Some(copy(v)), n - 1)
+    }
+}
+
+fn main() {}

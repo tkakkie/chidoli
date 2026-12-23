@@ -1,0 +1,21 @@
+// rule: 26.8, 13.3, 26.4
+// expect: compile-error E5016 line 16 column 30
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn reopen(file: move File) -> Option[File] {
+    close_file(move file)
+    return None
+}
+
+fn work(a: move File, b: move File) -> Option[i64] {
+    // The earlier E5013 is of phase 6; the later E5016 is of phase 5, so it wins.
+    close_file(move a)
+    close_file(move a)
+    let next = reopen(move b)?
+    close_file(move next)
+    return Some(1)
+}
+
+fn main() {}
