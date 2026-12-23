@@ -35,8 +35,8 @@ and `Option[i64]`. Rejected (E4035): `extern "level_close" fn close(file: move l
 | `ref R` | `const struct R *` | The pointer that C gave |
 | `mut R`, `move R` | `struct R *` | The pointer that C gave |
 
-With 0 elements or bytes the address may be a null pointer, and C reads and writes nothing there. In C, a number has the type of 10.9, `VecN` is a struct of its `float` fields in order, a distinct type is its base type, an array of a length `N` an array, and
-a struct a struct with the fields in the same order; their layout is that of 5.5. A result `Option[R]` is a `struct R *`: a null pointer is `None`, any other one `Some`.
+With 0 elements or bytes the address may be a null pointer, and C reads and writes nothing there. In C, a number has the type of 10.9, `VecN` is a struct of its `float` fields in order, a distinct type is its base type, an array is an array of the same length, and
+a struct is one with the fields in the same order; their layout is that of 5.5. A result `Option[R]` is a `struct R *`: a null pointer is `None`, any other one `Some`.
 
 **27.3** What C promises. The guarantees also hold only as long as (10.9):
 
@@ -167,6 +167,6 @@ void font_close(struct Font *font);
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| A result `R` of an external function | E4020 | Opening can fail: write `Option[R]`. A null pointer of C is `None`. |
+| A resource `R` alone as the result of an external function | E4020 | Opening can fail: write `Option[R]`. A null pointer of C is `None`. |
 | `bool`, a union, `Option` or a handle in a `mut` parameter of an external function | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
 | A struct without a mode | E4020 | Pass it with `ref`: C gets a pointer. |
