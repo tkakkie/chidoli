@@ -56,7 +56,7 @@ Rejected, with `fn size(file: ref File) -> i64`: `let n = size(open_file(path)?)
 
 - After a `move`, or a call of a user or external function whose result has a resource type, no `?` is evaluated in the same statement: error **E5016**, at the `?`. The one exception is
   the resource that this `?` takes apart. For `e?` it is found from `e` on: parentheses are left out, and `Some(x)`, `Ok(x)`, `ok_or(x, y)` and `x?` are replaced
-  by `x`, until a call of a user or external function or a `move y` is reached, which is where it comes from. So a `move` or such a call among the arguments of that user or external function, or in the `y` of `ok_or`, is no exception. `Ok(x)?` always has E4009 at the `Ok` (5.14, 7.11); it is named here so that the resource found through `x` gives no E5016 too, as every other `move` or call before the `?` does.
+  by `x`, until a call of a user or external function or a `move y` is reached, which is where it comes from. So a `move` or such a call among the arguments of that user or external function, or in the `y` of `ok_or`, is no exception. `Ok(x)?` always has E4009 at the `Ok` (5.14, 7.11); it is named here so that the resource found through `x` gives no E5016 beside it. What else the rule names before this `?` still gives one.
 - A `move` in the right operand of `and` or `or` is error **E5017**, at the `move`, since that operand may not run.
 - `move x` counts as a `mut` argument in 8.7, wherever it stands: another use of `x` in the statement is **E5009**, at the `move`.
 
