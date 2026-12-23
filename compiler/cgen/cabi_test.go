@@ -179,6 +179,19 @@ fn main() {}
 		}
 	}
 	for _, line := range []string{
+		// 27.5: Every program with an external function emits the vector layouts.
+		`_Static_assert(sizeof(struct Vec2) == 8 && _Alignof(struct Vec2) == 4, "layout of Vec2");`,
+		`_Static_assert(__builtin_offsetof(struct Vec2, x) == 0, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Vec2, y) == 4, "field offset");`,
+		`_Static_assert(sizeof(struct Vec3) == 12 && _Alignof(struct Vec3) == 4, "layout of Vec3");`,
+		`_Static_assert(__builtin_offsetof(struct Vec3, x) == 0, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Vec3, y) == 4, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Vec3, z) == 8, "field offset");`,
+		`_Static_assert(sizeof(struct Vec4) == 16 && _Alignof(struct Vec4) == 4, "layout of Vec4");`,
+		`_Static_assert(__builtin_offsetof(struct Vec4, x) == 0, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Vec4, y) == 4, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Vec4, z) == 8, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Vec4, w) == 12, "field offset");`,
 		// 5.5: Padded has gaps before long and after flags, rounding 10 up to 12.
 		`_Static_assert(sizeof(struct Padded) == 12 && _Alignof(struct Padded) == 4, "layout of Padded");`,
 		`_Static_assert(__builtin_offsetof(struct Padded, kind) == 0, "field offset");`,
