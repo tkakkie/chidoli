@@ -1,0 +1,25 @@
+// rule: 23.4, 24.2, 24.5, 7.10
+// expect: run
+// stdout:
+// 42
+// 0
+// end
+import util
+
+fn show(t: util.Tree[i64]) {
+    match t {
+        util.Tree.Node(v) {
+            print(v)
+        }
+        util.Tree.Leaf {
+            print(0)
+        }
+    }
+}
+
+fn main() {
+    let a = util.Tree.Node(42)
+    let b: util.Tree[i64] = util.Tree.Leaf
+    show(a)
+    show(b)
+}

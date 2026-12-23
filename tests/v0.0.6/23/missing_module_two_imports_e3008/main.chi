@@ -1,0 +1,7 @@
+// rule: 23.2, 23.3, 23.11, 23.12, 23.13
+// expect: compile-error E3008 line 4 column 8
+// expect: compile-error E3008 a.chi line 1 column 8
+import lost
+import a
+
+fn main() {}
