@@ -1,0 +1,3 @@
+pub fn total(n: Missing) -> i64 {
+    return 0
+}
