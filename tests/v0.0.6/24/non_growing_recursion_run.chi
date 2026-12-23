@@ -1,0 +1,65 @@
+// rule: 24.7
+// expect: run
+// stdout:
+// 42
+// 22
+// 20
+// 10
+// end
+struct Node[T] {
+    val: T
+    next: Option[Handle[Node[T]]]
+}
+
+fn repeat_last[T](v: ref T, n: i64) -> T {
+    if n <= 0 {
+        return copy(v)
+    }
+    return repeat_last(v, n - 1)
+}
+
+fn ping[A, B](a: ref A, b: ref B, n: i64) -> i64 {
+    if n <= 0 {
+        return 1
+    }
+    return 1 + pong(b, a, n - 1)
+}
+
+fn pong[A, B](a: ref A, b: ref B, n: i64) -> i64 {
+    if n <= 0 {
+        return 10
+    }
+    return 10 + ping(b, a, n - 1)
+}
+
+fn main() {
+    let x: i64 = 42
+    let y: bool = true
+    print(repeat_last(x, 3))
+    print(ping(x, y, 3))
+
+    arena a(256) {
+        var nodes: Pool[Node[i64]] = alloc_pool(mut a, 4)
+        let h1 = insert(mut nodes, Node{val: 10, next: None})
+        let h2 = insert(mut nodes, Node{val: 20, next: Some(h1)})
+        var cur: Option[Handle[Node[i64]]] = Some(h2)
+        for {
+            match cur {
+                Some(h) {
+                    match get(nodes, h) {
+                        Some(n) {
+                            print(n.val)
+                            cur = n.next
+                        }
+                        None {
+                            break
+                        }
+                    }
+                }
+                None {
+                    break
+                }
+            }
+        }
+    }
+}

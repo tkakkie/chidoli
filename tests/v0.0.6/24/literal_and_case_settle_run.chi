@@ -1,0 +1,72 @@
+// rule: 24.5
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// 3
+// 0
+// 250
+// 9
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+struct OptPair[T] {
+    opt: Option[T]
+    val: T
+}
+
+union Tree[T] {
+    Leaf
+    Node(T)
+}
+
+fn main() {
+    let p1: Pair[u8, i32] = Pair{first: 1, second: 2}
+    print(p1.first)
+    print(p1.second)
+
+    let b: u8 = 3
+    let p2 = Pair{first: b, second: 4}
+    let x: u8 = p2.first
+    let y: i64 = p2.second
+    print(x)
+    print(y)
+
+    let op = OptPair{opt: None, val: b}
+    let z: u8 = op.val
+    print(z)
+
+    let t1: Tree[u8] = Tree.Leaf
+    let t2: Tree[u8] = Tree.Node(250)
+    let t3 = Tree.Node(9)
+    match t1 {
+        Tree.Leaf {
+            print(0)
+        }
+        Tree.Node(v) {
+            print(v)
+        }
+    }
+    match t2 {
+        Tree.Leaf {
+            print(0)
+        }
+        Tree.Node(v) {
+            print(v)
+        }
+    }
+    match t3 {
+        Tree.Leaf {
+            print(0)
+        }
+        Tree.Node(v) {
+            let n: i64 = v
+            print(n)
+        }
+    }
+}

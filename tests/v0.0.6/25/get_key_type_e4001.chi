@@ -1,0 +1,8 @@
+// rule: 25.3, 6.2
+// expect: compile-error E4001 line 6 column 26
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let old = get(m, "a")
+    }
+}
