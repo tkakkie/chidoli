@@ -237,8 +237,8 @@ git -C "$h" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -
 # The commit of the tests that it compares with is not in this repository.
 sed "s|^before=.*|before=$(git -C "$h" rev-parse HEAD):|" "$src/held-back.sh" > "$tmp/held-back.sh"
 for size in 40 400; do
-  rm -rf "$h/tests"; mkdir -p "$h/tests/v0.0.5/21"
-  for i in $(seq 1 "$size"); do echo x > "$h/tests/v0.0.5/21/$long-$i.chi"; done
+  rm -rf "$h/tests"; mkdir -p "$h/tests/v0.0.6/21"
+  for i in $(seq 1 "$size"); do echo x > "$h/tests/v0.0.6/21/$long-$i.chi"; done
   want=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
   [ "$(printf '%s\n' "$want" | grep -c '\.chi$')" -gt 1 ] && [ "$(status_of "$want")" = 0 ] &&
     ok "held-back.sh picks some of $size programs" || bad "held-back.sh picks some of $size programs"
@@ -249,7 +249,7 @@ for size in 40 400; do
       bad "$(version "$sh"), no temporary file: held-back.sh picks the same of $size programs ($(last_line "$out"))"
   done
 done
-nl="$h/tests/v0.0.5/21/a"$'\n'"b.chi"
+nl="$h/tests/v0.0.6/21/a"$'\n'"b.chi"
 echo x > "$nl"
 out=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
 [ "$(status_of "$out")" = 1 ] && [[ "$out" == *"a name has a line break"* ]] &&
