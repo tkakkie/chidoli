@@ -52,7 +52,7 @@ fn main() {
     let local = ok_or(inferred, a)
 }
 `)
-	g := func(name string) *global { return c.globals[c.names[name].(*ast.Binding)] }
+	g := func(name string) *global { return c.globals[c.names[declarationKey{name: name}].(*ast.Binding)] }
 	for _, pair := range []struct {
 		a, b string
 		same bool
@@ -65,8 +65,8 @@ fn main() {
 			t.Errorf("identity of %s and %s", pair.a, pair.b)
 		}
 	}
-	local := c.names["main"].(*ast.Function).Body.Stmts[0].(*ast.Binding)
-	if c.Body(c.names["main"].(*ast.Function)).bindings[local].typ != g("success").typ {
+	local := c.names[declarationKey{name: "main"}].(*ast.Function).Body.Stmts[0].(*ast.Binding)
+	if c.Body(c.names[declarationKey{name: "main"}].(*ast.Function)).bindings[local].typ != g("success").typ {
 		t.Error("ok_or did not reuse the written Result type")
 	}
 	if g("total").value.integer.Int64() != 10 || !g("same").value.boolean || g("rounded").value.float != 16777216 {
@@ -135,17 +135,17 @@ let n = z + 1
 let data: [i16(n)]u8 = zeroed()
 fn main() {}
 `)
-	count := c.records[c.names["Count"]]
+	count := c.records[c.names[declarationKey{name: "Count"}]]
 	for _, tt := range []struct {
 		name string
 		want int64
 	}{{"z", 0}, {"n", 1}} {
-		g := c.globals[c.names[tt.name].(*ast.Binding)]
+		g := c.globals[c.names[declarationKey{name: tt.name}].(*ast.Binding)]
 		if g.typ != count || g.value == nil || g.value.integer == nil || g.value.integer.Int64() != tt.want {
 			t.Errorf("%s: want constant %d of type Count, got type %+v and value %+v", tt.name, tt.want, g.typ, g.value)
 		}
 	}
-	data := c.globals[c.names["data"].(*ast.Binding)]
+	data := c.globals[c.names[declarationKey{name: "data"}].(*ast.Binding)]
 	if data.typ.length != 1 || data.value == nil {
 		t.Errorf("data: want a constant array of length 1, got length %d and value %+v", data.typ.length, data.value)
 	}
@@ -173,7 +173,7 @@ fn main() {}
 		t.Errorf("got %s, want three redeclaration errors and one undefined payload type error", got)
 	}
 	for _, name := range []string{"D", "U"} {
-		typ := c.records[c.names[name]]
+		typ := c.records[c.names[declarationKey{name: name}]]
 		if typ.size != 4 || typ.align != 4 || typ.copyKind != copyOrdinary {
 			t.Errorf("%s: got size %d, alignment %d and copy class %v, want an ordinary 4-byte tag", name, typ.size, typ.align, typ.copyKind)
 		}
@@ -384,7 +384,7 @@ func TestConversionUnknownBase(t *testing.T) {
 	for _, arg := range []string{"1", "None", "true"} {
 		t.Run(arg, func(t *testing.T) {
 			c, codes := checkAllDeclarationErrors(t, "type A = distinct Missing\nlet x = A("+arg+")\nfn main() {}")
-			g := c.globals[c.names["x"].(*ast.Binding)]
+			g := c.globals[c.names[declarationKey{name: "x"}].(*ast.Binding)]
 			if len(codes) != 1 || codes[0] != "E3001" || g.typ != unknown {
 				t.Errorf("got diagnostics %v and type %+v, want only E3001 and an unknown type", codes, g.typ)
 			}

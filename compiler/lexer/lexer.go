@@ -10,7 +10,7 @@ import (
 
 const (
 	MaxSourceBytes = 4 << 20
-	maxTokens      = 1_000_000
+	MaxTokens      = 1_000_000
 	maxIdentifier  = 255
 	maxOpen        = 256
 )
@@ -48,7 +48,23 @@ type Token struct {
 	Kind Kind
 	Text string
 	Position
-	Value []byte // Decoded UTF-8 for String tokens.
+	Value     []byte // Decoded UTF-8 for String tokens.
+	Qualifier string // Set by the parser on the second token of a qualified name.
+}
+
+// Unqualified returns the spelling used to recognize predeclared names.
+func (t Token) Unqualified() string {
+	if t.Qualifier != "" {
+		return ""
+	}
+	return t.Text
+}
+
+func (t Token) Spelling() string {
+	if t.Qualifier != "" {
+		return t.Qualifier + "." + t.Text
+	}
+	return t.Text
 }
 
 type Diagnostic struct {
@@ -71,7 +87,13 @@ func Scan(source []byte) ([]Token, *Diagnostic) {
 
 // ScanFile scans a source with the given file index on every position.
 func ScanFile(source []byte, file FileIndex) ([]Token, *Diagnostic) {
-	return scan(source, file, nil)
+	tokens, _, diagnostic := ScanModule(source, file, MaxSourceBytes, MaxTokens)
+	return tokens, diagnostic
+}
+
+// ScanModule applies the remaining byte and token budgets of the program.
+func ScanModule(source []byte, file FileIndex, bytesLeft, tokensLeft int) ([]Token, int, *Diagnostic) {
+	return scan(source, file, bytesLeft, tokensLeft, nil)
 }
 
 // Comment is the original text from // through the last byte before the line ending.
@@ -83,35 +105,39 @@ type Comment struct {
 // ScanWithComments scans the same tokens as Scan and also retains comments.
 func ScanWithComments(source []byte) ([]Token, []Comment, *Diagnostic) {
 	var comments []Comment
-	tokens, diagnostic := scan(source, 0, &comments)
+	tokens, _, diagnostic := scan(source, 0, MaxSourceBytes, MaxTokens, &comments)
 	if diagnostic != nil {
 		return nil, nil, diagnostic
 	}
 	return tokens, comments, diagnostic
 }
 
-func scan(source []byte, file FileIndex, comments *[]Comment) ([]Token, *Diagnostic) {
-	if len(source) > MaxSourceBytes {
-		prefix := source[:MaxSourceBytes]
+func scan(source []byte, file FileIndex, bytesLeft, tokensLeft int, comments *[]Comment) ([]Token, int, *Diagnostic) {
+	if len(source) > bytesLeft {
+		prefix := source[:bytesLeft]
 		pos := Position{
 			Line:   int32(bytes.Count(prefix, []byte{'\n'}) + 1),
 			Column: int32(len(prefix) - bytes.LastIndexByte(prefix, '\n')),
 			File:   file,
 		}
-		return nil, &Diagnostic{"E9001", "source exceeds 4 MiB", "", pos}
+		message := "source exceeds 4 MiB"
+		if bytesLeft < MaxSourceBytes {
+			message = "program exceeds 4 MiB"
+		}
+		return nil, 0, &Diagnostic{"E9001", message, "", pos}
 	}
-	s := scanner{rest: string(source), pos: Position{Line: 1, Column: 1, File: file}, comments: comments}
+	s := scanner{rest: string(source), pos: Position{Line: 1, Column: 1, File: file}, comments: comments, tokenLimit: tokensLeft}
 	for len(s.rest) != 0 {
 		if limit := s.step(); limit != nil {
-			return nil, limit
+			return nil, 0, limit
 		}
 	}
 	if s.first != nil {
-		return nil, s.first
+		return nil, 0, s.first
 	}
 	s.endLine()
 	s.emit(EOF, "", nil)
-	return s.tokens, nil
+	return s.tokens, s.count, nil
 }
 
 type scanner struct {
@@ -121,6 +147,7 @@ type scanner struct {
 	tokens       []Token
 	previous     Kind
 	count, depth int
+	tokenLimit   int
 	comment      bool
 	comments     *[]Comment
 }
@@ -210,8 +237,11 @@ func (s *scanner) scanToken() *Diagnostic {
 	}
 	message := ""
 	switch {
-	case s.count > maxTokens:
+	case s.count > s.tokenLimit:
 		message = "source exceeds 1,000,000 tokens"
+		if s.tokenLimit < MaxTokens {
+			message = "program exceeds 1,000,000 tokens"
+		}
 	case kind == Identifier && width > maxIdentifier:
 		message = "identifier exceeds 255 characters"
 	case s.depth > maxOpen:

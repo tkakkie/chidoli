@@ -83,11 +83,11 @@ fn accept(h: Handle[Cell]) {}
 
 fn main() {}
 `, "")
-	world := c.records[c.names["World"]]
+	world := c.records[c.names[declarationKey{name: "World"}]]
 	pool := c.types[world.record.Fields[1].Type]
-	cell := c.records[c.names["Cell"]]
+	cell := c.records[c.names[declarationKey{name: "Cell"}]]
 	handle := c.types[cell.record.Fields[0].Type]
-	fn := c.names["accept"].(*ast.Function)
+	fn := c.names[declarationKey{name: "accept"}].(*ast.Function)
 	if !handle.interned || handle != c.Body(fn).types[fn.Params[0].Type] {
 		t.Error("recursive and parameter handles must have the same identity")
 	}
@@ -121,9 +121,9 @@ fn accept(h: Handle[Option[[2]Cell]]) {}
 
 fn main() {}
 `, "")
-	cell := c.records[c.names["Cell"]]
+	cell := c.records[c.names[declarationKey{name: "Cell"}]]
 	handle := c.types[cell.record.Fields[0].Type]
-	fn := c.names["accept"].(*ast.Function)
+	fn := c.names[declarationKey{name: "accept"}].(*ast.Function)
 	if handle != c.Body(fn).types[fn.Params[0].Type] || handle.elem.size != 28 || handle.elem.elem.size != 24 {
 		t.Error("recursive handle must share its fully laid out argument with the parameter")
 	}

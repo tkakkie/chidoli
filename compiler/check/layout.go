@@ -466,14 +466,14 @@ func (c *checker) recordNotices(groups map[lexer.Position][]Notice, decl ast.Dec
 			members = append(members, Notice{item.Name.Position, text})
 		}
 		contentsSize = 4 + largestPayload
-	case *ast.Binding, *ast.Distinct, *ast.Extern, *ast.Function:
+	case *ast.Binding, *ast.Distinct, *ast.Extern, *ast.Function, *ast.Import:
 		return
 	default:
 		panic("unexpected declaration syntax")
 	}
 	spelling := name.Text
 	if typ.generic != nil {
-		spelling = typ.generic.spelling
+		spelling = name.Text + typ.generic.spelling[len(typ.generic.decl.spelling):]
 	}
 	text := fmt.Sprintf("%s %s: size %d, alignment %d, padding %d",
 		kind, spelling, typ.size, typ.align, typ.size-contentsSize)

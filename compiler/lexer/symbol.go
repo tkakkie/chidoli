@@ -15,7 +15,7 @@ type wordToken struct {
 var words = func() map[string]wordToken {
 	words := make(map[string]wordToken)
 	for _, word := range strings.Fields("fn struct let var if else for in break continue return and or not true false ref mut arena " +
-		"match type distinct defer union extern soa") {
+		"match type distinct defer union extern soa import pub") {
 		words[word] = wordToken{kind: Kind(word)}
 	}
 	reserve := func(spellings, help string) {
@@ -23,7 +23,7 @@ var words = func() map[string]wordToken {
 			words[word] = wordToken{Identifier, help}
 		}
 	}
-	reserve("enum pub import module switch case null nil self impl trait", "")
+	reserve("enum module switch case null nil self impl trait", "")
 	reserve("while loop do", "Write `for cond {` or `for {`.")
 	reserve("const static", "Write a top-level `let`.")
 	return words

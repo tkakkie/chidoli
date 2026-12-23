@@ -84,7 +84,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("defer x @= 1"), "E2001", ""},
 		{body("defer ok_or(a, b)@?"), "E2001", ""},
 		// 3.2 and 3.19: method syntax after defer.
-		{body("defer file@.close()"), "E2002", methodHelp},
+		{body("defer file@.close()"), "E2002", methodHelp + " To call a function of the file `file.chi`, write `import file` at the top of this file."},
 		{body("defer file@.len()"), "E2002", lenHelp},
 		{body("defer f()@.close()"), "E2002", methodHelp},
 		{body("defer f()@.len()"), "E2002", lenHelp},

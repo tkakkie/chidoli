@@ -146,6 +146,24 @@ func TestResultReuse(t *testing.T) {
 	requireFileContents(t, "calls", "xxx")
 }
 
+// Rule 12.9. An edit that leaves the generated C unchanged can reuse the
+// stored executable. The raw bytes matter for record and replay (23.14).
+func TestResultReuseAfterModuleCommentEdit(t *testing.T) {
+	setupResults(t)
+	testFile(t, "p.chi", "import a\nfn main() {}\n", 0600)
+	const module = "pub let n = 1\n"
+	testFile(t, "a.chi", module, 0600)
+	buildResult(t, "first")
+	testFile(t, "a.chi", module+"// new comment\n", 0600)
+	buildResult(t, "second")
+	requireFileContents(t, "calls", "x")
+	before, err := os.ReadFile("first.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, "second.c", string(before))
+}
+
 // Rule 12.9. Start fresh processes so each pins its executable at startup.
 func TestResultInvocation(t *testing.T) {
 	const helper = "CHIDOLI_RESULT_INVOCATION_HELPER"
@@ -685,7 +703,7 @@ func TestResultKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := sha256.New()
-		fmt.Fprintf(h, "Chidoli v0.0.5/2 %s %q %q %q false false false []",
+		fmt.Fprintf(h, "Chidoli v0.0.6/2 %s %q %q %q false false false []",
 			tools.target, tools.cc, cwd, buildEnvironment())
 		h.Write(fileStamp(nil, "", st, changed(st)))
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {
