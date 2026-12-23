@@ -122,8 +122,8 @@ func TestModulesLookupAndErrors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadProgram: %v", err)
 		}
-		if _, err := Check(prog); err == nil {
-			t.Fatalf("expected error matching a.Tag against b.Tag")
+		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4024") {
+			t.Fatalf("got err=%v, want E4024: a.Tag matched against b.Tag", err)
 		}
 	})
 
@@ -363,8 +363,8 @@ fn main() {
 	if err != nil {
 		t.Fatalf("LoadProgram: %v", err)
 	}
-	if _, err := Check(prog); err == nil {
-		t.Fatalf("expected error matching a.Shape against main's Shape")
+	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4024") {
+		t.Fatalf("got err=%v, want E4024: a.Shape matched against main's Shape", err)
 	}
 }
 
@@ -491,8 +491,8 @@ fn main() {
 	if err != nil {
 		t.Fatalf("LoadProgram: %v", err)
 	}
-	if _, err := Check(prog); err == nil {
-		t.Fatalf("expected error for gen.Pair[a.Tag, b.Tag] with swapped field types")
+	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4001") {
+		t.Fatalf("got err=%v, want E4001: gen.same with a.Tag and b.Tag", err)
 	}
 }
 
@@ -668,5 +668,281 @@ fn main() {
 	stop = Run(cp2, RunOptions{Replay: rec3, WriteLine: func([]byte) error { return nil }})
 	if stop == nil || stop.Code != "R0601" || !strings.Contains(stop.Msg, "not the one") {
 		t.Fatalf("got stop=%+v, want R0601 mentioning other program", stop)
+	}
+}
+
+// 23.4, 23.9, 24: every type, constant, signature and body resolves names in the
+// module that declares it, also when another module is the first to need it. The
+// modules declare the same names with other contents (tail has no Node), so that
+// a name looked up in the wrong module changes the output or fails the check.
+func TestModulesResolveWhereDeclared(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"lib.chi": `pub let size: i64 = 2
+pub type Id = distinct i32
+pub struct Inner {
+    v: i64
+    w: i64
+}
+pub struct Outer {
+    inner: Inner
+    data: [size]i64
+}
+pub union Wrap {
+    Full(Inner)
+    Empty
+}
+pub struct Node {
+    v: i64
+    next: Option[Handle[Node]]
+}
+pub struct Box[T] {
+    item: T
+    inner: Inner
+}
+pub union Maybe[T] {
+    Both(Box[T])
+    Only(Inner)
+}
+pub struct T {
+    t: i64
+}
+pub fn value() -> i64 {
+    return 7
+}
+pub fn pick[T](x: T) -> i64 {
+    let keep = copy(x)
+    return value() + size
+}
+pub fn mix[T](x: T, i: Inner) -> i64 {
+    let keep = copy(x)
+    return i.v + i.w
+}
+pub fn boxed[T](x: T) -> Box[T] {
+    return Box{item: copy(x), inner: Inner{v: 5, w: 6}}
+}
+pub fn twice[T](x: T) -> T {
+    let keep = copy(x)
+    return copy(keep)
+}
+`,
+		// The last module in program order: the current module after the loops.
+		"tail.chi": `pub let size: i64 = 5
+pub type Id = distinct i64
+pub struct Inner {
+    z: bool
+}
+pub struct Box[T] {
+    z: bool
+    item: T
+}
+pub union Maybe[T] {
+    Nothing
+    Just(T)
+}
+pub fn value() -> i64 {
+    return 70
+}
+pub fn pick[T](x: T) -> i64 {
+    let keep = copy(x)
+    return value() + size
+}
+`,
+		"main.chi": `import lib
+import tail
+
+let size: i64 = 3
+type Id = distinct i64
+struct Inner {
+    a: i32
+}
+struct Node {
+    a: i32
+}
+union Wrap {
+    Full(i64)
+    Empty
+}
+struct Box[T] {
+    a: i64
+    item: T
+}
+struct Holder {
+    outer: lib.Outer
+    wrap: lib.Wrap
+    node: lib.Node
+}
+
+fn value() -> i64 {
+    return 700
+}
+
+fn wrapped[X](x: X, w: lib.Wrap) -> i64 {
+    let keep = copy(x)
+    let again: lib.Wrap = lib.Wrap.Full(lib.Inner{v: lib.size, w: 40})
+    var sum: i64 = 0
+    match w {
+        lib.Wrap.Full(i) {
+            sum += i.v
+        }
+        lib.Wrap.Empty {
+            sum += 1000
+        }
+    }
+    match again {
+        lib.Wrap.Full(i) {
+            sum += i.v + i.w
+        }
+        lib.Wrap.Empty {
+            sum += 1000
+        }
+    }
+    return sum
+}
+
+fn qualified[T](x: lib.T, y: T) -> i64 {
+    let keep = copy(y)
+    return x.t
+}
+
+fn main() {
+    let h = Holder{outer: lib.Outer{inner: lib.Inner{v: 1, w: 2}, data: [3, 4]}, wrap: lib.Wrap.Full(lib.Inner{v: 8, w: 9}), node: lib.Node{v: 12, next: None}}
+    print(h.outer.inner.w + h.outer.data[1])
+    print(wrapped(true, h.wrap))
+
+    arena world(512) {
+        var pool: Pool[lib.Node] = alloc_pool(mut world, 4)
+        let first = insert(mut pool, h.node)
+        let second = insert(mut pool, lib.Node{v: 13, next: Some(first)})
+        match get(pool, second) {
+            Some(n) {
+                match n.next {
+                    Some(p) {
+                        match get(pool, p) {
+                            Some(m) {
+                                print(m.v + n.v)
+                            }
+                            None {
+                                print(-1)
+                            }
+                        }
+                    }
+                    None {
+                        print(-2)
+                    }
+                }
+            }
+            None {
+                print(-3)
+            }
+        }
+    }
+
+    print(lib.pick(true))
+    print(tail.pick(true))
+    print(lib.mix(1.5, lib.Inner{v: 20, w: 3}))
+    print(qualified(lib.T{t: 31}, true))
+
+    let lb: lib.Box[Inner] = lib.boxed(Inner{a: 41})
+    let tb: tail.Box[Inner] = tail.Box{z: true, item: Inner{a: 42}}
+    let mb: Box[Inner] = Box{a: 1, item: Inner{a: 43}}
+    let ob: lib.Box[lib.Inner] = lib.boxed(lib.Inner{v: 44, w: 45})
+    print(i64(lb.item.a) + lb.inner.w)
+    print(tb.item.a)
+    print(mb.item.a)
+    print(ob.item.w)
+
+    let my: lib.Maybe[Inner] = lib.Maybe.Both(lb)
+    let ty: tail.Maybe[Inner] = tail.Maybe.Just(Inner{a: 52})
+    match my {
+        lib.Maybe.Both(b) {
+            print(i64(b.item.a) + b.inner.v)
+        }
+        lib.Maybe.Only(i) {
+            print(i.v)
+        }
+    }
+    match ty {
+        tail.Maybe.Nothing {
+            print(-4)
+        }
+        tail.Maybe.Just(i) {
+            print(i.a)
+        }
+    }
+
+    let small: lib.Id = lib.twice(lib.Id(61))
+    let large: tail.Id = lib.twice(tail.Id(5000000000))
+    print(i32(small))
+    print(i64(large))
+}
+`,
+	})
+	out, stop := runModuleProg(t, filepath.Join(dir, "main.chi"), RunOptions{})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := "6\n50\n25\n9\n75\n23\n31\n47\n42\n43\n45\n46\n52\n61\n5000000000\n"
+	if out != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// 23.3: a program has at most 1,024 modules, the main module included.
+func TestModulesLimit(t *testing.T) {
+	for _, tc := range []struct {
+		imports int
+		ok      bool
+	}{{1023, true}, {1024, false}} {
+		dir := t.TempDir()
+		files := make(map[string]string, tc.imports+1)
+		var main strings.Builder
+		for i := 0; i < tc.imports; i++ {
+			fmt.Fprintf(&main, "import m%d\n", i)
+			files[fmt.Sprintf("m%d.chi", i)] = "pub let one: i64 = 1\n"
+		}
+		main.WriteString("\nfn main() {\n    print(m0.one)\n}\n")
+		files["main.chi"] = main.String()
+		writeFiles(t, dir, files)
+		_, err := LoadProgram(filepath.Join(dir, "main.chi"))
+		var le *LoadError
+		if tc.ok && err != nil {
+			t.Fatalf("%d imports: %v", tc.imports, err)
+		}
+		if !tc.ok && (!errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E9001")) {
+			t.Fatalf("%d imports: got err=%v, want E9001", tc.imports, err)
+		}
+	}
+}
+
+// 18.2: the hash of a v0.0.5 record is that of the bytes of its only file.
+func TestModulesHashV005(t *testing.T) {
+	src := []byte("fn main() {}\n")
+	if got, want := RecordProgramHash("v0.0.5", []*Module{{Src: src}}), sha256.Sum256(src); got != want {
+		t.Fatalf("got %x, want %x", got, want)
+	}
+}
+
+// 23.12: a stop in a deferred call names the module of the called function, and
+// a stop after a call has returned names the caller's module again.
+func TestModulesStopAfterCall(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"lib.chi":   "pub fn div(d: i64) {\n    print(10 / d)\n}\n",
+		"defer.chi": "import lib\n\nfn main() {\n    defer lib.div(0)\n    print(1)\n}\n",
+		"after.chi": "import lib\n\nfn main() {\n    lib.div(5)\n    let xs = [0]\n    print(1 / xs[0])\n}\n",
+	})
+	t.Chdir(dir)
+	for _, tc := range []struct {
+		main, out, file string
+		pos             Pos
+	}{
+		{"defer.chi", "1\n", "lib.chi", Pos{Line: 2, Col: 14}},
+		{"after.chi", "2\n", "after.chi", Pos{Line: 6, Col: 13}},
+	} {
+		out, stop := runModuleProg(t, tc.main, RunOptions{})
+		if stop == nil || stop.Code != "R0102" || stop.File != tc.file || stop.Pos != tc.pos || out != tc.out {
+			t.Errorf("%s: got out=%q stop=%+v, want %q and R0102 at %s:%+v", tc.main, out, stop, tc.out, tc.file, tc.pos)
+		}
 	}
 }
