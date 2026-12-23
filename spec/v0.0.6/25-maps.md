@@ -5,21 +5,22 @@ a key of type `K` with a value of type `V`. No two entries have equal keys, as `
 its **rows**, numbered from 0.
 
 `K` is an integer type, `bool`, a handle type, or a distinct type whose base type is an integer type or `bool`; any other type, a type
-parameter (24.2) included, is error **E4020**, at its first token. `V` is a value type (**E4020**). What this specification says of where a list
-may stand, that it is never copied, assigned or returned, and how it is lent with `ref` and `mut`, holds for a map too. It has the size 40
+parameter (24.2) included, is error **E4020**, at its first token. `V` is a value type (**E4020**). A map may stand
+where a list may (5.10), and like a list it is never copied, assigned or returned. It is lent as `ref Map[K, V]` or `mut Map[K, V]`, never as a slice: only its rows are (25.2). It has the size 40
 for 5.11.
 
 Accepted: `var seen: Map[u8, i64] = alloc_map(mut a, 16)`, `fn count(seen: mut Map[u8, i64], b: u8)`, `Map[Handle[Enemy], [4]f32]`,
 `fn first[V](m: ref Map[i64, V]) -> Option[V]`.
 Rejected: `Map[f32, i64]` and `Map[str, i64]` (E4020 at the key type), `Map[u8, []i64]` (E4020 at the `[`), a struct field
 `seen: Map[u8, i64]`, `fn make() -> Map[u8, i64] {`, `fn f(m: Map[u8, i64])` (E4020 at `Map`), `var m: Map[u8, i64]` (E4022),
-`let other = seen` (E6003), `fn f[K](m: ref Map[K, i64])` (E4020 at the second `K`).
+`let other = seen` (E6003), `total(seen)` with `fn total(xs: ref []i64) -> i64` (E4001), `fn f[K](m: ref Map[K, i64])` (E4020 at the second `K`).
 
 **25.2** Rows. A map `m` has two fields, `keys` and `values`; any other, `len` included, is E4005. `m.keys[i]` is the key of row `i`, of
 type `K`, and `m.values[i]` its value, of type `V`. What this specification says of the rows `b.rows` of a pool holds for both, as for a `Pool[K]` and a `Pool[V]`, with E4029 at `keys` or
 `values`: they are written with an index (6.12), with `.len`, which is the number of entries, or as the whole argument for a slice parameter (6.20). For
-loops see 25.5. The keys cannot be changed: a target or a `mut` argument that begins with `m.keys` is error **E5003**, whatever `m` is; but one with
-`m.keys.len` or `m.values.len` is E5008 alone (3.7, 3.14), `m.keys` itself as a target is E4029 alone, and a `mut` for a parameter that is not `mut` is E4021 alone (6.20).
+loops see 25.5. The keys cannot be changed. An argument whose parameter is not `mut` has E4021 alone (6.20). Otherwise, for a target or a `mut` argument
+that begins with `m.keys` or `m.values`: with `m.keys.len` or `m.values.len` it is E5008 alone (3.7, 3.14); `m.keys` itself as a target is E4029 alone, as `m.values` is; and any other one that begins with `m.keys`
+is error **E5003**, whatever `m` is.
 
 Accepted, with `m: mut Map[u8, i64]`, `fn total(xs: ref []i64) -> i64`, `fn double(xs: mut []i64)` and `fn fill(xs: mut []u8)`: `m.values[0] += 1`,
 `print(total(m.values))`, `double(mut m.values)`, `for i in 0..m.keys.len {`.
@@ -85,7 +86,7 @@ Rejected: `put(mut m, 97, 4)` as a statement (E4017); after `let old = `: `put(m
 Accepted: the program of 25.3 with `arena a(64) {` (the table takes bytes 0 to 31, the keys 32 to 34, the values 40 to 63). Stops with R0503 at
 `alloc_map`: the same with `arena a(63) {`.
 A capacity of 0 takes no bytes for entries, but all the rounding is done: `alloc_map(mut a, 0)` with a `used` of 1 and the type `Map[u8, i64]` sets it to 8, and stops
-with R0503 in an arena of 7 bytes. Stops with R0501: `alloc_map(mut a, -1)`.
+with R0503 in an arena of 7 bytes. Stops with R0501: the program of 25.3 with `alloc_map(mut a, -1)`.
 
 **25.5** Borrows. In 8.7, `keys` and `values` are field steps, in `m.keys.len` the place is `m.keys`, and in `m.values.len` it is `m.values`, as 8.7 has it for the rows of a pool. So `mix(mut m.values, m.keys)` with `fn mix(to: mut []i64, from: ref []u8)` is accepted, and
 `let old = put(mut m, m.keys[0], 1)` is E5009.
@@ -100,8 +101,8 @@ Rejected (E5011), in that body after `let k = m.keys[i]`: `let old = put(mut m, 
 
 **25.6** Translation to C. `Map[K, V]` is
 `typedef struct { uint32_t *table; K *keys; V *values; int64_t len; int64_t cap; } chd_map_<k>;`, one typedef for each pair of types, with the
-`_Static_assert` of 14.3 for the size 40 and the alignment 8. `alloc_map` is checked as 20.4 checks `alloc_pool`, so that nothing overflows: `n` is compared with
-`a->cap / 8` before `b` is computed. The table, if it has a place, is set to 0 and finds the row of a key: how is left to the compiler, but it depends on nothing but the keys and
+`_Static_assert` of 14.3 for the size 40 and the alignment 8. `alloc_map` computes 25.4 in `int64_t` and divides before it multiplies, as 20.4 does, so that nothing overflows:
+after the check for a negative `n` it stops with R0503 if `n > a->cap / 8`, and only then computes `b`. A map has no slots and no number as a pool has. The table, if it has a place, is set to 0 and finds the row of a key: how is left to the compiler, but it depends on nothing but the keys and
 the calls, so two runs do the same, and it takes no other memory. Half of its places or more are always free. After `clear` no key is found, and after `remove` the
 entry that moved is found in its new row.
 
