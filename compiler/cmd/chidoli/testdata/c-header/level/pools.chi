@@ -1,0 +1,11 @@
+// Removes each row whose mark in `keep` is false, from the last to the first.
+pub fn retain[T](pool: mut Pool[T], keep: ref []bool) {
+    assert(keep.len == pool.rows.len)
+    for i in 0..keep.len {
+        let at = keep.len - 1 - i
+        if not keep[at] {
+            let h = handle_at(pool, at)
+            let gone = remove(mut pool, h)
+        }
+    }
+}

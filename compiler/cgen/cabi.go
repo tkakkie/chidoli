@@ -14,8 +14,13 @@ import (
 // cABI describes the types shared with separately compiled C (27.2, 27.6).
 // Keep declarators independent of the typedefs used to lower Chidoli values.
 type cABI struct {
-	tree *ast.Program
-	seen map[check.Type]bool
+	tree    *ast.Program
+	program *check.Program
+	seen    map[check.Type]bool
+}
+
+func newCABI(tree *ast.Program, program *check.Program) cABI {
+	return cABI{tree: tree, program: program, seen: make(map[check.Type]bool)}
 }
 
 func (a cABI) tag(t check.Type) string {
@@ -125,55 +130,88 @@ func (a cABI) parameter(t check.Type, name string, mode lexer.Kind) string {
 	return a.declaration(t, abiName(name), mode != "", mode == "ref")
 }
 
-func (g *generator) collectABI(t check.Type) {
-	if t == (check.Type{}) || g.abi.seen[t] {
+func (a cABI) parameters(e *ast.Extern, named bool) string {
+	if len(e.Params) == 0 {
+		return "void"
+	}
+	params := make([]string, 0, len(e.Params))
+	for _, p := range e.Params {
+		name := ""
+		if named {
+			name = p.Name.Text
+		}
+		params = append(params, a.parameter(a.program.Resolve(p.Type), name, p.Mode.Kind))
+	}
+	return strings.Join(params, ", ")
+}
+
+func abiResult(t check.Type) (result check.Type, pointer bool) {
+	if t != (check.Type{}) && t.Kind() == check.OptionKind {
+		return t.Elem(), true
+	}
+	return t, false
+}
+
+func (a cABI) collectExternal(e *ast.Extern, emit func(check.Type)) {
+	for _, p := range e.Params {
+		a.collect(a.program.Resolve(p.Type), emit)
+	}
+	a.collect(a.program.Resolve(e.Result), emit)
+}
+
+// Visit each named type after its dependencies, in first-use order.
+func (a cABI) collect(t check.Type, emit func(check.Type)) {
+	if t == (check.Type{}) || a.seen[t] {
 		return
 	}
+	a.seen[t] = true
 	// exhaustiveness: omit UnknownKind ListKind ArenaKind UnionKind ResultKind PoolKind MapKind HandleKind parameterKind
 	switch t.Kind() {
-	case check.ArrayKind, check.StructKind, check.ResourceKind:
-		g.abi.seen[t] = true
-	case check.SliceKind, check.OptionKind:
-		g.collectABI(t.Elem())
-		return
+	case check.ArrayKind, check.SliceKind, check.OptionKind:
+		a.collect(t.Elem(), emit)
+	case check.ResourceKind:
+		emit(t)
+	case check.StructKind:
+		for i := range a.program.FieldCount(t) {
+			_, field := a.program.Field(t, i)
+			a.collect(field, emit)
+		}
+		emit(t)
 	case check.StringKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.DistinctKind:
-		return
 	default:
 		panic("unexpected external value")
 	}
-	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
-	switch t.Kind() {
-	case check.ArrayKind:
-		g.collectABI(t.Elem())
-	case check.ResourceKind:
-		fmt.Fprintf(&g.resources, "struct %s;\n", g.abi.tag(t))
-	case check.StructKind:
-		for i := range g.program.FieldCount(t) {
-			_, field := g.program.Field(t, i)
-			g.collectABI(field)
-		}
-		g.emitABIStruct(&g.resources, t)
-		if t.VectorWidth() == 0 {
-			fmt.Fprintf(&g.resources, "typedef struct %s %s;\n", g.abi.tag(t), g.topName(t.NameToken()))
-		}
-	default:
-		panic("unexpected external composite")
-	}
 }
 
-func (g *generator) emitABIStruct(out io.Writer, t check.Type) {
-	tag := g.abi.tag(t)
+func (a cABI) emitType(out io.Writer, t check.Type) {
+	tag := a.tag(t)
+	if t.Kind() == check.ResourceKind {
+		fmt.Fprintf(out, "struct %s;\n", tag)
+		return
+	}
 	fmt.Fprintf(out, "struct %s {\n", tag)
-	for i := range g.program.FieldCount(t) {
-		name, field := g.program.Field(t, i)
-		fmt.Fprintf(out, "    %s;\n", g.abi.declaration(field, abiName(name), false, false))
+	for i := range a.program.FieldCount(t) {
+		name, field := a.program.Field(t, i)
+		fmt.Fprintf(out, "    %s;\n", a.declaration(field, abiName(name), false, false))
 	}
 	fmt.Fprintln(out, "};")
+}
+
+func (g *generator) emitABIType(t check.Type) {
+	out := &g.resources
+	g.abi.emitType(out, t)
+	if t.Kind() == check.ResourceKind {
+		return
+	}
+	tag := g.abi.tag(t)
 	fmt.Fprintf(out, "_Static_assert(sizeof(struct %[1]s) == %[2]d && _Alignof(struct %[1]s) == %[3]d, \"layout of %[1]s\");\n", tag, t.Size(), t.Align())
 	for i := range g.program.FieldCount(t) {
 		name, _ := g.program.Field(t, i)
 		fmt.Fprintf(out, "_Static_assert(__builtin_offsetof(struct %s, %s) == %d, \"field offset\");\n",
 			tag, abiName(name), g.program.FieldOffset(t, i))
+	}
+	if t.VectorWidth() == 0 {
+		fmt.Fprintf(out, "typedef struct %s %s;\n", tag, g.topName(t.NameToken()))
 	}
 }
 
@@ -181,18 +219,15 @@ func (g *generator) prepareABI() {
 	if len(g.program.Externals()) == 0 {
 		return
 	}
-	g.abi = cABI{tree: g.tree, seen: make(map[check.Type]bool)}
+	g.abi = newCABI(g.tree, &g.program)
 	g.resources.WriteString("#define _POSIX_C_SOURCE 200809L\n#define _DEFAULT_SOURCE 1\n#define _DARWIN_C_SOURCE 1\n#include <stdbool.h>\n#include <stdint.h>\n#define chd_stringify_raw(x) #x\n#define chd_stringify(x) chd_stringify_raw(x)\n")
 	for width := 2; width <= 4; width++ {
 		t := check.VectorType(width)
-		g.collectABI(t)
+		g.abi.collect(t, g.emitABIType)
 		fmt.Fprintf(&g.resources, "typedef struct %s chd_vec%d;\n", g.abi.tag(t), width)
 	}
 	for _, e := range g.program.Externals() {
-		for _, p := range e.Params {
-			g.collectABI(g.program.Resolve(p.Type))
-		}
-		g.collectABI(g.program.Resolve(e.Result))
+		g.abi.collectExternal(e, g.emitABIType)
 	}
 }
 

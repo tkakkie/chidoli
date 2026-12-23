@@ -292,14 +292,21 @@ func translateSource(options options, program programSource, openC func() (io.Wr
 }
 
 func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {
-	loader := programLoader{keepTokens: true}
+	loader := programLoader{keepTokens: !opts.cHeader}
 	program, diagnostic, err := loader.loadProgram(opts.source, source, nil)
 	if err != nil {
 		return usage(stderr, err)
 	}
 	var notices []check.Notice
 	if diagnostic == nil {
-		notices, diagnostic = check.Notices(program.tree, program.tokens, opts.checks, opts.layout)
+		if opts.cHeader {
+			diagnostic, err = cgen.WriteHeader(program.tree, stdout)
+			if err != nil {
+				return usage(stderr, fmt.Errorf("cannot write standard output: %w", err))
+			}
+		} else {
+			notices, diagnostic = check.Notices(program.tree, program.tokens, opts.checks, opts.layout)
+		}
 	}
 	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
@@ -351,6 +358,7 @@ type options struct {
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
 	formatCheck, checks, layout, noCache bool
+	cHeader                              bool
 }
 
 func parseOptions(args []string) (options, error) {
@@ -403,6 +411,8 @@ func parseOptions(args []string) (options, error) {
 			opts.checks = true
 		case opts.command == "check" && arg == "--layout":
 			opts.layout = true
+		case opts.command == "check" && arg == "--c-header":
+			opts.cHeader = true
 		case translates && arg == "--sanitize":
 			opts.sanitize = true
 		case translates && arg == "--virtual-clock":
@@ -425,6 +435,9 @@ func parseOptions(args []string) (options, error) {
 	}
 	if opts.source == "" {
 		return opts, errors.New("missing .chi source path")
+	}
+	if opts.cHeader && (opts.checks || opts.layout) {
+		return opts, errors.New("--c-header conflicts with --checks and --layout")
 	}
 	if opts.replay != "" && (opts.record != "" || opts.virtualClock) {
 		return opts, errors.New("--replay conflicts with --record and --virtual-clock")
