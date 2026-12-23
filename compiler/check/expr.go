@@ -126,7 +126,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		}
 		return expression{typ: t.elem}
 	case *ast.CaseValue:
-		return c.caseValue(n)
+		return c.caseValue(n, want)
 	case *ast.Name:
 		if c.hidden(n.Token.Text) {
 			return invalid()
@@ -174,7 +174,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.ArrayLiteral:
 		result = c.arrayLiteral(n, want)
 	case *ast.StructLiteral:
-		result = c.structLiteral(n)
+		result = c.structLiteral(n, want)
 	case *ast.Field, *ast.Index:
 		return c.accessBase(n, nil, want == unknown)
 	default:
@@ -230,8 +230,15 @@ const (
 
 func (c *checker) matchTypes(a, b *checkedType) int {
 	if a.kind == b.kind && !(a.interned && b.interned) {
+		structural := a.generic != nil || b.generic != nil
 		switch a.kind {
 		case arrayKind, sliceKind, listKind, poolKind, handleKind, optionKind, resultKind:
+			structural = true
+		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
+		default:
+			panic("unexpected type comparison")
+		}
+		if structural {
 			// Only structural comparisons can walk a type. Its shape is fixed
 			// at construction, even when its layout is still unknown.
 			pair := [2]*checkedType{a, b}
@@ -247,9 +254,6 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 			}
 			c.typeMatches[pair] = result
 			return result
-		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind:
-		default:
-			panic("unexpected type comparison")
 		}
 	}
 	return c.walkTypeMatch(a, b)
@@ -273,6 +277,18 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 			}
 			return mismatch
 		}
+		if a.generic != nil || b.generic != nil {
+			switch c.matchGenericTypes(a, b) {
+			case matching:
+				return result
+			case mismatch:
+				return mismatch
+			case undetermined:
+				return undetermined
+			default:
+				panic("unexpected generic type comparison")
+			}
+		}
 		// An incomplete type can still have a definite kind, length or element
 		// mismatch. Follow only the parts that lack canonical identities.
 		// exhaustiveness: omit unknownKind
@@ -291,7 +307,7 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 				result = undetermined
 			}
 		case sliceKind, listKind, poolKind, handleKind, optionKind:
-		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind:
+		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
 			if a == b {
 				return result
 			}
@@ -301,6 +317,25 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 		}
 		a, b = a.elem, b.elem
 	}
+}
+
+func (c *checker) matchGenericTypes(a, b *checkedType) int {
+	if a.generic == nil || b.generic == nil || a.generic.decl != b.generic.decl {
+		return mismatch
+	}
+	result := matching
+	for i, arg := range a.generic.args {
+		switch c.matchTypes(arg, b.generic.args[i]) {
+		case mismatch:
+			return mismatch
+		case undetermined:
+			result = undetermined
+		case matching:
+		default:
+			panic("unexpected generic argument comparison")
+		}
+	}
+	return result
 }
 
 func (c *checker) useValue(node ast.Expr, want *checkedType) expression {
@@ -346,14 +381,23 @@ const (
 )
 
 func (c *checker) copyClass(t *checkedType) copyKind {
+	if t.generic != nil && t.layoutError != "" {
+		return copyUnknown
+	}
+	if t.generic != nil && !t.poolStruct {
+		return c.symbolicCopyClass(t)
+	}
 	switch t.kind {
-	case arrayKind:
+	case arrayKind, parameterKind:
 		return copyExplicit
 	case unknownKind:
 		return copyUnknown
 	case boolKind, integerKind, floatKind, distinctKind, handleKind:
 		return copyOrdinary
 	case unionKind, optionKind, resultKind:
+		if t.open || t.pending && (!t.interned || t.layoutLimited) {
+			return c.symbolicCopyClass(t)
+		}
 		c.layout(t)
 		if t.copyKind == copyUnchecked {
 			return copyUnknown
@@ -372,8 +416,8 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		return t.copyKind
 	}
 	result := copyOrdinary
-	for _, f := range c.fields[t.record] {
-		switch c.copyClass(c.resolve(f.Type)) {
+	for i := range c.fields[t.record] {
+		switch c.copyClass(c.fieldType(t, i)) {
 		case copyExplicit:
 			t.copyKind = copyExplicit
 			return copyExplicit

@@ -134,7 +134,7 @@ Accepted: `a` and `b` both import `c`. Rejected: `import main` in `main.chi` (E3
 module imports `a` first).
 
 **23.8** `main`. The rule 4.7 and what 13.3 and 17 say of a missing or wrong `main` are about the main module alone, and about its declarations
-other than imports. In any other module, each top-level declaration named `main`, whatever it is, is error **E3006**, at that name.
+other than imports. In any other module, each top-level declaration other than an import that is named `main` is error **E3006**, at that name.
 
 Rejected: `fn main() {}` in `score.chi` (E3006 at that `main`). Accepted: a field `main` there.
 

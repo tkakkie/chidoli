@@ -90,6 +90,9 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			p.indexDepth++
 			index := p.delimitedExpr("]")
 			p.indexDepth--
+			if p.peek().Kind == "(" {
+				fail(p.peek(), "E2001", "unexpected ( after an index", "A call has no types in brackets; they follow from the arguments.")
+			}
 			e = &ast.Index{ExprAt: at, Base: e, Open: open.Position, Index: index}
 		default:
 			panic("unexpected postfix operator")

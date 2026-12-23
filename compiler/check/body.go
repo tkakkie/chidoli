@@ -35,7 +35,9 @@ func (c *checker) checkBodies(program *ast.Program) {
 			}
 		}
 		c.result = c.body.types[fn.Result].valueContext()
+		firstUse := len(c.namedUses)
 		c.block(fn.Body)
+		c.checkNamedUses(firstUse)
 		if d := c.problems[fn]; d.Code == "E4026" && c.limitHelp > 0 {
 			d.Help = c.missingHelp()
 			c.problems[fn] = d
@@ -102,7 +104,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			t = unknown
 		} else if t.view() || t.managed() {
 			var help string
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind parameterKind
 			switch t.kind {
 			case sliceKind, listKind, poolKind, structKind:
 				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."
@@ -277,8 +279,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	}
 	if base.typ.kind == structKind {
 		if i, ok := c.fieldIndex[base.typ.record][n.Name.Text]; ok {
-			field := c.fields[base.typ.record][i]
-			e := base.subplace(c.resolveField(field.Type))
+			e := base.subplace(c.fieldType(base.typ, i))
 			e.member = i
 			return e
 		}
