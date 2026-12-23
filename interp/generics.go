@@ -67,7 +67,7 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena:
 		b.WriteString(t.Name)
-	case TyDistinct:
+	case TyDistinct, TyResource:
 		b.WriteString(qualModName(t.ModName, t.Name))
 	case TyStruct, TyUnion:
 		if t.GenDecl != nil {
@@ -724,12 +724,21 @@ func (c *checker) checkGenericCall(fn *FnDecl, call *CallExpr) *Type {
 	paramTypes := make([]TypeExpr, len(fn.Params))
 	paramModes := make([]ParamMode, len(fn.Params))
 	for i, p := range fn.Params {
+		if p.Mode == ModeMove {
+			failf("E4020: generic function parameter cannot have move mode at %d:%d", p.Pos.Line, p.Pos.Col)
+		}
 		checkArgMut(call, i, p.Mode == ModeMut)
 		paramTypes[i] = p.Type
 		paramModes[i] = p.Mode
 	}
 	typeArgs := c.settleTypeParams(fn.Mod, fn.TypeParams, paramTypes, paramModes, call.Args, call.NamePos)
 	inst := c.getOrInstantiateFunc(fn, typeArgs)
+	for i, pt := range inst.ParamTypes {
+		if pt.IsResourceType() {
+			p := fn.Params[i]
+			failf("E4020: generic function parameter cannot have resource type at %d:%d", p.Pos.Line, p.Pos.Col)
+		}
+	}
 	call.Kind, call.Fn, call.Typ = CallUser, inst, inst.ReturnType
 	return inst.ReturnType
 }
@@ -1028,6 +1037,8 @@ func cloneExpr(e Expr) Expr {
 		return &CaseValueExpr{Module: x.Module, Union: x.Union, Case: x.Case, Pos: x.Pos, Args: args}
 	case *QuestionExpr:
 		return &QuestionExpr{Operand: cloneExpr(x.Operand), Pos: x.Pos}
+	case *MoveExpr:
+		return &MoveExpr{Name: x.Name, Pos: x.Pos, NamePos: x.NamePos}
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}

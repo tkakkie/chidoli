@@ -106,6 +106,13 @@ func (p *parser) parseProgram() *Program {
 			gl := p.parseLetDecl(false)
 			gl.IsGlobal = true
 			prog.Globals = append(prog.Globals, gl)
+		case TokIdent:
+			if p.peek().Text == "resource" {
+				prog.Resources = append(prog.Resources, p.parseResourceDecl())
+			} else {
+				tok := p.peek()
+				failf("syntax error at %d:%d: unexpected top-level token %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
+			}
 		default:
 			tok := p.peek()
 			failf("syntax error at %d:%d: unexpected top-level token %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
@@ -177,6 +184,10 @@ func (p *parser) parseParams() []Param {
 		} else if p.peek().Kind == TokMut {
 			p.next()
 			mode = ModeMut
+		} else if p.peek().Kind == TokIdent && p.peek().Text == "move" &&
+			p.peekAt(1).Kind != TokComma && p.peekAt(1).Kind != TokRParen {
+			p.next()
+			mode = ModeMove
 		}
 		params = append(params, Param{Name: pName.Text, Pos: pName.Pos, Mode: mode, Type: p.parseType()})
 		if p.peek().Kind != TokComma {
@@ -240,6 +251,12 @@ func (p *parser) parseDistinctDecl() *DistinctDecl {
 	p.expect(TokEq)
 	p.expect(TokDistinct)
 	return &DistinctDecl{Name: nameTok.Text, Pos: nameTok.Pos, Base: p.parseType()}
+}
+
+func (p *parser) parseResourceDecl() *ResourceDecl {
+	p.next() // resource
+	nameTok := p.expect(TokIdent)
+	return &ResourceDecl{Name: nameTok.Text, Pos: nameTok.Pos}
 }
 
 func (p *parser) parseStructDecl() *StructDecl {
@@ -733,6 +750,10 @@ func (p *parser) parsePrimary() Expr {
 		return &ArrayLitExpr{Pos: tok.Pos, Elems: elems}
 	case TokIdent:
 		p.next()
+		if tok.Text == "move" && p.peek().Kind == TokIdent {
+			nameTok := p.next()
+			return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
+		}
 		if p.imports[tok.Text] && p.peek().Kind == TokDot {
 			mod := tok.Text
 			p.next()
