@@ -1,0 +1,22 @@
+// rule: 8.7
+// expect: run
+// stdout:
+// 2
+// 2
+// end
+struct Pair {
+    a: i32
+    b: i32
+}
+
+fn take(n: mut i32) -> i32 {
+    n += 1
+    return n
+}
+
+fn main() {
+    var p = Pair{a: 1, b: 10}
+    p.b = take(mut p.a)
+    print(p.a)
+    print(p.b)
+}

@@ -1,0 +1,12 @@
+// rule: 17.2, 4.7
+// expect: compile-error E3006 line 4 column 4
+// expect: compile-error E3001 line 11 column 11
+fn main(n: i64) {}
+
+fn helper() {
+    main()
+}
+
+fn other() {
+    print(unknown)
+}

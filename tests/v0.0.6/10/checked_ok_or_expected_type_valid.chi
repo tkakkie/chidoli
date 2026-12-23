@@ -1,0 +1,16 @@
+// rule: 10.8, 5.16
+// expect: run
+// stdout:
+// 3
+// end
+fn main() {
+    let r: Result[u8, u8] = ok_or(checked_add(200, 100), 3)
+    match r {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}

@@ -1,0 +1,71 @@
+// rule: 5.14, 15.5
+// expect: run
+// stdout:
+// 1
+// 1
+// -1
+// 100
+// 5
+// end
+union MapError {
+    MissingNumber
+    Invalid
+}
+
+fn parse(n: i64) -> Result[i64, MapError] {
+    if n < 0 {
+        return Err(MapError.MissingNumber)
+    }
+    return Ok(n)
+}
+
+fn show(o: Option[u8]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn show_wide(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn show_parse(r: Result[i64, MapError]) {
+    match r {
+        Ok(n) {
+            print(n)
+        }
+        Err(e) {
+            match e {
+                MapError.MissingNumber {
+                    print(100)
+                }
+                MapError.Invalid {
+                    print(101)
+                }
+            }
+        }
+    }
+}
+
+fn main() {
+    let a = Some(1)
+    show_wide(a)
+    let b: Option[u8] = Some(1)
+    let c: Option[u8] = None
+    show(b)
+    show(c)
+    show_parse(parse(-1))
+    show_parse(parse(5))
+}

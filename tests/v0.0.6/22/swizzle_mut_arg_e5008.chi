@@ -1,0 +1,8 @@
+// rule: 22.6, 3.14
+// expect: compile-error E5008 line 7 column 14
+fn turn(v: mut Vec2) {}
+
+fn main() {
+    var v = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    turn(mut v.xy)
+}

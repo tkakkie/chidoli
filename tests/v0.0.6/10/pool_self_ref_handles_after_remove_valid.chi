@@ -1,0 +1,52 @@
+// rule: 10.10, 5.4, 5.17
+// expect: run
+// stdout:
+// 30
+// 10
+// 0
+// end
+struct Node {
+    val: i64
+    next: Option[Handle[Node]]
+}
+
+fn main() {
+    arena a(1024) {
+        var nodes: Pool[Node] = alloc_pool(mut a, 4)
+        let h1 = insert(mut nodes, Node{val: 10, next: None})
+        let h2 = insert(mut nodes, Node{val: 20, next: None})
+        let h3 = insert(mut nodes, Node{val: 30, next: Some(h1)})
+        let gone = remove(mut nodes, h2)
+        match get(nodes, h3) {
+            Some(n) {
+                print(n.val)
+                match n.next {
+                    Some(nh) {
+                        match get(nodes, nh) {
+                            Some(n1) {
+                                print(n1.val)
+                            }
+                            None {
+                                print(-1)
+                            }
+                        }
+                    }
+                    None {
+                        print(-2)
+                    }
+                }
+            }
+            None {
+                print(-3)
+            }
+        }
+        match get(nodes, h2) {
+            Some(n) {
+                print(1)
+            }
+            None {
+                print(0)
+            }
+        }
+    }
+}

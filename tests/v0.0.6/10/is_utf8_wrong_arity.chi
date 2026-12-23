@@ -1,0 +1,6 @@
+// rule: 10.2
+// expect: compile-error E4007 line 4 column 14
+fn main() {
+    let ok = is_utf8()
+    print(ok)
+}

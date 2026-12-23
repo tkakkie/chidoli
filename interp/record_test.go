@@ -19,11 +19,11 @@ import (
 const testHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 // testHead is the first two lines of a record of some other program.
-const testHead = "chidoli-record v0.0.5\nprogram " + testHash + "\n"
+const testHead = "chidoli-record v0.0.6\nprogram " + testHash + "\n"
 
 // recordOf puts the two first lines for src before the lines in body.
 func recordOf(src, body string) string {
-	return fmt.Sprintf("chidoli-record v0.0.5\nprogram %x\n%s", sha256.Sum256([]byte(src)), body)
+	return fmt.Sprintf("chidoli-record v0.0.6\nprogram %x\n%s", recordProgramHash(DefaultRecordVersion, []byte(src)), body)
 }
 
 func compileSrc(t testing.TB, src string) *CheckedProgram {
@@ -93,40 +93,97 @@ func TestRecordHead(t *testing.T) {
 	}
 	for name, record := range map[string]string{
 		"empty":                 "",
-		"first line only":       "chidoli-record v0.0.5\n",
-		"incomplete first line": "chidoli-record v0.0.5",
+		"first line only":       "chidoli-record v0.0.6\n",
+		"incomplete first line": "chidoli-record v0.0.6",
 		"incomplete hash line":  strings.TrimSuffix(testHead, "\n"),
 		"incomplete hash":       testHead[:len(testHead)-2],
-		"v0.0.4":                strings.Replace(testHead, "v0.0.5", "v0.0.4", 1),
-		"v0.0.6":                strings.Replace(testHead, "v0.0.5", "v0.0.6", 1),
-		"v0.0.50":               strings.Replace(testHead, "v0.0.5", "v0.0.50", 1),
-		"no version":            strings.Replace(testHead, " v0.0.5", "", 1),
+		"v0.0.5":                strings.Replace(testHead, "v0.0.6", "v0.0.5", 1),
+		"v0.0.7":                strings.Replace(testHead, "v0.0.6", "v0.0.7", 1),
+		"v0.0.60":               strings.Replace(testHead, "v0.0.6", "v0.0.60", 1),
+		"no version":            strings.Replace(testHead, " v0.0.6", "", 1),
 		"short hash":            strings.Replace(testHead, "f\n", "\n", 1),
 		"short hash and line":   strings.Replace(testHead, "f\n", "\n", 1) + "clock 1\n",
 		"long hash":             strings.Replace(testHead, "f\n", "f0\n", 1),
 		"long hash at the end":  testHead[:len(testHead)-1] + "0",
 		"upper-case hash":       strings.Replace(testHead, "abcdef", "abcdeF", 1),
 		"letter in hash":        strings.Replace(testHead, "abcdef", "abcdeg", 1),
-		"no hash":               "chidoli-record v0.0.5\nprogram \n" + strings.Repeat("clock 1\n", 20),
+		"no hash":               "chidoli-record v0.0.6\nprogram \n" + strings.Repeat("clock 1\n", 20),
 		"two spaces":            strings.Replace(testHead, "program ", "program  ", 1),
 		"tab":                   strings.Replace(testHead, "program ", "program\t", 1),
 		"space at end":          strings.Replace(testHead, "f\n", "f \n", 1),
 		"CRLF":                  strings.ReplaceAll(testHead, "\n", "\r\n"),
 		"empty line first":      "\n" + testHead,
 		"byte order mark":       "\xEF\xBB\xBF" + testHead,
-		"other order":           "program " + testHash + "\nchidoli-record v0.0.5\n",
-		"no program line":       "chidoli-record v0.0.5\nclock 1\n" + strings.Repeat("clock 1\n", 20),
+		"other order":           "program " + testHash + "\nchidoli-record v0.0.6\n",
+		"no program line":       "chidoli-record v0.0.6\nclock 1\n" + strings.Repeat("clock 1\n", 20),
 	} {
 		if _, err := checkRecord(strings.NewReader(record)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
+	v5Head := strings.Replace(testHead, "v0.0.6", "v0.0.5", 1)
+	if _, err := checkRecordVersion(strings.NewReader(v5Head+"clock 1\n"), "v0.0.5"); err != nil {
+		t.Errorf("v0.0.5 record with version v0.0.5 refused: %v", err)
+	}
+	if _, err := checkRecordVersion(strings.NewReader(testHead), "v0.0.5"); err == nil {
+		t.Error("v0.0.6 record with version v0.0.5 accepted")
+	}
+	for _, badVer := range []string{"", "v0.0.4", "v0.0.7", "v9.9.9", "nonexistent", "v0.0.5 ", "v0.0.5\n", "v0.0.5\t", "v0.0.5\r"} {
+		path := filepath.Join(t.TempDir(), "a.rec")
+		data := recordPrefix(badVer) + testHash + "\n"
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := OpenRecordVersion(path, nil, badVer)
+		if err == nil {
+			rec.Close()
+			t.Errorf("OpenRecordVersion with bad version %q accepted", badVer)
+		} else if !strings.Contains(err.Error(), "invalid record version") {
+			t.Errorf("OpenRecordVersion(%q) error = %q, want %q", badVer, err.Error(), "invalid record version")
+		}
+		if _, err := checkRecordVersion(strings.NewReader(data), badVer); err == nil {
+			t.Errorf("checkRecordVersion with bad version %q accepted", badVer)
+		} else if !strings.Contains(err.Error(), "invalid record version") {
+			t.Errorf("checkRecordVersion(%q) error = %q, want %q", badVer, err.Error(), "invalid record version")
+		}
+	}
+	// v0.0.6 uses the 23.14 hash; v0.0.5 uses the raw SHA-256 of src.
+	src := []byte(exampleSrc)
+	rawHash := fmt.Sprintf("%x", sha256.Sum256(src))
+	v6Hash := fmt.Sprintf("%x", sha256.Sum256([]byte(rawHash+"\n")))
+	for _, tc := range []struct {
+		name, ver, hash string
+		wantOther       bool
+	}{
+		{"v0.0.6 with 23.14 hash", "v0.0.6", v6Hash, false},
+		{"v0.0.6 with raw hash", "v0.0.6", rawHash, true},
+		{"v0.0.5 with raw hash", "v0.0.5", rawHash, false},
+		{"v0.0.5 with 23.14 hash", "v0.0.5", v6Hash, true},
+	} {
+		path := filepath.Join(t.TempDir(), "h.rec")
+		data := recordPrefix(tc.ver) + tc.hash + "\n"
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := OpenRecordVersion(path, src, tc.ver)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got := rec.otherProgram
+		rec.Close()
+		if got != tc.wantOther {
+			t.Errorf("%s: otherProgram = %v, want %v", tc.name, got, tc.wantOther)
+		}
+	}
 }
 
-// TestRecordLines checks the forms of later lines and of values (18.2, 18.4).
+// TestRecordLines checks the forms of later lines and of values (18.2, 18.4, 27.4)
+// for both v0.0.5 and v0.0.6.
 func TestRecordLines(t *testing.T) {
 	t.Parallel()
 	name255 := strings.Repeat("n", 255)
+	longEvenHex := "x" + strings.Repeat("0123456789abcdef", 200)
+	longOddHex := longEvenHex + "0"
 	values := map[string]bool{
 		"0": true, "1": true, "-1": true, "10": true, "true": true, "false": true, "nan": true,
 		"-9223372036854775808": true, "-9223372036854775809": false,
@@ -147,58 +204,90 @@ func TestRecordLines(t *testing.T) {
 		"0x": false, "0x0": false, "0x0000000": false, "0x000000000": false, "0x000000000000000": false, "0x00000000000000000": false,
 		"0X00000000": false, "0x3F800000": false, "0x3g800000": false, "3f800000": false, "-0x00000000": false, "0x-0000001": false,
 		"0x0x000000": false, "0x+0000000": false, "0x1_000000": false,
+		// Refused in both v0.0.5 and v0.0.6 (27.4).
+		"None": false, "NONE": false, "none1": false,
+		"#": false, "#0": false, "#01": false, "#-1": false, "#+1": false,
+		"#9223372036854775808": false, "#18446744073709551615": false, "#1_0": false, "#a": false,
+		"#" + strings.Repeat("1", 300): false,
+		"x0":                           false, "x000": false, "x0A": false, "x0g": false, "X": false, "X00": false,
+		"x-00": false, "x_00": false, longOddHex: false,
 		"=": false, "abs": false, "": false, "\"a\"": false, "1\x00": false, "1\r": false, "\v1": false, "1\t": false, "\u00a01": false,
 	}
-	lines := map[string]bool{
-		"":        false,
-		" ":       false,
-		"clock":   false,
-		"clock ":  false,
-		"clock 1": true,
-		// 18.4: this is no i64, but nothing looks at that before the call.
-		"clock true": true, "clock 18446744073709551615": true, "clock nan": true,
-		"clock 1 2": false, "clock = 1": false, "clock =": false, "clock  1": false, "clock 1 ": false, " clock 1": false,
-		"clock\t1": false, "Clock 1": false, "clocks 1": false, "clock1": false,
-		"call": false, "call ": false, "call f": false, "call f ": false, "call f 1": false,
-		"call f =": true, "call f = 1": true, "call f 1 =": true, "call f 1 = 2": true, "call f 1 true nan 0x00000000 = 2": true,
-		"call main -3 = 3": true, "call abs -03 = 3": false, // 18.4
-		"call __f = 1": true, "call chd_f = 1": true, "call _ =": true, "call _A9z = 1": true, "call clock =": true, "call true =": true,
-		"call f = ": false, "call f = 1 ": false, "call f = 1 2": false, "call f = =": false, "call f 1 = 2 = 3": false,
-		"call f  =": false, "call  f =": false, "call f =  1": false, "call f 1  2 =": false, " call f =": false, "call f =1": false, "call f= 1": false,
-		"call = 1": false, "call = =": false, "call 1 = 1": false, "call 9f =": false, "call f-g =": false, "call f.g =": false, "call \u00e9 =": false,
-		"call f\x00 =": false, "call f x =": false, "call f 1\t2 =": false, "call f =\r": false,
-		"call " + name255 + " = 1":                                      true,
-		"call " + name255 + "n = 1":                                     false,
-		"call " + name255 + strings.Repeat("n", 1000) + " = 1":          false,
-		"call f" + strings.Repeat(" 18446744073709551615", 5000) + " =": true, // more than a function can have
-		"call f " + strings.Repeat("0", 5000) + " =":                    false,
-		"call f = 1" + strings.Repeat("0", 5000):                        false,
-		"program " + testHash:                                           false,
-		"chidoli-record v0.0.5":                                         false,
-		"# comment":                                                     false,
-		"return 1":                                                      false,
+	v6OnlyValues := []string{
+		"none", "#1", "#42", "#9223372036854775807",
+		"x", "x00", "x0123456789abcdef", longEvenHex,
 	}
-	for v, ok := range values {
-		lines["clock "+v] = ok
-		lines["call f "+v+" ="] = ok
-		lines["call f = "+v] = ok
-		lines["call f 1 "+v+" 2 = 3"] = ok
-	}
-	for line, ok := range lines {
-		for _, body := range []string{line + "\n", "clock 1\n" + line + "\ncall f =\n", line + "\nrest"} {
-			if err := checkBody(body); (err == nil) != ok {
-				t.Errorf("%.80q: error %v, want accepted %v", body, err, ok)
-			}
+	for _, ver := range []string{"v0.0.5", "v0.0.6"} {
+		v6 := ver == "v0.0.6"
+		lines := map[string]bool{
+			"":        false,
+			" ":       false,
+			"clock":   false,
+			"clock ":  false,
+			"clock 1": true,
+			// 18.4: this is no i64, but nothing looks at that before the call.
+			"clock true": true, "clock 18446744073709551615": true, "clock nan": true,
+			"clock 1 2": false, "clock = 1": false, "clock =": false, "clock  1": false, "clock 1 ": false, " clock 1": false,
+			"clock\t1": false, "Clock 1": false, "clocks 1": false, "clock1": false,
+			"clock none 1": false,
+			"call":         false, "call ": false, "call f": false, "call f ": false, "call f 1": false,
+			"call f =": true, "call f = 1": true, "call f 1 =": true, "call f 1 = 2": true, "call f 1 true nan 0x00000000 = 2": true,
+			"call main -3 = 3": true, "call abs -03 = 3": false, // 18.4
+			"call __f = 1": true, "call chd_f = 1": true, "call _ =": true, "call _A9z = 1": true, "call clock =": true, "call true =": true,
+			"call x =":  true, // x is a valid C name in both versions
+			"call f = ": false, "call f = 1 ": false, "call f = =": false, "call f 1 = 2 = 3": false,
+			"call f = 1  2": false, "call f = 1 2 ": false, "call f = 1 x0": false, "call f = 1 #0": false, "call f = 1 None": false,
+			"call f  =": false, "call  f =": false, "call f =  1": false, "call f 1  2 =": false, " call f =": false, "call f =1": false, "call f= 1": false,
+			"call = 1": false, "call = =": false, "call 1 = 1": false, "call 9f =": false, "call f-g =": false, "call f.g =": false, "call \u00e9 =": false,
+			"call f\x00 =": false, "call f 1\t2 =": false, "call f =\r": false,
+			"call " + name255 + " = 1":                                      true,
+			"call " + name255 + "n = 1":                                     false,
+			"call " + name255 + strings.Repeat("n", 1000) + " = 1":          false,
+			"call " + longEvenHex + " = 1":                                  false, // too long as a C name even in v0.0.6
+			"call f" + strings.Repeat(" 18446744073709551615", 5000) + " =": true,  // more than a function can have
+			"call f " + strings.Repeat("0", 5000) + " =":                    false,
+			"call f = 1" + strings.Repeat("0", 5000):                        false,
+			"program " + testHash:                                           false,
+			"chidoli-record " + ver:                                         false,
+			"# comment":                                                     false,
+			"return 1":                                                      false,
+			// Accepted in v0.0.6, refused in v0.0.5 (18.4, 27.4).
+			"call f = 1 2":                          v6,
+			"call f = 1 2 3":                        v6,
+			"call f =" + strings.Repeat(" 1", 5000): v6,
+			"call f x =":                            v6,
+			"call f #1 x00 = 2 x4543":               v6,
+			"call f none #1 x x00 = none #9223372036854775807 x": v6,
 		}
-		// What an incomplete line holds is not checked.
-		if err := checkBody("clock 1\n" + line); err != nil {
-			t.Errorf("incomplete %.80q: %v", line, err)
+		for v, ok := range values {
+			lines["clock "+v] = ok
+			lines["call f "+v+" ="] = ok
+			lines["call f = "+v] = ok
+			lines["call f 1 "+v+" 2 = 3"] = ok
+		}
+		for _, v := range v6OnlyValues {
+			lines["clock "+v] = v6
+			lines["call f "+v+" ="] = v6
+			lines["call f = "+v] = v6
+			lines["call f 1 "+v+" 2 = 3"] = v6
+			lines["call f = 3 "+v] = v6
+		}
+		for line, ok := range lines {
+			for _, body := range []string{line + "\n", "clock 1\n" + line + "\ncall f =\n", line + "\nrest"} {
+				if err := checkBodyVersion(ver, body); (err == nil) != ok {
+					t.Errorf("%s %.80q: error %v, want accepted %v", ver, body, err, ok)
+				}
+			}
+			// What an incomplete line holds is not checked.
+			if err := checkBodyVersion(ver, "clock 1\n"+line); err != nil {
+				t.Errorf("%s incomplete %.80q: %v", ver, line, err)
+			}
 		}
 	}
 }
 
-func checkBody(body string) error {
-	_, err := checkRecord(strings.NewReader(testHead + body))
+func checkBodyVersion(version, body string) error {
+	_, err := checkRecordVersion(strings.NewReader(recordPrefix(version)+testHash+"\n"+body), version)
 	return err
 }
 
@@ -274,6 +363,7 @@ func TestReplayMismatch(t *testing.T) {
 		"9223372036854775807": true, "-9223372036854775808": true, "0": true,
 		"9223372036854775808": false, "18446744073709551615": false, "true": false, "nan": false,
 		"0x00000000": false, "0x0000000000000002": false,
+		"none": false, "#1": false, "x": false, "x00": false,
 	} {
 		out, stop := "1\n", atClock
 		if ok {
@@ -288,12 +378,14 @@ func TestReplayMismatch(t *testing.T) {
 		"call f2 0x00000005 true = 3",
 		"call f2 = 3", "call f2 5 = 3", "call f2 5 true true = 3", "call f2 5 5 true = 3",
 		"call f2 5 true = 256", "call f2 5 true = -1", "call f2 5 true = true", "call f2 5 true = nan", "call f2 5 true = 0x00000003",
+		"call f2 5 true = 3 3", "call f2 5 true = none", "call f2 5 true = #1", "call f2 5 true = x", "call f2 5 true = x00",
+		"call f2 5 true = x" + strings.Repeat("00", 5000),
 		"call f2 5 true =",
 	} {
 		add(line, clock+line+"\n"+done, "1\n2\n", atTwo)
 	}
 	add("result at the limit", clock+"call f2 5 true = 255\n"+done, "1\n2\n255\n4\n", "")
-	for _, line := range []string{"call done = 0", "call done = true", "call done 1 =", "call don =", "call done1 ="} {
+	for _, line := range []string{"call done = 0", "call done = true", "call done = none", "call done = #1", "call done = x", "call done = 1 2", "call done 1 =", "call don =", "call done1 ="} {
 		add(line, clock+two+line+"\n", "1\n2\n3\n", atDone)
 	}
 	// A line that is longer than any that fits a call.
@@ -591,7 +683,7 @@ func TestRecordKindsFailLoudly(t *testing.T) {
 		mustPanic(t, "format", func() { formatRecorded(typ, Value{}) })
 		mustPanic(t, "parse", func() { parseRecorded(typ, "1") })
 	}
-	mustPanic(t, "state", func() { lineState(-1).next("1") })
+	mustPanic(t, "state", func() { lineState(-1).next("1", true, false) })
 }
 
 // bigRecord gives head and then piece again and again up to size bytes, and
@@ -623,9 +715,11 @@ func (b *bigRecord) Read(p []byte) (int, error) {
 func TestRecordMemory(t *testing.T) {
 	const size = 24 << 20
 	for name, b := range map[string]*bigRecord{
-		"lines":  {head: testHead, piece: "call abs -3 = 3\n"},
-		"values": {head: testHead + "call f", piece: " 0x3f800000"},
-		"part":   {head: testHead, piece: "x"},
+		"lines":      {head: testHead, piece: "call abs -3 = 3\n"},
+		"values":     {head: testHead + "call f", piece: " 0x3f800000"},
+		"xhex_lines": {head: testHead, piece: "call f = x" + strings.Repeat("00", 512) + "\n"},
+		"xhex_word":  {head: testHead + "call f = x", piece: "00"},
+		"part":       {head: testHead, piece: "x"},
 	} {
 		var first, most uint64
 		next := 1 << 20
@@ -715,17 +809,21 @@ func TestReplayManyLines(t *testing.T) {
 	}
 }
 
-// The record of 18.2 and 18.4 once more, as a pattern, for FuzzRecord. What it
-// takes for a value is checked by wantValue.
+// The record of 18.2, 18.4 and 27.4 once more, as a pattern, for FuzzRecord.
+// What it takes for a value is checked by wantValue.
 var (
-	valuePat  = `(?:true|false|nan|0|-?[1-9][0-9]*|0x[0-9a-f]{8}|0x[0-9a-f]{16})`
-	recordPat = regexp.MustCompile(`\Achidoli-record v0\.0\.5\nprogram [0-9a-f]{64}\n(?:(?:clock ` + valuePat +
-		`|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + valuePat + `)* =(?: ` + valuePat + `)?)\n)*[^\n]*\z`)
-	numberPat = regexp.MustCompile(`[ ](-?[0-9][0-9a-fx]*)`)
+	valuePat  = `(?:true|false|nan|none|#[1-9][0-9]*|x(?:[0-9a-f]{2})*|0|-?[1-9][0-9]*|0x[0-9a-f]{8}|0x[0-9a-f]{16})`
+	recordPat = regexp.MustCompile(`\Achidoli-record v0\.0\.6\nprogram [0-9a-f]{64}\n(?:(?:clock ` + valuePat +
+		`|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + valuePat + `)* =(?: ` + valuePat + `)*)\n)*[^\n]*\z`)
+	numberPat = regexp.MustCompile(`[ ](-?[0-9][0-9a-fx]*|#[1-9][0-9]*)`)
 )
 
 // wantValue checks the range of a number that valuePat takes.
 func wantValue(s string) bool {
+	if digits, ok := strings.CutPrefix(s, "#"); ok {
+		n, err := strconv.ParseInt(digits, 10, 64)
+		return err == nil && n >= 1
+	}
 	if digits, ok := strings.CutPrefix(s, "0x"); ok {
 		u, err := strconv.ParseUint(digits, 16, 64)
 		if err != nil {
@@ -764,7 +862,7 @@ func FuzzRecord(f *testing.F) {
 	for _, body := range []string{
 		"", "clock 2\ncall f2 5 true = 3\ncall done =\n", "clock 2\ncall f2 5 true = 3\ncall done =\nclock", "clock 2\ncall f2 5 true",
 		"clock -0\n", "clock 18446744073709551616\n", "clock -9223372036854775809\n", "call f = 0x7f800001\n", "call f 0xfff0000000000000 nan = false\n",
-		"call f = 1 2\n", "call f  =\n", "call 1 =\n", "\n", "clock 1\r\n", "call f 1\n", "clock 1\nprogram " + testHash + "\n",
+		"call f = 1 2\n", "call f = none #1 x x00\n", "clock none\n", "clock #0\n", "clock #9223372036854775807\n", "clock #9223372036854775808\n", "clock x0\n", "call f  =\n", "call 1 =\n", "\n", "clock 1\r\n", "call f 1\n", "clock 1\nprogram " + testHash + "\n",
 		// Replays that end in each way of 18.4.
 		"clock -9223372036854775808\ncall f2 5 true = 255\ncall done =\n", "clock 9223372036854775808\n", "clock 0x0000000000000002\n",
 		"clock 2\ncall f2 5 true = 256\n", "clock 2\ncall f2 5 true = -1\n", "clock 2\ncall f2 5 true =\n", "clock 2\ncall f2 5 false = 3\n",
@@ -773,7 +871,7 @@ func FuzzRecord(f *testing.F) {
 		f.Add(testHead + body)
 	}
 	f.Add("")
-	f.Add("chidoli-record v0.0.4\nprogram " + testHash + "\n")
+	f.Add("chidoli-record v0.0.5\nprogram " + testHash + "\n")
 	cp := compileSrc(f, replayMixedSrc)
 	f.Fuzz(func(t *testing.T, record string) {
 		hash, err := checkRecord(strings.NewReader(record))
@@ -783,7 +881,7 @@ func FuzzRecord(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rec, err := newRecord(strings.NewReader(record), hash, nil)
+		rec, err := newRecord(strings.NewReader(record), hash, nil, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}

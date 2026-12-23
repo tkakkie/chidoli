@@ -1,0 +1,36 @@
+// rule: 21.6, 10.5
+// expect: run
+// stdout:
+// 7
+// 1.5
+// 11
+// 22
+// 9
+// 3.5
+// end
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    let n: i64 = clock_ns() + 3
+    // Two soa [3]Tile slices (28 bytes each) fit exactly in 56 bytes.
+    arena a(56) {
+        var first: soa []Tile = alloc_zeroed(mut a, n)
+        first[0] = Tile{kind: 7, height: 1.5, links: [11, 22]}
+        first[2] = Tile{kind: 8, height: 2.5, links: [33, 44]}
+
+        var second: soa []Tile = alloc_filled(mut a, n, Tile{kind: 9, height: 3.5, links: [55, 66]})
+        second[0].kind = 99
+        second[2].links[1] = 77
+
+        print(first[0].kind)
+        print(first[0].height)
+        print(first[0].links[0])
+        print(first[0].links[1])
+        print(second[1].kind)
+        print(second[1].height)
+    }
+}

@@ -1,0 +1,19 @@
+// rule: 12.10, 22.6
+// expect: stop R0201 line 15 column 20
+fn shrink_vec(l: mut List[i32]) -> Vec2 {
+    clear(mut l)
+    return Vec2{x: 1.0, y: 2.0}
+}
+
+fn main() {
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 2)
+        append(mut l, 10)
+        append(mut l, 20)
+        for i in 0..l.len {
+            let w = shrink_vec(mut l).yx
+            print(l[i])
+            print(w.x)
+        }
+    }
+}

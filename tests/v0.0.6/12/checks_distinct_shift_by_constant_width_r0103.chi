@@ -1,0 +1,14 @@
+// rule: 12.10, 5.15, 6.6
+// expect: stop R0103 line 13 column 15
+// stdout:
+// 128
+// end
+type Small = distinct u8
+
+let eight: u32 = 8
+
+fn main() {
+    let s: Small = 1
+    print(u8(s << 7))
+    let t = s << eight
+}

@@ -1,0 +1,26 @@
+// rule: 17.2, 13.3
+// expect: compile-error E4001 line 4 column 18
+// expect: compile-error E4001 line 23 column 26
+let limit: i64 = true
+
+fn typed() {
+    let a: bool = limit
+}
+
+fn partner() {
+    let a: u8 = 300 + limit
+}
+
+fn assigned() {
+    limit = 2
+}
+
+fn called() {
+    limit(1)
+}
+
+fn length() {
+    let a: [limit]i32 = [true]
+}
+
+fn main() {}

@@ -1,0 +1,7 @@
+// rule: 4.5, 15.5
+// expect: compile-error E3001 line 4 column 12
+union Shape {
+    Circle(Radius)
+}
+
+fn main() {}

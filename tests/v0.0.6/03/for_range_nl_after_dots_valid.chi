@@ -1,0 +1,13 @@
+// rule: 3.11, 2.12
+// expect: run
+// stdout:
+// 0
+// 1
+// 2
+// end
+fn main() {
+    for i in 0..
+        3 {
+        print(i)
+    }
+}

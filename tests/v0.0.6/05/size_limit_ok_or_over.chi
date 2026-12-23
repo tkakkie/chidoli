@@ -1,0 +1,15 @@
+// rule: 5.6, 5.14, 15.5
+// expect: compile-error E4012 line 9 column 11
+struct Bytes {
+    data: [16777212]u8
+}
+
+fn probe(o: ref Option[Bytes]) {
+    let code: i64 = 7
+    match ok_or(copy(o), code) {
+        Ok(v) {}
+        Err(e) {}
+    }
+}
+
+fn main() {}

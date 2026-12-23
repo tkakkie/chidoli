@@ -96,6 +96,8 @@ var helpDueEntries = map[string]bool{
 	"03/soa_expr_array_lit_e2001.chi":  true,
 	"03/soa_struct_decl_e2001.chi":     true,
 	"03/soa_type_double_soa_e2001.chi": true,
+	// E2001: ( directly after ] of an index (24.10)
+	"v0.0.6/03/index_call_rejected.chi": true,
 
 	// E3005: Vec2(...), Vec3(...), Vec4(...) (22.7)
 	"22/vec2_call_e3005.chi": true,
@@ -143,12 +145,18 @@ var helpDueEntries = map[string]bool{
 	"22/vec3_mul_vec3_e4002.chi":                 true,
 	"22/vec4_div_vec4_e4002.chi":                 true,
 
-	// E4020: view or managed parameter without a mode (extern is handled by rule)
+	// E4020: view or managed parameter without a mode (v0.0.5 extern is handled by rule)
 	"05/type_pos_param_pool_no_mode.chi":        true,
 	"05/type_pos_param_pool_struct_no_mode.chi": true,
 	"05/type_pos_param_slice_no_mode.chi":       true,
+	"v0.0.6/05/type_pos_extern_param_slice.chi": true,
+	"v0.0.6/05/type_pos_extern_param_str.chi":   true,
+	// E4020: struct without a mode in an external function (27.7)
+	"v0.0.6/05/type_pos_extern_param_struct.chi":          true,
+	"v0.0.6/17/no_primitive_type_still_checked.chi:12:26": true,
 	// E4020: str as result of a function
-	"05/type_pos_return_str.chi": true,
+	"05/type_pos_return_str.chi":               true,
+	"v0.0.6/05/type_pos_extern_result_str.chi": true,
 	// E4020: view or managed type as result of a function
 	"05/type_pos_return_list.chi":          true,
 	"05/type_pos_return_pool.chi":          true,
@@ -207,7 +215,7 @@ var helpNotDueEntries = map[string]bool{
 	"03/for_range_nl_before_dots.chi":            true,
 	"03/if_cond_nl_before_and.chi":               true,
 	"03/incomplete_expr_before_brace.chi":        true,
-	"03/index_call_rejected.chi":                 true,
+	"v0.0.5/03/index_call_rejected.chi":          true,
 	"03/match_arm_empty_payload.chi":             true,
 	"03/match_arm_literal_pattern.chi":           true,
 	"03/match_arm_literal_payload.chi":           true,
@@ -227,7 +235,7 @@ var helpNotDueEntries = map[string]bool{
 	"03/type_brackets_result_one_type.chi":       true,
 	"03/type_brackets_result_three_types.chi":    true,
 	"03/type_brackets_result_trailing_comma.chi": true,
-	"03/type_non_list_brackets.chi":              true,
+	"v0.0.5/03/type_non_list_brackets.chi":       true,
 	"03/union_case_empty_parens.chi":             true,
 	"03/union_case_two_payload_types.chi":        true,
 	"03/union_inside_function.chi":               true,
@@ -304,26 +312,35 @@ var helpNotDueEntries = map[string]bool{
 	"22/vec2_shr_e4002.chi":           true,
 
 	// E4020: non-extern, non-view/managed-param-without-mode, non-view/managed-return
-	"05/type_pos_field_list.chi":               true,
-	"05/type_pos_field_str.chi":                true,
-	"05/type_pos_option_arena.chi":             true,
-	"05/type_pos_option_list.chi":              true,
-	"05/type_pos_option_slice.chi":             true,
-	"05/type_pos_option_str.chi":               true,
-	"05/type_pos_param_arena_no_mode.chi":      true,
-	"05/type_pos_param_mut_str.chi":            true,
-	"05/type_pos_param_ref_arena.chi":          true,
-	"05/type_pos_result_err_arena.chi":         true,
-	"05/type_pos_result_err_slice.chi":         true,
-	"05/type_pos_result_ok_list.chi":           true,
-	"05/type_pos_result_ok_str.chi":            true,
-	"05/type_pos_union_payload_arena.chi":      true,
-	"05/type_pos_union_payload_list.chi":       true,
-	"05/type_pos_union_payload_slice.chi":      true,
-	"05/type_pos_union_payload_str.chi":        true,
-	"21/soa_slice_escape_array_elem_e4020.chi": true,
-	"21/soa_slice_escape_payload_e4020.chi":    true,
-	"21/soa_slice_escape_type_arg_e4020.chi":   true,
+	"05/type_pos_field_list.chi":                             true,
+	"05/type_pos_field_str.chi":                              true,
+	"05/type_pos_option_arena.chi":                           true,
+	"05/type_pos_option_list.chi":                            true,
+	"05/type_pos_option_slice.chi":                           true,
+	"05/type_pos_option_str.chi":                             true,
+	"05/type_pos_param_arena_no_mode.chi":                    true,
+	"05/type_pos_param_mut_str.chi":                          true,
+	"05/type_pos_param_ref_arena.chi":                        true,
+	"05/type_pos_result_err_arena.chi":                       true,
+	"05/type_pos_result_err_slice.chi":                       true,
+	"05/type_pos_result_ok_list.chi":                         true,
+	"05/type_pos_result_ok_str.chi":                          true,
+	"05/type_pos_union_payload_arena.chi":                    true,
+	"05/type_pos_union_payload_list.chi":                     true,
+	"05/type_pos_union_payload_slice.chi":                    true,
+	"05/type_pos_union_payload_str.chi":                      true,
+	"21/soa_slice_escape_array_elem_e4020.chi":               true,
+	"21/soa_slice_escape_payload_e4020.chi":                  true,
+	"21/soa_slice_escape_type_arg_e4020.chi":                 true,
+	"v0.0.6/05/type_pos_extern_param_array.chi":              true,
+	"v0.0.6/05/type_pos_extern_param_distinct.chi":           true,
+	"v0.0.6/05/type_pos_extern_param_option.chi":             true,
+	"v0.0.6/05/type_pos_extern_param_union.chi":              true,
+	"v0.0.6/05/type_pos_extern_result_distinct.chi":          true,
+	"v0.0.6/05/type_pos_extern_result_option.chi":            true,
+	"v0.0.6/17/no_primitive_type_still_checked.chi:14:28":    true,
+	"v0.0.6/17/no_type_as_base_type_still_checked.chi:16:26": true,
+	"v0.0.6/17/no_type_as_base_type_still_checked.chi:18:28": true,
 
 	// E4024: pattern errors other than missing union name
 	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,
@@ -535,7 +552,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	case "E4020":
 		trimmed := strings.TrimSpace(lineText)
-		if strings.HasPrefix(trimmed, "extern ") {
+		if versionOf(relPath) == "v0.0.5" && strings.HasPrefix(trimmed, "extern ") {
 			return helpDue
 		}
 		if (strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ")) && !containsWord(src, "soa") {
@@ -883,7 +900,6 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"let_mut", "03/mode_let_mut.chi", 0},
 		{"ref_arg", "03/mode_ref_arg.chi", 0},
 		{"mode_before_param", "03/mode_before_parameter_name.chi", 0},
-		{"extern_param_mode", "03/extern_param_mut.chi", 0},
 		{"mode_elsewhere", "03/mode_ref_return_type.chi", 0},
 		// E2006
 		{"struct_field_comma", "03/struct_field_trailing_comma.chi", 0},
@@ -905,7 +921,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"copy_arena", "09/arena_e6003_as_value.chi", 0},
 		{"copy_pool", "09/pool_copy_e6003.chi", 0},
 		// E4020
-		{"extern_non_primitive", "05/type_pos_extern_param_array.chi", 0},
+		{"extern_struct_no_mode", "05/type_pos_extern_param_struct.chi", 0},
 		{"view_param_no_mode", "05/type_pos_param_slice_no_mode.chi", 0},
 		{"return_str", "05/type_pos_return_str.chi", 0},
 		{"return_view_or_managed", "05/type_pos_return_pool.chi", 0},

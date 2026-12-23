@@ -1,0 +1,14 @@
+// rule: 20.1, 6.20, 13.3
+// expect: compile-error E4021 line 12 column 14
+struct Body {
+    life: i64
+}
+
+fn take(x: i64) {}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        take(mut bodies.rows)
+    }
+}

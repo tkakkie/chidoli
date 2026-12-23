@@ -283,7 +283,7 @@ func TestCompilerChecksList(t *testing.T) {
 	// Rule 12.10, 21.1: 0..os.len proves os[i], 0..n does not; nested soa [3]Inner is proved in both.
 	t.Run("rule_12_10/soa_slice_len_var_and_nested", func(t *testing.T) {
 		t.Parallel()
-		const rel = "v0.0.5/12/checks_soa_slice_len_var_and_nested_valid.chi"
+		rel := currentVersion() + "/12/checks_soa_slice_len_var_and_nested_valid.chi"
 		res := runner.execCmd("", runner.bin, "check", "--checks", rel)
 		if err := runner.checkExecOK(res, 0, "check --checks", nil); err != nil {
 			t.Fatal(err)

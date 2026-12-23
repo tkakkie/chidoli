@@ -1,0 +1,41 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 1
+// 0
+// 0
+// 0
+// 0
+// 0
+// 1
+// none
+// none
+// none
+// 0
+// end
+fn show(result: Option[u64]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: u64 = 18446744073709551615
+    let low: u64 = 0
+    show(checked_rem(high, 2))
+    show(checked_rem(high, high))
+    show(checked_rem(high, 1))
+    show(checked_rem(low, 1))
+    show(checked_rem(low, 2))
+    show(checked_rem(low, high))
+    show(checked_rem(7, 2))
+    show(checked_rem(5, low))
+    show(checked_rem(low, low))
+    show(checked_rem(high, low))
+    show(checked_rem(low, 5))
+}

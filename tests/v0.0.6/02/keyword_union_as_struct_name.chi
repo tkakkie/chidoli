@@ -1,0 +1,7 @@
+// rule: 2.4, 3.1, 15.5
+// expect: compile-error E2001 line 3 column 8
+struct union {
+    a: i32
+}
+
+fn main() {}

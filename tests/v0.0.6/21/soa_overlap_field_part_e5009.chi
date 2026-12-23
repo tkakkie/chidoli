@@ -1,0 +1,18 @@
+// rule: 21.4, 8.7
+// expect: compile-error E5009 line 17 column 12
+struct Pair {
+    x: f32
+    y: f32
+}
+
+struct Particle {
+    pos: Pair
+    vel: Pair
+}
+
+fn take_x(v: mut Pair, x: f32) {}
+
+fn main() {
+    var ps: soa [2]Particle = zeroed()
+    take_x(mut ps[0].pos, ps[1].pos.x)
+}

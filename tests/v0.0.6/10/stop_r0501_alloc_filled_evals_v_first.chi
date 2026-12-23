@@ -1,0 +1,17 @@
+// rule: 10.5, 11.2
+// expect: stop R0501 line 14 column 24
+// stdout:
+// before
+// end
+fn shout() -> i32 {
+    print("before")
+    return 1
+}
+
+fn main() {
+    arena frame(64) {
+        let n: i64 = -1
+        let a: []i32 = alloc_filled(mut frame, n, shout())
+        print(a.len)
+    }
+}

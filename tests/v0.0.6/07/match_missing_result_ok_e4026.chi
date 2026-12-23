@@ -1,0 +1,11 @@
+// rule: 7.10
+// expect: compile-error E4026 line 4 column 5
+fn show(r: Result[i64, bool]) {
+    match r {
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {}

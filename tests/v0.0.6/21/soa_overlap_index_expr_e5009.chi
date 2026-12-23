@@ -1,0 +1,22 @@
+// rule: 21.4, 8.7, 13.3
+// expect: compile-error E5009 line 21 column 11
+struct Pair {
+    x: f32
+    y: f32
+}
+
+struct Particle {
+    pos: Pair
+    vel: Pair
+}
+
+fn idx(v: mut Pair) -> i64 {
+    return 0
+}
+
+fn nudge(v: mut Pair) {}
+
+fn main() {
+    var ps: soa [2]Particle = zeroed()
+    nudge(mut ps[idx(mut ps[0].pos)].pos)
+}

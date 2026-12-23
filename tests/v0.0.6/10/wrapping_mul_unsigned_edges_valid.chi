@@ -1,0 +1,49 @@
+// rule: 10.1
+// expect: run
+// stdout:
+// 254
+// 1
+// 0
+// 255
+// 65534
+// 1
+// 0
+// 65535
+// 4294967294
+// 1
+// 0
+// 4294967295
+// 18446744073709551614
+// 1
+// 0
+// 18446744073709551615
+// end
+fn main() {
+    let u8_max: u8 = 255
+    let u8_hi: u8 = 128
+    print(wrapping_mul(u8_max, 2))
+    print(wrapping_mul(u8_max, u8_max))
+    print(wrapping_mul(u8_hi, 2))
+    print(wrapping_mul(u8_max, 1))
+
+    let u16_max: u16 = 65535
+    let u16_hi: u16 = 32768
+    print(wrapping_mul(u16_max, 2))
+    print(wrapping_mul(u16_max, u16_max))
+    print(wrapping_mul(u16_hi, 2))
+    print(wrapping_mul(u16_max, 1))
+
+    let u32_max: u32 = 4294967295
+    let u32_hi: u32 = 2147483648
+    print(wrapping_mul(u32_max, 2))
+    print(wrapping_mul(u32_max, u32_max))
+    print(wrapping_mul(u32_hi, 2))
+    print(wrapping_mul(u32_max, 1))
+
+    let u64_max: u64 = 18446744073709551615
+    let u64_hi: u64 = 9223372036854775808
+    print(wrapping_mul(u64_max, 2))
+    print(wrapping_mul(u64_max, u64_max))
+    print(wrapping_mul(u64_hi, 2))
+    print(wrapping_mul(u64_max, 1))
+}

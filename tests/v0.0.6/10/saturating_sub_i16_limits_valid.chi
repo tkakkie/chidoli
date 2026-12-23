@@ -1,0 +1,44 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// -32768
+// -32768
+// -32768
+// 32767
+// 32767
+// 32767
+// 32767
+// 32766
+// 0
+// -1
+// -32767
+// 32767
+// -1
+// 0
+// 0
+// 32767
+// end
+fn show(value: i16) {
+    print(value)
+}
+
+fn main() {
+    let high: i16 = 32767
+    let low: i16 = -32768
+    show(saturating_sub(low, 1))
+    show(saturating_sub(-32767, 1))
+    show(saturating_sub(-32767, 2))
+    show(saturating_sub(high, -1))
+    show(saturating_sub(high, -32767))
+    show(saturating_sub(0, low))
+    show(saturating_sub(-1, low))
+    show(saturating_sub(-2, low))
+    show(saturating_sub(0, 0))
+    show(saturating_sub(0, 1))
+    show(saturating_sub(0, high))
+    show(saturating_sub(high, 0))
+    show(saturating_sub(5, 6))
+    show(saturating_sub(high, high))
+    show(saturating_sub(low, low))
+    show(saturating_sub(high, low))
+}

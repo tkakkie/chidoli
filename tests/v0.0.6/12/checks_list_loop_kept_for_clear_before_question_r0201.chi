@@ -1,0 +1,26 @@
+// rule: 12.10, 7.11, 6.12
+// expect: stop R0201 line 13 column 16
+// stdout:
+// 1
+// end
+fn shrink(l: mut List[i64]) -> Option[i64] {
+    clear(mut l)
+    return Some(1)
+}
+
+fn walk(l: mut List[i64]) -> Option[i64] {
+    for i in 0..l.len {
+        print(l[i])
+        let x = shrink(mut l)?
+    }
+    return Some(0)
+}
+
+fn main() {
+    arena frame(1024) {
+        var l: List[i64] = alloc_list(mut frame, 4)
+        append(mut l, 1)
+        append(mut l, 2)
+        let r = walk(mut l)
+    }
+}

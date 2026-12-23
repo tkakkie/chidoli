@@ -1,0 +1,6 @@
+// rule: 7.11
+// expect: compile-error E4027 line 5 column 14
+fn main() {
+    let x: f64 = 1.5
+    let n = x?
+}

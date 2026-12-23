@@ -1,0 +1,10 @@
+// rule: 7.3, 11.1, 11.2
+// expect: stop R0102 line 9 column 7
+// stdout:
+// 7
+// end
+fn main() {
+    var x: i32 = 7
+    print(x)
+    x %= 0
+}

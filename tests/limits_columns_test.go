@@ -572,16 +572,15 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	cur := []string{currentVersion()}
-	limitsListed := anySectionTestListed(allTests, required, cur, "12") &&
-		anySectionTestListed(allTests, required, cur, "21") &&
+	limitsListed := anySectionTestListed(allTests, required, suiteVersions, "12") &&
+		anySectionTestListed(allTests, required, suiteVersions, "21") &&
 		required[checkSectionEntry]
-	vecListed := limitsListed && anySectionTestListed(allTests, required, cur, "22")
+	vecListed := limitsListed && anySectionTestListed(allTests, required, suiteVersions, "22")
 	fmtListed := limitsListed && anyFmtSectionListed(required)
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
 	if !limitsListed && !runAll {
-		t.Skipf("no test of %s/12/ and %s/21/ with %q listed in %s; set CHIDOLI_ALL=1 to run",
-			cur[0], cur[0], checkSectionEntry, listFile)
+		t.Skipf("no test of a 12/ and 21/ section with %q listed in %s; set CHIDOLI_ALL=1 to run",
+			checkSectionEntry, listFile)
 	}
 
 	bin := buildImpl(t, cmdDir, "chidoli")
@@ -605,7 +604,7 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if !listed && !runAll {
-				t.Skipf("no test of %s/22/ listed in %s", cur[0], listFile)
+				t.Skipf("no test of a 22/ section listed in %s", listFile)
 			}
 			failListed(t, listed, runner.runLimitCheckCase(t.TempDir(), tc))
 		})

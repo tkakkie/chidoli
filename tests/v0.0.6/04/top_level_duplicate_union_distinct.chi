@@ -1,0 +1,9 @@
+// rule: 4.2, 15.5
+// expect: compile-error E3002 line 7 column 6
+union Shape {
+    Nothing
+}
+
+type Shape = distinct i32
+
+fn main() {}

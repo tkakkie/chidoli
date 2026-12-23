@@ -1,0 +1,99 @@
+// rule: 21.2, 21.5, 21.6, 10.1
+// expect: run
+// stdout:
+// 0
+// 10
+// 0
+// 0
+// 0
+// 0
+// 20
+// 0
+// 0
+// 0
+// 0
+// 30
+// 0
+// 1
+// 0
+// 40
+// 0
+// 3
+// 4
+// end
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+struct Wide {
+    tag: u8
+    val: i64
+}
+
+fn make_tile(mark: i32) -> Tile {
+    print(mark)
+    return Tile{kind: 1, height: 2.0, links: [3, 4]}
+}
+
+fn make_wide(mark: i32) -> Wide {
+    print(mark)
+    return Wide{tag: 1, val: 2}
+}
+
+fn show_len(ts: ref soa []Tile) -> i64 {
+    return ts.len
+}
+
+fn touch_mut(ts: mut soa []Tile) -> i64 {
+    return ts.len
+}
+
+fn main() {
+    let z: i64 = clock_ns()
+
+    var empty_z: soa [0]Tile = zeroed()
+    print(empty_z.len)
+
+    // filled(v) evaluates v once even when N is 0.
+    var empty_f: soa [0]Tile = filled(make_tile(10))
+    print(empty_f.len)
+    print(show_len(empty_z))
+    print(touch_mut(mut empty_f))
+
+    // Zero-length column slices in an arena of capacity 0.
+    arena a(0) {
+        var s0: soa []Tile = alloc_zeroed(mut a, z)
+        print(s0.len)
+        var s1: soa []Tile = alloc_filled(mut a, z, make_tile(20))
+        print(s1.len)
+        print(show_len(s0))
+        print(touch_mut(mut s1))
+    }
+
+    // Zero-length allocation takes no space and no alignment padding in a full arena.
+    arena full(1) {
+        var pad: []u8 = alloc_zeroed(mut full, 1)
+        pad[0] = 1
+        var w0: soa []Wide = alloc_zeroed(mut full, z)
+        print(w0.len)
+        var w1: soa []Wide = alloc_filled(mut full, z, make_wide(30))
+        print(w1.len)
+        print(pad[0])
+    }
+
+    // Zero-length allocation of an align-8 type leaves used at 1 (no alignment bump).
+    arena keep(2) {
+        var b0: []u8 = alloc_zeroed(mut keep, 1)
+        var w0: soa []Wide = alloc_zeroed(mut keep, z)
+        print(w0.len)
+        var w1: soa []Wide = alloc_filled(mut keep, z, make_wide(40))
+        print(w1.len)
+        var b1: []u8 = alloc_zeroed(mut keep, 1)
+        b0[0] = 3
+        b1[0] = 4
+        print(b0[0])
+        print(b1[0])
+    }
+}

@@ -1,0 +1,144 @@
+// rule: 22.1, 6.3, 6.14, 6.9
+// expect: run
+// stdout:
+// 0
+// 0
+// -0
+// 0
+// -0
+// 0
+// -0
+// -0
+// 0
+// -0
+// -0
+// -0
+// 0
+// -0
+// -0
+// 0
+// 0
+// -0
+// -0
+// 0
+// 0
+// -0
+// 0
+// -0
+// 0
+// -0
+// -0
+// 0
+// -0
+// -0
+// -0
+// 0
+// -0
+// -0
+// 0
+// 0
+// -0
+// -0
+// true
+// false
+// false
+// true
+// false
+// true
+// true
+// false
+// false
+// true
+// false
+// true
+// end
+let c_pz32: f32 = 0.0
+let c_nz32: f32 = -0.0
+let c_inf32: f32 = 1.0 / 0.0
+let c_sub32: f32 = 1.401298464324817e-45
+let c_uf32: f32 = -1.0e-50
+let c_pz64: f64 = 0.0
+let c_nz64: f64 = -0.0
+let c_inf64: f64 = 1.0 / 0.0
+let c_sub64: f64 = 4.9406564584124654e-324
+let c_uf64: f64 = -1.0e-350
+let c_f64_from_nz32: f64 = f64(c_nz32)
+let c_f32_from_nz64: f32 = f32(c_nz64)
+let c_f32_from_zero: f32 = f32(0)
+let c_f64_from_zero: f64 = f64(0)
+let c_inv_inf32: f32 = 1.0 / c_inf32
+let c_inv_ninf32: f32 = 1.0 / -c_inf32
+let c_half_nsub32: f32 = -c_sub32 / 2.0
+let c_inv_inf64: f64 = 1.0 / c_inf64
+let c_inv_ninf64: f64 = 1.0 / -c_inf64
+let c_half_nsub64: f64 = -c_sub64 / 2.0
+
+fn main() {
+    let tick = clock_ns() + 1
+    let one32 = f32(tick)
+    let one64 = f64(tick)
+
+    let pz32: f32 = 0.0 * one32
+    let nz32: f32 = -0.0 * one32
+    let inf32: f32 = (1.0 / 0.0) * one32
+    let sub32: f32 = 1.401298464324817e-45 * one32
+    let uf32: f32 = -1.0e-50 * one32
+    print(pz32 + pz32)
+    print(nz32 + pz32)
+    print(nz32 + nz32)
+    print(pz32 - pz32)
+    print(nz32 - pz32)
+    print(nz32 - nz32)
+    print(nz32 * 2.0)
+    print(pz32 / -2.0)
+    print(1.0 / inf32)
+    print(1.0 / -inf32)
+    print(-sub32 / 2.0)
+    print(uf32)
+    print(-nz32)
+    print(c_f32_from_nz64)
+    print(c_uf32)
+    print(c_f32_from_zero)
+    print(c_inv_inf32)
+    print(c_inv_ninf32)
+    print(c_half_nsub32)
+
+    let pz64: f64 = 0.0 * one64
+    let nz64: f64 = -0.0 * one64
+    let inf64: f64 = (1.0 / 0.0) * one64
+    let sub64: f64 = 4.9406564584124654e-324 * one64
+    let uf64: f64 = -1.0e-350 * one64
+    print(pz64 + pz64)
+    print(nz64 + pz64)
+    print(nz64 + nz64)
+    print(pz64 - pz64)
+    print(nz64 - pz64)
+    print(nz64 - nz64)
+    print(nz64 * 2.0)
+    print(pz64 / -2.0)
+    print(1.0 / inf64)
+    print(1.0 / -inf64)
+    print(-sub64 / 2.0)
+    print(uf64)
+    print(-nz64)
+    print(c_f64_from_nz32)
+    print(c_uf64)
+    print(c_f64_from_zero)
+    print(c_inv_inf64)
+    print(c_inv_ninf64)
+    print(c_half_nsub64)
+
+    print(pz32 == nz32 and c_pz32 == c_nz32)
+    print(pz32 != nz32 or c_pz32 != c_nz32)
+    print(nz32 < pz32 or c_nz32 < c_pz32)
+    print(nz32 <= pz32 and c_nz32 <= c_pz32)
+    print(nz32 > pz32 or c_nz32 > c_pz32)
+    print(nz32 >= pz32 and c_nz32 >= c_pz32)
+
+    print(pz64 == nz64 and c_pz64 == c_nz64)
+    print(pz64 != nz64 or c_pz64 != c_nz64)
+    print(nz64 < pz64 or c_nz64 < c_pz64)
+    print(nz64 <= pz64 and c_nz64 <= c_pz64)
+    print(nz64 > pz64 or c_nz64 > c_pz64)
+    print(nz64 >= pz64 and c_nz64 >= c_pz64)
+}

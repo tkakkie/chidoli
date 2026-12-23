@@ -1,0 +1,22 @@
+// rule: 12.10, 21.1, 7.12
+// expect: run
+// stdout:
+// 10
+// end
+struct P {
+    x: i32
+}
+
+fn main() {
+    arena a(64) {
+        var ps: soa []P = alloc_zeroed(mut a, 3)
+        ps[0].x = 10
+        ps[1].x = 20
+        for i in 0..ps.len {
+            defer print(ps[i].x)
+            if i == 0 {
+                break
+            }
+        }
+    }
+}

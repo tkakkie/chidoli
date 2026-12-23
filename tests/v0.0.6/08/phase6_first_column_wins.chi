@@ -1,0 +1,7 @@
+// rule: 8.1, 13.3
+// expect: compile-error E5001 line 6 column 11
+fn main() {
+    var x: i32
+    var y: i32
+    print(x + y)
+}

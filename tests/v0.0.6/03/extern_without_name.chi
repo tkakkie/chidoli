@@ -1,0 +1,5 @@
+// rule: 3.21, 3.1, 15.5
+// expect: compile-error E2001 line 3 column 8
+extern fn init_window()
+
+fn main() {}

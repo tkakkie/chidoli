@@ -1,0 +1,17 @@
+// rule: 22.2, 22.6, 11.3, 11.2
+// expect: stop R0401 line 8 column 16
+// stdout:
+// 2
+// end
+fn down(n: i64, v: Vec3) -> f32 {
+    if n > 0 {
+        return down(n - 1, v.yzx)
+    }
+    return v.x
+}
+
+fn main() {
+    let v = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    print(down(196798, v))
+    print(down(196799, v))
+}

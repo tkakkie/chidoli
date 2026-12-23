@@ -1,0 +1,9 @@
+fn f ( a:i32 , b : [ 4 ] i32 , c : [ ] i32 , d : List [ i32 ] )->i32{
+    let x = f (1)
+    let y = a [0]
+    let z = i64 (b)
+    let p = Point {x : 1 , y:2}
+    let q = ( 1 + 2 )
+    let r = [ 1 , 2 ]
+    return x
+}

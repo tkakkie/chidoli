@@ -1,0 +1,31 @@
+// rule: 5.16, 10.8, 15.5
+// expect: run
+// stdout:
+// 250
+// none
+// 300
+// end
+fn show(o: Option[u8]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let a: Option[u8] = checked_add(200, 50)
+    show(a)
+    show(checked_add(200, 100))
+    match checked_add(200, 100) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}

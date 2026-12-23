@@ -1,0 +1,5 @@
+// rule: 10.2, 7.5
+// expect: compile-error E4001 line 4 column 12
+fn main() {
+    assert(1)
+}

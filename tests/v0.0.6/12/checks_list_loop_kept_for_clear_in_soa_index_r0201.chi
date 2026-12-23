@@ -1,0 +1,23 @@
+// rule: 12.10, 21.3
+// expect: stop R0201 line 19 column 20
+struct P {
+    x: i32
+}
+
+fn shrink_idx(l: mut List[i32]) -> i64 {
+    clear(mut l)
+    return 0
+}
+
+fn main() {
+    arena a(64) {
+        var l: List[i32] = alloc_list(mut a, 2)
+        append(mut l, 10)
+        var ps: soa [2]P = zeroed()
+        for i in 0..l.len {
+            let v = ps[shrink_idx(mut l)].x
+            print(l[i])
+            print(v)
+        }
+    }
+}

@@ -1,0 +1,22 @@
+// rule: 11.3
+// expect: run
+// stdout:
+// 42
+// end
+fn f() -> i64 {
+    var a: [16777216]u8
+    var b: [16777216]u8
+    var c: [16777216]u8
+    return 42
+}
+
+fn g(x: i64) {
+    var a: [16777216]u8
+    var b: [16777216]u8
+    var c: [16777216]u8
+    print(x)
+}
+
+fn main() {
+    g(f())
+}

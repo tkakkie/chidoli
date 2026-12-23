@@ -1,0 +1,5 @@
+// rule: 3.10, 15.5
+// expect: compile-error E2006 line 5 column 3
+union Shape {
+    Nothing
+} fn main() {}

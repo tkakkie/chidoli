@@ -1,0 +1,19 @@
+// rule: 3.5, 3.13
+// expect: run
+// stdout:
+// 1
+// 10
+// 20
+// end
+fn main() {
+    let a = 1
+    let b = 2
+    let c = 3
+    if a < b and b < c {
+        print(1)
+    }
+    let p = select(a < b, 10, 20)
+    let q = select(a > b, 10, 20)
+    print(p)
+    print(q)
+}

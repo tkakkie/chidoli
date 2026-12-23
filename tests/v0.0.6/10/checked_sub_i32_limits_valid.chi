@@ -1,0 +1,51 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 2147483647
+// -2147483648
+// -2147483648
+// none
+// -2147483647
+// -2147483648
+// none
+// none
+// 2147483647
+// none
+// none
+// 0
+// -1
+// 0
+// -1
+// 0
+// end
+fn show(result: Option[i32]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: i32 = 2147483647
+    let low: i32 = -2147483648
+    show(checked_sub(high, 0))
+    show(checked_sub(low, 0))
+    show(checked_sub(-2147483647, 1))
+    show(checked_sub(low, 1))
+    show(checked_sub(0, high))
+    show(checked_sub(-1, high))
+    show(checked_sub(-2, high))
+    show(checked_sub(high, -1))
+    show(checked_sub(2147483646, -1))
+    show(checked_sub(high, low))
+    show(checked_sub(low, high))
+    show(checked_sub(0, 0))
+    show(checked_sub(0, 1))
+    show(checked_sub(1, 1))
+    show(checked_sub(5, 6))
+    show(checked_sub(high, high))
+}

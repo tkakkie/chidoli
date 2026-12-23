@@ -1,0 +1,12 @@
+// rule: 10.10, 20.3
+// expect: compile-error E4001 line 10 column 38
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena world(256) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let old = remove(mut bodies, 1)
+    }
+}
