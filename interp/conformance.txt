@@ -2040,3 +2040,4 @@ v0.0.6/25/map_params_and_borrows_run.chi
 v0.0.6/25/map_put_full_r0508.chi
 v0.0.6/25/map_put_zero_cap_r0508.chi
 v0.0.6/25/map_values_oob_r0201.chi
+v0.0.6/27/fn_resource_other_module_run/main.chi

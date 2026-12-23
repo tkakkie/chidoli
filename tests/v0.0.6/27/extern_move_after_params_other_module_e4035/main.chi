@@ -1,0 +1,7 @@
+// rule: 27.1, 23.12
+// expect: compile-error E4035 line 5 column 103
+import level
+
+extern "level_transfer" fn transfer(count: i64, src: ref level.File, dst: mut level.File, extra: move level.File)
+
+fn main() {}
