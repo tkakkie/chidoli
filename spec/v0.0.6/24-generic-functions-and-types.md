@@ -186,4 +186,4 @@ A stop (13.2) in the body of a generic function is reported there, without its t
 | --- | --- | --- |
 | `(` directly after the `]` of an index, as in `f[i32](x)` | E2001 | A call has no types in brackets; they follow from the arguments. |
 | An operator, `print` or a field for a value whose type is a type parameter | E4002, E4001, E4005 | The function must hold for every `T`, so it can only store, pass, return and copy a `T`. |
-| `zeroed()`, `alloc_zeroed` for a type with a type parameter | E4020 | Use `None`, or `alloc_filled` with a value. |
+| `zeroed()`, `alloc_zeroed` for a type with a type parameter | E4020 | There is no zero of every `T`. Use a value that you have: `filled(copy(v))` for an array, `alloc_filled` for a slice; or `None` for an `Option`. |
