@@ -1,0 +1,7 @@
+// rule: 17.2, 4.7
+// expect: compile-error E3006 line 1 column 1
+// expect: compile-error E4001 line 6 column 19
+fn helper() {
+    let main: i64 = 1
+    let a: bool = main
+}

@@ -1207,6 +1207,7 @@ var (
 		saturating_add saturating_sub saturating_mul
 		alloc_zeroed alloc_filled alloc_list append clear copy_string is_utf8
 		alloc_pool insert get set remove handle_at
+		Map alloc_map put
 		dot cross sqrt
 	`)
 )

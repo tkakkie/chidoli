@@ -1,0 +1,10 @@
+// rule: 6.6, 11.1, 11.2
+// expect: stop R0101 line 9 column 13
+// stdout:
+// 200
+// end
+fn main() {
+    let x: u8 = 200
+    print(x)
+    print(x << 1)
+}

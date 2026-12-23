@@ -1,0 +1,13 @@
+// rule: 21.1, 21.5
+// expect: compile-error E4001 line 10 column 10
+struct Tile {
+    x: f32
+}
+
+fn take(s: ref []Tile) {}
+
+fn use_slice(a: ref soa []Tile) {
+    take(a)
+}
+
+fn main() {}

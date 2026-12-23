@@ -1,0 +1,35 @@
+// rule: 8.7
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// 40
+// end
+struct World {
+    a: Pool[i64]
+    b: Pool[i64]
+    c: Pool[i64]
+    d: Pool[i64]
+}
+
+fn main() {
+    arena s(184) {
+        arena t(64) {
+            var w = World{
+                a: alloc_pool(mut s, 4),
+                b: alloc_pool(mut t, 1),
+                c: alloc_pool(mut s, 5),
+                d: alloc_pool(mut t, 2),
+            }
+            let ha = insert(mut w.a, 10)
+            let hb = insert(mut w.b, 20)
+            let hc = insert(mut w.c, 30)
+            let hd = insert(mut w.d, 40)
+            print(w.a.rows[0])
+            print(w.b.rows[0])
+            print(w.c.rows[0])
+            print(w.d.rows[0])
+        }
+    }
+}

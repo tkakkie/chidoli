@@ -1,0 +1,6 @@
+// rule: 22.4
+// expect: compile-error E4001 line 5 column 19
+fn main() {
+    let s: f32 = 2.0
+    let v: Vec2 = s * s
+}

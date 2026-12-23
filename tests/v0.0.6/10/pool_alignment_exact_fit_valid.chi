@@ -1,0 +1,43 @@
+// rule: 10.10, 5.5, 20.4
+// expect: run
+// stdout:
+// 11
+// 22
+// 33
+// 44
+// 0
+// 0
+// end
+fn main() {
+    arena a1(25) {
+        let pad: []u8 = alloc_zeroed(mut a1, 1)
+        var p: Pool[u8] = alloc_pool(mut a1, 1)
+        let h = insert(mut p, 11)
+        print(p.rows[0])
+    }
+    arena a2(26) {
+        let pad: []u8 = alloc_zeroed(mut a2, 1)
+        var p: Pool[u16] = alloc_pool(mut a2, 1)
+        let h = insert(mut p, 22)
+        print(p.rows[0])
+    }
+    arena a4(28) {
+        let pad: []u8 = alloc_zeroed(mut a4, 1)
+        var p: Pool[i32] = alloc_pool(mut a4, 1)
+        let h = insert(mut p, 33)
+        print(p.rows[0])
+    }
+    arena a8(32) {
+        let pad: []u8 = alloc_zeroed(mut a8, 1)
+        var p: Pool[i64] = alloc_pool(mut a8, 1)
+        let h = insert(mut p, 44)
+        print(p.rows[0])
+    }
+    arena a0(8) {
+        let pad: []u8 = alloc_zeroed(mut a0, 1)
+        let p1: Pool[i64] = alloc_pool(mut a0, 0)
+        let p2: Pool[i64] = alloc_pool(mut a0, 0)
+        print(p1.rows.len)
+        print(p2.rows.len)
+    }
+}

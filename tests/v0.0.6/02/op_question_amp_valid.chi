@@ -1,0 +1,33 @@
+// rule: 2.9, 2.10, 15.5
+// expect: run
+// stdout:
+// 44
+// -1
+// end
+fn read(n: i64) -> Option[i64] {
+    if n < 0 {
+        return None
+    }
+    return Some(n)
+}
+
+fn mask(n: i64) -> Option[i64] {
+    let m = read(n)? & 255
+    return Some(m)
+}
+
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    show(mask(300))
+    show(mask(-5))
+}

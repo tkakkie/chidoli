@@ -1,0 +1,9 @@
+// rule: 2.1
+// expect: run
+// stdout:
+// 7
+// end
+fn main() {
+    let x = 3 + 4
+    print(x)
+}

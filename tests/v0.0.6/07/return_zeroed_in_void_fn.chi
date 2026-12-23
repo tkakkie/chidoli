@@ -1,0 +1,9 @@
+// rule: 7.8, 13.3
+// expect: compile-error E4016 line 4 column 5
+fn helper() {
+    return zeroed()
+}
+
+fn main() {
+    helper()
+}

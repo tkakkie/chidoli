@@ -1,0 +1,5 @@
+// rule: 22.5, 6.9
+// expect: compile-error E7002 line 3 column 14
+let r: f64 = sqrt(2.0)
+
+fn main() {}

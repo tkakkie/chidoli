@@ -1,0 +1,5 @@
+// rule: 5.10, 10.9, 15.5
+// expect: compile-error E4020 line 3 column 26
+extern "show" fn show(a: [2]i32)
+
+fn main() {}

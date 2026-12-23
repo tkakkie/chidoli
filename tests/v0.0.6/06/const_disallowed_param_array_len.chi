@@ -1,0 +1,9 @@
+// rule: 6.9
+// expect: compile-error E7002 line 4 column 13
+fn take(n: i64) {
+    var a: [n]i32 = zeroed()
+}
+
+fn main() {
+    take(2)
+}

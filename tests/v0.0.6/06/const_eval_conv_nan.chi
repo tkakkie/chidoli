@@ -1,0 +1,5 @@
+// rule: 6.9
+// expect: compile-error E7001 line 3 column 14
+let x: i32 = i32(0.0 / 0.0)
+
+fn main() {}

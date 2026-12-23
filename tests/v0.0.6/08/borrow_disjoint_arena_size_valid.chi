@@ -1,0 +1,26 @@
+// rule: 8.7
+// expect: run
+// stdout:
+// 4
+// 64
+// 64
+// end
+struct Pair {
+    a: i64
+    b: i64
+}
+
+fn take(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+fn main() {
+    var p = Pair{a: 63, b: 64}
+    arena buf(take(mut p.a) + p.b) {
+        var xs: []i64 = alloc_zeroed(mut buf, 4)
+        print(xs.len)
+    }
+    print(p.a)
+    print(p.b)
+}

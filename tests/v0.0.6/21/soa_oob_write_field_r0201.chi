@@ -1,0 +1,23 @@
+// rule: 21.3, 6.18, 11.2
+// expect: stop R0201 line 21 column 14
+// stdout:
+// 1
+// end
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn make_kind() -> u8 {
+    print(2)
+    return 9
+}
+
+fn main() {
+    arena a(64) {
+        var tiles: soa []Tile = alloc_zeroed(mut a, 3)
+        print(1)
+        tiles[tiles.len + clock_ns()].kind = make_kind()
+    }
+}

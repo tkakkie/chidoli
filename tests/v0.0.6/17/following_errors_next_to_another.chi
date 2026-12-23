@@ -1,0 +1,9 @@
+// rule: 17.2
+// expect: compile-error E3001 line 8 column 11
+fn first(a: second) {}
+
+fn second(a: first) {}
+
+fn main() {
+    print(unknown)
+}

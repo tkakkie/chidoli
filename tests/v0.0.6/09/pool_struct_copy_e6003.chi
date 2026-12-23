@@ -1,0 +1,17 @@
+// rule: 9.6, 9.4
+// expect: compile-error E6003 line 15 column 26
+struct Enemy {
+    life: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    score: i64
+}
+
+fn main() {
+    arena storage(1024) {
+        var world = World{enemies: alloc_pool(mut storage, 4), score: 0}
+        let other = copy(world)
+    }
+}

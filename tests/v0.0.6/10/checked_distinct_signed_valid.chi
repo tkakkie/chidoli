@@ -1,0 +1,30 @@
+// rule: 10.8, 5.15
+// expect: run
+// stdout:
+// none
+// none
+// -64
+// -1
+// none
+// end
+type Delta = distinct i8
+
+fn show(o: Option[Delta]) {
+    match o {
+        Some(v) {
+            print(i8(v))
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let low: Delta = -128
+    show(checked_div(low, -1))
+    show(checked_rem(low, -1))
+    show(checked_div(low, 2))
+    show(checked_rem(-7, 2))
+    show(checked_add(low, -1))
+}

@@ -1,0 +1,7 @@
+// rule: 10.8, 6.2
+// expect: compile-error E4001 line 6 column 28
+fn main() {
+    let a: i32 = 1
+    let b: i64 = 2
+    let n = checked_add(a, b)
+}

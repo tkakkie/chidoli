@@ -1,0 +1,5 @@
+// rule: 11.6, 11.2
+// expect: stop R0502 line 4 column 5
+fn main() {
+    arena a(1073741825) {}
+}

@@ -1,0 +1,33 @@
+// rule: 10.7, 5.12
+// expect: run
+// stdout:
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// end
+fn main() {
+    let over2: [2]u8 = [192, 128]
+    let over3: [3]u8 = [224, 159, 191]
+    let over4: [4]u8 = [240, 143, 191, 191]
+    let surr: [3]u8 = [237, 160, 128]
+    let high: [4]u8 = [244, 144, 128, 128]
+    let cont: [1]u8 = [128]
+    let cut: [2]u8 = [226, 130]
+    let fe: [1]u8 = [254]
+    let ff: [1]u8 = [255]
+    print(is_utf8(over2))
+    print(is_utf8(over3))
+    print(is_utf8(over4))
+    print(is_utf8(surr))
+    print(is_utf8(high))
+    print(is_utf8(cont))
+    print(is_utf8(cut))
+    print(is_utf8(fe))
+    print(is_utf8(ff))
+}

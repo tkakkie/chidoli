@@ -1,0 +1,10 @@
+// rule: 21.5
+// expect: compile-error E4001 line 9 column 30
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn main() {
+    let empty: soa [0]Cell = []
+}

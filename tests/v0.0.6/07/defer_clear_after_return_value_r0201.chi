@@ -1,0 +1,20 @@
+// rule: 7.12, 10.6, 6.12
+// expect: stop R0201 line 9 column 13
+// stdout:
+// 5
+// 0
+// end
+fn first(l: mut List[i64]) -> i64 {
+    defer clear(mut l)
+    return l[0]
+}
+
+fn main() {
+    arena frame(64) {
+        var l: List[i64] = alloc_list(mut frame, 2)
+        append(mut l, 5)
+        print(first(mut l))
+        print(l.len)
+        print(first(mut l))
+    }
+}

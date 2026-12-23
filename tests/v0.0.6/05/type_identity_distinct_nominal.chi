@@ -1,0 +1,10 @@
+// rule: 5.8, 5.15, 15.5
+// expect: compile-error E4001 line 9 column 16
+type A = distinct i32
+
+type B = distinct i32
+
+fn main() {
+    let a: A = 1
+    let b: B = a
+}

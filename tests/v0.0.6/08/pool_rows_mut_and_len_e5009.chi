@@ -1,0 +1,10 @@
+// rule: 8.7, 20.1
+// expect: compile-error E5009 line 8 column 14
+fn take(xs: mut []i64, n: i64) {}
+
+fn main() {
+    arena a(256) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        take(mut p.rows, p.rows.len)
+    }
+}

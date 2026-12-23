@@ -1,0 +1,26 @@
+// rule: 8.8
+// expect: compile-error E5011 line 23 column 31
+struct Enemy {
+    life: i64
+}
+
+struct Bullet {
+    speed: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    bullets: Pool[Bullet]
+}
+
+fn main() {
+    arena storage(1024) {
+        var world = World{
+            enemies: alloc_pool(mut storage, 8),
+            bullets: alloc_pool(mut storage, 8),
+        }
+        for i in 0..world.enemies.rows.len {
+            let more = insert(mut world.enemies, Enemy{life: 1})
+        }
+    }
+}

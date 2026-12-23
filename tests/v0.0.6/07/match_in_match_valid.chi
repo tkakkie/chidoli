@@ -1,0 +1,35 @@
+// rule: 7.10
+// expect: run
+// stdout:
+// 1.5
+// nothing
+// none
+// end
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn show(o: Option[Shape]) {
+    match o {
+        Some(shape) {
+            match shape {
+                Shape.Circle(r) {
+                    print(r)
+                }
+                Shape.Nothing {
+                    print("nothing")
+                }
+            }
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    show(Some(Shape.Circle(1.5)))
+    show(Some(Shape.Nothing))
+    show(None)
+}

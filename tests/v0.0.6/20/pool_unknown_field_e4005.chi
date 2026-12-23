@@ -1,0 +1,12 @@
+// rule: 20.1, 6.11
+// expect: compile-error E4005 line 10 column 22
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena storage(256) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        print(bodies.cap)
+    }
+}

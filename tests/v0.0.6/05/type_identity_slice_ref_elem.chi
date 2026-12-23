@@ -1,0 +1,10 @@
+// rule: 5.8, 6.19, 6.20
+// expect: compile-error E4001 line 8 column 14
+fn take(xs: ref []i64) {}
+
+fn main() {
+    arena a(1024) {
+        var xs: []i32 = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}

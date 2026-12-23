@@ -1,0 +1,10 @@
+// rule: 3.17, 15.5
+// expect: run
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+type Meters = distinct f32
+
+fn main() {}

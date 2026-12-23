@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -29,18 +30,26 @@ type replayer struct {
 	args      []string // what stands before the source file
 }
 
-// replayers gives the implementations that r replays records with: the compiler
-// and, if there is one, the interpreter. Each accepts only records of the version it
-// implements (18.2), so both must move to the version of a new suite in one step;
-// or the interpreter needs a way to be told the version of a record.
+// replayers gives the implementations that r replays records of the current
+// version with: the compiler and, if there is one, the interpreter.
 func (r testRunner) replayers() []replayer {
+	return r.replayersFor(currentVersion())
+}
+
+// replayersFor gives the implementations that r replays records of
+// recordVersion with: the compiler and, if there is one, the interpreter.
+func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
 		comp.args = append(comp.args, "--sanitize")
 	}
 	all := []replayer{comp}
 	if r.interp != "" {
-		all = append(all, replayer{name: "interpreter", bin: r.interp})
+		var args []string
+		if recordVersion != "" && recordVersion != currentVersion() {
+			args = []string{"--record-version", recordVersion}
+		}
+		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
 	}
 	return all
 }
@@ -104,9 +113,13 @@ func recordValuesFit(line string) bool {
 }
 
 // recordHeadFor gives the first two lines of a record of the source for the
-// given record version (18.2).
+// given record version (18.2, 23.14).
 func recordHeadFor(version string, source []byte) string {
-	return fmt.Sprintf("chidoli-record %s\nprogram %x\n", version, sha256.Sum256(source))
+	sum := sha256.Sum256(source)
+	if version != "v0.0.5" && version != "v0.0.4" {
+		sum = sha256.Sum256([]byte(fmt.Sprintf("%x\n", sum)))
+	}
+	return fmt.Sprintf("chidoli-record %s\nprogram %x\n", version, sum)
 }
 
 // recordHead gives the first two lines of a record of the source for the
@@ -356,7 +369,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, source []byte, hdr
 	if err := checkRecordFormFor(ver, string(raw), source); err != nil {
 		return err
 	}
-	replayers := r.replayers()
+	replayers := r.replayersFor(ver)
 	for _, p := range replayers {
 		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
 			return fmt.Errorf("%s with --replay: %w", p.name, err)
@@ -468,7 +481,10 @@ func TestExternHelperProcess(t *testing.T) {
 	if later := os.Getenv("CHIDOLI_FAKE_LATER_VERSION"); later != "" {
 		suiteVersions = append(suiteVersions, later)
 	}
-	recordVersion := currentVersion()
+	recordVersion := os.Getenv("CHIDOLI_FAKE_RECORD_VERSION")
+	if recordVersion == "" {
+		recordVersion = currentVersion()
+	}
 	_, args, _ := strings.Cut(strings.Join(os.Args, " "), " -- ")
 	end := func(code int, stdout, stderr string) {
 		fmt.Fprint(os.Stdout, stdout)
@@ -488,6 +504,22 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
+	gotRecordVersion := false
+	if after, ok := strings.CutPrefix(rest, "--record-version "); ok {
+		if impl == "compiler" {
+			end(2, "", "usage error: compiler does not accept --record-version\n")
+		}
+		gotVer, next, found := strings.Cut(after, " ")
+		if !found || gotVer != recordVersion {
+			end(2, "", fmt.Sprintf("usage error: unexpected --record-version %q, want %q\n", gotVer, recordVersion))
+		}
+		gotRecordVersion = true
+		rest = next
+	}
+	if impl == "interpreter" && strings.HasPrefix(rest, "sample.chi --replay ") &&
+		recordVersion != currentVersion() && !gotRecordVersion {
+		end(2, "", fmt.Sprintf("usage error: missing --record-version for %s\n", recordVersion))
+	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
 		record := recordHeadFor(recordVersion, source) + lines
@@ -730,11 +762,9 @@ func TestRunnerExternal(t *testing.T) {
 	checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", []byte(fakeCallSource), hdr), "gives no first external call")
 }
 
-// fakeFirstCalls gives the first external call of fakeCallSource, in the current
-// version and in the later one of TestRunnerExternalLaterVersion.
+// fakeFirstCalls gives the first external call of fakeCallSource.
 var fakeFirstCalls = map[string]firstExternCall{
-	currentVersion() + "/10/sample.chi": {"13:11", "0\n"},
-	laterVersionDir + "/10/sample.chi":  {"13:11", "0\n"},
+	"10/sample.chi": {"13:11", "0\n"},
 }
 
 // laterVersionDir is a version after all others, which has external functions and
@@ -752,12 +782,23 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 	suiteVersions = append(append([]string{}, saved...), laterVersionDir)
 	defer func() { suiteVersions = saved }()
 
-	const wantHead = "chidoli-record v0.9.0\nprogram 536e506bb90914c243a12b397b9a998f85ae2cbd9ba02dfd03a9e155ca5ca0f4\n"
+	const wantHead = "chidoli-record v0.9.0\nprogram 6afcfe322b9592605c1f0939d7d0c427809ca840e429ce094adb49edafb30e5e\n"
 	if got := recordHead([]byte("fn main() {}\n")); got != wantHead {
 		t.Errorf("recordHead = %q, want %q", got, wantHead)
 	}
 
 	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
+
+	// The interpreter is told the version of a record that is not the current one's.
+	for _, tc := range []struct {
+		record string
+		want   []string
+	}{{prev, []string{"--record-version", prev}}, {laterVersionDir, nil}} {
+		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter}.replayersFor(tc.record)
+		if got := all[len(all)-1].args; !slices.Equal(got, tc.want) {
+			t.Errorf("records of %s: the interpreter gets %q, want %q", tc.record, got, tc.want)
+		}
+	}
 
 	hdr, _ := parseTestHeader([]byte(fakeCallSource))
 	for _, tc := range []struct{ fault, wantErr string }{
@@ -778,6 +819,43 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 		err := r.runTest(t.TempDir(), laterVersionDir+"/10/sample.chi", []byte(fakeCallSource), hdr)
 		if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
 			t.Errorf("compiler, %s, fault %q: got error %v, want %q", laterVersionDir, tc.fault, err, tc.wantErr)
+		}
+	}
+	// A test of the previous version replays with success when the helper uses that
+	// version, which checks that runExternReplays passes --record-version to the interpreter.
+	{
+		env := []string{
+			"CHIDOLI_FAKE_HELPER=extern",
+			"CHIDOLI_FAKE_FAULT=",
+			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
+			"CHIDOLI_FAKE_RECORD_VERSION=" + prev,
+		}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		if err := r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr); err != nil {
+			t.Errorf("compiler, previous version %s: unexpected error: %v", prev, err)
+		}
+	}
+	// The fake interpreter notices a missing or wrong --record-version for a record
+	// of the previous version.
+	{
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "sample.chi"), []byte(fakeCallSource), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		env := []string{
+			"CHIDOLI_FAKE_HELPER=extern",
+			"CHIDOLI_FAKE_FAULT=",
+			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
+			"CHIDOLI_FAKE_RECORD_VERSION=" + prev,
+		}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		missing := r.replay(r.replayers()[1], dir, "sample.chi", recordName)
+		if missing.exitCode != 2 || !strings.Contains(missing.stderr, "missing --record-version") {
+			t.Errorf("missing --record-version: exit=%d stderr=%q, want exit 2 and %q", missing.exitCode, missing.stderr, "missing --record-version")
+		}
+		wrong := r.replay(r.replayersFor(versionBefore(prev))[1], dir, "sample.chi", recordName)
+		if wrong.exitCode != 2 || !strings.Contains(wrong.stderr, "unexpected --record-version") {
+			t.Errorf("wrong --record-version: exit=%d stderr=%q, want exit 2 and %q", wrong.exitCode, wrong.stderr, "unexpected --record-version")
 		}
 	}
 	// A test of the earlier version rejects a record whose header names the later version.

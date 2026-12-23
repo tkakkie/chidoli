@@ -1,0 +1,22 @@
+// rule: 7.10
+// expect: run
+// stdout:
+// 1
+// 2
+// end
+fn main() {
+    var o: Option[i64] = Some(1)
+    match o {
+        Some(v) {
+            o = Some(2)
+            print(v)
+        }
+        None {}
+    }
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+}

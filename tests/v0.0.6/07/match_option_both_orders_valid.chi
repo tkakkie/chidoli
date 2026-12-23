@@ -1,0 +1,36 @@
+// rule: 7.10
+// expect: run
+// stdout:
+// 5
+// -1
+// 5
+// -1
+// end
+fn some_first(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn none_first(o: Option[i64]) {
+    match o {
+        None {
+            print(-1)
+        }
+        Some(v) {
+            print(v)
+        }
+    }
+}
+
+fn main() {
+    some_first(Some(5))
+    some_first(None)
+    none_first(Some(5))
+    none_first(None)
+}
