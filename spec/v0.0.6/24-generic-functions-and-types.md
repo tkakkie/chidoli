@@ -119,18 +119,22 @@ Accepted: `let a = Tree.Node(1)` (a `Tree[i64]`), `let b: Tree[u8] = Tree.Leaf`.
 Rejected: `let a = Tree.Leaf` (E4009 at `Tree`), `let a: i64 = Tree.Leaf` (E4001 at `Tree`),
 `let a: Pair[u8, u8] = Pair{first: 1, second: true}` (E4001 at `true`).
 
-**24.6** Uses. A generic function or type with type arguments in which no type parameter stands anywhere, not in a `Handle` or in an argument that is not stored either, is a **use** of it. A program has
-the uses that its text outside generic declarations calls or names, also in functions that are never called, and those that the bodies, fields and payloads of these
-uses call or name with their types put in. Each use has one **origin**: the first place, in the order of the program (23.3), outside generic
-declarations that leads to it, at the name in the call, literal, case or type.
+**24.6** Uses. A generic function or type with type arguments in which no type parameter stands anywhere, not in a `Handle` or in an argument that is not stored either, is a **use** of it.
 
-So the uses of a function are those in its parameter types, its result type and its body, there also in the types of expressions and declarations that are not
-written; those of a type are in its fields or payloads. A use in the type arguments of another one counts too, stored or not.
+- A place **names** a generic declaration if it is the name of that declaration in a call, a type, a struct literal or a `case_value`, there the name of the union. The type
+  arguments are those that are written there or follow from 24.4 and 24.5. Nothing else names one: no pattern, and no expression or declaration whose type is not written.
+- A use **leads to** the uses that are named in its declaration, head and body, when its type arguments are put in, to those that stand anywhere in its type arguments, stored or not, and to
+  all that these lead to.
+- A program has the uses that are named outside generic declarations, also in functions that are never called, and all that these lead to. The **origin** of a use is the first place
+  outside generic declarations, in the order of the program (23.3), that names it or a use that leads to it.
+
+So in `Pair[Box[u8], Box[i32]]` the place `Pair` leads to both uses of `Box`, and is before their own names. `Holder.Single(1)` names `Holder`, not `Single`. The body `let p = copy(saved)` with a global constant `saved: Pair[i64, i64]` names
+nothing: that type is named where `saved` is declared.
 
 Limits are checked where they are settled:
 
 - A type in which no type parameter stands is checked as always, in its usual phase, inside a generic declaration too, whether that has uses or not. If a use of a generic type is too large or
-  too deep (5.6), also by what its fields or payloads hold, the error E4012 is at its name there, or at the name of the literal, call or case that gives it.
+  too deep (5.6), also by what its fields or payloads hold, the error E4012 is at its name there, or at the place of the literal, call or `case_value` that gives it.
 - What only follows when types are put into a generic declaration is checked for each use, in phase 7 (13.3), and reported at the origin: a type of 5.6 that is too large or too deep (E4012), and the
   cost of the frame of a function (E4019; it is always checked for the uses alone).
 - The uses of a program are limited: for each use, the tokens of its declaration count, from `fn`, `struct` or `union` to its last `}`, so without a `pub`, and without `NL` as in 12.6; together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
@@ -144,7 +148,7 @@ Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then t
 Accepted: a generic function that nothing calls, with any body that 24.3 accepts. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
 `return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`).
 
-**24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Let `A` be a type parameter of the generic declaration `D`, and `B` one of the generic declaration `E`, which may be `D` too. There is an arrow from `A` to `B` if `D` calls or names `E`, also in a type that is not written (24.6), with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
+**24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Let `A` be a type parameter of the generic declaration `D`, and `B` one of the generic declaration `E`, which may be `D` too. There is an arrow from `A` to `B` if a place in `D` names `E` (24.6) with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
 `A` alone. If a circle of arrows has one that grows, that is error **E4033**: at the name, in its declaration, of the first
 declaration, in the order of the program, whose type parameters are in such a circle; once for each group of declarations
 connected by such circles. For a circle of types alone it is an error of phase 4, and 17 treats it as it does E4011; for one with a function it is of

@@ -109,7 +109,7 @@ For the example of 27.6, the C of the program has `struct Mark { struct Vec2 at;
 1. the lines `#ifndef CHIDOLI_HEADER`, `#define CHIDOLI_HEADER`, `#include <stdbool.h>` and `#include <stdint.h>`;
 2. the structs and resources that the functions name, each once. The functions are gone through in the order of the program (23.3), a name in C that comes again is skipped, in each function the parameters and then the result, each through the elements of arrays and slices and
    the `R` of an `Option[R]`; before a struct come those that its fields name in the same way, in their order. A resource is `struct File;`. A struct is `struct Body {`, one line for each field with four spaces before it, and `};`;
-3. the functions in the same order, each on one line with its name in C: the result, the name, `(`, the parameters with `, ` between them, and `);`. None is left out.
+3. the functions in the same order, each name in C once as in 2, each on one line with that name: the result, the name, `(`, the parameters with `, ` between them, and `);`. No other is left out.
 4. the line `#endif`.
 
 A type is written as in 27.2, with `struct` before the names of structs; a struct or resource declared in a module `m` other than the main one is `m_Name`. There are no empty lines. One space separates words; a `*` has a space before it and none after it. An array puts its lengths, as decimal
