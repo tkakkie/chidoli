@@ -85,9 +85,9 @@ func (p *parser) operand(minPrec, unaryRun int, header, inside bool) ast.Expr {
 			name := p.expect(lexer.Identifier)
 			if p.peek().Kind == "(" {
 				base, _ := e.(*ast.Name)
-				var receiver lexer.Token
+				var receiver ast.Reference
 				if base != nil {
-					receiver = base.Token
+					receiver = base.Ref
 				}
 				p.methodSyntax(dot, name, receiver)
 			}
@@ -132,23 +132,23 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 		return &ast.Literal{ExprAt: at, Token: p.take()}
 	case lexer.Identifier:
 		p.take()
-		t = p.qualify(t, inside)
+		name := p.qualify(t, inside)
 		if p.peek().Kind == "(" {
-			return p.call(t, at)
+			return p.call(name, at)
 		}
-		if typeName(t) {
+		if typeName(name.Text) {
 			switch p.peek().Kind {
 			case ".":
-				return p.caseValue(t, at, inside)
+				return p.caseValue(name, at, inside)
 			case "{":
 				if !header {
 					p.mark(p.next, TightBefore)
 					fields := list(p, p.take(), "}", 0, p.fieldInit)
-					return &ast.StructLiteral{ExprAt: at, Name: t, Fields: fields}
+					return &ast.StructLiteral{ExprAt: at, Name: name, Fields: fields}
 				}
 			}
 		}
-		return &ast.Name{ExprAt: at, Token: t}
+		return &ast.Name{ExprAt: at, Ref: name}
 	case "(":
 		p.take()
 		return &ast.Group{ExprAt: at, Value: p.delimitedExpr(")")}
@@ -165,9 +165,9 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 	panic("unreachable")
 }
 
-func typeName(t lexer.Token) bool { return t.Text[0] >= 'A' && t.Text[0] <= 'Z' }
+func typeName(text string) bool { return text[0] >= 'A' && text[0] <= 'Z' }
 
-func (p *parser) methodSyntax(dot, name, receiver lexer.Token) {
+func (p *parser) methodSyntax(dot, name lexer.Token, receiver ast.Reference) {
 	help := helpMethod
 	if name.Text == "len" {
 		help = helpLen
@@ -228,12 +228,12 @@ func (p *parser) patternBindingAt(i int) bool {
 	return start != 0 && hasKind(p.tokens[start-1].Kind, lexer.NL, "{")
 }
 
-func (p *parser) call(name lexer.Token, at ast.ExprAt) *ast.Call {
+func (p *parser) call(name ast.Reference, at ast.ExprAt) *ast.Call {
 	p.mark(p.next, TightBefore)
 	return &ast.Call{ExprAt: at, Callee: name, Args: list(p, p.expect("("), ")", 0, p.argument)}
 }
 
-func (p *parser) caseValue(union lexer.Token, at ast.ExprAt, inside bool) *ast.CaseValue {
+func (p *parser) caseValue(union ast.Reference, at ast.ExprAt, inside bool) *ast.CaseValue {
 	p.take() // .
 	if inside {
 		p.inside()

@@ -128,18 +128,18 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.CaseValue:
 		return c.caseValue(n, want)
 	case *ast.Name:
-		if !c.available(n.Token) {
+		if !c.available(n.Ref) {
 			return invalid()
 		}
-		if n.Token.Unqualified() == "None" {
-			return c.constructor(n.Token, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
+		if n.Ref.Unqualified() == "None" {
+			return c.constructor(n.Ref, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
 		}
-		if l := c.locals[n.Token.Unqualified()]; l != nil {
+		if l := c.locals[n.Ref.Unqualified()]; l != nil {
 			if c.constantContext() {
-				return c.forbidden(n.Token.Position)
+				return c.forbidden(n.Ref.Position)
 			}
 			result = rootedExpression(l.typ, l, nil)
-		} else if d, ok := c.lookup(n.Token).(*ast.Binding); ok {
+		} else if d, ok := c.lookup(n.Ref).(*ast.Binding); ok {
 			g := c.typeGlobal(d)
 			t := g.typ
 			if t == nil {
@@ -147,7 +147,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			}
 			result = rootedExpression(t, nil, d)
 		} else {
-			c.wrongName(n.Token)
+			c.wrongName(n.Ref)
 			return invalid()
 		}
 	case *ast.Literal:
@@ -514,7 +514,7 @@ func (c *checker) unary(n *ast.Unary, want *checkedType) expression {
 	case "not":
 		arg := c.defaultExpr(n.Value, primitives["bool"])
 		if arg.known() && arg.typ.kind != boolKind {
-			return c.badOperator(n.Op, "E4002", arg)
+			return c.badOperator(n.Op, arg)
 		}
 		return c.operatorResult(primitives["bool"], n.Op, arg)
 	case "-", "~":
@@ -593,11 +593,11 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 		t := primitives["bool"]
 		b := c.defaultExpr(n.Right, t)
 		if a.known() && a.typ != t || b.known() && b.typ != t {
-			return c.badOperator(op, "E4002", a, b)
+			return c.badOperator(op, a, b)
 		}
 		return c.operatorResult(t, op, a, b)
 	case "<<", ">>":
-		b := c.shiftAmount(op, n.Right)
+		b := c.shiftAmount(op.Position, n.Right)
 		a = c.shiftLeft(op, a)
 		return c.operatorResult(a.typ, op, a, b)
 	case "==", "!=", "<", "<=", ">", ">=":
@@ -611,20 +611,14 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 	}
 }
 
-func (c *checker) badOperator(op lexer.Token, code string, operands ...expression) expression {
-	message := "operator not defined for the operand type"
-	if code == "E4015" {
-		message = "shift amount must be unsigned"
-	}
+func (c *checker) badOperator(op lexer.Token, operands ...expression) expression {
 	help := ""
-	if code == "E4002" {
-		for _, operand := range operands {
-			if help = typeParameterHelp(operand.typ); help != "" {
-				break
-			}
+	for _, operand := range operands {
+		if help = typeParameterHelp(operand.typ); help != "" {
+			break
 		}
 	}
-	c.error(op.Position, code, message, help)
+	c.error(op.Position, "E4002", "operator not defined for the operand type", help)
 	return invalid()
 }
 
@@ -651,7 +645,7 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 		panic("unexpected numeric operator")
 	}
 	if !valid {
-		return c.badOperator(op, "E4002", args...)
+		return c.badOperator(op, args...)
 	}
 	return c.operatorResult(result, op, args...)
 }

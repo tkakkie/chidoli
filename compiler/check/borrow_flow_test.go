@@ -164,14 +164,15 @@ func TestBorrowWork(t *testing.T) {
 		{false, true}, {true, true}, {true, false},
 	} {
 		f := flowCheck{Body: &Body{fn: &ast.Function{}, expressions: make([]bodyExpression, count)}}
-		base := &ast.Name{Token: lexer.Token{Text: "p"}}
+		baseName := lexer.Token{Text: "p"}
+		base := &ast.Name{Ref: ast.Reference{Text: baseName.Text}}
 		for i := range count {
 			name := lexer.Token{Text: fmt.Sprintf("x%d", i)}
-			var place ast.Expr = &ast.Name{Token: name, ExprAt: ast.NewExprAt(lexer.Position{}, i)}
+			var place ast.Expr = &ast.Name{Ref: ast.Reference{Text: name.Text}, ExprAt: ast.NewExprAt(lexer.Position{}, i)}
 			f.expressions[i].token = &name
 			if tc.fields {
 				place = &ast.Field{Base: base, Name: name}
-				f.expressions[0].token = &base.Token
+				f.expressions[0].token = &baseName
 			}
 			f.places = append(f.places, place)
 			if tc.allMut || i == 0 {

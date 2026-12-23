@@ -477,7 +477,7 @@ func (c *checker) declare(program *ast.Program) {
 			t.private = !program.Public[decl]
 		}
 		reserved := predeclared(name.Text)
-		if reserved || c.lookup(name) != nil {
+		if reserved || c.names[keyFor(name)] != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		} else {
 			c.names[keyFor(name)] = decl
@@ -549,7 +549,7 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 		m := &members[i]
 		name := m.Name.Text
 		_, duplicate := seen[name]
-		if duplicate || record == nil && (c.lookup(m.Name) != nil || predeclared(name) || c.typeParameter(name) != nil) {
+		if duplicate || record == nil && (c.names[keyFor(m.Name)] != nil || predeclared(name) || c.typeParameter(name) != nil) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
 			seen[name] = len(c.fields[record])
@@ -920,7 +920,7 @@ func (c *checker) checkLength(node ast.Expr) int64 {
 	return -1
 }
 
-func (c *checker) wrongName(name lexer.Token) {
+func (c *checker) wrongName(name ast.Reference) {
 	if c.hidden(name) {
 		return
 	}

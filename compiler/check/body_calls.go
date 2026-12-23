@@ -183,7 +183,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		a := c.builtinArgument(n, entry, 0, want, false)
 		b := invalid()
 		if c.argumentMode(n.Args[1], false) {
-			b = c.shiftAmount(n.Callee, n.Args[1].Value)
+			b = c.shiftAmount(n.Callee.Position, n.Args[1].Value)
 		}
 		a = c.integerArgument(n.Args[0].Value, a)
 		if a.known() && b.known() {

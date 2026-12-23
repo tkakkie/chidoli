@@ -48,23 +48,7 @@ type Token struct {
 	Kind Kind
 	Text string
 	Position
-	Value     []byte // Decoded UTF-8 for String tokens.
-	Qualifier string // Set by the parser on the second token of a qualified name.
-}
-
-// Unqualified returns the spelling used to recognize predeclared names.
-func (t Token) Unqualified() string {
-	if t.Qualifier != "" {
-		return ""
-	}
-	return t.Text
-}
-
-func (t Token) Spelling() string {
-	if t.Qualifier != "" {
-		return t.Qualifier + "." + t.Text
-	}
-	return t.Text
+	Value []byte // Decoded UTF-8 for String tokens.
 }
 
 type Diagnostic struct {

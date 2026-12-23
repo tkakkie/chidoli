@@ -22,7 +22,7 @@ var vectors = func() [5]*checkedType {
 		for i := range width {
 			record.Fields = append(record.Fields, ast.Member{
 				Name: lexer.Token{Text: vectorComponents[i : i+1]},
-				Type: &ast.NamedType{Name: lexer.Token{Text: "f32"}},
+				Type: &ast.NamedType{Name: ast.Reference{Text: "f32"}},
 			})
 			t.fieldOffsets[i] = int64(4 * i)
 		}
@@ -127,7 +127,7 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, fir
 
 func (c *checker) vectorOperatorError(op lexer.Token, left, right *checkedType) expression {
 	if left.kind == parameterKind || right.kind == parameterKind {
-		return c.badOperator(op, "E4002", expression{typ: left}, expression{typ: right})
+		return c.badOperator(op, expression{typ: left}, expression{typ: right})
 	}
 	help := ""
 	switch {
