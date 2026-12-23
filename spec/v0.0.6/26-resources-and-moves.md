@@ -26,7 +26,7 @@ Rejected (E4020, at `File` unless said otherwise): a struct field `file: File`, 
 grammar allows; if it is not an identifier alone, or is `None`, that is error **E5008** at its first token, a syntax error as in 3.14.
 
 - An argument for a `move` parameter is `move x` or an expression that is no place (9.2). The arguments of `Some` and `Ok` and the first
-  of `ok_or` may have `move`; for them only E4034 and E6004 below apply. A place without `move` for a `move` parameter, and a `move` for any other argument, is error **E4021**, and then the only one for this argument.
+  of `ok_or` may have `move`, though they have no `move` parameter; every other check applies to them, also E4034, E6004 and E6005 below. Any other place without `move` for a `move` parameter, and a `move` for any other argument, is error **E4021**, and then the only one for this argument.
 - `move x` has the type of `x`. If that is no resource type, that is error **E4034**, at `x`; if it is unknown (13.3), no error.
 - Only an **owner** gives its resource away: a variable, the payload name of a `match` or a `move` parameter. If `x` is a parameter with `ref` or `mut`, that is
   error **E6005**, at `x`.
@@ -78,7 +78,7 @@ Paths are those of section 8, and nothing here is checked in a statement that no
    returned value is made. A payload belongs to the block of its arm, a `move` parameter to the body of the function.
 
 After an error of 26.5 or 26.6 for an owner, its state is unknown from there on. Where paths meet, it is unknown afterwards if it is so on one of them or if there is an E5015 for it;
-in a loop, though, each state is the one with which the loop is entered, and only the state after the loop becomes unknown. An owner with an unknown state has no error of these two rules; the others go on.
+a loop, though, is checked once, from the states with which it is entered: they hold at its beginning whatever reaches it from the end of the block or a `continue`, change within the loop as anywhere else, and an E5015 or an unknown state there makes only the state after the loop unknown. An owner with an unknown state has no error of these two rules; the others go on.
 
 So each resource is ended exactly once on each path. A stop (11) ends none.
 
@@ -155,8 +155,8 @@ gives no C, and no flag at run time tells who has a resource.
 
 A `move` is no copy in 12.7, and a resource has no line in `--layout`.
 
-**26.8** Codes and help texts, beside 13.4 and 13.5. In 13.3, E5013, E5014 and E5015 belong to phase 6, the other codes of this table to phase 5. The anchors are in the rules; where E4001 or E4023 has the first token of `move x`, it is `x`, as after a `mut`, and E4021
-is at the `move`. A row of the second table goes before those of 13.5.
+**26.8** Codes and help texts, beside 13.4 and 13.5. In 13.3, E5013, E5014 and E5015 belong to phase 6, the other codes of this table to phase 5, or to phase 4 outside a function. The anchors are in the rules; where E4001 or E4023 has the first token of `move x`, it is `x`, as after a `mut`; E4021
+is at the first token of the argument, a `move` or `mut` included. In 13.4, E2010, E4021, E5008 and E5009 are also for `move` (26.2, 26.4). A row of the second table goes before those of 13.5.
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -175,7 +175,8 @@ is at the `move`. A row of the second table goes before those of 13.5.
 | No `move`, or a `mut`, before an argument for a `move` parameter | E4021 | The function takes this over. Write `move x`. |
 | E5014 | E5014 | End it on this path too, or write `defer` with the call that ends it after the declaration. |
 | E5015 | E5015 | End it on every path, or on none. |
-| E5016 | E5016 | Give the first resource a name in a statement of its own, with a `defer`. |
+| E5016 after a `move` in the statement | E5016 | Write `match` on the result of the call, or put the `?` in a statement of its own. |
+| Any other E5016 | E5016 | Give the first resource a name in a statement of its own, with a `defer`. |
 | A variable of an `Option` or `Result` before `?` | E6004 | Write `match move x {`, or put the `?` directly after the call. |
 | Any other E6004 | E6004 | Write `move x` to give it away. |
 | E6005 | E6005 | A parameter with `ref` or `mut` is lent. Take it with `move`. |
