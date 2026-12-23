@@ -79,11 +79,9 @@ func (c *checker) countCallHead(g *genericDecl, args []*checkedType, at lexer.Po
 	if use := g.countedCall(args); use != nil {
 		return use
 	}
-	if c.callHeadTokens > maxCallHeadTokens {
-		return nil
-	}
 	c.callHeadTokens += g.fn.HeadTokens
 	if c.callHeadTokens > maxCallHeadTokens {
+		c.callHeadsLimited = true
 		c.error(at, "E9001", "generic call heads exceed the token limit", "")
 		return nil
 	}
@@ -97,7 +95,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		values[i] = inferenceArgument{n.Args[i].Value, head.types[p.Type].valueContext()}
 	}
 	validLayout := true
-	state, typed := c.inferArguments(g, values, func(i int, want *checkedType) expression {
+	settled, typed := c.inferArguments(g, values, func(i int, want *checkedType) expression {
 		arg, param := n.Args[i], fn.Params[i]
 		if param.Mode.Kind == "" {
 			return c.unmarkedArgument(arg, want, false)
@@ -122,12 +120,15 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 		return e
 	})
-	for _, arg := range state.settled {
+	if c.callHeadsLimited {
+		return invalid()
+	}
+	for _, arg := range settled {
 		if arg == nil || arg == unknown || !arg.hasIdentity() {
 			return invalid()
 		}
 	}
-	use := c.countCallHead(g, state.settled, n.Callee.Position)
+	use := c.countCallHead(g, settled, n.Callee.Position)
 	if use == nil {
 		return invalid()
 	}
@@ -137,11 +138,11 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 	}
 	if use.generic.call == nil {
-		result := state.substitute(c, head.types[fn.Result])
+		memo := make(map[*checkedType]*checkedType)
 		layouts := make([]*checkedType, 0, len(values)+1)
-		layouts = append(layouts, result)
+		layouts = append(layouts, c.substitute(head.types[fn.Result], settled, memo))
 		for _, value := range values {
-			layouts = append(layouts, state.substitute(c, value.param))
+			layouts = append(layouts, c.substitute(value.param, settled, memo))
 		}
 		use.generic.call = &genericCallShape{layouts: layouts, layoutError: c.layoutGivenTypes(layouts)}
 	}

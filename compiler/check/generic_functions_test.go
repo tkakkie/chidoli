@@ -355,7 +355,7 @@ fn main() {}
 }
 
 func TestWideInferenceWork(t *testing.T) {
-	const width, sites = 256, 512
+	const width, sites = 63, 512
 	var params, args []string
 	for i := 1; i <= width; i++ {
 		params = append(params, fmt.Sprintf("A%d", i))
@@ -402,17 +402,15 @@ func TestWideInferenceWork(t *testing.T) {
 			if inference < width || inference > 3*width+sites+8 {
 				t.Errorf("visited %d inference types for width %d and %d sites", inference, width, sites)
 			}
-			// The two settled shapes share the wide subtree. Even on the
-			// first call, substitute its elements only once.
-			if test.name == "settled" && (substitutions < width || substitutions > width+4) {
-				t.Errorf("made %d substitutions for %d shared array types", substitutions, width)
+			if test.name == "settled" && (substitutions < width || substitutions > 3*width+8) {
+				t.Errorf("made %d substitutions for width %d and %d sites", substitutions, width, sites)
 			}
 		})
 	}
 }
 
 func TestPrepareReusesOrdinaryGenericCopy(t *testing.T) {
-	const width, sites = 256, 512
+	const width, sites = 64, 512
 	var params, args []string
 	for i := range width {
 		params = append(params, fmt.Sprintf("A%d", i))

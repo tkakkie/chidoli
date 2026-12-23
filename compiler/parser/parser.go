@@ -323,7 +323,11 @@ func (p *parser) typeParams() []lexer.Token {
 	p.mark(p.next-1, TightBefore)
 	names := []lexer.Token{p.expectInside(lexer.Identifier)}
 	for p.accept(",") {
-		names = append(names, p.expectInside(lexer.Identifier))
+		name := p.expectInside(lexer.Identifier)
+		if len(names) == 64 {
+			fail(name, "E9001", "more than 64 type parameters", "")
+		}
+		names = append(names, name)
 	}
 	p.expectInside("]")
 	return names

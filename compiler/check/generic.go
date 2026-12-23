@@ -17,8 +17,7 @@ type genericDecl struct {
 	names     map[string]*checkedType
 	instances map[argumentKey]*argumentPrefix
 	copy      *copyShape
-	copyStep  int          // Preparation step for a provisional copyUnknown result.
-	inferable map[int]bool // Whether the fields or case payload name all parameters.
+	copyStep  int // Preparation step for a provisional copyUnknown result.
 	named     []*checkedType
 }
 

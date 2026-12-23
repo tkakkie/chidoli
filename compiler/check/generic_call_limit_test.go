@@ -66,9 +66,9 @@ fn main() {}
 	}
 	fn := c.names[declarationKey{name: "later"}].(*ast.Function)
 	body := c.bodies[fn]
-	for i, want := range []*checkedType{primitives["u8"], unknown, unknown} {
+	for i := range 3 {
 		binding := fn.Body.Stmts[i].(*ast.Binding)
-		if got := body.Binding(binding).t; got != want {
+		if got := body.Binding(binding).t; got != unknown {
 			t.Errorf("24.6: unexpected type of %s", binding.Name.Text)
 		}
 	}
@@ -83,21 +83,23 @@ func TestCallHeadLimitNested(t *testing.T) {
     return copy(v)
 }
 
-fn wrap[T](v: ref T) -> T {
+fn wrap[T](v: ref T, flag: bool) -> T {
     return copy(v)
 }
 
-fn main() {
-    let result = wrap(keep(true))
+fn caller(flag: i64) {
+    let result = wrap(keep(true), flag)
 }
+
+fn main() {}
 `
-	for _, test := range []struct {
-		remaining, column int
-	}{{0, 23}, {13, 18}} {
-		_, ds := checkCallBudget(t, source, test.remaining)
-		if ds == nil || ds.Code != "E9001" || ds.Line != 10 || int(ds.Column) != test.column || len(ds.Rest) != 0 {
-			t.Errorf("24.6: with %d tokens remaining want E9001 at 10:%d, got %+v", test.remaining, test.column, ds)
-		}
+	c, ds := checkCallBudget(t, source, 0)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 10 || ds.Column != 23 || len(ds.Rest) != 0 || c.errorCount != 1 {
+		t.Errorf("24.6: want only the inner call's E9001, got %+v (%d errors)", ds, c.errorCount)
+	}
+	_, ds = checkCallBudget(t, strings.Replace(source, "keep(true), flag", "keep(true), true", 1), 13)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 10 || ds.Column != 18 || len(ds.Rest) != 0 {
+		t.Errorf("24.6: want the outer call's E9001 after counting the inner one, got %+v", ds)
 	}
 }
 
@@ -149,11 +151,10 @@ fn check_independent_error(v: ref u8, last: ref bool) {
 
 fn main() {}
 `
-	_, ds := checkCallBudget(t, source, 32)
-	if ds == nil || ds.Code != "E9001" || ds.Line != 8 || ds.Column != 5 || len(ds.Rest) != 2 ||
-		ds.Rest[0].Code != "E4001" || ds.Rest[0].Line != 16 ||
-		ds.Rest[1].Code != "E3001" || ds.Rest[1].Line != 20 {
-		t.Fatalf("24.6 and 13.3: want unknown parameters of blocked calls, got %+v", ds)
+	c, ds := checkCallBudget(t, source, 32)
+	if ds == nil || ds.Code != "E4001" || ds.Line != 8 || ds.Column != 17 || len(ds.Rest) != 1 ||
+		ds.Rest[0].Code != "E3001" || ds.Rest[0].Line != 20 || c.errorCount != 3 {
+		t.Fatalf("24.6 and 13.3: want the exceeding call's argument error and a later independent error, got %+v (%d errors)", ds, c.errorCount)
 	}
 }
 
@@ -223,7 +224,7 @@ func TestCallHeadLimitBoundsSubstitution(t *testing.T) {
 	}
 }
 
-func TestCallHeadLimitExampleAndPhase7(t *testing.T) {
+func TestCallHeadLimitOneTokenOverAndPhase7(t *testing.T) {
 	const prefix = `struct Two[A, B] {
     n: u8
 }
@@ -234,18 +235,16 @@ fn both[T](v: ref T) -> Two[T, T] {
 }
 
 `
-	const calls = 55_555
+	const calls = 55_554 // 999,972 head tokens before the last call.
 	var body strings.Builder
 	for i := 1; i <= calls; i++ {
 		fmt.Fprintf(&body, "    let a%d = both(a%d)\n", i, i-1)
 	}
+	fmt.Fprintf(&body, "    let end = last(a%d)\n}\n\nfn main() {}\n", calls)
 	for _, head := range []string{"fn chain[T](a0: ref T) {\n", "fn chain(a0: ref u8) {\n"} {
-		for _, over := range []bool{false, true} {
-			source := prefix + head + body.String()
-			if over {
-				source += fmt.Sprintf("    let a%d = both(a%d)\n", calls+1, calls)
-			}
-			source += "}\n\nfn main() {}\n"
+		for i, result := range []string{"Two[T, Two[T, Two[T, T]]]", "Two[T, Two[T, Option[Option[T]]]]"} {
+			over := i == 1
+			source := prefix + "fn last[T](v: ref T) -> " + result + " {\n    for {}\n}\n\n" + head + body.String()
 			if over {
 				source += `
 fn phase_four(v: Missing) {}
@@ -260,10 +259,15 @@ fn phase_six() {
 }
 `
 			}
-			_, ds := analyzeAll(parse(t, source))
+			tree := parse(t, source)
+			tokens := calls*tree.Decls[1].(*ast.Function).HeadTokens + tree.Decls[2].(*ast.Function).HeadTokens
+			if tokens != 1_000_000+i {
+				t.Fatalf("24.6: fixture has %d head tokens, want %d", tokens, 1_000_000+i)
+			}
+			_, ds := analyzeAll(tree)
 			switch {
 			case over:
-				if ds == nil || ds.Code != "E9001" || ds.Line != 10+calls+1 || ds.Column != 18 ||
+				if ds == nil || ds.Code != "E9001" || ds.Line != calls+15 || ds.Column != 15 ||
 					ds.Message != "generic call heads exceed the token limit" {
 					t.Errorf("24.6 and 13.3: %s with %d calls should have the phase 5 error, got %+v", strings.TrimSpace(head), calls+1, ds)
 				}

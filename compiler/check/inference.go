@@ -70,52 +70,6 @@ type overlayResult struct {
 	code     string
 }
 
-type inferenceState struct {
-	settled []*checkedType
-	memo    map[*checkedType]*checkedType
-
-	call        *genericDecl
-	known       int
-	deferred    []int
-	finishing   bool
-	lookedUpUse bool
-	use         *checkedType
-}
-
-// For an argument that settles nothing, identify calls that need an unknown
-// expectation. Once the budget is closed, checking such an argument can wait
-// for the rest of the list: calls in it can no longer change the budget.
-func (s *inferenceState) callArgumentContext(c *checker, i int) (unknownType, deferCheck bool) {
-	if s.call == nil || c.callHeadTokens+s.call.fn.HeadTokens <= maxCallHeadTokens {
-		return false, false
-	}
-	if s.known == len(s.settled) {
-		if !s.lookedUpUse {
-			s.use = s.call.countedCall(s.settled)
-			s.lookedUpUse = true
-		}
-		return s.use == nil, false
-	}
-	if c.callHeadTokens <= maxCallHeadTokens {
-		return false, false
-	}
-	if s.finishing || len(s.call.instances) == 0 {
-		return true, false
-	}
-	s.deferred = append(s.deferred, i)
-	return false, true
-}
-
-func (s *inferenceState) substitute(c *checker, t *checkedType) *checkedType {
-	if t == nil || !t.open {
-		return t
-	}
-	if s.memo == nil {
-		s.memo = make(map[*checkedType]*checkedType)
-	}
-	return c.substitute(t, s.settled, s.memo)
-}
-
 func (c *checker) inferenceShape(param *checkedType) *inferenceShape {
 	if shape := c.inferenceShapes[param]; shape != nil {
 		return shape
@@ -153,11 +107,8 @@ func (c *checker) inferenceBinding(prev *inferenceBinding, slot int, typ *checke
 func (c *checker) inferArguments(g *genericDecl, values []inferenceArgument,
 	typeArgument func(int, *checkedType) expression,
 	useArgument func(int, expression, *checkedType) expression,
-) (inferenceState, []expression) {
-	state := inferenceState{settled: make([]*checkedType, len(g.params))}
-	if g.fn != nil {
-		state.call = g
-	}
+) ([]*checkedType, []expression) {
+	settled := make([]*checkedType, len(g.params))
 	typed := make([]expression, len(values))
 	order := make([]int, len(values))
 	for i, value := range values {
@@ -166,66 +117,52 @@ func (c *checker) inferArguments(g *genericDecl, values []inferenceArgument,
 	for rank := 0; rank < 3; rank++ {
 		for i, value := range values {
 			if order[i] == rank {
-				typed[i] = c.inferArgument(i, value, &state, typeArgument, useArgument)
+				// A nested call can reach the limit between arguments.
+				if g.fn != nil && c.callHeadsLimited {
+					typed[i] = useArgument(i, typeArgument(i, unknown), unknown)
+				} else {
+					typed[i] = c.inferArgument(i, value, settled, typeArgument, useArgument)
+				}
 			}
 		}
 	}
-	state.finishing = true
-	for _, i := range state.deferred {
-		typed[i] = c.inferArgument(i, values[i], &state, typeArgument, useArgument)
-	}
-	return state, typed
+	return settled, typed
 }
 
-func (c *checker) inferArgument(i int, arg inferenceArgument, state *inferenceState,
+func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checkedType,
 	typeArgument func(int, *checkedType) expression,
 	useArgument func(int, expression, *checkedType) expression,
 ) expression {
-	if !arg.param.open {
-		unknownType, deferCheck := state.callArgumentContext(c, i)
-		if deferCheck {
-			return invalid()
-		}
-		want := arg.param
-		if unknownType {
-			want = unknown
-		}
-		return useArgument(i, typeArgument(i, want), want)
-	}
-	shape := c.inferenceShape(arg.param)
-	binding := &shape.binding
-	settled := state.settled
+	var binding *inferenceBinding
 	var unset []int
 	unresolved := false
-	for _, slot := range shape.parameters {
-		switch typ := settled[slot]; typ {
-		case nil:
-			unset = append(unset, slot)
-		case unknown:
-			unresolved = true
-		default:
-			if arg.param.kind != parameterKind {
-				binding = c.inferenceBinding(binding, slot, typ)
+	if arg.param.open {
+		shape := c.inferenceShape(arg.param)
+		binding = &shape.binding
+		for _, slot := range shape.parameters {
+			switch typ := settled[slot]; typ {
+			case nil:
+				unset = append(unset, slot)
+			case unknown:
+				unresolved = true
+			default:
+				if arg.param.kind != parameterKind {
+					binding = c.inferenceBinding(binding, slot, typ)
+				}
 			}
 		}
 	}
 	if len(unset) == 0 && !unresolved {
-		unknownType, deferCheck := state.callArgumentContext(c, i)
-		if deferCheck {
-			return invalid()
-		}
-		if unknownType {
-			return useArgument(i, typeArgument(i, unknown), unknown)
-		}
-		if arg.param.kind == parameterKind {
-			want := settled[arg.param.parameter]
-			return useArgument(i, typeArgument(i, want), want)
-		}
-		want := binding.want
-		if want == nil {
-			want = state.substitute(c, arg.param)
-			if want.hasIdentity() {
-				binding.want = want
+		want := arg.param
+		if want.kind == parameterKind {
+			want = settled[want.parameter]
+		} else if binding != nil {
+			want = binding.want
+			if want == nil {
+				want = c.substitute(arg.param, settled, make(map[*checkedType]*checkedType))
+				if want.hasIdentity() {
+					binding.want = want
+				}
 			}
 		}
 		return useArgument(i, typeArgument(i, want), want)
@@ -265,9 +202,6 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, state *inferenceSt
 		settled[i] = unknown
 		if e.known() {
 			settled[i] = inferred[i]
-			if settled[i] != nil && settled[i].hasIdentity() {
-				state.known++
-			}
 		}
 	}
 	return e
@@ -402,18 +336,12 @@ func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name lex
 	return want
 }
 
-func (c *checker) canInferType(g *genericDecl, member int, values []inferenceArgument) bool {
-	if inferable, ok := g.inferable[member]; ok {
-		return inferable
-	}
+func (c *checker) canInferType(g *genericDecl, values []inferenceArgument) bool {
 	present := make([]bool, len(g.params))
 	missing := len(g.params)
 	for _, value := range values {
 		if value.param != nil && value.param.open {
 			for _, slot := range c.inferenceShape(value.param).parameters {
-				if c.inferenceSteps != nil {
-					(*c.inferenceSteps)++
-				}
 				if !present[slot] {
 					present[slot] = true
 					missing--
@@ -421,31 +349,25 @@ func (c *checker) canInferType(g *genericDecl, member int, values []inferenceArg
 			}
 		}
 	}
-	if g.ready {
-		if g.inferable == nil {
-			g.inferable = make(map[int]bool)
-		}
-		g.inferable[member] = missing == 0
-	}
 	return missing == 0
 }
 
-func (c *checker) inferType(g *genericDecl, member int, name lexer.Token, values []inferenceArgument) (*checkedType, []expression) {
-	if !c.canInferType(g, member, values) {
+func (c *checker) inferType(g *genericDecl, name lexer.Token, values []inferenceArgument) (*checkedType, []expression) {
+	if !c.canInferType(g, values) {
 		c.error(name.Position, "E4009", "cannot determine type arguments", "")
 		for _, value := range values {
 			c.useValue(value.node, unknown)
 		}
 		return unknown, nil
 	}
-	state, typed := c.inferArguments(g, values,
+	settled, typed := c.inferArguments(g, values,
 		func(i int, want *checkedType) expression { return c.expr(values[i].node, want) },
 		func(i int, e expression, want *checkedType) expression { return c.checkCopy(values[i].node, e, want) },
 	)
-	for _, arg := range state.settled {
+	for _, arg := range settled {
 		if arg == unknown {
 			return unknown, typed
 		}
 	}
-	return c.nameGeneric(c.instance(g, state.settled), name.Position), typed
+	return c.nameGeneric(c.instance(g, settled), name.Position), typed
 }
