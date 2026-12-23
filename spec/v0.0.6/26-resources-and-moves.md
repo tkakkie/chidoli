@@ -28,7 +28,7 @@ grammar allows; if it is not an identifier alone, or is `None`, that is error **
 - An argument for a `move` parameter is `move x` or an expression that is no place (9.2). The arguments of `Some` and `Ok` and the first
   of `ok_or` may have `move`, though they have no `move` parameter; every other check applies to them, also E4034, E6004 and E6005 below. Any other place without `move` for a `move` parameter, and a `move` for any other argument, is error **E4021**, and then the only one for this argument.
 - `move x` has the type of `x`. If that is no resource type, that is error **E4034**, at `x`; if it is unknown (13.3), no error.
-- Only an **owner** gives its resource away: a variable, the payload name of a `match` or a `move` parameter, each of a resource type. If `x` is a parameter with `ref` or `mut`, that is
+- Only an **owner** gives its resource away: a variable, a payload name of a `match` or a `move` parameter that has a resource type. If `x` is a parameter with `ref` or `mut`, that is
   error **E6005**, at `x`.
 - A place of a resource type used as a value without `move`, in the positions of 9.3, or as the operand of `copy`, is error **E6004**, at the first token of the place, with the exceptions of 9.6. In 5.14, 6.1, 6.16, 13.3 and 24.4 it counts as E6003 does: the place keeps its type, and E4020 goes before it. That holds in `select` too, where 10.2 has E6003, and in `copy`, instead of E6002. So before
   `?` never stands a variable of a resource type.
