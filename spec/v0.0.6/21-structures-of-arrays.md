@@ -218,7 +218,7 @@ in an arena that is full.
 The last row is about values that have a type. An array literal that is E4001 by 21.5 has none, and needs no help line.
 
 **21.8** Translation to C. This continues 14. `T` has the fields `f1: F1` to `fm: Fm`
-with the C types `C1` to `Cm`.
+with the C types `C1` to `Cm` that they have as fields (14.16); so a field `[2]u8` gives the column `uint8_t chdu_f1[N][2]`.
 
 | Chidoli | C |
 | --- | --- |

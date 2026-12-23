@@ -143,3 +143,4 @@ the syntax tree is enough.
 | A resource comes only from C | A resource with fields, built in Chidoli | It would need a second way to end one; nothing needs it yet |
 | `Option[File]` for a null pointer | A stop on null | A missing file is a normal event (D7) |
 | `put` | `set` for maps too | It would mean something else than for pools |
+| The C of the program has the types of the header (#679) | Its own types, relying on equal layouts | C11 leaves such calls undefined, and no C compiler promises them. Converting at each call would copy whole slices |
