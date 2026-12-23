@@ -7,6 +7,7 @@ import (
 
 type genericDecl struct {
 	decl      ast.Decl
+	fn        *ast.Function
 	name      lexer.Token
 	tokens    int
 	ready     bool
@@ -15,6 +16,7 @@ type genericDecl struct {
 	instances map[argumentKey]*argumentPrefix
 	copy      *copyShape
 	copyStep  int // Preparation step for a provisional copyUnknown result.
+	named     []*checkedType
 }
 
 type argumentKey struct {
@@ -35,12 +37,15 @@ type genericType struct {
 	spelling    string
 	nameTooLong bool
 	number      int
+	body        *Body
+	call        *genericCallShape
 }
 
 type genericUse struct {
 	owner ast.Decl
 	at    lexer.Position
 	typ   *checkedType
+	given bool // A type given at this site, counted separately if its owner has no uses.
 }
 
 func (c *checker) declareGeneric(decl ast.Decl, name lexer.Token, syntax ast.Generic) {
@@ -51,6 +56,7 @@ func (c *checker) declareGeneric(decl ast.Decl, name lexer.Token, syntax ast.Gen
 		c.generics = make(map[ast.Decl]*genericDecl)
 	}
 	g := &genericDecl{decl: decl, name: name, tokens: syntax.Tokens, names: make(map[string]*checkedType)}
+	g.fn, _ = decl.(*ast.Function)
 	c.generics[decl] = g
 	for i, name := range syntax.TypeParams {
 		t := &checkedType{kind: parameterKind, parameter: i, open: true, interned: true}
@@ -78,6 +84,9 @@ func (c *checker) typeArity(name lexer.Token) {
 func (c *checker) appliedType(node *ast.AppliedType, position typePosition) *checkedType {
 	decl := c.names[node.Name.Text]
 	g := c.generics[decl]
+	if g != nil && g.fn != nil {
+		g = nil
+	}
 	switch {
 	case g != nil && len(g.params) == len(node.Args):
 	case decl == nil && node.Name.Text == "Map" && len(node.Args) == 2 && position == valueTypeOnly:
@@ -121,22 +130,38 @@ func (c *checker) instance(g *genericDecl, args []*checkedType) *checkedType {
 		interned = interned && arg.hasIdentity()
 	}
 	if prefix.instance == nil {
-		t := *c.records[g.decl]
+		var t checkedType
+		if record := c.records[g.decl]; record != nil {
+			t = *record
+		}
 		t.generic = &genericType{decl: g, args: args}
-		t.interned, t.pending, t.open = interned, true, open
+		t.interned, t.pending, t.open = interned, g.fn == nil, open
 		prefix.instance = &t
 	}
 	return prefix.instance
 }
 
 func (c *checker) nameGeneric(t *checkedType, at lexer.Position) *checkedType {
-	if t != unknown && !t.open && t.hasIdentity() {
-		c.namedUses = append(c.namedUses, genericUse{c.current, at, t})
-		if !c.preparing {
+	if t == unknown || !t.hasIdentity() {
+		return t
+	}
+	if c.genericBody() && !t.functionUse() && !c.givenLayouts(at, t) {
+		return unknown
+	}
+	if owner := c.generics[c.current]; owner != nil && owner.fn != nil {
+		owner.named = append(owner.named, t)
+	}
+	if !t.open {
+		c.namedUses = append(c.namedUses, genericUse{owner: c.current, at: at, typ: t})
+		if !c.preparing && !t.functionUse() {
 			c.layout(t)
 		}
 	}
 	return t
+}
+
+func (t *checkedType) functionUse() bool {
+	return t.generic != nil && t.generic.decl.fn != nil
 }
 
 func (t *checkedType) argumentCount() int {

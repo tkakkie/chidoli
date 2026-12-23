@@ -76,7 +76,9 @@ counts as one with E4024 for the other rules of 7.10, as does one whose pair is 
 union, and one with a pair for an `Option` or a `Result`, is E4024. Only then is the case looked for.
 
 In a constant expression a call with a pair is looked at first: if the pair names a distinct type, visible or not, the rules here and in 5.15
-hold; otherwise the call is E7002 alone (6.9), at the second name, also if nothing has this name or it is private. A call with a doubtful pair (23.11) gives no error of its own.
+hold; otherwise the call is E7002 alone (6.9), at the second name, also if nothing has this name or it is private. A call with a doubtful pair (23.11) gives no error of its own, but
+its arguments are checked as usual (13.3), whatever the pair would name: with no file `lost.chi`, `let n: i64 = lost.f(missing)` after `import lost` has E3008
+at `lost` and E3001 at `missing`.
 
 Fields, cases, payloads and locals have no module: `p.score` is a field, whatever is imported.
 
