@@ -120,7 +120,7 @@ program ends at once with exit code **104** and writes nothing more. A system th
 ends the program itself instead is outside this specification. Both
 depend on the machine and are outside the agreement of 12.5.
 
-**11.8** The check of the frames, which the compiler makes in every build with the sizes that the C compiler reports (`-fstack-usage`).
+**11.8** The check of the frames, which the compiler makes in every build, unless it takes a stored result (12.9), with the sizes that the C compiler reports (`-fstack-usage`).
 
 1. The reports of a Chidoli function `f` are those with its name in C, and those with this name followed by a `.` and more, which are copies and pieces that the C compiler makes. `f` **passes**
    if there is a report with its name, each of its reports is `static` or `dynamic,bounded` (a maximum), and the sum of their sizes, each with 16 bytes added, is at most 4 × `cost(f)`. The 16 bytes cover

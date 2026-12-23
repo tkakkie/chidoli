@@ -202,7 +202,7 @@ is added for the linker, except with AddressSanitizer.
 On Linux,
 `-fstack-clash-protection` is added. The C compiler of macOS ignores it.
 
-GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, so that it neither splits functions nor merges equal ones (11.8).
+GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, against partial inlining and against merging equal functions (11.8).
 
 No fast-math flags are ever used.
 
