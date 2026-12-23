@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,15 +137,113 @@ var knownCopySizes = map[string][]int{
 	"v0.0.6/24/unused_generic_valid.chi":             {0},
 }
 
-func lookupKnownCopySizes(relPath string) ([]int, string) {
-	if sizes, ok := knownCopySizes[relPath]; ok {
+func lookupKnownCopySizesIn(table map[string][]int, relPath string) ([]int, string) {
+	if sizes, ok := table[relPath]; ok {
 		return sizes, relPath
 	}
 	rel := versionRelativePath(relPath)
-	if sizes, ok := knownCopySizes[rel]; ok {
+	if sizes, ok := table[rel]; ok {
 		return sizes, rel
 	}
 	return nil, ""
+}
+
+func lookupKnownCopySizes(relPath string) ([]int, string) {
+	return lookupKnownCopySizesIn(knownCopySizes, relPath)
+}
+
+func checkVersionMatters(relPath string, raw []byte, hdr testHeader, knownSizes map[string][]int) (bool, error) {
+	twin := currentVersionTwin(relPath)
+	keep, err := helpClassificationDiffers(relPath, twin, raw, hdr)
+	if err != nil || keep {
+		return keep, err
+	}
+	if hdr.kind == expectCompileError {
+		return false, nil
+	}
+	s1, _ := lookupKnownCopySizesIn(knownSizes, relPath)
+	s2, _ := lookupKnownCopySizesIn(knownSizes, twin)
+	return !slices.Equal(s1, s2), nil
+}
+
+func TestCheckVersionMatters(t *testing.T) {
+	t.Parallel()
+	if currentVersion() == "v0.0.5" {
+		t.Skip("need a version newer than v0.0.5")
+	}
+
+	parse := func(t *testing.T, src string) ([]byte, testHeader) {
+		t.Helper()
+		raw := []byte(src)
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("parseTestHeader: %v", issues)
+		}
+		return raw, hdr
+	}
+
+	runRaw, runHdr := parse(t, "// rule: 9.3\n// expect: run\nfn main() {}\n")
+	e4020ExternRaw, e4020ExternHdr := parse(t, "// rule: 18.1\n// expect: compile-error E4020 line 3 column 1\nextern fn f(x: str)\n")
+	e4020SameRaw, e4020SameHdr := parse(t, "// rule: 4.1\n// expect: compile-error E4020 line 3 column 1\ntype T = i32\n")
+
+	const runRel = "v0.0.5/09/fake_copy.chi"
+	runTwin := currentVersionTwin(runRel)
+
+	cases := []struct {
+		name       string
+		relPath    string
+		raw        []byte
+		hdr        testHeader
+		knownSizes map[string][]int
+		want       bool
+	}{
+		{
+			name:       "different_copy_sizes_kept",
+			relPath:    runRel,
+			raw:        runRaw,
+			hdr:        runHdr,
+			knownSizes: map[string][]int{runRel: {8}, runTwin: {16}},
+			want:       true,
+		},
+		{
+			name:       "same_copy_sizes_left_out",
+			relPath:    runRel,
+			raw:        runRaw,
+			hdr:        runHdr,
+			knownSizes: map[string][]int{"09/fake_copy.chi": {8}},
+			want:       false,
+		},
+		{
+			name:       "compile_error_e4020_extern_v005_help_kept",
+			relPath:    "v0.0.5/18/fake_e4020.chi",
+			raw:        e4020ExternRaw,
+			hdr:        e4020ExternHdr,
+			knownSizes: map[string][]int{},
+			want:       true,
+		},
+		{
+			name:       "compile_error_same_help_left_out",
+			relPath:    "v0.0.5/04/fake_e4020.chi",
+			raw:        e4020SameRaw,
+			hdr:        e4020SameHdr,
+			knownSizes: map[string][]int{},
+			want:       false,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := checkVersionMatters(tc.relPath, tc.raw, tc.hdr, tc.knownSizes)
+			if err != nil {
+				t.Fatalf("checkVersionMatters: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("checkVersionMatters(%q) = %v, want %v", tc.relPath, got, tc.want)
+			}
+		})
+	}
 }
 
 func checkCopyOutput(res execResult, path string, want []copyCallPos, wantSizes []int) error {
@@ -409,6 +508,7 @@ func TestCheckConformanceCorpus(t *testing.T) {
 		}
 	})
 
+	skipped := 0
 	for _, relPath := range allTests {
 		relPath := relPath
 		if !required[relPath] && !runAll {
@@ -428,6 +528,27 @@ func TestCheckConformanceCorpus(t *testing.T) {
 		if len(issues) > 0 {
 			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 		}
+		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
+			return twinRuns(required, relPath, twin, runAll)
+		})
+		if err != nil {
+			t.Fatalf("checking twin of %s: %v", relPath, err)
+		}
+		if covered {
+			keep, err := checkVersionMatters(relPath, raw, hdr, knownCopySizes)
+			if err != nil {
+				t.Fatalf("checking version dependence of %s: %v", relPath, err)
+			}
+			if !keep {
+				if _, key := lookupKnownCopySizes(relPath); key != "" {
+					mu.Lock()
+					usedKeys[key] = true
+					mu.Unlock()
+				}
+				skipped++
+				continue
+			}
+		}
 
 		scheduled++
 		t.Run(relPath, func(t *testing.T) {
@@ -445,6 +566,7 @@ func TestCheckConformanceCorpus(t *testing.T) {
 			failListed(t, testListed, runCheckConformanceTest(runner, dir, relPath, raw, hdr, wantSizes))
 		})
 	}
+	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
 }
 
 func runCheckConformanceTest(runner testRunner, workDir, relPath string, raw []byte, hdr testHeader, wantSizes []int) error {
