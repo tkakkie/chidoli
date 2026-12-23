@@ -15,6 +15,8 @@ import (
 	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
+var recordInputConflict = errors.New("--record must be distinct from inputs and standard output and error")
+
 // Check without opening before the build. Repeat the path check before opening
 // and the file check before truncating, since the C compiler ran in between.
 // On success with create set, the caller owns the open file.
@@ -23,6 +25,21 @@ func (o options) prepareRecord(create bool) (*os.File, error) {
 	results := findResultsDirectory()
 	if err := results.checkOutput(o.record, ""); err != nil {
 		return nil, err
+	}
+	// A file removed during the build is still an input path. Refuse a
+	// record there, including through a dangling symlink.
+	if create {
+		target, targetErr := resolvePath(o.record)
+		for _, input := range o.inputs {
+			if input.path == o.record {
+				return nil, recordInputConflict
+			}
+			if targetErr == nil {
+				if path, err := resolvePath(input.path); err == nil && path == target {
+					return nil, recordInputConflict
+				}
+			}
+		}
 	}
 	if !create {
 		info, err := os.Stat(o.record)
@@ -43,12 +60,7 @@ func (o options) prepareRecord(create bool) (*os.File, error) {
 	}
 	info, err := f.Stat()
 	if err == nil {
-		if conflict := results.checkOpenedOutput(o.record, createdPath, info); conflict != nil {
-			if createdPath != "" {
-				conflict = errors.Join(conflict, removeCreatedFile(createdPath, info, f, true))
-			}
-			return nil, errors.Join(conflict, f.Close())
-		}
+		err = results.checkOpenedOutput(o.record, createdPath, info)
 	}
 	if err == nil {
 		err = o.checkRecordTarget(info)
@@ -57,6 +69,9 @@ func (o options) prepareRecord(create bool) (*os.File, error) {
 		err = f.Truncate(0)
 	}
 	if err != nil {
+		if createdPath != "" && info != nil {
+			err = errors.Join(err, removeCreatedFile(createdPath, info, f, true))
+		}
 		return nil, errors.Join(err, f.Close())
 	}
 	return f, nil
@@ -103,22 +118,24 @@ func (o options) checkRecordTarget(info os.FileInfo) error {
 	if !info.Mode().IsRegular() {
 		return errors.New("--record requires a regular file")
 	}
-	conflict := errors.New("--record must be distinct from inputs and standard output and error")
-	for _, source := range o.sources {
-		current, _ := os.Stat(source.path)
-		if os.SameFile(info, source.info) || os.SameFile(info, current) {
-			return conflict
+	for _, input := range o.inputs {
+		current, _ := os.Stat(input.path)
+		if os.SameFile(info, input.info) || os.SameFile(info, current) {
+			return recordInputConflict
 		}
 	}
-	for _, path := range append([]string{o.source}, o.links...) {
-		other, err := os.Stat(path)
-		if err == nil && os.SameFile(info, other) {
-			return conflict
+	if len(o.inputs) == 0 {
+		// The option check runs before the program and link files are pinned.
+		for _, path := range append([]string{o.source}, o.links...) {
+			other, err := os.Stat(path)
+			if err == nil && os.SameFile(info, other) {
+				return recordInputConflict
+			}
 		}
 	}
 	for _, f := range []*os.File{os.Stdout, os.Stderr} {
 		if other, err := f.Stat(); err == nil && os.SameFile(info, other) {
-			return conflict
+			return recordInputConflict
 		}
 	}
 	return nil

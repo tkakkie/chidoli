@@ -56,7 +56,7 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 		resolved[name] = true
 		names[i] = name
 	}
-	for _, source := range opts.sources {
+	for _, source := range opts.inputs {
 		if source.path == opts.source {
 			continue
 		}
@@ -79,7 +79,7 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 	}
 	prior := []os.FileInfo{source}
 	outputs.exe.protected = []outputFile{{path: opts.source, info: source}}
-	for _, file := range opts.sources {
+	for _, file := range opts.inputs {
 		prior = append(prior, file.info)
 		outputs.exe.protected = append(outputs.exe.protected, outputFile{path: file.path, info: file.info})
 	}

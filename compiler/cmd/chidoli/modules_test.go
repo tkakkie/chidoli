@@ -54,17 +54,18 @@ func TestModuleLoadErrors(t *testing.T) {
 		name, source   string
 		files          map[string]string
 		code, location string
+		message        string
 	}{
 		{"phase order", "import lost\nimport a\nimport b\nfn main() {}\n", map[string]string{
 			"a": "import c\n", "b": "let 1\n", "c": ";\n",
-		}, "E2001", "/b.chi:1:5"},
-		{"case sensitive", "import a\nfn main() {}\n", map[string]string{"A": ""}, "E3008", "/main.chi:1:8"},
+		}, "E2001", "/b.chi:1:5", ""},
+		{"case sensitive", "import a\nfn main() {}\n", map[string]string{"A": ""}, "E3008", "/main.chi:1:8", ""},
 		{"cycle", "import a\nimport b\nfn main() {}\n", map[string]string{
 			"a": "import b\n", "b": "import a\n",
-		}, "E3009", "/a.chi:1:8"},
+		}, "E3009", "/a.chi:1:8", ""},
 		{"program bytes", "import a\nfn main() {}\n", map[string]string{
 			"a": "//" + strings.Repeat("x", 4<<20-2),
-		}, "E9001", "/a.chi:1:"},
+		}, "E9001", "/a.chi:1:4194283", "program exceeds 4 MiB"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeModules(t, tc.files)
@@ -77,6 +78,9 @@ func TestModuleLoadErrors(t *testing.T) {
 			}
 			if diagnostic == nil || diagnostic.Code != tc.code || !strings.Contains(diagnostic.Format(path), tc.location) {
 				t.Fatalf("wanted %s at %s, got %+v", tc.code, tc.location, diagnostic)
+			}
+			if tc.message != "" && diagnostic.Message != tc.message {
+				t.Fatalf("message %q, want %q", diagnostic.Message, tc.message)
 			}
 		})
 	}
@@ -98,28 +102,71 @@ func TestModuleNameLimitIncludesAbsentFiles(t *testing.T) {
 
 func TestModuleDeepChain(t *testing.T) {
 	const main = "import m1\nfn main() {}\n"
+	const limit = 1024 // 12.6 and 23.3, including the main module.
 	files := make(map[string]string)
-	for i := 1; i < maxModules-1; i++ {
+	for i := 1; i < limit-1; i++ {
 		files[fmt.Sprintf("m%d", i)] = fmt.Sprintf("import m%d\n", i+1)
 	}
-	last := fmt.Sprintf("m%d", maxModules-1)
+	last := fmt.Sprintf("m%d", limit-1)
 	files[last] = ""
 	path := writeModules(t, files)
 	p, diagnostic, err := loadProgram(path, []byte(main), nil)
-	if err != nil || diagnostic != nil || len(p.files) != maxModules {
+	if err != nil || diagnostic != nil || len(p.files) != limit {
 		t.Fatalf("deep chain: %d files, %v, %v", len(p.files), diagnostic, err)
 	}
 	if _, diagnostic := check.AnalyzeForTranslation(p.tree); diagnostic != nil {
 		t.Fatal(diagnostic.Format(path))
 	}
 	lastPath := filepath.Join(filepath.Dir(path), last+".chi")
-	if err := os.WriteFile(lastPath, []byte(fmt.Sprintf("import m%d\n", maxModules)), 0600); err != nil {
+	if err := os.WriteFile(lastPath, []byte("import m1024\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "m1024.chi"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	_, diagnostic, err = loadProgram(path, []byte(main), nil)
 	if err != nil || diagnostic == nil || diagnostic.Code != "E9001" ||
 		!strings.HasPrefix(diagnostic.Format(path), "error[E9001] "+lastPath+":1:8:") {
 		t.Fatalf("longer chain: %+v, %v", diagnostic, err)
+	}
+}
+
+// Rules 12.6 and 23.3. The file and the token that exhaust the shared
+// budget are reported. Each file on its own is below the limit.
+func TestModuleTokenLimit(t *testing.T) {
+	const main = "import a\nimport b\nfn main() {}\n"
+	// The imports and three function declarations use 22 tokens.
+	// Each print uses four. A two-token import brings the total to 1,000,000.
+	const extraImport = "import a\n"
+	a := "fn first() {\n" + strings.Repeat("    print(0)\n", 125000) + "}\n"
+	b := extraImport + "fn second() {\n" + strings.Repeat("    print(0)\n", 124994) + "}\n"
+	path := writeModules(t, map[string]string{"a": a, "b": b})
+	if _, d, err := loadProgram(path, []byte(main), nil); err != nil || d != nil {
+		t.Fatalf("at token limit: %v, %v", d, err)
+	}
+	module := filepath.Join(filepath.Dir(path), "b.chi")
+	if err := os.WriteFile(module, []byte(b+"x\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, d, err := loadProgram(path, []byte(main), nil)
+	want := "error[E9001] " + module + ":124998:1: program exceeds 1,000,000 tokens"
+	if err != nil || d == nil || d.Format(path) != want {
+		t.Fatalf("above token limit: %v, %v, want %s", d, err, want)
+	}
+}
+
+func TestLoadProgramKeepsTokensForCheck(t *testing.T) {
+	const main = "import a\nfn main() {}\n"
+	path := writeModules(t, map[string]string{"a": "pub let n = 1\n"})
+	for _, keep := range []bool{false, true} {
+		loader := programLoader{keepTokens: keep}
+		p, d, err := loader.loadProgram(path, []byte(main), nil)
+		if d != nil || err != nil {
+			t.Fatalf("load: %v, %v", d, err)
+		}
+		if keep && len(p.tokens) != p.tree.TokenCount || !keep && p.tokens != nil {
+			t.Fatalf("keep tokens = %t: got %d tokens, parsed %d", keep, len(p.tokens), p.tree.TokenCount)
+		}
 	}
 }
 
@@ -258,6 +305,97 @@ fn work() {
 	}
 	if got, err := os.ReadFile(lost); err != nil || string(got) != "import absent\n\nfn main() {}\n" {
 		t.Fatalf("formatted: %q, %v", got, err)
+	}
+}
+
+// Rules 8.7 and 23.9. A qualified constant and a local with the same
+// spelling are distinct places, but two uses of the local still overlap.
+func TestModuleBorrowRoot(t *testing.T) {
+	const source = `import score
+
+fn bump(n: mut i64, amount: i64) {
+    n += amount
+}
+
+fn main() {
+    var limit = 0
+    bump(mut limit, score.limit)
+}
+`
+	path := writeModules(t, map[string]string{"score": "pub let limit = 1\n"})
+	for _, tc := range []struct {
+		source, diagnostic string
+		exit               int
+	}{
+		{source, "", 0},
+		{strings.Replace(source, "score.limit", "limit", 1), "error[E5009] " + path + ":9:10:", 1},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := checkSource(options{source: path}, []byte(tc.source), &stdout, &stderr); code != tc.exit ||
+			!strings.HasPrefix(stderr.String(), tc.diagnostic) || tc.exit == 0 && stderr.Len() != 0 || stdout.Len() != 0 {
+			t.Fatalf("exit %d, stdout %q, stderr %q", code, &stdout, &stderr)
+		}
+	}
+}
+
+// Rules 18.1 and 23.14. A saved identity can be used only while the
+// underlying file is kept alive. Check that property without inode reuse.
+func TestRecordKeepsUnlinkedSourceIdentitiesLive(t *testing.T) {
+	const main = "import a\nfn main() {}\n"
+	path := writeModules(t, map[string]string{"main": main, "a": ""})
+	loader := programLoader{keepInputs: true}
+	defer loader.closeInputs()
+	source, info, err := loader.readSource(path, len(main))
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, d, err := loader.loadProgram(path, source, info)
+	if d != nil || err != nil || len(loader.inputs) != 2 {
+		t.Fatalf("load: %v, %v, %d open inputs", d, err, len(loader.inputs))
+	}
+	for i, file := range program.files {
+		if err := os.Remove(file.path); err != nil {
+			t.Fatal(err)
+		}
+		current, err := loader.inputs[i].Stat()
+		if err != nil || !os.SameFile(current, file.info) {
+			t.Fatalf("lost source identity for %q after unlink: %v", file.path, err)
+		}
+	}
+}
+
+func TestRecordRejectsRenamedModule(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const src = "import a\nfn main() {}\n"
+	const module = "pub let value = 1\n"
+	testFile(t, "a.chi", module, 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\nmv a.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	recordRun(t, bin, src, 2, "", "usage error: --record must be distinct", "--record", "r", "--no-cache")
+	requireFileContents(t, "r", module)
+}
+
+func TestRecordHashIncludesModuleName(t *testing.T) {
+	const imported = "pub let value = 1\n"
+	path := writeModules(t, map[string]string{"a": imported, "b": imported})
+	loader := programLoader{hashRecord: true}
+	var hashes []string
+	for _, name := range []string{"a", "b"} {
+		main := "import " + name + "\nfn main() {}\n"
+		p, d, err := loader.loadProgram(path, []byte(main), nil)
+		if d != nil || err != nil {
+			t.Fatalf("load %s: %v, %v", name, d, err)
+		}
+		// 23.14 includes the name even when both modules have identical bytes.
+		lines := fmt.Sprintf("%x\n%x %s\n", sha256.Sum256([]byte(main)), sha256.Sum256([]byte(imported)), name)
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte(lines)))
+		if p.recordHash != want {
+			t.Fatalf("import %s: hash %q, want %q", name, p.recordHash, want)
+		}
+		hashes = append(hashes, p.recordHash)
+	}
+	if hashes[0] == hashes[1] {
+		t.Fatal("renaming the module left the record hash unchanged")
 	}
 }
 

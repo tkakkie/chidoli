@@ -19,36 +19,52 @@ import (
 const maxModules = 1024
 
 type programSource struct {
-	tree   *ast.Program
-	tokens []lexer.Token
-	files  []sourceFile
+	tree       *ast.Program
+	tokens     []lexer.Token
+	files      []inputFile
+	recordHash string
 }
 
-type sourceFile struct {
-	path  string
-	info  os.FileInfo
-	sum   [sha256.Size]byte
-	index lexer.FileIndex
+type inputFile struct {
+	path string
+	info os.FileInfo
 }
 
-func (p programSource) recordHash() string {
-	hash := sha256.New()
-	for _, file := range p.files {
-		fmt.Fprintf(hash, "%x", file.sum)
-		if file.index != 0 {
-			fmt.Fprintf(hash, " %s", p.tree.Modules[file.index].Name)
-		}
-		fmt.Fprintln(hash)
+type programLoader struct {
+	// Keep output-protected source identities live even if a source is unlinked.
+	keepInputs bool
+	inputs     []*os.File
+	keepTokens bool
+	hashRecord bool
+}
+
+func (l *programLoader) closeInputs() {
+	for _, file := range l.inputs {
+		file.Close()
 	}
-	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
-func loadProgram(path string, mainSource []byte, mainInfo os.FileInfo) (programSource, *check.Diagnostics, error) {
+func (l *programLoader) readSource(path string, limit int) ([]byte, os.FileInfo, error) {
+	file, info, err := openRegular(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if l.keepInputs {
+		l.inputs = append(l.inputs, file)
+	} else {
+		defer file.Close()
+	}
+	source, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	return source, info, err
+}
+
+func (l *programLoader) loadProgram(path string, mainSource []byte, mainInfo os.FileInfo) (programSource, *check.Diagnostics, error) {
 	tree := &ast.Program{Modules: []ast.Module{{Path: path}}}
 	program := programSource{tree: tree}
 	dir, _ := filepath.Split(path)
 	var files map[string]bool
 	var missing []bool
+	var hashes strings.Builder
 	byName := make(map[string]lexer.FileIndex)
 	bytesLeft, tokensLeft := lexer.MaxSourceBytes, lexer.MaxTokens
 	for i := 0; i < len(tree.Modules); i++ {
@@ -62,13 +78,13 @@ func loadProgram(path string, mainSource []byte, mainInfo os.FileInfo) (programS
 				continue
 			}
 			var err error
-			source, info, err = readSourceLimit(module.Path, bytesLeft)
+			source, info, err = l.readSource(module.Path, bytesLeft)
 			if err != nil {
 				return program, nil, fmt.Errorf("cannot read %q: %q", module.Path, err.Error())
 			}
 		}
 		missing = append(missing, false)
-		program.files = append(program.files, sourceFile{module.Path, info, sha256.Sum256(source), file})
+		program.files = append(program.files, inputFile{module.Path, info})
 		tokens, count, diagnostic := lexer.ScanModule(source, file, bytesLeft, tokensLeft)
 		if diagnostic != nil {
 			return program, check.FileDiagnostic(tree, diagnostic), nil
@@ -109,7 +125,18 @@ func loadProgram(path string, mainSource []byte, mainInfo os.FileInfo) (programS
 		tree.Decls = append(tree.Decls, moduleTree.Decls...)
 		tree.ExprCount = moduleTree.ExprCount
 		tree.TokenCount += moduleTree.TokenCount
-		program.tokens = append(program.tokens, tokens...)
+		if l.keepTokens {
+			program.tokens = append(program.tokens, tokens...)
+		}
+		if l.hashRecord {
+			// 18.2 and 23.14. The generated C carries this hash, so it
+			// also distinguishes executable cache entries for record and replay.
+			fmt.Fprintf(&hashes, "%x", sha256.Sum256(source))
+			if i != 0 {
+				fmt.Fprintf(&hashes, " %s", module.Name)
+			}
+			hashes.WriteByte('\n')
+		}
 		if len(moduleTree.Public) != 0 {
 			if tree.Public == nil {
 				tree.Public = make(map[ast.Decl]bool)
@@ -131,6 +158,9 @@ func loadProgram(path string, mainSource []byte, mainInfo os.FileInfo) (programS
 	for d, target := range tree.Imports {
 		target.Missing = missing[target.File] || target.File == 0 && !files[d.Name.Text+".chi"]
 		tree.Imports[d] = target
+	}
+	if l.hashRecord {
+		program.recordHash = fmt.Sprintf("%x", sha256.Sum256([]byte(hashes.String())))
 	}
 	return program, nil, nil
 }

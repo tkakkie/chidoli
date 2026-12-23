@@ -57,7 +57,12 @@ func run(args []string, stderr io.Writer) int {
 		signals = ch
 	}
 	path := options.source
-	source, info, err := readSource(path)
+	loader := programLoader{
+		keepInputs: options.command == "build" || options.record != "",
+		hashRecord: options.record != "" || options.replay != "",
+	}
+	defer loader.closeInputs()
+	source, info, err := loader.readSource(path, lexer.MaxSourceBytes)
 	if interrupted := signals.pending(); interrupted != 0 {
 		return interrupted
 	}
@@ -71,7 +76,7 @@ func run(args []string, stderr io.Writer) int {
 	if options.command == "fmt" {
 		return formatSource(options, source, info, stderr, signals)
 	}
-	program, diagnostic, err := loadProgram(path, source, info)
+	program, diagnostic, err := loader.loadProgram(path, source, info)
 	if interrupted := signals.pending(); interrupted != 0 {
 		return interrupted
 	}
@@ -84,8 +89,16 @@ func run(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, diagnostic.Format(path))
 		return 1
 	}
-	options.sources = program.files
+	options.inputs = program.files
 	if options.record != "" {
+		for _, path := range options.links {
+			file, info, err := openRegular(path)
+			if err != nil {
+				return usage(stderr, fmt.Errorf("cannot read --link file %q: %w", path, err))
+			}
+			loader.inputs = append(loader.inputs, file)
+			options.inputs = append(options.inputs, inputFile{path, info})
+		}
 		if _, err := options.prepareRecord(false); err != nil {
 			return usage(stderr, err)
 		}
@@ -273,13 +286,14 @@ func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int 
 func translateSource(options options, program programSource, openC func() (io.Writer, error)) (map[string]int64, *check.Diagnostics, error) {
 	var trace cgen.Recording
 	if options.record != "" || options.replay != "" {
-		trace = cgen.Recording{Hash: program.recordHash(), Replay: options.replay != ""}
+		trace = cgen.Recording{Hash: program.recordHash, Replay: options.replay != ""}
 	}
 	return trace.Translate(program.tree, options.source, options.virtualClock, &cOutput{open: openC})
 }
 
 func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {
-	program, diagnostic, err := loadProgram(opts.source, source, nil)
+	loader := programLoader{keepTokens: true}
+	program, diagnostic, err := loader.loadProgram(opts.source, source, nil)
 	if err != nil {
 		return usage(stderr, err)
 	}
@@ -333,7 +347,7 @@ func (w *cOutput) Write(p []byte) (int, error) {
 type options struct {
 	record, replay                       string
 	links                                []string
-	sources                              []sourceFile
+	inputs                               []inputFile
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
 	formatCheck, checks, layout, noCache bool
@@ -473,18 +487,4 @@ func openRegular(path string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	return file, info, nil
-}
-
-func readSource(path string) ([]byte, os.FileInfo, error) {
-	return readSourceLimit(path, lexer.MaxSourceBytes)
-}
-
-func readSourceLimit(path string, limit int) ([]byte, os.FileInfo, error) {
-	file, info, err := openRegular(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer file.Close()
-	source, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
-	return source, info, err
 }

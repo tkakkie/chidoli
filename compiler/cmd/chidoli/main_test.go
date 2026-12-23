@@ -12,8 +12,13 @@ import (
 	"github.com/tkakkie/chidoli/compiler/check"
 )
 
+func loadProgram(path string, source []byte, info os.FileInfo) (programSource, *check.Diagnostics, error) {
+	return new(programLoader).loadProgram(path, source, info)
+}
+
 func sourceToC(opts options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *check.Diagnostics, error) {
-	program, diagnostic, err := loadProgram(opts.source, source, nil)
+	loader := programLoader{hashRecord: opts.record != "" || opts.replay != ""}
+	program, diagnostic, err := loader.loadProgram(opts.source, source, nil)
 	if diagnostic != nil || err != nil {
 		return nil, diagnostic, err
 	}
@@ -21,7 +26,8 @@ func sourceToC(opts options, source []byte, openC func() (io.Writer, error)) (ma
 }
 
 func compileSource(opts options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) int {
-	program, diagnostic, err := loadProgram(opts.source, source, nil)
+	loader := programLoader{hashRecord: opts.record != "" || opts.replay != ""}
+	program, diagnostic, err := loader.loadProgram(opts.source, source, nil)
 	if err != nil {
 		return usage(stderr, err)
 	}

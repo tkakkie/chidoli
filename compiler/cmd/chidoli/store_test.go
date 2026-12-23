@@ -146,6 +146,24 @@ func TestResultReuse(t *testing.T) {
 	requireFileContents(t, "calls", "xxx")
 }
 
+// Rule 12.9. An edit that leaves the generated C unchanged can reuse the
+// stored executable. The raw bytes matter for record and replay (23.14).
+func TestResultReuseAfterModuleCommentEdit(t *testing.T) {
+	setupResults(t)
+	testFile(t, "p.chi", "import a\nfn main() {}\n", 0600)
+	const module = "pub let n = 1\n"
+	testFile(t, "a.chi", module, 0600)
+	buildResult(t, "first")
+	testFile(t, "a.chi", module+"// new comment\n", 0600)
+	buildResult(t, "second")
+	requireFileContents(t, "calls", "x")
+	before, err := os.ReadFile("first.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireFileContents(t, "second.c", string(before))
+}
+
 // Rule 12.9. Start fresh processes so each pins its executable at startup.
 func TestResultInvocation(t *testing.T) {
 	const helper = "CHIDOLI_RESULT_INVOCATION_HELPER"
@@ -672,31 +690,6 @@ func TestResultKey(t *testing.T) {
 	t.Run("virtual clock", func(t *testing.T) {
 		if key(tools, options{virtualClock: true}) == base {
 			t.Error("virtual clock ignored")
-		}
-	})
-	t.Run("module content", func(t *testing.T) {
-		const main = "import a\nfn main() {}\n"
-		source := testFile(t, "main.chi", main, 0600)
-		info, err := os.Stat(source)
-		if err != nil {
-			t.Fatal(err)
-		}
-		testFile(t, "a.chi", "let a = 1\n", 0600)
-		load := func() options {
-			program, diagnostic, err := loadProgram(source, []byte(main), info)
-			if diagnostic != nil || err != nil {
-				t.Fatalf("load: %v, %v", diagnostic, err)
-			}
-			return options{sources: program.files}
-		}
-		first := load()
-		before := key(tools, first)
-		testFile(t, "a.chi", "let a = 2\n// changed\n", 0600)
-		if _, ok := tools.buildKey(first, c, start); ok {
-			t.Fatal("stale module snapshot was eligible")
-		}
-		if key(tools, load()) == before {
-			t.Fatal("unchanged C hid a change in an imported file")
 		}
 	})
 	expectedKey := func(t *testing.T, image string) resultKey {

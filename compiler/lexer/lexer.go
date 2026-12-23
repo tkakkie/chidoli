@@ -120,7 +120,11 @@ func scan(source []byte, file FileIndex, bytesLeft, tokensLeft int, comments *[]
 			Column: int32(len(prefix) - bytes.LastIndexByte(prefix, '\n')),
 			File:   file,
 		}
-		return nil, 0, &Diagnostic{"E9001", "source exceeds 4 MiB", "", pos}
+		message := "source exceeds 4 MiB"
+		if bytesLeft < MaxSourceBytes {
+			message = "program exceeds 4 MiB"
+		}
+		return nil, 0, &Diagnostic{"E9001", message, "", pos}
 	}
 	s := scanner{rest: string(source), pos: Position{Line: 1, Column: 1, File: file}, comments: comments, tokenLimit: tokensLeft}
 	for len(s.rest) != 0 {
@@ -235,6 +239,9 @@ func (s *scanner) scanToken() *Diagnostic {
 	switch {
 	case s.count > s.tokenLimit:
 		message = "source exceeds 1,000,000 tokens"
+		if s.tokenLimit < MaxTokens {
+			message = "program exceeds 1,000,000 tokens"
+		}
 	case kind == Identifier && width > maxIdentifier:
 		message = "identifier exceeds 255 characters"
 	case s.depth > maxOpen:

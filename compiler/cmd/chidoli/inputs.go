@@ -60,13 +60,6 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 	fmt.Fprintf(h, "Chidoli "+cgen.Version+"/2 %s %q %q %q %t %t %t []",
 		tools.target, cc, cwd, buildEnvironment(),
 		o.virtualClock, o.record != "", o.replay != "")
-	for _, source := range o.sources {
-		current, err := os.Stat(source.path)
-		if err != nil || source.info == nil || !sameSource(current, source.info) {
-			return resultKey{}, false
-		}
-		fmt.Fprintf(h, " %q %x", source.path, source.sum)
-	}
 	cutoff := start.Add(-10 * time.Second)
 	f := tools.executable
 	st, err := f.Stat()

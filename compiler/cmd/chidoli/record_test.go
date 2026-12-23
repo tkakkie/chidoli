@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -700,6 +701,29 @@ func TestRecordRemovedSource(t *testing.T) {
 	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nrm p.chi\n", 0700)
 	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--no-cache")
 	requireFileContents(t, "r", header(src))
+}
+
+// 18.1 and 23.14. A record cannot recreate a removed module through a symlink.
+func TestRecordRejectsRemovedModulePath(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	testFile(t, "a.chi", "pub let value = 1\n", 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\nrm a.chi\nln -s a.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	recordRun(t, bin, "import a\nfn main() {}\n", 2, "", "usage error: --record must be distinct", "--record", "r", "--no-cache")
+	if _, err := os.Stat("a.chi"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed module path: %v", err)
+	}
+}
+
+// 18.1. Renaming a link input during the build preserves its identity.
+func TestRecordRejectsRenamedLink(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const helper = "int helper(void) { return 1; }\n"
+	testFile(t, "helper.c", helper, 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nif [ -e helper.c ]; then mv helper.c r; fi\n", 0700)
+	recordRun(t, bin, "fn main() {}\n", 2, "", "usage error: --record must be distinct", "--record", "r", "--link", "helper.c", "--no-cache")
+	requireFileContents(t, "r", helper)
 }
 
 // 18.1. A link input becomes unreachable if its directory becomes a file.
