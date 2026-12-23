@@ -60,7 +60,7 @@ var validStopCodes = map[string]bool{
 	"R0101": true, "R0102": true, "R0103": true, "R0104": true,
 	"R0201": true, "R0301": true, "R0401": true,
 	"R0501": true, "R0502": true, "R0503": true, "R0504": true, "R0505": true,
-	"R0506": true, "R0507": true,
+	"R0506": true, "R0507": true, "R0508": true,
 }
 
 var (
@@ -90,6 +90,12 @@ var (
 // stop line for fileName (exit 101) carrying a rule 11.2 stop code.
 // It returns the parsed stop code (empty on exit 0).
 func validateRandomRun(impl string, res execResult, fileName string) (string, error) {
+	return validateRandomRunFiles(impl, res, fileName)
+}
+
+// validateRandomRunFiles is like validateRandomRun, accepting a 13.2 stop line
+// naming any of allowedFiles (for multi-module programs, 23.15).
+func validateRandomRunFiles(impl string, res execResult, allowedFiles ...string) (string, error) {
 	if isASanReport(res.stderr) {
 		return "", fmt.Errorf("%s: AddressSanitizer report (exit=%d):\n%s", impl, res.exitCode, firstLines(res.stderr, 10))
 	}
@@ -115,15 +121,22 @@ func validateRandomRun(impl string, res execResult, fileName string) (string, er
 		}
 		m := stopPrefixRe.FindStringSubmatchIndex(lines[0])
 		if m == nil {
-			return "", fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
+			return "", fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, strings.Join(allowedFiles, ", "), lines[0])
 		}
 		code := lines[0][m[2]:m[3]]
 		if !validStopCodes[code] {
 			return "", fmt.Errorf("%s: exit 101 stderr has unknown stop code %q (rule 11.2): %q", impl, code, lines[0])
 		}
-		afterFile, ok := strings.CutPrefix(lines[0][m[1]:], fileName+":")
-		if !ok || !stopLocMsgRe.MatchString(afterFile) {
-			return "", fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, fileName, lines[0])
+		rest := lines[0][m[1]:]
+		matched := false
+		for _, fn := range allowedFiles {
+			if afterFile, ok := strings.CutPrefix(rest, fn+":"); ok && stopLocMsgRe.MatchString(afterFile) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return "", fmt.Errorf("%s: exit 101 stderr is not a valid 13.2 stop line for %q: %q", impl, strings.Join(allowedFiles, ", "), lines[0])
 		}
 		return code, nil
 	default:
@@ -186,15 +199,34 @@ func TestRandomDifferential(t *testing.T) {
 			checks[i] = i
 		}
 	}
-	for _, kind := range []string{"idx", "checks"} {
-		for _, idx := range map[string][]int{"idx": indices, "checks": checks}[kind] {
+	// Two-module programs with generics and maps run on every fourth index
+	// (or on the single index named by CHIDOLI_RANDOM_ONLY) so nightly runs stay fast.
+	mods := indices
+	if !cfg.hasOnly {
+		mods = nil
+		for _, idx := range indices {
+			if idx%4 == 0 {
+				mods = append(mods, idx)
+			}
+		}
+	}
+	for _, kind := range []string{"idx", "checks", "mod"} {
+		for _, idx := range map[string][]int{"idx": indices, "checks": checks, "mod": mods}[kind] {
 			t.Run(fmt.Sprintf("seed_%d/%s_%d", cfg.seed, kind, idx), func(t *testing.T) {
 				t.Parallel()
-				src, fileName := generateRandomProgram(cfg.seed, idx), fmt.Sprintf("rand_%d.chi", idx)
-				if kind == "checks" {
-					src, fileName = generateChecksProgram(cfg.seed, idx), fmt.Sprintf("checks_%d.chi", idx)
+				switch kind {
+				case "mod":
+					p := generateRandomModuleProgram(cfg.seed, idx)
+					runRandomDifferentialFiles(t, cfg, compRunner, interpRunner, idx,
+						map[string]string{"main.chi": p.mainSrc, p.modFile: p.modSrc},
+						"main.chi", []string{"main.chi", p.modFile})
+				case "checks":
+					src, fileName := generateChecksProgram(cfg.seed, idx), fmt.Sprintf("checks_%d.chi", idx)
+					runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
+				default:
+					src, fileName := generateRandomProgram(cfg.seed, idx), fmt.Sprintf("rand_%d.chi", idx)
+					runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
 				}
-				runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
 			})
 		}
 	}
@@ -203,32 +235,55 @@ func TestRandomDifferential(t *testing.T) {
 // runRandomDifferential builds and runs one generated program with the
 // compiler and the interpreter and compares them (rule 12.5).
 func runRandomDifferential(t *testing.T, cfg randomConfig, compRunner, interpRunner testRunner, idx int, src, fileName string) {
+	runRandomDifferentialFiles(t, cfg, compRunner, interpRunner, idx,
+		map[string]string{fileName: src}, fileName, []string{fileName})
+}
+
+func formatProgramFiles(files map[string]string, fileOrder []string) string {
+	if len(fileOrder) == 1 {
+		return files[fileOrder[0]]
+	}
+	var b strings.Builder
+	for i, fn := range fileOrder {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "--- %s ---\n%s", fn, files[fn])
+	}
+	return b.String()
+}
+
+// runRandomDifferentialFiles builds and runs a single- or multi-file generated
+// program with the compiler and the interpreter and compares them (12.5, 23.15).
+func runRandomDifferentialFiles(t *testing.T, cfg randomConfig, compRunner, interpRunner testRunner, idx int, files map[string]string, mainFile string, fileOrder []string) {
 	workDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(workDir, fileName), []byte(src), 0o644); err != nil {
-		t.Fatalf("writing %s: %v", fileName, err)
+	for _, fn := range fileOrder {
+		if err := os.WriteFile(filepath.Join(workDir, fn), []byte(files[fn]), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", fn, err)
+		}
 	}
 	repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run %q ./tests/",
 		os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, idx, t.Name())
-	exePath, err := compRunner.buildCompiledExe(workDir, fileName)
+	exePath, err := compRunner.buildCompiledExe(workDir, mainFile)
 	if err != nil {
 		t.Fatalf("compiler rejected generated program (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
-			cfg.seed, idx, repro, err, src)
+			cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
 	}
 	cRes := compRunner.runCompiledExe(workDir, exePath)
-	iRes := interpRunner.execCmd(workDir, interpRunner.bin, fileName, "--virtual-clock")
-	if _, err := validateRandomRun("compiler", cRes, fileName); err != nil {
+	iRes := interpRunner.execCmd(workDir, interpRunner.bin, mainFile, "--virtual-clock")
+	if _, err := validateRandomRunFiles("compiler", cRes, fileOrder...); err != nil {
 		t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
-			cfg.seed, idx, repro, err, src)
+			cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
 	}
-	if _, err := validateRandomRun("interp", iRes, fileName); err != nil {
+	if _, err := validateRandomRunFiles("interp", iRes, fileOrder...); err != nil {
 		t.Fatalf("invalid run (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
-			cfg.seed, idx, repro, err, src)
+			cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
 	}
 	if cRes.exitCode != iRes.exitCode || cRes.stdout != iRes.stdout ||
 		normalizeStderrFirstLine(cRes.stderr) != normalizeStderrFirstLine(iRes.stderr) {
 		t.Fatalf("mismatch (seed=%d, index=%d)\nreproduce: %s\ncompiler: exit=%d stderr[1]=%q\ninterp:   exit=%d stderr[1]=%q\nstdout diff (want=interp, got=compiler):\n%s\nprogram:\n%s",
 			cfg.seed, idx, repro, cRes.exitCode, firstLine(cRes.stderr),
-			iRes.exitCode, firstLine(iRes.stderr), diffOutput(iRes.stdout, cRes.stdout), src)
+			iRes.exitCode, firstLine(iRes.stderr), diffOutput(iRes.stdout, cRes.stdout), formatProgramFiles(files, fileOrder))
 	}
 }
 
