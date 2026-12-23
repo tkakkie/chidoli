@@ -10,7 +10,7 @@ Never the author of the change. By branch:
 
 | Branch | Reviewers |
 | --- | --- |
-| `spec/`, `human/` | Codex; on `spec/`, also Antigravity for `safety-hole` and the initialization, exclusivity or escape checks |
+| `spec/`, `human/` | Codex; on `spec/`, also Antigravity for `safety-hole`, the initialization, exclusivity or escape checks, and a [new section](#new-sections) |
 | `test/` | Claude Code, with its session's model; in M and H, also a separate Claude Code subagent that reads only the diff, in H at high effort; in H, also Codex. Claude Code, as arbiter, rules on Codex's objections to a test, so the implementer cannot weaken a test it must pass; a disagreement left after round 2 gets `needs-human` |
 | `impl/` | Claude Code, with its session's model; in H, a separate Claude Code subagent at high effort that reads only the diff. Antigravity does not read `compiler/` (`AGENTS.md`), so the tests stay independent of the compiler |
 
@@ -29,7 +29,7 @@ or its reason is missing or the diff contradicts it.
 | Tier | Fits | Models |
 | --- | --- | --- |
 | D | No change in meaning: wording, typos, formatting, links, the status line, `docs/design/`, answers in `inbox/` that change no rule | `gpt-6.2-sol` |
-| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra` |
+| M | Everything not in D or H: specification rules and examples (including a case the rules already imply), tests, the interpreter, benchmarks, the compiler, `human/` changes outside the protected paths | `spec/` and `human/`: `gpt-6.3-astra`; a [new section](#new-sections) also `gemini-4-carbon-medium` |
 | H | `safety-hole`; the initialization, exclusivity or escape checks in any path; C generation; `go.mod` and `go.sum`; anything labeled `needs-human`, but for the late labels below | `gpt-6.3-astra`, `gemini-4-carbon-medium` |
 
 The models are those of Codex and, where it reviews, Antigravity. `impl/`
@@ -47,6 +47,14 @@ and no other.
 Copilot reviews every pull request once, in every tier. The freeze review
 and the escalation rules of [`workflow.md`](workflow.md) keep their own
 models.
+
+## New sections
+
+From the specification of the version after v0.0.6 on, Antigravity also
+reads, in round 1, a `spec/` pull request that adds a new top-level section
+(a new numbered file) with at least one new rule. Text that only moves does
+not count. The tier stays the same, and round 2 follows
+[its own rules](#round-2-and-later-changes).
 
 ## Tests that can fail
 
@@ -128,7 +136,8 @@ other. If the move comes once round 2 has started or the rounds have
 ended, no round is left: the pull request gets `needs-human`, and the
 reviews the new tier adds, including a round 2 the new tier would have run
 with another model, are recorded as not run (see above).
-A reviewer added within H counts as a move up. Never move down during
+A reviewer added within H, or within M for a [new section](#new-sections),
+counts as a move up. Never move down during
 review.
 
 ## Blocking or not
@@ -204,6 +213,10 @@ it.
 - Claude Code's own time and tokens, for the orchestration session and
   each subagent, from the transcripts
   (`~/.claude/projects/`), if readable.
+- The reviews of [new sections](#new-sections) by Antigravity: what they
+  found, what of it no other reviewer named, what later reviews still found
+  in those sections, and the runs, time and tokens they used. A review with
+  none in its period says so, and the next one reports them.
 - CI time of completed, not skipped tests, first job's start to last's end,
   against [Keeping CI fast](workflow.md#keeping-ci-fast).
 
