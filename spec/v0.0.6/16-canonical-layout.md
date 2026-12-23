@@ -4,7 +4,7 @@
 the official formatter, `chidoli fmt`, and nothing changes it: there are no
 settings. The compiler does
 not reject code that differs from the canonical layout only in ways sections
-2 and 3 allow. Samples, tests and generated code use it.
+2 and 3 allow. Every limit holds for the text as it is, whatever its layout. Samples, tests and generated code use it.
 
 **16.2** Rules. Whatever none of them asks to change stays as it is in the file:
 every line break, every blank line, and the place of every comment among the

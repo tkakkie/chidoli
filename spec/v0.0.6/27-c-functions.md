@@ -42,7 +42,7 @@ a struct is one with the fields in the same order, and with the tag and the name
 
 - of the memory of the program, a C function reads only the values, elements and bytes to which it was given pointers in this call, and writes only those of `mut` parameters;
 - it has ended all this on every thread, so that the caller sees it, before it returns, and does not use these pointers later. This is about all pointers but those of resources;
-- each resource that it returns is a new one, which shares nothing that can be changed or ended with another resource that the program has, and lies in no memory of the program. It stays valid until it is given to C
+- each resource that it returns is a new one: its pointer differs from those of all resources that the program has at that time, and it shares nothing that can be changed or ended with another resource that the program has, and lies in no memory of the program. It stays valid until it is given to C
   with `move`, whatever is lent to C before: C does not end a resource with `ref` or `mut`, and with `ref` does not change it. After a `move` it is C's own.
 
 With its own memory, that of resources included, C does otherwise what it likes.
@@ -130,7 +130,7 @@ No name in a program ends with `_`, and none of those that get one `_` ends with
 `const uint8_t *atomic, int64_t atomic_len_, int64_t atomic_len__`. A C file that includes this text, before other headers, and defines the functions has the types and the layout that the program expects.
 It may also declare the same itself, with the same tags and names (27.5). Where a header that it includes later defines the name of a field as a macro, as a system may do with `st_mtime` or `<tgmath.h>` with `sin`, it cannot use the field after that; choose another name then.
 
-A function has its own name in this text whatever it is (4.8). A C compiler refuses the text, with an error, if that is a name that C, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the
+A function has its own name in this text whatever it is (4.8). A C compiler can refuse the text, with an error, if that is a name that C, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the
 platform. A C file that includes the text cannot define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere.
 
 With `extern "send" fn send(long: ref [][3]f32, int: ref str)`, the line is `void send(const float (*long_)[3], int64_t long_len_, const uint8_t *int_, int64_t int_len_);`.
@@ -186,4 +186,5 @@ void font_close(struct Font *font);
 | --- | --- | --- |
 | A resource `R` alone as the result of an external function | E4020 | Opening can fail: write `Option[R]`. A null pointer of C is `None`. |
 | `bool`, a union, `Option` or a handle in a `mut` parameter of an external function | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
+| A list, a map, a pool or an arena in an external function, with any mode or none | E4020 | C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`. |
 | A struct without a mode | E4020 | Pass it with `ref`: C gets a pointer. |

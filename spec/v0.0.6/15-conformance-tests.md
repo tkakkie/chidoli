@@ -203,7 +203,7 @@ is accepted ("success" tests catch rules that are too strict).
   the forms of `keys` and `values`; loops that hold the rows.
 - Generic declarations (24): every kind of use of a value whose type is a type parameter, with its error; the same body for types
   with and without arrays; each step of 24.4 with several arguments, open and not, in each order; literals and cases with and without an
-  expected type; uses through several modules; limits that only one use exceeds; chains that grow (24.7) through functions, types and both; the
+  expected type; uses through several modules; limits that only one use exceeds; chains that grow (24.7) through functions, through types, and through functions whose growing arguments have generic types; the
   lists of `check` with no use, one and several.
 
 For 15.7, `fmt` runs on each file of such a test by itself, and only an error of phases 1 to 3 that this file has alone is expected:

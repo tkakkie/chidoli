@@ -57,7 +57,7 @@ from every other, of which nothing is known. So a value of it can be stored, pas
 `copy`, and that is all: every other use is the error that a value of a wrong type has there, such as E4002 for an operator, `==` too,
 E4001 for `print`, E4005 for a field, E4014 for a conversion.
 
-`zeroed()` whose expected type contains a type parameter, and `alloc_zeroed` whose element type does, are error **E4020**, at their name.
+`zeroed()` whose expected type is a value type that contains a type parameter, and `alloc_zeroed` whose element type does, are error **E4020**, at their name.
 
 Accepted, prints `3` and `9`:
 
@@ -150,11 +150,13 @@ Limits are checked where they are settled:
 
 Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then the one whose origin comes first, at one origin E9001 before E4012 before E4019; then the column limit.
 
-Accepted: a generic function that nothing calls, with any body that 24.3 accepts. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
+Accepted: a generic function that nothing calls, whose body has no error by 24.3 to 24.7. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
 `return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`), also in a generic function that nothing calls, since `[2][9000000]u8` has no type parameter in it.
 Accepted in such a function, and rejected outside generic declarations (E4012 at `hide`, in phase 7): `hide(big)`, with `fn hide[T](v: ref T)` whose body is `let two = pair(v)`; the `[2]T` there is checked only for the uses of `hide`.
 With `fn both[A, B](a: ref A, b: ref B) -> Option[Result[[2]A, B]]`, `both(big, v)` with a `v` of the type parameter `T` is E4012 at `both` in such a function too: `T` stands in the result, but not in its `[2][9000000]u8`. A result `[0][2]A` is E4012 there as well.
 Accepted, with `struct Mixed[A, B]` that has the fields `data: [2]A` and `other: B`: `fn length[T](m: ref Mixed[[9000000]u8, T])` that has no uses, with `print(m.data.len)`: `T` stands in the type of `m`, and `m.data` is no place that gives a type. With `let o = Some(copy(m.data))` in it, it is E4012 at `Some`. No use of it is accepted.
+With `struct Two[A, B]` that has only a field `n: u8`, and functions `f1[T](v: ref T)`, `f2[T](v: ref T)` and so on, each with the body `let next: Two[T, T] = Two{n: 0}` and a call of the following one with `next`, the last one with an empty body:
+`f1(b)` with `b: u8` is accepted with eight of them, and with ten it is E9001 at that `f1`, since a use then has more than 4,096 bytes.
 
 **24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Let `A` be a type parameter of the generic declaration `D`, and `B` one of the generic declaration `E`, which may be `D` too. There is an arrow from `A` to `B` if a place in `D` names `E` (24.6) with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
 `A` alone. If a circle of arrows has one that grows, that is error **E4033**: at the name, in its declaration, of the first
@@ -173,7 +175,7 @@ Accepted: `fn walk[T](t: ref Tree[T], n: i64)` that calls `walk(t, n - 1)`. Reje
 - `--checks` (12.10): as for any function, one line for a place, whatever the types and however many uses there are, also if there are none and the C has no such check.
 - `--layout` (12.11): a generic struct or union has a group for each use, all at the place of its declaration, in the order of their
   origins, and in one origin in the order in which the types are written in full, compared by bytes. The name is written with its type arguments:
-  `Pair[i32, f32]`. For the limit of 24.6, a use of a function or type is written in the same way, but its own name too has its module before it if that is not the main one: `level.swap[level.Tile, i32]`. A type in brackets is written on one line in the canonical layout (16.2), so with one space after each `,` and each `soa` and no other, lengths as decimal numbers, and
+  `Pair[i32, f32]`, also after `soa [<N>]` in the line of a column array type. For the limit of 24.6, a use of a function or type is written in the same way, but its own name too has its module before it if that is not the main one: `level.swap[level.Tile, i32]`. A type in brackets is written on one line in the canonical layout (16.2), so with one space after each `,` and each `soa` and no other, lengths as decimal numbers, and
   a declared type of a module other than the main one with its module: `Pair[soa [2]level.Tile, i32]`.
 
 Accepted, `chidoli check --layout a.chi` with `Pair` declared at line 1 and used as `Pair[u8, u32]` writes
@@ -185,7 +187,7 @@ that 11 and 14 say of a function, its cost, its checks and its frame, holds for 
 
 A stop (13.2) in the body of a generic function is reported there, without its types.
 
-**24.10** Codes and help texts, beside 13.4 and 13.5. The anchors are in the rules.
+**24.10** Codes and help texts, beside 13.4 and 13.5. The anchors are in the rules, which go before 13.3.
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
