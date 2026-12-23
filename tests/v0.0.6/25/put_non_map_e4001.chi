@@ -1,0 +1,6 @@
+// rule: 25.3
+// expect: compile-error E4001 line 5 column 23
+fn main() {
+    var n: i64 = 0
+    let old = put(mut n, 1, 2)
+}

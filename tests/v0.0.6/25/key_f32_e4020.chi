@@ -1,0 +1,5 @@
+// rule: 25.1
+// expect: compile-error E4020 line 3 column 17
+fn f(m: ref Map[f32, i64]) {}
+
+fn main() {}

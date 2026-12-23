@@ -1,0 +1,61 @@
+// rule: 24.1, 24.3, 24.9
+// expect: run
+// stdout:
+// true
+// 1
+// 2.5
+// 7
+// 9
+// 4
+// 5
+// 8
+// 3
+// end
+type Tag = distinct i32
+
+struct Point {
+    x: i32
+}
+
+union Choice {
+    Empty
+    Num(i32)
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn swap[A, B](p: ref Pair[A, B]) -> Pair[B, A] {
+    return Pair{first: copy(p.second), second: copy(p.first)}
+}
+
+fn main() {
+    let p1 = swap(Pair{first: 1, second: true})
+    print(p1.first)
+    print(p1.second)
+
+    let u: u8 = 7
+    let p2 = swap(Pair{first: u, second: 2.5})
+    print(p2.first)
+    print(p2.second)
+
+    let a: [2]i32 = [4, 5]
+    let t: Tag = 9
+    let p3 = swap(Pair{first: copy(a), second: t})
+    print(i32(p3.first))
+    print(p3.second[0])
+    print(p3.second[1])
+
+    let p4 = swap(Pair{first: Point{x: 3}, second: Choice.Num(8)})
+    match p4.first {
+        Choice.Empty {
+            print(0)
+        }
+        Choice.Num(n) {
+            print(n)
+        }
+    }
+    print(p4.second.x)
+}

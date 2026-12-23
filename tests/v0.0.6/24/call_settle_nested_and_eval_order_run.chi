@@ -1,0 +1,71 @@
+// rule: 24.4, 6.17
+// expect: run
+// stdout:
+// 3
+// 50
+// 8
+// 99
+// 1
+// 2
+// 10
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn unpack[A, B](p: ref Pair[Option[A], [2]B], fallback: A) -> Pair[A, B] {
+    match copy(p.first) {
+        Some(a) {
+            return Pair{first: copy(a), second: copy(p.second[1])}
+        }
+        None {
+            return Pair{first: copy(fallback), second: copy(p.second[0])}
+        }
+    }
+}
+
+fn both_same[T](p: ref Pair[T, T]) -> T {
+    return copy(p.second)
+}
+
+fn map_get[V](m: ref Map[u8, V], k: u8) -> Option[V] {
+    return get(m, k)
+}
+
+fn eval_a() -> i64 {
+    print(1)
+    return 10
+}
+
+fn eval_b() -> i64 {
+    print(2)
+    return 20
+}
+
+fn take_first[T](a: T, b: T) -> T {
+    return copy(a)
+}
+
+fn main() {
+    let nested: Pair[Option[i32], [2]i64] = Pair{first: Some(3), second: [40, 50]}
+    let u = unpack(nested, 0)
+    print(u.first)
+    print(u.second)
+
+    let same = Pair{first: 7, second: 8}
+    print(both_same(same))
+
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let r = put(mut m, 1, 99)
+        match map_get(m, 1) {
+            Some(v) {
+                print(v)
+            }
+            None {}
+        }
+    }
+
+    print(take_first(eval_a(), eval_b()))
+}
