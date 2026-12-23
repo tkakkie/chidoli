@@ -682,12 +682,25 @@ func (ev *evaluator) exec() {
 			ev.pushFrame(ins.fn, ins.fn.code)
 
 		case opCallExtern:
+			if ins.arg > 0 {
+				ev.popBorrows(ins.arg)
+			}
 			if ev.replay == nil {
 				panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: "call of the external function " + ins.ext.Name})
 			}
-			args := len(ev.operands) - len(ins.ext.Params)
-			res := ev.replay.call(ins.pos, ins.ext, ev.operands[args:])
-			ev.operands = truncate(ev.operands, args)
+			nVals, nSlots := 0, 0
+			for _, p := range ins.ext.Params {
+				if p.Mode == ModeNone {
+					nVals++
+				} else {
+					nSlots++
+				}
+			}
+			valBase := len(ev.operands) - nVals
+			slotBase := len(ev.callArgs) - nSlots
+			res := ev.replay.call(ins.pos, ins.ext, ev.operands[valBase:], ev.callArgs[slotBase:])
+			ev.operands = truncate(ev.operands, valBase)
+			ev.callArgs = truncate(ev.callArgs, slotBase)
 			if ins.ext.ReturnType != nil {
 				ev.pushOp(res)
 			}

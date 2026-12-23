@@ -1546,11 +1546,15 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	if x, ok := m.externs[call.Name]; ok {
 		requireArgs(call, len(x.Params))
 		for i := range call.Args {
-			checkArgMut(call, i, false)
+			checkArgMut(call, i, x.Params[i].Mode == ModeMut)
 		}
 		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType
 		for i, arg := range call.Args {
-			c.checkExpr(arg, x.ParamTypes[i])
+			if x.Params[i].Mode != ModeNone && x.ParamTypes[i].Kind == TySlice {
+				c.checkSliceArg(arg, x.ParamTypes[i], x.Params[i].Mode == ModeRef)
+			} else {
+				c.checkExpr(arg, x.ParamTypes[i])
+			}
 		}
 		return x.ReturnType
 	}
