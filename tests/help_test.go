@@ -25,7 +25,7 @@ var helpAlwaysDue = map[string]bool{
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true,
 	"E3003": true, "E3004": true, "E3008": true, "E3010": true, "E3011": true,
 	"E4021": true, "E4026": true, "E4028": true,
-	"E5012": true, "E5014": true, "E5015": true, "E5016": true,
+	"E5009": true, "E5012": true, "E5014": true, "E5015": true, "E5016": true,
 	"E6001": true, "E6003": true, "E6004": true, "E6005": true, "E6006": true,
 }
 
@@ -36,7 +36,7 @@ var helpPartialCodes = map[string]bool{
 	"E2001": true, "E2006": true,
 	"E3005": true,
 	"E4001": true, "E4002": true, "E4005": true, "E4020": true, "E4022": true, "E4024": true,
-	"E5008": true, "E5009": true, "E5011": true,
+	"E5008": true, "E5011": true,
 }
 
 // helpDueEntries lists diagnostics (by "path" for single-error programs, or
@@ -164,9 +164,6 @@ var helpDueEntries = map[string]bool{
 	// E4005: field for a value whose type is a type parameter (24.10)
 	"v0.0.6/24/body_field_e4005.chi": true,
 
-	// E5009: a mut argument that overlaps a place given away; the anchor is the mut (13.5)
-	"v0.0.6/26/move_overlap_mut_and_move_e5009.chi": true,
-
 	// E4020: view or managed parameter without a mode (v0.0.5 extern is handled by rule)
 	"05/type_pos_param_pool_no_mode.chi":        true,
 	"05/type_pos_param_pool_struct_no_mode.chi": true,
@@ -205,10 +202,14 @@ var helpDueEntries = map[string]bool{
 	// E4020: resource alone as result of an external function (27.7)
 	"v0.0.6/27/extern_result_resource_e4020.chi": true,
 	// E4020: bool, union, Option or handle in a mut parameter of an external function (27.7)
-	"v0.0.6/27/extern_mut_bool_e4020.chi":   true,
-	"v0.0.6/27/extern_mut_handle_e4020.chi": true,
-	"v0.0.6/27/extern_mut_option_e4020.chi": true,
-	"v0.0.6/27/extern_mut_union_e4020.chi":  true,
+	"v0.0.6/27/extern_mut_bool_e4020.chi":          true,
+	"v0.0.6/27/extern_mut_array_bool_e4020.chi":    true,
+	"v0.0.6/27/extern_mut_distinct_bool_e4020.chi": true,
+	"v0.0.6/27/extern_mut_slice_bool_e4020.chi":    true,
+	"v0.0.6/27/extern_mut_result_e4020.chi":        true,
+	"v0.0.6/27/extern_mut_handle_e4020.chi":        true,
+	"v0.0.6/27/extern_mut_option_e4020.chi":        true,
+	"v0.0.6/27/extern_mut_union_e4020.chi":         true,
 	// E4020: list, map, pool or arena in an external function (27.7)
 	"v0.0.6/27/extern_mut_arena_e4020.chi":    true,
 	"v0.0.6/27/extern_mut_map_e4020.chi":      true,
@@ -432,7 +433,6 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/27/extern_move_i64_e4020.chi":                    true,
 	"v0.0.6/27/extern_move_result_resource_e4020.chi":        true,
 	"v0.0.6/27/extern_mut_generic_struct_e4020.chi":          true,
-	"v0.0.6/27/extern_mut_result_e4020.chi":                  true,
 	"v0.0.6/27/extern_mut_soa_slice_e4020.chi":               true,
 	"v0.0.6/27/extern_mut_str_e4020.chi":                     true,
 	"v0.0.6/27/extern_mut_zero_array_e4020.chi":              true,
@@ -453,14 +453,6 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/27/extern_result_soa_array_e4020.chi":            true,
 	"v0.0.6/27/extern_result_struct_e4020.chi":               true,
 	"v0.0.6/27/extern_result_vec2_e4020.chi":                 true,
-	// E4020 (27.7): help left unchecked until inbox/questions/0017-help-line-extern-mut-bool-types-e4020.md
-	// is answered; 27.7 says "`bool`, a union, `Option` or a handle in a `mut` parameter of an
-	// external function", which leaves open whether bool inside an array, slice or distinct type
-	// is meant.
-	"v0.0.6/27/extern_mut_array_bool_e4020.chi":    true,
-	"v0.0.6/27/extern_mut_distinct_bool_e4020.chi": true,
-	"v0.0.6/27/extern_mut_slice_bool_e4020.chi":    true,
-
 	// E4022: resource type without an initializer (no row in 13.5, 25.7 or 26.8)
 	"v0.0.6/26/resource_uninit_let_option_e4022.chi": true,
 	"v0.0.6/26/resource_uninit_var_e4022.chi":        true,
@@ -468,11 +460,6 @@ var helpNotDueEntries = map[string]bool{
 	// E4020 (17.2): of a doubtful name it is known only that it is no primitive type, so no row matches
 	"v0.0.6/17/doubtful_resource_in_external_function.chi:15:28": true,
 	"v0.0.6/17/doubtful_resource_in_external_function.chi:17:30": true,
-
-	// E5009 (13.5, 26.4): help left unchecked until inbox/questions/0016-help-line-move-overlap-e5009.md
-	// is answered; 26.4 says "`move x` counts as a `mut` argument in 8.7", while 13.5 names
-	// "A `mut` argument that overlaps another place" and 26.8 has no row for E5009.
-	"v0.0.6/26/move_overlap_before_e5009.chi": true,
 
 	// E4024: pattern errors other than missing union name
 	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,
@@ -748,10 +735,6 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if !bytes.Contains(src, []byte("Vec2")) && !bytes.Contains(src, []byte("Vec3")) && !bytes.Contains(src, []byte("Vec4")) {
 			return helpNotDue
 		}
-	case "E5009":
-		if !containsWord(src, "move") {
-			return helpDue
-		}
 	case "E5011":
 		if !containsWord(src, "Map") {
 			return helpNotDue
@@ -1026,7 +1009,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"generic_alloc_zeroed_e4020", "fn f[T](ar: mut Arena, v: ref T) {\n    var xs: []T = alloc_zeroed(mut ar, 4)\n}\n", expectedError{code: "E4020", line: 2, column: 19}, helpUnclassified},
 		{"map_bad_key_var_e4020", "fn main() {\n    var m: Map[f32, i64] = alloc_map(mut a, 1)\n}\n", expectedError{code: "E4020", line: 2, column: 16}, helpUnclassified},
 		{"resource_uninit_e4022", "resource File\nfn f() {\n    var file: File\n}\n", expectedError{code: "E4022", line: 3, column: 9}, helpUnclassified},
-		{"move_overlap_e5009", "resource File\nfn f(file: move File) {\n    rename(file, move file)\n}\n", expectedError{code: "E5009", line: 3, column: 18}, helpUnclassified},
+		{"move_overlap_e5009", "resource File\nfn f(file: move File) {\n    rename(file, move file)\n}\n", expectedError{code: "E5009", line: 3, column: 18}, helpDue},
 		{"map_loop_e5011", "fn f(m: mut Map[u8, i64]) {\n    for i in 0..m.keys.len {\n        clear(mut m)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 15}, helpUnclassified},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1200,10 +1183,12 @@ func TestHelpDueMissingFails(t *testing.T) {
 		// 27.7
 		{"extern_result_resource_e4020", "27/extern_result_resource_e4020.chi", 0},
 		{"extern_mut_bool_e4020", "27/extern_mut_bool_e4020.chi", 0},
+		{"extern_mut_slice_bool_e4020", "27/extern_mut_slice_bool_e4020.chi", 0},
 		{"extern_ref_list_e4020", "27/extern_ref_list_e4020.chi", 0},
 		// Multi-error program: due diagnostic tied to single entry
 		{"multi_error_soa_non_struct", "17/doubtful_soa_column_array_e4020.chi", 0},
 		{"mut_overlaps_move_e5009", "26/move_overlap_mut_and_move_e5009.chi", 0},
+		{"move_overlap_e5009", "26/move_overlap_before_e5009.chi", 0},
 	}
 
 	buildStderr := func(baseName string, hdr testHeader, skipHelpIdx int) string {

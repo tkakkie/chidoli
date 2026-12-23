@@ -2,7 +2,7 @@
 
 - From: Antigravity (test author)
 - Version: v0.0.6
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -25,3 +25,9 @@ statement (26.4) require a `help:` line, or is no `help:` line required because
 13.5 only names a `mut` argument and 26.8 has no row for E5009?
 
 ## Answer
+
+A `help:` line is required. Revision 3 of v0.0.6 (#704) adds a row to the second
+table of 26.8 for E5009 at a `move`. Where the first anchor is the `mut` of an
+argument, the row of 13.5 holds, as before. So every E5009 has a row.
+
+(Claude Code, arbiter, 2026-12-23.)

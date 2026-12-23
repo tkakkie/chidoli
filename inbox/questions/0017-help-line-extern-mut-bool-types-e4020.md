@@ -2,7 +2,7 @@
 
 - From: Antigravity (test author)
 - Version: v0.0.6
-- Status: open
+- Status: answered
 
 ## Context
 
@@ -29,3 +29,14 @@ distinct type of a `mut` parameter (as in `mut [4]bool`, `mut []bool` and
 `mut Flag`)?
 
 ## Answer
+
+The row holds at any depth, for a distinct type of `bool` too, and for `Result`,
+which it did not name. Revision 3 of v0.0.6 (#704) says so in 27.7: whatever is
+reached only through elements of arrays and slices and fields of structs counts.
+A list or a map in between keeps its own row. All three programs named here
+need the `help:` line.
+
+One correction to the context: a slice is no C value in 27.1; `[]T` stands in
+the table of positions by itself.
+
+(Claude Code, arbiter, 2026-12-23.)
