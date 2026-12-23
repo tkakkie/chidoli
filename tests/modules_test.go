@@ -340,12 +340,18 @@ func parseImports(src []byte) []string {
 			i++
 		}
 		name := string(src[nameStart:i])
+		end := i
+		for end < len(src) && src[end] != '\n' {
+			end++
+		}
+		// Only a comment may follow the name: `import score as s` is E2001 and
+		// imports nothing.
+		if rest := strings.TrimLeft(string(src[i:end]), " \t\r"); rest != "" && !strings.HasPrefix(rest, "//") {
+			break
+		}
+		i = end
 		if isReachableModuleFile(name + ".chi") {
 			imports = append(imports, name)
-		}
-		// Skip the rest of the line (comments or anything else before newline).
-		for i < len(src) && src[i] != '\n' {
-			i++
 		}
 	}
 	return imports
@@ -1521,6 +1527,28 @@ func TestRecordHeadMultiModuleLiteral(t *testing.T) {
 	const want = "chidoli-record v0.0.6\nprogram e345155a4cb3e84a335e8394906a635eb8e993af8a579992ff94e4d220d86d10\n"
 	if got := recordHeadForModules("v0.0.6", modules); got != want {
 		t.Fatalf("recordHeadForModules = %q, want %q", got, want)
+	}
+}
+
+// 23.1: nothing but a comment follows the name in an import.
+func TestParseImports(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		src  string
+		want string
+	}{
+		{"import score\nimport level // the map\n\nimport tile \t\r\nfn main() {}\n", "score level tile"},
+		{"import score", "score"},
+		{"import a\nimport score.foo\nimport b\n", "a"},
+		{"import a\nimport score, level\nimport b\n", "a"},
+		{"import a\nimport score as s\nimport b\n", "a"},
+		{"import a\nimport score / b\n", "a"},
+		{"import \"score\"\n", ""},
+		{"fn main() {}\nimport score\n", ""},
+	} {
+		if got := strings.Join(parseImports([]byte(tc.src)), " "); got != tc.want {
+			t.Errorf("parseImports(%q) = %q, want %q", tc.src, got, tc.want)
+		}
 	}
 }
 
