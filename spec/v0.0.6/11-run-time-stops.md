@@ -31,7 +31,7 @@ the source:
 
 ```text
 cost(f) = 256
-        + sum of sizes of f's parameter types, 16 for a parameter with a mode
+        + sum of sizes of f's parameter types, 16 for a parameter with `ref` or `mut`
         + size of f's result type (0 if none)
         + sum of sizes of the types of every let, var, loop variable and
           payload name declared anywhere in f, and 24 for every arena statement
@@ -39,7 +39,7 @@ cost(f) = 256
           assignment targets, the operand of copy, and a place that is the
           receiver of .field, .len or [index] (index expressions always
           count, in these too)
-        + 16 for every argument of a parameter with a mode, of built-ins
+        + 16 for every argument of a parameter with `ref` or `mut`, of built-ins
           too (10.1); a place there adds nothing else but its index
           expressions
 ```

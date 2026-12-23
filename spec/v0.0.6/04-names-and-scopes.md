@@ -3,7 +3,7 @@
 **4.1** Naming. The compiler enforces naming; it is not a convention.
 Functions (external ones too), global constants, parameters, locals, loop variables, payloads, arenas and fields
 match `[a-z][a-z0-9]*(_[a-z0-9]+)*` (snake_case: lower case words joined by
-single underscores) — otherwise **E3003**. The names of structs, unions, distinct types and the cases of a union match
+single underscores) — otherwise **E3003**. The names of structs, unions, distinct types, resources and the cases of a union match
 `[A-Z][A-Za-z0-9]*` (PascalCase) — otherwise **E3004**. The names in 2.6 are
 predeclared and keep their spelling: a declaration with E3002 by 2.6 has
 neither E3003 nor E3004. Field names live only inside their
@@ -24,7 +24,7 @@ PascalCase capitalizes each word and lowers the rest. So `HTTPServer2` →
 `kind_of_x` (E3003) or `KindOfX` (E3004). A result that is not a valid name of the kind, or is a
 keyword, reserved or predeclared (2.4–2.6), gives no suggestion.
 
-**4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, global `let`s) and module names (23.4) are visible
+**4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, resources, global `let`s) and module names (23.4) are visible
 in their whole file, regardless of order; how another file names the declarations is in 23.4. Two top-level declarations with the
 same name are error **E3002**; a use of such a name refers to the first of
 them in the file, for every check and for 6.10. A top-level declaration of

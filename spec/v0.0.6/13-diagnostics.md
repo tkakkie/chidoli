@@ -129,7 +129,7 @@ anchored at the first byte of:
   (decoding from the start of the file), the byte order mark, the disallowed
   character or byte, or the `_` that begins an identifier.
 - E1002, E1007: the number, at its first digit, or at its `.` when it starts
-  with one (`.5`), even when the error is found later in its spelling:
+  with one (`.5`), even when the error is found later in it:
   `123abc`, `0x1G`, `1.foo` and `1.e5` are anchored at their first
   character. A `-` before the number is a separate token here, not part of
   it as in 6.3.
@@ -196,7 +196,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (also 23.13, 24.10):
+**13.4** Compile error codes (also at the ends of 23, 24, 26 and 27):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -246,7 +246,7 @@ are not such cases.
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
 | E4020 | 5.10, 5.14, 6.16, 21.1 | Type not allowed in this position |
 | E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
-| E4022 | 7.1 | A view or managed type without an initializer |
+| E4022 | 7.1 | View, managed or resource type uninitialized |
 | E4023 | 7.10 | `match` on a type without cases |
 | E4024 | 7.10 | Pattern that does not belong to the type |
 | E4025 | 7.10 | Second arm for a case |
@@ -275,7 +275,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 25. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 26. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).

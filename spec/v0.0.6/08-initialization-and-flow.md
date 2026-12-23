@@ -107,7 +107,7 @@ initializer; any `op=` on a `let`; assigning to a field or element of a
 parameter that is not `mut`, loop variable, payload name, global constant or `let` (so the
 elements of a slice or list declared with `let` never change); passing such a
 parameter, loop variable, payload name, global constant or `let`, or a field or element of
-one, as `mut` (6.20). Assigning to a slice, list, map, string, arena, pool or pool struct as a whole, or
+one, as `mut` (6.20). Assigning to a slice, list, map, string, arena, pool, pool struct or resource type as a whole, or
 to an element of a `str`, is E5003 too (7.3), whatever it is rooted in.
 
 Accepted: `x = 1` where `x` is a `var`, or a `let x: i32` not yet assigned.
@@ -175,7 +175,7 @@ fn pick(c: bool) -> i32 {
 **8.6** Unreachable code. A statement that no path reaches — for example one
 after `return`, `break` or `continue` in the same block, after an `if`/`else`
 or a `match` whose every branch or arm leaves the block, or after a `for {}` with no `break` — is error
-**E5006**. An unreachable statement is not checked for 8.1, 8.2 or 8.4.
+**E5006**. An unreachable statement is not checked for 8.1, 8.2, 8.4 or 26.5.
 
 Accepted:
 
@@ -199,7 +199,7 @@ fn main() {
 
 The same `main` with `return` in place of `for {}` is also E5006 at `print`.
 
-**8.7** Exclusive borrows. While a place is passed as `mut`, nothing else in
+**8.7** Exclusive borrows. While a place is passed as `mut`, or given away with `move` (26.4), nothing else in
 the same statement may use it:
 
 - The places **used** in a statement are all places (9.2) written anywhere in
