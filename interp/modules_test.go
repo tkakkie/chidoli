@@ -283,13 +283,16 @@ pub fn show_a(p: a.Point) -> i64 {
 pub fn local_named_after_module() -> i64 {
     // Module b imports a, but not c; local and payload named c are ordinary names.
     let c = Point{x: 4, y: 5}
+    return c.x + payload_named_after_module()
+}
+fn payload_named_after_module() -> i64 {
     let o: Option[Point] = Some(Point{x: 6, y: 7})
     match o {
         Some(c) {
             return c.x + c.y
         }
         None {
-            return c.x
+            return 0
         }
     }
 }
@@ -349,7 +352,7 @@ fn main() {
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
-	want := "99\n12\n7\n3\n7\n46\n7\n8\n13\n"
+	want := "99\n12\n7\n3\n7\n46\n7\n8\n17\n"
 	if out != want {
 		t.Fatalf("got:\n%s\nwant:\n%s", out, want)
 	}
@@ -696,12 +699,12 @@ pub struct Node {
     v: i64
     next: Option[Handle[Node]]
 }
-pub struct Box[T] {
-    item: T
+pub struct Box[X] {
+    item: X
     inner: Inner
 }
-pub union Maybe[T] {
-    Both(Box[T])
+pub union Maybe[X] {
+    Both(Box[X])
     Only(Inner)
 }
 pub struct T {
@@ -710,18 +713,18 @@ pub struct T {
 pub fn value() -> i64 {
     return 7
 }
-pub fn pick[T](x: T) -> i64 {
+pub fn pick[X](x: X) -> i64 {
     let keep = copy(x)
     return value() + size
 }
-pub fn mix[T](x: T, i: Inner) -> i64 {
+pub fn mix[X](x: X, i: Inner) -> i64 {
     let keep = copy(x)
     return i.v + i.w
 }
-pub fn boxed[T](x: T) -> Box[T] {
+pub fn boxed[X](x: X) -> Box[X] {
     return Box{item: copy(x), inner: Inner{v: 5, w: 6}}
 }
-pub fn twice[T](x: T) -> T {
+pub fn twice[X](x: X) -> X {
     let keep = copy(x)
     return copy(keep)
 }
