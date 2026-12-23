@@ -34,8 +34,8 @@ or its reason is missing or the diff contradicts it.
 
 The models are those of Codex and, where it reviews, Antigravity. `impl/`
 and `test/` follow [Who reviews](#who-reviews) in every tier; Codex
-(`test/`, H) uses `gpt-6.3-astra`. The subagent is a reviewer of its
-own, also when moving up and in round 2.
+(`test/`, H) uses `gpt-6.3-astra`. The subagent is a reviewer like the
+others, also when moving up and in round 2.
 
 A change to a protected path ([Rules for running
 unattended](workflow.md#rules-for-running-unattended)) is a decision change,

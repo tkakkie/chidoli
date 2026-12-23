@@ -6,7 +6,7 @@ the specification, and not only the tests it saw. The experiment began with
 v0.0.5 (#577), where none of 47 failed (#611). It goes on in v0.0.6 only
 (#665), because resources and moves matter so much there. The workflow review
 after v0.0.6 is accepted reports the result and [the effort](#the-effort)
-of the whole experiment, also what an earlier review has reported, and asks
+of the whole experiment, with the numbers of v0.0.5 again, and asks
 whether to go on or stop.
 
 ## The rule
