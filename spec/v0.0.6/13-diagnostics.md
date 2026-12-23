@@ -217,7 +217,7 @@ are not such cases.
 | E2007 | 2.12, 3.10, 3.11 | Line break that ends a statement or list too early |
 | E2008 | 3.12 | Expression used as a statement |
 | E2009 | 3.13 | `if` or `match` used as an expression |
-| E2010 | 3.14, 26.2 | `ref` or `mut` in the wrong place |
+| E2010 | 3.14, 26.2 | `ref`, `mut` or `move` in the wrong place |
 | E3001 | 4.3–4.5 | Undefined name |
 | E3002 | 2.6, 4.2, 4.4, 5.2, 5.13 | Redeclared name |
 | E3003 | 4.1 | Bad function, variable, parameter, field, constant, payload or arena name |

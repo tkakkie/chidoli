@@ -84,9 +84,11 @@ call level_close #1 =
 A byte below 0x20 in the path of `--record` or `--replay` is a usage error (12.3), for the compiler and the interpreter, before a file is opened.
 
 **27.5** Translation to C. The function `chdx_f` of 19.1 is declared with the types of 27.2, where the pointers are those of the types of 14.3. In the C, a resource type is a pointer to a struct that is
-not defined. The C of the program and each C file are compiled apart (19.4) and see nothing of each other, so the names of their types can differ, and where the program has a struct around an array (14.3), the C file has the
-array alone. What both must share is what a call and an access depend on for Clang and GCC on the platforms of 1.3: how a pointer and a number are passed, and the size, the alignment and the place of every number. The header of 27.6
-gives exactly these. A `_Static_assert` for each struct that a function names compares its size and the place of each field with 5.5. The function of 19.2 passes the pointers and makes the `Option`. With `--record` and `--replay`, how the program finds the number of a resource is left to the compiler. In the C of
+not defined. The C of the program and each C file are compiled apart (19.4), without optimization across files, and see nothing of each other. So the names of their types can differ, and where
+the program has a struct around an array (14.3), the C file has the array alone. C11 (6.2.7) calls such types incompatible and leaves the call undefined; beside 14.1, the C may rely on what Clang and GCC do on the platforms of 1.3:
+they pass a pointer in the same way whatever it points to, by the calling convention of the platform, and code compiled in another file finds a value through it by its layout alone. So both
+sides must share only the types of the numbers that are passed, and the size, the alignment and the place of every number that a pointer leads to. The header of 27.6
+gives exactly these. A `_Static_assert` for each struct that a function names compares its size and the place of each field with 5.5. The tests of 15.5 run each form with both compilers. The function of 19.2 passes the pointers and makes the `Option`. With `--record` and `--replay`, how the program finds the number of a resource is left to the compiler. In the C of
 a parameter with a mode everything of 14.14 holds, so a constant can be passed for `ref`: C does not write it.
 
 **27.6** The header. `chidoli check --c-header <file.chi>` writes the C declarations of all external functions of the program to standard output, instead of the lists of 12; with `--checks` or
@@ -95,8 +97,7 @@ a parameter with a mode everything of 14.14 holds, so a constant can be passed f
 1. the lines `#ifndef CHIDOLI_HEADER`, `#define CHIDOLI_HEADER`, `#include <stdbool.h>` and `#include <stdint.h>`;
 2. the structs and resources that the functions name, each once. The functions are gone through in the order of the program (23.3), a name in C that comes again is skipped, in each function the parameters and then the result, each through the elements of arrays and slices and
    the `R` of an `Option[R]`; before a struct come those that its fields name in the same way, in their order. A resource is `struct File;`. A struct is `struct Body {`, one line for each field with four spaces before it, and `};`;
-3. the functions in the same order, each on one line with its name in C: the result, the name, `(`, the parameters with `, ` between them, and `);`. A function whose name C cannot declare has no line: one of the list below or `CHIDOLI_HEADER`, one that ends with `_t`,
-   that begins with `_` and an upper-case letter, or that C11 names as a macro of `<stdint.h>`;
+3. the functions in the same order, each on one line with its name in C: the result, the name, `(`, the parameters with `, ` between them, and `);`. None is left out.
 4. the line `#endif`.
 
 A type is written as in 27.2, with `struct` before the names of structs; a struct or resource declared in a module `m` other than the main one is `m_Name`. There are no empty lines. One space separates words; a `*` has a space before it and none after it. An array puts its lengths, as decimal
@@ -110,7 +111,10 @@ linux long nullptr register restrict return short signed sizeof static static_as
 union unix unsigned void volatile while
 ```
 
-No other name of a program ends with `_`, so all names stay different. A C file that includes this text and defines the functions has the types and the layout that the program expects.
+No other name of a program ends with `_`, so all names stay different. A C file that includes this text, before other headers, and defines the functions has the types and the layout that the program expects.
+
+A function has its own name in this text whatever it is (4.8). A C compiler refuses the text, with an error, if that is a name that C, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the
+platform. No C file can define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere.
 
 With `extern "send" fn send(long: ref [][3]f32, int: ref str)`, the line is `void send(const float (*long_)[3], int64_t long_len_, const uint8_t *int_, int64_t int_len_);`.
 
