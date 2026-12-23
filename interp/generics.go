@@ -65,15 +65,17 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 		panic("typeKey on nil type")
 	}
 	switch t.Kind {
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena, TyDistinct:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena:
 		b.WriteString(t.Name)
+	case TyDistinct:
+		b.WriteString(qualModName(t.ModName, t.Name))
 	case TyStruct, TyUnion:
 		if t.GenDecl != nil {
 			if t.instKey != "" {
 				b.WriteString(t.instKey)
 				return
 			}
-			b.WriteString(t.Name)
+			b.WriteString(qualModName(t.ModName, t.Name))
 			b.WriteByte('[')
 			for i, a := range t.TypeArgs {
 				if i > 0 {
@@ -84,7 +86,7 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 			b.WriteByte(']')
 			return
 		}
-		b.WriteString(t.Name)
+		b.WriteString(qualModName(t.ModName, t.Name))
 	case TyArray:
 		fmt.Fprintf(b, "[%d]", t.Len)
 		writeTypeKey(b, t.Elem)
@@ -157,15 +159,21 @@ func (c *checker) typeExprKey(te TypeExpr, env map[string]*typeBinding) string {
 func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[string]*typeBinding) {
 	switch t := te.(type) {
 	case *NamedTypeExpr:
-		if len(t.TypeArgs) == 0 {
+		if t.Module == "" && len(t.TypeArgs) == 0 {
 			if tb, ok := env[t.Name]; ok {
 				b.WriteString(tb.key)
 				return
 			}
-			b.WriteString(t.Name)
+			if PrimitiveType(t.Name) != nil || t.Name == "str" || t.Name == "Arena" || VectorType(t.Name) != nil {
+				b.WriteString(t.Name)
+				return
+			}
+		}
+		m := c.lookupMod(t.Module, t.Pos)
+		b.WriteString(qualModName(m.Name, t.Name))
+		if len(t.TypeArgs) == 0 {
 			return
 		}
-		b.WriteString(t.Name)
 		b.WriteByte('[')
 		for i, a := range t.TypeArgs {
 			if i > 0 {
@@ -245,9 +253,10 @@ func (c *checker) checkUseLimit(key string, tokens int, pos Pos) {
 
 func (c *checker) makeTypeArgBindings(argExprs []TypeExpr, pos Pos) []*typeBinding {
 	outerEnv := c.typeEnv
+	outerMod := c.curMod
 	bindings := make([]*typeBinding, len(argExprs))
 	for i, a := range argExprs {
-		if nt, ok := a.(*NamedTypeExpr); ok && len(nt.TypeArgs) == 0 {
+		if nt, ok := a.(*NamedTypeExpr); ok && nt.Module == "" && len(nt.TypeArgs) == 0 {
 			if tb, ok := outerEnv[nt.Name]; ok {
 				bindings[i] = tb
 				continue
@@ -258,10 +267,10 @@ func (c *checker) makeTypeArgBindings(argExprs []TypeExpr, pos Pos) []*typeBindi
 		bindings[i] = &typeBinding{
 			key: key,
 			resolve: func() *Type {
-				savedEnv := c.typeEnv
-				c.typeEnv = outerEnv
+				savedEnv, savedMod := c.typeEnv, c.curMod
+				c.typeEnv, c.curMod = outerEnv, outerMod
 				at := c.resolveType(argExpr)
-				c.typeEnv = savedEnv
+				c.typeEnv, c.curMod = savedEnv, savedMod
 				if at.IsNoCopy() {
 					failf("E4020: type argument must be a value type at %d:%d", pos.Line, pos.Col)
 				}
@@ -283,10 +292,10 @@ func (c *checker) drainPendingTypes() {
 			batch := c.pendingHandles
 			c.pendingHandles = nil
 			for _, f := range batch {
-				savedEnv := c.typeEnv
-				c.typeEnv = f.env
+				savedEnv, savedMod := c.typeEnv, c.curMod
+				c.typeEnv, c.curMod = f.env, f.mod
 				f.ht.Elem = c.resolveType(f.elem)
-				c.typeEnv = savedEnv
+				c.typeEnv, c.curMod = savedEnv, savedMod
 			}
 		}
 		if len(c.pendingTypeArgs) > 0 {
@@ -300,7 +309,7 @@ func (c *checker) drainPendingTypes() {
 }
 
 func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
-	key := instKeyBindings(sd.Name, args)
+	key := instKeyBindings(qualModName(sd.Mod.Name, sd.Name), args)
 	if t, ok := c.structInsts[key]; ok {
 		return t
 	}
@@ -314,14 +323,15 @@ func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
 	for i, tp := range sd.TypeParams {
 		env[tp] = args[i]
 	}
-	savedEnv := c.typeEnv
-	c.typeEnv = env
+	savedEnv, savedMod := c.typeEnv, c.curMod
+	c.typeEnv, c.curMod = env, sd.Mod
 	fields := make([]StructField, len(sd.Fields))
 	for i, fd := range sd.Fields {
 		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
 	}
-	c.typeEnv = savedEnv
+	c.typeEnv, c.curMod = savedEnv, savedMod
 	t := ComputeStructLayout(sd.Name, fields)
+	t.ModName = sd.Mod.Name
 	t.GenDecl = sd
 	t.instKey = key
 	t.TypeArgs = make([]*Type, len(args))
@@ -342,7 +352,7 @@ func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
 }
 
 func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
-	key := instKeyBindings(ud.Name, args)
+	key := instKeyBindings(qualModName(ud.Mod.Name, ud.Name), args)
 	if t, ok := c.unionInsts[key]; ok {
 		return t
 	}
@@ -356,8 +366,8 @@ func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
 	for i, tp := range ud.TypeParams {
 		env[tp] = args[i]
 	}
-	savedEnv := c.typeEnv
-	c.typeEnv = env
+	savedEnv, savedMod := c.typeEnv, c.curMod
+	c.typeEnv, c.curMod = env, ud.Mod
 	cases := make([]UnionCase, len(ud.Cases))
 	for i, cd := range ud.Cases {
 		cases[i].Name = cd.Name
@@ -365,8 +375,9 @@ func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
 			cases[i].Payload = c.resolveType(cd.Payload)
 		}
 	}
-	c.typeEnv = savedEnv
+	c.typeEnv, c.curMod = savedEnv, savedMod
 	t := NewUnionType(ud.Name, cases)
+	t.ModName = ud.Mod.Name
 	t.GenDecl = ud
 	t.instKey = key
 	t.TypeArgs = make([]*Type, len(args))
@@ -387,17 +398,17 @@ func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
 }
 
 func (c *checker) getOrInstantiateFunc(fn *FnDecl, args []*Type) *FnDecl {
-	key := instKey(fn.Name, args)
+	key := instKey(qualModName(fn.Mod.Name, fn.Name), args)
 	if inst, ok := c.fnInsts[key]; ok {
 		return inst
 	}
 	c.checkUseLimit(key, fn.TokenCount, fn.Pos)
 	env := concreteTypeEnv(fn.TypeParams, args)
 	inst := cloneFnDecl(fn)
-	savedEnv := c.typeEnv
-	c.typeEnv = env
+	savedEnv, savedMod := c.typeEnv, c.curMod
+	c.typeEnv, c.curMod = env, fn.Mod
 	inst.ParamTypes, inst.ReturnType = c.resolveSignature(inst.Params, inst.RetType)
-	c.typeEnv = savedEnv
+	c.typeEnv, c.curMod = savedEnv, savedMod
 	c.fnInsts[key] = inst
 	c.pendingFuncs = append(c.pendingFuncs, pendingFunc{fn: inst, env: env})
 	return inst
@@ -457,7 +468,7 @@ func (c *checker) classifyOpenArg(e Expr) (open bool, hasNoneOrEmpty bool) {
 func allTypeParamsSettled(te TypeExpr, tpSet map[string]bool, settled map[string]*Type) bool {
 	switch t := te.(type) {
 	case *NamedTypeExpr:
-		if len(t.TypeArgs) == 0 && tpSet[t.Name] {
+		if t.Module == "" && len(t.TypeArgs) == 0 && tpSet[t.Name] {
 			return settled[t.Name] != nil
 		}
 		for _, a := range t.TypeArgs {
@@ -500,7 +511,7 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 	}
 	switch t := te.(type) {
 	case *NamedTypeExpr:
-		if len(t.TypeArgs) == 0 && tpSet[t.Name] {
+		if t.Module == "" && len(t.TypeArgs) == 0 && tpSet[t.Name] {
 			if prev, ok := settled[t.Name]; ok {
 				if !prev.Equal(actual) {
 					failf("E4001: argument type mismatch for %s at %d:%d", t.Name, argPos.Line, argPos.Col)
@@ -514,7 +525,8 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 			return
 		}
 		if len(t.TypeArgs) > 0 {
-			if sd, ok := c.structs[t.Name]; ok {
+			m := c.lookupMod(t.Module, argPos)
+			if sd, ok := m.structs[t.Name]; ok {
 				if actual.Kind != TyStruct || actual.GenDecl != sd || len(actual.TypeArgs) != len(t.TypeArgs) {
 					failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
 				}
@@ -523,7 +535,7 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 				}
 				return
 			}
-			if ud, ok := c.unions[t.Name]; ok {
+			if ud, ok := m.unions[t.Name]; ok {
 				if actual.Kind != TyUnion || actual.GenDecl != ud || len(actual.TypeArgs) != len(t.TypeArgs) {
 					failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
 				}
@@ -599,8 +611,10 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 }
 
 // settleTypeParams types args in the three-group order of 24.4 and returns the
-// settled concrete type arguments for typeParams.
-func (c *checker) settleTypeParams(typeParams []string, paramTypes []TypeExpr, paramModes []ParamMode, args []Expr, callPos Pos) []*Type {
+// settled concrete type arguments for typeParams. Parameter types are resolved
+// in declMod while arguments are checked in the caller's module.
+func (c *checker) settleTypeParams(declMod *Module, typeParams []string, paramTypes []TypeExpr, paramModes []ParamMode, args []Expr, callPos Pos) []*Type {
+	callerMod := c.curMod
 	tpSet := make(map[string]bool, len(typeParams))
 	for _, tp := range typeParams {
 		tpSet[tp] = true
@@ -634,7 +648,9 @@ func (c *checker) settleTypeParams(typeParams []string, paramTypes []TypeExpr, p
 				for k, v := range settled {
 					c.typeEnv[k] = concreteBinding(v)
 				}
+				c.curMod = declMod
 				pt := c.resolveType(ptExpr)
+				c.curMod = callerMod
 				c.typeEnv = savedEnv
 				if mode != ModeNone && pt.Kind == TySlice {
 					c.checkSliceArg(arg, pt, mode == ModeRef)
@@ -686,7 +702,9 @@ func (c *checker) settleTypeParams(typeParams []string, paramTypes []TypeExpr, p
 			} else {
 				argTyp = c.checkExpr(arg, nil)
 			}
+			c.curMod = declMod
 			c.unifyTypeExpr(ptExpr, argTyp, tpSet, settled, argPos)
+			c.curMod = callerMod
 		}
 	}
 
@@ -710,7 +728,7 @@ func (c *checker) checkGenericCall(fn *FnDecl, call *CallExpr) *Type {
 		paramTypes[i] = p.Type
 		paramModes[i] = p.Mode
 	}
-	typeArgs := c.settleTypeParams(fn.TypeParams, paramTypes, paramModes, call.Args, call.NamePos)
+	typeArgs := c.settleTypeParams(fn.Mod, fn.TypeParams, paramTypes, paramModes, call.Args, call.NamePos)
 	inst := c.getOrInstantiateFunc(fn, typeArgs)
 	call.Kind, call.Fn, call.Typ = CallUser, inst, inst.ReturnType
 	return inst.ReturnType
@@ -741,7 +759,7 @@ func (c *checker) checkGenericStructLit(sd *StructDecl, x *StructLitExpr, expect
 		paramTypes[i] = sd.Fields[i].Type
 		args[i] = x.Fields[i].Value
 	}
-	typeArgs := c.settleTypeParams(sd.TypeParams, paramTypes, nil, args, x.Pos)
+	typeArgs := c.settleTypeParams(sd.Mod, sd.TypeParams, paramTypes, nil, args, x.Pos)
 	st := c.instantiateStruct(sd, concreteBindings(typeArgs))
 	x.Typ = st
 	return st
@@ -783,7 +801,7 @@ func (c *checker) checkGenericCaseValue(ud *UnionDecl, x *CaseValueExpr, expecte
 	if cd.Payload == nil {
 		failf("E4009: cannot infer type arguments for %s.%s at %d:%d", x.Union, x.Case, x.Pos.Line, x.Pos.Col)
 	}
-	typeArgs := c.settleTypeParams(ud.TypeParams, []TypeExpr{cd.Payload}, nil, x.Args, x.Pos)
+	typeArgs := c.settleTypeParams(ud.Mod, ud.TypeParams, []TypeExpr{cd.Payload}, nil, x.Args, x.Pos)
 	t := c.instantiateUnion(ud, concreteBindings(typeArgs))
 	x.CaseIdx = caseIdx
 	x.Typ = t
@@ -805,6 +823,8 @@ func cloneFnDecl(fn *FnDecl) *FnDecl {
 	return &FnDecl{
 		Name:    fn.Name,
 		Pos:     fn.Pos,
+		File:    fn.File,
+		Mod:     fn.Mod,
 		Params:  params,
 		RetType: cloneTypeExpr(fn.RetType),
 		Body:    cloneBlock(fn.Body),
@@ -824,7 +844,7 @@ func cloneTypeExpr(te TypeExpr) TypeExpr {
 				args[i] = cloneTypeExpr(a)
 			}
 		}
-		return &NamedTypeExpr{Name: t.Name, TypeArgs: args, Pos: t.Pos}
+		return &NamedTypeExpr{Module: t.Module, Name: t.Name, TypeArgs: args, Pos: t.Pos}
 	case *ArrayTypeExpr:
 		return &ArrayTypeExpr{Len: cloneExpr(t.Len), Elem: cloneTypeExpr(t.Elem), Pos: t.Pos}
 	case *SliceTypeExpr:
@@ -921,6 +941,7 @@ func cloneStmt(st Stmt) Stmt {
 		arms := make([]*MatchArm, len(s.Arms))
 		for i, a := range s.Arms {
 			arms[i] = &MatchArm{
+				Module:     a.Module,
 				Union:      a.Union,
 				Case:       a.Case,
 				CasePos:    a.CasePos,
@@ -948,6 +969,7 @@ func cloneCallExpr(e *CallExpr) *CallExpr {
 		args[i] = cloneExpr(a)
 	}
 	return &CallExpr{
+		Module:    e.Module,
 		Name:      e.Name,
 		NamePos:   e.NamePos,
 		Args:      args,
@@ -970,7 +992,7 @@ func cloneExpr(e Expr) Expr {
 	case *StringLitExpr:
 		return &StringLitExpr{Val: x.Val, Pos: x.Pos}
 	case *IdentExpr:
-		return &IdentExpr{Name: x.Name, Pos: x.Pos}
+		return &IdentExpr{Module: x.Module, Name: x.Name, Pos: x.Pos}
 	case *ParenExpr:
 		return &ParenExpr{Inner: cloneExpr(x.Inner), Pos: x.Pos}
 	case *UnaryExpr:
@@ -988,7 +1010,7 @@ func cloneExpr(e Expr) Expr {
 		for i, f := range x.Fields {
 			fields[i] = FieldInit{Name: f.Name, Pos: f.Pos, Value: cloneExpr(f.Value)}
 		}
-		return &StructLitExpr{Name: x.Name, Pos: x.Pos, Fields: fields}
+		return &StructLitExpr{Module: x.Module, Name: x.Name, Pos: x.Pos, Fields: fields}
 	case *ArrayLitExpr:
 		elems := make([]Expr, len(x.Elems))
 		for i, el := range x.Elems {
@@ -1003,7 +1025,7 @@ func cloneExpr(e Expr) Expr {
 				args[i] = cloneExpr(a)
 			}
 		}
-		return &CaseValueExpr{Union: x.Union, Case: x.Case, Pos: x.Pos, Args: args}
+		return &CaseValueExpr{Module: x.Module, Union: x.Union, Case: x.Case, Pos: x.Pos, Args: args}
 	case *QuestionExpr:
 		return &QuestionExpr{Operand: cloneExpr(x.Operand), Pos: x.Pos}
 	default:

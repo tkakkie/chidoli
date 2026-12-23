@@ -1,17 +1,41 @@
 package interp
 
+type ImportDecl struct {
+	Name string
+	Pos  Pos
+}
+
+type Module struct {
+	Name string // "" for the main module; the import name for others (23.1)
+	Path string // path as given (23.1)
+	Src  []byte // raw bytes of the file (23.14)
+	Prog *Program
+
+	imports   map[string]*Module
+	structs   map[string]*StructDecl
+	unions    map[string]*UnionDecl
+	distincts map[string]*DistinctDecl
+	funcs     map[string]*FnDecl
+	externs   map[string]*ExternDecl
+	globals   map[string]*LetDecl
+}
+
 type Program struct {
+	Imports   []ImportDecl
 	Funcs     []*FnDecl
 	Structs   []*StructDecl
 	Unions    []*UnionDecl
 	Distincts []*DistinctDecl
 	Externs   []*ExternDecl
 	Globals   []*LetDecl
+	Modules   []*Module
 }
 
 type FnDecl struct {
 	Name       string
 	Pos        Pos
+	File       string
+	Mod        *Module
 	TypeParams []string
 	TokenCount int
 	Params     []Param
@@ -49,6 +73,7 @@ type Param struct {
 type StructDecl struct {
 	Name       string
 	Pos        Pos
+	Mod        *Module
 	TypeParams []string
 	TokenCount int
 	Fields     []FieldDecl
@@ -64,6 +89,7 @@ type FieldDecl struct {
 type UnionDecl struct {
 	Name       string
 	Pos        Pos
+	Mod        *Module
 	TypeParams []string
 	TokenCount int
 	Cases      []CaseDecl
@@ -80,6 +106,7 @@ type CaseDecl struct {
 type DistinctDecl struct {
 	Name     string
 	Pos      Pos
+	Mod      *Module
 	Base     TypeExpr
 	Resolved *Type
 }
@@ -89,6 +116,7 @@ type ExternDecl struct {
 	CName      string
 	Name       string
 	Pos        Pos
+	Mod        *Module
 	Params     []Param
 	RetType    TypeExpr
 	ParamTypes []*Type
@@ -98,6 +126,7 @@ type ExternDecl struct {
 type TypeExpr interface{ typeExprNode() }
 
 type NamedTypeExpr struct {
+	Module   string
 	Name     string
 	TypeArgs []TypeExpr
 	Pos      Pos
@@ -163,6 +192,7 @@ type Block struct{ Stmts []Stmt }
 type LetDecl struct {
 	Name         string
 	Pos          Pos
+	Mod          *Module
 	IsVar        bool
 	Type         TypeExpr
 	Init         Expr
@@ -219,6 +249,7 @@ type MatchStmt struct {
 // MatchArm is one arm. Union is empty for Some, None, Ok and Err. Binding is
 // the payload name, empty if there is none.
 type MatchArm struct {
+	Module     string
 	Union      string
 	Case       string
 	CasePos    Pos
@@ -279,9 +310,10 @@ type StringLitExpr struct {
 	Typ *Type
 }
 type IdentExpr struct {
-	Name string
-	Pos  Pos
-	Typ  *Type
+	Module string
+	Name   string
+	Pos    Pos
+	Typ    *Type
 	// Slot indexes frame.scalars when IsScalar is true, frame.locals
 	// otherwise (or evaluator.globals when IsGlobal is true).
 	Slot     int
@@ -381,6 +413,7 @@ const (
 )
 
 type CallExpr struct {
+	Module    string
 	Name      string
 	NamePos   Pos
 	Args      []Expr
@@ -393,6 +426,7 @@ type CallExpr struct {
 	ConvType  *Type
 }
 type StructLitExpr struct {
+	Module string
 	Name   string
 	Pos    Pos
 	Fields []FieldInit
@@ -413,6 +447,7 @@ type ArrayLitExpr struct {
 // `Shape.Nothing`, or, with Union empty, `Some(x)`, `None`, `Ok(x)` and
 // `Err(x)` (5.14).
 type CaseValueExpr struct {
+	Module  string
 	Union   string
 	Case    string
 	Pos     Pos
