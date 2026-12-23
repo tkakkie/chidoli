@@ -164,6 +164,9 @@ var helpDueEntries = map[string]bool{
 	// E4005: field for a value whose type is a type parameter (24.10)
 	"v0.0.6/24/body_field_e4005.chi": true,
 
+	// E5009: a mut argument that overlaps a place given away; the anchor is the mut (13.5)
+	"v0.0.6/26/move_overlap_mut_and_move_e5009.chi": true,
+
 	// E4020: view or managed parameter without a mode (v0.0.5 extern is handled by rule)
 	"05/type_pos_param_pool_no_mode.chi":        true,
 	"05/type_pos_param_pool_struct_no_mode.chi": true,
@@ -171,8 +174,7 @@ var helpDueEntries = map[string]bool{
 	"v0.0.6/05/type_pos_extern_param_slice.chi": true,
 	"v0.0.6/05/type_pos_extern_param_str.chi":   true,
 	// E4020: struct without a mode in an external function (27.7)
-	"v0.0.6/05/type_pos_extern_param_struct.chi":          true,
-	"v0.0.6/17/no_primitive_type_still_checked.chi:12:26": true,
+	"v0.0.6/05/type_pos_extern_param_struct.chi": true,
 	// E4020: str as result of a function
 	"05/type_pos_return_str.chi":               true,
 	"v0.0.6/05/type_pos_extern_result_str.chi": true,
@@ -198,7 +200,7 @@ var helpDueEntries = map[string]bool{
 	"v0.0.6/24/body_zeroed_option_e4020.chi":           true,
 	"v0.0.6/24/body_zeroed_pair_e4020.chi":             true,
 	// E4020: map key type that cannot be one (25.7)
-	"v0.0.6/24/map_key_type_param_e4020.chi": true,
+	"v0.0.6/25/map_key_type_param_e4020.chi": true,
 	"v0.0.6/26/resource_map_key_e4020.chi":   true,
 	// E4020: resource alone as result of an external function (27.7)
 	"v0.0.6/27/extern_result_resource_e4020.chi": true,
@@ -398,13 +400,13 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/05/type_pos_extern_param_union.chi":              true,
 	"v0.0.6/05/type_pos_extern_result_distinct.chi":          true,
 	"v0.0.6/05/type_pos_extern_result_option.chi":            true,
+	"v0.0.6/17/no_primitive_type_still_checked.chi:12:26":    true,
 	"v0.0.6/17/no_primitive_type_still_checked.chi:14:28":    true,
 	"v0.0.6/17/no_type_as_base_type_still_checked.chi:16:26": true,
 	"v0.0.6/17/no_type_as_base_type_still_checked.chi:18:28": true,
 	"v0.0.6/24/call_settle_list_e4020.chi":                   true,
 	"v0.0.6/24/call_settle_mut_slice_e4020.chi":              true,
 	"v0.0.6/24/call_settle_slice_e4020.chi":                  true,
-	"v0.0.6/24/call_settle_str_e4020.chi":                    true,
 	"v0.0.6/24/type_arg_arena_e4020.chi":                     true,
 	"v0.0.6/24/type_arg_list_e4020.chi":                      true,
 	"v0.0.6/24/type_arg_map_e4020.chi":                       true,
@@ -415,7 +417,6 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/26/move_param_option_value_e4020.chi":            true,
 	"v0.0.6/26/resource_field_e4020.chi":                     true,
 	"v0.0.6/26/resource_generic_fn_param_e4020.chi":          true,
-	"v0.0.6/26/resource_global_let_e4020.chi":                true,
 	"v0.0.6/26/resource_handle_e4020.chi":                    true,
 	"v0.0.6/26/resource_list_e4020.chi":                      true,
 	"v0.0.6/26/resource_mut_option_e4020.chi":                true,
@@ -464,15 +465,14 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/26/resource_uninit_let_option_e4022.chi": true,
 	"v0.0.6/26/resource_uninit_var_e4022.chi":        true,
 
-	// E4020 (17.2): of a doubtful name only that it is no primitive type is known, so no row matches
+	// E4020 (17.2): of a doubtful name it is known only that it is no primitive type, so no row matches
 	"v0.0.6/17/doubtful_resource_in_external_function.chi:15:28": true,
 	"v0.0.6/17/doubtful_resource_in_external_function.chi:17:30": true,
 
 	// E5009 (13.5, 26.4): help left unchecked until inbox/questions/0016-help-line-move-overlap-e5009.md
 	// is answered; 26.4 says "`move x` counts as a `mut` argument in 8.7", while 13.5 names
 	// "A `mut` argument that overlaps another place" and 26.8 has no row for E5009.
-	"v0.0.6/26/move_overlap_before_e5009.chi":       true,
-	"v0.0.6/26/move_overlap_mut_and_move_e5009.chi": true,
+	"v0.0.6/26/move_overlap_before_e5009.chi": true,
 
 	// E4024: pattern errors other than missing union name
 	"07/match_e4024_not_checked_for_payload_name_e4024.chi": true,
@@ -569,37 +569,41 @@ func containsWord(src []byte, word string) bool {
 	return false
 }
 
-// hasGenericFn reports whether src contains a generic function declaration
-// ("fn <name>[").
+// skipSpace returns the first position in src from i on that is not in white
+// space or a comment, since a line can go on after fn and after the name (2.12).
+func skipSpace(src []byte, i int) int {
+	for i < len(src) {
+		switch {
+		case src[i] == ' ' || src[i] == '\t' || src[i] == '\r' || src[i] == '\n':
+			i++
+		case bytes.HasPrefix(src[i:], []byte("//")):
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// hasGenericFn reports whether src contains a generic function declaration:
+// fn, a name and "[", with white space or comments between them.
 func hasGenericFn(src []byte) bool {
-	kw := []byte("fn")
-	for off := 0; off < len(src); {
-		i := bytes.Index(src[off:], kw)
-		if i < 0 {
-			return false
+	for i := 0; i+2 <= len(src); i++ {
+		if string(src[i:i+2]) != "fn" || i > 0 && isIdentByte(src[i-1]) {
+			continue
 		}
-		pos := off + i
-		beforeOK := pos == 0 || !isIdentByte(src[pos-1])
-		j := pos + len(kw)
-		afterOK := j < len(src) && (src[j] == ' ' || src[j] == '\t')
-		if beforeOK && afterOK {
-			for j < len(src) && (src[j] == ' ' || src[j] == '\t') {
-				j++
-			}
-			identStart := j
-			for j < len(src) && isIdentByte(src[j]) {
-				j++
-			}
-			if j > identStart {
-				for j < len(src) && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r' || src[j] == '\n') {
-					j++
-				}
-				if j < len(src) && src[j] == '[' {
-					return true
-				}
+		name := skipSpace(src, i+2)
+		end := name
+		for end < len(src) && isIdentByte(src[end]) {
+			end++
+		}
+		if name > i+2 && end > name {
+			if j := skipSpace(src, end); j < len(src) && src[j] == '[' {
+				return true
 			}
 		}
-		off = pos + 1
 	}
 	return false
 }
@@ -671,6 +675,11 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	}
 	if src == nil {
+		return helpUnclassified
+	}
+	// With modules, the error or a declaration that decides can be in another
+	// file, so the text of this one shows nothing: such programs need an entry.
+	if versionOf(relPath) != "v0.0.5" && containsWord(src, "import") {
 		return helpUnclassified
 	}
 	lineText, rest, ok := lineTextAt(src, want.line, want.column)
@@ -1006,6 +1015,10 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"soa_newline_e4001", "fn main() {\n    let a: soa\n        [2]P = b\n}\n", expectedError{code: "E4001", line: 3, column: 16}, helpUnclassified},
 		{"soa_newline_e4020", "fn main() {\n    let a: Option[soa\n        []Tile] = None\n}\n", expectedError{code: "E4020", line: 2, column: 19}, helpUnclassified},
 		{"generic_print_e4001", "fn show[T](a: T) {\n    print(a)\n}\n", expectedError{code: "E4001", line: 2, column: 11}, helpUnclassified},
+		{"generic_fn_continued_e4005", "fn\n    // The name follows.\n    get_x\n    [T](a: T) {\n    let v = a.x\n}\n", expectedError{code: "E4005", line: 5, column: 15}, helpUnclassified},
+		{"not_generic_e4005", "fn get_x(a: P) {\n    let v = a.x[0]\n}\n", expectedError{code: "E4005", line: 2, column: 15}, helpNotDue},
+		{"import_e4005", "import level\n\nfn main() {\n    let n = level.start().len\n}\n", expectedError{code: "E4005", line: 4, column: 27}, helpUnclassified},
+		{"import_uninit_e4022", "import level\n\nfn f() {\n    var file: level.File\n}\n", expectedError{code: "E4022", line: 4, column: 9}, helpUnclassified},
 		{"generic_eq_e4002", "fn same[T](a: T, b: T) -> bool {\n    return a == b\n}\n", expectedError{code: "E4002", line: 2, column: 14}, helpUnclassified},
 		{"generic_field_e4005", "fn get_x[T](a: T) {\n    let v = a.x\n}\n", expectedError{code: "E4005", line: 2, column: 15}, helpUnclassified},
 		{"map_len_e4005", "fn f(m: ref Map[u8, i64]) {\n    let n = m.len\n}\n", expectedError{code: "E4005", line: 2, column: 15}, helpUnclassified},
@@ -1171,7 +1184,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"type_param_zeroed_e4020", "24/body_zeroed_array_e4020.chi", 0},
 		{"type_param_alloc_zeroed_e4020", "24/body_alloc_zeroed_type_param_e4020.chi", 0},
 		// 25.7
-		{"map_key_type_param_e4020", "24/map_key_type_param_e4020.chi", 0},
+		{"map_key_type_param_e4020", "25/map_key_type_param_e4020.chi", 0},
 		// 26.8
 		{"move_missing_arg_e4021", "26/move_param_with_mut_arg_e4021.chi", 0},
 		{"move_extra_arg_e4021", "26/move_arg_for_ref_param_e4021.chi", 0},
@@ -1189,7 +1202,8 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"extern_mut_bool_e4020", "27/extern_mut_bool_e4020.chi", 0},
 		{"extern_ref_list_e4020", "27/extern_ref_list_e4020.chi", 0},
 		// Multi-error program: due diagnostic tied to single entry
-		{"multi_error_extern_non_primitive", "17/no_primitive_type_still_checked.chi", 2},
+		{"multi_error_soa_non_struct", "17/doubtful_soa_column_array_e4020.chi", 0},
+		{"mut_overlaps_move_e5009", "26/move_overlap_mut_and_move_e5009.chi", 0},
 	}
 
 	buildStderr := func(baseName string, hdr testHeader, skipHelpIdx int) string {

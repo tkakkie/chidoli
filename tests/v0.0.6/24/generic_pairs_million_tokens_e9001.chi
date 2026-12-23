@@ -313,3 +313,5 @@ fn main() {
     let b: u8 = 0
     s1(b)
 }
+
+// The uses have 1,000,001 tokens, one more than the limit.

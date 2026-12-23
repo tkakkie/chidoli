@@ -54,3 +54,5 @@ fn main() {
     let start = ElevenBytes{n: 0}
     f1(start)
 }
+
+// The longest use, last[...], has 4,097 bytes, one more than the limit.

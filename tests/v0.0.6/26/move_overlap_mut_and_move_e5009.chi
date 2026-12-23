@@ -1,4 +1,4 @@
-// rule: 26.4, 8.7
+// rule: 26.4, 8.7, 13.3
 // expect: compile-error E5009 line 13 column 19
 resource File
 
@@ -10,7 +10,7 @@ fn take_mut_move(a: mut File, b: move File) {
 
 fn work(file: move File) {
     var own = move file
-    take_mut_move(mut own, move own)
+    take_mut_move(mut own, move own) // Both words are E5009; the first is reported.
 }
 
 fn main() {}

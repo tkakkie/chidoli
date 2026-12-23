@@ -4173,3 +4173,5 @@ fn main() {
     use_cells(a)
     use_cells(b)
 }
+
+// The calls with u8 have 262,144 columns, exactly the limit; the first type of the call with u16 exceeds it.

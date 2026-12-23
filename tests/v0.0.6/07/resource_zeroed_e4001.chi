@@ -1,4 +1,4 @@
-// rule: 26.3, 10.2
+// rule: 7.2, 26.1
 // expect: compile-error E4001 line 6 column 19
 resource File
 

@@ -1,4 +1,4 @@
-// rule: 24.2, 25.1
+// rule: 25.1, 24.2
 // expect: compile-error E4020 line 3 column 20
 fn f[K](m: ref Map[K, i64]) {}
 
