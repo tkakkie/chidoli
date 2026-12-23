@@ -14,6 +14,12 @@ A program of v0.0.5 that v0.0.6 changes or removes leaves
 `compiler/conformance.txt` when the compiler follows the new rule; the formatter
 tests then leave it out too.
 
+When a program of an older version has an identical twin in the current version
+that is also run, the corpus suites run it once unless the checks depend on the
+version (external-function records, where the interpreter takes
+`--record-version`, or version-specific help or copy-size rules); otherwise the
+implementations take no version flag and behave the same.
+
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
 
@@ -29,6 +35,9 @@ of its own: a temporary directory made for the test run and removed after it. So
 stored build results (rule 12.9) never come from or go into the user's own
 directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
+
+Programs identical to a run twin in the current version are run once, so `-run`
+for one of them needs its path in the current version (for example `v0.0.6/...`).
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
   `tests/v0.0.5/16/` and `tests/v0.0.6/16/`), runner unit
