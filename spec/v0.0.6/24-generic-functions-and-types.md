@@ -137,7 +137,7 @@ Limits are checked where they are settled:
   **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
 - A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
   column array type, for both, is the first of these in the order of the program: every `soa` that names it without a type parameter, also in a generic declaration, whether that has uses or not; and the origin of every use that gives it by putting a type for a
-  type parameter in a column array type. Several at one place are in the order in which they are written in full, compared by bytes: `soa [4]level.Cell[i32]`, with the length and `T` written as a use is for the limit above.
+  type parameter in a column array type. Several at one place are in the order in which they are written in full, compared by bytes: `soa [4]level.Cell[i32]`, with the length, and with `T` written in the way in which the limit above writes a use.
 
 Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then the one whose origin comes first, at one origin E9001 before E4012 before E4019; then the column limit.
 
