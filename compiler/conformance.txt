@@ -5292,6 +5292,7 @@ v0.0.6/24/layout_differs_by_type_arg_run.chi
 v0.0.6/24/layout_union_by_type_arg_r0503.chi
 v0.0.6/24/limit_call_tokens_arg_inner_e9001.chi
 v0.0.6/24/limit_call_tokens_arg_outer_e9001.chi
+v0.0.6/24/limit_call_tokens_counted_later_e9001.chi
 v0.0.6/24/limit_call_tokens_exact_valid.chi
 v0.0.6/24/limit_call_tokens_over_e9001.chi
 v0.0.6/24/limit_call_tokens_repeat_valid.chi
@@ -5323,6 +5324,8 @@ v0.0.6/24/limit_size_use_two_fns_e4012.chi
 v0.0.6/24/limit_size_use_written_type_origin_e4012.chi
 v0.0.6/24/limit_size_written_type_no_use_e4012.chi
 v0.0.6/24/limit_size_zero_array_result_e4012.chi
+v0.0.6/24/limit_type_params_struct_e9001.chi
+v0.0.6/24/limit_type_params_union_e9001.chi
 v0.0.6/24/limit_use_name_bytes_e9001.chi
 v0.0.6/24/limit_use_name_bytes_exact_valid.chi
 v0.0.6/24/limit_use_tokens_second_origin_e9001.chi

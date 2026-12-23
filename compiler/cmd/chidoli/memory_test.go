@@ -72,6 +72,20 @@ func TestColumnLimitPeakMemory(t *testing.T) {
 	checkPeakMemory(t, cmd.ProcessState, 128)
 }
 
+// 12.6 and 24.6. Many calls share one wide list of type arguments.
+func TestWideGenericCallsPeakMemory(t *testing.T) {
+	names := make([]string, 64)
+	for i := range names {
+		names[i] = fmt.Sprintf("A%d", i)
+	}
+	params := strings.Join(names, ", ")
+	source := "struct Big[" + params + "] {\n    n: u8\n}\n\n" +
+		"fn f[" + params + "](x: ref Big[" + params + "]) {}\n\n" +
+		"fn g[T](x: ref Big[" + strings.Repeat("T, ", 63) + "T]) {\n" +
+		strings.Repeat("    f(x)\n", 249_600) + "}\n\nfn main() {}\n"
+	checkBuildPeakMemory(t, source, 700)
+}
+
 // 12.6 and 21.2. A small source names exactly 262,144 columns.
 // Long field names make buffering all C typedefs and assertions exceed the bound.
 func TestColumnBuildPeakMemory(t *testing.T) {
