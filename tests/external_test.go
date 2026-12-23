@@ -71,16 +71,21 @@ func (r testRunner) recordRun(workDir, source string, extra ...string) execResul
 	return r.execCmd(workDir, r.bin, append(args, extra...)...)
 }
 
-// recordLineRe matches the lines that 18.2 writes after the first two. Every
-// call of a conformance test returns (15.3), so no line lacks its end.
-var recordLineRe = func() *regexp.Regexp {
+// recordLineRe matches the lines that 18.2 of v0.0.5 writes after the first two,
+// and recordLineV006Re those of v0.0.6 (18.2, 27.4). Every call of a conformance
+// test returns (15.3), so no line lacks its end.
+var recordLineRe, recordLineV006Re = func() (*regexp.Regexp, *regexp.Regexp) {
 	const integer = `(?:0|-?[1-9][0-9]*)`
 	const value = `(?:` + integer + `|true|false|nan|0x[0-9a-f]{8}|0x[0-9a-f]{16})`
-	return regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + value + `)* =(?: ` + value + `)?)$`)
+	const extValue = `(?:` + value + `|x(?:[0-9a-f]{2})*|#[1-9][0-9]*|none)`
+	v5 := regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + value + `)* =(?: ` + value + `)?)$`)
+	v6 := regexp.MustCompile(`^(?:clock ` + integer + `|call [A-Za-z_][A-Za-z0-9_]{0,254}(?: ` + extValue + `)* =(?: ` + extValue + `)*)$`)
+	return v5, v6
 }()
 
-// recordValuesFit reports whether every value of a line that matches recordLineRe is
-// one that 18.2 writes: after clock an i64, otherwise an integer of some type, and
+// recordValuesFit reports whether every value of a line that matches recordLineRe
+// or recordLineV006Re is one that 18.2 (or 27.4) writes: after clock an i64,
+// otherwise an integer of some type, a resource number from 1 to 2^63 - 1, and
 // no bits of a NaN.
 func recordValuesFit(line string) bool {
 	parts := strings.Fields(line)
@@ -99,6 +104,11 @@ func recordValuesFit(line string) bool {
 				value = float64(math.Float32frombits(uint32(bits)))
 			}
 			if math.IsNaN(value) {
+				return false
+			}
+		} else if digits, ok := strings.CutPrefix(part, "#"); ok {
+			n, err := strconv.ParseInt(digits, 10, 64)
+			if err != nil || n < 1 {
 				return false
 			}
 		} else if part[0] == '-' || part[0] >= '0' && part[0] <= '9' {
@@ -175,7 +185,8 @@ func checkRecordFormFor(version, record string, source []byte) error {
 }
 
 // checkRecordFormForModules checks that the compiler wrote the record of a
-// program (in 23.3 module order) for the given record version as 18.2 and 23.14 say.
+// program (in 23.3 module order) for the given record version as 18.2, 23.14,
+// and (from v0.0.6 on) 27.4 say.
 func checkRecordFormForModules(version, record string, modules []programModule) error {
 	head := recordHeadForModules(version, modules)
 	body, ok := strings.CutPrefix(record, head)
@@ -188,8 +199,12 @@ func checkRecordFormForModules(version, record string, modules []programModule) 
 	if !strings.HasSuffix(body, "\n") {
 		return errors.New("the record ends with an incomplete line, but every call returned (18.3)")
 	}
+	lineRe := recordLineV006Re
+	if version == "v0.0.5" || version == "v0.0.4" {
+		lineRe = recordLineRe
+	}
 	for i, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
-		if !recordLineRe.MatchString(line) || !recordValuesFit(line) {
+		if !lineRe.MatchString(line) || !recordValuesFit(line) {
 			return fmt.Errorf("line %d of the record has no form of 18.2: %q", i+3, line)
 		}
 	}
@@ -592,6 +607,10 @@ func TestExternHelperProcess(t *testing.T) {
 			record = strings.TrimSuffix(record, "\n")
 		case "record_form":
 			record += "clock +1\n"
+		case "record_v006_line":
+			record = recordHeadFor(recordVersion, source) + "clock 0\ncall abs 0x4018000000000000 x00000000 = 0x3fe8000000000000 x03000000\n"
+		case "record_v006_odd_hex":
+			record = recordHeadFor(recordVersion, source) + "clock 0\ncall abs 0x4018000000000000 x0000000 = 0x3fe8000000000000 x03000000\n"
 		case "record_no_call":
 			record = recordHeadFor(recordVersion, source) + "clock 0\n"
 		case "record_version_before":
@@ -738,6 +757,8 @@ func TestRunnerExternal(t *testing.T) {
 		{"record_hash", "does not begin with", onCompiler},
 		{"record_incomplete", "incomplete line", onCompiler},
 		{"record_form", "no form of 18.2", onCompiler},
+		{"record_v006_line", "", onCompiler},
+		{"record_v006_odd_hex", "no form of 18.2", onCompiler},
 		{"record_no_call", "the record has no call line", onCompiler},
 		{"compiler_replay_stdout", "compiler with --replay", onCompiler},
 		{"compiler_replay_stops", "compiler with --replay", onCompiler},
@@ -822,6 +843,11 @@ func TestRunnerExternal(t *testing.T) {
 	env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT="}
 	r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: map[string]firstExternCall{}}
 	checkErrSubstr(t, r.runTest(t.TempDir(), cur+"/10/sample.chi", []byte(fakeCallSource), hdr), "gives no first external call")
+
+	// A test of v0.0.5 refuses a call line with v0.0.6 words (27.4) or multiple values after '='.
+	v5Env := []string{"CHIDOLI_FAKE_HELPER=extern", "CHIDOLI_FAKE_FAULT=record_v006_line", "CHIDOLI_FAKE_RECORD_VERSION=v0.0.5"}
+	v5Runner := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: v5Env, firstCalls: fakeFirstCalls}
+	checkErrSubstr(t, v5Runner.runTest(t.TempDir(), "v0.0.5/10/sample.chi", []byte(fakeCallSource), hdr), "no form of 18.2")
 }
 
 // fakeFirstCalls gives the first external call of fakeCallSource.
@@ -1024,6 +1050,11 @@ func TestRecordHelpers(t *testing.T) {
 		"call f 18446744073709551615 =\n", "call f -9223372036854775808 = -9223372036854775808\n",
 		"call f 0x7f7fffff = 0x7f800000\n", "call f 0xff7fffff = 0xff800000\n", "call f 0x7fefffffffffffff = 0x7ff0000000000000\n",
 		"call f 0xffefffffffffffff = 0xfff0000000000000\n", "call f 0x000000007fc00000 =\n",
+		// v0.0.6 words and multiple values after '=' (18.2, 27.4).
+		"call frexp 0x4018000000000000 x00000000 = 0x3fe8000000000000 x03000000\n",
+		"call f x = x\n", "call level_open x61 = #1\n", "call level_read #1 x0000 = 2 x4543\n",
+		"call f = #9223372036854775807\n", "call f = none\n", "call f = 1 2\n",
+		"call f x0123456789abcdef #1 none = #2 xff 0\n",
 	} {
 		if err := checkRecordForm(head+good, source); err != nil {
 			t.Errorf("checkRecordForm refused %q: %v", good, err)
@@ -1031,15 +1062,39 @@ func TestRecordHelpers(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"clock 0", "\n", "clock\n", "clock 00\n", "clock -0\n", "clock +1\n", "clock true\n", "clock 0 \n", "clock  0\n", "clock 0\r\n",
-		"call f\n", "call f = \n", "call f = 1 2\n", "call f 1= 1\n", "call f 01 =\n", "call 1f =\n", "call f\t1 =\n",
+		"call f\n", "call f = \n", "call f 1= 1\n", "call f 01 =\n", "call 1f =\n", "call f\t1 =\n",
 		"call f 0x0 =\n", "call f 0xABCDEF01 =\n", "call f = -nan\n", "call " + longest + "a =\n", "other\n",
 		"clock 9223372036854775808\n", "clock -9223372036854775809\n", "clock 18446744073709551615\n",
 		"call f = 18446744073709551616\n", "call f 18446744073709551616 =\n", "call f = -9223372036854775809\n", "call f -9223372036854775809 =\n",
 		"call f = 0x7f800001\n", "call f = 0x7fc00000\n", "call f 0x7fffffff =\n", "call f = 0xff800001\n", "call f = 0xffffffff\n",
 		"call f = 0x7ff0000000000001\n", "call f = 0x7ff8000000000000\n", "call f 0x7fffffffffffffff =\n", "call f = 0xfff0000000000001\n", "call f = 0xffffffffffffffff\n",
+		// Nearest wrong neighbors for v0.0.6 words (27.4).
+		"call f x0 =\n", "call f = x0\n", "call f x000 =\n", "call f xAB =\n", "call f = xAB\n",
+		"call frexp 0x4018000000000000 x0000000 = 0x3fe8000000000000 x03000000\n",
+		"call f #0 =\n", "call f = #0\n", "call f #01 =\n", "call f = #01\n",
+		"call f #9223372036854775808 =\n", "call f = #9223372036854775808\n",
+		"call f # =\n", "call f #-1 =\n", "call f None =\n", "call f = None\n",
 	} {
 		if err := checkRecordForm(head+bad, source); err == nil {
 			t.Errorf("checkRecordForm accepted %q", bad)
+		}
+	}
+	// v0.0.5 records refuse v0.0.6 words (27.4) and multiple values after '='.
+	headV5 := recordHeadFor("v0.0.5", source)
+	for _, good := range []string{
+		"", "clock 0\n", "call f =\n", "call f 1 = 2\n",
+	} {
+		if err := checkRecordFormFor("v0.0.5", headV5+good, source); err != nil {
+			t.Errorf("checkRecordFormFor(v0.0.5) refused %q: %v", good, err)
+		}
+	}
+	for _, bad := range []string{
+		"call f = 1 2\n", "call f x =\n", "call f x00 =\n", "call f = x00\n",
+		"call f #1 =\n", "call f = #1\n", "call f none =\n", "call f = none\n",
+		"call frexp 0x4018000000000000 x00000000 = 0x3fe8000000000000 x03000000\n",
+	} {
+		if err := checkRecordFormFor("v0.0.5", headV5+bad, source); err == nil {
+			t.Errorf("checkRecordFormFor(v0.0.5) accepted %q", bad)
 		}
 	}
 	if err := checkRecordForm(head, []byte("fn main() { }\n")); err == nil {
