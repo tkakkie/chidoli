@@ -594,20 +594,6 @@ func (s replaySuite) check(t *testing.T, err error) {
 	t.Fatal(err)
 }
 
-func setupInterpReplay(t *testing.T) replaySuite {
-	t.Helper()
-	runner := setupCLITest(t, implConfig{
-		name: "interpreter", kind: implInterp,
-		cmdDir: "../interp/cmd/interp", binName: "interp",
-	})
-	return replaySuite{
-		runner:        runner,
-		impl:          replayer{name: "interpreter", bin: runner.bin},
-		listed:        true,
-		recordVersion: currentVersion(),
-	}
-}
-
 // setupCompilerReplay skips the test if the compiler is not there, or if it lists
 // no test of section 18 and CHIDOLI_ALL=1 is not set.
 func setupCompilerReplay(t *testing.T) replaySuite {
@@ -647,7 +633,23 @@ func setupCompilerReplay(t *testing.T) replaySuite {
 }
 
 func TestInterpReplay(t *testing.T) {
-	runReplaySuite(t, setupInterpReplay(t))
+	runner := setupCLITest(t, implConfig{
+		name: "interpreter", kind: implInterp,
+		cmdDir: "../interp/cmd/interp", binName: "interp",
+	})
+	for _, v := range suiteVersions {
+		v := v
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+			impl := testRunner{interp: runner.bin}.replayersFor(v)[1]
+			runReplaySuite(t, replaySuite{
+				runner:        runner,
+				impl:          impl,
+				listed:        true,
+				recordVersion: v,
+			})
+		})
+	}
 }
 
 func TestCompilerReplay(t *testing.T) {
@@ -747,29 +749,53 @@ func refusedRecords(version string, p *replayProgram) map[string]string {
 		"wrong_line_is_first":   head + "other\n" + body,
 		"wrong_line_is_between": head + p.body(0, 2) + "\n" + p.body(2, len(p.calls)),
 	}
-	for _, line := range []string{
+	lines := []string{
 		"", " ", "clock", "clock ", "clock 0 0", "clock  0", " clock 0", "clock 0 ", "clock\t0", "clock 0\r", "Clock 0", "clocks 0", "clock =", "clock = 0",
-		"call", "call =", "call abs", "call abs -3", "call abs -3 3", "call abs -3 = 3 3", "call abs -3 = = 3", "call abs -3 = 3 =",
+		"call", "call =", "call abs", "call abs -3", "call abs -3 3", "call abs -3 = = 3", "call abs -3 = 3 =",
 		"call abs -3 = ", "call abs -3  = 3", "call abs  -3 = 3", "call abs -3 =  3", "call abs -3 = 3 ", "call abs -3= 3", "call abs -3 =3",
+		"call abs -3 = 3  3", "call abs -3 = 3 x0", "call abs -3 = 3 #0",
 		"call  abs -3 = 3", "call \"abs\" -3 = 3", "call 2abs -3 = 3", "call a-b -3 = 3", "call \xc3\xa4 -3 = 3", "call " + strings.Repeat("a", 256) + " -3 = 3",
 		"call abs -03 = 3", "call abs 00 = 3", "call abs -0 = 3", "call abs +3 = 3", "call abs - = 3", "call abs 3.0 = 3", "call abs 1e3 = 3", "call abs 1_0 = 3",
 		"clock 18446744073709551616", "clock -9223372036854775809", "clock 100000000000000000000000000000",
-		"clock True", "clock TRUE", "clock NaN", "clock -nan", "clock inf", "clock none",
+		"clock True", "clock TRUE", "clock NaN", "clock -nan", "clock inf",
+		"clock None", "clock NONE",
+		"clock #", "clock #0", "clock #01", "clock #-1", "clock #+1", "clock #9223372036854775808",
+		"clock x0", "clock x000", "clock x0A", "clock x0g", "clock X", "clock X00",
 		"clock 0x0", "clock 0x0000000", "clock 0x000000000", "clock 0x000000000000000", "clock 0x00000000000000000", "clock 0X00000000", "clock 0x3F800000", "clock -0x00000000", "clock 00000000",
 		"clock 0x7fc00000", "clock 0x7f800001", "clock 0xffffffff", "clock 0x7ff8000000000000", "clock 0x7ff0000000000001", "clock 0xffffffffffffffff",
 		"other", "# text", "stop R0601",
-	} {
+	}
+	if version == "v0.0.5" {
+		// 18.4, 27.4: v0.0.6 accepts multiple values after `=` and none / #n / x...; v0.0.5 refuses them.
+		lines = append(lines,
+			"call abs -3 = 3 3", "clock none", "clock #1", "clock x", "clock x00",
+			"call abs -3 = none", "call abs -3 = #1", "call abs -3 = x", "call abs -3 = x01ab",
+			"call abs #1 = 3 x00",
+		)
+	}
+	for _, line := range lines {
 		refused[fmt.Sprintf("line/%q", line)] = head + body + line + "\n"
 	}
 	return refused
 }
 
-// acceptedLines have a form of 18.4, but fit no call of fitProgram: the program
-// runs, and they are left when main returns.
-var acceptedLines = []string{
-	"clock 18446744073709551615", "clock -9223372036854775808", "clock true", "clock nan",
-	"clock 0x7f800000", "clock 0xff800000", "clock 0x7ff0000000000000", "clock 0xfff0000000000000", "clock 0x7f7fffff",
-	"call main -3 = 3", "call __x =", "call chd_x =", "call X9 0 = 0", "call f" + strings.Repeat(" 0", 200) + " =",
+// acceptedLinesFor gives lines that have a form of 18.4 (and 27.4 for v0.0.6)
+// for version, but fit no call of fitProgram: the program runs, and they are
+// left when main returns.
+func acceptedLinesFor(version string) []string {
+	lines := []string{
+		"clock 18446744073709551615", "clock -9223372036854775808", "clock true", "clock nan",
+		"clock 0x7f800000", "clock 0xff800000", "clock 0x7ff0000000000000", "clock 0xfff0000000000000", "clock 0x7f7fffff",
+		"call main -3 = 3", "call __x =", "call chd_x =", "call X9 0 = 0", "call f" + strings.Repeat(" 0", 200) + " =",
+	}
+	if version != "v0.0.5" {
+		lines = append(lines,
+			"clock none", "clock #1", "clock #9223372036854775807", "clock x", "clock x00", "clock x0123456789abcdef",
+			"call abs -3 = 3 3", "call f none #1 x x00 = none #1 x x0123456789abcdef 3",
+			"call f = x"+strings.Repeat("00", 200),
+		)
+	}
+	return lines
 }
 
 func checkRefusal(r testRunner, res execResult) error {
@@ -794,9 +820,40 @@ func checkRefusedRecords(t *testing.T, s replaySuite) {
 	}
 	t.Run("accepted_forms", func(t *testing.T) {
 		t.Parallel()
-		body := p.whole() + strings.Join(acceptedLines, "\n") + "\n"
+		body := p.whole() + strings.Join(acceptedLinesFor(s.recordVersion), "\n") + "\n"
 		s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, recordHeadFor(s.recordVersion, []byte(p.source))+body, p.stdout, "R0602 "+p.mainPlace))
 	})
+	if s.recordVersion != "v0.0.5" {
+		// Lines accepted by the v0.0.6 check (18.4, 27.4) that do not fit the call stop with R0601.
+		misfits := []struct {
+			call int
+			line string
+		}{
+			{0, "call abs -3 = 3 3"},
+			{0, "call abs -3 = none"},
+			{0, "call abs -3 = #1"},
+			{0, "call abs -3 = x"},
+			{0, "call abs -3 = x00"},
+			{1, "clock none"},
+			{1, "clock #1"},
+			{1, "clock x"},
+			{1, "clock x00"},
+			{2, "call srand 7 = none"},
+			{2, "call srand 7 = #1"},
+			{2, "call srand 7 = x"},
+			{2, "call srand 7 = 1 2"},
+		}
+		head := recordHeadFor(s.recordVersion, []byte(p.source))
+		for _, tc := range misfits {
+			tc := tc
+			c := p.calls[tc.call]
+			body := p.body(0, tc.call) + tc.line + "\n" + p.body(tc.call+1, len(p.calls))
+			t.Run(fmt.Sprintf("accepted_misfit_%d_%s", tc.call, strings.ReplaceAll(tc.line, " ", "_")), func(t *testing.T) {
+				t.Parallel()
+				s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, head+body, c.before, "R0601 "+c.place))
+			})
+		}
+	}
 
 	// 18.1: what the path of --replay must be, found without opening the file.
 	paths := map[string]func(path string) error{
@@ -1047,7 +1104,7 @@ func TestReplayPrograms(t *testing.T) {
 		}
 	}
 	p := fitProgram()
-	if err := checkRecordForm(recordHead([]byte(p.source))+p.whole()+strings.Join(acceptedLines, "\n")+"\n", []byte(p.source)); err == nil {
+	if err := checkRecordForm(recordHead([]byte(p.source))+p.whole()+strings.Join(acceptedLinesFor(currentVersion()), "\n")+"\n", []byte(p.source)); err == nil {
 		t.Error("checkRecordForm accepts clock lines that no call writes")
 	}
 }

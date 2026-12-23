@@ -29,6 +29,10 @@ const (
 	maxCallLine = 4096
 )
 
+func validRecordVersion(version string) bool {
+	return version == "v0.0.5" || version == "v0.0.6"
+}
+
 func recordPrefix(version string) string {
 	return "chidoli-record " + version + "\nprogram "
 }
@@ -65,7 +69,7 @@ func OpenRecord(path string, src []byte) (*Record, error) {
 // OpenRecordVersion is like OpenRecord, but checks that the first line of the
 // record names version instead of DefaultRecordVersion.
 func OpenRecordVersion(path string, src []byte, version string) (*Record, error) {
-	if version == "" || strings.ContainsAny(version, " \t\r\n") {
+	if !validRecordVersion(version) {
 		return nil, fmt.Errorf("invalid record version %q", version)
 	}
 	// 18.1: a regular file, found without opening the file.
@@ -168,6 +172,10 @@ func checkRecord(r io.Reader) (hash string, err error) {
 // and returns its hash. It keeps one part of one line at a time, so its memory
 // does not grow with the record or with a line of it (12.6).
 func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
+	if !validRecordVersion(version) {
+		return "", fmt.Errorf("invalid record version %q", version)
+	}
+	v6 := version == "v0.0.6"
 	prefix := recordPrefix(version)
 	in := bufio.NewReaderSize(r, 1<<16)
 	head := make([]byte, len(prefix)+hashDigits+1)
@@ -181,6 +189,8 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 	}
 	state, line := lineStart, 3
 	part := make([]byte, 0, maxName+1)
+	partLen := 0
+	xHex, xHexOdd := false, false
 	for {
 		c, err := in.ReadByte()
 		if err == io.EOF {
@@ -191,14 +201,27 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 			return "", err
 		}
 		if c != ' ' && c != '\n' {
-			// One byte more than maxName is enough to see that it is too long.
+			if partLen == 0 {
+				xHex = c == 'x'
+				xHexOdd = false
+			} else if xHex {
+				if isLowerHex(c) {
+					xHexOdd = !xHexOdd
+				} else {
+					xHex = false
+				}
+			}
+			partLen++
+			// One byte more than maxName is enough to see that a name or non-x value is too long.
 			if len(part) <= maxName {
 				part = append(part, c)
 			}
 			continue
 		}
-		state = state.next(string(part))
+		state = state.next(string(part), v6, v6 && xHex && !xHexOdd)
 		part = part[:0]
+		partLen = 0
+		xHex, xHexOdd = false, false
 		if c == '\n' {
 			if state != lineEquals && state != lineFull {
 				return "", fmt.Errorf("line %d has no form of a line of a record", line)
@@ -210,7 +233,7 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 }
 
 // next is the state after one more part.
-func (s lineState) next(part string) lineState {
+func (s lineState) next(part string, v6, isXHex bool) lineState {
 	switch s {
 	case lineStart:
 		switch part {
@@ -227,11 +250,18 @@ func (s lineState) next(part string) lineState {
 		if part == "=" {
 			return lineEquals
 		}
-		if isRecordValue(part) {
+		if isXHex || isRecordValue(part, v6) {
 			return lineArgs
 		}
-	case lineClock, lineEquals:
-		if isRecordValue(part) {
+	case lineClock:
+		if isXHex || isRecordValue(part, v6) {
+			return lineFull
+		}
+	case lineEquals:
+		if isXHex || isRecordValue(part, v6) {
+			if v6 {
+				return lineEquals
+			}
 			return lineFull
 		}
 	case lineFull, lineBad:
@@ -239,6 +269,18 @@ func (s lineState) next(part string) lineState {
 		panic(fmt.Sprintf("unexpected lineState: %d", s))
 	}
 	return lineBad
+}
+
+func isLowerHex(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f'
+}
+
+func isResourceNumber(digits string) bool {
+	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
+		return false
+	}
+	n, err := strconv.ParseInt(digits, 10, 64)
+	return err == nil && n >= 1 && strconv.FormatInt(n, 10) == digits
 }
 
 func isCName(s string) bool {
@@ -253,9 +295,18 @@ func isCName(s string) bool {
 	return true
 }
 
-// isRecordValue reports whether the table of 18.2 writes text for some type.
+// isRecordValue reports whether the table of 18.2 (or, for v0.0.6, 27.4) writes
+// text for some type. Long x... byte values are checked while streaming.
 // The smaller integer types write nothing that i64 and u64 do not.
-func isRecordValue(text string) bool {
+func isRecordValue(text string, v6 bool) bool {
+	if v6 {
+		if text == "none" {
+			return true
+		}
+		if digits, ok := strings.CutPrefix(text, "#"); ok {
+			return isResourceNumber(digits)
+		}
+	}
 	for _, typ := range []*Type{TypeI64, TypeU64, TypeBool, TypeF32, TypeF64} {
 		if _, ok := parseRecorded(typ, text); ok {
 			return true

@@ -7,8 +7,8 @@ this tree:
 
 - `tests/v0.0.5/`: the conformance suite for v0.0.5 (frozen).
 - `tests/v0.0.6/`: the conformance suite for v0.0.6 (current), carried over from
-  v0.0.5; programs that v0.0.6 makes invalid were removed or updated, and tests
-  of the new rules follow.
+  v0.0.5; programs whose expected result v0.0.6 changes were removed or updated,
+  and tests of the new rules follow.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.

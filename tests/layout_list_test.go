@@ -507,8 +507,8 @@ const orderWithChecksWant = "a.chi:2:19: copy of 8 bytes\n" +
 	"a.chi:36:14: overflow check\n"
 
 // setupLayoutSectionTest builds the compiler for layout tests that depend on
-// sections of v0.0.5 ("21" for column arrays, "22" for vectors). It skips until
-// compiler/conformance.txt lists a program below v0.0.5/<section>/ for each,
+// specific sections ("21" for column arrays, "22" for vectors). It skips until
+// compiler/conformance.txt lists a program of a <section>/ section for each,
 // unless CHIDOLI_ALL=1 is set.
 func setupLayoutSectionTest(t *testing.T, sections ...string) (testRunner, bool) {
 	t.Helper()
