@@ -47,13 +47,41 @@ func recordProgramHash(version string, src []byte) [sha256.Size]byte {
 	return sha256.Sum256([]byte(fmt.Sprintf("%x\n", sum)))
 }
 
+// RecordProgramHash computes the program hash for a record (18.2, 23.14) over
+// all modules in 23.3 order.
+func RecordProgramHash(version string, mods []*Module) [sha256.Size]byte {
+	if len(mods) == 0 {
+		return recordProgramHash(version, nil)
+	}
+	if version == "v0.0.5" {
+		return sha256.Sum256(mods[0].Src)
+	}
+	var b strings.Builder
+	for _, m := range mods {
+		sum := sha256.Sum256(m.Src)
+		fmt.Fprintf(&b, "%x", sum)
+		if m.Name != "" {
+			b.WriteByte(' ')
+			b.WriteString(m.Name)
+		}
+		b.WriteByte('\n')
+	}
+	return sha256.Sum256([]byte(b.String()))
+}
+
 // Record is a checked record (18.2) that a run reads line by line.
 type Record struct {
 	file  *os.File // the copy, which has no name any more
 	lines *bufio.Reader
-	line  int // number of the line read last
+	line  int    // number of the line read last
+	hash  string // hash recorded in line 2
 	// otherProgram: the record is from a source with another hash (18.4).
 	otherProgram bool
+}
+
+// SetProgramHash updates whether the record's hash matches sum (18.4, 23.14).
+func (rec *Record) SetProgramHash(sum [sha256.Size]byte) {
+	rec.otherProgram = rec.hash != hex.EncodeToString(sum[:])
 }
 
 // recordOpenHook, if not nil, is called with the path between the check of
@@ -143,6 +171,7 @@ func newRecord(r io.Reader, hash string, src []byte, version string) (*Record, e
 	return &Record{
 		lines:        bufio.NewReaderSize(r, maxCallLine),
 		line:         2,
+		hash:         hash,
 		otherProgram: hash != hex.EncodeToString(sum[:]),
 	}, nil
 }

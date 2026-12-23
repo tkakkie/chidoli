@@ -1,0 +1,20 @@
+// rule: 23.4
+// expect: run
+// stdout:
+// 7
+// 12
+// 30
+// end
+import score
+import other
+
+struct Box {
+    score: i64
+}
+
+fn main() {
+    let b = Box{score: score.base}
+    print(b.score)
+    print(other.use_local())
+    print(other.use_payload(other.Tag.Val(30)))
+}

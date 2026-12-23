@@ -100,23 +100,14 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		return 2
 	}
 
-	info, err := os.Stat(filePath)
-	if err != nil || info.IsDir() {
-		fmt.Fprintf(stderr, "usage error: cannot read %s\n", filePath)
-		return 2
+	ver := interp.DefaultRecordVersion
+	if hasRecordVersion {
+		ver = recordVersion
 	}
-	src, err := os.ReadFile(filePath)
-	if err != nil {
-		fmt.Fprintf(stderr, "usage error: cannot read %s: %v\n", filePath, err)
-		return 2
-	}
-
+	var rec *interp.Record
 	if replay {
-		ver := interp.DefaultRecordVersion
-		if hasRecordVersion {
-			ver = recordVersion
-		}
-		rec, err := interp.OpenRecordVersion(recordPath, src, ver)
+		var err error
+		rec, err = interp.OpenRecordVersion(recordPath, nil, ver)
 		if err != nil {
 			fmt.Fprintf(stderr, "usage error: cannot replay %q: %v\n", recordPath, err)
 			return 2
@@ -125,15 +116,18 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		opts.Replay = rec
 	}
 
-	tokens, err := interp.Lex(src)
+	prog, err := interp.LoadProgram(filePath)
 	if err != nil {
-		fmt.Fprintf(stderr, "lex error: %v\n", err)
+		var le *interp.LoadError
+		if errors.As(err, &le) && le.IsUsage {
+			fmt.Fprintf(stderr, "usage error: %s\n", le.Msg)
+			return 2
+		}
+		fmt.Fprintf(stderr, "load error: %v\n", err)
 		return 1
 	}
-	prog, err := interp.Parse(tokens)
-	if err != nil {
-		fmt.Fprintf(stderr, "parse error: %v\n", err)
-		return 1
+	if rec != nil {
+		rec.SetProgramHash(interp.RecordProgramHash(ver, prog.Modules))
 	}
 	checked, err := interp.Check(prog)
 	if err != nil {
@@ -156,9 +150,13 @@ func exitCode(stop *interp.StopError, filePath string, stderr io.Writer) int {
 	if stop.IsMemErr {
 		return 104
 	}
+	path := filePath
+	if stop.File != "" {
+		path = stop.File
+	}
 	if stop.IsExtern {
 		_, _ = fmt.Fprintf(stderr, "interp: %s:%d:%d: %s: the interpreter calls no C function\n",
-			filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+			path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 		return 2
 	}
 	if stop.IsInternal {
@@ -166,7 +164,7 @@ func exitCode(stop *interp.StopError, filePath string, stderr io.Writer) int {
 		return 3
 	}
 	_, _ = fmt.Fprintf(stderr, "stop[%s] %s:%d:%d: %s\n",
-		stop.Code, filePath, stop.Pos.Line, stop.Pos.Col, stop.Msg)
+		stop.Code, path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 	return 101
 }
 

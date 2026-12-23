@@ -1,0 +1,1 @@
+pub extern "abs" fn absolute(x: i32) -> i32

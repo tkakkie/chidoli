@@ -1,0 +1,5 @@
+// rule: 23.1, 23.13
+// expect: compile-error E2001 line 3 column 14
+import score as s
+
+fn main() {}

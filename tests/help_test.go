@@ -45,6 +45,17 @@ var helpPartialCodes = map[string]bool{
 // used instead. Grouped by trigger. Paths without a version prefix apply to
 // every version in suiteVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
+	// E2001: `import` followed by anything but a name, or a name followed by ., , or a name (23.13)
+	"v0.0.6/23/import_as_e2001/main.chi":     true,
+	"v0.0.6/23/import_comma_e2001/main.chi":  true,
+	"v0.0.6/23/import_dotted_e2001/main.chi": true,
+	"v0.0.6/23/import_string_e2001/main.chi": true,
+	// E2001: import after another declaration (23.13)
+	"v0.0.6/23/import_after_decl_e2001/main.chi": true,
+	// E2001: fn f(): T, in another module (13.5)
+	"v0.0.6/23/order_phase3_bfs_b_before_c_e2001/main.chi": true,
+	"v0.0.6/23/order_phase3_first_module_e2001/main.chi":   true,
+
 	"03/soa_type_ident_e2001.chi":                  true,
 	"03/soa_type_list_e2001.chi":                   true,
 	"03/soa_type_pool_e2001.chi":                   true,
@@ -256,6 +267,28 @@ var helpDueEntries = map[string]bool{
 // require a help line. Paths without a version prefix apply to every version in
 // suiteVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
+	// E2006: a name on the line after import; the row of 23.13 is for E2001
+	"v0.0.6/23/import_newline_name_e2006/main.chi": true,
+	// E2001: pub before something that takes none: no row (23.13)
+	"v0.0.6/23/pub_double_e2001/main.chi": true,
+	"v0.0.6/23/pub_import_e2001/main.chi": true,
+	"v0.0.6/23/pub_in_fn_e2001/main.chi":  true,
+	// E3005: a module name or a pair in the wrong role: no row (23.13)
+	"v0.0.6/23/module_name_as_value_e3005/main.chi":   true,
+	"v0.0.6/23/pair_const_as_call_e3005/main.chi":     true,
+	"v0.0.6/23/pair_fn_as_type_e3005/main.chi":        true,
+	"v0.0.6/23/pair_fn_as_value_e3005/main.chi":       true,
+	"v0.0.6/23/pair_type_as_array_len_e3005/main.chi": true,
+	// E4001: types of two modules, or a result of another type: no row
+	"v0.0.6/23/anchor_pair_wrong_result_type_e4001/main.chi":        true,
+	"v0.0.6/23/doubtful_bad_decl_other_module_e3001/main.chi:16:18": true,
+	"v0.0.6/23/same_distinct_name_mismatch_e4001/main.chi":          true,
+	// E4024: the pattern names a union, only not the right one: no row
+	"v0.0.6/23/pair_pattern_on_option_e4024/main.chi":   true,
+	"v0.0.6/23/pair_pattern_wrong_union_e4024/main.chi": true,
+	// E5008: the length of an array of another module: no row
+	"v0.0.6/23/pair_assign_len_e5008/main.chi": true,
+
 	// E4020: a map where none may stand, or a value type of a map that cannot be one: no row (25.7)
 	"v0.0.6/25/map_in_array_e4020.chi":        true,
 	"v0.0.6/25/map_in_struct_field_e4020.chi": true,

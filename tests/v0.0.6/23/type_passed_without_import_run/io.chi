@@ -1,0 +1,16 @@
+import level
+
+pub fn read() -> level.LoadError {
+    return level.LoadError.NotFound(404)
+}
+
+pub fn code(e: level.LoadError) -> i64 {
+    match e {
+        level.LoadError.NotFound(n) {
+            return n
+        }
+        level.LoadError.Empty {
+            return 0
+        }
+    }
+}

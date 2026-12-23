@@ -376,6 +376,7 @@ var firstExternCalls = map[string]firstExternCall{
 	"18/record_soa_clock_valid.chi":               {"24:23", ""},
 	"18/record_soa_stop_oob_after_clock.chi":      {"18:15", ""},
 	"18/stop_record_after_calls.chi":              {"17:48", ""},
+	"v0.0.6/23/extern_same_c_name_run/main.chi":   {"11:13", ""},
 }
 
 // firstCall gives the first external call of the test at relPath.

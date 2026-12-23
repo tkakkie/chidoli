@@ -1,0 +1,11 @@
+// rule: 23.5, 23.9
+// expect: run
+// stdout:
+// 404
+// end
+import io
+
+fn main() {
+    let err = io.read()
+    print(io.code(err))
+}
