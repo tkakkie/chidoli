@@ -2018,6 +2018,10 @@ v0.0.6/24/generic_in_containers_run.chi
 v0.0.6/24/layout_boxed_by_type_arg_r0503.chi
 v0.0.6/24/layout_differs_by_type_arg_run.chi
 v0.0.6/24/layout_union_by_type_arg_r0503.chi
+v0.0.6/24/limit_body_tokens_field_exact_valid.chi
+v0.0.6/24/limit_body_tokens_mixed_exact_valid.chi
+v0.0.6/24/limit_body_tokens_same_list_exact_valid.chi
+v0.0.6/24/limit_body_tokens_soa_len_valid.chi
 v0.0.6/24/limit_call_tokens_exact_valid.chi
 v0.0.6/24/limit_call_tokens_repeat_valid.chi
 v0.0.6/24/limit_size_exact_valid.chi
