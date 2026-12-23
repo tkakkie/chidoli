@@ -70,6 +70,7 @@ func (e bodyExpression) localBinding() *ast.Binding {
 }
 
 type matchArm struct {
+	name    *lexer.Token
 	tag     int
 	payload *checkedType
 }
@@ -115,27 +116,33 @@ type flowCheck struct {
 	first     *lexer.Diagnostic
 	frameCost int64
 	exitInfo
-	setDepth    int
-	localDepth  []int
-	places      []ast.Expr
-	muts        []ast.Argument
-	sharedArena map[ast.Expr]bool
-	rangeEnd    bool
-	rowReads    []placeStep
-	held        map[placeStep]int
-	borrowSteps int // Counts borrow analysis work for borrow_flow_test.go.
+	ownerDepth, top int
+	slots           map[*lexer.Token]int
+	pins            []int
+	pinned          map[int]bool
+	deferring       bool
+	setDepth        int
+	localDepth      []int
+	places          []ast.Expr
+	muts            []ast.Argument
+	sharedArena     map[ast.Expr]bool
+	rangeEnd        bool
+	rowReads        []placeStep
+	held            map[placeStep]int
+	borrowSteps     int // Counts borrow analysis work for borrow_flow_test.go.
 }
 
 type flowPath struct {
+	owners    *owners
 	reachable bool
 	definite  *initSet
 	possible  *initSet // Only tracked for let declarations without an initializer.
 }
 
 type flowLoop struct {
-	depth   int
-	maySkip bool
-	breaks  flowPath
+	depth         int
+	mark          int
+	breaks, backs []flowPath
 }
 
 func (c *checker) checkFlow(program *ast.Program) {
@@ -144,6 +151,8 @@ func (c *checker) checkFlow(program *ast.Program) {
 		switch n := decl.(type) {
 		case *ast.Function:
 			f.Body = c.bodies[n]
+			f.ownerDepth = bits.Len(uint(f.bindingCount + len(n.Params) + len(f.arms)))
+			f.slots = nil
 			count := f.bindingCount
 			f.setDepth = bits.Len(uint(count))
 			if cap(f.localDepth) < count {
@@ -157,7 +166,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 			c.layout(f.types[n.Result])
 			f.addStorage(f.types[n.Result])
 			for _, p := range n.Params {
-				if p.Mode.Kind != "" {
+				if p.Mode.Kind == "ref" || p.Mode.Kind == "mut" {
 					f.frameCost += 16
 				} else {
 					c.layout(f.types[p.Type])
@@ -177,7 +186,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 				c.problems[n] = *f.first
 				f.first = nil
 			}
-		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Distinct, *ast.Extern, *ast.Import:
+		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Resource, *ast.Distinct, *ast.Extern, *ast.Import:
 		default:
 			panic("unexpected declaration")
 		}
@@ -210,7 +219,7 @@ func (f *flowCheck) errorWithHelp(at lexer.Position, code, message, help string)
 	}
 }
 
-func (f *flowCheck) join(a, b flowPath) flowPath {
+func (f *flowCheck) join(a, b flowPath, entry *owners, line int32) flowPath {
 	if !a.reachable {
 		return b
 	}
@@ -219,18 +228,58 @@ func (f *flowCheck) join(a, b flowPath) flowPath {
 	}
 	return flowPath{
 		reachable: true,
+		owners:    mergeOwners(a.owners, b.owners, entry, line),
 		definite:  mergeInit(a.definite, b.definite, false),
 		possible:  mergeInit(a.possible, b.possible, true),
 	}
 }
 
+// Combine adjacent paths in balanced rounds, so one changed slot per
+// arm never causes a growing prefix to be rescanned for every later arm.
+func (f *flowCheck) meet(at lexer.Position, paths []flowPath) flowPath {
+	if len(paths) == 0 {
+		return flowPath{}
+	}
+	for len(paths) > 1 {
+		for i := 0; i < len(paths); i += 2 {
+			a := paths[i]
+			if i+1 < len(paths) {
+				a = f.join(a, paths[i+1], nil, 0)
+			}
+			paths[i/2] = a
+		}
+		paths = paths[:(len(paths)+1)/2]
+	}
+	end := paths[0]
+	end.owners = f.settle(end.owners, at)
+	return end
+}
+
 func (f *flowCheck) block(block *ast.Block, path flowPath, loop *flowLoop) flowPath {
+	mark, pins := f.top, len(f.pins)
+	if block == f.fn.Body {
+		for i := range f.fn.Params {
+			p := &f.fn.Params[i]
+			if p.Mode.Kind == "move" {
+				f.owner(&path, &p.Name)
+			}
+		}
+	}
+	if arm := f.arms[block]; arm.payload.owns() {
+		f.owner(&path, arm.name)
+	}
 	// A header (including each else if) ends before its block, even if empty.
 	f.checkBorrows()
 	for _, stmt := range block.Stmts {
 		path = f.statement(stmt, path, loop)
 		f.checkBorrows()
 	}
+	path = f.leave(path, mark, block.Close)
+	f.top = mark
+	for _, id := range f.pins[pins:] {
+		delete(f.pinned, id)
+	}
+	f.pins = f.pins[:pins]
 	return path
 }
 
@@ -241,18 +290,20 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 	}
 	switch n := stmt.(type) {
 	case *ast.Match:
-		f.expr(n.Value, path, true, true)
-		var end flowPath
+		f.expr(n.Value, &path, true, true)
+		ends := make([]flowPath, 0, len(n.Arms))
 		for _, arm := range n.Arms {
 			if payload := f.arms[arm.Body].payload; payload != nil {
 				f.addStorage(payload)
 			}
-			end = f.join(end, f.block(arm.Body, path, loop))
+			ends = append(ends, f.block(arm.Body, path, loop))
 		}
-		return end
+		return f.meet(n.Position(), ends)
 	case *ast.Defer:
 		f.hasDefer = true
-		f.arguments(n.Call, path)
+		f.deferring = true
+		f.arguments(n.Call, &path)
+		f.deferring = false
 	case *ast.Binding:
 		b := f.bindings[n]
 		f.addStorage(b.typ)
@@ -260,33 +311,45 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 			f.localDepth[b.id] = loop.depth
 		}
 		if n.Value != nil {
-			f.expr(n.Value, path, true, true)
+			f.expr(n.Value, &path, true, true)
 			if path.reachable {
 				path.definite = path.definite.add(b.id, f.setDepth)
+				if b.typ.owns() {
+					f.owner(&path, &n.Name)
+				}
 			}
 		}
 	case *ast.Assign:
 		path = f.assign(n, path, loop)
 	case *ast.CallStmt:
 		// A statement call has no result and adds only its arguments.
-		f.arguments(n.Call, path)
+		f.arguments(n.Call, &path)
 	case *ast.If:
-		var end flowPath
+		type branchEnd struct {
+			at    lexer.Position
+			then  flowPath
+			entry *owners
+		}
+		var ends []branchEnd
 		for branch := n; branch != nil; branch = branch.ElseIf {
-			f.expr(branch.Cond, path, true, true)
-			end = f.join(end, f.block(branch.Then, path, loop))
+			f.expr(branch.Cond, &path, true, true)
+			ends = append(ends, branchEnd{branch.Position(), f.block(branch.Then, path, loop), path.owners})
 			if branch.Else != nil {
-				return f.join(end, f.block(branch.Else, path, loop))
+				path = f.block(branch.Else, path, loop)
 			}
 		}
-		return f.join(end, path)
+		for i := len(ends) - 1; i >= 0; i-- {
+			path = f.join(ends[i].then, path, ends[i].entry, ends[i].at.Line)
+			path.owners = f.settle(path.owners, ends[i].at)
+		}
+		return path
 	case *ast.For:
 		mark := len(f.rowReads)
 		if n.Start != nil {
 			f.addStorage(f.counters[n])
-			f.expr(n.Start, path, true, true)
+			f.expr(n.Start, &path, true, true)
 			f.rangeEnd = true
-			f.expr(n.End, path, true, true)
+			f.expr(n.End, &path, true, true)
 			f.rangeEnd = false
 			for _, key := range f.rowReads[mark:] {
 				if f.held == nil {
@@ -294,35 +357,48 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 				}
 				f.held[key]++
 			}
-		} else if n.Cond != nil {
-			f.expr(n.Cond, path, true, true)
 		}
-		inner := flowLoop{depth: 1, maySkip: n.Start != nil || n.Cond != nil}
+		inner := flowLoop{depth: 1, mark: f.top, backs: []flowPath{path}}
+		entry := path.owners
+		if n.Cond != nil {
+			f.expr(n.Cond, &path, true, true)
+		}
+		if n.Start != nil || n.Cond != nil {
+			inner.breaks = append(inner.breaks, path)
+		}
 		if loop != nil {
 			inner.depth += loop.depth
 		}
 		// Later iterations can only improve initialization of outer locals.
 		// Outer lets assigned in a loop already violate 8.4, and every inner
 		// declaration starts fresh. The first iteration covers all checks.
-		f.block(n.Body, path, &inner)
+		back := f.block(n.Body, path, &inner)
+		inner.backs = append(inner.backs, back)
 		for _, key := range f.rowReads[mark:] {
 			f.held[key]--
 		}
 		f.rowReads = f.rowReads[:mark]
-		if !inner.maySkip {
-			return inner.breaks
-		}
+		head := f.meet(n.Position(), inner.backs)
+		end := f.meet(n.Position(), inner.breaks)
+		end.owners = loopExit(entry, head.owners, end.owners)
+		return end
 	case *ast.Jump:
 		switch n.Keyword {
 		case "return":
 			if n.Value != nil {
-				f.expr(n.Value, path, true, true)
+				f.expr(n.Value, &path, true, true)
 			}
+			f.leave(path, 0, n.Position())
 		case "break", "continue":
 			if loop == nil {
 				f.error(n.Position(), "E5007", string(n.Keyword)+" outside a loop")
-			} else if n.Keyword == "break" && !loop.maySkip {
-				loop.breaks = f.join(loop.breaks, path)
+			} else if path.reachable {
+				path = f.leave(path, loop.mark, n.Position())
+				if n.Keyword == "break" {
+					loop.breaks = append(loop.breaks, path)
+				} else {
+					loop.backs = append(loop.backs, path)
+				}
 			}
 		default:
 			panic("unexpected jump keyword")
@@ -330,7 +406,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		return flowPath{}
 	case *ast.Arena:
 		f.frameCost += 24
-		f.expr(n.Capacity, path, true, true)
+		f.expr(n.Capacity, &path, true, true)
 		return f.block(n.Body, path, loop)
 	default:
 		panic("unexpected statement syntax")
@@ -340,8 +416,8 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 
 func (f *flowCheck) assign(n *ast.Assign, path flowPath, loop *flowLoop) flowPath {
 	// The target itself adds no size. Its indices are value expressions.
-	f.expr(n.Target, path, false, n.Op.Kind != "=")
-	f.expr(n.Value, path, true, true)
+	f.expr(n.Target, &path, false, n.Op.Kind != "=")
+	f.expr(n.Value, &path, true, true)
 	if !path.reachable {
 		return path
 	}
@@ -375,7 +451,7 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 	return info
 }
 
-func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
+func (f *flowCheck) arguments(call *ast.Call, path *flowPath) {
 	b := f.Call(call).Builtin
 	for _, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
@@ -400,7 +476,7 @@ func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
 
 // count and read apply to the expression itself or, for a place, its base.
 // An index is always a separate value expression, including on a target.
-func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
+func (f *flowCheck) expr(node ast.Expr, path *flowPath, count, read bool) {
 	var inline [8]ast.Expr
 	stack := inline[:0]
 	receiver := false
@@ -419,14 +495,19 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 		switch n := node.(type) {
 		case *ast.Propagate:
 			f.propagates = true
-			// Only the success path continues, with unchanged initialization.
-			node, count, read = n.Value, true, true
-			continue
+			f.expr(n.Value, path, true, true)
+			f.leave(*path, 0, n.Question)
+			if path.reachable {
+				path.owners = path.owners.forgetLive()
+			}
 		case *ast.CaseValue:
 			for _, arg := range n.Args {
 				f.expr(arg, path, true, true)
 			}
 		case *ast.Name:
+			if info.typ.owns() && isPlace {
+				f.useOwner(path, n)
+			}
 			if b := info.localBinding(); read && path.reachable && b != nil &&
 				!path.definite.has(f.bindings[b].id, f.setDepth) {
 				f.error(n.Position(), "E5001", "possibly uninitialized read of "+n.Ref.Text)

@@ -21,6 +21,15 @@ var cRecord string
 //go:embed runtime/replay.c
 var cReplay string
 
+//go:embed runtime/resource_record.c
+var cResourceRecord string
+
+//go:embed runtime/resource_replay.c
+var cResourceReplay string
+
+//go:embed runtime/resource_bytes.c
+var cResourceBytes string
+
 //go:embed runtime/start.c
 var cStart string
 
@@ -75,13 +84,31 @@ func (g *generator) runtime() (string, string) {
 		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header))
 		main = cTraceMain
 		if g.Replay {
-			mode, begin = cReplay, cReplayBegin
+			more := ""
+			if g.traceResources {
+				trace += "static bool chd_more;\n"
+				more = `if (chd_more && c == ' ') {
+            if (ungetc(c, chd_record) == EOF) _Exit(103);
+            chd_text[i] = 0;
+            return chd_text;
+        }
+        `
+			}
+			mode, begin = fillRuntimePlaceholder(cReplay, "/* CHD_MORE_RESULTS */", more), cReplayBegin
 			at := g.program.Main().Name.Position
 			position := fmt.Sprintf("%d, %d", g.stopLine(at), at.Column)
 			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position)
 		} else {
 			mode, begin = cRecord, cRecordBegin
 			writeFails = "chd_fd != STDERR_FILENO"
+		}
+	}
+	if g.traceResources {
+		mode += cResourceBytes
+		if g.Replay {
+			mode += cResourceReplay
+		} else {
+			mode += cResourceRecord
 		}
 	}
 	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails)

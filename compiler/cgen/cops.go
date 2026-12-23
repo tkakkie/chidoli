@@ -326,7 +326,7 @@ descend:
 				reset(cLvalue(temp))
 				continue
 			}
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind MapKind parameterKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind MapKind ResourceKind parameterKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
@@ -426,7 +426,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 		return cPlace{}
 	}
 	var length, elements string
-	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
 	switch base.Kind() {
 	case checker.ArrayKind:
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
@@ -590,7 +590,7 @@ func (g *generator) conversion(to, from checker.Type, at lexer.Position, a strin
 func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	at, name := n.Callee.Position, n.Callee.Text
 	target := g.body.Call(n)
-	// exhaustiveness: omit *Binding *Struct *Union *Import
+	// exhaustiveness: omit *Binding *Struct *Union *Import *Resource
 	switch d := target.Decl.(type) {
 	case *ast.Function:
 		body := target.SpecializedBody()
@@ -744,7 +744,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 
 func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind parameterKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind ResourceKind parameterKind
 	switch t.Kind() {
 	case checker.BoolKind:
 		return g.storage(at, t, "false")
@@ -871,7 +871,7 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 		for i, a := range args {
 			param := &parameters[i]
 			var value string
-			if param.Mode.Kind == "" {
+			if param.Mode.Kind == "" || param.Mode.Kind == "move" || resolve(param.Type).Kind() == checker.ResourceKind {
 				value = g.operand(a.Value, true)
 			} else {
 				value = g.borrow(a.Value, param.Mode.Kind, resolve(param.Type))

@@ -158,6 +158,11 @@ type UnionCase struct {
 	Payload Type
 }
 
+type Resource struct {
+	At
+	Name lexer.Token
+}
+
 type Distinct struct {
 	At
 	Name lexer.Token
@@ -180,7 +185,7 @@ func (e *Extern) Head() *Function {
 type Member struct {
 	At
 	Name lexer.Token
-	Mode lexer.Token // ref or mut for a marked parameter, zero otherwise.
+	Mode lexer.Token // ref, mut or move for a marked parameter, zero otherwise.
 	Type Type
 }
 
@@ -196,6 +201,7 @@ type Binding struct {
 func (*Function) decl() {}
 func (*Struct) decl()   {}
 func (*Union) decl()    {}
+func (*Resource) decl() {}
 func (*Distinct) decl() {}
 func (*Extern) decl()   {}
 func (*Binding) decl()  {}
@@ -345,7 +351,8 @@ func (*Jump) stmt()     {}
 
 type Name struct {
 	ExprAt
-	Ref Reference
+	Move lexer.Position
+	Ref  Reference
 }
 
 type Literal struct {
@@ -373,6 +380,7 @@ type Binary struct {
 type Call struct {
 	ExprAt
 	Callee Reference
+	Close  lexer.Position
 	Args   []Argument
 }
 
@@ -382,6 +390,9 @@ type Argument struct {
 }
 
 func (a Argument) Position() lexer.Position {
+	if n, ok := a.Value.(*Name); ok && n.Move.Line != 0 {
+		return n.Move
+	}
 	if a.Mut.Line != 0 {
 		return a.Mut
 	}

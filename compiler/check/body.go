@@ -31,7 +31,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 			c.locals[param.Name.Text] = &local{
 				name: &param.Name,
 				typ:  c.body.types[param.Type].valueContext(), mutable: param.Mode.Kind == "mut",
-				indirect: param.Mode.Kind != "",
+				indirect: param.Mode.Kind == "ref" || param.Mode.Kind == "mut",
 			}
 		}
 		c.result = c.body.types[fn.Result].valueContext()
@@ -77,9 +77,11 @@ func (c *checker) leaveScope(mark int) {
 }
 
 func (c *checker) block(block *ast.Block) {
+	c.finishStatement()
 	mark := len(c.localNames)
 	for _, stmt := range block.Stmts {
 		c.statement(stmt)
+		c.finishStatement()
 	}
 	c.leaveScope(mark)
 }
@@ -104,9 +106,11 @@ func (c *checker) statement(stmt ast.Stmt) {
 		} else if t == nil {
 			c.error(n.Name.Position, "E4009", "cannot determine type of local", "")
 			t = unknown
+		} else if t.owns() {
+			c.error(n.Name.Position, "E4022", "resource requires an initializer", "")
 		} else if t.view() || t.managed() {
 			var help string
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind parameterKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind
 			switch t.kind {
 			case mapKind:
 				help = "Write `var m: Map[K, V] = alloc_map(mut a, n)`."

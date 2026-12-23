@@ -43,7 +43,7 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 			if d.Value != nil {
 				c.references(d.Value, add)
 			}
-		case *ast.Function, *ast.Extern, *ast.Distinct, *ast.Import:
+		case *ast.Function, *ast.Extern, *ast.Resource, *ast.Distinct, *ast.Import:
 		default:
 			panic("unexpected declaration")
 		}

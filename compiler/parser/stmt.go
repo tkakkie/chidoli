@@ -14,7 +14,7 @@ func statementParser(kind lexer.Kind) func(*parser) ast.Stmt {
 	case lexer.Identifier:
 		return (*parser).exprStmt
 	case "let", "var":
-		return func(p *parser) ast.Stmt { return p.binding() }
+		return func(p *parser) ast.Stmt { return p.binding(true) }
 	case "if":
 		return func(p *parser) ast.Stmt { return p.ifStmt() }
 	case "for":
@@ -154,8 +154,8 @@ func (p *parser) statement() ast.Stmt {
 func (p *parser) jumpStmt() ast.Stmt {
 	t := p.take()
 	jump := &ast.Jump{At: ast.At(t.Position), Keyword: t.Kind}
-	if next := p.peek().Kind; t.Kind == "return" && (startsExpr(next) || hasKind(next, "if", "match")) {
-		jump.Value = p.expression(false, false)
+	if next := p.peek().Kind; t.Kind == "return" && (startsExpr(next) || hasKind(next, "if", "match", "move")) {
+		jump.Value = p.moveExpression(false, false)
 	}
 	return jump
 }
@@ -221,7 +221,7 @@ func (p *parser) arenaStmt() *ast.Arena {
 
 func (p *parser) matchStmt() ast.Stmt {
 	start := p.take()
-	m := &ast.Match{At: ast.At(start.Position), Value: p.expression(true, false)}
+	m := &ast.Match{At: ast.At(start.Position), Value: p.moveExpression(true, false)}
 	open := p.openBody(matchBody)
 	p.firstInBody(open, matchBody)
 	for p.peek().Kind != "}" {

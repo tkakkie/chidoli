@@ -230,7 +230,8 @@ func (p *parser) patternBindingAt(i int) bool {
 
 func (p *parser) call(name ast.Reference, at ast.ExprAt) *ast.Call {
 	p.mark(p.next, TightBefore)
-	return &ast.Call{ExprAt: at, Callee: name, Args: list(p, p.expect("("), ")", 0, p.argument)}
+	args := list(p, p.expect("("), ")", 0, p.argument)
+	return &ast.Call{ExprAt: at, Callee: name, Args: args, Close: p.tokens[p.next-1].Position}
 }
 
 func (p *parser) caseValue(union ast.Reference, at ast.ExprAt, inside bool) *ast.CaseValue {
@@ -248,6 +249,21 @@ func (p *parser) caseValue(union ast.Reference, at ast.ExprAt, inside bool) *ast
 	return c
 }
 
+func (p *parser) moveExpression(header, inside bool) ast.Expr {
+	if p.peek().Kind != "move" {
+		return p.expression(header, inside)
+	}
+	at := p.take().Position
+	start := p.peek()
+	e := p.expression(header, inside)
+	name, ok := e.(*ast.Name)
+	if !ok || name.Ref.Text == "None" || name.Ref.Qualifier != "" {
+		fail(start, "E5008", "move needs a variable name", "")
+	}
+	name.Move = at
+	return name
+}
+
 func (p *parser) argument() ast.Argument {
 	var arg ast.Argument
 	t := p.peek()
@@ -258,7 +274,11 @@ func (p *parser) argument() ast.Argument {
 		arg.Mut = p.take().Position
 	}
 	start := p.peek()
-	arg.Value = p.expression(false, true)
+	if arg.Mut.Line != 0 {
+		arg.Value = p.expression(false, true)
+	} else {
+		arg.Value = p.moveExpression(false, true)
+	}
 	if arg.Mut.Line != 0 && !isTarget(arg.Value) {
 		fail(start, "E5008", "invalid mut argument target", "")
 	}

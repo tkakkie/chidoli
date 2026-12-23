@@ -55,6 +55,10 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		case *ast.Extern:
 			costs[g.functionNames(n.Name, 0).symbol] = 0
 			g.externalDecl(n)
+		case *ast.Resource:
+			// Introduce the C tag before any system header can define a macro for it.
+			fmt.Fprintf(&g.resources, "typedef struct %s %s;\n", tree.QualifiedName(n.Name, "_"), resourceTag(g.topName(n.Name)))
+			g.cType(checked.DeclType(n))
 		case *ast.Struct, *ast.Union, *ast.Distinct:
 			g.cType(checked.DeclType(n))
 		case *ast.Binding:
@@ -95,7 +99,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	// Registration selects the optional runtime sections, which must
 	// precede the streamed typedefs.
 	runtime, entry := g.runtime()
-	for _, part := range []string{runtime, operationMacros} {
+	for _, part := range []string{g.resources.String(), runtime, operationMacros} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return costs, err
 		}
@@ -182,22 +186,23 @@ type generator struct {
 	stopBase      []int32
 	externSymbols map[string]bool
 	// Temporary names run across functions. Advance only after the final pass.
-	tempBase                               int
-	typeNames                              map[check.Type]string
-	arrayCount, viewCount, taggedCount     int
-	poolCount                              int
-	mapCount                               int
-	columnSliceCount                       int
-	columnHelpers                          map[columnHelper]bool
-	columnTables                           map[check.Type]bool
-	columnLayouts                          map[check.Type][]columnLayout
-	pendingColumns                         []columnHelper
-	hasHandle                              bool
-	constants                              map[check.Constant]string
-	staticBytes                            int
-	typeOrder                              []check.Type
-	types                                  bufio.Writer
-	declarations, initializers, globalInit strings.Builder
+	tempBase                                          int
+	typeNames                                         map[check.Type]string
+	arrayCount, viewCount, taggedCount                int
+	poolCount                                         int
+	mapCount                                          int
+	columnSliceCount                                  int
+	columnHelpers                                     map[columnHelper]bool
+	columnTables                                      map[check.Type]bool
+	columnLayouts                                     map[check.Type][]columnLayout
+	pendingColumns                                    []columnHelper
+	traceResources                                    bool
+	hasHandle                                         bool
+	constants                                         map[check.Constant]string
+	staticBytes                                       int
+	typeOrder                                         []check.Type
+	types                                             bufio.Writer
+	resources, declarations, initializers, globalInit strings.Builder
 }
 
 type bodyState struct {
@@ -288,7 +293,7 @@ func (g *generator) endLine() {
 }
 
 func primitiveName(t check.Type) string {
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.BoolKind:
 		return "bool"
@@ -351,7 +356,7 @@ func (g *generator) cType(t check.Type) string {
 			case 1:
 				child = f.typ.Elem()
 			}
-		case check.BoolKind, check.IntegerKind, check.FloatKind, check.ArenaKind, check.HandleKind:
+		case check.ResourceKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.ArenaKind, check.HandleKind:
 			// The handle layout does not depend on its element type.
 		default:
 			panic("unexpected C type dependency")
@@ -388,6 +393,8 @@ func (g *generator) nameType(t check.Type) string {
 	var name string
 	// exhaustiveness: omit UnknownKind parameterKind
 	switch t.Kind() {
+	case check.ResourceKind:
+		name = g.topName(t.NameToken())
 	case check.DistinctKind:
 		if len(g.paths) > 1 && t.NameToken().File != 0 {
 			name = g.topName(t.NameToken())
@@ -491,6 +498,12 @@ func (g *generator) emitType(t check.Type) {
 	name := g.typeNames[t]
 	// exhaustiveness: omit UnknownKind parameterKind
 	switch t.Kind() {
+	case check.ResourceKind:
+		base := resourceTag(name) + " *"
+		if g.Replay {
+			base = "uint64_t"
+		}
+		fmt.Fprintf(&g.types, "typedef %s %s;\n", base, name)
 	case check.DistinctKind:
 		if base := g.typeNames[t.Underlying()]; name != base {
 			fmt.Fprintf(&g.types, "typedef %s %s;\n", base, name)
@@ -513,7 +526,12 @@ func (g *generator) emitType(t check.Type) {
 		if t.VectorWidth() != 0 {
 			return
 		}
-		fmt.Fprintf(&g.types, "typedef struct %s {\n", name)
+		tag := name
+		if g.resources.Len() != 0 && !strings.Contains(tag, "__") {
+			// A resource of module chdu can have the tag chdu_S (27.5).
+			tag = "chdu__" + strings.TrimPrefix(name, userPrefix)
+		}
+		fmt.Fprintf(&g.types, "typedef struct %s {\n", tag)
 		for i := range g.program.FieldCount(t) {
 			field, typ := g.program.Field(t, i)
 			fmt.Fprintf(&g.types, "%s %s;\n", g.typeNames[typ], user(field))
@@ -536,7 +554,7 @@ func (g *generator) emitType(t check.Type) {
 }
 
 func scalarConstant(t check.Type) bool {
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind parameterKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind ResourceKind parameterKind
 	switch t.Underlying().Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		return true
@@ -549,7 +567,7 @@ func scalarConstant(t check.Type) bool {
 
 func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		return g.scalar(t, v.IntegerBits())
@@ -564,7 +582,7 @@ func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string 
 
 func (g *generator) scalar(t check.Type, bits uint64) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		if t.Unsigned() {
@@ -680,7 +698,7 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 			return t.Depth() <= staticZeroPayloadDepth && entry(path, "{0}")
 		}
 		// Each child costs at least one entry, even when a fill shares it.
-		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind HandleKind parameterKind
+		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind HandleKind ResourceKind parameterKind
 		switch t.Kind() {
 		case check.StructKind:
 			if v.Len() > entries {
@@ -833,13 +851,15 @@ func (g *generator) functionNames(token lexer.Token, use int) functionNames {
 	return functionNames{symbol, "chd_gen_params_" + symbol, "chd_gen_cost_" + symbol}
 }
 
+func resourceTag(name string) string { return "chd_resource__" + name }
+
 func pointerParam(mode lexer.Kind, t check.Type) bool {
 	// exhaustiveness: omit parameterKind
 	switch t.Kind() {
-	case check.SliceKind, check.StringKind:
+	case check.ResourceKind, check.SliceKind, check.StringKind:
 		return false
 	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind, check.MapKind:
-		return mode != ""
+		return mode != "" && mode != "move"
 	default:
 		panic("unexpected parameter type")
 	}
@@ -908,14 +928,32 @@ func (g *generator) externalDecl(e *ast.Extern) {
 	g.parameterStruct(fn, g.program.Resolve, names.params)
 	types, args := []string{}, []string{}
 	for _, p := range fn.Params {
-		types = append(types, g.cType(g.program.Resolve(p.Type)))
-		args = append(args, "chd_args->"+user(p.Name.Text))
+		t := g.program.Resolve(p.Type)
+		typ, arg := g.paramType(p.Mode.Kind, t), "chd_args->"+user(p.Name.Text)
+		if t.Kind() == check.StringKind || t.Kind() == check.SliceKind {
+			typ = g.cType(t.Elem()) + " *"
+			if p.Mode.Kind == "ref" {
+				typ = "const " + typ
+			}
+			types = append(types, typ, "int64_t")
+			args = append(args, arg+".p", arg+".len")
+			continue
+		}
+		if t.Kind() == check.ResourceKind && p.Mode.Kind == "ref" {
+			typ = "const " + resourceTag(typ) + " *"
+		}
+		types = append(types, typ)
+		args = append(args, arg)
 	}
 	if len(types) == 0 {
 		types = append(types, "void")
 	}
 	resultType := g.program.Resolve(fn.Result)
 	result, params := g.cType(resultType), strings.Join(types, ", ")
+	opening := resultType != (check.Type{}) && resultType.Kind() == check.OptionKind
+	if opening {
+		result = g.cType(resultType.Elem())
+	}
 	symbol := string(e.Symbol.Value)
 	out := &g.declarations
 	if !g.Replay && !g.externSymbols[symbol] {
@@ -925,6 +963,10 @@ func (g *generator) externalDecl(e *ast.Extern) {
 	}
 	if g.Hash != "" {
 		g.traceWrapper(fn, names, symbol, args)
+		return
+	}
+	if opening {
+		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != NULL, .u.e1 = p }; }\n", g.signature(fn, resultType, names), result, symbol, strings.Join(args, ", "), g.cType(resultType))
 		return
 	}
 	ret := ""
@@ -997,7 +1039,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 		member := "chd_args->" + name
 		// exhaustiveness: omit DistinctKind parameterKind
 		switch t.Underlying().Kind() {
-		case check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind:
+		case check.ResourceKind, check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind:
 			if !pointerParam(p.Mode.Kind, t) {
 				g.paramAccess[p.Name.Position] = member
 				continue

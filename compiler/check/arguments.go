@@ -23,6 +23,10 @@ func (c *checker) uncheckedArgument(arg ast.Argument) {
 }
 
 func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
+	if moving(arg.Value) {
+		c.error(arg.Position(), "E4021", "unexpected move", "The function does not take this over. Write `x`, or `mut x` for a `mut` parameter.")
+		return false
+	}
 	marked := arg.Mut.Line != 0
 	if marked == mutable {
 		return true
@@ -40,6 +44,25 @@ func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
 		c.expr(arg.Value, unknown)
 	}
 	return false
+}
+
+func moving(node ast.Expr) bool {
+	n, ok := node.(*ast.Name)
+	return ok && n.Move.Line != 0
+}
+
+func (c *checker) moveArgument(a ast.Argument, want *checkedType) expression {
+	if moving(a.Value) {
+		return c.expr(a.Value, want)
+	}
+	if a.Mut.Line == 0 {
+		e := c.exprType(a.Value, want)
+		if !e.place() {
+			return c.recordBodyExpr(ungroup(a.Value), c.require(a.Value, e, want))
+		}
+	}
+	c.error(a.Position(), "E4021", "expected move", "The function takes this over. Write `move x`.")
+	return invalid()
 }
 
 func (c *checker) unmarkedArgument(arg ast.Argument, want *checkedType, copyValue bool) expression {
@@ -112,6 +135,10 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 		e = invalid()
 	} else {
 		e = c.borrowType(node, e, want)
+		if e.known() && e.typ.kind == resourceKind && !e.place() && want == e.typ {
+			c.error(anchor(node), "E6006", "cannot lend a temporary resource", "Give it a name first, so that it can be ended.")
+			return invalid()
+		}
 	}
 	return c.recordBodyExpr(ungroup(node), c.borrowColumnElement(node, e, want))
 }

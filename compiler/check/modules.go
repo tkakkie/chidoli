@@ -57,7 +57,7 @@ func (c *checker) checkModuleInterfaces(p *ast.Program) {
 			checkWritten(c.types, d.Result)
 		case *ast.Struct, *ast.Union:
 			c.recordTypes(d, func(node ast.Type) { checkWritten(c.types, node) })
-		case *ast.Distinct, *ast.Import:
+		case *ast.Resource, *ast.Distinct, *ast.Import:
 		default:
 			panic("unexpected public declaration")
 		}
