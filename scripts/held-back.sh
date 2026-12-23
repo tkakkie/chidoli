@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Keeps some new conformance programs of v0.0.5 from the implementer until
+# Keeps some new conformance programs of v0.0.6 from the implementer until
 # its work is done (docs/held-back-tests.md). Run by the orchestrator, never
 # by an agent.
 # Usage:
@@ -17,7 +17,7 @@
 #   scripts/held-back.sh give <number> <checksum> <worktree>
 #       checks the same, then copies the programs into the worktree
 #   scripts/held-back.sh release <number> <checksum>
-#       ends the holding back: renames the store to v0.0.5.released, after
+#       ends the holding back: renames the store to v0.0.6.released, after
 #       which every command but this one and pick refuses
 # <number> <checksum> is the last recorded status ("0 -" at first): the
 # number of programs and a checksum of their paths and bytes. Each status has
@@ -26,20 +26,22 @@
 # and a command that was interrupted is run again with the same status, also
 # release, which then finds the store renamed. With "0 -", check passes only
 # if there is no store.
-# The rule: a program tests/v0.0.5/<chapter>/<name>.chi that is not in HEAD,
-# and that v0.0.4 had not under the same chapter and name, is held back if
+# The rule: a program tests/v0.0.6/<chapter>/<name>.chi that is not in HEAD,
+# and that v0.0.5 had not under the same chapter and name, is held back if
 # the first eight hexadecimal digits of the SHA-256 of its path, from tests/
 # on, are a multiple of five.
 # The store is outside the repository, under the home directory, where the
 # sandbox of scripts/isolate.sh lets no agent read.
+# Every command but pick adds a line to effort.tsv beside the store: time,
+# command, seconds, exit status. A line that cannot be written is left out.
 # Exit status: 0; 1 if something does not hold, with nothing changed; 2 on a
 # usage error.
 set -euo pipefail
 export LC_ALL=C
 
-version=v0.0.5
-# The tests of v0.0.4 as it was accepted; main may drop them later.
-before=107f8cfc4a17f83df88ceb69ff624a9264b0f484:tests/v0.0.4
+version=v0.0.6
+# The tests of v0.0.5 as it was accepted; main may drop them later.
+before=14681177f3c5fc29201a06df43ce23bb66bcd4b9:tests/v0.0.5
 root="$HOME/.local/state/chidoli/held-back/$version"
 released="$root.released"
 
@@ -227,7 +229,20 @@ give() {
 }
 
 new=""
-trap '[ -z "$new" ] || rm -rf "$new"' EXIT
+effort=""
+effort_log="${root%/*}/effort.tsv"
+finish() {
+  local st=$?
+  [ -z "$new" ] || rm -rf "$new"
+  # Only into a plain file with one name: a link could lead into the store,
+  # and a pipe would wait.
+  [ -z "$effort" ] || { { [ -e "$effort_log" ] || [ -L "$effort_log" ]; } &&
+    [ -z "$(find "$effort_log" -prune -type f -links 1 2>/dev/null)" ]; } || {
+    mkdir -p "${effort_log%/*}" &&
+      printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$effort" "$SECONDS" "$st" >> "$effort_log"
+  } 2>/dev/null || true
+}
+trap finish EXIT
 # release: the status that is released goes into the file "status", then one
 # rename does it. Run again, it only verifies, with that status alone.
 release() {
@@ -257,6 +272,7 @@ case "$command $#" in
 esac
 [ "$command" = pick ] || [ "$1 $2" = "0 -" ] || [[ "$1 $2" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]] || usage
 if [ $# -eq 5 ] && [ "$3" != review ] && [ "$3" != write ]; then usage; fi
+[ "$command" = pick ] || effort="$command"
 if [ -n "$worktree" ]; then
   worktree=$(cd "$worktree" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || die "$worktree is not a worktree"
 elif [ "$command" != check ] && [ "$command" != release ]; then
