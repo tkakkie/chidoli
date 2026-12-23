@@ -3,6 +3,7 @@ package tests
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -40,14 +41,6 @@ type cvalueProgram struct {
 func (p *cvalueProgram) whole() string {
 	var b strings.Builder
 	for _, c := range p.calls {
-		b.WriteString(c.line + "\n")
-	}
-	return b.String()
-}
-
-func (p *cvalueProgram) bodyRange(first, last int) string {
-	var b strings.Builder
-	for _, c := range p.calls[first:last] {
 		b.WriteString(c.line + "\n")
 	}
 	return b.String()
@@ -369,7 +362,38 @@ fn main() {
 		calls := []cvalueCall{
 			{"call cv_slice_nums " + ri + " " + miIn + " " + rf + " " + mfIn + " = " + miOut + " " + mfOut, "13:5", ""},
 		}
-		progs = append(progs, singleCValue("slices_numbers", "27.1, 27.2, 27.4", src, "-100\n200\n-1.5\n3\n", calls))
+		progs = append(progs, singleCValue("slices_numbers", "27.1, 27.2, 27.4", src, "-100\n200\n-1.5\n3\n", calls,
+			cvalueMisfit{
+				name:   "ref_slice_byte_changed",
+				body:   "call cv_slice_nums " + cvHex(cvCat(cvI32(11), cvI32(-20))...) + " " + miIn + " " + rf + " " + mfIn + " = " + miOut + " " + mfOut + "\n",
+				stdout: "",
+				stop:   "R0601 13:5",
+			},
+			cvalueMisfit{
+				name:   "ref_slice_len_changed",
+				body:   "call cv_slice_nums " + cvHex(cvI32(10)...) + " " + miIn + " " + rf + " " + mfIn + " = " + miOut + " " + mfOut + "\n",
+				stdout: "",
+				stop:   "R0601 13:5",
+			},
+			cvalueMisfit{
+				name:   "mut_slice_in_byte_changed",
+				body:   "call cv_slice_nums " + ri + " " + cvHex(cvCat(cvI32(9), cvI32(2))...) + " " + rf + " " + mfIn + " = " + miOut + " " + mfOut + "\n",
+				stdout: "",
+				stop:   "R0601 13:5",
+			},
+			cvalueMisfit{
+				name:   "mut_slice_in_len_changed",
+				body:   "call cv_slice_nums " + ri + " " + cvHex(cvI32(1)...) + " " + rf + " " + mfIn + " = " + miOut + " " + mfOut + "\n",
+				stdout: "",
+				stop:   "R0601 13:5",
+			},
+			cvalueMisfit{
+				name:   "second_mut_word_bad_len",
+				body:   "call cv_slice_nums " + ri + " " + miIn + " " + rf + " " + mfIn + " = " + miOut + " " + cvHex(cvF32Bits(0xbfc00000)...) + "\n",
+				stdout: "",
+				stop:   "R0601 13:5",
+			},
+		))
 	}
 
 	// 6. ref []T and mut []T of structs and arrays.
@@ -421,7 +445,20 @@ fn main() {
 		calls := []cvalueCall{
 			{"call cv_ref_str x686920c2b1 = 5", "4:11", ""},
 		}
-		progs = append(progs, singleCValue("ref_str", "27.1, 27.2, 27.4", src, "5\n", calls))
+		progs = append(progs, singleCValue("ref_str", "27.1, 27.2, 27.4", src, "5\n", calls,
+			cvalueMisfit{
+				name:   "ref_str_byte_changed",
+				body:   "call cv_ref_str x696920c2b1 = 5\n",
+				stdout: "",
+				stop:   "R0601 4:11",
+			},
+			cvalueMisfit{
+				name:   "ref_str_len_changed",
+				body:   "call cv_ref_str x686920c2 = 5\n",
+				stdout: "",
+				stop:   "R0601 4:11",
+			},
+		))
 	}
 
 	// 8. Slices and strings of length 0.
@@ -477,7 +514,14 @@ fn main() {
 		calls := []cvalueCall{
 			{"call cv_padding " + rBytes + " " + mIn + " = " + mOut, "11:5", ""},
 		}
-		progs = append(progs, singleCValue("struct_padding", "5.5, 27.2, 27.4, 27.5", src, "205\n2309737967\n", calls))
+		progs = append(progs, singleCValue("struct_padding", "5.5, 27.2, 27.4, 27.5", src, "205\n2309737967\n", calls,
+			cvalueMisfit{
+				name:   "ref_struct_byte_changed",
+				body:   "call cv_padding " + cvHex(cvCat(cvU8(0xac), cvU32(0x12345678))...) + " " + mIn + " = " + mOut + "\n",
+				stdout: "",
+				stop:   "R0601 11:5",
+			},
+		))
 	}
 
 	// 10. Structs in structs, arrays in structs, structs in arrays.
@@ -501,7 +545,11 @@ fn main() {
         arr: [3, 4],
         items: [Inner{lo: 5, hi: -6}, Inner{lo: 7, hi: -8}],
     }
-    var m: Outer = zeroed()
+    var m = Outer{
+        first: Inner{lo: 21, hi: -22},
+        arr: [23, 24],
+        items: [Inner{lo: 25, hi: -26}, Inner{lo: 27, hi: -28}],
+    }
     nested(r, mut m)
     print(m.first.lo)
     print(m.first.hi)
@@ -515,7 +563,12 @@ fn main() {
 			cvU8(5), cvI16(-6),
 			cvU8(7), cvI16(-8),
 		)...)
-		mIn := cvHex(make([]byte, 13)...)
+		mIn := cvHex(cvCat(
+			cvU8(21), cvI16(-22),
+			cvU16(23), cvU16(24),
+			cvU8(25), cvI16(-26),
+			cvU8(27), cvI16(-28),
+		)...)
 		mOut := cvHex(cvCat(
 			cvU8(9), cvI16(-10),
 			cvU16(11), cvU16(12),
@@ -523,7 +576,7 @@ fn main() {
 			cvU8(15), cvI16(-16),
 		)...)
 		calls := []cvalueCall{
-			{"call cv_nested " + rBytes + " " + mIn + " = " + mOut, "21:5", ""},
+			{"call cv_nested " + rBytes + " " + mIn + " = " + mOut, "25:5", ""},
 		}
 		progs = append(progs, singleCValue("nested_structs_arrays", "5.5, 14.16, 27.2, 27.4", src, "9\n-10\n11\n-16\n", calls))
 	}
@@ -541,11 +594,11 @@ fn main() {
 
 fn main() {
     let r2 = Vec2{x: 1.0, y: 2.0}
-    var m2: Vec2 = zeroed()
+    var m2 = Vec2{x: 20.0, y: 21.0}
     let r3 = Vec3{x: 1.0, y: 2.0, z: 3.0}
-    var m3: Vec3 = zeroed()
+    var m3 = Vec3{x: 22.0, y: 23.0, z: 24.0}
     let r4 = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
-    var m4: Vec4 = zeroed()
+    var m4 = Vec4{x: 25.0, y: 26.0, z: 27.0, w: 28.0}
     vectors(r2, mut m2, r3, mut m3, r4, mut m4)
     print(m2.y)
     print(m3.z)
@@ -554,13 +607,13 @@ fn main() {
 `
 		f := func(v float32) []byte { return cvF32Bits(math.Float32bits(v)) }
 		r2 := cvHex(cvCat(f(1), f(2))...)
-		m2In := cvHex(cvCat(f(0), f(0))...)
+		m2In := cvHex(cvCat(f(20), f(21))...)
 		m2Out := cvHex(cvCat(f(5), f(6))...)
 		r3 := cvHex(cvCat(f(1), f(2), f(3))...)
-		m3In := cvHex(cvCat(f(0), f(0), f(0))...)
+		m3In := cvHex(cvCat(f(22), f(23), f(24))...)
 		m3Out := cvHex(cvCat(f(7), f(8), f(9))...)
 		r4 := cvHex(cvCat(f(1), f(2), f(3), f(4))...)
-		m4In := cvHex(cvCat(f(0), f(0), f(0), f(0))...)
+		m4In := cvHex(cvCat(f(25), f(26), f(27), f(28))...)
 		m4Out := cvHex(cvCat(f(10), f(11), f(12), f(13))...)
 		calls := []cvalueCall{
 			{"call cv_vectors " + r2 + " " + m2In + " " + r3 + " " + m3In + " " + r4 + " " + m4In + " = " + m2Out + " " + m3Out + " " + m4Out, "17:5", ""},
@@ -574,6 +627,9 @@ fn main() {
 
 fn main() {
     var buf: [256]u8 = zeroed()
+    for i in 0..buf.len {
+        buf[i] = u8((i % 255) + 1)
+    }
     all_u8(mut buf)
     var sum: i64 = 0
     for i in 0..buf.len {
@@ -589,10 +645,11 @@ fn main() {
 		inBytes := make([]byte, 256)
 		outBytes := make([]byte, 256)
 		for i := range 256 {
+			inBytes[i] = byte((i % 255) + 1)
 			outBytes[i] = byte(i)
 		}
 		calls := []cvalueCall{
-			{"call cv_all_u8 " + cvHex(inBytes...) + " = " + cvHex(outBytes...), "5:5", ""},
+			{"call cv_all_u8 " + cvHex(inBytes...) + " = " + cvHex(outBytes...), "8:5", ""},
 		}
 		progs = append(progs, singleCValue("all_u8_patterns", "27.2, 27.3, 27.4", src, "32640\n0\n127\n128\n255\n", calls))
 	}
@@ -603,6 +660,10 @@ fn main() {
 
 fn main() {
     var buf: [256]i8 = zeroed()
+    for i in 0..buf.len {
+        let raw = (i % 255) + 1
+        buf[i] = i8(select(raw <= 127, raw, raw - 256))
+    }
     all_i8(mut buf)
     var sum: i64 = 0
     for i in 0..buf.len {
@@ -618,17 +679,29 @@ fn main() {
 		inBytes := make([]byte, 256)
 		outBytes := make([]byte, 256)
 		for i := range 256 {
+			raw := (i % 255) + 1
+			if raw <= 127 {
+				inBytes[i] = byte(int8(raw))
+			} else {
+				inBytes[i] = byte(int8(raw - 256))
+			}
 			outBytes[i] = byte(i)
 		}
 		calls := []cvalueCall{
-			{"call cv_all_i8 " + cvHex(inBytes...) + " = " + cvHex(outBytes...), "5:5", ""},
+			{"call cv_all_i8 " + cvHex(inBytes...) + " = " + cvHex(outBytes...), "9:5", ""},
 		}
 		progs = append(progs, singleCValue("all_i8_patterns", "27.2, 27.3, 27.4", src, "-128\n0\n127\n-128\n-1\n", calls))
 	}
 
-	// 14. NaN with another bit pattern, negative zero and infinities written by C to mut f32 and mut f64.
+	// 14. NaN with another bit pattern, negative zero and infinities written by C to mut f32 and mut f64, passed on as ref, and written into later elements/fields.
 	{
-		const src = `extern "cv_special_f32" fn special_f32(
+		const src = `struct NanHolder {
+    tag: i32
+    f: f32
+    d: f64
+}
+
+extern "cv_special_f32" fn special_f32(
     nan_out: mut f32,
     neg0_out: mut f32,
     pinf_out: mut f32,
@@ -642,48 +715,104 @@ extern "cv_special_f64" fn special_f64(
     ninf_out: mut f64,
 )
 
+extern "cv_check_special_refs" fn check_refs(
+    r32: ref f32,
+    r64: ref f64,
+    ninf32: ref f32,
+    ninf64: ref f64,
+)
+
+extern "cv_special_nested" fn special_nested(
+    sl: mut []f32,
+    arr: mut [2]f64,
+    h: mut NanHolder,
+)
+
 fn main() {
-    var a32: f32 = 0.0
-    var b32: f32 = 0.0
-    var c32: f32 = 0.0
-    var d32: f32 = 0.0
+    var a32: f32 = 1.25
+    var b32: f32 = -2.5
+    var c32: f32 = 3.75
+    var d32: f32 = -4.5
     special_f32(mut a32, mut b32, mut c32, mut d32)
     print(a32)
     print(b32)
     print(c32)
     print(d32)
-    var a64: f64 = 0.0
-    var b64: f64 = 0.0
-    var c64: f64 = 0.0
-    var d64: f64 = 0.0
+    var a64: f64 = 5.25
+    var b64: f64 = -6.5
+    var c64: f64 = 7.75
+    var d64: f64 = -8.5
     special_f64(mut a64, mut b64, mut c64, mut d64)
     print(a64)
     print(b64)
     print(c64)
     print(d64)
+    check_refs(a32, a64, d32, d64)
+    var sl: [2]f32 = [1.0, 2.0]
+    var arr: [2]f64 = [3.0, 4.0]
+    var h = NanHolder{tag: 7, f: 5.0, d: 6.0}
+    special_nested(mut sl, mut arr, mut h)
+    print(sl[0])
+    print(sl[1])
+    print(arr[0])
+    print(arr[1])
+    print(h.tag)
+    print(h.f)
+    print(h.d)
 }
 `
+		f32In := cvHex(cvF32Bits(0x3fa00000)...) + " " + cvHex(cvF32Bits(0xc0200000)...) + " " + cvHex(cvF32Bits(0x40700000)...) + " " + cvHex(cvF32Bits(0xc0900000)...)
+		f64In := cvHex(cvF64Bits(0x4015000000000000)...) + " " + cvHex(cvF64Bits(0xc01a000000000000)...) + " " + cvHex(cvF64Bits(0x401f000000000000)...) + " " + cvHex(cvF64Bits(0xc021000000000000)...)
+		slIn := cvHex(cvCat(cvF32Bits(0x3f800000), cvF32Bits(0x40000000))...)
+		arrIn := cvHex(cvCat(cvF64Bits(0x4008000000000000), cvF64Bits(0x4010000000000000))...)
+		hIn := cvHex(cvCat(cvI32(7), cvF32Bits(0x40a00000), cvF64Bits(0x4018000000000000))...)
+		slOut := cvHex(cvCat(cvF32Bits(0x41100000), cvF32Bits(0x7fc00000))...)
+		arrOut := cvHex(cvCat(cvF64Bits(0x4024000000000000), cvF64Bits(0x7ff8000000000000))...)
+		hOut := cvHex(cvCat(cvI32(8), cvF32Bits(0x7fc00000), cvF64Bits(0x7ff8000000000000))...)
+		hBadF := cvHex(cvCat(cvI32(8), cvU32(0x7fc00001), cvF64Bits(0x7ff8000000000000))...)
+		hBadD := cvHex(cvCat(cvI32(8), cvF32Bits(0x7fc00000), cvU64(0x7ff8000000000001))...)
+		slBad := cvHex(cvCat(cvF32Bits(0x41100000), cvU32(0x7fc00001))...)
 		calls := []cvalueCall{
-			{"call cv_special_f32 x00000000 x00000000 x00000000 x00000000 = x0000c07f x00000080 x0000807f x000080ff", "20:5", ""},
-			{"call cv_special_f64 x0000000000000000 x0000000000000000 x0000000000000000 x0000000000000000 = x000000000000f87f x0000000000000080 x000000000000f07f x000000000000f0ff", "29:5", "nan\n-0\ninf\n-inf\n"},
+			{"call cv_special_f32 " + f32In + " = x0000c07f x00000080 x0000807f x000080ff", "39:5", ""},
+			{"call cv_special_f64 " + f64In + " = x000000000000f87f x0000000000000080 x000000000000f07f x000000000000f0ff", "48:5", "nan\n-0\ninf\n-inf\n"},
+			{"call cv_check_special_refs x0000c07f x000000000000f87f x000080ff x000000000000f0ff =", "53:5", "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n"},
+			{"call cv_special_nested " + slIn + " " + arrIn + " " + hIn + " = " + slOut + " " + arrOut + " " + hOut, "57:5", "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n"},
 		}
-		progs = append(progs, singleCValue("float_specials_mut", "27.4, 18.4", src, "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n", calls,
+		progs = append(progs, singleCValue("float_specials_mut", "27.4, 15.8, 18.4", src, "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n9\nnan\n10\nnan\n8\nnan\nnan\n", calls,
 			cvalueMisfit{
 				name:   "f32_nan_other_bits",
-				body:   cvReplaceCall(calls, 0, "call cv_special_f32 x00000000 x00000000 x00000000 x00000000 = x0100c07f x00000080 x0000807f x000080ff"),
+				body:   cvReplaceCall(calls, 0, "call cv_special_f32 "+f32In+" = x0100c07f x00000080 x0000807f x000080ff"),
 				stdout: "",
-				stop:   "R0601 20:5",
+				stop:   "R0601 39:5",
 			},
 			cvalueMisfit{
 				name:   "f64_nan_other_bits",
-				body:   cvReplaceCall(calls, 1, "call cv_special_f64 x0000000000000000 x0000000000000000 x0000000000000000 x0000000000000000 = x010000000000f87f x0000000000000080 x000000000000f07f x000000000000f0ff"),
+				body:   cvReplaceCall(calls, 1, "call cv_special_f64 "+f64In+" = x010000000000f87f x0000000000000080 x000000000000f07f x000000000000f0ff"),
 				stdout: "nan\n-0\ninf\n-inf\n",
-				stop:   "R0601 29:5",
+				stop:   "R0601 48:5",
+			},
+			cvalueMisfit{
+				name:   "slice_elem_nan_other_bits",
+				body:   cvReplaceCall(calls, 3, "call cv_special_nested "+slIn+" "+arrIn+" "+hIn+" = "+slBad+" "+arrOut+" "+hOut),
+				stdout: "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n",
+				stop:   "R0601 57:5",
+			},
+			cvalueMisfit{
+				name:   "struct_f32_nan_other_bits",
+				body:   cvReplaceCall(calls, 3, "call cv_special_nested "+slIn+" "+arrIn+" "+hIn+" = "+slOut+" "+arrOut+" "+hBadF),
+				stdout: "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n",
+				stop:   "R0601 57:5",
+			},
+			cvalueMisfit{
+				name:   "struct_f64_nan_other_bits",
+				body:   cvReplaceCall(calls, 3, "call cv_special_nested "+slIn+" "+arrIn+" "+hIn+" = "+slOut+" "+arrOut+" "+hBadD),
+				stdout: "nan\n-0\ninf\n-inf\nnan\n-0\ninf\n-inf\n",
+				stop:   "R0601 57:5",
 			},
 		))
 	}
 
-	// 15. Arrays (14.16) passed as ref and mut from struct field, array element, arena slice, list, pool row, map value, and union payload, and copied afterwards.
+	// 15. Arrays (14.16) passed as ref and mut (and as slices) from struct field, array element, arena slice, list, pool row, map value, and union payload, and copied afterwards.
 	{
 		const src = `struct Holder {
     arr: [2]i32
@@ -697,33 +826,47 @@ extern "cv_mut_arr2" fn mut_arr2(a: mut [2]i32)
 
 extern "cv_ref_arr2" fn ref_arr2(a: ref [2]i32) -> i32
 
+extern "cv_mut_slice_i32" fn mut_slice(a: mut []i32)
+
+extern "cv_ref_slice_i32" fn ref_slice(a: ref []i32) -> i32
+
 fn main() {
     var h = Holder{arr: [1, 2]}
     print(ref_arr2(h.arr))
+    print(ref_slice(h.arr))
     mut_arr2(mut h.arr)
+    mut_slice(mut h.arr)
     let hc = copy(h.arr)
     print(hc[1])
     var aa: [2][2]i32 = [[1, 2], [1, 2]]
     print(ref_arr2(aa[1]))
+    print(ref_slice(aa[1]))
     mut_arr2(mut aa[1])
+    mut_slice(mut aa[1])
     let aac = copy(aa[1])
     print(aac[1])
     arena scratch(4096) {
         var sl: [][2]i32 = alloc_filled(mut scratch, 2, [1, 2])
         print(ref_arr2(sl[0]))
+        print(ref_slice(sl[0]))
         mut_arr2(mut sl[0])
+        mut_slice(mut sl[0])
         let slc = copy(sl[0])
         print(slc[1])
         var ls: List[[2]i32] = alloc_list(mut scratch, 2)
         append(mut ls, [1, 2])
         print(ref_arr2(ls[0]))
+        print(ref_slice(ls[0]))
         mut_arr2(mut ls[0])
+        mut_slice(mut ls[0])
         let lsc = copy(ls[0])
         print(lsc[1])
         var p: Pool[[2]i32] = alloc_pool(mut scratch, 2)
         let ph = insert(mut p, [1, 2])
         print(ref_arr2(p.rows[0]))
+        print(ref_slice(p.rows[0]))
         mut_arr2(mut p.rows[0])
+        mut_slice(mut p.rows[0])
         let pc = copy(p.rows[0])
         print(pc[1])
         match get(p, ph) {
@@ -735,7 +878,9 @@ fn main() {
         var m: Map[i32, [2]i32] = alloc_map(mut scratch, 2)
         let old = put(mut m, 7, [1, 2])
         print(ref_arr2(m.values[0]))
+        print(ref_slice(m.values[0]))
         mut_arr2(mut m.values[0])
+        mut_slice(mut m.values[0])
         let mc = copy(m.values[0])
         print(mc[1])
     }
@@ -743,6 +888,7 @@ fn main() {
     match copy(bx) {
         Box.Arr(v) {
             print(ref_arr2(v))
+            print(ref_slice(v))
             let vc = copy(v)
             print(vc[1])
         }
@@ -751,29 +897,48 @@ fn main() {
 `
 		in2 := cvHex(cvCat(cvI32(1), cvI32(2))...)
 		out2 := cvHex(cvCat(cvI32(10), cvI32(20))...)
+		out3 := cvHex(cvCat(cvI32(30), cvI32(40))...)
 		calls := []cvalueCall{
-			{"call cv_ref_arr2 " + in2 + " = 3", "15:11", ""},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "16:5", "3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "20:11", "3\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "21:5", "3\n20\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "26:15", "3\n20\n3\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "27:9", "3\n20\n3\n20\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "32:15", "3\n20\n3\n20\n3\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "33:9", "3\n20\n3\n20\n3\n20\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "38:15", "3\n20\n3\n20\n3\n20\n3\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "39:9", "3\n20\n3\n20\n3\n20\n3\n20\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "50:15", "3\n20\n3\n20\n3\n20\n3\n20\n3\n20\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "51:9", "3\n20\n3\n20\n3\n20\n3\n20\n3\n20\n20\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "58:19", "3\n20\n3\n20\n3\n20\n3\n20\n3\n20\n20\n3\n20\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "19:11", ""},
+			{"call cv_ref_slice_i32 " + in2 + " = 3", "20:11", "3\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "21:5", "3\n3\n"},
+			{"call cv_mut_slice_i32 " + out2 + " = " + out3, "22:5", "3\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "26:11", "3\n3\n40\n"},
+			{"call cv_ref_slice_i32 " + in2 + " = 3", "27:11", "3\n3\n40\n3\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "28:5", "3\n3\n40\n3\n3\n"},
+			{"call cv_mut_slice_i32 " + out2 + " = " + out3, "29:5", "3\n3\n40\n3\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "34:15", "3\n3\n40\n3\n3\n40\n"},
+			{"call cv_ref_slice_i32 " + in2 + " = 3", "35:15", "3\n3\n40\n3\n3\n40\n3\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "36:9", "3\n3\n40\n3\n3\n40\n3\n3\n"},
+			{"call cv_mut_slice_i32 " + out2 + " = " + out3, "37:9", "3\n3\n40\n3\n3\n40\n3\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "42:15", "3\n3\n40\n3\n3\n40\n3\n3\n40\n"},
+			{"call cv_ref_slice_i32 " + in2 + " = 3", "43:15", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "44:9", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n"},
+			{"call cv_mut_slice_i32 " + out2 + " = " + out3, "45:9", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "50:15", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n"},
+			{"call cv_ref_slice_i32 " + in2 + " = 3", "51:15", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "52:9", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n"},
+			{"call cv_mut_slice_i32 " + out2 + " = " + out3, "53:9", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "64:15", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n"},
+			{"call cv_ref_slice_i32 " + in2 + " = 3", "65:15", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "66:9", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n"},
+			{"call cv_mut_slice_i32 " + out2 + " = " + out3, "67:9", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "74:19", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n40\n"},
+			{"call cv_ref_slice_i32 " + in2 + " = 3", "75:19", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n40\n3\n"},
 		}
 		progs = append(progs, singleCValue("arrays_from_places", "14.16, 27.1, 27.2, 6.19-6.21", src,
-			"3\n20\n3\n20\n3\n20\n3\n20\n3\n20\n20\n3\n20\n3\n2\n", calls))
+			"3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n40\n3\n3\n2\n", calls))
 	}
 
-	// 15b. Arrays (14.16) copied onto themselves, copied between places, and passed from columns (array, slice, list of columns, pool struct field).
+	// 15b. Arrays (14.16) copied onto themselves, copied between places, zero-length arrays in structs, and passed from columns.
 	{
 		const src = `struct Holder {
     arr: [2]i32
+}
+
+struct EmptyArr {
+    tag: i32
+    empty: [0]i32
 }
 
 struct ColRow {
@@ -790,6 +955,8 @@ extern "cv_mut_arr2" fn mut_arr2(a: mut [2]i32)
 
 extern "cv_ref_arr2" fn ref_arr2(a: ref [2]i32) -> i32
 
+extern "cv_ref_empty_i32" fn ref_empty(a: ref []i32) -> i32
+
 fn main() {
     var h = Holder{arr: [1, 2]}
     h.arr = copy(h.arr)
@@ -799,19 +966,42 @@ fn main() {
     print(aa[0][1])
     aa[0] = copy(h.arr)
     print(aa[0][1])
+    var ea = EmptyArr{tag: 3, empty: []}
+    ea.empty = copy(ea.empty)
+    var ea2 = copy(ea)
+    ea2 = copy(ea2)
+    print(ref_empty(ea2.empty))
     arena scratch(4096) {
+        var sl: [][2]i32 = alloc_filled(mut scratch, 2, [11, 12])
+        sl[0] = copy(sl[0])
+        print(sl[0][1])
+        sl[0] = copy(h.arr)
+        print(sl[0][1])
         var m: Map[i32, [2]i32] = alloc_map(mut scratch, 2)
         let old = put(mut m, 1, [7, 8])
+        m.values[0] = copy(m.values[0])
+        print(m.values[0][1])
+        m.values[0] = copy(aa[1])
+        print(m.values[0][1])
         var ls: List[[2]i32] = alloc_list(mut scratch, 2)
-        append(mut ls, [0, 0])
+        append(mut ls, [9, 10])
+        ls[0] = copy(ls[0])
+        print(ls[0][1])
         ls[0] = copy(m.values[0])
         print(ls[0][1])
+        var p: Pool[[2]i32] = alloc_pool(mut scratch, 2)
+        let ph = insert(mut p, [13, 14])
+        p.rows[0] = copy(p.rows[0])
+        print(p.rows[0][1])
+        p.rows[0] = copy(aa[1])
+        print(p.rows[0][1])
         var cols: soa [2]ColRow = filled(ColRow{arr: [1, 2], tag: 9})
         cols[0].arr = copy(cols[0].arr)
         print(ref_arr2(cols[0].arr))
         mut_arr2(mut cols[0].arr)
         print(cols[0].arr[1])
         var csl: soa []ColRow = alloc_filled(mut scratch, 2, ColRow{arr: [1, 2], tag: 9})
+        csl[0].arr = copy(cols[1].arr)
         print(ref_arr2(csl[0].arr))
         mut_arr2(mut csl[0].arr)
         print(csl[0].arr[1])
@@ -829,18 +1019,20 @@ fn main() {
 `
 		in2 := cvHex(cvCat(cvI32(1), cvI32(2))...)
 		out2 := cvHex(cvCat(cvI32(10), cvI32(20))...)
+		before := "2\n4\n2\n7\n12\n2\n8\n6\n10\n6\n14\n6\n"
 		calls := []cvalueCall{
-			{"call cv_ref_arr2 " + in2 + " = 3", "37:15", "2\n4\n2\n8\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "38:9", "2\n4\n2\n8\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "41:15", "2\n4\n2\n8\n3\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "42:9", "2\n4\n2\n8\n3\n20\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "46:15", "2\n4\n2\n8\n3\n20\n3\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "47:9", "2\n4\n2\n8\n3\n20\n3\n20\n3\n"},
-			{"call cv_ref_arr2 " + in2 + " = 3", "50:15", "2\n4\n2\n8\n3\n20\n3\n20\n3\n20\n"},
-			{"call cv_mut_arr2 " + in2 + " = " + out2, "51:9", "2\n4\n2\n8\n3\n20\n3\n20\n3\n20\n3\n"},
+			{"call cv_ref_empty_i32 x = 7", "39:11", "2\n4\n2\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "66:15", before},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "67:9", before + "3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "71:15", before + "3\n20\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "72:9", before + "3\n20\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "76:15", before + "3\n20\n3\n20\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "77:9", before + "3\n20\n3\n20\n3\n"},
+			{"call cv_ref_arr2 " + in2 + " = 3", "80:15", before + "3\n20\n3\n20\n3\n20\n"},
+			{"call cv_mut_arr2 " + in2 + " = " + out2, "81:9", before + "3\n20\n3\n20\n3\n20\n3\n"},
 		}
 		progs = append(progs, singleCValue("arrays_copy_and_columns", "14.16, 15.5, 21.4, 21.5, 27.1, 27.2", src,
-			"2\n4\n2\n8\n3\n20\n3\n20\n3\n20\n3\n20\n", calls))
+			before+"3\n20\n3\n20\n3\n20\n3\n20\n", calls))
 	}
 
 	// 16. Fields, structs and a resource named like words of C/headers/system; atomic and atomic_len together.
@@ -1025,6 +1217,276 @@ fn main() {
 		})
 	}
 
+	// 18. bool inside a struct, slices of bool and f32 with NaN and -0.0.
+	{
+		const src = `struct Mix {
+    on: bool
+    a: f32
+    off: bool
+    b: f64
+    flags: [2]bool
+}
+
+extern "cv_bool_mix" fn bool_mix(m: ref Mix, bs: ref []bool, fs: ref []f32)
+
+fn main() {
+    let nan32: f32 = 0.0 / 0.0
+    let nan64: f64 = 0.0 / 0.0
+    let m = Mix{
+        on: true,
+        a: nan32,
+        off: false,
+        b: nan64,
+        flags: [false, true],
+    }
+    let bs: [4]bool = [true, false, true, false]
+    let fs: [2]f32 = [nan32, -0.0]
+    bool_mix(m, bs, fs)
+    print("ok")
+}
+`
+		mBytes := cvHex(cvCat(
+			cvBool(true),
+			cvF32Bits(0x7fc00000),
+			cvBool(false),
+			cvF64Bits(0x7ff8000000000000),
+			cvBool(false), cvBool(true),
+		)...)
+		bsBytes := cvHex(cvCat(cvBool(true), cvBool(false), cvBool(true), cvBool(false))...)
+		fsBytes := cvHex(cvCat(cvF32Bits(0x7fc00000), cvF32Bits(0x80000000))...)
+		calls := []cvalueCall{
+			{"call cv_bool_mix " + mBytes + " " + bsBytes + " " + fsBytes + " =", "23:5", ""},
+		}
+		progs = append(progs, singleCValue("bool_inside_value", "27.1, 27.2, 27.4", src, "ok\n", calls))
+	}
+
+	// 19. Order of result and two mut outputs after '=' (27.4).
+	{
+		const src = `extern "cv_order_out" fn order_out(a: mut i32, b: mut i32) -> i32
+
+fn main() {
+    var a: i32 = 1
+    var b: i32 = 2
+    let r = order_out(mut a, mut b)
+    print(r)
+    print(a)
+    print(b)
+}
+`
+		calls := []cvalueCall{
+			{"call cv_order_out " + cvHex(cvI32(1)...) + " " + cvHex(cvI32(2)...) + " = 33 " + cvHex(cvI32(11)...) + " " + cvHex(cvI32(22)...), "6:13", ""},
+		}
+		progs = append(progs, singleCValue("order_after_eq", "27.4, 18.4", src, "33\n11\n22\n", calls,
+			cvalueMisfit{
+				name:   "swap_result_first_out",
+				body:   "call cv_order_out " + cvHex(cvI32(1)...) + " " + cvHex(cvI32(2)...) + " = 11 " + cvHex(cvI32(33)...) + " " + cvHex(cvI32(22)...) + "\n",
+				stdout: "11\n33\n22\n",
+				stop:   "",
+			},
+			cvalueMisfit{
+				name:   "swap_result_second_out",
+				body:   "call cv_order_out " + cvHex(cvI32(1)...) + " " + cvHex(cvI32(2)...) + " = 22 " + cvHex(cvI32(11)...) + " " + cvHex(cvI32(33)...) + "\n",
+				stdout: "22\n11\n33\n",
+				stop:   "",
+			},
+			cvalueMisfit{
+				name:   "swap_two_outs",
+				body:   "call cv_order_out " + cvHex(cvI32(1)...) + " " + cvHex(cvI32(2)...) + " = 33 " + cvHex(cvI32(22)...) + " " + cvHex(cvI32(11)...) + "\n",
+				stdout: "33\n22\n11\n",
+				stop:   "",
+			},
+		))
+	}
+
+	// 20. Resource numbers: two open together, none between them, close one and reopen same pointer (new number), mut R.
+	{
+		const src = `resource Slot
+
+extern "cv_slot_open" fn slot_open() -> Option[Slot]
+
+extern "cv_slot_touch" fn slot_touch(s: mut Slot, want_id: i32)
+
+extern "cv_slot_close" fn slot_close(s: move Slot)
+
+fn main() {
+    match slot_open() {
+        Some(a) {
+            var s1 = move a
+            match slot_open() {
+                Some(x) {
+                    slot_close(move x)
+                }
+                None {
+                    print("none")
+                }
+            }
+            match slot_open() {
+                Some(b) {
+                    var s2 = move b
+                    defer slot_close(move s2)
+                    slot_touch(mut s1, 1)
+                    slot_close(move s1)
+                    match slot_open() {
+                        Some(c) {
+                            var s3 = move c
+                            defer slot_close(move s3)
+                            slot_touch(mut s3, 11)
+                            print("ok")
+                        }
+                        None {
+                            print("bad")
+                        }
+                    }
+                }
+                None {
+                    slot_close(move s1)
+                }
+            }
+        }
+        None {}
+    }
+}
+`
+		calls := []cvalueCall{
+			{"call cv_slot_open = #1", "10:11", ""},
+			{"call cv_slot_open = none", "13:19", ""},
+			{"call cv_slot_open = #2", "21:19", "none\n"},
+			{"call cv_slot_touch #1 1 =", "25:21", "none\n"},
+			{"call cv_slot_close #1 =", "26:21", "none\n"},
+			{"call cv_slot_open = #3", "27:27", "none\n"},
+			{"call cv_slot_touch #3 11 =", "31:29", "none\n"},
+			{"call cv_slot_close #3 =", "30:35", "none\nok\n"},
+			{"call cv_slot_close #2 =", "24:27", "none\nok\n"},
+		}
+		progs = append(progs, singleCValue("resource_numbers", "27.4, 26", src, "none\nok\n", calls))
+	}
+
+	// 21. Extra types: array literal for ref []T, top-level const for ref, ref [2][3]i16, mut [2]Pair, slices of i16/u16/u32/i64/u64/f64, Wide, LibFields, EOF/SIGINT.
+	{
+		const src = `struct Pair {
+    a: i32
+    b: i32
+}
+
+struct Wide {
+    a: i64
+    b: u64
+    c: f64
+}
+
+struct LibFields {
+    printf: i32
+    sqrt: f64
+}
+
+struct EOF {
+    v: i32
+}
+
+struct SIGINT {
+    v: i32
+}
+
+let cst_val: i32 = 77
+
+extern "cv_more_types" fn more_types(
+    lit: ref []i32,
+    cst: ref i32,
+    mat: ref [2][3]i16,
+    mp: mut [2]Pair,
+    s_i16: ref []i16,
+    s_u16: ref []u16,
+    s_u32: ref []u32,
+    s_i64: ref []i64,
+    s_u64: ref []u64,
+    s_f64: ref []f64,
+    w: ref Wide,
+    lf: ref LibFields,
+    eof_s: ref EOF,
+    sig_s: ref SIGINT,
+)
+
+fn main() {
+    let mat: [2][3]i16 = [[1, 2, 3], [-4, -5, -6]]
+    var mp: [2]Pair = [Pair{a: 1, b: 2}, Pair{a: 3, b: 4}]
+    let s_i16: [2]i16 = [-10, 20]
+    let s_u16: [2]u16 = [100, 65535]
+    let s_u32: [2]u32 = [1000, 4294967295]
+    let s_i64: [2]i64 = [-10000, 20000]
+    let s_u64: [2]u64 = [30000, 18446744073709551615]
+    let s_f64: [2]f64 = [1.5, -2.5]
+    let w = Wide{a: -99, b: 88, c: 3.5}
+    let lf = LibFields{printf: 123, sqrt: 4.5}
+    let eof_s = EOF{v: -1}
+    let sig_s = SIGINT{v: 2}
+    more_types([10, 20], cst_val, mat, mut mp, s_i16, s_u16, s_u32, s_i64, s_u64, s_f64, w, lf, eof_s, sig_s)
+    print(mp[0].a)
+    print(mp[1].b)
+}
+`
+		args := strings.Join([]string{
+			cvHex(cvCat(cvI32(10), cvI32(20))...),
+			cvHex(cvI32(77)...),
+			cvHex(cvCat(cvI16(1), cvI16(2), cvI16(3), cvI16(-4), cvI16(-5), cvI16(-6))...),
+			cvHex(cvCat(cvI32(1), cvI32(2), cvI32(3), cvI32(4))...),
+			cvHex(cvCat(cvI16(-10), cvI16(20))...),
+			cvHex(cvCat(cvU16(100), cvU16(65535))...),
+			cvHex(cvCat(cvU32(1000), cvU32(4294967295))...),
+			cvHex(cvCat(cvI64(-10000), cvI64(20000))...),
+			cvHex(cvCat(cvU64(30000), cvU64(18446744073709551615))...),
+			cvHex(cvCat(cvF64Bits(0x3ff8000000000000), cvF64Bits(0xc004000000000000))...),
+			cvHex(cvCat(cvI64(-99), cvU64(88), cvF64Bits(0x400c000000000000))...),
+			cvHex(cvCat(cvI32(123), cvF64Bits(0x4012000000000000))...),
+			cvHex(cvI32(-1)...),
+			cvHex(cvI32(2)...),
+		}, " ")
+		mpOut := cvHex(cvCat(cvI32(5), cvI32(6), cvI32(7), cvI32(8))...)
+		calls := []cvalueCall{
+			{"call cv_more_types " + args + " = " + mpOut, "57:5", ""},
+		}
+		progs = append(progs, singleCValue("more_types", "27.1, 27.2, 27.4, 27.5, 27.6", src, "5\n8\n", calls))
+	}
+
+	// 22. Resource declared in a module and used from main.
+	{
+		const modSrc = `pub resource Res
+
+pub extern "cv_modres_open" fn open_h() -> Option[Res]
+
+pub extern "cv_modres_close" fn close_h(h: move Res)
+`
+		const mainSrc = `import modres
+
+extern "cv_modres_read" fn read_h(h: ref modres.Res) -> i32
+
+fn main() {
+    match modres.open_h() {
+        Some(h) {
+            var own = move h
+            defer modres.close_h(move own)
+            print(read_h(own))
+        }
+        None {}
+    }
+}
+`
+		calls := []cvalueCall{
+			{"call cv_modres_open = #1", "6:18", ""},
+			{"call cv_modres_read #1 = 55", "10:19", ""},
+			{"call cv_modres_close #1 =", "9:26", "55\n"},
+		}
+		progs = append(progs, cvalueProgram{
+			name: "module_resource",
+			rule: "27.1, 27.4, 27.5, 27.6, 26",
+			modules: []programModule{
+				{name: "", src: []byte(mainSrc)},
+				{name: "modres", src: []byte(modSrc)},
+			},
+			calls:  calls,
+			stdout: "55\n",
+		})
+	}
+
 	return progs
 }
 
@@ -1083,39 +1545,39 @@ func TestCValues(t *testing.T) {
 				}
 				res := rPlain.execCmd(dir, compBin, "fmt", "--check", name)
 				if res.exitCode != 0 || res.stderr != "" {
-					t.Errorf("fmt --check %s failed (exit %d):\n%s", name, res.exitCode, res.stderr)
+					t.Errorf("rule %s: fmt --check %s failed (exit %d):\n%s", p.rule, name, res.exitCode, res.stderr)
 				}
 			}
 
 			// 2. check accepts it (15.7).
 			resCheck := rPlain.execCmd(dir, compBin, "check", "main.chi")
 			if resCheck.exitCode != 0 || resCheck.stderr != "" {
-				t.Errorf("check failed (exit %d):\n%s", resCheck.exitCode, resCheck.stderr)
+				t.Errorf("rule %s: check failed (exit %d):\n%s", p.rule, resCheck.exitCode, resCheck.stderr)
 			}
 
 			// 3. run --link without --sanitize.
 			resRun := rPlain.execCmd(dir, compBin, "run", "main.chi", "--link", cFile)
 			if err := rPlain.checkRuntime(resRun, "main.chi", hdr); err != nil {
-				t.Errorf("run --link: %v", err)
+				t.Errorf("rule %s: run --link: %v", p.rule, err)
 			}
 
 			// 4. run --link with --sanitize.
 			resSan := rSan.execCmd(dir, compBin, "run", "main.chi", "--sanitize", "--link", cFile)
 			if err := rSan.checkRuntime(resSan, "main.chi", hdr); err != nil {
-				t.Errorf("run --link --sanitize: %v", err)
+				t.Errorf("rule %s: run --link --sanitize: %v", p.rule, err)
 			}
 
 			// 5. run --record writes exactly the expected lines (27.4).
 			resRec := rPlain.recordRun(dir, "main.chi", "--link", cFile)
 			if err := rPlain.checkRuntime(resRec, "main.chi", hdr); err != nil {
-				t.Errorf("run --record: %v", err)
+				t.Errorf("rule %s: run --record: %v", p.rule, err)
 			}
 			gotRec, err := os.ReadFile(filepath.Join(dir, recordName))
 			if err != nil {
-				t.Fatalf("reading record: %v", err)
+				t.Fatalf("rule %s: reading record: %v", p.rule, err)
 			}
 			if string(gotRec) != wantRec {
-				t.Errorf("record mismatch (27.4):\n%s", diffOutput(wantRec, string(gotRec)))
+				t.Errorf("rule %s: record mismatch (27.4):\n%s", p.rule, diffOutput(wantRec, string(gotRec)))
 			}
 
 			// 6. Both compiler and interpreter replay the record with the same output (15.8).
@@ -1123,12 +1585,39 @@ func TestCValues(t *testing.T) {
 			for _, rp := range replayers {
 				resRep := rPlain.replay(rp, dir, "main.chi", recordName)
 				if err := rPlain.checkRuntime(resRep, "main.chi", hdr); err != nil {
-					t.Errorf("%s replay: %v", rp.name, err)
+					t.Errorf("rule %s: %s replay: %v", p.rule, rp.name, err)
 				}
 			}
 
-			// 7. Records that do not fit (18.4, 27.4).
+			// 7. Cut the record before each call: replay stops with R0601 at call.place after printing call.before (18.4, 27.4).
 			head := recordHeadForModules("v0.0.6", p.modules)
+			for i, c := range p.calls {
+				i, c := i, c
+				var cut strings.Builder
+				cut.WriteString(head)
+				for _, prev := range p.calls[:i] {
+					cut.WriteString(prev.line + "\n")
+				}
+				cutBody := cut.String()
+				t.Run(fmt.Sprintf("cut/%d", i), func(t *testing.T) {
+					t.Parallel()
+					cDir := t.TempDir()
+					writeCValueModules(t, cDir, p.modules)
+					writeCLIFile(t, filepath.Join(cDir, cutRecordName), cutBody)
+					cHdr, err := replayHeader(c.before, "R0601 "+c.place)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, rp := range replayers {
+						res := rPlain.replay(rp, cDir, "main.chi", cutRecordName)
+						if err := rPlain.checkRuntime(res, "main.chi", cHdr); err != nil {
+							t.Errorf("rule %s: %s cut/%d (%s): %v", p.rule, rp.name, i, c.place, err)
+						}
+					}
+				})
+			}
+
+			// 8. Records that do not fit (18.4, 27.4).
 			for _, mf := range p.misfits {
 				mf := mf
 				t.Run("misfit/"+mf.name, func(t *testing.T) {
@@ -1140,8 +1629,8 @@ func TestCValues(t *testing.T) {
 						res := rPlain.replay(rp, mDir, "main.chi", "misfit.rec")
 						if mf.usage {
 							if res.exitCode != 2 || res.stdout != "" {
-								t.Errorf("%s misfit %s: expected exit 2 and empty stdout (18.4, 27.4), got exit %d stdout %q stderr %q",
-									rp.name, mf.name, res.exitCode, res.stdout, res.stderr)
+								t.Errorf("rule %s: %s misfit %s: expected exit 2 and empty stdout (18.4, 27.4), got exit %d stdout %q stderr %q",
+									p.rule, rp.name, mf.name, res.exitCode, res.stdout, res.stderr)
 							}
 							continue
 						}
@@ -1150,7 +1639,7 @@ func TestCValues(t *testing.T) {
 							t.Fatal(err)
 						}
 						if err := rPlain.checkRuntime(res, "main.chi", mHdr); err != nil {
-							t.Errorf("%s misfit %s: %v", rp.name, mf.name, err)
+							t.Errorf("rule %s: %s misfit %s: %v", p.rule, rp.name, mf.name, err)
 						}
 					}
 				})

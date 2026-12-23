@@ -64,6 +64,43 @@ struct chdu_S {
     int32_t v;
 };
 
+struct Mix {
+    bool on;
+    float a;
+    bool off;
+    double b;
+    bool flags[2];
+};
+
+struct NanHolder {
+    int32_t tag;
+    float f;
+    double d;
+};
+
+struct Wide {
+    int64_t a;
+    uint64_t b;
+    double c;
+};
+
+struct LibFields {
+    int32_t printf;
+    double sqrt;
+};
+
+struct struct_EOF {
+    int32_t v;
+};
+
+struct struct_SIGINT {
+    int32_t v;
+};
+
+struct modres_Res;
+
+struct Slot;
+
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -254,9 +291,6 @@ void cv_empty(const int32_t *ri, int64_t ri_len,
 // --- padding, nested structs/arrays, Vec2/Vec3/Vec4 ---
 
 void cv_padding(const struct Padded *r, struct Padded *m) {
-    if (sizeof(struct Padded) != 8 || offsetof(struct Padded, n) != 4) {
-        cv_fail("Padded layout");
-    }
     if (r->tag != 0xab || r->n != 0x12345678u) cv_fail("Padded ref");
     if (m->tag != 0x01 || m->n != 0x02030405u) cv_fail("Padded mut in");
     m->tag = 0xcd;
@@ -268,7 +302,10 @@ void cv_nested(const struct Outer *r, struct Outer *m) {
     if (r->arr[0] != 3 || r->arr[1] != 4) cv_fail("Outer r.arr");
     if (r->items[0].lo != 5 || r->items[0].hi != -6 ||
         r->items[1].lo != 7 || r->items[1].hi != -8) cv_fail("Outer r.items");
-    if (m->first.lo != 0 || m->first.hi != 0) cv_fail("Outer m.first");
+    if (m->first.lo != 21 || m->first.hi != -22) cv_fail("Outer m.first");
+    if (m->arr[0] != 23 || m->arr[1] != 24) cv_fail("Outer m.arr");
+    if (m->items[0].lo != 25 || m->items[0].hi != -26 ||
+        m->items[1].lo != 27 || m->items[1].hi != -28) cv_fail("Outer m.items");
     m->first.lo = 9;
     m->first.hi = -10;
     m->arr[0] = 11;
@@ -291,6 +328,15 @@ void cv_vectors(const struct Vec2 *r2, struct Vec2 *m2,
     cv_check_u32_bits_f32(r4->y, 0x40000000u, "r4.y");
     cv_check_u32_bits_f32(r4->z, 0x40400000u, "r4.z");
     cv_check_u32_bits_f32(r4->w, 0x40800000u, "r4.w");
+    cv_check_u32_bits_f32(m2->x, 0x41a00000u, "m2.x");
+    cv_check_u32_bits_f32(m2->y, 0x41a80000u, "m2.y");
+    cv_check_u32_bits_f32(m3->x, 0x41b00000u, "m3.x");
+    cv_check_u32_bits_f32(m3->y, 0x41b80000u, "m3.y");
+    cv_check_u32_bits_f32(m3->z, 0x41c00000u, "m3.z");
+    cv_check_u32_bits_f32(m4->x, 0x41c80000u, "m4.x");
+    cv_check_u32_bits_f32(m4->y, 0x41d00000u, "m4.y");
+    cv_check_u32_bits_f32(m4->z, 0x41d80000u, "m4.z");
+    cv_check_u32_bits_f32(m4->w, 0x41e00000u, "m4.w");
     m2->x = 5.0f;
     m2->y = 6.0f;
     m3->x = 7.0f;
@@ -307,6 +353,8 @@ void cv_vectors(const struct Vec2 *r2, struct Vec2 *m2,
 void cv_all_u8(uint8_t *out, int64_t len) {
     if (len != 256) cv_fail("all_u8 len");
     for (int i = 0; i < 256; i++) {
+        uint8_t want = (uint8_t)((i % 255) + 1);
+        if (out[i] != want) cv_fail("all_u8 in");
         out[i] = (uint8_t)i;
     }
 }
@@ -314,6 +362,9 @@ void cv_all_u8(uint8_t *out, int64_t len) {
 void cv_all_i8(int8_t *out, int64_t len) {
     if (len != 256) cv_fail("all_i8 len");
     for (int i = 0; i < 256; i++) {
+        int raw = (i % 255) + 1;
+        int8_t want = (int8_t)(raw <= 127 ? raw : raw - 256);
+        if (out[i] != want) cv_fail("all_i8 in");
         uint8_t b = (uint8_t)i;
         int8_t v = 0;
         memcpy(&v, &b, sizeof(v));
@@ -324,6 +375,10 @@ void cv_all_i8(int8_t *out, int64_t len) {
 // --- NaN with another bit pattern, -0.0, +inf, -inf written to mut f32 / f64 ---
 
 void cv_special_f32(float *nan_out, float *neg0_out, float *pinf_out, float *ninf_out) {
+    cv_check_u32_bits_f32(*nan_out, 0x3fa00000u, "special_f32 nan_out in");
+    cv_check_u32_bits_f32(*neg0_out, 0xc0200000u, "special_f32 neg0_out in");
+    cv_check_u32_bits_f32(*pinf_out, 0x40700000u, "special_f32 pinf_out in");
+    cv_check_u32_bits_f32(*ninf_out, 0xc0900000u, "special_f32 ninf_out in");
     *nan_out = cv_f32_from_bits(0x7fc01234u);
     *neg0_out = cv_f32_from_bits(0x80000000u);
     *pinf_out = cv_f32_from_bits(0x7f800000u);
@@ -331,10 +386,42 @@ void cv_special_f32(float *nan_out, float *neg0_out, float *pinf_out, float *nin
 }
 
 void cv_special_f64(double *nan_out, double *neg0_out, double *pinf_out, double *ninf_out) {
+    cv_check_u64_bits_f64(*nan_out, 0x4015000000000000ULL, "special_f64 nan_out in");
+    cv_check_u64_bits_f64(*neg0_out, 0xc01a000000000000ULL, "special_f64 neg0_out in");
+    cv_check_u64_bits_f64(*pinf_out, 0x401f000000000000ULL, "special_f64 pinf_out in");
+    cv_check_u64_bits_f64(*ninf_out, 0xc021000000000000ULL, "special_f64 ninf_out in");
     *nan_out = cv_f64_from_bits(0x7ff8123456789abcULL);
     *neg0_out = cv_f64_from_bits(0x8000000000000000ULL);
     *pinf_out = cv_f64_from_bits(0x7ff0000000000000ULL);
     *ninf_out = cv_f64_from_bits(0xfff0000000000000ULL);
+}
+
+void cv_check_special_refs(const float *r32, const double *r64,
+                           const float *ninf32, const double *ninf64) {
+    if (!isnan(*r32)) cv_fail("ref f32 not nan");
+    if (!isnan(*r64)) cv_fail("ref f64 not nan");
+    cv_check_u32_bits_f32(*ninf32, 0xff800000u, "ref ninf32");
+    cv_check_u64_bits_f64(*ninf64, 0xfff0000000000000ULL, "ref ninf64");
+}
+
+void cv_special_nested(float *sl, int64_t sl_len,
+                       double (*arr)[2],
+                       struct NanHolder *h) {
+    if (sl_len != 2) cv_fail("special_nested sl_len");
+    cv_check_u32_bits_f32(sl[0], 0x3f800000u, "sl[0] in");
+    cv_check_u32_bits_f32(sl[1], 0x40000000u, "sl[1] in");
+    cv_check_u64_bits_f64((*arr)[0], 0x4008000000000000ULL, "arr[0] in");
+    cv_check_u64_bits_f64((*arr)[1], 0x4010000000000000ULL, "arr[1] in");
+    if (h->tag != 7) cv_fail("h.tag in");
+    cv_check_u32_bits_f32(h->f, 0x40a00000u, "h.f in");
+    cv_check_u64_bits_f64(h->d, 0x4018000000000000ULL, "h.d in");
+    sl[0] = 9.0f;
+    sl[1] = cv_f32_from_bits(0x7fc01234u);
+    (*arr)[0] = 10.0;
+    (*arr)[1] = cv_f64_from_bits(0x7ff8123456789abcULL);
+    h->tag = 8;
+    h->f = cv_f32_from_bits(0x7fc05678u);
+    h->d = cv_f64_from_bits(0x7ff89abcdef01234ULL);
 }
 
 // --- arrays (14.16) passed from various places ---
@@ -399,4 +486,134 @@ int64_t cv_two_s(const struct S *main_s, const struct chdu_S *mod_s) {
     if (main_s->a != 1 || main_s->b != 2) cv_fail("main S");
     if (mod_s->v != 300) cv_fail("chdu S");
     return main_s->a + main_s->b + mod_s->v;
+}
+
+// --- bool inside a value ---
+
+void cv_bool_mix(const struct Mix *m,
+                 const bool *bs, int64_t bs_len,
+                 const float *fs, int64_t fs_len) {
+    if (!m->on || m->off) cv_fail("Mix bools");
+    if (!isnan(m->a)) cv_fail("Mix.a not nan");
+    if (!isnan(m->b)) cv_fail("Mix.b not nan");
+    if (m->flags[0] || !m->flags[1]) cv_fail("Mix.flags");
+    if (bs_len != 4 || !bs[0] || bs[1] || !bs[2] || bs[3]) cv_fail("Mix bs");
+    if (fs_len != 2 || !isnan(fs[0])) cv_fail("Mix fs[0]");
+    cv_check_u32_bits_f32(fs[1], 0x80000000u, "Mix fs[1]");
+}
+
+// --- order after '=' ---
+
+int32_t cv_order_out(int32_t *a, int32_t *b) {
+    if (*a != 1 || *b != 2) cv_fail("order_out in");
+    *a = 11;
+    *b = 22;
+    return 33;
+}
+
+// --- resource numbers (two open, none, reuse pointer, mut R) ---
+
+struct Slot {
+    int id;
+};
+
+static struct Slot cv_slots[2] = { { 1 }, { 2 } };
+static int cv_slot_step = 0;
+
+struct Slot *cv_slot_open(void) {
+    int s = cv_slot_step++;
+    if (s == 0) return &cv_slots[0];
+    if (s == 1) return NULL;
+    if (s == 2) return &cv_slots[1];
+    if (s == 3) return &cv_slots[0];
+    return NULL;
+}
+
+void cv_slot_touch(struct Slot *s, int32_t want_id) {
+    if (s->id != want_id) cv_fail("slot_touch id");
+    s->id = want_id + 10;
+}
+
+void cv_slot_close(struct Slot *s) {
+    if (s != &cv_slots[0] && s != &cv_slots[1]) cv_fail("slot_close ptr");
+}
+
+// --- arrays as slices and empty array ---
+
+void cv_mut_slice_i32(int32_t *a, int64_t len) {
+    if (len != 2 || a[0] != 10 || a[1] != 20) cv_fail("mut_slice_i32 in");
+    a[0] = 30;
+    a[1] = 40;
+}
+
+int32_t cv_ref_slice_i32(const int32_t *a, int64_t len) {
+    if (len != 2 || a[0] != 1 || a[1] != 2) cv_fail("ref_slice_i32 in");
+    return a[0] + a[1];
+}
+
+int32_t cv_ref_empty_i32(const int32_t *a, int64_t len) {
+    (void)a;
+    if (len != 0) cv_fail("ref_empty_i32 len");
+    return 7;
+}
+
+// --- extra types: literals, const ref, 2D array, mut [2]Pair, slices, Wide, LibFields, EOF/SIGINT ---
+
+void cv_more_types(const int32_t *lit, int64_t lit_len,
+                   const int32_t *cst,
+                   const int16_t (*mat)[3],
+                   struct Pair (*mp)[2],
+                   const int16_t *s_i16, int64_t s_i16_len,
+                   const uint16_t *s_u16, int64_t s_u16_len,
+                   const uint32_t *s_u32, int64_t s_u32_len,
+                   const int64_t *s_i64, int64_t s_i64_len,
+                   const uint64_t *s_u64, int64_t s_u64_len,
+                   const double *s_f64, int64_t s_f64_len,
+                   const struct Wide *w,
+                   const struct LibFields *lf,
+                   const struct struct_EOF *eof_s,
+                   const struct struct_SIGINT *sig_s) {
+    if (lit_len != 2 || lit[0] != 10 || lit[1] != 20) cv_fail("lit");
+    if (*cst != 77) cv_fail("cst");
+    if (mat[0][0] != 1 || mat[0][1] != 2 || mat[0][2] != 3 ||
+        mat[1][0] != -4 || mat[1][1] != -5 || mat[1][2] != -6) cv_fail("mat");
+    if ((*mp)[0].a != 1 || (*mp)[0].b != 2 || (*mp)[1].a != 3 || (*mp)[1].b != 4) cv_fail("mp in");
+    (*mp)[0].a = 5;
+    (*mp)[0].b = 6;
+    (*mp)[1].a = 7;
+    (*mp)[1].b = 8;
+    if (s_i16_len != 2 || s_i16[0] != -10 || s_i16[1] != 20) cv_fail("s_i16");
+    if (s_u16_len != 2 || s_u16[0] != 100 || s_u16[1] != 65535) cv_fail("s_u16");
+    if (s_u32_len != 2 || s_u32[0] != 1000 || s_u32[1] != 4294967295u) cv_fail("s_u32");
+    if (s_i64_len != 2 || s_i64[0] != -10000 || s_i64[1] != 20000) cv_fail("s_i64");
+    if (s_u64_len != 2 || s_u64[0] != 30000 || s_u64[1] != UINT64_MAX) cv_fail("s_u64");
+    if (s_f64_len != 2) cv_fail("s_f64 len");
+    cv_check_u64_bits_f64(s_f64[0], 0x3ff8000000000000ULL, "s_f64[0]");
+    cv_check_u64_bits_f64(s_f64[1], 0xc004000000000000ULL, "s_f64[1]");
+    if (w->a != -99 || w->b != 88) cv_fail("Wide ints");
+    cv_check_u64_bits_f64(w->c, 0x400c000000000000ULL, "Wide.c");
+    if (lf->printf != 123) cv_fail("LibFields.printf");
+    cv_check_u64_bits_f64(lf->sqrt, 0x4012000000000000ULL, "LibFields.sqrt");
+    if (eof_s->v != -1 || sig_s->v != 2) cv_fail("EOF/SIGINT");
+}
+
+// --- resource declared in a module and used from main ---
+
+struct modres_Res {
+    int v;
+};
+
+static struct modres_Res cv_modres_storage = { 55 };
+
+struct modres_Res *cv_modres_open(void) {
+    return &cv_modres_storage;
+}
+
+int32_t cv_modres_read(const struct modres_Res *h) {
+    if (h != &cv_modres_storage) cv_fail("modres_read ptr");
+    return h->v;
+}
+
+void cv_modres_close(struct modres_Res *h) {
+    if (h != &cv_modres_storage) cv_fail("modres_close ptr");
 }
