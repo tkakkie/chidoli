@@ -214,7 +214,7 @@ var helpDueEntries = map[string]bool{
 	"v0.0.6/25/map_loop_fn_mut_e5011.chi": true,
 	// E4020: resource alone as result of an external function (27.7)
 	"v0.0.6/27/extern_result_resource_e4020.chi": true,
-	// E4020: bool, union, Option or handle in a mut parameter of an external function (27.7)
+	// E4020: bool, union, Option, Result or handle, at any depth, in a mut parameter of an external function (27.7)
 	"v0.0.6/27/extern_mut_bool_e4020.chi":          true,
 	"v0.0.6/27/extern_mut_array_bool_e4020.chi":    true,
 	"v0.0.6/27/extern_mut_distinct_bool_e4020.chi": true,
@@ -578,7 +578,8 @@ func containsWord(src []byte, word string) bool {
 }
 
 // skipSpace returns the first position in src from i on that is not in white
-// space or a comment, since a line can go on after fn and after the name (2.12).
+// space or a comment. A line can go on after fn (2.12), but not after the name;
+// going on there too only leaves more to an entry.
 func skipSpace(src []byte, i int) int {
 	for i < len(src) {
 		switch {
@@ -1019,7 +1020,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"soa_newline_e4001", "fn main() {\n    let a: soa\n        [2]P = b\n}\n", expectedError{code: "E4001", line: 3, column: 16}, helpUnclassified},
 		{"soa_newline_e4020", "fn main() {\n    let a: Option[soa\n        []Tile] = None\n}\n", expectedError{code: "E4020", line: 2, column: 19}, helpUnclassified},
 		{"generic_print_e4001", "fn show[T](a: T) {\n    print(a)\n}\n", expectedError{code: "E4001", line: 2, column: 11}, helpUnclassified},
-		{"generic_fn_continued_e4005", "fn\n    // The name follows.\n    get_x\n    [T](a: T) {\n    let v = a.x\n}\n", expectedError{code: "E4005", line: 5, column: 15}, helpUnclassified},
+		{"generic_fn_continued_e4005", "fn\n    // The name follows.\n    get_x[T](a: T) {\n    let v = a.x\n}\n", expectedError{code: "E4005", line: 4, column: 15}, helpUnclassified},
 		{"not_generic_e4005", "fn get_x(a: P) {\n    let v = a.x[0]\n}\n", expectedError{code: "E4005", line: 2, column: 15}, helpNotDue},
 		{"import_e4005", "import level\n\nfn main() {\n    let n = level.start().len\n}\n", expectedError{code: "E4005", line: 4, column: 27}, helpUnclassified},
 		{"import_uninit_e4022", "import level\n\nfn f() {\n    var file: level.File\n}\n", expectedError{code: "E4022", line: 4, column: 9}, helpUnclassified},
@@ -1206,6 +1207,9 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"resource_use_init_e6004", "26/resource_use_init_e6004.chi", 0},
 		{"move_ref_param_e6005", "26/move_ref_param_e6005.chi", 0},
 		{"resource_temp_ref_e6006", "26/resource_temp_ref_e6006.chi", 0},
+		{"move_overlap_e5009", "26/move_overlap_before_e5009.chi", 0},
+		// 13.5, E5009 at a mut
+		{"mut_overlaps_move_e5009", "26/move_overlap_mut_and_move_e5009.chi", 0},
 		// 27.7
 		{"extern_result_resource_e4020", "27/extern_result_resource_e4020.chi", 0},
 		{"extern_mut_bool_e4020", "27/extern_mut_bool_e4020.chi", 0},
@@ -1213,8 +1217,6 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"extern_ref_list_e4020", "27/extern_ref_list_e4020.chi", 0},
 		// Multi-error program: due diagnostic tied to single entry
 		{"multi_error_soa_non_struct", "17/doubtful_soa_column_array_e4020.chi", 0},
-		{"mut_overlaps_move_e5009", "26/move_overlap_mut_and_move_e5009.chi", 0},
-		{"move_overlap_e5009", "26/move_overlap_before_e5009.chi", 0},
 	}
 
 	buildStderr := func(baseName string, hdr testHeader, skipHelpIdx int) string {
