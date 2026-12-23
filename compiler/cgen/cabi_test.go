@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
 // 27.6. Test every listed word and both suffix rules, including their overlap.
@@ -73,11 +77,15 @@ func TestExternalStructTags(t *testing.T) {
 		{"SIGA", "SIGa"},
 		{"SIGZ", "SIG"},
 		{"PRIX", "PRIY"},
+		{"PRIX", "PRIA"},
+		{"PRIX", "PRIW"},
 		{"PRIa", "PRI0"},
 		{"SCNX", "SCNY"},
+		{"SCNX", "SCNA"},
+		{"SCNX", "SCNW"},
 		{"SCNz", "SCNZ"},
 	} {
-		t.Run(tc.reserved, func(t *testing.T) {
+		t.Run(tc.reserved+"/"+tc.neighbor, func(t *testing.T) {
 			source := fmt.Sprintf(`struct %[1]s {
     value: f32
 }
@@ -107,5 +115,116 @@ fn main() {}
 				}
 			}
 		})
+	}
+}
+
+// 27.5 and 27.6. Check layouts in program C and declarations in the header.
+func TestExternalStructLayoutAssertions(t *testing.T) {
+	const source = `import wire
+
+struct Padded {
+    kind: u8
+    long: i32
+    flags: u16
+}
+
+struct Wrapper {
+    version: u16
+    payload: Padded
+    tail: u8
+}
+
+struct Internal {
+    value: i32
+}
+
+extern "inspect" fn inspect(packet: ref Wrapper, remote: ref wire.Imported)
+
+fn main() {}
+`
+	const imported = `pub struct Imported {
+    kind: u8
+    serial: u64
+}
+`
+	tree := parse(t, source)
+	tokens, diagnostic := lexer.ScanFile([]byte(imported), 1)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("wire.chi"))
+	}
+	module, diagnostic := parser.ParseModule(tokens, tree.ExprCount, nil)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format("wire.chi"))
+	}
+	tree.Modules = []ast.Module{{Path: "layout.chi"}, {Name: "wire", Path: "wire.chi", Lines: tokens[len(tokens)-1].Line}}
+	tree.Imports = map[*ast.Import]ast.ImportTarget{tree.Decls[0].(*ast.Import): {File: 1}}
+	tree.Decls = append(tree.Decls, module.Decls...)
+	tree.Public = module.Public
+	tree.ExprCount = module.ExprCount
+	tree.TokenCount += module.TokenCount
+
+	var out strings.Builder
+	if _, d, err := Translate(tree, "layout.chi", false, &out); d != nil || err != nil {
+		t.Fatalf("translate: %v, %v", d, err)
+	}
+	assertions := make(map[string]int)
+	for line := range strings.SplitSeq(out.String(), "\n") {
+		if !strings.HasPrefix(line, "_Static_assert(") {
+			continue
+		}
+		assertions[line]++
+		// Internal still gets the ordinary layout check on its compiler typedef.
+		if strings.Contains(line, "struct Internal") {
+			t.Errorf("unexpected ABI layout assertion for Internal: %s", line)
+		}
+	}
+	for _, line := range []string{
+		// 5.5: Padded has gaps before long and after flags, rounding 10 up to 12.
+		`_Static_assert(sizeof(struct Padded) == 12 && _Alignof(struct Padded) == 4, "layout of Padded");`,
+		`_Static_assert(__builtin_offsetof(struct Padded, kind) == 0, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Padded, long_) == 4, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Padded, flags) == 8, "field offset");`,
+		// Wrapper aligns its 12-byte payload to 4 and rounds 17 up to 20.
+		`_Static_assert(sizeof(struct Wrapper) == 20 && _Alignof(struct Wrapper) == 4, "layout of Wrapper");`,
+		`_Static_assert(__builtin_offsetof(struct Wrapper, version) == 0, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Wrapper, payload) == 4, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct Wrapper, tail) == 16, "field offset");`,
+		// Imported aligns serial to 8 and ends at 16.
+		`_Static_assert(sizeof(struct wire_Imported) == 16 && _Alignof(struct wire_Imported) == 8, "layout of wire_Imported");`,
+		`_Static_assert(__builtin_offsetof(struct wire_Imported, kind) == 0, "field offset");`,
+		`_Static_assert(__builtin_offsetof(struct wire_Imported, serial) == 8, "field offset");`,
+	} {
+		if count := assertions[line]; count != 1 {
+			t.Errorf("found %d copies of %q in program C, want 1", count, line)
+		}
+	}
+
+	const wantHeader = `#ifndef CHIDOLI_HEADER
+#define CHIDOLI_HEADER
+#include <stdbool.h>
+#include <stdint.h>
+struct Padded {
+    uint8_t kind;
+    int32_t long_;
+    uint16_t flags;
+};
+struct Wrapper {
+    uint16_t version;
+    struct Padded payload;
+    uint8_t tail;
+};
+struct wire_Imported {
+    uint8_t kind;
+    uint64_t serial;
+};
+void inspect(const struct Wrapper *packet, const struct wire_Imported *remote);
+#endif
+`
+	var header strings.Builder
+	if d, err := WriteHeader(tree, &header); d != nil || err != nil {
+		t.Fatalf("header: %v, %v", d, err)
+	}
+	if got := header.String(); got != wantHeader {
+		t.Errorf("header = %q, want %q", got, wantHeader)
 	}
 }
