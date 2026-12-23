@@ -141,7 +141,7 @@ Limits are checked where they are settled:
 - One in which no type parameter stands is checked there as always, in phase 4 or 5, inside a generic declaration too, whether that has uses or not. The error E4012 for a type that a call gives, whatever its kind, is at the
   name of the function, once for the call; for a generic struct or union, at its name in the type, the literal or the `case_value`, also when it is too large or too deep only because a field or payload already is with these type arguments.
 - One in which a type parameter stands there is checked for each use of the declaration around it, in phase 7 (13.3), with the type arguments put in, and an error E4012 is reported at the origin. The types of the fields and payloads of a
-  generic struct or union are checked so for each use of it, and so is that struct or union itself, whatever its fields are: without uses it is not too large. The cost of the frame of a function (E4019) is, in a generic function, always checked for the uses alone, in phase 7 and at the origin too.
+  generic struct or union are checked for each use of it in the same way, and so is that struct or union itself, whatever its fields are: without uses it is not too large. The cost of the frame of a function (E4019) is, in a generic function, always checked for the uses alone, in phase 7 and at the origin too.
 - The uses of a program are limited: for each use, the tokens of its declaration count, from `fn`, `struct` or `union` to its last `}`, so without a `pub`, and without `NL` as in 12.6; together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
   **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
 - A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
@@ -180,7 +180,7 @@ Accepted, `chidoli check --layout a.chi` with `Pair` declared at line 1 and used
 `a.chi:1:8: struct Pair[u8, u32]: size 8, alignment 4, padding 3` and the lines of its two fields.
 
 **24.9** Translation to C. Each use of a function is a C function of its own, and each use of a type a C type; the declaration alone gives
-no C. Their C names begin with `chdg_`, followed by a number that is different for each use, then `_` and the name of 14.2, with 23.15; no name of an external function begins so (4.8). Everything
+no C. Their C names begin with `chdg_`, followed by a number that is different for each use, then `_` and the name that 14.2, or 23.15 for another module, gives the declaration; no name of an external function begins so (4.8). Everything
 that 11 and 14 say of a function, its cost, its checks and its frame, holds for each use.
 
 A stop (13.2) in the body of a generic function is reported there, without its types.
