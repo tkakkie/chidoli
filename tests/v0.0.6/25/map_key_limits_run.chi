@@ -1,0 +1,68 @@
+// rule: 25.1, 25.3
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 4
+// 5
+// 6
+// 7
+// 8
+// 9
+// 10
+// 11
+// 12
+// -1
+// end
+fn show_opt(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var m1: Map[i16, i64] = alloc_map(mut a, 2)
+        let a1 = put(mut m1, -32768, 1)
+        let a2 = put(mut m1, 32767, 2)
+        show_opt(get(m1, -32768))
+        show_opt(get(m1, 32767))
+
+        var m2: Map[i32, i64] = alloc_map(mut a, 2)
+        let b1 = put(mut m2, -2147483648, 3)
+        let b2 = put(mut m2, 2147483647, 4)
+        show_opt(get(m2, -2147483648))
+        show_opt(get(m2, 2147483647))
+
+        var m3: Map[i64, i64] = alloc_map(mut a, 3)
+        let c1 = put(mut m3, -9223372036854775808, 5)
+        let c2 = put(mut m3, 9223372036854775807, 6)
+        show_opt(get(m3, -9223372036854775808))
+        show_opt(get(m3, 9223372036854775807))
+
+        var m4: Map[u8, i64] = alloc_map(mut a, 2)
+        let d1 = put(mut m4, 0, 7)
+        let d2 = put(mut m4, 255, 8)
+        show_opt(get(m4, 0))
+        show_opt(get(m4, 255))
+
+        var m5: Map[u16, i64] = alloc_map(mut a, 2)
+        let e1 = put(mut m5, 0, 9)
+        let e2 = put(mut m5, 65535, 10)
+        show_opt(get(m5, 0))
+        show_opt(get(m5, 65535))
+
+        var m6: Map[u32, i64] = alloc_map(mut a, 2)
+        let f1 = put(mut m6, 0, 11)
+        let f2 = put(mut m6, 4294967295, 12)
+        show_opt(get(m6, 0))
+        show_opt(get(m6, 4294967295))
+        show_opt(get(m3, 0))
+    }
+}

@@ -1,0 +1,8 @@
+// rule: 25.3, 7.4
+// expect: compile-error E4017 line 6 column 9
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        put(mut m, 97, 4)
+    }
+}
