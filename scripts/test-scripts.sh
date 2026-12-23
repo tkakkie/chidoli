@@ -1671,6 +1671,13 @@ expect 1 "held-back: take refuses a worktree with a line break" D3 take $d7 "$tm
 expect 1 "held-back: clear refuses it" D3 clear $d7 "$tmp/d"$'\n'"n"
 [ "$(names "$tmp/d"$'\n'"n/$da")" = "main.chi one.chi two.chi " ] && ok "held-back: and changes nothing there" || bad "held-back: and changes nothing there"
 hq worktree remove --force "$tmp/d"$'\n'"n"
+# At the end of the path it must not become the worktree of the shorter path.
+hq worktree add --detach "$tmp/dn"; hq worktree add --detach "$tmp/dn"$'\n'
+dmake "$tmp/dn/$da"
+expect 1 "held-back: take refuses a line break at the end" D3 take $d7 "$tmp/dn"$'\n'
+expect 1 "held-back: clear refuses it" D3 clear $d7 "$tmp/dn"$'\n'
+[ "$(names "$tmp/dn/$da")" = "main.chi one.chi two.chi " ] && ok "held-back: and changes nothing in the other worktree" || bad "held-back: and changes nothing in the other worktree"
+hq worktree remove --force "$tmp/dn"$'\n'; hq worktree remove --force "$tmp/dn"
 # A program of one file may have the name of a directory. Another home.
 D2() { HOME="$hb/homed2" "$hb/scripts/held-back.sh" "$@"; }
 dmake "$dt"; echo "// file" > "$dt.chi"

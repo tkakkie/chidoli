@@ -397,7 +397,9 @@ esac
 if [ $# -eq 5 ] && [ "$3" != review ] && [ "$3" != write ]; then usage; fi
 [ "$command" = pick ] || effort="$command"
 if [ -n "$worktree" ]; then
-  worktree=$(cd "$worktree" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || die "$worktree is not a worktree"
+  # The dot keeps line breaks at the end of the path, for the check below.
+  top=$(cd "$worktree" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null && echo .) || die "$worktree is not a worktree"
+  worktree="${top%$'\n'.}"
   # The lists have one path a line.
   case "$worktree" in *$'\n'*) die "the path of the worktree has a line break" ;; esac
 elif [ "$command" != check ] && [ "$command" != release ]; then
