@@ -37,7 +37,6 @@ func body(s string) string { return "fn main() {\n" + s + "\n}" }
 func TestV003SyntaxDiagnostics(t *testing.T) {
 	const (
 		typeHelp     = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
-		externMode   = "A C function takes only values. Write the parameter without `ref` or `mut`."
 		matchHelp    = "`match` is a statement. Declare `let x: T` and assign it in every arm, or return in every arm."
 		armHelp      = "`match` has no arm for all other cases. Write an arm for each case."
 		questionHelp = "Put `?` on the same line as the operand it belongs to."
@@ -105,8 +104,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{"fn main() {}@?", "E2006", ""},
 		{"extern @fn init_window()", "E2001", "Write the name in C first: `extern \"InitWindow\" fn init_window()`."},
 		{"extern \"InitWindow\" fn init_window() @{}", "E2001", ""},
-		{"extern \"f\" fn f(x: @ref i32)", "E2010", externMode},
-		{"extern \"f\" fn f(@mut x: i32)", "E2010", externMode},
+		{"extern \"f\" fn f(@mut x: i32)", "E2010", "Write the mode before the type: `p: mut T`."},
 		{"extern \"f\" fn f(\nx: i32\n@)", "E2007", listHelp},
 		{"extern \"f\" fn f(\nx: i32,@)", "E2007", listHelp},
 		{body("@extern \"f\" fn f()"), "E2001", ""},

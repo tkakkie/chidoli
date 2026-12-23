@@ -83,10 +83,9 @@ fn main() {
 }
 
 func TestTaggedDiagnostics(t *testing.T) {
-	const external = "A C function takes and returns only numbers and `bool`."
 	for _, tt := range []struct{ source, code, help string }{
-		{"extern \"read\" fn read(x: @str)", "E4020", external},
-		{"extern \"read\" fn read() -> @[]u8", "E4020", external},
+		{"extern \"read\" fn read(x: @str)", "E4020", "Write `ref` before the type: `p: ref str`."},
+		{"extern \"read\" fn read() -> @[]u8", "E4020", "Let the caller make it, and pass it as `mut`."},
 		{"union Bad {\n    @bad_case\n}", "E3004", "Names of types and cases are PascalCase. Write `BadCase`."},
 		{"type Distance = distinct f32\nlet d: Distance = @-0x10", "E4001", "Write `-16.0` for a float or a distinct type of one."},
 		{"let o: Option[[1]i32] = None\nlet p = @o", "E6001", "Write `copy(x)` to copy it."},

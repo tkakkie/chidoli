@@ -12,6 +12,15 @@ import (
 //go:embed runtime/preamble.c
 var cPreamble string
 
+// The feature macros occupy the lines before the preamble's first include.
+var cFeatureMacros = cPreamble[:strings.Index(cPreamble, "#include ")]
+
+//go:embed runtime/abi.c
+var cABIPrologue string
+
+//go:embed runtime/abi_trace.c
+var cABITrace string
+
 //go:embed runtime/trace.c
 var cTrace string
 
@@ -86,7 +95,6 @@ func (g *generator) runtime() (string, string) {
 		if g.Replay {
 			more := ""
 			if g.traceResources {
-				trace += "static bool chd_more;\n"
 				more = `if (chd_more && c == ' ') {
             if (ungetc(c, chd_record) == EOF) _Exit(103);
             chd_text[i] = 0;
@@ -127,6 +135,16 @@ func (g *generator) runtime() (string, string) {
 	}
 	if g.poolCount != 0 {
 		pools = cPool
+		if g.nativePool {
+			_, macro, _ := strings.Cut(cPool, "#define CHD_DEFINE_POOL")
+			pools += "#define CHD_DEFINE_ARRAY_POOL" + strings.NewReplacer(
+				"(P, T)", "(P, T, W)",
+				"p->rows[p->len++] = *value;", "*(W *)&p->rows[p->len++] = *(const W *)value;",
+				"*out = p->rows[row];", "*(W *)out = *(const W *)&p->rows[row];",
+				"p->rows[row] = *value;", "*(W *)&p->rows[row] = *(const W *)value;",
+				"p->rows[row] = p->rows[last];", "*(W *)&p->rows[row] = *(const W *)&p->rows[last];",
+			).Replace(macro)
+		}
 	}
 	if g.mapCount != 0 {
 		maps = cMap
@@ -134,8 +152,79 @@ func (g *generator) runtime() (string, string) {
 	if g.columnSliceCount != 0 {
 		columns = cColumns
 	}
-	return preamble + trace + mode + handles + pools + maps + columns, cStart + finish + cReturn + main + cSignals + begin + cStack
+	entry := cStart + finish + cReturn + main + cSignals + begin + cStack
+	if g.abi.seen != nil {
+		return g.splitRuntime(preamble, trace, mode, handles, pools, maps, columns, entry)
+	}
+	return preamble + trace + mode + handles + pools + maps + columns, entry
 }
+
+// The generated program, including member accesses, precedes system headers
+// other than the two allowed by 27.5. Only runtime interfaces and the macros
+// that instantiate typed containers have to precede the program.
+func (g *generator) splitRuntime(preamble, trace, mode, handles, pools, maps, columns, entry string) (string, string) {
+	vectorStart := strings.Index(preamble, "typedef struct chd_vec2")
+	typeStart := strings.Index(preamble, "typedef struct { const uint8_t *p;")
+	typeEnd := strings.Index(preamble, "static uint8_t *chd_region;")
+	types := preamble[typeStart:typeEnd]
+	// The ABI has already emitted the feature macros. Keep their line slots
+	// so cABIEnd still maps the runtime to the same lines.
+	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) +
+		preamble[len(cFeatureMacros):vectorStart] + preamble[typeEnd:]
+	var poolRuntime, mapRuntime string
+	if pools != "" {
+		start := strings.Index(pools, "static uint32_t chd_pools_made;")
+		end := strings.Index(pools, "// Instantiate the typed header")
+		poolRuntime = pools[start:end]
+		pools = pools[:start] + cABIPool + pools[end:]
+	}
+	if maps != "" {
+		start := strings.Index(maps, "static void chd_map_alloc(")
+		end := strings.Index(maps, "static inline uint32_t chd_map_mix")
+		mapRuntime = maps[start:end]
+		mapTypes := strings.NewReplacer("memcpy(", "__builtin_memcpy(", "memset(", "__builtin_memset(").Replace(maps[end:])
+		maps = maps[:start] + cABIMap + mapTypes
+	}
+	var earlyTrace, layouts string
+	if g.Hash != "" {
+		earlyTrace = fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay))
+		trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
+		if g.traceResources {
+			start := strings.Index(mode, "typedef struct chd__value_layout")
+			end := strings.Index(mode, "static bool chd_float_leaf")
+			layouts = strings.ReplaceAll(mode[start:end], "size_t", "uint64_t")
+			mode = mode[:start] + mode[end:]
+			if g.Replay {
+				layouts += `static bool chd_more;
+static uint64_t chd_opened(void);
+static void chd_put_resource(uint64_t, bool);
+static void chd_save_outputs(void);
+static void chd_rewind_outputs(void);
+static void chd_read_value(void *, const chd_value_layout *, bool);
+`
+			} else {
+				layouts += "static void chd_opened(const void *);\nstatic void chd_put_resource(const void *, bool);\n"
+			}
+			layouts += "static void chd_put_value(const void *, const chd_value_layout *);\n"
+		}
+	}
+	return types + cABIPrologue + earlyTrace + layouts + handles + pools + maps + columns,
+		cABIEnd + preamble + trace + mode + poolRuntime + mapRuntime + entry
+}
+
+const cABIPool = `
+static void *chd_pool_alloc(chd_arena *, int64_t, int64_t, chd_slot **, uint32_t *, int, int);
+static uint32_t chd_pool_take(chd_slot *, uint32_t, uint32_t *, uint32_t *, uint32_t, int, int);
+static uint32_t chd_pool_find(const chd_slot *, uint32_t, uint32_t, chd_handle);
+static void chd_pool_release(chd_slot *, uint32_t *, uint32_t, uint32_t, uint32_t);
+`
+
+const cABIMap = `
+static void chd_map_alloc(chd_arena *, int64_t, int64_t, int64_t, int64_t, int64_t,
+                          uint32_t **, void **, void **, int, int);
+`
+
+const cABIEnd = "\n#line 1 \"<chidoli runtime>\"\n"
 
 func (g *generator) sourcePaths(mainPath string) {
 	n := max(1, len(g.tree.Modules))
