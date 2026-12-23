@@ -30,6 +30,11 @@
 # and that v0.0.5 had not under the same chapter and name, is held back if
 # the first eight hexadecimal digits of the SHA-256 of its path, from tests/
 # on, are a multiple of five.
+# A test of several modules is a directory tests/v0.0.6/<chapter>/<name>
+# (15.1). It is one thing: the rule takes the path of the directory, one that
+# HEAD has is never held back, whatever is added to it, and every command
+# takes, replaces, removes or copies all its files or none. The number of a
+# status counts files.
 # The store is outside the repository, under the home directory, where the
 # sandbox of scripts/isolate.sh lets no agent read.
 # Every command but pick adds a line to effort.tsv beside the store: time,
@@ -61,6 +66,35 @@ split() {
   set +f
   [ "${#lines[@]}" -gt 0 ] || die "a list has no lines"
 }
+
+# unit_of <path>: sets unit to the test that the file belongs to: the
+# directory of a test of several modules, or else the file itself.
+unit_of() {
+  local rest="${1#"tests/$version/"}"
+  unit="$1"
+  case "$rest" in
+    */*/*)
+      unit="${rest#*/}"
+      unit="tests/$version/${rest%%/*}/${unit%%/*}"
+      ;;
+  esac
+}
+
+# split_units <list>: sets units to the tests of a sorted list of files.
+split_units() {
+  local f last=""
+  units=()
+  split "$1"
+  for f in "${lines[@]}"; do
+    unit_of "$f"
+    [ "$unit" = "$last" ] || units+=("$unit")
+    last="$unit"
+  done
+}
+
+# single <unit>: whether it is a test of one file. Only a directory has a
+# name without .chi, which take makes sure of.
+single() { [ "${1%.chi}" != "$1" ]; }
 
 # files <store>: its programs, one path a line, in order. Anything else in
 # it is an error.
@@ -107,7 +141,7 @@ none() {
 
 # pick <worktree>: the rule at the top.
 pick() {
-  local list f hash
+  local list f hash last="" held=""
   git -C "$1" cat-file -e "$before" 2>/dev/null || die "$before is not in this repository"
   git -C "$1" diff --cached --quiet || die "the worktree has staged changes; unstage them first"
   [ -d "$1/tests/$version" ] || return 0
@@ -118,10 +152,15 @@ pick() {
   [ -n "$list" ] || return 0
   split "$list"
   for f in "${lines[@]}"; do
-    ! git -C "$1" cat-file -e "HEAD:$f" 2>/dev/null || continue
-    ! git -C "$1" cat-file -e "$before/${f#"tests/$version/"}" 2>/dev/null || continue
-    hash=$(printf '%s' "$f" | sum) || die "no checksum"
-    [ $((16#${hash:0:8} % 5)) -ne 0 ] || printf '%s\n' "$f"
+    unit_of "$f"
+    if [ "$unit" != "$last" ]; then
+      last="$unit" held=""
+      ! git -C "$1" cat-file -e "HEAD:$unit" 2>/dev/null || continue
+      ! git -C "$1" cat-file -e "$before/${unit#"tests/$version/"}" 2>/dev/null || continue
+      hash=$(printf '%s' "$unit" | sum) || die "no checksum"
+      [ $((16#${hash:0:8} % 5)) -ne 0 ] || held=yes
+    fi
+    [ -z "$held" ] || printf '%s\n' "$f"
   done
 }
 
@@ -138,8 +177,8 @@ hidden() {
   [ -n "$first" ] || die "the store is empty"
   if [ $# -gt 0 ]; then
     list=$(files "$store") || die "the store cannot be read"
-    split "$list"
-    for f in "${lines[@]}"; do
+    split_units "$list"
+    for f in "${units[@]}"; do
       [ ! -e "$tree/$f" ] || die "the worktree of the run has $f"
     done
   fi
@@ -161,17 +200,27 @@ hidden() {
 
 # take <worktree> <take|correct>
 take() {
-  local list f name where status st
+  local list f name where status st odd
   list=$(pick "$1") || exit 1
   if [ -z "$list" ]; then status_of "$store"; return; fi
-  split "$list"
-  for f in "${lines[@]}"; do
-    [ -f "$1/$f" ] && [ ! -L "$1/$f" ] || die "$f is not a file"
-    [ "$2" = correct ] || [ ! -e "$store/$f" ] || cmp -s "$1/$f" "$store/$f" || die "the store has another $f; rename the new one, or use correct"
+  split_units "$list"
+  for f in "${units[@]}"; do
     # A list or a test that names one would show it, and miss it.
     name=${f#tests/}
     st=0
-    where=$(git -C "$1" grep -lF --untracked -e "$name" -- . ":(exclude)$f") || st=$?
+    if single "$f"; then
+      [ -f "$1/$f" ] && [ ! -L "$1/$f" ] || die "$f is not a file"
+      [ "$2" = correct ] || [ ! -e "$store/$f" ] || cmp -s "$1/$f" "$store/$f" || die "the store has another $f; rename the new one, or use correct"
+      where=$(git -C "$1" grep -lF --untracked -e "$name" -- . ":(exclude)$f") || st=$?
+    else
+      [[ "${f##*/}" =~ ^[A-Za-z0-9_-]+$ ]] || die "$f is no name of a test"
+      odd=$(find "$1/$f" -mindepth 1 ! \( -type f -name '*.chi' \)) || die "$f cannot be read"
+      [ -z "$odd" ] || die "a test of several modules has only .chi files: $odd"
+      [ -f "$1/$f/main.chi" ] || die "$f has no main.chi"
+      [ "$2" = correct ] || [ ! -e "$store/$f" ] || diff -r "$1/$f" "$store/$f" >/dev/null 2>&1 || die "the store has another $f; rename the new one as a whole, or use correct"
+      # Not a longer name, nor the test of one file with the same name.
+      where=$(git -C "$1" grep -lE --untracked -e "${name//./[.]}([^A-Za-z0-9_.-]|[.]([^c]|\$)|\$)" -- . ":(exclude)$f") || st=$?
+    fi
     [ "$st" -le 1 ] || die "the worktree could not be searched for $name (status $st)"
     [ -z "$where" ] || die "$name is named in: $where"
   done
@@ -179,6 +228,8 @@ take() {
   chmod 700 "$root"
   new=$(mktemp -d "$root/new.XXXXXX")
   [ ! -d "$store" ] || cp -Rp "$store/." "$new/"
+  # A module that a correction removed goes, too.
+  for f in "${units[@]}"; do single "$f" || rm -rf "${new:?}/$f"; done
   split "$list"
   for f in "${lines[@]}"; do
     mkdir -p "$new/${f%/*}"
@@ -198,12 +249,39 @@ take() {
 clear() {
   local list f
   list=$(pick "$1") || exit 1
+  if [ -n "$list" ]; then
+    split_units "$list"
+    for f in "${units[@]}"; do
+      # A directory must be as a whole what the store has. Only one without
+      # main.chi may lack more: a clear that was interrupted left it.
+      single "$f" || [ ! -e "$1/$f/main.chi" ] || diff -r "$1/$f" "$store/$f" >/dev/null 2>&1 ||
+        die "the store has not this $f; take it first"
+    done
+    for f in "${lines[@]}"; do
+      cmp -s "$1/$f" "$store/$f" || die "the store has not this $f; take it first"
+    done
+    for f in "${units[@]}"; do single "$f" || rm -f "$1/$f/main.chi"; done
+    for f in "${lines[@]}"; do rm -f "$1/$f"; done
+  fi
+  # The empty directories, also those of a clear that was interrupted.
+  list=$(files "$store") || die "the store cannot be read"
+  [ -n "$list" ] || return 0
+  split_units "$list"
+  for f in "${units[@]}"; do
+    single "$f" || [ ! -d "$1/$f" ] || rmdir "$1/$f" || die "$f has something else"
+  done
+}
+
+# extra <worktree> <directory>: it has no file that the store has not, but for
+# the parts of a give that was interrupted.
+extra() {
+  local list f
+  list=$(cd "$1" && find "$2" ! -type d) || die "$2 cannot be read"
   [ -n "$list" ] || return 0
   split "$list"
   for f in "${lines[@]}"; do
-    cmp -s "$1/$f" "$store/$f" || die "the store has not this $f; take it first"
+    [ -e "$store/${f%.part}" ] || die "the worktree has another $2, with $f"
   done
-  for f in "${lines[@]}"; do rm "$1/$f"; done
 }
 
 # give <worktree>
@@ -218,6 +296,11 @@ give() {
   split "$list"
   for f in "${lines[@]}"; do
     [ ! -e "$1/$f" ] || cmp -s "$store/$f" "$1/$f" || die "the worktree has another $f"
+  done
+  # A directory with a file that the store has not would be a mix of two tests.
+  split_units "$list"
+  for f in "${units[@]}"; do
+    single "$f" || [ ! -e "$1/$f" ] || extra "$1" "$f"
   done
   # Each copy appears whole, so a give that was interrupted is run again.
   split "$list"
