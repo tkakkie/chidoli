@@ -145,9 +145,10 @@ its model says, in its last probe.
 Every fourth index (and any single index given with `CHIDOLI_RANDOM_ONLY`) also
 gets a two-module program of `random_modules_test.go` (subtest `mod_<index>`).
 Each program has `main.chi` and one imported module, with `pub` and private
-declarations, same-name declarations across both files (including generic
-structs, unions and functions), and C-name collision pairs (`a.b` beside `a_b`,
-`a.c` beside `a_c`, and `a.gf_0` beside `a_gf_0`).
+declarations, same-name declarations across both files, and C-name collision
+pairs (`a.b` beside `a_b` and `a.c` beside `a_c`); many programs also declare
+generic structs, unions or functions with the same name in both files, or
+`a.gf_0` beside `a_gf_0`.
 Types reach depth 3 over integers, floats, `bool`, distinct types, structs,
 unions, arrays, `Option`, `Result`, and 3 to 5 random generic structs and
 unions.
@@ -160,8 +161,9 @@ struct or union with the same name as one in the module, two `List` values hold
 each of those two types.
 Each program also runs 1 to 3 `Map[K, V]` instances with integer or distinct
 keys (boundary and random values) over 20 to 150 modeled operations, plus an
-exact-size arena for the first map, and deterministic index-chosen stops in
-either file (including an arena one byte too small).
+exact-size arena for the first map; deterministic index-chosen programs end
+with a stop in either file (including an arena one byte too small for
+`alloc_map`, `R0503`).
 `TestRandomModulesDeterminism` and `TestRandomModulesGeneratorProperties` check
 determinism, generic value flow out of bodies, type-argument variety and depth,
 name collisions, map transitions, `chidoli check`, `chidoli fmt --check`, and

@@ -21,15 +21,15 @@ type (
 		stats                             modGenStats
 	}
 	modGenStats struct {
-		typeArgSigs                                    []string
-		depth2Args, depth3Args                         int
-		mapMovesRow, mapFullToRoom, largeMapFull       bool
-		mapRowWrite                                    bool
-		nestedCallOut, builtStructOut, unionPayloadOut bool
-		diffArrElems                                   bool
-		sameNameGen, cCollisionGen, sameNameLists      bool
-		stopKind                                       int
-		stopWantCode, stopWantFile                     string
+		typeArgSigs                                                []string
+		depth2Args, depth3Args                                     int
+		mapMovesRow, mapFullToRoom, largeMapFull                   bool
+		mapRowWrite                                                bool
+		nestedCallOut, builtStructOut, unionPayloadOut, arrElemOut bool
+		diffArrElems                                               bool
+		sameNameGen, cCollisionGen, sameNameLists                  bool
+		stopKind                                                   int
+		stopWantCode, stopWantFile                                 string
 	}
 	mKind int
 	mType struct {
@@ -108,7 +108,7 @@ type (
 		modName                       string
 		index, kLim, stopKind, seq    int
 		samePairIsUnion               bool
-		samePairModIdx, samePairMain  int
+		samePairMain                  int
 		distincts                     []mDistinctDecl
 		structs, genStructs           []mStructDecl
 		unions, genUnions             []mUnionDecl
@@ -139,14 +139,14 @@ var (
 )
 
 func stopKindForIndex(index int) int {
-	return map[int]int{4: 1, 7: 2, 10: 3, 12: 4, 15: 5, 18: 6}[index%19]
+	return map[int]int{2: 5, 4: 1, 5: 5, 7: 2, 10: 3, 12: 4, 18: 6}[index%19]
 }
 
 func generateRandomModuleProgram(seed uint64, index int) modProgram {
 	r := newRNG(seed^0x5a7e3c91a3b1c7d9, index)
 	g := &modGen{
 		rng: r, modName: modNamePool[r.intn(len(modNamePool))], index: index, kLim: 2 + r.intn(3),
-		stopKind: stopKindForIndex(index), samePairModIdx: -1, samePairMain: -1,
+		stopKind: stopKindForIndex(index), samePairMain: -1,
 		showMain: map[string]string{}, showMod: map[string]string{}, mapHelpers: map[string]string{},
 	}
 	g.stats.stopKind = g.stopKind
@@ -568,7 +568,7 @@ func (g *modGen) buildDecls() {
 				name = fmt.Sprintf("LChoice%d", len(g.genUnions))
 				if i == 2 && r.chance(1, 2) {
 					name, g.stats.sameNameGen = g.genUnions[0].name, true
-					g.samePairIsUnion, g.samePairModIdx, g.samePairMain = true, 0, len(g.genUnions)
+					g.samePairIsUnion, g.samePairMain = true, len(g.genUnions)
 				}
 			}
 			var cases []mCase
@@ -588,7 +588,7 @@ func (g *modGen) buildDecls() {
 				name = fmt.Sprintf("LBox%d", len(g.genStructs))
 				if i == 2 && r.chance(1, 2) {
 					name, g.stats.sameNameGen = g.genStructs[0].name, true
-					g.samePairIsUnion, g.samePairModIdx, g.samePairMain = false, 0, len(g.genStructs)
+					g.samePairIsUnion, g.samePairMain = false, len(g.genStructs)
 				}
 			}
 			fields := make([]mField, len(tps))
@@ -661,6 +661,7 @@ const (
 	psNestedCall
 	psBuiltStruct
 	psUnionPayload
+	psArrElem
 )
 
 type tpPlace struct {
@@ -875,7 +876,7 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 			fmt.Sprintf("let %s: [2]%s = [copy(%s), copy(%s)]", an, tp, s0, s1),
 			fmt.Sprintf("let %s = copy(%s[%d])", vn, an, r.intn(2)),
 		})
-		places = append(places, tpPlace{vn, tp, false, psOther})
+		places = append(places, tpPlace{vn, tp, false, psArrElem})
 	}
 	if matchParam != "" {
 		tp, src, outV := "", psUnionPayload, g.fresh("uo")
@@ -895,7 +896,8 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 		blk := []string{fmt.Sprintf("let %s: %s = %s", gbn, bt.name(g, fromMain), g.buildGenStructExpr(si, bt.typeArgs, map[string]string{tp: findPlace(tp)}, fromMain))}
 		if g.genStructs[si].fields[0].typ.kind == mkTypeParam {
 			places = append(places, tpPlace{gbn + ".f0", tp, false, psBuiltStruct})
-		} else if gbo := g.fresh("go"); true {
+		} else {
+			gbo := g.fresh("go")
 			if ex, ok := g.extractToTP(bt, gbn, tp, gbo, "", fromMain); ok {
 				blk = append(append(blk, fmt.Sprintf("var %s: %s = copy(%s)", gbo, tp, findPlace(tp))), ex...)
 				places = append(places, tpPlace{gbo, tp, false, psBuiltStruct})
@@ -922,6 +924,7 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 		g.stats.nestedCallOut = g.stats.nestedCallOut || src == psNestedCall
 		g.stats.builtStructOut = g.stats.builtStructOut || src == psBuiltStruct
 		g.stats.unionPayloadOut = g.stats.unionPayloadOut || src == psUnionPayload
+		g.stats.arrElemOut = g.stats.arrElemOut || src == psArrElem
 	}
 	var retLine string
 	if hasRet {
@@ -1583,7 +1586,7 @@ func (g *modGen) emitMain() string {
 		for _, lc := range []struct {
 			n   string
 			idx int
-		}{{"ls_mod", g.samePairModIdx}, {"ls_main", g.samePairMain}} {
+		}{{"ls_mod", 0}, {"ls_main", g.samePairMain}} {
 			lt := mType{kind: kind, declIdx: lc.idx, typeArgs: []mType{palette[0]}}
 			sz, al := lt.layout(g)
 			arenaNeed = alignUp(arenaNeed, al) + 2*sz
@@ -1683,6 +1686,7 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		{"nested_call_flows_out", 60, func(p modProgram) bool { return p.stats.nestedCallOut }},
 		{"built_struct_flows_out", 60, func(p modProgram) bool { return p.stats.builtStructOut }},
 		{"union_payload_flows_out", 60, func(p modProgram) bool { return p.stats.unionPayloadOut }},
+		{"local_array_elem_flows_out", 60, func(p modProgram) bool { return p.stats.arrElemOut }},
 		{"diff_array_elems", 60, func(p modProgram) bool { return p.stats.diffArrElems }},
 		{"same_name_generic_decl", 50, func(p modProgram) bool { return p.stats.sameNameGen }},
 		{"c_collision_generic_fn", 25, func(p modProgram) bool { return p.stats.cCollisionGen }},
@@ -1713,8 +1717,11 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 
 	counts, progs, typeArgSets := make([]int, len(checks)), make([]modProgram, sampleN), map[string]bool{}
 	var maxLines, totLines int
+	var first50Kinds [7]int
+	var first50K5R0501, first50K5Tiny, first50K5ExactBad int
 	for i := 0; i < sampleN; i++ {
-		progs[i] = generateRandomModuleProgram(1, i)
+		idx := i * 4
+		progs[i] = generateRandomModuleProgram(1, idx)
 		typeArgSets[strings.Join(progs[i].stats.typeArgSigs, ";")] = true
 		nLines := strings.Count(progs[i].mainSrc, "\n") + strings.Count(progs[i].modSrc, "\n")
 		totLines += nLines
@@ -1724,6 +1731,28 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 				counts[j]++
 			}
 		}
+		if i < 50 {
+			p := progs[i]
+			first50Kinds[p.stats.stopKind]++
+			if strings.Contains(p.mainSrc, "alloc_map(mut ar, -1)") {
+				first50K5R0501++
+			}
+			if strings.Contains(p.mainSrc, "arena tiny(16)") {
+				first50K5Tiny++
+			}
+			if strings.Contains(p.mainSrc, "arena exact_bad(") {
+				first50K5ExactBad++
+			}
+		}
+	}
+	for k := 1; k <= 6; k++ {
+		if first50Kinds[k] == 0 {
+			t.Errorf("stop kind %d never generated in first 50 programs (indices 0..196)", k)
+		}
+	}
+	if first50K5R0501 < 1 || first50K5Tiny < 1 || first50K5ExactBad < 2 {
+		t.Errorf("stop kind 5 in first 50 programs: R0501=%d tiny=%d exact_bad=%d (want >=1, >=1, >=2)",
+			first50K5R0501, first50K5Tiny, first50K5ExactBad)
 	}
 	var summary []string
 	for j, c := range checks {
@@ -1735,8 +1764,9 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	if len(typeArgSets) < 90 {
 		t.Errorf("distinct type-argument sets over %d programs = %d (want >= 90)", sampleN, len(typeArgSets))
 	}
-	t.Logf("module generator over %d programs: distinctTypeArgSets=%d, avgLines=%.1f, maxLines=%d, %s",
-		sampleN, len(typeArgSets), float64(totLines)/float64(sampleN), maxLines, strings.Join(summary, ", "))
+	t.Logf("module generator over %d programs: distinctTypeArgSets=%d, avgLines=%.1f, maxLines=%d, first50K5=(R0501=%d,tiny=%d,exact_bad=%d), %s",
+		sampleN, len(typeArgSets), float64(totLines)/float64(sampleN), maxLines,
+		first50K5R0501, first50K5Tiny, first50K5ExactBad, strings.Join(summary, ", "))
 	if testing.Short() {
 		return
 	}
@@ -1746,11 +1776,11 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 	compRunner, interpRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}, testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
 
 	var kindHits [7]atomic.Int64
-	var k5R0501, k5R0503 atomic.Int64
+	var k5R0501, k5Tiny, k5ExactBad atomic.Int64
 	t.Run("check_fmt_and_stops", func(t *testing.T) {
 		for i := 0; i < sampleN; i++ {
-			i := i
-			t.Run(strconv.Itoa(i), func(t *testing.T) {
+			i, idx := i, i*4
+			t.Run(strconv.Itoa(idx), func(t *testing.T) {
 				t.Parallel()
 				p, dir := progs[i], t.TempDir()
 				for fn, src := range map[string]string{"main.chi": p.mainSrc, p.modFile: p.modSrc} {
@@ -1759,31 +1789,35 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 					}
 				}
 				if cr := compRunner.execCmd(dir, compBin, "check", "main.chi"); compRunner.checkExecOK(cr, 0, "check", nil) != nil || cr.stderr != "" {
-					t.Fatalf("compiler check failed seed=1 index=%d: stderr=%q", i, cr.stderr)
+					t.Fatalf("compiler check failed seed=1 index=%d: stderr=%q", idx, cr.stderr)
 				}
 				for _, fn := range []string{"main.chi", p.modFile} {
 					if err := checkCleanSuccess(compRunner, compRunner.execCmd(dir, compBin, "fmt", "--check", fn), "fmt --check "+fn); err != nil {
-						t.Fatalf("non-canonical layout (%s, seed=1 index=%d): %v", fn, i, err)
+						t.Fatalf("non-canonical layout (%s, seed=1 index=%d): %v", fn, idx, err)
 					}
 				}
 				res := interpRunner.execCmd(dir, interpBin, "main.chi", "--virtual-clock")
 				code, err := validateRandomRunFiles("interp", res, "main.chi", p.modFile)
 				if err != nil {
-					t.Fatalf("seed=1 index=%d: %v", i, err)
+					t.Fatalf("seed=1 index=%d: %v", idx, err)
 				}
 				if code != p.stats.stopWantCode {
-					t.Fatalf("seed=1 index=%d: stop kind %d got code=%q (%q), want %q", i, p.stats.stopKind, code, firstLine(res.stderr), p.stats.stopWantCode)
+					t.Fatalf("seed=1 index=%d: stop kind %d got code=%q (%q), want %q", idx, p.stats.stopKind, code, firstLine(res.stderr), p.stats.stopWantCode)
 				}
 				if p.stats.stopKind != 0 {
 					if line := firstLine(res.stderr); !strings.Contains(line, " "+p.stats.stopWantFile+":") {
-						t.Fatalf("seed=1 index=%d: stop kind %d got %q, want file %q", i, p.stats.stopKind, line, p.stats.stopWantFile)
+						t.Fatalf("seed=1 index=%d: stop kind %d got %q, want file %q", idx, p.stats.stopKind, line, p.stats.stopWantFile)
 					}
 					kindHits[p.stats.stopKind].Add(1)
 					if p.stats.stopKind == 5 {
 						if code == "R0501" {
 							k5R0501.Add(1)
 						} else if code == "R0503" {
-							k5R0503.Add(1)
+							if strings.Contains(p.mainSrc, "arena tiny(16)") {
+								k5Tiny.Add(1)
+							} else if strings.Contains(p.mainSrc, "arena exact_bad(") {
+								k5ExactBad.Add(1)
+							}
 						}
 					}
 				}
@@ -1798,9 +1832,9 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 			t.Errorf("stop kind %d never reached in %d programs", k, sampleN)
 		}
 	}
-	if k5R0501.Load() == 0 || k5R0503.Load() == 0 {
-		t.Errorf("stop kind 5 missing subcase: R0501=%d R0503=%d", k5R0501.Load(), k5R0503.Load())
+	if k5R0501.Load() == 0 || k5Tiny.Load() == 0 || k5ExactBad.Load() == 0 {
+		t.Errorf("stop kind 5 missing subcase: R0501=%d tiny=%d exact_bad=%d", k5R0501.Load(), k5Tiny.Load(), k5ExactBad.Load())
 	}
-	t.Logf("module generator stops over %d programs: %s (k5: R0501=%d R0503=%d)",
-		sampleN, strings.Join(kSummary, " "), k5R0501.Load(), k5R0503.Load())
+	t.Logf("module generator stops over %d programs: %s (k5: R0501=%d tiny=%d exact_bad=%d)",
+		sampleN, strings.Join(kSummary, " "), k5R0501.Load(), k5Tiny.Load(), k5ExactBad.Load())
 }
