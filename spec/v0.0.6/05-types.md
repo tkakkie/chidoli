@@ -171,7 +171,7 @@ several arenas, cannot outlive any of them.
 `Arena` is none of these kinds: a value of it exists only as the name of an `arena`
 statement (7.9) and is passed on as `mut`.
 
-**5.10** Where a type may stand (for resource types 26.1):
+**5.10** Where a type may stand. The table is about the types other than resource types; where those may stand, 26.1 says alone:
 
 | Position | Types allowed |
 | --- | --- |

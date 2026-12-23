@@ -56,11 +56,11 @@ Rejected, with `fn size(file: ref File) -> i64`: `let n = size(open_file(path)?)
 
 - After a `move`, or a call of a user or external function whose result has a resource type, no `?` is evaluated in the same statement: error **E5016**, at the `?`. The one exception is
   the resource that this `?` takes apart. For `e?` it is found from `e` on: parentheses are left out, and `Some(x)`, `Ok(x)`, `ok_or(x, y)` and `x?` are replaced
-  by `x`, until a call of a user or external function or a `move y` is reached, which is where it comes from. So a `move` or such a call among the arguments of that call, or in the `y` of `ok_or`, is no exception.
+  by `x`, until a call of a user or external function or a `move y` is reached, which is where it comes from. So a `move` or such a call among the arguments of that user or external function, or in the `y` of `ok_or`, is no exception.
 - A `move` in the right operand of `and` or `or` is error **E5017**, at the `move`, since that operand may not run.
 - `move x` counts as a `mut` argument in 8.7, wherever it stands: another use of `x` in the statement is **E5009**, at the `move`.
 
-Accepted: `let file = ok_or(open_file(path), LoadError.NotFound)?`, `let file = (open_file(path))?`, `let own = Some(move file)?`.
+Accepted: `let file = ok_or(open_file(path), LoadError.NotFound)?`, `let file = (open_file(path))?`, `let own = Some(move file)?` (`Some` is left out, so the `move file` is where the resource comes from).
 Rejected: `join(open_file(a)?, open_file(b)?)` (E5016 at the second `?`), `ok_or(open_file(a), code()?)?` (at the first `?`), `reopen(move file)?` (E5016; use `match`),
 `ok and closed(move file)` (E5017), `rename(file, move file)` (E5009).
 
