@@ -8,6 +8,7 @@ const (
 	opPushConst opKind = iota + 1
 	opPushString
 	opLoadIdent
+	opMoveIdent
 	opStoreNewLocal
 	opInitUninitLocal
 	opPopN
@@ -346,6 +347,8 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.emit(instr{op: opPushString, bytes: x.Val})
 	case *IdentExpr:
 		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
+	case *MoveExpr:
+		l.emit(instr{op: opMoveIdent, arg: x.Slot, isScalar: x.IsScalar, typ: x.Typ})
 	case *ParenExpr:
 		l.lowerExpr(x.Inner)
 	case *UnaryExpr:
@@ -482,7 +485,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		for i, arg := range call.Args {
 			mode := call.Fn.Params[i].Mode
 			pt := call.Fn.ParamTypes[i]
-			if mode == ModeNone {
+			if mode == ModeNone || mode == ModeMove {
 				l.lowerExpr(arg)
 				if pt.storage() != storeScalar {
 					l.emit(instr{op: opPushArgVal, typ: pt})
@@ -504,7 +507,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		for i, arg := range call.Args {
 			mode := call.Extern.Params[i].Mode
 			pt := call.Extern.ParamTypes[i]
-			if mode == ModeNone {
+			if mode == ModeNone || mode == ModeMove {
 				l.lowerExpr(arg)
 				continue
 			}

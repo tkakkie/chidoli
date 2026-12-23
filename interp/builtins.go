@@ -122,7 +122,7 @@ func callArgMode(call *CallExpr, i int) argMode {
 	switch call.Kind {
 	case CallUser:
 		switch m := call.Fn.Params[i].Mode; m {
-		case ModeNone:
+		case ModeNone, ModeMove:
 			return argValue
 		case ModeRef:
 			return argRef
@@ -133,7 +133,7 @@ func callArgMode(call *CallExpr, i int) argMode {
 		}
 	case CallExtern:
 		switch m := call.Extern.Params[i].Mode; m {
-		case ModeNone:
+		case ModeNone, ModeMove:
 			return argValue
 		case ModeRef:
 			return argRef
