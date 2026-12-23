@@ -123,7 +123,6 @@ extern "sqrt" fn root(x: f64) -> f64
 		{"", "print(absolute())", "E4007"},
 		{"", "var x: i32 = 1\n    print(absolute(mut x))", "E4021"},
 		{"let size = absolute(-3)", "", "E7002"},
-		{"extern \"show\" fn show(text: ref str)", "", "E2010"},
 		{"extern \"show\" fn show(text: str)", "", "E4020"},
 		{"extern \"abs\" fn size_of(x: i32) -> i32", "", "E3007"},
 	} {

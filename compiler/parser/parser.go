@@ -30,7 +30,7 @@ const (
 	helpLetMut   = "Write `var x = ...` or `var x: T` for a variable that changes."
 	helpRefArg   = "An argument for a `ref` parameter has no mark. Write `f(x)`."
 	helpMode     = "`ref` and `mut` stand before the type of a parameter, and `mut` before an argument."
-	helpCMode    = "A C function takes only values. Write the parameter without `ref` or `mut`."
+
 	helpType     = "Write the types in square brackets, such as `List[T]` or `Result[T, E]`."
 	helpDistinct = "Write `type Name = distinct T`. There are no second names for a type."
 	helpExtern   = "Write the name in C first: `extern \"InitWindow\" fn init_window()`."
@@ -41,13 +41,13 @@ const (
 )
 
 type parser struct {
-	tokens       []lexer.Token
-	next         int
-	exprCount    int
-	indexDepth   int
-	layout       []Layout
-	externParams bool
-	imports      map[string]bool
+	tokens     []lexer.Token
+	next       int
+	exprCount  int
+	indexDepth int
+	layout     []Layout
+
+	imports map[string]bool
 }
 
 type parseFailure struct{ diagnostic *lexer.Diagnostic }
@@ -77,11 +77,6 @@ func parse(tokens []lexer.Token, layout []Layout, firstExpr int, onImport func(*
 	}()
 	p := parser{tokens: tokens, layout: layout, exprCount: firstExpr}
 	program := p.program(onImport)
-	if onImport == nil && len(p.imports) == 0 {
-		if d := CheckExternalModes(program); d != nil {
-			return nil, d
-		}
-	}
 	program.ExprCount = p.exprCount
 	program.TokenCount = len(p.tokens)
 	return program, nil
@@ -140,11 +135,7 @@ func (p *parser) expectedWithHelp(message, help string) {
 		misplacedMode(at, "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`.")
 	}
 	if hasKind(at.Kind, "ref", "mut") {
-		modeHelp := helpMode
-		if p.externParams {
-			modeHelp = helpCMode
-		}
-		misplacedMode(at, modeHelp)
+		misplacedMode(at, helpMode)
 	}
 	if at.Kind == ".." && p.indexDepth > 0 {
 		help = helpIndex
@@ -274,9 +265,7 @@ func (p *parser) signature(external bool) ([]ast.Member, ast.Type) {
 	if external {
 		limit = maxExtern
 	}
-	p.externParams = external
 	params := list(p, open, ")", limit, func() ast.Member { return p.member(true) })
-	p.externParams = false
 	if p.peek().Kind == ":" {
 		fail(p.peek(), "E2001", "expected a result type after -> or a function body", helpResult)
 	}
@@ -387,32 +376,8 @@ func (p *parser) extern() *ast.Extern {
 	return decl
 }
 
-// CheckExternalModes preserves the existing syntax error in programs
-// without resources. An imported or later declaration can enable modes,
-// so the module loader calls this once after collecting declarations.
-func CheckExternalModes(program *ast.Program) *lexer.Diagnostic {
-	var first lexer.Token
-	for _, decl := range program.Decls {
-		if _, ok := decl.(*ast.Resource); ok {
-			return nil
-		}
-		if fn, ok := decl.(*ast.Extern); ok && first.Kind == "" {
-			for _, param := range fn.Params {
-				if hasKind(param.Mode.Kind, "ref", "mut") {
-					first = param.Mode
-					break
-				}
-			}
-		}
-	}
-	if first.Kind == "" {
-		return nil
-	}
-	return modeDiagnostic(first, helpCMode)
-}
-
 func (p *parser) member(inside bool) ast.Member {
-	if t := p.peek(); inside && !p.externParams && hasKind(t.Kind, "ref", "mut") && p.tokens[p.next+1].Kind == lexer.Identifier {
+	if t := p.peek(); inside && hasKind(t.Kind, "ref", "mut") && p.tokens[p.next+1].Kind == lexer.Identifier {
 		misplacedMode(t, "Write the mode before the type: `p: "+string(t.Kind)+" T`.")
 	}
 	name := p.expect(lexer.Identifier)
