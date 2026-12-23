@@ -365,7 +365,7 @@ func (c *checker) shiftAmount(at lexer.Position, node ast.Expr) expression {
 
 func (c *checker) shiftLeft(op lexer.Token, e expression) expression {
 	if e.known() && !e.typ.underlying().integer() {
-		return c.badOperator(op, "E4002", e)
+		return c.badOperator(op, e)
 	}
 	return e
 }

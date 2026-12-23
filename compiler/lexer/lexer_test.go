@@ -9,11 +9,20 @@ import (
 )
 
 func TestTokenSize(t *testing.T) {
+	type positionLayout struct {
+		line, column int32
+		file         uint16
+	}
+	// Token padding can hide growth of Position.
+	if size, maxSize := unsafe.Sizeof(Position{}), unsafe.Sizeof(positionLayout{}); size > maxSize {
+		t.Errorf("Position is %d bytes, want at most %d", size, maxSize)
+	}
+
 	// A token holds two strings, a position and a byte slice.
 	const maxSize = unsafe.Sizeof(struct {
 		kind  string
 		text  string
-		at    Position
+		at    positionLayout
 		value []byte
 	}{})
 	if size := unsafe.Sizeof(Token{}); size > maxSize {

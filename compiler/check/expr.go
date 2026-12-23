@@ -504,7 +504,7 @@ func (c *checker) unary(n *ast.Unary, want *checkedType) expression {
 	case "not":
 		arg := c.defaultExpr(n.Value, primitives["bool"])
 		if arg.known() && arg.typ.kind != boolKind {
-			return c.badOperator(n.Op, "E4002", arg)
+			return c.badOperator(n.Op, arg)
 		}
 		return c.operatorResult(primitives["bool"], n.Op, arg)
 	case "-", "~":
@@ -583,7 +583,7 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 		t := primitives["bool"]
 		b := c.defaultExpr(n.Right, t)
 		if a.known() && a.typ != t || b.known() && b.typ != t {
-			return c.badOperator(op, "E4002", a, b)
+			return c.badOperator(op, a, b)
 		}
 		return c.operatorResult(t, op, a, b)
 	case "<<", ">>":
@@ -601,16 +601,14 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 	}
 }
 
-func (c *checker) badOperator(op lexer.Token, code string, operands ...expression) expression {
+func (c *checker) badOperator(op lexer.Token, operands ...expression) expression {
 	help := ""
-	if code == "E4002" {
-		for _, operand := range operands {
-			if help = typeParameterHelp(operand.typ); help != "" {
-				break
-			}
+	for _, operand := range operands {
+		if help = typeParameterHelp(operand.typ); help != "" {
+			break
 		}
 	}
-	c.error(op.Position, code, "operator not defined for the operand type", help)
+	c.error(op.Position, "E4002", "operator not defined for the operand type", help)
 	return invalid()
 }
 
@@ -637,7 +635,7 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 		panic("unexpected numeric operator")
 	}
 	if !valid {
-		return c.badOperator(op, "E4002", args...)
+		return c.badOperator(op, args...)
 	}
 	return c.operatorResult(result, op, args...)
 }

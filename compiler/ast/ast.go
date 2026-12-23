@@ -15,7 +15,7 @@ type At lexer.Position
 
 func (at At) Position() lexer.Position { return lexer.Position(at) }
 
-// Reference names a declaration or a predeclared name. Its position is at
+// Reference is a use of a name, possibly qualified by a module. Its position is at
 // Text, the member identifier in a qualified name.
 type Reference struct {
 	Text      string

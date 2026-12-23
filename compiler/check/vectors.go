@@ -127,7 +127,7 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, fir
 
 func (c *checker) vectorOperatorError(op lexer.Token, left, right *checkedType) expression {
 	if left.kind == parameterKind || right.kind == parameterKind {
-		return c.badOperator(op, "E4002", expression{typ: left}, expression{typ: right})
+		return c.badOperator(op, expression{typ: left}, expression{typ: right})
 	}
 	help := ""
 	switch {
