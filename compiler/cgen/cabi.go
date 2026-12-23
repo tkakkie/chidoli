@@ -182,7 +182,8 @@ func (g *generator) prepareABI() {
 		return
 	}
 	g.abi = cABI{tree: g.tree, seen: make(map[check.Type]bool)}
-	g.resources.WriteString("#define _POSIX_C_SOURCE 200809L\n#define _DEFAULT_SOURCE 1\n#define _DARWIN_C_SOURCE 1\n#include <stdbool.h>\n#include <stdint.h>\n#define chd_stringify_raw(x) #x\n#define chd_stringify(x) chd_stringify_raw(x)\n")
+	g.resources.WriteString(strings.TrimPrefix(cFeatureMacros, "\n"))
+	g.resources.WriteString("#include <stdbool.h>\n#include <stdint.h>\n#define chd_stringify_raw(x) #x\n#define chd_stringify(x) chd_stringify_raw(x)\n")
 	for width := 2; width <= 4; width++ {
 		t := check.VectorType(width)
 		g.collectABI(t)

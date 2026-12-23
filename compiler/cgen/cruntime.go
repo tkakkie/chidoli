@@ -12,6 +12,9 @@ import (
 //go:embed runtime/preamble.c
 var cPreamble string
 
+// The feature macros occupy the lines before the preamble's first include.
+var cFeatureMacros = cPreamble[:strings.Index(cPreamble, "#include ")]
+
 //go:embed runtime/abi.c
 var cABIPrologue string
 
@@ -164,7 +167,10 @@ func (g *generator) splitRuntime(preamble, trace, mode, handles, pools, maps, co
 	typeStart := strings.Index(preamble, "typedef struct { const uint8_t *p;")
 	typeEnd := strings.Index(preamble, "static uint8_t *chd_region;")
 	types := preamble[typeStart:typeEnd]
-	preamble = preamble[:vectorStart] + preamble[typeEnd:]
+	// The ABI has already emitted the feature macros. Keep their line slots
+	// so cABIEnd still maps the runtime to the same lines.
+	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) +
+		preamble[len(cFeatureMacros):vectorStart] + preamble[typeEnd:]
 	var poolRuntime, mapRuntime string
 	if pools != "" {
 		start := strings.Index(pools, "static uint32_t chd_pools_made;")
