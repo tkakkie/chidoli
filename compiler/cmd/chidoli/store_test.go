@@ -674,6 +674,31 @@ func TestResultKey(t *testing.T) {
 			t.Error("virtual clock ignored")
 		}
 	})
+	t.Run("module content", func(t *testing.T) {
+		const main = "import a\nfn main() {}\n"
+		source := testFile(t, "main.chi", main, 0600)
+		info, err := os.Stat(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testFile(t, "a.chi", "let a = 1\n", 0600)
+		load := func() options {
+			program, diagnostic, err := loadProgram(source, []byte(main), info)
+			if diagnostic != nil || err != nil {
+				t.Fatalf("load: %v, %v", diagnostic, err)
+			}
+			return options{sources: program.files}
+		}
+		first := load()
+		before := key(tools, first)
+		testFile(t, "a.chi", "let a = 2\n// changed\n", 0600)
+		if _, ok := tools.buildKey(first, c, start); ok {
+			t.Fatal("stale module snapshot was eligible")
+		}
+		if key(tools, load()) == before {
+			t.Fatal("unchanged C hid a change in an imported file")
+		}
+	})
 	expectedKey := func(t *testing.T, image string) resultKey {
 		t.Helper()
 		cwd, err := os.Getwd()
@@ -685,7 +710,7 @@ func TestResultKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := sha256.New()
-		fmt.Fprintf(h, "Chidoli v0.0.5/2 %s %q %q %q false false false []",
+		fmt.Fprintf(h, "Chidoli v0.0.6/2 %s %q %q %q false false false []",
 			tools.target, tools.cc, cwd, buildEnvironment())
 		h.Write(fileStamp(nil, "", st, changed(st)))
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {

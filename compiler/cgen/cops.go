@@ -224,7 +224,10 @@ func (g *generator) access(e ast.Expr, mode lexer.Kind) cPlace {
 }
 
 func (g *generator) nameAccess(n *ast.Name) cPlace {
-	name, _ := g.body.Name(n)
+	name, global := g.body.Name(n)
+	if global != nil {
+		return cLvalue(g.topName(name))
+	}
 	if access := g.paramAccess[name.Position]; access != "" {
 		return cLvalue(access)
 	}
@@ -404,7 +407,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace 
 	base := baseInfo.Type
 	check := g.body.Checks(n.Open)&checker.BoundsCheck != 0
 	if check && base.Kind() == checker.ArrayKind && base.Length() == 0 {
-		g.emit(n.Open, "chd_stop(\"R0201\", %d, %d, chd_oob);", n.Open.Line, n.Open.Column)
+		g.emit(n.Open, "chd_stop(\"R0201\", %d, %d, chd_oob);", g.stopLine(n.Open), n.Open.Column)
 		if base.Columns() {
 			return cPlace{kind: checker.ColumnElementPlace, sequence: base, index: i}
 		}
@@ -435,7 +438,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace 
 		if g.body.Expression(n.Index).Type.Unsigned() {
 			sign = 0
 		}
-		g.emit(n.Open, "CHD_INDEX(%s, %s, %d, %d, %d);", i, length, sign, n.Open.Line, n.Open.Column)
+		g.emit(n.Open, "CHD_INDEX(%s, %s, %d, %d, %d);", i, length, sign, g.stopLine(n.Open), n.Open.Column)
 	}
 	if base.Columns() {
 		return cPlace{kind: checker.ColumnElementPlace, designator: designator.String(), sequence: base, index: i}
@@ -448,7 +451,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace 
 
 func (g *generator) checkedArithmetic(t checker.Type, at lexer.Position, op, a, b string) string {
 	r := g.storage(at, t, "")
-	g.emit(at, "CHD_%s(%s, %s, %s, %d, %d);", op, a, b, r, at.Line, at.Column)
+	g.emit(at, "CHD_%s(%s, %s, %s, %d, %d);", op, a, b, r, g.stopLine(at), at.Column)
 	return r
 }
 
@@ -569,16 +572,16 @@ func (g *generator) conversion(to, from checker.Type, at lexer.Position, a strin
 func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	at, name := n.Callee.Position, n.Callee.Text
 	target := g.body.Call(n)
-	// exhaustiveness: omit *Binding *Struct *Union
+	// exhaustiveness: omit *Binding *Struct *Union *Import
 	switch d := target.Decl.(type) {
 	case *ast.Function:
 		body := target.SpecializedBody()
 		if body == nil {
 			body = g.program.Body(d)
 		}
-		return g.userCall(namesForFunction(d.Name.Text, body.UseNumber()), d.Params, body.Resolve, t, at, n.Args, false)
+		return g.userCall(g.functionNames(d.Name, body.UseNumber()), d.Params, body.Resolve, t, at, n.Args, false)
 	case *ast.Extern:
-		return g.userCall(namesForFunction(d.Name.Text, 0), d.Params, g.program.Resolve, t, at, n.Args, true)
+		return g.userCall(g.functionNames(d.Name, 0), d.Params, g.program.Resolve, t, at, n.Args, true)
 	case nil, *ast.Distinct:
 		// Builtin or conversion.
 	default:
@@ -663,7 +666,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		bytes := args[1]
 		p := g.temp()
 		g.emit(at, "uint8_t *%s = chd_copy_string(%s, %s.p, %s.len, %d, %d);",
-			p, args[0], bytes, bytes, at.Line, at.Column)
+			p, args[0], bytes, bytes, g.stopLine(at), at.Column)
 		return g.viewHeader(at, t, p, bytes+".len")
 	case builtin.Append:
 		list := args[0]
@@ -698,7 +701,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	case builtin.Clock:
 		g.calls++
 		if g.Hash != "" {
-			return g.storage(at, t, fmt.Sprintf("chd_trace_clock(%d, %d)", at.Line, at.Column))
+			return g.storage(at, t, fmt.Sprintf("chd_trace_clock(%d, %d)", g.stopLine(at), at.Column))
 		}
 		return g.storage(at, t, "chd_clock_ns()")
 	case builtin.Negate:
@@ -750,7 +753,7 @@ func (g *generator) allocationCode(at lexer.Position, b builtin.Function, t chec
 		alloc = "chd_alloc_zeroed"
 	}
 	g.emit(at, "%s *%s = %s(%s, %s, sizeof(%s), _Alignof(%s), %d, %d);",
-		element, p, alloc, args[0], n, element, element, at.Line, at.Column)
+		element, p, alloc, args[0], n, element, element, g.stopLine(at), at.Column)
 	switch b.Op {
 	case builtin.AllocateList:
 		r := g.viewHeader(at, t, p, "0")
@@ -867,7 +870,7 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 	}
 	cost := names.cost
 	if external && g.Replay {
-		g.emit(at, "chd_location(%d, %d);", at.Line, at.Column)
+		g.emit(at, "chd_location(%d, %d);", g.stopLine(at), at.Column)
 	}
 	if !external {
 		g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")

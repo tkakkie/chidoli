@@ -56,6 +56,18 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 		resolved[name] = true
 		names[i] = name
 	}
+	for _, source := range opts.sources {
+		if source.path == opts.source {
+			continue
+		}
+		path, err := resolvePath(source.path)
+		if err != nil {
+			return nil, err
+		}
+		if resolved[path] && path != names[0] {
+			return nil, fmt.Errorf("source and output paths must name distinct files: %q", source.path)
+		}
+	}
 
 	source, err := os.Stat(opts.source)
 	if err != nil {
@@ -67,6 +79,10 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 	}
 	prior := []os.FileInfo{source}
 	outputs.exe.protected = []outputFile{{path: opts.source, info: source}}
+	for _, file := range opts.sources {
+		prior = append(prior, file.info)
+		outputs.exe.protected = append(outputs.exe.protected, outputFile{path: file.path, info: file.info})
+	}
 	for _, path := range opts.links {
 		info, err := os.Stat(path)
 		if err != nil {
@@ -98,6 +114,7 @@ func reserveOutputs(opts options) (*buildOutputs, error) {
 		prior = append(prior, out.info)
 	}
 	if outputs.c != nil {
+		outputs.c.protected = outputs.exe.protected
 		outputs.exe.protected = append(outputs.exe.protected, *outputs.c)
 	}
 	return outputs, nil
@@ -302,6 +319,9 @@ func (out *outputFile) write(input string, executable bool) (err error) {
 	if !info.Mode().IsRegular() || !os.SameFile(info, current) {
 		return out.changed()
 	}
+	if !executable && out.protects(info) {
+		return out.changed()
+	}
 	// The executable fallback can also open another build's output.
 	refreshReservation = out.created && os.SameFile(info, out.info)
 	if err := to.Truncate(0); err != nil {
@@ -337,6 +357,16 @@ func (out *outputFile) changed() error {
 	return fmt.Errorf("output changed during build: %q", out.path)
 }
 
+func (out *outputFile) protects(info os.FileInfo) bool {
+	for _, other := range out.protected {
+		current, _ := os.Stat(other.path)
+		if os.SameFile(info, other.info) || os.SameFile(info, current) {
+			return true
+		}
+	}
+	return false
+}
+
 // A missing target is valid: a failed build may have removed its reservation.
 func (out *outputFile) executableTarget() (os.FileInfo, error) {
 	resolved, err := resolvePath(out.path)
@@ -353,11 +383,8 @@ func (out *outputFile) executableTarget() (os.FileInfo, error) {
 	if !info.Mode().IsRegular() {
 		return nil, out.changed()
 	}
-	for _, other := range out.protected {
-		current, _ := os.Stat(other.path)
-		if os.SameFile(info, other.info) || os.SameFile(info, current) {
-			return nil, out.changed()
-		}
+	if out.protects(info) {
+		return nil, out.changed()
 	}
 	// Access also works when the kernel refuses a writable open of a running executable.
 	if err := syscall.Access(resolved, 2); err != nil { // W_OK

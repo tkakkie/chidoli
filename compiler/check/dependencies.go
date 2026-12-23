@@ -43,7 +43,7 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 			if d.Value != nil {
 				c.references(d.Value, add)
 			}
-		case *ast.Function, *ast.Extern, *ast.Distinct:
+		case *ast.Function, *ast.Extern, *ast.Distinct, *ast.Import:
 		default:
 			panic("unexpected declaration")
 		}
@@ -136,7 +136,7 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 		case nil:
 			return
 		case *ast.NamedType:
-			d := c.names[n.Name.Text]
+			d := c.dependency(n.Name)
 			if typ := c.records[d]; element != nil && typ != nil && (typ.record != nil || typ.union != nil) && c.generics[d] == nil {
 				element(d)
 			}
@@ -147,12 +147,12 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 		case *ast.SliceType:
 			t, element = n.Elem, viewElement
 		case *ast.AppliedType:
-			switch n.Name.Text {
+			switch n.Name.Unqualified() {
 			case ast.ListName, ast.PoolName, ast.HandleName:
 				element = viewElement
 			case ast.OptionName, ast.ResultName:
 			default:
-				d := c.names[n.Name.Text]
+				d := c.dependency(n.Name)
 				if g := c.generics[d]; g != nil && len(g.params) == len(n.Args) && element != nil {
 					element(d)
 				}
@@ -178,18 +178,18 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 			e = n.Value
 			continue
 		case *ast.CaseValue:
-			if u, ok := c.names[n.Union.Text].(*ast.Union); ok {
+			if u, ok := c.dependency(n.Union).(*ast.Union); ok {
 				add(u)
 			}
 			for _, arg := range n.Args {
 				c.references(arg, add)
 			}
 		case *ast.Name:
-			if g, ok := c.names[n.Token.Text].(*ast.Binding); ok {
+			if g, ok := c.dependency(n.Token).(*ast.Binding); ok {
 				add(g)
 			}
 		case *ast.StructLiteral:
-			if record, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+			if record, ok := c.dependency(n.Name).(*ast.Struct); ok {
 				add(record)
 			}
 			for _, field := range n.Fields {

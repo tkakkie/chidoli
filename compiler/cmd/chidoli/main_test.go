@@ -8,7 +8,29 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/check"
 )
+
+func sourceToC(opts options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *check.Diagnostics, error) {
+	program, diagnostic, err := loadProgram(opts.source, source, nil)
+	if diagnostic != nil || err != nil {
+		return nil, diagnostic, err
+	}
+	return translateSource(opts, program, openC)
+}
+
+func compileSource(opts options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) int {
+	program, diagnostic, err := loadProgram(opts.source, source, nil)
+	if err != nil {
+		return usage(stderr, err)
+	}
+	if diagnostic != nil {
+		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
+		return 1
+	}
+	return compileProgram(opts, program, nil, outputs, stderr, signals)
+}
 
 func TestPoolInsertCLI(t *testing.T) {
 	bin := testCLI(t)

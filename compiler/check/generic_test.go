@@ -377,7 +377,7 @@ func TestGenericSymbolicCopyDoesNotInstantiateStorage(t *testing.T) {
 	if ds != nil {
 		t.Fatal(ds)
 	}
-	wrap := c.records[c.names["Wrap"]]
+	wrap := c.records[c.names[declarationKey{name: "Wrap"}]]
 	if class := c.copyClass(c.types[c.fields[wrap.record][0].Type]); class != copyOrdinary {
 		t.Fatalf("want ordinary copy type, got %d", class)
 	}
@@ -495,7 +495,7 @@ func TestGenericLimitedLayoutChecksOnlyAccessedMember(t *testing.T) {
 	c.programLayoutBudget = maxUseTokens
 	c.sizeDeclarations(tree)
 	c.checkBodies(tree)
-	if got := len(c.generics[c.names["Small"]].instances); got != fields+1 {
+	if got := len(c.generics[c.names[declarationKey{name: "Small"}]].instances); got != fields+1 {
 		t.Fatalf("created %d Small instances, want %d symbolic and one for the field access", got, fields)
 	}
 }
@@ -613,7 +613,7 @@ func TestGenericLayoutSpellingBudget(t *testing.T) {
 	if ds == nil || ds.Code != "E9001" || ds.Column != 13 || len(c.problems) != 0 {
 		t.Fatalf("want a phase 7 E9001 at Step0, got %+v", ds)
 	}
-	if count := len(c.generics[c.names["Step14"]].instances); count != 1 {
+	if count := len(c.generics[c.names[declarationKey{name: "Step14"}]].instances); count != 1 {
 		t.Fatalf("created %d Step14 instances, want only the symbolic one", count)
 	}
 }

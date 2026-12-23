@@ -104,6 +104,12 @@ func (o options) checkRecordTarget(info os.FileInfo) error {
 		return errors.New("--record requires a regular file")
 	}
 	conflict := errors.New("--record must be distinct from inputs and standard output and error")
+	for _, source := range o.sources {
+		current, _ := os.Stat(source.path)
+		if os.SameFile(info, source.info) || os.SameFile(info, current) {
+			return conflict
+		}
+	}
 	for _, path := range append([]string{o.source}, o.links...) {
 		other, err := os.Stat(path)
 		if err == nil && os.SameFile(info, other) {
@@ -147,17 +153,19 @@ func validateRecord(r *bufio.Reader) error {
 		return badRecord
 	}
 	// A malformed token matters only once LF proves the line complete.
-	// No token in a valid line exceeds 255 bytes.
+	// Byte strings have no length limit. Check their digits as they pass.
 	const (
 		start = iota
 		name
 		arguments
-		result
+		callResults
+		clockValue
 		invalid
 	)
 	state := start
 	var token [255]byte
 	n := 0
+	byteString, odd := false, false
 	for {
 		b, err := r.ReadByte()
 		if err == io.EOF {
@@ -167,6 +175,17 @@ func validateRecord(r *bufio.Reader) error {
 			return err
 		}
 		if b != ' ' && b != '\n' {
+			if byteString {
+				if !(b >= '0' && b <= '9' || b >= 'a' && b <= 'f') {
+					state = invalid
+				}
+				odd = !odd
+				continue
+			}
+			if n == 0 && b == 'x' && (state == arguments || state == callResults || state == clockValue) {
+				byteString = true
+				continue
+			}
 			if n == len(token) {
 				state = invalid
 			} else {
@@ -176,19 +195,26 @@ func validateRecord(r *bufio.Reader) error {
 			continue
 		}
 		word := string(token[:n])
+		value := byteString && !odd
+		if !byteString && (state == arguments || state == callResults || state == clockValue) && word != "=" {
+			value = recordValue(word)
+		}
 		n = 0
+		byteString, odd = false, false
 		switch {
 		case state == start && word == "call":
 			state = name
 		case state == arguments && word == "=" && b == '\n':
 			state = start
 			continue
-		case state == start && word == "clock", state == arguments && word == "=":
-			state = result
+		case state == arguments && word == "=":
+			state = callResults
+		case state == start && word == "clock":
+			state = clockValue
 		case state == name && recordName.MatchString(word):
 			state = arguments
-		case state == arguments && recordValue(word):
-		case state == result && b == '\n' && recordValue(word):
+		case state == arguments && value, state == callResults && value && b == ' ':
+		case (state == callResults || state == clockValue) && b == '\n' && value:
 			state = start
 			continue
 		default:
@@ -202,8 +228,12 @@ func validateRecord(r *bufio.Reader) error {
 
 func recordValue(s string) bool {
 	switch s {
-	case "true", "false", "nan":
+	case "true", "false", "nan", "none":
 		return true
+	}
+	if strings.HasPrefix(s, "#") {
+		_, err := strconv.ParseInt(s[1:], 10, 64)
+		return err == nil && s[1] >= '1' && s[1] <= '9'
 	}
 	if strings.HasPrefix(s, "0x") {
 		if len(s) != 10 && len(s) != 18 || strings.ContainsAny(s, "ABCDEF") {

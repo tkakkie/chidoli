@@ -336,7 +336,7 @@ fn main() {}
 	if diagnostic != nil {
 		t.Fatal(diagnostic.Format("test.chi"))
 	}
-	if cost := c.Body(c.names["big"].(*ast.Function)).FrameCost(); cost != 64*1024*1024 {
+	if cost := c.Body(c.names[declarationKey{name: "big"}].(*ast.Function)).FrameCost(); cost != 64*1024*1024 {
 		t.Errorf("frame cost = %d, want 64 MiB", cost)
 	}
 	requireFlowError(t, fmt.Sprintf(source, "@big", "~~"), "E4019")

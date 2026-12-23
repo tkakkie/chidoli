@@ -232,7 +232,7 @@ func typeSpelling(t *checkedType, limit int) string {
 			}
 			prefix := ""
 			if t.generic != nil {
-				prefix = t.generic.decl.name.Text
+				prefix = t.generic.decl.spelling
 			} else {
 				prefix = t.spellingPrefix()
 			}
@@ -269,11 +269,10 @@ func typeSpelling(t *checkedType, limit int) string {
 func (t *checkedType) spellingPrefix() string {
 	// exhaustiveness: omit unknownKind parameterKind
 	switch t.kind {
-	case structKind:
-		return t.record.Name.Text
-	case unionKind:
-		return t.union.Name.Text
-	case distinctKind:
+	case structKind, unionKind, distinctKind:
+		if t.vector() {
+			return t.record.Name.Text
+		}
 		return t.declaredName
 	case arrayKind, sliceKind:
 		prefix, length := "", ""

@@ -1,6 +1,29 @@
 // Package builtin describes the built-in functions recognized by the compiler.
 package builtin
 
+import "regexp"
+
+var SnakeName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+
+func Predeclared(name string) bool {
+	switch name {
+	case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64",
+		"bool", "str", "Arena", "List", "Option", "Result", "None", "Pool", "Handle",
+		"Vec2", "Vec3", "Vec4":
+		return true
+	}
+	return Lookup(name).Op != Unknown
+}
+
+func ReservedModuleName(name string) bool {
+	return Predeclared(name) || name == "Map" || name == "alloc_map" || name == "put"
+}
+
+// Importable checks whether an import can bind a spelling in an empty scope.
+func Importable(name string) bool {
+	return !ReservedModuleName(name) && SnakeName.MatchString(name)
+}
+
 type Operation uint8
 
 const (

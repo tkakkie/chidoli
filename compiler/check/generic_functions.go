@@ -65,7 +65,7 @@ func (c *checker) checkTypeParameters(fn *ast.Function) {
 		todo = todo[:i]
 		switch n := node.(type) {
 		case *ast.NamedType:
-			if p := g.names[n.Name.Text]; p != nil {
+			if p := g.names[n.Name.Unqualified()]; p != nil {
 				used[p.parameter] = true
 			}
 		case *ast.ArrayType:

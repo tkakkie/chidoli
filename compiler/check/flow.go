@@ -175,7 +175,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 				c.problems[n] = *f.first
 				f.first = nil
 			}
-		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Distinct, *ast.Extern:
+		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Distinct, *ast.Extern, *ast.Import:
 		default:
 			panic("unexpected declaration")
 		}
