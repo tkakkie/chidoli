@@ -20,7 +20,7 @@
 #       ends the holding back: renames the store to v0.0.6.released, after
 #       which every command but this one and pick refuses
 # <number> <checksum> is the last recorded status ("0 -" at first): the
-# number of programs and a checksum of their paths and bytes. Each status has
+# number of their files and a checksum of the paths and bytes. Each status has
 # a directory of its own in the store, which is never changed. Every command
 # with a status verifies it first, so a lost or changed program is noticed,
 # and a command that was interrupted is run again with the same status, also
@@ -33,8 +33,7 @@
 # A test of several modules is a directory tests/v0.0.6/<chapter>/<name>
 # (15.1). It is one thing: the rule takes the path of the directory, one that
 # HEAD has is never held back, whatever is added to it, and every command
-# takes, replaces, removes or copies all its files or none. The number of a
-# status counts files.
+# takes, replaces, removes or copies all its files or none.
 # The store is outside the repository, under the home directory, where the
 # sandbox of scripts/isolate.sh lets no agent read.
 # Every command but pick adds a line to effort.tsv beside the store: time,
@@ -96,6 +95,15 @@ split_units() {
 # name without .chi, which take makes sure of.
 single() { [ "${1%.chi}" != "$1" ]; }
 
+# plain <directory>: it is one, no link, with only files in it, no links and
+# no directories.
+plain() {
+  local odd
+  [ -d "$1" ] && [ ! -L "$1" ] || die "$1 is not a directory"
+  odd=$(find "$1" -mindepth 1 ! -type f) || die "$1 cannot be read"
+  [ -z "$odd" ] || die "a test of several modules has only files: $odd"
+}
+
 # files <store>: its programs, one path a line, in order. Anything else in
 # it is an error.
 files() {
@@ -106,8 +114,8 @@ files() {
   (cd "$1" && find . -type f) | sed 's|^\./||' | sort
 }
 
-# status_of <store>: the number of programs and one checksum of their paths
-# and bytes. It fails if one cannot be read.
+# status_of <store>: the number of files and one checksum of their paths and
+# bytes. It fails if one cannot be read.
 status_of() {
   local list f hash n=0 all=""
   list=$(files "$1") || return 1
@@ -214,12 +222,14 @@ take() {
       where=$(git -C "$1" grep -lF --untracked -e "$name" -- . ":(exclude)$f") || st=$?
     else
       [[ "${f##*/}" =~ ^[A-Za-z0-9_-]+$ ]] || die "$f is no name of a test"
-      odd=$(find "$1/$f" -mindepth 1 ! \( -type f -name '*.chi' \)) || die "$f cannot be read"
+      plain "$1/$f"
+      odd=$(find "$1/$f" -mindepth 1 ! -name '*.chi') || die "$f cannot be read"
       [ -z "$odd" ] || die "a test of several modules has only .chi files: $odd"
       [ -f "$1/$f/main.chi" ] || die "$f has no main.chi"
       [ "$2" = correct ] || [ ! -e "$store/$f" ] || diff -r "$1/$f" "$store/$f" >/dev/null 2>&1 || die "the store has another $f; rename the new one as a whole, or use correct"
-      # Not a longer name, nor the test of one file with the same name.
-      where=$(git -C "$1" grep -lE --untracked -e "${name//./[.]}([^A-Za-z0-9_.-]|[.]([^c]|\$)|\$)" -- . ":(exclude)$f") || st=$?
+      # Not a longer name, nor the test of one file with the same name; but
+      # one at the end of a sentence.
+      where=$(git -C "$1" grep -lE --untracked -e "${name//./[.]}([^A-Za-z0-9_.-]|[.]([^A-Za-z0-9_]|\$)|\$)" -- . ":(exclude)$f") || st=$?
     fi
     [ "$st" -le 1 ] || die "the worktree could not be searched for $name (status $st)"
     [ -z "$where" ] || die "$name is named in: $where"
@@ -245,42 +255,71 @@ take() {
   echo "$status"
 }
 
-# clear <worktree>
-clear() {
-  local list f
-  list=$(pick "$1") || exit 1
-  if [ -n "$list" ]; then
-    split_units "$list"
-    for f in "${units[@]}"; do
-      # A directory must be as a whole what the store has. Only one without
-      # main.chi may lack more: a clear that was interrupted left it.
-      single "$f" || [ ! -e "$1/$f/main.chi" ] || diff -r "$1/$f" "$store/$f" >/dev/null 2>&1 ||
-        die "the store has not this $f; take it first"
-    done
-    for f in "${lines[@]}"; do
-      cmp -s "$1/$f" "$store/$f" || die "the store has not this $f; take it first"
-    done
-    for f in "${units[@]}"; do single "$f" || rm -f "$1/$f/main.chi"; done
-    for f in "${lines[@]}"; do rm -f "$1/$f"; done
-  fi
-  # The empty directories, also those of a clear that was interrupted.
-  list=$(files "$store") || die "the store cannot be read"
+# same_rest <worktree> <directory>: it is as a whole what the store has, or
+# what a clear that was interrupted left of that: that clear first gave
+# main.chi the name of the mark, and nothing else does.
+mark=main.chi.clearing
+same_rest() {
+  local at="$1/$2" list f
+  plain "$at"
+  ! diff -r "$at" "$store/$2" >/dev/null 2>&1 || return 0
+  list=$(find "$at" -mindepth 1) || die "$2 cannot be read"
   [ -n "$list" ] || return 0
-  split_units "$list"
-  for f in "${units[@]}"; do
-    single "$f" || [ ! -d "$1/$f" ] || rmdir "$1/$f" || die "$f has something else"
+  [ ! -e "$at/main.chi" ] && cmp -s "$at/$mark" "$store/$2/main.chi" || die "the store has not this $2; take it first"
+  split "$list"
+  for f in "${lines[@]}"; do
+    f="${f##*/}"
+    [ "$f" = "$mark" ] || cmp -s "$at/$f" "$store/$2/$f" || die "the store has not this $2/$f; take it first"
   done
 }
 
-# extra <worktree> <directory>: it has no file that the store has not, but for
-# the parts of a give that was interrupted.
-extra() {
+# clear <worktree>: it checks everything before it removes anything.
+clear() {
+  local list f u alone=() whole=()
+  list=$(pick "$1") || exit 1
+  if [ -n "$list" ]; then
+    split_units "$list"
+    for u in "${units[@]}"; do
+      if single "$u"; then alone+=("$u"); else whole+=("$u"); fi
+    done
+  fi
+  # What is left of a directory may have no program that pick sees.
+  list=$(files "$store") || die "the store cannot be read"
+  if [ -n "$list" ]; then
+    split_units "$list"
+    for u in "${units[@]}"; do
+      single "$u" || { [ ! -e "$1/$u" ] && [ ! -L "$1/$u" ]; } ||
+        git -C "$1" cat-file -e "HEAD:$u" 2>/dev/null || whole+=("$u")
+    done
+  fi
+  for f in ${alone[@]+"${alone[@]}"}; do
+    cmp -s "$1/$f" "$store/$f" || die "the store has not this $f; take it first"
+  done
+  for u in ${whole[@]+"${whole[@]}"}; do same_rest "$1" "$u"; done
+  for f in ${alone[@]+"${alone[@]}"}; do rm "$1/$f"; done
+  for u in ${whole[@]+"${whole[@]}"}; do
+    [ -d "$1/$u" ] || continue # It is in both lists.
+    [ ! -e "$1/$u/main.chi" ] || mv "$1/$u/main.chi" "$1/$u/$mark"
+    list=$(find "$1/$u" -type f -name '*.chi') || die "$u cannot be read"
+    if [ -n "$list" ]; then
+      split "$list"
+      for f in "${lines[@]}"; do rm "$f"; done
+    fi
+    rm -f "${1:?}/$u/$mark"
+    rmdir "$1/$u"
+  done
+}
+
+# no_mix <worktree> <directory>: it is a directory with nothing that the
+# store has not, but for the parts of a give that was interrupted.
+no_mix() {
   local list f
-  list=$(cd "$1" && find "$2" ! -type d) || die "$2 cannot be read"
+  plain "$1/$2"
+  list=$(cd "$1" && find "$2" -type f) || die "$2 cannot be read"
   [ -n "$list" ] || return 0
   split "$list"
   for f in "${lines[@]}"; do
-    [ -e "$store/${f%.part}" ] || die "the worktree has another $2, with $f"
+    [ -f "$store/${f%.part}" ] || die "the worktree has another $2, with $f"
   done
 }
 
@@ -300,12 +339,13 @@ give() {
   # A directory with a file that the store has not would be a mix of two tests.
   split_units "$list"
   for f in "${units[@]}"; do
-    single "$f" || [ ! -e "$1/$f" ] || extra "$1" "$f"
+    single "$f" || { [ ! -e "$1/$f" ] && [ ! -L "$1/$f" ]; } || no_mix "$1" "$f"
   done
   # Each copy appears whole, so a give that was interrupted is run again.
   split "$list"
   for f in "${lines[@]}"; do
     mkdir -p "$1/${f%/*}"
+    rm -f "$1/$f.part" # It might be a link.
     cp "$store/$f" "$1/$f.part"
     mv -f "$1/$f.part" "$1/$f"
   done

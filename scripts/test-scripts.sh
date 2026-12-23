@@ -1557,7 +1557,7 @@ for ha in "${da#tests/}" "${da#tests/}/main.chi" "${da#tests/}/one.chi" "x ${da#
   expect 1 "held-back: take refuses a directory that a list names ($ha)" D take 0 - .
 done
 [ ! -e "$ds" ] && ok "held-back: and makes nothing" || bad "held-back: and makes nothing"
-printf '%s\n' "${da#tests/}0/main.chi" "${da#tests/}_2" "${da#tests/}.chi" > interp/conformance.txt
+printf '%s\n' "${da#tests/}0/main.chi" "${da#tests/}_2" "${da#tests/}.chi" "${da#tests/}.extra.chi" "${da#tests/}-2" > interp/conformance.txt
 d1=$(D take 0 - . || true)
 [ "${d1%% *}" = 6 ] && [ "$(cd "$(dstore $d1)" && find tests -type f | sort)" = "$dw" ] && diff -r "$da" "$(dstore $d1)/$da" >/dev/null && ok "held-back: take copies whole directories" || bad "held-back: take copies whole directories"
 git checkout -q interp/conformance.txt
@@ -1597,13 +1597,51 @@ d2=$(D take $d1 . || true)
   && ok "held-back: a renamed directory is a test of its own" || bad "held-back: a renamed directory is a test of its own"
 expect 0 "held-back: clear of directories" D clear $d2 .
 [ -z "$(D pick .)" ] && [ ! -e "$db" ] && [ ! -e "$dd" ] && [ -f "$dc/main.chi" ] && [ -z "$(git status --porcelain)" ] && ok "held-back: clear leaves nothing of them" || bad "held-back: clear leaves nothing of them"
-# A clear that stopped: main.chi goes first.
-for ha in "one.chi two.chi" "two.chi" ""; do
-  mkdir -p "$da"; for hi in $ha; do cp "$(dstore $d2)/$da/$hi" "$da/"; done
+# A clear that stopped, after each of its steps: main.chi has the mark first.
+for ha in "main one.chi two.chi" "main two.chi" "main" ""; do
+  mkdir -p "$da"; for hi in ${ha#main}; do cp "$(dstore $d2)/$da/$hi" "$da/"; done
+  [ -z "$ha" ] || cp "$(dstore $d2)/$da/main.chi" "$da/main.chi.clearing"
   expect 1 "held-back: no Codex run with what is left of a directory ($ha)" D check $d2 review . "$hb"
   expect 0 "held-back: clear, run again ($ha)" D clear $d2 .
   [ ! -e "$da" ] && ok "held-back: and nothing is left ($ha)" || bad "held-back: and nothing is left ($ha)"
 done
+# It does stop there: a mv that fails, then a rm that does.
+mkdir "$hb/cbin"
+for ha in mv rm rmdir; do
+  printf '#!/bin/sh\nexit 1\n' > "$hb/cbin/$ha"; chmod +x "$hb/cbin/$ha"
+  cp -Rp "$(dstore $d2)/$da" "$da"
+  expect 1 "held-back: a clear that stops at $ha" env HOME="$hb/homed" PATH="$hb/cbin:$PATH" "$hb/scripts/held-back.sh" clear $d2 .
+  [ -d "$da" ] && ok "held-back: and leaves a rest ($ha)" || bad "held-back: and leaves a rest ($ha)"
+  mv "$hb/cbin/$ha" "$hb/cbin/$ha.off"
+  expect 0 "held-back: clear after it ($ha)" D clear $d2 .
+  [ ! -e "$da" ] && ok "held-back: which leaves nothing ($ha)" || bad "held-back: which leaves nothing ($ha)"
+done
+# Without the mark it is a change that no store has. With anything wrong,
+# nothing is removed, also not of another directory.
+drest() { # what, then a command that makes it of the directory da
+  local what="$1"; shift
+  cp -Rp "$(dstore $d2)/$da" "$da"; cp -Rp "$(dstore $d2)/$dd" "$dd"
+  "$@"
+  he=$(find "$da" "$dd" | sort)
+  expect 1 "held-back: clear refuses $what" D clear $d2 .
+  [ "$(find "$da" "$dd" | sort)" = "$he" ] && ok "held-back: and removes nothing" || bad "held-back: and removes nothing"
+  rm -r "./$da" "./$dd"
+}
+dmark() { mv "$da/main.chi" "$da/main.chi.clearing"; }
+dnomain() { rm "./$da/main.chi" "./$da/two.chi"; }
+dnote() { dmark; echo x > "$da/notes.txt"; }
+dempty() { dmark; mkdir "$da/sub"; }
+dother() { dmark; echo mine > "$da/two.chi"; }
+dmarked() { dmark; echo mine > "$da/main.chi.clearing"; }
+dboth() { cp "$da/main.chi" "$da/main.chi.clearing"; }
+dlink() { rm "./$da/two.chi"; ln -s "$(dstore $d2)/$da/two.chi" "$da/two.chi"; }
+drest "a directory that lost main.chi and a module" dnomain
+drest "a rest with another file" dnote
+drest "a rest with a directory" dempty
+drest "a rest with a changed module" dother
+drest "a rest with another main.chi" dmarked
+drest "a directory with a mark beside main.chi" dboth
+drest "a directory with a link" dlink
 mkdir -p "$da"; echo mine > "$da/two.chi"
 expect 1 "held-back: clear refuses a rest that the store has not" D clear $d2 .
 [ "$(cat "$da/two.chi")" = mine ] && ok "held-back: and leaves it" || bad "held-back: and leaves it"
@@ -1624,7 +1662,19 @@ cd "$hgd"
 mkdir -p "$da"; echo mine > "$da/more.chi"
 expect 1 "held-back: give refuses a directory with another file" D give $d2 .
 [ "$(names "$da")" = "more.chi " ] && [ ! -e "$db" ] && ok "held-back: and copies nothing" || bad "held-back: and copies nothing"
-rm "./$da/more.chi"; cp "$(dstore $d2)/$da/one.chi" "$da/"; echo half > "$da/two.chi.part"
+rm -r "./$da"
+# Links and directories where a file or the directory should be.
+dgive() { # what it is; the path that has to stay as it is
+  expect 1 "held-back: give refuses $1" D give $d2 .
+  [ ! -e "$db" ] && [ -z "$(ls "$tmp/doutside")" ] && [ "$(cat "$tmp/dfile")" = keep ] && ok "held-back: and writes nothing" || bad "held-back: and writes nothing"
+  rm -r "./$da"
+}
+mkdir "$tmp/doutside"; echo keep > "$tmp/dfile"
+ln -s "$tmp/doutside" "$da"; dgive "a link in place of a directory"
+mkdir "$da"; ln -s "$tmp/dfile" "$da/one.chi.part"; dgive "a link in place of a part"
+mkdir -p "$da/one.chi.part"; dgive "a directory in place of a part"
+mkdir -p "$da/sub"; dgive "a directory with a directory in it"
+mkdir "$da"; cp "$(dstore $d2)/$da/one.chi" "$da/"; echo half > "$da/two.chi.part"
 expect 0 "held-back: give of directories, after one that stopped" D give $d2 .
 he=""
 for hn in "$da" "$db" "$dd"; do diff -r "$(dstore $d2)/$hn" "$hn" >/dev/null || he="$he $hn"; done

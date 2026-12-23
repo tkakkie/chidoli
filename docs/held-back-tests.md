@@ -70,7 +70,8 @@ also after the checkpoint:
    `<name>_3` and so on that `pick` names too, so the sample stays as the
    rule makes it, and `take` is run again. A directory is renamed as a
    whole, never merged with the one in the store. `take` also refuses a
-   directory without `main.chi` or with anything but `.chi` files in it.
+   directory without `main.chi` or with anything but `.chi` files in it; one
+   without any `.chi` file is no program, and `pick` does not see it.
 3. The new status is recorded in the issue.
 4. `clear`, with the new status, removes them from the worktree. `pick` then
    prints nothing, and only now is anything committed.
