@@ -212,6 +212,15 @@ func TestKnownCopySizes(t *testing.T) {
 			t.Errorf("%s: %v", relPath, err)
 			return
 		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Errorf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
+			return
+		}
+		if hdr.kind == expectCompileError {
+			t.Errorf("%s: knownCopySizes entry expects a compile error", relPath)
+			return
+		}
 		modules, err := loadProgramModules(relPath, raw)
 		if err != nil {
 			t.Errorf("%s: %v", relPath, err)
@@ -303,6 +312,20 @@ func TestCheckCopyOutput(t *testing.T) {
 			want:      zeroPos,
 			wantSizes: zeroSizes,
 			wantErr:   "expected empty stdout",
+		},
+		{
+			name:      "wrong_size_count",
+			res:       execResult{},
+			want:      mixedPos,
+			wantSizes: []int{16, 8},
+			wantErr:   "internal test error: 2 expected copy sizes for 3 copy calls",
+		},
+		{
+			name:      "negative_size",
+			res:       execResult{},
+			want:      zeroPos,
+			wantSizes: []int{0, -1},
+			wantErr:   "internal test error: negative expected copy size -1",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
