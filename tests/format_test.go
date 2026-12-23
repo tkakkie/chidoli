@@ -2,7 +2,6 @@ package tests
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,8 +15,8 @@ var (
 	testFileNameRe  = regexp.MustCompile(`^[a-z0-9]+(_[a-z0-9]+)*\.chi$`)
 	ruleLineRe      = regexp.MustCompile(`^// rule: ([1-9][0-9]*)\.[1-9][0-9]*(, [1-9][0-9]*\.[1-9][0-9]*)*$`)
 	specRuleHeadRe  = regexp.MustCompile(`^\*\*([1-9][0-9]*\.[1-9][0-9]*)\*\*`)
-	expectCompileRe = regexp.MustCompile(`^// expect: compile-error (E[0-9]{4}) line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
-	expectStopRe    = regexp.MustCompile(`^// expect: stop (R[0-9]{4}) line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
+	expectCompileRe = regexp.MustCompile(`^// expect: compile-error (E[0-9]{4})(?: ([^ ]+))? line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
+	expectStopRe    = regexp.MustCompile(`^// expect: stop (R[0-9]{4})(?: ([^ ]+))? line ([1-9][0-9]*) column ([1-9][0-9]*)$`)
 	moreErrorsRe    = regexp.MustCompile(`^// more-errors: ([1-9][0-9]*)$`)
 )
 
@@ -32,6 +31,7 @@ const (
 )
 
 type expectedError struct {
+	file   string
 	code   string
 	line   int
 	column int
@@ -41,6 +41,7 @@ type testHeader struct {
 	mainSection int
 	rules       []string
 	kind        expectKind
+	file        string
 	code        string
 	line        int
 	column      int
@@ -52,6 +53,19 @@ type testHeader struct {
 type headerIssue struct {
 	line int
 	msg  string
+}
+
+func validateExpectFile(file string) string {
+	if file == "" {
+		return ""
+	}
+	if file == "main.chi" {
+		return "main.chi must be omitted in expect header (15.2)"
+	}
+	if !isReachableModuleFile(file) {
+		return fmt.Sprintf("invalid module file %q in expect header (15.2, 23.2)", file)
+	}
+	return ""
 }
 
 func isStrayHeaderDirective(line string) bool {
@@ -125,21 +139,29 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 		m := expectCompileRe.FindStringSubmatch(expectLine)
 		hdr.kind = expectCompileError
 		hdr.code = m[1]
-		lineNum, err1 := strconv.Atoi(m[2])
-		colNum, err2 := strconv.Atoi(m[3])
+		hdr.file = m[2]
+		if msg := validateExpectFile(m[2]); msg != "" {
+			issues = append(issues, headerIssue{2, msg})
+		}
+		lineNum, err1 := strconv.Atoi(m[3])
+		colNum, err2 := strconv.Atoi(m[4])
 		if err1 != nil || err2 != nil {
 			issues = append(issues, headerIssue{2, fmt.Sprintf("invalid line or column in expect header %q", expectLine)})
 		} else {
 			hdr.line = lineNum
 			hdr.column = colNum
-			hdr.errors = append(hdr.errors, expectedError{code: hdr.code, line: hdr.line, column: hdr.column})
+			hdr.errors = append(hdr.errors, expectedError{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column})
 		}
 	case expectStopRe.MatchString(expectLine):
 		m := expectStopRe.FindStringSubmatch(expectLine)
 		hdr.kind = expectStop
 		hdr.code = m[1]
-		lineNum, err1 := strconv.Atoi(m[2])
-		colNum, err2 := strconv.Atoi(m[3])
+		hdr.file = m[2]
+		if msg := validateExpectFile(m[2]); msg != "" {
+			issues = append(issues, headerIssue{2, msg})
+		}
+		lineNum, err1 := strconv.Atoi(m[3])
+		colNum, err2 := strconv.Atoi(m[4])
 		if err1 != nil || err2 != nil {
 			issues = append(issues, headerIssue{2, fmt.Sprintf("invalid line or column in expect header %q", expectLine)})
 		} else {
@@ -152,6 +174,7 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 
 	i := 2
 	if hdr.kind == expectCompileError {
+		finishedFiles := map[string]bool{}
 		for i < len(lines) {
 			line := strings.TrimSuffix(lines[i], "\r")
 			if !strings.HasPrefix(line, "// expect:") {
@@ -167,8 +190,12 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 				i++
 				continue
 			}
-			errLine, err1 := strconv.Atoi(m[2])
-			errCol, err2 := strconv.Atoi(m[3])
+			errFile := m[2]
+			if msg := validateExpectFile(errFile); msg != "" {
+				issues = append(issues, headerIssue{i + 1, msg})
+			}
+			errLine, err1 := strconv.Atoi(m[3])
+			errCol, err2 := strconv.Atoi(m[4])
 			if err1 != nil || err2 != nil {
 				issues = append(issues, headerIssue{i + 1, fmt.Sprintf("invalid line or column in expect header %q", line)})
 				i++
@@ -176,11 +203,20 @@ func parseTestHeader(raw []byte) (testHeader, []headerIssue) {
 			}
 			if len(hdr.errors) > 0 {
 				prev := hdr.errors[len(hdr.errors)-1]
-				if errLine < prev.line || (errLine == prev.line && errCol <= prev.column) {
-					issues = append(issues, headerIssue{i + 1, fmt.Sprintf("compile-error line %d column %d is out of order after line %d column %d", errLine, errCol, prev.line, prev.column)})
+				if errFile == prev.file {
+					if errLine < prev.line || (errLine == prev.line && errCol <= prev.column) {
+						issues = append(issues, headerIssue{i + 1, fmt.Sprintf("compile-error line %d column %d is out of order after line %d column %d", errLine, errCol, prev.line, prev.column)})
+					}
+				} else {
+					finishedFiles[prev.file] = true
+					if errFile == "" {
+						issues = append(issues, headerIssue{i + 1, "compile-error in main module must come before errors in other modules (23.3)"})
+					} else if finishedFiles[errFile] {
+						issues = append(issues, headerIssue{i + 1, fmt.Sprintf("compile-error in %s is out of order after errors in another module (23.3)", errFile)})
+					}
 				}
 			}
-			hdr.errors = append(hdr.errors, expectedError{code: m[1], line: errLine, column: errCol})
+			hdr.errors = append(hdr.errors, expectedError{file: errFile, code: m[1], line: errLine, column: errCol})
 			if len(hdr.errors) > maxReportedErrors {
 				issues = append(issues, headerIssue{i + 1, fmt.Sprintf("at most %d compile-error lines allowed (17.3)", maxReportedErrors)})
 			}
@@ -334,25 +370,8 @@ func TestConformanceFormat(t *testing.T) {
 		if err != nil {
 			t.Fatalf("loading spec rules for %s: %v", root, err)
 		}
-		count := 0
-
-		err = filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				t.Errorf("%s: walk error: %v", displayPath(path), walkErr)
-				return nil
-			}
-			if d.IsDir() || filepath.Ext(d.Name()) != ".chi" {
-				return nil
-			}
-			count++
-			checkTestFile(t, root, path, specRules)
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walking %s: %v", displayPath(root), err)
-		}
-		if count == 0 {
-			t.Fatalf("no .chi test files found under %s", displayPath(root))
+		for _, msg := range checkSuiteFormat(root, specRules) {
+			t.Error(msg)
 		}
 	}
 }
@@ -361,49 +380,157 @@ func displayPath(path string) string {
 	return "tests/" + filepath.ToSlash(path)
 }
 
-func checkTestFile(t *testing.T, root, path string, specRules map[string]bool) {
-	t.Helper()
-
-	disp := displayPath(path)
-	rel, err := filepath.Rel(root, path)
+func checkSuiteFormat(root string, specRules map[string]bool) []string {
+	var errs []string
+	ver := filepath.Base(filepath.Clean(root))
+	allowMulti := versionSupportsMultiModule(ver)
+	sections, err := os.ReadDir(root)
 	if err != nil {
-		t.Errorf("%s:1: cannot compute relative path: %v", disp, err)
-		return
+		return []string{fmt.Sprintf("reading %s: %v", displayPath(root), err)}
 	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	sectionDir := ""
-	if len(parts) != 2 {
-		t.Errorf("%s:1: path must match tests/%s/<two-digit section>/<lower_case_words>.chi", disp, root)
-	} else {
-		sectionDir = parts[0]
-		if !sectionDirRe.MatchString(sectionDir) {
-			t.Errorf("%s:1: section directory %q must be two digits", disp, sectionDir)
+	count := 0
+	for _, sec := range sections {
+		secPath := filepath.Join(root, sec.Name())
+		if !sec.IsDir() {
+			if filepath.Ext(sec.Name()) == ".chi" {
+				errs = append(errs, fmt.Sprintf("%s:1: path must match tests/%s/<two-digit section>/<lower_case_words>.chi", displayPath(secPath), ver))
+			}
+			continue
 		}
-		if !testFileNameRe.MatchString(parts[1]) {
-			t.Errorf("%s:1: file name %q must be lower case words joined by '_'", disp, parts[1])
+		secName := sec.Name()
+		if !sectionDirRe.MatchString(secName) {
+			errs = append(errs, fmt.Sprintf("%s:1: section directory %q must be two digits", displayPath(secPath), secName))
+		}
+		entries, err := os.ReadDir(secPath)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("reading %s: %v", displayPath(secPath), err))
+			continue
+		}
+		for _, e := range entries {
+			entryPath := filepath.Join(secPath, e.Name())
+			isDir := e.IsDir()
+			if !isDir && e.Type()&os.ModeSymlink != 0 {
+				if info, statErr := os.Stat(entryPath); statErr == nil && info.IsDir() {
+					isDir = true
+				}
+			}
+			if !isDir {
+				if filepath.Ext(e.Name()) == ".chi" {
+					count++
+					errs = append(errs, checkSingleTestFile(ver, secName, entryPath, specRules)...)
+				}
+				continue
+			}
+			if !allowMulti {
+				errs = append(errs, fmt.Sprintf("%s:1: multi-module test directories are not allowed in %s", displayPath(entryPath), ver))
+				continue
+			}
+			if err := validateMultiModuleDir(entryPath); err != nil {
+				errs = append(errs, err.Error())
+				continue
+			}
+			count++
+			errs = append(errs, checkMultiModuleTestDir(ver, secName, entryPath, specRules)...)
 		}
 	}
+	if count == 0 && len(errs) == 0 {
+		errs = append(errs, fmt.Sprintf("no .chi test files found under %s", displayPath(root)))
+	}
+	return errs
+}
 
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Errorf("%s:1: read error: %v", disp, err)
-		return
-	}
-	hdr, issues := parseTestHeader(raw)
-	for _, iss := range issues {
-		t.Errorf("%s:%d: %s", disp, iss.line, iss.msg)
-	}
+func checkHeaderAgainstSpec(disp, ver, sectionDir string, hdr testHeader, specRules map[string]bool) []string {
+	var errs []string
 	for _, rule := range hdr.rules {
 		if !specRules[rule] {
-			t.Errorf("%s:1: rule %s has no heading in spec/%s/", disp, rule, root)
+			errs = append(errs, fmt.Sprintf("%s:1: rule %s has no heading in spec/%s/", disp, rule, ver))
 		}
 	}
 	if hdr.mainSection > 0 && sectionDirRe.MatchString(sectionDir) {
 		wantDir := fmt.Sprintf("%02d", hdr.mainSection)
 		if sectionDir != wantDir {
-			t.Errorf("%s:1: section directory %q does not match main rule section %q", disp, sectionDir, wantDir)
+			errs = append(errs, fmt.Sprintf("%s:1: section directory %q does not match main rule section %q", disp, sectionDir, wantDir))
 		}
 	}
+	return errs
+}
+
+func checkSingleTestFile(ver, sectionDir, path string, specRules map[string]bool) []string {
+	var errs []string
+	disp := displayPath(path)
+	if !testFileNameRe.MatchString(filepath.Base(path)) {
+		errs = append(errs, fmt.Sprintf("%s:1: file name %q must be lower case words joined by '_'", disp, filepath.Base(path)))
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return append(errs, fmt.Sprintf("%s:1: read error: %v", disp, err))
+	}
+	hdr, issues := parseTestHeader(raw)
+	for _, iss := range issues {
+		errs = append(errs, fmt.Sprintf("%s:%d: %s", disp, iss.line, iss.msg))
+	}
+	if hdr.file != "" {
+		errs = append(errs, fmt.Sprintf("%s:2: single-file test must not name another module %q in expect header (15.2)", disp, hdr.file))
+	} else {
+		for idx, er := range hdr.errors {
+			if er.file != "" {
+				errs = append(errs, fmt.Sprintf("%s:%d: single-file test must not name another module %q in expect header (15.2)", disp, idx+2, er.file))
+			}
+		}
+	}
+	errs = append(errs, checkHeaderAgainstSpec(disp, ver, sectionDir, hdr, specRules)...)
+	return errs
+}
+
+func checkMultiModuleTestDir(ver, sectionDir, dir string, specRules map[string]bool) []string {
+	var errs []string
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return []string{fmt.Sprintf("reading %s: %v", displayPath(dir), err)}
+	}
+	existing := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		existing[e.Name()] = true
+	}
+
+	mainPath := filepath.Join(dir, "main.chi")
+	mainDisp := displayPath(mainPath)
+	raw, err := os.ReadFile(mainPath)
+	if err != nil {
+		return []string{fmt.Sprintf("%s:1: read error: %v", mainDisp, err)}
+	}
+	hdr, issues := parseTestHeader(raw)
+	for _, iss := range issues {
+		errs = append(errs, fmt.Sprintf("%s:%d: %s", mainDisp, iss.line, iss.msg))
+	}
+	errs = append(errs, checkHeaderAgainstSpec(mainDisp, ver, sectionDir, hdr, specRules)...)
+
+	if hdr.kind == expectStop && hdr.file != "" && !existing[hdr.file] {
+		errs = append(errs, fmt.Sprintf("%s:2: expected module file %q does not exist in %s (15.2, 23.2)", mainDisp, hdr.file, displayPath(dir)))
+	}
+	for idx, er := range hdr.errors {
+		if er.file != "" && !existing[er.file] {
+			errs = append(errs, fmt.Sprintf("%s:%d: expected module file %q does not exist in %s (15.2, 23.2)", mainDisp, idx+2, er.file, displayPath(dir)))
+		}
+	}
+
+	for _, e := range entries {
+		name := e.Name()
+		if name == "main.chi" || filepath.Ext(name) != ".chi" {
+			continue
+		}
+		modPath := filepath.Join(dir, name)
+		modDisp := displayPath(modPath)
+		modRaw, err := os.ReadFile(modPath)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s:1: read error: %v", modDisp, err))
+			continue
+		}
+		for _, iss := range checkModuleHasNoHeader(modRaw) {
+			errs = append(errs, fmt.Sprintf("%s:%d: %s", modDisp, iss.line, iss.msg))
+		}
+	}
+	return errs
 }
 
 func TestSpecRulesLookup(t *testing.T) {

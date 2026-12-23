@@ -477,7 +477,7 @@ var helpNotDueEntries = map[string]bool{
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
-	return fmt.Sprintf("%s:%d:%d", relPath, want.line, want.column)
+	return fmt.Sprintf("%s:%d:%d", diagFilePath(relPath, want.file), want.line, want.column)
 }
 
 func checkHelpDuePathsExist(paths map[string]bool) error {
@@ -917,7 +917,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		}
 		errs := hdr.errors
 		if len(errs) == 0 && hdr.code != "" {
-			errs = []expectedError{{code: hdr.code, line: hdr.line, column: hdr.column}}
+			errs = []expectedError{{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column}}
 		}
 		multi := len(errs) > 1
 		rel := versionRelativePath(relPath)
@@ -961,7 +961,14 @@ func TestHelpClassificationComplete(t *testing.T) {
 			case !multi && helpNotDueEntries[rel]:
 				usedNotDue[rel] = true
 			}
-			if classifyHelp(relPath, raw, want, multi) == helpUnclassified {
+			diagSrc := raw
+			if want.file != "" {
+				diagSrc, err = os.ReadFile(filepath.FromSlash(diagFilePath(relPath, want.file)))
+				if err != nil {
+					t.Fatalf("reading %s: %v", diagFilePath(relPath, want.file), err)
+				}
+			}
+			if classifyHelp(relPath, diagSrc, want, multi) == helpUnclassified {
 				unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, want.code))
 			}
 		}

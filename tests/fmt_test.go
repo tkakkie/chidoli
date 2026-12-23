@@ -58,7 +58,10 @@ func nonCanonicalEntryExists(path string) bool {
 
 const maxIdentLimit = 255 // 12.6 identifier length limit
 
-var e9001GlobalLetRe = regexp.MustCompile(`^let ([A-Za-z_]\w*)`)
+var (
+	e9001GlobalLetRe = regexp.MustCompile(`^let ([A-Za-z_]\w*)`)
+	e9001ImportRe    = regexp.MustCompile(`^import ([A-Za-z_]\w*)`)
+)
 
 func anchorLine(src []byte, line, col int) (string, error) {
 	if line < 1 || col < 1 {
@@ -182,27 +185,92 @@ func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
 	return m != nil && len(m[1]) <= maxIdentLimit, nil
 }
 
-func isPhase1To3Error(src []byte, hdr testHeader) (bool, error) {
-	if hdr.kind != expectCompileError {
+// isPhase3ModuleLimitE9001 reports whether the E9001 error at 1-based (line, col)
+// in src is the 1,024-module limit of 23.3, which fmt does not check (23.14):
+// an import declaration anchored at its module name, within the identifier limit.
+func isPhase3ModuleLimitE9001(src []byte, line, col int) (bool, error) {
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	if col != 8 {
 		return false, nil
 	}
-	switch {
-	case strings.HasPrefix(hdr.code, "E1"), strings.HasPrefix(hdr.code, "E2"):
-		return true, nil
-	case hdr.code == "E5008":
-		isPhase5, err := isPhase5E5008(src, hdr.line, hdr.column)
-		if err != nil {
-			return false, err
-		}
-		return !isPhase5, nil
-	case hdr.code == "E9001":
-		isGlobalConst, err := isPhase4GlobalConstE9001(src, hdr.line, hdr.column)
-		if err != nil {
-			return false, err
-		}
-		return !isGlobalConst, nil
-	default:
+	m := e9001ImportRe.FindStringSubmatch(text)
+	return m != nil && len(m[1]) <= maxIdentLimit, nil
+}
+
+// isPhase7ColumnLimitE9001 reports whether the E9001 error at 1-based (line, col)
+// in src is the phase 7 column limit of 12.6, anchored at the word "soa".
+func isPhase7ColumnLimitE9001(src []byte, line, col int) (bool, error) {
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	rest := text[col-1:]
+	if !strings.HasPrefix(rest, "soa") {
 		return false, nil
+	}
+	return len(rest) == 3 || !isWordByte(rest[3]), nil
+}
+
+func isPhase1To3Error(src []byte, hdr testHeader) (bool, error) {
+	_, ok, err := isPhase1To3ErrorForFile(src, "", false, hdr)
+	return ok, err
+}
+
+// isPhase1To3ErrorForFile reports whether the file fileName (with source src)
+// has an expected phase 1-3 error on its own when formatted by `chidoli fmt`
+// (15.5, 15.7, 23.14). Neither an error in another module nor a 23.3 limit
+// across modules is expected.
+func isPhase1To3ErrorForFile(src []byte, fileName string, isMulti bool, hdr testHeader) (expectedError, bool, error) {
+	if hdr.kind != expectCompileError {
+		return expectedError{}, false, nil
+	}
+	first := expectedError{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column}
+	if len(hdr.errors) > 0 {
+		first = hdr.errors[0]
+	}
+	if isMulti {
+		if fileName == "main.chi" {
+			if first.file != "" {
+				return expectedError{}, false, nil
+			}
+		} else if first.file != fileName {
+			return expectedError{}, false, nil
+		}
+	}
+	switch {
+	case strings.HasPrefix(first.code, "E1"), strings.HasPrefix(first.code, "E2"):
+		return first, true, nil
+	case first.code == "E5008":
+		isPhase5, err := isPhase5E5008(src, first.line, first.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		return first, !isPhase5, nil
+	case first.code == "E9001":
+		isGlobalConst, err := isPhase4GlobalConstE9001(src, first.line, first.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		if isGlobalConst {
+			return expectedError{}, false, nil
+		}
+		isModLimit, err := isPhase3ModuleLimitE9001(src, first.line, first.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		if isModLimit {
+			return expectedError{}, false, nil
+		}
+		isColLimit, err := isPhase7ColumnLimitE9001(src, first.line, first.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		return first, !isColLimit, nil
+	default:
+		return expectedError{}, false, nil
 	}
 }
 
@@ -613,7 +681,13 @@ func TestFmtConformanceCorpus(t *testing.T) {
 		}
 		testSet := make(map[string]bool, len(allVersionTests))
 		for _, p := range allVersionTests {
-			testSet[versionRelativePath(p)] = true
+			files, err := testModuleFiles(p)
+			if err != nil {
+				t.Fatalf("listing module files of %s: %v", p, err)
+			}
+			for _, f := range files {
+				testSet[versionRelativePath(f)] = true
+			}
 		}
 
 		nonCanonical := make(map[string]int, len(nonCanonicalConformanceTests))
@@ -642,47 +716,81 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			if len(issues) > 0 {
 				t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 			}
+			files, err := testModuleFiles(relPath)
+			if err != nil {
+				t.Fatalf("listing module files of %s: %v", relPath, err)
+			}
 
-			t.Run(relPath, func(t *testing.T) {
-				t.Parallel()
-				baseName := filepath.Base(relPath)
-
-				phase1To3, err := isPhase1To3Error(raw, hdr)
-				if err != nil {
-					t.Fatalf("%s: %v", relPath, err)
-				}
-				if phase1To3 {
-					for _, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
-						dir := t.TempDir()
-						p := filepath.Join(dir, baseName)
-						if err := os.WriteFile(p, raw, 0o644); err != nil {
-							t.Fatalf("writing %s: %v", p, err)
-						}
-						res := runner.execCmd(dir, runner.bin, args...)
-						failListed(t, listed, checkFmtCompileError(runner, res, strings.Join(args, " "), baseName, relPath, hdr))
-						got, err := os.ReadFile(p)
-						if err != nil || !bytes.Equal(got, raw) {
-							t.Fatalf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
-						}
+			for _, fileRelPath := range files {
+				fileRelPath := fileRelPath
+				fileRaw := raw
+				if fileRelPath != relPath {
+					fileRaw, err = os.ReadFile(fileRelPath)
+					if err != nil {
+						t.Fatalf("reading %s: %v", fileRelPath, err)
 					}
-					return
 				}
-
-				dir := t.TempDir()
-				p := filepath.Join(dir, baseName)
-				if err := os.WriteFile(p, raw, 0o644); err != nil {
-					t.Fatalf("writing %s: %v", p, err)
-				}
-				res := runner.execCmd(dir, runner.bin, "fmt", "--check", baseName)
-				if line, bad := nonCanonical[versionRelativePath(relPath)]; bad {
-					failListed(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
-					failListed(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
-				} else {
-					failListed(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
-				}
-			})
+				t.Run(fileRelPath, func(t *testing.T) {
+					t.Parallel()
+					failListed(t, listed, runFmtCorpusFile(runner, t.TempDir(), relPath, fileRelPath, fileRaw, hdr, nonCanonical[versionRelativePath(fileRelPath)]))
+				})
+			}
 		}
 	}
+}
+
+// runFmtCorpusFile runs `chidoli fmt` / `chidoli fmt --check` on one file of a
+// conformance test by itself (15.5, 15.7, 23.14), without copying any other
+// module into the working directory.
+func runFmtCorpusFile(runner testRunner, workDir, testRelPath, fileRelPath string, fileRaw []byte, hdr testHeader, nonCanonicalLine int) error {
+	baseName := filepath.Base(fileRelPath)
+	isMulti := isMultiModuleTest(testRelPath)
+	wantErr, phase1To3, err := isPhase1To3ErrorForFile(fileRaw, baseName, isMulti, hdr)
+	if err != nil {
+		return fmt.Errorf("%s: %w", fileRelPath, err)
+	}
+	if phase1To3 {
+		fileHdr := testHeader{
+			kind:   expectCompileError,
+			file:   wantErr.file,
+			code:   wantErr.code,
+			line:   wantErr.line,
+			column: wantErr.column,
+			errors: []expectedError{wantErr},
+		}
+		for idx, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
+			dir := filepath.Join(workDir, fmt.Sprintf("run_%d", idx))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+			p := filepath.Join(dir, baseName)
+			if err := os.WriteFile(p, fileRaw, 0o644); err != nil {
+				return fmt.Errorf("writing %s: %w", p, err)
+			}
+			res := runner.execCmd(dir, runner.bin, args...)
+			if err := checkFmtCompileError(runner, res, strings.Join(args, " "), baseName, testRelPath, fileHdr); err != nil {
+				return err
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, fileRaw) {
+				return fmt.Errorf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
+			}
+		}
+		return nil
+	}
+
+	p := filepath.Join(workDir, baseName)
+	if err := os.WriteFile(p, fileRaw, 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", p, err)
+	}
+	res := runner.execCmd(workDir, runner.bin, "fmt", "--check", baseName)
+	if nonCanonicalLine > 0 {
+		if err := runner.checkExecOK(res, 1, "fmt --check", nil); err != nil {
+			return err
+		}
+		return checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, nonCanonicalLine))
+	}
+	return checkCleanSuccess(runner, res, "fmt --check")
 }
 
 func TestFmtCLI(t *testing.T) {
