@@ -134,8 +134,8 @@ nothing: that type is named where `saved` is declared.
 Limits are checked where they are settled:
 
 - A type is checked for 5.6 at the place that writes it or gives it, as it is there: with what follows from the values at that place (24.4, 24.5), but before types are put into the generic
-  declaration around it. A call of a generic function gives the types of its parameters and its result, with the settled types in them. With a type, each type that stands anywhere in its brackets is checked too, each
-  on its own; the types of its fields and payloads are not, they only count for its size and depth.
+  declaration around it. A call of a generic function gives the types of its parameters and its result, with the settled types in them. With a type, each type that stands in it, at any depth, is checked too, each on its
+  own: every type argument, also of the built-in types of 3.15, and every element type of an array, a slice or a column type, whatever the length. The types of its fields and payloads do not stand in it; they only count for its size and depth.
 - One in which no type parameter stands is checked there as always, in phase 4 or 5, inside a generic declaration too, whether that has uses or not. The error E4012 for a type that a call gives, whatever its kind, is at the
   name of the function, once for the call; for a generic struct or union, at its name in the type, the literal or the `case_value`, also when it is too large or too deep only because a field or payload already is with these type arguments.
 - One in which a type parameter stands there is checked for each use of the declaration around it, in phase 7 (13.3), with the type arguments put in, and an error E4012 is reported at the origin. So is a generic struct or
@@ -151,7 +151,7 @@ Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then t
 Accepted: a generic function that nothing calls, with any body that 24.3 accepts. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
 `return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`), also in a generic function that nothing calls, since `[2][9000000]u8` has no type parameter in it.
 Accepted in such a function, and rejected outside generic declarations (E4012 at `hide`, in phase 7): `hide(big)`, with `fn hide[T](v: ref T)` whose body is `let two = pair(v)`; the `[2]T` there is checked only for the uses of `hide`.
-With `fn both[A, B](a: ref A, b: ref B) -> Option[Result[[2]A, B]]`, `both(big, v)` with a `v` of the type parameter `T` is E4012 at `both` in such a function too: `T` stands in the result, but not in its `[2][9000000]u8`.
+With `fn both[A, B](a: ref A, b: ref B) -> Option[Result[[2]A, B]]`, `both(big, v)` with a `v` of the type parameter `T` is E4012 at `both` in such a function too: `T` stands in the result, but not in its `[2][9000000]u8`. A result `[0][2]A` is E4012 there as well.
 
 **24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Let `A` be a type parameter of the generic declaration `D`, and `B` one of the generic declaration `E`, which may be `D` too. There is an arrow from `A` to `B` if a place in `D` names `E` (24.6) with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
 `A` alone. If a circle of arrows has one that grows, that is error **E4033**: at the name, in its declaration, of the first
