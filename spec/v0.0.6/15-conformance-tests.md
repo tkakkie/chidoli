@@ -189,6 +189,10 @@ is accepted ("success" tests catch rules that are too strict).
   every kind of declaration; pairs in every position of the grammar (types, calls, literals, cases, patterns, constants, array
   lengths, `defer`, targets and `mut` arguments); each kind of type in each place of 23.6; circles of one, two and more modules;
   a stop in another module; a record of a program of several files, after a change to each; the outputs of 23.14 that are refused.
+- Generic declarations (24): every kind of use of a value whose type is a type parameter, with its error; the same body for types
+  with and without arrays; each step of 24.4 with several arguments, open and not, in each order; literals and cases with and without an
+  expected type; uses through several modules; limits that only one use exceeds; chains that grow through functions, types and both; the
+  lists of `check` with no use, one and several.
 
 For 15.7, `fmt` runs on each file of such a test by itself, and only an error of phases 1 to 3 that this file has alone is expected:
 neither one in another module nor one of the totals and limits of 23.3.

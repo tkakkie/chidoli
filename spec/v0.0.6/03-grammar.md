@@ -10,14 +10,15 @@ import_decl  = "import" ident ;            (* section 23 *)
 top_decl     = fn_decl | struct_decl | union_decl | distinct_decl
              | extern_decl | let_decl ;
 
-fn_decl      = "fn" ident "(" [ param { "," param } [ "," ] ] ")"
+fn_decl      = "fn" ident [ type_params ] "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;
+type_params  = "[" ident { "," ident } "]" ;    (* section 24 *)
 param        = ident ":" [ "ref" | "mut" ] type ;
 
-struct_decl  = "struct" ident "{" { field NL } "}" ;
+struct_decl  = "struct" ident [ type_params ] "{" { field NL } "}" ;
 field        = ident ":" type ;
 
-union_decl   = "union" ident "{" { case NL } "}" ;
+union_decl   = "union" ident [ type_params ] "{" { case NL } "}" ;
 case         = ident [ "(" type ")" ] ;
 
 distinct_decl = "type" ident "=" "distinct" type ;
@@ -28,8 +29,9 @@ extern_decl  = "extern" string_lit "fn" ident
 extern_param = ident ":" type ;
 
 qual         = ident "." ;                 (* 3.23 *)
-type         = [ qual ] ident | array_type | slice_type | soa_type | list_type
+type         = [ qual ] ident [ type_args ] | array_type | slice_type | soa_type | list_type
              | option_type | result_type | pool_type | handle_type ;
+type_args    = "[" type { "," type } "]" ;      (* 3.15 *)
 array_type   = "[" expr "]" type ;
 slice_type   = "[" "]" type ;
 soa_type     = "soa" ( array_type | slice_type ) ;    (* 3.22 *)
@@ -376,8 +378,8 @@ a list, `Option[T]` an option, `Result[T, E]` a result, `Pool[T]` a pool and
 `Handle[T]` a handle. Where the grammar reads a `type`, the identifiers
 `List`, `Option`, `Pool` and `Handle` are always
 followed by `[`, one type and `]`, and `Result` by `[`, two types with a `,`
-between them and `]`. Any other identifier is the whole type,
-so a `[` after it is E2001 (3.1). There is no `,` before the `]`. The length in `[N]T` is an ordinary
+between them and `]`. Any other identifier may be followed by `[`, one or more types with a `,` between them, and `]`: the type
+arguments of a generic struct or union (24.2). There is no `,` before the `]`. The length in `[N]T` is an ordinary
 expression: `[sizes[0]]i32` matches the grammar. The grammar lets
 these types stand wherever a type can; where each may be used is in
 section 5.
@@ -387,8 +389,8 @@ Accepted: `fn total(scores: ref []i32) -> i32 {`,
 `fn plan(bodies: ref Pool[Body], target: Handle[Body]) {`.
 Rejected: `fn f(near: mut List) {` (E2001 at `)`),
 `fn f(bodies: mut Pool) {` (E2001 at `)`),
-`fn f(near: mut List<i64>) {` (E2001 at `<`), `fn f(p: Player[i32]) {` (E2001
-at `[`), `fn f() -> Result[i32] {` (E2001 at `]`).
+`fn f(near: mut List<i64>) {` (E2001 at `<`), `fn f(p: Pair[]) {` (E2001
+at `]`), `fn f() -> Result[i32] {` (E2001 at `]`).
 
 **3.16** `arena` is a statement: a name, the capacity in bytes in parentheses,
 and a block. It has no value and cannot stand outside a function.
@@ -493,8 +495,8 @@ followed by `.`, and only at the start of a `type`, a `pattern`, or an operand; 
 before everything else, so a file alone settles how it is read. An `import` and its name stand on one line; a name on a later line is
 error **E2006**, at the name.
 
-A type with a `qual` is that and one identifier: the forms with brackets (3.15) are read only where no `qual` stands before their name. So
-`score.List` is a name of `score`, and in `score.List[i32]` the `[` is E2001.
+`List`, `Option`, `Result`, `Pool` and `Handle` have their own forms (3.15) only where no `qual` stands before them. So
+`score.List` and `score.List[i32]` both name a declaration `List` of `score`, which cannot exist (E3001).
 
 Where 3.7 and 3.14 speak of the identifier at the start of a target, a `qual` may stand before it. Every other rule about targets
 holds unchanged: a global constant of another module is a root that cannot be changed, as one of this file is.

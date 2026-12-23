@@ -134,13 +134,13 @@ with a field of type `S1000` (at its name), `[1]S1000` (at the `[`), and `let a 
 parameter of type `ref []S1000` is accepted.
 
 **5.7** Explicit-copy types. A value type (5.9) is an **explicit-copy type** if it is an
-array type, a struct with a field of an explicit-copy type, or a union, `Option`
+array type, a type parameter (24.2), a struct with a field of an explicit-copy type, or a union, `Option`
 or `Result` if the payload of any of its cases has one. The type alone decides, not
 the case that a value has. A handle type is never one, whatever its `T`, and no
 other type is one. Copying rules
 are in section 9.
 
-**5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types; 23.9), have the same name
+**5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types; 23.9) with the same type arguments (24.2), have the same name
 (primitives, `str` and `Arena`), are both arrays with the same length and the same element
 type, are both slices, both lists, both pools or both handles with the same element type, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
