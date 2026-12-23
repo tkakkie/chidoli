@@ -167,7 +167,7 @@ Accepted, with `struct Mixed[A, B]` that has the fields `data: [2]A` and `other:
 With `struct Two[A, B]` that has only a field `n: u8`, and functions `f1[T](v: ref T)`, `f2[T](v: ref T)` and so on, each with the body `let next: Two[T, T] = Two{n: 0}` and a call of the following one with `next`, the last one with an empty body:
 `f1(b)` with `b: u8` is accepted with eight of them, and with ten it is E9001 at that `f1`, since a use then has more than 4,096 bytes.
 With the same `Two` and `fn both[T](v: ref T) -> Two[T, T]`, whose head has 18 tokens, a function `fn chain[T](a0: ref T)` that has no uses, with the body `let a1 = both(a0)`, `let a2 = both(a1)` and so on: accepted with 55,555 such lines (999,990 tokens), and with one more it is E9001 at the `both` of the last one, in phase 5. In a function
-after that one, `let y: i32 = both(b)` with `b: u8` has no E4001 then.
+after this `chain`, `let y: i32 = both(b)` with `b: u8` has no E4001 then.
 Rejected, with `union S0[T]` that has the cases `A(S1[[1]T])` and `B(S1[[0]T])`, `S1` with the same cases of `S2`, and so on to `S39`, and `struct S40[T]` that has only a field `n: u8`: `struct Un[T]`, which nothing uses, with the field `h: Handle[S0[u8]]` (E9001 at that `S0`).
 Accepted, with `struct Box[T]` that has only a field `h: Handle[[2]T]`: the same `Un[T]` with the field `b: Handle[Box[[9000000]u8]]`. In a struct that is not generic, it is E4012 at `Box`, in phase 7.
 
