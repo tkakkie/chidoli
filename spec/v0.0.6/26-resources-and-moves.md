@@ -177,7 +177,7 @@ is at the first token of the argument, a `move` or `mut` included. In 13.4, E201
 | Trigger | Code | Help |
 | --- | --- | --- |
 | No `move`, or a `mut`, before an argument for a `move` parameter | E4021 | The function takes this over. Write `move x`. |
-| `move` before an argument that does not take it | E4021 | The function does not take this over. Write it without `move`. |
+| `move` before an argument that does not take it | E4021 | The function does not take this over. Write `x`, or `mut x` for a `mut` parameter. |
 | `move` in a place that 26.2 does not name | E2010 | `move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`. |
 | E5014 | E5014 | End it on this path too, or write `defer` with the call that ends it after the declaration. |
 | E5015 | E5015 | End it on every path, or on none. |

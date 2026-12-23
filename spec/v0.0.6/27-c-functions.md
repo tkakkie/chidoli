@@ -176,7 +176,7 @@ void font_close(struct Font *font);
 #endif
 ```
 
-**27.7** Codes and help texts, beside 13.4 and 13.5:
+**27.7** Codes and help texts, beside 13.4 and 13.5. A row of the second table goes before those of 13.5.
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -186,5 +186,5 @@ void font_close(struct Font *font);
 | --- | --- | --- |
 | A resource `R` alone as the result of an external function | E4020 | Opening can fail: write `Option[R]`. A null pointer of C is `None`. |
 | `bool`, a union, `Option` or a handle in a `mut` parameter of an external function | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
-| A list, a map, a pool or an arena in an external function, with any mode or none | E4020 | C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`. |
+| A list, a map, a pool or an arena in an external function, as a parameter with any mode or none, or as the result | E4020 | C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`. |
 | A struct without a mode | E4020 | Pass it with `ref`: C gets a pointer. |

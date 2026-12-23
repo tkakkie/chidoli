@@ -35,7 +35,7 @@ rooted in a `var` local or a `mut` parameter. A place of a view type, of type
 `Arena`, of a managed type or of a resource type (26.3) is never assigned, only the elements of a slice, list,
 pool (`b.rows[i]`) or map (`m.values[i]`) and the fields of a pool struct whose type is not a pool are; an element of a
 `str` never changes, so it is neither assigned nor passed as `mut` (6.20). Every
-other assignment is error **E5003** (see 8.3), except that a target, and so a `mut` argument (6.20), that is only a name in the wrong role (4.6), such as that of a function, a type or a module, is E3005 alone;
+other assignment is error **E5003** (see 8.3), except that a target, or a `mut` argument for a `mut` parameter (6.20), that is only a name in the wrong role (4.6), such as that of a function, a type or a module, is E3005 instead;
 the expected type of its `e` is then unknown (13.3), also for `op=`.
 In `place = e`, `e` must have the place's type (**E4001**). In `place op= e`
 other than `<<=` and `>>=`, `place` and `e` are a pair (6.2), so a type
