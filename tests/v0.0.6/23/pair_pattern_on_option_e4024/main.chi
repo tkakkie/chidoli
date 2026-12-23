@@ -1,0 +1,10 @@
+// rule: 23.4, 23.12, 7.10
+// expect: compile-error E4024 line 8 column 9
+import a
+
+fn main() {
+    let o: Option[i64] = None
+    match o {
+        a.Shape.Nothing {}
+    }
+}

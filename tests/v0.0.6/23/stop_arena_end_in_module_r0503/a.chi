@@ -1,0 +1,12 @@
+fn extra(mem: mut Arena) {
+    let b: []u8 = alloc_zeroed(mut mem, 1)
+    print(b.len)
+}
+
+pub fn run_arena() {
+    arena mem(8) {
+        let a: []i64 = alloc_zeroed(mut mem, 1)
+        defer extra(mut mem)
+        print(a.len)
+    }
+}

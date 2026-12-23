@@ -1,0 +1,15 @@
+pub struct Holder[T] {
+    val: T
+}
+
+fn tag() -> i64 {
+    return 10
+}
+
+pub fn wrap[T](v: T) -> Holder[T] {
+    return Holder{val: copy(v)}
+}
+
+pub fn read_tag[T](v: ref T) -> i64 {
+    return tag()
+}

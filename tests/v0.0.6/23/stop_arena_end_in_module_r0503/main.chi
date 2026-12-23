@@ -1,0 +1,10 @@
+// rule: 23.12, 23.15, 7.9, 7.12, 11.2
+// expect: stop R0503 a.chi line 2 column 19
+// stdout:
+// 1
+// end
+import a
+
+fn main() {
+    a.run_arena()
+}

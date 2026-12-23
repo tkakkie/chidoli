@@ -1,0 +1,7 @@
+import b
+
+pub fn outer() {
+    let buf: [2097152]i64 = zeroed()
+    b.inner()
+    print(buf[0])
+}

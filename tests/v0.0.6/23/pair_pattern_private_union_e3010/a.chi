@@ -1,0 +1,7 @@
+pub union PubShape {
+    Empty
+}
+
+union PrivShape {
+    Empty
+}

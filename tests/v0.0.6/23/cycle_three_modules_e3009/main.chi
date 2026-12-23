@@ -1,0 +1,6 @@
+// rule: 23.7, 23.3, 23.12
+// expect: compile-error E3009 a.chi line 1 column 8
+import a
+import b
+
+fn main() {}
