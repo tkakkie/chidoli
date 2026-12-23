@@ -145,7 +145,7 @@ are in section 9.
 type, are both slices, both lists, both pools or both handles with the same element type, are both maps with the same key and value types, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
 
-**5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, type parameters (24.2), `Option[T]`, `Result[T, E]` and `Handle[T]` are **value
+**5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, type parameters (24.2), `Handle[T]`, and `Option[T]` and `Result[T, E]` with value types in the brackets, are **value
 types**. Slices, lists, maps and `str` are **view types**: a value of one refers to
 elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
 a call, in an array (6.20).
@@ -166,7 +166,7 @@ they are never copied, assigned or returned. Each pool lives as long as the
 arena it was taken from (10.10), so a pool struct, whose pools may come from
 several arenas, cannot outlive any of them.
 
-**Resource types** are `resource` declarations and `Option` and `Result` of them (26.1). They are none of the kinds above, and never copied.
+**Resource types** are `resource` declarations and `Option` and `Result` of them (26.1). They are none of the kinds above and never copied, and settle no type parameter (24.4).
 
 `Arena` is none of these kinds: a value of it exists only as the name of an `arena`
 statement (7.9) and is passed on as `mut`.
@@ -269,7 +269,7 @@ not an `Option` is E4001 at `o`; this is no wrong shape, because it needs the ty
 of `o`. `Some`, `Ok` and `Err` take one argument and `ok_or` two (**E4007**).
 `None` is a value and not a call.
 
-A type in the brackets is always a value type (or a resource, 26.3), also when nothing writes it: if the type of `x` in
+A type in the brackets is always a value type (or `T` a resource, 26.3), also when nothing writes it: if the type of `x` in
 `Some(x)` or of `e` in `ok_or(o, e)`, typed without an expected type, is another
 one, that is error **E4020** at `Some` or `ok_or`. A place of such a type has no E6003 (9.6) then, as in 6.16. So no slice, list or string gets into an
 `Option` or a `Result`.

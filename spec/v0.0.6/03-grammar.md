@@ -435,7 +435,7 @@ Rejected: `Circle(f32),` as a case (E2006 at the `,`), `Box(f32, f32)` as a case
 (E2001 at the `,`), and `type Meters = distinct f32` in a function (E2001 at
 `type`).
 
-**3.18** `match` is a statement: an expression and a body with arms. An arm is
+**3.18** `match` is a statement: an expression, or `move` and a variable (26.2), and a body with arms. An arm is
 a pattern and a block. A pattern has the shape of the value it matches: a name
 with or without the name of its union before it, and a new name in parentheses
 for the payload. Nothing else stands in a pattern, so a pattern inside another

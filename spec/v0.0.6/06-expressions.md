@@ -424,7 +424,7 @@ fn main() {
 function has parameters (**E4007**; then no argument is checked against a
 parameter, 13.3), and each argument must have the
 parameter's type (**E4001**). An argument for a parameter without a mode is
-copied into it (9.1, 9.3); 6.20 covers the others. The call's type is the function's result type; a function with no
+copied into it (9.1, 9.3); 6.20 and 26.2 cover the others. The call's type is the function's result type; a function with no
 result type can only be called as a statement (7.4).
 
 With `fn scale(x: f32, k: f32) -> f32`: accepted, `let y = scale(1.0, 2.0)`;
@@ -436,7 +436,7 @@ otherwise error **E4021**, also for built-ins (10.1) and conversions. An
 argument with E4021 has an unknown expected type (13.3) and is not checked for
 E5003, nor for the E5008 of a `.len` or a swizzle (3.14, 22.6).
 
-A parameter with a mode is a **borrow**: no element or field is copied (21.4).
+A parameter with `ref` or `mut` is a **borrow**: no element or field is copied (21.4).
 
 - **`mut`**: the parameter is another name for the argument's place until the
   call returns, so every write to it changes that place. The place must be

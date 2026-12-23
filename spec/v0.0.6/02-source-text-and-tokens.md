@@ -59,7 +59,7 @@ Accepted: `let nil_count = 0`, `struct Module`.
 Rejected: `while x > 0 {` (E1004), `const size = 4` (E1004).
 
 **2.6** Predeclared names. These are not keywords, but cannot be used as the
-name of a function, struct, union, distinct type, global constant, module (23.4), parameter,
+name of a function, struct, union, distinct type, resource, global constant, module (23.4), parameter,
 local, loop variable, payload or arena (**E3002**). The names of fields and of
 the cases of a union are exempt (4.1):
 

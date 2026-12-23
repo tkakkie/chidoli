@@ -24,7 +24,7 @@ PascalCase capitalizes each word and lowers the rest. So `HTTPServer2` →
 `kind_of_x` (E3003) or `KindOfX` (E3004). A result that is not a valid name of the kind, or is a
 keyword, reserved or predeclared (2.4–2.6), gives no suggestion.
 
-**4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, global `let`s) and module names (23.4) are visible
+**4.2** Top-level declarations (functions, external functions, structs, unions, distinct types, resources, global `let`s) and module names (23.4) are visible
 in their whole file, regardless of order; how another file names the declarations is in 23.4. Two top-level declarations with the
 same name are error **E3002**; a use of such a name refers to the first of
 them in the file, for every check and for 6.10. A top-level declaration of
