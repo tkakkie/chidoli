@@ -1,0 +1,61 @@
+// rule: 25.3, 25.6
+// expect: run
+// stdout:
+// 10
+// 1000
+// 20
+// 10000
+// 10000
+// 0
+// -1
+// end
+fn get_or(m: ref Map[i32, i32], k: i32, fallback: i32) -> i32 {
+    match get(m, k) {
+        Some(v) {
+            return v
+        }
+        None {
+            return fallback
+        }
+    }
+}
+
+fn main() {
+    arena a(512) {
+        var m: Map[i32, i32] = alloc_map(mut a, 20)
+        for i in 0..20 {
+            let k = i32(i)
+            let old = put(mut m, k * 7, k * 10)
+        }
+        for i in 0..10 {
+            let k = i32(i * 2)
+            let gone = remove(mut m, k * 7)
+        }
+        print(m.keys.len)
+        var sum1: i32 = 0
+        for i in 0..20 {
+            let k = i32(i)
+            sum1 += get_or(m, k * 7, 0)
+        }
+        print(sum1)
+        for i in 0..10 {
+            let k = i32(i * 2)
+            let old = put(mut m, k * 7, k * 100)
+        }
+        print(m.keys.len)
+        var sum2: i32 = 0
+        for i in 0..20 {
+            let k = i32(i)
+            sum2 += get_or(m, k * 7, 0)
+        }
+        print(sum2)
+        var sum3: i32 = 0
+        for i in 0..m.values.len {
+            sum3 += m.values[i]
+        }
+        print(sum3)
+        clear(mut m)
+        print(m.keys.len)
+        print(get_or(m, 7, -1))
+    }
+}

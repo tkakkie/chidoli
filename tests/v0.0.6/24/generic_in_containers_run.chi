@@ -1,0 +1,84 @@
+// rule: 24.2, 24.5
+// expect: run
+// stdout:
+// 2
+// 20
+// 30
+// 40
+// 50
+// 6
+// 60
+// 70
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+union Tree[T] {
+    Leaf
+    Node(T)
+}
+
+fn main() {
+    let arr: [2]Pair[u8, i32] = [Pair{first: 1, second: 10}, Pair{first: 2, second: 20}]
+    print(arr[1].first)
+    print(arr[1].second)
+
+    arena a(1024) {
+        let sl: []Tree[i64] = alloc_filled(mut a, 2, Tree.Node(30))
+        match sl[0] {
+            Tree.Leaf {}
+            Tree.Node(v) {
+                print(v)
+            }
+        }
+
+        var lst: List[Tree[u8]] = alloc_list(mut a, 2)
+        append(mut lst, Tree.Leaf)
+        append(mut lst, Tree.Node(40))
+        match lst[1] {
+            Tree.Leaf {}
+            Tree.Node(v) {
+                print(v)
+            }
+        }
+
+        let opt: Option[Tree[i32]] = Some(Tree.Node(50))
+        match opt {
+            Some(t) {
+                match t {
+                    Tree.Leaf {}
+                    Tree.Node(v) {
+                        print(v)
+                    }
+                }
+            }
+            None {}
+        }
+
+        var pool: Pool[Pair[u8, i64]] = alloc_pool(mut a, 2)
+        let h = insert(mut pool, Pair{first: 6, second: 60})
+        match get(pool, h) {
+            Some(p) {
+                print(p.first)
+                print(p.second)
+            }
+            None {}
+        }
+
+        var mp: Map[u8, Tree[i32]] = alloc_map(mut a, 2)
+        let r = put(mut mp, 7, Tree.Node(70))
+        match get(mp, 7) {
+            Some(t) {
+                match t {
+                    Tree.Leaf {}
+                    Tree.Node(v) {
+                        print(v)
+                    }
+                }
+            }
+            None {}
+        }
+    }
+}
