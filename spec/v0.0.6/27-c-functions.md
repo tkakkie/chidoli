@@ -92,7 +92,7 @@ tag and the same fields: their names, types and order. So the C of the program h
   header has, so that a struct `S` of a module `chdu` does not meet a struct `S` of the main one. With `--replay` this holds too, but no `chdx_f` is declared (19.5), and the program may have a number for a resource (27.4).
 - **Arrays.** By 14.16, an array to which a pointer leads, or which lies in a struct or an array, is one of C at every depth, as in the header. So `mut [4]u32` is `uint32_t (*)[4]`, and the address in a `ref [][3]f32` is a `const float (*)[3]`.
 - **Functions.** `chdx_f` of 19.1 is declared with the types of the header. The function of 19.2 passes the addresses of the values themselves, with a `const` added for `ref`, and makes the `Option`. Nothing is copied or converted for the call.
-- **Memory.** The C of the program writes a value to an arena with the C type of the value, or as bytes that are zero or come from such a value, so what C reads there has the type that it expects (C11 6.5).
+- **Memory.** The C of the program writes a value to an arena with the C type of the value, by setting its bytes to 0 as `memset` does, or by copying the bytes of such a value, never those of an array of characters; so what C reads there has the type that it expects (C11 6.5).
 - **Names.** No tag or field of the header is a name that C11 reserves (27.6). In the C of the program, they stand only where no header but `<stdbool.h>` and `<stdint.h>` has been included, as in the header, so they do not meet the macros that a system adds
   to its headers either. In this part, a compiler may use, for a function or macro of another header that these rules name, such as `trunc`, `sqrtf`, `memset` or `offsetof`, the `__builtin_` one that does the same, or a function of the runtime, declared before this
   part and defined after the other headers. What 11.8 and 14.7 say of Chidoli functions does not change. The runtime includes no header that declares a tag that 27.6 can write, and not `<tgmath.h>`.
@@ -123,10 +123,10 @@ isfinite isgreater isgreaterequal isinf isless islessequal islessgreater isnan i
 setjmp short signbit signed sizeof static static_assert stderr stdin stdout struct switch thread_local true typedef typeof typeof_unqual union unix unsigned va_arg va_copy va_end va_start void volatile while xor xor_eq
 ```
 
-So has the tag of a struct or resource of the main module that is `BUFSIZ`, `EOF`, `I`, `INFINITY`, `NAN`, `NULL` or `WEOF`, or that begins with `E` and a digit or an upper-case letter, with `SIG` and an upper-case letter, or with `PRI` or `SCN` and `X` or a lower-case letter:
-macros of C11 have such names, but none has one like `m_Name`. The names of `<tgmath.h>`, such as `sin`, are left as they are.
+The tag of a struct or resource of the main module has `struct_` before it, as in `struct struct_NULL`, if its name is `BUFSIZ`, `EOF`, `I`, `INFINITY`, `NAN`, `NULL` or `WEOF`, or that begins with `E` and a digit or an upper-case letter, with `SIG` and an upper-case letter, or with `PRI` or `SCN` and `X` or a lower-case letter:
+macros of C11 have such names, or a later C can add them, but none has one like `m_Name`. No module is named `struct` (2.4). The names of `<tgmath.h>`, such as `sin`, are left as they are.
 
-No other name of a program ends with `_`, so all names stay different. A C file that includes this text, before other headers, and defines the functions has the types and the layout that the program expects.
+No other name of a program ends with `_`, so all names of fields and parameters stay different. A C file that includes this text, before other headers, and defines the functions has the types and the layout that the program expects.
 It may also declare the same itself, with the same tags and names (27.5). Where a header that it includes later defines the name of a field as a macro, as a system may do with `st_mtime` or `<tgmath.h>` with `sin`, it cannot use the field after that; choose another name then.
 
 A function has its own name in this text whatever it is (4.8). A C compiler refuses the text, with an error, if that is a name that C, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the

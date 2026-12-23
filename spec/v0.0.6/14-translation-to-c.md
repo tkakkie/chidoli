@@ -300,6 +300,6 @@ none of this. So the size of the C stays linear in the source, however many ways
 The examples of 7.10 to 7.12 apply to this translation.
 
 **14.16** Arrays inside values. A field, and an element of an array, slice, list, pool, map or column, that is a `[N]T` with N > 0 is a C array, `T[N]`. Elsewhere it is the struct of 14.3.
-A pointer to one is always `T (*)[N]`, for the struct the address of `e`, cast where the elements are to be `const`. So `var m: [3][4]f32` is a struct with `float e[3][4]`. A `[0]T` is its struct everywhere.
-Where these rules assign or copy such a C array, that struct is assigned instead, through its address cast to a pointer to the struct, which has the same size and alignment. C11 allows this access (6.5), also onto itself (6.5.16.1).
-The two forms alone never ask for another temporary.
+A pointer to one is always `T (*)[N]`, for the struct the address of `e`, cast where the elements are to be `const`. So `var m: [3][4]f32` is a struct with `float e[3][4]`. A `[0]T` is always its struct.
+Where these rules assign or copy such a C array, that struct is assigned instead, through its address cast to a pointer to the struct, of the same size and alignment. C11 allows it (6.5; elements are members, 6.2.5), also onto itself (6.5.16.1).
+The two forms alone ask for no other temporary.
