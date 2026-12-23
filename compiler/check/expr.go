@@ -104,6 +104,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		if c.constantContext() {
 			return c.forbidden(n.Question)
 		}
+		c.questions = append(c.questions, n)
 		if c.inDefer {
 			c.error(n.Question, "E5010", "cannot propagate from a deferred call", "")
 			return invalid()
@@ -116,7 +117,11 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 			c.error(n.Question, "E4027", "expected Option or Result before ?", "")
 			return invalid()
 		}
-		c.checkCopy(n.Value, value, nil)
+		if t.owns() && value.place() {
+			c.error(anchor(n.Value), "E6004", "cannot propagate a stored resource", "Write `match move x {`, or put the `?` directly after the call.")
+		} else {
+			c.checkCopy(n.Value, value, nil)
+		}
 		result := c.result
 		if result == nil || result != unknown && (result.kind != t.kind ||
 			t.kind == resultKind && c.matchTypes(t.errType, result.errType) == mismatch) {
@@ -149,6 +154,20 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		} else {
 			c.wrongName(n.Ref)
 			return invalid()
+		}
+		if n.Move.Line != 0 && result.known() {
+			if c.shortCircuit {
+				c.error(n.Move, "E5017", "move in a short-circuit operand", "")
+			}
+			c.transfer(n.Move, true)
+			if !result.typ.owns() {
+				c.error(n.Position(), "E4034", "move requires a resource", "")
+				return invalid()
+			}
+			if result.local != nil && result.local.indirect {
+				c.error(n.Position(), "E6005", "cannot move a borrowed resource", "A parameter with `ref` or `mut` is lent. Take it with `move`.")
+				return invalid()
+			}
 		}
 	case *ast.Literal:
 		switch n.Token.Kind {
@@ -234,7 +253,7 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 		switch a.kind {
 		case arrayKind, sliceKind, listKind, poolKind, handleKind, optionKind, resultKind, mapKind:
 			structural = true
-		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
+		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind:
 		default:
 			panic("unexpected type comparison")
 		}
@@ -314,7 +333,7 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 				result = undetermined
 			}
 		case sliceKind, listKind, poolKind, handleKind, optionKind:
-		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
+		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind:
 			if a == b {
 				return result
 			}
@@ -350,7 +369,7 @@ func (c *checker) useValue(node ast.Expr, want *checkedType) expression {
 }
 
 func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expression {
-	if e.known() && e.place() && want != unknown {
+	if e.known() && e.place() && want != unknown && !moving(node) {
 		switch c.copyClass(e.typ) {
 		case copyForbidden:
 			c.forbidCopy(node, e.typ)
@@ -367,6 +386,10 @@ func (c *checker) checkCopy(node ast.Expr, e expression, want *checkedType) expr
 }
 
 func (c *checker) forbidCopy(node ast.Expr, t *checkedType) {
+	if t.owns() {
+		c.error(anchor(node), "E6004", "cannot copy a resource", "Write `move x` to give it away.")
+		return
+	}
 	help := "It cannot be copied. Pass it to a function, with two indices for a part of it."
 	if t.kind == arenaKind {
 		help = "An arena cannot be copied. Pass it to a function with `mut`: `f(mut a)`."
@@ -391,6 +414,9 @@ const (
 )
 
 func (c *checker) copyClass(t *checkedType) copyKind {
+	if t.owns() {
+		return copyForbidden
+	}
 	if t.generic != nil && t.layoutError != "" {
 		return copyUnknown
 	}
@@ -413,7 +439,7 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 			return copyUnknown
 		}
 		return t.copyKind
-	case stringKind, sliceKind, listKind, arenaKind, poolKind, mapKind:
+	case resourceKind, stringKind, sliceKind, listKind, arenaKind, poolKind, mapKind:
 		return copyForbidden
 	case structKind:
 		if t.poolStruct {
@@ -591,7 +617,10 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 		return c.multiplySecond(op, n.Left, n.Right, a, multiplyWant(want), c.literalKind(n.Right) != nonLiteral, false)
 	case "and", "or":
 		t := primitives["bool"]
+		previous := c.shortCircuit
+		c.shortCircuit = true
 		b := c.defaultExpr(n.Right, t)
+		c.shortCircuit = previous
 		if a.known() && a.typ != t || b.known() && b.typ != t {
 			return c.badOperator(op, a, b)
 		}

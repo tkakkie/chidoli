@@ -77,6 +77,11 @@ func parse(tokens []lexer.Token, layout []Layout, firstExpr int, onImport func(*
 	}()
 	p := parser{tokens: tokens, layout: layout, exprCount: firstExpr}
 	program := p.program(onImport)
+	if onImport == nil && len(p.imports) == 0 {
+		if d := CheckExternalModes(program); d != nil {
+			return nil, d
+		}
+	}
 	program.ExprCount = p.exprCount
 	program.TokenCount = len(p.tokens)
 	return program, nil
@@ -122,11 +127,18 @@ func (p *parser) expected(message string) {
 }
 
 func misplacedMode(at lexer.Token, help string) {
-	fail(at, "E2010", "misplaced "+string(at.Kind), help)
+	panic(parseFailure{modeDiagnostic(at, help)})
+}
+
+func modeDiagnostic(at lexer.Token, help string) *lexer.Diagnostic {
+	return &lexer.Diagnostic{Position: at.Position, Code: "E2010", Message: "misplaced " + string(at.Kind), Help: help}
 }
 
 func (p *parser) expectedWithHelp(message, help string) {
 	at := p.afterNL()
+	if at.Kind == "move" {
+		misplacedMode(at, "`move x` stands only as an argument, after the `=` of a `let` or `var`, after `return` and after `match`.")
+	}
 	if hasKind(at.Kind, "ref", "mut") {
 		modeHelp := helpMode
 		if p.externParams {
@@ -210,10 +222,12 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 			decl = p.union()
 		case "type":
 			decl = p.distinct()
+		case "resource":
+			decl = &ast.Resource{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
 		case "extern":
 			decl = p.extern()
 		case "let":
-			decl = p.binding()
+			decl = p.binding(false)
 		default:
 			p.expected("expected a top-level declaration")
 		}
@@ -373,6 +387,30 @@ func (p *parser) extern() *ast.Extern {
 	return decl
 }
 
+// CheckExternalModes preserves the existing syntax error in programs
+// without resources. An imported or later declaration can enable modes,
+// so the module loader calls this once after collecting declarations.
+func CheckExternalModes(program *ast.Program) *lexer.Diagnostic {
+	var first lexer.Token
+	for _, decl := range program.Decls {
+		if _, ok := decl.(*ast.Resource); ok {
+			return nil
+		}
+		if fn, ok := decl.(*ast.Extern); ok && first.Kind == "" {
+			for _, param := range fn.Params {
+				if hasKind(param.Mode.Kind, "ref", "mut") {
+					first = param.Mode
+					break
+				}
+			}
+		}
+	}
+	if first.Kind == "" {
+		return nil
+	}
+	return modeDiagnostic(first, helpCMode)
+}
+
 func (p *parser) member(inside bool) ast.Member {
 	if t := p.peek(); inside && !p.externParams && hasKind(t.Kind, "ref", "mut") && p.tokens[p.next+1].Kind == lexer.Identifier {
 		misplacedMode(t, "Write the mode before the type: `p: "+string(t.Kind)+" T`.")
@@ -383,7 +421,7 @@ func (p *parser) member(inside bool) ast.Member {
 	}
 	p.expect(":")
 	m := ast.Member{At: ast.At(name.Position), Name: name}
-	if inside && !p.externParams && hasKind(p.peek().Kind, "ref", "mut") {
+	if inside && hasKind(p.peek().Kind, "ref", "mut", "move") {
 		m.Mode = p.take()
 	}
 	m.Type = p.parseType(inside)
@@ -464,7 +502,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 	return root
 }
 
-func (p *parser) binding() *ast.Binding {
+func (p *parser) binding(local bool) *ast.Binding {
 	keyword := p.take()
 	if keyword.Kind == "let" && p.peek().Kind == "mut" {
 		misplacedMode(p.peek(), helpLetMut)
@@ -474,7 +512,11 @@ func (p *parser) binding() *ast.Binding {
 		b.Type = p.parseType(false)
 	}
 	if p.accept("=") {
-		b.Value = p.expression(false, false)
+		if local {
+			b.Value = p.moveExpression(false, false)
+		} else {
+			b.Value = p.expression(false, false)
+		}
 	}
 	return b
 }

@@ -270,7 +270,7 @@ func typeSpelling(t *checkedType, limit int) string {
 func (t *checkedType) spellingPrefix() string {
 	// exhaustiveness: omit unknownKind parameterKind
 	switch t.kind {
-	case structKind, unionKind, distinctKind:
+	case structKind, unionKind, resourceKind, distinctKind:
 		if t.vector() {
 			return t.record.Name.Text
 		}

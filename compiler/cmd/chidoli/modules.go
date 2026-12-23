@@ -156,6 +156,9 @@ func (l *programLoader) loadProgram(path string, mainSource []byte, mainInfo os.
 			}
 		}
 	}
+	if d := parser.CheckExternalModes(tree); d != nil {
+		return program, check.FileDiagnostic(tree, d), nil
+	}
 	for d, target := range tree.Imports {
 		target.Missing = missing[target.File] || target.File == 0 && !files[d.Name.Text+".chi"]
 		tree.Imports[d] = target

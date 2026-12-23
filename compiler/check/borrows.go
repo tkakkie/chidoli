@@ -81,7 +81,11 @@ func (f *flowCheck) checkBorrows() {
 		}
 		for _, arg := range f.muts {
 			if !f.sharedArena[ungroup(arg.Value)] && f.borrowPath(&root, arg.Value, false) {
-				f.error(arg.Mut, "E5009", "place passed as mut is used elsewhere in the statement")
+				if moving(arg.Value) {
+					f.errorWithHelp(arg.Position(), "E5009", "moved place used elsewhere in statement", "Nothing else in the statement may use what is given away. Do that in a statement before it.")
+				} else {
+					f.error(arg.Mut, "E5009", "place passed as mut is used elsewhere in the statement")
+				}
 			}
 		}
 	}
