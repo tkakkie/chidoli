@@ -293,6 +293,9 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 	}
 	if base.typ.kind == structKind {
 		if i, ok := c.fieldIndex[base.typ.record][n.Name.Text]; ok {
+			if base.typ.generic != nil && !c.lookInto(base.typ, n.Name.Position) {
+				return base.unknownAccess()
+			}
 			e := base.subplace(c.fieldType(base.typ, i))
 			e.member = i
 			return e

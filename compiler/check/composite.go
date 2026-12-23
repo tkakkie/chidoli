@@ -23,6 +23,7 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 	}
 	if n.Callee.Qualifier != "" {
 		if c.hidden(n.Callee) {
+			c.uncheckedArguments(n)
 			return invalid()
 		}
 		if _, found := c.importTarget(n.Callee); !found {
@@ -218,6 +219,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 
 func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) expression {
 	t := unknown
+	var inspection *checkedType
 	var fields []*ast.Member
 	var record *ast.Struct
 	if c.available(n.Name) {
@@ -255,7 +257,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	if g := c.generics[record]; g != nil && t != unknown {
 		t = unknown
 		if !c.cyclic[record] {
-			t = c.genericExpectation(g, expected, n.Name)
+			t, inspection = c.genericExpectation(g, expected, n.Name)
 		}
 		if t == nil {
 			values := make([]inferenceArgument, len(fields))
@@ -265,15 +267,17 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			t, args := c.inferType(g, n.Name, values)
 			return composite(t, args)
 		}
-		t = c.nameGeneric(t, n.Name.Position)
 	}
 	args := make([]expression, 0, len(n.Fields))
 	for i, field := range n.Fields {
 		want := unknown
-		if t != unknown {
+		if t != unknown && (t.generic == nil || !c.bodyLimited) {
 			want = c.fieldType(t, i)
 		}
 		args = append(args, c.useValue(field.Value, want))
+	}
+	if inspection != nil && !c.lookInto(inspection, n.Name.Position) && t != unknown {
+		return invalid()
 	}
 	return composite(t, args)
 }
@@ -292,6 +296,7 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 		}
 	}
 	t := unknown
+	var inspection *checkedType
 	payload := unknown
 	tag := 0
 	if ok {
@@ -309,7 +314,7 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 				if g := c.generics[u]; g != nil {
 					t = unknown
 					if !c.cyclic[u] {
-						t = c.genericExpectation(g, expected, n.Union)
+						t, inspection = c.genericExpectation(g, expected, n.Union)
 					}
 					if t == nil {
 						var values []inferenceArgument
@@ -321,7 +326,6 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 						e.member = tag
 						return e
 					}
-					t = c.nameGeneric(t, n.Union.Position)
 				}
 				if t != unknown {
 					payload = c.payloadType(t, tag)
@@ -341,6 +345,9 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 	var args []expression
 	for _, arg := range n.Args {
 		args = append(args, c.useValue(arg, payload))
+	}
+	if inspection != nil && !c.lookInto(inspection, n.Union.Position) && t != unknown {
+		return invalid()
 	}
 	e := taggedValue(t, tag, args...)
 	e.member = tag

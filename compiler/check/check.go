@@ -244,8 +244,9 @@ type checker struct {
 	namedUses     []genericUse
 	useColumns    map[*checkedType]lexer.Position
 
-	callHeadTokens      int
-	callHeadsLimited    bool
+	bodyTokens          int
+	bodyLimited         bool
+	bodyHasTypes        bool // Keep the original diagnostic for call heads alone.
 	programLayoutBudget useBudget
 	genericLayoutBudget useBudget
 	givenLayoutErrors   map[*checkedType]string
