@@ -122,7 +122,7 @@ value types.
 
 The error is reported only for the innermost such type, at the anchor of 13.3: a struct
 whose field type is already too large or too deep is not E4012 itself. The type an array literal gets
-without an expected type (6.16) is checked too, at the literal's `[`, and so is the type that `Some` or `ok_or` gets without one (5.14), at that name, and the `Option[E]` that `get`, `set`, `remove` and `put` give, at their name. Size computations must not overflow: an implementation stops
+without an expected type (6.16) is checked too, at the literal's `[`, and so is the type that `Some` or `ok_or` gets without one (5.14), at that name, and the `Option[E]` that `get`, `set`, `remove` and `put` give, at their name. For generic functions and types see 24.6 too. Size computations must not overflow: an implementation stops
 computing as soon as an intermediate size exceeds 16 MiB and reports E4012.
 
 Accepted: `[16777216]u8`, `[4194304]f32`. Rejected (E4012): `[16777217]u8`,
