@@ -64,7 +64,7 @@ fn main() {}
 		len(ds.Rest) != 1 || ds.Rest[0].Code != "E3001" || ds.Rest[0].Line != 24 {
 		t.Fatalf("24.6 and 17.1: want the first uncounted head and the other declaration's independent error, got %+v", ds)
 	}
-	fn := c.names["later"].(*ast.Function)
+	fn := c.names[declarationKey{name: "later"}].(*ast.Function)
 	body := c.bodies[fn]
 	for i, want := range []*checkedType{primitives["u8"], unknown, unknown} {
 		binding := fn.Body.Stmts[i].(*ast.Binding)
@@ -72,7 +72,7 @@ fn main() {}
 			t.Errorf("24.6: unexpected type of %s", binding.Name.Text)
 		}
 	}
-	keep := c.generics[c.names["keep"]]
+	keep := c.generics[c.names[declarationKey{name: "keep"}]]
 	if len(keep.instances) != 2 {
 		t.Errorf("24.6: interned %d lists, want only the two counted lists", len(keep.instances))
 	}
@@ -186,7 +186,7 @@ fn main() {
 		ds.Rest[1].Code != "E9001" || ds.Rest[1].Line != 20 {
 		t.Fatalf("7.4, 13.3 and 24.6: want the call in the index to spend the remaining tokens, got %+v", ds)
 	}
-	fn := c.names["main"].(*ast.Function)
+	fn := c.names[declarationKey{name: "main"}].(*ast.Function)
 	body := c.bodies[fn]
 	for i, want := range []*checkedType{primitives["i64"], unknown} {
 		binding := fn.Body.Stmts[i].(*ast.Binding)
