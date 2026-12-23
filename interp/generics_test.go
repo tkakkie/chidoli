@@ -92,10 +92,17 @@ fn count[T](xs: ref soa []Cell[T]) -> i64 {
     return xs.len
 }
 
+fn fill[T](v: T, xs: mut soa []Cell[T]) {
+    xs[0].val = copy(v)
+}
+
 fn main() {
     var arr: soa [3]Cell[i32] = zeroed()
     bump(mut arr, 1, 77)
+    let first: i32 = 42
+    fill(first, mut arr)
     print(count(arr))
+    print(arr[0].val)
     print(arr[1].val)
 
     arena a(256) {
@@ -110,7 +117,7 @@ fn main() {
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
-	if got, want := string(bytes.Join(writes, nil)), "3\n77\n2\n99\n"; got != want {
+	if got, want := string(bytes.Join(writes, nil)), "3\n42\n77\n2\n99\n"; got != want {
 		t.Fatalf("got stdout=%q, want %q", got, want)
 	}
 }
@@ -270,6 +277,20 @@ fn main() {
 			wantCode: "E4001",
 		},
 		{
+			name: "same_type_param_twice_in_one_arg_disagrees_e4001",
+			src: `struct Two[A, B] {
+    a: A
+    b: B
+}
+fn f[T](p: ref Two[T, T]) {}
+fn main() {
+    let p: Two[i32, u8] = Two{a: 1, b: 2}
+    f(p)
+}
+`,
+			wantCode: "E4001",
+		},
+		{
 			name: "self_containing_via_generic_e4011",
 			src: `struct Box[T] {
     val: T
@@ -281,8 +302,10 @@ fn main() {}
 `,
 			wantCode: "E4011",
 		},
+		// 24.7: the compiler reports E4033 for growing chains of uses; the
+		// interpreter only has a bound (E9001) that stops them.
 		{
-			name: "growing_fn_chain_e9001",
+			name: "growing_fn_chain_stopped_by_bound",
 			src: `struct Bx[T] {
     v: T
 }
@@ -298,7 +321,7 @@ fn main() {
 			wantCode: "E9001",
 		},
 		{
-			name: "growing_type_chain_e9001",
+			name: "growing_type_chain_stopped_by_bound",
 			src: `struct S[T] {
     next: Option[Handle[S[Option[T]]]]
 }
@@ -512,6 +535,28 @@ fn main() {
 `,
 			want: "true\ntrue\n",
 		},
+		{
+			name: "deferred_type_arg_unification",
+			src: `struct Link[T] {
+    next: Handle[T]
+}
+
+struct Node {
+    link: Link[Node]
+}
+
+fn unwrap_handle[T](l: Link[T]) -> Handle[T] {
+    return l.next
+}
+
+fn main() {
+    let n: Node = zeroed()
+    let h: Handle[Node] = unwrap_handle(n.link)
+    print(h == n.link.next)
+}
+`,
+			want: "true\n",
+		},
 	}
 
 	for _, tc := range cases {
@@ -613,4 +658,152 @@ fn main() {
 			}
 		})
 	}
+}
+
+func TestGenericUseByteLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bx_chain_ten_values_stops_e9001", func(t *testing.T) {
+		t.Parallel()
+		// 24.6, 24.8: with spaces after commas, the ninth Bx use has 4,602 bytes
+		// (vs 4,091 without spaces), so it exceeds the 4,096-byte limit.
+		src := `struct Bx[A, B] {
+    v: A
+    w: B
+}
+
+fn main() {
+    let a: i32 = 1
+    let b = Bx{v: a, w: a}
+    let c = Bx{v: copy(b), w: copy(b)}
+    let d = Bx{v: copy(c), w: copy(c)}
+    let e = Bx{v: copy(d), w: copy(d)}
+    let f = Bx{v: copy(e), w: copy(e)}
+    let g = Bx{v: copy(f), w: copy(f)}
+    let h = Bx{v: copy(g), w: copy(g)}
+    let i = Bx{v: copy(h), w: copy(h)}
+    let j = Bx{v: copy(i), w: copy(i)}
+    print(j.v.v.v.v.v.v.v.v.v)
+}
+`
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		_, err = interp.Check(prog)
+		if err == nil || !strings.Contains(err.Error(), "E9001") {
+			t.Fatalf("got err=%v, want E9001", err)
+		}
+	})
+
+	mkBoundary := func(target int) string {
+		// 24.6, 24.8: "W[soa [1]Cell, " (15 bytes) + padName + "]" (1 byte) == target.
+		padName := "P" + strings.Repeat("a", target-17)
+		typeStr := "W[soa [1]Cell, " + padName + "]"
+		if len(typeStr) != target {
+			t.Fatalf("constructed type string length %d != %d", len(typeStr), target)
+		}
+		return `struct Cell {
+    x: u8
+}
+
+struct ` + padName + ` {
+    x: u8
+}
+
+struct W[A, B] {
+    n: u8
+}
+
+fn main() {
+    let w: ` + typeStr + ` = zeroed()
+    print(w.n)
+}
+`
+	}
+
+	t.Run("exact_4096_bytes_runs", func(t *testing.T) {
+		t.Parallel()
+		writes, stop := runProgramCollectWrites(t, mkBoundary(4096))
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if got := string(bytes.Join(writes, nil)); got != "0\n" {
+			t.Fatalf("got stdout=%q, want %q", got, "0\n")
+		}
+	})
+
+	t.Run("exact_4097_bytes_stops_e9001", func(t *testing.T) {
+		t.Parallel()
+		src := mkBoundary(4097)
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		_, err = interp.Check(prog)
+		if err == nil || !strings.Contains(err.Error(), "E9001") {
+			t.Fatalf("got err=%v, want E9001", err)
+		}
+	})
+}
+
+func TestGenericUseTokenLimit(t *testing.T) {
+	t.Parallel()
+
+	t.Run("fourteen_params_stops_e9001", func(t *testing.T) {
+		t.Parallel()
+		// 24.6: 2^14 = 16,384 uses * 103 tokens/use = 1,687,552 > 1,000,000.
+		src := `struct S[A, B, C, D, E, F, G, H, I, J, K, L, M, N] {
+    left: Handle[S[B, C, D, E, F, G, H, I, J, K, L, M, N, u8]]
+    right: Handle[S[B, C, D, E, F, G, H, I, J, K, L, M, N, bool]]
+}
+
+fn main() {
+    let root: S[u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8, u8] = zeroed()
+    print(root.left == root.left)
+}
+`
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		_, err = interp.Check(prog)
+		if err == nil || !strings.Contains(err.Error(), "E9001") {
+			t.Fatalf("got err=%v, want E9001", err)
+		}
+	})
+
+	t.Run("four_params_runs_and_prints", func(t *testing.T) {
+		t.Parallel()
+		// 24.6: 2^4 = 16 uses, well below the 1,000,000-token limit.
+		src := `struct S[A, B, C, D] {
+    left: Handle[S[B, C, D, u8]]
+    right: Handle[S[B, C, D, bool]]
+}
+
+fn main() {
+    let root: S[u8, u8, u8, u8] = zeroed()
+    print(root.left == root.left)
+}
+`
+		writes, stop := runProgramCollectWrites(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		if got := string(bytes.Join(writes, nil)); got != "true\n" {
+			t.Fatalf("got stdout=%q, want %q", got, "true\n")
+		}
+	})
 }

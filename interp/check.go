@@ -62,6 +62,7 @@ type checker struct {
 	structInsts  map[string]*Type
 	unionInsts   map[string]*Type
 	fnInsts      map[string]*FnDecl
+	useTokens    int
 	pendingFuncs []pendingFunc
 	instFuncs    []*FnDecl
 

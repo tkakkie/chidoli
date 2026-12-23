@@ -13,6 +13,7 @@ type FnDecl struct {
 	Name       string
 	Pos        Pos
 	TypeParams []string
+	TokenCount int
 	Params     []Param
 	RetType    TypeExpr
 	Body       *Block
@@ -49,6 +50,7 @@ type StructDecl struct {
 	Name       string
 	Pos        Pos
 	TypeParams []string
+	TokenCount int
 	Fields     []FieldDecl
 	Resolved   *Type
 }
@@ -63,6 +65,7 @@ type UnionDecl struct {
 	Name       string
 	Pos        Pos
 	TypeParams []string
+	TokenCount int
 	Cases      []CaseDecl
 	Resolved   *Type
 }

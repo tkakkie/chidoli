@@ -113,7 +113,18 @@ func (p *parser) parseTypeParams() []string {
 	return params
 }
 
+func (p *parser) countNonNLTokens(start, end int) int {
+	n := 0
+	for i := start; i < end; i++ {
+		if p.tokens[i].Kind != TokNL {
+			n++
+		}
+	}
+	return n
+}
+
 func (p *parser) parseFnDecl() *FnDecl {
+	start := p.pos
 	p.expect(TokFn)
 	nameTok := p.expect(TokIdent)
 	typeParams := p.parseTypeParams()
@@ -123,7 +134,12 @@ func (p *parser) parseFnDecl() *FnDecl {
 		p.next()
 		retType = p.parseType()
 	}
-	return &FnDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, Params: params, RetType: retType, Body: p.parseBlock()}
+	body := p.parseBlock()
+	var tokCount int
+	if len(typeParams) > 0 {
+		tokCount = p.countNonNLTokens(start, p.pos)
+	}
+	return &FnDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, TokenCount: tokCount, Params: params, RetType: retType, Body: body}
 }
 
 func (p *parser) parseParams() []Param {
@@ -165,6 +181,7 @@ func (p *parser) parseExternDecl() *ExternDecl {
 }
 
 func (p *parser) parseUnionDecl() *UnionDecl {
+	start := p.pos
 	p.expect(TokUnion)
 	nameTok := p.expect(TokIdent)
 	typeParams := p.parseTypeParams()
@@ -188,7 +205,11 @@ func (p *parser) parseUnionDecl() *UnionDecl {
 		}
 	}
 	p.expect(TokRBrace)
-	return &UnionDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, Cases: cases}
+	var tokCount int
+	if len(typeParams) > 0 {
+		tokCount = p.countNonNLTokens(start, p.pos)
+	}
+	return &UnionDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, TokenCount: tokCount, Cases: cases}
 }
 
 func (p *parser) parseDistinctDecl() *DistinctDecl {
@@ -200,6 +221,7 @@ func (p *parser) parseDistinctDecl() *DistinctDecl {
 }
 
 func (p *parser) parseStructDecl() *StructDecl {
+	start := p.pos
 	p.expect(TokStruct)
 	nameTok := p.expect(TokIdent)
 	typeParams := p.parseTypeParams()
@@ -218,7 +240,11 @@ func (p *parser) parseStructDecl() *StructDecl {
 		}
 	}
 	p.expect(TokRBrace)
-	return &StructDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, Fields: fields}
+	var tokCount int
+	if len(typeParams) > 0 {
+		tokCount = p.countNonNLTokens(start, p.pos)
+	}
+	return &StructDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, TokenCount: tokCount, Fields: fields}
 }
 
 func (p *parser) parseType() TypeExpr {

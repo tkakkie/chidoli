@@ -6,10 +6,12 @@ import (
 )
 
 const (
-	// 24.6: a use name has at most 4,096 bytes, and all uses together have at
-	// most 1,000,000 tokens (each generic declaration has at least 7 tokens).
-	maxGenericUseBytes = 4096
-	maxGenericUses     = 150000
+	// 24.6: a use written as in 24.8 has at most 4,096 bytes, and all uses
+	// together have at most 1,000,000 declaration tokens. The compiler reports
+	// E4033 for growing chains of uses (24.7); the interpreter only has these
+	// bounds to stop them.
+	maxGenericUseBytes  = 4096
+	maxGenericUseTokens = 1_000_000
 )
 
 type typeBinding struct {
@@ -50,8 +52,8 @@ type pendingFunc struct {
 	env map[string]*typeBinding
 }
 
-// typeKey returns a canonical string key for a concrete type, used to cache
-// instantiations of generic structs, unions, and functions.
+// typeKey returns the canonical 24.8 spelling of a concrete type, used both to
+// cache instantiations of generic declarations and to measure the 24.6 byte limit.
 func typeKey(t *Type) string {
 	var b strings.Builder
 	writeTypeKey(&b, t)
@@ -75,7 +77,7 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 			b.WriteByte('[')
 			for i, a := range t.TypeArgs {
 				if i > 0 {
-					b.WriteByte(',')
+					b.WriteString(", ")
 				}
 				writeTypeKey(b, a)
 			}
@@ -90,10 +92,10 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 		b.WriteString("[]")
 		writeTypeKey(b, t.Elem)
 	case TySoaArray:
-		fmt.Fprintf(b, "soa[%d]", t.Len)
+		fmt.Fprintf(b, "soa [%d]", t.Len)
 		writeTypeKey(b, t.Elem)
 	case TySoaSlice:
-		b.WriteString("soa[]")
+		b.WriteString("soa []")
 		writeTypeKey(b, t.Elem)
 	case TyList:
 		b.WriteString("List[")
@@ -106,7 +108,7 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 	case TyResult:
 		b.WriteString("Result[")
 		writeTypeKey(b, t.Cases[0].Payload)
-		b.WriteByte(',')
+		b.WriteString(", ")
 		writeTypeKey(b, t.Cases[1].Payload)
 		b.WriteByte(']')
 	case TyPool:
@@ -116,7 +118,7 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 	case TyMap:
 		b.WriteString("Map[")
 		writeTypeKey(b, t.Key)
-		b.WriteByte(',')
+		b.WriteString(", ")
 		writeTypeKey(b, t.Elem)
 		b.WriteByte(']')
 	case TyHandle:
@@ -138,7 +140,7 @@ func instKey(name string, args []*Type) string {
 	b.WriteByte('[')
 	for i, a := range args {
 		if i > 0 {
-			b.WriteByte(',')
+			b.WriteString(", ")
 		}
 		writeTypeKey(&b, a)
 	}
@@ -167,7 +169,7 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 		b.WriteByte('[')
 		for i, a := range t.TypeArgs {
 			if i > 0 {
-				b.WriteByte(',')
+				b.WriteString(", ")
 			}
 			c.writeTypeExprKey(b, a, env)
 		}
@@ -179,10 +181,10 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 		b.WriteString("[]")
 		c.writeTypeExprKey(b, t.Elem, env)
 	case *SoaArrayTypeExpr:
-		fmt.Fprintf(b, "soa[%d]", c.resolveArrayLen(t.Len, t.Pos))
+		fmt.Fprintf(b, "soa [%d]", c.resolveArrayLen(t.Len, t.Pos))
 		c.writeTypeExprKey(b, t.Elem, env)
 	case *SoaSliceTypeExpr:
-		b.WriteString("soa[]")
+		b.WriteString("soa []")
 		c.writeTypeExprKey(b, t.Elem, env)
 	case *ListTypeExpr:
 		b.WriteString("List[")
@@ -195,7 +197,7 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 	case *ResultTypeExpr:
 		b.WriteString("Result[")
 		c.writeTypeExprKey(b, t.Ok, env)
-		b.WriteByte(',')
+		b.WriteString(", ")
 		c.writeTypeExprKey(b, t.Err, env)
 		b.WriteByte(']')
 	case *PoolTypeExpr:
@@ -205,7 +207,7 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 	case *MapTypeExpr:
 		b.WriteString("Map[")
 		c.writeTypeExprKey(b, t.Key, env)
-		b.WriteByte(',')
+		b.WriteString(", ")
 		c.writeTypeExprKey(b, t.Val, env)
 		b.WriteByte(']')
 	case *HandleTypeExpr:
@@ -223,7 +225,7 @@ func instKeyBindings(name string, args []*typeBinding) string {
 	b.WriteByte('[')
 	for i, a := range args {
 		if i > 0 {
-			b.WriteByte(',')
+			b.WriteString(", ")
 		}
 		b.WriteString(a.key)
 	}
@@ -231,13 +233,14 @@ func instKeyBindings(name string, args []*typeBinding) string {
 	return b.String()
 }
 
-func (c *checker) checkUseLimit(key string, pos Pos) {
+func (c *checker) checkUseLimit(key string, tokens int, pos Pos) {
 	if len(key) > maxGenericUseBytes {
 		failf("E9001: generic use exceeds %d bytes at %d:%d", maxGenericUseBytes, pos.Line, pos.Col)
 	}
-	if len(c.structInsts)+len(c.unionInsts)+len(c.fnInsts) >= maxGenericUses {
-		failf("E9001: too many generic uses at %d:%d", pos.Line, pos.Col)
+	if c.useTokens+tokens > maxGenericUseTokens {
+		failf("E9001: generic uses exceed %d tokens at %d:%d", maxGenericUseTokens, pos.Line, pos.Col)
 	}
+	c.useTokens += tokens
 }
 
 func (c *checker) makeTypeArgBindings(argExprs []TypeExpr, pos Pos) []*typeBinding {
@@ -301,10 +304,10 @@ func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
 	if t, ok := c.structInsts[key]; ok {
 		return t
 	}
-	c.checkUseLimit(key, sd.Pos)
 	if c.resolvingInsts[key] {
 		failf("E4011: recursive type %q at %d:%d", key, sd.Pos.Line, sd.Pos.Col)
 	}
+	c.checkUseLimit(key, sd.TokenCount, sd.Pos)
 	c.resolvingInsts[key] = true
 	c.deferHandleDepth++
 	env := make(map[string]*typeBinding, len(sd.TypeParams))
@@ -343,10 +346,10 @@ func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
 	if t, ok := c.unionInsts[key]; ok {
 		return t
 	}
-	c.checkUseLimit(key, ud.Pos)
 	if c.resolvingInsts[key] {
 		failf("E4011: recursive type %q at %d:%d", key, ud.Pos.Line, ud.Pos.Col)
 	}
+	c.checkUseLimit(key, ud.TokenCount, ud.Pos)
 	c.resolvingInsts[key] = true
 	c.deferHandleDepth++
 	env := make(map[string]*typeBinding, len(ud.TypeParams))
@@ -388,7 +391,7 @@ func (c *checker) getOrInstantiateFunc(fn *FnDecl, args []*Type) *FnDecl {
 	if inst, ok := c.fnInsts[key]; ok {
 		return inst
 	}
-	c.checkUseLimit(key, fn.Pos)
+	c.checkUseLimit(key, fn.TokenCount, fn.Pos)
 	env := concreteTypeEnv(fn.TypeParams, args)
 	inst := cloneFnDecl(fn)
 	savedEnv := c.typeEnv

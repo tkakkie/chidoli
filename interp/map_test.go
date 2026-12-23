@@ -343,6 +343,40 @@ fn main() {
 			wantMsg: "cannot assign to read-only place",
 		},
 		{
+			name: "saved_place_invalidated_by_put_new_key",
+			src: `fn add_new(m: mut Map[u8, i64]) -> i64 {
+    let added = put(mut m, 2, 20)
+    return 99
+}
+
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 2)
+        let r1 = put(mut m, 1, 10)
+        m.values[0] = add_new(mut m)
+    }
+}
+`,
+			wantMsg: "assignment to map row 0 after map was modified",
+		},
+		{
+			name: "saved_place_invalidated_by_clear",
+			src: `fn wipe(m: mut Map[u8, i64]) -> i64 {
+    clear(mut m)
+    return 99
+}
+
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 2)
+        let r1 = put(mut m, 1, 10)
+        m.values[0] = wipe(mut m)
+    }
+}
+`,
+			wantMsg: "assignment to map row 0 after map was modified",
+		},
+		{
 			name: "saved_place_invalidated_by_remove",
 			src: `fn erase(m: mut Map[u8, i64]) -> i64 {
     let gone = remove(mut m, 1)
