@@ -4,7 +4,7 @@ The v0.0.6 sample, a program of three files in one directory. `chidoli build mai
 `chidoli fmt --check` must accept each file. It reads a level from a file through a resource, counts its bytes in a map, and removes rows from two pools of
 different types with one generic function. If the file `level.txt` in the current directory has the bytes `E.C.E` and a line feed, it prints `1`, `0`, `4` and `2`;
 if there is none, `no level`. A file of 64 bytes or more gives
-`the level is too long`; a shorter one with fewer than 2 or more than 16 different bytes, or with more than 16 `E` or 16 `C`, stops the program.
+`the level is too long`; a shorter one with fewer than 2 or more than 16 different bytes, or with more than 16 `E` or more than 16 `C`, stops the program.
 
 `level.chi`:
 
