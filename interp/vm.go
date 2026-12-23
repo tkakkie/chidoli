@@ -101,6 +101,13 @@ func (ev *evaluator) closeLastArena() {
 		}
 	}
 	ar.pools = nil
+	for _, wm := range ar.maps {
+		if m := wm.Value(); m != nil {
+			m.indexScalar = nil
+			m.indexHandle = nil
+		}
+	}
+	ar.maps = nil
 	if ar.mem != nil && ar.mem.buf != nil {
 		buf := ar.mem.buf
 		ar.mem.buf = nil
@@ -216,7 +223,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(Value{ref: &strView{mem: &memObj{buf: ins.bytes}, off: 0, length: int64(len(ins.bytes))}})
 
 		case opLoadIdent:
-			if ins.typ.Kind == TyPoolRows || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
+			if ins.typ.isRowsView() || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
 				internalf("cannot load value of type kind %d", ins.typ.Kind)
 			}
 			p := ev.identPlace(fr, ins)
@@ -384,6 +391,27 @@ func (ev *evaluator) exec() {
 			p.ref = pool
 			p.whole = false
 
+		case opPlaceMapKeys:
+			p := &ev.places[len(ev.places)-1]
+			checkRef(TyMap, p.ref)
+			m := p.ref.(*mapObj)
+			p.typ = ins.typ
+			p.mem = nil
+			p.off = 0
+			p.ref = m
+			p.whole = false
+			p.readOnly = true
+
+		case opPlaceMapValues:
+			p := &ev.places[len(ev.places)-1]
+			checkRef(TyMap, p.ref)
+			m := p.ref.(*mapObj)
+			p.typ = ins.typ
+			p.mem = nil
+			p.off = 0
+			p.ref = m
+			p.whole = false
+
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
 			if p.typ.isIndexable() && p.typ.storage() == storeRef {
@@ -422,6 +450,14 @@ func (ev *evaluator) exec() {
 				pool := base.ref.(*poolObj)
 				idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
 				ev.pushPlace(placeRef{mem: pool.mem, off: pool.rowOff(idx), typ: base.typ.Elem, bound: placeBound{owner: pool, index: idx}})
+			case TyMapKeys:
+				m := base.ref.(*mapObj)
+				idx := checkIndex(iv, ins.flag, m.length, ins.pos)
+				ev.pushPlace(placeRef{mem: m.mem, off: m.keyOff(idx), typ: m.keyType, bound: placeBound{owner: m, index: idx}, readOnly: true})
+			case TyMapValues:
+				m := base.ref.(*mapObj)
+				idx := checkIndex(iv, ins.flag, m.length, ins.pos)
+				ev.pushPlace(placeRef{mem: m.mem, off: m.valOff(idx), typ: m.valType, bound: placeBound{owner: m, index: idx}, readOnly: base.readOnly})
 			case TyStr:
 				sv := base.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -495,6 +531,9 @@ func (ev *evaluator) exec() {
 			case TyPoolRows:
 				ev.checkPlace(p, "access to", false)
 				ev.pushOp(Value{u: uint64(p.ref.(*poolObj).length)})
+			case TyMapKeys, TyMapValues:
+				ev.checkPlace(p, "access to", false)
+				ev.pushOp(Value{u: uint64(p.ref.(*mapObj).length)})
 			default:
 				internalf("unexpected .len receiver type kind %d", p.typ.Kind)
 			}
@@ -537,7 +576,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(Value{ref: dst})
 
 		case opCheckValIndexBase:
-			if ins.typ.isIndexable() && ins.typ.storage() == storeRef && ins.typ.Kind != TyPoolRows {
+			if ins.typ.isIndexable() && ins.typ.storage() == storeRef && !ins.typ.isRowsView() {
 				checkRef(ins.typ.Kind, ev.operands[len(ev.operands)-1].ref)
 			} else {
 				internalf("cannot index type kind %d", ins.typ.Kind)
@@ -914,6 +953,10 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		lh.length++
 
 	case CallClear:
+		if ins.typ2.Kind == TyMap {
+			ev.popArg().ref.(*mapObj).clear()
+			return
+		}
 		ev.popArg().ref.(*listHeader).length = 0
 
 	case CallCopyString:
@@ -949,10 +992,15 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		ev.pushOp(pool.insert(v, ins.pos))
 
 	case CallGet:
-		hv := ev.popOp()
+		kv := ev.popOp()
+		if ins.typ2.Kind == TyMap {
+			m := ev.popArg().ref.(*mapObj)
+			ev.pushOp(m.get(kv, ins.typ))
+			return
+		}
 		pool := ev.popArg().ref.(*poolObj)
 		checkPool(pool)
-		row, _, ok := pool.lookupHandle(hv)
+		row, _, ok := pool.lookupHandle(kv)
 		if !ok {
 			ev.pushOp(makeCase(ins.typ, 0, Value{}))
 			return
@@ -975,9 +1023,14 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		ev.pushOp(makeCase(ins.typ, 1, old))
 
 	case CallRemove:
-		hv := ev.popOp()
+		kv := ev.popOp()
+		if ins.typ2.Kind == TyMap {
+			m := ev.popArg().ref.(*mapObj)
+			ev.pushOp(m.remove(kv, ins.typ))
+			return
+		}
 		pool := ev.popArg().ref.(*poolObj)
-		ev.pushOp(pool.remove(hv, ins.typ))
+		ev.pushOp(pool.remove(kv, ins.typ))
 
 	case CallHandleAt:
 		iv := ev.popOp()
@@ -1000,6 +1053,18 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallSqrt:
 		v := ev.popOp()
 		ev.pushOp(evalSqrt(ins.typ, v))
+
+	case CallAllocMap:
+		n := int64(ev.popOp().u)
+		slot := ev.popArg()
+		m := ev.allocMap(slot.ref.(*arenaObj), n, ins.typ.Key, ins.typ.Elem, ins.pos)
+		ev.pushOp(Value{ref: m})
+
+	case CallPut:
+		v := ev.popOp()
+		k := ev.popOp()
+		m := ev.popArg().ref.(*mapObj)
+		ev.pushOp(m.put(k, v, ins.typ, ins.pos))
 
 	default:
 		panic(fmt.Sprintf("unexpected CallKind: %d", ins.callKind))

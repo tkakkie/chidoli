@@ -28,9 +28,10 @@ type arenaObj struct {
 	used     int64
 	closed   bool
 	mem      *memObj
-	// Weak pointers let out-of-scope pools be collected while the arena is
-	// open, while still clearing tables of live pools when the arena closes.
+	// Weak pointers let out-of-scope pools and maps be collected while the
+	// arena is open, while still clearing tables of live ones on close.
 	pools []weak.Pointer[poolObj]
+	maps  []weak.Pointer[mapObj]
 }
 
 type wordState = uint8
@@ -159,6 +160,20 @@ type poolStructObj struct {
 	pools []*poolObj // indexed by field index; nil for non-pool fields
 }
 
+type mapObj struct {
+	mem         *memObj
+	keysOff     int64
+	valsOff     int64
+	keyType     *Type
+	valType     *Type
+	capacity    int64
+	length      int64
+	indexScalar map[uint64]int64
+	indexHandle map[[12]byte]int64
+	keysTag     byte
+	valsTag     byte
+}
+
 type strView struct {
 	mem    *memObj
 	off    int64
@@ -199,6 +214,8 @@ func (b placeBound) check(verb string) {
 		kind, length = "list element", o.length
 	case *poolObj:
 		kind, length = "pool row", o.length
+	case *mapObj:
+		kind, length = "map row", o.length
 	default:
 		panic(fmt.Sprintf("unexpected placeBound owner %T", b.owner))
 	}
@@ -221,8 +238,9 @@ type placeRef struct {
 
 type borrowRec struct {
 	isMut      bool
-	obj        any            // *arenaObj, *listHeader, *poolObj, *sliceView, or *strView
+	obj        any            // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, or *strView
 	poolStruct *poolStructObj // expands to all pools in poolStruct.pools
+	mapObj     *mapObj        // expands to keys and values tags and spans
 	mem        *memObj
 	start      int64
 	end        int64
@@ -334,6 +352,13 @@ func checkPool(p *poolObj) {
 	checkArena(p.mem)
 }
 
+func checkMap(m *mapObj) {
+	if m == nil {
+		internalf("access through uninitialized map")
+	}
+	checkArena(m.mem)
+}
+
 func checkPoolStruct(ps *poolStructObj) {
 	if ps == nil {
 		internalf("access through uninitialized pool struct")
@@ -395,6 +420,14 @@ func checkRefType(typ *Type, ref any) {
 		if !sameType(p.elemType, typ.Elem) {
 			internalf("pool element type mismatch")
 		}
+	case TyMap:
+		m, ok := ref.(*mapObj)
+		if !ok || m == nil {
+			internalf("expected map, got %T", ref)
+		}
+		if !sameType(m.keyType, typ.Key) || !sameType(m.valType, typ.Elem) {
+			internalf("map type mismatch")
+		}
 	case TyStruct:
 		ps, ok := ref.(*poolStructObj)
 		if !ok || ps == nil {
@@ -442,6 +475,9 @@ func checkRef(kind TypeKind, ref any) {
 	case TyPool, TyPoolRows:
 		pool, _ := ref.(*poolObj)
 		checkPool(pool)
+	case TyMap, TyMapKeys, TyMapValues:
+		m, _ := ref.(*mapObj)
+		checkMap(m)
 	case TyStruct:
 		ps, _ := ref.(*poolStructObj)
 		checkPoolStruct(ps)
@@ -464,6 +500,12 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 		return borrowRec{isMut: isMut, obj: p.ref.(*arenaObj)}
 	case TyPool, TyPoolRows:
 		return poolBorrowRec(p.ref.(*poolObj), isMut)
+	case TyMap:
+		return mapBorrowRec(p.ref.(*mapObj), isMut)
+	case TyMapKeys:
+		return mapKeysBorrowRec(p.ref.(*mapObj), isMut)
+	case TyMapValues:
+		return mapValuesBorrowRec(p.ref.(*mapObj), isMut)
 	case TyStruct:
 		if p.typ.IsPoolStruct {
 			return poolStructBorrowRec(p.ref.(*poolStructObj), isMut)
@@ -663,6 +705,184 @@ func (p *poolObj) remove(hv Value, optTyp *Type) Value {
 	return makeCase(optTyp, 1, old)
 }
 
+func (ev *evaluator) allocMap(ar *arenaObj, n int64, keyTyp, valTyp *Type, pos Pos) *mapObj {
+	checkArenaObj(ar)
+	if n < 0 {
+		stopf("R0501", pos, "negative map capacity")
+	}
+	tableStart := roundUp(ar.used, 4)
+	if tableStart > ar.capacity {
+		stopf("R0503", pos, "arena out of space")
+	}
+	tableEnd := tableStart
+	if n > 0 {
+		avail := ar.capacity - tableStart
+		if n > avail/8 {
+			stopf("R0503", pos, "arena out of space")
+		}
+		b := int64(1) << bits.Len64(uint64(2*n-1))
+		tableBytes := 4 * b
+		if tableBytes > avail {
+			stopf("R0503", pos, "arena out of space")
+		}
+		tableEnd = tableStart + tableBytes
+	}
+	keysStart := roundUp(tableEnd, keyTyp.Align)
+	if keysStart > ar.capacity {
+		stopf("R0503", pos, "arena out of space")
+	}
+	hi, lo := bits.Mul64(uint64(n), uint64(keyTyp.Size))
+	if hi != 0 || lo > uint64(ar.capacity-keysStart) {
+		stopf("R0503", pos, "arena out of space")
+	}
+	keysEnd := keysStart + int64(lo)
+	valsStart := roundUp(keysEnd, valTyp.Align)
+	if valsStart > ar.capacity {
+		stopf("R0503", pos, "arena out of space")
+	}
+	hi, lo = bits.Mul64(uint64(n), uint64(valTyp.Size))
+	if hi != 0 || lo > uint64(ar.capacity-valsStart) {
+		stopf("R0503", pos, "arena out of space")
+	}
+	valsEnd := valsStart + int64(lo)
+	ar.used = valsEnd
+	m := &mapObj{
+		mem:      ar.mem,
+		keysOff:  keysStart,
+		valsOff:  valsStart,
+		keyType:  keyTyp,
+		valType:  valTyp,
+		capacity: n,
+	}
+	if n >= arenaTrackPoolMinCap {
+		ar.maps = append(ar.maps, weak.Make(m))
+	}
+	return m
+}
+
+func (m *mapObj) keyOff(row int64) int64 { return m.keysOff + row*m.keyType.Size }
+func (m *mapObj) valOff(row int64) int64 { return m.valsOff + row*m.valType.Size }
+
+func (m *mapObj) readKey(row int64) Value     { return readVal(m.mem.buf, m.keyOff(row), m.keyType) }
+func (m *mapObj) writeKey(row int64, k Value) { writeVal(m.mem.buf, m.keyOff(row), m.keyType, k) }
+func (m *mapObj) readVal(row int64) Value     { return readVal(m.mem.buf, m.valOff(row), m.valType) }
+func (m *mapObj) writeVal(row int64, v Value) { writeVal(m.mem.buf, m.valOff(row), m.valType, v) }
+
+func (m *mapObj) keysSpan() (int64, int64) { return m.keysOff, m.keysOff + m.capacity*m.keyType.Size }
+func (m *mapObj) valsSpan() (int64, int64) { return m.valsOff, m.valsOff + m.capacity*m.valType.Size }
+
+func (m *mapObj) keysSlice() *sliceView {
+	return &sliceView{
+		mem:      m.mem,
+		off:      m.keysOff,
+		elemType: m.keyType,
+		length:   m.length,
+		owner:    &m.keysTag,
+	}
+}
+
+func (m *mapObj) valsSlice() *sliceView {
+	return &sliceView{
+		mem:      m.mem,
+		off:      m.valsOff,
+		elemType: m.valType,
+		length:   m.length,
+		owner:    &m.valsTag,
+	}
+}
+
+func handleKey(k Value) [12]byte {
+	var hk [12]byte
+	copy(hk[:], k.bytes())
+	return hk
+}
+
+func (m *mapObj) lookupKey(k Value) (int64, bool) {
+	if m.keyType.Kind == TyHandle {
+		row, ok := m.indexHandle[handleKey(k)]
+		return row, ok
+	}
+	row, ok := m.indexScalar[k.u]
+	return row, ok
+}
+
+func (m *mapObj) setKeyIndex(k Value, row int64) {
+	if m.keyType.Kind == TyHandle {
+		if m.indexHandle == nil {
+			m.indexHandle = make(map[[12]byte]int64)
+		}
+		m.indexHandle[handleKey(k)] = row
+		return
+	}
+	if m.indexScalar == nil {
+		m.indexScalar = make(map[uint64]int64)
+	}
+	m.indexScalar[k.u] = row
+}
+
+func (m *mapObj) deleteKeyIndex(k Value) {
+	if m.keyType.Kind == TyHandle {
+		delete(m.indexHandle, handleKey(k))
+		return
+	}
+	delete(m.indexScalar, k.u)
+}
+
+func (m *mapObj) put(k, v Value, optTyp *Type, pos Pos) Value {
+	checkMap(m)
+	if row, ok := m.lookupKey(k); ok {
+		old := m.readVal(row)
+		m.writeVal(row, v)
+		return makeCase(optTyp, 1, old)
+	}
+	if m.length >= m.capacity {
+		stopf("R0508", pos, "put into full map")
+	}
+	row := m.length
+	m.writeKey(row, k)
+	m.writeVal(row, v)
+	m.setKeyIndex(k, row)
+	m.length++
+	return makeCase(optTyp, 0, Value{})
+}
+
+func (m *mapObj) get(k Value, optTyp *Type) Value {
+	checkMap(m)
+	row, ok := m.lookupKey(k)
+	if !ok {
+		return makeCase(optTyp, 0, Value{})
+	}
+	return makeCase(optTyp, 1, m.readVal(row))
+}
+
+func (m *mapObj) remove(k Value, optTyp *Type) Value {
+	checkMap(m)
+	row, ok := m.lookupKey(k)
+	if !ok {
+		return makeCase(optTyp, 0, Value{})
+	}
+	old := m.readVal(row)
+	m.deleteKeyIndex(k)
+	lastRow := m.length - 1
+	if row != lastRow {
+		lastKey := m.readKey(lastRow)
+		dstK, srcK := m.keyOff(row), m.keyOff(lastRow)
+		copy(m.mem.buf[dstK:dstK+m.keyType.Size], m.mem.buf[srcK:srcK+m.keyType.Size])
+		dstV, srcV := m.valOff(row), m.valOff(lastRow)
+		copy(m.mem.buf[dstV:dstV+m.valType.Size], m.mem.buf[srcV:srcV+m.valType.Size])
+		m.setKeyIndex(lastKey, row)
+	}
+	m.length--
+	return makeCase(optTyp, 1, old)
+}
+
+func (m *mapObj) clear() {
+	checkMap(m)
+	m.length = 0
+	clear(m.indexScalar)
+	clear(m.indexHandle)
+}
+
 func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos Pos) (*memObj, int64) {
 	checkArenaObj(ar)
 	if n < 0 {
@@ -774,6 +994,15 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 			}
 		}
 	}
+	if rec.mapObj != nil {
+		m := rec.mapObj
+		idx.addObj(&m.keysTag)
+		idx.addObj(&m.valsTag)
+		ks, ke := m.keysSpan()
+		idx.addSpan(m.mem, ks, ke, steps)
+		vs, ve := m.valsSpan()
+		idx.addSpan(m.mem, vs, ve, steps)
+	}
 	idx.addSpan(rec.mem, rec.start, rec.end, steps)
 }
 
@@ -796,6 +1025,15 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 				idx.removeSpan(p.mem, start, end, steps)
 			}
 		}
+	}
+	if rec.mapObj != nil {
+		m := rec.mapObj
+		idx.removeObj(&m.keysTag)
+		idx.removeObj(&m.valsTag)
+		ks, ke := m.keysSpan()
+		idx.removeSpan(m.mem, ks, ke, steps)
+		vs, ve := m.valsSpan()
+		idx.removeSpan(m.mem, vs, ve, steps)
 	}
 	idx.removeSpan(rec.mem, rec.start, rec.end, steps)
 }
@@ -821,6 +1059,21 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 					return true
 				}
 			}
+		}
+	}
+	if rec.mapObj != nil {
+		m := rec.mapObj
+		if idx.objs[&m.keysTag] > 0 || idx.objs[&m.valsTag] > 0 {
+			*comparisons++
+			return true
+		}
+		ks, ke := m.keysSpan()
+		if idx.overlapsSpan(m.mem, ks, ke, comparisons) {
+			return true
+		}
+		vs, ve := m.valsSpan()
+		if idx.overlapsSpan(m.mem, vs, ve, comparisons) {
+			return true
 		}
 	}
 	return idx.overlapsSpan(rec.mem, rec.start, rec.end, comparisons)
@@ -852,6 +1105,36 @@ func poolBorrowRec(p *poolObj, isMut bool) borrowRec {
 		isMut: isMut,
 		obj:   p,
 		mem:   p.mem,
+		start: start,
+		end:   end,
+	}
+}
+
+func mapBorrowRec(m *mapObj, isMut bool) borrowRec {
+	return borrowRec{
+		isMut:  isMut,
+		obj:    m,
+		mapObj: m,
+	}
+}
+
+func mapKeysBorrowRec(m *mapObj, isMut bool) borrowRec {
+	start, end := m.keysSpan()
+	return borrowRec{
+		isMut: isMut,
+		obj:   &m.keysTag,
+		mem:   m.mem,
+		start: start,
+		end:   end,
+	}
+}
+
+func mapValuesBorrowRec(m *mapObj, isMut bool) borrowRec {
+	start, end := m.valsSpan()
+	return borrowRec{
+		isMut: isMut,
+		obj:   &m.valsTag,
+		mem:   m.mem,
 		start: start,
 		end:   end,
 	}
@@ -1332,6 +1615,22 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			}
 			sv := pool.rowsSlice()
 			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
+		case TyMapKeys:
+			checkRef(TyMapKeys, p.ref)
+			m := p.ref.(*mapObj)
+			if !sameType(m.keyType, pt.Elem) {
+				internalf("map key type mismatch")
+			}
+			sv := m.keysSlice()
+			return localSlot{ref: sv}, mapKeysBorrowRec(m, isMut)
+		case TyMapValues:
+			checkRef(TyMapValues, p.ref)
+			m := p.ref.(*mapObj)
+			if !sameType(m.valType, pt.Elem) {
+				internalf("map value type mismatch")
+			}
+			sv := m.valsSlice()
+			return localSlot{ref: sv}, mapValuesBorrowRec(m, isMut)
 		default:
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
 			return localSlot{}, borrowRec{}
@@ -1341,7 +1640,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		internalf("cannot borrow type kind %d as kind %d", p.typ.Kind, pt.Kind)
 	}
 	switch pt.Kind {
-	case TyList, TyPool, TyStr, TyArena:
+	case TyList, TyPool, TyMap, TyStr, TyArena:
 		checkRef(pt.Kind, p.ref)
 		checkRefType(pt, p.ref)
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)

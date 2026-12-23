@@ -98,16 +98,32 @@ func (p *parser) parseProgram() *Program {
 	return prog
 }
 
+func (p *parser) parseTypeParams() []string {
+	if p.peek().Kind != TokLBracket {
+		return nil
+	}
+	p.next()
+	var params []string
+	params = append(params, p.expect(TokIdent).Text)
+	for p.peek().Kind == TokComma {
+		p.next()
+		params = append(params, p.expect(TokIdent).Text)
+	}
+	p.expect(TokRBracket)
+	return params
+}
+
 func (p *parser) parseFnDecl() *FnDecl {
 	p.expect(TokFn)
 	nameTok := p.expect(TokIdent)
+	typeParams := p.parseTypeParams()
 	params := p.parseParams()
 	var retType TypeExpr
 	if p.peek().Kind == TokArrow {
 		p.next()
 		retType = p.parseType()
 	}
-	return &FnDecl{Name: nameTok.Text, Pos: nameTok.Pos, Params: params, RetType: retType, Body: p.parseBlock()}
+	return &FnDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, Params: params, RetType: retType, Body: p.parseBlock()}
 }
 
 func (p *parser) parseParams() []Param {
@@ -151,6 +167,7 @@ func (p *parser) parseExternDecl() *ExternDecl {
 func (p *parser) parseUnionDecl() *UnionDecl {
 	p.expect(TokUnion)
 	nameTok := p.expect(TokIdent)
+	typeParams := p.parseTypeParams()
 	p.expect(TokLBrace)
 	p.skipNL()
 	var cases []CaseDecl
@@ -171,7 +188,7 @@ func (p *parser) parseUnionDecl() *UnionDecl {
 		}
 	}
 	p.expect(TokRBrace)
-	return &UnionDecl{Name: nameTok.Text, Pos: nameTok.Pos, Cases: cases}
+	return &UnionDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, Cases: cases}
 }
 
 func (p *parser) parseDistinctDecl() *DistinctDecl {
@@ -185,6 +202,7 @@ func (p *parser) parseDistinctDecl() *DistinctDecl {
 func (p *parser) parseStructDecl() *StructDecl {
 	p.expect(TokStruct)
 	nameTok := p.expect(TokIdent)
+	typeParams := p.parseTypeParams()
 	p.expect(TokLBrace)
 	p.skipNL()
 	var fields []FieldDecl
@@ -200,7 +218,7 @@ func (p *parser) parseStructDecl() *StructDecl {
 		}
 	}
 	p.expect(TokRBrace)
-	return &StructDecl{Name: nameTok.Text, Pos: nameTok.Pos, Fields: fields}
+	return &StructDecl{Name: nameTok.Text, Pos: nameTok.Pos, TypeParams: typeParams, Fields: fields}
 }
 
 func (p *parser) parseType() TypeExpr {
@@ -250,8 +268,27 @@ func (p *parser) parseType() TypeExpr {
 		err := p.parseType()
 		p.expect(TokRBracket)
 		return &ResultTypeExpr{Ok: ok, Err: err, Pos: tok.Pos}
+	case "Map":
+		if p.peek().Kind == TokLBracket {
+			p.next()
+			key := p.parseType()
+			p.expect(TokComma)
+			val := p.parseType()
+			p.expect(TokRBracket)
+			return &MapTypeExpr{Key: key, Val: val, Pos: tok.Pos}
+		}
 	}
-	return &NamedTypeExpr{Name: tok.Text, Pos: tok.Pos}
+	var typeArgs []TypeExpr
+	if p.peek().Kind == TokLBracket {
+		p.next()
+		typeArgs = append(typeArgs, p.parseType())
+		for p.peek().Kind == TokComma {
+			p.next()
+			typeArgs = append(typeArgs, p.parseType())
+		}
+		p.expect(TokRBracket)
+	}
+	return &NamedTypeExpr{Name: tok.Text, TypeArgs: typeArgs, Pos: tok.Pos}
 }
 
 func (p *parser) parseBlock() *Block {

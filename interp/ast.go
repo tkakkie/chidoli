@@ -12,6 +12,7 @@ type Program struct {
 type FnDecl struct {
 	Name       string
 	Pos        Pos
+	TypeParams []string
 	Params     []Param
 	RetType    TypeExpr
 	Body       *Block
@@ -45,10 +46,11 @@ type Param struct {
 }
 
 type StructDecl struct {
-	Name     string
-	Pos      Pos
-	Fields   []FieldDecl
-	Resolved *Type
+	Name       string
+	Pos        Pos
+	TypeParams []string
+	Fields     []FieldDecl
+	Resolved   *Type
 }
 
 type FieldDecl struct {
@@ -58,10 +60,11 @@ type FieldDecl struct {
 }
 
 type UnionDecl struct {
-	Name     string
-	Pos      Pos
-	Cases    []CaseDecl
-	Resolved *Type
+	Name       string
+	Pos        Pos
+	TypeParams []string
+	Cases      []CaseDecl
+	Resolved   *Type
 }
 
 // CaseDecl is a case of a union; Payload is nil for a case without one.
@@ -92,8 +95,9 @@ type ExternDecl struct {
 type TypeExpr interface{ typeExprNode() }
 
 type NamedTypeExpr struct {
-	Name string
-	Pos  Pos
+	Name     string
+	TypeArgs []TypeExpr
+	Pos      Pos
 }
 type ArrayTypeExpr struct {
 	Len  Expr
@@ -129,6 +133,10 @@ type PoolTypeExpr struct {
 	Elem TypeExpr
 	Pos  Pos
 }
+type MapTypeExpr struct {
+	Key, Val TypeExpr
+	Pos      Pos
+}
 type HandleTypeExpr struct {
 	Elem TypeExpr
 	Pos  Pos
@@ -143,6 +151,7 @@ func (*ListTypeExpr) typeExprNode()     {}
 func (*OptionTypeExpr) typeExprNode()   {}
 func (*ResultTypeExpr) typeExprNode()   {}
 func (*PoolTypeExpr) typeExprNode()     {}
+func (*MapTypeExpr) typeExprNode()      {}
 func (*HandleTypeExpr) typeExprNode()   {}
 
 type Stmt interface{ stmtNode() }
@@ -298,17 +307,19 @@ type BinaryExpr struct {
 	litState    uint8
 }
 type FieldExpr struct {
-	Base       Expr
-	Field      string
-	Pos        Pos
-	Typ        *Type
-	IsLen      bool
-	IsRows     bool
-	IsSwizzle  bool
-	Swizzle    [4]uint8
-	SwizzleLen int
-	FieldIdx   int
-	placeState uint8
+	Base        Expr
+	Field       string
+	Pos         Pos
+	Typ         *Type
+	IsLen       bool
+	IsRows      bool
+	IsMapKeys   bool
+	IsMapValues bool
+	IsSwizzle   bool
+	Swizzle     [4]uint8
+	SwizzleLen  int
+	FieldIdx    int
+	placeState  uint8
 }
 type IndexExpr struct {
 	Base, Index Expr
@@ -361,6 +372,8 @@ const (
 	CallDot
 	CallCross
 	CallSqrt
+	CallAllocMap
+	CallPut
 	callKindEnd
 )
 

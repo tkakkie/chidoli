@@ -35,6 +35,9 @@ const (
 	TyPool
 	TyHandle
 	TyPoolRows
+	TyMap
+	TyMapKeys
+	TyMapValues
 )
 
 type StructField struct {
@@ -56,6 +59,7 @@ type Type struct {
 	Size   int64
 	Align  int64
 	Fields []StructField
+	Key    *Type
 	Elem   *Type
 	Len    int64
 	// Cases and PayloadOff describe a union, Option or Result: the tag is
@@ -66,6 +70,10 @@ type Type struct {
 	Base *Type
 	// IsPoolStruct is true for a struct with at least one Pool[T] field (5.9).
 	IsPoolStruct bool
+	// GenDecl and TypeArgs identify an instantiation of a generic struct or
+	// union (24.2).
+	GenDecl  any
+	TypeArgs []*Type
 
 	fieldIndex map[string]int
 	caseIndex  map[string]int
@@ -295,6 +303,18 @@ func NewPoolRowsType(elem *Type) *Type {
 	return &Type{Kind: TyPoolRows, Elem: elem, Size: 0, Align: 1}
 }
 
+func NewMapType(key, val *Type) *Type {
+	return &Type{Kind: TyMap, Name: "Map", Key: key, Elem: val, Size: 40, Align: 8}
+}
+
+func NewMapKeysType(key *Type) *Type {
+	return &Type{Kind: TyMapKeys, Elem: key, Size: 0, Align: 1}
+}
+
+func NewMapValuesType(val *Type) *Type {
+	return &Type{Kind: TyMapValues, Elem: val, Size: 0, Align: 1}
+}
+
 func roundUp(n, align int64) int64 {
 	if rem := n % align; rem != 0 {
 		return n + align - rem
@@ -433,7 +453,7 @@ func (t *Type) storage() storage {
 		return storeBytes
 	case TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyHandle:
 		return storeBytes
-	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows:
+	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues:
 		return storeRef
 	case TyDistinct:
 		return t.Base.storage()
@@ -460,7 +480,7 @@ func (t *Type) numClass() numClass {
 	case TyF32, TyF64:
 		return numFloat
 	case TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows:
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues:
 		return numNone
 	case TyDistinct:
 		return t.Base.numClass()
@@ -485,24 +505,35 @@ func (t *Type) IsNumeric() bool {
 
 func (t *Type) IsView() bool {
 	switch t.Kind {
-	case TySlice, TySoaSlice, TyList, TyStr:
+	case TySlice, TySoaSlice, TyList, TyStr, TyMap:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray, TyArena,
-		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows:
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
 	}
 }
 
+// isRowsView reports a pool.rows, map.keys or map.values pseudo-place (20.1, 25.2).
+func (t *Type) isRowsView() bool {
+	return t.Kind == TyPoolRows || t.Kind == TyMapKeys || t.Kind == TyMapValues
+}
+
+// IsMapKey reports whether t is a valid key type for Map[K, V] (25.1).
+func (t *Type) IsMapKey() bool {
+	p := t.Prim()
+	return p.IsInt() || p.Kind == TyBool || t.Kind == TyHandle
+}
+
 // isIndexable reports whether a type can be indexed and has .len (arrays,
-// slices, column arrays and slices, lists, strings and pool rows).
+// slices, column arrays and slices, lists, strings, pool rows, and map rows).
 func (t *Type) isIndexable() bool {
 	switch t.Kind {
-	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows:
+	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows, TyMapKeys, TyMapValues:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle:
+		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -530,12 +561,24 @@ func (t *Type) Equal(other *Type) bool {
 	switch t.Kind {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena:
 		return true
-	case TyStruct, TyUnion, TyDistinct:
+	case TyStruct, TyUnion:
+		if t.GenDecl != nil && t.GenDecl == other.GenDecl && len(t.TypeArgs) == len(other.TypeArgs) {
+			for i := range t.TypeArgs {
+				if !t.TypeArgs[i].Equal(other.TypeArgs[i]) {
+					return false
+				}
+			}
+			return true
+		}
+		return false
+	case TyDistinct:
 		return false
 	case TyArray, TySoaArray:
 		return t.Len == other.Len && t.Elem.Equal(other.Elem)
-	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows:
+	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues:
 		return t.Elem.Equal(other.Elem)
+	case TyMap:
+		return t.Key.Equal(other.Key) && t.Elem.Equal(other.Elem)
 	case TyResult:
 		return t.Cases[0].Payload.Equal(other.Cases[0].Payload) && t.Cases[1].Payload.Equal(other.Cases[1].Payload)
 	default:
@@ -549,7 +592,7 @@ func (t *Type) IsTagged() bool {
 	case TyUnion, TyOption, TyResult:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray,
-		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows:
+		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
