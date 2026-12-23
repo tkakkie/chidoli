@@ -9,14 +9,13 @@ of its own so that a task loads only the sections it needs.
 The specification states rules only; reasons live in
 [`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
 tests refer to them by number. Each rule that can be violated names the error
-code a conforming compiler reports. This draft starts with the rules and
-numbers of [v0.0.5](../v0.0.5/README.md), revision 3: until a section is
-changed for v0.0.6, its text is the one of v0.0.5 and names that version.
+code a conforming compiler reports. Sections 1 to 22 keep the numbers of
+[v0.0.5](../v0.0.5/README.md), revision 3.
 
 The new syntax is confirmed ([#664](https://github.com/tkakkie/chidoli/pull/664)).
 Its design is in
-[`docs/design/syntax-v0.0.6.md`](../../docs/design/syntax-v0.0.6.md); the
-sections take it up one after the other.
+[`docs/design/syntax-v0.0.6.md`](../../docs/design/syntax-v0.0.6.md) and
+[`docs/design/syntax-v0.0.6-rules.md`](../../docs/design/syntax-v0.0.6-rules.md).
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
@@ -62,3 +61,4 @@ each must do and where they must agree.
 | [Appendix C. Room sample](appendix-c-room-sample.md) |
 | [Appendix D. Bodies sample](appendix-d-bodies-sample.md) |
 | [Appendix E. Columns sample](appendix-e-columns-sample.md) |
+| [Appendix F. Level sample](appendix-f-level-sample.md) |
