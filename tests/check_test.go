@@ -105,8 +105,11 @@ func findProgramCopyCalls(modules []programModule) []copyCallPos {
 	return all
 }
 
-// knownCopySizes records the exact byte size (5.5, 21.2) of each copy call in a
-// sample of conformance programs covering different explicit-copy types.
+// knownCopySizes records the exact byte size (5.5, 21.2, 24.8) of each copy
+// call in a sample of conformance programs covering different explicit-copy
+// types and generic uses. A size of 0 means the rules ask for no output line
+// for that copy (a copy in a generic function with no use, 24.8); otherwise it
+// is the exact size (the largest across all uses for a generic function).
 // Section 15.2 has no header field for copy sizes, so these are kept here.
 // Keys without a version prefix apply to every version in suiteVersions that has
 // the file; version-prefixed keys override them for one version.
@@ -127,6 +130,10 @@ var knownCopySizes = map[string][]int{
 	"21/soa_elements_example_valid.chi":              {12, 12},
 	"21/soa_more_places_valid.chi":                   {12, 12, 12, 12},
 	"21/soa_types_and_contexts_valid.chi":            {20, 36, 20, 24, 20, 24, 20, 20},
+	"v0.0.6/24/call_settle_slice_forms_run.chi":      {8},
+	"v0.0.6/24/same_fn_multiple_types_run.chi":       {8, 8, 8},
+	"v0.0.6/24/stop_in_generic_fn_r0201.chi":         {8},
+	"v0.0.6/24/unused_generic_valid.chi":             {0},
 }
 
 func lookupKnownCopySizes(relPath string) ([]int, string) {
@@ -144,14 +151,30 @@ func checkCopyOutput(res execResult, path string, want []copyCallPos, wantSizes 
 	if res.stderr != "" {
 		return errors.New(formatFailure("expected empty stderr", res, nil))
 	}
+	if wantSizes != nil {
+		if len(wantSizes) != len(want) {
+			return fmt.Errorf("internal test error: %d expected copy sizes for %d copy calls", len(wantSizes), len(want))
+		}
+		filteredWant := make([]copyCallPos, 0, len(want))
+		filteredSizes := make([]int, 0, len(wantSizes))
+		for i, size := range wantSizes {
+			if size < 0 {
+				return fmt.Errorf("internal test error: negative expected copy size %d", size)
+			}
+			if size == 0 {
+				continue
+			}
+			filteredWant = append(filteredWant, want[i])
+			filteredSizes = append(filteredSizes, size)
+		}
+		want = filteredWant
+		wantSizes = filteredSizes
+	}
 	if len(want) == 0 {
 		if res.stdout != "" {
 			return errors.New(formatFailure("expected empty stdout", res, nil))
 		}
 		return nil
-	}
-	if wantSizes != nil && len(wantSizes) != len(want) {
-		return fmt.Errorf("internal test error: %d expected copy sizes for %d copy calls", len(wantSizes), len(want))
 	}
 	if !strings.HasSuffix(res.stdout, "\n") {
 		return errors.New(formatFailure("expected stdout to end with newline", res, nil))
@@ -187,6 +210,15 @@ func TestKnownCopySizes(t *testing.T) {
 		raw, err := os.ReadFile(relPath)
 		if err != nil {
 			t.Errorf("%s: %v", relPath, err)
+			return
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Errorf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
+			return
+		}
+		if hdr.kind == expectCompileError {
+			t.Errorf("%s: knownCopySizes entry expects a compile error", relPath)
 			return
 		}
 		modules, err := loadProgramModules(relPath, raw)
@@ -225,6 +257,81 @@ func TestKnownCopySizes(t *testing.T) {
 		t.Errorf("exact size rejected: %v", err)
 	}
 	checkErrSubstr(t, checkCopyOutput(execResult{stdout: "a.chi:3:13: copy of 8 bytes\n"}, "a.chi", pos, []int{16}), "copy size = 8 bytes, want 16 bytes")
+}
+
+func TestCheckCopyOutput(t *testing.T) {
+	t.Parallel()
+	mixedPos := []copyCallPos{{line: 3, col: 13}, {line: 5, col: 9}, {line: 7, col: 13}}
+	mixedSizes := []int{16, 0, 8}
+	zeroPos := []copyCallPos{{line: 3, col: 13}, {line: 5, col: 9}}
+	zeroSizes := []int{0, 0}
+
+	for _, tc := range []struct {
+		name      string
+		res       execResult
+		want      []copyCallPos
+		wantSizes []int
+		wantErr   string
+	}{
+		{
+			name:      "mixed_ok",
+			res:       execResult{stdout: "a.chi:3:13: copy of 16 bytes\na.chi:7:13: copy of 8 bytes\n"},
+			want:      mixedPos,
+			wantSizes: mixedSizes,
+		},
+		{
+			name:      "missing_line",
+			res:       execResult{stdout: "a.chi:3:13: copy of 16 bytes\n"},
+			want:      mixedPos,
+			wantSizes: mixedSizes,
+			wantErr:   "got 1 copy lines, want 2",
+		},
+		{
+			name:      "extra_line_for_zero_size",
+			res:       execResult{stdout: "a.chi:3:13: copy of 16 bytes\na.chi:5:9: copy of 4 bytes\na.chi:7:13: copy of 8 bytes\n"},
+			want:      mixedPos,
+			wantSizes: mixedSizes,
+			wantErr:   "got 3 copy lines, want 2",
+		},
+		{
+			name:      "line_at_another_place",
+			res:       execResult{stdout: "a.chi:3:13: copy of 16 bytes\na.chi:5:9: copy of 8 bytes\n"},
+			want:      mixedPos,
+			wantSizes: mixedSizes,
+			wantErr:   `want "a.chi:7:13: copy of "<n> bytes`,
+		},
+		{
+			name:      "all_zero_empty_output",
+			res:       execResult{},
+			want:      zeroPos,
+			wantSizes: zeroSizes,
+		},
+		{
+			name:      "all_zero_with_output",
+			res:       execResult{stdout: "a.chi:3:13: copy of 8 bytes\n"},
+			want:      zeroPos,
+			wantSizes: zeroSizes,
+			wantErr:   "expected empty stdout",
+		},
+		{
+			name:      "wrong_size_count",
+			res:       execResult{},
+			want:      mixedPos,
+			wantSizes: []int{16, 8},
+			wantErr:   "internal test error: 2 expected copy sizes for 3 copy calls",
+		},
+		{
+			name:      "negative_size",
+			res:       execResult{},
+			want:      zeroPos,
+			wantSizes: []int{0, -1},
+			wantErr:   "internal test error: negative expected copy size -1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkErrSubstr(t, checkCopyOutput(tc.res, "a.chi", tc.want, tc.wantSizes), tc.wantErr)
+		})
+	}
 }
 
 func TestParseConformanceListCheckEntry(t *testing.T) {
@@ -305,6 +412,11 @@ func TestCheckConformanceCorpus(t *testing.T) {
 	for _, relPath := range allTests {
 		relPath := relPath
 		if !required[relPath] && !runAll {
+			if _, key := lookupKnownCopySizes(relPath); key != "" {
+				mu.Lock()
+				usedKeys[key] = true
+				mu.Unlock()
+			}
 			continue
 		}
 		testListed := listed && required[relPath]
