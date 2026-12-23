@@ -18,6 +18,9 @@ func (c *checker) match(n *ast.Match) {
 		}
 	}
 
+	// Charge the match once, before its arms. Even without payload types
+	// the declaration still determines case names, arity and coverage.
+	knownPayloads := t.generic == nil || c.lookInto(t, n.Position())
 	// Work proportional to the written arms even for many incomplete
 	// matches on the same large union. Expand only the reported help.
 	seen := make(map[string]bool, len(n.Arms))
@@ -41,7 +44,7 @@ func (c *checker) match(n *ast.Match) {
 			coverage = false
 		} else if t != unknown {
 			var valid bool
-			payload, tag, valid = c.pattern(t, arm.Pattern, qualified)
+			payload, tag, valid = c.pattern(t, arm.Pattern, qualified, knownPayloads)
 			if !valid {
 				coverage = false
 			} else {
@@ -76,7 +79,7 @@ func (c *checker) match(n *ast.Match) {
 }
 
 // A nil payload denotes a recognized case without a payload.
-func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union) (*checkedType, int, bool) {
+func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union, knownPayloads bool) (*checkedType, int, bool) {
 	name := p.Case.Text
 	help := ""
 	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind
@@ -87,6 +90,9 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union) (
 			if !ok {
 				c.error(p.Case.Position, "E4005", "unknown case "+name, "")
 				return unknown, 0, false
+			}
+			if !knownPayloads && t.cases[tag].Payload != nil {
+				return unknown, tag, true
 			}
 			return c.payloadType(t, tag), tag, true
 		}

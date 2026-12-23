@@ -38,6 +38,7 @@ type genericType struct {
 	columns     []*checkedType
 	spelling    string
 	nameTooLong bool
+	bodyCounted bool
 	number      int
 	body        *Body
 	call        *genericCallShape

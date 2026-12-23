@@ -9,7 +9,7 @@ import (
 
 const genericZeroHelp = "There is no zero of every `T`. Use a value that you have: `filled(copy(v))` for an array, `alloc_filled` for a slice; or `None` for an `Option`."
 
-const maxCallHeadTokens = 1_000_000
+const maxBodyTokens = 1_000_000
 
 func (c *checker) genericBody() bool {
 	return c.body != nil && len(c.body.fn.TypeParams) != 0
@@ -75,17 +75,40 @@ func (g *genericDecl) countedCall(args []*checkedType) *checkedType {
 	return prefix.instance
 }
 
-func (c *checker) countCallHead(g *genericDecl, args []*checkedType, at lexer.Position) *checkedType {
-	if use := g.countedCall(args); use != nil {
-		return use
+func (c *checker) countBodyTokens(g *genericDecl, at lexer.Position) bool {
+	if g.fn != nil {
+		c.bodyTokens += g.fn.HeadTokens
+	} else {
+		c.bodyTokens += g.tokens
+		c.bodyHasTypes = true
 	}
-	c.callHeadTokens += g.fn.HeadTokens
-	if c.callHeadTokens > maxCallHeadTokens {
-		c.callHeadsLimited = true
-		c.error(at, "E9001", "generic call heads exceed the token limit", "")
-		return nil
+	if c.bodyTokens > maxBodyTokens {
+		c.bodyLimited = true
+		message := "generic call heads exceed the token limit"
+		if c.bodyHasTypes {
+			message = "generic call heads and type declarations exceed the token limit"
+		}
+		c.error(at, "E9001", message, "")
+		return false
 	}
-	return c.instance(g, args)
+	return true
+}
+
+// A type can be named without looking into it. Charge the first inspection
+// separately from layout and phase 7 uses. Incomplete lists never share it.
+func (c *checker) lookInto(t *checkedType, at lexer.Position) bool {
+	g := t.generic
+	if c.locals == nil {
+		return true
+	}
+	if c.bodyLimited || g.bodyCounted {
+		return !c.bodyLimited
+	}
+	if !c.countBodyTokens(g.decl, at) {
+		return false
+	}
+	g.bodyCounted = t.hasIdentity()
+	return true
 }
 
 func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, target uint32) expression {
@@ -120,17 +143,24 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		}
 		return e
 	})
-	if c.callHeadsLimited {
+	if c.bodyLimited {
 		return invalid()
 	}
 	for _, arg := range settled {
-		if arg == nil || arg == unknown || !arg.hasIdentity() {
+		if arg == nil {
+			return invalid()
+		}
+		if arg == unknown || !arg.hasIdentity() {
+			c.countBodyTokens(g, n.Callee.Position)
 			return invalid()
 		}
 	}
-	use := c.countCallHead(g, settled, n.Callee.Position)
+	use := g.countedCall(settled)
 	if use == nil {
-		return invalid()
+		if !c.countBodyTokens(g, n.Callee.Position) {
+			return invalid()
+		}
+		use = c.instance(g, settled)
 	}
 	for _, e := range typed {
 		if !e.known() {

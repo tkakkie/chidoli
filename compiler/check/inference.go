@@ -114,8 +114,8 @@ func (c *checker) inferArguments(g *genericDecl, values []inferenceArgument,
 	for rank := 0; rank < 3; rank++ {
 		for i, value := range values {
 			if order[i] == rank {
-				// A nested call can reach the limit between arguments.
-				if g.fn != nil && c.callHeadsLimited {
+				// A nested place can reach the limit between arguments or parts.
+				if c.bodyLimited {
 					typed[i] = useArgument(i, typeArgument(i, unknown), unknown)
 				} else {
 					typed[i] = c.inferArgument(i, value, settled, typeArgument, useArgument)
@@ -325,12 +325,20 @@ func walkTypeArguments(roots []*checkedType, visit func(*checkedType) bool) {
 	}
 }
 
-func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name ast.Reference) *checkedType {
-	if want != nil && want != unknown && (want.generic == nil || want.generic.decl != g) {
-		c.error(name.Position, "E4001", "literal or case does not match expected type", "")
-		return unknown
+func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name ast.Reference) (typ, inspection *checkedType) {
+	if want == nil || want == unknown {
+		return want, nil
 	}
-	return want
+	if want.generic == nil || want.generic.decl != g {
+		c.error(name.Position, "E4001", "literal or case does not match expected type", "")
+		return unknown, nil
+	}
+	if c.bodyLimited {
+		return unknown, nil
+	}
+	// A layout error makes the parts' expectations and the result unknown,
+	// but the caller still charges the settled list after checking the parts.
+	return c.nameGeneric(want, name.Position), want
 }
 
 func (c *checker) canInferType(g *genericDecl, values []inferenceArgument) bool {
@@ -361,10 +369,20 @@ func (c *checker) inferType(g *genericDecl, name ast.Reference, values []inferen
 		func(i int, want *checkedType) expression { return c.expr(values[i].node, want) },
 		func(i int, e expression, want *checkedType) expression { return c.checkCopy(values[i].node, e, want) },
 	)
+	if c.bodyLimited {
+		return unknown, typed
+	}
 	for _, arg := range settled {
 		if arg == unknown {
+			if c.locals != nil {
+				c.countBodyTokens(g, name.Position)
+			}
 			return unknown, typed
 		}
 	}
-	return c.nameGeneric(c.instance(g, settled), name.Position), typed
+	t := c.instance(g, settled)
+	if !c.lookInto(t, name.Position) {
+		return unknown, typed
+	}
+	return c.nameGeneric(t, name.Position), typed
 }
