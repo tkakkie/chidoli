@@ -168,6 +168,7 @@ type Program struct {
 	bodies         map[*ast.Function]*Body
 	compositeTypes []*checkedType
 	genericUses    []*checkedType
+	functionUses   []*checkedType
 }
 
 // AnalyzeForTranslation completes type interning before returning the facts.
@@ -206,6 +207,7 @@ type checker struct {
 	columnSizes   map[*checkedType]*[viewAlignment]columnSize
 	literals      []literalClass
 	report        func(lexer.Diagnostic)
+	errorCount    int
 	afterPrepare  []func()
 	preparing     bool
 	prepareStep   int
@@ -217,6 +219,7 @@ type checker struct {
 	generics      map[ast.Decl]*genericDecl
 	namedUses     []genericUse
 	useColumns    map[*checkedType]lexer.Position
+	storedParams  map[*checkedType]bool
 
 	programLayoutBudget useBudget
 	genericLayoutBudget useBudget
@@ -301,6 +304,7 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 				c.resolveParam(param)
 			}
 			c.resolveIn(d.Result, resultType)
+			c.checkTypeParameters(d)
 			c.body = nil
 		default:
 			panic("unexpected declaration")
@@ -348,6 +352,7 @@ func (c *checker) prepare(order []ast.Decl) {
 }
 
 func (c *checker) error(at lexer.Position, code, message, help string) {
+	c.errorCount++
 	if c.evaluating != nil && code == "E7001" {
 		c.evaluating.stop = &lexer.Diagnostic{Position: at, Code: code, Message: message}
 		return
@@ -418,7 +423,7 @@ func (c *checker) declare(program *ast.Program) {
 			c.globals[d] = &global{}
 		case *ast.Function:
 			name, typeName = d.Name, false
-			mainSignature = len(d.Params) == 0 && d.Result == nil
+			mainSignature = len(d.Params) == 0 && d.Result == nil && len(d.TypeParams) == 0
 		default:
 			panic("unexpected declaration")
 		}
@@ -482,6 +487,7 @@ func (c *checker) declare(program *ast.Program) {
 				c.naming(item.Name, true)
 			}
 		case *ast.Function:
+			c.declareGeneric(d, d.Name, d.Generic)
 			c.members(d.Params, nil)
 		case *ast.Struct:
 			c.declareGeneric(d, d.Name, d.Generic)
@@ -505,7 +511,7 @@ func (c *checker) members(members []ast.Member, record *ast.Struct) {
 		m := &members[i]
 		name := m.Name.Text
 		_, duplicate := seen[name]
-		if duplicate || record == nil && (c.names[name] != nil || predeclared(name)) {
+		if duplicate || record == nil && (c.names[name] != nil || predeclared(name) || c.typeParameter(name) != nil) {
 			c.error(m.Name.Position, "E3002", "redeclared name "+name, "")
 		} else if record != nil {
 			seen[name] = len(c.fields[record])
@@ -797,6 +803,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 	}
 	facts[node] = t
+	if c.body != nil && c.generics[c.current] != nil {
+		c.body.noteLayout(t)
+	}
 	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind {
 		c.registerBodyComposite(t)
 	}

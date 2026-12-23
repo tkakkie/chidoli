@@ -2,11 +2,111 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
+
+func TestGenericFunctionC(t *testing.T) {
+	const source = `struct Cell[T] {
+    value: T
+}
+
+fn store[T](rows: mut soa []Cell[T], v: T) {
+    rows[0].value = copy(v)
+}
+
+fn first[T](rows: ref soa []Cell[T], n: i64) -> T {
+    if n == 0 {
+        return copy(rows[n].value)
+    }
+    return first(rows, n - 1)
+}
+
+fn choose[T](v: T, other: Option[T]) -> T {
+    match copy(other) {
+        Some(x) {
+            return copy(x)
+        }
+        None {
+            return copy(v)
+        }
+    }
+}
+
+fn unused[T](x: ref T) {
+    let cell: Cell[u16] = Cell{value: 9}
+}
+
+fn chdg_1_chdu_store() {}
+
+fn clocked() -> u32 {
+    print(1)
+    return 15
+}
+
+fn main() {
+    var a: soa [1]Cell[u32] = zeroed()
+    var b: soa [1]Cell[u8] = zeroed()
+    store(mut a, choose(clocked(), Some(2)))
+    store(mut b, 7)
+    print(first(a, 1))
+    print(first(b, 1))
+    print(choose(3, None))
+    chdg_1_chdu_store()
+}
+`
+	file := filepath.Join(t.TempDir(), "generated.c")
+	runProgram(t, source, "1\n2\n7\n3\n", "", "--sanitize", "--emit-c", file)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := string(raw)
+	names := regexp.MustCompile(` (chdg_([0-9]+)_chdu_(store|first|choose))\([^\n]+\) \{`).FindAllStringSubmatch(c, -1)
+	if len(names) != 6 || strings.Contains(c, "_chdu_unused") {
+		t.Fatalf("expected six specialized functions and no unused template, got %v", names)
+	}
+	cost := regexp.MustCompile(`chd_gen_cost_(chdg_[0-9]+_chdu_choose) = ([0-9]+)`).FindAllStringSubmatch(c, -1)
+	if len(cost) != 2 || cost[0][2] == cost[1][2] {
+		t.Fatalf("expected two different costs for choose, got %v", cost)
+	}
+	seen := make(map[string]bool)
+	for _, name := range names {
+		if seen[name[2]] {
+			t.Fatalf("reused function use number %s", name[2])
+		}
+		seen[name[2]] = true
+	}
+	types := regexp.MustCompile(`} chdg_([0-9]+)_chdu_Cell;`).FindAllStringSubmatch(c, -1)
+	if len(types) != 2 {
+		t.Fatalf("expected two Cell uses, got %v", types)
+	}
+	for _, typ := range types {
+		if seen[typ[1]] {
+			t.Fatalf("function and type have the same use number %s", typ[1])
+		}
+	}
+}
+
+func TestGenericFunctionStopLocation(t *testing.T) {
+	exe, path := buildProgram(t, `fn read_at[T](xs: ref []T, index: i64) -> T {
+    return copy(xs[index])
+}
+
+fn main() {
+    print(read_at([7], 1))
+}
+`, "--sanitize")
+	raw, err := exec.Command(exe).CombinedOutput()
+	exit, ok := err.(*exec.ExitError)
+	want := "stop[R0201] " + path + ":2:19: index out of bounds\n"
+	if !ok || exit.ExitCode() != 101 || string(raw) != want {
+		t.Fatalf("got %v, %q, want exit 101 and %q", err, raw, want)
+	}
+}
 
 func TestGenericTypeC(t *testing.T) {
 	const source = `struct Cell[T] {

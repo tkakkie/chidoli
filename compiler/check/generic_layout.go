@@ -111,6 +111,9 @@ walk:
 func (c *checker) checkNamedUses(from int) {
 	current := c.current
 	for _, use := range c.namedUses[from:] {
+		if use.typ.functionUse() {
+			continue
+		}
 		c.current = use.owner
 		c.layout(use.typ)
 		if message := use.typ.layoutError; message != "" {

@@ -58,19 +58,20 @@ func (c *checker) collectUses() *Diagnostics {
 		if seen[root.typ] {
 			continue
 		}
-		start := len(c.genericUses)
 		var types []*checkedType
+		var uses []*checkedType
+		var functions []*checkedType
 		if !c.walkUses(root.typ, seen, func(t *checkedType) {
+			if t.functionUse() {
+				functions = append(functions, t)
+				uses = append(uses, t)
+				return
+			}
 			types = append(types, t)
 			if g := t.generic; g != nil {
-				c.genericUses = append(c.genericUses, t)
+				uses = append(uses, t)
 				for _, col := range g.columns {
-					if c.useColumns == nil {
-						c.useColumns = make(map[*checkedType]lexer.Position)
-					}
-					if c.useColumns[col].Line == 0 {
-						c.useColumns[col] = root.at
-					}
+					c.useColumn(col, root.at)
 				}
 			}
 		}, &budget) {
@@ -90,19 +91,46 @@ func (c *checker) collectUses() *Diagnostics {
 				layoutError = msg
 			}
 		}
+		frameError := false
+		for _, fn := range functions {
+			msg, over := c.layoutFunction(fn, root.at)
+			if msg != "" && (layoutError == "" || msg < layoutError) {
+				layoutError = msg
+			}
+			frameError = frameError || over
+		}
 		if layoutError != "" {
 			return &Diagnostics{Diagnostic: lexer.Diagnostic{
 				Position: root.at, Code: "E4012", Message: layoutError,
 			}}
 		}
-		slices.SortFunc(c.genericUses[start:], func(a, b *checkedType) int {
+		if frameError {
+			return &Diagnostics{Diagnostic: lexer.Diagnostic{
+				Position: root.at, Code: "E4019", Message: "function frame cost exceeds the stack budget",
+			}}
+		}
+		slices.SortFunc(uses, func(a, b *checkedType) int {
 			return cmp.Compare(a.generic.spelling, b.generic.spelling)
 		})
-		for i := start; i < len(c.genericUses); i++ {
-			c.genericUses[i].generic.number = i + 1
+		for _, t := range uses {
+			t.generic.number = len(c.genericUses) + len(c.functionUses) + 1
+			if t.functionUse() {
+				c.functionUses = append(c.functionUses, t)
+			} else {
+				c.genericUses = append(c.genericUses, t)
+			}
 		}
 	}
 	return nil
+}
+
+func (c *checker) useColumn(t *checkedType, at lexer.Position) {
+	if c.useColumns == nil {
+		c.useColumns = make(map[*checkedType]lexer.Position)
+	}
+	if c.useColumns[t].Line == 0 {
+		c.useColumns[t] = at
+	}
 }
 
 func useLimit(at lexer.Position) *Diagnostics {
@@ -128,7 +156,12 @@ func (c *checker) walkUses(root *checkedType, seen map[*checkedType]bool, visit 
 			if !budget.add(t, maxUseTokens) {
 				return false
 			}
-			members := c.specializeMembers(t)
+			var members []*checkedType
+			if t.functionUse() {
+				members = c.specializeNames(t.generic)
+			} else {
+				members = c.specializeMembers(t)
+			}
 			for j := len(members) - 1; j >= 0; j-- {
 				todo = append(todo, members[j])
 			}
@@ -165,7 +198,11 @@ func (c *checker) usedGenericDeclarations() map[*genericDecl]bool {
 		if t.generic != nil && !used[t.generic.decl] {
 			g := t.generic.decl
 			used[g] = true
-			c.recordTypes(g.decl, func(node ast.Type) { todo = append(todo, c.types[node]) })
+			if t.functionUse() {
+				todo = append(todo, g.named...)
+			} else {
+				c.recordTypes(g.decl, func(node ast.Type) { todo = append(todo, c.types[node]) })
+			}
 		}
 		for j := t.argumentCount() - 1; j >= 0; j-- {
 			todo = append(todo, t.argument(j))
@@ -193,7 +230,12 @@ func typeSpelling(t *checkedType, limit int) string {
 				stack = stack[:i]
 				continue
 			}
-			prefix := t.spellingPrefix()
+			prefix := ""
+			if t.generic != nil {
+				prefix = t.generic.decl.name.Text
+			} else {
+				prefix = t.spellingPrefix()
+			}
 			out.WriteString(prefix)
 			if t.argumentCount() == 0 {
 				stack = stack[:i]

@@ -55,17 +55,26 @@ func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeL
 		plans = make(map[lexer.Position]runtimeChecks)
 	}
 	// A copy site has one notice, using the largest size across bodies (24.8).
-	for _, body := range c.bodies {
-		for at, typ := range body.copies {
+	addCopies := func(body *Body) {
+		for at, symbolic := range body.copies {
+			typ := body.concrete(symbolic)
 			if prev := copies[at]; prev == nil || prev.size < typ.size {
 				copies[at] = typ
 			}
+		}
+	}
+	for _, body := range c.bodies {
+		if len(body.fn.TypeParams) == 0 {
+			addCopies(body)
 		}
 		if includeChecks {
 			for at, checks := range body.checks {
 				plans[at] |= checks
 			}
 		}
+	}
+	for _, use := range c.functionUses {
+		addCopies(use.generic.body)
 	}
 	var notices []Notice
 	for _, token := range tokens {

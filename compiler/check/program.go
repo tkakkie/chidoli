@@ -147,18 +147,34 @@ func (p *Program) Global(b *ast.Binding) (Type, Constant) {
 	return Type{g.typ}, Constant{g.value}
 }
 func (p *Program) Body(f *ast.Function) *Body { return p.bodies[f] }
-func (p *Program) CompositeCount() int        { return len(p.compositeTypes) }
-func (p *Program) Composite(i int) Type       { return Type{p.compositeTypes[i]} }
-func (b *Body) FrameCost() int64              { return b.frameCost }
-func (b *Body) Resolve(t ast.Type) Type       { return Type{b.types[t]} }
+func (p *Program) FunctionUses() iter.Seq2[*ast.Function, *Body] {
+	return func(yield func(*ast.Function, *Body) bool) {
+		for _, t := range p.functionUses {
+			if !yield(t.generic.decl.fn, t.generic.body) {
+				return
+			}
+		}
+	}
+}
+
+func (p *Program) CompositeCount() int  { return len(p.compositeTypes) }
+func (p *Program) Composite(i int) Type { return Type{p.compositeTypes[i]} }
+func (b *Body) FrameCost() int64        { return b.frameCost }
+func (b *Body) Resolve(t ast.Type) Type { return Type{b.concrete(b.types[t])} }
+func (b *Body) UseNumber() int {
+	if b.use == nil {
+		return 0
+	}
+	return b.use.number
+}
 func (b *Body) Exits() (hasDefer, propagates bool) {
 	return b.exits.hasDefer, b.exits.propagates
 }
-func (b *Body) Binding(node *ast.Binding) Type { return Type{b.bindings[node].typ} }
-func (b *Body) Counter(node *ast.For) Type     { return Type{b.counters[node]} }
+func (b *Body) Binding(node *ast.Binding) Type { return Type{b.concrete(b.bindings[node].typ)} }
+func (b *Body) Counter(node *ast.For) Type     { return Type{b.concrete(b.counters[node])} }
 func (b *Body) MatchArm(node *ast.Block) (tag int, payload Type) {
 	arm := b.arms[node]
-	return arm.tag, Type{arm.payload}
+	return arm.tag, Type{b.concrete(arm.payload)}
 }
 
 // CallTarget is the callable selected during checking.
@@ -166,11 +182,21 @@ type CallTarget struct {
 	Decl       ast.Decl
 	Builtin    builtin.Function
 	Conversion Type
+	use        *checkedType
+}
+
+func (t CallTarget) SpecializedBody() *Body {
+	if t.use == nil {
+		return nil
+	}
+	return t.use.generic.body
 }
 
 func (b *Body) Call(node *ast.Call) CallTarget {
 	if index := b.expression(node).index; index != 0 {
-		return b.calls[index-1]
+		target := b.calls[index-1]
+		target.use = b.concrete(target.use)
+		return target
 	}
 	return CallTarget{}
 }
@@ -238,7 +264,7 @@ func (b *Body) Expression(e ast.Expr) Expression {
 	if _, call := e.(*ast.Call); !call {
 		member = int(x.index)
 	}
-	return Expression{Type{x.typ}, x.number, x.place, x.borrowed, x.stable, swizzle, member}
+	return Expression{Type{b.concrete(x.typ)}, x.number, x.place, x.borrowed, x.stable, swizzle, member}
 }
 
 func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checkedType) {

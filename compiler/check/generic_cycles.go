@@ -1,6 +1,9 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
 
 // recordTypes visits the fields and cases that contribute to a declaration.
 func (c *checker) recordTypes(d ast.Decl, visit func(ast.Type)) {
@@ -32,6 +35,7 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 	}
 	edges := make(map[ast.Decl][]ast.Decl)
 	stored := make(map[*checkedType]bool)
+	c.storedParams = stored
 	waiting := make(map[*checkedType][]use)
 	var todo []use
 	for _, d := range decls {
@@ -69,7 +73,7 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 			case ast.ListName, ast.HandleName, ast.PoolName:
 			default:
 				d := c.names[t.Name.Text]
-				if g := c.generics[d]; g != nil && len(g.params) == len(t.Args) {
+				if g := c.generics[d]; g != nil && c.records[d] != nil && len(g.params) == len(t.Args) {
 					edges[u.owner] = append(edges[u.owner], d)
 					for i, p := range g.params {
 						arg := use{u.owner, t.Args[i]}
@@ -196,4 +200,80 @@ func (c *checker) growingCycles(decls []ast.Decl) {
 		c.current = first
 		c.error(c.generics[first].name.Position, "E4033", "generic types require an unbounded chain of uses", "")
 	})
+}
+
+// Only calls can name functions. Type declarations cannot be on a cycle
+// through a function, so phase 4 has already checked the other cycles.
+func (c *checker) growingFunctionCycle(decls []ast.Decl) *Diagnostics {
+	var nodes []*checkedType
+	edges := make(map[*checkedType][]*checkedType)
+	owners := make(map[*checkedType]*genericDecl)
+	for _, decl := range decls {
+		g := c.generics[decl]
+		if g == nil || g.fn == nil {
+			continue
+		}
+		for _, param := range g.params {
+			owners[param] = g
+			nodes = append(nodes, param)
+		}
+	}
+	if len(nodes) == 0 {
+		return nil
+	}
+	var arguments []*checkedType
+	for _, decl := range decls {
+		g := c.generics[decl]
+		if g == nil || g.fn == nil {
+			continue
+		}
+		for _, use := range g.named {
+			if !use.functionUse() || !use.open {
+				continue
+			}
+			for i, arg := range use.generic.args {
+				if !arg.open {
+					continue
+				}
+				edges[arg] = append(edges[arg], use.generic.decl.params[i])
+				arguments = append(arguments, arg)
+			}
+		}
+	}
+	walkTypeArguments(arguments, func(t *checkedType) bool {
+		if !t.open || t.kind == parameterKind {
+			return false
+		}
+		nodes = append(nodes, t)
+		for i := range t.argumentCount() {
+			child := t.argument(i)
+			if child.open {
+				edges[child] = append(edges[child], t)
+			}
+		}
+		return true
+	})
+	var first *genericDecl
+	components(nodes, edges, func(group []*checkedType, cyclic bool) {
+		if !cyclic {
+			return
+		}
+		grows := false
+		for _, t := range group {
+			grows = grows || t.kind != parameterKind
+		}
+		if grows {
+			for _, t := range group {
+				if owner := owners[t]; owner != nil && (first == nil || earlier(owner.decl, first.decl)) {
+					first = owner
+				}
+			}
+		}
+	})
+	if first == nil {
+		return nil
+	}
+	return &Diagnostics{Diagnostic: lexer.Diagnostic{
+		Position: first.name.Position, Code: "E4033", Message: "generic functions require an unbounded chain of uses",
+	}}
 }
