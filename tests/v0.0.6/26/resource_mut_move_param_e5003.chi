@@ -1,0 +1,15 @@
+// rule: 26.3, 6.20, 8.3
+// expect: compile-error E5003 line 12 column 26
+resource File
+
+extern "level_read" fn read_file(file: mut File, out: mut []u8) -> i64
+
+extern "level_close" fn close_file(file: move File)
+
+fn load(file: move File, out: mut []u8) -> i64 {
+    defer close_file(move file)
+    // A move parameter is not a var or mut parameter.
+    return read_file(mut file, mut out)
+}
+
+fn main() {}

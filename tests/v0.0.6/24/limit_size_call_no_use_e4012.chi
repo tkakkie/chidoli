@@ -1,0 +1,12 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 9 column 15
+// unused has no uses, but [2][9000000]u8 has no type parameter so it is checked in phase 5.
+fn pair[T](v: ref T) -> [2]T {
+    return [copy(v), copy(v)]
+}
+
+fn unused[T](v: ref T, big: ref [9000000]u8) {
+    let two = pair(big)
+}
+
+fn main() {}

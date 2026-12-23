@@ -1,0 +1,15 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 14 column 5
+struct Double[T] {
+    a: T
+    b: T
+}
+
+fn wrap[T](v: ref T) {
+    let d = Double{a: copy(v), b: copy(v)}
+}
+
+fn main() {
+    var big: [9000000]u8 = zeroed()
+    wrap(big)
+}

@@ -1,0 +1,9 @@
+// rule: 24.3, 24.4
+// expect: compile-error E4001 line 6 column 13
+fn same[T](x: ref T, y: ref T) {}
+
+fn outer[A, B](a: ref A, b: ref B) {
+    same(a, b)
+}
+
+fn main() {}

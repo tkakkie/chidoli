@@ -1,0 +1,7 @@
+// rule: 27.1
+// expect: compile-error E4020 line 5 column 25
+resource File
+
+extern "f" fn f(r: move Result[File, i64])
+
+fn main() {}

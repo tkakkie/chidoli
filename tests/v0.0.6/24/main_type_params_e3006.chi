@@ -1,0 +1,4 @@
+// rule: 24.1, 4.7
+// expect: compile-error E3006 line 4 column 4
+// Parameter x: T avoids a second phase 4 error E4031 on T.
+fn main[T](x: T) {}

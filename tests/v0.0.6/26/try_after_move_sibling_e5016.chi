@@ -1,0 +1,21 @@
+// rule: 26.4
+// expect: compile-error E5016 line 17 column 29
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn code() -> Option[i64] {
+    return Some(1)
+}
+
+fn finish(file: move File, n: i64) {
+    close_file(move file)
+    print(n)
+}
+
+fn work(file: move File) -> Option[i64] {
+    finish(move file, code()?)
+    return Some(1)
+}
+
+fn main() {}

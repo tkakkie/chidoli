@@ -1,0 +1,8 @@
+// rule: 26.2, 26.8
+// expect: compile-error E4021 line 5 column 16
+fn fail() -> Result[i64, i64] {
+    let n: i64 = 1
+    return Err(move n)
+}
+
+fn main() {}

@@ -1,0 +1,10 @@
+// rule: 24.4
+// expect: compile-error E4020 line 8 column 19
+fn touch[T](v: mut T) {}
+
+fn main() {
+    arena a(256) {
+        var s: []i32 = alloc_zeroed(mut a, 4)
+        touch(mut s)
+    }
+}

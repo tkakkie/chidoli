@@ -1,0 +1,9 @@
+// rule: 24.5
+// expect: compile-error E4009 line 8 column 13
+struct Tag[T] {
+    number: i64
+}
+
+fn main() {
+    let t = Tag{number: 1}
+}

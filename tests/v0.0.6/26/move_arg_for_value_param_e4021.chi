@@ -1,0 +1,6 @@
+// rule: 26.2, 26.8
+// expect: compile-error E4021 line 5 column 11
+fn main() {
+    let n: i64 = 1
+    print(move n)
+}

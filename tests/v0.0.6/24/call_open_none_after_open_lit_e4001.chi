@@ -1,0 +1,8 @@
+// rule: 24.4, 5.14
+// expect: compile-error E4001 line 7 column 12
+// 1 (open without None) settles T to i64 before Some(None) is checked against Option[i64].
+fn f[T](a: Option[T], b: T) {}
+
+fn main() {
+    f(Some(None), 1)
+}

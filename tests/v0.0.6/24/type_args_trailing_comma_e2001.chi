@@ -1,0 +1,10 @@
+// rule: 3.15, 24.2
+// expect: compile-error E2001 line 8 column 23
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f(p: Pair[i32, i32,]) {}
+
+fn main() {}

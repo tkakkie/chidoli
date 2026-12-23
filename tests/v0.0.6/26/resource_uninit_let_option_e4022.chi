@@ -1,0 +1,9 @@
+// rule: 26.3, 7.1
+// expect: compile-error E4022 line 6 column 9
+resource File
+
+fn make() {
+    let found: Option[File]
+}
+
+fn main() {}

@@ -1,0 +1,18 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 17 column 5
+fn f3[T](v: ref T) {
+    let o: Option[T] = None
+}
+
+fn f2[T](v: ref T) {
+    f3(v)
+}
+
+fn f1[T](v: ref T) {
+    f2(v)
+}
+
+fn main() {
+    var big: [16777216]u8 = zeroed()
+    f1(big)
+}

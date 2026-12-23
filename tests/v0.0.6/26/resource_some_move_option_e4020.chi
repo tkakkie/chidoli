@@ -1,0 +1,9 @@
+// rule: 26.3, 5.14
+// expect: compile-error E4020 line 6 column 17
+resource File
+
+fn make(found: move Option[File]) {
+    let twice = Some(move found)
+}
+
+fn main() {}

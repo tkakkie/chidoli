@@ -1,0 +1,14 @@
+// rule: 24.5
+// expect: compile-error E4001 line 13 column 23
+struct Box[T] {
+    value: T
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn main() {
+    let a: Box[i64] = Pair{first: 1, second: 2}
+}

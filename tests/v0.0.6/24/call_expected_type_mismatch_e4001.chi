@@ -1,0 +1,17 @@
+// rule: 24.4
+// expect: compile-error E4001 line 16 column 18
+// The expected type i32 does not settle T; 1 and 2 settle T to i64.
+fn value_or[T](o: Option[T], other: T) -> T {
+    match copy(o) {
+        Some(v) {
+            return copy(v)
+        }
+        None {
+            return copy(other)
+        }
+    }
+}
+
+fn main() {
+    let n: i32 = value_or(Some(1), 2)
+}

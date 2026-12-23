@@ -1,0 +1,7 @@
+// rule: 24.1
+// expect: compile-error E4031 line 3 column 11
+fn unused[T](x: i64) {
+    let o: Option[T] = None
+}
+
+fn main() {}
