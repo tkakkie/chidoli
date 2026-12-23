@@ -53,7 +53,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 }
 
 func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast.Binding) {
-	if c.locals[name.Text] != nil || c.lookup(*name) != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
+	if c.locals[name.Text] != nil || c.names[keyFor(*name)] != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		if !predeclared(name.Text) {
 			c.naming(*name, false)
@@ -339,7 +339,7 @@ func (c *checker) assignment(n *ast.Assign) {
 	case "=":
 		c.useValue(n.Value, want)
 	case "<<=", ">>=":
-		c.shiftAmount(n.Op, n.Value)
+		c.shiftAmount(n.Op.Position, n.Value)
 		c.shiftLeft(n.Op, left)
 	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
 		op := n.BinaryOp()
@@ -354,10 +354,11 @@ func (c *checker) assignment(n *ast.Assign) {
 	c.planAssignment(n, left)
 }
 
-func (c *checker) shiftAmount(op lexer.Token, node ast.Expr) expression {
+func (c *checker) shiftAmount(at lexer.Position, node ast.Expr) expression {
 	e := c.defaultExpr(node, primitives["u32"])
 	if e.known() && (!e.typ.integer() || !e.typ.unsigned) {
-		return c.badOperator(op, "E4015")
+		c.error(at, "E4015", "shift amount must be unsigned", "")
+		return invalid()
 	}
 	return e
 }

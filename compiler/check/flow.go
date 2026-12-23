@@ -420,7 +420,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 		case *ast.Name:
 			if b := info.localBinding(); read && path.reachable && b != nil &&
 				!path.definite.has(f.bindings[b].id, f.setDepth) {
-				f.error(n.Position(), "E5001", "possibly uninitialized read of "+n.Token.Text)
+				f.error(n.Position(), "E5001", "possibly uninitialized read of "+n.Ref.Text)
 			}
 		case *ast.Literal:
 		case *ast.Unary:

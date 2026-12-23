@@ -15,6 +15,29 @@ type At lexer.Position
 
 func (at At) Position() lexer.Position { return lexer.Position(at) }
 
+// Reference names a declaration or a predeclared name. Its position is at
+// Text, the member identifier in a qualified name.
+type Reference struct {
+	Text      string
+	Qualifier string
+	lexer.Position
+}
+
+// Unqualified returns the spelling used to recognize predeclared names.
+func (r Reference) Unqualified() string {
+	if r.Qualifier != "" {
+		return ""
+	}
+	return r.Text
+}
+
+func (r Reference) Spelling() string {
+	if r.Qualifier != "" {
+		return r.Qualifier + "." + r.Text
+	}
+	return r.Text
+}
+
 type Decl interface {
 	Node
 	decl()
@@ -191,7 +214,7 @@ const (
 
 type NamedType struct {
 	At
-	Name lexer.Token
+	Name Reference
 }
 
 type ArrayType struct {
@@ -224,7 +247,7 @@ func (s *SliceType) Position() lexer.Position {
 // AppliedType is a type name followed by bracketed type arguments.
 type AppliedType struct {
 	At
-	Name lexer.Token
+	Name Reference
 	Args []Type
 }
 
@@ -294,8 +317,9 @@ type Arm struct {
 
 type Pattern struct {
 	At
-	Union, Case lexer.Token // Union is zero for an unqualified case.
-	Binding     lexer.Token // Zero for a pattern without a payload binding.
+	Union   Reference // Union is zero for an unqualified case.
+	Case    lexer.Token
+	Binding lexer.Token // Zero for a pattern without a payload binding.
 }
 
 type Defer struct {
@@ -320,7 +344,7 @@ func (*Jump) stmt()     {}
 
 type Name struct {
 	ExprAt
-	Token lexer.Token
+	Ref Reference
 }
 
 type Literal struct {
@@ -347,7 +371,7 @@ type Binary struct {
 
 type Call struct {
 	ExprAt
-	Callee lexer.Token
+	Callee Reference
 	Args   []Argument
 }
 
@@ -370,7 +394,7 @@ type ArrayLiteral struct {
 
 type StructLiteral struct {
 	ExprAt
-	Name   lexer.Token
+	Name   Reference
 	Fields []FieldInit
 }
 
@@ -396,9 +420,10 @@ type Index struct {
 
 type CaseValue struct {
 	ExprAt
-	Union, Case lexer.Token
-	Open        lexer.Position // Zero when no parentheses were written.
-	Args        []Expr
+	Union Reference
+	Case  lexer.Token
+	Open  lexer.Position // Zero when no parentheses were written.
+	Args  []Expr
 }
 
 type Propagate struct {

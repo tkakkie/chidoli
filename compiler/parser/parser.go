@@ -229,16 +229,15 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 	return program
 }
 
-func (p *parser) qualify(name lexer.Token, inside bool) lexer.Token {
+func (p *parser) qualify(name lexer.Token, inside bool) ast.Reference {
 	if p.imports[name.Text] && p.accept(".") {
 		if inside {
 			p.inside()
 		}
 		member := p.expect(lexer.Identifier)
-		member.Qualifier = name.Text
-		return member
+		return ast.Reference{Text: member.Text, Qualifier: name.Text, Position: member.Position}
 	}
-	return name
+	return ast.Reference{Text: name.Text, Position: name.Position}
 }
 
 func (p *parser) function() *ast.Function {
@@ -423,19 +422,15 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
-	name = p.qualify(name, inside)
+	ref := p.qualify(name, inside)
 	arity := 1
-	builtin := name.Text
-	if name.Qualifier != "" {
-		builtin = ""
-	}
-	switch builtin {
+	switch ref.Unqualified() {
 	case ast.ResultName:
 		arity = 2
 	case ast.ListName, ast.OptionName, ast.PoolName, ast.HandleName:
 	default:
 		if !p.accept("[") {
-			*tail = &ast.NamedType{At: at, Name: name}
+			*tail = &ast.NamedType{At: at, Name: ref}
 			return root
 		}
 		p.mark(p.next-1, TightBefore)
@@ -444,7 +439,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 			args = append(args, p.parseType(true))
 		}
 		p.expectInside("]")
-		*tail = &ast.AppliedType{At: at, Name: name, Args: args}
+		*tail = &ast.AppliedType{At: at, Name: ref, Args: args}
 		return root
 	}
 	if inside {
@@ -462,7 +457,7 @@ func (p *parser) parseType(inside bool) ast.Type {
 		args[i] = p.parseType(true)
 	}
 	p.expectInside("]")
-	*tail = &ast.AppliedType{At: at, Name: name, Args: args}
+	*tail = &ast.AppliedType{At: at, Name: ref, Args: args}
 	return root
 }
 

@@ -63,8 +63,8 @@ func (c *checker) diagnostics(p *ast.Program) *Diagnostics {
 	return ds
 }
 
-func (c *checker) hidden(name lexer.Token) bool {
-	key := keyFor(name)
+func (c *checker) hidden(name ast.Reference) bool {
+	key := declarationKey{name.File, name.Text}
 	if name.Qualifier != "" {
 		if c.doubtful[declarationKey{name.File, name.Qualifier}] {
 			return true

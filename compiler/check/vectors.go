@@ -22,7 +22,7 @@ var vectors = func() [5]*checkedType {
 		for i := range width {
 			record.Fields = append(record.Fields, ast.Member{
 				Name: lexer.Token{Text: vectorComponents[i : i+1]},
-				Type: &ast.NamedType{Name: lexer.Token{Text: "f32"}},
+				Type: &ast.NamedType{Name: ast.Reference{Text: "f32"}},
 			})
 			t.fieldOffsets[i] = int64(4 * i)
 		}

@@ -185,7 +185,7 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 				c.references(arg, add)
 			}
 		case *ast.Name:
-			if g, ok := c.dependency(n.Token).(*ast.Binding); ok {
+			if g, ok := c.dependency(n.Ref).(*ast.Binding); ok {
 				add(g)
 			}
 		case *ast.StructLiteral:
