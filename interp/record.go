@@ -2,6 +2,7 @@ package interp
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -86,6 +87,7 @@ type Record struct {
 	file  *os.File // the copy, which has no name any more
 	rs    io.ReadSeeker
 	lines *bufio.Reader
+	mem   []byte // when non-nil, readByte reads from mem instead of lines
 	line  int    // number of the line read last
 	hash  string // hash recorded in line 2
 	// otherProgram: the record is from a source with another hash (18.4).
@@ -438,6 +440,14 @@ func (rec *Record) seekTo(off int64) {
 }
 
 func (rec *Record) readByte() (byte, bool) {
+	if rec.mem != nil {
+		if len(rec.mem) == 0 {
+			return 0, false
+		}
+		c := rec.mem[0]
+		rec.mem = rec.mem[1:]
+		return c, true
+	}
 	c, err := rec.lines.ReadByte()
 	if err == nil {
 		return c, true
@@ -518,6 +528,22 @@ func (rec *Record) readHexByte() (byte, bool) {
 	return h<<4 | l, true
 }
 
+// unwrapSingle skips wrapper levels that hold a single child at offset 0:
+// distinct types, one-field structs and arrays of length 1.
+func unwrapSingle(typ *Type) *Type {
+	for {
+		typ = typ.Prim()
+		switch {
+		case typ.Kind == TyStruct && len(typ.Fields) == 1:
+			typ = typ.Fields[0].Type
+		case typ.Kind == TyArray && typ.Len == 1:
+			typ = typ.Elem
+		default:
+			return typ
+		}
+	}
+}
+
 func (rec *Record) matchSlotHex(typ *Type, slot localSlot) bool {
 	if !rec.matchByte('x') {
 		return false
@@ -534,20 +560,22 @@ func (rec *Record) matchSlotHex(typ *Type, slot localSlot) bool {
 		sv := slot.ref.(*sliceView)
 		checkArena(sv.mem)
 		elem := sv.elemType
+		stride := elem.Size
+		inner := unwrapSingle(elem)
 		for i := int64(0); i < sv.length; i++ {
-			if !rec.matchValueHex(elem, sv.mem.buf, sv.off+i*elem.Size) {
+			if !rec.matchValueHex(inner, sv.mem.buf, sv.off+i*stride) {
 				return false
 			}
 		}
 		return true
 	default:
 		checkArena(slot.mem)
-		return rec.matchValueHex(typ, slot.mem.buf, slot.off)
+		return rec.matchValueHex(unwrapSingle(typ), slot.mem.buf, slot.off)
 	}
 }
 
 func (rec *Record) matchValueHex(typ *Type, buf []byte, off int64) bool {
-	typ = typ.Prim()
+	typ = unwrapSingle(typ)
 	switch typ.Kind {
 	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64:
 		return rec.matchHexBytes(buf[off : off+typ.Size])
@@ -577,8 +605,10 @@ func (rec *Record) matchValueHex(typ *Type, buf []byte, off int64) bool {
 		}
 		return true
 	case TyArray:
+		stride := typ.Elem.Size
+		inner := unwrapSingle(typ.Elem)
 		for i := int64(0); i < typ.Len; i++ {
-			if !rec.matchValueHex(typ.Elem, buf, off+i*typ.Elem.Size) {
+			if !rec.matchValueHex(inner, buf, off+i*stride) {
 				return false
 			}
 		}
@@ -602,8 +632,10 @@ func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
 			}
 		}
 		elem := sv.elemType
+		stride := elem.Size
+		inner := unwrapSingle(elem)
 		for i := int64(0); i < sv.length; i++ {
-			if !rec.readValueHex(elem, buf, sv.off+i*elem.Size, write) {
+			if !rec.readValueHex(inner, buf, sv.off+i*stride, write) {
 				return false
 			}
 		}
@@ -614,13 +646,13 @@ func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
 		checkArena(slot.mem)
 		buf = slot.mem.buf
 	}
-	return rec.readValueHex(typ, buf, slot.off, write)
+	return rec.readValueHex(unwrapSingle(typ), buf, slot.off, write)
 }
 
 func (rec *Record) readValueHex(typ *Type, buf []byte, off int64, write bool) bool {
-	typ = typ.Prim()
+	typ = unwrapSingle(typ)
 	switch typ.Kind {
-	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64, TyBool, TyF32, TyF64:
+	case TyI8, TyU8, TyI16, TyU16, TyI32, TyU32, TyI64, TyU64, TyF32, TyF64:
 		var raw [8]byte
 		for i := int64(0); i < typ.Size; i++ {
 			b, ok := rec.readHexByte()
@@ -631,8 +663,6 @@ func (rec *Record) readValueHex(typ *Type, buf []byte, off int64, write bool) bo
 		}
 		if !write {
 			switch typ.Kind {
-			case TyBool:
-				return raw[0] <= 1
 			case TyF32:
 				bits := binary.LittleEndian.Uint32(raw[:4])
 				return bits&0x7fffffff <= 0x7f800000 || bits == canonF32NaN
@@ -652,8 +682,10 @@ func (rec *Record) readValueHex(typ *Type, buf []byte, off int64, write bool) bo
 		}
 		return true
 	case TyArray:
+		stride := typ.Elem.Size
+		inner := unwrapSingle(typ.Elem)
 		for i := int64(0); i < typ.Len; i++ {
-			if !rec.readValueHex(typ.Elem, buf, off+i*typ.Elem.Size, write) {
+			if !rec.readValueHex(inner, buf, off+i*stride, write) {
 				return false
 			}
 		}
@@ -686,6 +718,27 @@ func (rec *Record) clockNs(pos Pos) Value {
 	}
 	rec.stop("R0601", pos, fmt.Sprintf("line %d of the record does not fit this call: clock", rec.line))
 	panic("unreachable")
+}
+
+func (rec *Record) readMutWords(x *ExternDecl, slots []localSlot, write bool) bool {
+	firstMut := true
+	si := 0
+	for i, p := range x.Params {
+		if p.Mode == ModeNone {
+			continue
+		}
+		if p.Mode == ModeMut {
+			if !firstMut && !rec.matchByte(' ') {
+				return false
+			}
+			firstMut = false
+			if !rec.readSlotHex(x.ParamTypes[i], slots[si], write) {
+				return false
+			}
+		}
+		si++
+	}
+	return rec.matchByte('\n')
 }
 
 // call replays a call at pos of the external function x (18.4, 27.4).
@@ -756,6 +809,31 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 			rec.badCall(pos, x.CName)
 		}
 	}
+	// If the rest of the line is already in the buffer, validate and write
+	// directly from it without seeking back and re-reading the file.
+	if n := rec.lines.Buffered(); n > 0 {
+		if peek, err := rec.lines.Peek(n); err == nil {
+			if lf := bytes.IndexByte(peek, '\n'); lf >= 0 {
+				line := peek[:lf+1]
+				rec.mem = line
+				ok := rec.readMutWords(x, slots, false)
+				rec.mem = nil
+				if !ok {
+					rec.badCall(pos, x.CName)
+				}
+				rec.mem = line
+				ok = rec.readMutWords(x, slots, true)
+				rec.mem = nil
+				if !ok {
+					panic(&StopError{IsReadErr: true})
+				}
+				if _, err := rec.lines.Discard(lf + 1); err != nil {
+					panic(&StopError{IsReadErr: true})
+				}
+				return res
+			}
+		}
+	}
 	// Validate all written mut words and the terminating LF first, then seek
 	// back and write them into place (27.4).
 	writtenOff := rec.offset()
@@ -763,31 +841,11 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		if write {
 			rec.seekTo(writtenOff)
 		}
-		fail := func() {
+		if !rec.readMutWords(x, slots, write) {
 			if write {
 				panic(&StopError{IsReadErr: true})
 			}
 			rec.badCall(pos, x.CName)
-		}
-		firstMut := true
-		si = 0
-		for i, p := range x.Params {
-			if p.Mode == ModeNone {
-				continue
-			}
-			if p.Mode == ModeMut {
-				if !firstMut && !rec.matchByte(' ') {
-					fail()
-				}
-				firstMut = false
-				if !rec.readSlotHex(x.ParamTypes[i], slots[si], write) {
-					fail()
-				}
-			}
-			si++
-		}
-		if !rec.matchByte('\n') {
-			fail()
 		}
 	}
 	return res
