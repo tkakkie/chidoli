@@ -262,7 +262,7 @@ are not such cases.
 | E5005 | 8.5 | Missing return |
 | E5006 | 8.6 | Unreachable statement |
 | E5007 | 7.7 | `break` or `continue` outside a loop |
-| E5008 | 3.7, 3.14, 20.1, 22.6 | Invalid assignment target or `mut` argument |
+| E5008 | 3.7, 3.14, 20.1, 22.6, 26.2 | Invalid assignment target, `mut` argument or operand of `move` |
 | E5009 | 8.7, 21.4, 26.4 | A place passed as `mut`, or given away, is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
 | E5011 | 8.8, 25.5 | Rows changed in a loop that holds them |
