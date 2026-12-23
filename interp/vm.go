@@ -51,7 +51,7 @@ func (ev *evaluator) pushFrame(fn *FnDecl, code []instr) {
 				argStart := len(ev.operands) - fn.NumScalarParams
 				idx := 0
 				for i, p := range fn.Params {
-					if p.Mode == ModeNone && fn.ParamTypes[i].storage() == storeScalar {
+					if (p.Mode == ModeNone || p.Mode == ModeMove) && fn.ParamTypes[i].storage() == storeScalar {
 						scalars.setScalar(idx, fn.ParamTypes[i], ev.operands[argStart+idx])
 						idx++
 					}
@@ -226,6 +226,9 @@ func (ev *evaluator) exec() {
 			if ins.typ.isRowsView() || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
 				internalf("cannot load value of type kind %d", ins.typ.Kind)
 			}
+			if ins.typ.IsResourceType() {
+				internalf("use of resource without move")
+			}
 			p := ev.identPlace(fr, ins)
 			ev.checkPlace(p, "access to", true)
 			if ins.typ.storage() == storeRef {
@@ -233,6 +236,15 @@ func (ev *evaluator) exec() {
 			} else {
 				ev.pushOp(readVal(p.mem.buf, p.off, ins.typ))
 			}
+
+		case opMoveIdent:
+			p := ev.identPlace(fr, ins)
+			ev.checkPlace(p, "move of", true)
+			if ev.mutBorrows.count > 0 || ev.refBorrows.count > 0 {
+				ev.checkBorrowConflict(p.borrowRec(true), "move")
+			}
+			ev.pushOp(readVal(p.mem.buf, p.off, ins.typ))
+			p.mem.markMoved(p.off)
 
 		case opStoreNewLocal:
 			v := ev.popOp()
@@ -487,6 +499,9 @@ func (ev *evaluator) exec() {
 			if p.typ.storage() == storeRef {
 				internalf("cannot assign to place of type kind %d", p.typ.Kind)
 			}
+			if p.typ.IsResourceType() {
+				internalf("cannot assign to resource")
+			}
 			if p.readOnly {
 				internalf("cannot assign to read-only place")
 			}
@@ -682,12 +697,25 @@ func (ev *evaluator) exec() {
 			ev.pushFrame(ins.fn, ins.fn.code)
 
 		case opCallExtern:
+			if ins.arg > 0 {
+				ev.popBorrows(ins.arg)
+			}
 			if ev.replay == nil {
 				panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: "call of the external function " + ins.ext.Name})
 			}
-			args := len(ev.operands) - len(ins.ext.Params)
-			res := ev.replay.call(ins.pos, ins.ext, ev.operands[args:])
-			ev.operands = truncate(ev.operands, args)
+			nVals, nSlots := 0, 0
+			for _, p := range ins.ext.Params {
+				if p.Mode == ModeNone || p.Mode == ModeMove {
+					nVals++
+				} else {
+					nSlots++
+				}
+			}
+			valBase := len(ev.operands) - nVals
+			slotBase := len(ev.callArgs) - nSlots
+			res := ev.replay.call(ins.pos, ins.ext, ev.operands[valBase:], ev.callArgs[slotBase:])
+			ev.operands = truncate(ev.operands, valBase)
+			ev.callArgs = truncate(ev.callArgs, slotBase)
 			if ins.ext.ReturnType != nil {
 				ev.pushOp(res)
 			}

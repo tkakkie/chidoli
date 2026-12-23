@@ -106,6 +106,13 @@ func (p *parser) parseProgram() *Program {
 			gl := p.parseLetDecl(false)
 			gl.IsGlobal = true
 			prog.Globals = append(prog.Globals, gl)
+		case TokIdent:
+			if p.peek().Text == "resource" {
+				prog.Resources = append(prog.Resources, p.parseResourceDecl())
+			} else {
+				tok := p.peek()
+				failf("syntax error at %d:%d: unexpected top-level token %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
+			}
 		default:
 			tok := p.peek()
 			failf("syntax error at %d:%d: unexpected top-level token %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
@@ -177,6 +184,10 @@ func (p *parser) parseParams() []Param {
 		} else if p.peek().Kind == TokMut {
 			p.next()
 			mode = ModeMut
+		} else if p.peek().Kind == TokIdent && p.peek().Text == "move" {
+			p.next()
+			p.skipNL()
+			mode = ModeMove
 		}
 		params = append(params, Param{Name: pName.Text, Pos: pName.Pos, Mode: mode, Type: p.parseType()})
 		if p.peek().Kind != TokComma {
@@ -240,6 +251,13 @@ func (p *parser) parseDistinctDecl() *DistinctDecl {
 	p.expect(TokEq)
 	p.expect(TokDistinct)
 	return &DistinctDecl{Name: nameTok.Text, Pos: nameTok.Pos, Base: p.parseType()}
+}
+
+func (p *parser) parseResourceDecl() *ResourceDecl {
+	p.next() // resource
+	p.skipNL()
+	nameTok := p.expect(TokIdent)
+	return &ResourceDecl{Name: nameTok.Text, Pos: nameTok.Pos}
 }
 
 func (p *parser) parseStructDecl() *StructDecl {
@@ -733,6 +751,25 @@ func (p *parser) parsePrimary() Expr {
 		return &ArrayLitExpr{Pos: tok.Pos, Elems: elems}
 	case TokIdent:
 		p.next()
+		if tok.Text == "move" {
+			if p.peek().Kind == TokIdent {
+				nameTok := p.next()
+				return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
+			}
+			// 2.4, 2.12: `move` is a keyword in v0.0.6, so no NL stands after
+			// it, whereas in v0.0.5 it is an identifier. A `move`, NL, name is
+			// a move expression when followed by `,` (in a multi-line list,
+			// 3.11), `{` (`match`), or NL (a statement is never a name alone);
+			// no v0.0.5 statement starts with a name followed by `,` or `{`.
+			if p.peek().Kind == TokNL && p.peekAt(1).Kind == TokIdent {
+				switch p.peekAt(2).Kind {
+				case TokNL, TokComma, TokLBrace:
+					p.next()
+					nameTok := p.next()
+					return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
+				}
+			}
+		}
 		if p.imports[tok.Text] && p.peek().Kind == TokDot {
 			mod := tok.Text
 			p.next()

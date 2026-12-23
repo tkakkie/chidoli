@@ -8,6 +8,7 @@ const (
 	opPushConst opKind = iota + 1
 	opPushString
 	opLoadIdent
+	opMoveIdent
 	opStoreNewLocal
 	opInitUninitLocal
 	opPopN
@@ -346,6 +347,8 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.emit(instr{op: opPushString, bytes: x.Val})
 	case *IdentExpr:
 		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
+	case *MoveExpr:
+		l.emit(instr{op: opMoveIdent, arg: x.Slot, isScalar: x.IsScalar, typ: x.Typ})
 	case *ParenExpr:
 		l.lowerExpr(x.Inner)
 	case *UnaryExpr:
@@ -482,7 +485,7 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		for i, arg := range call.Args {
 			mode := call.Fn.Params[i].Mode
 			pt := call.Fn.ParamTypes[i]
-			if mode == ModeNone {
+			if mode == ModeNone || mode == ModeMove {
 				l.lowerExpr(arg)
 				if pt.storage() != storeScalar {
 					l.emit(instr{op: opPushArgVal, typ: pt})
@@ -500,10 +503,24 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 		}
 		l.emit(instr{op: opCallUser, fn: call.Fn, pos: call.NamePos, arg: borrows})
 	case CallExtern:
-		for _, arg := range call.Args {
-			l.lowerExpr(arg)
+		borrows := 0
+		for i, arg := range call.Args {
+			mode := call.Extern.Params[i].Mode
+			pt := call.Extern.ParamTypes[i]
+			if mode == ModeNone || mode == ModeMove {
+				l.lowerExpr(arg)
+				continue
+			}
+			if isPlace(arg, l.placeVisits) {
+				l.lowerPlace(arg)
+				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, name: call.Name})
+				borrows++
+			} else {
+				l.lowerExpr(arg)
+				l.emit(instr{op: opPushArgRefVal, typ: pt, typ2: arg.GetType()})
+			}
 		}
-		l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos})
+		l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos, arg: borrows})
 	case CallConv:
 		l.lowerExpr(call.Args[0])
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})
