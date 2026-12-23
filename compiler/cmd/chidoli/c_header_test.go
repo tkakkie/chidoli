@@ -96,6 +96,7 @@ func checkHeaderText(t *testing.T, path, source string) string {
 
 // 23.3, 27.6. Both modules use Data, but the duplicate declaration's
 // parameter name comes from the first declaration.
+// Results place File before Metadata and are the only reference to Ticket.
 func TestCHeaderModuleOrder(t *testing.T) {
 	linkDir(t)
 	testFile(t, "shared.chi", `pub struct Data {
@@ -111,11 +112,19 @@ struct Extra {
     point: Vec4
 }
 
+struct Metadata {
+    size: i64
+}
+
 resource File
+
+resource Ticket
 
 extern "z_shared" fn again(other: ref Data)
 
 extern "open_shared" fn open_file(extra: ref Extra) -> Option[File]
+
+extern "open_ticket" fn open_ticket(metadata: ref Metadata) -> Option[Ticket]
 
 extern "close_shared" fn close_file(file: move File)
 `, 0600)
@@ -166,10 +175,15 @@ struct shared_Extra {
     struct Vec4 point;
 };
 struct shared_File;
+struct shared_Metadata {
+    int64_t size;
+};
+struct shared_Ticket;
 void z_shared(const struct shared_Data *first);
 void a_main(const struct struct_NULL *data);
 void switch(void);
 struct shared_File *open_shared(const struct shared_Extra *extra);
+struct shared_Ticket *open_ticket(const struct shared_Metadata *metadata);
 void close_shared(struct shared_File *file);
 #endif
 `
