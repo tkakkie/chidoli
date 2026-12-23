@@ -13,7 +13,7 @@ whatever the signs), `FLT_EVAL_METHOD == 0`, and the layout of 5.5. It must
 not rely on anything else the C standard leaves undefined. (`--sanitize`
 does not check floating-point division by zero, 14.10.)
 
-**14.2** Names. Every user identifier — functions, structs, unions, distinct types, fields, global
+**14.2** Names. Every user identifier — functions, structs, unions, distinct types, resources, fields, global
 constants, parameters, locals, loop variables, payload names and arenas — is emitted with the prefix
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
 keyword, a C library name, a runtime name or a temporary. Runtime identifiers at file scope use the prefix `chd_`.
