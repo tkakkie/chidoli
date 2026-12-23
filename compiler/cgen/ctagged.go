@@ -42,7 +42,6 @@ func (g *generator) caseCode(at lexer.Position, t check.Type, tag int, value str
 // outside the switch so break still targets the enclosing loop.
 func (g *generator) matchCode(n *ast.Match) {
 	x := g.expression(n.Value)
-	t := g.program.Expression(n.Value).Type
 	dispatch, exit, end := g.temp(), g.temp(), g.temp()
 	close := n.Arms[len(n.Arms)-1].Body.Close
 	labels := make([]string, len(n.Arms))
@@ -55,8 +54,8 @@ func (g *generator) matchCode(n *ast.Match) {
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])
-		if p := g.program.PayloadBinding(arm.Body); p != (check.Type{}) {
-			value := cLvalue(x).member("u.e" + strconv.Itoa(t.CaseTag(arm.Case.Text))).load()
+		if tag, p := g.body.MatchArm(arm.Body); p != (check.Type{}) {
+			value := cLvalue(x).member("u.e" + strconv.Itoa(tag)).load()
 			g.emit(arm.Binding.Position, "const %s %s = %s;", g.cType(p), user(arm.Binding.Text), value)
 		}
 		g.blockCode(arm.Body, "")
@@ -68,7 +67,8 @@ func (g *generator) matchCode(n *ast.Match) {
 		if i == len(n.Arms)-1 {
 			g.emit(arm.Position(), "default: goto %s;", labels[i])
 		} else {
-			g.emit(arm.Position(), "case %d: goto %s;", t.CaseTag(arm.Case.Text), labels[i])
+			tag, _ := g.body.MatchArm(arm.Body)
+			g.emit(arm.Position(), "case %d: goto %s;", tag, labels[i])
 		}
 	}
 	g.emit(close, "}")

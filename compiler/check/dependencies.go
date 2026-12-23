@@ -139,15 +139,18 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 			t = n.Elem
 		case *ast.SliceType:
 			t, element = n.Elem, viewElement
-		case *ast.ListType:
-			t, element = n.Elem, viewElement
-		case *ast.OptionType:
-			t = n.Elem
-		case *ast.ResultType:
-			c.typeReferences(n.Elem, length, element, viewElement)
-			t = n.Error
-		case *ast.PoolSyntaxType:
-			t, element = n.Elem, viewElement
+		case *ast.AppliedType:
+			switch n.Name.Text {
+			case ast.ListName, ast.PoolName, ast.HandleName:
+				element = viewElement
+			case ast.OptionName, ast.ResultName:
+			default:
+				panic("unexpected applied type")
+			}
+			for _, arg := range n.Args[:len(n.Args)-1] {
+				c.typeReferences(arg, length, element, viewElement)
+			}
+			t = n.Args[len(n.Args)-1]
 		default:
 			panic("unexpected type syntax")
 		}

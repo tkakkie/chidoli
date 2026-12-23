@@ -38,14 +38,34 @@ type Notice struct {
 
 // Notices uses the original tokens to report copies, checks and type layouts in source order.
 func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeLayout bool) ([]Notice, *Diagnostics) {
-	copies := make(map[lexer.Position]*checkedType)
-	c, diagnostic := analyzeAll(program, copies)
+	c, diagnostic := analyzeAll(program)
 	if diagnostic != nil {
 		return nil, diagnostic
 	}
 	var layouts map[lexer.Position][]Notice
 	if includeLayout {
 		layouts = c.layoutNotices(program)
+	}
+	copies := make(map[lexer.Position]*checkedType)
+	for at, typ := range c.declarationCopies {
+		copies[at] = typ
+	}
+	var plans map[lexer.Position]runtimeChecks
+	if includeChecks {
+		plans = make(map[lexer.Position]runtimeChecks)
+	}
+	// A copy site has one notice, using the largest size across bodies (24.8).
+	for _, body := range c.bodies {
+		for at, typ := range body.copies {
+			if prev := copies[at]; prev == nil || prev.size < typ.size {
+				copies[at] = typ
+			}
+		}
+		if includeChecks {
+			for at, checks := range body.checks {
+				plans[at] |= checks
+			}
+		}
 	}
 	var notices []Notice
 	for _, token := range tokens {
@@ -54,12 +74,10 @@ func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeL
 		if typ := copies[at]; typ != nil {
 			notices = append(notices, Notice{at, fmt.Sprintf("copy of %d bytes", typ.size)})
 		}
-		if includeChecks {
-			if remaining := c.checks[at]; remaining != 0 {
-				for _, check := range listedChecks {
-					if remaining&check.mask != 0 {
-						notices = append(notices, Notice{at, check.text})
-					}
+		if remaining := plans[at]; remaining != 0 {
+			for _, check := range listedChecks {
+				if remaining&check.mask != 0 {
+					notices = append(notices, Notice{at, check.text})
 				}
 			}
 		}
@@ -67,28 +85,26 @@ func Notices(program *ast.Program, tokens []lexer.Token, includeChecks, includeL
 	return notices, nil
 }
 
-// Rule 12.10. Plan checks while typing function bodies. Both Notices and
-// Program.Checks read c.checks after all pending list proofs are resolved.
+// Rule 12.10. Plan checks while typing function bodies. Consumers read the
+// body's plan after all pending list proofs are resolved.
 
 func (c *checker) runtimeType(e ast.Expr) *checkedType {
-	return c.bodyInfo.expressions[ungroup(e).ExprID()].typ
+	return c.body.expression(ungroup(e)).typ
 }
 
 // The negative flag distinguishes negative integers from large u64 values.
 // Negative values carry their two's-complement bits.
 func (c *checker) knownNumber(e ast.Expr) (bits uint64, negative, known bool) {
 	e = ungroup(e)
-	info := c.bodyInfo.expressions[e.ExprID()]
+	info := c.body.expression(e)
 	if !info.typ.underlying().integer() {
 		return 0, false, false
 	}
 	switch n := e.(type) {
 	case *ast.Name:
-		if c.locals[n.Token.Text] == nil && info.typ.integer() {
-			if decl, ok := c.names[n.Token.Text].(*ast.Binding); ok {
-				if v := c.globals[decl].value; v != nil {
-					return Constant{v}.IntegerBits(), v.integer.Sign() < 0, true
-				}
+		if _, decl := c.body.Name(n); decl != nil && info.typ.integer() {
+			if v := c.globals[decl].value; v != nil {
+				return Constant{v}.IntegerBits(), v.integer.Sign() < 0, true
 			}
 		}
 	case *ast.Unary:
@@ -118,20 +134,21 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 	case *ast.Binary:
 		c.planArithmetic(n.Op.Position, n.Op.Kind, t, n.Right)
 	case *ast.Call:
-		op := builtin.Lookup(n.Callee.Text).Op
+		target := c.body.Call(n)
+		op := target.Builtin.Op
 		switch {
 		case op == builtin.Shift && len(n.Args) == 2:
 			c.planArithmetic(n.Callee.Position, "wrapping_shl", t, n.Args[1].Value)
 		case op == builtin.PoolIndex:
-			c.checks[n.Callee.Position] = boundsCheck
-		case t.integer() && t == primitives[n.Callee.Text] && len(n.Args) == 1:
+			c.body.checks[n.Callee.Position] = boundsCheck
+		case t.integer() && t == target.Conversion.t && len(n.Args) == 1:
 			from := c.runtimeType(n.Args[0].Value)
 			low, high := integerConversionLimits(t, from)
 			var checks runtimeChecks
 			if from != nil && (from.kind == floatKind || low || high) {
 				checks = conversionCheck
 			}
-			c.checks[n.Callee.Position] = checks
+			c.body.checks[n.Callee.Position] = checks
 		}
 	case *ast.Group, *ast.Literal, *ast.Name, *ast.Field, *ast.Index, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
 	default:
@@ -186,7 +203,7 @@ func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t *checkedTyp
 	default:
 		return
 	}
-	c.checks[at] = checks
+	c.body.checks[at] = checks
 }
 
 type rangeProof struct {
@@ -204,7 +221,7 @@ func (c *checker) declareRangeCounter(loop *ast.For, t *checkedType) *rangeProof
 		proof = c.rangeBounds(loop)
 	}
 	mark := len(c.localNames)
-	c.declareLocal(loop.Counter, t, nil)
+	c.declareLocal(&loop.Counter, t, nil)
 	if counter := c.locals[loop.Counter.Text]; counter != nil && len(c.localNames) > mark {
 		counter.rangeProof = proof
 	}
@@ -242,19 +259,19 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	t := base.typ
 	if t.array() && t.length > 0 {
 		if i, negative, known := c.knownNumber(n.Index); known && !negative && i < uint64(t.length) {
-			c.checks[n.Open] = 0
+			c.body.checks[n.Open] = 0
 			return
 		}
 	}
 	if _, name := ungroup(n.Index).(*ast.Name); name && index.local != nil {
 		if proof := index.local.rangeProof; proof != nil {
 			if proof.view == nil && t.array() && t.length > 0 && proof.arrayEnd <= uint64(t.length) {
-				c.checks[n.Open] = 0
+				c.body.checks[n.Open] = 0
 				return
 			}
 			if _, name := ungroup(n.Base).(*ast.Name); name && proof.view != nil && proof.view == base.local {
 				if t.kind != listKind {
-					c.checks[n.Open] = 0
+					c.body.checks[n.Open] = 0
 					return
 				}
 				// A later statement, nested loop or defer can mutate the list.
@@ -263,7 +280,7 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 			}
 		}
 	}
-	c.checks[n.Open] = boundsCheck
+	c.body.checks[n.Open] = boundsCheck
 }
 
 // Only passing the list itself as mut invalidates a list length proof.
@@ -277,7 +294,7 @@ func recordMutArgument(place expression) {
 func (c *checker) finishRange(proof *rangeProof) {
 	if proof != nil && proof.view != nil && proof.view.mutUses == proof.mutUses {
 		for _, at := range proof.listIndices {
-			c.checks[at] = 0
+			c.body.checks[at] = 0
 		}
 	}
 }

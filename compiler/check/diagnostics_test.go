@@ -440,7 +440,7 @@ fn main() {
 
 func checkDiagnostics(t *testing.T, source, want string) {
 	t.Helper()
-	_, ds := analyzeAll(parse(t, source), nil)
+	_, ds := analyzeAll(parse(t, source))
 	if ds == nil {
 		t.Fatalf("accepted\n%s", source)
 	}
@@ -506,7 +506,7 @@ func TestDiagnosticDeclarationOrder(t *testing.T) {
 					source += "fn main() {\n    let x: Inner = true\n}\n"
 				}
 				p := parse(t, source)
-				c, ds := analyzeAll(p, nil)
+				c, ds := analyzeAll(p)
 				var got [3]string
 				count := 0
 				for j, i := range order {

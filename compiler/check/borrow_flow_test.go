@@ -62,7 +62,7 @@ func TestBorrowFrameCosts(t *testing.T) {
 				t.Fatal(d)
 			}
 			fn := c.names["cost"].(*ast.Function)
-			if got := c.bodyInfo.frameCosts[fn]; got != 256+tt.extra {
+			if got := c.Body(fn).FrameCost(); got != 256+tt.extra {
 				t.Fatalf("frame cost %d, want %d", got, 256+tt.extra)
 			}
 		})

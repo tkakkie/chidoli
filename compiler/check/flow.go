@@ -4,43 +4,69 @@ import (
 	"math/bits"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
-	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 const stackBudget = 64 * 1024 * 1024
 
-type bodyInfo struct {
-	expressions    []bodyExpression
-	bindings       map[*ast.Binding]bodyBinding
-	counters       map[*ast.For]*checkedType
-	payloads       map[*ast.Block]*checkedType
-	bindingCounts  map[*ast.Function]int
-	frameCosts     map[*ast.Function]int64
-	exits          map[*ast.Function]exitInfo
-	compositeTypes []*checkedType
+// Body holds the facts for one check of a function body.
+type Body struct {
+	fn           *ast.Function
+	expressions  []bodyExpression
+	bindings     map[*ast.Binding]bodyBinding
+	counters     map[*ast.For]*checkedType
+	arms         map[*ast.Block]matchArm
+	types        map[ast.Type]*checkedType
+	checks       map[lexer.Position]runtimeChecks
+	calls        []CallTarget
+	copies       map[lexer.Position]*checkedType
+	bindingCount int
+	frameCost    int64
+	exits        exitInfo
 }
 
-func newBodyInfo(program *ast.Program) *bodyInfo {
-	return &bodyInfo{
-		expressions:   make([]bodyExpression, program.ExprCount),
-		bindings:      make(map[*ast.Binding]bodyBinding),
-		counters:      make(map[*ast.For]*checkedType),
-		payloads:      make(map[*ast.Block]*checkedType),
-		bindingCounts: make(map[*ast.Function]int),
-		frameCosts:    make(map[*ast.Function]int64),
-		exits:         make(map[*ast.Function]exitInfo),
+func newBody(fn *ast.Function) *Body {
+	return &Body{
+		fn:          fn,
+		expressions: make([]bodyExpression, fn.ExprEnd-fn.ExprStart),
+		bindings:    make(map[*ast.Binding]bodyBinding),
+		counters:    make(map[*ast.For]*checkedType),
+		arms:        make(map[*ast.Block]matchArm),
+		types:       make(map[ast.Type]*checkedType),
+		checks:      make(map[lexer.Position]runtimeChecks),
 	}
+}
+
+func (b *Body) contains(at lexer.Position) bool {
+	return b.fn.Position().Before(at) && at.Before(b.fn.Body.Close)
+}
+
+func (b *Body) expression(node ast.Expr) *bodyExpression {
+	return &b.expressions[node.ExprID()-b.fn.ExprStart]
 }
 
 type bodyExpression struct {
 	typ      *checkedType
-	binding  *ast.Binding
+	binding  *ast.Binding // Local root, or the global declaration for a name.
+	token    *lexer.Token // Declaration of a non-binding local, or swizzle field.
+	index    uint32       // Call target index plus one, field index, or case tag.
 	place    PlaceKind
 	borrowed bool
 	stable   bool
-	swizzle  string
+	global   bool
 	number   uint64 // Integer bits or the rounded float encoded as float64.
+}
+
+func (e bodyExpression) localBinding() *ast.Binding {
+	if e.global {
+		return nil
+	}
+	return e.binding
+}
+
+type matchArm struct {
+	tag     int
+	payload *checkedType
 }
 
 type bodyBinding struct {
@@ -50,15 +76,27 @@ type bodyBinding struct {
 
 func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 	if !c.constantContext() {
-		info := &c.bodyInfo.expressions[node.ExprID()]
+		info := c.body.expression(node)
 		info.typ, info.place = e.typ, e.placeKind()
-		info.swizzle = e.swizzle
-		info.binding, info.borrowed = nil, false
+		if _, call := node.(*ast.Call); !call {
+			info.index = uint32(e.member)
+		}
+		info.binding, info.borrowed, info.global = nil, false, false
+		info.token = nil
 		info.stable = e.global != nil
 		if e.local != nil {
 			local := e.local
 			info.binding = local.binding
 			info.stable = !local.mutable && !local.indirect && (local.binding == nil || local.binding.Value != nil)
+		}
+		if _, ok := node.(*ast.Name); ok {
+			if e.local != nil && info.binding == nil {
+				info.token = e.local.name
+			} else if e.global != nil {
+				info.binding, info.global = e.global, true
+			}
+		} else if e.swizzle != "" {
+			info.token = &node.(*ast.Field).Name
 		}
 		c.planExpression(node, &e)
 	}
@@ -68,7 +106,7 @@ func (c *checker) recordBodyExpr(node ast.Expr, e expression) expression {
 type exitInfo struct{ hasDefer, propagates bool }
 
 type flowCheck struct {
-	*bodyInfo
+	*Body
 	first     *lexer.Diagnostic
 	frameCost int64
 	exitInfo
@@ -96,13 +134,12 @@ type flowLoop struct {
 }
 
 func (c *checker) checkFlow(program *ast.Program) {
-	f := flowCheck{
-		bodyInfo: c.bodyInfo,
-	}
+	var f flowCheck
 	for _, decl := range program.Decls {
 		switch n := decl.(type) {
 		case *ast.Function:
-			count := f.bindingCounts[n]
+			f.Body = c.bodies[n]
+			count := f.bindingCount
 			f.setDepth = bits.Len(uint(count))
 			if cap(f.localDepth) < count {
 				f.localDepth = make([]int, count, max(count, 2*cap(f.localDepth)))
@@ -111,17 +148,17 @@ func (c *checker) checkFlow(program *ast.Program) {
 				clear(f.localDepth)
 			}
 			f.exitInfo = exitInfo{}
-			f.frameCost = 256 + c.layout(c.resolve(n.Result))
+			f.frameCost = 256 + c.layout(f.types[n.Result])
 			for _, p := range n.Params {
 				if p.Mode.Kind != "" {
 					f.frameCost += 16
 				} else {
-					f.frameCost += c.layout(c.resolve(p.Type))
+					f.frameCost += c.layout(f.types[p.Type])
 				}
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)
-			f.frameCosts[n] = f.frameCost
-			f.exits[n] = f.exitInfo
+			f.Body.frameCost = f.frameCost
+			f.exits = f.exitInfo
 			if n.Result != nil && end.reachable {
 				f.error(n.Body.Close, "E5005", "function can reach the end without returning a value")
 			}
@@ -183,7 +220,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		f.expr(n.Value, path, true, true)
 		var end flowPath
 		for _, arm := range n.Arms {
-			if payload := f.payloads[arm.Body]; payload != nil {
+			if payload := f.arms[arm.Body].payload; payload != nil {
 				f.frameCost += payload.size
 			}
 			end = f.join(end, f.block(arm.Body, path, loop))
@@ -284,7 +321,7 @@ func (f *flowCheck) assign(n *ast.Assign, path flowPath, loop *flowLoop) flowPat
 	if !path.reachable {
 		return path
 	}
-	binding := f.expressionInfo(n.Target).binding
+	binding := f.expressionInfo(n.Target).localBinding()
 	// Writes through mut parameters, views and pools never initialize locals.
 	if binding == nil || !f.bindings[binding].typ.valueOrUnknown() {
 		return path
@@ -307,7 +344,7 @@ func (f *flowCheck) assign(n *ast.Assign, path flowPath, loop *flowLoop) flowPat
 }
 
 func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
-	info := f.expressions[ungroup(node).ExprID()]
+	info := *f.expression(ungroup(node))
 	if info.typ == nil {
 		panic("missing body type information for expression")
 	}
@@ -315,7 +352,7 @@ func (f *flowCheck) expressionInfo(node ast.Expr) bodyExpression {
 }
 
 func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
-	b := builtin.Lookup(call.Callee.Text)
+	b := f.Call(call).Builtin
 	for _, arg := range call.Args {
 		info := f.expressionInfo(arg.Value)
 		if info.borrowed {
@@ -362,7 +399,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 				f.expr(arg, path, true, true)
 			}
 		case *ast.Name:
-			if b := info.binding; read && path.reachable && b != nil &&
+			if b := info.localBinding(); read && path.reachable && b != nil &&
 				!path.definite.has(f.bindings[b].id, f.setDepth) {
 				f.error(n.Position(), "E5001", "possibly uninitialized read of "+n.Token.Text)
 			}

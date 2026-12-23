@@ -22,11 +22,13 @@ func (c *checker) match(n *ast.Match) {
 	// matches on the same large union. Expand only the reported help.
 	seen := make(map[string]bool, len(n.Arms))
 	coverage := t != unknown
-	for _, arm := range n.Arms {
+	for i := range n.Arms {
+		arm := &n.Arms[i]
 		payload := unknown
+		tag := 0
 		if t != unknown {
 			var valid bool
-			payload, valid = c.pattern(t, arm.Pattern)
+			payload, tag, valid = c.pattern(t, arm.Pattern)
 			if !valid {
 				coverage = false
 			} else {
@@ -42,9 +44,9 @@ func (c *checker) match(n *ast.Match) {
 		}
 		mark := len(c.localNames)
 		if arm.Binding.Text != "" {
-			c.declareLocal(arm.Binding, payload, nil)
-			c.bodyInfo.payloads[arm.Body] = payload
+			c.declareLocal(&arm.Binding, payload, nil)
 		}
+		c.body.arms[arm.Body] = matchArm{tag: tag, payload: payload}
 		c.block(arm.Body)
 		c.leaveScope(mark)
 	}
@@ -61,7 +63,7 @@ func (c *checker) match(n *ast.Match) {
 }
 
 // A nil payload denotes a recognized case without a payload.
-func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, bool) {
+func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, int, bool) {
 	name := p.Case.Text
 	help := ""
 	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind handleKind
@@ -71,9 +73,9 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, bool) {
 		if p.Union.Text == t.union.Name.Text {
 			if !ok {
 				c.error(p.Case.Position, "E4005", "unknown case "+name, "")
-				return unknown, false
+				return unknown, 0, false
 			}
-			return c.resolve(t.cases[tag].Payload), true
+			return c.resolve(t.cases[tag].Payload), tag, true
 		}
 		if p.Union.Text != "" {
 			break
@@ -95,25 +97,25 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern) (*checkedType, bool) {
 		if p.Union.Text == "" {
 			switch name {
 			case "None":
-				return nil, true
+				return nil, 0, true
 			case "Some":
-				return t.elem, true
+				return t.elem, 1, true
 			}
 		}
 	case resultKind:
 		if p.Union.Text == "" {
 			switch name {
 			case "Ok":
-				return t.elem, true
+				return t.elem, 0, true
 			case "Err":
-				return t.errType, true
+				return t.errType, 1, true
 			}
 		}
 	default:
 		panic("unexpected match type")
 	}
 	c.error(p.Position(), "E4024", "pattern does not belong to the matched type", help)
-	return unknown, false
+	return unknown, 0, false
 }
 
 func missingCases(t *checkedType, seen map[string]bool) string {
