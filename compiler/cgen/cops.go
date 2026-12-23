@@ -298,12 +298,19 @@ descend:
 			baseInfo := g.body.Expression(n.Base)
 			base := baseInfo.Type
 			info := g.body.Expression(n)
-			if info.Place == checker.PoolRowsPlace {
-				// Keep the pool designator until the next access or slice borrow.
+			if info.Place == checker.RowsPlace {
+				// Keep the owner designator until the next access or slice borrow.
 				if step.load {
-					panic("unexpected load of pool rows")
+					panic("unexpected load of rows")
 				}
-				place = cPlace{kind: checker.PoolRowsPlace, designator: designator.String()}
+				place = cPlace{kind: checker.RowsPlace, designator: designator.String()}
+				if base.Kind() == checker.MapKind {
+					place.rowMember = n.Name.Text
+					elem := info.Type.Elem()
+					if mapArrayStorage(elem) {
+						place.rowCast = g.cType(elem)
+					}
+				}
 				continue
 			}
 			if info.Swizzle != "" {
@@ -319,17 +326,18 @@ descend:
 				reset(cLvalue(temp))
 				continue
 			}
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind parameterKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind MapKind parameterKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
 				fmt.Fprintf(&designator, "(int64_t)%d", base.Length())
 			case checker.StringKind, checker.SliceKind, checker.ListKind:
-				designator.WriteString(".len")
-				if baseInfo.Place == checker.PoolRowsPlace {
-					length := designator.String()
+				if baseInfo.Place == checker.RowsPlace {
+					_, length := place.rowsView()
 					designator.Reset()
-					designator.WriteString("(int64_t)" + length)
+					designator.WriteString(length)
+				} else {
+					designator.WriteString(".len")
 				}
 			case checker.StructKind:
 				if place.kind == checker.ColumnElementPlace {
@@ -346,7 +354,7 @@ descend:
 		case *ast.Index:
 			at = n.Open
 			calls := g.calls
-			if column := g.indexCode(n, &designator); column.kind == checker.ColumnElementPlace {
+			if column := g.indexCode(n, &designator, place); column.kind == checker.ColumnElementPlace {
 				reset(column)
 				columnCalls = calls != g.calls
 			} else {
@@ -401,7 +409,7 @@ func (g *generator) indexAddress(n ast.Expr, at lexer.Position, mode lexer.Kind,
 	fmt.Fprintf(d, "(*(%s)%s)", typ, *address)
 }
 
-func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace {
+func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place cPlace) cPlace {
 	i := g.operand(n.Index, true)
 	baseInfo := g.body.Expression(n.Base)
 	base := baseInfo.Type
@@ -418,17 +426,20 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace 
 		return cPlace{}
 	}
 	var length, elements string
-	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
 	switch base.Kind() {
 	case checker.ArrayKind:
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
 	case checker.StringKind, checker.SliceKind, checker.ListKind:
-		elements = ".p["
-		if baseInfo.Place == checker.PoolRowsPlace {
-			elements = ".rows["
-		}
 		if check {
 			length = designator.String() + ".len"
+		}
+		elements = ".p["
+		if baseInfo.Place == checker.RowsPlace {
+			data, _ := place.rowsView()
+			designator.Reset()
+			designator.WriteString(data)
+			elements = "["
 		}
 	default:
 		panic("unexpected index receiver type")
@@ -446,6 +457,13 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder) cPlace 
 	designator.WriteString(elements)
 	designator.WriteString(i)
 	designator.WriteByte(']')
+	if place.kind == checker.RowsPlace && place.rowCast != "" {
+		// Index the C array rows before reusing the normal array value
+		// designator for reads, writes and subsequent accesses (14.16).
+		row := designator.String()
+		designator.Reset()
+		fmt.Fprintf(designator, "(*(%s *)(void *)&%s)", place.rowCast, row)
+	}
 	return cPlace{}
 }
 
@@ -658,8 +676,13 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		}
 	case builtin.IsUTF8:
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))
-	case builtin.AllocatePool, builtin.PoolElement, builtin.PoolGet, builtin.PoolSet, builtin.PoolRemove, builtin.PoolIndex:
+	case builtin.AllocatePool, builtin.PoolElement, builtin.Get, builtin.PoolSet, builtin.Remove, builtin.PoolIndex:
+		if g.body.Expression(n.Args[0].Value).Type.Kind() == checker.MapKind {
+			return g.mapCall(n, b.Op, t, args)
+		}
 		return g.poolCall(n, b, t, args)
+	case builtin.AllocateMap, builtin.MapPut:
+		return g.mapCall(n, b.Op, t, args)
 	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList:
 		return g.allocationCode(at, b, t, args)
 	case builtin.CopyString:
@@ -675,6 +698,9 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		g.emit(at, "%s", element.store(args[1]))
 		g.emit(at, "++%s->len;", list)
 	case builtin.Clear:
+		if g.body.Expression(n.Args[0].Value).Type.Kind() == checker.MapKind {
+			return g.mapCall(n, b.Op, t, args)
+		}
 		g.emit(at, "%s", cLvalue(args[0]+"->len").store("0"))
 	case builtin.Assert:
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
@@ -718,7 +744,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 
 func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind parameterKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind parameterKind
 	switch t.Kind() {
 	case checker.BoolKind:
 		return g.storage(at, t, "false")
@@ -778,8 +804,12 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 	defer func() { g.live = live }()
 	info := g.body.Expression(e)
 	at := e.Position()
-	if info.Place == checker.PoolRowsPlace {
-		data, length := g.access(e, mode).rowsView()
+	if info.Place == checker.RowsPlace {
+		rows := g.access(e, mode)
+		data, length := rows.rowsView()
+		if rows.rowCast != "" {
+			data = "(" + rows.rowCast + " *)(void *)" + data
+		}
 		return g.viewHeader(at, want, data, length)
 	}
 	var base cPlace

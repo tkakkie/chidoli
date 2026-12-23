@@ -202,7 +202,7 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedT
 			}
 			return
 		}
-		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind handleKind arenaKind unionKind distinctKind parameterKind
+		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind mapKind handleKind arenaKind unionKind distinctKind parameterKind
 		switch t.kind {
 		case arrayKind:
 			resolved := c.arrayLayout(at, t.length, t.elem, t.columns)
@@ -239,7 +239,7 @@ func (c *checker) layout(t *checkedType) int64 {
 		if c.preparing && len(c.generics) != 0 && !t.layoutStarted {
 			return 0
 		}
-	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind, poolKind, mapKind, handleKind, parameterKind:
 		return t.size
 	default:
 		panic("unexpected layout type")
