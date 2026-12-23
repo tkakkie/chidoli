@@ -1,0 +1,85 @@
+// rule: 26.3
+// expect: run
+// stdout:
+// consume none
+// consume none
+// match none
+// ret none
+// try none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn make_none() -> Option[Block] {
+    return None
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+            print("consume some")
+        }
+        None {
+            print("consume none")
+        }
+    }
+}
+
+fn return_parens() -> Option[Block] {
+    return (make_none())
+}
+
+fn try_parens() -> Option[i64] {
+    let block = (make_none())?
+    drop_block(move block)
+    return Some(1)
+}
+
+fn main() {
+    let a = (make_none())
+    consume(move a)
+
+    var b = (make_none())
+    match move b {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+
+    consume((make_none()))
+
+    match (make_none()) {
+        Some(block) {
+            drop_block(move block)
+            print("match some")
+        }
+        None {
+            print("match none")
+        }
+    }
+
+    match return_parens() {
+        Some(block) {
+            drop_block(move block)
+            print("ret some")
+        }
+        None {
+            print("ret none")
+        }
+    }
+
+    match try_parens() {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("try none")
+        }
+    }
+}

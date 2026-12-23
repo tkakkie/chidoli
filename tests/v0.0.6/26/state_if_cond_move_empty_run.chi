@@ -1,0 +1,38 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// cond true
+// cond false
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn closed(opt: move Option[Block], answer: bool) -> bool {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    return answer
+}
+
+fn check_cond(opt: move Option[Block], answer: bool) {
+    if closed(move opt, answer) {}
+    if answer {
+        print("cond true")
+    } else {
+        print("cond false")
+    }
+}
+
+fn main() {
+    let a: Option[Block] = None
+    check_cond(move a, true)
+    let b: Option[Block] = None
+    check_cond(move b, false)
+}

@@ -92,6 +92,8 @@ type Record struct {
 	hash  string // hash recorded in line 2
 	// otherProgram: the record is from a source with another hash (18.4).
 	otherProgram bool
+	// nextRes is the last resource number handed out by a result Some (27.4).
+	nextRes uint64
 }
 
 // SetProgramHash updates whether the record's hash matches sum (18.4, 23.14).
@@ -720,14 +722,26 @@ func (rec *Record) clockNs(pos Pos) Value {
 	panic("unreachable")
 }
 
+func resourceWord(num uint64) string {
+	if num == 0 {
+		internalf("invalid resource number 0")
+	}
+	return "#" + strconv.FormatUint(num, 10)
+}
+
+func slotResourceNum(slot localSlot) uint64 {
+	checkArena(slot.mem)
+	return binary.LittleEndian.Uint64(slot.mem.buf[slot.off : slot.off+8])
+}
+
 func (rec *Record) readMutWords(x *ExternDecl, slots []localSlot, write bool) bool {
 	firstMut := true
 	si := 0
 	for i, p := range x.Params {
-		if p.Mode == ModeNone {
+		if p.Mode == ModeNone || p.Mode == ModeMove {
 			continue
 		}
-		if p.Mode == ModeMut {
+		if p.Mode == ModeMut && x.ParamTypes[i].Kind != TyResource {
 			if !firstMut && !rec.matchByte(' ') {
 				return false
 			}
@@ -760,13 +774,24 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		if !rec.matchByte(' ') {
 			rec.badCall(pos, x.CName)
 		}
+		pt := x.ParamTypes[i]
 		if p.Mode == ModeNone {
-			if !rec.matchLiteral(formatRecorded(x.ParamTypes[i], vals[vi])) {
+			if !rec.matchLiteral(formatRecorded(pt, vals[vi])) {
 				rec.badCall(pos, x.CName)
 			}
 			vi++
+		} else if p.Mode == ModeMove {
+			if !rec.matchLiteral(resourceWord(vals[vi].u)) {
+				rec.badCall(pos, x.CName)
+			}
+			vi++
+		} else if pt.Kind == TyResource {
+			if !rec.matchLiteral(resourceWord(slotResourceNum(slots[si]))) {
+				rec.badCall(pos, x.CName)
+			}
+			si++
 		} else {
-			if !rec.matchSlotHex(x.ParamTypes[i], slots[si]) {
+			if !rec.matchSlotHex(pt, slots[si]) {
 				rec.badCall(pos, x.CName)
 			}
 			if p.Mode == ModeMut {
@@ -792,9 +817,20 @@ func (rec *Record) call(pos Pos, x *ExternDecl, vals []Value, slots []localSlot)
 		if !ok || delim != wantDelim {
 			rec.badCall(pos, x.CName)
 		}
-		res, ok = parseRecorded(x.ReturnType, word)
-		if !ok {
-			rec.badCall(pos, x.CName)
+		if x.ReturnType.Kind == TyOption && x.ReturnType.Elem.Kind == TyResource {
+			if word == "none" {
+				res = makeCase(x.ReturnType, 0, Value{})
+			} else if next := rec.nextRes + 1; next <= math.MaxInt64 && word == "#"+strconv.FormatUint(next, 10) {
+				rec.nextRes = next
+				res = makeCase(x.ReturnType, 1, Value{u: next})
+			} else {
+				rec.badCall(pos, x.CName)
+			}
+		} else {
+			res, ok = parseRecorded(x.ReturnType, word)
+			if !ok {
+				rec.badCall(pos, x.CName)
+			}
 		}
 		if !hasMut {
 			return res

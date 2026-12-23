@@ -1,0 +1,30 @@
+// rule: 26.4, 7.11
+// expect: run
+// stdout:
+// err 7
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn unpack(opt: move Option[Block]) -> Result[i64, i64] {
+    let block = ok_or(move opt, 7)?
+    drop_block(move block)
+    return Ok(1)
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    match unpack(move opt) {
+        Ok(n) {
+            print(n)
+        }
+        Err(code) {
+            assert(code == 7)
+            print("err 7")
+        }
+    }
+}

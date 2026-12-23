@@ -15,6 +15,7 @@ type localVar struct {
 	isVar     bool
 	allowInit bool // true for `let x: T` without initializer (7.1, 7.3)
 	isScalar  bool // true for a local stored in frame.scalars
+	isLent    bool // true for ref or mut parameters (26.2)
 }
 
 type checkStats struct {
@@ -153,6 +154,12 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 			d.Mod = m
 			m.distincts[d.Name] = d
 		}
+		m.resources = make(map[string]*ResourceDecl, len(mp.Resources))
+		for _, r := range mp.Resources {
+			r.Mod = m
+			r.Resolved = NewResourceType(r.Name, m.Name)
+			m.resources[r.Name] = r
+		}
 		m.funcs = make(map[string]*FnDecl, len(mp.Funcs))
 		for _, f := range mp.Funcs {
 			f.Mod = m
@@ -261,7 +268,22 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 func (c *checker) resolveSignature(params []Param, ret TypeExpr) ([]*Type, *Type) {
 	types := make([]*Type, len(params))
 	for i, p := range params {
-		types[i] = c.resolveType(p.Type)
+		pt := c.resolveType(p.Type)
+		switch p.Mode {
+		case ModeNone:
+			if pt.IsResourceType() {
+				failf("E4020: resource parameter requires a mode at %d:%d", p.Pos.Line, p.Pos.Col)
+			}
+		case ModeRef, ModeMut:
+			if pt.IsResourceType() && pt.Kind != TyResource {
+				failf("E4020: ref or mut parameter takes only a resource R at %d:%d", p.Pos.Line, p.Pos.Col)
+			}
+		case ModeMove:
+			if !pt.IsResourceType() {
+				failf("E4020: move parameter requires a resource type at %d:%d", p.Pos.Line, p.Pos.Col)
+			}
+		}
+		types[i] = pt
 	}
 	if ret == nil {
 		return types, nil
@@ -401,6 +423,9 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if dd, ok := m.distincts[t.Name]; ok {
 			return c.resolveDistinct(dd)
 		}
+		if rd, ok := m.resources[t.Name]; ok {
+			return rd.Resolved
+		}
 		if t.Module == "" {
 			if vt := VectorType(t.Name); vt != nil {
 				return vt
@@ -410,9 +435,17 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		return nil
 	case *ArrayTypeExpr:
 		n := c.resolveArrayLen(t.Len, t.Pos)
-		return NewArrayType(c.resolveType(t.Elem), n)
+		elem := c.resolveType(t.Elem)
+		if elem.IsResourceType() {
+			failf("E4020: array element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewArrayType(elem, n)
 	case *SliceTypeExpr:
-		return NewSliceType(c.resolveType(t.Elem))
+		elem := c.resolveType(t.Elem)
+		if elem.IsResourceType() {
+			failf("E4020: slice element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewSliceType(elem)
 	case *SoaArrayTypeExpr:
 		n := c.resolveArrayLen(t.Len, t.Pos)
 		elem := c.resolveType(t.Elem)
@@ -427,13 +460,30 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		}
 		return NewSoaSliceType(elem)
 	case *ListTypeExpr:
-		return NewListType(c.resolveType(t.Elem))
+		elem := c.resolveType(t.Elem)
+		if elem.IsResourceType() {
+			failf("E4020: List element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewListType(elem)
 	case *OptionTypeExpr:
-		return NewOptionType(c.resolveType(t.Elem))
+		elem := c.resolveType(t.Elem)
+		if elem.IsResourceType() && elem.Kind != TyResource {
+			failf("E4020: Option cannot nest a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewOptionType(elem)
 	case *ResultTypeExpr:
-		return NewResultType(c.resolveType(t.Ok), c.resolveType(t.Err))
+		ok := c.resolveType(t.Ok)
+		err := c.resolveType(t.Err)
+		if (ok.IsResourceType() && ok.Kind != TyResource) || err.IsResourceType() {
+			failf("E4020: invalid resource type in Result at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewResultType(ok, err)
 	case *PoolTypeExpr:
-		return NewPoolType(c.resolveType(t.Elem))
+		elem := c.resolveType(t.Elem)
+		if elem.IsResourceType() {
+			failf("E4020: Pool element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
+		}
+		return NewPoolType(elem)
 	case *MapTypeExpr:
 		key := c.resolveType(t.Key)
 		if !key.IsMapKey() {
@@ -512,6 +562,7 @@ func (c *checker) collectDeps(mod *Module, e Expr) []*LetDecl {
 			}
 		case *QuestionExpr:
 			work = append(work, x.Operand)
+		case *MoveExpr:
 		default:
 			panic(fmt.Sprintf("unexpected Expr: %T", cur))
 		}
@@ -632,8 +683,13 @@ func (c *checker) checkFunc(fn *FnDecl) {
 	c.pushScope()
 	for i, p := range fn.Params {
 		typ := fn.ParamTypes[i]
-		isScalar := p.Mode == ModeNone && typ.storage() == storeScalar
+		isScalar := (p.Mode == ModeNone || p.Mode == ModeMove) && typ.storage() == storeScalar
 		c.addLocalVar(p.Name, typ, p.Mode == ModeMut, false, isScalar)
+		if p.Mode == ModeRef || p.Mode == ModeMut {
+			lv := c.scopes[len(c.scopes)-1][p.Name]
+			lv.isLent = true
+			c.scopes[len(c.scopes)-1][p.Name] = lv
+		}
 		if isScalar {
 			fn.NumScalarParams++
 		} else {
@@ -670,6 +726,9 @@ func (c *checker) checkStmt(st Stmt) {
 		}
 		if typ == nil {
 			failf("E4009: cannot infer type for %q at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
+		}
+		if s.Init == nil && typ.IsResourceType() {
+			failf("E4022: resource variable %q requires an initializer at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
 		}
 		s.ResolvedType = typ
 		s.Slot = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
@@ -837,7 +896,7 @@ func (c *checker) isLiteralExpr(e Expr) bool {
 		}
 		return res
 	case *BoolLitExpr, *StringLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
-		*CaseValueExpr, *QuestionExpr:
+		*CaseValueExpr, *QuestionExpr, *MoveExpr:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
@@ -1043,6 +1102,8 @@ func exprPos(e Expr) Pos {
 			return x.Pos
 		case *QuestionExpr:
 			e = x.Operand
+		case *MoveExpr:
+			return x.Pos
 		default:
 			panic(fmt.Sprintf("unexpected Expr: %T", e))
 		}
@@ -1404,6 +1465,19 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		goesOn, _ := questionCases(t)
 		x.Typ = t.Cases[goesOn].Payload
 		return x.Typ
+	case *MoveExpr:
+		lv, ok := c.lookupLocal(x.Name)
+		if !ok {
+			failf("E3001: undefined variable %q at %d:%d", x.Name, x.NamePos.Line, x.NamePos.Col)
+		}
+		if !lv.typ.IsResourceType() {
+			failf("E4034: move of non-resource %q at %d:%d", x.Name, x.NamePos.Line, x.NamePos.Col)
+		}
+		if lv.isLent {
+			failf("E6005: move of lent resource %q at %d:%d", x.Name, x.NamePos.Line, x.NamePos.Col)
+		}
+		x.Slot, x.IsScalar, x.Typ = lv.slot, lv.isScalar, lv.typ
+		return lv.typ
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}
@@ -1550,8 +1624,9 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		}
 		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType
 		for i, arg := range call.Args {
-			if x.Params[i].Mode != ModeNone && x.ParamTypes[i].Kind == TySlice {
-				c.checkSliceArg(arg, x.ParamTypes[i], x.Params[i].Mode == ModeRef)
+			mode := x.Params[i].Mode
+			if (mode == ModeRef || mode == ModeMut) && x.ParamTypes[i].Kind == TySlice {
+				c.checkSliceArg(arg, x.ParamTypes[i], mode == ModeRef)
 			} else {
 				c.checkExpr(arg, x.ParamTypes[i])
 			}
@@ -1568,8 +1643,9 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		}
 		call.Kind, call.Fn, call.Typ = CallUser, fn, fn.ReturnType
 		for i, arg := range call.Args {
-			if fn.Params[i].Mode != ModeNone && fn.ParamTypes[i].Kind == TySlice {
-				c.checkSliceArg(arg, fn.ParamTypes[i], fn.Params[i].Mode == ModeRef)
+			mode := fn.Params[i].Mode
+			if (mode == ModeRef || mode == ModeMut) && fn.ParamTypes[i].Kind == TySlice {
+				c.checkSliceArg(arg, fn.ParamTypes[i], mode == ModeRef)
 			} else {
 				c.checkExpr(arg, fn.ParamTypes[i])
 			}
@@ -1896,7 +1972,7 @@ func isPlace(e Expr, visits *uint64) bool {
 				continue
 			}
 		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
-			*CaseValueExpr, *QuestionExpr:
+			*CaseValueExpr, *QuestionExpr, *MoveExpr:
 			res = false
 		default:
 			panic(fmt.Sprintf("unexpected Expr: %T", cur))
@@ -1923,7 +1999,7 @@ func isPlace(e Expr, visits *uint64) bool {
 func computeFrameCost(fn *FnDecl, placeVisits *uint64) int64 {
 	var cost int64 = 256
 	for i, pt := range fn.ParamTypes {
-		if fn.Params[i].Mode != ModeNone {
+		if fn.Params[i].Mode == ModeRef || fn.Params[i].Mode == ModeMut {
 			cost += 16
 		} else {
 			cost += pt.Size
@@ -2008,7 +2084,7 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 	switch x := e.(type) {
 	case *ParenExpr:
 		return exprCost(x.Inner, excluded, placeVisits)
-	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *IdentExpr:
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *IdentExpr, *MoveExpr:
 		return self
 	case *UnaryExpr:
 		return self + exprCost(x.Operand, false, placeVisits)
