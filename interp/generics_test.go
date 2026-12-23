@@ -56,7 +56,7 @@ func TestGenericSameTypeParamNameInNestedCall(t *testing.T) {
 
 fn outer[T](x: T) -> i64 {
     let a = inner(None, copy(x))
-    let b = inner(None, 42)
+    let b = inner(None, 300)
     let c = inner(Some(copy(a)), copy(x))
     return b
 }
@@ -70,8 +70,8 @@ fn main() {
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
-	if got := string(bytes.Join(writes, nil)); got != "42\n" {
-		t.Fatalf("got stdout=%q, want %q", got, "42\n")
+	if got := string(bytes.Join(writes, nil)); got != "300\n" {
+		t.Fatalf("got stdout=%q, want %q", got, "300\n")
 	}
 }
 
@@ -256,6 +256,58 @@ fn main() {
 `,
 			wantCode: "E4009",
 		},
+		{
+			name: "two_non_open_args_disagree_e4001",
+			src: `fn pick[T](a: T, b: T) -> T {
+    return copy(a)
+}
+fn main() {
+    let x: i32 = 1
+    let y: u8 = 2
+    let z = pick(x, y)
+}
+`,
+			wantCode: "E4001",
+		},
+		{
+			name: "self_containing_via_generic_e4011",
+			src: `struct Box[T] {
+    val: T
+}
+struct Node {
+    box: Box[Node]
+}
+fn main() {}
+`,
+			wantCode: "E4011",
+		},
+		{
+			name: "growing_fn_chain_e9001",
+			src: `struct Bx[T] {
+    v: T
+}
+fn f[T](x: T, n: i64) {
+    if n > 0 {
+        f(Bx{v: copy(x)}, n - 1)
+    }
+}
+fn main() {
+    f(1, 0)
+}
+`,
+			wantCode: "E9001",
+		},
+		{
+			name: "growing_type_chain_e9001",
+			src: `struct S[T] {
+    next: Option[Handle[S[Option[T]]]]
+}
+fn main() {
+    let s: S[i64] = zeroed()
+}
+`,
+			wantCode: "E9001",
+		},
 	}
 
 	for _, tc := range cases {
@@ -272,6 +324,292 @@ fn main() {
 			_, err = interp.Check(prog)
 			if err == nil || !strings.Contains(err.Error(), tc.wantCode) {
 				t.Fatalf("got err=%v, want %s", err, tc.wantCode)
+			}
+		})
+	}
+}
+
+func TestGenericLazyTypeArgResolution(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "link_handle_self",
+			src: `struct Link[T] {
+    next: Handle[T]
+}
+
+struct Node {
+    link: Link[Node]
+}
+
+fn main() {
+    let n: Node = zeroed()
+    print(n.link.next == n.link.next)
+}
+`,
+			want: "true\n",
+		},
+		{
+			name: "union_in_place_of_link",
+			src: `union Link[T] {
+    Empty
+    Some(Handle[T])
+}
+
+struct Node {
+    link: Link[Node]
+}
+
+fn main() {
+    let h: Handle[Node] = zeroed()
+    let n: Node = Node{link: Link.Some(h)}
+    match n.link {
+        Link.Empty {
+            print(false)
+        }
+        Link.Some(x) {
+            print(x == h)
+        }
+    }
+}
+`,
+			want: "true\n",
+		},
+		{
+			name: "union_in_place_of_node",
+			src: `struct Link[T] {
+    next: Handle[T]
+}
+
+union Node {
+    Leaf
+    Branch(Link[Node])
+}
+
+fn main() {
+    let h: Handle[Node] = zeroed()
+    let n: Node = Node.Branch(Link{next: h})
+    match n {
+        Node.Leaf {
+            print(false)
+        }
+        Node.Branch(l) {
+            print(l.next == h)
+        }
+    }
+}
+`,
+			want: "true\n",
+		},
+		{
+			name: "mutual_other_struct",
+			src: `struct Link[T] {
+    next: Handle[T]
+}
+
+struct Node {
+    link: Link[Other]
+}
+
+struct Other {
+    node: Node
+}
+
+fn main() {
+    let o: Other = zeroed()
+    print(o.node.link.next == o.node.link.next)
+}
+`,
+			want: "true\n",
+		},
+		{
+			name: "wrapped_option_array_and_nested_link",
+			src: `struct Link[T] {
+    next: Handle[T]
+}
+
+struct Node {
+    opt: Link[Option[Node]]
+    arr: Link[[2]Node]
+    dbl: Link[Link[Node]]
+}
+
+fn main() {
+    let n: Node = zeroed()
+    print(n.opt.next == n.opt.next)
+    print(n.arr.next == n.arr.next)
+    print(n.dbl.next == n.dbl.next)
+}
+`,
+			want: "true\ntrue\ntrue\n",
+		},
+		{
+			name: "two_generics_pass_to_handle",
+			src: `struct A[T] {
+    b: B[T]
+}
+
+struct B[U] {
+    next: Handle[U]
+}
+
+struct Node {
+    a: A[Node]
+}
+
+struct P[T] {
+    q: Handle[Q[T]]
+}
+
+struct Q[U] {
+    p: P[U]
+}
+
+struct Root {
+    q: Q[Root]
+}
+
+fn main() {
+    let n: Node = zeroed()
+    let r: Root = zeroed()
+    print(n.a.b.next == n.a.b.next)
+    print(r.q.p.q == r.q.p.q)
+}
+`,
+			want: "true\ntrue\n",
+		},
+		{
+			name: "one_type_stays_one_type",
+			src: `struct Box[T] {
+    val: T
+}
+
+struct Link[T] {
+    next: Handle[T]
+}
+
+struct Node {
+    link: Link[Node]
+    box: Box[Handle[Node]]
+}
+
+fn same_type[T](a: T, b: T) -> bool {
+    return true
+}
+
+fn main() {
+    let n: Node = zeroed()
+    let l: Link[Node] = Link{next: zeroed()}
+    let b: Box[Handle[Node]] = Box{val: zeroed()}
+    print(same_type(copy(n.link), copy(l)))
+    print(same_type(copy(n.box), copy(b)))
+}
+`,
+			want: "true\ntrue\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			writes, stop := runProgramCollectWrites(t, tc.src)
+			if stop != nil {
+				t.Fatalf("unexpected stop: %+v", stop)
+			}
+			if got := string(bytes.Join(writes, nil)); got != tc.want {
+				t.Fatalf("got stdout=%q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGenericUnusedTypeParamCycles(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "struct_body_tag",
+			src: `struct Tag[T] {
+    number: i64
+}
+
+struct Body {
+    tag: Tag[Body]
+    life: i64
+}
+
+fn main() {
+    let b: Body = Body{tag: Tag{number: 7}, life: 42}
+    print(b.tag.number)
+    print(b.life)
+}
+`,
+			want: "7\n42\n",
+		},
+		{
+			name: "union_tree_tag",
+			src: `struct Tag[T] {
+    number: i64
+}
+
+union Tree {
+    Leaf(Tag[Tree])
+    Other
+}
+
+fn main() {
+    let tr: Tree = Tree.Leaf(Tag{number: 9})
+    match tr {
+        Tree.Leaf(tg) {
+            print(tg.number)
+        }
+        Tree.Other {
+            print(0)
+        }
+    }
+}
+`,
+			want: "9\n",
+		},
+		{
+			name: "generic_node_tag",
+			src: `struct Tag[T] {
+    number: i64
+}
+
+struct Node[T] {
+    tag: Tag[Node[T]]
+    val: T
+}
+
+fn main() {
+    let n: Node[u8] = Node{tag: Tag{number: 5}, val: 3}
+    print(n.tag.number)
+    print(n.val)
+}
+`,
+			want: "5\n3\n",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			writes, stop := runProgramCollectWrites(t, tc.src)
+			if stop != nil {
+				t.Fatalf("unexpected stop: %+v", stop)
+			}
+			if got := string(bytes.Join(writes, nil)); got != tc.want {
+				t.Fatalf("got stdout=%q, want %q", got, tc.want)
 			}
 		})
 	}

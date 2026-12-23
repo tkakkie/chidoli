@@ -5,9 +5,49 @@ import (
 	"strings"
 )
 
+const (
+	// 24.6: a use name has at most 4,096 bytes, and all uses together have at
+	// most 1,000,000 tokens (each generic declaration has at least 7 tokens).
+	maxGenericUseBytes = 4096
+	maxGenericUses     = 150000
+)
+
+type typeBinding struct {
+	key     string
+	typ     *Type
+	resolve func() *Type
+}
+
+func (b *typeBinding) get() *Type {
+	if b.typ == nil {
+		b.typ = b.resolve()
+	}
+	return b.typ
+}
+
+func concreteBinding(t *Type) *typeBinding {
+	return &typeBinding{key: typeKey(t), typ: t}
+}
+
+func concreteBindings(args []*Type) []*typeBinding {
+	bs := make([]*typeBinding, len(args))
+	for i, a := range args {
+		bs[i] = concreteBinding(a)
+	}
+	return bs
+}
+
+func concreteTypeEnv(params []string, args []*Type) map[string]*typeBinding {
+	env := make(map[string]*typeBinding, len(params))
+	for i, tp := range params {
+		env[tp] = concreteBinding(args[i])
+	}
+	return env
+}
+
 type pendingFunc struct {
 	fn  *FnDecl
-	env map[string]*Type
+	env map[string]*typeBinding
 }
 
 // typeKey returns a canonical string key for a concrete type, used to cache
@@ -26,8 +66,12 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena, TyDistinct:
 		b.WriteString(t.Name)
 	case TyStruct, TyUnion:
-		b.WriteString(t.Name)
 		if t.GenDecl != nil {
+			if t.instKey != "" {
+				b.WriteString(t.instKey)
+				return
+			}
+			b.WriteString(t.Name)
 			b.WriteByte('[')
 			for i, a := range t.TypeArgs {
 				if i > 0 {
@@ -36,7 +80,9 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 				writeTypeKey(b, a)
 			}
 			b.WriteByte(']')
+			return
 		}
+		b.WriteString(t.Name)
 	case TyArray:
 		fmt.Fprintf(b, "[%d]", t.Len)
 		writeTypeKey(b, t.Elem)
@@ -74,12 +120,12 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 		writeTypeKey(b, t.Elem)
 		b.WriteByte(']')
 	case TyHandle:
-		if t.Elem == nil {
-			fmt.Fprintf(b, "Handle[@%p]", t)
-			return
-		}
 		b.WriteString("Handle[")
-		writeTypeKey(b, t.Elem)
+		if t.Elem == nil {
+			b.WriteString(t.elemKey)
+		} else {
+			writeTypeKey(b, t.Elem)
+		}
 		b.WriteByte(']')
 	default:
 		panic(fmt.Sprintf("unexpected type kind in typeKey: %d", t.Kind))
@@ -100,26 +146,168 @@ func instKey(name string, args []*Type) string {
 	return b.String()
 }
 
-func (c *checker) drainPendingHandles() {
-	for len(c.pendingHandles) > 0 {
-		batch := c.pendingHandles
-		c.pendingHandles = nil
-		for _, f := range batch {
-			savedEnv := c.typeEnv
-			c.typeEnv = f.env
-			f.ht.Elem = c.resolveType(f.elem)
-			c.typeEnv = savedEnv
+func (c *checker) typeExprKey(te TypeExpr, env map[string]*typeBinding) string {
+	var b strings.Builder
+	c.writeTypeExprKey(&b, te, env)
+	return b.String()
+}
+
+func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[string]*typeBinding) {
+	switch t := te.(type) {
+	case *NamedTypeExpr:
+		if len(t.TypeArgs) == 0 {
+			if tb, ok := env[t.Name]; ok {
+				b.WriteString(tb.key)
+				return
+			}
+			b.WriteString(t.Name)
+			return
+		}
+		b.WriteString(t.Name)
+		b.WriteByte('[')
+		for i, a := range t.TypeArgs {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			c.writeTypeExprKey(b, a, env)
+		}
+		b.WriteByte(']')
+	case *ArrayTypeExpr:
+		fmt.Fprintf(b, "[%d]", c.resolveArrayLen(t.Len, t.Pos))
+		c.writeTypeExprKey(b, t.Elem, env)
+	case *SliceTypeExpr:
+		b.WriteString("[]")
+		c.writeTypeExprKey(b, t.Elem, env)
+	case *SoaArrayTypeExpr:
+		fmt.Fprintf(b, "soa[%d]", c.resolveArrayLen(t.Len, t.Pos))
+		c.writeTypeExprKey(b, t.Elem, env)
+	case *SoaSliceTypeExpr:
+		b.WriteString("soa[]")
+		c.writeTypeExprKey(b, t.Elem, env)
+	case *ListTypeExpr:
+		b.WriteString("List[")
+		c.writeTypeExprKey(b, t.Elem, env)
+		b.WriteByte(']')
+	case *OptionTypeExpr:
+		b.WriteString("Option[")
+		c.writeTypeExprKey(b, t.Elem, env)
+		b.WriteByte(']')
+	case *ResultTypeExpr:
+		b.WriteString("Result[")
+		c.writeTypeExprKey(b, t.Ok, env)
+		b.WriteByte(',')
+		c.writeTypeExprKey(b, t.Err, env)
+		b.WriteByte(']')
+	case *PoolTypeExpr:
+		b.WriteString("Pool[")
+		c.writeTypeExprKey(b, t.Elem, env)
+		b.WriteByte(']')
+	case *MapTypeExpr:
+		b.WriteString("Map[")
+		c.writeTypeExprKey(b, t.Key, env)
+		b.WriteByte(',')
+		c.writeTypeExprKey(b, t.Val, env)
+		b.WriteByte(']')
+	case *HandleTypeExpr:
+		b.WriteString("Handle[")
+		c.writeTypeExprKey(b, t.Elem, env)
+		b.WriteByte(']')
+	default:
+		panic(fmt.Sprintf("unexpected TypeExpr: %T", te))
+	}
+}
+
+func instKeyBindings(name string, args []*typeBinding) string {
+	var b strings.Builder
+	b.WriteString(name)
+	b.WriteByte('[')
+	for i, a := range args {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(a.key)
+	}
+	b.WriteByte(']')
+	return b.String()
+}
+
+func (c *checker) checkUseLimit(key string, pos Pos) {
+	if len(key) > maxGenericUseBytes {
+		failf("E9001: generic use exceeds %d bytes at %d:%d", maxGenericUseBytes, pos.Line, pos.Col)
+	}
+	if len(c.structInsts)+len(c.unionInsts)+len(c.fnInsts) >= maxGenericUses {
+		failf("E9001: too many generic uses at %d:%d", pos.Line, pos.Col)
+	}
+}
+
+func (c *checker) makeTypeArgBindings(argExprs []TypeExpr, pos Pos) []*typeBinding {
+	outerEnv := c.typeEnv
+	bindings := make([]*typeBinding, len(argExprs))
+	for i, a := range argExprs {
+		if nt, ok := a.(*NamedTypeExpr); ok && len(nt.TypeArgs) == 0 {
+			if tb, ok := outerEnv[nt.Name]; ok {
+				bindings[i] = tb
+				continue
+			}
+		}
+		argExpr := a
+		key := c.typeExprKey(argExpr, outerEnv)
+		bindings[i] = &typeBinding{
+			key: key,
+			resolve: func() *Type {
+				savedEnv := c.typeEnv
+				c.typeEnv = outerEnv
+				at := c.resolveType(argExpr)
+				c.typeEnv = savedEnv
+				if at.IsNoCopy() {
+					failf("E4020: type argument must be a value type at %d:%d", pos.Line, pos.Col)
+				}
+				return at
+			},
+		}
+	}
+	return bindings
+}
+
+func (c *checker) drainPendingTypes() {
+	if c.draining {
+		return
+	}
+	c.draining = true
+	defer func() { c.draining = false }()
+	for len(c.pendingHandles) > 0 || len(c.pendingTypeArgs) > 0 {
+		if len(c.pendingHandles) > 0 {
+			batch := c.pendingHandles
+			c.pendingHandles = nil
+			for _, f := range batch {
+				savedEnv := c.typeEnv
+				c.typeEnv = f.env
+				f.ht.Elem = c.resolveType(f.elem)
+				c.typeEnv = savedEnv
+			}
+		}
+		if len(c.pendingTypeArgs) > 0 {
+			batch := c.pendingTypeArgs
+			c.pendingTypeArgs = nil
+			for _, f := range batch {
+				*f.dst = f.binding.get()
+			}
 		}
 	}
 }
 
-func (c *checker) instantiateStruct(sd *StructDecl, args []*Type) *Type {
-	key := instKey(sd.Name, args)
+func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
+	key := instKeyBindings(sd.Name, args)
 	if t, ok := c.structInsts[key]; ok {
 		return t
 	}
+	c.checkUseLimit(key, sd.Pos)
+	if c.resolvingInsts[key] {
+		failf("E4011: recursive type %q at %d:%d", key, sd.Pos.Line, sd.Pos.Col)
+	}
+	c.resolvingInsts[key] = true
 	c.deferHandleDepth++
-	env := make(map[string]*Type, len(sd.TypeParams))
+	env := make(map[string]*typeBinding, len(sd.TypeParams))
 	for i, tp := range sd.TypeParams {
 		env[tp] = args[i]
 	}
@@ -132,22 +320,36 @@ func (c *checker) instantiateStruct(sd *StructDecl, args []*Type) *Type {
 	c.typeEnv = savedEnv
 	t := ComputeStructLayout(sd.Name, fields)
 	t.GenDecl = sd
-	t.TypeArgs = append([]*Type(nil), args...)
+	t.instKey = key
+	t.TypeArgs = make([]*Type, len(args))
+	for i, a := range args {
+		if a.typ != nil {
+			t.TypeArgs[i] = a.typ
+		} else {
+			c.pendingTypeArgs = append(c.pendingTypeArgs, typeArgFixup{dst: &t.TypeArgs[i], binding: a})
+		}
+	}
 	c.structInsts[key] = t
+	delete(c.resolvingInsts, key)
 	c.deferHandleDepth--
 	if c.deferHandleDepth == 0 {
-		c.drainPendingHandles()
+		c.drainPendingTypes()
 	}
 	return t
 }
 
-func (c *checker) instantiateUnion(ud *UnionDecl, args []*Type) *Type {
-	key := instKey(ud.Name, args)
+func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
+	key := instKeyBindings(ud.Name, args)
 	if t, ok := c.unionInsts[key]; ok {
 		return t
 	}
+	c.checkUseLimit(key, ud.Pos)
+	if c.resolvingInsts[key] {
+		failf("E4011: recursive type %q at %d:%d", key, ud.Pos.Line, ud.Pos.Col)
+	}
+	c.resolvingInsts[key] = true
 	c.deferHandleDepth++
-	env := make(map[string]*Type, len(ud.TypeParams))
+	env := make(map[string]*typeBinding, len(ud.TypeParams))
 	for i, tp := range ud.TypeParams {
 		env[tp] = args[i]
 	}
@@ -163,11 +365,20 @@ func (c *checker) instantiateUnion(ud *UnionDecl, args []*Type) *Type {
 	c.typeEnv = savedEnv
 	t := NewUnionType(ud.Name, cases)
 	t.GenDecl = ud
-	t.TypeArgs = append([]*Type(nil), args...)
+	t.instKey = key
+	t.TypeArgs = make([]*Type, len(args))
+	for i, a := range args {
+		if a.typ != nil {
+			t.TypeArgs[i] = a.typ
+		} else {
+			c.pendingTypeArgs = append(c.pendingTypeArgs, typeArgFixup{dst: &t.TypeArgs[i], binding: a})
+		}
+	}
 	c.unionInsts[key] = t
+	delete(c.resolvingInsts, key)
 	c.deferHandleDepth--
 	if c.deferHandleDepth == 0 {
-		c.drainPendingHandles()
+		c.drainPendingTypes()
 	}
 	return t
 }
@@ -177,10 +388,8 @@ func (c *checker) getOrInstantiateFunc(fn *FnDecl, args []*Type) *FnDecl {
 	if inst, ok := c.fnInsts[key]; ok {
 		return inst
 	}
-	env := make(map[string]*Type, len(fn.TypeParams))
-	for i, tp := range fn.TypeParams {
-		env[tp] = args[i]
-	}
+	c.checkUseLimit(key, fn.Pos)
+	env := concreteTypeEnv(fn.TypeParams, args)
 	inst := cloneFnDecl(fn)
 	savedEnv := c.typeEnv
 	c.typeEnv = env
@@ -418,13 +627,24 @@ func (c *checker) settleTypeParams(typeParams []string, paramTypes []TypeExpr, p
 			}
 			if allTypeParamsSettled(ptExpr, tpSet, settled) {
 				savedEnv := c.typeEnv
-				c.typeEnv = settled
+				c.typeEnv = make(map[string]*typeBinding, len(settled))
+				for k, v := range settled {
+					c.typeEnv[k] = concreteBinding(v)
+				}
 				pt := c.resolveType(ptExpr)
 				c.typeEnv = savedEnv
 				if mode != ModeNone && pt.Kind == TySlice {
 					c.checkSliceArg(arg, pt, mode == ModeRef)
 				} else {
-					c.checkExpr(arg, pt)
+					got := c.checkExpr(arg, pt)
+					ok := got.Equal(pt)
+					if !ok && mode != ModeNone && pt.Kind == TySoaSlice && got.Kind == TySoaArray {
+						ok = got.Elem.Equal(pt.Elem)
+					}
+					if !ok {
+						argPos := exprPos(arg)
+						failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
+					}
 				}
 				continue
 			}
@@ -519,7 +739,7 @@ func (c *checker) checkGenericStructLit(sd *StructDecl, x *StructLitExpr, expect
 		args[i] = x.Fields[i].Value
 	}
 	typeArgs := c.settleTypeParams(sd.TypeParams, paramTypes, nil, args, x.Pos)
-	st := c.instantiateStruct(sd, typeArgs)
+	st := c.instantiateStruct(sd, concreteBindings(typeArgs))
 	x.Typ = st
 	return st
 }
@@ -561,7 +781,7 @@ func (c *checker) checkGenericCaseValue(ud *UnionDecl, x *CaseValueExpr, expecte
 		failf("E4009: cannot infer type arguments for %s.%s at %d:%d", x.Union, x.Case, x.Pos.Line, x.Pos.Col)
 	}
 	typeArgs := c.settleTypeParams(ud.TypeParams, []TypeExpr{cd.Payload}, nil, x.Args, x.Pos)
-	t := c.instantiateUnion(ud, typeArgs)
+	t := c.instantiateUnion(ud, concreteBindings(typeArgs))
 	x.CaseIdx = caseIdx
 	x.Typ = t
 	return t

@@ -74,6 +74,8 @@ type Type struct {
 	// union (24.2).
 	GenDecl  any
 	TypeArgs []*Type
+	instKey  string
+	elemKey  string // canonical key of Handle[T]'s element while Elem is deferred
 
 	fieldIndex map[string]int
 	caseIndex  map[string]int

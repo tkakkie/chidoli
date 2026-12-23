@@ -24,7 +24,12 @@ type checkStats struct {
 type handleFixup struct {
 	ht   *Type
 	elem TypeExpr
-	env  map[string]*Type
+	env  map[string]*typeBinding
+}
+
+type typeArgFixup struct {
+	dst     **Type
+	binding *typeBinding
 }
 
 const (
@@ -47,8 +52,13 @@ type checker struct {
 	stats            checkStats
 	deferHandleDepth int
 	pendingHandles   []handleFixup
+	pendingTypeArgs  []typeArgFixup
+	draining         bool
+	resolvingStructs map[*StructDecl]bool
+	resolvingUnions  map[*UnionDecl]bool
+	resolvingInsts   map[string]bool
 
-	typeEnv      map[string]*Type
+	typeEnv      map[string]*typeBinding
 	structInsts  map[string]*Type
 	unionInsts   map[string]*Type
 	fnInsts      map[string]*FnDecl
@@ -75,19 +85,22 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		}
 	}()
 	c := &checker{
-		prog:        prog,
-		structs:     make(map[string]*StructDecl, len(prog.Structs)),
-		unions:      make(map[string]*UnionDecl, len(prog.Unions)),
-		distincts:   make(map[string]*DistinctDecl, len(prog.Distincts)),
-		funcs:       make(map[string]*FnDecl, len(prog.Funcs)),
-		externs:     make(map[string]*ExternDecl, len(prog.Externs)),
-		globals:     make(map[string]*LetDecl, len(prog.Globals)),
-		globalVals:  make([]Value, len(prog.Globals)),
-		globalState: make([]uint8, len(prog.Globals)),
-		constEv:     newConstEvaluator(len(prog.Globals)),
-		structInsts: make(map[string]*Type),
-		unionInsts:  make(map[string]*Type),
-		fnInsts:     make(map[string]*FnDecl),
+		prog:             prog,
+		structs:          make(map[string]*StructDecl, len(prog.Structs)),
+		unions:           make(map[string]*UnionDecl, len(prog.Unions)),
+		distincts:        make(map[string]*DistinctDecl, len(prog.Distincts)),
+		funcs:            make(map[string]*FnDecl, len(prog.Funcs)),
+		externs:          make(map[string]*ExternDecl, len(prog.Externs)),
+		globals:          make(map[string]*LetDecl, len(prog.Globals)),
+		globalVals:       make([]Value, len(prog.Globals)),
+		globalState:      make([]uint8, len(prog.Globals)),
+		constEv:          newConstEvaluator(len(prog.Globals)),
+		resolvingStructs: make(map[*StructDecl]bool),
+		resolvingUnions:  make(map[*UnionDecl]bool),
+		resolvingInsts:   make(map[string]bool),
+		structInsts:      make(map[string]*Type),
+		unionInsts:       make(map[string]*Type),
+		fnInsts:          make(map[string]*FnDecl),
 	}
 	for _, s := range prog.Structs {
 		c.structs[s.Name] = s
@@ -123,7 +136,7 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		c.resolveDistinct(d)
 	}
 	c.deferHandleDepth = 0
-	c.drainPendingHandles()
+	c.drainPendingTypes()
 	for _, g := range prog.Globals {
 		c.resolveGlobal(g)
 	}
@@ -188,11 +201,21 @@ func (c *checker) resolveStruct(sd *StructDecl) *Type {
 	if sd.Resolved != nil {
 		return sd.Resolved
 	}
+	if c.resolvingStructs[sd] {
+		failf("E4011: recursive type %q at %d:%d", sd.Name, sd.Pos.Line, sd.Pos.Col)
+	}
+	c.resolvingStructs[sd] = true
+	c.deferHandleDepth++
 	fields := make([]StructField, len(sd.Fields))
 	for i, fd := range sd.Fields {
 		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
 	}
 	sd.Resolved = ComputeStructLayout(sd.Name, fields)
+	delete(c.resolvingStructs, sd)
+	c.deferHandleDepth--
+	if c.deferHandleDepth == 0 {
+		c.drainPendingTypes()
+	}
 	return sd.Resolved
 }
 
@@ -200,6 +223,11 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 	if ud.Resolved != nil {
 		return ud.Resolved
 	}
+	if c.resolvingUnions[ud] {
+		failf("E4011: recursive type %q at %d:%d", ud.Name, ud.Pos.Line, ud.Pos.Col)
+	}
+	c.resolvingUnions[ud] = true
+	c.deferHandleDepth++
 	cases := make([]UnionCase, len(ud.Cases))
 	for i, cd := range ud.Cases {
 		cases[i].Name = cd.Name
@@ -208,6 +236,11 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 		}
 	}
 	ud.Resolved = NewUnionType(ud.Name, cases)
+	delete(c.resolvingUnions, ud)
+	c.deferHandleDepth--
+	if c.deferHandleDepth == 0 {
+		c.drainPendingTypes()
+	}
 	return ud.Resolved
 }
 
@@ -238,31 +271,23 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 	switch t := te.(type) {
 	case *NamedTypeExpr:
 		if len(t.TypeArgs) > 0 {
-			args := make([]*Type, len(t.TypeArgs))
-			for i, a := range t.TypeArgs {
-				at := c.resolveType(a)
-				if at.IsNoCopy() {
-					failf("E4020: type argument must be a value type at %d:%d", t.Pos.Line, t.Pos.Col)
-				}
-				args[i] = at
-			}
 			if sd, ok := c.structs[t.Name]; ok {
-				if len(sd.TypeParams) != len(args) {
+				if len(sd.TypeParams) != len(t.TypeArgs) {
 					failf("E4032: wrong number of type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 				}
-				return c.instantiateStruct(sd, args)
+				return c.instantiateStruct(sd, c.makeTypeArgBindings(t.TypeArgs, t.Pos))
 			}
 			if ud, ok := c.unions[t.Name]; ok {
-				if len(ud.TypeParams) != len(args) {
+				if len(ud.TypeParams) != len(t.TypeArgs) {
 					failf("E4032: wrong number of type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 				}
-				return c.instantiateUnion(ud, args)
+				return c.instantiateUnion(ud, c.makeTypeArgBindings(t.TypeArgs, t.Pos))
 			}
 			failf("E4032: type %q takes no type arguments at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 			return nil
 		}
-		if tp, ok := c.typeEnv[t.Name]; ok {
-			return tp
+		if tb, ok := c.typeEnv[t.Name]; ok {
+			return tb.get()
 		}
 		if pt := PrimitiveType(t.Name); pt != nil {
 			return pt
@@ -332,6 +357,7 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 	case *HandleTypeExpr:
 		if c.deferHandleDepth > 0 {
 			ht := NewHandleType(nil)
+			ht.elemKey = c.typeExprKey(t.Elem, c.typeEnv)
 			c.pendingHandles = append(c.pendingHandles, handleFixup{ht: ht, elem: t.Elem, env: c.typeEnv})
 			return ht
 		}

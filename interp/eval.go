@@ -123,7 +123,8 @@ type sliceView struct {
 	off      int64
 	elemType *Type
 	length   int64
-	owner    any // *listHeader or *poolObj when seen as a slice; nil for a plain slice
+	owner    any  // *listHeader or *poolObj when seen as a slice; nil for a plain slice
+	readOnly bool // true for a slice made from map keys (25.2)
 }
 
 type soaSliceView struct {
@@ -168,6 +169,7 @@ type mapObj struct {
 	valType     *Type
 	capacity    int64
 	length      int64
+	version     uint64 // incremented when rows are added, removed, or cleared
 	indexScalar map[uint64]int64
 	indexHandle map[[12]byte]int64
 	keysTag     byte
@@ -197,11 +199,13 @@ type localSlot struct {
 	readOnly bool
 }
 
-// placeBound tracks a dynamic container element (a list element or pool row)
-// that a place is rooted in, so accesses after clear or remove are caught.
+// placeBound tracks a dynamic container element (a list element, pool row, or
+// map row) that a place is rooted in, so accesses after clear, remove, or map
+// row changes are caught.
 type placeBound struct {
-	owner any   // *listHeader or *poolObj, or nil when unbounded
-	index int64 // element index in list or row index in pool
+	owner   any    // *listHeader, *poolObj, or *mapObj, or nil when unbounded
+	index   int64  // element index in list or row index in pool/map
+	version uint64 // mapObj.version when the place was formed
 }
 
 func (b placeBound) check(verb string) {
@@ -215,6 +219,9 @@ func (b placeBound) check(verb string) {
 	case *poolObj:
 		kind, length = "pool row", o.length
 	case *mapObj:
+		if b.version != o.version {
+			internalf("%s map row %d after map was modified", verb, b.index)
+		}
 		kind, length = "map row", o.length
 	default:
 		panic(fmt.Sprintf("unexpected placeBound owner %T", b.owner))
@@ -778,6 +785,7 @@ func (m *mapObj) keysSlice() *sliceView {
 		elemType: m.keyType,
 		length:   m.length,
 		owner:    &m.keysTag,
+		readOnly: true,
 	}
 }
 
@@ -843,6 +851,7 @@ func (m *mapObj) put(k, v Value, optTyp *Type, pos Pos) Value {
 	m.writeVal(row, v)
 	m.setKeyIndex(k, row)
 	m.length++
+	m.version++
 	return makeCase(optTyp, 0, Value{})
 }
 
@@ -873,12 +882,14 @@ func (m *mapObj) remove(k Value, optTyp *Type) Value {
 		m.setKeyIndex(lastKey, row)
 	}
 	m.length--
+	m.version++
 	return makeCase(optTyp, 1, old)
 }
 
 func (m *mapObj) clear() {
 	checkMap(m)
 	m.length = 0
+	m.version++
 	clear(m.indexScalar)
 	clear(m.indexHandle)
 }
@@ -1576,7 +1587,10 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			checkRef(TySlice, p.ref)
 			checkRefType(pt, p.ref)
 			sv := p.ref.(*sliceView)
-			return localSlot{ref: sv}, sliceBorrowRec(sv, isMut)
+			if isMut && sv.readOnly {
+				internalf("cannot borrow read-only place as mut")
+			}
+			return localSlot{ref: sv, readOnly: sv.readOnly}, sliceBorrowRec(sv, isMut)
 		case TyArray:
 			p.checkBytePlace("access to", true)
 			sv := &sliceView{
@@ -1584,6 +1598,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				off:      p.off,
 				elemType: p.typ.Elem,
 				length:   p.typ.Len,
+				readOnly: p.readOnly,
 			}
 			rec := borrowRec{
 				isMut: isMut,
@@ -1592,7 +1607,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				start: p.off,
 				end:   p.off + p.typ.Size,
 			}
-			return localSlot{ref: sv}, rec
+			return localSlot{ref: sv, readOnly: p.readOnly}, rec
 		case TyList:
 			checkRef(TyList, p.ref)
 			lh := p.ref.(*listHeader)
@@ -1622,7 +1637,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				internalf("map key type mismatch")
 			}
 			sv := m.keysSlice()
-			return localSlot{ref: sv}, mapKeysBorrowRec(m, isMut)
+			return localSlot{ref: sv, readOnly: true}, mapKeysBorrowRec(m, isMut)
 		case TyMapValues:
 			checkRef(TyMapValues, p.ref)
 			m := p.ref.(*mapObj)

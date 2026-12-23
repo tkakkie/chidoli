@@ -425,14 +425,13 @@ func (ev *evaluator) exec() {
 			base := ev.popPlace()
 			switch base.typ.Kind {
 			case TyArray:
-				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
 				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
-				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound})
+				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound, readOnly: base.readOnly})
 			case TySlice:
 				sv := base.ref.(*sliceView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
-				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemType.Size, typ: base.typ.Elem})
+				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemType.Size, typ: base.typ.Elem, readOnly: base.readOnly || sv.readOnly})
 			case TySoaArray:
 				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
@@ -453,11 +452,11 @@ func (ev *evaluator) exec() {
 			case TyMapKeys:
 				m := base.ref.(*mapObj)
 				idx := checkIndex(iv, ins.flag, m.length, ins.pos)
-				ev.pushPlace(placeRef{mem: m.mem, off: m.keyOff(idx), typ: m.keyType, bound: placeBound{owner: m, index: idx}, readOnly: true})
+				ev.pushPlace(placeRef{mem: m.mem, off: m.keyOff(idx), typ: m.keyType, bound: placeBound{owner: m, index: idx, version: m.version}, readOnly: true})
 			case TyMapValues:
 				m := base.ref.(*mapObj)
 				idx := checkIndex(iv, ins.flag, m.length, ins.pos)
-				ev.pushPlace(placeRef{mem: m.mem, off: m.valOff(idx), typ: m.valType, bound: placeBound{owner: m, index: idx}, readOnly: base.readOnly})
+				ev.pushPlace(placeRef{mem: m.mem, off: m.valOff(idx), typ: m.valType, bound: placeBound{owner: m, index: idx, version: m.version}, readOnly: base.readOnly})
 			case TyStr:
 				sv := base.ref.(*strView)
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
@@ -666,7 +665,8 @@ func (ev *evaluator) exec() {
 			case TySlice:
 				checkRef(TySlice, v.ref)
 				checkRefType(ins.typ, v.ref)
-				ev.pushArg(localSlot{ref: v.ref})
+				sv := v.ref.(*sliceView)
+				ev.pushArg(localSlot{ref: sv, readOnly: sv.readOnly})
 			default:
 				internalf("expected slice or array literal argument")
 			}
