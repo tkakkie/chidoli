@@ -1,0 +1,13 @@
+// rule: 23.10, 23.15
+// expect: run
+// stdout:
+// 5
+// 9
+// end
+import a
+import b
+
+fn main() {
+    print(a.absolute(-5))
+    print(b.size_of(-9))
+}

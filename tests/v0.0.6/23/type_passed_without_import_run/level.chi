@@ -1,0 +1,4 @@
+pub union LoadError {
+    NotFound(i64)
+    Empty
+}

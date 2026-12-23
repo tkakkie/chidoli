@@ -1,0 +1,19 @@
+// rule: 23.4, 23.6, 6.9
+// expect: run
+// stdout:
+// 6
+// 4
+// 4
+// end
+import a
+import b
+
+let doubled = b.total * 2
+
+fn main() {
+    print(doubled)
+    var arr: [a.count]i32 = zeroed()
+    print(arr.len)
+    let g: a.Grid = zeroed()
+    print(g.cells.len)
+}

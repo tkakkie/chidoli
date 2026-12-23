@@ -1,0 +1,7 @@
+// rule: 23.4, 4.2
+// expect: compile-error E3002 line 5 column 4
+import score
+
+fn score() {}
+
+fn main() {}

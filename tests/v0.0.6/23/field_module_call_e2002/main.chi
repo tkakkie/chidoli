@@ -1,0 +1,12 @@
+// rule: 23.4, 3.23, 3.2
+// expect: compile-error E2002 line 11 column 12
+import score
+
+struct Holder {
+    score: i64
+}
+
+fn main() {
+    let p = Holder{score: 1}
+    p.score.total(1)
+}

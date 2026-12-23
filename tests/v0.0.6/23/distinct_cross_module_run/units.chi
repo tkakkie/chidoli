@@ -1,0 +1,5 @@
+pub type Meters = distinct i64
+
+pub fn add_ten(m: Meters) -> Meters {
+    return m + 10
+}

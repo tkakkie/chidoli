@@ -1,0 +1,29 @@
+// rule: 23.6, 23.9, 24.1, 24.4
+// expect: run
+// stdout:
+// 10
+// 3
+// 4
+// 77
+// end
+import a
+import b
+import util
+
+struct Secret {
+    v: i64
+}
+
+fn tag() -> i64 {
+    return 99
+}
+
+fn main() {
+    let pa = util.wrap(a.Item{x: 3})
+    let pb = util.wrap(b.Item{y: 4})
+    let ps = util.wrap(Secret{v: 77})
+    print(util.read_tag(pa.val))
+    print(pa.val.x)
+    print(pb.val.y)
+    print(ps.val.v)
+}

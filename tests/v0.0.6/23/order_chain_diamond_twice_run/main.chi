@@ -1,0 +1,16 @@
+// rule: 23.1, 23.3, 23.7
+// expect: run
+// stdout:
+// 11
+// 20
+// 10
+// end
+import a
+import b
+import c
+
+fn main() {
+    print(a.plus_one())
+    print(b.doubled())
+    print(c.base)
+}
