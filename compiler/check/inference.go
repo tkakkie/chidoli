@@ -325,20 +325,20 @@ func walkTypeArguments(roots []*checkedType, visit func(*checkedType) bool) {
 	}
 }
 
-func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name ast.Reference) *checkedType {
+func (c *checker) genericExpectation(g *genericDecl, want *checkedType, name ast.Reference) (typ, inspection *checkedType) {
 	if want == nil || want == unknown {
-		return want
+		return want, nil
 	}
 	if want.generic == nil || want.generic.decl != g {
 		c.error(name.Position, "E4001", "literal or case does not match expected type", "")
-		return unknown
+		return unknown, nil
 	}
 	if c.bodyLimited {
-		return unknown
+		return unknown, nil
 	}
-	// Parts need their expectations now, but their own inspections count
-	// first. The caller charges the literal or case after checking them.
-	return c.nameGeneric(want, name.Position)
+	// A layout error makes the parts' expectations and the result unknown,
+	// but the caller still charges the settled list after checking the parts.
+	return c.nameGeneric(want, name.Position), want
 }
 
 func (c *checker) canInferType(g *genericDecl, values []inferenceArgument) bool {

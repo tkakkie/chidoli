@@ -21,11 +21,11 @@ func checkBodyBudget(t *testing.T, source string, remaining int) (*checker, *Dia
 			c.problems[c.current] = d
 		}
 	}
+	c.bodyTokens = maxBodyTokens - remaining
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
 	c.sizeDeclarations(tree)
 	c.checkNamedUses(0)
-	c.bodyTokens = maxBodyTokens - remaining
 	c.checkBodies(tree)
 	return c, c.diagnostics(tree)
 }
@@ -64,7 +64,6 @@ func TestBodyLimitRepeatedIncompleteType(t *testing.T) {
 }
 
 let size: i64 = true
-let global: Box[u8] = Box{n: 1}
 
 fn inspect(box: ref Box[[size]u8]) {
     let first = box.n
@@ -73,12 +72,169 @@ fn inspect(box: ref Box[[size]u8]) {
 
 fn main() {}
 `
-	// The global literal costs nothing. Even the very same instance must
-	// spend the ten tokens again when its argument has an unknown length.
+	// The same instance spends ten tokens again when its argument has an unknown length.
 	_, ds := checkBodyBudget(t, source, 10)
 	if ds == nil || ds.Code != "E4001" || len(ds.Rest) != 1 ||
-		ds.Rest[0].Code != "E9001" || ds.Rest[0].Line != 10 || ds.Rest[0].Column != 22 {
+		ds.Rest[0].Code != "E9001" || ds.Rest[0].Line != 9 || ds.Rest[0].Column != 22 {
 		t.Fatalf("24.6: want E9001 at the second access, got %+v", ds)
+	}
+}
+
+func TestBodyBudgetInferredComposite(t *testing.T) {
+	for _, test := range []struct {
+		name, decl, format string
+		tokens             int
+	}{
+		{"struct", "struct One[T] {\n    v: T\n}\n\n", "One{v: %s}", 10},
+		{"case", "union One[T] {\n    Item(T)\n}\n\n", "One.Item(%s)", 11},
+	} {
+		t.Run(test.name+"/body", func(t *testing.T) {
+			literal := fmt.Sprintf(test.format, "missing")
+			source := test.decl + "fn main() {\n    let x = " + literal + "\n    let y = " + literal + "\n}\n"
+			c, ds := checkBodyBudget(t, source, 2*test.tokens)
+			if ds == nil || ds.Code != "E3001" || c.errorCount != 2 || c.bodyTokens != maxBodyTokens {
+				t.Fatalf("24.6: both unknown lists must count, got %+v (%d errors, %d tokens)", ds, c.errorCount, c.bodyTokens)
+			}
+		})
+		t.Run(test.name+"/global_known", func(t *testing.T) {
+			source := test.decl + "let global = " + fmt.Sprintf(test.format, "1") + "\n\nfn main() {}\n"
+			c, ds := checkBodyBudget(t, source, 0)
+			if ds != nil || c.bodyTokens != maxBodyTokens {
+				t.Fatalf("24.6: global initializer must spend no body tokens, got %+v (%d tokens)", ds, c.bodyTokens)
+			}
+		})
+		t.Run(test.name+"/global_unknown", func(t *testing.T) {
+			source := test.decl + "let global = " + fmt.Sprintf(test.format, "missing") + "\n\nfn main() {}\n"
+			c, ds := checkBodyBudget(t, source, 0)
+			if ds == nil || ds.Code != "E3001" || c.errorCount != 1 || c.bodyTokens != maxBodyTokens {
+				t.Fatalf("24.6: unknown global list must spend no body tokens, got %+v (%d errors, %d tokens)", ds, c.errorCount, c.bodyTokens)
+			}
+		})
+	}
+}
+
+func TestBodyLimitAfterCountedMember(t *testing.T) {
+	const source = `struct Box[T] {
+    n: u8
+}
+
+fn main() {
+    let b: Box[u8] = zeroed()
+    let other: Box[bool] = zeroed()
+    let x = b.n
+    let blocked = other.n
+    let y: i32 = b.n
+}
+`
+	c, ds := checkBodyBudget(t, source, 10)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 9 || ds.Column != 25 || c.errorCount != 1 {
+		t.Fatalf("24.6: want only E9001 at other.n, got %+v (%d errors)", ds, c.errorCount)
+	}
+	fn := c.names[declarationKey{name: "main"}].(*ast.Function)
+	last := fn.Body.Stmts[4].(*ast.Binding)
+	if got := c.bodies[fn].expression(last.Value).typ; got != unknown {
+		t.Errorf("24.6: the previously counted access must be unknown after E9001, got %v", got)
+	}
+}
+
+func TestBodyLimitBeforeExpectedCasePart(t *testing.T) {
+	const source = `struct Box[T] {
+    n: u8
+}
+
+union Choice[T] {
+    Item(T)
+}
+
+fn main() {
+    let b: Box[u8] = zeroed()
+    let blocked = b.n
+    let y: Choice[u8] = Choice.Item(true)
+}
+`
+	c, ds := checkBodyBudget(t, source, 0)
+	if ds == nil || ds.Code != "E9001" || ds.Line != 11 || ds.Column != 21 || c.errorCount != 1 {
+		t.Fatalf("24.6: want E9001 without a case payload mismatch, got %+v (%d errors)", ds, c.errorCount)
+	}
+}
+
+func TestBodyBudgetCompositeLayoutError(t *testing.T) {
+	for _, test := range []struct {
+		name, decl, literal string
+		tokens              int
+	}{
+		{"struct", "struct In[A, B] {\n    n: bool\n}\n\n", "In{n: part.n}", 12},
+		{"case", "union In[A, B] {\n    Item(bool)\n}\n\n", "In.Item(part.n)", 13},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := test.decl + `struct Out[A, B] {
+    i: In[[2]A, B]
+}
+
+struct Box[T] {
+    n: u8
+}
+
+fn f[T](part: ref Box[T]) {
+    let o: Out[[9000000]u8, T] = Out{i: ` + test.literal + `}
+}
+
+fn main() {
+    let o: Box[[9]u8] = zeroed()
+    let x = o.n
+}
+`
+			// The part's Box comes before In and Out. The later Box has a different list.
+			const partTokens, outerTokens, lastTokens = 10, 20, 10
+			total := partTokens + test.tokens + outerTokens + lastTokens
+			for _, budget := range []struct {
+				name      string
+				remaining int
+				cutoff    bool
+			}{
+				{"at_limit", total, false},
+				{"over_at_field", total - 1, true},
+				{"over_at_literal", partTokens + test.tokens - 1, true},
+			} {
+				t.Run(budget.name, func(t *testing.T) {
+					wantErrors, wantTokens := 1, maxBodyTokens
+					if budget.cutoff {
+						wantErrors++
+						wantTokens++
+					}
+					c, ds := checkBodyBudget(t, source, budget.remaining)
+					if ds == nil || ds.Code != "E4012" || ds.Line != 14 || ds.Column != 41 || c.errorCount != wantErrors {
+						t.Fatalf("24.6 and 13.3: want E4012 and %d total errors, got %+v (%d errors)", wantErrors, ds, c.errorCount)
+					}
+					if budget.name == "over_at_field" {
+						if len(ds.Rest) != 1 || ds.Rest[0].Code != "E9001" || ds.Rest[0].Line != 19 || ds.Rest[0].Column != 15 {
+							t.Fatalf("24.6: want E9001 at o.n, got %+v", ds)
+						}
+					} else if len(ds.Rest) != 0 {
+						t.Fatalf("24.6: want diagnostics only in f, got %+v", ds)
+					}
+					if c.bodyTokens != wantTokens {
+						t.Errorf("24.6: counted %d tokens, want %d", c.bodyTokens, wantTokens)
+					}
+					fn := c.names[declarationKey{name: "f"}].(*ast.Function)
+					outer := fn.Body.Stmts[0].(*ast.Binding).Value.(*ast.StructLiteral)
+					inner := outer.Fields[0].Value
+					var part ast.Expr
+					switch n := inner.(type) {
+					case *ast.StructLiteral:
+						part = n.Fields[0].Value
+					case *ast.CaseValue:
+						part = n.Args[0]
+					default:
+						t.Fatalf("unexpected test expression %T", n)
+					}
+					body := c.bodies[fn]
+					if body.expression(inner).typ != unknown || body.expression(part).typ != primitives["u8"] {
+						t.Error("24.6 and 13.3: want the part checked without a bool expectation and the result unknown")
+					}
+				})
+			}
+		})
 	}
 }
 
