@@ -572,9 +572,13 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	// exhaustiveness: omit *Binding *Struct *Union
 	switch d := target.Decl.(type) {
 	case *ast.Function:
-		return g.userCall(d.Name.Text, d.Params, g.program.Body(d).Resolve, t, at, n.Args, false)
+		body := target.SpecializedBody()
+		if body == nil {
+			body = g.program.Body(d)
+		}
+		return g.userCall(namesForFunction(d.Name.Text, body.UseNumber()), d.Params, body.Resolve, t, at, n.Args, false)
 	case *ast.Extern:
-		return g.userCall(d.Name.Text, d.Params, g.program.Resolve, t, at, n.Args, true)
+		return g.userCall(namesForFunction(d.Name.Text, 0), d.Params, g.program.Resolve, t, at, n.Args, true)
 	case nil, *ast.Distinct:
 		// Builtin or conversion.
 	default:
@@ -816,7 +820,7 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 // structs after the first calls to bound the cost of compiling long bodies.
 const dedicatedParameterCalls = 64
 
-func (g *generator) userCall(name string, parameters []ast.Member, resolve func(ast.Type) checker.Type, t checker.Type, at lexer.Position, args []ast.Argument, external bool) string {
+func (g *generator) userCall(names functionNames, parameters []ast.Member, resolve func(ast.Type) checker.Type, t checker.Type, at lexer.Position, args []ast.Argument, external bool) string {
 	g.calls++
 	g.userCalls++
 	// Decide before recursing into arguments, which count as calls too.
@@ -829,7 +833,7 @@ func (g *generator) userCall(name string, parameters []ast.Member, resolve func(
 		var params string
 		if !shared {
 			params = g.temp()
-			g.emit(at, "%s %s;", paramsType(name), params)
+			g.emit(at, "%s %s;", names.params, params)
 		}
 		for i, a := range args {
 			param := &parameters[i]
@@ -846,10 +850,10 @@ func (g *generator) userCall(name string, parameters []ast.Member, resolve func(
 				if g.callSlots == nil {
 					g.callSlots = make(map[string]*parameterSlots)
 				}
-				slots = g.callSlots[name]
+				slots = g.callSlots[names.params]
 				if slots == nil {
 					slots = &parameterSlots{}
-					g.callSlots[name] = slots
+					g.callSlots[names.params] = slots
 				}
 				if slots.live == len(slots.names) {
 					slots.names = append(slots.names, g.temp())
@@ -861,7 +865,7 @@ func (g *generator) userCall(name string, parameters []ast.Member, resolve func(
 		}
 		arg = cLvalue(params).address()
 	}
-	cost := costName(name)
+	cost := names.cost
 	if external && g.Replay {
 		g.emit(at, "chd_location(%d, %d);", at.Line, at.Column)
 	}
@@ -869,7 +873,7 @@ func (g *generator) userCall(name string, parameters []ast.Member, resolve func(
 		g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
 		g.emit(at, "chd_used += %s;", cost)
 	}
-	call := fmt.Sprintf("%s(%s)", user(name), arg)
+	call := fmt.Sprintf("%s(%s)", names.symbol, arg)
 	var r string
 	if t == (checker.Type{}) {
 		g.emit(at, "%s;", call)

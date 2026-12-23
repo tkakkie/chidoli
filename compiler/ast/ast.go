@@ -61,6 +61,7 @@ type Program struct {
 
 type Function struct {
 	At
+	Generic
 	Name   lexer.Token
 	Params []Member
 	Result Type

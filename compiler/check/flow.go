@@ -22,6 +22,11 @@ type Body struct {
 	copies       map[lexer.Position]*checkedType
 	bindingCount int
 	frameCost    int64
+	frameTypes   []*checkedType
+	layouts      []*checkedType
+	layoutSeen   map[*checkedType]bool
+	givenLayouts map[*checkedType]string
+	use          *genericType
 	exits        exitInfo
 }
 
@@ -148,12 +153,15 @@ func (c *checker) checkFlow(program *ast.Program) {
 				clear(f.localDepth)
 			}
 			f.exitInfo = exitInfo{}
-			f.frameCost = 256 + c.layout(f.types[n.Result])
+			f.frameCost = 256
+			c.layout(f.types[n.Result])
+			f.addStorage(f.types[n.Result])
 			for _, p := range n.Params {
 				if p.Mode.Kind != "" {
 					f.frameCost += 16
 				} else {
-					f.frameCost += c.layout(f.types[p.Type])
+					c.layout(f.types[p.Type])
+					f.addStorage(f.types[p.Type])
 				}
 			}
 			end := f.block(n.Body, flowPath{reachable: true}, nil)
@@ -162,7 +170,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 			if n.Result != nil && end.reachable {
 				f.error(n.Body.Close, "E5005", "function can reach the end without returning a value")
 			}
-			if f.frameCost > stackBudget {
+			if len(n.TypeParams) == 0 && f.frameCost > stackBudget {
 				f.error(n.Name.Position, "E4019", "function frame cost exceeds the stack budget")
 			}
 			if f.first != nil {
@@ -173,6 +181,17 @@ func (c *checker) checkFlow(program *ast.Program) {
 		default:
 			panic("unexpected declaration")
 		}
+	}
+}
+
+func (f *flowCheck) addStorage(t *checkedType) {
+	if t == nil {
+		return
+	}
+	if len(f.fn.TypeParams) != 0 {
+		f.frameTypes = append(f.frameTypes, t)
+	} else {
+		f.frameCost += t.size
 	}
 }
 
@@ -221,7 +240,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		var end flowPath
 		for _, arm := range n.Arms {
 			if payload := f.arms[arm.Body].payload; payload != nil {
-				f.frameCost += payload.size
+				f.addStorage(payload)
 			}
 			end = f.join(end, f.block(arm.Body, path, loop))
 		}
@@ -231,7 +250,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		f.arguments(n.Call, path)
 	case *ast.Binding:
 		b := f.bindings[n]
-		f.frameCost += b.typ.size
+		f.addStorage(b.typ)
 		if loop != nil {
 			f.localDepth[b.id] = loop.depth
 		}
@@ -259,7 +278,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 	case *ast.For:
 		mark := len(f.pools)
 		if n.Start != nil {
-			f.frameCost += f.counters[n].size
+			f.addStorage(f.counters[n])
 			f.expr(n.Start, path, true, true)
 			f.rangeEnd = true
 			f.expr(n.End, path, true, true)
@@ -385,7 +404,7 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 		}
 		receiver = isPlace
 		if count {
-			f.frameCost += info.typ.size
+			f.addStorage(info.typ)
 		}
 		// exhaustiveness: omit *Group
 		switch n := node.(type) {

@@ -79,17 +79,14 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind && !want.columns || want == unknown)
 		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
-		// A binding's mutability is independent of its type (17.2).
-		checkMutable := place.immutableRoot || place.stringElement || !place.bad && (place.place() || place.typ != unknown)
-		if checkMutable && (place.local == nil || !place.local.mutable || place.stringElement) {
-			c.error(node.Position(), "E5003", "cannot pass an immutable place as mut", "")
+		if !c.mutableArgument(node, place) {
 			return invalid()
 		}
 		return c.borrowColumnElement(node, result, want)
 	}
 	if literal, ok := ungroup(node).(*ast.ArrayLiteral); ok && want.kind == sliceKind && !want.columns {
 		array := c.array(literal.Position(), int64(len(literal.Elems)), want.elem)
-		if array.size == 0 && !array.layoutLimited {
+		if array.size == 0 && !array.open && !array.layoutLimited {
 			return c.expr(node, unknown)
 		}
 		return c.expr(node, array)
@@ -109,6 +106,16 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 		e = c.borrowType(node, e, want)
 	}
 	return c.recordBodyExpr(ungroup(node), c.borrowColumnElement(node, e, want))
+}
+
+func (c *checker) mutableArgument(node ast.Expr, place expression) bool {
+	// A binding's mutability is independent of its type (17.2).
+	checkMutable := place.immutableRoot || place.stringElement || !place.bad && (place.place() || place.typ != unknown)
+	if checkMutable && (place.local == nil || !place.local.mutable || place.stringElement) {
+		c.error(node.Position(), "E5003", "cannot pass an immutable place as mut", "")
+		return false
+	}
+	return true
 }
 
 func (c *checker) borrowColumnElement(node ast.Expr, e expression, want *checkedType) expression {
