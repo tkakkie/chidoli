@@ -77,6 +77,9 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 		if !c.arity(n, len(fn.Params)) {
 			return invalid()
 		}
+		if g := c.generics[fn]; g != nil {
+			return c.genericCall(n, fn, g, info.index-1)
+		}
 		types := c.types
 		if body := c.bodies[fn]; body != nil {
 			types = body.types
@@ -139,7 +142,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.Print:
 		arg := c.builtinArgument(n, entry, 0, nil, false)
 		if arg.known() && !arg.typ.numeric() && arg.typ.kind != boolKind && arg.typ.kind != stringKind {
-			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", "")
+			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", typeParameterHelp(arg.typ))
 		}
 	case builtin.Assert:
 		c.builtinArgument(n, entry, 0, primitives["bool"], false)
@@ -246,6 +249,9 @@ func (c *checker) poolCall(n *ast.Call, b builtin.Function) expression {
 			ok = c.builtinArgument(n, b, 2, elem, true).known() && ok
 		}
 		if ok && p.known() {
+			if c.genericBody() && !c.givenLayouts(n.Position(), elem) {
+				return invalid()
+			}
 			return expression{typ: c.tagged(n.Position(), elem, nil)}
 		}
 	default:
@@ -278,6 +284,10 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 	arena := c.builtinArgument(n, b, 0, nil, false)
 	count := c.builtinArgument(n, b, 1, primitives["i64"], false)
 	valid := arena.known() && count.known()
+	if b.Op == builtin.AllocateZeroed && want != unknown && c.containsParameter(want.elem) {
+		c.error(n.Callee.Position, "E4020", "allocation element has a type parameter", genericZeroHelp)
+		valid = false
+	}
 	if b.Op == builtin.AllocateFilled {
 		elem := unknown
 		if want != unknown {

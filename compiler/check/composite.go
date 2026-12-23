@@ -129,6 +129,10 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			want = unknown
 		}
 		if b.Op == builtin.Zeroed {
+			if c.containsParameter(want) {
+				c.error(n.Callee.Position, "E4020", "zeroed type has a type parameter", genericZeroHelp)
+				return invalid()
+			}
 			return immediate(want, zero(want))
 		}
 		elem := unknown
@@ -175,13 +179,15 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 			case !e.typ.valueOrUnknown():
 				c.error(n.Position(), "E4020", "array elements must have a value type", "")
 				want, elem = unknown, unknown
+			case c.genericBody() && !c.givenLayouts(n.Position(), e.typ):
+				want, elem = unknown, unknown
 			default:
 				elem = e.typ
 				if c.lengthLiteral != nil && *c.lengthLiteral {
 					want = &checkedType{kind: arrayKind, elem: elem, length: length}
 				} else {
 					want = c.array(n.Position(), length, elem)
-					if want.size == 0 && !want.layoutLimited {
+					if want.size == 0 && !want.open && !want.layoutLimited {
 						want, elem = unknown, unknown
 					}
 				}
@@ -241,7 +247,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			t, args := c.inferType(g, n.Name, values)
 			return composite(t, args)
 		}
-		c.nameGeneric(t, n.Name.Position)
+		t = c.nameGeneric(t, n.Name.Position)
 	}
 	args := make([]expression, 0, len(n.Fields))
 	for i, field := range n.Fields {
@@ -293,7 +299,7 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 						e.member = tag
 						return e
 					}
-					c.nameGeneric(t, n.Union.Position)
+					t = c.nameGeneric(t, n.Union.Position)
 				}
 				if t != unknown {
 					payload = c.payloadType(t, tag)
@@ -400,8 +406,11 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.F
 		return invalid()
 	}
 	if b.Option {
+		if c.genericBody() && !c.givenLayouts(name.Position, x.typ) {
+			return invalid()
+		}
 		t := c.tagged(name.Position, x.typ, nil)
-		if t.size == 0 && !t.layoutLimited && c.lengthLiteral == nil {
+		if t.size == 0 && !t.open && !t.layoutLimited && c.lengthLiteral == nil {
 			return invalid()
 		}
 		return taggedValue(t, int(b.Tag), x)
@@ -409,8 +418,11 @@ func (c *checker) constructor(name lexer.Token, args []ast.Argument, b builtin.F
 	if elem == nil {
 		return invalid()
 	}
+	if c.genericBody() && !c.givenLayouts(name.Position, elem, x.typ) {
+		return invalid()
+	}
 	t := c.tagged(name.Position, elem, x.typ)
-	if t.size == 0 && !t.layoutLimited {
+	if t.size == 0 && !t.open && !t.layoutLimited {
 		return invalid()
 	}
 	return expression{typ: t}

@@ -137,6 +137,9 @@ func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
 			c.checkFlow(p)
 		}
 		if len(c.problems) == 0 {
+			if ds := c.growingFunctionCycle(p.Decls); ds != nil {
+				return c, ds
+			}
 			if ds := c.collectUses(); ds != nil {
 				return c, ds
 			}

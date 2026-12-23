@@ -177,11 +177,14 @@ func (p *parser) program() *ast.Program {
 }
 
 func (p *parser) function() *ast.Function {
+	start := p.next
 	fn := &ast.Function{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
+	fn.TypeParams = p.typeParams()
 	fn.Params, fn.Result = p.signature(false)
 	fn.ExprStart = p.exprCount
 	fn.Body = p.block(false)
 	fn.ExprEnd = p.exprCount
+	fn.Tokens = p.genericTokens(start, fn.TypeParams)
 	return fn
 }
 
