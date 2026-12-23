@@ -31,7 +31,8 @@ type inputFile struct {
 }
 
 type programLoader struct {
-	// Keep output-protected source identities live even if a source is unlinked.
+	// Keep the files open for --record, so that a file made in place of an
+	// unlinked source never has its identity.
 	keepInputs bool
 	inputs     []*os.File
 	keepTokens bool

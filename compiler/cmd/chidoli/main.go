@@ -58,7 +58,7 @@ func run(args []string, stderr io.Writer) int {
 	}
 	path := options.source
 	loader := programLoader{
-		keepInputs: options.command == "build" || options.record != "",
+		keepInputs: options.record != "",
 		hashRecord: options.record != "" || options.replay != "",
 	}
 	defer loader.closeInputs()
