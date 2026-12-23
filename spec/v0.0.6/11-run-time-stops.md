@@ -128,7 +128,7 @@ depend on the machine and are outside the agreement of 12.5.
 2. Every other report is one of the runtime, of the functions of 19.2 or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
 3. The C is compiled at most three times, with the same flags. If a Chidoli function does not pass the first time, all of them are marked `__attribute__((noinline))`. If one does not pass then, each one that did
    not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC). If one still does not pass, the build fails. The other functions keep their marks throughout, and
-   `--emit-c` writes the C of the first time.
+   `--emit-c` writes the C of the first time. This check covers only what this build makes, not what someone else compiles from that file.
 
 A build that fails here exits with code 3, an internal error. That is a compiler bug, never a conforming result for a program within the limits of 12.6. The C of `--link` is no part of this check.
 
