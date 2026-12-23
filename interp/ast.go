@@ -15,6 +15,7 @@ type Module struct {
 	structs   map[string]*StructDecl
 	unions    map[string]*UnionDecl
 	distincts map[string]*DistinctDecl
+	resources map[string]*ResourceDecl
 	funcs     map[string]*FnDecl
 	externs   map[string]*ExternDecl
 	globals   map[string]*LetDecl
@@ -26,6 +27,7 @@ type Program struct {
 	Structs   []*StructDecl
 	Unions    []*UnionDecl
 	Distincts []*DistinctDecl
+	Resources []*ResourceDecl
 	Externs   []*ExternDecl
 	Globals   []*LetDecl
 	Modules   []*Module
@@ -61,6 +63,7 @@ const (
 	ModeNone ParamMode = iota
 	ModeRef
 	ModeMut
+	ModeMove
 )
 
 type Param struct {
@@ -108,6 +111,14 @@ type DistinctDecl struct {
 	Pos      Pos
 	Mod      *Module
 	Base     TypeExpr
+	Resolved *Type
+}
+
+// ResourceDecl declares a resource type (26.1).
+type ResourceDecl struct {
+	Name     string
+	Pos      Pos
+	Mod      *Module
 	Resolved *Type
 }
 
@@ -463,6 +474,16 @@ type QuestionExpr struct {
 	Typ     *Type
 }
 
+// MoveExpr is `move x` (26.2).
+type MoveExpr struct {
+	Name     string
+	Pos      Pos
+	NamePos  Pos
+	Typ      *Type
+	Slot     int
+	IsScalar bool
+}
+
 func (*IntLitExpr) exprNode()    {}
 func (*FloatLitExpr) exprNode()  {}
 func (*BoolLitExpr) exprNode()   {}
@@ -478,6 +499,7 @@ func (*StructLitExpr) exprNode() {}
 func (*ArrayLitExpr) exprNode()  {}
 func (*CaseValueExpr) exprNode() {}
 func (*QuestionExpr) exprNode()  {}
+func (*MoveExpr) exprNode()      {}
 
 func (e *IntLitExpr) GetType() *Type    { return e.Typ }
 func (e *FloatLitExpr) GetType() *Type  { return e.Typ }
@@ -494,3 +516,4 @@ func (e *StructLitExpr) GetType() *Type { return e.Typ }
 func (e *ArrayLitExpr) GetType() *Type  { return e.Typ }
 func (e *CaseValueExpr) GetType() *Type { return e.Typ }
 func (e *QuestionExpr) GetType() *Type  { return e.Typ }
+func (e *MoveExpr) GetType() *Type      { return e.Typ }

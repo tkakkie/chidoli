@@ -1,0 +1,32 @@
+// rule: 26.4, 7.11
+// expect: run
+// stdout:
+// inner try none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn open_none() -> Option[Block] {
+    return None
+}
+
+fn unwrap_nested() -> Option[i64] {
+    let block = Some(open_none()?)?
+    drop_block(move block)
+    return Some(1)
+}
+
+fn main() {
+    match unwrap_nested() {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("inner try none")
+        }
+    }
+}

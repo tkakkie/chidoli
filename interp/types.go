@@ -38,6 +38,7 @@ const (
 	TyMap
 	TyMapKeys
 	TyMapValues
+	TyResource
 )
 
 type StructField struct {
@@ -422,6 +423,27 @@ func NewDistinctType(name string, base *Type) *Type {
 	return &Type{Kind: TyDistinct, Name: name, Size: base.Size, Align: base.Align, Base: base}
 }
 
+func NewResourceType(name, modName string) *Type {
+	return &Type{Kind: TyResource, Name: name, ModName: modName, Size: 8, Align: 8}
+}
+
+// IsResourceType reports whether t is a resource R, Option[R], or Result[R, E] (26.1).
+func (t *Type) IsResourceType() bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case TyResource:
+		return true
+	case TyOption:
+		return t.Elem != nil && t.Elem.Kind == TyResource
+	case TyResult:
+		return len(t.Cases) > 0 && t.Cases[0].Payload != nil && t.Cases[0].Payload.Kind == TyResource
+	default:
+		return false
+	}
+}
+
 // Prim returns the base type of a distinct type, which sets how its values are
 // stored and computed (5.15), and t itself for every other type.
 func (t *Type) Prim() *Type {
@@ -447,7 +469,7 @@ const (
 
 func (t *Type) storage() storage {
 	switch t.Kind {
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyResource:
 		return storeScalar
 	case TyStruct:
 		if t.IsPoolStruct {
@@ -483,7 +505,7 @@ func (t *Type) numClass() numClass {
 	case TyF32, TyF64:
 		return numFloat
 	case TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues:
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TyResource:
 		return numNone
 	case TyDistinct:
 		return t.Base.numClass()
@@ -511,7 +533,7 @@ func (t *Type) IsView() bool {
 	case TySlice, TySoaSlice, TyList, TyStr, TyMap:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray, TyArena,
-		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues:
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TyResource:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -536,7 +558,7 @@ func (t *Type) isIndexable() bool {
 	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows, TyMapKeys, TyMapValues:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap:
+		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TyResource:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -548,9 +570,9 @@ func (t *Type) IsManaged() bool {
 	return t.Kind == TyPool || (t.Kind == TyStruct && t.IsPoolStruct)
 }
 
-// IsNoCopy reports a view, an arena or a managed type (5.9, 9.6).
+// IsNoCopy reports a view, an arena, a managed type or a resource type (5.9, 9.6, 26.1).
 func (t *Type) IsNoCopy() bool {
-	return t.IsView() || t.Kind == TyArena || t.IsManaged()
+	return t.IsView() || t.Kind == TyArena || t.IsManaged() || t.IsResourceType()
 }
 
 // Equal reports whether t and other denote the same Chidoli type.
@@ -574,7 +596,7 @@ func (t *Type) Equal(other *Type) bool {
 			return true
 		}
 		return false
-	case TyDistinct:
+	case TyDistinct, TyResource:
 		return false
 	case TyArray, TySoaArray:
 		return t.Len == other.Len && t.Elem.Equal(other.Elem)
@@ -595,7 +617,7 @@ func (t *Type) IsTagged() bool {
 	case TyUnion, TyOption, TyResult:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray,
-		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues:
+		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TyResource:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))

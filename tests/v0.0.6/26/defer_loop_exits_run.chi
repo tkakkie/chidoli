@@ -1,0 +1,62 @@
+// rule: 26.6, 7.12
+// expect: run
+// stdout:
+// end body
+// 0
+// before continue
+// 1
+// before break
+// 2
+// after loop
+// before return
+// 10
+// after return
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn close_opt(opt: move Option[Block], tag: i64) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    print(tag)
+}
+
+fn loop_end_continue_break() {
+    for i in 0..4 {
+        let opt: Option[Block] = None
+        defer close_opt(move opt, i)
+        if i == 1 {
+            print("before continue")
+            continue
+        }
+        if i == 2 {
+            print("before break")
+            break
+        }
+        print("end body")
+    }
+    print("after loop")
+}
+
+fn loop_return() {
+    for i in 0..2 {
+        let opt: Option[Block] = None
+        defer close_opt(move opt, 10)
+        print("before return")
+        return
+    }
+}
+
+fn main() {
+    loop_end_continue_break()
+    loop_return()
+    print("after return")
+}

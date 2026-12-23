@@ -1,0 +1,37 @@
+// rule: 26.4, 7.11
+// expect: run
+// stdout:
+// none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn round_trip(block: move Block) -> Option[i64] {
+    let own = Some(move block)?
+    drop_block(move own)
+    return Some(1)
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    match move opt {
+        Some(block) {
+            match round_trip(move block) {
+                Some(n) {
+                    assert(n == 1)
+                    print("unpacked")
+                }
+                None {
+                    print("round_trip none")
+                }
+            }
+        }
+        None {
+            print("none")
+        }
+    }
+}

@@ -1,0 +1,38 @@
+// rule: 26.6, 7.12
+// expect: run
+// stdout:
+// none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn show(block: ref Block) {
+    print("show")
+}
+
+fn close_with_log(block: move Block) {
+    drop_block(move block)
+    print("close")
+}
+
+fn exercise(block: move Block) {
+    defer close_with_log(move block)
+    defer show(block)
+    print("body")
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    match move opt {
+        Some(block) {
+            exercise(move block)
+        }
+        None {
+            print("none")
+        }
+    }
+}

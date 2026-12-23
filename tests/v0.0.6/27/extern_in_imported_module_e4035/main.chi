@@ -1,0 +1,5 @@
+// rule: 27.1, 23.3, 23.12, 17.1
+// expect: compile-error E4035 helper.chi line 3 column 40
+import helper
+
+fn main() {}

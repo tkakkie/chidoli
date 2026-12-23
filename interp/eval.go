@@ -40,6 +40,7 @@ const (
 	wordUndeclared wordState = iota
 	wordUninit
 	wordInit
+	wordMoved
 )
 
 type memObj struct {
@@ -47,6 +48,7 @@ type memObj struct {
 	buf    []byte
 	words  []wordState // non-nil for a frame's scalar block (8 bytes per word)
 	uninit bool        // whole-block uninit flag (unused when words != nil)
+	moved  bool        // whole-block moved flag for byte-stored resources (unused when words != nil)
 }
 
 func newScalarMem(n int) *memObj {
@@ -64,6 +66,14 @@ func (m *memObj) setScalar(slot int, typ *Type, v Value) {
 
 func (m *memObj) setScalarUninit(slot int) {
 	m.words[slot] = wordUninit
+}
+
+func (m *memObj) markMoved(off int64) {
+	if m.words != nil {
+		m.words[int(off>>3)] = wordMoved
+		return
+	}
+	m.moved = true
 }
 
 func (m *memObj) markInit(off int64, whole bool) {
@@ -102,11 +112,16 @@ func checkInit(mem *memObj, off int64) {
 			internalf("access through uninitialized view or place")
 		case wordUninit:
 			internalf("read of uninitialized memory")
+		case wordMoved:
+			internalf("use of moved resource")
 		}
 		return
 	}
 	if mem.uninit {
 		internalf("read of uninitialized memory")
+	}
+	if mem.moved {
+		internalf("use of moved resource")
 	}
 }
 
@@ -1680,7 +1695,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle:
+		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle, TyResource:
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	default:
