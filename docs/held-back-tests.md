@@ -16,6 +16,12 @@ number made from the path of each, so the choice does not depend on what they
 test or on when they were written. A program carried over from v0.0.5 is
 never held back, since the implementer has seen it.
 
+A test of several modules is a directory (15.1) and **one program**: it is
+held back as a whole or not at all, by the path of the directory. One that
+`main` has already is never held back, also when a module is added to it.
+Reports and the result count it as one program; only the number of a status
+counts files.
+
 The programs are kept in a store outside the repository, on the maintainer's
 Mac. They reach no commit, branch, pull request, issue or prompt of Codex
 before their release.
@@ -62,7 +68,10 @@ also after the checkpoint:
    store has another program of the same path, it refuses: Antigravity did
    not know of it. The new one then gets the first free name of `<name>_2`,
    `<name>_3` and so on that `pick` names too, so the sample stays as the
-   rule makes it, and `take` is run again.
+   rule makes it, and `take` is run again. A directory is renamed as a
+   whole, never merged with the one in the store. `take` also refuses a
+   directory without `main.chi` or with anything but `.chi` files in it; one
+   without any `.chi` file is no program, and `pick` does not see it.
 3. The new status is recorded in the issue.
 4. `clear`, with the new status, removes them from the worktree. `pick` then
    prints nothing, and only now is anything committed.
@@ -100,7 +109,9 @@ diff stays in the session's scratch directory.
   `correct` then makes the new store, its status is recorded, and round 2
   reads the difference. Fixes after round 2 are checked by Claude Code, whose
   `Reviewed:` comment says so. A disagreement that is left after round 2 goes
-  to the maintainer as always, without naming the program.
+  to the maintainer as always, without naming the program. Of a directory,
+  `correct` takes the state in the worktree: a module that is gone there
+  leaves the new store. A program that is gone there as a whole stays.
 - Codex's review, which tier H asks for on `test/`, comes after the release,
   in the pull request that brings the programs.
 
