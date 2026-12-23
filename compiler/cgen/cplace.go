@@ -9,6 +9,8 @@ type cPlace struct {
 	designator string
 	sequence   check.Type
 	index      string
+	rowMember  string // Empty for pool rows.
+	rowCast    string // Array wrapper type, when rows are C arrays.
 }
 
 func cLvalue(designator string) cPlace {
@@ -19,8 +21,8 @@ func (p cPlace) lvalue() string {
 	switch p.kind {
 	case check.OrdinaryPlace:
 		return p.designator
-	case check.PoolRowsPlace:
-		panic("pool rows require an index, length or slice borrow")
+	case check.RowsPlace:
+		panic("rows require an index, length or slice borrow")
 	case check.ColumnElementPlace:
 		panic("a column element has no whole designator")
 	default:
@@ -37,9 +39,15 @@ func (p cPlace) member(name string) cPlace {
 }
 
 func (p cPlace) rowsView() (data, length string) {
-	if p.kind != check.PoolRowsPlace {
-		panic("expected a pool rows place")
+	if p.kind != check.RowsPlace {
+		panic("expected a rows place")
 	}
-	base := p.designator
-	return cLvalue(base + ".rows").load(), "(int64_t)" + cLvalue(base+".len").load()
+	member := p.rowMember
+	length = p.designator + ".len"
+	if member == "" {
+		member = "rows"
+		length = "(int64_t)" + length
+	}
+	data = p.designator + "." + member
+	return data, length
 }

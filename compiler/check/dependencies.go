@@ -148,7 +148,7 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 			t, element = n.Elem, viewElement
 		case *ast.AppliedType:
 			switch n.Name.Unqualified() {
-			case ast.ListName, ast.PoolName, ast.HandleName:
+			case ast.ListName, ast.PoolName, ast.HandleName, ast.MapName:
 				element = viewElement
 			case ast.OptionName, ast.ResultName:
 			default:

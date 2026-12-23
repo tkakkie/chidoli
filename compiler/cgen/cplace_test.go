@@ -22,7 +22,7 @@ func TestCPlaceOperations(t *testing.T) {
 		}
 	}
 
-	rows := cPlace{kind: check.PoolRowsPlace, designator: "(*chdt_0)"}
+	rows := cPlace{kind: check.RowsPlace, designator: "(*chdt_0)"}
 	column := cPlace{kind: check.ColumnElementPlace}
 	data, length := rows.rowsView()
 	if data != "(*chdt_0).rows" || length != "(int64_t)(*chdt_0).len" {

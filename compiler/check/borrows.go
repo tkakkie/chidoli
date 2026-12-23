@@ -6,8 +6,8 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// Managed places have either a local root alone or one direct pool field.
-func (f *flowCheck) poolPath(node ast.Expr) placeStep {
+// Maps and managed places have either a local root alone or one direct pool field.
+func (f *flowCheck) rowsPath(node ast.Expr) placeStep {
 	node = ungroup(node)
 	if field, ok := node.(*ast.Field); ok {
 		return placeStep{root: f.managedRoot(field.Base), field: field.Name.Text}

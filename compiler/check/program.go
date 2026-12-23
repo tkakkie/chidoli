@@ -29,6 +29,7 @@ const (
 	SliceKind    = sliceKind
 	ListKind     = listKind
 	PoolKind     = poolKind
+	MapKind      = mapKind
 	HandleKind   = handleKind
 	ArenaKind    = arenaKind
 	UnionKind    = unionKind
@@ -43,6 +44,7 @@ func (t Type) Kind() TypeKind     { return t.t.kind }
 func (t Type) Bits() int          { return t.t.bits }
 func (t Type) Unsigned() bool     { return t.t.unsigned }
 func (t Type) Elem() Type         { return Type{t.t.elem} }
+func (t Type) Key() Type          { return Type{t.t.keyType} }
 func (t Type) Underlying() Type   { return Type{t.t.underlying()} }
 func (t Type) Length() int64      { return t.t.length }
 func (t Type) Size() int64        { return t.t.size }
@@ -58,7 +60,7 @@ func (t Type) UseNumber() int {
 	return 0
 }
 func (t Type) NameToken() lexer.Token {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind handleKind parameterKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind mapKind handleKind parameterKind
 	switch t.t.kind {
 	case unionKind:
 		return t.t.union.Name
@@ -229,7 +231,7 @@ type PlaceKind uint8
 const (
 	NotPlace PlaceKind = iota
 	OrdinaryPlace
-	PoolRowsPlace
+	RowsPlace
 	ColumnElementPlace
 )
 
@@ -237,7 +239,7 @@ func (k PlaceKind) IsPlace() bool {
 	switch k {
 	case NotPlace:
 		return false
-	case OrdinaryPlace, PoolRowsPlace, ColumnElementPlace:
+	case OrdinaryPlace, RowsPlace, ColumnElementPlace:
 		return true
 	default:
 		panic("unexpected place kind")
@@ -286,6 +288,14 @@ func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checked
 		return "mut", anyPool
 	case builtin.RefPool:
 		return "ref", anyPool
+	case builtin.RefPoolOrMap:
+		return "ref", anyPoolOrMap
+	case builtin.MutPoolOrMap:
+		return "mut", anyPoolOrMap
+	case builtin.MutListOrMap:
+		return "mut", anyListOrMap
+	case builtin.MutMap:
+		return "mut", anyMap
 	case builtin.RefUTF8:
 		return "ref", bytes
 	default:
@@ -298,7 +308,7 @@ func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind,
 	switch {
 	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
 		return "ref", arg
-	case typ == anyList || typ == anyPool:
+	case typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
 		return mode, arg
 	default:
 		return mode, Type{typ}
@@ -321,7 +331,7 @@ func (t Type) CaseCount() int {
 
 // Tags are declaration indices, including cases without storage (5.5).
 func (p *Program) Payload(t Type, tag int) Type {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind handleKind parameterKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind parameterKind
 	switch t.t.kind {
 	case unionKind:
 		if t.t.generic != nil {

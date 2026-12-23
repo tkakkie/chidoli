@@ -54,6 +54,9 @@ var cHandle string
 //go:embed runtime/pool.c
 var cPool string
 
+//go:embed runtime/map.c
+var cMap string
+
 //go:embed runtime/columns.c
 var cColumns string
 
@@ -91,17 +94,20 @@ func (g *generator) runtime() (string, string) {
     chd_write(STDERR_FILENO, chd_source, strlen(chd_source));`
 	}
 	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path)
-	var handles, pools, columns string
+	var handles, pools, maps, columns string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
 	}
 	if g.poolCount != 0 {
 		pools = cPool
 	}
+	if g.mapCount != 0 {
+		maps = cMap
+	}
 	if g.columnSliceCount != 0 {
 		columns = cColumns
 	}
-	return preamble + trace + mode + handles + pools + columns, cStart + finish + cReturn + main + cSignals + begin + cStack
+	return preamble + trace + mode + handles + pools + maps + columns, cStart + finish + cReturn + main + cSignals + begin + cStack
 }
 
 func (g *generator) sourcePaths(mainPath string) {
