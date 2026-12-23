@@ -14,6 +14,13 @@ A program of v0.0.5 that v0.0.6 changes or removes leaves
 `compiler/conformance.txt` when the compiler follows the new rule; the formatter
 tests then leave it out too.
 
+When a program of an older version has an identical twin (same relative path
+and bytes, or same directory of files for a multi-module program) in the current
+version that is also run, the corpus suites run it once unless the runner's
+checks depend on the version (such as record versions for external functions or
+version-specific help or copy-size rules). Because the implementations have no
+version flag, running an identical twin a second time checks nothing new.
+
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
 

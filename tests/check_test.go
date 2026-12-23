@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -409,6 +410,7 @@ func TestCheckConformanceCorpus(t *testing.T) {
 		}
 	})
 
+	skipped := 0
 	for _, relPath := range allTests {
 		relPath := relPath
 		if !required[relPath] && !runAll {
@@ -428,6 +430,33 @@ func TestCheckConformanceCorpus(t *testing.T) {
 		if len(issues) > 0 {
 			t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 		}
+		covered, err := coveredByCurrentVersion(".", relPath, func(twin string) bool {
+			return required[twin] || (!required[relPath] && runAll)
+		})
+		if err != nil {
+			t.Fatalf("checking twin of %s: %v", relPath, err)
+		}
+		if covered {
+			twin := currentVersionTwin(relPath)
+			keep, err := helpClassificationDiffers(relPath, twin, raw, hdr)
+			if err != nil {
+				t.Fatalf("checking version dependence of %s: %v", relPath, err)
+			}
+			if !keep && hdr.kind != expectCompileError {
+				s1, _ := lookupKnownCopySizes(relPath)
+				s2, _ := lookupKnownCopySizes(twin)
+				keep = !slices.Equal(s1, s2)
+			}
+			if !keep {
+				if _, key := lookupKnownCopySizes(relPath); key != "" {
+					mu.Lock()
+					usedKeys[key] = true
+					mu.Unlock()
+				}
+				skipped++
+				continue
+			}
+		}
 
 		scheduled++
 		t.Run(relPath, func(t *testing.T) {
@@ -445,6 +474,7 @@ func TestCheckConformanceCorpus(t *testing.T) {
 			failListed(t, testListed, runCheckConformanceTest(runner, dir, relPath, raw, hdr, wantSizes))
 		})
 	}
+	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
 }
 
 func runCheckConformanceTest(runner testRunner, workDir, relPath string, raw []byte, hdr testHeader, wantSizes []int) error {

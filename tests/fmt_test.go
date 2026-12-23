@@ -1151,9 +1151,49 @@ func TestSuperseded(t *testing.T) {
 	}
 }
 
+func fmtVersionMatters(relPath string, raw []byte, hdr testHeader, files []string) (bool, error) {
+	if hdr.kind != expectCompileError {
+		return false, nil
+	}
+	twin := currentVersionTwin(relPath)
+	isMulti := isMultiModuleTest(relPath)
+	for _, fileRelPath := range files {
+		fileRaw := raw
+		if fileRelPath != relPath {
+			var err error
+			fileRaw, err = os.ReadFile(fileRelPath)
+			if err != nil {
+				return false, err
+			}
+		}
+		wantErr, phase1To3, err := isPhase1To3ErrorForFileWithExtra(fileRaw, relPath, fileRelPath, isMulti, hdr, nil)
+		if err != nil {
+			return false, err
+		}
+		fromExtra := false
+		if !phase1To3 && len(fmtExtraModuleErrors) > 0 {
+			wantErr, phase1To3, err = isPhase1To3ErrorForFileWithExtra(fileRaw, relPath, fileRelPath, isMulti, hdr, fmtExtraModuleErrors)
+			if err != nil {
+				return false, err
+			}
+			fromExtra = phase1To3
+		}
+		if !phase1To3 || !helpPartialCodes[wantErr.code] {
+			continue
+		}
+		exactHelpKey := fromExtra || len(hdr.errors) > 1
+		if classifyHelp(relPath, fileRaw, wantErr, exactHelpKey) != classifyHelp(twin, fileRaw, wantErr, exactHelpKey) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func TestFmtConformanceCorpus(t *testing.T) {
 	runner, required, _, runAll := setupFmtVersions(t)
 
+	curFmtListed := required[fmtSectionEntryFor(currentVersion())]
+	skipped := 0
 	for _, version := range suiteVersions {
 		sectionEntry := fmtSectionEntryFor(version)
 		listed := required[sectionEntry]
@@ -1214,6 +1254,22 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			if err != nil {
 				t.Fatalf("listing module files of %s: %v", relPath, err)
 			}
+			covered, err := coveredByCurrentVersion(".", relPath, func(string) bool {
+				return curFmtListed || (!listed && runAll)
+			})
+			if err != nil {
+				t.Fatalf("checking twin of %s: %v", relPath, err)
+			}
+			if covered {
+				keep, err := fmtVersionMatters(relPath, raw, hdr, files)
+				if err != nil {
+					t.Fatalf("checking version dependence of %s: %v", relPath, err)
+				}
+				if !keep {
+					skipped++
+					continue
+				}
+			}
 
 			for _, fileRelPath := range files {
 				fileRelPath := fileRelPath
@@ -1231,6 +1287,7 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			}
 		}
 	}
+	t.Logf("left out %d programs identical to a run twin in %s", skipped, currentVersion())
 }
 
 func TestFmtExtraModuleErrorsValid(t *testing.T) {
