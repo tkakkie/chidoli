@@ -972,6 +972,38 @@ func TestHelpClassificationComplete(t *testing.T) {
 				unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, want.code))
 			}
 		}
+		if len(fmtExtraModuleErrors) > 0 && isMultiModuleTest(relPath) {
+			files, err := testModuleFiles(relPath)
+			if err != nil {
+				t.Fatalf("listing module files of %s: %v", relPath, err)
+			}
+			for _, f := range files {
+				ent, ok := fmtExtraModuleErrors[versionRelPath(f)]
+				if !ok || (!helpAlwaysDue[ent.code] && !helpPartialCodes[ent.code]) {
+					continue
+				}
+				if base := filepath.Base(filepath.FromSlash(f)); base != "main.chi" {
+					ent.file = base
+				}
+				dk := helpDiagKey(relPath, ent)
+				relDK := helpDiagKey(rel, ent)
+				for _, k := range []string{dk, relDK} {
+					if helpDueEntries[k] {
+						usedDue[k] = true
+					}
+					if helpNotDueEntries[k] {
+						usedNotDue[k] = true
+					}
+				}
+				diagSrc, err := os.ReadFile(filepath.FromSlash(f))
+				if err != nil {
+					t.Fatalf("reading %s: %v", f, err)
+				}
+				if classifyHelp(relPath, diagSrc, ent, false) == helpUnclassified {
+					unclassified = append(unclassified, fmt.Sprintf("%s (%s)", dk, ent.code))
+				}
+			}
+		}
 	}
 
 	if len(unclassified) > 0 {

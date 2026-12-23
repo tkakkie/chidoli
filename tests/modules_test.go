@@ -78,15 +78,38 @@ func isReachableModuleFile(name string) bool {
 	return !unusableModuleNames[stem]
 }
 
+// unreachedModuleExceptions lists non-main module files (relative to their
+// version directory, e.g. "23/foo/unused.chi") that are deliberately not
+// reached from main.chi (23.1). Every entry must exist and be unreached.
+var unreachedModuleExceptions = map[string]bool{}
+
+// versionRelPath returns the path relative to its version directory (e.g.
+// "23/game/score.chi"), handling both "v0.0.6/..." and absolute temp paths.
+func versionRelPath(p string) string {
+	slash := filepath.ToSlash(p)
+	if v := versionOf(slash); v != "" {
+		if _, rest, ok := strings.Cut(slash, v+"/"); ok {
+			return rest
+		}
+	}
+	return versionRelativePath(slash)
+}
+
 // validateMultiModuleDir checks that testDir is a valid multi-module test
-// directory under 15.1 and 23.2: properly named, non-empty, containing main.chi,
-// no deeper directories, no non-.chi files, and every other .chi file reachable
-// by an import under 23.2 and 23.4.
+// directory under 15.1, 23.1, and 23.2: properly named (and not two digits),
+// non-empty, containing main.chi, no deeper directories, no non-.chi files,
+// and every other .chi file reached from main.chi (unless allowed by 23.2
+// letter-case mismatch for a missing import, or listed in
+// unreachedModuleExceptions).
 func validateMultiModuleDir(testDir string) error {
+	return validateMultiModuleDirWithExceptions(testDir, unreachedModuleExceptions)
+}
+
+func validateMultiModuleDirWithExceptions(testDir string, exceptions map[string]bool) error {
 	disp := filepath.ToSlash(testDir)
 	dirName := filepath.Base(testDir)
-	if !fmtPairNameRe.MatchString(dirName) {
-		return fmt.Errorf("%s: directory name %q must be lower case words joined by '_' (15.1)", disp, dirName)
+	if !fmtPairNameRe.MatchString(dirName) || sectionDirRe.MatchString(dirName) {
+		return fmt.Errorf("%s: directory name %q must be lower case words joined by '_' and not two digits (15.1)", disp, dirName)
 	}
 	entries, err := os.ReadDir(testDir)
 	if err != nil {
@@ -96,6 +119,8 @@ func validateMultiModuleDir(testDir string) error {
 		return fmt.Errorf("%s: empty test directory (15.1)", disp)
 	}
 	hasMain := false
+	exactFiles := make(map[string]bool, len(entries))
+	var otherChi []string
 	for _, e := range entries {
 		name := e.Name()
 		isDir := e.IsDir()
@@ -107,6 +132,7 @@ func validateMultiModuleDir(testDir string) error {
 		if isDir {
 			return fmt.Errorf("%s/%s: deeper directory not allowed in multi-module test (15.1)", disp, name)
 		}
+		exactFiles[name] = true
 		if name == "main.chi" {
 			hasMain = true
 			continue
@@ -114,12 +140,84 @@ func validateMultiModuleDir(testDir string) error {
 		if filepath.Ext(name) != ".chi" {
 			return fmt.Errorf("%s/%s: unexpected non-.chi file in multi-module test directory (15.1)", disp, name)
 		}
-		if !isReachableModuleFile(name) {
-			return fmt.Errorf("%s/%s: module file cannot be reached by any import (23.2, 23.4)", disp, name)
-		}
+		otherChi = append(otherChi, name)
 	}
 	if !hasMain {
 		return fmt.Errorf("%s: multi-module test directory is missing main.chi (15.1)", disp)
+	}
+	mainPath := filepath.Join(testDir, "main.chi")
+	mainRaw, err := os.ReadFile(mainPath)
+	if err != nil {
+		return fmt.Errorf("reading %s/main.chi: %w", disp, err)
+	}
+	modules, err := loadProgramModules(mainPath, mainRaw)
+	if err != nil {
+		return err
+	}
+	reached := make(map[string]bool, len(modules))
+	missingImports := make(map[string]bool)
+	for _, m := range modules {
+		reached[m.file] = true
+		for _, imp := range parseImports(m.src) {
+			if !exactFiles[imp+".chi"] {
+				missingImports[imp] = true
+			}
+		}
+	}
+	for _, name := range otherChi {
+		if reached[name] {
+			continue
+		}
+		if !isReachableModuleFile(name) {
+			stem := strings.TrimSuffix(name, ".chi")
+			if missingImports[strings.ToLower(stem)] {
+				continue
+			}
+			return fmt.Errorf("%s/%s: module file cannot be reached by any import (23.2, 23.4)", disp, name)
+		}
+		if exceptions[versionRelPath(filepath.Join(testDir, name))] {
+			continue
+		}
+		return fmt.Errorf("%s/%s: module file is not reached from main.chi (23.1)", disp, name)
+	}
+	return nil
+}
+
+// validateUnreachedModuleExceptions checks that every entry in exceptions
+// names an existing, unreached module file of a multi-module test in roots.
+func validateUnreachedModuleExceptions(exceptions map[string]bool, roots []string) error {
+	for rel := range exceptions {
+		found := false
+		for _, root := range roots {
+			full := filepath.Join(root, filepath.FromSlash(rel))
+			info, err := os.Stat(full)
+			if err != nil || info.IsDir() {
+				continue
+			}
+			found = true
+			dir := filepath.Dir(full)
+			name := filepath.Base(full)
+			if !isReachableModuleFile(name) {
+				return fmt.Errorf("unreachedModuleExceptions entry %q is not a reachable module filename", rel)
+			}
+			mainPath := filepath.Join(dir, "main.chi")
+			mainRaw, err := os.ReadFile(mainPath)
+			if err != nil {
+				return fmt.Errorf("unreachedModuleExceptions entry %q is not in a multi-module test directory: %w", rel, err)
+			}
+			modules, err := loadProgramModules(mainPath, mainRaw)
+			if err != nil {
+				return err
+			}
+			for _, m := range modules {
+				if m.file == name {
+					return fmt.Errorf("unreachedModuleExceptions entry %q is already reached from main.chi (stale)", rel)
+				}
+			}
+		}
+		if !found {
+			return fmt.Errorf("unreachedModuleExceptions entry %q does not exist in any version (stale)", rel)
+		}
 	}
 	return nil
 }
@@ -358,7 +456,7 @@ func TestModuleDirDiscoveryAndFormat(t *testing.T) {
 		root := filepath.Join(t.TempDir(), "v0.0.6")
 		writeFiles(t, root, map[string]string{
 			"23/game/main.chi":  "// rule: 23.1\n// expect: run\nimport score\n\nfn main() {}\n",
-			"23/game/score.chi": "pub fn total(a: i64) -> i64 {\n    return a\n}\n",
+			"23/game/score.chi": "import level\n\npub fn total(a: i64) -> i64 {\n    return a\n}\n",
 			"23/game/level.chi": "pub let limit = 10\n",
 			"23/single.chi":     "// rule: 23.1\n// expect: run\nfn main() {}\n",
 		})
@@ -469,6 +567,23 @@ func TestModuleDirDiscoveryAndFormat(t *testing.T) {
 			wantSub: "lower case words",
 		},
 		{
+			name: "two_digit_dir_name",
+			ver:  "v0.0.6",
+			files: map[string]string{
+				"23/10/main.chi": "// rule: 23.1\n// expect: run\nfn main() {}\n",
+			},
+			wantSub: "not two digits",
+		},
+		{
+			name: "unreached_module",
+			ver:  "v0.0.6",
+			files: map[string]string{
+				"23/unreached/main.chi":   "// rule: 23.1\n// expect: run\nfn main() {}\n",
+				"23/unreached/unused.chi": "pub let x = 1\n",
+			},
+			wantSub: "not reached from main.chi",
+		},
+		{
 			name: "non_chi_file_in_dir",
 			ver:  "v0.0.6",
 			files: map[string]string{
@@ -542,6 +657,64 @@ func TestModuleDirDiscoveryAndFormat(t *testing.T) {
 		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), `expected module file "ghost.chi" does not exist`) {
 			t.Fatalf("checkSuiteFormat = %v, want missing module file error", errs)
 		}
+	})
+
+	t.Run("reject/stop_expect_names_missing_module_file", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		writeFiles(t, root, map[string]string{
+			"23/ghost_stop/main.chi":  "// rule: 23.1\n// expect: stop R0201 ghost.chi line 4 column 9\nimport score\n\nfn main() {}\n",
+			"23/ghost_stop/score.chi": "pub let x = 1\n",
+		})
+		errs := checkSuiteFormat(root, specRules)
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), `expected module file "ghost.chi" does not exist`) {
+			t.Fatalf("checkSuiteFormat = %v, want missing module file error", errs)
+		}
+	})
+
+	t.Run("reject/single_file_stop_expect_names_module", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		writeFiles(t, root, map[string]string{
+			"23/single_stop_bad.chi": "// rule: 23.1\n// expect: stop R0201 score.chi line 4 column 9\nfn main() {}\n",
+		})
+		errs := checkSuiteFormat(root, specRules)
+		if len(errs) == 0 || !strings.Contains(strings.Join(errs, "\n"), "single-file test must not name another module") {
+			t.Fatalf("checkSuiteFormat = %v, want single-file module error", errs)
+		}
+	})
+
+	t.Run("case_mismatch_for_missing_import", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		writeFiles(t, root, map[string]string{
+			"23/wrong_case/main.chi":  "// rule: 23.2\n// expect: compile-error E3008 line 3 column 8\nimport score\n\nfn main() {}\n",
+			"23/wrong_case/Score.chi": "pub let x = 1\n",
+		})
+		got, err := discoverTests(root)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("discoverTests = (%v, %v), want 1 test", got, err)
+		}
+		if errs := checkSuiteFormat(root, specRules); len(errs) != 0 {
+			t.Fatalf("checkSuiteFormat errors: %v", errs)
+		}
+	})
+
+	t.Run("unreached_module_exception_and_stale", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		writeFiles(t, root, map[string]string{
+			"23/exc/main.chi":   "// rule: 23.1\n// expect: run\nimport used\n\nfn main() {}\n",
+			"23/exc/used.chi":   "pub let x = 1\n",
+			"23/exc/unused.chi": "pub let y = 2\n",
+		})
+		dir := filepath.Join(root, "23", "exc")
+		checkErrSubstr(t, validateMultiModuleDirWithExceptions(dir, nil), "not reached from main.chi")
+		exc := map[string]bool{"23/exc/unused.chi": true}
+		checkErrSubstr(t, validateMultiModuleDirWithExceptions(dir, exc), "")
+		checkErrSubstr(t, validateUnreachedModuleExceptions(exc, []string{root}), "")
+		checkErrSubstr(t, validateUnreachedModuleExceptions(map[string]bool{"23/exc/missing.chi": true}, []string{root}), "does not exist")
+		checkErrSubstr(t, validateUnreachedModuleExceptions(map[string]bool{"23/exc/used.chi": true}, []string{root}), "already reached")
 	})
 }
 
@@ -975,19 +1148,23 @@ func TestRunnerMultiModuleFmt(t *testing.T) {
 	t.Parallel()
 	bin := makeMultiModFakeBin(t)
 
-	// Phase 1-3 error in score.chi: fmt runs on main.chi alone (expects clean 0)
-	// and on score.chi alone (expects E1005 with help line), each without the other file.
+	// Phase 1-3 error in score.chi: fmt runs on main.chi alone (expects clean 0),
+	// on other.chi alone (expects clean 0, not score.chi's error), and on
+	// score.chi alone (expects E1005 with help line), each without the other files.
 	t.Run("phase_1_to_3_error_in_other_module", func(t *testing.T) {
 		t.Parallel()
 		root := filepath.Join(t.TempDir(), "v0.0.6")
-		mainSrc := "// rule: 23.3\n// expect: compile-error E1005 score.chi line 2 column 13\nimport score\n\nfn main() {}\n"
+		mainSrc := "// rule: 23.3\n// expect: compile-error E1005 score.chi line 2 column 13\nimport score\nimport other\n\nfn main() {}\n"
 		scoreSrc := "pub fn f() {\n    let x = 1;\n}\n"
+		otherSrc := "pub fn g() {}\n"
 		writeFiles(t, root, map[string]string{
 			"23/fmt_err/main.chi":  mainSrc,
 			"23/fmt_err/score.chi": scoreSrc,
+			"23/fmt_err/other.chi": otherSrc,
 		})
 		mainPath := filepath.ToSlash(filepath.Join(root, "23/fmt_err/main.chi"))
 		scorePath := filepath.ToSlash(filepath.Join(root, "23/fmt_err/score.chi"))
+		otherPath := filepath.ToSlash(filepath.Join(root, "23/fmt_err/other.chi"))
 		hdr, _ := parseTestHeader([]byte(mainSrc))
 
 		// main.chi has no error of its own -> fmt --check expects exit 0, with only main.chi in dir.
@@ -997,6 +1174,12 @@ func TestRunnerMultiModuleFmt(t *testing.T) {
 			"CHIDOLI_FAKE_CMD_EXIT=0",
 		}}
 		checkErrSubstr(t, runFmtCorpusFile(rMain, t.TempDir(), mainPath, mainPath, []byte(mainSrc), hdr, 0), "")
+
+		// other.chi is another non-main module without an error -> fmt --check expects exit 0.
+		if _, phase1To3, err := isPhase1To3ErrorForFile([]byte(otherSrc), otherPath, true, hdr); err != nil || phase1To3 {
+			t.Fatalf("isPhase1To3ErrorForFile(other.chi) = (%v, %v), want (false, nil)", phase1To3, err)
+		}
+		checkErrSubstr(t, runFmtCorpusFile(rMain, t.TempDir(), mainPath, otherPath, []byte(otherSrc), hdr, 0), "")
 
 		// score.chi has E1005 -> fmt and fmt --check expect exit 1 + E1005 + help, with only score.chi in dir.
 		rScore := testRunner{kind: implCompiler, bin: bin, env: []string{
@@ -1015,6 +1198,116 @@ func TestRunnerMultiModuleFmt(t *testing.T) {
 			"CHIDOLI_FAKE_CMD_STDERR=error[E1005] score.chi:2:13: semicolon\n",
 		}}
 		checkErrSubstr(t, runFmtCorpusFile(rScoreNoHelp, t.TempDir(), mainPath, scorePath, []byte(scoreSrc), hdr, 0), "missing required help line")
+	})
+
+	// Second module with its own phase 1-3 error hidden by an earlier module's
+	// phase 1-3 error (23.3): fmt uses fmtExtraModuleErrors, with help checks,
+	// and stale/duplicate entries fail validation.
+	t.Run("extra_module_error_table", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		mainSrc := "// rule: 23.3\n// expect: compile-error E1005 a.chi line 2 column 13\nimport a\nimport b\n\nfn main() {}\n"
+		aSrc := "pub fn fa() {\n    let x = 1;\n}\n"
+		bSrc := "pub fn fb() -> bool {\n    return x && y\n}\n"
+		writeFiles(t, root, map[string]string{
+			"23/two_errs/main.chi": mainSrc,
+			"23/two_errs/a.chi":    aSrc,
+			"23/two_errs/b.chi":    bSrc,
+		})
+		mainPath := filepath.ToSlash(filepath.Join(root, "23/two_errs/main.chi"))
+		bPath := filepath.ToSlash(filepath.Join(root, "23/two_errs/b.chi"))
+		hdr, _ := parseTestHeader([]byte(mainSrc))
+
+		extra := map[string]expectedError{
+			"23/two_errs/b.chi": {code: "E1003", line: 2, column: 14},
+		}
+		checkErrSubstr(t, validateFmtExtraModuleErrors(extra, []string{mainPath}), "")
+		// Entry naming no file of a test must fail.
+		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
+			"23/two_errs/missing.chi": {code: "E1005", line: 1, column: 1},
+		}, []string{mainPath}), "does not name any file")
+		// Entry duplicating what the header already names for a.chi must fail.
+		checkErrSubstr(t, validateFmtExtraModuleErrors(map[string]expectedError{
+			"23/two_errs/a.chi": {code: "E1005", line: 2, column: 13},
+		}, []string{mainPath}), "already named in the header")
+
+		rOK := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_REQUIRE_ALONE=1",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=error[E1003] b.chi:2:14: disallowed\nhelp: Write `and`, `or`, `not`.\n",
+		}}
+		checkErrSubstr(t, runFmtCorpusFileWithExtra(rOK, t.TempDir(), mainPath, bPath, []byte(bSrc), hdr, 0, extra), "")
+
+		// Missing required help line for && in b.chi must fail!
+		rNoHelp := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_REQUIRE_ALONE=1",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=error[E1003] b.chi:2:14: disallowed\n",
+		}}
+		checkErrSubstr(t, runFmtCorpusFileWithExtra(rNoHelp, t.TempDir(), mainPath, bPath, []byte(bSrc), hdr, 0, extra), "missing required help line")
+	})
+
+	// 23.3 program totals (bytes and tokens) across modules are not fmt errors
+	// unless this file alone exceeds the limit (15.5, 23.14).
+	t.Run("program_total_bytes_and_tokens_e9001", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		// Split > 4 MiB across main.chi (2.5 MiB) and b.chi (2 MiB): b.chi alone <= 4 MiB.
+		mainBytes := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 1 column 1\nimport b\n\nfn main() {}\n// " + strings.Repeat("x", 2_600_000) + "\n"
+		bBytes := "pub let x = 1\n// " + strings.Repeat("y", 2_000_000) + "\n"
+		writeFiles(t, root, map[string]string{
+			"23/total_bytes/main.chi": mainBytes,
+			"23/total_bytes/b.chi":    bBytes,
+		})
+		mainPath := filepath.ToSlash(filepath.Join(root, "23/total_bytes/main.chi"))
+		bPath := filepath.ToSlash(filepath.Join(root, "23/total_bytes/b.chi"))
+		hdr, _ := parseTestHeader([]byte(mainBytes))
+		if _, phase1To3, err := isPhase1To3ErrorForFileWithExtra([]byte(bBytes), mainPath, bPath, true, hdr, nil); err != nil || phase1To3 {
+			t.Fatalf("total bytes split across modules: got (%v, %v), want (false, nil)", phase1To3, err)
+		}
+
+		// b.chi alone > 4 MiB: fmt DOES expect E9001.
+		bOverBytes := "pub let x = 1\n// " + strings.Repeat("y", limitFileSize) + "\n"
+		writeFiles(t, root, map[string]string{
+			"23/single_bytes/main.chi": "// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 1\nimport b\n\nfn main() {}\n",
+			"23/single_bytes/b.chi":    bOverBytes,
+		})
+		mainPath2 := filepath.ToSlash(filepath.Join(root, "23/single_bytes/main.chi"))
+		bPath2 := filepath.ToSlash(filepath.Join(root, "23/single_bytes/b.chi"))
+		hdr2, _ := parseTestHeader([]byte("// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 1\nimport b\n\nfn main() {}\n"))
+		if _, phase1To3, err := isPhase1To3ErrorForFileWithExtra([]byte(bOverBytes), mainPath2, bPath2, true, hdr2, nil); err != nil || !phase1To3 {
+			t.Fatalf("single file > 4 MiB: got (%v, %v), want (true, nil)", phase1To3, err)
+		}
+
+		// Split > 1,000,000 tokens across main.chi and b.chi: b.chi alone <= 1,000,000.
+		// Each "1+" is 2 tokens.
+		mainTok := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 1 column 1\nimport b\n\nfn main() {\n    let x = " + strings.Repeat("1+", 300_000) + "1\n}\n"
+		bTok := "pub fn f() -> i64 {\n    return " + strings.Repeat("1+", 210_000) + "1\n}\n"
+		writeFiles(t, root, map[string]string{
+			"23/total_tok/main.chi": mainTok,
+			"23/total_tok/b.chi":    bTok,
+		})
+		mainPath3 := filepath.ToSlash(filepath.Join(root, "23/total_tok/main.chi"))
+		bPath3 := filepath.ToSlash(filepath.Join(root, "23/total_tok/b.chi"))
+		hdr3, _ := parseTestHeader([]byte(mainTok))
+		if _, phase1To3, err := isPhase1To3ErrorForFileWithExtra([]byte(bTok), mainPath3, bPath3, true, hdr3, nil); err != nil || phase1To3 {
+			t.Fatalf("total tokens split across modules: got (%v, %v), want (false, nil)", phase1To3, err)
+		}
+
+		// b.chi alone > 1,000,000 tokens: fmt DOES expect E9001.
+		bOverTok := "pub fn f() -> i64 {\n    return " + strings.Repeat("1+", 500_001) + "1\n}\n"
+		writeFiles(t, root, map[string]string{
+			"23/single_tok/main.chi": "// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 1\nimport b\n\nfn main() {}\n",
+			"23/single_tok/b.chi":    bOverTok,
+		})
+		mainPath4 := filepath.ToSlash(filepath.Join(root, "23/single_tok/main.chi"))
+		bPath4 := filepath.ToSlash(filepath.Join(root, "23/single_tok/b.chi"))
+		hdr4, _ := parseTestHeader([]byte("// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 1\nimport b\n\nfn main() {}\n"))
+		if _, phase1To3, err := isPhase1To3ErrorForFileWithExtra([]byte(bOverTok), mainPath4, bPath4, true, hdr4, nil); err != nil || !phase1To3 {
+			t.Fatalf("single file > 1,000,000 tokens: got (%v, %v), want (true, nil)", phase1To3, err)
+		}
 	})
 
 	// 23.3 module count limit E9001 at `import m1024`: fmt does NOT expect E9001 (23.14, 15.5).
@@ -1119,4 +1412,54 @@ func TestRunnerMultiModuleRecordReplay(t *testing.T) {
 	}
 	rOK2 := testRunner{kind: implCompiler, bin: bin, interp: bin, env: env2, firstCalls: firstCalls2}
 	checkErrSubstr(t, rOK2.runTest(t.TempDir(), mainPath2, []byte(mainCallInMod), hdr2), "")
+}
+
+// TestRecordHeadMultiModuleLiteral checks the 23.14 record hash against a
+// literal computed independently with shasum -a 256, for four modules whose
+// 23.3 BFS order (main, z, a, m) is not alphabetical.
+func TestRecordHeadMultiModuleLiteral(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "v0.0.6")
+	mainSrc := "// rule: 23.14\n// expect: run\nimport z\nimport a\n\nfn main() {}\n"
+	writeFiles(t, root, map[string]string{
+		"23/hash_order/main.chi": mainSrc,
+		"23/hash_order/z.chi":    "import m\n\npub let zv = 1\n",
+		"23/hash_order/a.chi":    "pub let av = 2\n",
+		"23/hash_order/m.chi":    "pub let mv = 3\n",
+	})
+	mainPath := filepath.ToSlash(filepath.Join(root, "23/hash_order/main.chi"))
+	modules, err := loadProgramModules(mainPath, []byte(mainSrc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(modules) != 4 || modules[0].name != "" || modules[1].name != "z" || modules[2].name != "a" || modules[3].name != "m" {
+		t.Fatalf("unexpected module order: %+v", modules)
+	}
+	const want = "chidoli-record v0.0.6\nprogram e345155a4cb3e84a335e8394906a635eb8e993af8a579992ff94e4d220d86d10\n"
+	if got := recordHeadForModules("v0.0.6", modules); got != want {
+		t.Fatalf("recordHeadForModules = %q, want %q", got, want)
+	}
+}
+
+func TestUnusableModuleNameMain(t *testing.T) {
+	t.Parallel()
+	if isReachableModuleFile("main.chi") {
+		t.Fatal("isReachableModuleFile(\"main.chi\") = true, want false (23.7)")
+	}
+	mainSrc := "// rule: 23.7\n// expect: compile-error E3009 line 3 column 8\nimport main\n\nfn main() {}\n"
+	if imps := parseImports([]byte(mainSrc)); len(imps) != 0 {
+		t.Fatalf("parseImports(import main) = %v, want empty", imps)
+	}
+	root := filepath.Join(t.TempDir(), "v0.0.6")
+	writeFiles(t, root, map[string]string{
+		"23/self_main/main.chi": mainSrc,
+	})
+	mainPath := filepath.ToSlash(filepath.Join(root, "23/self_main/main.chi"))
+	mods, err := loadProgramModules(mainPath, []byte(mainSrc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mods) != 1 || mods[0].name != "" {
+		t.Fatalf("loadProgramModules(import main) = %+v, want only main module", mods)
+	}
 }

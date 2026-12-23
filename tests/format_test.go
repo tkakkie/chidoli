@@ -365,6 +365,9 @@ func loadSpecRules(version string) (map[string]bool, error) {
 }
 
 func TestConformanceFormat(t *testing.T) {
+	if err := validateUnreachedModuleExceptions(unreachedModuleExceptions, suiteVersions); err != nil {
+		t.Error(err)
+	}
 	for _, root := range suiteVersions {
 		specRules, err := loadSpecRules(root)
 		if err != nil {
