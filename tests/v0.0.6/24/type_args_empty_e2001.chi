@@ -1,4 +1,4 @@
-// rule: 3.15, 24.2
+// rule: 24.2, 3.15
 // expect: compile-error E2001 line 8 column 14
 struct Pair[A, B] {
     first: A

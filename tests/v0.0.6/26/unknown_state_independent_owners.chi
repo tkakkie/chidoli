@@ -1,4 +1,4 @@
-// rule: 26.5, 17.1
+// rule: 26.5, 17.1, 13.3
 // expect: compile-error E5015 line 12 column 5
 // expect: compile-error E5013 line 24 column 14
 resource File

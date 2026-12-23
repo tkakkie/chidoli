@@ -1,9 +1,12 @@
 // rule: 26.3, 7.1
-// expect: compile-error E4022 line 6 column 9
+// expect: compile-error E4022 line 8 column 9
 resource File
+
+extern "level_close" fn close_file(file: move File)
 
 fn make() {
     var file: File
+    close_file(move file)
 }
 
 fn main() {}
