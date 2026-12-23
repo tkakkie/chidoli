@@ -205,7 +205,9 @@ func (p *parser) signature(external bool) ([]ast.Member, ast.Type) {
 }
 
 func (p *parser) structure() *ast.Struct {
+	start := p.next
 	s := &ast.Struct{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
+	s.TypeParams = p.typeParams()
 	open := p.openBody(structBody)
 	p.firstInBody(open, structBody)
 	for p.peek().Kind != "}" {
@@ -217,12 +219,15 @@ func (p *parser) structure() *ast.Struct {
 		p.endItem(structBody)
 	}
 	p.closeBody(false)
+	s.Tokens = p.genericTokens(start, s.TypeParams)
 	return s
 }
 
 func (p *parser) union() *ast.Union {
+	first := p.next
 	start := p.take()
 	u := &ast.Union{At: ast.At(start.Position), Name: p.expect(lexer.Identifier)}
+	u.TypeParams = p.typeParams()
 	open := p.openBody(unionBody)
 	p.firstInBody(open, unionBody)
 	for p.peek().Kind != "}" {
@@ -239,7 +244,33 @@ func (p *parser) union() *ast.Union {
 		p.endItem(unionBody)
 	}
 	p.closeBody(false)
+	u.Tokens = p.genericTokens(first, u.TypeParams)
 	return u
+}
+
+func (p *parser) typeParams() []lexer.Token {
+	if !p.accept("[") {
+		return nil
+	}
+	p.mark(p.next-1, TightBefore)
+	names := []lexer.Token{p.expectInside(lexer.Identifier)}
+	for p.accept(",") {
+		names = append(names, p.expectInside(lexer.Identifier))
+	}
+	p.expectInside("]")
+	return names
+}
+
+func (p *parser) genericTokens(start int, params []lexer.Token) int {
+	count := 0
+	if len(params) != 0 {
+		for _, token := range p.tokens[start:p.next] {
+			if token.Kind != lexer.NL {
+				count++
+			}
+		}
+	}
+	return count
 }
 
 func (p *parser) distinct() *ast.Distinct {
@@ -319,16 +350,23 @@ func (p *parser) parseType(inside bool) ast.Type {
 	}
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
-	// Keep the current grammar's bracket requirements here. In particular,
-	// an unexpected bracket after an ordinary name belongs to the enclosing
-	// production's diagnostic, which can supply context-specific help.
 	arity := 1
 	switch name.Text {
 	case ast.ResultName:
 		arity = 2
 	case ast.ListName, ast.OptionName, ast.PoolName, ast.HandleName:
 	default:
-		*tail = &ast.NamedType{At: at, Name: name}
+		if !p.accept("[") {
+			*tail = &ast.NamedType{At: at, Name: name}
+			return root
+		}
+		p.mark(p.next-1, TightBefore)
+		args := []ast.Type{p.parseType(true)}
+		for p.accept(",") {
+			args = append(args, p.parseType(true))
+		}
+		p.expectInside("]")
+		*tail = &ast.AppliedType{At: at, Name: name, Args: args}
 		return root
 	}
 	if inside {
