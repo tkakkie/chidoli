@@ -5,6 +5,7 @@ import "fmt"
 type CheckedProgram struct {
 	Program    *Program
 	Main       *FnDecl
+	Globals    []*LetDecl
 	GlobalVals []Value
 }
 
@@ -25,6 +26,7 @@ type handleFixup struct {
 	ht   *Type
 	elem TypeExpr
 	env  map[string]*typeBinding
+	mod  *Module
 }
 
 type typeArgFixup struct {
@@ -40,12 +42,8 @@ const (
 
 type checker struct {
 	prog             *Program
-	structs          map[string]*StructDecl
-	unions           map[string]*UnionDecl
-	distincts        map[string]*DistinctDecl
-	funcs            map[string]*FnDecl
-	externs          map[string]*ExternDecl
-	globals          map[string]*LetDecl
+	mods             []*Module
+	curMod           *Module
 	globalVals       []Value
 	globalState      []uint8
 	constEv          *evaluator
@@ -70,6 +68,24 @@ type checker struct {
 	scopes []map[string]localVar
 }
 
+func qualModName(modName, name string) string {
+	if modName == "" {
+		return name
+	}
+	return modName + "." + name
+}
+
+func (c *checker) lookupMod(modName string, pos Pos) *Module {
+	if modName == "" {
+		return c.curMod
+	}
+	m, ok := c.curMod.imports[modName]
+	if !ok {
+		failf("E3001: unknown module %q at %d:%d", modName, pos.Line, pos.Col)
+	}
+	return m
+}
+
 func Check(prog *Program) (*CheckedProgram, error) {
 	cp, _, err := checkWithStats(prog)
 	return cp, err
@@ -85,17 +101,25 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 			panic(r)
 		}
 	}()
+	mods := prog.Modules
+	if len(mods) == 0 {
+		mods = []*Module{{Name: "", Path: "", Prog: prog}}
+	}
+	byName := make(map[string]*Module, len(mods))
+	var allGlobals []*LetDecl
+	for _, m := range mods {
+		if m.Name != "" {
+			byName[m.Name] = m
+		}
+		allGlobals = append(allGlobals, m.Prog.Globals...)
+	}
 	c := &checker{
 		prog:             prog,
-		structs:          make(map[string]*StructDecl, len(prog.Structs)),
-		unions:           make(map[string]*UnionDecl, len(prog.Unions)),
-		distincts:        make(map[string]*DistinctDecl, len(prog.Distincts)),
-		funcs:            make(map[string]*FnDecl, len(prog.Funcs)),
-		externs:          make(map[string]*ExternDecl, len(prog.Externs)),
-		globals:          make(map[string]*LetDecl, len(prog.Globals)),
-		globalVals:       make([]Value, len(prog.Globals)),
-		globalState:      make([]uint8, len(prog.Globals)),
-		constEv:          newConstEvaluator(len(prog.Globals)),
+		mods:             mods,
+		curMod:           mods[0],
+		globalVals:       make([]Value, len(allGlobals)),
+		globalState:      make([]uint8, len(allGlobals)),
+		constEv:          newConstEvaluator(len(allGlobals)),
 		resolvingStructs: make(map[*StructDecl]bool),
 		resolvingUnions:  make(map[*UnionDecl]bool),
 		resolvingInsts:   make(map[string]bool),
@@ -103,76 +127,123 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		unionInsts:       make(map[string]*Type),
 		fnInsts:          make(map[string]*FnDecl),
 	}
-	for _, s := range prog.Structs {
-		c.structs[s.Name] = s
-	}
-	for _, u := range prog.Unions {
-		c.unions[u.Name] = u
-	}
-	for _, d := range prog.Distincts {
-		c.distincts[d.Name] = d
-	}
-	for _, f := range prog.Funcs {
-		c.funcs[f.Name] = f
-	}
-	for _, x := range prog.Externs {
-		c.externs[x.Name] = x
-	}
-	for i, g := range prog.Globals {
-		g.Slot, g.IsGlobal = i, true
-		c.globals[g.Name] = g
+	globalSlot := 0
+	for _, m := range mods {
+		mp := m.Prog
+		m.imports = make(map[string]*Module, len(mp.Imports))
+		for _, imp := range mp.Imports {
+			target, ok := byName[imp.Name]
+			if !ok {
+				failf("E3008: missing module %q at %d:%d", imp.Name, imp.Pos.Line, imp.Pos.Col)
+			}
+			m.imports[imp.Name] = target
+		}
+		m.structs = make(map[string]*StructDecl, len(mp.Structs))
+		for _, s := range mp.Structs {
+			s.Mod = m
+			m.structs[s.Name] = s
+		}
+		m.unions = make(map[string]*UnionDecl, len(mp.Unions))
+		for _, u := range mp.Unions {
+			u.Mod = m
+			m.unions[u.Name] = u
+		}
+		m.distincts = make(map[string]*DistinctDecl, len(mp.Distincts))
+		for _, d := range mp.Distincts {
+			d.Mod = m
+			m.distincts[d.Name] = d
+		}
+		m.funcs = make(map[string]*FnDecl, len(mp.Funcs))
+		for _, f := range mp.Funcs {
+			f.Mod = m
+			f.File = m.Path
+			m.funcs[f.Name] = f
+		}
+		m.externs = make(map[string]*ExternDecl, len(mp.Externs))
+		for _, x := range mp.Externs {
+			x.Mod = m
+			m.externs[x.Name] = x
+		}
+		m.globals = make(map[string]*LetDecl, len(mp.Globals))
+		for _, g := range mp.Globals {
+			g.Mod = m
+			g.Slot, g.IsGlobal = globalSlot, true
+			globalSlot++
+			m.globals[g.Name] = g
+		}
 	}
 	c.deferHandleDepth = 1
-	for _, s := range prog.Structs {
-		if len(s.TypeParams) == 0 {
-			c.resolveStruct(s)
+	for _, m := range mods {
+		c.curMod = m
+		for _, s := range m.Prog.Structs {
+			if len(s.TypeParams) == 0 {
+				c.resolveStruct(s)
+			}
 		}
 	}
-	for _, u := range prog.Unions {
-		if len(u.TypeParams) == 0 {
-			c.resolveUnion(u)
+	for _, m := range mods {
+		c.curMod = m
+		for _, u := range m.Prog.Unions {
+			if len(u.TypeParams) == 0 {
+				c.resolveUnion(u)
+			}
 		}
 	}
-	for _, d := range prog.Distincts {
-		c.resolveDistinct(d)
+	for _, m := range mods {
+		c.curMod = m
+		for _, d := range m.Prog.Distincts {
+			c.resolveDistinct(d)
+		}
 	}
 	c.deferHandleDepth = 0
 	c.drainPendingTypes()
-	for _, g := range prog.Globals {
+	for _, g := range allGlobals {
 		c.resolveGlobal(g)
 	}
-	for _, f := range prog.Funcs {
-		if len(f.TypeParams) == 0 {
-			f.ParamTypes, f.ReturnType = c.resolveSignature(f.Params, f.RetType)
+	for _, m := range mods {
+		c.curMod = m
+		for _, f := range m.Prog.Funcs {
+			if len(f.TypeParams) == 0 {
+				f.ParamTypes, f.ReturnType = c.resolveSignature(f.Params, f.RetType)
+			}
 		}
 	}
-	for _, x := range prog.Externs {
-		x.ParamTypes, x.ReturnType = c.resolveSignature(x.Params, x.RetType)
+	for _, m := range mods {
+		c.curMod = m
+		for _, x := range m.Prog.Externs {
+			x.ParamTypes, x.ReturnType = c.resolveSignature(x.Params, x.RetType)
+		}
 	}
-	for _, f := range prog.Funcs {
-		if len(f.TypeParams) == 0 {
-			c.checkFunc(f)
-			f.FrameCost = computeFrameCost(f, &c.stats.placeVisits)
+	for _, m := range mods {
+		c.curMod = m
+		for _, f := range m.Prog.Funcs {
+			if len(f.TypeParams) == 0 {
+				c.checkFunc(f)
+				f.FrameCost = computeFrameCost(f, &c.stats.placeVisits)
+			}
 		}
 	}
 	for len(c.pendingFuncs) > 0 {
 		pf := c.pendingFuncs[0]
 		c.pendingFuncs = c.pendingFuncs[1:]
+		c.curMod = pf.fn.Mod
 		c.typeEnv = pf.env
 		c.checkFunc(pf.fn)
 		c.typeEnv = nil
 		pf.fn.FrameCost = computeFrameCost(pf.fn, &c.stats.placeVisits)
 		c.instFuncs = append(c.instFuncs, pf.fn)
 	}
-	for _, f := range prog.Funcs {
-		if len(f.TypeParams) == 0 {
-			f.code = lowerFunc(f, &c.stats.placeVisits)
+	for _, m := range mods {
+		for _, f := range m.Prog.Funcs {
+			if len(f.TypeParams) == 0 {
+				f.code = lowerFunc(f, &c.stats.placeVisits)
+			}
 		}
 	}
 	for _, f := range c.instFuncs {
 		f.code = lowerFunc(f, &c.stats.placeVisits)
 	}
-	mainFn := c.funcs["main"]
+	mainFn := mods[0].funcs["main"]
 	if mainFn == nil {
 		failf("missing main function")
 	}
@@ -182,7 +253,7 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	if len(mainFn.Params) != 0 {
 		failf("E3006: main must not take parameters at %d:%d", mainFn.Pos.Line, mainFn.Pos.Col)
 	}
-	return &CheckedProgram{Program: prog, Main: mainFn, GlobalVals: c.globalVals}, c.stats, nil
+	return &CheckedProgram{Program: prog, Main: mainFn, Globals: allGlobals, GlobalVals: c.globalVals}, c.stats, nil
 }
 
 // resolveSignature gives the types of the parameters and of the result, which
@@ -207,11 +278,15 @@ func (c *checker) resolveStruct(sd *StructDecl) *Type {
 	}
 	c.resolvingStructs[sd] = true
 	c.deferHandleDepth++
+	savedMod, savedEnv := c.curMod, c.typeEnv
+	c.curMod, c.typeEnv = sd.Mod, nil
 	fields := make([]StructField, len(sd.Fields))
 	for i, fd := range sd.Fields {
 		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
 	}
+	c.curMod, c.typeEnv = savedMod, savedEnv
 	sd.Resolved = ComputeStructLayout(sd.Name, fields)
+	sd.Resolved.ModName = sd.Mod.Name
 	delete(c.resolvingStructs, sd)
 	c.deferHandleDepth--
 	if c.deferHandleDepth == 0 {
@@ -229,6 +304,8 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 	}
 	c.resolvingUnions[ud] = true
 	c.deferHandleDepth++
+	savedMod, savedEnv := c.curMod, c.typeEnv
+	c.curMod, c.typeEnv = ud.Mod, nil
 	cases := make([]UnionCase, len(ud.Cases))
 	for i, cd := range ud.Cases {
 		cases[i].Name = cd.Name
@@ -236,7 +313,9 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 			cases[i].Payload = c.resolveType(cd.Payload)
 		}
 	}
+	c.curMod, c.typeEnv = savedMod, savedEnv
 	ud.Resolved = NewUnionType(ud.Name, cases)
+	ud.Resolved.ModName = ud.Mod.Name
 	delete(c.resolvingUnions, ud)
 	c.deferHandleDepth--
 	if c.deferHandleDepth == 0 {
@@ -247,7 +326,12 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 
 func (c *checker) resolveDistinct(dd *DistinctDecl) *Type {
 	if dd.Resolved == nil {
-		dd.Resolved = NewDistinctType(dd.Name, c.resolveType(dd.Base))
+		savedMod, savedEnv := c.curMod, c.typeEnv
+		c.curMod, c.typeEnv = dd.Mod, nil
+		base := c.resolveType(dd.Base)
+		c.curMod, c.typeEnv = savedMod, savedEnv
+		dd.Resolved = NewDistinctType(dd.Name, base)
+		dd.Resolved.ModName = dd.Mod.Name
 	}
 	return dd.Resolved
 }
@@ -259,7 +343,7 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 	c.curFn, c.scopes, c.typeEnv = savedFn, savedScopes, savedEnv
 	v, stop := c.evalConst(lenExpr)
 	if stop != nil {
-		failf("const eval stop: %s", stop.Msg)
+		failf("const eval stop[%s] at %s:%d:%d: %s", stop.Code, c.curMod.Path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 	}
 	n := int64(v.u)
 	if n < 0 {
@@ -271,14 +355,15 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 func (c *checker) resolveType(te TypeExpr) *Type {
 	switch t := te.(type) {
 	case *NamedTypeExpr:
+		m := c.lookupMod(t.Module, t.Pos)
 		if len(t.TypeArgs) > 0 {
-			if sd, ok := c.structs[t.Name]; ok {
+			if sd, ok := m.structs[t.Name]; ok {
 				if len(sd.TypeParams) != len(t.TypeArgs) {
 					failf("E4032: wrong number of type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 				}
 				return c.instantiateStruct(sd, c.makeTypeArgBindings(t.TypeArgs, t.Pos))
 			}
-			if ud, ok := c.unions[t.Name]; ok {
+			if ud, ok := m.unions[t.Name]; ok {
 				if len(ud.TypeParams) != len(t.TypeArgs) {
 					failf("E4032: wrong number of type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 				}
@@ -287,35 +372,39 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 			failf("E4032: type %q takes no type arguments at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 			return nil
 		}
-		if tb, ok := c.typeEnv[t.Name]; ok {
-			return tb.get()
+		if t.Module == "" {
+			if tb, ok := c.typeEnv[t.Name]; ok {
+				return tb.get()
+			}
+			if pt := PrimitiveType(t.Name); pt != nil {
+				return pt
+			}
+			if t.Name == "str" {
+				return TypeStr
+			}
+			if t.Name == "Arena" {
+				return TypeArena
+			}
 		}
-		if pt := PrimitiveType(t.Name); pt != nil {
-			return pt
-		}
-		if t.Name == "str" {
-			return TypeStr
-		}
-		if t.Name == "Arena" {
-			return TypeArena
-		}
-		if sd, ok := c.structs[t.Name]; ok {
+		if sd, ok := m.structs[t.Name]; ok {
 			if len(sd.TypeParams) > 0 {
 				failf("E4032: missing type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 			}
 			return c.resolveStruct(sd)
 		}
-		if ud, ok := c.unions[t.Name]; ok {
+		if ud, ok := m.unions[t.Name]; ok {
 			if len(ud.TypeParams) > 0 {
 				failf("E4032: missing type arguments for %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 			}
 			return c.resolveUnion(ud)
 		}
-		if dd, ok := c.distincts[t.Name]; ok {
+		if dd, ok := m.distincts[t.Name]; ok {
 			return c.resolveDistinct(dd)
 		}
-		if vt := VectorType(t.Name); vt != nil {
-			return vt
+		if t.Module == "" {
+			if vt := VectorType(t.Name); vt != nil {
+				return vt
+			}
 		}
 		failf("unknown type %q at %d:%d", t.Name, t.Pos.Line, t.Pos.Col)
 		return nil
@@ -359,7 +448,7 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if c.deferHandleDepth > 0 {
 			ht := NewHandleType(nil)
 			ht.elemKey = c.typeExprKey(t.Elem, c.typeEnv)
-			c.pendingHandles = append(c.pendingHandles, handleFixup{ht: ht, elem: t.Elem, env: c.typeEnv})
+			c.pendingHandles = append(c.pendingHandles, handleFixup{ht: ht, elem: t.Elem, env: c.typeEnv, mod: c.curMod})
 			return ht
 		}
 		return NewHandleType(c.resolveType(t.Elem))
@@ -373,7 +462,7 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 // integer constant expression can only name primitive or distinct constants
 // (6.9), so resolveType inside evalGlobal can re-enter resolveGlobal at most
 // once.
-func (c *checker) collectDeps(e Expr) []*LetDecl {
+func (c *checker) collectDeps(mod *Module, e Expr) []*LetDecl {
 	if e == nil {
 		return nil
 	}
@@ -386,8 +475,14 @@ func (c *checker) collectDeps(e Expr) []*LetDecl {
 		switch x := cur.(type) {
 		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr:
 		case *IdentExpr:
-			if dep, ok := c.globals[x.Name]; ok && c.globalState[dep.Slot] != globalDone {
-				deps = append(deps, dep)
+			targetMod := mod
+			if x.Module != "" {
+				targetMod = mod.imports[x.Module]
+			}
+			if targetMod != nil {
+				if dep, ok := targetMod.globals[x.Name]; ok && c.globalState[dep.Slot] != globalDone {
+					deps = append(deps, dep)
+				}
 			}
 		case *ParenExpr:
 			work = append(work, x.Inner)
@@ -431,7 +526,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 	case globalVisiting:
 		failf("E7003: cyclic global constant %q at %d:%d", root.Name, root.Pos.Line, root.Pos.Col)
 	}
-	deps := c.collectDeps(root.Init)
+	deps := c.collectDeps(root.Mod, root.Init)
 	c.globalState[root.Slot] = globalVisiting
 	if len(deps) == 0 {
 		c.evalGlobal(root)
@@ -455,7 +550,7 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 				failf("E7003: cyclic global constant %q at %d:%d", dep.Name, dep.Pos.Line, dep.Pos.Col)
 			case globalUnvisited:
 				c.globalState[dep.Slot] = globalVisiting
-				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep.Init)})
+				stack = append(stack, frame{gl: dep, deps: c.collectDeps(dep.Mod, dep.Init)})
 			}
 			continue
 		}
@@ -467,14 +562,14 @@ func (c *checker) resolveGlobal(root *LetDecl) *Type {
 }
 
 func (c *checker) evalGlobal(gl *LetDecl) {
-	savedFn, savedScopes, savedEnv := c.curFn, c.scopes, c.typeEnv
-	c.curFn, c.scopes, c.typeEnv = nil, nil, nil
+	savedFn, savedScopes, savedEnv, savedMod := c.curFn, c.scopes, c.typeEnv, c.curMod
+	c.curFn, c.scopes, c.typeEnv, c.curMod = nil, nil, nil, gl.Mod
 	var expected *Type
 	if gl.Type != nil {
 		expected = c.resolveType(gl.Type)
 	}
 	initTyp := c.checkExpr(gl.Init, expected)
-	c.curFn, c.scopes, c.typeEnv = savedFn, savedScopes, savedEnv
+	c.curFn, c.scopes, c.typeEnv, c.curMod = savedFn, savedScopes, savedEnv, savedMod
 	if expected != nil {
 		gl.ResolvedType = expected
 	} else {
@@ -482,7 +577,7 @@ func (c *checker) evalGlobal(gl *LetDecl) {
 	}
 	v, stop := c.evalConst(gl.Init)
 	if stop != nil {
-		failf("const eval stop for %s: %s", gl.Name, stop.Msg)
+		failf("const eval stop[%s] at %s:%d:%d: %s", stop.Code, gl.Mod.Path, stop.Pos.Line, stop.Pos.Col, stop.Msg)
 	}
 	c.globalVals[gl.Slot] = v
 	c.constEv.setGlobal(gl.Slot, gl.ResolvedType, v)
@@ -647,6 +742,16 @@ func (c *checker) checkStmt(st Stmt) {
 			failf("match on a value that is no union at %d:%d", s.Pos.Line, s.Pos.Col)
 		}
 		for _, arm := range s.Arms {
+			if arm.Union != "" {
+				m := c.lookupMod(arm.Module, arm.CasePos)
+				ud, ok := m.unions[arm.Union]
+				if !ok {
+					failf("E3001: unknown union %q at %d:%d", arm.Union, arm.CasePos.Line, arm.CasePos.Col)
+				}
+				if st.Kind != TyUnion || (len(ud.TypeParams) > 0 && st.GenDecl != ud) || (len(ud.TypeParams) == 0 && c.resolveUnion(ud) != st) {
+					failf("E4024: pattern union %q does not match subject at %d:%d", arm.Union, arm.CasePos.Line, arm.CasePos.Col)
+				}
+			}
 			arm.CaseIdx = st.CaseIndex(arm.Case)
 			if arm.CaseIdx < 0 {
 				failf("unknown case %q at %d:%d", arm.Case, arm.CasePos.Line, arm.CasePos.Col)
@@ -818,7 +923,7 @@ func (c *checker) isDefaultExpectedTarget(e Expr) bool {
 	if c.isLiteralExpr(e) {
 		return true
 	}
-	if call, ok := e.(*CallExpr); ok && (call.Name == "zeroed" || call.Name == "filled") {
+	if call, ok := e.(*CallExpr); ok && call.Module == "" && (call.Name == "zeroed" || call.Name == "filled") {
 		return true
 	}
 	if arr, ok := e.(*ArrayLitExpr); ok && len(arr.Elems) == 0 {
@@ -1127,11 +1232,14 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		x.Typ = TypeStr
 		return TypeStr
 	case *IdentExpr:
-		if lv, ok := c.lookupLocal(x.Name); ok {
-			x.Slot, x.IsGlobal, x.IsScalar, x.Typ = lv.slot, false, lv.isScalar, lv.typ
-			return lv.typ
+		if x.Module == "" {
+			if lv, ok := c.lookupLocal(x.Name); ok {
+				x.Slot, x.IsGlobal, x.IsScalar, x.Typ = lv.slot, false, lv.isScalar, lv.typ
+				return lv.typ
+			}
 		}
-		if gl, ok := c.globals[x.Name]; ok {
+		m := c.lookupMod(x.Module, x.Pos)
+		if gl, ok := m.globals[x.Name]; ok {
 			t := c.resolveGlobal(gl)
 			x.Slot, x.IsGlobal, x.Typ = gl.Slot, true, t
 			return t
@@ -1236,13 +1344,18 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		return c.checkCall(x, expected)
 	case *StructLitExpr:
 		var st *Type
-		if sd, ok := c.structs[x.Name]; ok {
+		m := c.lookupMod(x.Module, x.Pos)
+		if sd, ok := m.structs[x.Name]; ok {
 			if len(sd.TypeParams) > 0 {
 				return c.checkGenericStructLit(sd, x, expected)
 			}
 			st = c.resolveStruct(sd)
-		} else if vt := VectorType(x.Name); vt != nil {
-			st = vt
+		} else if x.Module == "" {
+			if vt := VectorType(x.Name); vt != nil {
+				st = vt
+			} else {
+				failf("E3001: unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
+			}
 		} else {
 			failf("E3001: unknown struct %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
 		}
@@ -1315,7 +1428,8 @@ func questionCases(t *Type) (goesOn, leaves int) {
 func (c *checker) checkCaseValue(x *CaseValueExpr, expected *Type) *Type {
 	var t *Type
 	if x.Union != "" {
-		ud, ok := c.unions[x.Union]
+		m := c.lookupMod(x.Module, x.Pos)
+		ud, ok := m.unions[x.Union]
 		if !ok {
 			failf("E3001: unknown union %q at %d:%d", x.Union, x.Pos.Line, x.Pos.Col)
 		}
@@ -1410,14 +1524,17 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 }
 
 func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
-	if pt := PrimitiveType(call.Name); pt != nil {
-		requireArgs(call, 1)
-		checkArgMut(call, 0, false)
-		call.Kind, call.ConvType, call.Typ = CallConv, pt, pt
-		c.checkExpr(call.Args[0], nil)
-		return pt
+	if call.Module == "" {
+		if pt := PrimitiveType(call.Name); pt != nil {
+			requireArgs(call, 1)
+			checkArgMut(call, 0, false)
+			call.Kind, call.ConvType, call.Typ = CallConv, pt, pt
+			c.checkExpr(call.Args[0], nil)
+			return pt
+		}
 	}
-	if dd, ok := c.distincts[call.Name]; ok {
+	m := c.lookupMod(call.Module, call.NamePos)
+	if dd, ok := m.distincts[call.Name]; ok {
 		// Meters(x): x expects the base type (5.15, 5.16).
 		requireArgs(call, 1)
 		checkArgMut(call, 0, false)
@@ -1426,7 +1543,7 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		c.checkExpr(call.Args[0], dt.Base)
 		return dt
 	}
-	if x, ok := c.externs[call.Name]; ok {
+	if x, ok := m.externs[call.Name]; ok {
 		requireArgs(call, len(x.Params))
 		for i := range call.Args {
 			checkArgMut(call, i, false)
@@ -1437,7 +1554,7 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		}
 		return x.ReturnType
 	}
-	if fn, ok := c.funcs[call.Name]; ok {
+	if fn, ok := m.funcs[call.Name]; ok {
 		if len(fn.TypeParams) > 0 {
 			return c.checkGenericCall(fn, call)
 		}
@@ -1455,8 +1572,10 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		}
 		return fn.ReturnType
 	}
-	if kind, ok := builtinByName[call.Name]; ok {
-		return c.checkBuiltin(call, kind, expected)
+	if call.Module == "" {
+		if kind, ok := builtinByName[call.Name]; ok {
+			return c.checkBuiltin(call, kind, expected)
+		}
 	}
 	failf("E3001: undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 	return nil

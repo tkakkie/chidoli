@@ -266,6 +266,7 @@ type borrowIndex struct {
 
 type StopError struct {
 	Code       string
+	File       string
 	Pos        Pos
 	Msg        string
 	IsWriteErr bool
@@ -1261,8 +1262,12 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 		// Memory from elsewhere must never reach osFreeArena.
 		freeFn = func([]byte) {}
 	}
+	globals := cp.Globals
+	if globals == nil && cp.Program != nil {
+		globals = cp.Program.Globals
+	}
 	ev := &evaluator{
-		globals:        make([]localSlot, len(cp.Program.Globals)),
+		globals:        make([]localSlot, len(globals)),
 		virtualClock:   opts.VirtualClock,
 		replay:         opts.Replay,
 		startTime:      time.Now(),
@@ -1281,6 +1286,13 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 		}
 		if r := recover(); r != nil {
 			if se, ok := r.(*StopError); ok {
+				if se.File == "" {
+					if len(ev.frames) > 0 && ev.frames[len(ev.frames)-1].fn != nil {
+						se.File = ev.frames[len(ev.frames)-1].fn.File
+					} else if cp.Main != nil {
+						se.File = cp.Main.File
+					}
+				}
 				stop = se
 				return
 			}
@@ -1291,7 +1303,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 			panic(r)
 		}
 	}()
-	for i, g := range cp.Program.Globals {
+	for i, g := range globals {
 		if g.ResolvedType != nil {
 			ev.globals[i] = ev.newValueSlot(g.ResolvedType, cp.GlobalVals[i])
 		}

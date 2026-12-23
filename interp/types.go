@@ -54,14 +54,15 @@ type UnionCase struct {
 }
 
 type Type struct {
-	Kind   TypeKind
-	Name   string
-	Size   int64
-	Align  int64
-	Fields []StructField
-	Key    *Type
-	Elem   *Type
-	Len    int64
+	Kind    TypeKind
+	Name    string
+	ModName string
+	Size    int64
+	Align   int64
+	Fields  []StructField
+	Key     *Type
+	Elem    *Type
+	Len     int64
 	// Cases and PayloadOff describe a union, Option or Result: the tag is
 	// 4 bytes at offset 0, every payload starts at PayloadOff (5.5).
 	Cases      []UnionCase
