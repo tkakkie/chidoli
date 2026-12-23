@@ -2,6 +2,8 @@
 // resources_test.go, given with --link.
 // Each open resource lives in a fixed table and is checked on every lend,
 // change and close as 27.3 allows: a pointer must name a slot that is open now.
+// A closed slot is reused, so a pointer to it passes once that slot is open
+// again; the close log shows a wrong close (wrong order, missing or extra).
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
