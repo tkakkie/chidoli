@@ -215,7 +215,7 @@ Accepted: `chidoli fmt main.chi` with `import lost` and no such file. Rejected: 
 `import score` (a usage error, and `score.chi` is unchanged).
 
 **23.15** Translation to C. The program becomes one C file (14). A top-level declaration `name` of a module `m` other than the main one has the C name
-`chdu_m__name`. No identifier of 4.1 has two `_` in a row, so no two names of 14.2 are the same. An external function is declared once
+`chdu_m__name`, but for the types of 27.5. No identifier of 4.1 has two `_` in a row, so no two names of 14.2 are the same. An external function is declared once
 (19.1), however many modules declare it.
 
 Each place that can stop gives `chd_stop` (14.8) also the path (23.1) of the module in whose text it stands, or a number for it; so the

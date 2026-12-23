@@ -194,6 +194,9 @@ is accepted ("success" tests catch rules that are too strict).
   resources in one statement; `Option` and `Result` of a resource through functions and modules.
 - C functions (27), in the tests of 15.7 and 15.8, with C files of `--link` that give back what they got: each type and mode, slices and strings of length 0, structs with padding, nested structs and arrays,
   every bit pattern of a small type written by C; records with every form of 27.4 and each part of them wrong; the header, also compiled together with the C file.
+  Arrays (14.16) in structs, arrays, slices, lists, pools, maps, columns and payloads, copied each way, also onto themselves, and passed from each of these places. Structs, fields and resources named like keywords, functions, types and
+  macros of C and of its headers, such as `errno`, `stdin`, `NULL` and `FILE`. The C files that include the header, compiled at `-O0`, `-O2` and `-O3` by both compilers. The development CI also links some of these programs
+  with GCC, both sides compiled with `-flto`, and with `-Wlto-type-mismatch -Werror`, so that GCC compares the types of both sides.
 - Maps (25): each key type with its smallest and largest values, and handles that differ in one part; many keys, removed and put again; the order of
   the rows after each way to change it; a full map with a new and with a known key; a capacity of 0; arenas that fit exactly and by one byte not, with each alignment;
   the forms of `keys` and `values`; loops that hold the rows.

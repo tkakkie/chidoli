@@ -262,7 +262,7 @@ Rejected, with `var v: Vec3`, `a: Vec2` and `fn turn(v: mut Vec2)`: `a.xz` and
 
 **22.8** Translation to C. This continues 14.
 
-- `Vec2`, `Vec3` and `Vec4` are the structs `chd_vec2`, `chd_vec3` and `chd_vec4` of the runtime, with
+- `Vec2`, `Vec3` and `Vec4` are `struct Vec2`, `struct Vec3` and `struct Vec4` in every program (27.5), with
   `float` members `x`, `y`, `z` and `w` as far as the type has them, and with the assertions of 14.3.
 - A vector operator evaluates its operands into temporaries (14.6), then computes each component with one
   C operator on `float`, from `x` on, into a temporary that holds the result. For `op=` the

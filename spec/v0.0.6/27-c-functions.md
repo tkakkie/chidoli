@@ -36,7 +36,7 @@ and `Option[i64]`. Rejected (E4035): `extern "level_close" fn close(file: move l
 | `mut R`, `move R` | `struct R *` | The pointer that C gave |
 
 With 0 elements or bytes the address may be a null pointer, and C reads and writes nothing there. In C, a number has the type of 10.9, `VecN` is a struct of its `float` fields in order, a distinct type is its base type, an array is an array of the same length, and
-a struct is one with the fields in the same order; their layout is that of 5.5. A result `Option[R]` is a `struct R *`: a null pointer is `None`, any other one `Some`.
+a struct is one with the fields in the same order, and with the tag and the names of 27.6; their layout is that of 5.5. A result `Option[R]` is a `struct R *`: a null pointer is `None`, any other one `Some`.
 
 **27.3** What C promises. The guarantees also hold only as long as (10.9):
 
@@ -83,13 +83,21 @@ call level_close #1 =
 
 A byte below 0x20 in the path of `--record` or `--replay` is a usage error (12.3), for the compiler and the interpreter, before a file is opened.
 
-**27.5** Translation to C. The function `chdx_f` of 19.1 is declared with the types of 27.2, where the pointers are those of the types of 14.3. In the C, a resource type is a pointer to a struct that is
-not defined. The C of the program and each C file are compiled apart (19.4), without optimization across files, and see nothing of each other. So the names of their types can differ, and where
-the program has a struct around an array (14.3), the C file has the array alone. C11 (6.2.7) calls such types incompatible and leaves the call undefined; beside 14.1, the C may rely on what Clang and GCC do on the platforms of 1.3:
-they pass a pointer in the same way whatever it points to, by the calling convention of the platform, and code compiled in another file finds a value through it by its layout alone. So both
-sides must share only the types of the numbers that are passed, and the size, the alignment and the place of every number that a pointer leads to. The header of 27.6
-gives exactly these. A `_Static_assert` for each struct that a function names compares its size and the place of each field with 5.5. The tests of 15.5 run each form with both compilers. The function of 19.2 passes the pointers and makes the `Option`. With `--record` and `--replay`, how the program finds the number of a resource is left to the compiler. In the C of
+**27.5** Translation to C. C11 (6.2.7) defines a call only if both sides have compatible types, and what C finds through a pointer only if this holds for the types there too. For two structs, that takes the same
+tag and the same fields: their names, types and order. So the C of the program has the types of the header (27.6), and a call relies on nothing beside 14.1:
+
+- **Structs and resources.** Each one that the header writes, and `Vec2`, `Vec3` and `Vec4` always, is in the C of the program what it is in the header, with the same tag and the same names of fields, wherever the program uses it, also with
+  `--replay`. There is no second type for it. All other types, and all other names, keep the prefix of 14.2. A resource type is a pointer to its struct, which is not defined.
+- **Arrays.** By 14.16, an array to which a pointer leads, or which lies in a struct or an array, is one of C at every depth, as in the header. So `mut [4]u32` is `uint32_t (*)[4]`, and the address in a `ref [][3]f32` is a `const float (*)[3]`.
+- **Functions.** `chdx_f` of 19.1 is declared with the types of the header. The function of 19.2 passes the addresses of the values themselves, with a `const` added for `ref`, and makes the `Option`. Nothing is copied or converted for the call.
+- **Names.** In the C of the program, the tags and fields of the header stand only where no header but `<stdbool.h>` and `<stdint.h>` has been included, as in the header. So they meet no macro that they do not meet there. This part of the C uses,
+  of all else, only `__builtin_` functions and what the runtime declares before it with these two headers alone; what needs other headers is defined after it. The runtime includes no header that declares a struct, union or enumeration with a tag that a name of 27.6 can have.
+  Functions and variables of C have a name space of their own, so a tag or a field may have the name of one.
+
+A `_Static_assert` for each struct that a function names compares its size and the place of each field with 5.5. With `--record` and `--replay`, how the program finds the number of a resource is left to the compiler. In the C of
 a parameter with a mode everything of 14.14 holds, so a constant can be passed for `ref`: C does not write it.
+
+For the example of 27.6, the C of the program has `struct Mark { struct Vec2 at; uint8_t long_[2]; };` and declares, with the label of 19.1, `extern void chdx_font_draw(const struct Font *, const struct Mark *, int64_t, float)`.
 
 **27.6** The header. `chidoli check --c-header <file.chi>` writes the C declarations of all external functions of the program to standard output, instead of the lists of 12; with `--checks` or
 `--layout`, that is a usage error. If the program has an error, only that is written. The text is, with each line ended by LF:
@@ -112,6 +120,7 @@ union unix unsigned void volatile while
 ```
 
 No other name of a program ends with `_`, so all names stay different. A C file that includes this text, before other headers, and defines the functions has the types and the layout that the program expects.
+It may also declare the same itself, with the same tags and names (27.5). Where a header that it includes later defines the name of a field as a macro, such as `errno`, it cannot use the field after that; choose another name then.
 
 A function has its own name in this text whatever it is (4.8). A C compiler refuses the text, with an error, if that is a name that C, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the
 platform. A C file that includes the text cannot define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere.

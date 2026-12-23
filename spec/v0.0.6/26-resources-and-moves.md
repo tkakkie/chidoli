@@ -148,7 +148,7 @@ fn load(path: ref str, out: mut []u8) -> Option[i64] {
 Rejected, after that `defer`: `close_file(move file)`, `return Some(move file)` in a function with that result, and `defer close_file(move file)` once more (E5013). Rejected with
 `fn show(file: ref File)`: `defer show(file)` followed by `defer close_file(move file)` (E5013); the other order is accepted.
 
-**26.7** Cost and translation. A resource is a pointer to a struct that is declared and never defined. In 11.3, a parameter with `move` counts with the size of its type, as one without a mode, and is
+**26.7** Cost and translation. A resource is a pointer to a struct that is declared and never defined, for its name see 27.5. In 11.3, a parameter with `move` counts with the size of its type, as one without a mode, and is
 passed so in the parameter struct of 14.7; `move x` is one expression with the size of `x`. A parameter `ref R` or `mut R` is this pointer itself in the parameter struct, and one with `move` its value; 14.14
 is not about them. No address of a variable is needed, since none of a resource type is ever assigned. `Option[R]` and `Result[R, E]` are the structs of 14.3. `move` alone
 gives no C, and no flag at run time tells who has a resource.

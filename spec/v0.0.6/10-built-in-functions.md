@@ -222,7 +222,7 @@ With `--replay` none is called or looked for: a call gives what was recorded (se
 **The guarantees of this specification end at an external function.** The compiler cannot check C
 code, so for a run without `--replay` they hold only as long as:
 
-- every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with exactly the types above and of 27.2, and not with a variable
+- every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with types that C11 (6.2.7) calls compatible with those above and of 27.2, as those of the header (27.6) are, and not with a variable
   number of arguments;
 - the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
