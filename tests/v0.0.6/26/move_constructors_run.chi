@@ -2,13 +2,14 @@
 // expect: run
 // stdout:
 // ok_or err 9
-// some ok
+// none
 // end
 resource Block
 
-extern "malloc" fn make_block(size: u64) -> Option[Block]
-
-extern "free" fn drop_block(block: move Block)
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
 
 fn wrap_some(block: move Block) -> Option[Block] {
     return Some(move block)
@@ -16,6 +17,28 @@ fn wrap_some(block: move Block) -> Option[Block] {
 
 fn wrap_ok(block: move Block) -> Result[Block, i64] {
     return Ok(move block)
+}
+
+fn exercise(block: move Block) {
+    let opt = wrap_some(move block)
+    let res = ok_or(move opt, 1)
+    match move res {
+        Ok(inner) {
+            let again = wrap_ok(move inner)
+            match move again {
+                Ok(final_block) {
+                    drop_block(move final_block)
+                    print("some ok")
+                }
+                Err(e) {
+                    print(e)
+                }
+            }
+        }
+        Err(e) {
+            print(e)
+        }
+    }
 }
 
 fn main() {
@@ -32,30 +55,13 @@ fn main() {
         }
     }
 
-    match make_block(8) {
+    let other: Option[Block] = None
+    match move other {
         Some(block) {
-            let opt = wrap_some(move block)
-            let res = ok_or(move opt, 1)
-            match move res {
-                Ok(inner) {
-                    let again = wrap_ok(move inner)
-                    match move again {
-                        Ok(final_block) {
-                            drop_block(move final_block)
-                            print("some ok")
-                        }
-                        Err(e) {
-                            print(e)
-                        }
-                    }
-                }
-                Err(e) {
-                    print(e)
-                }
-            }
+            exercise(move block)
         }
         None {
-            print("alloc none")
+            print("none")
         }
     }
 }

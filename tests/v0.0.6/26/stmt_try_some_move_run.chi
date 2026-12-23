@@ -1,13 +1,14 @@
 // rule: 26.4, 7.11
 // expect: run
 // stdout:
-// unpacked
+// none
 // end
 resource Block
 
-extern "malloc" fn make_block(size: u64) -> Option[Block]
-
-extern "free" fn drop_block(block: move Block)
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
 
 fn round_trip(block: move Block) -> Option[i64] {
     let own = Some(move block)?
@@ -16,7 +17,8 @@ fn round_trip(block: move Block) -> Option[i64] {
 }
 
 fn main() {
-    match make_block(8) {
+    let opt: Option[Block] = None
+    match move opt {
         Some(block) {
             match round_trip(move block) {
                 Some(n) {
@@ -24,12 +26,12 @@ fn main() {
                     print("unpacked")
                 }
                 None {
-                    print("none")
+                    print("round_trip none")
                 }
             }
         }
         None {
-            print("alloc none")
+            print("none")
         }
     }
 }

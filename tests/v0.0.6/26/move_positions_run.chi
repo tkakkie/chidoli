@@ -6,7 +6,10 @@
 // end
 resource Block
 
-extern "free" fn drop_block(block: move Block)
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
 
 fn relay(opt: move Option[Block]) -> Option[Block] {
     print("arg")

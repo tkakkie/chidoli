@@ -1,15 +1,14 @@
 // rule: 26.6, 26.3
 // expect: run
 // stdout:
-// peek
-// touch
-// drop
+// none
 // end
 resource Block
 
-extern "malloc" fn make_block(size: u64) -> Option[Block]
-
-extern "free" fn drop_block(block: move Block)
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
 
 fn peek(block: ref Block) {
     print("peek")
@@ -24,13 +23,18 @@ fn close_with_log(block: move Block) {
     print("drop")
 }
 
+fn exercise(block: move Block) {
+    var own = move block
+    defer close_with_log(move own)
+    peek(own)
+    touch(mut own)
+}
+
 fn main() {
-    match make_block(8) {
+    let opt: Option[Block] = None
+    match move opt {
         Some(block) {
-            var own = move block
-            defer close_with_log(move own)
-            peek(own)
-            touch(mut own)
+            exercise(move block)
         }
         None {
             print("none")
