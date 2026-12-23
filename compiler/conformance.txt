@@ -2575,6 +2575,7 @@ v0.0.5/22/vec_swizzle_soa_pool_list_valid.chi
 v0.0.6/17/doubtful_generic_struct_e3001_e4001.chi
 v0.0.6/17/doubtful_generic_type_cycle_e4033_e4001.chi
 v0.0.6/17/doubtful_generic_union_e3001_e4001.chi
+v0.0.6/03/type_non_list_brackets.chi
 v0.0.6/24/case_no_payload_no_expected_e4009.chi
 v0.0.6/24/case_partial_payload_no_expected_e4009.chi
 v0.0.6/24/case_payload_mismatch_expected_e4001.chi
@@ -2586,10 +2587,14 @@ v0.0.6/24/growing_chain_one_type_e4033.chi
 v0.0.6/24/growing_chain_one_union_e4033.chi
 v0.0.6/24/growing_chain_two_type_groups_e4033.chi
 v0.0.6/24/growing_chain_two_types_e4033.chi
+v0.0.6/24/layout_boxed_by_type_arg_r0503.chi
+v0.0.6/24/layout_differs_by_type_arg_run.chi
+v0.0.6/24/layout_union_by_type_arg_r0503.chi
 v0.0.6/24/limit_size_generic_struct_field_no_use_e4012.chi
 v0.0.6/24/limit_size_generic_struct_phase4_e4012.chi
 v0.0.6/24/limit_size_handle_type_arg_e4012.chi
 v0.0.6/24/limit_size_unstored_type_arg_e4012.chi
+v0.0.6/24/literal_and_case_settle_run.chi
 v0.0.6/24/struct_lit_field_mismatch_expected_e4001.chi
 v0.0.6/24/struct_lit_field_mismatch_inferred_e4001.chi
 v0.0.6/24/struct_lit_none_field_no_expected_e4009.chi
@@ -2618,6 +2623,7 @@ v0.0.6/24/type_param_shadows_top_level_e3002.chi
 v0.0.6/24/type_param_union_bad_name_e3004.chi
 v0.0.6/24/type_param_union_duplicate_e3002.chi
 v0.0.6/24/type_params_trailing_comma_e2001.chi
+v0.0.6/25/map_in_array_e4020.chi
 v0.0.6/27/extern_param_map_e4020.chi
 v0.0.6/27/extern_result_map_e4020.chi
 check

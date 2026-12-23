@@ -1,48 +1,68 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/lexer"
+import (
+	"slices"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
 
 // Finish substituted storage dependencies before using the ordinary layout
 // routines. Arguments of handles and pools have no bearing on their layout.
 func (c *checker) layoutSpecialized(root *checkedType) {
-	if root.generic != nil && !root.generic.decl.ready {
-		return
-	}
 	type frame struct {
 		typ  *checkedType
 		next int
+		args []*checkedType
 	}
-	stack := []frame{{typ: root}}
+	stack := []frame{{typ: root, next: -1}}
 	active := map[*checkedType]bool{root: true}
+	var budget useBudget
 	for len(stack) != 0 {
 		i := len(stack) - 1
 		f := &stack[i]
 		t := f.typ
-		var child *checkedType
-		var count int
-		if t.generic != nil {
-			members := c.specializeMembers(t)
-			count = len(members)
-			if f.next < count {
-				child = members[f.next]
+		if f.next == -1 {
+			if t.generic != nil {
+				if !t.generic.decl.ready {
+					return
+				}
+				if !budget.add(t) {
+					root.layoutLimited = true
+					return
+				}
+				f.args = c.specializeMembers(t)
 			}
-		} else {
-			count = t.argumentCount()
-			if f.next < count {
+			f.next = 0
+		}
+		count := t.argumentCount()
+		if t.generic != nil {
+			count = len(f.args)
+		}
+		if t.layoutError == "" && f.next < count {
+			var child *checkedType
+			if t.generic != nil {
+				child = f.args[f.next]
+			} else {
 				child = t.argument(f.next)
 			}
-		}
-		if f.next < count {
-			if child != nil && child.pending && !active[child] {
-				active[child] = true
-				stack = append(stack, frame{typ: child})
-				continue
-			}
-			if child != nil && (active[child] || child.layoutError != "") {
+			switch {
+			case child == nil:
+			case child.layoutLimited:
+				root.layoutLimited = true
+				return
+			case active[child]:
+				t.layoutError = "recursive type"
+			case child.layoutError != "":
 				t.layoutError = child.layoutError
-				if active[child] {
-					t.layoutError = "recursive type"
-				}
+			case child.pending && child.hasIdentity():
+				active[child] = true
+				stack = append(stack, frame{typ: child, next: -1})
+				continue
+			case child.generic == nil && (child.record != nil || child.union != nil) && !child.layoutStarted:
+				// Preparation owns the layout of non-generic declarations.
+				// This use may have been reached through an unstored argument.
+				return
 			}
 			f.next++
 			continue
@@ -54,7 +74,6 @@ func (c *checker) layoutSpecialized(root *checkedType) {
 			switch t.kind {
 			case structKind, unionKind:
 				c.layoutRecord(t)
-				c.copyClass(t)
 			case arrayKind:
 				c.sizeArray(t, at)
 			case optionKind, resultKind:
@@ -85,11 +104,32 @@ func (c *checker) checkNamedUses(from int) {
 	c.current = current
 }
 
-// Copy kind depends on storage, even when layout is still symbolic.
-func (c *checker) openCopyClass(root *checkedType) copyKind {
-	todo := []*checkedType{root}
+type copyShape struct {
+	class  copyKind
+	params []int
+}
+
+// Copy classification is an OR over stored parts. Describe that dependency
+// once per declaration, without instantiating its members for every argument.
+func (c *checker) genericCopy(g *genericDecl) copyShape {
+	if !g.ready {
+		return copyShape{class: copyUnknown}
+	}
+	if g.copy == nil {
+		var members []*checkedType
+		c.recordTypes(g.decl, func(t ast.Type) { members = append(members, c.types[t]) })
+		shape := c.symbolicCopy(members)
+		if !c.preparing || shape.class != copyUnknown {
+			g.copy = &shape
+		}
+		return shape
+	}
+	return *g.copy
+}
+
+func (c *checker) symbolicCopy(todo []*checkedType) copyShape {
 	seen := make(map[*checkedType]bool)
-	result := copyOrdinary
+	result := copyShape{class: copyOrdinary}
 	for len(todo) != 0 {
 		i := len(todo) - 1
 		t := todo[i]
@@ -98,22 +138,44 @@ func (c *checker) openCopyClass(root *checkedType) copyKind {
 			continue
 		}
 		seen[t] = true
+		var class copyKind
 		switch {
-		case t.open && t.generic != nil:
-			todo = append(todo, c.specializeMembers(t)...)
-		case t.open && (t.kind == optionKind || t.kind == resultKind):
-			todo = append(todo, t.elem, t.errType)
-		default:
-			switch class := c.copyClass(t); class {
-			case copyExplicit, copyForbidden:
-				return class
-			case copyUnknown:
-				result = copyUnknown
-			case copyOrdinary:
-			default:
-				panic("unexpected symbolic copy kind")
+		case t.kind == parameterKind:
+			result.params = append(result.params, t.parameter)
+			continue
+		case t.generic != nil:
+			shape := c.genericCopy(t.generic.decl)
+			for _, i := range shape.params {
+				todo = append(todo, t.generic.args[i])
 			}
+			class = shape.class
+		case t.kind == optionKind || t.kind == resultKind:
+			todo = append(todo, t.elem, t.errType)
+			continue
+		case c.preparing && (t.record != nil || t.union != nil) && !t.layoutStarted:
+			class = copyUnknown
+		default:
+			class = c.copyClass(t)
+		}
+		switch class {
+		case copyExplicit, copyForbidden:
+			return copyShape{class: class}
+		case copyUnknown:
+			result.class = copyUnknown
+		case copyOrdinary:
+		default:
+			panic("unexpected symbolic copy kind")
 		}
 	}
+	slices.Sort(result.params)
+	result.params = slices.Compact(result.params)
 	return result
+}
+
+func (c *checker) symbolicCopyClass(t *checkedType) copyKind {
+	shape := c.symbolicCopy([]*checkedType{t})
+	if len(shape.params) != 0 {
+		return copyExplicit
+	}
+	return shape.class
 }

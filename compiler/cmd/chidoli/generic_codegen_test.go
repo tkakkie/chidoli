@@ -88,3 +88,56 @@ fn main() {
 		seen[name[2]] = true
 	}
 }
+
+func TestDeferredGenericLayoutC(t *testing.T) {
+	const source = `struct Box[T] {
+    v: T
+}
+
+struct Array {
+    h: Handle[[2]Box[Array]]
+}
+
+struct Tagged {
+    h: Handle[Result[Box[Option[Tagged]], Tagged]]
+}
+
+struct Columns {
+    h: Handle[soa [2]Box[Columns]]
+}
+
+struct Ph[T] {
+    n: u8
+}
+
+struct Phantom {
+    h: Ph[[2]Box[Phantom]]
+}
+
+struct Forward {
+    h: Handle[[2]Box[Later[u8]]]
+}
+
+struct Later[T] {
+    v: T
+}
+
+struct Owner[T] {
+    h: Handle[[2]Box[Owner[u8]]]
+    v: T
+}
+
+union Tree[T] {
+    Kids(Handle[[2]Tree[T]])
+    One(Handle[Box[Tree[T]]])
+}
+
+struct Node {
+    h: Handle[Option[Tree[Node]]]
+}
+
+fn inspect(owner: ref Owner[u8]) {}
+
+fn main() {}`
+	runProgram(t, source+"\n", "", "")
+}

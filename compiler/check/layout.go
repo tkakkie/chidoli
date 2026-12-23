@@ -76,8 +76,10 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 			return c.registerBodyComposite(existing)
 		}
 	}
-	if length >= 0 && c.deferElementLayout(at, t) {
-		return c.internShape(t)
+	if length >= 0 {
+		if deferred := c.deferElementLayout(at, t); deferred != nil {
+			return deferred
+		}
 	}
 	c.sizeArray(&t, at)
 	if t.layoutError != "" {
@@ -88,6 +90,7 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 
 func (c *checker) sizeArray(t *checkedType, at lexer.Position) {
 	size := c.layout(t.elem)
+	t.layoutLimited = t.elem.layoutLimited
 	if t.length < 0 || size == 0 {
 		return
 	}
@@ -175,19 +178,25 @@ func (c *checker) handle(elem *checkedType) *checkedType {
 // Containment order stops at pools and handles. In Handle[[2]Cell]
 // inside Cell, the array has an identity now but can only be sized
 // after Cell. Revisit such arguments inside out, in resolution order.
-func (c *checker) deferElementLayout(at lexer.Position, t checkedType) bool {
-	for _, elem := range [2]*checkedType{t.elem, t.errType} {
-		if elem != nil && elem.generic != nil && elem.generic.decl.ready {
-			c.layout(elem)
-		}
-	}
+func (c *checker) deferElementLayout(at lexer.Position, t checkedType) *checkedType {
 	if !c.preparing || t.elem.size != 0 && (t.errType == nil || t.errType.size != 0) ||
 		!t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
-		return false
+		return nil
 	}
+	// In a generic program the shape can itself be a storage dependency
+	// of a specialization. Give the layout walk access to it immediately.
+	t.pending = len(c.generics) != 0
+	deferred := c.internShape(t)
 	decl := c.current
 	c.afterPrepare = append(c.afterPrepare, func() {
 		c.current = decl
+		if t.pending {
+			c.layout(deferred)
+			if deferred.layoutError != "" && t.elem.layoutError == "" && (t.errType == nil || t.errType.layoutError == "") {
+				c.error(at, "E4012", deferred.layoutError, "")
+			}
+			return
+		}
 		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind handleKind arenaKind unionKind distinctKind parameterKind
 		switch t.kind {
 		case arrayKind:
@@ -201,22 +210,30 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) bool {
 			panic("unexpected deferred layout type")
 		}
 	})
-	return true
+	return deferred
 }
 
 func (c *checker) layout(t *checkedType) int64 {
 	if t == nil {
 		return 0
 	}
-	if t.open {
+	if t.open || t.layoutLimited {
 		return 0
 	}
 	if t.pending {
-		c.layoutSpecialized(t)
+		if t.interned {
+			c.layoutSpecialized(t)
+		}
+		return t.size
+	}
+	if t.generic != nil {
 		return t.size
 	}
 	switch t.kind {
 	case structKind, unionKind:
+		if c.preparing && len(c.generics) != 0 && !t.layoutStarted {
+			return 0
+		}
 	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
 		return t.size
 	default:
@@ -231,6 +248,17 @@ func (c *checker) layoutRecord(t *checkedType) int64 {
 		return t.size
 	}
 	t.layoutStarted = true
+	// A dependency reached through a specialization can have a different
+	// owner from the written type that requested its layout.
+	if t.generic == nil && len(c.generics) != 0 {
+		owner := ast.Decl(t.record)
+		if t.union != nil {
+			owner = t.union
+		}
+		restore := c.current
+		c.current = owner
+		defer func() { c.current = restore }()
+	}
 	if t.union != nil {
 		if len(t.cases) == 0 {
 			return 0
@@ -238,7 +266,9 @@ func (c *checker) layoutRecord(t *checkedType) int64 {
 		var layout taggedLayout
 		for tag, item := range t.cases {
 			if item.Payload != nil {
-				layout.add(c, c.payloadType(t, tag))
+				payload := c.payloadType(t, tag)
+				layout.add(c, payload)
+				t.layoutLimited = t.layoutLimited || payload.layoutLimited
 			}
 		}
 		layout.finish(c, t, t.union.Name.Position)
@@ -253,6 +283,7 @@ func (c *checker) layoutRecord(t *checkedType) int64 {
 		ft := c.fieldType(t, i)
 		if c.layout(ft) == 0 {
 			valid = false
+			t.layoutLimited = t.layoutLimited || ft.layoutLimited
 			continue
 		}
 		// The field count and individual size limits keep the sum within int64.
@@ -350,8 +381,8 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	if c.lengthLiteral != nil && *c.lengthLiteral {
 		return &t
 	}
-	if c.deferElementLayout(at, t) {
-		return c.internShape(t)
+	if deferred := c.deferElementLayout(at, t); deferred != nil {
+		return deferred
 	}
 	var l taggedLayout
 	l.add(c, elem)
@@ -359,6 +390,7 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 		l.add(c, errType)
 	}
 	l.finish(c, &t, at)
+	t.layoutLimited = elem.layoutLimited || errType != nil && errType.layoutLimited
 	return c.registerBodyComposite(c.internComposite(t))
 }
 

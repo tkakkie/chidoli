@@ -110,7 +110,11 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 				c.error(anchor(arg.node), code, "type argument must be a value type", "")
 				e = invalid()
 			case "":
-				e = useArgument(i, e, nil)
+				if inferred == nil {
+					e = invalid()
+				} else {
+					e = useArgument(i, e, nil)
+				}
 			default:
 				panic("unexpected inference error")
 			}
@@ -129,6 +133,7 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 // discards all of them, leaving prior bindings intact.
 func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (map[int]*checkedType, string) {
 	inferred := make(map[int]*checkedType)
+	uncertain := false
 	type pair struct{ param, actual *checkedType }
 	todo := []pair{{param, actual}}
 	seen := make(map[pair]bool)
@@ -141,39 +146,65 @@ func (c *checker) overlay(param, actual *checkedType, settled []*checkedType) (m
 		}
 		seen[p] = true
 		a, b := p.param, p.actual
-		if a.kind == parameterKind {
+		match := a
+		switch {
+		case a == unknown || b == unknown:
+			uncertain = true
+			continue
+		case a.kind == parameterKind:
 			i := a.parameter
-			match := settled[i]
+			match = settled[i]
 			if match == nil {
 				match = inferred[i]
 				if match == nil {
 					if !b.valueOrUnknown() {
 						return nil, "E4020"
 					}
+					uncertain = uncertain || !b.hasIdentity() && incompleteArguments(b)
 					inferred[i] = b
 					continue
 				}
 			}
-			if c.matchTypes(match, b) != matching {
+		case a.open:
+			if a.kind != b.kind || a.record != b.record || a.union != b.union ||
+				a.columns != b.columns || a.argumentCount() != b.argumentCount() {
 				return nil, "E4001"
+			}
+			if a.array() {
+				if a.length < 0 || b.length < 0 {
+					uncertain = true
+				} else if a.length != b.length {
+					return nil, "E4001"
+				}
+			}
+			for i := a.argumentCount() - 1; i >= 0; i-- {
+				todo = append(todo, pair{a.argument(i), b.argument(i)})
 			}
 			continue
 		}
-		if !a.open {
-			if c.matchTypes(a, b) != matching {
-				return nil, "E4001"
-			}
-			continue
-		}
-		if a.kind != b.kind || a.record != b.record || a.union != b.union ||
-			a.columns != b.columns || a.length != b.length || a.argumentCount() != b.argumentCount() {
+		switch c.matchTypes(match, b) {
+		case mismatch:
 			return nil, "E4001"
-		}
-		for i := a.argumentCount() - 1; i >= 0; i-- {
-			todo = append(todo, pair{a.argument(i), b.argument(i)})
+		case undetermined:
+			uncertain = true
+		case matching:
+		default:
+			panic("unexpected overlay comparison")
 		}
 	}
+	if uncertain {
+		return nil, ""
+	}
 	return inferred, ""
+}
+
+func incompleteArguments(root *checkedType) bool {
+	incomplete := false
+	walkArguments(root, func(t *checkedType) bool {
+		incomplete = incomplete || t == unknown || t.array() && t.length < 0
+		return !incomplete && !t.hasIdentity()
+	})
+	return incomplete
 }
 
 func walkArguments(t *checkedType, visit func(*checkedType) bool) {

@@ -225,3 +225,221 @@ func TestGenericUseColumnLimit(t *testing.T) {
 	source.WriteString("\nfn last(arg: Handle[@Table[[256]u8]]) {}\n\nfn main() {}\n")
 	genericError(t, source.String(), "E9001")
 }
+
+func TestDeferredGenericLayouts(t *testing.T) {
+	const box = "struct Box[T] {\n    v: T\n}\n\n"
+	for _, tc := range []struct{ name, source, layout string }{
+		{"array", "struct Q {\n    h: Handle[[2]Box[Q]]\n}\n", "struct Box[Q]: size 12"},
+		{"option", "struct Q {\n    h: Handle[Option[Box[Q]]]\n}\n", "struct Box[Q]: size 12"},
+		{"columns", "struct Q {\n    h: Handle[soa [2]Box[Q]]\n}\n", "soa [2]Box[Q]: size 24"},
+		{"phantom", "struct Ph[T] {\n    n: u8\n}\n\nstruct Q {\n    h: Ph[[2]Box[Q]]\n}\n", "struct Box[Q]: size 1"},
+		{"result", "struct Q {\n    h: Handle[Result[Box[Option[Q]], Q]]\n}\n", "struct Box[Option[Q]]: size 16"},
+		{"later generic", "struct Q {\n    h: Handle[[2]Box[Later[u8]]]\n}\n\nstruct Later[T] {\n    v: T\n}\n", "struct Box[Later[u8]]: size 1"},
+		{"later concrete", "struct Q {\n    h: Handle[[2]Box[Later]]\n}\n\nstruct Later {\n    v: u8\n}\n", "struct Box[Later]: size 1"},
+		{"generic owner", "struct Q[T] {\n    h: Handle[[2]Box[Q[u8]]]\n    v: T\n}\n\nfn f(q: ref Q[u8]) {}\n", "struct Box[Q[u8]]: size 16"},
+		{"union", "union Tree[T] {\n    Kids(Handle[[2]Tree[T]])\n    One(Handle[Box[Tree[T]]])\n}\n\nstruct N2 {\n    h: Handle[Option[Tree[N2]]]\n}\n", "struct Box[Tree[N2]]: size 16"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := box + tc.source + "\nfn main() {}\n"
+			tree := parse(t, source)
+			tokens, _ := lexer.Scan([]byte(source))
+			notices, ds := Notices(tree, tokens, false, true)
+			if ds != nil {
+				t.Fatal(ds.Format("layout.chi"))
+			}
+			for _, notice := range notices {
+				if strings.HasPrefix(notice.Text, tc.layout+",") {
+					return
+				}
+			}
+			t.Fatalf("missing %q in %v", tc.layout, notices)
+		})
+	}
+}
+
+func TestDeferredGenericLayoutErrors(t *testing.T) {
+	const box = "struct Box[T] {\n    v: T\n}\n\n"
+	t.Run("24.6 array size", func(t *testing.T) {
+		genericError(t, box+"struct Big {\n    h: Handle[@[2]Box[Big]]\n    x: [9000000]u8\n}\n\nfn main() {}\n", "E4012")
+	})
+	t.Run("17.1 declaration ownership", func(t *testing.T) {
+		source := box + "struct Q {\n    h: Handle[[2]Box[Later]]\n    x: Unknown1\n}\n\n" +
+			"struct Later {\n    a: Unknown2\n}\n\nfn main() {}\n"
+		_, ds := analyzeAll(parse(t, source))
+		if ds == nil || ds.Code != "E3001" || ds.Line != 7 || len(ds.Rest) != 1 ||
+			ds.Rest[0].Code != "E3001" || ds.Rest[0].Line != 11 {
+			t.Fatalf("want errors on Unknown1 and Unknown2, got %+v", ds)
+		}
+	})
+	t.Run("17.1 ownership with an incomplete argument", func(t *testing.T) {
+		const source = `let n: i64 = true
+
+struct Pair[A, B] {
+    a: A
+    b: B
+}
+
+struct Q {
+    h: Handle[Option[Pair[[n]u8, Later]]]
+    x: Unknown1
+}
+
+struct Later {
+    a: Unknown2
+}
+
+fn main() {}
+`
+		_, ds := analyzeAll(parse(t, source))
+		if ds == nil || ds.Code != "E4001" || ds.Line != 1 || len(ds.Rest) != 2 ||
+			ds.Rest[0].Code != "E3001" || ds.Rest[0].Line != 10 ||
+			ds.Rest[1].Code != "E3001" || ds.Rest[1].Line != 14 {
+			t.Fatalf("want errors on true, Unknown1 and Unknown2, got %+v", ds)
+		}
+	})
+}
+
+func branchingTypes(depth int) string {
+	var source strings.Builder
+	for i := range depth {
+		fmt.Fprintf(&source, "union S%d[T] {\n    A(S%d[[1]T])\n    B(S%d[[0]T])\n}\n\n", i, i+1, i+1)
+	}
+	fmt.Fprintf(&source, "struct S%d[T] {\n    n: u8\n}\n\n", depth)
+	return source.String()
+}
+
+func instanceCount(c *checker) int {
+	total := 0
+	for _, decl := range c.generics {
+		for _, prefix := range decl.instances {
+			if prefix.instance != nil {
+				total++
+			}
+		}
+	}
+	return total
+}
+
+func TestGenericLayoutBudget(t *testing.T) {
+	const limit = 85_000
+	for _, test := range []struct{ name, use string }{
+		{"external origin", "fn f(x: ref @S0[u8]) {}\n"},
+		{"unused declaration", "struct Un[T] {\n    h: Handle[@S0[u8]]\n}\n"},
+		{"unused first", "struct Un[T] {\n    h: Handle[@S0[u8]]\n}\n\nfn f(x: ref S0[u16]) {}\n"},
+		{"external first", "fn f(x: ref @S0[u16]) {}\n\nstruct Un[T] {\n    h: Handle[S0[u8]]\n}\n"},
+		{"used declaration", "struct Un[T] {\n    h: Handle[S0[u8]]\n}\n\nfn f(x: ref @Un[u8]) {}\n"},
+		{"origin through array", "struct Ph[T] {\n    n: u8\n}\n\nfn f(x: ref @Ph[[2]S0[u8]]) {}\n"},
+		{"origin through tagged type", "struct Ph[T] {\n    n: u8\n}\n\nfn f(x: ref @Ph[Result[Option[S0[u8]], S0[u8]]]) {}\n"},
+		{"inferred literal origin", "struct Box[T] {\n    v: T\n}\n\nfn f() {\n    let x = @Box{v: [supply()]}\n}\n\n" +
+			"fn supply() -> S0[u8] {\n    return zeroed()\n}\n"},
+		{"copied array preserves origin", "struct Box[T] {\n    v: T\n}\n\nfn f() {\n    let a = supply()\n    let x = @Box{v: copy(a)}\n}\n\n" +
+			"fn supply() -> [1]S0[u8] {\n    return zeroed()\n}\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			before, after, _ := strings.Cut(branchingTypes(16)+test.use+"\nfn main() {}\n", "@")
+			tree := parse(t, before+after)
+			c, ds := analyzeAll(tree)
+			want := lexer.Position{Line: int32(strings.Count(before, "\n") + 1), Column: int32(len(before) - strings.LastIndexByte(before, '\n'))}
+			if ds == nil || ds.Code != "E9001" || ds.Position != want || len(ds.Rest) != 0 {
+				t.Fatalf("want only E9001 at %+v, got %+v", want, ds)
+			}
+			// Check one tree in isolation for allocation counts. The other
+			// order cases can each have two distinct trees in early checking.
+			if test.name == "external origin" || test.name == "unused declaration" {
+				if count := instanceCount(c); count > limit {
+					t.Fatalf("created %d instances, want at most %d", count, limit)
+				}
+			}
+			if len(c.problems) != 0 {
+				t.Fatalf("limit produced earlier-phase diagnostics: %v", c.problems)
+			}
+		})
+	}
+}
+
+func TestGenericLayoutStopsOnStorageError(t *testing.T) {
+	source := branchingTypes(16) + "struct Top[T] {\n    bad: [2]T\n    other: S0[T]\n}\n\n" +
+		"fn f(x: ref Top[[9000000]u8]) {}\n\nfn main() {}\n"
+	c, ds := analyzeAll(parse(t, source))
+	if ds == nil || ds.Code != "E4012" || len(ds.Rest) != 0 {
+		t.Fatalf("want one E4012, got %+v", ds)
+	}
+	if count := instanceCount(c); count > 100 {
+		t.Fatalf("created %d instances after a storage error", count)
+	}
+}
+
+func TestGenericSymbolicCopyDoesNotInstantiateStorage(t *testing.T) {
+	source := branchingTypes(16) + "struct Wrap[T] {\n    v: Option[S0[T]]\n}\n\nfn main() {}\n"
+	program := parse(t, source)
+	c, ds := analyzeAll(program)
+	if ds != nil {
+		t.Fatal(ds)
+	}
+	wrap := c.records[c.names["Wrap"]]
+	if class := c.copyClass(c.types[c.fields[wrap.record][0].Type]); class != copyOrdinary {
+		t.Fatalf("want ordinary copy type, got %d", class)
+	}
+	if count := instanceCount(c); count > 100 {
+		t.Fatalf("symbolic copy classification created %d instances", count)
+	}
+}
+
+func TestGenericLayoutSpellingBudget(t *testing.T) {
+	var source strings.Builder
+	source.WriteString("struct Pair[A, B] {\n    n: u8\n}\n\n")
+	for i := range 14 {
+		fmt.Fprintf(&source, "struct Step%d[T] {\n    next: Step%d[Pair[T, T]]\n}\n\n", i, i+1)
+	}
+	source.WriteString("struct Step14[T] {\n    n: u8\n}\n\nfn f(a: ref Step0[u8]) {}\n\nfn main() {}\n")
+	c, ds := analyzeAll(parse(t, source.String()))
+	if ds == nil || ds.Code != "E9001" || ds.Column != 13 || len(c.problems) != 0 {
+		t.Fatalf("want a phase 7 E9001 at Step0, got %+v", ds)
+	}
+	if count := len(c.generics[c.names["Step14"]].instances); count != 1 {
+		t.Fatalf("created %d Step14 instances, want only the symbolic one", count)
+	}
+}
+
+func TestGenericUnknownArrayLength(t *testing.T) {
+	for _, test := range []struct{ name, source string }{
+		{"ref call", "fn g(a: ref Box[[n]u8]) {}\n\nfn f(a: ref Box[[n]u8]) {\n    g(a)\n}\n"},
+		{"assignment", "fn f(c: ref Box[[n]u8]) {\n    let d: Box[[n]u8] = c\n}\n"},
+		{"handle equality", "fn f(a: Handle[Box[[n]u8]], b: Handle[Box[[n]u8]]) {\n    let eq = a == b\n}\n"},
+		{"option control", "fn g(a: ref Option[[n]u8]) {}\n\nfn f(a: ref Option[[n]u8]) {\n    g(a)\n}\n"},
+		{"substituted shape", "struct Tag[T] {\n    value: Handle[Box[T]]\n}\n\nfn f(a: ref Tag[[n]u8], b: ref Tag[[n]u8]) {\n    let eq = a.value == b.value\n}\n"},
+		{"actual length", "struct Arr[T] {\n    value: [2]T\n}\n\nfn f(a: ref [n]u8) {\n    let b = Arr{value: copy(a)}\n}\n"},
+		{"repeated parameter", "struct Both[T] {\n    value: Result[T, T]\n}\n\nfn f(a: ref Result[[n]u8, [2]u8]) {\n    let b = Both{value: copy(a)}\n}\n"},
+		{"field length", "struct Arr[T] {\n    a: [n]T\n}\n\nfn f() {\n    let b = Arr{a: [1, 2]}\n}\n"},
+		{"payload length", "union Un[T] {\n    A([n]T)\n}\n\nfn f() {\n    let b = Un.A([1, 2])\n}\n"},
+		{"later field stays unknown", "struct Both[T] {\n    value: [2]T\n    other: Option[T]\n}\n\nfn f(a: ref [n]u8) {\n    let b = Both{value: copy(a), other: None}\n}\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source := "let n: i64 = true\n\nstruct Box[T] {\n    v: T\n}\n\n" + test.source + "\nfn main() {}\n"
+			_, ds := analyzeAll(parse(t, source))
+			if ds == nil || ds.Code != "E4001" || ds.Line != 1 || ds.Column != 14 || len(ds.Rest) != 0 {
+				t.Fatalf("want only E4001 at true, got %+v", ds)
+			}
+		})
+	}
+}
+
+func TestGenericOverlayKeepsKnownShapeMismatch(t *testing.T) {
+	const source = `let n: i64 = true
+
+struct Arr[T] {
+    a: [n]T
+}
+
+fn f() {
+    let b = Arr{a: true}
+}
+
+fn main() {}
+`
+	_, ds := analyzeAll(parse(t, source))
+	if ds == nil || ds.Code != "E4001" || ds.Line != 1 ||
+		len(ds.Rest) != 1 || ds.Rest[0].Code != "E4001" || ds.Rest[0].Line != 8 {
+		t.Fatalf("want errors on the initializer and the wrong array shape, got %+v", ds)
+	}
+}

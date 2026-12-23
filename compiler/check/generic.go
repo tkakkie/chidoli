@@ -13,6 +13,7 @@ type genericDecl struct {
 	params    []*checkedType
 	names     map[string]*checkedType
 	instances map[argumentKey]*argumentPrefix
+	copy      *copyShape
 }
 
 type argumentKey struct {
@@ -25,12 +26,13 @@ type argumentPrefix struct {
 }
 
 type genericType struct {
-	decl     *genericDecl
-	args     []*checkedType
-	members  []*checkedType
-	columns  []*checkedType
-	spelling string
-	number   int
+	decl        *genericDecl
+	args        []*checkedType
+	members     []*checkedType
+	columns     []*checkedType
+	spelling    string
+	nameTooLong bool
+	number      int
 }
 
 type genericUse struct {
@@ -105,7 +107,7 @@ func (c *checker) instance(g *genericDecl, args []*checkedType) *checkedType {
 		g.instances = make(map[argumentKey]*argumentPrefix)
 	}
 	var prefix *argumentPrefix
-	open := false
+	open, interned := false, true
 	for _, arg := range args {
 		key := argumentKey{prefix, arg}
 		prefix = g.instances[key]
@@ -114,18 +116,19 @@ func (c *checker) instance(g *genericDecl, args []*checkedType) *checkedType {
 			g.instances[key] = prefix
 		}
 		open = open || arg.open
+		interned = interned && arg.hasIdentity()
 	}
 	if prefix.instance == nil {
 		t := *c.records[g.decl]
 		t.generic = &genericType{decl: g, args: args}
-		t.interned, t.pending, t.open = true, true, open
+		t.interned, t.pending, t.open = interned, true, open
 		prefix.instance = &t
 	}
 	return prefix.instance
 }
 
 func (c *checker) nameGeneric(t *checkedType, at lexer.Position) *checkedType {
-	if t != unknown && !t.open {
+	if t != unknown && !t.open && t.hasIdentity() {
 		c.namedUses = append(c.namedUses, genericUse{c.current, at, t})
 		if !c.preparing {
 			c.layout(t)
@@ -217,6 +220,9 @@ func (c *checker) substitute(t *checkedType, args []*checkedType, memo map[*chec
 
 func (c *checker) specializeMembers(t *checkedType) []*checkedType {
 	g := t.generic
+	if !g.decl.ready {
+		panic("specializing unresolved members")
+	}
 	if g.members != nil {
 		return g.members
 	}

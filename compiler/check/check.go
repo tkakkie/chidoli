@@ -39,6 +39,7 @@ type checkedType struct {
 	parameter     int
 	open          bool
 	pending       bool
+	layoutLimited bool
 	layoutError   string
 	declaredName  string
 }
@@ -323,7 +324,7 @@ func (c *checker) prepare(order []ast.Decl) {
 				}
 				continue
 			}
-			c.layout(t)
+			c.layoutRecord(t)
 			c.copyClass(t)
 		case *ast.Binding:
 			c.globals[d].typing = false
@@ -872,22 +873,23 @@ func (c *checker) wrongName(name lexer.Token) {
 
 func (c *checker) internComposite(t checkedType) *checkedType {
 	t.open = t.elem.open || t.errType != nil && t.errType.open
-	if t.open && t.elem.hasIdentity() && (t.errType == nil || t.errType.hasIdentity()) {
-		return c.internShape(t)
-	}
 	// A named record has an identity even before layout. In particular,
 	// Handle[Body] may occur in Body itself (5.17).
-	if t.size == 0 || !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
+	if t.size == 0 && !t.open && !t.layoutLimited {
 		return &t
 	}
 	return c.internShape(t)
 }
 
 func (t *checkedType) hasIdentity() bool {
-	return t.interned || t.record != nil || t.union != nil || t.size != 0 && t.elem == nil
+	return t.interned || t.generic == nil && (t.record != nil || t.union != nil || t.size != 0 && t.elem == nil)
 }
 
 func (c *checker) internShape(t checkedType) *checkedType {
+	if !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() || t.array() && t.length < 0 {
+		t.interned = false
+		return &t
+	}
 	key := t.key()
 	if existing := c.composites[key]; existing != nil {
 		if existing.size == 0 && t.size != 0 {

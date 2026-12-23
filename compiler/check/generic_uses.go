@@ -6,11 +6,27 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 const maxUseBytes = 4096
 const maxUseTokens = 1_000_000
+
+type useBudget int
+
+func (b *useBudget) add(t *checkedType) bool {
+	*b += useBudget(t.generic.decl.tokens)
+	if *b > maxUseTokens {
+		return false
+	}
+	g := t.generic
+	if g.spelling == "" && !g.nameTooLong {
+		g.spelling = typeSpelling(t, maxUseBytes)
+		g.nameTooLong = g.spelling == ""
+	}
+	return !g.nameTooLong
+}
 
 // Visit origins in program order and close each one before taking the next.
 // Exhausting the budget at an origin takes precedence over its layout errors.
@@ -26,33 +42,31 @@ func (c *checker) collectUses() *Diagnostics {
 		}
 	})
 	seen := make(map[*checkedType]bool)
-	tokens := 0
+	var budget useBudget
+	reachable := c.usedGenericDeclarations()
+	unused := make(map[*checkedType]bool)
 	for _, root := range c.namedUses {
-		if c.generics[root.owner] != nil || seen[root.typ] {
+		if owner := c.generics[root.owner]; owner != nil {
+			// A concrete name in an unused declaration has no origin in
+			// 24.6. Check its closure on its own, at the written name.
+			if !reachable[owner] && !unused[root.typ] {
+				unused[root.typ] = true
+				var alone useBudget
+				if !c.walkUses(root.typ, make(map[*checkedType]bool), nil, &alone) {
+					return useLimit(root.at)
+				}
+			}
+			continue
+		}
+		if seen[root.typ] {
 			continue
 		}
 		start := len(c.genericUses)
 		var types []*checkedType
-		todo := []*checkedType{root.typ}
-		for len(todo) != 0 {
-			i := len(todo) - 1
-			t := todo[i]
-			todo = todo[:i]
-			if t == nil || seen[t] {
-				continue
-			}
-			seen[t] = true
+		if !c.walkUses(root.typ, seen, func(t *checkedType) {
 			types = append(types, t)
 			if g := t.generic; g != nil {
-				tokens += g.decl.tokens
-				g.spelling = typeSpelling(t, maxUseBytes)
-				if tokens > maxUseTokens || g.spelling == "" {
-					return &Diagnostics{Diagnostic: lexer.Diagnostic{
-						Position: root.at, Code: "E9001", Message: "generic uses exceed the token or name limit",
-					}}
-				}
 				c.genericUses = append(c.genericUses, t)
-				todo = append(todo, c.specializeMembers(t)...)
 				for _, col := range g.columns {
 					if c.useColumns == nil {
 						c.useColumns = make(map[*checkedType]lexer.Position)
@@ -62,9 +76,8 @@ func (c *checker) collectUses() *Diagnostics {
 					}
 				}
 			}
-			for j := t.argumentCount() - 1; j >= 0; j-- {
-				todo = append(todo, t.argument(j))
-			}
+		}, &budget) {
+			return useLimit(root.at)
 		}
 		var layoutError string
 		for _, t := range types {
@@ -86,6 +99,72 @@ func (c *checker) collectUses() *Diagnostics {
 		}
 	}
 	return nil
+}
+
+func useLimit(at lexer.Position) *Diagnostics {
+	return &Diagnostics{Diagnostic: lexer.Diagnostic{
+		Position: at, Code: "E9001", Message: "generic uses exceed the token or name limit",
+	}}
+}
+
+func (c *checker) walkUses(root *checkedType, seen map[*checkedType]bool, visit func(*checkedType), budget *useBudget) bool {
+	todo := []*checkedType{root}
+	for len(todo) != 0 {
+		i := len(todo) - 1
+		t := todo[i]
+		todo = todo[:i]
+		if t == nil || t.open || seen[t] {
+			continue
+		}
+		seen[t] = true
+		if t.generic != nil {
+			if !budget.add(t) {
+				return false
+			}
+			members := c.specializeMembers(t)
+			for j := len(members) - 1; j >= 0; j-- {
+				todo = append(todo, members[j])
+			}
+		}
+		if visit != nil {
+			visit(t)
+		}
+		for j := t.argumentCount() - 1; j >= 0; j-- {
+			todo = append(todo, t.argument(j))
+		}
+	}
+	return true
+}
+
+// Declaration reachability needs no substitution. Every nested type argument
+// counts, and a parameter can only carry an argument already visited.
+func (c *checker) usedGenericDeclarations() map[*genericDecl]bool {
+	used := make(map[*genericDecl]bool)
+	var todo []*checkedType
+	for _, root := range c.namedUses {
+		if c.generics[root.owner] == nil {
+			todo = append(todo, root.typ)
+		}
+	}
+	seen := make(map[*checkedType]bool)
+	for len(todo) != 0 {
+		i := len(todo) - 1
+		t := todo[i]
+		todo = todo[:i]
+		if t == nil || seen[t] {
+			continue
+		}
+		seen[t] = true
+		if t.generic != nil && !used[t.generic.decl] {
+			g := t.generic.decl
+			used[g] = true
+			c.recordTypes(g.decl, func(node ast.Type) { todo = append(todo, c.types[node]) })
+		}
+		for j := t.argumentCount() - 1; j >= 0; j-- {
+			todo = append(todo, t.argument(j))
+		}
+	}
+	return used
 }
 
 // Spell the argument tree to a bounded buffer, without expanding a large
