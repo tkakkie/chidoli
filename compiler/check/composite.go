@@ -129,7 +129,7 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			want = unknown
 		}
 		if b.Op == builtin.Zeroed {
-			if c.containsParameter(want) {
+			if c.storesParameter(want) {
 				c.error(n.Callee.Position, "E4020", "zeroed type has a type parameter", genericZeroHelp)
 				return invalid()
 			}
@@ -244,7 +244,7 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			for i, f := range fields {
 				values[i] = inferenceArgument{n.Fields[i].Value, c.types[f.Type]}
 			}
-			t, args := c.inferType(g, n.Name, values)
+			t, args := c.inferType(g, 0, n.Name, values)
 			return composite(t, args)
 		}
 		t = c.nameGeneric(t, n.Name.Position)
@@ -294,7 +294,7 @@ func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression 
 						if p != nil {
 							values = []inferenceArgument{{n.Args[0], c.types[p]}}
 						}
-						t, args := c.inferType(g, n.Union, values)
+						t, args := c.inferType(g, tag, n.Union, values)
 						e := taggedValue(t, tag, args...)
 						e.member = tag
 						return e

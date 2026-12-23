@@ -35,7 +35,6 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 	}
 	edges := make(map[ast.Decl][]ast.Decl)
 	stored := make(map[*checkedType]bool)
-	c.storedParams = stored
 	waiting := make(map[*checkedType][]use)
 	var todo []use
 	for _, d := range decls {
@@ -87,6 +86,13 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 			}
 		default:
 			panic("unexpected containment syntax")
+		}
+	}
+	for _, g := range c.generics {
+		for i, p := range g.params {
+			if stored[p] {
+				g.stored = append(g.stored, i)
+			}
 		}
 	}
 	return edges

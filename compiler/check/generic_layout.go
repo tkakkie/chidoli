@@ -154,6 +154,9 @@ func (c *checker) symbolicCopy(todo []*checkedType) copyShape {
 	seen := make(map[*checkedType]bool)
 	result := copyShape{class: copyOrdinary}
 	for len(todo) != 0 {
+		if c.copyTypeSteps != nil {
+			(*c.copyTypeSteps)++
+		}
 		i := len(todo) - 1
 		t := todo[i]
 		todo = todo[:i]
@@ -204,19 +207,27 @@ type symbolicCopyResult struct {
 }
 
 func (c *checker) symbolicCopyClass(t *checkedType) copyKind {
+	if c.symbolicCopies == nil {
+		c.symbolicCopies = make(map[*checkedType]symbolicCopyResult)
+	}
 	if !c.preparing {
-		if c.symbolicCopies == nil {
-			c.symbolicCopies = make(map[*checkedType]symbolicCopyResult)
-		}
 		result := c.summarizeCopy(t)
 		if result.parameter {
 			return copyExplicit
 		}
 		return result.class
 	}
+	if result, ok := c.symbolicCopies[t]; ok {
+		return result.class
+	}
 	shape := c.symbolicCopy([]*checkedType{t})
 	if len(shape.params) > 0 {
 		return copyExplicit
+	}
+	// Each stored part was resolved and ordinary. A provisional result, or
+	// a walk that stopped early, can depend on what preparation resolves next.
+	if shape.class == copyOrdinary {
+		c.symbolicCopies[t] = symbolicCopyResult{class: copyOrdinary}
 	}
 	return shape.class
 }

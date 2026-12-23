@@ -20,35 +20,6 @@ func typeParameterHelp(t *checkedType) string {
 	return ""
 }
 
-func (c *checker) containsParameter(t *checkedType) bool {
-	todo := []*checkedType{t}
-	seen := make(map[*checkedType]bool)
-	for len(todo) != 0 {
-		i := len(todo) - 1
-		t := todo[i]
-		todo = todo[:i]
-		if !t.open || seen[t] {
-			continue
-		}
-		seen[t] = true
-		switch {
-		case t.kind == parameterKind:
-			return true
-		case t.generic != nil:
-			for i, arg := range t.generic.args {
-				if c.storedParams[t.generic.decl.params[i]] {
-					todo = append(todo, arg)
-				}
-			}
-		case t.array(), t.kind == optionKind, t.kind == resultKind:
-			for i := range t.argumentCount() {
-				todo = append(todo, t.argument(i))
-			}
-		}
-	}
-	return false
-}
-
 func (c *checker) checkTypeParameters(fn *ast.Function) {
 	g := c.generics[fn]
 	if g == nil || fn.Name.Text == "main" {
@@ -97,7 +68,7 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		values[i] = inferenceArgument{n.Args[i].Value, head.types[p.Type].valueContext()}
 	}
 	validLayout := true
-	args, typed := c.inferArguments(len(g.params), values, func(i int, want *checkedType) expression {
+	state, typed := c.inferArguments(len(g.params), values, func(i int, want *checkedType) expression {
 		arg, param := n.Args[i], fn.Params[i]
 		if param.Mode.Kind == "" {
 			return c.unmarkedArgument(arg, want, false)
@@ -127,19 +98,18 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 			return invalid()
 		}
 	}
-	for _, arg := range args {
+	for _, arg := range state.settled {
 		if arg == nil || arg == unknown || !arg.hasIdentity() {
 			return invalid()
 		}
 	}
-	use := c.instance(g, args)
+	use := c.instance(g, state.settled)
 	if use.generic.call == nil {
-		memo := make(map[*checkedType]*checkedType)
-		result := c.substitute(head.types[fn.Result], args, memo)
+		result := state.substitute(c, head.types[fn.Result])
 		layouts := make([]*checkedType, 0, len(values)+1)
 		layouts = append(layouts, result)
 		for _, value := range values {
-			layouts = append(layouts, c.substitute(value.param, args, memo))
+			layouts = append(layouts, state.substitute(c, value.param))
 		}
 		use.generic.call = &genericCallShape{layouts: layouts, layoutError: c.layoutGivenTypes(layouts)}
 	}
