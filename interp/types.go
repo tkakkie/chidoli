@@ -79,9 +79,10 @@ type Type struct {
 	instKey  string
 	elemKey  string // canonical key of Handle[T]'s element while Elem is deferred
 
-	fieldIndex map[string]int
-	caseIndex  map[string]int
-	soa        atomic.Pointer[soaLayout]
+	fieldIndex  map[string]int
+	caseIndex   map[string]int
+	singleInner *Type
+	soa         atomic.Pointer[soaLayout]
 }
 
 var soaLayoutMu sync.Mutex
@@ -259,7 +260,11 @@ func NewArrayType(elem *Type, length int64) *Type {
 	if length == 0 {
 		return &Type{Kind: TyArray, Elem: elem, Len: 0, Size: 1, Align: 1}
 	}
-	return &Type{Kind: TyArray, Elem: elem, Len: length, Size: length * elem.Size, Align: elem.Align}
+	var inner *Type
+	if length == 1 {
+		inner = unwrapSingle(elem)
+	}
+	return &Type{Kind: TyArray, Elem: elem, Len: length, Size: length * elem.Size, Align: elem.Align, singleInner: inner}
 }
 
 func NewSliceType(elem *Type) *Type {
@@ -352,6 +357,10 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 			}
 		}
 	}
+	var singleInner *Type
+	if len(laid) == 1 {
+		singleInner = unwrapSingle(laid[0].Type)
+	}
 	return &Type{
 		Kind:         TyStruct,
 		Name:         name,
@@ -360,6 +369,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		Fields:       laid,
 		IsPoolStruct: isPoolStruct,
 		fieldIndex:   fieldIndex,
+		singleInner:  singleInner,
 	}
 }
 
@@ -420,7 +430,7 @@ func NewResultType(ok, err *Type) *Type {
 }
 
 func NewDistinctType(name string, base *Type) *Type {
-	return &Type{Kind: TyDistinct, Name: name, Size: base.Size, Align: base.Align, Base: base}
+	return &Type{Kind: TyDistinct, Name: name, Size: base.Size, Align: base.Align, Base: base, singleInner: unwrapSingle(base)}
 }
 
 func NewResourceType(name, modName string) *Type {

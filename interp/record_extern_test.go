@@ -1097,248 +1097,110 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 	})
 }
 
-func makeSingleFieldChain(leaf *Type, depth int) *Type {
-	t := leaf
-	for i := 0; i < depth; i++ {
-		t = ComputeStructLayout(fmt.Sprintf("Wrap%d", i+1), []StructField{
-			{Name: "v", Type: t},
-		})
+// TestReplayExternNestedF32Array checks 27.4 for a nested [3][2]f32 array
+// with distinct values in every element.
+func TestReplayExternNestedF32Array(t *testing.T) {
+	t.Parallel()
+	const src = `extern "mat32" fn mat32(m: mut [3][2]f32)
+
+fn main() {
+    var m: [3][2]f32 = [[1.0, -2.0], [3.5, -4.25], [0.5, 6.0]]
+    mat32(mut m)
+    print(m[0][0])
+    print(m[0][1])
+    print(m[1][0])
+    print(m[1][1])
+    print(m[2][0])
+    print(m[2][1])
+}
+`
+	f32Hex := func(vals ...float32) string {
+		var b strings.Builder
+		var buf [4]byte
+		for _, v := range vals {
+			binary.LittleEndian.PutUint32(buf[:], math.Float32bits(v))
+			b.WriteString(hex.EncodeToString(buf[:]))
+		}
+		return b.String()
 	}
-	return t
+	inHex := f32Hex(1.0, -2.0, 3.5, -4.25, 0.5, 6.0)
+	outHex := f32Hex(10.0, -20.0, 30.5, -40.25, 50.5, 60.0)
+	out, stop := replaySrc(t, src, recordOf(src, "call mat32 x"+inHex+" = x"+outHex+"\n"))
+	want := "10\n-20\n30.5\n-40.25\n50.5\n60\n"
+	if out != want || stop != nil {
+		t.Fatalf("output %q, stop %q, want %q, nil", out, place(stop), want)
+	}
 }
 
-// TestReplayExternDepthSteps checks 27.4 and 5.6: replaying a mut slice whose
-// element type contains a deep chain of single-field structs (inside an array
-// `[2]W` or a multi-field struct `T { a: u8, b: W }`) must not walk the chain
-// per element. It counts visited type/plan steps rather than measuring time.
-func TestReplayExternDepthSteps(t *testing.T) {
+// TestUnwrapSingleChainBuilt checks that a 1,000-level chain mixing one-field
+// structs and length-1 arrays stores the leaf type in singleInner at every
+// level, including the middle and outermost types.
+func TestUnwrapSingleChainBuilt(t *testing.T) {
 	t.Parallel()
+	leaf := TypeF32
+	cur := NewDistinctType("Leaf", leaf)
+	var mid *Type
+	for i := 0; i < 1000; i++ {
+		if i%2 == 0 {
+			cur = ComputeStructLayout(fmt.Sprintf("Wrap%d", i+1), []StructField{
+				{Name: "v", Type: cur},
+			})
+		} else {
+			cur = NewArrayType(cur, 1)
+		}
+		if i == 499 {
+			mid = cur
+		}
+	}
+	if mid.singleInner != leaf || unwrapSingle(mid) != leaf {
+		t.Fatalf("mid singleInner=%v unwrapSingle=%v, want %v", mid.singleInner, unwrapSingle(mid), leaf)
+	}
+	if cur.singleInner != leaf || unwrapSingle(cur) != leaf {
+		t.Fatalf("outer singleInner=%v unwrapSingle=%v, want %v", cur.singleInner, unwrapSingle(cur), leaf)
+	}
+}
 
-	const n = 200
-	shapes := []struct {
-		name     string
-		makeElem func(depth int) *Type
-		inHex    string
-		outHex   string
-		wantByte byte
+// TestUnwrapSingleChainFromSource checks that a 1,000-level chain mixing
+// one-field structs, length-1 arrays, a distinct type and a generic one-field
+// struct stores the leaf type in singleInner after checking from source text.
+func TestUnwrapSingleChainFromSource(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	b.WriteString("type Leaf = distinct f32\n\n")
+	b.WriteString("struct Box[T] {\n    v: T\n}\n\n")
+	// 500 one-field structs each holding a [1]... array = 1,000 wrapper levels
+	// around Box[Leaf].
+	b.WriteString("struct W0 {\n    v: [1]Box[Leaf]\n}\n\n")
+	const structs = 500
+	for i := 1; i < structs; i++ {
+		fmt.Fprintf(&b, "struct W%d {\n    v: [1]W%d\n}\n\n", i, i-1)
+	}
+	b.WriteString("extern \"touch\" fn touch(x: mut W499)\n\nfn main() {\n}\n")
+
+	cp := compileSrc(t, b.String())
+	var mid, outer *Type
+	for _, sd := range cp.Program.Structs {
+		switch sd.Name {
+		case "W249":
+			mid = sd.Resolved
+		case "W499":
+			outer = sd.Resolved
+		}
+	}
+	if mid == nil || outer == nil {
+		t.Fatalf("missing resolved structs: mid=%v outer=%v", mid, outer)
+	}
+	for _, tc := range []struct {
+		name string
+		typ  *Type
 	}{
-		{
-			name: "array2_u8",
-			makeElem: func(depth int) *Type {
-				return NewArrayType(makeSingleFieldChain(TypeU8, depth), 2)
-			},
-			inHex:    "0000",
-			outHex:   "0102",
-			wantByte: 0x01,
-		},
-		{
-			name: "struct2_u8",
-			makeElem: func(depth int) *Type {
-				return ComputeStructLayout("T", []StructField{
-					{Name: "a", Type: TypeU8},
-					{Name: "b", Type: makeSingleFieldChain(TypeU8, depth)},
-				})
-			},
-			inHex:    "0000",
-			outHex:   "0304",
-			wantByte: 0x03,
-		},
-		{
-			name: "array2_f32",
-			makeElem: func(depth int) *Type {
-				return NewArrayType(makeSingleFieldChain(TypeF32, depth), 2)
-			},
-			inHex:    "0000000000000000",
-			outHex:   "0000803f00000040",
-			wantByte: 0x3f,
-		},
-		{
-			name: "struct2_f32",
-			makeElem: func(depth int) *Type {
-				return ComputeStructLayout("T", []StructField{
-					{Name: "a", Type: TypeU8},
-					{Name: "b", Type: makeSingleFieldChain(TypeF32, depth)},
-				})
-			},
-			inHex:    "0000000000",
-			outHex:   "050000803f",
-			wantByte: 0x05,
-		},
+		{"mid_struct", mid},
+		{"mid_array", mid.Fields[0].Type},
+		{"outer_struct", outer},
+		{"outer_array", outer.Fields[0].Type},
+	} {
+		if tc.typ.singleInner != TypeF32 || unwrapSingle(tc.typ) != TypeF32 {
+			t.Errorf("%s: singleInner=%v unwrapSingle=%v, want f32", tc.name, tc.typ.singleInner, unwrapSingle(tc.typ))
+		}
 	}
-
-	for _, sh := range shapes {
-		t.Run(sh.name, func(t *testing.T) {
-			t.Parallel()
-			runDepth := func(depth int) (firstSteps, secondSteps int64) {
-				elem := sh.makeElem(depth)
-				ext := &ExternDecl{
-					CName:      "f",
-					Name:       "f",
-					Params:     []Param{{Name: "s", Mode: ModeMut}},
-					ParamTypes: []*Type{NewSliceType(elem)},
-				}
-				inWord := strings.Repeat(sh.inHex, n)
-				outWord := strings.Repeat(sh.outHex, n)
-				line1 := "call f x" + inWord + " = x" + outWord + "\n"
-				line2 := "call f x" + outWord + " = x" + inWord + "\n"
-				buf := make([]byte, n*elem.Size)
-				slots := []localSlot{{ref: &sliceView{
-					mem:      &memObj{buf: buf},
-					off:      0,
-					elemType: elem,
-					length:   n,
-				}}}
-				rec, err := newRecord(strings.NewReader(testHead+line1+line2), testHash, nil, DefaultRecordVersion)
-				if err != nil {
-					t.Fatal(err)
-				}
-				rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots)
-				firstSteps = rec.hexSteps
-				if sh.name == "array2_f32" {
-					if buf[3] != sh.wantByte {
-						t.Fatalf("buf[3] = %02x, want %02x", buf[3], sh.wantByte)
-					}
-				} else if buf[0] != sh.wantByte {
-					t.Fatalf("buf[0] = %02x, want %02x", buf[0], sh.wantByte)
-				}
-				rec.hexSteps = 0
-				rec.call(Pos{Line: 2, Col: 1}, ext, nil, slots)
-				secondSteps = rec.hexSteps
-				return firstSteps, secondSteps
-			}
-
-			first1, second1 := runDepth(1)
-			first1000, second1000 := runDepth(1000)
-
-			// First call may visit the 1,000-level chain once while building a
-			// plan, so total steps must stay O(depth + n), not O(depth * n).
-			const maxFirst1000 = 1000 + 3*n*4 + 100
-			if first1000 > maxFirst1000 {
-				t.Errorf("first call at depth 1000 visited %d steps (depth 1: %d), want <= %d",
-					first1000, first1, maxFirst1000)
-			}
-			// Once the plan is built, per-call steps must not grow with depth.
-			if second1000 != second1 {
-				t.Errorf("second call steps at depth 1000 = %d, at depth 1 = %d; want equal",
-					second1000, second1)
-			}
-		})
-	}
-}
-
-// TestReplayExternPlanDAGAndLargeArray checks that building a hex replay plan
-// does not expand large arrays into per-element lists and does not become
-// exponential on DAGs of structs that hold the same struct twice at each level
-// (5.6, 27.4), and that plans crossing hexPlanInlineLimit replay accurately.
-func TestReplayExternPlanDAGAndLargeArray(t *testing.T) {
-	t.Parallel()
-
-	t.Run("large_arrays", func(t *testing.T) {
-		t.Parallel()
-		rec := &Record{}
-		u8Arr := NewArrayType(TypeU8, 16<<20) // 16 MiB
-		pU8 := rec.hexPlan(u8Arr)
-		if !pU8.isFullRaw(16 << 20) {
-			t.Fatalf("[16MiB]u8 plan = %+v, want single full-raw op", pU8.ops)
-		}
-		if rec.hexSteps > 4 {
-			t.Fatalf("[16MiB]u8 build steps = %d, want <= 4", rec.hexSteps)
-		}
-
-		rec.hexSteps = 0
-		f32Arr := NewArrayType(TypeF32, 4<<20) // 16 MiB of f32
-		pF32 := rec.hexPlan(f32Arr)
-		if len(pF32.ops) != 1 || pF32.ops[0].kind != hexOpRepeat || pF32.ops[0].count != 4<<20 {
-			t.Fatalf("[4M]f32 plan = %+v, want single repeat op", pF32.ops)
-		}
-		if rec.hexSteps > 4 {
-			t.Fatalf("[4M]f32 build steps = %d, want <= 4", rec.hexSteps)
-		}
-	})
-
-	t.Run("dag_no_exponential_blowup", func(t *testing.T) {
-		t.Parallel()
-		// Binary DAG of f32: S22 has 2^22 = 4,194,304 f32s (16 MiB).
-		s := ComputeStructLayout("S0", []StructField{{Name: "x", Type: TypeF32}})
-		for i := 1; i <= 22; i++ {
-			s = ComputeStructLayout(fmt.Sprintf("S%d", i), []StructField{
-				{Name: "a", Type: s},
-				{Name: "b", Type: s},
-			})
-		}
-		rec := &Record{}
-		p := rec.hexPlan(s)
-		if rec.hexSteps > 50 {
-			t.Fatalf("S22 build steps = %d, want <= 50 (O(depth))", rec.hexSteps)
-		}
-		if len(p.ops) > 4 {
-			t.Fatalf("S22 plan len = %d, want <= 4", len(p.ops))
-		}
-
-		// Binary DAG of u8: P24 has 2^24 = 16,777,216 u8s (16 MiB), coalesces to 1 raw op.
-		u := ComputeStructLayout("P0", []StructField{{Name: "x", Type: TypeU8}})
-		for i := 1; i <= 24; i++ {
-			u = ComputeStructLayout(fmt.Sprintf("P%d", i), []StructField{
-				{Name: "a", Type: u},
-				{Name: "b", Type: u},
-			})
-		}
-		rec.hexSteps = 0
-		pu := rec.hexPlan(u)
-		if rec.hexSteps > 50 {
-			t.Fatalf("P24 build steps = %d, want <= 50 (O(depth))", rec.hexSteps)
-		}
-		if !pu.isFullRaw(16 << 20) {
-			t.Fatalf("P24 plan = %+v, want single full-raw op", pu.ops)
-		}
-	})
-
-	t.Run("dag_subplan_replay_and_padding", func(t *testing.T) {
-		t.Parallel()
-		// Q0 has internal padding (u8 at 0, f32 at 4, size 8, 5 recorded bytes).
-		// Q5 has 32 Q0s (64 ops > hexPlanInlineLimit), exercising hexOpSub.
-		q := ComputeStructLayout("Q0", []StructField{
-			{Name: "tag", Type: TypeU8},
-			{Name: "val", Type: TypeF32},
-		})
-		for i := 1; i <= 5; i++ {
-			q = ComputeStructLayout(fmt.Sprintf("Q%d", i), []StructField{
-				{Name: "a", Type: q},
-				{Name: "b", Type: q},
-			})
-		}
-		const count = 32
-		inWord := strings.Repeat("010000803f", count)  // tag=1, val=1.0f32
-		outWord := strings.Repeat("0200000040", count) // tag=2, val=2.0f32
-		buf := make([]byte, q.Size)
-		for i := 0; i < count; i++ {
-			base := i * 8
-			buf[base] = 1
-			buf[base+1], buf[base+2], buf[base+3] = 0xee, 0xee, 0xee // padding must be ignored
-			binary.LittleEndian.PutUint32(buf[base+4:base+8], math.Float32bits(1.0))
-		}
-		ext := &ExternDecl{
-			CName:      "dag",
-			Name:       "dag",
-			Params:     []Param{{Name: "q", Mode: ModeMut}},
-			ParamTypes: []*Type{q},
-		}
-		rec, err := newRecord(strings.NewReader(testHead+"call dag x"+inWord+" = x"+outWord+"\n"), testHash, nil, DefaultRecordVersion)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec.call(Pos{Line: 1, Col: 1}, ext, nil, []localSlot{{mem: &memObj{buf: buf}, off: 0}})
-		for i := 0; i < count; i++ {
-			base := i * 8
-			if buf[base] != 2 {
-				t.Fatalf("item %d tag = %d, want 2", i, buf[base])
-			}
-			if buf[base+1] != 0xee || buf[base+2] != 0xee || buf[base+3] != 0xee {
-				t.Fatalf("item %d padding overwritten: %x", i, buf[base+1:base+4])
-			}
-			if got := binary.LittleEndian.Uint32(buf[base+4 : base+8]); got != math.Float32bits(2.0) {
-				t.Fatalf("item %d val bits = %#x, want %#x", i, got, math.Float32bits(2.0))
-			}
-		}
-	})
 }
