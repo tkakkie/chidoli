@@ -1056,12 +1056,27 @@ func TestFmtPairs(t *testing.T) {
 	}
 }
 
-// changedInCurrentVersion reports whether relPath is a test of an older version
-// that the current version has under the same path with another expected result.
-// A rule changed it, so an implementation of the current version cannot pass it.
-func changedInCurrentVersion(root, relPath string, hdr testHeader) (bool, error) {
-	if versionOf(relPath) == currentVersion() {
+// removedInV006 lists the programs of v0.0.5 that v0.0.6 has under no path,
+// since it accepts what they show as rejected: words that were only reserved,
+// and the modes of the parameters of external functions.
+var removedInV006 = map[string]bool{
+	"v0.0.5/02/reserved_import.chi":  true,
+	"v0.0.5/02/reserved_pub.chi":     true,
+	"v0.0.5/03/extern_param_mut.chi": true,
+	"v0.0.5/03/extern_param_ref.chi": true,
+}
+
+// superseded reports whether relPath is a test of an older version that
+// required does not name, and that a later rule changed: the current version
+// has it with another expected result, or not at all (removedInV006). An
+// implementation of the current version cannot pass it. While the list names
+// it, it still runs.
+func superseded(root, relPath string, hdr testHeader, required map[string]bool) (bool, error) {
+	if required[relPath] || versionOf(relPath) == currentVersion() {
 		return false, nil
+	}
+	if removedInV006[relPath] {
+		return true, nil
 	}
 	newer := filepath.Join(root, currentVersion(), filepath.FromSlash(versionRelativePath(relPath)))
 	raw, err := os.ReadFile(newer)
@@ -1079,20 +1094,31 @@ func changedInCurrentVersion(root, relPath string, hdr testHeader) (bool, error)
 		hdr.line != now.line || hdr.column != now.column || !slices.Equal(hdr.errors, now.errors), nil
 }
 
-func TestChangedInCurrentVersion(t *testing.T) {
+func TestSuperseded(t *testing.T) {
 	t.Parallel()
-	const older, rejected = "v0.0.5/03/x.chi", "// rule: 3.1\n// expect: compile-error E2001 line 7 column 15\n"
+	const (
+		older    = "v0.0.5/03/x.chi"
+		rule     = "// rule: 3.1\n"
+		rejected = rule + "// expect: compile-error E2001 line 7 column 15\n"
+		stop     = rule + "// expect: stop R0201 line 7 column 15\n"
+	)
 	for _, tc := range []struct {
-		name, relPath, newer string
-		want                 bool
+		name, relPath, old, newer string
+		listed, want              bool
 	}{
-		{"another code and place", older, "// rule: 3.1\n// expect: compile-error E4032 line 7 column 9\n", true},
-		{"another place", older, "// rule: 3.1\n// expect: compile-error E2001 line 7 column 9\n", true},
-		{"another kind", older, "// rule: 3.1\n// expect: run\n", true},
-		{"one more error", older, rejected + "// expect: compile-error E3001 line 8 column 1\n", true},
-		{"only the rules differ", older, "// rule: 3.2\n// expect: compile-error E2001 line 7 column 15\n", false},
-		{"not in the current version", older, "", false},
-		{"a test of the current version", currentVersion() + "/03/x.chi", rejected, false},
+		{"another code and place", older, rejected, rule + "// expect: compile-error E4032 line 7 column 9\n", false, true},
+		{"the same, still listed", older, rejected, rule + "// expect: compile-error E4032 line 7 column 9\n", true, false},
+		{"one more error", older, rejected, rejected + "// expect: compile-error E3001 line 8 column 1\n", false, true},
+		{"accepted now", older, rejected, rule + "// expect: run\n", false, true},
+		{"stop with another code", older, stop, rule + "// expect: stop R0202 line 7 column 15\n", false, true},
+		{"stop on another line", older, stop, rule + "// expect: stop R0201 line 8 column 15\n", false, true},
+		{"stop in another column", older, stop, rule + "// expect: stop R0201 line 7 column 16\n", false, true},
+		{"the same stop", older, stop, stop, false, false},
+		{"only the rules differ", older, rejected, "// rule: 3.2\n// expect: compile-error E2001 line 7 column 15\n", false, false},
+		{"not in the current version", older, rejected, "", false, false},
+		{"a test of the current version", currentVersion() + "/03/x.chi", rejected, stop, false, false},
+		{"removed", "v0.0.5/02/reserved_pub.chi", rejected, "", false, true},
+		{"removed, still listed", "v0.0.5/02/reserved_pub.chi", rejected, "", true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -1105,15 +1131,23 @@ func TestChangedInCurrentVersion(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			hdr, issues := parseTestHeader([]byte(rejected))
+			hdr, issues := parseTestHeader([]byte(tc.old))
 			if len(issues) > 0 {
 				t.Fatal(issues[0].msg)
 			}
-			got, err := changedInCurrentVersion(root, tc.relPath, hdr)
+			got, err := superseded(root, tc.relPath, hdr, map[string]bool{tc.relPath: tc.listed})
 			if err != nil || got != tc.want {
 				t.Fatalf("got %v, %v; want %v", got, err, tc.want)
 			}
 		})
+	}
+	for p := range removedInV006 {
+		if _, err := os.Stat(filepath.FromSlash(p)); err != nil {
+			t.Errorf("removedInV006: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(currentVersion(), filepath.FromSlash(versionRelativePath(p)))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("removedInV006 has %s, which %s has too", p, currentVersion())
+		}
 	}
 }
 
@@ -1168,15 +1202,13 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			if len(issues) > 0 {
 				t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 			}
-			// The list may still name it, while the compiler is behind the rule.
-			if !required[relPath] {
-				changed, err := changedInCurrentVersion(".", relPath, hdr)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if changed {
-					continue
-				}
+			old, err := superseded(".", relPath, hdr, required)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if old {
+				t.Run(relPath, func(t *testing.T) { t.Skipf("%s changed what this program gives", currentVersion()) })
+				continue
 			}
 			files, err := testModuleFiles(relPath)
 			if err != nil {
