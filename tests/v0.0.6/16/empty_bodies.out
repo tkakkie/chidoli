@@ -1,0 +1,9 @@
+fn empty1() {}
+
+fn empty2() {}
+
+fn main() {
+    if true {} else {}
+    for {}
+    arena frame(64) {}
+}

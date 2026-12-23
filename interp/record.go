@@ -20,7 +20,8 @@ const (
 	DefaultRecordVersion = "v0.0.6"
 	hashDigits           = 2 * sha256.Size
 
-	// maxName is the longest name in C (4.8, 18.4). No value is as long.
+	// maxName is the longest name in C (4.8, 18.4). No value but an x... word
+	// (27.4) is as long.
 	maxName = 255
 
 	// maxCallLine is more than the longest line that fits a call: "call", a

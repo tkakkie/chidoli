@@ -718,6 +718,7 @@ func TestRecordMemory(t *testing.T) {
 		"lines":      {head: testHead, piece: "call abs -3 = 3\n"},
 		"values":     {head: testHead + "call f", piece: " 0x3f800000"},
 		"xhex_lines": {head: testHead, piece: "call f = x" + strings.Repeat("00", 512) + "\n"},
+		"xhex_word":  {head: testHead + "call f = x", piece: "00"},
 		"part":       {head: testHead, piece: "x"},
 	} {
 		var first, most uint64
