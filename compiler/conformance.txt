@@ -1601,7 +1601,6 @@ v0.0.5/08/immut_let_compound_assign_uninit.chi
 v0.0.5/08/immut_let_element.chi
 v0.0.5/08/immut_let_with_init.chi
 v0.0.5/08/immut_loop_var.chi
-v0.0.5/08/immut_param.chi
 v0.0.5/08/immut_param_field.chi
 v0.0.5/08/init_and_right_operand.chi
 v0.0.5/08/init_arena_in_loop_break_uninit.chi
@@ -2413,7 +2412,6 @@ v0.0.5/21/soa_slice_escape_type_arg_e4020.chi
 v0.0.5/21/soa_slice_explicit_copy_e6003.chi
 v0.0.5/21/soa_slice_forwarding_valid.chi
 v0.0.5/21/soa_slice_no_init_e4022.chi
-v0.0.5/21/soa_types_and_contexts_valid.chi
 v0.0.5/21/soa_zero_len_valid.chi
 v0.0.5/22/cross_in_const_e7002.chi
 v0.0.5/22/cross_second_vec2_e4001.chi
