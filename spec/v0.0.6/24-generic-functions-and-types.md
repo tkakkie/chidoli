@@ -135,8 +135,9 @@ Limits are checked where they are settled:
   cost of the frame of a function (E4019; it is always checked for the uses alone).
 - The uses of a program are limited: for each use, the tokens of its declaration count, from `fn`, `struct` or `union` to its last `}`, so without a `pub`, and without `NL` as in 12.6; together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
   **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
-- A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of a column array type is
-  the first of all origins that give it and of all `soa` that name it without a type parameter, those in generic declarations too, whether these have uses or not. Several at one place are in the order in which they are written in full, compared by bytes.
+- A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
+  column array type, for both, is the first of these in the order of the program: every `soa` that names it without a type parameter, also in a generic declaration, whether that has uses or not; and the origin of every use that gives it by putting a type for a
+  type parameter in a column array type. Several at one place are in the order in which they are written in full, compared by bytes: `soa [4]level.Cell[i32]`, with the length and `T` written as a use is for the limit above.
 
 Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then the one whose origin comes first, at one origin E9001 before E4012 before E4019; then the column limit.
 

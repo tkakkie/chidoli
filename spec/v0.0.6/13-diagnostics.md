@@ -32,7 +32,7 @@ within a declaration one is chosen by phase and then as below:
 2. Lexical errors (section 2).
 3. Syntax errors: E2001–E2010, E5008 for the shape of a target or of what follows `move` (3.7, 3.14, 26.2), and
    the parsing limits of 12.6. E2008 and the E5008 for the shape of a
-   target or a `mut` argument need the whole expression or target they are about: one in
+   target, a `mut` argument or what follows `move` need the whole expression or target they are about: one in
    which a parsing limit is exceeded gives neither. So a statement
    `1 + - - … 1` with 257 `-` is E9001 at the 257th `-`, not E2008 at `1`.
 4. Declaration errors: every error outside function bodies, whatever its
