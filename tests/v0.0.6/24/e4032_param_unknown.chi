@@ -1,4 +1,4 @@
-// rule: 24.2, 13.3
+// rule: 24.2, 13.3, 17.2
 // expect: compile-error E4032 line 8 column 9
 struct Pair[A, B] {
     first: A
