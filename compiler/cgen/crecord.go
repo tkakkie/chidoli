@@ -27,7 +27,7 @@ type Recording struct {
 func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {
 	out := &g.declarations
 	t := g.program.Resolve(fn.Result)
-	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn, t), symbol)
+	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn, t, namesForFunction(fn.Name.Text, 0)), symbol)
 	for i, p := range fn.Params {
 		fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(g.program.Resolve(p.Type)), args[i])
 	}

@@ -36,6 +36,17 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		staticBytes: staticBytesPerToken * tree.TokenCount,
 	}
 	costs := make(map[string]int64)
+	type function struct {
+		fn   *ast.Function
+		body *check.Body
+	}
+	var functions []function
+	add := func(fn *ast.Function, body *check.Body) {
+		names := namesForFunction(fn.Name.Text, body.UseNumber())
+		costs[names.symbol] = body.FrameCost()
+		g.functionDecl(fn, body, names)
+		functions = append(functions, function{fn, body})
+	}
 	for _, decl := range tree.Decls {
 		switch n := decl.(type) {
 		case *ast.Extern:
@@ -46,11 +57,15 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		case *ast.Binding:
 			g.emitGlobal(n)
 		case *ast.Function:
-			costs[user(n.Name.Text)] = checked.Body(n).FrameCost()
-			g.functionDecl(n)
+			if len(n.TypeParams) == 0 {
+				add(n, checked.Body(n))
+			}
 		default:
 			panic("unexpected declaration")
 		}
+	}
+	for fn, body := range checked.FunctionUses() {
+		add(fn, body)
 	}
 	for t := range checked.GenericUses() {
 		g.cType(t)
@@ -99,46 +114,47 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	var body functionBuffer
 	var pass bodyState
 	buffered := bufio.NewWriter(&body)
-	for _, decl := range tree.Decls {
-		if fn, ok := decl.(*ast.Function); ok {
-			// Buffer one body to learn the peak number of live addresses
-			// and parameter structs. The storage declarations use the
-			// signature's source line, so ending their line leaves the
-			// same starting position for either body pass.
-			pass = g.functionBody(fn, buffered, pass, nil)
-			overflow := buffered.Flush() != nil
-			g.emitColumnHelpers(costs)
-			g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result)))
-			g.endLine()
-			if pass.peak.mut != 0 {
-				g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
-			}
-			if pass.peak.ref != 0 {
-				g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
-			}
-			for width, typ := range pass.vectorUpdates {
-				if typ != "" {
-					g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
-				}
-			}
-			for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
-				for _, slot := range pass.callSlots[callee].names {
-					g.emit(fn.Position(), "%s %s;", paramsType(callee), slot)
-				}
-			}
-			g.endLine()
-			if overflow || len(pass.matchExits) != 0 {
-				// Stream now that storage and the exits needed before match
-				// arms are known.
-				buffered.Reset(&body)
-				pass = g.functionBody(fn, g.code, pass, pass.matchExits)
-			} else {
-				g.code.Write(body.Bytes())
-			}
-			g.sourceLine = pass.sourceLine
-			g.tempBase = pass.next
-			body.Reset()
+	for _, function := range functions {
+		fn := function.fn
+		g.body = function.body
+		names := namesForFunction(fn.Name.Text, g.body.UseNumber())
+		// Buffer one body to learn the peak number of live addresses
+		// and parameter structs. The storage declarations use the
+		// signature's source line, so ending their line leaves the
+		// same starting position for either body pass.
+		pass = g.functionBody(fn, buffered, pass, nil)
+		overflow := buffered.Flush() != nil
+		g.emitColumnHelpers(costs)
+		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names))
+		g.endLine()
+		if pass.peak.mut != 0 {
+			g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
 		}
+		if pass.peak.ref != 0 {
+			g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
+		}
+		for width, typ := range pass.vectorUpdates {
+			if typ != "" {
+				g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
+			}
+		}
+		for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
+			for _, slot := range pass.callSlots[callee].names {
+				g.emit(fn.Position(), "%s %s;", callee, slot)
+			}
+		}
+		g.endLine()
+		if overflow || len(pass.matchExits) != 0 {
+			// Stream now that storage and the exits needed before match
+			// arms are known.
+			buffered.Reset(&body)
+			pass = g.functionBody(fn, g.code, pass, pass.matchExits)
+		} else {
+			g.code.Write(body.Bytes())
+		}
+		g.sourceLine = pass.sourceLine
+		g.tempBase = pass.next
+		body.Reset()
 	}
 	if err := g.code.Flush(); err != nil {
 		return costs, err
@@ -768,8 +784,15 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 	}
 }
 
-func paramsType(name string) string { return "chd_params_" + name }
-func costName(name string) string   { return "chd_cost_" + name }
+type functionNames struct{ symbol, params, cost string }
+
+func namesForFunction(name string, use int) functionNames {
+	if use == 0 {
+		return functionNames{user(name), "chd_params_" + name, "chd_cost_" + name}
+	}
+	symbol := fmt.Sprintf("chdg_%d_%s", use, user(name))
+	return functionNames{symbol, "chd_gen_params_" + symbol, "chd_gen_cost_" + symbol}
+}
 
 func pointerParam(mode lexer.Kind, t check.Type) bool {
 	// exhaustiveness: omit parameterKind
@@ -817,33 +840,33 @@ func StackRetryDefinition(line string) (string, string) {
 	return head[strings.LastIndexByte(head, ' ')+1:], line
 }
 
-func (g *generator) signature(fn *ast.Function, result check.Type) string {
+func (g *generator) signature(fn *ast.Function, result check.Type, names functionNames) string {
 	params := "void"
 	if len(fn.Params) != 0 {
-		params = "const " + paramsType(fn.Name.Text) + " *chd_args"
+		params = "const " + names.params + " *chd_args"
 	}
-	return fmt.Sprintf(noinlinePrefix+"%s %s(%s)", g.cType(result), user(fn.Name.Text), params)
+	return fmt.Sprintf(noinlinePrefix+"%s %s(%s)", g.cType(result), names.symbol, params)
 }
 
-func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type) {
+func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type, name string) {
 	if len(fn.Params) != 0 {
 		fmt.Fprintln(&g.declarations, "typedef struct {")
 		for _, p := range fn.Params {
 			fmt.Fprintf(&g.declarations, "%s %s;\n", g.paramType(p.Mode.Kind, resolve(p.Type)), user(p.Name.Text))
 		}
-		fmt.Fprintf(&g.declarations, "} %s;\n", paramsType(fn.Name.Text))
+		fmt.Fprintf(&g.declarations, "} %s;\n", name)
 	}
 }
 
-func (g *generator) functionDecl(fn *ast.Function) {
-	body := g.program.Body(fn)
-	g.parameterStruct(fn, body.Resolve)
-	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", costName(fn.Name.Text), body.FrameCost(), g.signature(fn, body.Resolve(fn.Result)))
+func (g *generator) functionDecl(fn *ast.Function, body *check.Body, names functionNames) {
+	g.parameterStruct(fn, body.Resolve, names.params)
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", names.cost, body.FrameCost(), g.signature(fn, body.Resolve(fn.Result), names))
 }
 
 func (g *generator) externalDecl(e *ast.Extern) {
 	fn := e.Head()
-	g.parameterStruct(fn, g.program.Resolve)
+	names := namesForFunction(fn.Name.Text, 0)
+	g.parameterStruct(fn, g.program.Resolve, names.params)
 	types, args := []string{}, []string{}
 	for _, p := range fn.Params {
 		types = append(types, g.cType(g.program.Resolve(p.Type)))
@@ -868,7 +891,7 @@ func (g *generator) externalDecl(e *ast.Extern) {
 	if fn.Result != nil {
 		ret = "return "
 	}
-	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn, resultType), ret, symbol, strings.Join(args, ", "))
+	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn, resultType, names), ret, symbol, strings.Join(args, ", "))
 }
 
 // Keep generated C within a fixed memory budget even for a single huge
@@ -893,7 +916,6 @@ type parameterSlots struct {
 // The next pass reuses the parameter and call-slot maps and the block and
 // match stacks from prev. A second pass also takes the first pass's match exits.
 func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[*ast.Match]matchExit) bodyState {
-	g.body = g.program.Body(fn)
 	program := g.bodyState
 	clear(prev.paramAccess)
 	clear(prev.callSlots)

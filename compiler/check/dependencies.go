@@ -153,7 +153,7 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 			case ast.OptionName, ast.ResultName:
 			default:
 				d := c.names[n.Name.Text]
-				if g := c.generics[d]; g != nil && len(g.params) == len(n.Args) && element != nil {
+				if g := c.generics[d]; g != nil && g.fn == nil && len(g.params) == len(n.Args) && element != nil {
 					element(d)
 				}
 				element = viewElement
