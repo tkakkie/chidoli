@@ -177,7 +177,8 @@ statement (7.9) and is passed on as `mut`.
 | --- | --- |
 | Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; `V` in `Map[K, V]` (for `K` see 25.1); result of a function; global constant; parameter without a mode | Value types |
 | Struct field | Value types and pools |
-| After `distinct`; parameter or result of an external function | Primitive types |
+| After `distinct` | Primitive types |
+| Parameter or result of an external function | See 27.1 |
 | `let` or `var` in a function | Value types, view types and managed types |
 | Parameter with `ref` | Value types, view types and managed types |
 | Parameter with `mut` | Value types, slices, lists, maps, `Arena` and managed types |

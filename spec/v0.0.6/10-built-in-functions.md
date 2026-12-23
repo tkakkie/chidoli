@@ -212,6 +212,7 @@ The declaration stands for a C function with these types, in the order of the pa
 | `f32`, `f64` | `float`, `double` |
 | `bool` | `bool` (`_Bool`) |
 | No result type | `void` |
+| Parameters with a mode, resources | See 27.2 |
 
 Every external function that the program declares, called or not, must be found by the linker, in a file of `--link` (12.8) or in what it links into every program, the
 C library and its mathematical functions included; otherwise the build fails with exit code 2 (12.3).
@@ -221,11 +222,11 @@ With `--replay` none is called or looked for: a call gives what was recorded (se
 **The guarantees of this specification end at an external function.** The compiler cannot check C
 code, so for a run without `--replay` they hold only as long as:
 
-- every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with exactly the types above, and not with a variable
+- every external function that it declares, called or not, is a function defined in C, in a file of `--link` or in the C library, with exactly the types above and of 27.2, and not with a variable
   number of arguments;
 - the C code has no undefined behavior, and needs at most 7 MiB of the stack during a call, of the 8 MiB that 14.7 leaves;
 - a call either returns to its caller or ends the process; the exit code is then the one that the C code chose;
-- the C code changes what the program does in no other way than by the results of these calls and by ending the process during one. It leaves
+- the C code changes what the program does in no other way than by the results of these calls, by what 27.3 allows and by ending the process during one. It leaves
   alone all else that the program depends on: its memory, the floating-point environment
   (rounding, subnormal values) and the locale of its thread, the handling of the signals it uses (12.4, 14.7), what the file
   descriptors 1 and 2 refer to, its exit code when no call ends the process, and the functions of the C library, which it does not replace.
@@ -250,7 +251,7 @@ fn main() {
 
 Rejected, in that `main`: `absolute(-3)` as a statement (E4017), `print(absolute(1.0))` (E4001),
 `print(absolute())` (E4007), `print(absolute(mut x))` with `var x: i32 = 1` (E4021). Rejected:
-`let size = absolute(-3)` at top level (E7002), and `extern "show" fn show(text: ref str)` (E2010) and
+`let size = absolute(-3)` at top level (E7002), and
 `extern "show" fn show(text: str)` (E4020).
 
 **10.10** Pools. `alloc_pool(mut a, n)` evaluates its arguments and then, in

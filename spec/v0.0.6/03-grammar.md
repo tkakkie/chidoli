@@ -28,7 +28,7 @@ resource_decl = "resource" ident ;         (* section 26 *)
 extern_decl  = "extern" string_lit "fn" ident
                "(" [ extern_param { "," extern_param } [ "," ] ] ")"
                [ "->" type ] ;
-extern_param = ident ":" type ;
+extern_param = param ;                     (* types: 27.1 *)
 
 qual         = ident "." ;                 (* 3.23 *)
 type         = [ qual ] ident [ type_args ] | array_type | slice_type | soa_type | list_type
@@ -474,8 +474,8 @@ Rejected: `let n = find(a)?[0]` (E2001 at the `[`), `let n = find(a)?.count`
 (E2001 at the `a`, 3.10 case 3).
 
 **3.21** An external function is declared outside functions by `extern`, its
-name in C as a string literal, and the head of a function without a body. Its
-parameters have no mode, so `ref` or `mut` there is E2010.
+name in C as a string literal, and the head of a function without a body. Which
+modes and types its parameters may have is in 27.1.
 
 Accepted: `extern "InitWindow" fn init_window(width: i32, height: i32)`.
 Rejected: `extern fn init_window()` (E2001 at `fn`), and a `{` after the head

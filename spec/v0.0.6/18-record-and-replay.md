@@ -4,6 +4,7 @@
 outside: the results of `clock_ns()` (10.4) and of external functions (10.9). `chidoli run game.chi --replay bug.rec` runs the program
 with these values and calls no external function.
 
+- A byte below 0x20 in the path of `--record` or `--replay` is a usage error (27.4).
 - `--record` and `--replay` together, and `--replay` with `--virtual-clock`, are usage errors (12.3).
 - The file of `--record` is not the same file (12.2) as the source, a file of `--link`, or what standard output or standard error goes to, and its path is none that 12.9 refuses; otherwise
   that is a usage error.
@@ -32,6 +33,7 @@ with its name in C (4.8), its arguments in order, if it has any, `=` and its res
 | --- | --- |
 | Integers | Decimal, from -2^63 to 2^64 - 1, with `-` for negative values; no other sign, no `0` before another digit and no `-0` |
 | `bool` | `true` or `false` |
+| Pointers and resources | See 27.4 |
 | `f32`, `f64` | `nan` for every NaN; otherwise the bits of the value, the sign first, as `0x` and 8 or 16 lower-case hexadecimal digits |
 
 **18.3** When it is written. The first two lines are in the file before `main` starts. Of a `call` line, everything up to and with the `=` is in the file before the function is

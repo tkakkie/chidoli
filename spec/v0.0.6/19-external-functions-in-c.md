@@ -3,7 +3,7 @@
 This section continues section 14 and is as binding.
 
 **19.1** Declarations. For an external function with the name `f` in C (4.8), the C declares a function `chdx_f` with the types of
-10.9 (`void` for no parameters and for no result) and gives it the symbol of `f` with an `__asm__` label:
+10.9 and 27.2 (`void` for no parameters and for no result) and gives it the symbol of `f` with an `__asm__` label:
 
 ```text
 extern int32_t chdx_abs(int32_t) __asm__(<symbol of abs>);
