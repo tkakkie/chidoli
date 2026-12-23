@@ -224,7 +224,7 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 		return invalid()
 	}
 	if !c.constantContext() {
-		c.bodyInfo.expressions[node.ExprID()].number = bits
+		c.body.expression(node).number = bits
 		return expression{typ: t}
 	}
 	if base.kind == floatKind {

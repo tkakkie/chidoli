@@ -26,13 +26,13 @@ type Recording struct {
 // 255-byte symbol fit. Replay formats exactly the same prefix.
 func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {
 	out := &g.declarations
-	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn), symbol)
+	t := g.program.Resolve(fn.Result)
+	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn, t), symbol)
 	for i, p := range fn.Params {
 		fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(g.program.Resolve(p.Type)), args[i])
 	}
 	fmt.Fprintln(out, `    chd_add(" =");
     chd_part();`)
-	t := g.program.Resolve(fn.Result)
 	if g.Replay {
 		if t == (check.Type{}) {
 			fmt.Fprintln(out, "    if (chd_next() != '\\n') chd_bad_call();")

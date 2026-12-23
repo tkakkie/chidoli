@@ -58,7 +58,17 @@ func nonCanonicalEntryExists(path string) bool {
 
 const maxIdentLimit = 255 // 12.6 identifier length limit
 
-var e9001GlobalLetRe = regexp.MustCompile(`^let ([A-Za-z_]\w*)`)
+// fmtExtraModuleErrors lists phase 1-3 errors in non-main modules of
+// multi-module tests that `build` does not report because an earlier module
+// already has a phase 1-3 error (23.3), but `chidoli fmt` on that file alone
+// does (15.5, 23.14). Keys are file paths relative to the version directory
+// (e.g. "23/foo/b.chi").
+var fmtExtraModuleErrors = map[string]expectedError{}
+
+var (
+	e9001GlobalLetRe = regexp.MustCompile(`^(?:pub )?let ([A-Za-z_]\w*)`)
+	e9001ImportRe    = regexp.MustCompile(`^import ([A-Za-z_]\w*)`)
+)
 
 func anchorLine(src []byte, line, col int) (string, error) {
 	if line < 1 || col < 1 {
@@ -175,35 +185,483 @@ func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if col != 5 {
+	wantCol := 5
+	if strings.HasPrefix(text, "pub ") {
+		wantCol = 9
+	}
+	if col != wantCol {
 		return false, nil
 	}
 	m := e9001GlobalLetRe.FindStringSubmatch(text)
 	return m != nil && len(m[1]) <= maxIdentLimit, nil
 }
 
-func isPhase1To3Error(src []byte, hdr testHeader) (bool, error) {
-	if hdr.kind != expectCompileError {
+// isPhase3ModuleLimitE9001 reports whether the E9001 error at 1-based (line, col)
+// in src is the 1,024-module limit of 23.3, which fmt does not check (23.14):
+// an import declaration anchored at its module name, within the identifier limit.
+func isPhase3ModuleLimitE9001(src []byte, line, col int) (bool, error) {
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	if col != 8 {
 		return false, nil
 	}
-	switch {
-	case strings.HasPrefix(hdr.code, "E1"), strings.HasPrefix(hdr.code, "E2"):
-		return true, nil
-	case hdr.code == "E5008":
-		isPhase5, err := isPhase5E5008(src, hdr.line, hdr.column)
-		if err != nil {
-			return false, err
+	m := e9001ImportRe.FindStringSubmatch(text)
+	return m != nil && len(m[1]) <= maxIdentLimit, nil
+}
+
+// isPhase7ColumnLimitE9001 reports whether the E9001 error at 1-based (line, col)
+// in src is the phase 7 column limit of 12.6, anchored at the word "soa".
+func isPhase7ColumnLimitE9001(src []byte, line, col int) (bool, error) {
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	rest := text[col-1:]
+	if !strings.HasPrefix(rest, "soa") {
+		return false, nil
+	}
+	return len(rest) == 3 || !isWordByte(rest[3]), nil
+}
+
+// countLexTokens counts the tokens in src according to 12.6 (excluding NL and
+// EOF, and skipping E1001 bytes/characters other than '_').
+func countLexTokens(src []byte) int {
+	n := len(src)
+	count := 0
+	for i := 0; i < n; {
+		b := src[i]
+		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+			i++
+			continue
 		}
-		return !isPhase5, nil
-	case hdr.code == "E9001":
-		isGlobalConst, err := isPhase4GlobalConstE9001(src, hdr.line, hdr.column)
-		if err != nil {
-			return false, err
+		if b == '/' && i+1 < n && src[i+1] == '/' {
+			for i < n && src[i] != '\n' {
+				i++
+			}
+			continue
 		}
-		return !isGlobalConst, nil
+		if b == '"' {
+			count++
+			i++
+			for i < n && src[i] != '\n' {
+				if src[i] == '\\' && i+1 < n && src[i+1] != '\n' {
+					i += 2
+					continue
+				}
+				if src[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if (b >= '0' && b <= '9') || (b == '.' && i+1 < n && src[i+1] >= '0' && src[i+1] <= '9') {
+			count++
+			isHex := b == '0' && i+1 < n && src[i+1] == 'x'
+			i++
+			for i < n {
+				c := src[i]
+				if isWordByte(c) {
+					i++
+					continue
+				}
+				if c == '.' {
+					if i+1 < n && src[i+1] == '.' {
+						break
+					}
+					i++
+					continue
+				}
+				if (c == '+' || c == '-') && !isHex && (src[i-1] == 'e' || src[i-1] == 'E') {
+					i++
+					continue
+				}
+				break
+			}
+			continue
+		}
+		if isWordByte(b) {
+			count++
+			for i < n && isWordByte(src[i]) {
+				i++
+			}
+			continue
+		}
+		if i+2 < n {
+			s3 := string(src[i : i+3])
+			// 2.9 operators plus 2.10 error sequence "..=" (12.6 counts each as one token).
+			if s3 == "<<=" || s3 == ">>=" || s3 == "..=" {
+				count++
+				i += 3
+				continue
+			}
+		}
+		if i+1 < n {
+			s2 := string(src[i : i+2])
+			switch s2 {
+			case "==", "!=", "<=", ">=", "<<", ">>", "->", "..",
+				"+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+				// 2.10 error sequences and 2.2 "/*" (12.6 counts each as one token).
+				"&&", "||", "++", "--", ":=", "?.", "??", "/*":
+				count++
+				i += 2
+				continue
+			}
+		}
+		switch b {
+		case '+', '-', '*', '/', '%', '&', '|', '^', '~', '<', '>', '=',
+			'(', ')', '[', ']', '{', '}', ',', ':', '.', '?',
+			// 2.10 error characters and 2.11 ";" (12.6 counts each as one token).
+			'!', ';', '\'', '@', '#', '$', '\\', '`':
+			count++
+		}
+		i++
+	}
+	return count
+}
+
+// hasGenericDecl reports whether src contains a top-level generic fn, struct,
+// or union declaration named name (24.1).
+func hasGenericDecl(src []byte, name string) bool {
+	prefix := name + "["
+	for _, line := range strings.Split(string(src), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		s := strings.TrimPrefix(line, "pub ")
+		for _, kw := range []string{"fn ", "struct ", "union "} {
+			if rest, ok := strings.CutPrefix(s, kw); ok && strings.HasPrefix(rest, prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isArrayElementLimitAnchor reports whether 1-based (line, col) in src is at
+// an element beyond the 65,536-element array literal limit of 12.6 (phase 3):
+// directly inside an open '[' that already has at least limitArrayElements
+// top-level commas before the anchor.
+func isArrayElementLimitAnchor(src []byte, line, col int) bool {
+	target := 0
+	for curLine := 1; curLine < line && target < len(src); target++ {
+		if src[target] == '\n' {
+			curLine++
+		}
+	}
+	target += col - 1
+	if target > len(src) {
+		target = len(src)
+	}
+	type frame struct {
+		kind   byte
+		commas int
+	}
+	var stack []frame
+	for i := 0; i < target; {
+		b := src[i]
+		if b == '/' && i+1 < len(src) && src[i+1] == '/' {
+			for i < target && src[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if b == '"' {
+			i++
+			for i < target && src[i] != '\n' {
+				if src[i] == '\\' && i+1 < target && src[i+1] != '\n' {
+					i += 2
+					continue
+				}
+				if src[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		switch b {
+		case '(', '[', '{':
+			stack = append(stack, frame{kind: b})
+		case ')', ']', '}':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		case ',':
+			if len(stack) > 0 && stack[len(stack)-1].kind == '[' {
+				stack[len(stack)-1].commas++
+			}
+		}
+		i++
+	}
+	return len(stack) > 0 && stack[len(stack)-1].kind == '[' && stack[len(stack)-1].commas >= limitArrayElements
+}
+
+// isPhase7GenericUseE9001 reports whether the E9001 error at 1-based (line, col)
+// in src is a phase 7 limit of 24.6 (use tokens, use name bytes, or column
+// limit via a generic use), whose anchor is the origin naming a generic
+// declaration in a call, type, struct literal, or case_value.
+func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (bool, error) {
+	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
+		return false, nil
+	}
+	text, err := anchorLine(src, line, col)
+	if err != nil {
+		return false, err
+	}
+	if isArrayElementLimitAnchor(src, line, col) {
+		return false, nil
+	}
+	s := text[col-1:]
+	if len(s) == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
+		return false, nil
+	}
+	end := 1
+	for end < len(s) && isWordByte(s[end]) {
+		end++
+	}
+	ident := s[:end]
+	if len(ident) > maxIdentLimit || end >= len(s) {
+		return false, nil
+	}
+	switch s[end] {
+	case '(', '[', '{', '.':
 	default:
 		return false, nil
 	}
+	before := text[:col-1]
+	if strings.HasSuffix(before, "fn ") || strings.HasSuffix(before, "struct ") || strings.HasSuffix(before, "union ") {
+		return false, nil
+	}
+	if m := modPrefixRe.FindStringSubmatch(before); m != nil {
+		if testRelPath == "" {
+			return false, nil
+		}
+		modPath := filepath.Join(filepath.Dir(filepath.FromSlash(testRelPath)), m[1]+".chi")
+		modSrc, err := os.ReadFile(modPath)
+		if err != nil {
+			return false, nil
+		}
+		return hasGenericDecl(modSrc, ident), nil
+	}
+	return hasGenericDecl(src, ident), nil
+}
+
+// isMultiModuleTotalLimitE9001 reports whether an E9001 on fileName in a
+// multi-module test is a 23.3 program-total bytes or tokens limit that this
+// file alone does not exceed (so fmt on this file alone does not report it).
+func isMultiModuleTotalLimitE9001(testRelPath, fileName string, fileRaw []byte) (bool, error) {
+	mainRaw := fileRaw
+	if fileName != "main.chi" {
+		var err error
+		mainRaw, err = os.ReadFile(filepath.FromSlash(testRelPath))
+		if err != nil {
+			return false, err
+		}
+	}
+	modules, err := loadProgramModules(testRelPath, mainRaw)
+	if err != nil {
+		return false, err
+	}
+	totalBytes := 0
+	found := false
+	for _, m := range modules {
+		totalBytes += len(m.src)
+		if m.file == fileName {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false, nil
+	}
+	if totalBytes > limitFileSize {
+		return len(fileRaw) <= limitFileSize, nil
+	}
+	totalTokens := 0
+	for _, m := range modules {
+		totalTokens += countLexTokens(m.src)
+		if m.file == fileName {
+			break
+		}
+	}
+	if totalTokens > limitTokens {
+		return countLexTokens(fileRaw) <= limitTokens, nil
+	}
+	return false, nil
+}
+
+func classifyPhase1To3Error(src []byte, testRelPath, fileName string, isMulti bool, want expectedError) (expectedError, bool, error) {
+	switch {
+	case strings.HasPrefix(want.code, "E1"), strings.HasPrefix(want.code, "E2"):
+		return want, true, nil
+	case want.code == "E5008":
+		isPhase5, err := isPhase5E5008(src, want.line, want.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		return want, !isPhase5, nil
+	case want.code == "E9001":
+		isGlobalConst, err := isPhase4GlobalConstE9001(src, want.line, want.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		if isGlobalConst {
+			return expectedError{}, false, nil
+		}
+		isModLimit, err := isPhase3ModuleLimitE9001(src, want.line, want.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		if isModLimit {
+			return expectedError{}, false, nil
+		}
+		isColLimit, err := isPhase7ColumnLimitE9001(src, want.line, want.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		if isColLimit {
+			return expectedError{}, false, nil
+		}
+		isGenUse, err := isPhase7GenericUseE9001(src, testRelPath, want.line, want.column)
+		if err != nil {
+			return expectedError{}, false, err
+		}
+		if isGenUse {
+			return expectedError{}, false, nil
+		}
+		if isMulti && testRelPath != "" {
+			isTotalLimit, err := isMultiModuleTotalLimitE9001(testRelPath, fileName, src)
+			if err != nil {
+				return expectedError{}, false, err
+			}
+			if isTotalLimit {
+				return expectedError{}, false, nil
+			}
+		}
+		return want, true, nil
+	default:
+		return expectedError{}, false, nil
+	}
+}
+
+func isPhase1To3Error(src []byte, hdr testHeader) (bool, error) {
+	_, ok, err := isPhase1To3ErrorForFile(src, "", false, hdr)
+	return ok, err
+}
+
+// isPhase1To3ErrorForFile reports whether the file fileRelPath (with source src)
+// has an expected phase 1-3 error on its own when formatted by `chidoli fmt`
+// (15.5, 15.7, 23.14). Neither an error in another module nor a 23.3 limit
+// across modules is expected.
+func isPhase1To3ErrorForFile(src []byte, fileRelPath string, isMulti bool, hdr testHeader) (expectedError, bool, error) {
+	return isPhase1To3ErrorForFileWithExtra(src, "", fileRelPath, isMulti, hdr, fmtExtraModuleErrors)
+}
+
+func isPhase1To3ErrorForFileWithExtra(src []byte, testRelPath, fileRelPath string, isMulti bool, hdr testHeader, extra map[string]expectedError) (expectedError, bool, error) {
+	fileName := filepath.Base(filepath.FromSlash(fileRelPath))
+	if fileRelPath == "" {
+		fileName = ""
+	}
+	if hdr.kind == expectCompileError {
+		first := expectedError{file: hdr.file, code: hdr.code, line: hdr.line, column: hdr.column}
+		if len(hdr.errors) > 0 {
+			first = hdr.errors[0]
+		}
+		matchesFile := true
+		if isMulti {
+			if fileName == "main.chi" {
+				matchesFile = first.file == ""
+			} else if first.file != fileName {
+				matchesFile = false
+			}
+		}
+		if matchesFile {
+			return classifyPhase1To3Error(src, testRelPath, fileName, isMulti, first)
+		}
+	}
+	if isMulti && len(extra) > 0 && fileRelPath != "" {
+		if ent, ok := extra[versionRelPath(fileRelPath)]; ok {
+			if fileName != "main.chi" {
+				ent.file = fileName
+			} else {
+				ent.file = ""
+			}
+			return classifyPhase1To3Error(src, testRelPath, fileName, false, ent)
+		}
+	}
+	return expectedError{}, false, nil
+}
+
+// validateFmtExtraModuleErrors checks that every entry in table names a file of
+// a test in allTests, is a valid phase 1-3 error on that file, and is not
+// already named by the test header for that file.
+func validateFmtExtraModuleErrors(table map[string]expectedError, allTests []string) error {
+	if len(table) == 0 {
+		return nil
+	}
+	type fileOwner struct {
+		testRelPath string
+		fileRelPath string
+	}
+	owners := make(map[string]fileOwner)
+	for _, testPath := range allTests {
+		files, err := testModuleFiles(testPath)
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			owners[versionRelPath(f)] = fileOwner{testRelPath: testPath, fileRelPath: f}
+		}
+	}
+	for key, ent := range table {
+		owner, ok := owners[key]
+		if !ok {
+			return fmt.Errorf("fmtExtraModuleErrors entry %q does not name any file of a test", key)
+		}
+		if !isMultiModuleTest(owner.testRelPath) {
+			return fmt.Errorf("fmtExtraModuleErrors entry %q is for a single-file test", key)
+		}
+		if ent.code == "" || ent.line < 1 || ent.column < 1 {
+			return fmt.Errorf("fmtExtraModuleErrors entry %q has invalid error %+v", key, ent)
+		}
+		mainRaw, err := os.ReadFile(filepath.FromSlash(owner.testRelPath))
+		if err != nil {
+			return err
+		}
+		hdr, issues := parseTestHeader(mainRaw)
+		if len(issues) > 0 {
+			return fmt.Errorf("%s:%d: %s", owner.testRelPath, issues[0].line, issues[0].msg)
+		}
+		fileName := filepath.Base(filepath.FromSlash(owner.fileRelPath))
+		wantFile := fileName
+		if fileName == "main.chi" {
+			wantFile = ""
+		}
+		for _, er := range hdr.errors {
+			if er.file == wantFile && er.code == ent.code && er.line == ent.line && er.column == ent.column {
+				return fmt.Errorf("fmtExtraModuleErrors entry %q duplicates an error already named in the header of %s", key, owner.testRelPath)
+			}
+		}
+		fileRaw, err := os.ReadFile(filepath.FromSlash(owner.fileRelPath))
+		if err != nil {
+			return err
+		}
+		if _, already, err := isPhase1To3ErrorForFileWithExtra(fileRaw, owner.testRelPath, owner.fileRelPath, isMultiModuleTest(owner.testRelPath), hdr, nil); err != nil {
+			return err
+		} else if already {
+			return fmt.Errorf("fmtExtraModuleErrors entry %q: header of %s already names a phase 1-3 error for this file", key, owner.testRelPath)
+		}
+		ent.file = wantFile
+		if _, ok, err := classifyPhase1To3Error(fileRaw, owner.testRelPath, fileName, false, ent); err != nil {
+			return fmt.Errorf("fmtExtraModuleErrors entry %q: %w", key, err)
+		} else if !ok {
+			return fmt.Errorf("fmtExtraModuleErrors entry %q (%s at %d:%d) is not a phase 1-3 error for fmt", key, ent.code, ent.line, ent.column)
+		}
+	}
+	return nil
 }
 
 // setupListedTest builds the compiler for the tests behind a special line of its
@@ -613,7 +1071,13 @@ func TestFmtConformanceCorpus(t *testing.T) {
 		}
 		testSet := make(map[string]bool, len(allVersionTests))
 		for _, p := range allVersionTests {
-			testSet[versionRelativePath(p)] = true
+			files, err := testModuleFiles(p)
+			if err != nil {
+				t.Fatalf("listing module files of %s: %v", p, err)
+			}
+			for _, f := range files {
+				testSet[versionRelativePath(f)] = true
+			}
 		}
 
 		nonCanonical := make(map[string]int, len(nonCanonicalConformanceTests))
@@ -642,47 +1106,109 @@ func TestFmtConformanceCorpus(t *testing.T) {
 			if len(issues) > 0 {
 				t.Fatalf("%s:%d: %s", relPath, issues[0].line, issues[0].msg)
 			}
+			files, err := testModuleFiles(relPath)
+			if err != nil {
+				t.Fatalf("listing module files of %s: %v", relPath, err)
+			}
 
-			t.Run(relPath, func(t *testing.T) {
-				t.Parallel()
-				baseName := filepath.Base(relPath)
-
-				phase1To3, err := isPhase1To3Error(raw, hdr)
-				if err != nil {
-					t.Fatalf("%s: %v", relPath, err)
-				}
-				if phase1To3 {
-					for _, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
-						dir := t.TempDir()
-						p := filepath.Join(dir, baseName)
-						if err := os.WriteFile(p, raw, 0o644); err != nil {
-							t.Fatalf("writing %s: %v", p, err)
-						}
-						res := runner.execCmd(dir, runner.bin, args...)
-						failListed(t, listed, checkFmtCompileError(runner, res, strings.Join(args, " "), baseName, relPath, hdr))
-						got, err := os.ReadFile(p)
-						if err != nil || !bytes.Equal(got, raw) {
-							t.Fatalf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
-						}
+			for _, fileRelPath := range files {
+				fileRelPath := fileRelPath
+				fileRaw := raw
+				if fileRelPath != relPath {
+					fileRaw, err = os.ReadFile(fileRelPath)
+					if err != nil {
+						t.Fatalf("reading %s: %v", fileRelPath, err)
 					}
-					return
 				}
-
-				dir := t.TempDir()
-				p := filepath.Join(dir, baseName)
-				if err := os.WriteFile(p, raw, 0o644); err != nil {
-					t.Fatalf("writing %s: %v", p, err)
-				}
-				res := runner.execCmd(dir, runner.bin, "fmt", "--check", baseName)
-				if line, bad := nonCanonical[versionRelativePath(relPath)]; bad {
-					failListed(t, listed, runner.checkExecOK(res, 1, "fmt --check", nil))
-					failListed(t, listed, checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, line)))
-				} else {
-					failListed(t, listed, checkCleanSuccess(runner, res, "fmt --check"))
-				}
-			})
+				t.Run(fileRelPath, func(t *testing.T) {
+					t.Parallel()
+					failListed(t, listed, runFmtCorpusFile(runner, t.TempDir(), relPath, fileRelPath, fileRaw, hdr, nonCanonical[versionRelativePath(fileRelPath)]))
+				})
+			}
 		}
 	}
+}
+
+func TestFmtExtraModuleErrorsValid(t *testing.T) {
+	t.Parallel()
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatalf("discovering tests: %v", err)
+	}
+	if err := validateFmtExtraModuleErrors(fmtExtraModuleErrors, allTests); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// runFmtCorpusFile runs `chidoli fmt` / `chidoli fmt --check` on one file of a
+// conformance test by itself (15.5, 15.7, 23.14), without copying any other
+// module into the working directory.
+func runFmtCorpusFile(runner testRunner, workDir, testRelPath, fileRelPath string, fileRaw []byte, hdr testHeader, nonCanonicalLine int) error {
+	return runFmtCorpusFileWithExtra(runner, workDir, testRelPath, fileRelPath, fileRaw, hdr, nonCanonicalLine, fmtExtraModuleErrors)
+}
+
+func runFmtCorpusFileWithExtra(runner testRunner, workDir, testRelPath, fileRelPath string, fileRaw []byte, hdr testHeader, nonCanonicalLine int, extra map[string]expectedError) error {
+	return runFmtCorpusFileWithExtraAndHelp(runner, workDir, testRelPath, fileRelPath, fileRaw, hdr, nonCanonicalLine, extra, helpDueEntries, helpNotDueEntries)
+}
+
+func runFmtCorpusFileWithExtraAndHelp(runner testRunner, workDir, testRelPath, fileRelPath string, fileRaw []byte, hdr testHeader, nonCanonicalLine int, extra map[string]expectedError, due, notDue map[string]bool) error {
+	baseName := filepath.Base(fileRelPath)
+	isMulti := isMultiModuleTest(testRelPath)
+	wantErr, phase1To3, err := isPhase1To3ErrorForFileWithExtra(fileRaw, testRelPath, fileRelPath, isMulti, hdr, nil)
+	if err != nil {
+		return fmt.Errorf("%s: %w", fileRelPath, err)
+	}
+	fromExtra := false
+	if !phase1To3 && len(extra) > 0 {
+		wantErr, phase1To3, err = isPhase1To3ErrorForFileWithExtra(fileRaw, testRelPath, fileRelPath, isMulti, hdr, extra)
+		if err != nil {
+			return fmt.Errorf("%s: %w", fileRelPath, err)
+		}
+		fromExtra = phase1To3
+	}
+	if phase1To3 {
+		fileHdr := testHeader{
+			kind:   expectCompileError,
+			file:   wantErr.file,
+			code:   wantErr.code,
+			line:   wantErr.line,
+			column: wantErr.column,
+			errors: []expectedError{wantErr},
+		}
+		exactHelpKey := fromExtra || len(hdr.errors) > 1
+		for idx, args := range [][]string{{"fmt", baseName}, {"fmt", "--check", baseName}} {
+			dir := filepath.Join(workDir, fmt.Sprintf("run_%d", idx))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+			p := filepath.Join(dir, baseName)
+			if err := os.WriteFile(p, fileRaw, 0o644); err != nil {
+				return fmt.Errorf("writing %s: %w", p, err)
+			}
+			res := runner.execCmd(dir, runner.bin, args...)
+			if err := checkFmtCompileErrorWithHelp(runner, res, strings.Join(args, " "), baseName, testRelPath, fileHdr, exactHelpKey, due, notDue); err != nil {
+				return err
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, fileRaw) {
+				return fmt.Errorf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
+			}
+		}
+		return nil
+	}
+
+	p := filepath.Join(workDir, baseName)
+	if err := os.WriteFile(p, fileRaw, 0o644); err != nil {
+		return fmt.Errorf("writing %s: %w", p, err)
+	}
+	res := runner.execCmd(workDir, runner.bin, "fmt", "--check", baseName)
+	if nonCanonicalLine > 0 {
+		if err := runner.checkExecOK(res, 1, "fmt --check", nil); err != nil {
+			return err
+		}
+		return checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, nonCanonicalLine))
+	}
+	return checkCleanSuccess(runner, res, "fmt --check")
 }
 
 func TestFmtCLI(t *testing.T) {
@@ -951,13 +1477,17 @@ func TestFmtCLI(t *testing.T) {
 }
 
 func checkFmtCompileError(r testRunner, res execResult, command, baseName, relPath string, hdr testHeader) error {
+	return checkFmtCompileErrorWithHelp(r, res, command, baseName, relPath, hdr, false, helpDueEntries, helpNotDueEntries)
+}
+
+func checkFmtCompileErrorWithHelp(r testRunner, res execResult, command, baseName, relPath string, hdr testHeader, exactHelpKey bool, due, notDue map[string]bool) error {
 	if err := r.checkExecOK(res, 1, command, nil); err != nil {
 		return err
 	}
 	if res.stdout != "" {
 		return errors.New(formatFailure("expected empty stdout", res, nil))
 	}
-	if err := checkCompileErrorDiagnosticsForPath(res.stderr, baseName, relPath, hdr); err != nil {
+	if err := checkCompileErrorDiagnosticsWithHelp(res.stderr, baseName, relPath, hdr, exactHelpKey, due, notDue); err != nil {
 		return errors.New(formatFailure(err.Error(), res, nil))
 	}
 	return nil
@@ -1160,6 +1690,10 @@ func TestIsPhase1To3Error(t *testing.T) {
 		{"e5008_phase5_swizzle", "fn main() {\n    v.xy = a\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, ""},
 		{"e9001_phase1_to_3", "fn main() {\n    let x = - - a\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 15}, true, ""},
 		{"e9001_phase4", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, false, ""},
+		{"e9001_phase4_pub_let", "pub let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, false, ""},
+		{"e9001_phase4_pub_let_wrong_col", "pub let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, true, ""},
+		{"e9001_phase1_pub_let_long_ident", "pub let " + strings.Repeat("a", 256) + ": u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, true, ""},
+		{"e9001_phase7_column_limit", "fn main() {\n    let a: soa [5]Wide = zeroed()\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 12}, false, ""},
 		{"multi_error_keeps_first_code", "fn main() {\n    let x: bool = e\n}\nlet e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E4001", line: 2, column: 19, errors: []expectedError{{code: "E4001", line: 2, column: 19}, {code: "E9001", line: 4, column: 5}}}, false, ""},
 		{"e5008_bad_anchor", "fn main() {\n    a = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, "without .len or swizzle"},
 		{"e9001_bad_anchor", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 9, column: 1}, false, "out of range"},
@@ -1178,6 +1712,227 @@ func TestIsPhase1To3Error(t *testing.T) {
 			}
 			if got != tc.want {
 				t.Fatalf("isPhase1To3Error = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFmtPhase7ColumnLimitE9001(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		src     string
+		line    int
+		col     int
+		want    bool
+		wantErr string
+	}{
+		{"soa_type", "fn main() {\n    let a: soa [5]Wide = zeroed()\n}\n", 2, 12, true, ""},
+		{"soa_end_of_line", "soa\n", 1, 1, true, ""},
+		{"ident_prefix_soa", "fn main() {\n    let soax = 1\n}\n", 2, 9, false, ""},
+		{"not_soa", "fn main() {\n    let a: [5]Wide = zeroed()\n}\n", 2, 12, false, ""},
+		{"out_of_range_line", "soa\n", 5, 1, false, "out of range"},
+		{"out_of_range_col", "soa\n", 1, 10, false, "out of range"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := isPhase7ColumnLimitE9001([]byte(tc.src), tc.line, tc.col)
+			if tc.wantErr != "" {
+				checkErrSubstr(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("isPhase7ColumnLimitE9001 = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFmtPhase3ModuleLimitE9001(t *testing.T) {
+	t.Parallel()
+	id255 := strings.Repeat("a", 255)
+	id256 := strings.Repeat("a", 256)
+	cases := []struct {
+		name    string
+		src     string
+		line    int
+		col     int
+		want    bool
+		wantErr string
+	}{
+		{"import_short", "import m1024\n", 1, 8, true, ""},
+		{"import_255_bytes", "import " + id255 + "\n", 1, 8, true, ""},
+		{"import_256_bytes", "import " + id256 + "\n", 1, 8, false, ""},
+		{"wrong_col", "import m1024\n", 1, 1, false, ""},
+		{"not_import", "let m1024 = 1\n", 1, 8, false, ""},
+		{"out_of_range_line", "import m1024\n", 5, 8, false, "out of range"},
+		{"out_of_range_col", "import m1024\n", 1, 30, false, "out of range"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := isPhase3ModuleLimitE9001([]byte(tc.src), tc.line, tc.col)
+			if tc.wantErr != "" {
+				checkErrSubstr(t, err, tc.wantErr)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("isPhase3ModuleLimitE9001 = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	// An import whose name has 256 bytes is a phase 1 identifier limit error that fmt reports.
+	src256 := "import " + id256 + "\nfn main() {}\n"
+	hdr := testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 8}
+	got, err := isPhase1To3Error([]byte(src256), hdr)
+	if err != nil || !got {
+		t.Fatalf("isPhase1To3Error(import 256 bytes) = (%v, %v), want (true, nil)", got, err)
+	}
+}
+
+func TestCountLexTokens(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{"comments_and_newlines", "// /* ; &&\nlet x = 1 // trailing\n\nlet y = 2\n", 8},
+		{"strings_escape_and_eol", "\"a\\\"b\" \"a\\\\\" x\n\"unclosed\nlet y = 1\n\"esc\\\"\nz\n", 10},
+		{"numbers", "0 42 0x1F 0b1010 1.5e-3 .5 123abc 1.2.3 0..n 0x1e-3", 14},
+		{"words_and_e1001_skip", "fn _ _x while print a\u00d7b", 7},
+		{"ops_3char", "<<= >>= ..=", 3},
+		{"ops_2char_valid", "== != <= >= << >> -> .. += -= *= /= %= &= |= ^=", 16},
+		{"ops_2char_error_12_6", "&& || ++ -- := ?. ?? /*a", 9},
+		{"ops_1char_valid", "+ - * / % & | ^ ~ < > = ( ) [ ] { } , : . ?", 22},
+		{"ops_1char_error_12_6", "! ; ' @ # $ \\ `", 8},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := countLexTokens([]byte(tc.src)); got != tc.want {
+				t.Fatalf("countLexTokens(%q) = %d, want %d", tc.src, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFmtPhase7GenericUseE9001(t *testing.T) {
+	t.Parallel()
+	// The four phase 7 generic E9001 tests under v0.0.6/24/ must all give false.
+	four := []string{
+		"v0.0.6/24/limit_use_name_bytes_e9001.chi",
+		"v0.0.6/24/limit_use_tokens_second_origin_e9001.chi",
+		"v0.0.6/24/generic_pairs_million_tokens_e9001.chi",
+		"v0.0.6/24/limit_columns_generic_use_e9001.chi",
+	}
+	for _, p := range four {
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatalf("reading %s: %v", p, err)
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 {
+			t.Fatalf("%s: %v", p, issues)
+		}
+		got, err := isPhase1To3Error(raw, hdr)
+		if err != nil {
+			t.Fatalf("%s: %v", p, err)
+		}
+		if got {
+			t.Errorf("%s: isPhase1To3Error = true, want false (phase 7 generic use E9001)", p)
+		}
+	}
+
+	root := filepath.Join(t.TempDir(), "v0.0.6")
+	writeFiles(t, root, map[string]string{
+		"24/mod_gen/main.chi": "// rule: 24.6\n// expect: compile-error E9001 line 6 column 7\nimport g\n\nfn main() {\n    g.f1(1)\n}\n",
+		"24/mod_gen/g.chi":    "pub fn f1[T](x: T) {}\npub fn plain(x: i32) {}\n",
+	})
+	modMainPath := filepath.ToSlash(filepath.Join(root, "24/mod_gen/main.chi"))
+
+	id256 := strings.Repeat("a", 256)
+	overBytesSrc := "fn f[T](x: T) {}\nfn main() {\n    f(1)\n}\n// " + strings.Repeat("x", limitFileSize) + "\n"
+	overTokensSrc := "fn f[T](x: T) {}\nfn main() {\n    f(1)\n    let x = " + strings.Repeat("1+", 500_001) + "1\n}\n"
+	arr65536ElemsCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements-1) + "f(1)]\n}\n"
+	arr65537ElemsCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "f(1)]\n}\n"
+	arr65536ElemsLit := "struct Box[T] {\n    v: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements-1) + "Box{v: 1}]\n}\n"
+	arr65537ElemsLit := "struct Box[T] {\n    v: T\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "Box{v: 1}]\n}\n"
+
+	// Commas of a call's arguments, of a closed array, and brackets in strings and comments do not count.
+	manyArgsCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = g(" + strings.Repeat("0,", limitArrayElements) + "f(1))\n}\n"
+	afterFullArrayCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "]\n    let b = f(1)\n}\n"
+	arr65537StringsCall := "fn f[T](x: T) -> str {\n    return \"\"\n}\nfn main() {\n    let a = [ // ]\n" + strings.Repeat("\"]\",", limitArrayElements) + "f(1)]\n}\n"
+
+	cases := []struct {
+		name        string
+		src         string
+		testRelPath string
+		line        int
+		col         int
+		wantGenUse  bool // return value of isPhase7GenericUseE9001
+	}{
+		// Acceptances: call, type, literal, case value, through a module, and 24.6 inside an array within 65,536 elements.
+		{"accept_call", "fn f[T](x: T) {}\nfn main() {\n    f(1)\n}\n", "", 3, 5, true},
+		{"accept_type", "struct Box[T] {\n    v: T\n}\nfn main() {\n    let x: Box[i32] = Box{v: 1}\n}\n", "", 5, 12, true},
+		{"accept_struct_lit", "struct Box[T] {\n    v: T\n}\nfn main() {\n    let x = Box{v: 1}\n}\n", "", 5, 13, true},
+		{"accept_case_value", "union Tree[T] {\n    Node(T)\n}\nfn main() {\n    let x = Tree.Node(1)\n}\n", "", 5, 13, true},
+		{"accept_through_module", "import g\nfn main() {\n    g.f1(1)\n}\n", modMainPath, 3, 7, true},
+		{"accept_array_at_element_limit_call", arr65536ElemsCall, "", 5, 14 + 2*(limitArrayElements-1), true},
+		{"accept_array_at_element_limit_lit", arr65536ElemsLit, "", 5, 14 + 2*(limitArrayElements-1), true},
+		{"accept_many_call_args", manyArgsCall, "", 5, 15 + 2*limitArrayElements, true},
+		{"accept_after_full_array", afterFullArrayCall, "", 6, 13, true},
+
+		// Refusals: limits, anchor shape, declarations, module lookup, non-generic, array element limit.
+		{"refuse_over_bytes", overBytesSrc, "", 3, 5, false},
+		{"refuse_over_tokens", overTokensSrc, "", 3, 5, false},
+		{"refuse_anchor_digit", "fn f[T](x: T) {}\nfn main() {\n    let x = 1\n}\n", "", 3, 13, false},
+		{"refuse_anchor_underscore", "fn f[T](x: T) {}\nfn main() {\n    _f(1)\n}\n", "", 3, 5, false},
+		{"refuse_ident_over_limit", "fn " + id256 + "[T](x: T) {}\nfn main() {\n    " + id256 + "(1)\n}\n", "", 3, 5, false},
+		{"refuse_nothing_after_name", "fn f[T](x: T) {}\nfn main() {\n    f\n}\n", "", 3, 5, false},
+		{"refuse_other_char_after_name", "fn f[T](x: T) {}\nfn main() {\n    let x = f + 1\n}\n", "", 3, 13, false},
+		{"refuse_decl_fn", "fn f[T](x: T) {}\n", "", 1, 4, false},
+		{"refuse_decl_pub_fn", "pub fn f[T](x: T) {}\n", "", 1, 8, false},
+		{"refuse_decl_struct", "struct S[T] {\n    v: T\n}\n", "", 1, 8, false},
+		{"refuse_decl_pub_struct", "pub struct S[T] {\n    v: T\n}\n", "", 1, 12, false},
+		{"refuse_decl_union", "union U[T] {\n    A(T)\n}\n", "", 1, 7, false},
+		{"refuse_decl_pub_union", "pub union U[T] {\n    A(T)\n}\n", "", 1, 11, false},
+		{"refuse_module_non_generic", "import g\nfn main() {\n    g.plain(1)\n}\n", modMainPath, 3, 7, false},
+		{"refuse_module_missing_file", "import nope\nfn main() {\n    nope.f1(1)\n}\n", modMainPath, 3, 10, false},
+		{"refuse_module_empty_path", "import g\nfn main() {\n    g.f1(1)\n}\n", "", 3, 7, false},
+		{"refuse_not_generic", "fn f(x: i32) {}\nfn main() {\n    f(1)\n}\n", "", 3, 5, false},
+		{"refuse_array_over_element_limit_call", arr65537ElemsCall, "", 5, 14 + 2*limitArrayElements, false},
+		{"refuse_array_over_element_limit_strings", arr65537StringsCall, "", 6, 1 + 4*limitArrayElements, false},
+		{"refuse_array_over_element_limit_lit", arr65537ElemsLit, "", 5, 14 + 2*limitArrayElements, false},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := isPhase7GenericUseE9001([]byte(tc.src), tc.testRelPath, tc.line, tc.col)
+			if err != nil {
+				t.Fatalf("isPhase7GenericUseE9001 unexpected error: %v", err)
+			}
+			if got != tc.wantGenUse {
+				t.Fatalf("isPhase7GenericUseE9001 = %v, want %v", got, tc.wantGenUse)
+			}
+			// Also check through classifyPhase1To3Error (opposite boolean: phase 7 generic use => not phase 1-3).
+			_, isPhase1To3, err := classifyPhase1To3Error([]byte(tc.src), tc.testRelPath, "main.chi", false, expectedError{code: "E9001", line: tc.line, column: tc.col})
+			if err != nil {
+				t.Fatalf("classifyPhase1To3Error unexpected error: %v", err)
+			}
+			if isPhase1To3 == tc.wantGenUse {
+				t.Fatalf("classifyPhase1To3Error = %v, want %v", isPhase1To3, !tc.wantGenUse)
 			}
 		})
 	}

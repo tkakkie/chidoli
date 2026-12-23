@@ -32,7 +32,7 @@ fn main() {}
 			}
 			fn := program.Decls[0].(*ast.Function)
 			call := fn.Body.Stmts[1].(*ast.CallStmt).Call
-			info := checked.Expression(call.Args[0].Value)
+			info := checked.Body(fn).Expression(call.Args[0].Value)
 			if !info.Borrowed {
 				t.Fatal("checker did not record the borrow")
 			}
@@ -40,7 +40,7 @@ fn main() {}
 			case "missing borrow":
 				// Use the same list type without a borrow, keeping the mut marker.
 				call.Args[0].Value = fn.Body.Stmts[0].(*ast.Binding).Value
-				if arg := checked.Expression(call.Args[0].Value); arg.Borrowed || arg.Type != info.Type {
+				if arg := checked.Body(fn).Expression(call.Args[0].Value); arg.Borrowed || arg.Type != info.Type {
 					t.Fatal("expected an unborrowed list of the same type")
 				}
 			case "missing mut marker":
@@ -48,6 +48,7 @@ fn main() {}
 			}
 			g := generator{
 				program:   checked,
+				body:      checked.Body(fn),
 				typeNames: make(map[check.Type]string),
 			}
 			g.cType(info.Type)
