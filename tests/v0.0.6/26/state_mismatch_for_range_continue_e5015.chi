@@ -1,0 +1,17 @@
+// rule: 26.5
+// expect: compile-error E5015 line 8 column 5
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn work(file: move File) {
+    for i in 0..2 {
+        close_file(move file)
+        if i == 0 {
+            continue
+        }
+        break
+    }
+}
+
+fn main() {}

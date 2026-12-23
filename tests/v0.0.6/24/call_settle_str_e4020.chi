@@ -1,0 +1,9 @@
+// rule: 24.4
+// expect: compile-error E4020 line 8 column 18
+fn keep[T](v: T) -> T {
+    return copy(v)
+}
+
+fn main() {
+    let x = keep("x")
+}

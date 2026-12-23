@@ -1,0 +1,14 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 10 column 13
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn swap_out(file: move File) {
+    var other: i64 = 0
+    // move cannot stand on the right side of an assignment.
+    other = move file
+    close_file(move file)
+}
+
+fn main() {}

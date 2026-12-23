@@ -1,0 +1,8 @@
+// rule: 24.4, 6.20
+// expect: compile-error E4021 line 7 column 11
+fn touch[T](x: mut T) {}
+
+fn main() {
+    var n: i32 = 1
+    touch(n)
+}

@@ -1,0 +1,12 @@
+// rule: 26.2, 26.8
+// expect: compile-error E4021 line 9 column 16
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn finish(file: move File) {
+    var own = move file
+    close_file(mut own)
+}
+
+fn main() {}

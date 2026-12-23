@@ -1,0 +1,9 @@
+// rule: 26.2, 9.3
+// expect: compile-error E6004 line 6 column 12
+resource File
+
+fn pass(file: move File) -> File {
+    return file
+}
+
+fn main() {}

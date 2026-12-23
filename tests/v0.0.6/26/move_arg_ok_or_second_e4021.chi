@@ -1,0 +1,15 @@
+// rule: 26.2, 26.8
+// expect: compile-error E4021 line 12 column 34
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_close" fn close_file(file: move File)
+
+fn load() -> Result[File, i64] {
+    let err: i64 = 1
+    // Only the first argument of ok_or may have move.
+    return ok_or(open_file("a"), move err)
+}
+
+fn main() {}

@@ -1,0 +1,12 @@
+// rule: 24.6, 11.5
+// expect: compile-error E4019 line 11 column 5
+// Each copy and local is 16 MiB, so big[[16777216]u8] exceeds the 64 MiB frame budget.
+fn big[T](v: ref T) {
+    let a = copy(v)
+    let b = copy(v)
+}
+
+fn main() {
+    var x: [16777216]u8 = zeroed()
+    big(x)
+}

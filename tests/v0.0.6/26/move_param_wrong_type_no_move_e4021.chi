@@ -1,0 +1,10 @@
+// rule: 26.2
+// expect: compile-error E4021 line 9 column 16
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn main() {
+    let n: i64 = 1
+    close_file(n)
+}

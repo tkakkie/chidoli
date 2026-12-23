@@ -1,0 +1,12 @@
+// rule: 26.1
+// expect: compile-error E4020 line 10 column 22
+resource File
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn check(p: ref Pair[File, i64]) {}
+
+fn main() {}

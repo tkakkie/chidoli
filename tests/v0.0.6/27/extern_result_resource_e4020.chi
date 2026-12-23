@@ -1,0 +1,7 @@
+// rule: 27.1
+// expect: compile-error E4020 line 5 column 22
+resource File
+
+extern "f" fn f() -> File
+
+fn main() {}

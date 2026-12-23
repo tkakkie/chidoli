@@ -1,0 +1,23 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 22 column 5
+// D1000[u8] has depth 1000; Option[D1000[u8]] has depth 1001, one over the limit.
+struct D10[T] {
+    v: [1][1][1][1][1][1][1][1][1]T
+}
+
+struct D100[T] {
+    v: [1][1][1][1][1][1][1][1][1]D10[D10[D10[D10[D10[D10[D10[D10[D10[T]]]]]]]]]
+}
+
+struct D1000[T] {
+    v: [1][1][1][1][1][1][1][1][1]D10[D10[D10[D10[D10[D10[D10[D10[D10[D100[D100[D100[D100[D100[D100[D100[D100[D100[T]]]]]]]]]]]]]]]]]]
+}
+
+fn wrap[T](v: ref T) {
+    let o: Option[D1000[T]] = None
+}
+
+fn main() {
+    let x: u8 = 0
+    wrap(x)
+}

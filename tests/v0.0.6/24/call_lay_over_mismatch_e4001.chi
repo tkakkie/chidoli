@@ -1,0 +1,17 @@
+// rule: 24.4
+// expect: compile-error E4001 line 16 column 22
+fn value_or[T](o: Option[T], other: T) -> T {
+    match copy(o) {
+        Some(v) {
+            return copy(v)
+        }
+        None {
+            return copy(other)
+        }
+    }
+}
+
+fn main() {
+    let b: u8 = 1
+    let r = value_or(b, b)
+}

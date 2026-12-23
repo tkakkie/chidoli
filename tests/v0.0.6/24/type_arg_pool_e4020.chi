@@ -1,0 +1,14 @@
+// rule: 24.2, 5.10
+// expect: compile-error E4020 line 12 column 18
+struct Point {
+    x: i32
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f(p: ref Pair[Pool[Point], i32]) {}
+
+fn main() {}

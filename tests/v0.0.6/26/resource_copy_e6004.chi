@@ -1,0 +1,12 @@
+// rule: 26.2, 9.4
+// expect: compile-error E6004 line 8 column 22
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn finish(file: move File) {
+    let other = copy(file)
+    close_file(move other)
+}
+
+fn main() {}

@@ -1,0 +1,11 @@
+// rule: 17.2, 24.1
+// expect: compile-error E4031 line 4 column 9
+// expect: compile-error E4001 line 10 column 18
+fn make[T]() -> Option[T] {
+    return None
+}
+
+fn main() {
+    let x = make(1, 2)
+    let n: i32 = true
+}

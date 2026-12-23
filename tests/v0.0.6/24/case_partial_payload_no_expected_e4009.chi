@@ -1,0 +1,10 @@
+// rule: 24.5
+// expect: compile-error E4009 line 9 column 13
+union Either[A, B] {
+    Left(A)
+    Right(B)
+}
+
+fn main() {
+    let a = Either.Left(1)
+}

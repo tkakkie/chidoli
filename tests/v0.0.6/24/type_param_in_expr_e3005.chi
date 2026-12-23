@@ -1,0 +1,7 @@
+// rule: 24.1, 4.6
+// expect: compile-error E3005 line 4 column 13
+fn bad[T](x: ref T) {
+    let v = T
+}
+
+fn main() {}

@@ -1,0 +1,14 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 13 column 5
+union Boxed[A] {
+    One(A)
+}
+
+fn wrap[T](v: ref T) {
+    let c = Boxed.One(copy(v))
+}
+
+fn main() {
+    var big: [16777216]u8 = zeroed()
+    wrap(big)
+}

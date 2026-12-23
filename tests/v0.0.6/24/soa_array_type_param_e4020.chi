@@ -1,0 +1,5 @@
+// rule: 24.2, 21.1
+// expect: compile-error E4020 line 3 column 24
+fn f[T](xs: ref soa [4]T) {}
+
+fn main() {}

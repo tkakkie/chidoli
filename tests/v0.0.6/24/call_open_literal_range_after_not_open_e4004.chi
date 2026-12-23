@@ -1,0 +1,9 @@
+// rule: 24.4, 6.3
+// expect: compile-error E4004 line 8 column 10
+// b (not open) settles T to u8, then 300 is out of range for u8.
+fn same[T](a: T, b: T) {}
+
+fn main() {
+    let b: u8 = 1
+    same(300, b)
+}

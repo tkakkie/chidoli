@@ -1,0 +1,8 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 4 column 10
+struct Huge[T] {
+    big: [16777217]u8
+    val: T
+}
+
+fn main() {}
