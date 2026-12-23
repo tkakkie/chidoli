@@ -184,9 +184,9 @@ func (p *parser) parseParams() []Param {
 		} else if p.peek().Kind == TokMut {
 			p.next()
 			mode = ModeMut
-		} else if p.peek().Kind == TokIdent && p.peek().Text == "move" &&
-			p.peekAt(1).Kind != TokComma && p.peekAt(1).Kind != TokRParen {
+		} else if p.peek().Kind == TokIdent && p.peek().Text == "move" {
 			p.next()
+			p.skipNL()
 			mode = ModeMove
 		}
 		params = append(params, Param{Name: pName.Text, Pos: pName.Pos, Mode: mode, Type: p.parseType()})
@@ -255,6 +255,7 @@ func (p *parser) parseDistinctDecl() *DistinctDecl {
 
 func (p *parser) parseResourceDecl() *ResourceDecl {
 	p.next() // resource
+	p.skipNL()
 	nameTok := p.expect(TokIdent)
 	return &ResourceDecl{Name: nameTok.Text, Pos: nameTok.Pos}
 }
@@ -750,9 +751,23 @@ func (p *parser) parsePrimary() Expr {
 		return &ArrayLitExpr{Pos: tok.Pos, Elems: elems}
 	case TokIdent:
 		p.next()
-		if tok.Text == "move" && p.peek().Kind == TokIdent {
-			nameTok := p.next()
-			return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
+		if tok.Text == "move" {
+			if p.peek().Kind == TokIdent {
+				nameTok := p.next()
+				return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
+			}
+			// 2.4, 2.12: `move` is a keyword in v0.0.6, so no NL stands after
+			// it, whereas in v0.0.5 it is an identifier. A `move`, NL, name is
+			// a move expression only when NL, `,`, `)` or `{` follows the name,
+			// because a statement is never an identifier alone.
+			if p.peek().Kind == TokNL && p.peekAt(1).Kind == TokIdent {
+				switch p.peekAt(2).Kind {
+				case TokNL, TokComma, TokRParen, TokLBrace:
+					p.next()
+					nameTok := p.next()
+					return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
+				}
+			}
 		}
 		if p.imports[tok.Text] && p.peek().Kind == TokDot {
 			mod := tok.Text

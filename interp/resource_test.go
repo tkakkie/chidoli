@@ -61,9 +61,15 @@ fn defer_nested_arg(f: move File) {
 
 fn run_result() -> Result[i64, i64] {
     let f3 = ok_or(open_file("three"), 77)?
-    let f3_unwrapped = wrap_ok(move f3)?
-    close_file(move f3_unwrapped)
-    return Ok(1)
+    match wrap_ok(move f3) {
+        Ok(f3_unwrapped) {
+            close_file(move f3_unwrapped)
+            return Ok(1)
+        }
+        Err(e) {
+            return Err(e)
+        }
+    }
 }
 
 fn run_all() -> Option[i64] {
@@ -688,6 +694,8 @@ func TestResourceFrameCostR0401(t *testing.T) {
 	t.Parallel()
 	const src = `resource File
 
+extern "close_file" fn close_file(f: move File)
+
 fn take_move(f: move File) -> Option[File] {
     return Some(move f)
 }
@@ -699,12 +707,20 @@ fn res_layout(r: move Result[File, u8], big: move Result[File, [3]i64]) {}
 fn deep(n: i64, opt: move Option[File]) {
     if n > 0 {
         deep(n - 1, move opt)
+    } else {
+        match move opt {
+            Some(f) {
+                close_file(move f)
+            }
+            None {}
+        }
     }
 }
 
 fn main() {
     let a: Option[File] = None
     deep(10, move a)
+    print(1)
 }
 `
 	cp := mustCheck(t, src)
@@ -740,30 +756,42 @@ fn main() {
 	if got := byName["take_ref_mut"].FrameCost; got != 288 {
 		t.Fatalf("take_ref_mut FrameCost = %d, want 288", got)
 	}
-	// deep: 256 + 8 (n) + 16 (move opt) + 17 (n > 0) + 24 (n - 1) + 16 (move opt) = 337.
-	if got := byName["deep"].FrameCost; got != 337 {
-		t.Fatalf("deep FrameCost = %d, want 337", got)
+	// deep: 256 (base) + 8 (param n) + 16 (param move opt) + 8 (payload f)
+	//     + 17 (n > 0: 8 + 8 + 1) + 24 (n - 1: 8 + 8 + 8) + 16 (move opt arg)
+	//     + 16 (move opt match subject) + 8 (move f arg) = 369.
+	if got := byName["deep"].FrameCost; got != 369 {
+		t.Fatalf("deep FrameCost = %d, want 369", got)
 	}
-	// main: 256 + 16 (a) + 16 (None) + 8 (10) + 16 (move a) = 312.
-	if got := byName["main"].FrameCost; got != 312 {
-		t.Fatalf("main FrameCost = %d, want 312", got)
+	// main: 256 (base) + 16 (local a) + 16 (None) + 8 (10) + 16 (move a) + 8 (1 in print(1)) = 320.
+	if got := byName["main"].FrameCost; got != 320 {
+		t.Fatalf("main FrameCost = %d, want 320", got)
 	}
 
 	// Verify exact R0401 boundary: budget = 67108864.
-	// main uses 312; remaining = 67108552; floor(67108552 / 337) = 199135 calls fit.
-	// deep(199134, move a) makes 199135 calls -> fits.
-	// deep(199135, move a) makes 199136 calls -> stops with R0401 at deep.
+	// main uses 320; remaining = 67108544; floor(67108544 / 369) = 181865 calls fit
+	// (320 + 181865 * 369 = 67108505 <= 67108864; 181866 calls would make 67108874).
+	// deep(181864, move a) makes 181865 calls -> fits.
+	// deep(181865, move a) makes 181866 calls -> stops with R0401 at deep.
 	const fitSrc = `resource File
+
+extern "close_file" fn close_file(f: move File)
 
 fn deep(n: i64, opt: move Option[File]) {
     if n > 0 {
         deep(n - 1, move opt)
+    } else {
+        match move opt {
+            Some(f) {
+                close_file(move f)
+            }
+            None {}
+        }
     }
 }
 
 fn main() {
     let a: Option[File] = None
-    deep(199134, move a)
+    deep(181864, move a)
     print(1)
 }
 `
@@ -772,20 +800,29 @@ fn main() {
 	}
 	const stopSrc = `resource File
 
+extern "close_file" fn close_file(f: move File)
+
 fn deep(n: i64, opt: move Option[File]) {
     if n > 0 {
         deep(n - 1, move opt)
+    } else {
+        match move opt {
+            Some(f) {
+                close_file(move f)
+            }
+            None {}
+        }
     }
 }
 
 fn main() {
     let a: Option[File] = None
-    deep(199135, move a)
+    deep(181865, move a)
     print(1)
 }
 `
-	if _, stop := runResSrc(t, stopSrc); stop == nil || stop.Code != "R0401" || stop.Pos.Line != 5 {
-		t.Fatalf("stopSrc: got %q, want R0401 at line 5", place(stop))
+	if _, stop := runResSrc(t, stopSrc); stop == nil || stop.Code != "R0401" || stop.Pos.Line != 7 {
+		t.Fatalf("stopSrc: got %q, want R0401 at line 7", place(stop))
 	}
 }
 
@@ -840,26 +877,56 @@ fn main() {
 // rules at run time produce internal errors rather than silent wrong results.
 func TestResourceGenericAndRuntimeGuards(t *testing.T) {
 	t.Parallel()
-	// 26.1: generic function with resource type argument rejected.
-	const genSrc = `resource File
+	// 26.1: generic function with a ref File parameter beside T, and one with
+	// a move parameter, both reach the checks in generics.go.
+	const genRefFileSrc = `resource File
 
-fn id[T](x: ref T) {}
+extern "open_f" fn open_f() -> Option[File]
+extern "close_f" fn close_f(f: move File)
+
+fn touch[T](x: T, file: ref File) {}
 
 fn main() {
-    let opt: Option[File] = None
-    id(opt)
+    match open_f() {
+        Some(f) {
+            touch(1, f)
+            close_f(move f)
+        }
+        None {}
+    }
 }
 `
-	toks, err := Lex([]byte(genSrc))
+	toks, err := Lex([]byte(genRefFileSrc))
 	if err != nil {
-		t.Fatalf("Lex genSrc: %v", err)
+		t.Fatalf("Lex genRefFileSrc: %v", err)
 	}
 	prog, err := Parse(toks)
 	if err != nil {
-		t.Fatalf("Parse genSrc: %v", err)
+		t.Fatalf("Parse genRefFileSrc: %v", err)
 	}
-	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4020") {
-		t.Fatalf("genSrc: got err %v, want E4020", err)
+	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4020") || !strings.Contains(err.Error(), "generic function parameter cannot have resource type") {
+		t.Fatalf("genRefFileSrc: got err %v, want E4020 generic resource param error", err)
+	}
+
+	const genMoveSrc = `resource File
+
+fn take[T](x: T, opt: move Option[File]) {}
+
+fn main() {
+    let opt: Option[File] = None
+    take(1, move opt)
+}
+`
+	toks, err = Lex([]byte(genMoveSrc))
+	if err != nil {
+		t.Fatalf("Lex genMoveSrc: %v", err)
+	}
+	prog, err = Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse genMoveSrc: %v", err)
+	}
+	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4020") || !strings.Contains(err.Error(), "generic function parameter cannot have move mode") {
+		t.Fatalf("genMoveSrc: got err %v, want E4020 generic move param error", err)
 	}
 
 	// 26.5: double move at run time triggers internal error (never silent).
@@ -906,4 +973,379 @@ fn main() {
 	if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
 		t.Fatalf("useAfterMoveSrc: got stop %+v, want internal moved resource error", stop)
 	}
+}
+
+// TestResourceAndMoveNewlines checks 2.4 and 2.12: `move` and `resource` are
+// keywords in v0.0.6, so no NL stands after them at the end of a line, while
+// v0.0.5 programs using `move` as a name at the end of a line still work.
+func TestResourceAndMoveNewlines(t *testing.T) {
+	t.Parallel()
+	const v6Src = `resource
+    File
+
+extern "open_file" fn open_file(name: ref str) -> Option[File]
+extern "close_file" fn close_file(f: move
+    File)
+
+fn take_opt(opt: move
+    Option[File]) -> Option[File] {
+    let a = move
+        opt
+    var b = move
+        a
+    return move
+        b
+}
+
+fn finish(opt: move
+    Option[File]) {
+    let res = ok_or(move
+        opt, 7)
+    match move
+        res {
+        Ok(f) {
+            close_file(move
+                f)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {
+    let f1 = open_file("one")
+    let o1 = take_opt(move
+        f1)
+    finish(move
+        o1)
+    let f2 = open_file("two")
+    finish(move
+        f2)
+}
+`
+	body := strings.Join([]string{
+		"call open_file x6f6e65 = #1",
+		"call close_file #1 =",
+		"call open_file x74776f = none",
+		"",
+	}, "\n")
+	out, stop := replaySrc(t, v6Src, recordOf(v6Src, body))
+	want := "7\n"
+	if out != want || stop != nil {
+		t.Fatalf("v6Src: output %q, stop %q, want %q, nil", out, place(stop), want)
+	}
+
+	// v0.0.5: `move` as a variable name at the end of a line, followed by a call.
+	const v5CallSrc = `fn bump(x: i64) {
+    print(x + 1)
+}
+
+fn main() {
+    let move = 41
+    let a = move
+    bump(a)
+}
+`
+	out, stop = runResSrc(t, v5CallSrc)
+	if out != "42\n" || stop != nil {
+		t.Fatalf("v5CallSrc: output %q, stop %q, want \"42\\n\", nil", out, place(stop))
+	}
+
+	// v0.0.5: `move` as a variable name at the end of a line, followed by an assignment.
+	const v5AssignSrc = `fn main() {
+    let move = 10
+    var b = 0
+    let a = move
+    b = a + 5
+    print(b)
+}
+`
+	out, stop = runResSrc(t, v5AssignSrc)
+	if out != "15\n" || stop != nil {
+		t.Fatalf("v5AssignSrc: output %q, stop %q, want \"15\\n\", nil", out, place(stop))
+	}
+}
+
+// TestResourceGuardCoverage checks runtime and checker guards for invalid
+// resource programs (26.1, 26.2, 26.3, 26.4, 26.5).
+func TestResourceGuardCoverage(t *testing.T) {
+	t.Parallel()
+
+	t.Run("second_move_option", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+extern "close_f" fn close_f(f: move File)
+
+fn drop_opt(o: move Option[File]) {
+    match move o {
+        Some(f) {
+            close_f(move f)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    let opt: Option[File] = None
+    drop_opt(move opt)
+    drop_opt(move opt)
+}
+`
+		_, stop := runResSrc(t, src)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
+			t.Fatalf("got stop %+v, want internal moved resource error", stop)
+		}
+	})
+
+	t.Run("second_move_result", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+extern "close_f" fn close_f(f: move File)
+
+fn drop_res(r: move Result[File, i64]) {
+    match move r {
+        Ok(f) {
+            close_f(move f)
+        }
+        Err(e) {}
+    }
+}
+
+fn main() {
+    let res: Result[File, i64] = Err(1)
+    drop_res(move res)
+    drop_res(move res)
+}
+`
+		_, stop := runResSrc(t, src)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
+			t.Fatalf("got stop %+v, want internal moved resource error", stop)
+		}
+	})
+
+	t.Run("ref_use_moved_option", func(t *testing.T) {
+		t.Parallel()
+		// A program with `ref Option[File]` is rejected at check time (E4020),
+		// so test both a moved Option[File] place read (`copy`) and a direct
+		// `makeBorrow` ref borrow on a moved byte-stored Option[File].
+		const src = `resource File
+
+extern "close_f" fn close_f(f: move File)
+
+fn drop_opt(o: move Option[File]) {
+    match move o {
+        Some(f) {
+            close_f(move f)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    let opt: Option[File] = None
+    drop_opt(move opt)
+    let dup = copy(opt)
+    drop_opt(move dup)
+}
+`
+		_, stop := runResSrc(t, src)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
+			t.Fatalf("copy(opt) after move: got stop %+v, want internal moved resource error", stop)
+		}
+		optT := NewOptionType(NewResourceType("File", ""))
+		ev := &evaluator{}
+		p := placeRef{mem: &memObj{buf: make([]byte, optT.Size), moved: true}, typ: optT, whole: true}
+		expectInternal(t, "makeBorrow/moved_option", "moved resource", func() {
+			ev.makeBorrow(p, optT, false)
+		})
+	})
+
+	t.Run("ref_use_moved_result", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+extern "close_f" fn close_f(f: move File)
+
+fn drop_res(r: move Result[File, i64]) {
+    match move r {
+        Ok(f) {
+            close_f(move f)
+        }
+        Err(e) {}
+    }
+}
+
+fn main() {
+    let res: Result[File, i64] = Err(1)
+    drop_res(move res)
+    let dup = copy(res)
+    drop_res(move dup)
+}
+`
+		_, stop := runResSrc(t, src)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
+			t.Fatalf("copy(res) after move: got stop %+v, want internal moved resource error", stop)
+		}
+		resT := NewResultType(NewResourceType("File", ""), TypeI64)
+		ev := &evaluator{}
+		p := placeRef{mem: &memObj{buf: make([]byte, resT.Size), moved: true}, typ: resT, whole: true}
+		expectInternal(t, "makeBorrow/moved_result", "moved resource", func() {
+			ev.makeBorrow(p, resT, false)
+		})
+	})
+
+	t.Run("move_while_mut_lent", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+extern "open_f" fn open_f() -> Option[File]
+extern "close_f" fn close_f(f: move File)
+
+fn take_both(a: mut File, b: move File) {
+    close_f(move b)
+}
+
+fn main() {
+    match open_f() {
+        Some(f_val) {
+            var f = move f_val
+            take_both(mut f, move f)
+        }
+        None {}
+    }
+}
+`
+		rec := recordOf(src, "call open_f = #1\ncall close_f #1 =\n")
+		_, stop := replaySrc(t, src, rec)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "mut borrow") {
+			t.Fatalf("got stop %+v, want internal mut borrow error", stop)
+		}
+	})
+
+	t.Run("move_while_ref_lent", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+extern "open_f" fn open_f() -> Option[File]
+extern "close_f" fn close_f(f: move File)
+
+fn take_both(a: ref File, b: move File) {
+    close_f(move b)
+}
+
+fn main() {
+    match open_f() {
+        Some(f) {
+            take_both(f, move f)
+        }
+        None {}
+    }
+}
+`
+		rec := recordOf(src, "call open_f = #1\ncall close_f #1 =\n")
+		_, stop := replaySrc(t, src, rec)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "conflicting borrows") {
+			t.Fatalf("got stop %+v, want internal conflicting borrows error", stop)
+		}
+	})
+
+	t.Run("resource_used_without_move", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+fn main() {
+    let opt: Option[File] = None
+    let other = opt
+}
+`
+		_, stop := runResSrc(t, src)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "use of resource without move") {
+			t.Fatalf("got stop %+v, want internal use of resource without move error", stop)
+		}
+	})
+
+	t.Run("assign_to_resource", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+fn main() {
+    var opt: Option[File] = None
+    opt = None
+}
+`
+		_, stop := runResSrc(t, src)
+		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "cannot assign to resource") {
+			t.Fatalf("got stop %+v, want internal cannot assign to resource error", stop)
+		}
+	})
+
+	t.Run("check_lent_resource_E6005", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+extern "close_f" fn close_f(f: move File)
+
+fn bad(f: ref File) {
+    close_f(move f)
+}
+
+fn main() {}
+`
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E6005") {
+			t.Fatalf("got err %v, want E6005", err)
+		}
+	})
+
+	t.Run("check_array_of_resource_E4020", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+fn bad(a: ref [2]File) {}
+
+fn main() {}
+`
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4020") {
+			t.Fatalf("got err %v, want E4020", err)
+		}
+	})
+
+	t.Run("check_missing_initializer_E4022", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource File
+
+fn main() {
+    var opt: Option[File]
+}
+`
+		toks, err := Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		prog, err := Parse(toks)
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4022") {
+			t.Fatalf("got err %v, want E4022", err)
+		}
+	})
 }
