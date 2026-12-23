@@ -1996,8 +1996,12 @@ v0.0.6/23/containers_and_soa_run/main.chi
 v0.0.6/23/distinct_cross_module_run/main.chi
 v0.0.6/23/extern_same_c_name_run/main.chi
 v0.0.6/23/generic_cross_module_run/main.chi
+v0.0.6/23/generic_union_cross_module_run/main.chi
 v0.0.6/23/names_no_module_run/main.chi
 v0.0.6/23/order_chain_diamond_twice_run/main.chi
+v0.0.6/23/pair_const_copy_and_index_run/main.chi
+v0.0.6/23/pair_mut_arg_run/main.chi
+v0.0.6/23/pub_private_inside_body_run/main.chi
 v0.0.6/23/stop_after_call_returned_r0102/main.chi
 v0.0.6/23/stop_arena_end_in_module_r0503/main.chi
 v0.0.6/23/stop_at_call_stack_budget_r0401/main.chi

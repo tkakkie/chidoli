@@ -10,6 +10,10 @@ this tree:
   v0.0.5; programs whose expected result v0.0.6 changes were removed or updated,
   and tests of the new rules follow.
 
+A program of v0.0.5 that v0.0.6 changes or removes leaves
+`compiler/conformance.txt` when the compiler follows the new rule; the formatter
+tests then leave it out too.
+
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
 

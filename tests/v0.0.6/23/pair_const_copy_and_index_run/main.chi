@@ -1,0 +1,15 @@
+// rule: 23.4, 9.3, 9.4
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// end
+import data
+
+fn main() {
+    let arr = copy(data.nums)
+    print(arr[0])
+    print(data.nums[1])
+    print(arr[2])
+}

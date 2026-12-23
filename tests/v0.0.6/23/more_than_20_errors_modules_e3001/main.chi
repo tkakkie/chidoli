@@ -1,0 +1,58 @@
+// rule: 23.3, 17.3
+// expect: compile-error E3001 line 27 column 11
+// expect: compile-error E3001 line 31 column 11
+// expect: compile-error E3001 line 35 column 11
+// expect: compile-error E3001 line 39 column 11
+// expect: compile-error E3001 line 43 column 11
+// expect: compile-error E3001 line 47 column 11
+// expect: compile-error E3001 line 51 column 11
+// expect: compile-error E3001 line 55 column 11
+// expect: compile-error E3001 a.chi line 2 column 11
+// expect: compile-error E3001 a.chi line 6 column 11
+// expect: compile-error E3001 a.chi line 10 column 11
+// expect: compile-error E3001 a.chi line 14 column 11
+// expect: compile-error E3001 a.chi line 18 column 11
+// expect: compile-error E3001 a.chi line 22 column 11
+// expect: compile-error E3001 a.chi line 26 column 11
+// expect: compile-error E3001 a.chi line 30 column 11
+// expect: compile-error E3001 b.chi line 2 column 11
+// expect: compile-error E3001 b.chi line 6 column 11
+// expect: compile-error E3001 b.chi line 10 column 11
+// expect: compile-error E3001 b.chi line 14 column 11
+// more-errors: 2
+import a
+import b
+
+fn f1() {
+    print(missing)
+}
+
+fn f2() {
+    print(missing)
+}
+
+fn f3() {
+    print(missing)
+}
+
+fn f4() {
+    print(missing)
+}
+
+fn f5() {
+    print(missing)
+}
+
+fn f6() {
+    print(missing)
+}
+
+fn f7() {
+    print(missing)
+}
+
+fn f8() {
+    print(missing)
+}
+
+fn main() {}
