@@ -135,8 +135,9 @@ Limits are checked where they are settled:
   cost of the frame of a function (E4019; it is always checked for the uses alone).
 - The uses of a program are limited: for each use, the tokens of its declaration count, from `fn`, `struct` or `union` to its last `}`, so without a `pub`, and without `NL` as in 12.6; together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
   **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
-- A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. Its place is the first origin that gives it, or the
-  `soa` of the same type outside generic declarations if that is earlier. Several at one place are in the order in which they are written in full, compared by bytes.
+- A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
+  column array type, for both, is the first of these in the order of the program: every `soa` that names it without a type parameter, also in a generic declaration, whether that has uses or not; and the origin of every use that gives it by putting a type for a
+  type parameter in a column array type. Several at one place are in the order in which they are written in full, compared by bytes: `soa [4]level.Cell[i32]`, with the length, and with `T` written in the way in which the limit above writes a use.
 
 Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then the one whose origin comes first, at one origin E9001 before E4012 before E4019; then the column limit.
 
@@ -158,7 +159,7 @@ Accepted: `fn walk[T](t: ref Tree[T], n: i64)` that calls `walk(t, n - 1)`. Reje
 
 - `copy` of a type that contains a type parameter (12.7): one line with the size of the largest copy of all uses, and none if there is no
   use.
-- `--checks` (12.10): as for any function, one line for a place, whatever the types and however many uses there are.
+- `--checks` (12.10): as for any function, one line for a place, whatever the types and however many uses there are, also if there are none and the C has no such check.
 - `--layout` (12.11): a generic struct or union has a group for each use, all at the place of its declaration, in the order of their
   origins, and in one origin in the order in which the types are written in full, compared by bytes. The name is written with its type arguments:
   `Pair[i32, f32]`. For the limit of 24.6, a use of a function or type is written in the same way, but its own name too has its module before it if that is not the main one: `level.swap[level.Tile, i32]`. A type in brackets is written as in a program, with one space after each `,` and no other, lengths as decimal numbers, and
