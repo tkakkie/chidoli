@@ -530,8 +530,8 @@ func (rec *Record) readHexByte() (byte, bool) {
 	return h<<4 | l, true
 }
 
-// unwrapSingle skips wrapper levels that hold a single child at offset 0:
-// distinct types, one-field structs and arrays of length 1.
+// unwrapSingle skips levels that hold a single part at offset 0. The answer
+// is stored in the type, so it takes no longer for a deep chain.
 func unwrapSingle(typ *Type) *Type {
 	if typ.singleInner != nil {
 		return typ.singleInner
@@ -556,16 +556,15 @@ func (rec *Record) matchSlotHex(typ *Type, slot localSlot) bool {
 		checkArena(sv.mem)
 		elem := sv.elemType
 		stride := elem.Size
-		inner := unwrapSingle(elem)
 		for i := int64(0); i < sv.length; i++ {
-			if !rec.matchValueHex(inner, sv.mem.buf, sv.off+i*stride) {
+			if !rec.matchValueHex(elem, sv.mem.buf, sv.off+i*stride) {
 				return false
 			}
 		}
 		return true
 	default:
 		checkArena(slot.mem)
-		return rec.matchValueHex(unwrapSingle(typ), slot.mem.buf, slot.off)
+		return rec.matchValueHex(typ, slot.mem.buf, slot.off)
 	}
 }
 
@@ -601,9 +600,8 @@ func (rec *Record) matchValueHex(typ *Type, buf []byte, off int64) bool {
 		return true
 	case TyArray:
 		stride := typ.Elem.Size
-		inner := unwrapSingle(typ.Elem)
 		for i := int64(0); i < typ.Len; i++ {
-			if !rec.matchValueHex(inner, buf, off+i*stride) {
+			if !rec.matchValueHex(typ.Elem, buf, off+i*stride) {
 				return false
 			}
 		}
@@ -628,9 +626,8 @@ func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
 		}
 		elem := sv.elemType
 		stride := elem.Size
-		inner := unwrapSingle(elem)
 		for i := int64(0); i < sv.length; i++ {
-			if !rec.readValueHex(inner, buf, sv.off+i*stride, write) {
+			if !rec.readValueHex(elem, buf, sv.off+i*stride, write) {
 				return false
 			}
 		}
@@ -641,7 +638,7 @@ func (rec *Record) readSlotHex(typ *Type, slot localSlot, write bool) bool {
 		checkArena(slot.mem)
 		buf = slot.mem.buf
 	}
-	return rec.readValueHex(unwrapSingle(typ), buf, slot.off, write)
+	return rec.readValueHex(typ, buf, slot.off, write)
 }
 
 func (rec *Record) readValueHex(typ *Type, buf []byte, off int64, write bool) bool {
@@ -678,9 +675,8 @@ func (rec *Record) readValueHex(typ *Type, buf []byte, off int64, write bool) bo
 		return true
 	case TyArray:
 		stride := typ.Elem.Size
-		inner := unwrapSingle(typ.Elem)
 		for i := int64(0); i < typ.Len; i++ {
-			if !rec.readValueHex(inner, buf, off+i*stride, write) {
+			if !rec.readValueHex(typ.Elem, buf, off+i*stride, write) {
 				return false
 			}
 		}

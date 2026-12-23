@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
@@ -1201,6 +1202,32 @@ func TestUnwrapSingleChainFromSource(t *testing.T) {
 	} {
 		if tc.typ.singleInner != TypeF32 || unwrapSingle(tc.typ) != TypeF32 {
 			t.Errorf("%s: singleInner=%v unwrapSingle=%v, want f32", tc.name, tc.typ.singleInner, unwrapSingle(tc.typ))
+		}
+	}
+}
+
+// TestReplayExternSkipsSingleLevels checks that a replay never looks at the
+// levels inside a chain of single parts: their kind is made invalid here.
+func TestReplayExternSkipsSingleLevels(t *testing.T) {
+	t.Parallel()
+	chain := TypeU8
+	for range 3 {
+		chain = ComputeStructLayout("W", []StructField{{Name: "v", Type: chain}})
+		chain.Kind = TypeKind(99)
+	}
+	pair := ComputeStructLayout("Pair", []StructField{{Name: "a", Type: TypeU8}, {Name: "b", Type: chain}})
+	for _, elem := range []*Type{chain, NewArrayType(chain, 2), pair} {
+		buf := make([]byte, 2*elem.Size)
+		slot := localSlot{ref: &sliceView{mem: &memObj{buf: buf}, elemType: elem, length: 2}}
+		typ := NewSliceType(elem)
+		in := strings.Repeat("00", len(buf))
+		out := "01020304"[:2*len(buf)]
+		rec := &Record{lines: bufio.NewReader(strings.NewReader("x" + in + "x" + out))}
+		if !rec.matchSlotHex(typ, slot) || !rec.readSlotHex(typ, slot, true) {
+			t.Fatalf("element of size %d: the record does not match", elem.Size)
+		}
+		if got := hex.EncodeToString(buf); got != out {
+			t.Errorf("element of size %d: read %s, want %s", elem.Size, got, out)
 		}
 	}
 }

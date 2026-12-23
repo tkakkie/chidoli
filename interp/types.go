@@ -79,10 +79,15 @@ type Type struct {
 	instKey  string
 	elemKey  string // canonical key of Handle[T]'s element while Elem is deferred
 
-	fieldIndex  map[string]int
-	caseIndex   map[string]int
+	fieldIndex map[string]int
+	caseIndex  map[string]int
+
+	// singleInner is the innermost type below levels with a single part
+	// (distinct types, one-field structs, arrays of length 1), or nil if this
+	// type is no such level. It is set when the type is made.
 	singleInner *Type
-	soa         atomic.Pointer[soaLayout]
+
+	soa atomic.Pointer[soaLayout]
 }
 
 var soaLayoutMu sync.Mutex
