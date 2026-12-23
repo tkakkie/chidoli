@@ -8,7 +8,7 @@ arrays, global immutable constants, `if`, `for`, `break`, `continue`,
 arithmetic, explicit `copy`, the argument modes `ref` and `mut`, arenas,
 slices, lists, strings, tagged unions and `match`, `Option[T]` and
 `Result[T, E]` with `?`, distinct types, `defer`, pools of elements reached
-through generational handles, checked and saturating arithmetic functions, C functions that take and return only numbers and
+through generational handles, checked and saturating arithmetic functions, C functions that take and return numbers and
 `bool`, the built-ins listed in section 10, several
 errors in one report, the reuse of build results, a list of the checks that
 remain, recording and replaying a run, the formatter (`chidoli fmt`),

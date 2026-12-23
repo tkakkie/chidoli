@@ -177,7 +177,8 @@ statement (7.9) and is passed on as `mut`.
 | --- | --- |
 | Element of an array, slice or list; payload of a union; `T` and `E` in `Option[T]` and `Result[T, E]`; `T` in `Pool[T]` and `Handle[T]`; `V` in `Map[K, V]` (for `K` see 25.1); result of a function; global constant; parameter without a mode | Value types |
 | Struct field | Value types and pools |
-| After `distinct`; parameter or result of an external function | Primitive types |
+| After `distinct` | Primitive types |
+| Parameter or result of an external function | See 27.1 |
 | `let` or `var` in a function | Value types, view types and managed types |
 | Parameter with `ref` | Value types, view types and managed types |
 | Parameter with `mut` | Value types, slices, lists, maps, `Arena` and managed types |
@@ -327,7 +328,7 @@ Rejected, with `type Pixels = distinct f32` and `p: Pixels`: `d + p` (E4001 at
 | The expression after `match` and before `?` | No expected type |
 | `saturating_add`/`_sub`/`_mul(a, b)` | `a` and `b` are a pair with the expected type of the whole |
 | `checked_add`/`_sub`/`_mul`/`_div`/`_rem(a, b)` | `a` and `b` are a pair; with the expected type `Option[T]` of the whole, `T` is expected for both, and with an unknown one (13.3) both have an unknown expected type |
-| Argument of an external function | Expected type is the parameter type |
+| Argument of an external function | As that of a user function (6.2, 6.20, 26.2) |
 
 What 6.2 says about a pair in `wrapping_add` holds for these functions too.
 

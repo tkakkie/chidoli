@@ -10,7 +10,7 @@ with code **0**. Later calls of `main` are ordinary.
 | --- | --- |
 | `chidoli build <file.chi> [-o <exe>] [--emit-c <file.c>] [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache]` | Compiles to an executable. Default output: the file name without `.chi`, in the current directory. `--emit-c` also writes the generated C. `--link` adds a file with external functions (12.8). `--sanitize` builds with sanitizers (14.10). `--virtual-clock` selects the virtual clock (10.4). `--no-cache` builds without stored results (12.9) |
 | `chidoli run <file.chi> [--link <file>]... [--sanitize] [--virtual-clock] [--no-cache] [--record <file>] [--replay <file>]` | Builds into a temporary directory and runs the program, passing through its standard output, standard error and exit code. `--record` and `--replay` are in section 18 |
-| `chidoli check [--checks] [--layout] <file.chi>` | Reports the compile errors that `build` would, or lists the copies (12.7), with `--checks` also the checks that remain (12.10) and with `--layout` also the layout of types (12.11). Builds nothing |
+| `chidoli check [--checks] [--layout] [--c-header] <file.chi>` | Reports the compile errors that `build` would, or lists copies (12.7), with `--checks` also checks (12.10), with `--layout` also layouts (12.11), or writes C declarations (27.6). Builds nothing |
 | `chidoli fmt [--check] <file.chi>` | Writes the canonical layout into the file. With `--check`, only says whether the file has it (16.4) |
 
 A `<file.chi>` path whose last component is not one or more characters

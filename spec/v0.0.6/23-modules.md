@@ -144,7 +144,7 @@ every file (5.8).
 Accepted: in the main module, `b.show(p)` with `p: a.Point`, if `b` imports `a` and has `pub fn show(p: a.Point)`.
 Rejected: the same if `b` declares its own `Point` and has `pub fn show(p: Point)` (E4001 at `p`).
 
-**23.10** External functions. Two modules may each declare an external function with the same name in C (4.8), if both have the same types of parameters
+**23.10** External functions. Two modules may each declare an external function with the same name in C (4.8), if both have the same types of parameters with the same modes
 in the same order and the same result type; otherwise the later one is error **E3007**. Within one file a second declaration
 is still E3007. All of them stand for one function in C (10.9, 19).
 
