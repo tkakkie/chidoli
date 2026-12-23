@@ -132,22 +132,8 @@ examples of 11.3 (one accepted, one stopping with R0401) apply.
 The real C stack is bounded by a check the build enforces, so the budget is
 always reached first (11.4):
 
-- Each Chidoli function is emitted as one C function marked
-  `__attribute__((noinline))`. The C compiler runs with `-fstack-usage`;
-  the compiler checks the frame size reported for each such function and for
-  every copy of it that the C compiler makes under a longer name. A frame
-  fails the check if its size plus 16 bytes is larger than four times the
-  function's frame cost (11.3), or if it is neither `static` nor
-  `dynamic,bounded` (a maximum). If a frame fails, the C is compiled once more
-  with the same flags and with each function that has such a frame marked not
-  to be optimized (`optnone` for Clang, `optimize("O0")` for GCC); `--emit-c`
-  writes the C without these marks. All frames are checked again, and if one
-  fails, the build fails (exit code 3, an internal error). The 16
-  bytes cover what a call uses outside the reported frame, such as the
-  return address on x86-64, with 16-byte alignment. Since calls are admitted
-  only while the costs fit the budget, Chidoli calls use at most four times
-  the budget, 256 MiB, return addresses included. A build that fails so is a compiler bug,
-  never a conforming result for a program within the limits of 12.6.
+- Each Chidoli function is emitted as one C function, marked `__attribute__((used))`, which the C compiler may inline into other Chidoli functions. `chdu_main` is
+  always `noinline`, so no Chidoli function is inlined into the runtime. The compiler checks the frames as 11.8 says.
 - A Chidoli function with parameters takes one C parameter: a pointer to a
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
@@ -164,8 +150,6 @@ always reached first (11.4):
   - On Linux this is the stack of a new thread, which `main` waits for. The guard region is one page, with stack-clash protection (14.9).
   - On macOS it is the stack of the main thread. The linker sets its size to 328 MiB
     (14.9). `main` checks that it has this size, or exits with code 3, and takes all access from its lowest 64 MiB with `mprotect`: they are the guard region.
-- C sibling-call optimization is disabled (14.9), so C frames match Chidoli
-  calls one to one.
 - A `SIGSEGV`/`SIGBUS` handler on an alternate signal stack writes, with the
   `write` system call, `internal error: stack overflow` if the fault address
   is in the guard region (compared with its bounds as `uintptr_t` values,
@@ -217,6 +201,8 @@ pointer, which fits in the 8 MiB of 14.7. On macOS, `-Wl,-stack_size,0x14800000`
 is added for the linker, except with AddressSanitizer.
 On Linux,
 `-fstack-clash-protection` is added. The C compiler of macOS ignores it.
+
+GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, against partial inlining and against merging equal functions (11.8).
 
 No fast-math flags are ever used.
 
