@@ -9,7 +9,7 @@ import (
 )
 
 func (c *checker) call(n *ast.Call, want *checkedType) expression {
-	name := n.Callee.Text
+	name := n.Callee.Unqualified()
 	if !c.constantContext() {
 		return c.bodyCall(n, want, false)
 	}
@@ -17,12 +17,26 @@ func (c *checker) call(n *ast.Call, want *checkedType) expression {
 		c.wrongName(n.Callee)
 		return invalid()
 	}
+	if n.Callee.Qualifier != "" {
+		if c.hidden(n.Callee) {
+			return invalid()
+		}
+		if _, found := c.importTarget(n.Callee); !found {
+			return invalid()
+		}
+		if _, distinct := c.lookup(n.Callee).(*ast.Distinct); !distinct {
+			return c.forbidden(n.Callee.Position)
+		}
+		if !c.available(n.Callee) {
+			return invalid()
+		}
+	}
 	b := builtin.Lookup(name)
-	t := c.conversionType(name)
+	t := c.conversionType(n.Callee)
 	if !b.Constant && t == nil {
 		return c.forbidden(n.Callee.Position)
 	}
-	if c.hidden(name) {
+	if c.hidden(n.Callee) {
 		c.uncheckedArguments(n)
 		return invalid()
 	}
@@ -44,11 +58,11 @@ func (c *checker) arity(n *ast.Call, count int) bool {
 	return false
 }
 
-func (c *Program) conversionType(name string) *checkedType {
-	if d, ok := c.names[name].(*ast.Distinct); ok {
+func (c *checker) conversionType(name lexer.Token) *checkedType {
+	if d, ok := c.lookup(name).(*ast.Distinct); ok {
 		return c.records[d]
 	}
-	return primitives[name]
+	return primitives[name.Unqualified()]
 }
 
 func (c *checker) conversionCall(n *ast.Call, t *checkedType) expression {
@@ -202,11 +216,13 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 	t := unknown
 	var fields []*ast.Member
 	var record *ast.Struct
-	if !c.hidden(n.Name.Text) {
-		if predeclared := namedBuiltinTypes[n.Name.Text]; predeclared.vector() {
+	if c.available(n.Name) {
+		if predeclared := namedBuiltinTypes[n.Name.Unqualified()]; predeclared.vector() {
 			record, t = predeclared.record, predeclared
-		} else if declared, ok := c.names[n.Name.Text].(*ast.Struct); ok {
+		} else if declared, ok := c.lookup(n.Name).(*ast.Struct); ok {
 			record, t = declared, c.records[declared]
+		} else {
+			c.wrongName(n.Name)
 		}
 	}
 	if record != nil {
@@ -222,8 +238,6 @@ func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) exp
 			c.error(n.Name.Position, "E4008", "struct literal must list all fields in declaration order", "")
 			t = unknown
 		}
-	} else {
-		c.wrongName(n.Name)
 	}
 	if c.lengthLiteral != nil && !t.vector() {
 		// A struct literal cannot contribute to an integer constant length.
@@ -265,14 +279,18 @@ func composite(t *checkedType, args []expression) expression {
 }
 
 func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression {
-	u, ok := c.names[n.Union.Text].(*ast.Union)
-	ok = ok && !c.hidden(n.Union.Text)
+	var u *ast.Union
+	var ok bool
+	if c.available(n.Union) {
+		u, ok = c.lookup(n.Union).(*ast.Union)
+		if !ok {
+			c.wrongName(n.Union)
+		}
+	}
 	t := unknown
 	payload := unknown
 	tag := 0
-	if !ok {
-		c.wrongName(n.Union)
-	} else {
+	if ok {
 		t = c.records[u]
 		tag, ok = t.caseByName[n.Case.Text]
 		if !ok {

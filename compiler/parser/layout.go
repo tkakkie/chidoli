@@ -17,12 +17,13 @@ const (
 	TightBefore
 	TightAfter
 	Omit
+	GlobalLet
 )
 
 // ParseLayout checks syntax as Parse does and returns the token roles for formatting.
 func ParseLayout(tokens []lexer.Token) ([]Layout, *lexer.Diagnostic) {
 	layout := make([]Layout, len(tokens))
-	if _, diagnostic := parse(tokens, layout); diagnostic != nil {
+	if _, diagnostic := parse(tokens, layout, 0, nil); diagnostic != nil {
 		return nil, diagnostic
 	}
 	return layout, nil

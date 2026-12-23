@@ -37,7 +37,7 @@ fn inspect(p: mut Pool[Vec2], label: ref Label, v: ref Vec2) {
 
 fn main() {}
 `, "")
-	fn := c.names["inspect"].(*ast.Function)
+	fn := c.names[declarationKey{name: "inspect"}].(*ast.Function)
 	stmts := fn.Body.Stmts
 	refRows := stmts[0].(*ast.CallStmt).Call.Args[0].Value
 	mutRows := stmts[1].(*ast.CallStmt).Call.Args[0].Value

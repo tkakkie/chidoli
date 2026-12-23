@@ -53,7 +53,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 }
 
 func (c *checker) declareLocal(name *lexer.Token, typ *checkedType, binding *ast.Binding) {
-	if c.locals[name.Text] != nil || c.names[name.Text] != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
+	if c.locals[name.Text] != nil || c.lookup(*name) != nil || predeclared(name.Text) || c.typeParameter(name.Text) != nil {
 		c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		if !predeclared(name.Text) {
 			c.naming(*name, false)

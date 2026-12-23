@@ -256,7 +256,7 @@ func (c *checker) rangeBounds(loop *ast.For) *rangeProof {
 			return &rangeProof{arrayEnd: uint64(t.length)}
 		}
 		if name, ok := ungroup(end.Base).(*ast.Name); ok && t.view() {
-			if view := c.locals[name.Token.Text]; view != nil {
+			if view := c.locals[name.Token.Unqualified()]; view != nil {
 				return &rangeProof{view: view, mutUses: view.mutUses}
 			}
 		}

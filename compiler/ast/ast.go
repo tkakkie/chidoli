@@ -52,11 +52,49 @@ func (at ExprAt) ExprID() int              { return int(at.id) }
 
 type Program struct {
 	At
-	Decls []Decl
+	Modules []Module
+	Decls   []Decl
+	Public  map[Decl]bool
+	Imports map[*Import]ImportTarget
 	// ExprCount is the number of expressions, with IDs starting at zero.
 	ExprCount int
 	// TokenCount includes line endings and EOF.
 	TokenCount int
+}
+
+type Import struct {
+	At
+	Name lexer.Token
+}
+
+func (*Import) decl() {}
+
+// ImportTarget is recorded once for each import the loader looks for.
+type ImportTarget struct {
+	File    lexer.FileIndex
+	Missing bool
+}
+
+// Module describes a source file in program order. The main module has index zero.
+type Module struct {
+	Name, Path string
+	Lines      int32
+}
+
+func (p *Program) SourcePath(at lexer.Position, mainPath string) string {
+	if p != nil && int(at.File) < len(p.Modules) && p.Modules[at.File].Path != "" {
+		return p.Modules[at.File].Path
+	}
+	return mainPath
+}
+
+func (p *Program) QualifiedName(name lexer.Token, separator string) string {
+	if int(name.File) < len(p.Modules) {
+		if module := p.Modules[name.File].Name; module != "" {
+			return module + separator + name.Text
+		}
+	}
+	return name.Text
 }
 
 type Function struct {

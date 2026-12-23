@@ -13,18 +13,18 @@ func (g *generator) poolCall(n *ast.Call, b builtin.Function, t check.Type, args
 	g.calls++
 	if b.Op == builtin.AllocatePool {
 		return g.storage(at, t, fmt.Sprintf("%s_alloc(%s, %s, %d, %d)",
-			g.cType(t), args[0], args[1], at.Line, at.Column))
+			g.cType(t), args[0], args[1], g.stopLine(at), at.Column))
 	}
 	pool := g.cType(g.body.Expression(n.Args[0].Value).Type)
 	var suffix, extra string
 	switch b.Op {
 	case builtin.PoolElement:
 		return g.storage(at, t, fmt.Sprintf("%s_insert(%s, %s, %d, %d)",
-			pool, args[0], cLvalue(args[1]).address(), at.Line, at.Column))
+			pool, args[0], cLvalue(args[1]).address(), g.stopLine(at), at.Column))
 	case builtin.PoolIndex:
 		// Negative indices convert to values above the maximum pool length.
 		return g.storage(at, t, fmt.Sprintf("%s_handle_at(%s, (uint64_t)%s, %d, %d)",
-			pool, args[0], args[1], at.Line, at.Column))
+			pool, args[0], args[1], g.stopLine(at), at.Column))
 	case builtin.PoolGet:
 		suffix = "get"
 	case builtin.PoolSet:

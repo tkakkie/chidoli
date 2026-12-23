@@ -83,7 +83,7 @@ func TestV002SyntaxDiagnostics(t *testing.T) {
 		{"let x = f(mut @1 (2))", "E5008", ""},
 		{"let x = f(mut @g()(1))", "E5008", ""},
 		{"let x = f(mut a[0]@(1))", "E2001", "A call has no types in brackets; they follow from the arguments."},
-		{"let x = f(mut p@.f())", "E2002", "There is no method syntax. Write `f(x, ...)`."},
+		{"let x = f(mut p@.f())", "E2002", "There is no method syntax. Write `f(x, ...)`. To call a function of the file `p.chi`, write `import p` at the top of this file."},
 		{"let x = f(mut @)", "E2001", ""},
 		{"let x = f(mut 1 + " + strings.Repeat("- ", 256) + "@-1)", "E9001", ""},
 		{"fn f(p: List@) {}", "E2001", typeHelp},

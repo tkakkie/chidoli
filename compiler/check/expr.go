@@ -128,18 +128,18 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.CaseValue:
 		return c.caseValue(n, want)
 	case *ast.Name:
-		if c.hidden(n.Token.Text) {
+		if !c.available(n.Token) {
 			return invalid()
 		}
-		if n.Token.Text == "None" {
+		if n.Token.Unqualified() == "None" {
 			return c.constructor(n.Token, nil, builtin.Function{Op: builtin.Tagged, Option: true}, want)
 		}
-		if l := c.locals[n.Token.Text]; l != nil {
+		if l := c.locals[n.Token.Unqualified()]; l != nil {
 			if c.constantContext() {
 				return c.forbidden(n.Token.Position)
 			}
 			result = rootedExpression(l.typ, l, nil)
-		} else if d, ok := c.names[n.Token.Text].(*ast.Binding); ok {
+		} else if d, ok := c.lookup(n.Token).(*ast.Binding); ok {
 			g := c.typeGlobal(d)
 			t := g.typ
 			if t == nil {
@@ -444,7 +444,7 @@ func (c *checker) defaultWant(e ast.Expr, want *checkedType) *checkedType {
 			return want
 		}
 	case *ast.Call:
-		if builtin.Lookup(n.Callee.Text).ValueContext {
+		if builtin.Lookup(n.Callee.Unqualified()).ValueContext {
 			return want
 		}
 	case *ast.Name, *ast.Literal, *ast.Unary, *ast.Binary, *ast.StructLiteral, *ast.Field, *ast.Index, *ast.CaseValue, *ast.Propagate:

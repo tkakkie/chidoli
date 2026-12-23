@@ -1,0 +1,6 @@
+// rule: 23.10, 23.3, 23.12, 4.8
+// expect: compile-error E3007 a.chi line 3 column 8
+import b
+import a
+
+fn main() {}

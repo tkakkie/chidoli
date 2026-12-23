@@ -3,7 +3,10 @@ package cgen
 import (
 	_ "embed"
 	"fmt"
+	"io"
 	"strings"
+
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 //go:embed runtime/preamble.c
@@ -71,7 +74,7 @@ func (g *generator) runtime() (string, string) {
 		if g.Replay {
 			mode, begin = cReplay, cReplayBegin
 			at := g.program.Main().Name.Position
-			position := fmt.Sprintf("%d, %d", at.Line, at.Column)
+			position := fmt.Sprintf("%d, %d", g.stopLine(at), at.Column)
 			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position)
 		} else {
 			mode, begin = cRecord, cRecordBegin
@@ -79,6 +82,15 @@ func (g *generator) runtime() (string, string) {
 		}
 	}
 	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails)
+	path := "chd_write(STDERR_FILENO, chd_path, sizeof chd_path - 1);"
+	if len(g.stopBase) != 0 {
+		path = `unsigned int chd_file = sizeof chd_files / sizeof chd_files[0] - 1;
+    while (chd_line <= chd_files[chd_file].base && chd_file != 0) --chd_file;
+    const char *chd_source = chd_files[chd_file].path;
+    chd_line -= chd_files[chd_file].base;
+    chd_write(STDERR_FILENO, chd_source, strlen(chd_source));`
+	}
+	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path)
 	var handles, pools, columns string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
@@ -90,6 +102,56 @@ func (g *generator) runtime() (string, string) {
 		columns = cColumns
 	}
 	return preamble + trace + mode + handles + pools + columns, cStart + finish + cReturn + main + cSignals + begin + cStack
+}
+
+func (g *generator) sourcePaths(mainPath string) {
+	n := max(1, len(g.tree.Modules))
+	g.paths = make([]string, n)
+	if n > 1 {
+		g.stopBase = make([]int32, n)
+	}
+	var base int32
+	for i := range n {
+		g.paths[i] = cString(g.tree.SourcePath(lexer.Position{File: lexer.FileIndex(i)}, mainPath))
+		if n > 1 {
+			g.stopBase[i] = base
+			base += g.tree.Modules[i].Lines
+		}
+	}
+}
+
+func (g *generator) pathAt(file lexer.FileIndex) string {
+	if int(file) >= len(g.paths) {
+		return g.paths[0]
+	}
+	return g.paths[file]
+}
+
+// The runtime decodes a program-wide line using a table of disjoint
+// source line ranges. The lexer byte limit keeps the sum within int.
+func (g *generator) stopLine(at lexer.Position) int32 {
+	if len(g.stopBase) != 0 {
+		return g.stopBase[at.File] + at.Line
+	}
+	return at.Line
+}
+
+func (g *generator) writeSourceTable(out io.Writer) error {
+	if len(g.stopBase) == 0 {
+		return nil
+	}
+	var text strings.Builder
+	text.WriteString("static const struct { int base; const char *path; } chd_files[] = {\n")
+	for i, base := range g.stopBase {
+		path := g.paths[i]
+		if i == 0 {
+			path = "chd_path"
+		}
+		fmt.Fprintf(&text, "    {%d, %s},\n", base, path)
+	}
+	text.WriteString("};\n")
+	_, err := io.WriteString(out, text.String())
+	return err
 }
 
 func fillRuntimePlaceholder(source, placeholder, value string) string {

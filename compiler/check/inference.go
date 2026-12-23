@@ -15,7 +15,7 @@ func (c *checker) inferenceOrder(node ast.Expr) int {
 	case *ast.Literal:
 		return 1
 	case *ast.Name:
-		if n.Token.Text == "None" {
+		if n.Token.Unqualified() == "None" {
 			return 2
 		}
 	case *ast.ArrayLiteral:
@@ -32,7 +32,7 @@ func (c *checker) inferenceOrder(node ast.Expr) int {
 		}
 		return order
 	case *ast.Call:
-		if n.Callee.Text == "Some" && len(n.Args) == 1 && n.Args[0].Mut.Line == 0 {
+		if n.Callee.Unqualified() == "Some" && len(n.Args) == 1 && n.Args[0].Mut.Line == 0 {
 			return c.inferenceOrder(n.Args[0].Value)
 		}
 	case *ast.Binary, *ast.Unary, *ast.Field, *ast.Index, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:

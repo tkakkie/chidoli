@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,7 +14,8 @@ import (
 )
 
 func header(src string) string {
-	return fmt.Sprintf("chidoli-record v0.0.5\nprogram %x\n", sha256.Sum256([]byte(src)))
+	sum := fmt.Sprintf("%x\n", sha256.Sum256([]byte(src)))
+	return fmt.Sprintf("chidoli-record v0.0.6\nprogram %x\n", sha256.Sum256([]byte(sum)))
 }
 
 func recordRun(t *testing.T, bin, src string, code int, out, diagnostic string, args ...string) string {
@@ -299,7 +301,7 @@ func TestRecordValidation(t *testing.T) {
 	testFile(t, "bad.chi", "?", 0600)
 	h := header("")
 	bad := []string{"", "\n",
-		strings.Replace(h, "v0.0.5", "v0.0.4", 1),
+		strings.Replace(h, "v0.0.6", "v0.0.5", 1),
 		strings.TrimSuffix(h, "\n"),
 		h[:len(h)-2] + "\n",
 		h[:len(h)-2] + "A\n",
@@ -307,16 +309,17 @@ func TestRecordValidation(t *testing.T) {
 		strings.Replace(h, "program ", "program  ", 1)}
 	for _, s := range []string{"", "clock", "clock 1 2", "clock =", "clock 0 ", "clock  0", "clock\t0", "clock 1\r",
 		" clock 1", "call", "call  =", "call 0x =", "call a-b =", "call a", "call a  =",
-		"call a = ", "call a = =", "call a = 1 2", "call a =1", "call a 2= 3",
+		"call a = ", "call a = =", "call a = 1  2", "call a =1", "call a 2= 3",
 		"call " + strings.Repeat("x", 256) + " =",
 		"call x " + strings.Repeat("1 ", 70000) + "= +0",
 		"call x " + strings.Repeat("0", 100000) + " =",
-		"program " + strings.Repeat("f", 64), "chidoli-record v0.0.5", "\x00"} {
+		"program " + strings.Repeat("f", 64), "chidoli-record v0.0.6", "\x00"} {
 		bad = append(bad, h+"clock 0\n"+s+"\n")
 	}
 	for _, s := range []string{"0x0000000", "0x000000000", "0x7f800001", "0xffc00000", "0x7ff0000000000001", "0xffffffffffffffff",
 		"0xABCDEF01", "0xzzzzzzzz", "0X00000000", "1.0", "inf", "NaN", "TRUE",
-		"00", "-01", "-0", "+1", "-", "18446744073709551616", "-9223372036854775809"} {
+		"00", "-01", "-0", "+1", "-", "18446744073709551616", "-9223372036854775809",
+		"x0", "xFF", "#0", "#01", "#+1", "#9223372036854775808"} {
 		bad = append(bad, h+"clock "+s+"\n", h+"call _ "+s+" =\n", h+"call _ = "+s+"\n")
 	}
 	for i, s := range bad {
@@ -327,7 +330,9 @@ func TestRecordValidation(t *testing.T) {
 		}
 	}
 	good := h + "clock true\ncall main -3 = 3\ncall " + strings.Repeat("_", 255) +
-		strings.Repeat(" 0", 100000) + " = nan\n" + strings.Repeat("\x00!", 100000)
+		strings.Repeat(" 0", 100000) + " = nan\n" +
+		"call values x" + strings.Repeat("0f", 100000) + " #9223372036854775807 = none x x1234\n" +
+		strings.Repeat("\x00!", 100000)
 	testFile(t, "r", good, 0600)
 	if err := copyRecord("r", "copy"); err != nil {
 		t.Fatal(err)
@@ -696,6 +701,29 @@ func TestRecordRemovedSource(t *testing.T) {
 	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nrm p.chi\n", 0700)
 	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--no-cache")
 	requireFileContents(t, "r", header(src))
+}
+
+// 18.1 and 23.14. A record cannot recreate a removed module through a symlink.
+func TestRecordRejectsRemovedModulePath(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	testFile(t, "a.chi", "pub let value = 1\n", 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\nrm a.chi\nln -s a.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	recordRun(t, bin, "import a\nfn main() {}\n", 2, "", "usage error: --record must be distinct", "--record", "r", "--no-cache")
+	if _, err := os.Stat("a.chi"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed module path: %v", err)
+	}
+}
+
+// 18.1. Renaming a link input during the build preserves its identity.
+func TestRecordRejectsRenamedLink(t *testing.T) {
+	bin := testCLI(t)
+	recordCC(t)
+	const helper = "int helper(void) { return 1; }\n"
+	testFile(t, "helper.c", helper, 0600)
+	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nif [ -e helper.c ]; then mv helper.c r; fi\n", 0700)
+	recordRun(t, bin, "fn main() {}\n", 2, "", "usage error: --record must be distinct", "--record", "r", "--link", "helper.c", "--no-cache")
+	requireFileContents(t, "r", helper)
 }
 
 // 18.1. A link input becomes unreachable if its directory becomes a file.

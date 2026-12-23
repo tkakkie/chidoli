@@ -30,11 +30,13 @@ func (trace Recording) Translate(program *ast.Program, path string, virtualClock
 
 func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, error) {
 	g := generator{
-		program: checked, Recording: trace,
-		typeNames:   make(map[check.Type]string),
-		constants:   make(map[check.Constant]string),
-		staticBytes: staticBytesPerToken * tree.TokenCount,
+		program: checked, tree: tree, Recording: trace,
+		typeNames:     make(map[check.Type]string),
+		constants:     make(map[check.Constant]string),
+		externSymbols: make(map[string]bool),
+		staticBytes:   staticBytesPerToken * tree.TokenCount,
 	}
+	g.sourcePaths(path)
 	costs := make(map[string]int64)
 	type function struct {
 		fn   *ast.Function
@@ -42,15 +44,16 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	var functions []function
 	add := func(fn *ast.Function, body *check.Body) {
-		names := namesForFunction(fn.Name.Text, body.UseNumber())
+		names := g.functionNames(fn.Name, body.UseNumber())
 		costs[names.symbol] = body.FrameCost()
 		g.functionDecl(fn, body, names)
 		functions = append(functions, function{fn, body})
 	}
 	for _, decl := range tree.Decls {
 		switch n := decl.(type) {
+		case *ast.Import:
 		case *ast.Extern:
-			costs[user(n.Name.Text)] = 0
+			costs[g.functionNames(n.Name, 0).symbol] = 0
 			g.externalDecl(n)
 		case *ast.Struct, *ast.Union, *ast.Distinct:
 			g.cType(checked.DeclType(n))
@@ -80,10 +83,13 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	if virtualClock {
 		clock = 1
 	}
-	g.bodyState = bodyState{path: cString(path), code: bufio.NewWriterSize(out, 32<<10)}
+	g.bodyState = bodyState{code: bufio.NewWriterSize(out, 32<<10)}
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
-		check.StackBudget, costs["chdu_main"], clock, g.path)
+		check.StackBudget, costs["chdu_main"], clock, g.paths[0])
 	if err != nil {
+		return costs, err
+	}
+	if err := g.writeSourceTable(out); err != nil {
 		return costs, err
 	}
 	// Registration selects the optional runtime sections, which must
@@ -117,7 +123,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	for _, function := range functions {
 		fn := function.fn
 		g.body = function.body
-		names := namesForFunction(fn.Name.Text, g.body.UseNumber())
+		names := g.functionNames(fn.Name, g.body.UseNumber())
 		// Buffer one body to learn the peak number of live addresses
 		// and parameter structs. The storage declarations use the
 		// signature's source line, so ending their line leaves the
@@ -153,6 +159,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.code.Write(body.Bytes())
 		}
 		g.sourceLine = pass.sourceLine
+		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
 		body.Reset()
 	}
@@ -165,11 +172,15 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 
 type generator struct {
 	program check.Program
+	tree    *ast.Program
 	body    *check.Body
 	Recording
 	bodyState
-	fragment  [cLineLimit]byte
-	directive [32]byte
+	fragment      [cLineLimit]byte
+	directive     [32]byte
+	paths         []string
+	stopBase      []int32
+	externSymbols map[string]bool
 	// Temporary names run across functions. Advance only after the final pass.
 	tempBase                               int
 	typeNames                              map[check.Type]string
@@ -189,7 +200,7 @@ type generator struct {
 }
 
 type bodyState struct {
-	path                     string
+	sourceFile               lexer.FileIndex
 	sourceLine               int32
 	lineBytes                int
 	code                     *bufio.Writer
@@ -236,14 +247,14 @@ const cLineLimit = 4000
 
 // emit appends a C fragment to its logical source line. Only these fragments
 // are packed. Directives, runtime code and global declarations stay separate.
-// A generator writes the code of one file, so lines alone tell places apart.
 func (g *generator) emit(at lexer.Position, format string, args ...any) {
 	fragment := fmt.Appendf(g.fragment[:0], format, args...)
-	if g.sourceLine != at.Line || g.lineBytes+1+len(fragment) > cLineLimit {
+	newFile := g.sourceFile != at.File
+	if newFile || g.sourceLine != at.Line || g.lineBytes+1+len(fragment) > cLineLimit {
 		g.endLine()
 	}
-	if g.sourceLine == 0 {
-		fmt.Fprintf(g.code, "#line %d %s\n", at.Line, g.path)
+	if g.sourceLine == 0 || newFile {
+		fmt.Fprintf(g.code, "#line %d %s\n", at.Line, g.pathAt(at.File))
 	} else if g.sourceLine != at.Line {
 		directive := append(g.directive[:0], "#line "...)
 		directive = strconv.AppendInt(directive, int64(at.Line), 10)
@@ -263,6 +274,7 @@ func (g *generator) emit(at lexer.Position, format string, args ...any) {
 	}
 	g.code.Write(fragment) // Flush returns the first write error.
 	g.sourceLine = at.Line
+	g.sourceFile = at.File
 	g.lineBytes += len(fragment)
 }
 
@@ -363,19 +375,23 @@ func (g *generator) assertLayout(name string, size, align int64) {
 
 func (g *generator) nameType(t check.Type) string {
 	if n := t.UseNumber(); n != 0 {
-		return fmt.Sprintf("chdg_%d_%s", n, user(t.Name()))
+		return fmt.Sprintf("chdg_%d_%s", n, g.topName(t.NameToken()))
 	}
 	var name string
 	// exhaustiveness: omit UnknownKind parameterKind
 	switch t.Kind() {
 	case check.DistinctKind:
-		name = g.typeNames[t.Underlying()]
+		if len(g.paths) > 1 && t.NameToken().File != 0 {
+			name = g.topName(t.NameToken())
+		} else {
+			name = g.typeNames[t.Underlying()]
+		}
 	case check.UnionKind, check.OptionKind, check.ResultKind:
 		if g.code != nil {
 			panic("missing tagged typedef")
 		}
 		if t.Kind() == check.UnionKind {
-			name = user(t.Name())
+			name = g.topName(t.NameToken())
 		} else {
 			prefix := "opt"
 			if t.Kind() == check.ResultKind {
@@ -423,7 +439,7 @@ func (g *generator) nameType(t check.Type) string {
 		if g.code != nil {
 			panic("missing C record typedef")
 		}
-		name = user(t.Name())
+		name = g.topName(t.NameToken())
 	case check.ArrayKind:
 		if g.code != nil {
 			panic("missing C array typedef")
@@ -462,7 +478,9 @@ func (g *generator) emitType(t check.Type) {
 	// exhaustiveness: omit UnknownKind parameterKind
 	switch t.Kind() {
 	case check.DistinctKind:
-		// The underlying primitive needs only a layout assertion.
+		if base := g.typeNames[t.Underlying()]; name != base {
+			fmt.Fprintf(&g.types, "typedef %s %s;\n", base, name)
+		}
 	case check.UnionKind, check.OptionKind, check.ResultKind:
 		g.emitTaggedType(t, name)
 	case check.PoolKind:
@@ -573,7 +591,7 @@ func (g *generator) scalar(t check.Type, bits uint64) string {
 
 func (g *generator) emitGlobal(n *ast.Binding) {
 	t, v := g.program.Global(n)
-	name := user(n.Name.Text)
+	name := g.topName(n.Name)
 	if scalarConstant(t) {
 		fmt.Fprintf(&g.declarations, "static const %s %s = %s;\n", g.cType(t), name, g.formatScalarConstant(t, v))
 		return
@@ -786,7 +804,12 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 
 type functionNames struct{ symbol, params, cost string }
 
-func namesForFunction(name string, use int) functionNames {
+func (g *generator) topName(name lexer.Token) string {
+	return user(g.tree.QualifiedName(name, "__"))
+}
+
+func (g *generator) functionNames(token lexer.Token, use int) functionNames {
+	name := g.tree.QualifiedName(token, "__")
 	if use == 0 {
 		return functionNames{user(name), "chd_params_" + name, "chd_cost_" + name}
 	}
@@ -865,7 +888,7 @@ func (g *generator) functionDecl(fn *ast.Function, body *check.Body, names funct
 
 func (g *generator) externalDecl(e *ast.Extern) {
 	fn := e.Head()
-	names := namesForFunction(fn.Name.Text, 0)
+	names := g.functionNames(fn.Name, 0)
 	g.parameterStruct(fn, g.program.Resolve, names.params)
 	types, args := []string{}, []string{}
 	for _, p := range fn.Params {
@@ -879,12 +902,13 @@ func (g *generator) externalDecl(e *ast.Extern) {
 	result, params := g.cType(resultType), strings.Join(types, ", ")
 	symbol := string(e.Symbol.Value)
 	out := &g.declarations
-	if !g.Replay {
+	if !g.Replay && !g.externSymbols[symbol] {
+		g.externSymbols[symbol] = true
 		fmt.Fprintf(out, "extern %s chdx_%s(%s) __asm__(chd_stringify(__USER_LABEL_PREFIX__) %q);\n", result, symbol, params, symbol)
 		fmt.Fprintf(out, "static %s (*const chd_keep_%s)(%s) __attribute__((used)) = &chdx_%s;\n", result, symbol, params, symbol)
 	}
 	if g.Hash != "" {
-		g.traceWrapper(fn, symbol, args)
+		g.traceWrapper(fn, names, symbol, args)
 		return
 	}
 	ret := ""
@@ -920,7 +944,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
 	g.bodyState = bodyState{
-		code: code, path: g.path, sourceLine: fn.Position().Line + 1, next: g.tempBase,
+		code: code, sourceFile: fn.Position().File, sourceLine: fn.Position().Line + 1, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
 		matches: prev.matches[:0], matchExits: matchExits,
 	}
@@ -993,11 +1017,11 @@ func (g *generator) storage(at lexer.Position, t check.Type, init string) string
 }
 
 func (g *generator) guard(cond, code string, at lexer.Position, message string) {
-	g.emit(at, "if (%s) chd_stop(\"%s\", %d, %d, %s);", cond, code, at.Line, at.Column, cString(message))
+	g.emit(at, "if (%s) chd_stop(\"%s\", %d, %d, %s);", cond, code, g.stopLine(at), at.Column, cString(message))
 }
 
 func (g *generator) guardOverflow(cond string, at lexer.Position) {
-	g.emit(at, "if (%s) chd_stop(\"R0101\", %d, %d, chd_ovf);", cond, at.Line, at.Column)
+	g.emit(at, "if (%s) chd_stop(\"R0101\", %d, %d, chd_ovf);", cond, g.stopLine(at), at.Column)
 }
 
 func (g *generator) blockCode(block *ast.Block, mark string) {
@@ -1088,7 +1112,7 @@ func (g *generator) arenaCode(n *ast.Arena) {
 	mark := g.temp()
 	g.emit(at, "chd_arena_mark %s;", mark)
 	g.emit(at, "%s.chd_open = chd_open; %s.chd_top = chd_top;", mark, mark)
-	g.emit(at, "chd_arena %s = chd_begin_arena(%s, %d, %d);", user(n.Name.Text), capacity, at.Line, at.Column)
+	g.emit(at, "chd_arena %s = chd_begin_arena(%s, %d, %d);", user(n.Name.Text), capacity, g.stopLine(at), at.Column)
 	g.blockCode(n.Body, mark)
 	g.emit(n.Body.Close, "}")
 }
