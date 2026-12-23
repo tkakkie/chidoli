@@ -416,6 +416,15 @@ func TestRecordPathBytes(t *testing.T) {
 	}
 	recordRun(t, bin, src, 2, "", "usage error: invalid path for --replay:",
 		"--link", "missing.c", "--replay", "record-\n")
+	// A byte that is not UTF-8 is allowed too. Not every file system has such
+	// names, so the directory is missing and only the kind of error counts.
+	for _, flag := range []string{"--record", "--replay"} {
+		out, err := testCommand(t, bin, "run", flag, "missing/\xff", "p.chi").CombinedOutput()
+		checkExit(t, err, 2)
+		if text := string(out); strings.Contains(text, "invalid path") || !strings.Contains(text, "missing/") {
+			t.Errorf("%s: want the error of a missing directory, got %q", flag, text)
+		}
+	}
 	for _, suffix := range []string{" ", "\x7f", "é"} {
 		t.Run(fmt.Sprintf("%02x", suffix), func(t *testing.T) {
 			path := "record-" + suffix
