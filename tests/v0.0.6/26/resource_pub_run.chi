@@ -1,0 +1,21 @@
+// rule: 26.1, 23.5
+// expect: run
+// stdout:
+// pub none
+// end
+pub resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn main() {
+    let none: Option[Block] = None
+    match move none {
+        Some(block) {
+            drop_block(move block)
+            print("some")
+        }
+        None {
+            print("pub none")
+        }
+    }
+}

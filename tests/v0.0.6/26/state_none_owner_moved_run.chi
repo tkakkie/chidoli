@@ -1,0 +1,26 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// moved none
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+            print("moved some")
+        }
+        None {
+            print("moved none")
+        }
+    }
+}
+
+fn main() {
+    let none: Option[Block] = None
+    let moved = move none
+    consume(move moved)
+}

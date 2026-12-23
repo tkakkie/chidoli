@@ -1,0 +1,31 @@
+// rule: 26.6, 7.12
+// expect: run
+// stdout:
+// body
+// relay
+// consume
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn relay(opt: move Option[Block]) -> Option[Block] {
+    print("relay")
+    return move opt
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    print("consume")
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    defer consume(relay(move opt))
+    print("body")
+}

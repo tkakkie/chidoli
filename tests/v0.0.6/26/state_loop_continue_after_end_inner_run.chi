@@ -1,0 +1,41 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// skip 0
+// full 1
+// skip 2
+// full 3
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    for i in 0..4 {
+        let inner: Option[Block] = None
+        if i % 2 == 0 {
+            consume(move inner)
+            if i == 0 {
+                print("skip 0")
+            } else {
+                print("skip 2")
+            }
+            continue
+        }
+        consume(move inner)
+        if i == 1 {
+            print("full 1")
+        } else {
+            print("full 3")
+        }
+    }
+}

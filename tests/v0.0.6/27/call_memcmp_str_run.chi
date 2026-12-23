@@ -1,0 +1,15 @@
+// rule: 27.2, 27.4
+// expect: run
+// stdout:
+// true
+// true
+// true
+// end
+extern "memcmp" fn compare_str(a: ref [4]u8, text: ref str) -> i32
+
+fn main() {
+    let a: [4]u8 = [97, 98, 99, 100]
+    print(compare_str(a, "abcd") == 0)
+    print(compare_str(a, "abce") < 0)
+    print(compare_str(a, "abcc") > 0)
+}

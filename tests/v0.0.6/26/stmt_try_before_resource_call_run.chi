@@ -1,0 +1,55 @@
+// rule: 26.4, 7.11, 6.17
+// expect: run
+// stdout:
+// 5
+// none
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn maybe_num(ok: bool) -> Option[i64] {
+    if ok {
+        return Some(5)
+    }
+    return None
+}
+
+fn make_none() -> Option[Block] {
+    return None
+}
+
+fn take_pair(n: i64, opt: move Option[Block]) -> i64 {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    return n
+}
+
+fn run_step(ok: bool) -> Option[i64] {
+    let total = take_pair(maybe_num(ok)?, make_none())
+    return Some(total)
+}
+
+fn main() {
+    match run_step(true) {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("none")
+        }
+    }
+
+    match run_step(false) {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("none")
+        }
+    }
+}

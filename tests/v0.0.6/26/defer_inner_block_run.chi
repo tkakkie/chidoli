@@ -1,0 +1,52 @@
+// rule: 26.6, 7.12
+// expect: run
+// stdout:
+// inner body
+// inner close
+// after inner
+// outer defer body
+// outer close
+// after outer true
+// outer close
+// after outer false
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn close_opt(opt: move Option[Block], label: ref str) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    print(label)
+}
+
+fn test_outer(use_defer: bool) {
+    let outer: Option[Block] = None
+    if use_defer {
+        defer close_opt(move outer, "outer close")
+        print("outer defer body")
+    } else {
+        close_opt(move outer, "outer close")
+    }
+    if use_defer {
+        print("after outer true")
+    } else {
+        print("after outer false")
+    }
+}
+
+fn main() {
+    if true {
+        let inner: Option[Block] = None
+        defer close_opt(move inner, "inner close")
+        print("inner body")
+    }
+    print("after inner")
+
+    test_outer(true)
+    test_outer(false)
+}

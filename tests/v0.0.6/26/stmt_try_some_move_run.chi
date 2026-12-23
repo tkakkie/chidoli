@@ -1,0 +1,35 @@
+// rule: 26.4, 7.11
+// expect: run
+// stdout:
+// unpacked
+// end
+resource Block
+
+extern "malloc" fn make_block(size: u64) -> Option[Block]
+
+extern "free" fn drop_block(block: move Block)
+
+fn round_trip(block: move Block) -> Option[i64] {
+    let own = Some(move block)?
+    drop_block(move own)
+    return Some(1)
+}
+
+fn main() {
+    match make_block(8) {
+        Some(block) {
+            match round_trip(move block) {
+                Some(n) {
+                    assert(n == 1)
+                    print("unpacked")
+                }
+                None {
+                    print("none")
+                }
+            }
+        }
+        None {
+            print("alloc none")
+        }
+    }
+}

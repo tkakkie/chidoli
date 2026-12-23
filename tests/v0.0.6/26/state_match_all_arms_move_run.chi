@@ -1,0 +1,49 @@
+// rule: 26.5, 7.10
+// expect: run
+// stdout:
+// low
+// mid
+// high
+// end
+union Mode {
+    Low
+    Mid
+    High
+}
+
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn handle(mode: Mode) {
+    let opt: Option[Block] = None
+    match mode {
+        Mode.Low {
+            consume(move opt)
+            print("low")
+        }
+        Mode.Mid {
+            consume(move opt)
+            print("mid")
+        }
+        Mode.High {
+            consume(move opt)
+            print("high")
+        }
+    }
+}
+
+fn main() {
+    handle(Mode.Low)
+    handle(Mode.Mid)
+    handle(Mode.High)
+}

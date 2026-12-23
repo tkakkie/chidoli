@@ -1,0 +1,34 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// early
+// normal
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn check(early: bool) {
+    let opt: Option[Block] = None
+    if early {
+        consume(move opt)
+        print("early")
+        return
+    }
+    consume(move opt)
+    print("normal")
+}
+
+fn main() {
+    check(true)
+    check(false)
+}

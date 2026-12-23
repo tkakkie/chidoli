@@ -1,0 +1,39 @@
+// rule: 26.6, 26.3
+// expect: run
+// stdout:
+// peek
+// touch
+// drop
+// end
+resource Block
+
+extern "malloc" fn make_block(size: u64) -> Option[Block]
+
+extern "free" fn drop_block(block: move Block)
+
+fn peek(block: ref Block) {
+    print("peek")
+}
+
+fn touch(block: mut Block) {
+    print("touch")
+}
+
+fn close_with_log(block: move Block) {
+    drop_block(move block)
+    print("drop")
+}
+
+fn main() {
+    match make_block(8) {
+        Some(block) {
+            var own = move block
+            defer close_with_log(move own)
+            peek(own)
+            touch(mut own)
+        }
+        None {
+            print("none")
+        }
+    }
+}

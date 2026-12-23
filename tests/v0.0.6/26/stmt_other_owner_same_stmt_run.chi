@@ -1,0 +1,35 @@
+// rule: 26.4, 8.7
+// expect: run
+// stdout:
+// done
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn combine_ref(keep: ref Block, gone: move Block) {
+    drop_block(move gone)
+}
+
+fn combine_mut(keep: mut Block, gone: move Block) {
+    drop_block(move gone)
+}
+
+fn exercise(a: move Block, b: move Block, c: move Block) {
+    var keep = move a
+    combine_ref(keep, move b)
+    combine_mut(mut keep, move c)
+    drop_block(move keep)
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    match move opt {
+        Some(first) {
+            drop_block(move first)
+        }
+        None {
+            print("done")
+        }
+    }
+}

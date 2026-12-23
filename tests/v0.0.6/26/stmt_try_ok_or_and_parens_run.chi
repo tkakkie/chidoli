@@ -1,0 +1,53 @@
+// rule: 26.4, 7.11
+// expect: run
+// stdout:
+// ok_or err
+// parens none
+// end
+union LoadError {
+    NotFound
+}
+
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn open_none() -> Option[Block] {
+    return None
+}
+
+fn via_ok_or() -> Result[i64, LoadError] {
+    let block = ok_or(open_none(), LoadError.NotFound)?
+    drop_block(move block)
+    return Ok(1)
+}
+
+fn via_parens() -> Option[i64] {
+    let block = (open_none())?
+    drop_block(move block)
+    return Some(1)
+}
+
+fn main() {
+    match via_ok_or() {
+        Ok(n) {
+            print(n)
+        }
+        Err(err) {
+            match err {
+                LoadError.NotFound {
+                    print("ok_or err")
+                }
+            }
+        }
+    }
+
+    match via_parens() {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("parens none")
+        }
+    }
+}

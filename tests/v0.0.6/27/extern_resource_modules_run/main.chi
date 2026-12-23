@@ -1,0 +1,37 @@
+// rule: 27.1, 23.5
+// expect: run
+// stdout:
+// empty none
+// end
+import store
+
+extern "abs" fn peek_block(block: ref store.Block) -> i32
+
+extern "labs" fn touch_block(block: mut store.Block) -> i64
+
+fn main() {
+    let run_calls = false
+    if run_calls {
+        match store.make_block(8) {
+            Some(block) {
+                var own = move block
+                let a = peek_block(own)
+                let b = touch_block(mut own)
+                print(a)
+                print(b)
+                store.drop_block(move own)
+            }
+            None {}
+        }
+    }
+
+    match store.empty() {
+        Some(block) {
+            store.drop_block(move block)
+            print("empty some")
+        }
+        None {
+            print("empty none")
+        }
+    }
+}

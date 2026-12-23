@@ -1,0 +1,58 @@
+// rule: 26.6, 7.11, 7.12
+// expect: run
+// stdout:
+// body 42
+// defer close
+// got 42
+// defer close
+// got none
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn close_opt(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    print("defer close")
+}
+
+fn maybe_num(ok: bool) -> Option[i64] {
+    if ok {
+        return Some(42)
+    }
+    return None
+}
+
+fn run_try(ok: bool) -> Option[i64] {
+    let opt: Option[Block] = None
+    defer close_opt(move opt)
+    let n = maybe_num(ok)?
+    print("body 42")
+    return Some(n)
+}
+
+fn main() {
+    match run_try(true) {
+        Some(n) {
+            assert(n == 42)
+            print("got 42")
+        }
+        None {
+            print("got none")
+        }
+    }
+
+    match run_try(false) {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("got none")
+        }
+    }
+}

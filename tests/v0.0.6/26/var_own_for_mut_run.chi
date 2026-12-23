@@ -1,0 +1,36 @@
+// rule: 26.3, 26.2
+// expect: run
+// stdout:
+// payload none
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn touch(block: mut Block) {
+    print("touch")
+}
+
+fn from_param(block: move Block) {
+    var own = move block
+    touch(mut own)
+    drop_block(move own)
+}
+
+fn from_payload(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            var own = move block
+            touch(mut own)
+            from_param(move own)
+        }
+        None {
+            print("payload none")
+        }
+    }
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    from_payload(move opt)
+}

@@ -1,0 +1,30 @@
+// rule: 26.2
+// expect: run
+// stdout:
+// arg
+// match none
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn relay(opt: move Option[Block]) -> Option[Block] {
+    print("arg")
+    return move opt
+}
+
+fn main() {
+    let first: Option[Block] = None
+    let second = move first
+    var third = move second
+    let fourth = relay(move third)
+    match move fourth {
+        Some(block) {
+            drop_block(move block)
+            print("match some")
+        }
+        None {
+            print("match none")
+        }
+    }
+}

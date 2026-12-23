@@ -1,0 +1,34 @@
+// rule: 26.5, 8.6
+// expect: run
+// stdout:
+// escaped
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn spin_forever(opt: move Option[Block]) {
+    for {}
+}
+
+fn maybe_spin(flag: bool) {
+    let opt: Option[Block] = None
+    if flag {
+        for {}
+    }
+    consume(move opt)
+    print("escaped")
+}
+
+fn main() {
+    maybe_spin(false)
+}

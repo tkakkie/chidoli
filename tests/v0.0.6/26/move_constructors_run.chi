@@ -1,0 +1,61 @@
+// rule: 26.2, 5.14
+// expect: run
+// stdout:
+// ok_or err 9
+// some ok
+// end
+resource Block
+
+extern "malloc" fn make_block(size: u64) -> Option[Block]
+
+extern "free" fn drop_block(block: move Block)
+
+fn wrap_some(block: move Block) -> Option[Block] {
+    return Some(move block)
+}
+
+fn wrap_ok(block: move Block) -> Result[Block, i64] {
+    return Ok(move block)
+}
+
+fn main() {
+    let empty: Option[Block] = None
+    let r1 = ok_or(move empty, 9)
+    match move r1 {
+        Ok(block) {
+            drop_block(move block)
+            print("ok_or ok")
+        }
+        Err(code) {
+            assert(code == 9)
+            print("ok_or err 9")
+        }
+    }
+
+    match make_block(8) {
+        Some(block) {
+            let opt = wrap_some(move block)
+            let res = ok_or(move opt, 1)
+            match move res {
+                Ok(inner) {
+                    let again = wrap_ok(move inner)
+                    match move again {
+                        Ok(final_block) {
+                            drop_block(move final_block)
+                            print("some ok")
+                        }
+                        Err(e) {
+                            print(e)
+                        }
+                    }
+                }
+                Err(e) {
+                    print(e)
+                }
+            }
+        }
+        None {
+            print("alloc none")
+        }
+    }
+}

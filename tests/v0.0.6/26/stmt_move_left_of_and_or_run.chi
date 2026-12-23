@@ -1,0 +1,43 @@
+// rule: 26.4, 6.17
+// expect: run
+// stdout:
+// true
+// false
+// true
+// true
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn consume_to_bool(opt: move Option[Block], value: bool) -> bool {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    return value
+}
+
+fn rhs(v: bool) -> bool {
+    return v
+}
+
+fn main() {
+    let a: Option[Block] = None
+    let r1 = consume_to_bool(move a, true) and rhs(true)
+    print(r1)
+
+    let b: Option[Block] = None
+    let r2 = consume_to_bool(move b, false) and rhs(true)
+    print(r2)
+
+    let c: Option[Block] = None
+    let r3 = consume_to_bool(move c, false) or rhs(true)
+    print(r3)
+
+    let d: Option[Block] = None
+    let r4 = consume_to_bool(move d, true) or rhs(false)
+    print(r4)
+}

@@ -1,0 +1,44 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// 0
+// 1
+// 2
+// outer done
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn make_none() -> Option[Block] {
+    return None
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    let outer: Option[Block] = None
+    for i in 0..3 {
+        match make_none() {
+            Some(block) {
+                if i == 1 {
+                    drop_block(move block)
+                    break
+                }
+                drop_block(move block)
+            }
+            None {
+                print(i)
+            }
+        }
+    }
+    consume(move outer)
+    print("outer done")
+}

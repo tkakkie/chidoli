@@ -1,0 +1,9 @@
+pub resource Block
+
+pub extern "malloc" fn make_block(size: u64) -> Option[Block]
+
+pub extern "free" fn drop_block(block: move Block)
+
+pub fn empty() -> Option[Block] {
+    return None
+}

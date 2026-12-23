@@ -1,0 +1,34 @@
+// rule: 26.6, 7.12
+// expect: run
+// stdout:
+// body
+// show
+// close
+// end
+resource Block
+
+extern "malloc" fn make_block(size: u64) -> Option[Block]
+
+extern "free" fn drop_block(block: move Block)
+
+fn show(block: ref Block) {
+    print("show")
+}
+
+fn close_with_log(block: move Block) {
+    drop_block(move block)
+    print("close")
+}
+
+fn main() {
+    match make_block(8) {
+        Some(block) {
+            defer close_with_log(move block)
+            defer show(block)
+            print("body")
+        }
+        None {
+            print("none")
+        }
+    }
+}

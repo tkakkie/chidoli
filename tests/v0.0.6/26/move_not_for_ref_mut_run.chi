@@ -1,0 +1,38 @@
+// rule: 26.2, 26.3
+// expect: run
+// stdout:
+// done none
+// end
+resource Block
+
+extern "free" fn drop_block(block: move Block)
+
+fn peek(block: ref Block) -> i64 {
+    return 10
+}
+
+fn mutate(block: mut Block) {
+    print("mutated")
+}
+
+fn exercise(block: move Block) {
+    let a = peek(block)
+    print(a)
+    var own = move block
+    let b = peek(own)
+    print(b)
+    mutate(mut own)
+    drop_block(move own)
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    match move opt {
+        Some(block) {
+            exercise(move block)
+        }
+        None {
+            print("done none")
+        }
+    }
+}
