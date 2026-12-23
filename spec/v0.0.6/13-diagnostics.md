@@ -184,7 +184,7 @@ Syntax: section 3. Others:
 | E7001 | The location the stop would have (11.2) |
 | E7002 | The first token of the part that is not allowed (the `.` of a field access, a swizzle or `.len`, the `[` of an index, the `?`, the name of a call), or the name of a global `let` without an initializer |
 | E7003 | The name, in its declaration, of the constant of the cycle declared first in the file |
-| E9001 | See 12.6 and 16.3 |
+| E9001 | See 12.6, 16.3, 23.3 and 24.6 |
 
 When the other rules of this specification reject a program with at least
 one error code, but through an omission or a contradiction leave open which
@@ -245,7 +245,7 @@ are not such cases.
 | E4018 | 6.16 | Array literal length mismatch |
 | E4019 | 11.5 | Function frame cost exceeds the stack budget |
 | E4020 | 5.10, 5.14, 6.16, 21.1, 26.1, 27.1 | Type not allowed in this position |
-| E4021 | 6.20 | `mut` missing before an argument, or not wanted there |
+| E4021 | 6.20, 26.2 | `mut` or `move` missing before an argument, or not wanted there |
 | E4022 | 7.1 | View, managed or resource type uninitialized |
 | E4023 | 7.10 | `match` on a type without cases |
 | E4024 | 7.10 | Pattern that does not belong to the type |
@@ -262,8 +262,8 @@ are not such cases.
 | E5005 | 8.5 | Missing return |
 | E5006 | 8.6 | Unreachable statement |
 | E5007 | 7.7 | `break` or `continue` outside a loop |
-| E5008 | 3.7, 3.14, 20.1, 22.6 | Invalid assignment target or `mut` argument |
-| E5009 | 8.7, 21.4 | A place passed as `mut` is used elsewhere in the statement |
+| E5008 | 3.7, 3.14, 20.1, 22.6, 26.2 | Invalid assignment target, `mut` argument or operand of `move` |
+| E5009 | 8.7, 21.4, 26.4 | A place passed as `mut`, or given away, is used elsewhere in the statement |
 | E5010 | 7.12 | `?` in the call of a `defer` |
 | E5011 | 8.8, 25.5 | Rows changed in a loop that holds them |
 | E5012 | 21.4 | Element of a column array or slice passed as `ref` or `mut` |
@@ -273,7 +273,7 @@ are not such cases.
 | E7001 | 5.3, 6.9 | Constant evaluation stops |
 | E7002 | 5.3, 5.12, 5.16, 6.9, 6.10, 7.11, 22.5, 22.6 | Global constant without an initializer, or not a constant expression |
 | E7003 | 6.10 | Cycle among global constants |
-| E9001 | 12.6, 16.3 | Implementation limit exceeded |
+| E9001 | 12.6, 16.3, 23.3, 24.6 | Implementation limit exceeded |
 
 **13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 27. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
