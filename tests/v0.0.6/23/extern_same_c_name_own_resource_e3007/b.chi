@@ -1,0 +1,5 @@
+pub resource File
+
+fn helper() {}
+
+extern "fflush" fn flush_other(file: mut File) -> i32

@@ -1,0 +1,291 @@
+// rule: 24.6
+// expect: compile-error E9001 line 284 column 18
+struct P[A, B] {
+    n: u8
+}
+
+struct Q[A] {
+    n: u8
+}
+
+fn step[T](
+    v: ref T,
+    w: ref Option[P[P[P[P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]],
+        P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]]],
+        P[P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]],
+        P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]]]],
+        P[P[P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]],
+        P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]]],
+        P[P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]],
+        P[P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]],
+        P[P[P[P[P[T, P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]],
+        P[P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]],
+        P[P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]], P[P[P[T, T], P[T, T]], P[P[T, T], P[T, T]]]]]]]]]]],
+) -> Q[T] {
+    return Q{n: 0}
+}
+
+fn chain_a[T](v: ref T) {
+    let a1 = step(v, None)
+    let a2 = step(a1, None)
+    let a3 = step(a2, None)
+    let a4 = step(a3, None)
+    let a5 = step(a4, None)
+    let a6 = step(a5, None)
+    let a7 = step(a6, None)
+    let a8 = step(a7, None)
+    let a9 = step(a8, None)
+    let a10 = step(a9, None)
+    let a11 = step(a10, None)
+    let a12 = step(a11, None)
+    let a13 = step(a12, None)
+    let a14 = step(a13, None)
+    let a15 = step(a14, None)
+    let a16 = step(a15, None)
+    let a17 = step(a16, None)
+    let a18 = step(a17, None)
+    let a19 = step(a18, None)
+    let a20 = step(a19, None)
+    let a21 = step(a20, None)
+    let a22 = step(a21, None)
+    let a23 = step(a22, None)
+    let a24 = step(a23, None)
+    let a25 = step(a24, None)
+    let a26 = step(a25, None)
+    let a27 = step(a26, None)
+    let a28 = step(a27, None)
+    let a29 = step(a28, None)
+    let a30 = step(a29, None)
+    let a31 = step(a30, None)
+    let a32 = step(a31, None)
+    let a33 = step(a32, None)
+    let a34 = step(a33, None)
+    let a35 = step(a34, None)
+    let a36 = step(a35, None)
+    let a37 = step(a36, None)
+    let a38 = step(a37, None)
+    let a39 = step(a38, None)
+    let a40 = step(a39, None)
+    let a41 = step(a40, None)
+    let a42 = step(a41, None)
+    let a43 = step(a42, None)
+    let a44 = step(a43, None)
+    let a45 = step(a44, None)
+    let a46 = step(a45, None)
+    let a47 = step(a46, None)
+    let a48 = step(a47, None)
+    let a49 = step(a48, None)
+    let a50 = step(a49, None)
+    let a51 = step(a50, None)
+    let a52 = step(a51, None)
+    let a53 = step(a52, None)
+    let a54 = step(a53, None)
+    let a55 = step(a54, None)
+    let a56 = step(a55, None)
+    let a57 = step(a56, None)
+    let a58 = step(a57, None)
+    let a59 = step(a58, None)
+    let a60 = step(a59, None)
+    let a61 = step(a60, None)
+    let a62 = step(a61, None)
+    let a63 = step(a62, None)
+    let a64 = step(a63, None)
+    let a65 = step(a64, None)
+    let a66 = step(a65, None)
+    let a67 = step(a66, None)
+    let a68 = step(a67, None)
+    let a69 = step(a68, None)
+    let a70 = step(a69, None)
+    let a71 = step(a70, None)
+    let a72 = step(a71, None)
+    let a73 = step(a72, None)
+    let a74 = step(a73, None)
+    let a75 = step(a74, None)
+    let a76 = step(a75, None)
+    let a77 = step(a76, None)
+    let a78 = step(a77, None)
+    let a79 = step(a78, None)
+    let a80 = step(a79, None)
+    let a81 = step(a80, None)
+    let a82 = step(a81, None)
+    let a83 = step(a82, None)
+    let a84 = step(a83, None)
+    let a85 = step(a84, None)
+    let a86 = step(a85, None)
+    let a87 = step(a86, None)
+    let a88 = step(a87, None)
+    let a89 = step(a88, None)
+    let a90 = step(a89, None)
+    let a91 = step(a90, None)
+    let a92 = step(a91, None)
+    let a93 = step(a92, None)
+    let a94 = step(a93, None)
+    let a95 = step(a94, None)
+    let a96 = step(a95, None)
+    let a97 = step(a96, None)
+    let a98 = step(a97, None)
+    let a99 = step(a98, None)
+    let a100 = step(a99, None)
+}
+
+fn chain_b[T](v: ref T) {
+    let a1 = step(v, None)
+    let a2 = step(a1, None)
+    let a3 = step(a2, None)
+    let a4 = step(a3, None)
+    let a5 = step(a4, None)
+    let a6 = step(a5, None)
+    let a7 = step(a6, None)
+    let a8 = step(a7, None)
+    let a9 = step(a8, None)
+    let a10 = step(a9, None)
+    let a11 = step(a10, None)
+    let a12 = step(a11, None)
+    let a13 = step(a12, None)
+    let a14 = step(a13, None)
+    let a15 = step(a14, None)
+    let a16 = step(a15, None)
+    let a17 = step(a16, None)
+    let a18 = step(a17, None)
+    let a19 = step(a18, None)
+    let a20 = step(a19, None)
+    let a21 = step(a20, None)
+    let a22 = step(a21, None)
+    let a23 = step(a22, None)
+    let a24 = step(a23, None)
+    let a25 = step(a24, None)
+    let a26 = step(a25, None)
+    let a27 = step(a26, None)
+    let a28 = step(a27, None)
+    let a29 = step(a28, None)
+    let a30 = step(a29, None)
+    let a31 = step(a30, None)
+    let a32 = step(a31, None)
+    let a33 = step(a32, None)
+    let a34 = step(a33, None)
+    let a35 = step(a34, None)
+    let a36 = step(a35, None)
+    let a37 = step(a36, None)
+    let a38 = step(a37, None)
+    let a39 = step(a38, None)
+    let a40 = step(a39, None)
+    let a41 = step(a40, None)
+    let a42 = step(a41, None)
+    let a43 = step(a42, None)
+    let a44 = step(a43, None)
+    let a45 = step(a44, None)
+    let a46 = step(a45, None)
+    let a47 = step(a46, None)
+    let a48 = step(a47, None)
+    let a49 = step(a48, None)
+    let a50 = step(a49, None)
+    let a51 = step(a50, None)
+    let a52 = step(a51, None)
+    let a53 = step(a52, None)
+    let a54 = step(a53, None)
+    let a55 = step(a54, None)
+    let a56 = step(a55, None)
+    let a57 = step(a56, None)
+    let a58 = step(a57, None)
+    let a59 = step(a58, None)
+    let a60 = step(a59, None)
+    let a61 = step(a60, None)
+    let a62 = step(a61, None)
+    let a63 = step(a62, None)
+    let a64 = step(a63, None)
+    let a65 = step(a64, None)
+    let a66 = step(a65, None)
+    let a67 = step(a66, None)
+    let a68 = step(a67, None)
+    let a69 = step(a68, None)
+    let a70 = step(a69, None)
+    let a71 = step(a70, None)
+    let a72 = step(a71, None)
+    let a73 = step(a72, None)
+    let a74 = step(a73, None)
+    let a75 = step(a74, None)
+    let a76 = step(a75, None)
+    let a77 = step(a76, None)
+    let a78 = step(a77, None)
+    let a79 = step(a78, None)
+    let a80 = step(a79, None)
+    let a81 = step(a80, None)
+    let a82 = step(a81, None)
+    let a83 = step(a82, None)
+    let a84 = step(a83, None)
+    let a85 = step(a84, None)
+    let a86 = step(a85, None)
+    let a87 = step(a86, None)
+    let a88 = step(a87, None)
+    let a89 = step(a88, None)
+    let a90 = step(a89, None)
+    let a91 = step(a90, None)
+    let a92 = step(a91, None)
+    let a93 = step(a92, None)
+    let a94 = step(a93, None)
+    let a95 = step(a94, None)
+    let a96 = step(a95, None)
+    let a97 = step(a96, None)
+    let a98 = step(a97, None)
+    let a99 = step(a98, None)
+    let nested = step(step(a99, None), None)
+}
+
+fn after[T](v: ref T) {
+    let more = step(v, None)
+}
+
+fn main() {}
