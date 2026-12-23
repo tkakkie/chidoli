@@ -399,6 +399,33 @@ func TestRecordPaths(t *testing.T) {
 	requireFileContents(t, "--sanitize", header("fn main() {}\n"))
 }
 
+// 12.3, 18.1, 27.4.
+func TestRecordPathBytes(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = "fn main() {\n    print(42)\n}\n"
+	for _, flag := range []string{"--record", "--replay"} {
+		for _, suffix := range []string{"\x01", "\t", "\n", "\x1f"} {
+			t.Run(fmt.Sprintf("%s/%02x", flag, suffix), func(t *testing.T) {
+				path := strings.TrimPrefix(flag, "--") + "-" + suffix
+				defer checkAbsent(t, path)
+				diagnostic := fmt.Sprintf("usage error: invalid path for %s: %q\n", flag, path)
+				recordRun(t, bin, src, 2, "", diagnostic, flag, path)
+			})
+		}
+	}
+	recordRun(t, bin, src, 2, "", "usage error: invalid path for --replay:",
+		"--link", "missing.c", "--replay", "record-\n")
+	for _, suffix := range []string{" ", "\x7f", "é"} {
+		t.Run(fmt.Sprintf("%02x", suffix), func(t *testing.T) {
+			path := "record-" + suffix
+			recordRun(t, bin, src, 0, "42\n", "", "--record", path)
+			requireFileContents(t, path, header(src))
+			recordRun(t, bin, src, 0, "42\n", "", "--replay", path)
+		})
+	}
+}
+
 func TestRecordFromUnresolvableWorkingDirectory(t *testing.T) {
 	parent := filepath.Join(t.TempDir(), "up")
 	inner := filepath.Join(parent, "in")
