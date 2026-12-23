@@ -31,18 +31,18 @@ func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *
 }
 
 func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expression {
-	name := n.Callee.Text
-	if c.hidden(name) {
+	name := n.Callee.Unqualified()
+	if !c.available(n.Callee) {
 		c.uncheckedArguments(n)
 		return invalid()
 	}
-	decl := c.names[name]
+	decl := c.lookup(n.Callee)
 	fn, userFunction := decl.(*ast.Function)
 	if ext, ok := decl.(*ast.Extern); ok {
 		fn, userFunction = ext.Head(), true
 	}
 	b := builtin.Lookup(name)
-	conversion := c.conversionType(name)
+	conversion := c.conversionType(n.Callee)
 	if !userFunction && b.Op == builtin.Unknown && conversion == nil {
 		if t := namedBuiltinTypes[name]; t.vector() {
 			c.error(n.Callee.Position, "E3005", "name used in the wrong role: "+name, vectorCallHelp(t))

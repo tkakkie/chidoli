@@ -91,7 +91,7 @@ fn main() {}
 	if !slices.Equal(codes, []string{"E3001", "E4004"}) {
 		t.Fatalf("diagnostics = %v, want undefined name and overflow of the previously settled u8", codes)
 	}
-	fn := c.names["use"].(*ast.Function)
+	fn := c.names[declarationKey{name: "use"}].(*ast.Function)
 	call := fn.Body.Stmts[1].(*ast.CallStmt).Call
 	body := c.bodies[fn]
 	if body.Call(call).use != nil {
@@ -261,7 +261,7 @@ func TestGivenTypesVisitSharedChainsOnce(t *testing.T) {
 				t.Errorf("visited %d given types for %d chain links", given, length)
 			}
 			if open {
-				body := c.bodies[c.names["unused"].(*ast.Function)]
+				body := c.bodies[c.names[declarationKey{name: "unused"}].(*ast.Function)]
 				if len(body.layouts) != length+2 || copies < length || copies > 4*length {
 					t.Errorf("noted %d layouts and visited %d copy types for %d chain links", len(body.layouts), copies, length)
 				}

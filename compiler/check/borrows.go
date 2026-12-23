@@ -3,30 +3,41 @@ package check
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// Managed places are names or direct pool fields (5.10). Names cannot
-// shadow an enclosing declaration, and a dot cannot occur in a name.
-func poolPath(node ast.Expr) string {
+// Managed places have either a local root alone or one direct pool field.
+func (f *flowCheck) poolPath(node ast.Expr) placeStep {
 	node = ungroup(node)
 	if field, ok := node.(*ast.Field); ok {
-		return managedName(field.Base) + "." + field.Name.Text
+		return placeStep{root: f.managedRoot(field.Base), field: field.Name.Text}
 	}
-	return managedName(node)
+	return placeStep{root: f.managedRoot(node)}
 }
 
-func managedName(node ast.Expr) string {
+func (f *flowCheck) managedRoot(node ast.Expr) *lexer.Token {
 	name, ok := ungroup(node).(*ast.Name)
 	if !ok {
 		panic("expected a checked pool, pool struct or arena name")
 	}
-	return name.Token.Text
+	return f.placeRoot(name)
+}
+
+func (f *flowCheck) placeRoot(name *ast.Name) *lexer.Token {
+	info := f.expression(name)
+	if info.binding != nil {
+		return &info.binding.Name
+	}
+	if info.token == nil {
+		panic("missing declaration for place root")
+	}
+	return info.token
 }
 
 // Count just the first direct allocation per arena. It still conflicts
 // with every other use, including uses inside capacities (8.7).
 func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
-	seen := make(map[string]bool)
+	seen := make(map[*lexer.Token]bool)
 	for _, field := range n.Fields {
 		if f.expressionInfo(field.Value).typ.kind != poolKind {
 			continue
@@ -36,21 +47,26 @@ func (f *flowCheck) shareAllocations(n *ast.StructLiteral) {
 			panic("expected a checked pool allocation")
 		}
 		arg := ungroup(call.Args[0].Value)
-		name := managedName(arg)
-		if seen[name] {
+		root := f.managedRoot(arg)
+		if seen[root] {
 			if f.sharedArena == nil {
 				f.sharedArena = make(map[ast.Expr]bool)
 			}
 			f.sharedArena[arg] = true
 		}
-		seen[name] = true
+		seen[root] = true
 	}
+}
+
+type placeStep struct {
+	root  *lexer.Token // The declaration token when the key includes a root.
+	field string       // Empty for an index or a root without a field.
 }
 
 // Each trie node represents a path prefix. uses counts all places with
 // that prefix, including the mut argument itself. end marks an exact use.
 type placeTrie struct {
-	children map[string]*placeTrie
+	children map[placeStep]*placeTrie
 	uses     int
 	end      bool
 }
@@ -77,7 +93,7 @@ func (f *flowCheck) checkBorrows() {
 // Insert every maximal place once, then query only mut paths. Each step
 // costs one trie lookup. Index expressions have their own places in f.expr.
 func (f *flowCheck) borrowPath(t *placeTrie, node ast.Expr, insert bool) bool {
-	var inline [8]string
+	var inline [8]placeStep
 	steps := inline[:0]
 collect:
 	for {
@@ -85,13 +101,13 @@ collect:
 		// exhaustiveness: omit *CaseValue *Propagate
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
-			steps = append(steps, n.Name.Text)
+			steps = append(steps, placeStep{field: n.Name.Text})
 			node = n.Base
 		case *ast.Index:
-			steps = append(steps, "") // All indices match, and no field is empty.
+			steps = append(steps, placeStep{}) // All indices match.
 			node = n.Base
 		case *ast.Name:
-			steps = append(steps, n.Token.Text)
+			steps = append(steps, placeStep{root: f.placeRoot(n)})
 			break collect
 		default:
 			panic("unexpected place syntax")
@@ -107,7 +123,7 @@ collect:
 		if insert {
 			if child == nil {
 				if t.children == nil {
-					t.children = make(map[string]*placeTrie)
+					t.children = make(map[placeStep]*placeTrie)
 				}
 				child = &placeTrie{}
 				t.children[step] = child

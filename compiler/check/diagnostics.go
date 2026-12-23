@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -13,16 +14,27 @@ const maxDiagnostics = 20
 // Diagnostics holds the first error and the rest of the report (17.3).
 type Diagnostics struct {
 	lexer.Diagnostic
-	Rest []lexer.Diagnostic
-	More int
+	Rest    []lexer.Diagnostic
+	More    int
+	program *ast.Program
+}
+
+func FileDiagnostic(p *ast.Program, d *lexer.Diagnostic) *Diagnostics {
+	return &Diagnostics{Diagnostic: *d, program: p}
 }
 
 func (ds *Diagnostics) Format(path string) string {
 	var out strings.Builder
-	out.WriteString(ds.Diagnostic.Format(path))
+	format := func(d lexer.Diagnostic) string {
+		if ds.program != nil {
+			return d.Format(ds.program.SourcePath(d.Position, path))
+		}
+		return d.Format(path)
+	}
+	out.WriteString(format(ds.Diagnostic))
 	for _, d := range ds.Rest {
 		out.WriteByte('\n')
-		out.WriteString(d.Format(path))
+		out.WriteString(format(d))
 	}
 	if ds.More > 0 {
 		fmt.Fprintf(&out, "\nmore errors: %d", ds.More)
@@ -51,8 +63,16 @@ func (c *checker) diagnostics(p *ast.Program) *Diagnostics {
 	return ds
 }
 
-func (c *checker) hidden(name string) bool {
-	return c.doubtful[name] && c.declared[c.current] != name && c.locals[name] == nil
+func (c *checker) hidden(name lexer.Token) bool {
+	key := keyFor(name)
+	if name.Qualifier != "" {
+		if c.doubtful[declarationKey{name.File, name.Qualifier}] {
+			return true
+		}
+		target, found := c.importTarget(name)
+		return found && c.doubtful[declarationKey{target.File, name.Text}]
+	}
+	return c.doubtful[key] && c.declared[c.current] != key && c.locals[name.Text] == nil
 }
 
 // Values needed for lengths are computed before the size limit is known.
@@ -80,10 +100,15 @@ func (c *checker) reportStops(order []ast.Decl) {
 	}
 }
 
-func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
+func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
+	defer func() {
+		if diagnostic != nil {
+			diagnostic.program = p
+		}
+	}()
 	// Freeze the set before rechecking any use (17.2). Only phase 4
 	// contributes names, but a body may supply the fallback diagnostic.
-	doubtful := make(map[string]bool)
+	doubtful := make(map[declarationKey]bool)
 	var neededStops []*ast.Binding
 	var fallback *Diagnostics
 	for {
@@ -96,7 +121,7 @@ func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
 		c.report = func(d lexer.Diagnostic) {
 			if fallback == nil && c.locals == nil && d.Code != "E9001" {
 				if c.current == nil {
-					doubtful["main"] = true
+					doubtful[declarationKey{p.Position().File, "main"}] = true
 				} else {
 					doubtful[c.declared[c.current]] = true
 				}
@@ -112,9 +137,13 @@ func analyzeAll(p *ast.Program) (*checker, *Diagnostics) {
 		order := c.cycles(p.Decls)
 		c.prepare(order)
 		c.sizeDeclarations(p)
+		c.checkModuleInterfaces(p)
 		c.checkNamedUses(0)
 		c.checkBodies(p)
 		c.reportStops(order)
+		if fallback == nil {
+			maps.Copy(doubtful, c.importCycles)
+		}
 		if fallback == nil && len(doubtful) > 0 {
 			// Hiding a stopped constant can erase the length's dependency
 			// on it. Keep that need, but recheck the stop itself (13.3).

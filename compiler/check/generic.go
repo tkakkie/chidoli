@@ -9,6 +9,7 @@ type genericDecl struct {
 	decl      ast.Decl
 	fn        *ast.Function
 	name      lexer.Token
+	spelling  string
 	tokens    int
 	ready     bool
 	params    []*checkedType
@@ -55,13 +56,13 @@ func (c *checker) declareGeneric(decl ast.Decl, name lexer.Token, syntax ast.Gen
 	if c.generics == nil {
 		c.generics = make(map[ast.Decl]*genericDecl)
 	}
-	g := &genericDecl{decl: decl, name: name, tokens: syntax.Tokens, names: make(map[string]*checkedType)}
+	g := &genericDecl{decl: decl, name: name, spelling: c.syntax.QualifiedName(name, "."), tokens: syntax.Tokens, names: make(map[string]*checkedType)}
 	g.fn, _ = decl.(*ast.Function)
 	c.generics[decl] = g
 	for i, name := range syntax.TypeParams {
 		t := &checkedType{kind: parameterKind, parameter: i, open: true, interned: true}
 		g.params = append(g.params, t)
-		if predeclared(name.Text) || c.names[name.Text] != nil || g.names[name.Text] != nil {
+		if predeclared(name.Text) || c.lookup(name) != nil || g.names[name.Text] != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 			continue
 		}
@@ -82,18 +83,19 @@ func (c *checker) typeArity(name lexer.Token) {
 }
 
 func (c *checker) appliedType(node *ast.AppliedType, position typePosition) *checkedType {
-	decl := c.names[node.Name.Text]
+	decl := c.lookup(node.Name)
 	g := c.generics[decl]
+	name := node.Name.Unqualified()
 	if g != nil && g.fn != nil {
 		g = nil
 	}
 	switch {
 	case g != nil && len(g.params) == len(node.Args):
-	case decl == nil && node.Name.Text == "Map" && len(node.Args) == 2 && position == valueTypeOnly:
+	case decl == nil && name == "Map" && len(node.Args) == 2 && position == valueTypeOnly:
 		// A map cannot be a type argument, independently of map storage.
 		c.error(node.Position(), "E4020", "type is not allowed here", "")
-	case g != nil || c.records[decl] != nil || primitives[node.Name.Text] != nil ||
-		namedBuiltinTypes[node.Name.Text] != nil || c.typeParameter(node.Name.Text) != nil:
+	case g != nil || c.records[decl] != nil || primitives[name] != nil ||
+		namedBuiltinTypes[name] != nil || c.typeParameter(name) != nil:
 		c.typeArity(node.Name)
 		g = nil
 	default:

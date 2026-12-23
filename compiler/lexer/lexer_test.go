@@ -7,6 +7,19 @@ import (
 	"testing"
 )
 
+func TestModuleTokenBudgetPrecedesLexicalErrors(t *testing.T) {
+	const file = 7
+	tokens, count, diagnostic := ScanModule([]byte("import score\n"), file, 64, 2)
+	if diagnostic != nil || count != 2 || len(tokens) != 4 || tokens[0].File != file {
+		t.Fatalf("token accounting: %v, %d, %+v", tokens, count, diagnostic)
+	}
+	_, _, diagnostic = ScanModule([]byte("; 1"), file, 64, 1)
+	if diagnostic == nil || diagnostic.Code != "E9001" ||
+		diagnostic.Position != (Position{File: file, Line: 1, Column: 3}) {
+		t.Fatalf("token limit: %+v", diagnostic)
+	}
+}
+
 func TestScanFileRetainsIndexOnDiagnostic(t *testing.T) {
 	_, d := ScanFile([]byte("first\r\n  \"\\q\""), 17)
 	want := Position{File: 17, Line: 2, Column: 4}
@@ -65,32 +78,32 @@ func TestTokens(t *testing.T) {
 func TestTerminators(t *testing.T) {
 	const source = "\r\n// only comment\r\na + // keep going\r\n  b // é\ufeff\r\n\t\n(\ntrue\nfalse\n)\n1\n0.5\nbreak\ncontinue\nreturn\n]\n}"
 	want := []Token{
-		{Identifier, "a", Position{Line: 3, Column: 1}, nil},
-		{"+", "+", Position{Line: 3, Column: 3}, nil},
-		{Identifier, "b", Position{Line: 4, Column: 3}, nil},
-		{NL, "", Position{Line: 4, Column: 13}, nil},
-		{"(", "(", Position{Line: 6, Column: 1}, nil},
-		{"true", "true", Position{Line: 7, Column: 1}, nil},
-		{NL, "", Position{Line: 7, Column: 5}, nil},
-		{"false", "false", Position{Line: 8, Column: 1}, nil},
-		{NL, "", Position{Line: 8, Column: 6}, nil},
-		{")", ")", Position{Line: 9, Column: 1}, nil},
-		{NL, "", Position{Line: 9, Column: 2}, nil},
-		{Integer, "1", Position{Line: 10, Column: 1}, nil},
-		{NL, "", Position{Line: 10, Column: 2}, nil},
-		{Float, "0.5", Position{Line: 11, Column: 1}, nil},
-		{NL, "", Position{Line: 11, Column: 4}, nil},
-		{"break", "break", Position{Line: 12, Column: 1}, nil},
-		{NL, "", Position{Line: 12, Column: 6}, nil},
-		{"continue", "continue", Position{Line: 13, Column: 1}, nil},
-		{NL, "", Position{Line: 13, Column: 9}, nil},
-		{"return", "return", Position{Line: 14, Column: 1}, nil},
-		{NL, "", Position{Line: 14, Column: 7}, nil},
-		{"]", "]", Position{Line: 15, Column: 1}, nil},
-		{NL, "", Position{Line: 15, Column: 2}, nil},
-		{"}", "}", Position{Line: 16, Column: 1}, nil},
-		{NL, "", Position{Line: 16, Column: 2}, nil},
-		{EOF, "", Position{Line: 16, Column: 2}, nil},
+		{Identifier, "a", Position{Line: 3, Column: 1}, nil, ""},
+		{"+", "+", Position{Line: 3, Column: 3}, nil, ""},
+		{Identifier, "b", Position{Line: 4, Column: 3}, nil, ""},
+		{NL, "", Position{Line: 4, Column: 13}, nil, ""},
+		{"(", "(", Position{Line: 6, Column: 1}, nil, ""},
+		{"true", "true", Position{Line: 7, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 7, Column: 5}, nil, ""},
+		{"false", "false", Position{Line: 8, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 8, Column: 6}, nil, ""},
+		{")", ")", Position{Line: 9, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 9, Column: 2}, nil, ""},
+		{Integer, "1", Position{Line: 10, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 10, Column: 2}, nil, ""},
+		{Float, "0.5", Position{Line: 11, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 11, Column: 4}, nil, ""},
+		{"break", "break", Position{Line: 12, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 12, Column: 6}, nil, ""},
+		{"continue", "continue", Position{Line: 13, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 13, Column: 9}, nil, ""},
+		{"return", "return", Position{Line: 14, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 14, Column: 7}, nil, ""},
+		{"]", "]", Position{Line: 15, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 15, Column: 2}, nil, ""},
+		{"}", "}", Position{Line: 16, Column: 1}, nil, ""},
+		{NL, "", Position{Line: 16, Column: 2}, nil, ""},
+		{EOF, "", Position{Line: 16, Column: 2}, nil, ""},
 	}
 	got, err := Scan([]byte(source))
 	if err != nil {
@@ -104,19 +117,19 @@ func TestTerminators(t *testing.T) {
 func TestQuestionMark(t *testing.T) {
 	const source = "a? & b? // end of statement\r\nlet x = c?"
 	want := []Token{
-		{Identifier, "a", Position{Line: 1, Column: 1}, nil},
-		{"?", "?", Position{Line: 1, Column: 2}, nil},
-		{"&", "&", Position{Line: 1, Column: 4}, nil},
-		{Identifier, "b", Position{Line: 1, Column: 6}, nil},
-		{"?", "?", Position{Line: 1, Column: 7}, nil},
-		{NL, "", Position{Line: 1, Column: 28}, nil},
-		{"let", "let", Position{Line: 2, Column: 1}, nil},
-		{Identifier, "x", Position{Line: 2, Column: 5}, nil},
-		{"=", "=", Position{Line: 2, Column: 7}, nil},
-		{Identifier, "c", Position{Line: 2, Column: 9}, nil},
-		{"?", "?", Position{Line: 2, Column: 10}, nil},
-		{NL, "", Position{Line: 2, Column: 11}, nil},
-		{EOF, "", Position{Line: 2, Column: 11}, nil},
+		{Identifier, "a", Position{Line: 1, Column: 1}, nil, ""},
+		{"?", "?", Position{Line: 1, Column: 2}, nil, ""},
+		{"&", "&", Position{Line: 1, Column: 4}, nil, ""},
+		{Identifier, "b", Position{Line: 1, Column: 6}, nil, ""},
+		{"?", "?", Position{Line: 1, Column: 7}, nil, ""},
+		{NL, "", Position{Line: 1, Column: 28}, nil, ""},
+		{"let", "let", Position{Line: 2, Column: 1}, nil, ""},
+		{Identifier, "x", Position{Line: 2, Column: 5}, nil, ""},
+		{"=", "=", Position{Line: 2, Column: 7}, nil, ""},
+		{Identifier, "c", Position{Line: 2, Column: 9}, nil, ""},
+		{"?", "?", Position{Line: 2, Column: 10}, nil, ""},
+		{NL, "", Position{Line: 2, Column: 11}, nil, ""},
+		{EOF, "", Position{Line: 2, Column: 11}, nil, ""},
 	}
 	got, diagnostic := Scan([]byte(source))
 	if diagnostic != nil || !reflect.DeepEqual(got, want) {

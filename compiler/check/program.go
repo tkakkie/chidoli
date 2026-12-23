@@ -57,11 +57,18 @@ func (t Type) UseNumber() int {
 	}
 	return 0
 }
-func (t Type) Name() string {
-	if t.t.kind == unionKind {
-		return t.t.union.Name.Text
+func (t Type) NameToken() lexer.Token {
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind handleKind parameterKind
+	switch t.t.kind {
+	case unionKind:
+		return t.t.union.Name
+	case structKind:
+		return t.t.record.Name
+	case distinctKind:
+		return t.t.distinct.Name
+	default:
+		panic("unnamed type")
 	}
-	return t.t.record.Name.Text
 }
 
 func (v Constant) IsZero() bool { return v.v.isZero() }

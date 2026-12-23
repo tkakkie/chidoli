@@ -73,7 +73,7 @@ static _Noreturn void chd_stop(const char *chd_code, int chd_line, int chd_colum
     char chd_buffer[80];
     int chd_n = snprintf(chd_buffer, sizeof chd_buffer, "stop[%s] ", chd_code);
     chd_write(STDERR_FILENO, chd_buffer, (size_t)chd_n);
-    chd_write(STDERR_FILENO, chd_path, sizeof chd_path - 1);
+    CHD_STOP_PATH
     chd_n = snprintf(chd_buffer, sizeof chd_buffer, ":%d:%d: ", chd_line, chd_column);
     chd_write(STDERR_FILENO, chd_buffer, (size_t)chd_n);
     chd_write(STDERR_FILENO, chd_message, strlen(chd_message));

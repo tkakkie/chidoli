@@ -84,7 +84,7 @@ fn main() {}
 	var reported []lexer.Diagnostic
 	c.report = func(d lexer.Diagnostic) { reported = append(reported, d) }
 	at := lexer.Position{Line: 5, Column: 17}
-	row := c.records[c.names["Wide"]]
+	row := c.records[c.names[declarationKey{name: "Wide"}]]
 	result := c.arrayLayout(at, math.MaxInt64, row, true)
 	want := []lexer.Diagnostic{{Position: at, Code: "E4012", Message: "type exceeds 16 MiB"}}
 	if result.size != 0 || !slices.Equal(reported, want) {
@@ -150,8 +150,8 @@ fn main() {}
 	if diagnostic != nil {
 		t.Fatal(diagnostic.Format("test.chi"))
 	}
-	padded := c.records[c.names["Padded"]]
-	managed := c.records[c.names["Managed"]]
+	padded := c.records[c.names[declarationKey{name: "Padded"}]]
+	managed := c.records[c.names[declarationKey{name: "Managed"}]]
 	assertLayout(t, "Padded", padded, 24, 8, 2)
 	assertLayout(t, "Managed", managed, 56, 8, 1)
 	if !slices.Equal(padded.fieldOffsets, []int64{0, 8, 16}) {
@@ -172,8 +172,8 @@ fn main() {}
 		size, align, offset int64
 		depth               int
 	}{
-		{"Tagged", c.records[c.names["Tagged"]], 24, 8, 8, 2},
-		{"TagOnly", c.records[c.names["TagOnly"]], 4, 4, 0, 1},
+		{"Tagged", c.records[c.names[declarationKey{name: "Tagged"}]], 24, 8, 8, 2},
+		{"TagOnly", c.records[c.names[declarationKey{name: "TagOnly"}]], 4, 4, 0, 1},
 		{"Option[u8]", c.tagged(at, primitives["u8"], nil), 8, 4, 4, 1},
 		{"Result[[9]u8, f64]", c.tagged(at, bytes, primitives["f64"]), 24, 8, 8, 2},
 	} {
@@ -198,7 +198,7 @@ fn main() {}
 	if diagnostic != nil {
 		t.Fatal(diagnostic.Format("test.chi"))
 	}
-	cell := c.records[c.names["Cell"]]
+	cell := c.records[c.names[declarationKey{name: "Cell"}]]
 	// Read the original argument types held by the handles after analysis.
 	option := c.types[cell.record.Fields[1].Type].elem
 	assertLayout(t, "Option[Cell]", option, 40, 8, 2)

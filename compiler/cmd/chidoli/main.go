@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +18,6 @@ import (
 	"github.com/tkakkie/chidoli/compiler/cgen"
 	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
-	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
 func main() {
@@ -59,7 +57,12 @@ func run(args []string, stderr io.Writer) int {
 		signals = ch
 	}
 	path := options.source
-	source, info, err := readSource(path)
+	loader := programLoader{
+		keepInputs: options.record != "",
+		hashRecord: options.record != "" || options.replay != "",
+	}
+	defer loader.closeInputs()
+	source, info, err := loader.readSource(path, lexer.MaxSourceBytes)
 	if interrupted := signals.pending(); interrupted != 0 {
 		return interrupted
 	}
@@ -73,6 +76,33 @@ func run(args []string, stderr io.Writer) int {
 	if options.command == "fmt" {
 		return formatSource(options, source, info, stderr, signals)
 	}
+	program, diagnostic, err := loader.loadProgram(path, source, info)
+	if interrupted := signals.pending(); interrupted != 0 {
+		return interrupted
+	}
+	if err != nil {
+		return usage(stderr, err)
+	}
+	// Once loading stops, preserve build's output validation for an error
+	// in the main file. An error in a later file ends loading immediately.
+	if diagnostic != nil && options.replay == "" && (options.command != "build" || diagnostic.File != 0) {
+		fmt.Fprintln(stderr, diagnostic.Format(path))
+		return 1
+	}
+	options.inputs = program.files
+	if options.record != "" {
+		for _, path := range options.links {
+			file, info, err := openRegular(path)
+			if err != nil {
+				return usage(stderr, fmt.Errorf("cannot read --link file %q: %w", path, err))
+			}
+			loader.inputs = append(loader.inputs, file)
+			options.inputs = append(options.inputs, inputFile{path, info})
+		}
+		if _, err := options.prepareRecord(false); err != nil {
+			return usage(stderr, err)
+		}
+	}
 	if options.command == "build" {
 		outputs, err := reserveOutputs(options)
 		if err != nil {
@@ -82,16 +112,16 @@ func run(args []string, stderr io.Writer) int {
 			return usage(stderr, err)
 		}
 		defer outputs.cleanup()
-		return compileSource(options, source, outputs, stderr, signals)
+		return compileProgram(options, program, diagnostic, outputs, stderr, signals)
 	}
-	return compileSource(options, source, nil, stderr, signals)
+	return compileProgram(options, program, diagnostic, nil, stderr, signals)
 }
 
 var loadStoredResult = resultKey.load
 
 var testBeforeRecordedRun func() // Test hook after preparing the record file.
 
-func compileSource(options options, source []byte, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
+func compileProgram(options options, source programSource, loadDiagnostic *check.Diagnostics, outputs *buildOutputs, stderr io.Writer, signals interrupts) (code int) {
 	// Replay clears the link inputs below. Cache eligibility depends on the
 	// original command line.
 	allowStoredResult := len(options.links) == 0
@@ -128,7 +158,11 @@ func compileSource(options options, source []byte, outputs *buildOutputs, stderr
 		args = append(args, copyPath)
 		options.links = nil
 	}
-	costs, diagnostic, err := sourceToC(options, source, func() (io.Writer, error) {
+	if loadDiagnostic != nil {
+		fmt.Fprintln(stderr, loadDiagnostic.Format(options.source))
+		return 1
+	}
+	costs, diagnostic, err := translateSource(options, source, func() (io.Writer, error) {
 		if err := makeDir(); err != nil {
 			return nil, err
 		}
@@ -249,32 +283,32 @@ func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int 
 	return signals.pending()
 }
 
-func sourceToC(options options, source []byte, openC func() (io.Writer, error)) (map[string]int64, *check.Diagnostics, error) {
-	tree, diagnostic := parseSource(source)
-	if diagnostic != nil {
-		return nil, diagnostic, nil
-	}
+func translateSource(options options, program programSource, openC func() (io.Writer, error)) (map[string]int64, *check.Diagnostics, error) {
 	var trace cgen.Recording
 	if options.record != "" || options.replay != "" {
-		trace = cgen.Recording{Hash: fmt.Sprintf("%x", sha256.Sum256(source)), Replay: options.replay != ""}
+		trace = cgen.Recording{Hash: program.recordHash, Replay: options.replay != ""}
 	}
-	return trace.Translate(tree, options.source, options.virtualClock, &cOutput{open: openC})
+	return trace.Translate(program.tree, options.source, options.virtualClock, &cOutput{open: openC})
 }
 
 func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {
-	tree, tokens, diagnostic := sourceTokens(source)
+	loader := programLoader{keepTokens: true}
+	program, diagnostic, err := loader.loadProgram(opts.source, source, nil)
+	if err != nil {
+		return usage(stderr, err)
+	}
 	var notices []check.Notice
 	if diagnostic == nil {
-		notices, diagnostic = check.Notices(tree, tokens, opts.checks, opts.layout)
+		notices, diagnostic = check.Notices(program.tree, program.tokens, opts.checks, opts.layout)
 	}
 	if diagnostic != nil {
 		fmt.Fprintln(stderr, diagnostic.Format(opts.source))
 		return 1
 	}
-	return writeCheckNotices(opts.source, notices, stdout, stderr)
+	return writeCheckNotices(opts.source, program.tree, notices, stdout, stderr)
 }
 
-func writeCheckNotices(path string, notices []check.Notice, stdout, stderr io.Writer) (code int) {
+func writeCheckNotices(path string, tree *ast.Program, notices []check.Notice, stdout, stderr io.Writer) (code int) {
 	if len(notices) == 0 {
 		return 0
 	}
@@ -287,28 +321,11 @@ func writeCheckNotices(path string, notices []check.Notice, stdout, stderr io.Wr
 		}
 	}()
 	for _, notice := range notices {
-		if _, err := fmt.Fprintf(out, "%s:%d:%d: %s\n", path, notice.Line, notice.Column, notice.Text); err != nil {
+		if _, err := fmt.Fprintf(out, "%s:%d:%d: %s\n", tree.SourcePath(notice.Position, path), notice.Line, notice.Column, notice.Text); err != nil {
 			return usage(stderr, fmt.Errorf("cannot write standard output: %w", err))
 		}
 	}
 	return 0
-}
-
-func parseSource(source []byte) (*ast.Program, *check.Diagnostics) {
-	tree, _, diagnostic := sourceTokens(source)
-	return tree, diagnostic
-}
-
-func sourceTokens(source []byte) (*ast.Program, []lexer.Token, *check.Diagnostics) {
-	tokens, diagnostic := lexer.Scan(source)
-	if diagnostic != nil {
-		return nil, nil, &check.Diagnostics{Diagnostic: *diagnostic}
-	}
-	tree, diagnostic := parser.Parse(tokens)
-	if diagnostic != nil {
-		return nil, nil, &check.Diagnostics{Diagnostic: *diagnostic}
-	}
-	return tree, tokens, nil
 }
 
 type cOutput struct {
@@ -330,6 +347,7 @@ func (w *cOutput) Write(p []byte) (int, error) {
 type options struct {
 	record, replay                       string
 	links                                []string
+	inputs                               []inputFile
 	command, source, exe, emitC          string
 	hasExe, hasC, sanitize, virtualClock bool
 	formatCheck, checks, layout, noCache bool
@@ -469,14 +487,4 @@ func openRegular(path string) (*os.File, os.FileInfo, error) {
 		return nil, nil, err
 	}
 	return file, info, nil
-}
-
-func readSource(path string) ([]byte, os.FileInfo, error) {
-	file, info, err := openRegular(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer file.Close()
-	source, err := io.ReadAll(io.LimitReader(file, lexer.MaxSourceBytes+1))
-	return source, info, err
 }

@@ -48,9 +48,11 @@ fn main() {}
 			}
 			g := generator{
 				program:   checked,
+				tree:      program,
 				body:      checked.Body(fn),
 				typeNames: make(map[check.Type]string),
 			}
+			g.sourcePaths("builtin.chi")
 			g.cType(info.Type)
 			g.code = bufio.NewWriter(io.Discard)
 			if test.wantPanic != "" {

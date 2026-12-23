@@ -51,7 +51,7 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 		case *ast.SliceType:
 		case *ast.NamedType:
 			if g := c.generics[u.owner]; g != nil {
-				if p := g.names[t.Name.Text]; p != nil {
+				if p := g.names[t.Name.Unqualified()]; p != nil {
 					if !stored[p] {
 						stored[p] = true
 						todo = append(todo, waiting[p]...)
@@ -60,19 +60,19 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 					continue
 				}
 			}
-			d := c.names[t.Name.Text]
+			d := c.dependency(t.Name)
 			if typ := c.records[d]; c.generics[d] == nil && typ != nil && (typ.record != nil || typ.union != nil) {
 				edges[u.owner] = append(edges[u.owner], d)
 			}
 		case *ast.AppliedType:
-			switch t.Name.Text {
+			switch t.Name.Unqualified() {
 			case ast.OptionName, ast.ResultName:
 				for _, arg := range t.Args {
 					todo = append(todo, use{u.owner, arg})
 				}
 			case ast.ListName, ast.HandleName, ast.PoolName:
 			default:
-				d := c.names[t.Name.Text]
+				d := c.dependency(t.Name)
 				if g := c.generics[d]; g != nil && c.records[d] != nil && len(g.params) == len(t.Args) {
 					edges[u.owner] = append(edges[u.owner], d)
 					for i, p := range g.params {
@@ -140,7 +140,7 @@ func (c *checker) growingCycles(decls []ast.Decl) {
 			}
 			switch t := v.typ.(type) {
 			case *ast.NamedType:
-				if p := g.names[t.Name.Text]; p != nil {
+				if p := g.names[t.Name.Unqualified()]; p != nil {
 					edges[params[p]] = append(edges[params[p]], v.id)
 				}
 			case *ast.ArrayType:
@@ -148,7 +148,7 @@ func (c *checker) growingCycles(decls []ast.Decl) {
 			case *ast.SliceType:
 				add(t.Elem, 0)
 			case *ast.AppliedType:
-				target := c.generics[c.names[t.Name.Text]]
+				target := c.generics[c.dependency(t.Name)]
 				for i, arg := range t.Args {
 					id := 0
 					if target != nil && len(t.Args) == len(target.params) {

@@ -9,7 +9,7 @@ import (
 )
 
 // Version identifies the Chidoli release in records and stored result keys.
-const Version = "v0.0.5"
+const Version = "v0.0.6"
 
 // RecordHeader is the first line written by run --record and read by run --replay.
 const RecordHeader = "chidoli-record " + Version + "\n"
@@ -24,10 +24,10 @@ type Recording struct {
 // Arguments have already been evaluated. At most one wrapper uses chd_text
 // at a time, and 127 values of at most 20 bytes plus separators and a
 // 255-byte symbol fit. Replay formats exactly the same prefix.
-func (g *generator) traceWrapper(fn *ast.Function, symbol string, args []string) {
+func (g *generator) traceWrapper(fn *ast.Function, names functionNames, symbol string, args []string) {
 	out := &g.declarations
 	t := g.program.Resolve(fn.Result)
-	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn, t, namesForFunction(fn.Name.Text, 0)), symbol)
+	fmt.Fprintf(out, "%s {\n    chd_add(\"call %s\");\n", g.signature(fn, t, names), symbol)
 	for i, p := range fn.Params {
 		fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(g.program.Resolve(p.Type)), args[i])
 	}

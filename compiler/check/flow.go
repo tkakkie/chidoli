@@ -121,8 +121,8 @@ type flowCheck struct {
 	muts        []ast.Argument
 	sharedArena map[ast.Expr]bool
 	rangeEnd    bool
-	pools       []string
-	held        map[string]int
+	pools       []placeStep
+	held        map[placeStep]int
 	borrowSteps int // Counts borrow analysis work for borrow_flow_test.go.
 }
 
@@ -177,7 +177,7 @@ func (c *checker) checkFlow(program *ast.Program) {
 				c.problems[n] = *f.first
 				f.first = nil
 			}
-		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Distinct, *ast.Extern:
+		case *ast.Struct, *ast.Binding, *ast.Union, *ast.Distinct, *ast.Extern, *ast.Import:
 		default:
 			panic("unexpected declaration")
 		}
@@ -285,7 +285,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 			f.rangeEnd = false
 			for _, key := range f.pools[mark:] {
 				if f.held == nil {
-					f.held = make(map[string]int)
+					f.held = make(map[placeStep]int)
 				}
 				f.held[key]++
 			}
@@ -380,7 +380,7 @@ func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
 			// Only set borrows a managed place mutably without changing row order.
-			if info.typ.managed() && !b.PreservesRows && f.held[poolPath(arg.Value)] > 0 {
+			if info.typ.managed() && !b.PreservesRows && f.held[f.poolPath(arg.Value)] > 0 {
 				f.error(arg.Mut, "E5011", "cannot change rows held by a range loop")
 			}
 		}
@@ -450,9 +450,9 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			length := base.typ.indexable() && n.Name.Text == "len"
 			if length && f.rangeEnd && base.place == PoolRowsPlace {
 				pool := ungroup(n.Base).(*ast.Field).Base
-				f.pools = append(f.pools, poolPath(pool))
+				f.pools = append(f.pools, f.poolPath(pool))
 				if field, ok := ungroup(pool).(*ast.Field); ok {
-					f.pools = append(f.pools, poolPath(field.Base))
+					f.pools = append(f.pools, f.poolPath(field.Base))
 				}
 			}
 			node, count, read = n.Base, count && !base.place.IsPlace(), read && !length
