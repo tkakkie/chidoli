@@ -1,5 +1,6 @@
-// rule: 24.6
-// expect: compile-error E9001 line 289 column 16
+// rule: 24.6, 13.3, 17.1
+// expect: compile-error E9001 line 290 column 16
+// expect: compile-error E3001 line 299 column 18
 struct P[A, B] {
     n: u8
 }
@@ -291,7 +292,11 @@ fn chain_b[T](v: ref T) {
 
 fn after() {
     let b: u8 = 0
-    let y: i32 = step(b, None)
+    let y: i32 = step(b, true)
+}
+
+fn missing_later() {
+    let z = step(missing, None)
 }
 
 fn main() {}
