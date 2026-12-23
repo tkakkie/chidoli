@@ -133,10 +133,12 @@ nothing: that type is named where `saved` is declared.
 
 Limits are checked where they are settled:
 
-- A type in which no type parameter stands is checked as always, in its usual phase, inside a generic declaration too, whether that has uses or not. If a use of a generic type is too large or
-  too deep (5.6), also by what its fields or payloads hold, the error E4012 is at its name there, or at the place of the literal, call or `case_value` that gives it.
-- What only follows when types are put into a generic declaration is checked for each use, in phase 7 (13.3), and reported at the origin: a type of 5.6 that is too large or too deep (E4012), and the
-  cost of the frame of a function (E4019; it is always checked for the uses alone).
+- A type is checked for 5.6 at the place that writes it or gives it, as it is there: with what follows from the values at that place (24.4, 24.5), but before types are put into the generic
+  declaration around it. A call of a generic function gives the types of its parameters and its result, with the settled types in them.
+- If no type parameter stands in the type at that place, it is checked there as always, in phase 4 or 5, inside a generic declaration too, whether that has uses or not. What counts is its size and depth, with all that its
+  fields or payloads hold, and those of the types in its brackets. The error E4012 for a type that a call gives, whatever its kind, is at the name of the function, once for the call; for a generic struct or union, at its name in the type, the literal or the `case_value`.
+- If a type parameter stands in it there, it is checked for each use of the declaration around it, in phase 7 (13.3), with the type arguments put in, and an error E4012 is reported at the origin. So is a generic struct or
+  union itself, whatever its fields are: without uses it is not too large. The cost of the frame of a function (E4019) is, in a generic function, always checked for the uses alone, in phase 7 and at the origin too.
 - The uses of a program are limited: for each use, the tokens of its declaration count, from `fn`, `struct` or `union` to its last `}`, so without a `pub`, and without `NL` as in 12.6; together they are at most 1,000,000; and a use, written as in 24.8, has at most 4,096 bytes. Otherwise error
   **E9001** in phase 7, at the first origin, in the order of the program, whose uses, together with those of all origins before it, exceed a limit. No use is looked for after that.
 - A column array type in which a type parameter stands counts for 12.6, and is listed by 12.11, only for the uses, once for each type that results. The place of each
@@ -146,7 +148,8 @@ Limits are checked where they are settled:
 Of the errors of phase 7 one is reported: E4033 (24.7) before all others; then the one whose origin comes first, at one origin E9001 before E4012 before E4019; then the column limit.
 
 Accepted: a generic function that nothing calls, with any body that 24.3 accepts. Rejected, with `fn pair[T](v: ref T) -> [2]T` whose body is
-`return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`).
+`return [copy(v), copy(v)]` and `var big: [9000000]u8 = zeroed()`: `let two = pair(big)` (E4012 at `pair`), also in a generic function that nothing calls, since `[2][9000000]u8` has no type parameter in it.
+Accepted in such a function, and rejected outside generic declarations (E4012 at `hide`, in phase 7): `hide(big)`, with `fn hide[T](v: ref T)` whose body is `let two = pair(v)`; the `[2]T` there is checked only for the uses of `hide`.
 
 **24.7** No growing chain. This rule looks at the generic declarations alone, whether they have uses or not, and before the uses are found. Let `A` be a type parameter of the generic declaration `D`, and `B` one of the generic declaration `E`, which may be `D` too. There is an arrow from `A` to `B` if a place in `D` names `E` (24.6) with a type argument for `B` in which `A` stands anywhere: in a `Handle`, or as a type argument that is not stored, too. The arrow **grows** if that argument is not
 `A` alone. If a circle of arrows has one that grows, that is error **E4033**: at the name, in its declaration, of the first
