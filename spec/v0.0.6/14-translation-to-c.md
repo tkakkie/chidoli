@@ -15,10 +15,10 @@ not rely on anything else the C standard leaves undefined. (`--sanitize`
 does not check floating-point division by zero, 14.10.)
 
 **14.2** Names. Every user identifier — functions, structs, unions, distinct types, resources, fields, global
-constants, parameters, locals, loop variables, payload names and arenas — is emitted with the prefix
+constants, parameters, locals, loop variables, payload names and arenas — gets the prefix
 `chdu_` (`chdu_update`, `chdu_Particle`, `chdu_int`), so no user name can collide with a C
-keyword, a C library name, a runtime name or a temporary. Runtime identifiers at file scope use the prefix `chd_`.
-Temporaries use `chdt_<n>`. External functions: 19.1; modules: 23.15; types that C sees: 27.5. Every function and object that the C defines is
+keyword, a C library name, a runtime name or a temporary. Runtime identifiers at file scope have the prefix `chd_`,
+temporaries are `chdt_<n>`. External functions: 19.1; modules: 23.15; types that C sees: 27.5. Every function and object that the C defines is
 `static`, except `main` and what the sanitizers look up by name (14.10).
 
 **14.3** Types:
@@ -28,8 +28,8 @@ Temporaries use `chdt_<n>`. External functions: 19.1; modules: 23.15; types that
 | `i8` … `i64`, `u8` … `u64` | `int8_t` … `int64_t`, `uint8_t` … `uint64_t` |
 | `f32`, `f64` | `float`, `double` |
 | `bool` | `bool` (`<stdbool.h>`) |
-| `struct S` | `typedef struct chdu__S { ... } chdu_S;` with fields in declaration order |
-| `[N]T`, N > 0 | `typedef struct { T e[N]; } chd_arr_<k>;` one typedef per distinct array type; inside other values `T[N]` alone (14.16) |
+| `struct S` | `typedef struct chdu__S { ... } chdu_S;` with fields in declaration order; see also 27.5 |
+| `[N]T`, N > 0 | `typedef struct { T e[N]; } chd_arr_<k>;` one typedef per distinct array type; inside other values `T[N]` (14.16) |
 | `[0]T` | `typedef struct { char unused; } chd_arr_<k>;` every index stops |
 | `union U` | `typedef struct { uint32_t tag; union { T1 e1; T2 e2; ... } u; } chdu_U;` where `tag` is the number of the case (5.5) and `u` has a member `e<n>` for every case `n` with a payload; without any payload there is no `u` |
 | `Option[T]`, `Result[T, E]` | The same for the cases of 5.5, as `chd_opt_<k>` and `chd_res_<k>`, one typedef per distinct type |
@@ -171,15 +171,15 @@ always reached first (11.4):
   when compiled with it (`__SANITIZE_ADDRESS__` is defined, or Clang's
   `__has_feature(address_sanitizer)` is true), and the tests that stop
   with R0401 are not run in that build. Its frames are larger and not
-  bounded by the check above, so there `chdu_main` runs on a new thread on both systems (tests of functions that need the main thread are not run in that build), with a stack of
-  8 GiB (address space; only touched pages are used); a stack overflow in
-  that build is a fault of the CI build, not a compiler bug.
+  bounded by the check above, so there `chdu_main` runs on a new thread on both systems (tests of functions that need the main thread are not run there), with a stack of
+  8 GiB of address space; a stack overflow
+  there is a fault of the CI build, not a compiler bug.
 
 **14.8** Runtime. Standard output is written with the `write` system call,
 not through C `stdio`. Each `print` formats its line and writes it before it
 returns (12.4): one `write` of the whole line (for a `str` one
 `writev` of its bytes and the line feed), then, after a short write,
-the same call for the rest (for a `str` a `writev` again, starting after the bytes already
+the same call for the rest (for a `str` a `writev` again, starting after the bytes
 written), and after `EINTR` the same call again, until every byte
 is written; any other failure calls `_Exit(103)`. The runtime holds no
 output between calls. It ignores `SIGPIPE` and `SIGXFSZ`, set before
@@ -299,7 +299,7 @@ none of this. So the size of the C stays linear in the source, however many ways
 
 The examples of 7.10 to 7.12 apply to this translation.
 
-**14.16** Arrays inside values. A field, and an element of an array, slice, list, pool, map or column, that is a `[N]T` with N > 0 is a C array, `T[N]`. Elsewhere it is the struct of 14.3.
-A pointer to one is always `T (*)[N]`, for the struct the address of `e`, cast where the elements are to be `const`. So `var m: [3][4]f32` is a struct with `float e[3][4]`. A `[0]T` is always its struct.
+**14.16** Arrays inside values. A field, and an element of an array, slice, list, pool, map or column, that is a `[N]T` with N > 0 is a C array, `T[N]`. Elsewhere it is the struct of 14.3. For `[3]f32`, `T *p` and `T x[N]` in these rules are `float (*p)[3]` and `float x[N][3]`.
+A pointer to one is always `T (*)[N]`, for the struct the address of `e`, cast for `const` elements. So `var m: [3][4]f32` is a struct with `float e[3][4]`. A `[0]T` is always its struct.
 Where these rules assign or copy such a C array, that struct is assigned instead, through its address cast to a pointer to the struct, of the same size and alignment. C11 allows it (6.5; elements are members, 6.2.5), also onto itself (6.5.16.1).
 The two forms alone ask for no other temporary.
