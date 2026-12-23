@@ -188,6 +188,71 @@ bool check_values(const bool *flag, const bool *flags, int64_t n,
 	}
 }
 
+// 10.10, 20.4. An external call selects the C array representation for the
+// pool. Each operation exposes the corresponding array copy in the output.
+func TestCValuesArrayPool(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `extern "first_element" fn first_element(row: ref [2]i32) -> i32
+
+fn print_row(row: ref [2]i32) {
+    print(first_element(row))
+    print(row[1])
+}
+
+fn main() {
+    arena a(256) {
+        var pool: Pool[[2]i32] = alloc_pool(mut a, 3)
+        let first = insert(mut pool, [11, 12])
+        print_row(pool.rows[0])
+        let middle = insert(mut pool, [21, 22])
+        print_row(pool.rows[1])
+        let last = insert(mut pool, [31, 32])
+        print_row(pool.rows[2])
+
+        match set(mut pool, middle, [41, 42]) {
+            Some(old) {
+                print_row(old)
+            }
+            None {
+                print("set failed")
+            }
+        }
+        print_row(pool.rows[1])
+
+        match get(pool, last) {
+            Some(row) {
+                print_row(row)
+            }
+            None {
+                print("get failed")
+            }
+        }
+
+        match remove(mut pool, first) {
+            Some(row) {
+                print_row(row)
+            }
+            None {
+                print("remove failed")
+            }
+        }
+        print_row(pool.rows[0])
+        print_row(pool.rows[1])
+    }
+}
+`
+	testFile(t, "first_element.c", `#include <stdint.h>
+
+int32_t first_element(const int32_t (*row)[2]) { return (*row)[0]; }
+`, 0600)
+	const want = "11\n12\n21\n22\n31\n32\n" + // inserts
+		"21\n22\n41\n42\n" + // set
+		"31\n32\n" + // get
+		"11\n12\n31\n32\n41\n42\n" // remove and compact
+	recordRun(t, bin, src, 0, want, "", "--link", "first_element.c", "--sanitize")
+}
+
 // Slices of arrays share the same element type with arena allocations and
 // managed rows. C writes through each view into the original storage.
 func TestCArraySlices(t *testing.T) {
