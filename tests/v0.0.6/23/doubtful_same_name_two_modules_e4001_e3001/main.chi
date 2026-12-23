@@ -1,0 +1,11 @@
+// rule: 23.11, 17.2, 23.3
+// expect: compile-error E4001 line 9 column 21
+// expect: compile-error E3001 a.chi line 1 column 17
+import a
+import b
+
+fn main() {
+    let x = a.total(true)
+    let y = b.total(true)
+    print(y)
+}

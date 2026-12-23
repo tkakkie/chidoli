@@ -1,0 +1,5 @@
+type SecretId = distinct i64
+
+pub fn make() -> SecretId {
+    return SecretId(1)
+}

@@ -1,0 +1,8 @@
+// rule: 23.3, 17.1, 13.3
+// expect: compile-error E3001 a.chi line 2 column 11
+import a
+
+fn main() {
+    var x: i32
+    print(x)
+}

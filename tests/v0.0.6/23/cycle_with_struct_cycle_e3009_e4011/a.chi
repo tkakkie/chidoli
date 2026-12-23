@@ -1,0 +1,5 @@
+import b
+
+pub struct Alpha {
+    next: b.Beta
+}

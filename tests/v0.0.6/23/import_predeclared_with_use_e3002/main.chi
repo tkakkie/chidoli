@@ -1,0 +1,9 @@
+// rule: 23.4, 23.11, 3.23, 2.6
+// expect: compile-error E3002 line 3 column 8
+import print
+
+fn main() {
+    let n: i32 = print.total(1)
+    let x: print.Item = print.make(n)
+    assert(n == 1)
+}

@@ -1,0 +1,12 @@
+// rule: 23.4, 3.23, 6.20
+// expect: run
+// stdout:
+// 15
+// end
+import score
+
+fn main() {
+    var x: i64 = 10
+    score.bump(mut x)
+    print(x)
+}

@@ -1,0 +1,11 @@
+// rule: 23.6, 23.5
+// expect: run
+// stdout:
+// 7
+// end
+import grid
+
+fn main() {
+    let g = grid.Grid{cells: [7, 8, 9, 10]}
+    print(grid.first(g))
+}

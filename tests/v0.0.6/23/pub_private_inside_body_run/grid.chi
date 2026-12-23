@@ -1,0 +1,14 @@
+let size = 4
+
+struct Cursor {
+    at: i64
+}
+
+pub struct Grid {
+    cells: [size]i32
+}
+
+pub fn first(g: ref Grid) -> i32 {
+    let c = Cursor{at: 0}
+    return g.cells[c.at]
+}
