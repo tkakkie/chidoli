@@ -3775,6 +3775,7 @@ v0.0.6/07/assign_compound_rem_zero_stop.chi
 v0.0.6/07/assign_compound_shift_float_lit.chi
 v0.0.6/07/assign_compound_shr_amount_stop.chi
 v0.0.6/07/assign_compound_sub_underflow_stop.chi
+v0.0.6/07/assign_compound_wrong_role_fn_e3005.chi
 v0.0.6/07/assign_e5003_let_slice_elem.chi
 v0.0.6/07/assign_e5003_list.chi
 v0.0.6/07/assign_e5003_pool.chi
@@ -4022,6 +4023,8 @@ v0.0.6/07/match_unknown_operand_patterns_unchecked_e3001.chi
 v0.0.6/07/match_unnecessary_copy_e6002.chi
 v0.0.6/07/match_unqualified_case_without_payload_e4024.chi
 v0.0.6/07/match_wrong_pattern_in_loop_e4024.chi
+v0.0.6/07/mut_arg_wrong_role_fn_e3005.chi
+v0.0.6/07/mut_arg_wrong_role_struct_e3005.chi
 v0.0.6/07/question_argument_valid.chi
 v0.0.6/07/question_builtin_argument_valid.chi
 v0.0.6/07/question_chain_of_calls_valid.chi
@@ -5111,6 +5114,8 @@ v0.0.6/22/vec_swizzle_soa_assign_e5008.chi
 v0.0.6/22/vec_swizzle_soa_pool_list_valid.chi
 v0.0.6/23/anchor_pair_wrong_arg_count_e4007/main.chi
 v0.0.6/23/anchor_pair_wrong_result_type_e4001/main.chi
+v0.0.6/23/assign_compound_wrong_role_module_e3005/main.chi
+v0.0.6/23/assign_wrong_role_module_e3005/main.chi
 v0.0.6/23/borrow_same_name_other_module_run/main.chi
 v0.0.6/23/call_without_import_e2002/main.chi
 v0.0.6/23/const_cross_module_run/main.chi
@@ -5124,9 +5129,12 @@ v0.0.6/23/cycle_with_const_cycle_e3009_e7003/main.chi
 v0.0.6/23/cycle_with_struct_cycle_e3009_e4011/main.chi
 v0.0.6/23/distinct_cross_module_run/main.chi
 v0.0.6/23/doubtful_bad_decl_other_module_e3001/main.chi
+v0.0.6/23/doubtful_duplicate_import_e3002/main.chi
+v0.0.6/23/doubtful_pair_const_distinct_call_e3008/main.chi
 v0.0.6/23/doubtful_same_name_two_modules_e4001_e3001/main.chi
 v0.0.6/23/extern_same_c_name_fewer_params_e3007/main.chi
 v0.0.6/23/extern_same_c_name_mismatch_e3007/main.chi
+v0.0.6/23/extern_same_c_name_mode_mismatch_e3007/main.chi
 v0.0.6/23/extern_same_c_name_more_params_e3007/main.chi
 v0.0.6/23/extern_same_c_name_mut_move_mismatch_e3007/main.chi
 v0.0.6/23/extern_same_c_name_only_param_mismatch_e3007/main.chi
@@ -5195,6 +5203,7 @@ v0.0.6/23/pub_const_typed_private_e3011/main.chi
 v0.0.6/23/pub_const_untyped_private_e3011/main.chi
 v0.0.6/23/pub_double_e2001/main.chi
 v0.0.6/23/pub_extern_private_result_e3011/main.chi
+v0.0.6/23/pub_extern_private_second_param_e3011/main.chi
 v0.0.6/23/pub_fn_private_distinct_e3011/main.chi
 v0.0.6/23/pub_fn_private_param_slice_e3011/main.chi
 v0.0.6/23/pub_fn_private_result_e3011/main.chi
@@ -5246,6 +5255,7 @@ v0.0.6/24/body_question_type_param_e4027.chi
 v0.0.6/24/body_zeroed_array_e4020.chi
 v0.0.6/24/body_zeroed_option_e4020.chi
 v0.0.6/24/body_zeroed_pair_e4020.chi
+v0.0.6/24/body_zeroed_pool_struct_e4001.chi
 v0.0.6/24/call_arg_error_settles_nothing_e3001.chi
 v0.0.6/24/call_empty_array_alone_e4009.chi
 v0.0.6/24/call_expected_type_mismatch_e4001.chi
@@ -5281,7 +5291,10 @@ v0.0.6/24/case_partial_payload_no_expected_e4009.chi
 v0.0.6/24/case_payload_mismatch_expected_e4001.chi
 v0.0.6/24/case_wrong_expected_type_e4001.chi
 v0.0.6/24/distinct_type_params_e2001.chi
+v0.0.6/24/e4032_param_unknown.chi
+v0.0.6/24/e4032_result_unknown.chi
 v0.0.6/24/extern_fn_type_params_e2001.chi
+v0.0.6/24/generic_case_other_module_no_expected_e4009/main.chi
 v0.0.6/24/generic_in_containers_run.chi
 v0.0.6/24/generic_pairs_million_tokens_e9001.chi
 v0.0.6/24/growing_chain_beside_non_growing_e4033.chi
@@ -5644,6 +5657,7 @@ v0.0.6/27/extern_ref_struct_soa_e4020.chi
 v0.0.6/27/extern_ref_union_e4020.chi
 v0.0.6/27/extern_ref_zero_array_e4020.chi
 v0.0.6/27/extern_result_arena_e4020.chi
+v0.0.6/27/extern_result_e4035_use_unknown/main.chi
 v0.0.6/27/extern_result_handle_e4020.chi
 v0.0.6/27/extern_result_list_e4020.chi
 v0.0.6/27/extern_result_map_e4020.chi
