@@ -19,6 +19,7 @@ type checkedType struct {
 	unsigned      bool
 	elem          *checkedType
 	errType       *checkedType // Second argument of Result.
+	keyType       *checkedType // First argument of Map. Its value type is elem.
 	base          *checkedType // Primitive underlying a distinct type.
 	union         *ast.Union
 	cases         []*ast.UnionCase
@@ -66,6 +67,7 @@ const (
 	stringKind
 	sliceKind
 	listKind
+	mapKind
 	poolKind
 	handleKind
 	arenaKind
@@ -90,7 +92,7 @@ func (t *checkedType) numeric() bool {
 func (t *checkedType) array() bool { return t.kind == arrayKind }
 func (t *checkedType) view() bool {
 	switch t.kind {
-	case stringKind, sliceKind, listKind:
+	case stringKind, sliceKind, listKind, mapKind:
 		return true
 	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
 		return false
@@ -105,7 +107,7 @@ func (t *checkedType) valueOrUnknown() bool {
 	switch t.kind {
 	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, distinctKind, optionKind, resultKind, handleKind, parameterKind:
 		return !t.poolStruct
-	case stringKind, sliceKind, listKind, arenaKind, poolKind:
+	case stringKind, sliceKind, listKind, arenaKind, poolKind, mapKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -116,7 +118,7 @@ func (t *checkedType) indexable() bool {
 	switch t.kind {
 	case arrayKind, stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind, mapKind, parameterKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -474,7 +476,7 @@ func (c *checker) declare(program *ast.Program) {
 			t.declaredName = program.QualifiedName(name, ".")
 			t.private = !program.Public[decl]
 		}
-		reserved := predeclared(name.Text) || imported && builtin.ReservedModuleName(name.Text)
+		reserved := predeclared(name.Text)
 		if reserved || c.names[keyFor(name)] != nil {
 			c.error(name.Position, "E3002", "redeclared name "+name.Text, "")
 		} else {
@@ -608,6 +610,7 @@ const (
 	distinctBase
 	externalType
 	columnElementType
+	mapKeyType
 )
 
 func (c *checker) resolveParam(p ast.Member) *checkedType {
@@ -662,7 +665,7 @@ func (c *checker) resolveIn(node ast.Type, position typePosition) *checkedType {
 				// Report the forbidden slice before checking its element.
 				c.error(s.Position(), "E4020", "type is not allowed here", "")
 				facts[inner] = unknown
-				if c.deferViewElement(s.Elem) {
+				if c.deferViewElements(func() { c.resolve(s.Elem) }) {
 					break
 				}
 			}
@@ -686,16 +689,16 @@ func elementContext(soa lexer.Position) typePosition {
 	return valueTypeOnly
 }
 
-// A forbidden view contributes no containment edges. Check its element
-// after preparation so that any record layout it needs is already available.
-func (c *checker) deferViewElement(elem ast.Type) bool {
+// A forbidden view contributes no containment edges. Check its arguments
+// after preparation so that any record layout they need is already available.
+func (c *checker) deferViewElements(resolve func()) bool {
 	if !c.preparing {
 		return false
 	}
 	decl := c.current
 	c.afterPrepare = append(c.afterPrepare, func() {
 		c.current = decl
-		c.resolve(elem)
+		resolve()
 	})
 	return true
 }
@@ -796,12 +799,14 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		case ast.ListName:
 			if position == valueTypeOnly || position == fieldType {
 				c.error(n.Position(), "E4020", "type is not allowed here", "")
-				if !c.deferViewElement(elem) {
+				if !c.deferViewElements(func() { c.resolve(elem) }) {
 					c.resolve(elem)
 				}
 				return unknown
 			}
 			t = newListType(c.resolve(elem))
+		case ast.MapName:
+			t = c.mapType(n, position)
 		case ast.OptionName:
 			t = c.tagged(n.Position(), c.resolve(elem), nil)
 		case ast.ResultName:
@@ -816,7 +821,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	default:
 		panic("unexpected type syntax")
 	}
-	if !t.valueOrUnknown() && position != columnElementType {
+	if !t.valueOrUnknown() && position != columnElementType && position != mapKeyType {
 		allowed := (t.view() || t.managed()) && (position == localType || position == refParam) ||
 			position == fieldType && t.kind == poolKind ||
 			position == mutParam && t.kind != stringKind
@@ -837,7 +842,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 			t = unknown
 		} else if t.elem == unknown {
 			t = unknown
-		} else if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind {
+		} else if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind {
 			t = c.internComposite(*t)
 		}
 	}
@@ -845,7 +850,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 	if c.body != nil && c.generics[c.current] != nil {
 		c.body.noteLayout(t)
 	}
-	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind {
+	if t.kind == sliceKind || t.kind == listKind || t.kind == poolKind || t.kind == mapKind {
 		c.registerBodyComposite(t)
 	}
 	return t
@@ -928,7 +933,7 @@ func (c *checker) wrongName(name ast.Reference) {
 }
 
 func (c *checker) internComposite(t checkedType) *checkedType {
-	t.open = t.elem.open || t.errType != nil && t.errType.open
+	t.open = t.elem.open || t.errType != nil && t.errType.open || t.keyType != nil && t.keyType.open
 	// A named record has an identity even before layout. In particular,
 	// Handle[Body] may occur in Body itself (5.17).
 	if t.size == 0 && !t.open && !t.layoutLimited {
@@ -947,7 +952,8 @@ func (c *checker) internShape(t checkedType) *checkedType {
 	} else {
 		t.storesParam = false
 	}
-	if !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() || t.array() && t.length < 0 {
+	if !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() ||
+		t.keyType != nil && !t.keyType.hasIdentity() || t.array() && t.length < 0 {
 		t.interned = false
 		return &t
 	}
@@ -972,5 +978,8 @@ func (c *checker) storesParameter(t *checkedType) bool {
 }
 
 func (t checkedType) key() typeKey {
+	if t.kind == mapKind {
+		return typeKey{kind: mapKind, args: [2]*checkedType{t.keyType, t.elem}}
+	}
 	return typeKey{kind: t.kind, args: [2]*checkedType{t.elem, t.errType}, length: t.length, columns: t.columns}
 }

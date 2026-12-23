@@ -121,7 +121,7 @@ type flowCheck struct {
 	muts        []ast.Argument
 	sharedArena map[ast.Expr]bool
 	rangeEnd    bool
-	pools       []placeStep
+	rowReads    []placeStep
 	held        map[placeStep]int
 	borrowSteps int // Counts borrow analysis work for borrow_flow_test.go.
 }
@@ -196,12 +196,17 @@ func (f *flowCheck) addStorage(t *checkedType) {
 }
 
 func (f *flowCheck) error(at lexer.Position, code, message string) {
+	help := ""
+	if code == "E5009" {
+		help = "Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`."
+	}
+	f.errorWithHelp(at, code, message, help)
+}
+
+func (f *flowCheck) errorWithHelp(at lexer.Position, code, message, help string) {
 	d := f.first
 	if d == nil || at.Before(d.Position) || at == d.Position && code < d.Code {
-		f.first = &lexer.Diagnostic{Position: at, Code: code, Message: message}
-		if code == "E5009" {
-			f.first.Help = "Nothing else in the statement may use what is passed as `mut`. Bind the value with `let` first, or pass the whole and the indices: `f(mut a, i, j)`."
-		}
+		f.first = &lexer.Diagnostic{Position: at, Code: code, Message: message, Help: help}
 	}
 }
 
@@ -276,14 +281,14 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		}
 		return f.join(end, path)
 	case *ast.For:
-		mark := len(f.pools)
+		mark := len(f.rowReads)
 		if n.Start != nil {
 			f.addStorage(f.counters[n])
 			f.expr(n.Start, path, true, true)
 			f.rangeEnd = true
 			f.expr(n.End, path, true, true)
 			f.rangeEnd = false
-			for _, key := range f.pools[mark:] {
+			for _, key := range f.rowReads[mark:] {
 				if f.held == nil {
 					f.held = make(map[placeStep]int)
 				}
@@ -300,10 +305,10 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		// Outer lets assigned in a loop already violate 8.4, and every inner
 		// declaration starts fresh. The first iteration covers all checks.
 		f.block(n.Body, path, &inner)
-		for _, key := range f.pools[mark:] {
+		for _, key := range f.rowReads[mark:] {
 			f.held[key]--
 		}
-		f.pools = f.pools[:mark]
+		f.rowReads = f.rowReads[:mark]
 		if !inner.maySkip {
 			return inner.breaks
 		}
@@ -379,9 +384,13 @@ func (f *flowCheck) arguments(call *ast.Call, path flowPath) {
 		}
 		if arg.Mut.Line != 0 {
 			f.muts = append(f.muts, arg)
-			// Only set borrows a managed place mutably without changing row order.
-			if info.typ.managed() && !b.PreservesRows && f.held[f.poolPath(arg.Value)] > 0 {
-				f.error(arg.Mut, "E5011", "cannot change rows held by a range loop")
+			isMap := info.typ.kind == mapKind
+			if (info.typ.managed() || isMap) && !b.PreservesRows && f.held[f.rowsPath(arg.Value)] > 0 {
+				help := ""
+				if isMap {
+					help = "Collect the keys in a list first, or end the loop with a number read before it."
+				}
+				f.errorWithHelp(arg.Mut, "E5011", "cannot change rows held by a range loop", help)
 			}
 		}
 		count := !b.ReuseArgSlot && !(info.borrowed && info.place.IsPlace())
@@ -448,11 +457,11 @@ func (f *flowCheck) expr(node ast.Expr, path flowPath, count, read bool) {
 			base := f.expressionInfo(n.Base)
 			// A sequence length is not a place, so its receiver counts for 8.7.
 			length := base.typ.indexable() && n.Name.Text == "len"
-			if length && f.rangeEnd && base.place == PoolRowsPlace {
-				pool := ungroup(n.Base).(*ast.Field).Base
-				f.pools = append(f.pools, f.poolPath(pool))
-				if field, ok := ungroup(pool).(*ast.Field); ok {
-					f.pools = append(f.pools, f.poolPath(field.Base))
+			if length && f.rangeEnd && base.place == RowsPlace {
+				owner := ungroup(n.Base).(*ast.Field).Base
+				f.rowReads = append(f.rowReads, f.rowsPath(owner))
+				if field, ok := ungroup(owner).(*ast.Field); ok {
+					f.rowReads = append(f.rowReads, f.rowsPath(field.Base))
 				}
 			}
 			node, count, read = n.Base, count && !base.place.IsPlace(), read && !length

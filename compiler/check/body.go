@@ -108,6 +108,8 @@ func (c *checker) statement(stmt ast.Stmt) {
 			var help string
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind parameterKind
 			switch t.kind {
+			case mapKind:
+				help = "Write `var m: Map[K, V] = alloc_map(mut a, n)`."
 			case sliceKind, listKind, poolKind, structKind:
 				help = "Write the allocation in the declaration: `var x: []T = alloc_zeroed(mut a, n)`; use `alloc_list` for a list, `alloc_pool` for a pool, its literal for a pool struct."
 			case stringKind:
@@ -214,19 +216,24 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 						base = invalid()
 						continue
 					}
-					if base.typ.kind == poolKind && access.Name.Text == "rows" && !c.constantContext() {
-						// Use a slice type for the typing rules of 20.1.
+					if elem := base.typ.rowElement(access.Name.Text); elem != nil && !c.constantContext() {
+						// Pool and map rows are slice-shaped only for these accesses.
 						allowed := allowRows
+						length := false
 						if i > 0 {
 							next, field := stack[i-1].(*ast.Field)
-							allowed = !field || next.Name.Text == "len"
+							length = field && next.Name.Text == "len"
+							allowed = !field || length
 						}
-						if !allowed {
-							c.error(access.Name.Position, "E4029", "rows requires indexing, length or a slice borrow", "")
+						if target != nil && access.Name.Text == "keys" && !length && (i > 0 || allowRows) {
+							c.error(*target, "E5003", "map keys cannot be changed", "")
+							base = invalid()
+						} else if !allowed {
+							c.error(access.Name.Position, "E4029", access.Name.Text+" requires indexing, length or a slice borrow", "")
 							base = invalid()
 						} else {
-							base.typ = c.sliceType(base.typ.elem)
-							base.poolRows = base.place()
+							base.typ = c.sliceType(elem)
+							base.rows = base.place()
 						}
 					} else {
 						base = c.field(access, base)
@@ -290,7 +297,11 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
 		}
 	}
-	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, typeParameterHelp(base.typ))
+	help := typeParameterHelp(base.typ)
+	if base.typ.kind == mapKind && n.Name.Text == "len" {
+		help = "The number of entries is `m.keys.len`."
+	}
+	c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, help)
 	return invalid()
 }
 

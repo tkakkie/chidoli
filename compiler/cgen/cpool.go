@@ -25,11 +25,11 @@ func (g *generator) poolCall(n *ast.Call, b builtin.Function, t check.Type, args
 		// Negative indices convert to values above the maximum pool length.
 		return g.storage(at, t, fmt.Sprintf("%s_handle_at(%s, (uint64_t)%s, %d, %d)",
 			pool, args[0], args[1], g.stopLine(at), at.Column))
-	case builtin.PoolGet:
+	case builtin.Get:
 		suffix = "get"
 	case builtin.PoolSet:
 		suffix, extra = "set", ", "+cLvalue(args[2]).address()
-	case builtin.PoolRemove:
+	case builtin.Remove:
 		suffix = "remove"
 	default:
 		panic("unexpected pool builtin")

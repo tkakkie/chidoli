@@ -189,10 +189,10 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		if a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
-	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList, builtin.AllocatePool:
+	case builtin.AllocateZeroed, builtin.AllocateFilled, builtin.AllocateList, builtin.AllocatePool, builtin.AllocateMap:
 		return c.allocation(n, entry, want)
-	case builtin.PoolElement, builtin.PoolGet, builtin.PoolSet, builtin.PoolRemove, builtin.PoolIndex:
-		return c.poolCall(n, entry)
+	case builtin.PoolElement, builtin.Get, builtin.PoolSet, builtin.Remove, builtin.PoolIndex, builtin.MapPut:
+		return c.rowCall(n, entry)
 	case builtin.Append, builtin.Clear:
 		list := c.builtinArgument(n, entry, 0, nil, false)
 		if entry.Op == builtin.Append {
@@ -218,13 +218,17 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	return invalid()
 }
 
-func (c *checker) poolCall(n *ast.Call, b builtin.Function) expression {
+func (c *checker) rowCall(n *ast.Call, b builtin.Function) expression {
 	p := c.builtinArgument(n, b, 0, nil, false)
-	elem := unknown
+	elem, key := unknown, unknown
 	if p.known() {
 		elem = p.typ.elem
+		if p.typ.kind == mapKind {
+			key = p.typ.keyType
+		} else {
+			key = c.handle(elem)
+		}
 	}
-	h := c.handle(elem)
 	switch b.Op {
 	case builtin.PoolIndex:
 		arg := n.Args[1]
@@ -237,15 +241,15 @@ func (c *checker) poolCall(n *ast.Call, b builtin.Function) expression {
 			return invalid()
 		}
 		if i.known() && p.known() {
-			return expression{typ: h}
+			return expression{typ: key}
 		}
 	case builtin.PoolElement:
 		if c.builtinArgument(n, b, 1, elem, true).known() && p.known() {
-			return expression{typ: h}
+			return expression{typ: key}
 		}
-	case builtin.PoolGet, builtin.PoolSet, builtin.PoolRemove:
-		ok := c.builtinArgument(n, b, 1, h, true).known()
-		if b.Op == builtin.PoolSet {
+	case builtin.Get, builtin.PoolSet, builtin.Remove, builtin.MapPut:
+		ok := c.builtinArgument(n, b, 1, key, true).known()
+		if b.Op == builtin.PoolSet || b.Op == builtin.MapPut {
 			ok = c.builtinArgument(n, b, 2, elem, true).known() && ok
 		}
 		if ok && p.known() {
@@ -255,7 +259,7 @@ func (c *checker) poolCall(n *ast.Call, b builtin.Function) expression {
 			return expression{typ: c.tagged(n.Position(), elem, nil)}
 		}
 	default:
-		panic("unexpected pool builtin")
+		panic("unexpected pool or map builtin")
 	}
 	return invalid()
 }
@@ -269,6 +273,8 @@ func (c *checker) allocation(n *ast.Call, b builtin.Function, want *checkedType)
 		kind = listKind
 	case builtin.AllocatePool:
 		kind = poolKind
+	case builtin.AllocateMap:
+		kind = mapKind
 	default:
 		panic("unexpected allocation view")
 	}
