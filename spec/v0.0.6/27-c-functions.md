@@ -185,6 +185,6 @@ void font_close(struct Font *font);
 | Trigger | Code | Help |
 | --- | --- | --- |
 | A resource `R` alone as the result of an external function | E4020 | Opening can fail: write `Option[R]`. A null pointer of C is `None`. |
-| A `mut` parameter of an external function whose type is `bool`, a distinct type of `bool`, a union, `Option` or a handle, or leads to one of these through elements of arrays and slices and fields of structs alone | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
+| A `mut` parameter of an external function whose type is `bool`, a distinct type of `bool`, a union, `Option`, `Result` or a handle, or has one of these at any depth, reached only through elements of arrays and slices and fields of structs | E4020 | C could write bytes that are no value. Pass numbers and convert them. |
 | A list, a map, a pool or an arena in an external function, as a parameter with any mode or none, or as the result | E4020 | C cannot use it. Let the C function take a slice, `ref []T` or `mut []T`. |
 | A struct without a mode | E4020 | Pass it with `ref`: C gets a pointer. |
