@@ -5111,6 +5111,7 @@ v0.0.6/22/vec_swizzle_soa_assign_e5008.chi
 v0.0.6/22/vec_swizzle_soa_pool_list_valid.chi
 v0.0.6/23/anchor_pair_wrong_arg_count_e4007/main.chi
 v0.0.6/23/anchor_pair_wrong_result_type_e4001/main.chi
+v0.0.6/23/borrow_same_name_other_module_run/main.chi
 v0.0.6/23/call_without_import_e2002/main.chi
 v0.0.6/23/const_cross_module_run/main.chi
 v0.0.6/23/containers_and_soa_run/main.chi
@@ -5124,8 +5125,12 @@ v0.0.6/23/cycle_with_struct_cycle_e3009_e4011/main.chi
 v0.0.6/23/distinct_cross_module_run/main.chi
 v0.0.6/23/doubtful_bad_decl_other_module_e3001/main.chi
 v0.0.6/23/doubtful_same_name_two_modules_e4001_e3001/main.chi
+v0.0.6/23/extern_same_c_name_fewer_params_e3007/main.chi
 v0.0.6/23/extern_same_c_name_mismatch_e3007/main.chi
+v0.0.6/23/extern_same_c_name_more_params_e3007/main.chi
+v0.0.6/23/extern_same_c_name_only_param_mismatch_e3007/main.chi
 v0.0.6/23/extern_same_c_name_run/main.chi
+v0.0.6/23/extern_same_c_name_second_param_mismatch_e3007/main.chi
 v0.0.6/23/field_module_call_e2002/main.chi
 v0.0.6/23/generic_cross_module_run/main.chi
 v0.0.6/23/generic_union_cross_module_run/main.chi
@@ -5282,6 +5287,11 @@ v0.0.6/24/growing_chain_two_types_e4033.chi
 v0.0.6/24/layout_boxed_by_type_arg_r0503.chi
 v0.0.6/24/layout_differs_by_type_arg_run.chi
 v0.0.6/24/layout_union_by_type_arg_r0503.chi
+v0.0.6/24/limit_call_tokens_arg_inner_e9001.chi
+v0.0.6/24/limit_call_tokens_arg_outer_e9001.chi
+v0.0.6/24/limit_call_tokens_exact_valid.chi
+v0.0.6/24/limit_call_tokens_over_e9001.chi
+v0.0.6/24/limit_call_tokens_repeat_valid.chi
 v0.0.6/24/limit_columns_generic_use_e9001.chi
 v0.0.6/24/limit_depth_max_plus_one_e4012.chi
 v0.0.6/24/limit_frame_cost_use_e4019.chi
