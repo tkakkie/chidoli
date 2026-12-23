@@ -73,12 +73,19 @@ type Struct struct {
 	At
 	Name   lexer.Token
 	Fields []Member
+	Generic
 }
 
 type Union struct {
 	At
 	Name  lexer.Token
 	Cases []UnionCase
+	Generic
+}
+
+type Generic struct {
+	TypeParams []lexer.Token
+	Tokens     int
 }
 
 type UnionCase struct {

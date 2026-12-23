@@ -6,6 +6,7 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	containment := make(map[ast.Decl][]ast.Decl)
 	dependencies := make(map[ast.Decl][]ast.Decl)
 	var nodes []ast.Decl
+	stored := c.genericDependencies(decls)
 	for _, decl := range decls {
 		add := func(target ast.Decl) { dependencies[decl] = append(dependencies[decl], target) }
 		element := func(target ast.Decl) {
@@ -15,11 +16,17 @@ func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
 			nodes = append(nodes, d)
+			for _, target := range stored[d] {
+				element(target)
+			}
 			// Lengths check literal shapes without resolving their fields or payloads.
 			length := func(target ast.Decl) {
 				if _, ok := target.(*ast.Binding); ok {
 					add(target)
 				}
+			}
+			if stored != nil {
+				element = nil // The projected graph already accounts for containment.
 			}
 			if u, ok := d.(*ast.Union); ok {
 				for _, item := range c.records[u].cases {
@@ -130,7 +137,7 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 			return
 		case *ast.NamedType:
 			d := c.names[n.Name.Text]
-			if typ := c.records[d]; element != nil && typ != nil && (typ.record != nil || typ.union != nil) {
+			if typ := c.records[d]; element != nil && typ != nil && (typ.record != nil || typ.union != nil) && c.generics[d] == nil {
 				element(d)
 			}
 			return
@@ -145,7 +152,11 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 				element = viewElement
 			case ast.OptionName, ast.ResultName:
 			default:
-				panic("unexpected applied type")
+				d := c.names[n.Name.Text]
+				if g := c.generics[d]; g != nil && len(g.params) == len(n.Args) && element != nil {
+					element(d)
+				}
+				element = viewElement
 			}
 			for _, arg := range n.Args[:len(n.Args)-1] {
 				c.typeReferences(arg, length, element, viewElement)
@@ -224,19 +235,19 @@ func (c *checker) references(e ast.Expr, add func(ast.Decl)) {
 
 // Tarjan's algorithm visits components in dependency order. The walk
 // stack saves the next edge separately from the stack of active members.
-func components(decls []ast.Decl, edges map[ast.Decl][]ast.Decl, report func([]ast.Decl, bool)) {
+func components[N comparable](decls []N, edges map[N][]N, report func([]N, bool)) {
 	type frame struct {
-		decl             ast.Decl
-		rest             []ast.Decl
+		decl             N
+		rest             []N
 		index, low, base int
 		self             bool
 	}
 	// Positive indices belong to active members. A negative index marks
 	// a completed component and zero marks a node that has not been seen.
-	indices := make(map[ast.Decl]int)
-	var members []ast.Decl
+	indices := make(map[N]int)
+	var members []N
 	var walk []frame
-	push := func(d ast.Decl) {
+	push := func(d N) {
 		index := len(indices) + 1
 		indices[d] = index
 		walk = append(walk, frame{d, edges[d], index, index, len(members), false})

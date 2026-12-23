@@ -126,7 +126,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		}
 		return expression{typ: t.elem}
 	case *ast.CaseValue:
-		return c.caseValue(n)
+		return c.caseValue(n, want)
 	case *ast.Name:
 		if c.hidden(n.Token.Text) {
 			return invalid()
@@ -174,7 +174,7 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.ArrayLiteral:
 		result = c.arrayLiteral(n, want)
 	case *ast.StructLiteral:
-		result = c.structLiteral(n)
+		result = c.structLiteral(n, want)
 	case *ast.Field, *ast.Index:
 		return c.accessBase(n, nil, want == unknown)
 	default:
@@ -247,7 +247,7 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 			}
 			c.typeMatches[pair] = result
 			return result
-		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind:
+		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
 		default:
 			panic("unexpected type comparison")
 		}
@@ -291,7 +291,7 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 				result = undetermined
 			}
 		case sliceKind, listKind, poolKind, handleKind, optionKind:
-		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind:
+		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, distinctKind, parameterKind:
 			if a == b {
 				return result
 			}
@@ -347,13 +347,16 @@ const (
 
 func (c *checker) copyClass(t *checkedType) copyKind {
 	switch t.kind {
-	case arrayKind:
+	case arrayKind, parameterKind:
 		return copyExplicit
 	case unknownKind:
 		return copyUnknown
 	case boolKind, integerKind, floatKind, distinctKind, handleKind:
 		return copyOrdinary
 	case unionKind, optionKind, resultKind:
+		if t.open {
+			return c.openCopyClass(t)
+		}
 		c.layout(t)
 		if t.copyKind == copyUnchecked {
 			return copyUnknown
@@ -365,6 +368,9 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		if t.poolStruct {
 			return copyForbidden
 		}
+		if t.open {
+			return c.openCopyClass(t)
+		}
 	default:
 		panic("unexpected copy type")
 	}
@@ -372,8 +378,8 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		return t.copyKind
 	}
 	result := copyOrdinary
-	for _, f := range c.fields[t.record] {
-		switch c.copyClass(c.resolve(f.Type)) {
+	for i := range c.fields[t.record] {
+		switch c.copyClass(c.fieldType(t, i)) {
 		case copyExplicit:
 			t.copyKind = copyExplicit
 			return copyExplicit

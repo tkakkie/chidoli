@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -66,6 +67,10 @@ func (c *checker) registerBodyComposite(t *checkedType) *checkedType {
 
 func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType, columns bool) *checkedType {
 	t := checkedType{kind: arrayKind, elem: elem, length: length, columns: columns}
+	if elem.open {
+		t.open, t.pending = true, true
+		return c.internShape(t)
+	}
 	if columns {
 		if existing := c.composites[t.key()]; existing != nil && existing.size != 0 {
 			return c.registerBodyComposite(existing)
@@ -74,27 +79,31 @@ func (c *checker) arrayLayout(at lexer.Position, length int64, elem *checkedType
 	if length >= 0 && c.deferElementLayout(at, t) {
 		return c.internShape(t)
 	}
-	if size := c.layout(elem); length >= 0 && size != 0 {
-		depth := elem.depth + 1
-		switch {
-		case columns:
-			c.layoutColumns(&t, at, depth)
-			if t.size == 0 {
-				t.length = -1
-			}
-		case length > maxTypeSize/size:
-			c.error(at, "E4012", "type exceeds 16 MiB", "")
-			t.length = -1
-		case depth > maxTypeDepth:
-			c.error(at, "E4012", "type depth exceeds 1,000", "")
-			t.length = -1
-		case length == 0:
-			t.size, t.align, t.depth = 1, 1, depth
-		default:
-			t.size, t.align, t.depth = length*size, elem.align, depth
-		}
+	c.sizeArray(&t, at)
+	if t.layoutError != "" {
+		t.length = -1
 	}
 	return c.registerBodyComposite(c.internComposite(t))
+}
+
+func (c *checker) sizeArray(t *checkedType, at lexer.Position) {
+	size := c.layout(t.elem)
+	if t.length < 0 || size == 0 {
+		return
+	}
+	depth := t.elem.depth + 1
+	switch {
+	case t.columns:
+		c.layoutColumns(t, at, depth)
+	case t.length > maxTypeSize/size:
+		c.layoutLimit(t, at, "type exceeds 16 MiB")
+	case depth > maxTypeDepth:
+		c.layoutLimit(t, at, "type depth exceeds 1,000")
+	case t.length == 0:
+		t.size, t.align, t.depth = 1, 1, depth
+	default:
+		t.size, t.align, t.depth = t.length*size, t.elem.align, depth
+	}
 }
 
 func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
@@ -104,13 +113,13 @@ func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
 		c.setLayout(t, at, int64(len(fields)), 1, depth)
 		return
 	}
-	sizes := c.columnSizes[record]
+	sizes := c.columnSizes[t.elem]
 	if sizes == nil {
 		if c.columnSizes == nil {
-			c.columnSizes = make(map[*ast.Struct]*[viewAlignment]columnSize)
+			c.columnSizes = make(map[*checkedType]*[viewAlignment]columnSize)
 		}
 		sizes = new([viewAlignment]columnSize)
-		c.columnSizes[record] = sizes
+		c.columnSizes[t.elem] = sizes
 	}
 	residue := t.length % viewAlignment
 	size := &sizes[residue]
@@ -120,8 +129,8 @@ func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
 		// Use eight for residue zero to model a positive length.
 		sample := (t.length-1)%viewAlignment + 1
 		layout := columnLayout{length: sample, align: 1}
-		for _, field := range fields {
-			ft := c.resolveField(field.Type)
+		for i := range fields {
+			ft := c.fieldType(t.elem, i)
 			if ft.align <= 0 || viewAlignment%ft.align != 0 {
 				panic("unsupported column alignment")
 			}
@@ -133,7 +142,7 @@ func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
 	}
 	// Bound the product before multiplying by the requested length.
 	if t.length > (maxTypeSize-size.padding)/size.payload {
-		c.error(at, "E4012", "type exceeds 16 MiB", "")
+		c.layoutLimit(t, at, "type exceeds 16 MiB")
 		return
 	}
 	c.setLayout(t, at, t.length*size.payload+size.padding, size.align, depth)
@@ -167,6 +176,11 @@ func (c *checker) handle(elem *checkedType) *checkedType {
 // inside Cell, the array has an identity now but can only be sized
 // after Cell. Revisit such arguments inside out, in resolution order.
 func (c *checker) deferElementLayout(at lexer.Position, t checkedType) bool {
+	for _, elem := range [2]*checkedType{t.elem, t.errType} {
+		if elem != nil && elem.generic != nil && elem.generic.decl.ready {
+			c.layout(elem)
+		}
+	}
 	if !c.preparing || t.elem.size != 0 && (t.errType == nil || t.errType.size != 0) ||
 		!t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {
 		return false
@@ -174,10 +188,13 @@ func (c *checker) deferElementLayout(at lexer.Position, t checkedType) bool {
 	decl := c.current
 	c.afterPrepare = append(c.afterPrepare, func() {
 		c.current = decl
-		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind handleKind arenaKind unionKind distinctKind
+		// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind stringKind sliceKind listKind poolKind handleKind arenaKind unionKind distinctKind parameterKind
 		switch t.kind {
 		case arrayKind:
-			c.arrayLayout(at, t.length, t.elem, t.columns)
+			resolved := c.arrayLayout(at, t.length, t.elem, t.columns)
+			if resolved.layoutError != "" {
+				c.composites[t.key()].layoutError = resolved.layoutError
+			}
 		case optionKind, resultKind:
 			c.tagged(at, t.elem, t.errType)
 		default:
@@ -191,13 +208,24 @@ func (c *checker) layout(t *checkedType) int64 {
 	if t == nil {
 		return 0
 	}
+	if t.open {
+		return 0
+	}
+	if t.pending {
+		c.layoutSpecialized(t)
+		return t.size
+	}
 	switch t.kind {
 	case structKind, unionKind:
-	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind, poolKind, handleKind:
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, stringKind, sliceKind, listKind, arenaKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
 		return t.size
 	default:
 		panic("unexpected layout type")
 	}
+	return c.layoutRecord(t)
+}
+
+func (c *checker) layoutRecord(t *checkedType) int64 {
 	record := t.record
 	if t.layoutStarted {
 		return t.size
@@ -208,9 +236,9 @@ func (c *checker) layout(t *checkedType) int64 {
 			return 0
 		}
 		var layout taggedLayout
-		for _, item := range t.cases {
+		for tag, item := range t.cases {
 			if item.Payload != nil {
-				layout.add(c, c.resolve(item.Payload))
+				layout.add(c, c.payloadType(t, tag))
 			}
 		}
 		layout.finish(c, t, t.union.Name.Position)
@@ -221,8 +249,8 @@ func (c *checker) layout(t *checkedType) int64 {
 	valid := true
 	fields := c.fields[record]
 	offsets := make([]int64, len(fields))
-	for i, field := range fields {
-		ft := c.resolveField(field.Type)
+	for i := range fields {
+		ft := c.fieldType(t, i)
 		if c.layout(ft) == 0 {
 			valid = false
 			continue
@@ -247,11 +275,18 @@ func (c *checker) layout(t *checkedType) int64 {
 func (c *checker) setLayout(t *checkedType, at lexer.Position, size, align int64, depth int) {
 	switch {
 	case size > maxTypeSize:
-		c.error(at, "E4012", "type exceeds 16 MiB", "")
+		c.layoutLimit(t, at, "type exceeds 16 MiB")
 	case depth > maxTypeDepth:
-		c.error(at, "E4012", "type depth exceeds 1,000", "")
+		c.layoutLimit(t, at, "type depth exceeds 1,000")
 	default:
 		t.size, t.align, t.depth = size, align, depth
+	}
+}
+
+func (c *checker) layoutLimit(t *checkedType, at lexer.Position, message string) {
+	t.layoutError = message
+	if at.Line != 0 && t.generic == nil {
+		c.error(at, "E4012", message, "")
 	}
 }
 
@@ -308,6 +343,10 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 	if errType != nil {
 		t.kind = resultKind
 	}
+	if elem.open || errType != nil && errType.open {
+		t.open, t.pending = true, true
+		return c.internShape(t)
+	}
 	if c.lengthLiteral != nil && *c.lengthLiteral {
 		return &t
 	}
@@ -327,68 +366,91 @@ func (c *checker) tagged(at lexer.Position, elem, errType *checkedType) *checked
 // stays together when merged with the other notices in source order.
 func (c *checker) layoutNotices(program *ast.Program) map[lexer.Position][]Notice {
 	groups := make(map[lexer.Position][]Notice)
-	for _, decl := range program.Decls {
-		typ := c.records[decl]
-		var name lexer.Token
-		var kind string
-		var contentsSize int64
-		var members []Notice
-		switch d := decl.(type) {
-		case *ast.Struct:
-			name, kind = d.Name, "struct"
-			for i, field := range c.fields[d] {
-				size := c.resolveField(field.Type).size
-				contentsSize += size
-				text := fmt.Sprintf("  field %s: offset %d, size %d", field.Name.Text, typ.fieldOffsets[i], size)
-				members = append(members, Notice{field.Name.Position, text})
-			}
-		case *ast.Union:
-			name, kind = d.Name, "union"
-			var largestPayload int64
-			for _, item := range typ.cases {
-				text := fmt.Sprintf("  case %s: no payload", item.Name.Text)
-				if item.Payload != nil {
-					size := c.resolve(item.Payload).size
-					largestPayload = max(largestPayload, size)
-					text = fmt.Sprintf("  case %s: offset %d, size %d", item.Name.Text, typ.payloadOffset, size)
-				}
-				members = append(members, Notice{item.Name.Position, text})
-			}
-			contentsSize = 4 + largestPayload
-		case *ast.Binding, *ast.Distinct, *ast.Extern, *ast.Function:
-			continue
-		default:
-			panic("unexpected declaration syntax")
-		}
-		text := fmt.Sprintf("%s %s: size %d, alignment %d, padding %d",
-			kind, name.Text, typ.size, typ.align, typ.size-contentsSize)
-		groups[name.Position] = append([]Notice{{name.Position, text}}, members...)
+	uses := make(map[ast.Decl][]*checkedType)
+	for _, t := range c.genericUses {
+		uses[t.generic.decl.decl] = append(uses[t.generic.decl.decl], t)
 	}
-	for t, node := range c.firstColumnTypes() {
-		at := node.Position()
+	for _, decl := range program.Decls {
+		types := uses[decl]
+		if c.generics[decl] == nil {
+			types = []*checkedType{c.records[decl]}
+		}
+		for _, t := range types {
+			c.recordNotices(groups, decl, t)
+		}
+	}
+	for _, named := range c.orderedColumns(c.firstColumnTypes()) {
+		t, at := named.typ, named.at
 		var contentsSize int64
 		members := []Notice{{Position: at}}
 		layout := columnLayout{length: t.length, align: 1}
-		for _, field := range c.fields[t.elem.record] {
-			offset, size := layout.add(c.resolveField(field.Type))
+		for i, field := range c.fields[t.elem.record] {
+			offset, size := layout.add(c.fieldType(t.elem, i))
 			contentsSize += size
 			text := fmt.Sprintf("  column %s: offset %d, size %d", field.Name.Text, offset, size)
 			members = append(members, Notice{at, text})
 		}
-		members[0].Text = fmt.Sprintf("soa [%d]%s: size %d, alignment %d, padding %d",
-			t.length, t.elem.record.Name.Text, t.size, t.align, t.size-contentsSize)
-		groups[at] = members
+		members[0].Text = fmt.Sprintf("%s: size %d, alignment %d, padding %d",
+			named.spelling, t.size, t.align, t.size-contentsSize)
+		groups[at] = append(groups[at], members...)
 	}
 	return groups
 }
 
-// Column array types are interned. Only types named in the source count.
-func (c *checker) firstColumnTypes() map[*checkedType]ast.Type {
-	first := make(map[*checkedType]ast.Type)
+func (c *checker) recordNotices(groups map[lexer.Position][]Notice, decl ast.Decl, typ *checkedType) {
+	var name lexer.Token
+	var kind string
+	var contentsSize int64
+	var members []Notice
+	switch d := decl.(type) {
+	case *ast.Struct:
+		name, kind = d.Name, "struct"
+		for i, field := range c.fields[d] {
+			size := c.fieldType(typ, i).size
+			contentsSize += size
+			text := fmt.Sprintf("  field %s: offset %d, size %d", field.Name.Text, typ.fieldOffsets[i], size)
+			members = append(members, Notice{field.Name.Position, text})
+		}
+	case *ast.Union:
+		name, kind = d.Name, "union"
+		var largestPayload int64
+		for tag, item := range typ.cases {
+			text := fmt.Sprintf("  case %s: no payload", item.Name.Text)
+			if item.Payload != nil {
+				size := c.payloadType(typ, tag).size
+				largestPayload = max(largestPayload, size)
+				text = fmt.Sprintf("  case %s: offset %d, size %d", item.Name.Text, typ.payloadOffset, size)
+			}
+			members = append(members, Notice{item.Name.Position, text})
+		}
+		contentsSize = 4 + largestPayload
+	case *ast.Binding, *ast.Distinct, *ast.Extern, *ast.Function:
+		return
+	default:
+		panic("unexpected declaration syntax")
+	}
+	spelling := name.Text
+	if typ.generic != nil {
+		spelling = typ.generic.spelling
+	}
+	text := fmt.Sprintf("%s %s: size %d, alignment %d, padding %d",
+		kind, spelling, typ.size, typ.align, typ.size-contentsSize)
+	groups[name.Position] = append(groups[name.Position], Notice{name.Position, text})
+	groups[name.Position] = append(groups[name.Position], members...)
+}
+
+// Column array types are interned. Include instantiated column types at
+// their use's origin, and concrete column arrays at their written "soa".
+func (c *checker) firstColumnTypes() map[*checkedType]lexer.Position {
+	first := make(map[*checkedType]lexer.Position)
+	for typ, at := range c.useColumns {
+		first[typ] = at
+	}
 	add := func(types map[ast.Type]*checkedType) {
 		for node, t := range types {
-			if t.array() && t.columns && (first[t] == nil || earlier(node, first[t])) {
-				first[t] = node
+			at := node.Position()
+			if t.array() && t.columns && !t.open && (first[t].Line == 0 || at.Before(first[t])) {
+				first[t] = at
 			}
 		}
 	}
@@ -397,6 +459,26 @@ func (c *checker) firstColumnTypes() map[*checkedType]ast.Type {
 		add(body.types)
 	}
 	return first
+}
+
+type namedColumns struct {
+	typ      *checkedType
+	at       lexer.Position
+	spelling string
+}
+
+func (c *checker) orderedColumns(first map[*checkedType]lexer.Position) []namedColumns {
+	types := make([]namedColumns, 0, len(first))
+	for t, at := range first {
+		types = append(types, namedColumns{t, at, typeSpelling(t, math.MaxInt)})
+	}
+	sort.Slice(types, func(i, j int) bool {
+		if types[i].at == types[j].at {
+			return types[i].spelling < types[j].spelling
+		}
+		return types[i].at.Before(types[j].at)
+	})
+	return types
 }
 
 func (c *checker) columnLimit() *Diagnostics {
@@ -412,21 +494,12 @@ func (c *checker) columnLimit() *Diagnostics {
 	if total <= maxColumns {
 		return nil
 	}
-	type namedColumns struct {
-		node  ast.Type
-		count int
-	}
-	types := make([]namedColumns, 0, len(first))
-	for t, node := range first {
-		types = append(types, namedColumns{node, len(c.fields[t.elem.record])})
-	}
-	sort.Slice(types, func(i, j int) bool { return earlier(types[i].node, types[j].node) })
 	total = 0
-	for _, t := range types {
-		total += t.count
+	for _, t := range c.orderedColumns(first) {
+		total += len(c.fields[t.typ.elem.record])
 		if total > maxColumns {
 			return &Diagnostics{Diagnostic: lexer.Diagnostic{
-				Position: t.node.Position(),
+				Position: t.at,
 				Code:     "E9001",
 				Message:  "column array types exceed 262,144 columns",
 			}}

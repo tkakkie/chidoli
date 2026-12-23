@@ -192,7 +192,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 	return composite(want, args)
 }
 
-func (c *checker) structLiteral(n *ast.StructLiteral) expression {
+func (c *checker) structLiteral(n *ast.StructLiteral, expected *checkedType) expression {
 	t := unknown
 	var fields []*ast.Member
 	var record *ast.Struct
@@ -228,11 +228,26 @@ func (c *checker) structLiteral(n *ast.StructLiteral) expression {
 		}
 		return expression{typ: t}
 	}
+	if g := c.generics[record]; g != nil && t != unknown {
+		t = unknown
+		if !c.cyclic[record] {
+			t = c.genericExpectation(g, expected, n.Name)
+		}
+		if t == nil {
+			values := make([]inferenceArgument, len(fields))
+			for i, f := range fields {
+				values[i] = inferenceArgument{n.Fields[i].Value, c.types[f.Type]}
+			}
+			t, args := c.inferType(g, n.Name, values)
+			return composite(t, args)
+		}
+		c.nameGeneric(t, n.Name.Position)
+	}
 	args := make([]expression, 0, len(n.Fields))
 	for i, field := range n.Fields {
 		want := unknown
 		if t != unknown {
-			want = c.resolveField(fields[i].Type)
+			want = c.fieldType(t, i)
 		}
 		args = append(args, c.useValue(field.Value, want))
 	}
@@ -243,7 +258,7 @@ func composite(t *checkedType, args []expression) expression {
 	return taggedValue(t, 0, args...)
 }
 
-func (c *checker) caseValue(n *ast.CaseValue) expression {
+func (c *checker) caseValue(n *ast.CaseValue, expected *checkedType) expression {
 	u, ok := c.names[n.Union.Text].(*ast.Union)
 	ok = ok && !c.hidden(n.Union.Text)
 	t := unknown
@@ -263,7 +278,26 @@ func (c *checker) caseValue(n *ast.CaseValue) expression {
 				c.error(n.Case.Position, "E4007", "wrong case payload", "")
 				t = unknown
 			} else if c.lengthLiteral == nil {
-				payload = c.resolve(p)
+				if g := c.generics[u]; g != nil {
+					t = unknown
+					if !c.cyclic[u] {
+						t = c.genericExpectation(g, expected, n.Union)
+					}
+					if t == nil {
+						var values []inferenceArgument
+						if p != nil {
+							values = []inferenceArgument{{n.Args[0], c.types[p]}}
+						}
+						t, args := c.inferType(g, n.Union, values)
+						e := taggedValue(t, tag, args...)
+						e.member = tag
+						return e
+					}
+					c.nameGeneric(t, n.Union.Position)
+				}
+				if t != unknown {
+					payload = c.payloadType(t, tag)
+				}
 			}
 		}
 	}

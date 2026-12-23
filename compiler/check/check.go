@@ -35,6 +35,12 @@ type checkedType struct {
 	layoutStarted bool
 	copyKind      copyKind
 	interned      bool
+	generic       *genericType
+	parameter     int
+	open          bool
+	pending       bool
+	layoutError   string
+	declaredName  string
 }
 
 type typeKey struct {
@@ -63,6 +69,7 @@ const (
 	distinctKind
 	optionKind
 	resultKind
+	parameterKind
 )
 
 func (t *checkedType) underlying() *checkedType {
@@ -81,7 +88,7 @@ func (t *checkedType) view() bool {
 	switch t.kind {
 	case stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -92,7 +99,7 @@ func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct
 
 func (t *checkedType) valueOrUnknown() bool {
 	switch t.kind {
-	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, distinctKind, optionKind, resultKind, handleKind:
+	case boolKind, integerKind, floatKind, structKind, arrayKind, unknownKind, unionKind, distinctKind, optionKind, resultKind, handleKind, parameterKind:
 		return !t.poolStruct
 	case stringKind, sliceKind, listKind, arenaKind, poolKind:
 		return false
@@ -105,7 +112,7 @@ func (t *checkedType) indexable() bool {
 	switch t.kind {
 	case arrayKind, stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -128,7 +135,7 @@ var cIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 func validSymbol(s string) bool {
 	return len(s) <= 255 && cIdentifier.MatchString(s) && s != "main" &&
 		!strings.HasPrefix(s, "__") && !strings.HasPrefix(s, "chd_") &&
-		!strings.HasPrefix(s, "chdu_") && !strings.HasPrefix(s, "chdt_")
+		!strings.HasPrefix(s, "chdu_") && !strings.HasPrefix(s, "chdt_") && !strings.HasPrefix(s, "chdg_")
 }
 
 var pascal = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
@@ -159,6 +166,7 @@ type Program struct {
 	globals        map[*ast.Binding]*global
 	bodies         map[*ast.Function]*Body
 	compositeTypes []*checkedType
+	genericUses    []*checkedType
 }
 
 // AnalyzeForTranslation completes type interning before returning the facts.
@@ -194,7 +202,7 @@ type checker struct {
 	inDefer       bool
 	missingHelp   func() string
 	composites    map[typeKey]*checkedType
-	columnSizes   map[*ast.Struct]*[viewAlignment]columnSize
+	columnSizes   map[*checkedType]*[viewAlignment]columnSize
 	literals      []literalClass
 	report        func(lexer.Diagnostic)
 	afterPrepare  []func()
@@ -204,6 +212,9 @@ type checker struct {
 	nextBindingID int
 	lengthLiteral *bool    // Set by a struct literal or case value while typing a length.
 	initializer   ast.Expr // Whole local initializer (20.2).
+	generics      map[ast.Decl]*genericDecl
+	namedUses     []genericUse
+	useColumns    map[*checkedType]lexer.Position
 
 	declarationCopies map[lexer.Position]*checkedType
 
@@ -235,7 +246,9 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 		c.current = decl
 		switch d := decl.(type) {
 		case *ast.Struct:
-			c.layout(c.records[d])
+			if c.generics[d] == nil {
+				c.layout(c.records[d])
+			}
 			// Even cyclic structs reach this pass. Check duplicate fields
 			// here so they never contribute to layout or containment (5.2).
 			if len(c.fields[d]) != len(d.Fields) {
@@ -248,7 +261,9 @@ func (c *checker) sizeDeclarations(program *ast.Program) {
 			}
 		case *ast.Union:
 			t := c.records[d]
-			c.layout(t)
+			if c.generics[d] == nil {
+				c.layout(t)
+			}
 			if len(t.cases) != len(d.Cases) {
 				// Check discarded payload types after laying out the union.
 				for i := range d.Cases {
@@ -295,13 +310,16 @@ func (c *checker) prepare(order []ast.Decl) {
 		switch d := decl.(type) {
 		case *ast.Struct, *ast.Union:
 			t := c.records[d]
-			if c.cyclic[d] {
+			if c.cyclic[d] || c.generics[d] != nil {
 				// The layout is unknown. Still check each member in isolation.
 				for _, field := range c.fields[t.record] {
 					c.resolveField(field.Type)
 				}
 				for _, item := range t.cases {
 					c.resolve(item.Payload)
+				}
+				if generic := c.generics[d]; generic != nil {
+					generic.ready = true
 				}
 				continue
 			}
@@ -437,8 +455,10 @@ func (c *checker) declare(program *ast.Program) {
 				c.records[d] = unknown
 			} else {
 				c.records[d] = newDistinctType(base)
+				c.records[d].declaredName = d.Name.Text
 			}
 		case *ast.Union:
+			c.declareGeneric(d, d.Name, d.Generic)
 			if len(d.Cases) == 0 {
 				c.error(d.Name.Position, "E4013", "union has no cases", "")
 			}
@@ -456,6 +476,7 @@ func (c *checker) declare(program *ast.Program) {
 		case *ast.Function:
 			c.members(d.Params, nil)
 		case *ast.Struct:
+			c.declareGeneric(d, d.Name, d.Generic)
 			c.members(d.Fields, d)
 			if len(d.Fields) == 0 {
 				c.error(d.Name.Position, "E4013", "struct has no fields", "")
@@ -687,12 +708,18 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		if c.hidden(n.Name.Text) {
 			return unknown
 		}
-		if primitive := primitives[n.Name.Text]; primitive != nil {
+		if param := c.typeParameter(n.Name.Text); param != nil {
+			t = param
+		} else if primitive := primitives[n.Name.Text]; primitive != nil {
 			t = primitive
 		} else if builtin := namedBuiltinTypes[n.Name.Text]; builtin != nil {
 			t = builtin
 		} else if named := c.records[c.names[n.Name.Text]]; named != nil {
-			t = named
+			if c.generics[c.names[n.Name.Text]] != nil {
+				c.typeArity(n.Name)
+			} else {
+				t = named
+			}
 		} else {
 			c.wrongName(n.Name)
 		}
@@ -731,7 +758,7 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		case ast.PoolName:
 			t = newPoolType(c.resolve(elem))
 		default:
-			panic("unexpected applied type")
+			t = c.appliedType(n, position)
 		}
 	default:
 		panic("unexpected type syntax")
@@ -836,7 +863,7 @@ func (c *checker) wrongName(name lexer.Token) {
 	if c.hidden(name.Text) {
 		return
 	}
-	if predeclared(name.Text) || c.names[name.Text] != nil || c.locals[name.Text] != nil {
+	if predeclared(name.Text) || c.names[name.Text] != nil || c.locals[name.Text] != nil || c.typeParameter(name.Text) != nil {
 		c.error(name.Position, "E3005", "name used in the wrong role: "+name.Text, "")
 	} else {
 		c.error(name.Position, "E3001", "undefined name "+name.Text, "")
@@ -844,6 +871,10 @@ func (c *checker) wrongName(name lexer.Token) {
 }
 
 func (c *checker) internComposite(t checkedType) *checkedType {
+	t.open = t.elem.open || t.errType != nil && t.errType.open
+	if t.open && t.elem.hasIdentity() && (t.errType == nil || t.errType.hasIdentity()) {
+		return c.internShape(t)
+	}
 	// A named record has an identity even before layout. In particular,
 	// Handle[Body] may occur in Body itself (5.17).
 	if t.size == 0 || !t.elem.hasIdentity() || t.errType != nil && !t.errType.hasIdentity() {

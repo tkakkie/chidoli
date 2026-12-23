@@ -51,6 +51,12 @@ func (t Type) Depth() int         { return t.t.depth }
 func (t Type) VectorWidth() int   { return t.t.vectorWidth }
 func (t Type) IsPoolStruct() bool { return t.t.poolStruct }
 func (t Type) Columns() bool      { return t.t.columns }
+func (t Type) UseNumber() int {
+	if t.t.generic != nil {
+		return t.t.generic.number
+	}
+	return 0
+}
 func (t Type) Name() string {
 	if t.t.kind == unionKind {
 		return t.t.union.Name.Text
@@ -93,13 +99,33 @@ func (b *Body) Checks(at lexer.Position) RuntimeChecks {
 	return checks
 }
 
-func (p *Program) Main() *ast.Function      { return p.main }
-func (p *Program) DeclType(d ast.Decl) Type { return Type{p.records[d]} }
-func (p *Program) Resolve(t ast.Type) Type  { return Type{p.types[t]} }
-func (p *Program) ByteSlice() Type          { return Type{p.byteSlice} }
-func (p *Program) FieldCount(t Type) int    { return len(p.fields[t.t.record]) }
+func (p *Program) Main() *ast.Function { return p.main }
+func (p *Program) DeclType(d ast.Decl) Type {
+	if s, ok := d.(*ast.Struct); ok && len(s.TypeParams) != 0 {
+		return Type{}
+	}
+	if u, ok := d.(*ast.Union); ok && len(u.TypeParams) != 0 {
+		return Type{}
+	}
+	return Type{p.records[d]}
+}
+func (p *Program) GenericUses() iter.Seq[Type] {
+	return func(yield func(Type) bool) {
+		for _, t := range p.genericUses {
+			if !yield(Type{t}) {
+				return
+			}
+		}
+	}
+}
+func (p *Program) Resolve(t ast.Type) Type { return Type{p.types[t]} }
+func (p *Program) ByteSlice() Type         { return Type{p.byteSlice} }
+func (p *Program) FieldCount(t Type) int   { return len(p.fields[t.t.record]) }
 func (p *Program) Field(t Type, i int) (string, Type) {
 	f := p.fields[t.t.record][i]
+	if t.t.generic != nil {
+		return f.Name.Text, Type{t.t.generic.members[i]}
+	}
 	return f.Name.Text, p.Resolve(f.Type)
 }
 
@@ -107,9 +133,10 @@ func (p *Program) Field(t Type, i int) (string, Type) {
 func (p *Program) ColumnOffsets(t Type) iter.Seq2[string, int64] {
 	return func(yield func(string, int64) bool) {
 		layout := columnLayout{length: t.Length(), align: 1}
-		for _, field := range p.fields[t.Elem().t.record] {
-			offset, _ := layout.add(p.Resolve(field.Type).t)
-			if !yield(field.Name.Text, offset) {
+		for i := range p.FieldCount(t.Elem()) {
+			name, field := p.Field(t.Elem(), i)
+			offset, _ := layout.add(field.t)
+			if !yield(name, offset) {
 				return
 			}
 		}
@@ -261,9 +288,12 @@ func (t Type) CaseCount() int {
 
 // Tags are declaration indices, including cases without storage (5.5).
 func (p *Program) Payload(t Type, tag int) Type {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind handleKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind handleKind parameterKind
 	switch t.t.kind {
 	case unionKind:
+		if t.t.generic != nil {
+			return Type{t.t.generic.members[tag]}
+		}
 		return p.Resolve(t.t.cases[tag].Payload)
 	case optionKind:
 		if tag == 0 {

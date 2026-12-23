@@ -55,7 +55,7 @@ func TestSyntaxDiagnostics(t *testing.T) {
 		{"eof after newline", "let x = 1 +\n@", "E2001", ""},
 		{"eof after inserted terminator", "fn f()   @", "E2001", ""},
 		{"calling a call result", "fn main() {\n    f()@(1)\n}", "E2001", ""},
-		{"calling an index result", "fn main() {\n    a[0]@(1)\n}", "E2001", ""},
+		{"calling an index result", "fn main() {\n    a[0]@(1)\n}", "E2001", "A call has no types in brackets; they follow from the arguments."},
 		{"calling a group", "fn main() {\n    (f)@(1)\n}", "E2001", ""},
 		{"missing range", "fn main() {\n    for i in a @{}\n}", "E2001", "Loop over indices: `for i in 0..a.len {`."},
 		{"method", "fn main() {\n    p@.update()\n}", "E2002", "There is no method syntax. Write `f(x, ...)`."},
