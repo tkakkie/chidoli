@@ -8,12 +8,12 @@ describe line layout; rules 3.10 and 3.11 add it.
 program      = { import_decl NL } { [ "pub" ] top_decl NL } EOF ;
 import_decl  = "import" ident ;            (* section 23 *)
 top_decl     = fn_decl | struct_decl | union_decl | distinct_decl
-             | extern_decl | let_decl ;
+             | resource_decl | extern_decl | let_decl ;
 
 fn_decl      = "fn" ident [ type_params ] "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;
 type_params  = "[" ident { "," ident } "]" ;    (* section 24 *)
-param        = ident ":" [ "ref" | "mut" ] type ;
+param        = ident ":" [ "ref" | "mut" | "move" ] type ;
 
 struct_decl  = "struct" ident [ type_params ] "{" { field NL } "}" ;
 field        = ident ":" type ;
@@ -22,6 +22,8 @@ union_decl   = "union" ident [ type_params ] "{" { case NL } "}" ;
 case         = ident [ "(" type ")" ] ;
 
 distinct_decl = "type" ident "=" "distinct" type ;
+
+resource_decl = "resource" ident ;         (* section 26 *)
 
 extern_decl  = "extern" string_lit "fn" ident
                "(" [ extern_param { "," extern_param } [ "," ] ] ")"
@@ -46,9 +48,10 @@ block        = "{" { stmt NL } "}" ;
 stmt         = let_decl | var_decl | assign | call_stmt
              | if_stmt | for_stmt | arena_stmt | match_stmt
              | defer_stmt | "break" | "continue"
-             | "return" [ expr ] ;
-let_decl     = "let" ident [ ":" type ] [ "=" expr ] ;
-var_decl     = "var" ident [ ":" type ] [ "=" expr ] ;
+             | "return" [ source ] ;
+let_decl     = "let" ident [ ":" type ] [ "=" source ] ;    (* not "move" at top level *)
+var_decl     = "var" ident [ ":" type ] [ "=" source ] ;
+source       = [ "move" ] expr ;           (* after "move", see 26.2 *)
 assign       = expr assign_op expr ;      (* target restricted by 3.7 *)
 assign_op    = "=" | "+=" | "-=" | "*=" | "/=" | "%="
              | "&=" | "|=" | "^=" | "<<=" | ">>=" ;
@@ -58,7 +61,7 @@ for_stmt     = "for" [ ident "in" expr ".." expr | expr ] block ;
 
 arena_stmt   = "arena" ident "(" expr ")" block ;
 
-match_stmt   = "match" expr "{" { arm NL } "}" ;
+match_stmt   = "match" source "{" { arm NL } "}" ;
 arm          = pattern block ;
 pattern      = [ qual ] ident [ "." ident ] [ "(" ident ")" ] ;
 defer_stmt   = "defer" call ;
@@ -82,7 +85,7 @@ primary      = int_lit | float_lit | string_lit | "true" | "false"
              | [ qual ] ident
              | "(" expr ")" ;
 call         = [ qual ] ident "(" [ arg { "," arg } [ "," ] ] ")" ;
-arg          = [ "mut" ] expr ;           (* after "mut", see 3.14 *)
+arg          = [ "mut" | "move" ] expr ;  (* see 3.14 and 26.2 *)
 case_value   = [ qual ] ident "." ident [ "(" [ expr { "," expr } [ "," ] ] ")" ] ;
                                           (* 3.6 *)
 struct_lit   = [ qual ] ident "{" [ field_init { "," field_init } [ "," ] ] "}" ;
@@ -346,7 +349,7 @@ Rejected: `let x = if c {`, `return if c {` and `let x = match s {` (E2009).
 **3.14** Argument modes. `ref` or `mut` stands before the type of a parameter, and
 `mut` before an argument of a call; neither stands anywhere else. An
 argument for a `ref` parameter has no mark. Where E2001 would be reported at
-a token `ref` or `mut`, the error is **E2010** instead, at the same token.
+a token `ref` or `mut`, the error is **E2010** instead, at the same token. The third mode, `move`, is in 26.2.
 
 What follows `mut` in a call has the shape of an assignment target (3.7), so it is no `case_value`: an
 identifier followed by any number of `.field` and `[index]`, with no

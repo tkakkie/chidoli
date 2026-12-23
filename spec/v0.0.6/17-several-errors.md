@@ -1,7 +1,7 @@
 # 17. Several errors
 
 **17.1** Which errors are reported (for modules, with 23.3 and 23.11). A **declaration** in this section is a top-level one: a function with its
-head and its body, an external function, a struct, a union, a distinct type or a global constant. An
+head and its body, an external function, a struct, a union, a distinct type, a resource or a global constant. An
 error belongs to the declaration in which its anchor (13.3) stands.
 
 1. If the program has an error of phases 1 to 3 (13.3), only one is reported.

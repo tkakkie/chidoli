@@ -43,7 +43,7 @@ Rejected: `let _x = 0` (E1001).
 
 ```text
 fn struct let var if else for in break continue return and or not true false
-ref mut arena match type distinct defer union extern soa import pub
+ref mut arena match type distinct defer union extern soa resource move import pub
 ```
 
 **2.5** Words reserved for later versions or deliberately absent. Using any

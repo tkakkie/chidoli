@@ -140,7 +140,7 @@ the case that a value has. A handle type is never one, whatever its `T`, and no
 other type is one. Copying rules
 are in section 9.
 
-**5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types; 23.9) with the same type arguments (24.2), have the same name
+**5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types, resources; 23.9) with the same type arguments (24.2), have the same name
 (primitives, `str` and `Arena`), are both arrays with the same length and the same element
 type, are both slices, both lists, both pools or both handles with the same element type, are both maps with the same key and value types, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
@@ -166,10 +166,12 @@ they are never copied, assigned or returned. Each pool lives as long as the
 arena it was taken from (10.10), so a pool struct, whose pools may come from
 several arenas, cannot outlive any of them.
 
+**Resource types** are `resource` declarations and `Option` and `Result` of them (26.1). They are none of the kinds above, and never copied.
+
 `Arena` is none of these kinds: a value of it exists only as the name of an `arena`
 statement (7.9) and is passed on as `mut`.
 
-**5.10** Where a type may stand:
+**5.10** Where a type may stand (for resource types 26.1):
 
 | Position | Types allowed |
 | --- | --- |
@@ -267,7 +269,7 @@ not an `Option` is E4001 at `o`; this is no wrong shape, because it needs the ty
 of `o`. `Some`, `Ok` and `Err` take one argument and `ok_or` two (**E4007**).
 `None` is a value and not a call.
 
-A type in the brackets is always a value type, also when nothing writes it: if the type of `x` in
+A type in the brackets is always a value type (or a resource, 26.3), also when nothing writes it: if the type of `x` in
 `Some(x)` or of `e` in `ok_or(o, e)`, typed without an expected type, is another
 one, that is error **E4020** at `Some` or `ok_or`. A place of such a type has no E6003 (9.6) then, as in 6.16. So no slice, list or string gets into an
 `Option` or a `Result`.

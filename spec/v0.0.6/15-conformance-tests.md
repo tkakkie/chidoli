@@ -189,6 +189,9 @@ is accepted ("success" tests catch rules that are too strict).
   every kind of declaration; pairs in every position of the grammar (types, calls, literals, cases, patterns, constants, array
   lengths, `defer`, targets and `mut` arguments); each kind of type in each place of 23.6; circles of one, two and more modules;
   a stop in another module; a record of a program of several files, after a change to each; the outputs of 23.14 that are refused.
+- Resources (26), with a C file of `--link` that counts what is open: each position of `move` and each place without it; each kind of owner; every way out of a block, with and
+  without `defer`, through several blocks; states that meet after `if`, `else if`, `match` and every kind of `for`; a `defer` in an inner block for an owner outside it; several
+  resources in one statement; `Option` and `Result` of a resource through functions and modules.
 - Maps (25): each key type with its smallest and largest values, and handles that differ in one part; many keys, removed and put again; the order of
   the rows after each way to change it; a full map with a new and with a known key; a capacity of 0; arenas that fit exactly and by one byte not, with each alignment;
   the forms of `keys` and `values`; loops that hold the rows.

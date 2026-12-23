@@ -3,7 +3,7 @@
 **4.1** Naming. The compiler enforces naming; it is not a convention.
 Functions (external ones too), global constants, parameters, locals, loop variables, payloads, arenas and fields
 match `[a-z][a-z0-9]*(_[a-z0-9]+)*` (snake_case: lower case words joined by
-single underscores) — otherwise **E3003**. The names of structs, unions, distinct types and the cases of a union match
+single underscores) — otherwise **E3003**. The names of structs, unions, distinct types, resources and the cases of a union match
 `[A-Z][A-Za-z0-9]*` (PascalCase) — otherwise **E3004**. The names in 2.6 are
 predeclared and keep their spelling: a declaration with E3002 by 2.6 has
 neither E3003 nor E3004. Field names live only inside their

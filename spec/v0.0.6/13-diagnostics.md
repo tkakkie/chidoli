@@ -129,7 +129,7 @@ anchored at the first byte of:
   (decoding from the start of the file), the byte order mark, the disallowed
   character or byte, or the `_` that begins an identifier.
 - E1002, E1007: the number, at its first digit, or at its `.` when it starts
-  with one (`.5`), even when the error is found later in its spelling:
+  with one (`.5`), even when the error is found later in it:
   `123abc`, `0x1G`, `1.foo` and `1.e5` are anchored at their first
   character. A `-` before the number is a separate token here, not part of
   it as in 6.3.
@@ -196,7 +196,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (also 23.13, 24.10):
+**13.4** Compile error codes (also at the ends of 23, 24, 26 and 27):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
