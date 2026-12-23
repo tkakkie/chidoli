@@ -1,0 +1,32 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// 0
+// 1
+// 2
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    var i: i64 = 0
+    for i < 3 {
+        let opt: Option[Block] = None
+        consume(move opt)
+        print(i)
+        i += 1
+    }
+}

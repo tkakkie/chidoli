@@ -1,0 +1,52 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// inner
+// outer
+// deep true
+// deep false
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn nested_end(flag: bool) {
+    let outer: Option[Block] = None
+    if true {
+        if flag {
+            consume(move outer)
+            print("deep true")
+        } else {
+            consume(move outer)
+            print("deep false")
+        }
+    } else {
+        consume(move outer)
+    }
+}
+
+fn main() {
+    let outer: Option[Block] = None
+    if true {
+        let inner: Option[Block] = None
+        consume(move inner)
+        print("inner")
+    }
+    consume(move outer)
+    print("outer")
+
+    nested_end(true)
+    nested_end(false)
+}

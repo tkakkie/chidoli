@@ -1,0 +1,39 @@
+// rule: 26.3, 26.2
+// expect: run
+// stdout:
+// payload none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn touch(block: mut Block) {
+    print("touch")
+}
+
+fn from_param(block: move Block) {
+    var own = move block
+    touch(mut own)
+    drop_block(move own)
+}
+
+fn from_payload(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            var own = move block
+            touch(mut own)
+            from_param(move own)
+        }
+        None {
+            print("payload none")
+        }
+    }
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    from_payload(move opt)
+}

@@ -1,0 +1,40 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// then
+// after
+// else
+// after
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn run_branch(flag: bool) {
+    let opt: Option[Block] = None
+    if flag {
+        print("then")
+    } else {
+        print("else")
+    }
+    if flag {}
+    consume(move opt)
+    print("after")
+}
+
+fn main() {
+    run_branch(true)
+    run_branch(false)
+}
