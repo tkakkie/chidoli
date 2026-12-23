@@ -47,7 +47,8 @@ a struct is one with the fields in the same order, and with the tag and the name
 
 With its own memory, that of resources included, C does otherwise what it likes.
 
-What C writes is a value, whatever the bytes are, since each pattern is one of a number.
+What C writes is a value, whatever the bytes are, since each pattern is one of a number. But C writes it so that C11 (6.5) lets it be read with the types of 27.2: by assigning numbers of these types, by
+copying the bytes of objects of these types, or by setting bytes as `memset` and `fread` do. The memory of an arena has no declared type, so bytes that are copied there from a `float` or from an array of `char` could not be read as a `uint32_t`.
 
 **27.4** Records. In a `call` line (18.2) stands one word for each parameter, then `=`, then the result, if there is one, then one word for each parameter `mut T` and `mut []T`, but none for `mut R`, in
 their order, with what it holds after the call:
@@ -86,12 +87,15 @@ A byte below 0x20 in the path of `--record` or `--replay` is a usage error (12.3
 **27.5** Translation to C. C11 (6.2.7) defines a call only if both sides have compatible types, and what C finds through a pointer only if this holds for the types there too. For two structs, that takes the same
 tag and the same fields: their names, types and order. So the C of the program has the types of the header (27.6), and a call relies on nothing beside 14.1:
 
-- **Structs and resources.** Each one that the header writes, and `Vec2`, `Vec3` and `Vec4` always, is in the C of the program what it is in the header, with the same tag and the same names of fields, wherever the program uses it, also with
-  `--replay`. There is no second type for it. All other types, and all other names, keep the prefix of 14.2. A resource type is a pointer to its struct, which is not defined.
+- **Structs and resources.** Each one that the header writes, and `Vec2`, `Vec3` and `Vec4` always, is in the C of the program what it is in the header, with the same tag and the same names of fields, wherever the program uses it.
+  There is no second type for it. A resource type is a pointer to its struct, which is not defined. All other types, and all other names, keep the prefix of 14.2, and every other tag in this C has two `_` in a row (14.3), which no tag of the
+  header has, so that a struct `S` of a module `chdu` does not meet a struct `S` of the main one. With `--replay` this holds too, but no `chdx_f` is declared (19.5), and the program may have a number for a resource (27.4).
 - **Arrays.** By 14.16, an array to which a pointer leads, or which lies in a struct or an array, is one of C at every depth, as in the header. So `mut [4]u32` is `uint32_t (*)[4]`, and the address in a `ref [][3]f32` is a `const float (*)[3]`.
 - **Functions.** `chdx_f` of 19.1 is declared with the types of the header. The function of 19.2 passes the addresses of the values themselves, with a `const` added for `ref`, and makes the `Option`. Nothing is copied or converted for the call.
-- **Names.** In the C of the program, the tags and fields of the header stand only where no header but `<stdbool.h>` and `<stdint.h>` has been included, as in the header. So they meet no macro that they do not meet there. This part of the C uses,
-  of all else, only `__builtin_` functions and what the runtime declares before it with these two headers alone; what needs other headers is defined after it. The runtime includes no header that declares a struct, union or enumeration with a tag that a name of 27.6 can have.
+- **Memory.** The C of the program writes a value to an arena with the C type of the value, or as bytes that are zero or come from such a value, so what C reads there has the type that it expects (C11 6.5).
+- **Names.** No tag or field of the header is a name that C11 reserves (27.6). In the C of the program, they stand only where no header but `<stdbool.h>` and `<stdint.h>` has been included, as in the header, so they do not meet the macros that a system adds
+  to its headers either. In this part, a compiler may use, for a function or macro of another header that these rules name, such as `trunc`, `sqrtf`, `memset` or `offsetof`, the `__builtin_` one that does the same, or a function of the runtime, declared before this
+  part and defined after the other headers. What 11.8 and 14.7 say of Chidoli functions does not change. The runtime includes no header that declares a tag that 27.6 can write, and not `<tgmath.h>`.
   Functions and variables of C have a name space of their own, so a tag or a field may have the name of one.
 
 A `_Static_assert` for each struct that a function names compares its size and the place of each field with 5.5. With `--record` and `--replay`, how the program finds the number of a resource is left to the compiler. In the C of
@@ -111,16 +115,19 @@ For the example of 27.6, the C of the program has `struct Mark { struct Vec2 at;
 A type is written as in 27.2, with `struct` before the names of structs; a struct or resource declared in a module `m` other than the main one is `m_Name`. There are no empty lines. One space separates words; a `*` has a space before it and none after it. An array puts its lengths, as decimal
 numbers, after the name, and a pointer to one has parentheses: `float cells[3][4];`, `const float (*rows)[3]`, which is also what a slice `ref [][3]f32` gives. The number of elements or bytes is a parameter of its own, whose name is that in the program with `_len_` after it, whatever that name is. Without parameters stands `void`, as for no result.
 
-A field or a parameter whose name ends with `_t` or is one of these has a `_` after it, since C uses the name:
+A field or a parameter whose name ends with `_t`, begins with `atomic_` or is one of these has a `_` after it, since C or a header of C11 uses the name:
 
 ```text
-alignas alignof asm auto bool break case char const constexpr continue default do double else enum extern false float for goto if inline int
-linux long nullptr register restrict return short signed sizeof static static_assert struct switch thread_local true typedef typeof typeof_unqual
-union unix unsigned void volatile while
+alignas alignof and_eq asm assert auto bitand bitor bool break case char compl complex const constexpr continue default do double else enum errno extern false float for fpclassify goto if imaginary inline int
+isfinite isgreater isgreaterequal isinf isless islessequal islessgreater isnan isnormal isunordered kill_dependency linux long math_errhandling noreturn not_eq nullptr offsetof or_eq register restrict return
+setjmp short signbit signed sizeof static static_assert stderr stdin stdout struct switch thread_local true typedef typeof typeof_unqual union unix unsigned va_arg va_copy va_end va_start void volatile while xor xor_eq
 ```
 
+So has the tag of a struct or resource of the main module that is `BUFSIZ`, `EOF`, `I`, `INFINITY`, `NAN`, `NULL` or `WEOF`, or that begins with `E` and a digit or an upper-case letter, with `SIG` and an upper-case letter, or with `PRI` or `SCN` and `X` or a lower-case letter:
+macros of C11 have such names, but none has one like `m_Name`. The names of `<tgmath.h>`, such as `sin`, are left as they are.
+
 No other name of a program ends with `_`, so all names stay different. A C file that includes this text, before other headers, and defines the functions has the types and the layout that the program expects.
-It may also declare the same itself, with the same tags and names (27.5). Where a header that it includes later defines the name of a field as a macro, such as `errno`, it cannot use the field after that; choose another name then.
+It may also declare the same itself, with the same tags and names (27.5). Where a header that it includes later defines the name of a field as a macro, as a system may do with `st_mtime` or `<tgmath.h>` with `sin`, it cannot use the field after that; choose another name then.
 
 A function has its own name in this text whatever it is (4.8). A C compiler refuses the text, with an error, if that is a name that C, the two headers or the compiler itself use in another way, such as a keyword, `int64_t`, `va_start` or a macro of the
 platform. A C file that includes the text cannot define a function by such a name, so choose another one; the program itself is accepted, since the function can come from elsewhere.

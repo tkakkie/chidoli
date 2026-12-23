@@ -82,6 +82,6 @@ itself.
 - `insert`, `get`, `set`, `remove` and `handle_at` evaluate their arguments
   into temporaries in order, the pool to a pointer, and then call a function
   of the runtime that does what 10.10 says, with `chd_stop` for R0506 and
-  R0201. An element is moved with plain C assignment.
+  R0201. An element is moved with plain C assignment (arrays: 14.16).
 
 The example of 10.10 applies to this translation.

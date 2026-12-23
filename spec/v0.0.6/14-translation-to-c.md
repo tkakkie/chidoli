@@ -28,7 +28,7 @@ Temporaries use `chdt_<n>`. External functions: 19.1; modules: 23.15; types that
 | `i8` … `i64`, `u8` … `u64` | `int8_t` … `int64_t`, `uint8_t` … `uint64_t` |
 | `f32`, `f64` | `float`, `double` |
 | `bool` | `bool` (`<stdbool.h>`) |
-| `struct S` | `typedef struct chdu_S { ... } chdu_S;` with fields in declaration order |
+| `struct S` | `typedef struct chdu__S { ... } chdu_S;` with fields in declaration order |
 | `[N]T`, N > 0 | `typedef struct { T e[N]; } chd_arr_<k>;` one typedef per distinct array type; inside other values `T[N]` alone (14.16) |
 | `[0]T` | `typedef struct { char unused; } chd_arr_<k>;` every index stops |
 | `union U` | `typedef struct { uint32_t tag; union { T1 e1; T2 e2; ... } u; } chdu_U;` where `tag` is the number of the case (5.5) and `u` has a member `e<n>` for every case `n` with a payload; without any payload there is no `u` |
@@ -299,6 +299,7 @@ none of this. So the size of the C stays linear in the source, however many ways
 
 The examples of 7.10 to 7.12 apply to this translation.
 
-**14.16** Arrays inside values. A field, and an element of an array, slice, list, pool, map or column, that is an array with N > 0 is a C array, `T[N]`, and a pointer to an array is always one to a C array, `T (*)[N]`.
-Only elsewhere (variables, temporaries, payloads, results, parameters without a mode) it is the struct of 14.3; its address is that of `e`. So `var m: [3][4]f32` is a struct with `float e[3][4]`.
-Where these rules assign a value that is a C array on either side, `__builtin_memmove` copies its bytes, also onto itself. Only 14.6 can ask for a temporary there. To point to `const` elements, the pointer is cast.
+**14.16** Arrays inside values. A field, and an element of an array, slice, list, pool, map or column, that is a `[N]T` with N > 0 is a C array, `T[N]`. Elsewhere it is the struct of 14.3.
+A pointer to one is always `T (*)[N]`, for the struct the address of `e`, cast where the elements are to be `const`. So `var m: [3][4]f32` is a struct with `float e[3][4]`. A `[0]T` is its struct everywhere.
+Where these rules assign or copy such a C array, that struct is assigned instead, through its address cast to a pointer to the struct, which has the same size and alignment. C11 allows this access (6.5), also onto itself (6.5.16.1).
+The two forms alone never ask for another temporary.
