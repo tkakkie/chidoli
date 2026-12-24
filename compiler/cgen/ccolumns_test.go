@@ -45,7 +45,7 @@ fn main() {
 
 func TestColumnAccessCSize(t *testing.T) {
 	t.Run("straight transfer limit", func(t *testing.T) {
-		testColumnAccessCSize(t, columnStraightLimit, 30)
+		testColumnAccessCSize(t, 64, 30)
 	})
 	t.Run("wide layout table", func(t *testing.T) {
 		testColumnAccessCSize(t, 4096, 25)
@@ -102,7 +102,7 @@ func testColumnAccessCSize(t *testing.T, fields, sizeRatio int) {
 }
 
 func TestColumnTransferLimits(t *testing.T) {
-	for _, fields := range []int{16, 17, columnStraightLimit, columnStraightLimit + 1} {
+	for _, fields := range []int{16, 17, 64, 65} {
 		t.Run(fmt.Sprint(fields), func(t *testing.T) {
 			var source strings.Builder
 			source.WriteString("struct Row {\n")
@@ -138,7 +138,7 @@ fn main() {}
 						t.Errorf("%s %s helper prefix = %q, want %q", sequence, op, definition[1], wantPrefix)
 					}
 					loop := fmt.Sprintf("for (int f = 0; f < %d; ++f)", fields)
-					wantLoop := fields > columnStraightLimit
+					wantLoop := fields > 64
 					if got := strings.Contains(definition[2], loop); got != wantLoop {
 						t.Errorf("%s %s helper has %d-field loop = %t, want %t", sequence, op, fields, got, wantLoop)
 					}

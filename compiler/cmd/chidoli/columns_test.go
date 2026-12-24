@@ -357,7 +357,7 @@ fn main() {
 func TestColumnTransfersAtLimits(t *testing.T) {
 	// 14.16 and 21.8: check whole-element transfers against
 	// direct field accesses on both sides of the two transfer limits.
-	for _, fields := range []int{16, 17, 128, 129} {
+	for _, fields := range []int{16, 17, 64, 65} {
 		t.Run(fmt.Sprint(fields), func(t *testing.T) {
 			var source strings.Builder
 			source.WriteString("struct Row {\n    links: [3]u8\n")

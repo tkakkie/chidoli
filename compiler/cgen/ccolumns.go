@@ -181,9 +181,12 @@ type columnHelper struct {
 }
 
 const (
+	// Small bodies are left to the C compiler to inline.
 	columnInlineLimit = 16
-	// At 256 fields, slice helpers nearly double C size and more than double C compile time.
-	columnStraightLimit = 128
+	// Straight code is several times as fast as the table walk, but the time
+	// of the C compiler grows faster than the number of fields: from 64 to
+	// 128 fields a slice helper takes about five times as long.
+	columnStraightLimit = 64
 )
 
 func (h columnHelper) straightTransfer(fieldCount int) bool {
@@ -347,6 +350,11 @@ func (g *generator) emitStraightColumnTransfer(h columnHelper) {
 	count := g.program.FieldCount(elem)
 	p := cPlace{sequence: t, designator: "(*base)", index: "i"}
 	slice := t.Kind() == check.SliceKind
+	if slice {
+		// The stores may alias the header, so read it only once.
+		p.designator = "columns"
+		fmt.Fprintf(g.code, "const %s columns = *base;\n", g.cType(t))
+	}
 	if slice && count > 1 {
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
 	}
@@ -365,7 +373,7 @@ func (g *generator) emitStraightColumnTransfer(h columnHelper) {
 			fmt.Fprintln(g.code, entry.copyFrom(member))
 		}
 		if slice && i+1 < count {
-			fmt.Fprintf(g.code, "offset += base->len * (int64_t)sizeof(%s);\n", g.cType(ft))
+			fmt.Fprintf(g.code, "offset += columns.len * (int64_t)sizeof(%s);\n", g.cType(ft))
 		}
 	}
 	fmt.Fprintln(g.code, "}")

@@ -78,9 +78,9 @@ fn main() {
 		"chdu_links) == 4",
 		"(unsigned char *)(void *)&chdu_fixed",
 		"inline void chd_cols_0_read(",
-		"value->chdu_links = ((chd_arr_0 *)(void *)((*base).p + offset))[i];",
+		"value->chdu_links = ((chd_arr_0 *)(void *)(columns.p + offset))[i];",
 		"inline void chd_cols_0_write(",
-		"((chd_arr_0 *)(void *)((*base).p + offset))[i] = value->chdu_links;",
+		"((chd_arr_0 *)(void *)(columns.p + offset))[i] = value->chdu_links;",
 		"chd_mut[0] = &((chd_arr_0 *)(void *)(chdu_tiles.p + chd_align_up(chdu_tiles.len * 1, 2)))",
 	} {
 		if !strings.Contains(code, want) {
