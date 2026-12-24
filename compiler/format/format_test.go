@@ -3,14 +3,12 @@ package format
 import (
 	"bytes"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/internal/fuzzseed"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
@@ -62,6 +60,34 @@ func TestFormat(t *testing.T) {
 	}
 }
 
+func TestQualifiedPatternWithoutCase(t *testing.T) {
+	const source = `import level
+
+fn main() {
+    match value {
+        level.Nothing {}
+        level.Nothing(x) {}
+    }
+}
+`
+	if out, d := Format([]byte(source)); d != nil || string(out) != source {
+		t.Fatalf("got %q, %v, want unchanged patterns", out, d)
+	}
+}
+
+func TestImportModeDiagnostics(t *testing.T) {
+	for _, prefix := range []string{"import ", "import level "} {
+		for _, mode := range []string{"mut", "ref", "move"} {
+			source := []byte(prefix + mode)
+			out, d := Format(source)
+			if out != nil || d == nil || d.Code != "E2010" || d.Line != 1 || int(d.Column) != len(prefix)+1 {
+				t.Errorf("%s: got %q, %+v", source, out, d)
+			}
+			checkFormat(t, source)
+		}
+	}
+}
+
 func TestOutputLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name, source string
@@ -88,22 +114,7 @@ func FuzzFormat(f *testing.F) {
 	} {
 		f.Add([]byte(source))
 	}
-	err := filepath.WalkDir("../../tests/v0.0.5", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if filepath.Ext(path) != ".chi" && filepath.Ext(path) != ".in" {
-			return nil
-		}
-		source, err := os.ReadFile(path)
-		if err == nil {
-			f.Add(source)
-		}
-		return err
-	})
-	if err != nil {
-		f.Fatal(err)
-	}
+	fuzzseed.Add(f, "../../tests", ".chi", ".in")
 	f.Fuzz(checkFormat)
 }
 

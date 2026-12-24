@@ -170,14 +170,14 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 		start := p.take()
 		name := p.peek()
 		if name.Kind != lexer.Identifier {
-			fail(name, "E2001", "expected a module name", helpImport)
+			p.expectedWithHelp("expected a module name", helpImport)
 		}
 		if name.Line != start.Line {
 			fail(name, "E2006", "module name must be on the import line", "")
 		}
 		p.take()
 		if p.peek().Kind != lexer.NL {
-			fail(p.peek(), "E2001", "expected end of import", helpImport)
+			p.expectedWithHelp("expected end of import", helpImport)
 		}
 		p.take()
 		d := &ast.Import{At: ast.At(start.Position), Name: name}
