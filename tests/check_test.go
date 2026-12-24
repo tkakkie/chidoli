@@ -156,6 +156,7 @@ var knownCopySizes = map[string][]int{
 	"v0.0.6/24/generic_defer_try_early_return_run.chi":           {16, 8},
 	"v0.0.6/24/generic_self_recursive_swap_run.chi":              {8, 8, 8, 8, 8, 8},
 	"v0.0.6/24/generic_soa_inside_generic_run.chi":               {8, 8, 1, 1},
+	"v0.0.6/24/global_const_some_array_generic_run.chi":          {16},
 	"v0.0.6/24/generic_zero_length_array_containers_run.chi":     {1, 1, 1, 1, 1, 1, 1, 1, 1},
 	"v0.0.6/24/limit_depth_exact_valid.chi":                      {8},
 	"v0.0.6/24/limit_type_params_exact_run.chi":                  {4},
