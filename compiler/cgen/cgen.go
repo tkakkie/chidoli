@@ -268,7 +268,10 @@ const cLineLimit = 4000
 // emit appends a C fragment to its logical source line. Only these fragments
 // are packed. Directives, runtime code and global declarations stay separate.
 func (g *generator) emit(at lexer.Position, format string, args ...any) {
-	fragment := fmt.Appendf(g.fragment[:0], format, args...)
+	g.emitFragment(at, fmt.Appendf(g.fragment[:0], format, args...))
+}
+
+func (g *generator) emitFragment(at lexer.Position, fragment []byte) {
 	newFile := g.sourceFile != at.File
 	if newFile || g.sourceLine != at.Line || g.lineBytes+1+len(fragment) > cLineLimit {
 		g.endLine()
@@ -1085,10 +1088,15 @@ func (g *generator) temp() string {
 
 func (g *generator) storage(at lexer.Position, t check.Type, init string) string {
 	name := g.temp()
+	typ := g.cType(t)
+	fragment := append(g.fragment[:0], typ...)
+	fragment = append(fragment, ' ')
+	fragment = append(fragment, name...)
 	if init != "" {
-		init = " = " + init
+		fragment = append(fragment, " = "...)
+		fragment = append(fragment, init...)
 	}
-	g.emit(at, "%s %s%s;", g.cType(t), name, init)
+	g.emitFragment(at, append(fragment, ';'))
 	return name
 }
 
