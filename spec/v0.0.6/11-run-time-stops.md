@@ -136,3 +136,4 @@ So the budget is always reached before the real stack ends. At each moment, ever
 frame of its own, and what it needs is in the reported frame around it. The frames of one call, several if the C compiler has taken pieces out of the function, are together at most the sum in 1, since a frame that comes again belongs to another call.
 So all these frames together take at most four times `used`, and that is at most four times the budget, 256 MiB. The runtime, the C library and external functions have the 8 MiB of 14.7 beside it. A function that is merged with
 an equal one would be measured with the wrong cost; the flags of 14.9 prevent that, and it would have no report of its own.
+Two more of these flags keep the C compiler from making other functions: `-fno-partial-inlining` for GCC, and `-mno-outline` for Clang, which for AArch64 would move equal pieces of several functions into functions with names of its own.
