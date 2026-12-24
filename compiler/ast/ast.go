@@ -122,6 +122,7 @@ func (p *Program) QualifiedName(name lexer.Token, separator string) string {
 
 type Function struct {
 	At
+	BodyCalls uint32 // Number of call nodes parsed in the body.
 	Generic
 	Name   lexer.Token
 	Params []Member

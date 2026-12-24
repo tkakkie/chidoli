@@ -45,6 +45,7 @@ type parser struct {
 	next       int
 	exprCount  int
 	indexDepth int
+	callCount  uint32
 	layout     []Layout
 
 	imports map[string]bool
@@ -252,7 +253,9 @@ func (p *parser) function() *ast.Function {
 	fn.Params, fn.Result = p.signature(false)
 	fn.HeadTokens = p.genericTokens(start, fn.TypeParams)
 	fn.ExprStart = p.exprCount
+	calls := p.callCount
 	fn.Body = p.block(false)
+	fn.BodyCalls = p.callCount - calls
 	fn.ExprEnd = p.exprCount
 	fn.Tokens = p.genericTokens(start, fn.TypeParams)
 	return fn
