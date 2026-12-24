@@ -331,6 +331,21 @@ func readJSON(path string) (jsonReport, error) {
 	if rep.Items == nil {
 		return jsonReport{}, fmt.Errorf("decode %s: missing items", path)
 	}
+	seen := make(map[string]bool, len(rep.Items))
+	for i, it := range rep.Items {
+		if strings.TrimSpace(it.Name) == "" {
+			return jsonReport{}, fmt.Errorf("decode %s: item %d has empty name", path, i)
+		}
+		if seen[it.Name] {
+			return jsonReport{}, fmt.Errorf("decode %s: duplicate item %q", path, it.Name)
+		}
+		seen[it.Name] = true
+		switch it.Status {
+		case "pass", "miss", "recorded":
+		default:
+			return jsonReport{}, fmt.Errorf("decode %s: item %q has unknown status %q", path, it.Name, it.Status)
+		}
+	}
 	return rep, nil
 }
 

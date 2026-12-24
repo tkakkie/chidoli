@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -49,7 +50,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, appD, appE, late *workload
+	var appA, appB, appC, appD, appE, appF, mod10k, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -62,6 +63,10 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appD = w
 		case "Appendix E":
 			appE = w
+		case "Appendix F":
+			appF = w
+		case "Modules 10,000":
+			mod10k = w
 		case "LateError 10,000":
 			late = w
 		}
@@ -75,6 +80,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendix C", appC},
 		{"Appendix D", appD},
 		{"Appendix E", appE},
+		{"Appendix F", appF},
+		{"Modules 10,000", mod10k},
 	} {
 		if tc.w == nil {
 			t.Fatalf("%s workload missing", tc.name)
@@ -90,18 +97,38 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		t.Fatal("LateError workload must not be measured for item 4")
 	}
 
+	// Appendix F and Modules 10,000 sum source bytes across all module files.
+	for _, tc := range []struct {
+		name  string
+		w     *workload
+		files []gen.File
+	}{
+		{"Appendix F", appF, gen.AppendixF()},
+		{"Modules 10,000", mod10k, gen.Modules(10000)},
+	} {
+		wantBytes := 0
+		for _, f := range tc.files {
+			wantBytes += len(f.Src)
+		}
+		if got := tc.w.srcBytes(); got != wantBytes || tc.w.stats.Bytes != wantBytes {
+			t.Fatalf("%s: srcBytes=%d stats.Bytes=%d, want %d (all modules)", tc.name, got, tc.w.stats.Bytes, wantBytes)
+		}
+	}
+
 	// Set linear netC for grouped workloads and an unusually small netC for
 	// the samples: if one accidentally enters a linearity group
 	// (as the smaller workload), its small denominator raises maxCLinearity well
 	// above 1.0.
 	for _, w := range ws {
-		w.netC = len(w.src) * 20
+		w.netC = w.srcBytes() * 20
 	}
-	appA.netC = len(appA.src)
-	appB.netC = len(appB.src)
-	appC.netC = len(appC.src)
-	appD.netC = len(appD.src)
-	appE.netC = len(appE.src)
+	appA.netC = appA.srcBytes()
+	appB.netC = appB.srcBytes()
+	appC.netC = appC.srcBytes()
+	appD.netC = appD.srcBytes()
+	appE.netC = appE.srcBytes()
+	appF.netC = appF.srcBytes()
+	mod10k.netC = mod10k.srcBytes()
 	if got, missed, undef := maxCLinearity(ws); missed || undef || got < 0.99 || got > 1.01 {
 		t.Fatalf("maxCLinearity = %.3f (missed=%v undef=%v), want 1.000 (sample leaked into linearity)", got, missed, undef)
 	}
@@ -219,20 +246,25 @@ func loggedCalls(t *testing.T, log string) [][]string {
 }
 
 // TestBuildRunnersPassNoCache checks the arguments of every timed or
-// measured build: each has --no-cache (15.7), and a workload with a C file
-// passes it with --link.
+// measured build: each has --no-cache (15.7), a workload with a C file passes
+// it with --link, and a multi-file workload writes all of its sibling modules.
 func TestBuildRunnersPassNoCache(t *testing.T) {
 	bin, log := fakeCompiler(t)
 	dir := t.TempDir()
-	plain, err := makeBuildRunner(bin, dir, "p.chi", []byte("fn main() {}\n"), nil, 0, "")
+	plain, err := makeBuildRunner(bin, dir, []gen.File{{Name: "p.chi", Src: []byte("fn main() {}\n")}}, nil, "", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	linked, err := makeBuildRunner(bin, dir, "appc.chi", gen.AppendixC(), gen.AppendixCLink(), 0, "")
+	linked, err := makeBuildRunner(bin, dir, []gen.File{{Name: "appc.chi", Src: gen.AppendixC()}}, gen.AppendixCLink(), "", 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fn := range []func(int) (time.Duration, error){plain, linked} {
+	appFDir := filepath.Join(dir, "appf")
+	multi, err := makeBuildRunner(bin, appFDir, gen.AppendixF(), gen.AppendixFLink(), "level.c", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []func(int) (time.Duration, error){plain, linked, multi} {
 		if _, err := fn(0); err != nil {
 			t.Fatal(err)
 		}
@@ -240,19 +272,24 @@ func TestBuildRunnersPassNoCache(t *testing.T) {
 	if _, err := measureBuildFile(bin, dir, "s.chi", []byte("fn main() {}\n"), 1, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := emitCSize(bin, dir, "e.chi", []byte("fn main() {}\n"), nil); err != nil {
+	if _, err := emitCSize(bin, dir, []gen.File{{Name: "e.chi", Src: []byte("fn main() {}\n")}}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := emitCSize(bin, dir, "appc.chi", gen.AppendixC(), gen.AppendixCLink()); err != nil {
+	if _, err := emitCSize(bin, dir, []gen.File{{Name: "appc.chi", Src: gen.AppendixC()}}, gen.AppendixCLink(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := emitCSize(bin, appFDir, gen.AppendixF(), gen.AppendixFLink(), "level.c"); err != nil {
 		t.Fatal(err)
 	}
 	want := [][]string{
 		{"build", "p.chi", "-o", "p.out", "--no-cache"},
 		{"build", "appc.chi", "-o", "appc.out", "--no-cache", "--link", "appc_link.c"},
+		{"build", "main.chi", "-o", "main.out", "--no-cache", "--link", "level.c"},
 		{"build", "s.chi", "-o", "s.out", "--no-cache"}, // warm-up
 		{"build", "s.chi", "-o", "s.out", "--no-cache"},
 		{"build", "e.chi", "-o", "e.out", "--no-cache", "--emit-c", "e.c"},
 		{"build", "appc.chi", "-o", "appc.out", "--no-cache", "--link", "appc_link.c", "--emit-c", "appc.c"},
+		{"build", "main.chi", "-o", "main.out", "--no-cache", "--link", "level.c", "--emit-c", "main.c"},
 	}
 	if got := loggedCalls(t, log); !reflect.DeepEqual(got, want) {
 		t.Fatalf("compiler calls:\n got %q\nwant %q", got, want)
@@ -260,6 +297,63 @@ func TestBuildRunnersPassNoCache(t *testing.T) {
 	link, err := os.ReadFile(filepath.Join(dir, "appc_link.c"))
 	if err != nil || !bytes.Equal(link, gen.AppendixCLink()) {
 		t.Fatalf("appc_link.c = %q, %v; want the C file of Appendix C", link, err)
+	}
+	for _, f := range gen.AppendixF() {
+		got, err := os.ReadFile(filepath.Join(appFDir, f.Name))
+		if err != nil || !bytes.Equal(got, f.Src) {
+			t.Fatalf("appf/%s mismatch: err=%v", f.Name, err)
+		}
+	}
+	appFLink, err := os.ReadFile(filepath.Join(appFDir, "level.c"))
+	if err != nil || !bytes.Equal(appFLink, gen.AppendixFLink()) {
+		t.Fatalf("appf/level.c mismatch: err=%v", err)
+	}
+}
+
+// TestLateErrorRejectsEarlyLine checks E3-10: the late-error measurement
+// requires the injected error's line number and rejects an early E4001.
+func TestLateErrorRejectsEarlyLine(t *testing.T) {
+	var late *workload
+	for _, w := range buildWorkloads() {
+		if w.name == "LateError 10,000" {
+			late = w
+			break
+		}
+	}
+	if late == nil {
+		t.Fatal("LateError 10,000 workload missing")
+	}
+	wantLine := gen.LateErrorLine(late.files[0].Src)
+	if wantLine <= 1 {
+		t.Fatalf("LateErrorLine = %d, want > 1", wantLine)
+	}
+	if want := fmt.Sprintf("error[E4001] late10k.chi:%d:", wantLine); late.wantErr != want {
+		t.Fatalf("wantErr = %q, want %q", late.wantErr, want)
+	}
+	writeFake := func(msg string) string {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), "chidoli")
+		script := "#!/bin/sh\necho '" + msg + "' >&2\nexit 1\n"
+		if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	earlyBin := writeFake("error[E4001] late10k.chi:1:1: early")
+	earlyFn, err := makeBuildRunner(earlyBin, t.TempDir(), late.files, late.link, late.linkFile, late.wantExit, late.wantErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := earlyFn(0); err == nil {
+		t.Fatal("early E4001 diagnostic on line 1 was accepted, want error")
+	}
+	lateBin := writeFake(late.wantErr + "5: type mismatch")
+	lateFn, err := makeBuildRunner(lateBin, t.TempDir(), late.files, late.link, late.linkFile, late.wantExit, late.wantErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lateFn(0); err != nil {
+		t.Fatalf("expected late E4001 diagnostic on line %d to be accepted, got %v", wantLine, err)
 	}
 }
 
@@ -272,19 +366,22 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		wantExit int
 		wantErr  string
 		link     bool
+		files    int
 	}
 	want := map[string]timed{
-		"LateError 10,000":   {"2b: 10,000-line late error", target2b, 1, "error[E4001] late10k.chi:", false},
-		"Appendix A":         {"3: Build Appendix A", 0, 0, "", false},
-		"Appendix B":         {"3: Build Appendix B", 0, 0, "", false},
-		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true},
-		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false},
-		"Appendix E":         {"3: Build Appendix E", target3Sample, 0, "", false},
-		"Program 1,000":      {"3: Build 1,000 lines", target3_1k, 0, "", false},
-		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false},
-		"Program 10,000":     {"3: Build 10,000 lines", target3_10k, 0, "", false},
-		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false},
-		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false},
+		"LateError 10,000":   {"2b: 10,000-line late error", target2b, 1, lateErrorPrefix("late10k.chi", gen.LateError(10000)), false, 1},
+		"Appendix A":         {"3: Build Appendix A", 0, 0, "", false, 1},
+		"Appendix B":         {"3: Build Appendix B", 0, 0, "", false, 1},
+		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true, 1},
+		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false, 1},
+		"Appendix E":         {"3: Build Appendix E", 0, 0, "", false, 1},
+		"Appendix F":         {"3: Build Appendix F", target3Sample, 0, "", true, 3},
+		"Program 1,000":      {"3: Build 1,000 lines", target3_1k, 0, "", false, 1},
+		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, 1},
+		"Program 10,000":     {"3: Build 10,000 lines", target3_10k, 0, "", false, 1},
+		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false, 1},
+		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false, 1},
+		"Modules 10,000":     {"3: Build Modules 10,000", 0, 0, "", true, 3},
 	}
 	got := map[string]timed{}
 	for _, w := range buildWorkloads() {
@@ -294,7 +391,7 @@ func TestWorkloadBuildTargets(t *testing.T) {
 			}
 			continue
 		}
-		got[w.name] = timed{w.buildLabel, w.buildTarget, w.wantExit, w.wantErr, w.link != nil}
+		got[w.name] = timed{w.buildLabel, w.buildTarget, w.wantExit, w.wantErr, w.link != nil, len(w.files)}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("timed builds:\n got %+v\nwant %+v", got, want)
@@ -310,8 +407,8 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want := []string{
-		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E",
-		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000",
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F",
+		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "Modules 10,000",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads = %q, want %q", got, want)
@@ -323,8 +420,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range ws {
 		byName[w.name] = w
 	}
-	order := []string{"Program 50,000", "Program 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	order := []string{"Program 50,000", "Program 10,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -338,8 +435,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range builtWorkloads(reordered) {
 		got = append(got, w.name)
 	}
-	want = []string{"Program 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	want = []string{"Program 10,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
@@ -359,8 +456,8 @@ func TestCLinearityExactBoundary(t *testing.T) {
 	smallSrc := make([]byte, 36535)
 	largeSrc := make([]byte, 179853)
 	exact := []*workload{
-		{name: "small", group: "prog", src: smallSrc, netC: 5 * len(smallSrc)},
-		{name: "large", group: "prog", src: largeSrc, netC: 6 * len(largeSrc)},
+		{name: "small", group: "prog", files: []gen.File{{Name: "s.chi", Src: smallSrc}}, netC: 5 * len(smallSrc)},
+		{name: "large", group: "prog", files: []gen.File{{Name: "l.chi", Src: largeSrc}}, netC: 6 * len(largeSrc)},
 	}
 	maxLin, over, undef := maxCLinearity(exact)
 	if undef {
@@ -371,8 +468,8 @@ func TestCLinearityExactBoundary(t *testing.T) {
 	}
 
 	overLimit := []*workload{
-		{name: "small", group: "prog", src: smallSrc, netC: 5 * len(smallSrc)},
-		{name: "large", group: "prog", src: largeSrc, netC: 6*len(largeSrc) + 1},
+		{name: "small", group: "prog", files: []gen.File{{Name: "s.chi", Src: smallSrc}}, netC: 5 * len(smallSrc)},
+		{name: "large", group: "prog", files: []gen.File{{Name: "l.chi", Src: largeSrc}}, netC: 6*len(largeSrc) + 1},
 	}
 	maxLinOver, over2, undef2 := maxCLinearity(overLimit)
 	if undef2 {
@@ -383,8 +480,8 @@ func TestCLinearityExactBoundary(t *testing.T) {
 	}
 
 	zeroSmall := []*workload{
-		{name: "small", group: "prog", src: smallSrc, netC: 0},
-		{name: "large", group: "prog", src: largeSrc, netC: 100},
+		{name: "small", group: "prog", files: []gen.File{{Name: "s.chi", Src: smallSrc}}, netC: 0},
+		{name: "large", group: "prog", files: []gen.File{{Name: "l.chi", Src: largeSrc}}, netC: 100},
 	}
 	maxLinZero, overZero, undefZero := maxCLinearity(zeroSmall)
 	if !overZero || !undefZero {
