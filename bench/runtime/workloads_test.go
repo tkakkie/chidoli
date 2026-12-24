@@ -324,7 +324,7 @@ func TestHandlesDependsOnShuffle(t *testing.T) {
 }
 
 // TestParticlesSoADetectsTruncatedTail checks E3-8 (rule 7.6): at sizes that
-// are not multiples of 4 or 8 (65, and 5 below 8), dropping the tail of the
+// are not multiples of 4 or 8 (85, and 5 below 8), dropping the tail of the
 // update loop must change the checksum.
 func TestParticlesSoADetectsTruncatedTail(t *testing.T) {
 	dir := t.TempDir()
@@ -376,7 +376,7 @@ func TestCheckedCCosts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		src, err := patchSource(raw, false, 16, 0, 1)
+		src, err := patchSource(raw, false, 16, 0, 1000)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -392,7 +392,7 @@ func TestCheckedCCosts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checked := readPatchedWorkloadC(t, name+"_checked.c", 16, 0, 1)
+		checked := readPatchedWorkloadC(t, name+"_checked.c", 16, 0, 1000)
 		for _, f := range functions {
 			m := regexp.MustCompile(`chd_cost_` + f + ` = (\d+)`).FindSubmatch(c)
 			if m == nil {
@@ -404,21 +404,26 @@ func TestCheckedCCosts(t *testing.T) {
 	}
 }
 
-// TestColumnChecksInEveryVersion corrupts tag in the last whole-element write
-// of the Chidoli program and of the unchecked C.
+// TestColumnChecksInEveryVersion corrupts each unchanged column in the
+// whole-element write of the Chidoli program and of the unchecked C.
 func TestColumnChecksInEveryVersion(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
 		t.Fatal(err)
 	}
 	src := readPatchedWorkloadC(t, "particles_columns_unchecked.c", 64, 2, 5)
-	const store = "        tag_c[i] = p.tag;\n"
-	if !bytes.Contains(src, []byte(store)) {
-		t.Fatalf("no %q", store)
-	}
-	bin := compileC(t, dir, "unchecked_tag", bytes.Replace(src, []byte(store), []byte("        tag_c[i] = -1;\n"), 1))
-	if got := runCExitCode(t, bin); got != 101 {
-		t.Errorf("unchecked C exited %d, want 101", got)
+	columns := []struct{ name, wrong string }{{"mass", "2.0"}, {"kind", "9"}, {"tag", "-1"}}
+	for _, c := range columns {
+		store := fmt.Sprintf("        %s_c[i] = p.%s;\n", c.name, c.name)
+		if !bytes.Contains(src, []byte(store)) {
+			t.Fatalf("no %q", store)
+		}
+		wrong := fmt.Sprintf("        %s_c[i] = %s;\n", c.name, c.wrong)
+		// The first store is the one in step_columns, the second sets the start.
+		bin := compileC(t, dir, "unchecked_"+c.name, bytes.Replace(src, []byte(store), []byte(wrong), 1))
+		if got := runCExitCode(t, bin); got != 101 {
+			t.Errorf("unchecked C with a wrong %s exited %d, want 101", c.name, got)
+		}
 	}
 	if testing.Short() {
 		return
@@ -442,14 +447,17 @@ func TestColumnChecksInEveryVersion(t *testing.T) {
 	if bytes.Count(src, []byte(assign)) != 1 {
 		t.Fatalf("no single %q", assign)
 	}
-	path, exe := filepath.Join(dir, "tag.chi"), filepath.Join(dir, "tag")
-	if err := os.WriteFile(path, bytes.Replace(src, []byte(assign), []byte("        p.tag = -1\n"+assign), 1), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command(compiler, chidoliBuildArgs(path, exe)...).CombinedOutput(); err != nil {
-		t.Fatalf("build: %v\n%s", err, out)
-	}
-	if got := runCExitCode(t, exe); got != 101 {
-		t.Errorf("Chidoli program exited %d, want 101", got)
+	for _, c := range columns {
+		path, exe := filepath.Join(dir, c.name+".chi"), filepath.Join(dir, c.name)
+		wrong := fmt.Sprintf("        p.%s = %s\n%s", c.name, c.wrong, assign)
+		if err := os.WriteFile(path, bytes.Replace(src, []byte(assign), []byte(wrong), 1), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command(compiler, chidoliBuildArgs(path, exe)...).CombinedOutput(); err != nil {
+			t.Fatalf("build: %v\n%s", err, out)
+		}
+		if got := runCExitCode(t, exe); got != 101 {
+			t.Errorf("Chidoli program with a wrong %s exited %d, want 101", c.name, got)
+		}
 	}
 }

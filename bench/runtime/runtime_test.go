@@ -57,9 +57,9 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 	}
 
 	// E3-8 (rule 7.6): also check sizes that are not multiples of 4 or 8
-	// (85, for which each loop of particles_columns runs five times or more, and 5) across all workloads, building one binary per
-	// version to exercise incomplete SIMD tails without repeating the 4x
-	// alignment-shift builds.
+	// (85, for which each loop of particles_columns runs five times or more,
+	// and 5) across all workloads, building one binary per version to exercise
+	// incomplete SIMD tails without repeating the 4x alignment-shift builds.
 	for _, count := range []int{85, 5} {
 		sizeDir := filepath.Join(tmpDir, fmt.Sprintf("n%d", count))
 		if err := os.MkdirAll(sizeDir, 0o755); err != nil {

@@ -182,7 +182,7 @@ The C baselines compile with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
 stack so arrays live on the thread stack as in Chidoli. Differences from
 sections 14.7 and 14.9 not replicated in C:
 
-- The flags for frame sizes, inlining and code placement of 14.9 are omitted.
+- The flags of 14.9 for frame sizes, calls, inlining and placement are omitted.
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, and
