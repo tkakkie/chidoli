@@ -524,6 +524,10 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", f.Name, err, out)
 			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, f.Src) {
+				t.Fatalf("chidoli fmt --check modified %s (err=%v)", f.Name, err)
+			}
 		}
 		if err := os.WriteFile(filepath.Join(appFDir, "level.c"), AppendixFLink(), 0o644); err != nil {
 			t.Fatal(err)
@@ -566,13 +570,18 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		}
 		files := Modules(10000)
 		for _, f := range files {
-			if err := os.WriteFile(filepath.Join(modDir, f.Name), f.Src, 0o644); err != nil {
+			p := filepath.Join(modDir, f.Name)
+			if err := os.WriteFile(p, f.Src, 0o644); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(bin, "fmt", "--check", f.Name)
 			cmd.Dir = modDir
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", f.Name, err, out)
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, f.Src) {
+				t.Fatalf("chidoli fmt --check modified %s (err=%v)", f.Name, err)
 			}
 		}
 		if err := os.WriteFile(filepath.Join(modDir, "vault.c"), ModulesLink(), 0o644); err != nil {

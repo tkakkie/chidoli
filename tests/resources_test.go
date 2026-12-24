@@ -1552,7 +1552,7 @@ func TestResources(t *testing.T) {
 			}
 			hdr := testHeader{kind: expectRun, stdout: tc.stdout}
 
-			// 1. Each file passes chidoli fmt --check (15.7).
+			// 1. Each file passes chidoli fmt --check and stays unchanged (15.7, 16.4).
 			names := make([]string, 0, len(tc.files))
 			for name := range tc.files {
 				names = append(names, name)
@@ -1562,6 +1562,10 @@ func TestResources(t *testing.T) {
 				fmtRes := r.execCmd(dir, r.bin, "fmt", "--check", name)
 				if err := r.checkExecOK(fmtRes, 0, "fmt --check "+name, nil); err != nil {
 					t.Fatalf("fmt --check %s (%s): %v", name, tc.rule, err)
+				}
+				got, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil || string(got) != tc.files[name] {
+					t.Fatalf("fmt --check modified %s (%s) (err=%v)", name, tc.rule, err)
 				}
 			}
 

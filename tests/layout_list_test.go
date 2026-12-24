@@ -2,10 +2,14 @@ package tests
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"text/scanner"
 )
 
 type layoutListCase struct {
@@ -1151,7 +1155,8 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 
 			if tc.checkPickDefsC {
 				// Verify emitted C has the expected number of specialized pick
-				// functions (rule 24.9, 23.15: chdg_<n>_chdu_util__pick).
+				// definitions (rules 12.10, 15.7, 24.8, 24.9, 23.15) and that
+				// each contains the bounds check for util.chi:7:19.
 				cPath := filepath.Join(dir, "out.c")
 				exePath := filepath.Join(dir, "out_bin")
 				buildRes := runner.execCmd(dir, runner.bin, "build", "main.chi", "--emit-c", cPath, "-o", exePath)
@@ -1160,14 +1165,17 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 				if err != nil {
 					t.Fatalf("reading emitted C: %v", err)
 				}
-				var defCount int
-				for _, line := range strings.Split(string(cBytes), "\n") {
-					if strings.Contains(line, "_chdu_util__pick(") && strings.HasSuffix(strings.TrimSpace(line), "{") {
-						defCount++
-					}
+				cSrc := string(cBytes)
+				wantLine := 7 + cFileLineBase(cSrc, "util.chi")
+				const wantCol = 19
+				bodies := cFuncDefBodies(cSrc, "_chdu_util__pick")
+				if len(bodies) != tc.wantPickDefsC {
+					t.Fatalf("emitted C has %d definitions of _chdu_util__pick, want %d", len(bodies), tc.wantPickDefsC)
 				}
-				if defCount != tc.wantPickDefsC {
-					t.Fatalf("emitted C has %d definitions of _chdu_util__pick, want %d", defCount, tc.wantPickDefsC)
+				for i, body := range bodies {
+					if !cBodyHasBoundsStop(body, wantLine, wantCol) {
+						t.Errorf("definition %d of _chdu_util__pick lacks the bounds check of util.chi:7:%d (line %d in C):\n%s", i, wantCol, wantLine, body)
+					}
 				}
 			}
 		})
@@ -1224,4 +1232,62 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 			failListed(t, listed, runner.checkRuntime(res, "main.chi", hdr))
 		})
 	}
+}
+
+// cFuncDefBodies returns the bodies of the C function definitions whose names
+// end with suffix. Declarations and calls have no body after the parentheses.
+func cFuncDefBodies(src, suffix string) []string {
+	var s scanner.Scanner
+	s.Init(strings.NewReader(src))
+	s.Mode = scanner.ScanIdents | scanner.ScanStrings | scanner.ScanChars | scanner.ScanComments | scanner.SkipComments
+	s.Error = func(*scanner.Scanner, string) {} // C has escapes that Go does not have.
+	toEnd := func(open, end rune) bool {
+		depth := 1
+		for tok := s.Scan(); tok != scanner.EOF; tok = s.Scan() {
+			switch tok {
+			case open:
+				depth++
+			case end:
+				depth--
+				if depth == 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var bodies []string
+	for tok := s.Scan(); tok != scanner.EOF; tok = s.Scan() {
+		if tok != scanner.Ident || !strings.HasSuffix(s.TokenText(), suffix) ||
+			s.Scan() != '(' || !toEnd('(', ')') || s.Scan() != '{' {
+			continue
+		}
+		start := s.Position.Offset
+		if toEnd('{', '}') {
+			bodies = append(bodies, src[start:s.Position.Offset+1])
+		}
+	}
+	return bodies
+}
+
+// cFileLineBase returns what the C adds to the lines of fileName in its stops,
+// from the table of files, or 0 if the table does not name it.
+func cFileLineBase(src, fileName string) int {
+	m := regexp.MustCompile(`\{\s*(\d+)\s*,\s*"[^"]*` + regexp.QuoteMeta(fileName) + `"\s*\}`).FindStringSubmatch(src)
+	if m == nil {
+		return 0
+	}
+	base, _ := strconv.Atoi(m[1]) // Digits; a number too large finds no stop.
+	return base
+}
+
+// cBodyHasBoundsStop reports whether a C function body contains a bounds check
+// (R0201 or CHD_INDEX) with the given encoded line and column arguments.
+func cBodyHasBoundsStop(body string, line, col int) bool {
+	indexRe := regexp.MustCompile(fmt.Sprintf(`\bCHD_INDEX\s*\([^;{}]*,\s*%d\s*,\s*%d\s*\)`, line, col))
+	if indexRe.MatchString(body) {
+		return true
+	}
+	stopRe := regexp.MustCompile(fmt.Sprintf(`"R0201"\s*,\s*%d\s*,\s*%d\b`, line, col))
+	return stopRe.MatchString(body)
 }

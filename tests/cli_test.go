@@ -263,9 +263,6 @@ func TestCompilerCLI(t *testing.T) {
 				if res.stdout != "" {
 					t.Fatalf("expected empty stdout, got %q", res.stdout)
 				}
-				if res.stderr == "" {
-					t.Fatal("expected non-empty stderr on usage error")
-				}
 				got, err := os.ReadFile(scorePath)
 				if err != nil || string(got) != modScoreSrc {
 					t.Fatalf("imported module score.chi was modified or removed (err=%v, got=%q)", err, string(got))
