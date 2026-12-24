@@ -202,14 +202,14 @@ func checkStackReport(path, source string, frames cgen.StackFrames, usage map[st
 		limit := 4 * cost
 		switch {
 		case column:
-			limit = (4 << 10) - 16
+			limit = 4 << 10
 		case cost == 0:
 			limit = 16 << 10 // External wrapper (19.2).
 		}
 		var failure error
 		switch fields[2] {
 		case "static", "dynamic,bounded":
-			if cost > 0 {
+			if cost > 0 || column {
 				// Compare before adding so oversized reports cannot overflow.
 				if size > limit-u.total-16 {
 					failure = fmt.Errorf("C stack frames for %s exceed their limit (adding %s: %d bytes plus 16 to %d bytes, limit %d)", name, symbol, size, u.total, limit)
