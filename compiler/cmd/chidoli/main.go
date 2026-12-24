@@ -189,7 +189,7 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 	var interrupted int
 	var family cCompilerFamily
 	if lookupErr == nil {
-		family, interrupted, err = signals.cCompilerFamily(cc, dir)
+		family, interrupted, err = signals.cCompilerFamily(cc, dir, stderr)
 	}
 	flags := cCompilerFlags(options.sanitize, family, runtime.GOARCH)
 	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH, flags}

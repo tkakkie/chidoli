@@ -29,7 +29,10 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, args []string,
 		if interrupted != 0 || err != nil {
 			return interrupted, err, nil
 		}
-		failures, err := checkStackReports(dir, frames)
+		// Clang uses the output name. GCC can append the source stem.
+		// Linked LTO partitions have their own reports in this directory.
+		stem := strings.TrimSuffix(filepath.Base(source), ".c")
+		failures, err := checkStackReports(frames, image+".su", image+"-"+stem+".su")
 		if err != nil {
 			return 0, nil, err
 		}
@@ -134,17 +137,11 @@ type stackUsage struct {
 	err         error
 }
 
-func checkStackReports(dir string, frames cgen.StackFrames) ([]stackFrameFailure, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
+func checkStackReports(frames cgen.StackFrames, paths ...string) ([]stackFrameFailure, error) {
 	usage := make(map[string]stackUsage)
-	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".su") {
-			if err := checkStackReport(filepath.Join(dir, entry.Name()), frames, usage); err != nil {
-				return nil, err
-			}
+	for _, path := range paths {
+		if err := checkStackReport(path, frames, usage); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
 		}
 	}
 	var failures []stackFrameFailure

@@ -144,7 +144,7 @@ func TestVectorCompoundStackFrame(t *testing.T) {
 		t.Fatalf("compile: %v: %s", err, out)
 	}
 	// This also rejects a missing report for any function in costs.
-	failures, err := checkStackReports(dir, frames)
+	failures, err := checkStackReports(frames, filepath.Join(dir, "vectors.su"))
 	if err != nil {
 		t.Fatal(err)
 	}

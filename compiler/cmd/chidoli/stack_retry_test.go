@@ -234,6 +234,93 @@ func TestStackRetryOutcomes(t *testing.T) {
 	}
 }
 
+// Rule 11.8. LTO reports cannot fail the check or supply a missing frame.
+func TestStackLinkReports(t *testing.T) {
+	for _, tc := range []struct {
+		link, suffix, linked string
+		want                 int
+	}{
+		{"x.o", "-program.su", "foreign", 0},
+		{"x.a", ".su", "foreign", 0},
+		{"x.o", "", "chdu_main", 3},
+	} {
+		t.Run(tc.link+tc.suffix, func(t *testing.T) {
+			setupResults(t)
+			testFile(t, tc.link, "", 0600)
+			t.Setenv("OWN", tc.suffix)
+			t.Setenv("LINKED", tc.linked)
+			testFile(t, os.Getenv("CC"), `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then echo 'cc (GCC) 15.2'; exit 0; fi
+while [ "$1" != -o ]; do shift; done
+printf 'x.c:1:5:%s\t8\tstatic\n' "$LINKED" > "$2.ltrans0.ltrans.su"
+if [ -n "$OWN" ]; then
+    printf 'p.chi:1:5:chdu_main\t8\tstatic\n' > "$2$OWN"
+fi
+echo program > "$2"
+chmod 755 "$2"
+`, 0700)
+			var stderr bytes.Buffer
+			code := run([]string{"build", "p.chi", "-o", "out", "--link", tc.link}, &stderr)
+			if code != tc.want || code == 3 && !strings.Contains(stderr.String(), "missing C stack usage report for chdu_main") {
+				t.Fatalf("exit %d, stderr %q", code, &stderr)
+			}
+		})
+	}
+}
+
+// Rules 11.8 and 12.2. Simulate GCC copying a decoded #line filename
+// verbatim, even when it contains a complete record.
+func TestStackReportPath(t *testing.T) {
+	for _, path := range []string{"a\nb.chi", "a\tb.chi", "a:1:5:foreign\t8\tstatic\nb.chi"} {
+		t.Run(path, func(t *testing.T) {
+			setupResults(t)
+			// Exercise translation below the CLI's control-byte check (13.1).
+			opts := options{source: path, noCache: true}
+			testFile(t, os.Getenv("CC"), `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then echo 'cc (GCC) 15.2'; exit 0; fi
+while [ "$1" != -o ]; do shift; done
+literal=$(sed -n 's/^#line [0-9]* "\(.*\.chi\)"$/\1/p' "$TMPDIR/program.c" | head -1)
+test -n "$literal"
+name=$(printf "$literal")
+runtime=$(sed -n 's/^static const char chd_path\[\] = "\(.*\)";$/\1/p' "$TMPDIR/program.c")
+test "$(printf "$runtime")" = "$RAW"
+printf '%s:1:5:chdu_main\t8\tstatic\n' "$name" > "$2-program.su"
+printf '%s:1:5:chdu_main.cold\t%s\tstatic\n' "$name" "$SIZE" >> "$2-program.su"
+printf '#!/bin/sh\nexit 0\n' > "$2"
+chmod 755 "$2"
+`, 0700)
+			t.Setenv("RAW", path)
+			for _, size := range []string{"8", "4096"} {
+				t.Setenv("SIZE", size)
+				var stderr bytes.Buffer
+				code := compileSource(opts, []byte("fn main() {}\n"), nil, &stderr, nil)
+				if size == "8" && code != 0 || size == "4096" && (code != 3 || !strings.Contains(stderr.String(), "adding chdu_main.cold")) {
+					t.Errorf("size %s: exit %d, stderr %q", size, code, &stderr)
+				}
+			}
+		})
+	}
+}
+
+// Rule 14.9. Never proceed with only the flags common to both families.
+func TestStackCompilerProbeFailure(t *testing.T) {
+	for _, tc := range []struct{ name, script, want string }{
+		{"unknown", "echo 'unrecognized driver'", "cannot identify C compiler"},
+		{"failed", "echo 'probe stdout'; echo 'probe stderr' >&2; exit 1", "probe stdout\nprobe stderr\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupResults(t)
+			testFile(t, os.Getenv("CC"), "#!/bin/sh\n"+tc.script+"\n", 0700)
+			var stderr bytes.Buffer
+			if code := run([]string{"build", "p.chi", "-o", "out"}, &stderr); code != 2 || !strings.Contains(stderr.String(), tc.want) {
+				t.Fatalf("exit %d, stderr %q", code, &stderr)
+			}
+		})
+	}
+}
+
 func TestStackCompilerFlags(t *testing.T) {
 	for _, tc := range []struct {
 		version string
@@ -243,6 +330,7 @@ func TestStackCompilerFlags(t *testing.T) {
 		{"cc (GCC) 15.1.0", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf"}},
 		{"cc (Debian 14.2.0) 14.2.0\nCopyright (C) Free Software Foundation, Inc.", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf"}},
 		{"Apple clang version 21.0.0", clangCompiler, []string{"-mno-outline"}},
+		{"wrapper banner\nApple clang version 21.0.0", clangCompiler, []string{"-mno-outline"}},
 		{"clang version 20.1.0", clangCompiler, []string{"-mno-outline"}},
 	} {
 		t.Run(tc.version, func(t *testing.T) {
@@ -252,7 +340,7 @@ func TestStackCompilerFlags(t *testing.T) {
 test "$#" = 1 && test "$1" = --version || exit 1
 printf '%s\n' "$BANNER"
 `, 0700)
-			family, code, err := interrupts(nil).cCompilerFamily(cc, dir)
+			family, code, err := interrupts(nil).cCompilerFamily(cc, dir, io.Discard)
 			if family != tc.family || code != 0 || err != nil {
 				t.Fatalf("compiler family = %v, exit = %d, err = %v", family, code, err)
 			}
@@ -304,8 +392,8 @@ for arg do
     if [ "$arg" = -c ]; then exit 0; fi
 done
 case "$TMPDIR" in
-    */retry) ;;
-    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write > "$TMPDIR/forced.su" ;;
+    */retry) touch retried ;;
+    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write >> "$TMPDIR/program.su" ;;
 esac
 `, 0700))
 	testFile(t, "ext.c", "#warning external warning\nint external(void) { return 42; }\n", 0600)
@@ -329,6 +417,9 @@ fn main() {
 	var stderr bytes.Buffer
 	if code := run([]string{"build", "p.chi", "-o", "out", "--no-cache", "--link", "ext.c"}, &stderr); code != 0 {
 		t.Fatalf("build exited %d: %s", code, &stderr)
+	}
+	if _, err := os.Stat("retried"); err != nil {
+		t.Fatal(err)
 	}
 	warnings := 0
 	for _, line := range strings.Split(stderr.String(), "\n") {
@@ -373,7 +464,7 @@ exec "$REAL_CC" "$@"
 `, 0700))
 	exe, path := buildProgram(t, source, "--emit-c", c, "--no-cache")
 	signals := interrupts(nil)
-	family, _, err := signals.cCompilerFamily(cc, dir)
+	family, _, err := signals.cCompilerFamily(cc, dir, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}

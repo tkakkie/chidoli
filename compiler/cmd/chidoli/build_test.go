@@ -229,9 +229,9 @@ func TestStackReportLimits(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "program.su"), []byte(tc.records), 0600); err != nil {
 				t.Fatal(err)
 			}
-			failures, err := checkStackReports(dir, cgen.StackFrames{
+			failures, err := checkStackReports(cgen.StackFrames{
 				Costs: map[string]int64{"chdu_main": 256}, Runtime: map[string]bool{"chd_start": true},
-			})
+			}, filepath.Join(dir, "program.su"))
 			if err == nil && len(failures) != 0 {
 				err = failures[0].err
 			}
@@ -444,7 +444,7 @@ func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
 }
 
 func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
-	family, code, err := signals.cCompilerFamily(cc, filepath.Dir(source))
+	family, code, err := signals.cCompilerFamily(cc, filepath.Dir(source), stderr)
 	if code != 0 || err != nil {
 		return code, err
 	}

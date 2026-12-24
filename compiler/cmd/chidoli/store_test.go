@@ -664,7 +664,7 @@ func TestResultKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", compilerImage, 0700)), "darwin/arm64", nil}
+	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", compilerImage, 0700)), "darwin/arm64", []string{"-O2", "-mno-outline"}}
 	start := processStart
 	key := func(tools buildTools, o options) resultKey {
 		t.Helper()
@@ -704,7 +704,7 @@ func TestResultKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := sha256.New()
-		fmt.Fprintf(h, "Chidoli v0.0.6/2 %s %q %q %q false false false []",
+		fmt.Fprintf(h, "Chidoli v0.0.6/3 %s %q %q %q false false false [] [\"-O2\" \"-mno-outline\"]",
 			tools.target, tools.cc, cwd, buildEnvironment())
 		h.Write(fileStamp(nil, "", st, changed(st)))
 		if !inventory(h, tools.cc, start.Add(-10*time.Second)) {

@@ -602,7 +602,7 @@ const (
 	gccCompiler
 )
 
-func (signals interrupts) cCompilerFamily(cc, dir string) (cCompilerFamily, int, error) {
+func (signals interrupts) cCompilerFamily(cc, dir string, stderr io.Writer) (cCompilerFamily, int, error) {
 	if runtime.GOOS == "darwin" && os.Getenv("DEVELOPER_DIR") == "" && os.Getenv("TOOLCHAINS") == "" {
 		switch cc {
 		case "/usr/bin/cc", "/usr/bin/clang", "/usr/bin/gcc":
@@ -614,16 +614,17 @@ func (signals interrupts) cCompilerFamily(cc, dir string) (cCompilerFamily, int,
 	var output bytes.Buffer
 	code, err := signals.invokeCC(cc, dir, &output, []string{"--version"})
 	if code != 0 || err != nil {
+		output.WriteTo(stderr)
 		return unknownCompiler, code, err
 	}
-	first, _, _ := strings.Cut(output.String(), "\n")
+	banner := output.String()
 	switch {
-	case strings.Contains(first, "clang version"):
+	case strings.Contains(banner, "clang version"):
 		return clangCompiler, 0, nil
-	case strings.Contains(first, "(GCC)") || strings.Contains(output.String(), "Free Software Foundation"):
+	case strings.Contains(banner, "(GCC)") || strings.Contains(banner, "Free Software Foundation"):
 		return gccCompiler, 0, nil
 	default:
-		return unknownCompiler, 0, nil
+		return unknownCompiler, 0, fmt.Errorf("cannot identify C compiler %q as Clang or GCC from --version", cc)
 	}
 }
 
