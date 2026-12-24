@@ -7,6 +7,7 @@ import (
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
 )
 
 func TestMatchAndPropagationDiagnostics(t *testing.T) {
@@ -68,15 +69,73 @@ fn main() {
 // rule 17.1 then cuts to one for the command.
 func checkAllDeclarationErrors(t *testing.T, source string) (*checker, []string) {
 	t.Helper()
-	p := parse(t, source)
 	var codes []string
-	c := newChecker(p, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+	c := checkDeclarations(parse(t, source), func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
+	return c, codes
+}
+
+func checkDeclarations(p *ast.Program, report func(lexer.Diagnostic)) *checker {
+	c := newChecker(p, report)
 	c.declare(p)
 	order := c.cycles(p.Decls)
 	c.prepare(order)
 	c.sizeDeclarations(p)
 	c.checkBodies(p)
-	return c, codes
+	return c
+}
+
+func TestQualifiedPatternWithoutCase(t *testing.T) {
+	const level = `pub union Shape {
+    Nothing
+    Circle(i32)
+}
+
+union Hidden {
+    Empty
+}
+
+pub let limit = 1
+
+pub fn load() {}
+`
+	for _, tt := range []struct{ pattern, code string }{
+		{"level.@Nothing", "E3001"},
+		{"level.@Hidden", "E3010"},
+		{"level.@limit", "E3005"},
+		{"level.@load", "E3005"},
+		{"@level.Shape", "E4024"},
+		{"level.Nothing", "E3008"}, // Only the missing import (23.11).
+	} {
+		for _, suffix := range []string{" {}", "(x) {\n            print(x)\n        }"} {
+			missing := tt.code == "E3008"
+			module, value := "level", "level.Shape.Nothing"
+			if missing {
+				module, value = "@level", "Some(1)"
+			}
+			source, at := marked(t, "import "+module+"\n\nfn main() {\n    match "+value+" {\n        "+tt.pattern+suffix+"\n    }\n}\n")
+			p := parse(t, source)
+			p.Modules = append(p.Modules, ast.Module{Name: "level", Path: "level.chi"})
+			p.Imports = map[*ast.Import]ast.ImportTarget{p.Decls[0].(*ast.Import): {File: 1, Missing: missing}}
+			if !missing {
+				tokens, d := lexer.ScanFile([]byte(level), 1)
+				if d != nil {
+					t.Fatal(d)
+				}
+				m, d := parser.ParseModule(tokens, p.ExprCount, nil)
+				if d != nil {
+					t.Fatal(d)
+				}
+				p.Decls = append(p.Decls, m.Decls...)
+				p.Public, p.ExprCount = m.Public, m.ExprCount
+				p.TokenCount += m.TokenCount
+			}
+			var got []lexer.Diagnostic
+			checkDeclarations(p, func(d lexer.Diagnostic) { got = append(got, d) })
+			if len(got) != 1 || got[0].Code != tt.code || got[0].Position != at {
+				t.Errorf("%s: got %+v, want only %s at %v", source, got, tt.code, at)
+			}
+		}
+	}
 }
 
 func TestMatchSuppression(t *testing.T) {
