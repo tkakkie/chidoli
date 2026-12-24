@@ -2,7 +2,6 @@ package cgen
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
@@ -16,29 +15,12 @@ func (g *generator) emitMapType(t check.Type, name string) {
 		hash, equal = "CHD_MAP_HANDLE_HASH", "chd_handle_equal"
 	}
 	value := g.typeNames[elem]
-	storage := value
+	storage := g.arrayStorageType(elem)
 	if g.nativeArray(elem) {
-		storage = g.elementType(elem)
 		value = storage
-	} else if arrayStorage(elem) {
-		// Array rows use the nested C array form of 14.16. The wrapper
-		// form remains the type of the Option payload and of a slice view.
-		storage = name + "_value"
-		var dims strings.Builder
-		base := elem
-		for arrayStorage(base) {
-			fmt.Fprintf(&dims, "[%d]", base.Length())
-			base = base.Elem()
-		}
-		fmt.Fprintf(&g.types, "typedef %s %s%s;\n", g.typeNames[base], storage, dims.String())
-		g.assertLayout(storage, elem.Size(), elem.Align())
 	}
 	g.emitRuntimeMacro("CHD_DEFINE_MAP",
 		name, g.typeNames[key], storage, value, hash, equal)
-}
-
-func arrayStorage(t check.Type) bool {
-	return t.Kind() == check.ArrayKind && !t.Columns() && t.Length() > 0
 }
 
 func (g *generator) mapCall(n *ast.Call, op builtin.Operation, t check.Type, args []string) string {

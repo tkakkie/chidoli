@@ -42,11 +42,12 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
-		runtimeSymbols: frames.Runtime,
-		typeNames:      make(map[check.Type]string),
-		constants:      make(map[check.Constant]string),
-		externSymbols:  make(map[string]bool),
-		staticBytes:    staticBytesPerToken * tree.TokenCount,
+		runtimeSymbols:  frames.Runtime,
+		typeNames:       make(map[check.Type]string),
+		mapArrayStorage: make(map[check.Type]bool),
+		constants:       make(map[check.Constant]string),
+		externSymbols:   make(map[string]bool),
+		staticBytes:     staticBytesPerToken * tree.TokenCount,
 	}
 	g.sourcePaths(path)
 	g.prepareABI()
@@ -220,6 +221,7 @@ type generator struct {
 	poolCount                                         int
 	nativePool                                        bool
 	mapCount                                          int
+	mapArrayStorage                                   map[check.Type]bool
 	columnSliceCount                                  int
 	columnHelpers                                     map[columnHelper]bool
 	columnTables                                      map[check.Type]bool
@@ -470,6 +472,10 @@ func (g *generator) nameType(t check.Type) string {
 		if g.code != nil {
 			panic("missing C map typedef")
 		}
+		// Map rows need C array storage for every nested dimension.
+		for elem := t.Elem(); arrayStorage(elem) && !g.mapArrayStorage[elem]; elem = elem.Elem() {
+			g.mapArrayStorage[elem] = true
+		}
 		name = fmt.Sprintf("chd_map_%d", g.mapCount)
 		g.mapCount++
 	case check.SliceKind, check.ListKind:
@@ -564,13 +570,17 @@ func (g *generator) emitType(t check.Type) {
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
 	case check.ArrayKind:
+		if g.nativeArray(t) || g.mapArrayStorage[t] {
+			storage := g.arrayStorageType(t)
+			fmt.Fprintf(&g.types, "typedef %s %s[%d];\n", g.arrayStorageType(t.Elem()), storage, t.Length())
+			g.assertLayout(storage, t.Size(), t.Align())
+		}
 		if t.Columns() {
 			g.emitColumnArrayType(t, name)
 		} else if t.Length() == 0 {
 			fmt.Fprintf(&g.types, "typedef struct { char unused; } %s;\n", name)
 		} else if g.nativeArray(t) {
-			fmt.Fprintf(&g.types, "typedef %s %s_data[%d];\ntypedef struct { %s_data e; } %s;\n",
-				g.elementType(t.Elem()), name, t.Length(), name, name)
+			fmt.Fprintf(&g.types, "typedef struct { %s e; } %s;\n", g.elementType(t), name)
 		} else {
 			fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", g.elementType(t.Elem()), t.Length(), name)
 		}

@@ -152,7 +152,7 @@ func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, 
 	g.guard(fmt.Sprintf("%s > %s->cap || %s > %s->cap - %s", start, a, n, a, start),
 		"R0503", at, "allocation exceeds arena capacity")
 	bytes := g.temp()
-	g.emit(at, "int64_t %s = %s(%s, %d);", bytes, g.useColumnHelper(t, columnOffset), n, g.program.FieldCount(t.Elem()))
+	g.emit(at, "int64_t %s = %s(%s);", bytes, g.useColumnHelper(t, columnOffset), n)
 	g.guard(fmt.Sprintf("%s > %s->cap - %s", bytes, a, start), "R0503", at, "allocation exceeds arena capacity")
 	g.emit(at, "%s.p = %s->base + %s; %s->used = %s + %s;", r, a, start, a, start, bytes)
 	if zero {
@@ -180,10 +180,17 @@ type columnHelper struct {
 	field    int
 }
 
-func (h columnHelper) inlineTransfer(fieldCount int) bool {
-	// 16 is a chosen round number that keeps inline helper bodies small
-	// while avoiding a layout-table walk. Tests cover both sides of the limit.
-	return fieldCount <= 16 && (h.op == columnRead || h.op == columnWrite)
+const (
+	// Small bodies are left to the C compiler to inline.
+	columnInlineLimit = 16
+	// Straight code is several times as fast as the table walk, but the time
+	// of the C compiler grows faster than the number of fields: from 64 to
+	// 128 fields a slice helper takes about three times as long.
+	columnStraightLimit = 64
+)
+
+func (h columnHelper) straightTransfer(fieldCount int) bool {
+	return fieldCount <= columnStraightLimit && (h.op == columnRead || h.op == columnWrite)
 }
 
 func (h columnHelper) symbol(sequence string) string {
@@ -228,7 +235,7 @@ func (g *generator) emitColumnHelpers(symbols map[string]bool) {
 			continue
 		}
 		table := name + "_fields"
-		if !helper.inlineTransfer(g.program.FieldCount(t.Elem())) && !g.columnTables[t] {
+		if !helper.straightTransfer(g.program.FieldCount(t.Elem())) && !g.columnTables[t] {
 			g.columnTables[t] = true
 			g.emitColumnTable(t, table)
 		}
@@ -270,10 +277,10 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	count := g.program.FieldCount(t.Elem())
 	if h.op == columnOffset {
 		// Allocation walks the fields once to compute the full size.
-		fmt.Fprintf(g.code, noinlinePrefix+"int64_t %s(int64_t len, int field) {\n", symbol)
+		fmt.Fprintf(g.code, noinlinePrefix+"int64_t %s(int64_t len) {\n", symbol)
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
-		fmt.Fprintf(g.code, "for (int f = 0; f < field; ++f) {\noffset = chd_align_up(offset, %s[f].align) + len * %s[f].size;\n}\n", table, table)
-		fmt.Fprintf(g.code, "return chd_align_up(offset, field == %d ? _Alignof(%s) : %s[field].align);\n}\n", count, row, table)
+		fmt.Fprintf(g.code, "for (int f = 0; f < %d; ++f) {\noffset = chd_align_up(offset, %s[f].align) + len * %s[f].size;\n}\n", count, table, table)
+		fmt.Fprintf(g.code, "return chd_align_up(offset, _Alignof(%s));\n}\n", row)
 		return
 	}
 
@@ -285,9 +292,13 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	if h.op == columnRead {
 		valueType = row
 	}
-	if h.inlineTransfer(count) {
-		fmt.Fprintf(g.code, functionPrefix+"inline void %s(%s *base, %s *value, int64_t i) {\n", symbol, baseType, valueType)
-		g.emitInlineColumnTransfer(h)
+	if h.straightTransfer(count) {
+		prefix := noinlinePrefix
+		if count <= columnInlineLimit {
+			prefix = functionPrefix + "inline "
+		}
+		fmt.Fprintf(g.code, "%svoid %s(%s *base, %s *value, int64_t i) {\n", prefix, symbol, baseType, valueType)
+		g.emitStraightColumnTransfer(h)
 		return
 	}
 	base := "(unsigned char *)(void *)base"
@@ -333,12 +344,17 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	fmt.Fprintln(g.code, "}\n}")
 }
 
-func (g *generator) emitInlineColumnTransfer(h columnHelper) {
+func (g *generator) emitStraightColumnTransfer(h columnHelper) {
 	t := h.sequence
 	elem := t.Elem()
 	count := g.program.FieldCount(elem)
 	p := cPlace{sequence: t, designator: "(*base)", index: "i"}
 	slice := t.Kind() == check.SliceKind
+	if slice {
+		// The stores may alias the header, so read it only once.
+		p.designator = "columns"
+		fmt.Fprintf(g.code, "const %s columns = *base;\n", g.cType(t))
+	}
 	if slice && count > 1 {
 		fmt.Fprintln(g.code, "int64_t offset = 0;")
 	}
@@ -357,7 +373,7 @@ func (g *generator) emitInlineColumnTransfer(h columnHelper) {
 			fmt.Fprintln(g.code, entry.copyFrom(member))
 		}
 		if slice && i+1 < count {
-			fmt.Fprintf(g.code, "offset += base->len * (int64_t)sizeof(%s);\n", g.cType(ft))
+			fmt.Fprintf(g.code, "offset += columns.len * (int64_t)sizeof(%s);\n", g.cType(ft))
 		}
 	}
 	fmt.Fprintln(g.code, "}")

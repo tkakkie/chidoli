@@ -109,9 +109,11 @@ fn main() {}
 			}
 			cmd := exec.Command(exe, test.name)
 			cmd.Stdin = strings.NewReader(input.String())
-			out, err := cmd.CombinedOutput()
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
 			if err != nil {
-				t.Fatalf("sanitized runtime: %v\n%s", err, out[max(0, len(out)-2048):])
+				t.Fatalf("sanitized runtime: %v\n%s\n%s", err, &stderr, out[max(0, len(out)-2048):])
 			}
 			if string(out) != want.String() {
 				gotLines, wantLines := strings.Split(string(out), "\n"), strings.Split(want.String(), "\n")

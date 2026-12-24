@@ -232,6 +232,10 @@ func (g *generator) prepareABI() {
 	}
 }
 
+func arrayStorage(t check.Type) bool {
+	return t.Kind() == check.ArrayKind && !t.Columns() && t.Length() > 0
+}
+
 func (g *generator) nativeArray(t check.Type) bool {
 	return g.abi.seen != nil && arrayStorage(t)
 }
@@ -245,8 +249,17 @@ func (g *generator) arrayWrapper(t check.Type) string {
 
 // elementType names the storage type of a field or a sequence element.
 func (g *generator) elementType(t check.Type) string {
+	if g.abi.seen != nil {
+		return g.arrayStorageType(t)
+	}
+	return g.typeNames[t]
+}
+
+// arrayStorageType names the C array form of 14.16. emitType writes it only
+// if nativeArray or mapArrayStorage holds for the array.
+func (g *generator) arrayStorageType(t check.Type) string {
 	name := g.typeNames[t]
-	if g.nativeArray(t) {
+	if arrayStorage(t) {
 		return name + "_data"
 	}
 	return name
