@@ -382,7 +382,7 @@ func TestGenericFormalTypeOtherModule(t *testing.T) {
 	deepDep := nestedResultType(9, "T")
 	lenExpr := addChainExpr(2000)
 
-	libSrc := fmt.Sprintf(`struct Item {
+	libSrc := fmt.Sprintf(`pub struct Item {
     v: i32
 }
 
