@@ -185,7 +185,7 @@ const (
 	columnInlineLimit = 16
 	// Straight code is several times as fast as the table walk, but the time
 	// of the C compiler grows faster than the number of fields: from 64 to
-	// 128 fields a slice helper takes about five times as long.
+	// 128 fields a slice helper takes about three times as long.
 	columnStraightLimit = 64
 )
 
