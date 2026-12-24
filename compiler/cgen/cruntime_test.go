@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -53,6 +54,63 @@ func TestRuntimeBytes(t *testing.T) {
 
 //go:embed runtime/*.c
 var runtimeFiles embed.FS
+
+func TestRuntimeSymbols(t *testing.T) {
+	checkSymbols := func(t *testing.T, part string) {
+		t.Helper()
+		got := generator{runtimeSymbols: make(map[string]bool)}
+		got.collectRuntimeSymbols(part)
+		want := generator{
+			runtimeSymbols: make(map[string]bool),
+			runtimeMacros:  make(map[string]runtimeMacro),
+		}
+		// Scan with the original expressions, without the line prefilters.
+		var macro string
+		for line := range strings.Lines(part) {
+			line = strings.TrimSuffix(line, "\n")
+			if macro != "" {
+				trimmed := strings.TrimSpace(line)
+				if match := runtimeFunction.FindStringSubmatch(trimmed); match != nil && strings.HasPrefix(trimmed, "static ") {
+					def := want.runtimeMacros[macro]
+					def.names = append(def.names, match[1])
+					want.runtimeMacros[macro] = def
+				}
+				if !strings.HasSuffix(line, "\\") {
+					macro = ""
+				}
+			} else if head := runtimeMacroHead.FindStringSubmatch(line); head != nil {
+				macro = head[1]
+				want.runtimeMacros[macro] = runtimeMacro{params: strings.Split(head[2], ",")}
+			} else if call := runtimeMacroCall.FindStringSubmatch(line); call != nil {
+				want.runtimeMacroSymbols(call[1], strings.Split(call[2], ","))
+			} else if match := runtimeFunction.FindStringSubmatch(line); match != nil {
+				want.runtimeSymbols[match[1]] = true
+			}
+		}
+		if !reflect.DeepEqual(got.runtimeSymbols, want.runtimeSymbols) {
+			t.Errorf("runtime symbols = %v, want %v", got.runtimeSymbols, want.runtimeSymbols)
+		}
+		if !reflect.DeepEqual(got.runtimeMacros, want.runtimeMacros) {
+			t.Errorf("runtime macros = %v, want %v", got.runtimeMacros, want.runtimeMacros)
+		}
+	}
+	files, err := runtimeFiles.ReadDir("runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		t.Run(file.Name(), func(t *testing.T) {
+			contents, err := runtimeFiles.ReadFile("runtime/" + file.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkSymbols(t, string(contents))
+		})
+	}
+	t.Run("inline sections", func(t *testing.T) {
+		checkSymbols(t, cABIPool+cABIMap+cABIEnd+"static void chd_init_globals(void) {\n")
+	})
+}
 
 func TestRuntimeLineEndings(t *testing.T) {
 	files, err := runtimeFiles.ReadDir("runtime")

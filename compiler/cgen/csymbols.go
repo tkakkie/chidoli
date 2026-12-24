@@ -27,25 +27,57 @@ func (g *generator) collectRuntimeSymbols(parts ...string) {
 			if macro != "" {
 				trimmed := strings.TrimSpace(line)
 				if strings.HasPrefix(trimmed, "static ") {
-					if match := runtimeFunction.FindStringSubmatch(trimmed); match != nil {
+					if name := runtimeFunctionName(trimmed); name != "" {
 						def := g.runtimeMacros[macro]
-						def.names = append(def.names, match[1])
+						def.names = append(def.names, name)
 						g.runtimeMacros[macro] = def
 					}
 				}
 				if !strings.HasSuffix(line, "\\") {
 					macro = ""
 				}
-			} else if head := runtimeMacroHead.FindStringSubmatch(line); head != nil {
-				macro = head[1]
-				g.runtimeMacros[macro] = runtimeMacro{params: strings.Split(head[2], ",")}
-			} else if call := runtimeMacroCall.FindStringSubmatch(line); call != nil {
-				g.runtimeMacroSymbols(call[1], strings.Split(call[2], ","))
-			} else if match := runtimeFunction.FindStringSubmatch(line); match != nil {
-				g.runtimeSymbols[match[1]] = true
+				continue
+			}
+			if line == "" {
+				continue
+			}
+			first, last := line[0], line[len(line)-1]
+			if first == '#' {
+				if last == '\\' && strings.HasPrefix(line, "#define ") {
+					if head := runtimeMacroHead.FindStringSubmatch(line); head != nil {
+						macro = head[1]
+						g.runtimeMacros[macro] = runtimeMacro{params: strings.Split(head[2], ",")}
+					}
+				}
+				continue
+			}
+			upper := first >= 'A' && first <= 'Z'
+			if last == ')' && (upper || first == '_' || first >= '0' && first <= '9') {
+				if call := runtimeMacroCall.FindStringSubmatch(line); call != nil {
+					g.runtimeMacroSymbols(call[1], strings.Split(call[2], ","))
+					continue
+				}
+			}
+			if upper || first == '_' || first >= 'a' && first <= 'z' {
+				if name := runtimeFunctionName(line); name != "" {
+					g.runtimeSymbols[name] = true
+				}
 			}
 		}
 	}
+}
+
+func runtimeFunctionName(line string) string {
+	if strings.IndexByte(line, '(') < 0 {
+		return ""
+	}
+	match := runtimeFunction.FindString(line)
+	if match == "" {
+		return ""
+	}
+	// The match ends in the name and its opening parenthesis. A space or
+	// pointer asterisk separates the name from the return type.
+	return match[strings.LastIndexAny(match, " *")+1 : len(match)-1]
 }
 
 func (g *generator) runtimeMacroSymbols(name string, args []string) {
