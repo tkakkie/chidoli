@@ -44,7 +44,17 @@ fn main() {
 }
 
 func TestColumnAccessCSize(t *testing.T) {
-	const fields, few, many = 4096, 2, 48
+	t.Run("straight transfer limit", func(t *testing.T) {
+		testColumnAccessCSize(t, 64, 30)
+	})
+	t.Run("wide layout table", func(t *testing.T) {
+		testColumnAccessCSize(t, 4096, 25)
+	})
+}
+
+func testColumnAccessCSize(t *testing.T, fields, sizeRatio int) {
+	t.Helper()
+	const few, many = 2, 48
 	var record strings.Builder
 	record.WriteString("struct Wide {\n")
 	types := [...]string{"u8", "u16", "u32", "u8", "u64"}
@@ -73,10 +83,8 @@ func TestColumnAccessCSize(t *testing.T) {
 				}
 				source.WriteString("}\n\nfn main() {}\n")
 				code := translateConstantData(t, source.String())
-				// The declarations dominate source size. This bound catches
-				// quadratic growth in the number of fields. It does not measure
-				// the C generated for one access.
-				if growth := len(code) - empty; growth > 25*source.Len() {
+				// Declarations and helper bodies grow linearly with field count.
+				if growth := len(code) - empty; growth > sizeRatio*source.Len() {
 					t.Errorf("C grew by %d bytes for %d source bytes", growth, source.Len())
 				}
 				if tc.name == "slice field" || tc.name == "distinct slice fields" {
@@ -93,8 +101,8 @@ func TestColumnAccessCSize(t *testing.T) {
 	}
 }
 
-func TestColumnTransferInlineLimit(t *testing.T) {
-	for _, fields := range []int{16, 17} {
+func TestColumnTransferLimits(t *testing.T) {
+	for _, fields := range []int{16, 17, 64, 65} {
 		t.Run(fmt.Sprint(fields), func(t *testing.T) {
 			var source strings.Builder
 			source.WriteString("struct Row {\n")
@@ -122,13 +130,17 @@ fn main() {}
 						t.Errorf("missing %s %s helper", sequence, op)
 						continue
 					}
-					wantInline := fields == 16
-					if got := strings.HasSuffix(definition[1], "inline "); got != wantInline {
-						t.Errorf("%s %s helper inline = %t, want %t", sequence, op, got, wantInline)
+					wantPrefix := noinlinePrefix
+					if fields <= 16 {
+						wantPrefix = functionPrefix + "inline "
+					}
+					if definition[1] != wantPrefix {
+						t.Errorf("%s %s helper prefix = %q, want %q", sequence, op, definition[1], wantPrefix)
 					}
 					loop := fmt.Sprintf("for (int f = 0; f < %d; ++f)", fields)
-					if got := strings.Contains(definition[2], loop); got != !wantInline {
-						t.Errorf("%s %s helper has %d-field loop = %t, want %t", sequence, op, fields, got, !wantInline)
+					wantLoop := fields > 64
+					if got := strings.Contains(definition[2], loop); got != wantLoop {
+						t.Errorf("%s %s helper has %d-field loop = %t, want %t", sequence, op, fields, got, wantLoop)
 					}
 				}
 			}

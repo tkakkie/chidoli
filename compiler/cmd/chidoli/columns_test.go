@@ -354,13 +354,13 @@ fn main() {
 	runProgram(t, source, want+want, "", "--sanitize")
 }
 
-func TestColumnTransfersAtInlineLimit(t *testing.T) {
-	// 21.3, 21.5, 21.6 and 21.8: check whole-element transfers against
-	// direct field accesses on both sides of the inline limit.
-	for _, fields := range []int{16, 17} {
+func TestColumnTransfersAtLimits(t *testing.T) {
+	// 14.16 and 21.8: check whole-element transfers against
+	// direct field accesses on both sides of the two transfer limits.
+	for _, fields := range []int{16, 17, 64, 65} {
 		t.Run(fmt.Sprint(fields), func(t *testing.T) {
 			var source strings.Builder
-			source.WriteString("struct Row {\n")
+			source.WriteString("struct Row {\n    links: [3]u8\n")
 			types := [...]struct {
 				name  string
 				scale int64
@@ -368,26 +368,33 @@ func TestColumnTransfersAtInlineLimit(t *testing.T) {
 			updatedValue := func(i int) int64 {
 				return 2*types[i%len(types)].scale + int64(100+i)
 			}
-			for i := range fields {
+			for i := range fields - 1 {
 				fmt.Fprintf(&source, "    f%d: %s\n", i, types[i%len(types)].name)
 			}
-			source.WriteString("}\n\nfn main() {\n    let initial = Row{\n")
-			for i := range fields {
+			source.WriteString("}\n\nfn main() {\n    let initial = Row{\n        links: [1, 2, 3],\n")
+			for i := range fields - 1 {
 				fmt.Fprintf(&source, "        f%d: %d,\n", i, types[i%len(types)].scale+int64(i))
 			}
 			source.WriteString(`    }
-    arena work(1024) {
-        var fixed: soa [3]Row = filled(initial)
-        var dynamic: soa []Row = alloc_filled(mut work, 3, initial)
+    arena work(4096) {
+        var fixed: soa [3]Row = filled(copy(initial))
+        var dynamic: soa []Row = alloc_filled(mut work, 3, copy(initial))
 `)
 			for _, rows := range []string{"fixed", "dynamic"} {
-				for i := range fields {
+				for i := range 3 {
+					fmt.Fprintf(&source, "        %s[1].links[%d] = %d\n", rows, i, 240+i)
+				}
+				for i := range fields - 1 {
 					fmt.Fprintf(&source, "        assert(%s[2].f%d == initial.f%d)\n", rows, i, i)
 					fmt.Fprintf(&source, "        %s[1].f%d = %d\n", rows, i, updatedValue(i))
 				}
-				fmt.Fprintf(&source, "        %s[2] = %s[1]\n", rows, rows)
-				fmt.Fprintf(&source, "        let %s_row = %s[2]\n", rows, rows)
-				for i := range fields {
+				fmt.Fprintf(&source, "        %s[2] = copy(%s[1])\n", rows, rows)
+				fmt.Fprintf(&source, "        let %s_row = copy(%s[2])\n", rows, rows)
+				for i := range 3 {
+					fmt.Fprintf(&source, "        assert(%s[2].links[%d] == %d)\n", rows, i, 240+i)
+					fmt.Fprintf(&source, "        assert(%s_row.links[%d] == %d)\n", rows, i, 240+i)
+				}
+				for i := range fields - 1 {
 					fmt.Fprintf(&source, "        assert(%s[0].f%d == initial.f%d)\n", rows, i, i)
 					fmt.Fprintf(&source, "        assert(%s[2].f%d == %d)\n", rows, i, updatedValue(i))
 					fmt.Fprintf(&source, "        assert(%s[2].f%d == %s[1].f%d)\n", rows, i, rows, i)
