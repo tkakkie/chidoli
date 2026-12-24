@@ -120,10 +120,21 @@ func TestFrontEndRunnerArgs(t *testing.T) {
 	if err := os.WriteFile(goCmd, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The older checkout lacks one sub-benchmark.
+	older := filepath.Join(dir, "go-older")
+	script = fmt.Sprintf("#!/bin/sh\necho \"$(pwd -P) $*\" >> %q\ngrep -v LongFunction/300- %q\n", log, out)
+	if err := os.WriteFile(older, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	cur, base := t.TempDir(), t.TempDir()
-	_, rows, _, err := compareFrontEnd(1, true, makeFrontEndRunner(goCmd, base), makeFrontEndRunner(goCmd, cur), allSame)
+	_, rows, _, err := compareFrontEnd(1, true, makeFrontEndBaselineRunner(older, base), makeFrontEndRunner(goCmd, cur), allSame)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for i, row := range rows {
+		if lacks := feBenches[i/2].name == "LongFunction/300"; (row.result == "no baseline") != lacks {
+			t.Errorf("%s: result %q", row.item, row.result)
+		}
 	}
 	if len(rows) != 2*len(feBenches) {
 		t.Fatalf("got %d rows, want %d", len(rows), 2*len(feBenches))

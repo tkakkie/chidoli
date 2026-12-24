@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -326,8 +327,8 @@ func TestLateErrorRejectsEarlyLine(t *testing.T) {
 	if wantLine <= 1 {
 		t.Fatalf("LateErrorLine = %d, want > 1", wantLine)
 	}
-	if !strings.Contains(late.wantErr, ":1:") && strings.HasSuffix(late.wantErr, ":") {
-		// expected: late.wantErr contains :<wantLine>:
+	if want := fmt.Sprintf("error[E4001] late10k.chi:%d:", wantLine); late.wantErr != want {
+		t.Fatalf("wantErr = %q, want %q", late.wantErr, want)
 	}
 	writeFake := func(msg string) string {
 		t.Helper()

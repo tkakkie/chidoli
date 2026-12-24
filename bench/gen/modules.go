@@ -112,7 +112,7 @@ struct Entry {
 
 // Modules returns a deterministic, valid v0.0.6 multi-module Chidoli program
 // in canonical layout with exactly lines non-blank, non-comment lines across
-// all its modules (minimum 120). It exercises multiple modules, generic
+// all its modules (or the smallest possible number, about 100, if lines is less). It exercises multiple modules, generic
 // structs and functions with several instantiations, maps, resources, and
 // external C functions. The first file is main.chi; it needs ModulesLink,
 // given with --link, to build.
@@ -161,7 +161,7 @@ func buildStoreModule(target int, r *rng) ([]byte, []string) {
 				name := fmt.Sprintf("store_combine_%d", fnIdx)
 				fnIdx++
 				b.WriteByte('\n')
-				emitModCombiner(&b, "pub ", name, "", roots[:take], cLines, r)
+				emitModCombiner(&b, "pub ", name, roots[:take], cLines, r)
 				roots = append(roots[take:], name)
 				rem -= cLines
 				continue
@@ -196,7 +196,7 @@ func buildMainModule(target int, storeRoots []string, r *rng) []byte {
 				name := fmt.Sprintf("main_combine_%d", fnIdx)
 				fnIdx++
 				b.WriteByte('\n')
-				emitModCombiner(&b, "", name, "", roots[:take], cLines, r)
+				emitModCombiner(&b, "", name, roots[:take], cLines, r)
 				roots = append(roots[take:], name)
 				rem -= cLines
 				continue
@@ -242,14 +242,14 @@ func pickFuncLines(avail int, r *rng) int {
 	return t
 }
 
-func emitModCombiner(b *bytes.Buffer, vis, name, prefix string, callees []string, target int, r *rng) {
+func emitModCombiner(b *bytes.Buffer, vis, name string, callees []string, target int, r *rng) {
 	fmt.Fprintf(b, "%sfn %s(seed: i64) -> i64 {\n    var acc: i64 = seed & 1023\n", vis, name)
 	rem := target - 4
 	for i, fn := range callees {
 		if rem <= 0 {
 			break
 		}
-		fmt.Fprintf(b, "    acc = wrapping_add(acc, %s%s(((seed & 511) + %d) & 255))\n", prefix, fn, 1+r.intn(31)+i)
+		fmt.Fprintf(b, "    acc = wrapping_add(acc, %s(((seed & 511) + %d) & 255))\n", fn, 1+r.intn(31)+i)
 		rem--
 	}
 	for i := 0; i < rem; i++ {
