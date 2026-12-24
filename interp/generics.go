@@ -1002,16 +1002,44 @@ func cloneExpr(e Expr) Expr {
 		return &StringLitExpr{Val: x.Val, Pos: x.Pos}
 	case *IdentExpr:
 		return &IdentExpr{Module: x.Module, Name: x.Name, Pos: x.Pos}
-	case *ParenExpr:
-		return &ParenExpr{Inner: cloneExpr(x.Inner), Pos: x.Pos}
+	case *ParenExpr, *FieldExpr, *IndexExpr:
+		var buf [8]Expr
+		chain := buf[:0]
+		cur := e
+		for {
+			switch y := cur.(type) {
+			case *ParenExpr:
+				chain = append(chain, y)
+				cur = y.Inner
+			case *FieldExpr:
+				chain = append(chain, y)
+				cur = y.Base
+			case *IndexExpr:
+				chain = append(chain, y)
+				cur = y.Base
+			default:
+				goto rebuild
+			}
+		}
+	rebuild:
+		res := cloneExpr(cur)
+		for i := len(chain) - 1; i >= 0; i-- {
+			switch y := chain[i].(type) {
+			case *ParenExpr:
+				res = &ParenExpr{Inner: res, Pos: y.Pos}
+			case *FieldExpr:
+				res = &FieldExpr{Base: res, Field: y.Field, Pos: y.Pos}
+			case *IndexExpr:
+				res = &IndexExpr{Base: res, Index: cloneExpr(y.Index), LBracket: y.LBracket}
+			default:
+				panic(fmt.Sprintf("unexpected Expr: %T", chain[i]))
+			}
+		}
+		return res
 	case *UnaryExpr:
 		return &UnaryExpr{Op: x.Op, OpPos: x.OpPos, Operand: cloneExpr(x.Operand)}
 	case *BinaryExpr:
 		return &BinaryExpr{Op: x.Op, OpPos: x.OpPos, Left: cloneExpr(x.Left), Right: cloneExpr(x.Right)}
-	case *FieldExpr:
-		return &FieldExpr{Base: cloneExpr(x.Base), Field: x.Field, Pos: x.Pos}
-	case *IndexExpr:
-		return &IndexExpr{Base: cloneExpr(x.Base), Index: cloneExpr(x.Index), LBracket: x.LBracket}
 	case *CallExpr:
 		return cloneCallExpr(x)
 	case *StructLitExpr:

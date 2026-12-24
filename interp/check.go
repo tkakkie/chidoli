@@ -1307,9 +1307,8 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		}
 		failf("undefined identifier %q at %d:%d", x.Name, x.Pos.Line, x.Pos.Col)
 		return nil
-	case *ParenExpr:
-		x.Typ = c.checkExprAllowRows(x.Inner, expected)
-		return x.Typ
+	case *ParenExpr, *FieldExpr, *IndexExpr:
+		return c.checkPostfix(e, expected)
 	case *UnaryExpr:
 		switch x.Op {
 		case TokNot:
@@ -1324,83 +1323,6 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		}
 	case *BinaryExpr:
 		return c.checkBinaryExpr(x, expected)
-	case *FieldExpr:
-		var buf [8]*FieldExpr
-		spine := buf[:0]
-		var cur Expr = x
-		for {
-			f, ok := cur.(*FieldExpr)
-			if !ok {
-				break
-			}
-			spine = append(spine, f)
-			cur = f.Base
-		}
-		first := spine[len(spine)-1]
-		var bt *Type
-		if first.Field == "len" {
-			bt = c.checkExprAllowRows(cur, nil)
-		} else {
-			bt = c.checkExpr(cur, nil)
-		}
-		for i := len(spine) - 1; i >= 0; i-- {
-			f := spine[i]
-			if i < len(spine)-1 && f.Field != "len" && bt != nil && bt.isRowsView() {
-				pos := poolRowsPos(spine[i+1])
-				failf("E4029: invalid use of rows at %d:%d", pos.Line, pos.Col)
-			}
-			if bt.Kind == TyPool {
-				if f.Field != "rows" {
-					failf("E4005: unknown field %q at %d:%d", f.Field, f.Pos.Line, f.Pos.Col)
-				}
-				f.IsRows, f.Typ = true, NewPoolRowsType(bt.Elem)
-				bt = f.Typ
-				continue
-			}
-			if bt.Kind == TyMap {
-				switch f.Field {
-				case "keys":
-					f.IsMapKeys, f.Typ = true, NewMapKeysType(bt.Key)
-				case "values":
-					f.IsMapValues, f.Typ = true, NewMapValuesType(bt.Elem)
-				default:
-					failf("E4005: unknown field %q at %d:%d", f.Field, f.Pos.Line, f.Pos.Col)
-				}
-				bt = f.Typ
-				continue
-			}
-			if bt.isIndexable() && f.Field == "len" {
-				f.IsLen, f.Typ = true, TypeI64
-				bt = TypeI64
-				continue
-			}
-			idx := bt.FieldIndex(f.Field)
-			if idx < 0 {
-				if bt.IsVector() {
-					if sw, n, ok := parseSwizzle(bt, f.Field); ok {
-						f.IsSwizzle, f.Swizzle, f.SwizzleLen, f.Typ = true, sw, n, VectorTypeOfLen(n)
-						bt = f.Typ
-						continue
-					}
-				}
-				failf("E4005: unknown field %q at %d:%d", f.Field, f.Pos.Line, f.Pos.Col)
-			}
-			f.FieldIdx, f.Typ = idx, bt.Fields[idx].Type
-			bt = f.Typ
-		}
-		return bt
-	case *IndexExpr:
-		bt := c.checkExprAllowRows(x.Base, nil)
-		c.checkDefaultExpected(x.Index, TypeI64)
-		switch bt.Kind {
-		case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows, TyMapKeys, TyMapValues:
-			x.Typ = bt.Elem
-		case TyStr:
-			x.Typ = TypeU8
-		default:
-			failf("E4006: cannot index type %q at %d:%d", bt.Name, x.LBracket.Line, x.LBracket.Col)
-		}
-		return x.Typ
 	case *CallExpr:
 		return c.checkCall(x, expected)
 	case *StructLitExpr:
@@ -1481,6 +1403,102 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}
+}
+
+// checkPostfix checks a chain of field accesses, indexes and parentheses in a
+// loop so deep chains do not grow the Go stack.
+func (c *checker) checkPostfix(e Expr, expected *Type) *Type {
+	var buf [8]Expr
+	chain := buf[:0]
+	cur := e
+	onlyParens := true
+	for {
+		switch x := cur.(type) {
+		case *ParenExpr:
+			chain = append(chain, x)
+			cur = x.Inner
+		case *FieldExpr:
+			onlyParens = false
+			chain = append(chain, x)
+			cur = x.Base
+		case *IndexExpr:
+			onlyParens = false
+			chain = append(chain, x)
+			cur = x.Base
+		default:
+			goto checkBase
+		}
+	}
+checkBase:
+	var bt *Type
+	if onlyParens {
+		bt = c.checkExprAllowRows(cur, expected)
+	} else {
+		bt = c.checkExprAllowRows(cur, nil)
+	}
+	for i := len(chain) - 1; i >= 0; i-- {
+		switch x := chain[i].(type) {
+		case *ParenExpr:
+			x.Typ = bt
+		case *FieldExpr:
+			if x.Field != "len" && bt != nil && bt.isRowsView() {
+				pos := poolRowsPos(x.Base)
+				failf("E4029: invalid use of rows at %d:%d", pos.Line, pos.Col)
+			}
+			if bt.Kind == TyPool {
+				if x.Field != "rows" {
+					failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+				}
+				x.IsRows, x.Typ = true, NewPoolRowsType(bt.Elem)
+				bt = x.Typ
+				continue
+			}
+			if bt.Kind == TyMap {
+				switch x.Field {
+				case "keys":
+					x.IsMapKeys, x.Typ = true, NewMapKeysType(bt.Key)
+				case "values":
+					x.IsMapValues, x.Typ = true, NewMapValuesType(bt.Elem)
+				default:
+					failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+				}
+				bt = x.Typ
+				continue
+			}
+			if bt.isIndexable() && x.Field == "len" {
+				x.IsLen, x.Typ = true, TypeI64
+				bt = TypeI64
+				continue
+			}
+			idx := bt.FieldIndex(x.Field)
+			if idx < 0 {
+				if bt.IsVector() {
+					if sw, n, ok := parseSwizzle(bt, x.Field); ok {
+						x.IsSwizzle, x.Swizzle, x.SwizzleLen, x.Typ = true, sw, n, VectorTypeOfLen(n)
+						bt = x.Typ
+						continue
+					}
+				}
+				failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+			}
+			x.FieldIdx, x.Typ = idx, bt.Fields[idx].Type
+			bt = x.Typ
+		case *IndexExpr:
+			c.checkDefaultExpected(x.Index, TypeI64)
+			switch bt.Kind {
+			case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows, TyMapKeys, TyMapValues:
+				x.Typ = bt.Elem
+			case TyStr:
+				x.Typ = TypeU8
+			default:
+				failf("E4006: cannot index type %q at %d:%d", bt.Name, x.LBracket.Line, x.LBracket.Col)
+			}
+			bt = x.Typ
+		default:
+			panic(fmt.Sprintf("unexpected postfix Expr: %T", chain[i]))
+		}
+	}
+	return bt
 }
 
 // questionCases gives, for the type of e in `e?`, the number of the case whose
@@ -2082,8 +2100,31 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 		self = e.GetType().Size
 	}
 	switch x := e.(type) {
-	case *ParenExpr:
-		return exprCost(x.Inner, excluded, placeVisits)
+	case *ParenExpr, *FieldExpr, *IndexExpr:
+		var cost int64
+		cur := e
+		curExcl := excluded
+		for {
+			switch y := cur.(type) {
+			case *ParenExpr:
+				cur = y.Inner
+			case *FieldExpr:
+				if !curExcl && y.GetType() != nil {
+					cost += y.GetType().Size
+				}
+				cur = y.Base
+				curExcl = isPlace(cur, placeVisits)
+			case *IndexExpr:
+				if !curExcl && y.GetType() != nil {
+					cost += y.GetType().Size
+				}
+				cost += exprCost(y.Index, false, placeVisits)
+				cur = y.Base
+				curExcl = isPlace(cur, placeVisits)
+			default:
+				return cost + exprCost(cur, curExcl, placeVisits)
+			}
+		}
 	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *IdentExpr, *MoveExpr:
 		return self
 	case *UnaryExpr:
@@ -2103,22 +2144,6 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 			cur = b.Left
 		}
 		return cost + exprCost(cur, false, placeVisits)
-	case *FieldExpr:
-		cost := self
-		cur := x.Base
-		for {
-			f, ok := cur.(*FieldExpr)
-			if !ok {
-				break
-			}
-			if !isPlace(f, placeVisits) && f.GetType() != nil {
-				cost += f.GetType().Size
-			}
-			cur = f.Base
-		}
-		return cost + exprCost(cur, isPlace(cur, placeVisits), placeVisits)
-	case *IndexExpr:
-		return self + exprCost(x.Base, isPlace(x.Base, placeVisits), placeVisits) + exprCost(x.Index, false, placeVisits)
 	case *CallExpr:
 		cost := self
 		for i, arg := range x.Args {

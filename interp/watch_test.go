@@ -1598,6 +1598,179 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		fmt.Fprintf(&b, "let n%d = 1\n\nfn main() {\n    match a0 {\n        Some(xs) {\n            print(xs[0])\n        }\n        None {\n            print(0)\n        }\n    }\n}\n", intCount)
 		runWithin126(t, b.String(), "1\n")
 	})
+
+	// Rule 6.12, 6.13, 12.5, 12.6: 100 nested calls to a function returning
+	// [1][1]...[1]u8 (1,000 levels), each followed by 1,000 [0] indexes.
+	t.Run("nested_call_result_index_100x1000", func(t *testing.T) {
+		t.Parallel()
+		const (
+			calls = 100
+			depth = 1000
+		)
+		var b strings.Builder
+		b.Grow(depth*3 + calls*(5+depth*3+1) + 128)
+		b.WriteString("fn make(v: u8) -> ")
+		for range depth {
+			b.WriteString("[1]")
+		}
+		b.WriteString("u8 {\n    return zeroed()\n}\n\nfn main() {\n    print(")
+		for range calls {
+			b.WriteString("make(")
+		}
+		b.WriteString("0")
+		for range calls {
+			b.WriteString(")")
+			for range depth {
+				b.WriteString("[0]")
+			}
+		}
+		b.WriteString(")\n}\n")
+		runWithin126(t, b.String(), "0\n")
+	})
+
+	// Rule 6.11, 6.13, 12.5, 12.6: 100 nested calls to a function returning
+	// a 1,000-level single-field struct chain, each followed by 1,000 .x accesses.
+	t.Run("nested_call_result_field_100x1000", func(t *testing.T) {
+		t.Parallel()
+		const (
+			calls = 100
+			depth = 1000
+		)
+		var b strings.Builder
+		b.Grow(depth*32 + calls*(5+depth*2+1) + 128)
+		b.WriteString("struct S0 {\n    x: u8\n}\n\n")
+		for i := 1; i < depth; i++ {
+			fmt.Fprintf(&b, "struct S%d {\n    x: S%d\n}\n\n", i, i-1)
+		}
+		fmt.Fprintf(&b, "fn make(v: u8) -> S%d {\n    return zeroed()\n}\n\nfn main() {\n    print(", depth-1)
+		for range calls {
+			b.WriteString("make(")
+		}
+		b.WriteString("0")
+		for range calls {
+			b.WriteString(")")
+			for range depth {
+				b.WriteString(".x")
+			}
+		}
+		b.WriteString(")\n}\n")
+		runWithin126(t, b.String(), "0\n")
+	})
+}
+
+func TestNonPlacePostfixChainOrderAndStop(t *testing.T) {
+	t.Parallel()
+
+	// Rules 6.12, 6.13, 6.17, 11.1, 11.2: left-to-right evaluation order,
+	// bounds checking before later indexes run, and exact R0201 `[` position
+	// on a mixed field/index/swizzle chain over a call result.
+	header := `struct Inner {
+    b: [2]i64
+    v: Vec2
+}
+
+struct Outer {
+    a: [2]Inner
+}
+
+fn f() -> Outer {
+    print(1)
+    return Outer{
+        a: [
+            Inner{b: [10, 42], v: Vec2{x: 3.0, y: 9.0}},
+            Inner{b: [20, 30], v: Vec2{x: 5.0, y: 7.0}},
+        ],
+    }
+}
+`
+
+	t.Run("in_range_order_and_result", func(t *testing.T) {
+		t.Parallel()
+		src := header + `
+fn g() -> i64 {
+    print(2)
+    return 0
+}
+
+fn h() -> i64 {
+    print(3)
+    return 1
+}
+
+fn main() {
+    print(f().a[g()].b[h()])
+    print(f().a[g()].v.yx.x)
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		want := "1\n2\n3\n42\n1\n2\n9\n"
+		if out != want {
+			t.Fatalf("got %q, want %q", out, want)
+		}
+	})
+
+	t.Run("first_index_out_of_range_stops_before_second", func(t *testing.T) {
+		t.Parallel()
+		src := header + `
+fn g() -> i64 {
+    print(2)
+    return 5
+}
+
+fn h() -> i64 {
+    print(3)
+    return 0
+}
+
+fn main() {
+    print(f().a[g()].b[h()])
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if out != "1\n2\n" {
+			t.Fatalf("got output %q, want %q", out, "1\n2\n")
+		}
+		if stop == nil || stop.Code != "R0201" {
+			t.Fatalf("got stop=%+v, want R0201", stop)
+		}
+		// Line 31: `    print(f().a[g()].b[h()])` -> first `[` is at col 16.
+		if stop.Pos.Line != 31 || stop.Pos.Col != 16 {
+			t.Fatalf("got stop pos %d:%d, want 31:16", stop.Pos.Line, stop.Pos.Col)
+		}
+	})
+
+	t.Run("second_index_out_of_range_reports_second_bracket", func(t *testing.T) {
+		t.Parallel()
+		src := header + `
+fn g() -> i64 {
+    print(2)
+    return 0
+}
+
+fn h() -> i64 {
+    print(3)
+    return 5
+}
+
+fn main() {
+    print(f().a[g()].b[h()])
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if out != "1\n2\n3\n" {
+			t.Fatalf("got output %q, want %q", out, "1\n2\n3\n")
+		}
+		if stop == nil || stop.Code != "R0201" {
+			t.Fatalf("got stop=%+v, want R0201", stop)
+		}
+		// Line 31: `    print(f().a[g()].b[h()])` -> second `[` is at col 23.
+		if stop.Pos.Line != 31 || stop.Pos.Col != 23 {
+			t.Fatalf("got stop pos %d:%d, want 31:23", stop.Pos.Line, stop.Pos.Col)
+		}
+	})
 }
 
 func TestLongChainsLinearVisits(t *testing.T) {
