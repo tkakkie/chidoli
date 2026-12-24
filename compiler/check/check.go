@@ -214,6 +214,7 @@ type checker struct {
 	transfers
 	shortCircuit bool
 	columnLoop   *columnRange
+	plainColumns map[*checkedType]bool // Results of plainColumnType for structs.
 
 	Program
 	syntax        *ast.Program

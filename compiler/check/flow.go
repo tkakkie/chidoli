@@ -19,6 +19,7 @@ type Body struct {
 	types        map[ast.Type]*checkedType
 	checks       map[lexer.Position]runtimeChecks
 	columnLoops  map[*ast.For]ColumnLoop
+	columnValues int // Calls and arguments in the loops of columnLoops.
 	calls        []CallTarget
 	copies       map[lexer.Position]*checkedType
 	bindingCount int

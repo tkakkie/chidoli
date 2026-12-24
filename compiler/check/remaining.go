@@ -352,9 +352,11 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 	r.indices = append(r.indices, n)
 }
 
-// Two copies of a body double its frame and the work of the C compiler, above
-// all for calls of functions, so a body with more of them than this is written once.
-const maxColumnLoopCalls = 16
+// Without optimization each copy of a body has its own storage for calls, while
+// the cost of 11.3 counts the source once. So all loops of a function that are
+// in the C twice have together at most this many calls and arguments; others
+// are written once. That keeps the frame below the limit of 11.8.
+const maxColumnLoopValues = 16
 
 func (c *checker) finishColumnRange(r *columnRange) {
 	if r == nil || r.nested || !slices.ContainsFunc(r.indices, func(n *ast.Index) bool {
@@ -362,22 +364,23 @@ func (c *checker) finishColumnRange(r *columnRange) {
 	}) {
 		return
 	}
-	calls := 0
+	values := c.body.columnValues
 	for _, call := range c.body.calls[r.calls:] {
-		_, function := call.Decl.(*ast.Function)
-		_, external := call.Decl.(*ast.Extern)
-		if function || external {
-			calls++
+		if fn, ok := call.Decl.(*ast.Function); ok {
+			values += 1 + len(fn.Params)
+		} else if ext, ok := call.Decl.(*ast.Extern); ok {
+			values += 1 + len(ext.Params)
 		}
 	}
-	if calls > maxColumnLoopCalls {
+	if values > maxColumnLoopValues {
 		return
 	}
+	c.body.columnValues = values
 	plan := ColumnLoop{Slices: r.slices, Indices: make(map[lexer.Position]bool, len(r.indices))}
 	for _, n := range r.indices {
 		plan.Indices[n.Open] = true
 	}
-	if len(plan.Slices) == 1 && c.plainColumnType(c.runtimeType(plan.Slices[0]).elem, make(map[*checkedType]bool)) {
+	if len(plan.Slices) == 1 && c.plainColumnType(c.runtimeType(plan.Slices[0]).elem) {
 		slice, _ := c.body.Name(plan.Slices[0])
 		plan.Pragma = c.independentBlock(r.loop.Body, r.loop, slice, plan.Indices)
 	}
@@ -387,7 +390,7 @@ func (c *checker) finishColumnRange(r *columnRange) {
 	c.body.columnLoops[r.loop] = plan
 }
 
-func (c *checker) plainColumnType(t *checkedType, seen map[*checkedType]bool) bool {
+func (c *checker) plainColumnType(t *checkedType) bool {
 	if t == nil || t.open {
 		return false
 	}
@@ -395,22 +398,25 @@ func (c *checker) plainColumnType(t *checkedType, seen map[*checkedType]bool) bo
 	case integerKind, floatKind, boolKind:
 		return true
 	case distinctKind:
-		return c.plainColumnType(t.base, seen)
+		return c.plainColumnType(t.base)
 	case structKind:
 		if t.vectorWidth != 0 {
 			return true
 		}
-		if plain, visited := seen[t]; visited {
+		if plain, visited := c.plainColumns[t]; visited {
 			return plain
 		}
+		if c.plainColumns == nil {
+			c.plainColumns = make(map[*checkedType]bool)
+		}
 		// A rejected recursive record may still reach body checking.
-		seen[t] = false
+		c.plainColumns[t] = false
 		for i := range c.fields[t.record] {
-			if !c.plainColumnType(c.fieldType(t, i), seen) {
+			if !c.plainColumnType(c.fieldType(t, i)) {
 				return false
 			}
 		}
-		seen[t] = true
+		c.plainColumns[t] = true
 		return true
 	case unknownKind, arrayKind, stringKind, sliceKind, listKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind:
 		return false
