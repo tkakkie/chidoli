@@ -22,7 +22,8 @@ import (
 // A zero buildTarget is a build that is reported but binds no target. D26
 // item 3 binds 300 ms to the sample of the version measured only, so the
 // target moves with each version (for v0.0.5 it is on Appendix E) and earlier
-// samples stay recorded without one, as some generated programs do. A workload with measureC is part of item 4.
+// samples stay recorded without one, as some generated programs do.
+// A workload with measureC is part of item 4.
 type workload struct {
 	name, file, group string
 	measureC          bool
