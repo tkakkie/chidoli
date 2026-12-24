@@ -206,7 +206,7 @@ func (c *checker) arrayLiteral(n *ast.ArrayLiteral, want *checkedType) expressio
 					want = &checkedType{kind: arrayKind, elem: elem, length: length}
 				} else {
 					want = c.array(n.Position(), length, elem)
-					if want.size == 0 && !want.open && !want.layoutLimited {
+					if want.layoutFailed() {
 						want, elem = unknown, unknown
 					}
 				}
@@ -450,7 +450,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 			return invalid()
 		}
 		t := c.tagged(name.Position, x.typ, nil)
-		if t.size == 0 && !t.open && !t.layoutLimited && c.lengthLiteral == nil {
+		if t.layoutFailed() && c.lengthLiteral == nil {
 			return invalid()
 		}
 		return taggedValue(t, int(b.Tag), x)
@@ -462,7 +462,7 @@ func (c *checker) constructor(name ast.Reference, args []ast.Argument, b builtin
 		return invalid()
 	}
 	t := c.tagged(name.Position, elem, x.typ)
-	if t.size == 0 && !t.open && !t.layoutLimited {
+	if t.layoutFailed() {
 		return invalid()
 	}
 	return expression{typ: t}
