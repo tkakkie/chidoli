@@ -1,0 +1,23 @@
+import m
+
+extern "draw" fn draw(
+  x: i32, y: i32,
+      z: ref []u8,
+) -> i32
+
+pub extern "fill" fn fill(
+    a: i32,
+    b:
+  mut []u8,
+)
+
+fn make() {
+    let s = Shape . Circle (
+      1.0 +
+      2.0,
+    )
+    let t = m . Pair . Both (
+      1, 2,
+          3,
+    )
+}

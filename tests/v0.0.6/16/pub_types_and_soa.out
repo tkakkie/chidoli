@@ -1,0 +1,21 @@
+pub let limit = 4
+pub let scale: i32 = 2
+
+type Meters = distinct f32
+
+pub type Count = distinct i32
+
+pub struct Tile {
+    x: f32
+    y: f32
+}
+
+pub union Kind {
+    Solid
+    Air(i32)
+}
+
+pub fn step(a: ref soa [4]Tile, b: mut soa []Tile) {
+    var grid: [4]soa [8]Tile = zeroed()
+    var rows: soa [4]Tile = zeroed()
+}
