@@ -1784,9 +1784,11 @@ func TestPostfixWalksKeepContext(t *testing.T) {
     let b: Option[u8] = (None)
     let c: f32 = ((1.5))
     let d: u64 = (18446744073709551615)
+    let e: [2]u8 = ([1, 2])
     print(a)
     print(c)
     print(d)
+    print(e[1])
     match b {
         Some(x) {
             print(x)
@@ -1796,7 +1798,7 @@ func TestPostfixWalksKeepContext(t *testing.T) {
         }
     }
 }
-`, "200\n1.5\n18446744073709551615\n0\n"},
+`, "200\n1.5\n18446744073709551615\n2\n0\n"},
 		{"index_of_generic_body_per_use", `struct Pair[T] {
     first: T
     second: i64
