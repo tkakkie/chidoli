@@ -1116,6 +1116,9 @@ func TestFmtPairs(t *testing.T) {
 
 				checkOut := runner.execCmd(dir, runner.bin, "fmt", "--check", chiName)
 				failListed(t, listed, checkCleanSuccess(runner, checkOut, "fmt --check (.out)"))
+				if got, err := os.ReadFile(chiPath); err != nil || !bytes.Equal(got, gotAgain) {
+					t.Fatalf("fmt --check modified the formatted %s (err=%v)", chiName, err)
+				}
 			})
 		}
 	}
@@ -1682,9 +1685,17 @@ func TestFmtCLI(t *testing.T) {
 		t.Parallel()
 		for _, args := range [][]string{{"fmt", "--check", "a.chi"}, {"fmt", "a.chi", "--check"}} {
 			dir := t.TempDir()
-			writeCLIFile(t, filepath.Join(dir, "a.chi"), canonicalSrc)
+			p := filepath.Join(dir, "a.chi")
+			writeCLIFile(t, p, nonCanonicalSrc)
+			phase := strings.Join(args, " ")
 			res := runner.execCmd(dir, runner.bin, args...)
-			failListed(t, listed, checkCleanSuccess(runner, res, strings.Join(args, " ")))
+			failListed(t, listed, runner.checkExecOK(res, 1, phase, nil))
+			failListed(t, listed, checkSingleLayoutLine(res, "layout a.chi:2:"))
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, []byte(nonCanonicalSrc)) {
+				failListed(t, listed, fmt.Errorf("%s modified a.chi (err=%v)", phase, err))
+			}
+			failListed(t, listed, checkDirFiles(dir, "a.chi"))
 		}
 	})
 

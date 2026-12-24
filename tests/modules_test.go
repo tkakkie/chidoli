@@ -891,19 +891,22 @@ func TestMultiModuleHelperProcess(t *testing.T) {
 		}
 		end(code, os.Getenv("CHIDOLI_FAKE_BUILD_STDOUT"), os.Getenv("CHIDOLI_FAKE_BUILD_STDERR"))
 	case "check", "fmt":
-		if args[0] == "fmt" && os.Getenv("CHIDOLI_FAKE_FMT_MODIFY") == "1" {
-			hasCheck := false
-			var target string
-			for _, a := range args[1:] {
-				if a == "--check" {
-					hasCheck = true
-				} else if strings.HasSuffix(a, ".chi") {
-					target = a
+		if args[0] == "fmt" {
+			mod := os.Getenv("CHIDOLI_FAKE_FMT_MODIFY")
+			if mod == "1" || mod == "all" {
+				hasCheck := false
+				var target string
+				for _, a := range args[1:] {
+					if a == "--check" {
+						hasCheck = true
+					} else if strings.HasSuffix(a, ".chi") {
+						target = a
+					}
 				}
-			}
-			if hasCheck && target != "" {
-				if err := os.WriteFile(target, []byte("// modified by fmt --check\n"), 0o644); err != nil {
-					end(2, "", err.Error()+"\n")
+				if (mod == "all" || hasCheck) && target != "" {
+					if err := os.WriteFile(target, []byte("// modified by fmt\n"), 0o644); err != nil {
+						end(2, "", err.Error()+"\n")
+					}
 				}
 			}
 		}
@@ -1478,11 +1481,51 @@ func TestRunnerMultiModuleFmt(t *testing.T) {
 		}}
 		checkErrSubstr(t, runFmtCorpusFile(rModExit1, t.TempDir(), nonCanonPath, nonCanonPath, []byte(nonCanonSrc), nonCanonHdr, 3), "fmt --check modified noncanon.chi")
 
-		// Formatter writes file under --check and exits 1 when 0 was expected (still noticed).
-		checkErrSubstr(t, runFmtCorpusFile(rModExit1, t.TempDir(), canonPath, canonPath, []byte(canonSrc), canonHdr, 0), "fmt --check modified canon.chi")
+		// Formatter writes file under --check and exits 1 when 0 was expected (both errors reported).
+		err := runFmtCorpusFile(rModExit1, t.TempDir(), canonPath, canonPath, []byte(canonSrc), canonHdr, 0)
+		checkErrSubstr(t, err, "fmt --check exited with 1, want 0")
+		checkErrSubstr(t, err, "fmt --check modified canon.chi")
 
-		// Formatter writes file under --check and exits 0 when 1 was expected (still noticed).
-		checkErrSubstr(t, runFmtCorpusFile(rModExit0, t.TempDir(), nonCanonPath, nonCanonPath, []byte(nonCanonSrc), nonCanonHdr, 3), "fmt --check modified noncanon.chi")
+		// Formatter writes file under --check and exits 0 when 1 was expected (both errors reported).
+		err = runFmtCorpusFile(rModExit0, t.TempDir(), nonCanonPath, nonCanonPath, []byte(nonCanonSrc), nonCanonHdr, 3)
+		checkErrSubstr(t, err, "fmt --check exited with 0, want 1")
+		checkErrSubstr(t, err, "fmt --check modified noncanon.chi")
+
+		// 16.3: phase 1 to 3 error branch must also detect a formatter that modifies the file.
+		badSrc := "// rule: 2.8\n// expect: compile-error E1005 line 3 column 14\nfn main() { \"\n}\n"
+		writeFiles(t, root, map[string]string{
+			"16/bad.chi": badSrc,
+		})
+		badPath := filepath.ToSlash(filepath.Join(root, "16/bad.chi"))
+		badHdr, _ := parseTestHeader([]byte(badSrc))
+		badNotDue := map[string]bool{badPath: true}
+
+		// Control: exit 1 with matching E1005 diagnostic and file untouched passes.
+		rBadClean := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=error[E1005] bad.chi:3:14: unterminated string\n",
+		}}
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rBadClean, t.TempDir(), badPath, badPath, []byte(badSrc), badHdr, 0, nil, nil, badNotDue), "")
+
+		// Formatter modifies file and exits 0 when E1005 was expected (both errors reported).
+		rBadModExit0 := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_FMT_MODIFY=all",
+			"CHIDOLI_FAKE_CMD_EXIT=0",
+		}}
+		err = runFmtCorpusFileWithExtraAndHelp(rBadModExit0, t.TempDir(), badPath, badPath, []byte(badSrc), badHdr, 0, nil, nil, badNotDue)
+		checkErrSubstr(t, err, "fmt bad.chi exited with 0, want 1")
+		checkErrSubstr(t, err, "fmt bad.chi modified bad.chi")
+
+		// Formatter reports E1005 with exit 1 but modifies file under --check.
+		rBadModCheck := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_FMT_MODIFY=1",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=error[E1005] bad.chi:3:14: unterminated string\n",
+		}}
+		checkErrSubstr(t, runFmtCorpusFileWithExtraAndHelp(rBadModCheck, t.TempDir(), badPath, badPath, []byte(badSrc), badHdr, 0, nil, nil, badNotDue), "fmt --check bad.chi modified bad.chi")
 	})
 }
 
