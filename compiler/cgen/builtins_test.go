@@ -47,10 +47,11 @@ fn main() {}
 				call.Args[0].Mut.Line = 0
 			}
 			g := generator{
-				program:   checked,
-				tree:      program,
-				body:      checked.Body(fn),
-				typeNames: make(map[check.Type]string),
+				program:      checked,
+				tree:         program,
+				body:         checked.Body(fn),
+				maxAlignment: check.MaxAlignment,
+				typeNames:    make(map[check.Type]string),
 			}
 			g.sourcePaths("builtin.chi")
 			g.cType(info.Type)
