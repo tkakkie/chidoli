@@ -1,5 +1,4 @@
 
-static int64_t chd_trace_clock(int, int);
 static void chd_literal(const char *);
 static void chd_part(void);
 #if CHD_ABI_REPLAY
