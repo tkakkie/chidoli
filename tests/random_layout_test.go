@@ -143,112 +143,6 @@ func (c *layoutCoverage) add(o layoutCoverage) {
 	c.poolStruct += o.poolStruct
 }
 
-func roundUpAlign(n, align int64) int64 {
-	if align <= 1 {
-		return n
-	}
-	rem := n % align
-	if rem == 0 {
-		return n
-	}
-	return n + (align - rem)
-}
-
-// typeSizeAlign computes size and alignment directly from rules 5.5, 5.11, 21.2
-// and 22.2 using the generator's type model.
-func typeSizeAlign(t genType, structs []genStruct, unions []genUnion) (size, align int64) {
-	switch t.kind {
-	case gkPrim:
-		switch t.prim.name {
-		case "i8", "u8", "bool":
-			return 1, 1
-		case "i16", "u16":
-			return 2, 2
-		case "i32", "u32", "f32":
-			return 4, 4
-		case "i64", "u64", "f64":
-			return 8, 8
-		}
-		panic(fmt.Sprintf("layout: unknown primitive %q", t.prim.name))
-	case gkVec:
-		// 22.2: Vec2/Vec3/Vec4 are structs of 2/3/4 f32 fields.
-		return int64(t.vecLen) * 4, 4
-	case gkArray:
-		// 5.5: [0]T has size 1, alignment 1; [N]T (N > 0) has size N*size(T), alignment align(T).
-		if t.arrLen == 0 {
-			return 1, 1
-		}
-		es, ea := typeSizeAlign(*t.elem, structs, unions)
-		return int64(t.arrLen) * es, ea
-	case gkStruct:
-		// 5.5: fields in declaration order, each aligned to its alignment, total rounded up to max alignment.
-		var off int64
-		align = 1
-		for _, f := range structs[t.structIdx].fields {
-			fs, fa := typeSizeAlign(f.typ, structs, unions)
-			if fa > align {
-				align = fa
-			}
-			off = roundUpAlign(off, fa) + fs
-		}
-		return roundUpAlign(off, align), align
-	case gkUnion:
-		var payloads []genType
-		for _, c := range unions[t.unionIdx].cases {
-			if c.hasPayload {
-				payloads = append(payloads, c.payload)
-			}
-		}
-		return taggedUnionSizeAlign(payloads, structs, unions)
-	case gkOption:
-		return taggedUnionSizeAlign([]genType{*t.elem}, structs, unions)
-	case gkResult:
-		return taggedUnionSizeAlign([]genType{*t.elem, *t.errTyp}, structs, unions)
-	case gkSoaArray:
-		// 21.2: same size and alignment as a struct whose fields are [N]F for each field f: F of T.
-		fields := elemFields(*t.elem, structs)
-		if t.arrLen == 0 {
-			return int64(len(fields)), 1
-		}
-		var off int64
-		align = 1
-		for _, f := range fields {
-			fs, fa := typeSizeAlign(f.typ, structs, unions)
-			if fa > align {
-				align = fa
-			}
-			off = roundUpAlign(off, fa) + int64(t.arrLen)*fs
-		}
-		return roundUpAlign(off, align), align
-	}
-	unhandledKind("typeSizeAlign", t.kind)
-	return 0, 0
-}
-
-// taggedUnionSizeAlign computes size and alignment of a union (5.5): 4-byte tag,
-// payloads at alignUp(4, maxPayloadAlign), total rounded up to max(4, maxPayloadAlign).
-func taggedUnionSizeAlign(payloads []genType, structs []genStruct, unions []genUnion) (size, align int64) {
-	if len(payloads) == 0 {
-		return 4, 4
-	}
-	var maxSize, maxAlign int64
-	for _, p := range payloads {
-		ps, pa := typeSizeAlign(p, structs, unions)
-		if ps > maxSize {
-			maxSize = ps
-		}
-		if pa > maxAlign {
-			maxAlign = pa
-		}
-	}
-	align = maxAlign
-	if align < 4 {
-		align = 4
-	}
-	payOff := roundUpAlign(4, maxAlign)
-	return roundUpAlign(payOff+maxSize, align), align
-}
-
 type layoutGroup struct {
 	pos   layoutPos
 	lines []string
@@ -274,7 +168,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 				fs, fa = 40, 8
 				hasPool = true
 			} else {
-				fs, fa = typeSizeAlign(f.typ, m.structs, m.unions)
+				fs, fa = f.typ.layout(m.structs, m.unions...)
 				if f.typ.kind == gkStruct {
 					hasNested = true
 				}
@@ -282,7 +176,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 			if fa > maxAlign {
 				maxAlign = fa
 			}
-			aligned := roundUpAlign(off, fa)
+			aligned := alignUp(off, fa)
 			if aligned > off {
 				hasInnerPad = true
 			}
@@ -291,7 +185,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 			off = aligned + fs
 			sumFieldSizes += fs
 		}
-		totalSize := roundUpAlign(off, maxAlign)
+		totalSize := alignUp(off, maxAlign)
 		padding := totalSize - sumFieldSizes
 		if padding > 0 {
 			cov.structWithPadding++
@@ -321,7 +215,7 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 		for i, c := range ud.cases {
 			if c.hasPayload {
 				hasAnyPayload = true
-				ps, pa := typeSizeAlign(c.payload, m.structs, m.unions)
+				ps, pa := c.payload.layout(m.structs, m.unions...)
 				paySizes[i] = ps
 				if ps > maxPaySize {
 					maxPaySize = ps
@@ -343,8 +237,8 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 			if align < 4 {
 				align = 4
 			}
-			payOff = roundUpAlign(4, maxPayAlign)
-			totalSize = roundUpAlign(payOff+maxPaySize, align)
+			payOff = alignUp(4, maxPayAlign)
+			totalSize = alignUp(payOff+maxPaySize, align)
 			padding = totalSize - 4 - maxPaySize
 		}
 		if hasAnyEmpty {
@@ -380,19 +274,19 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 				// 5.5, 21.2: [0]F has size 1, alignment 1.
 				cs, ca = 1, 1
 			} else {
-				fs, fa := typeSizeAlign(f.typ, m.structs, m.unions)
+				fs, fa := f.typ.layout(m.structs, m.unions...)
 				cs, ca = int64(su.arrLen)*fs, fa
 			}
 			if ca > maxAlign {
 				maxAlign = ca
 			}
-			aligned := roundUpAlign(off, ca)
+			aligned := alignUp(off, ca)
 			colLines[i] = fmt.Sprintf("%s:%d:%d:   column %s: offset %d, size %d",
 				filePath, su.pos.line, su.pos.col, f.name, aligned, cs)
 			off = aligned + cs
 			sumColSizes += cs
 		}
-		totalSize := roundUpAlign(off, maxAlign)
+		totalSize := alignUp(off, maxAlign)
 		padding := totalSize - sumColSizes
 		header := fmt.Sprintf("%s:%d:%d: soa [%d]%s: size %d, alignment %d, padding %d",
 			filePath, su.pos.line, su.pos.col, su.arrLen, su.elem.name(m.structs, m.unions...), totalSize, maxAlign, padding)
@@ -417,27 +311,45 @@ func expectedLayoutLines(m genLayoutModel, filePath string) ([]string, layoutCov
 	return out, cov
 }
 
-var copyLineTailRe = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*: copy of [1-9][0-9]* bytes$`)
-
-func isCopyLine(fileName, line string) bool {
-	rest, ok := strings.CutPrefix(line, fileName+":")
-	return ok && copyLineTailRe.MatchString(rest)
-}
+var (
+	copyLineRe   = regexp.MustCompile(`^: copy of [1-9][0-9]* bytes$`)
+	layoutHeadRe = regexp.MustCompile(`^([1-9][0-9]*):([1-9][0-9]*)(: .*)$`)
+)
 
 // compareLayoutOutput checks stdout from `chidoli check --layout` against the
-// expected 12.11 layout lines. Valid 12.7 copy lines for fileName are ignored;
-// any other line must match wantLines in exact order.
+// expected 12.11 layout lines. The 12.7 copy lines for fileName are not
+// compared, but must stand between the groups, in the order of position.
 func compareLayoutOutput(fileName, stdout string, wantLines []string) error {
 	var gotLines []string
 	if stdout != "" {
 		if !strings.HasSuffix(stdout, "\n") {
 			return fmt.Errorf("stdout does not end with newline: %q", stdout)
 		}
+		var last layoutPos
+		inGroup := false
 		for _, line := range strings.Split(strings.TrimSuffix(stdout, "\n"), "\n") {
-			if isCopyLine(fileName, line) {
+			rest, ok := strings.CutPrefix(line, fileName+":")
+			m := layoutHeadRe.FindStringSubmatch(rest)
+			if !ok || m == nil {
+				return fmt.Errorf("line without a position in %s: %q", fileName, line)
+			}
+			isCopy := copyLineRe.MatchString(m[3])
+			if !isCopy {
+				gotLines = append(gotLines, line)
+			}
+			if strings.HasPrefix(m[3], ":   ") { // a field, case or column
+				if !inGroup {
+					return fmt.Errorf("line apart from its group: %q", line)
+				}
 				continue
 			}
-			gotLines = append(gotLines, line)
+			inGroup = !isCopy
+			l, _ := strconv.Atoi(m[1])
+			c, _ := strconv.Atoi(m[2])
+			if l < last.line || l == last.line && c < last.col {
+				return fmt.Errorf("line not in the order of position: %q", line)
+			}
+			last = layoutPos{line: l, col: c}
 		}
 	}
 	if !slices.Equal(gotLines, wantLines) {
@@ -451,6 +363,8 @@ func compareLayoutOutput(fileName, stdout string, wantLines []string) error {
 // TestRandomLayout checks rule 12.11 (and 5.5, 5.11, 21.2) by running
 // `chidoli check --layout` on structured random programs and comparing the
 // output against the layout computed from the generator's own declarations.
+// The generator makes no union without any payload and no field or payload of
+// type Option or Result; TestRandomLayoutModel has the former.
 func TestRandomLayout(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping random layout tests in -short mode")
@@ -526,7 +440,8 @@ func TestRandomLayout(t *testing.T) {
 		totCov.poolStruct, totCov.unionWithPayload, totCov.unionWithEmptyCase,
 		totCov.unionWithoutPayload, totCov.columnArray)
 
-	if !cfg.hasOnly && cfg.count >= defaultRandomCount {
+	// With few programs, another seed can miss one of these.
+	if !cfg.hasOnly && cfg.seed == defaultRandomSeed && cfg.count >= defaultRandomCount {
 		if totCov.structWithInnerPadding == 0 {
 			t.Errorf("no struct with padding inside appeared across %d structured programs", len(indices))
 		}
@@ -573,6 +488,9 @@ func TestRandomLayoutFilter(t *testing.T) {
 		{"extra_check_line", withCopies + "rand_2.chi:25:12: bounds check\n"},
 		{"extra_unknown_line", withCopies + "rand_2.chi:25:12: unexpected\n"},
 		{"copy_wrong_file", withCopies + "other.chi:10:13: copy of 16 bytes\n"},
+		{"copy_inside_group", strings.Join([]string{want[0], "rand_2.chi:1:8: copy of 16 bytes", want[1], want[2]}, "\n") + "\n"},
+		{"copy_before_its_place", "rand_2.chi:10:13: copy of 16 bytes\n" + strings.Join(want, "\n") + "\n"},
+		{"copies_out_of_order", withCopies + "rand_2.chi:10:13: copy of 16 bytes\n"},
 		{"copy_zero_bytes", withCopies + "rand_2.chi:10:13: copy of 0 bytes\n"},
 		{"missing_newline", strings.TrimSuffix(withCopies, "\n")},
 	}
@@ -583,5 +501,61 @@ func TestRandomLayoutFilter(t *testing.T) {
 				t.Fatalf("expected error for %s, got nil", tc.name)
 			}
 		})
+	}
+}
+
+// TestRandomLayoutModel checks the model against the example of 12.11, with
+// a union without payloads and a second place of the same array type.
+func TestRandomLayoutModel(t *testing.T) {
+	t.Parallel()
+	const src = `struct Tile {
+    kind: u8
+    height: f32
+}
+
+union Shape {
+    Circle(f64)
+    Nothing
+}
+
+union Side {
+    Left
+    Right
+}
+
+fn main() {
+    let tiles: soa [3]Tile = zeroed()
+    let more: soa [g_len]Tile = zeroed()
+}
+`
+	u8 := genType{kind: gkPrim, prim: intPrims[4]}
+	f32 := genType{kind: gkPrim, prim: floatPrims[0]}
+	f64 := genType{kind: gkPrim, prim: floatPrims[1]}
+	m, err := newLayoutModel(src,
+		[]genStruct{{name: "Tile", fields: []genField{{"kind", u8}, {"height", f32}}}},
+		[]genUnion{
+			{name: "Shape", cases: []genCase{{name: "Circle", hasPayload: true, payload: f64}, {name: "Nothing"}}},
+			{name: "Side", cases: []genCase{{name: "Left"}, {name: "Right"}}},
+		}, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := expectedLayoutLines(m, "a.chi")
+	want := []string{
+		"a.chi:1:8: struct Tile: size 8, alignment 4, padding 3",
+		"a.chi:2:5:   field kind: offset 0, size 1",
+		"a.chi:3:5:   field height: offset 4, size 4",
+		"a.chi:6:7: union Shape: size 16, alignment 8, padding 4",
+		"a.chi:7:5:   case Circle: offset 8, size 8",
+		"a.chi:8:5:   case Nothing: no payload",
+		"a.chi:11:7: union Side: size 4, alignment 4, padding 0",
+		"a.chi:12:5:   case Left: no payload",
+		"a.chi:13:5:   case Right: no payload",
+		"a.chi:17:16: soa [3]Tile: size 16, alignment 4, padding 1",
+		"a.chi:17:16:   column kind: offset 0, size 3",
+		"a.chi:17:16:   column height: offset 4, size 12",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
