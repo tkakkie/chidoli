@@ -33,21 +33,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        build:
           - { name: clang, cc: clang, sanitize: "0" }
           - { name: gcc, cc: gcc, sanitize: "0" }
           - { name: undefined behavior, cc: clang, sanitize: "1" }
           - { name: addresses, cc: clang, sanitize: address }
-    name: checks (${{ matrix.name }})
+        # Together the two parts run every test of tests/ once.
+        part:
+          - { name: suite, filter: "-skip" }
+          - { name: random programs, filter: "-run" }
+    name: checks (${{ matrix.build.name }}, ${{ matrix.part.name }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Conformance suite and random programs
+      - name: Conformance suite or random programs
         env:
-          CC: ${{ matrix.cc }}
-          CHIDOLI_SANITIZE: ${{ matrix.sanitize }}
+          CC: ${{ matrix.build.cc }}
+          CHIDOLI_SANITIZE: ${{ matrix.build.sanitize }}
           CHIDOLI_RANDOM_SEED: ${{ github.run_number }}
           CHIDOLI_RANDOM_COUNT: ${{ github.event_name == 'push' && '200' || '1000' }}
         run: |
@@ -55,7 +59,7 @@ jobs:
           # Without these lists the suite would skip its programs and pass.
           grep -q '^v0' compiler/conformance.txt
           grep -q '^v0' interp/conformance.txt
-          go test -count=1 -timeout 9m ./tests/
+          go test -count=1 -timeout 9m ${{ matrix.part.filter }} '^TestRandomDifferential$' ./tests/
 
   # The documents and the tests of the development scripts. A pull request runs
   # those tests only when it changes scripts/.
