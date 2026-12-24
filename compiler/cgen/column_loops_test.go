@@ -1,0 +1,211 @@
+package cgen
+
+import (
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+	"text/scanner"
+)
+
+const columnPragma = "#ifdef __clang__\n#pragma clang loop vectorize(assume_safety)\n#endif\n"
+
+func generatedFunction(t *testing.T, code, name string) string {
+	t.Helper()
+	pattern := regexp.MustCompile(`(?m)^static .* chdu_` + name + `\([^\n]*\) \{\n`)
+	loc := pattern.FindStringIndex(code)
+	if loc == nil {
+		t.Fatalf("missing definition of %s", name)
+	}
+	body := code[loc[1]:]
+	var tokens scanner.Scanner
+	tokens.Init(strings.NewReader(body))
+	tokens.Mode = scanner.ScanStrings | scanner.ScanChars | scanner.ScanComments | scanner.SkipComments
+	depth := 1
+	for token := tokens.Scan(); token != scanner.EOF; token = tokens.Scan() {
+		switch token {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return body[:tokens.Position.Offset]
+			}
+		}
+	}
+	t.Fatalf("missing end of %s", name)
+	return ""
+}
+
+func TestColumnLoopWorkloadShape(t *testing.T) {
+	source, err := os.ReadFile("../../bench/runtime/workloads/particles_columns.chi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := generatedFunction(t, translateConstantData(t, string(source)), "step_columns")
+	copies := strings.Split(body, "for (int64_t chdu_i = ")
+	if len(copies) != 7 || strings.Count(body, ">= 0 &&") != 3 ||
+		strings.Count(body, "<= (int64_t)chdu_ps.len") != 3 {
+		t.Fatalf("expected three guarded pairs of loops:\n%s", body)
+	}
+	for i := range 6 {
+		first := i%2 == 0
+		copy := copies[i+1]
+		if got := strings.Count(copy, "CHD_INDEX("); (first && got != 0) || (!first && got != 2) {
+			t.Errorf("copy %d has %d index checks", i, got)
+		}
+		if got := strings.HasSuffix(copies[i], columnPragma); got != (first && i < 4) {
+			t.Errorf("copy %d has adjacent Clang pragma = %t", i, got)
+		}
+		if first && i < 4 && strings.Contains(copy, "chd_vec_update") {
+			t.Errorf("copy %d uses a function-scope vector temporary", i)
+		}
+		if got := strings.Count(copy, "chd_used += chd_cost_step_one;"); got != i/4 {
+			t.Errorf("copy %d has %d step_one charges", i, got)
+		}
+	}
+}
+
+func TestColumnLoopEligibility(t *testing.T) {
+	const header = `struct Row {
+    pos: f32
+}
+
+fn touch(x: mut f32) {}
+
+fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scalar: mut f32, borrowed: ref f32) {
+    var sum: f32 = 0.0
+`
+	for _, tc := range []struct {
+		name, body string
+		copies     int
+		pragma     bool
+	}{
+		{"independent", "ps[(i)].pos += 1.0", 2, true},
+		{"local assignment and safe conversions", "var v = f32(i)\n        v += f32(ps.len)\n        ps[i].pos = v", 2, true},
+		{"two slices", "ps[i].pos = other[i].pos", 2, false},
+		{"nested loop", "ps[i].pos = 1.0\n        if true {\n            for false {}\n        }", 1, false},
+		{"column array", "let x = a[i].pos", 1, false},
+		{"not the counter", "ps[0].pos = 1.0", 1, false},
+		{"local slice", "arena mem(32) {\n            var local: soa []Row = alloc_zeroed(mut mem, 2)\n            local[i].pos = 1.0\n        }", 1, false},
+		{"only proved checks", "ps[i].pos = 1.0", 1, false},
+		{"some proved checks", "ps[i].pos = other[i].pos", 2, false},
+		{"floating sum", "sum += ps[i].pos", 2, false},
+		{"predecessor", "ps[i].pos = ps[i - 1].pos", 2, false},
+		{"mut parameter read", "ps[i].pos += scalar", 2, false},
+		{"ref parameter read", "ps[i].pos += borrowed", 2, false},
+		{"outside struct read", "ps[i].pos = outside.pos", 2, false},
+		{"other slice length", "ps[i].pos = f32(other.len)", 2, false},
+		{"array field", "ps[i].pos = 1.0", 2, false},
+		{"call", "touch(mut ps[i].pos)", 2, false},
+		{"builtin", "ps[i].pos = sqrt(ps[i].pos)", 2, false},
+		{"break", "ps[i].pos += 1.0\n        break", 2, false},
+		{"continue", "ps[i].pos += 1.0\n        continue", 2, false},
+		{"return", "ps[i].pos += 1.0\n        return", 2, false},
+		{"conversion check", "ps[i].pos = f32(i32(i))", 2, false},
+		{"integer check that cannot fail", "ps[i].pos = f32(i + 0)", 2, false},
+		{"compound integer check", "var k = i\n        k += 0\n        ps[i].pos = f32(k)", 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, end := header, "n"
+			switch tc.name {
+			case "only proved checks", "some proved checks":
+				end = "ps.len"
+			case "outside struct read":
+				source += "    let outside = Row{pos: 1.0}\n"
+			case "array field":
+				source = strings.Replace(source, "    pos: f32\n", "    pos: f32\n    extra: [2]u8\n", 1)
+			}
+			source += "    for i in 0.." + end + " {\n        " + tc.body + "\n    }\n}\n\nfn main() {}\n"
+			body := generatedFunction(t, translateConstantData(t, source), "step")
+			if got := strings.Count(body, "for (int64_t chdu_i = "); got != tc.copies {
+				t.Errorf("got %d copies, want %d:\n%s", got, tc.copies, body)
+			}
+			if got := strings.Contains(body, columnPragma); got != tc.pragma {
+				t.Errorf("Clang pragma = %t, want %t:\n%s", got, tc.pragma, body)
+			}
+			if tc.name == "two slices" && !strings.Contains(body, "<= (int64_t)chdu_ps.len &&") {
+				t.Errorf("missing guard for ps:\n%s", body)
+			}
+			if tc.name == "two slices" && !strings.Contains(body, "<= (int64_t)chdu_other.len") {
+				t.Errorf("missing guard for other:\n%s", body)
+			}
+			if tc.name == "predecessor" && strings.Count(body, "CHD_INDEX(") != 3 {
+				t.Errorf("predecessor needs checks in both copies:\n%s", body)
+			}
+			if tc.name == "some proved checks" && (strings.Count(body, "CHD_INDEX(") != 1 ||
+				!strings.Contains(body, "CHD_INDEX(chdu_i, chdu_other.len") ||
+				!strings.Contains(body, "<= (int64_t)chdu_ps.len")) {
+				t.Errorf("expected a guard for both slices and a check for other:\n%s", body)
+			}
+		})
+	}
+}
+
+func TestColumnLoopSourceLines(t *testing.T) {
+	const source = `fn step(ps: mut soa []Vec2, n: i64) {
+    for i in 0..n {
+        ps[i].x = 9123.0
+    }
+}
+
+fn main() {}
+`
+	var headers, stores int
+	scanSourceLines(t, translateConstantData(t, source), "constants.chi", func(line int, code string, _ bool) {
+		if strings.Contains(code, "for (int64_t chdu_i = ") {
+			headers++
+			if line != 2 {
+				t.Errorf("loop header mapped to line %d, want 2", line)
+			}
+		}
+		if strings.Contains(code, "= 0x1.1d18p+13f") {
+			stores++
+			if line != 3 {
+				t.Errorf("loop store mapped to line %d, want 3", line)
+			}
+		}
+	})
+	if headers != 2 || stores != 2 {
+		t.Errorf("got %d loop headers and %d stores, want two each", headers, stores)
+	}
+}
+
+func TestColumnLoopPropagationRefusesPragma(t *testing.T) {
+	const source = `fn step(ps: mut soa []Vec2, n: i64, value: Option[f32]) -> Option[f32] {
+    for i in 0..n {
+        ps[i].x = value?
+    }
+    return value
+}
+
+fn main() {}
+`
+	body := generatedFunction(t, translateConstantData(t, source), "step")
+	if strings.Contains(body, columnPragma) || strings.Count(body, "for (int64_t chdu_i = ") != 2 {
+		t.Errorf("expected two copies without a pragma:\n%s", body)
+	}
+}
+
+func TestColumnLoopCallSlots(t *testing.T) {
+	source := `fn noop() {}
+
+fn take(x: f32) {}
+
+fn step(ps: ref soa []Vec2, n: i64) {
+` + strings.Repeat("    noop()\n", dedicatedParameterCalls-1) + `    for i in 0..n {
+        take(ps[i].x)
+    }
+    take(0.0)
+}
+
+fn main() {}
+`
+	body := generatedFunction(t, translateConstantData(t, source), "step")
+	copies := strings.Split(body, "for (int64_t chdu_i = ")
+	declaration := regexp.MustCompile(`chd_params_take chdt_[0-9a-z]+;`)
+	if len(copies) != 3 || !declaration.MatchString(copies[0]) ||
+		!declaration.MatchString(copies[1]) || !declaration.MatchString(copies[2]) {
+		t.Errorf("expected a shared slot and two loop-local slots:\n%s", body)
+	}
+}

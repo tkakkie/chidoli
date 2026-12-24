@@ -213,6 +213,7 @@ func boolNumber(b bool) int {
 type checker struct {
 	transfers
 	shortCircuit bool
+	columnLoop   *columnRange
 
 	Program
 	syntax        *ast.Program

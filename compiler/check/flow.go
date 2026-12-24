@@ -18,6 +18,7 @@ type Body struct {
 	arms         map[*ast.Block]matchArm
 	types        map[ast.Type]*checkedType
 	checks       map[lexer.Position]runtimeChecks
+	columnLoops  map[*ast.For]ColumnLoop
 	calls        []CallTarget
 	copies       map[lexer.Position]*checkedType
 	bindingCount int
