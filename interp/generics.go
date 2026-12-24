@@ -330,7 +330,7 @@ func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
 		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
 	}
 	c.typeEnv, c.curMod = savedEnv, savedMod
-	t := ComputeStructLayout(sd.Name, fields)
+	t := c.recordType(ComputeStructLayout(sd.Name, fields))
 	t.ModName = sd.Mod.Name
 	t.GenDecl = sd
 	t.instKey = key
@@ -376,7 +376,7 @@ func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
 		}
 	}
 	c.typeEnv, c.curMod = savedEnv, savedMod
-	t := NewUnionType(ud.Name, cases)
+	t := c.recordType(NewUnionType(ud.Name, cases))
 	t.ModName = ud.Mod.Name
 	t.GenDecl = ud
 	t.instKey = key
@@ -397,6 +397,23 @@ func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
 	return t
 }
 
+func (c *checker) resolveGenericSignature(fn *FnDecl, settled map[string]*Type) ([]*Type, *Type) {
+	tpSet := make(map[string]bool, len(fn.TypeParams))
+	for _, tp := range fn.TypeParams {
+		tpSet[tp] = true
+	}
+	types := make([]*Type, len(fn.Params))
+	for i, p := range fn.Params {
+		pt := c.resolveFormalType(fn, fn.Mod, fn.TypeParams, tpSet, p.Type, settled)
+		checkParamModeType(p, pt)
+		types[i] = pt
+	}
+	if fn.RetType == nil {
+		return types, nil
+	}
+	return types, c.resolveFormalType(fn, fn.Mod, fn.TypeParams, tpSet, fn.RetType, settled)
+}
+
 func (c *checker) getOrInstantiateFunc(fn *FnDecl, args []*Type) *FnDecl {
 	key := instKey(qualModName(fn.Mod.Name, fn.Name), args)
 	if inst, ok := c.fnInsts[key]; ok {
@@ -404,11 +421,12 @@ func (c *checker) getOrInstantiateFunc(fn *FnDecl, args []*Type) *FnDecl {
 	}
 	c.checkUseLimit(key, fn.TokenCount, fn.Pos)
 	env := concreteTypeEnv(fn.TypeParams, args)
+	settled := make(map[string]*Type, len(fn.TypeParams))
+	for i, tp := range fn.TypeParams {
+		settled[tp] = args[i]
+	}
 	inst := cloneFnDecl(fn)
-	savedEnv, savedMod := c.typeEnv, c.curMod
-	c.typeEnv, c.curMod = env, fn.Mod
-	inst.ParamTypes, inst.ReturnType = c.resolveSignature(inst.Params, inst.RetType)
-	c.typeEnv, c.curMod = savedEnv, savedMod
+	inst.ParamTypes, inst.ReturnType = c.resolveGenericSignature(fn, settled)
 	c.fnInsts[key] = inst
 	c.pendingFuncs = append(c.pendingFuncs, pendingFunc{fn: inst, env: env})
 	return inst
@@ -463,43 +481,147 @@ func (c *checker) classifyOpenArg(e Expr) (open bool, hasNoneOrEmpty bool) {
 	}
 }
 
-// allTypeParamsSettled reports whether every type parameter in tpSet that
-// appears in te has already been settled in settled (24.4 rule 3).
-func allTypeParamsSettled(te TypeExpr, tpSet map[string]bool, settled map[string]*Type) bool {
+type formalTypeKey struct {
+	decl any
+	te   TypeExpr
+}
+
+type formalTypeEntry struct {
+	deps   []string
+	fixed  *Type
+	byArgs map[string]*Type
+}
+
+func collectTypeParamDeps(te TypeExpr, tpSet map[string]bool, seen map[string]bool) {
 	switch t := te.(type) {
 	case *NamedTypeExpr:
 		if t.Module == "" && len(t.TypeArgs) == 0 && tpSet[t.Name] {
-			return settled[t.Name] != nil
+			seen[t.Name] = true
+			return
 		}
 		for _, a := range t.TypeArgs {
-			if !allTypeParamsSettled(a, tpSet, settled) {
-				return false
-			}
+			collectTypeParamDeps(a, tpSet, seen)
 		}
-		return true
 	case *ArrayTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *SliceTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *SoaArrayTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *SoaSliceTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *ListTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *OptionTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *ResultTypeExpr:
-		return allTypeParamsSettled(t.Ok, tpSet, settled) && allTypeParamsSettled(t.Err, tpSet, settled)
+		collectTypeParamDeps(t.Ok, tpSet, seen)
+		collectTypeParamDeps(t.Err, tpSet, seen)
 	case *PoolTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	case *MapTypeExpr:
-		return allTypeParamsSettled(t.Key, tpSet, settled) && allTypeParamsSettled(t.Val, tpSet, settled)
+		collectTypeParamDeps(t.Key, tpSet, seen)
+		collectTypeParamDeps(t.Val, tpSet, seen)
 	case *HandleTypeExpr:
-		return allTypeParamsSettled(t.Elem, tpSet, settled)
+		collectTypeParamDeps(t.Elem, tpSet, seen)
 	default:
 		panic(fmt.Sprintf("unexpected TypeExpr: %T", te))
 	}
+}
+
+func (c *checker) getFormalTypeEntry(decl any, typeParams []string, tpSet map[string]bool, te TypeExpr) *formalTypeEntry {
+	key := formalTypeKey{decl: decl, te: te}
+	if entry, ok := c.formalTypes[key]; ok {
+		return entry
+	}
+	seen := make(map[string]bool, len(typeParams))
+	collectTypeParamDeps(te, tpSet, seen)
+	var deps []string
+	if len(seen) > 0 {
+		deps = make([]string, 0, len(seen))
+		for _, tp := range typeParams {
+			if seen[tp] {
+				deps = append(deps, tp)
+			}
+		}
+	}
+	entry := &formalTypeEntry{deps: deps}
+	if c.formalTypes != nil {
+		c.formalTypes[key] = entry
+	}
+	return entry
+}
+
+func allDepsSettled(deps []string, settled map[string]*Type) bool {
+	for _, tp := range deps {
+		if settled[tp] == nil {
+			return false
+		}
+	}
+	return true
+}
+
+func formalArgsKey(deps []string, settled map[string]*Type) string {
+	if len(deps) == 1 {
+		return typeKey(settled[deps[0]])
+	}
+	var b strings.Builder
+	for i, tp := range deps {
+		if i > 0 {
+			b.WriteByte(0)
+		}
+		writeTypeKey(&b, settled[tp])
+	}
+	return b.String()
+}
+
+func (c *checker) canCacheFormalType() bool {
+	return c.deferHandleDepth == 0 &&
+		!c.draining &&
+		len(c.pendingHandles) == 0 &&
+		len(c.pendingTypeArgs) == 0 &&
+		len(c.resolvingStructs) == 0 &&
+		len(c.resolvingUnions) == 0 &&
+		len(c.resolvingInsts) == 0
+}
+
+func (c *checker) resolveFormalType(decl any, declMod *Module, typeParams []string, tpSet map[string]bool, te TypeExpr, settled map[string]*Type) *Type {
+	entry := c.getFormalTypeEntry(decl, typeParams, tpSet, te)
+	if len(entry.deps) == 0 {
+		if entry.fixed != nil {
+			return entry.fixed
+		}
+		savedEnv, savedMod := c.typeEnv, c.curMod
+		defer func() { c.typeEnv, c.curMod = savedEnv, savedMod }()
+		c.typeEnv, c.curMod = nil, declMod
+		pt := c.resolveType(te)
+		if pt != nil && c.canCacheFormalType() {
+			entry.fixed = pt
+		}
+		return pt
+	}
+	if nt, ok := te.(*NamedTypeExpr); ok && nt.Module == "" && len(nt.TypeArgs) == 0 && len(entry.deps) == 1 && entry.deps[0] == nt.Name {
+		return settled[nt.Name]
+	}
+	argKey := formalArgsKey(entry.deps, settled)
+	if pt, ok := entry.byArgs[argKey]; ok {
+		return pt
+	}
+	env := make(map[string]*typeBinding, len(entry.deps))
+	for _, tp := range entry.deps {
+		env[tp] = concreteBinding(settled[tp])
+	}
+	savedEnv, savedMod := c.typeEnv, c.curMod
+	defer func() { c.typeEnv, c.curMod = savedEnv, savedMod }()
+	c.typeEnv, c.curMod = env, declMod
+	pt := c.resolveType(te)
+	if pt != nil && c.canCacheFormalType() {
+		if entry.byArgs == nil {
+			entry.byArgs = make(map[string]*Type)
+		}
+		entry.byArgs[argKey] = pt
+	}
+	return pt
 }
 
 // unifyTypeExpr lays the parameter type te over the concrete argument type
@@ -613,7 +735,7 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 // settleTypeParams types args in the three-group order of 24.4 and returns the
 // settled concrete type arguments for typeParams. Parameter types are resolved
 // in declMod while arguments are checked in the caller's module.
-func (c *checker) settleTypeParams(declMod *Module, typeParams []string, paramTypes []TypeExpr, paramModes []ParamMode, args []Expr, callPos Pos) []*Type {
+func (c *checker) settleTypeParams(decl any, declMod *Module, typeParams []string, paramTypes []TypeExpr, paramModes []ParamMode, args []Expr, callPos Pos) []*Type {
 	callerMod := c.curMod
 	tpSet := make(map[string]bool, len(typeParams))
 	for _, tp := range typeParams {
@@ -642,16 +764,9 @@ func (c *checker) settleTypeParams(declMod *Module, typeParams []string, paramTy
 			if paramModes != nil {
 				mode = paramModes[i]
 			}
-			if allTypeParamsSettled(ptExpr, tpSet, settled) {
-				savedEnv := c.typeEnv
-				c.typeEnv = make(map[string]*typeBinding, len(settled))
-				for k, v := range settled {
-					c.typeEnv[k] = concreteBinding(v)
-				}
-				c.curMod = declMod
-				pt := c.resolveType(ptExpr)
-				c.curMod = callerMod
-				c.typeEnv = savedEnv
+			entry := c.getFormalTypeEntry(decl, typeParams, tpSet, ptExpr)
+			if allDepsSettled(entry.deps, settled) {
+				pt := c.resolveFormalType(decl, declMod, typeParams, tpSet, ptExpr, settled)
 				if mode != ModeNone && pt.Kind == TySlice {
 					c.checkSliceArg(arg, pt, mode == ModeRef)
 				} else {
@@ -677,12 +792,12 @@ func (c *checker) settleTypeParams(declMod *Module, typeParams []string, paramTy
 					case TySlice:
 						argTyp = raw
 					case TyArray, TyList, TyPoolRows, TyMapValues:
-						argTyp = NewSliceType(raw.Elem)
+						argTyp = c.recordType(NewSliceType(raw.Elem))
 					case TyMapKeys:
 						if mode == ModeMut {
 							failf("E5003: map keys cannot be mutated at %d:%d", argPos.Line, argPos.Col)
 						}
-						argTyp = NewSliceType(raw.Elem)
+						argTyp = c.recordType(NewSliceType(raw.Elem))
 					default:
 						failf("E4001: argument cannot be taken as slice at %d:%d", argPos.Line, argPos.Col)
 					}
@@ -692,7 +807,7 @@ func (c *checker) settleTypeParams(declMod *Module, typeParams []string, paramTy
 					case TySoaSlice:
 						argTyp = raw
 					case TySoaArray:
-						argTyp = NewSoaSliceType(raw.Elem)
+						argTyp = c.recordType(NewSoaSliceType(raw.Elem))
 					default:
 						failf("E4001: argument cannot be taken as column slice at %d:%d", argPos.Line, argPos.Col)
 					}
@@ -731,7 +846,7 @@ func (c *checker) checkGenericCall(fn *FnDecl, call *CallExpr) *Type {
 		paramTypes[i] = p.Type
 		paramModes[i] = p.Mode
 	}
-	typeArgs := c.settleTypeParams(fn.Mod, fn.TypeParams, paramTypes, paramModes, call.Args, call.NamePos)
+	typeArgs := c.settleTypeParams(fn, fn.Mod, fn.TypeParams, paramTypes, paramModes, call.Args, call.NamePos)
 	inst := c.getOrInstantiateFunc(fn, typeArgs)
 	for i, pt := range inst.ParamTypes {
 		if pt.IsResourceType() {
@@ -768,7 +883,7 @@ func (c *checker) checkGenericStructLit(sd *StructDecl, x *StructLitExpr, expect
 		paramTypes[i] = sd.Fields[i].Type
 		args[i] = x.Fields[i].Value
 	}
-	typeArgs := c.settleTypeParams(sd.Mod, sd.TypeParams, paramTypes, nil, args, x.Pos)
+	typeArgs := c.settleTypeParams(sd, sd.Mod, sd.TypeParams, paramTypes, nil, args, x.Pos)
 	st := c.instantiateStruct(sd, concreteBindings(typeArgs))
 	x.Typ = st
 	return st
@@ -810,7 +925,7 @@ func (c *checker) checkGenericCaseValue(ud *UnionDecl, x *CaseValueExpr, expecte
 	if cd.Payload == nil {
 		failf("E4009: cannot infer type arguments for %s.%s at %d:%d", x.Union, x.Case, x.Pos.Line, x.Pos.Col)
 	}
-	typeArgs := c.settleTypeParams(ud.Mod, ud.TypeParams, []TypeExpr{cd.Payload}, nil, x.Args, x.Pos)
+	typeArgs := c.settleTypeParams(ud, ud.Mod, ud.TypeParams, []TypeExpr{cd.Payload}, nil, x.Args, x.Pos)
 	t := c.instantiateUnion(ud, concreteBindings(typeArgs))
 	x.CaseIdx = caseIdx
 	x.Typ = t
@@ -821,21 +936,14 @@ func (c *checker) checkGenericCaseValue(ud *UnionDecl, x *CaseValueExpr, expecte
 
 func cloneFnDecl(fn *FnDecl) *FnDecl {
 	params := make([]Param, len(fn.Params))
-	for i, p := range fn.Params {
-		params[i] = Param{
-			Name: p.Name,
-			Pos:  p.Pos,
-			Mode: p.Mode,
-			Type: cloneTypeExpr(p.Type),
-		}
-	}
+	copy(params, fn.Params)
 	return &FnDecl{
 		Name:    fn.Name,
 		Pos:     fn.Pos,
 		File:    fn.File,
 		Mod:     fn.Mod,
 		Params:  params,
-		RetType: cloneTypeExpr(fn.RetType),
+		RetType: fn.RetType,
 		Body:    cloneBlock(fn.Body),
 	}
 }

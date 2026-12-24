@@ -19,8 +19,10 @@ type localVar struct {
 }
 
 type checkStats struct {
-	litVisits   uint64
-	placeVisits uint64
+	litVisits     uint64
+	placeVisits   uint64
+	typesMade     uint64
+	arrayLenEvals uint64
 }
 
 type handleFixup struct {
@@ -61,6 +63,8 @@ type checker struct {
 	structInsts  map[string]*Type
 	unionInsts   map[string]*Type
 	fnInsts      map[string]*FnDecl
+	arrayLens    map[Expr]int64
+	formalTypes  map[formalTypeKey]*formalTypeEntry
 	useTokens    int
 	pendingFuncs []pendingFunc
 	instFuncs    []*FnDecl
@@ -127,6 +131,8 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		structInsts:      make(map[string]*Type),
 		unionInsts:       make(map[string]*Type),
 		fnInsts:          make(map[string]*FnDecl),
+		arrayLens:        make(map[Expr]int64),
+		formalTypes:      make(map[formalTypeKey]*formalTypeEntry),
 	}
 	globalSlot := 0
 	for _, m := range mods {
@@ -157,7 +163,7 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 		m.resources = make(map[string]*ResourceDecl, len(mp.Resources))
 		for _, r := range mp.Resources {
 			r.Mod = m
-			r.Resolved = NewResourceType(r.Name, m.Name)
+			r.Resolved = c.recordType(NewResourceType(r.Name, m.Name))
 			m.resources[r.Name] = r
 		}
 		m.funcs = make(map[string]*FnDecl, len(mp.Funcs))
@@ -263,26 +269,35 @@ func checkWithStats(prog *Program) (cp *CheckedProgram, stats checkStats, err er
 	return &CheckedProgram{Program: prog, Main: mainFn, Globals: allGlobals, GlobalVals: c.globalVals}, c.stats, nil
 }
 
+func (c *checker) recordType(t *Type) *Type {
+	c.stats.typesMade++
+	return t
+}
+
+func checkParamModeType(p Param, pt *Type) {
+	switch p.Mode {
+	case ModeNone:
+		if pt.IsResourceType() {
+			failf("E4020: resource parameter requires a mode at %d:%d", p.Pos.Line, p.Pos.Col)
+		}
+	case ModeRef, ModeMut:
+		if pt.IsResourceType() && pt.Kind != TyResource {
+			failf("E4020: ref or mut parameter takes only a resource R at %d:%d", p.Pos.Line, p.Pos.Col)
+		}
+	case ModeMove:
+		if !pt.IsResourceType() {
+			failf("E4020: move parameter requires a resource type at %d:%d", p.Pos.Line, p.Pos.Col)
+		}
+	}
+}
+
 // resolveSignature gives the types of the parameters and of the result, which
 // is nil if there is none.
 func (c *checker) resolveSignature(params []Param, ret TypeExpr) ([]*Type, *Type) {
 	types := make([]*Type, len(params))
 	for i, p := range params {
 		pt := c.resolveType(p.Type)
-		switch p.Mode {
-		case ModeNone:
-			if pt.IsResourceType() {
-				failf("E4020: resource parameter requires a mode at %d:%d", p.Pos.Line, p.Pos.Col)
-			}
-		case ModeRef, ModeMut:
-			if pt.IsResourceType() && pt.Kind != TyResource {
-				failf("E4020: ref or mut parameter takes only a resource R at %d:%d", p.Pos.Line, p.Pos.Col)
-			}
-		case ModeMove:
-			if !pt.IsResourceType() {
-				failf("E4020: move parameter requires a resource type at %d:%d", p.Pos.Line, p.Pos.Col)
-			}
-		}
+		checkParamModeType(p, pt)
 		types[i] = pt
 	}
 	if ret == nil {
@@ -307,7 +322,7 @@ func (c *checker) resolveStruct(sd *StructDecl) *Type {
 		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
 	}
 	c.curMod, c.typeEnv = savedMod, savedEnv
-	sd.Resolved = ComputeStructLayout(sd.Name, fields)
+	sd.Resolved = c.recordType(ComputeStructLayout(sd.Name, fields))
 	sd.Resolved.ModName = sd.Mod.Name
 	delete(c.resolvingStructs, sd)
 	c.deferHandleDepth--
@@ -336,7 +351,7 @@ func (c *checker) resolveUnion(ud *UnionDecl) *Type {
 		}
 	}
 	c.curMod, c.typeEnv = savedMod, savedEnv
-	ud.Resolved = NewUnionType(ud.Name, cases)
+	ud.Resolved = c.recordType(NewUnionType(ud.Name, cases))
 	ud.Resolved.ModName = ud.Mod.Name
 	delete(c.resolvingUnions, ud)
 	c.deferHandleDepth--
@@ -352,13 +367,17 @@ func (c *checker) resolveDistinct(dd *DistinctDecl) *Type {
 		c.curMod, c.typeEnv = dd.Mod, nil
 		base := c.resolveType(dd.Base)
 		c.curMod, c.typeEnv = savedMod, savedEnv
-		dd.Resolved = NewDistinctType(dd.Name, base)
+		dd.Resolved = c.recordType(NewDistinctType(dd.Name, base))
 		dd.Resolved.ModName = dd.Mod.Name
 	}
 	return dd.Resolved
 }
 
 func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
+	if n, ok := c.arrayLens[lenExpr]; ok {
+		return n
+	}
+	c.stats.arrayLenEvals++
 	savedFn, savedScopes, savedEnv := c.curFn, c.scopes, c.typeEnv
 	c.curFn, c.scopes, c.typeEnv = nil, nil, nil
 	c.checkExpr(lenExpr, nil)
@@ -370,6 +389,9 @@ func (c *checker) resolveArrayLen(lenExpr Expr, pos Pos) int64 {
 	n := int64(v.u)
 	if n < 0 {
 		failf("negative array length %d at %d:%d", n, pos.Line, pos.Col)
+	}
+	if c.arrayLens != nil {
+		c.arrayLens[lenExpr] = n
 	}
 	return n
 }
@@ -439,51 +461,51 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if elem.IsResourceType() {
 			failf("E4020: array element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewArrayType(elem, n)
+		return c.recordType(NewArrayType(elem, n))
 	case *SliceTypeExpr:
 		elem := c.resolveType(t.Elem)
 		if elem.IsResourceType() {
 			failf("E4020: slice element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewSliceType(elem)
+		return c.recordType(NewSliceType(elem))
 	case *SoaArrayTypeExpr:
 		n := c.resolveArrayLen(t.Len, t.Pos)
 		elem := c.resolveType(t.Elem)
 		if elem.Kind != TyStruct || elem.IsPoolStruct {
 			failf("E4020: column array element type must be a value struct at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewSoaArrayType(elem, n)
+		return c.recordType(NewSoaArrayType(elem, n))
 	case *SoaSliceTypeExpr:
 		elem := c.resolveType(t.Elem)
 		if elem.Kind != TyStruct || elem.IsPoolStruct {
 			failf("E4020: column slice element type must be a value struct at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewSoaSliceType(elem)
+		return c.recordType(NewSoaSliceType(elem))
 	case *ListTypeExpr:
 		elem := c.resolveType(t.Elem)
 		if elem.IsResourceType() {
 			failf("E4020: List element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewListType(elem)
+		return c.recordType(NewListType(elem))
 	case *OptionTypeExpr:
 		elem := c.resolveType(t.Elem)
 		if elem.IsResourceType() && elem.Kind != TyResource {
 			failf("E4020: Option cannot nest a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewOptionType(elem)
+		return c.recordType(NewOptionType(elem))
 	case *ResultTypeExpr:
 		ok := c.resolveType(t.Ok)
 		err := c.resolveType(t.Err)
 		if (ok.IsResourceType() && ok.Kind != TyResource) || err.IsResourceType() {
 			failf("E4020: invalid resource type in Result at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewResultType(ok, err)
+		return c.recordType(NewResultType(ok, err))
 	case *PoolTypeExpr:
 		elem := c.resolveType(t.Elem)
 		if elem.IsResourceType() {
 			failf("E4020: Pool element cannot be a resource type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewPoolType(elem)
+		return c.recordType(NewPoolType(elem))
 	case *MapTypeExpr:
 		key := c.resolveType(t.Key)
 		if !key.IsMapKey() {
@@ -493,15 +515,15 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 		if val.IsNoCopy() {
 			failf("E4020: map value type must be a value type at %d:%d", t.Pos.Line, t.Pos.Col)
 		}
-		return NewMapType(key, val)
+		return c.recordType(NewMapType(key, val))
 	case *HandleTypeExpr:
 		if c.deferHandleDepth > 0 {
-			ht := NewHandleType(nil)
+			ht := c.recordType(NewHandleType(nil))
 			ht.elemKey = c.typeExprKey(t.Elem, c.typeEnv)
 			c.pendingHandles = append(c.pendingHandles, handleFixup{ht: ht, elem: t.Elem, env: c.typeEnv, mod: c.curMod})
 			return ht
 		}
-		return NewHandleType(c.resolveType(t.Elem))
+		return c.recordType(NewHandleType(c.resolveType(t.Elem)))
 	default:
 		panic(fmt.Sprintf("unexpected TypeExpr: %T", te))
 	}
