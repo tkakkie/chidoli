@@ -1263,7 +1263,7 @@ func TestASanCCFlags(t *testing.T) {
 			kind:   ccClang,
 			goos:   "darwin",
 			goarch: "arm64",
-			want:   join("-mno-outline", "-mllvm", "-inline-threshold=25"),
+			want:   join("-mno-outline", "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000"),
 		},
 		{
 			name:   "darwin_arm64_gcc",
@@ -1277,14 +1277,14 @@ func TestASanCCFlags(t *testing.T) {
 			kind:   ccClang,
 			goos:   "darwin",
 			goarch: "amd64",
-			want:   join("-mno-red-zone", "-mllvm", "-inline-threshold=25"),
+			want:   join("-mno-red-zone", "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000"),
 		},
 		{
 			name:   "linux_amd64_clang",
 			kind:   ccClang,
 			goos:   "linux",
 			goarch: "amd64",
-			want:   join("-mno-red-zone", "-fstack-clash-protection", "-mllvm", "-inline-threshold=25"),
+			want:   join("-mno-red-zone", "-fstack-clash-protection", "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000"),
 		},
 		{
 			name:   "linux_amd64_gcc",
@@ -1298,7 +1298,7 @@ func TestASanCCFlags(t *testing.T) {
 			kind:   ccClang,
 			goos:   "linux",
 			goarch: "arm64",
-			want:   join("-fstack-clash-protection", "-mno-outline", "-mllvm", "-inline-threshold=25"),
+			want:   join("-fstack-clash-protection", "-mno-outline", "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000"),
 		},
 		{
 			name:   "linux_arm64_gcc",
