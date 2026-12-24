@@ -14,6 +14,12 @@ import (
 const maxTypeSize = 16 << 20
 const maxTypeDepth = 1000
 
+// A pending composite already has a type even though its storage
+// dependencies have not been laid out yet.
+func (t *checkedType) layoutFailed() bool {
+	return t.size == 0 && !t.pending && !t.open && !t.layoutLimited
+}
+
 // The C representation of each view and pool has 8-byte alignment (14.3).
 const viewAlignment = 8
 const sliceSize = 16 // Also the size of str.
