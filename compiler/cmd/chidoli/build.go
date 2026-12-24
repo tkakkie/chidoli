@@ -686,13 +686,13 @@ func (signals interrupts) compileLinkInputs(cc, dir string, stderr io.Writer, ar
 	return inputs, 0, nil
 }
 
-func (signals interrupts) linkC(cc, source, exe string, stderr io.Writer, args, inputs []string) (int, error) {
+func (signals interrupts) linkC(cc, program, exe string, stderr io.Writer, args, inputs []string) (int, error) {
 	if runtime.GOOS == "darwin" {
 		args = append(args, "-Wl,-stack_size,0x14800000")
 	}
-	args = append(args, source)
+	args = append(args, program)
 	args = append(args, inputs...)
-	return signals.invokeCC(cc, filepath.Dir(source), stderr, append(args, "-o", exe, "-lm"))
+	return signals.invokeCC(cc, filepath.Dir(program), stderr, append(args, "-o", exe, "-lm"))
 }
 
 func (signals interrupts) invokeCC(cc, dir string, stderr io.Writer, args []string) (int, error) {
