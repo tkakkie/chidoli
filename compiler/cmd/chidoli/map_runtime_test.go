@@ -136,13 +136,13 @@ static unsigned probes;
 #define COUNT_EQUAL(a, b) (++probes, (a) == (b))
 #define COUNT_HANDLE(a, b) (++probes, chd_handle_equal(a, b))
 
-CHD_DEFINE_MAP(signed_map, int64_t, int64_t, int64_t, chd_map_integer_hash, COUNT_EQUAL)
-CHD_DEFINE_MAP(unsigned_map, uint64_t, int64_t, int64_t, chd_map_integer_hash, COUNT_EQUAL)
-CHD_DEFINE_MAP(handle_map, chd_handle, int64_t, int64_t, CHD_MAP_HANDLE_HASH, COUNT_HANDLE)
-CHD_DEFINE_MAP(boolean_map, bool, int64_t, int64_t, chd_map_integer_hash, COUNT_EQUAL)
+CHD_DEFINE_MAP(signed_map, int64_t, int64_t, chd_map_integer_hash, COUNT_EQUAL)
+CHD_DEFINE_MAP(unsigned_map, uint64_t, int64_t, chd_map_integer_hash, COUNT_EQUAL)
+CHD_DEFINE_MAP(handle_map, chd_handle, int64_t, CHD_MAP_HANDLE_HASH, COUNT_HANDLE)
+CHD_DEFINE_MAP(boolean_map, bool, int64_t, chd_map_integer_hash, COUNT_EQUAL)
 
 static uint32_t collision_hash(uint8_t key) { (void)key; return 7; }
-CHD_DEFINE_MAP(collision_map, uint8_t, int64_t, int64_t, collision_hash, CHD_MAP_EQUAL)
+CHD_DEFINE_MAP(collision_map, uint8_t, int64_t, collision_hash, CHD_MAP_EQUAL)
 
 static void check_zero_and_wrapped_cluster(void) {
     void *base = malloc(72);

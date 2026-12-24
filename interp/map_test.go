@@ -127,6 +127,25 @@ func TestMapAllocOrderAndExactBytes(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("huge_table_r0503", func(t *testing.T) {
+		t.Parallel()
+		// 25.4: the largest tables whose size (1<<63 bytes) fits in 64 bits.
+		// Larger ones stop at the same place.
+		for _, n := range []string{"1152921504606846975", "1152921504606846976"} {
+			src := `fn main() {
+    arena a(256) {
+        let m: Map[u8, u8] = alloc_map(mut a, ` + n + `)
+        print(m.keys.len)
+    }
+}
+`
+			_, stop := runProgramCollectWrites(t, src)
+			if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 3 || stop.Pos.Col != 30 {
+				t.Fatalf("n=%s: got stop=%+v, want R0503 at 3:30", n, stop)
+			}
+		}
+	})
 }
 
 func TestMapPutEvalOrderAndFullReplace(t *testing.T) {

@@ -5,8 +5,10 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-#define COST_MAIN ((int64_t)(2048 + 16 * MEASURED_FRAMES))
-#define COST_LOOKUP_PASS ((int64_t)512)
+/* Rule 11.3: main = 256 base + (316 + 8*MEASURED_FRAMES) locals/arena/payloads + (1697 + 8*MEASURED_FRAMES) exprs/mode-args = 2269 + 16*MEASURED_FRAMES */
+#define COST_MAIN ((int64_t)(2269 + 16 * MEASURED_FRAMES))
+/* Rule 11.3: lookup_pass = 256 base + 36 params + 8 result + 40 locals/payload + 208 exprs/mode-args = 548 */
+#define COST_LOOKUP_PASS ((int64_t)548)
 
 #define CHD_ARENA_BUDGET ((int64_t)1073741824)
 #define SLOT_FREE_BIT ((uint32_t)0x80000000u)
@@ -167,7 +169,7 @@ static HandleSlice alloc_zeroed_handles(Arena *a, int64_t n) {
     return s;
 }
 
-static __attribute__((noinline)) double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) {
+static double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) {
     double acc = 0.0;
     int64_t stale = 0;
     for (int64_t i = 0; i < order.len; i++) {
@@ -250,6 +252,17 @@ static void *bench_main(void *arg) {
         Item it = pool.rows[chk_idx(r, (int64_t)pool.len)];
         total += (double)it.val + (double)it.weight + (double)it.tag;
     }
+
+    int64_t order_digest = 0;
+    for (int64_t k = 0; k < order.len; k++) {
+        int64_t v = 0;
+        OptItem res = pool_get(&pool, order.p[chk_idx(k, order.len)]);
+        if (res.tag == 1) {
+            v = res.val.tag;
+        }
+        order_digest = chk_add_i64(chk_mul_i64(order_digest, 131), v) % 2147483647;
+    }
+    total += (double)order_digest;
 
     chd_open -= cap_bytes;
     free(buf);

@@ -325,8 +325,8 @@ type Arm struct {
 
 type Pattern struct {
 	At
-	Union   Reference // Union is zero for an unqualified case.
-	Case    lexer.Token
+	Union   Reference   // Union is zero for an unqualified case.
+	Case    lexer.Token // Zero for a qualified union name without a case.
 	Binding lexer.Token // Zero for a pattern without a payload binding.
 }
 

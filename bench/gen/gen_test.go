@@ -20,6 +20,15 @@ func TestDeterminism(t *testing.T) {
 	if !bytes.Equal(LateError(1000), LateError(1000)) {
 		t.Fatal("LateError(1000) is not deterministic")
 	}
+	a, b := Modules(1000), Modules(1000)
+	if len(a) != len(b) {
+		t.Fatalf("Modules(1000) file count %d != %d", len(a), len(b))
+	}
+	for i := range a {
+		if a[i].Name != b[i].Name || !bytes.Equal(a[i].Src, b[i].Src) {
+			t.Fatalf("Modules(1000) file %d is not deterministic", i)
+		}
+	}
 }
 
 func TestLineCountsAndLimits(t *testing.T) {
@@ -61,6 +70,45 @@ func TestLineCountsAndLimits(t *testing.T) {
 	checkCanonicalLayout(t, "AppendixC", AppendixC())
 	checkCanonicalLayout(t, "AppendixD", AppendixD())
 	checkCanonicalLayout(t, "AppendixE", AppendixE())
+	for _, f := range AppendixF() {
+		checkCanonicalLayout(t, "AppendixF/"+f.Name, f.Src)
+	}
+
+	for _, n := range []int{200, 10000} {
+		files := Modules(n)
+		st := MeasureFiles(files)
+		if st.Lines != n {
+			t.Errorf("Modules(%d): got %d non-blank lines, want %d", n, st.Lines, n)
+		}
+		for _, f := range files {
+			if err := checkSourceLimits(Measure(f.Src)); err != nil {
+				t.Errorf("Modules(%d)/%s: %v", n, f.Name, err)
+			}
+			checkCanonicalLayout(t, fmt.Sprintf("Modules(%d)/%s", n, f.Name), f.Src)
+		}
+	}
+}
+
+func TestMeasureStringTokens(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{"string with space", `print("no level")`, 4},
+		{"empty string", `print("")`, 4},
+		{"string with comment slashes", `print("a // b")`, 4},
+		{"escaped quote inside string", `print("a \"b\" c")`, 4},
+		{"escaped backslash before closing quote", "print(\"a\\\\\")\nlet x = 1\n", 8},
+		{"string with slashes followed by real comment", "let s = \"http://x\" // comment\n", 4},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Measure([]byte(tc.src)).Tokens; got != tc.want {
+				t.Fatalf("Measure(%q).Tokens = %d, want %d", tc.src, got, tc.want)
+			}
+		})
+	}
 }
 
 const (
@@ -137,6 +185,32 @@ func TestAppendixEMatchesSpec(t *testing.T) {
 	}
 	if !bytes.Equal(AppendixE(), blocks[0]) {
 		t.Fatalf("AppendixE() differs from first code block in %s", specPath)
+	}
+}
+
+// TestAppendixFMatchesSpec checks that the sample of v0.0.6 and its C file are
+// the four code blocks of Appendix F (level.chi, pools.chi, main.chi, level.c).
+func TestAppendixFMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.0.6", "appendix-f-level-sample.md")
+	blocks := fencedBlocks(t, specPath)
+	if len(blocks) != 4 {
+		t.Fatalf("%s: %d code blocks, want 4", specPath, len(blocks))
+	}
+	files := AppendixF()
+	if len(files) != 3 {
+		t.Fatalf("AppendixF() returned %d files, want 3", len(files))
+	}
+	byName := map[string][]byte{}
+	for _, f := range files {
+		byName[f.Name] = f.Src
+	}
+	for i, name := range []string{"level.chi", "pools.chi", "main.chi"} {
+		if !bytes.Equal(byName[name], blocks[i]) {
+			t.Fatalf("AppendixF() %s differs from code block %d in %s", name, i, specPath)
+		}
+	}
+	if !bytes.Equal(AppendixFLink(), blocks[3]) {
+		t.Fatalf("AppendixFLink() differs from fourth code block in %s", specPath)
 	}
 }
 
@@ -228,8 +302,8 @@ func checkCanonicalLayout(t *testing.T, name string, src []byte) {
 		if depth == 0 {
 			kind := topDeclKind(trimmed)
 			if prevTopKind != "" {
-				if prevTopKind == "let" && kind == "let" {
-					// Zero or one blank line allowed between consecutive global lets.
+				if (prevTopKind == "let" && kind == "let") || (prevTopKind == "import" && kind == "import") {
+					// Zero or one blank line allowed between consecutive global lets or imports (16.2).
 				} else if prevTopKind == "comment" {
 					// Top-level comments attach directly to the following line.
 				} else if blankRun != 1 {
@@ -256,11 +330,13 @@ func checkCanonicalLayout(t *testing.T, name string, src []byte) {
 
 func topDeclKind(trimmed string) string {
 	switch {
-	case strings.HasPrefix(trimmed, "fn "):
+	case strings.HasPrefix(trimmed, "import "):
+		return "import"
+	case strings.HasPrefix(trimmed, "fn "), strings.HasPrefix(trimmed, "pub fn "):
 		return "fn"
-	case strings.HasPrefix(trimmed, "struct "):
+	case strings.HasPrefix(trimmed, "struct "), strings.HasPrefix(trimmed, "pub struct "):
 		return "struct"
-	case strings.HasPrefix(trimmed, "let "):
+	case strings.HasPrefix(trimmed, "let "), strings.HasPrefix(trimmed, "pub let "):
 		return "let"
 	case strings.HasPrefix(trimmed, "//"):
 		return "comment"
@@ -433,25 +509,102 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		}
 	})
 
-	for _, tc := range []struct {
-		n      int
-		needle string
-	}{
-		{4, "var total: i64 = true"},
-		{1000, "let bad_val: i32 = true"},
-		{10000, "let bad_val: i32 = true"},
-	} {
-		t.Run(fmt.Sprintf("late_error_%d", tc.n), func(t *testing.T) {
-			src := LateError(tc.n)
-			wantLine := findLine(src, tc.needle)
-			if wantLine == 0 {
-				t.Fatalf("could not locate injected error line %q", tc.needle)
+	t.Run("appendix_f", func(t *testing.T) {
+		appFDir := filepath.Join(tmp, "appf")
+		if err := os.MkdirAll(appFDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range AppendixF() {
+			p := filepath.Join(appFDir, f.Name)
+			if err := os.WriteFile(p, f.Src, 0o644); err != nil {
+				t.Fatal(err)
 			}
-			name := fmt.Sprintf("late_%d.chi", tc.n)
+			cmd := exec.Command(bin, "fmt", "--check", f.Name)
+			cmd.Dir = appFDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", f.Name, err, out)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(appFDir, "level.c"), AppendixFLink(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(appFDir, "appendix_f")
+		cmd := exec.Command(bin, "build", "main.chi", "-o", exePath, "--link", "level.c")
+		cmd.Dir = appFDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build Appendix F failed: %v\n%s", err, out)
+		}
+		// Without level.txt, Appendix F prints "no level".
+		runNoFile := exec.Command(exePath)
+		runNoFile.Dir = appFDir
+		out, err := runNoFile.CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_f (no level.txt) failed: %v\n%s", err, out)
+		}
+		if string(out) != "no level\n" {
+			t.Fatalf("appendix_f (no level.txt) printed %q, want %q", out, "no level\n")
+		}
+		// With level.txt containing "E.C.E\n", Appendix F prints 1, 0, 4, 2.
+		if err := os.WriteFile(filepath.Join(appFDir, "level.txt"), []byte("E.C.E\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runWithFile := exec.Command(exePath)
+		runWithFile.Dir = appFDir
+		out, err = runWithFile.CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_f (with level.txt) failed: %v\n%s", err, out)
+		}
+		if want := "1\n0\n4\n2\n"; string(out) != want {
+			t.Fatalf("appendix_f (with level.txt) printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("modules_10k", func(t *testing.T) {
+		modDir := filepath.Join(tmp, "mod10k")
+		if err := os.MkdirAll(modDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		files := Modules(10000)
+		for _, f := range files {
+			if err := os.WriteFile(filepath.Join(modDir, f.Name), f.Src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(bin, "fmt", "--check", f.Name)
+			cmd.Dir = modDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", f.Name, err, out)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(modDir, "vault.c"), ModulesLink(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(modDir, "mod10k")
+		cmd := exec.Command(bin, "build", files[0].Name, "-o", exePath, "--link", "vault.c")
+		cmd.Dir = modDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build Modules(10000) failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running mod10k failed: %v\n%s", err, out)
+		}
+		if len(bytes.TrimSpace(out)) == 0 {
+			t.Fatal("running mod10k produced empty stdout")
+		}
+	})
+
+	for _, n := range []int{4, 1000, 10000} {
+		t.Run(fmt.Sprintf("late_error_%d", n), func(t *testing.T) {
+			src := LateError(n)
+			wantLine := LateErrorLine(src)
+			if wantLine == 0 {
+				t.Fatalf("LateErrorLine returned 0 for LateError(%d)", n)
+			}
+			name := fmt.Sprintf("late_%d.chi", n)
 			if err := os.WriteFile(filepath.Join(tmp, name), src, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			exePath := filepath.Join(tmp, fmt.Sprintf("late_%d", tc.n))
+			exePath := filepath.Join(tmp, fmt.Sprintf("late_%d", n))
 			cmd := exec.Command(bin, "build", name, "-o", exePath)
 			cmd.Dir = tmp
 			out, err := cmd.CombinedOutput()
@@ -468,13 +621,4 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			}
 		})
 	}
-}
-
-func findLine(src []byte, needle string) int {
-	for i, line := range strings.Split(string(src), "\n") {
-		if strings.Contains(line, needle) {
-			return i + 1
-		}
-	}
-	return 0
 }

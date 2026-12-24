@@ -216,12 +216,12 @@ func (g *generator) emitABIType(t check.Type) {
 }
 
 func (g *generator) prepareABI() {
-	if len(g.program.Externals()) == 0 {
-		return
-	}
 	g.abi = newCABI(g.tree, &g.program)
 	g.resources.WriteString(strings.TrimPrefix(cFeatureMacros, "\n"))
-	g.resources.WriteString("#include <stdbool.h>\n#include <stdint.h>\n#define chd_stringify_raw(x) #x\n#define chd_stringify(x) chd_stringify_raw(x)\n")
+	g.resources.WriteString("#include <stdbool.h>\n#include <stdint.h>\n")
+	if len(g.program.Externals()) != 0 && !g.Replay {
+		g.resources.WriteString("#define chd_stringify_raw(x) #x\n#define chd_stringify(x) chd_stringify_raw(x)\n")
+	}
 	for width := 2; width <= 4; width++ {
 		t := check.VectorType(width)
 		g.abi.collect(t, g.emitABIType)
@@ -236,12 +236,8 @@ func arrayStorage(t check.Type) bool {
 	return t.Kind() == check.ArrayKind && !t.Columns() && t.Length() > 0
 }
 
-func (g *generator) nativeArray(t check.Type) bool {
-	return g.abi.seen != nil && arrayStorage(t)
-}
-
 func (g *generator) arrayWrapper(t check.Type) string {
-	if g.nativeArray(t) {
+	if arrayStorage(t) {
 		return g.cType(t)
 	}
 	return ""
@@ -249,37 +245,9 @@ func (g *generator) arrayWrapper(t check.Type) string {
 
 // elementType names the storage type of a field or a sequence element.
 func (g *generator) elementType(t check.Type) string {
-	if g.abi.seen != nil {
-		return g.arrayStorageType(t)
-	}
-	return g.typeNames[t]
-}
-
-// arrayStorageType names the C array form of 14.16. emitType writes it only
-// if nativeArray or mapArrayStorage holds for the array.
-func (g *generator) arrayStorageType(t check.Type) string {
 	name := g.typeNames[t]
 	if arrayStorage(t) {
 		return name + "_data"
 	}
 	return name
-}
-
-// External programs use builtins before the runtime's system headers.
-func (g *generator) systemName(name string) string {
-	if g.abi.seen == nil {
-		return name
-	}
-	switch name {
-	case "NULL":
-		return "0"
-	case "NAN":
-		return "__builtin_nanf(\"\")"
-	case "INFINITY":
-		return "__builtin_inff()"
-	case "size_t":
-		return "uint64_t"
-	default:
-		return "__builtin_" + name
-	}
 }

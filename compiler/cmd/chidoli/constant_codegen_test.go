@@ -239,7 +239,7 @@ fn main() {
 		}
 	}
 	for _, name := range []string{"many_singles", "many_doubles", "many_limits", "many_cases", "many_grids"} {
-		if !strings.Contains(generated, "(&chdu_"+name+");") {
+		if !strings.Contains(generated, "(&chdu_"+name+".e);") {
 			t.Errorf("%s has no startup initializer", name)
 		}
 	}

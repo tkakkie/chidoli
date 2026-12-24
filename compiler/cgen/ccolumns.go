@@ -20,8 +20,8 @@ func (g *generator) emitColumnArrayType(t check.Type, name string) {
 		}
 		fmt.Fprintf(&g.types, "} %s;\n", name)
 		for field, offset := range g.program.ColumnOffsets(t) {
-			fmt.Fprintf(&g.types, "_Static_assert(%s(%s, %s) == %d, \"column offset\");\n",
-				g.systemName("offsetof"), name, user(field), offset)
+			fmt.Fprintf(&g.types, "_Static_assert(__builtin_offsetof(%s, %s) == %d, \"column offset\");\n",
+				name, user(field), offset)
 		}
 	}
 }
@@ -143,7 +143,7 @@ func (g *generator) fillColumns(at lexer.Position, t check.Type, base, value str
 
 func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, args []string) string {
 	a, n := args[0], args[1]
-	r := g.viewHeader(at, t, g.systemName("NULL"), n)
+	r := g.viewHeader(at, t, "0", n)
 	g.guard(n+" < 0", "R0501", at, "negative allocation count")
 	g.emit(at, "if (%s != 0) {", n)
 	start := g.temp()
@@ -156,7 +156,7 @@ func (g *generator) allocateColumns(at lexer.Position, t check.Type, zero bool, 
 	g.guard(fmt.Sprintf("%s > %s->cap - %s", bytes, a, start), "R0503", at, "allocation exceeds arena capacity")
 	g.emit(at, "%s.p = %s->base + %s; %s->used = %s + %s;", r, a, start, a, start, bytes)
 	if zero {
-		g.emit(at, "%s(%s.p, 0, (%s)%s);", g.systemName("memset"), r, g.systemName("size_t"), bytes)
+		g.emit(at, "__builtin_memset(%s.p, 0, (uint64_t)%s);", r, bytes)
 	} else {
 		g.fillColumns(at, t, r, args[2])
 	}
@@ -261,12 +261,11 @@ func (g *generator) emitColumnTable(t check.Type, table string) {
 	for i := range g.program.FieldCount(t.Elem()) {
 		field, ft := g.program.Field(t.Elem(), i)
 		c := g.cType(ft)
-		offsetof := g.systemName("offsetof")
-		layout := fmt.Sprintf("%s(%s, %s)", offsetof, sequence, user(field))
+		layout := fmt.Sprintf("__builtin_offsetof(%s, %s)", sequence, user(field))
 		if slice {
 			layout = "_Alignof(" + c + ")"
 		}
-		fmt.Fprintf(g.code, "{ sizeof(%s), %s(%s, %s), %s },\n", c, offsetof, row, g.fieldName(t.Elem(), field), layout)
+		fmt.Fprintf(g.code, "{ sizeof(%s), __builtin_offsetof(%s, %s), %s },\n", c, row, g.fieldName(t.Elem(), field), layout)
 	}
 	fmt.Fprintln(g.code, "};")
 }
@@ -327,14 +326,13 @@ func (g *generator) emitColumnHelper(h columnHelper, symbol, table string) {
 	}
 	member := valueBytes + " + " + table + "[f].row"
 	element := base + " + " + offset + " + i * size"
-	memcpy, sizeType := g.systemName("memcpy"), g.systemName("size_t")
 	switch h.op {
 	case columnRead:
-		fmt.Fprintf(g.code, "%s(%s, %s, (%s)size);\n", memcpy, member, element, sizeType)
+		fmt.Fprintf(g.code, "__builtin_memcpy(%s, %s, (uint64_t)size);\n", member, element)
 	case columnWrite:
-		fmt.Fprintf(g.code, "%s(%s, %s, (%s)size);\n", memcpy, element, member, sizeType)
+		fmt.Fprintf(g.code, "__builtin_memcpy(%s, %s, (uint64_t)size);\n", element, member)
 	case columnFill:
-		fmt.Fprintf(g.code, "for (int64_t i = 0; i < %s; ++i)\n%s(%s, %s, (%s)size);\n", length, memcpy, element, member, sizeType)
+		fmt.Fprintf(g.code, "for (int64_t i = 0; i < %s; ++i)\n__builtin_memcpy(%s, %s, (uint64_t)size);\n", length, element, member)
 	default:
 		panic("unexpected column operation")
 	}
