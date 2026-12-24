@@ -64,6 +64,8 @@ func TestRuntimeClockInline(t *testing.T) {
 	t.Error("chd_clock_ns must be declared static inline")
 }
 
+// This compares the filters of lines with the expressions alone.
+// TestStackRuntimeSymbols asks the C compiler which names there are.
 func TestRuntimeSymbols(t *testing.T) {
 	checkSymbols := func(t *testing.T, part string, required ...string) {
 		t.Helper()

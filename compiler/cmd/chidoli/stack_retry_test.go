@@ -508,12 +508,13 @@ fn main() {
 case "$TMPDIR" in */retry) echo "unexpected retry"; exit 1 ;; esac
 exec "$REAL_CC" "$@"
 `, 0700))
-	exe, path := buildProgram(t, source, "--emit-c", c, "--no-cache")
+	_, path := buildProgram(t, source, "--emit-c", c, "--no-cache")
 	signals := interrupts(nil)
 	family, _, err := signals.cCompilerFamily(cc, dir, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Without the lower limit of 14.9, so that Clang inlines an edge here.
 	args := cCompilerFlags(false, family, runtime.GOARCH)
 	noinline := filepath.Join(dir, "second.c")
 	var discarded bytes.Buffer
@@ -554,15 +555,12 @@ exec "$REAL_CC" "$@"
 			if bothCalls := calls("hop", "descend") && calls("descend", "hop"); bothCalls == tc.inlined {
 				t.Fatalf("expected both recursive edges to have calls = %t", !tc.inlined)
 			}
-			image := exe
-			if !tc.inlined {
-				image = filepath.Join(dir, "noinline")
-				var stderr bytes.Buffer
-				if _, err := signals.linkC(cc, tc.file, image, &stderr, args, nil); err != nil {
-					t.Fatalf("compile: %v: %s", err, &stderr)
-				}
-			}
+			image := filepath.Join(dir, tc.name)
 			var stderr bytes.Buffer
+			if _, err := signals.linkC(cc, tc.file, image, &stderr, args, nil); err != nil {
+				t.Fatalf("compile: %v: %s", err, &stderr)
+			}
+			stderr.Reset()
 			cmd := exec.Command(image)
 			cmd.Stderr = &stderr
 			out, err := cmd.Output()
