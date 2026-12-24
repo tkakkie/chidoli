@@ -1,0 +1,17 @@
+// rule: 23.1, 23.5, 23.8
+// expect: run
+// stdout:
+// 17
+// 5
+// 9
+// end
+import score
+
+pub let bonus = 5
+
+pub fn main() {
+    print(score.total(3, 4))
+    print(bonus)
+    let r = score.Row{main: 9}
+    print(r.main)
+}

@@ -1,0 +1,8 @@
+// rule: 23.11, 23.2
+// expect: compile-error E3008 line 3 column 8
+import lost
+
+fn main() {
+    let n: i32 = lost.count(1, true)
+    print(n)
+}

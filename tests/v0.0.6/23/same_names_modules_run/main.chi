@@ -1,0 +1,31 @@
+// rule: 23.4, 23.5, 23.9, 23.15
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 10
+// 20
+// 30
+// end
+import a
+import b
+
+let val = 1
+
+struct Item {
+    n: i64
+}
+
+fn make() -> Item {
+    return Item{n: 10}
+}
+
+fn main() {
+    print(val)
+    print(a.val)
+    print(b.val)
+    print(make().n)
+    print(a.make().n)
+    print(b.make().n)
+}

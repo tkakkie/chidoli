@@ -1,0 +1,8 @@
+// rule: 23.12, 23.15, 24.9, 11.2
+// expect: stop R0201 util.chi line 2 column 18
+import util
+
+fn main() {
+    let xs: [2]i64 = [4, 5]
+    print(util.at(xs, 3))
+}

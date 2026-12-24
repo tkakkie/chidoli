@@ -1,0 +1,10 @@
+// rule: 25.2
+// expect: compile-error E5003 line 8 column 18
+fn fill(xs: mut []u8) {}
+
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        fill(mut m.keys)
+    }
+}

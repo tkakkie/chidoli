@@ -1,0 +1,11 @@
+// rule: 23.4, 23.12, 4.6, 7.10
+// expect: compile-error E3005 line 7 column 11
+import a
+
+fn main() {
+    match a.Shape.Empty {
+        a.Box.Empty(x) {
+            let y = x + 1
+        }
+    }
+}

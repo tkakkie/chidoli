@@ -1,0 +1,18 @@
+// rule: 26.5
+// expect: compile-error E5013 line 13 column 14
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn show(file: ref File) {}
+
+fn work(c: bool, file: move File) {
+    // E5013 makes file unknown, so the if does not report an earlier E5015.
+    if c {
+        close_file(move file)
+        show(file)
+    }
+    close_file(move file)
+}
+
+fn main() {}

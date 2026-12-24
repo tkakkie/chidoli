@@ -1,0 +1,16 @@
+// rule: 26.4, 8.7
+// expect: compile-error E5009 line 13 column 14
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn take_two(a: move File, b: move File) {
+    close_file(move a)
+    close_file(move b)
+}
+
+fn work(file: move File) {
+    take_two(move file, move file)
+}
+
+fn main() {}

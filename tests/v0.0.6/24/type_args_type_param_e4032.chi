@@ -1,0 +1,7 @@
+// rule: 24.2
+// expect: compile-error E4032 line 4 column 10
+struct Box[T] {
+    val: T[i32]
+}
+
+fn main() {}

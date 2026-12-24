@@ -1,0 +1,6 @@
+// rule: 25.3
+// expect: compile-error E4001 line 5 column 15
+fn main() {
+    var n: i64 = 0
+    clear(mut n)
+}

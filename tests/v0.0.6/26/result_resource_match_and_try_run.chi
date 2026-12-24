@@ -1,0 +1,62 @@
+// rule: 26.3, 7.10, 7.11
+// expect: run
+// stdout:
+// match err
+// try err
+// end
+union LoadError {
+    NotFound
+    Busy
+}
+
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn open_err() -> Result[Block, LoadError] {
+    return Err(LoadError.NotFound)
+}
+
+fn use_try() -> Result[i64, LoadError] {
+    let block = open_err()?
+    drop_block(move block)
+    return Ok(1)
+}
+
+fn main() {
+    match open_err() {
+        Ok(block) {
+            drop_block(move block)
+            print("match ok")
+        }
+        Err(err) {
+            match err {
+                LoadError.NotFound {
+                    print("match err")
+                }
+                LoadError.Busy {
+                    print("match busy")
+                }
+            }
+        }
+    }
+
+    match use_try() {
+        Ok(n) {
+            print(n)
+        }
+        Err(err) {
+            match err {
+                LoadError.NotFound {
+                    print("try err")
+                }
+                LoadError.Busy {
+                    print("try busy")
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,8 @@
+// rule: 23.12, 24.2
+// expect: compile-error E4032 line 6 column 17
+import util
+
+fn main() {
+    let h: util.Holder[i64, i64] = zeroed()
+    print(h.val)
+}
