@@ -1773,6 +1773,65 @@ fn main() {
 	})
 }
 
+// TestPostfixWalksKeepContext checks two things that the loops over chains
+// must keep: parentheses alone pass the expected type on (5.14, 6.16), and an
+// index in a generic body is copied for each use (24.5).
+func TestPostfixWalksKeepContext(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, src, want string }{
+		{"parentheses_keep_expected_type", `fn main() {
+    let a: u8 = (200)
+    let b: Option[u8] = (None)
+    let c: f32 = ((1.5))
+    let d: u64 = (18446744073709551615)
+    print(a)
+    print(c)
+    print(d)
+    match b {
+        Some(x) {
+            print(x)
+        }
+        None {
+            print(0)
+        }
+    }
+}
+`, "200\n1.5\n18446744073709551615\n0\n"},
+		{"index_of_generic_body_per_use", `struct Pair[T] {
+    first: T
+    second: i64
+}
+
+fn second[T](p: Pair[T]) -> i64 {
+    return p.second
+}
+
+fn at[T](xs: ref [3]i64, v: T) -> i64 {
+    return xs[second(Pair{first: copy(v), second: 1})] + make(copy(v))[second(Pair{first: copy(v), second: 2})]
+}
+
+fn make[T](v: T) -> [3]i64 {
+    return [10, 20, 30]
+}
+
+fn main() {
+    let xs = [1, 2, 3]
+    print(at(xs, true))
+    print(at(xs, 5))
+    print(at(xs, [1, 2, 3, 4]))
+}
+`, "32\n32\n32\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, stop, _ := runCollect(t, tc.src)
+			if stop != nil || out != tc.want {
+				t.Errorf("got output %q and stop %+v, want %q and no stop", out, stop, tc.want)
+			}
+		})
+	}
+}
+
 func TestLongChainsLinearVisits(t *testing.T) {
 	t.Parallel()
 
