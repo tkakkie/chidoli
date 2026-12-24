@@ -1287,7 +1287,7 @@ func cFileLineBase(src, fileName string) int {
 func cListedStops(body string) []string {
 	var stops []string
 	for _, form := range []string{
-		`()\bCHD_INDEX\s*\([^;{}]*,\s*(\d+)\s*,\s*(\d+)\s*\)`,
+		`()\bCHD_INDEX\s*\([^;{}]*?,\s*(\d+)\s*,\s*(\d+)\s*\)`,
 		`"(R010[1-4]|R0201)"\s*,\s*(\d+)\s*,\s*(\d+)`,
 	} {
 		for _, m := range regexp.MustCompile(form).FindAllStringSubmatch(body, -1) {
