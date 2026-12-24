@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -85,16 +84,26 @@ int main(int argc, char **argv) {
         test_lazy();
     } else if (strcmp(mode, "retire") == 0 || strcmp(mode, "reuse") == 0) {
         test_slots(&arena, strcmp(mode, "retire") == 0);
+    } else if (strcmp(mode, "exact") == 0) {
+        arena.used = 1;
+        arena.cap = 25;
+        test_pool p = test_pool_alloc(&arena, 1, 7, 3);
+        if ((uint8_t *)p.slots != arena.base + 8 || p.rows != arena.base + 24 || arena.used != 25)
+            abort();
     } else {
         chd_pools_made = UINT32_MAX - 1;
+        arena.used = 1;
         test_pool last = test_pool_alloc(&arena, 0, 1, 1);
-        if (last.id != UINT32_MAX) abort();
+        if (last.id != UINT32_MAX || (uint8_t *)last.slots != arena.base + 8 ||
+            last.rows != arena.base + 8 || arena.used != 8) abort();
         if (strcmp(mode, "negative") == 0)
             test_pool_alloc(&arena, -1, 7, 3);
         else if (strcmp(mode, "slots") == 0)
             test_pool_alloc(&arena, 6, 7, 3);
         else if (strcmp(mode, "rows") == 0) {
-            arena.cap = 16;
+            // The slots end at byte 20 and the aligned row needs byte 24.
+            arena.used = 1;
+            arena.cap = 24;
             test_pool_alloc(&arena, 1, 7, 3);
         } else if (strcmp(mode, "id") == 0)
             test_pool_alloc(&arena, 1, 7, 3);
@@ -111,9 +120,12 @@ int main(int argc, char **argv) {
 	if _, err := interrupts(nil).compileC(compilerName(), cFile, exe, true, &stderr); err != nil {
 		t.Fatalf("pool runtime build: %v\n%s", err, &stderr)
 	}
-	for _, tc := range []struct{ mode, stop string }{
-		{"lazy", ""}, {"retire", ""}, {"reuse", ""},
-		{"negative", "R0501"}, {"slots", "R0503"}, {"rows", "R0503"}, {"id", "R0507"},
+	for _, tc := range []struct{ mode, stop, message string }{
+		{"lazy", "", ""}, {"retire", "", ""}, {"reuse", "", ""}, {"exact", "", ""},
+		{"negative", "R0501", "negative allocation count"},
+		{"slots", "R0503", "allocation exceeds arena capacity"},
+		{"rows", "R0503", "allocation exceeds arena capacity"},
+		{"id", "R0507", "no pool id left"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			out, err := exec.Command(exe, tc.mode).CombinedOutput()
@@ -124,8 +136,8 @@ int main(int argc, char **argv) {
 				return
 			}
 			checkExit(t, err, 101)
-			if want := "stop[" + tc.stop + "] " + path + ":7:3: "; !strings.HasPrefix(string(out), want) {
-				t.Fatalf("output = %q, want prefix %q", out, want)
+			if want := "stop[" + tc.stop + "] " + path + ":7:3: " + tc.message + "\n"; string(out) != want {
+				t.Fatalf("output = %q, want %q", out, want)
 			}
 		})
 	}

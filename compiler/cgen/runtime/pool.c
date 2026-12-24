@@ -13,20 +13,16 @@ static uint32_t chd_pools_made;
 
 static void *chd_pool_alloc(chd_arena *arena, int64_t n, int64_t size,
                             chd_slot **slots, uint32_t *id, int line, int column) {
-    if (n < 0)
-        chd_stop("R0501", line, column, "negative allocation count");
-    int64_t s = (arena->used + 7) & ~INT64_C(7);
-    if (s > arena->cap || n > (arena->cap - s) / 12)
-        chd_stop("R0503", line, column, "allocation exceeds arena capacity");
-    int64_t r = (s + n * 12 + 7) & ~INT64_C(7);
-    if (r > arena->cap || n > (arena->cap - r) / size)
-        chd_stop("R0503", line, column, "allocation exceeds arena capacity");
+    // Commit the arena offset only after both ranges fit and an ID is available.
+    chd_arena next = *arena;
+    chd_slot *slot_start = chd_reserve(&next, n, sizeof(chd_slot), 8, line, column).p;
+    void *rows = chd_reserve(&next, n, size, 8, line, column).p;
     if (chd_pools_made == UINT32_MAX)
         chd_stop("R0507", line, column, "no pool id left");
-    arena->used = r + n * size;
+    arena->used = next.used;
     *id = ++chd_pools_made;
-    *slots = (chd_slot *)(arena->base + s);
-    return arena->base + r;
+    *slots = slot_start;
+    return rows;
 }
 
 static inline uint32_t chd_pool_take(chd_slot *slots, uint32_t cap, uint32_t *free_slot,
