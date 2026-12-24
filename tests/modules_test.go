@@ -924,6 +924,9 @@ func TestMultiModuleHelperProcess(t *testing.T) {
 		}
 		end(2, "", fmt.Sprintf("unexpected run args %v\n", args))
 	case "fake-cc":
+		if len(args) == 2 && args[1] == "--version" {
+			end(0, "clang version 18.1.0\n", "")
+		}
 		var outPath, cPath string
 		for i := 1; i < len(args); i++ {
 			if args[i] == "-o" && i+1 < len(args) {

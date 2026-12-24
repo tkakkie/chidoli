@@ -1095,6 +1095,103 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 	return r.runExternReplays(workDir, relPath, modules, hdr)
 }
 
+type ccKind int
+
+const (
+	ccUnknown ccKind = iota
+	ccClang
+	ccGCC
+)
+
+func (k ccKind) String() string {
+	switch k {
+	case ccClang:
+		return "clang"
+	case ccGCC:
+		return "gcc"
+	default:
+		return "unknown"
+	}
+}
+
+// asanCCFlags returns the C compiler flags of rules 14.7 and 14.9 for the
+// AddressSanitizer build of the conformance runner.
+func asanCCFlags(kind ccKind, goos, goarch string) ([]string, error) {
+	flags := []string{
+		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage",
+		"-fsanitize=address",
+	}
+	if goarch == "amd64" {
+		flags = append(flags, "-mno-red-zone")
+	}
+	if goos == "linux" {
+		flags = append(flags, "-fstack-clash-protection")
+	}
+	switch kind {
+	case ccClang:
+		if goarch == "arm64" {
+			flags = append(flags, "-mno-outline")
+		}
+		flags = append(flags, "-mllvm", "-inline-threshold=25")
+	case ccGCC:
+		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf")
+	default:
+		return nil, fmt.Errorf("unknown C compiler kind %q for AddressSanitizer flags (14.9)", kind)
+	}
+	return flags, nil
+}
+
+// parseCCKind recognizes Clang or GCC from the first lines of `<cc> --version`.
+func parseCCKind(versionText string) ccKind {
+	lines := strings.Split(versionText, "\n")
+	if len(lines) > 8 {
+		lines = lines[:8]
+	}
+	for _, line := range lines {
+		if strings.Contains(strings.ToLower(line), "clang") {
+			return ccClang
+		}
+	}
+	for _, line := range lines {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "free software foundation") || strings.Contains(lower, "gcc") {
+			return ccGCC
+		}
+	}
+	return ccUnknown
+}
+
+type ccKindEntry struct {
+	mu   sync.Mutex
+	kind ccKind
+}
+
+// ccKindCache maps the C compiler as the runner names it to its kind. All
+// runners of a process find the same program under one name.
+var ccKindCache sync.Map
+
+// detectCCKind asks the C compiler for its version until it is recognized
+// once. A failure is not kept, so it stays with the test that met it.
+func (r testRunner) detectCCKind(workDir, cc string) (ccKind, error) {
+	v, _ := ccKindCache.LoadOrStore(cc, &ccKindEntry{})
+	entry := v.(*ccKindEntry)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.kind != ccUnknown {
+		return entry.kind, nil
+	}
+	res := r.execCmd(workDir, cc, "--version")
+	if err := r.checkExecOK(res, 0, "cc-version", nil); err != nil {
+		return ccUnknown, fmt.Errorf("detecting C compiler %q: %w", cc, err)
+	}
+	entry.kind = parseCCKind(res.stdout)
+	if entry.kind == ccUnknown {
+		return ccUnknown, fmt.Errorf("unknown C compiler %q: unrecognized --version output: %q", cc, firstLines(res.stdout, 4))
+	}
+	return entry.kind, nil
+}
+
 func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 	stem := strings.TrimSuffix(baseName, ".chi")
 	exeName := stem
@@ -1114,22 +1211,19 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 		if cc == "" {
 			cc = "clang"
 		}
+		kind, err := r.detectCCKind(workDir, cc)
+		if err != nil {
+			return "", err
+		}
+		ccFlags, err := asanCCFlags(kind, runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			return "", err
+		}
 		asanExe := stem + ".asan"
 		if runtime.GOOS == "windows" {
 			asanExe += ".exe"
 		}
-		ccArgs := []string{
-			"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
-			"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage",
-			"-fsanitize=address",
-		}
-		if runtime.GOARCH == "amd64" {
-			ccArgs = append(ccArgs, "-mno-red-zone")
-		}
-		if runtime.GOOS == "linux" {
-			ccArgs = append(ccArgs, "-fstack-clash-protection")
-		}
-		ccArgs = append(ccArgs, cFile, "-o", asanExe, "-pthread", "-lm")
+		ccArgs := append(ccFlags, cFile, "-o", asanExe, "-pthread", "-lm")
 		ccRes := r.execCmd(workDir, cc, ccArgs...)
 		if err := r.checkBuildOK(ccRes, "asan-compile", baseName); err != nil {
 			return "", err
