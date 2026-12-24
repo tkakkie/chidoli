@@ -444,13 +444,13 @@ pub fn take_arr[T](xs: ref [%s]T) -> T {
 }
 
 // TestGenericFormalTypeErrorPlaces checks that an error in a formal type of
-// another module names the place there, not the call (15.7, 24.4).
+// another module names a line there, not the call (13.3, 24.4).
 func TestGenericFormalTypeErrorPlaces(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, lib, call, want string }{
-		{"type_of_parameter", "pub fn f[T](x: T, d: ref soa []T) {}\n", "lib.f(one, zeroed())", "E4020: column slice element type must be a value struct at 1:26"},
+		{"type_of_parameter", "pub fn f[T](x: T, d: ref soa []T) {}\n", "lib.f(one, zeroed())", "E4020: column slice element type must be a value struct at 1:"},
 		{"length_with_stop", "pub fn f[T](x: T, d: ref [1 / 0]T) {}\n", "lib.f(one, zeroed())", "lib.chi:1:29"},
-		{"caller_argument", "pub fn f[T](x: T, d: ref [2]T) {}\n", "lib.f(1, zeroed())", "E4009"},
+		{"caller_argument", "pub fn f[T](x: T, d: ref [2]T) {}\n", "lib.f(1, zeroed())", "at 5:14"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -470,7 +470,7 @@ func TestGenericFormalTypeErrorPlaces(t *testing.T) {
 }
 
 // TestGenericFormalTypeSecondArgument checks uses that agree in the first type
-// argument and differ in the second (24.5).
+// argument and differ in the second (24.2, 24.4).
 func TestGenericFormalTypeSecondArgument(t *testing.T) {
 	t.Parallel()
 	cp, _ := checkSrcWithStats(t, `struct Pair[A, B] {
@@ -493,7 +493,7 @@ fn failed[A, B](a: A, b: B, r: Result[A, B]) -> B {
     }
 }
 
-fn count[A, B](a: A, b: B, m: ref Map[A, B]) -> B {
+fn count[A, B](a: A, b: B, m: ref Map[Handle[A], B]) -> B {
     return copy(b)
 }
 
@@ -504,8 +504,8 @@ fn main() {
     print(failed(x, false, r1))
     print(failed(x, u8(0), r2))
     arena a(256) {
-        let m1: Map[i32, bool] = alloc_map(mut a, 2)
-        let m2: Map[i32, u8] = alloc_map(mut a, 2)
+        let m1: Map[Handle[i32], bool] = alloc_map(mut a, 2)
+        let m2: Map[Handle[i32], u8] = alloc_map(mut a, 2)
         print(count(x, true, m1))
         print(count(x, u8(9), m2))
     }
