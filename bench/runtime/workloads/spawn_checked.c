@@ -207,16 +207,19 @@ static void *bench_main(void *arg) {
     int64_t batch = COUNT / 4;
     const float dt = 0.016f;
     int64_t total_removed = 0;
+    double total_removed_pos = 0.0;
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t offset = chk_mul_i64(frame, batch) % COUNT;
         int64_t t0 = clock_ns();
         int64_t removed_hp = 0;
+        double removed_pos = 0.0;
         for (int64_t k = 0; k < batch; k++) {
             int64_t pos = chk_add_i64(offset, k) % COUNT;
             int64_t idx = perm.p[chk_idx(pos, perm.len)];
             OptEntity res = pool_remove(&pool, handles.p[chk_idx(idx, handles.len)]);
             if (res.tag == 1) {
                 removed_hp = chk_add_i64(removed_hp, res.val.hp);
+                removed_pos += (double)(res.val.x + res.val.y);
             }
         }
         int64_t base_hp = chk_add_i64(removed_hp % 100, 10);
@@ -240,13 +243,14 @@ static void *bench_main(void *arg) {
             pool.rows[ri].hp = chk_add_i64(pool.rows[ri].hp, 1);
         }
         total_removed = chk_add_i64(total_removed, removed_hp);
+        total_removed_pos += removed_pos;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
-    sum = (double)total_removed;
+    sum = (double)total_removed + total_removed_pos;
     for (int64_t i = 0; i < (int64_t)pool.len; i++) {
         Entity e = pool.rows[chk_idx(i, (int64_t)pool.len)];
         sum += (double)e.x + (double)e.y + (double)e.vx + (double)e.vy + (double)e.hp;
