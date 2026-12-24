@@ -112,7 +112,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g.bodyState = bodyState{code: bufio.NewWriterSize(out, 32<<10)}
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
-		check.StackBudget, costs["chdu_main"], clock, g.paths[0].runtime)
+		check.StackBudget, costs["chdu_main"], clock, g.paths[0])
 	if err != nil {
 		return frames, err
 	}
@@ -124,8 +124,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	runtime, entry := g.runtime()
 	const initGlobals = "static void chd_init_globals(void) {\n"
 	g.collectRuntimeSymbols(runtime, entry, initGlobals)
-	// The temporary C file's directory can also contain report delimiters.
-	for _, part := range []string{g.resources.String(), "#line 1 \"<chidoli runtime>\"\n", runtime, operationMacros} {
+	for _, part := range []string{g.resources.String(), runtime, operationMacros} {
 		if _, err := io.WriteString(out, part); err != nil {
 			return frames, err
 		}
@@ -209,7 +208,7 @@ type generator struct {
 	abi            cABI
 	fragment       [cLineLimit]byte
 	directive      [32]byte
-	paths          []sourcePath
+	paths          []string
 	stopBase       []int32
 	externSymbols  map[string]bool
 	runtimeSymbols map[string]bool

@@ -124,7 +124,7 @@ case "$TMPDIR" in
             printf '%s\n' "$expanded" | grep -qx '[[:space:]]*fallback[[:space:]]*'
             printf 'p.chi:1:chdu_f\t4096\tstatic\n' >> "$report"
             ;;
-        late-frame) printf 'p.chi:1:chdu_f.cold\t4096\tstatic\n' >> "$report" ;;
+        late-frame) printf '%s:1:chdu_f.cold\t4096\tstatic\n' "$source" >> "$report" ;;
         compiler-error) echo 'retry diagnostic' >&2; exit 1 ;;
         warning) echo 'retry warning' >&2 ;;
         signal) kill -TERM "$PPID"; while :; do :; done ;;
@@ -269,37 +269,34 @@ chmod 755 "$2"
 	}
 }
 
-// Rules 11.8 and 12.2. Simulate GCC copying a decoded #line filename
-// verbatim, even when it contains a complete record.
-func TestStackReportPath(t *testing.T) {
-	for _, path := range []string{"a\nb.chi", "a\tb.chi", "a:1:5:foreign\t8\tstatic\nb.chi"} {
-		t.Run(path, func(t *testing.T) {
-			setupResults(t)
-			// Exercise translation below the CLI's control-byte check (13.1).
-			opts := options{source: path, noCache: true}
-			testFile(t, os.Getenv("CC"), `#!/bin/sh
-set -eu
-if [ "$1" = --version ]; then echo 'cc (GCC) 15.2'; exit 0; fi
-while [ "$1" != -o ]; do shift; done
-literal=$(sed -n 's/^#line [0-9]* "\(.*\.chi\)"$/\1/p' "$TMPDIR/program.c" | head -1)
-test -n "$literal"
-name=$(printf "$literal")
-runtime=$(sed -n 's/^static const char chd_path\[\] = "\(.*\)";$/\1/p' "$TMPDIR/program.c")
-test "$(printf "$runtime")" = "$RAW"
-printf '%s:1:5:chdu_main\t8\tstatic\n' "$name" > "$2-program.su"
-printf '%s:1:5:chdu_main.cold\t%s\tstatic\n' "$name" "$SIZE" >> "$2-program.su"
-printf '#!/bin/sh\nexit 0\n' > "$2"
-chmod 755 "$2"
-`, 0700)
-			t.Setenv("RAW", path)
-			for _, size := range []string{"8", "4096"} {
-				t.Setenv("SIZE", size)
-				var stderr bytes.Buffer
-				code := compileSource(opts, []byte("fn main() {}\n"), nil, &stderr, nil)
-				if size == "8" && code != 0 || size == "4096" && (code != 3 || !strings.Contains(stderr.String(), "adding chdu_main.cold")) {
-					t.Errorf("size %s: exit %d, stderr %q", size, code, &stderr)
-				}
+// Rule 11.8. The driver may write its input path verbatim in every record.
+func TestStackReportTempDir(t *testing.T) {
+	for _, name := range []string{"a\nb", "a\tb", "a:1:foreign\t8\tstatic\nb"} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			testFile(t, "p.chi", "fn main() {}\n", 0600)
+			dir := filepath.Join(t.TempDir(), name)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
 			}
+			flags := []string{"build", "p.chi", "-o", "out", "--no-cache"}
+			t.Run("real", func(t *testing.T) {
+				t.Setenv("TMPDIR", dir)
+				var stderr bytes.Buffer
+				if code := run(flags, &stderr); code != 0 {
+					t.Fatalf("exit %d, stderr %q", code, &stderr)
+				}
+			})
+			t.Run("oversized", func(t *testing.T) {
+				setupStackRetry(t)
+				t.Setenv("TMPDIR", dir)
+				t.Setenv("RETRY", "late-frame")
+				var stderr bytes.Buffer
+				if code := run(flags, &stderr); code != 3 || !strings.Contains(stderr.String(), "adding chdu_f.cold") {
+					t.Fatalf("exit %d, stderr %q", code, &stderr)
+				}
+				checkAbsent(t, "out")
+			})
 		})
 	}
 }

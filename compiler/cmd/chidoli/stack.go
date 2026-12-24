@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -32,7 +33,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, args []string,
 		// Clang uses the output name. GCC can append the source stem.
 		// Linked LTO partitions have their own reports in this directory.
 		stem := strings.TrimSuffix(filepath.Base(source), ".c")
-		failures, err := checkStackReports(frames, image+".su", image+"-"+stem+".su")
+		failures, err := checkStackReports(frames, source, image+".su", image+"-"+stem+".su")
 		if err != nil {
 			return 0, nil, err
 		}
@@ -137,10 +138,10 @@ type stackUsage struct {
 	err         error
 }
 
-func checkStackReports(frames cgen.StackFrames, paths ...string) ([]stackFrameFailure, error) {
+func checkStackReports(frames cgen.StackFrames, source string, paths ...string) ([]stackFrameFailure, error) {
 	usage := make(map[string]stackUsage)
 	for _, path := range paths {
-		if err := checkStackReport(path, frames, usage); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := checkStackReport(path, source, frames, usage); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 	}
@@ -164,13 +165,16 @@ func checkStackReports(frames cgen.StackFrames, paths ...string) ([]stackFrameFa
 	return failures, nil
 }
 
-func checkStackReport(path string, frames cgen.StackFrames, usage map[string]stackUsage) error {
+func checkStackReport(path, source string, frames cgen.StackFrames, usage map[string]stackUsage) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 	lines := bufio.NewScanner(file)
+	if strings.ContainsAny(source, "\t\n") {
+		lines.Split(stackReportLines(source))
+	}
 	for lines.Scan() {
 		fields := strings.Split(lines.Text(), "\t")
 		location := fields[0]
@@ -226,4 +230,32 @@ func checkStackReport(path string, frames cgen.StackFrames, usage map[string]sta
 		usage[name] = u
 	}
 	return lines.Err()
+}
+
+// Drivers can copy TMPDIR verbatim. Clang can omit the directory prefix
+// shared with the working directory.
+// Only skip the known path at the start of a record, keeping its final colon.
+func stackReportLines(source string) bufio.SplitFunc {
+	prefixes := [][]byte{[]byte(source + ":")}
+	if cwd, err := os.Getwd(); err == nil {
+		if rel, err := filepath.Rel(cwd, source); err == nil {
+			for strings.HasPrefix(rel, "../") {
+				rel = rel[3:]
+			}
+			prefixes = append(prefixes, []byte(rel+":"))
+		}
+	}
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		for _, prefix := range prefixes {
+			if !atEOF && len(data) < len(prefix) && bytes.HasPrefix(prefix, data) {
+				return 0, nil, nil
+			}
+			if bytes.HasPrefix(data, prefix) {
+				skip := len(prefix) - 1
+				n, line, err := bufio.ScanLines(data[skip:], atEOF)
+				return skip + n, line, err
+			}
+		}
+		return bufio.ScanLines(data, atEOF)
+	}
 }

@@ -231,7 +231,7 @@ func TestStackReportLimits(t *testing.T) {
 			}
 			failures, err := checkStackReports(cgen.StackFrames{
 				Costs: map[string]int64{"chdu_main": 256}, Runtime: map[string]bool{"chd_start": true},
-			}, filepath.Join(dir, "program.su"))
+			}, filepath.Join(dir, "program.c"), filepath.Join(dir, "program.su"))
 			if err == nil && len(failures) != 0 {
 				err = failures[0].err
 			}

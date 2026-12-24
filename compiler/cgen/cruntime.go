@@ -226,26 +226,15 @@ static void chd_map_alloc(chd_arena *, int64_t, int64_t, int64_t, int64_t, int64
 
 const cABIEnd = "\n#line 1 \"<chidoli runtime>\"\n"
 
-type sourcePath struct {
-	runtime, directive string
-}
-
 func (g *generator) sourcePaths(mainPath string) {
 	n := max(1, len(g.tree.Modules))
-	g.paths = make([]sourcePath, n)
+	g.paths = make([]string, n)
 	if n > 1 {
 		g.stopBase = make([]int32, n)
 	}
 	var base int32
 	for i := range n {
-		path := g.tree.SourcePath(lexer.Position{File: lexer.FileIndex(i)}, mainPath)
-		literal := cString(path)
-		g.paths[i] = sourcePath{literal, literal}
-		// GCC writes the decoded #line name verbatim into tab-separated
-		// stack reports. Keep the original bytes for run-time diagnostics.
-		if strings.ContainsAny(path, "\t\n\r") {
-			g.paths[i].directive = cString(strings.NewReplacer("\t", "\\t", "\n", "\\n", "\r", "\\r").Replace(path))
-		}
+		g.paths[i] = cString(g.tree.SourcePath(lexer.Position{File: lexer.FileIndex(i)}, mainPath))
 		if n > 1 {
 			g.stopBase[i] = base
 			base += g.tree.Modules[i].Lines
@@ -255,9 +244,9 @@ func (g *generator) sourcePaths(mainPath string) {
 
 func (g *generator) pathAt(file lexer.FileIndex) string {
 	if int(file) >= len(g.paths) {
-		file = 0
+		return g.paths[0]
 	}
-	return g.paths[file].directive
+	return g.paths[file]
 }
 
 // The runtime decodes a program-wide line using a table of disjoint
@@ -276,7 +265,7 @@ func (g *generator) writeSourceTable(out io.Writer) error {
 	var text strings.Builder
 	text.WriteString("static const struct { int base; const char *path; } chd_files[] = {\n")
 	for i, base := range g.stopBase {
-		path := g.paths[i].runtime
+		path := g.paths[i]
 		if i == 0 {
 			path = "chd_path"
 		}
