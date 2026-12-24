@@ -957,3 +957,271 @@ func TestCompilerLayoutListVectors(t *testing.T) {
 
 	runLayoutListCases(t, runner, listed, cases)
 }
+
+// TestCompilerGenericAndModuleLists checks rules 12.7, 12.10, 12.11, 21.2, 23.3,
+// 23.14, 24.6, 24.8, and 24.9 for --checks and --layout with imported modules
+// and generic functions/structs across zero, one, and two differently sized uses,
+// including origin order vs call-graph discovery order and emitted C stops.
+func TestCompilerGenericAndModuleLists(t *testing.T) {
+	runner, listed := setupLayoutSectionTest(t, "24")
+
+	const utilSrc = "pub struct Cell[T] {\n" +
+		"    tag: u8\n" +
+		"    val: T\n" +
+		"}\n" +
+		"\n" +
+		"pub fn pick[T](xs: ref []Cell[T], i: i64) -> T {\n" +
+		"    return copy(xs[i].val)\n" +
+		"}\n"
+
+	cases := []struct {
+		name           string
+		files          map[string]string
+		wantChecks     string
+		wantLayout     string
+		wantCombined   string
+		wantPickDefsC  int  // expected chdg_*_chdu_util__pick definitions in emitted C (24.9, 23.15)
+		checkPickDefsC bool // whether to assert wantPickDefsC
+	}{
+		{
+			// 24.8, 24.9: unused generic body still reports its bounds check in --checks,
+			// produces no copy line and no --layout group, and emits no C specialization.
+			name: "zero_uses",
+			files: map[string]string{
+				"util.chi": utilSrc,
+				"main.chi": "import util\n" +
+					"\n" +
+					"fn main() {\n" +
+					"    print(0)\n" +
+					"}\n",
+			},
+			wantChecks:     "util.chi:7:19: bounds check\n",
+			wantLayout:     "",
+			wantCombined:   "util.chi:7:19: bounds check\n",
+			wantPickDefsC:  0,
+			checkPickDefsC: true,
+		},
+		{
+			// 23.14, 24.8: one use of Cell[u16] and pick[u16], plus module-qualified
+			// soa [2]util.Cell[u16] in main.chi.
+			name: "one_use_with_imported_soa",
+			files: map[string]string{
+				"util.chi": utilSrc,
+				"main.chi": "import util\n" +
+					"\n" +
+					"fn main() {\n" +
+					"    let grid: soa [2]util.Cell[u16] = filled(util.Cell{tag: 1, val: 7})\n" +
+					"    let xs: [2]util.Cell[u16] = [util.Cell{tag: 1, val: 7}, util.Cell{tag: 2, val: 8}]\n" +
+					"    print(grid.len)\n" +
+					"    print(util.pick(xs, 0))\n" +
+					"}\n",
+			},
+			wantChecks: "util.chi:7:12: copy of 2 bytes\n" +
+				"util.chi:7:19: bounds check\n",
+			wantLayout: "main.chi:4:15: soa [2]util.Cell[u16]: size 6, alignment 2, padding 0\n" +
+				"main.chi:4:15:   column tag: offset 0, size 2\n" +
+				"main.chi:4:15:   column val: offset 2, size 4\n" +
+				"util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 2, size 2\n" +
+				"util.chi:7:12: copy of 2 bytes\n",
+			wantCombined: "main.chi:4:15: soa [2]util.Cell[u16]: size 6, alignment 2, padding 0\n" +
+				"main.chi:4:15:   column tag: offset 0, size 2\n" +
+				"main.chi:4:15:   column val: offset 2, size 4\n" +
+				"util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 2, size 2\n" +
+				"util.chi:7:12: copy of 2 bytes\n" +
+				"util.chi:7:19: bounds check\n",
+			wantPickDefsC:  1,
+			checkPickDefsC: true,
+		},
+		{
+			// 24.6, 24.8, 24.9: two differently sized uses (i64 and u16).
+			// later_called() precedes main() in source order, so Cell[i64]'s origin
+			// precedes Cell[u16]'s even though main() encounters u16 first.
+			// copy reports max(8, 2) = 8 once; --checks reports bounds check once;
+			// emitted C has two chdg_*_chdu_util__pick specializations.
+			name: "two_uses_origin_order",
+			files: map[string]string{
+				"util.chi": utilSrc,
+				"main.chi": "import util\n" +
+					"\n" +
+					"fn later_called() -> i64 {\n" +
+					"    let big: [2]util.Cell[i64] = [util.Cell{tag: 1, val: 10}, util.Cell{tag: 2, val: 20}]\n" +
+					"    return util.pick(big, 1)\n" +
+					"}\n" +
+					"\n" +
+					"fn main() {\n" +
+					"    let small: [2]util.Cell[u16] = [util.Cell{tag: 1, val: 7}, util.Cell{tag: 2, val: 8}]\n" +
+					"    print(util.pick(small, 0))\n" +
+					"    print(later_called())\n" +
+					"}\n",
+			},
+			wantChecks: "util.chi:7:12: copy of 8 bytes\n" +
+				"util.chi:7:19: bounds check\n",
+			wantLayout: "util.chi:1:12: struct Cell[i64]: size 16, alignment 8, padding 7\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 8, size 8\n" +
+				"util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 2, size 2\n" +
+				"util.chi:7:12: copy of 8 bytes\n",
+			wantCombined: "util.chi:1:12: struct Cell[i64]: size 16, alignment 8, padding 7\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 8, size 8\n" +
+				"util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 2, size 2\n" +
+				"util.chi:7:12: copy of 8 bytes\n" +
+				"util.chi:7:19: bounds check\n",
+			wantPickDefsC:  2,
+			checkPickDefsC: true,
+		},
+		{
+			// 23.3, 23.14, 12.10, 12.11: non-generic imported struct, imported column
+			// array, and imported function check/copy in module order.
+			name: "imported_nongeneric_declarations",
+			files: map[string]string{
+				"shapes.chi": "pub struct Point {\n" +
+					"    tag: u8\n" +
+					"    x: i32\n" +
+					"}\n" +
+					"\n" +
+					"pub fn first_x(ps: ref [2]Point, i: i64) -> i32 {\n" +
+					"    let dup = copy(ps)\n" +
+					"    return dup[i].x\n" +
+					"}\n",
+				"main.chi": "import shapes\n" +
+					"\n" +
+					"fn main() {\n" +
+					"    let cols: soa [2]shapes.Point = zeroed()\n" +
+					"    let arr: [2]shapes.Point = zeroed()\n" +
+					"    print(cols.len)\n" +
+					"    print(shapes.first_x(arr, 0))\n" +
+					"}\n",
+			},
+			wantChecks: "shapes.chi:7:15: copy of 16 bytes\n" +
+				"shapes.chi:8:15: bounds check\n",
+			wantLayout: "main.chi:4:15: soa [2]shapes.Point: size 12, alignment 4, padding 2\n" +
+				"main.chi:4:15:   column tag: offset 0, size 2\n" +
+				"main.chi:4:15:   column x: offset 4, size 8\n" +
+				"shapes.chi:1:12: struct Point: size 8, alignment 4, padding 3\n" +
+				"shapes.chi:2:5:   field tag: offset 0, size 1\n" +
+				"shapes.chi:3:5:   field x: offset 4, size 4\n" +
+				"shapes.chi:7:15: copy of 16 bytes\n",
+			wantCombined: "main.chi:4:15: soa [2]shapes.Point: size 12, alignment 4, padding 2\n" +
+				"main.chi:4:15:   column tag: offset 0, size 2\n" +
+				"main.chi:4:15:   column x: offset 4, size 8\n" +
+				"shapes.chi:1:12: struct Point: size 8, alignment 4, padding 3\n" +
+				"shapes.chi:2:5:   field tag: offset 0, size 1\n" +
+				"shapes.chi:3:5:   field x: offset 4, size 4\n" +
+				"shapes.chi:7:15: copy of 16 bytes\n" +
+				"shapes.chi:8:15: bounds check\n",
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for name, src := range tc.files {
+				writeCLIFile(t, filepath.Join(dir, name), src)
+			}
+
+			for _, mode := range []struct {
+				name string
+				args []string
+				want string
+			}{
+				{"checks", []string{"check", "--checks", "main.chi"}, tc.wantChecks},
+				{"layout", []string{"check", "--layout", "main.chi"}, tc.wantLayout},
+				{"combined", []string{"check", "--checks", "--layout", "main.chi"}, tc.wantCombined},
+			} {
+				res := runner.execCmd(dir, runner.bin, mode.args...)
+				failListed(t, listed, runner.checkExecOK(res, 0, strings.Join(mode.args, " "), &mode.want))
+				if res.stderr != "" {
+					failListed(t, listed, errors.New(formatFailure(mode.name+": expected empty stderr", res, &mode.want)))
+				}
+				if res.stdout != mode.want {
+					failListed(t, listed, errors.New(formatFailure(mode.name+": stdout mismatch", res, &mode.want)))
+				}
+			}
+
+			if tc.checkPickDefsC {
+				// Verify emitted C has the expected number of specialized pick
+				// functions (rule 24.9, 23.15: chdg_<n>_chdu_util__pick).
+				cPath := filepath.Join(dir, "out.c")
+				exePath := filepath.Join(dir, "out_bin")
+				buildRes := runner.execCmd(dir, runner.bin, "build", "main.chi", "--emit-c", cPath, "-o", exePath)
+				failListed(t, listed, runner.checkExecOK(buildRes, 0, "build --emit-c", nil))
+				cBytes, err := os.ReadFile(cPath)
+				if err != nil {
+					t.Fatalf("reading emitted C: %v", err)
+				}
+				var defCount int
+				for _, line := range strings.Split(string(cBytes), "\n") {
+					if strings.Contains(line, "_chdu_util__pick(") && strings.HasSuffix(strings.TrimSpace(line), "{") {
+						defCount++
+					}
+				}
+				if defCount != tc.wantPickDefsC {
+					t.Fatalf("emitted C has %d definitions of _chdu_util__pick, want %d", defCount, tc.wantPickDefsC)
+				}
+			}
+		})
+	}
+
+	// Verify both generic uses actually enforce the bounds check reported by
+	// --checks at util.chi:7:19 when called out of bounds (24.8, 24.9, 11.2).
+	for _, stopCase := range []struct {
+		name    string
+		mainSrc string
+	}{
+		{
+			name: "stop_agreement_u16_use",
+			mainSrc: "import util\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let small: [2]util.Cell[u16] = [util.Cell{tag: 1, val: 7}, util.Cell{tag: 2, val: 8}]\n" +
+				"    let big: [2]util.Cell[i64] = [util.Cell{tag: 1, val: 10}, util.Cell{tag: 2, val: 20}]\n" +
+				"    print(util.pick(big, 0))\n" +
+				"    print(util.pick(small, 2))\n" +
+				"}\n",
+		},
+		{
+			name: "stop_agreement_i64_use",
+			mainSrc: "import util\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let small: [2]util.Cell[u16] = [util.Cell{tag: 1, val: 7}, util.Cell{tag: 2, val: 8}]\n" +
+				"    let big: [2]util.Cell[i64] = [util.Cell{tag: 1, val: 10}, util.Cell{tag: 2, val: 20}]\n" +
+				"    print(util.pick(small, 0))\n" +
+				"    print(util.pick(big, 2))\n" +
+				"}\n",
+		},
+	} {
+		stopCase := stopCase
+		t.Run(stopCase.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "util.chi"), utilSrc)
+			writeCLIFile(t, filepath.Join(dir, "main.chi"), stopCase.mainSrc)
+			res := runner.execCmd(dir, runner.bin, "run", "main.chi")
+			wantOut := "10\n"
+			if stopCase.name == "stop_agreement_i64_use" {
+				wantOut = "7\n"
+			}
+			hdr := testHeader{
+				kind:   expectStop,
+				stdout: wantOut,
+				code:   "R0201",
+				file:   "util.chi",
+				line:   7,
+				column: 19,
+			}
+			failListed(t, listed, runner.checkRuntime(res, "main.chi", hdr))
+		})
+	}
+}

@@ -16,17 +16,17 @@ tests then leave it out too.
 
 When a program of an older version has an identical twin in the current version
 that is also run, the corpus suites run it once unless the checks depend on the
-version (external-function records, where the interpreter takes
-`--record-version`, or version-specific help or copy-size rules); otherwise the
+version (external-function records, where the tests build an interpreter binary
+for the older version, or version-specific help or copy-size rules); otherwise the
 implementations take no version flag and behave the same.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
 
 While two versions stand side by side, the interpreter accepts records of the
-current version (`v0.0.6`) by default and records of the older version with
-`--record-version v0.0.5`, which the runner passes when replaying records of
-`v0.0.5`.
+current version (`v0.0.6`) and has no version option; when replaying records of
+an older suite (`v0.0.5`), the tests build a second interpreter binary once per
+test process with `go build -ldflags "-X main.recordVersion=v0.0.5"`.
 
 ## Running
 

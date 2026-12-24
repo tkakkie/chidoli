@@ -1,0 +1,15 @@
+// rule: 23.6, 23.12, 24.2
+// expect: compile-error E3011 line 11 column 16
+struct Hidden {
+    n: i64
+}
+
+pub struct Tag[T] {
+    n: i64
+}
+
+pub fn take(t: Tag[Hidden]) -> i64 {
+    return t.n
+}
+
+fn main() {}

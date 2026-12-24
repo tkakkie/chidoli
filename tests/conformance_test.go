@@ -316,7 +316,7 @@ func (r testRunner) runnerVersionMatters(relPath string, raw []byte, hdr testHea
 		return false, nil
 	}
 	if r.kind == implCompiler {
-		// runExternReplays checks the record version header and passes --record-version to the interpreter.
+		// runExternReplays checks the record version header and uses an interpreter binary built for that version.
 		return r.sanitize != sanitizeAddress, nil
 	}
 	c1, ok1 := r.firstCall(relPath)
@@ -748,6 +748,21 @@ func touchBuildFile(path string, optional bool) error {
 	return f.Close()
 }
 
+// testdataLinkPath returns the absolute path to tests/testdata/<name> and opens
+// it in the test process so Go's test cache invalidates when the fixture changes.
+func testdataLinkPath(t *testing.T, name string) string {
+	t.Helper()
+	rel := filepath.Join("testdata", name)
+	if err := touchBuildFile(rel, false); err != nil {
+		t.Fatalf("recording testdata dependency %s: %v", rel, err)
+	}
+	abs, err := filepath.Abs(rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
+
 func walkBuildDeps(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -799,6 +814,56 @@ func buildInterp(t *testing.T) string {
 		return ""
 	}
 	return buildImpl(t, cmdDir, "interp")
+}
+
+var (
+	interpVersionBinsMu sync.Mutex
+	interpVersionBins   = make(map[string]string)
+)
+
+// interpBinForVersion builds an interpreter binary whose main.recordVersion is
+// set to recordVersion via -ldflags, once per test process and only when needed.
+func interpBinForVersion(recordVersion string) (string, error) {
+	interpVersionBinsMu.Lock()
+	defer interpVersionBinsMu.Unlock()
+	if bin, ok := interpVersionBins[recordVersion]; ok {
+		return bin, nil
+	}
+	const cmdDir = "../interp/cmd/interp"
+	recordedImplDepsMu.Lock()
+	if !recordedImplDeps["../interp"] {
+		if err := touchBuildFile("../go.mod", false); err != nil {
+			recordedImplDepsMu.Unlock()
+			return "", fmt.Errorf("recording build dependency ../go.mod: %w", err)
+		}
+		if err := touchBuildFile("../go.sum", true); err != nil {
+			recordedImplDepsMu.Unlock()
+			return "", fmt.Errorf("recording build dependency ../go.sum: %w", err)
+		}
+		if err := walkBuildDeps("../interp"); err != nil {
+			recordedImplDepsMu.Unlock()
+			return "", fmt.Errorf("recording build dependencies under ../interp: %w", err)
+		}
+		recordedImplDeps["../interp"] = true
+	}
+	recordedImplDepsMu.Unlock()
+
+	binName := "interp-" + recordVersion
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	binDir := filepath.Join(cacheHome, "interp-bins")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		return "", err
+	}
+	binPath := filepath.Join(binDir, binName)
+	cmd := exec.Command("go", "build", "-ldflags", "-X main.recordVersion="+recordVersion, "-o", binPath, "./interp/cmd/interp")
+	cmd.Dir = ".."
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("go build %s for %s failed: %w\n%s", cmdDir, recordVersion, err, out)
+	}
+	interpVersionBins[recordVersion] = binPath
+	return binPath, nil
 }
 
 func discoverTests(roots ...string) ([]string, error) {
@@ -995,13 +1060,14 @@ func reportMissingConformance(listFile string, kind implKind, missing []string, 
 }
 
 type testRunner struct {
-	kind     implKind
-	bin      string
-	interp   string // the interpreter that replays the records of the compiler; may be empty
-	cc       string
-	timeout  time.Duration
-	sanitize sanitizeMode
-	env      []string
+	kind             implKind
+	bin              string
+	interp           string              // the interpreter that replays the records of the compiler; may be empty
+	interpForVersion func(string) string // optional override for older-version interpreter binary in unit tests
+	cc               string
+	timeout          time.Duration
+	sanitize         sanitizeMode
+	env              []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
 	firstCalls map[string]firstExternCall
 }
