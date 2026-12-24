@@ -124,7 +124,7 @@ fn main() {
 
 ### 1. Lanes
 
-`f32x4` and `f32x8` are four and eight `f32` that are computed with at once.
+`f32x4` and `f32x8` are four and eight `f32` values that are computed at once.
 Like their masks (2), they are value types, copied without `copy`, and may stand
 wherever a value type may. They are no struct, so there is no `soa [N]f32x8`,
 no key of a map, and are never passed to C.

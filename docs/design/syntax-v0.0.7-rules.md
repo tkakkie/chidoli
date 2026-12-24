@@ -81,8 +81,9 @@ the rules behind the forms reach, so that the specification can be written.
 - A generic function is followed once. What it calls does not depend on `T`.
 - `main` may be marked. Two marks on one declaration are an error.
 - Stops are allowed: a full list stops the program, as always.
-- The promise of an external function is that it takes no memory from the system
-  either, for a resource neither.
+- An external function promises that its C code takes no memory from the system.
+  So it may create a resource only if that needs no new memory; it may use one
+  and may release one.
 - The stack is not meant, whose use has its own limit, nor what the run-time
   part of Chidoli, the C library and the operating system need for `print`,
   `--record` and `--replay`.
