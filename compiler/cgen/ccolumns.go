@@ -79,7 +79,8 @@ func (g *generator) columnLayout(t check.Type, index int) columnLayout {
 		for i := range layouts {
 			_, ft := g.program.Field(t, i)
 			mask := ft.Align() - 1
-			// Adding check.MaxAlignment rows leaves every column padding unchanged.
+			// Adding check.MaxAlignment rows increases the prefix byte count
+			// by a multiple of every field alignment, so padding repeats.
 			for n := range padding {
 				padding[n] += -(int64(n)*prefix + padding[n]) & mask
 			}

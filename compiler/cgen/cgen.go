@@ -43,6 +43,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
 		runtimeSymbols: frames.Runtime,
+		maxAlignment:   check.MaxAlignment,
 		typeNames:      make(map[check.Type]string),
 		constants:      make(map[check.Constant]string),
 		externSymbols:  make(map[string]bool),
@@ -212,6 +213,7 @@ type generator struct {
 	runtimeMacros  map[string]runtimeMacro
 	// Temporary names run across functions. Advance only after the final pass.
 	tempBase                                          int
+	maxAlignment                                      int64
 	typeNames                                         map[check.Type]string
 	arrayCount, viewCount, taggedCount                int
 	poolCount                                         int
@@ -400,7 +402,7 @@ func (g *generator) cType(t check.Type) string {
 		}
 		name := g.nameType(f.typ)
 		// Builtins and ABI types can bypass the generated layout assertions.
-		checkAlignment(name, f.typ.Align())
+		g.checkAlignment(name, f.typ.Align())
 		g.typeNames[f.typ] = name
 		if g.code == nil {
 			g.typeOrder = append(g.typeOrder, f.typ)
@@ -410,14 +412,14 @@ func (g *generator) cType(t check.Type) string {
 	return g.typeNames[t]
 }
 
-func checkAlignment(name string, align int64) {
-	if align > check.MaxAlignment {
+func (g *generator) checkAlignment(name string, align int64) {
+	if align > g.maxAlignment {
 		panic(fmt.Sprintf("unsupported C alignment %d for %s", align, name))
 	}
 }
 
 func (g *generator) assertLayout(name string, size, align int64) {
-	checkAlignment(name, align)
+	g.checkAlignment(name, align)
 	fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
 		name, size, name, align, name)
 }
