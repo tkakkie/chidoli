@@ -85,6 +85,36 @@ exec "$REAL_CC" "$@"
 	}
 }
 
+// Rules 11.8 and 14.9. Cold stop paths should fit the first stack check.
+func TestStackColdSplitCompilesOnce(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("REAL_CC", compilerName())
+	t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
+set -eu
+for arg do
+    case "$arg" in
+        */program.c) printf x >> calls; break ;;
+    esac
+done
+exec "$REAL_CC" "$@"
+`, 0700))
+	source := `fn f(a: u8, b: u8) -> u8 {
+    return a + b
+}
+
+fn g(start: u8) -> u8 {
+    var s = start
+` + strings.Repeat("    s = f(s, 1)\n", 60) + `    return s
+}
+
+fn main() {
+    print(g(0))
+}
+`
+	buildProgram(t, source, "--no-cache")
+	requireFileContents(t, "calls", "x")
+}
+
 // Rules 11.8, 14.7, and 14.9. Different failures reach each retry stage.
 const stackRetryCC = `#!/bin/sh
 set -eu
@@ -93,8 +123,14 @@ flags=
 while [ "$1" != -o ]; do
     case "$1" in
         -fsanitize=*) sanitized=yes ;;
-        -mllvm) test "$2" = -inline-threshold=25; inline_limit=yes ;;
-        -inline-threshold=25) threshold=yes ;;
+        -mllvm)
+            case "$2" in
+                -inline-threshold=25) inline_limit=yes ;;
+                -hotcoldsplit-threshold=1000000) cold_split_limit=yes ;;
+                *) exit 1 ;;
+            esac
+            ;;
+        -inline-threshold=25|-hotcoldsplit-threshold=1000000) threshold=yes ;;
         *.c) source=$1 ;;
     esac
     case "$1" in *.c) ;; *) flags="$flags $1" ;; esac
@@ -102,12 +138,15 @@ while [ "$1" != -o ]; do
 done
 test "${sanitized:-no}" = "$WANT_SANITIZE"
 if [ "$source" = ./link.c ]; then
-    test "${inline_limit:-no}" = no && test "${threshold:-no}" = no || exit 1
+    test "${inline_limit:-no}" = no
+    test "${cold_split_limit:-no}" = no
+    test "${threshold:-no}" = no
     printf x >> link-calls
     : > "$2"
     exit 0
 fi
 test "${inline_limit:-no}" = yes
+test "${cold_split_limit:-no}" = yes
 test "${source%/*}" = "$TMPDIR"
 test "$#" = 3 && test "$3" = -lm
 printf x >> calls
@@ -329,6 +368,7 @@ func TestStackCompilerProbeFailure(t *testing.T) {
 
 // Rule 14.9. Check both compiler families and supported architectures.
 func TestStackCompilerFlags(t *testing.T) {
+	llvmFlags := []string{"-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000"}
 	for _, tc := range []struct {
 		version string
 		family  cCompilerFamily
@@ -353,7 +393,7 @@ printf '%s\n' "$BANNER"
 			}
 			for _, arch := range []string{"arm64", "amd64"} {
 				for _, sanitize := range []bool{false, true} {
-					linkFlags := slices.Grow(cCompilerFlags(sanitize, family, arch), 2)
+					linkFlags := slices.Grow(cCompilerFlags(sanitize, family, arch), len(llvmFlags))
 					flags := generatedCFlags(linkFlags, family)
 					linkArgs := append(linkFlags, "-c", "link.c")
 					for _, flag := range []string{"-mno-outline", "-fno-partial-inlining", "-fno-ipa-icf"} {
@@ -365,14 +405,17 @@ printf '%s\n' "$BANNER"
 					if !slices.Contains(flags, "-fstack-usage") {
 						t.Error("build omitted -fstack-usage")
 					}
-					llvm := slices.Index(flags, "-mllvm")
-					threshold := slices.Index(flags, "-inline-threshold=25")
-					if family == clangCompiler && (llvm < 0 || threshold != llvm+1) ||
-						family == gccCompiler && (llvm >= 0 || threshold >= 0) {
-						t.Errorf("%s sanitize=%t: unexpected inlining flags in %v", arch, sanitize, flags)
+					var wantLLVM []string
+					if family == clangCompiler {
+						wantLLVM = llvmFlags
 					}
-					if slices.Contains(linkArgs, "-mllvm") || slices.Contains(linkArgs, "-inline-threshold=25") {
-						t.Errorf("%s sanitize=%t: unexpected inlining flags in link arguments %v", arch, sanitize, linkArgs)
+					if want := append(slices.Clone(linkFlags), wantLLVM...); !slices.Equal(flags, want) {
+						t.Errorf("%s sanitize=%t: generated C flags = %v, want %v", arch, sanitize, flags, want)
+					}
+					for _, flag := range []string{"-mllvm", "-inline-threshold=25", "-hotcoldsplit-threshold=1000000"} {
+						if slices.Contains(linkArgs, flag) {
+							t.Errorf("%s sanitize=%t: unexpected %s in link arguments %v", arch, sanitize, flag, linkArgs)
+						}
 					}
 				}
 			}
@@ -381,7 +424,7 @@ printf '%s\n' "$BANNER"
 }
 
 // Rule 14.9. A linked C file gets its own flags, and each generated C
-// compilation in the retry sequence gets the inlining limit.
+// compilation in the retry sequence gets both LLVM thresholds.
 func TestStackRetryLinkFlags(t *testing.T) {
 	setupStackRetry(t)
 	buildResult(t, "linked", "--link", "link.c")
@@ -389,21 +432,31 @@ func TestStackRetryLinkFlags(t *testing.T) {
 	requireFileContents(t, "calls", "xxx")
 }
 
-// Rules 12.9 and 14.9. An image keyed by the old flags must miss the cache.
-func TestStackInlineLimitStoredResult(t *testing.T) {
-	cache := setupResults(t)
-	buildResult(t, "first", "--no-cache")
-	tools := buildTools{os.Getenv("CC"), runningCompiler, runtime.GOOS + "/" + runtime.GOARCH,
-		cCompilerFlags(false, clangCompiler, runtime.GOARCH)}
-	oldKey, ok := tools.buildKey(options{}, "first.c", processStart)
-	if !ok {
-		t.Fatal("old flag list was ineligible for a stored result")
+// Rules 12.9 and 14.9. Images built before either threshold was added must miss the cache.
+func TestStackThresholdFlagsStoredResult(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		flags []string
+	}{
+		{"before-inline-limit", nil},
+		{"before-cold-split-limit", []string{"-mllvm", "-inline-threshold=25"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cache := setupResults(t)
+			buildResult(t, "first", "--no-cache")
+			flags := append(cCompilerFlags(false, clangCompiler, runtime.GOARCH), tc.flags...)
+			tools := buildTools{os.Getenv("CC"), runningCompiler, runtime.GOOS + "/" + runtime.GOARCH, flags}
+			oldKey, ok := tools.buildKey(options{}, "first.c", processStart)
+			if !ok {
+				t.Fatal("old flag list was ineligible for a stored result")
+			}
+			oldKey.publish(oldKey.capture("first"), nil)
+			resultEntries(t, cache, 1)
+			buildResult(t, "second")
+			requireFileContents(t, "calls", "xx")
+			resultEntries(t, cache, 2)
+		})
 	}
-	oldKey.publish(oldKey.capture("first"), nil)
-	resultEntries(t, cache, 1)
-	buildResult(t, "second")
-	requireFileContents(t, "calls", "xx")
-	resultEntries(t, cache, 2)
 }
 
 func TestStackFlagsStoredResult(t *testing.T) {
