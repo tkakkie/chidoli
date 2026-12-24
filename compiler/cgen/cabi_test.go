@@ -99,6 +99,11 @@ fn main() {
 				t.Errorf("prefix %q: expected one occurrence of %q", prefix, want)
 			}
 		}
+		// 27.5. Macros of the system headers must not reach the program.
+		program, headers := strings.Index(code, "chdu_main(void) {"), strings.Index(code, "#include <errno.h>")
+		if program < 0 || headers < program {
+			t.Errorf("prefix %q: main at %d, system headers at %d", prefix, program, headers)
+		}
 		if strings.Contains(code, "#define chd_stringify_raw") != (prefix != "") {
 			t.Errorf("prefix %q: unexpected external symbol macro selection", prefix)
 		}

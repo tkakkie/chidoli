@@ -81,10 +81,10 @@ var cColumns string
 // The program uses the runtime declarations before the system headers (27.5).
 // Recording and replay add the trace header, shared helpers and mode-specific
 // helpers after the preamble. Both use the argument-taking main and initialize
-// tracing after signals. Replay also
-// checks for unused lines before the thread returns. The preamble exits on a
-// failed write to any descriptor except stderr with --record. Ordinary runs
-// and --replay exit only on a failed write to stdout.
+// tracing after signals. Replay also checks for unused lines before the thread
+// returns. The preamble exits on a failed write to any descriptor except stderr
+// with --record. Ordinary runs and --replay exit only on a failed write to
+// stdout.
 func (g *generator) runtime() (string, string) {
 	writeFails, main := "chd_fd == STDOUT_FILENO", cMain
 	var trace, mode, finish, begin string
