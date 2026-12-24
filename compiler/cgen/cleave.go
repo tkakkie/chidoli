@@ -21,8 +21,13 @@ type exitBlock struct {
 }
 
 type activeMatch struct {
-	node  *ast.Match
+	key   matchCopy
 	depth int // Index of the current arm's block.
+}
+
+type matchCopy struct {
+	node      *ast.Match
+	unchecked bool
 }
 
 type matchExit struct {
@@ -85,7 +90,7 @@ func (g *generator) throughMatches(targetBlock int, target string) string {
 			continue
 		}
 		// Every shared exit reaches the same first registered call outside the match.
-		if exit, ok := g.matchExits[match.node]; ok {
+		if exit, ok := g.matchExits[match.key]; ok {
 			if exit.target != target {
 				panic("unexpected second shared exit target for match")
 			}
@@ -97,9 +102,9 @@ func (g *generator) throughMatches(targetBlock int, target string) string {
 		g.nextMatchExit++
 		label := "chdt_M" + strconv.FormatInt(int64(g.nextMatchExit), 36)
 		if g.matchExits == nil {
-			g.matchExits = make(map[*ast.Match]matchExit)
+			g.matchExits = make(map[matchCopy]matchExit)
 		}
-		g.matchExits[match.node] = matchExit{label: label, target: target}
+		g.matchExits[match.key] = matchExit{label: label, target: target}
 		target = label
 	}
 	return target

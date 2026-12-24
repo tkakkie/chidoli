@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
@@ -265,6 +266,7 @@ func (c *checker) rangeBounds(loop *ast.For) *rangeProof {
 }
 
 func (c *checker) planIndex(n *ast.Index, base, index expression) {
+	c.recordColumnIndex(n, base, index)
 	t := base.typ
 	if t.array() && t.length > 0 {
 		if i, negative, known := c.knownNumber(n.Index); known && !negative && i < uint64(t.length) {
@@ -306,4 +308,220 @@ func (c *checker) finishRange(proof *rangeProof) {
 			c.body.checks[at] = 0
 		}
 	}
+}
+
+// ColumnLoop is the rule 21.9 plan. Indices identifies the accesses
+// covered by the range guard. Body.Checks supplies the checked copy.
+type ColumnLoop struct {
+	Slices  []*ast.Name
+	Indices map[lexer.Position]bool
+	Pragma  bool
+}
+
+func (b *Body) ColumnLoop(loop *ast.For) ColumnLoop { return b.columnLoops[loop] }
+
+type columnRange struct {
+	loop    *ast.For
+	calls   int // Length of Body.calls before the loop body.
+	nested  bool
+	slices  []*ast.Name
+	seen    map[*local]bool
+	indices []*ast.Index
+}
+
+func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
+	r := c.columnLoop
+	if r == nil || r.nested || base.typ.kind != sliceKind || !base.typ.columns ||
+		base.local == nil || !base.local.name.Position.Before(r.loop.Position()) ||
+		index.local == nil || index.local.name != &r.loop.Counter {
+		return
+	}
+	name, named := ungroup(n.Base).(*ast.Name)
+	_, counter := ungroup(n.Index).(*ast.Name)
+	if !named || !counter {
+		return
+	}
+	// A column slice cannot be assigned as a whole (21.4).
+	if !r.seen[base.local] {
+		if r.seen == nil {
+			r.seen = make(map[*local]bool)
+		}
+		r.seen[base.local] = true
+		r.slices = append(r.slices, name)
+	}
+	r.indices = append(r.indices, n)
+}
+
+// Two copies of a body double its frame and the work of the C compiler, above
+// all for calls of functions, so a body with more of them than this is written once.
+const maxColumnLoopCalls = 16
+
+func (c *checker) finishColumnRange(r *columnRange) {
+	if r == nil || r.nested || !slices.ContainsFunc(r.indices, func(n *ast.Index) bool {
+		return c.body.checks[n.Open]&boundsCheck != 0
+	}) {
+		return
+	}
+	calls := 0
+	for _, call := range c.body.calls[r.calls:] {
+		_, function := call.Decl.(*ast.Function)
+		_, external := call.Decl.(*ast.Extern)
+		if function || external {
+			calls++
+		}
+	}
+	if calls > maxColumnLoopCalls {
+		return
+	}
+	plan := ColumnLoop{Slices: r.slices, Indices: make(map[lexer.Position]bool, len(r.indices))}
+	for _, n := range r.indices {
+		plan.Indices[n.Open] = true
+	}
+	if len(plan.Slices) == 1 && c.plainColumnType(c.runtimeType(plan.Slices[0]).elem, make(map[*checkedType]bool)) {
+		slice, _ := c.body.Name(plan.Slices[0])
+		plan.Pragma = c.independentBlock(r.loop.Body, r.loop, slice, plan.Indices)
+	}
+	if c.body.columnLoops == nil {
+		c.body.columnLoops = make(map[*ast.For]ColumnLoop)
+	}
+	c.body.columnLoops[r.loop] = plan
+}
+
+func (c *checker) plainColumnType(t *checkedType, seen map[*checkedType]bool) bool {
+	if t == nil || t.open {
+		return false
+	}
+	switch t.kind {
+	case integerKind, floatKind, boolKind:
+		return true
+	case distinctKind:
+		return c.plainColumnType(t.base, seen)
+	case structKind:
+		if t.vectorWidth != 0 {
+			return true
+		}
+		if plain, visited := seen[t]; visited {
+			return plain
+		}
+		// A rejected recursive record may still reach body checking.
+		seen[t] = false
+		for i := range c.fields[t.record] {
+			if !c.plainColumnType(c.fieldType(t, i), seen) {
+				return false
+			}
+		}
+		seen[t] = true
+		return true
+	case unknownKind, arrayKind, stringKind, sliceKind, listKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind:
+		return false
+	default:
+		panic("unexpected column element type")
+	}
+}
+
+func (c *checker) independentBlock(block *ast.Block, loop *ast.For, slice lexer.Token, indices map[lexer.Position]bool) bool {
+	read := func(e ast.Expr) bool { return c.independentExpression(e, loop, slice, indices, false) }
+	for _, stmt := range block.Stmts {
+		switch n := stmt.(type) {
+		case *ast.Binding:
+			if n.Value != nil && !read(n.Value) {
+				return false
+			}
+		case *ast.Assign:
+			if c.body.checks[n.Op.Position] != 0 ||
+				!c.independentExpression(n.Target, loop, slice, indices, true) || !read(n.Value) {
+				return false
+			}
+		case *ast.If:
+			for branch := n; branch != nil; branch = branch.ElseIf {
+				if !read(branch.Cond) || !c.independentBlock(branch.Then, loop, slice, indices) ||
+					branch.Else != nil && !c.independentBlock(branch.Else, loop, slice, indices) {
+					return false
+				}
+			}
+		case *ast.CallStmt, *ast.For, *ast.Arena, *ast.Match, *ast.Defer, *ast.Jump:
+			return false
+		default:
+			panic("unexpected statement syntax")
+		}
+	}
+	return true
+}
+
+func (c *checker) independentExpression(e ast.Expr, loop *ast.For, slice lexer.Token, indices map[lexer.Position]bool, write bool) bool {
+	type operand struct {
+		expr  ast.Expr
+		write bool
+	}
+	var inline [8]operand
+	pending := append(inline[:0], operand{e, write})
+	for len(pending) != 0 {
+		last := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		e, write := last.expr, last.write
+		switch n := e.(type) {
+		case *ast.Name:
+			name, global := c.body.Name(n)
+			t := c.runtimeType(n)
+			if n.Move.Line != 0 || name.Text == "" || t == nil {
+				return false
+			}
+			if global == nil && loop.Position().Before(name.Position) {
+				continue
+			}
+			if write || !(t.numeric() || t.kind == boolKind || global == nil && t.vectorWidth != 0) {
+				return false
+			}
+			if local := c.locals[name.Text]; global == nil && local != nil && local.indirect {
+				return false
+			}
+		case *ast.Field:
+			if !write && n.Name.Text == "len" {
+				if base, ok := ungroup(n.Base).(*ast.Name); ok {
+					if name, _ := c.body.Name(base); name.Position == slice.Position {
+						continue
+					}
+				}
+			}
+			pending = append(pending, operand{n.Base, write})
+		case *ast.Index:
+			if indices[n.Open] {
+				continue
+			}
+			if c.body.checks[n.Open] != 0 {
+				return false
+			}
+			pending = append(pending, operand{n.Base, write}, operand{n.Index, false})
+		case *ast.Group:
+			pending = append(pending, operand{n.Value, write})
+		case *ast.Unary:
+			if c.body.checks[n.Op.Position] != 0 {
+				return false
+			}
+			pending = append(pending, operand{n.Value, false})
+		case *ast.Binary:
+			if c.body.checks[n.Op.Position] != 0 {
+				return false
+			}
+			pending = append(pending, operand{n.Right, false}, operand{n.Left, false})
+		case *ast.Call:
+			if len(n.Args) != 1 || c.body.Call(n).Conversion.t == nil || c.body.checks[n.Callee.Position] != 0 {
+				return false
+			}
+			pending = append(pending, operand{n.Args[0].Value, false})
+		case *ast.Literal:
+			if n.Token.Kind == lexer.String {
+				return false
+			}
+		case *ast.StructLiteral:
+			for _, field := range n.Fields {
+				pending = append(pending, operand{field.Value, false})
+			}
+		case *ast.ArrayLiteral, *ast.CaseValue, *ast.Propagate:
+			return false
+		default:
+			panic("unexpected expression syntax")
+		}
+	}
+	return true
 }

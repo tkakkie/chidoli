@@ -1,3 +1,7 @@
+#ifdef __clang__
+/* Clang may leave a loop as it is in spite of its pragma (21.9). */
+#pragma clang diagnostic ignored "-Wpass-failed"
+#endif
 typedef struct { const uint8_t *p; int64_t len; } chd_str;
 _Static_assert(sizeof(chd_str) == 16 && _Alignof(chd_str) == 8, "layout of chd_str");
 

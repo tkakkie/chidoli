@@ -415,7 +415,7 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 	i := g.operand(n.Index, true)
 	baseInfo := g.body.Expression(n.Base)
 	base := baseInfo.Type
-	check := g.body.Checks(n.Open)&checker.BoundsCheck != 0
+	check := g.body.Checks(n.Open)&checker.BoundsCheck != 0 && !g.uncheckedIndices[n.Open]
 	if check && base.Kind() == checker.ArrayKind && base.Length() == 0 {
 		g.emit(n.Open, "chd_stop(\"R0201\", %d, %d, chd_oob);", g.stopLine(n.Open), n.Open.Column)
 		if base.Columns() {

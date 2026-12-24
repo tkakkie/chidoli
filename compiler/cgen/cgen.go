@@ -247,10 +247,12 @@ type bodyState struct {
 	paramAccess              map[lexer.Position]string
 	blocks                   []exitBlock
 	matches                  []activeMatch
-	matchExits               map[*ast.Match]matchExit
+	matchExits               map[matchCopy]matchExit
 	nextMatchExit            int
 	destination, returnValue string
 	loopDepth                int
+	uncheckedIndices         map[lexer.Position]bool
+	vectorizingLoop          bool
 }
 
 const userPrefix = "chdu_"
@@ -1025,7 +1027,7 @@ type parameterSlots struct {
 
 // The next pass reuses the parameter and call-slot maps and the block and
 // match stacks from prev. A second pass also takes the first pass's match exits.
-func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[*ast.Match]matchExit) bodyState {
+func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev bodyState, matchExits map[matchCopy]matchExit) bodyState {
 	program := g.bodyState
 	clear(prev.paramAccess)
 	clear(prev.callSlots)
@@ -1150,8 +1152,12 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 				if width := t.VectorWidth(); width != 0 {
 					// The snapshot is live only after the RHS is evaluated
 					// and each component needs only its own old value.
-					g.vectorUpdates[width] = g.cType(t)
 					update := fmt.Sprintf("chd_vec_update%d", width)
+					if g.vectorizingLoop {
+						update = g.storage(n.Op.Position, t, "")
+					} else {
+						g.vectorUpdates[width] = g.cType(t)
+					}
 					if place.kind == check.ColumnElementPlace {
 						g.transferColumnElement(n.Op.Position, place, update, columnRead)
 					} else {
@@ -1237,16 +1243,72 @@ func (g *generator) ifCode(n *ast.If) {
 }
 
 func (g *generator) loopCode(n *ast.For) {
+	at := n.Position()
 	if n.Start != nil {
 		start, end := g.expression(n.Start), g.expression(n.End)
 		counter := user(n.Counter.Text)
-		g.emit(n.Position(), "for (%s %s = %s; %s < %s; ++%s) {", g.cType(g.body.Counter(n)), counter, start, counter, end, counter)
+		t := g.body.Counter(n)
+		header := fmt.Sprintf("for (%s %s = %s; %s < %s; ++%s) {", g.cType(t), counter, start, counter, end, counter)
+		plan := g.body.ColumnLoop(n)
+		if len(plan.Slices) != 0 {
+			g.columnRangeCode(n, t, plan, start, end, header)
+			return
+		}
+		g.emit(at, "%s", header)
 	} else {
-		g.emit(n.Position(), "for (;;) {")
+		g.emit(at, "for (;;) {")
 		if n.Cond != nil {
-			g.emit(n.Position(), "if (!%s) break;", g.expression(n.Cond))
+			g.emit(at, "if (!%s) break;", g.expression(n.Cond))
 		}
 	}
+	g.loopBody(n)
+}
+
+func (g *generator) columnRangeCode(n *ast.For, t check.Type, plan check.ColumnLoop, start, end, header string) {
+	at := n.Position()
+	g.emit(at, "if (")
+	cast := "int64_t"
+	if t.Unsigned() {
+		cast = "uint64_t"
+	} else {
+		g.emit(at, "%s >= 0 &&", start)
+	}
+	for i, slice := range plan.Slices {
+		if i != 0 {
+			g.emit(at, "&&")
+		}
+		g.emit(at, "(%s)%s <= (%s)%s.len", cast, end, cast, g.nameAccess(slice).load())
+	}
+	// Each loop is one substatement, keeping the C brace depth within 14.5.
+	g.emit(at, ")")
+	if plan.Pragma {
+		g.endLine()
+		// Keep the pragma adjacent to the loop and its line mapped to the
+		// source header. A very early loop needs the directive after #endif.
+		if at.Line > 3 {
+			fmt.Fprintf(g.code, "#line %d\n", at.Line-3)
+		}
+		g.code.WriteString("#ifdef __clang__\n#pragma clang loop vectorize(assume_safety)\n#endif\n")
+		if at.Line <= 3 {
+			fmt.Fprintf(g.code, "#line %d\n", at.Line)
+		}
+		fmt.Fprintln(g.code, header)
+		g.sourceLine = at.Line + 1
+	} else {
+		g.emit(at, "%s", header)
+	}
+	g.uncheckedIndices, g.vectorizingLoop = plan.Indices, plan.Pragma
+	calls, userCalls := g.calls, g.userCalls
+	g.loopBody(n)
+	// Both copies use the same source call count to select parameter slots.
+	g.calls, g.userCalls = calls, userCalls
+	g.uncheckedIndices, g.vectorizingLoop = nil, false
+	g.emit(n.Body.Close, "else")
+	g.emit(at, "%s", header)
+	g.loopBody(n)
+}
+
+func (g *generator) loopBody(n *ast.For) {
 	oldDepth := g.loopDepth
 	g.loopDepth = len(g.blocks)
 	g.blockCode(n.Body, "")

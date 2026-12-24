@@ -931,21 +931,21 @@ func TestCMatchJumps(t *testing.T) {
 }
 
 func TestCBracketDepth(t *testing.T) {
-	nest := func(header func(int) string, levels int, body string) string {
+	nest := func(header func(int) string, levels, outer int, body string) string {
 		var source strings.Builder
 		for i := range levels {
-			fmt.Fprintln(&source, strings.Repeat("    ", i+1)+header(i))
+			fmt.Fprintln(&source, strings.Repeat("    ", outer+i+1)+header(i))
 		}
-		fmt.Fprintln(&source, strings.Repeat("    ", levels+1)+body)
+		fmt.Fprintln(&source, strings.Repeat("    ", outer+levels+1)+body)
 		for i := levels; i > 0; i-- {
-			fmt.Fprintln(&source, strings.Repeat("    ", i)+"}")
+			fmt.Fprintln(&source, strings.Repeat("    ", outer+i)+"}")
 		}
 		return source.String()
 	}
 	function := "fn check(t: bool, a: i64) {\n"
 	main := "}\n\nfn main() {\n    check(true, 1)\n}\n"
-	checked := nest(func(int) string { return "if t {" }, 255, "let n = a + 1") + main
-	shortCircuit := nest(func(int) string { return "if t {" }, 255, "let b = t or t and a + 1 == 2") + main
+	checked := nest(func(int) string { return "if t {" }, 255, 0, "let n = a + 1") + main
+	shortCircuit := nest(func(int) string { return "if t {" }, 255, 0, "let b = t or t and a + 1 == 2") + main
 	elseIf := "    if t {}" + strings.Repeat(" else if a + 1 == 2 {}", 512) + "\n"
 	arenasAndLoops := nest(func(i int) string {
 		switch (i + 1) % 3 {
@@ -956,7 +956,11 @@ func TestCBracketDepth(t *testing.T) {
 		default:
 			return "for false {"
 		}
-	}, 255, `let text = "({[)]}"`) + main
+	}, 255, 0, `let text = "({[)]}"`) + main
+	columnLoop := "fn step(ps: mut soa []Vec2, n: i64, t: bool) {\n" +
+		"    for i in 0..n {\n        ps[i].x = 1.0\n" +
+		nest(func(int) string { return "if t {" }, 254, 1, "let flag = t") +
+		"    }\n}\n\nfn main() {}\n"
 	deepExpressions := "fn id(x: i64) -> i64 {\n    return x\n}\n\nfn main() {\n" +
 		"    print(" + strings.Repeat("(", 254) + "1" + strings.Repeat(")", 254) + ")\n" +
 		"    print(" + strings.Repeat("id(", 254) + "1" + strings.Repeat(")", 254) + ")\n}\n"
@@ -968,6 +972,7 @@ func TestCBracketDepth(t *testing.T) {
 		{"short circuit", function + shortCircuit},
 		{"else if", function + elseIf + main},
 		{"arenas and loops", function + arenasAndLoops},
+		{"versioned column loop", columnLoop},
 		{"parentheses and calls", deepExpressions},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

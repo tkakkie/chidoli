@@ -141,6 +141,10 @@ func (c *checker) statement(stmt ast.Stmt) {
 	case *ast.For:
 		mark := len(c.localNames)
 		var proof *rangeProof
+		outer := c.columnLoop
+		if outer != nil {
+			outer.nested = true
+		}
 		if n.Start != nil {
 			start, end := c.pair(n.Start, n.End, nil, false)
 			t := unknown
@@ -156,8 +160,15 @@ func (c *checker) statement(stmt ast.Stmt) {
 		} else if n.Cond != nil {
 			c.condition(n.Cond)
 		}
+		c.columnLoop = nil
+		if n.Start != nil {
+			c.columnLoop = &columnRange{loop: n, calls: len(c.body.calls)}
+		}
 		c.block(n.Body)
+		candidate := c.columnLoop
+		c.columnLoop = outer
 		c.finishRange(proof)
+		c.finishColumnRange(candidate)
 		c.leaveScope(mark)
 	case *ast.Jump:
 		switch n.Keyword {

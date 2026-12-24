@@ -47,10 +47,11 @@ func (g *generator) matchCode(n *ast.Match) {
 	labels := make([]string, len(n.Arms))
 	g.emit(n.Position(), "goto %s;", dispatch)
 	g.emit(n.Position(), "%s: goto %s;", exit, end)
-	if exit, ok := g.matchExits[n]; ok {
+	key := matchCopy{n, g.uncheckedIndices != nil}
+	if exit, ok := g.matchExits[key]; ok {
 		g.emit(n.Position(), "%s: goto %s;", exit.label, exit.target)
 	}
-	g.matches = append(g.matches, activeMatch{n, len(g.blocks)})
+	g.matches = append(g.matches, activeMatch{key, len(g.blocks)})
 	for i, arm := range n.Arms {
 		labels[i] = g.temp()
 		g.emit(arm.Position(), "%s: {", labels[i])

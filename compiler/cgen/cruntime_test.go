@@ -41,16 +41,16 @@ func TestRuntimeBytes(t *testing.T) {
 		wantEntry   string
 	}{
 		{"ordinary", Recording{}, 0,
-			"926da8f6bfec4032d68e3925f0d3bc1cf4bdeeeb1c4d52a9fa3bf1f5c59c0dd0",
+			"a329710533b90c8cc2923e30843cd99b0d37b2422d1d0494d056695c6e849918",
 			"13cbe4420b84d8136428187f3d1d666859c30ccc46d6a3e5de83dd9e4ec9c798"},
 		{"record", Recording{Hash: hash}, 0,
-			"151c10be402489dde10dac829af3c0f8c38534f9df4e99db439ecb2cdf7e37ea",
+			"50d91c98d3cfac4e438646fecb47920c1fb8f1d61b1465f131d16435e76bba7e",
 			"3415f35d6798f042f0161991816be7de791bc2ffa6dfd6974be3ba56d498275e"},
 		{"replay", Recording{Hash: hash, Replay: true}, 0,
-			"151c10be402489dde10dac829af3c0f8c38534f9df4e99db439ecb2cdf7e37ea",
+			"50d91c98d3cfac4e438646fecb47920c1fb8f1d61b1465f131d16435e76bba7e",
 			"aa2f6ed8300cc9d09dea87d07d46c762687760f97b7ea33de0213bd883504137"},
 		{"pool", Recording{}, 1,
-			"a2ac39e2c18186cf7dae68bff86dd629a48e367bcb221e4da73bdf4c34f823e4",
+			"f4a5cf9cd456418c83229ad42dfad48a2b08783c39be93107bb639e48ea7ebf3",
 			"609f67fa7240788a0467eaecd04f3499f1194611f5455a413d684d796552f40d"},
 	} {
 		t.Run(test.name, func(t *testing.T) {

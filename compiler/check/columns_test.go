@@ -9,6 +9,21 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+func TestColumnLoopCannotAssignSlice(t *testing.T) {
+	source, at := marked(t, `fn step(ps: mut soa []Vec2, other: ref soa []Vec2, n: i64) {
+    for i in 0..n {
+        ps[i].x = 1.0
+        @ps = other
+    }
+}
+
+fn main() {}
+`)
+	if d := Check(parse(t, source)); d == nil || d.Code != "E5003" || d.Position != at {
+		t.Fatalf("diagnostic = %+v, want E5003 at %+v", d, at)
+	}
+}
+
 func TestNestedColumnBorrowPaths(t *testing.T) {
 	const head = `struct Pair {
     x: i64
