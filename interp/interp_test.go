@@ -1832,7 +1832,7 @@ func TestUnaryChainOrder(t *testing.T) {
 	}
 }
 
-// 6.4, 13.2: a stop in a chain is at its own operator, not at the first one.
+// 6.5, 13.2: a stop in a chain is at its own operator, not at the first one.
 func TestUnaryChainStopPosition(t *testing.T) {
 	t.Parallel()
 	_, stop := runProgramCollectWrites(t, `fn main() {
