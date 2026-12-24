@@ -191,8 +191,9 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 	if lookupErr == nil {
 		family, interrupted, err = signals.cCompilerFamily(cc, dir, stderr)
 	}
-	flags := cCompilerFlags(options.sanitize, family, runtime.GOARCH)
-	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH, flags}
+	linkFlags := cCompilerFlags(options.sanitize, family, runtime.GOARCH)
+	generatedFlags := generatedCFlags(linkFlags, family)
+	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH, generatedFlags}
 	var key resultKey
 	var eligible bool
 	if lookupErr == nil && interrupted == 0 && err == nil && allowStoredResult {
@@ -215,7 +216,7 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 		err = fmt.Errorf("C compiler %q: %w", compilerName(), lookupErr)
 	} else if !hit && interrupted == 0 && err == nil {
 		diagnostics := &compilerDiagnostics{Writer: stderr}
-		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, flags, diagnostics, frames, options.links...)
+		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, generatedFlags, linkFlags, diagnostics, frames, options.links...)
 		if eligible && !diagnostics.written && interrupted == 0 && err == nil && stackErr == nil {
 			image = key.capture(exe)
 		}

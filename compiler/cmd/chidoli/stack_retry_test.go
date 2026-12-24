@@ -85,7 +85,7 @@ exec "$REAL_CC" "$@"
 	}
 }
 
-// Rules 11.8 and 14.7. Different failures reach each retry stage.
+// Rules 11.8, 14.7, and 14.9. Different failures reach each retry stage.
 const stackRetryCC = `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
@@ -93,12 +93,21 @@ flags=
 while [ "$1" != -o ]; do
     case "$1" in
         -fsanitize=*) sanitized=yes ;;
+        -mllvm) test "$2" = -inline-threshold=25; inline_limit=yes ;;
+        -inline-threshold=25) threshold=yes ;;
         *.c) source=$1 ;;
     esac
     case "$1" in *.c) ;; *) flags="$flags $1" ;; esac
     shift
 done
 test "${sanitized:-no}" = "$WANT_SANITIZE"
+if [ "$source" = ./link.c ]; then
+    test "${inline_limit:-no}" = no && test "${threshold:-no}" = no || exit 1
+    printf x >> link-calls
+    : > "$2"
+    exit 0
+fi
+test "${inline_limit:-no}" = yes
 test "${source%/*}" = "$TMPDIR"
 test "$#" = 3 && test "$3" = -lm
 printf x >> calls
@@ -318,6 +327,7 @@ func TestStackCompilerProbeFailure(t *testing.T) {
 	}
 }
 
+// Rule 14.9. Check both compiler families and supported architectures.
 func TestStackCompilerFlags(t *testing.T) {
 	for _, tc := range []struct {
 		version string
@@ -342,19 +352,58 @@ printf '%s\n' "$BANNER"
 				t.Fatalf("compiler family = %v, exit = %d, err = %v", family, code, err)
 			}
 			for _, arch := range []string{"arm64", "amd64"} {
-				flags := cCompilerFlags(true, family, arch)
-				for _, flag := range []string{"-mno-outline", "-fno-partial-inlining", "-fno-ipa-icf"} {
-					want := slices.Contains(tc.flags, flag) && (flag != "-mno-outline" || arch == "arm64")
-					if slices.Contains(flags, flag) != want {
-						t.Errorf("%s flags %v, want %s present = %t", arch, flags, flag, want)
+				for _, sanitize := range []bool{false, true} {
+					linkFlags := slices.Grow(cCompilerFlags(sanitize, family, arch), 2)
+					flags := generatedCFlags(linkFlags, family)
+					linkArgs := append(linkFlags, "-c", "link.c")
+					for _, flag := range []string{"-mno-outline", "-fno-partial-inlining", "-fno-ipa-icf"} {
+						want := slices.Contains(tc.flags, flag) && (flag != "-mno-outline" || arch == "arm64")
+						if slices.Contains(flags, flag) != want {
+							t.Errorf("%s flags %v, want %s present = %t", arch, flags, flag, want)
+						}
 					}
-				}
-				if !slices.Contains(flags, "-fstack-usage") {
-					t.Error("sanitized build omitted -fstack-usage")
+					if !slices.Contains(flags, "-fstack-usage") {
+						t.Error("build omitted -fstack-usage")
+					}
+					llvm := slices.Index(flags, "-mllvm")
+					threshold := slices.Index(flags, "-inline-threshold=25")
+					if family == clangCompiler && (llvm < 0 || threshold != llvm+1) ||
+						family == gccCompiler && (llvm >= 0 || threshold >= 0) {
+						t.Errorf("%s sanitize=%t: unexpected inlining flags in %v", arch, sanitize, flags)
+					}
+					if slices.Contains(linkArgs, "-mllvm") || slices.Contains(linkArgs, "-inline-threshold=25") {
+						t.Errorf("%s sanitize=%t: unexpected inlining flags in link arguments %v", arch, sanitize, linkArgs)
+					}
 				}
 			}
 		})
 	}
+}
+
+// Rule 14.9. A linked C file gets its own flags, and each generated C
+// compilation in the retry sequence gets the inlining limit.
+func TestStackRetryLinkFlags(t *testing.T) {
+	setupStackRetry(t)
+	buildResult(t, "linked", "--link", "link.c")
+	requireFileContents(t, "link-calls", "x")
+	requireFileContents(t, "calls", "xxx")
+}
+
+// Rules 12.9 and 14.9. An image keyed by the old flags must miss the cache.
+func TestStackInlineLimitStoredResult(t *testing.T) {
+	cache := setupResults(t)
+	buildResult(t, "first", "--no-cache")
+	tools := buildTools{os.Getenv("CC"), runningCompiler, runtime.GOOS + "/" + runtime.GOARCH,
+		cCompilerFlags(false, clangCompiler, runtime.GOARCH)}
+	oldKey, ok := tools.buildKey(options{}, "first.c", processStart)
+	if !ok {
+		t.Fatal("old flag list was ineligible for a stored result")
+	}
+	oldKey.publish(oldKey.capture("first"), nil)
+	resultEntries(t, cache, 1)
+	buildResult(t, "second")
+	requireFileContents(t, "calls", "xx")
+	resultEntries(t, cache, 2)
 }
 
 func TestStackFlagsStoredResult(t *testing.T) {

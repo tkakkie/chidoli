@@ -17,16 +17,16 @@ import (
 
 var errMissingRetryDefinition = errors.New("missing C function definition for stack frame retry")
 
-func (signals interrupts) compileCheckedC(cc, source, exe string, args []string, stderr io.Writer,
+func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags, linkFlags []string, stderr io.Writer,
 	frames cgen.StackFrames, links ...string) (interrupted int, err, stackErr error) {
 	dir := filepath.Dir(source)
-	inputs, interrupted, err := signals.compileLinkInputs(cc, dir, stderr, args, links)
+	inputs, interrupted, err := signals.compileLinkInputs(cc, dir, stderr, linkFlags, links)
 	if interrupted != 0 || err != nil {
 		return interrupted, err, nil
 	}
 	original, image := source, exe
 	for attempt := range 3 {
-		interrupted, err = signals.linkC(cc, source, image, stderr, args, inputs)
+		interrupted, err = signals.linkC(cc, source, image, stderr, generatedFlags, inputs)
 		if interrupted != 0 || err != nil {
 			return interrupted, err, nil
 		}

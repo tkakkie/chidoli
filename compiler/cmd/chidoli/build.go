@@ -651,6 +651,16 @@ func cCompilerFlags(sanitize bool, family cCompilerFamily, arch string) []string
 	return args
 }
 
+func generatedCFlags(linkFlags []string, family cCompilerFamily) []string {
+	// Force appends to allocate so compiling a link input cannot overwrite
+	// the generated C flags, even when linkFlags has spare capacity.
+	flags := linkFlags[:len(linkFlags):len(linkFlags)]
+	if family == clangCompiler {
+		flags = append(flags, "-mllvm", "-inline-threshold=25")
+	}
+	return flags
+}
+
 func (signals interrupts) compileLinkInputs(cc, dir string, stderr io.Writer, args, links []string) ([]string, int, error) {
 	inputs := make([]string, 0, len(links))
 	for i, path := range links {
