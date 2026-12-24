@@ -22,7 +22,7 @@ pull request that adds the part it needs.
 
 | Measurement | Starts with | Pull requests that change Go code | Nightly and `bench` |
 | --- | --- | --- | --- |
-| (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | 10,000 lines | Every workload, and linearity |
+| (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | No | Every workload, and linearity |
 | (2a) Start-up: `chidoli build` on a file whose first token is a lexical error | The command line | Yes | Yes |
 | (2b) Late type error | The type checker | Yes | Yes |
 | (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions and Modules 10,000 |
@@ -32,10 +32,12 @@ pull request that adds the part it needs.
 Pass rules:
 
 - **Pull requests (smoke check).** One warm-up, then one run of each
-  measurement in the table. After one retry, a time fails above four times its
-  target, and (1) below a tenth of its target throughput: it runs beside the
-  other packages' tests, and a loaded shared runner was seen to be 4.7 times
-  too slow. (4) fails above its target. The whole check stays within one
+  measurement that the table gives for them. The check fails when a measurement cannot run or
+  gives a wrong result, and when (4) is above its target. It logs the times
+  and never fails on them: it runs beside the other packages' tests, and even
+  limits of four times the targets failed under that load without a change
+  in the compiler (#814). The nightly run looks for slowdowns after the merge, and the
+  label `bench` does before it. The whole check stays within one
   minute of the pull request's run, inside the CI time budget in
   [`docs/workflow.md`](../workflow.md); if it grows past that, workloads move to nightly,
   never the other way.
@@ -52,7 +54,7 @@ Pass rules:
   is confirmed on the reference machine instead ("Absolute targets").
 - **No earlier result.** The first run of a measurement, or the first after
   its workload or the runner changes, records a baseline and does not
-  fail on comparison. The smoke check's limits still apply.
+  fail on comparison. The limit of (4) in the smoke check still applies.
 - **Absolute targets.** Shared runners are not the reference machine, so
   the checks above catch only large misses and regressions. Each nightly
   run also reports every measurement against its target, scaled by the
