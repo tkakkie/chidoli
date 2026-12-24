@@ -409,6 +409,49 @@ func TestWideInferenceWork(t *testing.T) {
 	}
 }
 
+func TestWideLayoutHelpInferenceWork(t *testing.T) {
+	const width, sites = 63, 512
+	var params, args []string
+	for i := 1; i <= width; i++ {
+		params = append(params, fmt.Sprintf("A%d", i))
+		args = append(args, fmt.Sprintf("[%d]T", i))
+	}
+	wide := strings.Join(args, ", ")
+	var source strings.Builder
+	fmt.Fprintf(&source, `struct W[%s] {
+    n: u8
+}
+
+struct Holder[T] {
+    xs: [2]W[%s]
+}
+
+let saved: soa [2]W[%s] = zeroed()
+`, strings.Join(params, ", "), wide, strings.ReplaceAll(wide, "T", "u8"))
+	for i := range sites {
+		fmt.Fprintf(&source, "let a%d = Holder{xs: saved}\n", i)
+	}
+	source.WriteString("\nfn main() {}\n")
+	tree := parse(t, source.String())
+	var errors, steps int
+	c := newChecker(tree, func(d lexer.Diagnostic) {
+		if d.Code != "E4001" || d.Help != sequenceLayoutHelp {
+			t.Fatalf("diagnostic = %+v, want E4001 with layout help", d)
+		}
+		errors++
+	})
+	c.inferenceSteps = &steps
+	c.declare(tree)
+	c.prepare(c.cycles(tree.Decls))
+	if errors != sites {
+		t.Fatalf("got %d layout mismatch errors, want %d", errors, sites)
+	}
+	// The element comparison for 21.7 is shared by all global initializers.
+	if steps < width || steps > 3*width+8 {
+		t.Fatalf("visited %d inference types for width %d and %d global initializers", steps, width, sites)
+	}
+}
+
 func TestPrepareReusesOrdinaryGenericCopy(t *testing.T) {
 	const width, sites = 64, 512
 	var params, args []string

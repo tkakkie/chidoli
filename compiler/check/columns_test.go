@@ -81,6 +81,7 @@ fn main() {
 	}
 }
 
+// The layout help in 21.7 applies to typed sequences, including with inference.
 func TestGenericColumnLayoutHelp(t *testing.T) {
 	const help = "The two layouts are different types. Declare both with the same one, or copy the elements in a loop."
 	const types = `struct Cell {
@@ -92,13 +93,25 @@ struct Pair[A, B] {
     second: B
 }
 
+struct Holder[T] {
+    xs: [2]T
+}
+
 `
 	for _, tc := range []struct {
 		name, params, call, help string
 	}{
 		{"slice", "[T](xs: ref []T)", "use(@cols)", help},
 		{"array", "[T](xs: ref [2]T)", "use(@cols)", help},
+		{"different length", "[T](xs: ref [2]T)", "use(@long_cols)", help},
 		{"column slice", "[T](xs: ref []T)", "use(@col_slice)", help},
+		{"row array", "[A, B](xs: ref soa []Pair[A, B])", "use(@rows)", help},
+		{"row list", "[A, B](xs: ref soa []Pair[A, B])", "use(@row_list)", help},
+		{"mut parameter", "[T](xs: mut [2]T)", "use(mut @mutable_cols)", help},
+		{"value parameter", "[T](xs: [2]T)", "use(@cols)", help},
+		{"struct field", "[T](xs: ref T)", "let holder = Holder{xs: @cols}", help},
+		{"ref array literal", "[A, B](xs: ref soa [2]Pair[A, B])", "use((@[Pair{first: 1, second: 2}, Pair{first: 3, second: 4}]))", ""},
+		{"value array literal", "[A, B](xs: soa [2]Pair[A, B])", "use(@[Pair{first: 1, second: 2}, Pair{first: 3, second: 4}])", ""},
 		{"settled same", "[T](first: T, xs: ref []T)", "use(cell, @cols)", help},
 		{"settled different", "[T](first: T, xs: ref []T)", "use(other, @cols)", ""},
 		{"different shape", "[T](xs: ref []Option[T])", "use(@cols)", ""},
@@ -111,10 +124,14 @@ struct Pair[A, B] {
 
 fn probe(
     cols: ref soa [2]Cell,
+    long_cols: ref soa [3]Cell,
     col_slice: ref soa []Cell,
+    mutable_cols: mut soa [2]Cell,
     cell: Cell,
     other: i64,
     pairs: ref soa [2]Pair[Cell, i64],
+    rows: ref [2]Pair[Cell, i64],
+    row_list: ref List[Pair[Cell, i64]],
 ) {
     %s
 }

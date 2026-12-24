@@ -63,8 +63,9 @@ type inferenceKey struct {
 }
 
 type overlayResult struct {
-	inferred map[int]*checkedType
-	code     string
+	inferred       map[int]*checkedType
+	code           string
+	layoutMismatch bool
 }
 
 func (c *checker) inferenceShape(param *checkedType) *inferenceShape {
@@ -177,9 +178,8 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 			switch result.code {
 			case "E4001":
 				help := ""
-				// Compare only the elements, keeping any new bindings provisional.
-				if differentSequenceLayouts(e.typ, arg.param) &&
-					c.overlay(arg.param.elem, e.typ.elem, settled).inferred != nil {
+				_, literal := ungroup(arg.node).(*ast.ArrayLiteral)
+				if result.layoutMismatch && !literal {
 					help = sequenceLayoutHelp
 				}
 				c.error(anchor(arg.node), result.code, "type mismatch", help)
@@ -219,6 +219,11 @@ func (c *checker) inferOverlay(param, actual *checkedType, settled []*checkedTyp
 	result, ok := binding.overlays[actual]
 	if !ok {
 		result = c.overlay(param, actual, settled)
+		if result.code == "E4001" && differentSequenceLayouts(actual, param) {
+			// Compare the elements with provisional bindings and cache the
+			// answer with the whole comparison.
+			result.layoutMismatch = c.overlay(param.elem, actual.elem, settled).inferred != nil
+		}
 		if binding.overlays == nil {
 			binding.overlays = make(map[*checkedType]overlayResult)
 		}
