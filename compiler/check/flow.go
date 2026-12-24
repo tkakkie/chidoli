@@ -34,6 +34,7 @@ func newBody(fn *ast.Function) *Body {
 	return &Body{
 		fn:          fn,
 		expressions: make([]bodyExpression, fn.ExprEnd-fn.ExprStart),
+		calls:       make([]CallTarget, 0, fn.BodyCalls),
 		bindings:    make(map[*ast.Binding]bodyBinding),
 		counters:    make(map[*ast.For]*checkedType),
 		arms:        make(map[*ast.Block]matchArm),
