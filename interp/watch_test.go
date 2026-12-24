@@ -1599,12 +1599,12 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		runWithin126(t, b.String(), "1\n")
 	})
 
-	// Rule 6.12, 6.13, 12.5, 12.6: 100 nested calls to a function returning
+	// Rule 6.12, 6.13, 12.5, 12.6: 250 nested calls to a function returning
 	// [1][1]...[1]u8 (1,000 levels), each followed by 1,000 [0] indexes.
-	t.Run("nested_call_result_index_100x1000", func(t *testing.T) {
+	t.Run("nested_call_result_index_250x1000", func(t *testing.T) {
 		t.Parallel()
 		const (
-			calls = 100
+			calls = 250
 			depth = 1000
 		)
 		var b strings.Builder
@@ -1628,12 +1628,12 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		runWithin126(t, b.String(), "0\n")
 	})
 
-	// Rule 6.11, 6.13, 12.5, 12.6: 100 nested calls to a function returning
+	// Rule 6.11, 6.13, 12.5, 12.6: 250 nested calls to a function returning
 	// a 1,000-level single-field struct chain, each followed by 1,000 .x accesses.
-	t.Run("nested_call_result_field_100x1000", func(t *testing.T) {
+	t.Run("nested_call_result_field_250x1000", func(t *testing.T) {
 		t.Parallel()
 		const (
-			calls = 100
+			calls = 250
 			depth = 1000
 		)
 		var b strings.Builder
@@ -1827,6 +1827,87 @@ fn main() {
 			out, stop, _ := runCollect(t, tc.src)
 			if stop != nil || out != tc.want {
 				t.Errorf("got output %q and stop %+v, want %q and no stop", out, stop, tc.want)
+			}
+		})
+	}
+}
+
+// TestPostfixChainForms checks order, results and stop positions of chains with
+// parentheses, swizzles of places, .len, indexes that hold chains, and generic
+// bodies (6.11 to 6.13, 6.17, 11.2).
+func TestPostfixChainForms(t *testing.T) {
+	t.Parallel()
+	const header = `struct Inner {
+    b: [2]i64
+    v: Vec2
+}
+
+struct Outer {
+    a: [2]Inner
+}
+
+fn f() -> Outer {
+    print(1)
+    return Outer{
+        a: [
+            Inner{b: [1, 42], v: Vec2{x: 3.0, y: 9.0}},
+            Inner{b: [20, 30], v: Vec2{x: 5.0, y: 7.0}},
+        ],
+    }
+}
+
+fn say(n: i64) -> i64 {
+    print(n + 100)
+    return n
+}
+
+`
+	for _, tc := range []struct {
+		name, src, want string
+		stop            Pos
+	}{
+		{"values_places_and_nested_indexes", `fn main() {
+    print(((f().a)[say(0)]).b[say(1)])
+    let v = Vec2{x: 3.0, y: 9.0}
+    print((v).yx.x)
+    let o = f()
+    print((o.a[1].v).yx.x)
+    print(f().a[say(1)].b.len)
+    print(f().a[f().a[0].b[0]].b[1])
+}
+`, "1\n100\n101\n42\n9\n1\n7\n1\n101\n2\n1\n1\n30\n", Pos{}},
+		{"generic_body", `fn pick[T](xs: ref [2]Pair[T], i: i64) -> T {
+    return copy((xs[i].inner).values[say(i)])
+}
+
+struct Pair[T] {
+    inner: Values[T]
+}
+
+struct Values[T] {
+    values: [1]T
+}
+
+fn main() {
+    let xs = [Pair{inner: Values{values: [7]}}, Pair{inner: Values{values: [8]}}]
+    print(pick(xs, 0))
+    let ys = [Pair{inner: Values{values: [true]}}, Pair{inner: Values{values: [false]}}]
+    print(pick(ys, 1))
+}
+`, "100\n7\n101\n", Pos{Line: 26, Col: 37}},
+		{"len_checks_the_index", `fn main() {
+    print(f().a[say(2)].b.len)
+}
+`, "1\n102\n", Pos{Line: 26, Col: 16}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, stop, _ := runCollect(t, header+tc.src)
+			if out != tc.want {
+				t.Errorf("got output %q, want %q", out, tc.want)
+			}
+			if (stop != nil) != (tc.stop != Pos{}) || stop != nil && (stop.Code != "R0201" || stop.Pos != tc.stop) {
+				t.Errorf("got stop %+v, want R0201 at %+v, or none for the zero position", stop, tc.stop)
 			}
 		})
 	}
