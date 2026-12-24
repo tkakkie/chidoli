@@ -570,10 +570,10 @@ func TestStackFlagsStoredResult(t *testing.T) {
 	}
 }
 
-// Rules 14.7 and 21.8. Force a retry on a user function and column helpers
-// while using the real compiler to build and link.
-func TestStackRetryReusesLinkObject(t *testing.T) {
+func buildStackRetryWithColumns(t *testing.T, failColumn string) (int, string) {
+	t.Helper()
 	t.Chdir(t.TempDir())
+	t.Setenv("FAIL_COLUMN", failColumn)
 	t.Setenv("REAL_CC", compilerName())
 	t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
 set -eu
@@ -585,10 +585,18 @@ while [ "$1" != -o ]; do
     shift
 done
 if [ "$generated" = no ]; then exit 0; fi
+printf x >> calls
 case "$TMPDIR" in
-    */retry) touch retried ;;
-    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write >> "${2%.o}.su" ;;
+    */retry/retry) attempt=third ;;
+    */retry) attempt=second ;;
+    *) attempt=first ;;
 esac
+if [ "$attempt" = first ] || [ -n "$FAIL_COLUMN" ]; then
+    printf 'p.chi:1:chdu_main\t8192\tstatic\n' >> "${2%.o}.su"
+fi
+if [ "$attempt" = "$FAIL_COLUMN" ]; then
+    printf 'p.chi:1:chd_cols_0_read\t8192\tstatic\n' >> "${2%.o}.su"
+fi
 `, 0700))
 	testFile(t, "ext.c", "#warning external warning\nint external(void) { return 42; }\n", 0600)
 	testFile(t, "p.chi", `extern "external" fn ext() -> i32
@@ -609,20 +617,43 @@ fn main() {
 }
 `, 0600)
 	var stderr bytes.Buffer
-	if code := run([]string{"build", "p.chi", "-o", "out", "--no-cache", "--link", "ext.c"}, &stderr); code != 0 {
-		t.Fatalf("build exited %d: %s", code, &stderr)
+	code := run([]string{"build", "p.chi", "-o", "out", "--no-cache", "--link", "ext.c"}, &stderr)
+	return code, stderr.String()
+}
+
+// Rule 11.8. A failing column helper ends the build even when main fails too.
+func TestStackRetryColumnFailure(t *testing.T) {
+	for _, tc := range []struct{ attempt, calls string }{
+		{"first", "x"},
+		{"second", "xx"},
+		{"third", "xxx"},
+	} {
+		t.Run(tc.attempt, func(t *testing.T) {
+			code, stderr := buildStackRetryWithColumns(t, tc.attempt)
+			const want = "internal error: C stack frames for chd_cols_0_read exceed their limit"
+			if code != 3 || !strings.Contains(stderr, want) {
+				t.Errorf("exit = %d, stderr = %q, want 3 and %q", code, stderr, want)
+			}
+			requireFileContents(t, "calls", tc.calls)
+		})
 	}
-	if _, err := os.Stat("retried"); err != nil {
-		t.Fatal(err)
+}
+
+// Rules 14.7 and 21.8. Force a retry on main while using the real compiler to build and link.
+func TestStackRetryReusesLinkObject(t *testing.T) {
+	code, stderr := buildStackRetryWithColumns(t, "")
+	if code != 0 {
+		t.Fatalf("build exited %d: %s", code, stderr)
 	}
+	requireFileContents(t, "calls", "xx")
 	warnings := 0
-	for _, line := range strings.Split(stderr.String(), "\n") {
+	for _, line := range strings.Split(stderr, "\n") {
 		if strings.Contains(line, "warning:") && strings.Contains(line, "external warning") {
 			warnings++
 		}
 	}
 	if warnings != 1 {
-		t.Errorf("got %d external warnings, want 1:\n%s", warnings, &stderr)
+		t.Errorf("got %d external warnings, want 1:\n%s", warnings, stderr)
 	}
 	out, err := exec.Command("./out").CombinedOutput()
 	if err != nil || string(out) != "42\n" {
