@@ -2105,8 +2105,6 @@ v0.0.6/26/stmt_try_ok_or_move_run.chi
 v0.0.6/26/stmt_try_some_move_run.chi
 v0.0.6/26/try_owner_run.chi
 v0.0.6/26/var_own_for_mut_run.chi
-v0.0.6/27/call_calloc_free_run.chi
 v0.0.6/27/call_frexp_mut_i32_run.chi
-v0.0.6/27/call_malloc_free_run.chi
 v0.0.6/27/call_modf_mut_f64_run.chi
 v0.0.6/27/fn_resource_other_module_run/main.chi
