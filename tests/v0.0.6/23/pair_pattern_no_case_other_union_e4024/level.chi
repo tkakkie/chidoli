@@ -1,0 +1,7 @@
+pub union Shape {
+    Empty
+}
+
+pub union Other {
+    Blank
+}

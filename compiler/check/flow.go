@@ -407,6 +407,7 @@ func (f *flowCheck) statement(stmt ast.Stmt, path flowPath, loop *flowLoop) flow
 		}
 		return flowPath{}
 	case *ast.Arena:
+		// The room for alignment in the arena region follows from this (14.13).
 		f.frameCost += 24
 		f.expr(n.Capacity, &path, true, true)
 		return f.block(n.Body, path, loop)

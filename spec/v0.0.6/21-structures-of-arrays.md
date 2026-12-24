@@ -275,7 +275,7 @@ Iterations are **independent** if all of these hold:
 2. The body has no call but conversions and no `break`, `continue`, `return` or `?`, and its first copy contains no check of a stop, not
    even one that can never fail.
 3. The body assigns only to `ps[i]`, to places that begin with it, and to variables that it declares or places in them.
-4. The body reads only the same, `i`, `ps.len`, global constants of a number type or `bool`, and names of a number type, `bool` or a
+4. The body reads only the places that 3 names (so of `ps` only the element `i`), `i`, `ps.len`, global constants of a number type or `bool`, and names of a number type, `bool` or a
    vector type that are not parameters with a mode.
 
 Only then may the C for Clang have `#pragma clang loop vectorize(assume_safety)` before the first copy, and then every

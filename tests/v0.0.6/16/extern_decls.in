@@ -1,0 +1,4 @@
+resource   File
+extern"level_open"fn  open_file ( path : ref  str ) -> Option [ File ]
+pub  extern   "level_read"   fn read_file ( file: mut   File , out: mut  [ ] u8 , n : i32 , ) -> i64
+extern "level_close"fn close_file(file:move  File)

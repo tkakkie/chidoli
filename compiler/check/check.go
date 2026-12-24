@@ -230,7 +230,7 @@ type checker struct {
 	inDefer       bool
 	missingHelp   func() string
 	composites    map[typeKey]*checkedType
-	columnSizes   map[*checkedType]*[viewAlignment]columnSize
+	columnSizes   map[*checkedType]*[MaxAlignment]columnSize
 	literals      []literalClass
 	report        func(lexer.Diagnostic)
 	errorCount    int

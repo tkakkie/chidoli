@@ -227,7 +227,7 @@ fn main() {}
 		}
 	}
 	for _, line := range []string{
-		// 27.5: Every program with an external function emits the vector layouts.
+		// 27.5: A program with an external function emits all vector layouts.
 		`_Static_assert(sizeof(struct Vec2) == 8 && _Alignof(struct Vec2) == 4, "layout of Vec2");`,
 		`_Static_assert(__builtin_offsetof(struct Vec2, x) == 0, "field offset");`,
 		`_Static_assert(__builtin_offsetof(struct Vec2, y) == 4, "field offset");`,
