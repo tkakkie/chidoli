@@ -104,6 +104,22 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"return", "ps[i].pos += 1.0\n        return", 2, false},
 		{"conversion check", "ps[i].pos = f32(i32(i))", 2, false},
 		{"integer check that cannot fail", "ps[i].pos = f32(i + 0)", 2, false},
+		{"condition", "if scalar > 0.0 {\n            ps[i].pos = 1.0\n        }", 2, false},
+		{"then branch", "if i > 0 {\n            sum += ps[i].pos\n        }", 2, false},
+		{"else if branch", "if i > 0 {\n            ps[i].pos = 1.0\n        } else if i < 0 {\n            sum += ps[i].pos\n        }", 2, false},
+		{"else branch", "if i > 0 {\n            ps[i].pos = 1.0\n        } else {\n            sum += ps[i].pos\n        }", 2, false},
+		{"binding", "let v = scalar\n        ps[i].pos = v", 2, false},
+		{"right operand", "ps[i].pos = 1.0 + scalar", 2, false},
+		{"struct literal", "ps[i] = Row{pos: scalar}", 2, false},
+		{"unary integer check", "ps[i].pos = f32(-i)", 2, false},
+		{"match", "match Some(ps[i].pos) {\n            Some(v) {\n                ps[i].pos = v\n            }\n            None {}\n        }", 2, false},
+		{"defer", "defer touch(mut sum)\n        ps[i].pos = 1.0", 2, false},
+		{"option field", "ps[i].pos = 1.0", 2, false},
+		{"nested array field", "ps[i].pos = 1.0", 2, false},
+		{"nested plain field", "ps[i].pos = 1.0", 2, true},
+		{"independent branches", "if i > 0 {\n            ps[i] = Row{pos: 1.0}\n        } else {\n            ps[i].pos = -ps[i].pos\n        }", 2, true},
+		{"most calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 16), 2, false},
+		{"too many calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 17), 1, false},
 		{"compound integer check", "var k = i\n        k += 0\n        ps[i].pos = f32(k)", 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,6 +131,12 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 				source += "    let outside = Row{pos: 1.0}\n"
 			case "array field":
 				source = strings.Replace(source, "    pos: f32\n", "    pos: f32\n    extra: [2]u8\n", 1)
+			case "option field":
+				source = strings.Replace(source, "    pos: f32\n", "    pos: f32\n    extra: Option[f32]\n", 1)
+			case "nested array field":
+				source = "struct Inner {\n    values: [2]u8\n}\n\n" + strings.Replace(source, "    pos: f32\n", "    pos: f32\n    extra: Inner\n", 1)
+			case "nested plain field":
+				source = "struct Inner {\n    value: Vec2\n}\n\n" + strings.Replace(source, "    pos: f32\n", "    pos: f32\n    extra: Inner\n", 1)
 			}
 			source += "    for i in 0.." + end + " {\n        " + tc.body + "\n    }\n}\n\nfn main() {}\n"
 			body := generatedFunction(t, translateConstantData(t, source), "step")
@@ -151,23 +173,27 @@ func TestColumnLoopSourceLines(t *testing.T) {
 
 fn main() {}
 `
-	var headers, stores int
-	scanSourceLines(t, translateConstantData(t, source), "constants.chi", func(line int, code string, _ bool) {
-		if strings.Contains(code, "for (int64_t chdu_i = ") {
-			headers++
-			if line != 2 {
-				t.Errorf("loop header mapped to line %d, want 2", line)
+	// The directive before the pragma differs for a loop on the first lines.
+	for before := range 4 {
+		var headers, stores int
+		moved := strings.Repeat("\n", before) + source
+		scanSourceLines(t, translateConstantData(t, moved), "constants.chi", func(line int, code string, _ bool) {
+			if strings.Contains(code, "for (int64_t chdu_i = ") {
+				headers++
+				if line != before+2 {
+					t.Errorf("loop header mapped to line %d, want %d", line, before+2)
+				}
 			}
-		}
-		if strings.Contains(code, "= 0x1.1d18p+13f") {
-			stores++
-			if line != 3 {
-				t.Errorf("loop store mapped to line %d, want 3", line)
+			if strings.Contains(code, "= 0x1.1d18p+13f") {
+				stores++
+				if line != before+3 {
+					t.Errorf("loop store mapped to line %d, want %d", line, before+3)
+				}
 			}
+		})
+		if headers != 2 || stores != 2 {
+			t.Errorf("got %d loop headers and %d stores, want two each", headers, stores)
 		}
-	})
-	if headers != 2 || stores != 2 {
-		t.Errorf("got %d loop headers and %d stores, want two each", headers, stores)
 	}
 }
 

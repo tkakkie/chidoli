@@ -322,6 +322,7 @@ func (b *Body) ColumnLoop(loop *ast.For) ColumnLoop { return b.columnLoops[loop]
 
 type columnRange struct {
 	loop    *ast.For
+	calls   int // Length of Body.calls before the loop body.
 	nested  bool
 	slices  []*ast.Name
 	seen    map[*local]bool
@@ -351,10 +352,23 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 	r.indices = append(r.indices, n)
 }
 
+// Two copies of a body double its frame and the work of the C compiler, above
+// all for calls of functions, so a body with more of them than this is written once.
+const maxColumnLoopCalls = 16
+
 func (c *checker) finishColumnRange(r *columnRange) {
 	if r == nil || r.nested || !slices.ContainsFunc(r.indices, func(n *ast.Index) bool {
 		return c.body.checks[n.Open]&boundsCheck != 0
 	}) {
+		return
+	}
+	calls := 0
+	for _, call := range c.body.calls[r.calls:] {
+		if call.Decl != nil {
+			calls++
+		}
+	}
+	if calls > maxColumnLoopCalls {
 		return
 	}
 	plan := ColumnLoop{Slices: r.slices, Indices: make(map[lexer.Position]bool, len(r.indices))}

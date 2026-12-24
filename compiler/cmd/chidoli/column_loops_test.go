@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -155,4 +157,41 @@ fn step(ps: mut soa []Row, n: i64) {
 
 fn main() {}
 `)
+}
+
+// Clang warns when it does not follow the pragma of 21.9, here because of the
+// sanitizer or of the copy of a large element. The build must stay silent.
+func TestColumnLoopBuildIsSilent(t *testing.T) {
+	var fields strings.Builder
+	for i := range 17 {
+		fmt.Fprintf(&fields, "    f%d: f32\n", i)
+	}
+	source := "struct Row {\n" + fields.String() + `}
+
+fn step(ps: mut soa []Row, n: i64) {
+    for i in 0..n {
+        var p = ps[i]
+        p.f1 += 1.0
+        ps[i] = p
+    }
+}
+
+fn main() {
+    var ps: soa [9]Row = zeroed()
+    step(mut ps, 9)
+    print(ps[8].f1)
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "source.chi")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{nil, {"--sanitize"}} {
+		var stderr bytes.Buffer
+		args := append([]string{"build", path, "-o", filepath.Join(dir, "program")}, flags...)
+		if code := recoverInternal(&stderr, func() int { return run(args, &stderr) }); code != 0 || stderr.Len() != 0 {
+			t.Errorf("build %v exited %d: %s", flags, code, stderr.String())
+		}
+	}
 }

@@ -162,7 +162,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 		}
 		c.columnLoop = nil
 		if n.Start != nil {
-			c.columnLoop = &columnRange{loop: n}
+			c.columnLoop = &columnRange{loop: n, calls: len(c.body.calls)}
 		}
 		c.block(n.Body)
 		candidate := c.columnLoop
