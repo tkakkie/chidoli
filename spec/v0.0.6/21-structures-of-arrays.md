@@ -265,13 +265,15 @@ The accepted and stopping examples of 21.3 to 21.6 apply to this translation.
 
 After `s` and `e` are evaluated, the C tests once whether `s >= 0` and, for every slice of the loop, `e <= ps.len`.
 If all of this holds, the **first copy** runs, which leaves out the check of `i` in `ps[i]` for the slices of the loop: there
-it cannot fail. Otherwise the **second copy** runs, which has every check, as 14.5 says. The two differ in nothing
-else, so every stop comes at the same point with the same position. The checks are still in the C, so 12.10 lists them.
+it cannot fail. Otherwise the **second copy** runs, which has exactly the checks that 14.5 asks for: all but those that 12.10 proves. The two differ in nothing
+else, so every stop comes at the same point with the same position. Making two copies does not change the list of 12.10.
 
 Iterations are **independent** if all of these hold:
 
-1. The loop has one slice `ps` and the type of its elements consists only of numbers, `bool` and vectors, also inside structs.
-2. The body has no call but conversions, no `break`, `continue`, `return` or `?`, and in the first copy nothing in it can stop.
+1. The loop has one slice `ps`, and the type of its elements is a **plain type**: a number type, `bool`, a vector type, a distinct type of a
+   plain type, or a struct whose fields all have plain types. No other type is one.
+2. The body has no call but conversions and no `break`, `continue`, `return` or `?`, and its first copy contains no check of a stop, not
+   even one that can never fail.
 3. The body assigns only to `ps[i]`, to places that begin with it, and to variables that it declares or places in them.
 4. The body reads only the same, `i`, `ps.len`, global constants of a number type or `bool`, and names of a number type, `bool` or a
    vector type that are not parameters with a mode.
