@@ -318,7 +318,7 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/23/anchor_pair_wrong_result_type_e4001/main.chi":        true,
 	"v0.0.6/23/doubtful_bad_decl_other_module_e3001/main.chi:16:18": true,
 	"v0.0.6/23/same_distinct_name_mismatch_e4001/main.chi":          true,
-	// E4024: the pattern names a union, but not the right one or no case: no row
+	// E4024: the pattern names a case of the wrong union, or a union without a case: no row
 	"v0.0.6/23/pair_pattern_no_case_on_option_e4024/main.chi":     true,
 	"v0.0.6/23/pair_pattern_no_case_other_union_e4024/main.chi":   true,
 	"v0.0.6/23/pair_pattern_no_case_union_e4024/main.chi":         true,
