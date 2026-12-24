@@ -10,7 +10,7 @@ static chd_entry **chd_table;
 static size_t chd_slots, chd_count;
 static int64_t chd_number;
 
-static size_t chd_bucket(const void *p) {
+static inline size_t chd_bucket(const void *p) {
     uintptr_t x = (uintptr_t)p;
     return (x ^ (x >> 12) ^ (x >> 5)) & (chd_slots - 1);
 }

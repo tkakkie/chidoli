@@ -247,7 +247,8 @@ static void chd_print_float(double chd_value, const char *chd_format) {
 static void chd_print_f32(float chd_value) { chd_print_float((double)chd_value, "%.9g\n"); }
 static void chd_print_f64(double chd_value) { chd_print_float(chd_value, "%.17g\n"); }
 
-static int64_t chd_clock_ns(void) {
+// Clang's low inlining threshold (14.9) would leave this as a call without inline.
+static inline int64_t chd_clock_ns(void) {
 #if CHD_VIRTUAL_CLOCK
     static uint64_t chd_time;
     uint64_t chd_now = chd_time;

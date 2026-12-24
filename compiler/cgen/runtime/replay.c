@@ -2,7 +2,7 @@
 static FILE *chd_record;
 static bool chd_changed;
 static int chd_line, chd_column;
-static void chd_location(int line, int column) {
+static inline void chd_location(int line, int column) {
     chd_line = line;
     chd_column = column;
 }

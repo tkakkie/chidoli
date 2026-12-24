@@ -27,16 +27,16 @@ func TestRuntimeBytes(t *testing.T) {
 		wantEntry   string
 	}{
 		{"ordinary", Recording{}, 0,
-			"1cad882a2a279abbcdc553432e94818157f4a52e7cd679c04a4a0441ad908309",
+			"9c9e9a24a163396f93266c0f3a185dad8c0423df9433788fffea502d7bf3671f",
 			"5cfc6dbf1e9d62d34afdf43bbf52f39a021f6e09fde669257a7dc23bab89edca"},
 		{"record", Recording{Hash: hash}, 0,
-			"388103c0a91a523afee2cf500a77b6b3b970f30c4879532de702941aa7581ddc",
+			"6b4195e2f96cec000582dea36854acd3b60a3c0cb8ae64c9f61d97a185e51537",
 			"2154ae36479d5e8d48c2b5f7f14b989328054765260e8272a993b1f92be224f2"},
 		{"replay", Recording{Hash: hash, Replay: true}, 0,
-			"12a917f763ceaf02503c4c97932c679f1e2b973c7b97ac2db69e6d44b90c4d39",
+			"d6d0b98ea77315d7ee6d960bcd0fa4dab941ceaab9215a6954b28956c87d2be6",
 			"d89c379190c1216afa0c1972a87705caeee214bdc8f1a8f6aa1af6920842de4e"},
 		{"pool", Recording{}, 1,
-			"ab6554cb87838a0ca1a1e3c212705d093e4d34da7f2ea56a64d97a41bae29d43",
+			"06d60647df878a477f8365901f93661a2cf9139de9108ee5cfd91bac6ac0b018",
 			"5cfc6dbf1e9d62d34afdf43bbf52f39a021f6e09fde669257a7dc23bab89edca"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -55,8 +55,17 @@ func TestRuntimeBytes(t *testing.T) {
 //go:embed runtime/*.c
 var runtimeFiles embed.FS
 
+func TestRuntimeClockInline(t *testing.T) {
+	for _, line := range strings.Split(cPreamble, "\n") {
+		if line == "static inline int64_t chd_clock_ns(void) {" {
+			return
+		}
+	}
+	t.Error("chd_clock_ns must be declared static inline")
+}
+
 func TestRuntimeSymbols(t *testing.T) {
-	checkSymbols := func(t *testing.T, part string) {
+	checkSymbols := func(t *testing.T, part string, required ...string) {
 		t.Helper()
 		got := generator{runtimeSymbols: make(map[string]bool)}
 		got.collectRuntimeSymbols(part)
@@ -93,6 +102,11 @@ func TestRuntimeSymbols(t *testing.T) {
 		if !reflect.DeepEqual(got.runtimeMacros, want.runtimeMacros) {
 			t.Errorf("runtime macros = %v, want %v", got.runtimeMacros, want.runtimeMacros)
 		}
+		for _, name := range required {
+			if !got.runtimeSymbols[name] {
+				t.Errorf("runtime symbol %s is missing", name)
+			}
+		}
 	}
 	files, err := runtimeFiles.ReadDir("runtime")
 	if err != nil {
@@ -109,6 +123,11 @@ func TestRuntimeSymbols(t *testing.T) {
 	}
 	t.Run("inline sections", func(t *testing.T) {
 		checkSymbols(t, cABIPool+cABIMap+cABIEnd+"static void chd_init_globals(void) {\n")
+	})
+	t.Run("static inline functions", func(t *testing.T) {
+		part := cPreamble + cPool + cMap + "CHD_DEFINE_POOL(pool, int64_t)\n" +
+			"CHD_DEFINE_MAP(map, int64_t, int64_t, int64_t, chd_map_integer_hash, CHD_MAP_EQUAL)\n"
+		checkSymbols(t, part, "chd_clock_ns", "chd_pool_take", "pool_insert", "map_get", "map_clear")
 	})
 }
 

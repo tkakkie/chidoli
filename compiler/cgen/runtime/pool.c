@@ -29,7 +29,7 @@ static void *chd_pool_alloc(chd_arena *arena, int64_t n, int64_t size,
     return arena->base + r;
 }
 
-static uint32_t chd_pool_take(chd_slot *slots, uint32_t cap, uint32_t *free_slot,
+static inline uint32_t chd_pool_take(chd_slot *slots, uint32_t cap, uint32_t *free_slot,
                               uint32_t *fresh, uint32_t row, int line, int column) {
     uint32_t slot;
     if (*free_slot != CHD_POOL_END) {
@@ -46,7 +46,7 @@ static uint32_t chd_pool_take(chd_slot *slots, uint32_t cap, uint32_t *free_slot
     return slot;
 }
 
-static uint32_t chd_pool_find(const chd_slot *slots, uint32_t fresh,
+static inline uint32_t chd_pool_find(const chd_slot *slots, uint32_t fresh,
                               uint32_t id, chd_handle handle) {
     if (handle.id != id || handle.slot >= fresh)
         return CHD_POOL_END;
@@ -56,7 +56,7 @@ static uint32_t chd_pool_find(const chd_slot *slots, uint32_t fresh,
     return slot->row_or_next;
 }
 
-static void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
+static inline void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
                              uint32_t slot, uint32_t row, uint32_t last) {
     if (row != last) {
         uint32_t moved = slots[last].slot_at_row;
@@ -84,30 +84,30 @@ static void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
         pool.free = CHD_POOL_END; \
         return pool; \
     } \
-    static chd_handle P##_insert(P *p, const T *value, int line, int column) { \
+    static inline chd_handle P##_insert(P *p, const T *value, int line, int column) { \
         uint32_t slot = chd_pool_take(p->slots, p->cap, &p->free, &p->fresh, p->len, line, column); \
         p->rows[p->len++] = *value; \
         return (chd_handle){p->id, slot, p->slots[slot].gen}; \
     } \
-    static chd_handle P##_handle_at(const P *p, uint64_t row, int line, int column) { \
+    static inline chd_handle P##_handle_at(const P *p, uint64_t row, int line, int column) { \
         if (row >= p->len) chd_stop("R0201", line, column, "index out of bounds"); \
         uint32_t slot = p->slots[row].slot_at_row; \
         return (chd_handle){p->id, slot, p->slots[slot].gen}; \
     } \
-    static uint32_t P##_get(const P *p, chd_handle h, T *out) { \
+    static inline uint32_t P##_get(const P *p, chd_handle h, T *out) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
         *out = p->rows[row]; \
         return 1; \
     } \
-    static uint32_t P##_set(P *p, chd_handle h, T *out, const T *value) { \
+    static inline uint32_t P##_set(P *p, chd_handle h, T *out, const T *value) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
         *out = p->rows[row]; \
         p->rows[row] = *value; \
         return 1; \
     } \
-    static uint32_t P##_remove(P *p, chd_handle h, T *out) { \
+    static inline uint32_t P##_remove(P *p, chd_handle h, T *out) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
         *out = p->rows[row]; \
