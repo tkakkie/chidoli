@@ -16,21 +16,23 @@ import (
 	"github.com/tkakkie/chidoli/bench/gen"
 )
 
-// workload is one source file of the compile-time report. A workload with a
-// buildLabel is built and timed (item 2b or 3) under it and must exit with
-// wantExit and, if set, a standard error starting with wantErr.
+// workload is one source program (one or more Chidoli files) of the
+// compile-time report. A workload with a buildLabel is built and timed
+// (item 2b or 3) under it and must exit with wantExit and, if set, a standard
+// error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target. D26
 // item 3 binds 300 ms to the sample of the version measured only, so the
-// target moves with each version (for v0.0.5 it is on Appendix E) and earlier
+// target moves with each version (for v0.0.6 it is on Appendix F) and earlier
 // samples stay recorded without one, as some generated programs do.
 // A workload with measureC is part of item 4.
 type workload struct {
-	name, file, group string
-	measureC          bool
-	src               []byte
-	link              []byte // C file given with --link, if any
-	stats             gen.Stats
-	netC              int
+	name, dir, group string
+	measureC         bool
+	files            []gen.File // entry module first, followed by sibling modules
+	link             []byte     // C file given with --link, if any
+	linkFile         string     // filename for --link, or "" for <base>_link.c
+	stats            gen.Stats
+	netC             int
 
 	buildLabel  string
 	buildTarget time.Duration
@@ -38,9 +40,29 @@ type workload struct {
 	wantErr     string
 }
 
+func (w *workload) srcBytes() int {
+	total := 0
+	for _, f := range w.files {
+		total += len(f.Src)
+	}
+	return total
+}
+
+func lateErrorPrefix(file string, src []byte) string {
+	line := gen.LateErrorLine(src)
+	if line <= 0 {
+		panic(fmt.Sprintf("lateErrorPrefix: no injected error line in %s", file))
+	}
+	return fmt.Sprintf("error[E4001] %s:%d:", file, line)
+}
+
 func buildWorkloads() []*workload {
 	mk := func(name, file, group string, measureC bool, src []byte) *workload {
-		return &workload{name: name, file: file, group: group, measureC: measureC, src: src, stats: gen.Measure(src)}
+		files := []gen.File{{Name: file, Src: src}}
+		return &workload{name: name, group: group, measureC: measureC, files: files, stats: gen.MeasureFiles(files)}
+	}
+	mkMulti := func(name, dir, group string, measureC bool, files []gen.File, link []byte, linkFile string) *workload {
+		return &workload{name: name, dir: dir, group: group, measureC: measureC, files: files, link: link, linkFile: linkFile, stats: gen.MeasureFiles(files)}
 	}
 	timed := func(w *workload, label string, target time.Duration) *workload {
 		w.buildLabel, w.buildTarget = label, target
@@ -48,16 +70,20 @@ func buildWorkloads() []*workload {
 	}
 	appC := mk("Appendix C", "appc.chi", "", true, gen.AppendixC())
 	appC.link = gen.AppendixCLink()
-	late := timed(mk("LateError 10,000", "late10k.chi", "", false, gen.LateError(10000)), "2b: 10,000-line late error", target2b)
-	late.wantExit, late.wantErr = 1, "error[E4001] late10k.chi:"
+	appF := mkMulti("Appendix F", "appf", "", true, gen.AppendixF(), gen.AppendixFLink(), "level.c")
+	mod10k := mkMulti("Modules 10,000", "mod10k", "", true, gen.Modules(10000), gen.ModulesLink(), "vault.c")
+	lateSrc := gen.LateError(10000)
+	late := timed(mk("LateError 10,000", "late10k.chi", "", false, lateSrc), "2b: 10,000-line late error", target2b)
+	late.wantExit, late.wantErr = 1, lateErrorPrefix("late10k.chi", lateSrc)
 	return []*workload{
 		late,
 		timed(mk("Appendix A", "appa.chi", "", true, gen.AppendixA()), "3: Build Appendix A", 0),
 		timed(mk("Appendix B", "appb.chi", "", true, gen.AppendixB()), "3: Build Appendix B", 0),
 		timed(appC, "3: Build Appendix C", 0),
 		timed(mk("Appendix D", "appd.chi", "", true, gen.AppendixD()), "3: Build Appendix D", 0),
+		timed(mk("Appendix E", "appe.chi", "", true, gen.AppendixE()), "3: Build Appendix E", 0),
 		// The 300 ms sample target (D26, 3) moves with each version.
-		timed(mk("Appendix E", "appe.chi", "", true, gen.AppendixE()), "3: Build Appendix E", target3Sample),
+		timed(appF, "3: Build Appendix F", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		timed(mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)), "3: Build 5,000 lines", 0),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
@@ -65,6 +91,7 @@ func buildWorkloads() []*workload {
 		mk("Program 50,000", "p50k.chi", "prog", true, gen.Program(50000)),
 		timed(mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)), "3: Build LongFunction 300", 0),
 		timed(mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)), "3: Build LongFunction 3,000", 0),
+		timed(mod10k, "3: Build Modules 10,000", 0),
 	}
 }
 
@@ -106,7 +133,7 @@ func maxCLinearity(workloads []*workload) (maxLin float64, missed, undef bool) {
 			if a.group == "" || a.group != b.group {
 				continue
 			}
-			if len(a.src) > len(b.src) {
+			if a.srcBytes() > b.srcBytes() {
 				a, b = b, a
 			}
 			if a.netC <= 0 {
@@ -115,10 +142,11 @@ func maxCLinearity(workloads []*workload) (maxLin float64, missed, undef bool) {
 				}
 				continue
 			}
-			if lin := (float64(b.netC) / float64(a.netC)) / (float64(len(b.src)) / float64(len(a.src))); lin > maxLin {
+			aBytes, bBytes := a.srcBytes(), b.srcBytes()
+			if lin := (float64(b.netC) / float64(a.netC)) / (float64(bBytes) / float64(aBytes)); lin > maxLin {
 				maxLin = lin
 			}
-			if 5*int64(b.netC)*int64(len(a.src)) > 6*int64(a.netC)*int64(len(b.src)) {
+			if 5*int64(b.netC)*int64(aBytes) > 6*int64(a.netC)*int64(bBytes) {
 				missed = true
 			}
 		}
@@ -332,14 +360,22 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		return cur, nil
 	}
 
-	measureBuild := func(label, name string, src, link []byte, wantExit int, wantErrPrefix string, target time.Duration) error {
-		curFn, err := makeBuildRunner(bin, curDir, name, src, link, wantExit, wantErrPrefix)
+	measureBuild := func(label, subDir string, files []gen.File, link []byte, linkFile string, wantExit int, wantErrPrefix string, target time.Duration) error {
+		curWorkDir := curDir
+		if subDir != "" {
+			curWorkDir = filepath.Join(curDir, subDir)
+		}
+		curFn, err := makeBuildRunner(bin, curWorkDir, files, link, linkFile, wantExit, wantErrPrefix)
 		if err != nil {
 			return err
 		}
 		var baseFn func(int) (time.Duration, error)
 		if baseBin != "" {
-			baseFn, err = makeBuildRunner(baseBin, baseDir, name, src, link, wantExit, wantErrPrefix)
+			baseWorkDir := baseDir
+			if subDir != "" {
+				baseWorkDir = filepath.Join(baseDir, subDir)
+			}
+			baseFn, err = makeBuildRunner(baseBin, baseWorkDir, files, link, linkFile, wantExit, wantErrPrefix)
 			if err != nil {
 				return err
 			}
@@ -369,7 +405,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 			fmt.Fprintf(os.Stderr, "compiletime: no baseline for 1: Front end: %v\n", berr)
 		}
 		same = sameWorkloads(baseIDs, curIDs)
-		measure := makeFrontEndRunner("go", cfg.baseline)
+		measure := makeFrontEndBaselineRunner("go", cfg.baseline)
 		baseFE = func(iter int) (feSample, error) {
 			s, err := measure(iter)
 			if err != nil {
@@ -394,16 +430,16 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	}
 	rows, jsonItems, missed = append(rows, feRowsOut...), append(jsonItems, feItems...), missed || feMissed
 
-	if err := measureBuild("2a: Start-up (lexical error)", "lex.chi", []byte(lexicalErrorSrc), nil, 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
+	if err := measureBuild("2a: Start-up (lexical error)", "", []gen.File{{Name: "lex.chi", Src: []byte(lexicalErrorSrc)}}, nil, "", 1, "error[E1006] lex.chi:1:1:", target2a); err != nil {
 		return 2, fmt.Errorf("item 2a: %w", err)
 	}
 	for _, w := range builtWorkloads(workloads) {
-		if err := measureBuild(w.buildLabel, w.file, w.src, w.link, w.wantExit, w.wantErr, w.buildTarget); err != nil {
+		if err := measureBuild(w.buildLabel, w.dir, w.files, w.link, w.linkFile, w.wantExit, w.wantErr, w.buildTarget); err != nil {
 			return 2, fmt.Errorf("%s: %w", w.buildLabel, err)
 		}
 	}
 
-	baseC, err := emitCSize(bin, curDir, "empty.chi", []byte(emptyMainSrc), nil)
+	baseC, err := emitCSize(bin, curDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "")
 	if err != nil {
 		return 2, fmt.Errorf("item 4 baseline: %w", err)
 	}
@@ -411,12 +447,16 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		if !w.measureC {
 			continue
 		}
-		cBytes, err := emitCSize(bin, curDir, w.file, w.src, w.link)
+		workDir := curDir
+		if w.dir != "" {
+			workDir = filepath.Join(curDir, w.dir)
+		}
+		cBytes, err := emitCSize(bin, workDir, w.files, w.link, w.linkFile)
 		if err != nil {
 			return 2, fmt.Errorf("item 4 (%s): %w", w.name, err)
 		}
 		w.netC = cBytes - baseC
-		ratio := float64(w.netC) / float64(len(w.src))
+		ratio := float64(w.netC) / float64(w.srcBytes())
 		status := "pass"
 		if ratio > target4Ratio {
 			status, missed = "miss", true

@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-Chidoli v0.0.5. Targets:
+Chidoli v0.0.6. Targets:
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (D26) and
 [`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (D19).
 
@@ -9,8 +9,9 @@ Chidoli v0.0.5. Targets:
 
 - `bench/benchutil`: Shared helpers for repo root, compiler build, and host info.
 - `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
-  layout (`Program`, `LongFunction`, `LateError`, `AppendixA`–`AppendixE`,
-  `AppendixCLink`, `Measure`).
+  layout (`Program`, `LongFunction`, `LateError`, `LateErrorLine`, `Modules`,
+  `ModulesLink`, `AppendixA`–`AppendixF`, `AppendixCLink`, `AppendixFLink`,
+  `Measure`, `MeasureFiles`).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
   suite, and prints a Markdown report; `smoke_test.go` is skipped with `-short`.
 - `bench/runtime`: Builds `chidoli` and each workload (`.chi`, checked C,
@@ -65,7 +66,9 @@ go test ./bench/...
   times per sub-benchmark (allocated bytes are `recorded` only); if one counts,
   the whole item is re-measured. Sub-benchmarks compare only when `bench/gen`
   hashes match (via `go run -overlay`, leaving the other checkout untouched);
-  otherwise `no baseline (workload changed)`. A slowdown counts when
+  otherwise `no baseline (workload changed)`. Sub-benchmarks absent from the
+  older baseline report `no baseline` while the rest are still compared; a
+  sub-benchmark missing from the current run is an error. A slowdown counts when
   `current median - baseline median` exceeds 5% of the baseline median and twice
   the larger IQR; it is re-measured once and is a regression only if it counts
   again and both slowdowns are at least 10% of the baseline median
@@ -78,8 +81,11 @@ go test ./bench/...
 - `-json <file>`: write calibration time (ns), runner factor, per-item results
   with stable item names, `missed_three_in_a_row`, and `confirm_on_reference` as
   JSON.
-- `-previous <file1>,<file2>`: two prior JSON reports (in any order). Items
-  missed in the current run and both files go to "Missed three runs in a row"
+- `-previous <file1>,<file2>`: two prior JSON reports (in any order). Each
+  report must have valid item statuses (`pass`, `miss`, `recorded`), non-empty
+  names, and no repeated items; items absent from an earlier report are allowed.
+  Items missed in the current run and both files go to "Missed three runs in a
+  row"
   and `missed_three_in_a_row` without changing exit status, except
   `1: Front-end time linearity (max growth/r)`, which goes to "Missed three runs
   in a row on a shared runner; to be checked on the reference machine" and
@@ -108,9 +114,9 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | 1 | Front end: `BenchmarkFrontEnd` of `./compiler` (Program 1,000, 5,000, 10,000 and 50,000 lines; LongFunction 300 and 3,000 lines), median and IQR of the lines per second of each run, with lines counted by `gen.Measure` (LongFunction 300 has 319), and of the allocated bytes per run (recorded, no target) | 200,000 lines/s |
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
-| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
-| 3 | Full `chidoli build` (including C compilation) of Appendices A to D (C with `--link`), E (v0.0.5), 1,000, 5,000 and 10,000 lines, and LongFunction 300 and 3,000 | E 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
-| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
+| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, checking the `E4001` diagnostic on the injected error line | 100 ms |
+| 3 | Full `chidoli build` (including C compilation) of Appendices A to E (C with `--link`), F (v0.0.6, three modules with `--link`), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, and Modules 10,000 (three modules with `--link`) | F 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
+| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (combined across all modules for multi-file workloads), across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, and Modules 10,000 | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |

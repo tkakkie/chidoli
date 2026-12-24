@@ -57,6 +57,55 @@ func TestParseFrontEnd(t *testing.T) {
 	}
 }
 
+// TestCompareFrontEndPartialBaseline checks E3-9: a sub-benchmark missing
+// only from the older baseline is reported as having no baseline, while the
+// remaining sub-benchmarks are still compared (and catch regressions). A
+// sub-benchmark missing from the current result is still an error.
+func TestCompareFrontEndPartialBaseline(t *testing.T) {
+	old := strings.Replace(feOutput, "BenchmarkFrontEnd/LongFunction/300-10", "BenchmarkOther/LongFunction/300-10", 1)
+	base := func(int) (feSample, error) {
+		return parseFrontEndBaseline([]byte(old))
+	}
+	cur := func(int) (feSample, error) {
+		return parseFrontEnd([]byte(strings.Replace(feOutput, "31684483 ns/op", "63368966 ns/op", 1)))
+	}
+	_, rows, reg, err := compareFrontEnd(3, true, base, cur, allSame)
+	if err != nil {
+		t.Fatalf("compareFrontEnd: %v", err)
+	}
+	if !reg {
+		t.Fatal("expected regression on Program/10000 to be detected despite missing baseline LongFunction/300")
+	}
+	byItem := map[string]compareRow{}
+	for _, r := range rows {
+		byItem[r.item] = r
+	}
+	for _, item := range []string{"1: Front-end time (LongFunction/300)", "1: Front-end bytes (LongFunction/300)"} {
+		r, ok := byItem[item]
+		if !ok || r.hasBase || r.result != "no baseline" {
+			t.Errorf("%s: got %+v, want hasBase=false result='no baseline'", item, r)
+		}
+	}
+	if r := byItem["1: Front-end time (Program/10000)"]; !r.hasBase || r.result != "regression" {
+		t.Errorf("Program/10000 time: got %+v, want hasBase=true result='regression'", r)
+	}
+	if r := byItem["1: Front-end time (Program/1000)"]; !r.hasBase || r.result != "ok" {
+		t.Errorf("Program/1000 time: got %+v, want hasBase=true result='ok'", r)
+	}
+	if r := byItem["1: Front-end bytes (Program/1000)"]; !r.hasBase || r.result != "recorded" {
+		t.Errorf("Program/1000 bytes: got %+v, want hasBase=true result='recorded'", r)
+	}
+
+	// Missing sub-benchmark in the current result is still an error.
+	if _, _, _, err := compareFrontEnd(1, true, base, base, allSame); err == nil {
+		t.Fatal("missing sub-benchmark in current result succeeded, want error")
+	}
+	// Baseline with no BenchmarkFrontEnd lines at all is rejected by parseFrontEndBaseline.
+	if _, err := parseFrontEndBaseline([]byte("PASS\nok example.com 0.1s\n")); err == nil {
+		t.Fatal("parseFrontEndBaseline accepted output with no results, want error")
+	}
+}
+
 // TestFrontEndRunnerArgs runs a stand-in for go that logs its directory and
 // arguments, and checks that each checkout runs the benchmark as a black box.
 func TestFrontEndRunnerArgs(t *testing.T) {
