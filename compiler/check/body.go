@@ -312,6 +312,7 @@ func (c *checker) field(n *ast.Field, base expression) expression {
 			return e
 		}
 		if swizzle := base.typ.swizzle(n.Name.Text); swizzle != "" {
+			c.columnLoop.countValue()
 			return expression{typ: vectors[len(swizzle)], swizzle: swizzle}
 		}
 	}

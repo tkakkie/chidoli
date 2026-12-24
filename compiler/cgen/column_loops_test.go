@@ -125,6 +125,11 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"many conversions", strings.Repeat("ps[i].pos = f32(Metres(ps[i].pos))\n        ", 17), 2, true},
 		{"most arguments", "touch_all(mut ps[i].pos, " + strings.Repeat("1.0, ", 13) + "1.0)", 2, false},
 		{"too many arguments", "touch_all(mut ps[i].pos, " + strings.Repeat("1.0, ", 14) + "1.0)", 1, false},
+		{"most divisions", "ps[i].pos = 1.0\n        " + strings.Repeat("sum = sum / 3.0\n        ", 8) + strings.Repeat("sum /= 3.0\n        ", 8), 2, false},
+		{"too many divisions", "ps[i].pos = 1.0\n        " + strings.Repeat("sum = sum / 3.0\n        ", 9) + strings.Repeat("sum /= 3.0\n        ", 8), 1, false},
+		{"too many swizzles", "ps[i].pos = 1.0\n        " + strings.Repeat("sum = Vec3{x: 1.0, y: 2.0, z: 3.0}.xy.x\n        ", 17), 1, false},
+		{"too many arguments of an external function", "outside(" + strings.Repeat("ps[i].pos, ", 15) + "1.0)", 1, false},
+		{"loop after a refused one", strings.Repeat("touch(mut ps[i].pos)\n        ", 9) + "ps[i].pos = 1.0\n    }\n    for i in 0..n {\n        touch(mut ps[i].pos)", 3, false},
 		{"field of a later constant", "ps[i].pos += table.pos", 2, false},
 		{"field of a vector constant", "ps[i].pos += direction.x", 2, false},
 		{"too many calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 9), 1, false},
@@ -156,6 +161,12 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 					source += fmt.Sprintf(", a%d: f32", i)
 				}
 				source += ") {}\n"
+			case "too many arguments of an external function":
+				source += "\nextern \"outside\" fn outside(a0: f32"
+				for i := range 15 {
+					source += fmt.Sprintf(", a%d: f32", i+1)
+				}
+				source += ")\n"
 			case "field of a later constant":
 				source += "\nlet table = Row{pos: 1.0}\n"
 			case "field of a vector constant":

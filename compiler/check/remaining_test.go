@@ -116,7 +116,7 @@ func TestChecksPanicsAtUnplannedPosition(t *testing.T) {
 
 // Loops over the same large element type do not each walk its fields again
 // (D26): twice the loops and twice the fields may cost twice the work, not four
-// times. The bytes allocated stand for the work, since they do not vary.
+// times. The bytes allocated show a set of visited types for each loop.
 func TestColumnLoopTypeWalkIsLinear(t *testing.T) {
 	allocated := func(n int) uint64 {
 		var b strings.Builder

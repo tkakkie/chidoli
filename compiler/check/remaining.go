@@ -142,6 +142,10 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 			c.planArithmetic(n.Op.Position, n.Op.Kind, t, nil)
 		}
 	case *ast.Binary:
+		switch n.Op.Kind {
+		case "/", "%", "<<", ">>":
+			c.columnLoop.countValue()
+		}
 		c.planArithmetic(n.Op.Position, n.Op.Kind, t, n.Right)
 	case *ast.Call:
 		target := c.body.Call(n)
@@ -181,6 +185,7 @@ func integerConversionLimits(to, from *checkedType) (low, high bool) {
 // same arithmetic checks as the corresponding binary expressions.
 func (c *checker) planAssignment(n *ast.Assign, left expression) {
 	if left.known() && n.Op.Kind != "=" {
+		c.columnLoop.countValue()
 		c.planArithmetic(n.Op.Position, n.BinaryOp().Kind, left.typ, n.Value)
 	}
 }
@@ -323,10 +328,17 @@ func (b *Body) ColumnLoop(loop *ast.For) ColumnLoop { return b.columnLoops[loop]
 type columnRange struct {
 	loop    *ast.For
 	calls   int // Length of Body.calls before the loop body.
+	values  int // Counted parts of the loop body other than calls.
 	nested  bool
 	slices  []*ast.Name
 	seen    map[*local]bool
 	indices []*ast.Index
+}
+
+func (r *columnRange) countValue() {
+	if r != nil {
+		r.values++
+	}
 }
 
 func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
@@ -352,10 +364,12 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 	r.indices = append(r.indices, n)
 }
 
-// Without optimization each copy of a body has its own storage for calls, while
-// the cost of 11.3 counts the source once. So all loops of a function that are
-// in the C twice have together at most this many calls and arguments; others
-// are written once. That keeps the frame below the limit of 11.8.
+// Without optimization each copy of a body has its own storage for temporary
+// values, while the cost of 11.3 counts the source once. Most parts of a body
+// stay below the limit of 11.8 also in two copies. Calls, compound assignments,
+// divisions, shifts and swizzles can be above it, so the loops of a function
+// that are in the C twice have together at most this many of them, arguments
+// included. The first loops in the source come first; others are written once.
 const maxColumnLoopValues = 16
 
 func (c *checker) finishColumnRange(r *columnRange) {
@@ -364,7 +378,7 @@ func (c *checker) finishColumnRange(r *columnRange) {
 	}) {
 		return
 	}
-	values := c.body.columnValues
+	values := c.body.columnValues + r.values
 	for _, call := range c.body.calls[r.calls:] {
 		if fn, ok := call.Decl.(*ast.Function); ok {
 			values += 1 + len(fn.Params)
