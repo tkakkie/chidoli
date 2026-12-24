@@ -19,6 +19,7 @@ type Body struct {
 	types        map[ast.Type]*checkedType
 	checks       map[lexer.Position]runtimeChecks
 	columnLoops  map[*ast.For]ColumnLoop
+	columnValues int // What maxColumnLoopValues limits, in the loops of columnLoops.
 	calls        []CallTarget
 	copies       map[lexer.Position]*checkedType
 	bindingCount int

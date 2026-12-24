@@ -150,6 +150,69 @@ exec "$REAL_CC" "$@" -O0
 	})
 }
 
+// 11.8 and 21.9. The two copies of a loop body each have their own temporary
+// values without optimization, and the cost of the function counts one.
+func TestColumnLoopStackFrame(t *testing.T) {
+	var parameters strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&parameters, "    q%d: i8,\n    r%d: ref []Row,\n", i, i)
+	}
+	t.Setenv("REAL_CC", compilerName())
+	t.Setenv("CC", testFile(t, filepath.Join(t.TempDir(), "cc"), `#!/bin/sh
+exec "$REAL_CC" "$@" -O0
+`, 0700))
+	for _, tc := range []struct {
+		name, statement string
+		times           int
+	}{
+		{"arguments", "g(" + strings.Repeat("1, s, ", 59) + "1, s)", 15},
+		{"compound division", "x /= 3.0", 200},
+		{"compound addition", "k += 1", 200},
+		{"division", "x = x / 3.0", 200},
+		{"shift", "k = k << 1", 200},
+		{"swizzle", "w = v.xy", 200},
+		{"vector of the body", "u *= 2.0", 200},
+		{"16 divisions", "x /= 3.0", 16},
+		{"16 swizzles", "w = v.xy", 16},
+		{"wide index", "ps[i].x /= 3.0", 200},
+		{"narrow index", "ps[b].x /= 3.0", 200},
+		{"addition", "x = x + 3.0", 200},
+		{"negation", "x = -x", 200},
+		{"conversion", "x = f64(k)", 200},
+		{"field", "w.x = v.y", 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, `struct Row {
+    x: f64
+}
+
+fn g(
+`+parameters.String()+`) {}
+
+fn f(ps: mut soa []Row, s: ref []Row, n: i64) {
+    var x: f64 = 1.0
+    var k: i64 = 0
+    var v = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
+    var w = Vec2{x: 1.0, y: 2.0}
+    let b: u8 = 0
+    for i in 0..n {
+        var u = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
+        ps[i].x = 1.0
+`+strings.Repeat("        "+tc.statement+"\n", tc.times)+`    }
+    ps[0].x = x + f64(k) + f64(v.x) + f64(w.x)
+}
+
+fn main() {
+    var ps: soa [1]Row = zeroed()
+    let s: [1]Row = zeroed()
+    f(mut ps, s, 0)
+    print(ps[0].x)
+}
+`, "3\n", "", "--no-cache")
+		})
+	}
+}
+
 // 21.2, 21.6 and 21.8. Allocation fills the columns by walking the
 // layout. Check direct reads against that layout at both ends, then
 // check direct writes by reading back a whole element.

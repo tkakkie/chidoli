@@ -1,6 +1,9 @@
 package check
 
 import (
+	"fmt"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -109,4 +112,39 @@ func TestChecksPanicsAtUnplannedPosition(t *testing.T) {
 	}()
 	at.File = 2
 	p.Checks(at)
+}
+
+// Loops over the same large element type do not each walk its fields again
+// (D26): twice the loops and twice the fields may cost twice the work, not four
+// times. The loops share what the checker keeps about each type; if each loop
+// kept its own, the bytes allocated would show it.
+func TestColumnLoopTypeWalkIsLinear(t *testing.T) {
+	allocated := func(n int) uint64 {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "struct P%d {\n    x: f32\n}\n\n", i)
+		}
+		b.WriteString("struct Row {\n    x: f32\n")
+		for i := range n {
+			fmt.Fprintf(&b, "    p%d: P%d\n", i, i)
+		}
+		b.WriteString("}\n\nfn f(ps: mut soa []Row, n: i64) {\n")
+		b.WriteString(strings.Repeat("    for i in 0..n {\n        ps[i].x = 1.0\n    }\n", n))
+		b.WriteString("}\n\nfn main() {}\n")
+		tree := parse(t, b.String())
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		p, ds := AnalyzeForTranslation(tree)
+		runtime.ReadMemStats(&after)
+		if ds != nil {
+			t.Fatalf("%+v", ds)
+		}
+		if got := len(p.Body(tree.Decls[n+1].(*ast.Function)).columnLoops); got != n {
+			t.Fatalf("%d loops planned, want %d", got, n)
+		}
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	if one, two := allocated(400), allocated(800); two > 3*one {
+		t.Errorf("checking allocated %d bytes for 400 loops and types and %d for 800", one, two)
+	}
 }

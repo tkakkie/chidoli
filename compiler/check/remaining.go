@@ -181,6 +181,9 @@ func integerConversionLimits(to, from *checkedType) (low, high bool) {
 // same arithmetic checks as the corresponding binary expressions.
 func (c *checker) planAssignment(n *ast.Assign, left expression) {
 	if left.known() && n.Op.Kind != "=" {
+		if !c.wideIndex(n.Target) {
+			c.columnLoop.countValue()
+		}
 		c.planArithmetic(n.Op.Position, n.BinaryOp().Kind, left.typ, n.Value)
 	}
 }
@@ -323,10 +326,36 @@ func (b *Body) ColumnLoop(loop *ast.For) ColumnLoop { return b.columnLoops[loop]
 type columnRange struct {
 	loop    *ast.For
 	calls   int // Length of Body.calls before the loop body.
+	values  int // Counted parts of the loop body other than calls.
 	nested  bool
 	slices  []*ast.Name
 	seen    map[*local]bool
 	indices []*ast.Index
+}
+
+func (r *columnRange) countValue() {
+	if r != nil {
+		r.values++
+	}
+}
+
+// wideIndex reports whether the place has an index of 64 bits. Its cost pays for
+// the temporary values of two compound assignments to the place.
+func (c *checker) wideIndex(e ast.Expr) bool {
+	for {
+		if index, ok := e.(*ast.Index); ok {
+			if t := c.runtimeType(index.Index).underlying(); t.integer() && t.bits == 64 {
+				return true
+			}
+			e = index.Base
+		} else if field, ok := e.(*ast.Field); ok {
+			e = field.Base
+		} else if group, ok := e.(*ast.Group); ok {
+			e = group.Value
+		} else {
+			return false
+		}
+	}
 }
 
 func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
@@ -352,9 +381,14 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 	r.indices = append(r.indices, n)
 }
 
-// Two copies of a body double its frame and the work of the C compiler, above
-// all for calls of functions, so a body with more of them than this is written once.
-const maxColumnLoopCalls = 16
+// Without optimization each copy of a body has its own storage for temporary
+// values, while the cost of 11.3 counts the source once. Most parts of a body
+// stay below the limit of 11.8 also in two copies. Calls, swizzles and compound
+// assignments (but those of wideIndex) can be above it, so the loops of a
+// function that are in the C twice have together at most this many of them,
+// arguments included. The first loops in the source come first; others are
+// written once.
+const maxColumnLoopValues = 16
 
 func (c *checker) finishColumnRange(r *columnRange) {
 	if r == nil || r.nested || !slices.ContainsFunc(r.indices, func(n *ast.Index) bool {
@@ -362,22 +396,23 @@ func (c *checker) finishColumnRange(r *columnRange) {
 	}) {
 		return
 	}
-	calls := 0
+	values := c.body.columnValues + r.values
 	for _, call := range c.body.calls[r.calls:] {
-		_, function := call.Decl.(*ast.Function)
-		_, external := call.Decl.(*ast.Extern)
-		if function || external {
-			calls++
+		if fn, ok := call.Decl.(*ast.Function); ok {
+			values += 1 + len(fn.Params)
+		} else if ext, ok := call.Decl.(*ast.Extern); ok {
+			values += 1 + len(ext.Params)
 		}
 	}
-	if calls > maxColumnLoopCalls {
+	if values > maxColumnLoopValues {
 		return
 	}
+	c.body.columnValues = values
 	plan := ColumnLoop{Slices: r.slices, Indices: make(map[lexer.Position]bool, len(r.indices))}
 	for _, n := range r.indices {
 		plan.Indices[n.Open] = true
 	}
-	if len(plan.Slices) == 1 && c.plainColumnType(c.runtimeType(plan.Slices[0]).elem, make(map[*checkedType]bool)) {
+	if len(plan.Slices) == 1 && c.plainColumnType(c.runtimeType(plan.Slices[0]).elem) {
 		slice, _ := c.body.Name(plan.Slices[0])
 		plan.Pragma = c.independentBlock(r.loop.Body, r.loop, slice, plan.Indices)
 	}
@@ -387,7 +422,7 @@ func (c *checker) finishColumnRange(r *columnRange) {
 	c.body.columnLoops[r.loop] = plan
 }
 
-func (c *checker) plainColumnType(t *checkedType, seen map[*checkedType]bool) bool {
+func (c *checker) plainColumnType(t *checkedType) bool {
 	if t == nil || t.open {
 		return false
 	}
@@ -395,22 +430,25 @@ func (c *checker) plainColumnType(t *checkedType, seen map[*checkedType]bool) bo
 	case integerKind, floatKind, boolKind:
 		return true
 	case distinctKind:
-		return c.plainColumnType(t.base, seen)
+		return c.plainColumnType(t.base)
 	case structKind:
 		if t.vectorWidth != 0 {
 			return true
 		}
-		if plain, visited := seen[t]; visited {
+		if plain, visited := c.plainColumns[t]; visited {
 			return plain
 		}
+		if c.plainColumns == nil {
+			c.plainColumns = make(map[*checkedType]bool)
+		}
 		// A rejected recursive record may still reach body checking.
-		seen[t] = false
+		c.plainColumns[t] = false
 		for i := range c.fields[t.record] {
-			if !c.plainColumnType(c.fieldType(t, i), seen) {
+			if !c.plainColumnType(c.fieldType(t, i)) {
 				return false
 			}
 		}
-		seen[t] = true
+		c.plainColumns[t] = true
 		return true
 	case unknownKind, arrayKind, stringKind, sliceKind, listKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind:
 		return false

@@ -1,6 +1,7 @@
 package cgen
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -120,9 +121,22 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"nested array field", "ps[i].pos = 1.0", 2, false},
 		{"nested plain field", "ps[i].pos = 1.0", 2, true},
 		{"independent branches", "if i > 0 {\n            ps[i] = Row{pos: 1.0}\n        } else {\n            ps[i].pos = -ps[i].pos\n        }", 2, true},
-		{"most calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 16), 2, false},
+		{"most calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 8), 2, false},
 		{"many conversions", strings.Repeat("ps[i].pos = f32(Metres(ps[i].pos))\n        ", 17), 2, true},
-		{"too many calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 17), 1, false},
+		{"most arguments", "touch_all(mut ps[i].pos, " + strings.Repeat("1.0, ", 13) + "1.0)", 2, false},
+		{"too many arguments", "touch_all(mut ps[i].pos, " + strings.Repeat("1.0, ", 14) + "1.0)", 1, false},
+		{"most compound assignments", "ps[i].pos = 1.0\n        " + strings.Repeat("sum /= 3.0\n        ", 16), 2, false},
+		{"too many compound assignments", "ps[i].pos = 1.0\n        " + strings.Repeat("sum /= 3.0\n        ", 17), 1, false},
+		{"many divisions and updates of the element", strings.Repeat("ps[i].pos = ps[i].pos / 3.0\n        ps[i].pos /= 3.0\n        ", 17), 2, true},
+		{"too many updates with a narrow index", "ps[i].pos = 1.0\n        " + strings.Repeat("ps[narrow].pos /= 3.0\n        ", 17), 1, false},
+		{"too many swizzles", "ps[i].pos = 1.0\n        " + strings.Repeat("sum = Vec3{x: 1.0, y: 2.0, z: 3.0}.xy.x\n        ", 17), 1, false},
+		{"too many arguments of an external function", "outside(" + strings.Repeat("ps[i].pos, ", 15) + "1.0)", 1, false},
+		{"loop after a refused one", strings.Repeat("touch(mut ps[i].pos)\n        ", 9) + "ps[i].pos = 1.0\n    }\n    for i in 0..n {\n        touch(mut ps[i].pos)", 3, false},
+		{"field of a later constant", "ps[i].pos += table.pos", 2, false},
+		{"field of a vector constant", "ps[i].pos += direction.x", 2, false},
+		{"too many calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 9), 1, false},
+		{"most calls of two loops", strings.Repeat("touch(mut ps[i].pos)\n        ", 7) + "ps[i].pos = 1.0\n    }\n    for i in 0..n {\n        touch(mut ps[i].pos)", 4, false},
+		{"too many calls of two loops", strings.Repeat("touch(mut ps[i].pos)\n        ", 8) + "ps[i].pos = 1.0\n    }\n    for i in 0..n {\n        touch(mut ps[i].pos)", 3, false},
 		{"compound integer check", "var k = i\n        k += 0\n        ps[i].pos = f32(k)", 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -130,6 +144,8 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 			switch tc.name {
 			case "only proved checks", "some proved checks":
 				end = "ps.len"
+			case "too many updates with a narrow index":
+				source += "    let narrow: u8 = 0\n"
 			case "outside struct read":
 				source += "    let outside = Row{pos: 1.0}\n"
 			case "array field":
@@ -142,6 +158,24 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 				source = "struct Inner {\n    value: Vec2\n}\n\n" + strings.Replace(source, "    pos: f32\n", "    pos: f32\n    extra: Inner\n", 1)
 			}
 			source += "    for i in 0.." + end + " {\n        " + tc.body + "\n    }\n}\n\nfn main() {}\n"
+			switch tc.name {
+			case "most arguments", "too many arguments":
+				source += "\nfn touch_all(x: mut f32"
+				for i := range strings.Count(tc.body, "1.0") {
+					source += fmt.Sprintf(", a%d: f32", i)
+				}
+				source += ") {}\n"
+			case "too many arguments of an external function":
+				source += "\nextern \"outside\" fn outside(a0: f32"
+				for i := range 15 {
+					source += fmt.Sprintf(", a%d: f32", i+1)
+				}
+				source += ")\n"
+			case "field of a later constant":
+				source += "\nlet table = Row{pos: 1.0}\n"
+			case "field of a vector constant":
+				source += "\nlet direction = Vec2{x: 1.0, y: 2.0}\n"
+			}
 			body := generatedFunction(t, translateConstantData(t, source), "step")
 			if got := strings.Count(body, "for (int64_t chdu_i = "); got != tc.copies {
 				t.Errorf("got %d copies, want %d:\n%s", got, tc.copies, body)
