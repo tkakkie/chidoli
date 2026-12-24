@@ -176,7 +176,13 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 			inferred = result.inferred
 			switch result.code {
 			case "E4001":
-				c.error(anchor(arg.node), result.code, "type mismatch", "")
+				help := ""
+				// Compare only the elements, keeping any new bindings provisional.
+				if differentSequenceLayouts(e.typ, arg.param) &&
+					c.overlay(arg.param.elem, e.typ.elem, settled).inferred != nil {
+					help = sequenceLayoutHelp
+				}
+				c.error(anchor(arg.node), result.code, "type mismatch", help)
 				e = invalid()
 			case "E4020":
 				c.error(anchor(arg.node), result.code, "type argument must be a value type", "")

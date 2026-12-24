@@ -81,6 +81,54 @@ fn main() {
 	}
 }
 
+func TestGenericColumnLayoutHelp(t *testing.T) {
+	const help = "The two layouts are different types. Declare both with the same one, or copy the elements in a loop."
+	const types = `struct Cell {
+    x: f32
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+`
+	for _, tc := range []struct {
+		name, params, call, help string
+	}{
+		{"slice", "[T](xs: ref []T)", "use(@cols)", help},
+		{"array", "[T](xs: ref [2]T)", "use(@cols)", help},
+		{"column slice", "[T](xs: ref []T)", "use(@col_slice)", help},
+		{"settled same", "[T](first: T, xs: ref []T)", "use(cell, @cols)", help},
+		{"settled different", "[T](first: T, xs: ref []T)", "use(other, @cols)", ""},
+		{"different shape", "[T](xs: ref []Option[T])", "use(@cols)", ""},
+		{"partially settled", "[A, B](first: A, xs: ref []Pair[A, B])", "use(cell, @pairs)", help},
+		{"partially settled different", "[A, B](first: A, xs: ref []Pair[A, B])", "use(other, @pairs)", ""},
+		{"conflicting bindings", "[T](xs: ref []Pair[T, T])", "use(@pairs)", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, at := marked(t, fmt.Sprintf(`%sfn use%s {}
+
+fn probe(
+    cols: ref soa [2]Cell,
+    col_slice: ref soa []Cell,
+    cell: Cell,
+    other: i64,
+    pairs: ref soa [2]Pair[Cell, i64],
+) {
+    %s
+}
+
+fn main() {}
+`, types, tc.params, tc.call))
+			if _, d := analyzeAll(parse(t, source)); d == nil || d.Code != "E4001" ||
+				d.Position != at || d.Message != "type mismatch" || d.Help != tc.help || len(d.Rest) != 0 {
+				t.Fatalf("diagnostic = %+v, want only E4001 at %+v with help %q", d, at, tc.help)
+			}
+		})
+	}
+}
+
 func TestColumnArrayDepthLimit(t *testing.T) {
 	source, at := marked(t, fmt.Sprintf(`struct Row {
     field: %su8
