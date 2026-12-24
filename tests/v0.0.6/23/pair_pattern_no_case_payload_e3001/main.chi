@@ -1,0 +1,11 @@
+// rule: 23.4, 23.12, 3.23, 7.10
+// expect: compile-error E3001 line 7 column 15
+import level
+
+fn main() {
+    match level.Shape.Empty {
+        level.Nothing(x) {
+            let y = x + 1
+        }
+    }
+}
