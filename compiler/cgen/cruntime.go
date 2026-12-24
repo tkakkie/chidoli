@@ -78,13 +78,13 @@ var cMap string
 //go:embed runtime/columns.c
 var cColumns string
 
-// The ordinary run emits the preamble before the program and start, return,
-// main, signals and stack setup after it. Recording and replay add the trace
-// header, shared helpers and mode-specific helpers after the preamble. Both use
-// the argument-taking main and initialize tracing after signals. Replay also
-// checks for unused lines before the thread returns. The preamble exits on a
-// failed write to any descriptor except stderr with --record. Ordinary runs
-// and --replay exit only on a failed write to stdout.
+// The program uses the runtime declarations before the system headers (27.5).
+// Recording and replay add the trace header, shared helpers and mode-specific
+// helpers after the preamble. Both use the argument-taking main and initialize
+// tracing after signals. Replay also checks for unused lines before the thread
+// returns. The preamble exits on a failed write to any descriptor except stderr
+// with --record. Ordinary runs and --replay exit only on a failed write to
+// stdout.
 func (g *generator) runtime() (string, string) {
 	writeFails, main := "chd_fd == STDOUT_FILENO", cMain
 	var trace, mode, finish, begin string
@@ -133,62 +133,34 @@ func (g *generator) runtime() (string, string) {
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
 	}
-	if g.poolCount != 0 {
-		pools = cPool
-		if g.nativePool {
-			_, macro, _ := strings.Cut(cPool, "#define CHD_DEFINE_POOL")
-			pools += "#define CHD_DEFINE_ARRAY_POOL" + strings.NewReplacer(
-				"(P, T)", "(P, T, W)",
-				"p->rows[p->len++] = *value;", "*(W *)&p->rows[p->len++] = *(const W *)value;",
-				"*out = p->rows[row];", "*(W *)out = *(const W *)&p->rows[row];",
-				"p->rows[row] = *value;", "*(W *)&p->rows[row] = *(const W *)value;",
-				"p->rows[row] = p->rows[last];", "*(W *)&p->rows[row] = *(const W *)&p->rows[last];",
-			).Replace(macro)
-		}
-	}
-	if g.mapCount != 0 {
-		maps = cMap
-	}
 	if g.columnSliceCount != 0 {
 		columns = cColumns
 	}
 	entry := cStart + finish + cReturn + main + cSignals + begin + cStack
-	if g.abi.seen != nil {
-		return g.splitRuntime(preamble, trace, mode, handles, pools, maps, columns, entry)
-	}
-	return preamble + trace + mode + handles + pools + maps + columns, entry
-}
-
-// The generated program, including member accesses, precedes system headers
-// other than the two allowed by 27.5. Only runtime interfaces and the macros
-// that instantiate typed containers have to precede the program.
-func (g *generator) splitRuntime(preamble, trace, mode, handles, pools, maps, columns, entry string) (string, string) {
-	vectorStart := strings.Index(preamble, "typedef struct chd_vec2")
-	typeStart := strings.Index(preamble, "typedef struct { const uint8_t *p;")
-	typeEnd := strings.Index(preamble, "static uint8_t *chd_region;")
-	types := preamble[typeStart:typeEnd]
 	// The ABI has already emitted the feature macros. Keep their line slots
 	// so cABIEnd still maps the runtime to the same lines.
 	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) +
-		preamble[len(cFeatureMacros):vectorStart] + preamble[typeEnd:]
+		preamble[len(cFeatureMacros):]
 	var poolRuntime, mapRuntime string
-	if pools != "" {
-		start := strings.Index(pools, "static uint32_t chd_pools_made;")
-		end := strings.Index(pools, "// Instantiate the typed header")
-		poolRuntime = pools[start:end]
-		pools = pools[:start] + cABIPool + pools[end:]
+	if g.poolCount != 0 {
+		start := strings.Index(cPool, "static uint32_t chd_pools_made;")
+		end := strings.Index(cPool, "// Instantiate the typed header")
+		poolRuntime = cPool[start:end]
+		pools = cPool[:start] + cABIPool + cPool[end:]
 	}
-	if maps != "" {
-		start := strings.Index(maps, "static void chd_map_alloc(")
-		end := strings.Index(maps, "static inline uint32_t chd_map_mix")
-		mapRuntime = maps[start:end]
-		mapTypes := strings.NewReplacer("memcpy(", "__builtin_memcpy(", "memset(", "__builtin_memset(").Replace(maps[end:])
-		maps = maps[:start] + cABIMap + mapTypes
+	if g.mapCount != 0 {
+		start := strings.Index(cMap, "static void chd_map_alloc(")
+		end := strings.Index(cMap, "static inline uint32_t chd_map_mix")
+		mapRuntime = cMap[start:end]
+		maps = cMap[:start] + cABIMap + cMap[end:]
 	}
 	var earlyTrace, layouts string
 	if g.Hash != "" {
-		earlyTrace = fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay))
-		trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
+		earlyTrace = "static int64_t chd_trace_clock(int, int);\n"
+		if len(g.program.Externals()) != 0 {
+			earlyTrace += fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay))
+			trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
+		}
 		if g.traceResources {
 			start := strings.Index(mode, "typedef struct chd__value_layout")
 			end := strings.Index(mode, "static bool chd_float_leaf")
@@ -208,7 +180,7 @@ static void chd_read_value(void *, const chd_value_layout *, bool);
 			layouts += "static void chd_put_value(const void *, const chd_value_layout *);\n"
 		}
 	}
-	return types + cABIPrologue + earlyTrace + layouts + handles + pools + maps + columns,
+	return cABIPrologue + earlyTrace + layouts + handles + pools + maps + columns,
 		cABIEnd + preamble + trace + mode + poolRuntime + mapRuntime + entry
 }
 

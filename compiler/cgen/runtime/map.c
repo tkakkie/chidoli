@@ -56,7 +56,7 @@ static inline uint32_t chd_map_integer_hash(uint64_t k) {
 
 // Hashing and row access are typed. Value pointers refer to the caller's
 // temporaries. The arena and the probing code need no extra storage per row.
-#define CHD_DEFINE_MAP(M, K, V, T, HASH, EQUAL) \
+#define CHD_DEFINE_MAP(M, K, V, HASH, EQUAL) \
     typedef struct { uint32_t *table; K *keys; V *values; int64_t len, cap; } M; \
     static M M##_alloc(chd_arena *arena, int64_t n, int line, int column) { \
         M m; \
@@ -75,36 +75,36 @@ static inline uint32_t chd_map_integer_hash(uint64_t k) {
             slot = (slot + 1) & mask; \
         return slot; \
     } \
-    static inline uint32_t M##_get(const M *m, K key, T *out) { \
+    static inline uint32_t M##_get(const M *m, K key, V *out) { \
         if (m->len == 0) return 0; \
         uint32_t row = m->table[M##_find(m, key, chd_map_places(m->cap) - 1)]; \
         if (row == 0) return 0; \
-        memcpy(out, &m->values[row - 1], sizeof(T)); \
+        __builtin_memcpy(out, &m->values[row - 1], sizeof(V)); \
         return 1; \
     } \
-    static inline uint32_t M##_put(M *m, K key, T *out, const T *value, int line, int column) { \
+    static inline uint32_t M##_put(M *m, K key, V *out, const V *value, int line, int column) { \
         if (m->cap == 0) chd_stop("R0508", line, column, "map is full"); \
         uint32_t slot = M##_find(m, key, chd_map_places(m->cap) - 1); \
         uint32_t row = m->table[slot]; \
         uint32_t found = row != 0; \
         if (found) { \
-            memcpy(out, &m->values[row - 1], sizeof(T)); \
+            __builtin_memcpy(out, &m->values[row - 1], sizeof(V)); \
         } else { \
             if (m->len == m->cap) chd_stop("R0508", line, column, "map is full"); \
             m->keys[m->len] = key; \
             row = (uint32_t)++m->len; \
             m->table[slot] = row; \
         } \
-        memcpy(&m->values[row - 1], value, sizeof(T)); \
+        __builtin_memcpy(&m->values[row - 1], value, sizeof(V)); \
         return found; \
     } \
-    static uint32_t M##_remove(M *m, K key, T *out) { \
+    static uint32_t M##_remove(M *m, K key, V *out) { \
         if (m->len == 0) return 0; \
         uint32_t places = chd_map_places(m->cap), mask = places - 1; \
         uint32_t hole = M##_find(m, key, mask); \
         if (m->table[hole] == 0) return 0; \
         uint32_t row = m->table[hole] - 1; \
-        memcpy(out, &m->values[row], sizeof(T)); \
+        __builtin_memcpy(out, &m->values[row], sizeof(V)); \
         /* Shift only entries whose probe path crosses the hole. */ \
         for (uint32_t slot = (hole + 1) & mask; m->table[slot] != 0; slot = (slot + 1) & mask) { \
             uint32_t home = HASH(m->keys[m->table[slot] - 1]) & mask; \
@@ -119,13 +119,13 @@ static inline uint32_t chd_map_integer_hash(uint64_t k) {
             K moved = m->keys[last]; \
             m->table[M##_find(m, moved, mask)] = row + 1; \
             m->keys[row] = moved; \
-            memcpy(&m->values[row], &m->values[last], sizeof(T)); \
+            __builtin_memcpy(&m->values[row], &m->values[last], sizeof(V)); \
         } \
         return 1; \
     } \
     static inline void M##_clear(M *m) { \
         if (m->len != 0) { \
-            memset(m->table, 0, sizeof(*m->table) * chd_map_places(m->cap)); \
+            __builtin_memset(m->table, 0, sizeof(*m->table) * chd_map_places(m->cap)); \
             m->len = 0; \
         } \
     }

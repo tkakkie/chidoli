@@ -39,9 +39,9 @@ func TestHandleSignatureDoesNotEmitPayloadTypedefs(t *testing.T) {
 			if _, diagnostic, err := Translate(parse(t, source), "signature.chi", false, &out); diagnostic != nil || err != nil {
 				t.Fatalf("translate: %v, %v", diagnostic, err)
 			}
-			const want = "typedef struct { uint8_t e[2]; } chd_arr_0;"
+			const want = "typedef uint8_t chd_arr_0_data[2];"
 			c := out.String()
-			if !strings.Contains(c, want) || strings.Contains(c, "chd_arr_1") || strings.Contains(c, "chd_soa_") {
+			if !strings.Contains(c, want) || !strings.Contains(c, "typedef struct { chd_arr_0_data e; } chd_arr_0;") || strings.Contains(c, "chd_arr_1") || strings.Contains(c, "chd_soa_") {
 				t.Errorf("expected only the body array typedef %q", want)
 			}
 		})
@@ -66,13 +66,13 @@ fn main() {
 		"static const chd_arr_0 chdu_table = {",
 		".e[15] = (int32_t)INT64_C(7)",
 		"static chd_arr_1 chdu_larger;",
-		"chd_init_0(&chdu_larger);",
+		"chd_init_0(&chdu_larger.e);",
 	} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("missing generated C %q", line)
 		}
 	}
-	if strings.Contains(out.String(), "(&chdu_table)") {
+	if strings.Contains(out.String(), "(&chdu_table.e)") {
 		t.Error("static table still has a startup initializer")
 	}
 }
@@ -102,7 +102,7 @@ fn main() {
 		t.Errorf("generated %d bytes beyond the runtime for %d bytes of source", size, len(source))
 	}
 	for _, name := range []string{"square", "plane", "huge", "alias"} {
-		if !strings.Contains(out.String(), "(&chdu_"+name+");") {
+		if !strings.Contains(out.String(), "(&chdu_"+name+".e);") {
 			t.Errorf("%s did not use a startup initializer", name)
 		}
 	}
@@ -126,7 +126,7 @@ func checkConstantStorage(t *testing.T, code, name string, static, startup bool)
 	if !static && !strings.Contains(code, " chdu_"+name+";\n") {
 		t.Errorf("%s has no uninitialized declaration", name)
 	}
-	if got := strings.Contains(code, "(&chdu_"+name+");"); got != startup {
+	if got := strings.Contains(code, "(&chdu_"+name+");") || strings.Contains(code, "(&chdu_"+name+".e);"); got != startup {
 		t.Errorf("%s has startup initializer = %t, want %t", name, got, startup)
 	}
 }
@@ -337,10 +337,14 @@ fn main() {
 		}
 		for _, declaration := range []string{
 			"typedef struct { char unused; } chd_arr_0;",
-			"typedef struct { chd_arr_0 e[2]; } chd_arr_1;",
-			"typedef struct { int64_t e[3]; } chd_arr_2;",
-			"typedef struct { int64_t e[4]; } chd_arr_3;",
-			"typedef struct { int64_t e[2]; } chd_arr_4;",
+			"typedef chd_arr_0 chd_arr_1_data[2];",
+			"typedef struct { chd_arr_1_data e; } chd_arr_1;",
+			"typedef int64_t chd_arr_2_data[3];",
+			"typedef struct { chd_arr_2_data e; } chd_arr_2;",
+			"typedef int64_t chd_arr_3_data[4];",
+			"typedef struct { chd_arr_3_data e; } chd_arr_3;",
+			"typedef int64_t chd_arr_4_data[2];",
+			"typedef struct { chd_arr_4_data e; } chd_arr_4;",
 		} {
 			if count := strings.Count(header, declaration); count != 1 {
 				t.Errorf("found %d copies of %q before the function bodies, want 1", count, declaration)
@@ -406,7 +410,7 @@ fn main() {}
 		{"chd_arr_0", 1, 1, "typedef struct { char unused; } chd_arr_0;"},
 		{"chd_opt_0", 8, 4, "} chd_opt_0;"},
 		{"chd_res_1", 12, 4, "} chd_res_1;"},
-		{"chd_pool_0", 40, 8, "CHD_DEFINE_POOL(chd_pool_0, chdu_Row)"},
+		{"chd_pool_0", 40, 8, "CHD_DEFINE_POOL(chd_pool_0, chdu_Row, chdu_Row)"},
 		{"chd_slice_0", 16, 8, "} chd_slice_0;"},
 		{"chd_list_1", 24, 8, "} chd_list_1;"},
 		{"chd_cols_0", 16, 8, "} chd_cols_0;"},
@@ -420,8 +424,8 @@ fn main() {}
 		checkLine(fmt.Sprintf("_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");",
 			tc.name, tc.size, tc.name, tc.align, tc.name))
 	}
-	checkLine(`_Static_assert(offsetof(chd_soa_2, chdu_kind) == 0, "column offset");`)
-	checkLine(`_Static_assert(offsetof(chd_soa_2, chdu_value) == 4, "column offset");`)
+	checkLine(`_Static_assert(__builtin_offsetof(chd_soa_2, chdu_kind) == 0, "column offset");`)
+	checkLine(`_Static_assert(__builtin_offsetof(chd_soa_2, chdu_value) == 4, "column offset");`)
 }
 
 func TestCDedicatedParameterSlots(t *testing.T) {
