@@ -1,0 +1,19 @@
+// rule: 26.4
+// expect: compile-error E5016 line 15 column 33
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_close" fn close_file(file: move File)
+
+fn reopen(file: move File) -> Option[File] {
+    close_file(move file)
+    return open_file("b")
+}
+
+fn replace(file: move File) -> Option[File] {
+    let next = reopen(move file)?
+    return Some(move next)
+}
+
+fn main() {}

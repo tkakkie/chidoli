@@ -1,0 +1,10 @@
+// rule: 24.2
+// expect: compile-error E4032 line 9 column 12
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn main() {
+    let p: Pair[i32, i32, i32] = zeroed()
+}

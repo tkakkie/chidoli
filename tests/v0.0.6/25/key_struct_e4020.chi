@@ -1,0 +1,9 @@
+// rule: 25.1
+// expect: compile-error E4020 line 7 column 17
+struct Point {
+    x: i32
+}
+
+fn f(m: ref Map[Point, i64]) {}
+
+fn main() {}

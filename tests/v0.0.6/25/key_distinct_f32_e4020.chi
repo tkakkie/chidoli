@@ -1,0 +1,7 @@
+// rule: 25.1
+// expect: compile-error E4020 line 5 column 17
+type Meters = distinct f32
+
+fn f(m: ref Map[Meters, i64]) {}
+
+fn main() {}

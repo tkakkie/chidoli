@@ -1,0 +1,3 @@
+import lost
+
+pub let x = 1

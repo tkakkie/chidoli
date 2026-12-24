@@ -1,0 +1,12 @@
+// rule: 26.3, 7.3
+// expect: compile-error E5003 line 8 column 5
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn replace(file: mut File) -> Option[i64] {
+    file = open_file("b")?
+    return Some(1)
+}
+
+fn main() {}

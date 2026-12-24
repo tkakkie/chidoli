@@ -1,0 +1,9 @@
+// rule: 26.3, 6.16
+// expect: compile-error E4020 line 8 column 13
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn main() {
+    let a = [open_file("a")]
+}

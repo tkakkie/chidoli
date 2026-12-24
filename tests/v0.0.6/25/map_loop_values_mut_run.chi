@@ -1,0 +1,29 @@
+// rule: 25.5, 8.8
+// expect: run
+// stdout:
+// 13
+// 24
+// end
+fn add_one(xs: mut []i64) {
+    for i in 0..xs.len {
+        xs[i] += 1
+    }
+}
+
+fn add_two(x: mut i64) {
+    x += 2
+}
+
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let x = put(mut m, 1, 10)
+        let y = put(mut m, 2, 20)
+        for i in 0..m.keys.len {
+            add_one(mut m.values)
+            add_two(mut m.values[i])
+        }
+        print(m.values[0] - 1)
+        print(m.values[1])
+    }
+}

@@ -1,0 +1,33 @@
+// rule: 26.2, 26.3
+// expect: run
+// stdout:
+// made none
+// took none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn make_none() -> Option[Block] {
+    print("made none")
+    return None
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+            print("took some")
+        }
+        None {
+            print("took none")
+        }
+    }
+}
+
+fn main() {
+    consume(make_none())
+}

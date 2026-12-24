@@ -1,0 +1,63 @@
+// rule: 26.6, 26.5
+// expect: run
+// stdout:
+// loop 0
+// loop 1
+// loop close
+// early close
+// late body
+// late close
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn close_opt(opt: move Option[Block], label: ref str) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    print(label)
+}
+
+fn loop_continue_before(opt: move Option[Block]) {
+    var i: i64 = 0
+    for {
+        if i < 2 {
+            if i == 0 {
+                print("loop 0")
+            } else {
+                print("loop 1")
+            }
+            i += 1
+            continue
+        }
+        defer close_opt(move opt, "loop close")
+        break
+    }
+}
+
+fn return_before(opt: move Option[Block], early: bool) {
+    if early {
+        close_opt(move opt, "early close")
+        return
+    }
+    defer close_opt(move opt, "late close")
+    print("late body")
+}
+
+fn main() {
+    let a: Option[Block] = None
+    loop_continue_before(move a)
+
+    let b: Option[Block] = None
+    return_before(move b, true)
+
+    let c: Option[Block] = None
+    return_before(move c, false)
+}

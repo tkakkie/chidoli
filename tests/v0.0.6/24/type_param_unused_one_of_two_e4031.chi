@@ -1,0 +1,7 @@
+// rule: 24.1
+// expect: compile-error E4031 line 3 column 12
+fn pick[A, B](x: ref A) -> A {
+    return copy(x)
+}
+
+fn main() {}

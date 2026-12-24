@@ -1,0 +1,1 @@
+extern "abs" fn first(x: i32) -> i32
