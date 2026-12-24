@@ -231,12 +231,15 @@ func (p *parser) matchStmt() ast.Stmt {
 		}
 		name := p.expect(lexer.Identifier)
 		checkCount(name, len(m.Arms), maxMembers, "arms")
-		pattern := ast.Pattern{At: ast.At(name.Position), Case: name}
+		pattern := ast.Pattern{At: ast.At(name.Position)}
 		ref := p.qualify(name, false)
-		if ref.Qualifier != "" || p.peek().Kind == "." {
+		if p.accept(".") {
 			pattern.Union = ref
-			p.expect(".")
 			pattern.Case = p.expect(lexer.Identifier)
+		} else if ref.Qualifier != "" {
+			pattern.Union = ref
+		} else {
+			pattern.Case = name
 		}
 		if p.accept("(") {
 			p.mark(p.next-1, TightBefore)

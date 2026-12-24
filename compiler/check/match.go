@@ -85,6 +85,9 @@ func (c *checker) pattern(t *checkedType, p ast.Pattern, qualified *ast.Union, k
 	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind
 	switch t.kind {
 	case unionKind:
+		if name == "" {
+			break // A qualified union name alone does not specify a case.
+		}
 		tag, ok := t.caseByName[name]
 		if qualified == t.union || qualified == nil && p.Union.Text == t.union.Name.Text && p.Union.File == t.union.Name.File {
 			if !ok {
