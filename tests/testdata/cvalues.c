@@ -424,6 +424,19 @@ void cv_special_nested(float *sl, int64_t sl_len,
     h->d = cv_f64_from_bits(0x7ff89abcdef01234ULL);
 }
 
+void cv_check_special_nested_refs(const struct NanHolder *h,
+                                  const float *sl, int64_t sl_len,
+                                  const double (*arr)[2]) {
+    if (h->tag != 8) cv_fail("ref h.tag");
+    if (!isnan(h->f)) cv_fail("ref h.f not nan");
+    if (!isnan(h->d)) cv_fail("ref h.d not nan");
+    if (sl_len != 2) cv_fail("check_special_nested_refs sl_len");
+    cv_check_u32_bits_f32(sl[0], 0x41100000u, "ref sl[0]");
+    if (!isnan(sl[1])) cv_fail("ref sl[1] not nan");
+    cv_check_u64_bits_f64((*arr)[0], 0x4024000000000000ULL, "ref arr[0]");
+    if (!isnan((*arr)[1])) cv_fail("ref arr[1] not nan");
+}
+
 // --- arrays (14.16) passed from various places ---
 
 void cv_mut_arr2(int32_t (*a)[2]) {
@@ -561,7 +574,7 @@ int32_t cv_ref_empty_i32(const int32_t *a, int64_t len) {
 
 void cv_more_types(const int32_t *lit, int64_t lit_len,
                    const int32_t *cst,
-                   const int16_t (*mat)[3],
+                   const int16_t (*mat)[2][3],
                    struct Pair (*mp)[2],
                    const int16_t *s_i16, int64_t s_i16_len,
                    const uint16_t *s_u16, int64_t s_u16_len,
@@ -575,8 +588,8 @@ void cv_more_types(const int32_t *lit, int64_t lit_len,
                    const struct struct_SIGINT *sig_s) {
     if (lit_len != 2 || lit[0] != 10 || lit[1] != 20) cv_fail("lit");
     if (*cst != 77) cv_fail("cst");
-    if (mat[0][0] != 1 || mat[0][1] != 2 || mat[0][2] != 3 ||
-        mat[1][0] != -4 || mat[1][1] != -5 || mat[1][2] != -6) cv_fail("mat");
+    if ((*mat)[0][0] != 1 || (*mat)[0][1] != 2 || (*mat)[0][2] != 3 ||
+        (*mat)[1][0] != -4 || (*mat)[1][1] != -5 || (*mat)[1][2] != -6) cv_fail("mat");
     if ((*mp)[0].a != 1 || (*mp)[0].b != 2 || (*mp)[1].a != 3 || (*mp)[1].b != 4) cv_fail("mp in");
     (*mp)[0].a = 5;
     (*mp)[0].b = 6;
