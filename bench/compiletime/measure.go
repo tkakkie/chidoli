@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/tkakkie/chidoli/bench/gen"
 )
 
 const (
@@ -111,46 +113,58 @@ func buildArgs(name, exe, link string, extra ...string) []string {
 	return append(args, extra...)
 }
 
-// writeSources writes a workload's source and its --link file, if any, into
-// dir and returns the name of the --link file or "".
-func writeSources(dir, name string, src, link []byte) (string, error) {
-	if err := os.WriteFile(filepath.Join(dir, name), src, 0o644); err != nil {
-		return "", err
+// writeSources writes a workload's Chidoli source files and its --link C file,
+// if any, into dir (creating dir if needed). It returns the entry module
+// filename (files[0].Name) and the --link filename or "".
+func writeSources(dir string, files []gen.File, link []byte, linkName string) (entry, linkFile string, err error) {
+	if len(files) == 0 {
+		return "", "", errors.New("writeSources: no source files")
 	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", "", err
+	}
+	for _, f := range files {
+		if err := os.WriteFile(filepath.Join(dir, f.Name), f.Src, 0o644); err != nil {
+			return "", "", err
+		}
+	}
+	entry = files[0].Name
 	if link == nil {
-		return "", nil
+		return entry, "", nil
 	}
-	linkName := strings.TrimSuffix(name, ".chi") + "_link.c"
-	return linkName, os.WriteFile(filepath.Join(dir, linkName), link, 0o644)
+	if linkName == "" {
+		linkName = strings.TrimSuffix(entry, ".chi") + "_link.c"
+	}
+	return entry, linkName, os.WriteFile(filepath.Join(dir, linkName), link, 0o644)
 }
 
-func makeBuildRunner(bin, workDir, name string, src, link []byte, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
-	linkName, err := writeSources(workDir, name, src, link)
+func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFile string, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
+	entry, linkName, err := writeSources(workDir, files, link, linkFile)
 	if err != nil {
 		return nil, err
 	}
-	args := buildArgs(name, strings.TrimSuffix(name, ".chi")+".out", linkName)
+	args := buildArgs(entry, strings.TrimSuffix(entry, ".chi")+".out", linkName)
 	return func(_ int) (time.Duration, error) {
 		return runTimed(workDir, bin, args, nil, wantExit, wantErrPrefix)
 	}, nil
 }
 
 func measureBuildFile(bin, tmpDir, name string, src []byte, runs, wantExit int, wantErrPrefix string) (stats, error) {
-	fn, err := makeBuildRunner(bin, tmpDir, name, src, nil, wantExit, wantErrPrefix)
+	fn, err := makeBuildRunner(bin, tmpDir, []gen.File{{Name: name, Src: src}}, nil, "", wantExit, wantErrPrefix)
 	if err != nil {
 		return stats{}, err
 	}
 	return measureDurations(runs, fn)
 }
 
-func emitCSize(bin, tmpDir, name string, src, link []byte) (int, error) {
-	linkName, err := writeSources(tmpDir, name, src, link)
+func emitCSize(bin, tmpDir string, files []gen.File, link []byte, linkFile string) (int, error) {
+	entry, linkName, err := writeSources(tmpDir, files, link, linkFile)
 	if err != nil {
 		return 0, err
 	}
-	base := strings.TrimSuffix(name, ".chi")
+	base := strings.TrimSuffix(entry, ".chi")
 	cFile := base + ".c"
-	if _, err := runTimed(tmpDir, bin, buildArgs(name, base+".out", linkName, "--emit-c", cFile), nil, 0, ""); err != nil {
+	if _, err := runTimed(tmpDir, bin, buildArgs(entry, base+".out", linkName, "--emit-c", cFile), nil, 0, ""); err != nil {
 		return 0, err
 	}
 	info, err := os.Stat(filepath.Join(tmpDir, cFile))
