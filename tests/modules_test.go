@@ -891,6 +891,22 @@ func TestMultiModuleHelperProcess(t *testing.T) {
 		}
 		end(code, os.Getenv("CHIDOLI_FAKE_BUILD_STDOUT"), os.Getenv("CHIDOLI_FAKE_BUILD_STDERR"))
 	case "check", "fmt":
+		if args[0] == "fmt" && os.Getenv("CHIDOLI_FAKE_FMT_MODIFY") == "1" {
+			hasCheck := false
+			var target string
+			for _, a := range args[1:] {
+				if a == "--check" {
+					hasCheck = true
+				} else if strings.HasSuffix(a, ".chi") {
+					target = a
+				}
+			}
+			if hasCheck && target != "" {
+				if err := os.WriteFile(target, []byte("// modified by fmt --check\n"), 0o644); err != nil {
+					end(2, "", err.Error()+"\n")
+				}
+			}
+		}
 		code := 0
 		if s := os.Getenv("CHIDOLI_FAKE_CMD_EXIT"); s != "" {
 			fmt.Sscanf(s, "%d", &code)
@@ -1414,6 +1430,59 @@ func TestRunnerMultiModuleFmt(t *testing.T) {
 		if phase1To3 {
 			t.Fatal("isPhase1To3ErrorForFile returned true for 23.3 module count limit E9001")
 		}
+	})
+
+	// 16.4: fmt --check must not modify the file, whatever its exit code.
+	t.Run("check_must_not_modify_file", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		canonSrc := "// rule: 16.4\n// expect: run\nfn main() {}\n"
+		nonCanonSrc := "// rule: 16.4\n// expect: run\nfn main() { }\n"
+		writeFiles(t, root, map[string]string{
+			"16/canon.chi":    canonSrc,
+			"16/noncanon.chi": nonCanonSrc,
+		})
+		canonPath := filepath.ToSlash(filepath.Join(root, "16/canon.chi"))
+		nonCanonPath := filepath.ToSlash(filepath.Join(root, "16/noncanon.chi"))
+		canonHdr, _ := parseTestHeader([]byte(canonSrc))
+		nonCanonHdr, _ := parseTestHeader([]byte(nonCanonSrc))
+
+		// Control: clean exit 0 without modifying passes; non-canonical exit 1 without modifying passes.
+		rClean := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_CMD_EXIT=0",
+		}}
+		checkErrSubstr(t, runFmtCorpusFile(rClean, t.TempDir(), canonPath, canonPath, []byte(canonSrc), canonHdr, 0), "")
+
+		rLayout := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=layout noncanon.chi:3: space in empty block\n",
+		}}
+		checkErrSubstr(t, runFmtCorpusFile(rLayout, t.TempDir(), nonCanonPath, nonCanonPath, []byte(nonCanonSrc), nonCanonHdr, 3), "")
+
+		// Formatter writes file under --check and exits 0 (canonical expected).
+		rModExit0 := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_FMT_MODIFY=1",
+			"CHIDOLI_FAKE_CMD_EXIT=0",
+		}}
+		checkErrSubstr(t, runFmtCorpusFile(rModExit0, t.TempDir(), canonPath, canonPath, []byte(canonSrc), canonHdr, 0), "fmt --check modified canon.chi")
+
+		// Formatter writes file under --check and exits 1 with valid layout line (non-canonical expected).
+		rModExit1 := testRunner{kind: implCompiler, bin: bin, env: []string{
+			"CHIDOLI_FAKE_HELPER=multimod",
+			"CHIDOLI_FAKE_FMT_MODIFY=1",
+			"CHIDOLI_FAKE_CMD_EXIT=1",
+			"CHIDOLI_FAKE_CMD_STDERR=layout noncanon.chi:3: space in empty block\n",
+		}}
+		checkErrSubstr(t, runFmtCorpusFile(rModExit1, t.TempDir(), nonCanonPath, nonCanonPath, []byte(nonCanonSrc), nonCanonHdr, 3), "fmt --check modified noncanon.chi")
+
+		// Formatter writes file under --check and exits 1 when 0 was expected (still noticed).
+		checkErrSubstr(t, runFmtCorpusFile(rModExit1, t.TempDir(), canonPath, canonPath, []byte(canonSrc), canonHdr, 0), "fmt --check modified canon.chi")
+
+		// Formatter writes file under --check and exits 0 when 1 was expected (still noticed).
+		checkErrSubstr(t, runFmtCorpusFile(rModExit0, t.TempDir(), nonCanonPath, nonCanonPath, []byte(nonCanonSrc), nonCanonHdr, 3), "fmt --check modified noncanon.chi")
 	})
 }
 

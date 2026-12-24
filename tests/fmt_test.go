@@ -1465,12 +1465,16 @@ func runFmtCorpusFileWithExtraAndHelp(runner testRunner, workDir, testRelPath, f
 				return fmt.Errorf("writing %s: %w", p, err)
 			}
 			res := runner.execCmd(dir, runner.bin, args...)
-			if err := checkFmtCompileErrorWithHelp(runner, res, strings.Join(args, " "), baseName, testRelPath, fileHdr, exactHelpKey, due, notDue); err != nil {
-				return err
-			}
+			checkErr := checkFmtCompileErrorWithHelp(runner, res, strings.Join(args, " "), baseName, testRelPath, fileHdr, exactHelpKey, due, notDue)
 			got, err := os.ReadFile(p)
 			if err != nil || !bytes.Equal(got, fileRaw) {
+				if checkErr != nil {
+					return fmt.Errorf("%v; %s modified %s (err=%v)", checkErr, strings.Join(args, " "), baseName, err)
+				}
 				return fmt.Errorf("%s modified %s (err=%v)", strings.Join(args, " "), baseName, err)
+			}
+			if checkErr != nil {
+				return checkErr
 			}
 		}
 		return nil
@@ -1481,13 +1485,24 @@ func runFmtCorpusFileWithExtraAndHelp(runner testRunner, workDir, testRelPath, f
 		return fmt.Errorf("writing %s: %w", p, err)
 	}
 	res := runner.execCmd(workDir, runner.bin, "fmt", "--check", baseName)
+	var checkErr error
 	if nonCanonicalLine > 0 {
 		if err := runner.checkExecOK(res, 1, "fmt --check", nil); err != nil {
-			return err
+			checkErr = err
+		} else {
+			checkErr = checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, nonCanonicalLine))
 		}
-		return checkSingleLayoutLine(res, fmt.Sprintf("layout %s:%d:", baseName, nonCanonicalLine))
+	} else {
+		checkErr = checkCleanSuccess(runner, res, "fmt --check")
 	}
-	return checkCleanSuccess(runner, res, "fmt --check")
+	got, err := os.ReadFile(p)
+	if err != nil || !bytes.Equal(got, fileRaw) {
+		if checkErr != nil {
+			return fmt.Errorf("%v; fmt --check modified %s (err=%v)", checkErr, baseName, err)
+		}
+		return fmt.Errorf("fmt --check modified %s (err=%v)", baseName, err)
+	}
+	return checkErr
 }
 
 func TestFmtCLI(t *testing.T) {
