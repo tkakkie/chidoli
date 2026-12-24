@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -118,6 +119,10 @@ extern "ch_res_add" fn res_add(r: mut Res, delta: i32) -> i32
 
 extern "ch_res_close" fn res_close(r: move Res)
 
+extern "ch_no_ret_calls" fn no_ret_calls() -> i32
+
+extern "ch_res_close_calls" fn res_close_calls() -> i32
+
 fn main() {
     let ms = chdu.S{tag: 7, val: -123456}
     print(chdu.call_mod(ms))
@@ -211,6 +216,8 @@ fn main() {
             print("missing")
         }
     }
+    print(no_ret_calls())
+    print(res_close_calls())
 }
 `
 
@@ -271,6 +278,8 @@ struct Res *ch_res_open(int32_t seed);
 int32_t ch_res_get(const struct Res *r);
 int32_t ch_res_add(struct Res *r, int32_t delta);
 void ch_res_close(struct Res *r);
+int32_t ch_no_ret_calls(void);
+int32_t ch_res_close_calls(void);
 int32_t ch_mod_fn(const struct chdu_S *s);
 #endif
 `
@@ -312,6 +321,8 @@ int32_t ch_mod_fn(const struct chdu_S *s);
 none
 10
 15
+1
+1
 `
 )
 
@@ -328,6 +339,8 @@ var cheaderFuncNames = []string{
 	"ch_res_get",
 	"ch_res_add",
 	"ch_res_close",
+	"ch_no_ret_calls",
+	"ch_res_close_calls",
 }
 
 func setupCHeaderTest(t *testing.T) (testRunner, bool) {
@@ -408,13 +421,153 @@ func detectCCompilers() []detectedCC {
 	return out
 }
 
+func isLinuxCI() bool {
+	return runtime.GOOS == "linux" && os.Getenv("CI") == "true"
+}
+
+func requireCCompilers(t *testing.T) []detectedCC {
+	t.Helper()
+	ccs := detectCCompilers()
+	have := make(map[string]bool, len(ccs))
+	for _, cc := range ccs {
+		have[cc.name] = true
+	}
+	for _, name := range []string{"clang", "gcc"} {
+		if !have[name] {
+			if isLinuxCI() {
+				t.Errorf("%s not found on Linux CI", name)
+			} else {
+				t.Logf("%s not found", name)
+			}
+		}
+	}
+	if len(ccs) == 0 {
+		if isLinuxCI() {
+			t.FailNow()
+		}
+		t.Skip("no clang or gcc found")
+	}
+	return ccs
+}
+
 func supportsC23(r testRunner, dir, ccPath string) bool {
 	probe := filepath.Join(dir, "c23_probe.c")
-	if err := os.WriteFile(probe, []byte("int x;\n"), 0o644); err != nil {
+	if err := os.WriteFile(probe, []byte("struct s { int x; }; struct s { int x; }; int x;\n"), 0o644); err != nil {
 		return false
 	}
 	res := r.execCmd(dir, ccPath, "-std=c23", "-fsyntax-only", probe)
 	return res.startErr == nil && !res.timedOut && res.exitCode == 0
+}
+
+type c23Mutation struct {
+	name string
+	old  string
+	new  string
+	path string
+}
+
+func checkStrictC11OptLevels(
+	t *testing.T,
+	r testRunner,
+	listed bool,
+	stage func(*testing.T) (dir, entry, cFile string),
+	want testHeader,
+) {
+	t.Helper()
+	ccs := requireCCompilers(t)
+	for _, cc := range ccs {
+		cc := cc
+		for _, opt := range []string{"-O0", "-O2", "-O3"} {
+			opt := opt
+			t.Run(cc.name+"/"+opt, func(t *testing.T) {
+				t.Parallel()
+				dir, entry, cFile := stage(t)
+				objPath := filepath.Join(dir, "linked.o")
+				ccRes := r.execCmd(dir, cc.path, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", opt, "-c", cFile, "-o", objPath)
+				if err := r.checkBuildOK(ccRes, cc.name+" "+opt, filepath.Base(cFile)); err != nil {
+					checkCHeaderResult(t, r, listed, err)
+				}
+				runRes := r.execCmd(dir, r.bin, "run", entry, "--link", objPath, "--virtual-clock")
+				checkCHeaderResult(t, r, listed, r.checkRuntime(runRes, entry, want))
+			})
+		}
+	}
+}
+
+func checkC23Compatibility(
+	t *testing.T,
+	r testRunner,
+	listed bool,
+	stage func(*testing.T) (dir, entry, cFile string),
+	header string,
+	funcNames []string,
+	mutations []c23Mutation,
+) {
+	t.Helper()
+	ccs := requireCCompilers(t)
+	dir, entry, cFile := stage(t)
+	emittedPath := filepath.Join(dir, "prog.c")
+	exePath := filepath.Join(dir, "prog")
+	buildRes := r.execCmd(dir, r.bin, "build", entry, "--link", cFile, "--emit-c", emittedPath, "-o", exePath, "--virtual-clock")
+	checkCHeaderResult(t, r, listed, r.checkBuildOK(buildRes, "build --emit-c", entry))
+
+	emitted, err := os.ReadFile(emittedPath)
+	if err != nil {
+		t.Fatalf("reading emitted C: %v", err)
+	}
+	var defines strings.Builder
+	for _, fn := range funcNames {
+		fmt.Fprintf(&defines, "#define chdx_%s %s\n", fn, fn)
+	}
+	combined := header + defines.String() + string(emitted)
+	combinedPath := filepath.Join(dir, "combined.c")
+	writeCLIFile(t, combinedPath, combined)
+
+	muts := make([]c23Mutation, len(mutations))
+	copy(muts, mutations)
+	for i := range muts {
+		m := &muts[i]
+		badHeader := strings.Replace(header, m.old, m.new, 1)
+		if badHeader == header {
+			t.Fatalf("failed to apply mutation %s for negative C23 check", m.name)
+		}
+		m.path = filepath.Join(dir, "combined_bad_"+m.name+".c")
+		writeCLIFile(t, m.path, badHeader+defines.String()+string(emitted))
+	}
+
+	c23Flags := []string{
+		"-std=c23",
+		"-D_POSIX_C_SOURCE=200809L",
+		"-D_DEFAULT_SOURCE=1",
+		"-D_DARWIN_C_SOURCE=1",
+		"-w",
+		"-fsyntax-only",
+	}
+	checked := 0
+	for _, cc := range ccs {
+		if !supportsC23(r, dir, cc.path) {
+			if isLinuxCI() {
+				t.Errorf("%s does not support -std=c23 on Linux CI", cc.name)
+			} else {
+				t.Logf("%s does not support -std=c23; skipping", cc.name)
+			}
+			continue
+		}
+		checked++
+		okRes := r.execCmd(dir, cc.path, append(append([]string(nil), c23Flags...), combinedPath)...)
+		if err := r.checkBuildOK(okRes, cc.name+" -std=c23", "combined.c"); err != nil {
+			checkCHeaderResult(t, r, listed, err)
+		}
+		for _, m := range muts {
+			badRes := r.execCmd(dir, cc.path, append(append([]string(nil), c23Flags...), m.path)...)
+			if badRes.startErr != nil || badRes.timedOut || badRes.exitCode == 0 {
+				checkCHeaderResult(t, r, listed, fmt.Errorf("%s -std=c23 unexpectedly accepted %s mismatch (exit=%d)", cc.name, m.name, badRes.exitCode))
+			}
+		}
+	}
+	if checked == 0 && !isLinuxCI() {
+		t.Skip("no compiler with -std=c23 support")
+	}
 }
 
 func stageCHeaderProgram(t *testing.T, dir string) string {
@@ -437,10 +590,18 @@ func stageCHeaderProgram(t *testing.T, dir string) string {
 //   - compiling cheader.c with -std=c11 -Wall -Wextra -Werror -pedantic at -O0/-O2/-O3
 //     with both Clang and GCC (each when available) and linking the resulting object
 //   - C23 -fsyntax-only compatibility check of header + --emit-c with #define chdx_f f,
-//     plus a negative check verifying that changing one field type fails C23.
+//     plus negative checks verifying that changing a field type, changing a parameter type,
+//     changing a result type, or dropping const from a pointer parameter each fails C23.
 func TestCHeaderProgram(t *testing.T) {
 	r, listed := setupCHeaderTest(t)
 	hdrWant := testHeader{kind: expectRun, stdout: cheaderWantStdout}
+	stage := func(t *testing.T) (string, string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		cPath := stageCHeaderProgram(t, dir)
+		writeCLIFile(t, filepath.Join(dir, "cheader.h"), cheaderWant)
+		return dir, "main.chi", cPath
+	}
 
 	t.Run("header_exact", func(t *testing.T) {
 		t.Parallel()
@@ -462,9 +623,7 @@ func TestCHeaderProgram(t *testing.T) {
 
 	t.Run("run_link_and_record_replay", func(t *testing.T) {
 		t.Parallel()
-		dir := t.TempDir()
-		cPath := stageCHeaderProgram(t, dir)
-		writeCLIFile(t, filepath.Join(dir, "cheader.h"), cheaderWant)
+		dir, _, cPath := stage(t)
 
 		// Plain run --link.
 		res := r.execCmd(dir, r.bin, "run", "main.chi", "--link", cPath, "--virtual-clock")
@@ -489,66 +648,12 @@ func TestCHeaderProgram(t *testing.T) {
 
 	t.Run("strict_c11_opt_levels", func(t *testing.T) {
 		t.Parallel()
-		ccs := detectCCompilers()
-		if len(ccs) == 0 {
-			t.Skip("no clang or gcc found")
-		}
-		for _, cc := range ccs {
-			cc := cc
-			for _, opt := range []string{"-O0", "-O2", "-O3"} {
-				opt := opt
-				t.Run(cc.name+"/"+opt, func(t *testing.T) {
-					t.Parallel()
-					dir := t.TempDir()
-					cPath := stageCHeaderProgram(t, dir)
-					writeCLIFile(t, filepath.Join(dir, "cheader.h"), cheaderWant)
-					objPath := filepath.Join(dir, "cheader.o")
-					ccRes := r.execCmd(dir, cc.path, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", opt, "-c", cPath, "-o", objPath)
-					if err := r.checkBuildOK(ccRes, cc.name+" "+opt, "cheader.c"); err != nil {
-						checkCHeaderResult(t, r, listed, err)
-					}
-					runRes := r.execCmd(dir, r.bin, "run", "main.chi", "--link", objPath, "--virtual-clock")
-					checkCHeaderResult(t, r, listed, r.checkRuntime(runRes, "main.chi", hdrWant))
-				})
-			}
-		}
+		checkStrictC11OptLevels(t, r, listed, stage, hdrWant)
 	})
 
 	t.Run("c23_compatibility", func(t *testing.T) {
 		t.Parallel()
-		ccs := detectCCompilers()
-		if len(ccs) == 0 {
-			t.Skip("no clang or gcc found")
-		}
-		dir := t.TempDir()
-		cPath := stageCHeaderProgram(t, dir)
-		writeCLIFile(t, filepath.Join(dir, "cheader.h"), cheaderWant)
-		emittedPath := filepath.Join(dir, "prog.c")
-		exePath := filepath.Join(dir, "prog")
-		buildRes := r.execCmd(dir, r.bin, "build", "main.chi", "--link", cPath, "--emit-c", emittedPath, "-o", exePath, "--virtual-clock")
-		checkCHeaderResult(t, r, listed, r.checkBuildOK(buildRes, "build --emit-c", "main.chi"))
-
-		emitted, err := os.ReadFile(emittedPath)
-		if err != nil {
-			t.Fatalf("reading emitted C: %v", err)
-		}
-		var defines strings.Builder
-		for _, fn := range cheaderFuncNames {
-			fmt.Fprintf(&defines, "#define chdx_%s %s\n", fn, fn)
-		}
-		combined := cheaderWant + defines.String() + string(emitted)
-		combinedPath := filepath.Join(dir, "combined.c")
-		writeCLIFile(t, combinedPath, combined)
-
-		// Negative checks: mutate one field type, one parameter type, one result type,
-		// and remove const from one pointer parameter, each in its own file.
-		type badMutation struct {
-			name string
-			old  string
-			new  string
-			path string
-		}
-		mutations := []badMutation{
+		mutations := []c23Mutation{
 			{
 				name: "field_type",
 				old:  "    int32_t errno_;\n",
@@ -570,37 +675,7 @@ func TestCHeaderProgram(t *testing.T) {
 				new:  "int32_t ch_res_get(struct Res *r);",
 			},
 		}
-		for i := range mutations {
-			m := &mutations[i]
-			badHeader := strings.Replace(cheaderWant, m.old, m.new, 1)
-			if badHeader == cheaderWant {
-				t.Fatalf("failed to apply mutation %s for negative C23 check", m.name)
-			}
-			m.path = filepath.Join(dir, "combined_bad_"+m.name+".c")
-			writeCLIFile(t, m.path, badHeader+defines.String()+string(emitted))
-		}
-
-		checked := 0
-		for _, cc := range ccs {
-			if !supportsC23(r, dir, cc.path) {
-				t.Logf("%s does not support -std=c23; skipping", cc.name)
-				continue
-			}
-			checked++
-			okRes := r.execCmd(dir, cc.path, "-std=c23", "-fsyntax-only", combinedPath)
-			if err := r.checkBuildOK(okRes, cc.name+" -std=c23", "combined.c"); err != nil {
-				checkCHeaderResult(t, r, listed, err)
-			}
-			for _, m := range mutations {
-				badRes := r.execCmd(dir, cc.path, "-std=c23", "-fsyntax-only", m.path)
-				if badRes.startErr != nil || badRes.timedOut || badRes.exitCode == 0 {
-					checkCHeaderResult(t, r, listed, fmt.Errorf("%s -std=c23 unexpectedly accepted %s mismatch (exit=%d)", cc.name, m.name, badRes.exitCode))
-				}
-			}
-		}
-		if checked == 0 {
-			t.Skip("no compiler with -std=c23 support")
-		}
+		checkC23Compatibility(t, r, listed, stage, cheaderWant, cheaderFuncNames, mutations)
 	})
 }
 
@@ -635,13 +710,14 @@ func extractMarkdownBlocks(t *testing.T, path string) map[string]string {
 	return blocks
 }
 
-func extractFirstCodeBlock(t *testing.T, path string) string {
+func extractFencedBlocks(t *testing.T, path string) []string {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("reading %s: %v", path, err)
 	}
 	lines := strings.Split(string(raw), "\n")
+	var blocks []string
 	for i := 0; i < len(lines); i++ {
 		if strings.HasPrefix(lines[i], "```") {
 			var body strings.Builder
@@ -649,18 +725,30 @@ func extractFirstCodeBlock(t *testing.T, path string) string {
 				body.WriteString(lines[i])
 				body.WriteByte('\n')
 			}
-			return body.String()
+			blocks = append(blocks, body.String())
 		}
 	}
-	t.Fatalf("no fenced code block found in %s", path)
-	return ""
+	return blocks
 }
 
-// TestSpecificationCFiles tests rules 15.5, 27.6, Appendix F, and the quick reference program,
-// as well as the Font/Mark example and `void send(...)` line in 27.6.
+func extractFirstCodeBlock(t *testing.T, path string) string {
+	t.Helper()
+	blocks := extractFencedBlocks(t, path)
+	if len(blocks) == 0 {
+		t.Fatalf("no fenced code block found in %s", path)
+	}
+	return blocks[0]
+}
+
+// TestSpecificationCFiles tests rules 15.5, 27.6, Appendices C and F, and the quick reference program,
+// as well as the Font/Mark example and `void send(...)` line in 27.6 and the C11 system-header names of 15.5.
 func TestSpecificationCFiles(t *testing.T) {
 	r, listed := setupCHeaderTest(t)
 
+	appCBlocks := extractFencedBlocks(t, "../spec/v0.0.6/appendix-c-room-sample.md")
+	if len(appCBlocks) < 2 {
+		t.Fatalf("appendix-c-room-sample.md: expected at least 2 fenced code blocks, got %d", len(appCBlocks))
+	}
 	blocks := extractMarkdownBlocks(t, "../spec/v0.0.6/appendix-f-level-sample.md")
 	for _, name := range []string{"level.chi", "pools.chi", "main.chi", "level.c"} {
 		if blocks[name] == "" {
@@ -668,6 +756,58 @@ func TestSpecificationCFiles(t *testing.T) {
 		}
 	}
 	qrMain := extractFirstCodeBlock(t, "../spec/v0.0.6-quick-reference.md")
+
+	t.Run("appendix_c", func(t *testing.T) {
+		t.Parallel()
+		want := testHeader{
+			kind:   expectRun,
+			stdout: "room read\n8\n200\nroom read\na door without a number\nroom read\n120\n",
+		}
+		stageAppC := func(t *testing.T) (string, string, string) {
+			t.Helper()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "main.chi"), appCBlocks[0])
+			writeCLIFile(t, filepath.Join(dir, "draw_tile.c"), appCBlocks[1])
+			return dir, "main.chi", "draw_tile.c"
+		}
+		dir, _, _ := stageAppC(t)
+		fmtRes := r.execCmd(dir, r.bin, "fmt", "--check", "main.chi")
+		checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "main.chi"))
+
+		hdrRes := r.execCmd(dir, r.bin, "check", "--c-header", "main.chi")
+		checkCHeaderResult(t, r, listed, r.checkExecOK(hdrRes, 0, "check --c-header", nil))
+		if hdrRes.stderr != "" {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("expected empty stderr, got %q", hdrRes.stderr))
+		}
+		if !strings.HasSuffix(hdrRes.stdout, "#endif\n") {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("expected header to end with #endif\\n, got %q", hdrRes.stdout))
+		}
+
+		t.Run("run_and_record_replay", func(t *testing.T) {
+			t.Parallel()
+			cdir, _, _ := stageAppC(t)
+			runRes := r.execCmd(cdir, r.bin, "run", "main.chi", "--link", "draw_tile.c", "--virtual-clock")
+			checkCHeaderResult(t, r, listed, r.checkRuntime(runRes, "main.chi", want))
+			if r.sanitize != sanitizeAddress {
+				recRes := r.recordRun(cdir, "main.chi", "--link", "draw_tile.c")
+				checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", want))
+				for _, rp := range r.replayersFor("v0.0.6") {
+					repRes := r.replay(rp, cdir, "main.chi", recordName)
+					if err := r.checkRuntime(repRes, "main.chi", want); err != nil {
+						checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
+					}
+				}
+			}
+		})
+		t.Run("strict_c11_opt_levels", func(t *testing.T) {
+			t.Parallel()
+			checkStrictC11OptLevels(t, r, listed, stageAppC, want)
+		})
+		t.Run("c23_compatibility", func(t *testing.T) {
+			t.Parallel()
+			checkC23Compatibility(t, r, listed, stageAppC, hdrRes.stdout, []string{"draw_tile"}, nil)
+		})
+	})
 
 	t.Run("appendix_f", func(t *testing.T) {
 		t.Parallel()
@@ -690,9 +830,30 @@ func TestSpecificationCFiles(t *testing.T) {
 		// level.c begins with exactly what `check --c-header main.chi` writes.
 		hdrRes := r.execCmd(dir, r.bin, "check", "--c-header", "main.chi")
 		checkCHeaderResult(t, r, listed, r.checkExecOK(hdrRes, 0, "check --c-header", nil))
+		if hdrRes.stderr != "" {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("expected empty stderr, got %q", hdrRes.stderr))
+		}
+		if !strings.HasSuffix(hdrRes.stdout, "#endif\n") {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("expected header to end with #endif\\n, got %q", hdrRes.stdout))
+		}
 		if !strings.HasPrefix(blocks["level.c"], hdrRes.stdout) {
 			checkCHeaderResult(t, r, listed, fmt.Errorf("Appendix F level.c does not start with check --c-header output:\ngot:\n%s", hdrRes.stdout))
 		}
+
+		stageAppFECE := func(t *testing.T) (string, string, string) {
+			t.Helper()
+			cdir := stageAppF(t)
+			writeCLIFile(t, filepath.Join(cdir, "level.txt"), "E.C.E\n")
+			return cdir, "main.chi", "level.c"
+		}
+		t.Run("strict_c11_opt_levels", func(t *testing.T) {
+			t.Parallel()
+			checkStrictC11OptLevels(t, r, listed, stageAppFECE, testHeader{kind: expectRun, stdout: "1\n0\n4\n2\n"})
+		})
+		t.Run("c23_compatibility", func(t *testing.T) {
+			t.Parallel()
+			checkC23Compatibility(t, r, listed, stageAppFECE, hdrRes.stdout, []string{"level_open", "level_read", "level_close"}, nil)
+		})
 
 		cases := []struct {
 			name    string
@@ -780,6 +941,32 @@ func TestSpecificationCFiles(t *testing.T) {
 		writeCLIFile(t, filepath.Join(fmtDir, "main.chi"), qrMain)
 		fmtRes := r.execCmd(fmtDir, r.bin, "fmt", "--check", "main.chi")
 		checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "main.chi"))
+
+		hdrRes := r.execCmd(fmtDir, r.bin, "check", "--c-header", "main.chi")
+		checkCHeaderResult(t, r, listed, r.checkExecOK(hdrRes, 0, "check --c-header", nil))
+		if hdrRes.stderr != "" {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("expected empty stderr, got %q", hdrRes.stderr))
+		}
+		if !strings.HasSuffix(hdrRes.stdout, "#endif\n") {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("expected header to end with #endif\\n, got %q", hdrRes.stdout))
+		}
+
+		stageQR42 := func(t *testing.T) (string, string, string) {
+			t.Helper()
+			dir := t.TempDir()
+			writeCLIFile(t, filepath.Join(dir, "main.chi"), qrMain)
+			writeCLIFile(t, filepath.Join(dir, "level.c"), qrC)
+			writeCLIFile(t, filepath.Join(dir, "a.txt"), "42")
+			return dir, "main.chi", "level.c"
+		}
+		t.Run("strict_c11_opt_levels", func(t *testing.T) {
+			t.Parallel()
+			checkStrictC11OptLevels(t, r, listed, stageQR42, testHeader{kind: expectRun, stdout: "2\ndone\n"})
+		})
+		t.Run("c23_compatibility", func(t *testing.T) {
+			t.Parallel()
+			checkC23Compatibility(t, r, listed, stageQR42, hdrRes.stdout, []string{"level_open", "level_read", "level_close"}, nil)
+		})
 
 		for _, tc := range []struct {
 			name    string
@@ -890,6 +1077,62 @@ void send(const float (*long_)[3], int64_t long_len_, const uint8_t *int_, int64
 		}
 		if res.stdout != want {
 			checkCHeaderResult(t, r, listed, fmt.Errorf("check --c-header mismatch:\n%s", diffOutput(want, res.stdout)))
+		}
+	})
+
+	t.Run("c11_system_headers", func(t *testing.T) {
+		t.Parallel()
+		const src = `resource FILE
+
+struct DIR {
+    printf: i32
+    main: u8
+    stdin: i64
+}
+
+let count = 1 + 2
+
+extern "use_names" fn use_names(f: ref FILE, d: ref DIR, pts: ref [count]Vec2, buf: ref [0x2]u8)
+
+fn main() {}
+`
+		const want = `#ifndef CHIDOLI_HEADER
+#define CHIDOLI_HEADER
+#include <stdbool.h>
+#include <stdint.h>
+struct FILE;
+struct DIR {
+    int32_t printf;
+    uint8_t main;
+    int64_t stdin_;
+};
+struct Vec2 {
+    float x;
+    float y;
+};
+void use_names(const struct FILE *f, const struct DIR *d, const struct Vec2 (*pts)[3], const uint8_t (*buf)[2]);
+#endif
+`
+		dir := t.TempDir()
+		writeCLIFile(t, filepath.Join(dir, "a.chi"), src)
+		fmtRes := r.execCmd(dir, r.bin, "fmt", "--check", "a.chi")
+		checkCHeaderResult(t, r, listed, r.checkBuildOK(fmtRes, "fmt --check", "a.chi"))
+		res := r.execCmd(dir, r.bin, "check", "--c-header", "a.chi")
+		checkCHeaderResult(t, r, listed, r.checkExecOK(res, 0, "check --c-header", nil))
+		if res.stderr != "" {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("expected empty stderr, got %q", res.stderr))
+		}
+		if res.stdout != want {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("check --c-header mismatch:\n%s", diffOutput(want, res.stdout)))
+		}
+		writeCLIFile(t, filepath.Join(dir, "names.h"), res.stdout)
+		cPath := filepath.Join(dir, "check_names.c")
+		writeCLIFile(t, cPath, "#include \"names.h\"\n#include <stdio.h>\n#include <dirent.h>\n")
+		for _, cc := range requireCCompilers(t) {
+			ccRes := r.execCmd(dir, cc.path, "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-fsyntax-only", cPath)
+			if err := r.checkBuildOK(ccRes, cc.name+" -std=c11", "check_names.c"); err != nil {
+				checkCHeaderResult(t, r, listed, err)
+			}
 		}
 	})
 }

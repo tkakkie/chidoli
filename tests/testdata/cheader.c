@@ -8,6 +8,9 @@ struct Res {
     int32_t value;
 };
 
+static int32_t no_ret_calls = 0;
+static int32_t res_close_calls = 0;
+
 static void fail(const char *msg) {
     fprintf(stderr, "cheader.c: %s\n", msg);
     exit(99);
@@ -34,6 +37,7 @@ void ch_no_ret(int8_t a, int16_t b, int32_t c, int64_t d, uint8_t e, uint16_t f,
     if (x != 1.5f || y != -2.25 || !ok) {
         fail("ch_no_ret float or bool mismatch");
     }
+    no_ret_calls++;
 }
 
 int32_t ch_structs(const struct S *s, struct S *sm, const struct struct_NULL *n, struct struct_EOF *e, const struct Outer *o, struct Inner *im) {
@@ -196,5 +200,14 @@ void ch_res_close(struct Res *r) {
     if (r == NULL || r->value != 15) {
         fail("ch_res_close unexpected value");
     }
+    res_close_calls++;
     free(r);
+}
+
+int32_t ch_no_ret_calls(void) {
+    return no_ret_calls;
+}
+
+int32_t ch_res_close_calls(void) {
+    return res_close_calls;
 }
