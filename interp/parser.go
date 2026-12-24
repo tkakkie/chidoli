@@ -612,16 +612,19 @@ func (p *parser) parseShift() Expr { return p.parseBinLeft(p.parseAdd, TokShl, T
 func (p *parser) parseAdd() Expr   { return p.parseBinLeft(p.parseMul, TokPlus, TokMinus) }
 func (p *parser) parseMul() Expr   { return p.parseBinLeft(p.parseUnary, TokStar, TokSlash, TokPercent) }
 
+func wrapUnary(ops []Token, e Expr) Expr {
+	for i := len(ops) - 1; i >= 0; i-- {
+		e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
+	}
+	return e
+}
+
 func (p *parser) parseNot() Expr {
 	var ops []Token
 	for p.peek().Kind == TokNot {
 		ops = append(ops, p.next())
 	}
-	e := p.parseCmp()
-	for i := len(ops) - 1; i >= 0; i-- {
-		e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
-	}
-	return e
+	return wrapUnary(ops, p.parseCmp())
 }
 
 func (p *parser) parseCmp() Expr {
@@ -641,27 +644,15 @@ func (p *parser) parseUnary() Expr {
 		// Fold unary '-' directly on a numeric literal token (6.3, 11.3).
 		if op.Kind == TokMinus {
 			if p.peek().Kind == TokInt {
-				e := Expr(&IntLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos})
-				for i := len(ops) - 1; i >= 0; i-- {
-					e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
-				}
-				return e
+				return wrapUnary(ops, &IntLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos})
 			}
 			if p.peek().Kind == TokFloat {
-				e := Expr(&FloatLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos})
-				for i := len(ops) - 1; i >= 0; i-- {
-					e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
-				}
-				return e
+				return wrapUnary(ops, &FloatLitExpr{Text: p.next().Text, Neg: true, Pos: op.Pos})
 			}
 		}
 		ops = append(ops, op)
 	}
-	e := p.parsePostfix()
-	for i := len(ops) - 1; i >= 0; i-- {
-		e = &UnaryExpr{Op: ops[i].Kind, OpPos: ops[i].Pos, Operand: e}
-	}
-	return e
+	return wrapUnary(ops, p.parsePostfix())
 }
 
 func (p *parser) parsePostfix() Expr {

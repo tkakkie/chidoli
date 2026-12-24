@@ -1807,3 +1807,40 @@ fn main() {
 		t.Fatalf("got writes %q, want %q", got, want)
 	}
 }
+
+// 3, 6.3: the operators of a chain apply from the inside out, also around a
+// literal with a folded sign.
+func TestUnaryChainOrder(t *testing.T) {
+	t.Parallel()
+	writes, stop := runProgramCollectWrites(t, `fn main() {
+    let x: i64 = 5
+    let whole: i64 = -~-7
+    let float: f64 = - -1.5
+    print(-~x)
+    print(~-x)
+    print(whole)
+    print(float)
+    print(not not (x == 5))
+}
+`)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %v", stop)
+	}
+	const want = "6\n4\n-6\n1.5\ntrue\n"
+	if got := string(bytes.Join(writes, nil)); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// 6.5, 13.2: a stop in a chain is at its own operator, not at the first one.
+func TestUnaryChainStopPosition(t *testing.T) {
+	t.Parallel()
+	_, stop := runProgramCollectWrites(t, `fn main() {
+    var x: i8 = -128
+    print(~-x)
+}
+`)
+	if stop == nil || stop.Code != "R0101" || stop.Pos.Line != 3 || stop.Pos.Col != 12 {
+		t.Fatalf("got %+v, want R0101 at 3:12", stop)
+	}
+}
