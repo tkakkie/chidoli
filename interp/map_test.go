@@ -128,9 +128,10 @@ func TestMapAllocOrderAndExactBytes(t *testing.T) {
 		})
 	}
 
-	t.Run("table_bytes_overflow_boundary_r0503", func(t *testing.T) {
+	t.Run("huge_table_r0503", func(t *testing.T) {
 		t.Parallel()
-		// 25.4: n = (1<<60)-1 gives tableBytes = 1<<63; n = 1<<60 would overflow uint64.
+		// 25.4: the largest tables whose size (1<<63 bytes) fits in 64 bits.
+		// Larger ones stop at the same place.
 		for _, n := range []string{"1152921504606846975", "1152921504606846976"} {
 			src := `fn main() {
     arena a(256) {
