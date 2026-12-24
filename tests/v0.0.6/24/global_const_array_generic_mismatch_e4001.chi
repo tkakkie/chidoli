@@ -1,4 +1,4 @@
-// rule: 6.16, 6.2, 6.15, 24.5
+// rule: 24.5, 6.16, 6.2, 6.15
 // expect: compile-error E4001 line 7 column 28
 struct Box[T] {
     v: T
