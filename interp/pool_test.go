@@ -97,6 +97,21 @@ func TestPoolAllocCheckOrderBeforeR0507(t *testing.T) {
 	if stop == nil || stop.Code != "R0503" || stop.Pos.Line != 3 || stop.Pos.Col != 28 {
 		t.Fatalf("got stop %v, want R0503 at 3:28", stop)
 	}
+
+	// 10.10, 11.2: with used=1 in arena(1), rounding slotStart to 8 exceeds
+	// capacity, but negative n still stops with R0501 before R0503 and R0507.
+	srcNegUnaligned := `fn main() {
+    arena world(1) {
+        let pad: []u8 = alloc_zeroed(mut world, 1)
+        let p: Pool[i64] = alloc_pool(mut world, -1)
+        print(pad.len + p.rows.len)
+    }
+}
+`
+	_, stop = runPoolProg(t, srcNegUnaligned, math.MaxUint32, 1)
+	if stop == nil || stop.Code != "R0501" || stop.Pos.Line != 4 || stop.Pos.Col != 28 {
+		t.Fatalf("got stop %v, want R0501 at 4:28", stop)
+	}
 }
 
 func TestPoolRetiredSlotSingleCapacity(t *testing.T) {

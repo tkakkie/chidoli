@@ -1,8 +1,22 @@
 // rule: 25.3, 25.4, 11.2
-// expect: stop R0508 line 6 column 17
+// expect: stop R0508 line 20 column 17
+// stdout:
+// key
+// val
+// end
+fn next_key() -> u8 {
+    print("key")
+    return 1
+}
+
+fn next_val() -> i64 {
+    print("val")
+    return 10
+}
+
 fn main() {
     arena a(64) {
         var m: Map[u8, i64] = alloc_map(mut a, 0)
-        let r = put(mut m, 1, 10)
+        let r = put(mut m, next_key(), next_val())
     }
 }

@@ -20,6 +20,10 @@ func (t *checkedType) layoutFailed() bool {
 	return t.size == 0 && !t.pending && !t.open && !t.layoutLimited
 }
 
+// MaxAlignment is the largest type alignment supported by arenas and pools.
+// Every type alignment must divide it for column padding to repeat.
+const MaxAlignment = 8
+
 // The C representation of each view and pool has 8-byte alignment (14.3).
 const viewAlignment = 8
 const sliceSize = 16 // Also the size of str.
@@ -130,22 +134,21 @@ func (c *checker) layoutColumns(t *checkedType, at lexer.Position, depth int) {
 	sizes := c.columnSizes[t.elem]
 	if sizes == nil {
 		if c.columnSizes == nil {
-			c.columnSizes = make(map[*checkedType]*[viewAlignment]columnSize)
+			c.columnSizes = make(map[*checkedType]*[MaxAlignment]columnSize)
 		}
-		sizes = new([viewAlignment]columnSize)
+		sizes = new([MaxAlignment]columnSize)
 		c.columnSizes[t.elem] = sizes
 	}
-	residue := t.length % viewAlignment
+	residue := t.length % MaxAlignment
 	size := &sizes[residue]
 	if size.payload == 0 {
-		// Adding eight rows adds a multiple of every field alignment
-		// to each column's end. Only the residue changes the padding.
-		// Use eight for residue zero to model a positive length.
-		sample := (t.length-1)%viewAlignment + 1
+		// Adding MaxAlignment rows adds a multiple of every field alignment.
+		// Use a positive sample even for residue zero.
+		sample := (t.length-1)%MaxAlignment + 1
 		layout := columnLayout{length: sample, align: 1}
 		for i := range fields {
 			ft := c.fieldType(t.elem, i)
-			if ft.align <= 0 || viewAlignment%ft.align != 0 {
+			if ft.align <= 0 || MaxAlignment%ft.align != 0 {
 				panic("unsupported column alignment")
 			}
 			layout.add(ft)

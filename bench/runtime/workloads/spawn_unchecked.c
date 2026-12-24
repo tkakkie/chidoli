@@ -193,16 +193,19 @@ static void *bench_main(void *arg) {
     int64_t batch = COUNT / 4;
     const float dt = 0.016f;
     int64_t total_removed = 0;
+    double total_removed_pos = 0.0;
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t offset = (frame * batch) % COUNT;
         int64_t t0 = clock_ns();
         int64_t removed_hp = 0;
+        double removed_pos = 0.0;
         for (int64_t k = 0; k < batch; k++) {
             int64_t pos = (offset + k) % COUNT;
             int64_t idx = perm.p[pos];
             OptEntity res = pool_remove(&pool, handles.p[idx]);
             if (res.tag == 1) {
                 removed_hp += res.val.hp;
+                removed_pos += (double)(res.val.x + res.val.y);
             }
         }
         int64_t base_hp = (removed_hp % 100) + 10;
@@ -225,13 +228,14 @@ static void *bench_main(void *arg) {
             pool.rows[i].hp += 1;
         }
         total_removed += removed_hp;
+        total_removed_pos += removed_pos;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[frame - WARMUP_FRAMES] = t1 - t0;
         }
     }
 
-    sum = (double)total_removed;
+    sum = (double)total_removed + total_removed_pos;
     for (int64_t i = 0; i < (int64_t)pool.len; i++) {
         Entity e = pool.rows[i];
         sum += (double)e.x + (double)e.y + (double)e.vx + (double)e.vy + (double)e.hp;

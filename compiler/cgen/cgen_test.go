@@ -1090,15 +1090,30 @@ func parse(t *testing.T, source string) *ast.Program {
 	return tree
 }
 
-// Arena and pool element layout must fit the runtime's alignment.
-func TestAssertLayoutAlignment(t *testing.T) {
-	var g generator
-	g.types.Reset(io.Discard)
-	g.assertLayout("element", 8, 8)
+// Every C type must fit the alignment of arenas and pools.
+func TestCTypeAlignment(t *testing.T) {
+	// Vectors bypass assertLayout. Lower the limit to exercise cType directly.
+	vec := check.VectorType(2)
+	g := generator{typeNames: make(map[check.Type]string), maxAlignment: vec.Align() / 2}
 	defer func() {
-		if got := recover(); got != "unsupported C alignment 16 for element" {
-			t.Errorf("assertLayout panic = %v, want unsupported alignment", got)
+		want := fmt.Sprintf("unsupported C alignment %d for chd_vec2", vec.Align())
+		if got := recover(); got != want {
+			t.Errorf("cType panic = %v, want %s", got, want)
 		}
 	}()
-	g.assertLayout("element", 16, 16)
+	g.cType(vec)
+}
+
+func TestAssertLayoutAlignment(t *testing.T) {
+	g := generator{maxAlignment: check.MaxAlignment}
+	g.types.Reset(io.Discard)
+	g.assertLayout("element", check.MaxAlignment, check.MaxAlignment)
+	const tooLarge = 2 * check.MaxAlignment
+	defer func() {
+		want := fmt.Sprintf("unsupported C alignment %d for element", tooLarge)
+		if got := recover(); got != want {
+			t.Errorf("assertLayout panic = %v, want %s", got, want)
+		}
+	}()
+	g.assertLayout("element", tooLarge, tooLarge)
 }

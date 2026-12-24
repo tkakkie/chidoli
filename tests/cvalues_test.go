@@ -1593,10 +1593,7 @@ func TestCValues(t *testing.T) {
 	}
 	compBin := buildImpl(t, cmdDir, "chidoli")
 	interpBin := buildInterp(t)
-	cFile, err := filepath.Abs(filepath.Join("testdata", "cvalues.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cFile := testdataLinkPath(t, "cvalues.c")
 
 	rPlain := testRunner{kind: implCompiler, bin: compBin, interp: interpBin, timeout: processTimeout}
 	rSan := testRunner{kind: implCompiler, bin: compBin, interp: interpBin, timeout: processTimeout, sanitize: sanitizeUBSan}

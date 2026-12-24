@@ -11,6 +11,20 @@ import (
 	"github.com/tkakkie/chidoli/compiler/check"
 )
 
+func TestArenaRegionPadding(t *testing.T) {
+	// Each open arena costs at least 24 stack bytes and loses at most
+	// MaxAlignment-1 bytes when rounding up its base (14.13).
+	const needed = (check.StackBudget / 24) * (check.MaxAlignment - 1)
+	_, size, _ := strings.Cut(cPreamble, "#define CHD_REGION_SIZE ")
+	var mib int64
+	if _, err := fmt.Sscanf(size, "(CHD_ARENA_BUDGET + (INT64_C(%d) << 20))", &mib); err != nil {
+		t.Fatal("cannot read CHD_REGION_SIZE padding")
+	}
+	if mib<<20 < needed {
+		t.Errorf("CHD_REGION_SIZE reserves %d MiB for alignment, need %d bytes", mib, needed)
+	}
+}
+
 func TestRuntimeBytes(t *testing.T) {
 	const source = "\nfn main() {}\n"
 	program, diagnostic := check.AnalyzeForTranslation(parse(t, source))

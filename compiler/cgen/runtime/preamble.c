@@ -89,7 +89,7 @@ static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int 
         atomic_store_explicit(&chd_region_high, (uintptr_t)(chd_region + CHD_REGION_SIZE), memory_order_relaxed);
 #endif
     }
-    int64_t chd_start = (chd_top + 7) & ~INT64_C(7);
+    int64_t chd_start = (chd_top + CHD_ALIGNMENT_MASK) & ~INT64_C(CHD_ALIGNMENT_MASK);
     chd_open += chd_cap;
     chd_top = chd_start + chd_cap;
     return (chd_arena){chd_region + chd_start, chd_cap, 0};
