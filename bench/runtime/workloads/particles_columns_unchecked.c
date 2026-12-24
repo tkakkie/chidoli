@@ -82,7 +82,7 @@ static void step_one(Vec2 *pos, const Vec2 *vel, float dt) {
     *pos = vec2_add(*pos, prod);
 }
 
-static __attribute__((noinline)) void step_columns(ParticleCols ps, float dt) {
+static void step_columns(ParticleCols ps, float dt) {
     if (ps.len == 0) {
         return;
     }

@@ -152,7 +152,7 @@ static HandleSlice alloc_zeroed_handles(Arena *a, int64_t n) {
     return s;
 }
 
-static __attribute__((noinline)) double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) {
+static double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) {
     double acc = 0.0;
     int64_t stale = 0;
     for (int64_t i = 0; i < order.len; i++) {

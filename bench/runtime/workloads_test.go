@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -332,7 +333,7 @@ func TestParticlesSoADetectsTruncatedTail(t *testing.T) {
 	}
 	const oldLoop = "        for (int64_t i = 0; i < COUNT; i++) {\n"
 	const mutLoop = "        for (int64_t i = 0; i < COUNT - COUNT % 4; i++) {\n"
-	for _, count := range []int{65, 5} {
+	for _, count := range []int{85, 5} {
 		t.Run(fmt.Sprintf("count=%d", count), func(t *testing.T) {
 			base := readPatchedWorkloadC(t, "particles_soa_checked.c", count, 2, 5)
 			if !bytes.Contains(base, []byte(oldLoop)) {
@@ -345,5 +346,110 @@ func TestParticlesSoADetectsTruncatedTail(t *testing.T) {
 				t.Fatalf("particles_soa count=%d checksum %s unchanged when loop tail is dropped", count, origSum)
 			}
 		})
+	}
+}
+
+// TestCheckedCCosts compares the stack costs written in the checked C with
+// those the compiler works out for the same functions (11.3).
+func TestCheckedCCosts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the compiler")
+	}
+	root, err := benchutil.FindRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	bin, err := benchutil.BuildCompiler(root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, functions := range map[string][]string{
+		"particles_columns": {"main", "step_columns", "step_one"},
+		"handles":           {"main", "lookup_pass"},
+		"slices":            {"main", "axpy", "smooth3"},
+	} {
+		raw, err := workloadFS.ReadFile("workloads/" + name + ".chi")
+		if err != nil {
+			t.Fatal(err)
+		}
+		src, err := patchSource(raw, false, 16, 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, cPath := filepath.Join(dir, name+".chi"), filepath.Join(dir, name+".c")
+		if err := os.WriteFile(path, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := append(chidoliBuildArgs(path, filepath.Join(dir, name)), "--emit-c", cPath)
+		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
+			t.Fatalf("build %s: %v\n%s", name, err, out)
+		}
+		c, err := os.ReadFile(cPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked := readPatchedWorkloadC(t, name+"_checked.c", 16, 0, 1)
+		for _, f := range functions {
+			m := regexp.MustCompile(`chd_cost_` + f + ` = (\d+)`).FindSubmatch(c)
+			if m == nil {
+				t.Fatalf("%s: no cost of %s in the generated C", name, f)
+			}
+			checked = fmt.Appendf(checked, "_Static_assert(COST_%s == %s, \"cost of %s\");\n", strings.ToUpper(f), m[1], f)
+		}
+		compileC(t, dir, name+"_costs", checked)
+	}
+}
+
+// TestColumnChecksInEveryVersion corrupts tag in the last whole-element write
+// of the Chidoli program and of the unchecked C.
+func TestColumnChecksInEveryVersion(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	src := readPatchedWorkloadC(t, "particles_columns_unchecked.c", 64, 2, 5)
+	const store = "        tag_c[i] = p.tag;\n"
+	if !bytes.Contains(src, []byte(store)) {
+		t.Fatalf("no %q", store)
+	}
+	bin := compileC(t, dir, "unchecked_tag", bytes.Replace(src, []byte(store), []byte("        tag_c[i] = -1;\n"), 1))
+	if got := runCExitCode(t, bin); got != 101 {
+		t.Errorf("unchecked C exited %d, want 101", got)
+	}
+	if testing.Short() {
+		return
+	}
+	root, err := benchutil.FindRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler, err := benchutil.BuildCompiler(root, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := workloadFS.ReadFile("workloads/particles_columns.chi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src, err = patchSource(raw, false, 64, 2, 5); err != nil {
+		t.Fatal(err)
+	}
+	const assign = "        ps[i] = p\n"
+	if bytes.Count(src, []byte(assign)) != 1 {
+		t.Fatalf("no single %q", assign)
+	}
+	path, exe := filepath.Join(dir, "tag.chi"), filepath.Join(dir, "tag")
+	if err := os.WriteFile(path, bytes.Replace(src, []byte(assign), []byte("        p.tag = -1\n"+assign), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(compiler, chidoliBuildArgs(path, exe)...).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	if got := runCExitCode(t, exe); got != 101 {
+		t.Errorf("Chidoli program exited %d, want 101", got)
 	}
 }

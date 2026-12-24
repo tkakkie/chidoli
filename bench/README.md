@@ -182,22 +182,13 @@ The C baselines compile with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
 stack so arrays live on the thread stack as in Chidoli. Differences from
 sections 14.7 and 14.9 not replicated in C:
 
-- Frame-size and code-generation flags from 14.9 (`-fstack-usage`,
-  `-mno-red-zone`, `-fno-optimize-sibling-calls`, `-fstack-clash-protection`,
-  `-fno-partial-inlining`, `-fno-ipa-icf`, `-mno-outline`,
-  `-mllvm -inline-threshold=25`, `-mllvm -hotcoldsplit-threshold=1000000`) are
-  omitted.
+- The flags for frame sizes, inlining and code placement of 14.9 are omitted.
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
-  alt-stack handler. Checked C keeps the `chd_used` stack-budget check and
-  counting (11.3, 11.4, 14.7) around the timed helpers of `slices`, `handles`,
-  and `particles_columns`; other workloads call no user function when timed,
-  and built-in helpers like `pool_get` check no budget. Through v0.0.5, those
-  helpers were marked `__attribute__((noinline))` (`step_one` of
-  `particles_columns` got the mark only after a final run of v0.0.5 missed the
-  target at 1.063x, #658, to match the other timed helpers; that made the
-  checked C slower and the compiler no faster). Since v0.0.6, rule 11.8 allows
-  the Chidoli compiler to inline functions on its first build (adding
-  `noinline` only on a retry after a failed frame check), while rule 11.4 keeps
-  the stack-budget check and counting even when inlined, so `noinline` has been
-  removed from the checked C helpers to match.
+  alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
+  14.7) around the timed helpers of `slices`, `handles`, and
+  `particles_columns`; other workloads call no user function when timed, and
+  built-in helpers like `pool_get` check no budget. No C helper is marked
+  `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
+  too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
+  inline a helper in the baselines only; that makes the targets harder to meet.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
