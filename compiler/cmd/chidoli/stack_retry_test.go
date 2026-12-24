@@ -120,8 +120,10 @@ const stackRetryCC = `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
 flags=
+source=
 while [ "$1" != -o ]; do
     case "$1" in
+        -c) compile_only=yes ;;
         -fsanitize=*) sanitized=yes ;;
         -mllvm)
             case "$2" in
@@ -132,11 +134,24 @@ while [ "$1" != -o ]; do
             ;;
         -inline-threshold=25|-hotcoldsplit-threshold=1000000) threshold=yes ;;
         *.c) source=$1 ;;
+        *.o)
+            if [ -z "${object:-}" ]; then object=$1; else linked=yes; fi
+            ;;
     esac
     case "$1" in *.c) ;; *) flags="$flags $1" ;; esac
     shift
 done
 test "${sanitized:-no}" = "$WANT_SANITIZE"
+if [ -z "$source" ]; then
+    test "${threshold:-no}" = no
+    test "${inline_limit:-no}" = no
+    test "${cold_split_limit:-no}" = no
+    test "$#" = 3 && test "$3" = -lm
+    test "$linked" = yes
+    printf x >> final-link-calls
+    cp "$object" "$2"
+    exit 0
+fi
 if [ "$source" = ./link.c ]; then
     test "${inline_limit:-no}" = no
     test "${cold_split_limit:-no}" = no
@@ -148,9 +163,15 @@ fi
 test "${inline_limit:-no}" = yes
 test "${cold_split_limit:-no}" = yes
 test "${source%/*}" = "$TMPDIR"
-test "$#" = 3 && test "$3" = -lm
+if [ "${compile_only:-no}" = yes ]; then
+    test "$#" = 2
+    report="${2%.o}.su"
+else
+    test "$#" = 3 && test "$3" = -lm
+    if [ -n "${object:-}" ]; then printf x >> final-link-calls; fi
+    report="$2.su"
+fi
 printf x >> calls
-report="$TMPDIR/program.su"
 printf 'p.chi:1:chdu_f\t16\tstatic\np.chi:2:chdu_h\t16\tstatic\np.chi:3:chdu_main\t16\tstatic\n' > "$report"
 printf 'p.chi:4:chdu_ext\t16384\tstatic\n' >> "$report"
 printf 'p.chi:5:chdu_k\t16\tstatic\n' >> "$report"
@@ -285,14 +306,15 @@ func TestStackRetryOutcomes(t *testing.T) {
 // Rule 11.8. LTO reports cannot fail the check or supply a missing frame.
 func TestStackLinkReports(t *testing.T) {
 	for _, tc := range []struct {
-		link, suffix, linked string
-		want                 int
+		name, link, suffix, linked string
+		want                       int
 	}{
-		{"x.o", "-program.su", "foreign", 0},
-		{"x.a", ".su", "foreign", 0},
-		{"x.o", "", "chdu_main", 3},
+		{"gcc-report", "x.o", "-program.su", "foreign", 0},
+		{"output-report", "x.a", ".su", "foreign", 0},
+		{"overwritten-output-report", "x.o", ".su", "add2", 0},
+		{"missing-generated-report", "x.o", "", "chdu_main", 3},
 	} {
-		t.Run(tc.link+tc.suffix, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			setupResults(t)
 			testFile(t, tc.link, "", 0600)
 			t.Setenv("OWN", tc.suffix)
@@ -300,10 +322,25 @@ func TestStackLinkReports(t *testing.T) {
 			testFile(t, os.Getenv("CC"), `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then echo 'cc (GCC) 15.2'; exit 0; fi
-while [ "$1" != -o ]; do shift; done
+while [ "$1" != -o ]; do
+    case "$1" in
+        -c) compile_only=yes ;;
+        */program.c) generated=yes ;;
+    esac
+    shift
+done
+base=${2%.o}
+if [ "${generated:-no}" = yes ] && [ -n "$OWN" ]; then
+    printf 'p.chi:1:5:chdu_main\t8\tstatic\n' > "$base$OWN"
+fi
+if [ "${compile_only:-no}" = yes ]; then
+    : > "$2"
+    exit 0
+fi
+printf x >> final-link-calls
 printf 'x.c:1:5:%s\t8\tstatic\n' "$LINKED" > "$2.ltrans0.ltrans.su"
-if [ -n "$OWN" ]; then
-    printf 'p.chi:1:5:chdu_main\t8\tstatic\n' > "$2$OWN"
+if [ "$LINKED" = add2 ]; then
+    printf 'x.c:1:5:add2\t8\tstatic\n' > "$2.su"
 fi
 echo program > "$2"
 chmod 755 "$2"
@@ -313,7 +350,43 @@ chmod 755 "$2"
 			if code != tc.want || code == 3 && !strings.Contains(stderr.String(), "missing C stack usage report for chdu_main") {
 				t.Fatalf("exit %d, stderr %q", code, &stderr)
 			}
+			if tc.want == 0 {
+				requireFileContents(t, "final-link-calls", "x")
+			} else {
+				checkAbsent(t, "final-link-calls")
+			}
 		})
+	}
+}
+
+// Rule 11.8. Clang's LTO stack report can use the executable's report name.
+func TestStackLinkClangLTO(t *testing.T) {
+	cc, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skipf("Clang is unavailable for the LTO test: %v", err)
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("CC", cc)
+	testFile(t, "e.c", "#include <stdint.h>\nint32_t add2(int32_t a, int32_t b) { return a + b; }\n", 0600)
+	if out, err := exec.Command(cc, "-O2", "-flto", "-c", "e.c", "-o", "e.o").CombinedOutput(); err != nil {
+		t.Skipf("Clang cannot compile an LTO object: %v\n%s", err, out)
+	}
+	testFile(t, "probe.c", "#include <stdint.h>\nint32_t add2(int32_t, int32_t);\nint main(void) { return add2(19, 23) != 42; }\n", 0600)
+	if out, err := exec.Command(cc, "-fstack-usage", "probe.c", "e.o", "-o", "probe").CombinedOutput(); err != nil {
+		t.Skipf("Clang cannot link an LTO object with ordinary C and -fstack-usage: %v\n%s", err, out)
+	}
+	testFile(t, "m.chi", `extern "add2" fn add2(a: i32, b: i32) -> i32
+
+fn main() {
+    print(add2(19, 23))
+}
+`, 0600)
+	var stderr bytes.Buffer
+	if code := run([]string{"build", "m.chi", "-o", "out", "--link", "e.o"}, &stderr); code != 0 {
+		t.Fatalf("build exited %d: %s", code, &stderr)
+	}
+	if out, err := exec.Command("./out").CombinedOutput(); err != nil || string(out) != "42\n" {
+		t.Fatalf("run = %v, output = %q, want 42", err, out)
 	}
 }
 
@@ -430,6 +503,25 @@ func TestStackRetryLinkFlags(t *testing.T) {
 	buildResult(t, "linked", "--link", "link.c")
 	requireFileContents(t, "link-calls", "x")
 	requireFileContents(t, "calls", "xxx")
+	requireFileContents(t, "final-link-calls", "x")
+	if out, err := exec.Command("./linked").CombinedOutput(); err != nil || string(out) != "retry\n" {
+		t.Fatalf("run = %v, output = %q, want retry executable", err, out)
+	}
+}
+
+// Rule 11.8. An oversized generated frame still fails a build with --link.
+func TestStackRetryLinkOversized(t *testing.T) {
+	setupStackRetry(t)
+	t.Setenv("RETRY", "late-frame")
+	var stderr bytes.Buffer
+	code := run([]string{"build", "p.chi", "-o", "out", "--link", "link.c"}, &stderr)
+	if code != 3 || !strings.Contains(stderr.String(), "internal error: C stack frames for chdu_f exceed their limit (adding chdu_f.cold") {
+		t.Fatalf("exit %d, stderr %q", code, &stderr)
+	}
+	requireFileContents(t, "calls", "xxx")
+	requireFileContents(t, "link-calls", "x")
+	checkAbsent(t, "final-link-calls")
+	checkAbsent(t, "out")
 }
 
 // Rules 12.9 and 14.9. Images built before either threshold was added must miss the cache.
@@ -487,12 +579,15 @@ func TestStackRetryReusesLinkObject(t *testing.T) {
 set -eu
 if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
 "$REAL_CC" "$@"
-for arg do
-    if [ "$arg" = -c ]; then exit 0; fi
+generated=no
+while [ "$1" != -o ]; do
+    case "$1" in */program.c) generated=yes ;; esac
+    shift
 done
+if [ "$generated" = no ]; then exit 0; fi
 case "$TMPDIR" in
     */retry) touch retried ;;
-    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write >> "$TMPDIR/program.su" ;;
+    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write >> "${2%.o}.su" ;;
 esac
 `, 0700))
 	testFile(t, "ext.c", "#warning external warning\nint external(void) { return 42; }\n", 0600)

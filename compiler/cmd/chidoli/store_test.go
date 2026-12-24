@@ -31,7 +31,7 @@ if [ "$WARN" = yes ]; then echo warning >&2; fi
     printf 'exit %s\n' "$STATUS"
 } > "$2"
 chmod 755 "$2"
-printf 'p.chi:1:chdu_main\t16\tstatic\n' > "$TMPDIR/program.su"
+printf 'p.chi:1:chdu_main\t16\tstatic\n' > "${2%.o}.su"
 `
 
 func setupResults(t *testing.T) string {
@@ -224,7 +224,7 @@ func TestLinkedBuildAndRunSkipStoredResults(t *testing.T) {
 		t.Run(command, func(t *testing.T) {
 			dir := setupResults(t)
 			args := []string{command, "p.chi", "--link", "link.c"}
-			wantCalls := "xxxx"
+			wantCalls := "xxxxxx" // Each build compiles both inputs and links once.
 			if command == "replay" {
 				testFile(t, "trace", header("fn main() {}\n"), 0600)
 				args[0] = "run"
@@ -279,7 +279,7 @@ func TestLinkedBuildIgnoresStoredResult(t *testing.T) {
 			return loader(key, exe, signals)
 		}
 		buildResult(t, "linked", "--link", "link.c")
-		requireFileContents(t, "calls", "xx")
+		requireFileContents(t, "calls", "xxx")
 		for path, want := range before {
 			if got := stat(path); got != want {
 				t.Errorf("metadata changed for %s", path)

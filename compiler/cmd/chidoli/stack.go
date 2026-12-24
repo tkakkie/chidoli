@@ -26,18 +26,32 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	}
 	original, image := source, exe
 	for attempt := range 3 {
-		interrupted, err = signals.linkC(cc, source, image, stderr, generatedFlags, inputs)
+		reportBase := image
+		var object string
+		if len(inputs) == 0 {
+			interrupted, err = signals.linkC(cc, source, image, stderr, generatedFlags, nil)
+		} else {
+			// LTO can write a report at the executable's report path.
+			// Check the generated object's reports before starting the linker.
+			reportBase = filepath.Join(dir, "generated")
+			object = reportBase + ".o"
+			args := append(generatedFlags, "-c", source, "-o", object)
+			interrupted, err = signals.invokeCC(cc, dir, stderr, args)
+		}
 		if interrupted != 0 || err != nil {
 			return interrupted, err, nil
 		}
 		// Clang uses the output name. GCC can append the source stem.
-		// Linked LTO partitions have their own reports in this directory.
 		stem := strings.TrimSuffix(filepath.Base(source), ".c")
-		failures, err := checkStackReports(frames, source, image+".su", image+"-"+stem+".su")
+		failures, err := checkStackReports(frames, source, reportBase+".su", reportBase+"-"+stem+".su")
 		if err != nil {
 			return 0, nil, err
 		}
 		if len(failures) == 0 {
+			if object != "" {
+				interrupted, err = signals.linkC(cc, object, exe, stderr, linkFlags, inputs)
+				return interrupted, err, nil
+			}
 			if image != exe {
 				return 0, os.Rename(image, exe), nil
 			}
