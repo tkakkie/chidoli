@@ -656,7 +656,7 @@ func generatedCFlags(linkFlags []string, family cCompilerFamily) []string {
 	// the generated C flags, even when linkFlags has spare capacity.
 	flags := linkFlags[:len(linkFlags):len(linkFlags)]
 	if family == clangCompiler {
-		flags = append(flags, "-mllvm", "-inline-threshold=25")
+		flags = append(flags, "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000")
 	}
 	return flags
 }
