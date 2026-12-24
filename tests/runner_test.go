@@ -360,25 +360,25 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	}{
 		{
 			"trigger_missing_help",
-			"v0.0.5/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.6/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\n",
 			"missing required help line",
 		},
 		{
 			"trigger_blank_help",
-			"v0.0.5/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.6/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp:    \n",
 			"empty help line",
 		},
 		{
 			"trigger_with_help",
-			"v0.0.5/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.6/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp: Write `and`, `or`, `not`.\n",
 			"",
 		},
 		{
 			"other_e1003_without_help",
-			"v0.0.5/02/disallowed_at.chi", atSrc, atHdr,
+			"v0.0.6/02/disallowed_at.chi", atSrc, atHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"",
 		},
@@ -393,10 +393,10 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	t.Run("missing_listed_path_fails", func(t *testing.T) {
 		t.Parallel()
 		err := checkHelpDuePathsExist(map[string]bool{
-			"v0.0.5/02/disallowed_or_or.chi": true,
-			"v0.0.5/02/does_not_exist.chi":   true,
+			"v0.0.6/02/disallowed_or_or.chi": true,
+			"v0.0.6/02/does_not_exist.chi":   true,
 		})
-		checkErrSubstr(t, err, "v0.0.5/02/does_not_exist.chi")
+		checkErrSubstr(t, err, "v0.0.6/02/does_not_exist.chi")
 	})
 }
 

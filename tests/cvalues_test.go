@@ -1651,7 +1651,7 @@ func TestCValues(t *testing.T) {
 			}
 
 			// 6. Both compiler and interpreter replay the record with the same output (15.8).
-			replayers := rPlain.replayersFor("v0.0.6")
+			replayers := rPlain.replayers()
 			for _, rp := range replayers {
 				resRep := rPlain.replay(rp, dir, "main.chi", recordName)
 				if err := rPlain.checkRuntime(resRep, "main.chi", hdr); err != nil {

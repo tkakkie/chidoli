@@ -1124,27 +1124,13 @@ func TestFmtPairs(t *testing.T) {
 	}
 }
 
-// removedInV006 lists the programs of v0.0.5 that v0.0.6 has under no path,
-// since it accepts what they show as rejected: words that were only reserved,
-// and the modes of the parameters of external functions.
-var removedInV006 = map[string]bool{
-	"v0.0.5/02/reserved_import.chi":  true,
-	"v0.0.5/02/reserved_pub.chi":     true,
-	"v0.0.5/03/extern_param_mut.chi": true,
-	"v0.0.5/03/extern_param_ref.chi": true,
-}
-
 // superseded reports whether relPath is a test of an older version that
 // required does not name, and that a later rule changed: the current version
-// has it with another expected result, or not at all (removedInV006). An
-// implementation of the current version cannot pass it. While the list names
-// it, it still runs.
+// has it with another expected result. An implementation of the current version
+// cannot pass it. While the list names it, it still runs.
 func superseded(root, relPath string, hdr testHeader, required map[string]bool) (bool, error) {
 	if required[relPath] || versionOf(relPath) == currentVersion() {
 		return false, nil
-	}
-	if removedInV006[relPath] {
-		return true, nil
 	}
 	newer := filepath.Join(root, currentVersion(), filepath.FromSlash(versionRelativePath(relPath)))
 	raw, err := os.ReadFile(newer)
@@ -1162,14 +1148,18 @@ func superseded(root, relPath string, hdr testHeader, required map[string]bool) 
 		hdr.line != now.line || hdr.column != now.column || !slices.Equal(hdr.errors, now.errors), nil
 }
 
+// It changes suiteVersions, so it is not parallel.
 func TestSuperseded(t *testing.T) {
-	t.Parallel()
+	saved := suiteVersions
+	prev, cur := "v0.8.0", "v0.9.0"
+	suiteVersions = []string{prev, cur}
+	defer func() { suiteVersions = saved }()
 	const (
-		older    = "v0.0.5/03/x.chi"
 		rule     = "// rule: 3.1\n"
 		rejected = rule + "// expect: compile-error E2001 line 7 column 15\n"
 		stop     = rule + "// expect: stop R0201 line 7 column 15\n"
 	)
+	older := prev + "/03/x.chi"
 	for _, tc := range []struct {
 		name, relPath, old, newer string
 		listed, want              bool
@@ -1184,14 +1174,12 @@ func TestSuperseded(t *testing.T) {
 		{"the same stop", older, stop, stop, false, false},
 		{"only the rules differ", older, rejected, "// rule: 3.2\n// expect: compile-error E2001 line 7 column 15\n", false, false},
 		{"not in the current version", older, rejected, "", false, false},
-		{"a test of the current version", currentVersion() + "/03/x.chi", rejected, stop, false, false},
-		{"removed", "v0.0.5/02/reserved_pub.chi", rejected, "", false, true},
-		{"removed, still listed", "v0.0.5/02/reserved_pub.chi", rejected, "", true, false},
+		{"a test of the current version", cur + "/03/x.chi", rejected, stop, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			if tc.newer != "" {
-				dir := filepath.Join(root, currentVersion(), "03")
+				dir := filepath.Join(root, cur, "03")
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
@@ -1209,14 +1197,6 @@ func TestSuperseded(t *testing.T) {
 			}
 		})
 	}
-	for p := range removedInV006 {
-		if _, err := os.Stat(filepath.FromSlash(p)); err != nil {
-			t.Errorf("removedInV006: %v", err)
-		}
-		if _, err := os.Stat(filepath.Join(currentVersion(), filepath.FromSlash(versionRelativePath(p)))); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("removedInV006 has %s, which %s has too", p, currentVersion())
-		}
-	}
 }
 
 func fmtVersionMatters(relPath string, raw []byte, hdr testHeader, files []string, extra map[string]expectedError) (bool, error) {
@@ -1231,11 +1211,12 @@ func fmtVersionMatters(relPath string, raw []byte, hdr testHeader, files []strin
 	return helpClassificationDiffers(relPath, currentVersionTwin(relPath), raw, hdr)
 }
 
+// It changes suiteVersions and helpDueEntries, so it is not parallel.
 func TestFmtVersionMatters(t *testing.T) {
-	t.Parallel()
-	if currentVersion() == "v0.0.5" {
-		t.Skip("need a version newer than v0.0.5")
-	}
+	saved := suiteVersions
+	prev, cur := "v0.8.0", "v0.9.0"
+	suiteVersions = []string{prev, cur}
+	defer func() { suiteVersions = saved }()
 
 	parse := func(t *testing.T, src string) ([]byte, testHeader) {
 		t.Helper()
@@ -1248,8 +1229,11 @@ func TestFmtVersionMatters(t *testing.T) {
 	}
 
 	runRaw, runHdr := parse(t, "// rule: 2.1\n// expect: run\nfn main() {}\n")
-	e4020ExternRaw, e4020ExternHdr := parse(t, "// rule: 18.1\n// expect: compile-error E4020 line 3 column 1\nextern fn f(x: str)\n")
 	e4020SameRaw, e4020SameHdr := parse(t, "// rule: 4.1\n// expect: compile-error E4020 line 3 column 1\ntype T = i32\n")
+
+	diffHelpRel := prev + "/04/fake_diff_help.chi"
+	helpDueEntries[diffHelpRel] = true
+	defer delete(helpDueEntries, diffHelpRel)
 
 	cases := []struct {
 		name    string
@@ -1262,34 +1246,34 @@ func TestFmtVersionMatters(t *testing.T) {
 	}{
 		{
 			name:    "run_left_out",
-			relPath: "v0.0.5/02/fake.chi",
+			relPath: prev + "/02/fake.chi",
 			raw:     runRaw,
 			hdr:     runHdr,
-			files:   []string{"v0.0.5/02/fake.chi"},
+			files:   []string{prev + "/02/fake.chi"},
 			want:    false,
 		},
 		{
-			name:    "compile_error_e4020_extern_v005_help_kept",
-			relPath: "v0.0.5/18/fake_e4020.chi",
-			raw:     e4020ExternRaw,
-			hdr:     e4020ExternHdr,
-			files:   []string{"v0.0.5/18/fake_e4020.chi"},
+			name:    "compile_error_different_help_kept",
+			relPath: diffHelpRel,
+			raw:     e4020SameRaw,
+			hdr:     e4020SameHdr,
+			files:   []string{diffHelpRel},
 			want:    true,
 		},
 		{
 			name:    "compile_error_same_help_left_out",
-			relPath: "v0.0.5/04/fake_e4020.chi",
+			relPath: prev + "/04/fake_e4020.chi",
 			raw:     e4020SameRaw,
 			hdr:     e4020SameHdr,
-			files:   []string{"v0.0.5/04/fake_e4020.chi"},
+			files:   []string{prev + "/04/fake_e4020.chi"},
 			want:    false,
 		},
 		{
 			name:    "extra_module_error_kept",
-			relPath: "v0.0.5/23/mod/main.chi",
+			relPath: prev + "/23/mod/main.chi",
 			raw:     e4020SameRaw,
 			hdr:     e4020SameHdr,
-			files:   []string{"v0.0.5/23/mod/main.chi", "v0.0.5/23/mod/b.chi"},
+			files:   []string{prev + "/23/mod/main.chi", prev + "/23/mod/b.chi"},
 			extra:   map[string]expectedError{"23/mod/b.chi": {code: "E1001", line: 1, column: 1}},
 			want:    true,
 		},
@@ -1298,7 +1282,6 @@ func TestFmtVersionMatters(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			got, err := fmtVersionMatters(tc.relPath, tc.raw, tc.hdr, tc.files, tc.extra)
 			if err != nil {
 				t.Fatalf("fmtVersionMatters: %v", err)

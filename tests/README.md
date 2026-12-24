@@ -2,31 +2,29 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification. There are two versions in
-this tree:
+format is defined by section 15 of the specification.
 
-- `tests/v0.0.5/`: the conformance suite for v0.0.5 (frozen).
-- `tests/v0.0.6/`: the conformance suite for v0.0.6 (current), carried over from
-  v0.0.5; programs whose expected result v0.0.6 changes were removed or updated,
-  and tests of the new rules follow.
-
-A program of v0.0.5 that v0.0.6 changes or removes leaves
-`compiler/conformance.txt` when the compiler follows the new rule; the formatter
-tests then leave it out too.
-
-When a program of an older version has an identical twin in the current version
-that is also run, the corpus suites run it once unless the checks depend on the
-version (external-function records, where the tests build an interpreter binary
-for the older version, or version-specific help or copy-size rules); otherwise the
-implementations take no version flag and behave the same.
+- `tests/v0.0.6/`: the conformance suite for v0.0.6 (current).
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
 
-While two versions stand side by side, the interpreter accepts records of the
-current version (`v0.0.6`) and has no version option; when replaying records of
-an older suite (`v0.0.5`), the tests build a second interpreter binary once per
-test process with `go build -ldflags "-X main.recordVersion=v0.0.5"`.
+When the suite of a new version is added beside an older one:
+
+- A program of the older suite whose expected result the new version changes
+  leaves `compiler/conformance.txt` when the compiler follows the new rule; the
+  formatter tests then leave it out too.
+- When a program of the older suite has an identical twin in the current version
+  that is also run, the corpus suites run it once unless the checks depend on
+  the version (external-function records, or version-specific help or copy-size
+  rules); otherwise the implementations take no version flag and behave the
+  same.
+- Each implementation accepts only records of its own version (18.2), and the
+  runner has the interpreter replay what the compiler wrote. So when a new
+  version is added, the compiler and the interpreter move to its records in the
+  same step (or the interpreter needs a way to be told the version of a record),
+  and tests of the older suite with external functions leave the compiler's list
+  then.
 
 ## Running
 
@@ -40,7 +38,7 @@ Programs identical to a run twin in the current version are run once, so `-run`
 for one of them needs its path in the current version (for example `v0.0.6/...`).
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.5/16/` and `tests/v0.0.6/16/`), runner unit
+  `tests/v0.0.6/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section is listed. It

@@ -221,9 +221,6 @@ fn main() {
 		{"--record-version v0.0.5 a.chi --replay old.rec", 2, "", "usage error: unknown option --record-version"},
 		{"a.chi --record-version v0.0.5", 2, "", "usage error: unknown option --record-version"},
 	}
-	if recordVersion != interp.DefaultRecordVersion {
-		t.Fatalf("default recordVersion = %q, want %q", recordVersion, interp.DefaultRecordVersion)
-	}
 	if os.Getuid() != 0 {
 		cases = append(cases, struct {
 			args           string

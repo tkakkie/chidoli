@@ -232,7 +232,7 @@ func TestModulesOrderAndHash(t *testing.T) {
 		hashText.WriteByte('\n')
 	}
 	wantHash := sha256.Sum256([]byte(hashText.String()))
-	gotHash := RecordProgramHash("v0.0.6", prog.Modules)
+	gotHash := RecordProgramHash(prog.Modules)
 	if gotHash != wantHash {
 		t.Fatalf("RecordProgramHash = %x, want %x", gotHash, wantHash)
 	}
@@ -613,18 +613,18 @@ fn main() {
 		t.Fatalf("got stop=%+v, want IsExtern at main.chi:5:13", stop)
 	}
 
-	hash := fmt.Sprintf("%x", RecordProgramHash("v0.0.6", prog.Modules))
+	hash := fmt.Sprintf("%x", RecordProgramHash(prog.Modules))
 	recPath := filepath.Join(dir, "ok.rec")
 	if err := os.WriteFile(recPath, []byte(fmt.Sprintf("chidoli-record v0.0.6\nprogram %s\ncall abs -3 = 3\ncall abs -4 = 4\n", hash)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	rec, err := OpenRecordVersion(recPath, nil, "v0.0.6")
+	rec, err := OpenRecord(recPath, nil)
 	if err != nil {
-		t.Fatalf("OpenRecordVersion: %v", err)
+		t.Fatalf("OpenRecord: %v", err)
 	}
 	defer rec.Close()
-	rec.SetProgramHash(RecordProgramHash("v0.0.6", prog.Modules))
+	rec.SetProgramHash(RecordProgramHash(prog.Modules))
 	var out bytes.Buffer
 	stop = Run(cp, RunOptions{Replay: rec, WriteLine: func(b []byte) error { out.Write(b); return nil }})
 	if stop != nil || out.String() != "3\n4\n" {
@@ -636,12 +636,12 @@ fn main() {
 	if err := os.WriteFile(badCallPath, []byte(fmt.Sprintf("chidoli-record v0.0.6\nprogram %s\ncall abs -3 = 3\ncall abs -9 = 9\n", hash)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rec2, err := OpenRecordVersion(badCallPath, nil, "v0.0.6")
+	rec2, err := OpenRecord(badCallPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rec2.Close()
-	rec2.SetProgramHash(RecordProgramHash("v0.0.6", prog.Modules))
+	rec2.SetProgramHash(RecordProgramHash(prog.Modules))
 	stop = Run(cp, RunOptions{Replay: rec2, WriteLine: func([]byte) error { return nil }})
 	if stop == nil || stop.Code != "R0601" || stop.File != "main.chi" || stop.Pos != (Pos{Line: 6, Col: 13}) {
 		t.Fatalf("got stop=%+v, want R0601 at main.chi:6:13", stop)
@@ -662,12 +662,12 @@ fn main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec3, err := OpenRecordVersion(badCallPath, nil, "v0.0.6")
+	rec3, err := OpenRecord(badCallPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rec3.Close()
-	rec3.SetProgramHash(RecordProgramHash("v0.0.6", prog2.Modules))
+	rec3.SetProgramHash(RecordProgramHash(prog2.Modules))
 	stop = Run(cp2, RunOptions{Replay: rec3, WriteLine: func([]byte) error { return nil }})
 	if stop == nil || stop.Code != "R0601" || !strings.Contains(stop.Msg, "not the one") {
 		t.Fatalf("got stop=%+v, want R0601 mentioning other program", stop)
@@ -915,14 +915,6 @@ func TestModulesLimit(t *testing.T) {
 		if !tc.ok && (!errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E9001")) {
 			t.Fatalf("%d imports: got err=%v, want E9001", tc.imports, err)
 		}
-	}
-}
-
-// 18.2: the hash of a v0.0.5 record is that of the bytes of its only file.
-func TestModulesHashV005(t *testing.T) {
-	src := []byte("fn main() {}\n")
-	if got, want := RecordProgramHash("v0.0.5", []*Module{{Src: src}}), sha256.Sum256(src); got != want {
-		t.Fatalf("got %x, want %x", got, want)
 	}
 }
 

@@ -54,17 +54,6 @@ var unusableModuleNames = map[string]bool{
 	"main": true,
 }
 
-// versionSupportsMultiModule reports whether the given version directory allows
-// multi-module test directories (15.1 of v0.0.6 and later; v0.0.5 has none).
-func versionSupportsMultiModule(version string) bool {
-	switch version {
-	case "v0.0.1", "v0.0.2", "v0.0.3", "v0.0.4", "v0.0.5":
-		return false
-	default:
-		return true
-	}
-}
-
 // isReachableModuleFile reports whether name is "<mod>.chi" where <mod> is a
 // module name that an import can reach under 23.2 and 23.4 (not main.chi).
 func isReachableModuleFile(name string) bool {
@@ -606,14 +595,6 @@ func TestModuleDirDiscoveryAndFormat(t *testing.T) {
 				"23/stray/notes.txt": "hello\n",
 			},
 			wantSub: "non-.chi",
-		},
-		{
-			name: "v005_rejects_dir",
-			ver:  "v0.0.5",
-			files: map[string]string{
-				"02/sub/main.chi": "// rule: 2.1\n// expect: run\nfn main() {}\n",
-			},
-			wantSub: "not allowed in v0.0.5",
 		},
 	}
 	for _, tc := range badDiscover {
