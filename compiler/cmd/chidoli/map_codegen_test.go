@@ -163,6 +163,12 @@ fn main() {
             }
             None {}
         }
+        var rows: Map[u8, [3]u8] = alloc_map(mut a, 1)
+        let prior_row = put(mut rows, 7, copy(m.values[0][1]))
+        var nested: Map[u16, [2][3]u8] = alloc_map(mut a, 1)
+        let prior_nested = put(mut nested, 8, copy(m.values[0]))
+        print(rows.values[0][2])
+        print(nested.values[0][1][2])
         var columns: Map[u8, soa [2]Item] = alloc_map(mut a, 2)
         var value: soa [2]Item = zeroed()
         value[1].amount = 9
@@ -178,7 +184,32 @@ fn main() {
     }
 }
 `
-	runProgram(t, source, "7\n1\n9\n8\n", "", "--sanitize")
+	runProgram(t, source, "7\n1\n7\n7\n9\n8\n", "", "--sanitize")
+}
+
+// Rules 14.16 and 25.6. Array dimensions in C grow with the shared depth
+// plus the number of map types.
+func TestMapArrayStorageGrowth(t *testing.T) {
+	const depth, maps = 980, 64
+	value := strings.Repeat("[1]", depth) + "u8"
+	var source strings.Builder
+	for i := range maps {
+		fmt.Fprintf(&source, "type Key%d = distinct u16\n\nfn map_%d(m: ref Map[Key%d, %s]) {}\n\n", i, i, i, value)
+	}
+	source.WriteString("fn main() {}\n")
+	var c bytes.Buffer
+	_, d, err := sourceToC(options{source: "map.chi"}, []byte(source.String()), func() (io.Writer, error) {
+		return &c, nil
+	})
+	if d != nil || err != nil {
+		t.Fatalf("translate: %v, %v", d, err)
+	}
+	if got := bytes.Count(c.Bytes(), []byte("\nCHD_DEFINE_MAP(")); got != maps {
+		t.Fatalf("generated %d map types, want %d", got, maps)
+	}
+	if got, limit := bytes.Count(c.Bytes(), []byte("[1]")), 3*depth+4*maps; got > limit {
+		t.Fatalf("generated %d unit dimensions for %d maps at depth %d, want at most %d", got, maps, depth, limit)
+	}
 }
 
 // Rules 23.6, 23.9, 24.4 and 25.1. Both arguments of Map cross module
