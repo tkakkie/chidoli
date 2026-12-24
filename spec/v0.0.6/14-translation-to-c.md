@@ -204,7 +204,8 @@ On Linux,
 `-fstack-clash-protection` is added.
 
 GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, and Clang for AArch64 `-mno-outline` (11.8).
-Clang also gets `-mllvm -inline-threshold=25` (less inlining, faster builds) for the generated C, not for the files of `--link`.
+Clang also gets, for the generated C but not for the files of `--link`, `-mllvm -inline-threshold=25` and
+`-mllvm -hotcoldsplit-threshold=1000000` (11.8).
 
 No fast-math flags are ever used.
 
@@ -213,8 +214,8 @@ No fast-math flags are ever used.
 runtime defines `__ubsan_default_options` to return
 `halt_on_error=1:exitcode=102:abort_on_error=0`, so a detected problem exits with code
 **102**, distinct from a stop. The development CI additionally builds the
-conformance suite with AddressSanitizer (14.7). Passing the sanitizers is evidence,
-not proof, that the generated C has no undefined behavior.
+conformance suite with AddressSanitizer (14.7). Passing both is evidence,
+not proof, that the C has no undefined behavior.
 
 **14.11** The conformance suite runs with Clang, with GCC, and with
 `--sanitize`. Any difference in output, standard error's whole first line
