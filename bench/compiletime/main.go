@@ -17,12 +17,13 @@ import (
 )
 
 // workload is one source file of the compile-time report. A workload with a
-// build target is built and timed (item 2b or 3) under buildLabel and must
-// exit with wantExit and, if set, a standard error starting with wantErr.
-// A zero buildTarget is a build that is reported but binds no target: D26
-// item 3 binds 300 ms to the sample of the version measured only. The target
-// moves with each version (for v0.0.5 it is on Appendix E; earlier samples
-// stay recorded without a target). A workload with measureC is part of item 4.
+// buildLabel is built and timed (item 2b or 3) under it and must exit with
+// wantExit and, if set, a standard error starting with wantErr.
+// A zero buildTarget is a build that is reported but binds no target. D26
+// item 3 binds 300 ms to the sample of the version measured only, so the
+// target moves with each version (for v0.0.5 it is on Appendix E) and earlier
+// samples stay recorded without one, as some generated programs do.
+// A workload with measureC is part of item 4.
 type workload struct {
 	name, file, group string
 	measureC          bool
@@ -58,11 +59,12 @@ func buildWorkloads() []*workload {
 		// The 300 ms sample target (D26, 3) moves with each version.
 		timed(mk("Appendix E", "appe.chi", "", true, gen.AppendixE()), "3: Build Appendix E", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
-		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
+		timed(mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)), "3: Build 5,000 lines", 0),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
+		// No timed build: docs/design/compile-time.md limits builds to 10,000 lines.
 		mk("Program 50,000", "p50k.chi", "prog", true, gen.Program(50000)),
-		mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)),
-		mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)),
+		timed(mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)), "3: Build LongFunction 300", 0),
+		timed(mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)), "3: Build LongFunction 3,000", 0),
 	}
 }
 
