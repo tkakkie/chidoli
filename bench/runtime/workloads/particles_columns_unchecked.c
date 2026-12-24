@@ -164,6 +164,9 @@ static void *bench_main(void *arg) {
 
     double sum = 0.0;
     for (int64_t i = 0; i < ps.len; i++) {
+        if (mass_c[i] != 1.0f || kind_c[i] != (uint8_t)(i % 4) || tag_c[i] != i) {
+            stop_now();
+        }
         sum += (double)pos_c[i].x + (double)pos_c[i].y + (double)vel_c[i].x + (double)vel_c[i].y;
     }
     free(buf);

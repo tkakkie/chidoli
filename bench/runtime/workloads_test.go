@@ -1,0 +1,349 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/tkakkie/chidoli/bench/benchutil"
+)
+
+func compileC(t *testing.T, dir, name string, src []byte) string {
+	t.Helper()
+	srcPath := filepath.Join(dir, name+".c")
+	binPath := filepath.Join(dir, name)
+	if err := os.WriteFile(srcPath, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"-I", dir}, cFlags...)
+	args = append(args, "-o", binPath, srcPath)
+	if out, err := exec.Command(benchutil.CCompiler(), args...).CombinedOutput(); err != nil {
+		t.Fatalf("compile %s: %v\n%s", name, err, out)
+	}
+	return binPath
+}
+
+func runCExitCode(t *testing.T, bin string) int {
+	t.Helper()
+	cmd := exec.Command(bin)
+	err := cmd.Run()
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	t.Fatalf("run %s: %v", filepath.Base(bin), err)
+	return -1
+}
+
+func runCChecksum(t *testing.T, dir, name string, src []byte, wantFrames int) string {
+	t.Helper()
+	bin := compileC(t, dir, name, src)
+	_, sum, _, err := runBinary(bin, wantFrames)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+func readPatchedWorkloadC(t *testing.T, file string, count, warmup, measured int) []byte {
+	t.Helper()
+	raw, err := workloadFS.ReadFile("workloads/" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := patchSource(raw, true, count, warmup, measured)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+// TestCheckedCBudgetBoundaries checks rules 11.3 and 11.4 for every timed
+// helper in the checked C baselines: the budget check must pass when the
+// remaining budget equals the helper's exact rule-11.3 cost and stop with
+// exit code 101 when one byte less remains.
+func TestCheckedCBudgetBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("particles_columns/step_one", func(t *testing.T) {
+		// Rule 11.3: step_one = 312 bytes.
+		const wantCost = 312
+		patched := readPatchedWorkloadC(t, "particles_columns_checked.c", 16, 0, 1)
+		incPath := filepath.Join(dir, "pc_inc.c")
+		if err := os.WriteFile(incPath, patched, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				driver := fmt.Sprintf(`#define main old_main
+#include %q
+#undef main
+
+_Static_assert(COST_MAIN == 1184 + 16 * MEASURED_FRAMES, "COST_MAIN");
+_Static_assert(COST_STEP_COLUMNS == 680, "COST_STEP_COLUMNS");
+_Static_assert(COST_STEP_ONE == 312, "COST_STEP_ONE");
+
+int main(void) {
+    unsigned char *buf = (unsigned char *)calloc(1u, 1024u);
+    if (buf == NULL) return 2;
+    Arena a = {buf, 1024, 0};
+    ParticleCols ps = alloc_zeroed_particles(&a, 16);
+    chd_used = CHD_BUDGET - %d;
+    step_columns(ps, 1.0f);
+    if (chd_used != CHD_BUDGET - %d) return 3;
+    free(buf);
+    return 0;
+}
+`, incPath, tc.avail, tc.avail)
+				bin := compileC(t, dir, "step_one_"+tc.name, []byte(driver))
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
+
+	t.Run("particles_columns/step_columns", func(t *testing.T) {
+		// Rule 11.3: step_columns = 680 bytes. COUNT=4 gives tail=0 so
+		// step_one is not called, isolating step_columns's own check.
+		const wantCost = 680
+		base := readPatchedWorkloadC(t, "particles_columns_checked.c", 4, 0, 1)
+		const target = "    chd_used = COST_MAIN;\n"
+		if !bytes.Contains(base, []byte(target)) {
+			t.Fatalf("particles_columns_checked.c: %q not found", target)
+		}
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := bytes.Replace(base, []byte(target),
+					[]byte(fmt.Sprintf("    chd_used = CHD_BUDGET - %d;\n", tc.avail)), 1)
+				bin := compileC(t, dir, "step_columns_"+tc.name, src)
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
+
+	t.Run("handles/lookup_pass", func(t *testing.T) {
+		// Rule 11.3: lookup_pass = 548 bytes.
+		const wantCost = 548
+		base := readPatchedWorkloadC(t, "handles_checked.c", 16, 0, 1)
+		base = append(base, []byte(`
+_Static_assert(COST_MAIN == 2269 + 16 * MEASURED_FRAMES, "COST_MAIN");
+_Static_assert(COST_LOOKUP_PASS == 548, "COST_LOOKUP_PASS");
+`)...)
+		const target = "    chd_used = COST_MAIN;\n"
+		if !bytes.Contains(base, []byte(target)) {
+			t.Fatalf("handles_checked.c: %q not found", target)
+		}
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := bytes.Replace(base, []byte(target),
+					[]byte(fmt.Sprintf("    chd_used = CHD_BUDGET - %d;\n", tc.avail)), 1)
+				bin := compileC(t, dir, "lookup_pass_"+tc.name, src)
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
+
+	t.Run("slices/axpy", func(t *testing.T) {
+		// Rule 11.3: axpy = 344 bytes. Return right after axpy so smooth3
+		// (453 bytes) does not run and mask axpy's smaller boundary.
+		const wantCost = 344
+		base := readPatchedWorkloadC(t, "slices_checked.c", 16, 0, 1)
+		base = append(base, []byte(`
+_Static_assert(COST_MAIN == 998 + 16 * MEASURED_FRAMES, "COST_MAIN");
+_Static_assert(COST_AXPY == 344, "COST_AXPY");
+_Static_assert(COST_SMOOTH3 == 453, "COST_SMOOTH3");
+`)...)
+		const targetUsed = "    chd_used = COST_MAIN;\n"
+		const targetAfterAxpy = "        chd_used -= COST_AXPY;\n"
+		if !bytes.Contains(base, []byte(targetUsed)) || !bytes.Contains(base, []byte(targetAfterAxpy)) {
+			t.Fatal("slices_checked.c: expected markers not found")
+		}
+		base = bytes.Replace(base, []byte(targetAfterAxpy),
+			[]byte(targetAfterAxpy+"        free(buf); return NULL;\n"), 1)
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := bytes.Replace(base, []byte(targetUsed),
+					[]byte(fmt.Sprintf("    chd_used = CHD_BUDGET - %d;\n", tc.avail)), 1)
+				bin := compileC(t, dir, "axpy_"+tc.name, src)
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
+
+	t.Run("slices/smooth3", func(t *testing.T) {
+		// Rule 11.3: smooth3 = 453 bytes. axpy (344 bytes) passes first and
+		// restores chd_used, so smooth3 is tested at its exact boundary.
+		const wantCost = 453
+		base := readPatchedWorkloadC(t, "slices_checked.c", 16, 0, 1)
+		const targetUsed = "    chd_used = COST_MAIN;\n"
+		if !bytes.Contains(base, []byte(targetUsed)) {
+			t.Fatalf("slices_checked.c: %q not found", targetUsed)
+		}
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := bytes.Replace(base, []byte(targetUsed),
+					[]byte(fmt.Sprintf("    chd_used = CHD_BUDGET - %d;\n", tc.avail)), 1)
+				bin := compileC(t, dir, "smooth3_"+tc.name, src)
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
+}
+
+// TestParticlesColumnsDetectsColumnCorruption checks E3-4 (rules 21.3, 21.8):
+// corrupting mass, kind, or tag during whole-element assignment must fail.
+func TestParticlesColumnsDetectsColumnCorruption(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "particles_columns_checked.c", 64, 2, 5)
+	if got := runCExitCode(t, compileC(t, dir, "pc_ok", base)); got != 0 {
+		t.Fatalf("unmutated particles_columns_checked exited %d, want 0", got)
+	}
+	for _, tc := range []struct {
+		name string
+		old  string
+		mut  string
+	}{
+		{"mass", "        mass_c[w] = p.mass;\n", "        mass_c[w] = 0.0f;\n"},
+		{"kind", "        kind_c[w] = p.kind;\n", "        kind_c[w] = 99;\n"},
+		{"tag", "        tag_c[w] = p.tag;\n", "        tag_c[w] = -1;\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !bytes.Contains(base, []byte(tc.old)) {
+				t.Fatalf("particles_columns_checked.c: %q not found", tc.old)
+			}
+			mutSrc := bytes.Replace(base, []byte(tc.old), []byte(tc.mut), 1)
+			bin := compileC(t, dir, "pc_mut_"+tc.name, mutSrc)
+			if got := runCExitCode(t, bin); got != 101 {
+				t.Fatalf("corrupted %s exited %d, want 101", tc.name, got)
+			}
+		})
+	}
+}
+
+// TestSpawnUsesRemovedPositions checks E3-6 (rules 7.3, 20.1): skipping
+// position updates on earlier frames must change the checksum.
+func TestSpawnUsesRemovedPositions(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "spawn_checked.c", 64, 2, 5)
+	const oldX = "            pool.rows[ri].x += pool.rows[ri].vx * dt;\n"
+	const oldY = "            pool.rows[ri].y += pool.rows[ri].vy * dt;\n"
+	if !bytes.Contains(base, []byte(oldX)) || !bytes.Contains(base, []byte(oldY)) {
+		t.Fatal("spawn_checked.c: position update lines not found")
+	}
+	mut := bytes.Replace(base, []byte(oldX), []byte("            if (frame >= 3) "+strings.TrimLeft(oldX, " ")), 1)
+	mut = bytes.Replace(mut, []byte(oldY), []byte("            if (frame >= 3) "+strings.TrimLeft(oldY, " ")), 1)
+
+	origSum := runCChecksum(t, dir, "spawn_orig", base, 5)
+	mutSum := runCChecksum(t, dir, "spawn_mut", mut, 5)
+	if origSum == mutSum {
+		t.Fatalf("spawn checksum %s unchanged when early position updates are skipped", origSum)
+	}
+}
+
+// TestHandlesDependsOnShuffle checks E3-7: skipping the Fisher-Yates shuffle
+// of lookup handles must change the checksum.
+func TestHandlesDependsOnShuffle(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "handles_checked.c", 64, 2, 5)
+	const oldLoop = "    while (i > 0) {\n"
+	if !bytes.Contains(base, []byte(oldLoop)) {
+		t.Fatalf("handles_checked.c: %q not found", oldLoop)
+	}
+	mut := bytes.Replace(base, []byte(oldLoop), []byte("    while (0) {\n"), 1)
+
+	origSum := runCChecksum(t, dir, "handles_orig", base, 5)
+	mutSum := runCChecksum(t, dir, "handles_mut", mut, 5)
+	if origSum == mutSum {
+		t.Fatalf("handles checksum %s unchanged when shuffle is skipped", origSum)
+	}
+}
+
+// TestParticlesSoADetectsTruncatedTail checks E3-8 (rule 7.6): at sizes that
+// are not multiples of 4 or 8 (65, and 5 below 8), dropping the tail of the
+// update loop must change the checksum.
+func TestParticlesSoADetectsTruncatedTail(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	const oldLoop = "        for (int64_t i = 0; i < COUNT; i++) {\n"
+	const mutLoop = "        for (int64_t i = 0; i < COUNT - COUNT % 4; i++) {\n"
+	for _, count := range []int{65, 5} {
+		t.Run(fmt.Sprintf("count=%d", count), func(t *testing.T) {
+			base := readPatchedWorkloadC(t, "particles_soa_checked.c", count, 2, 5)
+			if !bytes.Contains(base, []byte(oldLoop)) {
+				t.Fatalf("particles_soa_checked.c: %q not found", oldLoop)
+			}
+			mut := bytes.Replace(base, []byte(oldLoop), []byte(mutLoop), 1)
+			origSum := runCChecksum(t, dir, fmt.Sprintf("soa_orig_%d", count), base, 5)
+			mutSum := runCChecksum(t, dir, fmt.Sprintf("soa_mut_%d", count), mut, 5)
+			if origSum == mutSum {
+				t.Fatalf("particles_soa count=%d checksum %s unchanged when loop tail is dropped", count, origSum)
+			}
+		})
+	}
+}

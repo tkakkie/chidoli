@@ -59,6 +59,9 @@ fn main() {
         }
 
         for i in 0..ps.len {
+            assert(ps[i].mass == 1.0)
+            assert(ps[i].kind == u8(i % 4))
+            assert(ps[i].tag == i)
             sum += f64(ps[i].pos.x) + f64(ps[i].pos.y) + f64(ps[i].vel.x) + f64(ps[i].vel.y)
         }
     }

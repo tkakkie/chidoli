@@ -230,6 +230,17 @@ static void *bench_main(void *arg) {
         total += (double)it.val + (double)it.weight + (double)it.tag;
     }
 
+    int64_t order_digest = 0;
+    for (int64_t k = 0; k < order.len; k++) {
+        int64_t v = 0;
+        OptItem res = pool_get(&pool, order.p[k]);
+        if (res.tag == 1) {
+            v = res.val.tag;
+        }
+        order_digest = (order_digest * 131 + v) % 2147483647;
+    }
+    total += (double)order_digest;
+
     free(buf);
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
