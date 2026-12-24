@@ -1598,6 +1598,321 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		fmt.Fprintf(&b, "let n%d = 1\n\nfn main() {\n    match a0 {\n        Some(xs) {\n            print(xs[0])\n        }\n        None {\n            print(0)\n        }\n    }\n}\n", intCount)
 		runWithin126(t, b.String(), "1\n")
 	})
+
+	// Rule 6.12, 6.13, 12.5, 12.6: 250 nested calls to a function returning
+	// [1][1]...[1]u8 (1,000 levels), each followed by 1,000 [0] indexes.
+	t.Run("nested_call_result_index_250x1000", func(t *testing.T) {
+		t.Parallel()
+		const (
+			calls = 250
+			depth = 1000
+		)
+		var b strings.Builder
+		b.Grow(depth*3 + calls*(5+depth*3+1) + 128)
+		b.WriteString("fn make(v: u8) -> ")
+		for range depth {
+			b.WriteString("[1]")
+		}
+		b.WriteString("u8 {\n    return zeroed()\n}\n\nfn main() {\n    print(")
+		for range calls {
+			b.WriteString("make(")
+		}
+		b.WriteString("0")
+		for range calls {
+			b.WriteString(")")
+			for range depth {
+				b.WriteString("[0]")
+			}
+		}
+		b.WriteString(")\n}\n")
+		runWithin126(t, b.String(), "0\n")
+	})
+
+	// Rule 6.11, 6.13, 12.5, 12.6: 250 nested calls to a function returning
+	// a 1,000-level single-field struct chain, each followed by 1,000 .x accesses.
+	t.Run("nested_call_result_field_250x1000", func(t *testing.T) {
+		t.Parallel()
+		const (
+			calls = 250
+			depth = 1000
+		)
+		var b strings.Builder
+		b.Grow(depth*32 + calls*(5+depth*2+1) + 128)
+		b.WriteString("struct S0 {\n    x: u8\n}\n\n")
+		for i := 1; i < depth; i++ {
+			fmt.Fprintf(&b, "struct S%d {\n    x: S%d\n}\n\n", i, i-1)
+		}
+		fmt.Fprintf(&b, "fn make(v: u8) -> S%d {\n    return zeroed()\n}\n\nfn main() {\n    print(", depth-1)
+		for range calls {
+			b.WriteString("make(")
+		}
+		b.WriteString("0")
+		for range calls {
+			b.WriteString(")")
+			for range depth {
+				b.WriteString(".x")
+			}
+		}
+		b.WriteString(")\n}\n")
+		runWithin126(t, b.String(), "0\n")
+	})
+}
+
+func TestNonPlacePostfixChainOrderAndStop(t *testing.T) {
+	t.Parallel()
+
+	// Rules 6.12, 6.13, 6.17, 11.1, 11.2: left-to-right evaluation order,
+	// bounds checking before later indexes run, and exact R0201 `[` position
+	// on a mixed field/index/swizzle chain over a call result.
+	header := `struct Inner {
+    b: [2]i64
+    v: Vec2
+}
+
+struct Outer {
+    a: [2]Inner
+}
+
+fn f() -> Outer {
+    print(1)
+    return Outer{
+        a: [
+            Inner{b: [10, 42], v: Vec2{x: 3.0, y: 9.0}},
+            Inner{b: [20, 30], v: Vec2{x: 5.0, y: 7.0}},
+        ],
+    }
+}
+`
+
+	t.Run("in_range_order_and_result", func(t *testing.T) {
+		t.Parallel()
+		src := header + `
+fn g() -> i64 {
+    print(2)
+    return 0
+}
+
+fn h() -> i64 {
+    print(3)
+    return 1
+}
+
+fn main() {
+    print(f().a[g()].b[h()])
+    print(f().a[g()].v.yx.x)
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if stop != nil {
+			t.Fatalf("unexpected stop: %+v", stop)
+		}
+		want := "1\n2\n3\n42\n1\n2\n9\n"
+		if out != want {
+			t.Fatalf("got %q, want %q", out, want)
+		}
+	})
+
+	t.Run("first_index_out_of_range_stops_before_second", func(t *testing.T) {
+		t.Parallel()
+		src := header + `
+fn g() -> i64 {
+    print(2)
+    return 5
+}
+
+fn h() -> i64 {
+    print(3)
+    return 0
+}
+
+fn main() {
+    print(f().a[g()].b[h()])
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if out != "1\n2\n" {
+			t.Fatalf("got output %q, want %q", out, "1\n2\n")
+		}
+		if stop == nil || stop.Code != "R0201" {
+			t.Fatalf("got stop=%+v, want R0201", stop)
+		}
+		// Line 31: `    print(f().a[g()].b[h()])` -> first `[` is at col 16.
+		if stop.Pos.Line != 31 || stop.Pos.Col != 16 {
+			t.Fatalf("got stop pos %d:%d, want 31:16", stop.Pos.Line, stop.Pos.Col)
+		}
+	})
+
+	t.Run("second_index_out_of_range_reports_second_bracket", func(t *testing.T) {
+		t.Parallel()
+		src := header + `
+fn g() -> i64 {
+    print(2)
+    return 0
+}
+
+fn h() -> i64 {
+    print(3)
+    return 5
+}
+
+fn main() {
+    print(f().a[g()].b[h()])
+}
+`
+		out, stop, _ := runCollect(t, src)
+		if out != "1\n2\n3\n" {
+			t.Fatalf("got output %q, want %q", out, "1\n2\n3\n")
+		}
+		if stop == nil || stop.Code != "R0201" {
+			t.Fatalf("got stop=%+v, want R0201", stop)
+		}
+		// Line 31: `    print(f().a[g()].b[h()])` -> second `[` is at col 23.
+		if stop.Pos.Line != 31 || stop.Pos.Col != 23 {
+			t.Fatalf("got stop pos %d:%d, want 31:23", stop.Pos.Line, stop.Pos.Col)
+		}
+	})
+}
+
+// TestPostfixWalksKeepContext checks two things that the loops over chains
+// must keep: parentheses alone pass the expected type on (5.14, 6.16), and an
+// index in a generic body is copied for each use (24.5).
+func TestPostfixWalksKeepContext(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, src, want string }{
+		{"parentheses_keep_expected_type", `fn main() {
+    let a: u8 = (200)
+    let b: Option[u8] = (None)
+    let c: f32 = ((1.5))
+    let d: u64 = (18446744073709551615)
+    let e: [2]u8 = ([1, 2])
+    print(a)
+    print(c)
+    print(d)
+    print(e[1])
+    match b {
+        Some(x) {
+            print(x)
+        }
+        None {
+            print(0)
+        }
+    }
+}
+`, "200\n1.5\n18446744073709551615\n2\n0\n"},
+		{"index_of_generic_body_per_use", `struct Pair[T] {
+    first: T
+    second: i64
+}
+
+fn second[T](p: Pair[T]) -> i64 {
+    return p.second
+}
+
+fn at[T](xs: ref [3]i64, v: T) -> i64 {
+    return xs[second(Pair{first: copy(v), second: 1})] + make(copy(v))[second(Pair{first: copy(v), second: 2})]
+}
+
+fn make[T](v: T) -> [3]i64 {
+    return [10, 20, 30]
+}
+
+fn main() {
+    let xs = [1, 2, 3]
+    print(at(xs, true))
+    print(at(xs, 5))
+    print(at(xs, [1, 2, 3, 4]))
+}
+`, "32\n32\n32\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, stop, _ := runCollect(t, tc.src)
+			if stop != nil || out != tc.want {
+				t.Errorf("got output %q and stop %+v, want %q and no stop", out, stop, tc.want)
+			}
+		})
+	}
+}
+
+// TestPostfixChainForms checks order, results and stop positions of chains with
+// parentheses, swizzles of places, .len, indexes that hold chains, and generic
+// bodies (6.11 to 6.13, 6.17, 11.2).
+func TestPostfixChainForms(t *testing.T) {
+	t.Parallel()
+	const header = `struct Inner {
+    b: [2]i64
+    v: Vec2
+}
+
+struct Outer {
+    a: [2]Inner
+}
+
+fn f() -> Outer {
+    print(1)
+    return Outer{
+        a: [
+            Inner{b: [1, 42], v: Vec2{x: 3.0, y: 9.0}},
+            Inner{b: [20, 30], v: Vec2{x: 5.0, y: 7.0}},
+        ],
+    }
+}
+
+fn say(n: i64) -> i64 {
+    print(n + 100)
+    return n
+}
+
+`
+	for _, tc := range []struct {
+		name, src, want string
+		stop            Pos
+	}{
+		{"values_places_and_nested_indexes", `fn main() {
+    print(((f().a)[say(0)]).b[say(1)])
+    let v = Vec2{x: 3.0, y: 9.0}
+    print((v).yx.x)
+    let o = f()
+    print((o.a[1].v).yx.x)
+    print(f().a[say(1)].b.len)
+    print(f().a[f().a[0].b[0]].b[1])
+}
+`, "1\n100\n101\n42\n9\n1\n7\n1\n101\n2\n1\n1\n30\n", Pos{}},
+		{"generic_body", `fn pick[T](xs: ref [2]Pair[T], i: i64) -> T {
+    return copy((xs[i].inner).values[say(i)])
+}
+
+struct Pair[T] {
+    inner: Values[T]
+}
+
+struct Values[T] {
+    values: [1]T
+}
+
+fn main() {
+    let xs = [Pair{inner: Values{values: [7]}}, Pair{inner: Values{values: [8]}}]
+    print(pick(xs, 0))
+    let ys = [Pair{inner: Values{values: [true]}}, Pair{inner: Values{values: [false]}}]
+    print(pick(ys, 1))
+}
+`, "100\n7\n101\n", Pos{Line: 26, Col: 37}},
+		{"len_checks_the_index", `fn main() {
+    print(f().a[say(2)].b.len)
+}
+`, "1\n102\n", Pos{Line: 26, Col: 16}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, stop, _ := runCollect(t, header+tc.src)
+			if out != tc.want {
+				t.Errorf("got output %q, want %q", out, tc.want)
+			}
+			if (stop != nil) != (tc.stop != Pos{}) || stop != nil && (stop.Code != "R0201" || stop.Pos != tc.stop) {
+				t.Errorf("got stop %+v, want R0201 at %+v, or none for the zero position", stop, tc.stop)
+			}
+		})
+	}
 }
 
 func TestLongChainsLinearVisits(t *testing.T) {

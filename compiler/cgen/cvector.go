@@ -8,9 +8,6 @@ import (
 )
 
 func (g *generator) fieldName(t check.Type, name string) string {
-	if t.VectorWidth() != 0 {
-		return name
-	}
 	if g.abi.seen[t] {
 		return abiName(name)
 	}

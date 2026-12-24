@@ -49,12 +49,14 @@ type feValue struct{ ns, bytes float64 }
 
 // feMetric is the summary of one metric of one sub-benchmark. Bytes are kept
 // in stats as plain numbers so that the rules of compare.go apply unchanged.
-// obs are the observations of the timed runs.
+// obs are the observations of the timed runs. present is false when a
+// baseline lacked this sub-benchmark.
 type feMetric struct {
-	bench feBench
-	bytes bool
-	s     stats
-	obs   []float64
+	bench   feBench
+	bytes   bool
+	present bool
+	s       stats
+	obs     []float64
 }
 
 // frontEndArgs are the arguments of one run of the front-end benchmark: one
@@ -64,8 +66,20 @@ func frontEndArgs() []string {
 }
 
 // makeFrontEndRunner returns a function that runs the front-end benchmark of
-// the checkout at dir with goCmd and parses its output.
+// the current checkout at dir with goCmd and requires every sub-benchmark in
+// feBenches.
 func makeFrontEndRunner(goCmd, dir string) func(int) (feSample, error) {
+	return makeFrontEndRunnerWith(goCmd, dir, parseFrontEnd)
+}
+
+// makeFrontEndBaselineRunner returns a function that runs the front-end
+// benchmark of an older checkout at dir with goCmd, allowing sub-benchmarks
+// that did not exist in the older checkout to be absent.
+func makeFrontEndBaselineRunner(goCmd, dir string) func(int) (feSample, error) {
+	return makeFrontEndRunnerWith(goCmd, dir, parseFrontEndBaseline)
+}
+
+func makeFrontEndRunnerWith(goCmd, dir string, parse func([]byte) (feSample, error)) func(int) (feSample, error) {
 	return func(_ int) (feSample, error) {
 		cmd := exec.Command(goCmd, frontEndArgs()...)
 		cmd.Dir = dir
@@ -74,7 +88,7 @@ func makeFrontEndRunner(goCmd, dir string) func(int) (feSample, error) {
 		if err := cmd.Run(); err != nil {
 			return nil, fmt.Errorf("go %s in %s: %v\n%s%s", strings.Join(frontEndArgs(), " "), dir, err, stdout.String(), stderr.String())
 		}
-		return parseFrontEnd(stdout.Bytes())
+		return parse(stdout.Bytes())
 	}
 }
 
@@ -86,6 +100,17 @@ func makeFrontEndRunner(goCmd, dir string) func(int) (feSample, error) {
 // value must be a finite number that a time.Duration can hold, ns/op
 // positive and B/op not negative.
 func parseFrontEnd(out []byte) (feSample, error) {
+	return parseFrontEndOutput(out, true)
+}
+
+// parseFrontEndBaseline parses front-end benchmark output from an older
+// checkout, allowing sub-benchmarks from feBenches to be absent while still
+// validating every reported line and requiring at least one result.
+func parseFrontEndBaseline(out []byte) (feSample, error) {
+	return parseFrontEndOutput(out, false)
+}
+
+func parseFrontEndOutput(out []byte, requireAll bool) (feSample, error) {
 	got := feSample{}
 	for _, line := range strings.Split(string(out), "\n") {
 		fields := strings.Fields(line)
@@ -125,27 +150,45 @@ func parseFrontEnd(out []byte) (feSample, error) {
 		}
 		got[name] = v
 	}
-	for _, b := range feBenches {
-		if _, ok := got[b.name]; !ok {
-			return nil, fmt.Errorf("front end: no result for BenchmarkFrontEnd/%s", b.name)
+	if requireAll {
+		for _, b := range feBenches {
+			if _, ok := got[b.name]; !ok {
+				return nil, fmt.Errorf("front end: no result for BenchmarkFrontEnd/%s", b.name)
+			}
 		}
+	} else if len(got) == 0 {
+		return nil, errors.New("front end: no BenchmarkFrontEnd results")
 	}
 	return got, nil
 }
 
 // summarizeFrontEnd returns, for each sub-benchmark, the time and the bytes
-// metric in that order.
+// metric in that order. A sub-benchmark missing from any sample has
+// present == false.
 func summarizeFrontEnd(samples []feSample) []feMetric {
 	out := make([]feMetric, 0, 2*len(feBenches))
 	for _, b := range feBenches {
+		allPresent := len(samples) > 0
+		for _, s := range samples {
+			if _, ok := s[b.name]; !ok {
+				allPresent = false
+				break
+			}
+		}
+		if !allPresent {
+			out = append(out,
+				feMetric{bench: b},
+				feMetric{bench: b, bytes: true})
+			continue
+		}
 		ns := make([]float64, len(samples))
 		by := make([]float64, len(samples))
 		for i, s := range samples {
 			ns[i], by[i] = s[b.name].ns, s[b.name].bytes
 		}
 		out = append(out,
-			feMetric{bench: b, s: summarizeFloats(ns), obs: ns},
-			feMetric{bench: b, bytes: true, s: summarizeFloats(by), obs: by})
+			feMetric{bench: b, present: true, s: summarizeFloats(ns), obs: ns},
+			feMetric{bench: b, bytes: true, present: true, s: summarizeFloats(by), obs: by})
 	}
 	return out
 }
@@ -159,12 +202,18 @@ func (m feMetric) label() string {
 
 // measureFrontEnd measures both checkouts as measureAlternating does and
 // returns the summaries, or hasBase false if the baseline failed or is nil.
+// Every sub-benchmark in feBenches must be present in the current samples.
 func measureFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (feSample, error)) (base, cur []feMetric, hasBase bool, err error) {
 	bs, cs, hasBase, err := alternate(runs, startBaseFirst, runBase, runCur)
 	if err != nil {
 		return nil, nil, false, err
 	}
 	cur = summarizeFrontEnd(cs)
+	for _, m := range cur {
+		if !m.present {
+			return nil, nil, false, fmt.Errorf("front end: no result for BenchmarkFrontEnd/%s", m.bench.name)
+		}
+	}
 	if !hasBase {
 		return nil, cur, false, nil
 	}
@@ -176,7 +225,8 @@ func measureFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 // (sameWorkload): when one slowdown counts, everything is measured once more
 // in full, and each time whose slowdown counted is judged on both
 // measurements. Allocated bytes are only recorded: a rise in them alone is
-// never a slowdown. A sub-benchmark whose workload changed has no baseline.
+// never a slowdown. A sub-benchmark missing from the baseline has no
+// baseline; one whose workload changed has no baseline (workload changed).
 func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (feSample, error), sameWorkload func(string) bool) (cur []feMetric, rows []compareRow, reg bool, err error) {
 	b1, c1, hasBase, err := measureFrontEnd(runs, startBaseFirst, runBase, runCur)
 	if err != nil {
@@ -192,7 +242,7 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 		return c1, rows, false, nil
 	}
 	counts := func(i int, b, c []feMetric) bool {
-		return !c[i].bytes && sameWorkload(c[i].bench.name) && slowdownCounts(b[i].s, c[i].s)
+		return !c[i].bytes && b[i].present && sameWorkload(c[i].bench.name) && slowdownCounts(b[i].s, c[i].s)
 	}
 	anyCounts := false
 	for i := range c1 {
@@ -213,6 +263,10 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 		}
 	}
 	for i, c := range c1 {
+		if !b1[i].present {
+			rows = append(rows, noBase(c, "no baseline"))
+			continue
+		}
 		if !sameWorkload(c.bench.name) {
 			rows = append(rows, noBase(c, "no baseline (workload changed)"))
 			continue
@@ -222,6 +276,10 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 		case c.bytes:
 			row.result = "recorded"
 		case counts(i, b1, c1):
+			if !b2[i].present {
+				rows = append(rows, noBase(c, "no baseline"))
+				continue
+			}
 			row.base, row.cur = b2[i].s, c2[i].s
 			switch {
 			case isRegression(b1[i].s, c.s, b2[i].s, c2[i].s):

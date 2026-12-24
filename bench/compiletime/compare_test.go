@@ -558,6 +558,48 @@ func TestJSONReadWrite(t *testing.T) {
 	}
 }
 
+// TestReadJSONValidation checks E3-11: an earlier result with an unknown
+// status, a repeated item, or an empty name is rejected, while an earlier
+// result that lacks items is still accepted.
+func TestReadJSONValidation(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"unknown status", `{"items":[{"name":"x","status":"mis"}]}`},
+		{"empty status", `{"items":[{"name":"x","status":""}]}`},
+		{"repeated item", `{"items":[{"name":"x","status":"pass"},{"name":"x","status":"miss"}]}`},
+		{"empty name", `{"items":[{"name":"","status":"pass"}]}`},
+		{"blank name", `{"items":[{"name":"   ","status":"pass"}]}`},
+	} {
+		p := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "_")+".json")
+		if err := os.WriteFile(p, []byte(tc.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readJSON(p); err == nil {
+			t.Errorf("%s: readJSON succeeded, want error", tc.name)
+		}
+	}
+
+	// Earlier reports with fewer items (or none) and valid statuses are allowed.
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"empty items", `{"items":[]}`},
+		{"subset with all valid statuses", `{"items":[{"name":"a","status":"pass"},{"name":"b","status":"miss"},{"name":"c","status":"recorded"}]}`},
+	} {
+		p := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "_")+".json")
+		if err := os.WriteFile(p, []byte(tc.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readJSON(p); err != nil {
+			t.Errorf("%s: readJSON failed: %v", tc.name, err)
+		}
+	}
+}
+
 func TestJSONUndefinedCLinearity(t *testing.T) {
 	dir := t.TempDir()
 	undefItem := cLinearityJSONItem(1.5, true, "miss")

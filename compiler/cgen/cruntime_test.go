@@ -27,21 +27,23 @@ func TestRuntimeBytes(t *testing.T) {
 		wantEntry   string
 	}{
 		{"ordinary", Recording{}, 0,
-			"9c9e9a24a163396f93266c0f3a185dad8c0423df9433788fffea502d7bf3671f",
-			"5cfc6dbf1e9d62d34afdf43bbf52f39a021f6e09fde669257a7dc23bab89edca"},
+			"926da8f6bfec4032d68e3925f0d3bc1cf4bdeeeb1c4d52a9fa3bf1f5c59c0dd0",
+			"13cbe4420b84d8136428187f3d1d666859c30ccc46d6a3e5de83dd9e4ec9c798"},
 		{"record", Recording{Hash: hash}, 0,
-			"6b4195e2f96cec000582dea36854acd3b60a3c0cb8ae64c9f61d97a185e51537",
-			"2154ae36479d5e8d48c2b5f7f14b989328054765260e8272a993b1f92be224f2"},
+			"151c10be402489dde10dac829af3c0f8c38534f9df4e99db439ecb2cdf7e37ea",
+			"3415f35d6798f042f0161991816be7de791bc2ffa6dfd6974be3ba56d498275e"},
 		{"replay", Recording{Hash: hash, Replay: true}, 0,
-			"d6d0b98ea77315d7ee6d960bcd0fa4dab941ceaab9215a6954b28956c87d2be6",
-			"d89c379190c1216afa0c1972a87705caeee214bdc8f1a8f6aa1af6920842de4e"},
+			"151c10be402489dde10dac829af3c0f8c38534f9df4e99db439ecb2cdf7e37ea",
+			"aa2f6ed8300cc9d09dea87d07d46c762687760f97b7ea33de0213bd883504137"},
 		{"pool", Recording{}, 1,
-			"f2ae36e5efdd8742f6e9d27b2c86a074a4bb6ca61c9a682c885698f0a232e615",
-			"5cfc6dbf1e9d62d34afdf43bbf52f39a021f6e09fde669257a7dc23bab89edca"},
+			"a2ac39e2c18186cf7dae68bff86dd629a48e367bcb221e4da73bdf4c34f823e4",
+			"609f67fa7240788a0467eaecd04f3499f1194611f5455a413d684d796552f40d"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			g := generator{program: program, Recording: test.recording, poolCount: test.poolCount}
+			g.prepareABI()
 			runtime, entry := g.runtime()
+			runtime = g.resources.String() + runtime
 			if got := fmt.Sprintf("%x", sha256.Sum256([]byte(runtime))); got != test.wantRuntime {
 				t.Errorf("runtime C SHA-256 = %s, want %s", got, test.wantRuntime)
 			}
@@ -127,8 +129,8 @@ func TestRuntimeSymbols(t *testing.T) {
 		checkSymbols(t, cABIPool+cABIMap+cABIEnd+"static void chd_init_globals(void) {\n")
 	})
 	t.Run("static inline functions", func(t *testing.T) {
-		part := cPreamble + cPool + cMap + "CHD_DEFINE_POOL(pool, int64_t)\n" +
-			"CHD_DEFINE_MAP(map, int64_t, int64_t, int64_t, chd_map_integer_hash, CHD_MAP_EQUAL)\n"
+		part := cPreamble + cPool + cMap + "CHD_DEFINE_POOL(pool, int64_t, int64_t)\n" +
+			"CHD_DEFINE_MAP(map, int64_t, int64_t, chd_map_integer_hash, CHD_MAP_EQUAL)\n"
 		checkSymbols(t, part, "chd_clock_ns", "chd_pool_take", "pool_insert", "map_get", "map_clear")
 	})
 }

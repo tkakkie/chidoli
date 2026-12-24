@@ -16,6 +16,12 @@ type Stats struct {
 	Tokens int
 }
 
+// File is one source file of a multi-file Chidoli program.
+type File struct {
+	Name string
+	Src  []byte
+}
+
 type rng struct{ state uint64 }
 
 func newRNG(seed uint64) *rng {
@@ -640,6 +646,184 @@ fn main() {
 // AppendixE returns the Appendix E columns sample of v0.0.5 in canonical layout.
 func AppendixE() []byte { return []byte(appendixESource) }
 
+const appendixFLevelSource = `pub union LoadError {
+    NotFound
+    TooLong
+}
+
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_read" fn read_file(file: mut File, out: mut []u8) -> i64
+
+extern "level_close" fn close_file(file: move File)
+
+// Reads the file into ` + "`" + `out` + "`" + ` and returns how many bytes it has.
+pub fn load(path: ref str, out: mut []u8) -> Result[i64, LoadError] {
+    var file = ok_or(open_file(path), LoadError.NotFound)?
+    defer close_file(move file)
+    let count = read_file(mut file, mut out)
+    if count >= out.len {
+        return Err(LoadError.TooLong)
+    }
+    return Ok(count)
+}
+`
+
+const appendixFPoolsSource = `// Removes each row whose mark in ` + "`" + `keep` + "`" + ` is false, from the last to the first.
+pub fn retain[T](pool: mut Pool[T], keep: ref []bool) {
+    assert(keep.len == pool.rows.len)
+    for i in 0..keep.len {
+        let at = keep.len - 1 - i
+        if not keep[at] {
+            let h = handle_at(pool, at)
+            let gone = remove(mut pool, h)
+        }
+    }
+}
+`
+
+const appendixFMainSource = `import level
+import pools
+
+struct Enemy {
+    x: i64
+    hp: i64
+}
+
+struct Coin {
+    x: i64
+}
+
+fn count_byte(seen: mut Map[u8, i64], b: u8) {
+    match get(seen, b) {
+        Some(n) {
+            let old = put(mut seen, b, n + 1)
+        }
+        None {
+            let old = put(mut seen, b, 1)
+        }
+    }
+}
+
+fn play(text: ref []u8, count: i64) {
+    arena world(65536) {
+        var enemies: Pool[Enemy] = alloc_pool(mut world, 16)
+        var coins: Pool[Coin] = alloc_pool(mut world, 16)
+        var seen: Map[u8, i64] = alloc_map(mut world, 16)
+        for i in 0..count {
+            let b = text[i]
+            count_byte(mut seen, b)
+            if b == 69 {
+                let h = insert(mut enemies, Enemy{x: i, hp: i % 3})
+            } else if b == 67 {
+                let h = insert(mut coins, Coin{x: i})
+            }
+        }
+        var alive: []bool = alloc_zeroed(mut world, enemies.rows.len)
+        for i in 0..enemies.rows.len {
+            alive[i] = enemies.rows[i].hp > 0
+        }
+        var left: []bool = alloc_zeroed(mut world, coins.rows.len)
+        for i in 0..coins.rows.len {
+            left[i] = coins.rows[i].x > 2
+        }
+        pools.retain(mut enemies, alive)
+        pools.retain(mut coins, left)
+        print(enemies.rows.len)
+        print(coins.rows.len)
+        print(seen.keys.len)
+        print(seen.values[1])
+    }
+}
+
+fn main() {
+    var text: [64]u8 = zeroed()
+    match level.load("level.txt", mut text) {
+        Ok(count) {
+            play(text, count)
+        }
+        Err(error) {
+            match error {
+                level.LoadError.NotFound {
+                    print("no level")
+                }
+                level.LoadError.TooLong {
+                    print("the level is too long")
+                }
+            }
+        }
+    }
+}
+`
+
+const appendixFLinkSource = `#ifndef CHIDOLI_HEADER
+#define CHIDOLI_HEADER
+#include <stdbool.h>
+#include <stdint.h>
+struct level_File;
+struct level_File *level_open(const uint8_t *path, int64_t path_len_);
+int64_t level_read(struct level_File *file, uint8_t *out, int64_t out_len_);
+void level_close(struct level_File *file);
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct level_File {
+    FILE *stream;
+};
+
+struct level_File *level_open(const uint8_t *path, int64_t path_len_) {
+    char name[256];
+    if (path_len_ >= (int64_t)sizeof name) {
+        return NULL;
+    }
+    if (path_len_ > 0) {
+        memcpy(name, path, (size_t)path_len_);
+    }
+    name[path_len_] = 0;
+    struct level_File *file = malloc(sizeof *file);
+    if (file == NULL) {
+        return NULL;
+    }
+    file->stream = fopen(name, "rb");
+    if (file->stream == NULL) {
+        free(file);
+        return NULL;
+    }
+    return file;
+}
+
+int64_t level_read(struct level_File *file, uint8_t *out, int64_t out_len_) {
+    if (out_len_ == 0) {
+        return 0;
+    }
+    return (int64_t)fread(out, 1, (size_t)out_len_, file->stream);
+}
+
+void level_close(struct level_File *file) {
+    fclose(file->stream);
+    free(file);
+}
+`
+
+// AppendixF returns the Appendix F level sample of v0.0.6 in canonical layout.
+// The first file is the entry module (main.chi), followed by its sibling
+// modules. It needs AppendixFLink, given with --link, to build.
+func AppendixF() []File {
+	return []File{
+		{Name: "main.chi", Src: []byte(appendixFMainSource)},
+		{Name: "level.chi", Src: []byte(appendixFLevelSource)},
+		{Name: "pools.chi", Src: []byte(appendixFPoolsSource)},
+	}
+}
+
+// AppendixFLink returns the C file of Appendix F (level.c).
+func AppendixFLink() []byte { return []byte(appendixFLinkSource) }
+
 // Program returns a valid Chidoli program in canonical layout with exactly
 // lines non-blank, non-comment lines.
 func Program(lines int) []byte {
@@ -734,6 +918,17 @@ func LateError(lines int) []byte {
 		replacement = "    var total: i64 = true"
 	}
 	return []byte(s[:prevStart] + replacement + s[idx-1:])
+}
+
+// LateErrorLine returns the 1-based line number of the type error injected by
+// LateError, or 0 if src does not contain it.
+func LateErrorLine(src []byte) int {
+	for i, line := range strings.Split(string(src), "\n") {
+		if line == "    let bad_val: i32 = true" || line == "    var total: i64 = true" {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 func emitMain(b *bytes.Buffer, roots []string, target int) {
@@ -857,7 +1052,19 @@ func Measure(src []byte) Stats {
 			continue
 		}
 		st.Tokens++
-		if isIdent(c, true) {
+		if c == '"' {
+			// A string literal is one token (2.14); \" and \\ pass together.
+			for i++; i < n && src[i] != '\n'; i++ {
+				if src[i] == '\\' && i+1 < n && (src[i+1] == '"' || src[i+1] == '\\') {
+					i++
+					continue
+				}
+				if src[i] == '"' {
+					i++
+					break
+				}
+			}
+		} else if isIdent(c, true) {
 			for i++; i < n && isIdent(src[i], false); i++ {
 			}
 		} else if c >= '0' && c <= '9' {
@@ -872,6 +1079,18 @@ func Measure(src []byte) Stats {
 		}
 	}
 	return st
+}
+
+// MeasureFiles returns the combined Stats across all files of a multi-file program.
+func MeasureFiles(files []File) Stats {
+	var total Stats
+	for _, f := range files {
+		st := Measure(f.Src)
+		total.Lines += st.Lines
+		total.Bytes += st.Bytes
+		total.Tokens += st.Tokens
+	}
+	return total
 }
 
 func isIdent(c byte, start bool) bool {
