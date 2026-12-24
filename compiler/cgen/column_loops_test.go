@@ -67,7 +67,9 @@ func TestColumnLoopWorkloadShape(t *testing.T) {
 }
 
 func TestColumnLoopEligibility(t *testing.T) {
-	const header = `struct Row {
+	const header = `type Metres = distinct f32
+
+struct Row {
     pos: f32
 }
 
@@ -119,6 +121,7 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"nested plain field", "ps[i].pos = 1.0", 2, true},
 		{"independent branches", "if i > 0 {\n            ps[i] = Row{pos: 1.0}\n        } else {\n            ps[i].pos = -ps[i].pos\n        }", 2, true},
 		{"most calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 16), 2, false},
+		{"many conversions", strings.Repeat("ps[i].pos = f32(Metres(ps[i].pos))\n        ", 17), 2, true},
 		{"too many calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 17), 1, false},
 		{"compound integer check", "var k = i\n        k += 0\n        ps[i].pos = f32(k)", 2, false},
 	} {
