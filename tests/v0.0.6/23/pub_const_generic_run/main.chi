@@ -1,0 +1,17 @@
+// rule: 23.4, 23.5, 5.14, 6.16, 24.5
+// expect: run
+// stdout:
+// 4
+// 8
+// end
+import a
+
+fn main() {
+    match a.item {
+        Some(b) {
+            print(b.v)
+        }
+        None {}
+    }
+    print(a.items[0].v)
+}

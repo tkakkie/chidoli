@@ -1,0 +1,14 @@
+// rule: 6.16, 6.10, 24.5
+// expect: run
+// stdout:
+// 7
+// end
+struct Box[T] {
+    v: T
+}
+
+let b = [Box{v: 7}]
+
+fn main() {
+    print(b[0].v)
+}

@@ -1,0 +1,33 @@
+// rule: 5.14, 6.16, 6.10, 24.5
+// expect: run
+// stdout:
+// 3
+// 4
+// end
+union Tree[T] {
+    Leaf
+    Node(T)
+}
+
+let a = Some(Tree.Node(3))
+let b = [Tree.Node(4)]
+
+fn main() {
+    match a {
+        Some(t) {
+            match t {
+                Tree.Leaf {}
+                Tree.Node(v) {
+                    print(v)
+                }
+            }
+        }
+        None {}
+    }
+    match b[0] {
+        Tree.Leaf {}
+        Tree.Node(v) {
+            print(v)
+        }
+    }
+}
