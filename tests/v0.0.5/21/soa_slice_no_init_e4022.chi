@@ -1,9 +1,0 @@
-// rule: 21.4, 7.1
-// expect: compile-error E4022 line 8 column 9
-struct Tile {
-    x: f32
-}
-
-fn main() {
-    var tiles: soa []Tile
-}

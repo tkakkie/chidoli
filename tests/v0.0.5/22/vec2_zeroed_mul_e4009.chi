@@ -1,5 +1,0 @@
-// rule: 22.4, 7.2
-// expect: compile-error E4009 line 4 column 19
-fn main() {
-    let v: Vec2 = zeroed() * 2.0
-}

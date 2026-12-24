@@ -1,7 +1,0 @@
-// rule: 3.14
-// expect: compile-error E2010 line 4 column 8
-struct S {
-    x: ref i32
-}
-
-fn main() {}

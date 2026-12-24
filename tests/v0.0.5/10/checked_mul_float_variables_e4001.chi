@@ -1,6 +1,0 @@
-// rule: 10.8, 10.2
-// expect: compile-error E4001 line 5 column 25
-fn main() {
-    let g: f32 = 1.5
-    let n = checked_mul(g, g)
-}

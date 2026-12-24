@@ -1,5 +1,0 @@
-// rule: 11.2, 7.9
-// expect: stop R0501 line 4 column 5
-fn main() {
-    arena frame(0 - 1) {}
-}

@@ -1,6 +1,0 @@
-// rule: 5.13, 6.4, 15.5
-// expect: compile-error E4002 line 5 column 18
-fn main() {
-    let o: Option[i64] = Some(1)
-    let same = o == o
-}

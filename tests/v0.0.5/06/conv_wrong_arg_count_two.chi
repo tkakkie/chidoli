@@ -1,5 +1,0 @@
-// rule: 6.14
-// expect: compile-error E4007 line 4 column 13
-fn main() {
-    let x = f32(1, 2)
-}

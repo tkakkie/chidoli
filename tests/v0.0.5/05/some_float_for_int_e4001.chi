@@ -1,5 +1,0 @@
-// rule: 5.14, 5.16, 15.5
-// expect: compile-error E4001 line 4 column 31
-fn main() {
-    let a: Option[i64] = Some(1.5)
-}

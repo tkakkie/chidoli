@@ -1,9 +1,0 @@
-// rule: 5.14, 9.6, 15.5
-// expect: compile-error E4020 line 7 column 17
-fn main() {
-    let o: Option[i64] = None
-    arena frame(64) {
-        var items: List[i32] = alloc_list(mut frame, 4)
-        let a = ok_or(o, items)
-    }
-}

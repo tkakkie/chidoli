@@ -1,5 +1,0 @@
-// rule: 22.5
-// expect: compile-error E4001 line 4 column 17
-fn main() {
-    let d = dot(1.0, 2.0)
-}

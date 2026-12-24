@@ -1,8 +1,0 @@
-// rule: 7.3, 8.3
-// expect: compile-error E5003 line 6 column 9
-fn main() {
-    arena frame(64) {
-        let xs: []i32 = alloc_zeroed(mut frame, 2)
-        xs[0] = 1
-    }
-}

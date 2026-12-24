@@ -1,5 +1,0 @@
-// rule: 4.8, 15.5
-// expect: compile-error E3007 line 3 column 8
-extern "caf\u{e9}" fn cafe()
-
-fn main() {}

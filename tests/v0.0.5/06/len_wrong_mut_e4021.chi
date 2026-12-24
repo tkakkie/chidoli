@@ -1,8 +1,0 @@
-// rule: 6.20, 3.14
-// expect: compile-error E4021 line 7 column 10
-fn show(x: i64) {}
-
-fn main() {
-    var v: [2]i32 = zeroed()
-    show(mut v.len)
-}

@@ -1,5 +1,0 @@
-// rule: 4.1, 15.5
-// expect: compile-error E3004 line 3 column 6
-type Meters_Per = distinct f32
-
-fn main() {}

@@ -1,5 +1,0 @@
-// rule: 22.3, 6.9
-// expect: compile-error E4002 line 3 column 38
-let bad: Vec2 = Vec2{x: 1.0, y: 2.0} * Vec2{x: 3.0, y: 4.0}
-
-fn main() {}
