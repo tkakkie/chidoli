@@ -187,6 +187,41 @@ fn main() {
 	runProgram(t, source, "7\n1\n7\n7\n9\n8\n", "", "--sanitize")
 }
 
+// Rules 14.16 and 25.6. The map alone makes the C arrays of its value here,
+// each from that of its element and each with its layout checked.
+func TestMapArrayStorageNested(t *testing.T) {
+	const source = `fn main() {
+    arena a(64) {
+        var m: Map[u8, [2][3]u8] = alloc_map(mut a, 1)
+        let old = put(mut m, 7, [[1, 2, 3], [4, 5, 6]])
+        print(m.values[0][1][2])
+    }
+}
+`
+	runProgram(t, source, "6\n", "")
+	var c bytes.Buffer
+	_, d, err := sourceToC(options{source: "map.chi"}, []byte(source), func() (io.Writer, error) {
+		return &c, nil
+	})
+	if d != nil || err != nil {
+		t.Fatalf("translate: %v, %v", d, err)
+	}
+	elem := "uint8_t"
+	for _, dim := range []struct{ length, size int }{{3, 3}, {2, 6}} {
+		typedef := regexp.MustCompile(fmt.Sprintf(`typedef %s (\w+_data)\[%d\];`, elem, dim.length)).FindSubmatch(c.Bytes())
+		if typedef == nil {
+			t.Fatalf("no C array of %d %s", dim.length, elem)
+		}
+		elem = string(typedef[1])
+		if want := fmt.Sprintf("_Static_assert(sizeof(%s) == %d ", elem, dim.size); !strings.Contains(c.String(), want) {
+			t.Errorf("no assertion %q", want)
+		}
+	}
+	if !regexp.MustCompile(`CHD_DEFINE_MAP\(\w+, uint8_t, ` + elem + `, `).Match(c.Bytes()) {
+		t.Errorf("the rows of the map are not %s", elem)
+	}
+}
+
 // Rules 14.16 and 25.6. Array dimensions in C grow with the shared depth
 // plus the number of map types.
 func TestMapArrayStorageGrowth(t *testing.T) {
