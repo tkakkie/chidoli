@@ -106,6 +106,7 @@ func signalTestCompiler(t *testing.T) {
 	t.Setenv("CHIDOLI_SIGNAL_HELPER", helper)
 	cc := testFile(t, filepath.Join(t.TempDir(), "cc"), `#!/bin/sh
 set -eu
+if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
 if [ "$CHIDOLI_SIGNAL_CASE" = compiler ]; then
     exec "$CHIDOLI_SIGNAL_HELPER" -test.run='^TestSignalChild$'
 fi
@@ -222,6 +223,7 @@ func TestBuildInheritsIgnoredSIGINT(t *testing.T) {
 	output := filepath.Join(dir, "out")
 	cc := testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
 set -eu
+if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
 kill -INT "$$"
 kill -INT "$PPID"
 while [ "$1" != -o ]; do shift; done

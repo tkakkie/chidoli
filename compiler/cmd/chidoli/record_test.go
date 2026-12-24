@@ -516,13 +516,15 @@ func recordCC(t *testing.T) {
 	t.Setenv("CC", dir+"/cc")
 }
 
+const recordCCScript = "#!/bin/sh\nset -e\nif [ \"$1\" = --version ]; then exec \"$REAL_CC\" \"$@\"; fi\n"
+
 // 18.1. Recheck the opened record before truncating it.
 func TestRecordSourceLink(t *testing.T) {
 	bin := testCLI(t)
 	recordCC(t)
 	const src = "fn main() {}\n"
 	testFile(t, "r", "old", 0600)
-	testFile(t, "cc", "#!/bin/sh\nset -e\nrm r\nln p.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	testFile(t, "cc", recordCCScript+"rm r\nln p.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
 	recordRun(t, bin, src, 2, "", "usage error:", "--record", "r")
 	requireFileContents(t, "p.chi", src)
 	requireFileContents(t, "r", src)
@@ -651,7 +653,7 @@ func TestReplayCopy(t *testing.T) {
 		{"rm r", "123\n", 0},
 		{`rm "$TMPDIR/replay"`, "", 103},
 	} {
-		testFile(t, "cc", "#!/bin/sh\nset -e\n"+tc.action+"\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+		testFile(t, "cc", recordCCScript+tc.action+"\nexec \"$REAL_CC\" \"$@\"\n", 0700)
 		testFile(t, "r", header(src)+"clock 123\n", 0600)
 		recordRun(t, bin, src, tc.code, tc.out, "", "--replay", "r")
 	}
@@ -698,7 +700,7 @@ func TestRecordRemovedSource(t *testing.T) {
 	bin := testCLI(t)
 	recordCC(t)
 	const src = "fn main() {\n    print(1)\n}\n"
-	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nrm p.chi\n", 0700)
+	testFile(t, "cc", recordCCScript+"\"$REAL_CC\" \"$@\"\nrm p.chi\n", 0700)
 	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--no-cache")
 	requireFileContents(t, "r", header(src))
 }
@@ -708,7 +710,7 @@ func TestRecordRejectsRemovedModulePath(t *testing.T) {
 	bin := testCLI(t)
 	recordCC(t)
 	testFile(t, "a.chi", "pub let value = 1\n", 0600)
-	testFile(t, "cc", "#!/bin/sh\nset -e\nrm a.chi\nln -s a.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	testFile(t, "cc", recordCCScript+"rm a.chi\nln -s a.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
 	recordRun(t, bin, "import a\nfn main() {}\n", 2, "", "usage error: --record must be distinct", "--record", "r", "--no-cache")
 	if _, err := os.Stat("a.chi"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("removed module path: %v", err)
@@ -721,7 +723,7 @@ func TestRecordRejectsRenamedLink(t *testing.T) {
 	recordCC(t)
 	const helper = "int helper(void) { return 1; }\n"
 	testFile(t, "helper.c", helper, 0600)
-	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nif [ -e helper.c ]; then mv helper.c r; fi\n", 0700)
+	testFile(t, "cc", recordCCScript+"\"$REAL_CC\" \"$@\"\nif [ -e helper.c ]; then mv helper.c r; fi\n", 0700)
 	recordRun(t, bin, "fn main() {}\n", 2, "", "usage error: --record must be distinct", "--record", "r", "--link", "helper.c", "--no-cache")
 	requireFileContents(t, "r", helper)
 }
@@ -734,7 +736,7 @@ func TestRecordReplacedLinkDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	testFile(t, "inputs/helper.c", "int helper(void) { return 1; }\n", 0600)
-	testFile(t, "cc", "#!/bin/sh\nset -e\n\"$REAL_CC\" \"$@\"\nmv inputs saved\n: > inputs\n", 0700)
+	testFile(t, "cc", recordCCScript+"\"$REAL_CC\" \"$@\"\nmv inputs saved\n: > inputs\n", 0700)
 	const src = "fn main() {\n    print(1)\n}\n"
 	recordRun(t, bin, src, 0, "1\n", "", "--record", "r", "--link", "inputs/helper.c", "--no-cache")
 	requireFileContents(t, "r", header(src))
@@ -745,8 +747,7 @@ func TestRecordLinkBecomesSymlinkLoop(t *testing.T) {
 	bin := testCLI(t)
 	recordCC(t)
 	testFile(t, "helper.c", "int helper(void) { return 1; }\n", 0600)
-	testFile(t, "cc", `#!/bin/sh
-set -e
+	testFile(t, "cc", recordCCScript+`
 "$REAL_CC" "$@"
 if [ ! -L helper.c ]; then
     rm helper.c

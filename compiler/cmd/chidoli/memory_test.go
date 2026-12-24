@@ -147,6 +147,7 @@ func checkBuildPeakMemory(t *testing.T, source string, limitMiB int64) {
 	// No executable or C stack report is needed because build stops here.
 	cc := filepath.Join(dir, "stub-cc")
 	const stub = `#!/bin/sh
+if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
 for arg do
     case "$arg" in
         *.c) [ -s "$arg" ] && exit 77 ;;

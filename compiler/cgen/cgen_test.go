@@ -18,7 +18,8 @@ import (
 )
 
 func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {
-	return Recording{}.Translate(program, path, virtualClock, out)
+	frames, diagnostic, err := Recording{}.Translate(program, path, virtualClock, out)
+	return frames.Costs, diagnostic, err
 }
 
 func TestHandleSignatureDoesNotEmitPayloadTypedefs(t *testing.T) {
@@ -580,7 +581,7 @@ fn main() {
 	// group, including guards and stop calls. How the
 	// fragments are packed on physical lines does not change the counts.
 	groups := []struct{ line, count int }{
-		{1, 14},  // bump signature, parameter copy and void cast
+		{1, 13},  // bump signature, parameter copy and void cast
 		{2, 9},   // checked addition and return
 		{3, 2},   // unreachable and closing brace
 		{4, 6},   // main signature

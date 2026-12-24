@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
 func linkDir(t *testing.T) string {
@@ -186,7 +188,7 @@ fn main() {
 	}
 	for _, size := range []int{16384, 16385} {
 		testFile(t, "wrapper.su", "x:1:chdu_next\t"+strconv.Itoa(size)+"\tstatic\n", 0600)
-		failures, err := checkStackReports(dir, map[string]int64{"chdu_next": 0})
+		failures, err := checkStackReports(dir, cgen.StackFrames{Costs: map[string]int64{"chdu_next": 0}})
 		if err != nil || (len(failures) == 0) != (size == 16384) {
 			t.Errorf("frame %d: %v, %v", size, failures, err)
 		}

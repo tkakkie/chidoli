@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ fn main() {}
 	dir := t.TempDir()
 	sourcePath, exe := filepath.Join(dir, "map.c"), filepath.Join(dir, "map")
 	testFile(t, sourcePath, c.String(), 0600)
-	args := append(cCompilerFlags(true), "-fsanitize=address", sourcePath, "-o", exe, "-lm")
+	args := append(cCompilerFlags(true, unknownCompiler, runtime.GOARCH), "-fsanitize=address", sourcePath, "-o", exe, "-lm")
 	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
 		t.Fatalf("sanitizer build: %v\n%s", err, out)
 	}

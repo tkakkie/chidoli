@@ -210,7 +210,7 @@ func (g *generator) queueColumnHelper(helper columnHelper) {
 	}
 }
 
-func (g *generator) emitColumnHelpers(costs map[string]int64) {
+func (g *generator) emitColumnHelpers(symbols map[string]bool) {
 	if len(g.pendingColumns) == 0 {
 		return
 	}
@@ -234,7 +234,7 @@ func (g *generator) emitColumnHelpers(costs map[string]int64) {
 		}
 		// Like pools, column helpers use the runtime stack reserve and
 		// pass large values by address. Check their fixed frames too.
-		costs[symbol] = 1024 // At most 4 KiB including call overhead.
+		symbols[symbol] = true
 		g.emitColumnHelper(helper, symbol, table)
 	}
 	g.pendingColumns = g.pendingColumns[:0]

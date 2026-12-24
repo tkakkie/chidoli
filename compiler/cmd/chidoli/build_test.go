@@ -7,9 +7,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
 func TestBuildRejectsFileAliases(t *testing.T) {
@@ -204,21 +207,31 @@ func TestStackReportLimits(t *testing.T) {
 		name, records, wantError string
 	}{
 		{"clang-at-limit", "example.chi:1:chdu_main\t1008\tstatic\n", ""},
-		{"gcc-clone-too-large", "example.chi:1:1:chdu_main\t0\tstatic\nexample.chi:1:1:chdu_main.constprop\t1009\tstatic\n", "exceeds its limit"},
+		{"one-byte-over", "example.chi:1:chdu_main\t1009\tstatic\n", "exceed their limit"},
+		{"copies-at-limit", "x:1:1:chdu_main\t492\tstatic\nx:2:1:chdu_main.constprop.0\t500\tdynamic,bounded\n", ""},
+		{"copies-one-byte-over", "x:1:1:chdu_main\t492\tstatic\nx:2:1:chdu_main.constprop.0\t501\tdynamic,bounded\n", "exceed their limit"},
+		{"copies-overflow", "x:1:1:chdu_main\t492\tstatic\nx:2:1:chdu_main.cold\t9223372036854775807\tstatic\n", "exceed their limit"},
+		{"copy-only", "x:1:1:chdu_main.constprop.0\t16\tstatic\n", "missing C stack usage report"},
 		{"bounded-within-limit", "example.chi:1:1:chdu_main\t1007\tdynamic,bounded\n", ""},
 		{"bounded-at-limit", "example.chi:1:1:chdu_main\t1008\tdynamic,bounded\n", ""},
-		{"bounded-too-large", "example.chi:1:1:chdu_main\t1009\tdynamic,bounded\n", "exceeds its limit"},
+		{"bounded-too-large", "example.chi:1:1:chdu_main\t1009\tdynamic,bounded\n", "exceed their limit"},
 		{"dynamic", "example.chi:1:1:chdu_main\t0\tdynamic\n", "is unbounded"},
 		{"unknown-qualifier", "example.chi:1:1:chdu_main\t0\tunknown\n", "unknown C stack usage qualifier \"unknown\""},
 		{"invalid-size", "example.chi:1:1:chdu_main\t-1\tstatic\n", "invalid C stack frame size"},
 		{"missing", "example.chi:1:chd_start\t0\tstatic\n", "missing C stack usage report"},
+		{"runtime-copy", "x:1:chdu_main\t0\tstatic\nx:2:chd_start.cold.1\t16\tstatic\n", ""},
+		{"unknown-symbol", "x:1:chdu_main\t0\tstatic\nx:2:chd_unknown\t0\tstatic\n", "unknown C stack usage symbol chd_unknown"},
+		{"unknown-copy", "x:1:chdu_main\t0\tstatic\nx:2:chd_unknown.cold.1\t0\tstatic\n", "unknown C stack usage symbol chd_unknown.cold.1"},
+		{"empty-suffix", "x:1:1:chdu_main.\t16\tstatic\n", "unknown C stack usage symbol chdu_main."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if err := os.WriteFile(filepath.Join(dir, "program.su"), []byte(tc.records), 0600); err != nil {
 				t.Fatal(err)
 			}
-			failures, err := checkStackReports(dir, map[string]int64{"chdu_main": 256})
+			failures, err := checkStackReports(dir, cgen.StackFrames{
+				Costs: map[string]int64{"chdu_main": 256}, Runtime: map[string]bool{"chd_start": true},
+			})
 			if err == nil && len(failures) != 0 {
 				err = failures[0].err
 			}
@@ -431,7 +444,11 @@ func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
 }
 
 func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
-	args := cCompilerFlags(sanitize)
+	family, code, err := signals.cCompilerFamily(cc, filepath.Dir(source))
+	if code != 0 || err != nil {
+		return code, err
+	}
+	args := cCompilerFlags(sanitize, family, runtime.GOARCH)
 	inputs, code, err := signals.compileLinkInputs(cc, filepath.Dir(source), stderr, args, links)
 	if code != 0 || err != nil {
 		return code, err

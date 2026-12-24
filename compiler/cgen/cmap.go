@@ -33,7 +33,7 @@ func (g *generator) emitMapType(t check.Type, name string) {
 		fmt.Fprintf(&g.types, "typedef %s %s%s;\n", g.typeNames[base], storage, dims.String())
 		g.assertLayout(storage, elem.Size(), elem.Align())
 	}
-	fmt.Fprintf(&g.types, "CHD_DEFINE_MAP(%s, %s, %s, %s, %s, %s)\n",
+	g.emitRuntimeMacro("CHD_DEFINE_MAP",
 		name, g.typeNames[key], storage, value, hash, equal)
 }
 

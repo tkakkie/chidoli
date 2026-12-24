@@ -20,6 +20,7 @@ import (
 // Rule 12.9. Give the test driver a closed set of inputs, independent
 // of the host SDK. Each invocation appends one byte to calls.
 const fixtureCC = `#!/bin/sh
+if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
 printf x >> calls
 while [ "$1" != -o ]; do shift; done
 if [ "$FAIL" = yes ]; then exit 1; fi
@@ -663,7 +664,7 @@ func TestResultKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", compilerImage, 0700)), "darwin/arm64"}
+	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, testFile(t, "compiler", compilerImage, 0700)), "darwin/arm64", nil}
 	start := processStart
 	key := func(tools buildTools, o options) resultKey {
 		t.Helper()
@@ -854,7 +855,7 @@ func TestResultCompilerReplacement(t *testing.T) {
 	setupResults(t)
 	c := testFile(t, "program.c", "int main(void) {}", 0600)
 	path := testFile(t, "compiler", "old", 0700)
-	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, path), "darwin/arm64"}
+	tools := buildTools{os.Getenv("CC"), openTestCompiler(t, path), "darwin/arm64", nil}
 	if _, ok := tools.buildKey(options{}, c, time.Now()); ok {
 		t.Error("accepted newly installed compiler")
 	}
