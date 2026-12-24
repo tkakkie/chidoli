@@ -25,7 +25,7 @@ fn run_alloc[T](a: mut Arena, v: T) -> T {
 
 fn main() {
     print(run_soa(55))
-    arena a(256) {
+    arena a(40) {
         print(run_alloc(mut a, u8(77)))
     }
 }

@@ -1,0 +1,96 @@
+// rule: 25.1, 20.2
+// expect: run
+// stdout:
+// 16
+// 528
+// 3768
+// 8
+// 3768
+// 8
+// -1
+// 103
+// 9
+// 500
+// 103
+// end
+fn get_or(m: ref Map[Handle[i64], i64], k: Handle[i64], fallback: i64) -> i64 {
+    match get(m, k) {
+        Some(v) {
+            return v
+        }
+        None {
+            return fallback
+        }
+    }
+}
+
+fn option_or(opt: Option[i64], fallback: i64) -> i64 {
+    match opt {
+        Some(v) {
+            return v
+        }
+        None {
+            return fallback
+        }
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        var p1: Pool[i64] = alloc_pool(mut a, 8)
+        var p2: Pool[i64] = alloc_pool(mut a, 8)
+        var m: Map[Handle[i64], i64] = alloc_map(mut a, 16)
+        var h1: [8]Handle[i64] = zeroed()
+        var h2: [8]Handle[i64] = zeroed()
+        for i in 0..8 {
+            h1[i] = insert(mut p1, i)
+            h2[i] = insert(mut p2, i + 100)
+            let old1 = put(mut m, h1[i], 10 + i)
+            let old2 = put(mut m, h2[i], 100 + i)
+            assert(option_or(old1, -1) == -1)
+            assert(option_or(old2, -1) == -1)
+        }
+        print(m.keys.len)
+        var sum1: i64 = 0
+        var sum2: i64 = 0
+        for i in 0..8 {
+            let v1 = get_or(m, h1[i], -1)
+            let v2 = get_or(m, h2[i], -1)
+            assert(v1 == 10 + i)
+            assert(v2 == 100 + i)
+            sum1 += (i + 1) * v1
+            sum2 += (i + 1) * v2
+        }
+        print(sum1)
+        print(sum2)
+        for i in 0..8 {
+            let gone = remove(mut m, h1[i])
+            assert(option_or(gone, -1) == 10 + i)
+        }
+        print(m.keys.len)
+        var sum2_after: i64 = 0
+        var missing1: i64 = 0
+        for i in 0..8 {
+            let v1 = get_or(m, h1[i], -1)
+            let v2 = get_or(m, h2[i], -1)
+            if v1 == -1 {
+                missing1 += 1
+            }
+            assert(v2 == 100 + i)
+            sum2_after += (i + 1) * v2
+        }
+        print(sum2_after)
+        print(missing1)
+        let pool_gone = remove(mut p2, h2[3])
+        assert(option_or(pool_gone, -1) == 103)
+        let h2_new = insert(mut p2, 999)
+        assert(h2_new != h2[3])
+        print(get_or(m, h2_new, -1))
+        print(get_or(m, h2[3], -1))
+        let old_new = put(mut m, h2_new, 500)
+        assert(option_or(old_new, -1) == -1)
+        print(m.keys.len)
+        print(get_or(m, h2_new, -1))
+        print(get_or(m, h2[3], -1))
+    }
+}

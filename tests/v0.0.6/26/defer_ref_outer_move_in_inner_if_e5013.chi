@@ -12,8 +12,6 @@ fn f(b: move Block, c: bool) {
     defer show(b)
     if c {
         drop_block(move b)
-    } else {
-        drop_block(move b)
     }
 }
 

@@ -28,7 +28,7 @@ fn run_all[T](a: mut Arena, v: T) {
 
 fn main() {
     let z: [0]i32 = []
-    arena a(1024) {
+    arena a(100) {
         run_all(mut a, copy(z))
     }
     var cols: soa [4]Box[[0]i32] = zeroed()

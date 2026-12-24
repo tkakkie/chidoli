@@ -2030,7 +2030,7 @@ v0.0.6/24/generic_phantom_union_zeroed_run.chi
 v0.0.6/24/generic_pool_struct_two_pools_run.chi
 v0.0.6/24/generic_self_recursive_swap_run.chi
 v0.0.6/24/generic_soa_inside_generic_run.chi
-v0.0.6/24/generic_zst_containers_run.chi
+v0.0.6/24/generic_zero_length_array_containers_run.chi
 v0.0.6/24/layout_boxed_by_type_arg_r0503.chi
 v0.0.6/24/layout_differs_by_type_arg_run.chi
 v0.0.6/24/layout_union_by_type_arg_r0503.chi
@@ -2061,6 +2061,7 @@ v0.0.6/25/alloc_map_zero_cap_oom_r0503.chi
 v0.0.6/25/map_cached_len_remove_r0201.chi
 v0.0.6/25/map_full_and_empty_run.chi
 v0.0.6/25/map_generic_handle_key_run.chi
+v0.0.6/25/map_handle_keys_two_pools_run.chi
 v0.0.6/25/map_key_limits_run.chi
 v0.0.6/25/map_key_types_run.chi
 v0.0.6/25/map_keys_oob_r0201.chi
