@@ -494,6 +494,34 @@ fn main() {
 `,
 		},
 		{
+			name: "program_slice_i8_as_mut_slice_u8",
+			src: `fn put(a: mut []u8) {
+    a[1] = 99
+}
+
+fn main() {
+    arena a(64) {
+        var x: []i8 = alloc_zeroed(mut a, 2)
+        put(mut x)
+        print(x[0])
+    }
+}
+`,
+		},
+		{
+			name: "program_array_i8_as_mut_slice_u8",
+			src: `fn put(a: mut []u8) {
+    a[1] = 99
+}
+
+fn main() {
+    var x: [2]i8 = [1, 2]
+    put(mut x)
+    print(x[0])
+}
+`,
+		},
+		{
 			name: "program_list_i64_as_mut_list_u8",
 			src: `fn put(a: mut List[u8]) {
     append(mut a, 99)
@@ -548,7 +576,9 @@ fn main() {
 		t.Parallel()
 		mem := &memObj{buf: make([]byte, 32)}
 		arrI64 := NewArrayType(TypeI64, 2)
+		arrI8 := NewArrayType(TypeI8, 2)
 		sliceU8 := NewSliceType(TypeU8)
+		sliceI8 := NewSliceType(TypeI8)
 		sliceI64 := NewSliceType(TypeI64)
 		listU8 := NewListType(TypeU8)
 		listI64 := NewListType(TypeI64)
@@ -558,9 +588,15 @@ fn main() {
 		psU8 := ComputeStructLayout("PSU8", []StructField{{Name: "p", Type: poolU8}})
 		psI64 := ComputeStructLayout("PSI64", []StructField{{Name: "p", Type: poolI64}})
 		plainStruct := ComputeStructLayout("Plain", []StructField{{Name: "x", Type: TypeI64}})
+		sameA := ComputeStructLayout("SameA", []StructField{{Name: "x", Type: TypeI64}, {Name: "y", Type: TypeI64}})
+		sameB := ComputeStructLayout("SameB", []StructField{{Name: "x", Type: TypeI64}, {Name: "y", Type: TypeI64}})
+		soaA := NewSoaSliceType(sameA)
+		soaB := NewSoaSliceType(sameB)
 
 		svI64 := &sliceView{mem: mem, elemType: TypeI64, length: 2}
+		svI8 := &sliceView{mem: mem, elemType: TypeI8, length: 2}
 		svU8 := &sliceView{mem: mem, elemType: TypeU8, length: 2}
+		svSoaA := &soaSliceView{mem: mem, elemType: sameA, length: 2}
 		lhI64 := &listHeader{mem: mem, elemType: TypeI64, length: 2, capacity: 2}
 		lhU8 := &listHeader{mem: mem, elemType: TypeU8, length: 2, capacity: 2}
 		pU8 := &poolObj{mem: mem, elemSize: 1, elemType: TypeU8, length: 1}
@@ -577,7 +613,10 @@ fn main() {
 			isMut    bool
 		}{
 			{"array_i64_as_slice_u8", placeRef{mem: mem, off: 0, typ: arrI64}, sliceU8, true},
+			{"array_i8_as_slice_u8", placeRef{mem: mem, off: 0, typ: arrI8}, sliceU8, true},
 			{"slice_i64_as_slice_u8", placeRef{ref: svI64, typ: sliceI64}, sliceU8, true},
+			{"slice_i8_as_slice_u8", placeRef{ref: svI8, typ: sliceI8}, sliceU8, true},
+			{"soa_slice_same_layout_mismatch", placeRef{ref: svSoaA, typ: soaA}, soaB, true},
 			{"list_i64_as_slice_u8", placeRef{ref: lhI64, typ: listI64}, sliceU8, true},
 			{"pool_rows_i64_as_slice_u8", placeRef{ref: pI64, typ: rowsI64}, sliceU8, true},
 			{"pool_u8_as_slice_u8", placeRef{ref: pU8, typ: poolU8}, sliceU8, false},
@@ -1012,6 +1051,157 @@ fn main() {
 `,
 			wantMsg: "pool element type mismatch",
 		},
+		// Same-size slice (5.8, 6.20): []u8 place against []i8 value.
+		{
+			name: "var_slice_u8_from_i8",
+			src: `fn main() {
+    arena a(64) {
+        var xs: []i8 = alloc_zeroed(mut a, 2)
+        var ys: []u8 = xs
+    }
+}
+`,
+			wantMsg: "slice element type mismatch",
+		},
+		{
+			name: "param_slice_u8_from_i8",
+			src: `fn take(ys: ref []u8) {
+}
+
+fn main() {
+    arena a(64) {
+        var xs: []i8 = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+			wantMsg: "cannot borrow type kind",
+		},
+		{
+			name: "param_slice_val_u8_from_i8",
+			src: `fn take(ys: []u8) {
+}
+
+fn main() {
+    arena a(64) {
+        var xs: []i8 = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+			wantMsg: "slice element type mismatch",
+		},
+		{
+			name: "result_slice_u8_from_i8",
+			src: `fn bad(a: mut Arena) -> []u8 {
+    var xs: []i8 = alloc_zeroed(mut a, 2)
+    return xs
+}
+
+fn main() {
+    arena a(64) {
+        bad(mut a)
+    }
+}
+`,
+			wantMsg: "slice element type mismatch",
+		},
+		// Same-layout column slices (5.8, 21.1): two structs with equal layout
+		// and different names.
+		{
+			name: "var_soa_slice_same_layout_mismatch",
+			src: `struct PairA {
+    x: i64
+    y: i64
+}
+
+struct PairB {
+    x: i64
+    y: i64
+}
+
+fn main() {
+    arena a(64) {
+        var xs: soa []PairA = alloc_zeroed(mut a, 2)
+        var ys: soa []PairB = xs
+    }
+}
+`,
+			wantMsg: "column slice element type mismatch",
+		},
+		{
+			name: "param_soa_slice_same_layout_mismatch",
+			src: `struct PairA {
+    x: i64
+    y: i64
+}
+
+struct PairB {
+    x: i64
+    y: i64
+}
+
+fn take(ys: ref soa []PairB) {
+}
+
+fn main() {
+    arena a(64) {
+        var xs: soa []PairA = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+			wantMsg: "cannot borrow type kind",
+		},
+		{
+			name: "param_soa_slice_val_same_layout_mismatch",
+			src: `struct PairA {
+    x: i64
+    y: i64
+}
+
+struct PairB {
+    x: i64
+    y: i64
+}
+
+fn take(ys: soa []PairB) {
+}
+
+fn main() {
+    arena a(64) {
+        var xs: soa []PairA = alloc_zeroed(mut a, 2)
+        take(xs)
+    }
+}
+`,
+			wantMsg: "column slice element type mismatch",
+		},
+		{
+			name: "result_soa_slice_same_layout_mismatch",
+			src: `struct PairA {
+    x: i64
+    y: i64
+}
+
+struct PairB {
+    x: i64
+    y: i64
+}
+
+fn bad(a: mut Arena) -> soa []PairB {
+    var xs: soa []PairA = alloc_zeroed(mut a, 2)
+    return xs
+}
+
+fn main() {
+    arena a(64) {
+        bad(mut a)
+    }
+}
+`,
+			wantMsg: "column slice element type mismatch",
+		},
 	}
 
 	for _, tc := range rejected {
@@ -1031,6 +1221,15 @@ fn main() {
 		sv := &sliceView{mem: &memObj{buf: make([]byte, 4)}, elemType: TypeU8, length: 4}
 		expectInternal(t, "global_slice_mismatch", "slice element type mismatch", func() {
 			ev.setGlobal(0, NewSliceType(TypeI64), Value{ref: sv})
+		})
+	})
+
+	t.Run("global_slice_u8_from_i8", func(t *testing.T) {
+		t.Parallel()
+		ev := newConstEvaluator(1)
+		sv := &sliceView{mem: &memObj{buf: make([]byte, 4)}, elemType: TypeI8, length: 4}
+		expectInternal(t, "global_slice_u8_from_i8", "slice element type mismatch", func() {
+			ev.setGlobal(0, NewSliceType(TypeU8), Value{ref: sv})
 		})
 	})
 }
@@ -1199,6 +1398,62 @@ fn take(xs: ref soa []Wide) {
 fn main() {
     arena a(64) {
         take(make_small(mut a))
+    }
+}
+`,
+			wantMsg: "column slice element type mismatch",
+		},
+		{
+			name: "temp_array_i8_as_ref_slice_u8",
+			src: `fn small() -> [1]i8 {
+    return [7]
+}
+
+fn take(xs: ref []u8) {
+}
+
+fn main() {
+    take(small())
+}
+`,
+			wantMsg: "cannot borrow temporary as slice",
+		},
+		{
+			name: "temp_slice_i8_to_is_utf8",
+			src: `fn make_slice(a: mut Arena) -> []i8 {
+    return alloc_filled(mut a, 1, 65)
+}
+
+fn main() {
+    arena a(64) {
+        is_utf8(make_slice(mut a))
+    }
+}
+`,
+			wantMsg: "slice element type mismatch",
+		},
+		{
+			name: "temp_soa_slice_same_layout_mismatch",
+			src: `struct PairA {
+    x: i64
+    y: i64
+}
+
+struct PairB {
+    x: i64
+    y: i64
+}
+
+fn make_a(a: mut Arena) -> soa []PairA {
+    return alloc_zeroed(mut a, 2)
+}
+
+fn take(xs: ref soa []PairB) {
+}
+
+fn main() {
+    arena a(64) {
+        take(make_a(mut a))
     }
 }
 `,

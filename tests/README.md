@@ -142,6 +142,10 @@ required cases (`len(checksStops)`), whatever `CHIDOLI_RANDOM_COUNT` says.
 context, and, with the interpreter alone, checks that every program stops as
 its model says, in its last probe.
 
+`TestRandomLayout` runs `chidoli check --layout` on the programs with random
+structs and compares its lines (12.11) with the generator's own types; it
+follows the same three variables and is left out with `-short`.
+
 Every fourth index (and any single index given with `CHIDOLI_RANDOM_ONLY`) also
 gets a two-module program of `random_modules_test.go` (subtest `mod_<index>`).
 Each program has `main.chi` and one imported module, with `pub` and private

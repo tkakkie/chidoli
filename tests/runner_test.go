@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -80,29 +83,62 @@ func TestHelperProcess(t *testing.T) {
 		}
 		os.Exit(code)
 	case "fake-cc":
-		hasASan, hasC11, hasStackUsage := false, false, false
-		var outPath, cPath string
-		for i := 1; i < len(args); i++ {
-			switch args[i] {
-			case "-fsanitize=address":
-				hasASan = true
-			case "-std=c11":
-				hasC11 = true
-			case "-fstack-usage": // 14.7, 14.9
-				hasStackUsage = true
-			case "-o":
-				if i+1 < len(args) {
-					outPath = args[i+1]
-					i++
+		kindEnv := os.Getenv("CHIDOLI_FAKE_CC_KIND")
+		if len(args) == 2 && args[1] == "--version" {
+			if logPath := os.Getenv("CHIDOLI_FAKE_CC_VERSION_LOG"); logPath != "" {
+				f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "open version log: %v\n", err)
+					os.Exit(2)
 				}
+				fmt.Fprintln(f, "version")
+				f.Close()
+			}
+			switch kindEnv {
+			case "", "clang":
+				fmt.Fprint(os.Stdout, "Apple clang version 16.0.0 (clang-1600.0.26.6)\nTarget: arm64-apple-darwin24.3.0\n")
+				os.Exit(0)
+			case "gcc":
+				fmt.Fprint(os.Stdout, "cc (Debian 12.2.0-14) 12.2.0\nCopyright (C) 2022 Free Software Foundation, Inc.\n")
+				os.Exit(0)
+			case "unknown":
+				fmt.Fprint(os.Stdout, "mystery-cc version 1.0\n")
+				os.Exit(0)
+			case "fail":
+				fmt.Fprint(os.Stderr, "fake-cc: --version failed\n")
+				os.Exit(1)
 			default:
-				if strings.HasSuffix(args[i], ".c") {
-					cPath = args[i]
-				}
+				fmt.Fprintf(os.Stderr, "unexpected CHIDOLI_FAKE_CC_KIND=%q\n", kindEnv)
+				os.Exit(2)
 			}
 		}
-		if !hasASan || !hasC11 || !hasStackUsage || outPath == "" || cPath == "" {
-			fmt.Fprintf(os.Stderr, "unexpected cc args: %v\n", args)
+		var claimed ccKind
+		switch kindEnv {
+		case "", "clang":
+			claimed = ccClang
+		case "gcc":
+			claimed = ccGCC
+		default:
+			fmt.Fprintf(os.Stderr, "fake-cc refused build for kind %q\n", kindEnv)
+			os.Exit(2)
+		}
+		wantFlags, err := asanCCFlags(claimed, runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "asanCCFlags: %v\n", err)
+			os.Exit(2)
+		}
+		var outPath, cPath string
+		for i := 1; i < len(args); i++ {
+			if args[i] == "-o" && i+1 < len(args) {
+				outPath = args[i+1]
+				i++
+			} else if strings.HasSuffix(args[i], ".c") {
+				cPath = args[i]
+			}
+		}
+		wantArgs := append(wantFlags, cPath, "-o", outPath, "-pthread", "-lm")
+		if outPath == "" || cPath == "" || !reflect.DeepEqual(args[1:], wantArgs) {
+			fmt.Fprintf(os.Stderr, "unexpected cc args for %s: got %v, want %v\n", claimed, args[1:], wantArgs)
 			os.Exit(2)
 		}
 		if _, err := os.Stat(cPath); err != nil {
@@ -1198,4 +1234,356 @@ func TestRunnerCacheHome(t *testing.T) {
 	hdr, _ := parseTestHeader(src)
 	r := testRunner{kind: implCompiler, bin: makeFakeBin(t), env: append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_EXPECT_CACHE="+cacheHome)}
 	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/07/sample.chi", src, hdr), "")
+}
+
+// TestASanCCFlags checks rule 14.9 (and 14.7, 11.8) C compiler flags for the
+// AddressSanitizer build across target OS, architecture and compiler kind.
+func TestASanCCFlags(t *testing.T) {
+	t.Parallel()
+	base := []string{
+		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage",
+		"-fsanitize=address",
+	}
+	join := func(extra ...string) []string {
+		out := append([]string{}, base...)
+		return append(out, extra...)
+	}
+
+	cases := []struct {
+		name    string
+		kind    ccKind
+		goos    string
+		goarch  string
+		want    []string
+		wantErr bool
+	}{
+		{
+			name:   "darwin_arm64_clang",
+			kind:   ccClang,
+			goos:   "darwin",
+			goarch: "arm64",
+			want:   join("-mno-outline", "-mllvm", "-inline-threshold=25"),
+		},
+		{
+			name:   "darwin_arm64_gcc",
+			kind:   ccGCC,
+			goos:   "darwin",
+			goarch: "arm64",
+			want:   join("-fno-partial-inlining", "-fno-ipa-icf"),
+		},
+		{
+			name:   "darwin_amd64_clang",
+			kind:   ccClang,
+			goos:   "darwin",
+			goarch: "amd64",
+			want:   join("-mno-red-zone", "-mllvm", "-inline-threshold=25"),
+		},
+		{
+			name:   "linux_amd64_clang",
+			kind:   ccClang,
+			goos:   "linux",
+			goarch: "amd64",
+			want:   join("-mno-red-zone", "-fstack-clash-protection", "-mllvm", "-inline-threshold=25"),
+		},
+		{
+			name:   "linux_amd64_gcc",
+			kind:   ccGCC,
+			goos:   "linux",
+			goarch: "amd64",
+			want:   join("-mno-red-zone", "-fstack-clash-protection", "-fno-partial-inlining", "-fno-ipa-icf"),
+		},
+		{
+			name:   "linux_arm64_clang",
+			kind:   ccClang,
+			goos:   "linux",
+			goarch: "arm64",
+			want:   join("-fstack-clash-protection", "-mno-outline", "-mllvm", "-inline-threshold=25"),
+		},
+		{
+			name:   "linux_arm64_gcc",
+			kind:   ccGCC,
+			goos:   "linux",
+			goarch: "arm64",
+			want:   join("-fstack-clash-protection", "-fno-partial-inlining", "-fno-ipa-icf"),
+		},
+		{
+			name:    "unknown_darwin_arm64",
+			kind:    ccUnknown,
+			goos:    "darwin",
+			goarch:  "arm64",
+			wantErr: true,
+		},
+		{
+			name:    "unknown_linux_amd64",
+			kind:    ccUnknown,
+			goos:    "linux",
+			goarch:  "amd64",
+			wantErr: true,
+		},
+		{
+			name:    "unknown_linux_arm64",
+			kind:    ccUnknown,
+			goos:    "linux",
+			goarch:  "arm64",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := asanCCFlags(tc.kind, tc.goos, tc.goarch)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("asanCCFlags(%v, %s, %s) (rule 14.9) = %v, want error", tc.kind, tc.goos, tc.goarch, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("asanCCFlags(%v, %s, %s) (rule 14.9) unexpected error: %v", tc.kind, tc.goos, tc.goarch, err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("asanCCFlags(%v, %s, %s) (rule 14.9):\n got: %v\nwant: %v", tc.kind, tc.goos, tc.goarch, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestASanCCKindDetection(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		out  string
+		want ccKind
+	}{
+		{
+			name: "apple_clang_cc_or_gcc",
+			out: "Apple clang version 16.0.0 (clang-1600.0.26.6)\n" +
+				"Target: arm64-apple-darwin24.3.0\n" +
+				"Thread model: posix\n" +
+				"InstalledDir: /Library/Developer/CommandLineTools/usr/bin\n",
+			want: ccClang,
+		},
+		{
+			name: "ubuntu_clang",
+			out: "Ubuntu clang version 18.1.3 (1ubuntu1)\n" +
+				"Target: x86_64-pc-linux-gnu\n",
+			want: ccClang,
+		},
+		{
+			name: "plain_clang",
+			out:  "clang version 19.1.7\n",
+			want: ccClang,
+		},
+		{
+			name: "linux_gcc",
+			out: "gcc (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0\n" +
+				"Copyright (C) 2023 Free Software Foundation, Inc.\n" +
+				"This is free software; see the source for copying conditions.\n",
+			want: ccGCC,
+		},
+		{
+			name: "debian_cc_gcc",
+			out: "cc (Debian 12.2.0-14) 12.2.0\n" +
+				"Copyright (C) 2022 Free Software Foundation, Inc.\n" +
+				"This is free software; see the source for copying conditions.\n",
+			want: ccGCC,
+		},
+		{
+			name: "homebrew_gcc",
+			out: "gcc-14 (Homebrew GCC 14.2.0_1) 14.2.0\n" +
+				"Copyright (C) 2024 Free Software Foundation, Inc.\n",
+			want: ccGCC,
+		},
+		{
+			name: "wrapper_banner_clang",
+			out: "[wrapper] using toolchain /usr/bin/clang\n" +
+				"Debian clang version 16.0.6 (15~deb12u1)\n" +
+				"Target: aarch64-unknown-linux-gnu\n",
+			want: ccClang,
+		},
+		{
+			name: "wrapper_banner_debian_cc_gcc",
+			out: "wrapper: caching enabled\n" +
+				"cc (Debian 12.2.0-14) 12.2.0\n" +
+				"Copyright (C) 2022 Free Software Foundation, Inc.\n",
+			want: ccGCC,
+		},
+		{
+			name: "wrapper_banner_gcc_pointing_to_apple_clang",
+			out: "wrapper: invoked as gcc\n" +
+				"Apple clang version 16.0.0 (clang-1600.0.26.6)\n",
+			want: ccClang,
+		},
+		{
+			name: "unknown_compiler",
+			out:  "tcc version 0.9.27 (x86_64 Linux)\n",
+			want: ccUnknown,
+		},
+		{
+			name: "empty_output",
+			out:  "",
+			want: ccUnknown,
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := parseCCKind(tc.out); got != tc.want {
+				t.Fatalf("parseCCKind(%q) = %v, want %v", tc.out, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestASanFakeCCAndCaching(t *testing.T) {
+	t.Parallel()
+	bin := makeFakeBin(t)
+	runSrc := []byte("// rule: 7.6\n// expect: run\nfn main() {}\n")
+	runHdr, _ := parseTestHeader(runSrc)
+
+	t.Run("clang_kind_passes", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=clang")
+		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "")
+	})
+
+	t.Run("gcc_kind_passes", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=gcc")
+		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "")
+	})
+
+	t.Run("unknown_kind_fails", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=unknown")
+		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "unknown C compiler")
+	})
+
+	t.Run("version_command_failure_fails", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=fail")
+		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
+	})
+
+	t.Run("failure_is_not_kept", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		for _, step := range []struct{ kind, want string }{{"fail", "cc-version exited with 1"}, {"gcc", ""}} {
+			env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND="+step.kind)
+			r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
+			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), step.want)
+		}
+	})
+
+	t.Run("fake_cc_refuses_missing_or_wrong_flags", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		dir := t.TempDir()
+		cFile := filepath.Join(dir, "sample.c")
+		if err := os.WriteFile(cFile, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		outFile := filepath.Join(dir, "sample.asan")
+
+		clangFlags, err := asanCCFlags(ccClang, runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gccFlags, err := asanCCFlags(ccGCC, runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// The full list of 14.9, but for the flags of one kind of compiler.
+		var commonFlags []string
+		for _, flag := range gccFlags {
+			if flag != "-fno-partial-inlining" && flag != "-fno-ipa-icf" {
+				commonFlags = append(commonFlags, flag)
+			}
+		}
+		badInvocations := []struct {
+			name string
+			kind string
+			args []string
+		}{
+			{
+				name: "clang_missing_compiler_flags",
+				kind: "clang",
+				args: append(append([]string{}, commonFlags...), cFile, "-o", outFile, "-pthread", "-lm"),
+			},
+			{
+				name: "clang_given_gcc_flags",
+				kind: "clang",
+				args: append(append([]string{}, gccFlags...), cFile, "-o", outFile, "-pthread", "-lm"),
+			},
+			{
+				name: "gcc_missing_compiler_flags",
+				kind: "gcc",
+				args: append(append([]string{}, commonFlags...), cFile, "-o", outFile, "-pthread", "-lm"),
+			},
+			{
+				name: "gcc_given_clang_flags",
+				kind: "gcc",
+				args: append(append([]string{}, clangFlags...), cFile, "-o", outFile, "-pthread", "-lm"),
+			},
+		}
+
+		for _, tc := range badInvocations {
+			cmd := exec.Command(cc, tc.args...)
+			cmd.Env = append(os.Environ(), "CHIDOLI_FAKE_HELPER=1", "CHIDOLI_FAKE_CC_KIND="+tc.kind)
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "unexpected cc args for "+tc.kind) {
+				t.Fatalf("%s: fake-cc did not refuse args %v: %v (output: %s)", tc.name, tc.args, err, out)
+			}
+		}
+	})
+
+	t.Run("version_asked_at_most_once_per_path_in_parallel", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		logPath := filepath.Join(t.TempDir(), "version.log")
+		env := append(fakeEnv("0", "", "0", "", ""),
+			"CHIDOLI_FAKE_CC_KIND=gcc",
+			"CHIDOLI_FAKE_CC_VERSION_LOG="+logPath,
+		)
+		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
+
+		const workers = 6
+		var wg sync.WaitGroup
+		errs := make([]error, workers)
+		for i := range workers {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				errs[idx] = r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr)
+			}(i)
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("worker %d failed: %v", i, err)
+			}
+		}
+		raw, err := os.ReadFile(logPath)
+		if err != nil {
+			t.Fatalf("reading version log: %v", err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		if len(lines) != 1 {
+			t.Fatalf("--version called %d times for %s, want 1 (log: %q)", len(lines), cc, string(raw))
+		}
+	})
 }
