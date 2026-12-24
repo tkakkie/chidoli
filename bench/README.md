@@ -109,7 +109,7 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program | 100 ms |
-| 3 | Full `chidoli build` (including C compilation) of Appendices A to D (C with `--link`), E (v0.0.5), 1,000 lines, and 10,000 lines | A to D recorded only; 300 ms; 500 ms; 5 s |
+| 3 | Full `chidoli build` (including C compilation) of Appendices A to D (C with `--link`), E (v0.0.5), 1,000, 5,000 and 10,000 lines, and LongFunction 300 and 3,000 | E 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
 | 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes, across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, and 300 / 3,000-line long functions | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |

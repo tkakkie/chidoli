@@ -58,11 +58,12 @@ func buildWorkloads() []*workload {
 		// The 300 ms sample target (D26, 3) moves with each version.
 		timed(mk("Appendix E", "appe.chi", "", true, gen.AppendixE()), "3: Build Appendix E", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
-		mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)),
+		timed(mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)), "3: Build 5,000 lines", 0),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
+		// No timed build: docs/design/compile-time.md limits builds to 10,000 lines.
 		mk("Program 50,000", "p50k.chi", "prog", true, gen.Program(50000)),
-		mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)),
-		mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)),
+		timed(mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)), "3: Build LongFunction 300", 0),
+		timed(mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)), "3: Build LongFunction 3,000", 0),
 	}
 }
 
