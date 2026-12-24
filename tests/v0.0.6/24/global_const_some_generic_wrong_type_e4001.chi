@@ -1,0 +1,9 @@
+// rule: 24.5, 6.1, 6.2, 5.14, 6.4, 5.16
+// expect: compile-error E4001 line 7 column 28
+struct Box[T] {
+    v: T
+}
+
+let a = Some(Box{v: true + 1})
+
+fn main() {}

@@ -557,6 +557,7 @@ var helpNotDueEntries = map[string]bool{
 	// E4001: no row in 13.5, 21.7, 23.13 or 24.10
 	"v0.0.6/23/same_struct_name_mismatch_e4001/main.chi":                      true,
 	"v0.0.6/24/generic_struct_lit_other_module_wrong_expected_e4001/main.chi": true,
+	"v0.0.6/24/global_const_some_generic_wrong_type_e4001.chi":                true,
 	"v0.0.6/24/limit_call_tokens_phase5_e9001_e4001.chi:290:18":               true,
 	// E2001: no row in 13.5, 24.10 or 25.7
 	"v0.0.6/24/struct_empty_type_params_e2001.chi": true,

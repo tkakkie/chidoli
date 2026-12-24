@@ -2009,6 +2009,7 @@ v0.0.6/23/names_no_module_run/main.chi
 v0.0.6/23/order_chain_diamond_twice_run/main.chi
 v0.0.6/23/pair_const_copy_and_index_run/main.chi
 v0.0.6/23/pair_mut_arg_run/main.chi
+v0.0.6/23/pub_const_generic_run/main.chi
 v0.0.6/23/pub_private_inside_body_run/main.chi
 v0.0.6/23/same_names_modules_run/main.chi
 v0.0.6/23/stop_after_call_returned_r0102/main.chi
@@ -2031,6 +2032,13 @@ v0.0.6/24/generic_pool_struct_two_pools_run.chi
 v0.0.6/24/generic_self_recursive_swap_run.chi
 v0.0.6/24/generic_soa_inside_generic_run.chi
 v0.0.6/24/generic_zero_length_array_containers_run.chi
+v0.0.6/24/global_const_array_generic_run.chi
+v0.0.6/24/global_const_array_some_generic_run.chi
+v0.0.6/24/global_const_forward_generic_run.chi
+v0.0.6/24/global_const_generic_other_types_run.chi
+v0.0.6/24/global_const_generic_union_run.chi
+v0.0.6/24/global_const_some_array_generic_run.chi
+v0.0.6/24/global_const_some_generic_run.chi
 v0.0.6/24/layout_boxed_by_type_arg_r0503.chi
 v0.0.6/24/layout_differs_by_type_arg_run.chi
 v0.0.6/24/layout_union_by_type_arg_r0503.chi
