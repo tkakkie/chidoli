@@ -1,0 +1,12 @@
+// rule: 23.5, 23.9, 24.2
+// expect: run
+// stdout:
+// 55
+// end
+import mk
+import rd
+
+fn main() {
+    let b = mk.make_box(55)
+    print(rd.read_box(b))
+}
