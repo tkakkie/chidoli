@@ -14,9 +14,9 @@ keep the order of the additions, and a loop that leaves early they often leave
 as it is. The trial: C written by hand as Chidoli would emit it, compiled with
 `-O2` and without options for a certain processor, 4,096 elements. The loops
 with lanes take eight numbers at once, with one bounds check for each load; the
-others have no bounds check, since Chidoli leaves it out there. The search finds nothing, so it
-reads every element. Median of 201 measurements, range over three runs on the
-reference machine (AArch64) and one run on x86-64:
+others have no bounds check, since Chidoli leaves it out there. The search finds
+nothing, so it reads every element. Median of 201 measurements, range over three
+runs on the reference machine (AArch64) and one run on x86-64:
 
 | Loop | Clang, one by one | Clang, lanes | GCC on x86-64, one by one | GCC on x86-64, lanes |
 | --- | ---: | ---: | ---: | ---: |
@@ -26,8 +26,8 @@ reference machine (AArch64) and one run on x86-64:
 | Position plus speed | 210 ns | 220 ns | 836 ns | 311 ns |
 
 In this trial lanes made the sum, the search and the count faster with both
-compilers, and the last loop only with GCC, 2.7 times. This is one trial, not a benchmark; the sample of
-v0.0.7 measures the feature.
+compilers, and the last loop only with GCC, 2.7 times. This is one trial, not a
+benchmark; the sample of v0.0.7 measures the feature.
 
 ## The main forms in one program
 
@@ -145,7 +145,9 @@ no key of a map, and are never passed to C.
 - **Both operands have the same lanes type.** A single number is spread with
   `filled` first. As today, `filled` needs a place that says the type, such as
   `let step: f32x8 = filled(dt)` or the last argument in
-  `store8(mut xs, i, filled(0.0))`; an operator does not.
+  `store8(mut xs, i, filled(0.0))`. An operator does not take the type from its
+  other operand, but it passes on the type that the whole expression needs, so
+  `v += filled(1.0)` works and `v < filled(1.0)` does not.
 - `+=`, `-=`, `*=` and `/=` take lanes of the same type on their right side,
   and no single number.
 - There is no literal, and none of the operators mixes `f32x4` with `f32x8`.
@@ -198,9 +200,9 @@ fn update(ps: mut soa []Dot, mid: Vec2) -> i64 {
   `copy_string`.
 - **It is checked when the program is compiled**, through all calls and
   modules. The functions that are called need no mark; one that has it is
-  checked by itself. An error stands at the
-  call in the marked function and names the way to the allocation:
-  `update` calls `spawn`, which calls `alloc_list`.
+  checked by itself. An error stands at the call in the marked function and
+  names the way to the allocation: `update` calls `spawn`, which calls
+  `alloc_list`.
 - Working in memory that is there already is allowed: `append`, `insert`,
   `put`, `remove`, `set` and `clear`, which never grow anything.
 - **An external function** may be called only if its declaration has `@noalloc`

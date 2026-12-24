@@ -19,18 +19,22 @@ the rules behind the forms reach, so that the specification can be written.
   lanes. A mask has the size of the lanes it comes from. All are aligned to 4
   bytes, as `f32`, so a load works at every index and an arena needs no other
   rule. The [trial](syntax-v0.0.7.md#what-lanes-bring) used this alignment.
-- **Bounds.** `load8(xs, i)` stops as `xs[i]` does (R0201) unless `i >= 0` and
-  `i + 8 <= xs.len`, compared without overflow. Its `i` has any integer type
-  and `i64` as the default, as in `xs[i]`; so have `v[k]` and `m[k]`, which
-  follow the rules for an index of an array with 4 or 8 elements (6.12 of
-  v0.0.6): an index that is outside stops the program, also a constant one.
+- **Bounds.** A load or a store of `n` lanes at `i` stops as `xs[i]` does
+  (R0201) unless `i >= 0` and `i + n <= xs.len`, compared without overflow. In
+  all four built-ins `i` has any integer type and `i64` as the default, as in
+  `xs[i]`. So have `v[k]` and `m[k]`, which follow the rules for an index of an
+  array with 4 or 8 elements (6.12 of v0.0.6): an index that is outside stops
+  the program, also a constant one.
 - A lane is a value and no place, of a mask too: it is never assigned or passed
   as `mut`.
 - **Types always match in full.** Operators, `select` and the built-ins never
   take `f32x4` beside `f32x8`, or a mask with another number of lanes.
-- **`select` is chosen by its first argument.** That argument is typed first, as
-  today, with `bool` as the default for one that has no type of its own, such as
-  `zeroed()`. If it is a mask, the call works lane by lane, on lanes or masks.
+- **`select` is chosen by its first argument.** As today, `bool` is
+  the type that it is expected to have, also inside a `select` in that place, so
+  `select(zeroed(), 1, 2)` and `select(select(true, zeroed(), false), 1, 2)`
+  stay valid. New is only that an argument whose own type is a mask is accepted.
+  A mask that would need the type from its place, such as `zeroed()`, is bound
+  with `let` first. With a mask the call works lane by lane, on lanes or masks.
   If it is a `bool`, `a` and `b` have any value type as before, lanes and masks
   included, so generic functions keep their meaning. A type is never inferred
   backwards from `a` or `b`.
@@ -38,8 +42,8 @@ the rules behind the forms reach, so that the specification can be written.
   for arguments, so an array, a list or `p.rows` of a `Pool[f32]` may be given.
 - Lanes and masks are not compared as a whole, not printed, no key of a map, no
   operand of `%`, `and`, `or` or `not`, and not passed to C, also not inside a
-  struct or an array. `^` is not needed:
-  `!=` compares two lanes, and masks have `&`, `|` and `~`.
+  struct or an array. `^` is not needed: `!=` compares two lanes, and masks have
+  `&`, `|` and `~`.
 - A type parameter `T` can be a lanes type, as any value type. The body does
   not know that, so it does not add or load a `T`. With values of the type
   `f32x8` itself a generic function computes like any other.
@@ -99,8 +103,8 @@ needed, its form is proposed then.
   silently would break the rule that only marked code wraps. No sample needs
   them yet.
 - **An alignment chosen by the program.** D30 and D31 ask about it again with
-  SIMD. The gains of the [trial](syntax-v0.0.7.md#what-lanes-bring) came without one. Asked again when a C library needs
-  one or a measurement shows a gain.
+  SIMD. The gains of the [trial](syntax-v0.0.7.md#what-lanes-bring) came without
+  one. Asked again when a C library needs one or a measurement shows a gain.
 - **Loads with a mask, gathering from scattered indices, and swapping lanes.**
   A tail is a loop over single elements.
 - **A function in which a remaining check is an error**, which
