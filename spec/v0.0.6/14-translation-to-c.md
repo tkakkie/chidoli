@@ -201,9 +201,10 @@ function that calls no other may use up to 128 bytes below the stack
 pointer, which fits in the 8 MiB of 14.7. On macOS, `-Wl,-stack_size,0x14800000`
 is added for the linker, except with AddressSanitizer.
 On Linux,
-`-fstack-clash-protection` is added. The C compiler of macOS ignores it.
+`-fstack-clash-protection` is added.
 
 GCC also gets `-fno-partial-inlining` and `-fno-ipa-icf`, and Clang for AArch64 `-mno-outline` (11.8).
+Clang also gets `-mllvm -inline-threshold=25` (less inlining, faster builds) for the generated C, not for the files of `--link`.
 
 No fast-math flags are ever used.
 
@@ -252,8 +253,7 @@ arenas (11.6), and `chd_top`, the first free byte of the region.
 Arenas close in the reverse of the order they open in, so the open ones never overlap.
 Rounding `chd_top` loses at most 7 bytes for each open arena. Each costs at
 least 24 bytes of the stack budget (11.3), so at most 2,796,202 are open and they
-lose less than 24 MiB: the region is always large enough. The examples of 7.9, 10.5
-and 11.6 (accepted and stopping) apply to this translation.
+lose less than 24 MiB: the region is always large enough.
 
 **14.14** Parameters with a mode. The parameter struct of 14.7 holds:
 
