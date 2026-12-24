@@ -125,7 +125,8 @@ depend on the machine and are outside the agreement of 12.5.
 1. The reports of a Chidoli function `f` are those with its name in C, and those with this name followed by a `.` and more, which are copies and pieces that the C compiler makes. `f` **passes**
    if there is a report with its name, each of its reports is `static` or `dynamic,bounded` (a maximum), and the sum of their sizes, each with 16 bytes added, is at most 4 × `cost(f)`. The 16 bytes cover
    what a call uses outside the reported frame, such as the return address on x86-64, with 16-byte alignment.
-2. Every other report is one of the runtime, of the functions of 19.2 or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
+2. Every other report is one of the runtime, of the functions of 19.2, of the functions that the compiler makes for whole elements of columns (21.8) or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
+   Each report of a function for columns is `static` or `dynamic,bounded`, and its size with 16 bytes added is at most 4 KiB; if not, the build fails.
 3. The C is compiled at most three times, with the same flags. If a Chidoli function does not pass the first time, all of them are marked `__attribute__((noinline))`. If one does not pass then, each one that did
    not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC). If one still does not pass, the build fails. The other functions keep their marks throughout, and
    `--emit-c` writes the C of the first time. This check covers only what this build makes, not what someone else compiles from that file.
@@ -134,6 +135,6 @@ A build that fails here exits with code 3, an internal error. That is a compiler
 
 So the budget is always reached before the real stack ends. At each moment, every frame of a report of 1 belongs to a call that has not returned and whose cost is in `used`: a call that is inlined has no
 frame of its own, and what it needs is in the reported frame around it. The frames of one call, several if the C compiler has taken pieces out of the function, are together at most the sum in 1, since a frame that comes again belongs to another call.
-So all these frames together take at most four times `used`, and that is at most four times the budget, 256 MiB. The runtime, the C library and external functions have the 8 MiB of 14.7 beside it. A function that is merged with
+So all these frames together take at most four times `used`, and that is at most four times the budget, 256 MiB. The runtime, the functions for columns, the C library and external functions have the 8 MiB of 14.7 beside it. A function for columns calls no Chidoli function and no other one for columns, so only one of them runs at a time. A function that is merged with
 an equal one would be measured with the wrong cost; the flags of 14.9 prevent that, and it would have no report of its own.
 Two more of these flags keep the C compiler from making other functions: `-fno-partial-inlining` for GCC, and `-mno-outline` for Clang, which for AArch64 would move equal pieces of several functions into functions with names of its own.
