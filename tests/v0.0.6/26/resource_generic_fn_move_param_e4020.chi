@@ -1,0 +1,7 @@
+// rule: 26.1
+// expect: compile-error E4020 line 5 column 38
+resource File
+
+fn drop_with[T](x: ref T, file: move File) {}
+
+fn main() {}

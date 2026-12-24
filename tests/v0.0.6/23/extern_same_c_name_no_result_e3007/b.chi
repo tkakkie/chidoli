@@ -1,0 +1,3 @@
+let keep: i32 = 1
+
+extern "abs" fn second(x: i32)

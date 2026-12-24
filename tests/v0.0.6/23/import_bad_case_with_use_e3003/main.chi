@@ -1,0 +1,8 @@
+// rule: 23.4, 23.11, 3.23, 4.1
+// expect: compile-error E3003 line 3 column 8
+import Score
+
+fn main() {
+    let n: i32 = Score.total(1)
+    print(n)
+}

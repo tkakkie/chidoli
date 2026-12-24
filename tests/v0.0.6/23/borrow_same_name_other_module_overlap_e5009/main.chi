@@ -1,0 +1,13 @@
+// rule: 23.4, 8.7
+// expect: compile-error E5009 line 11 column 10
+import score
+
+fn bump(x: mut i64, delta: i64) {
+    x += delta
+}
+
+fn main() {
+    var limit: i64 = 10
+    bump(mut limit, limit + score.limit)
+    print(limit)
+}

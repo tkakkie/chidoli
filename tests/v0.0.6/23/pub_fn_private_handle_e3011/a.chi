@@ -1,0 +1,5 @@
+struct Cursor {
+    at: i64
+}
+
+pub fn look(h: Handle[Cursor]) {}

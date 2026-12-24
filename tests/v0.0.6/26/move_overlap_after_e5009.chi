@@ -1,0 +1,16 @@
+// rule: 26.4, 8.7, 13.3
+// expect: compile-error E5009 line 13 column 12
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn rename(a: move File, b: ref File) {
+    close_file(move a)
+}
+
+fn work(file: move File) {
+    // E5009 at move comes before E5013 at the second file in phase 6.
+    rename(move file, file)
+}
+
+fn main() {}

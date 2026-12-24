@@ -1,0 +1,10 @@
+// rule: 26.2, 9.3
+// expect: compile-error E6004 line 6 column 16
+resource File
+
+fn unwrap(res: move Result[File, i64]) -> Result[File, i64] {
+    let file = res?
+    return Ok(move file)
+}
+
+fn main() {}

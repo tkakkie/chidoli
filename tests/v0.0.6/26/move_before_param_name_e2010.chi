@@ -1,0 +1,7 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 5 column 13
+resource File
+
+fn close_it(move file: File) {}
+
+fn main() {}

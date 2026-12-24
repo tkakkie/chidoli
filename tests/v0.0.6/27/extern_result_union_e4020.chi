@@ -1,0 +1,9 @@
+// rule: 27.1
+// expect: compile-error E4020 line 7 column 22
+union Shape {
+    Nothing
+}
+
+extern "f" fn f() -> Shape
+
+fn main() {}
