@@ -527,6 +527,36 @@ fn main() {
 	}
 }
 
+func TestAllocArenaNegBeforeR0503(t *testing.T) {
+	t.Parallel()
+	// Rule 10.5, 11.2: with used=1 in arena(1), rounding to i64 alignment (8)
+	// exceeds capacity, but negative n must still stop with R0501 before R0503.
+	for _, tc := range []struct {
+		name string
+		stmt string
+		col  int
+	}{
+		{"alloc_zeroed", "let s: []i64 = alloc_zeroed(mut a, -1)\n        print(pad.len + s.len)", 24},
+		{"alloc_filled", "let s: []i64 = alloc_filled(mut a, -1, 0)\n        print(pad.len + s.len)", 24},
+		{"alloc_list", "let s: List[i64] = alloc_list(mut a, -1)\n        print(pad.len + s.len)", 28},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := `fn main() {
+    arena a(1) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        ` + tc.stmt + `
+    }
+}
+`
+			_, stop := runProgramCollectWrites(t, src)
+			if stop == nil || stop.Code != "R0501" || stop.Pos.Line != 4 || stop.Pos.Col != tc.col {
+				t.Fatalf("got stop=%+v, want R0501 at 4:%d", stop, tc.col)
+			}
+		})
+	}
+}
+
 func TestRuntimeMemorySafetyChecks(t *testing.T) {
 	t.Parallel()
 	bin := buildInterpBin(t)
