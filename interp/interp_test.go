@@ -1831,3 +1831,16 @@ func TestUnaryChainOrder(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// 6.4, 13.2: a stop in a chain is at its own operator, not at the first one.
+func TestUnaryChainStopPosition(t *testing.T) {
+	t.Parallel()
+	_, stop := runProgramCollectWrites(t, `fn main() {
+    var x: i8 = -128
+    print(~-x)
+}
+`)
+	if stop == nil || stop.Code != "R0101" || stop.Pos.Line != 3 || stop.Pos.Col != 12 {
+		t.Fatalf("got %+v, want R0101 at 3:12", stop)
+	}
+}
