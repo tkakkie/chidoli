@@ -112,9 +112,9 @@ struct Entry {
 
 // Modules returns a deterministic, valid v0.0.6 multi-module Chidoli program
 // in canonical layout with exactly lines non-blank, non-comment lines across
-// all its modules (or the smallest possible number, about 100, if lines is less). It exercises multiple modules, generic
-// structs and functions with several instantiations, maps, resources, and
-// external C functions. The first file is main.chi; it needs ModulesLink,
+// all its modules (or the smallest possible number, about 100, if lines is
+// less). It exercises multiple modules, generic structs and functions with
+// several instantiations, maps, resources, and external C functions. The first file is main.chi; it needs ModulesLink,
 // given with --link, to build.
 func Modules(lines int) []File {
 	vaultLines := Measure([]byte(modulesVaultSource)).Lines

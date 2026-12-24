@@ -68,8 +68,7 @@ go test ./bench/...
   hashes match (via `go run -overlay`, leaving the other checkout untouched);
   otherwise `no baseline (workload changed)`. One that the baseline lacks is
   `no baseline` too; one that the current run lacks is an error. A slowdown
-  counts when
-  `current median - baseline median` exceeds 5% of the baseline median and twice
+  counts when `current median - baseline median` exceeds 5% of the baseline median and twice
   the larger IQR; it is re-measured once and is a regression only if it counts
   again and both slowdowns are at least 10% of the baseline median
   ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).

@@ -131,13 +131,13 @@ func TestFrontEndRunnerArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(rows) != 2*len(feBenches) {
+		t.Fatalf("got %d rows, want %d", len(rows), 2*len(feBenches))
+	}
 	for i, row := range rows {
 		if lacks := feBenches[i/2].name == "LongFunction/300"; (row.result == "no baseline") != lacks {
 			t.Errorf("%s: result %q", row.item, row.result)
 		}
-	}
-	if len(rows) != 2*len(feBenches) {
-		t.Fatalf("got %d rows, want %d", len(rows), 2*len(feBenches))
 	}
 	data, err := os.ReadFile(log)
 	if err != nil {
