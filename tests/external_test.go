@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -38,6 +37,8 @@ func (r testRunner) replayers() []replayer {
 
 // replayersFor gives the implementations that r replays records of
 // recordVersion with: the compiler and, if there is one, the interpreter.
+// For an older recordVersion, the interpreter is built once per test process
+// with -ldflags "-X main.recordVersion=<recordVersion>".
 func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
@@ -45,11 +46,19 @@ func (r testRunner) replayersFor(recordVersion string) []replayer {
 	}
 	all := []replayer{comp}
 	if r.interp != "" {
-		var args []string
+		bin := r.interp
 		if recordVersion != "" && recordVersion != currentVersion() {
-			args = []string{"--record-version", recordVersion}
+			if r.interpForVersion != nil {
+				bin = r.interpForVersion(recordVersion)
+			} else {
+				built, err := interpBinForVersion(recordVersion)
+				if err != nil {
+					panic(err)
+				}
+				bin = built
+			}
 		}
-		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
+		all = append(all, replayer{name: "interpreter", bin: bin})
 	}
 	return all
 }
@@ -587,21 +596,16 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
-	gotRecordVersion := false
-	if after, ok := strings.CutPrefix(rest, "--record-version "); ok {
-		if impl == "compiler" {
-			end(2, "", "usage error: compiler does not accept --record-version\n")
-		}
-		gotVer, next, found := strings.Cut(after, " ")
-		if !found || gotVer != recordVersion {
-			end(2, "", fmt.Sprintf("usage error: unexpected --record-version %q, want %q\n", gotVer, recordVersion))
-		}
-		gotRecordVersion = true
-		rest = next
+	if strings.HasPrefix(rest, "--record-version") {
+		end(2, "", "usage error: unknown option --record-version\n")
 	}
-	if impl == "interpreter" && strings.HasPrefix(rest, "sample.chi --replay ") &&
-		recordVersion != currentVersion() && !gotRecordVersion {
-		end(2, "", fmt.Sprintf("usage error: missing --record-version for %s\n", recordVersion))
+	if implVer, ok := strings.CutPrefix(impl, "interpreter:"); ok {
+		impl = "interpreter"
+		if strings.HasPrefix(rest, "sample.chi --replay ") && implVer != recordVersion {
+			end(2, "", fmt.Sprintf("usage error: interpreter built for %s refused record of %s\n", implVer, recordVersion))
+		}
+	} else if impl == "interpreter" && strings.HasPrefix(rest, "sample.chi --replay ") && recordVersion != currentVersion() {
+		end(2, "", fmt.Sprintf("usage error: interpreter built for %s refused record of %s\n", currentVersion(), recordVersion))
 	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
@@ -882,15 +886,25 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 	}
 
 	compiler, interpreter := makeExternFake(t, "compiler"), makeExternFake(t, "interpreter")
+	prevInterp := makeExternFake(t, "interpreter:"+prev)
+	olderInterp := makeExternFake(t, "interpreter:"+versionBefore(prev))
+	interpByVer := func(ver string) string {
+		if ver == prev {
+			return prevInterp
+		}
+		return olderInterp
+	}
 
-	// The interpreter is told the version of a record that is not the current one's.
+	// For an older record version, replayersFor selects the version-specific
+	// interpreter binary and passes no --record-version flag.
 	for _, tc := range []struct {
-		record string
-		want   []string
-	}{{prev, []string{"--record-version", prev}}, {laterVersionDir, nil}} {
-		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter}.replayersFor(tc.record)
-		if got := all[len(all)-1].args; !slices.Equal(got, tc.want) {
-			t.Errorf("records of %s: the interpreter gets %q, want %q", tc.record, got, tc.want)
+		record  string
+		wantBin string
+	}{{prev, prevInterp}, {laterVersionDir, interpreter}} {
+		all := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, interpForVersion: interpByVer}.replayersFor(tc.record)
+		rp := all[len(all)-1]
+		if rp.bin != tc.wantBin || len(rp.args) != 0 {
+			t.Errorf("records of %s: replayer = (%q, %q), want (%q, nil)", tc.record, rp.bin, rp.args, tc.wantBin)
 		}
 	}
 
@@ -909,14 +923,14 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 			"CHIDOLI_FAKE_FAULT=" + tc.fault,
 			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
 		}
-		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, interpForVersion: interpByVer, env: env, firstCalls: fakeFirstCalls}
 		err := r.runTest(t.TempDir(), laterVersionDir+"/10/sample.chi", []byte(fakeCallSource), hdr)
 		if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
 			t.Errorf("compiler, %s, fault %q: got error %v, want %q", laterVersionDir, tc.fault, err, tc.wantErr)
 		}
 	}
 	// A test of the previous version replays with success when the helper uses that
-	// version, which checks that runExternReplays passes --record-version to the interpreter.
+	// version, which checks that runExternReplays selects the older-version interpreter binary.
 	{
 		env := []string{
 			"CHIDOLI_FAKE_HELPER=extern",
@@ -924,13 +938,12 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
 			"CHIDOLI_FAKE_RECORD_VERSION=" + prev,
 		}
-		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, interpForVersion: interpByVer, env: env, firstCalls: fakeFirstCalls}
 		if err := r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr); err != nil {
 			t.Errorf("compiler, previous version %s: unexpected error: %v", prev, err)
 		}
 	}
-	// The fake interpreter notices a missing or wrong --record-version for a record
-	// of the previous version.
+	// The fake interpreter built for the wrong version refuses a record of prev.
 	{
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "sample.chi"), []byte(fakeCallSource), 0o644); err != nil {
@@ -942,14 +955,14 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
 			"CHIDOLI_FAKE_RECORD_VERSION=" + prev,
 		}
-		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
-		missing := r.replay(r.replayers()[1], dir, "sample.chi", recordName)
-		if missing.exitCode != 2 || !strings.Contains(missing.stderr, "missing --record-version") {
-			t.Errorf("missing --record-version: exit=%d stderr=%q, want exit 2 and %q", missing.exitCode, missing.stderr, "missing --record-version")
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, interpForVersion: interpByVer, env: env, firstCalls: fakeFirstCalls}
+		curRes := r.replay(r.replayers()[1], dir, "sample.chi", recordName)
+		if curRes.exitCode != 2 || !strings.Contains(curRes.stderr, "refused record of "+prev) {
+			t.Errorf("current interp on %s record: exit=%d stderr=%q, want exit 2", prev, curRes.exitCode, curRes.stderr)
 		}
 		wrong := r.replay(r.replayersFor(versionBefore(prev))[1], dir, "sample.chi", recordName)
-		if wrong.exitCode != 2 || !strings.Contains(wrong.stderr, "unexpected --record-version") {
-			t.Errorf("wrong --record-version: exit=%d stderr=%q, want exit 2 and %q", wrong.exitCode, wrong.stderr, "unexpected --record-version")
+		if wrong.exitCode != 2 || !strings.Contains(wrong.stderr, "refused record of "+prev) {
+			t.Errorf("older interp on %s record: exit=%d stderr=%q, want exit 2", prev, wrong.exitCode, wrong.stderr)
 		}
 	}
 	// A test of the earlier version rejects a record whose header names the later version.

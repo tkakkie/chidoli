@@ -6,11 +6,14 @@ import (
 	"io"
 	"strings"
 
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 //go:embed runtime/preamble.c
-var cPreamble string
+var cPreambleTemplate string
+
+var cPreamble = fillRuntimePlaceholder(cPreambleTemplate, "CHD_ALIGNMENT_MASK", fmt.Sprint(check.MaxAlignment-1), 2)
 
 // The feature macros occupy the lines before the preamble's first include.
 var cFeatureMacros = cPreamble[:strings.Index(cPreamble, "#include ")]
@@ -70,7 +73,9 @@ var cStack string
 var cHandle string
 
 //go:embed runtime/pool.c
-var cPool string
+var cPoolTemplate string
+
+var cPool = fillRuntimePlaceholder(cPoolTemplate, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment), 2)
 
 //go:embed runtime/map.c
 var cMap string
@@ -90,7 +95,7 @@ func (g *generator) runtime() (string, string) {
 	var trace, mode, finish, begin string
 	if g.Hash != "" {
 		header := RecordHeader + "program " + g.Hash + "\n"
-		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header))
+		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header), 1)
 		main = cTraceMain
 		if g.Replay {
 			more := ""
@@ -102,10 +107,10 @@ func (g *generator) runtime() (string, string) {
         }
         `
 			}
-			mode, begin = fillRuntimePlaceholder(cReplay, "/* CHD_MORE_RESULTS */", more), cReplayBegin
+			mode, begin = fillRuntimePlaceholder(cReplay, "/* CHD_MORE_RESULTS */", more, 1), cReplayBegin
 			at := g.program.Main().Name.Position
 			position := fmt.Sprintf("%d, %d", g.stopLine(at), at.Column)
-			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position)
+			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position, 1)
 		} else {
 			mode, begin = cRecord, cRecordBegin
 			writeFails = "chd_fd != STDERR_FILENO"
@@ -119,7 +124,7 @@ func (g *generator) runtime() (string, string) {
 			mode += cResourceRecord
 		}
 	}
-	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails)
+	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails, 1)
 	path := "chd_write(STDERR_FILENO, chd_path, sizeof chd_path - 1);"
 	if len(g.stopBase) != 0 {
 		path = `unsigned int chd_file = sizeof chd_files / sizeof chd_files[0] - 1;
@@ -128,7 +133,7 @@ func (g *generator) runtime() (string, string) {
     chd_line -= chd_files[chd_file].base;
     chd_write(STDERR_FILENO, chd_source, strlen(chd_source));`
 	}
-	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path)
+	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path, 1)
 	var handles, pools, maps, columns string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
@@ -158,7 +163,7 @@ func (g *generator) runtime() (string, string) {
 	if g.Hash != "" {
 		earlyTrace = "static int64_t chd_trace_clock(int, int);\n"
 		if len(g.program.Externals()) != 0 {
-			earlyTrace += fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay))
+			earlyTrace += fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay), 1)
 			trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
 		}
 		if g.traceResources {
@@ -248,9 +253,9 @@ func (g *generator) writeSourceTable(out io.Writer) error {
 	return err
 }
 
-func fillRuntimePlaceholder(source, placeholder, value string) string {
-	if count := strings.Count(source, placeholder); count != 1 {
-		panic(fmt.Sprintf("runtime placeholder %s occurs %d times, want 1", placeholder, count))
+func fillRuntimePlaceholder(source, placeholder, value string, want int) string {
+	if count := strings.Count(source, placeholder); count != want {
+		panic(fmt.Sprintf("runtime placeholder %s occurs %d times, want %d", placeholder, count, want))
 	}
-	return strings.Replace(source, placeholder, value, 1)
+	return strings.Replace(source, placeholder, value, want)
 }

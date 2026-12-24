@@ -907,10 +907,7 @@ func TestCompilerRecord(t *testing.T) {
 			want := recordHeadFor(s.recordVersion, []byte(p.source)) + p.whole()
 			var extra []string
 			if p.link != "" {
-				link, err := filepath.Abs(filepath.Join("testdata", p.link))
-				if err != nil {
-					t.Fatal(err)
-				}
+				link := testdataLinkPath(t, p.link)
 				extra = []string{"--link", link}
 			}
 			res := r.recordRun(dir, "a.chi", extra...)
@@ -1184,4 +1181,103 @@ func makeReplayFake(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return bin
+}
+
+// TestModuleRecordChangeAndReplay checks rules 18.2, 18.4, and 23.14 on a
+// real two-module program: recording writes the 23.14 multi-module hash,
+// changing either the imported module or the main module updates that hash on a
+// new recording, and replaying an incompatible call with the old record stops
+// with R0601 and the 18.4 mismatch message on both compiler and interpreter.
+func TestModuleRecordChangeAndReplay(t *testing.T) {
+	s := setupCompilerReplay(t)
+	r := s.runner
+	r.interp = buildInterp(t)
+
+	const (
+		mainOrig = "import helper\n\nfn main() {\n    print(helper.run(-3))\n}\n"
+		extOrig  = "extern \"abs\" fn absolute(x: i32) -> i32\n\npub fn run(x: i32) -> i32 {\n    return absolute(x)\n}\n"
+		// Changing helper.chi changes the argument passed to abs so replay with
+		// the old record stops with R0601 at helper.chi:4:12.
+		extChanged = "extern \"abs\" fn absolute(x: i32) -> i32\n\npub fn run(x: i32) -> i32 {\n    return absolute(x - 1)\n}\n"
+		// Changing main.chi changes the argument passed to helper.run so replay
+		// with the old record stops with R0601 at helper.chi:4:12.
+		mainChanged = "import helper\n\nfn main() {\n    print(helper.run(-4))\n}\n"
+	)
+
+	modHead := func(mainSrc, extSrc string) string {
+		mods := []programModule{
+			{name: "", file: "main.chi", src: []byte(mainSrc)},
+			{name: "helper", file: "helper.chi", src: []byte(extSrc)},
+		}
+		return recordHeadForModules(s.recordVersion, mods)
+	}
+
+	dir := t.TempDir()
+	writeCLIFile(t, filepath.Join(dir, "main.chi"), mainOrig)
+	writeCLIFile(t, filepath.Join(dir, "helper.chi"), extOrig)
+
+	origHead := modHead(mainOrig, extOrig)
+	origRec := origHead + "call abs -3 = 3\n"
+	res := r.execCmd(dir, r.bin, "run", "main.chi", "--record", "orig.rec")
+	origHdr := testHeader{kind: expectRun, stdout: "3\n"}
+	s.check(t, r.checkRuntime(res, "main.chi", origHdr))
+	gotOrig, err := os.ReadFile(filepath.Join(dir, "orig.rec"))
+	s.check(t, err)
+	if string(gotOrig) != origRec {
+		t.Fatalf("orig.rec mismatch:\n%s", diffOutput(origRec, string(gotOrig)))
+	}
+
+	checkMismatchReplay := func(t *testing.T, workDir, mainSrc, extSrc, oldRec, wantRec string) {
+		t.Helper()
+		// 1. Recording after the change produces the new multi-module hash.
+		recRes := r.execCmd(workDir, r.bin, "run", "main.chi", "--record", "new.rec")
+		newHdr := testHeader{kind: expectRun, stdout: "4\n"}
+		s.check(t, r.checkRuntime(recRes, "main.chi", newHdr))
+		gotNew, err := os.ReadFile(filepath.Join(workDir, "new.rec"))
+		s.check(t, err)
+		if string(gotNew) != wantRec {
+			t.Fatalf("new.rec mismatch:\n%s", diffOutput(wantRec, string(gotNew)))
+		}
+
+		// 2. Compare R0601 with matching hash vs old hash on both compiler and interpreter.
+		newHead := modHead(mainSrc, extSrc)
+		sameHashBadRec := newHead + "call abs -3 = 3\n"
+		writeCLIFile(t, filepath.Join(workDir, "old.rec"), oldRec)
+		writeCLIFile(t, filepath.Join(workDir, "same_hash_bad.rec"), sameHashBadRec)
+
+		stopHdr := testHeader{
+			kind:   expectStop,
+			code:   "R0601",
+			file:   "helper.chi",
+			line:   4,
+			column: 12,
+		}
+		for _, rp := range r.replayersFor(s.recordVersion) {
+			sameRes := r.replay(rp, workDir, "main.chi", "same_hash_bad.rec")
+			s.check(t, r.checkRuntime(sameRes, "main.chi", stopHdr))
+			oldRes := r.replay(rp, workDir, "main.chi", "old.rec")
+			s.check(t, r.checkRuntime(oldRes, "main.chi", stopHdr))
+			if sameRes.stderr == oldRes.stderr {
+				t.Fatalf("%s: R0601 message with old hash does not say program changed (18.4): %q", rp.name, oldRes.stderr)
+			}
+		}
+	}
+
+	t.Run("change_imported_module", func(t *testing.T) {
+		t.Parallel()
+		workDir := t.TempDir()
+		writeCLIFile(t, filepath.Join(workDir, "main.chi"), mainOrig)
+		writeCLIFile(t, filepath.Join(workDir, "helper.chi"), extChanged)
+		wantRec := modHead(mainOrig, extChanged) + "call abs -4 = 4\n"
+		checkMismatchReplay(t, workDir, mainOrig, extChanged, origRec, wantRec)
+	})
+
+	t.Run("change_main_module", func(t *testing.T) {
+		t.Parallel()
+		workDir := t.TempDir()
+		writeCLIFile(t, filepath.Join(workDir, "main.chi"), mainChanged)
+		writeCLIFile(t, filepath.Join(workDir, "helper.chi"), extOrig)
+		wantRec := modHead(mainChanged, extOrig) + "call abs -4 = 4\n"
+		checkMismatchReplay(t, workDir, mainChanged, extOrig, origRec, wantRec)
+	})
 }

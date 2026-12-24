@@ -1,0 +1,11 @@
+
+import   a
+import b
+
+
+import c
+// next module
+import d
+let limit = 1
+
+fn main() {}

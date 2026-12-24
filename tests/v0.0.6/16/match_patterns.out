@@ -1,0 +1,22 @@
+import level
+
+fn handle(err: level.LoadError, shape: Shape, opt: Option[i64]) {
+    match err {
+        level.LoadError.TooLong(n) {
+            print(n)
+        }
+        level.LoadError.NotFound {}
+    }
+    match shape {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {}
+    }
+    match move opt {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+}

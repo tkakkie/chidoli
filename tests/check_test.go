@@ -115,26 +115,59 @@ func findProgramCopyCalls(modules []programModule) []copyCallPos {
 // Keys without a version prefix apply to every version in suiteVersions that has
 // the file; version-prefixed keys override them for one version.
 var knownCopySizes = map[string][]int{
-	"05/explicit_copy_types_valid.chi":               {12, 12, 12, 12},
-	"06/call_valid.chi":                              {8},
-	"06/const_expr_valid.chi":                        {8, 8},
-	"07/match_explicit_copy_union_valid.chi":         {12},
-	"07/question_explicit_copy_valid.chi":            {12},
-	"09/copy_field_elem_nested_and_global_valid.chi": {8, 8, 8, 8, 8, 1, 8, 8, 8},
-	"09/copy_for_filled_and_append_valid.chi":        {8, 8, 8},
-	"09/copy_independence_runtime_valid.chi":         {8, 8, 8, 8},
-	"09/explicit_copy_array_and_struct_valid.chi":    {8, 8, 8, 8, 8, 8, 8, 8},
-	"10/pool_explicit_copy_remove_moves_valid.chi":   {32, 32},
-	"10/select_types_valid.chi":                      {8, 8},
-	"21/soa_borrow_fields_and_rvalue_valid.chi":      {36},
-	"21/soa_elements_copy_self_swap_valid.chi":       {6, 6, 6, 6, 6},
-	"21/soa_elements_example_valid.chi":              {12, 12},
-	"21/soa_more_places_valid.chi":                   {12, 12, 12, 12},
-	"21/soa_types_and_contexts_valid.chi":            {20, 36, 20, 24, 20, 24, 20, 20},
-	"v0.0.6/24/call_settle_slice_forms_run.chi":      {8},
-	"v0.0.6/24/same_fn_multiple_types_run.chi":       {8, 8, 8},
-	"v0.0.6/24/stop_in_generic_fn_r0201.chi":         {8},
-	"v0.0.6/24/unused_generic_valid.chi":             {0},
+	"03/bracket_types_param_valid.chi":                           {8, 16},
+	"05/explicit_copy_types_valid.chi":                           {12, 12, 12, 12},
+	"05/size_limit_unions_exact_valid.chi":                       {16777212, 16777216},
+	"05/type_identity_valid.chi":                                 {12, 12},
+	"06/call_valid.chi":                                          {8},
+	"06/const_expr_valid.chi":                                    {8, 8},
+	"06/expected_types_table_valid.chi":                          {2},
+	"07/defer_return_copy_made_before_registered_call_valid.chi": {32},
+	"07/match_explicit_copy_parenthesized_valid.chi":             {12},
+	"07/match_explicit_copy_union_valid.chi":                     {12},
+	"07/match_payload_array_valid.chi":                           {16},
+	"07/match_payload_is_copy_array_valid.chi":                   {12, 12},
+	"07/question_explicit_copy_valid.chi":                        {12},
+	"09/copy_field_elem_nested_and_global_valid.chi":             {8, 8, 8, 8, 8, 1, 8, 8, 8},
+	"09/copy_for_filled_and_append_valid.chi":                    {8, 8, 8},
+	"09/copy_independence_runtime_valid.chi":                     {8, 8, 8, 8},
+	"09/explicit_copy_array_and_struct_valid.chi":                {8, 8, 8, 8, 8, 8, 8, 8},
+	"09/non_places_without_copy_valid.chi":                       {8},
+	"10/pool_explicit_copy_remove_moves_valid.chi":               {32, 32},
+	"10/select_types_valid.chi":                                  {8, 8},
+	"11/stack_copy_as_len_receiver_cost_stop.chi":                {80},
+	"11/stack_large_param_stop.chi":                              {8388608, 8388608},
+	"11/stack_place_and_copy_exclusions.chi":                     {16776000},
+	"21/soa_all_field_kinds_valid.chi":                           {120},
+	"21/soa_borrow_fields_and_rvalue_valid.chi":                  {36},
+	"21/soa_elements_copy_self_swap_valid.chi":                   {6, 6, 6, 6, 6},
+	"21/soa_elements_example_valid.chi":                          {12, 12},
+	"21/soa_more_places_valid.chi":                               {12, 12, 12, 12},
+	"21/soa_types_and_contexts_valid.chi":                        {20, 36, 20, 24, 20, 24, 20, 20},
+	"v0.0.6/23/generic_cross_module_run/main.chi":                {8},
+	"v0.0.6/23/pair_const_copy_and_index_run/main.chi":           {12},
+	"v0.0.6/23/stop_in_generic_body_r0201/main.chi":              {8},
+	"v0.0.6/24/body_allowed_forms_run.chi":                       {16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 24, 16, 16},
+	"v0.0.6/24/call_open_arg_evaluated_first_r0102.chi":          {8},
+	"v0.0.6/24/call_settle_nested_and_eval_order_run.chi":        {8, 4, 8, 4, 8, 8, 8},
+	"v0.0.6/24/call_settle_not_open_first_run.chi":               {8, 1, 1, 1},
+	"v0.0.6/24/call_settle_open_no_none_before_none_run.chi":     {16, 8, 8, 8, 8, 8, 8},
+	"v0.0.6/24/call_settle_slice_forms_run.chi":                  {8},
+	"v0.0.6/24/generic_defer_try_early_return_run.chi":           {16, 8},
+	"v0.0.6/24/generic_self_recursive_swap_run.chi":              {8, 8, 8, 8, 8, 8},
+	"v0.0.6/24/generic_soa_inside_generic_run.chi":               {8, 8, 1, 1},
+	"v0.0.6/24/global_const_some_array_generic_run.chi":          {16},
+	"v0.0.6/24/generic_zero_length_array_containers_run.chi":     {1, 1, 1, 1, 1, 1, 1, 1, 1},
+	"v0.0.6/24/limit_depth_exact_valid.chi":                      {8},
+	"v0.0.6/24/limit_type_params_exact_run.chi":                  {4},
+	"v0.0.6/24/non_growing_recursion_run.chi":                    {8},
+	"v0.0.6/24/same_fn_multiple_types_run.chi":                   {8, 8, 8},
+	"v0.0.6/24/stop_assert_in_generic_fn_r0301.chi":              {8},
+	"v0.0.6/24/stop_in_generic_fn_r0201.chi":                     {8},
+	"v0.0.6/24/unused_generic_valid.chi":                         {0},
+	"v0.0.6/25/map_generic_handle_key_run.chi":                   {1},
+	"v0.0.6/25/map_struct_and_array_values_run.chi":              {8},
+	"v0.0.6/26/generic_result_resource_run.chi":                  {16, 1},
 }
 
 func lookupKnownCopySizesIn(table map[string][]int, relPath string) ([]int, string) {
@@ -250,6 +283,9 @@ func checkCopyOutput(res execResult, path string, want []copyCallPos, wantSizes 
 	if res.stderr != "" {
 		return errors.New(formatFailure("expected empty stderr", res, nil))
 	}
+	if len(want) > 0 && wantSizes == nil {
+		return fmt.Errorf("internal test error: %s has %d copy calls but no knownCopySizes entry", path, len(want))
+	}
 	if wantSizes != nil {
 		if len(wantSizes) != len(want) {
 			return fmt.Errorf("internal test error: %d expected copy sizes for %d copy calls", len(wantSizes), len(want))
@@ -351,11 +387,38 @@ func TestKnownCopySizes(t *testing.T) {
 			t.Errorf("%s: matches no test in suiteVersions", key)
 		}
 	}
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, relPath := range allTests {
+		raw, err := os.ReadFile(relPath)
+		if err != nil {
+			t.Errorf("%s: %v", relPath, err)
+			continue
+		}
+		hdr, issues := parseTestHeader(raw)
+		if len(issues) > 0 || hdr.kind == expectCompileError {
+			continue
+		}
+		modules, err := loadProgramModules(relPath, raw)
+		if err != nil {
+			t.Errorf("%s: %v", relPath, err)
+			continue
+		}
+		calls := findProgramCopyCalls(modules)
+		if len(calls) > 0 {
+			if sizes, _ := lookupKnownCopySizes(relPath); sizes == nil {
+				t.Errorf("%s: has %d copy calls but no knownCopySizes entry", relPath, len(calls))
+			}
+		}
+	}
 	pos := []copyCallPos{{line: 3, col: 13}}
 	if err := checkCopyOutput(execResult{stdout: "a.chi:3:13: copy of 16 bytes\n"}, "a.chi", pos, []int{16}); err != nil {
 		t.Errorf("exact size rejected: %v", err)
 	}
 	checkErrSubstr(t, checkCopyOutput(execResult{stdout: "a.chi:3:13: copy of 8 bytes\n"}, "a.chi", pos, []int{16}), "copy size = 8 bytes, want 16 bytes")
+	checkErrSubstr(t, checkCopyOutput(execResult{stdout: "a.chi:3:13: copy of 16 bytes\n"}, "a.chi", pos, nil), "no knownCopySizes entry")
 }
 
 func TestCheckCopyOutput(t *testing.T) {

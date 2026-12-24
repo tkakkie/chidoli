@@ -224,6 +224,55 @@ func TestCompilerCLI(t *testing.T) {
 			t.Fatal("out.c was not removed after compile error")
 		}
 	})
+
+	// Rules 12.2, 18.1, 23.3, 23.14: build -o, build --emit-c, and run --record
+	// naming an imported module file must exit 2 (usage error), even when a module
+	// has a phase 4 error, and leave the imported file unchanged.
+	const (
+		modMainValid  = "import score\n\nfn main() {\n    print(score.value())\n}\n"
+		modMainPhase4 = "import score\n\nlet bad: i32 = true\n\nfn main() {\n    print(score.value())\n}\n"
+		modScoreSrc   = "pub fn value() -> i64 {\n    return 7\n}\n"
+	)
+	for _, variant := range []struct {
+		name    string
+		mainSrc string
+	}{
+		{"valid", modMainValid},
+		{"phase4_error", modMainPhase4},
+	} {
+		for _, alias := range []struct {
+			name string
+			args []string
+		}{
+			{"build_o", []string{"build", "main.chi", "-o", "score.chi"}},
+			{"build_emit_c", []string{"build", "main.chi", "--emit-c", "score.chi"}},
+			{"run_record", []string{"run", "main.chi", "--record", "score.chi"}},
+		} {
+			variant := variant
+			alias := alias
+			t.Run("rule_23_14/imported_module_alias/"+variant.name+"/"+alias.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				writeCLIFile(t, filepath.Join(dir, "main.chi"), variant.mainSrc)
+				scorePath := filepath.Join(dir, "score.chi")
+				writeCLIFile(t, scorePath, modScoreSrc)
+				res := runner.execCmd(dir, runner.bin, alias.args...)
+				if err := runner.checkExecOK(res, 2, alias.args[0], nil); err != nil {
+					t.Fatal(err)
+				}
+				if res.stdout != "" {
+					t.Fatalf("expected empty stdout, got %q", res.stdout)
+				}
+				if res.stderr == "" {
+					t.Fatal("expected non-empty stderr on usage error")
+				}
+				got, err := os.ReadFile(scorePath)
+				if err != nil || string(got) != modScoreSrc {
+					t.Fatalf("imported module score.chi was modified or removed (err=%v, got=%q)", err, string(got))
+				}
+			})
+		}
+	}
 }
 
 // TestInterpCLI checks reference interpreter command-line rules 12.2 and 12.5:
@@ -276,6 +325,9 @@ func TestInterpCLI(t *testing.T) {
 		{"unknown_option", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
 		}, []string{"--sanitize", "ok.chi"}},
+		{"unknown_record_version_option", func(t *testing.T, dir string) {
+			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
+		}, []string{"--record-version", "v0.0.5", "ok.chi"}},
 		{"unknown_short_option", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
 		}, []string{"-o", "ok.chi"}},

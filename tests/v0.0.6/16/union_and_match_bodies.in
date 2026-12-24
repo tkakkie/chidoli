@@ -1,0 +1,42 @@
+union Empty {
+
+}
+
+union OnlyComment {
+  //no cases yet
+}
+
+union EolComment { // eol
+}
+
+union EdgeBlanks { // cases
+
+    A
+
+
+    B
+
+}
+
+fn f(x: Option[i32]) {
+    match x {
+
+    }
+    match x {
+    //no arms yet
+    }
+    match x { // eol
+    }
+    match x { // arms
+
+        Some(v) {
+
+            print(v)
+
+        }
+
+
+        None {}
+
+    }
+}

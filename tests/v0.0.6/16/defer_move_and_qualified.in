@@ -1,0 +1,15 @@
+import m
+
+fn work(f: move File, g: move File) -> File {
+    defer   print ( "done" )
+    defer  close_file ( move  f )
+    take ( move  f , move  g , )
+    let a = Shape . Circle ( 2.0 )
+    let b = m . Shape . Circle ( 2.0 , )
+    let p = m . P { x : 1 , y : 2 , }
+    let e = m . Empty { }
+    let q = m . P {
+  x : 1 , y : 2 ,
+    }
+    return  move  g
+}
