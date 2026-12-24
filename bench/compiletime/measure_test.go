@@ -274,14 +274,17 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		link     bool
 	}
 	want := map[string]timed{
-		"LateError 10,000": {"2b: 10,000-line late error", target2b, 1, "error[E4001] late10k.chi:", false},
-		"Appendix A":       {"3: Build Appendix A", 0, 0, "", false},
-		"Appendix B":       {"3: Build Appendix B", 0, 0, "", false},
-		"Appendix C":       {"3: Build Appendix C", 0, 0, "", true},
-		"Appendix D":       {"3: Build Appendix D", 0, 0, "", false},
-		"Appendix E":       {"3: Build Appendix E", target3Sample, 0, "", false},
-		"Program 1,000":    {"3: Build 1,000 lines", target3_1k, 0, "", false},
-		"Program 10,000":   {"3: Build 10,000 lines", target3_10k, 0, "", false},
+		"LateError 10,000":   {"2b: 10,000-line late error", target2b, 1, "error[E4001] late10k.chi:", false},
+		"Appendix A":         {"3: Build Appendix A", 0, 0, "", false},
+		"Appendix B":         {"3: Build Appendix B", 0, 0, "", false},
+		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true},
+		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false},
+		"Appendix E":         {"3: Build Appendix E", target3Sample, 0, "", false},
+		"Program 1,000":      {"3: Build 1,000 lines", target3_1k, 0, "", false},
+		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false},
+		"Program 10,000":     {"3: Build 10,000 lines", target3_10k, 0, "", false},
+		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false},
+		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false},
 	}
 	got := map[string]timed{}
 	for _, w := range buildWorkloads() {
@@ -299,20 +302,22 @@ func TestWorkloadBuildTargets(t *testing.T) {
 }
 
 // TestBuiltWorkloads checks that the build loop of the report reaches every
-// workload with a build label, including Appendix A and B, which bind no
+// workload with a build label, including recorded-only builds that bind no
 // target, and none without one.
 func TestBuiltWorkloads(t *testing.T) {
 	var got []string
 	for _, w := range builtWorkloads(buildWorkloads()) {
 		got = append(got, w.name)
 	}
-	want := []string{"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Program 1,000", "Program 10,000"}
+	want := []string{
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E",
+		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads = %q, want %q", got, want)
 	}
 
-	// Selection follows the labels, not positions, and keeps the order given:
-	// untimed workloads first, between and after the timed ones.
+	// Selection follows the labels, not positions, and keeps the order given.
 	ws := buildWorkloads()
 	byName := map[string]*workload{}
 	for _, w := range ws {
@@ -333,9 +338,20 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range builtWorkloads(reordered) {
 		got = append(got, w.name)
 	}
-	want = []string{"Program 10,000", "Appendix B", "LateError 10,000", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	want = []string{"Program 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
+	}
+
+	// Untimed workloads are skipped whether first, between or after timed ones.
+	got = nil
+	for _, w := range builtWorkloads([]*workload{byName["Program 50,000"], byName["Program 5,000"], byName["Program 50,000"], byName["LongFunction 300"], byName["Program 50,000"]}) {
+		got = append(got, w.name)
+	}
+	want = []string{"Program 5,000", "LongFunction 300"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("built workloads with untimed around timed = %q, want %q", got, want)
 	}
 }
 
