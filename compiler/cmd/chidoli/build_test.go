@@ -202,8 +202,9 @@ func TestBuildDefaultOutputAndFlagValue(t *testing.T) {
 	}
 }
 
-// Rule 11.8. The reports of one function add up, each with 16 bytes: to four
-// times its cost for a Chidoli function, to 4 KiB for one for columns.
+// Rule 11.8. The reports of one function add up, with 16 bytes added to each.
+// The sum is at most four times the cost of a Chidoli function, and at most
+// 4 KiB for a function for columns.
 func TestStackReportLimits(t *testing.T) {
 	const main = "x:1:chdu_main\t0\tstatic\n"
 	for _, tc := range []struct {
